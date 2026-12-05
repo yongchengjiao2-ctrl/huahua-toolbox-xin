@@ -1,0 +1,32 @@
+[
+  {
+    "Name": "[采] 电影天堂",
+    "Url": "http://dyttzyw.com/api.php/provide/vod/",
+    "Kind": "cms"
+  },
+  {
+    "Name": "非凡资源",
+    "Url": "https://ffzy5.tv/api.php/provide/vod/",
+    "Kind": "cms"
+  },
+  {
+    "Name": "360资源",
+    "Url": "https://360zy.com/api.php/provide/vod/",
+    "Kind": "cms"
+  },
+  {
+    "Name": "暴风资源",
+    "Url": "https://bfzyapi.com/api.php/provide/vod/",
+    "Kind": "cms"
+  },
+  {
+    "Name": "360资源 · 东篱线路",
+    "Url": "https://360zy.com/api.php/seaxml/vod/",
+    "Kind": "cms"
+  },
+  {
+    "Name": "柚子资源 · 俊于线路",
+    "Url": "https://api.yzzy-api.com/inc/api.php",
+    "Kind": "cms-xml"
+  }
+]

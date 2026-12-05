@@ -1,0 +1,315 @@
+/* 剪辑与成片模块 · 共享样式（只使用设计令牌变量，深浅外观自动适配） */
+
+/* ---------------------------------------------------------------- 沙箱条 */
+.sandbox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-size: var(--fs-12);
+}
+.sandboxStrip {
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 4px var(--sp-3);
+  background: var(--surface);
+}
+.sandboxInfo {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.sandboxRoot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+}
+.sandboxRoot svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+/* ---------------------------------------------------------------- 批处理骨架 */
+.batchHost {
+  container-type: inline-size;
+}
+.batch {
+  display: grid;
+  grid-template-columns: var(--params-w, 340px) minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: start;
+}
+.batchParams,
+.batchResults {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+.batchParams {
+  position: sticky;
+  top: 0;
+}
+@container (max-width: 860px) {
+  .batch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .batchParams {
+    position: static;
+  }
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text-2);
+  margin: 2px 0 -2px;
+}
+.stepNum {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-full);
+  display: inline-grid;
+  place-items: center;
+  font-size: var(--fs-11);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.formStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.actionsRow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+/* ---------------------------------------------------------------- 任务状态 */
+.taskRunning {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.taskOk,
+.taskWarn {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
+  font-size: var(--fs-13);
+}
+.taskOk {
+  background: var(--success-soft);
+  color: var(--success-text);
+}
+.taskWarn {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+.taskOk svg,
+.taskWarn svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.diagHint {
+  font-size: var(--fs-13);
+  line-height: 1.65;
+  margin-bottom: 4px;
+}
+.diagDetails {
+  margin-top: var(--sp-2);
+  font-size: var(--fs-12);
+}
+.diagDetails summary {
+  cursor: pointer;
+  color: var(--text-2);
+  user-select: none;
+}
+.diagDetails code {
+  word-break: break-all;
+}
+
+/* ---------------------------------------------------------------- 通用小件 */
+.pathCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pathSub {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  word-break: break-all;
+}
+.code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+.statsRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--sp-3);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.inlineNum {
+  width: 120px;
+}
+.inlineNumSm {
+  width: 92px;
+}
+.listCol {
+  display: flex;
+  flex-direction: column;
+}
+.logItem {
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.logItem:last-child {
+  border-bottom: 0;
+}
+.scroll {
+  overflow: auto;
+}
+
+/* 黑边四边示意 */
+.borderViz {
+  width: 72px;
+  height: 50px;
+  border-radius: 4px;
+  background: var(--text);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+}
+.borderVizInner {
+  background: linear-gradient(135deg, var(--accent-soft-2), var(--info-soft));
+  color: var(--text-2);
+  font-size: 10px;
+  display: grid;
+  place-items: center;
+  border-radius: 2px;
+}
+
+/* 工作流通道卡 */
+.laneGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--sp-4);
+}
+.lane {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+.laneOn {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.laneOff > :not(:first-child) {
+  opacity: 0.55;
+}
+.laneHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-weight: 600;
+}
+.laneTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.laneIdx {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-sm);
+  display: inline-grid;
+  place-items: center;
+  font-size: var(--fs-12);
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+.laneOn .laneIdx {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* 混剪方案卡 */
+.variantGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--sp-4);
+}
+
+/* 通用响应式分栏（主宽右窄 / 等分双栏，窄窗口自动堆叠） */
+.splitHost {
+  container-type: inline-size;
+}
+.splitWide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: var(--sp-4);
+  align-items: start;
+}
+.splitHalf {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+  align-items: start;
+}
+.splitCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+@container (max-width: 860px) {
+  .splitWide,
+  .splitHalf {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

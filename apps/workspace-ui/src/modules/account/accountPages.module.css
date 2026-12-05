@@ -1,0 +1,243 @@
+/* 会员与积分中心 / 充值与卡密页面样式 —— 只使用设计令牌变量，适配窗口容器查询 */
+
+/* ---------------------------------------------------------------- 通用布局 */
+.container { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-5); }
+.stack { display: flex; flex-direction: column; gap: var(--sp-4); }
+.stackSm { display: flex; flex-direction: column; gap: var(--sp-3); }
+
+/* ---------------------------------------------------------------- BYOK 卡片 */
+.byokCard {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+.byokHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+.byokHead svg { width: 14px; height: 14px; }
+
+/* ---------------------------------------------------------------- 会员套餐网格 */
+.planGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+@container (max-width: 1020px) {
+  .planGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 580px) {
+  .planGrid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.planCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.planCardCurrent {
+  border-color: var(--accent);
+  background: linear-gradient(180deg, var(--accent-soft), var(--surface-2) 65%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent) inset;
+}
+.planPrice {
+  font-size: var(--fs-24);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.planPrice small {
+  font-size: var(--fs-12);
+  font-weight: 500;
+  color: var(--text-2);
+  margin-left: 3px;
+}
+.planFeatures {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  flex: 1;
+}
+.planFeatures li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.planFeatures svg {
+  width: 14px;
+  height: 14px;
+  color: var(--success-text);
+  flex: none;
+  margin-top: 2px;
+}
+
+/* ---------------------------------------------------------------- 离线租约 */
+.leaseActiveBox {
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--success) 40%, var(--border));
+  background: var(--success-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.leaseActiveTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.leaseActiveHeading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--success-text);
+}
+.leaseActiveHeading svg { width: 16px; height: 16px; }
+
+.pubKeyRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.inlineForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-2);
+  align-items: center;
+}
+@container (max-width: 560px) {
+  .inlineForm { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------------------------------------------------------------- 充值渠道网格 */
+.channelGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: var(--sp-2);
+}
+.channelCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.channelCard:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+.channelCardActive,
+.channelCardActive:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.channelName {
+  font-weight: 600;
+  font-size: var(--fs-13);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.channelName svg { width: 15px; height: 15px; color: var(--accent-text); flex: none; }
+.channelHint { font-size: var(--fs-11); color: var(--text-3); }
+
+/* ---------------------------------------------------------------- 商品卡片网格 */
+.productGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+@container (max-width: 900px) {
+  .productGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 580px) {
+  .productGrid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.productCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+.productCard:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-2);
+  transform: translateY(-1px);
+}
+.productCardHighlight {
+  border-color: var(--accent);
+  background: linear-gradient(180deg, var(--accent-soft), var(--surface) 60%);
+}
+.productPrice {
+  font-size: var(--fs-30);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--text);
+}
+.productPrice small {
+  font-size: var(--fs-16);
+  font-weight: 600;
+  color: var(--text-2);
+  margin-right: 2px;
+}
+.productMeta {
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  line-height: 1.5;
+  flex: 1;
+}
+
+/* ---------------------------------------------------------------- 卡密表单 */
+.redeemRow {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  align-items: center;
+}
+.redeemInput { flex: 1 1 240px; min-width: 0; }

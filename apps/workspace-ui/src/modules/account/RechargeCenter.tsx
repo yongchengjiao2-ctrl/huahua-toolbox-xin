@@ -1,0 +1,521 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  CheckCircle2,
+  CreditCard,
+  ExternalLink,
+  FlaskConical,
+  Gift,
+  Globe,
+  QrCode,
+  ReceiptText,
+  RefreshCw,
+  Settings,
+  Sparkles,
+  Ticket,
+  Wallet,
+} from "lucide-react";
+import type { ToolPageProps } from "@/registry/tools";
+import { api, errMsg } from "@/core/api";
+import { effectiveUserId, isAdmin } from "@/core/conn";
+import { clsx, copyText, fmtPoints } from "@/core/format";
+import { navigate, useRoute } from "@/core/router";
+import { useSession } from "@/core/session";
+import {
+  Alert,
+  Badge,
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadingBlock,
+  Page,
+  PageHeader,
+  Panel,
+  Segmented,
+  Table,
+  Input,
+  toast,
+  type Column,
+} from "@/ui";
+import { LicenseCard } from "@/features/account";
+import {
+  confirmSandboxOrder,
+  createAndPayOrder,
+  fen,
+  FIVE_CHANNELS,
+  isProviderReady,
+  openOrderById,
+  orderStatus,
+  providerLabel,
+  SANDBOX_CHANNEL,
+  type MembershipState,
+  type PaymentProvider,
+  type RechargeOrder,
+  type TopupProduct,
+} from "@/features/account/commerce";
+import { openWebPortalEntry } from "@/features/account/portal";
+import s from "./accountPages.module.css";
+
+type ProductFilter = "all" | "membership" | "points_pack";
+type OrderFilter = "all" | "pending" | "credited" | "other";
+
+export default function RechargeCenter({ tool }: ToolPageProps) {
+  const membership = useSession((st) => st.membership) as MembershipState | null;
+  const sub = useRoute((st) => st.sub);
+  const highlightProductId = sub?.productId || "";
+
+  const [loading, setLoading] = useState(!membership);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+
+  const [selectedChannel, setSelectedChannel] = useState<string>("");
+  const [productFilter, setProductFilter] = useState<ProductFilter>("all");
+  const [orderingId, setOrderingId] = useState<string | null>(null);
+
+  const [redeemCode, setRedeemCode] = useState("");
+  const [redeeming, setRedeeming] = useState(false);
+  const [generatingCode, setGeneratingCode] = useState(false);
+
+  const [orderFilter, setOrderFilter] = useState<OrderFilter>("all");
+  const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
+
+  const reload = useCallback(async (silent = false) => {
+    if (silent) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      await Promise.all([
+        useSession.getState().refreshMembership(),
+        useSession.getState().refreshLicense({ silent: true }),
+      ]);
+    } catch (e) {
+      setError(e instanceof Error ? e : new Error(String(e)));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    reload(Boolean(useSession.getState().membership));
+  }, [reload]);
+
+  const providers = membership?.providers || [];
+  const provMap = useMemo(() => new Map<string, PaymentProvider>(providers.map((p) => [p.id, p])), [providers]);
+  const sandboxEnabled = Boolean(membership?.sandboxEnabled);
+
+  // 初始化默认选中的支付渠道：优先首个已启用渠道 > 沙盒（若开启）> 微信支付
+  useEffect(() => {
+    if (!membership || selectedChannel) return;
+    const firstReady = FIVE_CHANNELS.find((c) => isProviderReady(provMap.get(c.id)));
+    if (firstReady) setSelectedChannel(firstReady.id);
+    else if (sandboxEnabled) setSelectedChannel(SANDBOX_CHANNEL.id);
+    else setSelectedChannel(FIVE_CHANNELS[0].id);
+  }, [membership, provMap, sandboxEnabled, selectedChannel]);
+
+  const activeChannel = selectedChannel || FIVE_CHANNELS[0].id;
+  const scale = membership?.scale || 1000000;
+  const totalMicros =
+    (membership?.user?.subAvailableMicros || 0) + (membership?.user?.topupAvailableMicros || 0);
+
+  const products = membership?.products || [];
+  const filteredProducts = useMemo(() => {
+    if (productFilter === "all") return products;
+    return products.filter((p) => p.kind === productFilter);
+  }, [products, productFilter]);
+
+  const orders = membership?.orders || [];
+  const filteredOrders = useMemo(() => {
+    if (orderFilter === "all") return orders;
+    if (orderFilter === "other") return orders.filter((o) => o.status !== "pending" && o.status !== "credited");
+    return orders.filter((o) => o.status === orderFilter);
+  }, [orders, orderFilter]);
+
+  const handleOrder = async (product: TopupProduct) => {
+    setOrderingId(product.id);
+    try {
+      await createAndPayOrder(product.id, activeChannel);
+    } finally {
+      setOrderingId(null);
+    }
+  };
+
+  const handleRedeem = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const code = redeemCode.trim();
+    if (!code) {
+      toast.warning("请输入充值卡密或会员兑换码");
+      return;
+    }
+    setRedeeming(true);
+    try {
+      const res = await api.post<{ grantedMicros?: number }>("/api/v1/membership/redeem", {
+        userId: effectiveUserId(),
+        code,
+      });
+      setRedeemCode("");
+      toast.success(`兑换成功，已入账 ${fmtPoints(res.grantedMicros, scale)} 永久积分`);
+      await reload(true);
+    } catch (err) {
+      toast.error(errMsg(err), { title: "兑换失败" });
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
+  const handleGenerateAdminCode = async () => {
+    setGeneratingCode(true);
+    try {
+      const res = await api.post<{ code: string }>("/api/v1/membership/redeem/generate", {
+        points: 888,
+        note: "管理员生成卡密",
+      });
+      setRedeemCode(res.code);
+      await copyText(res.code);
+      toast.success(`已生成 888 积分卡密并填入输入框：${res.code}`);
+    } catch (err) {
+      toast.error(errMsg(err), { title: "生成卡密失败" });
+    } finally {
+      setGeneratingCode(false);
+    }
+  };
+
+  const handleConfirmSandbox = async (orderId: string) => {
+    setConfirmingOrderId(orderId);
+    try {
+      await confirmSandboxOrder(orderId);
+      await reload(true);
+    } finally {
+      setConfirmingOrderId(null);
+    }
+  };
+
+  const orderColumns: Column<RechargeOrder>[] = [
+    {
+      key: "merchantOrderNo",
+      title: "商户订单号",
+      width: 190,
+      render: (o) => <code className="hh-small">{o.merchantOrderNo}</code>,
+    },
+    {
+      key: "productName",
+      title: "商品名称",
+      render: (o) => <span className="hh-strong">{o.productName}</span>,
+    },
+    {
+      key: "provider",
+      title: "支付渠道",
+      width: 140,
+      render: (o) => (
+        <span className="hh-row hh-gap-1">
+          <span>{providerLabel(o.provider)}</span>
+          {o.providerConfigVersion ? <span className="hh-xs hh-subtle">v{o.providerConfigVersion}</span> : null}
+        </span>
+      ),
+    },
+    {
+      key: "amountFen",
+      title: "实付金额",
+      numeric: true,
+      width: 100,
+      sortValue: (o) => o.amountFen,
+      render: (o) => <span className="hh-strong">¥ {fen(o.amountFen)}</span>,
+    },
+    {
+      key: "status",
+      title: "状态",
+      width: 100,
+      render: (o) => {
+        const st = orderStatus(o.status);
+        return (
+          <Badge tone={st.tone} dot>
+            {st.label}
+          </Badge>
+        );
+      },
+    },
+    {
+      key: "actions",
+      title: "收银台 / 流水号",
+      width: 210,
+      render: (o) =>
+        o.status === "pending" ? (
+          <div className="hh-row-wrap hh-gap-1">
+            <Button size="sm" icon={<QrCode />} onClick={() => openOrderById(o.id)}>
+              查看支付码
+            </Button>
+            {sandboxEnabled && o.provider === "local_sandbox" && (
+              <Button
+                size="sm"
+                variant="soft"
+                icon={<FlaskConical />}
+                loading={confirmingOrderId === o.id}
+                onClick={() => handleConfirmSandbox(o.id)}
+              >
+                沙盒入账
+              </Button>
+            )}
+          </div>
+        ) : (
+          <span className="hh-mono hh-small hh-subtle">{o.providerTradeNo || "—"}</span>
+        ),
+    },
+  ];
+
+  const allChannels = sandboxEnabled ? [...FIVE_CHANNELS, SANDBOX_CHANNEL] : FIVE_CHANNELS;
+
+  return (
+    <Page>
+      <PageHeader
+        icon={<tool.Icon />}
+        title={tool.name}
+        badge={
+          membership ? (
+            <span className="hh-row hh-gap-1">
+              <Badge tone="accent" size="lg" icon={<Wallet />}>
+                可用 {fmtPoints(totalMicros, scale)} 积分
+              </Badge>
+              {membership.plan?.name && <Badge tone="neutral">{membership.plan.name}</Badge>}
+            </span>
+          ) : undefined
+        }
+        description="支持五大支付渠道直购会员套餐与永久积分包，或兑换卡密实时到账"
+        actions={
+          <>
+            <Button icon={<Globe />} onClick={() => openWebPortalEntry("/portal")}>
+              网页门户收银台
+            </Button>
+            <Button icon={<RefreshCw />} loading={refreshing} onClick={() => reload(true)}>
+              刷新
+            </Button>
+          </>
+        }
+      />
+
+      {loading && !membership ? (
+        <Panel>
+          <LoadingBlock rows={5} />
+        </Panel>
+      ) : error && !membership ? (
+        <ErrorState error={error} onRetry={() => reload(false)} />
+      ) : membership ? (
+        <div className={s.container}>
+          {/* 双端统一收银台横幅 */}
+          <Alert
+            tone="accent"
+            icon={<Globe />}
+            title="双端统一支付实时同步"
+            actions={
+              <Button size="sm" variant="soft" icon={<ExternalLink />} onClick={() => openWebPortalEntry("/portal")}>
+                打开网页收银台
+              </Button>
+            }
+          >
+            支持桌面客户端与网页门户 <code>/portal</code> 统一下单，同一账号的充值订单、会员等级与双账本积分实时同步到账。
+          </Alert>
+
+          {/* 第一步：选择支付渠道 */}
+          <Panel
+            title="选择支付渠道"
+            subtitle="选中下方渠道后，点击任意套餐即可唤起收银台扫码或跳转支付"
+            icon={<CreditCard />}
+            actions={
+              <Button size="sm" variant="ghost" icon={<Settings />} onClick={() => navigate("admin-settings")}>
+                配置支付渠道密钥
+              </Button>
+            }
+          >
+            <div className={s.channelGrid} role="radiogroup" aria-label="支付渠道">
+              {allChannels.map((ch) => {
+                const isSandbox = ch.id === SANDBOX_CHANNEL.id;
+                const info = provMap.get(ch.id);
+                const ready = isSandbox || isProviderReady(info);
+                const active = activeChannel === ch.id;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={clsx(s.channelCard, active && s.channelCardActive)}
+                    onClick={() => setSelectedChannel(ch.id)}
+                  >
+                    <div className={s.channelName}>
+                      <span>{ch.label}</span>
+                      {active && <CheckCircle2 />}
+                    </div>
+                    <div className={s.channelHint}>{ch.hint}</div>
+                    <div>
+                      {isSandbox ? (
+                        <Badge tone="info" dot>
+                          沙盒可用
+                        </Badge>
+                      ) : ready ? (
+                        <Badge tone="success" dot>
+                          已启用 v{info?.version || 1}
+                        </Badge>
+                      ) : (
+                        <Badge tone="warning" dot>
+                          待配置密钥
+                        </Badge>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </Panel>
+
+          {/* 第二步：会员套餐与积分充值包 */}
+          <Panel
+            title="会员套餐与积分充值包"
+            subtitle={`当前支付方式：${providerLabel(activeChannel)}`}
+            icon={<Sparkles />}
+            actions={
+              <Segmented<ProductFilter>
+                value={productFilter}
+                onChange={setProductFilter}
+                items={[
+                  { value: "all", label: "全部", count: products.length },
+                  {
+                    value: "membership",
+                    label: "会员套餐",
+                    count: products.filter((p) => p.kind === "membership").length,
+                  },
+                  {
+                    value: "points_pack",
+                    label: "积分包",
+                    count: products.filter((p) => p.kind === "points_pack").length,
+                  },
+                ]}
+              />
+            }
+          >
+            {filteredProducts.length === 0 ? (
+              <EmptyState compact title="当前分类暂无可购商品" description="请切换其他商品分类查看" />
+            ) : (
+              <div className={s.productGrid}>
+                {filteredProducts.map((p) => {
+                  const isHighlight = highlightProductId ? p.id === highlightProductId : p.id === "sub_pro_y";
+                  return (
+                    <div key={p.id} className={clsx(s.productCard, isHighlight && s.productCardHighlight)}>
+                      <div className="hh-between">
+                        <span className="hh-strong" style={{ fontSize: "var(--fs-14)" }}>
+                          {p.name}
+                        </span>
+                        <div className="hh-row hh-gap-1">
+                          {p.badge && (
+                            <Badge tone="accent" solid={isHighlight}>
+                              {p.badge}
+                            </Badge>
+                          )}
+                          <Badge tone={p.kind === "membership" ? "info" : "neutral"}>
+                            {p.kind === "membership" ? "会员" : "积分"}
+                          </Badge>
+                        </div>
+                      </div>
+
+                      <div className={s.productPrice}>
+                        <small>¥</small>
+                        {fen(p.amountFen)}
+                      </div>
+
+                      <div className={s.productMeta}>
+                        <div>
+                          到账 <strong style={{ color: "var(--text)" }}>{p.points}</strong>
+                          {p.bonusPoints ? (
+                            <span className="hh-accent"> + 赠 {p.bonusPoints}</span>
+                          ) : null}{" "}
+                          积分
+                        </div>
+                        <div className="hh-subtle">
+                          {p.kind === "membership"
+                            ? "支付后立即升级会员等级并享算力折扣权益"
+                            : "计入充值永久积分桶，永不过期"}
+                        </div>
+                      </div>
+
+                      <Button
+                        variant={isHighlight ? "primary" : "soft"}
+                        block
+                        icon={activeChannel === SANDBOX_CHANNEL.id ? <FlaskConical /> : <CreditCard />}
+                        loading={orderingId === p.id}
+                        onClick={() => handleOrder(p)}
+                      >
+                        使用 {providerLabel(activeChannel)} 支付
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Panel>
+
+          {/* 第三步：卡密兑换 */}
+          <Panel title="卡密兑换码激活" subtitle="输入管理员发放的充值卡密或会员兑换码即可实时入账" icon={<Ticket />}>
+            <form className={s.redeemRow} onSubmit={handleRedeem}>
+              <Input
+                mono
+                className={s.redeemInput}
+                value={redeemCode}
+                onChange={(e) => setRedeemCode(e.target.value)}
+                placeholder="请输入充值卡密或会员兑换码…"
+                aria-label="卡密兑换码"
+              />
+              <Button type="submit" variant="soft" icon={<Gift />} loading={redeeming}>
+                立即兑换入账
+              </Button>
+              {isAdmin() && (
+                <Button icon={<Sparkles />} loading={generatingCode} onClick={handleGenerateAdminCode}>
+                  管理员生成 888 积分卡密
+                </Button>
+              )}
+            </form>
+          </Panel>
+
+          {/* 第四步：充值订单与回调记录 */}
+          <Panel
+            title="充值订单与回调记录"
+            subtitle={`共 ${orders.length} 笔订单`}
+            icon={<ReceiptText />}
+            flush
+            actions={
+              <div className="hh-row-wrap">
+                <Segmented<OrderFilter>
+                  value={orderFilter}
+                  onChange={setOrderFilter}
+                  items={[
+                    { value: "all", label: "全部" },
+                    { value: "pending", label: "待支付" },
+                    { value: "credited", label: "已到账" },
+                    { value: "other", label: "已关闭/失败" },
+                  ]}
+                />
+                <Button size="sm" icon={<RefreshCw />} loading={refreshing} onClick={() => reload(true)}>
+                  刷新订单
+                </Button>
+              </div>
+            }
+          >
+            {filteredOrders.length === 0 ? (
+              <EmptyState
+                cat
+                compact
+                title={orders.length === 0 ? "暂无充值订单" : "没有符合状态的订单"}
+                description={
+                  orders.length === 0
+                    ? "点击上方任一套餐或积分包即可发起下单并在收银台扫码完成支付"
+                    : "切换筛选条件查看其他状态的订单"
+                }
+              />
+            ) : (
+              <Table flush columns={orderColumns} data={filteredOrders} rowKey={(o) => o.id} />
+            )}
+          </Panel>
+
+          {/* 一机一码设备授权卡片 */}
+          <LicenseCard onActivated={() => reload(true)} />
+        </div>
+      ) : null}
+    </Page>
+  );
+}

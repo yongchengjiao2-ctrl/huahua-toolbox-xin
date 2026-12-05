@@ -1,0 +1,1070 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+namespace HuahuaToolboxV6
+{
+    /// <summary>
+    /// Shared path resolver and bidirectional runtime-links.json store consumed by
+    /// HuahuaToolbox.exe, core-engine (runtimehub), and standalone HuahuaFilm.exe.
+    /// </summary>
+    internal static class RuntimeLinksStore
+    {
+        private static readonly object SyncRoot = new object();
+
+        public static string GetDataRoot()
+        {
+            string envData = Environment.GetEnvironmentVariable("HUAHUA_DATA_DIR");
+            if (!string.IsNullOrWhiteSpace(envData))
+            {
+                return envData.Trim();
+            }
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "HuahuaToolboxV6");
+        }
+
+        public static string GetRuntimeLinksPath()
+        {
+            return Path.Combine(GetDataRoot(), "runtime-links.json");
+        }
+
+        public static string ReadLink(string component)
+        {
+            if (string.IsNullOrWhiteSpace(component)) return "";
+            string key = component.Trim().ToLowerInvariant();
+            string dataRoot = GetDataRoot();
+            string[] files = new[]
+            {
+                Path.Combine(dataRoot, "runtime-links.json"),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HuahuaToolboxV6", "runtime-links.json"),
+                Path.Combine(dataRoot, "data", "runtimehub", "linkedPaths.json")
+            };
+
+            foreach (string file in files)
+            {
+                try
+                {
+                    if (!File.Exists(file)) continue;
+                    string raw = File.ReadAllText(file, Encoding.UTF8);
+                    Dictionary<string, object> root = JsonHelper.ParseObject(raw);
+                    if (root == null) continue;
+
+                    // Flat runtime-links.json schema
+                    object directVal;
+                    if (TryGetCaseInsensitive(root, key, out directVal))
+                    {
+                        string s = directVal as string;
+                        if (!string.IsNullOrWhiteSpace(s)) return s.Trim();
+                    }
+
+                    // Nested linkedPaths.json schema
+                    object nestedObj;
+                    if (TryGetCaseInsensitive(root, "linkedPaths", out nestedObj))
+                    {
+                        Dictionary<string, object> nested = nestedObj as Dictionary<string, object>;
+                        object recObj;
+                        if (nested != null && TryGetCaseInsensitive(nested, key, out recObj))
+                        {
+                            Dictionary<string, object> rec = recObj as Dictionary<string, object>;
+                            if (rec != null)
+                            {
+                                string p = JsonHelper.GetString(rec, "path", "");
+                                if (!string.IsNullOrWhiteSpace(p)) return p.Trim();
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+            return "";
+        }
+
+        public static bool SaveLink(string component, string targetPath)
+        {
+            if (string.IsNullOrWhiteSpace(component) || string.IsNullOrWhiteSpace(targetPath)) return false;
+            string key = component.Trim().ToLowerInvariant();
+            string val = targetPath.Trim();
+
+            lock (SyncRoot)
+            {
+                try
+                {
+                    string file = GetRuntimeLinksPath();
+                    string dir = Path.GetDirectoryName(file);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+                    var map = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+                    if (File.Exists(file))
+                    {
+                        try
+                        {
+                            Dictionary<string, object> existing = JsonHelper.ParseObject(File.ReadAllText(file, Encoding.UTF8));
+                            if (existing != null)
+                            {
+                                foreach (KeyValuePair<string, object> kv in existing)
+                                {
+                                    map[kv.Key] = kv.Value;
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+                    map[key] = val;
+                    map["updatedAt"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+
+                    string tmp = file + "." + Guid.NewGuid().ToString("N").Substring(0, 6) + ".tmp";
+                    File.WriteAllText(tmp, JsonHelper.Serialize(map), new UTF8Encoding(false));
+                    if (File.Exists(file))
+                    {
+                        try
+                        {
+                            File.Replace(tmp, file, null);
+                        }
+                        catch
+                        {
+                            File.Delete(file);
+                            File.Move(tmp, file);
+                        }
+                    }
+                    else
+                    {
+                        File.Move(tmp, file);
+                    }
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
+
+        private static bool TryGetCaseInsensitive(Dictionary<string, object> dict, string key, out object value)
+        {
+            value = null;
+            if (dict == null || string.IsNullOrEmpty(key)) return false;
+            if (dict.TryGetValue(key, out value)) return true;
+            foreach (KeyValuePair<string, object> kv in dict)
+            {
+                if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    value = kv.Value;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static string NormalizeYingceDir(string rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) return "";
+            string clean = rawPath.Trim();
+            try
+            {
+                if (File.Exists(clean)) clean = Path.GetDirectoryName(clean);
+                if (string.IsNullOrEmpty(clean) || !Directory.Exists(clean)) return "";
+
+                var candidates = new List<string>
+                {
+                    clean,
+                    Path.Combine(clean, "tools", "yingce"),
+                    Path.Combine(clean, "yingce")
+                };
+                string parent = Path.GetDirectoryName(clean);
+                if (!string.IsNullOrEmpty(parent))
+                {
+                    candidates.Add(parent);
+                    string grand = Path.GetDirectoryName(parent);
+                    if (!string.IsNullOrEmpty(grand)) candidates.Add(grand);
+                }
+
+                foreach (string dir in candidates)
+                {
+                    if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                    string nodeExe = Path.Combine(dir, "runtime", "node", "node.exe");
+                    if (!File.Exists(nodeExe)) continue;
+                    string backendExe = Path.Combine(dir, "runtime", "canvas-backend.exe");
+                    string webIndex = Path.Combine(dir, "web", "dist", "index.html");
+                    if (File.Exists(backendExe) || File.Exists(webIndex))
+                    {
+                        return Path.GetFullPath(dir);
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        public static string ResolveYingceDir(string baseDir)
+        {
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string[] candidates = new[]
+            {
+                Path.Combine(baseDir ?? "", "tools", "yingce"),
+                ReadLink("yingce"),
+                Environment.GetEnvironmentVariable("HUAHUA_YINGCE_DIR"),
+                Environment.GetEnvironmentVariable("YINGCE_DIR"),
+                Path.Combine(GetDataRoot(), "runtimes", "yingce"),
+                Path.Combine(localApp, "花花的工具箱", "tools", "yingce"),
+                Path.Combine(localApp, "HuahuaToolboxV6", "tools", "yingce"),
+                Path.Combine(progFiles, "YingceCanvas")
+            };
+            foreach (string c in candidates)
+            {
+                string valid = NormalizeYingceDir(c);
+                if (!string.IsNullOrEmpty(valid)) return valid;
+            }
+            return "";
+        }
+
+        public static string ResolveYingceHostScript(string baseDir)
+        {
+            string direct = Path.Combine(baseDir ?? "", "tools", "yingce-host", "host-v3.cjs");
+            if (File.Exists(direct)) return direct;
+
+            string cur = baseDir;
+            for (int i = 0; i < 6 && !string.IsNullOrEmpty(cur); i++)
+            {
+                string cand = Path.Combine(cur, "tools", "yingce-host", "host-v3.cjs");
+                if (File.Exists(cand)) return cand;
+                cur = Path.GetDirectoryName(cur);
+            }
+
+            string legacy = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "花花的工具箱", "tools", "yingce-host", "host-v3.cjs");
+            if (File.Exists(legacy)) return legacy;
+
+            return "";
+        }
+
+        public static string Resolve831ExtensionDir(string baseDir)
+        {
+            string direct = Path.Combine(baseDir ?? "", "tools", "831-extension");
+            if (File.Exists(Path.Combine(direct, "manifest.json"))) return direct;
+
+            string cur = baseDir;
+            for (int i = 0; i < 6 && !string.IsNullOrEmpty(cur); i++)
+            {
+                string cand = Path.Combine(cur, "tools", "831-extension");
+                if (File.Exists(Path.Combine(cand, "manifest.json"))) return cand;
+                cur = Path.GetDirectoryName(cur);
+            }
+
+            string legacy = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "花花的工具箱", "tools", "831-extension");
+            if (File.Exists(Path.Combine(legacy, "manifest.json"))) return legacy;
+
+            return "";
+        }
+
+        public static string NormalizeLxMusicExe(string rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) return "";
+            string clean = rawPath.Trim();
+            try
+            {
+                if (File.Exists(clean) &&
+                    string.Equals(Path.GetFileName(clean), "lx-music-desktop.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Path.GetFullPath(clean);
+                }
+                if (!Directory.Exists(clean)) return "";
+
+                string[] candidates = new[]
+                {
+                    Path.Combine(clean, "lx-music-desktop.exe"),
+                    Path.Combine(clean, "tools", "lx-music", "lx-music-desktop.exe"),
+                    Path.Combine(clean, "lx-music", "lx-music-desktop.exe")
+                };
+                foreach (string c in candidates)
+                {
+                    if (File.Exists(c)) return Path.GetFullPath(c);
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        public static string ResolveLxMusicExe(string baseDir)
+        {
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string progFiles86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            string[] candidates = new[]
+            {
+                Path.Combine(baseDir ?? "", "tools", "lx-music", "lx-music-desktop.exe"),
+                ReadLink("lx-music"),
+                Environment.GetEnvironmentVariable("HUAHUA_LXMUSIC_DIR"),
+                Path.Combine(GetDataRoot(), "runtimes", "lx-music", "lx-music-desktop.exe"),
+                Path.Combine(localApp, "花花的工具箱", "tools", "lx-music", "lx-music-desktop.exe"),
+                Path.Combine(localApp, "HuahuaToolboxV6", "tools", "lx-music", "lx-music-desktop.exe"),
+                Path.Combine(localApp, "Programs", "lx-music-desktop", "lx-music-desktop.exe"),
+                Path.Combine(progFiles, "lx-music-desktop", "lx-music-desktop.exe"),
+                Path.Combine(progFiles86, "lx-music-desktop", "lx-music-desktop.exe")
+            };
+            foreach (string c in candidates)
+            {
+                string valid = NormalizeLxMusicExe(c);
+                if (!string.IsNullOrEmpty(valid)) return valid;
+            }
+            return "";
+        }
+
+        public static string NormalizeLibVlcDir(string rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) return "";
+            string clean = rawPath.Trim();
+            try
+            {
+                if (File.Exists(clean) &&
+                    string.Equals(Path.GetFileName(clean), "libvlc.dll", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Path.GetFullPath(Path.GetDirectoryName(clean));
+                }
+                if (!Directory.Exists(clean)) return "";
+
+                string[] candidates = new[]
+                {
+                    clean,
+                    Path.Combine(clean, "win-x64"),
+                    Path.Combine(clean, "libvlc", "win-x64"),
+                    Path.Combine(clean, "libvlc")
+                };
+                foreach (string d in candidates)
+                {
+                    if (File.Exists(Path.Combine(d, "libvlc.dll"))) return Path.GetFullPath(d);
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        public static string ResolveLibVlcDir(string baseDir)
+        {
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string progFiles86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            string[] candidates = new[]
+            {
+                Path.Combine(baseDir ?? "", "libvlc", "win-x64"),
+                ReadLink("libvlc"),
+                Environment.GetEnvironmentVariable("HUAHUA_LIBVLC_DIR"),
+                Path.Combine(GetDataRoot(), "runtimes", "libvlc", "win-x64"),
+                Path.Combine(localApp, "花花的工具箱", "libvlc", "win-x64"),
+                Path.Combine(localApp, "HuahuaToolboxV6", "libvlc", "win-x64"),
+                Path.Combine(progFiles, "VideoLAN", "VLC"),
+                @"C:\Program Files\VideoLAN\VLC",
+                Path.Combine(progFiles86, "VideoLAN", "VLC")
+            };
+            foreach (string c in candidates)
+            {
+                string valid = NormalizeLibVlcDir(c);
+                if (!string.IsNullOrEmpty(valid)) return valid;
+            }
+            return "";
+        }
+
+        public static string ResolveHuahuaFilmExe(string baseDir)
+        {
+            string direct = Path.Combine(baseDir ?? "", "HuahuaFilm.exe");
+            if (File.Exists(direct)) return direct;
+
+            string inTools = Path.Combine(baseDir ?? "", "tools", "huahua-film", "HuahuaFilm.exe");
+            if (File.Exists(inTools)) return inTools;
+
+            string cur = baseDir;
+            for (int i = 0; i < 6 && !string.IsNullOrEmpty(cur); i++)
+            {
+                string devRel = Path.Combine(cur, "apps", "huahua-film", "bin", "Release", "net48", "HuahuaFilm.exe");
+                if (File.Exists(devRel)) return devRel;
+                string buildBin = Path.Combine(cur, "build", "bin", "HuahuaFilm.exe");
+                if (File.Exists(buildBin)) return buildBin;
+                cur = Path.GetDirectoryName(cur);
+            }
+            return "";
+        }
+
+        public static string NormalizeFfmpegPath(string rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) return "";
+            string clean = rawPath.Trim();
+            try
+            {
+                if (File.Exists(clean) &&
+                    string.Equals(Path.GetFileName(clean), "ffmpeg.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Path.GetFullPath(clean);
+                }
+                if (!Directory.Exists(clean)) return "";
+                string direct = Path.Combine(clean, "ffmpeg.exe");
+                if (File.Exists(direct)) return Path.GetFullPath(direct);
+                string bin = Path.Combine(clean, "bin", "ffmpeg.exe");
+                if (File.Exists(bin)) return Path.GetFullPath(bin);
+            }
+            catch { }
+            return "";
+        }
+    }
+
+    internal sealed class NativeLaunchResult
+    {
+        public bool Ok;
+        public string Path;
+        public string Error;
+    }
+
+    internal sealed class FolderPickResult
+    {
+        public bool Ok;
+        public bool Cancelled;
+        public string Component;
+        public string Path;
+        public string Error;
+    }
+
+    /// <summary>
+    /// Launches standalone native software processes (HuahuaFilm.exe and lx-music-desktop.exe),
+    /// provides the original LX Music 10-source manager dialog, and handles native runtime folder selection.
+    /// </summary>
+    internal static class NativeAppsLauncher
+    {
+        private const int SW_RESTORE = 9;
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        public static string GetMusicDataRoot()
+        {
+            string envData = Environment.GetEnvironmentVariable("HUAHUA_DATA_DIR");
+            if (!string.IsNullOrWhiteSpace(envData))
+            {
+                return Path.Combine(envData.Trim(), "Music");
+            }
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "HuahuaToolbox", "Music");
+        }
+
+        public static string GetMusicSourceFile()
+        {
+            return Path.Combine(GetMusicDataRoot(), "team-source.js");
+        }
+
+        public static NativeLaunchResult LaunchHuahuaFilm(IWin32Window owner, string baseDir)
+        {
+            // Bring existing standalone HuahuaFilm window to foreground if already running.
+            try
+            {
+                Process[] running = Process.GetProcessesByName("HuahuaFilm");
+                foreach (Process p in running)
+                {
+                    try
+                    {
+                        if (!p.HasExited && p.MainWindowHandle != IntPtr.Zero)
+                        {
+                            ShowWindow(p.MainWindowHandle, SW_RESTORE);
+                            SetForegroundWindow(p.MainWindowHandle);
+                            string runningPath = "";
+                            try { runningPath = p.MainModule != null ? p.MainModule.FileName : ""; } catch { }
+                            return new NativeLaunchResult { Ok = true, Path = runningPath, Error = "" };
+                        }
+                    }
+                    catch { }
+                    finally
+                    {
+                        try { p.Dispose(); } catch { }
+                    }
+                }
+            }
+            catch { }
+
+            string exe = RuntimeLinksStore.ResolveHuahuaFilmExe(baseDir);
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
+            {
+                string msg = "未找到独立版花花影视程序（HuahuaFilm.exe）。请确认已完整安装花花工具箱。";
+                if (owner != null)
+                {
+                    MessageBox.Show(owner, msg, "花花影视启动提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                return new NativeLaunchResult { Ok = false, Path = "", Error = msg };
+            }
+
+            try
+            {
+                var psi = new ProcessStartInfo(exe)
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = Path.GetDirectoryName(exe)
+                };
+                using (Process launched = Process.Start(psi))
+                {
+                    if (launched == null)
+                    {
+                        return new NativeLaunchResult { Ok = false, Path = exe, Error = "无法拉起 HuahuaFilm.exe 进程" };
+                    }
+                }
+                return new NativeLaunchResult { Ok = true, Path = exe, Error = "" };
+            }
+            catch (Exception ex)
+            {
+                if (owner != null)
+                {
+                    MessageBox.Show(owner, "启动花花影视失败：" + ex.Message, "花花影视", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                return new NativeLaunchResult { Ok = false, Path = exe, Error = ex.Message };
+            }
+        }
+
+        public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon)
+        {
+            string exe = RuntimeLinksStore.ResolveLxMusicExe(baseDir);
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
+            {
+                string pickedExe = PromptMountLxMusicDirectory(owner, appIcon);
+                if (string.IsNullOrEmpty(pickedExe))
+                {
+                    return new NativeLaunchResult
+                    {
+                        Ok = false,
+                        Path = "",
+                        Error = "尚未挂载本机洛雪音乐（lx-music-desktop.exe）目录"
+                    };
+                }
+                exe = pickedExe;
+            }
+
+            try
+            {
+                string musicRoot = GetMusicDataRoot();
+                string playerDir = Path.Combine(musicRoot, "Player");
+                string dailyDir = Path.Combine(musicRoot, "HomeDaily");
+                string sourceFile = GetMusicSourceFile();
+                Directory.CreateDirectory(playerDir);
+                Directory.CreateDirectory(dailyDir);
+
+                var psi = new ProcessStartInfo(exe)
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = Path.GetDirectoryName(exe)
+                };
+                psi.EnvironmentVariables["HUAHUA_MUSIC_DATA"] = playerDir;
+                psi.EnvironmentVariables["HUAHUA_MUSIC_DAILY"] = dailyDir;
+                if (File.Exists(sourceFile))
+                {
+                    psi.EnvironmentVariables["HUAHUA_MUSIC_SOURCE"] = sourceFile;
+                }
+
+                // LX Music is Electron single-instance; re-invoking restores hidden/minimized windows automatically.
+                using (Process launched = Process.Start(psi))
+                {
+                    if (launched == null)
+                    {
+                        return new NativeLaunchResult { Ok = false, Path = exe, Error = "无法拉起洛雪音乐进程" };
+                    }
+                }
+                return new NativeLaunchResult { Ok = true, Path = exe, Error = "" };
+            }
+            catch (Exception ex)
+            {
+                if (owner != null)
+                {
+                    MessageBox.Show(owner, "启动洛雪音乐失败：" + ex.Message, "洛雪音乐", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                return new NativeLaunchResult { Ok = false, Path = exe, Error = ex.Message };
+            }
+        }
+
+        private static string PromptMountLxMusicDirectory(IWin32Window owner, Icon appIcon)
+        {
+            string resolvedExe = "";
+            using (var dlg = new Form())
+            {
+                dlg.Text = "洛雪音乐 · 挂载本地播放器";
+                dlg.Size = new Size(540, 260);
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.BackColor = Color.FromArgb(246, 250, 247);
+                dlg.Font = new Font("Microsoft YaHei UI", 9.5f);
+                if (appIcon != null) dlg.Icon = appIcon;
+
+                var titleLbl = new Label
+                {
+                    Text = "未在本机自动检测到洛雪音乐（lx-music-desktop.exe）",
+                    Font = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold),
+                    ForeColor = Color.FromArgb(22, 108, 68),
+                    Location = new Point(24, 22),
+                    Size = new Size(480, 28)
+                };
+                var descLbl = new Label
+                {
+                    Text = "花花工具箱采用轻量外置挂载模式，您可以直接选择电脑上已有的\n" +
+                           "lx-music 目录（包含 lx-music-desktop.exe），一次挂载永久生效并立即启动。",
+                    ForeColor = Color.FromArgb(62, 78, 68),
+                    Location = new Point(24, 58),
+                    Size = new Size(480, 56)
+                };
+                var pickBtn = new Button
+                {
+                    Text = "📁 选择本地 lx-music 目录并立即启动",
+                    BackColor = Color.FromArgb(24, 128, 80),
+                    ForeColor = Color.White,
+                    FlatStyle = FlatStyle.Flat,
+                    Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold),
+                    Cursor = Cursors.Hand,
+                    Location = new Point(24, 130),
+                    Size = new Size(320, 42)
+                };
+                pickBtn.FlatAppearance.BorderSize = 0;
+
+                var cancelBtn = new Button
+                {
+                    Text = "取消",
+                    BackColor = Color.FromArgb(230, 236, 232),
+                    ForeColor = Color.FromArgb(44, 58, 50),
+                    FlatStyle = FlatStyle.Flat,
+                    Cursor = Cursors.Hand,
+                    Location = new Point(358, 130),
+                    Size = new Size(140, 42)
+                };
+                cancelBtn.FlatAppearance.BorderSize = 0;
+
+                pickBtn.Click += delegate
+                {
+                    using (var folder = new FolderBrowserDialog())
+                    {
+                        folder.Description = "请选择包含 lx-music-desktop.exe 的目录";
+                        folder.ShowNewFolderButton = false;
+                        if (folder.ShowDialog(dlg) != DialogResult.OK) return;
+                        string valid = RuntimeLinksStore.NormalizeLxMusicExe(folder.SelectedPath);
+                        if (string.IsNullOrEmpty(valid))
+                        {
+                            MessageBox.Show(dlg, "所选目录中未找到 lx-music-desktop.exe，请重新选择。", "目录校验失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                        RuntimeLinksStore.SaveLink("lx-music", valid);
+                        resolvedExe = valid;
+                        dlg.DialogResult = DialogResult.OK;
+                        dlg.Close();
+                    }
+                };
+                cancelBtn.Click += delegate
+                {
+                    dlg.DialogResult = DialogResult.Cancel;
+                    dlg.Close();
+                };
+
+                dlg.Controls.AddRange(new Control[] { titleLbl, descLbl, pickBtn, cancelBtn });
+                dlg.ShowDialog(owner);
+            }
+            return resolvedExe;
+        }
+
+        /// <summary>
+        /// Original LX Music source manager dialog (10 built-in sources update + custom .js import).
+        /// </summary>
+        public static void ShowLxMusicSourceSettingsDialog(IWin32Window owner, Icon appIcon)
+        {
+            using (var dialog = new Form())
+            {
+                dialog.Text = "洛雪音乐 · 音源管理";
+                dialog.Size = new Size(550, 315);
+                dialog.StartPosition = FormStartPosition.CenterParent;
+                dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dialog.MinimizeBox = false;
+                dialog.MaximizeBox = false;
+                dialog.BackColor = Color.FromArgb(246, 250, 247);
+                dialog.Font = new Font("Microsoft YaHei UI", 9.5f);
+                if (appIcon != null) dialog.Icon = appIcon;
+
+                string sourceFile = GetMusicSourceFile();
+                string existsHint = File.Exists(sourceFile)
+                    ? ("当前已配置本机音源：" + sourceFile)
+                    : "当前使用洛雪内置默认音源，可一键拉取 10 种常用音源或导入自定义 .js 脚本。";
+
+                var info = new Label
+                {
+                    Text = "已支持内置 10 种音源，失败自动尝试其他音源。\n配置更新后，退出洛雪音乐播放器并重新打开即可生效。\n" + existsHint,
+                    Location = new Point(24, 20),
+                    Size = new Size(490, 78),
+                    ForeColor = Color.FromArgb(44, 62, 52)
+                };
+
+                var importBtn = new Button
+                {
+                    Text = "📥 导入自定义洛雪音源脚本 (*.js)",
+                    Location = new Point(24, 112),
+                    Size = new Size(486, 44),
+                    BackColor = Color.White,
+                    ForeColor = Color.FromArgb(24, 86, 58),
+                    FlatStyle = FlatStyle.Flat,
+                    Cursor = Cursors.Hand
+                };
+                importBtn.FlatAppearance.BorderColor = Color.FromArgb(156, 202, 174);
+
+                var updateBtn = new Button
+                {
+                    Text = "🔄 一键更新仓库全部 10 种内置音源",
+                    Location = new Point(24, 172),
+                    Size = new Size(486, 44),
+                    BackColor = Color.FromArgb(24, 128, 80),
+                    ForeColor = Color.White,
+                    FlatStyle = FlatStyle.Flat,
+                    Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold),
+                    Cursor = Cursors.Hand
+                };
+                updateBtn.FlatAppearance.BorderSize = 0;
+
+                var tipLbl = new Label
+                {
+                    Text = "包含音源：changqing / flower / grass / huanyin / huibq / ikun / juhe / lx / qdy / sixyin",
+                    Location = new Point(24, 230),
+                    Size = new Size(490, 32),
+                    ForeColor = Color.FromArgb(100, 118, 108),
+                    Font = new Font("Microsoft YaHei UI", 8.5f)
+                };
+
+                bool busy = false;
+                updateBtn.Click += async delegate
+                {
+                    if (busy) return;
+                    busy = true;
+                    updateBtn.Enabled = false;
+                    importBtn.Enabled = false;
+                    try
+                    {
+                        info.Text = "⏳ 正在获取仓库全部 10 种音源，完成前保留原配置…";
+                        string[] names = new[]
+                        {
+                            "changqing", "flower", "grass", "huanyin", "huibq",
+                            "ikun", "juhe", "lx", "qdy", "sixyin"
+                        };
+
+                        var sourcesList = new List<Dictionary<string, object>>();
+                        int okCount = 0;
+                        foreach (string name in names)
+                        {
+                            string url = "https://raw.githubusercontent.com/pdone/lx-music-source/main/" + name + "/latest.js";
+                            string script = await DownloadTextWithTimeoutAsync(url, 25000);
+                            if (string.IsNullOrEmpty(script) || script.IndexOf("@name", StringComparison.Ordinal) < 0 || script.Length > 4 * 1024 * 1024)
+                            {
+                                throw new InvalidDataException(name + " 音源内容无效");
+                            }
+                            var item = new Dictionary<string, object>();
+                            item["id"] = name;
+                            item["name"] = name;
+                            item["script"] = script;
+                            sourcesList.Add(item);
+                            okCount++;
+                            if (!dialog.IsDisposed)
+                            {
+                                info.Text = string.Format(
+                                    CultureInfo.InvariantCulture,
+                                    "⏳ 正在获取仓库音源 ({0}/{1})：{2} …",
+                                    okCount, names.Length, name);
+                            }
+                        }
+
+                        var payload = new Dictionary<string, object>();
+                        payload["sources"] = sourcesList;
+                        var ser = new JavaScriptSerializer();
+                        ser.MaxJsonLength = 32 * 1024 * 1024;
+                        string data = ser.Serialize(payload);
+
+                        await SaveMusicSourceAtomicallyAsync(sourceFile, data);
+                        if (!dialog.IsDisposed)
+                        {
+                            info.Text = "✅ 10 种音源已全部更新保存！\n请退出洛雪音乐后重新打开，即可自动生效并在失败时智能切换。";
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        if (!dialog.IsDisposed)
+                        {
+                            info.Text = "⚠ 更新失败，原音源配置保持不变。";
+                            MessageBox.Show(dialog, ex.Message, "音源更新失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                    }
+                    finally
+                    {
+                        busy = false;
+                        if (!dialog.IsDisposed)
+                        {
+                            updateBtn.Enabled = true;
+                            importBtn.Enabled = true;
+                        }
+                    }
+                };
+
+                importBtn.Click += async delegate
+                {
+                    if (busy) return;
+                    using (var picker = new OpenFileDialog())
+                    {
+                        picker.Filter = "洛雪自定义音源 (*.js)|*.js";
+                        picker.Title = "选择要导入的洛雪音源脚本";
+                        if (picker.ShowDialog(dialog) != DialogResult.OK) return;
+
+                        busy = true;
+                        importBtn.Enabled = false;
+                        updateBtn.Enabled = false;
+                        try
+                        {
+                            string script = File.ReadAllText(picker.FileName, Encoding.UTF8);
+                            if (script.Length > 4 * 1024 * 1024 ||
+                                script.IndexOf("@name", StringComparison.Ordinal) < 0 ||
+                                script.IndexOf("lx", StringComparison.OrdinalIgnoreCase) < 0)
+                            {
+                                throw new InvalidDataException("请选择有效的洛雪音源脚本（需包含 @name 与 lx 标识，最大 4MB）。");
+                            }
+                            await SaveMusicSourceAtomicallyAsync(sourceFile, script);
+                            if (!dialog.IsDisposed)
+                            {
+                                info.Text = "✅ 自定义音源已保存到：" + sourceFile + "\n请关闭洛雪音乐后重新打开生效。";
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            if (!dialog.IsDisposed)
+                            {
+                                MessageBox.Show(dialog, "音源未保存：" + ex.Message, "音源设置", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            }
+                        }
+                        finally
+                        {
+                            busy = false;
+                            if (!dialog.IsDisposed)
+                            {
+                                importBtn.Enabled = true;
+                                updateBtn.Enabled = true;
+                            }
+                        }
+                    }
+                };
+
+                dialog.FormClosing += delegate(object s, FormClosingEventArgs e)
+                {
+                    if (busy) e.Cancel = true;
+                };
+
+                dialog.Controls.AddRange(new Control[] { info, importBtn, updateBtn, tipLbl });
+                dialog.ShowDialog(owner);
+            }
+        }
+
+        private static async Task<string> DownloadTextWithTimeoutAsync(string url, int timeoutMs)
+        {
+            using (var wc = new WebClient())
+            {
+                wc.Encoding = Encoding.UTF8;
+                wc.Headers.Add("User-Agent", "HuahuaToolbox/6.0");
+                Task<string> dlTask = wc.DownloadStringTaskAsync(new Uri(url));
+                Task done = await Task.WhenAny(dlTask, Task.Delay(timeoutMs));
+                if (done != dlTask)
+                {
+                    try { wc.CancelAsync(); } catch { }
+                    throw new TimeoutException("下载超时：" + url);
+                }
+                return await dlTask;
+            }
+        }
+
+        private static Task SaveMusicSourceAtomicallyAsync(string destination, string data)
+        {
+            return Task.Run(delegate
+            {
+                string dir = Path.GetDirectoryName(destination);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                string temp = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                File.WriteAllText(temp, data, new UTF8Encoding(false));
+                try
+                {
+                    if (File.Exists(destination))
+                    {
+                        File.Replace(temp, destination, destination + ".bak");
+                    }
+                    else
+                    {
+                        File.Move(temp, destination);
+                    }
+                }
+                finally
+                {
+                    if (File.Exists(temp))
+                    {
+                        try { File.Delete(temp); } catch { }
+                    }
+                }
+            });
+        }
+
+        public static FolderPickResult PickRuntimeFolder(IWin32Window owner, string rawComponent)
+        {
+            string comp = (rawComponent ?? "").Trim().ToLowerInvariant();
+            string description;
+            switch (comp)
+            {
+                case "yingce":
+                    description = "请选择影策个人版目录（需包含 runtime\\node\\node.exe 及 canvas-backend.exe / web\\dist）";
+                    break;
+                case "lx-music":
+                    description = "请选择洛雪音乐目录（需包含 lx-music-desktop.exe）";
+                    break;
+                case "libvlc":
+                    description = "请选择 LibVLC / VLC 目录（需包含 libvlc.dll 或 win-x64\\libvlc.dll）";
+                    break;
+                case "ffmpeg":
+                    description = "请选择 FFmpeg 目录（需包含 ffmpeg.exe 或 bin\\ffmpeg.exe）";
+                    break;
+                case "tts":
+                case "tts1":
+                case "tts2":
+                    description = "请选择本地 TTS 语音合成运行目录";
+                    break;
+                default:
+                    return new FolderPickResult
+                    {
+                        Ok = false,
+                        Cancelled = false,
+                        Component = comp,
+                        Path = "",
+                        Error = "不支持的运行库组件：" + rawComponent
+                    };
+            }
+
+            using (var folder = new FolderBrowserDialog())
+            {
+                folder.Description = description;
+                folder.ShowNewFolderButton = false;
+                if (folder.ShowDialog(owner) != DialogResult.OK)
+                {
+                    return new FolderPickResult
+                    {
+                        Ok = false,
+                        Cancelled = true,
+                        Component = comp,
+                        Path = "",
+                        Error = ""
+                    };
+                }
+
+                string selected = folder.SelectedPath;
+                string normalized = selected;
+                switch (comp)
+                {
+                    case "yingce":
+                        normalized = RuntimeLinksStore.NormalizeYingceDir(selected);
+                        if (string.IsNullOrEmpty(normalized))
+                        {
+                            return new FolderPickResult
+                            {
+                                Ok = false,
+                                Cancelled = false,
+                                Component = comp,
+                                Path = selected,
+                                Error = "所选目录未找到有效的影策运行时（需要 runtime\\node\\node.exe 及 canvas-backend.exe 或 web\\dist\\index.html）"
+                            };
+                        }
+                        break;
+                    case "lx-music":
+                        normalized = RuntimeLinksStore.NormalizeLxMusicExe(selected);
+                        if (string.IsNullOrEmpty(normalized))
+                        {
+                            return new FolderPickResult
+                            {
+                                Ok = false,
+                                Cancelled = false,
+                                Component = comp,
+                                Path = selected,
+                                Error = "所选目录未找到 lx-music-desktop.exe"
+                            };
+                        }
+                        break;
+                    case "libvlc":
+                        normalized = RuntimeLinksStore.NormalizeLibVlcDir(selected);
+                        if (string.IsNullOrEmpty(normalized))
+                        {
+                            return new FolderPickResult
+                            {
+                                Ok = false,
+                                Cancelled = false,
+                                Component = comp,
+                                Path = selected,
+                                Error = "所选目录及其 win-x64 子目录中未找到 libvlc.dll"
+                            };
+                        }
+                        break;
+                    case "ffmpeg":
+                        normalized = RuntimeLinksStore.NormalizeFfmpegPath(selected);
+                        if (string.IsNullOrEmpty(normalized))
+                        {
+                            return new FolderPickResult
+                            {
+                                Ok = false,
+                                Cancelled = false,
+                                Component = comp,
+                                Path = selected,
+                                Error = "所选目录及其 bin 子目录中未找到 ffmpeg.exe"
+                            };
+                        }
+                        break;
+                }
+
+                RuntimeLinksStore.SaveLink(comp, normalized);
+                return new FolderPickResult
+                {
+                    Ok = true,
+                    Cancelled = false,
+                    Component = comp,
+                    Path = normalized,
+                    Error = ""
+                };
+            }
+        }
+
+        public static Dictionary<string, object> CollectNativeCapabilities(string baseDir, string requestId)
+        {
+            string yingcePath = RuntimeLinksStore.ResolveYingceDir(baseDir);
+            string yingceHostPath = RuntimeLinksStore.ResolveYingceHostScript(baseDir);
+            string ext831Path = RuntimeLinksStore.Resolve831ExtensionDir(baseDir);
+            string filmExePath = RuntimeLinksStore.ResolveHuahuaFilmExe(baseDir);
+            string lxMusicPath = RuntimeLinksStore.ResolveLxMusicExe(baseDir);
+            string libvlcPath = RuntimeLinksStore.ResolveLibVlcDir(baseDir);
+
+            var caps = new Dictionary<string, object>();
+            caps["type"] = "native_capabilities";
+            if (!string.IsNullOrEmpty(requestId)) caps["requestId"] = requestId;
+            caps["shellVersion"] = "6.0.0";
+            caps["yingceDetected"] = !string.IsNullOrEmpty(yingcePath) && !string.IsNullOrEmpty(yingceHostPath);
+            caps["yingcePath"] = yingcePath;
+            caps["yingceHostDetected"] = !string.IsNullOrEmpty(yingceHostPath);
+            caps["ext831Detected"] = !string.IsNullOrEmpty(ext831Path);
+            caps["ext831Path"] = ext831Path;
+            caps["filmExeDetected"] = !string.IsNullOrEmpty(filmExePath);
+            caps["filmExePath"] = filmExePath;
+            caps["lxMusicDetected"] = !string.IsNullOrEmpty(lxMusicPath);
+            caps["lxMusicPath"] = lxMusicPath;
+            caps["libvlcDetected"] = !string.IsNullOrEmpty(libvlcPath);
+            caps["libvlcPath"] = libvlcPath;
+            caps["runtimeLinksPath"] = RuntimeLinksStore.GetRuntimeLinksPath();
+            return caps;
+        }
+    }
+}

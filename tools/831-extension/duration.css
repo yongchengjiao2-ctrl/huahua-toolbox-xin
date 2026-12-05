@@ -1,0 +1,18 @@
+.duration-tool{padding:14px;background:#fff;border:1px solid var(--line);border-radius:10px;color:var(--ink)}
+.duration-tool h2{font-size:16px;margin:0 0 14px}.duration-tool h3{font-size:14px;margin:22px 0 8px;padding-top:14px;border-top:1px solid var(--line)}
+.duration-tool label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}.duration-tool input{width:100%;box-sizing:border-box;caret-color:var(--green-dark)}
+.duration-tool button{width:100%;margin-top:10px}.duration-tool p{line-height:1.7;overflow-wrap:anywhere;margin:10px 0;font-size:13px}
+#durationTotal{font-weight:600;white-space:pre-line;font-variant-numeric:tabular-nums}#durationWarnings{white-space:pre-line;color:#6f5315;background:#fff8e8;border-radius:6px;padding:9px}
+#durationTargets p,#durationGroups p{padding:9px 0;margin:0;border-bottom:1px solid #edf3ef;font-variant-numeric:tabular-nums}#durationStatus{color:#506058}
+.duration-tool button:disabled{opacity:.65;cursor:wait}.duration-tool button:hover{filter:brightness(.97)}
+.duration-tool button:focus-visible,.duration-tool input:focus-visible{outline:2px solid var(--green-dark);outline-offset:3px}.duration-tool ::selection{background:#cfefdf;color:var(--ink)}
+.tabs,.episode-compact .tabs{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}.tabs .duration-active{background:#fff!important;color:var(--green-dark)!important;font-weight:700!important}
+.duration-view{min-width:0}.duration-view main,.duration-tool,.duration-tool input{min-width:0}
+
+.duration-tool select{width:100%;min-width:0;padding:9px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font:inherit}
+.generation-tool label{margin-top:14px}.generation-pair{display:flex;gap:10px;align-items:end}.generation-pair>div,.generation-pair>button{flex:1;min-width:0}
+.generation-tool input{padding:9px;border:1px solid var(--line);border-radius:6px;font:inherit;color:var(--ink)}
+.duration-tool select:focus-visible{outline:2px solid var(--green-dark);outline-offset:2px}#generationSummary{white-space:pre-line;font-weight:600;font-variant-numeric:tabular-nums}#generationIssues p{color:#8c3325;border-bottom:1px solid var(--line);padding-bottom:8px}
+.generation-view,.generation-view main,.generation-tool{min-width:0}.generation-view{overflow-y:auto!important;height:auto!important}.generation-view main{overflow:visible!important}
+
+.generation-tool .primary{background:#087d53;color:#fff}.generation-tool #generationSummary{font-size:17px;line-height:1.8}.generation-tool details{margin-top:16px}.generation-tool summary{cursor:pointer;color:#126044;font-weight:600}

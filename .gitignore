@@ -1,0 +1,59 @@
+# =============================================================================
+# Huahua Toolbox 6.0 · .gitignore
+# =============================================================================
+
+# Build outputs, installers & local caches
+/build/
+/.cache/
+/.local-data/
+/tmp/
+*.tmp
+*.bak
+
+# Node / Vite / TypeScript
+node_modules/
+.vite/
+*.tsbuildinfo
+
+# .NET / C# build outputs
+apps/*/bin/
+apps/*/obj/
+packaging/*/bin/
+packaging/*/obj/
+*.user
+*.suo
+.vs/
+
+# Go binaries & test outputs
+services/core-engine/core-engine
+services/core-engine/core-engine.exe
+*.test
+*.out
+coverage.html
+
+# Secrets, certificates & local databases (NEVER commit real credentials!)
+.env
+.env.*
+deploy/**/.env
+deploy/**/.env.*
+!.env.example
+!.env.*.example
+!deploy/**/.env.example
+!deploy/**/.env.*.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.log
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/

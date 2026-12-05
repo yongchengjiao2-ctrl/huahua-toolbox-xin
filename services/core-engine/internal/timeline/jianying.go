@@ -1,0 +1,1032 @@
+package timeline
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var (
+	ErrDraftLocked          = errors.New("检测到剪映草稿锁文件，草稿可能正在编辑中，已阻止覆盖以保护原稿")
+	ErrJianyingProcessBusy  = errors.New("检测到剪映专业版 (JianyingPro) 正在运行且目标草稿已存在，为防覆盖损坏请先关闭剪映或勾选另存新草稿")
+)
+
+type MediaAssetMeta struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Path        string  `json:"path"`
+	Kind        string  `json:"kind"` // video | audio | image
+	Width       int     `json:"width,omitempty"`
+	Height      int     `json:"height,omitempty"`
+	DurationUs  int64   `json:"durationUs"`
+	HasAudio    bool    `json:"hasAudio"`
+	FPSNum      int64   `json:"fpsNum,omitempty"`
+	FPSDen      int64   `json:"fpsDen,omitempty"`
+}
+
+type JianyingTimeRange struct {
+	Start    int64 `json:"start"`
+	Duration int64 `json:"duration"`
+}
+
+type JianyingCanvasConfig struct {
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Ratio  string `json:"ratio"`
+}
+
+type JianyingVideoMaterial struct {
+	ID           string `json:"id"`
+	MaterialName string `json:"material_name"`
+	Path         string `json:"path"`
+	Type         string `json:"type"` // "video" | "photo"
+	Width        int    `json:"width"`
+	Height       int    `json:"height"`
+	Duration     int64  `json:"duration"` // microseconds
+	HasAudio     bool   `json:"has_audio"`
+}
+
+type JianyingAudioMaterial struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Type     string `json:"type"` // "extract_music" | "music" | "sound"
+	Duration int64  `json:"duration"`
+}
+
+type JianyingTextMaterial struct {
+	ID              string  `json:"id"`
+	Type            string  `json:"type"` // "subtitle"
+	Content         string  `json:"content"`
+	RecognizeText   string  `json:"recognize_text"`
+	FontTitle       string  `json:"font_title"`
+	FontSize        float64 `json:"font_size"`
+	Bold            bool    `json:"bold"`
+	Italic          bool    `json:"italic"`
+	TextColor       string  `json:"text_color"`
+	BorderColor     string  `json:"border_color"`
+	BorderWidth     float64 `json:"border_width"`
+	BackgroundColor string  `json:"background_color"`
+	BackgroundAlpha float64 `json:"background_alpha"`
+	Alignment       int     `json:"alignment"`
+	CheckFlag       int     `json:"check_flag"`
+	LetterSpacing   float64 `json:"letter_spacing"`
+	LineSpacing     float64 `json:"line_spacing"`
+	ShadowAlpha     float64 `json:"shadow_alpha"`
+}
+
+type JianyingMaterials struct {
+	Videos []JianyingVideoMaterial `json:"videos"`
+	Audios []JianyingAudioMaterial `json:"audios"`
+	Texts  []JianyingTextMaterial  `json:"texts"`
+	Speeds []map[string]any        `json:"speeds"`
+}
+
+type JianyingClipTransform struct {
+	Scale struct {
+		X float64 `json:"x"`
+		Y float64 `json:"y"`
+	} `json:"scale"`
+	Transform struct {
+		X float64 `json:"x"`
+		Y float64 `json:"y"`
+	} `json:"transform"`
+	Alpha float64 `json:"alpha"`
+}
+
+type JianyingSegment struct {
+	ID                   string                 `json:"id"`
+	MaterialID           string                 `json:"material_id"`
+	TargetTimerange      JianyingTimeRange      `json:"target_timerange"`
+	SourceTimerange      *JianyingTimeRange     `json:"source_timerange,omitempty"`
+	Volume               float64                `json:"volume"`
+	Speed                float64                `json:"speed,omitempty"`
+	ExtraMaterialRefs    []string               `json:"extra_material_refs,omitempty"`
+	Transition           string                 `json:"transition,omitempty"`
+	TransitionDurationUs int64                  `json:"transition_duration_us,omitempty"`
+	Visible              bool                   `json:"visible"`
+	RenderIndex          int                    `json:"render_index"`
+	LinkGroupID          string                 `json:"link_group_id,omitempty"`
+	Clip                 *JianyingClipTransform `json:"clip,omitempty"`
+}
+
+type JianyingTrack struct {
+	ID        string            `json:"id"`
+	Type      string            `json:"type"` // "video" | "audio" | "text"
+	Name      string            `json:"name,omitempty"`
+	Attribute int               `json:"attribute"`
+	Flag      int               `json:"flag"`
+	Segments  []JianyingSegment `json:"segments"`
+}
+
+type JianyingDraftContent struct {
+	ID           string               `json:"id"`
+	Name         string               `json:"name"`
+	Version      int                  `json:"version"`
+	NewVersion   string               `json:"new_version"`
+	Platform     map[string]any       `json:"platform"`
+	FPS          float64              `json:"fps"`
+	Duration     int64                `json:"duration"` // exact microseconds
+	CanvasConfig JianyingCanvasConfig `json:"canvas_config"`
+	Materials    JianyingMaterials    `json:"materials"`
+	Tracks       []JianyingTrack      `json:"tracks"`
+}
+
+type JianyingDraftMetaInfo struct {
+	DraftID           string         `json:"draft_id"`
+	DraftName         string         `json:"draft_name"`
+	DraftFoldPath     string         `json:"draft_fold_path"`
+	DraftRootPath     string         `json:"draft_root_path"`
+	TmDuration        int64          `json:"tm_duration"`
+	TmDraftCreate     int64          `json:"tm_draft_create"`
+	TmDraftModified   int64          `json:"tm_draft_modified"`
+	DraftCloudCapcut  bool           `json:"draft_cloud_capcut_purchase_info"`
+	DraftMaterials    []map[string]any `json:"draft_materials"`
+}
+
+type JianyingExportOptions struct {
+	DraftName          string
+	TargetDir          string
+	DisplayDraftDir    string
+	SandboxRoot        string
+	AllowOverwrite     bool
+	AllowWhileRunning  bool
+	ForceUnlock        bool
+	CheckJianyingAlive func() bool
+	AspectRatio        string               // optional canvas ratio override ("9:16"|"16:9"|"4:5"|"1:1"|"3:4"|"4:3"|"21:9"|"custom")
+	CanvasWidth        int                  // optional custom canvas width (240..7680 even)
+	CanvasHeight       int                  // optional custom canvas height (240..7680 even)
+	SubtitleStyle      *SubtitleStyleConfig // optional independent Line 1 & Line 2 subtitle style override
+}
+
+type JianyingExportResult struct {
+	DraftName      string                `json:"draftName"`
+	DraftDir       string                `json:"draftDir"`
+	ContentFile    string                `json:"contentFile"`
+	MetaFile       string                `json:"metaFile"`
+	DurationUs     int64                 `json:"durationUs"`
+	VideoSegments  int                   `json:"videoSegments"`
+	AudioSegments  int                   `json:"audioSegments"`
+	TextSegments   int                   `json:"textSegments"`
+	DraftContent   *JianyingDraftContent `json:"draftContent"`
+	DraftMetaInfo  *JianyingDraftMetaInfo `json:"draftMetaInfo"`
+}
+
+var captionFontSizeMap = map[string]float64{
+	"small":  5.0,
+	"normal": 6.0,
+	"large":  7.0,
+	"extra":  8.0,
+	"size10": 10.0,
+}
+
+func dbToLinearGain(db float64) float64 {
+	if db == 0 {
+		return 1.0
+	}
+	v := math.Pow(10.0, db/20.0)
+	if v < 0 {
+		return 0
+	}
+	if v > 4.0 {
+		return 4.0
+	}
+	return math.Round(v*10000) / 10000
+}
+
+// DefaultIsJianyingRunning checks whether JianyingPro.exe is currently running on Windows.
+func DefaultIsJianyingRunning() bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	cmd := exec.Command("tasklist", "/FI", "IMAGENAME eq JianyingPro.exe", "/NH")
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(string(out)), "jianyingpro.exe")
+}
+
+func hexToNormalizedRGB(hexStr string, fallback [3]float64) [3]float64 {
+	norm := NormalizeHexColor(hexStr, "")
+	if len(norm) != 7 {
+		return fallback
+	}
+	r, err1 := strconv.ParseUint(norm[1:3], 16, 8)
+	g, err2 := strconv.ParseUint(norm[3:5], 16, 8)
+	b, err3 := strconv.ParseUint(norm[5:7], 16, 8)
+	if err1 != nil || err2 != nil || err3 != nil {
+		return fallback
+	}
+	return [3]float64{
+		math.Round((float64(r)/255.0)*10000) / 10000,
+		math.Round((float64(g)/255.0)*10000) / 10000,
+		math.Round((float64(b)/255.0)*10000) / 10000,
+	}
+}
+
+// BuildJianyingDraft compiles a CanonicalTimeline into a standard Jianying 6.0.1 draft bundle
+// with exact microsecond target_timerange / source_timerange, free aspect ratio / custom canvas,
+// and independent Line 1 & Line 2 subtitle typography & vertical positioning.
+func BuildJianyingDraft(tl *CanonicalTimeline, assets map[string]MediaAssetMeta, draftName, draftDir string) (*JianyingDraftContent, *JianyingDraftMetaInfo, error) {
+	if tl == nil {
+		return nil, nil, errors.New("timeline is nil")
+	}
+	if err := tl.ValidateInvariants(); err != nil {
+		return nil, nil, err
+	}
+	width, height, canvasRatio, err := tl.EffectiveCanvasDimensionsWithError()
+	if err != nil {
+		return nil, nil, err
+	}
+	if strings.TrimSpace(draftName) == "" {
+		draftName = tl.Name
+	}
+	if strings.TrimSpace(draftName) == "" {
+		draftName = "花花剪辑草稿"
+	}
+
+	fps := 30.0
+	if tl.FPSNum > 0 && tl.FPSDen > 0 {
+		fps = math.Round((float64(tl.FPSNum)/float64(tl.FPSDen))*1000) / 1000
+	} else if tl.BaseRate > 0 {
+		fps = float64(tl.BaseRate)
+	}
+
+	zoomScale := 1.0
+	if tl.FramingZoom > 0 && tl.FramingZoom != 100 {
+		zoomScale = float64(tl.FramingZoom) / 100.0
+	}
+
+	baseL1 := DefaultSubtitleLine1Style()
+	baseL2 := DefaultSubtitleLine2Style()
+	if tl.SubtitleStyle != nil {
+		normStyle := NormalizeSubtitleStyleConfig(tl.SubtitleStyle, canvasRatio, width, height)
+		baseL1 = normStyle.Line1
+		baseL2 = normStyle.Line2
+	} else if tl.CaptionSize != "" && tl.CaptionSize != "size10" {
+		if legacySize := captionFontSizeMap[tl.CaptionSize]; legacySize > 0 {
+			baseL1.FontSize = legacySize
+			enFont := math.Round(legacySize*0.82*10) / 10
+			if enFont < 4.5 {
+				enFont = 4.5
+			}
+			baseL2.FontSize = enFont
+		}
+	}
+
+	resolveLine1Style := func(c Clip) SubtitleLineStyle {
+		if c.TextStyle != nil {
+			return NormalizeSubtitleLineStyle(*c.TextStyle, baseL1)
+		}
+		return baseL1
+	}
+	resolveLine2Style := func(c Clip) SubtitleLineStyle {
+		if c.TextStyleL2 != nil {
+			return NormalizeSubtitleLineStyle(*c.TextStyleL2, baseL2)
+		}
+		if c.Track == TrackCaptionEn && c.TextStyle != nil {
+			return NormalizeSubtitleLineStyle(*c.TextStyle, baseL2)
+		}
+		return baseL2
+	}
+
+	vidMatMap := make(map[string]JianyingVideoMaterial)
+	audMatMap := make(map[string]JianyingAudioMaterial)
+	var textMats []JianyingTextMaterial
+	speedMats := make([]map[string]any, 0)
+
+	var videoSegs []JianyingSegment
+	var voiceSegs []JianyingSegment
+	var bgmSegs []JianyingSegment
+	var sfxSegs []JianyingSegment
+	var textSegs []JianyingSegment
+	var textEnSegs []JianyingSegment
+	var textLine2Segs []JianyingSegment
+
+	// Track which link groups have a dedicated voice track so video segments only mute embedded audio when a separate voice track exists.
+	voiceGroupSet := make(map[string]bool)
+	hasSeparateEnTrack := tl.SeparateBilingualTracks && strings.EqualFold(strings.TrimSpace(tl.Language), "both")
+	hasAnyEnText := false
+	for _, c := range tl.Clips {
+		if c.Track == TrackVoice && c.LinkGroupID != "" {
+			voiceGroupSet[c.LinkGroupID] = true
+		}
+		if c.Track == TrackCaptionEn && (strings.TrimSpace(c.TextEn) != "" || strings.TrimSpace(c.Text) != "") {
+			hasSeparateEnTrack = true
+			hasAnyEnText = true
+		}
+		if c.Track == TrackCaption && strings.TrimSpace(c.TextEn) != "" {
+			hasAnyEnText = true
+		}
+	}
+	if !hasAnyEnText {
+		hasSeparateEnTrack = false
+	}
+
+	// Sort clips by TimelineIn for deterministic segment ordering on every track
+	sortedClips := make([]Clip, len(tl.Clips))
+	copy(sortedClips, tl.Clips)
+	sort.SliceStable(sortedClips, func(i, j int) bool {
+		return sortedClips[i].TimelineIn.Compare(sortedClips[j].TimelineIn) < 0
+	})
+
+	var maxEndUs int64 = 0
+
+	appendSubtitleMaterialAndSeg := func(segID, matID, renderedText string, startUs, durUs int64, st SubtitleLineStyle, renderIdx int, linkGroupID string, dest *[]JianyingSegment) {
+		if strings.TrimSpace(renderedText) == "" {
+			return
+		}
+		textRGB := hexToNormalizedRGB(st.TextColor, [3]float64{1, 1, 1})
+		styleEntry := map[string]any{
+			"fill": map[string]any{
+				"content": map[string]any{
+					"render_type": "solid",
+					"solid": map[string]any{
+						"alpha": 1.0,
+						"color": []float64{textRGB[0], textRGB[1], textRGB[2]},
+					},
+				},
+			},
+			"font": map[string]any{
+				"id":   "",
+				"path": st.FontFamily,
+			},
+			"size":   st.FontSize,
+			"bold":   st.Bold,
+			"italic": st.Italic,
+			"range":  []int{0, len([]rune(renderedText))},
+		}
+		if st.StrokeWidth > 0 {
+			strokeRGB := hexToNormalizedRGB(st.StrokeColor, [3]float64{0, 0, 0})
+			styleEntry["strokes"] = []map[string]any{
+				{
+					"width": st.StrokeWidth,
+					"content": map[string]any{
+						"solid": map[string]any{
+							"alpha": 1.0,
+							"color": []float64{strokeRGB[0], strokeRGB[1], strokeRGB[2]},
+						},
+					},
+				},
+			}
+		}
+		contentPayload, _ := json.Marshal(map[string]any{
+			"text":   renderedText,
+			"styles": []map[string]any{styleEntry},
+		})
+
+		lineSpacing := math.Round((st.LineHeight-1.0)*1000) / 1000
+		textMats = append(textMats, JianyingTextMaterial{
+			ID:              matID,
+			Type:            "subtitle",
+			Content:         string(contentPayload),
+			RecognizeText:   renderedText,
+			FontTitle:       st.FontFamily,
+			FontSize:        st.FontSize,
+			Bold:            st.Bold,
+			Italic:          st.Italic,
+			TextColor:       st.TextColor,
+			BorderColor:     st.StrokeColor,
+			BorderWidth:     st.StrokeWidth,
+			BackgroundColor: st.BackgroundColor,
+			BackgroundAlpha: st.BackgroundAlpha,
+			Alignment:       1,
+			CheckFlag:       7,
+			LetterSpacing:   st.LetterSpacing,
+			LineSpacing:     lineSpacing,
+			ShadowAlpha:     0.85,
+		})
+		tr := &JianyingClipTransform{Alpha: 1.0}
+		tr.Scale.X = 1.0
+		tr.Scale.Y = 1.0
+		tr.Transform.X = st.PosX
+		tr.Transform.Y = st.PosY
+		*dest = append(*dest, JianyingSegment{
+			ID:              segID,
+			MaterialID:      matID,
+			TargetTimerange: JianyingTimeRange{Start: startUs, Duration: durUs},
+			Volume:          1.0,
+			Visible:         true,
+			RenderIndex:     renderIdx,
+			LinkGroupID:     linkGroupID,
+			Clip:            tr,
+		})
+	}
+
+	for _, c := range sortedClips {
+		// Compute startUs and endUs directly from exact RationalTime boundaries -> ZERO cumulative drift!
+		startUs := c.TimelineIn.ToJianyingMicroseconds()
+		endUs := c.TimelineOut().ToJianyingMicroseconds()
+		durUs := endUs - startUs
+		if durUs <= 0 {
+			durUs = 1
+			endUs = startUs + 1
+		}
+		if endUs > maxEndUs {
+			maxEndUs = endUs
+		}
+
+		effSpeed := c.EffectiveSpeed()
+		srcStartUs := c.SourceIn.ToJianyingMicroseconds()
+		srcEndUs := c.SourceIn.Add(c.Duration).ToJianyingMicroseconds()
+		srcDurUs := srcEndUs - srcStartUs
+		if effSpeed != 1.0 {
+			srcDurUs = int64(math.Round(float64(durUs) * effSpeed))
+		}
+		if srcDurUs <= 0 {
+			srcDurUs = durUs
+		}
+
+		var speedRefs []string
+		if effSpeed != 1.0 && !isCaptionTrack(c.Track) {
+			spdID := "spd_" + sanitizeID(c.ID)
+			speedMats = append(speedMats, map[string]any{
+				"id":          spdID,
+				"type":        "speed",
+				"mode":        0,
+				"speed":       effSpeed,
+				"curve_speed": nil,
+			})
+			speedRefs = []string{spdID}
+		}
+
+		meta, hasMeta := assets[c.AssetID]
+		assetPath := strings.TrimSpace(meta.Path)
+		assetName := strings.TrimSpace(meta.Name)
+		if assetName == "" {
+			assetName = c.Name
+		}
+
+		switch c.Track {
+		case TrackVideo:
+			matID := "mat_v_" + sanitizeID(c.AssetID)
+			if _, exists := vidMatMap[matID]; !exists {
+				mw, mh := meta.Width, meta.Height
+				if mw <= 0 || mh <= 0 {
+					mw, mh = width, height
+				}
+				mdur := meta.DurationUs
+				if mdur < srcStartUs+srcDurUs {
+					mdur = srcStartUs + srcDurUs
+				}
+				matType := "video"
+				if meta.Kind == "image" {
+					matType = "photo"
+				}
+				vidMatMap[matID] = JianyingVideoMaterial{
+					ID:           matID,
+					MaterialName: assetName,
+					Path:         assetPath,
+					Type:         matType,
+					Width:        mw,
+					Height:       mh,
+					Duration:     mdur,
+					HasAudio:     !hasMeta || meta.HasAudio,
+				}
+			}
+			tr := &JianyingClipTransform{Alpha: 1.0}
+			tr.Scale.X = zoomScale
+			tr.Scale.Y = zoomScale
+			// Mute embedded video audio only when a separate voice track handles this LinkGroupID;
+			// otherwise preserve embedded video audio if present so videos never silently lose sound!
+			vol := 0.0
+			if (c.LinkGroupID == "" || !voiceGroupSet[c.LinkGroupID]) && (!hasMeta || meta.HasAudio) {
+				vol = dbToLinearGain(c.GainDB)
+			}
+			seg := JianyingSegment{
+				ID:                "seg_" + sanitizeID(c.ID),
+				MaterialID:        matID,
+				TargetTimerange:   JianyingTimeRange{Start: startUs, Duration: durUs},
+				SourceTimerange:   &JianyingTimeRange{Start: srcStartUs, Duration: srcDurUs},
+				Volume:            vol,
+				ExtraMaterialRefs: speedRefs,
+				Visible:           true,
+				LinkGroupID:       c.LinkGroupID,
+				Clip:              tr,
+			}
+			if effSpeed != 1.0 {
+				seg.Speed = effSpeed
+			}
+			if strings.TrimSpace(c.Transition) != "" {
+				seg.Transition = strings.TrimSpace(c.Transition)
+				if c.TransitionDurationMs > 0 {
+					seg.TransitionDurationUs = c.TransitionDurationMs * 1000
+				} else {
+					seg.TransitionDurationUs = 500_000
+				}
+			}
+			videoSegs = append(videoSegs, seg)
+
+		case TrackVoice, TrackBGM, TrackSFX:
+			matID := fmt.Sprintf("mat_a_%s_%s", c.Track, sanitizeID(c.AssetID))
+			if _, exists := audMatMap[matID]; !exists {
+				mdur := meta.DurationUs
+				if mdur < srcStartUs+srcDurUs {
+					mdur = srcStartUs + srcDurUs
+				}
+				audType := "sound"
+				if c.Track == TrackVoice {
+					audType = "extract_music"
+				} else if c.Track == TrackBGM {
+					audType = "music"
+				}
+				audMatMap[matID] = JianyingAudioMaterial{
+					ID:       matID,
+					Name:     assetName,
+					Path:     assetPath,
+					Type:     audType,
+					Duration: mdur,
+				}
+			}
+			gain := c.GainDB
+			if c.Track == TrackVoice && gain == 0 && tl.VoiceGainDB != 0 {
+				gain = tl.VoiceGainDB
+			}
+			seg := JianyingSegment{
+				ID:                "seg_" + sanitizeID(c.ID),
+				MaterialID:        matID,
+				TargetTimerange:   JianyingTimeRange{Start: startUs, Duration: durUs},
+				SourceTimerange:   &JianyingTimeRange{Start: srcStartUs, Duration: srcDurUs},
+				Volume:            dbToLinearGain(gain),
+				ExtraMaterialRefs: speedRefs,
+				Visible:           true,
+				LinkGroupID:       c.LinkGroupID,
+			}
+			if effSpeed != 1.0 {
+				seg.Speed = effSpeed
+			}
+			switch c.Track {
+			case TrackVoice:
+				voiceSegs = append(voiceSegs, seg)
+			case TrackBGM:
+				bgmSegs = append(bgmSegs, seg)
+			case TrackSFX:
+				sfxSegs = append(sfxSegs, seg)
+			}
+
+		case TrackCaption:
+			isBilingualLang := strings.EqualFold(strings.TrimSpace(tl.Language), "both")
+			splitBilingualLines := isBilingualLang && (hasSeparateEnTrack || tl.SubtitleStyle != nil || c.TextStyleL2 != nil)
+			if splitBilingualLines {
+				zhOut := FormatSubtitleLine(c.Text, tl.StripPunctuation)
+				if zhOut == "" && strings.TrimSpace(c.Text) != "" {
+					zhOut = strings.TrimSpace(c.Text)
+				}
+				enOut := FormatSubtitleLine(c.TextEn, tl.StripPunctuation)
+				if enOut == "" && strings.TrimSpace(c.TextEn) != "" {
+					enOut = strings.TrimSpace(c.TextEn)
+				}
+				if zhOut != "" {
+					appendSubtitleMaterialAndSeg(
+						"seg_"+sanitizeID(c.ID)+"_zh",
+						"mat_t_"+sanitizeID(c.ID)+"_zh",
+						zhOut, startUs, durUs, resolveLine1Style(c), 14000, c.LinkGroupID, &textSegs,
+					)
+				}
+				if enOut != "" {
+					appendSubtitleMaterialAndSeg(
+						"seg_"+sanitizeID(c.ID)+"_en",
+						"mat_t_"+sanitizeID(c.ID)+"_en",
+						enOut, startUs, durUs, resolveLine2Style(c), 14001, c.LinkGroupID, &textEnSegs,
+					)
+				}
+				continue
+			}
+
+			rendered := ComposeCaptionText(c.Text, c.TextEn, tl.Language, tl.StripPunctuation)
+			if rendered == "" {
+				// Prevent silent subtitle loss if original text consisted solely of punctuation/symbols
+				rendered = ComposeCaptionText(c.Text, c.TextEn, tl.Language, false)
+			}
+			if rendered == "" {
+				continue
+			}
+			// Monolingual dual-line subtitle: render Line 1 & Line 2 on independent tracks with distinct heights & styles!
+			if !isBilingualLang {
+				l1Text, l2Text := SplitDualSubtitleLines(rendered)
+				if l1Text != "" && l2Text != "" {
+					appendSubtitleMaterialAndSeg(
+						"seg_"+sanitizeID(c.ID)+"_l1",
+						"mat_t_"+sanitizeID(c.ID)+"_l1",
+						l1Text, startUs, durUs, resolveLine1Style(c), 14000, c.LinkGroupID, &textSegs,
+					)
+					appendSubtitleMaterialAndSeg(
+						"seg_"+sanitizeID(c.ID)+"_l2",
+						"mat_t_"+sanitizeID(c.ID)+"_l2",
+						l2Text, startUs, durUs, resolveLine2Style(c), 14001, c.LinkGroupID, &textLine2Segs,
+					)
+					continue
+				}
+			}
+			appendSubtitleMaterialAndSeg(
+				"seg_"+sanitizeID(c.ID),
+				"mat_t_"+sanitizeID(c.ID),
+				rendered, startUs, durUs, resolveLine1Style(c), 14000, c.LinkGroupID, &textSegs,
+			)
+
+		case TrackCaptionEn:
+			rawEn := strings.TrimSpace(c.TextEn)
+			if rawEn == "" {
+				rawEn = strings.TrimSpace(c.Text)
+			}
+			enOut := FormatSubtitleLine(rawEn, tl.StripPunctuation)
+			if enOut == "" {
+				enOut = rawEn
+			}
+			if enOut == "" {
+				continue
+			}
+			appendSubtitleMaterialAndSeg(
+				"seg_"+sanitizeID(c.ID),
+				"mat_t_"+sanitizeID(c.ID),
+				enOut, startUs, durUs, resolveLine2Style(c), 14001, c.LinkGroupID, &textEnSegs,
+			)
+		}
+	}
+
+	videos := make([]JianyingVideoMaterial, 0, len(vidMatMap))
+	for _, v := range vidMatMap {
+		videos = append(videos, v)
+	}
+	sort.Slice(videos, func(i, j int) bool { return videos[i].ID < videos[j].ID })
+
+	audios := make([]JianyingAudioMaterial, 0, len(audMatMap))
+	for _, a := range audMatMap {
+		audios = append(audios, a)
+	}
+	sort.Slice(audios, func(i, j int) bool { return audios[i].ID < audios[j].ID })
+
+	var tracks []JianyingTrack
+	tracks = append(tracks, JianyingTrack{
+		ID:       "trk_video_main",
+		Type:     "video",
+		Name:     "主画面轨",
+		Segments: nonNilSegs(videoSegs),
+	})
+	if len(voiceSegs) > 0 {
+		tracks = append(tracks, JianyingTrack{
+			ID:       "trk_audio_voice",
+			Type:     "audio",
+			Name:     "原声对白轨",
+			Segments: voiceSegs,
+		})
+	}
+	if len(bgmSegs) > 0 {
+		tracks = append(tracks, JianyingTrack{
+			ID:       "trk_audio_bgm",
+			Type:     "audio",
+			Name:     "背景音乐轨",
+			Segments: bgmSegs,
+		})
+	}
+	if len(sfxSegs) > 0 {
+		tracks = append(tracks, JianyingTrack{
+			ID:       "trk_audio_sfx",
+			Type:     "audio",
+			Name:     "动作音效轨",
+			Segments: sfxSegs,
+		})
+	}
+	if len(textSegs) > 0 {
+		trkID := "trk_text_caption"
+		trkName := "字幕轨"
+		if len(textEnSegs) > 0 {
+			trkID = "trk_text_caption_zh"
+			trkName = "中文主字幕轨"
+		} else if len(textLine2Segs) > 0 {
+			trkName = "主字幕轨 (第一行)"
+		} else if strings.EqualFold(strings.TrimSpace(tl.Language), "zh") {
+			trkName = "中文字幕轨"
+		} else if strings.EqualFold(strings.TrimSpace(tl.Language), "en") {
+			trkName = "英文字幕轨"
+		}
+		tracks = append(tracks, JianyingTrack{
+			ID:       trkID,
+			Type:     "text",
+			Name:     trkName,
+			Segments: textSegs,
+		})
+	}
+	if len(textEnSegs) > 0 {
+		enTrkName := "英文副字幕轨"
+		if len(textSegs) == 0 {
+			enTrkName = "英文字幕轨"
+		}
+		tracks = append(tracks, JianyingTrack{
+			ID:       "trk_text_caption_en",
+			Type:     "text",
+			Name:     enTrkName,
+			Segments: textEnSegs,
+		})
+	}
+	if len(textLine2Segs) > 0 {
+		tracks = append(tracks, JianyingTrack{
+			ID:       "trk_text_caption_line2",
+			Type:     "text",
+			Name:     "副字幕轨 (第二行)",
+			Segments: textLine2Segs,
+		})
+	}
+
+	draftID := "jy6_" + sanitizeID(tl.ID)
+	nowUs := time.Now().UnixMicro()
+
+	content := &JianyingDraftContent{
+		ID:         draftID,
+		Name:       draftName,
+		Version:    360000,
+		NewVersion: "110.0.0",
+		Platform: map[string]any{
+			"app_id":      3704,
+			"app_source":  "lv",
+			"app_version": "6.0.1",
+			"os":          runtime.GOOS,
+		},
+		FPS:      fps,
+		Duration: maxEndUs,
+		CanvasConfig: JianyingCanvasConfig{
+			Width:  width,
+			Height: height,
+			Ratio:  canvasRatio,
+		},
+		Materials: JianyingMaterials{
+			Videos: videos,
+			Audios: audios,
+			Texts:  nonNilTexts(textMats),
+			Speeds: speedMats,
+		},
+		Tracks: tracks,
+	}
+
+	cleanFold := ""
+	cleanRoot := ""
+	if strings.TrimSpace(draftDir) != "" {
+		cleanFold = filepath.ToSlash(filepath.Clean(draftDir))
+		cleanRoot = filepath.ToSlash(filepath.Dir(filepath.Clean(draftDir)))
+	}
+	meta := &JianyingDraftMetaInfo{
+		DraftID:          draftID,
+		DraftName:        draftName,
+		DraftFoldPath:    cleanFold,
+		DraftRootPath:    cleanRoot,
+		TmDuration:       maxEndUs,
+		TmDraftCreate:    nowUs,
+		TmDraftModified:  nowUs,
+		DraftCloudCapcut: false,
+		DraftMaterials: []map[string]any{
+			{"type": 0, "value": []any{}},
+		},
+	}
+	return content, meta, nil
+}
+
+// ExportJianyingDraftAtomic writes draft_content.json and draft_meta_info.json atomically via a temporary
+// staging directory and enforces lock-file & JianyingPro running-process protection before overwriting!
+func ExportJianyingDraftAtomic(tl *CanonicalTimeline, assets map[string]MediaAssetMeta, opts JianyingExportOptions) (*JianyingExportResult, error) {
+	targetDir := strings.TrimSpace(opts.TargetDir)
+	if targetDir == "" {
+		return nil, errors.New("草稿导出目标目录不能为空")
+	}
+	targetDir = filepath.Clean(targetDir)
+	if targetDir == "." || targetDir == ".." {
+		return nil, errors.New("草稿导出目标目录无效，不能为当前工作根目录 (.)")
+	}
+	parentDir := filepath.Dir(targetDir)
+	if parentDir == targetDir {
+		return nil, errors.New("草稿导出目标目录不能为磁盘根目录")
+	}
+	if strings.TrimSpace(opts.SandboxRoot) != "" {
+		sbRoot := filepath.Clean(opts.SandboxRoot)
+		relTarget, err1 := filepath.Rel(sbRoot, targetDir)
+		if err1 != nil || relTarget == "." || relTarget == ".." || strings.HasPrefix(relTarget, ".."+string(filepath.Separator)) {
+			return nil, errors.New("安全沙箱拦截：导出草稿目标目录必须位于用户沙箱子目录内")
+		}
+		relParent, err2 := filepath.Rel(sbRoot, parentDir)
+		if err2 != nil || relParent == ".." || strings.HasPrefix(relParent, ".."+string(filepath.Separator)) {
+			return nil, errors.New("安全沙箱拦截：导出草稿父目录越界")
+		}
+	}
+	if err := os.MkdirAll(parentDir, 0o755); err != nil {
+		return nil, fmt.Errorf("创建草稿父目录失败: %w", err)
+	}
+
+	// Check if target draft directory already exists
+	targetExists := false
+	if info, err := os.Stat(targetDir); err == nil {
+		if !info.IsDir() {
+			return nil, fmt.Errorf("导出目标路径不是目录: %s", targetDir)
+		}
+		targetExists = true
+	}
+
+	if targetExists {
+		// 1. Check draft lock files (.lock, draft.lock, .jianying.lock, ~lock)
+		if !opts.ForceUnlock && HasDraftLockFile(targetDir) {
+			return nil, ErrDraftLocked
+		}
+		// 2. Check JianyingPro running status before overwriting existing draft
+		checkAlive := opts.CheckJianyingAlive
+		if checkAlive == nil {
+			checkAlive = DefaultIsJianyingRunning
+		}
+		if !opts.AllowWhileRunning && checkAlive() {
+			return nil, ErrJianyingProcessBusy
+		}
+		if !opts.AllowOverwrite {
+			return nil, fmt.Errorf("目标草稿已存在 (%s)，请开启允许覆盖或指定新草稿名", filepath.Base(targetDir))
+		}
+	}
+
+	draftName := strings.TrimSpace(opts.DraftName)
+	if draftName == "" {
+		draftName = filepath.Base(targetDir)
+	}
+
+	metaFoldDir := targetDir
+	if strings.TrimSpace(opts.DisplayDraftDir) != "" {
+		metaFoldDir = opts.DisplayDraftDir
+	}
+	exportTL := tl
+	if tl != nil && (strings.TrimSpace(opts.AspectRatio) != "" || opts.CanvasWidth > 0 || opts.CanvasHeight > 0 || opts.SubtitleStyle != nil) {
+		exportTL = tl.Clone()
+		if opts.SubtitleStyle != nil {
+			if sErr := exportTL.SetSubtitleStyle(*opts.SubtitleStyle); sErr != nil {
+				return nil, sErr
+			}
+		}
+		if strings.TrimSpace(opts.AspectRatio) != "" || (opts.CanvasWidth > 0 && opts.CanvasHeight > 0) {
+			if cErr := exportTL.SetCanvas(opts.AspectRatio, opts.CanvasWidth, opts.CanvasHeight); cErr != nil {
+				return nil, cErr
+			}
+		}
+	}
+	content, meta, err := BuildJianyingDraft(exportTL, assets, draftName, metaFoldDir)
+	if err != nil {
+		return nil, err
+	}
+
+	contentBytes, err := json.MarshalIndent(content, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	metaBytes, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+
+	stageDir := filepath.Join(parentDir, ".huahua-jy-stage-"+randHex(8))
+	if err := os.MkdirAll(stageDir, 0o755); err != nil {
+		return nil, fmt.Errorf("创建原子暂存目录失败: %w", err)
+	}
+	cleanupStage := true
+	defer func() {
+		if cleanupStage {
+			_ = os.RemoveAll(stageDir)
+		}
+	}()
+
+	if err := writeFileSynced(filepath.Join(stageDir, "draft_content.json"), contentBytes); err != nil {
+		return nil, err
+	}
+	if err := writeFileSynced(filepath.Join(stageDir, "draft_meta_info.json"), metaBytes); err != nil {
+		return nil, err
+	}
+
+	// Atomic directory swap
+	if targetExists {
+		backupDir := filepath.Join(parentDir, ".huahua-jy-bak-"+randHex(8))
+		if err := os.Rename(targetDir, backupDir); err != nil {
+			return nil, fmt.Errorf("草稿目录正在被系统进程占用，无法安全替换: %w", err)
+		}
+		if err := os.Rename(stageDir, targetDir); err != nil {
+			// Roll back original directory immediately
+			_ = os.Rename(backupDir, targetDir)
+			return nil, fmt.Errorf("提交新草稿失败，已自动回滚原草稿: %w", err)
+		}
+		cleanupStage = false
+		_ = os.RemoveAll(backupDir)
+	} else {
+		if err := os.Rename(stageDir, targetDir); err != nil {
+			return nil, fmt.Errorf("原子提交草稿目录失败: %w", err)
+		}
+		cleanupStage = false
+	}
+
+	var audioSegCount int
+	for _, trk := range content.Tracks {
+		if trk.Type == "audio" {
+			audioSegCount += len(trk.Segments)
+		}
+	}
+	var videoSegCount, textSegCount int
+	for _, trk := range content.Tracks {
+		if trk.Type == "video" {
+			videoSegCount += len(trk.Segments)
+		} else if trk.Type == "text" {
+			textSegCount += len(trk.Segments)
+		}
+	}
+
+	return &JianyingExportResult{
+		DraftName:     draftName,
+		DraftDir:      targetDir,
+		ContentFile:   filepath.Join(targetDir, "draft_content.json"),
+		MetaFile:      filepath.Join(targetDir, "draft_meta_info.json"),
+		DurationUs:    content.Duration,
+		VideoSegments: videoSegCount,
+		AudioSegments: audioSegCount,
+		TextSegments:  textSegCount,
+		DraftContent:  content,
+		DraftMetaInfo: meta,
+	}, nil
+}
+
+// ExportJianyingDraft exports a Jianying 6.0.1 draft bundle atomically with full support for
+// free aspect ratios, custom canvas dimensions, and independent Line 1 & Line 2 subtitle styles.
+func ExportJianyingDraft(tl *CanonicalTimeline, assets map[string]MediaAssetMeta, opts JianyingExportOptions) (*JianyingExportResult, error) {
+	return ExportJianyingDraftAtomic(tl, assets, opts)
+}
+
+// HasDraftLockFile detects active lock markers inside a Jianying draft directory.
+func HasDraftLockFile(draftDir string) bool {
+	lockNames := []string{".lock", "draft.lock", ".jianying.lock", "draft_content.json.lock", "~lock"}
+	for _, name := range lockNames {
+		if _, err := os.Stat(filepath.Join(draftDir, name)); err == nil {
+			return true
+		}
+	}
+	entries, err := os.ReadDir(draftDir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		lower := strings.ToLower(e.Name())
+		if strings.HasSuffix(lower, ".lock") || strings.HasPrefix(lower, ".~lock") {
+			return true
+		}
+	}
+	return false
+}
+
+func writeFileSynced(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func randHex(nBytes int) string {
+	buf := make([]byte, nBytes)
+	_, _ = rand.Read(buf)
+	return hex.EncodeToString(buf)
+}
+
+func sanitizeID(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "id"
+	}
+	return b.String()
+}
+
+func nonNilSegs(in []JianyingSegment) []JianyingSegment {
+	if in == nil {
+		return []JianyingSegment{}
+	}
+	return in
+}
+
+func nonNilTexts(in []JianyingTextMaterial) []JianyingTextMaterial {
+	if in == nil {
+		return []JianyingTextMaterial{}
+	}
+	return in
+}

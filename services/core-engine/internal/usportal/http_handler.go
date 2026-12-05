@@ -1,0 +1,1722 @@
+package usportal
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"net"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"huahua-toolbox/core-engine/internal/auth"
+	"huahua-toolbox/core-engine/internal/licensing"
+	"huahua-toolbox/core-engine/internal/membership"
+	"huahua-toolbox/core-engine/internal/payment"
+)
+
+// Service orchestrates open user registration, multi-DB persistence, WeChat QR login with
+// mandatory phone binding, Web+App unified checkout, and US-server test portal pages.
+type Service struct {
+	cfg               Config
+	store             Store
+	httpClient        *http.Client
+	now               func() time.Time
+	fallbackKey       []byte // used only when cfg.Auth is nil (e.g. standalone tests)
+	fallbackTTL       time.Duration
+	bridgeMu          sync.RWMutex
+	coreSessionBridge func(phone, username, displayName string) (coreToken string, userID string, friendCode string, err error)
+}
+
+// NewService initializes the usportal module. In production main.go it takes references
+// to the shared auth, membership, payment, and licensing engines so web & desktop stay in sync.
+func NewService(cfg Config) (*Service, error) {
+	if strings.TrimSpace(cfg.DataDir) == "" {
+		cfg.DataDir = "."
+	}
+	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
+	if mode != "server" {
+		mode = "local"
+	}
+	cfg.Mode = mode
+	if strings.TrimSpace(cfg.SMSProvider) == "" {
+		cfg.SMSProvider = "local"
+	}
+	nowFn := cfg.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	httpClient := cfg.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 15 * time.Second}
+	}
+
+	store, err := OpenStore(cfg, nowFn)
+	if err != nil {
+		return nil, fmt.Errorf("init usportal store: %w", err)
+	}
+
+	fk := sha256.Sum256([]byte("huahua-usportal-fallback-" + randHex(16)))
+	return &Service{
+		cfg:         cfg,
+		store:       store,
+		httpClient:  httpClient,
+		now:         nowFn,
+		fallbackKey: fk[:],
+		fallbackTTL: 7 * 24 * time.Hour,
+	}, nil
+}
+
+func (s *Service) Store() Store { return s.store }
+func (s *Service) Close() error { return s.store.Close() }
+
+// SetCoreSessionBridge registers an optional callback that bridges portal login/register/WeChat flows
+// directly into the desktop/core auth session & friendCode system for unified single sign-on.
+func (s *Service) SetCoreSessionBridge(fn func(phone, username, displayName string) (coreToken string, userID string, friendCode string, err error)) {
+	s.bridgeMu.Lock()
+	s.coreSessionBridge = fn
+	s.bridgeMu.Unlock()
+}
+
+func (s *Service) resolveCoreSessionBridge(u *PortalUser, currentToken string) (coreToken, coreUserID, friendCode string) {
+	if u == nil {
+		return currentToken, "", ""
+	}
+	s.bridgeMu.RLock()
+	fn := s.coreSessionBridge
+	s.bridgeMu.RUnlock()
+
+	if fn != nil {
+		if tok, uid, fc, err := fn(u.Phone, u.Username, u.DisplayName); err == nil {
+			coreToken = strings.TrimSpace(tok)
+			coreUserID = strings.TrimSpace(uid)
+			friendCode = strings.TrimSpace(fc)
+		}
+	}
+
+	if s.cfg.Auth != nil && (coreToken == "" || coreUserID == "" || friendCode == "") {
+		if authU, ok := s.cfg.Auth.FindUser(u.ID); ok && authU != nil {
+			if u.Phone != "" && authU.Phone == "" {
+				if updated, updErr := s.cfg.Auth.UpdateProfile(authU.ID, "", "", "", u.Phone); updErr == nil && updated != nil {
+					authU = updated
+				}
+			}
+			if coreUserID == "" {
+				coreUserID = authU.ID
+			}
+			if friendCode == "" {
+				friendCode = authU.FriendCode
+			}
+			if coreToken == "" {
+				coreToken = currentToken
+			}
+		} else if u.Phone != "" {
+			if authU, tok, err := s.cfg.Auth.EnsurePersonalUserByPhone(u.Phone, u.DisplayName, u.Username); err == nil && authU != nil {
+				if coreToken == "" {
+					coreToken = tok
+				}
+				if coreUserID == "" {
+					coreUserID = authU.ID
+				}
+				if friendCode == "" {
+					friendCode = authU.FriendCode
+				}
+			}
+		} else if authU, ok := s.cfg.Auth.FindUser(u.Username); ok && authU != nil {
+			if coreUserID == "" {
+				coreUserID = authU.ID
+			}
+			if friendCode == "" {
+				friendCode = authU.FriendCode
+			}
+			if coreToken == "" {
+				coreToken = currentToken
+			}
+		}
+	}
+
+	if coreToken == "" {
+		coreToken = currentToken
+	}
+	if coreUserID == "" {
+		coreUserID = u.ID
+	}
+	if friendCode == "" {
+		friendCode = u.FriendCode
+	}
+	return coreToken, coreUserID, friendCode
+}
+
+func (s *Service) enrichAuthResponseWithBridge(ctx context.Context, u *PortalUser, resp *AuthSuccessResponse) {
+	if u == nil || resp == nil {
+		return
+	}
+	coreTok, coreUID, friendCode := s.resolveCoreSessionBridge(u, resp.AccessToken)
+	if friendCode != "" && u.FriendCode != friendCode {
+		u.FriendCode = friendCode
+		_ = s.store.UpdateUser(ctx, u)
+	}
+	resp.CoreToken = coreTok
+	resp.CoreUserID = coreUID
+	resp.FriendCode = friendCode
+	if resp.User.FriendCode == "" && friendCode != "" {
+		resp.User.FriendCode = friendCode
+	}
+}
+
+// RegisterRoutes mounts all portal REST APIs and built-in storefront/admin pages onto mux.
+// Designed for 2-line integration in cmd/core-engine/main.go with zero conflict with existing routes.
+func (s *Service) RegisterRoutes(mux *http.ServeMux) {
+	// SMS Verification
+	mux.HandleFunc("/api/v1/portal/sms/send", s.handleSMSSend)
+
+	// Free Registration & Open Login
+	mux.HandleFunc("/api/v1/portal/auth/register", s.handleRegister)
+	mux.HandleFunc("/api/v1/portal/auth/login", s.handleLogin)
+	mux.HandleFunc("/api/v1/portal/auth/sms-login", s.handleSMSLogin)
+	mux.HandleFunc("/api/v1/portal/auth/me", s.handleMe)
+
+	// WeChat QR Scan + Mandatory Phone Binding
+	mux.HandleFunc("/api/v1/portal/auth/wechat/qr", s.handleWeChatQR)
+	mux.HandleFunc("/api/v1/portal/auth/wechat/poll", s.handleWeChatPoll)
+	mux.HandleFunc("/api/v1/portal/auth/wechat/callback", s.handleWeChatCallback)
+	mux.HandleFunc("/api/v1/portal/auth/wechat/mock-scan", s.handleWeChatMockScan)
+	mux.HandleFunc("/api/v1/portal/auth/wechat/bind-phone", s.handleWeChatBindPhone)
+
+	// Dual-End (Web + Desktop App) Unified Checkout
+	mux.HandleFunc("/api/v1/portal/pay/catalog", s.handlePayCatalog)
+	mux.HandleFunc("/api/v1/portal/pay/create", s.handlePayCreate)
+	mux.HandleFunc("/api/v1/portal/pay/order", s.handlePayOrder)
+	mux.HandleFunc("/api/v1/portal/pay/orders", s.handlePayOrders)
+
+	// Device One-Machine-One-Code Status & Public Site Info
+	mux.HandleFunc("/api/v1/portal/device/status", s.handleDeviceStatus)
+	mux.HandleFunc("/api/v1/portal/site-info", s.handlePublicSiteInfo)
+
+	// Admin Portal APIs (strict admin JWT required)
+	mux.HandleFunc("/api/v1/portal/admin/overview", s.handleAdminOverview)
+	mux.HandleFunc("/api/v1/portal/admin/site-config", s.handleAdminSiteConfig)
+
+	// Built-in Modular Storefront & Admin Skeleton Pages
+	mux.HandleFunc("/portal", s.handlePortalStorefrontPage)
+	mux.HandleFunc("/portal/", s.handlePortalStorefrontPage)
+	mux.HandleFunc("/portal/admin", s.handlePortalAdminPage)
+	mux.HandleFunc("/portal/admin/", s.handlePortalAdminPage)
+}
+
+// =============================================================================
+// Core Domain Flows: Free Registration & Open Login
+// =============================================================================
+
+type RegisterRequest struct {
+	Username    string `json:"username"`
+	Password    string `json:"password"`
+	Phone       string `json:"phone"`
+	SMSCode     string `json:"smsCode"`
+	DisplayName string `json:"displayName"`
+	MachineID   string `json:"machineId"`
+}
+
+func (s *Service) RegisterUser(ctx context.Context, req RegisterRequest, clientIP string) (*AuthSuccessResponse, error) {
+	siteCfg, _ := s.store.GetSiteConfig(ctx)
+	if siteCfg != nil && !siteCfg.AllowFreeRegister {
+		return nil, newPortalError(http.StatusForbidden, ErrCodeRegisterClosed, "站点管理员当前已暂停开放自由注册", nil)
+	}
+
+	username := strings.ToLower(strings.TrimSpace(req.Username))
+	if !reUsername.MatchString(username) || username == "local-admin" {
+		return nil, newPortalError(http.StatusBadRequest, ErrCodeUsernameInvalid, "用户名需为 3~48 位字母、数字或 _ . -，且不可使用保留名称", nil)
+	}
+	if len(req.Password) < 6 {
+		return nil, newPortalError(http.StatusBadRequest, ErrCodePasswordWeak, "登录密码长度不能少于 6 位", nil)
+	}
+	phone, err := NormalizeAndValidatePhone(req.Phone)
+	if err != nil {
+		return nil, err
+	}
+
+	// Pre-check duplicates before burning SMS code
+	if _, exists, err := s.store.GetUserByUsername(ctx, username); err != nil {
+		return nil, err
+	} else if exists {
+		return nil, newPortalError(http.StatusConflict, ErrCodeUsernameDuplicate, "该用户名已被注册", nil)
+	}
+	if s.cfg.Auth != nil {
+		if _, exists := s.cfg.Auth.FindUser(username); exists {
+			return nil, newPortalError(http.StatusConflict, ErrCodeUsernameDuplicate, "该用户名已被注册", nil)
+		}
+	}
+	if _, exists, err := s.store.GetUserByPhone(ctx, phone); err != nil {
+		return nil, err
+	} else if exists {
+		return nil, newPortalError(http.StatusConflict, ErrCodePhoneDuplicate, "该手机号已注册，请直接登录", nil)
+	}
+
+	// Check device freeze status if machineId is supplied
+	machineID := strings.TrimSpace(req.MachineID)
+	if machineID != "" && s.cfg.Licensing != nil {
+		normMach, ok := licensing.ValidateMachineID(machineID)
+		if !ok {
+			return nil, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "设备机器码格式不合法", nil)
+		}
+		machineID = normMach
+		if bErr := s.cfg.Licensing.ValidateAndBindAccountMachine("", "", machineID, false, clientIP); bErr != nil {
+			return nil, bErr
+		}
+	}
+
+	// Verify SMS code strictly for register scene
+	now := s.now()
+	if err := s.store.VerifyAndConsumeSMSCode(ctx, phone, SMSSceneRegister, req.SMSCode, now); err != nil {
+		return nil, err
+	}
+
+	displayName := strings.TrimSpace(req.DisplayName)
+	if displayName == "" {
+		displayName = username
+	}
+	saltHex, hashHex, err := hashPasswordPBKDF2(req.Password, pbkdf2Iterations)
+	if err != nil {
+		return nil, err
+	}
+
+	userID := "usr_" + randHex(8)
+	role := "member"
+	var token string
+	var friendCode string
+
+	if s.cfg.Auth != nil {
+		authUser, authTok, err := s.cfg.Auth.Register(username, req.Password, displayName)
+		if err != nil {
+			return nil, newPortalError(http.StatusConflict, ErrCodeUsernameDuplicate, err.Error(), nil)
+		}
+		if updatedAuth, updErr := s.cfg.Auth.UpdateProfile(authUser.ID, displayName, "", "", phone); updErr == nil && updatedAuth != nil {
+			authUser = updatedAuth
+		}
+		userID = authUser.ID
+		role = string(authUser.Role)
+		friendCode = authUser.FriendCode
+		token = authTok
+	}
+
+	portalUser := &PortalUser{
+		ID:                 userID,
+		Username:           username,
+		DisplayName:        displayName,
+		Phone:              phone,
+		PhoneVerified:      true,
+		FriendCode:         friendCode,
+		PasswordHash:       hashHex,
+		PasswordSalt:       saltHex,
+		PasswordIterations: pbkdf2Iterations,
+		Role:               role,
+		Status:             "active",
+		RegisteredVia:      "free_register",
+		LastMachineID:      machineID,
+		LastLoginIP:        clientIP,
+		LastLoginAt:        &now,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	if err := s.store.CreateUser(ctx, portalUser); err != nil {
+		return nil, err
+	}
+	if token == "" {
+		token, err = s.issueAccessTokenForUser(portalUser)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if machineID != "" && s.cfg.Licensing != nil {
+		_ = s.cfg.Licensing.ValidateAndBindAccountMachine(portalUser.ID, portalUser.Username, machineID, portalUser.Role == "admin", clientIP)
+	}
+	if s.cfg.Membership != nil {
+		s.cfg.Membership.EnsureUserAccount(portalUser.ID, portalUser.DisplayName)
+	}
+
+	resp := &AuthSuccessResponse{
+		OK:          true,
+		AccessToken: token,
+		Token:       token,
+		IsNewUser:   true,
+		User:        portalUser.PublicView(true),
+		MachineID:   machineID,
+		Mode:        s.cfg.Mode,
+	}
+	s.enrichAuthResponseWithBridge(ctx, portalUser, resp)
+	return resp, nil
+}
+
+type LoginRequest struct {
+	LoginType string `json:"loginType"` // "password" | "sms" (auto-detected if omitted)
+	Account   string `json:"account"`   // username or phone
+	Username  string `json:"username"`
+	Phone     string `json:"phone"`
+	Password  string `json:"password"`
+	SMSCode   string `json:"smsCode"`
+	MachineID string `json:"machineId"`
+}
+
+func (s *Service) LoginUser(ctx context.Context, req LoginRequest, clientIP string) (*AuthSuccessResponse, error) {
+	now := s.now()
+	machineID := strings.TrimSpace(req.MachineID)
+	if machineID != "" && s.cfg.Licensing != nil {
+		normMach, ok := licensing.ValidateMachineID(machineID)
+		if !ok {
+			return nil, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "设备机器码格式不合法", nil)
+		}
+		machineID = normMach
+	}
+
+	loginType := strings.ToLower(strings.TrimSpace(req.LoginType))
+	if loginType == "" {
+		if strings.TrimSpace(req.SMSCode) != "" && req.Password == "" {
+			loginType = "sms"
+		} else {
+			loginType = "password"
+		}
+	}
+
+	// Branch 1: Phone + SMS Verification Code Login
+	if loginType == "sms" {
+		rawPhone := firstNonEmpty(req.Phone, req.Account)
+		phone, err := NormalizeAndValidatePhone(rawPhone)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.store.VerifyAndConsumeSMSCode(ctx, phone, SMSSceneLogin, req.SMSCode, now); err != nil {
+			return nil, err
+		}
+		u, found, err := s.store.GetUserByPhone(ctx, phone)
+		if err != nil {
+			return nil, err
+		}
+		if !found || u == nil {
+			return nil, newPortalError(http.StatusNotFound, ErrCodeInvalidCredentials, "该手机号尚未注册，请先完成自由注册或微信扫码绑定", nil)
+		}
+		if u.Status != "active" {
+			return nil, newPortalError(http.StatusForbidden, ErrCodeAccountDisabled, "账号已被禁用或撤销", nil)
+		}
+		if machineID != "" && s.cfg.Licensing != nil {
+			if bErr := s.cfg.Licensing.ValidateAndBindAccountMachine(u.ID, u.Username, machineID, u.Role == "admin", clientIP); bErr != nil {
+				return nil, bErr
+			}
+		}
+		token, err := s.issueAccessTokenForUser(u)
+		if err != nil {
+			return nil, err
+		}
+		u.LastLoginAt = &now
+		u.LastLoginIP = clientIP
+		if machineID != "" {
+			u.LastMachineID = machineID
+		}
+		u.UpdatedAt = now
+		_ = s.store.UpdateUser(ctx, u)
+		if s.cfg.Membership != nil {
+			s.cfg.Membership.EnsureUserAccount(u.ID, u.DisplayName)
+		}
+		resp := &AuthSuccessResponse{
+			OK:          true,
+			AccessToken: token,
+			Token:       token,
+			User:        u.PublicView(true),
+			MachineID:   machineID,
+			Mode:        s.cfg.Mode,
+		}
+		s.enrichAuthResponseWithBridge(ctx, u, resp)
+		return resp, nil
+	}
+
+	// Branch 2: Username or Phone + Password Login
+	account := firstNonEmpty(req.Account, req.Username, req.Phone)
+	if account == "" || req.Password == "" {
+		return nil, newPortalError(http.StatusBadRequest, ErrCodeInvalidCredentials, "请输入用户名/手机号与密码", nil)
+	}
+
+	var portalUser *PortalUser
+	if normPhone, pErr := NormalizeAndValidatePhone(account); pErr == nil {
+		if u, found, _ := s.store.GetUserByPhone(ctx, normPhone); found {
+			portalUser = u
+		}
+	}
+	if portalUser == nil {
+		if u, found, _ := s.store.GetUserByUsername(ctx, account); found {
+			portalUser = u
+		}
+	}
+
+	var token string
+	if portalUser != nil {
+		if portalUser.Status != "active" {
+			return nil, newPortalError(http.StatusForbidden, ErrCodeAccountDisabled, "账号已被禁用或撤销", nil)
+		}
+		verified := false
+		if s.cfg.Auth != nil {
+			if authU, authTok, err := s.cfg.Auth.Login(portalUser.Username, req.Password); err == nil {
+				verified = true
+				token = authTok
+				portalUser.Role = string(authU.Role)
+			} else if errors.Is(err, auth.ErrAccountRevoked) {
+				return nil, newPortalError(http.StatusForbidden, ErrCodeAccountDisabled, "账号已被撤销授权", nil)
+			}
+		}
+		if !verified {
+			if verifyPasswordPBKDF2(req.Password, portalUser.PasswordSalt, portalUser.PasswordHash, portalUser.PasswordIterations) {
+				verified = true
+			}
+		}
+		if !verified {
+			return nil, newPortalError(http.StatusUnauthorized, ErrCodeInvalidCredentials, "账号或密码错误", nil)
+		}
+		if machineID != "" && s.cfg.Licensing != nil {
+			if bErr := s.cfg.Licensing.ValidateAndBindAccountMachine(portalUser.ID, portalUser.Username, machineID, portalUser.Role == "admin", clientIP); bErr != nil {
+				return nil, bErr
+			}
+		}
+		if token == "" {
+			var err error
+			token, err = s.issueAccessTokenForUser(portalUser)
+			if err != nil {
+				return nil, err
+			}
+		}
+		portalUser.LastLoginAt = &now
+		portalUser.LastLoginIP = clientIP
+		if machineID != "" {
+			portalUser.LastMachineID = machineID
+		}
+		portalUser.UpdatedAt = now
+		_ = s.store.UpdateUser(ctx, portalUser)
+	} else if s.cfg.Auth != nil {
+		// Backward-compatible login for existing core-engine users (e.g. bootstrap admins)
+		authU, authTok, err := s.cfg.Auth.Login(account, req.Password)
+		if err != nil {
+			if errors.Is(err, auth.ErrAccountRevoked) {
+				return nil, newPortalError(http.StatusForbidden, ErrCodeAccountDisabled, "账号已被禁用或撤销", nil)
+			}
+			return nil, newPortalError(http.StatusUnauthorized, ErrCodeInvalidCredentials, "账号或密码错误", nil)
+		}
+		if machineID != "" && s.cfg.Licensing != nil {
+			if bErr := s.cfg.Licensing.ValidateAndBindAccountMachine(authU.ID, authU.Username, machineID, authU.Role == auth.RoleAdmin, clientIP); bErr != nil {
+				return nil, bErr
+			}
+		}
+		token = authTok
+		portalUser = &PortalUser{
+			ID:            authU.ID,
+			Username:      authU.Username,
+			DisplayName:   authU.DisplayName,
+			Role:          string(authU.Role),
+			Status:        string(authU.Status),
+			RegisteredVia: "legacy_sync",
+			LastMachineID: machineID,
+			LastLoginIP:   clientIP,
+			LastLoginAt:   &now,
+			CreatedAt:     authU.CreatedAt,
+			UpdatedAt:     now,
+		}
+		_ = s.store.CreateUser(ctx, portalUser)
+	} else {
+		return nil, newPortalError(http.StatusUnauthorized, ErrCodeInvalidCredentials, "账号或密码错误", nil)
+	}
+
+	if s.cfg.Membership != nil {
+		s.cfg.Membership.EnsureUserAccount(portalUser.ID, portalUser.DisplayName)
+	}
+	resp := &AuthSuccessResponse{
+		OK:          true,
+		AccessToken: token,
+		Token:       token,
+		User:        portalUser.PublicView(true),
+		MachineID:   machineID,
+		Mode:        s.cfg.Mode,
+	}
+	s.enrichAuthResponseWithBridge(ctx, portalUser, resp)
+	return resp, nil
+}
+
+// SMSLoginRequest carries payload for one-tap SMS login / auto-registration.
+type SMSLoginRequest struct {
+	Phone       string `json:"phone"`
+	SMSCode     string `json:"smsCode"`
+	MachineID   string `json:"machineId"`
+	DisplayName string `json:"displayName"`
+}
+
+// SMSLoginOrRegister verifies a one-time SMS login code, logs in an existing user immediately,
+// or automatically creates a brand-new personal account with a default username & friendCode.
+func (s *Service) SMSLoginOrRegister(ctx context.Context, req SMSLoginRequest, clientIP string) (*AuthSuccessResponse, error) {
+	now := s.now()
+	phone, err := NormalizeAndValidatePhone(req.Phone)
+	if err != nil {
+		return nil, err
+	}
+
+	machineID := strings.TrimSpace(req.MachineID)
+	if machineID != "" && s.cfg.Licensing != nil {
+		normMach, ok := licensing.ValidateMachineID(machineID)
+		if !ok {
+			return nil, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "设备机器码格式不合法", nil)
+		}
+		machineID = normMach
+	}
+
+	// Verify one-time SMS code with rate-limit/attempt lockout protection.
+	if err := s.store.VerifyAndConsumeSMSCode(ctx, phone, SMSSceneLogin, req.SMSCode, now); err != nil {
+		return nil, err
+	}
+
+	// Case 1: Phone already registered -> log in directly.
+	existingUser, found, err := s.store.GetUserByPhone(ctx, phone)
+	if err != nil {
+		return nil, err
+	}
+	if found && existingUser != nil {
+		if existingUser.Status != "active" {
+			return nil, newPortalError(http.StatusForbidden, ErrCodeAccountDisabled, "账号已被禁用或撤销", nil)
+		}
+		if machineID != "" && s.cfg.Licensing != nil {
+			if bErr := s.cfg.Licensing.ValidateAndBindAccountMachine(existingUser.ID, existingUser.Username, machineID, existingUser.Role == "admin", clientIP); bErr != nil {
+				return nil, bErr
+			}
+		}
+		token, err := s.issueAccessTokenForUser(existingUser)
+		if err != nil {
+			return nil, err
+		}
+		existingUser.LastLoginAt = &now
+		existingUser.LastLoginIP = clientIP
+		if machineID != "" {
+			existingUser.LastMachineID = machineID
+		}
+		existingUser.UpdatedAt = now
+		_ = s.store.UpdateUser(ctx, existingUser)
+		if s.cfg.Membership != nil {
+			s.cfg.Membership.EnsureUserAccount(existingUser.ID, existingUser.DisplayName)
+		}
+		resp := &AuthSuccessResponse{
+			OK:          true,
+			AccessToken: token,
+			Token:       token,
+			IsNewUser:   false,
+			User:        existingUser.PublicView(true),
+			MachineID:   machineID,
+			Mode:        s.cfg.Mode,
+		}
+		s.enrichAuthResponseWithBridge(ctx, existingUser, resp)
+		return resp, nil
+	}
+
+	// Case 2: Unregistered phone -> auto-create a personal account and sign in!
+	siteCfg, _ := s.store.GetSiteConfig(ctx)
+	if siteCfg != nil && !siteCfg.AllowFreeRegister {
+		return nil, newPortalError(http.StatusForbidden, ErrCodeRegisterClosed, "站点管理员当前已暂停开放新账号注册", nil)
+	}
+	if machineID != "" && s.cfg.Licensing != nil {
+		if bErr := s.cfg.Licensing.ValidateAndBindAccountMachine("", "", machineID, false, clientIP); bErr != nil {
+			return nil, bErr
+		}
+	}
+
+	tail := phone
+	if len(tail) > 4 {
+		tail = tail[len(tail)-4:]
+	}
+	username := fmt.Sprintf("u_%s_%s", tail, randHex(3))
+	displayName := strings.TrimSpace(req.DisplayName)
+	if displayName == "" {
+		displayName = "花花用户" + tail
+	}
+
+	saltHex, hashHex, err := hashPasswordPBKDF2("Sms#"+randHex(12), pbkdf2Iterations)
+	if err != nil {
+		return nil, err
+	}
+
+	userID := "usr_" + randHex(8)
+	role := "member"
+	var token string
+	var friendCode string
+
+	if s.cfg.Auth != nil {
+		authUser, authTok, authErr := s.cfg.Auth.EnsurePersonalUserByPhone(phone, displayName, username)
+		if authErr != nil {
+			return nil, newPortalError(http.StatusForbidden, ErrCodeAccountDisabled, authErr.Error(), nil)
+		}
+		userID = authUser.ID
+		username = authUser.Username
+		role = string(authUser.Role)
+		friendCode = authUser.FriendCode
+		token = authTok
+	}
+
+	newUser := &PortalUser{
+		ID:                 userID,
+		Username:           username,
+		DisplayName:        displayName,
+		Phone:              phone,
+		PhoneVerified:      true,
+		FriendCode:         friendCode,
+		PasswordHash:       hashHex,
+		PasswordSalt:       saltHex,
+		PasswordIterations: pbkdf2Iterations,
+		Role:               role,
+		Status:             "active",
+		RegisteredVia:      "sms_login",
+		LastMachineID:      machineID,
+		LastLoginIP:        clientIP,
+		LastLoginAt:        &now,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	if err := s.store.CreateUser(ctx, newUser); err != nil {
+		return nil, err
+	}
+	if token == "" {
+		token, err = s.issueAccessTokenForUser(newUser)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if machineID != "" && s.cfg.Licensing != nil {
+		_ = s.cfg.Licensing.ValidateAndBindAccountMachine(newUser.ID, newUser.Username, machineID, newUser.Role == "admin", clientIP)
+	}
+	if s.cfg.Membership != nil {
+		s.cfg.Membership.EnsureUserAccount(newUser.ID, newUser.DisplayName)
+	}
+
+	resp := &AuthSuccessResponse{
+		OK:          true,
+		AccessToken: token,
+		Token:       token,
+		IsNewUser:   true,
+		User:        newUser.PublicView(true),
+		MachineID:   machineID,
+		Mode:        s.cfg.Mode,
+	}
+	s.enrichAuthResponseWithBridge(ctx, newUser, resp)
+	return resp, nil
+}
+
+// =============================================================================
+// HTTP Handlers
+// =============================================================================
+
+func (s *Service) handleSMSSend(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	var req struct {
+		Phone   string `json:"phone"`
+		Scene   string `json:"scene"`
+		Purpose string `json:"purpose"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请求 JSON 格式无效", nil))
+		return
+	}
+	rawScene := firstNonEmpty(req.Purpose, req.Scene, SMSSceneLogin)
+	res, err := s.SendSMSCode(r.Context(), req.Phone, rawScene, extractClientIP(r))
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	var req RegisterRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请求参数无效", nil))
+		return
+	}
+	if req.MachineID == "" {
+		req.MachineID = strings.TrimSpace(r.Header.Get(licensing.HeaderMachineID))
+	}
+	res, err := s.RegisterUser(r.Context(), req, extractClientIP(r))
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	var req LoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请求参数无效", nil))
+		return
+	}
+	if req.MachineID == "" {
+		req.MachineID = strings.TrimSpace(r.Header.Get(licensing.HeaderMachineID))
+	}
+	res, err := s.LoginUser(r.Context(), req, extractClientIP(r))
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Service) handleSMSLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	var req SMSLoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请求参数无效", nil))
+		return
+	}
+	if req.MachineID == "" {
+		req.MachineID = strings.TrimSpace(r.Header.Get(licensing.HeaderMachineID))
+	}
+	res, err := s.SMSLoginOrRegister(r.Context(), req, extractClientIP(r))
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Service) handleMe(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+		return
+	}
+	u, err := s.authenticateStrict(r)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	resp := map[string]any{
+		"ok":   true,
+		"user": u.PublicView(true),
+	}
+	if b, found, _ := s.store.GetWeChatBindingByUserID(r.Context(), u.ID); found && b != nil {
+		resp["wechatBinding"] = map[string]any{
+			"bound":     true,
+			"nickname":  b.Nickname,
+			"avatarUrl": b.AvatarURL,
+			"boundAt":   b.BoundAt,
+		}
+	} else {
+		resp["wechatBinding"] = map[string]any{"bound": false}
+	}
+	if s.cfg.Membership != nil {
+		resp["wallet"] = s.buildWalletSummary(u.ID)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Service) handleWeChatQR(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	var req struct {
+		ClientChannel string `json:"clientChannel"`
+		MachineID     string `json:"machineId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if req.MachineID == "" {
+		req.MachineID = strings.TrimSpace(r.Header.Get(licensing.HeaderMachineID))
+	}
+	res, err := s.CreateWeChatQRSession(r.Context(), s.resolvePublicOrigin(r), req.ClientChannel, req.MachineID)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Service) handleWeChatPoll(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+		return
+	}
+	res, err := s.PollWeChatSession(r.Context(), r.URL.Query().Get("state"))
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Service) handleWeChatCallback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+		return
+	}
+	code := r.URL.Query().Get("code")
+	state := r.URL.Query().Get("state")
+	res, err := s.HandleWeChatOAuthCallback(r.Context(), code, state, extractClientIP(r))
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	// Support both API JSON callers and browser redirects from WeChat Open Platform
+	if strings.Contains(r.Header.Get("Accept"), "text/html") && r.URL.Query().Get("format") != "json" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = fmt.Fprintf(w, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>微信授权成功</title></head><body style="font-family:sans-serif;background:#0f172a;color:#e2e8f0;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center;padding:32px;background:#1e293b;border-radius:16px"><h2>微信授权已确认</h2><p>当前状态：%s</p><p>正在返回花花工具箱门户...</p><script>setTimeout(function(){window.location.href='/portal?wechat_state=%s';},800);</script></div></body></html>`,
+			html.EscapeString(res.Status), url.QueryEscape(res.State))
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Service) handleWeChatMockScan(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	var req WeChatMockScanRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请求参数无效", nil))
+		return
+	}
+	res, err := s.HandleWeChatMockScan(r.Context(), req, extractClientIP(r))
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Service) handleWeChatBindPhone(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	var req WeChatBindPhoneRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请求参数无效", nil))
+		return
+	}
+	if req.MachineID == "" {
+		req.MachineID = strings.TrimSpace(r.Header.Get(licensing.HeaderMachineID))
+	}
+	res, err := s.BindPhoneForWeChat(r.Context(), req, extractClientIP(r))
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// =============================================================================
+// Dual-End (Web + Desktop App) Unified Checkout Handlers
+// =============================================================================
+
+func (s *Service) handlePayCatalog(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+		return
+	}
+	var plans []membership.MembershipPlan
+	var products []membership.TopupProduct
+	if s.cfg.Membership != nil {
+		plans = s.cfg.Membership.Plans()
+		products = s.cfg.Membership.Products()
+	}
+	var providers []payment.ProviderPublicView
+	sandboxEnabled := false
+	if s.cfg.Payment != nil {
+		providers = s.cfg.Payment.ListProvidersPublic()
+		sandboxEnabled = s.cfg.Payment.IsSandboxAllowed()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"plans":          plans,
+		"products":       products,
+		"providers":      providers,
+		"sandboxEnabled": sandboxEnabled,
+		"clientChannels": []string{ClientChannelWeb, ClientChannelDesktopApp},
+	})
+}
+
+func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	u, err := s.authenticateStrict(r)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	if s.cfg.Payment == nil || s.cfg.Membership == nil {
+		writePortalErr(w, newPortalError(http.StatusServiceUnavailable, ErrCodePaymentUnavailable, "支付网关服务尚未挂载", nil))
+		return
+	}
+
+	var req struct {
+		ProductID     string `json:"productId"`
+		Channel       string `json:"channel"`
+		Provider      string `json:"provider"`
+		ClientChannel string `json:"clientChannel"` // "web" | "desktop_app"
+		MachineID     string `json:"machineId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "下单参数格式无效", nil))
+		return
+	}
+	if strings.TrimSpace(req.ProductID) == "" {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请选择充值商品 productId", nil))
+		return
+	}
+
+	clientCh := strings.ToLower(strings.TrimSpace(req.ClientChannel))
+	if clientCh == "" {
+		clientCh = ClientChannelWeb
+	}
+	if clientCh != ClientChannelWeb && clientCh != ClientChannelDesktopApp {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "clientChannel 仅支持 web 或 desktop_app", nil))
+		return
+	}
+
+	machineID := firstNonEmpty(req.MachineID, r.Header.Get(licensing.HeaderMachineID))
+	if machineID != "" {
+		if normMach, ok := licensing.ValidateMachineID(machineID); ok {
+			machineID = normMach
+		} else {
+			writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "设备机器码格式不合法", nil))
+			return
+		}
+	}
+
+	providerID := firstNonEmpty(req.Channel, req.Provider)
+	ord, err := s.cfg.Payment.CreateOrder(r.Context(), u.ID, req.ProductID, providerID, s.resolvePublicOrigin(r))
+	if err != nil {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodePaymentUnavailable, err.Error(), nil))
+		return
+	}
+
+	now := s.now()
+	payURL := ""
+	qrCodeURL := ""
+	if ord.CheckoutMode == "redirect" {
+		payURL = ord.PayCodeURL
+	} else {
+		qrCodeURL = ord.PayCodeURL
+		payURL = ord.PayCodeURL
+	}
+	meta := &PortalOrderMeta{
+		OrderID:         ord.ID,
+		MerchantOrderNo: ord.MerchantOrderNo,
+		UserID:          u.ID,
+		ProductID:       ord.ProductID,
+		ProductName:     ord.ProductName,
+		Provider:        ord.Provider,
+		CheckoutMode:    ord.CheckoutMode,
+		ClientChannel:   clientCh,
+		MachineID:       machineID,
+		AmountCents:     ord.AmountFen,
+		Status:          ord.Status,
+		PayURL:          payURL,
+		QRCodeURL:       qrCodeURL,
+		ExpiresAt:       ord.ExpiresAt,
+		CreditedAt:      ord.CreditedAt,
+		CreatedAt:       ord.CreatedAt,
+		UpdatedAt:       now,
+	}
+	_ = s.store.SaveOrderMeta(r.Context(), meta)
+
+	qrSVG := ""
+	if qrCodeURL != "" {
+		qrSVG = GenerateQRCodeSVG(qrCodeURL, 200)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":            true,
+		"orderId":       ord.ID,
+		"orderNo":       ord.MerchantOrderNo,
+		"productId":     ord.ProductID,
+		"productName":   ord.ProductName,
+		"amountCents":   ord.AmountFen,
+		"amountFen":     ord.AmountFen,
+		"channel":       ord.Provider,
+		"provider":      ord.Provider,
+		"checkoutMode":  ord.CheckoutMode,
+		"clientChannel": clientCh,
+		"machineId":     machineID,
+		"payUrl":        payURL,
+		"qrCodeUrl":     qrCodeURL,
+		"qrSvg":         qrSVG,
+		"status":        ord.Status,
+		"expiresAt":     ord.ExpiresAt,
+		"createdAt":     ord.CreatedAt,
+	})
+}
+
+func (s *Service) handlePayOrder(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+		return
+	}
+	u, err := s.authenticateStrict(r)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	orderNo := strings.TrimSpace(r.URL.Query().Get("orderNo"))
+	orderID := strings.TrimSpace(r.URL.Query().Get("orderId"))
+	if orderNo == "" && orderID == "" {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "缺少订单号参数 orderNo", nil))
+		return
+	}
+
+	var liveOrd *membership.RechargeOrder
+	if s.cfg.Membership != nil {
+		if orderNo != "" {
+			if o, ok := s.cfg.Membership.GetOrderByMerchantNo(orderNo); ok {
+				liveOrd = o
+			}
+		}
+		if liveOrd == nil && orderID != "" {
+			if o, ok := s.cfg.Membership.GetOrder(orderID); ok {
+				liveOrd = o
+			}
+		}
+		if liveOrd == nil && orderNo != "" {
+			if o, ok := s.cfg.Membership.GetOrder(orderNo); ok {
+				liveOrd = o
+			}
+		}
+	}
+
+	var meta *PortalOrderMeta
+	if orderNo != "" {
+		meta, _, _ = s.store.GetOrderMetaByOrderNo(r.Context(), orderNo)
+	}
+	if meta == nil && liveOrd != nil {
+		meta, _, _ = s.store.GetOrderMetaByOrderNo(r.Context(), liveOrd.MerchantOrderNo)
+	}
+
+	if liveOrd == nil && meta == nil {
+		writePortalErr(w, newPortalError(http.StatusNotFound, ErrCodeOrderNotFound, "订单不存在", nil))
+		return
+	}
+
+	ownerID := ""
+	if liveOrd != nil {
+		ownerID = liveOrd.UserID
+	} else if meta != nil {
+		ownerID = meta.UserID
+	}
+	// STRICT IDOR PROTECTION: non-admin users can ONLY query their own orders!
+	if ownerID != u.ID && u.Role != "admin" {
+		writePortalErr(w, newPortalError(http.StatusForbidden, ErrCodeOrderForbidden, "无权查询他人充值订单", nil))
+		return
+	}
+
+	merged := mergeOrderView(liveOrd, meta)
+	resp := map[string]any{
+		"ok":    true,
+		"order": merged,
+	}
+	if s.cfg.Membership != nil {
+		resp["wallet"] = s.buildWalletSummary(ownerID)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Service) handlePayOrders(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+		return
+	}
+	u, err := s.authenticateStrict(r)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	pageSize, _ := strconv.Atoi(r.URL.Query().Get("pageSize"))
+	if pageSize <= 0 || pageSize > 100 {
+		pageSize = 20
+	}
+	channelFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("clientChannel")))
+
+	// Combine portal metadata and live membership orders so BOTH web & desktop_app orders always appear in sync
+	byOrderNo := make(map[string]*PortalOrderMeta)
+	if metas, _, err := s.store.ListOrderMetasByUser(r.Context(), u.ID, "", 0, 500); err == nil {
+		for _, m := range metas {
+			cp := *m
+			byOrderNo[m.MerchantOrderNo] = &cp
+		}
+	}
+	if s.cfg.Membership != nil {
+		_, _, _, liveOrders := s.cfg.Membership.GetState(u.ID)
+		for _, lo := range liveOrders {
+			merged := mergeOrderView(lo, byOrderNo[lo.MerchantOrderNo])
+			byOrderNo[merged.MerchantOrderNo] = merged
+		}
+	}
+
+	all := make([]*PortalOrderMeta, 0, len(byOrderNo))
+	for _, item := range byOrderNo {
+		if channelFilter != "" && item.ClientChannel != channelFilter {
+			continue
+		}
+		all = append(all, item)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		return all[i].CreatedAt.After(all[j].CreatedAt)
+	})
+
+	total := len(all)
+	offset := (page - 1) * pageSize
+	paged := []*PortalOrderMeta{}
+	if offset < total {
+		end := offset + pageSize
+		if end > total {
+			end = total
+		}
+		paged = all[offset:end]
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":       true,
+		"page":     page,
+		"pageSize": pageSize,
+		"total":    total,
+		"orders":   paged,
+		"wallet":   s.buildWalletSummary(u.ID),
+	})
+}
+
+func mergeOrderView(live *membership.RechargeOrder, meta *PortalOrderMeta) *PortalOrderMeta {
+	if live == nil && meta == nil {
+		return nil
+	}
+	out := &PortalOrderMeta{}
+	if meta != nil {
+		*out = *meta
+	}
+	if live != nil {
+		out.OrderID = live.ID
+		out.MerchantOrderNo = live.MerchantOrderNo
+		out.UserID = live.UserID
+		out.ProductID = live.ProductID
+		out.ProductName = live.ProductName
+		out.Provider = live.Provider
+		out.CheckoutMode = live.CheckoutMode
+		out.AmountCents = live.AmountFen
+		out.Status = live.Status
+		out.ProviderTradeNo = live.ProviderTradeNo
+		out.ExpiresAt = live.ExpiresAt
+		out.CreditedAt = live.CreditedAt
+		out.CreatedAt = live.CreatedAt
+		if out.PayURL == "" {
+			out.PayURL = live.PayCodeURL
+		}
+		if out.QRCodeURL == "" && live.CheckoutMode != "redirect" {
+			out.QRCodeURL = live.PayCodeURL
+		}
+		if out.ClientChannel == "" {
+			out.ClientChannel = ClientChannelDesktopApp
+		}
+	}
+	return out
+}
+
+// =============================================================================
+// Device Status & Site Info & Admin APIs
+// =============================================================================
+
+func (s *Service) handleDeviceStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+		return
+	}
+	u, err := s.authenticateStrict(r)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	if s.cfg.Licensing == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"message": "未挂载一机一码授权引擎",
+		})
+		return
+	}
+	reqMach := firstNonEmpty(r.URL.Query().Get("machineId"), r.Header.Get(licensing.HeaderMachineID), u.LastMachineID)
+	machineID, mErr := s.cfg.Licensing.ResolveRequestMachineID(r, reqMach)
+	if mErr != nil {
+		writeAnyErr(w, mErr)
+		return
+	}
+	st, err := s.cfg.Licensing.GetStatus(r.Context(), machineID, u.ID, extractClientIP(r))
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"status": st,
+	})
+}
+
+func (s *Service) handlePublicSiteInfo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+		return
+	}
+	cfg, _ := s.store.GetSiteConfig(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                 true,
+		"siteConfig":         cfg,
+		"mode":               s.cfg.Mode,
+		"wechatOfficialMode": strings.TrimSpace(s.cfg.WeChatAppID) != "",
+		"wechatDevMock":      s.cfg.WeChatDevMock,
+		"smsProvider":        s.cfg.SMSProvider,
+		"smsDevEcho":         s.cfg.SMSDevEcho,
+		"smsDevMode":         s.shouldEchoSMSDevCode(),
+	})
+}
+
+func (s *Service) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+		return
+	}
+	adminUser, err := s.requireAdmin(r)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+
+	users, totalUsers, _ := s.store.ListUsers(r.Context(), 0, 100)
+	publicUsers := make([]PortalUserPublic, 0, len(users))
+	for _, u := range users {
+		publicUsers = append(publicUsers, u.PublicView(false))
+	}
+	bindings, _ := s.store.ListOAuthBindings(r.Context())
+	siteCfg, _ := s.store.GetSiteConfig(r.Context())
+	stats := s.store.Stats(r.Context())
+	dbPingOK := s.store.Ping(r.Context()) == nil
+
+	var payProviders []payment.ProviderPublicView
+	if s.cfg.Payment != nil {
+		payProviders = s.cfg.Payment.ListProvidersPublic()
+	}
+
+	var machineCount, licenseCount int
+	if s.cfg.Licensing != nil {
+		lics, machs, _, _, _ := s.cfg.Licensing.ListAdminOverview()
+		machineCount = len(machs)
+		licenseCount = len(lics)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"operator":   adminUser.PublicView(false),
+		"database":   map[string]any{"healthy": dbPingOK, "stats": stats},
+		"siteConfig": siteCfg,
+		"integrations": map[string]any{
+			"smsProvider":       s.cfg.SMSProvider,
+			"smsWebhookSet":     strings.TrimSpace(s.cfg.SMSWebhookURL) != "",
+			"smsDevEcho":        s.cfg.SMSDevEcho,
+			"wechatAppIdSet":    strings.TrimSpace(s.cfg.WeChatAppID) != "",
+			"wechatSecretSet":   strings.TrimSpace(s.cfg.WeChatAppSecret) != "",
+			"wechatRedirectUri": s.cfg.WeChatRedirectURI,
+			"wechatDevMock":     s.cfg.WeChatDevMock,
+		},
+		"paymentProviders": payProviders,
+		"licensingSummary": map[string]any{
+			"machinesCount": machineCount,
+			"licensesCount": licenseCount,
+		},
+		"totalUsers":    totalUsers,
+		"users":         publicUsers,
+		"oauthBindings": bindings,
+	})
+}
+
+func (s *Service) handleAdminSiteConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut && r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 PUT/POST 请求", nil))
+		return
+	}
+	if _, err := s.requireAdmin(r); err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	cur, _ := s.store.GetSiteConfig(r.Context())
+	if cur == nil {
+		cur = DefaultSiteConfig(s.now())
+	}
+	var req struct {
+		SiteName               *string `json:"siteName"`
+		Subtitle               *string `json:"subtitle"`
+		Announcement           *string `json:"announcement"`
+		DownloadWinURL         *string `json:"downloadWinUrl"`
+		DownloadMacURL         *string `json:"downloadMacUrl"`
+		SupportContact         *string `json:"supportContact"`
+		RegionTag              *string `json:"regionTag"`
+		AllowFreeRegister      *bool   `json:"allowFreeRegister"`
+		RequireWeChatPhoneBind *bool   `json:"requireWeChatPhoneBind"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "配置格式无效", nil))
+		return
+	}
+	if req.SiteName != nil && strings.TrimSpace(*req.SiteName) != "" {
+		cur.SiteName = strings.TrimSpace(*req.SiteName)
+	}
+	if req.Subtitle != nil {
+		cur.Subtitle = strings.TrimSpace(*req.Subtitle)
+	}
+	if req.Announcement != nil {
+		cur.Announcement = strings.TrimSpace(*req.Announcement)
+	}
+	if req.DownloadWinURL != nil {
+		cleanWin := strings.TrimSpace(*req.DownloadWinURL)
+		if err := validateSafePortalURL(cleanWin); err != nil {
+			writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "downloadWinUrl "+err.Error(), nil))
+			return
+		}
+		cur.DownloadWinURL = cleanWin
+	}
+	if req.DownloadMacURL != nil {
+		cleanMac := strings.TrimSpace(*req.DownloadMacURL)
+		if err := validateSafePortalURL(cleanMac); err != nil {
+			writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "downloadMacUrl "+err.Error(), nil))
+			return
+		}
+		cur.DownloadMacURL = cleanMac
+	}
+	if req.SupportContact != nil {
+		cur.SupportContact = strings.TrimSpace(*req.SupportContact)
+	}
+	if req.RegionTag != nil {
+		cur.RegionTag = strings.TrimSpace(*req.RegionTag)
+	}
+	if req.AllowFreeRegister != nil {
+		cur.AllowFreeRegister = *req.AllowFreeRegister
+	}
+	if req.RequireWeChatPhoneBind != nil {
+		cur.RequireWeChatPhoneBind = *req.RequireWeChatPhoneBind
+	}
+	if err := s.store.SaveSiteConfig(r.Context(), cur); err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"siteConfig": cur,
+	})
+}
+
+// validateSafePortalURL strictly restricts non-empty URLs to https://, http://, or single-slash relative paths ("/...")
+// to block javascript:, data:, vbscript:, and protocol-relative open redirects ("//...").
+func validateSafePortalURL(raw string) error {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return nil
+	}
+	for _, r := range v {
+		if r < 0x20 || r == 0x7f {
+			return errors.New("链接包含非法控制字符")
+		}
+	}
+	if strings.HasPrefix(v, "/") {
+		if strings.HasPrefix(v, "//") || strings.HasPrefix(v, "/\\") {
+			return errors.New("不允许使用协议相对路径 //")
+		}
+		return nil
+	}
+	u, err := url.Parse(v)
+	if err != nil {
+		return errors.New("链接格式无效")
+	}
+	scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+	if (scheme != "https" && scheme != "http") || strings.TrimSpace(u.Host) == "" {
+		return errors.New("仅允许 https://、http:// 或以 / 开头的相对路径，严禁 javascript:/data:/vbscript: 协议")
+	}
+	return nil
+}
+
+// =============================================================================
+// Token Issuance, Strict Authentication & Helpers
+// =============================================================================
+
+func (s *Service) issueAccessTokenForUser(u *PortalUser) (string, error) {
+	if s.cfg.Auth != nil {
+		role := auth.RoleMember
+		if u.Role == "admin" {
+			role = auth.RoleAdmin
+		}
+		_, token, err := s.cfg.Auth.SyncExternalUserAndIssueToken(u.ID, u.Username, u.DisplayName, role)
+		if err != nil {
+			return "", newPortalError(http.StatusForbidden, ErrCodeAccountDisabled, err.Error(), nil)
+		}
+		return token, nil
+	}
+	return s.signFallbackJWT(u)
+}
+
+func (s *Service) authenticateStrict(r *http.Request) (*PortalUser, error) {
+	rawToken := extractPortalToken(r)
+	if rawToken == "" {
+		return nil, newPortalError(http.StatusUnauthorized, ErrCodeUnauthorized, "请先登录后访问", nil)
+	}
+
+	if s.cfg.Auth != nil {
+		_, authUser, err := s.cfg.Auth.AuthenticateToken(rawToken)
+		if err != nil {
+			return nil, newPortalError(http.StatusUnauthorized, ErrCodeUnauthorized, err.Error(), nil)
+		}
+		if u, found, _ := s.store.GetUserByID(r.Context(), authUser.ID); found && u != nil {
+			u.Role = string(authUser.Role)
+			u.Status = string(authUser.Status)
+			return u, nil
+		}
+		return &PortalUser{
+			ID:          authUser.ID,
+			Username:    authUser.Username,
+			DisplayName: authUser.DisplayName,
+			Role:        string(authUser.Role),
+			Status:      string(authUser.Status),
+			CreatedAt:   authUser.CreatedAt,
+			UpdatedAt:   authUser.UpdatedAt,
+		}, nil
+	}
+
+	uid, err := s.verifyFallbackJWT(rawToken)
+	if err != nil {
+		return nil, newPortalError(http.StatusUnauthorized, ErrCodeUnauthorized, "访问令牌无效或已过期", nil)
+	}
+	u, found, err := s.store.GetUserByID(r.Context(), uid)
+	if err != nil || !found || u == nil {
+		return nil, newPortalError(http.StatusUnauthorized, ErrCodeUnauthorized, "账号不存在或会话已失效", nil)
+	}
+	if u.Status != "active" {
+		return nil, newPortalError(http.StatusForbidden, ErrCodeAccountDisabled, "账号已被禁用", nil)
+	}
+	return u, nil
+}
+
+func (s *Service) requireAdmin(r *http.Request) (*PortalUser, error) {
+	u, err := s.authenticateStrict(r)
+	if err != nil {
+		return nil, err
+	}
+	if u.Role != "admin" {
+		return nil, newPortalError(http.StatusForbidden, ErrCodeForbidden, "需要管理员权限访问后台管理门户", nil)
+	}
+	return u, nil
+}
+
+func extractPortalToken(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+	if strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
+		if tok := strings.TrimSpace(authHeader[7:]); tok != "" {
+			return tok
+		}
+	}
+	if q := strings.TrimSpace(r.URL.Query().Get("token")); q != "" {
+		return q
+	}
+	if c, err := r.Cookie("huahua_portal_token"); err == nil && strings.TrimSpace(c.Value) != "" {
+		return strings.TrimSpace(c.Value)
+	}
+	return ""
+}
+
+func (s *Service) signFallbackJWT(u *PortalUser) (string, error) {
+	now := s.now()
+	hdr, _ := json.Marshal(map[string]string{"alg": "HS256", "typ": "JWT"})
+	claims, _ := json.Marshal(map[string]any{
+		"sub":      u.ID,
+		"userId":   u.ID,
+		"username": u.Username,
+		"role":     u.Role,
+		"iat":      now.Unix(),
+		"exp":      now.Add(s.fallbackTTL).Unix(),
+	})
+	input := base64.RawURLEncoding.EncodeToString(hdr) + "." + base64.RawURLEncoding.EncodeToString(claims)
+	mac := hmac.New(sha256.New, s.fallbackKey)
+	_, _ = mac.Write([]byte(input))
+	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return input + "." + sig, nil
+}
+
+func (s *Service) verifyFallbackJWT(token string) (string, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return "", errors.New("malformed jwt")
+	}
+	input := parts[0] + "." + parts[1]
+	mac := hmac.New(sha256.New, s.fallbackKey)
+	_, _ = mac.Write([]byte(input))
+	expected := mac.Sum(nil)
+	actual, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil || subtle.ConstantTimeCompare(actual, expected) != 1 {
+		return "", errors.New("invalid signature")
+	}
+	rawClaims, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return "", err
+	}
+	var c struct {
+		UserID string `json:"userId"`
+		Exp    int64  `json:"exp"`
+	}
+	if err := json.Unmarshal(rawClaims, &c); err != nil || c.UserID == "" {
+		return "", errors.New("invalid claims")
+	}
+	if s.now().Unix() > c.Exp {
+		return "", errors.New("token expired")
+	}
+	return c.UserID, nil
+}
+
+func (s *Service) buildWalletSummary(userID string) map[string]any {
+	if s.cfg.Membership == nil {
+		return nil
+	}
+	st, plan, _, _ := s.cfg.Membership.GetState(userID)
+	if st == nil {
+		return nil
+	}
+	scale := float64(membership.MicrocreditScale)
+	return map[string]any{
+		"currentTier":   st.CurrentTier,
+		"planName":      plan.Name,
+		"tierExpiresAt": st.TierExpiresAt,
+		"subPoints":     float64(st.SubAvailableMicros) / scale,
+		"topupPoints":   float64(st.TopupAvailableMicros) / scale,
+		"totalPoints":   float64(st.TotalAvailableMicros()) / scale,
+		"version":       st.Version,
+	}
+}
+
+func (s *Service) resolvePublicOrigin(r *http.Request) string {
+	if strings.TrimSpace(s.cfg.PublicURL) != "" {
+		return strings.TrimRight(strings.TrimSpace(s.cfg.PublicURL), "/")
+	}
+	if r == nil {
+		return "http://127.0.0.1:8080"
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	if host == "" {
+		host = strings.TrimSpace(r.Host)
+	}
+	if host == "" {
+		host = "127.0.0.1:8080"
+	}
+	return scheme + "://" + host
+}
+
+func extractClientIP(r *http.Request) string {
+	if r == nil {
+		return "127.0.0.1"
+	}
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if first := strings.TrimSpace(strings.Split(xff, ",")[0]); first != "" {
+			return first
+		}
+	}
+	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+		return xri
+	}
+	if host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr)); err == nil && host != "" {
+		return host
+	}
+	if addr := strings.TrimSpace(r.RemoteAddr); addr != "" {
+		return addr
+	}
+	return "127.0.0.1"
+}
+
+func writeJSON(w http.ResponseWriter, code int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writePortalErr(w http.ResponseWriter, pe *PortalError) {
+	if pe == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "内部服务错误"})
+		return
+	}
+	body := map[string]any{
+		"ok":        false,
+		"error":     pe.Message,
+		"code":      pe.Code,
+		"errorCode": pe.Code,
+	}
+	for k, v := range pe.Details {
+		body[k] = v
+	}
+	status := pe.HTTPStatus
+	if status == 0 {
+		status = http.StatusBadRequest
+	}
+	writeJSON(w, status, body)
+}
+
+func writeAnyErr(w http.ResponseWriter, err error) {
+	if err == nil {
+		return
+	}
+	var pe *PortalError
+	if errors.As(err, &pe) {
+		writePortalErr(w, pe)
+		return
+	}
+	var le *licensing.LicenseError
+	if errors.As(err, &le) {
+		status := le.HTTPStatus
+		if status == 0 {
+			status = http.StatusForbidden
+		}
+		writeJSON(w, status, map[string]any{
+			"ok":        false,
+			"error":     le.Message,
+			"code":      le.ErrorCode,
+			"errorCode": le.ErrorCode,
+		})
+		return
+	}
+	writeJSON(w, http.StatusBadRequest, map[string]any{
+		"ok":    false,
+		"error": err.Error(),
+	})
+}

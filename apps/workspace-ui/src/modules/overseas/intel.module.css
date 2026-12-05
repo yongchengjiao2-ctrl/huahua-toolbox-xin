@@ -1,0 +1,968 @@
+/* ==========================================================================
+   剧查查 · 国内外短剧情报与爆款短剧音乐中心样式
+   严格遵循暖焦 Warm Focus tokens.css 变量，深色/浅色/4 强调色全适配
+   ========================================================================== */
+
+/* ---------------------------------------------------------------- Top Scheduler Strip */
+.schedStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-1);
+}
+
+.schedStripLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.schedMetaList {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+
+.schedMetaItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.schedMetaItem strong {
+  color: var(--text);
+  font-weight: 600;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.schedMetaItem svg {
+  width: 13px;
+  height: 13px;
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+.schedStripRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------- Control Bar */
+.controlBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.controlGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.dateRangePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.dateRangePill svg {
+  width: 13px;
+  height: 13px;
+  color: var(--accent-text);
+}
+
+/* ---------------------------------------------------------------- Dual Market Compare Cards */
+.compareGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+.compareCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  overflow: hidden;
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-1);
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.compareCard:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-2);
+}
+
+.compareCard::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--cmp-stripe, var(--accent));
+}
+
+.compareHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.compareTitleWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.compareIcon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-sm);
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--cmp-stripe, var(--accent)) 16%, transparent);
+  color: var(--cmp-stripe, var(--accent-text));
+}
+
+.compareIcon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.compareTitle {
+  font-size: var(--fs-14);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.compareSub {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.compareMetrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.compareMetric {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.compareMetricLabel {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.compareMetricValue {
+  font-size: var(--fs-16);
+  font-weight: 700;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compareMetricSub {
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compareFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  padding-top: var(--sp-2);
+  border-top: 1px dashed var(--border);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+
+/* ---------------------------------------------------------------- 6 KPI Strip */
+.kpi6Grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+.kpiMini {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 12px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  transition: border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.kpiMini:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.kpiMini::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--kpi-color, var(--accent));
+}
+
+.kpiMiniLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-11);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.kpiMiniLabel svg {
+  width: 13px;
+  height: 13px;
+  color: var(--kpi-color, var(--accent));
+  flex-shrink: 0;
+}
+
+.kpiMiniValue {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kpiMiniValueText {
+  font-family: var(--font-sans);
+  font-size: 16px;
+}
+
+.kpiMiniSub {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kpiActionBtn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: var(--accent-text);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+}
+
+.kpiActionBtn:hover {
+  text-decoration-style: solid;
+}
+
+/* ---------------------------------------------------------------- Insights Cards */
+.insightsDeckGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: var(--sp-3);
+}
+
+.dirInsightCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--ins-accent, var(--accent));
+}
+
+.dirInsightDim {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-11);
+  font-weight: 700;
+  color: var(--ins-accent, var(--accent-text));
+}
+
+.dirInsightHeadline {
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.dirInsightDetail {
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.dirInsightTip {
+  margin-top: auto;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px dashed var(--border-strong);
+  font-size: var(--fs-11);
+  color: var(--accent-text);
+  line-height: 1.45;
+}
+
+/* ---------------------------------------------------------------- Distribution Bar Charts */
+.twoColGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+.bucketList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bucketRow {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) 150px;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.bucketRow:hover {
+  background: var(--surface-hover);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.bucketLabel {
+  font-size: var(--fs-12);
+  font-weight: 700;
+  color: var(--text);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.bucketTrackWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bucketTrack {
+  height: 10px;
+  border-radius: var(--r-full);
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.bucketFill {
+  height: 100%;
+  border-radius: inherit;
+  transition: width var(--t-mid) var(--ease);
+}
+
+.bucketSub {
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bucketRight {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.bucketCount {
+  font-size: var(--fs-12);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.bucketHeat {
+  font-size: 11px;
+  color: var(--accent-text);
+}
+
+/* ---------------------------------------------------------------- Daily Trend Sparkline */
+.trendSvg {
+  width: 100%;
+  height: 184px;
+  display: block;
+}
+
+/* ---------------------------------------------------------------- Share Bar inside Table */
+.shareCell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 110px;
+}
+
+.shareBar {
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.shareBarFill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+
+/* ---------------------------------------------------------------- Chart Board Pills */
+.boardPills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.boardPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.boardPill:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.boardPillActive {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.boardPillCount {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--surface-3) 75%, transparent);
+  color: var(--text-2);
+}
+
+.boardPillActive .boardPillCount {
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--on-accent);
+}
+
+/* ---------------------------------------------------------------- Filter Panel */
+.filterBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.filterGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(130px, 1fr)) minmax(200px, 1.5fr);
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.rangeRow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+  padding-top: var(--sp-2);
+  border-top: 1px dashed var(--border);
+}
+
+.rangeGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rangeLabel {
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.rangeInput {
+  width: 68px !important;
+  text-align: center;
+}
+
+.presetPill {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: var(--r-full);
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.presetPill:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.presetPillActive {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- Rank & Trend */
+.rankCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.rankNum {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rankTop1 {
+  background: color-mix(in srgb, var(--warning) 24%, transparent);
+  color: var(--warning-text);
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent);
+}
+
+.rankTop2 {
+  background: color-mix(in srgb, var(--info) 22%, transparent);
+  color: var(--info-text);
+  border: 1px solid color-mix(in srgb, var(--info) 42%, transparent);
+}
+
+.rankTop3 {
+  background: color-mix(in srgb, var(--accent-2) 22%, transparent);
+  color: var(--accent-2);
+  border: 1px solid color-mix(in srgb, var(--accent-2) 42%, transparent);
+}
+
+.trendUp {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--success-text);
+  font-family: var(--font-mono);
+}
+
+.trendDown {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--danger-text);
+  font-family: var(--font-mono);
+}
+
+.trendNew {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.trendFlat {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.growthUp {
+  color: var(--success-text);
+  font-weight: 700;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.growthDown {
+  color: var(--danger-text);
+  font-weight: 700;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.growthFlat {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+}
+
+/* ---------------------------------------------------------------- Expandable Drama Detail Row */
+.clickableRow {
+  cursor: pointer;
+}
+
+.clickableRow:hover {
+  background: var(--surface-hover);
+}
+
+.expandedRowBg {
+  background: var(--surface-2) !important;
+}
+
+.detailBox {
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.detailGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.detailKV {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.detailK {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.detailV {
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text);
+  word-break: break-word;
+}
+
+/* ---------------------------------------------------------------- Music Mood Overview */
+.moodCardGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+.moodCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.moodCard:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.moodCardActive {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.dropHintBox {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.sceneChips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sceneChip {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface-3);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.linkedDramaBtn {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: var(--r-xs);
+  white-space: nowrap;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.linkedDramaBtn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+/* ---------------------------------------------------------------- Scheduler Ops Console */
+.opsStatusGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+.opsConfigGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: var(--sp-4);
+}
+
+.sourceList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sourceRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.sourceMain {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sourceUrl {
+  font-size: 11px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.addSourceGrid {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.addSourceSubRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.runSourceGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.runSourceCard {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* ---------------------------------------------------------------- Company Clickable Link */
+.companyBtn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-weight: 700;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.companyBtn:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+/* ---------------------------------------------------------------- Responsive (@container) */
+@container (max-width: 1180px) {
+  .kpi6Grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .filterGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .opsStatusGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .opsConfigGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 960px) {
+  .compareGrid,
+  .twoColGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .moodCardGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .detailGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 660px) {
+  .kpi6Grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .compareMetrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filterGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .moodCardGrid,
+  .opsStatusGrid,
+  .detailGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bucketRow {
+    grid-template-columns: 70px minmax(0, 1fr) 115px;
+  }
+  .addSourceGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

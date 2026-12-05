@@ -1,0 +1,530 @@
+/* AI 创作模块共享样式：「输入/参数（左）→ 生成结果（右）」工作台 */
+
+/* 挂在 <Page className> 上，子元素按窗口宽度做容器查询 */
+.cq {
+  container-type: inline-size;
+}
+
+/* ---------------------------------------------------------------- 工作台布局 */
+.bench {
+  display: grid;
+  grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: start;
+  min-height: 0;
+}
+.benchWide {
+  grid-template-columns: minmax(320px, 480px) minmax(0, 1fr);
+}
+.benchInput {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+  position: sticky;
+  top: 0;
+}
+.benchOutput {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+@container (max-width: 820px) {
+  .bench,
+  .benchWide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .benchInput {
+    position: static;
+  }
+}
+
+/* ---------------------------------------------------------------- 表单辅助 */
+.formCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.formRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--sp-3);
+  align-items: start;
+}
+.runBar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  width: 100%;
+}
+.runBarSpacer {
+  flex: 1 1 auto;
+}
+.creditHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.creditHint svg {
+  width: 12px;
+  height: 12px;
+  color: var(--warning);
+}
+.advanced {
+  border: 1px dashed var(--border);
+  border-radius: var(--r-sm);
+  padding: 0 var(--sp-3);
+}
+.advanced > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: var(--sp-2) 0;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+}
+.advanced > summary::-webkit-details-marker {
+  display: none;
+}
+.advanced > summary svg {
+  width: 14px;
+  height: 14px;
+  transition: transform var(--t-fast) var(--ease);
+}
+.advanced[open] > summary svg {
+  transform: rotate(90deg);
+}
+.advancedBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding-bottom: var(--sp-3);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ---------------------------------------------------------------- 生成状态 */
+.running {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+}
+.runningHead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--fs-13);
+}
+.runningHead strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.elapsed {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  font-size: var(--fs-12);
+}
+
+/* ---------------------------------------------------------------- 结果卡片 */
+.resultList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.resultGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--sp-3);
+}
+.resultCard {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  padding: var(--sp-3) var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.resultCard:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-1);
+}
+.resultHead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.resultTitle {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resultActions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.resultMeta {
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+.prompt {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: var(--fs-13);
+  line-height: 1.65;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: var(--sp-3);
+  user-select: text;
+  max-height: 360px;
+  overflow: auto;
+}
+.summary {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-soft-2);
+  color: var(--text);
+  line-height: 1.6;
+}
+.summary > svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--sp-3);
+}
+.code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  padding: 0 5px;
+  word-break: break-all;
+}
+.detailGrid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px var(--sp-3);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+.detailGrid dt {
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.detailGrid dd {
+  margin: 0;
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------- 波形播放器 */
+.player {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.playerHead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.playerInfo {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.playerTitle {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.playerSub {
+  font-size: var(--fs-12);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.playerTime {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.playBtn {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-full);
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+.playBtn:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.playBtn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.playBtn:disabled {
+  background: var(--surface-3);
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+.playBtn svg {
+  width: 18px;
+  height: 18px;
+}
+.wave {
+  width: 100%;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.wave canvas {
+  display: block;
+  width: 100%;
+}
+.waveSeek {
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- 列表行 */
+.rowActive td {
+  background: var(--accent-soft) !important;
+}
+.textCell {
+  max-width: 420px;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.5;
+}
+
+/* ---------------------------------------------------------------- 封面海报网格 */
+.posterGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: var(--sp-3);
+}
+.posterCard {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  padding: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  align-items: center;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.posterCard:hover {
+  border-color: var(--border-strong);
+}
+.posterFrame {
+  width: 100%;
+  max-width: 240px;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+}
+.posterFrame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.posterActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+
+/* ---------------------------------------------------------------- 漫剧角色锚点卡 */
+.charGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--sp-3);
+}
+.charCard {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  padding: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+.charCard:hover {
+  border-color: var(--border-strong);
+}
+.charCardSelected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* ---------------------------------------------------------------- TTS 多角色台词行 */
+.ttsLineRow {
+  display: grid;
+  grid-template-columns: 110px 180px 110px 80px minmax(0, 1fr) auto;
+  gap: var(--sp-2);
+  align-items: center;
+  padding: var(--sp-2);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+@container (max-width: 780px) {
+  .ttsLineRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ttsLineText {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------------------------------------------------------------- 去字幕可视化框选画布 */
+.cropStage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  max-height: 520px;
+  margin: 0 auto;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  user-select: none;
+  touch-action: none;
+}
+.cropVideo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+.cropEmpty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  text-align: center;
+  color: var(--text-3);
+}
+.cropBox {
+  position: absolute;
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: 4px;
+  cursor: move;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  font-size: var(--fs-11);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.cropLabel {
+  padding: 2px 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.cropHandle {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  cursor: nwse-resize;
+}
+
+.rangeField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rangeHead {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+.rangeInput {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- BGM 情绪曲线 SVG */
+.sparkWrap {
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.sparkWrap svg {
+  display: block;
+  width: 100%;
+  height: 84px;
+}

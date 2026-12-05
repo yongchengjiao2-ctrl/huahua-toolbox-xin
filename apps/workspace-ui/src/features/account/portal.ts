@@ -1,0 +1,154 @@
+import { ApiError } from "@/core/api";
+import { apiBase, resolveClientMachineId, useConn, STORAGE_CLOUD_LEASE_KEY, type AuthUser } from "@/core/conn";
+import { useSession } from "@/core/session";
+import { useUi } from "@/core/ui-store";
+import { toast } from "@/ui";
+
+export function normalizeUrl(u: string): string {
+  return String(u || "").trim().replace(/\/+$/, "");
+}
+
+export interface AuthSuccessPayload {
+  coreToken?: string;
+  accessToken?: string;
+  token?: string;
+  coreUserId?: string;
+  friendCode?: string;
+  user?: AuthUser;
+  isNewUser?: boolean;
+}
+
+/** 从各类认证响应中统一提取登录凭证 */
+export function extractAuthToken(data: AuthSuccessPayload | null | undefined): string {
+  if (!data) return "";
+  return String(data.coreToken || data.accessToken || data.token || "").trim();
+}
+
+/**
+ * 直连指定服务器或本机同源引擎（base 为空串时请求当前同源引擎）。
+ * 自动附带 X-Huahua-Machine-Id；非 2xx 抛出 ApiError。
+ */
+export async function remoteJson<T = any>(
+  base: string,
+  path: string,
+  opts: { method?: "GET" | "POST"; body?: any; machine?: boolean; fallbackError?: string } = {}
+): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (opts.machine) headers["X-Huahua-Machine-Id"] = resolveClientMachineId();
+  const res = await fetch(normalizeUrl(base) + path, {
+    method: opts.method || (opts.body !== undefined ? "POST" : "GET"),
+    headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+  const data: any = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(
+      data.error || opts.fallbackError || `请求失败 (${res.status})`,
+      res.status,
+      data.errorCode || data.code || "",
+      data
+    );
+  }
+  return data as T;
+}
+
+/* ------------------------------------------------------------------ 网页门户 */
+export function resolvePortalBaseUrl(overrideUrl = ""): string {
+  const raw = normalizeUrl(overrideUrl);
+  if (raw) return raw;
+  const base = apiBase();
+  if (base) return base;
+  return normalizeUrl(location.origin);
+}
+
+/** 在浏览器新窗口打开网页门户 */
+export function openWebPortalEntry(pathSuffix = "/portal", overrideBase = "") {
+  const target = resolvePortalBaseUrl(overrideBase) + pathSuffix;
+  window.open(target, "_blank", "noopener");
+  toast.info("已在浏览器打开网页门户", { title: target });
+}
+
+/* ------------------------------------------------------------------ 登录完成 / 模式切换 */
+
+/** 统一登录/注册收口：提取 coreToken || accessToken || token → 写入会话 → 刷新 /api/v1/auth/me → 重新进入工作区 */
+export async function completeAuthLogin(
+  mode: "local" | "remote",
+  remoteUrl: string,
+  data: AuthSuccessPayload
+) {
+  const tok = extractAuthToken(data);
+  if (!tok) throw new Error("服务器没有返回有效的登录凭证");
+
+  const nextRemoteUrl = mode === "remote" ? normalizeUrl(remoteUrl) : "";
+  const initialUser: AuthUser | null = data.user
+    ? {
+        ...data.user,
+        id: data.coreUserId || data.user.id,
+        friendCode: data.friendCode || data.user.friendCode,
+      }
+    : null;
+
+  useConn.getState().setConn({
+    mode,
+    remoteUrl: nextRemoteUrl,
+    token: tok,
+    user: initialUser,
+  });
+
+  // 立即刷新 /api/v1/auth/me 获取完整的个人资料（头像、好友号、签名、手机号等）
+  const freshUser = await useSession
+    .getState()
+    .refreshMe()
+    .catch(() => null);
+  const finalUser = freshUser || initialUser;
+
+  useUi.getState().closeLogin();
+  const displayName = finalUser?.displayName || finalUser?.username || "花花创作者";
+  toast.success(data.isNewUser ? `注册成功，欢迎加入花花工具箱，${displayName}` : `欢迎回来，${displayName}`, {
+    title: mode === "remote" ? "已连接云端服务" : "登录成功",
+  });
+  await useSession.getState().bootstrap();
+}
+
+/** 兼容旧调用：云端远程登录收口 */
+export async function completeRemoteLogin(remoteUrl: string, data: AuthSuccessPayload) {
+  const normalized = normalizeUrl(remoteUrl);
+  const mode: "local" | "remote" = normalized ? "remote" : "local";
+  return completeAuthLogin(mode, normalized, data);
+}
+
+/** 切回本机离线模式（免登录）；若本地缓存了云端离线租约，自动导入本机内核以保留会员权益 */
+export async function switchToLocalMode() {
+  useConn.getState().setConn({ mode: "local", remoteUrl: "", token: "", user: null });
+  try {
+    const cachedRaw = localStorage.getItem(STORAGE_CLOUD_LEASE_KEY);
+    if (cachedRaw) {
+      const cached = JSON.parse(cachedRaw);
+      if (cached && cached.lease) {
+        await fetch("/api/v1/membership/lease/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            lease: cached.lease,
+            publicKey: cached.publicKey || cached.lease.publicKey || "",
+          }),
+        });
+      }
+    }
+  } catch {
+    /* 租约导入失败不影响切换 */
+  }
+  useUi.getState().closeLogin();
+  toast.success("已切换到本机离线模式");
+  await useSession.getState().bootstrap();
+}
+
+/** 退出当前账号 */
+export function logoutRemote() {
+  const mode = useConn.getState().mode;
+  useConn.getState().clearAuth();
+  toast("已退出当前账号");
+  if (mode === "local") {
+    void useSession.getState().bootstrap();
+  }
+}

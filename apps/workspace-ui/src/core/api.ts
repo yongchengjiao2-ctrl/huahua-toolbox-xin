@@ -1,0 +1,209 @@
+import { useConn, apiBase, resolveClientMachineId } from "./conn";
+import { useUi } from "./ui-store";
+
+export interface ApiOptions extends Omit<RequestInit, "body"> {
+  /** JSON 对象会自动序列化；也可传 string / FormData / Blob。 */
+  body?: any;
+  /** 401 时不弹出登录框（静默探测类请求）。 */
+  skipAuthPrompt?: boolean;
+  /** 402/403 授权类错误时不弹出设备授权框。 */
+  skipLicensePrompt?: boolean;
+  /** 返回原始 Response（用于下载文件等）。 */
+  raw?: boolean;
+}
+
+export class ApiError extends Error {
+  status: number;
+  errorCode: string;
+  payload: any;
+  diagnostic: any;
+  constructor(message: string, status: number, errorCode: string, payload: any) {
+    super(message);
+    this.status = status;
+    this.errorCode = errorCode;
+    this.payload = payload;
+    this.diagnostic = (payload && (payload.diagnostic || (payload.task && payload.task.diagnostic))) || null;
+  }
+}
+
+const LICENSE_CODES_403 = new Set([
+  "MACHINE_MISMATCH",
+  "ACCOUNT_MACHINE_BOUND",
+  "MACHINE_FROZEN",
+  "LICENSE_EXPIRED",
+  "LICENSE_REVOKED",
+]);
+
+/** POST 成功后刷新授权额度的钩子（由 session 注册，避免循环依赖）。 */
+let afterMutationHook: (() => void) | null = null;
+export function setAfterMutationHook(fn: () => void) {
+  afterMutationHook = fn;
+}
+
+function buildHeaders(opts: ApiOptions, isJsonBody: boolean): Record<string, string> {
+  const headers: Record<string, string> = { ...((opts.headers as Record<string, string>) || {}) };
+  if (isJsonBody && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+  const tok = useConn.getState().token;
+  if (tok) headers["Authorization"] = "Bearer " + tok;
+  const mid = resolveClientMachineId();
+  if (mid && !headers["X-Huahua-Machine-Id"]) headers["X-Huahua-Machine-Id"] = mid;
+  return headers;
+}
+
+/**
+ * 统一 API 客户端（行为与旧版 api() 完全一致）：
+ * - 自动附带 Bearer Token 与 X-Huahua-Machine-Id
+ * - 401 → 清除登录态并弹出登录对话框
+ * - 402 TRIAL_EXHAUSTED / 403 授权类错误 → 弹出设备授权对话框
+ * - 非 2xx 抛出 ApiError（message 为后端 error 字段）
+ */
+export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise<T> {
+  const { body, skipAuthPrompt, skipLicensePrompt, raw, ...rest } = opts;
+  let finalBody: BodyInit | undefined;
+  let isJson = false;
+  if (body === undefined || body === null) {
+    finalBody = undefined;
+    isJson = true; // 与旧版一致：默认始终携带 JSON Content-Type
+  } else if (typeof body === "string") {
+    finalBody = body;
+    isJson = true;
+  } else if (body instanceof FormData || body instanceof Blob || body instanceof ArrayBuffer || body instanceof URLSearchParams) {
+    finalBody = body as BodyInit;
+    isJson = false;
+  } else {
+    finalBody = JSON.stringify(body);
+    isJson = true;
+  }
+
+  const res = await fetch(apiBase() + path, {
+    ...rest,
+    body: finalBody,
+    headers: buildHeaders(opts, isJson),
+  });
+
+  if (raw && res.ok) return res as any;
+
+  let data: any = {};
+  const ctype = res.headers.get("content-type") || "";
+  try {
+    if (ctype.includes("application/json")) data = await res.json();
+    else {
+      const txt = await res.text();
+      try {
+        data = JSON.parse(txt);
+      } catch {
+        data = { text: txt };
+      }
+    }
+  } catch {
+    data = {};
+  }
+
+  if (res.status === 401 && !skipAuthPrompt) {
+    useConn.getState().clearAuth();
+    useUi.getState().openLogin("当前未登录，或登录令牌已过期 / 已被管理员撤销，请重新登录");
+    throw new ApiError(data.error || "未登录或访问令牌已失效", 401, data.errorCode || "", data);
+  }
+
+  if (!res.ok) {
+    const errCode = data.errorCode || data.code || "";
+    if (
+      !skipLicensePrompt &&
+      ((res.status === 402 && errCode === "TRIAL_EXHAUSTED") || (res.status === 403 && LICENSE_CODES_403.has(errCode)))
+    ) {
+      useUi.getState().openLicense({
+        alertCode: errCode,
+        alertMessage: data.error || "当前设备需要完成一机一码授权核验",
+        quotaData: data,
+      });
+    }
+    throw new ApiError(data.error || `请求失败 (${res.status})`, res.status, errCode, data);
+  }
+
+  const method = (rest.method || "GET").toUpperCase();
+  if (
+    method === "POST" &&
+    !path.startsWith("/api/v1/license/") &&
+    !path.startsWith("/api/v1/chat/") &&
+    !path.startsWith("/api/v1/auth/")
+  ) {
+    afterMutationHook?.();
+  }
+  return data as T;
+}
+
+/** 便捷方法 */
+api.get = <T = any>(path: string, opts: ApiOptions = {}) => api<T>(path, { ...opts, method: "GET" });
+api.post = <T = any>(path: string, body?: any, opts: ApiOptions = {}) => api<T>(path, { ...opts, method: "POST", body });
+api.put = <T = any>(path: string, body?: any, opts: ApiOptions = {}) => api<T>(path, { ...opts, method: "PUT", body });
+api.patch = <T = any>(path: string, body?: any, opts: ApiOptions = {}) => api<T>(path, { ...opts, method: "PATCH", body });
+api.del = <T = any>(path: string, body?: any, opts: ApiOptions = {}) => api<T>(path, { ...opts, method: "DELETE", body });
+
+/** 构造查询串：自动忽略 undefined / null / 空串 */
+export function qs(params: Record<string, any>): string {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === "") continue;
+    sp.set(k, String(v));
+  }
+  const s = sp.toString();
+  return s ? "?" + s : "";
+}
+
+/**
+ * 下载文件（GET 或 POST），带鉴权头；自动解析 Content-Disposition 文件名并触发浏览器保存。
+ */
+export async function downloadFile(path: string, fallbackName = "download", opts: ApiOptions = {}): Promise<void> {
+  const { body, ...rest } = opts;
+  const isJson = body !== undefined && !(body instanceof FormData);
+  const res = await fetch(apiBase() + path, {
+    ...rest,
+    body: body === undefined ? undefined : isJson ? JSON.stringify(body) : body,
+    headers: buildHeaders(opts, isJson),
+  });
+  if (!res.ok) {
+    let msg = `下载失败 (${res.status})`;
+    try {
+      const j = await res.json();
+      if (j && j.error) msg = j.error;
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(msg, res.status, "", null);
+  }
+  const blob = await res.blob();
+  let name = fallbackName;
+  const cd = res.headers.get("content-disposition") || "";
+  const m1 = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+  const m2 = /filename="?([^";]+)"?/i.exec(cd);
+  if (m1) name = decodeURIComponent(m1[1]);
+  else if (m2) name = m2[1];
+  saveBlob(blob, name);
+}
+
+export function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/** 把 File 读成 base64 dataURL（部分上传接口使用 JSON base64） */
+export function readFileAsDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ""));
+    r.onerror = () => reject(r.error || new Error("读取文件失败"));
+    r.readAsDataURL(file);
+  });
+}
+
+export function errMsg(e: unknown): string {
+  if (!e) return "未知错误";
+  if (e instanceof Error) return e.message;
+  return String(e);
+}

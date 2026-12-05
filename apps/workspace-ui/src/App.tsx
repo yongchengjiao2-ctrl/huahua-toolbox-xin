@@ -1,0 +1,52 @@
+﻿import { useEffect } from "react";
+import { useRoute } from "@/core/router";
+import { useSession } from "@/core/session";
+import { usePrefs } from "@/core/prefs";
+import { useConn } from "@/core/conn";
+import { ConfirmHost, Toaster } from "@/ui";
+import { AppShell, DetachedShell } from "@/shell/AppShell";
+import { installWindowNavigation } from "@/shell/deskStore";
+import { BootScreen } from "@/shell/BootScreen";
+import { AccountDialogs } from "@/features/account";
+import { SystemDialogs } from "@/features/system";
+import { StandaloneChatApp } from "@/features/chat";
+import { PetCompanion } from "@/features/pet";
+
+export function App() {
+  const form = useRoute((s) => s.form);
+  const phase = useSession((s) => s.phase);
+  const bootstrap = useSession((s) => s.bootstrap);
+  const userId = useConn((s) => (s.user ? s.user.id : "local-admin"));
+
+  useEffect(() => {
+    installWindowNavigation();
+    bootstrap();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 账号切换后重新载入该账号的界面偏好
+  useEffect(() => {
+    usePrefs.getState().loadRemote();
+  }, [userId]);
+
+  useEffect(() => {
+    if (form === "standaloneChat") document.title = "花花聊天";
+  }, [form]);
+
+  return (
+    <>
+      {form === "standaloneChat" ? (
+        phase === "ready" ? <StandaloneChatApp /> : <BootScreen />
+      ) : form === "detached" ? (
+        <DetachedShell />
+      ) : (
+        <AppShell />
+      )}
+      {form === "main" && phase === "ready" && <PetCompanion />}
+      <AccountDialogs />
+      <SystemDialogs />
+      <ConfirmHost />
+      <Toaster />
+    </>
+  );
+}

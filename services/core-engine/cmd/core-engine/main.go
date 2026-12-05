@@ -1,0 +1,2987 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"huahua-toolbox/core-engine/internal/assistant831"
+	"huahua-toolbox/core-engine/internal/auth"
+	"huahua-toolbox/core-engine/internal/catalog"
+	"huahua-toolbox/core-engine/internal/chat"
+	"huahua-toolbox/core-engine/internal/collab"
+	"huahua-toolbox/core-engine/internal/creation"
+	"huahua-toolbox/core-engine/internal/dramaintel"
+	"huahua-toolbox/core-engine/internal/ecosystem"
+	"huahua-toolbox/core-engine/internal/editing"
+	"huahua-toolbox/core-engine/internal/entitlement"
+	"huahua-toolbox/core-engine/internal/licensing"
+	"huahua-toolbox/core-engine/internal/membership"
+	"huahua-toolbox/core-engine/internal/overseasrank"
+	"huahua-toolbox/core-engine/internal/payment"
+	"huahua-toolbox/core-engine/internal/runtimehub"
+	"huahua-toolbox/core-engine/internal/siteadmin"
+	"huahua-toolbox/core-engine/internal/skillhub"
+	"huahua-toolbox/core-engine/internal/studio"
+	"huahua-toolbox/core-engine/internal/timeline"
+	"huahua-toolbox/core-engine/internal/usportal"
+	"huahua-toolbox/core-engine/internal/ws"
+	"huahua-toolbox/core-engine/internal/yingce"
+)
+
+type ctxKey int
+
+const principalCtxKey ctxKey = 1
+
+type AppConfig struct {
+	Mode       string
+	DataDir    string
+	AnchorDir  string
+	MachineID  string
+	WebDir     string
+	WebsiteDir string
+	PluginsDir string
+	PublicURL  string
+	HTTPClient *http.Client
+}
+
+type AppComponents struct {
+	Handler        http.Handler
+	Auth           *auth.Service
+	Membership     *membership.Engine
+	Licensing      *licensing.Engine
+	Payment        *payment.Gateway
+	Collab         *collab.Hub
+	Chat           *chat.Service
+	Editing        *editing.Service
+	Studio         *studio.Service
+	Assistant831   *assistant831.Service
+	Creation       *creation.Service
+	Ecosystem      *ecosystem.Service
+	OverseasRank   *overseasrank.Service
+	DramaIntel     *dramaintel.Service
+	USPortal       *usportal.Service
+	SiteAdmin      *siteadmin.Service
+	SkillHub       *skillhub.Service
+	Entitlement    *entitlement.Service
+	RuntimeHub     *runtimehub.Manager
+	YingceRegistry *yingce.Registry
+	YingceChannels *yingce.ChannelStore
+	YingceTasks    *yingce.TaskManager
+}
+
+// Shutdown gracefully stops background workers (LAN discovery & daily drama-intel scheduler).
+func (a *AppComponents) Shutdown() {
+	if a == nil {
+		return
+	}
+	if a.DramaIntel != nil {
+		a.DramaIntel.StopScheduler()
+	}
+	if a.Chat != nil {
+		a.Chat.StopLANDiscovery()
+	}
+}
+
+func main() {
+	defaultMode := strings.ToLower(strings.TrimSpace(os.Getenv("HUAHUA_MODE")))
+	if defaultMode != "server" {
+		defaultMode = "local"
+	}
+
+	modeFlag := flag.String("mode", defaultMode, "runtime mode: local (offline desktop default) or server (cloud multi-user JWT mode)")
+	addrFlag := flag.String("addr", "", "listen address (defaults to 127.0.0.1:18660 in local mode, 0.0.0.0:8080 in server mode)")
+	dataDirFlag := flag.String("data-dir", os.Getenv("HUAHUA_DATA_DIR"), "persistent data directory")
+	webDirFlag := flag.String("web-dir", os.Getenv("HUAHUA_WEB_DIR"), "workspace-web static assets directory")
+	websiteDirFlag := flag.String("website-dir", os.Getenv("HUAHUA_WEBSITE_DIR"), "official marketing website static assets directory")
+	pluginsDirFlag := flag.String("plugins-dir", os.Getenv("HUAHUA_PLUGINS_DIR"), "yingce.plugin/v2 core plugins directory")
+	publicURLFlag := flag.String("public-url", os.Getenv("HUAHUA_PUBLIC_URL"), "external base URL for payment async callbacks (e.g. https://studio.example.com)")
+	machineIDFlag := flag.String("machine-id", os.Getenv("HUAHUA_MACHINE_ID"), "optional native desktop shell hardware machine ID")
+	watchStdinFlag := flag.Bool("watch-stdin", false, "exit gracefully when stdin pipe closes/reaches EOF (prevents orphan processes when desktop shell exits)")
+	flag.Parse()
+
+	mode := strings.ToLower(strings.TrimSpace(*modeFlag))
+	if mode != "server" {
+		mode = "local"
+	}
+
+	listenAddr := strings.TrimSpace(*addrFlag)
+	if listenAddr == "" {
+		listenAddr = strings.TrimSpace(os.Getenv("HUAHUA_ADDR"))
+	}
+	if listenAddr == "" {
+		if mode == "server" {
+			listenAddr = "0.0.0.0:8080"
+		} else {
+			listenAddr = "127.0.0.1:18660"
+		}
+	}
+
+	dataDir := strings.TrimSpace(*dataDirFlag)
+	if dataDir == "" {
+		if mode == "server" {
+			dataDir = filepath.Join(".", "server-data")
+		} else if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
+			dataDir = filepath.Join(localAppData, "HuahuaToolboxV6", "data")
+		} else {
+			dataDir = filepath.Join(".", ".local-data")
+		}
+	}
+
+	webDir := strings.TrimSpace(*webDirFlag)
+	if webDir == "" {
+		exePath, _ := os.Executable()
+		exeDir := filepath.Dir(exePath)
+		candidates := []string{
+			filepath.Join(exeDir, "ui"),
+			filepath.Join(exeDir, "..", "..", "apps", "workspace-web"),
+			filepath.Join(".", "apps", "workspace-web"),
+		}
+		for _, c := range candidates {
+			if info, err := os.Stat(filepath.Join(c, "index.html")); err == nil && !info.IsDir() {
+				webDir = c
+				break
+			}
+		}
+	}
+
+	websiteDir := strings.TrimSpace(*websiteDirFlag)
+	if websiteDir == "" {
+		websiteDir = resolveWebsiteDir(webDir)
+	}
+
+	app, err := BuildApp(AppConfig{
+		Mode:       mode,
+		DataDir:    dataDir,
+		MachineID:  *machineIDFlag,
+		WebDir:     webDir,
+		WebsiteDir: websiteDir,
+		PluginsDir: *pluginsDirFlag,
+		PublicURL:  *publicURLFlag,
+	})
+	if err != nil {
+		log.Fatalf("init core-engine (%s) failed: %v", mode, err)
+	}
+
+	listener, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		log.Fatalf("listen %s failed: %v", listenAddr, err)
+	}
+	actualAddr := listener.Addr().String()
+	origin := "http://" + actualAddr
+	if tcpAddr, ok := listener.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 && app.Chat != nil {
+		if lan := app.Chat.LANDiscovery(); lan != nil {
+			if localU, found := app.Auth.FindUser("local-admin"); found && localU != nil && mode == "local" {
+				lan.UpdateIdentity(chat.LANBeaconPacket{
+					UserID:      localU.ID,
+					Username:    localU.Username,
+					DisplayName: localU.DisplayName,
+					FriendCode:  localU.FriendCode,
+					AvatarURL:   localU.AvatarURL,
+					HTTPPort:    tcpAddr.Port,
+					MachineID:   app.Licensing.HostIdentity().MachineID,
+				})
+			}
+		}
+	}
+
+	serverCtx, serverCancel := context.WithCancel(context.Background())
+	if app.DramaIntel != nil && strings.TrimSpace(os.Getenv("HUAHUA_DISABLE_AUTO_SCHEDULER")) != "1" {
+		app.DramaIntel.StartScheduler(serverCtx)
+	}
+
+	hostHW := app.Licensing.HostIdentity()
+	// Emit single-line JSON handshake for Desktop Shell parent process & container logs
+	handshake, _ := json.Marshal(map[string]string{
+		"origin":          origin,
+		"mode":            mode,
+		"dataDir":         dataDir,
+		"webDir":          webDir,
+		"websiteDir":      websiteDir,
+		"version":         "6.0.0",
+		"machineId":       hostHW.MachineID,
+		"fingerprintHash": hostHW.FingerprintHash,
+	})
+	fmt.Println(string(handshake))
+
+	server := &http.Server{
+		Handler:           app.Handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	var stopOnce sync.Once
+	shutdownDone := make(chan struct{})
+	triggerGracefulStop := func() {
+		stopOnce.Do(func() {
+			defer close(shutdownDone)
+			serverCancel()
+			app.Shutdown()
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = server.Shutdown(ctx)
+			_ = server.Close()
+		})
+	}
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigCh
+		triggerGracefulStop()
+	}()
+
+	if *watchStdinFlag {
+		go watchStdinForParentExit(os.Stdin, triggerGracefulStop)
+	}
+
+	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
+		log.Fatalf("serve failed: %v", err)
+	}
+	select {
+	case <-shutdownDone:
+	case <-time.After(2500 * time.Millisecond):
+	}
+}
+
+func watchStdinForParentExit(r io.Reader, onParentGone func()) {
+	buf := make([]byte, 256)
+	for {
+		_, err := r.Read(buf)
+		if err != nil {
+			if onParentGone != nil {
+				onParentGone()
+			}
+			return
+		}
+	}
+}
+
+func BuildApp(cfg AppConfig) (*AppComponents, error) {
+	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
+	if mode != "server" {
+		mode = "local"
+	}
+
+	authSvc, err := auth.NewService(cfg.DataDir, mode)
+	if err != nil {
+		return nil, fmt.Errorf("init auth service: %w", err)
+	}
+	memberEngine, err := membership.NewEngine(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("init membership engine: %w", err)
+	}
+	// Ensure any bootstrapped admin user also has initialized membership state
+	for _, u := range authSvc.ListUsers() {
+		memberEngine.EnsureUserAccount(u.ID, u.DisplayName)
+	}
+
+	paymentGw, err := payment.NewGateway(cfg.DataDir, mode, memberEngine, cfg.HTTPClient)
+	if err != nil {
+		return nil, fmt.Errorf("init payment gateway: %w", err)
+	}
+	yingceReg, err := yingce.NewRegistry(yingce.RegistryOptions{
+		BuiltinDir:      cfg.PluginsDir,
+		CustomPluginDir: filepath.Join(cfg.DataDir, "yingce_plugins"),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init yingce plugin registry: %w", err)
+	}
+	yingceChannels, err := yingce.NewChannelStore(cfg.DataDir, yingceReg)
+	if err != nil {
+		return nil, fmt.Errorf("init yingce channel store: %w", err)
+	}
+	if cfg.HTTPClient != nil {
+		yingceChannels.SetHTTPClient(cfg.HTTPClient)
+	}
+	yingceTasks, err := yingce.NewTaskManager(cfg.DataDir, yingceReg, yingceChannels, memberEngine, cfg.HTTPClient)
+	if err != nil {
+		return nil, fmt.Errorf("init yingce task manager: %w", err)
+	}
+	collabHub, err := collab.NewHubWithConfig(cfg.DataDir, mode, func(ownerUserID string) (int, string) {
+		pl := memberEngine.GetUserPlan(ownerUserID)
+		return pl.MaxCollabEditors, pl.Name
+	}, yingceReg.Stats().TotalPlugins)
+	if err != nil {
+		return nil, fmt.Errorf("init collab hub: %w", err)
+	}
+	yingceTasks.SetBroadcaster(collabHub)
+	chatSvc, err := chat.NewServiceWithConfig(chat.Config{
+		DataDir: cfg.DataDir,
+		Mode:    mode,
+		UserDirectory: func() []chat.UserDirectoryItem {
+			users := authSvc.ListUsers()
+			items := make([]chat.UserDirectoryItem, 0, len(users))
+			for _, u := range users {
+				if u.Status != auth.StatusActive {
+					continue
+				}
+				items = append(items, chat.UserDirectoryItem{
+					UserID:      u.ID,
+					Username:    u.Username,
+					DisplayName: u.DisplayName,
+					AvatarURL:   u.AvatarURL,
+					Signature:   u.Signature,
+					FriendCode:  u.FriendCode,
+					Phone:       u.Phone,
+					IsAdmin:     u.Role == auth.RoleAdmin,
+				})
+			}
+			return items
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init chat service: %w", err)
+	}
+
+	configDir := ""
+	if cfg.WebDir != "" {
+		cfgCandidates := []string{
+			filepath.Join(filepath.Dir(cfg.WebDir), "config"),
+			filepath.Join(filepath.Dir(filepath.Dir(cfg.WebDir)), "config"),
+		}
+		for _, candCfg := range cfgCandidates {
+			if info, statErr := os.Stat(candCfg); statErr == nil && info.IsDir() {
+				configDir = candCfg
+				break
+			}
+		}
+	}
+	// M18: Unified FFmpeg & TTS Runtime Hub (initialized before editing/creation for hot toolchain discovery)
+	rtMgr, err := runtimehub.NewManager(runtimehub.ManagerOptions{
+		DataDir:    cfg.DataDir,
+		HTTPClient: cfg.HTTPClient,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init runtimehub manager: %w", err)
+	}
+	runtimehub.SetDefaultManager(rtMgr)
+
+	editSvc, err := editing.NewService(editing.Config{
+		DataDir:            cfg.DataDir,
+		Mode:               mode,
+		WorkspaceConfigDir: configDir,
+		Membership:         memberEngine,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init editing service: %w", err)
+	}
+	studioSvc, err := studio.NewService(studio.Config{
+		DataDir: cfg.DataDir,
+		Mode:    mode,
+		Sandbox: editSvc.Sandbox(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init studio service: %w", err)
+	}
+	a831Svc, err := assistant831.NewService(assistant831.Config{
+		DataDir:    cfg.DataDir,
+		Mode:       mode,
+		Membership: memberEngine,
+		HTTPClient: cfg.HTTPClient,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init assistant831 service: %w", err)
+	}
+	createSvc, err := creation.NewService(creation.Config{
+		DataDir:            cfg.DataDir,
+		Mode:               mode,
+		WorkspaceConfigDir: configDir,
+		Membership:         memberEngine,
+		Sandbox:            editSvc.Sandbox(),
+		Toolchain:          editSvc.Toolchain(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init creation service: %w", err)
+	}
+	ecoSvc, err := ecosystem.NewService(ecosystem.Config{
+		DataDir:            cfg.DataDir,
+		Mode:               mode,
+		WorkspaceConfigDir: configDir,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init ecosystem service: %w", err)
+	}
+	licEng, err := licensing.NewEngine(licensing.Config{
+		DataDir:            cfg.DataDir,
+		AnchorDir:          cfg.AnchorDir,
+		WorkspaceConfigDir: configDir,
+		Mode:               mode,
+		MachineIDFlag:      cfg.MachineID,
+		Membership:         memberEngine,
+		HTTPClient:         cfg.HTTPClient,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init licensing engine: %w", err)
+	}
+	// P0-06: Bind local hardware machine ID onto membership engine for strict machine-bound OfflineLease verification
+	memberEngine.SetLocalMachineID(licEng.HostIdentity().MachineID)
+
+	overseasSvc, err := overseasrank.NewService(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("init overseasrank service: %w", err)
+	}
+	portalCfg := usportal.ConfigFromEnv(cfg.DataDir, mode, cfg.PublicURL)
+	portalCfg.Auth = authSvc
+	portalCfg.Membership = memberEngine
+	portalCfg.Payment = paymentGw
+	portalCfg.Licensing = licEng
+	portalCfg.HTTPClient = cfg.HTTPClient
+	portalSvc, err := usportal.NewService(portalCfg)
+	if err != nil {
+		return nil, fmt.Errorf("init usportal service: %w", err)
+	}
+
+	// M28: Start UDP LAN Peer Discovery (configurable via HUAHUA_LAN_DISCOVERY_PORT; 0 disables UDP binding)
+	lanPort := chat.DefaultLANDiscoveryPort
+	if rawLanPort := strings.TrimSpace(os.Getenv("HUAHUA_LAN_DISCOVERY_PORT")); rawLanPort != "" {
+		if parsedPort, pErr := strconv.Atoi(rawLanPort); pErr == nil {
+			lanPort = parsedPort
+		}
+	}
+	defaultHTTPPort := 18660
+	if mode == "server" {
+		defaultHTTPPort = 8080
+	}
+	lanCfg := chat.DefaultLANDiscoveryConfig(defaultHTTPPort, licEng.HostIdentity().MachineID)
+	lanCfg.Port = lanPort
+	chatSvc.StartLANDiscovery(lanCfg)
+
+	syncUserToChatAndLAN := func(u *auth.UserAccount, updateLAN bool) {
+		if u == nil || strings.TrimSpace(u.ID) == "" {
+			return
+		}
+		chatSvc.SyncPersonalUser(chat.PersonalPeer{
+			UserID:      u.ID,
+			Username:    u.Username,
+			DisplayName: u.DisplayName,
+			AvatarURL:   u.AvatarURL,
+			Signature:   u.Signature,
+			FriendCode:  u.FriendCode,
+			Phone:       u.Phone,
+			PhoneMasked: auth.MaskPhone(u.Phone),
+		})
+		if updateLAN {
+			if lan := chatSvc.LANDiscovery(); lan != nil {
+				lan.UpdateIdentity(chat.LANBeaconPacket{
+					UserID:      u.ID,
+					Username:    u.Username,
+					DisplayName: u.DisplayName,
+					FriendCode:  u.FriendCode,
+					AvatarURL:   u.AvatarURL,
+					MachineID:   licEng.HostIdentity().MachineID,
+				})
+			}
+		}
+	}
+
+	// Sync all existing active accounts into chatSvc personal index & set local LAN beacon identity
+	for _, u := range authSvc.ListUsers() {
+		if u.Status != auth.StatusActive {
+			continue
+		}
+		uCopy := u
+		syncUserToChatAndLAN(&uCopy, mode == "local" && u.ID == "local-admin")
+	}
+
+	// M28: Unified Portal <-> Core Session Bridge (SMS/Register/WeChat -> coreToken + userID + friendCode + chat/LAN sync)
+	portalSvc.SetCoreSessionBridge(func(phone, username, displayName string) (string, string, string, error) {
+		cleanPhone := strings.TrimSpace(phone)
+		if cleanPhone != "" {
+			u, tok, bErr := authSvc.EnsurePersonalUserByPhone(cleanPhone, displayName, username)
+			if bErr != nil {
+				return "", "", "", bErr
+			}
+			memberEngine.EnsureUserAccount(u.ID, u.DisplayName)
+			syncUserToChatAndLAN(u, true)
+			return tok, u.ID, u.FriendCode, nil
+		}
+		if cleanUser := strings.TrimSpace(username); cleanUser != "" {
+			if u, ok := authSvc.FindUser(cleanUser); ok && u != nil {
+				memberEngine.EnsureUserAccount(u.ID, u.DisplayName)
+				syncUserToChatAndLAN(u, true)
+				return "", u.ID, u.FriendCode, nil
+			}
+		}
+		return "", "", "", nil
+	})
+	// M13B: Unified Site Admin, Login Audit, Payout Destinations, Anti-Bot & Release Download Center
+	siteAdminSvc, err := siteadmin.NewService(siteadmin.Config{
+		DataDir:    cfg.DataDir,
+		HTTPClient: cfg.HTTPClient,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init siteadmin service: %w", err)
+	}
+	// M14: Skill & Workflow SOP Hub
+	skillSvc, err := skillhub.NewService(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("init skillhub service: %w", err)
+	}
+	// M17: 3-Tier Feature Entitlement Matrix, CloudVault & L1/L2/L3 Anti-Crack Engine
+	entSvc, err := entitlement.NewService(entitlement.Config{
+		DataDir: cfg.DataDir,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init entitlement service: %w", err)
+	}
+
+	// Instant revocation hook: sever open WebSocket sessions immediately when an account is revoked!
+	authSvc.OnRevoke(func(userID string) {
+		collabHub.DisconnectUser(userID)
+		chatSvc.DisconnectUser(userID)
+		ecoSvc.DisconnectUser(userID)
+	})
+
+	var tlMu sync.Mutex
+	demoTimeline := timeline.NewTimeline("tl_ep01", "第01集·风雪破庙初剪", "9:16", 30)
+	_ = demoTimeline.AppendLinkedShot("shot01", "01-1 破门拔剑", 0, 90, "是谁在门外装神弄鬼？")
+	_ = demoTimeline.AppendLinkedShot("shot02", "01-2 寒芒对峙", 15, 120, "交出寒冰之冠，饶你不死！")
+	_ = demoTimeline.AppendLinkedShot("shot03", "01-3 剑气横扫", 0, 75, "凭你也配！")
+
+	mux := http.NewServeMux()
+
+	// =========================================================================
+	// 1. Public Endpoints (Exempt from JWT in both local and server modes)
+	// =========================================================================
+	mux.HandleFunc("/api/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		resp := map[string]any{
+			"ok":             true,
+			"version":        "6.0.0",
+			"mode":           mode,
+			"authRequired":   mode == "server",
+			"sandboxEnabled": paymentGw.IsSandboxAllowed(),
+			"dataDir":        cfg.DataDir,
+			"timestamp":      time.Now().Format(time.RFC3339),
+		}
+		if mode == "server" {
+			resp["leasePublicKey"] = memberEngine.LeasePublicKeyHex()
+		} else {
+			hw := licEng.HostIdentity()
+			resp["machineId"] = hw.MachineID
+			resp["fingerprintHash"] = hw.FingerprintHash
+		}
+		writeJSON(w, http.StatusOK, resp)
+	})
+
+	mux.HandleFunc("/api/v1/auth/register", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			Username    string `json:"username"`
+			Password    string `json:"password"`
+			DisplayName string `json:"displayName"`
+			MachineID   string `json:"machineId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "请求参数格式无效")
+			return
+		}
+		machineID, mErr := licEng.ResolveRequestMachineID(r, req.MachineID)
+		if mErr != nil {
+			writeLicenseErr(w, mErr)
+			return
+		}
+		// Ensure machine is not frozen before allowing registration
+		if bErr := licEng.ValidateAndBindAccountMachine("", "", machineID, false, licensing.ExtractClientIP(r)); bErr != nil {
+			writeLicenseErr(w, bErr)
+			return
+		}
+		user, token, err := authSvc.Register(req.Username, req.Password, req.DisplayName)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		_ = licEng.ValidateAndBindAccountMachine(user.ID, user.Username, machineID, user.Role == auth.RoleAdmin, licensing.ExtractClientIP(r))
+		memberEngine.EnsureUserAccount(user.ID, user.DisplayName)
+		syncUserToChatAndLAN(user, mode == "local")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"user":      user,
+			"token":     token,
+			"mode":      mode,
+			"machineId": machineID,
+		})
+	})
+
+	mux.HandleFunc("/api/v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			Username  string `json:"username"`
+			Password  string `json:"password"`
+			MachineID string `json:"machineId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "请求参数格式无效")
+			return
+		}
+		machineID, mErr := licEng.ResolveRequestMachineID(r, req.MachineID)
+		if mErr != nil {
+			writeLicenseErr(w, mErr)
+			return
+		}
+
+		clientIP := licensing.ExtractClientIP(r)
+		surface := siteadmin.SurfaceWebsite
+		if mode == "local" || strings.TrimSpace(req.MachineID) != "" || strings.TrimSpace(r.Header.Get(licensing.HeaderMachineID)) != "" {
+			surface = siteadmin.SurfaceDesktopApp
+		}
+
+		// Delegate to external account server when configured in remote / hybrid_fallback mode
+		adpMode := licEng.Remote().Mode()
+		if adpMode == licensing.AdapterModeRemote || adpMode == licensing.AdapterModeHybrid {
+			extRes, rErr := licEng.Remote().RemoteExternalLogin(r.Context(), licensing.ExternalLoginInput{
+				Username:  req.Username,
+				Password:  req.Password,
+				MachineID: machineID,
+				ClientIP:  clientIP,
+			})
+			if rErr == nil {
+				u, token, syncErr := authSvc.SyncExternalUserAndIssueToken(extRes.UserID, extRes.Username, extRes.DisplayName, auth.Role(extRes.Role))
+				if syncErr != nil {
+					_, _ = siteAdminSvc.RecordLoginEvent(siteadmin.LoginAuditEvent{
+						UserID:        extRes.UserID,
+						Username:      extRes.Username,
+						Method:        siteadmin.LoginMethodPassword,
+						ClientSurface: surface,
+						IP:            clientIP,
+						UserAgent:     r.UserAgent(),
+						MachineID:     machineID,
+						Success:       false,
+						FailureReason: syncErr.Error(),
+					})
+					writeErr(w, http.StatusForbidden, syncErr.Error())
+					return
+				}
+				memberEngine.EnsureUserAccount(u.ID, u.DisplayName)
+				syncUserToChatAndLAN(u, mode == "local")
+				_, _ = siteAdminSvc.RecordLoginEvent(siteadmin.LoginAuditEvent{
+					UserID:        u.ID,
+					Username:      u.Username,
+					Method:        siteadmin.LoginMethodPassword,
+					ClientSurface: surface,
+					IP:            clientIP,
+					UserAgent:     r.UserAgent(),
+					MachineID:     machineID,
+					Success:       true,
+				})
+				writeJSON(w, http.StatusOK, map[string]any{
+					"user":          u,
+					"token":         token,
+					"mode":          mode,
+					"machineId":     machineID,
+					"licenseStatus": extRes.LicenseStatus,
+				})
+				return
+			}
+			if adpMode == licensing.AdapterModeRemote {
+				_, _ = siteAdminSvc.RecordLoginEvent(siteadmin.LoginAuditEvent{
+					Username:      req.Username,
+					Method:        siteadmin.LoginMethodPassword,
+					ClientSurface: surface,
+					IP:            clientIP,
+					UserAgent:     r.UserAgent(),
+					MachineID:     machineID,
+					Success:       false,
+					FailureReason: rErr.Error(),
+				})
+				writeLicenseErr(w, rErr)
+				return
+			}
+			var le *licensing.LicenseError
+			if errors.As(rErr, &le) {
+				_, _ = siteAdminSvc.RecordLoginEvent(siteadmin.LoginAuditEvent{
+					Username:      req.Username,
+					Method:        siteadmin.LoginMethodPassword,
+					ClientSurface: surface,
+					IP:            clientIP,
+					UserAgent:     r.UserAgent(),
+					MachineID:     machineID,
+					Success:       false,
+					FailureReason: rErr.Error(),
+				})
+				writeLicenseErr(w, rErr)
+				return
+			}
+		}
+
+		user, token, err := authSvc.LoginWithIP(req.Username, req.Password, clientIP)
+		if err != nil {
+			_, _ = siteAdminSvc.RecordLoginEvent(siteadmin.LoginAuditEvent{
+				Username:      req.Username,
+				Method:        siteadmin.LoginMethodPassword,
+				ClientSurface: surface,
+				IP:            clientIP,
+				UserAgent:     r.UserAgent(),
+				MachineID:     machineID,
+				Success:       false,
+				FailureReason: err.Error(),
+			})
+			writeErr(w, auth.HTTPStatusFromError(err), err.Error())
+			return
+		}
+		if bErr := licEng.ValidateAndBindAccountMachine(user.ID, user.Username, machineID, user.Role == auth.RoleAdmin, clientIP); bErr != nil {
+			_, _ = siteAdminSvc.RecordLoginEvent(siteadmin.LoginAuditEvent{
+				UserID:        user.ID,
+				Username:      user.Username,
+				Method:        siteadmin.LoginMethodPassword,
+				ClientSurface: surface,
+				IP:            clientIP,
+				UserAgent:     r.UserAgent(),
+				MachineID:     machineID,
+				Success:       false,
+				FailureReason: bErr.Error(),
+			})
+			writeLicenseErr(w, bErr)
+			return
+		}
+		memberEngine.EnsureUserAccount(user.ID, user.DisplayName)
+		syncUserToChatAndLAN(user, mode == "local")
+		_, _ = siteAdminSvc.RecordLoginEvent(siteadmin.LoginAuditEvent{
+			UserID:        user.ID,
+			Username:      user.Username,
+			Method:        siteadmin.LoginMethodPassword,
+			ClientSurface: surface,
+			IP:            clientIP,
+			UserAgent:     r.UserAgent(),
+			MachineID:     machineID,
+			Success:       true,
+		})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"user":      user,
+			"token":     token,
+			"mode":      mode,
+			"machineId": machineID,
+		})
+	})
+
+	// Public asynchronous payment gateway callback endpoint: /api/v1/payment/notify/{provider}
+	mux.HandleFunc("/api/v1/payment/notify/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost && r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "POST or GET required")
+			return
+		}
+		providerID := strings.TrimPrefix(r.URL.Path, "/api/v1/payment/notify/")
+		providerID = strings.Trim(providerID, "/")
+		if providerID == "" {
+			writeErr(w, http.StatusBadRequest, "missing provider")
+			return
+		}
+		rawBody, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "read body failed")
+			return
+		}
+		// Support GET query notifications (used by some Epay gateways) when body is empty
+		if len(rawBody) == 0 && r.URL.RawQuery != "" {
+			rawBody = []byte(r.URL.RawQuery)
+		}
+		resp, _, _ := paymentGw.HandleCallback(r.Context(), providerID, r.Header, rawBody)
+		if resp.ContentType != "" {
+			w.Header().Set("Content-Type", resp.ContentType)
+		}
+		status := resp.Status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		w.WriteHeader(status)
+		if resp.Body != "" {
+			_, _ = w.Write([]byte(resp.Body))
+		}
+	})
+
+	// =========================================================================
+	// 2. Authenticated Session & Admin Security Endpoints
+	// =========================================================================
+	mux.HandleFunc("/api/v1/auth/me", func(w http.ResponseWriter, r *http.Request) {
+		p := currentPrincipal(r)
+		if p != nil {
+			if fresh, ok := authSvc.FindUser(p.ID); ok && fresh != nil {
+				p = fresh
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"user": p,
+			"mode": mode,
+		})
+	})
+
+	mux.HandleFunc("/api/v1/admin/users", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"users": authSvc.ListUsers(),
+		})
+	})
+
+	mux.HandleFunc("/api/v1/admin/users/create", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			Username    string `json:"username"`
+			Password    string `json:"password"`
+			DisplayName string `json:"displayName"`
+			Role        string `json:"role"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		u, err := authSvc.CreateUserByAdmin(req.Username, req.Password, req.DisplayName, auth.Role(req.Role))
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		memberEngine.EnsureUserAccount(u.ID, u.DisplayName)
+		syncUserToChatAndLAN(u, false)
+		writeJSON(w, http.StatusOK, map[string]any{"user": u})
+	})
+
+	mux.HandleFunc("/api/v1/admin/users/revoke", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			UserID   string `json:"userId"`
+			Username string `json:"username"`
+			Reason   string `json:"reason"`
+			Action   string `json:"action"` // revoke | disable | restore | rotate_token
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		target := defaultStr(req.UserID, req.Username)
+		p := currentPrincipal(r)
+		if p != nil && (target == p.ID || strings.EqualFold(target, p.Username)) && req.Action != "restore" {
+			writeErr(w, http.StatusBadRequest, "不能撤销当前正在操作的管理员自身会话")
+			return
+		}
+		updated, err := authSvc.RevokeUser(target, req.Reason, req.Action)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"user": updated})
+	})
+
+	// =========================================================================
+	// 3. Payment Gateway Admin & Public Endpoints
+	// =========================================================================
+	mux.HandleFunc("/api/v1/payment/providers", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"providers":      paymentGw.ListProvidersPublic(),
+			"sandboxEnabled": paymentGw.IsSandboxAllowed(),
+		})
+	})
+
+	mux.HandleFunc("/api/v1/payment/orders/", func(w http.ResponseWriter, r *http.Request) {
+		orderID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/payment/orders/"), "/")
+		if orderID == "" {
+			writeErr(w, http.StatusBadRequest, "缺少订单ID")
+			return
+		}
+		ord, ok := memberEngine.GetOrder(orderID)
+		if !ok {
+			ord, ok = memberEngine.GetOrderByMerchantNo(orderID)
+		}
+		if !ok {
+			writeErr(w, http.StatusNotFound, "订单不存在")
+			return
+		}
+		p := currentPrincipal(r)
+		if mode == "server" && p != nil && p.Role != auth.RoleAdmin && ord.UserID != p.ID {
+			writeErr(w, http.StatusForbidden, "无权查看他人订单")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"order": ord})
+	})
+
+	mux.HandleFunc("/api/v1/admin/payment/providers", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"providers":      paymentGw.ListProvidersAdmin(),
+			"sandboxEnabled": paymentGw.IsSandboxAllowed(),
+			"mode":           mode,
+			"notifyBaseUrl":  resolvePublicOrigin(r, cfg.PublicURL) + "/api/v1/payment/notify/",
+		})
+	})
+
+	mux.HandleFunc("/api/v1/admin/payment/providers/", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		providerID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/admin/payment/providers/"), "/")
+		var req struct {
+			ProviderID string            `json:"providerId"`
+			Enabled    bool              `json:"enabled"`
+			Config     map[string]string `json:"config"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "配置 JSON 格式无效")
+			return
+		}
+		if providerID == "" || providerID == "save" {
+			providerID = req.ProviderID
+		}
+		p := currentPrincipal(r)
+		actor := "admin"
+		if p != nil {
+			actor = p.Username
+		}
+		view, err := paymentGw.SaveProviderConfig(providerID, payment.Config(req.Config), req.Enabled, actor)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"provider": view})
+	})
+
+	mux.HandleFunc("/api/v1/admin/payment/sandbox", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			Enabled bool `json:"enabled"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if err := paymentGw.SetAllowSandboxInServer(req.Enabled); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sandboxEnabled": paymentGw.IsSandboxAllowed()})
+	})
+
+	mux.HandleFunc("/api/v1/admin/payment/notifications", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"notifications": paymentGw.ListNotifications(50),
+		})
+	})
+
+	// P0-12: Real scannable ISO/IEC 18004 QR Code SVG generator for checkout cashiers
+	mux.HandleFunc("/api/v1/payment/qr", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "GET required")
+			return
+		}
+		text := strings.TrimSpace(r.URL.Query().Get("text"))
+		if text == "" {
+			writeErr(w, http.StatusBadRequest, "缺少二维码内容参数 text")
+			return
+		}
+		if len(text) > 420 {
+			writeErr(w, http.StatusBadRequest, "二维码内容长度超过 420 字节上限")
+			return
+		}
+		var svg string
+		if rawSize := strings.TrimSpace(r.URL.Query().Get("size")); rawSize != "" {
+			if sz, parseErr := strconv.Atoi(rawSize); parseErr == nil && sz >= 120 && sz <= 512 {
+				svg = usportal.GenerateQRCodeSVG(text, sz)
+			} else {
+				svg = usportal.RenderQRSVG(text)
+			}
+		} else {
+			svg = usportal.RenderQRSVG(text)
+		}
+		w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(svg))
+	})
+
+	// =========================================================================
+	// 4. Full 45-Tool Catalog (+ /api/v1/catalog/tools alias)
+	// =========================================================================
+	serveCatalog := func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"tools": catalog.AllTools(),
+		})
+	}
+	mux.HandleFunc("/api/v1/catalog", serveCatalog)
+	mux.HandleFunc("/api/v1/catalog/tools", serveCatalog)
+
+	// =========================================================================
+	// 5. Membership, Dual-Bucket Credits, Recharge & Redeem APIs
+	// =========================================================================
+	mux.HandleFunc("/api/v1/membership/state", func(w http.ResponseWriter, r *http.Request) {
+		userID := resolveUserID(r, r.URL.Query().Get("userId"), mode)
+		state, plan, ledgers, orders := memberEngine.GetState(userID)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"user":                  state,
+			"plan":                  plan,
+			"plans":                 memberEngine.Plans(),
+			"products":              memberEngine.Products(),
+			"providers":             paymentGw.ListProvidersPublic(),
+			"sandboxEnabled":        paymentGw.IsSandboxAllowed(),
+			"ledgers":               ledgers,
+			"orders":                orders,
+			"scale":                 membership.MicrocreditScale,
+			"offlineLease":          state.ActiveOfflineLease,
+			"trustedLeasePublicKey": memberEngine.TrustedLeasePublicKeyHex(),
+			"leasePublicKey":        memberEngine.LeasePublicKeyHex(),
+		})
+	})
+
+	// Cloud Server: issue signed tamper-proof OfflineLease for authenticated user
+	mux.HandleFunc("/api/v1/membership/lease", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "GET required")
+			return
+		}
+		if mode != "server" {
+			writeErr(w, http.StatusForbidden, "离线权益租约仅限云端服务器 (--mode server) 签发")
+			return
+		}
+		p := currentPrincipal(r)
+		if p == nil {
+			writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
+			return
+		}
+		issuer := resolvePublicOrigin(r, cfg.PublicURL)
+		clientMachineID := defaultStr(r.URL.Query().Get("machineId"), r.Header.Get(licensing.HeaderMachineID))
+		lease, err := memberEngine.IssueOfflineLeaseForMachine(p.ID, p.Username, p.DisplayName, issuer, r.URL.Query().Get("alg"), clientMachineID)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":        true,
+			"mode":      mode,
+			"lease":     lease,
+			"token":     lease.Token,
+			"publicKey": lease.PublicKey,
+		})
+	})
+
+	// Local Desktop Micro-kernel: verify & cache cloud-signed OfflineLease for offline travel entitlement
+	mux.HandleFunc("/api/v1/membership/lease/import", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		if mode != "local" {
+			writeErr(w, http.StatusForbidden, "离线权益租约导入仅适用于本机微内核 (--mode local)")
+			return
+		}
+		var req membership.ImportLeaseInput
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "离线租约请求 JSON 格式无效")
+			return
+		}
+		userID := resolveUserID(r, "", mode)
+		verified, st, effPlan, err := memberEngine.ImportOfflineLease(userID, req)
+		if err != nil {
+			code := http.StatusBadRequest
+			if errors.Is(err, membership.ErrLeaseInvalidSignature) ||
+				errors.Is(err, membership.ErrLeaseTampered) ||
+				errors.Is(err, membership.ErrLeaseUntrustedKey) ||
+				errors.Is(err, membership.ErrLeaseMachineMismatch) ||
+				errors.Is(err, membership.ErrLeaseClockRollback) {
+				code = http.StatusForbidden
+			}
+			writeErr(w, code, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":                    true,
+			"lease":                 verified,
+			"user":                  st,
+			"plan":                  effPlan,
+			"trustedLeasePublicKey": memberEngine.TrustedLeasePublicKeyHex(),
+		})
+	})
+
+	mux.HandleFunc("/api/v1/membership/lease/config", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		if mode != "local" {
+			writeErr(w, http.StatusForbidden, "仅本机微内核模式支持配置离线验签信任根")
+			return
+		}
+		var req struct {
+			TrustedPublicKey *string `json:"trustedPublicKey,omitempty"`
+			ClearLease       bool    `json:"clearLease,omitempty"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "配置请求格式无效")
+			return
+		}
+		if req.TrustedPublicKey != nil {
+			if err := memberEngine.SetTrustedLeasePublicKey(*req.TrustedPublicKey); err != nil {
+				code := http.StatusBadRequest
+				if errors.Is(err, membership.ErrLeaseEnvKeyLocked) {
+					code = http.StatusForbidden
+				}
+				writeErr(w, code, err.Error())
+				return
+			}
+		}
+		userID := resolveUserID(r, "", mode)
+		if req.ClearLease {
+			_ = memberEngine.ClearOfflineLease(userID)
+		}
+		st, plan, _, _ := memberEngine.GetState(userID)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":                    true,
+			"user":                  st,
+			"plan":                  plan,
+			"trustedLeasePublicKey": memberEngine.TrustedLeasePublicKeyHex(),
+			"envPinned":             memberEngine.IsLeasePublicKeyEnvPinned(),
+		})
+	})
+
+	mux.HandleFunc("/api/v1/membership/byok", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			UserID  string `json:"userId"`
+			Enabled bool   `json:"enabled"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		userID := resolveUserID(r, req.UserID, mode)
+		st := memberEngine.SetBYOKMode(userID, req.Enabled)
+		writeJSON(w, http.StatusOK, map[string]any{"user": st})
+	})
+
+	mux.HandleFunc("/api/v1/membership/order/create", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			UserID    string `json:"userId"`
+			ProductID string `json:"productId"`
+			Provider  string `json:"provider"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		userID := resolveUserID(r, req.UserID, mode)
+		origin := resolvePublicOrigin(r, cfg.PublicURL)
+		ord, err := paymentGw.CreateOrder(r.Context(), userID, req.ProductID, req.Provider, origin)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"order": ord})
+	})
+
+	mux.HandleFunc("/api/v1/membership/order/confirm", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			OrderID string `json:"orderId"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		p := currentPrincipal(r)
+		isAdmin := p != nil && p.Role == auth.RoleAdmin
+		ord, st, err := paymentGw.ConfirmLocalSandbox(req.OrderID, isAdmin)
+		if err != nil {
+			writeErr(w, http.StatusForbidden, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"order": ord, "user": st})
+	})
+
+	mux.HandleFunc("/api/v1/membership/redeem", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			UserID string `json:"userId"`
+			Code   string `json:"code"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		userID := resolveUserID(r, req.UserID, mode)
+		st, granted, err := memberEngine.Redeem(userID, req.Code)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"user": st, "grantedMicros": granted})
+	})
+
+	mux.HandleFunc("/api/v1/membership/redeem/generate", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			Points int64  `json:"points"`
+			PlanID string `json:"planId"`
+			Note   string `json:"note"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		code, card, err := memberEngine.GenerateRedeemCode(req.Points, req.PlanID, defaultStr(req.Note, "管理员生成卡密"))
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"code": code, "card": card})
+	})
+
+	mux.HandleFunc("/api/v1/membership/consume-demo", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			UserID       string `json:"userId"`
+			Scene        string `json:"scene"`
+			SimulateFail bool   `json:"simulateFail"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		userID := resolveUserID(r, req.UserID, mode)
+		res, err := memberEngine.ReserveCredits(userID, defaultStr(req.Scene, "canvas_ai_gen"), "", 0)
+		if err != nil {
+			writeErr(w, http.StatusPaymentRequired, err.Error())
+			return
+		}
+		if req.SimulateFail {
+			res, st, err := memberEngine.RefundReservation(res.ID, "模拟上游模型超时自动退回")
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"reservation": res, "user": st, "action": "refunded"})
+			return
+		}
+		actual := (res.ReservedMicros * 80) / 100
+		res, st, err := memberEngine.SettleReservation(res.ID, actual)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"reservation": res, "user": st, "action": "settled"})
+	})
+
+	// =========================================================================
+	// 6. Yingce Plugin Registry, Encrypted Channels & Multimodal Task Gateway
+	// =========================================================================
+	mux.HandleFunc("/api/v1/yingce/plugins", func(w http.ResponseWriter, r *http.Request) {
+		capFilter := r.URL.Query().Get("capability")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"plugins":   yingceReg.ListPlugins(capFilter),
+			"providers": yingceReg.ListProviders(capFilter),
+			"models":    yingceReg.RecommendedModels(),
+			"stats":     yingceReg.Stats(),
+		})
+	})
+
+	// M22: AI-assisted / deterministic API documentation parser & one-click hot plugin deployer
+	mux.HandleFunc("/api/v1/yingce/plugins/deploy-from-doc", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		p := currentPrincipal(r)
+		if mode == "server" && p == nil {
+			writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
+			return
+		}
+		userID := resolveUserID(r, "", mode)
+		isAdmin := mode != "server" || (p != nil && p.Role == auth.RoleAdmin)
+
+		var req yingce.DeployPluginFromDocRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "接口文档热部署请求 JSON 格式无效")
+			return
+		}
+
+		// In multi-tenant server mode, enforce strict RBAC & anti-SSRF boundaries
+		if mode == "server" && !isAdmin {
+			if strings.EqualFold(strings.TrimSpace(string(req.ChannelScope)), string(yingce.ScopeSystem)) {
+				writeErr(w, http.StatusForbidden, "云端模式下仅管理员可创建或修改系统级共享渠道")
+				return
+			}
+			if req.AllowLocalEndpoint {
+				writeErr(w, http.StatusForbidden, "云端模式下仅管理员允许启用本地/内网端点探测（防 SSRF 保护）")
+				return
+			}
+			if !req.DryRun {
+				writeErr(w, http.StatusForbidden, "云端模式下写入全局插件目录仅限管理员操作（普通用户可使用 dryRun: true 预览解析结果）")
+				return
+			}
+		}
+
+		res, err := yingce.DeployPluginFromDoc(r.Context(), yingceReg, yingceChannels, cfg.DataDir, userID, isAdmin, req)
+		if err != nil {
+			writeYingceErr(w, err, nil)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("/api/v1/yingce/models", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"models": yingceReg.RecommendedModels(),
+			"stats":  yingceReg.Stats(),
+		})
+	})
+
+	mux.HandleFunc("/api/v1/yingce/channels", func(w http.ResponseWriter, r *http.Request) {
+		p := currentPrincipal(r)
+		userID := resolveUserID(r, r.URL.Query().Get("userId"), mode)
+		isAdmin := mode != "server" || (p != nil && p.Role == auth.RoleAdmin)
+
+		if r.Method == http.MethodPost {
+			var req yingce.SaveChannelInput
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeErr(w, http.StatusBadRequest, "渠道配置 JSON 格式无效")
+				return
+			}
+			view, err := yingceChannels.SaveChannel(userID, isAdmin, req)
+			if err != nil {
+				writeYingceErr(w, err, nil)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"channel": view})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"channels": yingceChannels.ListVisibleChannels(userID, isAdmin),
+		})
+	})
+
+	mux.HandleFunc("/api/v1/yingce/channels/delete", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		p := currentPrincipal(r)
+		userID := resolveUserID(r, "", mode)
+		isAdmin := mode != "server" || (p != nil && p.Role == auth.RoleAdmin)
+		var req struct {
+			ChannelID string `json:"channelId"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if err := yingceChannels.DeleteChannel(userID, isAdmin, req.ChannelID); err != nil {
+			writeYingceErr(w, err, nil)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+
+	// M15: Real upstream connectivity & model discovery probe for Yingce channels
+	mux.HandleFunc("/api/v1/yingce/channels/probe", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		p := currentPrincipal(r)
+		userID := resolveUserID(r, "", mode)
+		isAdmin := mode != "server" || (p != nil && p.Role == auth.RoleAdmin)
+		var req yingce.ProbeChannelRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "渠道连通性探测请求 JSON 格式无效")
+			return
+		}
+		res := yingceChannels.ProbeChannel(r.Context(), userID, isAdmin, req)
+		writeJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("/api/v1/yingce/tasks/generate", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req yingce.SubmitTaskInput
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "生成请求参数格式无效")
+			return
+		}
+		p := currentPrincipal(r)
+		req.UserID = resolveUserID(r, req.UserID, mode)
+		isAdmin := p != nil && p.Role == auth.RoleAdmin
+		if p != nil && (req.ActorName == "" || mode == "server") {
+			req.ActorName = p.DisplayName
+		}
+		if req.ActorName == "" {
+			req.ActorName = "本机创作者"
+		}
+
+		if strings.TrimSpace(req.RoomID) != "" {
+			if err := collabHub.CheckNodeEditable(req.RoomID, req.NodeID, req.UserID, req.ActorName, isAdmin); err != nil {
+				if errors.Is(err, collab.ErrNodeLocked) {
+					writeErr(w, http.StatusConflict, err.Error())
+					return
+				}
+				writeErr(w, http.StatusForbidden, err.Error())
+				return
+			}
+		}
+
+		licReceipt, okGate := enforceFeatureAccessGate(w, r, licEng, req.UserID, "canvas.ai_generate")
+		if !okGate {
+			return
+		}
+		task, err := yingceTasks.Submit(r.Context(), req)
+		finishFeatureAccessGate(licEng, licReceipt, err)
+		if err != nil {
+			writeYingceErr(w, err, task)
+			return
+		}
+		st, _, _, _ := memberEngine.GetState(req.UserID)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"task": task,
+			"user": st,
+		})
+	})
+
+	mux.HandleFunc("/api/v1/yingce/tasks", func(w http.ResponseWriter, r *http.Request) {
+		p := currentPrincipal(r)
+		userID := resolveUserID(r, r.URL.Query().Get("userId"), mode)
+		isAdmin := mode != "server" || (p != nil && p.Role == auth.RoleAdmin)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"tasks": yingceTasks.ListTasks(userID, isAdmin, 30),
+		})
+	})
+
+	mux.HandleFunc("/api/v1/yingce/tasks/", func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/yingce/tasks/"), "/")
+		if rest == "" {
+			writeErr(w, http.StatusBadRequest, "缺少 taskId")
+			return
+		}
+		p := currentPrincipal(r)
+		userID := resolveUserID(r, "", mode)
+		isAdmin := mode != "server" || (p != nil && p.Role == auth.RoleAdmin)
+
+		if strings.HasSuffix(rest, "/cancel") {
+			if r.Method != http.MethodPost {
+				writeErr(w, http.StatusMethodNotAllowed, "POST required")
+				return
+			}
+			taskID := strings.TrimSuffix(rest, "/cancel")
+			t, err := yingceTasks.CancelTask(taskID, userID, isAdmin)
+			if err != nil {
+				writeYingceErr(w, err, nil)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"task": t})
+			return
+		}
+
+		t, ok := yingceTasks.GetTask(rest)
+		if !ok {
+			writeErr(w, http.StatusNotFound, "生成任务不存在")
+			return
+		}
+		if mode == "server" && !isAdmin && t.UserID != userID {
+			writeErr(w, http.StatusForbidden, "无权查看他人任务")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": t})
+	})
+
+	mux.HandleFunc("/api/v1/yingce/media/", func(w http.ResponseWriter, r *http.Request) {
+		rawName := strings.TrimPrefix(r.URL.Path, "/api/v1/yingce/media/")
+		safeName := filepath.Base(rawName)
+		if safeName == "" || safeName == "." || safeName == ".." || strings.Contains(rawName, "/") || strings.Contains(rawName, `\`) {
+			http.NotFound(w, r)
+			return
+		}
+		// P0-08: Always enforce nosniff and sandbox/force-download active document types (SVG/HTML/XML) to prevent stored XSS
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		ext := strings.ToLower(filepath.Ext(safeName))
+		switch ext {
+		case ".svg", ".svgz", ".html", ".htm", ".xml", ".xhtml":
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+			w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, strings.NewReplacer(`"`, "", "\r", "", "\n", "").Replace(safeName)))
+		default:
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; media-src 'self'; img-src 'self'")
+		}
+		fullPath := filepath.Join(yingceTasks.MediaDir(), safeName)
+		if ext := strings.ToLower(filepath.Ext(fullPath)); ext == ".html" || ext == ".js" || ext == ".css" {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		http.ServeFile(w, r, fullPath)
+	})
+
+	// =========================================================================
+	// 6b. Collaborative Canvas Rooms, Role Invites, Snapshots & Guarded WebSocket
+	// =========================================================================
+	mux.HandleFunc("/api/v1/collab/rooms", func(w http.ResponseWriter, r *http.Request) {
+		p := currentPrincipal(r)
+		userID := resolveUserID(r, "", mode)
+		isAdmin := p != nil && p.Role == auth.RoleAdmin
+		dispName := "本机创作者"
+		if p != nil && p.DisplayName != "" {
+			dispName = p.DisplayName
+		}
+
+		if r.Method == http.MethodPost {
+			var req struct {
+				Name string `json:"name"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			rm := collabHub.CreateRoomForUser(defaultStr(req.Name, "新建多人协作分镜画布"), userID, dispName)
+			writeJSON(w, http.StatusOK, map[string]any{"room": rm})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"rooms": collabHub.ListRoomsForUser(userID, isAdmin)})
+	})
+
+	mux.HandleFunc("/api/v1/collab/rooms/join", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		p := currentPrincipal(r)
+		userID := resolveUserID(r, "", mode)
+		var req struct {
+			InviteCode  string `json:"inviteCode"`
+			DisplayName string `json:"displayName"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		dispName := req.DisplayName
+		if p != nil && (dispName == "" || mode == "server") {
+			dispName = p.DisplayName
+		}
+		snap, member, err := collabHub.JoinRoomByInvite(req.InviteCode, userID, defaultStr(dispName, userID))
+		if err != nil {
+			code := http.StatusBadRequest
+			if errors.Is(err, collab.ErrEditorQuotaExceeded) {
+				code = http.StatusForbidden
+			}
+			writeErr(w, code, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"room":   snap,
+			"member": member,
+		})
+	})
+
+	mux.HandleFunc("/api/v1/collab/rooms/", func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/collab/rooms/"), "/")
+		if rest == "" {
+			writeErr(w, http.StatusBadRequest, "缺少 roomId")
+			return
+		}
+		parts := strings.Split(rest, "/")
+		roomID := parts[0]
+		p := currentPrincipal(r)
+		userID := resolveUserID(r, "", mode)
+		isAdmin := p != nil && p.Role == auth.RoleAdmin
+		actorName := "本机创作者"
+		if p != nil && p.DisplayName != "" {
+			actorName = p.DisplayName
+		}
+
+		// GET /api/v1/collab/rooms/{roomId}
+		if len(parts) == 1 {
+			snap, role, maxEd, planName, err := collabHub.GetRoomDetail(roomID, userID, isAdmin)
+			if err != nil {
+				writeCollabErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"room":             snap,
+				"role":             role,
+				"maxCollabEditors": maxEd,
+				"planName":         planName,
+			})
+			return
+		}
+
+		switch parts[1] {
+		case "invites":
+			if r.Method == http.MethodPost {
+				var req struct {
+					Role           string `json:"role"`
+					ExpiresInHours int    `json:"expiresInHours"`
+					MaxUses        int    `json:"maxUses"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				inv, err := collabHub.CreateInvite(roomID, userID, isAdmin, collab.RoomRole(defaultStr(req.Role, "editor")), req.ExpiresInHours, req.MaxUses)
+				if err != nil {
+					writeCollabErr(w, err)
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"invite": inv})
+				return
+			}
+			snap, role, _, _, err := collabHub.GetRoomDetail(roomID, userID, isAdmin)
+			if err != nil {
+				writeCollabErr(w, err)
+				return
+			}
+			if role != collab.RoleOwner && !isAdmin {
+				writeErr(w, http.StatusForbidden, "仅房主可查看房间邀请码列表")
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"invites": snap.Invites})
+
+		case "snapshots":
+			// POST /api/v1/collab/rooms/{roomId}/snapshots/{snapId}/restore
+			if len(parts) >= 4 && parts[3] == "restore" {
+				if r.Method != http.MethodPost {
+					writeErr(w, http.StatusMethodNotAllowed, "POST required")
+					return
+				}
+				snapID := parts[2]
+				restored, err := collabHub.RestoreSnapshot(roomID, snapID, userID, actorName, isAdmin)
+				if err != nil {
+					writeCollabErr(w, err)
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"room": restored})
+				return
+			}
+
+			if r.Method == http.MethodPost {
+				var req struct {
+					Title  string `json:"title"`
+					Reason string `json:"reason"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				created, err := collabHub.CreateSnapshot(roomID, userID, actorName, req.Title, req.Reason, isAdmin)
+				if err != nil {
+					writeCollabErr(w, err)
+					return
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"snapshot": created})
+				return
+			}
+
+			snaps, curLamport, err := collabHub.ListSnapshots(roomID, userID, isAdmin)
+			if err != nil {
+				writeCollabErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"snapshots":      snaps,
+				"currentLamport": curLamport,
+			})
+
+		case "export":
+			bundle, err := collabHub.ExportProject(roomID, userID, isAdmin)
+			if err != nil {
+				writeCollabErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, bundle)
+
+		case "import":
+			if r.Method != http.MethodPost {
+				writeErr(w, http.StatusMethodNotAllowed, "POST required")
+				return
+			}
+			var bundle collab.CanvasProjectBundle
+			if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&bundle); err != nil {
+				writeErr(w, http.StatusBadRequest, "导入 JSON 工程格式无效")
+				return
+			}
+			restored, err := collabHub.ImportProject(roomID, userID, actorName, isAdmin, bundle)
+			if err != nil {
+				writeCollabErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"room": restored})
+
+		case "import-nodes":
+			if r.Method != http.MethodPost {
+				writeErr(w, http.StatusMethodNotAllowed, "POST required")
+				return
+			}
+			var req struct {
+				Nodes []*collab.CanvasNode `json:"nodes"`
+				Edges []*collab.CanvasEdge `json:"edges"`
+			}
+			if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&req); err != nil {
+				writeErr(w, http.StatusBadRequest, "批量导入画布节点 JSON 格式无效")
+				return
+			}
+			res, err := collabHub.ImportNodesAndEdgesForUser(roomID, userID, actorName, isAdmin, req.Nodes, req.Edges)
+			if err != nil {
+				writeCollabErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":     true,
+				"result": res,
+			})
+
+		default:
+			writeErr(w, http.StatusNotFound, "未知的协作房间子路由")
+		}
+	})
+
+	mux.HandleFunc("/ws/collab", func(w http.ResponseWriter, r *http.Request) {
+		p := currentPrincipal(r)
+		q := r.URL.Query()
+		roomID := defaultStr(q.Get("roomId"), "room-main-studio")
+		userID := defaultStr(q.Get("userId"), "local-admin")
+		dispName := q.Get("name")
+		isAdmin := false
+		if p != nil {
+			userID = p.ID
+			isAdmin = p.Role == auth.RoleAdmin
+			if dispName == "" {
+				dispName = p.DisplayName
+			}
+		}
+		role, authErr := collabHub.AuthorizeWSConnect(roomID, userID, isAdmin)
+		if authErr != nil {
+			writeCollabErr(w, authErr)
+			return
+		}
+		conn, err := ws.Upgrade(w, r)
+		if err != nil {
+			if errors.Is(err, ws.ErrForbiddenOrigin) {
+				return
+			}
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		collabHub.ServeWSWithRole(conn, roomID, userID, dispName, q.Get("color"), role)
+	})
+
+	// =========================================================================
+	// 7. Instant Chat 2.0: Strict ACL Channels, Rich Media, Dice & WebSocket
+	// =========================================================================
+	mux.HandleFunc("/api/v1/chat/channels", func(w http.ResponseWriter, r *http.Request) {
+		actor := chatActor(r, mode, "", "", "")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"channels": chatSvc.ChannelsForActor(actor),
+			"contacts": chatSvc.Contacts(),
+			"profile":  chatSvc.GetProfile(actor),
+		})
+	})
+
+	mux.HandleFunc("/api/v1/chat/contacts", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"contacts": chatSvc.Contacts(),
+		})
+	})
+
+	mux.HandleFunc("/api/v1/chat/profile", func(w http.ResponseWriter, r *http.Request) {
+		actor := chatActor(r, mode, "", "", "")
+		if r.Method == http.MethodPost {
+			var req chat.ProfileUpdateInput
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeErr(w, http.StatusBadRequest, "资料格式无效")
+				return
+			}
+			prof, err := chatSvc.UpdateProfile(actor, req)
+			if err != nil {
+				writeChatErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"profile": prof})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"profile": chatSvc.GetProfile(actor)})
+	})
+
+	mux.HandleFunc("/api/v1/chat/groups", func(w http.ResponseWriter, r *http.Request) {
+		actor := chatActor(r, mode, "", "", "")
+		if r.Method == http.MethodPost {
+			var req struct {
+				Name      string   `json:"name"`
+				MemberIDs []string `json:"memberIds"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeErr(w, http.StatusBadRequest, "建群请求格式无效")
+				return
+			}
+			grp, err := chatSvc.CreateGroup(actor, req.Name, req.MemberIDs)
+			if err != nil {
+				writeChatErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"group": grp})
+			return
+		}
+		all := chatSvc.ChannelsForActor(actor)
+		var groups []chat.Channel
+		for _, ch := range all {
+			if ch.Kind == "custom" {
+				groups = append(groups, ch)
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"groups": groups})
+	})
+
+	mux.HandleFunc("/api/v1/chat/groups/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/chat/groups/"), "/")
+		rest = strings.TrimSuffix(rest, "/members")
+		rest = strings.Trim(rest, "/")
+		if rest == "" {
+			writeErr(w, http.StatusBadRequest, "缺少群聊 ID")
+			return
+		}
+		var req struct {
+			Name            *string  `json:"name,omitempty"`
+			MemberIDs       []string `json:"memberIds"`
+			AddMemberIDs    []string `json:"addMemberIds"`
+			RemoveMemberIDs []string `json:"removeMemberIds"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "群成员更新请求格式无效")
+			return
+		}
+		actor := chatActor(r, mode, "", "", "")
+		grp, err := chatSvc.UpdateGroup(actor, rest, req.Name, req.MemberIDs, req.AddMemberIDs, req.RemoveMemberIDs)
+		if err != nil {
+			writeChatErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"group": grp})
+	})
+
+	mux.HandleFunc("/api/v1/chat/dm/open", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			TargetUserID string `json:"targetUserId"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		actor := chatActor(r, mode, "", "", "")
+		dmID, err := chat.DirectChannelID(actor.UserID, req.TargetUserID)
+		if err != nil {
+			writeChatErr(w, err)
+			return
+		}
+		canon, err := chatSvc.AuthorizeChannel(actor, dmID)
+		if err != nil {
+			writeChatErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"channelId": canon})
+	})
+
+	mux.HandleFunc("/api/v1/chat/messages", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var req struct {
+				chat.SendInput
+				SenderID string `json:"senderId"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeErr(w, http.StatusBadRequest, "消息参数格式无效")
+				return
+			}
+			actor := chatActor(r, mode, req.SenderID, req.DisplayName, req.RoleBadge)
+			msg, err := chatSvc.SendRich(actor, req.SendInput)
+			if err != nil {
+				writeChatErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"message": msg})
+			return
+		}
+		q := r.URL.Query()
+		beforeSeq, _ := strconv.ParseInt(q.Get("beforeSeq"), 10, 64)
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		actor := chatActor(r, mode, "", "", "")
+		msgs, err := chatSvc.QueryHistoryAuthorized(actor, q.Get("channelId"), beforeSeq, limit, q.Get("q"))
+		if err != nil {
+			writeChatErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
+	})
+
+	mux.HandleFunc("/api/v1/chat/search", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		actor := chatActor(r, mode, "", "", "")
+		msgs, err := chatSvc.SearchAuthorized(actor, q.Get("channelId"), q.Get("q"), limit)
+		if err != nil {
+			writeChatErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
+	})
+
+	mux.HandleFunc("/api/v1/chat/read", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			ChannelID string `json:"channelId"`
+			SeqID     int64  `json:"seqId"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		actor := chatActor(r, mode, "", "", "")
+		ch, err := chatSvc.MarkRead(actor, req.ChannelID, req.SeqID)
+		if err != nil {
+			writeChatErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"channel": ch})
+	})
+
+	mux.HandleFunc("/api/v1/chat/dice", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			ChannelID   string `json:"channelId"`
+			ClientMsgID string `json:"clientMsgId"`
+			RoleBadge   string `json:"roleBadge"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		actor := chatActor(r, mode, "", "", req.RoleBadge)
+		msg, err := chatSvc.SendRich(actor, chat.SendInput{
+			ChannelID:   req.ChannelID,
+			ClientMsgID: req.ClientMsgID,
+			RoleBadge:   req.RoleBadge,
+			MediaKind:   "dice",
+		})
+		if err != nil {
+			writeChatErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"message": msg})
+	})
+
+	mux.HandleFunc("/api/v1/admin/chat/dice-override", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		actor := chatActor(r, mode, "", "", "")
+		if r.Method == http.MethodPost {
+			var req struct {
+				TargetUserID   string `json:"targetUserId"`
+				TargetUsername string `json:"targetUsername"`
+				Value          int    `json:"value"`
+				Clear          bool   `json:"clear"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				writeErr(w, http.StatusBadRequest, "请求参数格式无效")
+				return
+			}
+			val := req.Value
+			if req.Clear {
+				val = 0
+			}
+			ov, err := chatSvc.SetDiceOverride(actor, req.TargetUserID, req.TargetUsername, val)
+			if err != nil {
+				writeChatErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "override": ov})
+			return
+		}
+		list, err := chatSvc.ListDiceOverrides(actor)
+		if err != nil {
+			writeChatErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"overrides": list})
+	})
+
+	mux.HandleFunc("/api/v1/admin/chat/settings", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			AllowMemberMentionAll bool `json:"allowMemberMentionAll"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		chatSvc.SetAllowMemberMentionAll(req.AllowMemberMentionAll)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "allowMemberMentionAll": req.AllowMemberMentionAll})
+	})
+
+	mux.HandleFunc("/api/v1/chat/media/upload", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		// Enforce hard 32MB ceiling (+1MB multipart boundary overhead)
+		r.Body = http.MaxBytesReader(w, r.Body, chat.MaxMediaUploadBytes+(1<<20))
+		if err := r.ParseMultipartForm(8 << 20); err != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(err, &maxBytesErr) || strings.Contains(strings.ToLower(err.Error()), "request body too large") {
+				writeErr(w, http.StatusRequestEntityTooLarge, chat.ErrMediaTooLarge.Error())
+				return
+			}
+			writeErr(w, http.StatusBadRequest, "上传表单格式无效: "+err.Error())
+			return
+		}
+		defer func() {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+		}()
+
+		file, hdr, err := r.FormFile("file")
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "缺少上传文件字段 file")
+			return
+		}
+		defer file.Close()
+
+		channelID := defaultStr(r.FormValue("channelId"), r.URL.Query().Get("channelId"))
+		mediaKind := defaultStr(r.FormValue("mediaKind"), r.URL.Query().Get("mediaKind"))
+		durSec, _ := strconv.ParseFloat(defaultStr(r.FormValue("duration"), "0"), 64)
+		transcript := r.FormValue("transcript")
+		actor := chatActor(r, mode, "", "", "")
+
+		meta, err := chatSvc.SaveMedia(actor, channelID, hdr.Filename, mediaKind, durSec, transcript, file)
+		if err != nil {
+			writeChatErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"media": meta})
+	})
+
+	mux.HandleFunc("/api/v1/chat/media/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; media-src 'self'; img-src 'self'")
+		rawFileID := strings.TrimPrefix(r.URL.Path, "/api/v1/chat/media/")
+		actor := chatActor(r, mode, "", "", "")
+		if err := chatSvc.ServeMedia(w, r, actor, rawFileID); err != nil {
+			writeChatErr(w, err)
+		}
+	})
+
+	mux.HandleFunc("/api/v1/chat/recall", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			MessageID string `json:"messageId"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		actor := chatActor(r, mode, "", "", "")
+		if err := chatSvc.RecallByActor(actor, req.MessageID); err != nil {
+			if errors.Is(err, chat.ErrRecallExpired) {
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"error":     err.Error(),
+					"errorCode": "RECALL_EXPIRED",
+					"code":      "RECALL_EXPIRED",
+				})
+				return
+			}
+			if errors.Is(err, chat.ErrRecallForbidden) {
+				writeErr(w, http.StatusForbidden, err.Error())
+				return
+			}
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+
+	mux.HandleFunc("/api/v1/chat/burst", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		if mode == "server" && !requireAdmin(w, r) {
+			return
+		}
+		var req struct {
+			ChannelID string `json:"channelId"`
+			Count     int    `json:"count"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		actor := chatActor(r, mode, "", "", "")
+		canon, err := chatSvc.AuthorizeChannel(actor, defaultStr(req.ChannelID, "group:all"))
+		if err != nil {
+			writeChatErr(w, err)
+			return
+		}
+		total := chatSvc.BenchmarkBurst(canon, req.Count)
+		writeJSON(w, http.StatusOK, map[string]any{"total": total})
+	})
+
+	mux.HandleFunc("/ws/chat", func(w http.ResponseWriter, r *http.Request) {
+		actor := chatActor(r, mode, "", "", "")
+		conn, err := ws.Upgrade(w, r)
+		if err != nil {
+			if errors.Is(err, ws.ErrForbiddenOrigin) {
+				return
+			}
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		chatSvc.ServeWSActor(conn, actor)
+	})
+
+	// =========================================================================
+	// 8. Canonical Frame-Accurate Timeline API
+	// =========================================================================
+	mux.HandleFunc("/api/v1/timeline", func(w http.ResponseWriter, r *http.Request) {
+		tlMu.Lock()
+		defer tlMu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"timeline": demoTimeline})
+	})
+
+	mux.HandleFunc("/api/v1/timeline/trim", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			ClipID         string `json:"clipId"`
+			DurationFrames int64  `json:"durationFrames"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		tlMu.Lock()
+		err := demoTimeline.RippleTrimClip(req.ClipID, req.DurationFrames)
+		snap := demoTimeline
+		tlMu.Unlock()
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"timeline": snap})
+	})
+
+	mux.HandleFunc("/api/v1/timeline/undo", func(w http.ResponseWriter, r *http.Request) {
+		tlMu.Lock()
+		ok := demoTimeline.Undo()
+		snap := demoTimeline
+		tlMu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "timeline": snap})
+	})
+
+	registerEditingRoutes(mux, editSvc, licEng, mode)
+	registerM5Routes(mux, mode, editSvc, studioSvc, a831Svc, createSvc, ecoSvc, collabHub, licEng)
+	registerM7Routes(mux, mode, authSvc, memberEngine, licEng, siteAdminSvc)
+	registerM8Routes(mux, mode, chatSvc, studioSvc, a831Svc, ecoSvc, licEng)
+	registerM28Routes(mux, mode, authSvc, chatSvc, syncUserToChatAndLAN)
+
+	// Shared dual-mode auth helpers for modular sub-engines (M10 / M13B / M14 / M17 / M18)
+	optionalIdentity := func(r *http.Request) (userID, username, role string, loggedIn bool) {
+		p := currentPrincipal(r)
+		if p == nil {
+			if mode == "local" {
+				return "local-admin", "local-admin", string(auth.RoleAdmin), true
+			}
+			if authed, aErr := authSvc.AuthenticateRequest(r); aErr == nil && authed != nil {
+				p = authed
+			}
+		}
+		if p == nil {
+			return "", "", "", false
+		}
+		return p.ID, p.Username, string(p.Role), true
+	}
+
+	requireUserIdentity := func(w http.ResponseWriter, r *http.Request) (userID, username, role string, ok bool) {
+		if mode == "local" {
+			if p := currentPrincipal(r); p != nil {
+				return p.ID, p.Username, string(p.Role), true
+			}
+			return "local-admin", "local-admin", string(auth.RoleAdmin), true
+		}
+		p := currentPrincipal(r)
+		if p == nil {
+			var aErr error
+			p, aErr = authSvc.AuthenticateRequest(r)
+			if aErr != nil || p == nil {
+				writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
+				return "", "", "", false
+			}
+		}
+		return p.ID, p.Username, string(p.Role), true
+	}
+
+	requireAdminIdentity := func(w http.ResponseWriter, r *http.Request) (userID, username string, ok bool) {
+		if mode == "local" {
+			if p := currentPrincipal(r); p != nil {
+				if p.Role != auth.RoleAdmin {
+					writeErr(w, http.StatusForbidden, auth.ErrForbidden.Error())
+					return "", "", false
+				}
+				return p.ID, p.Username, true
+			}
+			return "local-admin", "local-admin", true
+		}
+		p := currentPrincipal(r)
+		if p == nil {
+			var aErr error
+			p, aErr = authSvc.AuthenticateRequest(r)
+			if aErr != nil || p == nil {
+				writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
+				return "", "", false
+			}
+		}
+		if p.Role != auth.RoleAdmin {
+			writeErr(w, http.StatusForbidden, auth.ErrForbidden.Error())
+			return "", "", false
+		}
+		return p.ID, p.Username, true
+	}
+
+	// M10 Overseas Short Drama Ranking 4D BI APIs (local mode uses local identity; server mode enforces JWT)
+	overseasSvc.RegisterRoutes(mux, overseasrank.RouteOptions{
+		RequireAuth: func(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+			uid, _, role, ok := requireUserIdentity(w, r)
+			return uid, role, ok
+		},
+	})
+
+	// M11 US-Server Portal Storefront (/portal), Admin Skeleton (/portal/admin) & Portal REST APIs
+	portalSvc.RegisterRoutes(mux)
+
+	// M13B Unified Site Management, Login Audit, Payment Destinations, Anti-Bot & Download Center
+	siteAdminSvc.RegisterRoutes(mux, siteadmin.RouteOptions{
+		RequireAuth:        requireUserIdentity,
+		RequireAdmin:       requireAdminIdentity,
+		OptionalAuth:       optionalIdentity,
+		LocalInstallerPath: resolveLocalInstallerPath(),
+		OnUserAction: func(userID, action, reason string) error {
+			switch action {
+			case siteadmin.ActionRevokeSessions:
+				if _, ok := authSvc.FindUser(userID); !ok {
+					return nil
+				}
+				_, err := authSvc.RevokeUser(userID, reason, "revoke")
+				return err
+			case siteadmin.ActionBan:
+				if _, ok := authSvc.FindUser(userID); !ok {
+					return nil
+				}
+				_, err := authSvc.RevokeUser(userID, reason, "disable")
+				return err
+			case siteadmin.ActionUnban:
+				if _, ok := authSvc.FindUser(userID); !ok {
+					return nil
+				}
+				_, err := authSvc.RevokeUser(userID, reason, "restore")
+				return err
+			default:
+				return nil
+			}
+		},
+		StatsProvider: func() siteadmin.ExternalOverviewStats {
+			users := authSvc.ListUsers()
+			activeUsers := 0
+			for _, u := range users {
+				if u.Status == auth.StatusActive {
+					activeUsers++
+				}
+			}
+			licenses, machines, _, _, _ := licEng.ListAdminOverview()
+			activatedLic := 0
+			for _, lc := range licenses {
+				if lc != nil && strings.TrimSpace(lc.BoundMachineID) != "" && !lc.Revoked {
+					activatedLic++
+				}
+			}
+			frozenMach := 0
+			for _, m := range machines {
+				if m != nil && m.Status == licensing.MachineStatusFrozen {
+					frozenMach++
+				}
+			}
+			return siteadmin.ExternalOverviewStats{
+				TotalRegisteredUsers: len(users),
+				ActiveUsers:          activeUsers,
+				BoundMachines:        len(machines),
+				FrozenMachines:       frozenMach,
+				TotalLicenseCodes:    len(licenses),
+				ActivatedLicenses:    activatedLic,
+			}
+		},
+	})
+
+	// M14 Skill & Workflow SOP Hub (with live bridge into Yingce infinite canvas collab rooms)
+	skillSvc.RegisterRoutes(mux, skillhub.RouteOptions{
+		RequireAuth:  requireUserIdentity,
+		OptionalAuth: optionalIdentity,
+		OnImportToRoom: func(roomID, userID string, nodes []skillhub.CanvasImportNode, edges []skillhub.CanvasImportEdge) error {
+			actorName := userID
+			isAdmin := mode != "server"
+			if u, ok := authSvc.FindUser(userID); ok {
+				if strings.TrimSpace(u.DisplayName) != "" {
+					actorName = u.DisplayName
+				} else if strings.TrimSpace(u.Username) != "" {
+					actorName = u.Username
+				}
+				if u.Role == auth.RoleAdmin {
+					isAdmin = true
+				}
+			}
+			cNodes := make([]*collab.CanvasNode, 0, len(nodes))
+			for _, n := range nodes {
+				cn := &collab.CanvasNode{
+					ID:                n.ID,
+					Kind:              n.Kind,
+					Title:             n.Title,
+					Prompt:            n.Prompt,
+					SelectedModel:     n.SelectedModel,
+					SelectedChannelID: n.SelectedChannelID,
+					ProducedModel:     defaultStr(n.ProducedModel, n.OutputModel),
+					MediaURL:          n.MediaURL,
+					TextContent:       n.TextContent,
+					X:                 n.X,
+					Y:                 n.Y,
+					Status:            defaultStr(n.Status, "idle"),
+					UpdatedBy:         defaultStr(n.UpdatedBy, actorName),
+				}
+				if n.MediaMeta != nil {
+					cn.MediaMeta = &collab.MediaMeta{
+						Width:       n.MediaMeta.Width,
+						Height:      n.MediaMeta.Height,
+						SizeBytes:   n.MediaMeta.SizeBytes,
+						DurationSec: n.MediaMeta.DurationSec,
+						MIMEType:    n.MediaMeta.MIMEType,
+						Format:      n.MediaMeta.Format,
+					}
+				}
+				if n.Storyboard != nil {
+					cn.Storyboard = &collab.StoryboardSpec{
+						FirstFrameNodeID: n.Storyboard.FirstFrameNodeID,
+						LastFrameNodeID:  n.Storyboard.LastFrameNodeID,
+						CameraMotion:     n.Storyboard.CameraMotion,
+						ShotSize:         n.Storyboard.ShotSize,
+						DurationSec:      n.Storyboard.DurationSec,
+						AspectRatio:      n.Storyboard.AspectRatio,
+					}
+				}
+				cNodes = append(cNodes, cn)
+			}
+			cEdges := make([]*collab.CanvasEdge, 0, len(edges))
+			for _, e := range edges {
+				cEdges = append(cEdges, &collab.CanvasEdge{
+					ID:     e.ID,
+					FromID: e.FromID,
+					ToID:   e.ToID,
+					Label:  e.Label,
+				})
+			}
+			_, err := collabHub.ImportNodesAndEdgesForUser(roomID, userID, actorName, isAdmin, cNodes, cEdges)
+			return err
+		},
+	})
+
+	// M17 3-Tier Feature Entitlement Matrix, CloudVault & L1/L2/L3 Anti-Crack Engine
+	entSvc.RegisterRoutes(mux, entitlement.RouteOptions{
+		RequireAuth:  requireUserIdentity,
+		OptionalAuth: optionalIdentity,
+		RequireAdmin: requireAdminIdentity,
+		ResolveUserState: func(r *http.Request, userID, username, role string) entitlement.UserEntitlementState {
+			uid := defaultStr(userID, "local-admin")
+			isPlatformAdmin := mode == "server" && strings.EqualFold(strings.TrimSpace(role), string(auth.RoleAdmin))
+			effectiveRole := role
+			if mode == "local" && uid == "local-admin" {
+				// Keep local desktop unactivated user evaluated truthfully against license/trial/membership rules
+				effectiveRole = string(auth.RoleMember)
+				isPlatformAdmin = false
+			}
+			state := entitlement.UserEntitlementState{
+				UserID:   uid,
+				Username: username,
+				Role:     effectiveRole,
+				IsAdmin:  isPlatformAdmin,
+			}
+			if machID, mErr := licEng.ResolveRequestMachineID(r, r.URL.Query().Get("machineId")); mErr == nil && machID != "" {
+				state.MachineID = machID
+				if st, stErr := licEng.GetStatus(r.Context(), machID, uid, licensing.ExtractClientIP(r)); stErr == nil && st != nil {
+					state.HasValidLicense = st.Activated
+					state.FreeTotal = st.FreeTotal
+					state.FreeUsed = st.FreeUsed
+					state.FreeRemaining = st.FreeRemaining
+					if st.Machine != nil && st.Machine.Status == licensing.MachineStatusFrozen {
+						state.MachineFrozen = true
+					}
+					if st.License != nil {
+						state.LicenseCode = st.License.Code
+						state.LicensePlanType = st.License.PlanType
+					}
+				}
+			}
+			hasPaid, _ := memberEngine.HasPaidEntitlement(uid)
+			memState, effPlan, _, _ := memberEngine.GetState(uid)
+			state.MembershipTier = string(effPlan.ID)
+			state.HasPaidMember = hasPaid
+			if memState != nil {
+				var paidTopup int64
+				for _, lot := range memState.Lots {
+					if lot != nil && lot.Bucket == membership.BucketTopup && lot.RemainingMicros > 0 && strings.TrimSpace(lot.SourceLicenseCode) == "" {
+						paidTopup += lot.RemainingMicros
+					}
+				}
+				state.PaidTopupMicros = paidTopup
+			}
+			return state
+		},
+	})
+
+	// M18 Unified FFmpeg & TTS Runtime Hub APIs (/api/v1/runtimes/*)
+	rtMgr.RegisterRoutes(mux, runtimehub.RouteOptions{
+		Mode: mode,
+		RequireAuth: func(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+			uid, _, role, ok := requireUserIdentity(w, r)
+			return uid, role, ok
+		},
+		RequireAdmin: requireAdminIdentity,
+	})
+
+	// M32A: Drama Intel (DataEye 剧查查 short drama charts + domestic/overseas viral music + daily forced scheduler)
+	dramaIntelSvc, err := dramaintel.NewService(cfg.DataDir, dramaintel.WithWriteAuthGuard(func(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+		uid, _, role, ok := requireUserIdentity(w, r)
+		return uid, role, ok
+	}))
+	if err != nil {
+		return nil, fmt.Errorf("init dramaintel service: %w", err)
+	}
+	dramaIntelSvc.RegisterRoutes(mux)
+
+	// =========================================================================
+	// 9. Official Marketing Website (/website/) & Static Workspace UI (/)
+	// =========================================================================
+	registerWebsiteToolDownloadRoutes(mux, mode, cfg.PublicURL, entSvc, memberEngine, optionalIdentity)
+	websiteDir := strings.TrimSpace(cfg.WebsiteDir)
+	if websiteDir == "" {
+		websiteDir = resolveWebsiteDir(cfg.WebDir)
+	}
+	mux.HandleFunc("/website", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			writeErr(w, http.StatusMethodNotAllowed, "GET or HEAD required")
+			return
+		}
+		target := "/website/"
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusFound)
+	})
+	mux.HandleFunc("/website/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			writeErr(w, http.StatusMethodNotAllowed, "GET or HEAD required")
+			return
+		}
+		if websiteDir == "" {
+			http.NotFound(w, r)
+			return
+		}
+		rawRel := strings.TrimPrefix(r.URL.Path, "/website/")
+		rawEscaped := strings.ToLower(r.URL.EscapedPath())
+		if strings.Contains(rawRel, "..") || strings.Contains(rawRel, `\`) ||
+			strings.Contains(rawRel, "\x00") ||
+			strings.Contains(rawEscaped, "%2e") || strings.Contains(rawEscaped, "%5c") {
+			writeErr(w, http.StatusBadRequest, "非法路径访问已被安全网关拦截")
+			return
+		}
+		cleanRel := filepath.FromSlash(strings.TrimPrefix(path.Clean("/"+rawRel), "/"))
+		if cleanRel == "" || cleanRel == "." {
+			cleanRel = "index.html"
+		}
+		absRoot, err := filepath.Abs(websiteDir)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		fullPath := filepath.Join(absRoot, cleanRel)
+		relCheck, err := filepath.Rel(absRoot, fullPath)
+		if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) || filepath.IsAbs(relCheck) {
+			writeErr(w, http.StatusBadRequest, "非法路径访问已被安全网关拦截")
+			return
+		}
+		info, err := os.Stat(fullPath)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if info.IsDir() {
+			fullPath = filepath.Join(fullPath, "index.html")
+			if idxInfo, idxErr := os.Stat(fullPath); idxErr != nil || idxInfo.IsDir() {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		if ext := strings.ToLower(filepath.Ext(fullPath)); ext == ".html" || ext == ".js" || ext == ".css" {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		http.ServeFile(w, r, fullPath)
+	})
+
+	if cfg.WebDir != "" {
+		fs := http.FileServer(http.Dir(cfg.WebDir))
+		mux.Handle("/", fs)
+	} else {
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = w.Write([]byte("Huahua Toolbox Core Engine Running (" + mode + ")"))
+		})
+	}
+
+	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, mux)))
+	return &AppComponents{
+		Handler:        guarded,
+		Auth:           authSvc,
+		Membership:     memberEngine,
+		Licensing:      licEng,
+		Payment:        paymentGw,
+		Collab:         collabHub,
+		Chat:           chatSvc,
+		Editing:        editSvc,
+		Studio:         studioSvc,
+		Assistant831:   a831Svc,
+		Creation:       createSvc,
+		Ecosystem:      ecoSvc,
+		OverseasRank:   overseasSvc,
+		DramaIntel:     dramaIntelSvc,
+		USPortal:       portalSvc,
+		SiteAdmin:      siteAdminSvc,
+		SkillHub:       skillSvc,
+		Entitlement:    entSvc,
+		RuntimeHub:     rtMgr,
+		YingceRegistry: yingceReg,
+		YingceChannels: yingceChannels,
+		YingceTasks:    yingceTasks,
+	}, nil
+}
+
+func resolveWebsiteDir(webDir string) string {
+	var candidates []string
+	if w := strings.TrimSpace(webDir); w != "" {
+		candidates = append(candidates, filepath.Join(filepath.Dir(w), "website"))
+	}
+	if exePath, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exePath)
+		candidates = append(candidates,
+			filepath.Join(exeDir, "website"),
+			filepath.Join(exeDir, "..", "..", "apps", "website"),
+		)
+	}
+	candidates = append(candidates,
+		filepath.Join(".", "apps", "website"),
+		filepath.Join("..", "..", "apps", "website"),
+		filepath.Join("..", "..", "..", "..", "apps", "website"),
+	)
+	for _, c := range candidates {
+		if info, err := os.Stat(filepath.Join(c, "index.html")); err == nil && !info.IsDir() {
+			return c
+		}
+	}
+	return ""
+}
+
+func resolveLocalInstallerPath() string {
+	if envPath := strings.TrimSpace(os.Getenv("HUAHUA_INSTALLER_PATH")); envPath != "" {
+		return envPath
+	}
+	candidates := []string{
+		filepath.Join(".", "build", "dist", "HuahuaToolbox-Setup-x64.exe"),
+		filepath.Join("..", "..", "build", "dist", "HuahuaToolbox-Setup-x64.exe"),
+		filepath.Join(".", "build", "dist", "HuahuaToolbox-Setup-6.0.0-x64.exe"),
+		filepath.Join("..", "..", "build", "dist", "HuahuaToolbox-Setup-6.0.0-x64.exe"),
+	}
+	if exePath, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exePath)
+		candidates = append(candidates,
+			filepath.Join(exeDir, "HuahuaToolbox-Setup-x64.exe"),
+			filepath.Join(exeDir, "downloads", "HuahuaToolbox-Setup-x64.exe"),
+			filepath.Join(exeDir, "..", "..", "build", "dist", "HuahuaToolbox-Setup-x64.exe"),
+			filepath.Join(exeDir, "HuahuaToolbox-Setup-6.0.0-x64.exe"),
+			filepath.Join(exeDir, "downloads", "HuahuaToolbox-Setup-6.0.0-x64.exe"),
+			filepath.Join(exeDir, "..", "..", "build", "dist", "HuahuaToolbox-Setup-6.0.0-x64.exe"),
+		)
+	}
+	for _, c := range candidates {
+		if info, err := os.Stat(c); err == nil && !info.IsDir() {
+			return c
+		}
+	}
+	return ""
+}
+
+func isPublicRoute(path string) bool {
+	switch path {
+	case "/api/v1/health", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/external-login",
+		"/api/v1/payment/qr",
+		// M25 read-only sanitized public catalog pricing & standalone-download policy (never opens /api/v1/admin/entitlement/*)
+		"/api/v1/entitlement/public-matrix",
+		// M13B siteadmin public/self-gated routes (download/latest enforces login & anti-bot internally; /api/v1/site-admin/* is strictly admin JWT gated!)
+		"/api/v1/site/public-info",
+		"/api/v1/site/antibot/challenge",
+		"/api/v1/site/antibot/verify",
+		"/api/v1/site/download/latest",
+		"/api/v1/site/download/tool",
+		// M11 usportal endpoints: public auth/QR/SMS/catalog/site-info routes remain open,
+		// while protected endpoints (/me, /pay/create, /pay/order*, /device/status, /admin/*)
+		// enforce strict Bearer/Cookie JWT & admin role checks directly inside usportal.
+		"/api/v1/portal/sms/send",
+		"/api/v1/portal/auth/register",
+		"/api/v1/portal/auth/login",
+		"/api/v1/portal/auth/sms-login",
+		"/api/v1/portal/auth/me",
+		// M32A Drama Intel public read-only endpoints (write/scheduler-run/config/import strictly require auth!)
+		"/api/v1/drama-intel/dashboard",
+		"/api/v1/drama-intel/charts",
+		"/api/v1/drama-intel/music",
+		"/api/v1/drama-intel/companies",
+		"/api/v1/drama-intel/scheduler/status",
+		"/api/v1/drama-intel/export",
+		"/api/v1/portal/auth/wechat/qr",
+		"/api/v1/portal/auth/wechat/poll",
+		"/api/v1/portal/auth/wechat/callback",
+		"/api/v1/portal/auth/wechat/mock-scan",
+		"/api/v1/portal/auth/wechat/bind-phone",
+		"/api/v1/portal/pay/catalog",
+		"/api/v1/portal/pay/create",
+		"/api/v1/portal/pay/order",
+		"/api/v1/portal/pay/orders",
+		"/api/v1/portal/device/status",
+		"/api/v1/portal/site-info",
+		"/api/v1/portal/admin/overview",
+		"/api/v1/portal/admin/site-config":
+		return true
+	}
+	if strings.HasPrefix(path, "/api/v1/payment/notify/") || strings.HasPrefix(path, "/api/v1/auth/avatar/") {
+		return true
+	}
+	if path == "/website" || strings.HasPrefix(path, "/website/") {
+		return true
+	}
+	// Static frontend assets remain accessible so browsers can render the login dialog
+	if !strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/ws/") {
+		return true
+	}
+	return false
+}
+
+func authGuardMiddleware(authSvc *auth.Service, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rawEscaped := strings.ToLower(r.URL.EscapedPath())
+		rawURI := strings.ToLower(r.RequestURI)
+		// Block path traversal attempts (literal "..", encoded "%2e", or backslashes) before ServeMux clean/redirect
+		hasTraversal := strings.Contains(r.URL.Path, "..") ||
+			strings.Contains(rawEscaped, "..") ||
+			strings.Contains(rawEscaped, "%2e") ||
+			strings.Contains(rawEscaped, "%5c") ||
+			strings.Contains(r.URL.Path, `\`) ||
+			(strings.Contains(rawURI, "/api/v1/chat/media/") && (strings.Contains(rawURI, "..") || strings.Contains(rawURI, "%2e") || strings.Contains(rawURI, `\`)))
+
+		if (isPublicRoute(r.URL.Path) || isS2SVerified(r)) && !hasTraversal {
+			next.ServeHTTP(w, r)
+			return
+		}
+		principal, err := authSvc.AuthenticateRequest(r)
+		if err != nil {
+			writeErr(w, http.StatusUnauthorized, err.Error())
+			return
+		}
+		if hasTraversal {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			writeErr(w, http.StatusBadRequest, "非法路径访问已被安全网关拦截")
+			return
+		}
+		ctx := context.WithValue(r.Context(), principalCtxKey, principal)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func currentPrincipal(r *http.Request) *auth.UserAccount {
+	if v, ok := r.Context().Value(principalCtxKey).(*auth.UserAccount); ok {
+		return v
+	}
+	return nil
+}
+
+func requireAdmin(w http.ResponseWriter, r *http.Request) bool {
+	p := currentPrincipal(r)
+	if p == nil {
+		writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
+		return false
+	}
+	if p.Role != auth.RoleAdmin {
+		writeErr(w, http.StatusForbidden, auth.ErrForbidden.Error())
+		return false
+	}
+	return true
+}
+
+func resolveUserID(r *http.Request, requestedUserID, mode string) string {
+	p := currentPrincipal(r)
+	if mode == "server" && p != nil {
+		if p.Role == auth.RoleAdmin && strings.TrimSpace(requestedUserID) != "" && requestedUserID != "local-admin" {
+			return strings.TrimSpace(requestedUserID)
+		}
+		return p.ID
+	}
+	if p != nil && strings.TrimSpace(requestedUserID) == "" {
+		return p.ID
+	}
+	return defaultStr(requestedUserID, "local-admin")
+}
+
+func resolvePublicOrigin(r *http.Request, configuredPublicURL string) string {
+	if strings.TrimSpace(configuredPublicURL) != "" {
+		return strings.TrimRight(strings.TrimSpace(configuredPublicURL), "/")
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	host := strings.TrimSpace(r.Header.Get("X-Forwarded-Host"))
+	if host == "" {
+		host = r.Host
+	}
+	if host == "" {
+		host = "127.0.0.1:8080"
+	}
+	return scheme + "://" + host
+}
+
+func isAllowedCORSOrigin(origin string, r *http.Request) bool {
+	trimmed := strings.TrimSpace(origin)
+	if trimmed == "" || strings.EqualFold(trimmed, "null") {
+		return false
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u == nil || u.Host == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	// 1. Same-origin with current request Host (or X-Forwarded-Host)
+	if r != nil {
+		if reqHost := strings.TrimSpace(r.Host); reqHost != "" && strings.EqualFold(u.Host, reqHost) {
+			return true
+		}
+		if fwdHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); fwdHost != "" && strings.EqualFold(u.Host, fwdHost) {
+			return true
+		}
+	}
+	// 2. Local loopback origins (127.0.0.1 / localhost / [::1]) for desktop WebView2 & local dev
+	hostname := strings.ToLower(u.Hostname())
+	if hostname == "127.0.0.1" || hostname == "localhost" || hostname == "::1" {
+		return true
+	}
+	// 3. Explicit operator allowlist via HUAHUA_ALLOWED_ORIGINS (comma-separated exact origins)
+	if rawAllow := strings.TrimSpace(os.Getenv("HUAHUA_ALLOWED_ORIGINS")); rawAllow != "" {
+		normOrigin := strings.TrimRight(strings.ToLower(trimmed), "/")
+		for _, item := range strings.Split(rawAllow, ",") {
+			cand := strings.TrimRight(strings.ToLower(strings.TrimSpace(item)), "/")
+			if cand != "" && cand != "*" && cand == normOrigin {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// P0-01: Strict CORS middleware — NEVER emits Access-Control-Allow-Origin: *.
+// Echoes exact Origin + Vary: Origin ONLY for same-origin, loopback, or HUAHUA_ALLOWED_ORIGINS whitelist.
+func corsMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := strings.TrimSpace(r.Header.Get("Origin"))
+		if origin != "" {
+			w.Header().Add("Vary", "Origin")
+			if isAllowedCORSOrigin(origin, r) {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Huahua-Machine-Id, X-Huahua-License-Code, X-Huahua-Idempotency-Key, X-Huahua-App-Id, X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Session-Token, X-Human-Pass-Token")
+				w.Header().Set("Access-Control-Expose-Headers", "X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Protection, X-Huahua-AntiCrack-Level, X-Huahua-DRM-Policy, X-Huahua-Package-SHA256, Content-Disposition")
+				if r.Method == http.MethodOptions {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+			} else if r.Method == http.MethodOptions {
+				writeErr(w, http.StatusForbidden, "不允许的跨站来源 Origin")
+				return
+			}
+		} else if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, code int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]any{"error": msg})
+}
+
+func writeYingceErr(w http.ResponseWriter, err error, task *yingce.GenerationTask) {
+	code := http.StatusBadRequest
+	switch {
+	case errors.Is(err, yingce.ErrChannelForbidden), errors.Is(err, yingce.ErrTaskForbidden):
+		code = http.StatusForbidden
+	case errors.Is(err, yingce.ErrChannelNotFound), errors.Is(err, yingce.ErrTaskNotFound):
+		code = http.StatusNotFound
+	case strings.Contains(err.Error(), "积分余额不足"):
+		code = http.StatusPaymentRequired
+	}
+	payload := map[string]any{
+		"error": err.Error(),
+	}
+	if task != nil {
+		payload["task"] = task
+	}
+	if diag := yingce.ExtractDiagnostic(err); diag != nil {
+		payload["diagnostic"] = diag
+	}
+	writeJSON(w, code, payload)
+}
+
+func writeCollabErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, collab.ErrRoomNotFound):
+		writeErr(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, collab.ErrNotRoomMember), errors.Is(err, collab.ErrPermissionDenied), errors.Is(err, collab.ErrEditorQuotaExceeded):
+		writeErr(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, collab.ErrNodeLocked):
+		writeErr(w, http.StatusConflict, err.Error())
+	default:
+		writeErr(w, http.StatusBadRequest, err.Error())
+	}
+}
+
+func chatActor(r *http.Request, mode, fallbackSenderID, fallbackDisplayName, fallbackBadge string) chat.Actor {
+	p := currentPrincipal(r)
+	if mode == "server" {
+		if p == nil {
+			return chat.Actor{}
+		}
+		return chat.Actor{
+			UserID:      p.ID,
+			Username:    p.Username,
+			DisplayName: p.DisplayName,
+			RoleBadge:   fallbackBadge,
+			IsAdmin:     p.Role == auth.RoleAdmin,
+		}
+	}
+	uid := defaultStr(fallbackSenderID, "local-admin")
+	uname := "local-admin"
+	disp := defaultStr(fallbackDisplayName, "本机创作者")
+	isAdmin := true
+	if p != nil {
+		if strings.TrimSpace(fallbackSenderID) == "" {
+			uid = p.ID
+		}
+		uname = p.Username
+		if strings.TrimSpace(fallbackDisplayName) == "" {
+			disp = p.DisplayName
+		}
+		isAdmin = p.Role == auth.RoleAdmin
+	}
+	return chat.Actor{
+		UserID:      uid,
+		Username:    uname,
+		DisplayName: disp,
+		RoleBadge:   fallbackBadge,
+		IsAdmin:     isAdmin,
+	}
+}
+
+func writeChatErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, chat.ErrRecallExpired):
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error":     err.Error(),
+			"errorCode": "RECALL_EXPIRED",
+			"code":      "RECALL_EXPIRED",
+		})
+	case errors.Is(err, chat.ErrDiceDirectForbidden):
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error":     err.Error(),
+			"errorCode": "DICE_GROUP_ONLY",
+		})
+	case errors.Is(err, chat.ErrDiceSpoofForbidden):
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":     err.Error(),
+			"errorCode": "DICE_SPOOF_BLOCKED",
+		})
+	case errors.Is(err, chat.ErrChannelForbidden),
+		errors.Is(err, chat.ErrGroupManageForbidden),
+		errors.Is(err, chat.ErrMentionAllForbidden),
+		errors.Is(err, chat.ErrDiceOverrideForbidden),
+		errors.Is(err, chat.ErrMediaForbidden),
+		errors.Is(err, chat.ErrRecallForbidden),
+		errors.Is(err, chat.ErrFriendRequestForbidden),
+		errors.Is(err, chat.ErrNotFriendForGroup):
+		writeErr(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, chat.ErrChannelNotFound),
+		errors.Is(err, chat.ErrMessageNotFound),
+		errors.Is(err, chat.ErrMediaNotFound),
+		errors.Is(err, chat.ErrStickerNotFound),
+		errors.Is(err, chat.ErrFriendRequestNotFound),
+		errors.Is(err, chat.ErrFriendNotFound):
+		writeErr(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, chat.ErrAlreadyFriends),
+		errors.Is(err, chat.ErrFriendRequestExists):
+		writeErr(w, http.StatusConflict, err.Error())
+	case errors.Is(err, chat.ErrMediaTooLarge),
+		errors.Is(err, chat.ErrStickerTooLarge):
+		writeErr(w, http.StatusRequestEntityTooLarge, err.Error())
+	default:
+		writeErr(w, http.StatusBadRequest, err.Error())
+	}
+}
+
+func defaultStr(v, fallback string) string {
+	if strings.TrimSpace(v) == "" {
+		return fallback
+	}
+	return strings.TrimSpace(v)
+}

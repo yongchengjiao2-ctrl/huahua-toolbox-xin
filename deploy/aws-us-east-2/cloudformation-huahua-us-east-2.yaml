@@ -1,0 +1,962 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  花花工具箱 6.0 · AWS us-east-2 (Ohio) 企业托管高可用一键建站模板：
+  独立 VPC（公有+私有子网）+ 最小权限安全组 + Amazon RDS PostgreSQL 16（私有隔离/加密/自动备份）+
+  Amazon S3 私有存储桶（OAC 保护）+ Amazon CloudFront 全球加速分发 Setup.exe +
+  EC2 应用服务器（SSM 免密钥登录 + 自动连接 RDS + 自动 HTTPS / HTTP3 QUIC）。
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: 1. 站点域名与管理员引导配置
+        Parameters:
+          - ProjectPrefix
+          - DomainName
+          - AcmeEmail
+          - AdminInitialUsername
+      - Label:
+          default: 2. 计算与数据库规格（默认低成本高可靠组合）
+        Parameters:
+          - InstanceType
+          - LatestUbuntuAmiId
+          - DBInstanceClass
+          - DBAllocatedStorage
+          - DBMultiAZ
+          - DBMasterUsername
+      - Label:
+          default: 3. 应用代码源与全球 CDN 加速（可选）
+        Parameters:
+          - RepoUrl
+          - RepoBranch
+          - ServerImage
+          - CloudFrontPriceClass
+      - Label:
+          default: 4. 运维登录安全（留空默认启用 SSM Session Manager 免密钥登录）
+        Parameters:
+          - KeyPairName
+          - SSHAllowedCidr
+    ParameterLabels:
+      ProjectPrefix:
+        default: 资源命名前缀（小写字母/数字/连字符）
+      DomainName:
+        default: 官网域名（可选，留空先用弹性公网 IP HTTP 立即测试）
+      AcmeEmail:
+        default: Let's Encrypt 证书通知邮箱（绑定域名时填写）
+      AdminInitialUsername:
+        default: 初始超级管理员用户名（密码在云端强随机生成）
+      InstanceType:
+        default: EC2 应用实例规格（默认 t3.small）
+      LatestUbuntuAmiId:
+        default: Ubuntu 24.04 官方 AMI（SSM 自动追踪最新版）
+      DBInstanceClass:
+        default: Amazon RDS PostgreSQL 16 实例规格（默认 db.t4g.micro）
+      DBAllocatedStorage:
+        default: RDS 加密存储容量 (GB)
+      DBMultiAZ:
+        default: 开启 RDS 多可用区高可用（生产推荐 true，测试选 false 省一半成本）
+      DBMasterUsername:
+        default: RDS PostgreSQL 主用户名（密码由 Secrets Manager 自动随机生成）
+      RepoUrl:
+        default: Git 源码仓库地址（可选，填写后自动克隆并全栈启动）
+      RepoBranch:
+        default: Git 分支名称
+      ServerImage:
+        default: 预构建 huahua-server 容器镜像（可选，填了免本机编译）
+      CloudFrontPriceClass:
+        default: CloudFront 边缘节点覆盖范围
+      KeyPairName:
+        default: EC2 SSH 密钥对名称（可选，留空自动使用 AWS SSM 免密登录）
+      SSHAllowedCidr:
+        default: 允许 SSH 22 端口的来源 IP 段（可选，留空完全关闭 22 端口）
+
+Parameters:
+  ProjectPrefix:
+    Type: String
+    Default: huahua
+    AllowedPattern: '^[a-z][a-z0-9-]{1,18}$'
+    ConstraintDescription: 必须为 2~19 位小写字母开头、仅含小写字母/数字/连字符的字符串。
+  DomainName:
+    Type: String
+    Default: ''
+    Description: 可选。填写后 Caddy 自动签发 Let's Encrypt HTTPS 证书；留空则通过固定公网 IP 走 HTTP 立即测试。
+  AcmeEmail:
+    Type: String
+    Default: ''
+    Description: 可选。用于 Let's Encrypt 证书续期与告警通知。
+  AdminInitialUsername:
+    Type: String
+    Default: admin
+    AllowedPattern: '^[a-zA-Z0-9_.-]{2,32}$'
+    ConstraintDescription: 管理员用户名长度 2~32 位，仅支持字母、数字、下划线、点、连字符。
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues:
+      - t3.micro
+      - t3.small
+      - t3.medium
+      - t3a.small
+      - t3a.medium
+    Description: EC2 应用节点规格（推荐 t3.small 2vCPU/2GB 兼顾成本与性能）。
+  LatestUbuntuAmiId:
+    Type: 'AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>'
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+    Description: 自动获取当前区域官方最新 Ubuntu 24.04 LTS AMI。
+  DBInstanceClass:
+    Type: String
+    Default: db.t4g.micro
+    AllowedValues:
+      - db.t4g.micro
+      - db.t4g.small
+      - db.t4g.medium
+      - db.t3.micro
+      - db.t3.small
+    Description: Amazon RDS PostgreSQL 16 实例规格（db.t4g.micro 性价比最高）。
+  DBAllocatedStorage:
+    Type: Number
+    Default: 20
+    MinValue: 20
+    MaxValue: 500
+    Description: RDS gp3 加密磁盘初始容量（GB）。
+  DBMultiAZ:
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'false'
+      - 'true'
+    Description: 是否开启跨可用区热备（true = 生产高可用，false = 单 AZ 低成本）。
+  DBMasterUsername:
+    Type: String
+    Default: huahuaadmin
+    AllowedPattern: '^[a-zA-Z][a-zA-Z0-9_]{3,31}$'
+    ConstraintDescription: PostgreSQL 主用户名需以字母开头（避免使用 admin/postgres 等保留字）。
+  RepoUrl:
+    Type: String
+    Default: ''
+    Description: 可选。项目 Git 仓库 URL；填写后实例首次启动自动构建上线并初始化 RDS 融合表。
+  RepoBranch:
+    Type: String
+    Default: main
+  ServerImage:
+    Type: String
+    Default: ''
+    Description: 可选。预构建 Docker 镜像地址（如 ECR/GHCR），优先级低于 RepoUrl。
+  CloudFrontPriceClass:
+    Type: String
+    Default: PriceClass_200
+    AllowedValues:
+      - PriceClass_100
+      - PriceClass_200
+      - PriceClass_All
+    Description: PriceClass_200 覆盖北美+欧洲+亚太节点，加速中国大陆与全球下载 Setup.exe。
+  KeyPairName:
+    Type: String
+    Default: ''
+    Description: 可选。留空不绑定 SSH 密钥，推荐直接使用 AWS Systems Manager Session Manager 登录！
+  SSHAllowedCidr:
+    Type: String
+    Default: ''
+    Description: 可选。例如 1.2.3.4/32；留空则完全不放行 22 端口（零公网 SSH 暴露面）。
+
+Conditions:
+  HasDomain: !Not [!Equals [!Ref DomainName, '']]
+  HasAcmeEmail: !Not [!Equals [!Ref AcmeEmail, '']]
+  HasKeyPair: !Not [!Equals [!Ref KeyPairName, '']]
+  HasSSHCidr: !Not [!Equals [!Ref SSHAllowedCidr, '']]
+  EnableMultiAZ: !Equals [!Ref DBMultiAZ, 'true']
+
+Resources:
+  # ===========================================================================
+  # 1. 独立 VPC 网络与公/私有子网隔离架构
+  # ===========================================================================
+  HuahuaVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.60.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-vpc'
+        - Key: Project
+          Value: HuahuaToolbox6
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-igw'
+
+  VPCGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref HuahuaVPC
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref HuahuaVPC
+      CidrBlock: 10.60.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-public-subnet-a'
+
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref HuahuaVPC
+      CidrBlock: 10.60.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-public-subnet-b'
+
+  PrivateDBSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref HuahuaVPC
+      CidrBlock: 10.60.11.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-private-db-subnet-a'
+
+  PrivateDBSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref HuahuaVPC
+      CidrBlock: 10.60.12.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-private-db-subnet-b'
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref HuahuaVPC
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-public-rt'
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: VPCGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetARouteAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetA
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnetBRouteAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetB
+      RouteTableId: !Ref PublicRouteTable
+
+  PrivateDBRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref HuahuaVPC
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-private-db-rt'
+
+  PrivateDBSubnetARouteAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateDBSubnetA
+      RouteTableId: !Ref PrivateDBRouteTable
+
+  PrivateDBSubnetBRouteAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateDBSubnetB
+      RouteTableId: !Ref PrivateDBRouteTable
+
+  # ===========================================================================
+  # 2. 最小权限安全组（EC2 仅放行 80/443；RDS 仅放行来自 EC2 安全组的 5432）
+  # ===========================================================================
+  EC2SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP/HTTPS/HTTP3-QUIC traffic to Huahua Toolbox application node
+      VpcId: !Ref HuahuaVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: HTTP (ACME challenge and IP quick test)
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: HTTPS TLS (HTTP/1.1 and HTTP/2)
+        - IpProtocol: udp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: HTTP/3 QUIC acceleration
+      SecurityGroupEgress:
+        - IpProtocol: '-1'
+          CidrIp: 0.0.0.0/0
+          Description: Outbound internet and AWS API access
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-ec2-sg'
+
+  EC2SSHIngressRule:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: HasSSHCidr
+    Properties:
+      GroupId: !Ref EC2SecurityGroup
+      IpProtocol: tcp
+      FromPort: 22
+      ToPort: 22
+      CidrIp: !Ref SSHAllowedCidr
+      Description: Optional restricted SSH access
+
+  RDSSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Strictly allow PostgreSQL 5432 ONLY from Huahua EC2 security group
+      VpcId: !Ref HuahuaVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref EC2SecurityGroup
+          Description: PostgreSQL access from EC2 app node only
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-rds-sg'
+
+  # ===========================================================================
+  # 3. AWS Secrets Manager 自动随机生成 RDS 主密码（零硬编码密钥）
+  # ===========================================================================
+  DBMasterSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '${ProjectPrefix}/${AWS::StackName}/rds-master-credentials'
+      Description: Auto-generated PostgreSQL 16 master credentials for Huahua Toolbox 6.0
+      GenerateSecretString:
+        SecretStringTemplate: !Sub '{"username":"${DBMasterUsername}"}'
+        GenerateStringKey: password
+        PasswordLength: 28
+        ExcludePunctuation: true
+      Tags:
+        - Key: Project
+          Value: HuahuaToolbox6
+
+  # ===========================================================================
+  # 4. Amazon RDS PostgreSQL 16（私有子网 + 存储加密 + 强制 SSL + 自动备份）
+  # ===========================================================================
+  DBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private isolated subnets for Huahua RDS PostgreSQL 16
+      SubnetIds:
+        - !Ref PrivateDBSubnetA
+        - !Ref PrivateDBSubnetB
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-db-subnet-group'
+
+  DBParameterGroup:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: Hardened PostgreSQL 16 parameter group with TLS enforced
+      Family: postgres16
+      Parameters:
+        rds.force_ssl: '1'
+
+  HuahuaRDS:
+    Type: AWS::RDS::DBInstance
+    DependsOn: DBMasterSecret
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: !Sub '${ProjectPrefix}-pg16-${AWS::AccountId}'
+      Engine: postgres
+      EngineVersion: '16'
+      DBInstanceClass: !Ref DBInstanceClass
+      AllocatedStorage: !Ref DBAllocatedStorage
+      StorageType: gp3
+      StorageEncrypted: true
+      MultiAZ: !If [EnableMultiAZ, true, false]
+      PubliclyAccessible: false
+      DBName: huahua_toolbox
+      MasterUsername: !Ref DBMasterUsername
+      MasterUserPassword: !Sub '{{resolve:secretsmanager:${DBMasterSecret}:SecretString:password}}'
+      VPCSecurityGroups:
+        - !Ref RDSSecurityGroup
+      DBSubnetGroupName: !Ref DBSubnetGroup
+      DBParameterGroupName: !Ref DBParameterGroup
+      BackupRetentionPeriod: 7
+      AutoMinorVersionUpgrade: true
+      DeletionProtection: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-rds-postgres16'
+        - Key: Project
+          Value: HuahuaToolbox6
+
+  # ===========================================================================
+  # 5. Amazon S3 私有安装包存储桶（OAC 保护）+ CloudFront 全球加速分发
+  # ===========================================================================
+  ReleasesBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub '${ProjectPrefix}-releases-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      VersioningConfiguration:
+        Status: Enabled
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders:
+              - '*'
+            AllowedMethods:
+              - GET
+              - HEAD
+            AllowedOrigins:
+              - '*'
+            ExposedHeaders:
+              - ETag
+              - Content-Length
+              - x-amz-meta-sha256
+            MaxAge: 3600
+      Tags:
+        - Key: Project
+          Value: HuahuaToolbox6
+
+  ReleasesCloudFrontOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${AWS::StackName}-releases-oac'
+        Description: OAC protecting private S3 releases bucket for HuahuaToolbox installers
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  ReleasesCloudFrontDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: !Sub 'Huahua Toolbox 6.0 Global Installer CDN (${AWS::Region})'
+        Enabled: true
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: !Ref CloudFrontPriceClass
+        Origins:
+          - Id: S3ReleasesOrigin
+            DomainName: !GetAtt ReleasesBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt ReleasesCloudFrontOAC.Id
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: S3ReleasesOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          CachedMethods:
+            - GET
+            - HEAD
+          Compress: false
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+      Tags:
+        - Key: Project
+          Value: HuahuaToolbox6
+
+  ReleasesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ReleasesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontOACReadReleasesOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub 'arn:${AWS::Partition}:s3:::${ReleasesBucket}/releases/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ReleasesCloudFrontDistribution}'
+          - Sid: EnforceTLSOnly
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:s3:::${ReleasesBucket}'
+              - !Sub 'arn:${AWS::Partition}:s3:::${ReleasesBucket}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  # ===========================================================================
+  # 6. EC2 最小权限 IAM 角色（支持 SSM 免密登录 + S3 读写 + 读取本栈 RDS Secret）
+  # ===========================================================================
+  EC2InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+      Policies:
+        - PolicyName: HuahuaMinimalAppPermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadWriteReleasesBucketOnly
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ReleasesBucket}'
+                  - !Sub 'arn:${AWS::Partition}:s3:::${ReleasesBucket}/*'
+              - Sid: ReadStackDBSecretOnly
+                Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource: !Ref DBMasterSecret
+              - Sid: InvalidateInstallerCDNOnly
+                Effect: Allow
+                Action:
+                  - cloudfront:CreateInvalidation
+                Resource: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ReleasesCloudFrontDistribution}'
+      Tags:
+        - Key: Project
+          Value: HuahuaToolbox6
+
+  EC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref EC2InstanceRole
+
+  # ===========================================================================
+  # 7. EC2 应用节点 + 弹性公网 IP（自动配置 BBR / Docker / RDS DSN / Caddy）
+  # ===========================================================================
+  HuahuaAppInstance:
+    Type: AWS::EC2::Instance
+    DependsOn:
+      - HuahuaRDS
+      - ReleasesCloudFrontDistribution
+    Properties:
+      ImageId: !Ref LatestUbuntuAmiId
+      InstanceType: !Ref InstanceType
+      SubnetId: !Ref PublicSubnetA
+      SecurityGroupIds:
+        - !Ref EC2SecurityGroup
+      IamInstanceProfile: !Ref EC2InstanceProfile
+      KeyName: !If [HasKeyPair, !Ref KeyPairName, !Ref 'AWS::NoValue']
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 2
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: 30
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      UserData:
+        Fn::Base64:
+          Fn::Sub:
+            - |
+              #!/usr/bin/env bash
+              set -euo pipefail
+              exec > >(tee -a /var/log/huahua-bootstrap.log) 2>&1
+              export DEBIAN_FRONTEND=noninteractive
+
+              echo "[HUAHUA-EC2] $(date -Is) 开始初始化 AWS ${AWS::Region} 生产节点..."
+
+              # 1. 开启 2GB Swap + TCP BBR
+              if [[ ! -f /swapfile ]]; then
+                fallocate -l 2G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+                chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+                grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+              fi
+              cat >/etc/sysctl.d/99-huahua-bbr.conf <<'SYSCTL_EOF'
+              net.core.default_qdisc = fq
+              net.ipv4.tcp_congestion_control = bbr
+              net.core.rmem_max = 16777216
+              net.core.wmem_max = 16777216
+              vm.swappiness = 15
+              SYSCTL_EOF
+              sysctl --system >/dev/null 2>&1 || true
+
+              # 2. 安装 Docker, Compose, AWS CLI v2, PostgreSQL Client
+              apt-get update -y -qq
+              apt-get install -y -qq ca-certificates curl gnupg git jq openssl unzip postgresql-client
+              if ! command -v aws >/dev/null 2>&1; then
+                curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+                unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install >/dev/null
+                rm -rf /tmp/aws /tmp/awscliv2.zip
+              fi
+              if ! command -v docker >/dev/null 2>&1; then
+                curl -fsSL https://get.docker.com | sh
+              fi
+              systemctl enable --now docker
+              docker compose version >/dev/null 2>&1 || apt-get install -y -qq docker-compose-plugin
+
+              # 3. 从 Secrets Manager 安全读取 RDS 主密码（绝不硬编码）
+              APP_ROOT="/opt/huahua"
+              DEPLOY_DIR="${!APP_ROOT}/deploy/aws-us-east-2"
+              mkdir -p "${!DEPLOY_DIR}" "${!APP_ROOT}/landing"
+              chmod 700 "${!APP_ROOT}"
+
+              RDS_SECRET_JSON="$(aws secretsmanager get-secret-value --region "${AWS::Region}" --secret-id "${DBMasterSecret}" --query SecretString --output text)"
+              RDS_USER="$(printf '%s' "${!RDS_SECRET_JSON}" | jq -r '.username')"
+              RDS_PASS="$(printf '%s' "${!RDS_SECRET_JSON}" | jq -r '.password')"
+              RDS_DSN="postgres://${!RDS_USER}:${!RDS_PASS}@${RDSEndpoint}:${RDSPort}/huahua_toolbox?sslmode=require"
+
+              PUBLIC_IP="$(curl -fsS --max-time 5 https://checkip.amazonaws.com 2>/dev/null | tr -d '[:space:]' || true)"
+              CFG_DOMAIN="${DomainName}"
+              if [[ -n "${!CFG_DOMAIN}" ]]; then
+                CADDY_DOMAIN="${!CFG_DOMAIN}"
+                PUBLIC_URL="https://${!CFG_DOMAIN}"
+              else
+                CADDY_DOMAIN=":80"
+                PUBLIC_URL="http://${!PUBLIC_IP:-localhost}"
+              fi
+
+              ENV_FILE="${!DEPLOY_DIR}/.env.aws"
+              CRED_FILE="/root/.huahua-bootstrap-credentials.txt"
+              if [[ ! -f "${!ENV_FILE}" ]]; then
+                ADMIN_PASS="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 20)"
+                MASTER_KEY="$(openssl rand -hex 32)"
+                JWT_SECRET="$(openssl rand -hex 32)"
+                S2S_SECRET="$(openssl rand -hex 32)"
+                LEASE_SECRET="$(openssl rand -hex 32)"
+
+                cat >"${!ENV_FILE}" <<ENV_EOF
+              AWS_REGION=${AWS::Region}
+              HUAHUA_REGION_TAG=AWS ${AWS::Region} (RDS+CloudFront)
+              TZ=Asia/Shanghai
+              HUAHUA_DOMAIN=${!CADDY_DOMAIN}
+              ACME_EMAIL=${EffectiveAcmeEmail}
+              HUAHUA_PUBLIC_URL=${!PUBLIC_URL}
+              HUAHUA_SERVER_IMAGE=${ServerImage}
+
+              HUAHUA_DB_DRIVER=postgres
+              HUAHUA_DB_DSN=${!RDS_DSN}
+
+              HUAHUA_ADMIN_BOOTSTRAP_USER=${AdminInitialUsername}
+              HUAHUA_ADMIN_USER=${AdminInitialUsername}
+              HUAHUA_ADMIN_PASSWORD=${!ADMIN_PASS}
+              HUAHUA_MASTER_KEY=${!MASTER_KEY}
+              HUAHUA_JWT_SECRET=${!JWT_SECRET}
+              HUAHUA_LEASE_SECRET=${!LEASE_SECRET}
+
+              HUAHUA_S2S_APP_ID=huahua-aws-${AWS::Region}
+              HUAHUA_S2S_APP_SECRET=${!S2S_SECRET}
+              HUAHUA_DEFAULT_MACHINE_FREE_USES=3
+
+              HUAHUA_AWS_S3_BUCKET=${ReleasesBucket}
+              HUAHUA_AWS_CLOUDFRONT_DOMAIN=${CFDomain}
+              HUAHUA_SITE_DOWNLOAD_URL=https://${CFDomain}/releases/HuahuaToolbox-Setup-6.0.0-x64.exe
+              HUAHUA_SITE_REQUIRE_LOGIN_FOR_DOWNLOAD=true
+
+              HUAHUA_ANTIBOT_ENABLED=true
+              HUAHUA_ANTIBOT_PROVIDER=builtin_pow
+              HUAHUA_ANTIBOT_SCENES=register,login,sms
+              HUAHUA_PAYMENT_DEFAULT_DEST=dest_default_primary
+
+              HUAHUA_WECHAT_DEV_MOCK=false
+              HUAHUA_SMS_PROVIDER=local
+              HUAHUA_SMS_DEV_ECHO=false
+              ENV_EOF
+                chmod 600 "${!ENV_FILE}"
+
+                cat >"${!CRED_FILE}" <<CRED_EOF
+              ====================================================================
+              花花工具箱 6.0 · AWS CloudFormation 节点一次性管理员引导凭据
+              ====================================================================
+              管理员用户名 : ${AdminInitialUsername}
+              一次性密码   : ${!ADMIN_PASS}
+              后台管理地址 : ${!PUBLIC_URL}/portal/admin
+              RDS 内网节点 : ${RDSEndpoint}:${RDSPort} (强制 TLS)
+              CDN 下载域名 : https://${CFDomain}/releases/HuahuaToolbox-Setup-6.0.0-x64.exe
+              安全销毁命令 : sudo shred -u ${!CRED_FILE} 2>/dev/null || sudo rm -f ${!CRED_FILE}
+              ====================================================================
+              CRED_EOF
+                chmod 600 "${!CRED_FILE}"
+              fi
+
+              # 4. 生成纯外置 RDS 模式的一键部署/升级脚本
+              cat >"${!APP_ROOT}/deploy-app-rds.sh" <<'DEPLOY_EOF'
+              #!/usr/bin/env bash
+              set -euo pipefail
+              TARGET="${!1:-/opt/huahua/repo}"
+              ENV_SRC="/opt/huahua/deploy/aws-us-east-2/.env.aws"
+              if [[ "${!TARGET}" == http://* || "${!TARGET}" == https://* || "${!TARGET}" == git@* ]]; then
+                rm -rf /opt/huahua/repo
+                git clone --depth 1 "${!TARGET}" /opt/huahua/repo
+                TARGET="/opt/huahua/repo"
+              fi
+              [[ -f "${!TARGET}/deploy/aws-us-east-2/docker-compose.aws.yml" ]] || { echo "未找到 docker-compose.aws.yml"; exit 1; }
+              set -a; source "${!ENV_SRC}"; set +a
+              psql "${!HUAHUA_DB_DSN}" -v ON_ERROR_STOP=1 -f "${!TARGET}/deploy/us-server/migrations/001_init_postgres.sql"
+              psql "${!HUAHUA_DB_DSN}" -v ON_ERROR_STOP=1 -f "${!TARGET}/deploy/aws-us-east-2/migrations/002_fusion_postgres.sql"
+              cd /opt/huahua/deploy/aws-us-east-2
+              docker compose -f docker-compose.standby.yml down 2>/dev/null || true
+              cp "${!ENV_SRC}" "${!TARGET}/deploy/aws-us-east-2/.env.aws"
+              chmod 600 "${!TARGET}/deploy/aws-us-east-2/.env.aws"
+              cd "${!TARGET}/deploy/aws-us-east-2"
+              docker compose --env-file .env.aws -f docker-compose.aws.yml up -d --build
+              echo "[OK] RDS PostgreSQL 16 (17张表) + huahua-server + Caddy 已上线！"
+              DEPLOY_EOF
+              chmod +x "${!APP_ROOT}/deploy-app-rds.sh"
+
+              # 5. 根据是否提供 RepoUrl / ServerImage 启动全栈或就绪引导页
+              CFG_REPO="${RepoUrl}"
+              CFG_IMAGE="${ServerImage}"
+              if [[ -n "${!CFG_REPO}" ]]; then
+                git clone --depth 1 --branch "${RepoBranch}" "${!CFG_REPO}" "${!APP_ROOT}/repo"
+                "${!APP_ROOT}/deploy-app-rds.sh" "${!APP_ROOT}/repo"
+              elif [[ -n "${!CFG_IMAGE}" ]]; then
+                cat >"${!DEPLOY_DIR}/Caddyfile.aws" <<'CADDY_IMG_EOF'
+              {
+              	email {$ACME_EMAIL:ops@example.com}
+              	servers {
+              		protocols h1 h2 h3
+              	}
+              }
+              {$HUAHUA_DOMAIN::80} {
+              	encode zstd gzip
+              	@https {
+              		protocol https
+              	}
+              	header @https {
+              		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+              	}
+              	@ws {
+              		path /ws/*
+              	}
+              	handle @ws {
+              		reverse_proxy huahua-server:8080 {
+              			header_up X-Real-IP {remote_host}
+              			header_up X-Forwarded-Proto {scheme}
+              			header_up X-Forwarded-Host {host}
+              			flush_interval -1
+              		}
+              	}
+              	handle {
+              		reverse_proxy huahua-server:8080 {
+              			header_up X-Real-IP {remote_host}
+              			header_up X-Forwarded-Proto {scheme}
+              			header_up X-Forwarded-Host {host}
+              		}
+              	}
+              }
+              CADDY_IMG_EOF
+                cat >"${!DEPLOY_DIR}/docker-compose.rds-image.yml" <<'COMPOSE_IMG_EOF'
+              name: huahua-toolbox-aws-rds
+              services:
+                huahua-server:
+                  image: "${!HUAHUA_SERVER_IMAGE}"
+                  container_name: huahua-aws-core-server
+                  restart: unless-stopped
+                  env_file: [.env.aws]
+                  environment:
+                    HUAHUA_MODE: "server"
+                    HUAHUA_ADDR: "0.0.0.0:8080"
+                    HUAHUA_DATA_DIR: "/data"
+                  volumes:
+                    - huahua_aws_data:/data
+                  expose: ["8080"]
+                  healthcheck:
+                    test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/v1/health"]
+                    interval: 15s
+                    timeout: 5s
+                    retries: 4
+                  networks: [huahua_aws_net]
+                caddy:
+                  image: caddy:2-alpine
+                  container_name: huahua-aws-caddy
+                  restart: unless-stopped
+                  depends_on:
+                    huahua-server:
+                      condition: service_healthy
+                  env_file: [.env.aws]
+                  ports: ["80:80", "443:443/tcp", "443:443/udp"]
+                  volumes:
+                    - ./Caddyfile.aws:/etc/caddy/Caddyfile:ro
+                    - huahua_aws_caddy_data:/data
+                    - huahua_aws_caddy_config:/config
+                  networks: [huahua_aws_net]
+              volumes:
+                huahua_aws_data: {}
+                huahua_aws_caddy_data: {}
+                huahua_aws_caddy_config: {}
+              networks:
+                huahua_aws_net: {}
+              COMPOSE_IMG_EOF
+                cd "${!DEPLOY_DIR}"
+                docker compose --env-file .env.aws -f docker-compose.rds-image.yml up -d
+              else
+                cat >"${!APP_ROOT}/landing/index.html" <<'HTML_EOF'
+              <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>花花工具箱 6.0 · AWS RDS+CloudFront 节点已就绪</title>
+              <style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;max-width:780px;margin:60px auto;padding:24px;line-height:1.7}code{background:#1e293b;padding:2px 6px;border-radius:4px;color:#38bdf8}.box{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:20px;margin-top:16px}</style></head>
+              <body><h1>花花工具箱 6.0 · AWS 企业托管生产架构已就绪</h1>
+              <p>独立 VPC、Amazon RDS PostgreSQL 16 (私有子网加密)、S3 OAC + CloudFront CDN 及 EC2 节点已全部编排完成。</p>
+              <div class="box"><p>请通过 AWS SSM Session Manager 登录本机执行：<code>sudo /opt/huahua/deploy-app-rds.sh &lt;Git仓库URL或代码目录&gt;</code></p>
+              <p>查看一次性管理员初始密码：<code>sudo cat /root/.huahua-bootstrap-credentials.txt</code></p></div></body></html>
+              HTML_EOF
+                cat >"${!DEPLOY_DIR}/Caddyfile.standby" <<'CADDY_EOF'
+              {
+              	email {$ACME_EMAIL:ops@example.com}
+              	servers {
+              		protocols h1 h2 h3
+              	}
+              }
+              {$HUAHUA_DOMAIN::80} {
+              	root * /srv/landing
+              	file_server
+              }
+              CADDY_EOF
+                cat >"${!DEPLOY_DIR}/docker-compose.standby.yml" <<'COMPOSE_EOF'
+              name: huahua-toolbox-aws-rds
+              services:
+                caddy:
+                  image: caddy:2-alpine
+                  container_name: huahua-aws-caddy
+                  restart: unless-stopped
+                  env_file: [.env.aws]
+                  ports: ["80:80", "443:443/tcp", "443:443/udp"]
+                  volumes:
+                    - ./Caddyfile.standby:/etc/caddy/Caddyfile:ro
+                    - /opt/huahua/landing:/srv/landing:ro
+                    - huahua_aws_caddy_data:/data
+                    - huahua_aws_caddy_config:/config
+              volumes:
+                huahua_aws_caddy_data: {}
+                huahua_aws_caddy_config: {}
+              COMPOSE_EOF
+                cd "${!DEPLOY_DIR}"
+                docker compose --env-file .env.aws -f docker-compose.standby.yml up -d
+              fi
+              echo "[HUAHUA-EC2] $(date -Is) 初始化全部完成！"
+            - RDSEndpoint: !GetAtt HuahuaRDS.Endpoint.Address
+              RDSPort: !GetAtt HuahuaRDS.Endpoint.Port
+              CFDomain: !GetAtt ReleasesCloudFrontDistribution.DomainName
+              EffectiveAcmeEmail: !If [HasAcmeEmail, !Ref AcmeEmail, 'ops@example.com']
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-app-ec2'
+        - Key: Project
+          Value: HuahuaToolbox6
+
+  HuahuaEIP:
+    Type: AWS::EC2::EIP
+    DependsOn: VPCGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub '${ProjectPrefix}-app-eip'
+
+  HuahuaEIPAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt HuahuaEIP.AllocationId
+      InstanceId: !Ref HuahuaAppInstance
+
+Outputs:
+  WebsiteUrl:
+    Description: 官网首页入口 URL（有域名自动 HTTPS，无域名走固定公网 IP HTTP）
+    Value: !If
+      - HasDomain
+      - !Sub 'https://${DomainName}/'
+      - !Sub 'http://${HuahuaEIP}/'
+  PortalUrl:
+    Description: 官网注册登录与客户端下载门户 URL
+    Value: !If
+      - HasDomain
+      - !Sub 'https://${DomainName}/portal'
+      - !Sub 'http://${HuahuaEIP}/portal'
+  AdminConsoleUrl:
+    Description: 管理员后台入口 URL（登录审计 / 一机一码 / 支付去向 / 机器人风控）
+    Value: !If
+      - HasDomain
+      - !Sub 'https://${DomainName}/portal/admin'
+      - !Sub 'http://${HuahuaEIP}/portal/admin'
+  HealthCheckUrl:
+    Description: 核心引擎健康检查 URL
+    Value: !If
+      - HasDomain
+      - !Sub 'https://${DomainName}/api/v1/health'
+      - !Sub 'http://${HuahuaEIP}/api/v1/health'
+  ElasticIP:
+    Description: EC2 固定公网弹性 IP（绑定域名请将 A 记录指向此 IP）
+    Value: !Ref HuahuaEIP
+  EC2InstanceId:
+    Description: EC2 应用实例 ID
+    Value: !Ref HuahuaAppInstance
+  CloudFrontInstallerDomain:
+    Description: CloudFront 全球加速安装包分发域名
+    Value: !GetAtt ReleasesCloudFrontDistribution.DomainName
+  InstallerDownloadUrl:
+    Description: HuahuaToolbox-Setup-6.0.0-x64.exe 全球加速 HTTPS 下载地址
+    Value: !Sub 'https://${ReleasesCloudFrontDistribution.DomainName}/releases/HuahuaToolbox-Setup-6.0.0-x64.exe'
+  RDSEndpoint:
+    Description: Amazon RDS PostgreSQL 16 内网终端节点（仅 VPC 内 EC2 可连，绝不暴露公网）
+    Value: !GetAtt HuahuaRDS.Endpoint.Address
+  RDSPort:
+    Description: Amazon RDS PostgreSQL 端口
+    Value: !GetAtt HuahuaRDS.Endpoint.Port
+  ReleasesBucketName:
+    Description: 私有 S3 安装包存储桶名称（受 OAC 保护，仅通过 CloudFront 提供高速下载）
+    Value: !Ref ReleasesBucket
+  UploadInstallerCommand:
+    Description: 上传安装包到私有 S3 桶并自动走 CloudFront 分发的 AWS CLI 命令
+    Value: !Sub >-
+      aws s3 cp HuahuaToolbox-Setup-6.0.0-x64.exe
+      s3://${ReleasesBucket}/releases/HuahuaToolbox-Setup-6.0.0-x64.exe
+      --region ${AWS::Region} --content-type application/octet-stream
+      --cache-control "public, max-age=86400"
+  SSMSessionCommand:
+    Description: 免 SSH 密钥安全登录 EC2 应用节点的 AWS SSM 命令
+    Value: !Sub 'aws ssm start-session --region ${AWS::Region} --target ${HuahuaAppInstance}'

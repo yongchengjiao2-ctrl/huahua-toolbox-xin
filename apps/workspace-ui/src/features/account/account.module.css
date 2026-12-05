@@ -1,0 +1,292 @@
+/* 账户全局对话框（登录 / 设备授权 / 收银台）—— 只使用设计令牌变量 */
+
+/* ---------------------------------------------------------------- 通用 */
+.stack { display: flex; flex-direction: column; gap: var(--sp-4); }
+.stackSm { display: flex; flex-direction: column; gap: var(--sp-3); }
+.sectionLabel {
+  font-size: var(--fs-11);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  text-transform: uppercase;
+}
+
+/* ---------------------------------------------------------------- 模式选择卡片 */
+.modeGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+@media (max-width: 560px) { .modeGrid { grid-template-columns: 1fr; } }
+
+.modeCard {
+  position: relative;
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+  text-align: left;
+  padding: 14px 14px 14px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+  font: inherit;
+}
+.modeCard:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+.modeCardActive,
+.modeCardActive:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.modeIcon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-sm);
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.modeCardActive .modeIcon { background: var(--accent); color: var(--on-accent); }
+.modeIcon svg { width: 18px; height: 18px; }
+.modeTitle { font-weight: 600; font-size: var(--fs-14); display: flex; align-items: center; gap: 6px; }
+.modeDesc { color: var(--text-2); font-size: var(--fs-12); margin-top: 2px; line-height: 1.45; }
+.modeCheck {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  color: var(--accent-text);
+}
+.modeCheck svg { width: 16px; height: 16px; }
+
+/* ---------------------------------------------------------------- 已登录用户 */
+.userCard {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+/* ---------------------------------------------------------------- 二维码 */
+.qrWrap { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; }
+.qrBox {
+  width: 212px;
+  height: 212px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  /* 二维码必须在浅色底上才能被手机识别，深色外观下同样保持浅底 */
+  background: white;
+  display: grid;
+  place-items: center;
+  box-shadow: var(--shadow-1);
+}
+.qrBox img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.qrEmpty {
+  width: 212px;
+  height: 212px;
+  border-radius: var(--r-md);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  padding: 16px;
+  font-size: var(--fs-12);
+}
+.qrEmpty svg { width: 28px; height: 28px; }
+
+/* ---------------------------------------------------------------- 门户入口 */
+.portalBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+
+/* ---------------------------------------------------------------- 设备授权卡片 */
+.licHead { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
+.licTitle { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--fs-14); }
+.licTitle svg { width: 18px; height: 18px; color: var(--accent-text); }
+.machineBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.machineCode {
+  font-family: var(--font-mono);
+  font-size: var(--fs-16);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.boundBox {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--success) 40%, var(--border));
+  background: var(--success-soft);
+}
+.boundTitle { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--success-text); margin-bottom: 8px; }
+.boundTitle svg { width: 16px; height: 16px; }
+.activateRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); }
+
+/* ---------------------------------------------------------------- 收银台 */
+.steps { display: flex; align-items: center; gap: var(--sp-2); }
+.step { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: var(--fs-12); white-space: nowrap; }
+.stepNum {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-full);
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-11);
+  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+}
+.stepNum svg { width: 12px; height: 12px; }
+.stepActive { color: var(--text); font-weight: 600; }
+.stepActive .stepNum { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.stepDone { color: var(--text-2); }
+.stepDone .stepNum { border-color: var(--success); background: var(--success-soft); color: var(--success-text); }
+.stepLine { flex: 1; height: 1px; min-width: 16px; background: var(--border); }
+
+.payGrid { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: var(--sp-5); align-items: start; }
+@media (max-width: 680px) { .payGrid { grid-template-columns: 1fr; } }
+
+.amount {
+  font-size: var(--fs-30);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  line-height: 1.1;
+}
+.amount small { font-size: var(--fs-16); font-weight: 600; margin-right: 2px; color: var(--text-2); }
+.payCode {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  word-break: break-all;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 6px 8px;
+  max-height: 64px;
+  overflow: auto;
+  user-select: all;
+}
+.payStatus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-13);
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+.payStatus svg { width: 16px; height: 16px; flex: none; }
+.payStatusOk { background: var(--success-soft); color: var(--success-text); }
+.payStatusErr { background: var(--danger-soft); color: var(--danger-text); }
+.success {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: var(--sp-6) var(--sp-4);
+}
+.successIcon {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--r-full);
+  display: grid;
+  place-items: center;
+  background: var(--success-soft);
+  color: var(--success-text);
+}
+.successIcon svg { width: 30px; height: 30px; }
+
+.details summary {
+  cursor: pointer;
+  color: var(--text-3);
+  font-size: var(--fs-12);
+  user-select: none;
+}
+.details summary:hover { color: var(--text-2); }
+.details[open] summary { margin-bottom: 8px; }
+
+/* ---------------------------------------------------------------- 本地开发验证码 & 个人好友号 */
+.devCodeBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: var(--accent-soft);
+}
+.devCodeText {
+  font-family: var(--font-mono);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent-text);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface);
+}
+.friendChipBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--r-full);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-11);
+  font-family: var(--font-mono);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease);
+}
+.friendChipBtn:hover {
+  background: color-mix(in srgb, var(--accent) 24%, var(--surface));
+}
+.localBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}

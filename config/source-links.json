@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "project": "HuahuaToolbox-V6",
+  "mode": "local-first-hybrid",
+  "portableLayout": {
+    "workspaceWeb": "./ui",
+    "builtinPlugins": "./plugins/yingce-core",
+    "userDataRoot": "%LOCALAPPDATA%\\HuahuaToolboxV6",
+    "yingceRuntime": "embedded://yingce-personal-v2"
+  },
+  "sharedRuntimeMounts": {
+    "ffmpeg": "./runtime/ffmpeg",
+    "python": "./runtime/python",
+    "whisper": "./runtime/whisper",
+    "yingcePlugins": "./plugins/yingce-core",
+    "jianyingBaseline": "%LOCALAPPDATA%\\JianyingPro"
+  }
+}

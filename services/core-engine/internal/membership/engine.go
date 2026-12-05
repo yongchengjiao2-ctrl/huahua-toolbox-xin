@@ -1,0 +1,1270 @@
+package membership
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// runtimeIsTesting indirection allows unit tests to deterministically verify non-test production behavior.
+var runtimeIsTesting = testing.Testing
+
+func shouldSeedDemoCodes() bool {
+	if raw, ok := os.LookupEnv("HUAHUA_SEED_DEMO_CODES"); ok {
+		v := strings.ToLower(strings.TrimSpace(raw))
+		if v != "" {
+			return v == "true" || v == "1" || v == "yes"
+		}
+	}
+	return runtimeIsTesting()
+}
+
+// MicrocreditScale = 1,000,000 microcredits per 1 display point, aligned with Yingce's models_finance.go
+// so existing payment plugins (Alipay/WeChat/Epay/Xunhupay) integrate without conversion loss.
+const MicrocreditScale int64 = 1_000_000
+
+type PlanTier string
+
+const (
+	TierFree      PlanTier = "free"
+	TierProMonth  PlanTier = "pro_monthly"
+	TierProYear   PlanTier = "pro_yearly"
+	TierStudioPro PlanTier = "studio_flagship"
+)
+
+type MembershipPlan struct {
+	ID                 PlanTier `json:"id"`
+	Name               string   `json:"name"`
+	PriceFen           int64    `json:"priceFen"`
+	DurationDays       int      `json:"durationDays"`
+	GrantPoints        int64    `json:"grantPoints"`
+	DiscountBps        int64    `json:"discountBps"` // 10000 = 100% (no discount), 8500 = 8.5折
+	MaxConcurrentTasks int      `json:"maxConcurrentTasks"`
+	MaxCollabEditors   int      `json:"maxCollabEditors"`
+	Features           []string `json:"features"`
+}
+
+type TopupProduct struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"` // "points_pack" | "membership"
+	PlanID      string `json:"planId,omitempty"`
+	AmountFen   int64  `json:"amountFen"`
+	Points      int64  `json:"points"`
+	BonusPoints int64  `json:"bonusPoints"`
+	Badge       string `json:"badge,omitempty"`
+}
+
+type BucketType string
+
+const (
+	BucketSubscription BucketType = "subscription" // Expiring membership grant (deducted first)
+	BucketTopup        BucketType = "topup"        // Permanent purchased/redeemed points (deducted second)
+)
+
+type CreditLot struct {
+	ID                string     `json:"id"`
+	Bucket            BucketType `json:"bucket"`
+	InitialMicros     int64      `json:"initialMicros"`
+	RemainingMicros   int64      `json:"remainingMicros"`
+	ExpiresAt         *time.Time `json:"expiresAt,omitempty"`
+	SourceLicenseCode string     `json:"sourceLicenseCode,omitempty"`
+	SourceNote        string     `json:"sourceNote"`
+	CreatedAt         time.Time  `json:"createdAt"`
+}
+
+type UserMembershipState struct {
+	UserID                string              `json:"userId"`
+	DisplayName           string              `json:"displayName"`
+	CurrentTier           PlanTier            `json:"currentTier"`
+	TierExpiresAt         *time.Time          `json:"tierExpiresAt,omitempty"`
+	TierSourceLicenseCode string              `json:"tierSourceLicenseCode,omitempty"`
+	PaidTier              PlanTier            `json:"paidTier,omitempty"`
+	PaidTierExpiresAt     *time.Time          `json:"paidTierExpiresAt,omitempty"`
+	ActiveOfflineLease    *SignedOfflineLease `json:"activeOfflineLease,omitempty"`
+	SubAvailableMicros   int64               `json:"subAvailableMicros"`
+	TopupAvailableMicros int64               `json:"topupAvailableMicros"`
+	ReservedMicros       int64               `json:"reservedMicros"`
+	BYOKModeEnabled      bool                `json:"byokModeEnabled"` // Bring-Your-Own-Key local zero-platform-credit mode
+	Version              int64               `json:"version"`
+	Lots                 []*CreditLot        `json:"lots"`
+	UpdatedAt            time.Time           `json:"updatedAt"`
+}
+
+func (u *UserMembershipState) TotalAvailableMicros() int64 {
+	return u.SubAvailableMicros + u.TopupAvailableMicros
+}
+
+type LedgerEntry struct {
+	ID              string    `json:"id"`
+	UserID          string    `json:"userId"`
+	Type            string    `json:"type"` // grant_sub | topup | redeem | reserve | settle | refund
+	DeltaMicros     int64     `json:"deltaMicros"`
+	SubAfterMicros  int64     `json:"subAfterMicros"`
+	TopupAfterMicro int64     `json:"topupAfterMicros"`
+	ReservedAfter   int64     `json:"reservedAfterMicros"`
+	Scene           string    `json:"scene,omitempty"`
+	ReferenceID     string    `json:"referenceId,omitempty"`
+	Note            string    `json:"note"`
+	CreatedAt       time.Time `json:"createdAt"`
+}
+
+type ReservationStatus string
+
+const (
+	ReservationActive   ReservationStatus = "reserved"
+	ReservationSettled  ReservationStatus = "settled"
+	ReservationRefunded ReservationStatus = "refunded"
+)
+
+type LotAllocation struct {
+	LotID  string     `json:"lotId"`
+	Bucket BucketType `json:"bucket"`
+	Micros int64      `json:"micros"`
+}
+
+type BillingReservation struct {
+	ID             string            `json:"id"`
+	UserID         string            `json:"userId"`
+	IdempotencyKey string            `json:"idempotencyKey"`
+	Scene          string            `json:"scene"`
+	BaseMicros     int64             `json:"baseMicros"`
+	DiscountBps    int64             `json:"discountBps"`
+	ReservedMicros int64             `json:"reservedMicros"`
+	SettledMicros  int64             `json:"settledMicros"`
+	RefundedMicros int64             `json:"refundedMicros"`
+	Allocations    []LotAllocation   `json:"allocations"`
+	Status         ReservationStatus `json:"status"`
+	CreatedAt      time.Time         `json:"createdAt"`
+	UpdatedAt      time.Time         `json:"updatedAt"`
+}
+
+type RechargeOrder struct {
+	ID                    string     `json:"id"`
+	MerchantOrderNo       string     `json:"merchantOrderNo"`
+	UserID                string     `json:"userId"`
+	ProductID             string     `json:"productId"`
+	ProductName           string     `json:"productName"`
+	Provider              string     `json:"provider"` // alipay | wechat_native | epay | xunhupay | zhifufm | local_sandbox
+	ProviderConfigID      string     `json:"providerConfigId,omitempty"`
+	ProviderConfigVersion int64      `json:"providerConfigVersion,omitempty"`
+	CheckoutMode          string     `json:"checkoutMode,omitempty"` // qr_code | redirect | sandbox
+	AmountFen             int64      `json:"amountFen"`
+	GrantMicros           int64      `json:"grantMicros"`
+	PlanID                string     `json:"planId,omitempty"`
+	Status                string     `json:"status"` // pending | credited | closed | create_failed
+	PayCodeURL            string     `json:"payCodeUrl"`
+	ProviderTradeNo       string     `json:"providerTradeNo,omitempty"`
+	LastError             string     `json:"lastError,omitempty"`
+	ExpiresAt             *time.Time `json:"expiresAt,omitempty"`
+	CreditedAt            *time.Time `json:"creditedAt,omitempty"`
+	CreatedAt             time.Time  `json:"createdAt"`
+}
+
+type RedeemCard struct {
+	CodeHash    string     `json:"codeHash"`
+	CodePreview string     `json:"codePreview"`
+	Points      int64      `json:"points"`
+	PlanID      string     `json:"planId,omitempty"`
+	Note        string     `json:"note"`
+	RedeemedBy  string     `json:"redeemedBy,omitempty"`
+	RedeemedAt  *time.Time `json:"redeemedAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+}
+
+type persistentSnapshot struct {
+	Users                  map[string]*UserMembershipState `json:"users"`
+	Reservations           map[string]*BillingReservation  `json:"reservations"`
+	Orders                 map[string]*RechargeOrder       `json:"orders"`
+	RedeemCards            map[string]*RedeemCard          `json:"redeemCards"`
+	Ledgers                []LedgerEntry                   `json:"ledgers"`
+	TrustedLeasePublicKey  string                          `json:"trustedLeasePublicKey,omitempty"`
+	TrustedLeasePublicKeys []string                        `json:"trustedLeasePublicKeys,omitempty"`
+	TrustedIssuerKeys      map[string]string               `json:"trustedIssuerKeys,omitempty"`
+	LeaseHighWaterUnix     int64                           `json:"leaseHighWaterUnix,omitempty"`
+}
+
+type Engine struct {
+	mu                  sync.Mutex
+	storageFile         string
+	plans               map[PlanTier]MembershipPlan
+	products            map[string]TopupProduct
+	scenePricing        map[string]int64 // base points per invocation in microcredits
+	leasePrivKey        ed25519.PrivateKey
+	leasePubKey         ed25519.PublicKey
+	trustedLeasePubKey  ed25519.PublicKey
+	trustedLeasePubKeys map[string]ed25519.PublicKey
+	envPinnedPubKey     bool
+	leaseSharedSecret   []byte
+	localMachineID      string
+	now                 func() time.Time
+	data                persistentSnapshot
+}
+
+func NewEngine(dataDir string) (*Engine, error) {
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		return nil, err
+	}
+	privKey, pubKey, err := loadOrCreateLeaseKeyPair(dataDir)
+	if err != nil {
+		return nil, fmt.Errorf("init offline lease keypair: %w", err)
+	}
+	e := &Engine{
+		storageFile:         filepath.Join(dataDir, "membership_ledger_v6.json"),
+		plans:               defaultPlans(),
+		products:            defaultProducts(),
+		leasePrivKey:        privKey,
+		leasePubKey:         pubKey,
+		trustedLeasePubKeys: make(map[string]ed25519.PublicKey),
+		now:                 time.Now,
+		scenePricing: map[string]int64{
+			"canvas_ai_gen":  10 * MicrocreditScale,
+			"831_video_gen":  25 * MicrocreditScale,
+			"ai_roughcut":    15 * MicrocreditScale,
+			"codex_mcp_edit": 8 * MicrocreditScale,
+			"tts_synth":      5 * MicrocreditScale,
+			"video_inpaint":  20 * MicrocreditScale,
+			"llm_prompt":     2 * MicrocreditScale,
+			"image_gen":      6 * MicrocreditScale,
+			"manga_gen":      12 * MicrocreditScale,
+		},
+		data: persistentSnapshot{
+			Users:             make(map[string]*UserMembershipState),
+			Reservations:      make(map[string]*BillingReservation),
+			Orders:            make(map[string]*RechargeOrder),
+			RedeemCards:       make(map[string]*RedeemCard),
+			Ledgers:           make([]LedgerEntry, 0, 128),
+			TrustedIssuerKeys: make(map[string]string),
+		},
+	}
+	_ = e.load()
+	if e.data.TrustedIssuerKeys == nil {
+		e.data.TrustedIssuerKeys = make(map[string]string)
+	}
+	// Load explicitly persisted trusted Ed25519 public key set (may be overridden/locked below by compiled-in official keys or env vars).
+	for _, persistedPub := range e.data.TrustedLeasePublicKeys {
+		if pub, normHex, decErr := parseEd25519PubKeyHex(persistedPub); decErr == nil {
+			e.trustedLeasePubKeys[normHex] = pub
+			if len(e.trustedLeasePubKey) == 0 {
+				e.trustedLeasePubKey = pub
+			}
+		}
+	}
+	if persistedPub := strings.TrimSpace(e.data.TrustedLeasePublicKey); persistedPub != "" {
+		if pub, normHex, decErr := parseEd25519PubKeyHex(persistedPub); decErr == nil {
+			e.trustedLeasePubKeys[normHex] = pub
+			e.trustedLeasePubKey = pub
+		}
+	}
+	// Compiled-in official Ed25519 public keys (-ldflags) pin and lock the trust root against runtime tampering.
+	if officialRaw := strings.TrimSpace(OfficialLeasePublicKeysHex); officialRaw != "" {
+		keys, firstKey, parseErr := parseEd25519PubKeyList(officialRaw)
+		if parseErr != nil {
+			return nil, fmt.Errorf("invalid OfficialLeasePublicKeysHex: %w", parseErr)
+		}
+		e.trustedLeasePubKeys = keys
+		e.trustedLeasePubKey = firstKey
+		e.envPinnedPubKey = true
+	}
+	// Environment variable HUAHUA_LEASE_PUBLIC_KEY / HUAHUA_LEASE_PUBLIC_KEYS pins and locks the trust root.
+	envPubRaw := strings.TrimSpace(os.Getenv("HUAHUA_LEASE_PUBLIC_KEY"))
+	envPubsRaw := strings.TrimSpace(os.Getenv("HUAHUA_LEASE_PUBLIC_KEYS"))
+	if envPubRaw != "" || envPubsRaw != "" {
+		combined := strings.Trim(strings.Join([]string{envPubRaw, envPubsRaw}, ","), ",")
+		keys, firstKey, parseErr := parseEd25519PubKeyList(combined)
+		if parseErr != nil {
+			return nil, fmt.Errorf("invalid HUAHUA_LEASE_PUBLIC_KEY (expected 64-char hex Ed25519 public key)")
+		}
+		e.trustedLeasePubKeys = keys
+		e.trustedLeasePubKey = firstKey
+		e.envPinnedPubKey = true
+	}
+	if envSecret := strings.TrimSpace(os.Getenv("HUAHUA_LEASE_SECRET")); envSecret != "" {
+		e.leaseSharedSecret = []byte(envSecret)
+	}
+	e.ensureDefaultLocalUser()
+	return e, nil
+}
+
+func defaultPlans() map[PlanTier]MembershipPlan {
+	return map[PlanTier]MembershipPlan{
+		TierFree: {
+			ID: TierFree, Name: "免费体验版", PriceFen: 0, DurationDays: 3650,
+			GrantPoints: 100, DiscountBps: 10000, MaxConcurrentTasks: 2, MaxCollabEditors: 2,
+			Features: []string{"本机32项基础工具全开放", "局域网双人画布协作", "注册赠送100体验积分", "支持自备API Key本地零扣分"},
+		},
+		TierProMonth: {
+			ID: TierProMonth, Name: "个人专业月卡会员", PriceFen: 3900, DurationDays: 30,
+			GrantPoints: 1000, DiscountBps: 9000, MaxConcurrentTasks: 6, MaxCollabEditors: 8,
+			Features: []string{"每月自动发放1,000会员积分", "全平台AI算力享 9.0 折", "8人实时画布协作房间", "解锁831批量续点与海外漫剧双模粗剪"},
+		},
+		TierProYear: {
+			ID: TierProYear, Name: "个人专业年卡会员", PriceFen: 32900, DurationDays: 365,
+			GrantPoints: 15000, DiscountBps: 8000, MaxConcurrentTasks: 12, MaxCollabEditors: 16,
+			Features: []string{"立享15,000年度会员积分池", "全平台AI算力享 8.0 折", "16人实时画布协作房间", "优先算力队列与离线30天权益租约"},
+		},
+		TierStudioPro: {
+			ID: TierStudioPro, Name: "团队旗舰工作室版", PriceFen: 99900, DurationDays: 365,
+			GrantPoints: 60000, DiscountBps: 7500, MaxConcurrentTasks: 32, MaxCollabEditors: 50,
+			Features: []string{"共享60,000团队算力积分池", "全平台AI算力享 7.5 折", "50人大型漫剧团队画布实时协同", "专属充值对账后台与组长席位管理"},
+		},
+	}
+}
+
+func defaultProducts() map[string]TopupProduct {
+	return map[string]TopupProduct{
+		"pack_30":     {ID: "pack_30", Name: "300 永久积分加油包", Kind: "points_pack", AmountFen: 3000, Points: 300, BonusPoints: 30, Badge: "加赠10%"},
+		"pack_98":     {ID: "pack_98", Name: "1,000 永久积分加油包", Kind: "points_pack", AmountFen: 9800, Points: 1000, BonusPoints: 180, Badge: "热门"},
+		"pack_298":    {ID: "pack_298", Name: "3,200 永久积分加油包", Kind: "points_pack", AmountFen: 29800, Points: 3200, BonusPoints: 800, Badge: "超值加赠25%"},
+		"sub_pro_m":   {ID: "sub_pro_m", Name: "开通个人专业月卡 (含1000积分)", Kind: "membership", PlanID: string(TierProMonth), AmountFen: 3900, Points: 1000, Badge: "9折算力"},
+		"sub_pro_y":   {ID: "sub_pro_y", Name: "开通个人专业年卡 (含15000积分)", Kind: "membership", PlanID: string(TierProYear), AmountFen: 32900, Points: 15000, Badge: "8折算力"},
+		"sub_studio":  {ID: "sub_studio", Name: "开通团队旗舰版 (含60000积分)", Kind: "membership", PlanID: string(TierStudioPro), AmountFen: 99900, Points: 60000, Badge: "7.5折旗舰"},
+	}
+}
+
+func (e *Engine) ensureDefaultLocalUser() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	changed := false
+	now := e.now()
+	if _, ok := e.data.Users["local-admin"]; !ok {
+		exp := now.Add(30 * 24 * time.Hour)
+		welcomeMicros := 100 * MicrocreditScale
+		u := &UserMembershipState{
+			UserID:             "local-admin",
+			DisplayName:        "本机创作者 (管理员)",
+			CurrentTier:        TierFree,
+			SubAvailableMicros: welcomeMicros,
+			Version:            1,
+			Lots: []*CreditLot{
+				{
+					ID:              newID("lot"),
+					Bucket:          BucketSubscription,
+					InitialMicros:   welcomeMicros,
+					RemainingMicros: welcomeMicros,
+					ExpiresAt:       &exp,
+					SourceNote:      "本机初始化体验积分",
+					CreatedAt:       now,
+				},
+			},
+			UpdatedAt: now,
+		}
+		e.data.Users[u.UserID] = u
+		e.appendLedgerLocked(u, "grant_sub", welcomeMicros, "init", "welcome", "初始化赠送 100 体验积分")
+		changed = true
+	}
+	// Security P0-04: NEVER seed built-in free VIP redeem codes in production binaries unless explicitly opted in via HUAHUA_SEED_DEMO_CODES=true (or running under `go test`).
+	if shouldSeedDemoCodes() {
+		hash := hashCode("HUAHUA-VIP-2026")
+		if _, exists := e.data.RedeemCards[hash]; !exists {
+			e.data.RedeemCards[hash] = &RedeemCard{
+				CodeHash:    hash,
+				CodePreview: "HUAHUA-****-2026",
+				Points:      500,
+				Note:        "内置本地验收测试卡密 (500永久积分)",
+				CreatedAt:   now,
+			}
+			changed = true
+		}
+	}
+	if changed {
+		_ = e.saveLocked()
+	}
+}
+
+func (e *Engine) Plans() []MembershipPlan {
+	out := []MembershipPlan{
+		e.plans[TierFree],
+		e.plans[TierProMonth],
+		e.plans[TierProYear],
+		e.plans[TierStudioPro],
+	}
+	return out
+}
+
+func (e *Engine) Products() []TopupProduct {
+	keys := []string{"sub_pro_m", "sub_pro_y", "sub_studio", "pack_30", "pack_98", "pack_298"}
+	out := make([]TopupProduct, 0, len(keys))
+	for _, k := range keys {
+		if p, ok := e.products[k]; ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (e *Engine) GetState(userID string) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	u := e.getOrCreateUserLocked(userID)
+	e.purgeExpiredLotsLocked(u, now)
+
+	plan, activeLease := e.effectivePlanForUserLocked(u, now)
+	var recent []LedgerEntry
+	for i := len(e.data.Ledgers) - 1; i >= 0 && len(recent) < 30; i-- {
+		if e.data.Ledgers[i].UserID == userID {
+			recent = append(recent, e.data.Ledgers[i])
+		}
+	}
+	var orders []*RechargeOrder
+	for _, o := range e.data.Orders {
+		if o.UserID == userID {
+			orders = append(orders, o)
+		}
+	}
+	sort.Slice(orders, func(i, j int) bool { return orders[i].CreatedAt.After(orders[j].CreatedAt) })
+	if len(orders) > 20 {
+		orders = orders[:20]
+	}
+	return cloneUserWithLease(u, plan, activeLease), plan, recent, orders
+}
+
+func (e *Engine) SetBYOKMode(userID string, enabled bool) *UserMembershipState {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	u := e.getOrCreateUserLocked(userID)
+	u.BYOKModeEnabled = enabled
+	u.Version++
+	u.UpdatedAt = time.Now()
+	_ = e.saveLocked()
+	return cloneUser(u)
+}
+
+// CreateRechargeOrder creates an immutable server-priced payment order.
+// Clients only pass productId + provider and can never tamper with amountFen or points.
+func (e *Engine) CreateRechargeOrder(userID, productID, provider string) (*RechargeOrder, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	prod, ok := e.products[productID]
+	if !ok {
+		return nil, fmt.Errorf("无效的充值商品: %s", productID)
+	}
+	if provider == "" {
+		provider = "wechat_native"
+	}
+	_ = e.getOrCreateUserLocked(userID)
+	orderNo := fmt.Sprintf("HH%s%s", time.Now().Format("20060102150405"), strings.ToUpper(newID("")[:6]))
+	totalPoints := prod.Points + prod.BonusPoints
+	order := &RechargeOrder{
+		ID:              newID("ord"),
+		MerchantOrderNo: orderNo,
+		UserID:          userID,
+		ProductID:       prod.ID,
+		ProductName:     prod.Name,
+		Provider:        provider,
+		AmountFen:       prod.AmountFen,
+		GrantMicros:     totalPoints * MicrocreditScale,
+		PlanID:          prod.PlanID,
+		Status:          "pending",
+		PayCodeURL:      fmt.Sprintf("huahua-pay://%s/qr?order=%s&fen=%d", provider, orderNo, prod.AmountFen),
+		CreatedAt:       time.Now(),
+	}
+	e.data.Orders[order.ID] = order
+	_ = e.saveLocked()
+	return cloneOrder(order), nil
+}
+
+// EnsureUserAccount initializes a newly registered account with welcome experience credits if not yet present.
+func (e *Engine) EnsureUserAccount(userID, displayName string) *UserMembershipState {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if u, ok := e.data.Users[userID]; ok {
+		if displayName != "" && u.DisplayName != displayName {
+			u.DisplayName = displayName
+			_ = e.saveLocked()
+		}
+		return cloneUser(u)
+	}
+	now := time.Now()
+	exp := now.Add(30 * 24 * time.Hour)
+	welcomeMicros := 100 * MicrocreditScale
+	if displayName == "" {
+		displayName = userID
+	}
+	u := &UserMembershipState{
+		UserID:             userID,
+		DisplayName:        displayName,
+		CurrentTier:        TierFree,
+		SubAvailableMicros: welcomeMicros,
+		Version:            1,
+		Lots: []*CreditLot{
+			{
+				ID:              newID("lot"),
+				Bucket:          BucketSubscription,
+				InitialMicros:   welcomeMicros,
+				RemainingMicros: welcomeMicros,
+				ExpiresAt:       &exp,
+				SourceNote:      "账号注册赠送体验积分",
+				CreatedAt:       now,
+			},
+		},
+		UpdatedAt: now,
+	}
+	e.data.Users[userID] = u
+	e.appendLedgerLocked(u, "grant_sub", welcomeMicros, "register", "welcome", "注册账号赠送 100 体验积分")
+	_ = e.saveLocked()
+	return cloneUser(u)
+}
+
+func (e *Engine) GetOrder(orderID string) (*RechargeOrder, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ord, ok := e.data.Orders[orderID]
+	if !ok {
+		return nil, false
+	}
+	return cloneOrder(ord), true
+}
+
+func (e *Engine) GetOrderByMerchantNo(merchantOrderNo string) (*RechargeOrder, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	target := strings.TrimSpace(merchantOrderNo)
+	if target == "" {
+		return nil, false
+	}
+	for _, ord := range e.data.Orders {
+		if ord.MerchantOrderNo == target {
+			return cloneOrder(ord), true
+		}
+	}
+	return nil, false
+}
+
+func (e *Engine) AttachOrderCheckout(orderID, configID string, configVersion int64, checkoutMode, payCodeURL string, expiresAt time.Time) (*RechargeOrder, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ord, ok := e.data.Orders[orderID]
+	if !ok {
+		return nil, errors.New("充值订单不存在")
+	}
+	ord.ProviderConfigID = configID
+	ord.ProviderConfigVersion = configVersion
+	ord.CheckoutMode = checkoutMode
+	ord.PayCodeURL = payCodeURL
+	if !expiresAt.IsZero() {
+		expCopy := expiresAt
+		ord.ExpiresAt = &expCopy
+	}
+	_ = e.saveLocked()
+	return cloneOrder(ord), nil
+}
+
+func (e *Engine) MarkOrderCreateFailed(orderID, reason string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if ord, ok := e.data.Orders[orderID]; ok && ord.Status == "pending" {
+		ord.Status = "create_failed"
+		ord.LastError = reason
+		_ = e.saveLocked()
+	}
+}
+
+func cloneOrder(o *RechargeOrder) *RechargeOrder {
+	raw, _ := json.Marshal(o)
+	var cp RechargeOrder
+	_ = json.Unmarshal(raw, &cp)
+	return &cp
+}
+
+// ConfirmPaymentCallback processes verified payment gateway callbacks idempotently.
+func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*RechargeOrder, *UserMembershipState, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	order, ok := e.data.Orders[orderID]
+	if !ok {
+		return nil, nil, errors.New("充值订单不存在")
+	}
+	u := e.getOrCreateUserLocked(order.UserID)
+	if order.Status == "credited" {
+		// Idempotent replay safety: never double-credit!
+		return cloneOrder(order), cloneUser(u), nil
+	}
+	if order.Status != "pending" {
+		return nil, nil, fmt.Errorf("订单当前状态不可入账: %s", order.Status)
+	}
+
+	now := time.Now()
+	if providerTradeNo == "" {
+		providerTradeNo = "TRD-" + strings.ToUpper(newID("")[:10])
+	}
+	order.Status = "credited"
+	order.ProviderTradeNo = providerTradeNo
+	order.CreditedAt = &now
+
+	if order.PlanID != "" {
+		tier := PlanTier(order.PlanID)
+		plan, exists := e.plans[tier]
+		if !exists {
+			return nil, nil, fmt.Errorf("未知的会员等级: %s", order.PlanID)
+		}
+		base := now
+		if u.PaidTier == tier && u.PaidTierExpiresAt != nil && u.PaidTierExpiresAt.After(now) {
+			base = *u.PaidTierExpiresAt
+		} else if u.TierSourceLicenseCode == "" && u.CurrentTier == tier && u.TierExpiresAt != nil && u.TierExpiresAt.After(now) {
+			base = *u.TierExpiresAt
+		}
+		exp := base.Add(time.Duration(plan.DurationDays) * 24 * time.Hour)
+		u.PaidTier = tier
+		u.PaidTierExpiresAt = &exp
+		u.CurrentTier = tier
+		u.TierExpiresAt = &exp
+		u.TierSourceLicenseCode = ""
+		u.Lots = append(u.Lots, &CreditLot{
+			ID:              newID("lot"),
+			Bucket:          BucketSubscription,
+			InitialMicros:   order.GrantMicros,
+			RemainingMicros: order.GrantMicros,
+			ExpiresAt:       &exp,
+			SourceNote:      order.ProductName,
+			CreatedAt:       now,
+		})
+		e.recomputeBalancesLocked(u)
+		e.appendLedgerLocked(u, "grant_sub", order.GrantMicros, "membership_purchase", order.MerchantOrderNo,
+			fmt.Sprintf("开通/续费【%s】到账 %d 会员积分", plan.Name, order.GrantMicros/MicrocreditScale))
+	} else {
+		u.Lots = append(u.Lots, &CreditLot{
+			ID:              newID("lot"),
+			Bucket:          BucketTopup,
+			InitialMicros:   order.GrantMicros,
+			RemainingMicros: order.GrantMicros,
+			ExpiresAt:       nil, // Permanent!
+			SourceNote:      order.ProductName,
+			CreatedAt:       now,
+		})
+		e.recomputeBalancesLocked(u)
+		e.appendLedgerLocked(u, "topup", order.GrantMicros, "points_recharge", order.MerchantOrderNo,
+			fmt.Sprintf("充值【%s】到账 %d 永久积分", order.ProductName, order.GrantMicros/MicrocreditScale))
+	}
+
+	u.Version++
+	u.UpdatedAt = now
+	_ = e.saveLocked()
+	return cloneOrder(order), cloneUser(u), nil
+}
+
+func (e *Engine) GenerateRedeemCode(points int64, planID, note string) (string, *RedeemCard, error) {
+	if points <= 0 && planID == "" {
+		return "", nil, errors.New("卡密必须包含积分或会员等级")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	raw := fmt.Sprintf("HH6-%s-%s", strings.ToUpper(newID("")[:4]), strings.ToUpper(newID("")[:4]))
+	hash := hashCode(raw)
+	card := &RedeemCard{
+		CodeHash:    hash,
+		CodePreview: raw[:4] + "****" + raw[len(raw)-4:],
+		Points:      points,
+		PlanID:      planID,
+		Note:        note,
+		CreatedAt:   time.Now(),
+	}
+	e.data.RedeemCards[hash] = card
+	_ = e.saveLocked()
+	return raw, card, nil
+}
+
+func (e *Engine) Redeem(userID, rawCode string) (*UserMembershipState, int64, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	clean := strings.ToUpper(strings.TrimSpace(rawCode))
+	hash := hashCode(clean)
+	card, ok := e.data.RedeemCards[hash]
+	if !ok {
+		return nil, 0, errors.New("兑换码无效或不存在")
+	}
+	if card.RedeemedAt != nil {
+		return nil, 0, errors.New("该兑换码已被使用")
+	}
+	now := time.Now()
+	card.RedeemedBy = userID
+	card.RedeemedAt = &now
+
+	u := e.getOrCreateUserLocked(userID)
+	grantMicros := card.Points * MicrocreditScale
+	if card.PlanID != "" {
+		tier := PlanTier(card.PlanID)
+		if plan, exists := e.plans[tier]; exists {
+			exp := now.Add(time.Duration(plan.DurationDays) * 24 * time.Hour)
+			u.PaidTier = tier
+			u.PaidTierExpiresAt = &exp
+			u.CurrentTier = tier
+			u.TierExpiresAt = &exp
+			u.TierSourceLicenseCode = ""
+		}
+	}
+	if grantMicros > 0 {
+		u.Lots = append(u.Lots, &CreditLot{
+			ID:              newID("lot"),
+			Bucket:          BucketTopup,
+			InitialMicros:   grantMicros,
+			RemainingMicros: grantMicros,
+			ExpiresAt:       nil,
+			SourceNote:      "卡密兑换: " + card.CodePreview,
+			CreatedAt:       now,
+		})
+	}
+	e.recomputeBalancesLocked(u)
+	u.Version++
+	u.UpdatedAt = now
+	e.appendLedgerLocked(u, "redeem", grantMicros, "redeem_code", card.CodePreview,
+		fmt.Sprintf("卡密兑换成功 (+%d 永久积分)", card.Points))
+	_ = e.saveLocked()
+	return cloneUser(u), grantMicros, nil
+}
+
+func (e *Engine) GetUserPlan(userID string) MembershipPlan {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	u := e.getOrCreateUserLocked(userID)
+	e.purgeExpiredLotsLocked(u, now)
+	plan, _ := e.effectivePlanForUserLocked(u, now)
+	return plan
+}
+
+// HasPaidEntitlement checks whether userID holds an INDEPENDENT paid membership tier
+// (from real payment orders, non-license redeem cards, or verified non-free OfflineLease)
+// or genuine independent paid Topup credits (excluding any credits attached to a HHCODE license).
+func (e *Engine) HasPaidEntitlement(userID string) (bool, string) {
+	if strings.TrimSpace(userID) == "" {
+		return false, ""
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	u := e.getOrCreateUserLocked(userID)
+	e.purgeExpiredLotsLocked(u, now)
+
+	if u.PaidTier != "" && u.PaidTier != TierFree {
+		return true, string(u.PaidTier)
+	}
+	if strings.TrimSpace(u.TierSourceLicenseCode) == "" && u.CurrentTier != "" && u.CurrentTier != TierFree {
+		return true, string(u.CurrentTier)
+	}
+	if activeLease := e.activeValidOfflineLeaseLocked(u, now); activeLease != nil &&
+		activeLease.Tier != "" && activeLease.Tier != TierFree {
+		return true, string(activeLease.Tier)
+	}
+
+	var independentTopupMicros int64
+	for _, lot := range u.Lots {
+		if lot.Bucket == BucketTopup && lot.RemainingMicros > 0 && strings.TrimSpace(lot.SourceLicenseCode) == "" {
+			independentTopupMicros += lot.RemainingMicros
+		}
+	}
+	if independentTopupMicros > 0 {
+		return true, "topup_credits"
+	}
+	return false, ""
+}
+
+// GrantLicenseBenefits awards optional machine-bound membership tier and/or points tagged with sourceLicenseCode.
+// These benefits never qualify as multi-machine independent HasPaidEntitlement and are reclaimed upon Unbind/Revoke.
+func (e *Engine) GrantLicenseBenefits(userID, licenseCode, codePreview, grantTier string, grantPoints int64, durationDays int) *UserMembershipState {
+	cleanCode := strings.ToUpper(strings.TrimSpace(licenseCode))
+	if strings.TrimSpace(userID) == "" || cleanCode == "" || (grantPoints <= 0 && strings.TrimSpace(grantTier) == "") {
+		return nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	u := e.getOrCreateUserLocked(userID)
+	e.purgeExpiredLotsLocked(u, now)
+
+	var lotExpiresAt *time.Time
+	if durationDays > 0 {
+		exp := now.Add(time.Duration(durationDays) * 24 * time.Hour)
+		lotExpiresAt = &exp
+	}
+
+	rawTier := strings.ToLower(strings.TrimSpace(grantTier))
+	var resolvedTier PlanTier
+	switch rawTier {
+	case "pro", "pro_monthly":
+		resolvedTier = TierProMonth
+	case "pro_yearly":
+		resolvedTier = TierProYear
+	case "studio", "enterprise", "studio_flagship":
+		resolvedTier = TierStudioPro
+	default:
+		resolvedTier = PlanTier(rawTier)
+	}
+	if plan, exists := e.plans[resolvedTier]; exists && resolvedTier != TierFree {
+		days := durationDays
+		if days <= 0 {
+			days = plan.DurationDays
+		}
+		exp := now.Add(time.Duration(days) * 24 * time.Hour)
+		// Only set CurrentTier from license if user doesn't already hold an equal/higher independent PaidTier
+		if u.PaidTier == "" || u.PaidTier == TierFree || tierRank(resolvedTier) > tierRank(u.PaidTier) {
+			u.CurrentTier = resolvedTier
+			u.TierExpiresAt = &exp
+			u.TierSourceLicenseCode = cleanCode
+		}
+	}
+
+	grantMicros := grantPoints * MicrocreditScale
+	if grantMicros > 0 {
+		u.Lots = append(u.Lots, &CreditLot{
+			ID:                newID("lot"),
+			Bucket:            BucketTopup,
+			InitialMicros:     grantMicros,
+			RemainingMicros:   grantMicros,
+			ExpiresAt:         lotExpiresAt,
+			SourceLicenseCode: cleanCode,
+			SourceNote:        "一机一码随码权益: " + codePreview,
+			CreatedAt:         now,
+		})
+	}
+	e.recomputeBalancesLocked(u)
+	u.Version++
+	u.UpdatedAt = now
+	e.appendLedgerLocked(u, "redeem", grantMicros, "license_activate", codePreview,
+		fmt.Sprintf("一机一码激活附赠入账 (+%d 积分, 等级=%s)", grantPoints, defaultTierStr(string(resolvedTier))))
+	_ = e.saveLocked()
+	return cloneUser(u)
+}
+
+// RevokeLicenseBenefits reclaims any unconsumed credits and tier attached to licenseCode upon Unbind or Revoke,
+// returning the integer number of unconsumed whole points reclaimed.
+func (e *Engine) RevokeLicenseBenefits(userID, licenseCode, reason string) int64 {
+	cleanCode := strings.ToUpper(strings.TrimSpace(licenseCode))
+	if strings.TrimSpace(userID) == "" || cleanCode == "" {
+		return 0
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	u, exists := e.data.Users[userID]
+	if !exists || u == nil {
+		return 0
+	}
+	now := e.now()
+	e.purgeExpiredLotsLocked(u, now)
+
+	var reclaimedMicros int64
+	for _, lot := range u.Lots {
+		if lot.RemainingMicros > 0 && strings.EqualFold(strings.TrimSpace(lot.SourceLicenseCode), cleanCode) {
+			reclaimedMicros += lot.RemainingMicros
+			lot.RemainingMicros = 0
+		}
+	}
+
+	tierReverted := false
+	if strings.EqualFold(strings.TrimSpace(u.TierSourceLicenseCode), cleanCode) {
+		tierReverted = true
+		u.TierSourceLicenseCode = ""
+		if u.PaidTier != "" && u.PaidTier != TierFree && (u.PaidTierExpiresAt == nil || now.Before(*u.PaidTierExpiresAt)) {
+			u.CurrentTier = u.PaidTier
+			u.TierExpiresAt = u.PaidTierExpiresAt
+		} else {
+			u.CurrentTier = TierFree
+			u.TierExpiresAt = nil
+		}
+	}
+
+	if reclaimedMicros > 0 || tierReverted {
+		e.recomputeBalancesLocked(u)
+		u.Version++
+		u.UpdatedAt = now
+		e.appendLedgerLocked(u, "revoke_license", -reclaimedMicros, "license_unbind", cleanCode,
+			fmt.Sprintf("一机一码解绑/吊销回收随码权益 (%s)", defaultTierStr(reason)))
+		_ = e.saveLocked()
+	}
+	return reclaimedMicros / MicrocreditScale
+}
+
+func defaultTierStr(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return "-"
+	}
+	return v
+}
+
+// CalculateCharge quotes the exact platform credit charge (in microcredits) and discount bps for an invocation.
+// Security P0-02: Global u.BYOKModeEnabled NEVER waives system channel charges; zero-credit waiver ONLY applies
+// when the caller explicitly routes to a server-verified private user BYOK channel (byokChannel == true).
+func (e *Engine) CalculateCharge(userID, scene string, customBaseMicros int64, byokChannel bool) (baseMicros int64, requiredMicros int64, discountBps int64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	u := e.getOrCreateUserLocked(userID)
+	now := e.now()
+	e.purgeExpiredLotsLocked(u, now)
+	return e.calculateChargeLocked(u, now, scene, customBaseMicros, byokChannel)
+}
+
+func (e *Engine) calculateChargeLocked(u *UserMembershipState, now time.Time, scene string, customBaseMicros int64, byokChannel bool) (baseMicros int64, requiredMicros int64, discountBps int64) {
+	base := customBaseMicros
+	if base <= 0 {
+		base = e.scenePricing[scene]
+		if base <= 0 {
+			base = 5 * MicrocreditScale
+		}
+	}
+
+	plan, _ := e.effectivePlanForUserLocked(u, now)
+	discountBps = plan.DiscountBps
+	if discountBps <= 0 {
+		discountBps = 10000
+	}
+
+	// Security P0-02: NEVER waive platform credits based on global u.BYOKModeEnabled!
+	// Only an explicit per-invocation verified private BYOK channel (byokChannel == true) is exempt.
+	if byokChannel {
+		return base, 0, discountBps
+	}
+	return base, (base * discountBps) / 10000, discountBps
+}
+
+// ReserveCredits freezes credits BEFORE dispatching an AI/tool job on platform/system channels.
+// Deduction priority: 1) Soonest-expiring Subscription bucket -> 2) Oldest Permanent Topup bucket.
+func (e *Engine) ReserveCredits(userID, scene, idempotencyKey string, customBaseMicros int64) (*BillingReservation, error) {
+	return e.ReserveCreditsForChannel(userID, scene, idempotencyKey, customBaseMicros, false)
+}
+
+// ReserveCreditsForChannel freezes credits like ReserveCredits, waiving platform credits ONLY when byokChannel == true
+// (i.e. invocation explicitly routed to a server-verified user-owned private BYOK channel).
+func (e *Engine) ReserveCreditsForChannel(userID, scene, idempotencyKey string, customBaseMicros int64, byokChannel bool) (*BillingReservation, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if idempotencyKey != "" {
+		for _, r := range e.data.Reservations {
+			if r.UserID == userID && r.IdempotencyKey == idempotencyKey {
+				return cloneReservation(r), nil
+			}
+		}
+	}
+
+	u := e.getOrCreateUserLocked(userID)
+	now := e.now()
+	e.purgeExpiredLotsLocked(u, now)
+
+	base, required, discountBps := e.calculateChargeLocked(u, now, scene, customBaseMicros, byokChannel)
+
+	if u.TotalAvailableMicros() < required {
+		return nil, fmt.Errorf("积分余额不足（需要 %.2f 积分，当前可用 %.2f 积分），请前往充值或绑定自有私有通道",
+			float64(required)/float64(MicrocreditScale),
+			float64(u.TotalAvailableMicros())/float64(MicrocreditScale))
+	}
+
+	// Sort candidate lots: subscription lots ordered by earliest expiry first, then permanent topup lots FIFO.
+	candidates := make([]*CreditLot, 0, len(u.Lots))
+	for _, lot := range u.Lots {
+		if lot.RemainingMicros > 0 {
+			candidates = append(candidates, lot)
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		if a.Bucket != b.Bucket {
+			return a.Bucket == BucketSubscription
+		}
+		if a.ExpiresAt != nil && b.ExpiresAt != nil {
+			return a.ExpiresAt.Before(*b.ExpiresAt)
+		}
+		return a.CreatedAt.Before(b.CreatedAt)
+	})
+
+	remainingToFreeze := required
+	var allocs []LotAllocation
+	for _, lot := range candidates {
+		if remainingToFreeze == 0 {
+			break
+		}
+		take := lot.RemainingMicros
+		if take > remainingToFreeze {
+			take = remainingToFreeze
+		}
+		lot.RemainingMicros -= take
+		remainingToFreeze -= take
+		allocs = append(allocs, LotAllocation{
+			LotID:  lot.ID,
+			Bucket: lot.Bucket,
+			Micros: take,
+		})
+	}
+
+	u.ReservedMicros += required
+	e.recomputeBalancesLocked(u)
+	u.Version++
+	u.UpdatedAt = now
+
+	res := &BillingReservation{
+		ID:             newID("res"),
+		UserID:         userID,
+		IdempotencyKey: idempotencyKey,
+		Scene:          scene,
+		BaseMicros:     base,
+		DiscountBps:    discountBps,
+		ReservedMicros: required,
+		Allocations:    allocs,
+		Status:         ReservationActive,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	e.data.Reservations[res.ID] = res
+	ledgerNote := fmt.Sprintf("任务预冻结 [%s] (会员折扣 %.1f折)", scene, float64(discountBps)/1000.0)
+	if byokChannel {
+		ledgerNote = fmt.Sprintf("任务预冻结 [%s] (私有 BYOK 渠道免扣平台积分)", scene)
+	}
+	e.appendLedgerLocked(u, "reserve", -required, scene, res.ID, ledgerNote)
+	_ = e.saveLocked()
+	return cloneReservation(res), nil
+}
+
+// SettleReservation finalizes an active reservation with actual usage (<= reserved) and refunds any unused surplus.
+func (e *Engine) SettleReservation(reservationID string, actualMicros int64) (*BillingReservation, *UserMembershipState, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	res, ok := e.data.Reservations[reservationID]
+	if !ok {
+		return nil, nil, errors.New("预授权记录不存在")
+	}
+	u := e.getOrCreateUserLocked(res.UserID)
+	if res.Status == ReservationSettled {
+		return cloneReservation(res), cloneUser(u), nil
+	}
+	if res.Status != ReservationActive {
+		return nil, nil, fmt.Errorf("预授权当前状态无法结算: %s", res.Status)
+	}
+	if actualMicros < 0 || actualMicros > res.ReservedMicros {
+		actualMicros = res.ReservedMicros
+	}
+	surplus := res.ReservedMicros - actualMicros
+	if surplus > 0 {
+		e.returnToLotsLocked(u, res.Allocations, surplus)
+	}
+
+	u.ReservedMicros -= res.ReservedMicros
+	if u.ReservedMicros < 0 {
+		u.ReservedMicros = 0
+	}
+	e.recomputeBalancesLocked(u)
+	now := time.Now()
+	u.Version++
+	u.UpdatedAt = now
+
+	res.SettledMicros = actualMicros
+	res.RefundedMicros = surplus
+	res.Status = ReservationSettled
+	res.UpdatedAt = now
+
+	e.appendLedgerLocked(u, "settle", 0, res.Scene, res.ID,
+		fmt.Sprintf("任务结算完成 [%s]：实扣 %.2f 积分，退回余量 %.2f 积分",
+			res.Scene, float64(actualMicros)/float64(MicrocreditScale), float64(surplus)/float64(MicrocreditScale)))
+	_ = e.saveLocked()
+	return cloneReservation(res), cloneUser(u), nil
+}
+
+// RefundReservation rolls back 100% of frozen credits back to their original buckets on task error/cancel.
+func (e *Engine) RefundReservation(reservationID, reason string) (*BillingReservation, *UserMembershipState, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	res, ok := e.data.Reservations[reservationID]
+	if !ok {
+		return nil, nil, errors.New("预授权记录不存在")
+	}
+	u := e.getOrCreateUserLocked(res.UserID)
+	if res.Status == ReservationRefunded {
+		return cloneReservation(res), cloneUser(u), nil
+	}
+	if res.Status != ReservationActive {
+		return nil, nil, fmt.Errorf("预授权状态不可退回: %s", res.Status)
+	}
+
+	e.returnToLotsLocked(u, res.Allocations, res.ReservedMicros)
+	u.ReservedMicros -= res.ReservedMicros
+	if u.ReservedMicros < 0 {
+		u.ReservedMicros = 0
+	}
+	e.recomputeBalancesLocked(u)
+	now := time.Now()
+	u.Version++
+	u.UpdatedAt = now
+
+	res.RefundedMicros = res.ReservedMicros
+	res.Status = ReservationRefunded
+	res.UpdatedAt = now
+
+	e.appendLedgerLocked(u, "refund", res.ReservedMicros, res.Scene, res.ID,
+		fmt.Sprintf("任务失败/取消原路退回 [%s]: %s", res.Scene, reason))
+	_ = e.saveLocked()
+	return cloneReservation(res), cloneUser(u), nil
+}
+
+func (e *Engine) returnToLotsLocked(u *UserMembershipState, allocs []LotAllocation, amount int64) {
+	rem := amount
+	// Return to permanent topup lots first when partial surplus is refunded so user retains longest-lived value!
+	for i := len(allocs) - 1; i >= 0 && rem > 0; i-- {
+		give := allocs[i].Micros
+		if give > rem {
+			give = rem
+		}
+		matched := false
+		for _, lot := range u.Lots {
+			if lot.ID == allocs[i].LotID {
+				lot.RemainingMicros += give
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			u.Lots = append(u.Lots, &CreditLot{
+				ID:              newID("lot"),
+				Bucket:          allocs[i].Bucket,
+				InitialMicros:   give,
+				RemainingMicros: give,
+				SourceNote:      "预冻结冲正退回",
+				CreatedAt:       time.Now(),
+			})
+		}
+		rem -= give
+	}
+}
+
+func (e *Engine) purgeExpiredLotsLocked(u *UserMembershipState, now time.Time) {
+	changed := false
+	if u.PaidTier != "" && u.PaidTier != TierFree && u.PaidTierExpiresAt != nil && now.After(*u.PaidTierExpiresAt) {
+		u.PaidTier = TierFree
+		u.PaidTierExpiresAt = nil
+		changed = true
+	}
+	if u.CurrentTier != TierFree && u.TierExpiresAt != nil && now.After(*u.TierExpiresAt) {
+		u.TierSourceLicenseCode = ""
+		if u.PaidTier != "" && u.PaidTier != TierFree {
+			u.CurrentTier = u.PaidTier
+			u.TierExpiresAt = u.PaidTierExpiresAt
+		} else {
+			u.CurrentTier = TierFree
+			u.TierExpiresAt = nil
+		}
+		changed = true
+	}
+	for _, lot := range u.Lots {
+		if lot.ExpiresAt != nil && now.After(*lot.ExpiresAt) && lot.RemainingMicros > 0 {
+			lot.RemainingMicros = 0
+			changed = true
+		}
+	}
+	if changed {
+		e.recomputeBalancesLocked(u)
+		_ = e.saveLocked()
+	}
+}
+
+func (e *Engine) recomputeBalancesLocked(u *UserMembershipState) {
+	var sub, topup int64
+	for _, lot := range u.Lots {
+		if lot.RemainingMicros <= 0 {
+			continue
+		}
+		if lot.Bucket == BucketSubscription {
+			sub += lot.RemainingMicros
+		} else {
+			topup += lot.RemainingMicros
+		}
+	}
+	u.SubAvailableMicros = sub
+	u.TopupAvailableMicros = topup
+}
+
+func (e *Engine) getOrCreateUserLocked(userID string) *UserMembershipState {
+	if userID == "" {
+		userID = "local-admin"
+	}
+	if u, ok := e.data.Users[userID]; ok {
+		return u
+	}
+	now := time.Now()
+	u := &UserMembershipState{
+		UserID:      userID,
+		DisplayName: userID,
+		CurrentTier: TierFree,
+		Version:     1,
+		UpdatedAt:   now,
+	}
+	e.data.Users[userID] = u
+	return u
+}
+
+func (e *Engine) appendLedgerLocked(u *UserMembershipState, entryType string, delta int64, scene, ref, note string) {
+	e.data.Ledgers = append(e.data.Ledgers, LedgerEntry{
+		ID:              newID("led"),
+		UserID:          u.UserID,
+		Type:            entryType,
+		DeltaMicros:     delta,
+		SubAfterMicros:  u.SubAvailableMicros,
+		TopupAfterMicro: u.TopupAvailableMicros,
+		ReservedAfter:   u.ReservedMicros,
+		Scene:           scene,
+		ReferenceID:     ref,
+		Note:            note,
+		CreatedAt:       time.Now(),
+	})
+}
+
+func (e *Engine) load() error {
+	raw, err := os.ReadFile(e.storageFile)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, &e.data)
+}
+
+func (e *Engine) saveLocked() error {
+	raw, err := json.MarshalIndent(e.data, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := e.storageFile + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, e.storageFile)
+}
+
+func cloneUser(u *UserMembershipState) *UserMembershipState {
+	raw, _ := json.Marshal(u)
+	var copyObj UserMembershipState
+	_ = json.Unmarshal(raw, &copyObj)
+	return &copyObj
+}
+
+func cloneReservation(r *BillingReservation) *BillingReservation {
+	if r == nil {
+		return nil
+	}
+	cp := *r
+	if len(r.Allocations) > 0 {
+		cp.Allocations = make([]LotAllocation, len(r.Allocations))
+		copy(cp.Allocations, r.Allocations)
+	}
+	return &cp
+}
+
+func hashCode(s string) string {
+	sum := sha256.Sum256([]byte(strings.ToUpper(strings.TrimSpace(s))))
+	return hex.EncodeToString(sum[:])
+}
+
+func newID(prefix string) string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	if prefix == "" {
+		return hex.EncodeToString(b)
+	}
+	return prefix + "_" + hex.EncodeToString(b)
+}

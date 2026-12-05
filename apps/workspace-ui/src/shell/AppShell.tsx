@@ -1,0 +1,103 @@
+import { useEffect } from "react";
+import { ExternalLink } from "lucide-react";
+import { clsx } from "@/core/format";
+import { useHotkey } from "@/core/hooks";
+import { usePrefs } from "@/core/prefs";
+import { useRoute } from "@/core/router";
+import { useSession } from "@/core/session";
+import { useUi } from "@/core/ui-store";
+import { useWindows } from "@/core/window";
+import { hasOpenLayer } from "@/ui";
+import { ChatDrawer } from "@/features/chat";
+import { Sidebar } from "./Sidebar";
+import { Header } from "./Header";
+import { StatusBar } from "./StatusBar";
+import { Desk } from "./Desk";
+import { ToolHost } from "./ToolHost";
+import { CommandPalette } from "./CommandPalette";
+import { BootScreen } from "./BootScreen";
+import { useActiveTool } from "./useTools";
+import "./shell.css";
+
+function useGlobalHotkeys() {
+  const setPalette = useUi((s) => s.setPaletteOpen);
+  const paletteOpen = useUi((s) => s.paletteOpen);
+  const toggleChat = () => useUi.getState().setChatDrawerOpen(!useUi.getState().chatDrawerOpen);
+  useHotkey("mod+k", (e) => {
+    e.preventDefault();
+    setPalette(!paletteOpen);
+  });
+  useHotkey("mod+b", (e) => {
+    e.preventDefault();
+    const p = usePrefs.getState();
+    p.setCompactSidebar(!p.compactSidebar);
+  });
+  useHotkey("mod+j", (e) => {
+    if (useWindows.getState().focusedId === "team-chat") return;
+    e.preventDefault();
+    toggleChat();
+  });
+  useHotkey("mod+d", (e) => {
+    if (hasOpenLayer()) return;
+    if (useWindows.getState().wins.some((w) => w.mode !== "min")) {
+      e.preventDefault();
+      useWindows.getState().minimizeAll();
+    }
+  });
+}
+
+/** 主工作台外壳：极简分类侧栏 + 桌面/分类启动台 + 可自由拖动窗口层 */
+export function AppShell() {
+  const phase = useSession((s) => s.phase);
+  const compact = usePrefs((s) => s.compactSidebar);
+  const focusedId = useWindows((s) => s.focusedId);
+  useGlobalHotkeys();
+
+  // 当聊天窗口聚焦时收起聊天抽屉
+  useEffect(() => {
+    if (focusedId === "team-chat") useUi.getState().setChatDrawerOpen(false);
+  }, [focusedId]);
+
+  if (phase !== "ready") return <BootScreen />;
+
+  return (
+    <div className={clsx("hh-app", compact && "hh-app--compact")}>
+      <Sidebar />
+      <div className="hh-main">
+        <Header />
+        <main className="hh-viewport" id="hh-viewport">
+          <Desk />
+        </main>
+      </div>
+      <StatusBar />
+      <CommandPalette />
+      <ChatDrawer />
+    </div>
+  );
+}
+
+/** 独立工具窗口（/?tool=x&detached=1）：精简标题条 + 工具页 */
+export function DetachedShell() {
+  const phase = useSession((s) => s.phase);
+  const { tool } = useActiveTool();
+  if (phase !== "ready") return <BootScreen />;
+  const Icon = tool?.Icon || ExternalLink;
+  return (
+    <div className="hh-app hh-app--detached">
+      <div className="hh-main">
+        <div className="hh-detached-bar">
+          <div className="hh-detached-bar__title">
+            <Icon />
+            <span className="hh-ellipsis">{tool?.name || "花花工具箱"}</span>
+          </div>
+          <div className="hh-header__spacer" />
+          <div id="hh-page-actions" className="hh-page-actions" />
+        </div>
+        <main className="hh-viewport" id="hh-viewport">
+          <ToolHost tool={tool} />
+        </main>
+      </div>
+      <StatusBar />
+    </div>
+  );
+}

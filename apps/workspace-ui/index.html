@@ -1,0 +1,31 @@
+﻿<!doctype html>
+<html lang="zh-CN" data-appearance="dark" data-accent="warm">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>花花工具箱</title>
+    <link rel="icon" type="image/png" href="/brand/huahua-icon-64.png" />
+    <script>
+      /* 首帧主题：避免深色模式闪白 */
+      (function () {
+        try {
+          var raw = null;
+          for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (k && k.indexOf("huahua_v7_prefs_") === 0) { raw = localStorage.getItem(k); break; }
+          }
+          var p = raw ? JSON.parse(raw) : {};
+          var a = p.appearance || "dark";
+          if (a === "system") a = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          document.documentElement.setAttribute("data-appearance", a);
+          document.documentElement.setAttribute("data-accent", p.accent || "warm");
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

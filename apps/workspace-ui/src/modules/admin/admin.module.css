@@ -1,0 +1,315 @@
+/* ============================================================================
+   Admin Console, Bug Feedback & Usage Guide Styles (Warm Focus v2)
+   All colors via CSS tokens; responsive to window size via @container queries.
+   ============================================================================ */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.statsRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+@container (max-width: 860px) {
+  .statsRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 520px) {
+  .statsRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.providerGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+}
+
+.providerCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.providerCard:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.providerCardActive {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.providerBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  margin-bottom: var(--sp-4);
+}
+
+.inlineActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.codeMono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  user-select: text;
+}
+
+.policyBar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
+.generatedBox {
+  margin-top: var(--sp-3);
+  padding: 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.probeBox {
+  margin-top: var(--sp-3);
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.probeBoxOk {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+}
+
+.probeBoxErr {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+
+.modelTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 132px;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+
+/* ---- Bug Feedback ---- */
+.bugCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.bugCardUnread {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.bugSteps {
+  font-size: var(--fs-13);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+}
+
+.bugDiag {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  padding: 6px 10px;
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.bugReplyBox {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  font-size: var(--fs-12);
+}
+
+.adminReplyBar {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+@container (max-width: 620px) {
+  .adminReplyBar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.thumbStrip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.thumbItem {
+  position: relative;
+  display: inline-flex;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.thumbImg {
+  display: block;
+  height: 68px;
+  max-width: 120px;
+  object-fit: cover;
+  cursor: pointer;
+}
+
+.thumbRemove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+}
+
+.thumbRemove svg {
+  width: 12px;
+  height: 12px;
+}
+
+.lightboxImg {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  object-fit: contain;
+}
+
+/* ---- Usage Guide ---- */
+.guidePage {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--sp-5) var(--sp-6);
+  gap: var(--sp-3);
+  overflow: hidden;
+}
+
+.guideFrameWrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+}
+
+.guideIframe {
+  width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 0;
+  background: var(--surface);
+}
+
+.guideScrollArea {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: var(--sp-4);
+}
+
+.guideStepsGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+@container (max-width: 720px) {
+  .guideStepsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.guidePreviewImg {
+  width: 100%;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  margin-top: var(--sp-3);
+  cursor: pointer;
+  transition: transform var(--t-fast) var(--ease);
+}
+
+.guidePreviewImg:hover {
+  transform: scale(1.008);
+}
+
+.stepList {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--fs-13);
+  line-height: 1.65;
+}

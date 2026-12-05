@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="green">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>花花的工具箱 v6.0 · 本机与云端双模协作版</title>
+  <link rel="stylesheet" href="/app.css" />
+  <link rel="stylesheet" href="/m8.css" />
+  <link rel="stylesheet" href="/m10_overseas.css" />
+</head>
+<body>
+  <div id="app" class="shell">
+    <!-- 左侧原生感导航栏（支持 248px 标准态与 64px CompactSidebar 紧凑图标态） -->
+    <aside class="sidebar" id="mainSidebar">
+      <div class="brand-header">
+        <div class="brand-logo" title="花花的工具箱 6.0">❀</div>
+        <div class="brand-titles">
+          <div class="brand-cn">花花的工具箱</div>
+          <div class="brand-en">HUAHUA STUDIO 6.0</div>
+        </div>
+        <button class="sidebar-collapse-btn" id="toggleCompactSidebarBtn" title="切换 64px 紧凑图标侧栏 / 展开侧栏">⇤</button>
+      </div>
+
+      <div class="wallet-pill" id="sidebarWalletPill" title="点击进入会员与积分中心">
+        <div class="wallet-tier" id="sidebarTierBadge">免费体验版</div>
+        <div class="wallet-points"><span id="sidebarPointsValue">--</span> 积分</div>
+      </div>
+
+      <div class="sidebar-search">
+        <input id="toolSearchInput" type="search" placeholder="搜索 45 项创作工具…" />
+      </div>
+
+      <nav id="sidebarNav" class="sidebar-nav"></nav>
+
+      <div class="sidebar-footer">
+        <div class="mode-indicator" id="sidebarModeIndicator" style="cursor:pointer;" title="点击切换本机微内核 / 远程云服务器">
+          <span class="dot-online" id="sidebarModeDot"></span>
+          <span id="sidebarModeText">本机微内核已就绪 · 离线可用</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 右侧主内容区 -->
+    <div class="main-area" id="mainArea">
+      <!-- 紧凑顶部工作栏（集成系统跑马灯公告栏 + 快捷音乐/影视/Bug反馈/聊天/检查更新 + 五套账号主题） -->
+      <header class="topbar">
+        <div class="breadcrumb" style="display:flex;align-items:center;gap:8px;min-width:0;">
+          <span class="crumb-root">工作空间 /</span>
+          <strong id="currentPageTitle" style="white-space:nowrap;">工具首页</strong>
+          <button class="btn btn-sm top-quick-pill" id="detachCurrentToolBtn" title="在独立任务栏窗口中打开当前工具">🗗 独立窗口</button>
+        </div>
+
+        <!-- 原版常驻跑马灯系统公告栏 -->
+        <div class="topbar-marquee-shell" id="topMarqueeShell" title="点击查看完整系统公告详情（管理员可发布新公告）">
+          <span class="marquee-horn">📢</span>
+          <div class="marquee-viewport">
+            <div class="marquee-track" id="topMarqueeText">花花工具箱 v6.0 全量升级已就绪：新增最新版三栏/独立窗口聊天、剧集每日成本日报、NAS共享中心与休闲桌游大厅！</div>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button class="btn btn-sm top-quick-pill" id="topLxMusicBtn" title="快捷唤起洛雪音乐/BGM氛围电台">♫ 洛雪音乐</button>
+          <button class="btn btn-sm top-quick-pill" id="topFilmBtn" title="快捷唤起花花影视播放器">▶ 花花影视</button>
+          <button class="btn btn-sm top-quick-pill" id="topBugBtn" title="提交 Bug 反馈与查看管理员修复回执">
+            🐞 Bug反馈 <span id="topBugBadge" class="chat-unread-pill hidden">0</span>
+          </button>
+          <button class="btn btn-sm top-quick-pill" id="topOpenChatBtn" title="进入即时聊天或唤起独立聊天窗口">
+            💬 打开聊天 <span id="topOpenChatBadge" class="chat-unread-pill hidden">0</span>
+          </button>
+          <button class="btn btn-sm top-quick-pill" id="topCheckUpdateBtn" title="查看 v6.0 版本详情与检查更新">v6.0 检查更新</button>
+
+          <div class="machine-license-pill" id="machineLicensePill" title="点击打开【设备授权与一机一码中心】">
+            <span class="machine-code-chip" id="copyTopMachineIdBtn" title="点击一键复制本机硬件机器码">🖥 本机码 --</span>
+            <span class="status-tag warn" id="machineQuotaBadge">检测中…</span>
+          </div>
+          <button class="btn btn-sm conn-pill-btn" id="connModeBtn" title="切换本机离线微内核或连接远程云服务器登录">
+            🖥 本机微内核 · local-admin
+          </button>
+          <div class="theme-switcher" id="themeSwitcher">
+            <button data-theme-id="warm" title="暖阳黄">暖阳黄</button>
+            <button data-theme-id="dark" title="夜间黑">夜间黑</button>
+            <button data-theme-id="slate" title="雾灰">雾灰</button>
+            <button data-theme-id="green" class="active" title="护眼绿">护眼绿</button>
+            <button data-theme-id="purple" title="淡雅紫">淡雅紫</button>
+          </div>
+          <button class="btn btn-primary btn-sm" id="quickRechargeBtn">💳 充值</button>
+        </div>
+      </header>
+
+      <!-- 收到 @所有人 / @我 / 新私聊时的主界面顶部强提醒横幅 -->
+      <div id="globalChatAlertBanner" class="global-chat-alert-banner hidden">
+        <span id="globalChatAlertText">🔔 收到新聊天提醒（点击直达）</span>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button class="btn btn-primary btn-sm" id="globalChatAlertGoBtn">立即查看 ›</button>
+          <button class="btn btn-sm" id="globalChatAlertCloseBtn">✕</button>
+        </div>
+      </div>
+
+      <main id="workspaceViewport" class="viewport"></main>
+
+      <!-- 26px 独立底部状态栏（右侧严格 yyyy-MM-dd · HH:mm:ss 实时时钟） -->
+      <footer class="statusbar">
+        <div id="statusEngineText">内核状态：连接中…</div>
+        <div id="statusClockText"></div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 连接模式切换与云端账号登录/注册弹窗 -->
+  <div id="connModalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>🌐 运行模式切换与云端团队登录</h3>
+        <button class="btn btn-sm" id="closeConnModalBtn">✕</button>
+      </div>
+      <div id="connModalBody"></div>
+    </div>
+  </div>
+
+  <!-- 真实支付订单收银台弹窗 -->
+  <div id="payModalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>💳 订单支付收银台 (实时回调核验)</h3>
+        <button class="btn btn-sm" id="closePayModalBtn">✕</button>
+      </div>
+      <div id="payModalBody"></div>
+    </div>
+  </div>
+
+  <!-- 设备授权与一机一码验证中心弹窗 -->
+  <div id="licenseModalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h3 id="licenseModalTitle">🔐 设备授权与一机一码中心</h3>
+        <button class="btn btn-sm" id="closeLicenseModalBtn">✕</button>
+      </div>
+      <div id="licenseModalBody"></div>
+    </div>
+  </div>
+
+  <!-- 无限画布 2.0 协作邀请 / 历史快照回滚 / 影策插件与渠道配置弹窗 -->
+  <div id="canvasModalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h3 id="canvasModalTitle">画布协同设置</h3>
+        <button class="btn btn-sm" id="closeCanvasModalBtn">✕</button>
+      </div>
+      <div id="canvasModalBody"></div>
+    </div>
+  </div>
+
+  <!-- 即时聊天 2.0 建群 / 成员管理 / 个人资料 / 全局搜索 / 管理员控骰弹窗 -->
+  <div id="chatModalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card" id="chatModalCard">
+      <div class="modal-header">
+        <h3 id="chatModalTitle">即时聊天设置</h3>
+        <button class="btn btn-sm" id="closeChatModalBtn">✕</button>
+      </div>
+      <div id="chatModalBody"></div>
+    </div>
+  </div>
+
+  <!-- 1:1 复刻独立双页签表情包面板 (ChatStickerPicker 650×600) -->
+  <div id="stickerPickerBackdrop" class="modal-backdrop hidden">
+    <div class="sticker-picker-dialog" id="stickerPickerDialog">
+      <div class="sticker-picker-header">
+        <div class="sticker-picker-tabs">
+          <button class="active" id="stkTabEmojiBtn" type="button">😊 常用表情</button>
+          <button id="stkTabCustomBtn" type="button">🖼 我的表情</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="muted" style="font-size:11.5px;">单击直接独立发送 · 绝不清空输入框草稿</span>
+          <button class="btn btn-sm" id="closeStickerPickerBtn" type="button">✕</button>
+        </div>
+      </div>
+      <div id="stickerPickerBody" class="sticker-picker-body"></div>
+    </div>
+  </div>
+
+  <!-- 通用系统公告 / Bug回执 / 洛雪音乐 / 检查更新弹窗 -->
+  <div id="m8ModalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-wide" id="m8ModalCard">
+      <div class="modal-header">
+        <h3 id="m8ModalTitle">系统消息</h3>
+        <button class="btn btn-sm" id="closeM8ModalBtn">✕</button>
+      </div>
+      <div id="m8ModalBody"></div>
+    </div>
+  </div>
+
+  <!-- 消息右键/悬停气泡操作菜单 (Popover) -->
+  <div id="chatMsgActionPopover" class="chat-msg-popover hidden"></div>
+
+  <!-- 聊天图片与视频流式预览灯箱 -->
+  <div id="chatMediaLightbox" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-wide" style="text-align:center;">
+      <div class="modal-header">
+        <h3 id="chatLightboxTitle">多媒体预览</h3>
+        <button class="btn btn-sm" id="closeChatLightboxBtn">✕</button>
+      </div>
+      <div id="chatLightboxBody" style="max-height:74vh;overflow:auto;"></div>
+    </div>
+  </div>
+
+  <!-- 全局右下角折叠恢复胶囊按钮 + 双栏浮层聊天抽屉 (244px 会话列表栏 + 右侧消息栏) -->
+  <button id="globalChatFab" class="chat-fab hidden" title="快捷打开花花即时聊天双栏抽屉（免离开当前工具页秒回消息）">
+    <span id="globalChatFabIcon">💬</span>
+    <span id="globalChatFabText">聊天</span>
+    <span id="globalChatFabBadge" class="chat-unread-pill hidden">0</span>
+  </button>
+
+  <aside id="globalChatDrawer" class="chat-drawer chat-drawer-dual hidden" aria-label="快捷双栏聊天抽屉">
+    <div class="chat-drawer-sidebar">
+      <div class="chat-drawer-side-top">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="font-size:13.5px;">💬 会话列表</strong>
+          <button class="btn btn-sm" style="padding:2px 8px;font-size:11px;" onclick="openCreateGroupModal()">＋建群</button>
+        </div>
+        <input id="drawerSessionSearch" class="input-field" style="margin-top:6px;padding:5px 9px;font-size:12px;border-radius:99px;" placeholder="搜索成员或群聊" />
+      </div>
+      <div id="drawerSessionList" class="chat-drawer-session-list"></div>
+      <!-- 兼容隐藏选择器 -->
+      <select id="drawerChannelSelect" class="hidden"></select>
+    </div>
+
+    <div class="chat-drawer-main">
+      <div class="chat-drawer-header">
+        <div style="min-width:0;flex:1;">
+          <div style="font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="drawerActiveTitle">花花全员群</div>
+          <div class="muted" style="font-size:11px;" id="drawerActiveSub">已同步 · 即时中继</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:5px;">
+          <button class="btn btn-sm" id="drawerWideModeBtn" title="切换宽屏展开 / 右侧紧凑抽屉">↔ 宽屏</button>
+          <button class="btn btn-sm" id="drawerStandaloneBtn" title="在独立任务栏窗口打开花花聊天">🗗 独立窗</button>
+          <button class="btn btn-sm" id="drawerExpandFullBtn" title="进入主界面聊天工作台">↗ 全屏</button>
+          <button class="btn btn-sm" id="drawerCloseBtn" title="收起抽屉">✕</button>
+        </div>
+      </div>
+
+      <!-- 固定位置 56×56 摇骰子动画浮层 -->
+      <div id="drawerDiceStage" class="chat-stationary-dice-stage hidden"></div>
+
+      <div class="chat-vscroll-wrap">
+        <div class="virtual-scroll-host" id="drawerVirtualViewport">
+          <div id="drawerVirtualPhantom" class="virtual-phantom"></div>
+        </div>
+        <button id="drawerNewMsgPill" class="chat-new-pill hidden">↓ 有新消息</button>
+      </div>
+
+      <div id="drawerPopoverHost" class="chat-popover hidden"></div>
+
+      <div class="chat-composer-shell chat-drawer-composer-shell">
+        <div id="drawerReplyBar" class="chat-reply-bar hidden"></div>
+        <div id="drawerPendingAttachBar" class="chat-pending-attach hidden"></div>
+        <div id="drawerSendFailBar" class="chat-send-fail-bar hidden"></div>
+        <div class="chat-drawer-tools">
+          <button class="btn btn-sm" id="drawerStickerBtn" title="打开双页签表情面板">☺ 表情</button>
+          <button class="btn btn-sm" id="drawerMentionBtn" title="群聊 @所有人 或指定成员">@所有人</button>
+          <button class="btn btn-sm" id="drawerImageBtn" title="上传或拖拽图片/视频">📎 附件</button>
+          <button class="btn btn-sm" id="drawerDiceBtn" title="服务端防作弊掷骰子 (仅群聊)">🎲 骰子</button>
+          <button class="btn btn-sm chat-admin-dice-pill hidden" id="drawerAdminDiceBtn" title="管理员预设点数">控骰</button>
+          <button class="btn btn-sm" id="drawerAudioBtn" title="发送音频文件">🎵 音频</button>
+          <button class="btn btn-sm" id="drawerRecordBtn" title="录制语音消息">🎙 录音</button>
+          <input type="file" id="drawerFileInput" class="hidden" accept=".png,.jpg,.jpeg,.gif,.webp,.bmp,.mp4,.m4v,.mov,.webm,.wav,.mp3,.m4a,.aac,.ogg" />
+        </div>
+        <div class="chat-compose-inner">
+          <textarea id="drawerComposeInput" rows="2" placeholder="输入消息，Enter 发送 / Shift+Enter 换行…"></textarea>
+          <button class="btn chat-green-send-btn" id="drawerSendBtn">发送</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div id="browserPetHost" class="browser-pet-host hidden" title="按住左键拖拽桌宠 · 双击跳跃互动"></div>
+  <div id="toastHost" class="toast-host"></div>
+  <script src="/app.js"></script>
+  <script src="/m8.js"></script>
+  <script src="/m10_overseas.js"></script>
+</body>
+</html>

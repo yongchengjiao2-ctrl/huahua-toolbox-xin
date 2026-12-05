@@ -1,0 +1,73 @@
+{
+  "manifest_version": 3,
+  "name": "831 高清素材下载器",
+  "version": "5.5.45",
+  "description": "剧集原视频下载、添加剧本、每批5章分析与批量上传资产图。",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "unlimitedStorage",
+    "tabs",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://w2.831xz.com/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/cat-16.png",
+    "32": "icons/cat-32.png",
+    "48": "icons/cat-48.png",
+    "128": "icons/cat-128.png"
+  },
+  "action": {
+    "default_title": "打开 831 高清素材下载器",
+    "default_icon": {
+      "16": "icons/cat-16.png",
+      "32": "icons/cat-32.png",
+      "48": "icons/cat-48.png",
+      "128": "icons/cat-128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.831xz.com/video-storyboarding/*/storyboard/*",
+        "*://831xz.com/video-storyboarding/*/storyboard/*"
+      ],
+      "js": [
+        "episode-capture.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://*.831xz.com/video-generation/*/clip-manage*",
+        "*://831xz.com/video-generation/*/clip-manage*",
+        "*://*.831xz.com/video-storyboarding/*/storyboard/*",
+        "*://831xz.com/video-storyboarding/*/storyboard/*"
+      ],
+      "js": [
+        "episode-content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://*.831xz.com/video-generation/*/clip-manage*",
+        "https://831xz.com/video-generation/*/clip-manage*"
+      ],
+      "js": [
+        "duration-core.js",
+        "generation-core.js",
+        "generation-engine.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+/* ================================================================ 桌宠形象 */
+.avatar {
+  --pet-tint: var(--accent);
+  --pet-line: color-mix(in srgb, var(--pet-tint) 30%, black);
+  display: block;
+  overflow: visible;
+}
+
+.furLight { stop-color: color-mix(in srgb, var(--pet-tint) 30%, white); }
+.furMid { stop-color: color-mix(in srgb, var(--pet-tint) 70%, white); }
+.furDeep { stop-color: var(--pet-tint); }
+.shineStop { stop-color: white; stop-opacity: 0.45; }
+.shineStopEnd { stop-color: white; stop-opacity: 0; }
+
+.line { stroke: var(--pet-line); stroke-width: 3; stroke-linejoin: round; }
+.shadow { fill: var(--pet-line); opacity: 0.18; }
+.belly { fill: color-mix(in srgb, var(--pet-tint) 12%, white); opacity: 0.9; }
+.innerEar { fill: color-mix(in srgb, var(--danger) 45%, white); opacity: 0.85; }
+.stripes { stroke: color-mix(in srgb, var(--pet-tint) 75%, black); stroke-width: 3.4; stroke-linecap: round; opacity: 0.55; fill: none; }
+.tail { stroke: var(--pet-line); stroke-width: 3; stroke-linejoin: round; }
+.tailFin { fill: color-mix(in srgb, var(--pet-tint) 80%, black); stroke: var(--pet-line); stroke-width: 2; stroke-linejoin: round; }
+.eyeRim { fill: var(--pet-line); }
+.eyeGreen { fill: color-mix(in srgb, var(--success) 84%, var(--warning)); }
+.eye { fill: var(--pet-line); }
+.eyeHi { fill: white; }
+.eyeHiSub { fill: white; opacity: 0.72; }
+.eyeArc { stroke: var(--pet-line); stroke-width: 4; stroke-linecap: round; fill: none; }
+.cheek { fill: var(--danger); opacity: 0.28; }
+.nose { fill: color-mix(in srgb, var(--danger) 60%, var(--pet-line)); }
+.mouth { stroke: var(--pet-line); stroke-width: 2.8; stroke-linecap: round; fill: none; }
+.whisker { stroke: var(--pet-line); stroke-width: 2; stroke-linecap: round; opacity: 0.5; }
+.glasses { fill: none; stroke: var(--pet-line); stroke-width: 2.6; opacity: 0.85; }
+
+.bodyGroup, .headGroup, .wavePaw, .tail {
+  transform-box: fill-box;
+}
+.bodyGroup { transform-origin: 50% 100%; }
+.headGroup { transform-origin: 50% 90%; }
+.wavePaw { transform-origin: 30% 30%; }
+.tail { transform-origin: 0% 100%; }
+
+/* 待机呼吸 */
+.act_idle .bodyGroup { animation: petBreathe 3.2s var(--ease) infinite; }
+.act_idle .tail { animation: petTail 2.8s ease-in-out infinite; }
+/* 元气挥手 */
+.act_wave .wavePaw { animation: petWave 0.9s ease-in-out infinite; }
+.act_wave .headGroup { animation: petTilt 1.8s ease-in-out infinite; }
+.act_wave .tail { animation: petTail 1.4s ease-in-out infinite; }
+/* 开心跳跃 */
+.act_jump .bodyGroup { animation: petJump 0.9s cubic-bezier(0.3, 0.7, 0.4, 1) infinite; }
+.act_jump .shadow { animation: petShadow 0.9s cubic-bezier(0.3, 0.7, 0.4, 1) infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+/* 专注陪剪 */
+.act_focus .headGroup { animation: petFocus 4s ease-in-out infinite; }
+.act_focus .tail { animation: petTail 4s ease-in-out infinite; }
+
+@keyframes petBreathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.02, 0.975); }
+}
+@keyframes petTail {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-9deg); }
+}
+@keyframes petWave {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  40% { transform: translate(6px, -46px) rotate(-28deg); }
+  60% { transform: translate(8px, -46px) rotate(-8deg); }
+}
+@keyframes petTilt {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(5deg); }
+}
+@keyframes petJump {
+  0%, 100% { transform: translateY(0) scale(1.03, 0.96); }
+  15% { transform: translateY(0) scale(0.97, 1.04); }
+  45% { transform: translateY(-34px) scale(1, 1); }
+  75% { transform: translateY(0) scale(1.04, 0.95); }
+}
+@keyframes petShadow {
+  0%, 100% { transform: scale(1); opacity: 0.18; }
+  45% { transform: scale(0.7); opacity: 0.08; }
+}
+@keyframes petFocus {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3deg); }
+}
+
+/* ================================================================ 网页桌宠宿主（旧版 #browserPetHost） */
+.host {
+  position: fixed;
+  right: 26px;
+  bottom: 88px;
+  z-index: 980;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.22));
+  animation: petEnter var(--t-slow) var(--ease);
+}
+.hostDragging { cursor: grabbing; }
+
+.nameTag {
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+  padding: 3px 10px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-12);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.host:hover .nameTag,
+.hostDragging .nameTag { opacity: 1; }
+
+@keyframes petEnter {
+  from { opacity: 0; transform: translateY(12px) scale(0.92); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar *, .host { animation: none !important; }
+}

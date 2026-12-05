@@ -1,0 +1,41 @@
+﻿<!doctype html>
+<html lang="zh-CN" data-appearance="dark" data-accent="warm">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>花花工具箱</title>
+    <link rel="icon" type="image/png" href="/brand/huahua-icon-64.png" />
+    <script>
+      /* 首帧主题：避免深色模式闪白 */
+      (function () {
+        try {
+          var raw = null;
+          for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (k && k.indexOf("huahua_v7_prefs_") === 0) { raw = localStorage.getItem(k); break; }
+          }
+          var p = raw ? JSON.parse(raw) : {};
+          var a = p.appearance || "dark";
+          if (a === "system") a = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          document.documentElement.setAttribute("data-appearance", a);
+          document.documentElement.setAttribute("data-accent", p.accent || "warm");
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/app.js"></script>
+    <link rel="modulepreload" crossorigin href="/chunks/rolldown-runtime-BLXQ4ufn.js">
+    <link rel="modulepreload" crossorigin href="/chunks/vendor-DWVNpGWq.js">
+    <link rel="modulepreload" crossorigin href="/chunks/core-CgG-bzAe.js">
+    <link rel="modulepreload" crossorigin href="/chunks/ui-BSR4KPF6.js">
+    <link rel="modulepreload" crossorigin href="/m8.js">
+    <link rel="stylesheet" crossorigin href="/chunks/ui-BPtyPCmG.css">
+    <link rel="stylesheet" crossorigin href="/m8.css">
+    <link rel="stylesheet" crossorigin href="/app.css">
+      <link rel="modulepreload" href="/m10_overseas.js" />
+    <link rel="stylesheet" href="/m10_overseas.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

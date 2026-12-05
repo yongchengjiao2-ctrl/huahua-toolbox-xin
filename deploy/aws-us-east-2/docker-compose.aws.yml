@@ -1,0 +1,161 @@
+# =============================================================================
+# 花花工具箱 6.0 · AWS us-east-2 生产容器编排 (docker-compose.aws.yml)
+#
+# 双数据库运行模式（同一份编排文件无缝切换）：
+#   模式 A · AWS Lightsail / 单机测试（本机 PostgreSQL 16 容器 + 自动执行 001+002 迁移）：
+#     docker compose --env-file .env.aws -f docker-compose.aws.yml --profile local-db up -d --build
+#
+#   模式 B · AWS EC2 + Amazon RDS PostgreSQL 16（外置托管数据库，无需拉起本机 postgres）：
+#     在 .env.aws 中设置 HUAHUA_DB_DSN=postgres://user:pass@xxx.us-east-2.rds.amazonaws.com:5432/huahua_toolbox?sslmode=require
+#     docker compose --env-file .env.aws -f docker-compose.aws.yml up -d --build
+#
+#   若使用预构建镜像（免服务器本地编译）：
+#     在 .env.aws 中设置 HUAHUA_SERVER_IMAGE=<registry>/huahua-core-server:6.0.0
+#     docker compose --env-file .env.aws -f docker-compose.aws.yml [--profile local-db] up -d --no-build
+# =============================================================================
+name: huahua-toolbox-aws-us-east-2
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: huahua-aws-postgres
+    profiles:
+      - local-db
+    restart: unless-stopped
+    environment:
+      TZ: "${TZ:-Asia/Shanghai}"
+      POSTGRES_DB: "${POSTGRES_DB:-huahua_toolbox}"
+      POSTGRES_USER: "${POSTGRES_USER:-huahua}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?使用 --profile local-db 时必须在 .env.aws 中设置高强度 POSTGRES_PASSWORD}"
+    volumes:
+      - huahua_aws_pgdata:/var/lib/postgresql/data
+      - ../us-server/migrations/001_init_postgres.sql:/docker-entrypoint-initdb.d/001_init_postgres.sql:ro
+      - ./migrations/002_fusion_postgres.sql:/docker-entrypoint-initdb.d/002_fusion_postgres.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-huahua} -d ${POSTGRES_DB:-huahua_toolbox}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - huahua_aws_net
+
+  huahua-server:
+    image: "${HUAHUA_SERVER_IMAGE:-huahua-core-server:aws-6.0}"
+    build:
+      context: ../..
+      dockerfile: deploy/server/Dockerfile
+    container_name: huahua-aws-core-server
+    restart: unless-stopped
+    env_file:
+      - path: .env.aws
+        required: false
+    environment:
+      TZ: "${TZ:-Asia/Shanghai}"
+      AWS_REGION: "${AWS_REGION:-us-east-2}"
+      HUAHUA_REGION_TAG: "${HUAHUA_REGION_TAG:-AWS us-east-2 (Ohio)}"
+      HUAHUA_MODE: "server"
+      HUAHUA_ADDR: "0.0.0.0:8080"
+      HUAHUA_DATA_DIR: "/data"
+      HUAHUA_WEB_DIR: "/app/ui"
+      HUAHUA_PLUGINS_DIR: "/app/plugins/yingce-core"
+      HUAHUA_PUBLIC_URL: "${HUAHUA_PUBLIC_URL:-http://localhost}"
+
+      # 数据库配置：外置 Amazon RDS 请直接填 HUAHUA_DB_DSN；local-db 模式自动回退指向同网 postgres:5432
+      HUAHUA_DB_DRIVER: "${HUAHUA_DB_DRIVER:-postgres}"
+      HUAHUA_DB_DSN: "${HUAHUA_DB_DSN:-postgres://${POSTGRES_USER:-huahua}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-huahua_toolbox}?sslmode=disable}"
+
+      # 管理员引导与核心主密钥（HUAHUA_ADMIN_BOOTSTRAP_USER 与 HUAHUA_ADMIN_USER 双向兼容）
+      HUAHUA_ADMIN_BOOTSTRAP_USER: "${HUAHUA_ADMIN_BOOTSTRAP_USER:-${HUAHUA_ADMIN_USER:-admin}}"
+      HUAHUA_ADMIN_USER: "${HUAHUA_ADMIN_USER:-${HUAHUA_ADMIN_BOOTSTRAP_USER:-admin}}"
+      HUAHUA_ADMIN_PASSWORD: "${HUAHUA_ADMIN_PASSWORD:?请在 .env.aws 中设置高强度 HUAHUA_ADMIN_PASSWORD}"
+      HUAHUA_MASTER_KEY: "${HUAHUA_MASTER_KEY:?请在 .env.aws 中设置 64 位十六进制 HUAHUA_MASTER_KEY}"
+      HUAHUA_JWT_SECRET: "${HUAHUA_JWT_SECRET:?请在 .env.aws 中设置 64 位十六进制 HUAHUA_JWT_SECRET}"
+      HUAHUA_LEASE_PRIVATE_KEY: "${HUAHUA_LEASE_PRIVATE_KEY:-}"
+      HUAHUA_LEASE_SECRET: "${HUAHUA_LEASE_SECRET:-}"
+
+      # S2S 外部账号站双向 HMAC 鉴权 & 一机一码免费次数
+      HUAHUA_S2S_APP_ID: "${HUAHUA_S2S_APP_ID:-huahua-aws-us-east-2}"
+      HUAHUA_S2S_APP_SECRET: "${HUAHUA_S2S_APP_SECRET:-}"
+      HUAHUA_DEFAULT_MACHINE_FREE_USES: "${HUAHUA_DEFAULT_MACHINE_FREE_USES:-3}"
+
+      # 官网与大文件下载分发（S3 / CloudFront 托管 HuahuaToolbox-Setup-6.0.0-x64.exe）
+      HUAHUA_SITE_DOWNLOAD_URL: "${HUAHUA_SITE_DOWNLOAD_URL:-/downloads/HuahuaToolbox-Setup-6.0.0-x64.exe}"
+      HUAHUA_SITE_DOWNLOAD_SHA256: "${HUAHUA_SITE_DOWNLOAD_SHA256:-}"
+      HUAHUA_SITE_REQUIRE_LOGIN_FOR_DOWNLOAD: "${HUAHUA_SITE_REQUIRE_LOGIN_FOR_DOWNLOAD:-true}"
+      HUAHUA_AWS_S3_BUCKET: "${HUAHUA_AWS_S3_BUCKET:-}"
+      HUAHUA_AWS_CLOUDFRONT_DOMAIN: "${HUAHUA_AWS_CLOUDFRONT_DOMAIN:-}"
+
+      # 机器人风控总开关与五场景策略（「是否是机器人」后台控制中心）
+      HUAHUA_ANTIBOT_ENABLED: "${HUAHUA_ANTIBOT_ENABLED:-true}"
+      HUAHUA_ANTIBOT_PROVIDER: "${HUAHUA_ANTIBOT_PROVIDER:-builtin_pow}"
+      HUAHUA_ANTIBOT_SITE_KEY: "${HUAHUA_ANTIBOT_SITE_KEY:-}"
+      HUAHUA_ANTIBOT_SECRET_KEY: "${HUAHUA_ANTIBOT_SECRET_KEY:-}"
+      HUAHUA_ANTIBOT_SCENES: "${HUAHUA_ANTIBOT_SCENES:-register,login,sms}"
+
+      # 支付默认收款位置路由（「支付到哪个位置」）
+      HUAHUA_PAYMENT_DEFAULT_DEST: "${HUAHUA_PAYMENT_DEFAULT_DEST:-dest_default_primary}"
+
+      # 微信开放平台网站应用扫码登录（生产默认关闭 dev mock）
+      HUAHUA_WECHAT_OPEN_APP_ID: "${HUAHUA_WECHAT_OPEN_APP_ID:-}"
+      HUAHUA_WECHAT_OPEN_APP_SECRET: "${HUAHUA_WECHAT_OPEN_APP_SECRET:-}"
+      HUAHUA_WECHAT_OPEN_REDIRECT_URI: "${HUAHUA_WECHAT_OPEN_REDIRECT_URI:-}"
+      HUAHUA_WECHAT_DEV_MOCK: "${HUAHUA_WECHAT_DEV_MOCK:-false}"
+
+      # 短信验证码网关（生产默认关闭 dev echo）
+      HUAHUA_SMS_PROVIDER: "${HUAHUA_SMS_PROVIDER:-local}"
+      HUAHUA_SMS_WEBHOOK_URL: "${HUAHUA_SMS_WEBHOOK_URL:-}"
+      HUAHUA_SMS_WEBHOOK_TOKEN: "${HUAHUA_SMS_WEBHOOK_TOKEN:-}"
+      HUAHUA_SMS_SIGN_NAME: "${HUAHUA_SMS_SIGN_NAME:-花花工具箱}"
+      HUAHUA_SMS_TEMPLATE_CODE: "${HUAHUA_SMS_TEMPLATE_CODE:-}"
+      HUAHUA_TWILIO_ACCOUNT_SID: "${HUAHUA_TWILIO_ACCOUNT_SID:-}"
+      HUAHUA_TWILIO_AUTH_TOKEN: "${HUAHUA_TWILIO_AUTH_TOKEN:-}"
+      HUAHUA_TWILIO_FROM: "${HUAHUA_TWILIO_FROM:-}"
+      HUAHUA_SMS_DEV_ECHO: "${HUAHUA_SMS_DEV_ECHO:-false}"
+    volumes:
+      - huahua_aws_data:/data
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+    networks:
+      - huahua_aws_net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: huahua-aws-caddy
+    restart: unless-stopped
+    depends_on:
+      huahua-server:
+        condition: service_healthy
+    environment:
+      HUAHUA_DOMAIN: "${HUAHUA_DOMAIN:-:80}"
+      ACME_EMAIL: "${ACME_EMAIL:-ops@example.com}"
+    ports:
+      - "80:80"
+      - "443:443/tcp"
+      - "443:443/udp" # HTTP/3 QUIC 跨境加速端口（AWS 安全组/Lightsail 防火墙需放行 443/UDP）
+    volumes:
+      - ./Caddyfile.aws:/etc/caddy/Caddyfile:ro
+      - huahua_aws_caddy_data:/data
+      - huahua_aws_caddy_config:/config
+    networks:
+      - huahua_aws_net
+
+volumes:
+  huahua_aws_pgdata:
+    driver: local
+  huahua_aws_data:
+    driver: local
+  huahua_aws_caddy_data:
+    driver: local
+  huahua_aws_caddy_config:
+    driver: local
+
+networks:
+  huahua_aws_net:
+    driver: bridge

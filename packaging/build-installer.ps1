@@ -1,0 +1,273 @@
+﻿$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+
+function Resolve-PortableGoExe {
+    if ($env:HUAHUA_GO_EXE -and (Test-Path $env:HUAHUA_GO_EXE)) { return $env:HUAHUA_GO_EXE }
+    $cmd = Get-Command go -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $found = Get-PSDrive -PSProvider FileSystem | ForEach-Object {
+        Get-Item (Join-Path $_.Root "*\.local\tools\go\bin\go.exe") -ErrorAction SilentlyContinue
+    } | Select-Object -First 1 -ExpandProperty FullName
+    if ($found) { return $found }
+    throw "未找到 Go 编译器，请配置 PATH 或设置环境变量 HUAHUA_GO_EXE"
+}
+
+function Resolve-DotnetExe {
+    $cmd = Get-Command dotnet -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $fallback = "C:\Program Files\dotnet\dotnet.exe"
+    if (Test-Path $fallback) { return $fallback }
+    throw "未找到 dotnet SDK，用于编译独立版花花影视 HuahuaFilm.csproj (.NET Framework 4.8)"
+}
+
+$goExe = Resolve-PortableGoExe
+$dotnetExe = Resolve-DotnetExe
+$fwDir = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319"
+$csc = Join-Path $fwDir "csc.exe"
+if (-not (Test-Path $csc)) {
+    throw "未找到 Windows 原生 .NET Framework 4.8 C# 编译器: $csc"
+}
+
+$stageApp = Join-Path $root "build\stage\app"
+$stageX64Dir = Join-Path $stageApp "x64"
+$stageRoot = Join-Path $root "build\stage"
+$distDir = Join-Path $root "build\dist"
+$iconPath = Join-Path $root "assets\huahua.ico"
+$brandDir = Join-Path $root "apps\workspace-ui\public\brand"
+$brandAboutPng = Join-Path $brandDir "huahua-about-512.png"
+$brandLogoPng = Join-Path $brandDir "huahua-icon-128.png"
+$brandWavePng = Join-Path $brandDir "huahua-wave-256.png"
+$wvVendorDir = Join-Path $root "vendor\webview2"
+$vlcVendorDir = Join-Path $root "vendor\libvlc"
+
+if (-not (Test-Path $iconPath)) {
+    throw "缺少应用图标资源: $iconPath"
+}
+foreach ($brandAsset in @($brandAboutPng, $brandLogoPng, $brandWavePng)) {
+    if (-not (Test-Path $brandAsset)) {
+        throw "缺少 M33E 金渐层品牌图资源: $brandAsset"
+    }
+}
+
+# Remove any legacy build/shell-test or stage folders cleanly
+if (Test-Path (Join-Path $root "build\shell-test")) {
+    Remove-Item (Join-Path $root "build\shell-test") -Recurse -Force -ErrorAction SilentlyContinue
+}
+if (Test-Path $stageRoot) { Remove-Item $stageRoot -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $stageApp, $stageX64Dir, $distDir | Out-Null
+
+Write-Host "=== [1/5] 编译 Go 纯静态本机/云端双模微内核 core-engine.exe ===" -ForegroundColor Cyan
+Push-Location (Join-Path $root "services\core-engine")
+try {
+    $env:GOCACHE = Join-Path $root ".cache\go-build"
+    $env:CGO_ENABLED = "0"
+    & $goExe build -trimpath -ldflags="-s -w" -o (Join-Path $stageApp "core-engine.exe") .\cmd\core-engine
+    if ($LASTEXITCODE -ne 0) { throw "core-engine 编译失败" }
+} finally {
+    Pop-Location
+}
+
+Write-Host "=== [2/5] 编译双 .NET Framework 4.8 免依赖原生客户端 (HuahuaToolbox.exe + HuahuaFilm.exe) ===" -ForegroundColor Cyan
+$shellSrcFiles = @(Get-ChildItem -Path (Join-Path $root "apps\desktop-shell") -Filter "*.cs" -File | Sort-Object Name | ForEach-Object { $_.FullName })
+if ($shellSrcFiles.Count -lt 4) {
+    throw "桌面壳 C# 源码不完整（期望包含 Program.cs / YingceHost.cs / Browser831Host.cs / NativeAppsLauncher.cs），当前仅找到: $($shellSrcFiles.Count)"
+}
+$shellExe = Join-Path $stageApp "HuahuaToolbox.exe"
+
+& $csc /nologo /target:winexe /platform:x64 /optimize+ `
+    /win32icon:"$iconPath" `
+    /out:"$shellExe" `
+    /r:System.dll `
+    /r:System.Core.dll `
+    /r:System.Drawing.dll `
+    /r:System.Windows.Forms.dll `
+    /r:"$(Join-Path $fwDir 'System.Web.Extensions.dll')" `
+    /r:"$(Join-Path $wvVendorDir 'Microsoft.Web.WebView2.Core.dll')" `
+    /r:"$(Join-Path $wvVendorDir 'Microsoft.Web.WebView2.WinForms.dll')" `
+    @shellSrcFiles
+if ($LASTEXITCODE -ne 0) { throw "Desktop Shell (.NET Framework 4.8) 编译失败" }
+
+# Build independent original HuahuaFilm.exe (.NET Framework 4.8)
+$filmProj = Join-Path $root "apps\huahua-film\HuahuaFilm.csproj"
+& $dotnetExe build "$filmProj" -c Release --nologo
+if ($LASTEXITCODE -ne 0) { throw "独立花花影视 HuahuaFilm.csproj 编译失败" }
+
+$filmExeSrc = Join-Path $root "apps\huahua-film\bin\Release\net48\HuahuaFilm.exe"
+if (-not (Test-Path $filmExeSrc)) {
+    throw "未找到编译后的独立花花影视程序: $filmExeSrc"
+}
+Copy-Item $filmExeSrc (Join-Path $stageApp "HuahuaFilm.exe") -Force
+
+# Copy LibVLCSharp managed bindings ONLY (strictly NEVER copy 279MB native libvlc/ binaries!)
+foreach ($vlcDll in @("LibVLCSharp.dll", "LibVLCSharp.WinForms.dll")) {
+    $srcDll = Join-Path $vlcVendorDir $vlcDll
+    if (-not (Test-Path $srcDll)) { throw "缺少 LibVLCSharp 托管绑定: $srcDll" }
+    Copy-Item $srcDll (Join-Path $stageApp $vlcDll) -Force
+}
+
+# Copy WebView2 managed interop + dual-path native loader (root + x64\) for 100% compatibility
+Copy-Item (Join-Path $wvVendorDir "Microsoft.Web.WebView2.Core.dll") (Join-Path $stageApp "Microsoft.Web.WebView2.Core.dll") -Force
+Copy-Item (Join-Path $wvVendorDir "Microsoft.Web.WebView2.WinForms.dll") (Join-Path $stageApp "Microsoft.Web.WebView2.WinForms.dll") -Force
+Copy-Item (Join-Path $wvVendorDir "WebView2Loader.dll") (Join-Path $stageApp "WebView2Loader.dll") -Force
+Copy-Item (Join-Path $wvVendorDir "WebView2Loader.dll") (Join-Path $stageX64Dir "WebView2Loader.dll") -Force
+
+$leakedRuntimeConfigs = @(Get-ChildItem -Path $stageApp -Filter "*.runtimeconfig.json" -Recurse)
+if ($leakedRuntimeConfigs.Count -gt 0) {
+    throw "发现非预期的外部 .NET 运行时依赖配置: $($leakedRuntimeConfigs.FullName -join ', ')"
+}
+$leakedNativeLibVlc = @(Get-ChildItem -Path $stageApp -Include "libvlc.dll", "libvlccore.dll" -Recurse -File)
+if ((Test-Path (Join-Path $stageApp "libvlc")) -or $leakedNativeLibVlc.Count -gt 0) {
+    throw "严禁将 279MB 原生 libvlc 运行库打入轻量通用安装包！"
+}
+
+Write-Host "=== [3/5] 编译独立受管卸载程序 Uninstall.exe (v4.0.30319 + 嵌入金渐层品牌图) ===" -ForegroundColor Cyan
+$uninstallSrc = Join-Path $root "packaging\installer-src\UninstallProgram.cs"
+$uninstallExe = Join-Path $stageApp "Uninstall.exe"
+
+& $csc /nologo /target:winexe /platform:x64 /optimize+ `
+    /win32icon:"$iconPath" `
+    /out:"$uninstallExe" `
+    /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
+    /res:"$brandLogoPng,HuahuaLogo.png" `
+    /res:"$brandWavePng,HuahuaWave.png" `
+    "$uninstallSrc"
+if ($LASTEXITCODE -ne 0) { throw "Uninstall.exe 编译失败" }
+
+Write-Host "=== [4/5] 归档官方暖焦前端 (apps/workspace-web)/金渐层官网/原版轻量工具插件/100+ 影策插件并生成 managed-files.sha256 ===" -ForegroundColor Cyan
+$workspaceWebSrc = Join-Path $root "apps\workspace-web"
+if (-not (Test-Path (Join-Path $workspaceWebSrc "index.html"))) {
+    throw "官方暖焦生产前端目录缺失: $workspaceWebSrc，请先在 apps\workspace-ui 执行 npm run build"
+}
+Copy-Item $workspaceWebSrc (Join-Path $stageApp "ui") -Recurse -Force
+# 剥离未引用的历史试验资源（保留 brand/ 与 chunks/ 供暖焦官方前端完整运行）
+foreach ($unusedUiItem in @("m12_boot_cat.js", "m12_studio_ui.css", "splash-preview.html")) {
+    $unusedPath = Join-Path (Join-Path $stageApp "ui") $unusedUiItem
+    if (Test-Path $unusedPath) { Remove-Item $unusedPath -Recurse -Force }
+}
+
+# 构建期官方暖焦前端硬校验：确保所有约定入口/品牌图/分包完整，标题干净且零小组/旧版文案泄漏
+$stagedUiDir = Join-Path $stageApp "ui"
+$stagedIdxPath = Join-Path $stagedUiDir "index.html"
+$stagedIdxText = Get-Content -Path $stagedIdxPath -Raw -Encoding UTF8
+if ($stagedIdxText -notmatch "<title>花花工具箱</title>" -or $stagedIdxText -match "6\.0") {
+    throw "打包熔断：ui\index.html 标题必须为 '花花工具箱' 且不得包含 '6.0'！"
+}
+$stagedChunksDir = Join-Path $stagedUiDir "chunks"
+if (-not (Test-Path $stagedChunksDir) -or @(Get-ChildItem -Path $stagedChunksDir -Filter "*.js" -File).Count -lt 10) {
+    throw "打包熔断：ui\chunks\ 分包目录缺失或异常为空！"
+}
+$uiJsFiles = @(Get-ChildItem -Path $stagedUiDir -Filter "*.js" -Recurse -File | Where-Object { $_.FullName -notlike "*\assets\*" })
+if ($uiJsFiles.Count -lt 3) {
+    throw "打包熔断：ui\ 中 JS 产物数量异常 ($($uiJsFiles.Count))"
+}
+$groupLeakHits = @(Select-String -Path $uiJsFiles.FullName -Pattern "1组|2组|3组|4组|5组|6组|7组|8组|组长|副组长|资产统筹|v6\.0\.0|花花的工具箱")
+if ($groupLeakHits.Count -gt 0) {
+    $firstLeak = $groupLeakHits[0]
+    throw "打包熔断：前端 JS 存在未清理的小组/旧品牌残留 ($($firstLeak.Filename):$($firstLeak.LineNumber))"
+}
+Copy-Item (Join-Path $root "apps\website") (Join-Path $stageApp "website") -Recurse -Force
+if (-not (Test-Path (Join-Path $stageApp "website\index.html"))) {
+    throw "官网前台资源缺失: website\index.html"
+}
+Copy-Item (Join-Path $root "config") (Join-Path $stageApp "config") -Recurse -Force
+Copy-Item (Join-Path $root "plugins") (Join-Path $stageApp "plugins") -Recurse -Force
+Copy-Item $iconPath (Join-Path $stageApp "huahua.ico") -Force
+
+# Copy lightweight original tool plugins & hosts (831-extension / huahua-film / yingce-host)
+$stageToolsDir = Join-Path $stageApp "tools"
+New-Item -ItemType Directory -Force -Path $stageToolsDir | Out-Null
+foreach ($toolSub in @("831-extension", "huahua-film", "yingce-host")) {
+    $srcSub = Join-Path (Join-Path $root "tools") $toolSub
+    if (-not (Test-Path $srcSub)) {
+        throw "缺少原版轻量插件目录: $srcSub"
+    }
+    Copy-Item $srcSub (Join-Path $stageToolsDir $toolSub) -Recurse -Force
+}
+
+# Validate all critical staged artifacts exist before hashing
+foreach ($reqRel in @(
+    "core-engine.exe",
+    "HuahuaToolbox.exe",
+    "HuahuaFilm.exe",
+    "LibVLCSharp.dll",
+    "LibVLCSharp.WinForms.dll",
+    "Uninstall.exe",
+    "tools\831-extension\manifest.json",
+    "tools\huahua-film\sources.json",
+    "tools\yingce-host\host-v3.cjs",
+    "ui\index.html",
+    "ui\app.js",
+    "ui\app.css",
+    "ui\m8.js",
+    "ui\m8.css",
+    "ui\m10_overseas.js",
+    "ui\m10_overseas.css",
+    "ui\brand\huahua-about-512.png",
+    "ui\brand\huahua.ico"
+)) {
+    $fullCheck = Join-Path $stageApp $reqRel
+    if (-not (Test-Path $fullCheck)) {
+        throw "关键发布文件缺失: $reqRel"
+    }
+}
+
+$pluginManifestCount = @(Get-ChildItem -Path (Join-Path $stageApp "plugins\yingce-core") -Filter "manifest.json" -Recurse -File).Count
+if ($pluginManifestCount -lt 100) {
+    throw "内置影策插件清单数量不足 100 项 (当前: $pluginManifestCount)"
+}
+
+$manifestPath = Join-Path $stageApp "managed-files.sha256"
+$stageFullPrefix = ([System.IO.Path]::GetFullPath($stageApp)).TrimEnd('\') + '\'
+$managedFiles = Get-ChildItem -Path $stageApp -File -Recurse |
+    Where-Object { $_.Name -notin @("managed-files.sha256", "previous-managed-files.sha256") } |
+    ForEach-Object {
+        $rel = $_.FullName.Substring($stageFullPrefix.Length).Replace('\', '/')
+        [PSCustomObject]@{
+            RelPath = $rel
+            FullPath = $_.FullName
+        }
+    } |
+    Sort-Object -Property RelPath
+
+$manifestLines = New-Object System.Collections.Generic.List[string]
+foreach ($item in $managedFiles) {
+    $sha = (Get-FileHash -Path $item.FullPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $manifestLines.Add("$sha  $($item.RelPath)")
+}
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllLines($manifestPath, $manifestLines, $utf8NoBom)
+
+$payloadZip = Join-Path $stageRoot "payload.zip"
+if (Test-Path $payloadZip) { Remove-Item $payloadZip -Force }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory(
+    $stageApp,
+    $payloadZip,
+    [System.IO.Compression.CompressionLevel]::Optimal,
+    $false
+)
+
+Write-Host "=== [5/5] 生成单文件零外部依赖通用安装包 HuahuaToolbox-Setup-x64.exe (嵌入金渐层品牌向导图) ===" -ForegroundColor Cyan
+$legacySetupExe = Join-Path $distDir "HuahuaToolbox-Setup-6.0.0-x64.exe"
+if (Test-Path $legacySetupExe) {
+    Remove-Item $legacySetupExe -Force
+}
+
+$setupExe = Join-Path $distDir "HuahuaToolbox-Setup-x64.exe"
+$setupSrc = Join-Path $root "packaging\installer-src\SetupProgram.cs"
+
+& $csc /nologo /target:winexe /platform:x64 /optimize+ `
+    /win32icon:"$iconPath" `
+    /out:"$setupExe" `
+    /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
+    /res:"$payloadZip,HuahuaPayload.zip" `
+    /res:"$brandAboutPng,HuahuaAbout.png" `
+    /res:"$brandLogoPng,HuahuaLogo.png" `
+    /res:"$brandWavePng,HuahuaWave.png" `
+    "$setupSrc"
+if ($LASTEXITCODE -ne 0) { throw "Setup.exe 安装包生成失败" }
+
+$sizeMB = [math]::Round((Get-Item $setupExe).Length / 1MB, 2)
+$hash = (Get-FileHash $setupExe -Algorithm SHA256).Hash
+Write-Host "✅ 单文件通用安装包已生成: $setupExe ($sizeMB MB, 受管文件数: $($managedFiles.Count), 内置插件目录: $pluginManifestCount)" -ForegroundColor Green
+Write-Host "   SHA-256: $hash" -ForegroundColor Green

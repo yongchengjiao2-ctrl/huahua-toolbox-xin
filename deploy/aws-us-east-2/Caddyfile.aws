@@ -1,0 +1,87 @@
+# =============================================================================
+# 花花工具箱 6.0 · AWS us-east-2 Caddy 2 生产网关配置 (Caddyfile.aws)
+#
+# 自动双模式切换：
+#   1. 无域名极速测试：设置 HUAHUA_DOMAIN=:80 -> 走公网 IP HTTP 立即可访问，不下发 HSTS
+#   2. 绑定正式域名：  设置 HUAHUA_DOMAIN=studio.yourdomain.com -> 自动签发/续期 Let's Encrypt HTTPS + HTTP/3 QUIC
+# =============================================================================
+{
+	email {$ACME_EMAIL:ops@example.com}
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+{$HUAHUA_DOMAIN::80} {
+	# 启用 zstd + gzip 压缩，显著优化中国大陆直连 AWS us-east-2 (Ohio) 延迟与首屏加载
+	encode zstd gzip
+
+	# 仅在 HTTPS 下启用 HSTS，防止无域名公网 IP 测试时浏览器强制跳转 HTTPS
+	@https {
+		protocol https
+	}
+	header @https {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+	}
+
+	# 通用安全响应头
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# 1. 实时协同画布与 IM WebSocket 透传（禁用缓冲，长连接保活）
+	@websockets {
+		path /ws/*
+	}
+	handle @websockets {
+		reverse_proxy huahua-server:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			flush_interval -1
+		}
+	}
+
+	# 2. 动态 API、官网门户、管理员后台、五渠道支付回调、微信 OAuth2 回调、下载鉴权接口
+	@dynamic {
+		path /api/* /portal /portal/* /admin /admin/* /site /site/* /downloads/*
+	}
+	handle @dynamic {
+		header Cache-Control "no-store"
+		reverse_proxy huahua-server:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 60s
+				read_timeout 120s
+			}
+		}
+	}
+
+	# 3. 静态前端资源缓存
+	@static {
+		path *.js *.css *.png *.jpg *.jpeg *.webp *.svg *.woff2 *.ico
+	}
+	handle @static {
+		header Cache-Control "public, max-age=86400"
+		reverse_proxy huahua-server:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+		}
+	}
+
+	# 4. 默认入口（官网首页与工作台 SPA）
+	handle {
+		reverse_proxy huahua-server:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+		}
+	}
+}

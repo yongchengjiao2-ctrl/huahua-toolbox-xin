@@ -1,0 +1,77 @@
+# =============================================================================
+# 花花工具箱 6.0 · 美国服务器 Caddy 2 自动 HTTPS + HTTP/3 QUIC 网关配置
+# 绑定免备案域名（设置 HUAHUA_DOMAIN=studio.yourdomain.com）即可自动签发与续期 Let's Encrypt 证书！
+# =============================================================================
+{
+	email {$ACME_EMAIL:admin@example.com}
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+{$HUAHUA_DOMAIN::80} {
+	# 开启 zstd + gzip 压缩，显著降低中国大陆直连美国节点的传输体积
+	encode zstd gzip
+
+	# 生产安全响应头
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# 实时协同画布与 IM WebSocket 无损透传（自动处理 Upgrade/Connection 与长连接保活）
+	@websockets {
+		path /ws/*
+	}
+	handle @websockets {
+		reverse_proxy huahua-server:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			flush_interval -1
+		}
+	}
+
+	# 支付异步回调 & 微信 OAuth2 回调 & Portal API（不缓存、保留原始头与客户端IP）
+	@api {
+		path /api/* /portal /portal/*
+	}
+	handle @api {
+		header Cache-Control "no-store"
+		reverse_proxy huahua-server:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 60s
+				read_timeout 120s
+			}
+		}
+	}
+
+	# 静态资源长缓存（前端 JS/CSS/图片）
+	@static {
+		path *.js *.css *.png *.jpg *.jpeg *.webp *.svg *.woff2 *.ico
+	}
+	handle @static {
+		header Cache-Control "public, max-age=86400"
+		reverse_proxy huahua-server:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+		}
+	}
+
+	# 默认反代至工作台与官网入口
+	handle {
+		reverse_proxy huahua-server:8080 {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+		}
+	}
+}

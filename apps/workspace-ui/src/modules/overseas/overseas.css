@@ -1,0 +1,5 @@
+﻿/* 海外剧榜单分析模块基础样式（与 CSS Modules 一同打包为 m10_overseas.css） */
+.hh-overseas-root {
+  min-height: 100%;
+  container-type: inline-size;
+}

@@ -1,0 +1,1179 @@
+/* ==========================================================================
+   无限协作画布（CollabCanvas） — 暖焦 Warm Focus v2
+   所有颜色均来自 tokens.css CSS 变量，深色 / 浅色外观自适应
+   ========================================================================== */
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--desk);
+  container-type: inline-size;
+}
+
+/* ------------------------------------------------------------------ 顶部工具栏 */
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  z-index: 20;
+}
+
+.toolbarGroup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.toolbarSep {
+  width: 1px;
+  height: 18px;
+  background: var(--border-strong);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.roomSelect {
+  width: auto;
+  min-width: 175px;
+  max-width: 240px;
+}
+
+.mediaSwitchWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--h-sm);
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.mediaSwitchWrap:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.mediaSwitchActive {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+  color: var(--accent-text);
+}
+
+/* ------------------------------------------------------------------ 主体布局 */
+.workspace {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------------ 无限画布舞台 */
+.stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  background-color: var(--desk);
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--text-3) 34%, transparent) 1.15px,
+    transparent 1.15px
+  );
+  cursor: default;
+}
+
+.stagePan {
+  cursor: grab;
+}
+
+.stagePanning {
+  cursor: grabbing;
+}
+
+.stageComment {
+  cursor: crosshair;
+}
+
+.world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* ------------------------------------------------------------------ 连线 SVG */
+.edgesSvg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.edgeGroup {
+  pointer-events: none;
+}
+
+.edgeHit {
+  pointer-events: stroke;
+  cursor: pointer;
+  stroke: transparent;
+  stroke-width: 14;
+  fill: none;
+}
+
+.edgeLine {
+  pointer-events: none;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.25;
+  stroke-dasharray: 6 4;
+  opacity: 0.85;
+  transition: stroke var(--t-fast) var(--ease), stroke-width var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+
+.edgeGroup:hover .edgeLine {
+  stroke: var(--danger);
+  stroke-width: 3;
+  stroke-dasharray: none;
+  opacity: 1;
+}
+
+.edgeDraft {
+  pointer-events: none;
+  fill: none;
+  stroke: var(--info);
+  stroke-width: 2.5;
+  stroke-dasharray: 5 4;
+}
+
+/* ------------------------------------------------------------------ 节点卡片 */
+.node {
+  position: absolute;
+  width: 268px;
+  background: var(--surface);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  box-shadow: var(--shadow-2);
+  cursor: grab;
+  z-index: 5;
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.node:hover {
+  border-color: color-mix(in srgb, var(--node-color, var(--accent)) 60%, var(--border-strong));
+}
+
+.node:active {
+  cursor: grabbing;
+}
+
+.nodeSelected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-2);
+  z-index: 8;
+}
+
+.nodeLockedOther {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px var(--danger-soft), var(--shadow-2);
+}
+
+.nodeGenerating {
+  border-color: var(--info);
+  box-shadow: 0 0 0 3px var(--info-soft), var(--shadow-2);
+}
+
+.nodeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.nodeKindBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--r-full);
+  font-size: var(--fs-11);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--node-color, var(--accent)) 16%, transparent);
+  color: var(--node-color, var(--accent-text));
+  line-height: 1.4;
+}
+
+.nodeKindBadge svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.nodeMetaRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+}
+
+.nodeLockBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: var(--r-full);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--fs-11);
+  line-height: 1.4;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.nodeLockBtn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.nodeLockBtnLocked {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+}
+
+.nodeLockBtnSelf {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
+}
+
+.nodeLockBtn svg {
+  width: 11px;
+  height: 11px;
+}
+
+.nodeTitle {
+  font-size: var(--fs-13);
+  font-weight: 650;
+  color: var(--text);
+  margin-bottom: 3px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.nodeSbSpec {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  font-size: var(--fs-11);
+  color: var(--accent-text);
+  margin-bottom: 5px;
+}
+
+.nodeSbSpec svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.nodePrompt {
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  line-height: 1.42;
+  margin-bottom: 6px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.nodeGenBar {
+  margin: 6px 0;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--info-soft);
+  border: 1px solid color-mix(in srgb, var(--info) 28%, transparent);
+}
+
+.nodeGenHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--fs-11);
+  font-weight: 600;
+  color: var(--info-text);
+  margin-bottom: 5px;
+}
+
+.nodeError {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 6px 0;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: var(--fs-11);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.nodeError svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.nodeMediaBox {
+  position: relative;
+  margin: 6px 0;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.nodeMediaBox img,
+.nodeMediaBox video {
+  display: block;
+  width: 100%;
+  max-height: 146px;
+  object-fit: cover;
+}
+
+.nodeMediaExpand {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.nodeMediaBox:hover .nodeMediaExpand {
+  opacity: 1;
+}
+
+.nodeMediaExpand:hover {
+  background: var(--surface-hover);
+}
+
+.nodeMediaExpand svg {
+  width: 13px;
+  height: 13px;
+}
+
+.nodeAudioBox {
+  margin: 6px 0;
+}
+
+.nodeAudioBox audio {
+  width: 100%;
+  height: 30px;
+}
+
+.nodeTextBox {
+  margin: 6px 0;
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  max-height: 82px;
+  overflow: hidden;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.nodeMediaInfoBar {
+  margin-top: 6px;
+  padding: 5px 8px;
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  font-size: var(--fs-11);
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.nodeFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.nodeModelCode {
+  max-width: 168px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ 节点连线端口（中心距顶部 PORT_Y = 22px） */
+.port {
+  position: absolute;
+  top: 22px;
+  width: 13px;
+  height: 13px;
+  margin-top: -6.5px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2.5px solid var(--accent);
+  cursor: crosshair;
+  z-index: 12;
+  transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.port:hover {
+  transform: scale(1.35);
+  background: var(--accent);
+}
+
+.portIn {
+  left: -7.5px;
+}
+
+.portOut {
+  right: -7.5px;
+}
+
+/* ------------------------------------------------------------------ 快捷新增栏 */
+.quickbar {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: calc(100% - 24px);
+  padding: 5px 7px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-2);
+}
+
+.quickBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.quickBtn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.quickBtn:disabled {
+  opacity: 0.45;
+}
+
+.quickBtn svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.quickDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* ------------------------------------------------------------------ 批注图钉 */
+.commentPin {
+  position: absolute;
+  min-width: 168px;
+  max-width: 240px;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1.5px solid var(--border-strong);
+  border-left-width: 3.5px;
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-12);
+  cursor: pointer;
+  z-index: 14;
+  transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.commentPin:hover {
+  transform: translateY(-1px);
+}
+
+.commentPinResolved {
+  opacity: 0.62;
+}
+
+.commentHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-11);
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.commentAuthor {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.commentAuthor svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
+.commentBody {
+  color: var(--text-2);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+/* ------------------------------------------------------------------ 协作者光标 */
+.peerCursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 30;
+  transition: transform 60ms linear;
+}
+
+.peerPointer {
+  display: flex;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.peerLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-11);
+  font-weight: 600;
+  color: #fff;
+  padding: 2px 8px;
+  border-radius: var(--r-full);
+  white-space: nowrap;
+  box-shadow: var(--shadow-1);
+}
+
+/* ------------------------------------------------------------------ 框选矩形 */
+.marquee {
+  position: absolute;
+  border: 1.5px dashed var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--r-xs);
+  pointer-events: none;
+  z-index: 40;
+}
+
+/* ------------------------------------------------------------------ 左下角缩放 HUD */
+.hudBottom {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-2);
+  max-width: calc(100% - 210px);
+}
+
+.zoomValue {
+  min-width: 44px;
+  text-align: center;
+  font-size: var(--fs-12);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.roleHint {
+  margin-left: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-strong);
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ------------------------------------------------------------------ 右下角小地图 */
+.minimapWrap {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 16;
+  width: 174px;
+  height: 114px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.minimapCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ------------------------------------------------------------------ 空画布引导 */
+.stageEmpty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.stageEmptyInner {
+  pointer-events: auto;
+  max-width: 340px;
+}
+
+/* ------------------------------------------------------------------ 右侧检查器与协作者面板 */
+.inspector {
+  width: 336px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  z-index: 18;
+}
+
+.inspectorScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.inspectorSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inspectorSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inspectorTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-13);
+  font-weight: 650;
+  color: var(--text);
+}
+
+.inspectorTitle svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent-text);
+}
+
+.metaBox {
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.peerList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+
+.peerItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  width: 100%;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.peerItem:hover {
+  background: var(--surface-hover);
+  border-color: var(--border);
+}
+
+.peerDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.storyboardCard {
+  padding: 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.storyboardHead {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.storyboardHead svg {
+  width: 13px;
+  height: 13px;
+}
+
+.storyboardGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fieldMiniLabel {
+  display: block;
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  margin-bottom: 3px;
+}
+
+.inspectorActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+/* ------------------------------------------------------------------ 弹窗内部辅助样式 */
+.probeBox {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  font-size: var(--fs-12);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.probeOk {
+  border-color: color-mix(in srgb, var(--success) 55%, transparent);
+}
+
+.probeFail {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+}
+
+.probedModelsWrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 136px;
+  overflow-y: auto;
+  padding-top: 2px;
+}
+
+.diagHintBox {
+  padding: 12px 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  background: var(--danger-soft);
+  margin-bottom: 12px;
+}
+
+.diagHintTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-13);
+  font-weight: 650;
+  color: var(--danger-text);
+  margin-bottom: 6px;
+}
+
+.diagDetails {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  word-break: break-all;
+}
+
+.lightboxMedia {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+
+/* ------------------------------------------------------------------ 容器查询适配（560x380 小窗口友好） */
+@container (max-width: 900px) {
+  .inspector {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(336px, 88%);
+    box-shadow: var(--shadow-3);
+  }
+
+  .roleHint {
+    display: none;
+  }
+}
+
+@container (max-width: 640px) {
+  .roomSelect {
+    min-width: 130px;
+    max-width: 165px;
+  }
+
+  .minimapWrap {
+    width: 136px;
+    height: 88px;
+  }
+
+  .hudBottom {
+    max-width: calc(100% - 160px);
+  }
+}
+
+/* ------------------------------------------------------------------ 顶部 3 模切换条（暖焦柔和奶油风格） */
+.modeStrip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--surface-2) 86%, var(--surface));
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  z-index: 22;
+}
+
+.modeStripMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ------------------------------------------------------------------ 原版影策嵌入面板 */
+.nativeWrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--desk);
+}
+
+.nativeBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.nativeBarLeft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nativeTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-13);
+  font-weight: 650;
+  color: var(--text);
+}
+
+.nativeTitle svg {
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.nativePath {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nativeBarActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nativeStage {
+  position: relative;
+  flex: 1;
+  min-height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow: auto;
+  background: var(--desk);
+}
+
+.nativePlaceholderCard {
+  max-width: 560px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.nativePlaceholderIcon {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  display: grid;
+  place-items: center;
+}
+
+.nativePlaceholderTitle {
+  margin: 0;
+  font-size: var(--fs-16);
+  font-weight: 650;
+  color: var(--text);
+}
+
+.nativePlaceholderDesc {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: 1.65;
+  color: var(--text-2);
+}
+
+.nativePlaceholderBtns {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.nativeHostingHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+}
+
+/* ------------------------------------------------------------------ AI 读接口文档一键部署 & 测活 */
+.deployScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.deployGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.95fr);
+  gap: 16px;
+  align-items: start;
+  max-width: 1480px;
+  margin: 0 auto;
+}
+
+@container (max-width: 980px) {
+  .deployGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.specSummaryGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.manifestPre {
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  max-height: 260px;
+  overflow: auto;
+  user-select: text;
+  white-space: pre;
+}
+
+.probeCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.probeCardOk {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+}
+
+.probeCardErr {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}

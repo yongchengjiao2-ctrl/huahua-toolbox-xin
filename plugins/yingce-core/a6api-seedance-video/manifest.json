@@ -1,0 +1,378 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "a6api-seedance-video",
+  "name": "A6API Seedance 视频",
+  "version": "0.2.0",
+  "author": "影策",
+  "description": "A6API Seedance 2.0 / Fast 标准 OpenAI 视频适配，商家扩展能力需实测。",
+  "documentation": "# A6API Seedance 2.0 / Fast 视频\n\n独立声明式视频协议，同时支持模型 `doubao-seedance-2.0` 和 `doubao-seedance-2.0-fast`。插件版本0.2.0。\n\nBase URL填写 `https://api.a6api.com`；已有 `/v1` 后缀也可，三个操作均使用域名根路径。Bearer密钥在渠道设置中填写，不写入插件包。商家选择由A6API令牌对应模型的路由决定，插件不会伪造商家锁定。\n\n## 接入边界\n\nA6API公开定价接口 `/api/pricing` 为两个模型声明 `openai-video`，创建路径为 `/v1/videos`。本插件采用标准multipart、seconds、size和单个input_reference。创建、轮询与content下载具备本地合同测试；这不能替代商家实测。\n\nRelayCat.best渠道#6376的市场介绍声明仅480p、支持多图与首尾帧，但未公开多图请求格式；当前适配仍限单图，不能只改前端数字宣称多图可用。需要商家提供请求样例并完成实测后补齐扩展字段。其他商家是否支持480p/720p以实际线路为准。\n\n## 安装\n\n影策管理后台上传本插件，或本机从官方插件目录加载。模型使用配置选择「A6API · Seedance 2.0 / Fast 视频」，两个模型分别保存能力配置。既有单图插件升级后Provider ID保持不变。\n\n## 来源\n\n- https://a6api.com/?sort=output_asc#/docs\n- https://a6api.com/api/pricing\n- https://github.com/QuantumNous/new-api-docs/blob/main/docs/api/openai-video.md\n\n---\n\n# 接口与响应映射\n\n配置 `apiKey` 使用Bearer鉴权。参数：`model`、`prompt`、`duration`、`aspectRatio`、`resolution`、`images`、`videos`、`audios`、`providerOptions`。\n\nPOST /v1/videos 使用multipart，model与prompt原样提交，duration映射seconds字符串，aspectRatio与resolution映射size像素值，images映射单个input_reference文件。参考图超过1张、参考视频与参考音频明确拒绝，不静默丢弃。\n\nGET /v1/videos/{taskId} 查询状态；GET /v1/videos/{taskId}/content 下载无直链结果。响应接受id/task_id/data.id，status/data.status，error.code/error.message；视频直链接受video_url/url/output.url/data.video_url/data.url、metadata.result_url/metadata.url/result_url，临时视频由宿主保存。\n\n商家未实测的格式不作为保证；本机#6376模型配置限制480p，接口包本身可复用于其他声明支持720p的线路。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"a6api-seedance-video\",\n  \"name\": \"A6API Seedance 视频\",\n  \"version\": \"0.2.0\",\n  \"author\": \"影策\",\n  \"description\": \"A6API Seedance 2.0 / Fast 标准 OpenAI 视频适配，商家扩展能力需实测。\",\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"API Key\",\n        \"required\": true\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"a6api-seedance-video\",\n        \"label\": \"A6API · Seedance 2.0 / Fast 视频\",\n        \"capabilities\": [\n          \"video\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"https://api.a6api.com\",\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"requiresPublicMediaUrls\": false,\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"A6API 模型 ID：doubao-seedance-2.0 或 doubao-seedance-2.0-fast。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"prompt\",\n            \"description\": \"视频提示词。\"\n          },\n          {\n            \"name\": \"duration\",\n            \"type\": \"integer\",\n            \"required\": true,\n            \"mapping\": \"seconds\",\n            \"description\": \"时长秒数，按字符串提交；可用范围由商家决定。\"\n          },\n          {\n            \"name\": \"aspectRatio\",\n            \"type\": \"string\",\n            \"mapping\": \"size\",\n            \"description\": \"16:9 或 9:16 转换为像素尺寸，也可填写像素尺寸。\"\n          },\n          {\n            \"name\": \"resolution\",\n            \"type\": \"string\",\n            \"values\": [\n              \"480p\",\n              \"720p\"\n            ],\n            \"mapping\": \"size\",\n            \"description\": \"仅用于计算像素尺寸，不向上游发送未经确认的扩展字段。\"\n          },\n          {\n            \"name\": \"images\",\n            \"type\": \"media[]\",\n            \"mapping\": \"input_reference\",\n            \"description\": \"标准接口仅发送一张首帧参考图；图生视频需要商家支持。\"\n          },\n          {\n            \"name\": \"videos\",\n            \"type\": \"media[]\",\n            \"mapping\": \"unsupported\",\n            \"description\": \"尚未确认 A6API 参考视频合同，传入时明确报错。\"\n          },\n          {\n            \"name\": \"audios\",\n            \"type\": \"media[]\",\n            \"mapping\": \"unsupported\",\n            \"description\": \"尚未确认 A6API 参考音频合同，传入时明确报错。\"\n          },\n          {\n            \"name\": \"providerOptions\",\n            \"type\": \"object\",\n            \"mapping\": \"size\",\n            \"description\": \"a6api-seedance-video.size 可覆盖像素尺寸。\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$in\": [\n                {\n                  \"$ref\": \"request.model\"\n                },\n                [\n                  \"doubao-seedance-2.0\",\n                  \"doubao-seedance-2.0-fast\"\n                ]\n              ]\n            },\n            \"message\": \"本协议用于 doubao-seedance-2.0 与 doubao-seedance-2.0-fast。\"\n          },\n          {\n            \"assert\": {\n              \"$gt\": [\n                {\n                  \"$ref\": \"request.duration\"\n                },\n                0\n              ]\n            },\n            \"message\": \"请设置大于0的视频时长。\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.images\"\n                  }\n                },\n                1\n              ]\n            },\n            \"message\": \"当前 A6API 标准视频协议仅支持一张参考图，尚未适配多图。\"\n          },\n          {\n            \"assert\": {\n              \"$eq\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.videos\"\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"当前 A6API 标准视频协议尚未适配参考视频。\"\n          },\n          {\n            \"assert\": {\n              \"$eq\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.audios\"\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"当前 A6API 标准视频协议尚未适配参考音频。\"\n          },\n          {\n            \"assert\": {\n              \"$in\": [\n                {\n                  \"$ref\": \"request.resolution\"\n                },\n                [\n                  null,\n                  \"\",\n                  \"480p\",\n                  \"720p\"\n                ]\n              ]\n            },\n            \"message\": \"当前商家已声明480p与720p，请选择其中一项。\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/v1/videos\",\n          \"originPath\": true,\n          \"contentType\": \"multipart/form-data\",\n          \"body\": {\n            \"model\": {\n              \"$ref\": \"request.model\"\n            },\n            \"prompt\": {\n              \"$ref\": \"request.prompt\"\n            },\n            \"seconds\": {\n              \"$toString\": {\n                \"$ref\": \"request.duration\"\n              }\n            },\n            \"size\": {\n              \"$omitEmpty\": {\n                \"$coalesce\": [\n                  {\n                    \"$ref\": \"request.providerOptions.a6api-seedance-video.size\"\n                  },\n                  {\n                    \"$if\": {\n                      \"condition\": {\n                        \"$eq\": [\n                          {\n                            \"$ref\": \"request.aspectRatio\"\n                          },\n                          \"16:9\"\n                        ]\n                      },\n                      \"then\": {\n                        \"$if\": {\n                          \"condition\": {\n                            \"$eq\": [\n                              {\n                                \"$ref\": \"request.resolution\"\n                              },\n                              \"480p\"\n                            ]\n                          },\n                          \"then\": \"854x480\",\n                          \"else\": \"1280x720\"\n                        }\n                      },\n                      \"else\": {\n                        \"$if\": {\n                          \"condition\": {\n                            \"$eq\": [\n                              {\n                                \"$ref\": \"request.aspectRatio\"\n                              },\n                              \"9:16\"\n                            ]\n                          },\n                          \"then\": {\n                            \"$if\": {\n                              \"condition\": {\n                                \"$eq\": [\n                                  {\n                                    \"$ref\": \"request.resolution\"\n                                  },\n                                  \"480p\"\n                                ]\n                              },\n                              \"then\": \"480x854\",\n                              \"else\": \"720x1280\"\n                            }\n                          },\n                          \"else\": {\n                            \"$ref\": \"request.aspectRatio\"\n                          }\n                        }\n                      }\n                    }\n                  }\n                ]\n              }\n            }\n          },\n          \"files\": [\n            {\n              \"name\": \"input_reference\",\n              \"source\": {\n                \"$first\": {\n                  \"$sortByOrder\": {\n                    \"$ref\": \"request.images\"\n                  }\n                }\n              },\n              \"filename\": \"input-reference.png\"\n            }\n          ]\n        },\n        \"poll\": {\n          \"method\": \"GET\",\n          \"path\": \"/v1/videos/{{taskId}}\",\n          \"originPath\": true\n        },\n        \"result\": {\n          \"method\": \"GET\",\n          \"path\": \"/v1/videos/{{taskId}}/content\",\n          \"originPath\": true,\n          \"headers\": {\n            \"Accept\": \"video/mp4\"\n          }\n        },\n        \"response\": {\n          \"taskId\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.id\"\n              },\n              {\n                \"$ref\": \"response.task_id\"\n              },\n              {\n                \"$ref\": \"response.data.id\"\n              },\n              {\n                \"$ref\": \"taskId\"\n              }\n            ]\n          },\n          \"status\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.status\"\n              },\n              {\n                \"$ref\": \"response.data.status\"\n              },\n              \"pending\"\n            ]\n          },\n          \"message\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.error.message\"\n              },\n              {\n                \"$ref\": \"response.message\"\n              },\n              {\n                \"$ref\": \"response.data.error.message\"\n              }\n            ]\n          },\n          \"videos\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.video_url\"\n              },\n              {\n                \"$ref\": \"response.url\"\n              },\n              {\n                \"$ref\": \"response.output.url\"\n              },\n              {\n                \"$ref\": \"response.data.video_url\"\n              },\n              {\n                \"$ref\": \"response.data.url\"\n              },\n              {\n                \"$ref\": \"response.metadata.result_url\"\n              },\n              {\n                \"$ref\": \"response.metadata.url\"\n              },\n              {\n                \"$ref\": \"response.result_url\"\n              }\n            ]\n          },\n          \"errorPaths\": [\n            \"error.code\",\n            \"error.message\",\n            \"data.error.code\",\n            \"data.error.message\"\n          ],\n          \"resultEphemeral\": true\n        }\n      }\n    ]\n  }\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "a6api-seedance-video",
+        "label": "A6API · Seedance 2.0 / Fast 视频",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.a6api.com",
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "requiresPublicMediaUrls": false,
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "A6API 模型 ID：doubao-seedance-2.0 或 doubao-seedance-2.0-fast。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "视频提示词。"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "required": true,
+            "mapping": "seconds",
+            "description": "时长秒数，按字符串提交；可用范围由商家决定。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "mapping": "size",
+            "description": "16:9 或 9:16 转换为像素尺寸，也可填写像素尺寸。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "values": [
+              "480p",
+              "720p"
+            ],
+            "mapping": "size",
+            "description": "仅用于计算像素尺寸，不向上游发送未经确认的扩展字段。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "mapping": "input_reference",
+            "description": "标准接口仅发送一张首帧参考图；图生视频需要商家支持。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "mapping": "unsupported",
+            "description": "尚未确认 A6API 参考视频合同，传入时明确报错。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "mapping": "unsupported",
+            "description": "尚未确认 A6API 参考音频合同，传入时明确报错。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "mapping": "size",
+            "description": "a6api-seedance-video.size 可覆盖像素尺寸。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$ref": "request.model"
+                },
+                [
+                  "doubao-seedance-2.0",
+                  "doubao-seedance-2.0-fast"
+                ]
+              ]
+            },
+            "message": "本协议用于 doubao-seedance-2.0 与 doubao-seedance-2.0-fast。"
+          },
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$ref": "request.duration"
+                },
+                0
+              ]
+            },
+            "message": "请设置大于0的视频时长。"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.images"
+                  }
+                },
+                1
+              ]
+            },
+            "message": "当前 A6API 标准视频协议仅支持一张参考图，尚未适配多图。"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$ref": "request.videos"
+                  }
+                },
+                0
+              ]
+            },
+            "message": "当前 A6API 标准视频协议尚未适配参考视频。"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$ref": "request.audios"
+                  }
+                },
+                0
+              ]
+            },
+            "message": "当前 A6API 标准视频协议尚未适配参考音频。"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$ref": "request.resolution"
+                },
+                [
+                  null,
+                  "",
+                  "480p",
+                  "720p"
+                ]
+              ]
+            },
+            "message": "当前商家已声明480p与720p，请选择其中一项。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/videos",
+          "originPath": true,
+          "contentType": "multipart/form-data",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "seconds": {
+              "$toString": {
+                "$ref": "request.duration"
+              }
+            },
+            "size": {
+              "$omitEmpty": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.a6api-seedance-video.size"
+                  },
+                  {
+                    "$if": {
+                      "condition": {
+                        "$eq": [
+                          {
+                            "$ref": "request.aspectRatio"
+                          },
+                          "16:9"
+                        ]
+                      },
+                      "then": {
+                        "$if": {
+                          "condition": {
+                            "$eq": [
+                              {
+                                "$ref": "request.resolution"
+                              },
+                              "480p"
+                            ]
+                          },
+                          "then": "854x480",
+                          "else": "1280x720"
+                        }
+                      },
+                      "else": {
+                        "$if": {
+                          "condition": {
+                            "$eq": [
+                              {
+                                "$ref": "request.aspectRatio"
+                              },
+                              "9:16"
+                            ]
+                          },
+                          "then": {
+                            "$if": {
+                              "condition": {
+                                "$eq": [
+                                  {
+                                    "$ref": "request.resolution"
+                                  },
+                                  "480p"
+                                ]
+                              },
+                              "then": "480x854",
+                              "else": "720x1280"
+                            }
+                          },
+                          "else": {
+                            "$ref": "request.aspectRatio"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "files": [
+            {
+              "name": "input_reference",
+              "source": {
+                "$first": {
+                  "$sortByOrder": {
+                    "$ref": "request.images"
+                  }
+                }
+              },
+              "filename": "input-reference.png"
+            }
+          ]
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/videos/{{taskId}}",
+          "originPath": true
+        },
+        "result": {
+          "method": "GET",
+          "path": "/v1/videos/{{taskId}}/content",
+          "originPath": true,
+          "headers": {
+            "Accept": "video/mp4"
+          }
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.data.id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              {
+                "$ref": "response.data.status"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.data.error.message"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$ref": "response.video_url"
+              },
+              {
+                "$ref": "response.url"
+              },
+              {
+                "$ref": "response.output.url"
+              },
+              {
+                "$ref": "response.data.video_url"
+              },
+              {
+                "$ref": "response.data.url"
+              },
+              {
+                "$ref": "response.metadata.result_url"
+              },
+              {
+                "$ref": "response.metadata.url"
+              },
+              {
+                "$ref": "response.result_url"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.code",
+            "error.message",
+            "data.error.code",
+            "data.error.message"
+          ],
+          "resultEphemeral": true
+        }
+      }
+    ]
+  }
+}

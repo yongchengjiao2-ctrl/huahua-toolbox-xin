@@ -1,0 +1,705 @@
+{
+  "Version": "republic-20260924",
+  "Files": [
+    {
+      "Path": "8106.ico",
+      "Size": 102632,
+      "Sha256": "8d41837ee00fb0d41daf69eb4aa12b5d1dc0b36a391ac9987901081b5e81d583"
+    },
+    {
+      "Path": "AMAZON.MMX",
+      "Size": 151656,
+      "Sha256": "7ec7096787bd55550ab26db57a30b665d02a78d709e362e9dc9b66411411d7d0"
+    },
+    {
+      "Path": "Arena.mmx",
+      "Size": 139288,
+      "Sha256": "ed5fa0d7ec4b5e2d8a7110a0fff6cad413ae0437c62521c3c75fd9bc7422c874"
+    },
+    {
+      "Path": "BayOPigs.mmx",
+      "Size": 368568,
+      "Sha256": "c97cd03221b5e8da3e752293892876f9babe9d154d1a6f00ab1129e3e3cc3587"
+    },
+    {
+      "Path": "Bermuda.mmx",
+      "Size": 144696,
+      "Sha256": "d78ff21a424b98cc657eab788f2947a61b16864fd1f8f4ba510939a98fb69e75"
+    },
+    {
+      "Path": "BINKW32.DLL",
+      "Size": 286208,
+      "Sha256": "1fd7ef7873c8a3be7e2f127b306d0d24d7d88e20cf9188894eff87b5af0d495f"
+    },
+    {
+      "Path": "Blowfish.dll",
+      "Size": 225331,
+      "Sha256": "68e4896b1fc0e5828162fbefe1bfb2cc7a1dd4ac34957b5b0194550e36fe7992"
+    },
+    {
+      "Path": "Blowfish.tlb",
+      "Size": 2348,
+      "Sha256": "43f4c25c740281d405895917ab8024db742e87cbb35adf30707afff271eecbaa"
+    },
+    {
+      "Path": "Break.mmx",
+      "Size": 177608,
+      "Sha256": "dfa3f2b820865a747a2afb5f9106506dda9e10a42d508d966b9ff7ecca7c741c"
+    },
+    {
+      "Path": "Carville.mmx",
+      "Size": 146616,
+      "Sha256": "3268fd2dd00e0d572497f3ce1540b204929232d92e1a21eec8179be6d6a74796"
+    },
+    {
+      "Path": "ddraw.dll",
+      "Size": 293888,
+      "Sha256": "4076a215292eb6d0c7211bfe106a120079f30c875d98a52e75dd5411278103b1"
+    },
+    {
+      "Path": "ddraw.ini",
+      "Size": 12572,
+      "Sha256": "18fa7ca002f2c02e1e90c75a736fdc24f4f557b39d5d2f7c8002ca9d9844f0b9"
+    },
+    {
+      "Path": "Deadman.mmx",
+      "Size": 108936,
+      "Sha256": "8d17f1937e7215ae2bd210506640172e954cc00efa2e620a64717b4da132890d"
+    },
+    {
+      "Path": "Death.mmx",
+      "Size": 357608,
+      "Sha256": "e8174e8ff5fae62b40da452efcb112d21762db5491de96eeac7f5202f7febd43"
+    },
+    {
+      "Path": "Disaster.mmx",
+      "Size": 205512,
+      "Sha256": "a8d50554b42940deed6f1d3aefb09d9dcecf929e809e9a73dffce185147a0582"
+    },
+    {
+      "Path": "Dustbowl.mmx",
+      "Size": 125288,
+      "Sha256": "46b07f8968be4c267cbdec5b99cf36e9bde98f4ac0d23b7d634abf86e9165a79"
+    },
+    {
+      "Path": "EB1.MMX",
+      "Size": 84776,
+      "Sha256": "ad8fe28176c00d2a007045ebcf81870c24f94c4619640c60272d54d880713b3b"
+    },
+    {
+      "Path": "EB2.MMX",
+      "Size": 221784,
+      "Sha256": "3f13fce5b69bf0c924730fce66eb65ffc9e3ff65d17be95e7c374b40a3fb5ece"
+    },
+    {
+      "Path": "EB3.MMX",
+      "Size": 192376,
+      "Sha256": "89ebe3f58975c975950e3e781679e48c089fc8317affb10fb3e6e1f2641fac47"
+    },
+    {
+      "Path": "EB4.MMX",
+      "Size": 157784,
+      "Sha256": "919f74c5595171883a348fcfdc35e0f9e4d780d7b712234691b12cfa1ecef82f"
+    },
+    {
+      "Path": "EB5.MMX",
+      "Size": 99016,
+      "Sha256": "4742cbc66c6a6ab8167709c4409b49ac11fbf99a3944fa1ab4f3376ff5095d0c"
+    },
+    {
+      "Path": "Ecache01.mix",
+      "Size": 207264,
+      "Sha256": "558eb0f6c73a4e21d8dfe3c0a4fea20d18be4f5afebbdb11990f97a2b2033ef1"
+    },
+    {
+      "Path": "expand01.mix",
+      "Size": 2452410,
+      "Sha256": "22c1c60a53bd3e5decd638061004d7f54fa3e8adbdf4c6b57ecdb5e11dbc14c5"
+    },
+    {
+      "Path": "Game.exe",
+      "Size": 4382992,
+      "Sha256": "0c82852ac4e4d7241bb0b65e7233fa77b74df7e69c66c22a739b7cead70d9c21"
+    },
+    {
+      "Path": "gameport.dat",
+      "Size": 33,
+      "Sha256": "255f0ab083273d2a092a8204ed4138428535eeb84f98687cf5854c4ed73796b7"
+    },
+    {
+      "Path": "GoldSt.mmx",
+      "Size": 192104,
+      "Sha256": "846a51b4d2f98f751f3e1550712def3ee20de56c39f69d751f619a7add124c24"
+    },
+    {
+      "Path": "Grinder.mmx",
+      "Size": 195544,
+      "Sha256": "fb3059207b036e6236dbbc4254d5ae28e2614f5d01094c61cb823151ed81503c"
+    },
+    {
+      "Path": "HailMary.mmx",
+      "Size": 147096,
+      "Sha256": "5bef8191a9991481a71b7029963c789c6e2c954228966484bb6e50f93e8d830d"
+    },
+    {
+      "Path": "Hills.mmx",
+      "Size": 144760,
+      "Sha256": "96de259a741f1fc4d0d4bc4de1a1582755e90a77c2404978814149113fc42f22"
+    },
+    {
+      "Path": "INVASION.MMX",
+      "Size": 146888,
+      "Sha256": "fcee76aec1c2b84e98fb49a502bd48f1237e0ea8a81ad6dae9472be36acf8960"
+    },
+    {
+      "Path": "Kaliforn.mmx",
+      "Size": 152712,
+      "Sha256": "3da7ebe513ae2e6a78ac6b8343ff3d3c6d3e33bb7f518fe4e37d3e87a1e64497"
+    },
+    {
+      "Path": "Keyboard.ini",
+      "Size": 1553,
+      "Sha256": "141ca2c3446aeb887b2460b47e631308ebca431a47e5db00a6969ceffe720b74"
+    },
+    {
+      "Path": "Killer.mmx",
+      "Size": 186648,
+      "Sha256": "423c7a997d80f964b4490910da17124efb3b42d49e14b191bbb281d3ae565845"
+    },
+    {
+      "Path": "language.mix",
+      "Size": 52905640,
+      "Sha256": "de845d622f35075dd1df0dceb1f6249aa557efc6329bb987795e71a4fb25321d"
+    },
+    {
+      "Path": "Lostlake.mmx",
+      "Size": 210392,
+      "Sha256": "39ae274e92a64ca1d5534876de81dffaf7153a696900b22a288d3edb52c81143"
+    },
+    {
+      "Path": "Maps01.mix",
+      "Size": 3823604,
+      "Sha256": "b9093c9ef7efc1d24c6259196fbe90c8b78a15d0af27c93c12e1c755e5196d74"
+    },
+    {
+      "Path": "movies01.mix",
+      "Size": 5,
+      "Sha256": "bb6a385e3cc6a9104c13498926037cd697e6dd2ca3982a4d4e5812573405151f"
+    },
+    {
+      "Path": "movies02.mix",
+      "Size": 5,
+      "Sha256": "bb6a385e3cc6a9104c13498926037cd697e6dd2ca3982a4d4e5812573405151f"
+    },
+    {
+      "Path": "Multi.mix",
+      "Size": 18666588,
+      "Sha256": "c040bcede176677d0faba2f868be6d527ffa2d47e0fff2e048025c0aea629cfc"
+    },
+    {
+      "Path": "NewHghts.mmx",
+      "Size": 64376,
+      "Sha256": "058df813b54f353d8a1afe5f2a7e2dbb668acee1abc51f76b232901698b38452"
+    },
+    {
+      "Path": "Oceansid.mmx",
+      "Size": 175896,
+      "Sha256": "f7b2cae8316c09754e2f6017b0674ee7f18427ab213efff67e233c133dc03b71"
+    },
+    {
+      "Path": "Pacific.mmx",
+      "Size": 191432,
+      "Sha256": "dc0d0637aca768bdf361a5485a2ac547c73ae93f94148339c2da8029dde0a62c"
+    },
+    {
+      "Path": "Patchget.dat",
+      "Size": 90112,
+      "Sha256": "218d0ee67796e06c13d5d0b06fbb4ae8ab74a4d2621e591eec1f87caf908b10d"
+    },
+    {
+      "Path": "Patchw32.dll",
+      "Size": 171520,
+      "Sha256": "8b8d253f39d734611644d4d0833cf5c297c63dd9acaca55d5117a8f0af8eb7a2"
+    },
+    {
+      "Path": "Potomac.mmx",
+      "Size": 184392,
+      "Sha256": "f5f1075e6c338517baaf375db2ea13c6f7c0527cefbe9bee3e62b84cc38e83bc"
+    },
+    {
+      "Path": "PowdrKeg.mmx",
+      "Size": 324408,
+      "Sha256": "8080a0795dceeb7bfb7947c193ee2a372c292c01660b1c42cce90f5829f837f8"
+    },
+    {
+      "Path": "Preview.bin",
+      "Size": 6818,
+      "Sha256": "f5e9b3ca199687d968067af6a68bdba0f234883d044a5f722fdead83d9e12f2a"
+    },
+    {
+      "Path": "ra2.csf",
+      "Size": 282328,
+      "Sha256": "bf222da7596dc1206dfde6c362b0691ddc8abe01b58eb363192a9f0c466b0fad"
+    },
+    {
+      "Path": "Ra2.dsk",
+      "Size": 55,
+      "Sha256": "ce1901f0ce2a5f833307f70665ff895007f37d1d22aff362fb46784161ac4f86"
+    },
+    {
+      "Path": "ra2.exe",
+      "Size": 129024,
+      "Sha256": "596ac84633bcc898ea5a7d55ccf5360f1d89cfb9266db1f18ec1fabec51a0d73"
+    },
+    {
+      "Path": "Ra2.ico",
+      "Size": 4710,
+      "Sha256": "504495638344104a173a4d9c8acee12b1e5c66be4bce554cc517ba87e0b6bccc"
+    },
+    {
+      "Path": "Ra2.ini",
+      "Size": 1776,
+      "Sha256": "c84cb0815e9ebc8d208d89820e5621e0038e7b6829de34031f0047b9a19429f4"
+    },
+    {
+      "Path": "Ra2.lcf",
+      "Size": 165,
+      "Sha256": "22856c6865ca4f6947ff84051c6977e97d3a0dafd6ae5c52c71f4e55fddc6ece"
+    },
+    {
+      "Path": "ra2.mix",
+      "Size": 281074192,
+      "Sha256": "adea10f3125700257362bc73a3ac73647036335a0a705632a29330a390f20f43"
+    },
+    {
+      "Path": "Ra2.tlb",
+      "Size": 30896,
+      "Sha256": "8025e99820aa1d01a8acc0dbbdcfe83663a9102349fc87cd12d7839ee9d2faf4"
+    },
+    {
+      "Path": "Roulette.mmx",
+      "Size": 300168,
+      "Sha256": "cc969df0c92aed82d5512cef31240b557b57098cac9807dac4ee1888ff0651fb"
+    },
+    {
+      "Path": "Round.mmx",
+      "Size": 109880,
+      "Sha256": "d9459f5b328061a2929d8f0954fe59e5bd3201b5dfd0a9d9df3c2265336a6d8b"
+    },
+    {
+      "Path": "Shrapnel.mmx",
+      "Size": 153080,
+      "Sha256": "3d0955daa3cc146688d88555c6d0938a2e58648deb25aff51592eb5d8dac77e0"
+    },
+    {
+      "Path": "Tanyas.mmx",
+      "Size": 145656,
+      "Sha256": "057082b842d541d04b43c00ae66b2dbdeac208701e40b90d55cbed5444112815"
+    },
+    {
+      "Path": "Taunts\\Tauam01.wav",
+      "Size": 28808,
+      "Sha256": "5bd5b21300705d340449cf3cb67e084f15c4b5c4d1b1414f638d2fcbf24a19c8"
+    },
+    {
+      "Path": "Taunts\\Tauam02.wav",
+      "Size": 31880,
+      "Sha256": "6fdbf392dc69d4193ad6608607793382942f3d2d7fadfca95d6f002dc00d10b8"
+    },
+    {
+      "Path": "Taunts\\Tauam03.wav",
+      "Size": 40072,
+      "Sha256": "d3d5da7ff24e105c5a7532bedd36c07f414fae06f874a9b6d6c23a6cb6739453"
+    },
+    {
+      "Path": "Taunts\\Tauam04.wav",
+      "Size": 24712,
+      "Sha256": "3d909f07e6f53895445b9601c9830246ad879c85cdb0f274fff550e2e5e5cafc"
+    },
+    {
+      "Path": "Taunts\\Tauam05.wav",
+      "Size": 48776,
+      "Sha256": "f74c3e53e4762ab68f76b9d51d24a82e1630cce7339fd578f3d17133a11c97e0"
+    },
+    {
+      "Path": "Taunts\\Tauam06.wav",
+      "Size": 30344,
+      "Sha256": "40876827e37d62337a65998b6f7ab7de175f62565fd2fcf99c5e2c24a33d3c98"
+    },
+    {
+      "Path": "Taunts\\Tauam07.wav",
+      "Size": 25224,
+      "Sha256": "5986e8ac21adef2bce045d87281a50bb5b1c935e70c283501e9ebe6d0ac74031"
+    },
+    {
+      "Path": "Taunts\\Tauam08.wav",
+      "Size": 27272,
+      "Sha256": "599cc45bbb806bde5bb771d677e2c8e5b0d16081947b946a8b252a6ae6946b2e"
+    },
+    {
+      "Path": "Taunts\\Taubr01.wav",
+      "Size": 20540,
+      "Sha256": "ed3baee4b786f665c664a79414792cfff39589e794ac09e36e86bfb7ac7a9168"
+    },
+    {
+      "Path": "Taunts\\Taubr02.wav",
+      "Size": 20540,
+      "Sha256": "7f80d129074346aaa6d704eb350115ab9fc01ff6c305ad32d706836b73253067"
+    },
+    {
+      "Path": "Taunts\\Taubr03.wav",
+      "Size": 27196,
+      "Sha256": "9bebd9693ded3b4bbd6c5f5c91b96cc37b386499e10d3f3d8e5bc4409120a96c"
+    },
+    {
+      "Path": "Taunts\\Taubr04.wav",
+      "Size": 38460,
+      "Sha256": "06f3f67469c0baf15f23c49d75f54222b336a2b80d4a5f093e8289ab4df879a6"
+    },
+    {
+      "Path": "Taunts\\Taubr05.wav",
+      "Size": 35388,
+      "Sha256": "86e00d33f8f1121706d2b4d0239a4c07eeba90ba7e143e5f82b6bd80ecc82c85"
+    },
+    {
+      "Path": "Taunts\\Taubr06.wav",
+      "Size": 13372,
+      "Sha256": "2171efa6c4cdfb0cfb71fc6803812fcd573035e557d64f5fe9d3319bc6d3433b"
+    },
+    {
+      "Path": "Taunts\\Taubr07.wav",
+      "Size": 22588,
+      "Sha256": "929d59d3d8252804db6c4aef1d3fe037f5e82cb727aef6e6e8c8c732aa93c766"
+    },
+    {
+      "Path": "Taunts\\Taubr08.wav",
+      "Size": 22588,
+      "Sha256": "cb8b60fba4f618d8124b8ff87a39f50f61d80b251b1bf427a34e8831426aa0ac"
+    },
+    {
+      "Path": "Taunts\\Taucu01.wav",
+      "Size": 16444,
+      "Sha256": "1f6e62a212a96d55d2b63c23392c5552ce55bd6eec4c33d4381551c7dea17723"
+    },
+    {
+      "Path": "Taunts\\Taucu02.wav",
+      "Size": 14908,
+      "Sha256": "0e343809f32eca067116ea80125f15b199938d57a7ca4104d928dbcd27806ae0"
+    },
+    {
+      "Path": "Taunts\\Taucu03.wav",
+      "Size": 12348,
+      "Sha256": "be3e70560b17699299f73b629ae68b087e296ae3162be22919d1d25d12636385"
+    },
+    {
+      "Path": "Taunts\\Taucu04.wav",
+      "Size": 28220,
+      "Sha256": "344e4a03ead6becddbce514fc80d68b6e3a5b010cece4c2cf84b83ee4d5357c1"
+    },
+    {
+      "Path": "Taunts\\Taucu05.wav",
+      "Size": 10300,
+      "Sha256": "d7cc41c28ce11b07a4fb2f0d113bb3fc08833a2d224ab2f4caf0e429fbef7684"
+    },
+    {
+      "Path": "Taunts\\Taucu06.wav",
+      "Size": 15420,
+      "Sha256": "3b362d5e5837e1507c6ad349cad3545e995ed52bd3a36a0e6aa24d0f89e21e94"
+    },
+    {
+      "Path": "Taunts\\Taucu07.wav",
+      "Size": 23100,
+      "Sha256": "723977f79d46005e08c9136ad0b6aa895b0e05e51e129bc1c46397f0f9be3841"
+    },
+    {
+      "Path": "Taunts\\Taucu08.wav",
+      "Size": 23100,
+      "Sha256": "4b9d4592118a04a726622a4ebc255457abf6570eed5b4997f692840cfe8d12a5"
+    },
+    {
+      "Path": "Taunts\\Taufr01.wav",
+      "Size": 12348,
+      "Sha256": "69fa8080306d359c464ed3a7e73e752a853b0b34ddd9c6f4b7f32d16b1ec6c6d"
+    },
+    {
+      "Path": "Taunts\\Taufr02.wav",
+      "Size": 19004,
+      "Sha256": "d52dc1da5a1c9af01735eae5fce4fe7167a5705273916e70aa30e434a47135f5"
+    },
+    {
+      "Path": "Taunts\\Taufr03.wav",
+      "Size": 31804,
+      "Sha256": "ba4aa27244977683965b28d75be924b2aff4783e257947364edb146ce63f27b8"
+    },
+    {
+      "Path": "Taunts\\Taufr04.wav",
+      "Size": 23612,
+      "Sha256": "234f0e7d55dfeac8bda761574df23fc25eedc4ae4bcae5bd447741366b17e7ac"
+    },
+    {
+      "Path": "Taunts\\Taufr05.wav",
+      "Size": 44604,
+      "Sha256": "24339728c2709938c21584ac99965ad2ddea7336bded4be2ea4a4f2c49fac1b6"
+    },
+    {
+      "Path": "Taunts\\Taufr06.wav",
+      "Size": 23176,
+      "Sha256": "f0b5cf45de3e4cd6556e64700eb40018381c5b97525822cdc96a786d5a6dbc45"
+    },
+    {
+      "Path": "Taunts\\Taufr07.wav",
+      "Size": 26172,
+      "Sha256": "6a89847c34e2ad58b227be606fce8000efacecf3504eda2f05b57150446b0a75"
+    },
+    {
+      "Path": "Taunts\\Taufr08.wav",
+      "Size": 31292,
+      "Sha256": "6cc00e448be2f5c22649b7da2a3c731c7bf1312a17e290af78ad693ff6d70a08"
+    },
+    {
+      "Path": "Taunts\\Tauge01.wav",
+      "Size": 22588,
+      "Sha256": "bbaa2c596dfd94fde6049082b6bfb08eb37da217fc5f526d4a5b1acd968fef61"
+    },
+    {
+      "Path": "Taunts\\Tauge02.wav",
+      "Size": 26684,
+      "Sha256": "679619a1ebc30af1bf6fb7a9c6b69199e05ce1a474777409ede9d562629d1744"
+    },
+    {
+      "Path": "Taunts\\Tauge03.wav",
+      "Size": 41020,
+      "Sha256": "c4311cd3f1c59200731e9a1b2e5b3c260ed33fee0277ed3378cade0267cc91c9"
+    },
+    {
+      "Path": "Taunts\\Tauge04.wav",
+      "Size": 45116,
+      "Sha256": "81770afdce0f76f445440e3b8bf8f73ad3c734d1b67001447e78098421fa4653"
+    },
+    {
+      "Path": "Taunts\\Tauge05.wav",
+      "Size": 32828,
+      "Sha256": "d0fd819eba8612176bf4f4ba4d4895d16d70dd724709bec2cbb75a98afd91d64"
+    },
+    {
+      "Path": "Taunts\\Tauge06.wav",
+      "Size": 24124,
+      "Sha256": "ad2805dd121e6da3b0218679b66d6c57e3a8b11b13aef8b13d176c3f18e6efcb"
+    },
+    {
+      "Path": "Taunts\\Tauge07.wav",
+      "Size": 20028,
+      "Sha256": "946682c6f8d93e476e5a33123396327897fb1c952d731d739c3bba2827582e68"
+    },
+    {
+      "Path": "Taunts\\Tauge08.wav",
+      "Size": 20028,
+      "Sha256": "17a7019c402d73e380ade4b184f5516e90eca5c17e4c1b73cb8fa8707daa1d77"
+    },
+    {
+      "Path": "Taunts\\Tauir01.wav",
+      "Size": 35900,
+      "Sha256": "0cdb3a9355da74028fc69c0ba4099b2e22a7f377ef19b0aeb0efac28c838a8a7"
+    },
+    {
+      "Path": "Taunts\\Tauir02.wav",
+      "Size": 13884,
+      "Sha256": "c423985f187d3f1bc3523e5930b9f43d61ae019337076e9975465b8646bafeba"
+    },
+    {
+      "Path": "Taunts\\Tauir03.wav",
+      "Size": 34364,
+      "Sha256": "9c516a9c009d0cfc08b5092c77863c0358c318d6d6f5dd9365bb2ba6f8aca893"
+    },
+    {
+      "Path": "Taunts\\Tauir04.wav",
+      "Size": 41532,
+      "Sha256": "9d44943defa374cbbfec0aca08f80a04ad512213e012bf509061a0924ac728b2"
+    },
+    {
+      "Path": "Taunts\\Tauir05.wav",
+      "Size": 44604,
+      "Sha256": "05e07851aa18a2725e404ed9a25d3c7604d337fd2aa06191a66ed4a4a6ad5a99"
+    },
+    {
+      "Path": "Taunts\\Tauir06.wav",
+      "Size": 13884,
+      "Sha256": "e92c048f83b906075755fb6cc6742c89a669805c3061c60479898341cfb2f558"
+    },
+    {
+      "Path": "Taunts\\Tauir07.wav",
+      "Size": 20540,
+      "Sha256": "43d9be2449b5ea5faace9ee4522b069532b7d884c930412eabad34037586e730"
+    },
+    {
+      "Path": "Taunts\\Tauir08.wav",
+      "Size": 56380,
+      "Sha256": "726efa864e5fd1d87dc956e7894e55f3cc760c29d714513e794ce5c24c4938e4"
+    },
+    {
+      "Path": "Taunts\\Tauko01.wav",
+      "Size": 23688,
+      "Sha256": "149be7820e4dccacda05a06f3b9a8a9f99cdf4d3f42251482b6c29caa170d9a7"
+    },
+    {
+      "Path": "Taunts\\Tauko02.wav",
+      "Size": 30856,
+      "Sha256": "209621c362cef4230d528c78e2278999eb1e00ad9baef6aef076c0b221e2484a"
+    },
+    {
+      "Path": "Taunts\\Tauko03.wav",
+      "Size": 29832,
+      "Sha256": "198eabb8c385b4eb36978cb82298b245bf59ba3d1dbfa0863f51fc4e53925647"
+    },
+    {
+      "Path": "Taunts\\Tauko04.wav",
+      "Size": 36488,
+      "Sha256": "a2693e778879ec3f01079402d68af7bf53487ad284c0e59194fd15b36d04836d"
+    },
+    {
+      "Path": "Taunts\\Tauko05.wav",
+      "Size": 26760,
+      "Sha256": "52f9781f3850650e2c4dea94a9b47c455b65d63037f694fe0c91c9fa4f325724"
+    },
+    {
+      "Path": "Taunts\\Tauko06.wav",
+      "Size": 23688,
+      "Sha256": "7c062acc3300b75b451e421325efaa1675e4153e264b1cdecfd30cd5d2462d9a"
+    },
+    {
+      "Path": "Taunts\\Tauko07.wav",
+      "Size": 20616,
+      "Sha256": "4fba7b91e9225ffd9b232be8a3275e0d8ae68293da7da4361b9b4df0949f8cd3"
+    },
+    {
+      "Path": "Taunts\\Tauko08.wav",
+      "Size": 17032,
+      "Sha256": "35a230231955fdb16b19ed63cbac5a0206c1b57d00e07dd7eebd628cf45b3f87"
+    },
+    {
+      "Path": "Taunts\\Tauli01.wav",
+      "Size": 20028,
+      "Sha256": "157f57b9886e9bbe1551ba1298fdee6f9efbb0f8ec202359fd72cb3deb9b0bad"
+    },
+    {
+      "Path": "Taunts\\Tauli02.wav",
+      "Size": 19516,
+      "Sha256": "9cff66b514bf2cbda5b0026d501ae9bb1bced6cdc012e59a73bc44043f059891"
+    },
+    {
+      "Path": "Taunts\\Tauli03.wav",
+      "Size": 20028,
+      "Sha256": "0c0e907f238858f710b0d3cd6948f5835bc7decc2167c20d6d94988829e3d3d6"
+    },
+    {
+      "Path": "Taunts\\Tauli04.wav",
+      "Size": 36924,
+      "Sha256": "6fc1a6fcf6cb0d5f02d4cea1f96322e8c5080a05289363ff8c72b5730cad481a"
+    },
+    {
+      "Path": "Taunts\\Tauli05.wav",
+      "Size": 36412,
+      "Sha256": "ff9be1831f7fcc33e98fb995d0c6a34fd59e12c1aa07efbb485f142a817d0d57"
+    },
+    {
+      "Path": "Taunts\\Tauli06.wav",
+      "Size": 19004,
+      "Sha256": "81a2cb88d3e326a70067714a75d3346effe6873603280fb3d7635e23b82990d3"
+    },
+    {
+      "Path": "Taunts\\Tauli07.wav",
+      "Size": 43068,
+      "Sha256": "a3907c964e6e771b74cf797cb8ff40a766d441005bdb62735fc18ea6dedfbcf7"
+    },
+    {
+      "Path": "Taunts\\Tauli08.wav",
+      "Size": 29756,
+      "Sha256": "05d130bdc997dc492cafd87dcaad5838b6a9a95229e564daa1516c4e01ccc589"
+    },
+    {
+      "Path": "Taunts\\Tauru01.wav",
+      "Size": 27196,
+      "Sha256": "046fe84987baeadcbf0f3cf03780400842920b6f8cc02b7b4bff9436427d329d"
+    },
+    {
+      "Path": "Taunts\\Tauru02.wav",
+      "Size": 30780,
+      "Sha256": "80ae11b8bcfa7ce15ddac81fda1be7d4e049cd312ec4412199db4e9279ff9547"
+    },
+    {
+      "Path": "Taunts\\Tauru03.wav",
+      "Size": 34364,
+      "Sha256": "7719e404c983476f2bb579e3eb71721ce445ccf5e425d026848c885c475947a9"
+    },
+    {
+      "Path": "Taunts\\Tauru04.wav",
+      "Size": 33852,
+      "Sha256": "23c5b2bcbf27b86cab6160ae268f50a621db26c5ba2cb8401b0583c11f62faf0"
+    },
+    {
+      "Path": "Taunts\\Tauru05.wav",
+      "Size": 47676,
+      "Sha256": "7d6ea0894cbb85741310c8f657cafac6612fdf9dd7670ea9a2a19450c0c659ab"
+    },
+    {
+      "Path": "Taunts\\Tauru06.wav",
+      "Size": 54332,
+      "Sha256": "4a5f46d222dfa4b289d04faf832a6af2dc6310b8b1fb7dc35482bc38b1d0c789"
+    },
+    {
+      "Path": "Taunts\\Tauru07.wav",
+      "Size": 32828,
+      "Sha256": "068c20765ee19505ba0fb916a07756387330771e703b4339d1eb4a9b3afb44be"
+    },
+    {
+      "Path": "Taunts\\Tauru08.wav",
+      "Size": 41532,
+      "Sha256": "6deb98b81410c6900e7ba68290ea961f66d03d8c5a2ba2c4d1d8f81a77529a55"
+    },
+    {
+      "Path": "Theme.mix",
+      "Size": 76862662,
+      "Sha256": "f9c796ef1c9cc0edaffb3d9376ac92436223135b9934acd6f8032cf1e03d29d6"
+    },
+    {
+      "Path": "Tower.mmx",
+      "Size": 206328,
+      "Sha256": "799a3e3021fa221ac9568e0ecc0f3390b1460d257cb3efaca429a97a3a81703a"
+    },
+    {
+      "Path": "Tsunami.mmx",
+      "Size": 197448,
+      "Sha256": "9beab5c2959d1d70b19c21cb8d33f726995b9b1a4e43d7c8430f7c2bfb758095"
+    },
+    {
+      "Path": "Valley.mmx",
+      "Size": 233848,
+      "Sha256": "e48aeadd751d4bbd001767e1b8690fe98cf3e4041245a31427d373f88ff5ac5e"
+    },
+    {
+      "Path": "Wdt.mix",
+      "Size": 6181704,
+      "Sha256": "b0fba59c882925fde9925fe9a82d898d342876f6daeb2a1d70b61df96d17fffb"
+    },
+    {
+      "Path": "wsock32.dll",
+      "Size": 49664,
+      "Sha256": "17578d25126133588f0f15b18ced2958c56960695728f21e1b51df36cf928ed8"
+    },
+    {
+      "Path": "XMAS.MMX",
+      "Size": 113192,
+      "Sha256": "b0222137a3bb63caf68bbb0421742bf3f428f0d1b870511f397ec63b339d1576"
+    },
+    {
+      "Path": "YuriPlot.mmx",
+      "Size": 246152,
+      "Sha256": "7f61ab979c09f760c432fca8de30cc41e641d67b5d15fa75b22598fe7f03f9f4"
+    },
+    {
+      "Path": "gamepatch/reg.reg",
+      "Size": 692,
+      "Sha256": "cb839495ea8ee3147ef248d6d84520b204a6fb552348adf78aaf8cfc5b32677a"
+    }
+  ]
+}

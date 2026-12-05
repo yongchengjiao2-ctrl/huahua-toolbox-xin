@@ -1,0 +1,65 @@
+﻿#episodeList.episode-list { height:clamp(180px, 36vh, 380px) !important; overflow:auto; padding:0 !important; }
+#episodeList .episode-choice { display:flex; align-items:flex-start; gap:9px; margin:0; padding:10px; border-bottom:1px solid #dce9e3; cursor:pointer; }
+#episodeList .episode-choice input { flex:none; margin-top:4px; }
+.episode-choice-body { display:flex; flex-direction:column; gap:3px; min-width:0; flex:1; overflow-wrap:anywhere; }
+.episode-choice-count { color:#087d50; font-size:12px; }
+.episode-choice-state { color:#6d7b74; font-size:12px; }
+.episode-choice-body progress { width:100%; height:7px; accent-color:#129b68; }
+.episode-task-error { color:#b42318; }
+
+/* Keep controls on screen; only the chapter list consumes the remaining height. */
+body.episode-compact { display:flow-root; min-width:320px; height:100dvh; overflow:hidden; }
+.episode-compact main { height:calc(100dvh - 8px); min-height:0; width:calc(100% - 8px); margin:4px; padding:8px !important; gap:6px !important; border-radius:12px; }
+.episode-compact main > * { flex-shrink:0; }
+.episode-compact .assistant-header { min-height:32px; margin:0; gap:8px; }
+.episode-compact .assistant-header p { display:none; }
+.episode-compact .logo { width:28px; height:28px; }
+.episode-compact .panel-collapse-button { width:30px; min-width:30px; height:30px; }
+.episode-compact #assistantVersion { display:inline; }
+.episode-compact .status { min-height:0; max-height:44px; overflow:auto; padding:5px 7px; line-height:1.35; }
+.episode-compact button { padding:7px 5px; margin:0 !important; border-radius:7px; min-height:30px; font-size:12px; }
+.episode-compact .tabs { padding:2px !important; }
+.episode-compact .tabs button { padding:5px 2px !important; min-height:28px; }
+.episode-compact .path-card { padding:7px; border-radius:8px; }
+.episode-compact .path-card > label { display:none; }
+.episode-compact .folder-name { padding:4px 6px; max-height:34px; overflow:auto; margin-bottom:5px; font-size:12px; }
+.episode-compact .path-card small { margin-top:3px !important; font-size:10px; }
+.episode-compact #sectionEpisode { flex:1 1 0; min-height:0; }
+.episode-compact #sectionEpisode > section { height:100%; display:flex; flex-direction:column; gap:5px; padding:7px !important; }
+.episode-compact #sectionEpisode > section > * { flex-shrink:0; }
+.episode-compact #episodeControls { margin:0 !important; }
+.episode-compact #episodeControls > div:first-child { margin-bottom:4px !important; }
+.episode-compact #episodeControls input { width:42px !important; }
+.episode-compact #episodeList { flex:1 1 0; min-height:44px; height:auto !important; margin:0 !important; }
+.episode-compact #episodeList .episode-choice { padding:5px 6px; gap:5px; }
+.episode-compact .episode-choice-body { gap:0; }
+.episode-compact .episode-choice-body strong { font-size:12px; }
+.episode-compact .episode-choice-count { font-size:11px; }
+.episode-compact .episode-choice-state:empty { display:none; }
+.episode-compact .episode-utilities { display:flex; gap:5px; }
+.episode-compact .episode-utilities button { flex:1; }
+.episode-compact #episodeActions { flex-direction:row !important; margin:0 !important; gap:5px !important; }
+.episode-compact #episodeActions button { flex:1; }
+.episode-compact .episode-progress { margin:0; padding:5px; }
+.episode-compact .episode-progress-text { max-height:30px; overflow:auto; margin-top:3px; }
+.episode-compact main > details { padding:4px 6px !important; max-height:min(110px, 12vh); overflow:auto; }
+@media(max-height:520px) { body.episode-compact { overflow:auto; } .episode-compact main { min-height:510px; } }
+
+/* Local desktop layout: aligned header, icon and controls at 320px and above. */
+.episode-compact main{padding:12px!important;gap:10px!important;border-radius:14px;box-shadow:none}
+.episode-compact .assistant-header{display:flex;align-items:center;gap:10px;min-height:36px}
+.episode-compact .assistant-header>div{min-width:0;gap:10px!important;align-items:center}
+.episode-compact .assistant-header h1{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+.episode-compact .panel-collapse-button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 32px;width:32px;min-width:32px;height:32px;min-height:32px;padding:0!important;border-radius:10px;background:#f0f5f2;box-shadow:none;transform:none}
+.episode-compact .panel-collapse-button::before{display:none;content:none}
+.episode-compact .panel-collapse-button svg{display:block;flex:none}
+.episode-compact .panel-collapsed .panel-collapse-button svg{transform:rotate(180deg)}
+.episode-compact .logo{width:32px;height:32px;border-radius:9px;box-shadow:none}
+.episode-compact .tabs{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;overflow:visible;padding:4px!important;background:#f0f3f1!important}
+.episode-compact .tabs button{width:100%;white-space:normal;line-height:1.3;min-height:36px;padding:4px 2px!important;display:flex;align-items:center;justify-content:center;box-shadow:none}
+.episode-compact .path-card{padding:10px;margin:0;border-radius:10px}
+.episode-compact .path-card button,.episode-compact .episode-utilities button{min-height:34px;display:flex;align-items:center;justify-content:center}
+.episode-compact .folder-name{padding:7px 9px;margin-bottom:8px;max-height:none}
+.episode-compact #status{padding:7px 9px;max-height:48px}
+.episode-compact #sectionEpisode>section{padding:8px!important;gap:8px}
+.episode-compact main.panel-collapsed{height:60px;width:52px;margin:6px;padding:10px!important}

@@ -1,0 +1,339 @@
+/* 自由画幅比例 + 双行独立字幕样式工作室 */
+
+.root {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.studioGrid {
+  display: grid;
+  grid-template-columns: minmax(280px, 390px) minmax(0, 1fr);
+  gap: var(--sp-4);
+  align-items: start;
+}
+
+@container (max-width: 860px) {
+  .studioGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------------------------------------------------------------- 预览舞台 */
+.stageCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.stageViewport {
+  position: relative;
+  width: 100%;
+  height: 390px;
+  border-radius: var(--r-md);
+  background:
+    radial-gradient(circle at 20% 20%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 60%),
+    color-mix(in srgb, var(--surface-2) 86%, black);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: hidden;
+  user-select: none;
+}
+
+.stageCanvas {
+  position: relative;
+  border-radius: 6px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 80% at 25% 18%, color-mix(in srgb, var(--chart-1) 38%, transparent), transparent 60%),
+    radial-gradient(100% 70% at 80% 85%, color-mix(in srgb, var(--chart-3) 28%, transparent), transparent 60%),
+    #111216;
+  box-shadow: var(--shadow-2), 0 0 0 1px var(--border-strong);
+  flex-shrink: 0;
+}
+
+.safeGuide {
+  position: absolute;
+  inset: 5%;
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.centerAxisX {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.centerAxisY {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.stageHud {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.dragGuideLine {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.subtitleItem {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 92%;
+  text-align: center;
+  cursor: ns-resize;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px dashed transparent;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+  z-index: 6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  touch-action: none;
+}
+
+.subtitleItem:hover {
+  border-color: rgba(255, 255, 255, 0.65);
+}
+
+.subtitleItemActive {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.subtitleItemDragging {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.linePill {
+  position: absolute;
+  top: -17px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  background: rgba(18, 18, 22, 0.86);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  pointer-events: none;
+}
+
+.linePillActive {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
+}
+
+.stageTip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+
+/* ---------------------------------------------------------------- 画幅胶囊 */
+.ratioGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 6px;
+}
+
+.ratioBtn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.ratioBtn:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-3);
+}
+
+.ratioBtnActive {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.ratioBtnTitle {
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+.ratioBtnSub {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--text-3);
+}
+
+.ratioBtnActive .ratioBtnSub {
+  color: var(--accent-text);
+  opacity: 0.85;
+}
+
+/* ---------------------------------------------------------------- 双行样式总览与滑块 */
+.lineSummaryRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+}
+
+.lineSummaryCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.lineSummaryCardActive {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.lineSummaryTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.lineSummaryMeta {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-3);
+}
+
+.sliderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rangeInput {
+  flex: 1;
+  accent-color: var(--accent);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.numInput {
+  width: 78px !important;
+  flex-shrink: 0;
+}
+
+.colorRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.colorPicker {
+  width: 30px;
+  height: 28px;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* ---------------------------------------------------------------- 代码预览与结果 */
+.codePreview {
+  width: 100%;
+  min-height: 170px;
+  max-height: 280px;
+  overflow: auto;
+  margin: 0;
+  padding: var(--sp-3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text-2);
+  white-space: pre;
+}
+
+.wrapBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-2);
+}
+
+.sectionStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}

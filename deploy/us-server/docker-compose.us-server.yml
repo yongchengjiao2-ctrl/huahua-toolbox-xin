@@ -1,0 +1,125 @@
+# =============================================================================
+# 花花工具箱 6.0 · 美国云服务器一键建站编排 (docker-compose.us-server.yml)
+# 包含：PostgreSQL 16 (自动初始化9张核心表) + Go 核心服务端 + Caddy 2 (自动HTTPS & HTTP/3 QUIC)
+# 启动命令：docker compose --env-file .env.us-server -f docker-compose.us-server.yml up -d --build
+# =============================================================================
+name: huahua-toolbox-us-server
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: huahua-us-postgres
+    restart: unless-stopped
+    environment:
+      TZ: "${TZ:-Asia/Shanghai}"
+      POSTGRES_DB: "${POSTGRES_DB:-huahua_toolbox}"
+      POSTGRES_USER: "${POSTGRES_USER:-huahua}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?请在 .env.us-server 中设置高强度 POSTGRES_PASSWORD}"
+    volumes:
+      - huahua_us_pgdata:/var/lib/postgresql/data
+      - ./migrations/001_init_postgres.sql:/docker-entrypoint-initdb.d/001_init_postgres.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-huahua} -d ${POSTGRES_DB:-huahua_toolbox}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - huahua_us_net
+
+  huahua-server:
+    build:
+      context: ../..
+      dockerfile: deploy/server/Dockerfile
+    container_name: huahua-us-core-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - path: .env.us-server
+        required: false
+    environment:
+      TZ: "${TZ:-Asia/Shanghai}"
+      HUAHUA_MODE: "server"
+      HUAHUA_ADDR: "0.0.0.0:8080"
+      HUAHUA_DATA_DIR: "/data"
+      HUAHUA_WEB_DIR: "/app/ui"
+      HUAHUA_PLUGINS_DIR: "/app/plugins/yingce-core"
+      HUAHUA_PUBLIC_URL: "${HUAHUA_PUBLIC_URL:-https://${HUAHUA_DOMAIN:-localhost}}"
+      # 数据库配置（默认指向同栈 PostgreSQL 16；离线标准库构建下自动兼容本地事务 WAL 引擎）
+      HUAHUA_DB_DRIVER: "${HUAHUA_DB_DRIVER:-postgres}"
+      HUAHUA_DB_DSN: "${HUAHUA_DB_DSN:-postgres://${POSTGRES_USER:-huahua}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-huahua_toolbox}?sslmode=disable}"
+      # 安全密钥与管理员引导
+      HUAHUA_ADMIN_USER: "${HUAHUA_ADMIN_USER:-admin}"
+      HUAHUA_ADMIN_PASSWORD: "${HUAHUA_ADMIN_PASSWORD:?请在 .env.us-server 中设置 HUAHUA_ADMIN_PASSWORD}"
+      HUAHUA_MASTER_KEY: "${HUAHUA_MASTER_KEY:?请在 .env.us-server 中设置 HUAHUA_MASTER_KEY}"
+      HUAHUA_JWT_SECRET: "${HUAHUA_JWT_SECRET:?请在 .env.us-server 中设置 HUAHUA_JWT_SECRET}"
+      HUAHUA_LEASE_PRIVATE_KEY: "${HUAHUA_LEASE_PRIVATE_KEY:-}"
+      HUAHUA_LEASE_SECRET: "${HUAHUA_LEASE_SECRET:-}"
+      # S2S 外部账号站双向 HMAC 密钥 & 一机一码免费试用次数
+      HUAHUA_S2S_APP_ID: "${HUAHUA_S2S_APP_ID:-huahua-us-server}"
+      HUAHUA_S2S_APP_SECRET: "${HUAHUA_S2S_APP_SECRET:-}"
+      HUAHUA_DEFAULT_MACHINE_FREE_USES: "${HUAHUA_DEFAULT_MACHINE_FREE_USES:-3}"
+      # 微信开放平台扫码登录（强制绑手机）
+      HUAHUA_WECHAT_OPEN_APP_ID: "${HUAHUA_WECHAT_OPEN_APP_ID:-}"
+      HUAHUA_WECHAT_OPEN_APP_SECRET: "${HUAHUA_WECHAT_OPEN_APP_SECRET:-}"
+      HUAHUA_WECHAT_OPEN_REDIRECT_URI: "${HUAHUA_WECHAT_OPEN_REDIRECT_URI:-}"
+      HUAHUA_WECHAT_DEV_MOCK: "${HUAHUA_WECHAT_DEV_MOCK:-false}"
+      # 短信验证码网关配置（生产务必关闭 HUAHUA_SMS_DEV_ECHO）
+      HUAHUA_SMS_PROVIDER: "${HUAHUA_SMS_PROVIDER:-local}"
+      HUAHUA_SMS_WEBHOOK_URL: "${HUAHUA_SMS_WEBHOOK_URL:-}"
+      HUAHUA_SMS_WEBHOOK_TOKEN: "${HUAHUA_SMS_WEBHOOK_TOKEN:-}"
+      HUAHUA_SMS_SIGN_NAME: "${HUAHUA_SMS_SIGN_NAME:-花花工具箱}"
+      HUAHUA_SMS_TEMPLATE_CODE: "${HUAHUA_SMS_TEMPLATE_CODE:-}"
+      HUAHUA_TWILIO_ACCOUNT_SID: "${HUAHUA_TWILIO_ACCOUNT_SID:-}"
+      HUAHUA_TWILIO_AUTH_TOKEN: "${HUAHUA_TWILIO_AUTH_TOKEN:-}"
+      HUAHUA_TWILIO_FROM: "${HUAHUA_TWILIO_FROM:-}"
+      HUAHUA_SMS_DEV_ECHO: "${HUAHUA_SMS_DEV_ECHO:-false}"
+    volumes:
+      - huahua_us_data:/data
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 12s
+    networks:
+      - huahua_us_net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: huahua-us-caddy
+    restart: unless-stopped
+    depends_on:
+      huahua-server:
+        condition: service_healthy
+    environment:
+      HUAHUA_DOMAIN: "${HUAHUA_DOMAIN:-:80}"
+      ACME_EMAIL: "${ACME_EMAIL:-admin@example.com}"
+    ports:
+      - "80:80"
+      - "443:443/tcp"
+      - "443:443/udp" # HTTP/3 QUIC 跨境弱网加速端口
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - huahua_us_caddy_data:/data
+      - huahua_us_caddy_config:/config
+    networks:
+      - huahua_us_net
+
+volumes:
+  huahua_us_pgdata:
+    driver: local
+  huahua_us_data:
+    driver: local
+  huahua_us_caddy_data:
+    driver: local
+  huahua_us_caddy_config:
+    driver: local
+
+networks:
+  huahua_us_net:
+    driver: bridge

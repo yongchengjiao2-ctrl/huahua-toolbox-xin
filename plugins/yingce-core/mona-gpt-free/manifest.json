@@ -1,0 +1,55 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "mona-gpt-free",
+  "name": "Mona · Image 2.5 免费版与4分版",
+  "version": "1.2.0",
+  "author": "本地接口适配",
+  "description": "Mona gpt-free 免费版和 image25-four-cent 付费版，1K 文生图与人物参考图生成，使用异步任务接口。",
+  "documentation": "官方文档：https://monastudiopro.com/mona-api?view=docs 。Base URL 为 https://monastudiopro.com/api/open/v1 。模型 gpt-free，档位 1k，单次1张。宿主将经过归属校验的参考图片通过 prepare/PUT/complete 上传，按连线顺序发送 imageObjectKeys；同图去重上传。单张不超过5MB、总计15MB、宽高不超过4096像素。本地最多16张，仍受总大小约束。失败取消上传预约，恢复下载不重新上传或生成。API Key 须有图片生成、查询和素材上传权限。使用稳定 Idempotency-Key 创建任务；结果链接临时保存，应及时下载。",
+  "permissions": ["generation.run", "media.read"],
+  "configuration": {"fields": [{"name": "apiKey", "type": "secret", "label": "API Key", "required": true}]},
+  "contributes": {
+    "providers": [{
+      "id": "mona-gpt-free",
+      "label": "Mona · Image 2.5（免费 / 4分，支持参考图）",
+      "capabilities": ["image"],
+      "scopes": ["admin.system-channel", "user.custom-channel", "canvas", "creation", "agent"],
+      "baseUrl": "https://monastudiopro.com/api/open/v1",
+      "auth": {"type": "bearer", "field": "apiKey"},
+      "parameters": [
+        {"name": "model", "type": "string", "required": true, "values": ["gpt-free", "image25-four-cent"]},
+        {"name": "prompt", "type": "string", "required": true},
+        {"name": "images", "type": "media[]", "mapping": "imageObjectKeys", "description": "参考图由宿主上传，单张5MB、总计15MB、最大4096像素。"},
+        {"name": "imageCount", "type": "integer", "values": ["1"]},
+        {"name": "resolution", "type": "string", "values": ["1k"]}
+      ],
+      "imageParameters": [
+        {"name": "size", "label": "画幅比例", "type": "string", "binding": "aspectRatio", "encoding": "ratio", "values": ["1:1", "16:9", "9:16"], "default": "16:9"},
+        {"name": "variantKey", "label": "分辨率", "type": "string", "binding": "resolution", "values": ["1k"], "default": "1k"},
+        {"name": "count", "label": "生成数量", "type": "integer", "binding": "imageCount", "min": 1, "max": 1, "default": 1}
+      ],
+      "validations": [
+        {"assert": {"$in": [{"$ref": "request.model"}, ["gpt-free", "image25-four-cent"]]}, "message": "请选择 Mona gpt-free 或 image25-four-cent。"},
+        {"assert": {"$gt": [{"$len": {"$trim": {"$ref": "request.prompt"}}}, 0]}, "message": "请填写图片提示词。"},
+        {"assert": {"$lte": [{"$ref": "request.imageCount"}, 1]}, "message": "Mona Image 2.5 当前配置每次生成1张。"},
+        {"assert": {"$eq": [{"$len": {"$ref": "request.images"}}, {"$len": {"$ref": "request.extra.monaImageObjectKeys"}}]}, "message": "Mona 参考图未完成素材上传，请重试原任务或检查素材上传权限。"},
+        {"assert": {"$gt": [{"$len": {"$ref": "request.extra.idempotencyKey"}}, 0]}, "message": "缺少请求标识，请从画布创建任务。"}
+      ],
+      "create": {
+        "method": "POST", "path": "/api/open/v1/images/tasks", "originPath": true,
+        "contentType": "application/json",
+        "headers": {"Idempotency-Key": {"$ref": "request.extra.idempotencyKey"}},
+        "body": {"$omitEmpty": {"productCode": {"$ref": "request.model"}, "variantKey": "1k", "ratio": {"$if": {"condition": {"$eq": [{"$ref": "request.aspectRatio"}, "auto"]}, "then": "1:1", "else": {"$coalesce": [{"$ref": "request.aspectRatio"}, "1:1"]}}}, "prompt": {"$ref": "request.prompt"}, "count": 1, "imageObjectKeys": {"$ref": "request.extra.monaImageObjectKeys"}}}
+      },
+      "poll": {"method": "GET", "path": "/api/open/v1/images/tasks/{{taskId}}", "originPath": true},
+      "response": {
+        "taskId": {"$coalesce": [{"$ref": "response.taskId"}, {"$ref": "response.id"}, {"$ref": "taskId"}]},
+        "status": {"$ref": "response.status"},
+        "message": {"$coalesce": [{"$ref": "response.error.message"}, {"$ref": "response.notice.message"}, {"$ref": "response.message"}, {"$if": {"condition": {"$eq": [{"$ref": "response.notice.code"}, "RESULT_DELIVERY_REVIEW"]}, "then": "Mona 已返回生成失败，结果转人工复核；请到服务商原任务记录核对或联系支持，不会自动重新生成。", "else": {"$ref": "response.notice.code"}}}]},
+        "images": {"$ref": "response.images"},
+        "errorPaths": ["error.code"],
+        "resultEphemeral": true
+      }
+    }]
+  }
+}
