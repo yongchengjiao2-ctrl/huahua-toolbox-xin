@@ -611,7 +611,7 @@ const portalStorefrontHTML = `<!doctype html>
           if (!state.selectedProductId && idx === 0) state.selectedProductId = p.id;
           const div = document.createElement('div');
           div.className = 'prod-card' + (state.selectedProductId === p.id ? ' selected' : '');
-          div.innerHTML = '<div style="font-weight:700">' + escHtml(p.name) + '</div><div class="price">¥' + escHtml((p.amountFen/100).toFixed(2)) + '</div><div class="muted">积分：' + escHtml(p.points + (p.bonusPoints||0)) + '</div>';
+          div.innerHTML = '<div style="font-weight:700">' + escHtml(p.name) + '</div><div class="price">¥' + escHtml((p.amountFen/100).toFixed(2)) + (p.bonusFen > 0 ? ' <span class="badge ok" style="font-size:11px;margin-left:4px">+赠 ¥' + escHtml((p.bonusFen/100).toFixed(p.bonusFen%100===0?0:2)) + '</span>' : '') + '</div><div class="muted">积分：' + escHtml(p.points + (p.bonusPoints||0)) + '</div>';
           div.onclick = () => { state.selectedProductId = p.id; loadCatalog(); };
           grid.appendChild(div);
         });
@@ -688,7 +688,7 @@ const portalStorefrontHTML = `<!doctype html>
           return;
         }
         tb.innerHTML = data.orders.map(o =>
-          '<tr><td>' + escHtml(o.orderNo) + '</td><td>' + escHtml(o.productName) + '</td><td>¥' + escHtml((o.amountCents/100).toFixed(2)) + '</td><td>' + escHtml(o.channel) + '</td><td>' + escHtml(o.clientChannel) + '</td><td>' + escHtml(o.status) + '</td></tr>'
+          '<tr><td>' + escHtml(o.orderNo) + '</td><td>' + escHtml(o.productName) + '</td><td>¥' + escHtml((o.amountCents/100).toFixed(2)) + (o.bonusFen > 0 ? ' <span class="badge ok">+赠¥' + escHtml((o.bonusFen/100).toFixed(o.bonusFen%100===0?0:2)) + '</span>' : '') + '</td><td>' + escHtml(o.channel) + '</td><td>' + escHtml(o.clientChannel === 'web' ? '网页端' : '桌面 App') + '</td><td>' + escHtml(o.status) + '</td></tr>'
         ).join('');
       } catch (e) {}
     }
@@ -724,7 +724,7 @@ const portalStorefrontHTML = `<!doctype html>
         summary.innerHTML =
           '<div>账号：<b>' + escHtml(u.username) + '</b> · 角色：<b>' + escHtml(u.role) + '</b></div>' +
           '<div>绑定手机：<b>' + escHtml(u.phoneMasked || '未绑定') + '</b> · 微信绑定：<b>' + (u.wechatBound ? ('已绑 (' + escHtml(u.wechatNickname || '微信') + ')') : '未绑定') + '</b></div>' +
-          (data.wallet ? ('<div>会员等级：<b>' + escHtml(data.wallet.planName) + '</b> · 可用积分：<b>' + escHtml(data.wallet.totalPoints) + '</b></div>') : '');
+          (data.wallet ? ('<div>会员等级：<b>' + escHtml(data.wallet.planName) + '</b> · 可用积分：<b>' + escHtml(data.wallet.totalPoints) + '</b> · 赠送金额余额：<b>¥' + escHtml(Number(data.wallet.giftBalanceYuan || 0).toFixed(2)) + '</b></div>') : '');
       } catch (e) {
         setToken('');
       }
@@ -886,6 +886,7 @@ const portalAdminHTML = `<!doctype html>
       <button class="tab" data-tab="entitlements" onclick="switchAdminTab('entitlements')">2. 工具付费策略与独立下载</button>
       <button class="tab" data-tab="payments" onclick="switchAdminTab('payments')">3. 五大付费渠道配置</button>
       <button class="tab" data-tab="oauth" onclick="switchAdminTab('oauth')">4. 微信扫码 &amp; Google 登录</button>
+      <button class="tab" data-tab="billing" onclick="switchAdminTab('billing')">5. 会员套餐与充值赠金</button>
     </div>
 
     <!-- TAB 1: Overview & Site Config & Users -->
@@ -1084,6 +1085,81 @@ const portalAdminHTML = `<!doctype html>
         </div>
       </div>
     </section>
+
+    <!-- TAB 5: Membership Pricing, Recharge Packs, Bonus Amount & Direct Admin Grant -->
+    <section id="pane-billing" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <div>
+            <h3>💰 会员套餐、充值档位与赠送金额配置（网页 + App 实时同步）</h3>
+            <div class="muted">在此修改任何套餐价格、基础积分、赠送积分或「赠送金额（元）」并保存后，官网 <code>/website/</code> 与 Windows 桌面端收银台立即同步最新价格与赠金，用户支付成功自动记入 Web + App 同一份账单。</div>
+          </div>
+          <div class="row">
+            <button class="btn secondary sm" onclick="resetBillingCatalog()">恢复官方默认</button>
+            <button class="btn" id="billingSaveBtn" onclick="saveBillingCatalog()">保存全部定价与赠金</button>
+          </div>
+        </div>
+        <div class="grid" style="margin-top:14px">
+          <div class="field">
+            <label>新用户注册自动赠送积分</label>
+            <input class="input" id="catWelcomePts" type="number" min="0" step="10" value="100" />
+          </div>
+          <div class="field">
+            <label>新用户注册自动赠送金额（元）</label>
+            <input class="input" id="catWelcomeBonusYuan" type="number" min="0" step="1" value="0" />
+          </div>
+        </div>
+        <div class="msg" id="billingCatalogMsg"></div>
+        <div style="overflow-x:auto;border:1px solid var(--border);border-radius:10px;margin-top:12px">
+          <table>
+            <thead style="background:#0b1220">
+              <tr>
+                <th>商品 ID / 类型</th>
+                <th>商品名称</th>
+                <th style="width:110px">实付金额(元)</th>
+                <th style="width:105px">基础积分</th>
+                <th style="width:105px">赠送积分</th>
+                <th style="width:110px">赠送金额(元)</th>
+                <th style="width:130px">展示角标</th>
+                <th style="width:72px">上架</th>
+              </tr>
+            </thead>
+            <tbody id="billingProductsBody"><tr><td colspan="8" class="muted">加载中…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>🎁 管理员手动发放积分 / 赠送金额（实时写入同一份账单）</h3>
+        <p class="muted">支持为指定会员直接充入永久积分与赠送金额，操作结果会立刻同步到该用户的网页端与桌面 App 账户余额与统一账单流水中。</p>
+        <div class="grid">
+          <div class="field">
+            <label>选择目标用户（或填写下方 ID/用户名）</label>
+            <select id="grantUserSelect" onchange="if(this.value) document.getElementById('grantUserTarget').value=this.value">
+              <option value="">— 从已注册用户选择 —</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>目标用户 ID 或用户名</label>
+            <input class="input" id="grantUserTarget" placeholder="例如 usr_xxx 或用户名" />
+          </div>
+          <div class="field">
+            <label>发放永久积分</label>
+            <input class="input" id="grantPointsInput" type="number" min="0" step="10" value="100" />
+          </div>
+          <div class="field">
+            <label>发放赠送金额（元）</label>
+            <input class="input" id="grantBonusYuanInput" type="number" min="0" step="1" value="10" />
+          </div>
+        </div>
+        <div class="field">
+          <label>账单备注（将显示在用户的 Web+App 统一账单流水中）</label>
+          <input class="input" id="grantNoteInput" placeholder="例如：开业大促补贴 / 合作剧组赠金" />
+        </div>
+        <button class="btn blue" id="grantSubmitBtn" onclick="submitAdminGrant()">立即发放并计入统一账单</button>
+        <div class="msg" id="grantMsg"></div>
+      </div>
+    </section>
   </main>
 
   <script>
@@ -1091,6 +1167,7 @@ const portalAdminHTML = `<!doctype html>
     const entState = { rules: [], draft: {}, loaded: false };
     const payState = { providers: [], loaded: false };
     const oauthState = { loaded: false };
+    const billingState = { products: [], loaded: false, users: [] };
 
     function escHtml(v) {
       return String(v == null ? '' : v)
@@ -1131,12 +1208,13 @@ const portalAdminHTML = `<!doctype html>
 
     function switchAdminTab(tab) {
       document.querySelectorAll('#adminTabs .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-      ['overview', 'entitlements', 'payments', 'oauth'].forEach(p => {
+      ['overview', 'entitlements', 'payments', 'oauth', 'billing'].forEach(p => {
         document.getElementById('pane-' + p).classList.toggle('hidden', p !== tab);
       });
       if (tab === 'entitlements' && !entState.loaded) loadEntitlements();
       if (tab === 'payments' && !payState.loaded) { loadPaymentProviders(); loadPaymentNotifications(); }
       if (tab === 'oauth' && !oauthState.loaded) loadOAuthConfig();
+      if (tab === 'billing' && !billingState.loaded) loadBillingCatalog();
     }
 
     async function loadOverview() {
@@ -1158,6 +1236,13 @@ const portalAdminHTML = `<!doctype html>
         document.getElementById('cfgAnn').value = d.siteConfig.announcement || '';
         document.getElementById('cfgAllowReg').checked = !!d.siteConfig.allowFreeRegister;
         document.getElementById('cfgRequireWxBind').checked = !!d.siteConfig.requireWeChatPhoneBind;
+      }
+      billingState.users = Array.isArray(d.users) ? d.users : [];
+      const grantSel = document.getElementById('grantUserSelect');
+      if (grantSel) {
+        grantSel.innerHTML = '<option value="">— 从已注册用户选择 —</option>' + billingState.users.map(u =>
+          '<option value="' + escHtml(u.id) + '">' + escHtml(u.displayName || u.username) + ' (' + escHtml(u.username) + ' · ' + escHtml(u.id) + ')</option>'
+        ).join('');
       }
       document.getElementById('userRows').innerHTML = (d.users || []).map(u => {
         const contact = [u.phoneMasked, u.email].filter(Boolean).join(' / ') || '-';
@@ -1458,6 +1543,121 @@ const portalAdminHTML = `<!doctype html>
         showAdminMsg(msgId, 'ok', (provider === 'wechat' ? '微信扫码登录' : 'Google 邮箱一键登录') + '配置已 AES-256-GCM 加密保存，官网 /website/ 已即时生效！');
       } catch (e) {
         showAdminMsg(msgId, 'err', '保存失败：' + e.message);
+      }
+    }
+
+    /* ─── Tab 5: Membership Pricing, Bonus Amount & Admin Grant ─── */
+    async function loadBillingCatalog() {
+      try {
+        const d = await adminApi('/api/v1/portal/admin/membership/catalog');
+        billingState.products = Array.isArray(d.products) ? d.products : [];
+        billingState.loaded = true;
+        const st = d.settings || {};
+        document.getElementById('catWelcomePts').value = st.welcomePoints != null ? st.welcomePoints : 100;
+        document.getElementById('catWelcomeBonusYuan').value = ((st.welcomeBonusFen || 0) / 100).toFixed(2).replace(/\.00$/, '');
+        renderBillingProducts();
+      } catch (e) {
+        showAdminMsg('billingCatalogMsg', 'err', '加载套餐与赠金配置失败：' + e.message);
+      }
+    }
+
+    function renderBillingProducts() {
+      const tb = document.getElementById('billingProductsBody');
+      if (!tb) return;
+      tb.innerHTML = billingState.products.map(p => {
+        const pid = escHtml(p.id);
+        const kindTag = (p.kind === 'membership' || p.kind === 'subscription') ? '<span class="badge warn">会员订阅</span>' : '<span class="badge ok">永久积分包</span>';
+        const amtYuan = ((p.amountFen || 0) / 100).toFixed(2).replace(/\.00$/, '');
+        const bonusYuan = ((p.bonusFen || 0) / 100).toFixed(2).replace(/\.00$/, '');
+        return '<tr data-prod-id="' + pid + '">' +
+          '<td><code>' + pid + '</code><div style="margin-top:4px">' + kindTag + '</div></td>' +
+          '<td><input class="input" data-f="name" value="' + escHtml(p.name || '') + '" /></td>' +
+          '<td><input class="input" data-f="amountYuan" type="number" min="0.01" step="1" value="' + escHtml(amtYuan) + '" /></td>' +
+          '<td><input class="input" data-f="points" type="number" min="0" step="10" value="' + escHtml(p.points || 0) + '" /></td>' +
+          '<td><input class="input" data-f="bonusPoints" type="number" min="0" step="10" value="' + escHtml(p.bonusPoints || 0) + '" /></td>' +
+          '<td><input class="input" data-f="bonusYuan" type="number" min="0" step="1" value="' + escHtml(bonusYuan) + '" /></td>' +
+          '<td><input class="input" data-f="badge" value="' + escHtml(p.badge || '') + '" placeholder="如：立赠 ¥18" /></td>' +
+          '<td><input type="checkbox" data-f="enabled" ' + (p.enabled !== false ? 'checked' : '') + ' /></td>' +
+        '</tr>';
+      }).join('') || '<tr><td colspan="8" class="muted">暂无商品</td></tr>';
+    }
+
+    async function saveBillingCatalog() {
+      const btn = document.getElementById('billingSaveBtn');
+      btn.disabled = true;
+      try {
+        const rows = document.querySelectorAll('#billingProductsBody tr[data-prod-id]');
+        const products = [];
+        rows.forEach(tr => {
+          const id = tr.dataset.prodId;
+          const orig = billingState.products.find(x => x.id === id) || {};
+          const getV = f => tr.querySelector('[data-f="' + f + '"]');
+          const amountFen = Math.round(parseFloat(getV('amountYuan').value || '0') * 100);
+          const bonusFen = Math.round(parseFloat(getV('bonusYuan').value || '0') * 100);
+          products.push({
+            id: id,
+            name: (getV('name').value || '').trim() || orig.name,
+            kind: orig.kind || 'points_pack',
+            planId: orig.planId || '',
+            amountFen: amountFen,
+            points: Math.max(0, parseInt(getV('points').value || '0', 10) || 0),
+            bonusPoints: Math.max(0, parseInt(getV('bonusPoints').value || '0', 10) || 0),
+            bonusFen: Math.max(0, bonusFen),
+            badge: (getV('badge').value || '').trim(),
+            enabled: !!getV('enabled').checked
+          });
+        });
+        const welcomePoints = Math.max(0, parseInt(document.getElementById('catWelcomePts').value || '0', 10) || 0);
+        const welcomeBonusFen = Math.max(0, Math.round(parseFloat(document.getElementById('catWelcomeBonusYuan').value || '0') * 100));
+        await adminApi('/api/v1/portal/admin/membership/catalog', {
+          method: 'PUT',
+          body: JSON.stringify({ welcomePoints, welcomeBonusFen, products })
+        });
+        await loadBillingCatalog();
+        showAdminMsg('billingCatalogMsg', 'ok', '会员套餐、充值档位与赠送金额已保存到服务端！官网 /website/ 与桌面端收银台已即时同步最新定价。');
+      } catch (e) {
+        showAdminMsg('billingCatalogMsg', 'err', '保存失败：' + e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function resetBillingCatalog() {
+      if (!confirm('确认恢复全部会员套餐、充值档位与赠送金额为官方默认设置吗？')) return;
+      try {
+        await adminApi('/api/v1/portal/admin/membership/catalog', {
+          method: 'PUT',
+          body: JSON.stringify({ resetDefaults: true })
+        });
+        await loadBillingCatalog();
+        showAdminMsg('billingCatalogMsg', 'ok', '已恢复官方默认定价与赠金方案。');
+      } catch (e) {
+        showAdminMsg('billingCatalogMsg', 'err', '恢复失败：' + e.message);
+      }
+    }
+
+    async function submitAdminGrant() {
+      const target = (document.getElementById('grantUserTarget').value || '').trim();
+      const points = Math.max(0, parseInt(document.getElementById('grantPointsInput').value || '0', 10) || 0);
+      const bonusFen = Math.max(0, Math.round(parseFloat(document.getElementById('grantBonusYuanInput').value || '0') * 100));
+      const note = (document.getElementById('grantNoteInput').value || '').trim();
+      if (!target) { showAdminMsg('grantMsg', 'err', '请选择或填写目标用户 ID / 用户名'); return; }
+      const btn = document.getElementById('grantSubmitBtn');
+      btn.disabled = true;
+      try {
+        const body = target.startsWith('usr_') || target === 'local-admin'
+          ? { userId: target, points, bonusFen, note }
+          : { username: target, points, bonusFen, note };
+        const d = await adminApi('/api/v1/portal/admin/membership/grant', {
+          method: 'POST',
+          body: JSON.stringify(body)
+        });
+        const w = d.wallet || {};
+        showAdminMsg('grantMsg', 'ok', '发放成功！该用户当前总积分 ' + (w.totalPoints ?? '-') + ' · 赠送金额余额 ¥' + Number(w.giftBalanceYuan || 0).toFixed(2) + '（已实时记入 Web+App 统一账单）');
+      } catch (e) {
+        showAdminMsg('grantMsg', 'err', '发放失败：' + e.message);
+      } finally {
+        btn.disabled = false;
       }
     }
 

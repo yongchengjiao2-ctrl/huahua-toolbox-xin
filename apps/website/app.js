@@ -351,44 +351,28 @@
     }
   }
 
-  function updateConnectionUI() {
-    const connPill = $('#connPill');
-    const connText = $('#connText');
-    const syncBadge = $('#storeSyncBadge');
-    const footerStatus = $('#footerConnStatus');
-    const baseLabel = backend.apiBase ? backend.apiBase : '同源实时后端';
+  const fmtYuan = fen => {
+    const n = Number(fen || 0) / 100;
+    return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, '');
+  };
 
+  function updateConnectionUI() {
+    const syncBadge = $('#storeSyncBadge');
+    if (!syncBadge) return;
     if (backend.probing) {
-      connPill.classList.remove('live');
-      connText.textContent = '正在探测后端…';
-      if (syncBadge) { syncBadge.classList.remove('live'); syncBadge.textContent = '正在同步策略…'; }
+      syncBadge.classList.remove('live');
+      syncBadge.textContent = '✦ 正在同步工具目录…';
       return;
     }
-
+    const total = HH.tools.length;
     if (backend.connected) {
-      connPill.classList.add('live');
-      connText.textContent = auth.user
-        ? `已连接实时后端 (${backend.antiCrackLevel})`
-        : '已连接实时后端 · 策略实时同步';
-      if (syncBadge) {
-        syncBadge.classList.add('live');
-        syncBadge.textContent = isAdminUser()
-          ? '🟢 实时后端 · 管理员可在后台 (/portal/admin) 配置付费频道'
-          : '🟢 已同步服务端权威收费矩阵';
-      }
-      if (footerStatus) {
-        footerStatus.innerHTML = `<span style="color:var(--free);font-weight:700">● 已连接实时后端</span> · ${esc(baseLabel)} · 统一账号与策略实时生效`;
-      }
+      syncBadge.classList.add('live');
+      syncBadge.textContent = isAdminUser()
+        ? `✦ 全部 ${total} 项工具实时同步 · 管理员可前往后台调整`
+        : `✦ 全部 ${total} 项工具实时同步`;
     } else {
-      connPill.classList.remove('live');
-      connText.textContent = '静态预览模式 · 点击配置后端';
-      if (syncBadge) {
-        syncBadge.classList.remove('live');
-        syncBadge.textContent = '🟡 离线静态预览模式（只读展示）';
-      }
-      if (footerStatus) {
-        footerStatus.innerHTML = `<span style="color:var(--trial);font-weight:700">● 离线静态预览模式</span> · 启动 core-engine 后可一键直连实时数据库`;
-      }
+      syncBadge.classList.remove('live');
+      syncBadge.textContent = `✦ 全部 ${total} 项工具目录`;
     }
   }
 
@@ -506,11 +490,71 @@
     return false;
   }
 
+  function syncCatalogToUI(cat) {
+    if (!cat) return;
+    const products = Array.isArray(cat.products) ? cat.products : [];
+    const plans = Array.isArray(cat.plans) ? cat.plans : [];
+    const byProdId = Object.fromEntries(products.map(p => [p.id, p]));
+    const byPlanId = Object.fromEntries(plans.map(p => [p.id, p]));
+
+    // Sync membership plan cards (price, points, bonusFen, welcome benefits)
+    const welcomePts = typeof cat.welcomePoints === 'number' ? cat.welcomePoints : 100;
+    const welcomeBonusFen = typeof cat.welcomeBonusFen === 'number' ? cat.welcomeBonusFen : 0;
+    backend.welcomePoints = welcomePts;
+    backend.welcomeBonusFen = welcomeBonusFen;
+
+    HH.plans.forEach(pl => {
+      if (pl.id === 'free') {
+        pl.points = `${welcomePts.toLocaleString('zh-CN')} 注册体验积分`;
+        pl.bonusFen = welcomeBonusFen;
+        return;
+      }
+      const sp = pl.productId ? byProdId[pl.productId] : null;
+      const tierMeta = pl.planTier ? byPlanId[pl.planTier] : null;
+      if (sp) {
+        pl.price = Number((Number(sp.amountFen || 0) / 100).toFixed(2));
+        pl.bonusFen = Number(sp.bonusFen || 0);
+        const totalPts = Number(sp.points || 0) + Number(sp.bonusPoints || 0);
+        if (totalPts > 0) {
+          pl.points = pl.id === 'pro_m'
+            ? `每月 ${totalPts.toLocaleString('zh-CN')} 积分`
+            : `${totalPts.toLocaleString('zh-CN')} 积分池`;
+        }
+        if (sp.name) pl.name = sp.name;
+        if (sp.badge) pl.badge = sp.badge;
+      }
+      if (tierMeta) {
+        if (tierMeta.maxCollabEditors) pl.editors = tierMeta.maxCollabEditors;
+        if (tierMeta.maxConcurrentTasks) pl.tasks = tierMeta.maxConcurrentTasks;
+      }
+    });
+
+    // Sync recharge topup packs dynamically from server catalog ("points_pack" | "topup")
+    const topups = products.filter(p => (p.kind === 'points_pack' || p.kind === 'topup') && p.enabled !== false);
+    if (topups.length) {
+      HH.packs = topups.map(p => ({
+        id: p.id,
+        name: p.name,
+        price: Number((Number(p.amountFen || 0) / 100).toFixed(2)),
+        points: Number(p.points || 0),
+        bonusPoints: Number(p.bonusPoints || 0),
+        bonus: Number(p.bonusPoints || 0) > 0 ? `+${Number(p.bonusPoints).toLocaleString('zh-CN')} 积分` : `${Number(p.points || 0).toLocaleString('zh-CN')} 积分`,
+        bonusFen: Number(p.bonusFen || 0),
+        badge: p.badge || (Number(p.bonusFen || 0) > 0 ? `赠 ¥${fmtYuan(p.bonusFen)}` : '永久有效')
+      }));
+    }
+
+    renderPlansAndFaq();
+    if (checkout.classList.contains('show')) renderCheckout();
+    if (authModal.classList.contains('show')) renderAuthModal();
+  }
+
   async function fetchPayCatalog() {
     if (!backend.connected) return null;
     const res = await apiFetch('/api/v1/portal/pay/catalog', { timeoutMs: 4500 });
     if (res.ok && res.data && res.data.ok) {
       backend.catalog = res.data;
+      syncCatalogToUI(res.data);
       return res.data;
     }
     return null;
@@ -597,11 +641,11 @@
       applyPublicSiteInfo(res.data.site);
       await refreshSession();
       await syncMatrixFromServer();
-      fetchPayCatalog();
+      await fetchPayCatalog();
       await fetchPortalSiteInfo();
       updateConnectionUI();
       await handleIncomingOAuthCallback();
-      if (showToast) toast('已成功连接实时后端并同步 45 项策略矩阵', '🟢');
+      if (showToast) toast('已同步最新工具与套餐配置', '✦');
       return true;
     }
 
@@ -615,7 +659,7 @@
     updateConnectionUI();
     renderAuthButton();
     refreshAllViews();
-    if (showToast) toast('未检测到运行中的后端服务，已切换为离线静态预览模式', '🟡');
+    if (showToast) toast('暂时无法连接服务，请稍后重试', '⚠');
     return false;
   }
 
@@ -679,7 +723,7 @@
   let awIdx = 0, awTimer = null, awUser = false;
   awSide.innerHTML = HH.groups.map((g, i) =>
     `<button type="button" data-i="${i}" style="--gc:${g.color}" title="${esc(g.name)}"><span class="ico">${g.icon}</span><span class="lbl">${esc(g.name)}</span><i class="progress"></i></button>`
-  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png" alt="" />金渐层花花</b>45 项工具 · 后端策略实时同步</div>`;
+  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png" alt="" />花花工具箱 6.0</b>45 项工业级短剧漫剧工具</div>`;
 
   function awShow(i) {
     awIdx = i;
@@ -721,12 +765,12 @@
   /* ───────── 金渐层小猫交互式桌宠 ───────── */
   const pet = $('#heroPet'), bubble = $('#petBubble');
   const petLines = [
-    '喵~ 今天剪几集？',
-    `我是金渐层花花，${HH.tools.length} 款工具随时待命！`,
-    '第 12 集剪映草稿导出好啦，快审片喵~',
-    '点顶栏 ☀️/🌙 可以一键切换白天暖纸和黑夜深炭哦！',
-    '支持微信扫码和 Google 邮箱一键登录，官网与客户端全通用喵~',
-    `我有 ${HH.brand.petsCount - 1} 位桌宠小伙伴，免费抱我回家！`
+    '第 12 集剪映草稿已就绪，点我看看工作台 🎬',
+    `45 项短剧漫剧工业工具，全装在这一个窗口里！`,
+    '网页端与 Windows 客户端共用同一份实时账单 💎',
+    '点顶栏 ☀️/🌙 一键切换白天暖纸与黑夜深炭护眼模式！',
+    '支持账号快速注册、微信扫码与 Google 邮箱一键登录 ✨',
+    `桌宠库内置 ${HH.brand.petsCount} 位角色，全部永久免费下载！`
   ];
   let petIdx = 0;
   function pokePet() {
@@ -786,7 +830,7 @@
 
     const metaDesc = document.querySelector('meta[name=description]');
     if (metaDesc) {
-      metaDesc.content = `花花工具箱：${m.total} 项短剧与漫剧工具（${m.free} 款永久免费、${m.trial} 款试后付费、${m.paid} 款付费专享、${m.standalone} 款独立下载），支持微信扫码与 Google 邮箱一键登录、后端管理控制台权威同步策略。`;
+      metaDesc.content = `花花工具箱：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，集结 ${m.total} 项专业工具（${m.free} 款永久免费、${m.trial} 款试后付费、${m.paid} 款付费专享、${m.standalone} 款独立下载），网页与客户端同一账号、同一份实时账单。`;
     }
     const palIn = $('#paletteInput');
     if (palIn) palIn.placeholder = `搜索全部 ${m.total} 项工具…`;
@@ -980,30 +1024,37 @@
     const m = computeMetrics();
     $('#plans').innerHTML = HH.plans.map((p, i) => {
       const feats = RAW_PLAN_FEATS[i].map(f => fillTemplate(f, m));
+      const giftTag = p.bonusFen > 0
+        ? `<div class="plan-gift-pill">🎁 ${p.price ? '开通立赠' : '注册立赠'} ¥${esc(fmtYuan(p.bonusFen))} 赠金</div>`
+        : '';
+      const ribbonText = p.badge || (p.hot ? (p.bonusFen > 0 ? `最受欢迎 · 赠 ¥${fmtYuan(p.bonusFen)}` : '最受欢迎 · 省 ¥139') : '');
       return `<div class="plan reveal in${p.hot ? ' hot' : ''}" style="transition-delay:${i * 60}ms">
-        ${p.hot ? '<span class="plan-ribbon">最受欢迎 · 省 ¥139</span>' : ''}
+        ${p.hot && ribbonText ? `<span class="plan-ribbon">${esc(ribbonText)}</span>` : ''}
         <h3>${esc(p.name)}</h3><p class="plan-sub">${esc(p.points)}</p>
         <div class="plan-price"><span class="cur">¥</span><b>${p.price}</b><span>${esc(p.unit)}</span></div>
+        ${giftTag}
         <div class="plan-kpis"><div><b>${esc(p.discount)}</b><small>算力</small></div><div><b>${p.editors}人</b><small>协作</small></div><div><b>${p.tasks}</b><small>并发</small></div></div>
         <ul>${feats.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
-        ${p.price ? `<button type="button" class="btn ${p.hot ? 'btn-ink' : 'btn-ghost'}" data-buy="${esc(p.id)}">立即开通</button>` : `<button type="button" class="btn btn-ghost" data-action="download-main">免费下载</button>`}
+        ${p.price ? `<button type="button" class="btn ${p.hot ? 'btn-ink' : 'btn-ghost'}" data-buy="${esc(p.id)}">立即开通</button>` : `<button type="button" class="btn btn-ghost" data-open-auth="register">免费注册体验</button>`}
       </div>`;
     }).join('');
 
-    $('#packs').innerHTML = HH.packs.map(p =>
-      `<button type="button" class="pack" data-pack-id="${esc(p.id)}"><b>¥${p.price}</b>${esc(p.name)}<em>${esc(p.bonus)}</em><span class="tag tag-soft">${esc(p.badge)}</span></button>`
-    ).join('');
+    $('#packs').innerHTML = HH.packs.map(p => {
+      const giftChip = p.bonusFen > 0 ? `<span class="pack-gift">+赠 ¥${esc(fmtYuan(p.bonusFen))}</span>` : '';
+      return `<button type="button" class="pack" data-pack-id="${esc(p.id)}"><b>¥${p.price}</b>${esc(p.name)}<em>${esc(p.bonus)}${giftChip}</em><span class="tag tag-soft">${esc(p.badge)}</span></button>`;
+    }).join('');
 
     const rows = [
       ['永久免费 + 试后付费工具', `${m.free} 永久免费 + ${m.trial} 试用`, `全部 ${m.total} 项`, `全部 ${m.total} 项`, `全部 ${m.total} 项`],
       ['核心付费专享（当前 ' + m.paid + ' 项）', 'n', 'y', 'y', 'y'],
       ['独立软件下载（当前 ' + m.standalone + ' 款）', `${m.freeStandalone} 款免费`, '全部支持', '全部支持', '全部支持'],
-      ['统一账号官网 + 桌面端互通', 'y', 'y', 'y', 'y'],
+      ['Web + 客户端统一账号与同一份账单', 'y', 'y', 'y', 'y'],
       ['AI 算力折扣', '原价', '9.0 折', '8.0 折', '7.5 折'],
-      ['赠送积分', '100', '1,000/月', '15,000', '60,000'],
-      ['画布协作人数', '2', '8', '16', '50'],
+      ['赠送金额', HH.plans[0].bonusFen > 0 ? `¥${fmtYuan(HH.plans[0].bonusFen)}` : '—', HH.plans[1].bonusFen > 0 ? `¥${fmtYuan(HH.plans[1].bonusFen)}` : '—', HH.plans[2].bonusFen > 0 ? `¥${fmtYuan(HH.plans[2].bonusFen)}` : '—', HH.plans[3].bonusFen > 0 ? `¥${fmtYuan(HH.plans[3].bonusFen)}` : '—'],
+      ['包含积分', HH.plans[0].points, HH.plans[1].points, HH.plans[2].points, HH.plans[3].points],
+      ['画布协作人数', String(HH.plans[0].editors), String(HH.plans[1].editors), String(HH.plans[2].editors), String(HH.plans[3].editors)],
       ['离线租约', '7 天', '30 天', '30 天', '30 天'],
-      ['对账后台与付费策略管控', 'n', 'n', 'n', 'y']
+      ['团队对账与权限管理', 'n', 'n', 'n', 'y']
     ];
     const cell = v => v === 'y' ? '<span class="y">✓</span>' : v === 'n' ? '<span class="n">—</span>' : esc(v);
     $('#compareBody').innerHTML = `<div><table><thead><tr><th>权益</th>${HH.plans.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r[0])}</td>${r.slice(1).map(v => `<td>${cell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -1052,7 +1103,7 @@
       }
       return;
     }
-    toast('当前为离线静态预览模式：卡密格式已校验通过，连接后端后可真实入账', '🎁', 3600);
+    toast('卡密服务暂时不可用，请稍后重试', '⚠', 3200);
     redeem.value = '';
   });
   redeem.addEventListener('keydown', e => { if (e.key === 'Enter') $('#redeemBtn').click(); });
@@ -1286,7 +1337,7 @@
         toast(`正在下载 ${p.file}（${p.size}）`, '⬇', 3600);
       } catch (err) {
         tasks.shift(); renderTasks();
-        toast('下载请求被中断，请检查网络或后端连接', '⚠');
+        toast('下载请求被中断，请检查网络连接后重试', '⚠');
       }
       return;
     }
@@ -1324,7 +1375,7 @@
   $('#copyShaBtn').addEventListener('click', () => {
     const sha = HH.mainPackage.sha256 || '';
     if (!sha) {
-      toast('连接运行中的 core-engine 后自动从 /api/v1/site/public-info 实时读取安装包 SHA-256 校验码', 'ℹ', 3800);
+      toast('安装包 SHA-256 校验码将在正式下载时自动核验', 'ℹ', 3200);
       return;
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1502,17 +1553,21 @@
   });
   addEventListener('popstate', () => { const m = /^#tool\/(.+)$/.exec(location.hash); m ? openTool(m[1], false) : closeDrawer(false); });
 
-  /* ───────── 统一账号弹窗（登录 / 注册 / 微信扫码绑手机 / 后端设置） ───────── */
+  /* ───────── 统一账号弹窗（登录 / 免费注册 / 微信扫码 / Web+App 统一账单） ───────── */
   const authModal = $('#authModal'), authCard = $('#authCard');
   const authUI = {
     tab: 'login',       // 'login' | 'register' | 'wechat'
     accountTab: 'overview', // 'overview' | 'orders' | 'lease' | 'downloads'
+    billFilter: 'all',  // 'all' | 'web' | 'desktop_app' | 'ledgers'
     orders: null,
+    ledgers: [],
+    billSummary: null,
     ordersLoading: false,
     leaseData: null,
     leaseLoading: false,
     leaseErr: '',
     loginSub: 'password', // 'password' | 'sms'
+    regSub: 'password',   // 'password' (免短信立即可用) | 'sms' (手机号短信验证)
     smsCooldown: 0,
     smsTimer: null,
     wxPollTimer: null,
@@ -1587,39 +1642,30 @@
     syncBodyLock();
   }
 
-  function renderBackendSettingHTML() {
-    return `<details class="api-box"${!backend.connected ? ' open' : ''}>
-      <summary>🔌 后端连接配置（当前：${backend.connected ? '已连接实时后端' : '离线静态预览模式'}）</summary>
-      <div class="api-inner">
-        <div class="field">
-          <label>core-engine 服务地址（同源部署留空即可，本地默认 http://127.0.0.1:18660）</label>
-          <div class="field-row">
-            <input id="apiBaseInput" value="${esc(backend.apiBase)}" placeholder="留空表示同源，或填 http://127.0.0.1:18660" />
-            <button type="button" class="btn btn-ink btn-sm" id="testApiBtn">连接</button>
-          </div>
-          <div class="api-quick">
-            <button type="button" data-api-preset="">同源地址</button>
-            <button type="button" data-api-preset="http://127.0.0.1:18660">本机 18660</button>
-            <button type="button" data-api-preset="http://127.0.0.1:8080">云端 8080</button>
-          </div>
-        </div>
-      </div>
-    </details>`;
-  }
-
   async function loadAccountOrders() {
-    if (!backend.connected || !auth.token) { authUI.orders = []; renderAuthModal(); return; }
+    if (!backend.connected || !auth.token) {
+      authUI.orders = [];
+      authUI.ledgers = [];
+      authUI.billSummary = null;
+      renderAuthModal();
+      return;
+    }
     authUI.ordersLoading = true;
     renderAuthModal();
-    const res = await apiFetch('/api/v1/portal/pay/orders?page=1&pageSize=10', { timeoutMs: 5000 });
+    let res = await apiFetch('/api/v1/portal/billing/statement', { timeoutMs: 5000 });
+    if (!res.ok && res.status === 404) {
+      res = await apiFetch('/api/v1/portal/pay/orders?page=1&pageSize=30', { timeoutMs: 5000 });
+    }
     authUI.ordersLoading = false;
     authUI.orders = (res.ok && res.data && Array.isArray(res.data.orders)) ? res.data.orders : [];
+    authUI.ledgers = (res.ok && res.data && Array.isArray(res.data.ledgers)) ? res.data.ledgers : [];
+    authUI.billSummary = (res.ok && res.data && res.data.summary) ? res.data.summary : null;
     if (res.ok && res.data && res.data.wallet) auth.wallet = res.data.wallet;
     renderAuthModal();
   }
 
   async function loadAccountLease() {
-    if (!backend.connected || !auth.token) { authUI.leaseData = null; authUI.leaseErr = '离线静态预览模式不支持签发真实 Ed25519 离线租约'; renderAuthModal(); return; }
+    if (!backend.connected || !auth.token) { authUI.leaseData = null; authUI.leaseErr = '请登录后获取 Ed25519 离线权益租约'; renderAuthModal(); return; }
     authUI.leaseLoading = true;
     authUI.leaseErr = '';
     renderAuthModal();
@@ -1629,20 +1675,21 @@
       authUI.leaseData = res.data;
     } else {
       authUI.leaseData = null;
-      authUI.leaseErr = res.error || '当前模式暂不支持签发离线租约';
+      authUI.leaseErr = res.error || '当前暂不支持签发离线租约';
     }
     renderAuthModal();
   }
 
   function renderAuthModal() {
-    // 已登录：4 标签个人统一账户中心（账户概览 / 我的订单 / 离线租约 / 下载记录）
+    // 已登录：4 标签个人统一账户中心（账户概览 / 统一账单 / 离线租约 / 下载记录）
     if (auth.user) {
       const u = auth.user;
       const adm = isAdminUser();
-      const tierMap = { free: '免费体验版', pro_monthly: '个人专业 · 月卡', pro_yearly: '个人专业 · 年卡', studio_flagship: '团队旗舰工作室', pro: '专业会员（预览）', studio: '团队旗舰（预览）' };
+      const tierMap = { free: '免费体验版', pro_monthly: '个人专业 · 月卡', pro_yearly: '个人专业 · 年卡', studio_flagship: '团队旗舰工作室', pro: '专业会员', studio: '团队旗舰' };
       const curTier = auth.wallet?.currentTier || auth.demoMember || 'free';
       const subPts = auth.wallet && typeof auth.wallet.subPoints === 'number' ? auth.wallet.subPoints : 100;
       const topPts = auth.wallet && typeof auth.wallet.topupPoints === 'number' ? auth.wallet.topupPoints : 0;
+      const giftFen = auth.wallet && typeof auth.wallet.giftBalanceFen === 'number' ? auth.wallet.giftBalanceFen : 0;
       const atab = authUI.accountTab || 'overview';
 
       let tabBody = '';
@@ -1650,24 +1697,24 @@
         tabBody = `
           <div class="acc-wallet">
             <div class="acc-wallet-top">
-              <small>${esc(tierMap[curTier] || curTier)}</small>
+              <small>${esc(tierMap[curTier] || curTier)} · Web + App 同账同步</small>
               <b>${subPts + topPts} 积分</b>
             </div>
             <div class="acc-buckets">
-              <div>会员月度/年度桶<b>${subPts}</b></div>
-              <div>永久加油包桶<b>${topPts}</b></div>
+              <div>会员桶积分<b>${subPts}</b></div>
+              <div>永久桶积分<b>${topPts}</b></div>
+              <div>赠送金额<b>¥${esc((giftFen / 100).toFixed(2))}</b></div>
             </div>
           </div>
           <div class="account-card">
             <div class="account-row"><span>账号 / 昵称</span><b>${esc(u.displayName || u.username)}（@${esc(u.username)}）</b></div>
             <div class="account-row"><span>身份角色</span><b>${adm ? '⚙ 平台管理员' : '创作者成员'}</b></div>
             <div class="account-row"><span>绑定手机</span><b>${esc(u.phoneMasked || (u.phone ? u.phone : '未绑定'))}</b></div>
-            <div class="account-row"><span>Google 邮箱</span><b>${u.googleBound ? esc(u.googleEmail || u.email || '已绑定') : (u.email ? esc(u.email) : '未绑定')}</b></div>
+            <div class="account-row"><span>绑定邮箱</span><b>${u.googleBound ? esc(u.googleEmail || u.email || '已绑定') : (u.email ? esc(u.email) : '未绑定')}</b></div>
             <div class="account-row"><span>微信账号</span><b>${u.wechatBound ? esc(u.wechatNickname || '已绑定') : '未绑定'}</b></div>
-            <div class="account-row"><span>连接模式</span><b>${backend.connected ? '🟢 实时后端' : '🟡 离线预览账号'}</b></div>
           </div>
           <div style="display:grid;gap:8px">
-            ${adm && backend.connected ? `<a class="btn btn-accent" style="width:100%" href="${esc((backend.apiBase || '') + '/portal/admin')}" target="_blank" rel="noopener noreferrer">⚙ 进入后端管理后台（付费频道 / 支付渠道 / 登录配置）</a>` : ''}
+            ${adm && backend.connected ? `<a class="btn btn-accent" style="width:100%" href="${esc((backend.apiBase || '') + '/portal/admin')}" target="_blank" rel="noopener noreferrer">⚙ 进入管理后台（套餐赠金 / 付费策略 / 支付与登录）</a>` : ''}
             <div style="display:flex;gap:8px">
               <button type="button" class="btn btn-ghost" style="flex:1" id="authGoPay">💎 升级会员 / 充值</button>
               <button type="button" class="btn btn-ghost" style="flex:1;color:var(--danger)" id="authLogoutBtn">退出登录</button>
@@ -1675,20 +1722,69 @@
           </div>`;
       } else if (atab === 'orders') {
         const stLabel = s => ({ paid: '✓ 已支付', credited: '✓ 已入账', pending: '⏳ 待支付', expired: '已过期', closed: '已关闭' }[s] || s || '处理中');
+        const chTag = ch => ch === 'web'
+          ? '<span class="ch-pill web">🌐 网页</span>'
+          : (ch === 'desktop_app' ? '<span class="ch-pill app">🖥 App</span>' : '<span class="ch-pill sys">🎁 系统</span>');
+        const bf = authUI.billFilter || 'all';
+        const sum = authUI.billSummary || {};
+        const paidYuan = (Number(sum.totalPaidFen || 0) / 100).toFixed(2);
+        const bonusYuan = (Number(sum.totalBonusFen || giftFen || 0) / 100).toFixed(2);
+        const webCnt = Number(sum.webOrders || 0);
+        const appCnt = Number(sum.appOrders || 0);
+
         if (authUI.ordersLoading) {
-          tabBody = `<div class="acc-empty">正在加载服务端订单记录…</div>`;
-        } else if (!authUI.orders || !authUI.orders.length) {
-          tabBody = `<div class="acc-empty">暂无充值或会员订单记录<div style="margin-top:10px"><button type="button" class="btn btn-accent btn-xs" id="authGoPay">去查看会员与加油包</button></div></div>`;
+          tabBody = `<div class="acc-empty">正在加载 Web + 桌面端统一账单…</div>`;
         } else {
-          tabBody = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span style="font-size:12px;color:var(--muted)">最近 ${authUI.orders.length} 条全端统一订单</span><button type="button" class="link" id="accRefreshOrders">↻ 刷新</button></div>
-            <div class="acc-list">${authUI.orders.map(o => `<div class="acc-item">
-              <div><b>${esc(o.productName || o.productId || '订单')}</b><small>${esc(o.merchantOrderNo || o.orderNo || '')} · ${esc(o.provider || o.channel || '')}</small></div>
-              <div class="acc-item-r"><b>¥${(Number(o.amountCents || 0) / 100).toFixed(2)}</b><small style="color:${o.status === 'paid' || o.status === 'credited' ? 'var(--free)' : 'var(--muted)'}">${esc(stLabel(o.status))}</small></div>
-            </div>`).join('')}</div>`;
+          const summaryHTML = `<div class="bill-summary">
+            <div class="bill-kpi"><small>累计实付</small><b>¥${esc(paidYuan)}</b></div>
+            <div class="bill-kpi gift"><small>累计获赠金额</small><b>¥${esc(bonusYuan)}</b></div>
+            <div class="bill-kpi"><small>双端订单数</small><b>网页 ${webCnt} · App ${appCnt}</b></div>
+          </div>
+          <div class="bill-filters">
+            <div class="bill-chips">
+              <button type="button" class="bill-chip${bf === 'all' ? ' active' : ''}" data-bill-filter="all">全部订单</button>
+              <button type="button" class="bill-chip${bf === 'web' ? ' active' : ''}" data-bill-filter="web">🌐 网页端</button>
+              <button type="button" class="bill-chip${bf === 'desktop_app' ? ' active' : ''}" data-bill-filter="desktop_app">🖥 桌面 App</button>
+              <button type="button" class="bill-chip${bf === 'ledgers' ? ' active' : ''}" data-bill-filter="ledgers">📒 赠金积分流水</button>
+            </div>
+            <button type="button" class="link" id="accRefreshOrders">↻ 刷新</button>
+          </div>`;
+
+          if (bf === 'ledgers') {
+            const ledList = Array.isArray(authUI.ledgers) ? authUI.ledgers : [];
+            tabBody = summaryHTML + (ledList.length
+              ? `<div class="acc-list">${ledList.map(le => {
+                  const pts = Math.round(Number(le.deltaMicros || 0) / 1000000);
+                  const balPts = Math.round((Number(le.subAfterMicros || 0) + Number(le.topupAfterMicros || 0)) / 1000000);
+                  const bFen = Number(le.deltaBonusFen || 0);
+                  const bAfter = Number(le.bonusFenAfter || 0);
+                  const ptsStr = pts !== 0 ? `${pts > 0 ? '+' : ''}${pts} 积分` : '';
+                  const bonusStr = bFen !== 0 ? `${bFen > 0 ? '+' : ''}赠金 ¥${(bFen / 100).toFixed(2)}` : '';
+                  const rightTop = [ptsStr, bonusStr].filter(Boolean).join(' · ') || '记录';
+                  const rightSub = `余额 ${balPts} 分` + (bAfter > 0 ? ` · 赠金 ¥${(bAfter / 100).toFixed(2)}` : '');
+                  const tStr = le.createdAt ? new Date(le.createdAt).toLocaleString('zh-CN', { hour12: false }) : '';
+                  return `<div class="acc-item">
+                    <div style="min-width:0"><b>${chTag(le.clientChannel)}${esc(le.note || le.type || '账本变动')}</b><small>${esc(tStr)}</small></div>
+                    <div class="acc-item-r"><b style="color:${(pts >= 0 && bFen >= 0) ? 'var(--free)' : 'var(--ink)'}">${esc(rightTop)}</b><small>${esc(rightSub)}</small></div>
+                  </div>`;
+                }).join('')}</div>`
+              : `<div class="acc-empty">暂无积分或赠金流水记录</div>`);
+          } else {
+            const list = (authUI.orders || []).filter(o => bf === 'all' || o.clientChannel === bf);
+            tabBody = summaryHTML + (list.length
+              ? `<div class="acc-list">${list.map(o => {
+                  const bfTag = Number(o.bonusFen || 0) > 0 ? `<span class="pack-gift">+赠 ¥${esc(fmtYuan(o.bonusFen))}</span>` : '';
+                  return `<div class="acc-item">
+                    <div style="min-width:0"><b>${chTag(o.clientChannel)}${esc(o.productName || o.productId || '充值订单')}${bfTag}</b><small>${esc(o.merchantOrderNo || o.orderNo || '')} · ${esc(o.provider || o.channel || '')}</small></div>
+                    <div class="acc-item-r"><b>¥${(Number(o.amountCents || 0) / 100).toFixed(2)}</b><small style="color:${o.status === 'paid' || o.status === 'credited' ? 'var(--free)' : 'var(--muted)'}">${esc(stLabel(o.status))}</small></div>
+                  </div>`;
+                }).join('')}</div>`
+              : `<div class="acc-empty">暂无对应渠道的充值订单<div style="margin-top:10px"><button type="button" class="btn btn-accent btn-xs" id="authGoPay">去查看会员与加油包</button></div></div>`);
+          }
         }
       } else if (atab === 'lease') {
         if (authUI.leaseLoading) {
-          tabBody = `<div class="acc-empty">正在向云端申请 Ed25519 离线权益租约…</div>`;
+          tabBody = `<div class="acc-empty">正在申请 Ed25519 离线权益租约…</div>`;
         } else if (authUI.leaseData && authUI.leaseData.token) {
           const ls = authUI.leaseData.lease || {};
           const expRaw = ls.expiresAtIso || (typeof ls.expiresAt === 'number' && ls.expiresAt < 1e12 ? ls.expiresAt * 1000 : ls.expiresAt);
@@ -1712,32 +1808,37 @@
               <div style="min-width:0"><b>${esc(d.icon || '📦')} ${esc(d.name)}</b><small>${esc(d.file)} · ${esc(d.size)}${d.sha256 ? ` · SHA ${d.sha256.slice(0, 8)}` : ''}</small></div>
               <div class="acc-item-r"><small>${esc(d.at || '')}</small><button type="button" class="link" data-acc-redl="${idx}">重下</button></div>
             </div>`).join('')}</div>`
-          : `<div class="acc-empty">本次还没有下载记录，去「独立下载中心」试试真实打包下载吧~</div>`;
+          : `<div class="acc-empty">本次还没有下载记录，去「独立下载中心」挑选需要的轻量工具吧~</div>`;
       }
 
       authCard.innerHTML = `<button type="button" class="icon-btn drawer-close" data-auth-close aria-label="关闭">✕</button>
         <div class="co-head">
           <h3>🐾 统一账号中心</h3>
-          <p>一次注册登录，官网下载中心、收银台与 Windows 花花工具箱全通用。</p>
+          <p>Web 官网与 Windows 客户端共用同一账号、同一套赠金余额与同一份账单。</p>
         </div>
         <div class="auth-tabs" role="tablist" style="grid-template-columns:repeat(4,1fr)">
           <button type="button" class="${atab === 'overview' ? 'active' : ''}" data-acc-tab="overview">账户概览</button>
-          <button type="button" class="${atab === 'orders' ? 'active' : ''}" data-acc-tab="orders">我的订单</button>
+          <button type="button" class="${atab === 'orders' ? 'active' : ''}" data-acc-tab="orders">统一账单</button>
           <button type="button" class="${atab === 'lease' ? 'active' : ''}" data-acc-tab="lease">离线租约</button>
           <button type="button" class="${atab === 'downloads' ? 'active' : ''}" data-acc-tab="downloads">下载记录</button>
         </div>
-        ${tabBody}
-        ${renderBackendSettingHTML()}`;
+        ${tabBody}`;
       return;
     }
 
     const msgHTML = (authUI.err ? `<div class="auth-err">${esc(authUI.err)}</div>` : '') +
       (authUI.okMsg ? `<div class="auth-ok">${esc(authUI.okMsg)}</div>` : '');
+    const welcomePts = typeof backend.welcomePoints === 'number' ? backend.welcomePoints : 100;
+    const welcomeBonusFen = typeof backend.welcomeBonusFen === 'number' ? backend.welcomeBonusFen : 0;
+    const welcomeGiftStr = welcomeBonusFen > 0
+      ? `<b>${welcomePts} 体验积分 + ¥${esc(fmtYuan(welcomeBonusFen))} 赠送金额</b>`
+      : `<b>${welcomePts} 体验积分</b>`;
+    const smsReady = !!(backend.portalInfo && (backend.portalInfo.smsConfigured || backend.portalInfo.smsDevMode));
 
     let bodyHTML = '';
     if (authUI.tab === 'login') {
       bodyHTML = `
-        <div class="auth-hint">一次注册，<b>花花工具箱 Windows 客户端</b>与<b>官网下载/充值</b>完全通用。${!backend.connected ? '<br/>当前处于<b>离线静态预览模式</b>，可在下方体验演示账号，或填入 core-engine 地址直连真实后端。' : ''}</div>
+        <div class="auth-hint">网页与 <b>Windows 花花工具箱客户端</b>同一账号登录，会员权益、赠送金额与消费账单实时同步。</div>
         ${msgHTML}
         ${renderQuickOAuthButtons()}
         <div style="display:flex;gap:10px;margin-bottom:12px;font-size:12.5px">
@@ -1746,49 +1847,62 @@
           <button type="button" class="link" data-login-sub="sms" style="${authUI.loginSub === 'sms' ? 'text-decoration:underline' : 'opacity:.65'}">手机验证码登录</button>
         </div>
         ${authUI.loginSub === 'password' ? `
-          <div class="field"><label>用户名或手机号</label><input id="loginAccount" placeholder="输入用户名或手机号（管理员如 admin）" autocomplete="username" /></div>
-          <div class="field"><label>登录密码</label><input id="loginPassword" type="password" placeholder="输入密码" autocomplete="current-password" /></div>
+          <div class="field"><label>用户名或手机号</label><input id="loginAccount" placeholder="输入用户名或手机号" autocomplete="username" /></div>
+          <div class="field"><label>登录密码</label><input id="loginPassword" type="password" placeholder="输入登录密码" autocomplete="current-password" /></div>
         ` : `
+          ${!smsReady && backend.connected ? `<div class="auth-hint" style="margin-bottom:10px">短信验证码通道尚未开通，建议切换「账号密码登录」或使用 Google 邮箱一键登录。</div>` : ''}
           <div class="field"><label>手机号</label><input id="loginPhone" placeholder="输入 11 位手机号或 +国际区号" /></div>
           <div class="field"><label>短信验证码</label><div class="field-row"><input id="loginSmsCode" placeholder="6 位验证码" maxlength="6" /><button type="button" class="btn btn-soft btn-sm" data-send-sms="login" ${authUI.smsCooldown > 0 ? 'disabled' : ''}>${authUI.smsCooldown > 0 ? authUI.smsCooldown + 's' : '获取验证码'}</button></div></div>
         `}
-        <button type="button" class="btn btn-accent" style="width:100%;margin-top:4px" id="doLoginBtn">登录统一账号</button>
-        ${!backend.connected ? `
-          <div style="display:flex;gap:8px;margin-top:10px">
-            <button type="button" class="btn btn-ghost btn-sm" style="flex:1" data-demo-login="member">体验普通用户登录（预览）</button>
-          </div>` : ''}`;
+        <button type="button" class="btn btn-accent" style="width:100%;margin-top:4px" id="doLoginBtn">立即登录</button>
+        <button type="button" class="btn btn-ghost" style="width:100%;margin-top:9px" data-auth-tab="register">还没有账号？立即免费注册 →</button>`;
     } else if (authUI.tab === 'register') {
       bodyHTML = `
-        <div class="auth-hint">完成自由注册（或点击上方 <b>Google 邮箱一键登录</b>）后，该账号自动同步至 <b>Windows 花花工具箱</b> 与本官网，赠送 100 体验积分。</div>
+        <div class="auth-hint">免费注册统一账号，立即同步至 <b>Windows 客户端</b>，注册即享 ${welcomeGiftStr}。</div>
         ${msgHTML}
         ${renderQuickOAuthButtons()}
-        <div class="field"><label>用户名（3~48 位字母、数字或 _ . -）</label><input id="regUser" placeholder="例如 huahua_creator" autocomplete="username" /></div>
-        <div class="field"><label>登录密码（不少于 6 位）</label><input id="regPass" type="password" placeholder="设置登录密码" autocomplete="new-password" /></div>
-        <div class="field"><label>手机号</label><input id="regPhone" placeholder="中国大陆 11 位手机号或 +国际区号" /></div>
-        <div class="field"><label>短信验证码</label><div class="field-row"><input id="regSms" placeholder="6 位验证码" maxlength="6" /><button type="button" class="btn btn-soft btn-sm" data-send-sms="register" ${authUI.smsCooldown > 0 ? 'disabled' : ''}>${authUI.smsCooldown > 0 ? authUI.smsCooldown + 's' : '获取验证码'}</button></div></div>
-        <div class="field"><label>昵称（选填）</label><input id="regNick" placeholder="展示在协作画布与聊天室的昵称" /></div>
-        <button type="button" class="btn btn-accent" style="width:100%" id="doRegisterBtn">注册并立即登录</button>`;
+        <div style="display:flex;gap:10px;margin-bottom:12px;font-size:12.5px">
+          <button type="button" class="link" data-reg-sub="password" style="${authUI.regSub === 'password' ? 'text-decoration:underline' : 'opacity:.65'}">账号密码快速注册</button>
+          <span style="opacity:.3">|</span>
+          <button type="button" class="link" data-reg-sub="sms" style="${authUI.regSub === 'sms' ? 'text-decoration:underline' : 'opacity:.65'}">手机短信注册</button>
+        </div>
+        ${authUI.regSub === 'password' ? `
+          <div class="field"><label>用户名（3~48 位字母、数字或 _ . -）</label><input id="regUser" placeholder="例如 huahua_creator" autocomplete="username" /></div>
+          <div class="field"><label>登录密码（不少于 6 位）</label><input id="regPass" type="password" placeholder="请设置 6 位以上登录密码" autocomplete="new-password" /></div>
+          <div class="field"><label>确认密码</label><input id="regPass2" type="password" placeholder="再次输入登录密码" autocomplete="new-password" /></div>
+          <div class="field"><label>常用邮箱或昵称（选填）</label><div class="field-row"><input id="regNick" placeholder="展示昵称" /><input id="regEmail" type="email" placeholder="邮箱（选填）" /></div></div>
+          <button type="button" class="btn btn-accent" style="width:100%" id="doRegisterBtn">立即免费注册并登录</button>
+        ` : `
+          ${!smsReady && backend.connected ? `<div class="auth-hint" style="margin-bottom:10px">短信通道尚未开通，建议直接切换「账号密码快速注册」，无需验证码即可立即注册。</div>` : ''}
+          <div class="field"><label>用户名（3~48 位字母、数字或 _ . -）</label><input id="regUser" placeholder="例如 huahua_creator" autocomplete="username" /></div>
+          <div class="field"><label>登录密码（不少于 6 位）</label><input id="regPass" type="password" placeholder="设置登录密码" autocomplete="new-password" /></div>
+          <div class="field"><label>手机号</label><input id="regPhone" placeholder="中国大陆 11 位手机号或 +国际区号" /></div>
+          <div class="field"><label>短信验证码</label><div class="field-row"><input id="regSms" placeholder="6 位验证码" maxlength="6" /><button type="button" class="btn btn-soft btn-sm" data-send-sms="register" ${authUI.smsCooldown > 0 ? 'disabled' : ''}>${authUI.smsCooldown > 0 ? authUI.smsCooldown + 's' : '获取验证码'}</button></div></div>
+          <div class="field"><label>昵称（选填）</label><input id="regNick" placeholder="展示在协作画布与聊天室的昵称" /></div>
+          <button type="button" class="btn btn-accent" style="width:100%" id="doRegisterBtn">注册并立即登录</button>
+        `}
+        <button type="button" class="btn btn-ghost" style="width:100%;margin-top:9px" data-auth-tab="login">已有账号？返回登录</button>`;
     } else {
       // 微信扫码 + 强制绑手机
       if (!backend.connected) {
-        bodyHTML = `<div class="auth-hint">微信扫码登录（含强制绑定手机号）需连接运行中的 <b>core-engine</b> 实时后端。请在下方填入服务地址后点击「连接」。</div>${msgHTML}`;
+        bodyHTML = `<div class="auth-hint">微信扫码服务暂未就绪，请先使用账号密码或稍后再试。</div>${msgHTML}<button type="button" class="btn btn-ghost" style="width:100%" data-auth-tab="register">使用账号密码免费注册 →</button>`;
       } else if (authUI.wxNeedBind) {
         bodyHTML = `
-          <div class="auth-hint">✓ 微信授权成功（<b>${esc(authUI.wxNickname || '微信用户')}</b>）！根据统一账号安全要求，请<b>绑定手机号</b>以同步桌面客户端与积分资产。</div>
+          <div class="auth-hint">✓ 微信授权成功（<b>${esc(authUI.wxNickname || '微信用户')}</b>）！请完成手机号绑定以同步桌面客户端与统一账单。</div>
           ${msgHTML}
           <div class="field"><label>手机号</label><input id="wxBindPhone" placeholder="输入 11 位手机号或 +国际区号" /></div>
           <div class="field"><label>短信验证码</label><div class="field-row"><input id="wxBindSms" placeholder="6 位验证码" maxlength="6" /><button type="button" class="btn btn-soft btn-sm" data-send-sms="bind_phone" ${authUI.smsCooldown > 0 ? 'disabled' : ''}>${authUI.smsCooldown > 0 ? authUI.smsCooldown + 's' : '获取验证码'}</button></div></div>
           <div class="field"><label>设置登录密码（选填，便于后续密码登录）</label><input id="wxBindPass" type="password" placeholder="可选，6 位以上" /></div>
-          <button type="button" class="btn btn-accent" style="width:100%" id="doWxBindBtn">完成手机号绑定并登录</button>`;
+          <button type="button" class="btn btn-accent" style="width:100%" id="doWxBindBtn">完成绑定并登录</button>`;
       } else {
         const wxHint = authUI.wxMode === 'official'
           ? '请使用微信「扫一扫」扫描下方二维码，授权后自动同步账号'
           : (authUI.wxMockAvailable
-            ? '当前为后端联调测试扫码模式，可点击下方按钮体验模拟扫码 + 强制绑手机'
-            : '微信开放平台 AppID / AppSecret 尚未在后端管理后台配置（生产默认关闭模拟扫码）。管理员可登录后台 /portal/admin →「微信扫码 & Google 登录」填入密钥立即启用。');
+            ? '微信扫码联调演示模式已开启，可点击下方按钮体验扫码流程'
+            : '微信扫码登录通道正在配置中，请先使用「账号密码快速注册」或 Google 邮箱一键登录。');
         const safeWxHref = authUI.wxMode === 'official' ? safeHttpUrl(authUI.wxAuthorizeUrl) : '';
         bodyHTML = `
-          <div class="auth-hint">使用微信扫描二维码快速登录；首次扫码将自动引导<b>绑定手机号</b>，实现官网与桌面端账号合一。</div>
+          <div class="auth-hint">使用微信扫描二维码快速登录，官网与 Windows 客户端账号权益实时合一。</div>
           ${msgHTML}
           <div class="wx-box">
             ${authUI.wxMode === 'official' || authUI.wxMockAvailable
@@ -1796,23 +1910,22 @@
               : `<div style="font-size:34px;margin-bottom:8px">💬</div>`}
             <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;line-height:1.55">${wxHint}</p>
             <div style="display:flex;justify-content:center;flex-wrap:wrap;gap:8px">
-              ${authUI.wxMode === 'official' || authUI.wxMockAvailable ? `<button type="button" class="btn btn-ghost btn-sm" id="refreshWxQrBtn">刷新二维码</button>` : `<button type="button" class="btn btn-accent btn-sm" id="quickGoogleLoginBtn">改用 Google 邮箱登录</button><button type="button" class="btn btn-ghost btn-sm" data-auth-tab="login">账号密码登录</button>`}
+              ${authUI.wxMode === 'official' || authUI.wxMockAvailable ? `<button type="button" class="btn btn-ghost btn-sm" id="refreshWxQrBtn">刷新二维码</button>` : `<button type="button" class="btn btn-accent btn-sm" data-auth-tab="register">账号密码免费注册</button><button type="button" class="btn btn-ghost btn-sm" data-auth-tab="login">返回账号登录</button>`}
               ${safeWxHref ? `<a class="btn btn-accent btn-sm" href="${esc(safeWxHref)}" target="_blank" rel="noopener noreferrer">新窗口微信扫码</a>` : ''}
-              ${authUI.wxMockAvailable ? `<button type="button" class="btn btn-accent btn-sm" id="mockWxScanBtn">测试环境模拟扫码</button>` : ''}
+              ${authUI.wxMockAvailable ? `<button type="button" class="btn btn-accent btn-sm" id="mockWxScanBtn">体验模拟扫码</button>` : ''}
             </div>
           </div>`;
       }
     }
 
     authCard.innerHTML = `<button type="button" class="icon-btn drawer-close" data-auth-close aria-label="关闭">✕</button>
-      <div class="co-head"><h3>🐾 统一账号登录 / 注册</h3><p>一次注册，官网下载中心与 Windows 花花工具箱全通用。</p></div>
+      <div class="co-head"><h3>🐾 花花统一账号</h3><p>网页与 Windows 客户端同一账号、同一份实时账单。</p></div>
       <div class="auth-tabs" role="tablist">
         <button type="button" class="${authUI.tab === 'login' ? 'active' : ''}" data-auth-tab="login">账号登录</button>
-        <button type="button" class="${authUI.tab === 'register' ? 'active' : ''}" data-auth-tab="register">自由注册</button>
+        <button type="button" class="${authUI.tab === 'register' ? 'active' : ''}" data-auth-tab="register">免费注册</button>
         <button type="button" class="${authUI.tab === 'wechat' ? 'active' : ''}" data-auth-tab="wechat">微信扫码</button>
       </div>
-      ${bodyHTML}
-      ${renderBackendSettingHTML()}`;
+      ${bodyHTML}`;
   }
 
   function startSmsCooldown(sec) {
@@ -1900,12 +2013,12 @@
 
   function startGoogleLogin() {
     if (!backend.connected) {
-      authUI.err = 'Google 邮箱一键登录需连接运行中的 core-engine 实时后端。';
+      authUI.err = 'Google 登录服务暂未就绪，请稍后再试或使用账号密码登录。';
       renderAuthModal();
       return;
     }
     if (!backend.portalInfo || !backend.portalInfo.googleEnabled) {
-      authUI.err = '管理员尚未在后端管理后台 (/portal/admin → 微信扫码 & Google 登录) 配置 Google OAuth Client ID 与 Client Secret，配置保存后即可一键登录。';
+      authUI.err = 'Google 邮箱一键登录通道正在配置中，建议先使用「账号密码快速注册」或账号密码登录。';
       renderAuthModal();
       return;
     }
@@ -2002,7 +2115,6 @@
   }
 
   $('#authBtn').addEventListener('click', () => openAuthModal('login'));
-  $('#connPill').addEventListener('click', () => openAuthModal('login'));
 
   authModal.addEventListener('click', async e => {
     if (e.target === authModal || e.target.closest('[data-auth-close]')) return closeAuthModal();
@@ -2019,6 +2131,12 @@
 
     const subBtn = e.target.closest('[data-login-sub]');
     if (subBtn) { authUI.loginSub = subBtn.dataset.loginSub; authUI.err = ''; renderAuthModal(); return; }
+
+    const regSubBtn = e.target.closest('[data-reg-sub]');
+    if (regSubBtn) { authUI.regSub = regSubBtn.dataset.regSub; authUI.err = ''; authUI.okMsg = ''; renderAuthModal(); return; }
+
+    const billFilterBtn = e.target.closest('[data-bill-filter]');
+    if (billFilterBtn) { authUI.billFilter = billFilterBtn.dataset.billFilter; renderAuthModal(); return; }
 
     const accTabBtn = e.target.closest('[data-acc-tab]');
     if (accTabBtn) {
@@ -2051,6 +2169,7 @@
 
     if (e.target.closest('#authLogoutBtn')) {
       auth.token = ''; auth.user = null; auth.wallet = null; auth.demoMember = '';
+      authUI.orders = null; authUI.ledgers = []; authUI.billSummary = null;
       storeDel('hh-auth-token'); storeDel('hh-demo-user'); storeDel('hh-member');
       syncPortalCookie('');
       renderAuthButton();
@@ -2062,46 +2181,9 @@
       return;
     }
 
-    const presetBtn = e.target.closest('[data-api-preset]');
-    if (presetBtn) {
-      const inp = $('#apiBaseInput');
-      if (inp) inp.value = presetBtn.dataset.apiPreset;
-      return;
-    }
-
-    if (e.target.closest('#testApiBtn')) {
-      const val = ($('#apiBaseInput')?.value || '').trim().replace(/\/+$/, '');
-      backend.apiBase = val;
-      if (val) storeSet('hh-api-base', val); else storeDel('hh-api-base');
-      const ok = await probeAndSync(true);
-      if (ok && authUI.tab === 'wechat' && !auth.user) startWeChatQR();
-      else renderAuthModal();
-      return;
-    }
-
-    const demoBtn = e.target.closest('[data-demo-login]');
-    if (demoBtn) {
-      const isAdm = demoBtn.dataset.demoLogin === 'admin';
-      auth.user = {
-        id: isAdm ? 'demo-admin' : 'demo-member',
-        username: isAdm ? 'admin' : 'huahua_user',
-        displayName: isAdm ? '花花管理员（预览）' : '金渐层创作者（预览）',
-        role: isAdm ? 'admin' : 'member',
-        phoneMasked: '138****6000',
-        demo: true
-      };
-      storeSet('hh-demo-user', JSON.stringify(auth.user));
-      renderAuthButton();
-      updateConnectionUI();
-      refreshAllViews();
-      closeAuthModal();
-      toast(isAdm ? '已进入管理员预览身份，可自由配置 45 项收费与独立下载！' : '已进入普通创作者预览身份', '🐾', 3400);
-      return;
-    }
-
     const smsBtn = e.target.closest('[data-send-sms]');
     if (smsBtn) {
-      if (!backend.connected) { authUI.err = '离线静态预览模式无法发送真实短信，请先连接 core-engine 实时后端'; renderAuthModal(); return; }
+      if (!backend.connected) { authUI.err = '当前无法发送短信验证码，请稍后再试'; renderAuthModal(); return; }
       const scene = smsBtn.dataset.sendSms;
       const phoneInput = scene === 'register' ? $('#regPhone') : scene === 'bind_phone' ? $('#wxBindPhone') : $('#loginPhone');
       const phone = (phoneInput?.value || '').trim();
@@ -2120,7 +2202,7 @@
     }
 
     if (e.target.closest('#doLoginBtn')) {
-      if (!backend.connected) { authUI.err = '当前未连接后端，请点击下方体验预览登录，或在底部填写 core-engine 地址连接'; renderAuthModal(); return; }
+      if (!backend.connected) { authUI.err = '登录服务暂时不可用，请稍后刷新页面重试'; renderAuthModal(); return; }
       const payload = authUI.loginSub === 'sms'
         ? { loginType: 'sms', phone: ($('#loginPhone')?.value || '').trim(), smsCode: ($('#loginSmsCode')?.value || '').trim() }
         : { loginType: 'password', account: ($('#loginAccount')?.value || '').trim(), password: $('#loginPassword')?.value || '' };
@@ -2138,7 +2220,27 @@
     }
 
     if (e.target.closest('#doRegisterBtn')) {
-      if (!backend.connected) { authUI.err = '当前为离线静态预览模式，请先连接 core-engine 后端完成真实注册'; renderAuthModal(); return; }
+      if (!backend.connected) { authUI.err = '注册服务暂时不可用，请稍后刷新页面重试'; renderAuthModal(); return; }
+      if (authUI.regSub === 'password') {
+        const username = ($('#regUser')?.value || '').trim();
+        const password = $('#regPass')?.value || '';
+        const password2 = $('#regPass2')?.value || '';
+        const displayName = ($('#regNick')?.value || '').trim();
+        const email = ($('#regEmail')?.value || '').trim();
+        if (!username) { authUI.err = '请输入用户名（3~48 位字母、数字或 _ . -）'; renderAuthModal(); return; }
+        if (password.length < 6) { authUI.err = '登录密码长度不能少于 6 位'; renderAuthModal(); return; }
+        if (password !== password2) { authUI.err = '两次输入的密码不一致，请重新核对'; renderAuthModal(); return; }
+        const res = await apiFetch('/api/v1/portal/auth/quick-register', {
+          json: { username, password, displayName, email }
+        });
+        if (res.ok && res.data && (res.data.accessToken || res.data.token)) {
+          await finishAuthLogin(res.data.accessToken || res.data.token, res.data.user);
+        } else {
+          authUI.err = res.error || '注册失败，请检查填写内容';
+          renderAuthModal();
+        }
+        return;
+      }
       const payload = {
         username: ($('#regUser')?.value || '').trim(),
         password: $('#regPass')?.value || '',
@@ -2195,9 +2297,8 @@
   });
   authModal.addEventListener('keydown', e => {
     if (e.key !== 'Enter') return;
-    if (e.target.id === 'apiBaseInput') { e.preventDefault(); $('#testApiBtn')?.click(); }
-    else if (e.target.id === 'loginAccount' || e.target.id === 'loginPassword' || e.target.id === 'loginSmsCode') { e.preventDefault(); $('#doLoginBtn')?.click(); }
-    else if (e.target.id === 'regUser' || e.target.id === 'regPass' || e.target.id === 'regSms' || e.target.id === 'regNick') { e.preventDefault(); $('#doRegisterBtn')?.click(); }
+    if (e.target.id === 'loginAccount' || e.target.id === 'loginPassword' || e.target.id === 'loginSmsCode') { e.preventDefault(); $('#doLoginBtn')?.click(); }
+    else if (e.target.id === 'regUser' || e.target.id === 'regPass' || e.target.id === 'regPass2' || e.target.id === 'regEmail' || e.target.id === 'regSms' || e.target.id === 'regNick') { e.preventDefault(); $('#doRegisterBtn')?.click(); }
     else if (e.target.id === 'wxBindSms' || e.target.id === 'wxBindPass') { e.preventDefault(); $('#doWxBindBtn')?.click(); }
   });
 
@@ -2219,8 +2320,9 @@
       key: p.id,
       productId: p.productId,
       name: p.name,
-      sub: `${p.points} · 算力 ${p.discount} · ${p.editors} 人协作`,
+      sub: `${p.points}${p.bonusFen > 0 ? ` · 额外赠金 ¥${fmtYuan(p.bonusFen)}` : ''} · 算力 ${p.discount}`,
       price: p.price,
+      bonusFen: Number(p.bonusFen || 0),
       hot: !!p.hot,
       kind: 'membership'
     }));
@@ -2228,8 +2330,9 @@
       key: p.id,
       productId: p.id,
       name: p.name,
-      sub: `永久有效积分 · 赠送 ${p.bonus} · ${p.badge}`,
+      sub: `永久有效 · ${p.bonus}${p.bonusFen > 0 ? ` · 额外赠金 ¥${fmtYuan(p.bonusFen)}` : ''}`,
       price: p.price,
+      bonusFen: Number(p.bonusFen || 0),
       hot: false,
       kind: 'pack'
     }));
@@ -2289,38 +2392,42 @@
         ? svgToSafeImgSrc(ord.qrSvg)
         : (ord.qrCodeUrl ? `${backend.apiBase || ''}/api/v1/payment/qr?text=${encodeURIComponent(ord.qrCodeUrl)}&size=200` : '');
       const payHref = safeHttpUrl(ord.payUrl);
+      const ordBonusTag = Number(ord.bonusFen || 0) > 0 ? `<div class="plan-gift-pill" style="margin-top:6px">🎁 支付成功自动获赠 ¥${esc(fmtYuan(ord.bonusFen))} 赠金</div>` : '';
       qrBlock = `<div class="co-qr">
         <div class="qr real-qr" style="--c:${ch.color}">${qrSrc ? `<img src="${esc(qrSrc)}" alt="实时支付二维码" />` : '<span style="color:#555;font-size:12px">请点击下方跳转支付</span>'}</div>
         <div class="co-qr-info">
           <small>${esc(ch.name)} · 订单号 ${esc(ord.orderNo || '')}</small>
           <b>¥${(Number(ord.amountCents || 0) / 100).toFixed(2)}</b>
           <small>${esc(ord.productName || cur.name)}</small>
+          ${ordBonusTag}
           <div class="timer" id="coTimer">等待扫码支付中…</div>
           ${ord.checkoutMode === 'redirect' && payHref ? `<a class="btn btn-accent btn-xs" style="margin-top:8px" href="${esc(payHref)}" target="_blank" rel="noopener noreferrer">前往收银台支付 →</a>` : ''}
         </div>
       </div>`;
     } else if (live) {
+      const curBonusLine = cur.bonusFen > 0 ? `<div class="plan-gift-pill" style="margin-top:6px">🎁 本单额外赠送 ¥${esc(fmtYuan(cur.bonusFen))} 赠金</div>` : '';
       qrBlock = `<div class="co-qr">
         <div class="co-qr-info">
-          <small>实时后端已连接 · 服务端不可变定价</small>
-          <b>¥${cur.price}.00</b>
-          <small>${esc(cur.name)} · ${esc(ch.name)}${chMeta ? (chReady ? '（已启用）' : '（后台未配置密钥）') : ''}</small>
+          <small>统一收银台 · 网页与桌面端同一份账单</small>
+          <b>¥${Number(cur.price).toFixed(2)}</b>
+          <small>${esc(cur.name)} · ${esc(ch.name)}${chMeta ? (chReady ? '（可用）' : '（通道暂未启用）') : ''}</small>
+          ${curBonusLine}
         </div>
       </div>
-      ${co.err ? `<div class="auth-err">${esc(co.err)}</div>` : (!chReady ? `<div class="auth-hint" style="margin-bottom:12px">当前服务器尚未启用「${esc(ch.name)}」商户密钥，管理员前往后台配置后即可出码；也可先使用 <b>卡密兑换</b> 开通会员。</div>` : '')}
+      ${co.err ? `<div class="auth-err">${esc(co.err)}</div>` : (!chReady ? `<div class="auth-hint" style="margin-bottom:12px">「${esc(ch.name)}」收款通道尚未启用，可切换其他已启用渠道或使用 <b>卡密兑换</b> 开通会员。</div>` : '')}
       ${auth.token
         ? (chReady
           ? `<button type="button" class="btn btn-accent" style="width:100%" id="createLiveOrderBtn" ${co.creating ? 'disabled' : ''}>${co.creating ? '正在创建订单并生成二维码…' : `生成 ${esc(ch.name)} 实时可扫二维码`}</button>`
-          : `<div style="display:flex;gap:8px"><button type="button" class="btn btn-ghost" style="flex:1" id="createLiveOrderBtn" ${co.creating ? 'disabled' : ''}>尝试下单校验</button><button type="button" class="btn btn-accent" style="flex:1" id="coGoRedeemBtn">改用卡密兑换 →</button></div>`)
-        : `<button type="button" class="btn btn-accent" style="width:100%" id="coNeedLoginBtn">先登录统一账号，再生成实时支付二维码</button>`}
-      <p class="co-note">🟢 实时收银台：支付后通过服务端真实回调验签入账，官网与 Windows 客户端秒级同步。</p>`;
+          : `<div style="display:flex;gap:8px"><button type="button" class="btn btn-ghost" style="flex:1" id="createLiveOrderBtn" ${co.creating ? 'disabled' : ''}>重新校验渠道</button><button type="button" class="btn btn-accent" style="flex:1" id="coGoRedeemBtn">改用卡密兑换 →</button></div>`)
+        : `<button type="button" class="btn btn-accent" style="width:100%" id="coNeedLoginBtn">先登录统一账号，再生成支付二维码</button>`}
+      <p class="co-note">支付成功后积分与赠送金额自动入账，网页端与 Windows 客户端同一份账单秒级同步。</p>`;
     } else {
       qrBlock = `<div class="co-qr">
         <div class="qr" style="--c:${ch.color}">${demoQrHTML()}</div>
-        <div class="co-qr-info"><small>${esc(ch.name)}预览码（离线模式）</small><b>¥${cur.price}.00</b><small>${esc(cur.name)}</small><div class="timer" id="coTimer">订单有效期 15:00</div></div>
+        <div class="co-qr-info"><small>${esc(ch.name)}预览码</small><b>¥${Number(cur.price).toFixed(2)}</b><small>${esc(cur.name)}</small><div class="timer" id="coTimer">订单有效期 15:00</div></div>
       </div>
-      <button type="button" class="btn btn-accent" style="width:100%" data-co-demo-pay>演示开通成功（离线预览）</button>
-      <p class="co-note">🟡 当前为离线静态预览模式，不会产生真实扣款。连接 core-engine 后端后自动切换为真实五渠道可扫二维码。</p>`;
+      <button type="button" class="btn btn-accent" style="width:100%" data-co-demo-pay>演示开通成功</button>
+      <p class="co-note">当前为本地预览演示，不会产生实际扣款。</p>`;
     }
 
     card.innerHTML = `<button type="button" class="icon-btn drawer-close" data-co-close aria-label="关闭">✕</button>
@@ -2332,7 +2439,7 @@
         const disabled = co.tool && co.tool.tier === 'studio' && x.key !== 'studio';
         return `<button type="button" class="co-plan${x.key === cur.key ? ' active' : ''}" data-plan="${esc(x.key)}" ${disabled ? 'disabled style="opacity:.4;cursor:not-allowed"' : ''}>
           <span class="radio"></span>
-          <span class="nm"><b>${esc(x.name)}${x.hot ? ' 🔥' : ''}</b><small>${esc(x.sub)}</small></span>
+          <span class="nm"><b>${esc(x.name)}${x.hot ? ' 🔥' : ''}${x.bonusFen > 0 ? ` <span class="pack-gift">+赠 ¥${esc(fmtYuan(x.bonusFen))}</span>` : ''}</b><small>${esc(x.sub)}</small></span>
           <span class="pr">¥${x.price}</span>
         </button>`;
       }).join('')}</div>

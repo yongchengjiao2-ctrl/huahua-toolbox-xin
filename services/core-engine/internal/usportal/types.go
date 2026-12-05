@@ -361,6 +361,8 @@ type PortalOrderMeta struct {
 	ClientChannel   string     `json:"clientChannel"` // "web" | "desktop_app"
 	MachineID       string     `json:"machineId,omitempty"`
 	AmountCents     int64      `json:"amountCents"`
+	BonusFen        int64      `json:"bonusFen"`
+	GrantPoints     int64      `json:"grantPoints"`
 	Status          string     `json:"status"`
 	PayURL          string     `json:"payUrl,omitempty"`
 	QRCodeURL       string     `json:"qrCodeUrl,omitempty"`

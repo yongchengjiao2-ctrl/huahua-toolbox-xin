@@ -91,6 +91,51 @@ func NewService(cfg Config) (*Service, error) {
 func (s *Service) Store() Store { return s.store }
 func (s *Service) Close() error { return s.store.Close() }
 
+// IsFreeRegisterAllowed checks the site config toggle controlling public self-registration.
+func (s *Service) IsFreeRegisterAllowed(ctx context.Context) bool {
+	if s == nil || s.store == nil {
+		return true
+	}
+	cfg, err := s.store.GetSiteConfig(ctx)
+	if err != nil || cfg == nil {
+		return true
+	}
+	return cfg.AllowFreeRegister
+}
+
+// MirrorDirectUser ensures a user created via /api/v1/auth/register (username+password direct signup)
+// is immediately visible in the portal user table, admin console, and unified Web+App account flows.
+func (s *Service) MirrorDirectUser(ctx context.Context, userID, username, displayName, email, friendCode, role, machineID, clientIP string) {
+	if s == nil || s.store == nil || strings.TrimSpace(userID) == "" {
+		return
+	}
+	if _, exists, _ := s.store.GetUserByID(ctx, userID); exists {
+		return
+	}
+	now := s.now()
+	if strings.TrimSpace(role) == "" {
+		role = "member"
+	}
+	if strings.TrimSpace(displayName) == "" {
+		displayName = username
+	}
+	_ = s.store.CreateUser(ctx, &PortalUser{
+		ID:            userID,
+		Username:      strings.ToLower(strings.TrimSpace(username)),
+		DisplayName:   strings.TrimSpace(displayName),
+		Email:         strings.TrimSpace(email),
+		FriendCode:    strings.TrimSpace(friendCode),
+		Role:          role,
+		Status:        "active",
+		RegisteredVia: "password_register",
+		LastMachineID: strings.TrimSpace(machineID),
+		LastLoginIP:   strings.TrimSpace(clientIP),
+		LastLoginAt:   &now,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	})
+}
+
 // SetCoreSessionBridge registers an optional callback that bridges portal login/register/WeChat flows
 // directly into the desktop/core auth session & friendCode system for unified single sign-on.
 func (s *Service) SetCoreSessionBridge(fn func(phone, username, displayName string) (coreToken string, userID string, friendCode string, err error)) {
@@ -193,6 +238,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 
 	// Free Registration & Open Login
 	mux.HandleFunc("/api/v1/portal/auth/register", s.handleRegister)
+	mux.HandleFunc("/api/v1/portal/auth/quick-register", s.handleQuickRegister)
 	mux.HandleFunc("/api/v1/portal/auth/login", s.handleLogin)
 	mux.HandleFunc("/api/v1/portal/auth/sms-login", s.handleSMSLogin)
 	mux.HandleFunc("/api/v1/portal/auth/me", s.handleMe)
@@ -210,11 +256,12 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/portal/auth/google/onetap", s.handleGoogleOneTap)
 	mux.HandleFunc("/api/v1/portal/auth/oauth/exchange", s.handleOAuthExchange)
 
-	// Dual-End (Web + Desktop App) Unified Checkout
+	// Dual-End (Web + Desktop App) Unified Checkout & Unified Billing Statement
 	mux.HandleFunc("/api/v1/portal/pay/catalog", s.handlePayCatalog)
 	mux.HandleFunc("/api/v1/portal/pay/create", s.handlePayCreate)
 	mux.HandleFunc("/api/v1/portal/pay/order", s.handlePayOrder)
 	mux.HandleFunc("/api/v1/portal/pay/orders", s.handlePayOrders)
+	mux.HandleFunc("/api/v1/portal/billing/statement", s.handleBillingStatement)
 
 	// Device One-Machine-One-Code Status & Public Site Info
 	mux.HandleFunc("/api/v1/portal/device/status", s.handleDeviceStatus)
@@ -224,6 +271,8 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/portal/admin/overview", s.handleAdminOverview)
 	mux.HandleFunc("/api/v1/portal/admin/site-config", s.handleAdminSiteConfig)
 	mux.HandleFunc("/api/v1/portal/admin/oauth-config", s.handleAdminOAuthConfig)
+	mux.HandleFunc("/api/v1/portal/admin/membership/catalog", s.handleAdminMembershipCatalog)
+	mux.HandleFunc("/api/v1/portal/admin/membership/grant", s.handleAdminMembershipGrant)
 
 	// Built-in Modular Storefront & Admin Skeleton Pages
 	mux.HandleFunc("/portal", s.handlePortalStorefrontPage)
@@ -755,6 +804,151 @@ func (s *Service) handleSMSSend(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+type QuickRegisterRequest struct {
+	Username    string `json:"username"`
+	Password    string `json:"password"`
+	DisplayName string `json:"displayName"`
+	Email       string `json:"email"`
+	MachineID   string `json:"machineId"`
+}
+
+// QuickRegisterUser registers a new unified Web+App account using username + password
+// without requiring an external SMS gateway, while honoring AllowFreeRegister & duplicate checks.
+func (s *Service) QuickRegisterUser(ctx context.Context, req QuickRegisterRequest, clientIP string) (*AuthSuccessResponse, error) {
+	siteCfg, _ := s.store.GetSiteConfig(ctx)
+	if siteCfg != nil && !siteCfg.AllowFreeRegister {
+		return nil, newPortalError(http.StatusForbidden, ErrCodeRegisterClosed, "站点管理员当前已暂停开放自由注册", nil)
+	}
+
+	username := strings.ToLower(strings.TrimSpace(req.Username))
+	if !reUsername.MatchString(username) || username == "local-admin" {
+		return nil, newPortalError(http.StatusBadRequest, ErrCodeUsernameInvalid, "用户名需为 3~48 位字母、数字或 _ . -，且不可使用保留名称", nil)
+	}
+	if len(req.Password) < 6 {
+		return nil, newPortalError(http.StatusBadRequest, ErrCodePasswordWeak, "登录密码长度不能少于 6 位", nil)
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if email != "" && (!strings.Contains(email, "@") || !strings.Contains(email, ".") || strings.ContainsAny(email, " \t\r\n")) {
+		return nil, newPortalError(http.StatusBadRequest, ErrCodeEmailInvalid, "邮箱格式不正确", nil)
+	}
+
+	if _, exists, err := s.store.GetUserByUsername(ctx, username); err != nil {
+		return nil, err
+	} else if exists {
+		return nil, newPortalError(http.StatusConflict, ErrCodeUsernameDuplicate, "该用户名已被注册", nil)
+	}
+	if s.cfg.Auth != nil {
+		if _, exists := s.cfg.Auth.FindUser(username); exists {
+			return nil, newPortalError(http.StatusConflict, ErrCodeUsernameDuplicate, "该用户名已被注册", nil)
+		}
+	}
+
+	machineID := strings.TrimSpace(req.MachineID)
+	if machineID != "" && s.cfg.Licensing != nil {
+		normMach, ok := licensing.ValidateMachineID(machineID)
+		if !ok {
+			return nil, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "设备机器码格式不合法", nil)
+		}
+		machineID = normMach
+		if bErr := s.cfg.Licensing.ValidateAndBindAccountMachine("", "", machineID, false, clientIP); bErr != nil {
+			return nil, bErr
+		}
+	}
+
+	now := s.now()
+	displayName := strings.TrimSpace(req.DisplayName)
+	if displayName == "" {
+		displayName = username
+	}
+	saltHex, hashHex, err := hashPasswordPBKDF2(req.Password, pbkdf2Iterations)
+	if err != nil {
+		return nil, err
+	}
+
+	userID := "usr_" + randHex(8)
+	role := "member"
+	var token string
+	var friendCode string
+
+	if s.cfg.Auth != nil {
+		authUser, authTok, err := s.cfg.Auth.Register(username, req.Password, displayName)
+		if err != nil {
+			return nil, newPortalError(http.StatusConflict, ErrCodeUsernameDuplicate, err.Error(), nil)
+		}
+		userID = authUser.ID
+		role = string(authUser.Role)
+		friendCode = authUser.FriendCode
+		token = authTok
+	}
+
+	portalUser := &PortalUser{
+		ID:                 userID,
+		Username:           username,
+		DisplayName:        displayName,
+		Email:              email,
+		FriendCode:         friendCode,
+		PasswordHash:       hashHex,
+		PasswordSalt:       saltHex,
+		PasswordIterations: pbkdf2Iterations,
+		Role:               role,
+		Status:             "active",
+		RegisteredVia:      "password_register",
+		LastMachineID:      machineID,
+		LastLoginIP:        clientIP,
+		LastLoginAt:        &now,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	if err := s.store.CreateUser(ctx, portalUser); err != nil {
+		return nil, err
+	}
+	if token == "" {
+		token, err = s.issueAccessTokenForUser(portalUser)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if machineID != "" && s.cfg.Licensing != nil {
+		_ = s.cfg.Licensing.ValidateAndBindAccountMachine(portalUser.ID, portalUser.Username, machineID, portalUser.Role == "admin", clientIP)
+	}
+	if s.cfg.Membership != nil {
+		s.cfg.Membership.EnsureUserAccount(portalUser.ID, portalUser.DisplayName)
+	}
+
+	resp := &AuthSuccessResponse{
+		OK:          true,
+		AccessToken: token,
+		Token:       token,
+		IsNewUser:   true,
+		User:        portalUser.PublicView(true),
+		MachineID:   machineID,
+		Mode:        s.cfg.Mode,
+	}
+	s.enrichAuthResponseWithBridge(ctx, portalUser, resp)
+	return resp, nil
+}
+
+func (s *Service) handleQuickRegister(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	var req QuickRegisterRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请求参数无效", nil))
+		return
+	}
+	if req.MachineID == "" {
+		req.MachineID = strings.TrimSpace(r.Header.Get(licensing.HeaderMachineID))
+	}
+	res, err := s.QuickRegisterUser(r.Context(), req, extractClientIP(r))
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
@@ -976,9 +1170,11 @@ func (s *Service) handlePayCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	var plans []membership.MembershipPlan
 	var products []membership.TopupProduct
+	var settings membership.CatalogSettings
 	if s.cfg.Membership != nil {
 		plans = s.cfg.Membership.Plans()
 		products = s.cfg.Membership.Products()
+		settings = s.cfg.Membership.CatalogSettingsSnapshot()
 	}
 	var providers []payment.ProviderPublicView
 	sandboxEnabled := false
@@ -987,12 +1183,15 @@ func (s *Service) handlePayCatalog(w http.ResponseWriter, r *http.Request) {
 		sandboxEnabled = s.cfg.Payment.IsSandboxAllowed()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":             true,
-		"plans":          plans,
-		"products":       products,
-		"providers":      providers,
-		"sandboxEnabled": sandboxEnabled,
-		"clientChannels": []string{ClientChannelWeb, ClientChannelDesktopApp},
+		"ok":              true,
+		"plans":           plans,
+		"products":        products,
+		"welcomePoints":   settings.WelcomePoints,
+		"welcomeBonusFen": settings.WelcomeBonusFen,
+		"settings":        settings,
+		"providers":       providers,
+		"sandboxEnabled":  sandboxEnabled,
+		"clientChannels":  []string{ClientChannelWeb, ClientChannelDesktopApp},
 	})
 }
 
@@ -1052,6 +1251,8 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodePaymentUnavailable, err.Error(), nil))
 		return
 	}
+	s.cfg.Membership.SetOrderClientChannel(ord.ID, clientCh)
+	ord.ClientChannel = clientCh
 
 	now := s.now()
 	payURL := ""
@@ -1062,6 +1263,7 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 		qrCodeURL = ord.PayCodeURL
 		payURL = ord.PayCodeURL
 	}
+	grantPts := ord.GrantMicros / membership.MicrocreditScale
 	meta := &PortalOrderMeta{
 		OrderID:         ord.ID,
 		MerchantOrderNo: ord.MerchantOrderNo,
@@ -1073,6 +1275,8 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 		ClientChannel:   clientCh,
 		MachineID:       machineID,
 		AmountCents:     ord.AmountFen,
+		BonusFen:        ord.BonusFen,
+		GrantPoints:     grantPts,
 		Status:          ord.Status,
 		PayURL:          payURL,
 		QRCodeURL:       qrCodeURL,
@@ -1096,6 +1300,8 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 		"productName":   ord.ProductName,
 		"amountCents":   ord.AmountFen,
 		"amountFen":     ord.AmountFen,
+		"bonusFen":      ord.BonusFen,
+		"grantPoints":   grantPts,
 		"channel":       ord.Provider,
 		"provider":      ord.Provider,
 		"checkoutMode":  ord.CheckoutMode,
@@ -1182,6 +1388,84 @@ func (s *Service) handlePayOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func (s *Service) collectUnifiedBilling(ctx context.Context, userID, channelFilter string) ([]*PortalOrderMeta, []membership.LedgerEntry, map[string]any) {
+	byOrderNo := make(map[string]*PortalOrderMeta)
+	if metas, _, err := s.store.ListOrderMetasByUser(ctx, userID, "", 0, 500); err == nil {
+		for _, m := range metas {
+			cp := *m
+			byOrderNo[m.MerchantOrderNo] = &cp
+		}
+	}
+	var ledgers []membership.LedgerEntry
+	var giftBalanceFen int64
+	if s.cfg.Membership != nil {
+		st, _, rawLedgers, liveOrders := s.cfg.Membership.GetState(userID)
+		if st != nil {
+			giftBalanceFen = st.GiftBalanceFen
+		}
+		ledgers = rawLedgers
+		for _, lo := range liveOrders {
+			merged := mergeOrderView(lo, byOrderNo[lo.MerchantOrderNo])
+			byOrderNo[merged.MerchantOrderNo] = merged
+		}
+	}
+
+	var totalPaidFen, totalOrderBonusFen, totalGrantPoints int64
+	var totalOrders, paidOrders, webOrders, appOrders int
+	all := make([]*PortalOrderMeta, 0, len(byOrderNo))
+	for _, item := range byOrderNo {
+		totalOrders++
+		if item.ClientChannel == ClientChannelWeb {
+			webOrders++
+		} else {
+			appOrders++
+		}
+		if item.Status == "credited" || item.Status == "paid" {
+			paidOrders++
+			totalPaidFen += item.AmountCents
+			totalOrderBonusFen += item.BonusFen
+			totalGrantPoints += item.GrantPoints
+		}
+		if channelFilter != "" && item.ClientChannel != channelFilter {
+			continue
+		}
+		all = append(all, item)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		return all[i].CreatedAt.After(all[j].CreatedAt)
+	})
+
+	// Total bonus received across both orders & direct welcome/admin grants
+	var totalLedgerBonusFen int64
+	for _, le := range ledgers {
+		if le.DeltaBonusFen > 0 {
+			totalLedgerBonusFen += le.DeltaBonusFen
+		}
+	}
+	effectiveTotalBonusFen := totalLedgerBonusFen
+	if totalOrderBonusFen > effectiveTotalBonusFen {
+		effectiveTotalBonusFen = totalOrderBonusFen
+	}
+
+	summary := map[string]any{
+		"totalOrders":      totalOrders,
+		"paidOrders":       paidOrders,
+		"webOrders":        webOrders,
+		"appOrders":        appOrders,
+		"totalPaidFen":     totalPaidFen,
+		"totalPaidYuan":    float64(totalPaidFen) / 100.0,
+		"totalBonusFen":    effectiveTotalBonusFen,
+		"totalBonusYuan":   float64(effectiveTotalBonusFen) / 100.0,
+		"giftBalanceFen":   giftBalanceFen,
+		"giftBalanceYuan":  float64(giftBalanceFen) / 100.0,
+		"totalGrantPoints": totalGrantPoints,
+	}
+	if ledgers == nil {
+		ledgers = []membership.LedgerEntry{}
+	}
+	return all, ledgers, summary
+}
+
 func (s *Service) handlePayOrders(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
@@ -1203,32 +1487,7 @@ func (s *Service) handlePayOrders(w http.ResponseWriter, r *http.Request) {
 	}
 	channelFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("clientChannel")))
 
-	// Combine portal metadata and live membership orders so BOTH web & desktop_app orders always appear in sync
-	byOrderNo := make(map[string]*PortalOrderMeta)
-	if metas, _, err := s.store.ListOrderMetasByUser(r.Context(), u.ID, "", 0, 500); err == nil {
-		for _, m := range metas {
-			cp := *m
-			byOrderNo[m.MerchantOrderNo] = &cp
-		}
-	}
-	if s.cfg.Membership != nil {
-		_, _, _, liveOrders := s.cfg.Membership.GetState(u.ID)
-		for _, lo := range liveOrders {
-			merged := mergeOrderView(lo, byOrderNo[lo.MerchantOrderNo])
-			byOrderNo[merged.MerchantOrderNo] = merged
-		}
-	}
-
-	all := make([]*PortalOrderMeta, 0, len(byOrderNo))
-	for _, item := range byOrderNo {
-		if channelFilter != "" && item.ClientChannel != channelFilter {
-			continue
-		}
-		all = append(all, item)
-	}
-	sort.Slice(all, func(i, j int) bool {
-		return all[i].CreatedAt.After(all[j].CreatedAt)
-	})
+	all, ledgers, summary := s.collectUnifiedBilling(r.Context(), u.ID, channelFilter)
 
 	total := len(all)
 	offset := (page - 1) * pageSize
@@ -1247,7 +1506,32 @@ func (s *Service) handlePayOrders(w http.ResponseWriter, r *http.Request) {
 		"pageSize": pageSize,
 		"total":    total,
 		"orders":   paged,
+		"ledgers":  ledgers,
+		"summary":  summary,
 		"wallet":   s.buildWalletSummary(u.ID),
+	})
+}
+
+func (s *Service) handleBillingStatement(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+		return
+	}
+	u, err := s.authenticateStrict(r)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	channelFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("clientChannel")))
+	orders, ledgers, summary := s.collectUnifiedBilling(r.Context(), u.ID, channelFilter)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"unified": true,
+		"user":    u.PublicView(true),
+		"wallet":  s.buildWalletSummary(u.ID),
+		"summary": summary,
+		"orders":  orders,
+		"ledgers": ledgers,
 	})
 }
 
@@ -1268,6 +1552,8 @@ func mergeOrderView(live *membership.RechargeOrder, meta *PortalOrderMeta) *Port
 		out.Provider = live.Provider
 		out.CheckoutMode = live.CheckoutMode
 		out.AmountCents = live.AmountFen
+		out.BonusFen = live.BonusFen
+		out.GrantPoints = live.GrantMicros / membership.MicrocreditScale
 		out.Status = live.Status
 		out.ProviderTradeNo = live.ProviderTradeNo
 		out.ExpiresAt = live.ExpiresAt
@@ -1278,6 +1564,9 @@ func mergeOrderView(live *membership.RechargeOrder, meta *PortalOrderMeta) *Port
 		}
 		if out.QRCodeURL == "" && live.CheckoutMode != "redirect" {
 			out.QRCodeURL = live.PayCodeURL
+		}
+		if live.ClientChannel != "" {
+			out.ClientChannel = live.ClientChannel
 		}
 		if out.ClientChannel == "" {
 			out.ClientChannel = ClientChannelDesktopApp
@@ -1337,6 +1626,9 @@ func (s *Service) handlePublicSiteInfo(w http.ResponseWriter, r *http.Request) {
 	if gg.Enabled && gg.Configured {
 		googleClientID = gg.ClientID
 	}
+	smsProv := strings.ToLower(strings.TrimSpace(s.cfg.SMSProvider))
+	smsConfigured := (smsProv == "twilio" && s.cfg.TwilioSID != "" && s.cfg.TwilioAuthToken != "" && s.cfg.TwilioFrom != "") ||
+		((smsProv == "webhook" || smsProv == "aliyun" || smsProv == "tencent") && strings.TrimSpace(s.cfg.SMSWebhookURL) != "")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                 true,
 		"siteConfig":         cfg,
@@ -1349,6 +1641,7 @@ func (s *Service) handlePublicSiteInfo(w http.ResponseWriter, r *http.Request) {
 		"googleClientId":     googleClientID,
 		"googleRedirectUri":  gg.EffectiveRedirectURI,
 		"smsProvider":        s.cfg.SMSProvider,
+		"smsConfigured":      smsConfigured,
 		"smsDevEcho":         s.cfg.SMSDevEcho,
 		"smsDevMode":         s.shouldEchoSMSDevCode(),
 	})
@@ -1663,6 +1956,98 @@ func (s *Service) verifyFallbackJWT(token string) (string, error) {
 	return c.UserID, nil
 }
 
+func (s *Service) handleAdminMembershipCatalog(w http.ResponseWriter, r *http.Request) {
+	adminUser, err := s.requireAdmin(r)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	if s.cfg.Membership == nil {
+		writePortalErr(w, newPortalError(http.StatusServiceUnavailable, ErrCodePaymentUnavailable, "会员积分引擎尚未挂载", nil))
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		cfg := s.cfg.Membership.GetCatalogConfig()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"plans":    cfg.Plans,
+			"products": cfg.Products,
+			"settings": cfg.Settings,
+		})
+	case http.MethodPut, http.MethodPost:
+		var in membership.CatalogUpdateInput
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "套餐与赠金配置 JSON 格式无效", nil))
+			return
+		}
+		cfg, err := s.cfg.Membership.UpdateCatalogConfig(in, adminUser.Username)
+		if err != nil {
+			writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, err.Error(), nil))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"plans":    cfg.Plans,
+			"products": cfg.Products,
+			"settings": cfg.Settings,
+		})
+	default:
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET/PUT/POST 请求", nil))
+	}
+}
+
+func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	adminUser, err := s.requireAdmin(r)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	if s.cfg.Membership == nil {
+		writePortalErr(w, newPortalError(http.StatusServiceUnavailable, ErrCodePaymentUnavailable, "会员积分引擎尚未挂载", nil))
+		return
+	}
+	var req struct {
+		UserID   string `json:"userId"`
+		Username string `json:"username"`
+		Points   int64  `json:"points"`
+		BonusFen int64  `json:"bonusFen"`
+		Note     string `json:"note"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "发放参数格式无效", nil))
+		return
+	}
+	targetID := strings.TrimSpace(req.UserID)
+	if targetID == "" && strings.TrimSpace(req.Username) != "" {
+		if u, found, _ := s.store.GetUserByUsername(r.Context(), req.Username); found && u != nil {
+			targetID = u.ID
+		} else if s.cfg.Auth != nil {
+			if au, ok := s.cfg.Auth.FindUser(req.Username); ok && au != nil {
+				targetID = au.ID
+			}
+		}
+	}
+	if targetID == "" {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请指定目标用户 userId 或 username", nil))
+		return
+	}
+	st, err := s.cfg.Membership.AdminGrantUserCredits(targetID, req.Points, req.BonusFen, req.Note, adminUser.Username)
+	if err != nil {
+		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, err.Error(), nil))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"user":   st,
+		"wallet": s.buildWalletSummary(targetID),
+	})
+}
+
 func (s *Service) buildWalletSummary(userID string) map[string]any {
 	if s.cfg.Membership == nil {
 		return nil
@@ -1673,13 +2058,15 @@ func (s *Service) buildWalletSummary(userID string) map[string]any {
 	}
 	scale := float64(membership.MicrocreditScale)
 	return map[string]any{
-		"currentTier":   st.CurrentTier,
-		"planName":      plan.Name,
-		"tierExpiresAt": st.TierExpiresAt,
-		"subPoints":     float64(st.SubAvailableMicros) / scale,
-		"topupPoints":   float64(st.TopupAvailableMicros) / scale,
-		"totalPoints":   float64(st.TotalAvailableMicros()) / scale,
-		"version":       st.Version,
+		"currentTier":     st.CurrentTier,
+		"planName":        plan.Name,
+		"tierExpiresAt":   st.TierExpiresAt,
+		"subPoints":       float64(st.SubAvailableMicros) / scale,
+		"topupPoints":     float64(st.TopupAvailableMicros) / scale,
+		"totalPoints":     float64(st.TotalAvailableMicros()) / scale,
+		"giftBalanceFen":  st.GiftBalanceFen,
+		"giftBalanceYuan": float64(st.GiftBalanceFen) / 100.0,
+		"version":         st.Version,
 	}
 }
 

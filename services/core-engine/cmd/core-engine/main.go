@@ -584,10 +584,15 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
 			return
 		}
+		if portalSvc != nil && !portalSvc.IsFreeRegisterAllowed(r.Context()) {
+			writeErr(w, http.StatusForbidden, "站点管理员当前已暂停开放自由注册")
+			return
+		}
 		var req struct {
 			Username    string `json:"username"`
 			Password    string `json:"password"`
 			DisplayName string `json:"displayName"`
+			Email       string `json:"email"`
 			MachineID   string `json:"machineId"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -599,8 +604,9 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			writeLicenseErr(w, mErr)
 			return
 		}
+		clientIP := licensing.ExtractClientIP(r)
 		// Ensure machine is not frozen before allowing registration
-		if bErr := licEng.ValidateAndBindAccountMachine("", "", machineID, false, licensing.ExtractClientIP(r)); bErr != nil {
+		if bErr := licEng.ValidateAndBindAccountMachine("", "", machineID, false, clientIP); bErr != nil {
 			writeLicenseErr(w, bErr)
 			return
 		}
@@ -609,14 +615,19 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		_ = licEng.ValidateAndBindAccountMachine(user.ID, user.Username, machineID, user.Role == auth.RoleAdmin, licensing.ExtractClientIP(r))
+		_ = licEng.ValidateAndBindAccountMachine(user.ID, user.Username, machineID, user.Role == auth.RoleAdmin, clientIP)
 		memberEngine.EnsureUserAccount(user.ID, user.DisplayName)
+		if portalSvc != nil {
+			portalSvc.MirrorDirectUser(r.Context(), user.ID, user.Username, user.DisplayName, req.Email, user.FriendCode, string(user.Role), machineID, clientIP)
+		}
 		syncUserToChatAndLAN(user, mode == "local")
 		writeJSON(w, http.StatusOK, map[string]any{
-			"user":      user,
-			"token":     token,
-			"mode":      mode,
-			"machineId": machineID,
+			"ok":          true,
+			"user":        user,
+			"token":       token,
+			"accessToken": token,
+			"mode":        mode,
+			"machineId":   machineID,
 		})
 	})
 
@@ -1191,9 +1202,11 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			return
 		}
 		var req struct {
-			UserID    string `json:"userId"`
-			ProductID string `json:"productId"`
-			Provider  string `json:"provider"`
+			UserID        string `json:"userId"`
+			ProductID     string `json:"productId"`
+			Provider      string `json:"provider"`
+			ClientChannel string `json:"clientChannel"`
+			MachineID     string `json:"machineId"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		userID := resolveUserID(r, req.UserID, mode)
@@ -1203,7 +1216,125 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		clientCh := strings.ToLower(strings.TrimSpace(req.ClientChannel))
+		if clientCh != usportal.ClientChannelWeb && clientCh != usportal.ClientChannelDesktopApp {
+			clientCh = usportal.ClientChannelDesktopApp
+		}
+		memberEngine.SetOrderClientChannel(ord.ID, clientCh)
+		ord.ClientChannel = clientCh
+		if portalSvc != nil && portalSvc.Store() != nil {
+			payURL := ord.PayCodeURL
+			qrCodeURL := ""
+			if ord.CheckoutMode != "redirect" {
+				qrCodeURL = ord.PayCodeURL
+			}
+			_ = portalSvc.Store().SaveOrderMeta(r.Context(), &usportal.PortalOrderMeta{
+				OrderID:         ord.ID,
+				MerchantOrderNo: ord.MerchantOrderNo,
+				UserID:          userID,
+				ProductID:       ord.ProductID,
+				ProductName:     ord.ProductName,
+				Provider:        ord.Provider,
+				CheckoutMode:    ord.CheckoutMode,
+				ClientChannel:   clientCh,
+				MachineID:       defaultStr(req.MachineID, r.Header.Get(licensing.HeaderMachineID)),
+				AmountCents:     ord.AmountFen,
+				BonusFen:        ord.BonusFen,
+				GrantPoints:     ord.GrantMicros / membership.MicrocreditScale,
+				Status:          ord.Status,
+				PayURL:          payURL,
+				QRCodeURL:       qrCodeURL,
+				ExpiresAt:       ord.ExpiresAt,
+				CreditedAt:      ord.CreditedAt,
+				CreatedAt:       ord.CreatedAt,
+				UpdatedAt:       time.Now(),
+			})
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"order": ord})
+	})
+
+	// Admin membership catalog pricing, bonus points, bonus amount (赠送金额), and direct grant endpoints
+	mux.HandleFunc("/api/v1/admin/membership/catalog", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			c := memberEngine.GetCatalogConfig()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":       true,
+				"plans":    c.Plans,
+				"products": c.Products,
+				"settings": c.Settings,
+			})
+		case http.MethodPut, http.MethodPost:
+			var in membership.CatalogUpdateInput
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				writeErr(w, http.StatusBadRequest, "套餐与赠金配置 JSON 格式无效")
+				return
+			}
+			actor := "admin"
+			if p := currentPrincipal(r); p != nil {
+				actor = p.Username
+			}
+			c, err := memberEngine.UpdateCatalogConfig(in, actor)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":       true,
+				"plans":    c.Plans,
+				"products": c.Products,
+				"settings": c.Settings,
+			})
+		default:
+			writeErr(w, http.StatusMethodNotAllowed, "GET, PUT or POST required")
+		}
+	})
+
+	mux.HandleFunc("/api/v1/admin/membership/grant", func(w http.ResponseWriter, r *http.Request) {
+		if !requireAdmin(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req struct {
+			UserID   string `json:"userId"`
+			Username string `json:"username"`
+			Points   int64  `json:"points"`
+			BonusFen int64  `json:"bonusFen"`
+			Note     string `json:"note"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "发放参数 JSON 格式无效")
+			return
+		}
+		targetID := strings.TrimSpace(req.UserID)
+		if targetID == "" && strings.TrimSpace(req.Username) != "" {
+			if u, ok := authSvc.FindUser(req.Username); ok && u != nil {
+				targetID = u.ID
+			}
+		}
+		if targetID == "" {
+			writeErr(w, http.StatusBadRequest, "请提供目标 userId 或 username")
+			return
+		}
+		actor := "admin"
+		if p := currentPrincipal(r); p != nil {
+			actor = p.Username
+		}
+		st, err := memberEngine.AdminGrantUserCredits(targetID, req.Points, req.BonusFen, req.Note, actor)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":   true,
+			"user": st,
+		})
 	})
 
 	mux.HandleFunc("/api/v1/membership/order/confirm", func(w http.ResponseWriter, r *http.Request) {
@@ -2663,6 +2794,7 @@ func isPublicRoute(path string) bool {
 		// enforce strict Bearer/Cookie JWT & admin role checks directly inside usportal.
 		"/api/v1/portal/sms/send",
 		"/api/v1/portal/auth/register",
+		"/api/v1/portal/auth/quick-register",
 		"/api/v1/portal/auth/login",
 		"/api/v1/portal/auth/sms-login",
 		"/api/v1/portal/auth/me",
@@ -2686,11 +2818,14 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/pay/create",
 		"/api/v1/portal/pay/order",
 		"/api/v1/portal/pay/orders",
+		"/api/v1/portal/billing/statement",
 		"/api/v1/portal/device/status",
 		"/api/v1/portal/site-info",
 		"/api/v1/portal/admin/overview",
 		"/api/v1/portal/admin/site-config",
-		"/api/v1/portal/admin/oauth-config":
+		"/api/v1/portal/admin/oauth-config",
+		"/api/v1/portal/admin/membership/catalog",
+		"/api/v1/portal/admin/membership/grant":
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/payment/notify/") || strings.HasPrefix(path, "/api/v1/auth/avatar/") {

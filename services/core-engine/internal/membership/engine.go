@@ -49,7 +49,9 @@ type MembershipPlan struct {
 	PriceFen           int64    `json:"priceFen"`
 	DurationDays       int      `json:"durationDays"`
 	GrantPoints        int64    `json:"grantPoints"`
-	DiscountBps        int64    `json:"discountBps"` // 10000 = 100% (no discount), 8500 = 8.5折
+	BonusPoints        int64    `json:"bonusPoints,omitempty"`
+	BonusFen           int64    `json:"bonusFen,omitempty"` // 赠送金额（分），例如 3000 = 赠 ¥30.00
+	DiscountBps        int64    `json:"discountBps"`        // 10000 = 100% (no discount), 8500 = 8.5折
 	MaxConcurrentTasks int      `json:"maxConcurrentTasks"`
 	MaxCollabEditors   int      `json:"maxCollabEditors"`
 	Features           []string `json:"features"`
@@ -61,9 +63,18 @@ type TopupProduct struct {
 	Kind        string `json:"kind"` // "points_pack" | "membership"
 	PlanID      string `json:"planId,omitempty"`
 	AmountFen   int64  `json:"amountFen"`
+	BonusFen    int64  `json:"bonusFen,omitempty"` // 赠送金额（分），例如 500 = 赠 ¥5.00
 	Points      int64  `json:"points"`
 	BonusPoints int64  `json:"bonusPoints"`
 	Badge       string `json:"badge,omitempty"`
+	Enabled     bool   `json:"enabled"`
+}
+
+type CatalogSettings struct {
+	WelcomePoints   int64      `json:"welcomePoints"`
+	WelcomeBonusFen int64      `json:"welcomeBonusFen"`
+	UpdatedBy       string     `json:"updatedBy,omitempty"`
+	UpdatedAt       *time.Time `json:"updatedAt,omitempty"`
 }
 
 type BucketType string
@@ -96,6 +107,7 @@ type UserMembershipState struct {
 	SubAvailableMicros   int64               `json:"subAvailableMicros"`
 	TopupAvailableMicros int64               `json:"topupAvailableMicros"`
 	ReservedMicros       int64               `json:"reservedMicros"`
+	GiftBalanceFen       int64               `json:"giftBalanceFen"` // 累计/当前可用赠送金额（分）
 	BYOKModeEnabled      bool                `json:"byokModeEnabled"` // Bring-Your-Own-Key local zero-platform-credit mode
 	Version              int64               `json:"version"`
 	Lots                 []*CreditLot        `json:"lots"`
@@ -109,11 +121,14 @@ func (u *UserMembershipState) TotalAvailableMicros() int64 {
 type LedgerEntry struct {
 	ID              string    `json:"id"`
 	UserID          string    `json:"userId"`
-	Type            string    `json:"type"` // grant_sub | topup | redeem | reserve | settle | refund
+	Type            string    `json:"type"` // grant_sub | topup | redeem | admin_grant | reserve | settle | refund
 	DeltaMicros     int64     `json:"deltaMicros"`
+	DeltaBonusFen   int64     `json:"deltaBonusFen,omitempty"`
 	SubAfterMicros  int64     `json:"subAfterMicros"`
 	TopupAfterMicro int64     `json:"topupAfterMicros"`
 	ReservedAfter   int64     `json:"reservedAfterMicros"`
+	BonusFenAfter   int64     `json:"bonusFenAfter,omitempty"`
+	ClientChannel   string    `json:"clientChannel,omitempty"` // web | desktop_app | system
 	Scene           string    `json:"scene,omitempty"`
 	ReferenceID     string    `json:"referenceId,omitempty"`
 	Note            string    `json:"note"`
@@ -159,8 +174,10 @@ type RechargeOrder struct {
 	Provider              string     `json:"provider"` // alipay | wechat_native | epay | xunhupay | zhifufm | local_sandbox
 	ProviderConfigID      string     `json:"providerConfigId,omitempty"`
 	ProviderConfigVersion int64      `json:"providerConfigVersion,omitempty"`
-	CheckoutMode          string     `json:"checkoutMode,omitempty"` // qr_code | redirect | sandbox
+	CheckoutMode          string     `json:"checkoutMode,omitempty"`  // qr_code | redirect | sandbox
+	ClientChannel         string     `json:"clientChannel,omitempty"` // web | desktop_app
 	AmountFen             int64      `json:"amountFen"`
+	BonusFen              int64      `json:"bonusFen,omitempty"`
 	GrantMicros           int64      `json:"grantMicros"`
 	PlanID                string     `json:"planId,omitempty"`
 	Status                string     `json:"status"` // pending | credited | closed | create_failed
@@ -193,6 +210,10 @@ type persistentSnapshot struct {
 	TrustedLeasePublicKeys []string                        `json:"trustedLeasePublicKeys,omitempty"`
 	TrustedIssuerKeys      map[string]string               `json:"trustedIssuerKeys,omitempty"`
 	LeaseHighWaterUnix     int64                           `json:"leaseHighWaterUnix,omitempty"`
+	CustomPlans            map[PlanTier]MembershipPlan     `json:"customPlans,omitempty"`
+	CustomProducts         map[string]TopupProduct         `json:"customProducts,omitempty"`
+	ProductOrder           []string                        `json:"productOrder,omitempty"`
+	CatalogSettings        *CatalogSettings                `json:"catalogSettings,omitempty"`
 }
 
 type Engine struct {
@@ -249,6 +270,7 @@ func NewEngine(dataDir string) (*Engine, error) {
 		},
 	}
 	_ = e.load()
+	e.hydrateCatalogFromDataLocked()
 	if e.data.TrustedIssuerKeys == nil {
 		e.data.TrustedIssuerKeys = make(map[string]string)
 	}
@@ -311,25 +333,25 @@ func defaultPlans() map[PlanTier]MembershipPlan {
 		},
 		TierProYear: {
 			ID: TierProYear, Name: "个人专业年卡会员", PriceFen: 32900, DurationDays: 365,
-			GrantPoints: 15000, DiscountBps: 8000, MaxConcurrentTasks: 12, MaxCollabEditors: 16,
-			Features: []string{"立享15,000年度会员积分池", "全平台AI算力享 8.0 折", "16人实时画布协作房间", "优先算力队列与离线30天权益租约"},
+			GrantPoints: 15000, BonusFen: 3000, DiscountBps: 8000, MaxConcurrentTasks: 12, MaxCollabEditors: 16,
+			Features: []string{"立享15,000年度会员积分池", "额外赠送 ¥30 赠金福利", "全平台AI算力享 8.0 折", "16人实时画布协作房间与30天离线租约"},
 		},
 		TierStudioPro: {
 			ID: TierStudioPro, Name: "团队旗舰工作室版", PriceFen: 99900, DurationDays: 365,
-			GrantPoints: 60000, DiscountBps: 7500, MaxConcurrentTasks: 32, MaxCollabEditors: 50,
-			Features: []string{"共享60,000团队算力积分池", "全平台AI算力享 7.5 折", "50人大型漫剧团队画布实时协同", "专属充值对账后台与组长席位管理"},
+			GrantPoints: 60000, BonusFen: 10000, DiscountBps: 7500, MaxConcurrentTasks: 32, MaxCollabEditors: 50,
+			Features: []string{"共享60,000团队算力积分池", "额外赠送 ¥100 团队赠金", "全平台AI算力享 7.5 折", "50人实时协同与统一对账后台"},
 		},
 	}
 }
 
 func defaultProducts() map[string]TopupProduct {
 	return map[string]TopupProduct{
-		"pack_30":     {ID: "pack_30", Name: "300 永久积分加油包", Kind: "points_pack", AmountFen: 3000, Points: 300, BonusPoints: 30, Badge: "加赠10%"},
-		"pack_98":     {ID: "pack_98", Name: "1,000 永久积分加油包", Kind: "points_pack", AmountFen: 9800, Points: 1000, BonusPoints: 180, Badge: "热门"},
-		"pack_298":    {ID: "pack_298", Name: "3,200 永久积分加油包", Kind: "points_pack", AmountFen: 29800, Points: 3200, BonusPoints: 800, Badge: "超值加赠25%"},
-		"sub_pro_m":   {ID: "sub_pro_m", Name: "开通个人专业月卡 (含1000积分)", Kind: "membership", PlanID: string(TierProMonth), AmountFen: 3900, Points: 1000, Badge: "9折算力"},
-		"sub_pro_y":   {ID: "sub_pro_y", Name: "开通个人专业年卡 (含15000积分)", Kind: "membership", PlanID: string(TierProYear), AmountFen: 32900, Points: 15000, Badge: "8折算力"},
-		"sub_studio":  {ID: "sub_studio", Name: "开通团队旗舰版 (含60000积分)", Kind: "membership", PlanID: string(TierStudioPro), AmountFen: 99900, Points: 60000, Badge: "7.5折旗舰"},
+		"pack_30":    {ID: "pack_30", Name: "300 永久积分加油包", Kind: "points_pack", AmountFen: 3000, BonusFen: 300, Points: 300, BonusPoints: 30, Badge: "加赠¥3/30分", Enabled: true},
+		"pack_98":    {ID: "pack_98", Name: "1,000 永久积分加油包", Kind: "points_pack", AmountFen: 9800, BonusFen: 1800, Points: 1000, BonusPoints: 180, Badge: "热门·赠¥18", Enabled: true},
+		"pack_298":   {ID: "pack_298", Name: "3,200 永久积分加油包", Kind: "points_pack", AmountFen: 29800, BonusFen: 8000, Points: 3200, BonusPoints: 800, Badge: "超值·赠¥80", Enabled: true},
+		"sub_pro_m":  {ID: "sub_pro_m", Name: "开通个人专业月卡 (含1000积分)", Kind: "membership", PlanID: string(TierProMonth), AmountFen: 3900, BonusFen: 0, Points: 1000, BonusPoints: 0, Badge: "9折算力", Enabled: true},
+		"sub_pro_y":  {ID: "sub_pro_y", Name: "开通个人专业年卡 (含15000积分)", Kind: "membership", PlanID: string(TierProYear), AmountFen: 32900, BonusFen: 3000, Points: 15000, BonusPoints: 0, Badge: "8折·赠¥30", Enabled: true},
+		"sub_studio": {ID: "sub_studio", Name: "开通团队旗舰版 (含60000积分)", Kind: "membership", PlanID: string(TierStudioPro), AmountFen: 99900, BonusFen: 10000, Points: 60000, BonusPoints: 0, Badge: "7.5折·赠¥100", Enabled: true},
 	}
 }
 
@@ -384,6 +406,8 @@ func (e *Engine) ensureDefaultLocalUser() {
 }
 
 func (e *Engine) Plans() []MembershipPlan {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	out := []MembershipPlan{
 		e.plans[TierFree],
 		e.plans[TierProMonth],
@@ -394,14 +418,15 @@ func (e *Engine) Plans() []MembershipPlan {
 }
 
 func (e *Engine) Products() []TopupProduct {
-	keys := []string{"sub_pro_m", "sub_pro_y", "sub_studio", "pack_30", "pack_98", "pack_298"}
-	out := make([]TopupProduct, 0, len(keys))
-	for _, k := range keys {
-		if p, ok := e.products[k]; ok {
-			out = append(out, p)
-		}
-	}
-	return out
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.orderedProductsLocked(false)
+}
+
+func (e *Engine) AllProductsAdmin() []TopupProduct {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.orderedProductsLocked(true)
 }
 
 func (e *Engine) GetState(userID string) (*UserMembershipState, MembershipPlan, []LedgerEntry, []*RechargeOrder) {
@@ -445,11 +470,18 @@ func (e *Engine) SetBYOKMode(userID string, enabled bool) *UserMembershipState {
 // CreateRechargeOrder creates an immutable server-priced payment order.
 // Clients only pass productId + provider and can never tamper with amountFen or points.
 func (e *Engine) CreateRechargeOrder(userID, productID, provider string) (*RechargeOrder, error) {
+	return e.CreateRechargeOrderForChannel(userID, productID, provider, "")
+}
+
+func (e *Engine) CreateRechargeOrderForChannel(userID, productID, provider, clientChannel string) (*RechargeOrder, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	prod, ok := e.products[productID]
 	if !ok {
 		return nil, fmt.Errorf("无效的充值商品: %s", productID)
+	}
+	if !prod.Enabled {
+		return nil, fmt.Errorf("该充值商品已下架: %s", prod.Name)
 	}
 	if provider == "" {
 		provider = "wechat_native"
@@ -464,7 +496,9 @@ func (e *Engine) CreateRechargeOrder(userID, productID, provider string) (*Recha
 		ProductID:       prod.ID,
 		ProductName:     prod.Name,
 		Provider:        provider,
+		ClientChannel:   strings.TrimSpace(clientChannel),
 		AmountFen:       prod.AmountFen,
+		BonusFen:        prod.BonusFen,
 		GrantMicros:     totalPoints * MicrocreditScale,
 		PlanID:          prod.PlanID,
 		Status:          "pending",
@@ -476,7 +510,7 @@ func (e *Engine) CreateRechargeOrder(userID, productID, provider string) (*Recha
 	return cloneOrder(order), nil
 }
 
-// EnsureUserAccount initializes a newly registered account with welcome experience credits if not yet present.
+// EnsureUserAccount initializes a newly registered account with welcome experience credits & bonus amount if not yet present.
 func (e *Engine) EnsureUserAccount(userID, displayName string) *UserMembershipState {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -489,7 +523,8 @@ func (e *Engine) EnsureUserAccount(userID, displayName string) *UserMembershipSt
 	}
 	now := time.Now()
 	exp := now.Add(30 * 24 * time.Hour)
-	welcomeMicros := 100 * MicrocreditScale
+	welcomePts, welcomeBonusFen := e.welcomeBenefitsLocked()
+	welcomeMicros := welcomePts * MicrocreditScale
 	if displayName == "" {
 		displayName = userID
 	}
@@ -498,8 +533,12 @@ func (e *Engine) EnsureUserAccount(userID, displayName string) *UserMembershipSt
 		DisplayName:        displayName,
 		CurrentTier:        TierFree,
 		SubAvailableMicros: welcomeMicros,
+		GiftBalanceFen:     welcomeBonusFen,
 		Version:            1,
-		Lots: []*CreditLot{
+		UpdatedAt:          now,
+	}
+	if welcomeMicros > 0 {
+		u.Lots = []*CreditLot{
 			{
 				ID:              newID("lot"),
 				Bucket:          BucketSubscription,
@@ -509,11 +548,14 @@ func (e *Engine) EnsureUserAccount(userID, displayName string) *UserMembershipSt
 				SourceNote:      "账号注册赠送体验积分",
 				CreatedAt:       now,
 			},
-		},
-		UpdatedAt: now,
+		}
 	}
 	e.data.Users[userID] = u
-	e.appendLedgerLocked(u, "grant_sub", welcomeMicros, "register", "welcome", "注册账号赠送 100 体验积分")
+	note := fmt.Sprintf("注册账号赠送 %d 体验积分", welcomePts)
+	if welcomeBonusFen > 0 {
+		note += fmt.Sprintf(" + 赠金 ¥%.2f", float64(welcomeBonusFen)/100.0)
+	}
+	e.appendLedgerFullLocked(u, "grant_sub", welcomeMicros, welcomeBonusFen, "system", "register", "welcome", note)
 	_ = e.saveLocked()
 	return cloneUser(u)
 }
@@ -631,9 +673,15 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 			SourceNote:      order.ProductName,
 			CreatedAt:       now,
 		})
+		if order.BonusFen > 0 {
+			u.GiftBalanceFen += order.BonusFen
+		}
 		e.recomputeBalancesLocked(u)
-		e.appendLedgerLocked(u, "grant_sub", order.GrantMicros, "membership_purchase", order.MerchantOrderNo,
-			fmt.Sprintf("开通/续费【%s】到账 %d 会员积分", plan.Name, order.GrantMicros/MicrocreditScale))
+		note := fmt.Sprintf("开通/续费【%s】到账 %d 会员积分", plan.Name, order.GrantMicros/MicrocreditScale)
+		if order.BonusFen > 0 {
+			note += fmt.Sprintf(" + 赠金 ¥%.2f", float64(order.BonusFen)/100.0)
+		}
+		e.appendLedgerFullLocked(u, "grant_sub", order.GrantMicros, order.BonusFen, order.ClientChannel, "membership_purchase", order.MerchantOrderNo, note)
 	} else {
 		u.Lots = append(u.Lots, &CreditLot{
 			ID:              newID("lot"),
@@ -644,9 +692,15 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 			SourceNote:      order.ProductName,
 			CreatedAt:       now,
 		})
+		if order.BonusFen > 0 {
+			u.GiftBalanceFen += order.BonusFen
+		}
 		e.recomputeBalancesLocked(u)
-		e.appendLedgerLocked(u, "topup", order.GrantMicros, "points_recharge", order.MerchantOrderNo,
-			fmt.Sprintf("充值【%s】到账 %d 永久积分", order.ProductName, order.GrantMicros/MicrocreditScale))
+		note := fmt.Sprintf("充值【%s】到账 %d 永久积分", order.ProductName, order.GrantMicros/MicrocreditScale)
+		if order.BonusFen > 0 {
+			note += fmt.Sprintf(" + 赠金 ¥%.2f", float64(order.BonusFen)/100.0)
+		}
+		e.appendLedgerFullLocked(u, "topup", order.GrantMicros, order.BonusFen, order.ClientChannel, "points_recharge", order.MerchantOrderNo, note)
 	}
 
 	u.Version++
@@ -1201,14 +1255,21 @@ func (e *Engine) getOrCreateUserLocked(userID string) *UserMembershipState {
 }
 
 func (e *Engine) appendLedgerLocked(u *UserMembershipState, entryType string, delta int64, scene, ref, note string) {
+	e.appendLedgerFullLocked(u, entryType, delta, 0, "", scene, ref, note)
+}
+
+func (e *Engine) appendLedgerFullLocked(u *UserMembershipState, entryType string, deltaMicros, deltaBonusFen int64, clientChannel, scene, ref, note string) {
 	e.data.Ledgers = append(e.data.Ledgers, LedgerEntry{
 		ID:              newID("led"),
 		UserID:          u.UserID,
 		Type:            entryType,
-		DeltaMicros:     delta,
+		DeltaMicros:     deltaMicros,
+		DeltaBonusFen:   deltaBonusFen,
 		SubAfterMicros:  u.SubAvailableMicros,
 		TopupAfterMicro: u.TopupAvailableMicros,
 		ReservedAfter:   u.ReservedMicros,
+		BonusFenAfter:   u.GiftBalanceFen,
+		ClientChannel:   strings.TrimSpace(clientChannel),
 		Scene:           scene,
 		ReferenceID:     ref,
 		Note:            note,
