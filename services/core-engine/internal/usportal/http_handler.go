@@ -30,12 +30,16 @@ import (
 type Service struct {
 	cfg               Config
 	store             Store
+	oauthCfg          *oauthConfigStore
 	httpClient        *http.Client
 	now               func() time.Time
 	fallbackKey       []byte // used only when cfg.Auth is nil (e.g. standalone tests)
 	fallbackTTL       time.Duration
 	bridgeMu          sync.RWMutex
 	coreSessionBridge func(phone, username, displayName string) (coreToken string, userID string, friendCode string, err error)
+	oauthFlowMu       sync.Mutex
+	googleStates      map[string]*googleOAuthState
+	oauthTickets      map[string]*oauthExchangeTicket
 }
 
 // NewService initializes the usportal module. In production main.go it takes references
@@ -65,15 +69,22 @@ func NewService(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init usportal store: %w", err)
 	}
+	oauthStore, err := newOAuthConfigStore(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("init usportal oauth store: %w", err)
+	}
 
 	fk := sha256.Sum256([]byte("huahua-usportal-fallback-" + randHex(16)))
 	return &Service{
-		cfg:         cfg,
-		store:       store,
-		httpClient:  httpClient,
-		now:         nowFn,
-		fallbackKey: fk[:],
-		fallbackTTL: 7 * 24 * time.Hour,
+		cfg:          cfg,
+		store:        store,
+		oauthCfg:     oauthStore,
+		httpClient:   httpClient,
+		now:          nowFn,
+		fallbackKey:  fk[:],
+		fallbackTTL:  7 * 24 * time.Hour,
+		googleStates: make(map[string]*googleOAuthState),
+		oauthTickets: make(map[string]*oauthExchangeTicket),
 	}, nil
 }
 
@@ -193,6 +204,12 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/portal/auth/wechat/mock-scan", s.handleWeChatMockScan)
 	mux.HandleFunc("/api/v1/portal/auth/wechat/bind-phone", s.handleWeChatBindPhone)
 
+	// Google Email One-Click OAuth 2.0 + Google One-Tap + Safe Code Exchange
+	mux.HandleFunc("/api/v1/portal/auth/google/start", s.handleGoogleStart)
+	mux.HandleFunc("/api/v1/portal/auth/google/callback", s.handleGoogleCallback)
+	mux.HandleFunc("/api/v1/portal/auth/google/onetap", s.handleGoogleOneTap)
+	mux.HandleFunc("/api/v1/portal/auth/oauth/exchange", s.handleOAuthExchange)
+
 	// Dual-End (Web + Desktop App) Unified Checkout
 	mux.HandleFunc("/api/v1/portal/pay/catalog", s.handlePayCatalog)
 	mux.HandleFunc("/api/v1/portal/pay/create", s.handlePayCreate)
@@ -206,6 +223,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	// Admin Portal APIs (strict admin JWT required)
 	mux.HandleFunc("/api/v1/portal/admin/overview", s.handleAdminOverview)
 	mux.HandleFunc("/api/v1/portal/admin/site-config", s.handleAdminSiteConfig)
+	mux.HandleFunc("/api/v1/portal/admin/oauth-config", s.handleAdminOAuthConfig)
 
 	// Built-in Modular Storefront & Admin Skeleton Pages
 	mux.HandleFunc("/portal", s.handlePortalStorefrontPage)
@@ -824,6 +842,17 @@ func (s *Service) handleMe(w http.ResponseWriter, r *http.Request) {
 	} else {
 		resp["wechatBinding"] = map[string]any{"bound": false}
 	}
+	if gb, found, _ := s.store.GetOAuthBindingByUserID(r.Context(), OAuthProviderGoogle, u.ID); found && gb != nil {
+		resp["googleBinding"] = map[string]any{
+			"bound":     true,
+			"email":     firstNonEmpty(u.GoogleEmail, gb.UnionID, u.Email),
+			"nickname":  gb.Nickname,
+			"avatarUrl": gb.AvatarURL,
+			"boundAt":   gb.BoundAt,
+		}
+	} else {
+		resp["googleBinding"] = map[string]any{"bound": false}
+	}
 	if s.cfg.Membership != nil {
 		resp["wallet"] = s.buildWalletSummary(u.ID)
 	}
@@ -838,12 +867,13 @@ func (s *Service) handleWeChatQR(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ClientChannel string `json:"clientChannel"`
 		MachineID     string `json:"machineId"`
+		ReturnTo      string `json:"returnTo"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	if req.MachineID == "" {
 		req.MachineID = strings.TrimSpace(r.Header.Get(licensing.HeaderMachineID))
 	}
-	res, err := s.CreateWeChatQRSession(r.Context(), s.resolvePublicOrigin(r), req.ClientChannel, req.MachineID)
+	res, err := s.CreateWeChatQRSessionWithReturn(r.Context(), s.resolvePublicOrigin(r), req.ClientChannel, req.MachineID, req.ReturnTo)
 	if err != nil {
 		writeAnyErr(w, err)
 		return
@@ -878,10 +908,19 @@ func (s *Service) handleWeChatCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	// Support both API JSON callers and browser redirects from WeChat Open Platform
 	if strings.Contains(r.Header.Get("Accept"), "text/html") && r.URL.Query().Get("format") != "json" {
+		returnTo := "/portal"
+		if sess, ok, _ := s.store.GetWeChatSession(r.Context(), res.State); ok && sess != nil {
+			returnTo = sanitizeRelativeReturnPath(sess.ReturnTo, "/portal")
+		}
+		redirectURL := returnTo + "?wechat_state=" + url.QueryEscape(res.State)
+		redirectJSON, _ := json.Marshal(redirectURL)
+		originJSON, _ := json.Marshal(s.resolvePublicOrigin(r))
+		stateJSON, _ := json.Marshal(res.State)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
-		_, _ = fmt.Fprintf(w, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>微信授权成功</title></head><body style="font-family:sans-serif;background:#0f172a;color:#e2e8f0;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center;padding:32px;background:#1e293b;border-radius:16px"><h2>微信授权已确认</h2><p>当前状态：%s</p><p>正在返回花花工具箱门户...</p><script>setTimeout(function(){window.location.href='/portal?wechat_state=%s';},800);</script></div></body></html>`,
-			html.EscapeString(res.Status), url.QueryEscape(res.State))
+		_, _ = fmt.Fprintf(w, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>微信授权成功</title></head><body style="font-family:sans-serif;background:#0f172a;color:#e2e8f0;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div style="text-align:center;padding:32px;background:#1e293b;border-radius:16px"><h2>微信授权已确认</h2><p>当前状态：%s</p><p>正在返回花花工具箱...</p><script>(function(){var target=%s,origin=%s,st=%s;try{if(window.opener&&!window.opener.closed&&origin){window.opener.postMessage({type:'huahua:wechat:state',state:st},origin);setTimeout(function(){window.close();},350);return;}}catch(e){}setTimeout(function(){window.location.href=target;},600);})();</script></div></body></html>`,
+			html.EscapeString(res.Status), string(redirectJSON), string(originJSON), string(stateJSON))
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -1290,13 +1329,25 @@ func (s *Service) handlePublicSiteInfo(w http.ResponseWriter, r *http.Request) {
 		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
 		return
 	}
+	origin := s.resolvePublicOrigin(r)
 	cfg, _ := s.store.GetSiteConfig(r.Context())
+	wx := s.effectiveWeChatConfig(origin)
+	gg := s.effectiveGoogleConfig(origin)
+	googleClientID := ""
+	if gg.Enabled && gg.Configured {
+		googleClientID = gg.ClientID
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                 true,
 		"siteConfig":         cfg,
 		"mode":               s.cfg.Mode,
-		"wechatOfficialMode": strings.TrimSpace(s.cfg.WeChatAppID) != "",
-		"wechatDevMock":      s.cfg.WeChatDevMock,
+		"wechatEnabled":      wx.Enabled && wx.Configured,
+		"wechatOfficialMode": wx.Enabled && wx.AppID != "",
+		"wechatDevMock":      wx.DevMock,
+		"wechatRedirectUri":  wx.EffectiveRedirectURI,
+		"googleEnabled":      gg.Enabled && gg.Configured,
+		"googleClientId":     googleClientID,
+		"googleRedirectUri":  gg.EffectiveRedirectURI,
 		"smsProvider":        s.cfg.SMSProvider,
 		"smsDevEcho":         s.cfg.SMSDevEcho,
 		"smsDevMode":         s.shouldEchoSMSDevCode(),
@@ -1336,6 +1387,10 @@ func (s *Service) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		licenseCount = len(lics)
 	}
 
+	origin := s.resolvePublicOrigin(r)
+	wx := s.effectiveWeChatConfig(origin)
+	gg := s.effectiveGoogleConfig(origin)
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"operator":   adminUser.PublicView(false),
@@ -1345,10 +1400,15 @@ func (s *Service) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 			"smsProvider":       s.cfg.SMSProvider,
 			"smsWebhookSet":     strings.TrimSpace(s.cfg.SMSWebhookURL) != "",
 			"smsDevEcho":        s.cfg.SMSDevEcho,
-			"wechatAppIdSet":    strings.TrimSpace(s.cfg.WeChatAppID) != "",
-			"wechatSecretSet":   strings.TrimSpace(s.cfg.WeChatAppSecret) != "",
-			"wechatRedirectUri": s.cfg.WeChatRedirectURI,
-			"wechatDevMock":     s.cfg.WeChatDevMock,
+			"wechatEnabled":     wx.Enabled && wx.Configured,
+			"wechatAppIdSet":    wx.AppID != "",
+			"wechatSecretSet":   wx.AppSecret != "",
+			"wechatRedirectUri": wx.EffectiveRedirectURI,
+			"wechatDevMock":     wx.DevMock,
+			"googleEnabled":     gg.Enabled && gg.Configured,
+			"googleClientIdSet": gg.ClientID != "",
+			"googleSecretSet":   gg.ClientSecret != "",
+			"googleRedirectUri": gg.EffectiveRedirectURI,
 		},
 		"paymentProviders": payProviders,
 		"licensingSummary": map[string]any{

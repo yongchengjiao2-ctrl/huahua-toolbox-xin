@@ -45,6 +45,7 @@ services:
       HUAHUA_ADDR: "0.0.0.0:8080"
       HUAHUA_DATA_DIR: "/data"
       HUAHUA_WEB_DIR: "/app/ui"
+      HUAHUA_WEBSITE_DIR: "/app/website"
       HUAHUA_PLUGINS_DIR: "/app/plugins/yingce-core"
       HUAHUA_PUBLIC_URL: "${HUAHUA_PUBLIC_URL:-https://${HUAHUA_DOMAIN:-localhost}}"
       # 数据库配置（默认指向同栈 PostgreSQL 16；离线标准库构建下自动兼容本地事务 WAL 引擎）
@@ -61,11 +62,15 @@ services:
       HUAHUA_S2S_APP_ID: "${HUAHUA_S2S_APP_ID:-huahua-us-server}"
       HUAHUA_S2S_APP_SECRET: "${HUAHUA_S2S_APP_SECRET:-}"
       HUAHUA_DEFAULT_MACHINE_FREE_USES: "${HUAHUA_DEFAULT_MACHINE_FREE_USES:-3}"
-      # 微信开放平台扫码登录（强制绑手机）
+      # 微信开放平台扫码登录（强制绑手机；也可在 /portal/admin 热配置）
       HUAHUA_WECHAT_OPEN_APP_ID: "${HUAHUA_WECHAT_OPEN_APP_ID:-}"
       HUAHUA_WECHAT_OPEN_APP_SECRET: "${HUAHUA_WECHAT_OPEN_APP_SECRET:-}"
       HUAHUA_WECHAT_OPEN_REDIRECT_URI: "${HUAHUA_WECHAT_OPEN_REDIRECT_URI:-}"
       HUAHUA_WECHAT_DEV_MOCK: "${HUAHUA_WECHAT_DEV_MOCK:-false}"
+      # Google 邮箱一键登录（Google OAuth 2.0 + One-Tap；也可在 /portal/admin 热配置）
+      HUAHUA_GOOGLE_CLIENT_ID: "${HUAHUA_GOOGLE_CLIENT_ID:-}"
+      HUAHUA_GOOGLE_CLIENT_SECRET: "${HUAHUA_GOOGLE_CLIENT_SECRET:-}"
+      HUAHUA_GOOGLE_REDIRECT_URI: "${HUAHUA_GOOGLE_REDIRECT_URI:-}"
       # 短信验证码网关配置（生产务必关闭 HUAHUA_SMS_DEV_ECHO）
       HUAHUA_SMS_PROVIDER: "${HUAHUA_SMS_PROVIDER:-local}"
       HUAHUA_SMS_WEBHOOK_URL: "${HUAHUA_SMS_WEBHOOK_URL:-}"

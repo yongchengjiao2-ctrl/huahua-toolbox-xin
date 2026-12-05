@@ -813,6 +813,33 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius
 .api-box summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--muted); user-select: none; }
 .api-box .api-inner { margin-top: 10px; }
 
+/* ───── 快捷第三方登录（Google 邮箱一键登录 + 微信扫码） ───── */
+.oauth-quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 14px; }
+.oauth-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 42px; padding: 8px 12px; border-radius: 12px; font-size: 13px; font-weight: 700;
+  border: 1px solid var(--line); background: var(--surface2); color: var(--ink);
+  transition: transform .18s var(--spring), border-color .18s, box-shadow .18s, background .18s;
+  position: relative;
+}
+.oauth-btn:hover { transform: translateY(-1px); border-color: var(--accent); box-shadow: 0 8px 20px -12px rgba(var(--shadow), .45); }
+.oauth-btn svg { width: 18px; height: 18px; flex-shrink: 0; }
+.oauth-btn-google { background: var(--surface); }
+.oauth-btn-wechat { border-color: color-mix(in srgb, #07C160 36%, var(--line)); background: color-mix(in srgb, #07C160 9%, var(--surface)); color: #06964B; }
+[data-mode="night"] .oauth-btn-wechat { color: #4ADE80; background: color-mix(in srgb, #07C160 14%, var(--surface)); }
+.oauth-badge {
+  font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+  background: var(--bg2); color: var(--muted); border: 1px solid var(--line); white-space: nowrap;
+}
+.oauth-badge.on { background: color-mix(in srgb, var(--free) 16%, transparent); color: var(--free); border-color: color-mix(in srgb, var(--free) 35%, transparent); }
+.oauth-divider {
+  display: flex; align-items: center; gap: 10px; margin: 12px 0 14px;
+  font-size: 11.5px; color: var(--muted);
+}
+.oauth-divider::before, .oauth-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.google-onetap-slot { display: flex; justify-content: center; margin-bottom: 10px; min-height: 0; }
+@media (max-width: 480px) { .oauth-quick-grid { grid-template-columns: 1fr; } }
+
 /* ───── 付费与上架策略配置面板（前后端双向自由选择） ───── */
 .pm-head { padding: 20px 26px 14px; border-bottom: 1px solid var(--line); background: var(--surface2); position: relative; }
 .pm-head h3 { font-size: 20px; padding-right: 40px; display: flex; align-items: center; gap: 8px; }

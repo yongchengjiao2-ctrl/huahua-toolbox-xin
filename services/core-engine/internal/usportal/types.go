@@ -43,6 +43,12 @@ const (
 	ErrCodeOrderNotFound           = "ORDER_NOT_FOUND"
 	ErrCodeOrderForbidden          = "ORDER_FORBIDDEN"
 	ErrCodePaymentUnavailable      = "PAYMENT_UNAVAILABLE"
+	ErrCodeGoogleOAuthDisabled     = "GOOGLE_OAUTH_DISABLED"
+	ErrCodeGoogleOAuthFailed       = "GOOGLE_OAUTH_FAILED"
+	ErrCodeGoogleStateInvalid      = "GOOGLE_STATE_INVALID"
+	ErrCodeGoogleAlreadyBound      = "GOOGLE_ALREADY_BOUND_OTHER_USER"
+	ErrCodeOAuthCodeInvalid        = "OAUTH_EXCHANGE_CODE_INVALID"
+	ErrCodeEmailInvalid            = "EMAIL_INVALID"
 )
 
 // SMS scenes / purposes.
@@ -66,6 +72,7 @@ const (
 // OAuth providers.
 const (
 	OAuthProviderWeChatOpen = "wechat_open"
+	OAuthProviderGoogle     = "google_oauth"
 )
 
 // Client channels for dual-end checkout.
@@ -138,6 +145,15 @@ type Config struct {
 	WeChatAPIBase     string // defaults to https://api.weixin.qq.com
 	WeChatDevMock     bool
 
+	// Google OAuth 2.0 / One-Tap Email Login configuration
+	GoogleClientID     string
+	GoogleClientSecret string
+	GoogleRedirectURI  string
+	GoogleAuthURL      string // defaults to https://accounts.google.com/o/oauth2/v2/auth
+	GoogleTokenURL     string // defaults to https://oauth2.googleapis.com/token
+	GoogleUserInfoURL  string // defaults to https://openidconnect.googleapis.com/v1/userinfo
+	GoogleTokenInfoURL string // defaults to https://oauth2.googleapis.com/tokeninfo
+
 	// Core engine integrations (optional in isolated tests, wired in production main.go)
 	Auth       *auth.Service
 	Membership *membership.Engine
@@ -175,11 +191,18 @@ func ConfigFromEnv(dataDir, mode, publicURL string) Config {
 		TwilioFrom:        strings.TrimSpace(os.Getenv("HUAHUA_TWILIO_FROM")),
 		SMSDevEcho:        parseEnvBool("HUAHUA_SMS_DEV_ECHO"),
 		SMSDisableDevEcho: parseEnvBool("HUAHUA_SMS_DISABLE_DEV_ECHO"),
-		WeChatAppID:       strings.TrimSpace(os.Getenv("HUAHUA_WECHAT_OPEN_APP_ID")),
-		WeChatAppSecret:   strings.TrimSpace(os.Getenv("HUAHUA_WECHAT_OPEN_APP_SECRET")),
-		WeChatRedirectURI: strings.TrimSpace(os.Getenv("HUAHUA_WECHAT_OPEN_REDIRECT_URI")),
-		WeChatAPIBase:     strings.TrimRight(strings.TrimSpace(os.Getenv("HUAHUA_WECHAT_API_BASE")), "/"),
-		WeChatDevMock:     parseEnvBool("HUAHUA_WECHAT_DEV_MOCK"),
+		WeChatAppID:        strings.TrimSpace(os.Getenv("HUAHUA_WECHAT_OPEN_APP_ID")),
+		WeChatAppSecret:    strings.TrimSpace(os.Getenv("HUAHUA_WECHAT_OPEN_APP_SECRET")),
+		WeChatRedirectURI:  strings.TrimSpace(os.Getenv("HUAHUA_WECHAT_OPEN_REDIRECT_URI")),
+		WeChatAPIBase:      strings.TrimRight(strings.TrimSpace(os.Getenv("HUAHUA_WECHAT_API_BASE")), "/"),
+		WeChatDevMock:      parseEnvBool("HUAHUA_WECHAT_DEV_MOCK"),
+		GoogleClientID:     strings.TrimSpace(os.Getenv("HUAHUA_GOOGLE_CLIENT_ID")),
+		GoogleClientSecret: strings.TrimSpace(os.Getenv("HUAHUA_GOOGLE_CLIENT_SECRET")),
+		GoogleRedirectURI:  strings.TrimSpace(os.Getenv("HUAHUA_GOOGLE_REDIRECT_URI")),
+		GoogleAuthURL:      strings.TrimSpace(os.Getenv("HUAHUA_GOOGLE_AUTH_URL")),
+		GoogleTokenURL:     strings.TrimSpace(os.Getenv("HUAHUA_GOOGLE_TOKEN_URL")),
+		GoogleUserInfoURL:  strings.TrimSpace(os.Getenv("HUAHUA_GOOGLE_USERINFO_URL")),
+		GoogleTokenInfoURL: strings.TrimSpace(os.Getenv("HUAHUA_GOOGLE_TOKENINFO_URL")),
 	}
 }
 
@@ -195,6 +218,8 @@ type PortalUser struct {
 	DisplayName        string     `json:"displayName"`
 	Phone              string     `json:"phone,omitempty"`
 	PhoneVerified      bool       `json:"phoneVerified"`
+	Email              string     `json:"email,omitempty"`
+	EmailVerified      bool       `json:"emailVerified,omitempty"`
 	AvatarURL          string     `json:"avatarUrl,omitempty"`
 	FriendCode         string     `json:"friendCode,omitempty"`
 	PasswordHash       string     `json:"passwordHash,omitempty"`
@@ -202,9 +227,11 @@ type PortalUser struct {
 	PasswordIterations int        `json:"passwordIterations,omitempty"`
 	Role               string     `json:"role"`   // "member" | "admin"
 	Status             string     `json:"status"` // "active" | "disabled" | "revoked"
-	RegisteredVia      string     `json:"registeredVia"` // "free_register" | "wechat_bind_phone" | "legacy_sync"
+	RegisteredVia      string     `json:"registeredVia"` // "free_register" | "wechat_bind_phone" | "google_oauth" | "legacy_sync"
 	WeChatBound        bool       `json:"wechatBound"`
 	WeChatNickname     string     `json:"wechatNickname,omitempty"`
+	GoogleBound        bool       `json:"googleBound,omitempty"`
+	GoogleEmail        string     `json:"googleEmail,omitempty"`
 	LastMachineID      string     `json:"lastMachineId,omitempty"`
 	LastLoginIP        string     `json:"lastLoginIp,omitempty"`
 	LastLoginAt        *time.Time `json:"lastLoginAt,omitempty"`
@@ -220,6 +247,8 @@ type PortalUserPublic struct {
 	Phone          string     `json:"phone,omitempty"`
 	PhoneMasked    string     `json:"phoneMasked,omitempty"`
 	PhoneVerified  bool       `json:"phoneVerified"`
+	Email          string     `json:"email,omitempty"`
+	EmailVerified  bool       `json:"emailVerified,omitempty"`
 	AvatarURL      string     `json:"avatarUrl,omitempty"`
 	FriendCode     string     `json:"friendCode,omitempty"`
 	Role           string     `json:"role"`
@@ -227,6 +256,8 @@ type PortalUserPublic struct {
 	RegisteredVia  string     `json:"registeredVia"`
 	WeChatBound    bool       `json:"wechatBound"`
 	WeChatNickname string     `json:"wechatNickname,omitempty"`
+	GoogleBound    bool       `json:"googleBound,omitempty"`
+	GoogleEmail    string     `json:"googleEmail,omitempty"`
 	LastMachineID  string     `json:"lastMachineId,omitempty"`
 	LastLoginAt    *time.Time `json:"lastLoginAt,omitempty"`
 	CreatedAt      time.Time  `json:"createdAt"`
@@ -243,6 +274,8 @@ func (u *PortalUser) PublicView(includeFullPhone bool) PortalUserPublic {
 		DisplayName:    u.DisplayName,
 		PhoneMasked:    MaskPhone(u.Phone),
 		PhoneVerified:  u.PhoneVerified,
+		Email:          u.Email,
+		EmailVerified:  u.EmailVerified,
 		AvatarURL:      u.AvatarURL,
 		FriendCode:     u.FriendCode,
 		Role:           u.Role,
@@ -250,6 +283,8 @@ func (u *PortalUser) PublicView(includeFullPhone bool) PortalUserPublic {
 		RegisteredVia:  u.RegisteredVia,
 		WeChatBound:    u.WeChatBound,
 		WeChatNickname: u.WeChatNickname,
+		GoogleBound:    u.GoogleBound,
+		GoogleEmail:    u.GoogleEmail,
 		LastMachineID:  u.LastMachineID,
 		LastLoginAt:    u.LastLoginAt,
 		CreatedAt:      u.CreatedAt,
@@ -308,6 +343,7 @@ type WeChatQRSession struct {
 	AccessToken        string     `json:"accessToken,omitempty"`
 	ClientChannel      string     `json:"clientChannel,omitempty"`
 	MachineID          string     `json:"machineId,omitempty"`
+	ReturnTo           string     `json:"returnTo,omitempty"`
 	ExpiresAt          time.Time  `json:"expiresAt"`
 	CreatedAt          time.Time  `json:"createdAt"`
 	UpdatedAt          time.Time  `json:"updatedAt"`

@@ -22,7 +22,9 @@ RUN rm -rf /web/ui/m12_boot_cat.js /web/ui/m12_studio_ui.css /web/ui/splash-prev
     test -f /web/website/index.html && \
     test -f /web/website/app.js && \
     test -f /web/website/data.js && \
+    test -f /web/website/sandbox.js && \
     test -f /web/website/styles.css && \
+    test -f /web/website/assets/brand/huahua-logo-128.png && \
     test -f /web/config/source-links.json && \
     test -f /web/plugins/yingce-core/openai-images/manifest.json && \
     test -f /web/plugins/yingce-core/a6api-seedance-video/manifest.json && \

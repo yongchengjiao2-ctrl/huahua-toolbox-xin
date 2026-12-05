@@ -41,12 +41,16 @@ type Store interface {
 	GetUserByID(ctx context.Context, id string) (*PortalUser, bool, error)
 	GetUserByUsername(ctx context.Context, username string) (*PortalUser, bool, error)
 	GetUserByPhone(ctx context.Context, phone string) (*PortalUser, bool, error)
+	GetUserByEmail(ctx context.Context, email string) (*PortalUser, bool, error)
 	ListUsers(ctx context.Context, offset, limit int) ([]*PortalUser, int, error)
 
-	// OAuth / WeChat Bindings
+	// OAuth / WeChat / Google Bindings
 	BindWeChatAccount(ctx context.Context, binding *OAuthBinding) error
 	GetWeChatBindingByIdentity(ctx context.Context, openID, unionID string) (*OAuthBinding, bool, error)
 	GetWeChatBindingByUserID(ctx context.Context, userID string) (*OAuthBinding, bool, error)
+	BindOAuthAccount(ctx context.Context, binding *OAuthBinding) error
+	GetOAuthBindingByIdentity(ctx context.Context, provider, openID, unionID string) (*OAuthBinding, bool, error)
+	GetOAuthBindingByUserID(ctx context.Context, provider, userID string) (*OAuthBinding, bool, error)
 	ListOAuthBindings(ctx context.Context) ([]*OAuthBinding, error)
 
 	// SMS Verification & Rate Limiting
@@ -195,9 +199,11 @@ type LocalTransactionalStore struct {
 	// In-memory unique indexes synced with snap
 	idxByUsername   map[string]string // lower(username) -> userID
 	idxByPhone      map[string]string // normalized phone -> userID
+	idxByEmail      map[string]string // lower(email) -> userID
 	idxByOpenID     map[string]string // provider:openId -> bindingID
 	idxByUnionID    map[string]string // provider:unionId -> bindingID
-	idxByUserWeChat map[string]string // userID -> bindingID
+	idxByUserWeChat map[string]string // userID -> wechat bindingID
+	idxByUserOAuth  map[string]string // provider:userID -> bindingID
 	idxByBindToken  map[string]string // bindToken -> session.State
 }
 
@@ -283,14 +289,24 @@ func (s *LocalTransactionalStore) CreateUser(_ context.Context, u *PortalUser) e
 			return newPortalError(http.StatusConflict, ErrCodePhoneDuplicate, "该手机号已注册，请直接登录或使用微信快捷登录", nil)
 		}
 	}
+	normEmail := strings.ToLower(strings.TrimSpace(u.Email))
+	if normEmail != "" {
+		if existingID, exists := s.idxByEmail[normEmail]; exists && existingID != u.ID {
+			return newPortalError(http.StatusConflict, ErrCodeEmailInvalid, "该邮箱已关联其他账号", nil)
+		}
+	}
 
 	cp := clonePortalUser(u)
 	cp.Username = normUser
 	cp.Phone = normPhone
+	cp.Email = normEmail
 	s.snap.Users[cp.ID] = cp
 	s.idxByUsername[normUser] = cp.ID
 	if normPhone != "" {
 		s.idxByPhone[normPhone] = cp.ID
+	}
+	if normEmail != "" {
+		s.idxByEmail[normEmail] = cp.ID
 	}
 	return s.commitLocked("CREATE_USER", cp.ID)
 }
@@ -316,20 +332,33 @@ func (s *LocalTransactionalStore) UpdateUser(_ context.Context, u *PortalUser) e
 			return newPortalError(http.StatusConflict, ErrCodePhoneDuplicate, "该手机号已被其他账号占用", nil)
 		}
 	}
+	normEmail := strings.ToLower(strings.TrimSpace(u.Email))
+	if normEmail != "" {
+		if existingID, exists := s.idxByEmail[normEmail]; exists && existingID != u.ID {
+			return newPortalError(http.StatusConflict, ErrCodeEmailInvalid, "该邮箱已被其他账号占用", nil)
+		}
+	}
 	if old.Username != "" && old.Username != normUser {
 		delete(s.idxByUsername, strings.ToLower(old.Username))
 	}
 	if old.Phone != "" && old.Phone != normPhone {
 		delete(s.idxByPhone, old.Phone)
 	}
+	if old.Email != "" && strings.ToLower(old.Email) != normEmail {
+		delete(s.idxByEmail, strings.ToLower(old.Email))
+	}
 
 	cp := clonePortalUser(u)
 	cp.Username = normUser
 	cp.Phone = normPhone
+	cp.Email = normEmail
 	s.snap.Users[cp.ID] = cp
 	s.idxByUsername[normUser] = cp.ID
 	if normPhone != "" {
 		s.idxByPhone[normPhone] = cp.ID
+	}
+	if normEmail != "" {
+		s.idxByEmail[normEmail] = cp.ID
 	}
 	return s.commitLocked("UPDATE_USER", cp.ID)
 }
@@ -372,6 +401,20 @@ func (s *LocalTransactionalStore) GetUserByPhone(_ context.Context, phone string
 	return clonePortalUser(u), true, nil
 }
 
+func (s *LocalTransactionalStore) GetUserByEmail(_ context.Context, email string) (*PortalUser, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	id, ok := s.idxByEmail[strings.ToLower(strings.TrimSpace(email))]
+	if !ok {
+		return nil, false, nil
+	}
+	u := s.snap.Users[id]
+	if u == nil {
+		return nil, false, nil
+	}
+	return clonePortalUser(u), true, nil
+}
+
 func (s *LocalTransactionalStore) ListUsers(_ context.Context, offset, limit int) ([]*PortalUser, int, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -398,60 +441,97 @@ func (s *LocalTransactionalStore) ListUsers(_ context.Context, offset, limit int
 func (s *LocalTransactionalStore) BindWeChatAccount(_ context.Context, binding *OAuthBinding) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.bindWeChatLocked(binding); err != nil {
+	if err := s.bindOAuthLocked(binding); err != nil {
 		return err
 	}
 	return s.commitLocked("BIND_WECHAT", binding.ID)
 }
 
-func (s *LocalTransactionalStore) bindWeChatLocked(binding *OAuthBinding) error {
-	if binding == nil || strings.TrimSpace(binding.UserID) == "" || strings.TrimSpace(binding.OpenID) == "" {
-		return newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "微信绑定参数不完整", nil)
+func (s *LocalTransactionalStore) BindOAuthAccount(_ context.Context, binding *OAuthBinding) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.bindOAuthLocked(binding); err != nil {
+		return err
 	}
-	provider := binding.Provider
+	op := "BIND_OAUTH"
+	if binding != nil && binding.Provider == OAuthProviderGoogle {
+		op = "BIND_GOOGLE"
+	}
+	return s.commitLocked(op, binding.ID)
+}
+
+func (s *LocalTransactionalStore) bindWeChatLocked(binding *OAuthBinding) error {
+	return s.bindOAuthLocked(binding)
+}
+
+func (s *LocalTransactionalStore) bindOAuthLocked(binding *OAuthBinding) error {
+	if binding == nil || strings.TrimSpace(binding.UserID) == "" || strings.TrimSpace(binding.OpenID) == "" {
+		return newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "第三方绑定参数不完整", nil)
+	}
+	provider := strings.TrimSpace(binding.Provider)
 	if provider == "" {
 		provider = OAuthProviderWeChatOpen
 	}
-	openKey := provider + ":" + strings.TrimSpace(binding.OpenID)
+	openID := strings.TrimSpace(binding.OpenID)
+	unionID := strings.TrimSpace(binding.UnionID)
+	openKey := provider + ":" + openID
 	unionKey := ""
-	if strings.TrimSpace(binding.UnionID) != "" {
-		unionKey = provider + ":" + strings.TrimSpace(binding.UnionID)
+	if unionID != "" {
+		unionKey = provider + ":" + unionID
+	}
+	userProvKey := provider + ":" + binding.UserID
+
+	alreadyBoundCode := ErrCodeWeChatAlreadyBound
+	alreadyBoundMsg := "该微信号已绑定其他账号，请先解绑后再试"
+	userBoundCode := ErrCodePhoneAlreadyBoundWeChat
+	userBoundMsg := "该手机号对应的账号已绑定其他微信号，禁止重复或盗绑"
+	if provider == OAuthProviderGoogle {
+		alreadyBoundCode = ErrCodeGoogleAlreadyBound
+		alreadyBoundMsg = "该 Google 账号已绑定其他花花账号"
+		userBoundCode = ErrCodeGoogleAlreadyBound
+		userBoundMsg = "该账号已绑定其他 Google 邮箱，禁止覆盖绑定"
 	}
 
-	// 1. Prevent binding a WeChat identity that already belongs to another user
+	// 1. Prevent binding a third-party identity that already belongs to another user
 	if existingBindID, ok := s.idxByOpenID[openKey]; ok {
 		if existing := s.snap.OAuthBindings[existingBindID]; existing != nil && existing.UserID != binding.UserID {
-			return newPortalError(http.StatusConflict, ErrCodeWeChatAlreadyBound, "该微信号已绑定其他账号，请先解绑后再试", nil)
+			return newPortalError(http.StatusConflict, alreadyBoundCode, alreadyBoundMsg, nil)
 		}
 	}
 	if unionKey != "" {
 		if existingBindID, ok := s.idxByUnionID[unionKey]; ok {
 			if existing := s.snap.OAuthBindings[existingBindID]; existing != nil && existing.UserID != binding.UserID {
-				return newPortalError(http.StatusConflict, ErrCodeWeChatAlreadyBound, "该微信 UnionID 已绑定其他账号", nil)
+				return newPortalError(http.StatusConflict, alreadyBoundCode, alreadyBoundMsg, nil)
 			}
 		}
 	}
 
-	// 2. Prevent hijacking a phone/user account that is already bound to a DIFFERENT WeChat identity!
-	if existingBindID, ok := s.idxByUserWeChat[binding.UserID]; ok {
+	// 2. Prevent hijacking a user account that is already bound to a DIFFERENT identity of the same provider
+	if existingBindID, ok := s.idxByUserOAuth[userProvKey]; ok {
 		if existing := s.snap.OAuthBindings[existingBindID]; existing != nil {
-			sameOpen := existing.OpenID == strings.TrimSpace(binding.OpenID)
-			sameUnion := existing.UnionID != "" && binding.UnionID != "" && existing.UnionID == strings.TrimSpace(binding.UnionID)
+			sameOpen := existing.OpenID == openID
+			sameUnion := existing.UnionID != "" && unionID != "" && existing.UnionID == unionID
 			if !sameOpen && !sameUnion {
-				return newPortalError(http.StatusConflict, ErrCodePhoneAlreadyBoundWeChat,
-					"该手机号对应的账号已绑定其他微信号，禁止重复或盗绑", nil)
+				return newPortalError(http.StatusConflict, userBoundCode, userBoundMsg, nil)
 			}
-			// Idempotent refresh of nickname/avatar/unionId for same WeChat
+			// Idempotent refresh of nickname/avatar/unionId for same identity
 			existing.Nickname = firstNonEmpty(binding.Nickname, existing.Nickname)
 			existing.AvatarURL = firstNonEmpty(binding.AvatarURL, existing.AvatarURL)
-			if binding.UnionID != "" && existing.UnionID == "" {
-				existing.UnionID = strings.TrimSpace(binding.UnionID)
+			if unionID != "" && existing.UnionID == "" {
+				existing.UnionID = unionID
 				s.idxByUnionID[provider+":"+existing.UnionID] = existing.ID
 			}
 			existing.UpdatedAt = s.now()
 			if u := s.snap.Users[binding.UserID]; u != nil {
-				u.WeChatBound = true
-				u.WeChatNickname = existing.Nickname
+				if provider == OAuthProviderWeChatOpen {
+					u.WeChatBound = true
+					u.WeChatNickname = existing.Nickname
+				} else if provider == OAuthProviderGoogle {
+					u.GoogleBound = true
+					if existing.UnionID != "" {
+						u.GoogleEmail = existing.UnionID
+					}
+				}
 				if u.AvatarURL == "" {
 					u.AvatarURL = existing.AvatarURL
 				}
@@ -463,8 +543,8 @@ func (s *LocalTransactionalStore) bindWeChatLocked(binding *OAuthBinding) error 
 
 	cp := *binding
 	cp.Provider = provider
-	cp.OpenID = strings.TrimSpace(binding.OpenID)
-	cp.UnionID = strings.TrimSpace(binding.UnionID)
+	cp.OpenID = openID
+	cp.UnionID = unionID
 	if cp.ID == "" {
 		cp.ID = "oab_" + randHex(8)
 	}
@@ -473,11 +553,26 @@ func (s *LocalTransactionalStore) bindWeChatLocked(binding *OAuthBinding) error 
 	if unionKey != "" {
 		s.idxByUnionID[unionKey] = cp.ID
 	}
-	s.idxByUserWeChat[cp.UserID] = cp.ID
+	s.idxByUserOAuth[userProvKey] = cp.ID
+	if provider == OAuthProviderWeChatOpen {
+		s.idxByUserWeChat[cp.UserID] = cp.ID
+	}
 
 	if u := s.snap.Users[cp.UserID]; u != nil {
-		u.WeChatBound = true
-		u.WeChatNickname = cp.Nickname
+		if provider == OAuthProviderWeChatOpen {
+			u.WeChatBound = true
+			u.WeChatNickname = cp.Nickname
+		} else if provider == OAuthProviderGoogle {
+			u.GoogleBound = true
+			if cp.UnionID != "" {
+				u.GoogleEmail = cp.UnionID
+				if u.Email == "" {
+					u.Email = strings.ToLower(cp.UnionID)
+					u.EmailVerified = true
+					s.idxByEmail[u.Email] = u.ID
+				}
+			}
+		}
 		if u.AvatarURL == "" && cp.AvatarURL != "" {
 			u.AvatarURL = cp.AvatarURL
 		}
@@ -486,11 +581,23 @@ func (s *LocalTransactionalStore) bindWeChatLocked(binding *OAuthBinding) error 
 	return nil
 }
 
-func (s *LocalTransactionalStore) GetWeChatBindingByIdentity(_ context.Context, openID, unionID string) (*OAuthBinding, bool, error) {
+func (s *LocalTransactionalStore) GetWeChatBindingByIdentity(ctx context.Context, openID, unionID string) (*OAuthBinding, bool, error) {
+	return s.GetOAuthBindingByIdentity(ctx, OAuthProviderWeChatOpen, openID, unionID)
+}
+
+func (s *LocalTransactionalStore) GetWeChatBindingByUserID(ctx context.Context, userID string) (*OAuthBinding, bool, error) {
+	return s.GetOAuthBindingByUserID(ctx, OAuthProviderWeChatOpen, userID)
+}
+
+func (s *LocalTransactionalStore) GetOAuthBindingByIdentity(_ context.Context, provider, openID, unionID string) (*OAuthBinding, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	prov := strings.TrimSpace(provider)
+	if prov == "" {
+		prov = OAuthProviderWeChatOpen
+	}
 	if u := strings.TrimSpace(unionID); u != "" {
-		if id, ok := s.idxByUnionID[OAuthProviderWeChatOpen+":"+u]; ok {
+		if id, ok := s.idxByUnionID[prov+":"+u]; ok {
 			if rec := s.snap.OAuthBindings[id]; rec != nil {
 				cp := *rec
 				return &cp, true, nil
@@ -498,7 +605,7 @@ func (s *LocalTransactionalStore) GetWeChatBindingByIdentity(_ context.Context, 
 		}
 	}
 	if o := strings.TrimSpace(openID); o != "" {
-		if id, ok := s.idxByOpenID[OAuthProviderWeChatOpen+":"+o]; ok {
+		if id, ok := s.idxByOpenID[prov+":"+o]; ok {
 			if rec := s.snap.OAuthBindings[id]; rec != nil {
 				cp := *rec
 				return &cp, true, nil
@@ -508,10 +615,14 @@ func (s *LocalTransactionalStore) GetWeChatBindingByIdentity(_ context.Context, 
 	return nil, false, nil
 }
 
-func (s *LocalTransactionalStore) GetWeChatBindingByUserID(_ context.Context, userID string) (*OAuthBinding, bool, error) {
+func (s *LocalTransactionalStore) GetOAuthBindingByUserID(_ context.Context, provider, userID string) (*OAuthBinding, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	id, ok := s.idxByUserWeChat[strings.TrimSpace(userID)]
+	prov := strings.TrimSpace(provider)
+	if prov == "" {
+		prov = OAuthProviderWeChatOpen
+	}
+	id, ok := s.idxByUserOAuth[prov+":"+strings.TrimSpace(userID)]
 	if !ok {
 		return nil, false, nil
 	}
@@ -902,9 +1013,11 @@ func (s *LocalTransactionalStore) SaveSiteConfig(_ context.Context, cfg *SiteCon
 func (s *LocalTransactionalStore) rebuildIndexesLocked() {
 	s.idxByUsername = make(map[string]string, len(s.snap.Users))
 	s.idxByPhone = make(map[string]string, len(s.snap.Users))
+	s.idxByEmail = make(map[string]string, len(s.snap.Users))
 	s.idxByOpenID = make(map[string]string, len(s.snap.OAuthBindings))
 	s.idxByUnionID = make(map[string]string, len(s.snap.OAuthBindings))
 	s.idxByUserWeChat = make(map[string]string, len(s.snap.OAuthBindings))
+	s.idxByUserOAuth = make(map[string]string, len(s.snap.OAuthBindings))
 	s.idxByBindToken = make(map[string]string, len(s.snap.WeChatSessions))
 
 	for id, u := range s.snap.Users {
@@ -916,6 +1029,9 @@ func (s *LocalTransactionalStore) rebuildIndexesLocked() {
 		}
 		if u.Phone != "" {
 			s.idxByPhone[u.Phone] = id
+		}
+		if u.Email != "" {
+			s.idxByEmail[strings.ToLower(u.Email)] = id
 		}
 	}
 	for id, b := range s.snap.OAuthBindings {
@@ -933,7 +1049,10 @@ func (s *LocalTransactionalStore) rebuildIndexesLocked() {
 			s.idxByUnionID[prov+":"+b.UnionID] = id
 		}
 		if b.UserID != "" {
-			s.idxByUserWeChat[b.UserID] = id
+			s.idxByUserOAuth[prov+":"+b.UserID] = id
+			if prov == OAuthProviderWeChatOpen {
+				s.idxByUserWeChat[b.UserID] = id
+			}
 		}
 	}
 	for st, sess := range s.snap.WeChatSessions {
@@ -1176,6 +1295,22 @@ func (s *SQLStoreAdapter) GetUserByPhone(ctx context.Context, phone string) (*Po
 	return s.scanUser(s.db.QueryRowContext(ctx, s.rebind("SELECT "+sqlUserColumns+" FROM users WHERE phone=?"), strings.TrimSpace(phone)))
 }
 
+func (s *SQLStoreAdapter) GetUserByEmail(ctx context.Context, email string) (*PortalUser, bool, error) {
+	norm := strings.ToLower(strings.TrimSpace(email))
+	if norm == "" {
+		return nil, false, nil
+	}
+	u, found, err := s.scanUser(s.db.QueryRowContext(ctx, s.rebind("SELECT "+sqlUserColumns+" FROM users WHERE LOWER(email)=?"), norm))
+	if err != nil {
+		// Backward-compatible fallback if migration 003 hasn't been applied yet
+		if strings.Contains(strings.ToLower(err.Error()), "email") {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return u, found, nil
+}
+
 func (s *SQLStoreAdapter) ListUsers(ctx context.Context, offset, limit int) ([]*PortalUser, int, error) {
 	var total int
 	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&total); err != nil {
@@ -1212,24 +1347,55 @@ func (s *SQLStoreAdapter) ListUsers(ctx context.Context, offset, limit int) ([]*
 }
 
 func (s *SQLStoreAdapter) BindWeChatAccount(ctx context.Context, b *OAuthBinding) error {
-	existing, found, err := s.GetWeChatBindingByUserID(ctx, b.UserID)
+	return s.BindOAuthAccount(ctx, b)
+}
+
+func (s *SQLStoreAdapter) BindOAuthAccount(ctx context.Context, b *OAuthBinding) error {
+	prov := strings.TrimSpace(b.Provider)
+	if prov == "" {
+		prov = OAuthProviderWeChatOpen
+	}
+	existing, found, err := s.GetOAuthBindingByUserID(ctx, prov, b.UserID)
 	if err != nil {
 		return err
 	}
 	if found && existing.OpenID != b.OpenID {
+		if prov == OAuthProviderGoogle {
+			return newPortalError(http.StatusConflict, ErrCodeGoogleAlreadyBound, "该账号已绑定其他 Google 邮箱", nil)
+		}
 		return newPortalError(http.StatusConflict, ErrCodePhoneAlreadyBoundWeChat, "该手机号已绑定其他微信号", nil)
 	}
+	if found {
+		q := s.rebind(`UPDATE user_oauth_bindings SET nickname=?, avatar_url=?, union_id=COALESCE(NULLIF(?, ''), union_id), updated_at=? WHERE id=?`)
+		_, err = s.db.ExecContext(ctx, q, b.Nickname, b.AvatarURL, strings.TrimSpace(b.UnionID), b.UpdatedAt, existing.ID)
+		return err
+	}
+	if b.ID == "" {
+		b.ID = "oab_" + randHex(8)
+	}
 	q := s.rebind(`INSERT INTO user_oauth_bindings (id, user_id, provider, open_id, union_id, nickname, avatar_url, bound_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-	_, err = s.db.ExecContext(ctx, q, b.ID, b.UserID, b.Provider, b.OpenID, nullIfEmpty(b.UnionID), b.Nickname, b.AvatarURL, b.BoundAt, b.UpdatedAt)
+	_, err = s.db.ExecContext(ctx, q, b.ID, b.UserID, prov, b.OpenID, nullIfEmpty(b.UnionID), b.Nickname, b.AvatarURL, b.BoundAt, b.UpdatedAt)
 	return err
 }
 
 func (s *SQLStoreAdapter) GetWeChatBindingByIdentity(ctx context.Context, openID, unionID string) (*OAuthBinding, bool, error) {
+	return s.GetOAuthBindingByIdentity(ctx, OAuthProviderWeChatOpen, openID, unionID)
+}
+
+func (s *SQLStoreAdapter) GetWeChatBindingByUserID(ctx context.Context, userID string) (*OAuthBinding, bool, error) {
+	return s.GetOAuthBindingByUserID(ctx, OAuthProviderWeChatOpen, userID)
+}
+
+func (s *SQLStoreAdapter) GetOAuthBindingByIdentity(ctx context.Context, provider, openID, unionID string) (*OAuthBinding, bool, error) {
+	prov := strings.TrimSpace(provider)
+	if prov == "" {
+		prov = OAuthProviderWeChatOpen
+	}
 	var b OAuthBinding
 	var uID sql.NullString
 	var err error
 	if strings.TrimSpace(unionID) != "" {
-		err = s.db.QueryRowContext(ctx, s.rebind(`SELECT id, user_id, provider, open_id, union_id, nickname, avatar_url, bound_at, updated_at FROM user_oauth_bindings WHERE provider=? AND union_id=?`), OAuthProviderWeChatOpen, unionID).
+		err = s.db.QueryRowContext(ctx, s.rebind(`SELECT id, user_id, provider, open_id, union_id, nickname, avatar_url, bound_at, updated_at FROM user_oauth_bindings WHERE provider=? AND union_id=?`), prov, unionID).
 			Scan(&b.ID, &b.UserID, &b.Provider, &b.OpenID, &uID, &b.Nickname, &b.AvatarURL, &b.BoundAt, &b.UpdatedAt)
 		if err == nil {
 			b.UnionID = uID.String
@@ -1239,7 +1405,7 @@ func (s *SQLStoreAdapter) GetWeChatBindingByIdentity(ctx context.Context, openID
 			return nil, false, err
 		}
 	}
-	err = s.db.QueryRowContext(ctx, s.rebind(`SELECT id, user_id, provider, open_id, union_id, nickname, avatar_url, bound_at, updated_at FROM user_oauth_bindings WHERE provider=? AND open_id=?`), OAuthProviderWeChatOpen, openID).
+	err = s.db.QueryRowContext(ctx, s.rebind(`SELECT id, user_id, provider, open_id, union_id, nickname, avatar_url, bound_at, updated_at FROM user_oauth_bindings WHERE provider=? AND open_id=?`), prov, openID).
 		Scan(&b.ID, &b.UserID, &b.Provider, &b.OpenID, &uID, &b.Nickname, &b.AvatarURL, &b.BoundAt, &b.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
@@ -1251,10 +1417,14 @@ func (s *SQLStoreAdapter) GetWeChatBindingByIdentity(ctx context.Context, openID
 	return &b, true, nil
 }
 
-func (s *SQLStoreAdapter) GetWeChatBindingByUserID(ctx context.Context, userID string) (*OAuthBinding, bool, error) {
+func (s *SQLStoreAdapter) GetOAuthBindingByUserID(ctx context.Context, provider, userID string) (*OAuthBinding, bool, error) {
+	prov := strings.TrimSpace(provider)
+	if prov == "" {
+		prov = OAuthProviderWeChatOpen
+	}
 	var b OAuthBinding
 	var uID sql.NullString
-	err := s.db.QueryRowContext(ctx, s.rebind(`SELECT id, user_id, provider, open_id, union_id, nickname, avatar_url, bound_at, updated_at FROM user_oauth_bindings WHERE provider=? AND user_id=?`), OAuthProviderWeChatOpen, userID).
+	err := s.db.QueryRowContext(ctx, s.rebind(`SELECT id, user_id, provider, open_id, union_id, nickname, avatar_url, bound_at, updated_at FROM user_oauth_bindings WHERE provider=? AND user_id=?`), prov, userID).
 		Scan(&b.ID, &b.UserID, &b.Provider, &b.OpenID, &uID, &b.Nickname, &b.AvatarURL, &b.BoundAt, &b.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil

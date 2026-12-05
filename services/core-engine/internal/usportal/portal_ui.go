@@ -48,7 +48,7 @@ func (s *Service) handlePortalAdminPage(w http.ResponseWriter, r *http.Request) 
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
 			w.WriteHeader(pe.HTTPStatus)
-			_, _ = w.Write([]byte(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>需要管理员鉴权</title></head><body style="font-family:system-ui,sans-serif;background:#0b1120;color:#e2e8f0;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0"><div style="max-width:460px;background:#111827;border:1px solid #1f2937;border-radius:16px;padding:32px;text-align:center"><h2 style="margin-top:0;color:#f87171">访问受限 (` + http.StatusText(pe.HTTPStatus) + `)</h2><p style="color:#94a3b8;line-height:1.6">` + html.EscapeString(pe.Message) + `</p><a href="/portal" style="display:inline-block;margin-top:16px;padding:10px 20px;border-radius:10px;background:#3b82f6;color:#fff;text-decoration:none">返回前台使用管理员账号登录</a></div></body></html>`))
+			_, _ = w.Write([]byte(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>需要管理员鉴权</title></head><body style="font-family:system-ui,sans-serif;background:#0b1120;color:#e2e8f0;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0"><div style="max-width:460px;background:#111827;border:1px solid #1f2937;border-radius:16px;padding:32px;text-align:center"><h2 style="margin-top:0;color:#f87171">访问受限 (` + http.StatusText(pe.HTTPStatus) + `)</h2><p style="color:#94a3b8;line-height:1.6">` + html.EscapeString(pe.Message) + `</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px"><a href="/website/" style="display:inline-block;padding:10px 20px;border-radius:10px;background:#d9822b;color:#fff;text-decoration:none;font-weight:600">前往官网登录管理员账号</a><a href="/portal" style="display:inline-block;padding:10px 20px;border-radius:10px;background:#3b82f6;color:#fff;text-decoration:none;font-weight:600">前往门户登录</a></div></div></body></html>`))
 			return
 		}
 		writePortalErr(w, pe)
@@ -241,6 +241,9 @@ const portalStorefrontHTML = `<!doctype html>
         </div>
         <div class="field"><label>设备机器码（可选，格式 HHM-XXXX-...）</label><input class="input" id="loginMachine" placeholder="可留空" /></div>
         <button class="btn" style="width:100%" onclick="doLogin()">登录账号</button>
+        <button class="btn secondary" style="width:100%;margin-top:10px;display:flex;align-items:center;justify-content:center;gap:8px" id="portalGoogleBtn" onclick="startGoogleLogin()">
+          <span style="font-weight:800;color:#60a5fa">G</span> 使用 Google 邮箱一键登录
+        </button>
         <div class="msg" id="loginMsg"></div>
       </div>
     </section>
@@ -403,13 +406,39 @@ const portalStorefrontHTML = `<!doctype html>
       state.token = tok || '';
       if (tok) {
         localStorage.setItem('huahua_portal_token', tok);
-        document.cookie = 'huahua_portal_token=' + encodeURIComponent(tok) + '; path=/; SameSite=Lax';
+        localStorage.setItem('hh-auth-token', tok);
+        document.cookie = 'huahua_portal_token=' + encodeURIComponent(tok) + '; path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
       } else {
         localStorage.removeItem('huahua_portal_token');
+        localStorage.removeItem('hh-auth-token');
         document.cookie = 'huahua_portal_token=; path=/; Max-Age=0';
       }
       refreshMe();
     }
+
+    function startGoogleLogin() {
+      const url = '/api/v1/portal/auth/google/start?returnTo=' + encodeURIComponent('/portal') + '&mode=popup';
+      const w = 500, h = 620;
+      const left = Math.max(0, (screen.width - w) / 2), top = Math.max(0, (screen.height - h) / 2);
+      const pop = window.open(url, 'huahua_google_oauth', 'width=' + w + ',height=' + h + ',left=' + left + ',top=' + top);
+      if (!pop) { window.location.href = '/api/v1/portal/auth/google/start?returnTo=' + encodeURIComponent('/portal') + '&mode=redirect'; }
+    }
+
+    async function exchangeOAuthCode(code) {
+      try {
+        const data = await api('/api/v1/portal/auth/oauth/exchange', { method: 'POST', body: JSON.stringify({ code }) });
+        setToken(data.accessToken || data.token);
+        showMsg('loginMsg', 'ok', 'Google 邮箱一键登录成功！欢迎 ' + (data.user?.displayName || data.user?.email || ''));
+      } catch (e) { showMsg('loginMsg', 'err', e.message); }
+    }
+
+    window.addEventListener('message', function (ev) {
+      if (ev.origin !== window.location.origin) return;
+      if (ev.data && ev.data.type === 'huahua:oauth:code') {
+        if (ev.data.code) exchangeOAuthCode(ev.data.code);
+        else if (ev.data.error) showMsg('loginMsg', 'err', ev.data.error);
+      }
+    });
 
     function showMsg(id, type, text) {
       const el = document.getElementById(id);
@@ -717,8 +746,15 @@ const portalStorefrontHTML = `<!doctype html>
       } catch (e) {}
       await refreshMe();
 
-      // Take over WeChat OAuth2 redirect callback (?wechat_state=...)
+      // Take over WeChat OAuth2 redirect callback (?wechat_state=...) and Google OAuth (?oauth_code=...)
       const params = new URLSearchParams(window.location.search);
+      const oauthCode = (params.get('oauth_code') || '').trim();
+      const oauthErr = (params.get('oauth_error') || '').trim();
+      if (oauthCode || oauthErr) {
+        try { window.history.replaceState({}, document.title, window.location.pathname); } catch (_) {}
+        if (oauthCode) await exchangeOAuthCode(oauthCode);
+        else if (oauthErr) showMsg('loginMsg', 'err', oauthErr);
+      }
       const callbackWxState = (params.get('wechat_state') || '').trim();
       if (callbackWxState) {
         try {
@@ -744,57 +780,318 @@ const portalAdminHTML = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>花花工具箱 · 建站管理后台</title>
+  <title>花花工具箱 · 后端管理控制台</title>
   <style>
-    :root { --bg:#060a12; --panel:#111827; --border:#1f2937; --text:#f1f5f9; --muted:#94a3b8; --primary:#3b82f6; --green:#10b981; }
+    :root {
+      --bg:#060a12; --panel:#111827; --card:#0f172a; --border:#1f2937; --text:#f1f5f9;
+      --muted:#94a3b8; --primary:#d9822b; --blue:#3b82f6; --green:#10b981; --amber:#f59e0b; --paid:#ec4899; --red:#ef4444;
+    }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif; background:var(--bg); color:var(--text); }
-    .top { display:flex; justify-content:space-between; align-items:center; padding:16px 28px; border-bottom:1px solid var(--border); background:#0b1220; }
-    .wrap { max-width:1180px; margin:24px auto; padding:0 20px 60px; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px; margin-bottom:20px; }
-    .card { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:18px; }
-    .kpi { font-size:26px; font-weight:800; color:#60a5fa; margin:6px 0; }
-    .muted { color:var(--muted); font-size:13px; }
-    .input { width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border); background:#0b1220; color:var(--text); margin-top:4px; }
-    .btn { padding:10px 16px; border-radius:8px; border:none; background:var(--primary); color:#fff; font-weight:600; cursor:pointer; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; background:radial-gradient(circle at top right, #1c1917 0%, var(--bg) 50%); color:var(--text); min-height:100vh; }
+    a { color:#93c5fd; text-decoration:none; }
+    .top {
+      display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;
+      padding:14px 28px; border-bottom:1px solid var(--border); background:rgba(11,18,32,.92); backdrop-filter:blur(10px);
+      position:sticky; top:0; z-index:20;
+    }
+    .top-brand { display:flex; align-items:center; gap:10px; }
+    .top-links { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    .pill-link {
+      display:inline-flex; align-items:center; gap:6px; padding:7px 13px; border-radius:9px;
+      border:1px solid var(--border); background:#131c2e; color:#e2e8f0; font-size:13px; font-weight:600;
+    }
+    .pill-link:hover { border-color:var(--primary); color:#fff; }
+    .wrap { max-width:1240px; margin:22px auto; padding:0 20px 72px; }
+    .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:20px; }
+    .tab {
+      background:var(--panel); color:var(--muted); border:1px solid var(--border);
+      padding:10px 18px; border-radius:10px; cursor:pointer; font-size:14px; font-weight:600;
+    }
+    .tab.active { background:linear-gradient(135deg, #d9822b, #b45309); color:#fff; border-color:transparent; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; margin-bottom:18px; }
+    .grid-2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(420px,1fr)); gap:18px; }
+    .card { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:20px; margin-bottom:18px; box-shadow:0 10px 28px rgba(0,0,0,.22); }
+    .card h3 { margin:0 0 8px; font-size:17px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .kpi { font-size:26px; font-weight:800; color:#f59e0b; margin:6px 0; }
+    .muted { color:var(--muted); font-size:13px; line-height:1.55; }
+    .field { margin-bottom:12px; }
+    .field label { display:block; font-size:12.5px; color:#cbd5e1; margin-bottom:5px; }
+    .input, select, textarea {
+      width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border);
+      background:#0b1220; color:var(--text); font-size:13.5px; font-family:inherit; outline:none;
+    }
+    textarea { min-height:84px; resize:vertical; font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+    .input:focus, select:focus, textarea:focus { border-color:var(--primary); }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .btn {
+      padding:9px 16px; border-radius:9px; border:none; background:linear-gradient(135deg,#d9822b,#b45309);
+      color:#fff; font-weight:600; font-size:13.5px; cursor:pointer; white-space:nowrap;
+    }
+    .btn.blue { background:linear-gradient(135deg,#3b82f6,#4f46e5); }
+    .btn.secondary { background:#1e293b; border:1px solid var(--border); color:#e2e8f0; }
+    .btn.sm { padding:6px 12px; font-size:12.5px; }
+    .btn:disabled { opacity:.55; cursor:not-allowed; }
+    .badge {
+      display:inline-flex; align-items:center; gap:4px; padding:3px 9px; border-radius:999px;
+      font-size:11.5px; font-weight:600; background:rgba(148,163,184,.14); color:#cbd5e1; border:1px solid rgba(148,163,184,.28);
+    }
+    .badge.ok { background:rgba(16,185,129,.15); color:#6ee7b7; border-color:rgba(16,185,129,.35); }
+    .badge.warn { background:rgba(245,158,11,.15); color:#fcd34d; border-color:rgba(245,158,11,.35); }
+    .badge.paid { background:rgba(236,72,153,.15); color:#f9a8d4; border-color:rgba(236,72,153,.35); }
+    .msg { margin-top:10px; padding:9px 12px; border-radius:9px; font-size:13px; display:none; }
+    .msg.show { display:block; }
+    .msg.ok { background:rgba(16,185,129,.15); border:1px solid rgba(16,185,129,.35); color:#6ee7b7; }
+    .msg.err { background:rgba(239,68,68,.15); border:1px solid rgba(239,68,68,.35); color:#fca5a5; }
     table { width:100%; border-collapse:collapse; font-size:13px; }
-    th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--border); }
-    th { color:var(--muted); }
+    th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--border); vertical-align:middle; }
+    th { color:var(--muted); font-weight:600; }
+    .hidden { display:none !important; }
+    .code-copy {
+      display:flex; align-items:center; justify-content:space-between; gap:8px;
+      background:#0b1220; border:1px solid var(--border); border-radius:9px; padding:8px 12px;
+      font-family:ui-monospace,Consolas,monospace; font-size:12px; color:#93c5fd; word-break:break-all;
+    }
+    .seg { display:inline-flex; border:1px solid var(--border); border-radius:8px; overflow:hidden; background:#0b1220; }
+    .seg button {
+      border:none; background:transparent; color:var(--muted); padding:6px 10px; font-size:12px; font-weight:600; cursor:pointer;
+    }
+    .seg button.active[data-t="free_forever"] { background:rgba(16,185,129,.22); color:#6ee7b7; }
+    .seg button.active[data-t="trial_then_paid"] { background:rgba(245,158,11,.24); color:#fcd34d; }
+    .seg button.active[data-t="paid_only"] { background:rgba(236,72,153,.24); color:#f9a8d4; }
+    .rule-row.dirty { background:rgba(217,130,43,.09); }
+    .guide-box {
+      margin-top:12px; padding:12px 14px; border-radius:10px; background:#0b1220;
+      border:1px dashed #334155; font-size:12.5px; color:#cbd5e1; line-height:1.65;
+    }
+    .pay-card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+    @media (max-width:640px) { .grid-2 { grid-template-columns:1fr; } }
   </style>
 </head>
 <body>
   <header class="top">
-    <div><strong>花花工具箱 · 美服建站管理后台</strong> <span class="muted">（管理员：__ADMIN_NAME__）</span></div>
-    <div><a href="/portal" style="color:#93c5fd;text-decoration:none">返回前台门户</a></div>
+    <div class="top-brand">
+      <strong>🐾 花花工具箱 · 美服建站管理后台</strong>
+      <span class="badge ok">管理员：__ADMIN_NAME__</span>
+    </div>
+    <div class="top-links">
+      <a class="pill-link" href="/website/">返回官网 /website/</a>
+      <a class="pill-link" href="/">云端工作台</a>
+      <a class="pill-link" href="/portal">返回前台门户</a>
+    </div>
   </header>
+
   <main class="wrap">
-    <div class="grid" id="kpiGrid"></div>
-    <div class="card">
-      <h3 style="margin-top:0">数据库连接与第三方集成状态</h3>
-      <pre id="infraStatus" style="background:#0b1220;padding:12px;border-radius:10px;overflow:auto;font-size:12px;color:#cbd5e1">加载中...</pre>
+    <div class="tabs" id="adminTabs">
+      <button class="tab active" data-tab="overview" onclick="switchAdminTab('overview')">1. 概览与站点</button>
+      <button class="tab" data-tab="entitlements" onclick="switchAdminTab('entitlements')">2. 工具付费策略与独立下载</button>
+      <button class="tab" data-tab="payments" onclick="switchAdminTab('payments')">3. 五大付费渠道配置</button>
+      <button class="tab" data-tab="oauth" onclick="switchAdminTab('oauth')">4. 微信扫码 &amp; Google 登录</button>
     </div>
-    <div class="card">
-      <h3 style="margin-top:0">美服建站配置</h3>
-      <div class="grid">
-        <div><label class="muted">站点名称</label><input class="input" id="cfgName" /></div>
-        <div><label class="muted">节点标签</label><input class="input" id="cfgRegion" /></div>
-        <div><label class="muted">Windows 安装包地址</label><input class="input" id="cfgWinUrl" /></div>
-        <div><label class="muted">公告内容</label><input class="input" id="cfgAnn" /></div>
+
+    <!-- TAB 1: Overview & Site Config & Users -->
+    <section id="pane-overview">
+      <div class="grid" id="kpiGrid"></div>
+
+      <div class="card">
+        <h3>美服建站配置</h3>
+        <div class="grid">
+          <div class="field"><label>站点名称</label><input class="input" id="cfgName" /></div>
+          <div class="field"><label>节点标签</label><input class="input" id="cfgRegion" /></div>
+          <div class="field"><label>Windows 安装包地址</label><input class="input" id="cfgWinUrl" /></div>
+          <div class="field"><label>公告内容</label><input class="input" id="cfgAnn" /></div>
+        </div>
+        <div class="row" style="margin-bottom:14px">
+          <label><input type="checkbox" id="cfgAllowReg" /> 允许新用户开放自由注册（含 Google 一键注册）</label>
+          <label><input type="checkbox" id="cfgRequireWxBind" /> 微信首次扫码强制绑定手机号</label>
+        </div>
+        <button class="btn" onclick="saveSiteConfig()">保存站点配置</button>
+        <span id="cfgSaveMsg" class="muted" style="margin-left:12px"></span>
       </div>
-      <div style="margin-bottom:12px"><label><input type="checkbox" id="cfgAllowReg" /> 允许新用户开放自由注册</label></div>
-      <button class="btn" onclick="saveSiteConfig()">保存站点配置</button>
-      <span id="cfgSaveMsg" class="muted" style="margin-left:12px"></span>
-    </div>
-    <div class="card">
-      <h3 style="margin-top:0">注册用户与微信绑定列表</h3>
-      <table>
-        <thead><tr><th>用户ID</th><th>用户名</th><th>手机号(脱敏)</th><th>角色</th><th>微信绑定</th><th>注册方式</th></tr></thead>
-        <tbody id="userRows"></tbody>
-      </table>
-    </div>
+
+      <div class="card">
+        <h3>注册用户与第三方登录绑定列表</h3>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>用户ID</th><th>用户名</th><th>手机号 / 邮箱</th><th>角色</th><th>微信 / Google 绑定</th><th>注册方式</th></tr></thead>
+            <tbody id="userRows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>数据库连接与第三方集成状态</h3>
+        <pre id="infraStatus" style="background:#0b1220;padding:12px;border-radius:10px;overflow:auto;font-size:12px;color:#cbd5e1">加载中...</pre>
+      </div>
+    </section>
+
+    <!-- TAB 2: 45-Tool Paid Tier & Standalone Download Matrix -->
+    <section id="pane-entitlements" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <div>
+            <h3>⚙ 工具付费策略与独立下载矩阵（后端权威控制）</h3>
+            <div class="muted">仅管理员可在后端修改；保存后立即持久化到服务端并实时同步到 <code>/website/</code> 官网、独立下载中心与客户端 402 鉴权网关。</div>
+          </div>
+          <div class="row">
+            <button class="btn secondary sm" onclick="resetEntitlementDefaults()">重置官方默认</button>
+            <button class="btn" id="entSaveBtn" onclick="saveEntitlementChanges()">保存变更并同步官网</button>
+          </div>
+        </div>
+        <div class="row" id="entSummaryBadges" style="margin-bottom:14px"></div>
+        <div class="row" style="margin-bottom:14px">
+          <input class="input" id="entSearch" style="max-width:260px" placeholder="搜索工具名称或 featureId…" oninput="renderEntitlementTable()" />
+          <select id="entGroupFilter" style="max-width:190px" onchange="renderEntitlementTable()">
+            <option value="all">全部分组</option>
+          </select>
+          <select id="entTierFilter" style="max-width:170px" onchange="renderEntitlementTable()">
+            <option value="all">全部收费档位</option>
+            <option value="free_forever">仅永久免费</option>
+            <option value="trial_then_paid">仅试后付费</option>
+            <option value="paid_only">仅付费专享</option>
+            <option value="standalone">仅已上架独立下载</option>
+          </select>
+          <button class="btn secondary sm" onclick="batchSetEntTier('free_forever')">筛选结果批设免费</button>
+          <button class="btn secondary sm" onclick="batchSetEntTier('trial_then_paid')">批设试后付费</button>
+          <button class="btn secondary sm" onclick="batchSetEntTier('paid_only')">批设付费专享</button>
+        </div>
+        <div class="msg" id="entMsg"></div>
+        <div style="overflow-x:auto;max-height:620px;overflow-y:auto;border:1px solid var(--border);border-radius:10px">
+          <table>
+            <thead style="position:sticky;top:0;background:#0b1220;z-index:2">
+              <tr><th>工具名称 / ID</th><th>分组</th><th>收费档位（后端权威）</th><th>独立下载</th><th>云端防破解</th></tr>
+            </thead>
+            <tbody id="entTableBody"><tr><td colspan="5" class="muted">加载 45 项策略中…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Five Payment Channels Configuration -->
+    <section id="pane-payments" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <h3>💳 五大付费渠道配置（AES-256-GCM 加密存储 · 仅后端可见）</h3>
+            <div class="muted">配置微信支付 Native V3、支付宝、易支付、虎皮椒或支付FM 的商户密钥并勾选启用后，官网 <code>/website/</code> 与客户端收银台自动开放对应渠道出码。</div>
+          </div>
+          <label class="badge warn" style="cursor:pointer;padding:6px 12px">
+            <input type="checkbox" id="paySandboxToggle" onchange="togglePaySandbox(this.checked)" />
+            允许服务端沙盒测试支付（生产请关闭）
+          </label>
+        </div>
+        <div style="margin-top:12px">
+          <div class="muted" style="margin-bottom:4px">异步回调地址模板（复制到各支付商户后台）：</div>
+          <div class="code-copy"><span id="payNotifyBase">加载中…</span><button class="btn secondary sm" onclick="copyTextById('payNotifyBase')">复制前缀</button></div>
+        </div>
+        <div class="msg" id="payAdminMsg"></div>
+      </div>
+
+      <div class="grid-2" id="payProvidersGrid"></div>
+
+      <div class="card" style="margin-top:18px">
+        <div class="row" style="justify-content:space-between">
+          <h3>最近支付回调验签审计日志</h3>
+          <button class="btn secondary sm" onclick="loadPaymentNotifications()">刷新审计日志</button>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>时间</th><th>渠道</th><th>商户订单号</th><th>金额</th><th>状态</th><th>备注</th></tr></thead>
+            <tbody id="payNotifBody"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: WeChat QR & Google Email One-Click OAuth Config -->
+    <section id="pane-oauth" class="hidden">
+      <div class="grid-2">
+        <!-- WeChat Open Platform -->
+        <div class="card">
+          <h3>💬 微信开放平台扫码登录 <span class="badge" id="wxStatusBadge">检测中</span></h3>
+          <p class="muted">使用微信开放平台（网站应用）<code>snsapi_login</code> 真实扫码登录；密钥采用主密钥 AES-256-GCM 加密保存，保存后 <code>/website/</code> 官网立即生效无需重启。</p>
+
+          <div class="field">
+            <label><input type="checkbox" id="oauthWxEnabled" /> 启用微信开放平台扫码登录</label>
+          </div>
+          <div class="field">
+            <label>微信开放平台 AppID（网站应用）</label>
+            <input class="input" id="oauthWxAppId" placeholder="例如 wx1234567890abcdef" />
+          </div>
+          <div class="field">
+            <label>微信开放平台 AppSecret <span class="muted" id="oauthWxSecHint"></span></label>
+            <input class="input" id="oauthWxSecret" type="password" placeholder="留空表示保留已保存密钥，输入新值将加密更新" autocomplete="new-password" />
+          </div>
+          <div class="field">
+            <label>自定义授权回调地址 Redirect URI（留空自动使用下方默认地址）</label>
+            <input class="input" id="oauthWxRedirect" placeholder="留空则自动派生当前域名回调地址" />
+          </div>
+          <div class="field">
+            <label>当前生效回调地址（请配置到微信开放平台）：</label>
+            <div class="code-copy"><span id="oauthWxEffUri">-</span><button class="btn secondary sm" onclick="copyTextById('oauthWxEffUri')">复制</button></div>
+          </div>
+          <div class="field">
+            <label><input type="checkbox" id="oauthWxDevMock" /> 开启测试环境模拟扫码（仅无 AppID 联调时临时启用，生产务必关闭）</label>
+          </div>
+          <button class="btn" onclick="saveOAuthConfig('wechat')">AES-256-GCM 加密保存微信登录配置</button>
+          <div class="msg" id="wxOAuthMsg"></div>
+
+          <div class="guide-box">
+            <b>微信开放平台对接清单：</b><br/>
+            1. 登录 <code>open.weixin.qq.com</code> → 管理中心 → 网站应用 → 创建并通过审核；<br/>
+            2. 将「授权回调域」设置为您的站点域名（如 <code>huahua-toolbox.duckdns.org</code>，不带 https://）；<br/>
+            3. 复制网站应用的 <code>AppID</code> 与 <code>AppSecret</code> 填入上方并保存，官网扫码弹窗即刻切换为真实微信二维码。
+          </div>
+        </div>
+
+        <!-- Google Email One-Click Login -->
+        <div class="card">
+          <h3>📧 Google 邮箱一键登录 <span class="badge" id="ggStatusBadge">检测中</span></h3>
+          <p class="muted">支持标准 Google OAuth 2.0 弹窗/跳转登录 + Google Identity Services 一键登录（One-Tap），自动校验 Verified Email 并同步花花统一账号与 100 体验积分。</p>
+
+          <div class="field">
+            <label><input type="checkbox" id="oauthGgEnabled" /> 启用 Google 邮箱一键登录</label>
+          </div>
+          <div class="field">
+            <label>Google OAuth 2.0 Client ID</label>
+            <input class="input" id="oauthGgClientId" placeholder="例如 1234567890-xxxx.apps.googleusercontent.com" />
+          </div>
+          <div class="field">
+            <label>Google OAuth 2.0 Client Secret <span class="muted" id="oauthGgSecHint"></span></label>
+            <input class="input" id="oauthGgSecret" type="password" placeholder="留空表示保留已保存密钥，输入新值将加密更新" autocomplete="new-password" />
+          </div>
+          <div class="field">
+            <label>自定义授权重定向 URI（留空自动使用下方默认地址）</label>
+            <input class="input" id="oauthGgRedirect" placeholder="留空则自动派生当前域名回调地址" />
+          </div>
+          <div class="field">
+            <label>已获授权的重定向 URI（复制到 Google Cloud Console）：</label>
+            <div class="code-copy"><span id="oauthGgEffUri">-</span><button class="btn secondary sm" onclick="copyTextById('oauthGgEffUri')">复制</button></div>
+          </div>
+          <div class="field">
+            <label>已获授权的 JavaScript 来源（用于 Google 一键登录 One-Tap）：</label>
+            <div class="code-copy"><span id="oauthGgJsOrigin">-</span><button class="btn secondary sm" onclick="copyTextById('oauthGgJsOrigin')">复制</button></div>
+          </div>
+          <button class="btn blue" onclick="saveOAuthConfig('google')">AES-256-GCM 加密保存 Google 登录配置</button>
+          <div class="msg" id="ggOAuthMsg"></div>
+
+          <div class="guide-box">
+            <b>Google Cloud Console 配置清单：</b><br/>
+            1. 打开 <code>console.cloud.google.com/apis/credentials</code> → 创建凭据 → OAuth 客户端 ID → <b>Web 应用</b>；<br/>
+            2. 在「已获授权的 JavaScript 来源」添加上方 JS 来源（如 <code>https://huahua-toolbox.duckdns.org</code>）；<br/>
+            3. 在「已获授权的重定向 URI」添加上方回调地址（<code>.../api/v1/portal/auth/google/callback</code>）；<br/>
+            4. 复制 <code>Client ID</code> 与 <code>Client Secret</code> 填入上方保存，官网登录弹窗即可一键使用 Google 邮箱登录。
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
+
   <script>
-    const token = localStorage.getItem('huahua_portal_token') || new URLSearchParams(location.search).get('token') || '';
+    const token = localStorage.getItem('huahua_portal_token') || localStorage.getItem('hh-auth-token') || new URLSearchParams(location.search).get('token') || '';
+    const entState = { rules: [], draft: {}, loaded: false };
+    const payState = { providers: [], loaded: false };
+    const oauthState = { loaded: false };
+
     function escHtml(v) {
       return String(v == null ? '' : v)
         .replace(/&/g, '&amp;')
@@ -803,23 +1100,56 @@ const portalAdminHTML = `<!doctype html>
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
     }
+
+    function showAdminMsg(id, type, text) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.className = 'msg show ' + type;
+      el.textContent = text;
+    }
+
+    function copyTextById(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const txt = el.textContent.trim();
+      if (!txt || txt === '-') return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => alert('已复制：' + txt)).catch(() => prompt('请手动复制：', txt));
+      } else {
+        prompt('请手动复制：', txt);
+      }
+    }
+
     async function adminApi(path, opts = {}) {
       const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
       if (token) headers['Authorization'] = 'Bearer ' + token;
-      const res = await fetch(path, Object.assign({}, opts, { headers }));
+      const res = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts, { headers }));
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
       return data;
     }
+
+    function switchAdminTab(tab) {
+      document.querySelectorAll('#adminTabs .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      ['overview', 'entitlements', 'payments', 'oauth'].forEach(p => {
+        document.getElementById('pane-' + p).classList.toggle('hidden', p !== tab);
+      });
+      if (tab === 'entitlements' && !entState.loaded) loadEntitlements();
+      if (tab === 'payments' && !payState.loaded) { loadPaymentProviders(); loadPaymentNotifications(); }
+      if (tab === 'oauth' && !oauthState.loaded) loadOAuthConfig();
+    }
+
     async function loadOverview() {
       const d = await adminApi('/api/v1/portal/admin/overview');
       const st = d.database.stats || {};
+      const integ = d.integrations || {};
       document.getElementById('kpiGrid').innerHTML = [
         ['数据库引擎', String(st.activeDriver || '') + (st.fallbackActive ? ' (降级)' : '')],
         ['注册用户数', d.totalUsers],
-        ['微信绑定数', st.oauthBindingsCount || 0],
-        ['全端订单记录', st.orderMetasCount || 0]
-      ].map(([k,v]) => '<div class="card"><div class="muted">' + escHtml(k) + '</div><div class="kpi">' + escHtml(v) + '</div></div>').join('');
+        ['第三方登录绑定', st.oauthBindingsCount || 0],
+        ['支付渠道已启用', (d.paymentProviders || []).filter(p => p.configured && p.enabled).length + ' / 5'],
+        ['微信 / Google 登录', (integ.wechatEnabled ? '微信✓' : '微信待配') + ' · ' + (integ.googleEnabled ? 'Google✓' : 'Google待配')]
+      ].map(([k,v]) => '<div class="card" style="margin-bottom:0"><div class="muted">' + escHtml(k) + '</div><div class="kpi" style="font-size:21px">' + escHtml(v) + '</div></div>').join('');
       document.getElementById('infraStatus').textContent = JSON.stringify({ database: d.database, integrations: d.integrations, licensing: d.licensingSummary }, null, 2);
       if (d.siteConfig) {
         document.getElementById('cfgName').value = d.siteConfig.siteName || '';
@@ -827,11 +1157,16 @@ const portalAdminHTML = `<!doctype html>
         document.getElementById('cfgWinUrl').value = d.siteConfig.downloadWinUrl || '';
         document.getElementById('cfgAnn').value = d.siteConfig.announcement || '';
         document.getElementById('cfgAllowReg').checked = !!d.siteConfig.allowFreeRegister;
+        document.getElementById('cfgRequireWxBind').checked = !!d.siteConfig.requireWeChatPhoneBind;
       }
-      document.getElementById('userRows').innerHTML = (d.users || []).map(u =>
-        '<tr><td>' + escHtml(u.id) + '</td><td>' + escHtml(u.username) + '</td><td>' + escHtml(u.phoneMasked || '-') + '</td><td>' + escHtml(u.role) + '</td><td>' + (u.wechatBound ? ('已绑定 (' + escHtml(u.wechatNickname || '') + ')') : '未绑定') + '</td><td>' + escHtml(u.registeredVia) + '</td></tr>'
-      ).join('') || '<tr><td colspan="6" class="muted">暂无注册用户</td></tr>';
+      document.getElementById('userRows').innerHTML = (d.users || []).map(u => {
+        const contact = [u.phoneMasked, u.email].filter(Boolean).join(' / ') || '-';
+        const wxStr = u.wechatBound ? ('微信: ' + escHtml(u.wechatNickname || '已绑')) : '微信: 未绑';
+        const ggStr = u.googleBound ? ('Google: ' + escHtml(u.googleEmail || u.email || '已绑')) : 'Google: 未绑';
+        return '<tr><td><code>' + escHtml(u.id) + '</code></td><td><b>' + escHtml(u.username) + '</b></td><td>' + escHtml(contact) + '</td><td>' + escHtml(u.role) + '</td><td>' + wxStr + ' · ' + ggStr + '</td><td>' + escHtml(u.registeredVia) + '</td></tr>';
+      }).join('') || '<tr><td colspan="6" class="muted">暂无注册用户</td></tr>';
     }
+
     async function saveSiteConfig() {
       const msg = document.getElementById('cfgSaveMsg');
       try {
@@ -842,12 +1177,290 @@ const portalAdminHTML = `<!doctype html>
             regionTag: document.getElementById('cfgRegion').value,
             downloadWinUrl: document.getElementById('cfgWinUrl').value,
             announcement: document.getElementById('cfgAnn').value,
-            allowFreeRegister: document.getElementById('cfgAllowReg').checked
+            allowFreeRegister: document.getElementById('cfgAllowReg').checked,
+            requireWeChatPhoneBind: document.getElementById('cfgRequireWxBind').checked
           })
         });
         msg.textContent = '配置已保存！';
       } catch (e) { msg.textContent = '保存失败：' + e.message; }
     }
+
+    /* ─── Tab 2: 45-Tool Paid Feature Matrix ─── */
+    async function loadEntitlements() {
+      try {
+        const d = await adminApi('/api/v1/admin/entitlement/rules');
+        entState.rules = Array.isArray(d.rules) ? d.rules : [];
+        entState.draft = {};
+        const groups = new Set();
+        entState.rules.forEach(r => {
+          groups.add(r.group || '未分组');
+          entState.draft[r.featureId] = {
+            unlockTier: r.unlockTier,
+            standaloneDownloadable: !!r.standaloneDownloadable,
+            cloudCoreProtected: !!r.cloudCoreProtected
+          };
+        });
+        const sel = document.getElementById('entGroupFilter');
+        sel.innerHTML = '<option value="all">全部分组</option>' + [...groups].map(g => '<option value="' + escHtml(g) + '">' + escHtml(g) + '</option>').join('');
+        entState.loaded = true;
+        renderEntitlementTable();
+      } catch (e) {
+        showAdminMsg('entMsg', 'err', '加载 45 项策略失败：' + e.message);
+      }
+    }
+
+    function getEntDirtyIds() {
+      return entState.rules.filter(r => {
+        const dr = entState.draft[r.featureId];
+        return dr && (dr.unlockTier !== r.unlockTier || dr.standaloneDownloadable !== !!r.standaloneDownloadable || dr.cloudCoreProtected !== !!r.cloudCoreProtected);
+      }).map(r => r.featureId);
+    }
+
+    function getFilteredEntRules() {
+      const q = (document.getElementById('entSearch').value || '').trim().toLowerCase();
+      const grp = document.getElementById('entGroupFilter').value;
+      const tier = document.getElementById('entTierFilter').value;
+      return entState.rules.filter(r => {
+        const dr = entState.draft[r.featureId];
+        if (grp !== 'all' && (r.group || '未分组') !== grp) return false;
+        if (tier === 'standalone' && !dr.standaloneDownloadable) return false;
+        if (tier !== 'all' && tier !== 'standalone' && dr.unlockTier !== tier) return false;
+        if (q && !(r.name + ' ' + r.featureId + ' ' + (r.group || '')).toLowerCase().includes(q)) return false;
+        return true;
+      });
+    }
+
+    function renderEntitlementTable() {
+      const vals = Object.values(entState.draft);
+      const freeN = vals.filter(v => v.unlockTier === 'free_forever').length;
+      const trialN = vals.filter(v => v.unlockTier === 'trial_then_paid').length;
+      const paidN = vals.filter(v => v.unlockTier === 'paid_only').length;
+      const saN = vals.filter(v => v.standaloneDownloadable).length;
+      const dirtyN = getEntDirtyIds().length;
+      document.getElementById('entSummaryBadges').innerHTML =
+        '<span class="badge">全部 ' + vals.length + ' 项</span>' +
+        '<span class="badge ok">永久免费 ' + freeN + '</span>' +
+        '<span class="badge warn">试后付费 ' + trialN + '</span>' +
+        '<span class="badge paid">付费专享 ' + paidN + '</span>' +
+        '<span class="badge">独立下载 ' + saN + '</span>' +
+        (dirtyN ? '<span class="badge warn">未保存修改 ' + dirtyN + ' 项</span>' : '');
+
+      const list = getFilteredEntRules();
+      const dirtySet = new Set(getEntDirtyIds());
+      document.getElementById('entTableBody').innerHTML = list.map(r => {
+        const dr = entState.draft[r.featureId];
+        const fid = escHtml(r.featureId);
+        return '<tr class="rule-row' + (dirtySet.has(r.featureId) ? ' dirty' : '') + '">' +
+          '<td><b>' + escHtml(r.name) + '</b><div class="muted" style="font-size:11.5px"><code>' + fid + '</code></div></td>' +
+          '<td><span class="muted">' + escHtml(r.group || '-') + '</span></td>' +
+          '<td><div class="seg">' +
+            '<button type="button" data-t="free_forever" class="' + (dr.unlockTier === 'free_forever' ? 'active' : '') + '" onclick="setEntField(\'' + fid + '\',\'unlockTier\',\'free_forever\')">永久免费</button>' +
+            '<button type="button" data-t="trial_then_paid" class="' + (dr.unlockTier === 'trial_then_paid' ? 'active' : '') + '" onclick="setEntField(\'' + fid + '\',\'unlockTier\',\'trial_then_paid\')">试后付费</button>' +
+            '<button type="button" data-t="paid_only" class="' + (dr.unlockTier === 'paid_only' ? 'active' : '') + '" onclick="setEntField(\'' + fid + '\',\'unlockTier\',\'paid_only\')">付费专享</button>' +
+          '</div></td>' +
+          '<td><label style="cursor:pointer"><input type="checkbox" ' + (dr.standaloneDownloadable ? 'checked' : '') + ' onchange="setEntField(\'' + fid + '\',\'standaloneDownloadable\',this.checked)" /> 上架独立下载</label></td>' +
+          '<td><label style="cursor:pointer"><input type="checkbox" ' + (dr.cloudCoreProtected ? 'checked' : '') + ' onchange="setEntField(\'' + fid + '\',\'cloudCoreProtected\',this.checked)" /> 云端保护</label></td>' +
+        '</tr>';
+      }).join('') || '<tr><td colspan="5" class="muted">没有匹配的工具</td></tr>';
+    }
+
+    function setEntField(fid, key, val) {
+      if (!entState.draft[fid]) return;
+      entState.draft[fid][key] = val;
+      renderEntitlementTable();
+    }
+
+    function batchSetEntTier(tier) {
+      getFilteredEntRules().forEach(r => { entState.draft[r.featureId].unlockTier = tier; });
+      renderEntitlementTable();
+    }
+
+    async function saveEntitlementChanges() {
+      const dirty = getEntDirtyIds();
+      if (!dirty.length) { showAdminMsg('entMsg', 'ok', '当前没有未保存的策略变更'); return; }
+      const btn = document.getElementById('entSaveBtn');
+      btn.disabled = true;
+      try {
+        const rules = dirty.map(fid => ({
+          featureId: fid,
+          unlockTier: entState.draft[fid].unlockTier,
+          standaloneDownloadable: entState.draft[fid].standaloneDownloadable,
+          cloudCoreProtected: entState.draft[fid].cloudCoreProtected
+        }));
+        await adminApi('/api/v1/admin/entitlement/rules/batch', { method: 'POST', body: JSON.stringify({ rules }) });
+        await loadEntitlements();
+        showAdminMsg('entMsg', 'ok', '已成功写入服务端并同步 ' + rules.length + ' 项工具付费/独立下载策略！刷新官网 /website/ 即可看到最新配置。');
+      } catch (e) {
+        showAdminMsg('entMsg', 'err', '保存失败：' + e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function resetEntitlementDefaults() {
+      if (!confirm('确认将全部 ' + entState.rules.length + ' 项功能重置为官方默认收费档位与独立下载策略吗？')) return;
+      try {
+        await adminApi('/api/v1/admin/entitlement/rules', { method: 'POST', body: JSON.stringify({ resetDefaults: true }) });
+        await loadEntitlements();
+        showAdminMsg('entMsg', 'ok', '已重置全部 ' + entState.rules.length + ' 项功能为官方默认策略。');
+      } catch (e) { showAdminMsg('entMsg', 'err', '重置失败：' + e.message); }
+    }
+
+    /* ─── Tab 3: Five Payment Channels ─── */
+    async function loadPaymentProviders() {
+      try {
+        const d = await adminApi('/api/v1/admin/payment/providers');
+        payState.providers = Array.isArray(d.providers) ? d.providers : [];
+        payState.loaded = true;
+        document.getElementById('payNotifyBase').textContent = (d.notifyBaseUrl || (location.origin + '/api/v1/payment/notify/')) + '{provider}';
+        document.getElementById('paySandboxToggle').checked = !!d.sandboxEnabled;
+        renderPaymentProviders();
+      } catch (e) {
+        showAdminMsg('payAdminMsg', 'err', '加载支付渠道失败：' + e.message);
+      }
+    }
+
+    function renderPaymentProviders() {
+      const grid = document.getElementById('payProvidersGrid');
+      grid.innerHTML = payState.providers.map(p => {
+        const pid = escHtml(p.id);
+        const statusBadge = (p.configured && p.enabled)
+          ? '<span class="badge ok">已启用 · v' + escHtml(p.version || 1) + '</span>'
+          : (p.configured ? '<span class="badge warn">已配置 · 未启用</span>' : '<span class="badge">待配置密钥</span>');
+        const fieldsHtml = (p.fields || []).map(f => {
+          const fk = escHtml(f.key);
+          const inputId = 'pf_' + pid + '_' + fk;
+          const hasSec = !!(p.hasSecrets && p.hasSecrets[f.key]);
+          const maskedVal = (p.maskedValues && p.maskedValues[f.key]) || '';
+          const isPem = /pem|cert|private|public/i.test(f.key);
+          const hint = f.secret && hasSec ? (' <span class="badge ok">已保存 ' + escHtml(maskedVal) + '</span>') : '';
+          const reqMark = f.required ? ' <span style="color:#f87171">*</span>' : '';
+          const ph = f.secret && hasSec ? '留空将保留已加密存储的密钥' : (f.placeholder || f.default || '');
+          const curVal = f.secret ? '' : (maskedVal || f.default || '');
+          const ctrl = isPem
+            ? '<textarea id="' + inputId + '" data-pf-key="' + fk + '" data-secret="' + (f.secret ? '1' : '0') + '" data-has-sec="' + (hasSec ? '1' : '0') + '" placeholder="' + escHtml(ph) + '">' + escHtml(curVal) + '</textarea>'
+            : '<input class="input" id="' + inputId + '" type="' + (f.secret ? 'password' : 'text') + '" autocomplete="new-password" data-pf-key="' + fk + '" data-secret="' + (f.secret ? '1' : '0') + '" data-has-sec="' + (hasSec ? '1' : '0') + '" value="' + escHtml(curVal) + '" placeholder="' + escHtml(ph) + '" />';
+          return '<div class="field"><label>' + escHtml(f.label) + reqMark + hint + '</label>' + ctrl + '</div>';
+        }).join('');
+        return '<div class="pay-card" id="payCard_' + pid + '">' +
+          '<div class="row" style="justify-content:space-between;margin-bottom:10px"><div><b>' + escHtml(p.name) + '</b> <span class="badge">' + escHtml(p.badge || p.id) + '</span></div>' + statusBadge + '</div>' +
+          '<div class="muted" style="margin-bottom:10px;font-size:12px">回调地址：<code>' + escHtml(location.origin + '/api/v1/payment/notify/' + p.id) + '</code></div>' +
+          fieldsHtml +
+          '<div class="row" style="justify-content:space-between;margin-top:12px">' +
+            '<label style="cursor:pointer"><input type="checkbox" id="payEn_' + pid + '" ' + (p.enabled ? 'checked' : '') + ' /> 启用该支付渠道</label>' +
+            '<button class="btn sm" onclick="savePaymentProvider(\'' + pid + '\')">AES-256-GCM 加密保存</button>' +
+          '</div>' +
+          '<div class="msg" id="payMsg_' + pid + '"></div>' +
+        '</div>';
+      }).join('');
+    }
+
+    async function savePaymentProvider(providerId) {
+      const card = document.getElementById('payCard_' + providerId);
+      if (!card) return;
+      const cfg = {};
+      card.querySelectorAll('[data-pf-key]').forEach(el => {
+        const k = el.dataset.pfKey;
+        const val = (el.value || '').trim();
+        if (el.dataset.secret === '1' && val === '' && el.dataset.hasSec === '1') {
+          cfg[k] = '__KEEP_EXISTING__';
+        } else {
+          cfg[k] = val;
+        }
+      });
+      const enabled = !!document.getElementById('payEn_' + providerId).checked;
+      try {
+        await adminApi('/api/v1/admin/payment/providers/' + encodeURIComponent(providerId), {
+          method: 'POST',
+          body: JSON.stringify({ providerId, enabled, config: cfg })
+        });
+        await loadPaymentProviders();
+        await loadOverview();
+        showAdminMsg('payMsg_' + providerId, 'ok', '渠道密钥已通过 AES-256-GCM 加密保存并生效！');
+      } catch (e) {
+        showAdminMsg('payMsg_' + providerId, 'err', '保存失败：' + e.message);
+      }
+    }
+
+    async function togglePaySandbox(enabled) {
+      try {
+        await adminApi('/api/v1/admin/payment/sandbox', { method: 'POST', body: JSON.stringify({ enabled }) });
+        showAdminMsg('payAdminMsg', 'ok', enabled ? '已开启服务端沙盒测试支付（仅用于联调）' : '已关闭服务端沙盒支付（生产安全模式）');
+      } catch (e) { showAdminMsg('payAdminMsg', 'err', e.message); }
+    }
+
+    async function loadPaymentNotifications() {
+      try {
+        const d = await adminApi('/api/v1/admin/payment/notifications');
+        const list = Array.isArray(d.notifications) ? d.notifications : [];
+        document.getElementById('payNotifBody').innerHTML = list.map(n =>
+          '<tr><td>' + escHtml(n.createdAt || '-') + '</td><td>' + escHtml(n.providerId) + '</td><td><code>' + escHtml(n.merchantOrderNo || '-') + '</code></td><td>¥' + escHtml(((n.amountFen || 0) / 100).toFixed(2)) + '</td><td>' + escHtml(n.status) + '</td><td>' + escHtml(n.error || '-') + '</td></tr>'
+        ).join('') || '<tr><td colspan="6" class="muted">暂无支付回调记录</td></tr>';
+      } catch (e) {}
+    }
+
+    /* ─── Tab 4: WeChat & Google OAuth Config ─── */
+    async function loadOAuthConfig() {
+      try {
+        const d = await adminApi('/api/v1/portal/admin/oauth-config');
+        oauthState.loaded = true;
+        const wx = d.wechat || {};
+        document.getElementById('oauthWxEnabled').checked = !!wx.enabled;
+        document.getElementById('oauthWxAppId').value = wx.appId || '';
+        document.getElementById('oauthWxSecret').value = '';
+        document.getElementById('oauthWxSecHint').textContent = wx.hasSecret ? ('（已加密保存：' + wx.secretMasked + '）') : '（未配置）';
+        document.getElementById('oauthWxRedirect').value = wx.redirectUri || '';
+        document.getElementById('oauthWxEffUri').textContent = wx.effectiveRedirectUri || '-';
+        document.getElementById('oauthWxDevMock').checked = !!wx.devMock;
+        const wxBadge = document.getElementById('wxStatusBadge');
+        wxBadge.className = 'badge ' + (wx.officialReady ? 'ok' : 'warn');
+        wxBadge.textContent = wx.officialReady ? '官方扫码已就绪' : (wx.devMock ? '测试模拟模式' : '待配置 AppID / Secret');
+
+        const gg = d.google || {};
+        document.getElementById('oauthGgEnabled').checked = !!gg.enabled;
+        document.getElementById('oauthGgClientId').value = gg.clientId || '';
+        document.getElementById('oauthGgSecret').value = '';
+        document.getElementById('oauthGgSecHint').textContent = gg.hasSecret ? ('（已加密保存：' + gg.secretMasked + '）') : '（未配置）';
+        document.getElementById('oauthGgRedirect').value = gg.redirectUri || '';
+        document.getElementById('oauthGgEffUri').textContent = gg.effectiveRedirectUri || '-';
+        document.getElementById('oauthGgJsOrigin').textContent = gg.jsOrigin || d.publicOrigin || location.origin;
+        const ggBadge = document.getElementById('ggStatusBadge');
+        ggBadge.className = 'badge ' + (gg.ready ? 'ok' : 'warn');
+        ggBadge.textContent = gg.ready ? 'Google 一键登录已就绪' : '待配置 Client ID / Secret';
+      } catch (e) {
+        showAdminMsg('wxOAuthMsg', 'err', '加载登录配置失败：' + e.message);
+      }
+    }
+
+    async function saveOAuthConfig(provider) {
+      const payload = {};
+      if (provider === 'wechat') {
+        payload.wechat = {
+          enabled: document.getElementById('oauthWxEnabled').checked,
+          appId: document.getElementById('oauthWxAppId').value.trim(),
+          appSecret: document.getElementById('oauthWxSecret').value.trim(),
+          redirectUri: document.getElementById('oauthWxRedirect').value.trim(),
+          devMock: document.getElementById('oauthWxDevMock').checked
+        };
+      } else {
+        payload.google = {
+          enabled: document.getElementById('oauthGgEnabled').checked,
+          clientId: document.getElementById('oauthGgClientId').value.trim(),
+          clientSecret: document.getElementById('oauthGgSecret').value.trim(),
+          redirectUri: document.getElementById('oauthGgRedirect').value.trim()
+        };
+      }
+      const msgId = provider === 'wechat' ? 'wxOAuthMsg' : 'ggOAuthMsg';
+      try {
+        await adminApi('/api/v1/portal/admin/oauth-config', { method: 'PUT', body: JSON.stringify(payload) });
+        await loadOAuthConfig();
+        await loadOverview();
+        showAdminMsg(msgId, 'ok', (provider === 'wechat' ? '微信扫码登录' : 'Google 邮箱一键登录') + '配置已 AES-256-GCM 加密保存，官网 /website/ 已即时生效！');
+      } catch (e) {
+        showAdminMsg(msgId, 'err', '保存失败：' + e.message);
+      }
+    }
+
     loadOverview().catch(e => { document.getElementById('infraStatus').textContent = '加载失败：' + e.message; });
   </script>
 </body>

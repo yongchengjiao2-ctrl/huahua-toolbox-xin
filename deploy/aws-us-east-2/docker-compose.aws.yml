@@ -31,6 +31,7 @@ services:
       - huahua_aws_pgdata:/var/lib/postgresql/data
       - ../us-server/migrations/001_init_postgres.sql:/docker-entrypoint-initdb.d/001_init_postgres.sql:ro
       - ./migrations/002_fusion_postgres.sql:/docker-entrypoint-initdb.d/002_fusion_postgres.sql:ro
+      - ./migrations/003_google_oauth_postgres.sql:/docker-entrypoint-initdb.d/003_google_oauth_postgres.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-huahua} -d ${POSTGRES_DB:-huahua_toolbox}"]
       interval: 10s
@@ -58,6 +59,7 @@ services:
       HUAHUA_ADDR: "0.0.0.0:8080"
       HUAHUA_DATA_DIR: "/data"
       HUAHUA_WEB_DIR: "/app/ui"
+      HUAHUA_WEBSITE_DIR: "/app/website"
       HUAHUA_PLUGINS_DIR: "/app/plugins/yingce-core"
       HUAHUA_PUBLIC_URL: "${HUAHUA_PUBLIC_URL:-http://localhost}"
 
@@ -96,11 +98,16 @@ services:
       # 支付默认收款位置路由（「支付到哪个位置」）
       HUAHUA_PAYMENT_DEFAULT_DEST: "${HUAHUA_PAYMENT_DEFAULT_DEST:-dest_default_primary}"
 
-      # 微信开放平台网站应用扫码登录（生产默认关闭 dev mock）
+      # 微信开放平台网站应用扫码登录（生产默认关闭 dev mock；也可在 /portal/admin 热配置）
       HUAHUA_WECHAT_OPEN_APP_ID: "${HUAHUA_WECHAT_OPEN_APP_ID:-}"
       HUAHUA_WECHAT_OPEN_APP_SECRET: "${HUAHUA_WECHAT_OPEN_APP_SECRET:-}"
       HUAHUA_WECHAT_OPEN_REDIRECT_URI: "${HUAHUA_WECHAT_OPEN_REDIRECT_URI:-}"
       HUAHUA_WECHAT_DEV_MOCK: "${HUAHUA_WECHAT_DEV_MOCK:-false}"
+
+      # Google 邮箱一键登录（Google OAuth 2.0 + One-Tap；也可在 /portal/admin 热配置）
+      HUAHUA_GOOGLE_CLIENT_ID: "${HUAHUA_GOOGLE_CLIENT_ID:-}"
+      HUAHUA_GOOGLE_CLIENT_SECRET: "${HUAHUA_GOOGLE_CLIENT_SECRET:-}"
+      HUAHUA_GOOGLE_REDIRECT_URI: "${HUAHUA_GOOGLE_REDIRECT_URI:-}"
 
       # 短信验证码网关（生产默认关闭 dev echo）
       HUAHUA_SMS_PROVIDER: "${HUAHUA_SMS_PROVIDER:-local}"

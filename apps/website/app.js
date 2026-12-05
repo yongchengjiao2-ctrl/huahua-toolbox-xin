@@ -3,8 +3,8 @@
    - 金渐层小猫视觉与星尘爪印氛围画布
    - 白天 / 黑夜一键切换与强调色微调
    - BackendBridge 实时后端融合连接层（离线静态预览自动平滑回退）
-   - 统一账号体系（密码 / 短信 / 自由注册 / 微信扫码强制绑手机）
-   - 45 项工具收费等级与独立下载「前后端双向实时配置」
+   - 统一账号体系（Google 邮箱一键登录 / 微信扫码绑手机 / 账号密码 / 手机验证码）
+   - 45 项工具收费等级与独立下载由后端管理后台统一配置并实时同步
    - 真实安装包下载（登录门控 + 反机器人校验）与真实网页收银台
    ═══════════════════════════════════════════════════════════════════ */
 (() => {
@@ -17,13 +17,6 @@
 
   const G = Object.fromEntries(HH.groups.map(g => [g.id, g]));
   const T = Object.fromEntries(HH.tools.map(t => [t.id, t]));
-
-  // 保存初始默认规则快照，支持一键重置
-  const DEFAULT_RULES = Object.fromEntries(HH.tools.map(t => [t.id, {
-    unlockTier: t.unlockTier || 'free_forever',
-    standalone: !!t.standalone,
-    cloudCoreProtected: !!t.cloudCoreProtected
-  }]));
 
   // 原始带占位符的模板备份（每次动态重算时重新渲染）
   const RAW_PLAN_FEATS = HH.plans.map(p => [...p.feats]);
@@ -68,11 +61,24 @@
     connected: false,
     probing: true,
     siteInfo: null,
+    portalInfo: null,
     matrixSummary: null,
     antiCrackLevel: 'L2_CLOUD_CORE',
     catalog: null,
     serverRuleKeys: new Set()
   };
+
+  function syncPortalCookie(tok) {
+    try {
+      if (tok) {
+        storeSet('huahua_portal_token', tok);
+        document.cookie = 'huahua_portal_token=' + encodeURIComponent(tok) + '; path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+      } else {
+        storeDel('huahua_portal_token');
+        document.cookie = 'huahua_portal_token=; path=/; Max-Age=0';
+      }
+    } catch (e) { /* ignore */ }
+  }
 
   const auth = {
     token: storeGet('hh-auth-token', ''),
@@ -301,33 +307,6 @@
     return { init, recolor };
   })();
 
-  /* ───────── 本地策略覆盖持久化（离线演示模式 / 后端未含 standaloneDownloadable 时的辅助存储） ───────── */
-  function loadLocalPolicyOverrides() {
-    try {
-      const raw = storeGet('hh-local-policy-overrides', '');
-      if (!raw) return {};
-      const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch (e) {
-      return {};
-    }
-  }
-
-  function saveLocalPolicyOverrides(map) {
-    storeSet('hh-local-policy-overrides', JSON.stringify(map || {}));
-  }
-
-  function applyLocalPolicyOverrides(applyTier) {
-    const ov = loadLocalPolicyOverrides();
-    for (const t of HH.tools) {
-      const item = ov[t.id];
-      if (!item) continue;
-      if (applyTier && UNLOCK_META[item.unlockTier]) t.unlockTier = item.unlockTier;
-      if (typeof item.standalone === 'boolean') t.standalone = item.standalone;
-      if (applyTier && typeof item.cloudCoreProtected === 'boolean') t.cloudCoreProtected = item.cloudCoreProtected;
-    }
-  }
-
   /* ───────── BackendBridge：真实前后端融合连接层 ───────── */
   async function apiFetch(path, opts = {}) {
     const url = (backend.apiBase || '') + path;
@@ -394,7 +373,7 @@
       if (syncBadge) {
         syncBadge.classList.add('live');
         syncBadge.textContent = isAdminUser()
-          ? '🟢 实时后端 · 管理员可双向同步'
+          ? '🟢 实时后端 · 管理员可在后台 (/portal/admin) 配置付费频道'
           : '🟢 已同步服务端权威收费矩阵';
       }
       if (footerStatus) {
@@ -405,7 +384,7 @@
       connText.textContent = '静态预览模式 · 点击配置后端';
       if (syncBadge) {
         syncBadge.classList.remove('live');
-        syncBadge.textContent = '🟡 离线预览模式（支持本地实时勾选）';
+        syncBadge.textContent = '🟡 离线静态预览模式（只读展示）';
       }
       if (footerStatus) {
         footerStatus.innerHTML = `<span style="color:var(--trial);font-weight:700">● 离线静态预览模式</span> · 启动 core-engine 后可一键直连实时数据库`;
@@ -463,9 +442,6 @@
     backend.matrixSummary = res.data.summary || null;
     backend.serverRuleKeys.clear();
 
-    const localOv = loadLocalPolicyOverrides();
-    let hasServerStandaloneField = false;
-
     for (const item of res.data.items) {
       const fid = item.featureId;
       backend.serverRuleKeys.add(fid);
@@ -476,7 +452,6 @@
       }
       if (typeof item.standaloneDownloadable === 'boolean') {
         t.standalone = item.standaloneDownloadable;
-        hasServerStandaloneField = true;
       }
       if (typeof item.cloudCoreProtected === 'boolean') {
         t.cloudCoreProtected = item.cloudCoreProtected;
@@ -497,15 +472,6 @@
       t._enabled = item.enabled !== false;
     }
 
-    // 若服务端暂未返回 standaloneDownloadable 字段，保留本地管理员在前端勾选的独立下载偏好
-    if (!hasServerStandaloneField) {
-      for (const t of HH.tools) {
-        if (localOv[t.id] && typeof localOv[t.id].standalone === 'boolean') {
-          t.standalone = localOv[t.id].standalone;
-        }
-      }
-    }
-
     refreshAllViews();
     return true;
   }
@@ -523,6 +489,7 @@
     if (res.ok && res.data && res.data.user) {
       auth.user = res.data.user;
       auth.wallet = res.data.wallet || null;
+      syncPortalCookie(auth.token);
       renderAuthButton();
       updateConnectionUI();
       return true;
@@ -532,6 +499,7 @@
       auth.user = null;
       auth.wallet = null;
       storeDel('hh-auth-token');
+      syncPortalCookie('');
       renderAuthButton();
       updateConnectionUI();
     }
@@ -548,6 +516,61 @@
     return null;
   }
 
+  async function fetchPortalSiteInfo() {
+    if (!backend.connected) return null;
+    const res = await apiFetch('/api/v1/portal/site-info', { timeoutMs: 4500 });
+    if (res.ok && res.data && res.data.ok) {
+      backend.portalInfo = res.data;
+      if (res.data.googleEnabled && res.data.googleClientId && !auth.user) {
+        initGoogleOneTapIfAvailable(res.data.googleClientId);
+      }
+      if (authModal.classList.contains('show')) renderAuthModal();
+      return res.data;
+    }
+    return null;
+  }
+
+  let gisLoadedClientId = '';
+  function initGoogleOneTapIfAvailable(clientId) {
+    if (!clientId || gisLoadedClientId === clientId) return;
+    gisLoadedClientId = clientId;
+    const mountGis = () => {
+      try {
+        if (!window.google || !window.google.accounts || !window.google.accounts.id) return;
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: handleGoogleOneTapCredential,
+          auto_select: false,
+          cancel_on_tap_outside: true
+        });
+      } catch (e) { /* ignore GIS init failures in restricted networks */ }
+    };
+    if (window.google && window.google.accounts && window.google.accounts.id) {
+      mountGis();
+      return;
+    }
+    if (document.getElementById('hh-google-gis-script')) return;
+    const sc = document.createElement('script');
+    sc.id = 'hh-google-gis-script';
+    sc.src = 'https://accounts.google.com/gsi/client';
+    sc.async = true;
+    sc.defer = true;
+    sc.onload = mountGis;
+    sc.onerror = () => { /* graceful fallback to OAuth popup/redirect */ };
+    document.head.appendChild(sc);
+  }
+
+  async function handleGoogleOneTapCredential(response) {
+    const credential = response && response.credential;
+    if (!credential || !backend.connected) return;
+    const res = await apiFetch('/api/v1/portal/auth/google/onetap', { json: { credential } });
+    if (res.ok && res.data && (res.data.accessToken || res.data.token)) {
+      await finishAuthLogin(res.data.accessToken || res.data.token, res.data.user);
+    } else {
+      toast((res && res.error) || 'Google 一键登录校验失败，请重试', '⚠', 3800);
+    }
+  }
+
   async function probeAndSync(showToast) {
     backend.probing = true;
     updateConnectionUI();
@@ -557,7 +580,6 @@
     if (isStaticDevPath) {
       backend.probing = false;
       backend.connected = false;
-      applyLocalPolicyOverrides(true);
       const savedDemo = storeGet('hh-demo-user', '');
       if (savedDemo) {
         try { auth.user = JSON.parse(savedDemo); } catch (e) { auth.user = null; }
@@ -576,14 +598,15 @@
       await refreshSession();
       await syncMatrixFromServer();
       fetchPayCatalog();
+      await fetchPortalSiteInfo();
       updateConnectionUI();
+      await handleIncomingOAuthCallback();
       if (showToast) toast('已成功连接实时后端并同步 45 项策略矩阵', '🟢');
       return true;
     }
 
     backend.probing = false;
     backend.connected = false;
-    applyLocalPolicyOverrides(true);
     // 离线模式下恢复本地演示登录态
     const savedDemo = storeGet('hh-demo-user', '');
     if (savedDemo) {
@@ -656,7 +679,7 @@
   let awIdx = 0, awTimer = null, awUser = false;
   awSide.innerHTML = HH.groups.map((g, i) =>
     `<button type="button" data-i="${i}" style="--gc:${g.color}" title="${esc(g.name)}"><span class="ico">${g.icon}</span><span class="lbl">${esc(g.name)}</span><i class="progress"></i></button>`
-  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png" alt="" />金渐层花花</b>45 项工具 · 前后端策略同步</div>`;
+  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png" alt="" />金渐层花花</b>45 项工具 · 后端策略实时同步</div>`;
 
   function awShow(i) {
     awIdx = i;
@@ -702,7 +725,7 @@
     `我是金渐层花花，${HH.tools.length} 款工具随时待命！`,
     '第 12 集剪映草稿导出好啦，快审片喵~',
     '点顶栏 ☀️/🌙 可以一键切换白天暖纸和黑夜深炭哦！',
-    '管理员点「⚙ 付费配置」可以自由勾选免费/付费项目喵~',
+    '支持微信扫码和 Google 邮箱一键登录，官网与客户端全通用喵~',
     `我有 ${HH.brand.petsCount - 1} 位桌宠小伙伴，免费抱我回家！`
   ];
   let petIdx = 0;
@@ -763,7 +786,7 @@
 
     const metaDesc = document.querySelector('meta[name=description]');
     if (metaDesc) {
-      metaDesc.content = `花花工具箱：${m.total} 项短剧与漫剧工具（${m.free} 款永久免费、${m.trial} 款试后付费、${m.paid} 款付费专享、${m.standalone} 款独立下载），前后端自由配置，一次注册全端通用。`;
+      metaDesc.content = `花花工具箱：${m.total} 项短剧与漫剧工具（${m.free} 款永久免费、${m.trial} 款试后付费、${m.paid} 款付费专享、${m.standalone} 款独立下载），支持微信扫码与 Google 邮箱一键登录、后端管理控制台权威同步策略。`;
     }
     const palIn = $('#paletteInput');
     if (palIn) palIn.placeholder = `搜索全部 ${m.total} 项工具…`;
@@ -899,7 +922,7 @@
       .sort((a, b) => (orderRank[a.unlockTier] ?? 9) - (orderRank[b.unlockTier] ?? 9));
 
     if (!list.length) {
-      $('#dlList').innerHTML = `<div class="empty" style="grid-column:1/-1;padding:36px 0"><div class="empty-pet">🐾</div><p>该分类下暂未上架独立下载软件，点击右上角「⚙ 付费配置」可随时开启任意工具的独立下载。</p></div>`;
+      $('#dlList').innerHTML = `<div class="empty" style="grid-column:1/-1;padding:36px 0"><div class="empty-pet">🐾</div><p>该分类下暂未上架独立下载软件，管理员可在后端管理控制台随时上架。</p></div>`;
       syncBatch();
       return;
     }
@@ -1294,7 +1317,6 @@
 
   document.addEventListener('click', e => {
     if (e.target.closest('[data-action="download-main"]')) downloadMain();
-    if (e.target.closest('[data-open-policy]')) { e.preventDefault(); openPolicyModal(); }
     const oa = e.target.closest('[data-open-auth]');
     if (oa) { e.preventDefault(); openAuthModal(oa.dataset.openAuth || 'login'); }
   });
@@ -1375,7 +1397,7 @@
   const drawer = $('#drawer'), scrim = $('#scrim');
   function lock(on) { document.body.classList.toggle('locked', on); }
   function syncBodyLock() {
-    const anyOpen = drawer.classList.contains('show') || checkout.classList.contains('show') || authModal.classList.contains('show') || policyModal.classList.contains('show') || antibotModal.classList.contains('show');
+    const anyOpen = drawer.classList.contains('show') || checkout.classList.contains('show') || authModal.classList.contains('show') || antibotModal.classList.contains('show');
     lock(anyOpen);
   }
 
@@ -1441,7 +1463,6 @@
           <div><small>防破解保护</small><b>${t.cloudCoreProtected ? '☁ 云端加密保护' : '本地可运行'}</b></div>
           <div><small>AI 算力</small><b>${t.credit ? '按积分计费' : '不消耗积分'}</b></div>
         </div>
-        <div style="margin-top:16px"><button type="button" class="btn btn-soft btn-xs" data-open-policy>⚙ 在策略面板调整此工具收费/独立下载</button></div>
         ${related.length ? `<h4>同组软件</h4><div class="d-related">${related.map(r => { const rm = UNLOCK_META[r.unlockTier] || UNLOCK_META.free_forever; return `<button type="button" data-open="${esc(r.id)}"><span>${esc(r.icon)}</span>${esc(r.name)}<span class="tag ${rm.cls}">${esc(rm.label)}</span></button>`; }).join('')}</div>` : ''}
       </div>
       <div class="d-cta"><div class="price">${price}</div>${ctas}</div>`;
@@ -1497,6 +1518,7 @@
     wxPollTimer: null,
     wxState: '',
     wxMode: '',
+    wxAuthorizeUrl: '',
     wxQrImg: '',
     wxMockAvailable: false,
     wxNeedBind: false,
@@ -1505,6 +1527,22 @@
     err: '',
     okMsg: ''
   };
+
+  const GOOGLE_G_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.94H1.28v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.28 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.28a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.6l4 3.1c.95-2.83 3.6-4.94 6.72-4.94z"/></svg>`;
+  const WECHAT_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.69 3C4.44 3 1 5.93 1 9.54c0 2.04 1.12 3.86 2.86 5.05l-.72 2.15 2.47-1.24c.96.28 2 .43 3.08.43.29 0 .58-.02.86-.04-.19-.6-.29-1.22-.29-1.88 0-3.36 3.11-6.08 6.95-6.08.28 0 .56.02.83.05C16.29 5.08 12.83 3 8.69 3zm-2.55 4.2a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm5.1 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm4.97 2.23c-3.2 0-5.8 2.2-5.8 4.92s2.6 4.92 5.8 4.92c.79 0 1.54-.14 2.23-.39l2.03 1.02-.58-1.74C21.18 17.16 22 15.83 22 14.35c0-2.72-2.6-4.92-5.79-4.92zm-2 3.22a.82.82 0 1 1 0 1.64.82.82 0 0 1 0-1.64zm4 0a.82.82 0 1 1 0 1.64.82.82 0 0 1 0-1.64z"/></svg>`;
+
+  function renderQuickOAuthButtons() {
+    const gReady = !!(backend.connected && backend.portalInfo && backend.portalInfo.googleEnabled);
+    const wxReady = !!(backend.connected && backend.portalInfo && (backend.portalInfo.wechatEnabled || backend.portalInfo.wechatOfficialMode));
+    const wxMock = !!(backend.connected && backend.portalInfo && backend.portalInfo.wechatDevMock);
+    const gTag = gReady ? '<span class="oauth-badge on">一键</span>' : (backend.connected ? '<span class="oauth-badge">待配置</span>' : '');
+    const wxTag = wxReady ? '<span class="oauth-badge on">扫码</span>' : (wxMock ? '<span class="oauth-badge on">测试</span>' : (backend.connected ? '<span class="oauth-badge">待配置</span>' : ''));
+    return `<div class="oauth-quick-grid">
+      <button type="button" class="oauth-btn oauth-btn-google" id="quickGoogleLoginBtn">${GOOGLE_G_SVG}<span>Google 邮箱</span>${gTag}</button>
+      <button type="button" class="oauth-btn oauth-btn-wechat" data-auth-tab="wechat">${WECHAT_SVG}<span>微信扫码</span>${wxTag}</button>
+    </div>
+    <div class="oauth-divider"><span>或使用花花统一账号</span></div>`;
+  }
 
   function clearWxPolling() {
     if (authUI.wxPollTimer) { clearInterval(authUI.wxPollTimer); authUI.wxPollTimer = null; }
@@ -1622,19 +1660,21 @@
           </div>
           <div class="account-card">
             <div class="account-row"><span>账号 / 昵称</span><b>${esc(u.displayName || u.username)}（@${esc(u.username)}）</b></div>
-            <div class="account-row"><span>身份角色</span><b>${adm ? '⚙ 平台管理员（可实时配置付费项目）' : '创作者成员'}</b></div>
+            <div class="account-row"><span>身份角色</span><b>${adm ? '⚙ 平台管理员' : '创作者成员'}</b></div>
             <div class="account-row"><span>绑定手机</span><b>${esc(u.phoneMasked || (u.phone ? u.phone : '未绑定'))}</b></div>
+            <div class="account-row"><span>Google 邮箱</span><b>${u.googleBound ? esc(u.googleEmail || u.email || '已绑定') : (u.email ? esc(u.email) : '未绑定')}</b></div>
+            <div class="account-row"><span>微信账号</span><b>${u.wechatBound ? esc(u.wechatNickname || '已绑定') : '未绑定'}</b></div>
             <div class="account-row"><span>连接模式</span><b>${backend.connected ? '🟢 实时后端' : '🟡 离线预览账号'}</b></div>
           </div>
           <div style="display:grid;gap:8px">
-            <button type="button" class="btn btn-accent" style="width:100%" id="authGoPolicy">⚙ 打开 45 项付费与独立下载策略配置</button>
+            ${adm && backend.connected ? `<a class="btn btn-accent" style="width:100%" href="${esc((backend.apiBase || '') + '/portal/admin')}" target="_blank" rel="noopener noreferrer">⚙ 进入后端管理后台（付费频道 / 支付渠道 / 登录配置）</a>` : ''}
             <div style="display:flex;gap:8px">
               <button type="button" class="btn btn-ghost" style="flex:1" id="authGoPay">💎 升级会员 / 充值</button>
               <button type="button" class="btn btn-ghost" style="flex:1;color:var(--danger)" id="authLogoutBtn">退出登录</button>
             </div>
           </div>`;
       } else if (atab === 'orders') {
-        const stLabel = s => ({ paid: '✓ 已支付', pending: '⏳ 待支付', expired: '已过期', closed: '已关闭' }[s] || s || '处理中');
+        const stLabel = s => ({ paid: '✓ 已支付', credited: '✓ 已入账', pending: '⏳ 待支付', expired: '已过期', closed: '已关闭' }[s] || s || '处理中');
         if (authUI.ordersLoading) {
           tabBody = `<div class="acc-empty">正在加载服务端订单记录…</div>`;
         } else if (!authUI.orders || !authUI.orders.length) {
@@ -1642,8 +1682,8 @@
         } else {
           tabBody = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span style="font-size:12px;color:var(--muted)">最近 ${authUI.orders.length} 条全端统一订单</span><button type="button" class="link" id="accRefreshOrders">↻ 刷新</button></div>
             <div class="acc-list">${authUI.orders.map(o => `<div class="acc-item">
-              <div><b>${esc(o.productName || o.productId || '订单')}</b><small>${esc(o.merchantOrderNo || o.orderNo || '')} · ${esc(o.provider || '')}</small></div>
-              <div class="acc-item-r"><b>¥${(Number(o.amountCents || 0) / 100).toFixed(2)}</b><small style="color:${o.status === 'paid' ? 'var(--free)' : 'var(--muted)'}">${esc(stLabel(o.status))}</small></div>
+              <div><b>${esc(o.productName || o.productId || '订单')}</b><small>${esc(o.merchantOrderNo || o.orderNo || '')} · ${esc(o.provider || o.channel || '')}</small></div>
+              <div class="acc-item-r"><b>¥${(Number(o.amountCents || 0) / 100).toFixed(2)}</b><small style="color:${o.status === 'paid' || o.status === 'credited' ? 'var(--free)' : 'var(--muted)'}">${esc(stLabel(o.status))}</small></div>
             </div>`).join('')}</div>`;
         }
       } else if (atab === 'lease') {
@@ -1697,8 +1737,9 @@
     let bodyHTML = '';
     if (authUI.tab === 'login') {
       bodyHTML = `
-        <div class="auth-hint">一次注册，<b>花花工具箱 Windows 客户端</b>与<b>官网下载/充值</b>完全通用。${!backend.connected ? '<br/>当前处于<b>离线静态预览模式</b>，可在下方一键体验演示账号，或填入 core-engine 地址直连真实后端。' : ''}</div>
+        <div class="auth-hint">一次注册，<b>花花工具箱 Windows 客户端</b>与<b>官网下载/充值</b>完全通用。${!backend.connected ? '<br/>当前处于<b>离线静态预览模式</b>，可在下方体验演示账号，或填入 core-engine 地址直连真实后端。' : ''}</div>
         ${msgHTML}
+        ${renderQuickOAuthButtons()}
         <div style="display:flex;gap:10px;margin-bottom:12px;font-size:12.5px">
           <button type="button" class="link" data-login-sub="password" style="${authUI.loginSub === 'password' ? 'text-decoration:underline' : 'opacity:.65'}">账号密码登录</button>
           <span style="opacity:.3">|</span>
@@ -1714,13 +1755,13 @@
         <button type="button" class="btn btn-accent" style="width:100%;margin-top:4px" id="doLoginBtn">登录统一账号</button>
         ${!backend.connected ? `
           <div style="display:flex;gap:8px;margin-top:10px">
-            <button type="button" class="btn btn-ghost btn-sm" style="flex:1" data-demo-login="admin">体验管理员登录</button>
-            <button type="button" class="btn btn-ghost btn-sm" style="flex:1" data-demo-login="member">体验普通用户登录</button>
+            <button type="button" class="btn btn-ghost btn-sm" style="flex:1" data-demo-login="member">体验普通用户登录（预览）</button>
           </div>` : ''}`;
     } else if (authUI.tab === 'register') {
       bodyHTML = `
-        <div class="auth-hint">完成自由注册后，该账号自动同步至 <b>Windows 花花工具箱</b> 与本官网，赠送 100 体验积分。</div>
+        <div class="auth-hint">完成自由注册（或点击上方 <b>Google 邮箱一键登录</b>）后，该账号自动同步至 <b>Windows 花花工具箱</b> 与本官网，赠送 100 体验积分。</div>
         ${msgHTML}
+        ${renderQuickOAuthButtons()}
         <div class="field"><label>用户名（3~48 位字母、数字或 _ . -）</label><input id="regUser" placeholder="例如 huahua_creator" autocomplete="username" /></div>
         <div class="field"><label>登录密码（不少于 6 位）</label><input id="regPass" type="password" placeholder="设置登录密码" autocomplete="new-password" /></div>
         <div class="field"><label>手机号</label><input id="regPhone" placeholder="中国大陆 11 位手机号或 +国际区号" /></div>
@@ -1741,20 +1782,22 @@
           <button type="button" class="btn btn-accent" style="width:100%" id="doWxBindBtn">完成手机号绑定并登录</button>`;
       } else {
         const wxHint = authUI.wxMode === 'official'
-          ? '请使用微信扫一扫授权登录'
+          ? '请使用微信「扫一扫」扫描下方二维码，授权后自动同步账号'
           : (authUI.wxMockAvailable
-            ? '当前为测试扫码模式，可点击下方按钮体验模拟扫码 + 强制绑手机'
-            : '微信开放平台 AppID 尚未配置（生产安全默认关闭模拟扫码），请先使用账号密码或手机验证码登录');
+            ? '当前为后端联调测试扫码模式，可点击下方按钮体验模拟扫码 + 强制绑手机'
+            : '微信开放平台 AppID / AppSecret 尚未在后端管理后台配置（生产默认关闭模拟扫码）。管理员可登录后台 /portal/admin →「微信扫码 & Google 登录」填入密钥立即启用。');
+        const safeWxHref = authUI.wxMode === 'official' ? safeHttpUrl(authUI.wxAuthorizeUrl) : '';
         bodyHTML = `
           <div class="auth-hint">使用微信扫描二维码快速登录；首次扫码将自动引导<b>绑定手机号</b>，实现官网与桌面端账号合一。</div>
           ${msgHTML}
           <div class="wx-box">
             ${authUI.wxMode === 'official' || authUI.wxMockAvailable
               ? `<div class="wx-qr-frame">${authUI.wxQrImg ? `<img src="${authUI.wxQrImg}" alt="微信登录二维码" />` : '<span style="color:#666;font-size:12px">正在生成二维码…</span>'}</div>`
-              : `<div style="font-size:34px;margin-bottom:8px">🔒</div>`}
+              : `<div style="font-size:34px;margin-bottom:8px">💬</div>`}
             <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;line-height:1.55">${wxHint}</p>
             <div style="display:flex;justify-content:center;flex-wrap:wrap;gap:8px">
-              ${authUI.wxMode === 'official' || authUI.wxMockAvailable ? `<button type="button" class="btn btn-ghost btn-sm" id="refreshWxQrBtn">刷新二维码</button>` : `<button type="button" class="btn btn-accent btn-sm" data-auth-tab="login">切到账号登录</button><button type="button" class="btn btn-ghost btn-sm" data-auth-tab="register">自由注册</button>`}
+              ${authUI.wxMode === 'official' || authUI.wxMockAvailable ? `<button type="button" class="btn btn-ghost btn-sm" id="refreshWxQrBtn">刷新二维码</button>` : `<button type="button" class="btn btn-accent btn-sm" id="quickGoogleLoginBtn">改用 Google 邮箱登录</button><button type="button" class="btn btn-ghost btn-sm" data-auth-tab="login">账号密码登录</button>`}
+              ${safeWxHref ? `<a class="btn btn-accent btn-sm" href="${esc(safeWxHref)}" target="_blank" rel="noopener noreferrer">新窗口微信扫码</a>` : ''}
               ${authUI.wxMockAvailable ? `<button type="button" class="btn btn-accent btn-sm" id="mockWxScanBtn">测试环境模拟扫码</button>` : ''}
             </div>
           </div>`;
@@ -1790,13 +1833,42 @@
     }, 1000);
   }
 
+  async function pollWeChatStateOnce(st) {
+    if (!st) return false;
+    const pr = await apiFetch('/api/v1/portal/auth/wechat/poll?state=' + encodeURIComponent(st));
+    if (!pr.ok || !pr.data) return true;
+    const status = pr.data.status;
+    if (status === 'need_bind_phone' && pr.data.bindToken) {
+      clearWxPolling();
+      authUI.tab = 'wechat';
+      authUI.wxNeedBind = true;
+      authUI.wxBindToken = pr.data.bindToken;
+      authUI.wxNickname = pr.data.wechatProfile?.nickname || '微信创作者';
+      renderAuthModal();
+      return false;
+    } else if (status === 'authenticated' && (pr.data.accessToken || pr.data.token)) {
+      clearWxPolling();
+      await finishAuthLogin(pr.data.accessToken || pr.data.token, pr.data.user);
+      return false;
+    } else if (status === 'expired') {
+      clearWxPolling();
+      authUI.err = '二维码已过期，请点击刷新二维码重试';
+      renderAuthModal();
+      return false;
+    }
+    return true;
+  }
+
   async function startWeChatQR() {
     clearWxPolling();
     authUI.wxNeedBind = false;
     authUI.wxQrImg = '';
+    authUI.wxAuthorizeUrl = '';
     authUI.err = '';
     renderAuthModal();
-    const res = await apiFetch('/api/v1/portal/auth/wechat/qr', { json: { clientChannel: 'web' } });
+    const res = await apiFetch('/api/v1/portal/auth/wechat/qr', {
+      json: { clientChannel: 'web', returnTo: '/website/' }
+    });
     if (!res.ok || !res.data || !res.data.state) {
       authUI.err = res.error || '生成微信二维码失败';
       renderAuthModal();
@@ -1804,6 +1876,7 @@
     }
     authUI.wxState = res.data.state;
     authUI.wxMode = res.data.mode || 'dev_mock';
+    authUI.wxAuthorizeUrl = res.data.authorizeUrl || '';
     authUI.wxMockAvailable = !!res.data.mockAvailable;
     authUI.wxQrImg = svgToSafeImgSrc(res.data.qrSvg);
     renderAuthModal();
@@ -1813,30 +1886,109 @@
         clearWxPolling();
         return;
       }
-      const pr = await apiFetch('/api/v1/portal/auth/wechat/poll?state=' + encodeURIComponent(authUI.wxState));
-      if (!pr.ok || !pr.data) return;
-      const st = pr.data.status;
-      if (st === 'need_bind_phone' && pr.data.bindToken) {
-        clearWxPolling();
-        authUI.wxNeedBind = true;
-        authUI.wxBindToken = pr.data.bindToken;
-        authUI.wxNickname = pr.data.wechatProfile?.nickname || '微信创作者';
-        renderAuthModal();
-      } else if (st === 'authenticated' && (pr.data.accessToken || pr.data.token)) {
-        clearWxPolling();
-        await finishAuthLogin(pr.data.accessToken || pr.data.token, pr.data.user);
-      } else if (st === 'expired') {
-        clearWxPolling();
-        authUI.err = '二维码已过期，请点击刷新二维码重试';
-        renderAuthModal();
-      }
+      await pollWeChatStateOnce(authUI.wxState);
     }, 2000);
   }
+
+  function expectedBackendOrigin() {
+    try {
+      return backend.apiBase ? new URL(backend.apiBase, location.href).origin : location.origin;
+    } catch (e) {
+      return location.origin;
+    }
+  }
+
+  function startGoogleLogin() {
+    if (!backend.connected) {
+      authUI.err = 'Google 邮箱一键登录需连接运行中的 core-engine 实时后端。';
+      renderAuthModal();
+      return;
+    }
+    if (!backend.portalInfo || !backend.portalInfo.googleEnabled) {
+      authUI.err = '管理员尚未在后端管理后台 (/portal/admin → 微信扫码 & Google 登录) 配置 Google OAuth Client ID 与 Client Secret，配置保存后即可一键登录。';
+      renderAuthModal();
+      return;
+    }
+    authUI.err = '';
+    authUI.okMsg = '正在拉起 Google 邮箱安全授权窗口…';
+    renderAuthModal();
+    const base = backend.apiBase || '';
+    const popupUrl = base + '/api/v1/portal/auth/google/start?returnTo=' + encodeURIComponent('/website/') + '&mode=popup';
+    const w = 500, h = 640;
+    const left = Math.max(0, Math.round((screen.width - w) / 2));
+    const top = Math.max(0, Math.round((screen.height - h) / 2));
+    const pop = window.open(popupUrl, 'huahua_google_oauth', `width=${w},height=${h},left=${left},top=${top},noopener=no`);
+    if (!pop) {
+      location.href = base + '/api/v1/portal/auth/google/start?returnTo=' + encodeURIComponent('/website/') + '&mode=redirect';
+    }
+  }
+
+  async function exchangeOAuthCode(code) {
+    if (!code) return;
+    const res = await apiFetch('/api/v1/portal/auth/oauth/exchange', { json: { code } });
+    if (res.ok && res.data && (res.data.accessToken || res.data.token)) {
+      await finishAuthLogin(res.data.accessToken || res.data.token, res.data.user);
+    } else {
+      authUI.err = (res && res.error) || '第三方登录票据已过期，请重新点击登录';
+      if (authModal.classList.contains('show')) renderAuthModal();
+      else toast(authUI.err, '⚠', 3800);
+    }
+  }
+
+  let handledIncomingOAuth = false;
+  async function handleIncomingOAuthCallback() {
+    if (handledIncomingOAuth) return;
+    const params = new URLSearchParams(location.search);
+    const oauthCode = (params.get('oauth_code') || '').trim();
+    const oauthError = (params.get('oauth_error') || '').trim();
+    const wechatState = (params.get('wechat_state') || '').trim();
+    if (!oauthCode && !oauthError && !wechatState) return;
+    handledIncomingOAuth = true;
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* ignore */ }
+    if (oauthCode) {
+      await exchangeOAuthCode(oauthCode);
+    } else if (oauthError) {
+      toast(oauthError, '⚠', 4200);
+      openAuthModal('login');
+      authUI.err = oauthError;
+      renderAuthModal();
+    } else if (wechatState) {
+      openAuthModal('wechat');
+      authUI.wxState = wechatState;
+      authUI.okMsg = '正在确认微信授权状态…';
+      renderAuthModal();
+      const cont = await pollWeChatStateOnce(wechatState);
+      if (cont && authUI.wxState) {
+        clearWxPolling();
+        authUI.wxPollTimer = setInterval(() => pollWeChatStateOnce(authUI.wxState), 2000);
+      }
+    }
+  }
+
+  window.addEventListener('message', async e => {
+    if (e.origin !== expectedBackendOrigin()) return;
+    const data = e.data;
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'huahua:oauth:code') {
+      if (data.code) {
+        await exchangeOAuthCode(data.code);
+      } else if (data.error) {
+        authUI.err = data.error;
+        authUI.okMsg = '';
+        if (authModal.classList.contains('show')) renderAuthModal();
+        else toast(data.error, '⚠', 3800);
+      }
+    } else if (data.type === 'huahua:wechat:state' && data.state) {
+      authUI.wxState = data.state;
+      await pollWeChatStateOnce(data.state);
+    }
+  });
 
   async function finishAuthLogin(token, user) {
     auth.token = token;
     auth.user = user;
     storeSet('hh-auth-token', token);
+    syncPortalCookie(token);
     renderAuthButton();
     await refreshSession();
     await syncMatrixFromServer();
@@ -1894,12 +2046,13 @@
       return;
     }
 
-    if (e.target.closest('#authGoPolicy')) { closeAuthModal(); openPolicyModal(); return; }
+    if (e.target.closest('#quickGoogleLoginBtn')) { startGoogleLogin(); return; }
     if (e.target.closest('#authGoPay')) { closeAuthModal(); openCheckout('pro_y', null); return; }
 
     if (e.target.closest('#authLogoutBtn')) {
       auth.token = ''; auth.user = null; auth.wallet = null; auth.demoMember = '';
       storeDel('hh-auth-token'); storeDel('hh-demo-user'); storeDel('hh-member');
+      syncPortalCookie('');
       renderAuthButton();
       updateConnectionUI();
       if (backend.connected) await syncMatrixFromServer();
@@ -2046,303 +2199,6 @@
     else if (e.target.id === 'loginAccount' || e.target.id === 'loginPassword' || e.target.id === 'loginSmsCode') { e.preventDefault(); $('#doLoginBtn')?.click(); }
     else if (e.target.id === 'regUser' || e.target.id === 'regPass' || e.target.id === 'regSms' || e.target.id === 'regNick') { e.preventDefault(); $('#doRegisterBtn')?.click(); }
     else if (e.target.id === 'wxBindSms' || e.target.id === 'wxBindPass') { e.preventDefault(); $('#doWxBindBtn')?.click(); }
-  });
-
-  /* ───────── 核心功能：45 项付费与独立下载策略配置面板（前后端双向自由选择） ───────── */
-  const policyModal = $('#policyModal'), policyCard = $('#policyCard');
-  const pmState = {
-    draft: {},       // id -> { unlockTier, standalone, cloudCoreProtected }
-    q: '',
-    group: 'all',
-    tierFilter: 'all',
-    saving: false
-  };
-
-  function openPolicyModal() {
-    pmState.draft = {};
-    for (const t of HH.tools) {
-      pmState.draft[t.id] = {
-        unlockTier: t.unlockTier,
-        standalone: !!t.standalone,
-        cloudCoreProtected: !!t.cloudCoreProtected
-      };
-    }
-    pmState.q = '';
-    pmState.group = 'all';
-    pmState.tierFilter = 'all';
-    pmState.saving = false;
-    renderPolicyModal();
-    policyModal.classList.add('show');
-    syncBodyLock();
-  }
-
-  function closePolicyModal() {
-    policyModal.classList.remove('show');
-    syncBodyLock();
-  }
-
-  function getPolicyDirtyIds() {
-    return HH.tools.filter(t => {
-      const d = pmState.draft[t.id];
-      return d && (d.unlockTier !== t.unlockTier || d.standalone !== !!t.standalone || d.cloudCoreProtected !== !!t.cloudCoreProtected);
-    }).map(t => t.id);
-  }
-
-  function computeDraftStats() {
-    const vals = Object.values(pmState.draft);
-    return {
-      total: vals.length,
-      free: vals.filter(v => v.unlockTier === 'free_forever').length,
-      trial: vals.filter(v => v.unlockTier === 'trial_then_paid').length,
-      paid: vals.filter(v => v.unlockTier === 'paid_only').length,
-      standalone: vals.filter(v => v.standalone).length
-    };
-  }
-
-  function getFilteredPolicyTools() {
-    const q = pmState.q.trim().toLowerCase();
-    return HH.tools.filter(t => {
-      const d = pmState.draft[t.id];
-      if (pmState.group !== 'all' && t.g !== pmState.group) return false;
-      if (pmState.tierFilter === 'standalone' && !d.standalone) return false;
-      if (pmState.tierFilter !== 'all' && pmState.tierFilter !== 'standalone' && d.unlockTier !== pmState.tierFilter) return false;
-      if (q && ![t.id, t.name, G[t.g].name, t.tagline].join(' ').toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }
-
-  function renderPolicyModal() {
-    const st = computeDraftStats();
-    const dirty = getPolicyDirtyIds();
-    const list = getFilteredPolicyTools();
-    const liveAdmin = backend.connected && isAdminUser();
-
-    const modeTip = liveAdmin
-      ? `<span style="color:var(--free);font-weight:700">🟢 实时后端管理员模式</span> · 保存后立即调用 <code>POST /api/v1/admin/entitlement/rules/batch</code> 持久化并实时同步官网游客与全端 402 拦截`
-      : backend.connected
-        ? `<span style="color:var(--trial);font-weight:700">🔒 已连后端（未以管理员登录）</span> · <button type="button" class="link" id="pmGoLogin">点击管理员登录写入服务端</button>，或点击「本地预览生效」测试官网界面`
-        : `<span style="color:var(--trial);font-weight:700">🟡 离线本地预览模式</span> · 勾选后保存立即实时刷新官网，或 <button type="button" class="link" id="pmGoConn">连接实时 core-engine 后端</button>`;
-
-    policyCard.innerHTML = `
-      <div class="pm-head">
-        <button type="button" class="icon-btn drawer-close" data-pm-close aria-label="关闭">✕</button>
-        <h3>⚙ 付费项目与独立下载策略配置（前后端自由选择）</h3>
-        <p>逐项勾选全部 ${st.total} 项工具的收费档位（永久免费 / 试后付费 / 付费专享）与是否开放独立下载，保存后全站瞬间同步。</p>
-        <div class="pm-status-bar">
-          <div>${modeTip}</div>
-          <div class="pm-kpis">
-            <span>全部 ${st.total}</span>
-            <span style="color:var(--free)">永久免费 ${st.free}</span>
-            <span style="color:var(--trial)">试后付费 ${st.trial}</span>
-            <span style="color:var(--paid)">付费专享 ${st.paid}</span>
-            <span style="color:var(--accent)">独立下载 ${st.standalone}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="pm-toolbar">
-        <input class="pm-search" id="pmSearch" value="${esc(pmState.q)}" placeholder="筛选工具名称 / ID…" />
-        <select class="pm-select" id="pmGroupSel" aria-label="按分组筛选">
-          <option value="all"${pmState.group === 'all' ? ' selected' : ''}>全部分组</option>
-          ${HH.groups.map(g => `<option value="${esc(g.id)}"${pmState.group === g.id ? ' selected' : ''}>${esc(g.name)}</option>`).join('')}
-        </select>
-        <select class="pm-select" id="pmTierSel" aria-label="按策略筛选">
-          <option value="all"${pmState.tierFilter === 'all' ? ' selected' : ''}>全部档位</option>
-          <option value="free_forever"${pmState.tierFilter === 'free_forever' ? ' selected' : ''}>仅永久免费</option>
-          <option value="trial_then_paid"${pmState.tierFilter === 'trial_then_paid' ? ' selected' : ''}>仅试后付费</option>
-          <option value="paid_only"${pmState.tierFilter === 'paid_only' ? ' selected' : ''}>仅付费专享</option>
-          <option value="standalone"${pmState.tierFilter === 'standalone' ? ' selected' : ''}>仅已上架独立下载</option>
-        </select>
-        <button type="button" class="btn btn-ghost btn-xs" data-pm-batch="free_forever" title="将当前筛选结果全部设为永久免费">批设免费</button>
-        <button type="button" class="btn btn-ghost btn-xs" data-pm-batch="trial_then_paid" title="将当前筛选结果全部设为试后付费">批设试用</button>
-        <button type="button" class="btn btn-ghost btn-xs" data-pm-batch="paid_only" title="将当前筛选结果全部设为付费专享">批设付费</button>
-      </div>
-
-      <div class="pm-list" id="pmList">
-        ${list.length ? list.map(t => {
-          const d = pmState.draft[t.id];
-          const isDirty = dirty.includes(t.id);
-          return `<div class="pm-row${isDirty ? ' dirty' : ''}" data-pm-id="${esc(t.id)}">
-            <div class="pm-tool">
-              <span class="ico">${esc(t.icon)}</span>
-              <div class="info">
-                <b>${esc(t.name)}${isDirty ? ' <span style="color:var(--accent);font-size:11px">● 已改</span>' : ''}</b>
-                <small>${esc(G[t.g].name)} · <code>${esc(t.id)}</code></small>
-              </div>
-            </div>
-            <div class="tier-seg" role="group" aria-label="${esc(t.name)}收费档位">
-              <button type="button" class="${d.unlockTier === 'free_forever' ? 'active' : ''}" data-set-tier="free_forever">永久免费</button>
-              <button type="button" class="${d.unlockTier === 'trial_then_paid' ? 'active' : ''}" data-set-tier="trial_then_paid">试后付费</button>
-              <button type="button" class="${d.unlockTier === 'paid_only' ? 'active' : ''}" data-set-tier="paid_only">付费专享</button>
-            </div>
-            <div class="pm-toggles">
-              <label class="sw-label" title="开启后该工具将出现在独立下载中心">
-                <input type="checkbox" data-toggle-sa ${d.standalone ? 'checked' : ''} />
-                <span class="sw-track"></span>
-                独立下载
-              </label>
-              <label class="sw-label" title="L2/L3 核心商业资产云端加密保护">
-                <input type="checkbox" data-toggle-cloud ${d.cloudCoreProtected ? 'checked' : ''} />
-                <span class="sw-track"></span>
-                云端保护
-              </label>
-            </div>
-          </div>`;
-        }).join('') : `<div class="empty" style="padding:36px 0">没有匹配的工具</div>`}
-      </div>
-
-      <div class="pm-foot">
-        <span style="font-size:13px;color:var(--muted)">当前展示 <b>${list.length}</b> 项 · 已修改 <b style="color:var(--accent)">${dirty.length}</b> 项</span>
-        <div class="pm-foot-actions">
-          <button type="button" class="btn btn-ghost btn-sm" id="pmResetBtn" ${pmState.saving ? 'disabled' : ''}>重置官方默认</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-pm-close>取消</button>
-          <button type="button" class="btn btn-accent btn-sm" id="pmSaveBtn" ${pmState.saving ? 'disabled' : ''}>
-            ${pmState.saving ? '正在同步…' : (liveAdmin ? '保存并写入服务端数据库' : '保存并立即刷新官网')}
-          </button>
-        </div>
-      </div>`;
-  }
-
-  async function savePolicyChanges() {
-    const dirtyIds = getPolicyDirtyIds();
-    if (!dirtyIds.length) {
-      closePolicyModal();
-      toast('当前策略无变更', 'ℹ');
-      return;
-    }
-
-    const liveAdmin = backend.connected && isAdminUser();
-    pmState.saving = true;
-    renderPolicyModal();
-
-    if (liveAdmin) {
-      const rulesPayload = dirtyIds.map(id => ({
-        featureId: id,
-        unlockTier: pmState.draft[id].unlockTier,
-        standaloneDownloadable: pmState.draft[id].standalone,
-        cloudCoreProtected: pmState.draft[id].cloudCoreProtected
-      }));
-      let res;
-      if (rulesPayload.length > 1) {
-        res = await apiFetch('/api/v1/admin/entitlement/rules/batch', { json: { rules: rulesPayload } });
-        if (!res.ok && (res.status === 404 || res.status === 405)) {
-          res = await apiFetch('/api/v1/admin/entitlement/rules', { json: { rules: rulesPayload } });
-        }
-      } else {
-        res = await apiFetch('/api/v1/admin/entitlement/rules', { json: rulesPayload[0] });
-      }
-      if (!res.ok) {
-        pmState.saving = false;
-        renderPolicyModal();
-        toast('服务端保存失败：' + (res.error || '权限不足或网络错误'), '⚠', 4200);
-        return;
-      }
-      // 同步本地独立下载偏好备份（兼容尚未回传 standaloneDownloadable 的后端版本）
-      const localOv = loadLocalPolicyOverrides();
-      for (const id of dirtyIds) {
-        localOv[id] = { ...pmState.draft[id] };
-        T[id].unlockTier = pmState.draft[id].unlockTier;
-        T[id].standalone = pmState.draft[id].standalone;
-        T[id].cloudCoreProtected = pmState.draft[id].cloudCoreProtected;
-      }
-      saveLocalPolicyOverrides(localOv);
-      await syncMatrixFromServer();
-      pmState.saving = false;
-      closePolicyModal();
-      toast(`已持久化 ${dirtyIds.length} 项付费与独立下载策略至服务端，前后端实时生效！`, '✅', 4000);
-      return;
-    }
-
-    // 离线预览模式或非管理员前端沙盒：持久化至 localStorage 并瞬间同步刷新官网全视图
-    const localOv = loadLocalPolicyOverrides();
-    for (const id of dirtyIds) {
-      const d = pmState.draft[id];
-      T[id].unlockTier = d.unlockTier;
-      T[id].standalone = d.standalone;
-      T[id].cloudCoreProtected = d.cloudCoreProtected;
-      localOv[id] = { ...d };
-    }
-    saveLocalPolicyOverrides(localOv);
-    pmState.saving = false;
-    refreshAllViews();
-    closePolicyModal();
-    toast(`已更新 ${dirtyIds.length} 项策略并实时刷新官网（${backend.connected ? '管理员登录后可写入服务端数据库' : '离线本地预览模式'}）`, '🐾', 3800);
-  }
-
-  async function resetPolicyDefaults() {
-    const liveAdmin = backend.connected && isAdminUser();
-    pmState.saving = true;
-    renderPolicyModal();
-
-    if (liveAdmin) {
-      const res = await apiFetch('/api/v1/admin/entitlement/rules', { json: { resetDefaults: true } });
-      if (!res.ok) {
-        pmState.saving = false;
-        renderPolicyModal();
-        toast('服务端重置失败：' + (res.error || ''), '⚠');
-        return;
-      }
-    }
-
-    storeDel('hh-local-policy-overrides');
-    for (const t of HH.tools) {
-      const def = DEFAULT_RULES[t.id];
-      t.unlockTier = def.unlockTier;
-      t.standalone = def.standalone;
-      t.cloudCoreProtected = def.cloudCoreProtected;
-      pmState.draft[t.id] = { ...def };
-    }
-    if (liveAdmin) await syncMatrixFromServer();
-    else refreshAllViews();
-    pmState.saving = false;
-    renderPolicyModal();
-    toast('已重置全部 45 项工具为官方默认付费与独立下载策略', '↺', 3200);
-  }
-
-  $('#openPolicyBtn').addEventListener('click', openPolicyModal);
-
-  policyModal.addEventListener('click', e => {
-    if (e.target === policyModal || e.target.closest('[data-pm-close]')) return closePolicyModal();
-    if (e.target.closest('#pmGoLogin') || e.target.closest('#pmGoConn')) { closePolicyModal(); openAuthModal('login'); return; }
-    if (e.target.closest('#pmSaveBtn')) { savePolicyChanges(); return; }
-    if (e.target.closest('#pmResetBtn')) { resetPolicyDefaults(); return; }
-
-    const batchBtn = e.target.closest('[data-pm-batch]');
-    if (batchBtn) {
-      const tier = batchBtn.dataset.pmBatch;
-      const targets = getFilteredPolicyTools();
-      for (const t of targets) pmState.draft[t.id].unlockTier = tier;
-      renderPolicyModal();
-      return;
-    }
-
-    const tierBtn = e.target.closest('[data-set-tier]');
-    if (tierBtn) {
-      const row = tierBtn.closest('[data-pm-id]');
-      if (!row) return;
-      pmState.draft[row.dataset.pmId].unlockTier = tierBtn.dataset.setTier;
-      renderPolicyModal();
-    }
-  });
-
-  policyModal.addEventListener('change', e => {
-    if (e.target.id === 'pmGroupSel') { pmState.group = e.target.value; renderPolicyModal(); return; }
-    if (e.target.id === 'pmTierSel') { pmState.tierFilter = e.target.value; renderPolicyModal(); return; }
-    const row = e.target.closest('[data-pm-id]');
-    if (!row) return;
-    const id = row.dataset.pmId;
-    if (e.target.matches('[data-toggle-sa]')) { pmState.draft[id].standalone = e.target.checked; renderPolicyModal(); }
-    else if (e.target.matches('[data-toggle-cloud]')) { pmState.draft[id].cloudCoreProtected = e.target.checked; renderPolicyModal(); }
-  });
-
-  policyModal.addEventListener('input', e => {
-    if (e.target.id === 'pmSearch') {
-      pmState.q = e.target.value;
-      const caret = e.target.selectionStart;
-      renderPolicyModal();
-      const inp = $('#pmSearch');
-      if (inp) { inp.focus(); inp.setSelectionRange(caret, caret); }
-    }
   });
 
   /* ───────── 网页收银台（对接真实 /api/v1/portal/pay/create + /api/v1/payment/qr） ───────── */
@@ -2528,7 +2384,8 @@
     co.pollTimer = setInterval(async () => {
       if (!checkout.classList.contains('show') || !co.liveOrder) { clearCheckoutTimers(); return; }
       const res = await apiFetch('/api/v1/portal/pay/order?orderNo=' + encodeURIComponent(orderNo));
-      if (res.ok && res.data && (res.data.status === 'paid' || res.data.order?.status === 'paid')) {
+      const st = String(res.data?.order?.status || res.data?.status || '');
+      if (res.ok && (st === 'paid' || st === 'credited')) {
         clearCheckoutTimers();
         await refreshSession();
         await syncMatrixFromServer();
@@ -2607,14 +2464,14 @@
       local: {
         desc: `默认自动拉起本机离线微内核：${total} 项本机工具开箱即用，所有画布、聊天、草稿与账本数据保存在你自己的电脑里。`,
         node: '--mode local',
-        n: [['桌面壳', 'WebView2 · .NET 10'], ['本机数据', '%LOCALAPPDATA%'], ['离线租约', 'Ed25519 验签'], [total + ' 项工具', '前后端策略同步']],
+        n: [['桌面壳', 'WebView2 · .NET 10'], ['本机数据', '%LOCALAPPDATA%'], ['离线租约', 'Ed25519 验签'], [total + ' 项工具', '后端策略同步']],
         points: ['零配置开箱即用，断网也能工作', '--watch-stdin 守护，主窗口退出后台自动清理', 'SHA-256 增量升级，同哈希文件秒级跳过', '卸载 100% 保留你的个人数据']
       },
       server: {
-        desc: '一键部署到云服务器，支撑短剧 / 漫剧团队实时协作与商业化运营，官网与桌面端一次注册通用，管理员随时热改 45 项工具收费策略。',
+        desc: '一键部署到云服务器，支撑短剧 / 漫剧团队实时协作与商业化运营，支持微信扫码与 Google 邮箱一键登录，管理员在后端统一配置 45 项付费策略与支付渠道。',
         node: '--mode server',
-        n: [['统一账号', '一次注册全端通用'], ['策略矩阵', '前后端自由配收费'], ['支付网关', '五渠道真实验签'], ['防破解保护', 'L1/L2/L3 云端加密']],
-        points: ['WebSocket 实时协作画布与即时通讯', '统一账号体系 + 微信扫码强制绑手机', '五大支付渠道 AES-GCM 加密密钥与收款去向路由', 'Nginx 反向代理 + HTTPS 生产级部署']
+        n: [['统一账号', '微信 + Google 登录'], ['后端策略', '45 项付费权威管控'], ['支付网关', '五渠道真实验签'], ['防破解保护', 'L1/L2/L3 云端加密']],
+        points: ['WebSocket 实时协作画布与即时通讯', '统一账号体系 + 微信扫码 + Google 邮箱一键登录', '五大支付渠道 AES-GCM 加密密钥与后端管理控制台', 'Caddy / Nginx 反向代理 + 自动 HTTPS 生产级部署']
       }
     };
   }
@@ -2672,7 +2529,6 @@
     else if (e.key === 'Escape') {
       if (palette.classList.contains('show')) closePalette();
       else if (antibotModal.classList.contains('show')) closeAntiBotModal();
-      else if (policyModal.classList.contains('show')) closePolicyModal();
       else if (authModal.classList.contains('show')) closeAuthModal();
       else if (checkout.classList.contains('show')) closeCheckout();
       else closeDrawer();
@@ -2751,8 +2607,7 @@
   setAccent(savedAccent, false);
   setColorMode(initialMode, false);
 
-  // 先用内建默认 + 本地覆盖完成首屏极速渲染，再异步探测实时后端无缝同步
-  applyLocalPolicyOverrides(true);
+  // 先用内建默认完成首屏极速渲染，再异步探测实时后端无缝同步权威策略与 OAuth 配置
   renderTasks();
   renderAuthButton();
   refreshAllViews();
@@ -2765,7 +2620,7 @@
     openTool,
     openCheckout,
     openAuthModal,
-    openPolicyModal,
+    startGoogleLogin,
     setColorMode,
     setAccent,
     startDownload,

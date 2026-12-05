@@ -2678,6 +2678,10 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/auth/wechat/callback",
 		"/api/v1/portal/auth/wechat/mock-scan",
 		"/api/v1/portal/auth/wechat/bind-phone",
+		"/api/v1/portal/auth/google/start",
+		"/api/v1/portal/auth/google/callback",
+		"/api/v1/portal/auth/google/onetap",
+		"/api/v1/portal/auth/oauth/exchange",
 		"/api/v1/portal/pay/catalog",
 		"/api/v1/portal/pay/create",
 		"/api/v1/portal/pay/order",
@@ -2685,7 +2689,8 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/device/status",
 		"/api/v1/portal/site-info",
 		"/api/v1/portal/admin/overview",
-		"/api/v1/portal/admin/site-config":
+		"/api/v1/portal/admin/site-config",
+		"/api/v1/portal/admin/oauth-config":
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/payment/notify/") || strings.HasPrefix(path, "/api/v1/auth/avatar/") {

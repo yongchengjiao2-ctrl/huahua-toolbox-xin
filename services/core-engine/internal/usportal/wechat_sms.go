@@ -356,6 +356,10 @@ type WeChatQRResponse struct {
 }
 
 func (s *Service) CreateWeChatQRSession(ctx context.Context, publicOrigin, clientChannel, machineID string) (*WeChatQRResponse, error) {
+	return s.CreateWeChatQRSessionWithReturn(ctx, publicOrigin, clientChannel, machineID, "/portal")
+}
+
+func (s *Service) CreateWeChatQRSessionWithReturn(ctx context.Context, publicOrigin, clientChannel, machineID, returnTo string) (*WeChatQRResponse, error) {
 	now := s.now()
 	state := randHex(32)
 	expiresAt := now.Add(wechatQRTTL)
@@ -368,23 +372,22 @@ func (s *Service) CreateWeChatQRSession(ctx context.Context, publicOrigin, clien
 		origin = "http://127.0.0.1:8080"
 	}
 
+	wxCfg := s.effectiveWeChatConfig(origin)
+	safeReturn := sanitizeRelativeReturnPath(returnTo, "/portal")
+
 	mode := "dev_mock"
 	var authorizeURL string
-	if strings.TrimSpace(s.cfg.WeChatAppID) != "" {
+	if wxCfg.Enabled && wxCfg.AppID != "" {
 		mode = "official"
-		redirectURI := strings.TrimSpace(s.cfg.WeChatRedirectURI)
-		if redirectURI == "" {
-			redirectURI = origin + "/api/v1/portal/auth/wechat/callback"
-		}
 		q := url.Values{}
-		q.Set("appid", s.cfg.WeChatAppID)
-		q.Set("redirect_uri", redirectURI)
+		q.Set("appid", wxCfg.AppID)
+		q.Set("redirect_uri", wxCfg.EffectiveRedirectURI)
 		q.Set("response_type", "code")
 		q.Set("scope", "snsapi_login")
 		q.Set("state", state)
 		authorizeURL = "https://open.weixin.qq.com/connect/qrconnect?" + q.Encode() + "#wechat_redirect"
 	} else {
-		authorizeURL = origin + "/portal?wechat_mock_state=" + url.QueryEscape(state)
+		authorizeURL = origin + safeReturn + "?wechat_mock_state=" + url.QueryEscape(state)
 	}
 
 	qrSVG := GenerateQRCodeSVG(authorizeURL, 220)
@@ -399,6 +402,7 @@ func (s *Service) CreateWeChatQRSession(ctx context.Context, publicOrigin, clien
 		QRSVG:         qrSVG,
 		ClientChannel: clientChannel,
 		MachineID:     strings.TrimSpace(machineID),
+		ReturnTo:      safeReturn,
 		ExpiresAt:     expiresAt,
 		CreatedAt:     now,
 		UpdatedAt:     now,
@@ -412,7 +416,7 @@ func (s *Service) CreateWeChatQRSession(ctx context.Context, publicOrigin, clien
 		State:         sess.State,
 		Status:        sess.Status,
 		Mode:          sess.Mode,
-		MockAvailable: s.cfg.WeChatDevMock,
+		MockAvailable: wxCfg.DevMock,
 		AuthorizeURL:  sess.AuthorizeURL,
 		QRSVG:         sess.QRSVG,
 		ExpiresIn:     int(wechatQRTTL.Seconds()),
@@ -514,7 +518,8 @@ func (s *Service) HandleWeChatOAuthCallback(ctx context.Context, code, state, cl
 	if code == "" || state == "" {
 		return nil, newPortalError(http.StatusBadRequest, ErrCodeWeChatOAuthFailed, "缺少微信回调参数 code 或 state", nil)
 	}
-	if strings.TrimSpace(s.cfg.WeChatAppID) == "" || strings.TrimSpace(s.cfg.WeChatAppSecret) == "" {
+	wxCfg := s.effectiveWeChatConfig("")
+	if !wxCfg.Configured {
 		return nil, newPortalError(http.StatusServiceUnavailable, ErrCodeWeChatOAuthFailed, "服务端尚未配置微信开放平台 AppID/AppSecret", nil)
 	}
 
@@ -539,7 +544,7 @@ func (s *Service) HandleWeChatOAuthCallback(ctx context.Context, code, state, cl
 
 	// Step 1: Exchange OAuth code for access_token + openid + unionid
 	tokenURL := fmt.Sprintf("%s/sns/oauth2/access_token?appid=%s&secret=%s&code=%s&grant_type=authorization_code",
-		apiBase, url.QueryEscape(s.cfg.WeChatAppID), url.QueryEscape(s.cfg.WeChatAppSecret), url.QueryEscape(code))
+		apiBase, url.QueryEscape(wxCfg.AppID), url.QueryEscape(wxCfg.AppSecret), url.QueryEscape(code))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tokenURL, nil)
 	if err != nil {
 		return nil, err
@@ -604,9 +609,10 @@ type WeChatMockScanRequest struct {
 	AvatarURL string `json:"avatarUrl"`
 }
 
-// HandleWeChatMockScan is strictly guarded by HUAHUA_WECHAT_DEV_MOCK=true (disabled in production!).
+// HandleWeChatMockScan is strictly guarded by HUAHUA_WECHAT_DEV_MOCK=true or admin devMock toggle (disabled in production!).
 func (s *Service) HandleWeChatMockScan(ctx context.Context, req WeChatMockScanRequest, clientIP string) (*WeChatPollResponse, error) {
-	if !s.cfg.WeChatDevMock {
+	wxCfg := s.effectiveWeChatConfig("")
+	if !wxCfg.DevMock {
 		return nil, newPortalError(http.StatusForbidden, ErrCodeWeChatMockDisabled,
 			"当前生产环境已关闭微信模拟扫码接口（需管理员显式开启 HUAHUA_WECHAT_DEV_MOCK=true 仅用于测试）", nil)
 	}
