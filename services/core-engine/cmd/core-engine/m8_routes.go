@@ -383,6 +383,9 @@ func registerM8Routes(
 			writeErr(w, http.StatusBadRequest, "问题截图表单无效: "+err.Error())
 			return
 		}
+		if r.MultipartForm != nil {
+			defer r.MultipartForm.RemoveAll()
+		}
 		file, hdr, err := r.FormFile("file")
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, "缺少截图字段 file")
@@ -486,6 +489,9 @@ func registerM8Routes(
 		if err := r.ParseMultipartForm(16 << 20); err != nil {
 			writeErr(w, http.StatusBadRequest, "共享文件上传表单无效: "+err.Error())
 			return
+		}
+		if r.MultipartForm != nil {
+			defer r.MultipartForm.RemoveAll()
 		}
 		file, hdr, err := r.FormFile("file")
 		if err != nil {

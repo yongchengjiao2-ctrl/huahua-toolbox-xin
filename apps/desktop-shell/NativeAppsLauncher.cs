@@ -417,6 +417,191 @@ namespace HuahuaToolboxV6
             catch { }
             return "";
         }
+
+        public static string NormalizeHuahuaEditDir(string rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) return "";
+            string clean = rawPath.Trim();
+            try
+            {
+                if (File.Exists(clean)) clean = Path.GetDirectoryName(clean);
+                if (string.IsNullOrEmpty(clean) || !Directory.Exists(clean)) return "";
+
+                string[] candidates = new[]
+                {
+                    clean,
+                    Path.Combine(clean, "tools", "huahua-edit"),
+                    Path.Combine(clean, "tools", "weftcut"),
+                    Path.Combine(clean, "huahua-edit"),
+                    Path.Combine(clean, "weftcut")
+                };
+                foreach (string d in candidates)
+                {
+                    if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) continue;
+                    if (File.Exists(Path.Combine(d, "huahua-edit.exe")) ||
+                        File.Exists(Path.Combine(d, "WeftCut.exe")) ||
+                        File.Exists(Path.Combine(d, "weftcut.exe")) ||
+                        File.Exists(Path.Combine(d, "package.json")) ||
+                        File.Exists(Path.Combine(d, "index.html")) ||
+                        File.Exists(Path.Combine(d, "dist", "index.html")))
+                    {
+                        return Path.GetFullPath(d);
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        public static string ResolveHuahuaEditDir(string baseDir)
+        {
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string[] candidates = new[]
+            {
+                Path.Combine(baseDir ?? "", "tools", "huahua-edit"),
+                Path.Combine(baseDir ?? "", "tools", "weftcut"),
+                ReadLink("huahua-edit"),
+                ReadLink("weftcut"),
+                Environment.GetEnvironmentVariable("HUAHUA_EDIT_DIR"),
+                Environment.GetEnvironmentVariable("WEFTCUT_DIR"),
+                Path.Combine(GetDataRoot(), "runtimes", "huahua-edit"),
+                Path.Combine(localApp, "花花的工具箱", "tools", "huahua-edit"),
+                Path.Combine(localApp, "HuahuaToolboxV6", "tools", "huahua-edit")
+            };
+            foreach (string c in candidates)
+            {
+                string valid = NormalizeHuahuaEditDir(c);
+                if (!string.IsNullOrEmpty(valid)) return valid;
+            }
+            return "";
+        }
+
+        public static string NormalizeCodexEditDir(string rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) return "";
+            string clean = rawPath.Trim();
+            try
+            {
+                if (File.Exists(clean)) clean = Path.GetDirectoryName(clean);
+                if (string.IsNullOrEmpty(clean) || !Directory.Exists(clean)) return "";
+
+                string[] candidates = new[]
+                {
+                    clean,
+                    Path.Combine(clean, "tools", "codex-edit"),
+                    Path.Combine(clean, "codex-edit")
+                };
+                foreach (string d in candidates)
+                {
+                    if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) continue;
+                    if (File.Exists(Path.Combine(d, "codex-edit.exe")) ||
+                        File.Exists(Path.Combine(d, "server.cjs")) ||
+                        File.Exists(Path.Combine(d, "server.js")) ||
+                        File.Exists(Path.Combine(d, "index.js")) ||
+                        File.Exists(Path.Combine(d, "package.json")) ||
+                        File.Exists(Path.Combine(d, "dist", "index.html")))
+                    {
+                        return Path.GetFullPath(d);
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        public static string ResolveCodexEditDir(string baseDir)
+        {
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string[] candidates = new[]
+            {
+                Path.Combine(baseDir ?? "", "tools", "codex-edit"),
+                ReadLink("codex-edit"),
+                Environment.GetEnvironmentVariable("HUAHUA_CODEX_EDIT_DIR"),
+                Path.Combine(GetDataRoot(), "runtimes", "codex-edit"),
+                Path.Combine(localApp, "花花的工具箱", "tools", "codex-edit"),
+                Path.Combine(localApp, "HuahuaToolboxV6", "tools", "codex-edit")
+            };
+            foreach (string c in candidates)
+            {
+                string valid = NormalizeCodexEditDir(c);
+                if (!string.IsNullOrEmpty(valid)) return valid;
+            }
+            return "";
+        }
+
+        public static string NormalizeTtsDir(string rawPath, string engineKey)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) return "";
+            string clean = rawPath.Trim();
+            string key = string.IsNullOrWhiteSpace(engineKey) ? "tts1" : engineKey.Trim().ToLowerInvariant();
+            try
+            {
+                if (File.Exists(clean)) clean = Path.GetDirectoryName(clean);
+                if (string.IsNullOrEmpty(clean) || !Directory.Exists(clean)) return "";
+
+                string[] candidates = new[]
+                {
+                    clean,
+                    Path.Combine(clean, "tools", key),
+                    Path.Combine(clean, key),
+                    Path.Combine(clean, "tools", "tts")
+                };
+                foreach (string d in candidates)
+                {
+                    if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) continue;
+                    if (File.Exists(Path.Combine(d, "start.bat")) ||
+                        File.Exists(Path.Combine(d, "webui.py")) ||
+                        File.Exists(Path.Combine(d, "api.py")) ||
+                        File.Exists(Path.Combine(d, "server.py")) ||
+                        File.Exists(Path.Combine(d, "app.py")) ||
+                        File.Exists(Path.Combine(d, "runtime", "python.exe")) ||
+                        File.Exists(Path.Combine(d, "python", "python.exe")) ||
+                        File.Exists(Path.Combine(d, "tts-server.exe")))
+                    {
+                        return Path.GetFullPath(d);
+                    }
+                }
+                // Fallback: allow any existing non-empty directory selected explicitly by user
+                if (Directory.Exists(clean))
+                {
+                    return Path.GetFullPath(clean);
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        public static string ResolveTtsDir(string baseDir, string engineKey)
+        {
+            string key = string.IsNullOrWhiteSpace(engineKey) ? "tts1" : engineKey.Trim().ToLowerInvariant();
+            string envKey = key == "tts2" ? "HUAHUA_TTS2_DIR" : "HUAHUA_TTS1_DIR";
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string[] candidates = new[]
+            {
+                Path.Combine(baseDir ?? "", "tools", key),
+                ReadLink(key),
+                key == "tts1" ? ReadLink("tts") : "",
+                Environment.GetEnvironmentVariable(envKey),
+                key == "tts1" ? Environment.GetEnvironmentVariable("HUAHUA_TTS_DIR") : "",
+                Path.Combine(GetDataRoot(), "runtimes", key),
+                Path.Combine(localApp, "花花的工具箱", "tools", key),
+                Path.Combine(localApp, "HuahuaToolboxV6", "tools", key)
+            };
+            foreach (string c in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(c)) continue;
+                string clean = c.Trim();
+                try
+                {
+                    if (Directory.Exists(clean))
+                    {
+                        return Path.GetFullPath(clean);
+                    }
+                }
+                catch { }
+            }
+            return "";
+        }
     }
 
     internal sealed class NativeLaunchResult
@@ -441,7 +626,16 @@ namespace HuahuaToolboxV6
     /// </summary>
     internal static class NativeAppsLauncher
     {
+        private const int SW_SHOW = 5;
         private const int SW_RESTORE = 9;
+
+        private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
@@ -529,6 +723,65 @@ namespace HuahuaToolboxV6
                 }
                 return new NativeLaunchResult { Ok = false, Path = exe, Error = ex.Message };
             }
+        }
+
+        public static NativeLaunchResult RestoreHuahuaFilm(IWin32Window owner, string baseDir)
+        {
+            try
+            {
+                Process[] running = Process.GetProcessesByName("HuahuaFilm");
+                var pids = new HashSet<uint>();
+                string runningPath = "";
+                foreach (Process p in running)
+                {
+                    try
+                    {
+                        if (!p.HasExited)
+                        {
+                            pids.Add((uint)p.Id);
+                            if (string.IsNullOrEmpty(runningPath))
+                            {
+                                try { runningPath = p.MainModule != null ? p.MainModule.FileName : ""; } catch { }
+                            }
+                            if (p.MainWindowHandle != IntPtr.Zero)
+                            {
+                                ShowWindow(p.MainWindowHandle, SW_SHOW);
+                                ShowWindow(p.MainWindowHandle, SW_RESTORE);
+                                SetForegroundWindow(p.MainWindowHandle);
+                            }
+                        }
+                    }
+                    catch { }
+                    finally
+                    {
+                        try { p.Dispose(); } catch { }
+                    }
+                }
+                if (pids.Count > 0)
+                {
+                    IntPtr restoredHwnd = IntPtr.Zero;
+                    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+                    {
+                        uint pid;
+                        GetWindowThreadProcessId(hWnd, out pid);
+                        if (pids.Contains(pid))
+                        {
+                            ShowWindow(hWnd, SW_SHOW);
+                            ShowWindow(hWnd, SW_RESTORE);
+                            SetForegroundWindow(hWnd);
+                            restoredHwnd = hWnd;
+                        }
+                        return true;
+                    }, IntPtr.Zero);
+                    if (restoredHwnd != IntPtr.Zero)
+                    {
+                        return new NativeLaunchResult { Ok = true, Path = runningPath, Error = "" };
+                    }
+                }
+            }
+            catch { }
+
+            return LaunchHuahuaFilm(owner, baseDir);
         }
 
         public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon)
@@ -648,22 +901,21 @@ namespace HuahuaToolboxV6
 
                 pickBtn.Click += delegate
                 {
-                    using (var folder = new FolderBrowserDialog())
+                    NativeDialogResult picked = NativeFileDialogs.PickFolder(
+                        dlg,
+                        "请选择包含 lx-music-desktop.exe 的目录",
+                        "");
+                    if (picked.Cancelled || !picked.Ok || string.IsNullOrEmpty(picked.Path)) return;
+                    string valid = RuntimeLinksStore.NormalizeLxMusicExe(picked.Path);
+                    if (string.IsNullOrEmpty(valid))
                     {
-                        folder.Description = "请选择包含 lx-music-desktop.exe 的目录";
-                        folder.ShowNewFolderButton = false;
-                        if (folder.ShowDialog(dlg) != DialogResult.OK) return;
-                        string valid = RuntimeLinksStore.NormalizeLxMusicExe(folder.SelectedPath);
-                        if (string.IsNullOrEmpty(valid))
-                        {
-                            MessageBox.Show(dlg, "所选目录中未找到 lx-music-desktop.exe，请重新选择。", "目录校验失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                            return;
-                        }
-                        RuntimeLinksStore.SaveLink("lx-music", valid);
-                        resolvedExe = valid;
-                        dlg.DialogResult = DialogResult.OK;
-                        dlg.Close();
+                        MessageBox.Show(dlg, "所选目录中未找到 lx-music-desktop.exe，请重新选择。", "目录校验失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
                     }
+                    RuntimeLinksStore.SaveLink("lx-music", valid);
+                    resolvedExe = valid;
+                    dlg.DialogResult = DialogResult.OK;
+                    dlg.Close();
                 };
                 cancelBtn.Click += delegate
                 {
@@ -919,6 +1171,7 @@ namespace HuahuaToolboxV6
         {
             string comp = (rawComponent ?? "").Trim().ToLowerInvariant();
             string description;
+            string initialDir = RuntimeLinksStore.ReadLink(comp);
             switch (comp)
             {
                 case "yingce":
@@ -933,10 +1186,19 @@ namespace HuahuaToolboxV6
                 case "ffmpeg":
                     description = "请选择 FFmpeg 目录（需包含 ffmpeg.exe 或 bin\\ffmpeg.exe）";
                     break;
+                case "huahua-edit":
+                case "weftcut":
+                    description = "请选择花花剪辑 / WeftCut 运行目录";
+                    break;
+                case "codex-edit":
+                    description = "请选择 Codex 智能剪辑助手运行目录";
+                    break;
                 case "tts":
                 case "tts1":
+                    description = "请选择 Index-TTS2 (TTS1 · 7860) 本地模型目录（需包含 webui.py / checkpoints / runtime）";
+                    break;
                 case "tts2":
-                    description = "请选择本地 TTS 语音合成运行目录";
+                    description = "请选择 VoxCPM2 (TTS2 · 8808) 本地模型目录（需包含 app.py / voxcpm / runtime）";
                     break;
                 default:
                     return new FolderPickResult
@@ -949,94 +1211,116 @@ namespace HuahuaToolboxV6
                     };
             }
 
-            using (var folder = new FolderBrowserDialog())
+            NativeDialogResult dialogRes = NativeFileDialogs.PickFolder(owner, description, initialDir);
+            if (dialogRes.Cancelled)
             {
-                folder.Description = description;
-                folder.ShowNewFolderButton = false;
-                if (folder.ShowDialog(owner) != DialogResult.OK)
-                {
-                    return new FolderPickResult
-                    {
-                        Ok = false,
-                        Cancelled = true,
-                        Component = comp,
-                        Path = "",
-                        Error = ""
-                    };
-                }
-
-                string selected = folder.SelectedPath;
-                string normalized = selected;
-                switch (comp)
-                {
-                    case "yingce":
-                        normalized = RuntimeLinksStore.NormalizeYingceDir(selected);
-                        if (string.IsNullOrEmpty(normalized))
-                        {
-                            return new FolderPickResult
-                            {
-                                Ok = false,
-                                Cancelled = false,
-                                Component = comp,
-                                Path = selected,
-                                Error = "所选目录未找到有效的影策运行时（需要 runtime\\node\\node.exe 及 canvas-backend.exe 或 web\\dist\\index.html）"
-                            };
-                        }
-                        break;
-                    case "lx-music":
-                        normalized = RuntimeLinksStore.NormalizeLxMusicExe(selected);
-                        if (string.IsNullOrEmpty(normalized))
-                        {
-                            return new FolderPickResult
-                            {
-                                Ok = false,
-                                Cancelled = false,
-                                Component = comp,
-                                Path = selected,
-                                Error = "所选目录未找到 lx-music-desktop.exe"
-                            };
-                        }
-                        break;
-                    case "libvlc":
-                        normalized = RuntimeLinksStore.NormalizeLibVlcDir(selected);
-                        if (string.IsNullOrEmpty(normalized))
-                        {
-                            return new FolderPickResult
-                            {
-                                Ok = false,
-                                Cancelled = false,
-                                Component = comp,
-                                Path = selected,
-                                Error = "所选目录及其 win-x64 子目录中未找到 libvlc.dll"
-                            };
-                        }
-                        break;
-                    case "ffmpeg":
-                        normalized = RuntimeLinksStore.NormalizeFfmpegPath(selected);
-                        if (string.IsNullOrEmpty(normalized))
-                        {
-                            return new FolderPickResult
-                            {
-                                Ok = false,
-                                Cancelled = false,
-                                Component = comp,
-                                Path = selected,
-                                Error = "所选目录及其 bin 子目录中未找到 ffmpeg.exe"
-                            };
-                        }
-                        break;
-                }
-
-                RuntimeLinksStore.SaveLink(comp, normalized);
                 return new FolderPickResult
                 {
-                    Ok = true,
-                    Cancelled = false,
+                    Ok = false,
+                    Cancelled = true,
                     Component = comp,
-                    Path = normalized,
+                    Path = "",
                     Error = ""
                 };
             }
+            if (!dialogRes.Ok || string.IsNullOrEmpty(dialogRes.Path))
+            {
+                return new FolderPickResult
+                {
+                    Ok = false,
+                    Cancelled = false,
+                    Component = comp,
+                    Path = "",
+                    Error = !string.IsNullOrEmpty(dialogRes.Error) ? dialogRes.Error : "未能获取有效文件夹路径"
+                };
+            }
+
+            string selected = dialogRes.Path;
+            string normalized = selected;
+            switch (comp)
+            {
+                case "yingce":
+                    normalized = RuntimeLinksStore.NormalizeYingceDir(selected);
+                    if (string.IsNullOrEmpty(normalized))
+                    {
+                        return new FolderPickResult
+                        {
+                            Ok = false,
+                            Cancelled = false,
+                            Component = comp,
+                            Path = selected,
+                            Error = "所选目录未找到有效的影策运行时（需要 runtime\\node\\node.exe 及 canvas-backend.exe 或 web\\dist\\index.html）"
+                        };
+                    }
+                    break;
+                case "lx-music":
+                    normalized = RuntimeLinksStore.NormalizeLxMusicExe(selected);
+                    if (string.IsNullOrEmpty(normalized))
+                    {
+                        return new FolderPickResult
+                        {
+                            Ok = false,
+                            Cancelled = false,
+                            Component = comp,
+                            Path = selected,
+                            Error = "所选目录未找到 lx-music-desktop.exe"
+                        };
+                    }
+                    break;
+                case "libvlc":
+                    normalized = RuntimeLinksStore.NormalizeLibVlcDir(selected);
+                    if (string.IsNullOrEmpty(normalized))
+                    {
+                        return new FolderPickResult
+                        {
+                            Ok = false,
+                            Cancelled = false,
+                            Component = comp,
+                            Path = selected,
+                            Error = "所选目录及其 win-x64 子目录中未找到 libvlc.dll"
+                        };
+                    }
+                    break;
+                case "ffmpeg":
+                    normalized = RuntimeLinksStore.NormalizeFfmpegPath(selected);
+                    if (string.IsNullOrEmpty(normalized))
+                    {
+                        return new FolderPickResult
+                        {
+                            Ok = false,
+                            Cancelled = false,
+                            Component = comp,
+                            Path = selected,
+                            Error = "所选目录及其 bin 子目录中未找到 ffmpeg.exe"
+                        };
+                    }
+                    break;
+                case "huahua-edit":
+                case "weftcut":
+                    normalized = RuntimeLinksStore.NormalizeHuahuaEditDir(selected);
+                    if (string.IsNullOrEmpty(normalized)) normalized = Path.GetFullPath(selected);
+                    break;
+                case "codex-edit":
+                    normalized = RuntimeLinksStore.NormalizeCodexEditDir(selected);
+                    if (string.IsNullOrEmpty(normalized)) normalized = Path.GetFullPath(selected);
+                    break;
+                case "tts":
+                case "tts1":
+                case "tts2":
+                    normalized = RuntimeLinksStore.NormalizeTtsDir(selected, comp == "tts" ? "tts1" : comp);
+                    if (string.IsNullOrEmpty(normalized)) normalized = Path.GetFullPath(selected);
+                    break;
+            }
+
+            RuntimeLinksStore.SaveLink(comp, normalized);
+            return new FolderPickResult
+            {
+                Ok = true,
+                Cancelled = false,
+                Component = comp,
+                Path = normalized,
+                Error = ""
+            };
         }
 
         public static Dictionary<string, object> CollectNativeCapabilities(string baseDir, string requestId)
@@ -1047,11 +1331,32 @@ namespace HuahuaToolboxV6
             string filmExePath = RuntimeLinksStore.ResolveHuahuaFilmExe(baseDir);
             string lxMusicPath = RuntimeLinksStore.ResolveLxMusicExe(baseDir);
             string libvlcPath = RuntimeLinksStore.ResolveLibVlcDir(baseDir);
+            string huahuaEditPath = RuntimeLinksStore.ResolveHuahuaEditDir(baseDir);
+            string codexScriptPath = CodexEditRuntimeResolver.ResolveEngineScript(baseDir);
+            string codexEditPath = !string.IsNullOrEmpty(codexScriptPath)
+                ? codexScriptPath
+                : RuntimeLinksStore.ResolveCodexEditDir(baseDir);
+            string weftCutPath = CodexEditRuntimeResolver.ResolveWeftCutExe(baseDir);
+            string tts1Path = RuntimeLinksStore.ResolveTtsDir(baseDir, "tts1");
+            string tts2Path = RuntimeLinksStore.ResolveTtsDir(baseDir, "tts2");
 
             var caps = new Dictionary<string, object>();
             caps["type"] = "native_capabilities";
             if (!string.IsNullOrEmpty(requestId)) caps["requestId"] = requestId;
             caps["shellVersion"] = "6.0.0";
+            caps["nativeFileDialogsSupported"] = true;
+            caps["codexHostSupported"] = true;
+            caps["ttsHostSupported"] = true;
+            caps["scriptViewerHostSupported"] = true;
+            caps["vsrHostSupported"] = true;
+            caps["mangaHostSupported"] = true;
+            caps["reviewPlayerSupported"] = true;
+            caps["nasRemoteSupported"] = true;
+            caps["leaveReminderSupported"] = true;
+            caps["petSpriteSupported"] = true;
+            caps["arcadeHostSupported"] = true;
+            caps["selfUpdaterSupported"] = true;
+            caps["currentInstallDir"] = SelfUpdaterHost.ResolveInstallDirectory();
             caps["yingceDetected"] = !string.IsNullOrEmpty(yingcePath) && !string.IsNullOrEmpty(yingceHostPath);
             caps["yingcePath"] = yingcePath;
             caps["yingceHostDetected"] = !string.IsNullOrEmpty(yingceHostPath);
@@ -1063,6 +1368,16 @@ namespace HuahuaToolboxV6
             caps["lxMusicPath"] = lxMusicPath;
             caps["libvlcDetected"] = !string.IsNullOrEmpty(libvlcPath);
             caps["libvlcPath"] = libvlcPath;
+            caps["huahuaEditDetected"] = !string.IsNullOrEmpty(huahuaEditPath);
+            caps["huahuaEditPath"] = huahuaEditPath;
+            caps["codexEditDetected"] = !string.IsNullOrEmpty(codexEditPath);
+            caps["codexEditPath"] = codexEditPath;
+            caps["weftCutDetected"] = !string.IsNullOrEmpty(weftCutPath);
+            caps["weftCutPath"] = weftCutPath;
+            caps["tts1Detected"] = !string.IsNullOrEmpty(tts1Path);
+            caps["tts1Path"] = tts1Path;
+            caps["tts2Detected"] = !string.IsNullOrEmpty(tts2Path);
+            caps["tts2Path"] = tts2Path;
             caps["runtimeLinksPath"] = RuntimeLinksStore.GetRuntimeLinksPath();
             return caps;
         }

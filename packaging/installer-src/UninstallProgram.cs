@@ -61,6 +61,33 @@ namespace HuahuaUninstall
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForSystem();
+
+        public static float GetSystemDpiScale()
+        {
+            try
+            {
+                uint dpi = GetDpiForSystem();
+                if (dpi >= 96 && dpi <= 480)
+                    return Math.Max(1.0f, Math.Min(2.5f, dpi / 96f));
+            }
+            catch { }
+
+            try
+            {
+                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    float sc = g.DpiX / 96f;
+                    return Math.Max(1.0f, Math.Min(2.5f, sc));
+                }
+            }
+            catch
+            {
+                return 1.0f;
+            }
+        }
+
         public static void EnablePerMonitorDpiAwareness()
         {
             try
@@ -967,7 +994,11 @@ namespace HuahuaUninstall
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
 
             dpiScale = DetectDpiScale();
-            ClientSize = new Size(S(LogicalWidth), S(LogicalHeight));
+            Size targetSize = new Size(S(LogicalWidth), S(LogicalHeight));
+            ClientSize = targetSize;
+            Size = targetSize;
+            MinimumSize = targetSize;
+            MaximumSize = targetSize;
 
             try
             {
@@ -1024,18 +1055,7 @@ namespace HuahuaUninstall
 
         private float DetectDpiScale()
         {
-            try
-            {
-                using (Graphics g = CreateGraphics())
-                {
-                    float sc = g.DpiX / 96f;
-                    return Math.Max(1.0f, Math.Min(2.5f, sc));
-                }
-            }
-            catch
-            {
-                return 1.0f;
-            }
+            return NativeWin32.GetSystemDpiScale();
         }
 
         private int S(int logicalPx) { return (int)Math.Round(logicalPx * dpiScale); }
@@ -1068,8 +1088,21 @@ namespace HuahuaUninstall
             if (IsHandleCreated && !win11Rounded) ApplyFallbackRegion();
         }
 
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (IsHandleCreated && !win11Rounded) ApplyFallbackRegion();
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (IsHandleCreated && !win11Rounded) ApplyFallbackRegion();
+        }
+
         private void ApplyFallbackRegion()
         {
+            if (Width <= 0 || Height <= 0) return;
             using (GraphicsPath p = UninstGdi.RoundedRect(new RectangleF(0, 0, Width, Height), Sf(14f)))
             {
                 Region old = Region;

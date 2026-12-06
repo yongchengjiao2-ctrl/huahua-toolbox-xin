@@ -542,17 +542,47 @@ type SoftwareRelease struct {
 	Version                string    `json:"version"`  // default 6.0.0
 	Channel                string    `json:"channel"`  // stable | beta
 	FileName               string    `json:"fileName"` // default HuahuaToolbox-Setup-6.0.0-x64.exe
+	ManagedFileName        string    `json:"managedFileName,omitempty"`
 	SHA256                 string    `json:"sha256"`
 	SizeBytes              int64     `json:"sizeBytes"`
 	ReleaseNotes           string    `json:"releaseNotes"`
 	DownloadMode           string    `json:"downloadMode"` // local_file | cdn_redirect
 	PrimaryDownloadURL     string    `json:"primaryDownloadUrl,omitempty"`
 	FallbackDownloadURL    string    `json:"fallbackDownloadUrl,omitempty"`
+	Mandatory              bool      `json:"mandatory,omitempty"`
 	RequireLoginToDownload bool      `json:"requireLoginToDownload"`
 	IsActive               bool      `json:"isActive"`
 	PublishedAt            time.Time `json:"publishedAt"`
 	UpdatedAt              time.Time `json:"updatedAt"`
 	DownloadCount          int64     `json:"downloadCount"`
+}
+
+// UploadReleaseInput carries metadata for an admin-uploaded installer binary.
+type UploadReleaseInput struct {
+	Version                string
+	Channel                string
+	OriginalFileName       string
+	ReleaseNotes           string
+	Mandatory              bool
+	RequireLoginToDownload bool
+}
+
+// UpdateCheckResult is returned by GET /api/v1/site/updates/check for desktop clients.
+type UpdateCheckResult struct {
+	OK                     bool      `json:"ok"`
+	CurrentVersion         string    `json:"currentVersion"`
+	LatestVersion          string    `json:"latestVersion"`
+	HasUpdate              bool      `json:"hasUpdate"`
+	Mandatory              bool      `json:"mandatory"`
+	Channel                string    `json:"channel"`
+	ReleaseNotes           string    `json:"releaseNotes"`
+	PublishedAt            time.Time `json:"publishedAt"`
+	FileName               string    `json:"fileName"`
+	FileSizeBytes          int64     `json:"fileSizeBytes"`
+	SHA256                 string    `json:"sha256"`
+	DownloadMode           string    `json:"downloadMode"`
+	DownloadURL            string    `json:"downloadUrl"`
+	RequireLoginToDownload bool      `json:"requireLoginToDownload"`
 }
 
 // DownloadLog records every successful installer download for audit and telemetry.

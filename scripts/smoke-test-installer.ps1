@@ -225,8 +225,10 @@ try {
     if ($anyRuntimeCfg.Count -gt 0) {
         throw "安装目录存在外部 .NET 运行时依赖配置: $($anyRuntimeCfg.FullName -join ', ')"
     }
-    if (Test-Path (Join-Path $installDir "libvlc")) {
-        throw "安装包体积违规：安装目录不应内置 279MB 原生 libvlc/ 目录！"
+    foreach ($forbiddenHeavy in @("drama-roughcut", "tts", "tts2-runtime", "yingce", "lx-music", "vsr-host", "arcade", "piik", "libvlc")) {
+        if ((Test-Path (Join-Path $installDir $forbiddenHeavy)) -or (Test-Path (Join-Path (Join-Path $installDir "tools") $forbiddenHeavy))) {
+            throw "安装包体积违规：安装目录不应内置多 GB 外置目录 '$forbiddenHeavy'！"
+        }
     }
 
     # Verify dual-path WebView2 DLLs, HuahuaFilm.exe, LibVLCSharp bindings, lightweight tool plugins & official Warm Focus UI bundle
@@ -241,6 +243,11 @@ try {
         "tools\831-extension\manifest.json",
         "tools\huahua-film\sources.json",
         "tools\yingce-host\host-v3.cjs",
+        "tools\tts-patches\webui.py",
+        "tools\jianying-draft-library\library.py",
+        "tools\seedance-combat-prompt\SKILL.md",
+        "tools\bgm-recommender\SKILL.md",
+        "tools\ai-manga-assistant\manifest.json",
         "ui\index.html",
         "ui\app.js",
         "ui\app.css",
@@ -418,6 +425,23 @@ try {
         if ($mainRoom.yingceBound.sourceRepoPath -match "^[A-Za-z]:\\") {
             throw "协作房间仍残留宿主机盘符路径: $($mainRoom.yingceBound.sourceRepoPath)"
         }
+        # Wave 2 live micro-kernel route smoke checks (R5 / R6 / R7 / R8)
+        $w2EditEnv = Invoke-RestMethod -Uri "$origin/api/v1/editing/tools/env" -Method Get -TimeoutSec 5
+        if (-not $w2EditEnv.ok) { throw "Wave2 R5 /api/v1/editing/tools/env 返回异常" }
+        $w2Combat = Invoke-RestMethod -Uri "$origin/api/v1/creation/skills/combat/library" -Method Get -TimeoutSec 5
+        if (-not $w2Combat.available -or $w2Combat.fileCount -lt 20) { throw "Wave2 R6 战斗 Skill 库未随安装包就绪: $($w2Combat | ConvertTo-Json -Compress)" }
+        $w2Bgm = Invoke-RestMethod -Uri "$origin/api/v1/creation/skills/bgm/library" -Method Get -TimeoutSec 5
+        if (-not $w2Bgm.available -or $w2Bgm.fileCount -lt 30) { throw "Wave2 R6 BGM Skill 库未随安装包就绪: $($w2Bgm | ConvertTo-Json -Compress)" }
+        $w2Manga = Invoke-RestMethod -Uri "$origin/api/v1/creation/manga/extension-status" -Method Get -TimeoutSec 5
+        if (-not $w2Manga.available -or $w2Manga.fileCount -lt 20) { throw "Wave2 R6 AI 漫剧扩展未随安装包就绪: $($w2Manga | ConvertTo-Json -Compress)" }
+        $w2Leave = Invoke-RestMethod -Uri "$origin/api/v1/studio/leave-reminder" -Method Get -TimeoutSec 5
+        if ($w2Leave.config.autoShutdown -ne $false) { throw "Wave2 R7 下班提醒安全红线异常: autoShutdown 必须默认 false" }
+        $w2Pets = Invoke-RestMethod -Uri "$origin/api/v1/ecosystem/pets/library?limit=5" -Method Get -TimeoutSec 5
+        if (-not $w2Pets.characters) { throw "Wave2 R8 /api/v1/ecosystem/pets/library 返回异常" }
+        $w2Arcade = Invoke-RestMethod -Uri "$origin/api/v1/ecosystem/arcade/catalog" -Method Get -TimeoutSec 5
+        if (-not $w2Arcade.games) { throw "Wave2 R8 /api/v1/ecosystem/arcade/catalog 返回异常" }
+        $w2Piik = Invoke-RestMethod -Uri "$origin/api/v1/ecosystem/piik/lan/status" -Method Get -TimeoutSec 5
+        if (-not $w2Piik.ok) { throw "Wave2 R8 /api/v1/ecosystem/piik/lan/status 返回异常" }
 
         # Gracefully close HuahuaToolbox.exe and verify child core-engine.exe exits automatically (--watch-stdin)
         $null = $shellProc.CloseMainWindow()

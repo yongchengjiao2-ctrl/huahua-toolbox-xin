@@ -16,10 +16,33 @@ const ENGINE = process.env.HUAHUA_ENGINE_URL || "http://127.0.0.1:18660";
  */
 const NAMED_CHUNKS = new Set(["m8", "m10_overseas"]);
 
+/**
+ * 递归清空目录内的旧文件（显式使用 readdirSync + unlinkSync/rmdirSync，
+ * 规避 Node v24 在 Windows 中文路径下 fs.rmSync({ recursive: true }) 偶发静默跳过的问题）。
+ */
+function clearDirectoryEntriesSync(dir: string) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      clearDirectoryEntriesSync(full);
+      fs.rmdirSync(full);
+    } else {
+      fs.unlinkSync(full);
+    }
+  }
+}
+
 function legacyContractPlugin(): Plugin {
   return {
     name: "huahua-legacy-contract",
     apply: "build",
+    configResolved(resolved) {
+      if (resolved.command !== "build") return;
+      // 仅精确清空历史哈希分包目录 chunks/，防止旧分包堆积，同时 100% 保护 ../workspace-web/assets/ 等静态目录
+      const realOutDir = path.resolve(resolved.root || process.cwd(), resolved.build.outDir);
+      clearDirectoryEntriesSync(path.join(realOutDir, "chunks"));
+    },
     generateBundle(_options, bundle) {
       const appChunk = bundle["app.js"];
       if (!appChunk || appChunk.type !== "chunk") return;
@@ -75,7 +98,7 @@ export default defineConfig({
   },
   build: {
     outDir: OUT_DIR,
-    emptyOutDir: true,
+    emptyOutDir: false,
     target: "es2022",
     cssCodeSplit: true,
     sourcemap: false,

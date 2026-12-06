@@ -1,4 +1,7 @@
-﻿$ErrorActionPreference = "Stop"
+﻿param(
+    [string]$AppVersion = "6.0.0"
+)
+$ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
 function Resolve-PortableGoExe {
@@ -56,25 +59,70 @@ if (Test-Path (Join-Path $root "build\shell-test")) {
 if (Test-Path $stageRoot) { Remove-Item $stageRoot -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stageApp, $stageX64Dir, $distDir | Out-Null
 
-Write-Host "=== [1/5] 编译 Go 纯静态本机/云端双模微内核 core-engine.exe ===" -ForegroundColor Cyan
+Write-Host "=== [1/5] 编译 Go 纯静态本机/云端双模微内核 core-engine (Windows x64 + Linux amd64) ===" -ForegroundColor Cyan
 Push-Location (Join-Path $root "services\core-engine")
+$savedGoOS = $env:GOOS
+$savedGoArch = $env:GOARCH
 try {
     $env:GOCACHE = Join-Path $root ".cache\go-build"
     $env:CGO_ENABLED = "0"
-    & $goExe build -trimpath -ldflags="-s -w" -o (Join-Path $stageApp "core-engine.exe") .\cmd\core-engine
-    if ($LASTEXITCODE -ne 0) { throw "core-engine 编译失败" }
+    $env:GOOS = "windows"
+    $env:GOARCH = "amd64"
+    $stageCoreExe = Join-Path $stageApp "core-engine.exe"
+    & $goExe build -trimpath -ldflags="-s -w -X main.buildVersion=$AppVersion" -o $stageCoreExe .\cmd\core-engine
+    if ($LASTEXITCODE -ne 0) { throw "core-engine (windows/amd64) 编译失败" }
+
+    # 同步刷新 build/dist 下的 Windows/Linux 服务端纯静态二进制，确保云端与桌面微内核版本 100% 一致
+    $distWinEngine = Join-Path $distDir "core-engine-windows-amd64.exe"
+    Copy-Item $stageCoreExe $distWinEngine -Force
+
+    $env:GOOS = "linux"
+    $env:GOARCH = "amd64"
+    $distLinuxEngine = Join-Path $distDir "core-engine-linux-amd64"
+    & $goExe build -trimpath -ldflags="-s -w -X main.buildVersion=$AppVersion" -o $distLinuxEngine .\cmd\core-engine
+    if ($LASTEXITCODE -ne 0) { throw "core-engine (linux/amd64) 交叉编译失败" }
 } finally {
+    $env:GOOS = $savedGoOS
+    $env:GOARCH = $savedGoArch
     Pop-Location
 }
 
 Write-Host "=== [2/5] 编译双 .NET Framework 4.8 免依赖原生客户端 (HuahuaToolbox.exe + HuahuaFilm.exe) ===" -ForegroundColor Cyan
-$shellSrcFiles = @(Get-ChildItem -Path (Join-Path $root "apps\desktop-shell") -Filter "*.cs" -File | Sort-Object Name | ForEach-Object { $_.FullName })
-if ($shellSrcFiles.Count -lt 4) {
-    throw "桌面壳 C# 源码不完整（期望包含 Program.cs / YingceHost.cs / Browser831Host.cs / NativeAppsLauncher.cs），当前仅找到: $($shellSrcFiles.Count)"
+$shellDir = Join-Path $root "apps\desktop-shell"
+$requiredShellFiles = @(
+    "ArcadeHost.cs",
+    "Browser831Host.cs",
+    "CodexEditHost.cs",
+    "Direct831LanBridge.cs",
+    "LeaveReminderHost.cs",
+    "LoginRememberStore831.cs",
+    "MangaAssistantHost.cs",
+    "MangaCredentialStore.cs",
+    "MangaPromptInsertion.cs",
+    "NasRemoteHost.cs",
+    "NativeAppsLauncher.cs",
+    "NativeFileDialogs.cs",
+    "PetSpriteOverlay.cs",
+    "Program.cs",
+    "ReviewNativePlayerHost.cs",
+    "ScriptViewerHost.cs",
+    "SelfUpdaterHost.cs",
+    "TtsHost.cs",
+    "VsrHost.cs",
+    "YingceHost.cs"
+)
+foreach ($reqCs in $requiredShellFiles) {
+    if (-not (Test-Path (Join-Path $shellDir $reqCs))) {
+        throw "桌面壳 C# 源码缺失关键文件: apps\desktop-shell\$reqCs"
+    }
+}
+$shellSrcFiles = @(Get-ChildItem -Path $shellDir -Filter "*.cs" -File | Sort-Object Name | ForEach-Object { $_.FullName })
+if ($shellSrcFiles.Count -lt 20) {
+    throw "桌面壳 C# 源码数量异常（期望 20 个文件，实际: $($shellSrcFiles.Count)）"
 }
 $shellExe = Join-Path $stageApp "HuahuaToolbox.exe"
 
-& $csc /nologo /target:winexe /platform:x64 /optimize+ `
+& $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
     /win32icon:"$iconPath" `
     /out:"$shellExe" `
     /r:System.dll `
@@ -85,7 +133,7 @@ $shellExe = Join-Path $stageApp "HuahuaToolbox.exe"
     /r:"$(Join-Path $wvVendorDir 'Microsoft.Web.WebView2.Core.dll')" `
     /r:"$(Join-Path $wvVendorDir 'Microsoft.Web.WebView2.WinForms.dll')" `
     @shellSrcFiles
-if ($LASTEXITCODE -ne 0) { throw "Desktop Shell (.NET Framework 4.8) 编译失败" }
+if ($LASTEXITCODE -ne 0) { throw "Desktop Shell (.NET Framework 4.8 / C# 5.0 /warn:4 /warnaserror+) 编译失败" }
 
 # Build independent original HuahuaFilm.exe (.NET Framework 4.8)
 $filmProj = Join-Path $root "apps\huahua-film\HuahuaFilm.csproj"
@@ -173,15 +221,32 @@ Copy-Item (Join-Path $root "config") (Join-Path $stageApp "config") -Recurse -Fo
 Copy-Item (Join-Path $root "plugins") (Join-Path $stageApp "plugins") -Recurse -Force
 Copy-Item $iconPath (Join-Path $stageApp "huahua.ico") -Force
 
-# Copy lightweight original tool plugins & hosts (831-extension / huahua-film / yingce-host)
+# Copy lightweight original tool plugins, hosts, skills & TTS hot-patches
+# (strictly NEVER bundle multi-GB runtimes: drama-roughcut, tts, tts2-runtime, yingce, lx-music, vsr-host, arcade, piik, libvlc native DLLs)
 $stageToolsDir = Join-Path $stageApp "tools"
 New-Item -ItemType Directory -Force -Path $stageToolsDir | Out-Null
-foreach ($toolSub in @("831-extension", "huahua-film", "yingce-host")) {
+foreach ($toolSub in @(
+    "831-extension",
+    "huahua-film",
+    "yingce-host",
+    "tts-patches",
+    "jianying-draft-library",
+    "seedance-combat-prompt",
+    "bgm-recommender",
+    "ai-manga-assistant"
+)) {
     $srcSub = Join-Path (Join-Path $root "tools") $toolSub
     if (-not (Test-Path $srcSub)) {
-        throw "缺少原版轻量插件目录: $srcSub"
+        throw "缺少原版轻量插件或补丁目录: $srcSub"
     }
     Copy-Item $srcSub (Join-Path $stageToolsDir $toolSub) -Recurse -Force
+}
+
+# Hard guard: strictly forbid multi-GB external runtime directories from leaking into the installer
+foreach ($forbiddenHeavy in @("drama-roughcut", "tts", "tts2-runtime", "yingce", "lx-music", "vsr-host", "arcade", "piik", "libvlc")) {
+    if ((Test-Path (Join-Path $stageToolsDir $forbiddenHeavy)) -or (Test-Path (Join-Path $stageApp $forbiddenHeavy))) {
+        throw "打包熔断：严禁将多 GB 外置运行库目录 '$forbiddenHeavy' 打入通用安装包！"
+    }
 }
 
 # Validate all critical staged artifacts exist before hashing
@@ -195,6 +260,11 @@ foreach ($reqRel in @(
     "tools\831-extension\manifest.json",
     "tools\huahua-film\sources.json",
     "tools\yingce-host\host-v3.cjs",
+    "tools\tts-patches\webui.py",
+    "tools\jianying-draft-library\library.py",
+    "tools\seedance-combat-prompt\SKILL.md",
+    "tools\bgm-recommender\SKILL.md",
+    "tools\ai-manga-assistant\manifest.json",
     "ui\index.html",
     "ui\app.js",
     "ui\app.css",
@@ -256,7 +326,7 @@ if (Test-Path $legacySetupExe) {
 $setupExe = Join-Path $distDir "HuahuaToolbox-Setup-x64.exe"
 $setupSrc = Join-Path $root "packaging\installer-src\SetupProgram.cs"
 
-& $csc /nologo /target:winexe /platform:x64 /optimize+ `
+& $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
     /win32icon:"$iconPath" `
     /out:"$setupExe" `
     /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
@@ -271,3 +341,11 @@ $sizeMB = [math]::Round((Get-Item $setupExe).Length / 1MB, 2)
 $hash = (Get-FileHash $setupExe -Algorithm SHA256).Hash
 Write-Host "✅ 单文件通用安装包已生成: $setupExe ($sizeMB MB, 受管文件数: $($managedFiles.Count), 内置插件目录: $pluginManifestCount)" -ForegroundColor Green
 Write-Host "   SHA-256: $hash" -ForegroundColor Green
+foreach ($distBin in @("core-engine-linux-amd64", "core-engine-windows-amd64.exe")) {
+    $binPath = Join-Path $distDir $distBin
+    if (Test-Path $binPath) {
+        $binItem = Get-Item $binPath
+        $binSha = (Get-FileHash $binPath -Algorithm SHA256).Hash
+        Write-Host "   已同步服务端二进制: $distBin ($($binItem.Length) bytes, SHA-256: $binSha)" -ForegroundColor Green
+    }
+}

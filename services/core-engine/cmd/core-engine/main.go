@@ -40,10 +40,15 @@ import (
 	"huahua-toolbox/core-engine/internal/skillhub"
 	"huahua-toolbox/core-engine/internal/studio"
 	"huahua-toolbox/core-engine/internal/timeline"
+	"huahua-toolbox/core-engine/internal/ttsruntime"
+	"huahua-toolbox/core-engine/internal/updater"
 	"huahua-toolbox/core-engine/internal/usportal"
 	"huahua-toolbox/core-engine/internal/ws"
 	"huahua-toolbox/core-engine/internal/yingce"
 )
+
+// buildVersion is injected at compile time via -ldflags "-X main.buildVersion=..."
+var buildVersion = "6.0.0"
 
 type ctxKey int
 
@@ -81,15 +86,20 @@ type AppComponents struct {
 	SkillHub       *skillhub.Service
 	Entitlement    *entitlement.Service
 	RuntimeHub     *runtimehub.Manager
+	TTSRuntime     *ttsruntime.Manager
+	Updater        *updater.Manager
 	YingceRegistry *yingce.Registry
 	YingceChannels *yingce.ChannelStore
 	YingceTasks    *yingce.TaskManager
 }
 
-// Shutdown gracefully stops background workers (LAN discovery & daily drama-intel scheduler).
+// Shutdown gracefully stops background workers (LAN discovery, updater downloads & daily drama-intel scheduler).
 func (a *AppComponents) Shutdown() {
 	if a == nil {
 		return
+	}
+	if a.Updater != nil {
+		a.Updater.CancelDownload()
 	}
 	if a.DramaIntel != nil {
 		a.DramaIntel.StopScheduler()
@@ -214,7 +224,7 @@ func main() {
 		"dataDir":         dataDir,
 		"webDir":          webDir,
 		"websiteDir":      websiteDir,
-		"version":         "6.0.0",
+		"version":         buildVersion,
 		"machineId":       hostHW.MachineID,
 		"fingerprintHash": hostHW.FingerprintHash,
 	})
@@ -371,6 +381,14 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		return nil, fmt.Errorf("init runtimehub manager: %w", err)
 	}
 	runtimehub.SetDefaultManager(rtMgr)
+
+	// R3: Real Local TTS Runtime Manager (Index-TTS2 7860 + VoxCPM2 8808 + GPU VRAM cooperation + Gradio bridge)
+	ttsMgr := ttsruntime.NewManager(ttsruntime.Options{
+		RuntimeMgr: rtMgr,
+		DataDir:    filepath.Join(cfg.DataDir, "ttsruntime"),
+		Mode:       mode,
+	})
+	ttsruntime.SetDefaultManager(ttsMgr)
 
 	editSvc, err := editing.NewService(editing.Config{
 		DataDir:            cfg.DataDir,
@@ -540,6 +558,17 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init entitlement service: %w", err)
 	}
+	// U1: Real In-App Update Checker, Streaming Downloader & PE/SHA-256 Verifier
+	updaterMgr, err := updater.NewManager(updater.ManagerOptions{
+		DataDir:        cfg.DataDir,
+		CurrentVersion: buildVersion,
+		Mode:           mode,
+		PublicURL:      cfg.PublicURL,
+		HTTPClient:     cfg.HTTPClient,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init updater manager: %w", err)
+	}
 
 	// Instant revocation hook: sever open WebSocket sessions immediately when an account is revoked!
 	authSvc.OnRevoke(func(userID string) {
@@ -562,7 +591,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	mux.HandleFunc("/api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		resp := map[string]any{
 			"ok":             true,
-			"version":        "6.0.0",
+			"version":        buildVersion,
 			"mode":           mode,
 			"authRequired":   mode == "server",
 			"sandboxEnabled": paymentGw.IsSandboxAllowed(),
@@ -2605,6 +2634,128 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		RequireAdmin: requireAdminIdentity,
 	})
 
+	// Shared dual-mode route wrappers for Wave-1 real engines (R2 831 Remote, R3 TTS Runtime, R4 Media/Render/Codex MCP)
+	authWrap := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			uid, uname, role, ok := requireUserIdentity(w, r)
+			if !ok {
+				return
+			}
+			// Always strip and overwrite identity headers to prevent client-side spoofing
+			r.Header.Del("X-Huahua-User-Id")
+			r.Header.Del("X-Huahua-Username")
+			r.Header.Del("X-Huahua-User-Role")
+			r.Header.Set("X-Huahua-User-Id", uid)
+			if uname != "" {
+				r.Header.Set("X-Huahua-Username", uname)
+			}
+			if role != "" {
+				r.Header.Set("X-Huahua-User-Role", role)
+			}
+			next(w, r)
+		}
+	}
+	mediaAuthWrap := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			// requireUserIdentity authenticates both Authorization: Bearer <jwt> and URL query ?token=<jwt>
+			// (for HTML5 <video>, <audio>, <img>, and EventSource streams) in server mode, while allowing local mode.
+			uid, uname, role, ok := requireUserIdentity(w, r)
+			if !ok {
+				return
+			}
+			displayName := uname
+			if mode == "server" {
+				if p := currentPrincipal(r); p != nil {
+					if strings.TrimSpace(p.DisplayName) != "" {
+						displayName = strings.TrimSpace(p.DisplayName)
+					}
+					role = string(p.Role)
+				} else if u, found := authSvc.FindUser(uid); found && u != nil {
+					if strings.TrimSpace(u.DisplayName) != "" {
+						displayName = strings.TrimSpace(u.DisplayName)
+					}
+					role = string(u.Role)
+				}
+			} else if reqUID := strings.TrimSpace(r.URL.Query().Get("userId")); reqUID != "" {
+				uid = reqUID
+			}
+			// Always strip and overwrite identity headers to prevent client-side spoofing (e.g. forged X-Huahua-User-Role: admin)
+			r.Header.Del("X-Huahua-User-Id")
+			r.Header.Del("X-Huahua-Username")
+			r.Header.Del("X-Huahua-User-Role")
+			r.Header.Set("X-Huahua-User-Id", uid)
+			if displayName != "" {
+				r.Header.Set("X-Huahua-Username", displayName)
+			}
+			if role != "" {
+				r.Header.Set("X-Huahua-User-Role", role)
+			}
+			next(w, r)
+		}
+	}
+
+	studioMediaAuthWrap := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			// Supports both Authorization: Bearer <jwt> and URL query ?token=<jwt> (for MKV stream,
+			// review snapshot media, and NAS Chinese download), and injects studio.WithActorContext
+			// matching studioActor so DailyWork permissions and Memo/CostLedger ownership stay exact.
+			uid, uname, role, ok := requireUserIdentity(w, r)
+			if !ok {
+				return
+			}
+			actor := studioActor(r, mode)
+			if strings.TrimSpace(actor.UserID) == "" {
+				dispName := uname
+				isAdmin := strings.EqualFold(strings.TrimSpace(role), string(auth.RoleAdmin))
+				if u, found := authSvc.FindUser(uid); found && u != nil {
+					if strings.TrimSpace(u.DisplayName) != "" {
+						dispName = u.DisplayName
+					}
+					isAdmin = u.Role == auth.RoleAdmin
+				}
+				actor = studio.Actor{
+					UserID:      uid,
+					Username:    uname,
+					DisplayName: dispName,
+					IsAdmin:     isAdmin,
+				}
+			}
+			r.Header.Set("X-Huahua-User-Id", actor.UserID)
+			ctx := studio.WithActorContext(r.Context(), actor)
+			next(w, r.WithContext(ctx))
+		}
+	}
+
+	// R2: Real w2.831xz.com Session Vault & 6-Tool Remote Kernel (/api/v1/831/session/*, /api/v1/831/remote/*)
+	a831Svc.SetActorResolver(func(r *http.Request) string {
+		if uid := strings.TrimSpace(studioActor(r, mode).UserID); uid != "" {
+			return uid
+		}
+		return strings.TrimSpace(r.Header.Get("X-Huahua-User-Id"))
+	})
+	a831Svc.RegisterRemote831Routes(mux, authWrap)
+
+	// R3: Real Dual-Model TTS Runtime Lifecycle & Gradio Synthesis (/api/v1/tts/*)
+	ttsMgr.RegisterRoutes(mux, authWrap)
+
+	// U1: Real In-App Self-Update Routes (/api/v1/updater/*)
+	updaterMgr.RegisterRoutes(mux, authWrap)
+
+	// R4: Huahua Edit Real <video> HTTP 206 Range Streaming, FFmpeg Render, Jianying 6.0.1 Registration & Codex MCP/SSE
+	editSvc.RegisterMediaAndRenderRoutes(mux, mediaAuthWrap)
+
+	// Wave 2 R5: Real 10-Tool Editing Kernel (border-detector preview/report, tools/env, Silero VAD, async jobs, jy-draftc, library.py)
+	editSvc.RegisterWave2EditingRoutes(mux, mediaAuthWrap)
+
+	// Wave 2 R6: Real 6-Tool AI Creation Kernel (VSR, 26,942+ Audio Library + HTTP 206 stream, Combat/BGM Skills, Manga Ext, Photoshop JSX, Copywriting)
+	createSvc.RegisterWave2CreationRoutes(mux, mediaAuthWrap)
+
+	// Wave 2 R7: Real 7-Tool Studio Management Kernel (Review MKV/Snapshots/Export, Memo v2, NAS v2, Hongguo Metrics, Cost Ledger v2, DailyWork v2, Leave Reminder)
+	studioSvc.RegisterWave2StudioRoutes(mux, studioMediaAuthWrap)
+
+	// Wave 2 R8: Real 7-Tool Ecosystem Kernel (469 Pet Sprites, LX Music HUAHUA_MUSIC_DATA fix, HuahuaFilm, 316MB Arcade / 517 FC ROMs / RA2, Piik LAN + QR)
+	ecoSvc.RegisterWave2EcosystemRoutes(mux, mediaAuthWrap)
+
 	// M32A: Drama Intel (DataEye 剧查查 short drama charts + domestic/overseas viral music + daily forced scheduler)
 	dramaIntelSvc, err := dramaintel.NewService(cfg.DataDir, dramaintel.WithWriteAuthGuard(func(w http.ResponseWriter, r *http.Request) (string, string, bool) {
 		uid, _, role, ok := requireUserIdentity(w, r)
@@ -2717,6 +2868,8 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		SkillHub:       skillSvc,
 		Entitlement:    entSvc,
 		RuntimeHub:     rtMgr,
+		TTSRuntime:     ttsMgr,
+		Updater:        updaterMgr,
 		YingceRegistry: yingceReg,
 		YingceChannels: yingceChannels,
 		YingceTasks:    yingceTasks,
@@ -2785,6 +2938,7 @@ func isPublicRoute(path string) bool {
 		"/api/v1/entitlement/public-matrix",
 		// M13B siteadmin public/self-gated routes (download/latest enforces login & anti-bot internally; /api/v1/site-admin/* is strictly admin JWT gated!)
 		"/api/v1/site/public-info",
+		"/api/v1/site/updates/check",
 		"/api/v1/site/antibot/challenge",
 		"/api/v1/site/antibot/verify",
 		"/api/v1/site/download/latest",
@@ -2973,9 +3127,9 @@ func corsMiddleware(next http.Handler) http.Handler {
 			w.Header().Add("Vary", "Origin")
 			if isAllowedCORSOrigin(origin, r) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Huahua-Machine-Id, X-Huahua-License-Code, X-Huahua-Idempotency-Key, X-Huahua-App-Id, X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Session-Token, X-Human-Pass-Token")
-				w.Header().Set("Access-Control-Expose-Headers", "X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Protection, X-Huahua-AntiCrack-Level, X-Huahua-DRM-Policy, X-Huahua-Package-SHA256, Content-Disposition")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, X-Huahua-Machine-Id, X-Huahua-License-Code, X-Huahua-Idempotency-Key, X-Huahua-App-Id, X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Session-Token, X-Human-Pass-Token")
+				w.Header().Set("Access-Control-Expose-Headers", "X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Protection, X-Huahua-AntiCrack-Level, X-Huahua-DRM-Policy, X-Huahua-Package-SHA256, X-Huahua-SHA256, X-Huahua-Release-Version, Content-Disposition, Accept-Ranges, Content-Range, Content-Length")
 				if r.Method == http.MethodOptions {
 					w.WriteHeader(http.StatusNoContent)
 					return

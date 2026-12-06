@@ -165,3 +165,145 @@
   border-color: var(--accent);
   background: var(--accent-soft);
 }
+
+/* ============================================================================
+   Software Update Dialog (暖焦流式下载校验与一键原地更新)
+   ============================================================================ */
+.updCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+
+.updCardHighlight {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent-soft) 55%, var(--surface-2)),
+    var(--surface-2) 62%
+  );
+}
+
+.updCardReady {
+  border-color: color-mix(in srgb, var(--success) 50%, var(--border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--success-soft, rgba(16, 185, 129, 0.12)) 60%, var(--surface-2)),
+    var(--surface-2) 65%
+  );
+}
+
+.updNotes {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  font-size: var(--fs-13);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+  max-height: 150px;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.updMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+
+.updProgressTrack {
+  position: relative;
+  height: 10px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.updProgressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), #f4b04a);
+  transition: width 160ms ease-out;
+}
+
+.updProgressFillReady {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.updProgressStats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.updConfigToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: 10px;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.updConfigToggle:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.updConfigBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+
+.updChannelGroup {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.updShaCode {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-2);
+  background: var(--surface-1);
+  padding: 2px 6px;
+  border-radius: var(--r-xs, 4px);
+  border: 1px solid var(--border);
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: middle;
+}

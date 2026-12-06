@@ -195,7 +195,7 @@ namespace HuahuaToolboxV6
         private WebView2 webView;
         private Panel fallbackPanel;
         private NotifyIcon trayIcon;
-        private readonly Label bootStatus;
+        private readonly WarmBootSplashPanel bootSplash;
         private readonly string[] launchArgs;
         private Process coreProcess;
         private StreamWriter coreStdin;
@@ -209,27 +209,70 @@ namespace HuahuaToolboxV6
         private string runtimeStateFilePath = "";
         private string resolvedNativeMachineId = "";
         private CoreWebView2Environment sharedWebViewEnv;
-        private DesktopPetOverlayForm petOverlay;
+        private PetSpriteOverlay petOverlay;
         private StandaloneChildWebForm standaloneChatForm;
         private readonly Dictionary<string, StandaloneChildWebForm> detachedToolForms =
             new Dictionary<string, StandaloneChildWebForm>(StringComparer.OrdinalIgnoreCase);
         private ChatToastForm activeChatToast;
         private YingceHostController yingceHost;
         private Browser831HostController browser831Host;
+        private TtsHostController ttsHost;
+        private CodexEditHostController codexEditHost;
+        private VsrHostController vsrHost;
+        private MangaAssistantHostController mangaHost;
+        private ReviewNativePlayerHostController reviewPlayerHost;
+        private NasRemoteHostController nasRemoteHost;
+        private LeaveReminderHostController leaveReminderHost;
 
         public bool IsShellClosing
         {
             get { return shellClosing; }
         }
 
+        private static void ObserveTask(Task task)
+        {
+            if (task == null) return;
+            task.ContinueWith(
+                delegate(Task t) { Exception ignored = t.Exception; if (ignored != null) { } },
+                TaskContinuationOptions.OnlyOnFaulted);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.Shift | Keys.E))
+            {
+                if (EnsureCodexEditHost().HandleGlobalShortcutKey(keyData))
+                {
+                    return true;
+                }
+            }
+            if (reviewPlayerHost != null && reviewPlayerHost.HandleShortcutKey(keyData))
+            {
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         public StudioShellForm(string[] args)
         {
             launchArgs = args != null ? args : new string[0];
             Text = DefaultWindowTitle;
+
+            Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            if (wa.Width <= 0 || wa.Height <= 0)
+            {
+                wa = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1440, 900);
+            }
+            int restoreW = Math.Max(920, Math.Min(1480, wa.Width - 24));
+            int restoreH = Math.Max(600, Math.Min(920, wa.Height - 24));
+            int minW = Math.Min(1080, restoreW);
+            int minH = Math.Min(680, restoreH);
+
             StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(1120, 720);
-            Size = new Size(1440, 900);
-            BackColor = Color.FromArgb(236, 246, 238);
+            MinimumSize = new Size(minW, minH);
+            Size = new Size(restoreW, restoreH);
+            WindowState = FormWindowState.Maximized;
+            BackColor = Color.FromArgb(16, 15, 20);
             try
             {
                 Icon appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -237,22 +280,23 @@ namespace HuahuaToolboxV6
             }
             catch { }
 
-            bootStatus = new Label
+            bootSplash = new WarmBootSplashPanel(AppDomain.CurrentDomain.BaseDirectory)
             {
                 Dock = DockStyle.Fill,
-                TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Microsoft YaHei UI", 12f, FontStyle.Regular),
-                ForeColor = Color.FromArgb(24, 42, 32),
-                BackColor = Color.FromArgb(236, 246, 238),
-                Text = "❀ 正在启动花花工具箱本机微内核…"
+                StatusText = "正在唤醒本机微内核…"
             };
-            Controls.Add(bootStatus);
+            Controls.Add(bootSplash);
 
             Activated += delegate { StopTaskbarFlash(); };
-            Shown += async delegate { await BootLocalCoreAndWebViewAsync(); };
+            Shown += async delegate
+            {
+                EnsureLeaveReminderHost();
+                await BootLocalCoreAndWebViewAsync();
+            };
             FormClosing += delegate
             {
                 shellClosing = true;
+                bootSplash.StopAnimation();
                 CleanupRuntimeStateFile();
                 DisposeTrayIcon();
                 DismissChatToast();
@@ -398,7 +442,7 @@ namespace HuahuaToolboxV6
             }
             catch (Exception ex)
             {
-                bootStatus.Text = "启动遇到问题：\n" + ex.Message;
+                bootSplash.SetErrorState("启动遇到问题：" + ex.Message);
             }
         }
 
@@ -491,14 +535,19 @@ namespace HuahuaToolboxV6
 
                 if (webView == null)
                 {
-                    webView = new WebView2 { Dock = DockStyle.Fill, Visible = false };
+                    webView = new WebView2
+                    {
+                        Dock = DockStyle.Fill,
+                        Visible = false,
+                        DefaultBackgroundColor = Color.FromArgb(16, 15, 20)
+                    };
                     Controls.Add(webView);
                     webView.BringToFront();
                 }
 
-                bootStatus.Visible = true;
-                bootStatus.BringToFront();
-                bootStatus.Text = "❀ 正在加载花花工具箱创作工作台…";
+                bootSplash.Visible = true;
+                bootSplash.BringToFront();
+                bootSplash.StatusText = "正在载入花花创作工作台…";
 
                 string profileDir = Path.Combine(dataRoot, "webview-profile");
                 CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, profileDir, null);
@@ -509,7 +558,8 @@ namespace HuahuaToolboxV6
                 {
                     if (!IsDisposed && e.IsSuccess)
                     {
-                        bootStatus.Visible = false;
+                        bootSplash.StopAnimation();
+                        bootSplash.Visible = false;
                         webView.Visible = true;
                         webView.BringToFront();
                     }
@@ -609,7 +659,8 @@ namespace HuahuaToolboxV6
         private void ShowWebView2FallbackWizard(string targetUrl, string dataRoot, string baseDir, string initDiagnostic)
         {
             if (IsDisposed) return;
-            bootStatus.Visible = false;
+            bootSplash.StopAnimation();
+            bootSplash.Visible = false;
             EnsureTrayGuardian(targetUrl);
 
             if (fallbackPanel != null)
@@ -856,14 +907,14 @@ namespace HuahuaToolboxV6
                     case "open_standalone_chat":
                     {
                         string channelId = JsonHelper.GetString(root, "channelId", "group:all");
-                        Task ignored = OpenStandaloneChatAsync(channelId);
+                        ObserveTask(OpenStandaloneChatAsync(channelId));
                         break;
                     }
                     case "open_detached_tool":
                     {
                         string toolId = JsonHelper.GetString(root, "toolId", "home");
                         string title = JsonHelper.GetString(root, "title", toolId);
-                        Task ignored = OpenDetachedToolAsync(toolId, title);
+                        ObserveTask(OpenDetachedToolAsync(toolId, title));
                         break;
                     }
                     case "desktop_pet_update":
@@ -881,7 +932,7 @@ namespace HuahuaToolboxV6
                     {
                         string mode = JsonHelper.GetString(root, "mode", "dock");
                         Rectangle bounds = ParseOverlayBounds(root);
-                        Task ignored = HandleOpenRealYingceAsync(mode, bounds);
+                        ObserveTask(HandleOpenRealYingceAsync(mode, bounds));
                         break;
                     }
                     case "update_overlay_bounds":
@@ -893,7 +944,8 @@ namespace HuahuaToolboxV6
                     }
                     case "hide_embedded_overlays":
                     {
-                        HandleHideEmbeddedOverlays();
+                        string target = JsonHelper.GetString(root, "target", "all");
+                        HandleHideEmbeddedOverlays(target);
                         break;
                     }
                     case "open_831_browser":
@@ -901,35 +953,338 @@ namespace HuahuaToolboxV6
                         string mode = JsonHelper.GetString(root, "mode", "dock");
                         string url = JsonHelper.GetString(root, "url", Browser831WorkspacePanel.Default831Url);
                         Rectangle bounds = ParseOverlayBounds(root);
-                        Task ignored = HandleOpen831BrowserAsync(mode, url, bounds);
+                        ObserveTask(HandleOpen831BrowserAsync(mode, url, bounds));
+                        break;
+                    }
+                    case "open_script_viewer":
+                    case "open_script_viewer_floating":
+                    {
+                        string feishuUrl = JsonHelper.GetString(root, "feishuUrl", JsonHelper.GetString(root, "url", ""));
+                        int episodeNumber = JsonHelper.GetInt(root, "episodeNumber", JsonHelper.GetInt(root, "episode", 1));
+                        string chapterTitle = JsonHelper.GetString(root, "chapterTitle", JsonHelper.GetString(root, "title", ""));
+                        string chapterContent = JsonHelper.GetString(root, "chapterContent", JsonHelper.GetString(root, "content", ""));
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (!IsDisposed)
+                            {
+                                ScriptViewerHostManager.OpenOrActivate(feishuUrl, episodeNumber, chapterTitle, chapterContent);
+                            }
+                        }));
+                        break;
+                    }
+                    case "open_tts_webview":
+                    case "open_tts_engine":
+                    {
+                        string engine = JsonHelper.GetString(root, "engine", "tts1");
+                        string mode = JsonHelper.GetString(root, "mode", "dock");
+                        string url = JsonHelper.GetString(root, "url", "");
+                        Rectangle bounds = ParseOverlayBounds(root);
+                        ObserveTask(HandleOpenTtsWebviewAsync(engine, mode, url, bounds));
+                        break;
+                    }
+                    case "reload_tts_webview":
+                    {
+                        if (ttsHost != null)
+                        {
+                            ttsHost.ReloadActive();
+                        }
+                        break;
+                    }
+                    case "open_codex_edit":
+                    {
+                        string mode = JsonHelper.GetString(root, "mode", "dock");
+                        Rectangle bounds = ParseOverlayBounds(root);
+                        ObserveTask(HandleOpenCodexEditAsync(mode, bounds));
+                        break;
+                    }
+                    case "float_codex_edit":
+                    case "open_codex_floating":
+                    {
+                        ObserveTask(HandleFloatCodexEditAsync());
+                        break;
+                    }
+                    case "open_weftcut":
+                    case "open_huahua_weftcut":
+                    {
+                        BeginInvoke(new Action(delegate { HandleOpenWeftCut(); }));
+                        break;
+                    }
+                    case "open_vsr_host":
+                    {
+                        string mode = JsonHelper.GetString(root, "mode", "dock");
+                        Rectangle bounds = ParseOverlayBounds(root);
+                        BeginInvoke(new Action(delegate { ObserveTask(HandleOpenVsrHostAsync(mode, bounds)); }));
+                        break;
+                    }
+                    case "open_manga_assistant":
+                    {
+                        string mode = JsonHelper.GetString(root, "mode", "dock");
+                        string site = JsonHelper.GetString(root, "site", "豆包");
+                        string prompt = JsonHelper.GetString(root, "prompt", "");
+                        Rectangle bounds = ParseOverlayBounds(root);
+                        BeginInvoke(new Action(delegate { ObserveTask(HandleOpenMangaAssistantAsync(mode, site, prompt, bounds)); }));
+                        break;
+                    }
+                    case "queue_manga_prompt":
+                    {
+                        string site = JsonHelper.GetString(root, "site", "");
+                        string prompt = JsonHelper.GetString(root, "prompt", "");
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (!IsDisposed) EnsureMangaHost().QueuePrompt(site, prompt);
+                        }));
+                        break;
+                    }
+                    case "open_manga_credentials":
+                    {
+                        string site = JsonHelper.GetString(root, "site", "豆包");
+                        EnsureMangaHost().OpenCredentialDialog(site);
+                        break;
+                    }
+                    case "open_review_player":
+                    case "review_player_load_folder":
+                    case "review_player_seek":
+                    case "review_player_capture":
+                    case "review_player_dock_jianying":
+                    case "hide_review_player":
+                    {
+                        string reviewAct = msgType;
+                        Dictionary<string, object> reviewPayload = root;
+                        Rectangle reviewBounds = ParseOverlayBounds(root);
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (IsDisposed) return;
+                            if (string.Equals(reviewAct, "open_review_player", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string rMode = JsonHelper.GetString(reviewPayload, "mode", "window");
+                                if (string.Equals(rMode, "dock", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    HideOtherDockHosts("review");
+                                }
+                            }
+                            EnsureReviewPlayerHost().HandleMessage(reviewAct, reviewPayload, reviewBounds);
+                        }));
+                        break;
+                    }
+                    case "open_nas_remote":
+                    case "probe_nas_dual_active":
+                    {
+                        string nasAct = msgType;
+                        Dictionary<string, object> nasPayload = root;
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (!IsDisposed) EnsureNasRemoteHost().HandleMessage(nasAct, nasPayload);
+                        }));
+                        break;
+                    }
+                    case "leave_reminder_sync":
+                    case "leave_reminder_preview":
+                    case "leave_reminder_snooze":
+                    case "leave_reminder_cancel_shutdown":
+                    case "leave_reminder_lock_screen":
+                    {
+                        string leaveAct = msgType;
+                        Dictionary<string, object> leavePayload = root;
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (!IsDisposed) EnsureLeaveReminderHost().HandleMessage(leaveAct, leavePayload);
+                        }));
+                        break;
+                    }
+                    case "open_arcade_window":
+                    {
+                        string entry = JsonHelper.GetString(root, "entry", "index.html");
+                        string userName = JsonHelper.GetString(root, "userName", Environment.UserName);
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (IsDisposed) return;
+                            NativeLaunchResult res = ArcadeHostManager.OpenArcadeLobby(
+                                this,
+                                userName,
+                                AppDomain.CurrentDomain.BaseDirectory,
+                                Icon,
+                                entry,
+                                delegate(string game, int score)
+                                {
+                                    var scoreEv = new Dictionary<string, object>();
+                                    scoreEv["type"] = "arcade_score_recorded";
+                                    scoreEv["game"] = game ?? "";
+                                    scoreEv["score"] = score;
+                                    PostMessageToMainWebView(scoreEv);
+                                });
+                            PostNativeAppLaunch("arcade", res);
+                        }));
+                        break;
+                    }
+                    case "open_fc_window":
+                    {
+                        bool twoPlayers = JsonHelper.GetBool(root, "twoPlayers", false);
+                        string fcMode = JsonHelper.GetString(root, "mode", "");
+                        if (string.Equals(fcMode, "2", StringComparison.OrdinalIgnoreCase))
+                        {
+                            twoPlayers = true;
+                        }
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (IsDisposed) return;
+                            NativeLaunchResult res = ArcadeHostManager.OpenFcWindow(
+                                this,
+                                twoPlayers,
+                                AppDomain.CurrentDomain.BaseDirectory,
+                                Icon);
+                            PostNativeAppLaunch("fc", res);
+                        }));
+                        break;
+                    }
+                    case "open_republic_window":
+                    {
+                        string userName = JsonHelper.GetString(root, "userName", Environment.UserName);
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (IsDisposed) return;
+                            NativeLaunchResult res = ArcadeHostManager.OpenRepublicWindow(
+                                this,
+                                userName,
+                                AppDomain.CurrentDomain.BaseDirectory,
+                                Icon);
+                            PostNativeAppLaunch("republic", res);
+                        }));
+                        break;
+                    }
+                    case "boss_key_hide_arcade":
+                    {
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (IsDisposed) return;
+                            ArcadeHostManager.BossKeyHideAll();
+                            if (petOverlay != null && !petOverlay.IsDisposed)
+                            {
+                                petOverlay.HideForBossKey();
+                            }
+                        }));
+                        break;
+                    }
+                    case "boss_key_restore_arcade":
+                    {
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (IsDisposed) return;
+                            ArcadeHostManager.BossKeyRestoreAll();
+                            if (petOverlay != null && !petOverlay.IsDisposed)
+                            {
+                                petOverlay.RestoreFromBossKey();
+                            }
+                        }));
+                        break;
+                    }
+                    case "boss_key_toggle":
+                    {
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (IsDisposed) return;
+                            bool hidden = ArcadeHostManager.ToggleBossKey();
+                            if (petOverlay != null && !petOverlay.IsDisposed)
+                            {
+                                if (hidden) petOverlay.HideForBossKey();
+                                else petOverlay.RestoreFromBossKey();
+                            }
+                        }));
                         break;
                     }
                     case "open_huahua_film":
                     {
-                        HandleOpenHuahuaFilm();
+                        BeginInvoke(new Action(delegate { HandleOpenHuahuaFilm(); }));
+                        break;
+                    }
+                    case "restore_huahua_film":
+                    {
+                        BeginInvoke(new Action(delegate { HandleRestoreHuahuaFilm(); }));
                         break;
                     }
                     case "open_lx_music":
                     {
-                        HandleOpenLxMusic();
+                        BeginInvoke(new Action(delegate { HandleOpenLxMusic(); }));
                         break;
                     }
                     case "open_lx_music_sources":
                     {
-                        HandleOpenLxMusicSources();
+                        BeginInvoke(new Action(delegate { HandleOpenLxMusicSources(); }));
                         break;
                     }
                     case "pick_runtime_folder":
                     {
                         string component = JsonHelper.GetString(root, "component", "");
                         string requestId = JsonHelper.GetString(root, "requestId", "");
-                        HandlePickRuntimeFolder(component, requestId);
+                        CoreWebView2 sourceCore = sender as CoreWebView2;
+                        BeginInvoke(new Action(delegate { HandlePickRuntimeFolder(sourceCore, component, requestId); }));
+                        break;
+                    }
+                    case "pick_folder":
+                    case "pick_folders":
+                    case "pick_file":
+                    case "pick_files":
+                    case "save_file":
+                    case "open_in_explorer":
+                    {
+                        string requestId = JsonHelper.GetString(root, "requestId", "");
+                        string title = JsonHelper.GetString(root, "title", "");
+                        string initialDir = JsonHelper.GetString(root, "initialDir", "");
+                        string defaultFileName = JsonHelper.GetString(root, "defaultFileName", "");
+                        string targetPath = JsonHelper.GetString(root, "path", "");
+                        bool selectFile = JsonHelper.GetBool(root, "selectFile", true);
+                        List<NativeFileFilter> filters = NativeFileDialogs.ParseFiltersFromJson(root, "filters");
+                        CoreWebView2 sourceCore = sender as CoreWebView2;
+                        string dialogKind = msgType;
+                        // Deadlock rule: ALWAYS exit WebView2 callback stack via BeginInvoke before ShowDialog().
+                        BeginInvoke(new Action(delegate
+                        {
+                            HandleNativeFileDialog(
+                                sourceCore,
+                                dialogKind,
+                                requestId,
+                                title,
+                                initialDir,
+                                defaultFileName,
+                                targetPath,
+                                selectFile,
+                                filters);
+                        }));
+                        break;
+                    }
+                    case "apply_self_update":
+                    {
+                        string requestId = JsonHelper.GetString(root, "requestId", "");
+                        string installerPath = JsonHelper.GetString(root, "installerPath", "");
+                        string expectedSha256 = JsonHelper.GetString(root, "expectedSha256", "");
+                        bool showMiniUi = JsonHelper.GetBool(root, "showMiniUi", true);
+                        CoreWebView2 sourceCore = sender as CoreWebView2;
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (IsDisposed) return;
+                            SelfUpdaterHost.ApplyDownloadedUpdate(
+                                this,
+                                installerPath,
+                                expectedSha256,
+                                showMiniUi,
+                                delegate { StopCoreProcess(); },
+                                delegate(bool ok, string msg)
+                                {
+                                    var resp = new Dictionary<string, object>();
+                                    resp["type"] = "self_update_result";
+                                    if (!string.IsNullOrEmpty(requestId)) resp["requestId"] = requestId;
+                                    resp["ok"] = ok;
+                                    resp["message"] = ok ? (msg ?? "") : "";
+                                    resp["error"] = ok ? "" : (msg ?? "自动更新启动失败");
+                                    PostMessageToWebView(sourceCore, resp);
+                                });
+                        }));
                         break;
                     }
                     case "get_native_capabilities":
                     {
                         string requestId = JsonHelper.GetString(root, "requestId", "");
-                        PushNativeCapabilities(requestId);
+                        CoreWebView2 sourceCore = sender as CoreWebView2;
+                        PushNativeCapabilities(requestId, sourceCore);
                         break;
                     }
                 }
@@ -956,7 +1311,19 @@ namespace HuahuaToolboxV6
                         pickedMsg["cancelled"] = false;
                         pickedMsg["path"] = linkedPath ?? "";
                         PostMessageToMainWebView(pickedMsg);
-                        PushNativeCapabilities("");
+                        PushNativeCapabilities("", null);
+                    },
+                    delegate(string mode, bool visible)
+                    {
+                        string yingcePath = RuntimeLinksStore.ResolveYingceDir(AppDomain.CurrentDomain.BaseDirectory);
+                        var state = new Dictionary<string, object>();
+                        state["type"] = "native_overlay_state";
+                        state["target"] = "yingce";
+                        state["mode"] = string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase) ? "window" : "dock";
+                        state["visible"] = visible;
+                        state["detected"] = !string.IsNullOrEmpty(yingcePath);
+                        state["path"] = yingcePath;
+                        PostMessageToMainWebView(state);
                     });
             }
             return yingceHost;
@@ -967,8 +1334,177 @@ namespace HuahuaToolboxV6
             if (browser831Host == null)
             {
                 browser831Host = new Browser831HostController(this, AppDomain.CurrentDomain.BaseDirectory);
+                browser831Host.CoreOrigin = coreOrigin;
+                browser831Host.OnSessionSynced += delegate(Session831SyncInfo info)
+                {
+                    if (info == null) return;
+                    var syncMsg = new Dictionary<string, object>();
+                    syncMsg["type"] = "831_session_synced";
+                    syncMsg["baseUrl"] = info.BaseUrl ?? "";
+                    syncMsg["hasSession"] = info.HasSession;
+                    syncMsg["hasToken"] = !string.IsNullOrEmpty(info.Token);
+                    syncMsg["currentCreationId"] = info.CurrentCreationId ?? "";
+                    syncMsg["syncedAtUtc"] = info.SyncedAtUtc.ToString("o", CultureInfo.InvariantCulture);
+                    PostMessageToMainWebView(syncMsg);
+                };
+            }
+            else if (!string.IsNullOrEmpty(coreOrigin) && !string.Equals(browser831Host.CoreOrigin, coreOrigin, StringComparison.Ordinal))
+            {
+                browser831Host.CoreOrigin = coreOrigin;
             }
             return browser831Host;
+        }
+
+        private TtsHostController EnsureTtsHost()
+        {
+            if (ttsHost == null)
+            {
+                ttsHost = new TtsHostController(
+                    this,
+                    AppDomain.CurrentDomain.BaseDirectory,
+                    delegate(string engine, string mode, bool visible)
+                    {
+                        var state = new Dictionary<string, object>();
+                        state["type"] = "native_overlay_state";
+                        state["target"] = "tts";
+                        state["engine"] = string.Equals(engine, "tts2", StringComparison.OrdinalIgnoreCase) ? "tts2" : "tts1";
+                        state["mode"] = string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase) ? "window" : "dock";
+                        state["visible"] = visible;
+                        PostMessageToMainWebView(state);
+                    });
+            }
+            return ttsHost;
+        }
+
+        private CodexEditHostController EnsureCodexEditHost()
+        {
+            if (codexEditHost == null)
+            {
+                codexEditHost = new CodexEditHostController(this, AppDomain.CurrentDomain.BaseDirectory);
+                codexEditHost.OnStateChanged += delegate(string mode, bool visible)
+                {
+                    var state = new Dictionary<string, object>();
+                    state["type"] = "native_overlay_state";
+                    state["target"] = "codex";
+                    state["mode"] = string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase) ? "window" : "dock";
+                    state["visible"] = visible;
+                    state["detected"] = codexEditHost != null && codexEditHost.IsEngineAvailable;
+                    state["path"] = codexEditHost != null ? (codexEditHost.DetectedEnginePath ?? "") : "";
+                    PostMessageToMainWebView(state);
+                };
+            }
+            return codexEditHost;
+        }
+
+        private VsrHostController EnsureVsrHost()
+        {
+            if (vsrHost == null)
+            {
+                vsrHost = new VsrHostController(
+                    this,
+                    AppDomain.CurrentDomain.BaseDirectory,
+                    delegate(string mode, bool visible, bool detected, string exePath)
+                    {
+                        var state = new Dictionary<string, object>();
+                        state["type"] = "native_overlay_state";
+                        state["target"] = "vsr";
+                        state["mode"] = string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase) ? "window" : "dock";
+                        state["visible"] = visible;
+                        state["detected"] = detected;
+                        state["path"] = exePath ?? "";
+                        PostMessageToMainWebView(state);
+                    });
+            }
+            return vsrHost;
+        }
+
+        private MangaAssistantHostController EnsureMangaHost()
+        {
+            if (mangaHost == null)
+            {
+                mangaHost = new MangaAssistantHostController(
+                    this,
+                    AppDomain.CurrentDomain.BaseDirectory,
+                    delegate(string mode, bool visible, bool extDetected, string extPath, string site)
+                    {
+                        var state = new Dictionary<string, object>();
+                        state["type"] = "native_overlay_state";
+                        state["target"] = "manga";
+                        state["mode"] = string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase) ? "window" : "dock";
+                        state["visible"] = visible;
+                        state["extDetected"] = extDetected;
+                        state["path"] = extPath ?? "";
+                        state["site"] = site ?? "";
+                        PostMessageToMainWebView(state);
+                    });
+            }
+            return mangaHost;
+        }
+
+        private ReviewNativePlayerHostController EnsureReviewPlayerHost()
+        {
+            if (reviewPlayerHost == null)
+            {
+                reviewPlayerHost = new ReviewNativePlayerHostController(
+                    this,
+                    AppDomain.CurrentDomain.BaseDirectory,
+                    delegate(Dictionary<string, object> msg) { PostMessageToMainWebView(msg); });
+            }
+            return reviewPlayerHost;
+        }
+
+        private NasRemoteHostController EnsureNasRemoteHost()
+        {
+            if (nasRemoteHost == null)
+            {
+                nasRemoteHost = new NasRemoteHostController(
+                    this,
+                    delegate(Dictionary<string, object> msg) { PostMessageToMainWebView(msg); });
+            }
+            return nasRemoteHost;
+        }
+
+        private LeaveReminderHostController EnsureLeaveReminderHost()
+        {
+            if (leaveReminderHost == null)
+            {
+                leaveReminderHost = new LeaveReminderHostController(
+                    this,
+                    delegate(Dictionary<string, object> msg) { PostMessageToMainWebView(msg); });
+            }
+            return leaveReminderHost;
+        }
+
+        private void HideOtherDockHosts(string keepTarget)
+        {
+            if (!string.Equals(keepTarget, "yingce", StringComparison.OrdinalIgnoreCase) && yingceHost != null)
+            {
+                yingceHost.HideDock();
+            }
+            if (!string.Equals(keepTarget, "browser831", StringComparison.OrdinalIgnoreCase) && browser831Host != null)
+            {
+                browser831Host.HideDock();
+            }
+            if (!string.Equals(keepTarget, "tts", StringComparison.OrdinalIgnoreCase) && ttsHost != null)
+            {
+                ttsHost.HideDock();
+            }
+            if (!string.Equals(keepTarget, "codex", StringComparison.OrdinalIgnoreCase) && codexEditHost != null)
+            {
+                codexEditHost.HideDock();
+            }
+            if (!string.Equals(keepTarget, "vsr", StringComparison.OrdinalIgnoreCase) && vsrHost != null)
+            {
+                vsrHost.HideDock();
+            }
+            if (!string.Equals(keepTarget, "manga", StringComparison.OrdinalIgnoreCase) && mangaHost != null)
+            {
+                mangaHost.HideDock();
+            }
+            if (!string.Equals(keepTarget, "review", StringComparison.OrdinalIgnoreCase) && reviewPlayerHost != null)
+            {
+                reviewPlayerHost.HideDocked();
+            }
         }
 
         private Rectangle ParseOverlayBounds(Dictionary<string, object> root)
@@ -1011,9 +1547,9 @@ namespace HuahuaToolboxV6
         {
             if (IsDisposed) return;
             bool isDock = !string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
-            if (isDock && browser831Host != null)
+            if (isDock)
             {
-                browser831Host.HideDock();
+                HideOtherDockHosts("yingce");
             }
 
             YingceHostController host = EnsureYingceHost();
@@ -1035,9 +1571,9 @@ namespace HuahuaToolboxV6
         {
             if (IsDisposed) return;
             bool isDock = !string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
-            if (isDock && yingceHost != null)
+            if (isDock)
             {
-                yingceHost.HideDock();
+                HideOtherDockHosts("browser831");
             }
 
             Browser831HostController host = EnsureBrowser831Host();
@@ -1055,6 +1591,89 @@ namespace HuahuaToolboxV6
             PostMessageToMainWebView(state);
         }
 
+        private async Task HandleOpenTtsWebviewAsync(string engine, string mode, string url, Rectangle bounds)
+        {
+            if (IsDisposed) return;
+            bool isDock = !string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
+            if (isDock)
+            {
+                HideOtherDockHosts("tts");
+            }
+
+            TtsHostController host = EnsureTtsHost();
+            await host.OpenAsync(engine, mode, url, bounds);
+        }
+
+        private async Task HandleOpenCodexEditAsync(string mode, Rectangle bounds)
+        {
+            if (IsDisposed) return;
+            bool isDock = !string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
+            if (isDock)
+            {
+                HideOtherDockHosts("codex");
+            }
+
+            CodexEditHostController host = EnsureCodexEditHost();
+            await host.OpenAsync(mode, bounds);
+
+            var state = new Dictionary<string, object>();
+            state["type"] = "native_overlay_state";
+            state["target"] = "codex";
+            state["mode"] = isDock ? "dock" : "window";
+            state["visible"] = true;
+            state["detected"] = host.IsEngineAvailable;
+            state["path"] = host.DetectedEnginePath ?? "";
+            PostMessageToMainWebView(state);
+        }
+
+        private async Task HandleFloatCodexEditAsync()
+        {
+            if (IsDisposed) return;
+            CodexEditHostController host = EnsureCodexEditHost();
+            await host.ShowFloatingCommandWindowAsync();
+        }
+
+        private async Task HandleOpenVsrHostAsync(string mode, Rectangle bounds)
+        {
+            if (IsDisposed) return;
+            bool isDock = !string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
+            if (isDock)
+            {
+                HideOtherDockHosts("vsr");
+            }
+            VsrHostController host = EnsureVsrHost();
+            await host.OpenAsync(mode, bounds);
+        }
+
+        private async Task HandleOpenMangaAssistantAsync(string mode, string site, string prompt, Rectangle bounds)
+        {
+            if (IsDisposed) return;
+            bool isDock = !string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
+            if (isDock)
+            {
+                HideOtherDockHosts("manga");
+            }
+            MangaAssistantHostController host = EnsureMangaHost();
+            await host.OpenAsync(mode, site, prompt, bounds);
+        }
+
+        private void HandleOpenWeftCut()
+        {
+            NativeLaunchResult res = CodexEditHostController.LaunchWeftCutApp(AppDomain.CurrentDomain.BaseDirectory);
+            PostNativeAppLaunch("weftcut", res);
+        }
+
+        private void PostNativeAppLaunch(string appName, NativeLaunchResult res)
+        {
+            var msg = new Dictionary<string, object>();
+            msg["type"] = "native_app_launched";
+            msg["app"] = appName ?? "";
+            msg["ok"] = res != null && res.Ok;
+            msg["path"] = res != null ? (res.Path ?? "") : "";
+            msg["error"] = res != null ? (res.Error ?? "") : "";
+            PostMessageToMainWebView(msg);
+        }
+
         private void HandleUpdateOverlayBounds(string target, Rectangle bounds)
         {
             if (IsDisposed || bounds.IsEmpty) return;
@@ -1067,29 +1686,168 @@ namespace HuahuaToolboxV6
             {
                 browser831Host.UpdateDockBounds(bounds);
             }
+            else if (t == "tts" && ttsHost != null)
+            {
+                ttsHost.UpdateDockBounds(bounds);
+            }
+            else if ((t == "codex" || t == "codex-edit") && codexEditHost != null)
+            {
+                codexEditHost.UpdateDockBounds(bounds);
+            }
+            else if (t == "vsr" && vsrHost != null)
+            {
+                vsrHost.UpdateDockBounds(bounds);
+            }
+            else if (t == "manga" && mangaHost != null)
+            {
+                mangaHost.UpdateDockBounds(bounds);
+            }
+            else if (t == "review" && reviewPlayerHost != null)
+            {
+                reviewPlayerHost.UpdateDockedBounds(bounds);
+            }
         }
 
-        private void HandleHideEmbeddedOverlays()
+        private void HandleHideEmbeddedOverlays(string target)
         {
-            if (yingceHost != null) yingceHost.HideDock();
-            if (browser831Host != null) browser831Host.HideDock();
+            string t = string.IsNullOrWhiteSpace(target) ? "all" : target.Trim().ToLowerInvariant();
+            if (t == "831") t = "browser831";
+            if (t == "codex-edit") t = "codex";
+
+            if (t == "yingce")
+            {
+                if (yingceHost != null) yingceHost.HideDock();
+            }
+            else if (t == "browser831")
+            {
+                if (browser831Host != null) browser831Host.HideDock();
+            }
+            else if (t == "tts")
+            {
+                if (ttsHost != null) ttsHost.HideDock();
+            }
+            else if (t == "codex")
+            {
+                if (codexEditHost != null) codexEditHost.HideDock();
+            }
+            else if (t == "vsr")
+            {
+                if (vsrHost != null) vsrHost.HideDock();
+            }
+            else if (t == "manga")
+            {
+                if (mangaHost != null) mangaHost.HideDock();
+            }
+            else if (t == "review")
+            {
+                if (reviewPlayerHost != null) reviewPlayerHost.HideDocked();
+            }
+            else
+            {
+                t = "all";
+                if (yingceHost != null) yingceHost.HideDock();
+                if (browser831Host != null) browser831Host.HideDock();
+                if (ttsHost != null) ttsHost.HideDock();
+                if (codexEditHost != null) codexEditHost.HideDock();
+                if (vsrHost != null) vsrHost.HideDock();
+                if (mangaHost != null) mangaHost.HideDock();
+                if (reviewPlayerHost != null) reviewPlayerHost.HideDocked();
+            }
+
             var state = new Dictionary<string, object>();
             state["type"] = "native_overlay_state";
-            state["target"] = "all";
+            state["target"] = t;
             state["visible"] = false;
             PostMessageToMainWebView(state);
+        }
+
+        private void HandleNativeFileDialog(
+            CoreWebView2 targetCore,
+            string kind,
+            string requestId,
+            string title,
+            string initialDir,
+            string defaultFileName,
+            string targetPath,
+            bool selectFile,
+            List<NativeFileFilter> filters)
+        {
+            if (IsDisposed) return;
+
+            IWin32Window owner = ResolveDialogOwner(targetCore);
+            NativeDialogResult res;
+            try
+            {
+                switch (kind)
+                {
+                    case "pick_folder":
+                        res = NativeFileDialogs.PickFolder(owner, title, initialDir);
+                        break;
+                    case "pick_folders":
+                        res = NativeFileDialogs.PickFolders(owner, title, initialDir);
+                        break;
+                    case "pick_file":
+                        res = NativeFileDialogs.PickFile(owner, title, initialDir, filters);
+                        break;
+                    case "pick_files":
+                        res = NativeFileDialogs.PickFiles(owner, title, initialDir, filters);
+                        break;
+                    case "save_file":
+                        res = NativeFileDialogs.SaveFile(owner, title, initialDir, defaultFileName, filters);
+                        break;
+                    case "open_in_explorer":
+                        res = NativeFileDialogs.OpenInExplorer(targetPath, selectFile);
+                        break;
+                    default:
+                        res = NativeDialogResult.MakeError("不支持的对话框类型：" + kind);
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                res = NativeDialogResult.MakeError(ex.Message);
+            }
+
+            var payload = new Dictionary<string, object>();
+            payload["type"] = "native_dialog_result";
+            if (!string.IsNullOrEmpty(requestId)) payload["requestId"] = requestId;
+            payload["ok"] = res.Ok;
+            payload["cancelled"] = res.Cancelled;
+            payload["path"] = res.Path != null ? res.Path : "";
+            payload["paths"] = res.Paths != null ? res.Paths : new string[0];
+            payload["error"] = res.Error != null ? res.Error : "";
+            PostMessageToWebView(targetCore, payload);
+        }
+
+        private IWin32Window ResolveDialogOwner(CoreWebView2 sourceCore)
+        {
+            if (sourceCore != null)
+            {
+                if (standaloneChatForm != null && !standaloneChatForm.IsDisposed && standaloneChatForm.OwnsCoreWebView(sourceCore))
+                {
+                    return standaloneChatForm;
+                }
+                foreach (StandaloneChildWebForm child in detachedToolForms.Values)
+                {
+                    if (child != null && !child.IsDisposed && child.OwnsCoreWebView(sourceCore))
+                    {
+                        return child;
+                    }
+                }
+            }
+            return this;
         }
 
         private void HandleOpenHuahuaFilm()
         {
             NativeLaunchResult res = NativeAppsLauncher.LaunchHuahuaFilm(this, AppDomain.CurrentDomain.BaseDirectory);
-            var msg = new Dictionary<string, object>();
-            msg["type"] = "native_app_launched";
-            msg["app"] = "huahua-film";
-            msg["ok"] = res.Ok;
-            msg["path"] = res.Path ?? "";
-            msg["error"] = res.Error ?? "";
-            PostMessageToMainWebView(msg);
+            PostNativeAppLaunch("huahua-film", res);
+        }
+
+        private void HandleRestoreHuahuaFilm()
+        {
+            NativeLaunchResult res = NativeAppsLauncher.RestoreHuahuaFilm(this, AppDomain.CurrentDomain.BaseDirectory);
+            PostNativeAppLaunch("huahua-film", res);
         }
 
         private void HandleOpenLxMusic()
@@ -1102,7 +1860,7 @@ namespace HuahuaToolboxV6
             msg["path"] = res.Path ?? "";
             msg["error"] = res.Error ?? "";
             PostMessageToMainWebView(msg);
-            PushNativeCapabilities("");
+            PushNativeCapabilities("", null);
         }
 
         private void HandleOpenLxMusicSources()
@@ -1114,9 +1872,11 @@ namespace HuahuaToolboxV6
             PostMessageToMainWebView(msg);
         }
 
-        private void HandlePickRuntimeFolder(string component, string requestId)
+        private void HandlePickRuntimeFolder(CoreWebView2 sourceCore, string component, string requestId)
         {
-            FolderPickResult res = NativeAppsLauncher.PickRuntimeFolder(this, component);
+            if (IsDisposed) return;
+            IWin32Window owner = ResolveDialogOwner(sourceCore);
+            FolderPickResult res = NativeAppsLauncher.PickRuntimeFolder(owner, component);
             var msg = new Dictionary<string, object>();
             msg["type"] = "runtime_folder_picked";
             if (!string.IsNullOrEmpty(requestId)) msg["requestId"] = requestId;
@@ -1125,24 +1885,28 @@ namespace HuahuaToolboxV6
             msg["cancelled"] = res.Cancelled;
             msg["path"] = res.Path ?? "";
             msg["error"] = res.Error ?? "";
-            PostMessageToMainWebView(msg);
+            PostMessageToWebView(sourceCore, msg);
             if (res.Ok)
             {
-                PushNativeCapabilities("");
+                PushNativeCapabilities("", sourceCore);
             }
         }
 
-        private void PushNativeCapabilities(string requestId)
+        private void PushNativeCapabilities(string requestId, CoreWebView2 targetCore)
         {
             Dictionary<string, object> caps = NativeAppsLauncher.CollectNativeCapabilities(
                 AppDomain.CurrentDomain.BaseDirectory,
                 requestId);
-            PostMessageToMainWebView(caps);
+            PostMessageToWebView(targetCore, caps);
         }
 
-        private void PostMessageToMainWebView(object payload)
+        private void PostMessageToWebView(CoreWebView2 targetCore, object payload)
         {
-            if (IsDisposed || webView == null || webView.IsDisposed || webView.CoreWebView2 == null) return;
+            if (IsDisposed) return;
+            CoreWebView2 core = targetCore != null
+                ? targetCore
+                : (webView != null && !webView.IsDisposed ? webView.CoreWebView2 : null);
+            if (core == null) return;
             try
             {
                 string raw = JsonHelper.Serialize(payload);
@@ -1150,22 +1914,34 @@ namespace HuahuaToolboxV6
                 {
                     BeginInvoke(new Action(delegate
                     {
-                        if (!IsDisposed && webView != null && !webView.IsDisposed && webView.CoreWebView2 != null)
+                        try
                         {
-                            webView.CoreWebView2.PostWebMessageAsJson(raw);
+                            if (!IsDisposed && core != null)
+                            {
+                                core.PostWebMessageAsJson(raw);
+                            }
                         }
+                        catch { }
                     }));
                 }
                 else
                 {
-                    webView.CoreWebView2.PostWebMessageAsJson(raw);
+                    core.PostWebMessageAsJson(raw);
                 }
             }
             catch { }
         }
 
+        private void PostMessageToMainWebView(object payload)
+        {
+            PostMessageToWebView(null, payload);
+        }
+
         private void DisposeNativeHosts()
         {
+            ScriptViewerHostManager.CloseIfOpen();
+            ArcadeHostManager.DisposeAll();
+
             YingceHostController yh = yingceHost;
             yingceHost = null;
             if (yh != null)
@@ -1178,6 +1954,55 @@ namespace HuahuaToolboxV6
             if (bh != null)
             {
                 try { bh.Dispose(); } catch { }
+            }
+
+            TtsHostController th = ttsHost;
+            ttsHost = null;
+            if (th != null)
+            {
+                try { th.Dispose(); } catch { }
+            }
+
+            CodexEditHostController ch = codexEditHost;
+            codexEditHost = null;
+            if (ch != null)
+            {
+                try { ch.Dispose(); } catch { }
+            }
+
+            VsrHostController vh = vsrHost;
+            vsrHost = null;
+            if (vh != null)
+            {
+                try { vh.Dispose(); } catch { }
+            }
+
+            MangaAssistantHostController mh = mangaHost;
+            mangaHost = null;
+            if (mh != null)
+            {
+                try { mh.Dispose(); } catch { }
+            }
+
+            ReviewNativePlayerHostController rh = reviewPlayerHost;
+            reviewPlayerHost = null;
+            if (rh != null)
+            {
+                try { rh.Dispose(); } catch { }
+            }
+
+            NasRemoteHostController nh = nasRemoteHost;
+            nasRemoteHost = null;
+            if (nh != null)
+            {
+                try { nh.Dispose(); } catch { }
+            }
+
+            LeaveReminderHostController lh = leaveReminderHost;
+            leaveReminderHost = null;
+            if (lh != null)
+            {
+                try { lh.Dispose(); } catch { }
             }
         }
 
@@ -1193,7 +2018,7 @@ namespace HuahuaToolboxV6
             }
             if (petOverlay == null || petOverlay.IsDisposed)
             {
-                petOverlay = new DesktopPetOverlayForm(NotifyPetStateToWeb);
+                petOverlay = new PetSpriteOverlay(NotifyPetStateToWeb, AppDomain.CurrentDomain.BaseDirectory);
             }
             petOverlay.ApplyPetState(characterId, characterName, action, sizePx, topMost);
             if (!petOverlay.Visible)
@@ -1289,14 +2114,14 @@ namespace HuahuaToolboxV6
                 {
                     ne.Handled = true;
                     string ch = ExtractQueryParam(query, "channelId") ?? "group:all";
-                    Task ignored = OpenStandaloneChatAsync(ch);
+                    ObserveTask(OpenStandaloneChatAsync(ch));
                     return;
                 }
                 if (query.IndexOf("detached=1", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     ne.Handled = true;
                     string tid = ExtractQueryParam(query, "tool") ?? "home";
-                    Task ignored = OpenDetachedToolAsync(tid, tid);
+                    ObserveTask(OpenDetachedToolAsync(tid, tid));
                 }
             };
         }
@@ -1424,7 +2249,7 @@ namespace HuahuaToolboxV6
                 title,
                 preview,
                 themeId,
-                delegate { Task ignored = OpenStandaloneChatAsync(channelId); });
+                delegate { ObserveTask(OpenStandaloneChatAsync(channelId)); });
             activeChatToast = toast;
             toast.FormClosed += delegate
             {
@@ -1667,495 +2492,6 @@ namespace HuahuaToolboxV6
     }
 
     /// <summary>
-    /// Standalone borderless per-pixel alpha transparent TopMost desktop pet window
-    /// supporting Huahua Kitten, Whale Musume, Corgi, Otter &amp; DSH companions with smooth dragging &amp; context menu.
-    /// </summary>
-    internal sealed class DesktopPetOverlayForm : Form
-    {
-        private const int WS_EX_LAYERED = 0x00080000;
-        private const int WS_EX_TOOLWINDOW = 0x00000080;
-        private const byte AC_SRC_OVER = 0x00;
-        private const byte AC_SRC_ALPHA = 0x01;
-        private const int ULW_ALPHA = 0x00000002;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct POINT { public int x; public int y; }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct SIZE { public int cx; public int cy; }
-
-        [StructLayout(LayoutKind.Sequential, Pack = 1)]
-        private struct BLENDFUNCTION
-        {
-            public byte BlendOp;
-            public byte BlendFlags;
-            public byte SourceConstantAlpha;
-            public byte AlphaFormat;
-        }
-
-        [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
-        private static extern bool UpdateLayeredWindow(
-            IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize,
-            IntPtr hdcSrc, ref POINT pptSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
-
-        [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
-        private static extern IntPtr GetDC(IntPtr hWnd);
-
-        [DllImport("user32.dll", ExactSpelling = true)]
-        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-
-        [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
-        private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
-
-        [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
-        private static extern bool DeleteDC(IntPtr hdc);
-
-        [DllImport("gdi32.dll", ExactSpelling = true)]
-        private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
-
-        [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
-        private static extern bool DeleteObject(IntPtr hObject);
-
-        private readonly Action<bool, string, string, int, bool> syncCallback;
-        private readonly Timer animTimer = new Timer { Interval = 45 };
-        private readonly ContextMenuStrip petMenu = new ContextMenuStrip();
-        private ToolStripMenuItem topMostItem;
-
-        private string characterId = "huahua-kitten";
-        private string characterLabel = "花花小猫";
-        private string actionMode = "idle";
-        private int petSizePx = 205;
-        private int frameTick;
-        private int speechBubbleTicks;
-        private string speechText = "喵~ 花花陪你做剧啦！";
-
-        private bool dragging;
-        private Point dragCursorStart;
-        private Point dragFormStart;
-
-        public DesktopPetOverlayForm(Action<bool, string, string, int, bool> onSyncToWeb)
-        {
-            syncCallback = onSyncToWeb;
-            FormBorderStyle = FormBorderStyle.None;
-            ShowInTaskbar = false;
-            TopMost = true;
-            StartPosition = FormStartPosition.Manual;
-            Size = new Size(205, 205);
-
-            Rectangle workArea = Screen.PrimaryScreen != null
-                ? Screen.PrimaryScreen.WorkingArea
-                : new Rectangle(0, 0, 1440, 900);
-            Location = new Point(Math.Max(40, workArea.Right - 250), Math.Max(40, workArea.Bottom - 250));
-
-            BuildContextMenu();
-            ContextMenuStrip = petMenu;
-
-            MouseDown += OnPetMouseDown;
-            MouseMove += OnPetMouseMove;
-            MouseUp += OnPetMouseUp;
-            MouseDoubleClick += delegate
-            {
-                actionMode = "jump";
-                speechText = characterId == "whale-musume" ? "噗噜~ 鲸鱼娘元气满满！" : "❀ 冲鸭！今日成片必爆款！";
-                speechBubbleTicks = 65;
-                EmitSync(true);
-            };
-
-            animTimer.Tick += delegate
-            {
-                if (!Visible || IsDisposed) return;
-                frameTick++;
-                if (speechBubbleTicks > 0) speechBubbleTicks--;
-                RenderLayeredPetFrame();
-            };
-            Shown += delegate
-            {
-                animTimer.Start();
-                RenderLayeredPetFrame();
-            };
-            VisibleChanged += delegate
-            {
-                if (Visible)
-                {
-                    animTimer.Start();
-                    RenderLayeredPetFrame();
-                }
-                else
-                {
-                    animTimer.Stop();
-                }
-            };
-        }
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                CreateParams cp = base.CreateParams;
-                cp.ExStyle |= WS_EX_LAYERED | WS_EX_TOOLWINDOW;
-                return cp;
-            }
-        }
-
-        public void ApplyPetState(string charId, string charName, string action, int sizePx, bool topMost)
-        {
-            characterId = string.IsNullOrWhiteSpace(charId) ? "huahua-kitten" : charId.Trim();
-            characterLabel = ResolveShortLabel(characterId, charName);
-            actionMode = string.IsNullOrWhiteSpace(action) ? "idle" : action.Trim().ToLowerInvariant();
-            petSizePx = Math.Max(120, Math.Min(360, sizePx));
-            TopMost = topMost;
-            if (topMostItem != null) topMostItem.Checked = topMost;
-
-            if (Width != petSizePx || Height != petSizePx)
-            {
-                Size = new Size(petSizePx, petSizePx);
-            }
-            speechText = characterId == "whale-musume" ? "🐋 鲸鱼娘深海伴航中~" : ("❀ " + characterLabel + " 已就位");
-            speechBubbleTicks = 45;
-            if (IsHandleCreated)
-            {
-                RenderLayeredPetFrame();
-            }
-        }
-
-        private void BuildContextMenu()
-        {
-            var roleMenu = new ToolStripMenuItem("🐾 切换角色");
-            string[][] roles = new[]
-            {
-                new[] { "huahua-kitten", "🐱 花花灵动小猫 (默认)" },
-                new[] { "whale-musume", "🐋 鲸鱼娘 Whale Musume" },
-                new[] { "corgi-companion", "🐶 柯基元气伴侣" },
-                new[] { "desk-otter", "🦦 桌面治愈小水獭" },
-                new[] { "dsh-default", "✨ DSH 动画伙伴" }
-            };
-            foreach (string[] r in roles)
-            {
-                string rid = r[0];
-                string rlabel = r[1];
-                roleMenu.DropDownItems.Add(rlabel, null, delegate
-                {
-                    ApplyPetState(rid, rlabel, actionMode, petSizePx, TopMost);
-                    EmitSync(true);
-                });
-            }
-
-            var actMenu = new ToolStripMenuItem("🎭 切换动作");
-            string[][] acts = new[]
-            {
-                new[] { "idle", "待机呼吸" },
-                new[] { "wave", "元气挥手" },
-                new[] { "jump", "开心跳跃" },
-                new[] { "focus", "专注陪剪" }
-            };
-            foreach (string[] a in acts)
-            {
-                string act = a[0];
-                string alabel = a[1];
-                actMenu.DropDownItems.Add(alabel, null, delegate
-                {
-                    actionMode = act;
-                    speechText = "切换动作：" + alabel;
-                    speechBubbleTicks = 45;
-                    EmitSync(true);
-                });
-            }
-
-            var sizeMenu = new ToolStripMenuItem("📐 缩放尺寸");
-            int[] sizeValues = new[] { 150, 205, 260, 320 };
-            string[] sizeLabels = new[] { "紧凑 (150px)", "标准默认 (205px)", "舒展 (260px)", "大号 (320px)" };
-            for (int i = 0; i < sizeValues.Length; i++)
-            {
-                int sz = sizeValues[i];
-                string slabel = sizeLabels[i];
-                sizeMenu.DropDownItems.Add(slabel, null, delegate
-                {
-                    ApplyPetState(characterId, characterLabel, actionMode, sz, TopMost);
-                    EmitSync(true);
-                });
-            }
-
-            topMostItem = new ToolStripMenuItem("📌 始终置顶") { Checked = true, CheckOnClick = true };
-            topMostItem.Click += delegate
-            {
-                TopMost = topMostItem.Checked;
-                EmitSync(true);
-            };
-
-            var hideItem = new ToolStripMenuItem("🙈 隐藏桌宠");
-            hideItem.Click += delegate
-            {
-                Hide();
-                EmitSync(false);
-            };
-
-            petMenu.Items.Add(roleMenu);
-            petMenu.Items.Add(actMenu);
-            petMenu.Items.Add(sizeMenu);
-            petMenu.Items.Add(new ToolStripSeparator());
-            petMenu.Items.Add(topMostItem);
-            petMenu.Items.Add(hideItem);
-        }
-
-        private void EmitSync(bool enabled)
-        {
-            if (syncCallback != null)
-            {
-                syncCallback(enabled, characterId, actionMode, petSizePx, TopMost);
-            }
-        }
-
-        private void OnPetMouseDown(object sender, MouseEventArgs e)
-        {
-            if (e.Button == MouseButtons.Left)
-            {
-                dragging = true;
-                dragCursorStart = Cursor.Position;
-                dragFormStart = Location;
-            }
-        }
-
-        private void OnPetMouseMove(object sender, MouseEventArgs e)
-        {
-            if (!dragging) return;
-            Point cur = Cursor.Position;
-            Location = new Point(dragFormStart.X + (cur.X - dragCursorStart.X), dragFormStart.Y + (cur.Y - dragCursorStart.Y));
-        }
-
-        private void OnPetMouseUp(object sender, MouseEventArgs e)
-        {
-            if (e.Button == MouseButtons.Left)
-            {
-                dragging = false;
-            }
-        }
-
-        private static string ResolveShortLabel(string id, string rawName)
-        {
-            if (id == "whale-musume") return "鲸鱼娘";
-            if (id == "huahua-kitten") return "花花小猫";
-            if (id == "corgi-companion") return "元气柯基";
-            if (id == "desk-otter") return "小水獭";
-            if (!string.IsNullOrWhiteSpace(rawName))
-            {
-                int idx = rawName.IndexOf('·');
-                return idx > 0 ? rawName.Substring(0, idx).Trim() : rawName.Trim();
-            }
-            return "花花桌宠";
-        }
-
-        private void RenderLayeredPetFrame()
-        {
-            if (IsDisposed || !IsHandleCreated || Width < 32 || Height < 32) return;
-
-            using (var bmp = new Bitmap(Width, Height, PixelFormat.Format32bppArgb))
-            {
-                using (Graphics g = Graphics.FromImage(bmp))
-                {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                    g.Clear(Color.Transparent);
-
-                    float scale = petSizePx / 205f;
-                    double t = frameTick * 0.14;
-                    float bobY;
-                    switch (actionMode)
-                    {
-                        case "jump":
-                            bobY = (float)(-Math.Abs(Math.Sin(t * 1.9)) * 18f * scale);
-                            break;
-                        case "wave":
-                            bobY = (float)(Math.Sin(t * 1.5) * 5f * scale);
-                            break;
-                        case "focus":
-                            bobY = (float)(Math.Sin(t * 0.7) * 2.5f * scale);
-                            break;
-                        default:
-                            bobY = (float)(Math.Sin(t) * 4.5f * scale);
-                            break;
-                    }
-
-                    float cx = Width * 0.5f;
-                    float cy = Height * 0.58f + bobY;
-                    float bodyR = 54f * scale;
-
-                    // Ground soft shadow
-                    float shadowW = 88f * scale * (1f + bobY / (140f * scale));
-                    using (var shBrush = new SolidBrush(Color.FromArgb(64, 15, 28, 20)))
-                    {
-                        g.FillEllipse(shBrush, cx - shadowW * 0.5f, Height - 26f * scale, shadowW, 14f * scale);
-                    }
-
-                    Color primary = Color.FromArgb(255, 250, 244, 232);
-                    Color accent = Color.FromArgb(255, 46, 138, 92);
-                    Color cheek = Color.FromArgb(165, 255, 142, 158);
-                    if (characterId == "whale-musume")
-                    {
-                        primary = Color.FromArgb(255, 224, 244, 255);
-                        accent = Color.FromArgb(255, 45, 128, 212);
-                    }
-                    else if (characterId == "corgi-companion")
-                    {
-                        primary = Color.FromArgb(255, 246, 192, 118);
-                        accent = Color.FromArgb(255, 184, 106, 38);
-                    }
-                    else if (characterId == "desk-otter")
-                    {
-                        primary = Color.FromArgb(255, 198, 162, 132);
-                        accent = Color.FromArgb(255, 112, 82, 58);
-                    }
-
-                    using (var accentBrush = new SolidBrush(accent))
-                    using (var bodyBrush = new SolidBrush(primary))
-                    using (var outlinePen = new Pen(Color.FromArgb(220, 36, 52, 44), Math.Max(2f, 2.6f * scale)))
-                    {
-                        if (characterId == "whale-musume")
-                        {
-                            PointF[] tail = new[]
-                            {
-                                new PointF(cx + bodyR * 0.65f, cy + bodyR * 0.35f),
-                                new PointF(cx + bodyR * 1.15f, cy + bodyR * 0.05f),
-                                new PointF(cx + bodyR * 1.05f, cy + bodyR * 0.55f)
-                            };
-                            g.FillPolygon(accentBrush, tail);
-                            float spoutY = cy - bodyR * 1.15f + (float)(Math.Sin(t * 2.0) * 3f * scale);
-                            using (var spoutPen = new Pen(Color.FromArgb(190, 110, 198, 255), 2.4f * scale))
-                            {
-                                spoutPen.StartCap = LineCap.Round;
-                                spoutPen.EndCap = LineCap.Round;
-                                g.DrawArc(spoutPen, cx - 18f * scale, spoutY, 18f * scale, 18f * scale, 200, 130);
-                                g.DrawArc(spoutPen, cx, spoutY, 18f * scale, 18f * scale, 210, 130);
-                            }
-                        }
-                        else
-                        {
-                            PointF[] leftEar = new[]
-                            {
-                                new PointF(cx - bodyR * 0.72f, cy - bodyR * 0.45f),
-                                new PointF(cx - bodyR * 0.45f, cy - bodyR * 1.08f),
-                                new PointF(cx - bodyR * 0.14f, cy - bodyR * 0.72f)
-                            };
-                            PointF[] rightEar = new[]
-                            {
-                                new PointF(cx + bodyR * 0.72f, cy - bodyR * 0.45f),
-                                new PointF(cx + bodyR * 0.45f, cy - bodyR * 1.08f),
-                                new PointF(cx + bodyR * 0.14f, cy - bodyR * 0.72f)
-                            };
-                            g.FillPolygon(bodyBrush, leftEar);
-                            g.DrawPolygon(outlinePen, leftEar);
-                            g.FillPolygon(bodyBrush, rightEar);
-                            g.DrawPolygon(outlinePen, rightEar);
-                        }
-
-                        RectangleF bodyRect = new RectangleF(cx - bodyR, cy - bodyR * 0.88f, bodyR * 2f, bodyR * 1.72f);
-                        g.FillEllipse(bodyBrush, bodyRect);
-                        if (characterId == "whale-musume")
-                        {
-                            g.FillPie(accentBrush, bodyRect.X, bodyRect.Y, bodyRect.Width, bodyRect.Height, 180, 180);
-                        }
-                        g.DrawEllipse(outlinePen, bodyRect);
-
-                        using (var flowerBrush = new SolidBrush(Color.FromArgb(255, 250, 198, 72)))
-                        {
-                            g.FillEllipse(flowerBrush, cx - 7f * scale, cy - bodyR * 0.76f, 14f * scale, 14f * scale);
-                        }
-
-                        int mod = frameTick % 58;
-                        bool blink = (mod == 0 || mod == 1);
-                        using (var eyeBrush = new SolidBrush(Color.FromArgb(255, 32, 42, 38)))
-                        using (var cheekBrush = new SolidBrush(cheek))
-                        {
-                            g.FillEllipse(cheekBrush, cx - 34f * scale, cy + 2f * scale, 15f * scale, 9f * scale);
-                            g.FillEllipse(cheekBrush, cx + 19f * scale, cy + 2f * scale, 15f * scale, 9f * scale);
-
-                            if (blink)
-                            {
-                                g.DrawLine(outlinePen, cx - 24f * scale, cy - 6f * scale, cx - 12f * scale, cy - 6f * scale);
-                                g.DrawLine(outlinePen, cx + 12f * scale, cy - 6f * scale, cx + 24f * scale, cy - 6f * scale);
-                            }
-                            else
-                            {
-                                g.FillEllipse(eyeBrush, cx - 23f * scale, cy - 13f * scale, 10f * scale, 12f * scale);
-                                g.FillEllipse(eyeBrush, cx + 13f * scale, cy - 13f * scale, 10f * scale, 12f * scale);
-                                g.FillEllipse(Brushes.White, cx - 20f * scale, cy - 11f * scale, 4f * scale, 4f * scale);
-                                g.FillEllipse(Brushes.White, cx + 16f * scale, cy - 11f * scale, 4f * scale, 4f * scale);
-                            }
-                        }
-
-                        g.DrawArc(outlinePen, cx - 9f * scale, cy - 1f * scale, 9f * scale, 7f * scale, 0, 180);
-                        g.DrawArc(outlinePen, cx, cy - 1f * scale, 9f * scale, 7f * scale, 0, 180);
-
-                        float waveOffset = actionMode == "wave" ? (float)(Math.Sin(t * 3.2) * 12f * scale) : 0f;
-                        RectangleF rightPaw = new RectangleF(cx + bodyR * 0.72f, cy + 4f * scale - waveOffset, 18f * scale, 18f * scale);
-                        g.FillEllipse(bodyBrush, rightPaw);
-                        g.DrawEllipse(outlinePen, rightPaw);
-
-                        if (speechBubbleTicks > 0)
-                        {
-                            using (var bubbleFont = new Font("Microsoft YaHei UI", Math.Max(8f, 8.8f * scale), FontStyle.Bold))
-                            using (var pillBg = new SolidBrush(Color.FromArgb(232, 24, 44, 34)))
-                            using (var sf = new StringFormat
-                            {
-                                Alignment = StringAlignment.Center,
-                                LineAlignment = StringAlignment.Center,
-                                Trimming = StringTrimming.EllipsisCharacter
-                            })
-                            {
-                                RectangleF pill = new RectangleF(8f * scale, 4f * scale, Width - 16f * scale, 26f * scale);
-                                g.FillRectangle(pillBg, pill);
-                                g.DrawString(speechText, bubbleFont, Brushes.White, pill, sf);
-                            }
-                        }
-                    }
-                }
-
-                ApplyBitmapToLayeredWindow(bmp);
-            }
-        }
-
-        private void ApplyBitmapToLayeredWindow(Bitmap bitmap)
-        {
-            IntPtr screenDc = GetDC(IntPtr.Zero);
-            IntPtr memDc = CreateCompatibleDC(screenDc);
-            IntPtr hBitmap = IntPtr.Zero;
-            IntPtr oldBitmap = IntPtr.Zero;
-            try
-            {
-                hBitmap = bitmap.GetHbitmap(Color.FromArgb(0));
-                oldBitmap = SelectObject(memDc, hBitmap);
-                var size = new SIZE { cx = bitmap.Width, cy = bitmap.Height };
-                var pointSource = new POINT { x = 0, y = 0 };
-                var topPos = new POINT { x = Left, y = Top };
-                var blend = new BLENDFUNCTION
-                {
-                    BlendOp = AC_SRC_OVER,
-                    BlendFlags = 0,
-                    SourceConstantAlpha = 255,
-                    AlphaFormat = AC_SRC_ALPHA
-                };
-                UpdateLayeredWindow(Handle, screenDc, ref topPos, ref size, memDc, ref pointSource, 0, ref blend, ULW_ALPHA);
-            }
-            finally
-            {
-                if (oldBitmap != IntPtr.Zero) SelectObject(memDc, oldBitmap);
-                if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap);
-                if (memDc != IntPtr.Zero) DeleteDC(memDc);
-                if (screenDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screenDc);
-            }
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                animTimer.Dispose();
-                petMenu.Dispose();
-            }
-            base.Dispose(disposing);
-        }
-    }
-
-    /// <summary>
     /// Standalone taskbar window for either "花花聊天" (1080x760, hides back to shell on close)
     /// or any detached workspace tool ("🗗 独立窗口打开").
     /// </summary>
@@ -2180,12 +2516,23 @@ namespace HuahuaToolboxV6
             webEnv = env;
             hideInsteadOfClose = hideOnUserClose;
 
+            Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            if (wa.Width <= 0 || wa.Height <= 0)
+            {
+                wa = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1440, 900);
+            }
+            int clampedW = Math.Max(640, Math.Min(initialSize.Width, wa.Width - 36));
+            int clampedH = Math.Max(480, Math.Min(initialSize.Height, wa.Height - 36));
+            int clampedMinW = Math.Min(minSize.Width, clampedW);
+            int clampedMinH = Math.Min(minSize.Height, clampedH);
+
             Text = windowTitle;
             StartPosition = FormStartPosition.CenterScreen;
-            Size = initialSize;
-            MinimumSize = minSize;
+            Size = new Size(clampedW, clampedH);
+            MinimumSize = new Size(clampedMinW, clampedMinH);
             ShowInTaskbar = true;
-            BackColor = Color.FromArgb(236, 246, 238);
+            BackColor = Color.FromArgb(16, 15, 20);
+            childWebView.DefaultBackgroundColor = Color.FromArgb(16, 15, 20);
             if (appIcon != null) Icon = appIcon;
 
             Controls.Add(childWebView);
@@ -2199,6 +2546,12 @@ namespace HuahuaToolboxV6
                     Hide();
                 }
             };
+        }
+
+        public bool OwnsCoreWebView(CoreWebView2 core)
+        {
+            return core != null && !IsDisposed && childWebView != null && !childWebView.IsDisposed &&
+                   ReferenceEquals(childWebView.CoreWebView2, core);
         }
 
         public async Task NavigateOrSwitchChannelAsync(string targetUrl, string channelId)
@@ -2492,6 +2845,255 @@ namespace HuahuaToolboxV6
                 {
                     Region.Dispose();
                     Region = null;
+                }
+            }
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>
+    /// Double-buffered Warm Focus (#100F14) startup pre-warm splash rendered natively
+    /// while core-engine and WebView2 initialize in parallel (zero green/white flash, zero blocking).
+    /// </summary>
+    internal sealed class WarmBootSplashPanel : Control
+    {
+        private readonly Timer animTimer;
+        private Image catImage;
+        private string statusText = "正在唤醒本机微内核…";
+        private bool isError;
+        private int tickCount;
+
+        public string StatusText
+        {
+            get { return statusText; }
+            set
+            {
+                statusText = value != null ? value : "";
+                isError = false;
+                Invalidate();
+            }
+        }
+
+        public WarmBootSplashPanel(string baseDir)
+        {
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.UserPaint |
+                ControlStyles.OptimizedDoubleBuffer |
+                ControlStyles.ResizeRedraw,
+                true);
+            BackColor = Color.FromArgb(16, 15, 20);
+            catImage = TryLoadWaveCatImage(baseDir);
+
+            animTimer = new Timer { Interval = 28 };
+            animTimer.Tick += delegate
+            {
+                if (IsDisposed || !Visible) return;
+                tickCount++;
+                Invalidate();
+            };
+            VisibleChanged += delegate
+            {
+                if (Visible && !isError)
+                {
+                    animTimer.Start();
+                }
+                else
+                {
+                    animTimer.Stop();
+                }
+            };
+            animTimer.Start();
+        }
+
+        public void SetErrorState(string message)
+        {
+            isError = true;
+            statusText = message != null ? message : "启动遇到问题";
+            animTimer.Stop();
+            Invalidate();
+        }
+
+        public void StopAnimation()
+        {
+            animTimer.Stop();
+        }
+
+        private static Image TryLoadWaveCatImage(string baseDir)
+        {
+            string root = baseDir ?? "";
+            string[] candidates = new[]
+            {
+                Path.Combine(root, "ui", "brand", "huahua-wave-256.png"),
+                Path.Combine(root, "brand", "huahua-wave-256.png"),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "workspace-ui", "public", "brand", "huahua-wave-256.png")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "..", "..", "workspace-ui", "public", "brand", "huahua-wave-256.png")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "..", "..", "..", "apps", "workspace-ui", "public", "brand", "huahua-wave-256.png")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "workspace-web", "brand", "huahua-wave-256.png"))
+            };
+            foreach (string path in candidates)
+            {
+                try
+                {
+                    if (!File.Exists(path)) continue;
+                    byte[] bytes = File.ReadAllBytes(path);
+                    using (var ms = new MemoryStream(bytes))
+                    using (Image raw = Image.FromStream(ms))
+                    {
+                        return new Bitmap(raw);
+                    }
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            int w = ClientSize.Width;
+            int h = ClientSize.Height;
+            g.Clear(Color.FromArgb(16, 15, 20));
+            if (w <= 0 || h <= 0) return;
+
+            float cx = w * 0.5f;
+            float cy = h * 0.5f - 28f;
+
+            // Warm golden radial ambient glow behind Huahua kitten
+            float glowR = Math.Min(w, h) * 0.34f;
+            if (glowR < 160f) glowR = 160f;
+            if (glowR > 340f) glowR = 340f;
+            using (var glowPath = new GraphicsPath())
+            {
+                glowPath.AddEllipse(cx - glowR, cy - glowR, glowR * 2f, glowR * 2f);
+                using (var pgb = new PathGradientBrush(glowPath))
+                {
+                    pgb.CenterColor = Color.FromArgb(44, 244, 176, 74);
+                    pgb.SurroundColors = new Color[] { Color.FromArgb(0, 16, 15, 20) };
+                    g.FillEllipse(pgb, cx - glowR, cy - glowR, glowR * 2f, glowR * 2f);
+                }
+            }
+
+            // Subtle orbiting warm gold ring
+            float phase = tickCount * 0.06f;
+            float bobY = isError ? 0f : (float)(Math.Sin(phase) * 5.0);
+            float ringSize = 168f;
+            RectangleF ringRect = new RectangleF(cx - ringSize * 0.5f, cy - 36f - ringSize * 0.5f + bobY, ringSize, ringSize);
+            using (var ringBgPen = new Pen(Color.FromArgb(34, 244, 176, 74), 1.6f))
+            {
+                g.DrawEllipse(ringBgPen, ringRect);
+            }
+            if (!isError)
+            {
+                float startDeg = (tickCount * 3.2f) % 360f;
+                using (var arcPen = new Pen(Color.FromArgb(185, 244, 176, 74), 2.4f))
+                {
+                    arcPen.StartCap = LineCap.Round;
+                    arcPen.EndCap = LineCap.Round;
+                    g.DrawArc(arcPen, ringRect, startDeg, 78f);
+                }
+            }
+
+            // Waving Golden British Shorthair kitten
+            float catSize = 142f;
+            RectangleF catRect = new RectangleF(cx - catSize * 0.5f, cy - 36f - catSize * 0.5f + bobY, catSize, catSize);
+            if (catImage != null)
+            {
+                g.DrawImage(catImage, catRect);
+            }
+            else
+            {
+                using (var fallbackBrush = new SolidBrush(Color.FromArgb(48, 244, 176, 74)))
+                {
+                    g.FillEllipse(fallbackBrush, catRect);
+                }
+            }
+
+            // Brand title
+            using (var titleFont = new Font("Microsoft YaHei UI", 19f, FontStyle.Bold))
+            using (var titleBrush = new SolidBrush(Color.FromArgb(246, 241, 231)))
+            using (var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                RectangleF titleRect = new RectangleF(24f, cy + 66f, w - 48f, 34f);
+                g.DrawString("花花工具箱", titleFont, titleBrush, titleRect, sfCenter);
+            }
+
+            // Status / Error text
+            using (var subFont = new Font("Microsoft YaHei UI", 10f, FontStyle.Regular))
+            using (var subBrush = new SolidBrush(isError ? Color.FromArgb(255, 141, 155) : Color.FromArgb(176, 168, 158)))
+            using (var sfSub = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
+            {
+                RectangleF subRect = new RectangleF(Math.Max(24f, cx - 320f), cy + 106f, Math.Min(w - 48f, 640f), 64f);
+                g.DrawString(statusText, subFont, subBrush, subRect, sfSub);
+            }
+
+            // Warm gold shimmer progress bar (hidden in error state)
+            if (!isError)
+            {
+                float barW = 228f;
+                float barH = 4f;
+                float barX = cx - barW * 0.5f;
+                float barY = cy + 144f;
+
+                using (var trackPath = CreateCapsulePath(barX, barY, barW, barH))
+                using (var trackBrush = new SolidBrush(Color.FromArgb(44, 255, 232, 194)))
+                {
+                    g.FillPath(trackBrush, trackPath);
+                    g.SetClip(trackPath);
+
+                    float segW = 86f;
+                    float travel = barW + segW;
+                    float progress = ((tickCount * 4.2f) % travel) - segW;
+                    RectangleF segRect = new RectangleF(barX + progress, barY, segW, barH);
+                    using (var grad = new LinearGradientBrush(
+                        segRect,
+                        Color.FromArgb(20, 244, 176, 74),
+                        Color.FromArgb(255, 255, 120, 90),
+                        LinearGradientMode.Horizontal))
+                    {
+                        var blend = new ColorBlend
+                        {
+                            Colors = new Color[]
+                            {
+                                Color.FromArgb(0, 244, 176, 74),
+                                Color.FromArgb(255, 244, 176, 74),
+                                Color.FromArgb(255, 255, 132, 92),
+                                Color.FromArgb(0, 255, 120, 90)
+                            },
+                            Positions = new float[] { 0f, 0.35f, 0.72f, 1f }
+                        };
+                        grad.InterpolationColors = blend;
+                        g.FillRectangle(grad, segRect);
+                    }
+                    g.ResetClip();
+                }
+            }
+        }
+
+        private static GraphicsPath CreateCapsulePath(float x, float y, float w, float h)
+        {
+            var path = new GraphicsPath();
+            float r = h;
+            path.AddArc(x, y, r, r, 90, 180);
+            path.AddArc(x + w - r, y, r, r, 270, 180);
+            path.CloseFigure();
+            return path;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                animTimer.Stop();
+                animTimer.Dispose();
+                if (catImage != null)
+                {
+                    catImage.Dispose();
+                    catImage = null;
                 }
             }
             base.Dispose(disposing);

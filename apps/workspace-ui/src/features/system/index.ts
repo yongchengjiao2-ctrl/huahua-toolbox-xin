@@ -9,4 +9,5 @@
  */
 export { SystemDialogs } from "./SystemDialogs";
 export { useNotices, type NoticeItem } from "./notices";
+export { useUpdaterStore, type UpdateStatus, type LatestReleaseInfo, type UpdaterConfig } from "./updaterStore";
 import "./bootstrap";

@@ -25,6 +25,7 @@ Write-Host "=== [1/3] 运行 Go 微内核全量单元测试 (双模JWT/一机一
 Push-Location (Join-Path $root "services\core-engine")
 try {
     $env:GOCACHE = Join-Path $root ".cache\go-build"
+    $env:HUAHUA_LAN_DISCOVERY_PORT = "0"
     & $goExe test -count=1 ./... -v
     if ($LASTEXITCODE -ne 0) { throw "Go 单元测试未通过" }
 } finally {
@@ -62,8 +63,39 @@ $binX64Dir = Join-Path $binDir "x64"
 New-Item -ItemType Directory -Force -Path $binDir, $binX64Dir | Out-Null
 
 $outShellExe = Join-Path $binDir "HuahuaToolbox.exe"
-$shellSrcFiles = @(Get-ChildItem -Path (Join-Path $root "apps\desktop-shell") -Filter "*.cs" -File | Sort-Object Name | ForEach-Object { $_.FullName })
-& $csc /nologo /target:winexe /platform:x64 /optimize+ `
+$shellDir = Join-Path $root "apps\desktop-shell"
+$requiredShellFiles = @(
+    "ArcadeHost.cs",
+    "Browser831Host.cs",
+    "CodexEditHost.cs",
+    "Direct831LanBridge.cs",
+    "LeaveReminderHost.cs",
+    "LoginRememberStore831.cs",
+    "MangaAssistantHost.cs",
+    "MangaCredentialStore.cs",
+    "MangaPromptInsertion.cs",
+    "NasRemoteHost.cs",
+    "NativeAppsLauncher.cs",
+    "NativeFileDialogs.cs",
+    "PetSpriteOverlay.cs",
+    "Program.cs",
+    "ReviewNativePlayerHost.cs",
+    "ScriptViewerHost.cs",
+    "SelfUpdaterHost.cs",
+    "TtsHost.cs",
+    "VsrHost.cs",
+    "YingceHost.cs"
+)
+foreach ($reqCs in $requiredShellFiles) {
+    if (-not (Test-Path (Join-Path $shellDir $reqCs))) {
+        throw "桌面壳 C# 源码缺失关键文件: apps\desktop-shell\$reqCs"
+    }
+}
+$shellSrcFiles = @(Get-ChildItem -Path $shellDir -Filter "*.cs" -File | Sort-Object Name | ForEach-Object { $_.FullName })
+if ($shellSrcFiles.Count -lt 20) {
+    throw "桌面壳 C# 源码数量异常（期望 20 个文件，实际: $($shellSrcFiles.Count)）"
+}
+& $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
     /win32icon:"$(Join-Path $root 'assets\huahua.ico')" `
     /out:"$outShellExe" `
     /r:System.dll `
@@ -74,7 +106,7 @@ $shellSrcFiles = @(Get-ChildItem -Path (Join-Path $root "apps\desktop-shell") -F
     /r:"$(Join-Path $wvVendorDir 'Microsoft.Web.WebView2.Core.dll')" `
     /r:"$(Join-Path $wvVendorDir 'Microsoft.Web.WebView2.WinForms.dll')" `
     @shellSrcFiles
-if ($LASTEXITCODE -ne 0) { throw "Desktop Shell (.NET Framework 4.8) 编译失败" }
+if ($LASTEXITCODE -ne 0) { throw "Desktop Shell (.NET Framework 4.8 / C# 5.0 /warn:4 /warnaserror+) 编译失败" }
 
 Copy-Item (Join-Path $wvVendorDir "Microsoft.Web.WebView2.Core.dll") (Join-Path $binDir "Microsoft.Web.WebView2.Core.dll") -Force
 Copy-Item (Join-Path $wvVendorDir "Microsoft.Web.WebView2.WinForms.dll") (Join-Path $binDir "Microsoft.Web.WebView2.WinForms.dll") -Force

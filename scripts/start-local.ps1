@@ -47,8 +47,36 @@ $csc = Join-Path $fwDir "csc.exe"
 $wvVendorDir = Join-Path $root "vendor\webview2"
 $outShellExe = Join-Path $binDir "HuahuaToolbox.exe"
 
-$shellSrcFiles = @(Get-ChildItem -Path (Join-Path $root "apps\desktop-shell") -Filter "*.cs" -File | Sort-Object Name | ForEach-Object { $_.FullName })
-& $csc /nologo /target:winexe /platform:x64 /optimize+ `
+$shellDir = Join-Path $root "apps\desktop-shell"
+$requiredShellFiles = @(
+    "ArcadeHost.cs",
+    "Browser831Host.cs",
+    "CodexEditHost.cs",
+    "Direct831LanBridge.cs",
+    "LeaveReminderHost.cs",
+    "LoginRememberStore831.cs",
+    "MangaAssistantHost.cs",
+    "MangaCredentialStore.cs",
+    "MangaPromptInsertion.cs",
+    "NasRemoteHost.cs",
+    "NativeAppsLauncher.cs",
+    "NativeFileDialogs.cs",
+    "PetSpriteOverlay.cs",
+    "Program.cs",
+    "ReviewNativePlayerHost.cs",
+    "ScriptViewerHost.cs",
+    "SelfUpdaterHost.cs",
+    "TtsHost.cs",
+    "VsrHost.cs",
+    "YingceHost.cs"
+)
+foreach ($reqCs in $requiredShellFiles) {
+    if (-not (Test-Path (Join-Path $shellDir $reqCs))) {
+        throw "桌面壳 C# 源码缺失关键文件: apps\desktop-shell\$reqCs"
+    }
+}
+$shellSrcFiles = @(Get-ChildItem -Path $shellDir -Filter "*.cs" -File | Sort-Object Name | ForEach-Object { $_.FullName })
+& $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
     /win32icon:"$(Join-Path $root 'assets\huahua.ico')" `
     /out:"$outShellExe" `
     /r:System.dll `

@@ -3,9 +3,12 @@ package siteadmin
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1497,5 +1500,194 @@ func TestStorePersistenceSnapshotAndExternalSQLSyncHook(t *testing.T) {
 	}
 	if svc2.ListLoginLogs(LoginLogFilter{Page: 1, PageSize: 50}).Total != 12 {
 		t.Fatalf("expected 12 persisted login logs after restart")
+	}
+}
+
+// =============================================================================
+// Test 13: CompareSemver Strict Semantic Version Comparisons
+// =============================================================================
+
+func TestCompareSemver(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want int
+	}{
+		{"6.0.0", "6.0.0", 0},
+		{"v6.0.0", "6.0.0", 0},
+		{"6.0.0.0", "6.0.0", 0},
+		{"6.0.0", "6.0.1", -1},
+		{"v6.0.1", "6.0.0", 1},
+		{"6.0.0.1", "6.0.0", 1},
+		{"6.0.0", "6.0.0.1", -1},
+		{"6.1.0-beta.1", "6.1.0", -1},
+		{"6.1.0", "6.1.0-beta.1", 1},
+		{"6.1.0-beta.1", "6.1.0-beta.2", -1},
+		{"6.1.0-beta.10", "6.1.0-beta.2", 1},
+		{"6.1.0-alpha.1", "6.1.0-beta.1", -1},
+		{"6.1.0-rc.1", "6.1.0-beta.9", 1},
+		{"6.1.0+build01", "6.1.0+build99", 0},
+		{"6.10.0", "6.2.9", 1},
+		{"7.0.0-alpha.1", "6.99.99", 1},
+	}
+	for _, tc := range cases {
+		got := CompareSemver(tc.a, tc.b)
+		if got != tc.want {
+			t.Fatalf("CompareSemver(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
+// =============================================================================
+// Test 14: Admin Release Upload (PE MZ + SHA-256 + RBAC) & Updates Check Protocol
+// =============================================================================
+
+func TestAdminReleaseUploadAndClientUpdateCheck(t *testing.T) {
+	h := newTestHarness(t)
+
+	// 1. Default 6.0.0 release should auto-enrich real fileSizeBytes and sha256 from LocalInstallerPath
+	chkSame := h.doReq(http.MethodGet, "/api/v1/site/updates/check?currentVersion=6.0.0&channel=stable", "", "", nil, nil)
+	if chkSame.Code != http.StatusOK {
+		t.Fatalf("updates/check failed: %d %s", chkSame.Code, chkSame.Body.String())
+	}
+	var resSame UpdateCheckResult
+	if err := json.Unmarshal(chkSame.Body.Bytes(), &resSame); err != nil {
+		t.Fatalf("unmarshal updates/check: %v", err)
+	}
+	wantDefaultHash := sha256.Sum256(h.installerBody)
+	if !resSame.OK || resSame.HasUpdate || resSame.LatestVersion != "6.0.0" {
+		t.Fatalf("unexpected same-version check result: %+v", resSame)
+	}
+	if resSame.FileSizeBytes != int64(len(h.installerBody)) || resSame.SHA256 != hex.EncodeToString(wantDefaultHash[:]) {
+		t.Fatalf("expected dynamically computed size/sha256, got size=%d sha=%s", resSame.FileSizeBytes, resSame.SHA256)
+	}
+
+	buildUploadReq := func(token, fileName string, fileBytes []byte, fields map[string]string) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		fw, err := mw.CreateFormFile("file", fileName)
+		if err != nil {
+			t.Fatalf("CreateFormFile: %v", err)
+		}
+		_, _ = fw.Write(fileBytes)
+		for k, v := range fields {
+			_ = mw.WriteField(k, v)
+		}
+		_ = mw.Close()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/site-admin/releases/upload", &buf)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		h.mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	newBinary := append([]byte{'M', 'Z'}, bytes.Repeat([]byte("HUAHUA-6.1.0-PAYLOAD-"), 512)...)
+	newShaSum := sha256.Sum256(newBinary)
+	newShaHex := hex.EncodeToString(newShaSum[:])
+
+	// 2. Strict RBAC: unauthenticated -> 401, normal member -> 403
+	if rec401 := buildUploadReq("", "Setup.exe", newBinary, map[string]string{"version": "6.1.0"}); rec401.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth upload, got %d", rec401.Code)
+	}
+	if rec403 := buildUploadReq(h.memberToken, "Setup.exe", newBinary, map[string]string{"version": "6.1.0"}); rec403.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 member upload, got %d", rec403.Code)
+	}
+
+	// 3. Reject non-.exe, non-MZ payload, and path-traversal/control-char versions
+	if recExt := buildUploadReq(h.adminToken, "Setup.zip", newBinary, map[string]string{"version": "6.1.0"}); recExt.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 non-.exe upload, got %d: %s", recExt.Code, recExt.Body.String())
+	}
+	if recMagic := buildUploadReq(h.adminToken, "Setup.exe", []byte("NOT-A-PE-BINARY"), map[string]string{"version": "6.1.0"}); recMagic.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 non-MZ upload, got %d: %s", recMagic.Code, recMagic.Body.String())
+	}
+	for _, badVer := range []string{"../evil", "6.1.0/../../pwn", `6.1.0\evil`, "6.1..0", "6.1.0\r\nX-Inject: 1", "6.1.0\x00"} {
+		recUpBadVer := buildUploadReq(h.adminToken, "Setup.exe", newBinary, map[string]string{"version": badVer})
+		if recUpBadVer.Code != http.StatusBadRequest || !strings.Contains(recUpBadVer.Body.String(), ErrCodeInvalidRequest) {
+			t.Fatalf("expected 400 INVALID_REQUEST for upload bad version %q, got %d: %s", badVer, recUpBadVer.Code, recUpBadVer.Body.String())
+		}
+		recPostBadVer := h.doReq(http.MethodPost, "/api/v1/site-admin/releases", h.adminToken, "", map[string]any{
+			"version":      badVer,
+			"channel":      ReleaseChannelStable,
+			"fileName":     "HuahuaToolbox-Setup-x64.exe",
+			"downloadMode": DownloadModeLocalFile,
+		}, nil)
+		if recPostBadVer.Code != http.StatusBadRequest || !strings.Contains(recPostBadVer.Body.String(), ErrCodeInvalidRequest) {
+			t.Fatalf("expected 400 INVALID_REQUEST for upsert bad version %q, got %d: %s", badVer, recPostBadVer.Code, recPostBadVer.Body.String())
+		}
+	}
+
+	// 4. Admin uploads genuine 6.1.0 PE installer -> computes exact size & SHA-256 and activates it
+	upRec := buildUploadReq(h.adminToken, "HuahuaToolbox-Setup-6.1.0-x64.exe", newBinary, map[string]string{
+		"version":                "6.1.0",
+		"channel":                "stable",
+		"releaseNotes":           "1. 新增软件内流式下载与一键无感更新\n2. 性能优化",
+		"mandatory":              "true",
+		"requireLoginToDownload": "false",
+	})
+	if upRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 admin upload, got %d: %s", upRec.Code, upRec.Body.String())
+	}
+	var upResp struct {
+		OK      bool            `json:"ok"`
+		Release SoftwareRelease `json:"release"`
+	}
+	if err := json.Unmarshal(upRec.Body.Bytes(), &upResp); err != nil {
+		t.Fatalf("unmarshal upload resp: %v", err)
+	}
+	if !upResp.OK || upResp.Release.Version != "6.1.0" || upResp.Release.SHA256 != newShaHex || upResp.Release.SizeBytes != int64(len(newBinary)) || !upResp.Release.Mandatory {
+		t.Fatalf("unexpected uploaded release: %+v", upResp.Release)
+	}
+
+	// 5. Client running 6.0.0 checks update -> discovers 6.1.0 with real SHA-256 and downloadUrl
+	chkNew := h.doReq(http.MethodGet, "/api/v1/site/updates/check?currentVersion=6.0.0&channel=stable", "", "", nil, nil)
+	if chkNew.Code != http.StatusOK {
+		t.Fatalf("updates/check for 6.0.0 failed: %d %s", chkNew.Code, chkNew.Body.String())
+	}
+	var resNew UpdateCheckResult
+	if err := json.Unmarshal(chkNew.Body.Bytes(), &resNew); err != nil {
+		t.Fatalf("unmarshal updates/check new: %v", err)
+	}
+	if !resNew.OK || !resNew.HasUpdate || resNew.LatestVersion != "6.1.0" || !resNew.Mandatory || resNew.SHA256 != newShaHex || resNew.FileSizeBytes != int64(len(newBinary)) {
+		t.Fatalf("unexpected update check result: %+v", resNew)
+	}
+	if !strings.Contains(resNew.DownloadURL, "/api/v1/site/download/latest") {
+		t.Fatalf("unexpected local_file downloadUrl: %q", resNew.DownloadURL)
+	}
+
+	// 6. handleDownloadLatest MUST stream the newly uploaded 6.1.0 managed binary (NOT old h.installerFile!)
+	dlRec := h.doReq(http.MethodGet, resNew.DownloadURL, "", "203.0.113.99", nil, nil)
+	if dlRec.Code != http.StatusOK {
+		t.Fatalf("download latest uploaded release failed: %d %s", dlRec.Code, dlRec.Body.String())
+	}
+	if !bytes.Equal(dlRec.Body.Bytes(), newBinary) {
+		t.Fatalf("expected downloaded bytes to match uploaded 6.1.0 binary (got len=%d want=%d)", dlRec.Body.Len(), len(newBinary))
+	}
+	if dlRec.Header().Get("X-Huahua-SHA256") != newShaHex {
+		t.Fatalf("expected X-Huahua-SHA256=%s, got %q", newShaHex, dlRec.Header().Get("X-Huahua-SHA256"))
+	}
+
+	// 7. Beta channel CDN redirect returns validated external URL
+	cdnURL := "https://cdn.huahua.example/releases/HuahuaToolbox-Setup-6.2.0-beta.1.exe"
+	_, err := h.svc.UpsertSoftwareRelease(SoftwareRelease{
+		Version:            "6.2.0-beta.1",
+		Channel:            ReleaseChannelBeta,
+		FileName:           "HuahuaToolbox-Setup-6.2.0-beta.1.exe",
+		DownloadMode:       DownloadModeCDNRedirect,
+		PrimaryDownloadURL: cdnURL,
+		IsActive:           true,
+	})
+	if err != nil {
+		t.Fatalf("upsert beta cdn release: %v", err)
+	}
+	chkBeta := h.doReq(http.MethodGet, "/api/v1/site/updates/check?currentVersion=6.1.0&channel=beta", "", "", nil, nil)
+	if chkBeta.Code != http.StatusOK {
+		t.Fatalf("updates/check beta failed: %d %s", chkBeta.Code, chkBeta.Body.String())
+	}
+	var resBeta UpdateCheckResult
+	_ = json.Unmarshal(chkBeta.Body.Bytes(), &resBeta)
+	if !resBeta.HasUpdate || resBeta.DownloadMode != DownloadModeCDNRedirect || resBeta.DownloadURL != cdnURL {
+		t.Fatalf("unexpected beta cdn check result: %+v", resBeta)
 	}
 }

@@ -1,27 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Cloud,
   Copy,
   Disc3,
+  Download,
   ExternalLink,
   FolderOpen,
-  Gamepad2,
   HardDrive,
   Headphones,
   Megaphone,
-  MessagesSquare,
   Music,
   Play,
   Radio,
   RefreshCw,
+  RotateCcw,
+  Save,
   Send,
+  Settings2,
   ShieldCheck,
-  Sparkles,
   Upload,
+  XCircle,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import { authMediaUrl, isAdmin, resolveClientMachineId, useConn } from "@/core/conn";
+import { isInDesktopShell, openInExplorer } from "@/core/desktop";
 import { clsx, copyText, fmtDateTime, fmtDuration } from "@/core/format";
 import { navigate } from "@/core/router";
 import { isServerMode, useSession, type Health } from "@/core/session";
@@ -40,6 +45,7 @@ import {
   KeyValue,
   LoadingBlock,
   Panel,
+  PathPicker,
   SearchInput,
   Switch,
   Textarea,
@@ -47,6 +53,7 @@ import {
   useFilePicker,
 } from "@/ui";
 import { refreshSystemNotices, useNoticeStore, type SystemAnnouncement } from "./notices";
+import { resolveSuggestedServerUrl, useUpdaterStore } from "./updaterStore";
 import s from "./system.module.css";
 
 const FALLBACK_ANNOUNCEMENT: SystemAnnouncement = {
@@ -249,114 +256,529 @@ function AnnouncementDialog({ onClose }: { onClose: () => void }) {
 }
 
 /* ============================================================================
-   2. Check Update & Health Dialog (版本与全量模块体检中心)
+   2. Check Update & In-App Self-Update Dialog (检查更新 / 流式下载校验 / 一键原地更新)
    ============================================================================ */
+function formatMegabytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatSpeed(bytesPerSec: number): string {
+  if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return "计算中…";
+  if (bytesPerSec < 1024 * 1024) return `${(bytesPerSec / 1024).toFixed(1)} KB/s`;
+  return `${(bytesPerSec / (1024 * 1024)).toFixed(2)} MB/s`;
+}
+
+function formatEta(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "即将完成";
+  if (seconds < 60) return `剩余约 ${Math.ceil(seconds)} 秒`;
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.ceil(seconds % 60);
+  return `剩余约 ${mins} 分 ${secs} 秒`;
+}
+
 function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
   const sessionHealth = useSession((st) => st.health);
   const license = useSession((st) => st.license);
   const tools = useSession((st) => st.tools);
   const mode = useConn((st) => st.mode);
+  const inShell = isInDesktopShell();
+
+  const status = useUpdaterStore((st) => st.status);
+  const checking = useUpdaterStore((st) => st.checking);
+  const savingConfig = useUpdaterStore((st) => st.savingConfig);
+  const selectingLocal = useUpdaterStore((st) => st.selectingLocal);
+  const applyingUpdate = useUpdaterStore((st) => st.applyingUpdate);
+  const fetchStatus = useUpdaterStore((st) => st.fetchStatus);
+  const saveConfig = useUpdaterStore((st) => st.saveConfig);
+  const checkNow = useUpdaterStore((st) => st.checkNow);
+  const startDownload = useUpdaterStore((st) => st.startDownload);
+  const cancelDownload = useUpdaterStore((st) => st.cancelDownload);
+  const selectLocalPackage = useUpdaterStore((st) => st.selectLocalPackage);
+  const ignoreVersion = useUpdaterStore((st) => st.ignoreVersion);
+  const applyUpdate = useUpdaterStore((st) => st.applyUpdate);
 
   const [health, setHealth] = useState<Health | null>(sessionHealth);
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState<string>("");
+  const [healthError, setHealthError] = useState("");
+  const [configOpen, setConfigOpen] = useState(false);
+  const [serverUrlInput, setServerUrlInput] = useState("");
+  const [channelInput, setChannelInput] = useState<"stable" | "beta">("stable");
+  const [autoCheckInput, setAutoCheckInput] = useState(true);
+  const [localPkgPath, setLocalPkgPath] = useState("");
+  const configInitializedRef = useRef(false);
 
-  const checkHealth = useCallback(async (showToast = false) => {
-    setChecking(true);
-    setError("");
-    try {
-      const h = await api<Health>("/api/v1/health", { skipAuthPrompt: true });
-      setHealth(h);
-      if (showToast) toast.success("内核状态正常，当前已是最新正式版");
-    } catch (e) {
-      const msg = errMsg(e);
-      setError(msg);
-      if (showToast) toast.error(`版本检测失败：${msg}`);
-    } finally {
-      setChecking(false);
-    }
-  }, []);
+  const suggestedRemoteUrl = resolveSuggestedServerUrl();
 
   useEffect(() => {
-    checkHealth(false);
-  }, [checkHealth]);
+    let alive = true;
+    (async () => {
+      try {
+        const h = await api<Health>("/api/v1/health", { skipAuthPrompt: true, skipLicensePrompt: true });
+        if (alive) setHealth(h);
+      } catch (e) {
+        if (alive) setHealthError(errMsg(e));
+      }
+      const st = await fetchStatus();
+      if (!alive || !st) return;
+      if (!configInitializedRef.current) {
+        configInitializedRef.current = true;
+        setServerUrlInput(st.serverUrl || st.effectiveServerUrl || suggestedRemoteUrl);
+        setChannelInput(st.channel === "beta" ? "beta" : "stable");
+        setAutoCheckInput(st.autoCheckOnStartup !== false);
+      }
+      if (st.state === "idle") {
+        const hasSource = Boolean(st.effectiveServerUrl || suggestedRemoteUrl);
+        if (hasSource) {
+          void checkNow({ silent: true });
+        } else {
+          setConfigOpen(true);
+        }
+      } else if (st.state === "unconfigured") {
+        setConfigOpen(true);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [fetchStatus, checkNow, suggestedRemoteUrl]);
+
+  useEffect(() => {
+    if (!status) return;
+    if (!configInitializedRef.current) {
+      configInitializedRef.current = true;
+      setServerUrlInput(status.serverUrl || status.effectiveServerUrl || suggestedRemoteUrl);
+      setChannelInput(status.channel === "beta" ? "beta" : "stable");
+      setAutoCheckInput(status.autoCheckOnStartup !== false);
+    }
+    if (status.state === "unconfigured") {
+      setConfigOpen(true);
+    }
+  }, [status, suggestedRemoteUrl]);
 
   const isRemote = mode === "remote" || health?.mode === "server";
   const mid = (license && license.machineId) || health?.machineId || resolveClientMachineId();
+  const currentVersion = status?.currentVersion || health?.version || "";
+  const state = status?.state || "idle";
+  const release = status?.release || null;
+  const isDownloading = state === "downloading";
+  const isVerifying = state === "verifying";
+  const isReady = state === "ready_to_install" || state === "installing";
+  const isAvailable = state === "available";
+  const isUpToDate = state === "up_to_date";
+  const isUnconfigured = state === "unconfigured";
+  const isError = state === "error";
 
-  const highlights = [
-    {
-      icon: <MessagesSquare />,
-      title: "新版即时聊天与独立窗口",
-      desc: "三栏工作台、双栏全局消息抽屉、1080×760 独立窗口、3 分钟撤回与防伪造群聊骰子、自定义表情包。",
-    },
-    {
-      icon: <Sparkles />,
-      title: "全量创作与办公套件",
-      desc: "多套强调色与深浅外观、系统公告与 Bug 回执、剧集每日成本日报导出、受控沙箱 NAS 与 831 资产上传。",
-    },
-    {
-      icon: <ShieldCheck />,
-      title: "双模授权与安全加密",
-      desc: "支持本机微内核离线运行与云端协作同步、一机一码授权校验、AES-256-GCM 渠道密钥保护。",
-    },
-    {
-      icon: <Gamepad2 />,
-      title: "花花桌宠与休闲娱乐大厅",
-      desc: "金渐层花花桌面伴侣、内置花花影视与洛雪音乐电台、多款联网/AI 休闲桌游与跨端积分榜。",
-    },
-  ];
+  const statusBadge = useMemo(() => {
+    switch (state) {
+      case "available":
+        return { tone: "accent" as const, text: release?.version ? `发现新版本 v${release.version}` : "发现新版本" };
+      case "downloading":
+        return { tone: "info" as const, text: `下载中 ${Math.round(status?.percent || 0)}%` };
+      case "verifying":
+        return { tone: "info" as const, text: "正在校验 SHA-256" };
+      case "ready_to_install":
+        return { tone: "success" as const, text: "校验通过 · 可立即更新" };
+      case "installing":
+        return { tone: "success" as const, text: "正在启动安装程序…" };
+      case "up_to_date":
+        return { tone: "success" as const, text: "当前已是最新版本" };
+      case "unconfigured":
+        return { tone: "warning" as const, text: "尚未配置更新源" };
+      case "checking":
+        return { tone: "info" as const, text: "正在检查更新…" };
+      case "error":
+        return { tone: "danger" as const, text: "更新检查 / 下载异常" };
+      default:
+        return { tone: "neutral" as const, text: "等待检查更新" };
+    }
+  }, [state, release?.version, status?.percent]);
+
+  const handleSaveAndCheck = async () => {
+    const saved = await saveConfig({
+      serverUrl: serverUrlInput.trim(),
+      channel: channelInput,
+      autoCheckOnStartup: autoCheckInput,
+    });
+    if (saved) {
+      toast.success("更新源偏好已保存");
+      await checkNow({ serverUrl: serverUrlInput.trim(), channel: channelInput, silent: false });
+    }
+  };
+
+  const handleCheckClick = async () => {
+    await checkNow({
+      serverUrl: serverUrlInput.trim() || undefined,
+      channel: channelInput,
+      silent: false,
+    });
+  };
+
+  const handleSelectLocalPkg = async () => {
+    if (!localPkgPath.trim()) {
+      toast.warning("请先选择或粘贴新版 .exe 安装包路径");
+      return;
+    }
+    await selectLocalPackage(localPkgPath.trim());
+  };
+
+  const displaySha = status?.verifiedSha256 || release?.sha256 || "";
 
   return (
     <Dialog
       open
       onClose={onClose}
-      title="版本详情与模块体检中心"
+      title="软件更新与版本中心"
       icon={<RefreshCw />}
       size="lg"
       footerBetween
       footer={
         <>
-          <span className="hh-small hh-subtle">已加载工具目录：{tools.length || 45} 项</span>
+          <span className="hh-small hh-subtle">
+            已加载工具：{tools.length || 45} 项
+            {status?.lastCheckedAt ? ` · 最近检查：${fmtDateTime(status.lastCheckedAt, true)}` : ""}
+          </span>
           <div className="hh-row">
-            <Button icon={<RefreshCw />} loading={checking} onClick={() => checkHealth(true)}>
-              重新检测
+            <Button
+              icon={<RefreshCw />}
+              loading={checking}
+              disabled={isDownloading || isVerifying || applyingUpdate}
+              onClick={handleCheckClick}
+            >
+              立即检查更新
             </Button>
             <Button variant="primary" onClick={onClose}>
-              完成
+              关闭
             </Button>
           </div>
         </>
       }
     >
+      {/* 顶部英雄区：动态版本 + 实时状态徽标 */}
       <div className={s.checkHero}>
-        <HuahuaCat mood="happy" className={s.checkHeroArt} />
+        <HuahuaCat mood={isReady || isUpToDate ? "happy" : isError ? "curious" : "happy"} className={s.checkHeroArt} />
         <div className="hh-grow" style={{ minWidth: 0 }}>
           <div className="hh-row-wrap" style={{ marginBottom: 4 }}>
             <h3 style={{ margin: 0 }}>花花工具箱</h3>
-            <Badge tone="success" dot>
-              当前已是最新正式版
+            {currentVersion && <Badge tone="neutral">当前版本 v{currentVersion}</Badge>}
+            <Badge tone={statusBadge.tone} dot>
+              {statusBadge.text}
             </Badge>
             <Badge tone={isRemote ? "info" : "neutral"} icon={isRemote ? <Cloud /> : <HardDrive />}>
               {isRemote ? "云端服务模式" : "本机微内核 · 离线可用"}
             </Badge>
           </div>
           <div className="hh-small hh-muted">
-            已全面就绪创作、剪辑、831 剧本、费用核算、NAS 共享、即时聊天与管理后台全部组件。
+            支持软件内流式下载、PE 文件头与 SHA-256 防篡改校验，以及无锁覆盖自动重启升级（个人数据与草稿全程保留）。
           </div>
         </div>
       </div>
 
-      {error && (
+      {healthError && (
         <Alert tone="warning" title="实时探测未能连通内核" style={{ marginBottom: 14 }}>
-          {error}（当前展示最近一次连接缓存信息）
+          {healthError}（当前展示最近一次连接缓存信息）
         </Alert>
       )}
 
-      <Panel title="运行环境摘要" style={{ marginBottom: 14 }}>
+      {isError && status?.errorMessage && (
+        <Alert
+          tone="danger"
+          title="更新过程中出现问题"
+          style={{ marginBottom: 14 }}
+          actions={
+            <div className="hh-row hh-gap-2">
+              {release?.downloadUrl && (
+                <Button size="sm" variant="primary" icon={<Download />} onClick={() => void startDownload()}>
+                  重试下载
+                </Button>
+              )}
+              <Button size="sm" icon={<RefreshCw />} loading={checking} onClick={handleCheckClick}>
+                重新检查
+              </Button>
+            </div>
+          }
+        >
+          {status.errorMessage}
+        </Alert>
+      )}
+
+      {isUnconfigured && (
+        <Alert tone="warning" title="尚未配置更新服务器地址" style={{ marginBottom: 14 }}>
+          {status?.errorMessage ||
+            "请在下方的「更新源与离线安装包」面板中填入官方/内网更新服务器地址，或直接选择本机/NAS 共享盘上的新版安装包完成原地更新。"}
+        </Alert>
+      )}
+
+      {/* 新版本详情 / 实时下载进度 / 一键重启更新主面板 */}
+      {release && (isAvailable || isDownloading || isVerifying || isReady) && (
+        <div
+          className={clsx(
+            s.updCard,
+            isReady ? s.updCardReady : s.updCardHighlight
+          )}
+        >
+          <div className="hh-between hh-row-wrap">
+            <div className="hh-row-wrap hh-gap-2">
+              <strong style={{ fontSize: 15 }}>
+                {release.source === "local_file"
+                  ? `本地安装包：${release.fileName}`
+                  : `发现新版本 v${release.version}`}
+              </strong>
+              <Badge tone={release.channel === "beta" ? "warning" : "accent"}>
+                {release.channel === "beta" ? "尝鲜通道" : "正式通道"}
+              </Badge>
+              {release.mandatory && <Badge tone="danger">推荐立即升级</Badge>}
+              {isReady && (
+                <Badge tone="success" icon={<ShieldCheck />}>
+                  PE &amp; SHA-256 校验通过
+                </Badge>
+              )}
+            </div>
+            {release.publishedAt && (
+              <span className="hh-xs hh-subtle">发布时间：{fmtDateTime(release.publishedAt, true)}</span>
+            )}
+          </div>
+
+          <div className={s.updMetaRow}>
+            <span>文件名：{release.fileName}</span>
+            {release.fileSizeBytes > 0 && <span>体积：{formatMegabytes(release.fileSizeBytes)}</span>}
+            {displaySha && (
+              <span className="hh-row hh-gap-1">
+                <span>SHA-256：</span>
+                <code className={s.updShaCode} title={displaySha}>
+                  {displaySha}
+                </code>
+                <IconButton
+                  size="sm"
+                  label="复制 SHA-256 指纹"
+                  onClick={async () => {
+                    await copyText(displaySha);
+                    toast.success("已复制安装包 SHA-256 指纹");
+                  }}
+                >
+                  <Copy />
+                </IconButton>
+              </span>
+            )}
+          </div>
+
+          {release.releaseNotes && <div className={s.updNotes}>{release.releaseNotes}</div>}
+
+          {/* 实时下载与校验进度条 */}
+          {(isDownloading || isVerifying || isReady) && (
+            <div className="hh-col hh-gap-2">
+              <div className={s.updProgressTrack}>
+                <div
+                  className={clsx(s.updProgressFill, isReady && s.updProgressFillReady)}
+                  style={{ width: `${Math.max(isVerifying || isReady ? 100 : 2, Math.min(100, status?.percent || 0))}%` }}
+                />
+              </div>
+              <div className={s.updProgressStats}>
+                <span>
+                  {isVerifying
+                    ? "正在校验 PE 文件头与完整 SHA-256 防篡改指纹…"
+                    : isReady
+                      ? `已就绪 · ${formatMegabytes(status?.totalBytes || release.fileSizeBytes)}`
+                      : `已下载 ${formatMegabytes(status?.downloadedBytes || 0)} / ${
+                          status?.totalBytes ? formatMegabytes(status.totalBytes) : "未知大小"
+                        } (${(status?.percent || 0).toFixed(1)}%)`}
+                </span>
+                {isDownloading && (
+                  <span>
+                    {formatSpeed(status?.speedBytesPerSec || 0)} · {formatEta(status?.etaSeconds || 0)}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 操作按钮栏 */}
+          <div className="hh-row-wrap hh-gap-2" style={{ marginTop: 2 }}>
+            {isAvailable && (
+              <>
+                <Button variant="primary" icon={<Download />} onClick={() => void startDownload()}>
+                  软件内下载更新
+                </Button>
+                {release.version && !release.mandatory && (
+                  <Button variant="ghost" onClick={() => void ignoreVersion(release.version)}>
+                    暂忽略此版本
+                  </Button>
+                )}
+              </>
+            )}
+
+            {(isDownloading || isVerifying) && (
+              <Button variant="danger-ghost" icon={<XCircle />} onClick={() => void cancelDownload()}>
+                取消下载
+              </Button>
+            )}
+
+            {isReady && (
+              <>
+                {inShell ? (
+                  <Button
+                    variant="primary"
+                    icon={<RotateCcw />}
+                    loading={applyingUpdate || state === "installing"}
+                    onClick={() => void applyUpdate()}
+                  >
+                    立即更新并重启花花工具箱
+                  </Button>
+                ) : (
+                  release.downloadUrl && (
+                    <Button
+                      variant="primary"
+                      icon={<ExternalLink />}
+                      onClick={() => window.open(release.downloadUrl, "_blank", "noopener,noreferrer")}
+                    >
+                      在浏览器中直接下载安装包
+                    </Button>
+                  )
+                )}
+
+                {status?.localFilePath && inShell && (
+                  <Button
+                    icon={<FolderOpen />}
+                    onClick={async () => {
+                      const res = await openInExplorer(status.localFilePath || "", true);
+                      if (!res.ok && res.error) toast.warning(res.error);
+                    }}
+                  >
+                    打开安装包所在文件夹
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+
+          {isReady && !inShell && status?.localFilePath && (
+            <div className="hh-xs hh-subtle">
+              安装包已校验就绪，保存位置：<code className="hh-selectable">{status.localFilePath}</code>（双击该安装包即可覆盖升级）
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 可折叠：更新源与离线/内网安装包直更面板 */}
+      <button
+        type="button"
+        className={s.updConfigToggle}
+        onClick={() => setConfigOpen((v) => !v)}
+      >
+        <span className="hh-row hh-gap-2">
+          <Settings2 size={15} className="hh-accent" />
+          <span>更新源设置与本地 / 内网安装包直更</span>
+          {status?.effectiveServerUrl && (
+            <Badge tone="neutral">{status.effectiveServerUrl.replace(/^https?:\/\//i, "")}</Badge>
+          )}
+        </span>
+        {configOpen ? <ChevronDown size={16} className="hh-subtle" /> : <ChevronRight size={16} className="hh-subtle" />}
+      </button>
+
+      {configOpen && (
+        <div className={s.updConfigBody}>
+          <Field
+            label="更新服务器地址"
+            hint="支持官方云端发布服或团队自建内网服务（必须以 http:// 或 https:// 开头）"
+          >
+            <div className="hh-row hh-gap-2">
+              <Input
+                className="hh-grow"
+                value={serverUrlInput}
+                onChange={(e) => setServerUrlInput(e.target.value)}
+                placeholder="例如：https://updates.example.com 或 http://192.168.1.10:8080"
+              />
+              {suggestedRemoteUrl && serverUrlInput.trim() !== suggestedRemoteUrl && (
+                <Button
+                  size="sm"
+                  onClick={() => setServerUrlInput(suggestedRemoteUrl)}
+                >
+                  填入当前云端地址
+                </Button>
+              )}
+            </div>
+          </Field>
+
+          <div className="hh-between hh-row-wrap hh-gap-3">
+            <div className="hh-row hh-gap-2">
+              <span className="hh-small hh-muted">更新通道：</span>
+              <div className={s.updChannelGroup}>
+                <Button
+                  size="sm"
+                  variant={channelInput === "stable" ? "primary" : "secondary"}
+                  onClick={() => setChannelInput("stable")}
+                >
+                  正式版 (stable)
+                </Button>
+                <Button
+                  size="sm"
+                  variant={channelInput === "beta" ? "primary" : "secondary"}
+                  onClick={() => setChannelInput("beta")}
+                >
+                  尝鲜版 (beta)
+                </Button>
+              </div>
+            </div>
+
+            <Switch
+              checked={autoCheckInput}
+              onChange={setAutoCheckInput}
+              label="启动时自动检查新版本"
+            />
+          </div>
+
+          <div className="hh-row" style={{ justifyContent: "flex-end" }}>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Save />}
+              loading={savingConfig || checking}
+              disabled={isDownloading || isVerifying}
+              onClick={handleSaveAndCheck}
+            >
+              保存并立即检查
+            </Button>
+          </div>
+
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
+            <Field
+              label="离线 / 内网 NAS 本地安装包直更"
+              hint="无公网或使用共享盘分发时，直接选中新版 HuahuaToolbox-Setup-*.exe 安装包即可校验并一键原地升级"
+            >
+              <div className="hh-col hh-gap-2">
+                <PathPicker
+                  mode="file"
+                  value={localPkgPath}
+                  onChange={setLocalPkgPath}
+                  title="选择新版花花工具箱安装程序 (.exe)"
+                  placeholder="选择或粘贴本机 / NAS 上的 HuahuaToolbox-Setup-*.exe 路径…"
+                  filters={[{ name: "安装程序 (*.exe)", extensions: ["exe"] }]}
+                  buttonLabel="选择安装包"
+                />
+                <div className="hh-row" style={{ justifyContent: "flex-end" }}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<ShieldCheck />}
+                    loading={selectingLocal}
+                    disabled={!localPkgPath.trim() || isDownloading || isVerifying}
+                    onClick={handleSelectLocalPkg}
+                  >
+                    校验并准备更新
+                  </Button>
+                </div>
+              </div>
+            </Field>
+          </div>
+        </div>
+      )}
+
+      {/* 保留原有简洁运行环境摘要 */}
+      <Panel title="运行环境摘要">
         <KeyValue
           items={[
-            ["运行引擎", <code key="ver">{isRemote ? "云端服务" : "本机微内核"}</code>],
+            ["运行引擎", <code key="eng">{isRemote ? "云端服务" : "本机微内核"}</code>],
+            ...(currentVersion ? [["当前版本", <code key="ver">v{currentVersion}</code>] as [string, any]] : []),
             ["运行形态", isRemote ? "云端网络服务器 (server)" : "本机离线微内核 (local)"],
             [
               "本机硬件机器码",
@@ -380,18 +802,6 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
           ]}
         />
       </Panel>
-
-      <div className={s.checkList}>
-        {highlights.map((item) => (
-          <div key={item.title} className={s.checkItem}>
-            <span className={s.checkItemIcon}>{item.icon}</span>
-            <div style={{ minWidth: 0 }}>
-              <div className={s.checkItemTitle}>{item.title}</div>
-              <div className={s.checkItemDesc}>{item.desc}</div>
-            </div>
-          </div>
-        ))}
-      </div>
     </Dialog>
   );
 }

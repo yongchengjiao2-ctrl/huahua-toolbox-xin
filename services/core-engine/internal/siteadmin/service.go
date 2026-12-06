@@ -12,10 +12,17 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
+
+type cachedFileDigest struct {
+	sizeBytes   int64
+	modUnixNano int64
+	sha256Hex   string
+}
 
 // Service orchestrates the unified website management engine:
 // login audit & account risk control, payment destination routing & payout ledger,
@@ -26,6 +33,8 @@ type Service struct {
 	now          func() time.Time
 	actionMu     sync.RWMutex
 	onUserAction func(userID, action, reason string) error
+	digestMu     sync.Mutex
+	digestCache  map[string]cachedFileDigest
 }
 
 // NewService constructs a durable SiteAdmin service backed by <DataDir>/site_admin_state.json.
@@ -44,6 +53,7 @@ func NewService(cfg Config) (*Service, error) {
 		antibot:      ab,
 		now:          nowFn,
 		onUserAction: cfg.OnUserAction,
+		digestCache:  make(map[string]cachedFileDigest),
 	}, nil
 }
 
@@ -1242,6 +1252,27 @@ func ValidateReleaseFileName(raw string) (string, error) {
 	return clean, nil
 }
 
+// ValidateReleaseVersion rejects empty versions, path traversal tokens ("/", "\", ".."),
+// filesystem reserved characters, and ASCII control characters.
+func ValidateReleaseVersion(raw string) (string, error) {
+	v := strings.TrimSpace(raw)
+	if v == "" || v == "." || v == ".." {
+		return "", newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "版本号 version 不能为空或非法路径段", nil)
+	}
+	if len(v) > 64 {
+		return "", newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "版本号长度不能超过 64 个字符", nil)
+	}
+	if strings.Contains(v, "..") || strings.ContainsAny(v, `/\:"*?<>|`) {
+		return "", newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "版本号包含非法路径符号（严禁包含 /、\\、.. 等字符）", nil)
+	}
+	for _, r := range v {
+		if r < 0x20 || r == 0x7f {
+			return "", newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "版本号包含非法控制字符", nil)
+		}
+	}
+	return v, nil
+}
+
 // ListSoftwareReleases lists all releases sorted by active status and publish time descending.
 func (s *Service) ListSoftwareReleases(channel string) []SoftwareRelease {
 	chFilter := strings.ToLower(strings.TrimSpace(channel))
@@ -1266,9 +1297,9 @@ func (s *Service) ListSoftwareReleases(channel string) []SoftwareRelease {
 
 // UpsertSoftwareRelease creates or updates a software release entry with strict URL & filename validation.
 func (s *Service) UpsertSoftwareRelease(in SoftwareRelease) (*SoftwareRelease, error) {
-	version := strings.TrimSpace(in.Version)
-	if version == "" {
-		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "版本号 version 不能为空", nil)
+	version, err := ValidateReleaseVersion(in.Version)
+	if err != nil {
+		return nil, err
 	}
 	ch := strings.ToLower(strings.TrimSpace(in.Channel))
 	if ch == "" {
@@ -1295,6 +1326,15 @@ func (s *Service) UpsertSoftwareRelease(in SoftwareRelease) (*SoftwareRelease, e
 	fallbackURL, err := ValidateDownloadURL(in.FallbackDownloadURL, false)
 	if err != nil {
 		return nil, err
+	}
+
+	managedFileName := strings.TrimSpace(in.ManagedFileName)
+	if managedFileName != "" {
+		safeManaged, mErr := ValidateReleaseFileName(managedFileName)
+		if mErr != nil {
+			return nil, mErr
+		}
+		managedFileName = safeManaged
 	}
 
 	now := s.now()
@@ -1335,6 +1375,9 @@ func (s *Service) UpsertSoftwareRelease(in SoftwareRelease) (*SoftwareRelease, e
 		if downloadCount < existing.DownloadCount {
 			downloadCount = existing.DownloadCount
 		}
+		if managedFileName == "" && mode == DownloadModeLocalFile {
+			managedFileName = existing.ManagedFileName
+		}
 	}
 	if publishedAt.IsZero() {
 		publishedAt = now
@@ -1345,12 +1388,14 @@ func (s *Service) UpsertSoftwareRelease(in SoftwareRelease) (*SoftwareRelease, e
 		Version:                version,
 		Channel:                ch,
 		FileName:               fileName,
+		ManagedFileName:        managedFileName,
 		SHA256:                 strings.ToLower(strings.TrimSpace(in.SHA256)),
 		SizeBytes:              in.SizeBytes,
 		ReleaseNotes:           strings.TrimSpace(in.ReleaseNotes),
 		DownloadMode:           mode,
 		PrimaryDownloadURL:     primaryURL,
 		FallbackDownloadURL:    fallbackURL,
+		Mandatory:              in.Mandatory,
 		RequireLoginToDownload: in.RequireLoginToDownload,
 		IsActive:               in.IsActive,
 		PublishedAt:            publishedAt,
@@ -1509,20 +1554,7 @@ func (s *Service) GetPublicSiteInfo(localInstallerPath string) PublicSiteInfo {
 	}
 
 	if hasRel && rel != nil {
-		sizeBytes := rel.SizeBytes
-		shaHex := rel.SHA256
-		if rel.DownloadMode == DownloadModeLocalFile && (sizeBytes == 0 || shaHex == "") && strings.TrimSpace(localInstallerPath) != "" {
-			if resolved, err := resolveLocalInstallerFile(localInstallerPath, rel.FileName); err == nil {
-				if stSize, stSha, statErr := inspectLocalFileDigest(resolved); statErr == nil {
-					if sizeBytes == 0 {
-						sizeBytes = stSize
-					}
-					if shaHex == "" {
-						shaHex = stSha
-					}
-				}
-			}
-		}
+		sizeBytes, shaHex := s.enrichLocalReleaseMetadata(rel, localInstallerPath)
 		info.RequireLoginToDownload = rel.RequireLoginToDownload
 		info.LatestRelease = &PublicReleaseInfo{
 			Version:                rel.Version,
@@ -1540,6 +1572,423 @@ func (s *Service) GetPublicSiteInfo(localInstallerPath string) PublicSiteInfo {
 	}
 
 	return info
+}
+
+// CompareSemver compares two semantic version strings (supporting optional "v" prefix,
+// 3- or 4-part numeric cores such as "6.0.0.1", and SemVer 2.0.0 prerelease tags such as "6.1.0-beta.1").
+// Returns -1 if a < b, 0 if a == b, and 1 if a > b.
+func CompareSemver(a, b string) int {
+	pa := parseSemver(a)
+	pb := parseSemver(b)
+
+	maxCore := len(pa.core)
+	if len(pb.core) > maxCore {
+		maxCore = len(pb.core)
+	}
+	for i := 0; i < maxCore; i++ {
+		var va, vb int
+		if i < len(pa.core) {
+			va = pa.core[i]
+		}
+		if i < len(pb.core) {
+			vb = pb.core[i]
+		}
+		if va < vb {
+			return -1
+		}
+		if va > vb {
+			return 1
+		}
+	}
+
+	// Identical numeric core: release (no prerelease) > prerelease.
+	if len(pa.pre) == 0 && len(pb.pre) == 0 {
+		return 0
+	}
+	if len(pa.pre) == 0 {
+		return 1
+	}
+	if len(pb.pre) == 0 {
+		return -1
+	}
+
+	minPre := len(pa.pre)
+	if len(pb.pre) < minPre {
+		minPre = len(pb.pre)
+	}
+	for i := 0; i < minPre; i++ {
+		sa, sb := pa.pre[i], pb.pre[i]
+		if sa == sb {
+			continue
+		}
+		na, errA := strconv.Atoi(sa)
+		nb, errB := strconv.Atoi(sb)
+		if errA == nil && errB == nil {
+			if na < nb {
+				return -1
+			}
+			return 1
+		}
+		// SemVer 2.0.0: numeric identifiers always have lower precedence than non-numeric identifiers.
+		if errA == nil && errB != nil {
+			return -1
+		}
+		if errA != nil && errB == nil {
+			return 1
+		}
+		if strings.ToLower(sa) < strings.ToLower(sb) {
+			return -1
+		}
+		if strings.ToLower(sa) > strings.ToLower(sb) {
+			return 1
+		}
+	}
+	if len(pa.pre) < len(pb.pre) {
+		return -1
+	}
+	if len(pa.pre) > len(pb.pre) {
+		return 1
+	}
+	return 0
+}
+
+type parsedSemver struct {
+	core []int
+	pre  []string
+}
+
+func parseSemver(raw string) parsedSemver {
+	s := strings.TrimSpace(raw)
+	if len(s) > 0 && (s[0] == 'v' || s[0] == 'V') {
+		s = strings.TrimSpace(s[1:])
+	}
+	if idx := strings.IndexByte(s, '+'); idx >= 0 {
+		s = s[:idx]
+	}
+	corePart := s
+	var prePart string
+	if idx := strings.IndexByte(s, '-'); idx >= 0 {
+		corePart = s[:idx]
+		prePart = strings.TrimSpace(s[idx+1:])
+	}
+
+	var core []int
+	if corePart != "" {
+		segs := strings.Split(corePart, ".")
+		core = make([]int, 0, len(segs))
+		for _, seg := range segs {
+			seg = strings.TrimSpace(seg)
+			if seg == "" {
+				core = append(core, 0)
+				continue
+			}
+			if n, err := strconv.Atoi(seg); err == nil {
+				core = append(core, n)
+				continue
+			}
+			// Extract leading numeric digits if malformed suffix exists.
+			i := 0
+			for i < len(seg) && seg[i] >= '0' && seg[i] <= '9' {
+				i++
+			}
+			if i > 0 {
+				n, _ := strconv.Atoi(seg[:i])
+				core = append(core, n)
+			} else {
+				core = append(core, 0)
+			}
+		}
+	}
+	var pre []string
+	if prePart != "" {
+		for _, p := range strings.Split(prePart, ".") {
+			p = strings.TrimSpace(p)
+			if p != "" {
+				pre = append(pre, p)
+			}
+		}
+	}
+	return parsedSemver{core: core, pre: pre}
+}
+
+// ManagedReleasesDir returns the controlled directory where admin-uploaded installer binaries are stored.
+func (s *Service) ManagedReleasesDir() string {
+	return filepath.Join(s.store.dataDir, "releases")
+}
+
+// CheckSoftwareUpdate evaluates the latest release on the requested channel against currentVersion.
+func (s *Service) CheckSoftwareUpdate(currentVersion, channel, localInstallerPath string) (*UpdateCheckResult, error) {
+	ch := strings.ToLower(strings.TrimSpace(channel))
+	if ch == "" {
+		ch = ReleaseChannelStable
+	}
+	if ch != ReleaseChannelStable && ch != ReleaseChannelBeta {
+		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "更新通道 channel 仅支持 stable 或 beta", nil)
+	}
+
+	rel, found := s.GetLatestSoftwareRelease(ch)
+	if !found || rel == nil {
+		return nil, newSiteError(http.StatusNotFound, ErrCodeDownloadNotFound, "暂无已发布的软件版本", nil)
+	}
+
+	sizeBytes, shaHex := s.enrichLocalReleaseMetadata(rel, localInstallerPath)
+
+	downloadURL := fmt.Sprintf("/api/v1/site/download/latest?channel=%s&surface=%s", url.QueryEscape(rel.Channel), SurfaceDesktopApp)
+	if rel.DownloadMode == DownloadModeCDNRedirect {
+		safeURL, err := ValidateDownloadURL(rel.PrimaryDownloadURL, true)
+		if err != nil {
+			return nil, err
+		}
+		downloadURL = safeURL
+	}
+
+	curVer := strings.TrimSpace(currentVersion)
+	hasUpdate := false
+	if curVer != "" {
+		hasUpdate = CompareSemver(curVer, rel.Version) < 0
+	}
+
+	return &UpdateCheckResult{
+		OK:                     true,
+		CurrentVersion:         curVer,
+		LatestVersion:          rel.Version,
+		HasUpdate:              hasUpdate,
+		Mandatory:              rel.Mandatory,
+		Channel:                rel.Channel,
+		ReleaseNotes:           rel.ReleaseNotes,
+		PublishedAt:            rel.PublishedAt,
+		FileName:               rel.FileName,
+		FileSizeBytes:          sizeBytes,
+		SHA256:                 shaHex,
+		DownloadMode:           rel.DownloadMode,
+		DownloadURL:            downloadURL,
+		RequireLoginToDownload: rel.RequireLoginToDownload,
+	}, nil
+}
+
+// SaveUploadedRelease validates an uploaded Windows PE (.exe) installer stream, writes it safely
+// under <DataDir>/releases/<safeVersion>-HuahuaToolbox-Setup-x64.exe while computing exact size and SHA-256,
+// and activates it via UpsertSoftwareRelease.
+func (s *Service) SaveUploadedRelease(in UploadReleaseInput, r io.Reader) (*SoftwareRelease, error) {
+	if r == nil {
+		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "缺少安装包上传文件流", nil)
+	}
+	version, err := ValidateReleaseVersion(in.Version)
+	if err != nil {
+		return nil, err
+	}
+	ch := strings.ToLower(strings.TrimSpace(in.Channel))
+	if ch == "" {
+		ch = ReleaseChannelStable
+	}
+	if ch != ReleaseChannelStable && ch != ReleaseChannelBeta {
+		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "发布通道 channel 仅支持 stable 或 beta", nil)
+	}
+
+	origName := strings.TrimSpace(in.OriginalFileName)
+	if origName == "" || !strings.EqualFold(filepath.Ext(origName), ".exe") {
+		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "仅允许上传 .exe 格式的安装包文件", nil)
+	}
+	safeVer := sanitizeVersionForFileName(version)
+	if safeVer == "" {
+		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "版本号包含非法字符，无法生成受控发布文件名", nil)
+	}
+
+	// Verify Windows PE "MZ" magic header before creating any file on disk.
+	var magic [2]byte
+	if _, err := io.ReadFull(r, magic[:]); err != nil {
+		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "安装包文件不完整或为空", nil)
+	}
+	if magic[0] != 'M' || magic[1] != 'Z' {
+		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "上传文件不是合法的 Windows 可执行安装包（缺少 PE MZ 文件头）", nil)
+	}
+
+	releasesDir := s.ManagedReleasesDir()
+	if err := os.MkdirAll(releasesDir, 0o755); err != nil {
+		return nil, newSiteError(http.StatusInternalServerError, ErrCodeInternal, "无法创建受控发布目录", nil)
+	}
+	managedName := fmt.Sprintf("%s-HuahuaToolbox-Setup-x64.exe", safeVer)
+	if _, err := ValidateReleaseFileName(managedName); err != nil {
+		return nil, err
+	}
+
+	absReleasesDir, err := filepath.Abs(releasesDir)
+	if err != nil {
+		return nil, newSiteError(http.StatusInternalServerError, ErrCodeInternal, "解析发布目录路径失败", nil)
+	}
+	destPath := filepath.Join(absReleasesDir, managedName)
+	relCheck, err := filepath.Rel(absReleasesDir, destPath)
+	if err != nil || strings.HasPrefix(relCheck, "..") || filepath.IsAbs(relCheck) {
+		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "非法的受管安装包存储路径", nil)
+	}
+
+	tmpPath := destPath + ".part." + randomHex(6)
+	outFile, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return nil, newSiteError(http.StatusInternalServerError, ErrCodeInternal, "创建安装包临时文件失败", nil)
+	}
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	hasher := sha256.New()
+	if _, err := outFile.Write(magic[:]); err != nil {
+		_ = outFile.Close()
+		return nil, newSiteError(http.StatusInternalServerError, ErrCodeInternal, "写入安装包文件头失败", nil)
+	}
+	_, _ = hasher.Write(magic[:])
+
+	buf := make([]byte, 256*1024)
+	copied, err := io.CopyBuffer(io.MultiWriter(outFile, hasher), r, buf)
+	if err != nil {
+		_ = outFile.Close()
+		return nil, newSiteError(http.StatusInternalServerError, ErrCodeInternal, "流式写入安装包失败: "+err.Error(), nil)
+	}
+	if err := outFile.Close(); err != nil {
+		return nil, newSiteError(http.StatusInternalServerError, ErrCodeInternal, "关闭安装包文件失败", nil)
+	}
+
+	totalSize := int64(len(magic)) + copied
+	shaHex := hex.EncodeToString(hasher.Sum(nil))
+
+	if err := replaceFileAtomically(tmpPath, destPath); err != nil {
+		return nil, newSiteError(http.StatusInternalServerError, ErrCodeInternal, "保存正式安装包文件失败: "+err.Error(), nil)
+	}
+	cleanupTmp = false
+
+	// Refresh digest cache immediately for the newly uploaded binary.
+	if st, statErr := os.Stat(destPath); statErr == nil {
+		s.digestMu.Lock()
+		s.digestCache[destPath] = cachedFileDigest{
+			sizeBytes:   st.Size(),
+			modUnixNano: st.ModTime().UnixNano(),
+			sha256Hex:   shaHex,
+		}
+		s.digestMu.Unlock()
+	}
+
+	rel, err := s.UpsertSoftwareRelease(SoftwareRelease{
+		Version:                version,
+		Channel:                ch,
+		FileName:               "HuahuaToolbox-Setup-x64.exe",
+		ManagedFileName:        managedName,
+		SHA256:                 shaHex,
+		SizeBytes:              totalSize,
+		ReleaseNotes:           in.ReleaseNotes,
+		DownloadMode:           DownloadModeLocalFile,
+		Mandatory:              in.Mandatory,
+		RequireLoginToDownload: in.RequireLoginToDownload,
+		IsActive:               true,
+		PublishedAt:            s.now(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return rel, nil
+}
+
+func (s *Service) resolveReleaseFilePath(rel *SoftwareRelease, localInstallerPath string) (string, error) {
+	if rel != nil && strings.TrimSpace(rel.ManagedFileName) != "" {
+		managedDir := s.ManagedReleasesDir()
+		if p, err := resolveLocalInstallerFile(managedDir, rel.ManagedFileName); err == nil {
+			return p, nil
+		}
+	}
+	fileName := ""
+	if rel != nil {
+		fileName = rel.FileName
+	}
+	return resolveLocalInstallerFile(localInstallerPath, fileName)
+}
+
+func (s *Service) enrichLocalReleaseMetadata(rel *SoftwareRelease, localInstallerPath string) (int64, string) {
+	if rel == nil {
+		return 0, ""
+	}
+	sizeBytes := rel.SizeBytes
+	shaHex := rel.SHA256
+	if rel.DownloadMode == DownloadModeLocalFile && (sizeBytes == 0 || shaHex == "") {
+		if resolved, err := s.resolveReleaseFilePath(rel, localInstallerPath); err == nil {
+			if stSize, stSha, statErr := s.inspectLocalFileDigestCached(resolved); statErr == nil {
+				if sizeBytes == 0 {
+					sizeBytes = stSize
+				}
+				if shaHex == "" {
+					shaHex = stSha
+				}
+			}
+		}
+	}
+	return sizeBytes, shaHex
+}
+
+func (s *Service) inspectLocalFileDigestCached(path string) (int64, string, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0, "", err
+	}
+	if !st.Mode().IsRegular() {
+		return 0, "", fmt.Errorf("not a regular file")
+	}
+	absPath, absErr := filepath.Abs(path)
+	if absErr != nil {
+		absPath = filepath.Clean(path)
+	}
+	modNano := st.ModTime().UnixNano()
+	sz := st.Size()
+
+	s.digestMu.Lock()
+	if s.digestCache != nil {
+		if cached, ok := s.digestCache[absPath]; ok && cached.sizeBytes == sz && cached.modUnixNano == modNano && cached.sha256Hex != "" {
+			s.digestMu.Unlock()
+			return cached.sizeBytes, cached.sha256Hex, nil
+		}
+	}
+	s.digestMu.Unlock()
+
+	computedSize, computedSha, err := inspectLocalFileDigest(absPath)
+	if err != nil {
+		return 0, "", err
+	}
+
+	s.digestMu.Lock()
+	if s.digestCache == nil {
+		s.digestCache = make(map[string]cachedFileDigest)
+	}
+	s.digestCache[absPath] = cachedFileDigest{
+		sizeBytes:   computedSize,
+		modUnixNano: modNano,
+		sha256Hex:   computedSha,
+	}
+	s.digestMu.Unlock()
+	return computedSize, computedSha, nil
+}
+
+func sanitizeVersionForFileName(version string) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(version) {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
+			b.WriteRune(r)
+		}
+	}
+	out := b.String()
+	for strings.Contains(out, "..") {
+		out = strings.ReplaceAll(out, "..", ".")
+	}
+	out = strings.Trim(out, "._-")
+	return out
+}
+
+func replaceFileAtomically(srcPath, dstPath string) error {
+	if err := os.Rename(srcPath, dstPath); err == nil {
+		return nil
+	}
+	// On Windows, os.Rename may fail if destination already exists; remove then rename.
+	_ = os.Remove(dstPath)
+	return os.Rename(srcPath, dstPath)
 }
 
 // GetOverview computes the unified administrative dashboard overview.

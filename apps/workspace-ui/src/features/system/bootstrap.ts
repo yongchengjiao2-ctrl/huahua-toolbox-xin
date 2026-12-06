@@ -1,20 +1,42 @@
 import { api } from "@/core/api";
 import { effectiveUserId } from "@/core/conn";
+import { isInDesktopShell, postDesktopShellMessage } from "@/core/desktop";
 import { usePrefs } from "@/core/prefs";
 import { useRoute } from "@/core/router";
 import { onWorkspaceReady } from "@/core/session";
+import { useUi } from "@/core/ui-store";
 import { toast } from "@/ui";
 import { refreshSystemNotices } from "./notices";
+import { resolveSuggestedServerUrl, useUpdaterStore } from "./updaterStore";
 
 const DEFAULT_OFF_WORK_MINUTE = 18 * 60 + 30; // 默认 18:30
+const DEFAULT_LEAD_MINUTES = 5;
 const NOTICE_POLL_MS = 60_000;
 const SALARY_SYNC_MS = 5 * 60_000;
 
-let cachedEndMinute = DEFAULT_OFF_WORK_MINUTE;
+interface LeaveReminderSyncCfg {
+  enabled: boolean;
+  endMinute: number;
+  leadMinutes: number;
+  autoShutdown: boolean;
+  soundEnabled: boolean;
+  snoozeMinutes: number;
+}
+
+let cachedLeaveCfg: LeaveReminderSyncCfg = {
+  enabled: true,
+  endMinute: DEFAULT_OFF_WORK_MINUTE,
+  leadMinutes: DEFAULT_LEAD_MINUTES,
+  autoShutdown: false,
+  soundEnabled: true,
+  snoozeMinutes: 10,
+};
 let remindedDateInMemory = "";
 let noticePollTimer: number | null = null;
 let offWorkTickTimer: number | null = null;
 let salarySyncTimer: number | null = null;
+let startupUpdateCheckTimer: number | null = null;
+let startupUpdateNotifiedVersion = "";
 
 function offWorkStorageKey(): string {
   return `huahua_v7_offwork_reminded_${effectiveUserId()}`;
@@ -49,15 +71,65 @@ function formatMinuteOfDay(totalMinutes: number): string {
   return `${hh}:${mm}`;
 }
 
-async function syncOffWorkMinuteFromSalary(): Promise<void> {
+function pushLeaveReminderToNativeHost(cfg: LeaveReminderSyncCfg) {
+  if (!isInDesktopShell()) return;
+  postDesktopShellMessage({
+    type: "leave_reminder_sync",
+    action: "leave_reminder_sync",
+    enabled: cfg.enabled && usePrefs.getState().offWorkReminderEnabled,
+    endMinute: cfg.endMinute,
+    leadMinutes: cfg.leadMinutes,
+    autoShutdown: cfg.autoShutdown,
+    soundEnabled: cfg.soundEnabled,
+    snoozeMinutes: cfg.snoozeMinutes,
+  });
+}
+
+async function syncLeaveReminderAndSalary(): Promise<void> {
   try {
-    const res = await api<{ salary?: { config?: { endMinute?: number } } }>("/api/v1/studio/home", {
+    const lrRes = await api<{ config?: Partial<LeaveReminderSyncCfg> }>("/api/v1/studio/leave-reminder", {
+      skipAuthPrompt: true,
+      skipLicensePrompt: true,
+    });
+    if (lrRes?.config) {
+      const c = lrRes.config;
+      cachedLeaveCfg = {
+        enabled: c.enabled !== false,
+        endMinute:
+          Number.isFinite(Number(c.endMinute)) && Number(c.endMinute) > 0 && Number(c.endMinute) <= 1440
+            ? Math.floor(Number(c.endMinute))
+            : cachedLeaveCfg.endMinute,
+        leadMinutes:
+          Number.isFinite(Number(c.leadMinutes)) && Number(c.leadMinutes) >= 1 && Number(c.leadMinutes) <= 60
+            ? Math.floor(Number(c.leadMinutes))
+            : DEFAULT_LEAD_MINUTES,
+        autoShutdown: Boolean(c.autoShutdown),
+        soundEnabled: c.soundEnabled !== false,
+        snoozeMinutes:
+          Number.isFinite(Number(c.snoozeMinutes)) && Number(c.snoozeMinutes) >= 1
+            ? Math.floor(Number(c.snoozeMinutes))
+            : 10,
+      };
+      pushLeaveReminderToNativeHost(cachedLeaveCfg);
+      return;
+    }
+  } catch {
+    /* fallback to /api/v1/studio/home */
+  }
+
+  try {
+    const res = await api<{ salary?: { config?: { endMinute?: number; reminderEnabled?: boolean } } }>("/api/v1/studio/home", {
       skipAuthPrompt: true,
       skipLicensePrompt: true,
     });
     const endMin = Number(res?.salary?.config?.endMinute);
-    if (Number.isFinite(endMin) && endMin > 0 && endMin < 24 * 60) {
-      cachedEndMinute = Math.floor(endMin);
+    if (Number.isFinite(endMin) && endMin > 0 && endMin <= 1440) {
+      cachedLeaveCfg = {
+        ...cachedLeaveCfg,
+        endMinute: Math.floor(endMin),
+        enabled: res?.salary?.config?.reminderEnabled !== false,
+      };
+      pushLeaveReminderToNativeHost(cachedLeaveCfg);
     }
   } catch {
     /* keep previous or default 18:30 */
@@ -65,22 +137,33 @@ async function syncOffWorkMinuteFromSalary(): Promise<void> {
 }
 
 function tickOffWorkReminder() {
-  if (!usePrefs.getState().offWorkReminderEnabled) return;
+  if (!usePrefs.getState().offWorkReminderEnabled || !cachedLeaveCfg.enabled) return;
   if (useRoute.getState().form === "standaloneChat") return;
+  // In desktop shell, LeaveReminderHost.cs drives the native TopMost warm countdown window & bell!
+  if (isInDesktopShell()) return;
 
   const now = new Date();
   const dateKey = getTodayKey(now);
   if (hasRemindedToday(dateKey)) return;
 
-  const endMin = cachedEndMinute || DEFAULT_OFF_WORK_MINUTE;
+  const endMin = cachedLeaveCfg.endMinute || DEFAULT_OFF_WORK_MINUTE;
+  const leadMin = cachedLeaveCfg.leadMinutes || DEFAULT_LEAD_MINUTES;
   const curMin = now.getHours() * 60 + now.getMinutes();
-  if (curMin === endMin && now.getSeconds() <= 10) {
+  const triggerMin = Math.max(0, endMin - leadMin);
+
+  if (curMin >= triggerMin && curMin <= endMin && now.getSeconds() <= 10) {
     markRemindedToday(dateKey);
     const label = formatMinuteOfDay(endMin);
-    toast.info(`${label} 下班时间到啦！记得保存工程草稿，今天做剧辛苦了~`, {
-      title: "下班提醒",
-      duration: 7000,
-    });
+    const rem = Math.max(0, endMin - curMin);
+    toast.info(
+      rem > 0
+        ? `距离 ${label} 下班还有 ${rem} 分钟，记得保存剪映与工程草稿！`
+        : `${label} 下班时间到啦！记得保存工程草稿，今天做剧辛苦了~`,
+      {
+        title: "下班离屏提醒",
+        duration: 8000,
+      }
+    );
   }
 }
 
@@ -98,16 +181,52 @@ function resetTimers() {
     window.clearInterval(salarySyncTimer);
     salarySyncTimer = null;
   }
+  if (startupUpdateCheckTimer !== null) {
+    window.clearTimeout(startupUpdateCheckTimer);
+    startupUpdateCheckTimer = null;
+  }
 }
 
-/** 工作区就绪：拉取公告与 Bug 回执（未读新公告自动弹出）、同步薪资下班时间并启动定时轮询 */
+async function runStartupAutoUpdateCheck() {
+  if (useRoute.getState().form === "standaloneChat") return;
+  try {
+    const store = useUpdaterStore.getState();
+    const st = await store.fetchStatus();
+    if (!st) return;
+    if (st.autoCheckOnStartup === false) return;
+    const serverUrl = st.effectiveServerUrl || resolveSuggestedServerUrl();
+    if (!serverUrl) return;
+    const checked = await store.checkNow({ serverUrl, silent: true });
+    if (
+      checked &&
+      checked.hasUpdate &&
+      !checked.isIgnored &&
+      checked.release?.version &&
+      startupUpdateNotifiedVersion !== checked.release.version
+    ) {
+      startupUpdateNotifiedVersion = checked.release.version;
+      toast.info(`发现花花工具箱新版本 v${checked.release.version}，支持软件内下载并一键原地更新。`, {
+        title: "发现新版本",
+        duration: 8500,
+        action: {
+          label: "立即查看",
+          onClick: () => useUi.getState().openSheet("check-update"),
+        },
+      });
+    }
+  } catch {
+    /* silent background check */
+  }
+}
+
+/** 工作区就绪：拉取公告与 Bug 回执、同步下班离屏提醒至原生宿主 LeaveReminderHost 并启动轮询 */
 onWorkspaceReady(async () => {
   resetTimers();
   remindedDateInMemory = "";
 
   await Promise.allSettled([
     refreshSystemNotices(true),
-    syncOffWorkMinuteFromSalary(),
+    syncLeaveReminderAndSalary(),
   ]);
 
   tickOffWorkReminder();
@@ -119,6 +238,10 @@ onWorkspaceReady(async () => {
   offWorkTickTimer = window.setInterval(tickOffWorkReminder, 1000);
 
   salarySyncTimer = window.setInterval(() => {
-    syncOffWorkMinuteFromSalary().catch(() => undefined);
+    syncLeaveReminderAndSalary().catch(() => undefined);
   }, SALARY_SYNC_MS);
+
+  startupUpdateCheckTimer = window.setTimeout(() => {
+    void runStartupAutoUpdateCheck();
+  }, 3000);
 });

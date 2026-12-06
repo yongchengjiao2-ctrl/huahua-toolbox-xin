@@ -74,6 +74,33 @@ namespace HuahuaSetup
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForSystem();
+
+        public static float GetSystemDpiScale()
+        {
+            try
+            {
+                uint dpi = GetDpiForSystem();
+                if (dpi >= 96 && dpi <= 480)
+                    return Math.Max(1.0f, Math.Min(2.5f, dpi / 96f));
+            }
+            catch { }
+
+            try
+            {
+                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    float sc = g.DpiX / 96f;
+                    return Math.Max(1.0f, Math.Min(2.5f, sc));
+                }
+            }
+            catch
+            {
+                return 1.0f;
+            }
+        }
+
         public static void EnablePerMonitorDpiAwareness()
         {
             try
@@ -133,6 +160,9 @@ namespace HuahuaSetup
             string explicitInstallDir = null;
             string customPayloadZip = null;
             bool createShortcutsInSilent = false;
+            int waitPid = 0;
+            bool relaunchFlag = false;
+            bool updateUiFlag = false;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -171,6 +201,30 @@ namespace HuahuaSetup
                 {
                     createShortcutsInSilent = true;
                 }
+                else if (string.Equals(a, "--wait-pid", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    int parsedPid;
+                    if (int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedPid) && parsedPid > 0)
+                    {
+                        waitPid = parsedPid;
+                    }
+                }
+                else if (a.StartsWith("--wait-pid=", StringComparison.OrdinalIgnoreCase))
+                {
+                    int parsedPid;
+                    if (int.TryParse(a.Substring(11).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedPid) && parsedPid > 0)
+                    {
+                        waitPid = parsedPid;
+                    }
+                }
+                else if (string.Equals(a, "--relaunch", StringComparison.OrdinalIgnoreCase))
+                {
+                    relaunchFlag = true;
+                }
+                else if (string.Equals(a, "--update-ui", StringComparison.OrdinalIgnoreCase))
+                {
+                    updateUiFlag = true;
+                }
             }
 
             if (string.IsNullOrWhiteSpace(silentDir) && silentFlag)
@@ -190,9 +244,19 @@ namespace HuahuaSetup
 
             if (!string.IsNullOrWhiteSpace(silentDir))
             {
+                if (updateUiFlag)
+                {
+                    using (var mini = new UpdateProgressForm(silentDir, waitPid, relaunchFlag, createShortcutsInSilent, customPayloadZip))
+                    {
+                        Application.Run(mini);
+                        return mini.ExitCode;
+                    }
+                }
+
                 try { Console.OutputEncoding = Encoding.UTF8; } catch { }
                 try
                 {
+                    WaitForTargetProcessExit(waitPid, silentDir, null);
                     InstallSummary summary = InstallTo(silentDir, createShortcutsInSilent, createShortcutsInSilent, customPayloadZip, null);
                     Console.WriteLine(
                         "OK target={0} upgrade={1} total={2} written={3} skipped={4} removedObsolete={5} preservedModified={6}",
@@ -203,6 +267,10 @@ namespace HuahuaSetup
                         summary.SkippedUnchangedFiles,
                         summary.RemovedObsoleteFiles,
                         summary.PreservedModifiedFiles);
+                    if (relaunchFlag)
+                    {
+                        RelaunchInstalledApp(summary.TargetDir);
+                    }
                     return 0;
                 }
                 catch (Exception ex)
@@ -553,12 +621,7 @@ namespace HuahuaSetup
                         throw new InvalidDataException("释放后磁盘文件 SHA-256 校验失败: " + relPath);
                     }
 
-                    if (File.Exists(fullDest))
-                    {
-                        File.SetAttributes(fullDest, FileAttributes.Normal);
-                        File.Delete(fullDest);
-                    }
-                    File.Move(tmpDest, fullDest);
+                    ReplaceDiskFileWithRetry(tmpDest, fullDest);
                     summary.WrittenFiles++;
 
                     processed++;
@@ -793,6 +856,175 @@ namespace HuahuaSetup
                     break;
                 }
             }
+        }
+
+        private static void ReplaceDiskFileWithRetry(string tmpDest, string fullDest)
+        {
+            Exception lastErr = null;
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(fullDest))
+                    {
+                        File.SetAttributes(fullDest, FileAttributes.Normal);
+                        File.Delete(fullDest);
+                    }
+                    File.Move(tmpDest, fullDest);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    lastErr = ex;
+                    if (attempt < 4)
+                    {
+                        Thread.Sleep(150 * (attempt + 1));
+                    }
+                }
+            }
+            if (lastErr != null)
+            {
+                throw lastErr;
+            }
+        }
+
+        internal static void WaitForTargetProcessExit(int waitPid, string targetDir, Action<string, int> onProgress)
+        {
+            if (waitPid > 0)
+            {
+                ReportProgress(onProgress, "等待旧程序退出…", 4);
+                const int maxWaitMs = 20000;
+                const int pollMs = 200;
+                int waitedMs = 0;
+
+                while (waitedMs < maxWaitMs)
+                {
+                    bool stillRunning = false;
+                    try
+                    {
+                        using (Process targetProc = Process.GetProcessById(waitPid))
+                        {
+                            stillRunning = !targetProc.HasExited;
+                        }
+                    }
+                    catch (ArgumentException)
+                    {
+                        stillRunning = false;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        stillRunning = false;
+                    }
+                    catch
+                    {
+                        stillRunning = false;
+                    }
+
+                    if (!stillRunning)
+                        break;
+
+                    Thread.Sleep(pollMs);
+                    waitedMs += pollMs;
+                    int waitPct = 4 + Math.Min(8, (waitedMs * 8) / maxWaitMs);
+                    ReportProgress(onProgress, "等待旧程序退出…", waitPct);
+                }
+
+                // 300ms handle release buffer after target process exits.
+                Thread.Sleep(300);
+            }
+
+            // Gently wait for / terminate ONLY core-engine.exe instances belonging to targetDir.
+            if (!string.IsNullOrWhiteSpace(targetDir))
+            {
+                WaitOrStopCoreEngineInDirectory(targetDir, onProgress);
+            }
+        }
+
+        private static void WaitOrStopCoreEngineInDirectory(string targetDir, Action<string, int> onProgress)
+        {
+            string prefix;
+            try
+            {
+                prefix = Path.GetFullPath(targetDir.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            }
+            catch
+            {
+                return;
+            }
+
+            // Give any core-engine.exe inside targetDir up to 2 seconds to finish graceful --watch-stdin exit.
+            for (int waitRound = 0; waitRound < 10; waitRound++)
+            {
+                bool anyInDir = false;
+                try
+                {
+                    foreach (Process p in Process.GetProcessesByName("core-engine"))
+                    {
+                        using (p)
+                        {
+                            try
+                            {
+                                if (p.HasExited) continue;
+                                string exePath = p.MainModule != null ? p.MainModule.FileName : "";
+                                if (!string.IsNullOrEmpty(exePath) &&
+                                    Path.GetFullPath(exePath).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    anyInDir = true;
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch { }
+
+                if (!anyInDir) return;
+                Thread.Sleep(200);
+            }
+
+            ReportProgress(onProgress, "正在清理目标目录残留内核进程…", 13);
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("core-engine"))
+                {
+                    using (p)
+                    {
+                        try
+                        {
+                            if (p.HasExited) continue;
+                            string exePath = p.MainModule != null ? p.MainModule.FileName : "";
+                            if (!string.IsNullOrEmpty(exePath) &&
+                                Path.GetFullPath(exePath).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                            {
+                                p.Kill();
+                                p.WaitForExit(2000);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+            Thread.Sleep(150);
+        }
+
+        internal static void RelaunchInstalledApp(string targetDir)
+        {
+            if (string.IsNullOrWhiteSpace(targetDir)) return;
+            try
+            {
+                string fullDir = Path.GetFullPath(targetDir.Trim());
+                string exe = Path.Combine(fullDir, "HuahuaToolbox.exe");
+                if (File.Exists(exe))
+                {
+                    Process.Start(new ProcessStartInfo(exe)
+                    {
+                        WorkingDirectory = fullDir,
+                        UseShellExecute = true
+                    });
+                }
+            }
+            catch { }
         }
 
         private static void StopProcessesInDirectory(string targetDir)
@@ -2288,7 +2520,11 @@ namespace HuahuaSetup
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
 
             dpiScale = DetectDpiScale();
-            ClientSize = new Size(S(LogicalWidth), S(LogicalHeight));
+            Size targetSize = new Size(S(LogicalWidth), S(LogicalHeight));
+            ClientSize = targetSize;
+            Size = targetSize;
+            MinimumSize = targetSize;
+            MaximumSize = targetSize;
 
             try
             {
@@ -2311,18 +2547,7 @@ namespace HuahuaSetup
 
         private float DetectDpiScale()
         {
-            try
-            {
-                using (Graphics g = CreateGraphics())
-                {
-                    float sc = g.DpiX / 96f;
-                    return Math.Max(1.0f, Math.Min(2.5f, sc));
-                }
-            }
-            catch
-            {
-                return 1.0f;
-            }
+            return NativeWin32.GetSystemDpiScale();
         }
 
         private int S(int logicalPx)
@@ -2369,8 +2594,27 @@ namespace HuahuaSetup
             }
         }
 
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if (IsHandleCreated && !win11Rounded)
+            {
+                ApplyFallbackWindowRegion();
+            }
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (IsHandleCreated && !win11Rounded)
+            {
+                ApplyFallbackWindowRegion();
+            }
+        }
+
         private void ApplyFallbackWindowRegion()
         {
+            if (Width <= 0 || Height <= 0) return;
             using (GraphicsPath p = GdiKit.RoundedRect(new RectangleF(0, 0, Width, Height), Sf(14f)))
             {
                 Region old = Region;
@@ -3368,6 +3612,323 @@ namespace HuahuaSetup
                 MessageBox.Show(this, "启动失败：" + ex.Message, "花花工具箱", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             Close();
+        }
+    }
+
+    /// <summary>
+    /// Compact 420x168 warm-cream borderless rounded progress window shown only when
+    /// --silent and --update-ui are both passed during seamless in-app updates.
+    /// Strictly follows NativeWin32.GetSystemDpiScale() without premature CreateGraphics() calls.
+    /// </summary>
+    internal sealed class UpdateProgressForm : Form
+    {
+        private const int LogicalWidth = 420;
+        private const int LogicalHeight = 168;
+
+        private readonly string targetDir;
+        private readonly int waitPid;
+        private readonly bool relaunchAfter;
+        private readonly bool createShortcuts;
+        private readonly string customPayloadZip;
+        private readonly float dpiScale;
+        private readonly bool win11Rounded;
+        private readonly Bitmap bmpLogo;
+        private readonly SilkyProgressBar progressBar;
+        private readonly System.Windows.Forms.Timer animTimer;
+
+        private string statusText = "等待旧程序退出…";
+        private int currentPercent = 4;
+        private int exitCode = 1;
+        private bool updateRunning = true;
+
+        public int ExitCode { get { return exitCode; } }
+
+        public UpdateProgressForm(string installDir, int waitProcessId, bool relaunch, bool withShortcuts, string payloadZipPath)
+        {
+            targetDir = installDir;
+            waitPid = waitProcessId;
+            relaunchAfter = relaunch;
+            createShortcuts = withShortcuts;
+            customPayloadZip = payloadZipPath;
+
+            dpiScale = NativeWin32.GetSystemDpiScale();
+            bmpLogo = GdiKit.LoadEmbeddedBitmap("HuahuaLogo.png");
+
+            Text = "花花工具箱 更新程序";
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterScreen;
+            ShowInTaskbar = true;
+            TopMost = true;
+            AutoScaleMode = AutoScaleMode.None;
+            DoubleBuffered = true;
+            BackColor = ThemePalette.BgCanvas;
+            Size = new Size(S(LogicalWidth), S(LogicalHeight));
+            try
+            {
+                Icon ico = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (ico != null) Icon = ico;
+            }
+            catch { }
+
+            progressBar = new SilkyProgressBar(dpiScale);
+            progressBar.SetBounds(S(92), S(114), S(LogicalWidth - 114), S(12));
+            progressBar.SetTarget(4, false);
+            Controls.Add(progressBar);
+
+            animTimer = new System.Windows.Forms.Timer { Interval = 16 };
+            animTimer.Tick += delegate
+            {
+                if (!IsDisposed && progressBar != null && !progressBar.IsDisposed)
+                {
+                    if (progressBar.StepAnimation())
+                    {
+                        Invalidate(new Rectangle(S(LogicalWidth - 80), S(68), S(62), S(28)));
+                    }
+                }
+            };
+            animTimer.Start();
+
+            MouseDown += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left)
+                {
+                    NativeWin32.ReleaseCapture();
+                    NativeWin32.SendMessage(Handle, NativeWin32.WM_NCLBUTTONDOWN, (IntPtr)NativeWin32.HTCAPTION, IntPtr.Zero);
+                }
+            };
+
+            win11Rounded = NativeWin32.TryEnableWin11RoundedCorners(Handle);
+        }
+
+        private int S(int logicalPx)
+        {
+            return (int)Math.Round(logicalPx * dpiScale);
+        }
+
+        private float Sf(float logicalPx)
+        {
+            return logicalPx * dpiScale;
+        }
+
+        private Font UiFont(float logicalPx, FontStyle style)
+        {
+            return new Font("Microsoft YaHei UI", logicalPx * dpiScale, style, GraphicsUnit.Pixel);
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ClassStyle |= NativeWin32.CS_DROPSHADOW;
+                return cp;
+            }
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (updateRunning && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                return;
+            }
+            base.OnFormClosing(e);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (IsHandleCreated && !win11Rounded)
+            {
+                using (GraphicsPath p = GdiKit.RoundedRect(new RectangleF(0, 0, Width, Height), Sf(16f)))
+                {
+                    Region old = Region;
+                    Region = new Region(p);
+                    if (old != null) old.Dispose();
+                }
+            }
+            BeginUpdateAsync();
+        }
+
+        private void UpdateUiProgress(string message, int pct, bool isDone)
+        {
+            if (!IsHandleCreated || IsDisposed) return;
+            BeginInvoke(new Action(delegate
+            {
+                if (IsDisposed) return;
+                statusText = message ?? "";
+                currentPercent = Math.Max(0, Math.Min(100, pct));
+                progressBar.SetTarget(currentPercent, isDone);
+                Invalidate();
+            }));
+        }
+
+        private async void BeginUpdateAsync()
+        {
+            try
+            {
+                InstallSummary summary = await Task.Run(delegate
+                {
+                    SetupProgram.WaitForTargetProcessExit(waitPid, targetDir, delegate(string msg, int pct)
+                    {
+                        UpdateUiProgress(msg, pct, false);
+                    });
+                    UpdateUiProgress("正在校验并增量替换文件…", 16, false);
+                    return SetupProgram.InstallTo(
+                        targetDir,
+                        createShortcuts,
+                        createShortcuts,
+                        customPayloadZip,
+                        delegate(string msg, int pct)
+                        {
+                            int mapped = 16 + (pct * 80 / 100);
+                            UpdateUiProgress(msg, mapped, false);
+                        });
+                });
+
+                if (relaunchAfter)
+                {
+                    UpdateUiProgress("更新完成，正在启动新版本…", 100, true);
+                    await Task.Delay(380);
+                    SetupProgram.RelaunchInstalledApp(summary.TargetDir);
+                    await Task.Delay(220);
+                }
+                else
+                {
+                    UpdateUiProgress("更新完成！", 100, true);
+                    await Task.Delay(320);
+                }
+
+                exitCode = 0;
+                updateRunning = false;
+                if (!IsDisposed) Close();
+            }
+            catch (Exception ex)
+            {
+                exitCode = 1;
+                updateRunning = false;
+                if (!IsDisposed)
+                {
+                    MessageBox.Show(
+                        this,
+                        "更新未能完成（已保留原有版本，您仍可正常使用）：\n\n" + ex.Message,
+                        "花花工具箱 更新提示",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                    Close();
+                }
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            GdiKit.ConfigureHighQuality(g);
+
+            RectangleF full = new RectangleF(0, 0, Width, Height);
+            using (var bg = new SolidBrush(ThemePalette.BgCanvas))
+            {
+                g.FillRectangle(bg, full);
+            }
+
+            // Warm top accent strip
+            RectangleF topBar = new RectangleF(0, 0, Width, Sf(4f));
+            using (var grad = new LinearGradientBrush(topBar, ThemePalette.AmberStart, ThemePalette.AmberEnd, 0f))
+            {
+                g.FillRectangle(grad, topBar);
+            }
+
+            // Outer warm border
+            RectangleF borderRect = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+            using (GraphicsPath bp = GdiKit.RoundedRect(borderRect, win11Rounded ? Sf(10f) : Sf(15f)))
+            using (var pen = new Pen(ThemePalette.WindowBorder, 1.2f))
+            {
+                g.DrawPath(pen, bp);
+            }
+
+            // Kitten avatar badge on the left
+            RectangleF avatarWrap = new RectangleF(S(20), S(38), S(58), S(58));
+            using (GraphicsPath ap = GdiKit.RoundedRect(avatarWrap, Sf(14f)))
+            using (var ab = new SolidBrush(ThemePalette.ApricotSoft))
+            using (var abo = new Pen(ThemePalette.ApricotBorder, 1.2f))
+            {
+                g.FillPath(ab, ap);
+                g.DrawPath(abo, ap);
+            }
+            RectangleF avatarInner = new RectangleF(avatarWrap.X + Sf(4f), avatarWrap.Y + Sf(4f), avatarWrap.Width - Sf(8f), avatarWrap.Height - Sf(8f));
+            if (bmpLogo != null)
+            {
+                GdiKit.DrawRoundedImage(g, bmpLogo, avatarInner, Sf(11f));
+            }
+            else
+            {
+                GdiKit.DrawFallbackKitten(g, avatarInner, false, false);
+            }
+
+            // Title, live step subtitle, and percentage
+            using (var titleFont = UiFont(15.5f, FontStyle.Bold))
+            using (var subFont = UiFont(12.2f, FontStyle.Regular))
+            using (var pctFont = UiFont(12f, FontStyle.Bold))
+            using (var footFont = UiFont(11f, FontStyle.Regular))
+            using (var inkPrimary = new SolidBrush(ThemePalette.InkPrimary))
+            using (var inkSecondary = new SolidBrush(ThemePalette.InkSecondary))
+            using (var inkAmber = new SolidBrush(ThemePalette.AmberText))
+            using (var inkMuted = new SolidBrush(ThemePalette.InkMuted))
+            using (var sfNear = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            using (var sfFar = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
+            {
+                g.DrawString(
+                    "正在为您更新花花工具箱…",
+                    titleFont,
+                    inkPrimary,
+                    new RectangleF(S(92), S(36), S(LogicalWidth - 114), S(28)),
+                    sfNear);
+
+                g.DrawString(
+                    statusText,
+                    subFont,
+                    inkSecondary,
+                    new RectangleF(S(92), S(70), S(LogicalWidth - 168), S(24)),
+                    sfNear);
+
+                int shownPct = progressBar != null ? Math.Max(currentPercent, progressBar.DisplayPercent) : currentPercent;
+                g.DrawString(
+                    shownPct.ToString(CultureInfo.InvariantCulture) + "%",
+                    pctFont,
+                    inkAmber,
+                    new RectangleF(S(LogicalWidth - 76), S(70), S(54), S(24)),
+                    sfFar);
+
+                g.DrawString(
+                    "SHA-256 增量无锁更新 · 个人数据与工程草稿全程安全保留",
+                    footFont,
+                    inkMuted,
+                    new RectangleF(S(92), S(134), S(LogicalWidth - 114), S(20)),
+                    sfNear);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (animTimer != null)
+                {
+                    animTimer.Stop();
+                    animTimer.Dispose();
+                }
+                if (bmpLogo != null)
+                {
+                    bmpLogo.Dispose();
+                }
+                if (Region != null)
+                {
+                    Region.Dispose();
+                    Region = null;
+                }
+            }
+            base.Dispose(disposing);
         }
     }
 }

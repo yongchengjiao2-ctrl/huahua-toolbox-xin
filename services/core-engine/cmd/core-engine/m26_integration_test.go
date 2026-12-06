@@ -534,9 +534,13 @@ func TestM26_UnifiedMergeIntegration_M22_M23_M24_M25_AndWebsiteHosting(t *testin
 
 	rWebJS, webJSRaw := doReq(nil, http.MethodGet, "/website/app.js", "", nil, nil)
 	if rWebJS.StatusCode != http.StatusOK || rWebJS.Header.Get("X-Content-Type-Options") != "nosniff" ||
-		!strings.Contains(string(webJSRaw), "/api/v1/entitlement/public-matrix") ||
-		!strings.Contains(string(webJSRaw), "/api/v1/admin/entitlement/rules/batch") {
-		t.Fatalf("M26 GET /website/app.js missing public-matrix or rules/batch wiring (status=%d)", rWebJS.StatusCode)
+		!strings.Contains(string(webJSRaw), "/api/v1/entitlement/public-matrix") {
+		t.Fatalf("M26 GET /website/app.js missing public-matrix wiring (status=%d)", rWebJS.StatusCode)
+	}
+	rPortalAdmin, portalAdminRaw := doReq(nil, http.MethodGet, "/portal/admin", adminTok, nil, nil)
+	if rPortalAdmin.StatusCode != http.StatusOK ||
+		!strings.Contains(string(portalAdminRaw), "/api/v1/admin/entitlement/rules/batch") {
+		t.Fatalf("M26 GET /portal/admin missing admin entitlement rules/batch wiring (status=%d)", rPortalAdmin.StatusCode)
 	}
 
 	// Website path traversal MUST be rejected

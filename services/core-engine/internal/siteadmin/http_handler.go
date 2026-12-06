@@ -11,7 +11,10 @@ import (
 	"strings"
 )
 
-const maxJSONBodyBytes = 1 << 20 // 1 MiB
+const (
+	maxJSONBodyBytes      = 1 << 20   // 1 MiB
+	maxReleaseUploadBytes = 512 << 20 // 512 MiB
+)
 
 // RegisterRoutes mounts all /api/v1/site-admin/* (strict admin RBAC) and /api/v1/site/* (public/user) routes.
 func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
@@ -53,6 +56,9 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 	mux.HandleFunc("/api/v1/site-admin/releases", func(w http.ResponseWriter, r *http.Request) {
 		s.handleAdminReleases(w, r, opts)
 	})
+	mux.HandleFunc("/api/v1/site-admin/releases/upload", func(w http.ResponseWriter, r *http.Request) {
+		s.handleAdminReleaseUpload(w, r, opts)
+	})
 	mux.HandleFunc("/api/v1/site-admin/download-logs", func(w http.ResponseWriter, r *http.Request) {
 		s.handleAdminDownloadLogs(w, r, opts)
 	})
@@ -60,6 +66,9 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 	// Public & Unified User routes
 	mux.HandleFunc("/api/v1/site/public-info", func(w http.ResponseWriter, r *http.Request) {
 		s.handlePublicInfo(w, r, opts)
+	})
+	mux.HandleFunc("/api/v1/site/updates/check", func(w http.ResponseWriter, r *http.Request) {
+		s.handleCheckUpdates(w, r, opts)
 	})
 	mux.HandleFunc("/api/v1/site/antibot/challenge", func(w http.ResponseWriter, r *http.Request) {
 		s.handleAntiBotChallenge(w, r)
@@ -429,6 +438,7 @@ func (s *Service) handleAdminReleases(w http.ResponseWriter, r *http.Request, op
 			DownloadMode           string `json:"downloadMode"`
 			PrimaryDownloadURL     string `json:"primaryDownloadUrl"`
 			FallbackDownloadURL    string `json:"fallbackDownloadUrl"`
+			Mandatory              bool   `json:"mandatory"`
 			RequireLoginToDownload bool   `json:"requireLoginToDownload"`
 			IsActive               *bool  `json:"isActive"`
 		}
@@ -451,6 +461,7 @@ func (s *Service) handleAdminReleases(w http.ResponseWriter, r *http.Request, op
 			DownloadMode:           dto.DownloadMode,
 			PrimaryDownloadURL:     dto.PrimaryDownloadURL,
 			FallbackDownloadURL:    dto.FallbackDownloadURL,
+			Mandatory:              dto.Mandatory,
 			RequireLoginToDownload: dto.RequireLoginToDownload,
 			IsActive:               isActive,
 		})
@@ -465,6 +476,55 @@ func (s *Service) handleAdminReleases(w http.ResponseWriter, r *http.Request, op
 	default:
 		writeSiteErr(w, newSiteError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET/POST 请求", nil))
 	}
+}
+
+func (s *Service) handleAdminReleaseUpload(w http.ResponseWriter, r *http.Request, opts RouteOptions) {
+	if _, _, ok := enforceAdmin(w, r, opts); !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeSiteErr(w, newSiteError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxReleaseUploadBytes)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) || strings.Contains(strings.ToLower(err.Error()), "request body too large") {
+			writeSiteErr(w, newSiteError(http.StatusRequestEntityTooLarge, ErrCodeInvalidRequest, "安装包体积超过 512MB 上传上限", nil))
+			return
+		}
+		writeSiteErr(w, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "上传表单解析失败: "+err.Error(), nil))
+		return
+	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
+
+	file, hdr, err := r.FormFile("file")
+	if err != nil {
+		writeSiteErr(w, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "缺少安装包文件字段 file", nil))
+		return
+	}
+	defer file.Close()
+
+	rel, err := s.SaveUploadedRelease(UploadReleaseInput{
+		Version:                r.FormValue("version"),
+		Channel:                r.FormValue("channel"),
+		OriginalFileName:       hdr.Filename,
+		ReleaseNotes:           r.FormValue("releaseNotes"),
+		Mandatory:              parseQueryBool(r.FormValue("mandatory")),
+		RequireLoginToDownload: parseQueryBool(r.FormValue("requireLoginToDownload")),
+	}, file)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"release": rel,
+	})
 }
 
 func (s *Service) handleAdminDownloadLogs(w http.ResponseWriter, r *http.Request, opts RouteOptions) {
@@ -506,6 +566,21 @@ func (s *Service) handlePublicInfo(w http.ResponseWriter, r *http.Request, opts 
 		"ok":   true,
 		"site": info,
 	})
+}
+
+func (s *Service) handleCheckUpdates(w http.ResponseWriter, r *http.Request, opts RouteOptions) {
+	if r.Method != http.MethodGet {
+		writeSiteErr(w, newSiteError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
+		return
+	}
+	q := r.URL.Query()
+	res, err := s.CheckSoftwareUpdate(q.Get("currentVersion"), q.Get("channel"), opts.LocalInstallerPath)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Service) handleAntiBotChallenge(w http.ResponseWriter, r *http.Request) {
@@ -654,8 +729,8 @@ func (s *Service) handleDownloadLatest(w http.ResponseWriter, r *http.Request, o
 		return
 	}
 
-	// local_file mode: secure zero-traversal file streaming
-	resolvedPath, err := resolveLocalInstallerFile(opts.LocalInstallerPath, rel.FileName)
+	// local_file mode: secure zero-traversal file streaming (prioritize admin-uploaded managed package, fallback to LocalInstallerPath)
+	resolvedPath, err := s.resolveReleaseFilePath(rel, opts.LocalInstallerPath)
 	if err != nil {
 		writeAnyErr(w, err)
 		return
@@ -691,13 +766,19 @@ func (s *Service) handleDownloadLatest(w http.ResponseWriter, r *http.Request, o
 	if safeFileName == "" {
 		safeFileName = "HuahuaToolbox-Setup.exe"
 	}
+	shaHeader := strings.TrimSpace(rel.SHA256)
+	if shaHeader == "" {
+		if _, computedSha, dErr := s.inspectLocalFileDigestCached(resolvedPath); dErr == nil {
+			shaHeader = computedSha
+		}
+	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, safeFileName))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Huahua-Release-Version", rel.Version)
-	if rel.SHA256 != "" {
-		w.Header().Set("X-Huahua-SHA256", rel.SHA256)
+	if shaHeader != "" {
+		w.Header().Set("X-Huahua-SHA256", shaHeader)
 	}
 	http.ServeContent(w, r, safeFileName, st.ModTime(), f)
 }

@@ -370,6 +370,9 @@ func registerM5Routes(
 			writeErr(w, http.StatusBadRequest, "附件上传表单无效: "+err.Error())
 			return
 		}
+		if r.MultipartForm != nil {
+			defer r.MultipartForm.RemoveAll()
+		}
 		file, hdr, err := r.FormFile("file")
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, "缺少附件字段 file")
@@ -1024,6 +1027,9 @@ func registerM5Routes(
 			writeErr(w, http.StatusBadRequest, "解析参考音频上传表单失败: "+err.Error())
 			return
 		}
+		if r.MultipartForm != nil {
+			defer r.MultipartForm.RemoveAll()
+		}
 		file, hdr, err := r.FormFile("file")
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, "缺少参考音频字段 file")
@@ -1191,12 +1197,32 @@ func registerM5Routes(
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
 			return
 		}
-		info, err := createSvc.LaunchLXMusic()
+		if mode == "server" {
+			writeErr(w, http.StatusForbidden, "云端多租户模式不支持唤起宿主机桌面洛雪音乐进程")
+			return
+		}
+		st, spec, err := ecoSvc.LaunchLxMusic()
 		if err != nil {
+			if errors.Is(err, ecosystem.ErrEcoNotFound) {
+				writeJSON(w, http.StatusOK, map[string]any{
+					"ok":       true,
+					"launched": false,
+					"mode":     "portal_hint",
+					"message":  "当前电脑未安装独立 lx-music-desktop.exe，可直接使用本页内置音效曲库试听或导入参考音频",
+				})
+				return
+			}
 			writeM5Err(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, info)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"launched": true,
+			"mode":     "native_exe",
+			"message":  "已唤起本机洛雪音乐客户端（已注入 HUAHUA_MUSIC_DATA）",
+			"status":   st,
+			"spec":     spec,
+		})
 	})
 
 	// =========================================================================
