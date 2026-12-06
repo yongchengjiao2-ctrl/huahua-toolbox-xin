@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { Cloud, HardDrive, ShieldCheck, ShieldAlert, Folder } from "lucide-react";
+import { Activity, ShieldCheck, ShieldAlert, Folder } from "lucide-react";
 import { fmtClock } from "@/core/format";
 import { useInterval } from "@/core/hooks";
 import { useSession } from "@/core/session";
-import { useConn, apiBase } from "@/core/conn";
 import { useUi } from "@/core/ui-store";
 import { Tooltip } from "@/ui";
 
@@ -27,26 +26,19 @@ export function StatusBar() {
   const health = useSession((s) => s.health);
   const phase = useSession((s) => s.phase);
   const license = useSession((s) => s.license);
-  const mode = useConn((s) => s.mode);
   const openLicense = useUi((s) => s.openLicense);
-  const openLogin = useUi((s) => s.openLogin);
 
   const isServer = health?.mode === "server";
-  const isRemote = mode === "remote" || isServer;
   const online = Boolean(health) && phase !== "error";
   const lic = licenseSummary(license);
 
   return (
     <footer className="hh-statusbar">
-      <button className="hh-statusbar__item" onClick={() => openLogin()}>
+      <span className="hh-statusbar__item">
         <span className={online ? "hh-statusbar__dot" : "hh-statusbar__dot hh-statusbar__dot--err"} />
-        {isRemote ? <Cloud /> : <HardDrive />}
-        {!online
-          ? "内核连接中…"
-          : isRemote
-            ? `云端服务在线 · ${(apiBase() || location.origin).replace(/^https?:\/\//, "")}`
-            : "本机微内核在线 · 离线可用"}
-      </button>
+        <Activity />
+        {!online ? "服务连接中…" : `花花引擎在线${health?.version ? ` · v${health.version}` : ""}`}
+      </span>
       {health?.dataDir && !isServer && (
         <Tooltip content={health.dataDir} side="top">
           <span className="hh-statusbar__item">

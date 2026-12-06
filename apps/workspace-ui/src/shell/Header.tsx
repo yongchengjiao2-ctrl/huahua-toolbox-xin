@@ -1,4 +1,4 @@
-﻿import { useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import {
   Bell,
   BookMarked,
@@ -257,6 +257,9 @@ export function Header() {
             { section: "快捷应用" },
             { label: "洛雪音乐", icon: <Music />, onSelect: () => openSheet("lx-music") },
             { label: "花花影视", icon: <Film />, onSelect: () => openSheet("film") },
+            ...(conn.user?.role === "admin"
+              ? [{ separator: true as const }, { label: "管理后台", icon: <Settings />, onSelect: () => showSettings("admin") }]
+              : []),
             { separator: true },
             { label: "系统公告", icon: <Megaphone />, onSelect: () => openSheet("announcement") },
             {
@@ -292,7 +295,7 @@ export function Header() {
             type="button"
             className="hh-login-pill-btn"
             onClick={() => openLogin()}
-            title="账号密码、免费注册、短信验证码或微信扫码登录"
+            title="账号登录、官网一机一码注册绑定或微信扫码"
           >
             <LogIn size={14} />
             <span>登录 / 注册</span>

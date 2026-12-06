@@ -1,6 +1,6 @@
-﻿import "./overseas.css";
+import "./overseas.css";
 import { useCallback, useEffect, useState } from "react";
-import { BarChart3, Building2, Flame, Grid2X2, Music, RefreshCw, Upload } from "lucide-react";
+import { BarChart3, Flame, Music, RefreshCw, Upload } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { useRoute } from "@/core/router";
 import { useIsActiveWindow } from "@/core/window";
@@ -15,24 +15,31 @@ import {
 import { DramaDashboardTab } from "./components/DramaDashboardTab";
 import { DramaChartsTab } from "./components/DramaChartsTab";
 import { DramaMusicTab } from "./components/DramaMusicTab";
-import { DramaOpsTab } from "./components/DramaOpsTab";
 import { DramaImportDialog } from "./components/DramaImportDialog";
-import { OverseasLegacyBiView } from "./components/OverseasLegacyBiView";
 
-const INTEL_TABS: TabItem<IntelTabId>[] = [
-  { value: "dashboard", label: "数据大盘与风向", icon: <BarChart3 /> },
-  { value: "charts", label: "剧查查短剧榜单（日/周/月）", icon: <Flame /> },
-  { value: "music", label: "爆款短剧音乐（国内 + 海外）", icon: <Music /> },
-  { value: "ops", label: "承制方公司库 & 每日定时任务", icon: <Building2 /> },
-  { value: "legacy-bi", label: "四维交叉热力 BI", icon: <Grid2X2 /> },
+type FocusedTabId = "charts" | "music" | "dashboard";
+
+const INTEL_TABS: TabItem<FocusedTabId>[] = [
+  { value: "charts", label: "今日热榜", icon: <Flame /> },
+  { value: "music", label: "热门音乐 (洛雪直播)", icon: <Music /> },
+  { value: "dashboard", label: "深度洞察与采集", icon: <BarChart3 /> },
 ];
 
-function consumeStoredTab(): IntelTabId | null {
+function normalizeTab(raw: string | null | undefined): FocusedTabId | null {
+  if (!raw) return null;
+  if (raw === "charts" || raw === "music" || raw === "dashboard") return raw;
+  if (raw === "ops" || raw === "legacy-bi") return "dashboard";
+  if (isValidIntelTab(raw)) return "dashboard";
+  return null;
+}
+
+function consumeStoredTab(): FocusedTabId | null {
   try {
     const raw = window.sessionStorage.getItem(DRAMA_INTEL_TAB_STORAGE_KEY);
-    if (isValidIntelTab(raw)) {
+    const norm = normalizeTab(raw);
+    if (norm) {
       window.sessionStorage.removeItem(DRAMA_INTEL_TAB_STORAGE_KEY);
-      return raw;
+      return norm;
     }
   } catch {
     /* ignore storage restrictions */
@@ -40,20 +47,20 @@ function consumeStoredTab(): IntelTabId | null {
   return null;
 }
 
-function resolveInitialTab(): IntelTabId {
+function resolveInitialTab(): FocusedTabId {
   const fromStorage = consumeStoredTab();
   if (fromStorage) return fromStorage;
 
-  const fromSub = useRoute.getState().sub?.tab;
-  if (isValidIntelTab(fromSub)) return fromSub;
+  const fromSub = normalizeTab(useRoute.getState().sub?.tab);
+  if (fromSub) return fromSub;
 
   try {
-    const fromUrl = new URLSearchParams(window.location.search).get("tab");
-    if (isValidIntelTab(fromUrl)) return fromUrl;
+    const fromUrl = normalizeTab(new URLSearchParams(window.location.search).get("tab"));
+    if (fromUrl) return fromUrl;
   } catch {
     /* ignore */
   }
-  return "dashboard";
+  return "charts";
 }
 
 export default function OverseasRanking({ tool }: ToolPageProps) {
@@ -61,7 +68,7 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
   const routeSubTab = useRoute((s) => s.sub?.tab);
   const routeToolId = useRoute((s) => s.toolId);
 
-  const [activeTab, setActiveTab] = useState<IntelTabId>(resolveInitialTab);
+  const [activeTab, setActiveTab] = useState<FocusedTabId>(resolveInitialTab);
   const [refreshToken, setRefreshToken] = useState(0);
   const [drillPreset, setDrillPreset] = useState<ChartDrillPreset | null>(null);
   const [drillSeq, setDrillSeq] = useState(0);
@@ -70,29 +77,26 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
     kind: "drama",
   });
 
-  // 响应 URL/路由子参数 (?tab=music 等)
   useEffect(() => {
-    if (routeToolId === tool.id && isValidIntelTab(routeSubTab)) {
-      setActiveTab(routeSubTab);
+    const norm = normalizeTab(routeSubTab);
+    if (routeToolId === tool.id && norm) {
+      setActiveTab(norm);
     }
   }, [routeToolId, routeSubTab, tool.id]);
 
-  // 窗口重新聚焦激活时，消费 sessionStorage 中的待切换目标页签
   useEffect(() => {
     if (!active) return;
     const target = consumeStoredTab();
-    if (target) {
-      setActiveTab(target);
-    }
+    if (target) setActiveTab(target);
   }, [active]);
 
-  // 响应站内其他模块（如 BGM 推荐页）派发的直跳事件
   useEffect(() => {
     const onTabEvent = (evt: Event) => {
-      const detail = (evt as CustomEvent<{ tab?: string }>).detail;
-      if (isValidIntelTab(detail?.tab)) {
+      const detail = (evt as CustomEvent<{ tab?: IntelTabId | string }>).detail;
+      const norm = normalizeTab(detail?.tab);
+      if (norm) {
         consumeStoredTab();
-        setActiveTab(detail.tab);
+        setActiveTab(norm);
       }
     };
     window.addEventListener(DRAMA_INTEL_TAB_EVENT, onTabEvent);
@@ -100,7 +104,7 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
   }, []);
 
   const handleTabChange = useCallback(
-    (next: IntelTabId) => {
+    (next: FocusedTabId) => {
       setActiveTab(next);
       if (active) {
         useRoute.getState().setSub({ tab: next });
@@ -130,40 +134,30 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
     <Page width="full" className="hh-overseas-root">
       <PageHeader
         icon={<tool.Icon />}
-        title="剧查查 · 国内外短剧情报与爆款短剧音乐中心"
+        title="剧查查热榜 · 短剧与洛雪配乐"
         badge={
           <Badge tone="accent" dot>
-            日 / 周 / 月实时追踪
+            红果实时 + 海外榜单
           </Badge>
         }
-        description="一站式追踪国内热力/飙升/新剧/端原生/免费短剧与海外出海榜单、国内外爆款短剧卡点配乐、承制方公司库及每日强制定时采集"
+        description="精简三栏视图：直看今日红果与海外热榜、热门配乐一键洛雪直连试听、按需展开深度趋势洞察与实时采集"
         actions={
-          activeTab !== "legacy-bi" ? (
-            <>
-              <IconButton label="刷新当前情报视图" onClick={handleDataMutated}>
-                <RefreshCw />
-              </IconButton>
-              <Button
-                icon={<Upload />}
-                onClick={() => handleOpenImport(activeTab === "music" ? "music" : "drama")}
-              >
-                导入 JSON/CSV
-              </Button>
-            </>
-          ) : undefined
+          <>
+            <IconButton label="刷新当前视图" onClick={handleDataMutated}>
+              <RefreshCw />
+            </IconButton>
+            <Button
+              size="sm"
+              icon={<Upload />}
+              onClick={() => handleOpenImport(activeTab === "music" ? "music" : "drama")}
+            >
+              导入
+            </Button>
+          </>
         }
       />
 
       <Tabs items={INTEL_TABS} value={activeTab} onChange={handleTabChange} />
-
-      {activeTab === "dashboard" && (
-        <DramaDashboardTab
-          refreshToken={refreshToken}
-          onDataMutated={handleDataMutated}
-          onDrillCharts={handleDrillCharts}
-          onOpenOps={() => handleTabChange("ops")}
-        />
-      )}
 
       {activeTab === "charts" && (
         <DramaChartsTab
@@ -182,15 +176,14 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
         />
       )}
 
-      {activeTab === "ops" && (
-        <DramaOpsTab
+      {activeTab === "dashboard" && (
+        <DramaDashboardTab
           refreshToken={refreshToken}
           onDataMutated={handleDataMutated}
-          onDrillCompany={handleDrillCharts}
+          onDrillCharts={handleDrillCharts}
+          onOpenOps={() => handleTabChange("dashboard")}
         />
       )}
-
-      {activeTab === "legacy-bi" && <OverseasLegacyBiView />}
 
       <DramaImportDialog
         open={importModal.open}

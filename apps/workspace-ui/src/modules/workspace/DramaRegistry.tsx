@@ -6,6 +6,7 @@ import {
   Clapperboard,
   Pencil,
   Plus,
+  Radar,
   RefreshCw,
 } from "lucide-react";
 import { api, errMsg, qs } from "@/core/api";
@@ -37,7 +38,7 @@ import {
   toast,
   type Column,
 } from "@/ui";
-import { todayStr } from "./shared";
+import { fmtMetricNum, todayStr } from "./shared";
 import ws from "./ws.module.css";
 
 interface DramaRegistryItem {
@@ -57,6 +58,16 @@ interface DramaRegistryItem {
   updatedAt?: string;
 }
 
+interface LiveMetricBrief {
+  registryId?: string;
+  title: string;
+  season: number;
+  heat?: number | null;
+  playCount?: number | null;
+  rankLabel?: string;
+  sourcePlatform?: string;
+}
+
 const STAGE_OPTIONS = [
   { value: "pending", label: "待制作" },
   { value: "roughcut", label: "粗剪中" },
@@ -69,6 +80,8 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState("");
+  const [collectingId, setCollectingId] = useState("");
+  const [collectingAll, setCollectingAll] = useState(false);
 
   // 立项 / 编辑弹窗
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -86,13 +99,30 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
   const [saving, setSaving] = useState(false);
 
   const req = useAsync(async () => {
-    const res = await api<{ items: DramaRegistryItem[] }>(
-      `/api/v1/studio/drama-registry${qs({ stage: stageFilter, overdue: overdueOnly ? "1" : "0" })}`
-    );
-    return res.items || [];
+    const [res, dash] = await Promise.all([
+      api<{ items: DramaRegistryItem[] }>(
+        `/api/v1/studio/drama-registry${qs({ stage: stageFilter, overdue: overdueOnly ? "1" : "0" })}`
+      ),
+      api<{ myDramas?: LiveMetricBrief[] }>("/api/v1/studio/home-dashboard").catch(() => ({ myDramas: [] })),
+    ]);
+    return {
+      items: res.items || [],
+      metrics: dash.myDramas || [],
+    };
   }, [stageFilter, overdueOnly]);
 
-  const items = req.data || [];
+  const items = req.data?.items || [];
+  const metricMap = useMemo(() => {
+    const map = new Map<string, LiveMetricBrief>();
+    for (const m of req.data?.metrics || []) {
+      if (m.registryId) map.set(`id:${m.registryId}`, m);
+      map.set(`t:${m.title.trim().toLowerCase()}:${m.season || 1}`, m);
+    }
+    return map;
+  }, [req.data?.metrics]);
+
+  const getLiveMetric = (r: DramaRegistryItem) =>
+    metricMap.get(`id:${r.id}`) || metricMap.get(`t:${r.title.trim().toLowerCase()}:${r.season || 1}`);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -195,6 +225,63 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
     }
   }
 
+  async function handleCollectRow(it: DramaRegistryItem) {
+    setCollectingId(it.id);
+    try {
+      const res = await api<{
+        fetched?: {
+          found?: boolean;
+          heat?: number | null;
+          heatText?: string;
+          playCount?: number | null;
+          rankLabel?: string;
+          sourcePlatform?: string;
+          notes?: string;
+        };
+      }>("/api/v1/studio/drama-metrics/v2/search-collect", {
+        method: "POST",
+        body: {
+          registryId: it.id,
+          group: "台账登记剧集",
+          title: it.title,
+          season: it.season || 1,
+          saveSnapshot: true,
+        },
+      });
+      await req.reload({ silent: true });
+      const f = res?.fetched;
+      if (f?.found) {
+        toast.success(
+          `《${it.title}》全网实采完成 · ${f.sourcePlatform || "红果"} 热度 ${f.heatText || fmtMetricNum(f.heat)}${
+            f.playCount ? ` · 播放 ${fmtMetricNum(f.playCount)}` : ""
+          }`
+        );
+      } else {
+        toast.info(f?.notes || `《${it.title}》暂未公开披露实时热度`);
+      }
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setCollectingId("");
+    }
+  }
+
+  async function handleCollectAllRegistry() {
+    setCollectingAll(true);
+    try {
+      const res = await api<{ total?: number; matched?: number }>("/api/v1/studio/drama-metrics/v2/collect-all", {
+        method: "POST",
+        body: {},
+      });
+      await req.reload({ silent: true });
+      toast.success(`已无链接全网实采 ${res?.total ?? items.length} 部剧集，命中 ${res?.matched ?? 0} 部`);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setCollectingAll(false);
+    }
+  }
+
   const columns: Column<DramaRegistryItem>[] = useMemo(
     () => [
       {
@@ -216,6 +303,29 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
             {r.notes && <div className="hh-xs hh-subtle" style={{ marginTop: 2 }}>{r.notes}</div>}
           </div>
         ),
+      },
+      {
+        key: "liveMetrics",
+        title: "全网实时数据",
+        width: 210,
+        render: (r) => {
+          const m = getLiveMetric(r);
+          if (!m || (!m.heat && !m.playCount && !m.rankLabel)) {
+            return <span className="hh-xs hh-subtle">待实采</span>;
+          }
+          return (
+            <div className="hh-col hh-gap-1 hh-xs">
+              <div className="hh-row hh-gap-2 hh-row-wrap">
+                {m.heat ? <span className={`${ws.mono} hh-strong`}>热 {fmtMetricNum(m.heat)}</span> : null}
+                {m.playCount ? <span className={ws.mono}>播 {fmtMetricNum(m.playCount)}</span> : null}
+              </div>
+              <div className="hh-row hh-gap-1 hh-row-wrap">
+                {m.rankLabel ? <Badge tone="accent">{m.rankLabel}</Badge> : null}
+                {m.sourcePlatform ? <Badge tone="neutral">{m.sourcePlatform}</Badge> : null}
+              </div>
+            </div>
+          );
+        },
       },
       {
         key: "progress",
@@ -294,23 +404,37 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       {
         key: "actions",
         title: "操作",
-        width: 68,
+        width: 148,
         align: "right",
         render: (r) => (
-          <IconButton
-            size="sm"
-            label="编辑项目详情"
-            onClick={(e) => {
-              e.stopPropagation();
-              openEditDialog(r);
-            }}
-          >
-            <Pencil size={14} />
-          </IconButton>
+          <div className="hh-row hh-gap-1" style={{ justifyContent: "flex-end" }}>
+            <Button
+              size="sm"
+              variant="soft"
+              icon={<Radar size={12} />}
+              loading={collectingId === r.id}
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleCollectRow(r);
+              }}
+            >
+              无链实采
+            </Button>
+            <IconButton
+              size="sm"
+              label="编辑项目详情"
+              onClick={(e) => {
+                e.stopPropagation();
+                openEditDialog(r);
+              }}
+            >
+              <Pencil size={14} />
+            </IconButton>
+          </div>
         ),
       },
     ],
-    [busyId] // eslint-disable-line react-hooks/exhaustive-deps
+    [busyId, collectingId, metricMap] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   return (
@@ -318,11 +442,20 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="统一登记在制剧集的集数交付进度、资产/动画/审片分工、截止排期与环节流转状态"
+        description="统一登记在制剧集的集数交付进度、成员分工与截止排期，支持无链接一键全网实采热度与播放量"
         actions={
           <>
             <Button icon={<RefreshCw />} onClick={() => req.reload()}>
               刷新
+            </Button>
+            <Button
+              variant="soft"
+              icon={<Radar />}
+              loading={collectingAll}
+              disabled={items.length === 0}
+              onClick={() => void handleCollectAllRegistry()}
+            >
+              无链接全网实采
             </Button>
             <Button variant="primary" icon={<Plus />} onClick={openCreateDialog}>
               登记立项
