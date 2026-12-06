@@ -68,11 +68,16 @@ function legacyContractPlugin(): Plugin {
             throw new Error(`[huahua] 构建产物缺少约定文件 ${required}（后端集成测试依赖）`);
           }
         }
+        const chunkCssTags = Object.keys(bundle)
+          .filter((k) => k.startsWith("chunks/") && k.endsWith(".css"))
+          .sort()
+          .map((k) => `<link rel="stylesheet" href="/${k}" />`);
         const tags = [
           `<link rel="modulepreload" href="/m8.js" />`,
           `<link rel="stylesheet" href="/m8.css" />`,
           `<link rel="modulepreload" href="/m10_overseas.js" />`,
           `<link rel="stylesheet" href="/m10_overseas.css" />`,
+          ...chunkCssTags,
         ].filter((t) => !html.includes(t.match(/href="([^"]+)"/)![1] + '"'));
         return html.replace("</head>", `    ${tags.join("\n    ")}\n  </head>`);
       },
