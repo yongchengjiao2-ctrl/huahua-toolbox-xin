@@ -233,7 +233,13 @@ func (m *Manager) runDownloadTask(ctx context.Context, taskID, comp, root, targe
 		failTask(fmt.Errorf("无法创建临时解压目录: %w", err))
 		return
 	}
-	if err := extractZipSafely(ctx, partFile, stagingDir, m.maxExtractBytes); err != nil {
+	extractLimit := m.maxExtractBytes
+	if comp == ComponentTTS || comp == ComponentTTS1 || comp == ComponentTTS2 {
+		if extractLimit < DefaultTTSMaxExtractBytes {
+			extractLimit = DefaultTTSMaxExtractBytes
+		}
+	}
+	if err := extractZipSafely(ctx, partFile, stagingDir, extractLimit); err != nil {
 		failTask(err)
 		return
 	}
@@ -544,6 +550,7 @@ func (m *Manager) installFromStaging(comp, root, stagingDir, targetDir string) e
 		if err := copyDirRecursive(srcRoot, targetDir); err != nil {
 			return fmt.Errorf("安装 TTS 运行库文件失败: %w", err)
 		}
+		InvalidateDirSizeCache(targetDir)
 		return nil
 
 	case ComponentYingce:

@@ -80,6 +80,9 @@
 .mainNoInspector {
   grid-template-columns: minmax(0, 1fr);
 }
+.mainCodex {
+  grid-template-columns: minmax(0, 1fr) 368px;
+}
 .inspector {
   min-height: 0;
   border-left: 1px solid var(--border);
@@ -88,7 +91,8 @@
   flex-direction: column;
 }
 @container (max-width: 920px) {
-  .main {
+  .main,
+  .mainCodex {
     grid-template-columns: minmax(0, 1fr);
   }
   .inspector {
@@ -96,7 +100,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    width: min(300px, 88cqw);
+    width: min(360px, 90cqw);
     z-index: 5;
     box-shadow: var(--shadow-3);
   }
@@ -509,4 +513,235 @@
   display: grid;
   place-items: center;
   padding: var(--sp-6);
+}
+
+/* ---------------------------------------------------------------- 真实 <video> 监视器与波形/缩略图 */
+.monitorVideo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+  display: block;
+}
+.compatBadge {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #e2e8f0;
+  font-size: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.emptyStageCard {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 22px 9% 14px;
+  text-align: center;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, rgba(28, 37, 54, 0.9), #0c1017 75%);
+}
+.emptyStageTitle {
+  font-size: clamp(11px, 4cqw, 14px);
+  font-weight: 600;
+  line-height: 1.3;
+  color: #f1f5f9;
+}
+.emptyStageHint {
+  font-size: clamp(10px, 2.9cqw, 11.5px);
+  color: rgba(226, 232, 240, 0.72);
+  line-height: 1.35;
+  max-width: 240px;
+}
+.emptyStageActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+.volumeGroup {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+}
+.volumeSlider {
+  width: 64px;
+  accent-color: var(--accent);
+}
+.clipThumb {
+  width: 34px;
+  height: 24px;
+  border-radius: 3px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.clipWave {
+  position: absolute;
+  inset: 2px 4px;
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  opacity: 0.34;
+  pointer-events: none;
+  overflow: hidden;
+}
+.clipWaveBar {
+  flex: 1;
+  min-width: 1px;
+  border-radius: 1px;
+  background: var(--lane-c);
+}
+
+/* ---------------------------------------------------------------- Codex 直连面板与工具执行流 */
+.codexStatusCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.codexStatusRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.codexChipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.codexChip {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+.codexChip:hover {
+  background: var(--surface);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.codexStreamList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 6px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.codexEvent {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border-left: 3px solid var(--accent);
+  font-size: var(--fs-12);
+}
+.codexEventWarn {
+  border-left-color: var(--warning);
+}
+.codexEventErr {
+  border-left-color: var(--danger);
+}
+.codexEventDone {
+  border-left-color: var(--success);
+}
+.codexDiffBox {
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  font-size: var(--fs-12);
+}
+
+/* ---------------------------------------------------------------- 桌面壳原版 Codex 引擎停靠舞台 */
+.nativeRoot {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.nativeBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-wrap: wrap;
+}
+.nativeBarLeft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nativeBarTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: var(--fs-13);
+  color: var(--text);
+}
+.nativeBarActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.nativeStage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  background: #12161c;
+  overflow: hidden;
+}
+.nativePlaceholder {
+  max-width: 520px;
+  width: 90%;
+  text-align: center;
+}
+.nativeHostingHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #cbd5e1;
+  font-size: var(--fs-13);
 }

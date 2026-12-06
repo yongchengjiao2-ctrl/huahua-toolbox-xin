@@ -1,654 +1,1341 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AudioLines,
-  Download,
-  FileAudio,
+  AlertTriangle,
+  CheckCircle2,
+  Copy,
+  Cpu,
+  ExternalLink,
+  FolderOpen,
+  FolderSync,
+  HardDrive,
+  Layers,
+  Link2,
+  Maximize2,
   Mic,
   Play,
-  Plus,
   RefreshCw,
+  RotateCcw,
+  ShieldCheck,
   Sparkles,
-  Trash2,
-  Upload,
+  Square,
+  Terminal,
+  XCircle,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg } from "@/core/api";
-import { authMediaUrl } from "@/core/conn";
 import {
+  isInDesktopShell,
+  measureElementBounds,
+  onDesktopMessage,
+  postDesktopShellMessage,
+} from "@/core/desktop";
+import { copyText } from "@/core/format";
+import { useInterval } from "@/core/hooks";
+import { useUi } from "@/core/ui-store";
+import { useIsActiveWindow, useWindowCtx, useWindows } from "@/core/window";
+import {
+  Alert,
   Badge,
   Button,
-  Checkbox,
-  EmptyState,
-  ErrorState,
-  Field,
-  IconButton,
   Input,
   LoadingBlock,
-  Page,
-  PageHeader,
-  Panel,
+  Progress,
   Select,
-  Table,
-  Tabs,
-  Textarea,
+  hasOpenLayer,
   toast,
-  useFilePicker,
 } from "@/ui";
-import {
-  Advanced,
-  CreditHint,
-  RunBar,
-  chargeNote,
-  refreshCredits,
-  safeName,
-  useSessionState,
-} from "./shared";
-import { WaveformPlayer, type WaveformTrack } from "./WaveformPlayer";
-import s from "./create.module.css";
+import { useSessionState } from "./shared";
+import s from "./TtsStudio.module.css";
 
-interface TTSVoiceProfile {
-  id: string;
-  name: string;
-  styleTag: string;
-  basePitchHz?: number;
-  timbreBright?: number;
-  isCustomClone?: boolean;
-  refAudioName?: string;
+type EngineKey = "tts1" | "tts2";
+type DevicePolicy = "auto" | "force_cpu" | "force_gpu";
+
+interface DriveSpaceInfo {
+  root: string;
+  drive: string;
+  freeBytes: number;
+  totalBytes: number;
+  freeGb: number;
+  totalGb: number;
 }
 
-interface TTSSynthesisRecord {
-  id: string;
-  character: string;
-  voiceId: string;
-  voiceName: string;
-  emotion?: string;
-  text: string;
-  engineUsed?: string;
-  durationSec: number;
-  sampleRate?: number;
-  audioUrl: string;
-  waveformPeaks?: number[];
-  createdAt?: string;
+interface GPUInfo {
+  available: boolean;
+  name?: string;
+  totalMib: number;
+  usedMib: number;
+  freeMib: number;
+  totalGb: number;
+  usedGb: number;
+  freeGb: number;
+  lowVram: boolean;
+  recommendedTts2: string;
+  reason?: string;
+  probeError?: string;
 }
 
-interface DialogueLineDraft {
-  id: string;
-  character: string;
-  voiceId: string;
-  emotion: string;
-  speed: number;
-  text: string;
+interface TTSPreflightItem {
+  key: string;
+  label: string;
+  path?: string;
+  ok: boolean;
+  required: boolean;
+  sizeBytes?: number;
+  detail?: string;
 }
 
-interface Tts2Draft {
-  role: string;
-  voiceId: string;
-  style: string;
-  speed: string;
-  lines: string;
+interface TTSPreflightReport {
+  component: string;
+  rootDir: string;
+  layout: string;
+  complete: boolean;
+  pythonPath?: string;
+  entryScript?: string;
+  workingDir?: string;
+  modelDir?: string;
+  packagesDir?: string;
+  hfCacheDir?: string;
+  wetextFstsDir?: string;
+  totalSizeBytes: number;
+  totalSizeGb: number;
+  integrityVerified: boolean;
+  integrityError?: string;
+  missingItems: string[];
+  items: TTSPreflightItem[];
+  summary: string;
 }
 
-const DEFAULT_TTS1_LINES: DialogueLineDraft[] = [
-  {
-    id: "line-1",
-    character: "林风",
-    voiceId: "",
-    emotion: "冷峻果断",
-    speed: 1.0,
-    text: "门外风雪这么急，阁下还要藏头露尾吗？",
-  },
-  {
-    id: "line-2",
-    character: "沈青衣",
-    voiceId: "",
-    emotion: "清冷警惕",
-    speed: 1.05,
-    text: "林风小心，他的掌力带有玄冥寒毒！",
-  },
+interface SyncJobState {
+  engine: string;
+  status: "idle" | "running" | "completed" | "failed" | string;
+  sourcePath?: string;
+  targetDir?: string;
+  stage?: string;
+  copiedFiles: number;
+  totalFiles: number;
+  copiedBytes: number;
+  totalBytes: number;
+  percent: number;
+  message?: string;
+  errorMessage?: string;
+}
+
+interface EngineStatus {
+  engine: EngineKey;
+  displayName: string;
+  port: number;
+  webUiUrl: string;
+  state: "stopped" | "starting" | "running" | "error" | string;
+  portAlive: boolean;
+  reusedExternal: boolean;
+  pid?: number;
+  activeDevice?: string;
+  devicePolicy?: DevicePolicy | string;
+  outputDir?: string;
+  patchPath?: string;
+  patchAvailable?: boolean;
+  activePath?: string;
+  managedDir?: string;
+  logFile?: string;
+  lastError?: string;
+  preflight?: TTSPreflightReport;
+  sync?: SyncJobState;
+  requiredDiskGb: number;
+  diskSpaceOk: boolean;
+  recommendedDrive?: string;
+}
+
+interface TtsStatusSnapshot {
+  tts1: EngineStatus;
+  tts2: EngineStatus;
+  gpu: GPUInfo;
+  dataDrives: DriveSpaceInfo[];
+  ffmpegAvailable: boolean;
+  ffmpegPath?: string;
+  outputConfigPath: string;
+  checkedAt: string;
+}
+
+const TTS2_POLICY_OPTIONS = [
+  { value: "auto", label: "智能显存协同（12GB 显卡双开自动 CPU）" },
+  { value: "force_cpu", label: "仅 CPU 运行（与 Index-TTS2 稳定共存）" },
+  { value: "force_gpu", label: "独占 GPU 加速（先优雅停 TTS1 释放显存）" },
 ];
 
-const DEFAULT_TTS2_DRAFT: Tts2Draft = {
-  role: "热血解说旁白",
-  voiceId: "",
-  style: "激昂燃向",
-  speed: "1.15",
-  lines:
-    "三年之期已到，满城风雨皆为今日一剑！\n谁也没想到，那个守门少年竟是剑气长城最后的底牌！",
-};
+function stateLabel(st?: EngineStatus | null): { text: string; tone: "success" | "warning" | "danger" | "neutral"; dot: string } {
+  if (!st) return { text: "检测中", tone: "neutral", dot: s.dotStopped };
+  if (st.state === "running" || st.portAlive) {
+    return {
+      text: st.reusedExternal ? "运行中 · 已复用本机服务" : "运行中",
+      tone: "success",
+      dot: s.dotRunning,
+    };
+  }
+  if (st.state === "starting") {
+    return { text: "模型加载中…", tone: "warning", dot: s.dotStarting };
+  }
+  if (st.state === "error") {
+    return { text: "启动异常", tone: "danger", dot: s.dotError };
+  }
+  if (st.preflight?.complete) {
+    return { text: "已就绪 · 待启动", tone: "neutral", dot: s.dotStopped };
+  }
+  return { text: "环境待配置", tone: "warning", dot: s.dotError };
+}
 
-const TTS2_EMOTIONS = [
-  { value: "激昂燃向", label: "激昂燃向" },
-  { value: "悬疑压迫", label: "悬疑压迫" },
-  { value: "温柔悲悯", label: "温柔悲悯" },
-  { value: "爽文反转", label: "爽文反转" },
-];
+/** 请求桌面壳弹出系统文件夹选择器（兼容 tts1 / tts2 / tts，不依赖改 core/desktop.ts） */
+function pickNativeFolder(component: string): Promise<{ ok: boolean; cancelled?: boolean; path?: string; error?: string }> {
+  if (!isInDesktopShell()) {
+    return Promise.resolve({ ok: false, error: "当前为浏览器模式，请直接粘贴本地目录路径。" });
+  }
+  return new Promise((resolve) => {
+    const requestId = `tts_pick_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    let done = false;
+    const finish = (res: { ok: boolean; cancelled?: boolean; path?: string; error?: string }) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      unsub();
+      resolve(res);
+    };
+    const unsub = onDesktopMessage("runtime_folder_picked", (msg) => {
+      if (msg?.requestId && msg.requestId !== requestId) return;
+      finish({
+        ok: Boolean(msg?.ok),
+        cancelled: Boolean(msg?.cancelled),
+        path: String(msg?.path || ""),
+        error: String(msg?.error || ""),
+      });
+    });
+    const timer = window.setTimeout(() => finish({ ok: false, cancelled: true, error: "等待目录选择超时" }), 180_000);
+    const sent = postDesktopShellMessage({
+      type: "pick_runtime_folder",
+      action: "pick_runtime_folder",
+      component,
+      requestId,
+    });
+    if (!sent) finish({ ok: false, error: "未能连接桌面宿主" });
+  });
+}
 
-const TTS2_SPEEDS = [
-  { value: "1.0", label: "1.0x 标准" },
-  { value: "1.15", label: "1.15x 短剧快节奏" },
-  { value: "1.25", label: "1.25x 推剧高能" },
-];
+function sendTtsHideOverlay() {
+  if (!isInDesktopShell()) return;
+  postDesktopShellMessage({
+    type: "hide_embedded_overlays",
+    action: "hide_embedded_overlays",
+    target: "tts",
+  });
+}
 
-export default function TtsStudio({ tool }: ToolPageProps) {
-  const [activeTab, setActiveTab] = useSessionState<"tts1" | "tts2">("tts:tab", "tts1");
-  const [lines1, setLines1] = useSessionState<DialogueLineDraft[]>("tts:lines1", DEFAULT_TTS1_LINES);
-  const [tts2, setTts2] = useSessionState<Tts2Draft>("tts:tts2", DEFAULT_TTS2_DRAFT);
-  const [voxEndpoint, setVoxEndpoint] = useSessionState<string>("tts:voxEndpoint", "");
-  const [byok, setByok] = useSessionState<boolean>("tts:byok", false);
+export default function TtsStudio(_props: ToolPageProps) {
+  const inShell = isInDesktopShell();
+  const isActiveWindow = useIsActiveWindow();
+  const winCtx = useWindowCtx();
+  const winState = useWindows((st) => (winCtx ? st.wins.find((w) => w.id === winCtx.id) || null : null));
 
-  const [voices, setVoices] = useState<TTSVoiceProfile[]>([]);
-  const [history, setHistory] = useState<TTSSynthesisRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
-
-  // 音色克隆
-  const [cloneName, setCloneName] = useState("");
-  const [cloneTag, setCloneTag] = useState("参考音频克隆");
-  const [cloneFile, setCloneFile] = useState<File | null>(null);
-  const [cloning, setCloning] = useState(false);
-
-  // 合成状态
-  const [synthesizing, setSynthesizing] = useState(false);
-
-  // 波形播放器状态
-  const [activeId, setActiveId] = useState<string>("");
-  const [playToken, setPlayToken] = useState(0);
-
-  const [pickCloneFile, cloneFileInput] = useFilePicker(
-    (files) => {
-      if (files[0]) setCloneFile(files[0]);
-    },
-    { accept: ".wav,.mp3,.ogg,.m4a" }
+  const globalOverlayOpen = useUi(
+    (st) =>
+      st.login.open ||
+      st.license.open ||
+      Boolean(st.payOrder) ||
+      st.paletteOpen ||
+      st.chatDrawerOpen ||
+      st.notifyOpen ||
+      Boolean(st.sheet)
   );
 
-  const loadData = useCallback(async (opts: { silent?: boolean } = {}) => {
+  const [activeEngine, setActiveEngine] = useSessionState<EngineKey>("tts:real:engine", "tts1");
+  const [tts2Policy, setTts2Policy] = useSessionState<DevicePolicy>("tts:real:tts2Policy", "auto");
+
+  const [snapshot, setSnapshot] = useState<TtsStatusSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [busyAction, setBusyAction] = useState<string>("");
+
+  // TTS1 hot output dir switching
+  const [editingOutDir, setEditingOutDir] = useState(false);
+  const [outDirDraft, setOutDirDraft] = useState("");
+  const [savingOutDir, setSavingOutDir] = useState(false);
+
+  // Onboarding link & LAN/offline sync drafts
+  const [linkDrafts, setLinkDrafts] = useState<Record<EngineKey, string>>({ tts1: "", tts2: "" });
+  const [syncSourceDrafts, setSyncSourceDrafts] = useState<Record<EngineKey, string>>({ tts1: "", tts2: "" });
+  const [syncDriveDrafts, setSyncDriveDrafts] = useState<Record<EngineKey, string>>({ tts1: "", tts2: "" });
+
+  // Live log drawer
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [logLines, setLogLines] = useState<string[]>([]);
+  const [logFilePath, setLogFilePath] = useState("");
+  const logPreRef = useRef<HTMLPreElement | null>(null);
+
+  // Embedded native WebView2 / iframe control
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const lastRectKeyRef = useRef("");
+  const mountedDockRef = useRef(false);
+  const [nativeConfirmed, setNativeConfirmed] = useState(false);
+  const [poppedOut, setPoppedOut] = useState(false);
+  const [layerOpen, setLayerOpen] = useState(false);
+  const [frameNonce, setFrameNonce] = useState(0);
+
+  // Monitor UI modal layers (Dialog / Confirm / Popover) so native WebView2 steps aside
+  useEffect(() => {
+    if (!inShell) return;
+    const check = () => {
+      const open = hasOpenLayer();
+      setLayerOpen((prev) => (prev === open ? prev : open));
+    };
+    check();
+    const t = window.setInterval(check, 200);
+    return () => window.clearInterval(t);
+  }, [inShell]);
+
+  // Listen to desktop shell native_overlay_state for target="tts"
+  useEffect(() => {
+    if (!inShell) return;
+    return onDesktopMessage("native_overlay_state", (msg) => {
+      if (String(msg?.target || "") !== "tts") return;
+      setNativeConfirmed(true);
+      if (msg?.mode === "window" && msg?.visible) {
+        setPoppedOut(true);
+      } else if (msg?.mode === "dock" && msg?.visible) {
+        setPoppedOut(false);
+      } else if (!msg?.visible && msg?.mode === "window") {
+        setPoppedOut(false);
+      }
+      if (msg?.engine === "tts1" || msg?.engine === "tts2") {
+        setActiveEngine(msg.engine);
+      }
+    });
+  }, [inShell, setActiveEngine]);
+
+  const fetchStatus = useCallback(async (opts: { silent?: boolean } = {}) => {
     if (!opts.silent) setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
-      const res = await api.get<{ voices: TTSVoiceProfile[]; history: TTSSynthesisRecord[] }>("/api/v1/creation/tts/voices");
-      const vList = res.voices || [];
-      const hList = res.history || [];
-      setVoices(vList);
-      setHistory(hList);
-      setActiveId((prev) => (prev && hList.some((h) => h.id === prev) ? prev : hList[0]?.id || ""));
-      return { voices: vList, history: hList };
+      const res = await api.get<{ ok?: boolean; status?: TtsStatusSnapshot }>("/api/v1/tts/status", {
+        skipLicensePrompt: true,
+        skipAuthPrompt: opts.silent,
+      });
+      if (res?.status) {
+        setSnapshot(res.status);
+        if (res.status.tts1?.outputDir) {
+          setOutDirDraft((prev) => (prev ? prev : res.status!.tts1.outputDir || ""));
+        }
+      }
+      return res?.status || null;
     } catch (e) {
-      if (!opts.silent) setError(e);
+      if (!opts.silent) setLoadError(e);
       return null;
     } finally {
       if (!opts.silent) setLoading(false);
     }
   }, []);
 
+  const fetchLogs = useCallback(async (engine: EngineKey) => {
+    try {
+      const res = await api.get<{ ok?: boolean; logFile?: string; lines?: string[] }>(
+        `/api/v1/tts/${engine}/logs?limit=200`,
+        { skipLicensePrompt: true, skipAuthPrompt: true }
+      );
+      setLogLines(res?.lines || []);
+      setLogFilePath(res?.logFile || "");
+    } catch {
+      /* silent */
+    }
+  }, []);
+
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    void fetchStatus();
+  }, [fetchStatus]);
 
-  const defaultVoiceId = voices[0]?.id || "";
-
-  const voiceOptions = useMemo(
-    () =>
-      voices.map((v) => ({
-        value: v.id,
-        label: `${v.name} (${v.styleTag})${v.isCustomClone ? " · 克隆" : ""}`,
-      })),
-    [voices]
+  const curStatus: EngineStatus | null = snapshot ? snapshot[activeEngine] : null;
+  const isRunning = Boolean(curStatus && (curStatus.state === "running" || curStatus.portAlive));
+  const isStarting = Boolean(curStatus && curStatus.state === "starting" && !curStatus.portAlive);
+  const isSyncing = Boolean(
+    snapshot?.tts1?.sync?.status === "running" || snapshot?.tts2?.sync?.status === "running"
   );
 
-  const activeRecord = useMemo(
-    () => history.find((h) => h.id === activeId) || history[0] || null,
-    [history, activeId]
+  // Poll status while starting, syncing, or every 6s in background to keep GPU VRAM & port liveness fresh
+  useInterval(
+    () => {
+      void fetchStatus({ silent: true });
+      if (logsOpen || isStarting) {
+        void fetchLogs(activeEngine);
+      }
+    },
+    isStarting || isSyncing ? 1500 : 6000
   );
 
-  const activeTrack: WaveformTrack | null = useMemo(() => {
-    if (!activeRecord) return null;
-    return {
-      id: activeRecord.id,
-      title: `${activeRecord.character} · ${activeRecord.voiceName}`,
-      subtitle: `${activeRecord.emotion ? `${activeRecord.emotion} · ` : ""}${activeRecord.text}`,
-      streamUrl: activeRecord.audioUrl,
-      peaks: activeRecord.waveformPeaks,
-      durationSec: activeRecord.durationSec,
-      downloadName: `${safeName(activeRecord.character, "tts")}_${activeRecord.id}.wav`,
+  useEffect(() => {
+    if (logsOpen || isStarting) {
+      void fetchLogs(activeEngine);
+    }
+  }, [activeEngine, logsOpen, isStarting, fetchLogs]);
+
+  useEffect(() => {
+    if (logPreRef.current) {
+      logPreRef.current.scrollTop = logPreRef.current.scrollHeight;
+    }
+  }, [logLines]);
+
+  const winMinimized = winState?.mode === "min";
+  const blocked = globalOverlayOpen || layerOpen || logsOpen || editingOutDir || !isActiveWindow || winMinimized;
+  const shouldDockNative = inShell && isRunning && !poppedOut && !blocked;
+
+  // Dock & ResizeObserver synchronization for TtsHost.cs native WebView2
+  useEffect(() => {
+    if (!inShell) return;
+    const el = stageRef.current;
+
+    if (!shouldDockNative || !el || !curStatus) {
+      if (mountedDockRef.current) {
+        sendTtsHideOverlay();
+        mountedDockRef.current = false;
+        lastRectKeyRef.current = "";
+      }
+      return;
+    }
+
+    let rafId = 0;
+    let debounceTimer: number | null = null;
+    let disposed = false;
+
+    const syncBounds = (forceOpen: boolean) => {
+      if (disposed || !stageRef.current) return;
+      const b = measureElementBounds(stageRef.current);
+      if (b.width < 40 || b.height < 40) return;
+      const key = `${activeEngine}:${b.x},${b.y},${b.width},${b.height}`;
+      if (!forceOpen && key === lastRectKeyRef.current) return;
+      lastRectKeyRef.current = key;
+
+      if (forceOpen || !mountedDockRef.current) {
+        postDesktopShellMessage({
+          type: "open_tts_webview",
+          action: "open_tts_webview",
+          engine: activeEngine,
+          mode: "dock",
+          url: curStatus.webUiUrl,
+          bounds: b,
+        });
+        mountedDockRef.current = true;
+      } else {
+        postDesktopShellMessage({
+          type: "update_overlay_bounds",
+          action: "update_overlay_bounds",
+          target: "tts",
+          engine: activeEngine,
+          bounds: b,
+        });
+      }
     };
-  }, [activeRecord]);
 
-  const auditionRecord = (rec: TTSSynthesisRecord) => {
-    setActiveId(rec.id);
-    setPlayToken((t) => t + 1);
-  };
+    const scheduleSync = () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        syncBounds(false);
+      }, 32);
+    };
 
-  const handleCloneUpload = async () => {
-    if (!cloneFile) {
-      toast.warning("请先选择参考音频文件 (.wav / .mp3 / .ogg / .m4a)");
-      return;
-    }
-    setCloning(true);
-    try {
-      const fd = new FormData();
-      fd.append("name", cloneName.trim() || "自定义克隆音色");
-      fd.append("styleTag", cloneTag.trim() || "参考音频克隆");
-      fd.append("file", cloneFile);
-      const res = await api.post<{ voice: TTSVoiceProfile }>("/api/v1/creation/tts/clone", fd);
-      toast.success(`参考音色克隆入库成功：${res.voice?.name || cloneName.trim()}`);
-      setCloneName("");
-      setCloneFile(null);
-      await loadData({ silent: true });
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setCloning(false);
-    }
-  };
+    const initTimer = window.setTimeout(() => syncBounds(true), 40);
+    const ro = new ResizeObserver(() => scheduleSync());
+    ro.observe(el);
+    if (document.documentElement) ro.observe(document.documentElement);
 
-  const handleTts1Synth = async () => {
-    const payloadLines = lines1
-      .filter((l) => l.text.trim() !== "")
-      .map((l) => ({
-        character: l.character.trim() || "角色",
-        voiceId: l.voiceId || defaultVoiceId,
-        emotion: l.emotion.trim(),
-        speed: Number.isFinite(l.speed) && l.speed > 0 ? l.speed : 1.0,
-        text: l.text.trim(),
-      }));
-    if (!payloadLines.length) {
-      toast.warning("请至少填写一行非空台词");
-      return;
-    }
-    setSynthesizing(true);
-    try {
-      const res = await api.post<{ items?: TTSSynthesisRecord[]; chargedPoints?: number; billingMode?: string }>(
-        "/api/v1/creation/tts/synthesize",
-        {
-          voxCpmEndpoint: voxEndpoint.trim(),
-          lines: payloadLines,
-          byok,
-        }
-      );
-      refreshCredits();
-      const note = chargeNote(res);
-      toast.success(`多角色 .wav 语音合成完成（${payloadLines.length} 条）${note ? ` · ${note}` : ""}`);
-      const fresh = await loadData({ silent: true });
-      const firstNew = res.items?.[0] || fresh?.history?.[0];
-      if (firstNew) {
-        setActiveId(firstNew.id);
-        setPlayToken((t) => t + 1);
+    const onWinChange = () => scheduleSync();
+    window.addEventListener("resize", onWinChange);
+    window.addEventListener("scroll", onWinChange, true);
+
+    let lastTick = 0;
+    const trackLoop = (ts: number) => {
+      if (disposed) return;
+      if (ts - lastTick >= 60) {
+        lastTick = ts;
+        syncBounds(false);
       }
+      rafId = window.requestAnimationFrame(trackLoop);
+    };
+    rafId = window.requestAnimationFrame(trackLoop);
+
+    return () => {
+      disposed = true;
+      window.clearTimeout(initTimer);
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+      window.removeEventListener("resize", onWinChange);
+      window.removeEventListener("scroll", onWinChange, true);
+    };
+  }, [
+    inShell,
+    shouldDockNative,
+    activeEngine,
+    curStatus?.webUiUrl,
+    winState?.x,
+    winState?.y,
+    winState?.w,
+    winState?.h,
+    winState?.mode,
+  ]);
+
+  // Always hide native TTS overlay when leaving this page (keep-alive, never destroyed!)
+  useEffect(() => {
+    return () => {
+      sendTtsHideOverlay();
+    };
+  }, []);
+
+  const handleStart = async () => {
+    setBusyAction("start");
+    try {
+      const payload = activeEngine === "tts2" ? { devicePolicy: tts2Policy } : {};
+      const res = await api.post<{ ok?: boolean; reused?: boolean; message?: string }>(
+        `/api/v1/tts/${activeEngine}/start`,
+        payload,
+        { skipLicensePrompt: true }
+      );
+      toast.success(res?.message || "已触发本机真实模型启动");
+      if (!res?.reused) {
+        setLogsOpen(true);
+        void fetchLogs(activeEngine);
+      }
+      await fetchStatus({ silent: true });
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
-      setSynthesizing(false);
+      setBusyAction("");
     }
   };
 
-  const handleTts2Synth = async () => {
-    const rawSpeed = Number(tts2.speed || 1.0);
-    const speed = Number.isFinite(rawSpeed) && rawSpeed > 0 ? rawSpeed : 1.0;
-    const role = tts2.role.trim() || "旁白";
-    const voiceId = tts2.voiceId || defaultVoiceId;
-    const emotion = tts2.style || "激昂燃向";
-    const payloadLines = tts2.lines
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map((text) => ({ character: role, voiceId, emotion, speed, text }));
+  const handleStop = async () => {
+    setBusyAction("stop");
+    try {
+      if (mountedDockRef.current) {
+        sendTtsHideOverlay();
+        mountedDockRef.current = false;
+      }
+      await api.post(`/api/v1/tts/${activeEngine}/stop`, {}, { skipLicensePrompt: true });
+      toast.info(`已停止 ${activeEngine === "tts1" ? "Index-TTS2 (7860)" : "VoxCPM2 (8808)"} 服务`);
+      await fetchStatus({ silent: true });
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusyAction("");
+    }
+  };
 
-    if (!payloadLines.length) {
-      toast.warning("请输入至少一行旁白或角色台词");
+  const handleRestart = async () => {
+    setBusyAction("restart");
+    try {
+      if (mountedDockRef.current) {
+        sendTtsHideOverlay();
+        mountedDockRef.current = false;
+      }
+      const payload = activeEngine === "tts2" ? { devicePolicy: tts2Policy } : {};
+      const res = await api.post<{ message?: string }>(
+        `/api/v1/tts/${activeEngine}/restart`,
+        payload,
+        { skipLicensePrompt: true }
+      );
+      toast.success(res?.message || "正在重启真实模型服务…");
+      setLogsOpen(true);
+      await fetchStatus({ silent: true });
+      void fetchLogs(activeEngine);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusyAction("");
+    }
+  };
+
+  const handleSaveOutputDir = async () => {
+    const dir = outDirDraft.trim();
+    if (!dir) {
+      toast.warning("请输入有效的配音输出目录路径");
       return;
     }
-    setSynthesizing(true);
+    setSavingOutDir(true);
     try {
-      const res = await api.post<{ items?: TTSSynthesisRecord[]; chargedPoints?: number; billingMode?: string }>(
-        "/api/v1/creation/tts/synthesize",
-        {
-          voxCpmEndpoint: voxEndpoint.trim(),
-          lines: payloadLines,
-          byok,
-        }
+      const res = await api.post<{ outputDir?: string; message?: string }>(
+        "/api/v1/tts/tts1/output-dir",
+        { outputDir: dir },
+        { skipLicensePrompt: true }
       );
-      refreshCredits();
-      const note = chargeNote(res);
-      toast.success(`TTS配音2 已按 ${speed}x 语速合成 ${payloadLines.length} 条高表现力语音${note ? ` · ${note}` : ""}`);
-      const fresh = await loadData({ silent: true });
-      const firstNew = res.items?.[0] || fresh?.history?.[0];
-      if (firstNew) {
-        setActiveId(firstNew.id);
-        setPlayToken((t) => t + 1);
-      }
+      toast.success(res?.message || "输出目录已即时热切换（无需重启模型）");
+      setEditingOutDir(false);
+      await fetchStatus({ silent: true });
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
-      setSynthesizing(false);
+      setSavingOutDir(false);
     }
   };
 
-  const updateLine1 = (id: string, patch: Partial<DialogueLineDraft>) => {
-    setLines1((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  const handleOpenFolder = async (kind: "model" | "output") => {
+    try {
+      await api.post(`/api/v1/tts/${activeEngine}/open-folder`, { kind }, { skipLicensePrompt: true });
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
   };
 
-  const addLine1 = () => {
-    setLines1((prev) => [
-      ...prev,
-      {
-        id: `line-${Date.now()}`,
-        character: `角色${prev.length + 1}`,
-        voiceId: defaultVoiceId,
-        emotion: "自然陈述",
-        speed: 1.0,
-        text: "",
-      },
-    ]);
+  const handleLinkDir = async (explicitPath?: string) => {
+    const target = (explicitPath ?? linkDrafts[activeEngine] ?? "").trim();
+    if (!target) {
+      toast.warning("请先填写已有本机模型目录路径");
+      return;
+    }
+    setBusyAction("link");
+    try {
+      await api.post(`/api/v1/tts/${activeEngine}/link`, { path: target }, { skipLicensePrompt: true });
+      toast.success(`已挂载并完成 ${activeEngine.toUpperCase()} 文件级体检`);
+      await fetchStatus({ silent: true });
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusyAction("");
+    }
   };
 
-  const removeLine1 = (id: string) => {
-    setLines1((prev) => (prev.length <= 1 ? prev : prev.filter((l) => l.id !== id)));
+  const handlePickNativeLinkDir = async () => {
+    if (mountedDockRef.current) {
+      sendTtsHideOverlay();
+      mountedDockRef.current = false;
+    }
+    const picked = await pickNativeFolder(activeEngine);
+    if (picked.cancelled) return;
+    if (!picked.ok || !picked.path) {
+      if (picked.error) toast.error(picked.error);
+      return;
+    }
+    setLinkDrafts((prev) => ({ ...prev, [activeEngine]: picked.path || "" }));
+    await handleLinkDir(picked.path);
   };
+
+  const handleStartSync = async () => {
+    const src = (syncSourceDrafts[activeEngine] || "").trim();
+    if (!src) {
+      toast.warning("请填写局域网共享路径（如 \\\\192.168.x.x\\...）或离线硬盘模型包目录");
+      return;
+    }
+    setBusyAction("sync");
+    try {
+      await api.post(
+        `/api/v1/tts/${activeEngine}/sync-share`,
+        {
+          sourcePath: src,
+          targetDrive: syncDriveDrafts[activeEngine] || undefined,
+        },
+        { skipLicensePrompt: true }
+      );
+      toast.success("已启动增量同步任务到非系统数据盘，请等待进度完成");
+      await fetchStatus({ silent: true });
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusyAction("");
+    }
+  };
+
+  const handlePopoutWindow = () => {
+    if (!curStatus) return;
+    if (inShell && nativeConfirmed) {
+      setPoppedOut(true);
+      mountedDockRef.current = false;
+      postDesktopShellMessage({
+        type: "open_tts_webview",
+        action: "open_tts_webview",
+        engine: activeEngine,
+        mode: "window",
+        url: curStatus.webUiUrl,
+      });
+      return;
+    }
+    window.open(curStatus.webUiUrl, `_blank`, "noopener,noreferrer");
+  };
+
+  const handleReDock = () => {
+    if (!inShell || !curStatus) return;
+    setPoppedOut(false);
+    lastRectKeyRef.current = "";
+    window.setTimeout(() => {
+      if (stageRef.current) {
+        postDesktopShellMessage({
+          type: "open_tts_webview",
+          action: "open_tts_webview",
+          engine: activeEngine,
+          mode: "dock",
+          url: curStatus.webUiUrl,
+          bounds: measureElementBounds(stageRef.current),
+        });
+        mountedDockRef.current = true;
+      }
+    }, 30);
+  };
+
+  const handleReloadView = () => {
+    if (inShell && nativeConfirmed) {
+      postDesktopShellMessage({
+        type: "reload_tts_webview",
+        action: "reload_tts_webview",
+        engine: activeEngine,
+      });
+    } else {
+      setFrameNonce((n) => n + 1);
+    }
+  };
+
+  const driveOptions = useMemo(() => {
+    const list = snapshot?.dataDrives || [];
+    return [
+      { value: "", label: list[0] ? `自动选择最大数据盘 (${list[0].drive} 剩 ${list[0].freeGb} GB)` : "自动选择非系统数据盘" },
+      ...list.map((d) => ({
+        value: d.drive,
+        label: `${d.drive} 盘 · 可用 ${d.freeGb} GB / 共 ${d.totalGb} GB`,
+      })),
+    ];
+  }, [snapshot?.dataDrives]);
+
+  if (loading && !snapshot) {
+    return (
+      <div className={s.wrap}>
+        <LoadingBlock rows={6} label="正在执行本机 Index-TTS2 (7860) / VoxCPM2 (8808) 环境体检与显卡显存探测…" />
+      </div>
+    );
+  }
+
+  if (loadError && !snapshot) {
+    return (
+      <div className={s.wrap}>
+        <Alert
+          tone="danger"
+          title="无法连接本地 TTS 运行时管理接口 (/api/v1/tts/status)"
+          actions={
+            <Button size="sm" variant="primary" icon={<RefreshCw size={13} />} onClick={() => void fetchStatus()}>
+              重新探测
+            </Button>
+          }
+        >
+          {errMsg(loadError)}
+        </Alert>
+      </div>
+    );
+  }
+
+  const st1 = snapshot?.tts1;
+  const st2 = snapshot?.tts2;
+  const curBadge = stateLabel(curStatus);
+  const preflight = curStatus?.preflight;
+  const syncJob = curStatus?.sync;
+  const gpu = snapshot?.gpu;
+  const drives = snapshot?.dataDrives || [];
 
   return (
-    <Page className={s.cq}>
-      {cloneFileInput}
-      <PageHeader
-        icon={<tool.Icon />}
-        title={tool.name}
-        description="支持 TTS 配音 1（零样本音色克隆与多角色对话）与 TTS 配音 2（高表现力情感韵律与批量旁白）"
-        badge={<Badge tone="accent">TTS 1 &amp; 2 双引擎</Badge>}
-        actions={
-          <Button icon={<RefreshCw />} onClick={() => loadData()}>
-            刷新音色与记录
-          </Button>
-        }
-      />
-
-      {loading && voices.length === 0 ? (
-        <Panel>
-          <LoadingBlock rows={5} />
-        </Panel>
-      ) : error && voices.length === 0 ? (
-        <ErrorState error={error} onRetry={() => loadData()} />
-      ) : (
-        <div className="hh-col hh-gap-4">
-          <Tabs
-            value={activeTab}
-            onChange={setActiveTab}
-            items={[
-              { value: "tts1", label: "TTS 配音 1 · 零样本克隆与多角色对话", icon: <Mic size={14} /> },
-              { value: "tts2", label: "TTS 配音 2 · 情感韵律预设与批量旁白", icon: <Sparkles size={14} /> },
-            ]}
-          />
-
-          {activeTab === "tts1" ? (
-            <div className="hh-col hh-gap-4">
-              <Panel
-                title="参考音频零样本克隆"
-                icon={<Upload />}
-                subtitle={`当前音色库共 ${voices.length} 款`}
-              >
-                <div className="hh-row-wrap">
-                  <Input
-                    size="sm"
-                    value={cloneName}
-                    onChange={(e) => setCloneName(e.target.value)}
-                    placeholder="新音色名称（如 反派少主）"
-                    style={{ width: 170 }}
-                  />
-                  <Input
-                    size="sm"
-                    value={cloneTag}
-                    onChange={(e) => setCloneTag(e.target.value)}
-                    placeholder="风格标签"
-                    style={{ width: 150 }}
-                  />
-                  <Button size="sm" icon={<FileAudio />} onClick={pickCloneFile}>
-                    {cloneFile ? cloneFile.name : "选择参考音频 (.wav/.mp3)"}
-                  </Button>
-                  <Button size="sm" variant="soft" icon={<Upload />} loading={cloning} onClick={handleCloneUpload}>
-                    上传并克隆
-                  </Button>
-                </div>
-              </Panel>
-
-              <Panel
-                title="多角色对话批量合成"
-                icon={<Mic />}
-                subtitle={`共 ${lines1.length} 条台词`}
-                actions={
-                  <Button size="sm" icon={<Plus />} onClick={addLine1}>
-                    新增角色台词
-                  </Button>
-                }
-                footer={
-                  <RunBar hint={<CreditHint scene={tool.creditScene || "tts_synth"} />}>
-                    <Button variant="primary" icon={<Mic />} loading={synthesizing} onClick={handleTts1Synth}>
-                      批量合成多角色配音 (.wav)
-                    </Button>
-                  </RunBar>
-                }
-              >
-                <div className={s.formCol}>
-                  {lines1.map((ln) => (
-                    <div key={ln.id} className={s.ttsLineRow}>
-                      <Input
-                        size="sm"
-                        value={ln.character}
-                        onChange={(e) => updateLine1(ln.id, { character: e.target.value })}
-                        placeholder="角色名"
-                      />
-                      <Select
-                        size="sm"
-                        value={ln.voiceId || defaultVoiceId}
-                        onChange={(e) => updateLine1(ln.id, { voiceId: e.target.value })}
-                        options={voiceOptions}
-                      />
-                      <Input
-                        size="sm"
-                        value={ln.emotion}
-                        onChange={(e) => updateLine1(ln.id, { emotion: e.target.value })}
-                        placeholder="情绪描述"
-                      />
-                      <Input
-                        size="sm"
-                        type="number"
-                        step="0.05"
-                        min="0.6"
-                        max="1.8"
-                        value={ln.speed}
-                        onChange={(e) => updateLine1(ln.id, { speed: Number(e.target.value || 1) })}
-                        title="语速倍率"
-                      />
-                      <Input
-                        size="sm"
-                        className={s.ttsLineText}
-                        value={ln.text}
-                        onChange={(e) => updateLine1(ln.id, { text: e.target.value })}
-                        placeholder="输入角色台词正文…"
-                      />
-                      <IconButton
-                        label="删除该行"
-                        size="sm"
-                        disabled={lines1.length <= 1}
-                        onClick={() => removeLine1(ln.id)}
-                      >
-                        <Trash2 />
-                      </IconButton>
-                    </div>
-                  ))}
-
-                  <Advanced title="高级选项：本机 VoxCPM 地址与凭据">
-                    <Field label="本机 VoxCPM 服务地址（可选）" hint="留空时自动使用内置高保真谐波语音合成器">
-                      <Input
-                        value={voxEndpoint}
-                        onChange={(e) => setVoxEndpoint(e.target.value)}
-                        placeholder="例如：http://127.0.0.1:7860"
-                      />
-                    </Field>
-                    <Checkbox label="本机自备凭据（BYOK 零扣分）" checked={byok} onChange={setByok} />
-                  </Advanced>
-                </div>
-              </Panel>
-            </div>
-          ) : (
-            <Panel
-              title="TTS 配音 2 · 情感韵律与批量旁白引擎"
-              icon={<Sparkles />}
-              subtitle="按情绪预设与语速倍率快速批量产出解说/旁白 .wav"
-              footer={
-                <RunBar hint={<CreditHint scene={tool.creditScene || "tts_synth"} />}>
-                  <Button variant="primary" icon={<Sparkles />} loading={synthesizing} onClick={handleTts2Synth}>
-                    用 TTS配音2 合成高表现力语音
-                  </Button>
-                </RunBar>
-              }
+    <div className={s.wrap}>
+      {/* Top warm-amber dual engine switcher & live telemetry bar */}
+      <div className={s.headerCard}>
+        <div className={s.topRow}>
+          <div className={s.engineTabs} role="tablist" aria-label="本地真实 TTS 引擎切换">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeEngine === "tts1"}
+              className={`${s.engineTab} ${activeEngine === "tts1" ? s.engineTabActive : ""}`}
+              onClick={() => setActiveEngine("tts1")}
             >
-              <div className={s.formCol}>
-                <div className={s.formRow}>
-                  <Field label="旁白 / 角色名">
-                    <Input
-                      value={tts2.role}
-                      onChange={(e) => setTts2((p) => ({ ...p, role: e.target.value }))}
-                      placeholder="例如：热血解说旁白"
-                    />
-                  </Field>
-                  <Field label="高表现力音色">
-                    <Select
-                      value={tts2.voiceId || defaultVoiceId}
-                      onChange={(e) => setTts2((p) => ({ ...p, voiceId: e.target.value }))}
-                      options={voiceOptions}
-                    />
-                  </Field>
-                  <Field label="情绪预设">
-                    <Select
-                      value={tts2.style}
-                      onChange={(e) => setTts2((p) => ({ ...p, style: e.target.value }))}
-                      options={TTS2_EMOTIONS}
-                    />
-                  </Field>
-                  <Field label="语速倍率">
-                    <Select
-                      value={tts2.speed}
-                      onChange={(e) => setTts2((p) => ({ ...p, speed: e.target.value }))}
-                      options={TTS2_SPEEDS}
-                    />
-                  </Field>
-                </div>
+              <span className={`${s.statusDot} ${stateLabel(st1).dot}`} />
+              <Mic size={14} />
+              <span>TTS 配音 1 · Index-TTS2 (7860)</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeEngine === "tts2"}
+              className={`${s.engineTab} ${activeEngine === "tts2" ? s.engineTabActive : ""}`}
+              onClick={() => setActiveEngine("tts2")}
+            >
+              <span className={`${s.statusDot} ${stateLabel(st2).dot}`} />
+              <Sparkles size={14} />
+              <span>TTS 配音 2 · VoxCPM2 (8808)</span>
+            </button>
+          </div>
 
-                <Field label="多段旁白台词" required hint="每行自动拆分为独立 .wav 配音条">
-                  <Textarea
-                    rows={5}
-                    value={tts2.lines}
-                    onChange={(e) => setTts2((p) => ({ ...p, lines: e.target.value }))}
-                    placeholder="每行输入一条旁白或台词…"
-                  />
-                </Field>
-
-                <Advanced title="高级选项：本机 VoxCPM 地址与凭据">
-                  <Field label="本机 VoxCPM 服务地址（可选）">
-                    <Input
-                      value={voxEndpoint}
-                      onChange={(e) => setVoxEndpoint(e.target.value)}
-                      placeholder="留空使用内置高保真合成"
-                    />
-                  </Field>
-                  <Checkbox label="本机自备凭据（BYOK 零扣分）" checked={byok} onChange={setByok} />
-                </Advanced>
-              </div>
-            </Panel>
-          )}
-
-          <Panel title="Canvas 实时音频波形可视化试听器" icon={<AudioLines />}>
-            <WaveformPlayer
-              track={activeTrack}
-              playToken={playToken}
-              height={72}
-              emptyLabel="合成或选择下方任意配音条目即可在 Canvas 波形中实时试听"
-            />
-          </Panel>
-
-          <Panel
-            title="已合成配音条目"
-            subtitle={`共 ${history.length} 条 · 点击「波形试听」同步驱动上方波形包络`}
-            flush
-          >
-            {history.length === 0 ? (
-              <EmptyState
-                cat
-                compact
-                title="还没有已合成的配音"
-                description="点击上方「批量合成」即可生成真实可播放的 .wav 语音"
-              />
-            ) : (
-              <Table<TTSSynthesisRecord>
-                flush
-                compact
-                data={history}
-                rowKey={(it) => it.id}
-                selectedKey={activeRecord?.id}
-                onRowClick={(it) => auditionRecord(it)}
-                columns={[
-                  {
-                    key: "character",
-                    title: "角色",
-                    width: 110,
-                    render: (it) => <span className="hh-strong">{it.character}</span>,
-                  },
-                  {
-                    key: "voiceName",
-                    title: "选用音色",
-                    width: 150,
-                    render: (it) => (
-                      <div className="hh-col" style={{ gap: 2 }}>
-                        <span>{it.voiceName}</span>
-                        {it.emotion && <span className="hh-xs hh-subtle">{it.emotion}</span>}
-                      </div>
-                    ),
-                  },
-                  {
-                    key: "durationSec",
-                    title: "时长",
-                    width: 80,
-                    numeric: true,
-                    sortValue: (it) => it.durationSec,
-                    render: (it) => <span className={s.code}>{it.durationSec}s</span>,
-                  },
-                  {
-                    key: "text",
-                    title: "台词正文",
-                    className: s.textCell,
-                  },
-                  {
-                    key: "actions",
-                    title: "操作",
-                    width: 170,
-                    render: (it) => (
-                      <div
-                        className="hh-row"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Button
-                          size="sm"
-                          variant={activeRecord?.id === it.id ? "primary" : "soft"}
-                          icon={<Play />}
-                          onClick={() => auditionRecord(it)}
-                        >
-                          试听
-                        </Button>
-                        <a
-                          href={authMediaUrl(it.audioUrl)}
-                          download={`${safeName(it.character, "tts")}_${it.id}.wav`}
-                          className="hh-btn hh-btn--sm"
-                        >
-                          <Download size={13} />
-                          <span>.wav</span>
-                        </a>
-                      </div>
-                    ),
-                  },
-                ]}
-              />
+          <div className={s.telemetryCluster}>
+            <Badge tone={curBadge.tone} dot>
+              {curBadge.text}
+            </Badge>
+            {curStatus?.activeDevice && isRunning && (
+              <Badge tone={curStatus.activeDevice === "cpu" ? "info" : "accent"}>
+                设备: {curStatus.activeDevice.toUpperCase()}
+              </Badge>
             )}
-          </Panel>
+            {gpu && (
+              <span className={s.vramPill} title={gpu.reason || ""}>
+                <Cpu size={13} />
+                {gpu.available
+                  ? `${gpu.name?.replace(/^NVIDIA GeForce\s+/i, "") || "GPU"} · ${gpu.usedGb}/${gpu.totalGb} GB`
+                  : "纯 CPU 环境"}
+              </span>
+            )}
+          </div>
+
+          <div className={s.actionsRow}>
+            {!isRunning ? (
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Play size={13} />}
+                loading={busyAction === "start" || isStarting}
+                disabled={!preflight?.complete}
+                onClick={() => void handleStart()}
+              >
+                {isStarting ? "模型加载中…" : "一键启动"}
+              </Button>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  variant="danger-ghost"
+                  icon={<Square size={12} />}
+                  loading={busyAction === "stop"}
+                  onClick={() => void handleStop()}
+                >
+                  停止
+                </Button>
+                <Button
+                  size="sm"
+                  icon={<RotateCcw size={13} />}
+                  loading={busyAction === "restart"}
+                  onClick={() => void handleRestart()}
+                >
+                  重启
+                </Button>
+              </>
+            )}
+
+            {isRunning && (
+              <>
+                <Button size="sm" icon={<RefreshCw size={13} />} onClick={handleReloadView}>
+                  刷新界面
+                </Button>
+                {inShell && poppedOut ? (
+                  <Button size="sm" variant="soft" icon={<Layers size={13} />} onClick={handleReDock}>
+                    停靠回工作台
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="soft" icon={<Maximize2 size={13} />} onClick={handlePopoutWindow}>
+                    独立大窗
+                  </Button>
+                )}
+              </>
+            )}
+
+            <Button
+              size="sm"
+              variant={logsOpen ? "soft" : "ghost"}
+              icon={<Terminal size={13} />}
+              onClick={() => setLogsOpen((v) => !v)}
+            >
+              {logsOpen ? "收起日志" : "启动日志"}
+            </Button>
+
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<RefreshCw size={13} />}
+              onClick={() => void fetchStatus({ silent: true })}
+              title="刷新体检与运行状态"
+            >
+              刷新
+            </Button>
+          </div>
+        </div>
+
+        {/* Engine-specific control strip */}
+        {activeEngine === "tts1" ? (
+          <div className={s.subRow}>
+            <div className={s.subLeft}>
+              <span className={s.pathLabel}>配音输出目录（改目录免重启）：</span>
+              {editingOutDir ? (
+                <div className={s.inlineEditRow}>
+                  <Input
+                    size="sm"
+                    mono
+                    value={outDirDraft}
+                    onChange={(e) => setOutDirDraft(e.target.value)}
+                    placeholder="例如：D:\花花TTS配音\我的配音"
+                  />
+                  <Button size="sm" variant="primary" loading={savingOutDir} onClick={() => void handleSaveOutputDir()}>
+                    热切换应用
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEditingOutDir(false)}>
+                    取消
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <span className={s.pathCode} title={curStatus?.outputDir || ""}>
+                    {curStatus?.outputDir || "待设置输出目录"}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setOutDirDraft(curStatus?.outputDir || "");
+                      setEditingOutDir(true);
+                    }}
+                  >
+                    切换目录
+                  </Button>
+                </>
+              )}
+              {curStatus?.patchAvailable && (
+                <Badge tone="success" title={curStatus.patchPath}>
+                  官方热切补丁就绪
+                </Badge>
+              )}
+            </div>
+            <div className={s.subRight}>
+              <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} onClick={() => void handleOpenFolder("output")}>
+                打开输出目录
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<FolderOpen size={13} />}
+                disabled={!curStatus?.activePath}
+                onClick={() => void handleOpenFolder("model")}
+              >
+                打开模型目录
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className={s.subRow}>
+            <div className={s.subLeft}>
+              <span className={s.pathLabel}>显存协同策略：</span>
+              <div className={s.policySelect}>
+                <Select
+                  size="sm"
+                  value={tts2Policy}
+                  onChange={(e) => setTts2Policy(e.target.value as DevicePolicy)}
+                  options={TTS2_POLICY_OPTIONS}
+                />
+              </div>
+              {preflight?.integrityVerified ? (
+                <Badge tone="success">
+                  <ShieldCheck size={12} /> distlib SHA-256 校验通过
+                </Badge>
+              ) : preflight?.integrityError ? (
+                <Badge tone="danger">安全校验异常</Badge>
+              ) : null}
+            </div>
+            <div className={s.subRight}>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<FolderOpen size={13} />}
+                disabled={!curStatus?.activePath}
+                onClick={() => void handleOpenFolder("model")}
+              >
+                打开 VoxCPM 目录
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Collapsible live stdout/stderr log drawer */}
+      {logsOpen && (
+        <div className={s.logDrawer}>
+          <div className={s.logHead}>
+            <div className="hh-row hh-gap-2">
+              <Terminal size={13} />
+              <strong>{activeEngine === "tts1" ? "Index-TTS2 (7860)" : "VoxCPM2 (8808)"} 实时运行日志</strong>
+              {logFilePath && <code style={{ opacity: 0.72, fontSize: 11 }}>{logFilePath}</code>}
+            </div>
+            <div className="hh-row hh-gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Copy size={12} />}
+                onClick={async () => {
+                  await copyText(logLines.join("\n"));
+                  toast.success("已复制运行日志");
+                }}
+              >
+                复制
+              </Button>
+              <Button size="sm" variant="ghost" icon={<RefreshCw size={12} />} onClick={() => void fetchLogs(activeEngine)}>
+                刷新
+              </Button>
+            </div>
+          </div>
+          <pre ref={logPreRef} className={s.logPre}>
+            {logLines.length > 0
+              ? logLines.join("\n")
+              : "暂无本窗口捕获日志（若为复用的外部已启动模型服务，可直接正常使用原生界面）。"}
+          </pre>
         </div>
       )}
-    </Page>
+
+      {/* Main Stage: Running WebUI | Ready-to-Start | 4-Item Preflight Onboarding */}
+      <div ref={stageRef} className={s.stage}>
+        {isRunning && curStatus ? (
+          inShell && nativeConfirmed ? (
+            poppedOut ? (
+              <div className={s.nativeHintStage}>
+                <ExternalLink size={28} style={{ color: "var(--tts-amber)" }} />
+                <strong>{curStatus.displayName} 已在原生独立大窗中运行</strong>
+                <span className="hh-xs hh-muted">
+                  原生双 WebView2 保活容器已挂载 FFmpeg 24kHz 单声道参考音自动转码桥，切窗不丢台词与参考音。
+                </span>
+                <div className="hh-row hh-gap-2">
+                  <Button variant="primary" icon={<Layers size={14} />} onClick={handleReDock}>
+                    停靠回当前工作台
+                  </Button>
+                  <Button icon={<Maximize2 size={14} />} onClick={handlePopoutWindow}>
+                    置顶独立大窗
+                  </Button>
+                </div>
+              </div>
+            ) : blocked ? (
+              <div className={s.nativeHintStage}>
+                <Layers size={26} style={{ color: "var(--tts-amber)" }} />
+                <strong>原生配音视口已暂时让位给前景弹层 / 日志抽屉</strong>
+                <span className="hh-xs hh-muted">收起弹层或日志后将瞬间恢复，页面内已填台词与上传参考音频全程保活。</span>
+              </div>
+            ) : (
+              <div className={s.nativeHintStage}>
+                <CheckCircle2 size={22} style={{ color: "#16a34a" }} />
+                <span>原生 WebView2 配音引擎（{curStatus.webUiUrl}）已无缝停靠，支持原生参考音频自动转码上传…</span>
+              </div>
+            )
+          ) : (
+            <div className={s.iframeWrap}>
+              <Button
+                size="sm"
+                variant="soft"
+                icon={<ExternalLink size={13} />}
+                className={s.floatingOpenBtn}
+                onClick={() => window.open(curStatus.webUiUrl, "_blank", "noopener,noreferrer")}
+              >
+                新标签打开原生界面
+              </Button>
+              <iframe
+                key={`${activeEngine}-${curStatus.webUiUrl}-${frameNonce}`}
+                src={curStatus.webUiUrl}
+                title={curStatus.displayName}
+                className={s.gradioFrame}
+                allow="microphone; autoplay; clipboard-read; clipboard-write"
+              />
+            </div>
+          )
+        ) : preflight?.complete ? (
+          /* State 2: Complete real local environment detected, waiting to start */
+          <div className={s.centerScroll}>
+            <div className={s.launchHero}>
+              <div className={s.heroTop}>
+                <div>
+                  <h2 className={s.heroTitle}>
+                    {activeEngine === "tts1" ? <Mic size={20} style={{ color: "var(--tts-amber)" }} /> : <Sparkles size={20} style={{ color: "var(--tts-amber)" }} />}
+                    {activeEngine === "tts1" ? "Index-TTS2 本地真模型已就绪" : "VoxCPM2 情感克隆真模型已就绪"}
+                  </h2>
+                  <p className={s.heroDesc}>
+                    已通过全部文件级完整性体检（本地纯离线推理，<strong>无云端扣费、无正弦波假配音</strong>）。点击下方按钮即可一键拉起原生 Gradio 配音界面。
+                  </p>
+                </div>
+                <Button
+                  className={s.bigLaunchBtn}
+                  icon={<Play size={16} />}
+                  loading={busyAction === "start" || isStarting}
+                  onClick={() => void handleStart()}
+                >
+                  {isStarting ? "大模型加载中，请稍候…" : "一键启动真模型服务"}
+                </Button>
+              </div>
+
+              {curStatus?.lastError && (
+                <Alert tone="danger" title="上次启动遇到异常">
+                  {curStatus.lastError}
+                </Alert>
+              )}
+
+              {isStarting && (
+                <div className="hh-col hh-gap-2">
+                  <div className="hh-between hh-xs">
+                    <span className="hh-strong">正在后台加载 PyTorch 权重并拉起 http://127.0.0.1:{curStatus?.port} …</span>
+                    <span className="hh-subtle">首次冷启动通常需要 20~90 秒，就绪后自动切入原生界面</span>
+                  </div>
+                  <Progress indeterminate />
+                </div>
+              )}
+
+              <div className={s.metaGrid}>
+                <div className={s.metaBox}>
+                  <span className={s.metaKey}>已命中本机模型环境目录</span>
+                  <span className={s.metaVal}>{preflight.rootDir}</span>
+                </div>
+                <div className={s.metaBox}>
+                  <span className={s.metaKey}>模型环境实测占用</span>
+                  <span className={s.metaVal}>{preflight.totalSizeGb.toFixed(2)} GB · 校验全部通过</span>
+                </div>
+                <div className={s.metaBox}>
+                  <span className={s.metaKey}>Python 虚拟环境</span>
+                  <span className={s.metaVal}>{preflight.pythonPath || "已就绪"}</span>
+                </div>
+                <div className={s.metaBox}>
+                  <span className={s.metaKey}>本地服务端口 / 显存策略</span>
+                  <span className={s.metaVal}>
+                    127.0.0.1:{curStatus?.port} ·{" "}
+                    {activeEngine === "tts2"
+                      ? TTS2_POLICY_OPTIONS.find((o) => o.value === tts2Policy)?.label || tts2Policy
+                      : gpu?.available
+                      ? `GPU FP16 (${gpu.name})`
+                      : "CPU 推理"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* State 3: New workstation / incomplete environment -> 4-item visual preflight wizard */
+          <div className={s.centerScroll}>
+            <Alert
+              tone="warning"
+              icon={<AlertTriangle size={16} />}
+              title={`${activeEngine === "tts1" ? "Index-TTS2 (7860)" : "VoxCPM2 (8808)"} 尚未就绪 — 请完成以下 4 项本机环境体检`}
+            >
+              {preflight?.summary || "本机未检测到完整模型包。支持免重装挂载已有模型目录，或一键从局域网共享/离线包同步到非系统数据盘。"}
+            </Alert>
+
+            <div className={s.wizardGrid}>
+              {/* Check 1: Non-system disk space */}
+              <div className={`${s.checkCard} ${curStatus?.diskSpaceOk ? s.checkCardOk : s.checkCardWarn}`}>
+                <div className={s.checkHead}>
+                  <span className={s.checkTitle}>
+                    <HardDrive size={15} /> 1. 非系统盘空间体检
+                  </span>
+                  <Badge tone={curStatus?.diskSpaceOk ? "success" : "warning"}>
+                    {curStatus?.diskSpaceOk ? "空间充足" : `需 >= ${curStatus?.requiredDiskGb || 25} GB`}
+                  </Badge>
+                </div>
+                <div className={s.checkList}>
+                  {drives.length === 0 ? (
+                    <div className={s.checkRow}>
+                      <XCircle size={14} style={{ color: "#ef4444", flexShrink: 0 }} />
+                      <span>未检测到除系统盘外的 D/E/F 固定数据盘（严禁将 15GB+ 大模型塞进 C 盘）</span>
+                    </div>
+                  ) : (
+                    drives.map((d) => (
+                      <div key={d.drive} className={s.checkRow}>
+                        <CheckCircle2
+                          size={14}
+                          style={{ color: d.freeGb >= (curStatus?.requiredDiskGb || 20) ? "#16a34a" : "#d97706", flexShrink: 0 }}
+                        />
+                        <span>
+                          <strong>{d.drive}</strong> 可用 <strong>{d.freeGb} GB</strong> / 共 {d.totalGb} GB
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* Check 2: GPU VRAM */}
+              <div className={`${s.checkCard} ${gpu?.available ? s.checkCardOk : s.checkCardWarn}`}>
+                <div className={s.checkHead}>
+                  <span className={s.checkTitle}>
+                    <Cpu size={15} /> 2. GPU 显卡与显存体检
+                  </span>
+                  <Badge tone={gpu?.available ? "success" : "info"}>
+                    {gpu?.available ? `${gpu.totalGb} GB VRAM` : "CPU 兼容"}
+                  </Badge>
+                </div>
+                <div className={s.checkList}>
+                  <div className={s.checkRow}>
+                    <CheckCircle2 size={14} style={{ color: gpu?.available ? "#16a34a" : "#2563eb", flexShrink: 0 }} />
+                    <span>{gpu?.available ? `${gpu.name}（空闲 ${gpu.freeGb} GB / 总 ${gpu.totalGb} GB）` : "未检测到 NVIDIA 显卡，将自动回退 CPU 模式"}</span>
+                  </div>
+                  {gpu?.reason && <div className="hh-xs hh-subtle">{gpu.reason}</div>}
+                </div>
+              </div>
+
+              {/* Check 3: Python Runtime & Integrity */}
+              <div
+                className={`${s.checkCard} ${
+                  preflight?.pythonPath && preflight?.integrityVerified ? s.checkCardOk : s.checkCardWarn
+                }`}
+              >
+                <div className={s.checkHead}>
+                  <span className={s.checkTitle}>
+                    <ShieldCheck size={15} /> 3. Python 运行时与安全校验
+                  </span>
+                  <Badge tone={preflight?.pythonPath && preflight?.integrityVerified ? "success" : "warning"}>
+                    {preflight?.pythonPath && preflight?.integrityVerified ? "已通过" : "待补齐"}
+                  </Badge>
+                </div>
+                <div className={s.checkList}>
+                  <div className={s.checkRow}>
+                    {preflight?.pythonPath ? (
+                      <CheckCircle2 size={14} style={{ color: "#16a34a", flexShrink: 0 }} />
+                    ) : (
+                      <XCircle size={14} style={{ color: "#ef4444", flexShrink: 0 }} />
+                    )}
+                    <span>{preflight?.pythonPath || "未检测到独立便携 Python / venv 虚拟环境"}</span>
+                  </div>
+                  {activeEngine === "tts2" && (
+                    <div className={s.checkRow}>
+                      {preflight?.integrityVerified ? (
+                        <CheckCircle2 size={14} style={{ color: "#16a34a", flexShrink: 0 }} />
+                      ) : (
+                        <XCircle size={14} style={{ color: "#ef4444", flexShrink: 0 }} />
+                      )}
+                      <span>
+                        {preflight?.integrityError || "按当前目录绑定校验 distlib 0.4.0 官方 SHA-256（绝不被其他盘历史故障锁死）"}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Check 4: File-level model weights */}
+              <div className={`${s.checkCard} ${preflight?.complete ? s.checkCardOk : s.checkCardWarn}`}>
+                <div className={s.checkHead}>
+                  <span className={s.checkTitle}>
+                    <Sparkles size={15} /> 4. 核心模型权重明细
+                  </span>
+                  <Badge tone={preflight?.missingItems?.length ? "danger" : "success"}>
+                    {preflight?.missingItems?.length ? `缺 ${preflight.missingItems.length} 项` : "全部齐全"}
+                  </Badge>
+                </div>
+                <div className={s.checkList}>
+                  {(preflight?.items || []).map((item) => (
+                    <div key={item.key} className={s.checkRow}>
+                      {item.ok ? (
+                        <CheckCircle2 size={14} style={{ color: "#16a34a", flexShrink: 0, marginTop: 1 }} />
+                      ) : (
+                        <XCircle size={14} style={{ color: "#ef4444", flexShrink: 0, marginTop: 1 }} />
+                      )}
+                      <span>{item.label}</span>
+                    </div>
+                  ))}
+                  {(!preflight?.items || preflight.items.length === 0) && (
+                    <div className={s.checkRow}>
+                      <XCircle size={14} style={{ color: "#ef4444", flexShrink: 0 }} />
+                      <span>尚未发现模型权重目录，请在下方挂载已有目录或一键同步离线包</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Action cards: Link existing directory | Sync from LAN share or offline drive */}
+            <div className={s.actionPanels}>
+              <div className={s.actionBox}>
+                <h3 className={s.actionTitle}>
+                  <Link2 size={15} /> 方式一：挂载本机已有模型目录（免重复复制）
+                </h3>
+                <p className="hh-xs hh-muted" style={{ margin: 0 }}>
+                  如果电脑数据盘已有 {activeEngine === "tts1" ? "Index-TTS2（如 D:\\HuahuaToolboxCache\\<用户>\\tts）" : "VoxCPM2（如 D:\\HuahuaToolboxCache\\<用户>\\tts2-runtime）"}，直接选择即可秒接入并复核完整性。
+                </p>
+                <div className="hh-row hh-gap-2">
+                  <Input
+                    size="sm"
+                    mono
+                    className="hh-grow"
+                    value={linkDrafts[activeEngine]}
+                    onChange={(e) => setLinkDrafts((prev) => ({ ...prev, [activeEngine]: e.target.value }))}
+                    placeholder={
+                      activeEngine === "tts1"
+                        ? "例如：D:\\HuahuaToolboxCache\\你的用户名\\tts"
+                        : "例如：D:\\HuahuaToolboxCache\\你的用户名\\tts2-runtime"
+                    }
+                  />
+                  {inShell && (
+                    <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void handlePickNativeLinkDir()}>
+                      选目录
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Link2 size={13} />}
+                    loading={busyAction === "link"}
+                    onClick={() => void handleLinkDir()}
+                  >
+                    验证并挂载
+                  </Button>
+                </div>
+              </div>
+
+              <div className={s.actionBox}>
+                <h3 className={s.actionTitle}>
+                  <FolderSync size={15} /> 方式二：从局域网共享 / 离线硬盘一键同步到数据盘
+                </h3>
+                <p className="hh-xs hh-muted" style={{ margin: 0 }}>
+                  自动增量复制模型与独立 Python 环境到非系统数据盘（绝不写入 C 盘），同步完毕自动校验并挂载。
+                </p>
+                <Input
+                  size="sm"
+                  mono
+                  value={syncSourceDrafts[activeEngine]}
+                  onChange={(e) => setSyncSourceDrafts((prev) => ({ ...prev, [activeEngine]: e.target.value }))}
+                  placeholder="粘贴局域网共享路径（如 \\192.168.x.x\...）或移动硬盘模型目录"
+                />
+                <div className="hh-row hh-gap-2">
+                  <div className="hh-grow">
+                    <Select
+                      size="sm"
+                      value={syncDriveDrafts[activeEngine]}
+                      onChange={(e) => setSyncDriveDrafts((prev) => ({ ...prev, [activeEngine]: e.target.value }))}
+                      options={driveOptions}
+                    />
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<FolderSync size={13} />}
+                    loading={busyAction === "sync" || syncJob?.status === "running"}
+                    onClick={() => void handleStartSync()}
+                  >
+                    开始同步
+                  </Button>
+                </div>
+                {syncJob && syncJob.status !== "idle" && (
+                  <div className="hh-col hh-gap-1">
+                    <div className="hh-between hh-xs">
+                      <span>{syncJob.message}</span>
+                      <span>{Math.round(syncJob.percent || 0)}%</span>
+                    </div>
+                    <Progress
+                      value={syncJob.percent || 0}
+                      tone={syncJob.status === "completed" ? "success" : syncJob.status === "failed" ? "danger" : undefined}
+                    />
+                    {syncJob.errorMessage && <span className="hh-xs hh-danger">{syncJob.errorMessage}</span>}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <details className={s.guideDetails}>
+              <summary>新电脑 3 分钟零配置安装指引（点击展开）</summary>
+              <ol style={{ margin: "8px 0 0", paddingLeft: 20 }}>
+                <li>
+                  准备至少 25 GB（Index-TTS2）或 20 GB（VoxCPM2）空闲空间的非系统盘（D / E / F 盘），无需自行安装 Python 或 CUDA 工具包。
+                </li>
+                <li>
+                  将团队离线整合包解压到 <code>D:\HuahuaToolboxCache\&lt;你的用户名&gt;\tts</code>（Index-TTS2）或{" "}
+                  <code>D:\HuahuaToolboxCache\&lt;你的用户名&gt;\tts2-runtime</code>（VoxCPM2），或直接使用上方「方式二」一键同步。
+                </li>
+                <li>
+                  点击右上角「刷新」，4 项体检全部变绿后即可点击「一键启动真模型服务」，打开原生 Gradio 配音界面（参考音上传自动经 FFmpeg 转为 24kHz 单声道 WAV）。
+                </li>
+              </ol>
+            </details>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

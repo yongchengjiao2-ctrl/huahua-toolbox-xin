@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, FileText, History, Replace, RotateCcw, Search, Zap } from "lucide-react";
+import { AlertTriangle, FileText, History, RefreshCw, Replace, RotateCcw, Search, Zap } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api } from "@/core/api";
 import {
@@ -38,13 +38,14 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
   const addRecentPath = useEditStore((st) => st.addRecentPath);
   const task = useEditTask();
 
-  const [sourceFolders, setSourceFolders] = useState("media");
+  const [sourceFolderList, setSourceFolderList] = useState<string[]>(["media"]);
   const [namingMode, setNamingMode] = useState<"drama_episode" | "prefix_number">("drama_episode");
   const [dramaOrPrefix, setDramaOrPrefix] = useState("风雪长歌");
   const [startNumber, setStartNumber] = useState("1");
   const [padding, setPadding] = useState("2");
   const [renameInPlace, setRenameInPlace] = useState(false);
   const [outputFolder, setOutputFolder] = useState("renamed_out");
+  const [manualNumbers, setManualNumbers] = useState<Record<string, number>>({});
   const [transactions, setTransactions] = useState<any[]>([]);
   const [resultTab, setResultTab] = useState<"preview" | "transactions">("preview");
 
@@ -61,14 +62,12 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
     loadTransactions();
   }, [loadTransactions]);
 
-  const buildReq = () => {
-    const folders = sourceFolders
-      .split(",")
-      .map((x) => x.trim())
-      .filter(Boolean);
+  const buildReq = (customManual?: Record<string, number>) => {
+    const folders = sourceFolderList.map((x) => x.trim()).filter(Boolean);
     const val = dramaOrPrefix.trim();
+    const mn = customManual ?? manualNumbers;
     return {
-      sourceFolders: folders,
+      sourceFolders: folders.length > 0 ? folders : ["media"],
       outputFolder: outputFolder.trim() || "renamed_out",
       renameInPlace,
       namingMode,
@@ -76,18 +75,19 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
       prefix: namingMode === "prefix_number" ? val : "",
       startNumber: Number(startNumber || 1),
       padding: Math.max(0, Math.min(6, Number(padding || 0))),
+      manualNumbers: Object.keys(mn).length > 0 ? mn : undefined,
     };
   };
 
-  const previewRename = async () => {
+  const previewRename = async (overrideManual?: Record<string, number>) => {
     const res = await task.run(
       "preview",
       "生成自然排序改名预览",
-      () => api<{ plan: any }>("/api/v1/editing/sequence-rename/preview", { method: "POST", body: buildReq() }),
+      () => api<{ plan: any }>("/api/v1/editing/sequence-rename/preview", { method: "POST", body: buildReq(overrideManual) }),
       {
         success: (r) =>
           r.plan?.hasConflict
-            ? { text: `检测到 ${r.plan.conflictCount} 处同名冲突，请调整起始序号或输出目录`, tone: "warning" }
+            ? { text: `检测到 ${r.plan.conflictCount} 处同名冲突，请调整起始序号、手工序号或输出目录`, tone: "warning" }
             : `自然排序预览就绪，共 ${(r.plan?.items || []).length} 个视频`,
       }
     );
@@ -97,11 +97,35 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
     }
   };
 
+  const handleManualNumberChange = (it: any, raw: string) => {
+    const key = String(it.sourcePath || it.sourceName || it.rowIndex);
+    const trimmed = raw.trim();
+    setManualNumbers((prev) => {
+      const next = { ...prev };
+      if (!trimmed) {
+        delete next[key];
+      } else {
+        const parsed = Number(trimmed);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          next[key] = Math.floor(parsed);
+        }
+      }
+      return next;
+    });
+  };
+
+  const resetManualNumbers = async () => {
+    setManualNumbers({});
+    if (plan) {
+      await previewRename({});
+    }
+  };
+
   const executeRename = async () => {
     if (renameInPlace) {
       const ok = await confirm({
         title: "确认原地两阶段原子重命名？",
-        message: "将直接修改原目录中的文件名，完成后仍可通过事务日志一键恢复原名。",
+        message: "将同盘零拷贝 os.Rename 修改原目录中的文件名，完成后仍可通过事务日志一键恢复原名。",
         confirmText: "确认执行",
       });
       if (!ok) return;
@@ -112,7 +136,7 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
       "原子执行重命名",
       () => api<{ transaction: any; plan: any }>("/api/v1/editing/sequence-rename/execute", { method: "POST", body: req }),
       {
-        success: (r) => `原子重命名完成（事务号：${r.transaction?.id}），随时可一键回滚恢复原名`,
+        success: (r) => `原子重命名完成（事务号：${r.transaction?.id}），8MB 流式零 OOM 安全写入，随时可一键回滚恢复原名`,
       }
     );
     if (res) {
@@ -142,30 +166,37 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
   };
 
   const items: any[] = plan?.items || [];
+  const manualCount = Object.keys(manualNumbers).length;
 
   return (
     <Page>
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="按中文章节自然排序（主章优先于续章）批量命名，支持安全复制输出与两阶段原子重命名回滚"
+        description="按中文章节自然排序（主章优先于续章）批量命名，支持多目录原生选择、手工逐条自定义序号、同盘零拷贝 + 8MB 流式拷贝（大视频零 OOM）与一键事务回滚"
+        badge={<Badge tone="accent">8MB 流式零 OOM · 手工序号 · 一键回滚</Badge>}
       />
 
       <SandboxBar onChanged={loadTransactions} />
 
       <BatchLayout
-        paramsWidth={350}
+        paramsWidth={365}
         params={
           <Panel title="排序与命名规则" icon={<Replace />}>
             <div className={s.formStack}>
               <StepLabel n={1}>来源与输出</StepLabel>
-              <Field label="视频来源文件夹" hint="多个目录请用英文逗号分隔">
-                <SandboxPathInput value={sourceFolders} onChange={setSourceFolders} />
+              <Field label="视频来源文件夹（支持多目录追加）" hint="点击浏览通过原生资源管理器添加一个或多个视频目录">
+                <SandboxPathInput
+                  mode="folders"
+                  values={sourceFolderList}
+                  onChangeValues={setSourceFolderList}
+                  title="选择视频来源文件夹（可多次追加）"
+                />
               </Field>
-              <Switch label="原地两阶段原子重命名" checked={renameInPlace} onChange={setRenameInPlace} />
+              <Switch label="原地两阶段原子重命名（同盘 os.Rename 零拷贝）" checked={renameInPlace} onChange={setRenameInPlace} />
               {!renameInPlace && (
-                <Field label="安全复制输出目录" hint="不修改原文件，安全复制到独立目录">
-                  <SandboxPathInput value={outputFolder} onChange={setOutputFolder} />
+                <Field label="安全复制输出目录" hint="8MB 缓冲流式复制，不修改原文件且大视频不爆内存">
+                  <SandboxPathInput mode="folder" value={outputFolder} onChange={setOutputFolder} title="选择安全复制输出目录" />
                 </Field>
               )}
 
@@ -190,7 +221,7 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
               </FormGrid>
 
               <StepLabel n={3}>预览与执行</StepLabel>
-              <Button block icon={<Search />} loading={task.isBusy("preview")} onClick={previewRename}>
+              <Button block icon={<Search />} loading={task.isBusy("preview")} onClick={() => previewRename()}>
                 生成自然排序改名预览
               </Button>
               <Button variant="primary" block icon={<Zap />} loading={task.isBusy("execute")} onClick={executeRename}>
@@ -204,15 +235,25 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
             <TaskStatusPanel task={task} />
 
             <Panel flush>
-              <div style={{ padding: "8px 16px 0" }}>
+              <div className="hh-row hh-between hh-gap-2" style={{ padding: "8px 16px 0", alignItems: "center" }}>
                 <Tabs
                   value={resultTab}
                   onChange={setResultTab}
                   items={[
-                    { value: "preview", label: "自然排序与冲突预览", icon: <FileText size={14} />, count: items.length },
+                    { value: "preview", label: "自然排序与手工序号预览", icon: <FileText size={14} />, count: items.length },
                     { value: "transactions", label: "重命名事务日志", icon: <History size={14} />, count: transactions.length },
                   ]}
                 />
+                {resultTab === "preview" && manualCount > 0 && (
+                  <div className="hh-row hh-gap-1" style={{ paddingBottom: 6 }}>
+                    <Button size="sm" variant="soft" icon={<RefreshCw />} loading={task.isBusy("preview")} onClick={() => previewRename()}>
+                      应用 {manualCount} 处手工序号
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={resetManualNumbers}>
+                      重置序号
+                    </Button>
+                  </div>
+                )}
               </div>
 
               {resultTab === "preview" && (
@@ -220,7 +261,7 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
                   {plan?.hasConflict && (
                     <div style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)" }}>
                       <Alert tone="danger" icon={<AlertTriangle />} title={`检测到 ${plan.conflictCount} 处同名冲突`}>
-                        请调整起始序号、命名模板或输出目录后再执行重命名。
+                        请调整起始序号、手工序号、命名模板或输出目录后再执行重命名。
                       </Alert>
                     </div>
                   )}
@@ -229,7 +270,7 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
                       cat
                       compact
                       title="尚未生成改名预览"
-                      description="点击左侧「生成自然排序改名预览」查看映射结果（如 第4章 → 4-1 → 4-2 → 4-10）。"
+                      description="点击左侧「生成自然排序改名预览」查看映射结果（如 第4章 → 4-1 → 4-2 → 4-10），并支持逐行手工修改目标序号。"
                     />
                   ) : (
                     <Table
@@ -241,7 +282,7 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
                         {
                           key: "row",
                           title: "顺位",
-                          width: 66,
+                          width: 60,
                           numeric: true,
                           render: (it: any) => <span className="hh-mono">#{it.rowIndex}</span>,
                         },
@@ -251,9 +292,29 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
                           render: (it: any) => <span className="hh-mono">{it.sourceName}</span>,
                         },
                         {
+                          key: "manual",
+                          title: "目标序号（可手改）",
+                          width: 126,
+                          render: (it: any) => {
+                            const key = String(it.sourcePath || it.sourceName || it.rowIndex);
+                            const customVal = manualNumbers[key];
+                            return (
+                              <Input
+                                size="sm"
+                                type="number"
+                                min={0}
+                                mono
+                                style={{ width: 88 }}
+                                value={customVal !== undefined ? String(customVal) : String(it.number ?? it.rowIndex)}
+                                onChange={(e) => handleManualNumberChange(it, e.target.value)}
+                              />
+                            );
+                          },
+                        },
+                        {
                           key: "key",
                           title: "解析章号",
-                          width: 150,
+                          width: 138,
                           render: (it: any) => (
                             <span className="hh-xs hh-mono hh-muted">
                               主章:{it.sortKey?.mainNumber}
@@ -269,7 +330,7 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
                         {
                           key: "status",
                           title: "预检状态",
-                          width: 130,
+                          width: 124,
                           render: (it: any) => (
                             <div>
                               <Badge tone={it.status === "冲突" ? "danger" : "success"}>{it.status}</Badge>
@@ -301,7 +362,7 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
                           </div>
                           <div className="hh-row hh-between hh-gap-2">
                             <span className="hh-xs hh-muted">
-                              模式：{tx.renameInPlace ? "原地两阶段原子改名" : "安全复制到独立目录"}
+                              模式：{tx.renameInPlace ? "原地两阶段原子改名（同盘零拷贝）" : "8MB 流式安全复制到独立目录"}
                             </span>
                             {tx.status === "committed" && (
                               <Button

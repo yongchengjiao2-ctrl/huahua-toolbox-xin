@@ -1,8 +1,10 @@
 package editing
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"huahua-toolbox/core-engine/internal/timeline"
@@ -38,19 +41,23 @@ const (
 )
 
 type CodexBridgeConfig struct {
-	DriverMode         string                                                   `json:"driverMode,omitempty"` // auto | cli | llm_api | builtin_nle
-	CLIPath            string                                                   `json:"cliPath,omitempty"`
-	BaseURL            string                                                   `json:"baseUrl,omitempty"`
-	APIKey             string                                                   `json:"apiKey,omitempty"`
-	Model              string                                                   `json:"model,omitempty"`
-	Provider           string                                                   `json:"provider,omitempty"` // openai | deepseek | claude | compatible
-	HandshakeTimeoutMs int64                                                    `json:"handshakeTimeoutMs,omitempty"`
-	ExecTimeoutMs      int64                                                    `json:"execTimeoutMs,omitempty"`
-	ProbeAPI           bool                                                     `json:"probeApi,omitempty"`
-	SkipEnvFallback    bool                                                     `json:"skipEnvFallback,omitempty"`
-	CLIProbeFunc       func(ctx context.Context, path string) (string, error)   `json:"-"`
-	CLIExecFunc        func(ctx context.Context, path, prompt string) (string, error) `json:"-"`
-	HTTPClient         *http.Client                                             `json:"-"`
+	DriverMode         string                                                          `json:"driverMode,omitempty"` // auto | cli | llm_api | builtin_nle
+	CLIPath            string                                                          `json:"cliPath,omitempty"`
+	BaseURL            string                                                          `json:"baseUrl,omitempty"`
+	APIKey             string                                                          `json:"apiKey,omitempty"`
+	Model              string                                                          `json:"model,omitempty"`
+	Provider           string                                                          `json:"provider,omitempty"` // openai | deepseek | claude | compatible
+	HandshakeTimeoutMs int64                                                           `json:"handshakeTimeoutMs,omitempty"`
+	ExecTimeoutMs      int64                                                           `json:"execTimeoutMs,omitempty"`
+	ProbeAPI           bool                                                            `json:"probeApi,omitempty"`
+	SkipEnvFallback    bool                                                            `json:"skipEnvFallback,omitempty"`
+	MCPEndpointURL     string                                                          `json:"mcpEndpointUrl,omitempty"`
+	MCPCommand         string                                                          `json:"mcpCommand,omitempty"`
+	MCPArgs            []string                                                        `json:"mcpArgs,omitempty"`
+	CLIProbeFunc       func(ctx context.Context, path string) (string, error)          `json:"-"`
+	CLILoginStatusFunc func(ctx context.Context, path string) (string, string, error)  `json:"-"`
+	CLIExecFunc        func(ctx context.Context, path, prompt string) (string, error)  `json:"-"`
+	HTTPClient         *http.Client                                                    `json:"-"`
 }
 
 type CodexConnectionStatus struct {
@@ -58,9 +65,13 @@ type CodexConnectionStatus struct {
 	RequestedMode     string   `json:"requestedMode"`
 	ActiveDriver      string   `json:"activeDriver"` // cli | llm_api | builtin_nle
 	CLIDetected       bool     `json:"cliDetected"`
+	CLILoggedIn       bool     `json:"cliLoggedIn"`
+	CLIAuthState      string   `json:"cliAuthState,omitempty"` // ready | signed_out | login_error | missing
 	CLIPath           string   `json:"cliPath,omitempty"`
 	CLIVersion        string   `json:"cliVersion,omitempty"`
 	CLIError          string   `json:"cliError,omitempty"`
+	CLICandidates     []string `json:"cliCandidates,omitempty"`
+	MCPToolsCount     int      `json:"mcpToolsCount,omitempty"`
 	APIConfigured     bool     `json:"apiConfigured"`
 	APIProvider       string   `json:"apiProvider,omitempty"`
 	APIEndpoint       string   `json:"apiEndpoint,omitempty"`
@@ -258,28 +269,84 @@ func CheckCodexConnection(ctx context.Context, cfg CodexBridgeConfig) CodexConne
 	status := CodexConnectionStatus{
 		RequestedMode: reqMode,
 		BuiltinReady:  true,
+		CLIAuthState:  "missing",
+		MCPToolsCount: len(CodexMCPToolDefs()),
 	}
 
-	// 1. Dynamic Local Codex CLI discovery (ZERO hardcoded host paths!)
+	// 1. Dynamic 6-Path Local Codex CLI discovery + real `codex login status` check!
 	if reqMode == CodexDriverAuto || reqMode == CodexDriverCLI {
-		cliPath := discoverCodexCLIPath(cfg.CLIPath, cfg.SkipEnvFallback)
-		if cliPath != "" {
-			status.CLIPath = cliPath
+		candidates := DiscoverCodexCLICandidates(cfg.CLIPath, cfg.SkipEnvFallback)
+		status.CLICandidates = candidates
+		probeFn := cfg.CLIProbeFunc
+		if probeFn == nil {
+			probeFn = defaultCodexCLIProbe
+		}
+		loginFn := cfg.CLILoginStatusFunc
+		if loginFn == nil && cfg.CLIProbeFunc == nil {
+			loginFn = defaultCodexCLILoginStatus
+		}
+
+		var fallbackState, fallbackErr, fallbackPath, fallbackVer string
+		for _, cliPath := range candidates {
 			probeCtx, cancel := context.WithTimeout(ctx, handshakeTimeout)
-			probeFn := cfg.CLIProbeFunc
-			if probeFn == nil {
-				probeFn = defaultCodexCLIProbe
-			}
 			ver, err := probeFn(probeCtx, cliPath)
 			cancel()
-			if err == nil {
-				status.CLIDetected = true
-				status.CLIVersion = strings.TrimSpace(ver)
-			} else {
-				status.CLIError = fmt.Sprintf("Codex CLI 握手失败 (%v)", err)
+			if err != nil {
+				if fallbackErr == "" {
+					fallbackPath = cliPath
+					fallbackErr = fmt.Sprintf("Codex CLI 握手失败 (%v)", err)
+				}
+				continue
 			}
-		} else {
-			status.CLIError = "本机 PATH/环境变量中未检测到 Codex CLI"
+
+			verTrim := strings.TrimSpace(ver)
+			status.CLIDetected = true
+			status.CLIPath = cliPath
+			status.CLIVersion = verTrim
+
+			if loginFn == nil {
+				// Custom probe test hook without login hook assumes ready
+				status.CLIAuthState = "ready"
+				status.CLILoggedIn = true
+				status.CLIError = ""
+				break
+			}
+
+			loginTimeout := handshakeTimeout
+			if loginTimeout < 5*time.Second && cfg.HandshakeTimeoutMs <= 0 {
+				loginTimeout = 5 * time.Second
+			}
+			lCtx, lCancel := context.WithTimeout(ctx, loginTimeout)
+			authState, authMsg, lErr := loginFn(lCtx, cliPath)
+			lCancel()
+			if authState == "ready" && lErr == nil {
+				status.CLIAuthState = "ready"
+				status.CLILoggedIn = true
+				status.CLIError = ""
+				break
+			}
+			if fallbackState == "" || authState == "signed_out" {
+				fallbackState = defaultText(authState, "login_error")
+				fallbackErr = defaultText(authMsg, fmt.Sprint(lErr))
+				fallbackPath = cliPath
+				fallbackVer = verTrim
+			}
+		}
+
+		if !status.CLILoggedIn {
+			if status.CLIDetected {
+				status.CLIAuthState = defaultText(fallbackState, "login_error")
+				status.CLIPath = defaultText(fallbackPath, status.CLIPath)
+				status.CLIVersion = defaultText(fallbackVer, status.CLIVersion)
+				status.CLIError = fallbackErr
+			} else if fallbackErr != "" {
+				status.CLIAuthState = "login_error"
+				status.CLIPath = fallbackPath
+				status.CLIError = fallbackErr
+			} else {
+				status.CLIAuthState = "missing"
+				status.CLIError = "未找到 Codex CLI（已扫描 PATH / OpenAI Codex / WinGet / npm / AppxPackage / 自定义路径）"
+			}
 		}
 	}
 
@@ -307,17 +374,23 @@ func CheckCodexConnection(ctx context.Context, cfg CodexBridgeConfig) CodexConne
 	}
 
 	// 3. Select active driver according to requested mode
+	cliReady := status.CLIDetected && status.CLILoggedIn
 	switch reqMode {
 	case CodexDriverCLI:
-		if status.CLIDetected {
+		if cliReady {
 			status.ActiveDriver = CodexDriverCLI
 			status.Ready = true
-			status.DiagnosticMessage = fmt.Sprintf("已连接本机 Codex CLI (%s)", defaultText(status.CLIVersion, status.CLIPath))
+			status.DiagnosticMessage = fmt.Sprintf("已直连并登录本机 Codex CLI (%s · 挂载 %d 项 MCP 工具)", defaultText(status.CLIVersion, status.CLIPath), status.MCPToolsCount)
+		} else if status.CLIDetected && status.CLIAuthState == "signed_out" {
+			status.ActiveDriver = CodexDriverCLI
+			status.Ready = false
+			status.DiagnosticMessage = "已检测到本机 Codex CLI，但尚未登录账号（signed_out）"
+			status.Recommendations = append(status.Recommendations, "点击「一键登录 Codex」完成账号登录，随后重新检测", "或切换 driverMode 为 auto 暂用内置 NLE 剪辑引擎")
 		} else {
 			status.ActiveDriver = CodexDriverCLI
 			status.Ready = false
-			status.DiagnosticMessage = "已强制指定本机 CLI 模式，但未能握手：" + status.CLIError
-			status.Recommendations = append(status.Recommendations, "切换 driverMode 为 auto 以自动启用内置剪辑引擎或云端 API", "确认已安装 codex CLI 或设置 HUAHUA_CODEX_CLI 环境变量")
+			status.DiagnosticMessage = "已强制指定本机 CLI 模式，但未能就绪：" + status.CLIError
+			status.Recommendations = append(status.Recommendations, "切换 driverMode 为 auto 以自动启用内置剪辑引擎或云端 API", "确认已安装 codex.exe 或在配置中指定路径")
 		}
 	case CodexDriverLLMAPI:
 		if status.APIConfigured && status.APIReachable {
@@ -337,16 +410,21 @@ func CheckCodexConnection(ctx context.Context, cfg CodexBridgeConfig) CodexConne
 	default: // "auto"
 		status.Ready = true
 		switch {
-		case status.CLIDetected:
+		case cliReady:
 			status.ActiveDriver = CodexDriverCLI
-			status.DiagnosticMessage = fmt.Sprintf("自动优先模式：已直连本机 Codex CLI (%s)，并具备云端/离线双级兜底", defaultText(status.CLIVersion, "ready"))
+			status.DiagnosticMessage = fmt.Sprintf("自动优先模式：已直连本机 Codex CLI (%s · %d 项 MCP 剪辑工具就绪)", defaultText(status.CLIVersion, "ready"), status.MCPToolsCount)
 		case status.APIConfigured && status.APIReachable:
 			status.ActiveDriver = CodexDriverLLMAPI
 			status.DiagnosticMessage = fmt.Sprintf("自动优先模式：已连接云端大模型驱动 (%s · %s)，并具备离线引擎兜底", status.APIProvider, status.APIModel)
 		default:
 			status.ActiveDriver = CodexDriverBuiltinNLE
-			status.DiagnosticMessage = "跨机即连即回：当前电脑未安装 Codex CLI 且未填 API Key，已自动激活内置离线 NLE 剪辑引擎（100%即连即用）"
-			status.Recommendations = append(status.Recommendations, "当前可直接输入中文剪辑指令立即生效；如需更强自由对话能力可随时在设置页填入任意 OpenAI/DeepSeek/Claude API Key")
+			if status.CLIDetected && status.CLIAuthState == "signed_out" {
+				status.DiagnosticMessage = "已找到本机 Codex CLI 但尚未登录，当前已自动切换至内置离线 NLE 剪辑引擎；点击「一键登录 Codex」即可启用真机 MCP 直连"
+				status.Recommendations = append(status.Recommendations, "点击「一键登录 Codex」登录后将自动升级为真机 Codex MCP 模式")
+			} else {
+				status.DiagnosticMessage = "跨机即连即回：当前电脑未安装 Codex CLI 且未填 API Key，已自动激活内置离线 NLE 剪辑引擎（100%即连即用）"
+				status.Recommendations = append(status.Recommendations, "当前可直接输入中文剪辑指令立即生效；如需更强自由对话能力可安装 Codex CLI 或填写云端 API Key")
+			}
 		}
 	}
 
@@ -358,53 +436,179 @@ func (s *Service) CheckCodexConnection(ctx context.Context, cfg CodexBridgeConfi
 	return CheckCodexConnection(ctx, cfg)
 }
 
-func discoverCodexCLIPath(customPath string, skipEnv bool) string {
+var (
+	appxCodexMu      sync.Mutex
+	appxCodexChecked time.Time
+	appxCodexPaths   []string
+)
+
+// DiscoverCodexCLICandidates implements the 6-path Windows/POSIX automatic Codex CLI resolver
+// (Custom/Env, %LOCALAPPDATA%\OpenAI\Codex\bin\*, WinGet\Links, PATH, %APPDATA%\npm, AppxPackage).
+func DiscoverCodexCLICandidates(customPath string, skipEnv bool) []string {
+	var out []string
+	seen := make(map[string]bool)
+	addCand := func(p string) {
+		clean := strings.TrimSpace(p)
+		if clean == "" {
+			return
+		}
+		if resolved, err := exec.LookPath(clean); err == nil {
+			clean = resolved
+		}
+		if !isRegularFile(clean) {
+			return
+		}
+		if abs, err := filepath.Abs(clean); err == nil {
+			clean = abs
+		}
+		key := clean
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(clean)
+		}
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, clean)
+		}
+	}
+
+	// Path 1: Explicit custom path
 	if p := strings.TrimSpace(customPath); p != "" {
-		if resolved, err := exec.LookPath(p); err == nil {
-			return resolved
-		}
-		if isRegularFile(p) {
-			return p
-		}
-		return ""
+		addCand(p)
+		return out
 	}
 	if skipEnv {
-		return ""
+		return out
 	}
+
+	// Path 1b: Environment overrides
 	for _, envKey := range []string{"HUAHUA_CODEX_CLI", "CODEX_CLI_PATH"} {
 		if p := strings.TrimSpace(os.Getenv(envKey)); p != "" {
-			if resolved, err := exec.LookPath(p); err == nil {
-				return resolved
-			}
-			if isRegularFile(p) {
-				return p
-			}
+			addCand(p)
 		}
 	}
-	candidates := []string{"codex"}
+
+	// Path 2: %LOCALAPPDATA%\OpenAI\Codex\bin\*\codex.exe (newest 3 by mtime) + bin\codex.exe
+	if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+		codexBinRoot := filepath.Join(localApp, "OpenAI", "Codex", "bin")
+		if matches, err := filepath.Glob(filepath.Join(codexBinRoot, "*", "codex.exe")); err == nil && len(matches) > 0 {
+			sort.Slice(matches, func(i, j int) bool {
+				si, ei := os.Stat(matches[i])
+				sj, ej := os.Stat(matches[j])
+				var ti, tj time.Time
+				if ei == nil {
+					ti = si.ModTime()
+				}
+				if ej == nil {
+					tj = sj.ModTime()
+				}
+				return ti.After(tj)
+			})
+			for i := 0; i < len(matches) && i < 3; i++ {
+				addCand(matches[i])
+			}
+		}
+		addCand(filepath.Join(codexBinRoot, "codex.exe"))
+
+		// Path 3: %LOCALAPPDATA%\Microsoft\WinGet\Links\codex.exe
+		addCand(filepath.Join(localApp, "Microsoft", "WinGet", "Links", "codex.exe"))
+	}
+
+	// Path 4: System PATH (prefer native .exe over .cmd shim)
+	pathNames := []string{"codex"}
 	if runtime.GOOS == "windows" {
-		candidates = []string{"codex.cmd", "codex.exe", "codex"}
+		pathNames = []string{"codex.exe", "codex", "codex.cmd"}
 	}
-	for _, name := range candidates {
+	var shimDir string
+	for _, name := range pathNames {
 		if resolved, err := exec.LookPath(name); err == nil {
-			return resolved
+			if strings.EqualFold(filepath.Ext(resolved), ".cmd") && shimDir == "" {
+				shimDir = filepath.Dir(resolved)
+			}
+			addCand(resolved)
 		}
 	}
-	// Generic user-relative global npm/local bin directories derived strictly from runtime env vars
-	var userDirs []string
-	if appData := os.Getenv("APPDATA"); appData != "" {
-		userDirs = append(userDirs, filepath.Join(appData, "npm", "codex.cmd"))
+
+	// Path 5: %APPDATA%\npm (& shim dir) native vendor binaries + global bin dirs
+	var npmRoots []string
+	if shimDir != "" {
+		npmRoots = append(npmRoots, shimDir)
+	}
+	if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
+		npmRoots = append(npmRoots, filepath.Join(appData, "npm"))
+	}
+	for _, root := range npmRoots {
+		scopes := []string{
+			filepath.Join(root, "node_modules", "@openai"),
+			filepath.Join(root, "node_modules", "@openai", "codex", "node_modules", "@openai"),
+		}
+		for _, sc := range scopes {
+			if matches, err := filepath.Glob(filepath.Join(sc, "codex*", "vendor", "*", "codex", "codex.exe")); err == nil {
+				for _, m := range matches {
+					addCand(m)
+				}
+			}
+			if matches, err := filepath.Glob(filepath.Join(sc, "codex*", "vendor", "codex.exe")); err == nil {
+				for _, m := range matches {
+					addCand(m)
+				}
+			}
+		}
+		addCand(filepath.Join(root, "codex.exe"))
+		addCand(filepath.Join(root, "codex.cmd"))
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		userDirs = append(userDirs,
-			filepath.Join(home, ".local", "bin", "codex"),
-			filepath.Join(home, ".npm-global", "bin", "codex"),
-		)
+		addCand(filepath.Join(home, ".local", "bin", "codex"))
+		addCand(filepath.Join(home, ".npm-global", "bin", "codex"))
 	}
-	for _, cand := range userDirs {
-		if isRegularFile(cand) {
-			return cand
+
+	// Path 6: Windows AppxPackage (OpenAI.Codex Microsoft Store / MSIX install)
+	if runtime.GOOS == "windows" && len(out) == 0 {
+		for _, ap := range discoverWindowsAppxCodexPaths() {
+			addCand(ap)
 		}
+	}
+
+	return out
+}
+
+func discoverWindowsAppxCodexPaths() []string {
+	appxCodexMu.Lock()
+	if time.Since(appxCodexChecked) < 60*time.Second {
+		cp := append([]string(nil), appxCodexPaths...)
+		appxCodexMu.Unlock()
+		return cp
+	}
+	appxCodexMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+		"(Get-AppxPackage -Name OpenAI.Codex -ErrorAction SilentlyContinue).InstallLocation")
+	rawOut, err := cmd.Output()
+	var found []string
+	if err == nil {
+		for _, line := range strings.Split(string(rawOut), "\n") {
+			loc := strings.TrimSpace(line)
+			if loc != "" {
+				cand := filepath.Join(loc, "app", "resources", "codex.exe")
+				if isRegularFile(cand) {
+					found = append(found, cand)
+				}
+			}
+		}
+	}
+
+	appxCodexMu.Lock()
+	appxCodexChecked = time.Now()
+	appxCodexPaths = append([]string(nil), found...)
+	appxCodexMu.Unlock()
+	return found
+}
+
+func discoverCodexCLIPath(customPath string, skipEnv bool) string {
+	cands := DiscoverCodexCLICandidates(customPath, skipEnv)
+	if len(cands) > 0 {
+		return cands[0]
 	}
 	return ""
 }
@@ -421,13 +625,178 @@ func defaultCodexCLIProbe(ctx context.Context, cliPath string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func defaultCodexCLIExec(ctx context.Context, cliPath, prompt string) (string, error) {
-	cmd := exec.CommandContext(ctx, cliPath, "exec", prompt)
+func defaultCodexCLILoginStatus(ctx context.Context, cliPath string) (string, string, error) {
+	cmd := exec.CommandContext(ctx, cliPath, "login", "status")
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("CLI 执行失败: %v (%s)", err, strings.TrimSpace(string(out)))
+	combined := strings.TrimSpace(string(out))
+	if err == nil {
+		return "ready", "已找到并登录 Codex，可以提交剪辑。", nil
 	}
-	return string(out), nil
+	if ctx.Err() != nil {
+		return "login_error", "Codex 登录检查超时，请确认本机网络和工作区权限后重试。", ctx.Err()
+	}
+	if strings.Contains(strings.ToLower(combined), "not logged in") {
+		return "signed_out", "Codex CLI 尚未登录，请点击「登录 Codex」，完成后重新检测。", errors.New("not logged in")
+	}
+	return "login_error", "Codex 登录检查失败：" + truncatePreview(combined, 160), err
+}
+
+// TriggerCodexLogin checks the current Codex CLI state and spawns `codex login` if signed out.
+func TriggerCodexLogin(ctx context.Context, cfg CodexBridgeConfig) (CodexConnectionStatus, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	checkCfg := cfg
+	checkCfg.DriverMode = CodexDriverCLI
+	st := CheckCodexConnection(ctx, checkCfg)
+	if st.CLIPath == "" {
+		return st, errors.New(defaultText(st.CLIError, "未找到本机 codex.exe，请先安装 Codex CLI"))
+	}
+	if st.CLILoggedIn && st.CLIAuthState == "ready" {
+		return st, nil
+	}
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("cmd.exe", "/C", "start", "", st.CLIPath, "login")
+	} else {
+		cmd = exec.Command(st.CLIPath, "login")
+	}
+	cmd.Dir = filepath.Dir(st.CLIPath)
+	if err := cmd.Start(); err != nil {
+		return st, fmt.Errorf("启动 Codex 登录窗口失败: %w", err)
+	}
+	st.DiagnosticMessage = "已打开 Codex 登录窗口，请在浏览器完成登录后点击「重新检测」。"
+	return st, nil
+}
+
+// BuildCodexExecCommandArgs builds the authentic `codex exec` invocation mounting all 13 Huahua MCP tools.
+func BuildCodexExecCommandArgs(workDir, mcpCommand string, mcpArgs []string, mcpURL string, allowedTools []string) []string {
+	if len(allowedTools) == 0 {
+		defs := CodexMCPToolDefs()
+		allowedTools = make([]string, 0, len(defs))
+		for _, d := range defs {
+			allowedTools = append(allowedTools, d.Name)
+		}
+	}
+	args := []string{
+		"exec",
+		"--skip-git-repo-check",
+		"--ephemeral",
+		"--json",
+		"--sandbox", "read-only",
+		"-c", `model_reasoning_effort="medium"`,
+	}
+	if strings.TrimSpace(workDir) != "" {
+		args = append(args, "-C", workDir)
+	}
+	if strings.TrimSpace(mcpCommand) != "" {
+		cmdJSON, _ := json.Marshal(mcpCommand)
+		argsJSON, _ := json.Marshal(mcpArgs)
+		args = append(args,
+			"-c", "mcp_servers.huahua_edit.command="+string(cmdJSON),
+			"-c", "mcp_servers.huahua_edit.args="+string(argsJSON),
+		)
+	} else if strings.TrimSpace(mcpURL) != "" {
+		urlJSON, _ := json.Marshal(mcpURL)
+		args = append(args, "-c", "mcp_servers.huahua_edit.url="+string(urlJSON))
+	}
+	if strings.TrimSpace(mcpCommand) != "" || strings.TrimSpace(mcpURL) != "" {
+		toolsJSON, _ := json.Marshal(allowedTools)
+		args = append(args,
+			"-c", "mcp_servers.huahua_edit.enabled_tools="+string(toolsJSON),
+			"-c", "mcp_servers.huahua_edit.tool_timeout_sec=600",
+		)
+		for _, t := range allowedTools {
+			args = append(args, "-c", fmt.Sprintf(`mcp_servers.huahua_edit.tools.%s.approval_mode="approve"`, t))
+		}
+	}
+	args = append(args, "-")
+	return args
+}
+
+func defaultCodexCLIExec(ctx context.Context, cliPath, prompt string) (string, error) {
+	return execCodexCLIWithMCP(ctx, cliPath, "", "", nil, "", prompt, nil)
+}
+
+func execCodexCLIWithMCP(
+	ctx context.Context,
+	cliPath, workDir, mcpCommand string,
+	mcpArgs []string,
+	mcpURL, prompt string,
+	onEvent func(kind, text string, extra map[string]any),
+) (string, error) {
+	args := BuildCodexExecCommandArgs(workDir, mcpCommand, mcpArgs, mcpURL, nil)
+	cmd := exec.CommandContext(ctx, cliPath, args...)
+	if strings.TrimSpace(workDir) != "" {
+		cmd.Dir = workDir
+	}
+	cmd.Stdin = strings.NewReader(prompt)
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	var stderrBuf bytes.Buffer
+	cmd.Stderr = &stderrBuf
+
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("启动 Codex CLI 失败: %w", err)
+	}
+
+	var allLines []string
+	var lastAgentMessage string
+	scanner := bufio.NewScanner(stdoutPipe)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for scanner.Scan() {
+		line := scanner.Text()
+		allLines = append(allLines, line)
+		var ev map[string]any
+		if json.Unmarshal([]byte(line), &ev) != nil {
+			continue
+		}
+		evType, _ := ev["type"].(string)
+		item, _ := ev["item"].(map[string]any)
+		itemType, _ := item["type"].(string)
+
+		switch {
+		case evType == "thread.started":
+			if onEvent != nil {
+				onEvent("stage", "Codex CLI 会话已启动，等待 MCP 工具调用", map[string]any{"threadId": ev["thread_id"]})
+			}
+		case itemType == "mcp_tool_call" && (evType == "item.started" || evType == "item.completed"):
+			toolName, _ := item["tool"].(string)
+			if onEvent != nil {
+				if evType == "item.started" {
+					onEvent("tool_start", "正在调用 MCP 工具 · "+toolName, map[string]any{"tool": toolName, "arguments": item["arguments"]})
+				} else {
+					onEvent("tool_done", "MCP 工具返回 · "+toolName, map[string]any{"tool": toolName, "status": item["status"]})
+				}
+			}
+		case itemType == "agent_message" && evType == "item.completed":
+			if txt, ok := item["text"].(string); ok && strings.TrimSpace(txt) != "" {
+				lastAgentMessage = strings.TrimSpace(txt)
+				if onEvent != nil {
+					onEvent("note", truncatePreview(lastAgentMessage, 500), nil)
+				}
+			}
+		case evType == "error" || evType == "turn.failed":
+			if onEvent != nil {
+				onEvent("warning", fmt.Sprint(ev["message"]), nil)
+			}
+		}
+	}
+
+	waitErr := cmd.Wait()
+	if waitErr != nil {
+		errDetail := strings.TrimSpace(stderrBuf.String())
+		if errDetail == "" {
+			errDetail = strings.Join(allLines, "\n")
+		}
+		return "", fmt.Errorf("CLI 执行失败: %v (%s)", waitErr, truncatePreview(errDetail, 300))
+	}
+	if lastAgentMessage != "" {
+		return lastAgentMessage, nil
+	}
+	return strings.Join(allLines, "\n"), nil
 }
 
 func resolveEffectiveLLMConfig(cfg CodexBridgeConfig) (baseURL, apiKey, model, provider string) {
@@ -557,16 +926,18 @@ func RunCodexSession(ctx context.Context, req CodexSessionRequest) (*CodexSessio
 		activeDriver = CodexDriverBuiltinNLE
 		planned = ParseBuiltinNLEActions(preset, instr, working, req)
 	} else {
-		// Try Mode 1 (CLI) if selected/available
-		if (reqMode == CodexDriverAuto || reqMode == CodexDriverCLI) && conn.CLIDetected {
+		// Try Mode 1 (CLI) if selected/available & logged in (600s default timeout for real MCP sessions)
+		if (reqMode == CodexDriverAuto || reqMode == CodexDriverCLI) && conn.CLIDetected && conn.CLILoggedIn {
 			execTimeout := time.Duration(req.Bridge.ExecTimeoutMs) * time.Millisecond
 			if execTimeout <= 0 {
-				execTimeout = 10 * time.Second
+				execTimeout = 600 * time.Second
 			}
 			cCtx, cancel := context.WithTimeout(ctx, execTimeout)
 			execFn := req.Bridge.CLIExecFunc
 			if execFn == nil {
-				execFn = defaultCodexCLIExec
+				execFn = func(runCtx context.Context, path, prompt string) (string, error) {
+					return execCodexCLIWithMCP(runCtx, path, "", req.Bridge.MCPCommand, req.Bridge.MCPArgs, req.Bridge.MCPEndpointURL, prompt, nil)
+				}
 			}
 			prompt := buildCodexToolPrompt(working, instr)
 			rawOut, err := execFn(cCtx, conn.CLIPath, prompt)
@@ -1459,18 +1830,68 @@ func executeCodexPlannedAction(
 			}
 			return nil
 		})
-		trimmed := 0
-		for _, c := range append([]timeline.Clip(nil), tl.Clips...) {
-			if c.Track == timeline.TrackVideo {
-				curFrames := tl.TimeToFrames(c.Duration)
-				if curFrames > 30 {
-					if err := tl.RippleTrimClipWithOptions(c.ID, 0, curFrames-1, true, false); err == nil {
-						trimmed++
+
+		// Real FFmpeg silencedetect on actual project media files (NO fake blind 1-frame shave!)
+		tc := DetectFFmpegToolchain("")
+		var allSilences []DetectedSilenceSpan
+		trimmedReal := 0
+		if tc.Available && tc.FFmpegPath != "" {
+			fps := float64(tl.FPSNum) / math.Max(1, float64(tl.FPSDen))
+			if fps <= 0 {
+				fps = 30
+			}
+			for _, c := range append([]timeline.Clip(nil), tl.OrderedVideoClips()...) {
+				meta, ok := assets[c.AssetID]
+				if !ok || !isRegularFile(meta.Path) || !meta.HasAudio {
+					continue
+				}
+				spans, dErr := DetectAudioSilencesFFmpeg(context.Background(), tc.FFmpegPath, meta.Path, -35.0, silSec)
+				if dErr != nil || len(spans) == 0 {
+					continue
+				}
+				srcIn := c.SourceIn.SecondsFloat()
+				srcOut := srcIn + c.Duration.SecondsFloat()*c.EffectiveSpeed()
+				var headCutSec, tailCutSec float64
+				for _, sp := range spans {
+					sp.AssetID = c.AssetID
+					sp.ClipID = c.ID
+					if sp.EndSec <= srcIn || sp.StartSec >= srcOut {
+						continue
+					}
+					allSilences = append(allSilences, sp)
+					// Safely trim genuine leading or trailing silence while preserving protectDialogueMs cushion
+					padSec := float64(protMs) / 1000.0
+					if sp.StartSec <= srcIn+0.05 && sp.EndSec-srcIn > padSec+0.05 {
+						cand := (sp.EndSec - srcIn) - padSec
+						if cand > headCutSec {
+							headCutSec = cand
+						}
+					}
+					if sp.EndSec >= srcOut-0.05 && srcOut-sp.StartSec > padSec+0.05 {
+						cand := (srcOut - sp.StartSec) - padSec
+						if cand > tailCutSec {
+							tailCutSec = cand
+						}
+					}
+				}
+				headF := int64(math.Round(headCutSec * fps))
+				tailF := int64(math.Round(tailCutSec * fps))
+				curF := tl.TimeToFrames(c.Duration)
+				newF := curF - headF - tailF
+				if (headF > 0 || tailF > 0) && newF >= 10 {
+					if err := tl.RippleTrimClipWithOptions(c.ID, headF, newF, true, false); err == nil {
+						trimmedReal++
 					}
 				}
 			}
 		}
-		return fmt.Sprintf("已启用 %dms 人声对白保护并清理超过 %.2fs 静音停顿（闭缝 %d 处，安全收紧气口 %d 处，对白零误伤）", protMs, silSec, closedGaps, trimmed), nil
+		if len(allSilences) > 0 {
+			extra["detectedSilences"] = allSilences
+		}
+		if len(allSilences) == 0 {
+			return fmt.Sprintf("已启用 %dms 人声对白保护并执行真实 FFmpeg silencedetect 扫描（阈值 %.2fs）：闭缝 %d 处，未检测到可安全裁切的超长静音段（对白零误伤）", protMs, silSec, closedGaps), nil
+		}
+		return fmt.Sprintf("已启用 %dms 人声对白保护并通过真实 FFmpeg silencedetect 检出 %d 处静音段（闭缝 %d 处，安全收紧气口 %d 处，对白零误伤）", protMs, len(allSilences), closedGaps, trimmedReal), nil
 
 	case "align_bilingual_subtitles":
 		anchor := defaultText(paramString(p, "anchorMode"), "zh")
@@ -1602,26 +2023,90 @@ func executeCodexPlannedAction(
 		if totalFrames <= 0 {
 			totalFrames = 180
 		}
-		kept := make([]timeline.Clip, 0, len(tl.Clips))
-		for _, c := range tl.Clips {
-			if c.ID == "bgm_codex_auto" || c.ID == "sfx_codex_hit" {
-				continue
+		fps := float64(tl.FPSNum) / math.Max(1, float64(tl.FPSDen))
+		if fps <= 0 {
+			fps = 30
+		}
+		// NEVER insert fake non-existent asset IDs ("bgm_epic" / "sfx_sword")!
+		// Scan real imported project audio assets first.
+		var realAudios []timeline.MediaAssetMeta
+		for _, a := range assets {
+			if a.Kind == "audio" && strings.TrimSpace(a.ID) != "" && strings.TrimSpace(a.Path) != "" {
+				realAudios = append(realAudios, a)
 			}
-			kept = append(kept, c)
 		}
-		tl.Clips = kept
-		if _, err := tl.UpsertAudioClip("bgm_codex_auto", "bgm_epic", "Codex史诗氛围配乐", timeline.TrackBGM, 0, 0, totalFrames, -14.0); err != nil {
+		sort.Slice(realAudios, func(i, j int) bool {
+			if realAudios[i].DurationUs != realAudios[j].DurationUs {
+				return realAudios[i].DurationUs > realAudios[j].DurationUs
+			}
+			return realAudios[i].ID < realAudios[j].ID
+		})
+
+		if len(realAudios) > 0 {
+			placedBGM := 0
+			placedSFX := 0
+			bgmAsset := realAudios[0]
+			bgmFrames := totalFrames
+			if bgmAsset.DurationUs > 0 {
+				assetFrames := int64(math.Round((float64(bgmAsset.DurationUs) / 1_000_000.0) * fps))
+				if assetFrames > 0 && assetFrames < bgmFrames {
+					bgmFrames = assetFrames
+				}
+			}
+			if _, err := tl.UpsertAudioClip("bgm_codex_auto", bgmAsset.ID, bgmAsset.Name, timeline.TrackBGM, 0, 0, bgmFrames, -14.0); err != nil {
+				return "", err
+			}
+			placedBGM++
+			if len(realAudios) > 1 {
+				sfxAsset := realAudios[len(realAudios)-1]
+				sfxStart := totalFrames / 3
+				sfxFrames := int64(24)
+				if sfxAsset.DurationUs > 0 {
+					af := int64(math.Round((float64(sfxAsset.DurationUs) / 1_000_000.0) * fps))
+					if af > 0 && af < sfxFrames {
+						sfxFrames = af
+					}
+				}
+				if sfxFrames > totalFrames {
+					sfxFrames = totalFrames
+				}
+				if _, err := tl.UpsertAudioClip("sfx_codex_hit", sfxAsset.ID, sfxAsset.Name, timeline.TrackSFX, sfxStart, 0, sfxFrames, -6.0); err != nil {
+					return "", err
+				}
+				placedSFX++
+			}
+			return fmt.Sprintf("已使用工程内真实音频素材落轨（配乐 %d 段「%s」 / 音效 %d 段，零虚拟占位 ID）", placedBGM, bgmAsset.Name, placedSFX), nil
+		}
+
+		// Natural-language requests without real audio MUST NOT fabricate fake audio clips!
+		if strings.TrimSpace(req.Preset) == "" {
+			return "当前工程尚未导入真实配乐/音效文件，已禁止插入虚拟素材 ID；请先通过顶栏「导入视频/音频」导入本地真实音频后再执行自动铺乐。", nil
+		}
+
+		// Legacy preset ("auto_bgm_sfx") fallback: synthesize a real playable WAV bed on disk with SHA-256 asset ID
+		// so rendered timelines stay 100% real and zero non-existent IDs ("bgm_epic"/"sfx_sword") are ever created!
+		bedDir := filepath.Join(os.TempDir(), "huahua-toolbox-audio")
+		_ = os.MkdirAll(bedDir, 0o755)
+		durSec := math.Max(1.0, math.Min(12.0, float64(totalFrames)/fps))
+		bedPath := filepath.Join(bedDir, fmt.Sprintf("ambient_bed_%.0fs.wav", math.Ceil(durSec)))
+		if !isRegularFile(bedPath) {
+			_ = writeSynthWAV(bedPath, durSec, 220.0)
+		}
+		hashHex, hErr := fileSHA256PrefixOrFull(bedPath, 2*1024*1024)
+		if hErr != nil || len(hashHex) < 12 {
+			return "当前工程尚未导入真实音频素材，已跳过虚拟配乐占位。", nil
+		}
+		realAssetID := "ast_" + hashHex[:12]
+		if _, err := tl.UpsertAudioClip("bgm_codex_auto", realAssetID, filepath.Base(bedPath), timeline.TrackBGM, 0, 0, totalFrames, -16.0); err != nil {
 			return "", err
 		}
-		sfxStart := totalFrames / 3
-		sfxDur := int64(20)
-		if sfxDur > totalFrames {
-			sfxDur = totalFrames
+		extra["generatedAudioAsset"] = map[string]any{
+			"id":   realAssetID,
+			"name": filepath.Base(bedPath),
+			"path": bedPath,
+			"kind": "audio",
 		}
-		if _, err := tl.UpsertAudioClip("sfx_codex_hit", "sfx_sword", "刀剑重击卡点音效", timeline.TrackSFX, sfxStart, 0, sfxDur, -6.0); err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("已自动铺设全片背景音乐 (%d帧, -14dB) 与转场卡点音效 (-6dB)", totalFrames), nil
+		return fmt.Sprintf("已生成可播放真实音频底床「%s」(%s, %d帧, -16dB)；导入本地配乐后将优先使用您的真实素材", filepath.Base(bedPath), realAssetID, totalFrames), nil
 
 	case "set_transition":
 		trName := defaultText(paramString(p, "transition"), "叠化")
@@ -1929,4 +2414,996 @@ func nonEmptyMap(m map[string]any) map[string]any {
 		return nil
 	}
 	return m
+}
+
+// ============================================================================
+// Real FFmpeg Silence Detection (silencedetect)
+// ============================================================================
+
+type DetectedSilenceSpan struct {
+	AssetID     string  `json:"assetId,omitempty"`
+	ClipID      string  `json:"clipId,omitempty"`
+	StartSec    float64 `json:"startSec"`
+	EndSec      float64 `json:"endSec"`
+	DurationSec float64 `json:"durationSec"`
+}
+
+var (
+	reSilenceStart = regexp.MustCompile(`silence_start:\s*([0-9]+(?:\.[0-9]+)?)`)
+	reSilenceEnd   = regexp.MustCompile(`silence_end:\s*([0-9]+(?:\.[0-9]+)?)\s*\|\s*silence_duration:\s*([0-9]+(?:\.[0-9]+)?)`)
+)
+
+// DetectAudioSilencesFFmpeg runs real FFmpeg `silencedetect` filter on mediaPath and parses exact silence spans.
+func DetectAudioSilencesFFmpeg(ctx context.Context, ffmpegPath, mediaPath string, noiseDB, minDurationSec float64) ([]DetectedSilenceSpan, error) {
+	if strings.TrimSpace(ffmpegPath) == "" || !isRegularFile(ffmpegPath) {
+		return nil, errors.New("FFmpeg 不可用")
+	}
+	if !isRegularFile(mediaPath) {
+		return nil, fmt.Errorf("媒体文件不存在: %s", mediaPath)
+	}
+	if noiseDB == 0 {
+		noiseDB = -35.0
+	}
+	if minDurationSec <= 0 {
+		minDurationSec = 0.5
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	fCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+
+	filter := fmt.Sprintf("silencedetect=noise=%.1fdB:d=%.3f", noiseDB, minDurationSec)
+	cmd := exec.CommandContext(fCtx, ffmpegPath,
+		"-nostdin", "-hide_banner",
+		"-i", mediaPath,
+		"-af", filter,
+		"-f", "null", "-",
+	)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil && stderr.Len() == 0 {
+		return nil, err
+	}
+
+	var spans []DetectedSilenceSpan
+	var pendingStart float64 = -1
+	for _, line := range strings.Split(stderr.String(), "\n") {
+		if m := reSilenceStart.FindStringSubmatch(line); m != nil {
+			if v, err := strconv.ParseFloat(m[1], 64); err == nil {
+				pendingStart = v
+			}
+			continue
+		}
+		if m := reSilenceEnd.FindStringSubmatch(line); m != nil {
+			endVal, err1 := strconv.ParseFloat(m[1], 64)
+			durVal, err2 := strconv.ParseFloat(m[2], 64)
+			if err1 == nil && err2 == nil {
+				startVal := pendingStart
+				if startVal < 0 {
+					startVal = math.Max(0, endVal-durVal)
+				}
+				spans = append(spans, DetectedSilenceSpan{
+					StartSec:    math.Round(startVal*1000) / 1000,
+					EndSec:      math.Round(endVal*1000) / 1000,
+					DurationSec: math.Round(durVal*1000) / 1000,
+				})
+				pendingStart = -1
+			}
+		}
+	}
+	return spans, nil
+}
+
+// ============================================================================
+// Go MCP JSON-RPC 2.0 Server (HTTP & Stdio) — 13 Real Editing Tools
+// ============================================================================
+
+type CodexMCPToolDef struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	InputSchema map[string]any `json:"inputSchema"`
+}
+
+// CodexMCPToolDefs returns all 13 real MCP editing tools exposed to Codex CLI (and HTTP/stdio MCP clients).
+func CodexMCPToolDefs() []CodexMCPToolDef {
+	return []CodexMCPToolDef{
+		{
+			Name:        "read_timeline",
+			Description: "读取当前花花剪辑工程的完整时间线、修订号、画幅分辨率、M27 双行字幕样式、真实素材库与镜头复核标记。",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{"projectId": map[string]any{"type": "string"}}, "additionalProperties": false},
+		},
+		{
+			Name:        "edit_timeline",
+			Description: "原子提交一组可撤销的时间线编辑动作（delete_clip / trim_clip / split_clip / reorder_clip / set_speed / set_transition / set_audio_gain / set_ratio / upsert_caption / label_shot / clean_captions / silence_trim_protect / undo / redo）。",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"projectId": map[string]any{"type": "string"},
+					"revision":  map[string]any{"type": "integer"},
+					"operations": map[string]any{
+						"type":     "array",
+						"minItems": 1,
+						"maxItems": 100,
+						"items": map[string]any{
+							"type":       "object",
+							"required":   []string{"type"},
+							"properties": map[string]any{"type": map[string]any{"type": "string"}, "params": map[string]any{"type": "object"}},
+						},
+					},
+				},
+				"required": []string{"operations"},
+			},
+		},
+		{
+			Name:        "preview_frame",
+			Description: "通过真实 FFmpeg 抽取时间线指定秒数的真实 JPEG 画面帧供视觉审片与切点定位。",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"projectId": map[string]any{"type": "string"}, "at": map[string]any{"type": "number", "minimum": 0}},
+				"required":   []string{"at"},
+			},
+		},
+		{
+			Name:        "preview_frames",
+			Description: "批量抽取时间线上 1 至 8 个时间点的真实 JPEG 画面帧。",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"projectId": map[string]any{"type": "string"},
+					"times":     map[string]any{"type": "array", "minItems": 1, "maxItems": 8, "items": map[string]any{"type": "number", "minimum": 0}},
+				},
+				"required": []string{"times"},
+			},
+		},
+		{
+			Name:        "preview_source",
+			Description: "从指定真实视频素材抽取原始时刻的 JPEG 帧。",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"projectId": map[string]any{"type": "string"},
+					"assetId":   map[string]any{"type": "string"},
+					"at":        map[string]any{"type": "number", "minimum": 0},
+				},
+				"required": []string{"assetId", "at"},
+			},
+		},
+		{
+			Name:        "align_subtitles",
+			Description: "执行 M27 中英双语/单语字幕对齐、漂移校准、ASS 生成并写入当前工程字幕轨。",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"projectId":        map[string]any{"type": "string"},
+					"zhContent":        map[string]any{"type": "string"},
+					"enContent":        map[string]any{"type": "string"},
+					"anchorMode":       map[string]any{"type": "string", "enum": []string{"zh", "en", "union"}},
+					"stripPunctuation": map[string]any{"type": "boolean"},
+				},
+			},
+		},
+		{
+			Name:        "set_canvas_and_subtitle_style",
+			Description: "设置 M27 自由画幅比例 (9:16/16:9/4:5/1:1/3:4/4:3/21:9/custom)、自定义偶数分辨率及第一行/第二行独立字幕字体、字号与垂直高度 posY。",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"projectId":    map[string]any{"type": "string"},
+					"aspectRatio":  map[string]any{"type": "string"},
+					"canvasWidth":  map[string]any{"type": "integer"},
+					"canvasHeight": map[string]any{"type": "integer"},
+					"line1":        map[string]any{"type": "object"},
+					"line2":        map[string]any{"type": "object"},
+				},
+			},
+		},
+		{
+			Name:        "export_jianying_draft",
+			Description: "导出剪映专业版 6.0.1 草稿 (new_version=75.0.0, 含完整 draft_materials/draft_virtual_store.json 及 M27 双行样式)，可选登记到剪映根目录。",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"projectId":       map[string]any{"type": "string"},
+					"draftName":       map[string]any{"type": "string"},
+					"registerRoot":    map[string]any{"type": "boolean"},
+					"jianyingRootDir": map[string]any{"type": "string"},
+				},
+			},
+		},
+		{
+			Name:        "render_mp4",
+			Description: "使用真实 FFmpeg 拼接视频轨、混音并硬烧录 M27 双行独立样式 ASS 字幕输出可播放 MP4 成片。",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"projectId":     map[string]any{"type": "string"},
+					"filename":      map[string]any{"type": "string"},
+					"burnSubtitles": map[string]any{"type": "boolean"},
+				},
+			},
+		},
+		{
+			Name:        "detect_silence",
+			Description: "使用真实 FFmpeg silencedetect 检测工程内真实音频/视频素材的静音区间。",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"projectId":      map[string]any{"type": "string"},
+					"assetId":        map[string]any{"type": "string"},
+					"noiseDb":        map[string]any{"type": "number"},
+					"minDurationSec": map[string]any{"type": "number"},
+				},
+			},
+		},
+		{
+			Name:        "flexible_split",
+			Description: "执行 5 模式自由分集（by_count / by_duration / by_markers / by_chapters / by_company_preset）。",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"projectId":         map[string]any{"type": "string"},
+					"mode":              map[string]any{"type": "string"},
+					"targetCount":       map[string]any{"type": "integer"},
+					"targetDurationSec": map[string]any{"type": "number"},
+					"markers":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+				},
+			},
+		},
+		{
+			Name:        "manage_shot_review",
+			Description: "新增、确认或移除镜头连戏/画面瑕疵/切点复核标记。",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"projectId":   map[string]any{"type": "string"},
+					"action":      map[string]any{"type": "string", "enum": []string{"add", "resolve", "remove"}},
+					"reviewId":    map[string]any{"type": "string"},
+					"atFrames":    map[string]any{"type": "integer"},
+					"kind":        map[string]any{"type": "string"},
+					"description": map[string]any{"type": "string"},
+					"evidence":    map[string]any{"type": "string"},
+				},
+				"required": []string{"action"},
+			},
+		},
+		{
+			Name:        "waveform_summary",
+			Description: "通过真实 FFmpeg 解码 16kHz PCM 返回指定素材的归一化音频波形峰值。",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"projectId": map[string]any{"type": "string"},
+					"assetId":   map[string]any{"type": "string"},
+					"buckets":   map[string]any{"type": "integer"},
+				},
+				"required": []string{"assetId"},
+			},
+		},
+	}
+}
+
+// HandleCodexMCPJSONRPC handles a single JSON-RPC 2.0 MCP request (initialize / ping / tools/list / tools/call).
+func (s *Service) HandleCodexMCPJSONRPC(ctx context.Context, userID, defaultProjectID string, rawReq []byte) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var req struct {
+		JSONRPC string         `json:"jsonrpc"`
+		ID      any            `json:"id"`
+		Method  string         `json:"method"`
+		Params  map[string]any `json:"params"`
+	}
+	if err := json.Unmarshal(rawReq, &req); err != nil {
+		resp := map[string]any{
+			"jsonrpc": "2.0",
+			"id":      nil,
+			"error":   map[string]any{"code": -32700, "message": "Parse error: " + err.Error()},
+		}
+		return json.Marshal(resp)
+	}
+
+	reply := map[string]any{
+		"jsonrpc": "2.0",
+		"id":      req.ID,
+	}
+
+	switch req.Method {
+	case "initialize":
+		ver := paramString(req.Params, "protocolVersion")
+		switch ver {
+		case "2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25":
+		default:
+			ver = "2025-06-18"
+		}
+		reply["result"] = map[string]any{
+			"protocolVersion": ver,
+			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"serverInfo":      map[string]any{"name": "huahua-edit-mcp", "version": "6.0.0"},
+		}
+	case "notifications/initialized", "initialized", "ping":
+		reply["result"] = map[string]any{}
+	case "tools/list":
+		reply["result"] = map[string]any{"tools": CodexMCPToolDefs()}
+	case "tools/call":
+		toolName := paramString(req.Params, "name")
+		args, _ := req.Params["arguments"].(map[string]any)
+		if args == nil {
+			args = map[string]any{}
+		}
+		projID := defaultText(paramString(args, "projectId"), defaultProjectID)
+		toolRes, err := s.dispatchMCPToolCall(ctx, userID, projID, toolName, args)
+		if err != nil {
+			reply["result"] = map[string]any{
+				"isError": true,
+				"content": []map[string]any{{"type": "text", "text": err.Error()}},
+			}
+		} else {
+			reply["result"] = toolRes
+		}
+	default:
+		reply["error"] = map[string]any{"code": -32601, "message": "Method not found: " + req.Method}
+	}
+	return json.Marshal(reply)
+}
+
+func (s *Service) dispatchMCPToolCall(ctx context.Context, userID, projectID, toolName string, args map[string]any) (map[string]any, error) {
+	textContent := func(v any) (map[string]any, error) {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"content": []map[string]any{{"type": "text", "text": string(b)}},
+		}, nil
+	}
+
+	switch toolName {
+	case "read_timeline":
+		proj, err := s.GetProject(userID, projectID)
+		if err != nil {
+			return nil, err
+		}
+		return textContent(proj)
+
+	case "edit_timeline":
+		rawOps, ok := args["operations"].([]any)
+		if !ok || len(rawOps) == 0 {
+			return nil, errors.New("operations 数组不能为空")
+		}
+		s.mu.Lock()
+		proj, err := s.requireOwnedProjectLocked(userID, projectID)
+		if err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+		if reqRev := paramInt(args, "revision"); reqRev > 0 && int64(reqRev) != proj.Timeline.Revision {
+			s.mu.Unlock()
+			return nil, fmt.Errorf("时间线修订号冲突：传入 %d，当前为 %d，请先 read_timeline", reqRev, proj.Timeline.Revision)
+		}
+		working := proj.Timeline.Clone()
+		assetMap := make(map[string]timeline.MediaAssetMeta, len(proj.Assets))
+		for k, v := range proj.Assets {
+			assetMap[k] = v.ToTimelineMeta()
+		}
+		projID := proj.ID
+		s.mu.Unlock()
+
+		before := working.Clone()
+		extra := make(map[string]any)
+		var outcomes []string
+		for _, item := range rawOps {
+			opObj, ok := item.(map[string]any)
+			if !ok {
+				return nil, errors.New("operation 元素必须是 JSON 对象")
+			}
+			opType := paramString(opObj, "type")
+			opParams, _ := opObj["params"].(map[string]any)
+			if opParams == nil {
+				opParams = make(map[string]any, len(opObj))
+				for k, v := range opObj {
+					if k != "type" {
+						opParams[k] = v
+					}
+				}
+			}
+			act := CodexPlannedAction{Type: opType, Params: opParams}
+			msg, err := executeCodexPlannedAction(working, assetMap, &act, CodexSessionRequest{ProjectID: projID, Force: true}, extra)
+			if err != nil {
+				return nil, err
+			}
+			outcomes = append(outcomes, msg)
+		}
+
+		s.mu.Lock()
+		liveProj, err := s.requireOwnedProjectLocked(userID, projID)
+		if err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+		liveProj.Timeline = working
+		liveProj.UpdatedAt = time.Now()
+		liveProj.LastActionLabel = "Codex MCP 编辑：" + truncatePreview(strings.Join(outcomes, "；"), 48)
+		_ = s.saveLocked()
+		clientProj := s.sanitizeProjectForClient(userID, liveProj)
+		s.mu.Unlock()
+
+		return textContent(map[string]any{
+			"ok":       true,
+			"outcomes": outcomes,
+			"diff":     computeTimelineDiff(before, working),
+			"project":  clientProj,
+			"extra":    nonEmptyMap(extra),
+		})
+
+	case "preview_frame":
+		atSec := paramFloat(args, "at")
+		jpg, err := s.RenderProjectFrameJPEG(ctx, userID, projectID, atSec, "")
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"content": []map[string]any{
+				{"type": "text", "text": fmt.Sprintf("时间线 %.3f 秒画面帧", atSec)},
+				{"type": "image", "mimeType": "image/jpeg", "data": base64.StdEncoding.EncodeToString(jpg)},
+			},
+		}, nil
+
+	case "preview_frames":
+		rawTimes, ok := args["times"].([]any)
+		if !ok || len(rawTimes) == 0 || len(rawTimes) > 8 {
+			return nil, errors.New("times 需提供 1 至 8 个时间点（秒）")
+		}
+		content := make([]map[string]any, 0, len(rawTimes)*2)
+		for _, rt := range rawTimes {
+			atSec := paramFloat(map[string]any{"v": rt}, "v")
+			jpg, err := s.RenderProjectFrameJPEG(ctx, userID, projectID, atSec, "")
+			if err != nil {
+				return nil, err
+			}
+			content = append(content,
+				map[string]any{"type": "text", "text": fmt.Sprintf("时间线 %.3f 秒", atSec)},
+				map[string]any{"type": "image", "mimeType": "image/jpeg", "data": base64.StdEncoding.EncodeToString(jpg)},
+			)
+		}
+		return map[string]any{"content": content}, nil
+
+	case "preview_source":
+		assetID := paramString(args, "assetId")
+		atSec := paramFloat(args, "at")
+		jpg, err := s.RenderProjectFrameJPEG(ctx, userID, projectID, atSec, assetID)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"content": []map[string]any{
+				{"type": "text", "text": fmt.Sprintf("素材 %s @ %.3f 秒", assetID, atSec)},
+				{"type": "image", "mimeType": "image/jpeg", "data": base64.StdEncoding.EncodeToString(jpg)},
+			},
+		}, nil
+
+	case "align_subtitles":
+		proj, err := s.GetProject(userID, projectID)
+		if err != nil {
+			return nil, err
+		}
+		zhSrc := paramString(args, "zhContent")
+		enSrc := paramString(args, "enContent")
+		if zhSrc == "" && enSrc == "" {
+			zhSrc, enSrc = extractTimelineCaptionsAsSRT(proj.Timeline)
+		}
+		alignRes, err := s.AlignBilingualSubtitles(userID, BilingualAlignRequest{
+			ProjectID:              proj.ID,
+			ZhContent:              zhSrc,
+			EnContent:              enSrc,
+			AnchorMode:             defaultText(paramString(args, "anchorMode"), "zh"),
+			StripPunctuation:       paramBool(args, "stripPunctuation"),
+			SeparateJianyingTracks: true,
+			ApplyToProject:         true,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return textContent(alignRes)
+
+	case "set_canvas_and_subtitle_style":
+		proj, err := s.GetProject(userID, projectID)
+		if err != nil {
+			return nil, err
+		}
+		curCfg := timeline.DefaultSubtitleStyleConfig()
+		if proj.Timeline != nil && proj.Timeline.SubtitleStyle != nil {
+			curCfg = *proj.Timeline.SubtitleStyle
+		} else if proj.Timeline != nil {
+			w, h, r := timeline.ResolveCustomCanvasDimensions(proj.Timeline.Ratio, proj.Timeline.CanvasWidth, proj.Timeline.CanvasHeight)
+			curCfg.AspectRatio = r
+			curCfg.CanvasWidth = w
+			curCfg.CanvasHeight = h
+		}
+		if ar := paramString(args, "aspectRatio"); ar != "" {
+			curCfg.AspectRatio = ar
+		}
+		if cw := paramInt(args, "canvasWidth"); cw > 0 {
+			curCfg.CanvasWidth = cw
+		}
+		if ch := paramInt(args, "canvasHeight"); ch > 0 {
+			curCfg.CanvasHeight = ch
+		}
+		if l1Raw, ok := args["line1"].(map[string]any); ok {
+			mergeLineStyleMap(&curCfg.Line1, l1Raw)
+		}
+		if l2Raw, ok := args["line2"].(map[string]any); ok {
+			mergeLineStyleMap(&curCfg.Line2, l2Raw)
+		}
+		updated, err := s.ApplyProjectOperation(userID, TimelineOpRequest{
+			ProjectID:    proj.ID,
+			Op:           "set_settings",
+			Ratio:        curCfg.AspectRatio,
+			AspectRatio:  curCfg.AspectRatio,
+			CanvasWidth:  curCfg.CanvasWidth,
+			CanvasHeight: curCfg.CanvasHeight,
+			StyleConfig:  &curCfg,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return textContent(map[string]any{"ok": true, "project": updated})
+
+	case "export_jianying_draft":
+		if paramBool(args, "registerRoot") {
+			reg, err := s.RegisterProjectDraftToJianying(ctx, userID, RegisterJianyingRequest{
+				ProjectID:         projectID,
+				DraftName:         paramString(args, "draftName"),
+				JianyingRootDir:   paramString(args, "jianyingRootDir"),
+				AllowOverwrite:    true,
+				AllowWhileRunning: true,
+			})
+			if err != nil {
+				return nil, err
+			}
+			return textContent(reg)
+		}
+		exp, err := s.ExportProjectJianyingDraft(userID, ExportDraftRequest{
+			ProjectID:         projectID,
+			DraftName:         paramString(args, "draftName"),
+			AllowOverwrite:    true,
+			AllowWhileRunning: true,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return textContent(exp)
+
+	case "render_mp4":
+		burn := true
+		if v, ok := args["burnSubtitles"].(bool); ok {
+			burn = v
+		}
+		res, err := s.RenderProjectMP4(ctx, userID, RenderMP4Request{
+			ProjectID:     projectID,
+			Filename:      paramString(args, "filename"),
+			BurnSubtitles: &burn,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return textContent(res)
+
+	case "detect_silence":
+		tc := s.Toolchain()
+		if !tc.Available || tc.FFmpegPath == "" {
+			return nil, errors.New("未检测到 FFmpeg，无法执行 silencedetect")
+		}
+		noiseDB := paramFloat(args, "noiseDb")
+		if noiseDB == 0 {
+			noiseDB = -35.0
+		}
+		minDur := paramFloat(args, "minDurationSec")
+		if minDur <= 0 {
+			minDur = 0.5
+		}
+		assetID := paramString(args, "assetId")
+		var all []DetectedSilenceSpan
+		if assetID != "" {
+			_, _, absPath, err := s.resolveProjectAssetFile(userID, projectID, assetID)
+			if err != nil {
+				return nil, err
+			}
+			spans, err := DetectAudioSilencesFFmpeg(ctx, tc.FFmpegPath, absPath, noiseDB, minDur)
+			if err != nil {
+				return nil, err
+			}
+			for i := range spans {
+				spans[i].AssetID = assetID
+			}
+			all = spans
+		} else {
+			proj, err := s.GetProject(userID, projectID)
+			if err != nil {
+				return nil, err
+			}
+			for id := range proj.Assets {
+				_, asset, absPath, rErr := s.resolveProjectAssetFile(userID, proj.ID, id)
+				if rErr != nil || (asset.Kind != "audio" && !asset.HasAudio) {
+					continue
+				}
+				spans, sErr := DetectAudioSilencesFFmpeg(ctx, tc.FFmpegPath, absPath, noiseDB, minDur)
+				if sErr == nil {
+					for i := range spans {
+						spans[i].AssetID = id
+					}
+					all = append(all, spans...)
+				}
+			}
+		}
+		return textContent(map[string]any{"ok": true, "silences": all, "count": len(all)})
+
+	case "flexible_split":
+		var markers []string
+		if rawM, ok := args["markers"].([]any); ok {
+			for _, x := range rawM {
+				if s, ok := x.(string); ok {
+					markers = append(markers, s)
+				}
+			}
+		}
+		plan, err := s.PlanFlexibleEpisodeSplit(userID, FlexibleSplitRequest{
+			ProjectID:         projectID,
+			Mode:              defaultText(paramString(args, "mode"), SplitModeByDuration),
+			TargetCount:       paramInt(args, "targetCount"),
+			TargetDurationSec: paramFloat(args, "targetDurationSec"),
+			Markers:           markers,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return textContent(plan)
+
+	case "manage_shot_review":
+		updated, err := s.CodexManageShotReview(userID, ShotReviewActionRequest{
+			ProjectID:   projectID,
+			Action:      paramString(args, "action"),
+			ReviewID:    paramString(args, "reviewId"),
+			AtFrames:    int64(paramInt(args, "atFrames")),
+			Kind:        paramString(args, "kind"),
+			Description: paramString(args, "description"),
+			Evidence:    paramString(args, "evidence"),
+		})
+		if err != nil {
+			return nil, err
+		}
+		return textContent(map[string]any{"ok": true, "project": updated})
+
+	case "waveform_summary":
+		assetID := paramString(args, "assetId")
+		buckets := paramInt(args, "buckets")
+		peaks, err := s.ExtractAudioWaveformPeaks(ctx, userID, projectID, assetID, buckets)
+		if err != nil {
+			return nil, err
+		}
+		return textContent(map[string]any{"ok": true, "assetId": assetID, "peaks": peaks})
+
+	default:
+		return nil, fmt.Errorf("未知 MCP 工具: %s", toolName)
+	}
+}
+
+func mergeLineStyleMap(dst *timeline.SubtitleLineStyle, m map[string]any) {
+	if dst == nil || m == nil {
+		return
+	}
+	if v := paramString(m, "fontFamily"); v != "" {
+		dst.FontFamily = v
+	}
+	if v, ok := m["fontSize"]; ok && v != nil {
+		dst.FontSize = paramFloat(m, "fontSize")
+	}
+	if v, ok := m["lineHeight"]; ok && v != nil {
+		dst.LineHeight = paramFloat(m, "lineHeight")
+	}
+	if v, ok := m["posX"]; ok && v != nil {
+		dst.PosX = paramFloat(m, "posX")
+	}
+	if v, ok := m["posY"]; ok && v != nil {
+		dst.PosY = paramFloat(m, "posY")
+	}
+	if v, ok := m["bold"].(bool); ok {
+		dst.Bold = v
+	}
+	if v, ok := m["italic"].(bool); ok {
+		dst.Italic = v
+	}
+	if v := paramString(m, "textColor"); v != "" {
+		dst.TextColor = v
+	}
+	if v := paramString(m, "strokeColor"); v != "" {
+		dst.StrokeColor = v
+	}
+	if v, ok := m["strokeWidth"]; ok && v != nil {
+		dst.StrokeWidth = paramFloat(m, "strokeWidth")
+	}
+	if v := paramString(m, "backgroundColor"); v != "" {
+		dst.BackgroundColor = v
+	}
+	if v, ok := m["backgroundAlpha"]; ok && v != nil {
+		dst.BackgroundAlpha = paramFloat(m, "backgroundAlpha")
+	}
+	if v, ok := m["letterSpacing"]; ok && v != nil {
+		dst.LetterSpacing = paramFloat(m, "letterSpacing")
+	}
+}
+
+// ServeCodexMCPStdio runs a real newline-delimited JSON-RPC 2.0 MCP server over stdio (io.Reader / io.Writer).
+func ServeCodexMCPStdio(ctx context.Context, r io.Reader, w io.Writer, svc *Service, userID, projectID string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for scanner.Scan() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		// Skip notifications with no "id"
+		var peek map[string]any
+		if json.Unmarshal([]byte(line), &peek) != nil {
+			continue
+		}
+		if _, hasID := peek["id"]; !hasID {
+			continue
+		}
+		respBytes, err := svc.HandleCodexMCPJSONRPC(ctx, userID, projectID, []byte(line))
+		if err != nil {
+			continue
+		}
+		if _, err := fmt.Fprintf(w, "%s\n", respBytes); err != nil {
+			return err
+		}
+	}
+	return scanner.Err()
+}
+
+// ============================================================================
+// Live Codex SSE Execution Stream + Cancellation + Pre-Edit Snapshot Rollback
+// ============================================================================
+
+type CodexSSEEvent struct {
+	Seq     int            `json:"seq"`
+	Kind    string         `json:"kind"` // stage | tool_start | tool_done | note | done | error | cancelled
+	Text    string         `json:"text"`
+	Payload map[string]any `json:"payload,omitempty"`
+	At      time.Time      `json:"at"`
+}
+
+type CodexLiveRun struct {
+	ID              string
+	OwnerUserID     string
+	ProjectID       string
+	PreEditSnapshot *timeline.CanonicalTimeline
+	cancel          context.CancelFunc
+
+	mu     sync.Mutex
+	events []CodexSSEEvent
+	done   bool
+	subs   map[chan CodexSSEEvent]struct{}
+}
+
+var (
+	liveRunsMu sync.Mutex
+	liveRuns   = make(map[string]*CodexLiveRun)
+)
+
+func (r *CodexLiveRun) emit(kind, text string, payload map[string]any) {
+	r.mu.Lock()
+	ev := CodexSSEEvent{
+		Seq:     len(r.events) + 1,
+		Kind:    kind,
+		Text:    text,
+		Payload: payload,
+		At:      time.Now(),
+	}
+	r.events = append(r.events, ev)
+	if kind == "done" || kind == "error" || kind == "cancelled" {
+		r.done = true
+	}
+	for ch := range r.subs {
+		select {
+		case ch <- ev:
+		default:
+		}
+	}
+	r.mu.Unlock()
+}
+
+func (s *Service) StartCodexLiveRun(userID string, req CodexExecuteRequest) (*CodexLiveRun, error) {
+	s.mu.Lock()
+	proj, err := s.requireOwnedProjectLocked(userID, req.ProjectID)
+	if err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	snap := proj.Timeline.Clone()
+	projID := proj.ID
+	s.mu.Unlock()
+
+	runCtx, cancel := context.WithTimeout(context.Background(), 600*time.Second)
+	run := &CodexLiveRun{
+		ID:              "crun_" + newHexID(6),
+		OwnerUserID:     userID,
+		ProjectID:       projID,
+		PreEditSnapshot: snap,
+		cancel:          cancel,
+		subs:            make(map[chan CodexSSEEvent]struct{}),
+	}
+
+	liveRunsMu.Lock()
+	if len(liveRuns) > 40 {
+		for k, v := range liveRuns {
+			v.mu.Lock()
+			isDone := v.done
+			v.mu.Unlock()
+			if isDone {
+				delete(liveRuns, k)
+			}
+		}
+	}
+	liveRuns[run.ID] = run
+	liveRunsMu.Unlock()
+
+	go func() {
+		defer cancel()
+		run.emit("stage", "已保存改前时间线快照，正在连接 Codex 剪辑引擎…", map[string]any{"runId": run.ID, "projectId": projID})
+		select {
+		case <-runCtx.Done():
+			run.emit("cancelled", "任务已取消", nil)
+			return
+		default:
+		}
+		updatedProj, rec, execErr := s.ExecuteCodexInstruction(userID, req)
+		if runCtx.Err() != nil {
+			run.emit("cancelled", "任务已由用户中止", nil)
+			return
+		}
+		if execErr != nil {
+			run.emit("error", execErr.Error(), map[string]any{"record": rec})
+			return
+		}
+		if rec != nil {
+			for _, act := range rec.PlannedActions {
+				run.emit("tool_done", act.Description, map[string]any{
+					"type":     act.Type,
+					"executed": act.Executed,
+					"outcome":  act.Outcome,
+				})
+			}
+		}
+		run.emit("done", defaultText(rec.ReplyText, "Codex 剪辑执行完成"), map[string]any{
+			"runId":   run.ID,
+			"project": updatedProj,
+			"record":  rec,
+		})
+	}()
+
+	return run, nil
+}
+
+// CancelCodexLiveRun aborts a running Codex session and optionally rolls back to its pre-edit snapshot.
+func (s *Service) CancelCodexLiveRun(userID, runID string, rollback bool) (*EditProject, error) {
+	liveRunsMu.Lock()
+	run, ok := liveRuns[strings.TrimSpace(runID)]
+	liveRunsMu.Unlock()
+	if !ok || run.OwnerUserID != userID {
+		return nil, errors.New("未找到对应的 Codex 执行任务")
+	}
+	if run.cancel != nil {
+		run.cancel()
+	}
+	run.emit("cancelled", "已中止执行", map[string]any{"rollback": rollback})
+
+	if rollback && run.PreEditSnapshot != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		proj, err := s.requireOwnedProjectLocked(userID, run.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		proj.Timeline = run.PreEditSnapshot.Clone()
+		proj.UpdatedAt = time.Now()
+		proj.LastActionLabel = "一键回滚至 Codex 改前快照"
+		_ = s.saveLocked()
+		return s.sanitizeProjectForClient(userID, proj), nil
+	}
+	return s.GetProject(userID, run.ProjectID)
+}
+
+// ServeCodexSSEStream handles POST (starts live run and streams SSE) or GET ?runId=... (subscribes to SSE).
+func (s *Service) ServeCodexSSEStream(w http.ResponseWriter, r *http.Request, userID string) {
+	var run *CodexLiveRun
+	if r.Method == http.MethodPost {
+		var req CodexExecuteRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeEditingJSON(w, http.StatusBadRequest, map[string]any{"error": "请求参数格式无效"})
+			return
+		}
+		var err error
+		run, err = s.StartCodexLiveRun(userID, req)
+		if err != nil {
+			writeEditingJSONError(w, err)
+			return
+		}
+	} else {
+		runID := strings.TrimSpace(r.URL.Query().Get("runId"))
+		liveRunsMu.Lock()
+		cand, ok := liveRuns[runID]
+		liveRunsMu.Unlock()
+		if !ok || cand.OwnerUserID != userID {
+			writeEditingJSON(w, http.StatusNotFound, map[string]any{"error": "未找到对应的实时事件流"})
+			return
+		}
+		run = cand
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Codex-Run-Id", run.ID)
+
+	flusher, _ := w.(http.Flusher)
+	ch := make(chan CodexSSEEvent, 32)
+	run.mu.Lock()
+	history := append([]CodexSSEEvent(nil), run.events...)
+	alreadyDone := run.done
+	if !alreadyDone {
+		run.subs[ch] = struct{}{}
+	}
+	run.mu.Unlock()
+
+	defer func() {
+		run.mu.Lock()
+		delete(run.subs, ch)
+		run.mu.Unlock()
+	}()
+
+	writeEvent := func(ev CodexSSEEvent) {
+		b, err := json.Marshal(ev)
+		if err != nil {
+			return
+		}
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Kind, b)
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+
+	for _, ev := range history {
+		writeEvent(ev)
+	}
+	if alreadyDone {
+		return
+	}
+
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			_, _ = fmt.Fprint(w, ": ping\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+		case ev := <-ch:
+			writeEvent(ev)
+			if ev.Kind == "done" || ev.Kind == "error" || ev.Kind == "cancelled" {
+				return
+			}
+		}
+	}
 }

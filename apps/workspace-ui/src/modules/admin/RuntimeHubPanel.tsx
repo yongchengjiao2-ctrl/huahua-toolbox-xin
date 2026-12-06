@@ -24,13 +24,16 @@ import {
   getCachedNativeCapabilities,
   getNativeCapabilities,
   isInDesktopShell,
+  onDesktopMessage,
   onNativeCapabilities,
   openHuahuaFilm,
   openLxMusic,
   openLxMusicSources,
   openRealYingce,
   pickRuntimeFolder,
+  postDesktopShellMessage,
   type NativeCapabilities,
+  type PickRuntimeFolderResult,
   type RuntimeComponentKey,
 } from "@/core/desktop";
 import { copyText, fmtBytes, fmtDateTime } from "@/core/format";
@@ -55,6 +58,32 @@ import {
   type Tone,
 } from "@/ui";
 
+interface TTSPreflightItem {
+  key: string;
+  label: string;
+  path?: string;
+  ok: boolean;
+  required: boolean;
+  detail?: string;
+}
+
+interface TTSPreflightReport {
+  component: string;
+  rootDir: string;
+  layout: string;
+  complete: boolean;
+  pythonPath?: string;
+  entryScript?: string;
+  modelDir?: string;
+  totalSizeBytes?: number;
+  totalSizeGb?: number;
+  integrityVerified?: boolean;
+  integrityError?: string;
+  missingItems?: string[];
+  items?: TTSPreflightItem[];
+  summary?: string;
+}
+
 interface DetectedCandidate {
   path: string;
   source: string;
@@ -63,6 +92,9 @@ interface DetectedCandidate {
   entryScript?: string;
   endpointUrl?: string;
   endpointAlive?: boolean;
+  complete?: boolean;
+  totalSizeGb?: number;
+  missingItems?: string[];
   notes?: string;
 }
 
@@ -77,11 +109,14 @@ interface ComponentStatus {
   version?: string;
   ffmpegPath?: string;
   ffprobePath?: string;
+  pythonPath?: string;
   entryScript?: string;
   endpointUrl?: string;
   endpointAlive?: boolean;
   modelsDir?: string;
   voicesDir?: string;
+  totalSizeGb?: number;
+  preflight?: TTSPreflightReport;
   message?: string;
   actionHint?: string;
   detectedCandidates?: DetectedCandidate[];
@@ -100,10 +135,12 @@ interface TTSRuntimeInfo {
   tts1Script?: string;
   tts1Endpoint?: string;
   tts1Alive?: boolean;
+  tts1Complete?: boolean;
   tts2Path?: string;
   tts2Script?: string;
   tts2Endpoint?: string;
   tts2Alive?: boolean;
+  tts2Complete?: boolean;
   preferredEngine?: string;
   preferredEndpoint?: string;
   message?: string;
@@ -145,13 +182,16 @@ interface RuntimeStatusSnapshot {
   activeTasks?: DownloadTask[];
 }
 
+type HubComponentKey = RuntimeComponentKey | "tts1" | "tts2";
+
 interface ComponentMetaDef {
-  key: RuntimeComponentKey;
+  key: HubComponentKey;
   title: string;
   subtitle: string;
   icon: React.ReactNode;
   pathPlaceholder: string;
   supportsEndpoint?: boolean;
+  endpointPlaceholder?: string;
   supportsDirectDownload?: boolean;
   mirrorPlaceholder: string;
 }
@@ -160,20 +200,31 @@ const RUNTIME_COMPONENTS: ComponentMetaDef[] = [
   {
     key: "ffmpeg",
     title: "FFmpeg 音视频处理引擎",
-    subtitle: "剪映草稿合成、花花剪辑、批量排版、去字幕与音视频转码必备核心",
+    subtitle: "剪映草稿合成、花花剪辑、批量排版、去字幕与 TTS 参考音 24kHz 单声道转码核心",
     icon: <Clapperboard size={16} />,
-    pathPlaceholder: "例如：C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe 或包含 bin\\ffmpeg.exe 的目录",
+    pathPlaceholder: "例如：D:\\ffmpeg\\bin\\ffmpeg.exe 或包含 bin\\ffmpeg.exe 的目录",
     supportsDirectDownload: true,
     mirrorPlaceholder: "留空使用官方默认 FFmpeg 镜像，或粘贴自定义 ZIP 下载地址",
   },
   {
-    key: "tts",
-    title: "TTS 本地配音引擎",
-    subtitle: "AI 语音配音工坊、多角色台词配音与本地情感合成服务（兼容 TTS1 / TTS2）",
+    key: "tts1",
+    title: "TTS 1 · Index-TTS2 配音引擎（端口 7860）",
+    subtitle: "本地零样本音色克隆与情感控制引擎（支持 tts-cache-root.txt 与非系统盘 HuahuaToolboxCache 自动探测）",
     icon: <Mic size={16} />,
-    pathPlaceholder: "例如：D:\\Runtimes\\tts 本地语音合成目录",
+    pathPlaceholder: "例如：D:\\HuahuaToolboxCache\\<用户名>\\tts（含 tts-runtime + tts-models + tts-hf-cache）",
     supportsEndpoint: true,
-    mirrorPlaceholder: "粘贴本地 TTS 运行包 ZIP 镜像地址（支持 SHA-256 校验）",
+    endpointPlaceholder: "例如：http://127.0.0.1:7860",
+    mirrorPlaceholder: "粘贴 Index-TTS2 离线整合包 ZIP 地址（支持最大 32 GiB 安全解压）",
+  },
+  {
+    key: "tts2",
+    title: "TTS 2 · VoxCPM2 情感克隆引擎（端口 8808）",
+    subtitle: "本地高表现力情感合成与极致克隆引擎（支持便携包与 .venv 布局，目录绑定 distlib SHA-256 校验）",
+    icon: <Sparkles size={16} />,
+    pathPlaceholder: "例如：D:\\HuahuaToolboxCache\\<用户名>\\tts2-runtime 或 D:\\voxcpm",
+    supportsEndpoint: true,
+    endpointPlaceholder: "例如：http://127.0.0.1:8808",
+    mirrorPlaceholder: "粘贴 VoxCPM2 离线整合包 ZIP 地址（支持最大 32 GiB 安全解压）",
   },
   {
     key: "yingce",
@@ -200,6 +251,52 @@ const RUNTIME_COMPONENTS: ComponentMetaDef[] = [
     mirrorPlaceholder: "粘贴 LibVLC win-x64 ZIP 镜像地址",
   },
 ];
+
+function pickHubRuntimeFolder(component: HubComponentKey): Promise<PickRuntimeFolderResult> {
+  if (component === "tts1" || component === "tts2") {
+    if (!isInDesktopShell()) {
+      return Promise.resolve({
+        ok: false,
+        cancelled: false,
+        component,
+        error: "当前处于浏览器模式，无法打开系统目录弹窗；请在下方粘贴本地绝对路径后挂载。",
+      });
+    }
+    return new Promise<PickRuntimeFolderResult>((resolve) => {
+      const requestId = `pick_${component}_${Date.now()}`;
+      let settled = false;
+      const finish = (res: PickRuntimeFolderResult) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        unsub();
+        resolve(res);
+      };
+      const unsub = onDesktopMessage("runtime_folder_picked", (msg) => {
+        if (msg?.requestId && msg.requestId !== requestId) return;
+        finish({
+          ok: Boolean(msg?.ok),
+          cancelled: Boolean(msg?.cancelled),
+          component: String(msg?.component || component),
+          path: String(msg?.path || ""),
+          error: String(msg?.error || ""),
+        });
+      });
+      const timer = window.setTimeout(
+        () => finish({ ok: false, cancelled: true, component, error: "等待目录选择超时，请重试。" }),
+        300_000
+      );
+      const sent = postDesktopShellMessage({
+        type: "pick_runtime_folder",
+        action: "pick_runtime_folder",
+        component,
+        requestId,
+      });
+      if (!sent) finish({ ok: false, cancelled: false, component, error: "未能与桌面壳通信。" });
+    });
+  }
+  return pickRuntimeFolder(component);
+}
 
 const ACTIVE_STAGES = new Set(["downloading", "verifying_sha256", "extracting"]);
 
@@ -378,7 +475,7 @@ export function RuntimeHubPanel() {
   };
 
   const resolveComponentStatus = useCallback(
-    (key: RuntimeComponentKey): ComponentStatus | null => {
+    (key: HubComponentKey): ComponentStatus | null => {
       if (!snapshot) return null;
       const fromMap = snapshot.components?.[key];
       if (fromMap) return fromMap;
@@ -392,7 +489,7 @@ export function RuntimeHubPanel() {
   );
 
   const resolveNativeOverlayPath = useCallback(
-    (key: RuntimeComponentKey): { detected: boolean; path: string } => {
+    (key: HubComponentKey): { detected: boolean; path: string } => {
       if (!nativeCaps) return { detected: false, path: "" };
       switch (key) {
         case "yingce":
@@ -408,7 +505,7 @@ export function RuntimeHubPanel() {
     [nativeCaps]
   );
 
-  const handlePickAndLink = async (key: RuntimeComponentKey) => {
+  const handlePickAndLink = async (key: HubComponentKey) => {
     if (!inShell) {
       toast.info("当前处于浏览器预览模式，无法弹出系统目录选择器；请在下方输入框粘贴本机绝对路径后点击「挂载路径」。");
       setExpandedAdvanced((prev) => ({ ...prev, [key]: true }));
@@ -416,7 +513,7 @@ export function RuntimeHubPanel() {
     }
     setCompBusy(key, "pick");
     try {
-      const picked = await pickRuntimeFolder(key);
+      const picked = await pickHubRuntimeFolder(key);
       if (picked.cancelled) return;
       if (!picked.ok || !picked.path) {
         toast.error(picked.error || "所选目录未通过组件完整性校验");
@@ -439,11 +536,12 @@ export function RuntimeHubPanel() {
     }
   };
 
-  const handleManualLink = async (key: RuntimeComponentKey, explicitPath?: string) => {
+  const handleManualLink = async (key: HubComponentKey, explicitPath?: string) => {
     const targetPath = (explicitPath ?? pathDrafts[key] ?? "").trim();
     const targetEndpoint = (endpointDrafts[key] || "").trim();
+    const isTtsKey = key === "tts1" || key === "tts2" || key === "tts";
     if (!targetPath && !targetEndpoint) {
-      toast.warning("请先输入本地目录/可执行文件路径" + (key === "tts" ? "或本地 HTTP 服务端点" : ""));
+      toast.warning("请先输入本地目录/可执行文件路径" + (isTtsKey ? "或本地 HTTP 服务端点" : ""));
       return;
     }
     setCompBusy(key, "link");
@@ -470,7 +568,7 @@ export function RuntimeHubPanel() {
     }
   };
 
-  const handleUnlink = async (key: RuntimeComponentKey, title: string) => {
+  const handleUnlink = async (key: HubComponentKey, title: string) => {
     const ok = await confirm({
       title: `解除「${title}」的本地挂载？`,
       message: "仅移除路径关联记录，不会删除您电脑上的原有文件；解除后系统将恢复自动探测。",
@@ -541,17 +639,17 @@ export function RuntimeHubPanel() {
     }
   };
 
-  // 统计 5 大组件就绪数
+  // 统计 6 大核心组件就绪数（FFmpeg + TTS1 + TTS2 + 影策 + 洛雪 + LibVLC）
   const readyCount = useMemo(() => {
     return RUNTIME_COMPONENTS.reduce((acc, def) => {
       const st = resolveComponentStatus(def.key);
       const nat = resolveNativeOverlayPath(def.key);
-      const ttsReady = def.key === "tts" && Boolean(snapshot?.tts?.available);
       const ok =
-        st?.status === "ready" ||
-        st?.status === "linked_existing" ||
-        nat.detected ||
-        ttsReady;
+        def.key === "tts1"
+          ? Boolean(st?.preflight?.complete || st?.endpointAlive || snapshot?.tts?.tts1Complete)
+          : def.key === "tts2"
+          ? Boolean(st?.preflight?.complete || st?.endpointAlive || snapshot?.tts?.tts2Complete)
+          : st?.status === "ready" || st?.status === "linked_existing" || nat.detected;
       return acc + (ok ? 1 : 0);
     }, 0);
   }, [resolveComponentStatus, resolveNativeOverlayPath, snapshot]);
@@ -679,10 +777,10 @@ export function RuntimeHubPanel() {
               hint={tasks.length ? `累计记录 ${tasks.length} 条任务` : "支持 SHA-256 校验与随时取消"}
             />
             <StatCard
-              label="TTS 语音引擎"
-              value={snapshot?.tts?.available ? (snapshot.tts.preferredEngine || "可用").toUpperCase() : "未就绪"}
+              label="本地 TTS 双引擎"
+              value={`${snapshot?.tts?.tts1Complete || snapshot?.tts?.tts1Alive ? "Index-TTS2" : "待装"}/${snapshot?.tts?.tts2Complete || snapshot?.tts?.tts2Alive ? "VoxCPM2" : "待装"}`}
               icon={<Mic />}
-              hint={snapshot?.tts?.tts2Alive || snapshot?.tts?.tts1Alive ? "本地 HTTP 服务在线" : "可挂载目录或配置端口"}
+              hint={`7860 ${snapshot?.tts?.tts1Alive ? "在线" : "未启"} · 8808 ${snapshot?.tts?.tts2Alive ? "在线" : "未启"}`}
             />
           </div>
 
@@ -739,10 +837,10 @@ export function RuntimeHubPanel() {
 
           const effectiveStatus = isDownloading
             ? "downloading"
+            : (def.key === "tts1" || def.key === "tts2") && st?.preflight && !st.preflight.integrityVerified
+            ? "error"
             : st?.status === "ready" || st?.status === "linked_existing"
             ? st.status
-            : def.key === "tts" && snapshot?.tts?.available
-            ? "ready"
             : nat.detected
             ? "linked_existing"
             : st?.status || "missing_need_download";
@@ -752,7 +850,6 @@ export function RuntimeHubPanel() {
             st?.activePath ||
             st?.ffmpegPath ||
             nat.path ||
-            (def.key === "tts" ? snapshot?.tts?.tts2Path || snapshot?.tts?.tts1Path || snapshot?.tts?.unifiedRoot : "") ||
             "";
           const hasLinked = Boolean(st?.linkedPath || st?.source === "linked");
           const busyAction = busyMap[def.key] || "";
@@ -763,10 +860,10 @@ export function RuntimeHubPanel() {
             <Card key={def.key} padding="default">
               <div className="hh-col hh-gap-3">
                 {/* 头部：标题、状态徽标、主操作按钮 */}
-                <div className="hh-between hh-row-wrap hh-gap-3">
+                <div className="hh-between hh-row-wrap hh-gap-3" style={{ alignItems: "flex-start" }}>
                   <div className="hh-col hh-gap-1" style={{ minWidth: 0, flex: "1 1 300px" }}>
-                    <div className="hh-row-wrap hh-gap-2">
-                      <span style={{ color: "var(--accent-text)", display: "inline-flex" }}>{def.icon}</span>
+                    <div className="hh-row-wrap hh-gap-2" style={{ minWidth: 0 }}>
+                      <span style={{ color: "var(--accent-text)", display: "inline-flex", flexShrink: 0 }}>{def.icon}</span>
                       <strong style={{ fontSize: "var(--fs-14)" }}>{def.title}</strong>
                       <Badge tone={badge.tone} dot>
                         {badge.label}
@@ -774,12 +871,30 @@ export function RuntimeHubPanel() {
                       {st?.source && (effectiveStatus === "ready" || effectiveStatus === "linked_existing") && (
                         <Badge tone="neutral">{sourceLabel(st.source)}</Badge>
                       )}
-                      {st?.version && <Badge tone="info">{st.version}</Badge>}
+                      {st?.version && (
+                        <span
+                          className="hh-badge hh-badge--info"
+                          title={st.version}
+                          style={{
+                            height: "auto",
+                            minHeight: 20,
+                            padding: "2px 8px",
+                            whiteSpace: "normal",
+                            wordBreak: "break-all",
+                            overflowWrap: "anywhere",
+                            lineHeight: 1.35,
+                            flexShrink: 1,
+                            maxWidth: "100%",
+                          }}
+                        >
+                          {st.version}
+                        </span>
+                      )}
                     </div>
                     <div className="hh-xs hh-muted">{def.subtitle}</div>
                   </div>
 
-                  <div className="hh-row-wrap hh-gap-2">
+                  <div className="hh-row-wrap hh-gap-2" style={{ flexShrink: 0 }}>
                     <Button
                       size="sm"
                       variant="primary"
@@ -859,50 +974,67 @@ export function RuntimeHubPanel() {
                   }}
                 >
                   <div className="hh-between hh-row-wrap hh-gap-2">
-                    <span className="hh-xs hh-subtle">
+                    <span className="hh-xs hh-subtle" style={{ minWidth: 0, flex: "1 1 260px", wordBreak: "break-all", overflowWrap: "anywhere" }}>
                       当前生效路径：
-                      <code className="hh-xs" style={{ marginLeft: 4, color: activePath ? "var(--text)" : "var(--text-3)" }}>
+                      <code className="hh-xs" style={{ marginLeft: 4, color: activePath ? "var(--text)" : "var(--text-3)", wordBreak: "break-all", overflowWrap: "anywhere" }}>
                         {activePath || "尚未检测到或未挂载"}
                       </code>
                     </span>
                     {activePath && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon={<Copy size={12} />}
-                        onClick={async () => {
-                          await copyText(activePath);
-                          toast.success("已复制路径");
-                        }}
-                      >
-                        复制
-                      </Button>
+                      <div style={{ flexShrink: 0 }}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon={<Copy size={12} />}
+                          onClick={async () => {
+                            await copyText(activePath);
+                            toast.success("已复制路径");
+                          }}
+                        >
+                          复制
+                        </Button>
+                      </div>
                     )}
                   </div>
 
                   {def.key === "ffmpeg" && st?.ffprobePath && (
-                    <div className="hh-xs hh-subtle">
-                      FFprobe 路径：<code>{st.ffprobePath}</code>
+                    <div className="hh-xs hh-subtle" style={{ wordBreak: "break-all", overflowWrap: "anywhere" }}>
+                      FFprobe 路径：<code style={{ wordBreak: "break-all", overflowWrap: "anywhere" }}>{st.ffprobePath}</code>
                     </div>
                   )}
 
-                  {def.key === "tts" && snapshot?.tts && (
-                    <div className="hh-row-wrap hh-gap-2" style={{ marginTop: 2 }}>
-                      <Badge tone={snapshot.tts.tts2Alive ? "success" : "neutral"}>
-                        TTS2 {snapshot.tts.tts2Alive ? "服务在线" : snapshot.tts.tts2Path ? "目录就绪" : "未配置"}
-                      </Badge>
-                      <Badge tone={snapshot.tts.tts1Alive ? "success" : "neutral"}>
-                        TTS1 {snapshot.tts.tts1Alive ? "服务在线" : snapshot.tts.tts1Path ? "目录就绪" : "未配置"}
-                      </Badge>
-                      {snapshot.tts.preferredEndpoint && (
-                        <span className="hh-xs hh-subtle">
-                          优先端点：<code>{snapshot.tts.preferredEndpoint}</code>
-                        </span>
+                  {(def.key === "tts1" || def.key === "tts2") && (
+                    <div className="hh-col hh-gap-1" style={{ marginTop: 4 }}>
+                      <div className="hh-row-wrap hh-gap-2">
+                        <Badge tone={st?.endpointAlive ? "success" : "neutral"} dot>
+                          {def.key === "tts1" ? "端口 7860" : "端口 8808"} {st?.endpointAlive ? "服务运行中" : "当前未启动"}
+                        </Badge>
+                        {st?.preflight && (
+                          <Badge tone={st.preflight.complete ? "success" : "warning"}>
+                            {st.preflight.complete
+                              ? `文件级体检通过${st.preflight.totalSizeGb ? ` · ${st.preflight.totalSizeGb.toFixed(2)} GB` : ""}`
+                              : `缺少 ${st.preflight.missingItems?.length || 0} 项核心文件`}
+                          </Badge>
+                        )}
+                        {def.key === "tts2" && st?.preflight && (
+                          <Badge tone={st.preflight.integrityVerified ? "success" : "danger"}>
+                            {st.preflight.integrityVerified ? "distlib SHA-256 校验通过" : "distlib 安全校验失败"}
+                          </Badge>
+                        )}
+                        {st?.endpointUrl && (
+                          <span className="hh-xs hh-subtle">
+                            WebUI：<code>{st.endpointUrl}</code>
+                          </span>
+                        )}
+                      </div>
+                      {st?.preflight && !st.preflight.complete && st.preflight.missingItems && st.preflight.missingItems.length > 0 && (
+                        <div className="hh-xs hh-danger">
+                          缺失明细：{st.preflight.missingItems.slice(0, 5).join("、")}
+                          {st.preflight.missingItems.length > 5 ? ` 等共 ${st.preflight.missingItems.length} 项` : ""}
+                        </div>
                       )}
-                      {snapshot.tts.modelsDir && (
-                        <span className="hh-xs hh-subtle">
-                          模型目录：<code>{snapshot.tts.modelsDir}</code>
-                        </span>
+                      {st?.preflight?.integrityError && (
+                        <div className="hh-xs hh-danger">安全提示：{st.preflight.integrityError}</div>
                       )}
                     </div>
                   )}
@@ -1026,7 +1158,7 @@ export function RuntimeHubPanel() {
                               className="hh-grow"
                               value={endpointDrafts[def.key] ?? st?.endpointUrl ?? ""}
                               onChange={(e) => setEndpointDrafts((prev) => ({ ...prev, [def.key]: e.target.value }))}
-                              placeholder="例如：http://127.0.0.1:9880"
+                              placeholder={def.endpointPlaceholder || "例如：http://127.0.0.1:7860"}
                             />
                             <Button
                               size="sm"

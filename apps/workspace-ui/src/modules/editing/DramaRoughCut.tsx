@@ -31,6 +31,7 @@ import {
   Panel,
   Segmented,
   Select,
+  Switch,
   Table,
   Tabs,
   Textarea,
@@ -46,11 +47,26 @@ import {
   type SubtitleStyleConfig,
 } from "./editTypes";
 import { SandboxBar } from "./SandboxBar";
-import { SandboxPathInput } from "./SandboxPathInput";
+import { SandboxPathInput, SCRIPT_FILE_FILTERS } from "./SandboxPathInput";
 import { SubtitleStyleStudio } from "./SubtitleStyleStudio";
 import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
 import s from "./editing.module.css";
+
+const ROUGHCUT_ENGINE_OPTIONS = [
+  { value: "auto", label: "自动优选（优先本地 FunASR / Whisper，缺省降级真实 VAD）" },
+  { value: "python", label: "强制本机 Python 粗剪内核（FunASR + Whisper）" },
+  { value: "vad_fallback", label: "Silero VAD / FFmpeg 语音切分对齐" },
+];
+
+const ENGINE_USED_LABELS: Record<string, string> = {
+  python_roughcut: "FunASR Paraformer-ZH 本地真内核",
+  python_overseas: "Whisper 海外双语本地真内核",
+  silero_vad_align: "Silero v5.1.2 VAD 语音对齐",
+  ffmpeg_silencedetect_align: "FFmpeg silencedetect 语音对齐",
+  asr_cues_align: "ASR 外部时间轴核验对齐",
+  script_review: "纯台词预检（未伪造时间轴）",
+};
 
 const DEFAULT_TITLES = {
   domestic: "风雪破庙_第04集粗剪",
@@ -88,10 +104,25 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
   const [viewTab, setViewTab] = useState<"roughcut" | "subtitles">("roughcut");
   const [title, setTitle] = useState<string>(DEFAULT_TITLES[mode]);
   const [mediaDir, setMediaDir] = useState("media");
+  const [scriptPath, setScriptPath] = useState("");
+  const [chineseScriptPath, setChineseScriptPath] = useState("");
+  const [exportDraftDir, setExportDraftDir] = useState("drafts");
+  const [engine, setEngine] = useState("auto");
+  const [exportSrt, setExportSrt] = useState(true);
+  const [toolsEnv, setToolsEnv] = useState<any>(null);
+  const [lastRunMeta, setLastRunMeta] = useState<{ engineUsed?: string; exportedSrtPath?: string; exportedDrafts?: string[] } | null>(null);
   const [ratio, setRatio] = useState(styleConfig.aspectRatio || "9:16");
   const [reviewEdits, setReviewEdits] = useState<Record<string, { startMs: string; endMs: string }>>({});
   const [injectedZhSrt, setInjectedZhSrt] = useState<string | undefined>(undefined);
   const [injectedEnSrt, setInjectedEnSrt] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    api<{ env?: any }>("/api/v1/editing/tools/env")
+      .then((res) => {
+        if (res?.env) setToolsEnv(res.env);
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (styleConfig.aspectRatio && styleConfig.aspectRatio !== ratio) {
@@ -150,7 +181,15 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
       mode,
       title: title.trim() || DEFAULT_TITLES[mode],
       mediaDir: mediaDir.trim() || "media",
+      scriptPath: scriptPath.trim() || undefined,
+      chineseScriptPath: mode === "overseas" ? chineseScriptPath.trim() || undefined : undefined,
+      engine,
+      exportSrt,
       ratio,
+      aspectRatio: styleConfig.aspectRatio || ratio,
+      canvasWidth: styleConfig.canvasWidth,
+      canvasHeight: styleConfig.canvasHeight,
+      styleConfig,
       scriptText: roughCut.scriptText,
       inspectOnly,
     };
@@ -173,12 +212,20 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
         return r;
       },
       {
-        success: (r) => (inspectOnly ? "章节自然排序与 7.2 台词预检完成" : `粗剪对齐完成 (${r.billingStatus || "已完成"})`),
+        success: (r) => {
+          const engLabel = ENGINE_USED_LABELS[r.engineUsed] || r.engineUsed || "真内核";
+          return inspectOnly ? `章节自然排序与 7.2 台词预检完成（${engLabel}）` : `粗剪对齐完成 · ${engLabel} (${r.billingStatus || "已完成"})`;
+        },
       }
     );
 
     if (res?.session) {
       setReviewEdits({});
+      setLastRunMeta({
+        engineUsed: res.engineUsed,
+        exportedSrtPath: res.exportedSrtPath,
+        exportedDrafts: res.exportedDrafts,
+      });
       patchStore({ roughCut: { ...roughCut, session: res.session } });
     }
   };
@@ -240,7 +287,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
               body: {
                 projectId: finalProj.id,
                 draftName: finalProj.timeline?.name || title.trim() || DEFAULT_TITLES[mode],
-                outputParentDir: "drafts",
+                outputParentDir: exportDraftDir.trim() || "drafts",
                 allowOverwrite: true,
                 allowWhileRunning: false,
                 aspectRatio: styleConfig.aspectRatio,
@@ -397,17 +444,83 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
                 }
               >
                 <div className={s.formStack}>
+                  {toolsEnv?.roughcut && (
+                    <Alert
+                      tone={toolsEnv.roughcut.available ? "success" : "info"}
+                      title={
+                        toolsEnv.roughcut.available
+                          ? `本机 AI 粗剪真内核已就绪（FunASR: ${toolsEnv.roughcut.funasrReady ? "就绪" : "未装"} · Whisper: ${toolsEnv.roughcut.whisperReady ? "就绪" : "未装"} · Silero VAD: ${toolsEnv.speechVad?.available ? "就绪" : "FFmpeg 降级"}）`
+                          : `未检测到本机 Python 粗剪模型，将自动使用 ${toolsEnv.speechVad?.available ? "Silero v5.1.2 VAD" : "FFmpeg silencedetect"} 真实语音切分（绝不伪造均匀时间轴）`
+                      }
+                    >
+                      <span className="hh-xs hh-mono">{toolsEnv.roughcut.hint || toolsEnv.roughcut.rootDir || "自动扫描应用内置与 AppData 工具目录"}</span>
+                    </Alert>
+                  )}
+
                   <FormGrid cols={3}>
                     <Field label="剧集粗剪名称">
                       <Input value={title} onChange={(e) => setTitle(e.target.value)} />
                     </Field>
-                    <Field label="章节素材目录" hint="自然章节排序">
-                      <SandboxPathInput value={mediaDir} onChange={setMediaDir} />
+                    <Field label="章节素材目录" hint="点击浏览选择视频文件夹（自然章节排序）">
+                      <SandboxPathInput mode="folder" value={mediaDir} onChange={setMediaDir} title="选择章节素材目录" />
                     </Field>
                     <Field label="自由目标画幅" hint={`当前 ${styleConfig.canvasWidth}×${styleConfig.canvasHeight}`}>
                       <Select value={ratio} onChange={(e) => handleRatioChange(e.target.value)} options={RATIO_OPTIONS} />
                     </Field>
                   </FormGrid>
+
+                  <FormGrid cols={2}>
+                    <Field label="粗剪识别引擎">
+                      <Select value={engine} onChange={(e) => setEngine(e.target.value)} options={ROUGHCUT_ENGINE_OPTIONS} />
+                    </Field>
+                    <Field label="草稿导出目标目录" hint="用于导出剪映专业版 6.0.1 草稿">
+                      <SandboxPathInput mode="folder" value={exportDraftDir} onChange={setExportDraftDir} title="选择剪映草稿导出目录" />
+                    </Field>
+                  </FormGrid>
+
+                  {mode === "overseas" ? (
+                    <FormGrid cols={2}>
+                      <Field
+                        label="主剧本 / 英文对白文件（可选）"
+                        hint="支持 .txt / .docx / .srt 原生文件选择"
+                      >
+                        <SandboxPathInput
+                          mode="file"
+                          filters={SCRIPT_FILE_FILTERS}
+                          value={scriptPath}
+                          onChange={setScriptPath}
+                          title="选择剧本或字幕文件"
+                          placeholder="可留空直接编辑下方剧本文本，或点击浏览选择本地文件"
+                        />
+                      </Field>
+                      <Field label="中文对照台词文件（可选）" hint="海外双模英音中字对照稿">
+                        <SandboxPathInput
+                          mode="file"
+                          filters={SCRIPT_FILE_FILTERS}
+                          value={chineseScriptPath}
+                          onChange={setChineseScriptPath}
+                          title="选择中文对照剧本文件"
+                          placeholder="可选：选择中文翻译对照稿 (.txt/.docx/.srt)"
+                        />
+                      </Field>
+                    </FormGrid>
+                  ) : (
+                    <Field
+                      label="7.2 分镜剧本文件（可选，留空用下方文本）"
+                      hint="支持 .txt / .docx / .srt 原生文件选择"
+                    >
+                      <SandboxPathInput
+                        mode="file"
+                        filters={SCRIPT_FILE_FILTERS}
+                        value={scriptPath}
+                        onChange={setScriptPath}
+                        title="选择剧本或字幕文件"
+                        placeholder="可留空直接编辑下方剧本文本，或点击浏览选择本地文件"
+                      />
+                    </Field>
+                  )}
+
+                  <Switch label="同步生成标准 .srt 字幕文件（基于真实语音/ASR 时间轴）" checked={exportSrt} onChange={setExportSrt} />
 
                   <Field
                     label={mode === "overseas" ? "中英双语对照稿" : "7.2 分镜剧本原文"}
@@ -417,7 +530,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
                         : "自动排除【屏幕字/道具字】与音效括号，提取纯角色对白"
                     }
                   >
-                    <Textarea rows={7} value={roughCut.scriptText} onChange={(e) => setScriptText(e.target.value)} />
+                    <Textarea rows={6} value={roughCut.scriptText} onChange={(e) => setScriptText(e.target.value)} />
                   </Field>
                 </div>
               </Panel>
@@ -455,6 +568,16 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
                   当前双行字幕预设：第一行 <code className="hh-mono">{styleConfig.line1.fontFamily} {styleConfig.line1.fontSize}pt (Y {styleConfig.line1.posY.toFixed(2)})</code> · 第二行{" "}
                   <code className="hh-mono">{styleConfig.line2.fontFamily} {styleConfig.line2.fontSize}pt (Y {styleConfig.line2.posY.toFixed(2)})</code>
                 </div>
+                {lastRunMeta?.engineUsed && (
+                  <div className="hh-col hh-gap-1" style={{ marginBottom: 10 }}>
+                    <Badge tone="accent">{ENGINE_USED_LABELS[lastRunMeta.engineUsed] || lastRunMeta.engineUsed}</Badge>
+                    {lastRunMeta.exportedSrtPath && (
+                      <div className="hh-xs hh-muted">
+                        已导出 SRT：<code className="hh-mono">{lastRunMeta.exportedSrtPath}</code>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {chapters.length > 0 ? (
                   <ol style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6 }}>
                     {chapters.map((c, idx) => (

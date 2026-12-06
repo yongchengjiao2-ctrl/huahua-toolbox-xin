@@ -1,6 +1,7 @@
 package editing
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -17,7 +19,7 @@ import (
 )
 
 // ============================================================================
-// 6. 剪映一键处理 · 适配 6.0.1 (jianying-batch)
+// 6. 剪映一键处理 · 100% 无损 Raw JSON + jy-draftc.exe 加解密适配 (jianying-batch)
 // ============================================================================
 
 type JianyingDraftHealthItem struct {
@@ -33,6 +35,8 @@ type JianyingDraftHealthItem struct {
 	MissingInUseCount int      `json:"missingInUseCount"`
 	MissingPaths      []string `json:"missingPaths,omitempty"`
 	Locked            bool     `json:"locked"`
+	Encrypted         bool     `json:"encrypted,omitempty"`
+	ContentFile       string   `json:"contentFile,omitempty"`
 	LibraryStatus     string   `json:"libraryStatus,omitempty"`
 	BundleSHA256      string   `json:"bundleSha256,omitempty"`
 }
@@ -66,7 +70,7 @@ type JianyingBatchApplyRequest struct {
 	DraftsRoot        string   `json:"draftsRoot"`
 	TargetDraftNames  []string `json:"targetDraftNames,omitempty"`
 	CreateBackup      bool     `json:"createBackup"`
-	TargetRatio       string   `json:"targetRatio,omitempty"` // optional: 9:16 | 16:9 | 4:5 | 1:1 | 4:3
+	TargetRatio       string   `json:"targetRatio,omitempty"` // optional: 9:16 | 16:9 | 4:5 | 1:1 | 3:4 | 4:3 | 21:9
 	Quality2K         bool     `json:"quality2k"`
 	UniformScalePct   int      `json:"uniformScalePct,omitempty"` // e.g. 103 or 105
 	VoiceGainDB       *float64 `json:"voiceGainDb,omitempty"`     // e.g. +8
@@ -81,10 +85,15 @@ type JianyingBatchApplyResult struct {
 	ProcessedCount   int      `json:"processedCount"`
 	RelocatedCount   int      `json:"relocatedCount"`
 	CleanedSubtitles int      `json:"cleanedSubtitles"`
+	EncryptedCount   int      `json:"encryptedCount,omitempty"`
+	LosslessMode     bool     `json:"losslessMode"`
 	BackupPaths      []string `json:"backupPaths,omitempty"`
 	UpdatedDrafts    []string `json:"updatedDrafts"`
 }
 
+// ApplyJianyingBatch edits Jianying drafts in-place using 100% lossless raw map[string]any JSON
+// (preserving ALL effects, filters, animations, stickers, keyframes, curves, and unknown keys)
+// and transparently handles encrypted drafts via jy-draftc.exe when available.
 func (s *Service) ApplyJianyingBatch(userID string, req JianyingBatchApplyRequest) (*JianyingBatchApplyResult, error) {
 	userRoot, err := s.sandbox.UserRoot(userID)
 	if err != nil {
@@ -126,7 +135,7 @@ func (s *Service) ApplyJianyingBatch(userID string, req JianyingBatchApplyReques
 		return nil, err
 	}
 	if len(draftDirs) == 0 {
-		return nil, errors.New("所选目录下未找到包含 draft_content.json 的有效剪映 6.0.1 草稿子目录")
+		return nil, errors.New("所选目录下未找到包含 draft_content.json / draft_info.json 的有效剪映草稿子目录")
 	}
 
 	// Build filename index in absRelocateDir if provided (strictly inside sandbox)
@@ -149,7 +158,8 @@ func (s *Service) ApplyJianyingBatch(userID string, req JianyingBatchApplyReques
 		}
 	}
 
-	res := &JianyingBatchApplyResult{}
+	res := &JianyingBatchApplyResult{LosslessMode: true}
+	searchRoots := collectToolSearchRoots(s.stateDir)
 
 	for _, dir := range draftDirs {
 		if s.sandbox.IsServerMode() && !isStrictChildOfRoot(userRoot, dir) {
@@ -163,14 +173,13 @@ func (s *Service) ApplyJianyingBatch(userID string, req JianyingBatchApplyReques
 			return nil, fmt.Errorf("%w: %s", timeline.ErrDraftLocked, baseName)
 		}
 
-		contentPath := filepath.Join(dir, "draft_content.json")
-		rawBytes, err := os.ReadFile(contentPath)
+		// Load 100% lossless raw JSON (auto-decrypts via jy-draftc.exe if encrypted!)
+		rawDraft, err := timeline.LoadRawJianyingDraft(dir, searchRoots...)
 		if err != nil {
-			continue
-		}
-		var doc timeline.JianyingDraftContent
-		if err := json.Unmarshal(rawBytes, &doc); err != nil {
 			return nil, fmt.Errorf("解析草稿 [%s] 失败: %w", baseName, err)
+		}
+		if rawDraft.Encrypted {
+			res.EncryptedCount++
 		}
 
 		// 1. Optional safety backup before modification (High #3: strictly confined inside userRoot in server mode!)
@@ -191,89 +200,35 @@ func (s *Service) ApplyJianyingBatch(userID string, req JianyingBatchApplyReques
 			res.BackupPaths = append(res.BackupPaths, s.sandbox.DisplayPath(userID, bakDir))
 		}
 
-		// 2. Relocate missing video & audio material paths (Critical #1 & #2: sandbox-checked, zero traversal, no host path leak)
-		for i := range doc.Materials.Videos {
-			newP, changed := relocateMaterialPath(s.sandbox, userID, doc.Materials.Videos[i].Path, req.RelocateOldPrefix, absRelocateDir, mediaByBase)
-			if changed {
-				doc.Materials.Videos[i].Path = newP
-				res.RelocatedCount++
-			}
-		}
-		for i := range doc.Materials.Audios {
-			newP, changed := relocateMaterialPath(s.sandbox, userID, doc.Materials.Audios[i].Path, req.RelocateOldPrefix, absRelocateDir, mediaByBase)
-			if changed {
-				doc.Materials.Audios[i].Path = newP
-				res.RelocatedCount++
-			}
-		}
+		// 2. Relocate missing video & audio material paths losslessly (Critical #1 & #2 sandbox enforced!)
+		relocated := timeline.RawRelocateMaterials(rawDraft.Doc, func(_, _, origPath string) (string, bool) {
+			return relocateMaterialPath(s.sandbox, userID, origPath, req.RelocateOldPrefix, absRelocateDir, mediaByBase)
+		})
+		res.RelocatedCount += relocated
 
-		// 3. Update canvas ratio if requested
+		// 3. Update canvas ratio losslessly if requested
 		if req.TargetRatio != "" {
 			w, h, _ := timeline.ResolveCanvasDimensions(req.TargetRatio, req.Quality2K)
-			doc.CanvasConfig.Ratio = req.TargetRatio
-			doc.CanvasConfig.Width = w
-			doc.CanvasConfig.Height = h
+			timeline.RawSetCanvas(rawDraft.Doc, req.TargetRatio, w, h)
 		}
 
-		// 4. Batch scale & audio gain on track segments
-		for tIdx := range doc.Tracks {
-			trk := &doc.Tracks[tIdx]
-			if trk.Type == "video" && req.UniformScalePct >= 50 && req.UniformScalePct <= 250 {
-				sc := float64(req.UniformScalePct) / 100.0
-				for sIdx := range trk.Segments {
-					if trk.Segments[sIdx].Clip == nil {
-						trk.Segments[sIdx].Clip = &timeline.JianyingClipTransform{Alpha: 1.0}
-					}
-					trk.Segments[sIdx].Clip.Scale.X = sc
-					trk.Segments[sIdx].Clip.Scale.Y = sc
-				}
-			}
-			if trk.Type == "audio" && req.VoiceGainDB != nil {
-				vol := dbToGainHelper(*req.VoiceGainDB)
-				for sIdx := range trk.Segments {
-					trk.Segments[sIdx].Volume = vol
-				}
-			}
+		// 4. Batch scale & audio gain losslessly on track segments (preserving clip transform, keyframes, effects!)
+		if req.UniformScalePct >= 50 && req.UniformScalePct <= 250 {
+			sc := float64(req.UniformScalePct) / 100.0
+			timeline.RawApplyVideoScale(rawDraft.Doc, sc)
+		}
+		if req.VoiceGainDB != nil {
+			timeline.RawApplyAudioGain(rawDraft.Doc, *req.VoiceGainDB)
 		}
 
-		// 5. Batch subtitle punctuation cleaning & unified font size
-		for i := range doc.Materials.Texts {
-			tm := &doc.Materials.Texts[i]
-			origText := extractTextFromJianyingMaterial(*tm)
-			newText := origText
-			if req.CleanSubtitles && origText != "" {
-				newText = timeline.FormatSubtitleLine(origText, true)
-				if newText != origText {
-					res.CleanedSubtitles++
-				}
-			}
-			fSize := tm.FontSize
-			if req.UnifiedFontSize > 0 {
-				fSize = req.UnifiedFontSize
-				tm.FontSize = fSize
-			}
-			if newText != origText || req.UnifiedFontSize > 0 {
-				tm.RecognizeText = newText
-				payload, _ := json.Marshal(map[string]any{
-					"text": newText,
-					"styles": []map[string]any{
-						{
-							"fill":  map[string]any{"content": map[string]any{"solid": map[string]any{"color": []float64{1, 1, 1}}}},
-							"size":  fSize,
-							"range": []int{0, len([]rune(newText))},
-						},
-					},
-				})
-				tm.Content = string(payload)
-			}
+		// 5. Batch subtitle punctuation cleaning & unified font size losslessly
+		if req.CleanSubtitles || req.UnifiedFontSize > 0 {
+			cleaned := timeline.RawCleanSubtitles(rawDraft.Doc, req.CleanSubtitles, req.UnifiedFontSize)
+			res.CleanedSubtitles += cleaned
 		}
 
-		updatedBytes, err := json.MarshalIndent(&doc, "", "  ")
-		if err != nil {
-			return nil, err
-		}
-		if err := writeAtomicFile(contentPath, updatedBytes); err != nil {
-			return nil, err
+		if err := timeline.SaveRawJianyingDraft(rawDraft); err != nil {
+			return nil, fmt.Errorf("无损保存草稿 [%s] 失败: %w", baseName, err)
 		}
 		res.ProcessedCount++
 		res.UpdatedDrafts = append(res.UpdatedDrafts, baseName)
@@ -283,7 +238,7 @@ func (s *Service) ApplyJianyingBatch(userID string, req JianyingBatchApplyReques
 }
 
 // ============================================================================
-// 7. 剪映草稿分集 (jianying-draft-split)
+// 7. 剪映草稿分集 · 无损 Raw JSON 切分 + Silero VAD 防切嘴间隙对齐 (jianying-draft-split)
 // ============================================================================
 
 type DraftSplitInspectRequest struct {
@@ -291,6 +246,7 @@ type DraftSplitInspectRequest struct {
 	MergeFirstContinuation bool   `json:"mergeFirstContinuation"`
 	FirstTenMinSec         int    `json:"firstTenMinSec"`
 	StartEpisodeNumber     int    `json:"startEpisodeNumber"`
+	EnableVAD              bool   `json:"enableVad,omitempty"`
 }
 
 type DraftSplitEpisodeRow struct {
@@ -300,15 +256,21 @@ type DraftSplitEpisodeRow struct {
 	DurationSec   float64 `json:"durationSec"`
 	State         string  `json:"state"`
 	Reason        string  `json:"reason"`
+	VADSaved      bool    `json:"vadSaved,omitempty"`
 }
 
 type DraftSplitInspectResponse struct {
-	DraftName  string                 `json:"draftName"`
-	DraftPath  string                 `json:"draftPath"`
-	TotalUs    int64                  `json:"totalUs"`
-	SeamCount  int                    `json:"seamCount"`
-	CutSeamsUs []int64                `json:"cutSeamsUs"`
-	Episodes   []DraftSplitEpisodeRow `json:"episodes"`
+	DraftName          string                 `json:"draftName"`
+	DraftPath          string                 `json:"draftPath"`
+	TotalUs            int64                  `json:"totalUs"`
+	SeamCount          int                    `json:"seamCount"`
+	CutSeamsUs         []int64                `json:"cutSeamsUs"`
+	SafeSeamsUs        []int64                `json:"safeSeamsUs,omitempty"`
+	VADEngine          string                 `json:"vadEngine,omitempty"`
+	SpeechSpansCount   int                    `json:"speechSpansCount,omitempty"`
+	AvoidedSpeechCount int                    `json:"avoidedSpeechCount,omitempty"`
+	Encrypted          bool                   `json:"encrypted,omitempty"`
+	Episodes           []DraftSplitEpisodeRow `json:"episodes"`
 }
 
 func (s *Service) InspectDraftSplit(userID string, req DraftSplitInspectRequest) (*DraftSplitInspectResponse, error) {
@@ -316,39 +278,15 @@ func (s *Service) InspectDraftSplit(userID string, req DraftSplitInspectRequest)
 	if err != nil {
 		return nil, err
 	}
-	contentPath := filepath.Join(absDraft, "draft_content.json")
-	raw, err := os.ReadFile(contentPath)
+	searchRoots := collectToolSearchRoots(s.stateDir)
+	rawDraft, err := timeline.LoadRawJianyingDraft(absDraft, searchRoots...)
 	if err != nil {
-		return nil, fmt.Errorf("未找到母草稿 draft_content.json (%s)", filepath.Base(absDraft))
-	}
-	var doc timeline.JianyingDraftContent
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("解析母草稿失败: %w", err)
+		return nil, err
 	}
 
-	matNameByID := make(map[string]string)
-	for _, vm := range doc.Materials.Videos {
-		matNameByID[vm.ID] = vm.MaterialName
-	}
-
-	var videoSegs []timeline.JianyingSegment
-	for _, trk := range doc.Tracks {
-		if trk.Type == "video" && len(trk.Segments) > 0 {
-			videoSegs = append(videoSegs, trk.Segments...)
-			break
-		}
-	}
-	sort.Slice(videoSegs, func(i, j int) bool {
-		return videoSegs[i].TargetTimerange.Start < videoSegs[j].TargetTimerange.Start
-	})
+	videoSegs, totalUs := timeline.RawExtractMainVideoSegments(rawDraft.Doc)
 	if len(videoSegs) == 0 {
 		return nil, errors.New("该草稿主画面轨为空，没有可分集的视频片段")
-	}
-
-	totalUs := doc.Duration
-	lastSegEnd := videoSegs[len(videoSegs)-1].TargetTimerange.Start + videoSegs[len(videoSegs)-1].TargetTimerange.Duration
-	if lastSegEnd > totalUs {
-		totalUs = lastSegEnd
 	}
 
 	startEp := req.StartEpisodeNumber
@@ -358,21 +296,34 @@ func (s *Service) InspectDraftSplit(userID string, req DraftSplitInspectRequest)
 
 	var seams []int64
 	for _, seg := range videoSegs {
-		end := seg.TargetTimerange.Start + seg.TargetTimerange.Duration
-		if end > 0 && end < totalUs {
-			seams = append(seams, end)
+		if seg.EndUs > 0 && seg.EndUs < totalUs {
+			seams = append(seams, seg.EndUs)
 		}
+	}
+
+	// Optional or real-audio VAD anti-speech-cut analysis (Silero v5.1.2 -> FFmpeg silencedetect fallback)
+	vadEngine := ""
+	var occupiedSpeech [][2]int64
+	var safeSeams []int64
+	if req.EnableVAD {
+		occupiedSpeech, vadEngine = s.detectDraftTimelineSpeechUs(context.Background(), userID, rawDraft.Doc, videoSegs)
+		safeSeams = filterVADSafedSeams(seams, occupiedSpeech, totalUs)
+	}
+	safeSeamSet := make(map[int64]bool, len(safeSeams))
+	for _, ss := range safeSeams {
+		safeSeamSet[ss] = true
 	}
 
 	var rows []DraftSplitEpisodeRow
 	cursorUs := int64(0)
 	epNum := startEp
 	segIdx := 0
+	avoidedSpeechCount := 0
 
 	if req.MergeFirstContinuation && epNum == 1 && len(videoSegs) >= 2 {
-		secondName := matNameByID[videoSegs[1].MaterialID]
+		secondName := videoSegs[1].MaterialName
 		if IsFirstEpisodeContinuation(secondName) {
-			mergedEnd := videoSegs[1].TargetTimerange.Start + videoSegs[1].TargetTimerange.Duration
+			mergedEnd := videoSegs[1].EndUs
 			rows = append(rows, DraftSplitEpisodeRow{
 				EpisodeNumber: epNum,
 				StartUs:       0,
@@ -398,19 +349,28 @@ func (s *Service) InspectDraftSplit(userID string, req DraftSplitInspectRequest)
 		}
 
 		chosenIdx := segIdx
+		vadAvoided := false
 		for j := segIdx; j < len(videoSegs); j++ {
-			candEnd := videoSegs[j].TargetTimerange.Start + videoSegs[j].TargetTimerange.Duration
+			candEnd := videoSegs[j].EndUs
 			span := candEnd - cursorUs
 			chosenIdx = j
 			if span >= targetMinUs {
+				// If VAD is active and this seam cuts across speech, try the next safe seam within targetMaxUs
+				if req.EnableVAD && len(safeSeamSet) > 0 && !safeSeamSet[candEnd] && j+1 < len(videoSegs) {
+					nextEnd := videoSegs[j+1].EndUs
+					if nextEnd-cursorUs <= targetMaxUs && safeSeamSet[nextEnd] {
+						chosenIdx = j + 1
+						vadAvoided = true
+						avoidedSpeechCount++
+					}
+				}
 				break
 			}
 		}
 
-		endUs := videoSegs[chosenIdx].TargetTimerange.Start + videoSegs[chosenIdx].TargetTimerange.Duration
+		endUs := videoSegs[chosenIdx].EndUs
 		remUs := totalUs - endUs
 		if remUs > 0 && remUs < 50_000_000 && chosenIdx < len(videoSegs)-1 && epNum > 1 {
-			chosenIdx = len(videoSegs) - 1
 			endUs = totalUs
 			rows = append(rows, DraftSplitEpisodeRow{
 				EpisodeNumber: epNum,
@@ -426,6 +386,9 @@ func (s *Service) InspectDraftSplit(userID string, req DraftSplitInspectRequest)
 		spanUs := endUs - cursorUs
 		state := "预检通过"
 		reason := "符合 " + ruleLabel + "，接缝位于安全镜头边界"
+		if vadAvoided {
+			reason += fmt.Sprintf("（%s 防切嘴避让人声）", vadEngine)
+		}
 		if spanUs < targetMinUs && chosenIdx == len(videoSegs)-1 && len(videoSegs) == 1 {
 			state = "待核对"
 			reason = fmt.Sprintf("片段时长 %.1fs 短于 %ds，完整保留供人工核对", float64(spanUs)/1e6, targetMinUs/1_000_000)
@@ -441,6 +404,7 @@ func (s *Service) InspectDraftSplit(userID string, req DraftSplitInspectRequest)
 			DurationSec:   float64(spanUs) / 1e6,
 			State:         state,
 			Reason:        reason,
+			VADSaved:      vadAvoided,
 		})
 		cursorUs = endUs
 		epNum++
@@ -448,13 +412,113 @@ func (s *Service) InspectDraftSplit(userID string, req DraftSplitInspectRequest)
 	}
 
 	return &DraftSplitInspectResponse{
-		DraftName:  filepath.Base(absDraft),
-		DraftPath:  s.sandbox.DisplayPath(userID, absDraft),
-		TotalUs:    totalUs,
-		SeamCount:  len(seams),
-		CutSeamsUs: seams,
-		Episodes:   rows,
+		DraftName:          filepath.Base(absDraft),
+		DraftPath:          s.sandbox.DisplayPath(userID, absDraft),
+		TotalUs:            totalUs,
+		SeamCount:          len(seams),
+		CutSeamsUs:         seams,
+		SafeSeamsUs:        safeSeams,
+		VADEngine:          vadEngine,
+		SpeechSpansCount:   len(occupiedSpeech),
+		AvoidedSpeechCount: avoidedSpeechCount,
+		Encrypted:          rawDraft.Encrypted,
+		Episodes:           rows,
 	}, nil
+}
+
+// detectDraftTimelineSpeechUs projects real Silero VAD / FFmpeg silencedetect speech intervals
+// from referenced audio/video materials onto the draft timeline (matching original split.py occupied()).
+func (s *Service) detectDraftTimelineSpeechUs(ctx context.Context, userID string, doc map[string]any, videoSegs []timeline.RawVideoSegmentInfo) ([][2]int64, string) {
+	tc := s.Toolchain()
+	if !tc.Available {
+		return nil, "none"
+	}
+	tools := s.DiscoverEditingTools()
+	cache := make(map[string]*SpeechVADResult)
+	var ranges [][2]int64
+	usedEngine := "ffmpeg_silencedetect"
+
+	for _, seg := range videoSegs {
+		if !seg.Visible || seg.Volume == 0 || strings.TrimSpace(seg.MediaPath) == "" {
+			continue
+		}
+		absPath, exists := s.sandbox.CheckEmbeddedMaterialFile(userID, seg.MediaPath)
+		if !exists {
+			continue
+		}
+		vadRes, ok := cache[absPath]
+		if !ok {
+			var err error
+			vadRes, err = DetectSpeechSegments(ctx, tc, absPath, tools.SpeechVAD)
+			if err != nil {
+				cache[absPath] = nil
+				continue
+			}
+			cache[absPath] = vadRes
+		}
+		if vadRes == nil {
+			continue
+		}
+		if vadRes.Engine == "silero_vad" {
+			usedEngine = "silero_vad"
+		}
+		srcStart := seg.SrcStartUs
+		srcDur := seg.SrcDurUs
+		if !seg.HasSource || srcDur <= 0 {
+			srcStart = 0
+			srcDur = seg.EndUs - seg.StartUs
+		}
+		srcEnd := srcStart + srcDur
+		ratio := float64(seg.EndUs-seg.StartUs) / float64(srcDur)
+		for _, sp := range vadRes.SpeechSpansMs {
+			a := sp.StartMs * 1000
+			b := sp.EndMs * 1000
+			if a < srcStart {
+				a = srcStart
+			}
+			if b > srcEnd {
+				b = srcEnd
+			}
+			if b > a {
+				tlStart := seg.StartUs + int64(float64(a-srcStart)*ratio)
+				tlEnd := seg.StartUs + int64(float64(b-srcStart)*ratio)
+				ranges = append(ranges, [2]int64{tlStart, tlEnd})
+			}
+		}
+	}
+
+	sort.Slice(ranges, func(i, j int) bool { return ranges[i][0] < ranges[j][0] })
+	return ranges, usedEngine
+}
+
+// filterVADSafedSeams filters candidate seams using the exact original 0.65s pause / 0.18s edge clearance rule.
+func filterVADSafedSeams(seams []int64, occupied [][2]int64, totalUs int64) []int64 {
+	if len(occupied) == 0 {
+		return seams
+	}
+	var gaps [][2]int64
+	var cursor int64
+	for _, occ := range occupied {
+		if occ[0]-cursor >= 650_000 {
+			gaps = append(gaps, [2]int64{cursor, occ[0]})
+		}
+		if occ[1] > cursor {
+			cursor = occ[1]
+		}
+	}
+	if totalUs-cursor >= 650_000 {
+		gaps = append(gaps, [2]int64{cursor, totalUs})
+	}
+	var safe []int64
+	for _, cut := range seams {
+		for _, g := range gaps {
+			if cut >= g[0]+180_000 && cut <= g[1]-180_000 {
+				safe = append(safe, cut)
+				break
+			}
+		}
+	}
+	return safe
 }
 
 type DraftSplitExecuteRequest struct {
@@ -468,9 +532,12 @@ type DraftSplitExecuteRequest struct {
 type DraftSplitExecuteResult struct {
 	GeneratedCount int      `json:"generatedCount"`
 	OutputRoot     string   `json:"outputRoot"`
+	LosslessMode   bool     `json:"losslessMode"`
 	DraftNames     []string `json:"draftNames"`
 }
 
+// ExecuteDraftSplit splits a mother Jianying draft using 100% lossless RawSliceDraftWindow,
+// preserving every effect, filter, animation, sticker, keyframe, and unknown field!
 func (s *Service) ExecuteDraftSplit(userID string, req DraftSplitExecuteRequest) (*DraftSplitExecuteResult, error) {
 	userRoot, err := s.sandbox.UserRoot(userID)
 	if err != nil {
@@ -491,16 +558,14 @@ func (s *Service) ExecuteDraftSplit(userID string, req DraftSplitExecuteRequest)
 		return nil, errors.New("逐集切点核对表不能为空")
 	}
 
-	raw, err := os.ReadFile(filepath.Join(absDraft, "draft_content.json"))
+	searchRoots := collectToolSearchRoots(s.stateDir)
+	rawMother, err := timeline.LoadRawJianyingDraft(absDraft, searchRoots...)
 	if err != nil {
 		return nil, err
 	}
-	var mother timeline.JianyingDraftContent
-	if err := json.Unmarshal(raw, &mother); err != nil {
-		return nil, err
-	}
+	motherSum := timeline.SummarizeRawDraft(rawMother)
 
-	dramaTitle := sanitizeFileName(defaultText(req.DramaTitle, mother.Name))
+	dramaTitle := sanitizeFileName(defaultText(req.DramaTitle, motherSum.Name))
 	if dramaTitle == "" {
 		dramaTitle = "分集草稿"
 	}
@@ -520,11 +585,16 @@ func (s *Service) ExecuteDraftSplit(userID string, req DraftSplitExecuteRequest)
 			return nil, ErrSandboxForbidden
 		}
 
-		sliced := sliceJianyingDraftWindow(&mother, epName, ep.StartUs, ep.EndUs)
+		// 100% lossless raw map slice!
+		slicedDoc := timeline.RawSliceDraftWindow(rawMother.Doc, epName, ep.StartUs, ep.EndUs)
 		if s.sandbox.IsServerMode() {
-			sanitizeDraftMaterialPathsForServer(s.sandbox, userID, sliced)
+			sanitizeRawDraftMaterialPathsForServer(s.sandbox, userID, slicedDoc)
 		}
-		contentBytes, _ := json.MarshalIndent(sliced, "", "  ")
+		contentBytes, err := timeline.MarshalLosslessJSON(slicedDoc, true)
+		if err != nil {
+			return nil, err
+		}
+
 		nowUs := time.Now().UnixMicro()
 		foldDisp := filepath.ToSlash(epDir)
 		rootDisp := filepath.ToSlash(absOut)
@@ -532,12 +602,14 @@ func (s *Service) ExecuteDraftSplit(userID string, req DraftSplitExecuteRequest)
 			foldDisp = s.sandbox.DisplayPath(userID, epDir)
 			rootDisp = s.sandbox.DisplayPath(userID, absOut)
 		}
+		epID, _ := slicedDoc["id"].(string)
 		meta := timeline.JianyingDraftMetaInfo{
-			DraftID:         sliced.ID,
+			DraftID:         epID,
 			DraftName:       epName,
+			DraftNewVersion: "75.0.0",
 			DraftFoldPath:   foldDisp,
 			DraftRootPath:   rootDisp,
-			TmDuration:      sliced.Duration,
+			TmDuration:      ep.EndUs - ep.StartUs,
 			TmDraftCreate:   nowUs,
 			TmDraftModified: nowUs,
 		}
@@ -546,8 +618,24 @@ func (s *Service) ExecuteDraftSplit(userID string, req DraftSplitExecuteRequest)
 		if err := os.MkdirAll(stageDir, 0o755); err != nil {
 			return nil, err
 		}
-		_ = os.WriteFile(filepath.Join(stageDir, "draft_content.json"), contentBytes, 0o644)
-		_ = os.WriteFile(filepath.Join(stageDir, "draft_meta_info.json"), metaBytes, 0o644)
+		contentTarget := filepath.Join(stageDir, defaultText(rawMother.FileName, "draft_content.json"))
+		if rawMother.Encrypted && rawMother.Codec.CanCrypto {
+			if err := timeline.EncryptDraftFileWithCodec(context.Background(), rawMother.Codec, contentBytes, contentTarget); err != nil {
+				_ = os.RemoveAll(stageDir)
+				return nil, fmt.Errorf("加密写出分集草稿 [%s] 失败: %w", epName, err)
+			}
+		} else {
+			if err := writeAtomicFile(contentTarget, contentBytes); err != nil {
+				_ = os.RemoveAll(stageDir)
+				return nil, err
+			}
+		}
+		// Ensure draft_content.json also exists for Jianying 6.0.1 compatibility if source was draft_info.json
+		if rawMother.FileName != "draft_content.json" {
+			_ = writeAtomicFile(filepath.Join(stageDir, "draft_content.json"), contentBytes)
+		}
+		_ = writeAtomicFile(filepath.Join(stageDir, "draft_meta_info.json"), metaBytes)
+
 		if req.AllowOverwrite {
 			_ = os.RemoveAll(epDir)
 		}
@@ -561,8 +649,21 @@ func (s *Service) ExecuteDraftSplit(userID string, req DraftSplitExecuteRequest)
 	return &DraftSplitExecuteResult{
 		GeneratedCount: len(names),
 		OutputRoot:     s.sandbox.DisplayPath(userID, absOut),
+		LosslessMode:   true,
 		DraftNames:     names,
 	}, nil
+}
+
+func sanitizeRawDraftMaterialPathsForServer(sb *SandboxResolver, userID string, doc map[string]any) {
+	timeline.RawRelocateMaterials(doc, func(_, _, origPath string) (string, bool) {
+		if safeAbs, ok := sb.CheckEmbeddedMaterialFile(userID, origPath); ok {
+			return sb.DisplayPath(userID, safeAbs), true
+		}
+		if strings.TrimSpace(origPath) != "" {
+			return filepath.Base(strings.ReplaceAll(origPath, `\`, "/")), true
+		}
+		return origPath, false
+	})
 }
 
 func sanitizeDraftMaterialPathsForServer(sb *SandboxResolver, userID string, doc *timeline.JianyingDraftContent) {
@@ -650,7 +751,7 @@ func sliceJianyingDraftWindow(mother *timeline.JianyingDraftContent, epName stri
 		ID:           "jy6_ep_" + newHexID(6),
 		Name:         epName,
 		Version:      mother.Version,
-		NewVersion:   mother.NewVersion,
+		NewVersion:   defaultText(mother.NewVersion, "75.0.0"),
 		Platform:     mother.Platform,
 		FPS:          mother.FPS,
 		Duration:     winEndUs - winStartUs,
@@ -666,15 +767,31 @@ func sliceJianyingDraftWindow(mother *timeline.JianyingDraftContent, epName stri
 }
 
 // ============================================================================
-// 8. 剪映草稿共享库 (jianying-draft-library) · SHA-256 清单与 .huahua-草稿回收
+// 8. 剪映草稿搬家共享库 (jianying-draft-library) ·
+//    外部素材完整归集 + 路径重映射 + library.py 调用 + SHA-256 清单与 .huahua-草稿回收
 // ============================================================================
 
-const SafeDraftRecycleFolder = ".huahua-草稿回收"
+const (
+	SafeDraftRecycleFolder     = ".huahua-草稿回收"
+	PortableAssetsSubdir       = "huahua_portable_assets"
+	PortableManifestFilename   = "huahua_portable_manifest.json"
+	PortableAssetPlaceholder   = "@@huahua/asset/"
+	RestoredCollectedAssetDir  = "归集素材"
+)
+
+type PortableAssetManifest struct {
+	SchemaVersion int               `json:"schemaVersion"`
+	AssetMap      map[string]string `json:"assetMap"`   // original normalized path -> portable filename (<sha256><ext>)
+	AssetSHA256   map[string]string `json:"assetSha256"` // portable filename -> sha256
+	AssetBytes    int64             `json:"assetBytes"`
+	CollectedAt   time.Time         `json:"collectedAt"`
+}
 
 type DraftLibraryOverview struct {
-	LocalDrafts   []JianyingDraftHealthItem `json:"localDrafts"`
-	ArchivedItems []*LibraryArchiveEntry    `json:"archivedItems"`
-	RecycledItems []*RecycledDraftRecord    `json:"recycledItems"`
+	LocalDrafts      []JianyingDraftHealthItem `json:"localDrafts"`
+	ArchivedItems    []*LibraryArchiveEntry    `json:"archivedItems"`
+	RecycledItems    []*RecycledDraftRecord    `json:"recycledItems"`
+	LibraryScriptReady bool                    `json:"libraryScriptReady,omitempty"`
 }
 
 func (s *Service) ScanDraftLibraryOverview(userID, rawDraftsRoot string) (*DraftLibraryOverview, error) {
@@ -738,10 +855,16 @@ func (s *Service) ScanDraftLibraryOverview(userID, rawDraftsRoot string) (*Draft
 		scanned = append(scanned, item)
 	}
 
+	libReady := false
+	if !s.sandbox.IsServerMode() {
+		libReady = s.DiscoverEditingTools().DraftLibrary.Available
+	}
+
 	return &DraftLibraryOverview{
-		LocalDrafts:   scanned,
-		ArchivedItems: archivedList,
-		RecycledItems: recycledList,
+		LocalDrafts:        scanned,
+		ArchivedItems:      archivedList,
+		RecycledItems:      recycledList,
+		LibraryScriptReady: libReady,
 	}, nil
 }
 
@@ -752,6 +875,9 @@ type ArchiveDraftRequest struct {
 	Author       string `json:"author"`
 }
 
+// ArchiveDraftToLibrary archives a Jianying draft with full SHA-256 verification AND collects all
+// referenced external media files into `huahua_portable_assets/` with portable path remap metadata
+// so cross-PC restore NEVER drops external videos/audios/images!
 func (s *Service) ArchiveDraftToLibrary(userID string, req ArchiveDraftRequest) (*LibraryArchiveEntry, error) {
 	if strings.TrimSpace(req.DraftDir) == "" {
 		return nil, ErrSandboxBadPath
@@ -761,7 +887,7 @@ func (s *Service) ArchiveDraftToLibrary(userID string, req ArchiveDraftRequest) 
 	if err != nil {
 		return nil, err
 	}
-	if !isRegularFile(filepath.Join(absDraft, "draft_content.json")) {
+	if _, _, err := timeline.FindDraftContentFile(absDraft); err != nil {
 		return nil, errors.New("所选目录不是有效的剪映草稿（缺少 draft_content.json）")
 	}
 
@@ -792,10 +918,61 @@ func (s *Service) ArchiveDraftToLibrary(userID string, req ArchiveDraftRequest) 
 		return nil, fmt.Errorf("归档复制草稿包失败: %w", err)
 	}
 
+	// Collect ALL referenced external media assets into `huahua_portable_assets/` using 8MB streaming copy!
+	portableManifest := PortableAssetManifest{
+		SchemaVersion: 1,
+		AssetMap:      make(map[string]string),
+		AssetSHA256:   make(map[string]string),
+		CollectedAt:   time.Now(),
+	}
+	searchRoots := collectToolSearchRoots(s.stateDir)
+	if rawDraft, rErr := timeline.LoadRawJianyingDraft(absDraft, searchRoots...); rErr == nil {
+		assetsDir := filepath.Join(archiveDir, PortableAssetsSubdir)
+		for _, entry := range timeline.RawExtractMediaEntries(rawDraft.Doc) {
+			origPath := strings.TrimSpace(entry.Path)
+			if origPath == "" {
+				continue
+			}
+			safeAbs, exists := s.sandbox.CheckEmbeddedMaterialFile(userID, origPath)
+			if !exists {
+				continue
+			}
+			// Skip files already inside absDraft (they were copied by copyDirectoryRecursive)
+			if isWithinRoot(absDraft, safeAbs) {
+				continue
+			}
+			shaHex, sz, hErr := fullFileSHA256(safeAbs)
+			if hErr != nil {
+				continue
+			}
+			ext := strings.ToLower(filepath.Ext(safeAbs))
+			if len(ext) > 12 {
+				ext = ""
+			}
+			portableName := shaHex + ext
+			dstAsset := filepath.Join(assetsDir, portableName)
+			if !isRegularFile(dstAsset) {
+				if cErr := copyFileBuffer8MB(safeAbs, dstAsset); cErr != nil {
+					return nil, fmt.Errorf("归集外部素材 [%s] 失败: %w", filepath.Base(safeAbs), cErr)
+				}
+				portableManifest.AssetBytes += sz
+			}
+			portableManifest.AssetMap[origPath] = portableName
+			portableManifest.AssetMap[filepath.ToSlash(origPath)] = portableName
+			portableManifest.AssetSHA256[portableName] = shaHex
+		}
+		if len(portableManifest.AssetSHA256) > 0 {
+			pmBytes, _ := json.MarshalIndent(portableManifest, "", "  ")
+			_ = writeAtomicFile(filepath.Join(archiveDir, PortableManifestFilename), pmBytes)
+		}
+	}
+
 	manifestData, _ := json.MarshalIndent(map[string]any{
-		"bundleSha256": bundleHash,
-		"files":        fileHashes,
-		"totalBytes":   totalBytes,
+		"bundleSha256":        bundleHash,
+		"files":               fileHashes,
+		"totalBytes":          totalBytes + portableManifest.AssetBytes,
+		"collectedAssetCount": len(portableManifest.AssetSHA256),
+		"collectedAssetBytes": portableManifest.AssetBytes,
 	}, "", "  ")
 	_ = os.WriteFile(filepath.Join(archiveDir, "huahua_sha256_manifest.json"), manifestData, 0o644)
 
@@ -809,7 +986,7 @@ func (s *Service) ArchiveDraftToLibrary(userID string, req ArchiveDraftRequest) 
 		Author:         defaultText(req.Author, userID),
 		BundleSHA256:   bundleHash,
 		FileHashes:     fileHashes,
-		TotalBytes:     totalBytes,
+		TotalBytes:     totalBytes + portableManifest.AssetBytes,
 		DurationUs:     item.DurationUs,
 		ArchiveDir:     archiveDir,
 		ArchiveDisplay: s.sandbox.DisplayPath(userID, archiveDir),
@@ -823,6 +1000,8 @@ func (s *Service) ArchiveDraftToLibrary(userID string, req ArchiveDraftRequest) 
 	return entry, nil
 }
 
+// RestoreDraftFromLibrary verifies SHA-256 integrity, unpacks collected external assets into `归集素材/`,
+// and losslessly remaps every material path inside draft_content.json so the draft opens cleanly on ANY machine!
 func (s *Service) RestoreDraftFromLibrary(userID, archiveID, targetDraftsRoot string) (string, error) {
 	userRoot, err := s.sandbox.UserRoot(userID)
 	if err != nil {
@@ -863,10 +1042,80 @@ func (s *Service) RestoreDraftFromLibrary(userID, archiveID, targetDraftsRoot st
 	}
 	_ = os.Remove(filepath.Join(stageDir, "huahua_sha256_manifest.json"))
 
+	// Verify core draft bundle SHA-256 integrity BEFORE relocating collected external assets
 	restoredHash, _, _, _ := computeDraftManifestAndMissing(s.sandbox, userID, stageDir)
 	if restoredHash != entryCopy.BundleSHA256 {
 		_ = os.RemoveAll(stageDir)
 		return "", errors.New("SHA-256 完整性校验未通过，已中止还原")
+	}
+
+	// Restore collected external assets into `归集素材/` and losslessly remap paths in draft JSON!
+	portableManifestPath := filepath.Join(stageDir, PortableManifestFilename)
+	portableAssetsSrc := filepath.Join(stageDir, PortableAssetsSubdir)
+	if pmRaw, pErr := os.ReadFile(portableManifestPath); pErr == nil {
+		var pm PortableAssetManifest
+		if json.Unmarshal(pmRaw, &pm) == nil && len(pm.AssetSHA256) > 0 {
+			collectedDir := filepath.Join(stageDir, RestoredCollectedAssetDir)
+			if err := os.MkdirAll(collectedDir, 0o755); err != nil {
+				_ = os.RemoveAll(stageDir)
+				return "", err
+			}
+			for assetName, wantSHA := range pm.AssetSHA256 {
+				srcF := filepath.Join(portableAssetsSrc, assetName)
+				gotSHA, _, hErr := fullFileSHA256(srcF)
+				if hErr != nil || gotSHA != wantSHA {
+					_ = os.RemoveAll(stageDir)
+					return "", fmt.Errorf("归集外部素材 SHA-256 校验失败: %s", assetName)
+				}
+				dstF := filepath.Join(collectedDir, assetName)
+				if err := os.Rename(srcF, dstF); err != nil {
+					if cErr := copyFileBuffer8MB(srcF, dstF); cErr != nil {
+						_ = os.RemoveAll(stageDir)
+						return "", cErr
+					}
+				}
+			}
+
+			// Losslessly remap material paths inside restored draft_content.json to point to destDir/归集素材/<asset>
+			searchRoots := collectToolSearchRoots(s.stateDir)
+			if rawDraft, rErr := timeline.LoadRawJianyingDraft(stageDir, searchRoots...); rErr == nil {
+				timeline.RawRemapAllPathFields(rawDraft.Doc, func(_, orig string) string {
+					mapped, ok := pm.AssetMap[orig]
+					if !ok {
+						mapped, ok = pm.AssetMap[filepath.ToSlash(orig)]
+					}
+					if !ok {
+						return orig
+					}
+					finalAssetAbs := filepath.Join(destDir, RestoredCollectedAssetDir, mapped)
+					if s.sandbox.IsServerMode() {
+						return s.sandbox.DisplayPath(userID, finalAssetAbs)
+					}
+					return filepath.ToSlash(finalAssetAbs)
+				})
+				_ = timeline.SaveRawJianyingDraft(rawDraft)
+			}
+		}
+		_ = os.Remove(portableManifestPath)
+		_ = os.RemoveAll(portableAssetsSrc)
+	}
+
+	// Update draft_meta_info.json folder paths losslessly
+	metaPath := filepath.Join(stageDir, "draft_meta_info.json")
+	if mRaw, mErr := os.ReadFile(metaPath); mErr == nil {
+		if mDoc, decErr := timeline.DecodeLosslessJSONObject(mRaw); decErr == nil {
+			if s.sandbox.IsServerMode() {
+				mDoc["draft_fold_path"] = s.sandbox.DisplayPath(userID, destDir)
+				mDoc["draft_root_path"] = s.sandbox.DisplayPath(userID, absTargetRoot)
+			} else {
+				mDoc["draft_fold_path"] = filepath.ToSlash(destDir)
+				mDoc["draft_root_path"] = filepath.ToSlash(absTargetRoot)
+			}
+			mDoc["tm_draft_modified"] = time.Now().UnixMicro()
+			if enc, eErr := timeline.MarshalLosslessJSON(mDoc, true); eErr == nil {
+				_ = writeAtomicFile(metaPath, enc)
+			}
+		}
 	}
 
 	_ = os.RemoveAll(destDir)
@@ -875,6 +1124,68 @@ func (s *Service) RestoreDraftFromLibrary(userID, archiveID, targetDraftsRoot st
 		return "", err
 	}
 	return s.sandbox.DisplayPath(userID, destDir), nil
+}
+
+// RunPortableLibraryPython invokes the migrated original `tools/jianying-draft-library/library.py`
+// in local desktop mode when Python + library.py are present.
+func (s *Service) RunPortableLibraryPython(ctx context.Context, request map[string]any) (any, error) {
+	if s.sandbox.IsServerMode() {
+		return nil, ErrSandboxForbidden
+	}
+	env := s.DiscoverEditingTools()
+	if !env.DraftLibrary.Available {
+		return nil, errors.New("未检测到可用的 tools/jianying-draft-library/library.py 或 Python 运行时")
+	}
+	tmpDir, err := os.MkdirTemp("", "hh-draftlib-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	reqFile := filepath.Join(tmpDir, "req.json")
+	rb, err := json.Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(reqFile, rb, 0o644); err != nil {
+		return nil, err
+	}
+
+	runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, env.DraftLibrary.PythonExe, "-s", "-B", "-X", "utf8", env.DraftLibrary.ScriptPath, reqFile)
+	cmd.Dir = filepath.Dir(env.DraftLibrary.ScriptPath)
+	pyPath := env.DraftLibrary.DraftSplitDir
+	if existing := os.Getenv("PYTHONPATH"); existing != "" && pyPath != "" {
+		pyPath = pyPath + string(os.PathListSeparator) + existing
+	}
+	cmdEnv := append(os.Environ(), "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8")
+	if pyPath != "" {
+		cmdEnv = append(cmdEnv, "PYTHONPATH="+pyPath)
+	}
+	cmd.Env = cmdEnv
+
+	outBytes, runErr := cmd.CombinedOutput()
+	lines := strings.Split(strings.TrimSpace(string(outBytes)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		var parsed map[string]any
+		if json.Unmarshal([]byte(line), &parsed) == nil {
+			if errMsg, ok := parsed["error"].(string); ok && errMsg != "" {
+				return nil, errors.New(errMsg)
+			}
+			if res, ok := parsed["result"]; ok {
+				return res, nil
+			}
+		}
+	}
+	if runErr != nil {
+		return nil, fmt.Errorf("library.py 执行失败: %w (%s)", runErr, strings.TrimSpace(string(outBytes)))
+	}
+	return nil, errors.New("library.py 未返回有效 JSON 结果")
 }
 
 // RecycleDraftSafely moves a draft into `.huahua-草稿回收` strictly inside userRoot (never touching userRoot itself!).
@@ -891,7 +1202,7 @@ func (s *Service) RecycleDraftSafely(userID, rawDraftDir, reason string) (*Recyc
 	if err != nil {
 		return nil, err
 	}
-	if !isRegularFile(filepath.Join(absDraft, "draft_content.json")) {
+	if _, _, err := timeline.FindDraftContentFile(absDraft); err != nil {
 		return nil, errors.New("目标草稿目录不存在或非有效剪映草稿")
 	}
 	if timeline.HasDraftLockFile(absDraft) {
@@ -989,6 +1300,10 @@ func (s *Service) RecoverRecycledDraft(userID, recycleID string) (*RecycledDraft
 // Helpers for Jianying Draft Inspection & Atomic Operations
 // ============================================================================
 
+func hasAnyDraftContentFile(dir string) bool {
+	return isRegularFile(filepath.Join(dir, "draft_content.json")) || isRegularFile(filepath.Join(dir, "draft_info.json"))
+}
+
 func discoverDraftDirectories(absRoot, userRoot string, isServerMode bool) ([]string, error) {
 	info, err := os.Stat(absRoot)
 	if err != nil {
@@ -1003,7 +1318,7 @@ func discoverDraftDirectories(absRoot, userRoot string, isServerMode bool) ([]st
 
 	// High #3: In --mode server, userRoot itself is NEVER allowed to act as a single draft directory!
 	canBeSingleDraft := !isServerMode || isStrictChildOfRoot(userRoot, absRoot)
-	if canBeSingleDraft && isRegularFile(filepath.Join(absRoot, "draft_content.json")) {
+	if canBeSingleDraft && hasAnyDraftContentFile(absRoot) {
 		return []string{absRoot}, nil
 	}
 
@@ -1022,7 +1337,7 @@ func discoverDraftDirectories(absRoot, userRoot string, isServerMode bool) ([]st
 				continue
 			}
 		}
-		if isRegularFile(filepath.Join(sub, "draft_content.json")) {
+		if hasAnyDraftContentFile(sub) {
 			out = append(out, sub)
 		}
 	}
@@ -1030,79 +1345,68 @@ func discoverDraftDirectories(absRoot, userRoot string, isServerMode bool) ([]st
 	return out, nil
 }
 
-// inspectSingleDraft checks embedded material paths strictly via CheckEmbeddedMaterialFile (Critical #2: zero os.Stat oracle!).
+// inspectSingleDraft checks embedded material paths strictly via CheckEmbeddedMaterialFile (Critical #2: zero os.Stat oracle!)
+// and reads the draft losslessly via LoadRawJianyingDraft (supports encrypted drafts via jy-draftc.exe).
 func (s *Service) inspectSingleDraft(userID, dir string) (JianyingDraftHealthItem, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, "draft_content.json"))
+	searchRoots := collectToolSearchRoots(s.stateDir)
+	rawDraft, err := timeline.LoadRawJianyingDraft(dir, searchRoots...)
 	if err != nil {
 		return JianyingDraftHealthItem{}, err
 	}
-	var doc timeline.JianyingDraftContent
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return JianyingDraftHealthItem{}, err
-	}
-
-	inUseMats := make(map[string]bool)
-	vSegs, aSegs, tSegs := 0, 0, 0
-	for _, trk := range doc.Tracks {
-		switch trk.Type {
-		case "video":
-			vSegs += len(trk.Segments)
-		case "audio":
-			aSegs += len(trk.Segments)
-		case "text":
-			tSegs += len(trk.Segments)
-		}
-		for _, seg := range trk.Segments {
-			inUseMats[seg.MaterialID] = true
-		}
-	}
+	sum := timeline.SummarizeRawDraft(rawDraft)
 
 	var missingPaths []string
-	checkMat := func(id, p string) {
-		if strings.TrimSpace(p) == "" {
-			return
+	for _, m := range timeline.RawExtractMediaEntries(rawDraft.Doc) {
+		if strings.TrimSpace(m.Path) == "" {
+			continue
 		}
-		if _, exists := s.sandbox.CheckEmbeddedMaterialFile(userID, p); !exists && inUseMats[id] {
-			disp := p
+		if m.Category != "videos" && m.Category != "audios" {
+			continue
+		}
+		if _, exists := s.sandbox.CheckEmbeddedMaterialFile(userID, m.Path); !exists && sum.InUseMaterialIDs[m.ID] {
+			disp := m.Path
 			if s.sandbox.IsServerMode() {
-				disp = filepath.Base(strings.ReplaceAll(p, `\`, "/"))
+				disp = filepath.Base(strings.ReplaceAll(m.Path, `\`, "/"))
 			}
 			missingPaths = append(missingPaths, disp)
 		}
-	}
-	for _, v := range doc.Materials.Videos {
-		checkMat(v.ID, v.Path)
-	}
-	for _, a := range doc.Materials.Audios {
-		checkMat(a.ID, a.Path)
 	}
 
 	return JianyingDraftHealthItem{
 		DraftName:         filepath.Base(dir),
 		DraftPath:         s.sandbox.DisplayPath(userID, dir),
-		Ratio:             doc.CanvasConfig.Ratio,
-		Width:             doc.CanvasConfig.Width,
-		Height:            doc.CanvasConfig.Height,
-		DurationUs:        doc.Duration,
-		VideoSegments:     vSegs,
-		AudioSegments:     aSegs,
-		SubtitleSegments:  tSegs,
+		Ratio:             sum.Ratio,
+		Width:             sum.Width,
+		Height:            sum.Height,
+		DurationUs:        sum.DurationUs,
+		VideoSegments:     sum.VideoSegments,
+		AudioSegments:     sum.AudioSegments,
+		SubtitleSegments:  sum.SubtitleSegments,
 		MissingInUseCount: len(missingPaths),
 		MissingPaths:      missingPaths,
 		Locked:            timeline.HasDraftLockFile(dir),
+		Encrypted:         sum.Encrypted,
+		ContentFile:       sum.ContentFileName,
 	}, nil
 }
 
-// computeDraftManifestAndMissing computes SHA-256 over draft files and checks unused materials strictly via CheckEmbeddedMaterialFile (Critical #2).
+// computeDraftManifestAndMissing computes SHA-256 over draft files (excluding portable metadata/cache folders)
+// and checks unused materials strictly via CheckEmbeddedMaterialFile (Critical #2).
 func computeDraftManifestAndMissing(sb *SandboxResolver, userID, draftDir string) (bundleSHA256 string, fileHashes map[string]string, totalBytes int64, missingUnused int) {
 	fileHashes = make(map[string]string)
 	var relKeys []string
 
 	_ = filepath.WalkDir(draftDir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
 			return nil
 		}
-		if d.Name() == "huahua_sha256_manifest.json" {
+		if d.IsDir() {
+			if d.Name() == PortableAssetsSubdir {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Name() == "huahua_sha256_manifest.json" || d.Name() == PortableManifestFilename {
 			return nil
 		}
 		rel, rErr := filepath.Rel(draftDir, path)
@@ -1126,27 +1430,12 @@ func computeDraftManifestAndMissing(sb *SandboxResolver, userID, draftDir string
 	}
 	bundleSHA256 = hex.EncodeToString(agg.Sum(nil))
 
-	if raw, err := os.ReadFile(filepath.Join(draftDir, "draft_content.json")); err == nil {
-		var doc timeline.JianyingDraftContent
-		if json.Unmarshal(raw, &doc) == nil {
-			inUse := make(map[string]bool)
-			for _, trk := range doc.Tracks {
-				for _, seg := range trk.Segments {
-					inUse[seg.MaterialID] = true
-				}
-			}
-			for _, v := range doc.Materials.Videos {
-				if strings.TrimSpace(v.Path) != "" && !inUse[v.ID] {
-					if _, exists := sb.CheckEmbeddedMaterialFile(userID, v.Path); !exists {
-						missingUnused++
-					}
-				}
-			}
-			for _, a := range doc.Materials.Audios {
-				if strings.TrimSpace(a.Path) != "" && !inUse[a.ID] {
-					if _, exists := sb.CheckEmbeddedMaterialFile(userID, a.Path); !exists {
-						missingUnused++
-					}
+	if rawDraft, rErr := timeline.LoadRawJianyingDraft(draftDir); rErr == nil {
+		sum := timeline.SummarizeRawDraft(rawDraft)
+		for _, m := range timeline.RawExtractMediaEntries(rawDraft.Doc) {
+			if (m.Category == "videos" || m.Category == "audios") && strings.TrimSpace(m.Path) != "" && !sum.InUseMaterialIDs[m.ID] {
+				if _, exists := sb.CheckEmbeddedMaterialFile(userID, m.Path); !exists {
+					missingUnused++
 				}
 			}
 		}
@@ -1204,24 +1493,8 @@ func extractTextFromJianyingMaterial(tm timeline.JianyingTextMaterial) string {
 	return tm.Content
 }
 
-func dbToGainHelper(db float64) float64 {
-	if db == 0 {
-		return 1.0
-	}
-	tl := timeline.NewTimeline("tmp", "tmp", "9:16", 30)
-	_, _ = tl.UpsertAudioClip("a", "a", "a", timeline.TrackVoice, 0, 0, 30, db)
-	c, _, err := timeline.BuildJianyingDraft(tl, nil, "tmp", "/tmp")
-	if err == nil {
-		for _, trk := range c.Tracks {
-			if trk.Type == "audio" && len(trk.Segments) > 0 {
-				return trk.Segments[0].Volume
-			}
-		}
-	}
-	return 1.0
-}
-
 func copyDirectoryRecursive(srcDir, dstDir string) error {
+	buf := make([]byte, 8*1024*1024)
 	return filepath.WalkDir(srcDir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -1246,7 +1519,7 @@ func copyDirectoryRecursive(srcDir, dstDir string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := io.Copy(out, in); err != nil {
+		if _, err := io.CopyBuffer(out, in, buf); err != nil {
 			_ = out.Close()
 			return err
 		}

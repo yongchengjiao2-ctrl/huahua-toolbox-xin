@@ -1,9 +1,10 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, PauseCircle, Play, RefreshCw, Rocket, Settings2 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api } from "@/core/api";
 import { clsx } from "@/core/format";
 import {
+  Alert,
   Badge,
   Button,
   Field,
@@ -21,7 +22,7 @@ import {
 import { useEditStore, type CoverStrategy, type WorkflowFields } from "./editStore";
 import { RATIO_OPTIONS } from "./editTypes";
 import { SandboxBar } from "./SandboxBar";
-import { SandboxPathInput } from "./SandboxPathInput";
+import { EXE_FILE_FILTERS, PSD_FILE_FILTERS, SandboxPathInput } from "./SandboxPathInput";
 import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
 import s from "./editing.module.css";
@@ -55,9 +56,29 @@ const TRAILER_RATIO_OPTIONS = [
 export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPageProps & { forceSplit?: boolean }) {
   const f = useEditStore((st) => st.workflowFields);
   const cp = useEditStore((st) => st.workflowCheckpoint);
+  const styleConfig = useEditStore((st) => st.subtitleStyleConfig);
   const patchStore = useEditStore((st) => st.patch);
   const addRecentPath = useEditStore((st) => st.addRecentPath);
   const task = useEditTask();
+
+  const [exportMp4, setExportMp4] = useState(true);
+  const [psdTemplatePath, setPsdTemplatePath] = useState("");
+  const [psdLayerName, setPsdLayerName] = useState("集数");
+  const [photoshopPath, setPhotoshopPath] = useState("");
+  const [toolsEnv, setToolsEnv] = useState<any>(null);
+
+  useEffect(() => {
+    api<{ env?: any }>("/api/v1/editing/tools/env")
+      .then((res) => {
+        if (res?.env) {
+          setToolsEnv(res.env);
+          if (res.env.photoshop?.available && res.env.photoshop?.exePath) {
+            setPhotoshopPath((prev) => prev || res.env.photoshop.exePath);
+          }
+        }
+      })
+      .catch(() => undefined);
+  }, []);
 
   const updateFields = useCallback(
     (patch: Partial<WorkflowFields>) => {
@@ -106,7 +127,15 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
       inputDir: f.inputDir.trim() || "media",
       episodeCount: Math.max(1, Number(f.episodeCount || 3)),
       splitRatio: f.splitRatio,
+      aspectRatio: styleConfig.aspectRatio || f.splitRatio,
+      canvasWidth: styleConfig.canvasWidth,
+      canvasHeight: styleConfig.canvasHeight,
+      styleConfig,
       quality2k: Boolean(f.quality2k),
+      exportMp4,
+      psdTemplatePath: psdTemplatePath.trim() || undefined,
+      psdLayerName: psdLayerName.trim() || undefined,
+      photoshopPath: photoshopPath.trim() || undefined,
       makeSplit: Boolean(f.makeSplit),
       splitMode: f.splitMode,
       firstTenMin: Number(f.firstTenMin || 150),
@@ -213,33 +242,54 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
       <Panel
         title="基础剧集与画布设置"
         icon={<Settings2 />}
-        subtitle="预告比例与推剧比例各自独立生效，不覆盖主成片画幅"
+        subtitle={`预告与推剧比例各自独立 · 续传严格走 ffprobe 实体校验 · 当前 M27 字幕预设 ${styleConfig.aspectRatio} (${styleConfig.canvasWidth}×${styleConfig.canvasHeight})`}
       >
-        <FormGrid cols={3}>
-          <Field label="剧名" hint="用于 剧名-第X集 命名">
-            <Input value={f.title} onChange={(e) => updateFields({ title: e.target.value })} />
-          </Field>
-          <Field label="原视频目录">
-            <SandboxPathInput value={f.inputDir} onChange={(v) => updateFields({ inputDir: v })} />
-          </Field>
-          <Field label="制作集数">
-            <Input
-              type="number"
-              min={1}
-              max={200}
-              value={f.episodeCount}
-              onChange={(e) => updateFields({ episodeCount: Math.max(1, Number(e.target.value || 1)) })}
-            />
-          </Field>
-          <Field label="主成片画幅">
-            <Select value={f.splitRatio} options={RATIO_OPTIONS} onChange={(e) => updateFields({ splitRatio: e.target.value })} />
-          </Field>
-          <Field label="画布超清档位" hint="开启后按 2K 分辨率导出各通道成片">
-            <div style={{ paddingTop: 6 }}>
-              <Switch label="启用 2K 超清画布" checked={f.quality2k} onChange={(v) => updateFields({ quality2k: v })} />
-            </div>
-          </Field>
-        </FormGrid>
+        <div className={s.formStack}>
+          {toolsEnv && (
+            <Alert
+              tone={toolsEnv.photoshop?.available ? "success" : "info"}
+              title={
+                toolsEnv.photoshop?.available
+                  ? `已检测到本机 Adobe Photoshop，支持真实 PSD/JSX 编号封面生成（${toolsEnv.ffmpegAvailable ? "FFmpeg 2K 导出就绪" : "FFmpeg 未就绪"}）`
+                  : `未检测到本机 Photoshop：生成封面时将清晰提示并自动降级为 FFmpeg 真实视频抽帧封面`
+              }
+            >
+              <span className="hh-xs hh-mono">
+                {toolsEnv.photoshop?.exePath || "可在下方手动指定 Photoshop.exe 路径"}
+              </span>
+            </Alert>
+          )}
+          <FormGrid cols={3}>
+            <Field label="剧名" hint="用于 剧名-第X集 命名">
+              <Input value={f.title} onChange={(e) => updateFields({ title: e.target.value })} />
+            </Field>
+            <Field label="原视频目录">
+              <SandboxPathInput mode="folder" value={f.inputDir} onChange={(v) => updateFields({ inputDir: v })} title="选择原视频目录" />
+            </Field>
+            <Field label="制作集数">
+              <Input
+                type="number"
+                min={1}
+                max={200}
+                value={f.episodeCount}
+                onChange={(e) => updateFields({ episodeCount: Math.max(1, Number(e.target.value || 1)) })}
+              />
+            </Field>
+            <Field label="主成片画幅">
+              <Select value={f.splitRatio} options={RATIO_OPTIONS} onChange={(e) => updateFields({ splitRatio: e.target.value })} />
+            </Field>
+            <Field label="画布超清档位" hint="开启后按 2K 分辨率导出各通道 MP4 成片">
+              <div style={{ paddingTop: 6 }}>
+                <Switch label="启用 2K 超清画布" checked={f.quality2k} onChange={(v) => updateFields({ quality2k: v })} />
+              </div>
+            </Field>
+            <Field label="真实 MP4 成片渲染" hint="调用本机 FFmpeg 导出可播放 MP4 并 ffprobe 校验">
+              <div style={{ paddingTop: 6 }}>
+                <Switch label="同步导出真实 MP4 成片" checked={exportMp4} onChange={setExportMp4} />
+              </div>
+            </Field>
+          </FormGrid>
+        </div>
       </Panel>
 
       {/* -------------------------------------------------- 4-Lane Grid */}
@@ -270,7 +320,7 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
             />
           </Field>
           <Field label="分集输出位置">
-            <SandboxPathInput size="sm" value={f.splitOutputDir} onChange={(v) => updateFields({ splitOutputDir: v })} />
+            <SandboxPathInput mode="folder" size="sm" value={f.splitOutputDir} onChange={(v) => updateFields({ splitOutputDir: v })} title="选择分集输出目录" />
           </Field>
         </div>
 
@@ -295,20 +345,55 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
           </Field>
           <Field label="已有编号封面目录" hint="选择「使用已有编号封面」时生效">
             <SandboxPathInput
+              mode="folder"
               size="sm"
               value={f.existingCoversDir}
               disabled={f.coverStrategy !== "existing"}
               onChange={(v) => updateFields({ existingCoversDir: v })}
+              title="选择已有编号封面目录"
             />
           </Field>
           <Field label="生成封面输出位置">
             <SandboxPathInput
+              mode="folder"
               size="sm"
               value={f.coversOutputDir}
               disabled={f.coverStrategy === "skip"}
               onChange={(v) => updateFields({ coversOutputDir: v })}
+              title="选择生成封面输出目录"
             />
           </Field>
+          {f.coverStrategy === "generate" && (
+            <>
+              <Field label="PSD 封面模板（可选，配合 PS JSX）" hint="未指定模板或未装 PS 时自动 FFmpeg 抽帧">
+                <SandboxPathInput
+                  mode="file"
+                  filters={PSD_FILE_FILTERS}
+                  size="sm"
+                  value={psdTemplatePath}
+                  onChange={setPsdTemplatePath}
+                  title="选择 Photoshop 封面模板 (*.psd)"
+                  placeholder="可选：浏览选择 .psd 模板文件"
+                />
+              </Field>
+              <FormGrid cols={2}>
+                <Field label="PSD 文字图层名">
+                  <Input size="sm" value={psdLayerName} onChange={(e) => setPsdLayerName(e.target.value)} placeholder="如 集数" />
+                </Field>
+                <Field label="Photoshop.exe 路径">
+                  <SandboxPathInput
+                    mode="file"
+                    filters={EXE_FILE_FILTERS}
+                    size="sm"
+                    value={photoshopPath}
+                    onChange={setPhotoshopPath}
+                    title="选择 Photoshop.exe"
+                    placeholder="自动探测"
+                  />
+                </Field>
+              </FormGrid>
+            </>
+          )}
         </div>
 
         {/* Lane 3: Trailer */}
@@ -351,7 +436,7 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
             />
           </Field>
           <Field label="预告片输出位置">
-            <SandboxPathInput size="sm" value={f.trailerOutputDir} onChange={(v) => updateFields({ trailerOutputDir: v })} />
+            <SandboxPathInput mode="folder" size="sm" value={f.trailerOutputDir} onChange={(v) => updateFields({ trailerOutputDir: v })} title="选择预告片输出目录" />
           </Field>
         </div>
 
@@ -395,7 +480,7 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
             />
           </Field>
           <Field label="推剧视频输出位置">
-            <SandboxPathInput size="sm" value={f.promoteOutputDir} onChange={(v) => updateFields({ promoteOutputDir: v })} />
+            <SandboxPathInput mode="folder" size="sm" value={f.promoteOutputDir} onChange={(v) => updateFields({ promoteOutputDir: v })} title="选择推剧视频输出目录" />
           </Field>
         </div>
       </div>
@@ -419,7 +504,22 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
               实效预告比例：<code className="hh-mono">{cp.trailerRatio || "—"}</code> · 实效推剧比例：
               <code className="hh-mono">{cp.PromoteRatio || cp.promoteRatio || "—"}</code> · 2K 模式：
               <code className="hh-mono">{cp.quality2k ? "开启" : "关闭"}</code>
+              {cp.coverEngine ? (
+                <>
+                  {" "}· 封面引擎：<code className="hh-mono">{cp.coverEngine}</code>
+                </>
+              ) : null}
+              {(cp.mp4Outputs || []).length > 0 ? (
+                <>
+                  {" "}· 真实 MP4 成片：<code className="hh-mono">{cp.mp4Outputs.length} 个</code>
+                </>
+              ) : null}
             </div>
+            {(cp.warnings || []).length > 0 && (
+              <Alert tone="warning" title="工作流执行提示 / 降级说明">
+                {(cp.warnings as string[]).join("；")}
+              </Alert>
+            )}
           </div>
           <Table
             flush
@@ -427,12 +527,21 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
             data={cp.steps || []}
             rowKey={(st: any, i) => `${st.lane}-${st.outputPath}-${i}`}
             columns={[
-              { key: "lane", title: "通道", width: 100, render: (st: any) => <Badge>{st.lane}</Badge> },
-              { key: "label", title: "制作项说明", render: (st: any) => <span className="hh-strong">{st.label}</span> },
+              { key: "lane", title: "通道", width: 92, render: (st: any) => <Badge>{st.lane}</Badge> },
+              {
+                key: "label",
+                title: "制作项说明",
+                render: (st: any) => (
+                  <div className={s.pathCell}>
+                    <span className="hh-strong">{st.label}</span>
+                    {st.warning && <span className="hh-xs hh-warning">{st.warning}</span>}
+                  </div>
+                ),
+              },
               {
                 key: "res",
                 title: "实效画幅与分辨率",
-                width: 170,
+                width: 168,
                 render: (st: any) => (
                   <span className="hh-mono">
                     {st.ratio} ({st.width}×{st.height})
@@ -441,14 +550,25 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
               },
               {
                 key: "out",
-                title: "输出路径",
-                render: (st: any) => <span className={s.pathSub}>{st.outputPath}</span>,
+                title: "输出路径 / 校验",
+                render: (st: any) => (
+                  <div className={s.pathCell}>
+                    <span className={s.pathSub}>{st.mp4Path || st.outputPath}</span>
+                    {st.verifyMethod && (
+                      <span className="hh-xs hh-muted">
+                        核验：{st.verifyMethod}
+                        {st.verifiedDurationSec ? ` · ${Number(st.verifiedDurationSec).toFixed(1)}s` : ""}
+                        {st.engineUsed ? ` · ${st.engineUsed}` : ""}
+                      </span>
+                    )}
+                  </div>
+                ),
               },
               {
                 key: "status",
                 title: "状态",
                 width: 96,
-                render: (st: any) => (st.completed ? <Badge tone="success">已完成</Badge> : <Badge tone="warning">待续作</Badge>),
+                render: (st: any) => (st.completed ? <Badge tone="success">已核验</Badge> : <Badge tone="warning">待续作</Badge>),
               },
             ]}
           />

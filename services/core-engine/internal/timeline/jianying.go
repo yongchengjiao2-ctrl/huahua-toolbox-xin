@@ -1,11 +1,13 @@
 package timeline
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -47,22 +49,24 @@ type JianyingCanvasConfig struct {
 }
 
 type JianyingVideoMaterial struct {
-	ID           string `json:"id"`
-	MaterialName string `json:"material_name"`
-	Path         string `json:"path"`
-	Type         string `json:"type"` // "video" | "photo"
-	Width        int    `json:"width"`
-	Height       int    `json:"height"`
-	Duration     int64  `json:"duration"` // microseconds
-	HasAudio     bool   `json:"has_audio"`
+	ID              string `json:"id"`
+	LocalMaterialID string `json:"local_material_id,omitempty"`
+	MaterialName    string `json:"material_name"`
+	Path            string `json:"path"`
+	Type            string `json:"type"` // "video" | "photo"
+	Width           int    `json:"width"`
+	Height          int    `json:"height"`
+	Duration        int64  `json:"duration"` // microseconds
+	HasAudio        bool   `json:"has_audio"`
 }
 
 type JianyingAudioMaterial struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Path     string `json:"path"`
-	Type     string `json:"type"` // "extract_music" | "music" | "sound"
-	Duration int64  `json:"duration"`
+	ID              string `json:"id"`
+	LocalMaterialID string `json:"local_material_id,omitempty"`
+	Name            string `json:"name"`
+	Path            string `json:"path"`
+	Type            string `json:"type"` // "extract_music" | "music" | "sound"
+	Duration        int64  `json:"duration"`
 }
 
 type JianyingTextMaterial struct {
@@ -136,6 +140,7 @@ type JianyingDraftContent struct {
 	Version      int                  `json:"version"`
 	NewVersion   string               `json:"new_version"`
 	Platform     map[string]any       `json:"platform"`
+	Config       map[string]any       `json:"config,omitempty"`
 	FPS          float64              `json:"fps"`
 	Duration     int64                `json:"duration"` // exact microseconds
 	CanvasConfig JianyingCanvasConfig `json:"canvas_config"`
@@ -144,15 +149,18 @@ type JianyingDraftContent struct {
 }
 
 type JianyingDraftMetaInfo struct {
-	DraftID           string         `json:"draft_id"`
-	DraftName         string         `json:"draft_name"`
-	DraftFoldPath     string         `json:"draft_fold_path"`
-	DraftRootPath     string         `json:"draft_root_path"`
-	TmDuration        int64          `json:"tm_duration"`
-	TmDraftCreate     int64          `json:"tm_draft_create"`
-	TmDraftModified   int64          `json:"tm_draft_modified"`
-	DraftCloudCapcut  bool           `json:"draft_cloud_capcut_purchase_info"`
-	DraftMaterials    []map[string]any `json:"draft_materials"`
+	DraftID          string           `json:"draft_id"`
+	DraftName        string           `json:"draft_name"`
+	DraftNewVersion  string           `json:"draft_new_version,omitempty"`
+	DraftFoldPath    string           `json:"draft_fold_path"`
+	DraftRootPath    string           `json:"draft_root_path"`
+	DraftJSONFile    string           `json:"draft_json_file,omitempty"`
+	DraftIsInvisible bool             `json:"draft_is_invisible"`
+	TmDuration       int64            `json:"tm_duration"`
+	TmDraftCreate    int64            `json:"tm_draft_create"`
+	TmDraftModified  int64            `json:"tm_draft_modified"`
+	DraftCloudCapcut bool             `json:"draft_cloud_capcut_purchase_info"`
+	DraftMaterials   []map[string]any `json:"draft_materials"`
 }
 
 type JianyingExportOptions struct {
@@ -171,16 +179,18 @@ type JianyingExportOptions struct {
 }
 
 type JianyingExportResult struct {
-	DraftName      string                `json:"draftName"`
-	DraftDir       string                `json:"draftDir"`
-	ContentFile    string                `json:"contentFile"`
-	MetaFile       string                `json:"metaFile"`
-	DurationUs     int64                 `json:"durationUs"`
-	VideoSegments  int                   `json:"videoSegments"`
-	AudioSegments  int                   `json:"audioSegments"`
-	TextSegments   int                   `json:"textSegments"`
-	DraftContent   *JianyingDraftContent `json:"draftContent"`
-	DraftMetaInfo  *JianyingDraftMetaInfo `json:"draftMetaInfo"`
+	DraftName        string                 `json:"draftName"`
+	DraftDir         string                 `json:"draftDir"`
+	ContentFile      string                 `json:"contentFile"`
+	MetaFile         string                 `json:"metaFile"`
+	VirtualStoreFile string                 `json:"virtualStoreFile,omitempty"`
+	CopiedMediaCount int                    `json:"copiedMediaCount,omitempty"`
+	DurationUs       int64                  `json:"durationUs"`
+	VideoSegments    int                    `json:"videoSegments"`
+	AudioSegments    int                    `json:"audioSegments"`
+	TextSegments     int                    `json:"textSegments"`
+	DraftContent     *JianyingDraftContent  `json:"draftContent"`
+	DraftMetaInfo    *JianyingDraftMetaInfo `json:"draftMetaInfo"`
 }
 
 var captionFontSizeMap = map[string]float64{
@@ -747,12 +757,21 @@ func BuildJianyingDraft(tl *CanonicalTimeline, assets map[string]MediaAssetMeta,
 		ID:         draftID,
 		Name:       draftName,
 		Version:    360000,
-		NewVersion: "110.0.0",
+		NewVersion: "75.0.0",
 		Platform: map[string]any{
 			"app_id":      3704,
 			"app_source":  "lv",
 			"app_version": "6.0.1",
 			"os":          runtime.GOOS,
+		},
+		Config: map[string]any{
+			"adjust_max_index":          1,
+			"combination_max_index":     1,
+			"maintrack_adsorb":          true,
+			"material_save_mode":        0,
+			"original_sound_last_index": 1,
+			"subtitle_sync":             true,
+			"system_font_list":          []any{},
 		},
 		FPS:      fps,
 		Duration: maxEndUs,
@@ -772,23 +791,27 @@ func BuildJianyingDraft(tl *CanonicalTimeline, assets map[string]MediaAssetMeta,
 
 	cleanFold := ""
 	cleanRoot := ""
+	cleanJSONFile := ""
 	if strings.TrimSpace(draftDir) != "" {
 		cleanFold = filepath.ToSlash(filepath.Clean(draftDir))
 		cleanRoot = filepath.ToSlash(filepath.Dir(filepath.Clean(draftDir)))
+		cleanJSONFile = filepath.ToSlash(filepath.Join(filepath.Clean(draftDir), "draft_content.json"))
 	}
 	meta := &JianyingDraftMetaInfo{
 		DraftID:          draftID,
 		DraftName:        draftName,
+		DraftNewVersion:  "75.0.0",
 		DraftFoldPath:    cleanFold,
 		DraftRootPath:    cleanRoot,
+		DraftJSONFile:    cleanJSONFile,
+		DraftIsInvisible: false,
 		TmDuration:       maxEndUs,
 		TmDraftCreate:    nowUs,
 		TmDraftModified:  nowUs,
 		DraftCloudCapcut: false,
-		DraftMaterials: []map[string]any{
-			{"type": 0, "value": []any{}},
-		},
+		DraftMaterials:   defaultJianyingDraftMaterialGroups(),
 	}
+	populateJianyingMediaBin(content, meta)
 	return content, meta, nil
 }
 
@@ -877,15 +900,6 @@ func ExportJianyingDraftAtomic(tl *CanonicalTimeline, assets map[string]MediaAss
 		return nil, err
 	}
 
-	contentBytes, err := json.MarshalIndent(content, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	metaBytes, err := json.MarshalIndent(meta, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-
 	stageDir := filepath.Join(parentDir, ".huahua-jy-stage-"+randHex(8))
 	if err := os.MkdirAll(stageDir, 0o755); err != nil {
 		return nil, fmt.Errorf("创建原子暂存目录失败: %w", err)
@@ -897,10 +911,37 @@ func ExportJianyingDraftAtomic(tl *CanonicalTimeline, assets map[string]MediaAss
 		}
 	}()
 
+	// Copy real local media files into stable draft subfolder so Jianying 6.0.1 never loses links
+	copiedMedia := 0
+	if strings.TrimSpace(opts.DisplayDraftDir) == "" {
+		var copyErr error
+		copiedMedia, copyErr = stageStableDraftMedia(content, stageDir, metaFoldDir)
+		if copyErr != nil {
+			return nil, fmt.Errorf("稳定拷贝本地媒体到草稿目录失败: %w", copyErr)
+		}
+	}
+	virtualStore := populateJianyingMediaBin(content, meta)
+
+	contentBytes, err := json.MarshalIndent(content, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	metaBytes, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	virtualStoreBytes, err := json.MarshalIndent(virtualStore, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+
 	if err := writeFileSynced(filepath.Join(stageDir, "draft_content.json"), contentBytes); err != nil {
 		return nil, err
 	}
 	if err := writeFileSynced(filepath.Join(stageDir, "draft_meta_info.json"), metaBytes); err != nil {
+		return nil, err
+	}
+	if err := writeFileSynced(filepath.Join(stageDir, "draft_virtual_store.json"), virtualStoreBytes); err != nil {
 		return nil, err
 	}
 
@@ -940,16 +981,18 @@ func ExportJianyingDraftAtomic(tl *CanonicalTimeline, assets map[string]MediaAss
 	}
 
 	return &JianyingExportResult{
-		DraftName:     draftName,
-		DraftDir:      targetDir,
-		ContentFile:   filepath.Join(targetDir, "draft_content.json"),
-		MetaFile:      filepath.Join(targetDir, "draft_meta_info.json"),
-		DurationUs:    content.Duration,
-		VideoSegments: videoSegCount,
-		AudioSegments: audioSegCount,
-		TextSegments:  textSegCount,
-		DraftContent:  content,
-		DraftMetaInfo: meta,
+		DraftName:        draftName,
+		DraftDir:         targetDir,
+		ContentFile:      filepath.Join(targetDir, "draft_content.json"),
+		MetaFile:         filepath.Join(targetDir, "draft_meta_info.json"),
+		VirtualStoreFile: filepath.Join(targetDir, "draft_virtual_store.json"),
+		CopiedMediaCount: copiedMedia,
+		DurationUs:       content.Duration,
+		VideoSegments:    videoSegCount,
+		AudioSegments:    audioSegCount,
+		TextSegments:     textSegCount,
+		DraftContent:     content,
+		DraftMetaInfo:    meta,
 	}, nil
 }
 
@@ -1029,4 +1072,625 @@ func nonNilTexts(in []JianyingTextMaterial) []JianyingTextMaterial {
 		return []JianyingTextMaterial{}
 	}
 	return in
+}
+
+// ============================================================================
+// Jianying 6.0.1 Complete Material Groups, Virtual Store & Root Registration
+// ============================================================================
+
+func defaultJianyingDraftMaterialGroups() []map[string]any {
+	return []map[string]any{
+		{"type": 0, "value": []any{}},
+		{"type": 1, "value": []any{}},
+		{"type": 2, "value": []any{}},
+		{"type": 3, "value": []any{}},
+		{"type": 6, "value": []any{}},
+		{"type": 7, "value": []any{}},
+		{"type": 8, "value": []any{}},
+	}
+}
+
+func makeVirtualNode(nowSec int64, id, displayName string) map[string]any {
+	return map[string]any{
+		"creation_time":  nowSec,
+		"display_name":   displayName,
+		"filter_type":    0,
+		"id":             id,
+		"import_time":    nowSec,
+		"import_time_us": nowSec * 1_000_000,
+		"sort_sub_type":  0,
+		"sort_type":      0,
+	}
+}
+
+// populateJianyingMediaBin builds Jianying 6.0.1 draft_materials (type 0..8) and draft_virtual_store.json
+// folder hierarchy so imported media appears cleanly in Jianying's import bin.
+func populateJianyingMediaBin(content *JianyingDraftContent, meta *JianyingDraftMetaInfo) map[string]any {
+	nowSec := time.Now().Unix()
+	rootID := "vs_root_" + randHex(6)
+	epID := "vs_ep_" + randHex(6)
+
+	nodes := []map[string]any{
+		makeVirtualNode(nowSec, "", ""),
+		makeVirtualNode(nowSec, rootID, "导入"),
+		makeVirtualNode(nowSec, epID, defaultNonEmpty(meta.DraftName, "本集素材")),
+	}
+	links := []map[string]any{
+		{"child_id": rootID, "parent_id": ""},
+		{"child_id": epID, "parent_id": rootID},
+	}
+	folderIDs := make(map[string]string)
+	ensureFolder := func(name string) string {
+		if fid, ok := folderIDs[name]; ok {
+			return fid
+		}
+		fid := "vs_fld_" + randHex(6)
+		folderIDs[name] = fid
+		nodes = append(nodes, makeVirtualNode(nowSec, fid, name))
+		links = append(links, map[string]any{"child_id": fid, "parent_id": epID})
+		return fid
+	}
+
+	entries := make([]any, 0, len(content.Materials.Videos)+len(content.Materials.Audios))
+	seenByPath := make(map[string]string)
+
+	for i := range content.Materials.Videos {
+		m := &content.Materials.Videos[i]
+		p := strings.TrimSpace(m.Path)
+		if p == "" {
+			continue
+		}
+		normKey := strings.ToLower(filepath.ToSlash(p))
+		if existingID, ok := seenByPath[normKey]; ok {
+			m.LocalMaterialID = existingID
+			continue
+		}
+		mid := "lm_v_" + sanitizeID(m.ID)
+		seenByPath[normKey] = mid
+		m.LocalMaterialID = mid
+
+		fldID := ensureFolder("视频素材")
+		links = append(links, map[string]any{"child_id": mid, "parent_id": fldID})
+		metaType := "video"
+		if m.Type == "photo" {
+			metaType = "photo"
+		}
+		entries = append(entries, map[string]any{
+			"id":                  mid,
+			"file_Path":           p,
+			"extra_info":          defaultNonEmpty(m.MaterialName, filepath.Base(p)),
+			"metetype":            metaType,
+			"type":                0,
+			"item_source":         1,
+			"width":               m.Width,
+			"height":              m.Height,
+			"duration":            m.Duration,
+			"create_time":         nowSec,
+			"import_time":         nowSec,
+			"import_time_ms":      nowSec * 1_000_000,
+			"md5":                 "",
+			"ai_group_type":       "",
+			"enter_from":          0,
+			"roughcut_time_range": map[string]any{"start": 0, "duration": m.Duration},
+			"sub_time_range":      map[string]any{"start": -1, "duration": -1},
+		})
+	}
+
+	for i := range content.Materials.Audios {
+		m := &content.Materials.Audios[i]
+		p := strings.TrimSpace(m.Path)
+		if p == "" {
+			continue
+		}
+		normKey := strings.ToLower(filepath.ToSlash(p))
+		if existingID, ok := seenByPath[normKey]; ok {
+			m.LocalMaterialID = existingID
+			continue
+		}
+		mid := "lm_a_" + sanitizeID(m.ID)
+		seenByPath[normKey] = mid
+		m.LocalMaterialID = mid
+
+		folderName := "配乐音效"
+		if m.Type == "extract_music" {
+			folderName = "原声音频"
+		}
+		fldID := ensureFolder(folderName)
+		links = append(links, map[string]any{"child_id": mid, "parent_id": fldID})
+		entries = append(entries, map[string]any{
+			"id":                  mid,
+			"file_Path":           p,
+			"extra_info":          defaultNonEmpty(m.Name, filepath.Base(p)),
+			"metetype":            "music",
+			"type":                0,
+			"item_source":         1,
+			"width":               0,
+			"height":              0,
+			"duration":            m.Duration,
+			"create_time":         nowSec,
+			"import_time":         nowSec,
+			"import_time_ms":      nowSec * 1_000_000,
+			"md5":                 "",
+			"ai_group_type":       "",
+			"enter_from":          0,
+			"roughcut_time_range": map[string]any{"start": 0, "duration": m.Duration},
+			"sub_time_range":      map[string]any{"start": -1, "duration": -1},
+		})
+	}
+
+	if len(meta.DraftMaterials) == 0 {
+		meta.DraftMaterials = defaultJianyingDraftMaterialGroups()
+	}
+	for i := range meta.DraftMaterials {
+		if t, ok := meta.DraftMaterials[i]["type"].(int); ok && t == 0 {
+			meta.DraftMaterials[i]["value"] = entries
+			break
+		}
+	}
+
+	return map[string]any{
+		"draft_materials": []any{},
+		"draft_virtual_store": []map[string]any{
+			{"type": 0, "value": nodes},
+			{"type": 1, "value": links},
+			{"type": 2, "value": []any{}},
+		},
+	}
+}
+
+func stageStableDraftMedia(content *JianyingDraftContent, stageDir, finalDraftDir string) (int, error) {
+	copied := 0
+	copiedMap := make(map[string]string) // normalized source path -> final stable slash path
+
+	copyOne := func(matID, rawPath string) (string, error) {
+		src := strings.TrimSpace(rawPath)
+		if src == "" {
+			return rawPath, nil
+		}
+		info, err := os.Stat(src)
+		if err != nil || info.IsDir() {
+			return rawPath, nil
+		}
+		absSrc, err := filepath.Abs(src)
+		if err != nil {
+			absSrc = filepath.Clean(src)
+		}
+		key := strings.ToLower(absSrc)
+		if dstFinal, ok := copiedMap[key]; ok {
+			return dstFinal, nil
+		}
+		subName := sanitizeID(matID)
+		baseName := filepath.Base(absSrc)
+		stageDst := filepath.Join(stageDir, "Resources", "media", subName, baseName)
+		if err := os.MkdirAll(filepath.Dir(stageDst), 0o755); err != nil {
+			return "", err
+		}
+		if err := copyFileToPath(absSrc, stageDst); err != nil {
+			return "", err
+		}
+		finalDst := filepath.ToSlash(filepath.Join(filepath.Clean(finalDraftDir), "Resources", "media", subName, baseName))
+		copiedMap[key] = finalDst
+		copied++
+		return finalDst, nil
+	}
+
+	for i := range content.Materials.Videos {
+		nextPath, err := copyOne(content.Materials.Videos[i].ID, content.Materials.Videos[i].Path)
+		if err != nil {
+			return copied, err
+		}
+		content.Materials.Videos[i].Path = nextPath
+	}
+	for i := range content.Materials.Audios {
+		nextPath, err := copyOne(content.Materials.Audios[i].ID, content.Materials.Audios[i].Path)
+		if err != nil {
+			return copied, err
+		}
+		content.Materials.Audios[i].Path = nextPath
+	}
+	return copied, nil
+}
+
+func copyFileToPath(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	tmp := dst + ".tmp-" + randHex(4)
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := out.Sync(); err != nil {
+		_ = out.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, dst)
+}
+
+func copyDirRecursive(srcDir, dstDir string) error {
+	return filepath.Walk(srcDir, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(srcDir, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dstDir, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		return copyFileToPath(path, target)
+	})
+}
+
+func stripUTF8BOM(b []byte) []byte {
+	return bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
+}
+
+func relocateJSONValue(val any, oldPrefixSlash, newPrefixSlash string) any {
+	switch x := val.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, v := range x {
+			out[k] = relocateJSONValue(v, oldPrefixSlash, newPrefixSlash)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, v := range x {
+			out[i] = relocateJSONValue(v, oldPrefixSlash, newPrefixSlash)
+		}
+		return out
+	case string:
+		norm := filepath.ToSlash(x)
+		oldWithSlash := strings.TrimRight(oldPrefixSlash, "/") + "/"
+		if len(norm) >= len(oldWithSlash) && strings.EqualFold(norm[:len(oldWithSlash)], oldWithSlash) {
+			return strings.TrimRight(newPrefixSlash, "/") + "/" + norm[len(oldWithSlash):]
+		}
+		if strings.EqualFold(norm, strings.TrimRight(oldPrefixSlash, "/")) {
+			return strings.TrimRight(newPrefixSlash, "/")
+		}
+		return x
+	default:
+		return val
+	}
+}
+
+// RegisterDraftInJianyingRoot copies (if needed) an exported Jianying 6.0.1 draft directory into
+// jianyingRootDir, backs up the previous root_meta_info.json, and atomically updates root_meta_info.json
+// so the draft appears immediately inside Jianying Pro 6.0.1's draft list.
+func RegisterDraftInJianyingRoot(sourceDraftDir, jianyingRootDir string) (string, error) {
+	srcClean := strings.TrimSpace(sourceDraftDir)
+	rootClean := strings.TrimSpace(jianyingRootDir)
+	if srcClean == "" {
+		return "", errors.New("源草稿目录不能为空")
+	}
+	if rootClean == "" {
+		rootClean = DiscoverJianyingDraftRoot()
+	}
+	if rootClean == "" {
+		return "", errors.New("未指定且未自动检测到剪映 6.0.1 草稿根目录 (com.lveditor.draft)")
+	}
+
+	absSrc, err := filepath.Abs(filepath.Clean(srcClean))
+	if err != nil {
+		return "", err
+	}
+	absRoot, err := filepath.Abs(filepath.Clean(rootClean))
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(filepath.Join(absSrc, "draft_content.json")); err != nil {
+		return "", fmt.Errorf("源草稿目录缺少 draft_content.json: %s", absSrc)
+	}
+	metaRaw, err := os.ReadFile(filepath.Join(absSrc, "draft_meta_info.json"))
+	if err != nil {
+		return "", fmt.Errorf("源草稿目录缺少 draft_meta_info.json: %w", err)
+	}
+	var srcMeta map[string]any
+	if err := json.Unmarshal(stripUTF8BOM(metaRaw), &srcMeta); err != nil {
+		return "", fmt.Errorf("解析源 draft_meta_info.json 失败: %w", err)
+	}
+	draftID, _ := srcMeta["draft_id"].(string)
+	if strings.TrimSpace(draftID) == "" {
+		draftID = "jy6_" + randHex(6)
+		srcMeta["draft_id"] = draftID
+	}
+
+	if strings.EqualFold(absSrc, absRoot) {
+		return "", errors.New("剪映草稿根目录不能与源草稿目录相同")
+	}
+	if relRootToSrc, rErr := filepath.Rel(absSrc, absRoot); rErr == nil && relRootToSrc != ".." && !strings.HasPrefix(relRootToSrc, ".."+string(filepath.Separator)) {
+		return "", errors.New("剪映草稿根目录不能位于源草稿目录内部")
+	}
+	if err := os.MkdirAll(absRoot, 0o755); err != nil {
+		return "", fmt.Errorf("创建剪映草稿根目录失败: %w", err)
+	}
+
+	indexPath := filepath.Join(absRoot, "root_meta_info.json")
+	var oldIndexBytes []byte
+	var indexDoc map[string]any
+	if rawIdx, rErr := os.ReadFile(indexPath); rErr == nil {
+		oldIndexBytes = rawIdx
+		if uErr := json.Unmarshal(stripUTF8BOM(rawIdx), &indexDoc); uErr != nil || indexDoc == nil {
+			return "", fmt.Errorf("现有剪映索引 root_meta_info.json 格式损坏: %w", uErr)
+		}
+	} else if os.IsNotExist(rErr) {
+		indexDoc = map[string]any{
+			"all_draft_store": []any{},
+			"draft_ids":       0,
+			"root_path":       filepath.ToSlash(absRoot),
+		}
+	} else {
+		return "", fmt.Errorf("读取剪映索引失败: %w", rErr)
+	}
+
+	storeRaw, ok := indexDoc["all_draft_store"]
+	if !ok || storeRaw == nil {
+		indexDoc["all_draft_store"] = []any{}
+		storeRaw = indexDoc["all_draft_store"]
+	}
+	storeList, ok := storeRaw.([]any)
+	if !ok {
+		return "", errors.New("剪映索引 root_meta_info.json 的 all_draft_store 格式不兼容")
+	}
+
+	// Determine destination folder: if source is already a direct child of absRoot, register in place;
+	// otherwise copy atomically into absRoot/<baseName>.
+	inPlace := strings.EqualFold(filepath.Dir(absSrc), absRoot)
+	destDir := absSrc
+	if !inPlace {
+		candidate := filepath.Join(absRoot, filepath.Base(absSrc))
+		// Idempotent return if exact same draft_id already registered at destination
+		for _, item := range storeList {
+			if row, ok := item.(map[string]any); ok {
+				rid, _ := row["draft_id"].(string)
+				rfold, _ := row["draft_fold_path"].(string)
+				if rid == draftID && strings.EqualFold(filepath.ToSlash(filepath.Clean(rfold)), filepath.ToSlash(candidate)) {
+					if _, sErr := os.Stat(filepath.Join(candidate, "draft_content.json")); sErr == nil {
+						return candidate, nil
+					}
+				}
+			}
+		}
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			candidate = filepath.Join(absRoot, filepath.Base(absSrc)+"_"+randHex(3))
+		}
+		stageCopy := filepath.Join(absRoot, ".huahua-reg-stage-"+randHex(6))
+		if err := copyDirRecursive(absSrc, stageCopy); err != nil {
+			_ = os.RemoveAll(stageCopy)
+			return "", fmt.Errorf("复制草稿到剪映目录失败: %w", err)
+		}
+		if err := os.Rename(stageCopy, candidate); err != nil {
+			_ = os.RemoveAll(stageCopy)
+			return "", fmt.Errorf("提交草稿目录到剪映失败: %w", err)
+		}
+		destDir = candidate
+
+		oldSlash := filepath.ToSlash(absSrc)
+		newSlash := filepath.ToSlash(destDir)
+		for _, jsonName := range []string{"draft_content.json", "draft_virtual_store.json"} {
+			fp := filepath.Join(destDir, jsonName)
+			if raw, rErr := os.ReadFile(fp); rErr == nil {
+				var parsed any
+				if json.Unmarshal(stripUTF8BOM(raw), &parsed) == nil {
+					relocated := relocateJSONValue(parsed, oldSlash, newSlash)
+					if outBytes, mErr := json.MarshalIndent(relocated, "", "  "); mErr == nil {
+						_ = writeFileAtomicSynced(fp, outBytes)
+					}
+				}
+			}
+		}
+		if relocatedMeta, ok := relocateJSONValue(srcMeta, oldSlash, newSlash).(map[string]any); ok {
+			srcMeta = relocatedMeta
+		}
+	}
+
+	destSlash := filepath.ToSlash(destDir)
+	rootSlash := filepath.ToSlash(absRoot)
+	jsonSlash := filepath.ToSlash(filepath.Join(destDir, "draft_content.json"))
+	srcMeta["draft_fold_path"] = destSlash
+	srcMeta["draft_root_path"] = rootSlash
+	srcMeta["draft_json_file"] = jsonSlash
+	if _, hasVer := srcMeta["draft_new_version"]; !hasVer {
+		srcMeta["draft_new_version"] = "75.0.0"
+	}
+	if _, hasInv := srcMeta["draft_is_invisible"]; !hasInv {
+		srcMeta["draft_is_invisible"] = false
+	}
+
+	if updatedMetaBytes, err := json.MarshalIndent(srcMeta, "", "  "); err == nil {
+		if err := writeFileAtomicSynced(filepath.Join(destDir, "draft_meta_info.json"), updatedMetaBytes); err != nil {
+			return "", fmt.Errorf("更新目标 draft_meta_info.json 失败: %w", err)
+		}
+	}
+
+	// Backup existing root_meta_info.json before updating
+	if len(oldIndexBytes) > 0 {
+		backupDir := filepath.Join(absRoot, ".huahua-index-backup")
+		if err := os.MkdirAll(backupDir, 0o755); err != nil {
+			return "", fmt.Errorf("创建剪映索引备份目录失败: %w", err)
+		}
+		backupFile := filepath.Join(backupDir, fmt.Sprintf("root_meta_info_%d_%s.json", time.Now().Unix(), randHex(4)))
+		if err := writeFileSynced(backupFile, oldIndexBytes); err != nil {
+			return "", fmt.Errorf("备份原 root_meta_info.json 失败: %w", err)
+		}
+		// Optimistic concurrency guard: verify index did not change while staging
+		if currentBytes, rErr := os.ReadFile(indexPath); rErr == nil && !bytes.Equal(currentBytes, oldIndexBytes) {
+			return "", fmt.Errorf("剪映索引正在被外部程序修改，已保留草稿文件于 %s，请关闭剪映后重试登记", destDir)
+		}
+	}
+
+	// Build summary entry for root_meta_info.json (strip bulky draft_materials array)
+	summary := make(map[string]any, len(srcMeta))
+	for k, v := range srcMeta {
+		if k == "draft_materials" {
+			continue
+		}
+		summary[k] = v
+	}
+	if _, ok := summary["draft_cover"]; !ok {
+		summary["draft_cover"] = "draft_cover.jpg"
+	}
+
+	// Deduplicate any stale entry with same draft_id or fold path, prepend fresh summary
+	filtered := make([]any, 0, len(storeList)+1)
+	filtered = append(filtered, summary)
+	for _, item := range storeList {
+		if row, ok := item.(map[string]any); ok {
+			rid, _ := row["draft_id"].(string)
+			rfold, _ := row["draft_fold_path"].(string)
+			if rid == draftID || strings.EqualFold(filepath.ToSlash(filepath.Clean(rfold)), destSlash) {
+				continue
+			}
+		}
+		filtered = append(filtered, item)
+	}
+	indexDoc["all_draft_store"] = filtered
+	indexDoc["root_path"] = rootSlash
+
+	// Preserve Jianying's draft_ids schema (supports both []any list and numeric counter)
+	switch idsVal := indexDoc["draft_ids"].(type) {
+	case []any:
+		nextIDs := make([]any, 0, len(idsVal)+1)
+		nextIDs = append(nextIDs, draftID)
+		for _, v := range idsVal {
+			if s, ok := v.(string); ok && s == draftID {
+				continue
+			}
+			nextIDs = append(nextIDs, v)
+		}
+		indexDoc["draft_ids"] = nextIDs
+	case float64:
+		indexDoc["draft_ids"] = int(idsVal) + 1
+	case int:
+		indexDoc["draft_ids"] = idsVal + 1
+	default:
+		indexDoc["draft_ids"] = len(filtered)
+	}
+
+	outIdxBytes, err := json.MarshalIndent(indexDoc, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := writeFileAtomicSynced(indexPath, outIdxBytes); err != nil {
+		return "", fmt.Errorf("原子写入 root_meta_info.json 失败: %w", err)
+	}
+	return destDir, nil
+}
+
+// DiscoverJianyingDraftRoot auto-detects the local Jianying Pro 6.0.1 draft directory.
+func DiscoverJianyingDraftRoot() string {
+	if envRoot := strings.TrimSpace(os.Getenv("HUAHUA_JIANYING_DRAFT_ROOT")); envRoot != "" {
+		if info, err := os.Stat(envRoot); err == nil && info.IsDir() {
+			return filepath.Clean(envRoot)
+		}
+	}
+	var candidates []string
+	if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+		candidates = append(candidates,
+			filepath.Join(localApp, "JianyingPro", "User Data", "Projects", "com.lveditor.draft"),
+			filepath.Join(localApp, "JianyingPro Drafts"),
+		)
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		candidates = append(candidates,
+			filepath.Join(home, "AppData", "Local", "JianyingPro", "User Data", "Projects", "com.lveditor.draft"),
+			filepath.Join(home, "Documents", "JianyingPro Drafts"),
+		)
+	}
+	for _, c := range candidates {
+		if _, err := os.Stat(filepath.Join(c, "root_meta_info.json")); err == nil {
+			return filepath.Clean(c)
+		}
+	}
+	for _, c := range candidates {
+		if info, err := os.Stat(c); err == nil && info.IsDir() {
+			return filepath.Clean(c)
+		}
+	}
+	return ""
+}
+
+// DiscoverJianyingProExe auto-detects the installed JianyingPro.exe binary on Windows.
+func DiscoverJianyingProExe() string {
+	if runtime.GOOS != "windows" {
+		return ""
+	}
+	if envExe := strings.TrimSpace(os.Getenv("HUAHUA_JIANYING_EXE")); envExe != "" {
+		if info, err := os.Stat(envExe); err == nil && !info.IsDir() {
+			return filepath.Clean(envExe)
+		}
+	}
+	var candidates []string
+	if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+		candidates = append(candidates,
+			filepath.Join(localApp, "JianyingPro", "Apps", "JianyingPro.exe"),
+			filepath.Join(localApp, "JianyingPro", "JianyingPro.exe"),
+		)
+	}
+	if progFiles := strings.TrimSpace(os.Getenv("ProgramFiles")); progFiles != "" {
+		candidates = append(candidates, filepath.Join(progFiles, "JianyingPro", "JianyingPro.exe"))
+	}
+	for _, c := range candidates {
+		if info, err := os.Stat(c); err == nil && !info.IsDir() {
+			return filepath.Clean(c)
+		}
+	}
+	return ""
+}
+
+// LaunchJianyingPro launches the installed Jianying Pro 6.0.1 executable in the background.
+func LaunchJianyingPro() (string, error) {
+	exe := DiscoverJianyingProExe()
+	if exe == "" {
+		return "", errors.New("未在本机检测到剪映专业版 (JianyingPro.exe)")
+	}
+	cmd := exec.Command(exe)
+	cmd.Dir = filepath.Dir(exe)
+	if err := cmd.Start(); err != nil {
+		return exe, fmt.Errorf("拉起剪映专业版失败: %w", err)
+	}
+	return exe, nil
+}
+
+func writeFileAtomicSynced(path string, data []byte) error {
+	tmp := path + ".tmp-" + randHex(6)
+	if err := writeFileSynced(tmp, data); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		// On Windows if target exists and Rename fails transiently, remove backup or retry cleanly
+		_ = os.Remove(path)
+		if err2 := os.Rename(tmp, path); err2 != nil {
+			_ = os.Remove(tmp)
+			return err2
+		}
+	}
+	return nil
+}
+
+func defaultNonEmpty(s, fallback string) string {
+	if strings.TrimSpace(s) != "" {
+		return strings.TrimSpace(s)
+	}
+	return fallback
 }

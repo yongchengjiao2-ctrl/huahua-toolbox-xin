@@ -9,8 +9,8 @@ export default function JianyingDraftSplit({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="支持按目标集数、单集时长、手动标记点、剧本章节与公司模板 5 种完全自由分集模式，自动对白防腰斩并一键输出独立剪映草稿与核对清单"
-        badge={<Badge tone="accent">5 模式自由分集引擎</Badge>}
+        description="100% 无损 Raw JSON 拆分（保留全部特效/滤镜/动画/关键帧 + 支持 jy-draftc.exe 加密草稿），接入 Silero v5.1.2 VAD 防切嘴间隙对齐，支持导出独立草稿与 FFmpeg 分集视频"
+        badge={<Badge tone="accent">无损拆分 + Silero VAD 防切嘴</Badge>}
       />
 
       <SandboxBar />

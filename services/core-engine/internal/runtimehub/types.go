@@ -64,14 +64,17 @@ var (
 
 // DetectedCandidate represents one discovered installation of FFmpeg or TTS on the machine.
 type DetectedCandidate struct {
-	Path          string `json:"path"`
-	Source        string `json:"source"` // linked | managed_root | system_path | common_dir | local_service
-	Version       string `json:"version,omitempty"`
-	FFprobePath   string `json:"ffprobePath,omitempty"`
-	EntryScript   string `json:"entryScript,omitempty"`
-	EndpointURL   string `json:"endpointUrl,omitempty"`
-	EndpointAlive bool   `json:"endpointAlive,omitempty"`
-	Notes         string `json:"notes,omitempty"`
+	Path          string   `json:"path"`
+	Source        string   `json:"source"` // linked | managed_root | system_path | common_dir | local_service
+	Version       string   `json:"version,omitempty"`
+	FFprobePath   string   `json:"ffprobePath,omitempty"`
+	EntryScript   string   `json:"entryScript,omitempty"`
+	EndpointURL   string   `json:"endpointUrl,omitempty"`
+	EndpointAlive bool     `json:"endpointAlive,omitempty"`
+	Complete      bool     `json:"complete,omitempty"`
+	TotalSizeGB   float64  `json:"totalSizeGb,omitempty"`
+	MissingItems  []string `json:"missingItems,omitempty"`
+	Notes         string   `json:"notes,omitempty"`
 }
 
 // ComponentStatus describes the live detection / link / managed state of one runtime component.
@@ -86,11 +89,14 @@ type ComponentStatus struct {
 	Version            string              `json:"version,omitempty"`
 	FFmpegPath         string              `json:"ffmpegPath,omitempty"`
 	FFprobePath        string              `json:"ffprobePath,omitempty"`
+	PythonPath         string              `json:"pythonPath,omitempty"`
 	EntryScript        string              `json:"entryScript,omitempty"`
 	EndpointURL        string              `json:"endpointUrl,omitempty"`
 	EndpointAlive      bool                `json:"endpointAlive,omitempty"`
 	ModelsDir          string              `json:"modelsDir,omitempty"`
 	VoicesDir          string              `json:"voicesDir,omitempty"`
+	TotalSizeGB        float64             `json:"totalSizeGb,omitempty"`
+	Preflight          *TTSPreflightReport `json:"preflight,omitempty"`
 	Message            string              `json:"message"`
 	ActionHint         string              `json:"actionHint,omitempty"`
 	DetectedCandidates []DetectedCandidate `json:"detectedCandidates"`
@@ -101,22 +107,26 @@ type ComponentStatus struct {
 
 // TTSRuntimeInfo is the unified resolved TTS runtime configuration consumed by creation & studio modules.
 type TTSRuntimeInfo struct {
-	Available         bool   `json:"available"`
-	Status            string `json:"status"`
-	UnifiedRoot       string `json:"unifiedRoot"`
-	ModelsDir         string `json:"modelsDir"`
-	VoicesDir         string `json:"voicesDir"`
-	TTS1Path          string `json:"tts1Path,omitempty"`
-	TTS1Script        string `json:"tts1Script,omitempty"`
-	TTS1Endpoint      string `json:"tts1Endpoint,omitempty"`
-	TTS1Alive         bool   `json:"tts1Alive"`
-	TTS2Path          string `json:"tts2Path,omitempty"`
-	TTS2Script        string `json:"tts2Script,omitempty"`
-	TTS2Endpoint      string `json:"tts2Endpoint,omitempty"`
-	TTS2Alive         bool   `json:"tts2Alive"`
-	PreferredEngine   string `json:"preferredEngine,omitempty"` // tts2 | tts1 | ""
-	PreferredEndpoint string `json:"preferredEndpoint,omitempty"`
-	Message           string `json:"message"`
+	Available         bool                `json:"available"`
+	Status            string              `json:"status"`
+	UnifiedRoot       string              `json:"unifiedRoot"`
+	ModelsDir         string              `json:"modelsDir"`
+	VoicesDir         string              `json:"voicesDir"`
+	TTS1Path          string              `json:"tts1Path,omitempty"`
+	TTS1Script        string              `json:"tts1Script,omitempty"`
+	TTS1Endpoint      string              `json:"tts1Endpoint,omitempty"`
+	TTS1Alive         bool                `json:"tts1Alive"`
+	TTS1Complete      bool                `json:"tts1Complete"`
+	TTS1Preflight     *TTSPreflightReport `json:"tts1Preflight,omitempty"`
+	TTS2Path          string              `json:"tts2Path,omitempty"`
+	TTS2Script        string              `json:"tts2Script,omitempty"`
+	TTS2Endpoint      string              `json:"tts2Endpoint,omitempty"`
+	TTS2Alive         bool                `json:"tts2Alive"`
+	TTS2Complete      bool                `json:"tts2Complete"`
+	TTS2Preflight     *TTSPreflightReport `json:"tts2Preflight,omitempty"`
+	PreferredEngine   string              `json:"preferredEngine,omitempty"` // tts2 | tts1 | ""
+	PreferredEndpoint string              `json:"preferredEndpoint,omitempty"`
+	Message           string              `json:"message"`
 }
 
 // RuntimeStatusSnapshot is the complete response returned by GET /api/v1/runtimes/status.

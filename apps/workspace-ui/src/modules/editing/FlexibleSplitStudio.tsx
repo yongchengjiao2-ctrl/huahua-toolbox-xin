@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  AudioLines,
   Bookmark,
   BookOpen,
   Building2,
   CheckCircle2,
+  Clapperboard,
   Clock,
   Film,
   FolderOpen,
+  HardDrive,
   Hash,
+  MessageSquareText,
   Plus,
   Scissors,
   Search,
@@ -46,21 +50,26 @@ import {
   type FlexibleSplitPlan,
 } from "./editTypes";
 import { BatchLayout, StepLabel } from "./BatchLayout";
-import { SandboxPathInput } from "./SandboxPathInput";
+import { SandboxPathInput, VIDEO_FILE_FILTERS } from "./SandboxPathInput";
 import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
 import s from "./editing.module.css";
 
+type ExtendedSplitMode = FlexibleSplitMode | "by_size" | "by_scene" | "by_dialogue";
+
 interface ModeCardDef {
-  value: FlexibleSplitMode;
+  value: ExtendedSplitMode;
   label: string;
   shortDesc: string;
   Icon: typeof Hash;
 }
 
 const SPLIT_MODES: ModeCardDef[] = [
-  { value: "by_count", label: "按目标集数均分", shortDesc: "指定总集数 N，自动静音/镜头缝吸附", Icon: Hash },
-  { value: "by_duration", label: "按目标单集时长", shortDesc: "自定义单集秒数 + 最小尾集防碎集", Icon: Clock },
+  { value: "by_duration", label: "按单集时长切分", shortDesc: "自定义单集秒数 + 最小尾集保护 + VAD 防切嘴", Icon: Clock },
+  { value: "by_count", label: "按目标集数均分", shortDesc: "指定总集数 N，自动 Silero VAD 语音间隙对齐", Icon: Hash },
+  { value: "by_size", label: "按单集文件大小 (MB)", shortDesc: "按目标体积自动换算每集时长并 VAD 避让切嘴", Icon: HardDrive },
+  { value: "by_scene", label: "按场景镜头切换", shortDesc: "FFmpeg gt(scene) 真实转场点 + VAD 气口切分", Icon: Clapperboard },
+  { value: "by_dialogue", label: "按台词/语段句数", shortDesc: "按字幕或 Silero VAD 语段数切分绝不腰斩对话", Icon: MessageSquareText },
   { value: "by_markers", label: "按手动时间点标记", shortDesc: "自由添加 MM:SS / 秒数卡点切分", Icon: Bookmark },
   { value: "by_chapters", label: "按剧本场次/章节", shortDesc: "智能章节编号 / 正则 / 自定义片段组", Icon: BookOpen },
   { value: "by_company_preset", label: "按公司模板预设", shortDesc: "首集 1-2 续段合并 + 前 10 集加长", Icon: Building2 },
@@ -112,17 +121,20 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
 
   const task = useEditTask();
 
-  // 数据源：母草稿目录 或 当前花花剪辑工程
-  const [sourceType, setSourceType] = useState<"draft" | "project">("draft");
+  // 数据源：剪映母草稿目录 / 直连视频文件 / 花花剪辑工程
+  const [sourceType, setSourceType] = useState<"draft" | "video" | "project">("draft");
   const [draftDir, setDraftDir] = useState("drafts/风雪长歌_合集母稿");
+  const [videoPath, setVideoPath] = useState("media/第1章_初入宫门.mp4");
   const [selectedProjectId, setSelectedProjectId] = useState<string>(activeProject?.id || "");
   const [dramaTitle, setDramaTitle] = useState("风雪长歌");
   const [startEpisodeNumber, setStartEpisodeNumber] = useState("1");
   const [outputDir, setOutputDir] = useState("drafts_flexible_split");
   const [allowOverwrite, setAllowOverwrite] = useState(true);
+  const [enableVad, setEnableVad] = useState(true);
+  const [exportVideos, setExportVideos] = useState(true);
 
-  // 5 模式状态
-  const [mode, setMode] = useState<FlexibleSplitMode>(defaultMode);
+  // 全模式状态
+  const [mode, setMode] = useState<ExtendedSplitMode>(defaultMode);
 
   // 通用吸附 & 对白保护
   const [disableSnap, setDisableSnap] = useState(false);
@@ -135,6 +147,11 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
   // Mode 2: by_duration
   const [targetDurationSec, setTargetDurationSec] = useState("90");
   const [minTailSec, setMinTailSec] = useState("15");
+
+  // Extended Modes: by_size / by_scene / by_dialogue
+  const [targetSizeMb, setTargetSizeMb] = useState("50");
+  const [sceneThreshold, setSceneThreshold] = useState("0.32");
+  const [linesPerEpisode, setLinesPerEpisode] = useState("20");
 
   // Mode 3: by_markers
   const [markers, setMarkers] = useState<string[]>(["01:00", "02:30", "04:00"]);
@@ -193,6 +210,7 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
       dramaTitle: dramaTitle.trim() || "自由分集工程",
       startEpisodeNumber: Math.max(1, Number(startEpisodeNumber || 1)),
       disableSnap,
+      enableVad,
       snapToSilenceMs: disableSnap ? 0 : Math.max(0, Number(snapToSilenceMs || 3000)),
       protectDialogueMs: Math.max(0, Number(protectDialogueMs || 60)),
     };
@@ -203,6 +221,13 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
         return null;
       }
       payload.projectId = selectedProjectId;
+    } else if (sourceType === "video") {
+      const vp = videoPath.trim();
+      if (!vp) {
+        toast.warning("请通过浏览选择要切分的原视频文件");
+        return null;
+      }
+      payload.videoPath = vp;
     } else {
       const dir = draftDir.trim();
       if (!dir) {
@@ -219,6 +244,16 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
       case "by_duration":
         payload.targetDurationSec = Math.max(1, Math.min(7200, Number(targetDurationSec || 90)));
         payload.minTailSec = Math.max(0, Number(minTailSec || 0));
+        break;
+      case "by_size":
+        payload.targetSizeMb = Math.max(0.1, Number(targetSizeMb || 50));
+        break;
+      case "by_scene":
+        payload.sceneThreshold = Math.max(0.05, Math.min(0.95, Number(sceneThreshold || 0.32)));
+        payload.targetDurationSec = Math.max(5, Number(targetDurationSec || 60));
+        break;
+      case "by_dialogue":
+        payload.linesPerEpisode = Math.max(1, Number(linesPerEpisode || 20));
         break;
       case "by_markers": {
         if (markers.length === 0) {
@@ -290,7 +325,7 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
     const out = outputDir.trim() || "drafts_flexible_split";
     const res = await task.run(
       "execute",
-      "执行 5 模式自由分集导出",
+      "执行自由分集与真实输出",
       () =>
         api<{ ok: boolean; result: FlexibleSplitExecuteResult }>("/api/v1/editing/flexible-split/execute", {
           method: "POST",
@@ -298,13 +333,17 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
             ...payload,
             outputDir: out,
             episodes: editableEpisodes,
+            exportVideos: sourceType === "video" ? true : exportVideos,
             allowOverwrite,
             allowWhileRunning: false,
           },
         }),
       {
-        success: (r) =>
-          `成功生成 ${r.result?.generatedCount ?? 0} 集独立剪映草稿及 JSON/CSV 核对清单！`,
+        success: (r) => {
+          const anyRes = r.result as any;
+          const vidNote = anyRes?.videoCount ? ` + ${anyRes.videoCount} 个真实 MP4 分集视频` : "";
+          return `成功生成 ${r.result?.generatedCount ?? 0} 集独立无损剪映草稿${vidNote}及核对清单！`;
+        },
       }
     );
     if (res?.result) {
@@ -338,7 +377,7 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
     <BatchLayout
       paramsWidth={390}
       params={
-        <Panel title="5 模式自由分集配置" icon={<Split />} subtitle="实时预览切点 · 对白防腰斩">
+        <Panel title="全模式自由分集配置" icon={<Split />} subtitle="Silero VAD 防切嘴 · 无损草稿 + 真实 MP4">
           <div className={s.formStack}>
             <StepLabel n={1}>选择分集模式</StepLabel>
             <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 6 }}>
@@ -379,18 +418,32 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
               value={sourceType}
               onChange={setSourceType}
               items={[
-                { value: "draft", label: "剪映母草稿目录", icon: <FolderOpen size={13} /> },
-                { value: "project", label: "花花剪辑工程", icon: <Film size={13} /> },
+                { value: "draft", label: "剪映母草稿", icon: <FolderOpen size={13} /> },
+                { value: "video", label: "直连视频", icon: <Clapperboard size={13} /> },
+                { value: "project", label: "花花工程", icon: <Film size={13} /> },
               ]}
             />
 
             {sourceType === "draft" ? (
               <Field label="长合集母草稿目录">
                 <SandboxPathInput
+                  mode="folder"
                   size="sm"
                   value={draftDir}
                   onChange={setDraftDir}
+                  title="选择长合集剪映母草稿目录"
                   suggestions={["drafts/风雪长歌_合集母稿"]}
+                />
+              </Field>
+            ) : sourceType === "video" ? (
+              <Field label="原长视频文件" hint="支持直接用 Silero VAD 探测语段间隙并 FFmpeg 真实分集切出 MP4">
+                <SandboxPathInput
+                  mode="file"
+                  filters={VIDEO_FILE_FILTERS}
+                  size="sm"
+                  value={videoPath}
+                  onChange={setVideoPath}
+                  title="选择要自由分集的源视频文件"
                 />
               </Field>
             ) : (
@@ -428,7 +481,14 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
             </FormGrid>
 
             <Field label="分集输出根目录">
-              <SandboxPathInput size="sm" value={outputDir} onChange={setOutputDir} suggestions={["drafts_flexible_split"]} />
+              <SandboxPathInput
+                mode="folder"
+                size="sm"
+                value={outputDir}
+                onChange={setOutputDir}
+                title="选择分集草稿与视频输出根目录"
+                suggestions={["drafts_flexible_split"]}
+              />
             </Field>
 
             <StepLabel n={3}>当前模式专属参数</StepLabel>
@@ -576,8 +636,69 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
               </div>
             )}
 
-            {/* 静音/镜头缝吸附与对白气口保护 */}
-            {(mode === "by_count" || mode === "by_duration" || mode === "by_markers") && (
+            {/* Mode: by_size */}
+            {mode === "by_size" && (
+              <Field label="目标单集大小 (MB)" hint="按视频真实文件体积与码率自动换算时长并对齐 VAD 静音缝">
+                <Input
+                  size="sm"
+                  type="number"
+                  step="0.5"
+                  min={0.5}
+                  max={4096}
+                  mono
+                  value={targetSizeMb}
+                  onChange={(e) => setTargetSizeMb(e.target.value)}
+                />
+              </Field>
+            )}
+
+            {/* Mode: by_scene */}
+            {mode === "by_scene" && (
+              <FormGrid cols={2}>
+                <Field label="转场敏感度 (0.1~0.8)" hint="默认 0.32，越小越敏感">
+                  <Input
+                    size="sm"
+                    type="number"
+                    step="0.02"
+                    min={0.05}
+                    max={0.9}
+                    mono
+                    value={sceneThreshold}
+                    onChange={(e) => setSceneThreshold(e.target.value)}
+                  />
+                </Field>
+                <Field label="参考单集最短 (秒)">
+                  <Input
+                    size="sm"
+                    type="number"
+                    min={5}
+                    max={3600}
+                    mono
+                    value={targetDurationSec}
+                    onChange={(e) => setTargetDurationSec(e.target.value)}
+                  />
+                </Field>
+              </FormGrid>
+            )}
+
+            {/* Mode: by_dialogue */}
+            {mode === "by_dialogue" && (
+              <Field label="每集包含台词/VAD语段数" hint="自动在完整台词句末或 Silero VAD 静音处分集">
+                <Input
+                  size="sm"
+                  type="number"
+                  min={1}
+                  max={500}
+                  mono
+                  value={linesPerEpisode}
+                  onChange={(e) => setLinesPerEpisode(e.target.value)}
+                />
+              </Field>
+            )}
+
+            {/* 静音/镜头缝吸附与 Silero VAD 防切嘴 */}
+            <Switch label="启用 Silero v5.1.2 VAD 防切嘴语音间隙探测（未装时自动 FFmpeg silencedetect）" checked={enableVad} onChange={setEnableVad} />
+            {(mode === "by_count" || mode === "by_duration" || mode === "by_size" || mode === "by_scene" || mode === "by_dialogue" || mode === "by_markers") && (
               <>
                 <FormGrid cols={2}>
                   <Field label="吸附搜索窗 (ms)">
@@ -608,6 +729,7 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
               </>
             )}
 
+            <Switch label="同步调用 FFmpeg 切出每集真实可播放 MP4 视频文件" checked={sourceType === "video" ? true : exportVideos} onChange={setExportVideos} />
             <Switch label="允许覆盖同名分集草稿目录" checked={allowOverwrite} onChange={setAllowOverwrite} />
 
             <StepLabel n={4}>预览与一键执行</StepLabel>
@@ -618,11 +740,11 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
               loading={task.isBusy("plan")}
               onClick={previewSplitPlan}
             >
-              预览自由分集计划
+              预览自由分集与 VAD 切点
             </Button>
             {editableEpisodes.length > 0 && (
               <Button variant="primary" block icon={<Scissors />} loading={task.isBusy("execute")} onClick={executeFlexibleSplit}>
-                一键输出 {editableEpisodes.length} 集独立剪映草稿与清单
+                一键输出 {editableEpisodes.length} 集{sourceType === "video" || exportVideos ? "（无损草稿 + 真实 MP4）" : "独立无损草稿与清单"}
               </Button>
             )}
           </div>
@@ -634,7 +756,11 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
 
           {/* 执行导出成功卡片 */}
           {execRes && (
-            <Alert tone="success" icon={<CheckCircle2 />} title={`已真实生成 ${execRes.generatedCount} 集独立剪映草稿（模式：${execRes.mode}）`}>
+            <Alert
+              tone="success"
+              icon={<CheckCircle2 />}
+              title={`已真实生成 ${execRes.generatedCount} 集独立剪映草稿${(execRes as any).videoCount ? ` + ${(execRes as any).videoCount} 个 FFmpeg 切分 MP4 视频` : ""}（模式：${execRes.mode}${(execRes as any).losslessDrafts ? " · 100% 无损 Raw JSON" : ""}）`}
+            >
               <div className="hh-col hh-gap-1" style={{ marginBottom: 8 }}>
                 <div className="hh-xs hh-muted">
                   输出根目录：<code className="hh-mono">{execRes.outputRoot}</code>
@@ -649,6 +775,12 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
                     CSV 核对表：<code className="hh-mono">{execRes.manifestCsvPath}</code>
                   </div>
                 )}
+                {((execRes as any).videoOutputs || []).length > 0 && (
+                  <div className="hh-xs hh-muted">
+                    FFmpeg 真实切分视频：
+                    <code className="hh-mono">{((execRes as any).videoOutputs as string[]).join("；")}</code>
+                  </div>
+                )}
               </div>
               <div className={s.chips}>
                 {(execRes.draftNames || []).map((n) => (
@@ -660,15 +792,39 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
             </Alert>
           )}
 
-          {/* 分集预览统计 + 时间轴色块可视化 + 可编辑核对表 */}
+          {/* 分集预览统计 + VAD 防切嘴切点提示 + 时间轴色块可视化 + 可编辑核对表 */}
           {plan ? (
             <>
               <div className={s.statsRow}>
                 <StatCard label="规划分集数" value={`${editableEpisodes.length} 集`} hint={`模式：${plan.mode}`} />
                 <StatCard label="母工程总时长" value={`${plan.totalDurationSec.toFixed(2)}s`} hint={`${plan.totalClips} 个视频片段`} />
-                <StatCard label="安全镜头接缝" value={plan.seamCount} hint={plan.sourceName} />
-                <StatCard label="对白防腰斩微调" value={plan.dialogueProtectedCount} hint="气口自动保护" />
+                <StatCard
+                  label="VAD 防切嘴引擎"
+                  value={(plan as any).vadEngine || "字幕/接缝"}
+                  hint={(plan as any).vadSilenceCount ? `安全间隙 ${(plan as any).vadSilenceCount} 处` : plan.sourceName}
+                />
+                <StatCard label="对白防腰斩微调" value={plan.dialogueProtectedCount} hint="气口自动避让" />
               </div>
+
+              {((plan as any).vadNote || ((plan as any).vadAvoidedCuts || []).length > 0) && (
+                <Alert
+                  tone="info"
+                  icon={<AudioLines />}
+                  title={`语音防切嘴检测：${(plan as any).vadNote || (plan as any).vadEngine}`}
+                >
+                  {((plan as any).vadAvoidedCuts || []).length > 0 ? (
+                    <div className={s.chips} style={{ marginTop: 4 }}>
+                      {((plan as any).vadAvoidedCuts as any[]).map((c, idx) => (
+                        <Badge key={`${c.episodeNumber}-${idx}`} tone="success">
+                          第{c.episodeNumber}集 {c.cutTimecode} ({c.snapShiftMs >= 0 ? `+${c.snapShiftMs}` : c.snapShiftMs}ms · {SNAP_KIND_LABEL[c.snapKind] || c.snapKind})
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="hh-xs hh-muted">已核验全部理论切点均位于安全语音间隙或镜头接缝。</span>
+                  )}
+                </Alert>
+              )}
 
               {/* 可视化时间轴分集占比色块条 */}
               <Panel title="分集时长与卡点分布预览" icon={<ShieldCheck />} subtitle="鼠标悬停可查看每集起止时间码与时长">

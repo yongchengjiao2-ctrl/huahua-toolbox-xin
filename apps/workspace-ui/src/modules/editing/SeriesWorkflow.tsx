@@ -22,8 +22,8 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
             value={tab}
             onChange={setTab}
             items={[
-              { value: "flexible", label: "5 模式完全自由分集", icon: <Split size={14} /> },
-              { value: "workflow", label: "四通道全套制作工作流（含封面/预告/推剧与断点续作）", icon: <Layers size={14} /> },
+              { value: "flexible", label: "全模式自由分集（Silero VAD 防切嘴）", icon: <Split size={14} /> },
+              { value: "workflow", label: "四通道全套制作工作流（2K MP4 + ffprobe 续传 + PS 封面）", icon: <Layers size={14} /> },
             ]}
           />
         </div>
@@ -37,16 +37,16 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="支持按目标集数均分、自定义单集时长、手动时间点标记、剧本场次/章节与公司模板预设 5 种自由分集，自由预览每集起止时间与卡点并一键输出剪映草稿"
-        badge={<Badge tone="accent">5 模式自由分集</Badge>}
+        description="支持按时长、按集数、按大小、按场景、按台词、按标记点、按章节与公司模板全模式自由分集，内置 Silero VAD 防切嘴与真实 FFmpeg 切分视频导出"
+        badge={<Badge tone="accent">Silero VAD + 真实 FFmpeg 分集</Badge>}
       />
 
       <Tabs
         value={tab}
         onChange={setTab}
         items={[
-          { value: "flexible", label: "5 模式完全自由分集", icon: <Split size={14} /> },
-          { value: "workflow", label: "四通道全套制作工作流（含封面/预告/推剧与断点续作）", icon: <Layers size={14} /> },
+          { value: "flexible", label: "全模式自由分集（Silero VAD 防切嘴）", icon: <Split size={14} /> },
+          { value: "workflow", label: "四通道全套制作工作流（2K MP4 + ffprobe 续传 + PS 封面）", icon: <Layers size={14} /> },
         ]}
       />
 

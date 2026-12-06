@@ -826,3 +826,150 @@ func TestRuntimeHubExternalComponents_YingceLxMusicLibVLC_AutoDetectLinkDownload
 		hostSnap.LxMusic.Status, hostSnap.LxMusic.ActivePath,
 		hostSnap.LibVLC.Status, hostSnap.LibVLC.ActivePath)
 }
+
+func TestTTSPreflightPortsNoPatchFalsePositiveAndRealHostDetection(t *testing.T) {
+	baseTmp := t.TempDir()
+
+	// 1. Verify tools\tts-patches is STRICTLY rejected and never reported as TTS1 runtime!
+	patchDir := filepath.Join(baseTmp, "tools", "tts-patches")
+	if err := os.MkdirAll(patchDir, 0o755); err != nil {
+		t.Fatalf("mkdir patchDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(patchDir, "webui.py"), []byte("# 26KB patch"), 0o644); err != nil {
+		t.Fatalf("write patch webui.py: %v", err)
+	}
+	if _, ok := inspectTTSDirectory(ComponentTTS1, patchDir); ok {
+		t.Fatalf("SECURITY/REGRESSION: tools\\tts-patches must NEVER be treated as a TTS1 runtime")
+	}
+
+	// 2. Synthetic complete TTS1 cache_bundle & incomplete directory -> complete directory MUST win!
+	incompleteTTS1 := filepath.Join(baseTmp, "incomplete-tts1")
+	_ = os.MkdirAll(incompleteTTS1, 0o755)
+	_ = os.WriteFile(filepath.Join(incompleteTTS1, "webui.py"), []byte("# stub"), 0o644)
+
+	completeTTS1 := filepath.Join(baseTmp, "complete-tts1")
+	mustWrite := func(rel string, data []byte) {
+		p := filepath.Join(completeTTS1, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", p, err)
+		}
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			t.Fatalf("write %s: %v", p, err)
+		}
+	}
+	mustWrite(filepath.Join("tts-runtime", "venv", "python.exe"), []byte("PY"))
+	mustWrite(filepath.Join("tts-runtime", "webui.py"), []byte("# webui"))
+	mustWrite(filepath.Join("tts-models", "gpt.pth"), []byte("GPT"))
+	mustWrite(filepath.Join("tts-models", "s2mel.pth"), []byte("S2MEL"))
+	mustWrite(filepath.Join("tts-models", "qwen0.6bemo4-merge", "model.safetensors"), []byte("QWEN"))
+	mustWrite(filepath.Join("tts-models", "bpe.model"), []byte("BPE"))
+	mustWrite(filepath.Join("tts-models", "config.yaml"), []byte("cfg: 1"))
+	mustWrite(filepath.Join("tts-models", "wav2vec2bert_stats.pt"), []byte("STATS"))
+	for _, repo := range tts1RequiredHFRepos {
+		mustWrite(filepath.Join("tts-hf-cache", repo, "snapshots", "main", "config.json"), []byte("{}"))
+	}
+	mustWrite(filepath.Join("wetext-fsts", "zh", "norm.fst"), []byte("FST"))
+
+	// 3. Synthetic TTS2 portable_bundle with corrupted distlib vs healthy directory -> per-directory isolation!
+	badTTS2 := filepath.Join(baseTmp, "bad-tts2")
+	mustWriteAt := func(root, rel string, data []byte) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", p, err)
+		}
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			t.Fatalf("write %s: %v", p, err)
+		}
+	}
+	mustWriteAt(badTTS2, filepath.Join("python", "python.exe"), []byte("PY"))
+	mustWriteAt(badTTS2, filepath.Join("packages", "vox.py"), []byte("PKG"))
+	mustWriteAt(badTTS2, filepath.Join("VoxCPM", "app.py"), []byte("APP"))
+	mustWriteAt(badTTS2, filepath.Join("models", "VoxCPM2", "model.safetensors"), []byte("M"))
+	mustWriteAt(badTTS2, filepath.Join("models", "VoxCPM2", "audiovae.pth"), []byte("V"))
+	mustWriteAt(badTTS2, filepath.Join("models", "VoxCPM2", "config.json"), []byte("{}"))
+	mustWriteAt(badTTS2, filepath.Join("python", "Lib", "site-packages", "pip", "_vendor", "distlib", "__init__.py"), []byte("__version__ = '0.4.0'"))
+	mustWriteAt(badTTS2, filepath.Join("python", "Lib", "site-packages", "pip", "_vendor", "distlib", "t32.exe"), []byte("TAMPERED"))
+
+	badRep := InspectTTS2Preflight(badTTS2)
+	if badRep.IntegrityVerified || badRep.Complete {
+		t.Fatalf("expected tampered distlib directory to fail integrity check, got %+v", badRep)
+	}
+
+	goodTTS2 := filepath.Join(baseTmp, "good-tts2")
+	mustWriteAt(goodTTS2, filepath.Join("python", "python.exe"), []byte("PY"))
+	mustWriteAt(goodTTS2, filepath.Join("packages", "vox.py"), []byte("PKG"))
+	mustWriteAt(goodTTS2, filepath.Join("VoxCPM", "app.py"), []byte("APP"))
+	mustWriteAt(goodTTS2, filepath.Join("models", "VoxCPM2", "model.safetensors"), []byte("M"))
+	mustWriteAt(goodTTS2, filepath.Join("models", "VoxCPM2", "audiovae.pth"), []byte("V"))
+	mustWriteAt(goodTTS2, filepath.Join("models", "VoxCPM2", "config.json"), []byte("{}"))
+
+	goodRep := InspectTTS2Preflight(goodTTS2)
+	if !goodRep.IntegrityVerified || !goodRep.Complete {
+		t.Fatalf("expected healthy inference-only TTS2 directory to pass preflight, got %+v", goodRep)
+	}
+
+	mgr, err := NewManager(ManagerOptions{
+		RuntimeRoot:             filepath.Join(baseTmp, "runtimes"),
+		StateDir:                filepath.Join(baseTmp, "state"),
+		ExtraTTSDirs:            []string{patchDir, incompleteTTS1, completeTTS1, badTTS2, goodTTS2},
+		DisableSystemPathLookup: true,
+		DisableCommonDirs:       true,
+		DisableLocalPortProbe:   true,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	snap := mgr.GetStatus()
+	tts1 := snap.Components[ComponentTTS1]
+	tts2 := snap.Components[ComponentTTS2]
+	if tts1.ActivePath != completeTTS1 || tts1.Preflight == nil || !tts1.Preflight.Complete {
+		t.Fatalf("expected complete TTS1 to win over patch/incomplete dirs, got %+v", tts1)
+	}
+	if tts1.EndpointURL != "http://127.0.0.1:7860" {
+		t.Fatalf("expected TTS1 default port 7860, got %q", tts1.EndpointURL)
+	}
+	if tts2.ActivePath != goodTTS2 || tts2.Preflight == nil || !tts2.Preflight.Complete {
+		t.Fatalf("expected healthy TTS2 to win over tampered dir, got %+v", tts2)
+	}
+	if tts2.EndpointURL != "http://127.0.0.1:8808" {
+		t.Fatalf("expected TTS2 default port 8808 (not 7861/9880), got %q", tts2.EndpointURL)
+	}
+	if DefaultTTSMaxExtractBytes < 32<<30 {
+		t.Fatalf("expected TTS extract cap >= 32 GiB, got %d", DefaultTTSMaxExtractBytes)
+	}
+
+	// 4. Real host detection check: verify local host auto-discovers real TTS1/TTS2 and never reports tts-patches!
+	hostMgr, err := NewManager(ManagerOptions{
+		RuntimeRoot: filepath.Join(baseTmp, "host_runtimes"),
+		StateDir:    filepath.Join(baseTmp, "host_state"),
+	})
+	if err != nil {
+		t.Fatalf("NewManager(real host): %v", err)
+	}
+	hostSnap := hostMgr.GetStatus()
+	h1 := hostSnap.Components[ComponentTTS1]
+	h2 := hostSnap.Components[ComponentTTS2]
+	t.Logf("Real host TTS1: status=%s active=%q endpoint=%q alive=%v complete=%v size=%.2fGB missing=%v",
+		h1.Status, h1.ActivePath, h1.EndpointURL, h1.EndpointAlive,
+		h1.Preflight != nil && h1.Preflight.Complete, h1.TotalSizeGB,
+		func() []string {
+			if h1.Preflight != nil {
+				return h1.Preflight.MissingItems
+			}
+			return nil
+		}())
+	t.Logf("Real host TTS2: status=%s active=%q endpoint=%q alive=%v complete=%v integrity=%v size=%.2fGB missing=%v",
+		h2.Status, h2.ActivePath, h2.EndpointURL, h2.EndpointAlive,
+		h2.Preflight != nil && h2.Preflight.Complete,
+		h2.Preflight != nil && h2.Preflight.IntegrityVerified,
+		h2.TotalSizeGB,
+		func() []string {
+			if h2.Preflight != nil {
+				return h2.Preflight.MissingItems
+			}
+			return nil
+		}())
+	if strings.Contains(strings.ToLower(h1.ActivePath), "tts-patches") {
+		t.Fatalf("REGRESSION: real host TTS1 falsely matched tts-patches: %s", h1.ActivePath)
+	}
+}

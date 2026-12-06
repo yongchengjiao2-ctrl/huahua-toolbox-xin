@@ -46,6 +46,15 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
   const [createBackup, setCreateBackup] = useState(true);
   const [cleanSubtitles, setCleanSubtitles] = useState(true);
   const [query, setQuery] = useState("");
+  const [codecInfo, setCodecInfo] = useState<any>(null);
+
+  useEffect(() => {
+    api<{ env?: any }>("/api/v1/editing/tools/env")
+      .then((res) => {
+        if (res?.env?.draftSplit?.codec) setCodecInfo(res.env.draftSplit.codec);
+      })
+      .catch(() => undefined);
+  }, []);
 
   const scanDrafts = useCallback(
     async (silent = false) => {
@@ -123,7 +132,12 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="批量体检剪映专业版草稿、重定位缺失素材、统调画面缩放、原声增益与字幕样式"
+        description="100% 无损 Raw JSON 批量体检与改写剪映草稿（完整保留特效/滤镜/动画/贴纸/关键帧），支持 jy-draftc.exe 加密草稿透明读写"
+        badge={
+          <Badge tone={codecInfo?.canCrypto ? "success" : "accent"}>
+            {codecInfo?.canCrypto ? "无损 Raw JSON + jy-draftc.exe 就绪" : "100% 无损 Raw JSON 引擎"}
+          </Badge>
+        }
       />
 
       <SandboxBar onChanged={() => scanDrafts(true)} />
@@ -135,10 +149,10 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
             <div className={s.formStack}>
               <StepLabel n={1}>草稿目录</StepLabel>
               <Field label="剪映草稿根目录">
-                <div className="hh-row hh-gap-2">
-                  <SandboxPathInput className="hh-grow" value={draftsRoot} onChange={setDraftsRoot} placeholder="如 drafts" />
-                  <Button icon={<Search />} loading={task.isBusy("scan")} onClick={() => scanDrafts(false)}>
-                    扫描体检
+                <div className="hh-col hh-gap-2">
+                  <SandboxPathInput mode="folder" value={draftsRoot} onChange={setDraftsRoot} title="选择剪映草稿根目录" placeholder="点击浏览选择剪映草稿目录" />
+                  <Button size="sm" block icon={<Search />} loading={task.isBusy("scan")} onClick={() => scanDrafts(false)}>
+                    扫描体检草稿
                   </Button>
                 </div>
               </Field>
@@ -148,7 +162,7 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
                 <Input value={oldPrefix} onChange={(e) => setOldPrefix(e.target.value)} placeholder="例如 E:/旧盘素材" />
               </Field>
               <Field label="批量重定位新素材夹">
-                <SandboxPathInput value={newMediaDir} onChange={setNewMediaDir} />
+                <SandboxPathInput mode="folder" value={newMediaDir} onChange={setNewMediaDir} title="选择新素材目录" />
               </Field>
               <FormGrid cols={2}>
                 <Field label="统一画面缩放 (%)">
@@ -180,9 +194,14 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
           <>
             <TaskStatusPanel task={task} />
             {lastResult && (
-              <Alert tone="success" title="最近一次批处理已完成" icon={<CheckCircle2 />}>
+              <Alert tone="success" title="最近一次无损批处理已完成（特效/滤镜/动画/贴纸/关键帧零丢失）" icon={<CheckCircle2 />}>
                 更新 <strong>{lastResult.processedCount ?? 0}</strong> 份草稿 · 重定位素材 <strong>{lastResult.relocatedCount ?? 0}</strong> 处 · 清洗字幕{" "}
                 <strong>{lastResult.cleanedSubtitles ?? 0}</strong> 条
+                {lastResult.encryptedCount ? (
+                  <>
+                    {" "}· 加密草稿加解密 <strong>{lastResult.encryptedCount}</strong> 份
+                  </>
+                ) : null}
               </Alert>
             )}
 
@@ -219,7 +238,10 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
                       sortValue: (d: any) => d.draftName || "",
                       render: (d: any) => (
                         <div className={s.pathCell}>
-                          <span className="hh-strong">{d.draftName}</span>
+                          <div className="hh-row hh-gap-1" style={{ alignItems: "center" }}>
+                            <span className="hh-strong">{d.draftName}</span>
+                            {d.encrypted && <Badge tone="warning">加密草稿</Badge>}
+                          </div>
                           <span className={s.pathSub}>{d.draftPath}</span>
                         </div>
                       ),

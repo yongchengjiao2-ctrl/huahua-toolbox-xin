@@ -705,11 +705,11 @@ func (m *Manager) detectTTSComponent(comp, root string, linked map[string]linked
 	modelsDir := filepath.Join(ttsRoot, "models")
 	voicesDir := filepath.Join(ttsRoot, "voices")
 
-	displayName := "TTS 1 配音引擎（IndexTTS2）"
-	defaultPort := 7860
+	displayName := "TTS 1 配音引擎（Index-TTS2 · 7860）"
+	defaultPort := DefaultTTS1Port
 	if comp == ComponentTTS2 {
-		displayName = "TTS 2 情感克隆引擎（VoxCPM）"
-		defaultPort = 7861
+		displayName = "TTS 2 情感克隆引擎（VoxCPM2 · 8808）"
+		defaultPort = DefaultTTS2Port
 	}
 
 	rec := linked[comp]
@@ -723,6 +723,7 @@ func (m *Manager) detectTTSComponent(comp, root string, linked map[string]linked
 		LinkedPath:         rec.Path,
 		ModelsDir:          modelsDir,
 		VoicesDir:          voicesDir,
+		EndpointURL:        fmt.Sprintf("http://127.0.0.1:%d", defaultPort),
 		DetectedCandidates: []DetectedCandidate{},
 		ActiveTaskID:       activeTaskID,
 		DefaultMirrorURL:   m.mirrorFor(comp),
@@ -748,12 +749,33 @@ func (m *Manager) detectTTSComponent(comp, root string, linked map[string]linked
 		probes = append(probes, searchProbe{endpoint: unifiedRec.EndpointURL, source: SourceLinked})
 	}
 
-	// 2. Unified managed directory
+	// 2. High-priority native cache roots (tts-cache-root.txt and <Drive>:\HuahuaToolboxCache\<user>\tts[2-runtime])
+	if !m.disableCommonDirs {
+		if comp == ComponentTTS1 {
+			if cfgRoot := ReadTTSCacheRootConfig(); cfgRoot != "" {
+				probes = append(probes, searchProbe{path: cfgRoot, source: SourceCommonDir})
+			}
+		}
+		if runtime.GOOS == "windows" {
+			users := SanitizedUserNames()
+			for _, drv := range EnumerateNonSystemFixedDrives() {
+				for _, u := range users {
+					if comp == ComponentTTS1 {
+						probes = append(probes, searchProbe{path: filepath.Join(drv.Root, "HuahuaToolboxCache", u, "tts"), source: SourceCommonDir})
+					} else {
+						probes = append(probes, searchProbe{path: filepath.Join(drv.Root, "HuahuaToolboxCache", u, "tts2-runtime"), source: SourceCommonDir})
+					}
+				}
+			}
+		}
+	}
+
+	// 3. Unified managed directory (<runtimeRoot>\tts\tts1 or tts2)
 	probes = append(probes,
 		searchProbe{path: managedDir, source: SourceManagedRoot},
 	)
 
-	// 3. Extra configured search dirs (tests / custom)
+	// 4. Extra configured search dirs (tests / custom)
 	for _, d := range m.extraTTSDirs {
 		if strings.TrimSpace(d) != "" {
 			probes = append(probes,
@@ -763,7 +785,7 @@ func (m *Manager) detectTTSComponent(comp, root string, linked map[string]linked
 		}
 	}
 
-	// 4. Environment variables & common directories
+	// 5. Environment variables & common directories (D:\voxcpm, Index-TTS2*, etc.)
 	if !m.disableSystemPathLookup {
 		envKeys := []string{"HUAHUA_TTS_DIR"}
 		if comp == ComponentTTS1 {
@@ -785,9 +807,16 @@ func (m *Manager) detectTTSComponent(comp, root string, linked map[string]linked
 
 	seenKey := make(map[string]bool)
 	var brokenLinkErr string
+	activeComplete := false
 
 	for _, p := range probes {
 		if p.path != "" {
+			if isTTSPatchDir(p.path) {
+				if p.source == SourceLinked && p.path == rec.Path {
+					brokenLinkErr = "tts-patches 仅是 26KB 补丁脚本目录，不是完整的 Index-TTS2 运行环境"
+				}
+				continue
+			}
 			info, ok := inspectTTSDirectory(comp, p.path)
 			if !ok {
 				if p.source == SourceLinked && p.path == rec.Path {
@@ -801,6 +830,7 @@ func (m *Manager) detectTTSComponent(comp, root string, linked map[string]linked
 			}
 			seenKey[key] = true
 
+			preflight := InspectTTSPreflight(comp, info.dir)
 			ep := p.endpoint
 			if ep == "" {
 				ep = fmt.Sprintf("http://127.0.0.1:%d", defaultPort)
@@ -809,36 +839,83 @@ func (m *Manager) detectTTSComponent(comp, root string, linked map[string]linked
 			if !m.disableLocalPortProbe || p.endpoint != "" {
 				alive = m.probeLocalHTTPEndpoint(ep)
 			}
+
+			notes := info.notes
+			if preflight != nil && preflight.Summary != "" {
+				notes = preflight.Summary
+			}
+			entryScript := info.entryScript
+			if preflight != nil && preflight.EntryScript != "" {
+				entryScript = preflight.EntryScript
+			}
+
 			cand := DetectedCandidate{
 				Path:          info.dir,
 				Source:        p.source,
-				EntryScript:   info.entryScript,
+				EntryScript:   entryScript,
 				EndpointURL:   ep,
 				EndpointAlive: alive,
-				Notes:         info.notes,
+				Complete:      preflight != nil && preflight.Complete,
+				TotalSizeGB:   0,
+				Notes:         notes,
+			}
+			if preflight != nil {
+				cand.TotalSizeGB = preflight.TotalSizeGB
+				if len(preflight.MissingItems) > 0 {
+					cand.MissingItems = append([]string(nil), preflight.MissingItems...)
+				}
 			}
 			st.DetectedCandidates = append(st.DetectedCandidates, cand)
 
-			if st.ActivePath == "" {
+			candComplete := preflight != nil && preflight.Complete
+			shouldPromote := st.ActivePath == "" || (!activeComplete && candComplete)
+			if shouldPromote {
+				activeComplete = candComplete
 				st.ActivePath = info.dir
-				st.EntryScript = info.entryScript
+				st.EntryScript = entryScript
 				st.EndpointURL = ep
 				st.EndpointAlive = alive
 				st.Source = p.source
-				if info.modelsDir != "" {
+				st.Preflight = preflight
+				if preflight != nil {
+					st.PythonPath = preflight.PythonPath
+					st.TotalSizeGB = preflight.TotalSizeGB
+					if preflight.ModelDir != "" {
+						st.ModelsDir = preflight.ModelDir
+					}
+				}
+				if info.modelsDir != "" && (preflight == nil || preflight.ModelDir == "") {
 					st.ModelsDir = info.modelsDir
 				}
 				if info.voicesDir != "" {
 					st.VoicesDir = info.voicesDir
 				}
-				if p.source == SourceManagedRoot || isPathInsideDir(info.dir, ttsRoot) {
+
+				if preflight != nil && !preflight.IntegrityVerified {
+					st.Status = StatusError
+					st.Message = fmt.Sprintf("检测到 %s 目录 %s，但安全校验未通过：%s", displayName, info.dir, preflight.IntegrityError)
+					st.ActionHint = "请勿使用损坏的运行环境，请挂载健康目录或重新同步官方完整环境"
+				} else if p.source == SourceManagedRoot || isPathInsideDir(info.dir, ttsRoot) {
 					st.Status = StatusReady
-					st.Message = fmt.Sprintf("已在统一运行库目录 %s 就绪", info.dir)
+					if candComplete {
+						st.Message = fmt.Sprintf("已在统一运行库目录 %s 完整就绪（%.2f GB）", info.dir, preflight.TotalSizeGB)
+					} else {
+						st.Message = fmt.Sprintf("已在统一运行库目录 %s 就绪", info.dir)
+					}
+					st.ActionHint = "已自动接入统一 TTS 运行库配置"
 				} else {
 					st.Status = StatusLinkedExisting
-					st.Message = fmt.Sprintf("已在 %s 检测到已有 %s，已自动链接，无需重复下载！", info.dir, displayName)
+					if candComplete {
+						st.Message = fmt.Sprintf("已命中完整本机 %s 环境：%s（%.2f GB），无需重复下载！", displayName, info.dir, preflight.TotalSizeGB)
+						st.ActionHint = "核心模型与虚拟环境体检全部通过，可直接一键启动真模型服务"
+					} else if preflight != nil && len(preflight.MissingItems) > 0 {
+						st.Message = fmt.Sprintf("在 %s 检测到 %s 目录，但缺少 %d 项文件（%s）", info.dir, displayName, len(preflight.MissingItems), strings.Join(firstNStrings(preflight.MissingItems, 3), "、"))
+						st.ActionHint = "请挂载完整模型目录或通过离线包/局域网共享补齐缺失权重"
+					} else {
+						st.Message = fmt.Sprintf("已在 %s 检测到已有 %s，已自动链接，无需重复下载！", info.dir, displayName)
+						st.ActionHint = "已自动接入统一 TTS 运行库配置"
+					}
 				}
-				st.ActionHint = "已自动接入统一 TTS 运行库配置"
 			}
 		} else if p.endpoint != "" {
 			key := "ep:" + strings.ToLower(p.endpoint)
@@ -858,6 +935,7 @@ func (m *Manager) detectTTSComponent(comp, root string, linked map[string]linked
 				Source:        SourceLocalHTTP,
 				EndpointURL:   p.endpoint,
 				EndpointAlive: true,
+				Complete:      true,
 				Notes:         "检测到运行中的本地 TTS HTTP 服务",
 			}
 			st.DetectedCandidates = append(st.DetectedCandidates, cand)
@@ -872,31 +950,25 @@ func (m *Manager) detectTTSComponent(comp, root string, linked map[string]linked
 		}
 	}
 
-	// Probe default local port if nothing found on disk yet and local port probing is enabled.
+	// Probe default local port (7860 for TTS1, 8808 for TTS2) if nothing found on disk yet.
 	if st.ActivePath == "" && !m.disableLocalPortProbe {
-		defaultPorts := []int{defaultPort}
-		if comp == ComponentTTS2 {
-			defaultPorts = append(defaultPorts, 9880)
-		}
-		for _, port := range defaultPorts {
-			ep := fmt.Sprintf("http://127.0.0.1:%d", port)
-			if m.probeLocalHTTPEndpoint(ep) {
-				cand := DetectedCandidate{
-					Path:          ep,
-					Source:        SourceLocalHTTP,
-					EndpointURL:   ep,
-					EndpointAlive: true,
-					Notes:         "本机端口探活成功",
-				}
-				st.DetectedCandidates = append(st.DetectedCandidates, cand)
-				st.ActivePath = ep
-				st.EndpointURL = ep
-				st.EndpointAlive = true
-				st.Source = SourceLocalHTTP
-				st.Status = StatusLinkedExisting
-				st.Message = fmt.Sprintf("已在本机端口 %s 检测到运行中的 %s 服务，已自动链接！", ep, displayName)
-				break
+		ep := fmt.Sprintf("http://127.0.0.1:%d", defaultPort)
+		if m.probeLocalHTTPEndpoint(ep) {
+			cand := DetectedCandidate{
+				Path:          ep,
+				Source:        SourceLocalHTTP,
+				EndpointURL:   ep,
+				EndpointAlive: true,
+				Complete:      true,
+				Notes:         "本机端口探活成功",
 			}
+			st.DetectedCandidates = append(st.DetectedCandidates, cand)
+			st.ActivePath = ep
+			st.EndpointURL = ep
+			st.EndpointAlive = true
+			st.Source = SourceLocalHTTP
+			st.Status = StatusLinkedExisting
+			st.Message = fmt.Sprintf("已在本机端口 %s 检测到运行中的 %s 服务，已自动链接！", ep, displayName)
 		}
 	}
 
@@ -906,12 +978,15 @@ func (m *Manager) detectTTSComponent(comp, root string, linked map[string]linked
 		st.ActionHint = "请等待下载校验与安全解压完成"
 	} else if st.ActivePath == "" {
 		st.Status = StatusMissingNeedDownload
+		if st.Preflight == nil {
+			st.Preflight = InspectTTSPreflight(comp, "")
+		}
 		if brokenLinkErr != "" {
 			st.Message = fmt.Sprintf("本机未检测到可用 %s（原链接已失效：%s）", displayName, brokenLinkErr)
 		} else {
-			st.Message = fmt.Sprintf("本机未检测到 %s，点击一键自动下载到统一运行库目录，或手动选择已有文件夹链接位置", displayName)
+			st.Message = fmt.Sprintf("本机未检测到 %s，请挂载已有模型目录或从局域网共享/离线包同步到非系统盘", displayName)
 		}
-		st.ActionHint = "点击「一键下载安装」或「我已有该工具，手动链接位置」"
+		st.ActionHint = "点击「选择本地目录挂载」或前往 TTS 配音工作台查看 4 项环境体检"
 	}
 
 	return st
@@ -949,17 +1024,21 @@ func (m *Manager) buildUnifiedTTSStatus(root string, linked linkedRecord, tts1, 
 	appendCands(tts2.DetectedCandidates)
 
 	info := TTSRuntimeInfo{
-		UnifiedRoot: ttsRoot,
-		ModelsDir:   modelsDir,
-		VoicesDir:   voicesDir,
-		TTS1Path:    tts1.ActivePath,
-		TTS1Script:  tts1.EntryScript,
-		TTS1Endpoint: tts1.EndpointURL,
-		TTS1Alive:   tts1.EndpointAlive,
-		TTS2Path:    tts2.ActivePath,
-		TTS2Script:  tts2.EntryScript,
-		TTS2Endpoint: tts2.EndpointURL,
-		TTS2Alive:   tts2.EndpointAlive,
+		UnifiedRoot:   ttsRoot,
+		ModelsDir:     modelsDir,
+		VoicesDir:     voicesDir,
+		TTS1Path:      tts1.ActivePath,
+		TTS1Script:    tts1.EntryScript,
+		TTS1Endpoint:  tts1.EndpointURL,
+		TTS1Alive:     tts1.EndpointAlive,
+		TTS1Complete:  tts1.Preflight != nil && tts1.Preflight.Complete,
+		TTS1Preflight: cloneTTSPreflight(tts1.Preflight),
+		TTS2Path:      tts2.ActivePath,
+		TTS2Script:    tts2.EntryScript,
+		TTS2Endpoint:  tts2.EndpointURL,
+		TTS2Alive:     tts2.EndpointAlive,
+		TTS2Complete:  tts2.Preflight != nil && tts2.Preflight.Complete,
+		TTS2Preflight: cloneTTSPreflight(tts2.Preflight),
 	}
 
 	tts1OK := tts1.Status == StatusReady || tts1.Status == StatusLinkedExisting
@@ -1156,12 +1235,65 @@ func inspectTTSDirectory(comp, rawDir string) (inspectedTTS, bool) {
 	if err == nil {
 		clean = abs
 	}
+	if isTTSPatchDir(clean) {
+		return inspectedTTS{}, false
+	}
 	fi, err := os.Stat(clean)
 	if err != nil || !fi.IsDir() {
 		return inspectedTTS{}, false
 	}
 
-	// Priority entry script names for IndexTTS2 (tts1) & VoxCPM (tts2) & unified TTS
+	// Avoid falsely matching tts1's directory as tts2 or vice versa.
+	baseLower := strings.ToLower(filepath.Base(clean))
+	if comp == ComponentTTS2 && (strings.Contains(baseLower, "indextts") || strings.Contains(baseLower, "index-tts") || baseLower == "tts-patches" || baseLower == "tts1" || baseLower == "tts-runtime") {
+		return inspectedTTS{}, false
+	}
+	if comp == ComponentTTS1 && (strings.Contains(baseLower, "voxcpm") || baseLower == "tts2" || baseLower == "tts2-runtime") {
+		return inspectedTTS{}, false
+	}
+
+	// Layout-aware detection for real TTS1 (Index-TTS2) cache_bundle: <root>\tts-runtime\webui.py + <root>\tts-models
+	if comp == ComponentTTS1 || comp == ComponentTTS {
+		if baseLower == "tts-runtime" {
+			parent := filepath.Dir(clean)
+			if isDir(filepath.Join(parent, "tts-models")) || isDir(filepath.Join(parent, "tts-hf-cache")) {
+				clean = parent
+				baseLower = strings.ToLower(filepath.Base(clean))
+			}
+		}
+		if isDir(filepath.Join(clean, "tts-runtime")) || isDir(filepath.Join(clean, "tts-models")) {
+			entry := firstRegularFile(filepath.Join(clean, "tts-runtime", "webui.py"))
+			models := firstExistingDir(filepath.Join(clean, "tts-models"), filepath.Join(clean, "tts-runtime", "checkpoints"))
+			voices := firstExistingDir(filepath.Join(clean, "tts-runtime", "prompts"), filepath.Join(clean, "prompts"))
+			if entry != "" || (models != "" && hasTTSWeightFiles(models)) {
+				return inspectedTTS{
+					dir:         clean,
+					entryScript: entry,
+					modelsDir:   models,
+					voicesDir:   voices,
+					notes:       "已识别 Index-TTS2 本机缓存运行环境",
+				}, true
+			}
+		}
+	}
+
+	// Layout-aware detection for real TTS2 (VoxCPM2) portable_bundle: python\ + packages\ + VoxCPM\app.py + models\VoxCPM2
+	if comp == ComponentTTS2 || comp == ComponentTTS {
+		voxApp := firstRegularFile(filepath.Join(clean, "VoxCPM", "app.py"))
+		voxModel := firstExistingDir(filepath.Join(clean, "models", "VoxCPM2"), filepath.Join(clean, "models", "voxcpm2"))
+		if voxApp != "" || voxModel != "" {
+			voices := firstExistingDir(filepath.Join(clean, "VoxCPM", "examples"), filepath.Join(clean, "voices"))
+			return inspectedTTS{
+				dir:         clean,
+				entryScript: voxApp,
+				modelsDir:   voxModel,
+				voicesDir:   voices,
+				notes:       "已识别 VoxCPM2 便携运行环境",
+			}, true
+		}
+	}
+
+	// Priority entry script names for standalone IndexTTS2 (tts1) & VoxCPM (tts2) & unified TTS
 	entryCandidates := []string{
 		"webui.py", "api.py", "server.py", "app.py", "infer.py",
 		"voxcpm_server.py", "indextts_webui.py",
@@ -1195,17 +1327,8 @@ func inspectTTSDirectory(comp, rawDir string) (inspectedTTS, bool) {
 		}
 	}
 
-	// Avoid falsely matching tts1's webui.py as tts2 if inside a specifically named opposite directory
-	baseLower := strings.ToLower(filepath.Base(clean))
-	if comp == ComponentTTS2 && (strings.Contains(baseLower, "indextts") || baseLower == "tts-patches" || baseLower == "tts1") {
-		return inspectedTTS{}, false
-	}
-	if comp == ComponentTTS1 && (strings.Contains(baseLower, "voxcpm") || baseLower == "tts2") {
-		return inspectedTTS{}, false
-	}
-
 	modelsDir := ""
-	for _, mSub := range []string{"models", "checkpoints", "weights"} {
+	for _, mSub := range []string{"models", "checkpoints", "weights", "tts-models"} {
 		cand := filepath.Join(clean, mSub)
 		if isDir(cand) {
 			modelsDir = cand
@@ -1213,7 +1336,7 @@ func inspectTTSDirectory(comp, rawDir string) (inspectedTTS, bool) {
 		}
 	}
 	voicesDir := ""
-	for _, vSub := range []string{"voices", "prompts", "speakers", "refs"} {
+	for _, vSub := range []string{"voices", "prompts", "speakers", "refs", "examples"} {
 		cand := filepath.Join(clean, vSub)
 		if isDir(cand) {
 			voicesDir = cand
@@ -1222,7 +1345,7 @@ func inspectTTSDirectory(comp, rawDir string) (inspectedTTS, bool) {
 	}
 
 	hasWeights := hasTTSWeightFiles(clean) || (modelsDir != "" && hasTTSWeightFiles(modelsDir))
-	hasKnownSub := isDir(filepath.Join(clean, "indextts")) || isDir(filepath.Join(clean, "voxcpm"))
+	hasKnownSub := isDir(filepath.Join(clean, "indextts")) || isDir(filepath.Join(clean, "voxcpm")) || isDir(filepath.Join(clean, "VoxCPM"))
 
 	if foundScript == "" && !hasWeights && !hasKnownSub {
 		return inspectedTTS{}, false
@@ -1340,31 +1463,7 @@ func commonFFmpegDirs() []string {
 }
 
 func commonTTSDirs(comp string) []string {
-	var dirs []string
-	if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
-		if comp == ComponentTTS1 {
-			dirs = append(dirs,
-				filepath.Join(localAppData, "花花的工具箱", "tools", "tts-patches"),
-				filepath.Join(localAppData, "花花的工具箱", "tools", "tts1"),
-				filepath.Join(localAppData, "IndexTTS2"),
-				filepath.Join(localAppData, "IndexTTS"),
-			)
-		} else {
-			dirs = append(dirs,
-				filepath.Join(localAppData, "VoxCPM"),
-				filepath.Join(localAppData, "花花的工具箱", "tools", "voxcpm"),
-				filepath.Join(localAppData, "花花的工具箱", "tools", "tts2"),
-			)
-		}
-	}
-	if runtime.GOOS == "windows" {
-		if comp == ComponentTTS1 {
-			dirs = append(dirs, `C:\IndexTTS2`, `D:\IndexTTS2`, `C:\IndexTTS`, `D:\IndexTTS`)
-		} else {
-			dirs = append(dirs, `C:\VoxCPM`, `D:\VoxCPM`)
-		}
-	}
-	return dirs
+	return discoverDynamicTTSDirs(comp)
 }
 
 type inspectedYingce struct {
@@ -2086,13 +2185,38 @@ func isPathInsideDir(target, baseDir string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
 }
 
+func cloneTTSPreflight(src *TTSPreflightReport) *TTSPreflightReport {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	if src.MissingItems != nil {
+		cp.MissingItems = append([]string(nil), src.MissingItems...)
+	} else {
+		cp.MissingItems = []string{}
+	}
+	if src.Items != nil {
+		cp.Items = append([]TTSPreflightItem(nil), src.Items...)
+	} else {
+		cp.Items = []TTSPreflightItem{}
+	}
+	return &cp
+}
+
 func cloneComponentStatus(src *ComponentStatus) *ComponentStatus {
 	if src == nil {
 		return nil
 	}
 	cp := *src
+	cp.Preflight = cloneTTSPreflight(src.Preflight)
 	if src.DetectedCandidates != nil {
-		cp.DetectedCandidates = append([]DetectedCandidate(nil), src.DetectedCandidates...)
+		cp.DetectedCandidates = make([]DetectedCandidate, len(src.DetectedCandidates))
+		for i, c := range src.DetectedCandidates {
+			if c.MissingItems != nil {
+				c.MissingItems = append([]string(nil), c.MissingItems...)
+			}
+			cp.DetectedCandidates[i] = c
+		}
 	} else {
 		cp.DetectedCandidates = []DetectedCandidate{}
 	}

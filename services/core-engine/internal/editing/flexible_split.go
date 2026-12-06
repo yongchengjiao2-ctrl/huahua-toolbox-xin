@@ -2,12 +2,14 @@ package editing
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -19,12 +21,15 @@ import (
 )
 
 // ============================================================================
-// M16: 自由分集引擎 (5-Mode Flexible Episode Splitter + Dialogue-Safe Snapping)
+// M16 + R5: 自由分集引擎 (全模式自由分集 + Silero VAD 防切嘴 + 真实 FFmpeg 分集视频输出)
 // ============================================================================
 
 const (
 	SplitModeByCount         = "by_count"
 	SplitModeByDuration      = "by_duration"
+	SplitModeBySize          = "by_size"
+	SplitModeByScene         = "by_scene"
+	SplitModeByDialogue      = "by_dialogue"
 	SplitModeByMarkers       = "by_markers"
 	SplitModeByChapters      = "by_chapters"
 	SplitModeByCompanyPreset = "by_company_preset"
@@ -51,8 +56,9 @@ type FlexibleClipRef struct {
 }
 
 type FlexibleSplitRequest struct {
-	Mode                   string                             `json:"mode"` // by_count | by_duration | by_markers | by_chapters | by_company_preset
+	Mode                   string                             `json:"mode"` // by_count | by_duration | by_size | by_scene | by_dialogue | by_markers | by_chapters | by_company_preset
 	DraftDir               string                             `json:"draftDir,omitempty"`
+	VideoPath              string                             `json:"videoPath,omitempty"` // direct video file input for real FFmpeg splitting + Silero VAD
 	ProjectID              string                             `json:"projectId,omitempty"`
 	Timeline               *timeline.CanonicalTimeline        `json:"timeline,omitempty"`
 	DraftContent           *timeline.JianyingDraftContent     `json:"draftContent,omitempty"`
@@ -62,6 +68,7 @@ type FlexibleSplitRequest struct {
 	SnapToSilenceMs        int64                              `json:"snapToSilenceMs,omitempty"`   // search window around theoretical cut (default 3000ms)
 	ProtectDialogueMs      int64                              `json:"protectDialogueMs,omitempty"` // min dialogue margin (default 60ms)
 	DisableSnap            bool                               `json:"disableSnap,omitempty"`
+	EnableVAD              bool                               `json:"enableVad,omitempty"` // run real Silero VAD (fallback FFmpeg silencedetect) to prevent mid-speech cuts
 	SilenceSpans           []TimeSpanMs                       `json:"silenceSpans,omitempty"`
 	DialogueSpans          []TimeSpanMs                       `json:"dialogueSpans,omitempty"`
 
@@ -71,6 +78,15 @@ type FlexibleSplitRequest struct {
 	// Mode 2: by_duration
 	TargetDurationSec float64  `json:"targetDurationSec,omitempty"`
 	MinTailSec        *float64 `json:"minTailSec,omitempty"` // default min(15s, targetDuration*0.25)
+
+	// Extended Mode: by_size (target file size in MB per episode)
+	TargetSizeMB float64 `json:"targetSizeMb,omitempty"`
+
+	// Extended Mode: by_scene (FFmpeg scene change detection threshold + min episode seconds)
+	SceneThreshold float64 `json:"sceneThreshold,omitempty"`
+
+	// Extended Mode: by_dialogue (number of spoken lines / VAD utterances per episode)
+	LinesPerEpisode int `json:"linesPerEpisode,omitempty"`
 
 	// Mode 3: by_markers
 	Markers       []string  `json:"markers,omitempty"`       // HH:MM:SS.mmm | MM:SS | 90.5 | 90s | 90000ms
@@ -85,6 +101,14 @@ type FlexibleSplitRequest struct {
 	// Mode 5: by_company_preset (legacy company 1-2 continuation + firstTen rule)
 	MergeFirstContinuation *bool `json:"mergeFirstContinuation,omitempty"`
 	FirstTenMinSec         int   `json:"firstTenMinSec,omitempty"`
+}
+
+type FlexibleVADAvoidedCut struct {
+	EpisodeNumber int    `json:"episodeNumber"`
+	CutTimecode   string `json:"cutTimecode"`
+	SnapKind      string `json:"snapKind"`
+	ShiftMs       int64  `json:"snapShiftMs"`
+	Reason        string `json:"reason"`
 }
 
 type FlexibleRangeWindow struct {
@@ -115,24 +139,31 @@ type FlexibleEpisodeRow struct {
 }
 
 type FlexibleSplitPlan struct {
-	Mode                   string               `json:"mode"`
-	DramaTitle             string               `json:"dramaTitle"`
-	SourceName             string               `json:"sourceName"`
-	SourcePath             string               `json:"sourcePath,omitempty"`
-	TotalUs                int64                `json:"totalUs"`
-	TotalDurationSec       float64              `json:"totalDurationSec"`
-	TotalClips             int                  `json:"totalClips"`
-	SeamCount              int                  `json:"seamCount"`
-	CutSeamsUs             []int64              `json:"cutSeamsUs"`
-	DialogueProtectedCount int                  `json:"dialogueProtectedCount"`
-	EpisodeCount           int                  `json:"episodeCount"`
-	Episodes               []FlexibleEpisodeRow `json:"episodes"`
+	Mode                   string                  `json:"mode"`
+	DramaTitle             string                  `json:"dramaTitle"`
+	SourceName             string                  `json:"sourceName"`
+	SourcePath             string                  `json:"sourcePath,omitempty"`
+	TotalUs                int64                   `json:"totalUs"`
+	TotalDurationSec       float64                 `json:"totalDurationSec"`
+	TotalSizeBytes         int64                   `json:"totalSizeBytes,omitempty"`
+	TotalClips             int                     `json:"totalClips"`
+	SeamCount              int                     `json:"seamCount"`
+	CutSeamsUs             []int64                 `json:"cutSeamsUs"`
+	DialogueProtectedCount int                     `json:"dialogueProtectedCount"`
+	VADEngine              string                  `json:"vadEngine,omitempty"`
+	VADSpeechCount         int                     `json:"vadSpeechCount,omitempty"`
+	VADSilenceCount        int                     `json:"vadSilenceCount,omitempty"`
+	VADNote                string                  `json:"vadNote,omitempty"`
+	VADAvoidedCuts         []FlexibleVADAvoidedCut `json:"vadAvoidedCuts,omitempty"`
+	EpisodeCount           int                     `json:"episodeCount"`
+	Episodes               []FlexibleEpisodeRow    `json:"episodes"`
 }
 
 type FlexibleSplitExecuteRequest struct {
 	FlexibleSplitRequest
 	OutputDir          string               `json:"outputDir"`
 	Episodes           []FlexibleEpisodeRow `json:"episodes,omitempty"` // optional user-tweaked episode manifest
+	ExportVideos       bool                 `json:"exportVideos,omitempty"`
 	AllowOverwrite     bool                 `json:"allowOverwrite"`
 	AllowWhileRunning  bool                 `json:"allowWhileRunning"`
 	SandboxRoot        string               `json:"-"`
@@ -140,26 +171,36 @@ type FlexibleSplitExecuteRequest struct {
 }
 
 type FlexibleSplitExecuteResult struct {
-	Mode              string               `json:"mode"`
-	DramaTitle        string               `json:"dramaTitle"`
-	GeneratedCount    int                  `json:"generatedCount"`
-	OutputRoot        string               `json:"outputRoot"`
-	DraftNames        []string             `json:"draftNames"`
-	DraftDirs         []string             `json:"draftDirs"`
-	ManifestJSONPath  string               `json:"manifestJsonPath"`
-	ManifestCSVPath   string               `json:"manifestCsvPath"`
-	Episodes          []FlexibleEpisodeRow `json:"episodes"`
-	Plan              *FlexibleSplitPlan   `json:"plan"`
+	Mode             string               `json:"mode"`
+	DramaTitle       string               `json:"dramaTitle"`
+	GeneratedCount   int                  `json:"generatedCount"`
+	OutputRoot       string               `json:"outputRoot"`
+	DraftNames       []string             `json:"draftNames"`
+	DraftDirs        []string             `json:"draftDirs"`
+	VideoOutputs     []string             `json:"videoOutputs,omitempty"`
+	VideoCount       int                  `json:"videoCount,omitempty"`
+	LosslessDrafts   bool                 `json:"losslessDrafts,omitempty"`
+	ManifestJSONPath string               `json:"manifestJsonPath"`
+	ManifestCSVPath  string               `json:"manifestCsvPath"`
+	Episodes         []FlexibleEpisodeRow `json:"episodes"`
+	Plan             *FlexibleSplitPlan   `json:"plan"`
 }
 
 type splitSourceModel struct {
-	SourceName    string
-	TotalUs       int64
-	Clips         []FlexibleClipRef
-	SeamsUs       []int64
-	Dialogues     []timeSpanUs
-	Silences      []timeSpanUs
-	MotherDraft   *timeline.JianyingDraftContent
+	SourceName        string
+	TotalUs           int64
+	TotalSizeBytes    int64
+	PrimaryVideoPath  string
+	Clips             []FlexibleClipRef
+	SeamsUs           []int64
+	Dialogues         []timeSpanUs
+	Silences          []timeSpanUs
+	VADEngine         string
+	VADSpeechCount    int
+	VADSilenceCount   int
+	VADNote           string
+	MotherDraft       *timeline.JianyingDraftContent
+	RawMother         *timeline.RawJianyingDraft
 }
 
 // PlanFlexibleEpisodeSplit generates a real-time split preview plan supporting all 5 flexible modes
@@ -262,6 +303,34 @@ func (s *Service) ExecuteFlexibleEpisodeSplit(userID string, req FlexibleSplitEx
 	if err != nil {
 		return nil, err
 	}
+
+	// Real FFmpeg per-episode video export when ExportVideos is enabled or input is a direct VideoPath!
+	tc := s.Toolchain()
+	wantVideos := req.ExportVideos || strings.TrimSpace(req.VideoPath) != ""
+	if wantVideos && tc.Available {
+		videoSrc := model.PrimaryVideoPath
+		if videoSrc == "" && model.RawMother != nil {
+			// Resolve primary video file from mother draft if all segments share a valid local source
+			segs, _ := timeline.RawExtractMainVideoSegments(model.RawMother.Doc)
+			for _, sg := range segs {
+				if p, ok := s.sandbox.CheckEmbeddedMaterialFile(userID, sg.MediaPath); ok {
+					videoSrc = p
+					break
+				}
+			}
+		}
+		if videoSrc != "" && isRegularFile(videoSrc) {
+			vids, vErr := exportFlexibleSplitEpisodeVideos(context.Background(), tc, videoSrc, plan.DramaTitle, episodes, absOut, req.AllowOverwrite)
+			if vErr != nil {
+				return nil, vErr
+			}
+			for _, vp := range vids {
+				res.VideoOutputs = append(res.VideoOutputs, s.sandbox.DisplayPath(userID, vp))
+			}
+			res.VideoCount = len(res.VideoOutputs)
+		}
+	}
+
 	res.OutputRoot = s.sandbox.DisplayPath(userID, absOut)
 	res.ManifestJSONPath = s.sandbox.DisplayPath(userID, res.ManifestJSONPath)
 	res.ManifestCSVPath = s.sandbox.DisplayPath(userID, res.ManifestCSVPath)
@@ -272,6 +341,70 @@ func (s *Service) ExecuteFlexibleEpisodeSplit(userID string, req FlexibleSplitEx
 }
 
 func (s *Service) loadSplitSourceForUser(userID string, req FlexibleSplitRequest) (*splitSourceModel, string, error) {
+	ctx := context.Background()
+	tc := s.Toolchain()
+	tools := s.DiscoverEditingTools()
+
+	// 1. Direct single video file input (VideoPath)
+	if strings.TrimSpace(req.VideoPath) != "" {
+		absVideo, err := s.sandbox.ResolveStrictChildPath(userID, req.VideoPath, "")
+		if err != nil {
+			return nil, "", err
+		}
+		pm, err := ProbeMediaFile(ctx, tc, absVideo)
+		if err != nil {
+			return nil, "", fmt.Errorf("无法探测分集源视频: %w", err)
+		}
+		if pm.DurationUs <= 0 {
+			return nil, "", errors.New("源视频时长无效")
+		}
+		tl, _ := timeline.NewTimelineWithRationalFPS("vsplit_"+newHexID(6), strings.TrimSuffix(pm.Name, filepath.Ext(pm.Name)), "9:16", 30, 1)
+		frames := int64(math.Max(1, math.Round(pm.DurationSec*30.0)))
+		mMeta := pm.ToTimelineMeta()
+		if s.sandbox.IsServerMode() {
+			mMeta.Path = s.sandbox.DisplayPath(userID, pm.Path)
+		}
+		_ = tl.AppendLinkedShotBilingual(pm.ID, pm.Name, timeline.RationalTime{0, 30}, timeline.RationalTime{frames, 30}, "", "", pm.HasAudio)
+		subReq := req
+		subReq.Timeline = tl
+		subReq.Assets = map[string]timeline.MediaAssetMeta{pm.ID: mMeta}
+		model, err := buildSplitSourceModel(subReq)
+		if err != nil {
+			return nil, "", err
+		}
+		model.PrimaryVideoPath = absVideo
+		model.TotalSizeBytes = pm.SizeBytes
+		model.TotalUs = pm.DurationUs
+		if len(model.Clips) == 1 {
+			model.Clips[0].EndUs = pm.DurationUs
+		}
+
+		// Detect real scene cuts if mode == by_scene
+		if strings.EqualFold(req.Mode, SplitModeByScene) && tc.Available {
+			th := req.SceneThreshold
+			if th <= 0 || th >= 1 {
+				th = 0.3
+			}
+			if cuts, cErr := DetectVideoSceneCuts(ctx, tc.FFmpegPath, absVideo, th); cErr == nil {
+				for _, sec := range cuts {
+					us := int64(math.Round(sec * 1e6))
+					if us > 0 && us < model.TotalUs {
+						model.SeamsUs = append(model.SeamsUs, us)
+					}
+				}
+				sort.Slice(model.SeamsUs, func(i, j int) bool { return model.SeamsUs[i] < model.SeamsUs[j] })
+			}
+		}
+
+		// Run real Silero VAD (or FFmpeg silencedetect fallback) on video audio to prevent mid-speech cuts!
+		if (req.EnableVAD || strings.EqualFold(req.Mode, SplitModeByDialogue) || !req.DisableSnap) && tc.Available && pm.HasAudio {
+			if vadRes, vErr := DetectSpeechSegments(ctx, tc, absVideo, tools.SpeechVAD); vErr == nil && vadRes != nil {
+				applyVADResultToModel(model, vadRes)
+			}
+		}
+		return model, s.sandbox.DisplayPath(userID, absVideo), nil
+	}
+
 	if req.Timeline != nil || req.DraftContent != nil {
 		m, err := buildSplitSourceModel(req)
 		return m, "", err
@@ -285,8 +418,14 @@ func (s *Service) loadSplitSourceForUser(userID string, req FlexibleSplitRequest
 		}
 		tlClone := proj.Timeline.Clone()
 		assetMap := make(map[string]timeline.MediaAssetMeta, len(proj.Assets))
+		firstRealVid := ""
+		var firstSize int64
 		for k, v := range proj.Assets {
 			m := v.ToTimelineMeta()
+			if v.Kind == "video" && firstRealVid == "" && isRegularFile(v.Path) {
+				firstRealVid = v.Path
+				firstSize = v.SizeBytes
+			}
 			if s.sandbox.IsServerMode() {
 				m.Path = s.sandbox.DisplayPath(userID, v.Path)
 			}
@@ -297,19 +436,34 @@ func (s *Service) loadSplitSourceForUser(userID string, req FlexibleSplitRequest
 		subReq.Timeline = tlClone
 		subReq.Assets = assetMap
 		m, err := buildSplitSourceModel(subReq)
-		return m, "project:" + proj.ID, err
+		if err != nil {
+			return nil, "", err
+		}
+		m.PrimaryVideoPath = firstRealVid
+		m.TotalSizeBytes = firstSize
+		if req.EnableVAD && firstRealVid != "" && tc.Available {
+			if vadRes, vErr := DetectSpeechSegments(ctx, tc, firstRealVid, tools.SpeechVAD); vErr == nil && vadRes != nil {
+				applyVADResultToModel(m, vadRes)
+			}
+		}
+		return m, "project:" + proj.ID, nil
 	}
 
 	absDraft, err := s.sandbox.ResolveStrictChildPath(userID, req.DraftDir, "drafts/风雪长歌_合集母稿")
 	if err != nil {
 		return nil, "", err
 	}
-	raw, err := os.ReadFile(filepath.Join(absDraft, "draft_content.json"))
+	searchRoots := collectToolSearchRoots(s.stateDir)
+	rawMother, err := timeline.LoadRawJianyingDraft(absDraft, searchRoots...)
 	if err != nil {
-		return nil, "", fmt.Errorf("未找到母草稿 draft_content.json (%s)", filepath.Base(absDraft))
+		return nil, "", fmt.Errorf("未找到母草稿 draft_content.json (%s): %w", filepath.Base(absDraft), err)
+	}
+	rawBytes, err := timeline.MarshalLosslessJSON(rawMother.Doc, false)
+	if err != nil {
+		return nil, "", err
 	}
 	var doc timeline.JianyingDraftContent
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	if err := json.Unmarshal(rawBytes, &doc); err != nil {
 		return nil, "", fmt.Errorf("解析母草稿失败: %w", err)
 	}
 	subReq := req
@@ -318,10 +472,72 @@ func (s *Service) loadSplitSourceForUser(userID string, req FlexibleSplitRequest
 	if err != nil {
 		return nil, "", err
 	}
+	m.RawMother = rawMother
 	if m.SourceName == "" {
 		m.SourceName = filepath.Base(absDraft)
 	}
+
+	// Calculate total media bytes and optionally run Silero VAD / FFmpeg silencedetect across draft media!
+	videoSegs, _ := timeline.RawExtractMainVideoSegments(rawMother.Doc)
+	seenFiles := make(map[string]bool)
+	for _, seg := range videoSegs {
+		if absP, ok := s.sandbox.CheckEmbeddedMaterialFile(userID, seg.MediaPath); ok {
+			if m.PrimaryVideoPath == "" {
+				m.PrimaryVideoPath = absP
+			}
+			if !seenFiles[absP] {
+				seenFiles[absP] = true
+				if fi, stErr := os.Stat(absP); stErr == nil {
+					m.TotalSizeBytes += fi.Size()
+				}
+			}
+		}
+	}
+	if req.EnableVAD && tc.Available {
+		speechRanges, vadEng := s.detectDraftTimelineSpeechUs(ctx, userID, rawMother.Doc, videoSegs)
+		if len(speechRanges) > 0 {
+			m.VADEngine = vadEng
+			m.VADSpeechCount = len(speechRanges)
+			var speechMs []TimeSpanMs
+			for _, sp := range speechRanges {
+				m.Dialogues = append(m.Dialogues, timeSpanUs{StartUs: sp[0], EndUs: sp[1], Text: "VAD 人声活动段"})
+				speechMs = append(speechMs, TimeSpanMs{StartMs: sp[0] / 1000, EndMs: sp[1] / 1000})
+			}
+			sort.SliceStable(m.Dialogues, func(i, j int) bool { return m.Dialogues[i].StartUs < m.Dialogues[j].StartUs })
+			m.Dialogues = mergeOverlappingDialogueSpans(m.Dialogues)
+			silMs, _ := deriveSilencesAndSafeCuts(speechMs, m.TotalUs/1000)
+			for _, sil := range silMs {
+				m.Silences = append(m.Silences, timeSpanUs{StartUs: sil.StartMs * 1000, EndUs: sil.EndMs * 1000, Text: sil.Label})
+			}
+			sort.SliceStable(m.Silences, func(i, j int) bool { return m.Silences[i].StartUs < m.Silences[j].StartUs })
+			m.VADSilenceCount = len(silMs)
+			m.VADNote = fmt.Sprintf("%s 检测到 %d 段人声活动与 %d 处安全防切嘴间隙", vadEng, m.VADSpeechCount, m.VADSilenceCount)
+		}
+	}
 	return m, s.sandbox.DisplayPath(userID, absDraft), nil
+}
+
+func applyVADResultToModel(m *splitSourceModel, vadRes *SpeechVADResult) {
+	if m == nil || vadRes == nil {
+		return
+	}
+	m.VADEngine = vadRes.Engine
+	m.VADSpeechCount = len(vadRes.SpeechSpansMs)
+	m.VADSilenceCount = len(vadRes.SilenceSpansMs)
+	m.VADNote = vadRes.Note
+	for _, sp := range vadRes.SpeechSpansMs {
+		if sp.EndMs > sp.StartMs {
+			m.Dialogues = append(m.Dialogues, timeSpanUs{StartUs: sp.StartMs * 1000, EndUs: sp.EndMs * 1000, Text: defaultText(sp.Label, "VAD 人声")})
+		}
+	}
+	sort.SliceStable(m.Dialogues, func(i, j int) bool { return m.Dialogues[i].StartUs < m.Dialogues[j].StartUs })
+	m.Dialogues = mergeOverlappingDialogueSpans(m.Dialogues)
+	for _, sil := range vadRes.SilenceSpansMs {
+		if sil.EndMs > sil.StartMs {
+			m.Silences = append(m.Silences, timeSpanUs{StartUs: sil.StartMs * 1000, EndUs: sil.EndMs * 1000, Text: sil.Label})
+		}
+	}
+	sort.SliceStable(m.Silences, func(i, j int) bool { return m.Silences[i].StartUs < m.Silences[j].StartUs })
 }
 
 func buildSplitSourceModel(req FlexibleSplitRequest) (*splitSourceModel, error) {
@@ -558,6 +774,12 @@ func planFlexibleOnModel(m *splitSourceModel, req FlexibleSplitRequest) (*Flexib
 		rows, err = planSplitByCount(m, req, startEp, dramaTitle, snapWindowUs, protectUs)
 	case SplitModeByDuration:
 		rows, err = planSplitByDuration(m, req, startEp, dramaTitle, snapWindowUs, protectUs)
+	case SplitModeBySize:
+		rows, err = planSplitBySize(m, req, startEp, dramaTitle, snapWindowUs, protectUs)
+	case SplitModeByScene:
+		rows, err = planSplitByScene(m, req, startEp, dramaTitle, snapWindowUs, protectUs)
+	case SplitModeByDialogue:
+		rows, err = planSplitByDialogue(m, req, startEp, dramaTitle, snapWindowUs, protectUs)
 	case SplitModeByMarkers:
 		rows, err = planSplitByMarkers(m, req, startEp, dramaTitle, snapWindowUs, protectUs)
 	case SplitModeByChapters:
@@ -565,16 +787,26 @@ func planFlexibleOnModel(m *splitSourceModel, req FlexibleSplitRequest) (*Flexib
 	case SplitModeByCompanyPreset:
 		rows, err = planSplitByCompanyPreset(m, req, startEp, dramaTitle)
 	default:
-		return nil, fmt.Errorf("不支持的自由分集模式 %q（仅支持 by_count | by_duration | by_markers | by_chapters | by_company_preset）", req.Mode)
+		return nil, fmt.Errorf("不支持的自由分集模式 %q（仅支持 by_count | by_duration | by_size | by_scene | by_dialogue | by_markers | by_chapters | by_company_preset）", req.Mode)
 	}
 	if err != nil {
 		return nil, err
 	}
 
 	protCount := 0
+	var avoided []FlexibleVADAvoidedCut
 	for i := range rows {
-		if rows[i].DialogueProtected {
-			protCount++
+		if rows[i].DialogueProtected || (rows[i].SnapKind == "silence" && rows[i].SnapShiftMs != 0) {
+			if rows[i].DialogueProtected {
+				protCount++
+			}
+			avoided = append(avoided, FlexibleVADAvoidedCut{
+				EpisodeNumber: rows[i].EpisodeNumber,
+				CutTimecode:   rows[i].EndTimecode,
+				SnapKind:      rows[i].SnapKind,
+				ShiftMs:       rows[i].SnapShiftMs,
+				Reason:        rows[i].Reason,
+			})
 		}
 	}
 
@@ -584,13 +816,152 @@ func planFlexibleOnModel(m *splitSourceModel, req FlexibleSplitRequest) (*Flexib
 		SourceName:             m.SourceName,
 		TotalUs:                m.TotalUs,
 		TotalDurationSec:       round2(float64(m.TotalUs) / 1e6),
+		TotalSizeBytes:         m.TotalSizeBytes,
 		TotalClips:             len(m.Clips),
 		SeamCount:              len(m.SeamsUs),
 		CutSeamsUs:             m.SeamsUs,
 		DialogueProtectedCount: protCount,
+		VADEngine:              m.VADEngine,
+		VADSpeechCount:         m.VADSpeechCount,
+		VADSilenceCount:        m.VADSilenceCount,
+		VADNote:                m.VADNote,
+		VADAvoidedCuts:         avoided,
 		EpisodeCount:           len(rows),
 		Episodes:               rows,
 	}, nil
+}
+
+// ============================================================================
+// Extended Modes: by_size (按单集大小 MB), by_scene (按镜头切换点), by_dialogue (按台词/VAD 聚句)
+// ============================================================================
+
+func planSplitBySize(m *splitSourceModel, req FlexibleSplitRequest, startEp int, title string, snapWindowUs, protectUs int64) ([]FlexibleEpisodeRow, error) {
+	targetMB := req.TargetSizeMB
+	if targetMB <= 0 {
+		targetMB = 50
+	}
+	totalSec := float64(m.TotalUs) / 1e6
+	totalBytes := m.TotalSizeBytes
+	if totalBytes <= 0 {
+		// Estimate 6 Mbps when source is pure timeline without physical file size
+		totalBytes = int64(totalSec * 750_000)
+	}
+	bytesPerSec := float64(totalBytes) / math.Max(0.1, totalSec)
+	targetBytes := targetMB * 1024 * 1024
+	targetDurSec := targetBytes / math.Max(1.0, bytesPerSec)
+	if targetDurSec >= totalSec {
+		row := buildEpisodeRowFromWindow(m, startEp, title, "", 0, m.TotalUs, snapDecision{chosenUs: m.TotalUs, kind: "exact"}, false,
+			fmt.Sprintf("按大小 %.1fMB 分集：源文件约 %.2fMB，单集完整保留", targetMB, float64(totalBytes)/(1024*1024)))
+		return []FlexibleEpisodeRow{row}, nil
+	}
+	if targetDurSec < 1.0 {
+		targetDurSec = 1.0
+	}
+	subReq := req
+	subReq.TargetDurationSec = math.Min(7200, targetDurSec)
+	rows, err := planSplitByDuration(m, subReq, startEp, title, snapWindowUs, protectUs)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		rows[i].Reason = fmt.Sprintf("按单集目标大小 %.1fMB (估算 %.1fs/集) · %s", targetMB, targetDurSec, rows[i].Reason)
+	}
+	return rows, nil
+}
+
+func planSplitByScene(m *splitSourceModel, req FlexibleSplitRequest, startEp int, title string, snapWindowUs, protectUs int64) ([]FlexibleEpisodeRow, error) {
+	minDurSec := req.TargetDurationSec
+	if minDurSec <= 0 {
+		minDurSec = math.Max(1.0, math.Min(60.0, float64(m.TotalUs)/1e6/3.0))
+	}
+	minDurUs := int64(math.Round(minDurSec * 1e6))
+	if len(m.SeamsUs) == 0 {
+		subReq := req
+		subReq.TargetDurationSec = minDurSec
+		return planSplitByDuration(m, subReq, startEp, title, snapWindowUs, protectUs)
+	}
+
+	var cuts []int64
+	var decisions []snapDecision
+	cursor := int64(0)
+	for _, seam := range m.SeamsUs {
+		if seam-cursor >= minDurUs && m.TotalUs-seam >= minDurUs/2 {
+			dec := snapCutPoint(m, seam, cursor+minDurUs/2, m.TotalUs-200_000, snapWindowUs, protectUs)
+			if dec.chosenUs > cursor+200_000 && dec.chosenUs < m.TotalUs-200_000 {
+				cuts = append(cuts, dec.chosenUs)
+				decisions = append(decisions, dec)
+				cursor = dec.chosenUs
+			}
+		}
+	}
+	if len(cuts) == 0 {
+		// Fall back to picking up to 3 balanced seams if all seams were shorter than minDurUs
+		step := maxInt(1, len(m.SeamsUs)/3)
+		for i := step - 1; i < len(m.SeamsUs); i += step {
+			seam := m.SeamsUs[i]
+			if seam > cursor+500_000 && m.TotalUs-seam > 500_000 {
+				dec := snapCutPoint(m, seam, cursor+200_000, m.TotalUs-200_000, snapWindowUs, protectUs)
+				cuts = append(cuts, dec.chosenUs)
+				decisions = append(decisions, dec)
+				cursor = dec.chosenUs
+			}
+		}
+	}
+	var rows []FlexibleEpisodeRow
+	prev := int64(0)
+	for i, c := range cuts {
+		reason := fmt.Sprintf("按 FFmpeg 镜头场景切换点切分 (%s)", FormatTimecodeUs(c))
+		if decisions[i].note != "" {
+			reason += "；" + decisions[i].note
+		}
+		rows = append(rows, buildEpisodeRowFromWindow(m, startEp+i, title, "", prev, c, decisions[i], false, reason))
+		prev = c
+	}
+	rows = append(rows, buildEpisodeRowFromWindow(m, startEp+len(cuts), title, "", prev, m.TotalUs, snapDecision{chosenUs: m.TotalUs, kind: "shot_seam"}, false, "按场景切换收尾集"))
+	return rows, nil
+}
+
+func planSplitByDialogue(m *splitSourceModel, req FlexibleSplitRequest, startEp int, title string, snapWindowUs, protectUs int64) ([]FlexibleEpisodeRow, error) {
+	linesPerEp := req.LinesPerEpisode
+	if linesPerEp <= 0 {
+		linesPerEp = 5
+	}
+	if len(m.Dialogues) <= 1 {
+		// No explicit dialogue lines -> fall back to duration with VAD snapping
+		subReq := req
+		if subReq.TargetDurationSec <= 0 {
+			subReq.TargetDurationSec = math.Max(1.0, math.Min(60.0, float64(m.TotalUs)/1e6/2.0))
+		}
+		return planSplitByDuration(m, subReq, startEp, title, snapWindowUs, protectUs)
+	}
+	var cuts []int64
+	var decisions []snapDecision
+	for i := linesPerEp - 1; i < len(m.Dialogues)-1; i += linesPerEp {
+		dEnd := m.Dialogues[i].EndUs
+		nextStart := m.Dialogues[i+1].StartUs
+		gapMid := dEnd + protectUs
+		if nextStart > dEnd {
+			gapMid = (dEnd + nextStart) / 2
+		}
+		if gapMid > 200_000 && gapMid < m.TotalUs-200_000 {
+			dec := snapDecision{
+				chosenUs:          gapMid,
+				kind:              "dialogue_gap",
+				dialogueProtected: true,
+				note:              fmt.Sprintf("按每集 %d 句台词在对白间隙 %s 安全切分，绝不切嘴", linesPerEp, FormatTimecodeUs(gapMid)),
+			}
+			cuts = append(cuts, gapMid)
+			decisions = append(decisions, dec)
+		}
+	}
+	var rows []FlexibleEpisodeRow
+	prev := int64(0)
+	for i, c := range cuts {
+		rows = append(rows, buildEpisodeRowFromWindow(m, startEp+i, title, "", prev, c, decisions[i], false, decisions[i].note))
+		prev = c
+	}
+	rows = append(rows, buildEpisodeRowFromWindow(m, startEp+len(cuts), title, "", prev, m.TotalUs, snapDecision{chosenUs: m.TotalUs, kind: "dialogue_gap"}, false, "按台词自然收尾集"))
+	return rows, nil
 }
 
 // ============================================================================
@@ -1453,19 +1824,42 @@ func exportFlexibleSplitDrafts(
 			}
 		}
 
-		var sliced *timeline.JianyingDraftContent
-		if len(ranges) == 1 {
-			sliced = sliceJianyingDraftWindow(model.MotherDraft, epName, ranges[0].StartUs, ranges[0].EndUs)
+		var contentBytes []byte
+		var draftID string
+		var draftDurationUs int64
+		var err error
+		if model.RawMother != nil {
+			// 100% LOSSLESS raw JSON slice preserving effects/filters/animations/keyframes!
+			winPairs := make([][2]int64, 0, len(ranges))
+			for _, rw := range ranges {
+				winPairs = append(winPairs, [2]int64{rw.StartUs, rw.EndUs})
+				draftDurationUs += rw.EndUs - rw.StartUs
+			}
+			slicedDoc := timeline.RawSliceDraftMultiWindows(model.RawMother.Doc, epName, winPairs)
+			if sb != nil && sb.IsServerMode() {
+				sanitizeRawDraftMaterialPathsForServer(sb, userID, slicedDoc)
+			}
+			draftID, _ = slicedDoc["id"].(string)
+			contentBytes, err = timeline.MarshalLosslessJSON(slicedDoc, true)
+			if err != nil {
+				return nil, err
+			}
 		} else {
-			sliced = sliceJianyingDraftMultiWindows(model.MotherDraft, epName, ranges)
-		}
-		if sb != nil && sb.IsServerMode() {
-			sanitizeDraftMaterialPathsForServer(sb, userID, sliced)
-		}
-
-		contentBytes, err := json.MarshalIndent(sliced, "", "  ")
-		if err != nil {
-			return nil, err
+			var sliced *timeline.JianyingDraftContent
+			if len(ranges) == 1 {
+				sliced = sliceJianyingDraftWindow(model.MotherDraft, epName, ranges[0].StartUs, ranges[0].EndUs)
+			} else {
+				sliced = sliceJianyingDraftMultiWindows(model.MotherDraft, epName, ranges)
+			}
+			if sb != nil && sb.IsServerMode() {
+				sanitizeDraftMaterialPathsForServer(sb, userID, sliced)
+			}
+			draftID = sliced.ID
+			draftDurationUs = sliced.Duration
+			contentBytes, err = json.MarshalIndent(sliced, "", "  ")
+			if err != nil {
+				return nil, err
+			}
 		}
 		nowUs := time.Now().UnixMicro()
 		foldDisp := filepath.ToSlash(epDir)
@@ -1475,11 +1869,12 @@ func exportFlexibleSplitDrafts(
 			rootDisp = sb.DisplayPath(userID, absOut)
 		}
 		meta := timeline.JianyingDraftMetaInfo{
-			DraftID:         sliced.ID,
+			DraftID:         draftID,
 			DraftName:       epName,
+			DraftNewVersion: "75.0.0",
 			DraftFoldPath:   foldDisp,
 			DraftRootPath:   rootDisp,
-			TmDuration:      sliced.Duration,
+			TmDuration:      draftDurationUs,
 			TmDraftCreate:   nowUs,
 			TmDraftModified: nowUs,
 			DraftMaterials:  []map[string]any{{"type": 0, "value": []any{}}},
@@ -1550,11 +1945,131 @@ func exportFlexibleSplitDrafts(
 		OutputRoot:       absOut,
 		DraftNames:       draftNames,
 		DraftDirs:        draftDirs,
+		LosslessDrafts:   model.RawMother != nil,
 		ManifestJSONPath: manifestJSONPath,
 		ManifestCSVPath:  manifestCSVPath,
 		Episodes:         episodes,
 		Plan:             plan,
 	}, nil
+}
+
+// exportFlexibleSplitEpisodeVideos uses real FFmpeg to slice every planned episode into a playable MP4 file!
+func exportFlexibleSplitEpisodeVideos(
+	ctx context.Context,
+	tc FFmpegToolchain,
+	sourceVideo, dramaTitle string,
+	episodes []FlexibleEpisodeRow,
+	absOut string,
+	allowOverwrite bool,
+) ([]string, error) {
+	if !tc.Available || !isRegularFile(sourceVideo) {
+		return nil, errors.New("FFmpeg 或源视频不可用，无法切分视频成片")
+	}
+	if err := os.MkdirAll(absOut, 0o755); err != nil {
+		return nil, err
+	}
+	var outputs []string
+	for _, ep := range episodes {
+		epName := sanitizeFileName(ep.Title)
+		if epName == "" {
+			epName = fmt.Sprintf("%s-第%02d集", dramaTitle, ep.EpisodeNumber)
+		}
+		outMP4 := filepath.Join(absOut, epName+".mp4")
+		if !allowOverwrite && isRegularFile(outMP4) {
+			return nil, fmt.Errorf("分集视频已存在 (%s)，请开启允许覆盖", filepath.Base(outMP4))
+		}
+		ranges := ep.Ranges
+		if len(ranges) == 0 {
+			ranges = []FlexibleRangeWindow{{StartUs: ep.StartUs, EndUs: ep.EndUs}}
+		}
+		tmpMP4 := filepath.Join(absOut, ".huahua-fsplit-"+newHexID(6)+".mp4")
+		if len(ranges) == 1 {
+			stSec := float64(ranges[0].StartUs) / 1e6
+			durSec := float64(ranges[0].EndUs-ranges[0].StartUs) / 1e6
+			if durSec <= 0.05 {
+				continue
+			}
+			fCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+			out, err := exec.CommandContext(fCtx, tc.FFmpegPath,
+				"-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+				"-ss", fmt.Sprintf("%.3f", stSec),
+				"-i", sourceVideo,
+				"-t", fmt.Sprintf("%.3f", durSec),
+				"-map", "0:v:0", "-map", "0:a?",
+				"-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+				"-c:a", "aac", "-b:a", "160k",
+				"-movflags", "+faststart",
+				tmpMP4,
+			).CombinedOutput()
+			cancel()
+			if err != nil {
+				_ = os.Remove(tmpMP4)
+				return nil, fmt.Errorf("FFmpeg 切分第 %d 集视频失败: %w (%s)", ep.EpisodeNumber, err, strings.TrimSpace(string(out)))
+			}
+		} else {
+			// Splice multiple non-contiguous ranges via concat demuxer
+			workDir, wErr := os.MkdirTemp(absOut, ".huahua-fconcat-*")
+			if wErr != nil {
+				return nil, wErr
+			}
+			var partNames []string
+			for rIdx, rw := range ranges {
+				durSec := float64(rw.EndUs-rw.StartUs) / 1e6
+				if durSec <= 0.05 {
+					continue
+				}
+				partPath := filepath.Join(workDir, fmt.Sprintf("p%03d.mp4", rIdx))
+				fCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+				out, err := exec.CommandContext(fCtx, tc.FFmpegPath,
+					"-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+					"-ss", fmt.Sprintf("%.3f", float64(rw.StartUs)/1e6),
+					"-i", sourceVideo,
+					"-t", fmt.Sprintf("%.3f", durSec),
+					"-map", "0:v:0", "-map", "0:a?",
+					"-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+					"-c:a", "aac", "-b:a", "160k",
+					partPath,
+				).CombinedOutput()
+				cancel()
+				if err != nil {
+					_ = os.RemoveAll(workDir)
+					return nil, fmt.Errorf("FFmpeg 拼接第 %d 集片段 #%d 失败: %w (%s)", ep.EpisodeNumber, rIdx+1, err, strings.TrimSpace(string(out)))
+				}
+				partNames = append(partNames, filepath.Base(partPath))
+			}
+			var lb strings.Builder
+			for _, pn := range partNames {
+				fmt.Fprintf(&lb, "file '%s'\n", pn)
+			}
+			listPath := filepath.Join(workDir, "list.txt")
+			_ = os.WriteFile(listPath, []byte(lb.String()), 0o644)
+			cCtx, cCancel := context.WithTimeout(ctx, 3*time.Minute)
+			cOut, cErr := exec.CommandContext(cCtx, tc.FFmpegPath,
+				"-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+				"-f", "concat", "-safe", "0", "-i", listPath,
+				"-c", "copy", "-movflags", "+faststart", tmpMP4,
+			).CombinedOutput()
+			cCancel()
+			_ = os.RemoveAll(workDir)
+			if cErr != nil {
+				_ = os.Remove(tmpMP4)
+				return nil, fmt.Errorf("FFmpeg 合并第 %d 集失败: %w (%s)", ep.EpisodeNumber, cErr, strings.TrimSpace(string(cOut)))
+			}
+		}
+
+		// Verify sliced video via ffprobe
+		if pm, pErr := ProbeMediaFile(ctx, tc, tmpMP4); pErr != nil || pm.DurationSec <= 0.05 {
+			_ = os.Remove(tmpMP4)
+			return nil, fmt.Errorf("第 %d 集切分 MP4 ffprobe 校验失败: %v", ep.EpisodeNumber, pErr)
+		}
+		_ = os.Remove(outMP4)
+		if err := os.Rename(tmpMP4, outMP4); err != nil {
+			_ = os.Remove(tmpMP4)
+			return nil, err
+		}
+		outputs = append(outputs, outMP4)
+	}
+	return outputs, nil
 }
 
 // sliceJianyingDraftMultiWindows splices multiple (possibly non-contiguous) ranges from mother into a gapless 0-based Jianying 6.0.1 draft.

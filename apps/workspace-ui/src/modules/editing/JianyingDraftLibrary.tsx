@@ -51,9 +51,19 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
   const task = useEditTask();
 
   const [draftsRoot, setDraftsRoot] = useState("drafts");
+  const [restoreTargetDir, setRestoreTargetDir] = useState("drafts");
   const [tab, setTab] = useState<"local" | "archived" | "recycled">("local");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [query, setQuery] = useState("");
+  const [libEnv, setLibEnv] = useState<any>(null);
+
+  useEffect(() => {
+    api<{ env?: any }>("/api/v1/editing/tools/env")
+      .then((res) => {
+        if (res?.env) setLibEnv(res.env);
+      })
+      .catch(() => undefined);
+  }, []);
 
   const refreshOverview = useCallback(
     async (silent = false) => {
@@ -92,16 +102,16 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
   };
 
   const restoreArchived = async (archiveId: string) => {
-    const root = draftsRoot.trim() || "drafts";
+    const root = restoreTargetDir.trim() || draftsRoot.trim() || "drafts";
     const res = await task.run(
       `restore:${archiveId}`,
-      "校验还原草稿",
+      "校验还原草稿与外部素材",
       () =>
         api<{ restoredPath: string }>("/api/v1/editing/draft-library/restore", {
           method: "POST",
           body: { archiveId, targetDraftsRoot: root },
         }),
-      { success: (r) => `SHA-256 校验通过，已无损还原至：${r.restoredPath}` }
+      { success: (r) => `SHA-256 校验通过，外部素材已归集并无损重映射至：${r.restoredPath}` }
     );
     if (res) await refreshOverview(true);
   };
@@ -162,10 +172,25 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="全文件 SHA-256 清单核验归档、往返无损还原与安全隔离回收站，绝不误删原稿"
+        description="全文件 SHA-256 核验 + 外部素材自动收集打包 + 跨电脑无损路径重映射（含 library.py 完整搬家引擎与安全回收站）"
+        badge={
+          <Badge tone={libEnv?.draftLibrary?.available ? "success" : "accent"}>
+            {libEnv?.draftLibrary?.available ? "library.py + 无损外部素材收集就绪" : "无损素材收集 + 跨机重映射"}
+          </Badge>
+        }
         actions={
-          <div className="hh-row hh-gap-2">
-            <SandboxPathInput size="sm" style={{ width: 170 }} value={draftsRoot} onChange={setDraftsRoot} />
+          <div className="hh-row hh-gap-2" style={{ alignItems: "center" }}>
+            <SandboxPathInput
+              mode="folder"
+              size="sm"
+              style={{ width: 290 }}
+              value={draftsRoot}
+              onChange={(v) => {
+                setDraftsRoot(v);
+                setRestoreTargetDir((prev) => (prev === draftsRoot || !prev ? v : prev));
+              }}
+              title="选择剪映草稿库扫描目录"
+            />
             <Button size="sm" variant="primary" icon={<RefreshCw />} loading={task.isBusy("refresh")} onClick={() => refreshOverview(false)}>
               扫描校验状态
             </Button>
@@ -307,8 +332,24 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
 
         {tab === "archived" && (
           <>
+            <div className="hh-row hh-row-wrap hh-between hh-gap-2" style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)", alignItems: "center" }}>
+              <span className="hh-xs hh-muted">
+                还原草稿时将自动把归档内的外部素材释放到 <code className="hh-mono">归集素材/</code> 并 100% 无损重映射全部路径（保留特效/滤镜/关键帧）
+              </span>
+              <div className="hh-row hh-gap-2" style={{ alignItems: "center" }}>
+                <span className="hh-xs hh-strong">还原目标目录：</span>
+                <SandboxPathInput
+                  mode="folder"
+                  size="sm"
+                  style={{ width: 280 }}
+                  value={restoreTargetDir}
+                  onChange={setRestoreTargetDir}
+                  title="选择草稿还原目标目录"
+                />
+              </div>
+            </div>
             {archivedItems.length === 0 ? (
-              <EmptyState compact title="共享库暂无归档记录" description="在「工作区草稿清单」中点击「归档入库」即可生成带 SHA-256 校验的共享版本。" />
+              <EmptyState compact title="共享库暂无归档记录" description="在「工作区草稿清单」中点击「归档入库」即可生成带 SHA-256 校验与外部素材收集的便携搬家包。" />
             ) : (
               <Table
                 flush
@@ -347,8 +388,8 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
                   },
                   {
                     key: "act",
-                    title: "操作",
-                    width: 180,
+                    title: "跨电脑无损还原",
+                    width: 210,
                     render: (a: any) => (
                       <Button
                         size="sm"
@@ -357,7 +398,7 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
                         loading={task.isBusy(`restore:${a.id}`)}
                         onClick={() => restoreArchived(a.id)}
                       >
-                        校验还原至 {draftsRoot || "drafts"}
+                        校验还原至目标目录
                       </Button>
                     ),
                   },
