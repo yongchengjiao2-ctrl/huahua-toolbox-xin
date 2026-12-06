@@ -1,4 +1,4 @@
-﻿param(
+param(
     [switch]$HeadlessWebOnly,
     [int]$Port = 18660
 )
@@ -16,20 +16,40 @@ function Resolve-PortableGoExe {
     throw "未找到 Go 编译器，请配置 PATH 或设置环境变量 HUAHUA_GO_EXE"
 }
 
-$goExe = Resolve-PortableGoExe
 $binDir = Join-Path $root "build\bin"
 $binX64Dir = Join-Path $binDir "x64"
 New-Item -ItemType Directory -Force -Path $binDir, $binX64Dir | Out-Null
 
-Write-Host "正在构建本机微内核 core-engine.exe ..." -ForegroundColor Cyan
-Push-Location (Join-Path $root "services\core-engine")
+$prebuiltRootExe = Join-Path $root "core-engine.exe"
+$targetCoreExe = Join-Path $binDir "core-engine.exe"
+$needBuildCore = $true
+$goExe = $null
 try {
-    $env:GOCACHE = Join-Path $root ".cache\go-build"
-    $env:CGO_ENABLED = "0"
-    & $goExe build -o (Join-Path $binDir "core-engine.exe") .\cmd\core-engine
-    if ($LASTEXITCODE -ne 0) { throw "core-engine 编译失败" }
-} finally {
-    Pop-Location
+    $goExe = Resolve-PortableGoExe
+} catch {
+    if (Test-Path $prebuiltRootExe) {
+        Copy-Item $prebuiltRootExe $targetCoreExe -Force
+        $needBuildCore = $false
+    } elseif (Test-Path $targetCoreExe) {
+        $needBuildCore = $false
+    } else {
+        throw $_
+    }
+}
+
+if ($needBuildCore) {
+    Write-Host "正在构建本机微内核 core-engine.exe ..." -ForegroundColor Cyan
+    Push-Location (Join-Path $root "services\core-engine")
+    try {
+        $env:GOCACHE = Join-Path $root ".cache\go-build"
+        $env:CGO_ENABLED = "0"
+        & $goExe build -o $targetCoreExe .\cmd\core-engine
+        if ($LASTEXITCODE -ne 0) { throw "core-engine 编译失败" }
+    } finally {
+        Pop-Location
+    }
+} else {
+    Write-Host "检测到预编译 core-engine.exe，免 Go 环境直接复用..." -ForegroundColor Green
 }
 
 if ($HeadlessWebOnly) {
