@@ -5,18 +5,24 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"huahua-toolbox/core-engine/internal/membership"
 )
+
+// UsageObserver receives settled Yingce usage events so Team Mode can attribute RMB cost per member.
+type UsageObserver func(r *http.Request, userID, action, model, taskID string, usedUnits int64)
 
 // BillingBridge reserves the unified payment/points metering interface between
 // Yingce Infinite Canvas (影策无限画布) and Huahua Toolbox's membership/wallet system.
 // By default (HUAHUA_YINGCE_BILLING_ENFORCE != "true"), precheck runs in pass-through
 // preview mode so all Yingce features remain unlocked while preserving full billing wiring.
 type BillingBridge struct {
-	membership *membership.Engine
-	enforce    bool
+	mu            sync.RWMutex
+	membership    *membership.Engine
+	enforce       bool
+	usageObserver UsageObserver
 }
 
 func NewBillingBridge(mem *membership.Engine) *BillingBridge {
@@ -26,6 +32,13 @@ func NewBillingBridge(mem *membership.Engine) *BillingBridge {
 		membership: mem,
 		enforce:    enforce,
 	}
+}
+
+// SetUsageObserver registers an optional observer invoked on /api/v1/yingce/billing/settle.
+func (b *BillingBridge) SetUsageObserver(fn UsageObserver) {
+	b.mu.Lock()
+	b.usageObserver = fn
+	b.mu.Unlock()
 }
 
 func (b *BillingBridge) RegisterRoutes(mux *http.ServeMux, resolveUser func(r *http.Request) (userID, username, role string, ok bool)) {
@@ -116,6 +129,7 @@ func (b *BillingBridge) RegisterRoutes(mux *http.ServeMux, resolveUser func(r *h
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
 			return
 		}
+		uid, _, _, _ := resolveUser(r)
 		var req struct {
 			ReservationID string `json:"reservationId"`
 			TaskID        string `json:"taskId"`
@@ -124,6 +138,18 @@ func (b *BillingBridge) RegisterRoutes(mux *http.ServeMux, resolveUser func(r *h
 			UsedUnits     int64  `json:"usedUnits"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+
+		b.mu.RLock()
+		obs := b.usageObserver
+		b.mu.RUnlock()
+		if obs != nil {
+			refTask := strings.TrimSpace(req.TaskID)
+			if refTask == "" {
+				refTask = strings.TrimSpace(req.ReservationID)
+			}
+			obs(r, uid, req.Action, req.Model, refTask, req.UsedUnits)
+		}
+
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":             true,
 			"settled":        true,

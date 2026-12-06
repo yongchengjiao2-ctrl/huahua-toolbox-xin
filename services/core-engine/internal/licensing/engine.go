@@ -61,8 +61,17 @@ type Engine struct {
 	anchor                *highWaterAnchor
 	remote                *RemoteAdapter
 	membership            *membership.Engine
+	multiSeatChecker      func(userID, machineID string) bool
 	now                   func() time.Time
 	data                  persistedLicenseState
+}
+
+// SetMultiSeatChecker registers a callback (used by Team Mode) that authorizes multiple
+// devices to share a single account up to the team's maxSeats limit.
+func (e *Engine) SetMultiSeatChecker(fn func(userID, machineID string) bool) {
+	e.mu.Lock()
+	e.multiSeatChecker = fn
+	e.mu.Unlock()
 }
 
 func NewEngine(cfg Config) (*Engine, error) {
@@ -476,6 +485,13 @@ func (e *Engine) ValidateAndBindAccountMachine(userID, username, machineID strin
 				LastLoginIP:    clientIP,
 			}
 		} else if b.BoundMachineID != normID {
+			if e.multiSeatChecker != nil {
+				_ = e.multiSeatChecker(userID, b.BoundMachineID)
+				if e.multiSeatChecker(userID, normID) {
+					_ = e.saveLocked()
+					return nil
+				}
+			}
 			_ = e.saveLocked()
 			return newLicenseError(http.StatusForbidden, ErrCodeAccountMachineBound,
 				fmt.Sprintf("该账号已绑定设备 %s，当前已开启单机登录保护，请联系管理员解绑换机", b.BoundMachineID), rec)
@@ -698,8 +714,15 @@ func (e *Engine) CheckAndConsumeAccess(ctx context.Context, in ConsumeInput, com
 	// 1b. Single-machine account policy check -> 403 ACCOUNT_MACHINE_BOUND
 	if e.data.Policy.EnforceSingleMachinePerAccount && in.UserID != "" && in.UserID != "local-admin" {
 		if b, exists := e.data.AccountBindings[in.UserID]; exists && b.BoundMachineID != "" && b.BoundMachineID != in.MachineID {
-			return nil, newLicenseError(http.StatusForbidden, ErrCodeAccountMachineBound,
-				fmt.Sprintf("该账号已绑定其他设备 (%s)，遵循单机登录规则，请联系管理员解绑换机", b.BoundMachineID), rec)
+			allowedMulti := false
+			if e.multiSeatChecker != nil {
+				_ = e.multiSeatChecker(in.UserID, b.BoundMachineID)
+				allowedMulti = e.multiSeatChecker(in.UserID, in.MachineID)
+			}
+			if !allowedMulti {
+				return nil, newLicenseError(http.StatusForbidden, ErrCodeAccountMachineBound,
+					fmt.Sprintf("该账号已绑定其他设备 (%s)，遵循单机登录规则，请联系管理员解绑换机", b.BoundMachineID), rec)
+			}
 		}
 	}
 

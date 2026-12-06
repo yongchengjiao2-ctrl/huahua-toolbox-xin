@@ -32,6 +32,7 @@ import {
   Smartphone,
   Sun,
   User,
+  Users,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import { authMediaUrl, resolveClientMachineId, useConn, type AuthUser } from "@/core/conn";
@@ -84,9 +85,12 @@ async function importWithRetry<T>(loader: () => Promise<T>, retries = 2): Promis
 const loadAdminSettings = () => import("@/modules/admin/AdminSettings");
 const loadRuntimeHubPanel = () =>
   import("@/modules/admin/RuntimeHubPanel").then((m) => ({ default: m.RuntimeHubPanel }));
+const loadTeamWorkspace = () =>
+  import("@/modules/team/TeamWorkspace").then((m) => ({ default: m.TeamWorkspace }));
 
 let AdminSettingsLazy = lazy(() => importWithRetry(loadAdminSettings, 2));
 let RuntimeHubPanelLazy = lazy(() => importWithRetry(loadRuntimeHubPanel, 2));
+let TeamWorkspaceLazy = lazy(() => importWithRetry(loadTeamWorkspace, 2));
 
 class SettingsSectionBoundary extends Component<
   { sectionKey: string; onRetry: () => void; children: ReactNode },
@@ -121,6 +125,8 @@ class SettingsSectionBoundary extends Component<
                     AdminSettingsLazy = lazy(() => importWithRetry(loadAdminSettings, 2));
                   } else if (this.props.sectionKey === "runtime") {
                     RuntimeHubPanelLazy = lazy(() => importWithRetry(loadRuntimeHubPanel, 2));
+                  } else if (this.props.sectionKey === "team") {
+                    TeamWorkspaceLazy = lazy(() => importWithRetry(loadTeamWorkspace, 2));
                   }
                   this.setState({ error: null });
                   this.props.onRetry();
@@ -142,7 +148,7 @@ class SettingsSectionBoundary extends Component<
   }
 }
 
-export type SettingsTab = "profile" | "general" | "account" | "runtime" | "lounge" | "help" | "admin" | "about";
+export type SettingsTab = "profile" | "general" | "account" | "team" | "runtime" | "lounge" | "help" | "admin" | "about";
 
 const NAV_ITEMS: Array<{
   id: SettingsTab;
@@ -154,6 +160,7 @@ const NAV_ITEMS: Array<{
   { id: "profile", label: "个人资料", icon: User },
   { id: "general", label: "通用与外观", icon: Palette },
   { id: "account", label: "账号与授权", icon: ShieldCheck },
+  { id: "team", label: "团队模式与费用", icon: Users },
   { id: "runtime", label: "运行库与外置软件", icon: Cpu },
   { id: "lounge", label: "桌宠与休闲", icon: PawPrint },
   { id: "help", label: "教程与反馈", icon: BookMarked },
@@ -590,7 +597,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
       </aside>
 
       <div className={s.content}>
-        <div className={clsx(s.inner, (tab === "admin" || tab === "runtime") && s.innerWide)}>
+        <div className={clsx(s.inner, (tab === "admin" || tab === "runtime" || tab === "team") && s.innerWide)}>
           {/* ===================== 0. 个人资料 ===================== */}
           {tab === "profile" && <ProfileSettingsPanel />}
 
@@ -770,6 +777,15 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
 
               <LicenseCard />
             </>
+          )}
+
+          {/* ===================== 2.5 团队模式与费用 ===================== */}
+          {tab === "team" && (
+            <SettingsSectionBoundary sectionKey="team" onRetry={() => setLazyRetrySeq((n) => n + 1)}>
+              <Suspense fallback={<LoadingBlock rows={6} label="正在加载团队模式与 SQLite 账本" />}>
+                <TeamWorkspaceLazy key={`team:${lazyRetrySeq}`} />
+              </Suspense>
+            </SettingsSectionBoundary>
           )}
 
           {/* ===================== 3. 运行库与外置软件 ===================== */}

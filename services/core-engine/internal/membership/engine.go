@@ -1,6 +1,7 @@
 package membership
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -229,6 +230,7 @@ type Engine struct {
 	envPinnedPubKey     bool
 	leaseSharedSecret   []byte
 	localMachineID      string
+	spendObserver       SpendObserver
 	now                 func() time.Time
 	data                persistentSnapshot
 }
@@ -623,6 +625,12 @@ func cloneOrder(o *RechargeOrder) *RechargeOrder {
 
 // ConfirmPaymentCallback processes verified payment gateway callbacks idempotently.
 func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*RechargeOrder, *UserMembershipState, error) {
+	var postNotify func()
+	defer func() {
+		if postNotify != nil {
+			postNotify()
+		}
+	}()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	order, ok := e.data.Orders[orderID]
@@ -646,7 +654,9 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 	order.ProviderTradeNo = providerTradeNo
 	order.CreditedAt = &now
 
+	scene := "points_recharge"
 	if order.PlanID != "" {
+		scene = "membership_purchase"
 		tier := PlanTier(order.PlanID)
 		plan, exists := e.plans[tier]
 		if !exists {
@@ -706,6 +716,20 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 	u.Version++
 	u.UpdatedAt = now
 	_ = e.saveLocked()
+	if obs := e.spendObserver; obs != nil {
+		ev := SpendEvent{
+			UserID:             order.UserID,
+			EventType:          "topup",
+			Scene:              scene,
+			ReferenceID:        "mem_order_" + order.MerchantOrderNo,
+			PointsMicros:       order.GrantMicros,
+			AmountFen:          order.AmountFen,
+			BalanceAfterMicros: u.TotalAvailableMicros(),
+			Note:               fmt.Sprintf("充值到账【%s】¥%.2f", order.ProductName, float64(order.AmountFen)/100.0),
+			OccurredAt:         now,
+		}
+		postNotify = func() { obs(ev) }
+	}
 	return cloneOrder(order), cloneUser(u), nil
 }
 
@@ -1081,6 +1105,16 @@ func (e *Engine) ReserveCreditsForChannel(userID, scene, idempotencyKey string, 
 
 // SettleReservation finalizes an active reservation with actual usage (<= reserved) and refunds any unused surplus.
 func (e *Engine) SettleReservation(reservationID string, actualMicros int64) (*BillingReservation, *UserMembershipState, error) {
+	return e.settleReservation(context.Background(), reservationID, actualMicros)
+}
+
+func (e *Engine) settleReservation(ctx context.Context, reservationID string, actualMicros int64) (*BillingReservation, *UserMembershipState, error) {
+	var postNotify func()
+	defer func() {
+		if postNotify != nil {
+			postNotify()
+		}
+	}()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	res, ok := e.data.Reservations[reservationID]
@@ -1120,11 +1154,36 @@ func (e *Engine) SettleReservation(reservationID string, actualMicros int64) (*B
 		fmt.Sprintf("任务结算完成 [%s]：实扣 %.2f 积分，退回余量 %.2f 积分",
 			res.Scene, float64(actualMicros)/float64(MicrocreditScale), float64(surplus)/float64(MicrocreditScale)))
 	_ = e.saveLocked()
+	if obs := e.spendObserver; obs != nil && actualMicros > 0 {
+		ev := SpendEvent{
+			Context:            ctx,
+			UserID:             res.UserID,
+			EventType:          "spend",
+			Scene:              res.Scene,
+			ReferenceID:        "mem_settle_" + res.ID,
+			PointsMicros:       actualMicros,
+			BalanceAfterMicros: u.TotalAvailableMicros(),
+			Note: fmt.Sprintf("任务结算 [%s] 实扣 %.2f 积分",
+				res.Scene, float64(actualMicros)/float64(MicrocreditScale)),
+			OccurredAt: now,
+		}
+		postNotify = func() { obs(ev) }
+	}
 	return cloneReservation(res), cloneUser(u), nil
 }
 
 // RefundReservation rolls back 100% of frozen credits back to their original buckets on task error/cancel.
 func (e *Engine) RefundReservation(reservationID, reason string) (*BillingReservation, *UserMembershipState, error) {
+	return e.refundReservation(context.Background(), reservationID, reason)
+}
+
+func (e *Engine) refundReservation(ctx context.Context, reservationID, reason string) (*BillingReservation, *UserMembershipState, error) {
+	var postNotify func()
+	defer func() {
+		if postNotify != nil {
+			postNotify()
+		}
+	}()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	res, ok := e.data.Reservations[reservationID]
@@ -1156,6 +1215,20 @@ func (e *Engine) RefundReservation(reservationID, reason string) (*BillingReserv
 	e.appendLedgerLocked(u, "refund", res.ReservedMicros, res.Scene, res.ID,
 		fmt.Sprintf("任务失败/取消原路退回 [%s]: %s", res.Scene, reason))
 	_ = e.saveLocked()
+	if obs := e.spendObserver; obs != nil && res.ReservedMicros > 0 {
+		ev := SpendEvent{
+			Context:            ctx,
+			UserID:             res.UserID,
+			EventType:          "refund",
+			Scene:              res.Scene,
+			ReferenceID:        "mem_refund_" + res.ID,
+			PointsMicros:       res.ReservedMicros,
+			BalanceAfterMicros: u.TotalAvailableMicros(),
+			Note:               fmt.Sprintf("任务退回 [%s]: %s", res.Scene, reason),
+			OccurredAt:         now,
+		}
+		postNotify = func() { obs(ev) }
+	}
 	return cloneReservation(res), cloneUser(u), nil
 }
 

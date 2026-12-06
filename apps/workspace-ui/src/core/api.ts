@@ -40,6 +40,12 @@ export function setAfterMutationHook(fn: () => void) {
   afterMutationHook = fn;
 }
 
+/** 团队模式席位请求头提供器（由 core/team 注册，避免循环依赖）。 */
+let teamHeadersProvider: (() => { memberId?: string; seatToken?: string } | null) | null = null;
+export function setTeamHeadersProvider(fn: () => { memberId?: string; seatToken?: string } | null) {
+  teamHeadersProvider = fn;
+}
+
 function buildHeaders(opts: ApiOptions, isJsonBody: boolean): Record<string, string> {
   const headers: Record<string, string> = { ...((opts.headers as Record<string, string>) || {}) };
   if (isJsonBody && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
@@ -47,6 +53,13 @@ function buildHeaders(opts: ApiOptions, isJsonBody: boolean): Record<string, str
   if (tok) headers["Authorization"] = "Bearer " + tok;
   const mid = resolveClientMachineId();
   if (mid && !headers["X-Huahua-Machine-Id"]) headers["X-Huahua-Machine-Id"] = mid;
+  const teamSeat = teamHeadersProvider?.();
+  if (teamSeat?.memberId && !headers["X-Huahua-Team-Member-Id"]) {
+    headers["X-Huahua-Team-Member-Id"] = teamSeat.memberId;
+  }
+  if (teamSeat?.seatToken && !headers["X-Huahua-Team-Seat-Token"]) {
+    headers["X-Huahua-Team-Seat-Token"] = teamSeat.seatToken;
+  }
   return headers;
 }
 

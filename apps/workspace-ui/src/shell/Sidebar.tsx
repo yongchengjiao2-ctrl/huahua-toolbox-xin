@@ -15,6 +15,7 @@ import {
   Sparkles,
   Star,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 import { authMediaUrl, useConn } from "@/core/conn";
@@ -23,6 +24,7 @@ import { clsx, fmtPoints } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
 import { navigate } from "@/core/router";
 import { useSession } from "@/core/session";
+import { useTeamStore } from "@/core/team";
 import { useUi } from "@/core/ui-store";
 import { useWindows } from "@/core/window";
 import { SPACES, type ResolvedTool, type SpaceDef, type SpaceId } from "@/registry/tools";
@@ -45,6 +47,8 @@ export function Sidebar() {
   const openLogin = useUi((s) => s.openLogin);
   const conn = useConn();
   const membership = useSession((s) => s.membership);
+  const teamEnabled = useTeamStore((s) => s.enabled);
+  const activeSeatName = useTeamStore((s) => s.activeSeat?.displayName || "");
   const allTools = useTools();
   const tools = useVisibleTools();
   const deskView = useDesk((s) => s.view);
@@ -655,10 +659,20 @@ export function Sidebar() {
               </Tooltip>
             )}
             {renderItem({
+              key: "team",
+              label: teamEnabled && activeSeatName ? `团队 · ${activeSeatName}` : "团队模式",
+              tooltip: teamEnabled ? `团队模式已开启 · ${activeSeatName || "查看费用账单"}` : "团队模式与每人费用账单",
+              icon: <Users />,
+              active: !focusedId && deskView === "settings" && settingsTab === "team",
+              accentColor: "#F4B04A",
+              accentColor2: "#FF785A",
+              onClick: () => showSettings("team"),
+            })}
+            {renderItem({
               key: "settings",
               label: "设置",
               icon: <Settings />,
-              active: !focusedId && deskView === "settings" && settingsTab !== "profile",
+              active: !focusedId && deskView === "settings" && settingsTab !== "profile" && settingsTab !== "team",
               onClick: () => showSettings("general"),
             })}
             <Tooltip content={`${tier} · ${points} 积分`} side="right">
@@ -696,12 +710,23 @@ export function Sidebar() {
               </button>
             )}
 
-            <div style={{ marginBottom: 8 }}>
+            <div style={{ marginBottom: 8, display: "flex", flexDirection: "column", gap: 4 }}>
+              {renderItem({
+                key: "team",
+                label: teamEnabled && activeSeatName ? `团队 · ${activeSeatName}` : "团队模式与费用",
+                tooltip: "多人共享花花账号、共享资源池与每人花费统计",
+                icon: <Users />,
+                active: !focusedId && deskView === "settings" && settingsTab === "team",
+                accentColor: "#F4B04A",
+                accentColor2: "#FF785A",
+                badge: teamEnabled ? "共享" : undefined,
+                onClick: () => showSettings("team"),
+              })}
               {renderItem({
                 key: "settings",
                 label: "设置",
                 icon: <Settings />,
-                active: !focusedId && deskView === "settings" && settingsTab !== "profile",
+                active: !focusedId && deskView === "settings" && settingsTab !== "profile" && settingsTab !== "team",
                 onClick: () => showSettings("general"),
               })}
             </div>
