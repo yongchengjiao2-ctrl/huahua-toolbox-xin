@@ -216,6 +216,9 @@ namespace HuahuaToolboxV6
         private ChatToastForm activeChatToast;
         private YingceHostController yingceHost;
         private Browser831HostController browser831Host;
+        private string cached831Appearance = "";
+        private string cached831Accent = "";
+        private string cached831CssVarsJson = "";
         private TtsHostController ttsHost;
         private CodexEditHostController codexEditHost;
         private VsrHostController vsrHost;
@@ -956,6 +959,55 @@ namespace HuahuaToolboxV6
                         ObserveTask(HandleOpen831BrowserAsync(mode, url, bounds));
                         break;
                     }
+                    case "831_theme_sync":
+                    {
+                        string appearance = JsonHelper.GetString(root, "appearance", JsonHelper.GetString(root, "theme", "light"));
+                        string accent = JsonHelper.GetString(root, "accent", "");
+                        string cssVarsJson = "";
+                        Dictionary<string, object> cssVarsObj = JsonHelper.GetObject(root, "cssVars");
+                        if (cssVarsObj != null)
+                        {
+                            cssVarsJson = JsonHelper.Serialize(cssVarsObj);
+                        }
+                        else
+                        {
+                            cssVarsJson = JsonHelper.GetString(root, "cssVarsJson", JsonHelper.GetString(root, "cssVars", ""));
+                        }
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (IsDisposed) return;
+                            cached831Appearance = appearance;
+                            cached831Accent = accent;
+                            cached831CssVarsJson = cssVarsJson;
+                            if (browser831Host != null)
+                            {
+                                browser831Host.ApplyTheme(appearance, accent, cssVarsJson);
+                            }
+                        }));
+                        break;
+                    }
+                    case "831_toggle_toolbox":
+                    {
+                        bool? explicitOpen = null;
+                        if (root.ContainsKey("open"))
+                        {
+                            explicitOpen = JsonHelper.GetBool(root, "open", false);
+                        }
+                        else if (root.ContainsKey("visible"))
+                        {
+                            explicitOpen = JsonHelper.GetBool(root, "visible", false);
+                        }
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (IsDisposed) return;
+                            bool isOpen = EnsureBrowser831Host().ToggleToolbox(explicitOpen);
+                            var ev = new Dictionary<string, object>();
+                            ev["type"] = "831_toolbox_state";
+                            ev["open"] = isOpen;
+                            PostMessageToMainWebView(ev);
+                        }));
+                        break;
+                    }
                     case "open_script_viewer":
                     case "open_script_viewer_floating":
                     {
@@ -1203,7 +1255,10 @@ namespace HuahuaToolboxV6
                     }
                     case "open_lx_music":
                     {
-                        BeginInvoke(new Action(delegate { HandleOpenLxMusic(); }));
+                        string query = JsonHelper.GetString(root, "query", "");
+                        string title = JsonHelper.GetString(root, "title", "");
+                        string artist = JsonHelper.GetString(root, "artist", "");
+                        BeginInvoke(new Action(delegate { HandleOpenLxMusic(query, title, artist); }));
                         break;
                     }
                     case "open_lx_music_sources":
@@ -1347,6 +1402,10 @@ namespace HuahuaToolboxV6
                     syncMsg["syncedAtUtc"] = info.SyncedAtUtc.ToString("o", CultureInfo.InvariantCulture);
                     PostMessageToMainWebView(syncMsg);
                 };
+                if (!string.IsNullOrEmpty(cached831Appearance) || !string.IsNullOrEmpty(cached831Accent) || !string.IsNullOrEmpty(cached831CssVarsJson))
+                {
+                    browser831Host.ApplyTheme(cached831Appearance, cached831Accent, cached831CssVarsJson);
+                }
             }
             else if (!string.IsNullOrEmpty(coreOrigin) && !string.Equals(browser831Host.CoreOrigin, coreOrigin, StringComparison.Ordinal))
             {
@@ -1850,15 +1909,19 @@ namespace HuahuaToolboxV6
             PostNativeAppLaunch("huahua-film", res);
         }
 
-        private void HandleOpenLxMusic()
+        private void HandleOpenLxMusic(string query, string title, string artist)
         {
-            NativeLaunchResult res = NativeAppsLauncher.LaunchLxMusic(this, AppDomain.CurrentDomain.BaseDirectory, Icon);
+            NativeLaunchResult res = NativeAppsLauncher.LaunchLxMusic(this, AppDomain.CurrentDomain.BaseDirectory, Icon, query, title, artist);
             var msg = new Dictionary<string, object>();
             msg["type"] = "native_app_launched";
             msg["app"] = "lx-music";
             msg["ok"] = res.Ok;
             msg["path"] = res.Path ?? "";
             msg["error"] = res.Error ?? "";
+            if (!string.IsNullOrWhiteSpace(query) || !string.IsNullOrWhiteSpace(title))
+            {
+                msg["query"] = !string.IsNullOrWhiteSpace(query) ? query.Trim() : title.Trim();
+            }
             PostMessageToMainWebView(msg);
             PushNativeCapabilities("", null);
         }

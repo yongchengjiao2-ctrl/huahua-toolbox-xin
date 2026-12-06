@@ -1,7 +1,218 @@
-.filterBar {
+/* ==========================================================================
+   资产与 Skill 库 (SkillHub v6.1) — Eagle / Raycast / MokeDesign 视觉资产库布局
+   全主题 Token 自适应（深色 / 浅色暖焦无缝切换）
+   ========================================================================== */
+
+.layout {
+  position: relative;
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+  background: var(--desk);
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+/* ------------------------------------------------------------------ 左侧资产集合与分类导航栏 */
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 12px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.railBrand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px;
+}
+
+.railTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-14);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.dropZone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 12px 10px;
+  border-radius: var(--r-md);
+  border: 1.5px dashed var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-2);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.dropZone:hover,
+.dropZoneActive {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.dropZoneTitle {
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+.dropZoneSub {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.railSection {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.railSectionLabel {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  padding: 2px 8px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.railItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-13);
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.railItem:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.railItemActive {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.railItemBgm {
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+  border-color: color-mix(in srgb, var(--success) 26%, transparent);
+}
+
+.railItemBgm.railItemActive {
+  background: color-mix(in srgb, var(--success) 18%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--success) 48%, transparent);
+  color: var(--text);
+}
+
+.railItemLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.railCount {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+.railItemActive .railCount {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent-text);
+}
+
+.railTagCloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 2px 4px;
+}
+
+.railFooter {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ------------------------------------------------------------------ 右侧主浏览工作区 */
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.topBar {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  padding: 12px 18px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.topRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.topHeading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.topTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
 }
 
 .filterRow {
@@ -11,49 +222,171 @@
   gap: 8px;
 }
 
+.viewSwitch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.viewBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: none;
+  border-radius: calc(var(--r-sm) - 2px);
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.viewBtn:hover {
+  color: var(--text);
+}
+
+.viewBtnActive {
+  background: var(--surface);
+  color: var(--accent-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
 .roomBar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 216px;
-  gap: 16px;
-  padding: 16px;
-  border-radius: var(--r-md);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
-}
-
-.card:hover {
-  border-color: var(--border-strong);
-}
-
-.cardMain {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
   gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
 }
 
-.cardHeader {
+.contentScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ------------------------------------------------------------------ BGM 融合技能焦点卡片 */
+.bgmSpotlight {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--success) 42%, var(--border));
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--success) 12%, var(--surface)) 0%,
+    color-mix(in srgb, var(--accent) 10%, var(--surface)) 100%
+  );
+}
+
+.bgmSpotlightMain {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 360px;
+}
+
+.bgmSpotlightIcon {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--r-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--success) 18%, var(--surface-2));
+  color: var(--success);
+  border: 1px solid color-mix(in srgb, var(--success) 38%, transparent);
+  flex-shrink: 0;
+}
+
+/* ------------------------------------------------------------------ 卡片网格视图 (Eagle / MokeDesign 风格) */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 14px;
+}
+
+.gridCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 15px 13px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  transition: border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+  overflow: hidden;
+}
+
+.gridCard:hover {
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border-strong));
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+}
+
+.gridCardBgm {
+  border-color: color-mix(in srgb, var(--success) 48%, var(--border));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--success) 7%, var(--surface)) 0%,
+    var(--surface) 44%
+  );
+}
+
+.cardAccentStrip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--accent);
+  opacity: 0.72;
+}
+
+.cardTopRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cardIconBox {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.cardTitleWrap {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .cardTitle {
@@ -65,6 +398,7 @@
   padding: 0;
   cursor: pointer;
   text-align: left;
+  line-height: 1.35;
   transition: color var(--t-fast) var(--ease);
 }
 
@@ -74,17 +408,22 @@
 
 .cardPurpose {
   margin: 0;
-  font-size: var(--fs-13);
+  font-size: var(--fs-12);
   color: var(--text-2);
-  line-height: 1.55;
+  line-height: 1.58;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 3.1em;
 }
 
 .metaStats {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
-  font-size: var(--fs-12);
+  gap: 10px;
+  font-size: 11.5px;
   color: var(--text-3);
 }
 
@@ -97,29 +436,187 @@
 .tagRow {
   display: flex;
   flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cardFooter {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.primaryActionRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 6px;
 }
 
-.cardActions {
+.secondaryActionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* ------------------------------------------------------------------ 紧凑列表视图 */
+.list {
   display: flex;
   flex-direction: column;
-  justify-content: center;
   gap: 8px;
 }
 
-.dlRow {
+.listRow {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
 }
 
-.subActions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+.listRow:hover {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--border-strong));
 }
 
-/* ---- Detail Sheet ---- */
+.listRowBgm {
+  border-color: color-mix(in srgb, var(--success) 48%, var(--border));
+  background: color-mix(in srgb, var(--success) 6%, var(--surface));
+}
+
+.listMain {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.listActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* ------------------------------------------------------------------ 拖放上传全屏蒙层 */
+.dragOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: color-mix(in srgb, var(--desk) 84%, transparent);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+}
+
+.dragOverlayBox {
+  padding: 28px 38px;
+  border-radius: var(--r-lg);
+  border: 2px dashed var(--accent);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent-text);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
+}
+
+/* ------------------------------------------------------------------ AI 工具一键导入弹窗 */
+.aiToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.aiTargetGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 10px;
+}
+
+.aiTargetCard {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.aiTargetCard:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.aiTargetCardChecked {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+.aiTargetCardOk {
+  border-color: color-mix(in srgb, var(--success) 55%, transparent);
+}
+
+.aiTargetCardErr {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+}
+
+.aiTargetPath {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: 11px;
+  min-width: 0;
+}
+
+.aiOutcomeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--border);
+}
+
+.aiResultList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.aiResultLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------ Detail Sheet */
 .guideBox {
   padding: 12px 14px;
   border-radius: var(--r-sm);
@@ -167,12 +664,17 @@
   gap: 4px;
 }
 
-@container (max-width: 720px) {
-  .card {
+@container (max-width: 820px) {
+  .layout {
     grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
   }
-  .cardActions {
-    padding-top: 8px;
-    border-top: 1px solid var(--border);
+  .rail {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    max-height: 240px;
+  }
+  .listRow {
+    grid-template-columns: 1fr;
   }
 }

@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Layers, Maximize2, Rocket, Sparkles, Users, X } from "lucide-react";
+import {
+  CheckCircle2,
+  Coins,
+  Layers,
+  Maximize2,
+  RefreshCw,
+  Rocket,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  X,
+} from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
+import { api, errMsg } from "@/core/api";
 import { hideEmbeddedOverlays, isInDesktopShell } from "@/core/desktop";
 import { useRoute } from "@/core/router";
-import { Badge, Button, ErrorState, LoadingBlock, Page, Segmented, type TabItem } from "@/ui";
+import { Badge, Button, ErrorState, LoadingBlock, Page, Popover, toast } from "@/ui";
 import { CanvasInspector } from "./CanvasInspector";
 import { CanvasModals } from "./CanvasModals";
 import { CanvasStage } from "./CanvasStage";
@@ -25,23 +37,102 @@ interface ImportedSkillBanner {
   nonce: string;
 }
 
+interface YingceBillingStatus {
+  ok?: boolean;
+  bridgeReady?: boolean;
+  enforceBilling?: boolean;
+  userId?: string;
+  username?: string;
+  role?: string;
+  planName?: string;
+  balancePoints?: number;
+  checkoutPortal?: string;
+  billingProtocol?: string;
+  checkedAt?: string;
+}
+
+interface YingceBillingPrecheckResult {
+  ok?: boolean;
+  allowed?: boolean;
+  enforceBilling?: boolean;
+  balancePoints?: number;
+  estimatedUnits?: number;
+  reservationId?: string;
+  reason?: string;
+  checkoutUrl?: string;
+}
+
 export default function CollabCanvas(_props: ToolPageProps) {
   const inDesktopShell = isInDesktopShell();
   const routeSub = useRoute((st) => st.sub);
+  // #24: 点击漫剧创作中的「画布」立即默认直出影策无限画布 (native)，协作画布与接口部署作为次级入口保留
   const [mode, setMode] = useState<CanvasWorkspaceMode>(() => {
     if (routeSub.mode === "collab" || routeSub.mode === "native" || routeSub.mode === "deploy") {
       return routeSub.mode;
     }
-    if (routeSub.importedSkillId) return "collab";
-    return inDesktopShell ? "native" : "collab";
+    return "native";
   });
 
   const ctrl = useCanvasController();
   const shellRef = useRef<HTMLDivElement | null>(null);
+  const billingBtnRef = useRef<HTMLButtonElement | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const initializedWidthRef = useRef(false);
   const handledImportNonceRef = useRef("");
   const [importedBanner, setImportedBanner] = useState<ImportedSkillBanner | null>(null);
+
+  // #26 / #27: 影策支付与积分预留联动状态（非阻塞，当前全功能开放）
+  const [billingStatus, setBillingStatus] = useState<YingceBillingStatus | null>(null);
+  const [billingLoading, setBillingLoading] = useState(false);
+  const [billingOpen, setBillingOpen] = useState(false);
+  const [precheckLoading, setPrecheckLoading] = useState(false);
+  const [precheckResult, setPrecheckResult] = useState<YingceBillingPrecheckResult | null>(null);
+
+  const loadBillingStatus = useCallback(async (opts: { silent?: boolean } = {}) => {
+    if (!opts.silent) setBillingLoading(true);
+    try {
+      const res = await api.get<YingceBillingStatus>("/api/v1/yingce/billing/status", {
+        skipAuthPrompt: true,
+        skipLicensePrompt: true,
+      });
+      if (res) setBillingStatus(res);
+    } catch {
+      // 非阻塞：即使离线/预览也保留默认预留联动展示，不阻断创作
+    } finally {
+      if (!opts.silent) setBillingLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBillingStatus({ silent: true });
+  }, [loadBillingStatus]);
+
+  const handleTestBillingPrecheck = useCallback(async () => {
+    setPrecheckLoading(true);
+    try {
+      const res = await api.post<YingceBillingPrecheckResult>(
+        "/api/v1/yingce/billing/precheck",
+        {
+          action: "image_gen",
+          model: "yingce-preview",
+          estimatedUnits: 1,
+          taskId: `precheck_${Date.now()}`,
+        },
+        { skipAuthPrompt: true, skipLicensePrompt: true }
+      );
+      setPrecheckResult(res || null);
+      if (res?.allowed) {
+        toast.success("影策支付预检接口连通正常（当前全功能开放放行）");
+      } else {
+        toast.info(res?.reason || "预检已返回计费状态");
+      }
+      void loadBillingStatus({ silent: true });
+    } catch (e) {
+      toast.error("预检接口测试失败：" + errMsg(e));
+    } finally {
+      setPrecheckLoading(false);
+    }
+  }, [loadBillingStatus]);
 
   // 小窗口（例如 560x380）初次打开时默认折叠检查器，保证画布舞台视野完整
   useEffect(() => {
@@ -67,7 +158,7 @@ export default function CollabCanvas(_props: ToolPageProps) {
     handledImportNonceRef.current = nonce;
 
     const targetMode: CanvasWorkspaceMode =
-      routeSub.mode === "native" ? "native" : routeSub.mode === "deploy" ? "deploy" : "collab";
+      routeSub.mode === "collab" ? "collab" : routeSub.mode === "deploy" ? "deploy" : "native";
     const targetRoomId = String(routeSub.roomId || "").trim();
 
     handleModeChange(targetMode);
@@ -105,28 +196,6 @@ export default function CollabCanvas(_props: ToolPageProps) {
   const pluginCount =
     ctrl.yingceMeta.stats?.totalPlugins || ctrl.yingceMeta.plugins.length || 0;
 
-  const modeTabs = useMemo<TabItem<CanvasWorkspaceMode>[]>(
-    () => [
-      {
-        value: "native",
-        label: "影策个人版画布（原版嵌入）",
-        icon: <Sparkles size={14} />,
-      },
-      {
-        value: "collab",
-        label: "云端多人协作画布",
-        icon: <Users size={14} />,
-      },
-      {
-        value: "deploy",
-        label: "AI 读接口文档一键部署 & 渠道测活",
-        icon: <Rocket size={14} />,
-        count: pluginCount || undefined,
-      },
-    ],
-    [pluginCount]
-  );
-
   const activeNode = useMemo(() => {
     if (!ctrl.room) return null;
     const nodesMap = ctrl.room.nodes || {};
@@ -145,19 +214,152 @@ export default function CollabCanvas(_props: ToolPageProps) {
     [ctrl.setSelectedNodeId, ctrl.setSelectedNodeIds]
   );
 
+  const billingProtocol = billingStatus?.billingProtocol || "huahua-yingce-billing-v1";
+  const balancePoints = Number(billingStatus?.balancePoints ?? 0);
+  const enforceBilling = Boolean(billingStatus?.enforceBilling);
+
   return (
     <Page width="flush">
       <div ref={shellRef} className={s.shell}>
-        {/* 顶部 3 模切换条（暖焦柔和奶油风格） */}
+        {/* 顶部主/次模式栏：默认直出影策无限画布，保留协作房间与接口部署作为次级入口 + 非阻塞支付预留联动徽标 */}
         <div className={s.modeStrip}>
-          <Segmented items={modeTabs} value={mode} onChange={handleModeChange} />
+          <div className="hh-row-wrap hh-gap-2">
+            <Button
+              size="sm"
+              variant={mode === "native" ? "primary" : "soft"}
+              icon={<Sparkles size={14} />}
+              onClick={() => handleModeChange("native")}
+            >
+              影策无限画布
+            </Button>
+
+            <div className={s.secondaryModes}>
+              <Button
+                size="sm"
+                variant={mode === "collab" ? "secondary" : "ghost"}
+                icon={<Users size={13} />}
+                onClick={() => handleModeChange("collab")}
+              >
+                多人协作房间
+              </Button>
+              <Button
+                size="sm"
+                variant={mode === "deploy" ? "secondary" : "ghost"}
+                icon={<Rocket size={13} />}
+                onClick={() => handleModeChange("deploy")}
+              >
+                接口文档部署{pluginCount > 0 ? ` (${pluginCount})` : ""}
+              </Button>
+            </div>
+          </div>
+
           <div className={s.modeStripMeta}>
+            <button
+              ref={billingBtnRef}
+              type="button"
+              className={s.billingPill}
+              onClick={() => setBillingOpen((v) => !v)}
+              title="查看花花 × 影策统一支付/积分预留联动协议与预检接口测试"
+            >
+              <span className={s.billingPillDot} />
+              <ShieldCheck size={13} style={{ color: "var(--success)" }} />
+              <span>
+                {enforceBilling
+                  ? `影策计费已启用 · 余额 ${balancePoints} 积分`
+                  : "影策支付接口已预留联动 · 当前全功能开放"}
+              </span>
+            </button>
+
             <Badge tone={inDesktopShell ? "success" : "info"} icon={<Layers size={12} />}>
               {inDesktopShell ? "桌面原生宿主" : "浏览器模式"}
             </Badge>
-            <Badge tone="accent">{pluginCount} 套协议插件</Badge>
           </div>
         </div>
+
+        {/* 影策支付/积分预留联动详情 Popover（非阻塞） */}
+        <Popover
+          open={billingOpen}
+          onClose={() => setBillingOpen(false)}
+          anchorEl={billingBtnRef.current}
+          side="bottom"
+          align="end"
+          width={380}
+        >
+          <div className={s.billingPopover}>
+            <div className="hh-row hh-between hh-gap-2">
+              <div className="hh-row hh-gap-2">
+                <Coins size={16} style={{ color: "var(--accent-text)" }} />
+                <strong className="hh-small">影策 × 花花统一计费桥接状态</strong>
+              </div>
+              <Badge tone="success" dot>
+                {billingStatus?.bridgeReady === false ? "待连接" : "已预留连通"}
+              </Badge>
+            </div>
+
+            <p className="hh-xs hh-muted" style={{ margin: 0, lineHeight: 1.55 }}>
+              已为影策无限画布完整预留花花积分预检（precheck）、结算（settle）与失败退款（refund）联动接口。
+              当前处于全功能免费开放期，不会拦截任何生图或视频生成操作。
+            </p>
+
+            <div className={s.billingKvGrid}>
+              <div className={s.billingKvItem}>
+                <span className="hh-xs hh-subtle">关联花花积分余额</span>
+                <span className={s.billingKvVal}>{balancePoints.toLocaleString()} 积分</span>
+              </div>
+              <div className={s.billingKvItem}>
+                <span className="hh-xs hh-subtle">当前套餐 / 阶段</span>
+                <span className={s.billingKvVal}>{billingStatus?.planName || "全功能开放体验期"}</span>
+              </div>
+              <div className={s.billingKvItem}>
+                <span className="hh-xs hh-subtle">联动协议版本</span>
+                <span className={`${s.billingKvVal} hh-mono`} style={{ fontSize: 11.5 }}>
+                  {billingProtocol}
+                </span>
+              </div>
+              <div className={s.billingKvItem}>
+                <span className="hh-xs hh-subtle">计费拦截策略</span>
+                <span className={s.billingKvVal}>
+                  {enforceBilling ? "强制扣点" : "透传放行（全开放）"}
+                </span>
+              </div>
+            </div>
+
+            {precheckResult && (
+              <div className={s.billingPrecheckBox}>
+                <div className="hh-row hh-between">
+                  <strong style={{ color: "var(--success)" }}>
+                    {precheckResult.allowed ? "✓ 预检放行通过" : "× 预检提示余额不足"}
+                  </strong>
+                  {precheckResult.reservationId && (
+                    <code className="hh-mono">{precheckResult.reservationId}</code>
+                  )}
+                </div>
+                <div>{precheckResult.reason || "预检响应成功"}</div>
+              </div>
+            )}
+
+            <div className="hh-row hh-between hh-gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<RefreshCw size={12} />}
+                loading={billingLoading}
+                onClick={() => void loadBillingStatus()}
+              >
+                刷新状态
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<ShieldCheck size={13} />}
+                loading={precheckLoading}
+                onClick={() => void handleTestBillingPrecheck()}
+              >
+                测试预检接口
+              </Button>
+            </div>
+          </div>
+        </Popover>
 
         {/* SkillHub 一键导入成功载入提示卡片 */}
         {importedBanner && (
@@ -199,7 +401,7 @@ export default function CollabCanvas(_props: ToolPageProps) {
                 variant="secondary"
                 onClick={() => handleModeChange(mode === "native" ? "collab" : "native")}
               >
-                {mode === "native" ? "查看协作画布节点" : "前往原版影策画布"}
+                {mode === "native" ? "查看协作画布节点" : "前往影策无限画布"}
               </Button>
               <Button size="sm" variant="ghost" icon={<X size={13} />} onClick={() => setImportedBanner(null)}>
                 关闭
@@ -208,15 +410,15 @@ export default function CollabCanvas(_props: ToolPageProps) {
           </div>
         )}
 
-        {/* 模式 1：原版影策个人版嵌入画布 */}
+        {/* 模式 1（默认直出）：影策无限画布 */}
         {mode === "native" && (
           <YingceNativePanel
-            suppressed={ctrl.modal !== null}
+            suppressed={ctrl.modal !== null || billingOpen}
             onSwitchMode={(m) => handleModeChange(m)}
           />
         )}
 
-        {/* 模式 2：完整保留原有云端多人协作画布 */}
+        {/* 模式 2（次级入口）：云端多人协作画布 */}
         {mode === "collab" && (
           <>
             <CanvasToolbar
@@ -315,7 +517,7 @@ export default function CollabCanvas(_props: ToolPageProps) {
           </>
         )}
 
-        {/* 模式 3：AI 读接口文档一键部署 & 渠道测活 */}
+        {/* 模式 3（次级入口）：AI 读接口文档一键部署 & 渠道测活 */}
         {mode === "deploy" && (
           <YingceDocDeployPanel
             yingceMeta={ctrl.yingceMeta}

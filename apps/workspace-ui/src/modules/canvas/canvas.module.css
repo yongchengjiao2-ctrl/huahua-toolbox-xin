@@ -1177,3 +1177,86 @@
 .probeCardErr {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
 }
+
+/* ------------------------------------------------------------------ 影策支付预留联动徽标与弹层 */
+.secondaryModes {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.billingPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--success) 38%, var(--border));
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.billingPill:hover {
+  background: color-mix(in srgb, var(--success) 16%, var(--surface));
+  border-color: color-mix(in srgb, var(--success) 56%, var(--border));
+}
+
+.billingPillDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--success);
+  flex-shrink: 0;
+}
+
+.billingPopover {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.billingKvGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.billingKvItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.billingKvLabel {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.billingKvVal {
+  font-size: var(--fs-13);
+  font-weight: 650;
+  color: var(--text);
+  word-break: break-all;
+}
+
+.billingPrecheckBox {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid color-mix(in srgb, var(--success) 36%, var(--border));
+  background: color-mix(in srgb, var(--success) 9%, var(--surface-2));
+  font-size: 11.5px;
+  color: var(--text-2);
+}

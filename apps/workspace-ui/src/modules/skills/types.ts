@@ -87,6 +87,37 @@ export interface YingceSyncStatus {
   existingPkgCount: number;
 }
 
+export interface AIToolTarget {
+  id: string;
+  name: string;
+  description: string;
+  skillsDir: string;
+  detected: boolean;
+  kind: "disk" | "yingce" | "prompt" | string;
+}
+
+export interface AIToolInstallOutcome {
+  targetId: string;
+  targetName: string;
+  ok: boolean;
+  installedDir?: string;
+  filesWritten?: number;
+  error?: string;
+}
+
+export interface AIToolInstallResult {
+  skillId: string;
+  skillName: string;
+  slug: string;
+  installedAt: string;
+  succeededCount: number;
+  totalTargets: number;
+  outcomes: AIToolInstallOutcome[];
+  promptBundle: string;
+}
+
+export type SkillViewMode = "grid" | "list";
+
 export const DEFAULT_SKILL_CATEGORIES = [
   "分镜剧本",
   "打戏提示词",

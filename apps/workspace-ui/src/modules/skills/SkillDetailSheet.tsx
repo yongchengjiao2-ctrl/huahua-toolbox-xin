@@ -1,4 +1,4 @@
-import { Copy, Download, Edit3, Lock, Trash2, Waypoints, Zap } from "lucide-react";
+import { Bot, Copy, Download, Edit3, Lock, Music2, Trash2, Waypoints, Zap } from "lucide-react";
 import { effectiveUserId, isAdmin } from "@/core/conn";
 import { copyText, fmtDateTime } from "@/core/format";
 import { Badge, Button, Divider, KeyValue, SectionTitle, Sheet, Tag, toast } from "@/ui";
@@ -10,15 +10,26 @@ interface Props {
   importing: boolean;
   onClose: () => void;
   onImport: (skill: SkillItem) => void;
+  onOpenAIInstall: (skill: SkillItem) => void;
   onDownload: (skill: SkillItem, fmt: "zip" | "md" | "json") => void;
   onEdit: (skill: SkillItem) => void;
   onDelete: (skill: SkillItem) => void;
 }
 
-export function SkillDetailSheet({ skill, importing, onClose, onImport, onDownload, onEdit, onDelete }: Props) {
+export function SkillDetailSheet({
+  skill,
+  importing,
+  onClose,
+  onImport,
+  onOpenAIInstall,
+  onDownload,
+  onEdit,
+  onDelete,
+}: Props) {
   if (!skill) return null;
 
   const isSop = skill.kind === "workflow_sop";
+  const isBgmSkill = skill.id === "builtin_skill_bgm_recommender" || (skill.slug || "").includes("bgm");
   const canManage = !skill.builtIn && (isAdmin() || (skill.authorId && skill.authorId === effectiveUserId()));
   const steps = skill.sopSteps || [];
   const nodes = skill.canvasNodes || [];
@@ -36,7 +47,7 @@ export function SkillDetailSheet({ skill, importing, onClose, onImport, onDownlo
       open={Boolean(skill)}
       onClose={onClose}
       title={skill.name}
-      width={540}
+      width={560}
       actions={
         canManage ? (
           <div className="hh-row hh-gap-1">
@@ -62,16 +73,26 @@ export function SkillDetailSheet({ skill, importing, onClose, onImport, onDownlo
               .json
             </Button>
           </div>
-          <Button variant="primary" size="sm" icon={<Zap />} loading={importing} onClick={() => onImport(skill)}>
-            一键导入影策无限画布
-          </Button>
+          <div className="hh-row-wrap hh-gap-2">
+            <Button size="sm" variant="soft" icon={<Zap />} loading={importing} onClick={() => onImport(skill)}>
+              入影策画布
+            </Button>
+            <Button variant="primary" size="sm" icon={<Bot />} onClick={() => onOpenAIInstall(skill)}>
+              一键导入 AI 工具
+            </Button>
+          </div>
         </div>
       }
     >
       <div className="hh-col hh-gap-4">
         <div className="hh-row-wrap hh-gap-2">
-          <Badge tone={isSop ? "info" : "accent"}>{isSop ? "流程规范 SOP" : "Skill 技能包"}</Badge>
+          <Badge tone={isSop ? "info" : "accent"}>{isSop ? "流程规范 SOP" : "Agent Skill"}</Badge>
           <Badge tone="neutral">{skill.category || "通用工具"}</Badge>
+          {isBgmSkill && (
+            <Badge tone="success" icon={<Music2 size={11} />}>
+              原 BGM 推荐库已融合 · 配合 AI Agent 使用
+            </Badge>
+          )}
           {skill.visibility === "paid_cloud_only" && (
             <Badge tone="warning" icon={<Lock size={11} />}>
               云端核心规范
