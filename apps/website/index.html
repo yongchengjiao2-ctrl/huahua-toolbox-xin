@@ -336,6 +336,49 @@
       </div>
     </section>
 
+    <!-- ═════════ 一机一码 · 注册绑定验证码生成 ═════════ -->
+    <section class="section section-tint" id="machine-verify">
+      <div class="section-head reveal">
+        <span class="eyebrow">一机一码安全注册</span>
+        <h2>获取客户端注册绑定验证码</h2>
+        <p>在花花工具箱客户端注册页复制您的本机设备码（<code>HHM-...</code>），粘贴至下方即可生成 15 分钟有效的专属绑定验证码（<code>HHV-...</code>），返回客户端输入即刻完成注册与绑定。</p>
+      </div>
+      <div
+        class="reveal"
+        style="max-width:560px;margin:0 auto;padding:22px 24px;border-radius:18px;background:var(--card, rgba(255,255,255,0.82));border:1px solid var(--border, rgba(160,120,60,0.2));box-shadow:0 14px 34px -16px rgba(0,0,0,0.18)"
+      >
+        <form id="mvForm" style="display:flex;flex-direction:column;gap:12px">
+          <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">
+            <span>客户端本机码（Machine ID）</span>
+            <input
+              id="mvMachineInput"
+              type="text"
+              autocomplete="off"
+              placeholder="例如：HHM-XXXX-XXXX-XXXX-XXXX"
+              style="width:100%;box-sizing:border-box;padding:11px 13px;border-radius:10px;border:1px solid var(--border, rgba(160,120,60,0.28));background:var(--bg, #fff);color:var(--ink, inherit);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px;letter-spacing:0.04em"
+            />
+          </label>
+          <button type="submit" class="btn btn-accent" id="mvIssueBtn" style="width:100%;justify-content:center">
+            匹配本机码并生成注册验证码
+          </button>
+        </form>
+
+        <div
+          id="mvResultBox"
+          hidden
+          style="margin-top:14px;padding:14px 16px;border-radius:12px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.42)"
+        >
+          <div style="font-size:12px;opacity:0.8;margin-bottom:6px">您的专属注册绑定验证码（15 分钟内有效）：</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <code id="mvCodeOut" style="font-size:20px;font-weight:800;letter-spacing:0.1em;font-family:ui-monospace,SFMono-Regular,Consolas,monospace"></code>
+            <button type="button" class="btn btn-ink btn-sm" id="mvCopyBtn">复制验证码</button>
+          </div>
+        </div>
+
+        <p id="mvMsg" style="margin:10px 0 0;font-size:12.5px;min-height:18px;opacity:0.86"></p>
+      </div>
+    </section>
+
     <!-- ═════════ 会员与充值 ═════════ -->
     <section class="section" id="pricing">
       <div class="section-head reveal">

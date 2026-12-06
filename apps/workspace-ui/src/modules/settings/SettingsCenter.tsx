@@ -33,7 +33,7 @@ import {
   User,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
-import { authMediaUrl, isAdmin, resolveClientMachineId, useConn, type AuthUser } from "@/core/conn";
+import { authMediaUrl, resolveClientMachineId, useConn, type AuthUser } from "@/core/conn";
 import { clsx, copyText, fmtPoints } from "@/core/format";
 import { ACCENTS, usePrefs, type Appearance, type StageSize } from "@/core/prefs";
 import { navigate } from "@/core/router";
@@ -77,7 +77,7 @@ const NAV_ITEMS: Array<{
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   sepBefore?: boolean;
-  adminBadge?: boolean;
+  adminOnly?: boolean;
 }> = [
   { id: "profile", label: "个人资料", icon: User },
   { id: "general", label: "通用与外观", icon: Palette },
@@ -85,7 +85,7 @@ const NAV_ITEMS: Array<{
   { id: "runtime", label: "运行库与外置软件", icon: Cpu },
   { id: "lounge", label: "桌宠与休闲", icon: PawPrint },
   { id: "help", label: "教程与反馈", icon: BookMarked },
-  { id: "admin", label: "系统管理", icon: SlidersHorizontal, sepBefore: true, adminBadge: true },
+  { id: "admin", label: "管理后台", icon: SlidersHorizontal, sepBefore: true, adminOnly: true },
   { id: "about", label: "关于花花", icon: Heart },
 ];
 
@@ -310,7 +310,15 @@ function ProfileSettingsPanel() {
               {isLoggedIn ? "切换账号" : "登录 / 注册"}
             </Button>
             {isLoggedIn && (
-              <Button size="sm" variant="danger-ghost" icon={<LogOut />} onClick={() => logoutRemote()}>
+              <Button
+                size="sm"
+                variant="danger-ghost"
+                icon={<LogOut />}
+                onClick={() => {
+                  logoutRemote();
+                  void useSession.getState().bootstrap();
+                }}
+              >
                 退出登录
               </Button>
             )}
@@ -465,12 +473,18 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
   const latestUpdateVersion = useUpdaterStore((st) => st.latestVersion);
   const updaterCurrentVersion = useUpdaterStore((st) => st.status?.currentVersion || "");
 
-  const isRemote = conn.mode === "remote" || health?.mode === "server";
-  const userName = conn.user ? conn.user.displayName || conn.user.username : "本机创作者";
+  const userName = conn.user ? conn.user.displayName || conn.user.username : "创作者";
   const totalMicros = membership?.user ? (membership.user.subAvailableMicros || 0) + (membership.user.topupAvailableMicros || 0) : 0;
   const points = membership ? fmtPoints(totalMicros, membership.scale) : "--";
   const mid = (license && license.machineId) || resolveClientMachineId();
-  const admin = isAdmin();
+  const isStrictAdmin = conn.user?.role === "admin";
+  const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isStrictAdmin);
+
+  useEffect(() => {
+    if (tab === "admin" && !isStrictAdmin) {
+      setTab("general");
+    }
+  }, [tab, isStrictAdmin]);
 
   const modes: Array<{ id: Appearance; label: string; icon: React.ReactNode; previewCls: string }> = [
     { id: "dark", label: "深色模式", icon: <Moon size={14} />, previewCls: s.modePreviewDark },
@@ -485,7 +499,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
           <div className={s.navTitle}>设置</div>
           <div className={s.navSub}>个人资料、外观、运行库与系统偏好</div>
         </div>
-        {NAV_ITEMS.map((item) => {
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
           return (
@@ -494,7 +508,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
               <button className={clsx(s.navItem, active && s.navItemActive)} onClick={() => setTab(item.id)}>
                 <Icon />
                 <span style={{ flex: 1 }}>{item.label}</span>
-                {item.adminBadge && admin && <Badge tone="accent">管理</Badge>}
+                {item.adminOnly && isStrictAdmin && <Badge tone="accent">管理</Badge>}
                 {item.id === "about" && hasNewUpdate && <Badge tone="accent">新版本</Badge>}
               </button>
             </div>
@@ -512,7 +526,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             <>
               <div className={s.secHead}>
                 <h2 className={s.secTitle}>通用与外观</h2>
-                <p className={s.secDesc}>统一管理外观模式、主题强调色、侧栏布局与本机/云端连接方式。</p>
+                <p className={s.secDesc}>统一管理外观模式、主题强调色、侧栏布局与工作台偏好。</p>
               </div>
 
               <div className={s.group}>
@@ -609,24 +623,6 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                         打开配置
                       </Button>
                       <Switch checked={offWork} onChange={setOffWork} />
-                    </div>
-                  </div>
-                  <div className={s.row}>
-                    <div className={s.rowMain}>
-                      <div className={s.rowTitle}>
-                        运行连接模式
-                        <Badge tone={isRemote ? "info" : "success"} icon={isRemote ? <Cloud /> : <HardDrive />}>
-                          {isRemote ? "云端服务模式" : "本机离线微内核"}
-                        </Badge>
-                      </div>
-                      <div className={s.rowDesc}>
-                        {isRemote ? `已连接：${(conn.remoteUrl || location.origin).replace(/^https?:\/\//, "")}` : "离线可用，数据安全保存在本机目录"}
-                      </div>
-                    </div>
-                    <div className={s.rowControl}>
-                      <Button size="sm" onClick={() => openLogin()}>
-                        切换连接 / 登录
-                      </Button>
                     </div>
                   </div>
                 </div>
@@ -809,19 +805,19 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             </>
           )}
 
-          {/* ===================== 6. 系统管理 ===================== */}
-          {tab === "admin" && (
+          {/* ===================== 6. 管理后台（仅管理员角色可见） ===================== */}
+          {tab === "admin" && isStrictAdmin && (
             <Suspense fallback={<LoadingBlock rows={6} />}>
               <AdminSettingsLazy
                 tool={{
                   id: "admin-settings",
                   group: "生态与管理",
-                  name: "系统管理",
+                  name: "管理后台",
                   icon: "",
                   def: null,
                   space: "eco",
                   Icon: SlidersHorizontal,
-                  short: "系统管理",
+                  short: "管理后台",
                   featured: false,
                 }}
               />

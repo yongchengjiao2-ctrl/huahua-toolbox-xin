@@ -1,4 +1,4 @@
-﻿import { create } from "zustand";
+import { create } from "zustand";
 import { api } from "./api";
 import { effectiveUserId } from "./conn";
 
@@ -7,12 +7,12 @@ export type Accent = "warm" | "green" | "slate" | "purple";
 export type StageSize = "medium" | "full";
 
 export const DEFAULT_PINNED_TOOLS: string[] = [
-  "huahua-edit",
+  "codex-edit",
+  "series-workflow",
   "831-episode-download",
-  "tts-studio",
   "yingce-collab-canvas",
+  "tts-studio",
   "audio-library",
-  "review-workspace",
 ];
 
 export const ACCENTS: { id: Accent; name: string; swatch: string }[] = [
@@ -56,7 +56,7 @@ const DEFAULTS: PrefsState = {
   appearance: "dark",
   accent: "warm",
   compactSidebar: false,
-  stageSize: "medium",
+  stageSize: "full",
   offWorkReminderEnabled: true,
   pinned: [...DEFAULT_PINNED_TOOLS],
   pinnedTouched: false,
@@ -81,7 +81,7 @@ function storageKey() {
 
 function normalizePrefs(raw: Partial<PrefsState> | null | undefined): PrefsState {
   const merged: PrefsState = { ...DEFAULTS, ...(raw || {}) };
-  merged.stageSize = raw?.stageSize === "full" ? "full" : "medium";
+  merged.stageSize = raw?.stageSize === "medium" ? "medium" : "full";
   const rawPinned = Array.isArray(raw?.pinned) ? raw!.pinned.filter((x) => typeof x === "string" && x && x !== "home") : null;
   const touched = Boolean(raw?.pinnedTouched);
   if (rawPinned === null) {

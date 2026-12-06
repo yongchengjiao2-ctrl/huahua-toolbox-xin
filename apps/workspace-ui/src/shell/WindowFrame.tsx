@@ -46,6 +46,7 @@ export const WindowFrame = memo(function WindowFrame({ win, tool }: { win: WinSt
       className={clsx(
         "hh-stage-pane",
         stageSize === "medium" ? "hh-stage-pane--medium" : "hh-stage-pane--full",
+        tool.def?.layout === "flush" && "hh-stage-pane--flush",
         !active && "hh-stage-pane--hidden"
       )}
       aria-label={tool.name}

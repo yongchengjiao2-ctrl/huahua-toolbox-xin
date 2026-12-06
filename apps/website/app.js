@@ -1,4 +1,4 @@
-﻿/* ═══════════════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════════════════════════
    花花工具箱 · 官网交互引擎
    - 金渐层小猫视觉与星尘爪印氛围画布
    - 白天 / 黑夜一键切换与强调色微调
@@ -2719,6 +2719,89 @@
   renderAuthButton();
   refreshAllViews();
   probeAndSync(false);
+
+  /* ───────── 一机一码 · 官网获取注册绑定验证码 ───────── */
+  (function initMachineVerifyWidget() {
+    const form = $('#mvForm');
+    const input = $('#mvMachineInput');
+    const issueBtn = $('#mvIssueBtn');
+    const resultBox = $('#mvResultBox');
+    const codeOut = $('#mvCodeOut');
+    const copyBtn = $('#mvCopyBtn');
+    const msgEl = $('#mvMsg');
+    if (!form || !input) return;
+
+    const params = new URLSearchParams(location.search);
+    const qMid = (params.get('machineId') || '').trim();
+    if (qMid) {
+      input.value = qMid.toUpperCase();
+    }
+    if (location.hash === '#machine-verify' || qMid) {
+      const sec = document.getElementById('machine-verify');
+      if (sec) {
+        $$('.reveal', sec).forEach(el => el.classList.add('in'));
+        setTimeout(() => sec.scrollIntoView({ behavior: 'smooth', block: 'center' }), 220);
+      }
+    }
+
+    const setMsg = (text, isErr) => {
+      if (!msgEl) return;
+      msgEl.textContent = text || '';
+      msgEl.style.color = isErr ? '#dc2626' : '#059669';
+    };
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const mid = (input.value || '').trim().toUpperCase();
+      if (!mid) {
+        setMsg('请先粘贴客户端显示的本机设备码（如 HHM-...）', true);
+        input.focus();
+        return;
+      }
+      input.value = mid;
+      if (issueBtn) {
+        issueBtn.disabled = true;
+        issueBtn.textContent = '正在匹配生成验证码…';
+      }
+      setMsg('', false);
+      try {
+        const res = await apiFetch('/api/v1/portal/machine-code/issue', {
+          method: 'POST',
+          json: { machineId: mid }
+        });
+        if (!res.ok || !res.data || !res.data.verifyCode) {
+          setMsg(res.error || '生成绑定验证码失败，请确认本机码格式或后端服务已连通', true);
+          return;
+        }
+        const code = String(res.data.verifyCode).trim();
+        if (codeOut) codeOut.textContent = code;
+        if (resultBox) resultBox.hidden = false;
+        setMsg(res.data.message || '一机一码绑定验证码已生成，请返回客户端输入完成注册（15 分钟内有效）', false);
+        toast('绑定验证码已生成：' + code, '🔐');
+      } finally {
+        if (issueBtn) {
+          issueBtn.disabled = false;
+          issueBtn.textContent = '匹配本机码并生成注册验证码';
+        }
+      }
+    });
+
+    if (copyBtn && codeOut) {
+      copyBtn.addEventListener('click', async () => {
+        const code = (codeOut.textContent || '').trim();
+        if (!code) return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(code);
+          }
+          setMsg('已复制验证码：' + code + '，请粘贴到客户端注册页', false);
+          toast('已复制验证码 ' + code, '📋');
+        } catch (err) {
+          setMsg('请手动选中复制验证码：' + code, false);
+        }
+      });
+    }
+  })();
 
   const hashMatch = /^#tool\/(.+)$/.exec(location.hash);
   if (hashMatch) setTimeout(() => openTool(hashMatch[1], false), 300);

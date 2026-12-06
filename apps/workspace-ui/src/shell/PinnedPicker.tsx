@@ -5,7 +5,8 @@ import { clsx } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
 import { SPACES, type ResolvedTool, type SpaceId } from "@/registry/tools";
 import { Badge, Button, Dialog, Popover, SearchInput, toast } from "@/ui";
-import { useTools } from "./useTools";
+import { useConn } from "@/core/conn";
+import { useVisibleTools } from "./useTools";
 
 /** 切换「我的常用」并静默同步服务端收藏接口 */
 export function togglePinnedSync(toolId: string) {
@@ -19,13 +20,15 @@ export function togglePinnedSync(toolId: string) {
 }
 
 function useGroupedTools(query: string) {
-  const tools = useTools();
+  const tools = useVisibleTools();
+  const isStrictAdmin = useConn((s) => s.user?.role === "admin");
   return useMemo(() => {
     const q = query.trim().toLowerCase();
     const bySpace = new Map<SpaceId, ResolvedTool[]>();
     for (const sp of SPACES) bySpace.set(sp.id, []);
     for (const t of tools) {
       if (t.id === "home") continue;
+      if (t.id === "admin-settings" && !isStrictAdmin) continue;
       const arr = bySpace.get(t.space);
       if (arr) arr.push(t);
     }
@@ -38,7 +41,7 @@ function useGroupedTools(query: string) {
         return { space: sp, list };
       })
       .filter((g) => g.list.length > 0);
-  }, [tools, query]);
+  }, [tools, query, isStrictAdmin]);
 }
 
 /* ------------------------------------------------------------------ 首页「+ 添加常用」大弹窗 */
@@ -57,7 +60,7 @@ export function PinnedPickerDialog({ open, onClose }: { open: boolean; onClose: 
         onClose();
       }}
       title="管理我的常用工具"
-      description="按四大创作板块自由勾选或取消，同步显示在首页与左侧栏「我的常用」"
+      description="按 7 大工作流分类自由勾选或取消，同步显示在左侧栏「我的常用」"
       icon={<Star />}
       size="lg"
       footerBetween
