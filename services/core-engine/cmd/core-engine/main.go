@@ -73,6 +73,7 @@ type AppComponents struct {
 	Licensing      *licensing.Engine
 	Payment        *payment.Gateway
 	Collab         *collab.Hub
+	CollabProjects *collab.ProjectStore
 	Chat           *chat.Service
 	Editing        *editing.Service
 	Studio         *studio.Service
@@ -329,6 +330,10 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	}, yingceReg.Stats().TotalPlugins)
 	if err != nil {
 		return nil, fmt.Errorf("init collab hub: %w", err)
+	}
+	projectStore, err := collab.NewProjectStore(cfg.DataDir, mode)
+	if err != nil {
+		return nil, fmt.Errorf("init collab project store: %w", err)
 	}
 	yingceTasks.SetBroadcaster(collabHub)
 	chatSvc, err := chat.NewServiceWithConfig(chat.Config{
@@ -1944,6 +1949,8 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		collabHub.ServeWSWithRole(conn, roomID, userID, dispName, q.Get("color"), role)
 	})
 
+	registerCollabProjectRoutes(mux, mode, authSvc, projectStore, collabHub, yingceChannels, yingceTasks, licEng, memberEngine)
+
 	// =========================================================================
 	// 7. Instant Chat 2.0: Strict ACL Channels, Rich Media, Dice & WebSocket
 	// =========================================================================
@@ -2569,6 +2576,29 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			_, err := collabHub.ImportNodesAndEdgesForUser(roomID, userID, actorName, isAdmin, cNodes, cEdges)
 			return err
 		},
+		OnInstallCharacters: func(userID string, characters []skillhub.BundleCharacterAsset) (int, error) {
+			count := 0
+			for _, ch := range characters {
+				if strings.TrimSpace(ch.Name) == "" {
+					continue
+				}
+				_, uErr := createSvc.UpsertMangaCharacter(userID, creation.MangaCharacterCard{
+					Name:           ch.Name,
+					MaterialTag:    ch.MaterialTag,
+					RoleType:       ch.RoleType,
+					Hair:           ch.Hair,
+					Eyes:           ch.Eyes,
+					Outfit:         ch.Outfit,
+					WeaponOrProp:   ch.WeaponOrProp,
+					ArtStyle:       ch.ArtStyle,
+					NegativeTokens: ch.NegativeTokens,
+				})
+				if uErr == nil {
+					count++
+				}
+			}
+			return count, nil
+		},
 	})
 
 	// M17 3-Tier Feature Entitlement Matrix, CloudVault & L1/L2/L3 Anti-Crack Engine
@@ -2855,6 +2885,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		Licensing:      licEng,
 		Payment:        paymentGw,
 		Collab:         collabHub,
+		CollabProjects: projectStore,
 		Chat:           chatSvc,
 		Editing:        editSvc,
 		Studio:         studioSvc,

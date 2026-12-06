@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Layers, Maximize2, Rocket, Sparkles, Users, X } from "lucide-react";
+import { CheckCircle2, Maximize2, X } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
+import { api, errMsg } from "@/core/api";
 import { hideEmbeddedOverlays, isInDesktopShell } from "@/core/desktop";
 import { useRoute } from "@/core/router";
-import { Badge, Button, ErrorState, LoadingBlock, Page, Segmented, type TabItem } from "@/ui";
+import { Badge, Button, ErrorState, LoadingBlock, Page, toast } from "@/ui";
 import { CanvasInspector } from "./CanvasInspector";
 import { CanvasModals } from "./CanvasModals";
 import { CanvasStage } from "./CanvasStage";
-import { CanvasToolbar } from "./CanvasToolbar";
-import { YingceDocDeployPanel } from "./YingceDocDeployPanel";
+import { CanvasToolbar, type EpisodeTemplateId } from "./CanvasToolbar";
+import { EpisodeScriptStudio } from "./EpisodeScriptStudio";
+import { ProjectEpisodeBar, type CanvasStudioMode } from "./ProjectEpisodeBar";
 import { YingceNativePanel } from "./YingceNativePanel";
+import { useCollabProjectStore } from "./projectStore";
 import { useCanvasController } from "./useCanvasController";
 import s from "./canvas.module.css";
-
-type CanvasWorkspaceMode = "native" | "collab" | "deploy";
 
 interface ImportedSkillBanner {
   skillId: string;
@@ -28,22 +29,22 @@ interface ImportedSkillBanner {
 export default function CollabCanvas(_props: ToolPageProps) {
   const inDesktopShell = isInDesktopShell();
   const routeSub = useRoute((st) => st.sub);
-  const [mode, setMode] = useState<CanvasWorkspaceMode>(() => {
-    if (routeSub.mode === "collab" || routeSub.mode === "native" || routeSub.mode === "deploy") {
-      return routeSub.mode;
-    }
-    if (routeSub.importedSkillId) return "collab";
-    return inDesktopShell ? "native" : "collab";
+  const [mode, setMode] = useState<CanvasStudioMode>(() => {
+    if (routeSub.mode === "script") return "script";
+    if (routeSub.mode === "native" && inDesktopShell) return "native";
+    return "collab";
   });
 
   const ctrl = useCanvasController();
+  const { selectedProjectId, selectedEpisodeNo, selectProjectEpisode } = useCollabProjectStore();
   const shellRef = useRef<HTMLDivElement | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [templateBusy, setTemplateBusy] = useState(false);
   const initializedWidthRef = useRef(false);
   const handledImportNonceRef = useRef("");
   const [importedBanner, setImportedBanner] = useState<ImportedSkillBanner | null>(null);
 
-  // 小窗口（例如 560x380）初次打开时默认折叠检查器，保证画布舞台视野完整
+  // 小窗口初次打开时默认折叠检查器，保证画布舞台视野完整
   useEffect(() => {
     if (initializedWidthRef.current) return;
     initializedWidthRef.current = true;
@@ -51,14 +52,14 @@ export default function CollabCanvas(_props: ToolPageProps) {
     if (w > 0 && w < 760) setInspectorOpen(false);
   }, []);
 
-  const handleModeChange = useCallback((nextMode: CanvasWorkspaceMode) => {
+  const handleModeChange = useCallback((nextMode: CanvasStudioMode) => {
     if (nextMode !== "native") {
       hideEmbeddedOverlays("yingce");
     }
     setMode(nextMode);
   }, []);
 
-  // 接收来自 SkillHub「一键导入影策无限画布」的直达参数：自动切换对应模式/房间并弹出成功载入提示卡片
+  // 接收来自 SkillHub「一键导入当前集画布」或 URL 参数
   useEffect(() => {
     const skillId = String(routeSub.importedSkillId || "").trim();
     if (!skillId) return;
@@ -66,17 +67,23 @@ export default function CollabCanvas(_props: ToolPageProps) {
     if (handledImportNonceRef.current === nonce) return;
     handledImportNonceRef.current = nonce;
 
-    const targetMode: CanvasWorkspaceMode =
-      routeSub.mode === "native" ? "native" : routeSub.mode === "deploy" ? "deploy" : "collab";
+    const targetMode: CanvasStudioMode =
+      routeSub.mode === "native" && inDesktopShell
+        ? "native"
+        : routeSub.mode === "script"
+          ? "script"
+          : "collab";
     const targetRoomId = String(routeSub.roomId || "").trim();
 
-    handleModeChange(targetMode);
     if (targetRoomId) {
+      const m = /^ep_(.+)_(\d+)$/.exec(targetRoomId);
+      if (m) selectProjectEpisode(m[1], Number(m[2]));
       ctrl.switchRoom(targetRoomId);
       void ctrl.loadMetadataAndRooms(targetRoomId);
     } else {
       void ctrl.loadMetadataAndRooms();
     }
+    handleModeChange(targetMode);
 
     setImportedBanner({
       skillId,
@@ -96,6 +103,8 @@ export default function CollabCanvas(_props: ToolPageProps) {
     routeSub.importNonce,
     routeSub.mode,
     routeSub.roomId,
+    inDesktopShell,
+    selectProjectEpisode,
     handleModeChange,
     ctrl.switchRoom,
     ctrl.loadMetadataAndRooms,
@@ -104,28 +113,6 @@ export default function CollabCanvas(_props: ToolPageProps) {
 
   const pluginCount =
     ctrl.yingceMeta.stats?.totalPlugins || ctrl.yingceMeta.plugins.length || 0;
-
-  const modeTabs = useMemo<TabItem<CanvasWorkspaceMode>[]>(
-    () => [
-      {
-        value: "native",
-        label: "影策个人版画布（原版嵌入）",
-        icon: <Sparkles size={14} />,
-      },
-      {
-        value: "collab",
-        label: "云端多人协作画布",
-        icon: <Users size={14} />,
-      },
-      {
-        value: "deploy",
-        label: "AI 读接口文档一键部署 & 渠道测活",
-        icon: <Rocket size={14} />,
-        count: pluginCount || undefined,
-      },
-    ],
-    [pluginCount]
-  );
 
   const activeNode = useMemo(() => {
     if (!ctrl.room) return null;
@@ -145,21 +132,67 @@ export default function CollabCanvas(_props: ToolPageProps) {
     [ctrl.setSelectedNodeId, ctrl.setSelectedNodeIds]
   );
 
+  const handleApplyTemplate = useCallback(
+    async (templateId: EpisodeTemplateId) => {
+      if (!selectedProjectId) {
+        toast.warning("请先选择或创建漫剧项目");
+        return;
+      }
+      setTemplateBusy(true);
+      try {
+        const res = await api<{
+          ok?: boolean;
+          roomId?: string;
+          imported?: {
+            importedNodeIds?: string[];
+            ImportedNodeIDs?: string[];
+            state?: any;
+            State?: any;
+          };
+        }>("/api/v1/collab/projects/episodes/template", {
+          method: "POST",
+          body: {
+            projectId: selectedProjectId,
+            episodeNo: selectedEpisodeNo || 1,
+            templateId,
+          },
+        });
+        const importedCount = Array.isArray(res?.imported?.importedNodeIds)
+          ? res.imported.importedNodeIds.length
+          : Array.isArray(res?.imported?.ImportedNodeIDs)
+            ? res.imported.ImportedNodeIDs.length
+            : 0;
+        const nextState = res?.imported?.state || res?.imported?.State;
+        if (nextState) {
+          ctrl.applyRestoredRoom(nextState);
+        } else if (res?.roomId) {
+          await ctrl.loadMetadataAndRooms(res.roomId);
+        }
+        toast.success(`已插入工作流模板 (${importedCount} 个节点)`);
+        window.setTimeout(() => ctrl.fitView(), 120);
+      } catch (e) {
+        toast.error(errMsg(e));
+      } finally {
+        setTemplateBusy(false);
+      }
+    },
+    [selectedProjectId, selectedEpisodeNo, ctrl]
+  );
+
   return (
     <Page width="flush">
       <div ref={shellRef} className={s.shell}>
-        {/* 顶部 3 模切换条（暖焦柔和奶油风格） */}
-        <div className={s.modeStrip}>
-          <Segmented items={modeTabs} value={mode} onChange={handleModeChange} />
-          <div className={s.modeStripMeta}>
-            <Badge tone={inDesktopShell ? "success" : "info"} icon={<Layers size={12} />}>
-              {inDesktopShell ? "桌面原生宿主" : "浏览器模式"}
-            </Badge>
-            <Badge tone="accent">{pluginCount} 套协议插件</Badge>
-          </div>
-        </div>
+        {/* 顶部项目×分集×账号协作控制栏 */}
+        <ProjectEpisodeBar
+          mode={mode}
+          onChangeMode={handleModeChange}
+          activeRoomId={ctrl.activeRoomId}
+          onSwitchRoom={ctrl.switchRoom}
+          peers={ctrl.peers}
+          inShell={inDesktopShell}
+        />
 
-        {/* SkillHub 一键导入成功载入提示卡片 */}
+        {/* SkillHub 导入提示 */}
         {importedBanner && (
           <div
             style={{
@@ -168,39 +201,26 @@ export default function CollabCanvas(_props: ToolPageProps) {
               justifyContent: "space-between",
               flexWrap: "wrap",
               gap: 10,
-              padding: "10px 14px",
+              padding: "8px 14px",
               borderBottom: "1px solid var(--border)",
               background: "color-mix(in srgb, var(--success) 10%, var(--surface-2))",
             }}
           >
             <div className="hh-row-wrap hh-gap-2" style={{ minWidth: 0 }}>
-              <CheckCircle2 size={16} style={{ color: "var(--success)" }} />
-              <strong className="hh-small">已从 SkillHub 成功载入「{importedBanner.skillName}」</strong>
-              <Badge tone="accent">Skill ID: {importedBanner.skillId}</Badge>
+              <CheckCircle2 size={15} style={{ color: "var(--success)" }} />
+              <strong className="hh-small">已载入「{importedBanner.skillName}」</strong>
               {importedBanner.nodesCount > 0 && (
                 <Badge tone="success">
-                  {importedBanner.nodesCount} 节点 / {importedBanner.edgesCount} 连线 → {importedBanner.roomId}
+                  {importedBanner.nodesCount} 节点 / {importedBanner.edgesCount} 连线
                 </Badge>
-              )}
-              {importedBanner.syncedPath && (
-                <span className="hh-xs hh-subtle hh-mono hh-ellipsis" title={importedBanner.syncedPath}>
-                  已同步至影策：{importedBanner.syncedPath}
-                </span>
               )}
             </div>
             <div className="hh-row hh-gap-2">
               {mode === "collab" && (
                 <Button size="sm" variant="soft" icon={<Maximize2 size={13} />} onClick={() => ctrl.fitView()}>
-                  聚焦全部节点
+                  聚焦节点
                 </Button>
               )}
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => handleModeChange(mode === "native" ? "collab" : "native")}
-              >
-                {mode === "native" ? "查看协作画布节点" : "前往原版影策画布"}
-              </Button>
               <Button size="sm" variant="ghost" icon={<X size={13} />} onClick={() => setImportedBanner(null)}>
                 关闭
               </Button>
@@ -208,24 +228,37 @@ export default function CollabCanvas(_props: ToolPageProps) {
           </div>
         )}
 
-        {/* 模式 1：原版影策个人版嵌入画布 */}
+        {/* 模式：原版影策个人版嵌入画布（仅桌面端可用） */}
         {mode === "native" && (
           <YingceNativePanel
             suppressed={ctrl.modal !== null}
-            onSwitchMode={(m) => handleModeChange(m)}
+            onSwitchMode={() => handleModeChange("collab")}
           />
         )}
 
-        {/* 模式 2：完整保留原有云端多人协作画布 */}
+        {/* 模式：小说剧本双栏改编与推送画布 */}
+        {mode === "script" && (
+          <EpisodeScriptStudio
+            yingceMeta={ctrl.yingceMeta}
+            onPushedToCanvas={(rid, roomState) => {
+              if (roomState) {
+                ctrl.applyRestoredRoom(roomState);
+              }
+              if (rid) {
+                ctrl.switchRoom(rid);
+                void ctrl.loadMetadataAndRooms(rid);
+              }
+              handleModeChange("collab");
+            }}
+          />
+        )}
+
+        {/* 模式：分集多人协作画布 */}
         {mode === "collab" && (
           <>
             <CanvasToolbar
-              roomsList={ctrl.roomsList}
-              activeRoomId={ctrl.activeRoomId}
-              onSwitchRoom={ctrl.switchRoom}
-              onCreateRoom={() => ctrl.setModal({ type: "create-room" })}
-              onJoinRoom={() => ctrl.setModal({ type: "join-room" })}
-              onOpenInvite={() => ctrl.setModal({ type: "invite" })}
+              onApplyTemplate={handleApplyTemplate}
+              templateBusy={templateBusy}
               onOpenSnapshots={() => ctrl.setModal({ type: "snapshots" })}
               onOpenYingce={() => ctrl.setModal({ type: "yingce", tab: "channels" })}
               pluginCount={pluginCount}
@@ -313,15 +346,6 @@ export default function CollabCanvas(_props: ToolPageProps) {
               </div>
             )}
           </>
-        )}
-
-        {/* 模式 3：AI 读接口文档一键部署 & 渠道测活 */}
-        {mode === "deploy" && (
-          <YingceDocDeployPanel
-            yingceMeta={ctrl.yingceMeta}
-            onReloadMeta={() => ctrl.loadMetadataAndRooms()}
-            onMergeDiscoveredModels={ctrl.mergeDiscoveredModels}
-          />
         )}
 
         <CanvasModals

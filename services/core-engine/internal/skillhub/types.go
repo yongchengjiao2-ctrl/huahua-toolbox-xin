@@ -337,6 +337,47 @@ type CanvasImportPayload struct {
 // OnImportToRoomFunc injects the generated nodes and edges directly into the live Yingce collab room.
 type OnImportToRoomFunc func(roomID, userID string, nodes []CanvasImportNode, edges []CanvasImportEdge) error
 
+// BundleCharacterAsset represents a character card packaged inside a dedicated Huahua asset/skill installer bundle.
+type BundleCharacterAsset struct {
+	Name           string `json:"name"`
+	MaterialTag    string `json:"materialTag,omitempty"`
+	RoleType       string `json:"roleType,omitempty"`
+	Hair           string `json:"hair,omitempty"`
+	Eyes           string `json:"eyes,omitempty"`
+	Outfit         string `json:"outfit,omitempty"`
+	WeaponOrProp   string `json:"weaponOrProp,omitempty"`
+	ArtStyle       string `json:"artStyle,omitempty"`
+	NegativeTokens string `json:"negativeTokens,omitempty"`
+}
+
+// InstalledBundle records a dedicated asset & skill installation package imported into the studio library.
+type InstalledBundle struct {
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	Version        string    `json:"version"`
+	SourceFilename string    `json:"sourceFilename"`
+	SizeBytes      int64     `json:"sizeBytes"`
+	InstalledBy    string    `json:"installedBy"`
+	SkillIDs       []string  `json:"skillIds"`
+	SkillCount     int       `json:"skillCount"`
+	CharacterCount int       `json:"characterCount"`
+	AssetFileCount int       `json:"assetFileCount"`
+	AssetDir       string    `json:"assetDir,omitempty"`
+	AssetFiles     []string  `json:"assetFiles,omitempty"`
+	InstalledAt    time.Time `json:"installedAt"`
+}
+
+// BundleInstallResult is returned by POST /api/v1/skills/install-bundle.
+type BundleInstallResult struct {
+	Bundle          InstalledBundle `json:"bundle"`
+	InstalledSkills []SkillItem     `json:"installedSkills"`
+	CharacterCount  int             `json:"characterCount"`
+	AssetFiles      []string        `json:"assetFiles"`
+}
+
+// OnInstallCharactersFunc imports character cards extracted from an uploaded asset/skill bundle into creation library.
+type OnInstallCharactersFunc func(userID string, characters []BundleCharacterAsset) (int, error)
+
 // ExportedSkillArtifact represents a generated downloadable package (.zip, .md, or .json).
 type ExportedSkillArtifact struct {
 	Format      string
@@ -375,6 +416,8 @@ type RouteOptions struct {
 	OptionalAuth func(r *http.Request) (userID, username, role string, loggedIn bool)
 	// OnImportToRoom writes imported nodes and edges into the live Yingce infinite canvas room.
 	OnImportToRoom OnImportToRoomFunc
+	// OnInstallCharacters syncs character assets extracted from a dedicated installer bundle into creation library.
+	OnInstallCharacters OnInstallCharactersFunc
 	// CanDownloadCloudCore optionally authorizes privileged download of paid_cloud_only skills.
 	// If nil, only admin actors are allowed to download paid_cloud_only skills; all others receive 403 CLOUD_CORE_PROTECTED.
 	CanDownloadCloudCore func(userID, role string, skill *SkillItem) bool

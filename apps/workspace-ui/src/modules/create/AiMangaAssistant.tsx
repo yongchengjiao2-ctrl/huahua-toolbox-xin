@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
+import { AssetHubNav } from "@/modules/skills/AssetHubNav";
 import { api, errMsg } from "@/core/api";
 import {
   hideEmbeddedOverlays,
@@ -325,31 +326,29 @@ export default function AiMangaAssistant({ tool }: ToolPageProps) {
 
   return (
     <Page className={s.cq}>
+      <AssetHubNav active="characters" />
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="原版双栏 WebView2 AI 漫剧宿主 + 23 文件 Chrome MV3 扩展（含豆包/即梦/可灵无水印下载器与本机 DPAPI 加密账号），支持批量角色一致性发图提示词一键精准注入"
+        description="角色资产卡管理与一致性生图提示词生成"
         badge={
           <Badge tone={extStatus?.available ? "success" : "warning"}>
             {extStatus?.available
-              ? `MV3 扩展 v${extStatus.version || "2.0.3"} · ${extStatus.fileCount} 文件就绪`
-              : "AI 漫剧创作工作台"}
+              ? `MV3 扩展 v${extStatus.version || "2.0.3"}`
+              : "角色视觉库"}
           </Badge>
         }
         actions={
           <>
-            <Button variant="primary" icon={<ExternalLink size={14} />} onClick={() => openNativeMangaHost("window")}>
-              独立大窗打开双栏漫剧宿主
-            </Button>
             {inShell && (
-              <Button icon={<Layers size={14} />} onClick={() => openNativeMangaHost("dock")}>
-                停靠嵌入双栏工作区
+              <Button variant="primary" icon={<Layers size={14} />} onClick={() => openNativeMangaHost("dock")}>
+                嵌入漫剧宿主
               </Button>
             )}
             <Button icon={<KeyRound size={14} />} onClick={openCredentialDialog}>
-              本机加密账号
+              平台账号
             </Button>
-            <Button icon={<Plus size={14} />} onClick={() => setModalOpen(true)}>
+            <Button variant="secondary" icon={<Plus size={14} />} onClick={() => setModalOpen(true)}>
               新建角色卡
             </Button>
           </>
@@ -357,27 +356,17 @@ export default function AiMangaAssistant({ tool }: ToolPageProps) {
       />
 
       <div className="hh-col hh-gap-4">
-        {/* 双栏 AI 漫剧宿主与 MV3 扩展状态卡片 */}
         <Card variant="accent" padding="default">
           <div className="hh-col hh-gap-3">
             <div className="hh-between hh-row-wrap hh-gap-3">
               <div className="hh-col hh-gap-1" style={{ flex: "1 1 360px", minWidth: 0 }}>
                 <div className="hh-row-wrap hh-gap-2">
                   <strong style={{ fontSize: "var(--fs-14)" }}>
-                    双栏 WebView2 漫剧宿主 · {extStatus?.name || "AI漫剧助手"}
+                    AI 漫剧生图联动 · {extStatus?.name || "角色库"}
                   </strong>
-                  {extStatus?.hasDoubaoDownloader && <Badge tone="success">豆包无水印原图下载器已内置</Badge>}
-                  {extStatus?.hasCanvasAutoPaste && <Badge tone="info">LiblibAI / 画布自动粘贴已内置</Badge>}
-                  <Badge tone="accent">DPAPI 本机加密凭据</Badge>
+                  {extStatus?.hasDoubaoDownloader && <Badge tone="success">豆包无水印下载</Badge>}
+                  {extStatus?.hasCanvasAutoPaste && <Badge tone="info">画布自动粘贴</Badge>}
                 </div>
-                <div className="hh-small hh-muted">
-                  左栏直连豆包 / 即梦 / 可灵 / DeepSeek / Kimi / 通义千问 / Gemini / ChatGPT / LiblibAI，右栏常驻原版 Chrome MV3 侧栏扩展，支持提示词精准注入且不覆盖已有草稿。
-                </div>
-                {extStatus?.rootDir && (
-                  <div className="hh-xs hh-subtle hh-mono hh-ellipsis" title={extStatus.rootDir}>
-                    扩展目录：{extStatus.rootDir}
-                  </div>
-                )}
               </div>
 
               <div className="hh-row-wrap hh-gap-2" style={{ alignItems: "center" }}>

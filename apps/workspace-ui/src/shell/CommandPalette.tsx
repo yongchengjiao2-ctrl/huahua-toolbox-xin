@@ -1,12 +1,9 @@
-﻿import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowRight,
   Copy,
   CreditCard,
-  ExternalLink,
-  Maximize2,
-  Minimize2,
   Moon,
   MessagesSquare,
   PanelLeft,
@@ -26,7 +23,6 @@ import { usePrefs } from "@/core/prefs";
 import { useUi } from "@/core/ui-store";
 import { resolveClientMachineId } from "@/core/conn";
 import { useSession } from "@/core/session";
-import { openDetachedTool } from "@/core/desktop";
 import { SPACES, type ResolvedTool } from "@/registry/tools";
 import { useWindows } from "@/core/window";
 import { Kbd, toast } from "@/ui";
@@ -96,13 +92,13 @@ function PaletteInner({ close }: { close: () => void }) {
         const I = t.Icon;
         return {
           id: "tool:" + t.id,
-          title: t.name,
+          title: t.short,
           desc: t.description,
-          meta: space?.id === "home" ? "" : space?.name,
+          meta: space?.name,
           icon: <I />,
           tool: t,
           keywords: [t.name, t.short, t.description, t.group, space?.name, t.id].filter(Boolean).join(" "),
-          run: ({ detached }) => (detached ? openDetachedTool(t.id, t.name) : navigate(t.id)),
+          run: () => (t.id === "home" ? useWindows.getState().minimizeAll() : navigate(t.id)),
         };
       }),
     [tools]
@@ -124,22 +120,22 @@ function PaletteInner({ close }: { close: () => void }) {
           toast.success("已复制本机机器码");
         },
       },
-      { id: "act:license", title: "设备授权（一机一码）", icon: <ShieldCheck />, keywords: "授权 激活 一机一码 license", run: () => ui.openLicense() },
-      { id: "act:conn", title: "登录 / 免费注册 / 切换连接", icon: <Cloud />, keywords: "登录 注册 微信 短信 云端 本机 连接 服务器 login", run: () => ui.openLogin() },
-      { id: "act:profile", title: "个人资料设置（头像 / 好友号 / 改密）", icon: <ShieldCheck />, keywords: "个人资料 头像 昵称 好友号 密码 profile settings", run: () => showSettings("profile") },
+      { id: "act:license", title: "设备授权", icon: <ShieldCheck />, keywords: "授权 激活 license", run: () => ui.openLicense() },
+      { id: "act:conn", title: "账号登录 / 切换连接", icon: <Cloud />, keywords: "登录 注册 微信 短信 云端 连接 login", run: () => ui.openLogin() },
+      { id: "act:profile", title: "个人资料设置", icon: <ShieldCheck />, keywords: "个人资料 头像 昵称 密码 profile settings", run: () => showSettings("profile") },
       {
         id: "act:theme-toggle",
         title: prefs.resolvedAppearance === "dark" ? "切换到浅色外观" : "切换到深色外观",
         icon: prefs.resolvedAppearance === "dark" ? <Sun /> : <Moon />,
-        keywords: "主题 浅色 深色 夜间 light dark theme",
+        keywords: "主题 浅色 深色 light dark theme",
         run: () => prefs.setAppearance(prefs.resolvedAppearance === "dark" ? "light" : "dark"),
       },
       { id: "act:system", title: "外观跟随系统", icon: <Monitor />, keywords: "主题 系统 system theme", run: () => prefs.setAppearance("system") },
-      { id: "act:desk", title: "返回首页桌面", icon: <PanelLeft />, meta: "Ctrl D", keywords: "桌面 首页 返回 desk home", run: () => useWindows.getState().minimizeAll() },
+      { id: "act:desk", title: "返回数据总览", icon: <PanelLeft />, meta: "Ctrl D", keywords: "桌面 首页 数据总览 home", run: () => useWindows.getState().minimizeAll() },
       { id: "act:sidebar", title: prefs.compactSidebar ? "展开侧栏" : "收起侧栏", icon: <PanelLeft />, meta: "Ctrl B", keywords: "侧栏 导航 sidebar", run: () => prefs.setCompactSidebar(!prefs.compactSidebar) },
       { id: "act:announce", title: "查看系统公告", icon: <Megaphone />, keywords: "公告 通知 announcement", run: () => ui.openSheet("announcement") },
       { id: "act:music", title: "打开洛雪音乐", icon: <Music />, keywords: "音乐 洛雪 bgm music", run: () => ui.openSheet("lx-music") },
-      { id: "act:settings", title: "打开外观与系统设置", icon: <Monitor />, keywords: "设置 主题 颜色 外观 settings", run: () => showSettings("general") },
+      { id: "act:settings", title: "打开个人设置", icon: <Monitor />, keywords: "设置 主题 外观 settings", run: () => showSettings("general") },
       { id: "act:update", title: "检查更新", icon: <RefreshCw />, keywords: "更新 版本 update", run: () => ui.openSheet("check-update") },
       ...SPACES.filter((s) => s.inSidebar && s.id !== "more").map((sp) => {
         const I = sp.icon;
@@ -154,30 +150,13 @@ function PaletteInner({ close }: { close: () => void }) {
       }),
     ];
     if (active && active.id !== "home") {
-      list.unshift(
-        {
-          id: "act:stage-size",
-          title: prefs.stageSize === "full" ? "切换到中等屏幕（展开板块子工具条）" : "放大到全屏沉浸模式",
-          icon: prefs.stageSize === "full" ? <Minimize2 /> : <Maximize2 />,
-          meta: "Alt F",
-          keywords: "全屏 中屏 放大 沉浸 尺寸 stage fullscreen medium",
-          run: () => prefs.toggleStageSize(),
-        },
-        {
-          id: "act:pin",
-          title: pinned.includes(active.id) ? `从我的常用移除「${active.short}」` : `把「${active.short}」加入我的常用`,
-          icon: <Star />,
-          keywords: "收藏 常用 置顶 pin",
-          run: () => togglePinnedSync(active.id),
-        },
-        {
-          id: "act:detach",
-          title: `在独立窗口打开「${active.short}」`,
-          icon: <ExternalLink />,
-          keywords: "独立窗口 弹出 detach",
-          run: () => openDetachedTool(active.id, active.name),
-        }
-      );
+      list.unshift({
+        id: "act:pin",
+        title: pinned.includes(active.id) ? `从常用移除「${active.short}」` : `加入常用「${active.short}」`,
+        icon: <Star />,
+        keywords: "收藏 常用 置顶 pin",
+        run: () => togglePinnedSync(active.id),
+      });
     }
     return list;
   }, [tools, activeId, pinned, prefs, ui, license]);
@@ -292,10 +271,6 @@ function PaletteInner({ close }: { close: () => void }) {
           </span>
           <span>
             <Kbd>Enter</Kbd> 打开
-          </span>
-          <span>
-            <Kbd>Ctrl</Kbd>
-            <Kbd>Enter</Kbd> 独立窗口打开
           </span>
         </div>
       </div>

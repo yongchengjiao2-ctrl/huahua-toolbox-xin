@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, AlertTriangle, CheckCircle2, Info, Sparkles } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, HelpCircle, Info, Sparkles } from "lucide-react";
 import { clsx } from "@/core/format";
 import { HuahuaCat } from "./brand";
+import { Tooltip } from "./overlay";
 import { useWindowCtx } from "@/core/window";
 
 /* ================================================================ Page */
@@ -34,13 +35,17 @@ export function PageHeader({ title, description, icon, badge, actions, className
     <div className={clsx("hh-page-header", className)}>
       <div className="hh-page-header__main">
         {icon && <div className="hh-page-header__icon">{icon}</div>}
-        <div style={{ minWidth: 0 }}>
-          <h1 className="hh-page-header__title">
-            {title}
-            {badge}
-          </h1>
-          {description && <div className="hh-page-header__desc">{description}</div>}
-        </div>
+        <h1 className="hh-page-header__title">
+          <span className="hh-ellipsis">{title}</span>
+          {badge}
+          {description && (
+            <Tooltip content={description} side="bottom">
+              <button type="button" className="hh-page-header__help" aria-label="功能说明">
+                <HelpCircle size={14} />
+              </button>
+            </Tooltip>
+          )}
+        </h1>
       </div>
       {actions && <div className="hh-page-header__actions">{actions}</div>}
     </div>

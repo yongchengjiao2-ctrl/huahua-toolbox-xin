@@ -39,6 +39,7 @@ import {
   useFilePicker,
 } from "@/ui";
 import { Remote831Bar } from "./Remote831Bar";
+import { Assistant831Nav } from "./Assistant831Nav";
 import {
   ASSET_CATEGORIES,
   useScriptStore,
@@ -292,18 +293,19 @@ export default function AssetUpload({ tool }: ToolPageProps) {
         }}
       />
 
+      <Assistant831Nav active="assets" />
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="直连 w2.831xz.com 展开主体与子造型，支持整文件夹选择、SHA-256 防重、追加保存严禁清空历史原图，并支持资产处理清单导出"
+        description="整文件夹智能匹配追加上传，保留历史原图并导出缺失清单"
         badge={
           <Badge tone="success" icon={<ShieldCheck />}>
-            已绑定 {uploadedCount} / {cards.length}（追加模式保留原图）
+            已绑定 {uploadedCount} / {cards.length}
           </Badge>
         }
         actions={
           <Button icon={<RefreshCw />} loading={loading} onClick={() => creationId && loadRemoteAssets(creationId, category)}>
-            扫描 831 远端资产
+            刷新远端资产
           </Button>
         }
       />
@@ -315,8 +317,8 @@ export default function AssetUpload({ tool }: ToolPageProps) {
           value={activeTab}
           onChange={setActiveTab}
           items={[
-            { value: "upload", label: "批量上传资产图（保留历史原图）", icon: <Upload size={14} />, count: cards.length || undefined },
-            { value: "process", label: "资产处理清单导出", icon: <ClipboardList size={14} /> },
+            { value: "upload", label: "资产上传", icon: <Upload size={14} />, count: cards.length || undefined },
+            { value: "process", label: "资产清单", icon: <ClipboardList size={14} /> },
           ]}
         />
 

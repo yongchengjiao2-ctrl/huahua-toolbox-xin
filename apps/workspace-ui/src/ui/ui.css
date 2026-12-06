@@ -211,12 +211,12 @@
   scroll-behavior: smooth;
 }
 .hh-page__inner {
-  padding: var(--sp-5) var(--sp-6) var(--sp-10);
+  padding: var(--sp-4) var(--sp-5) var(--sp-8);
   margin: 0 auto;
-  max-width: 1360px;
+  max-width: 1440px;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-5);
+  gap: var(--sp-4);
 }
 .hh-page--narrow .hh-page__inner { max-width: 880px; }
 .hh-page--medium .hh-page__inner { max-width: 1120px; }
@@ -233,15 +233,20 @@
   gap: 0;
 }
 
-.hh-page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; }
-.hh-page-header__main { display: flex; align-items: flex-start; gap: var(--sp-3); min-width: 0; }
+.hh-page-header { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; min-height: 36px; }
+.hh-page-header__main { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .hh-page-header__icon {
-  width: 40px; height: 40px; border-radius: var(--r-md); display: grid; place-items: center; flex-shrink: 0;
+  width: 32px; height: 32px; border-radius: var(--r-sm); display: grid; place-items: center; flex-shrink: 0;
   background: var(--accent-soft); color: var(--accent-text);
 }
-.hh-page-header__icon svg { width: 20px; height: 20px; }
-.hh-page-header__title { font-size: var(--fs-20); font-weight: 650; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
-.hh-page-header__desc { color: var(--text-2); margin-top: 3px; font-size: var(--fs-13); max-width: 760px; }
+.hh-page-header__icon svg { width: 17px; height: 17px; }
+.hh-page-header__title { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; }
+.hh-page-header__help {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  border: none; background: transparent; color: var(--text-3); cursor: help; flex-shrink: 0;
+  transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+.hh-page-header__help:hover { color: var(--accent-text); background: var(--surface-hover); }
 .hh-page-header__actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 
 /* ---------------------------------------------------------------- Card / Panel */

@@ -35,6 +35,7 @@ import {
   toast,
 } from "@/ui";
 import { Remote831Bar } from "./Remote831Bar";
+import { Assistant831Nav } from "./Assistant831Nav";
 import {
   formatMinutesSeconds,
   useScriptStore,
@@ -299,10 +300,11 @@ export default function BatchAnalysis({ tool }: ToolPageProps) {
 
   return (
     <Page className={s.cq}>
+      <Assistant831Nav active="analysis" />
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="三合一真实 831 批量分析中心：6 路并发时长统计与分组 / 片段管理一键分镜分析 / 剧本信息每批 ≤5 章批量提人设"
+        description="时长统计分组 / 一键分镜分析 / 批量提人设"
       />
 
       <Remote831Bar />
@@ -312,9 +314,9 @@ export default function BatchAnalysis({ tool }: ToolPageProps) {
           value={mainTab}
           onChange={setMainTab}
           items={[
-            { value: "duration", label: "真实时长统计与分组", icon: <Clock size={14} /> },
-            { value: "segment", label: "片段管理一键分镜分析", icon: <Layers size={14} /> },
-            { value: "material", label: "每批 5 章批量提人设", icon: <Sparkles size={14} /> },
+            { value: "duration", label: "时长统计与分组", icon: <Clock size={14} /> },
+            { value: "segment", label: "一键分镜分析", icon: <Layers size={14} /> },
+            { value: "material", label: "批量提人设", icon: <Sparkles size={14} /> },
           ]}
         />
 
@@ -322,8 +324,7 @@ export default function BatchAnalysis({ tool }: ToolPageProps) {
         {mainTab === "duration" && (
           <div className="hh-col hh-gap-4">
             <Panel
-              title="6 路并发拉取真实 831 分镜并统计总长"
-              subtitle="自动补拉 /api/ai/chapter/shotRecordList 恢复被截断的末秒，仅放行 831-general-7.2 模板"
+              title="分镜总长统计与分组"
               footer={
                 <div className={s.actionRow} style={{ width: "100%" }}>
                   <div className={s.chips}>

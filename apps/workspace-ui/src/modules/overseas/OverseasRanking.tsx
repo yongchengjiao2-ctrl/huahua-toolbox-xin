@@ -1,4 +1,4 @@
-﻿import "./overseas.css";
+import "./overseas.css";
 import { useCallback, useEffect, useState } from "react";
 import { BarChart3, Building2, Flame, Grid2X2, Music, RefreshCw, Upload } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
@@ -20,11 +20,11 @@ import { DramaImportDialog } from "./components/DramaImportDialog";
 import { OverseasLegacyBiView } from "./components/OverseasLegacyBiView";
 
 const INTEL_TABS: TabItem<IntelTabId>[] = [
-  { value: "dashboard", label: "数据大盘与风向", icon: <BarChart3 /> },
-  { value: "charts", label: "剧查查短剧榜单（日/周/月）", icon: <Flame /> },
-  { value: "music", label: "爆款短剧音乐（国内 + 海外）", icon: <Music /> },
-  { value: "ops", label: "承制方公司库 & 每日定时任务", icon: <Building2 /> },
-  { value: "legacy-bi", label: "四维交叉热力 BI", icon: <Grid2X2 /> },
+  { value: "dashboard", label: "数据大盘", icon: <BarChart3 /> },
+  { value: "charts", label: "短剧榜单", icon: <Flame /> },
+  { value: "music", label: "爆款音乐", icon: <Music /> },
+  { value: "ops", label: "承制方库", icon: <Building2 /> },
+  { value: "legacy-bi", label: "四维分析", icon: <Grid2X2 /> },
 ];
 
 function consumeStoredTab(): IntelTabId | null {
@@ -130,13 +130,8 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
     <Page width="full" className="hh-overseas-root">
       <PageHeader
         icon={<tool.Icon />}
-        title="剧查查 · 国内外短剧情报与爆款短剧音乐中心"
-        badge={
-          <Badge tone="accent" dot>
-            日 / 周 / 月实时追踪
-          </Badge>
-        }
-        description="一站式追踪国内热力/飙升/新剧/端原生/免费短剧与海外出海榜单、国内外爆款短剧卡点配乐、承制方公司库及每日强制定时采集"
+        title="榜单与爆款情报"
+        description="国内外短剧榜单、热曲音库、承制方与四维数据分析"
         actions={
           activeTab !== "legacy-bi" ? (
             <>

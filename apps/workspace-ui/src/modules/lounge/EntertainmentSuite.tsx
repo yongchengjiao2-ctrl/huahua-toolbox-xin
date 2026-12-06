@@ -56,15 +56,15 @@ import {
 import s from "./EntertainmentSuite.module.css";
 
 const TOP_TABS: TabItem<EntTab>[] = [
-  { value: "games", label: "316MB 真实游戏大厅", icon: <Gamepad2 size={14} />, count: 8 },
+  { value: "games", label: "游戏大厅", icon: <Gamepad2 size={14} />, count: 8 },
   { value: "music", label: "洛雪音乐", icon: <Music size={14} /> },
   { value: "film", label: "花花影视", icon: <Film size={14} /> },
-  { value: "piik", label: "Piik 局域网共享", icon: <Cast size={14} /> },
+  { value: "piik", label: "局域网共享", icon: <Cast size={14} /> },
 ];
 
 const GAME_TABS: Array<{ id: ArcadeGameId; label: string; icon: React.ReactNode }> = [
-  { id: "retro_ra2", label: "FC 517卡带 / Cocos / 红警", icon: <Joystick size={13} /> },
-  { id: "tank", label: "坦克大战 (bridge.js)", icon: <Shield size={13} /> },
+  { id: "retro_ra2", label: "FC / 红警", icon: <Joystick size={13} /> },
+  { id: "tank", label: "坦克大战", icon: <Shield size={13} /> },
   { id: "doudizhu", label: "三人斗地主", icon: <Spade size={13} /> },
   { id: "monopoly", label: "多人大富翁", icon: <Dices size={13} /> },
   { id: "match3", label: "消消乐", icon: <Gem size={13} /> },

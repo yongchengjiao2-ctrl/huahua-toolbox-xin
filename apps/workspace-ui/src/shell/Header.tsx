@@ -1,51 +1,40 @@
-﻿import { useMemo, useRef } from "react";
+import { useMemo, useRef, type CSSProperties } from "react";
 import {
   Bell,
   BookMarked,
   Bug,
   CheckCheck,
-  ExternalLink,
+  ChevronDown,
   Film,
   LayoutGrid,
   LogIn,
-  Maximize2,
   Megaphone,
   MessageCircle,
-  Minimize2,
   Music,
   RefreshCw,
   Settings,
-  Star,
+  Wrench,
 } from "lucide-react";
 import { authMediaUrl, useConn } from "@/core/conn";
-import { openDetachedTool } from "@/core/desktop";
 import { clsx, fmtRelative } from "@/core/format";
-import { usePrefs } from "@/core/prefs";
 import { navigate } from "@/core/router";
 import { useUi } from "@/core/ui-store";
 import { useWindows } from "@/core/window";
-import { SPACES } from "@/registry/tools";
+import { SPACES, type SpaceId } from "@/registry/tools";
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, Tooltip } from "@/ui";
 import { useChatUnread } from "@/features/chat";
 import { useNotices, useUpdaterStore } from "@/features/system";
 import { useTools } from "./useTools";
 import { showDesk, showSettings, useDesk } from "./deskStore";
-import { togglePinnedSync } from "./PinnedPicker";
 
-/* ------------------------------------------------------------------ Avatar button (直达个人设置) */
 function AccountButton() {
   const conn = useConn();
   const user = conn.user;
-  const name = user ? user.displayName || user.username : "个人设置";
+  const name = user ? user.displayName || user.username : "个人资料";
   const src = user?.avatarUrl ? authMediaUrl(user.avatarUrl) : undefined;
   return (
-    <Tooltip content={`${name} · 点击直达个人资料设置`} side="bottom">
-      <button
-        type="button"
-        className="hh-avatar-btn"
-        aria-label="个人资料设置"
-        onClick={() => showSettings("profile")}
-      >
+    <Tooltip content={name} side="bottom">
+      <button type="button" className="hh-avatar-btn" aria-label="个人资料" onClick={() => showSettings("profile")}>
         <span style={{ pointerEvents: "none", display: "contents" }}>
           <Avatar name={name} size={28} src={src} />
         </span>
@@ -54,7 +43,6 @@ function AccountButton() {
   );
 }
 
-/* ------------------------------------------------------------------ Notification center */
 function NotificationButton() {
   const { items, unreadCount, markAllRead } = useNotices();
   const ref = useRef<HTMLButtonElement>(null);
@@ -62,7 +50,7 @@ function NotificationButton() {
   const setOpen = useUi((s) => s.setNotifyOpen);
   return (
     <>
-      <IconButton ref={ref} label="通知中心" badge={unreadCount} active={open} onClick={() => setOpen(!open)}>
+      <IconButton ref={ref} label="通知" badge={unreadCount} active={open} onClick={() => setOpen(!open)}>
         <Bell />
       </IconButton>
       <Popover open={open} anchorEl={ref.current} onClose={() => setOpen(false)} align="end">
@@ -75,7 +63,7 @@ function NotificationButton() {
           </div>
           <div className="hh-notify__list">
             {items.length === 0 ? (
-              <EmptyState compact cat title="暂时没有新通知" description="系统公告、Bug 回执与 @ 提醒会汇总在这里" />
+              <EmptyState compact cat title="暂无新通知" />
             ) : (
               items.map((n) => (
                 <div
@@ -112,15 +100,12 @@ function NotificationButton() {
   );
 }
 
-/* ------------------------------------------------------------------ Header（清爽面包屑 + 星标常用 + 中屏/全屏切换 + 快捷操作） */
 export function Header() {
   const deskView = useDesk((s) => s.view);
+  const settingsTab = useDesk((s) => s.settingsTab);
   const focusedId = useWindows((s) => s.focusedId);
   const tools = useTools();
   const conn = useConn();
-  const pinned = usePrefs((s) => s.pinned);
-  const stageSize = usePrefs((s) => s.stageSize);
-  const setStageSize = usePrefs((s) => s.setStageSize);
   const chatOpen = useUi((s) => s.chatDrawerOpen);
   const setChatOpen = useUi((s) => s.setChatDrawerOpen);
   const openLogin = useUi((s) => s.openLogin);
@@ -132,129 +117,106 @@ export function Header() {
   const byId = useMemo(() => new Map(tools.map((t) => [t.id, t])), [tools]);
   const isLoggedIn = Boolean(conn.token && conn.user);
   const focusedTool = focusedId ? byId.get(focusedId) : undefined;
-  const activeSpace = SPACES.find((s) => s.id === (focusedTool ? focusedTool.space : deskView));
-  const SpaceIcon = activeSpace?.icon;
-  const ToolIcon = focusedTool?.Icon;
-  const isFocusedPinned = focusedTool ? pinned.includes(focusedTool.id) : false;
 
-  const handleOpenSpaceOverview = () => {
-    if (activeSpace) {
-      if (activeSpace.id === "eco") showSettings("general");
-      else showDesk(activeSpace.id);
-    } else {
-      showDesk("home");
-    }
-  };
+  // 当前板块判定：聚焦工具所属板块 > 桌面当前视图板块
+  const resolvedSpaceId: SpaceId | "settings" = useMemo(() => {
+    if (focusedTool) return focusedTool.space;
+    if (deskView === "settings") return "settings";
+    if (deskView === "home") return "data";
+    return deskView;
+  }, [focusedTool, deskView]);
+
+  const activeSpace = SPACES.find((s) => s.id === resolvedSpaceId);
+  const SpaceIcon = activeSpace?.icon;
+
+  // 当前板块顶部单行胶囊列表（2~4 字短词直切，批处理收入折叠菜单）
+  const spaceTools = useMemo(() => {
+    if (resolvedSpaceId === "settings") return [];
+    return tools.filter((t) => t.space === resolvedSpaceId);
+  }, [tools, resolvedSpaceId]);
+
+  const mainPills = useMemo(() => spaceTools.filter((t) => !t.batchGroup), [spaceTools]);
+  const batchPills = useMemo(() => spaceTools.filter((t) => t.batchGroup), [spaceTools]);
+  const activeBatchTool = focusedTool && focusedTool.batchGroup ? focusedTool : null;
+
+  const pillStyle = activeSpace
+    ? ({
+        ["--ht-c1" as any]: activeSpace.color,
+        ["--ht-c2" as any]: activeSpace.color2,
+      } as CSSProperties)
+    : undefined;
 
   return (
     <header className="hh-header">
       <div className="hh-header__left">
-        <div className="hh-crumbs">
-          {focusedTool && activeSpace ? (
-            <>
-              <Tooltip content={`查看「${activeSpace.name}」板块总览`} side="bottom">
-                <button
-                  type="button"
-                  className="hh-crumbs__btn"
-                  onClick={handleOpenSpaceOverview}
-                >
-                  {SpaceIcon && <SpaceIcon style={{ color: activeSpace.color }} />}
-                  <span>{activeSpace.name}</span>
-                </button>
-              </Tooltip>
-              <span className="hh-crumbs__sep">/</span>
-              <span className="hh-crumbs__tool">
-                {ToolIcon && <ToolIcon style={{ color: activeSpace.color }} />}
-                <span className="hh-crumbs__title" title={focusedTool.name}>
-                  {focusedTool.name}
-                </span>
-              </span>
-            </>
-          ) : focusedTool ? (
-            <span className="hh-crumbs__tool">
-              {ToolIcon && <ToolIcon />}
-              <span className="hh-crumbs__title" title={focusedTool.name}>
-                {focusedTool.name}
-              </span>
-            </span>
-          ) : deskView === "home" ? (
-            <span className="hh-crumbs__title">首页桌面</span>
-          ) : deskView === "settings" ? (
-            <span className="hh-crumbs__space">
-              <Settings />
-              <span className="hh-crumbs__title">设置</span>
-            </span>
-          ) : (
-            <span className="hh-crumbs__space">
-              {SpaceIcon && <SpaceIcon style={{ color: activeSpace?.color }} />}
-              <span className="hh-crumbs__title">{activeSpace?.name}</span>
-              <Badge tone="neutral">板块总览</Badge>
-            </span>
-          )}
-        </div>
+        {resolvedSpaceId === "settings" ? (
+          <div className="hh-crumbs__space">
+            <Settings size={15} />
+            <span className="hh-crumbs__title">{settingsTab === "admin" ? "站长后台" : settingsTab === "profile" ? "个人资料" : "系统设置"}</span>
+          </div>
+        ) : (
+          <>
+            {activeSpace && (
+              <div className="hh-header__space-badge" style={pillStyle}>
+                {SpaceIcon && <SpaceIcon size={14} />}
+                <span>{activeSpace.name}</span>
+              </div>
+            )}
 
-        {focusedTool && (
-          <Tooltip content={isFocusedPinned ? "已加入我的常用（点击移除）" : "加入我的常用"} side="bottom">
-            <button
-              type="button"
-              className={clsx("hh-crumb-star", isFocusedPinned && "hh-crumb-star--on")}
-              aria-label={isFocusedPinned ? "从我的常用移除" : "加入我的常用"}
-              aria-pressed={isFocusedPinned}
-              onClick={() => togglePinnedSync(focusedTool.id)}
-            >
-              <Star size={14} fill={isFocusedPinned ? "currentColor" : "none"} />
-            </button>
-          </Tooltip>
+            {mainPills.length > 0 && (
+              <nav className="hh-header-tabs" style={pillStyle} aria-label="子功能切换">
+                {mainPills.map((t) => {
+                  const isActive =
+                    t.id === "home"
+                      ? !focusedId && (deskView === "home" || deskView === "data")
+                      : focusedId === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={clsx("hh-header-pill", isActive && "hh-header-pill--active")}
+                      onClick={() => (t.id === "home" ? showDesk("home") : navigate(t.id))}
+                    >
+                      {t.short}
+                    </button>
+                  );
+                })}
+
+                {batchPills.length > 0 && (
+                  <Menu
+                    width={176}
+                    items={batchPills.map((bt) => {
+                      const BIcon = bt.Icon;
+                      return {
+                        label: bt.short,
+                        icon: <BIcon />,
+                        onSelect: () => navigate(bt.id),
+                      };
+                    })}
+                    trigger={
+                      <button
+                        type="button"
+                        className={clsx("hh-header-pill", activeBatchTool && "hh-header-pill--active")}
+                      >
+                        <Wrench size={12} />
+                        <span>{activeBatchTool ? activeBatchTool.short : "批处理"}</span>
+                        <ChevronDown size={12} />
+                      </button>
+                    }
+                  />
+                )}
+              </nav>
+            )}
+          </>
         )}
       </div>
 
       <div className="hh-header__right">
         <div id="hh-page-actions" className="hh-page-actions" />
 
-        {focusedTool && (
-          <div className="hh-header__tool-ctrls">
-            <div className="hh-stage-toggle" role="group" aria-label="屏幕显示尺寸">
-              <Tooltip content="中等屏幕（展开板块子工具快切条，数据完整保留 · Alt+F）" side="bottom">
-                <button
-                  type="button"
-                  className={clsx("hh-stage-toggle__btn", stageSize === "medium" && "hh-stage-toggle__btn--active")}
-                  aria-pressed={stageSize === "medium"}
-                  onClick={() => setStageSize("medium")}
-                >
-                  <Minimize2 size={13} />
-                  <span>中屏</span>
-                </button>
-              </Tooltip>
-              <Tooltip content="全屏放大（100% 沉浸铺满工作区，数据完整保留 · Alt+F）" side="bottom">
-                <button
-                  type="button"
-                  className={clsx("hh-stage-toggle__btn", stageSize === "full" && "hh-stage-toggle__btn--active")}
-                  aria-pressed={stageSize === "full"}
-                  onClick={() => setStageSize("full")}
-                >
-                  <Maximize2 size={13} />
-                  <span>全屏</span>
-                </button>
-              </Tooltip>
-            </div>
-
-            <Tooltip content={`在独立系统窗口打开「${focusedTool.name}」`} side="bottom">
-              <button
-                type="button"
-                className="hh-detach-btn"
-                onClick={() => openDetachedTool(focusedTool.id, focusedTool.name)}
-              >
-                <ExternalLink size={13} />
-                <span>新窗口</span>
-              </button>
-            </Tooltip>
-          </div>
-        )}
-
         <Menu
-          width={220}
+          width={200}
           items={[
-            { section: "快捷应用" },
             { label: "洛雪音乐", icon: <Music />, onSelect: () => openSheet("lx-music") },
             { label: "花花影视", icon: <Film />, onSelect: () => openSheet("film") },
             { separator: true },
@@ -262,16 +224,14 @@ export function Header() {
             {
               label: "检查更新",
               icon: <RefreshCw />,
-              hint: hasNewUpdate ? (
-                <Badge tone="accent">{latestUpdateVersion ? `v${latestUpdateVersion}` : "发现新版本"}</Badge>
-              ) : undefined,
+              hint: hasNewUpdate ? <Badge tone="accent">{latestUpdateVersion ? `v${latestUpdateVersion}` : "新版本"}</Badge> : undefined,
               onSelect: () => openSheet("check-update"),
             },
-            { label: "使用教程", icon: <BookMarked />, onSelect: () => navigate("usage-guide") },
-            { label: "反馈问题", icon: <Bug />, onSelect: () => navigate("bug-feedback") },
+            { label: "使用帮助", icon: <BookMarked />, onSelect: () => navigate("usage-guide") },
+            { label: "问题反馈", icon: <Bug />, onSelect: () => navigate("bug-feedback") },
           ]}
           trigger={
-            <IconButton label={hasNewUpdate ? "快捷应用（发现新版本）" : "快捷应用"} badge={hasNewUpdate}>
+            <IconButton label="更多应用" badge={hasNewUpdate}>
               <LayoutGrid />
             </IconButton>
           }
@@ -281,21 +241,16 @@ export function Header() {
           type="button"
           className={clsx("hh-chat-pill-btn", chatOpen && "hh-chat-pill-btn--active")}
           onClick={() => setChatOpen(!chatOpen)}
-          title="打开好友聊天 (Ctrl+J)"
+          title="聊天 (Ctrl+J)"
         >
           <MessageCircle size={15} />
           <span>聊天</span>
           {chat.unread > 0 && <span className="hh-chat-pill-btn__dot">{chat.unread > 99 ? "99+" : chat.unread}</span>}
         </button>
         {!isLoggedIn && (
-          <button
-            type="button"
-            className="hh-login-pill-btn"
-            onClick={() => openLogin()}
-            title="账号密码、免费注册、短信验证码或微信扫码登录"
-          >
+          <button type="button" className="hh-login-pill-btn" onClick={() => openLogin()}>
             <LogIn size={14} />
-            <span>登录 / 注册</span>
+            <span>登录</span>
           </button>
         )}
         <AccountButton />

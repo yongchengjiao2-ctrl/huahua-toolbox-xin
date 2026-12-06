@@ -278,11 +278,11 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
             </span>
           ) : undefined
         }
-        description="支持五大支付渠道直购会员套餐与永久积分包，或兑换卡密实时到账"
+        description="开通会员套餐或充值永久积分，实时到账"
         actions={
           <>
             <Button icon={<Globe />} onClick={() => openWebPortalEntry("/portal")}>
-              网页门户收银台
+              网页收银台
             </Button>
             <Button icon={<RefreshCw />} loading={refreshing} onClick={() => reload(true)}>
               刷新
@@ -299,28 +299,13 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
         <ErrorState error={error} onRetry={() => reload(false)} />
       ) : membership ? (
         <div className={s.container}>
-          {/* 双端统一收银台横幅 */}
-          <Alert
-            tone="accent"
-            icon={<Globe />}
-            title="双端统一支付实时同步"
-            actions={
-              <Button size="sm" variant="soft" icon={<ExternalLink />} onClick={() => openWebPortalEntry("/portal")}>
-                打开网页收银台
-              </Button>
-            }
-          >
-            支持桌面客户端与网页门户 <code>/portal</code> 统一下单，同一账号的充值订单、会员等级与双账本积分实时同步到账。
-          </Alert>
-
           {/* 第一步：选择支付渠道 */}
           <Panel
             title="选择支付渠道"
-            subtitle="选中下方渠道后，点击任意套餐即可唤起收银台扫码或跳转支付"
             icon={<CreditCard />}
             actions={
               <Button size="sm" variant="ghost" icon={<Settings />} onClick={() => navigate("admin-settings")}>
-                配置支付渠道密钥
+                配置收款密钥
               </Button>
             }
           >

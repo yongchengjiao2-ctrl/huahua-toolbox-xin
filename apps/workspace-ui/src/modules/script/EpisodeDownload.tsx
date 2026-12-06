@@ -59,6 +59,8 @@ import {
 } from "@/ui";
 import { Browser831NativePanel } from "./Browser831NativePanel";
 import { Remote831Bar } from "./Remote831Bar";
+import { Assistant831Nav } from "./Assistant831Nav";
+import { Cost831Studio } from "./Cost831Studio";
 import {
   DEFAULT_831_BASE_URL,
   DEFAULT_831_HOME_URL,
@@ -76,13 +78,13 @@ import {
 } from "./scriptStore";
 import s from "./script.module.css";
 
-type Mode831 = "download" | "browser" | "generation";
+type Mode831 = "download" | "browser" | "generation" | "cost";
 
 const ACTIVE_GEN_STATES = new Set(["scheduled", "running", "checking"]);
 const RATIOS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9"];
 
 function parseMode831(raw: string | undefined): Mode831 | null {
-  if (raw === "download" || raw === "browser" || raw === "generation") return raw;
+  if (raw === "download" || raw === "browser" || raw === "generation" || raw === "cost") return raw;
   if (raw === "batch") return "generation";
   return null;
 }
@@ -631,9 +633,10 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
 
   const modeTabs = useMemo<TabItem<Mode831>[]>(
     () => [
-      { value: "download", label: "一键选集下载", icon: <FolderDown size={14} />, count: dlJobs.length || undefined },
-      { value: "browser", label: "831 网页与原版插件", icon: <Puzzle size={14} /> },
-      { value: "generation", label: "定时自动生视频", icon: <Film size={14} />, count: genJobs.length || undefined },
+      { value: "download", label: "选集下载", icon: <FolderDown size={14} />, count: dlJobs.length || undefined },
+      { value: "browser", label: "831 网页与插件", icon: <Puzzle size={14} /> },
+      { value: "generation", label: "定时生视频", icon: <Film size={14} />, count: genJobs.length || undefined },
+      { value: "cost", label: "费用统计", icon: <Activity size={14} /> },
     ],
     [dlJobs.length, genJobs.length]
   );
@@ -652,11 +655,15 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
   return (
     <Page width="flush" className={s.cq}>
       <div className={s.episodeShell}>
+        <Assistant831Nav
+          active={viewMode === "generation" ? "generation" : viewMode === "cost" ? "cost" : "download"}
+          onSelectEpisodeSubTab={handleModeChange}
+        />
         <div className={s.episodeTabBar}>
           <Segmented items={modeTabs} value={viewMode} onChange={handleModeChange} />
           <div className="hh-row-wrap hh-gap-2">
             <Badge tone="success" dot>
-              直连 831 官网 · 花花零扣分
+              直连 831 · 零扣分
             </Badge>
             <Button size="sm" icon={<Wifi size={14} />} onClick={() => setProbeOpen(true)}>
               网络诊断
@@ -664,7 +671,10 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
           </div>
         </div>
 
-        {/* ============================================================ 标签 1：一键选集下载（默认 3 步傻瓜式） */}
+        {/* ============================================================ 标签 4：费用统计 */}
+        {viewMode === "cost" && <Cost831Studio />}
+
+        {/* ============================================================ 标签 1：一键选集下载 */}
         {viewMode === "download" && (
           <div className={s.episodeScroll}>
             <div className={s.episodeScrollInner}>
@@ -673,11 +683,8 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
                 <div>
                   <h2 className={s.wizardHeroTitle}>
                     <FolderDown size={20} />
-                    831 剧集一键选集下载
+                    831 剧集选集下载
                   </h2>
-                  <p className={s.wizardHeroDesc}>
-                    按 1 → 2 → 3 点三下，把你在 831 官网做好的视频批量保存到电脑文件夹，下完就能直接开剪。
-                  </p>
                 </div>
                 <div className={s.wizardFlowPills}>
                   <span className={`${s.wizardFlowPill} ${step1Done ? s.wizardFlowPillDone : s.wizardFlowPillActive}`}>

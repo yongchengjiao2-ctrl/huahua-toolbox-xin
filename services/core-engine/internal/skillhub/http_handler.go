@@ -49,6 +49,15 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 	mux.HandleFunc("/api/v1/skills/yingce-status", func(w http.ResponseWriter, r *http.Request) {
 		s.handleYingceStatus(w, r)
 	})
+	mux.HandleFunc("/api/v1/skills/install-bundle", func(w http.ResponseWriter, r *http.Request) {
+		s.handleInstallBundle(w, r, opts)
+	})
+	mux.HandleFunc("/api/v1/skills/bundles", func(w http.ResponseWriter, r *http.Request) {
+		s.handleListBundles(w, r)
+	})
+	mux.HandleFunc("/api/v1/skills/bundles/assets/", func(w http.ResponseWriter, r *http.Request) {
+		s.handleBundleAssetDownload(w, r)
+	})
 }
 
 // =============================================================================

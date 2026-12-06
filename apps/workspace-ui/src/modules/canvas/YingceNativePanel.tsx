@@ -33,7 +33,7 @@ import s from "./canvas.module.css";
 interface YingceNativePanelProps {
   /** 当外部弹窗（如房间管理/渠道配置等）打开时，临时隐藏原生覆盖层以防遮挡 */
   suppressed?: boolean;
-  onSwitchMode?: (mode: "collab" | "deploy") => void;
+  onSwitchMode?: (mode: "collab") => void;
 }
 
 export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNativePanelProps) {
@@ -331,15 +331,6 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
         </div>
 
         <div className={s.nativeBarActions}>
-          {inShell && poppedOut ? (
-            <Button size="sm" variant="primary" icon={<Layers size={13} />} onClick={handleReDock}>
-              停靠回工作台
-            </Button>
-          ) : (
-            <Button size="sm" variant="primary" icon={<Maximize2 size={13} />} onClick={handlePopoutWindow}>
-              独立大窗
-            </Button>
-          )}
           <Button size="sm" icon={<FolderOpen size={13} />} loading={picking} onClick={handlePickFolder}>
             选择目录
           </Button>
@@ -356,22 +347,15 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
             <div className={s.nativePlaceholderIcon}>
               <Monitor size={28} />
             </div>
-            <h3 className={s.nativePlaceholderTitle}>原版影策个人版画布需在桌面端嵌入运行</h3>
+            <h3 className={s.nativePlaceholderTitle}>原版影策个人版需在桌面端单窗内嵌入运行</h3>
             <p className={s.nativePlaceholderDesc}>
-              当前页面运行于普通浏览器中，无法直接拉起本机 <code>canvas-backend</code> 与原版影策 WebView2
-              宿主窗口。请启动 <strong>HuahuaToolbox.exe</strong> 桌面端以开箱体验完整原版影策无限画布；在浏览器中您也可以直接使用云端多人协作画布与
-              AI 接口文档热部署。
+              当前运行于浏览器环境，可直接使用分集协作画布与小说剧本创作。
             </p>
             <div className={s.nativePlaceholderBtns}>
               {onSwitchMode && (
-                <>
-                  <Button variant="primary" icon={<Layers size={14} />} onClick={() => onSwitchMode("collab")}>
-                    切换到云端多人协作画布
-                  </Button>
-                  <Button icon={<PlugZap size={14} />} onClick={() => onSwitchMode("deploy")}>
-                    AI 读接口文档一键部署
-                  </Button>
-                </>
+                <Button variant="primary" icon={<Layers size={14} />} onClick={() => onSwitchMode("collab")}>
+                  返回分集画布
+                </Button>
               )}
             </div>
           </Card>
@@ -380,16 +364,10 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
             <div className={s.nativePlaceholderIcon}>
               <ExternalLink size={26} />
             </div>
-            <h3 className={s.nativePlaceholderTitle}>原版影策个人版已在独立大窗中运行</h3>
-            <p className={s.nativePlaceholderDesc}>
-              您的影策画布后端进程保持常驻，不会因为切换窗体而丢失进度。您可以随时点击下方按钮将画布重新停靠回工作台区域。
-            </p>
+            <h3 className={s.nativePlaceholderTitle}>原版影策运行中</h3>
             <div className={s.nativePlaceholderBtns}>
               <Button variant="primary" icon={<Layers size={14} />} onClick={handleReDock}>
-                停靠回工作台画布
-              </Button>
-              <Button icon={<Maximize2 size={14} />} onClick={handlePopoutWindow}>
-                置顶独立大窗
+                停靠回本页画布
               </Button>
             </div>
           </Card>

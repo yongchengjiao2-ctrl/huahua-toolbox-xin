@@ -660,6 +660,144 @@ func (h *Hub) CreateRoomForUser(name, ownerUserID, ownerDisplayName string) Room
 	return cloneRoomState(&r.state)
 }
 
+type ProjectMemberSnapshot struct {
+	UserID      string
+	DisplayName string
+	Role        RoomRole
+}
+
+// EnsureEpisodeRoom ensures an episode-bound collaborative canvas room exists and has up-to-date
+// account-based member permissions synced from its parent DramaProject.
+func (h *Hub) EnsureEpisodeRoom(roomID, roomName, ownerID, ownerName string, members map[string]ProjectMemberSnapshot) (*RoomSnapshot, error) {
+	if err := ValidateRoomID(roomID); err != nil {
+		return nil, err
+	}
+	if ownerID == "" {
+		ownerID = "local-admin"
+	}
+	if ownerName == "" {
+		ownerName = ownerID
+	}
+
+	h.mu.Lock()
+	r, exists := h.rooms[roomID]
+	now := time.Now()
+	if !exists {
+		code := "HH-EP-" + strings.ToUpper(shortHex(3))
+		r = &Room{
+			clients:       make(map[string]*clientSession),
+			nodeRevisions: make(map[string]map[int64]CanvasNode),
+			state: RoomSnapshot{
+				ID:               roomID,
+				Name:             defaultCollabStr(roomName, "分集协作画布"),
+				OwnerID:          ownerID,
+				InviteCode:       code,
+				IsPublicLobby:    false,
+				MediaInfoVisible: true,
+				Lamport:          1,
+				Nodes:            make(map[string]*CanvasNode),
+				Edges:            make(map[string]*CanvasEdge),
+				Comments:         make(map[string]*CanvasComment),
+				Members:          make(map[string]*RoomMember),
+				Invites:          make(map[string]*RoomInvite),
+				YingceBound:      h.yingceState,
+				UpdatedAt:        now,
+			},
+		}
+		h.rooms[roomID] = r
+	}
+	h.mu.Unlock()
+
+	r.mu.Lock()
+	normalizeRoomMaps(&r.state)
+	if strings.TrimSpace(roomName) != "" {
+		r.state.Name = strings.TrimSpace(roomName)
+	}
+	r.state.OwnerID = ownerID
+	r.state.YingceBound = h.yingceState
+	r.state.Members = make(map[string]*RoomMember, len(members)+1)
+	r.state.Members[ownerID] = &RoomMember{
+		UserID:      ownerID,
+		DisplayName: ownerName,
+		Role:        RoleOwner,
+		JoinedAt:    now,
+	}
+	for uid, m := range members {
+		cleanUID := strings.TrimSpace(uid)
+		if cleanUID == "" || cleanUID == ownerID {
+			continue
+		}
+		role := m.Role
+		switch role {
+		case RoleOwner, RoleEditor, RoleCommenter, RoleViewer:
+		default:
+			role = RoleEditor
+		}
+		r.state.Members[cleanUID] = &RoomMember{
+			UserID:      cleanUID,
+			DisplayName: defaultCollabStr(m.DisplayName, cleanUID),
+			Role:        role,
+			JoinedAt:    now,
+		}
+	}
+	r.state.UpdatedAt = now
+	snapCopy := cloneRoomState(&r.state)
+	r.mu.Unlock()
+
+	if err := h.saveRoomSnapshot(&snapCopy); err == nil {
+		r.mu.Lock()
+		r.persisted = true
+		r.mu.Unlock()
+	}
+	return &snapCopy, nil
+}
+
+// SetRoomMembers syncs account-level project members onto an existing episode room if present.
+func (h *Hub) SetRoomMembers(roomID, ownerID, ownerName string, members map[string]ProjectMemberSnapshot) {
+	r, ok := h.findRoom(roomID)
+	if !ok {
+		return
+	}
+	now := time.Now()
+	r.mu.Lock()
+	normalizeRoomMaps(&r.state)
+	if ownerID != "" {
+		r.state.OwnerID = ownerID
+	}
+	r.state.Members = make(map[string]*RoomMember, len(members)+1)
+	effOwner := r.state.OwnerID
+	if effOwner != "" {
+		r.state.Members[effOwner] = &RoomMember{
+			UserID:      effOwner,
+			DisplayName: defaultCollabStr(ownerName, effOwner),
+			Role:        RoleOwner,
+			JoinedAt:    now,
+		}
+	}
+	for uid, m := range members {
+		cleanUID := strings.TrimSpace(uid)
+		if cleanUID == "" || cleanUID == effOwner {
+			continue
+		}
+		role := m.Role
+		switch role {
+		case RoleOwner, RoleEditor, RoleCommenter, RoleViewer:
+		default:
+			role = RoleEditor
+		}
+		r.state.Members[cleanUID] = &RoomMember{
+			UserID:      cleanUID,
+			DisplayName: defaultCollabStr(m.DisplayName, cleanUID),
+			Role:        role,
+			JoinedAt:    now,
+		}
+	}
+	r.state.UpdatedAt = now
+	snapCopy := cloneRoomState(&r.state)
+	r.mu.Unlock()
+	_ = h.saveRoomSnapshot(&snapCopy)
+}
+
 func (h *Hub) GetRoomDetail(roomID, userID string, isAdmin bool) (*RoomSnapshot, RoomRole, int, string, error) {
 	if err := ValidateRoomID(roomID); err != nil {
 		return nil, "", 0, "", err

@@ -19,6 +19,7 @@ import {
   useFilePicker,
 } from "@/ui";
 import { Remote831Bar } from "./Remote831Bar";
+import { Assistant831Nav } from "./Assistant831Nav";
 import {
   DEFAULT_SAMPLE_SCRIPT,
   useScriptStore,
@@ -148,23 +149,24 @@ export default function AddScript({ tool }: ToolPageProps) {
   return (
     <Page className={s.cq}>
       {fileInputNode}
+      <Assistant831Nav active="add" />
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="支持 .docx（自动跳过隐藏文字/修订删除防幽灵场次）与 .txt/.md/.rtf/.html（UTF-8/GB18030），按 831 精确字数 1500 字标点均衡拆章并真上传核验"
+        description="支持 .docx / .txt / .md 解析拆章并上传 831"
         actions={
           <>
             <Button variant="primary" icon={<FileUp />} onClick={pickFile}>
-              导入 .docx / .txt 剧本
+              导入剧本文件
             </Button>
             <Button
               variant="ghost"
               onClick={() => {
-                setAddDraft({ title: "风雪断魂刀·测试样稿", body: DEFAULT_SAMPLE_SCRIPT });
+                setAddDraft({ title: "风雪断魂刀·样稿", body: DEFAULT_SAMPLE_SCRIPT });
                 void parseWithBackend({ rawText: DEFAULT_SAMPLE_SCRIPT });
               }}
             >
-              填入场次样稿
+              填入样稿
             </Button>
           </>
         }
@@ -174,13 +176,13 @@ export default function AddScript({ tool }: ToolPageProps) {
 
       <div className="hh-col hh-gap-4">
         <Panel
-          title="剧本导入与 831 拆章配置"
-          subtitle={fileName ? `已加载文件：${fileName}` : "支持直接拖拽 .docx / .txt / .md / .rtf / .html 文件到下方"}
+          title="剧本导入与拆章配置"
+          subtitle={fileName ? `已加载：${fileName}` : undefined}
           footer={
             <div className={s.actionRow} style={{ width: "100%" }}>
               <div className={s.checkRow}>
                 <Checkbox
-                  label="保留原章不拆分（仅标注 >2000 字）"
+                  label="保留原章不拆分"
                   checked={preserveChapters}
                   onChange={(v) => {
                     setPreserveChapters(v);
@@ -188,20 +190,20 @@ export default function AddScript({ tool }: ToolPageProps) {
                   }}
                 />
                 <Checkbox
-                  label="继续添加模式（自动跳过网页已有最大场次）"
+                  label="继续添加模式"
                   checked={continueMode}
                   onChange={setContinueMode}
                 />
               </div>
               <div className={s.actionGroup}>
                 <Button icon={<Eye />} loading={busyMode === "parse"} onClick={() => parseWithBackend({ rawText: body })}>
-                  精确解析与 1500 字拆章预览
+                  解析与拆章预览
                 </Button>
                 <Button icon={<Save />} loading={busyMode === "local"} onClick={handleSaveLocalLibrary}>
                   存本地库
                 </Button>
                 <Button variant="primary" icon={<CloudUpload />} loading={busyMode === "upload"} onClick={handleUploadRemote}>
-                  {continueMode ? "继续真上传至 w2.831xz.com" : "真上传至空白作品并回读核验"}
+                  {continueMode ? "追加上传 831" : "上传空白作品"}
                 </Button>
               </div>
             </div>
@@ -222,12 +224,7 @@ export default function AddScript({ tool }: ToolPageProps) {
             }}
             style={dragOver ? { outline: "2px dashed var(--accent)", outlineOffset: 6, borderRadius: "var(--r-sm)" } : undefined}
           >
-            <Alert tone={continueMode ? "info" : "warning"}>
-              {continueMode
-                ? "继续添加模式：将自动扫描 831 网页已有最大场次，跳过之前已上传章节，仅追加后续新场次，每 10 章回读核验。"
-                : "全新作品上传模式：上传前将严格审计 831 作品必须仅有“第1章”，防止误把剧本叠加到已有作品上！"}
-            </Alert>
-            <Field label="剧本备注名（可选）">
+            <Field label="剧本名称（可选）">
               <Input value={title} onChange={(e) => setAddDraft({ title: e.target.value })} placeholder="例如：风雪断魂刀" />
             </Field>
             <Field label="剧本正文（必须含 场次：1-01 格式）" required>

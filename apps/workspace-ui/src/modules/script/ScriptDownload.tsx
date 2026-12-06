@@ -17,6 +17,7 @@ import {
   toast,
 } from "@/ui";
 import { Remote831Bar } from "./Remote831Bar";
+import { Assistant831Nav } from "./Assistant831Nav";
 import { useScriptStore, type RemoteChapter } from "./scriptStore";
 import s from "./script.module.css";
 
@@ -96,13 +97,14 @@ export default function ScriptDownload({ tool }: ToolPageProps) {
 
   return (
     <Page width="medium" className={s.cq}>
+      <Assistant831Nav active="download" />
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="5 路并发真抓 w2.831xz.com 全部章节（自然排序 + 单章 8s 超时/3 次重试 + 50 字容差完整性校验），默认一键导出标准排版 Word (.docx)"
+        description="按章范围并发抓取导出 Word / TXT / Markdown / JSON"
         actions={
           <Button icon={<RefreshCw />} loading={scanning} onClick={() => creationId && scanRemoteChapters(creationId)}>
-            重新扫描 831 章节
+            扫描章节
           </Button>
         }
       />
@@ -114,8 +116,8 @@ export default function ScriptDownload({ tool }: ToolPageProps) {
           title="选择导出章节范围"
           subtitle={
             chapters.length > 0
-              ? `已扫描 ${chapters.length} 章 · 合计约 ${totalWords} 字 · 自然排序 ${firstCode} ~ ${lastCode}`
-              : "连接 w2.831xz.com 后自动扫描当前作品章节列表"
+              ? `已扫描 ${chapters.length} 章 · 约 ${totalWords} 字 (${firstCode} ~ ${lastCode})`
+              : "选择作品后自动扫描章节"
           }
         >
           <div className="hh-col hh-gap-3">

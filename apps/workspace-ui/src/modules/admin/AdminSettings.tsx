@@ -124,12 +124,12 @@ export default function AdminSettings({ tool }: ToolPageProps) {
   const boundLicenses = (data?.licensesData.licenses || []).filter((l) => l.boundMachineId && !l.revoked).length;
 
   const tabItems: TabItem<AdminTab>[] = [
-    { value: "payment", label: "支付渠道与审计", icon: <CreditCard />, count: configuredProviders },
-    { value: "licenses", label: "一机一码与设备", icon: <KeyRound />, count: data?.licensesData.licenses.length },
-    { value: "users", label: "账号与权限", icon: <Users />, count: data?.users.length },
-    { value: "cloud", label: "云端双模与账号服", icon: <Globe /> },
-    { value: "yingce", label: "模型算力渠道", icon: <Plug /> },
-    { value: "notices", label: "公告与 Bug 回执", icon: <Megaphone /> },
+    { value: "payment", label: "支付收款", icon: <CreditCard />, count: configuredProviders },
+    { value: "licenses", label: "设备授权", icon: <KeyRound />, count: data?.licensesData.licenses.length },
+    { value: "users", label: "账号权限", icon: <Users />, count: data?.users.length },
+    { value: "cloud", label: "云端账号服", icon: <Globe /> },
+    { value: "yingce", label: "后台API池", icon: <Plug /> },
+    { value: "notices", label: "公告反馈", icon: <Megaphone /> },
   ];
 
   return (
@@ -137,7 +137,7 @@ export default function AdminSettings({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="统一管理支付渠道加密密钥、一机一码授权、团队账号权限、云端双模对接与全员公告"
+        description="支付渠道、授权设备、账号权限、后台API部署与公告管理"
         badge={
           data ? (
             <Badge tone={data.provData.mode === "server" ? "info" : "success"} dot>

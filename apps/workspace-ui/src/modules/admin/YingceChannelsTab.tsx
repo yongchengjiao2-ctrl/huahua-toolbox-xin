@@ -29,6 +29,7 @@ import type {
   YingceProbeResult,
   YingceProviderDescriptor,
 } from "./types";
+import { YingceDocDeployPanel } from "@/modules/canvas/YingceDocDeployPanel";
 import s from "./admin.module.css";
 
 interface PluginsMetaResponse {
@@ -68,7 +69,7 @@ export function YingceChannelsTab() {
   const [channels, setChannels] = useState<YingceChannelItem[]>([]);
   const [stats, setStats] = useState<{ rawEntriesScanned?: number; totalPlugins?: number; totalProviders?: number }>({});
 
-  const [subTab, setSubTab] = useState<"channels" | "plugins">("channels");
+  const [subTab, setSubTab] = useState<"channels" | "plugins" | "deploy">("channels");
   const [capFilter, setCapFilter] = useState("");
   const [pluginSearch, setPluginSearch] = useState("");
 
@@ -393,16 +394,29 @@ export function YingceChannelsTab() {
           value={subTab}
           onChange={setSubTab}
           items={[
-            { value: "channels", label: "加密算力渠道配置", icon: <Plug />, count: channels.length },
-            { value: "plugins", label: "已加载协议插件清单", icon: <Blocks />, count: stats.totalPlugins || plugins.length },
+            { value: "channels", label: "算力渠道", icon: <Plug />, count: channels.length },
+            { value: "deploy", label: "读文档部署", icon: <PlugZap /> },
+            { value: "plugins", label: "协议插件", icon: <Blocks />, count: stats.totalPlugins || plugins.length },
           ]}
         />
         <Button size="sm" icon={<RefreshCw />} onClick={loadData}>
-          刷新插件与渠道
+          刷新渠道与插件
         </Button>
       </div>
 
-      {subTab === "channels" ? (
+      {subTab === "deploy" ? (
+        <YingceDocDeployPanel
+          yingceMeta={{
+            plugins: plugins as any[],
+            providers: providers as any[],
+            models: [],
+            stats: (stats || null) as any,
+            channels: channels as any[],
+            discoveredModels: [],
+          }}
+          onReloadMeta={loadData}
+        />
+      ) : subTab === "channels" ? (
         <>
           <Panel
             title="新增加密模型算力渠道"

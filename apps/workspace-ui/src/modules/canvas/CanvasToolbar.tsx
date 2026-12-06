@@ -2,8 +2,6 @@ import {
   Download,
   Hand,
   History,
-  KeyRound,
-  Link2,
   MousePointer2,
   PanelRightClose,
   PanelRightOpen,
@@ -11,21 +9,20 @@ import {
   Plug,
   Plus,
   Redo2,
+  Sparkles,
   Undo2,
   Upload,
 } from "lucide-react";
 import { clsx } from "@/core/format";
-import { Button, IconButton, Segmented, Select, Switch, Tooltip, useFilePicker } from "@/ui";
-import type { CanvasTool, RoomSummary } from "./types";
+import { Button, IconButton, Segmented, Switch, Tooltip, useFilePicker } from "@/ui";
+import type { CanvasTool } from "./types";
 import s from "./canvas.module.css";
 
+export type EpisodeTemplateId = "novel_to_original" | "novel_to_script" | "episode_full_pipeline";
+
 interface CanvasToolbarProps {
-  roomsList: RoomSummary[];
-  activeRoomId: string;
-  onSwitchRoom: (roomId: string) => void;
-  onCreateRoom: () => void;
-  onJoinRoom: () => void;
-  onOpenInvite: () => void;
+  onApplyTemplate: (templateId: EpisodeTemplateId) => void;
+  templateBusy?: boolean;
   onOpenSnapshots: () => void;
   onOpenYingce: () => void;
   pluginCount: number;
@@ -45,12 +42,8 @@ interface CanvasToolbarProps {
 }
 
 export function CanvasToolbar({
-  roomsList,
-  activeRoomId,
-  onSwitchRoom,
-  onCreateRoom,
-  onJoinRoom,
-  onOpenInvite,
+  onApplyTemplate,
+  templateBusy,
   onOpenSnapshots,
   onOpenYingce,
   pluginCount,
@@ -75,34 +68,36 @@ export function CanvasToolbar({
     { accept: ".json,application/json" }
   );
 
-  const roomOptions =
-    roomsList.length > 0
-      ? roomsList.map((r) => ({
-          value: r.id,
-          label: `${r.name} (${Object.keys(r.nodes || {}).length} 节点)`,
-        }))
-      : [{ value: activeRoomId, label: "默认协作房间" }];
-
   return (
     <div className={s.toolbar}>
       {importInputNode}
       <div className={s.toolbarGroup}>
-        <Select
+        <Button
           size="sm"
-          className={s.roomSelect}
-          value={activeRoomId}
-          options={roomOptions}
-          aria-label="切换协作房间"
-          onChange={(e) => onSwitchRoom(e.target.value)}
-        />
-        <Button size="sm" icon={<Plus />} onClick={onCreateRoom} title="创建新的多人协作房间">
-          新建房间
+          variant="secondary"
+          icon={<Sparkles size={13} />}
+          disabled={!canEdit || templateBusy}
+          onClick={() => onApplyTemplate("novel_to_original")}
+        >
+          + 小说改原创
         </Button>
-        <Button size="sm" icon={<KeyRound />} onClick={onJoinRoom} title="输入邀请码加入他人协作画布">
-          邀请码加入
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={<Plus size={13} />}
+          disabled={!canEdit || templateBusy}
+          onClick={() => onApplyTemplate("novel_to_script")}
+        >
+          + 小说改剧本
         </Button>
-        <Button size="sm" variant="soft" icon={<Link2 />} onClick={onOpenInvite}>
-          邀请 / 权限
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={<Plus size={13} />}
+          disabled={!canEdit || templateBusy}
+          onClick={() => onApplyTemplate("episode_full_pipeline")}
+        >
+          + 标准分镜流
         </Button>
         <Button size="sm" icon={<History />} onClick={onOpenSnapshots}>
           历史快照

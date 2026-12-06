@@ -21,6 +21,7 @@ import {
   toast,
 } from "@/ui";
 import { Remote831Bar } from "./Remote831Bar";
+import { Assistant831Nav } from "./Assistant831Nav";
 import {
   useScriptStore,
   type RemoteChapter,
@@ -200,17 +201,18 @@ export default function ScriptViewer({ tool }: ToolPageProps) {
 
   return (
     <Page className={s.cq}>
+      <Assistant831Nav active="download" />
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="实时切换浏览 w2.831xz.com 在线章节与分镜提示词，一键弹出原版悬浮提词窗（飞书内嵌 + 移出半透明 + 置顶锁定 + F4 极简无边框）"
+        description="在线章节浏览与分镜提示词阅读"
         actions={
           <div className={s.actionGroup}>
             <Button variant="primary" icon={<ExternalLink size={14} />} onClick={handleOpenFloatingScriptViewer}>
-              弹出原版悬浮提词窗（飞书 + 移出半透明 + 置顶 + F4）
+              悬浮提词窗
             </Button>
             <Button icon={<RefreshCw />} loading={chaptersLoading} onClick={() => creationId && loadRemoteChapters(creationId)}>
-              刷新在线章节
+              刷新章节
             </Button>
           </div>
         }

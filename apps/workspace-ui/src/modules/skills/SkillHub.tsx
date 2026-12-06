@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   BookOpen,
+  CheckCircle2,
   Download,
   Eye,
+  FileArchive,
   FileUp,
   Layers,
   ListChecks,
@@ -16,7 +18,7 @@ import {
 import type { ToolPageProps } from "@/registry/tools";
 import { api, downloadFile, errMsg, qs } from "@/core/api";
 import { useAsync, useDebounced } from "@/core/hooks";
-import { navigate } from "@/core/router";
+import { navigate, useRoute } from "@/core/router";
 import {
   Badge,
   Button,
@@ -26,14 +28,19 @@ import {
   LoadingBlock,
   Page,
   PageHeader,
+  Panel,
   SearchInput,
   Segmented,
   Select,
+  Table,
   Tag,
   confirm,
   toast,
   useFilePicker,
+  type Column,
 } from "@/ui";
+import { useCollabProjectStore } from "@/modules/canvas/projectStore";
+import { AssetHubNav } from "./AssetHubNav";
 import { SkillDetailSheet } from "./SkillDetailSheet";
 import { SkillEditorDialog } from "./SkillEditorDialog";
 import type {
@@ -44,6 +51,37 @@ import type {
   YingceSyncStatus,
 } from "./types";
 import s from "./SkillHub.module.css";
+
+interface InstalledBundleView {
+  id: string;
+  name: string;
+  version?: string;
+  sourceFilename?: string;
+  sizeBytes?: number;
+  installedBy?: string;
+  skillCount: number;
+  characterCount: number;
+  assetFileCount: number;
+  assetFiles?: string[];
+  installedAt?: string;
+}
+
+interface BundleInstallResp {
+  ok?: boolean;
+  result?: {
+    bundle: InstalledBundleView;
+    installedSkills?: SkillItem[];
+    characterCount?: number;
+    assetFiles?: string[];
+  };
+}
+
+function fmtSize(bytes?: number) {
+  const b = Number(bytes || 0);
+  if (b >= 1024 * 1024) return `${(b / 1024 / 1024).toFixed(1)} MB`;
+  if (b >= 1024) return `${(b / 1024).toFixed(1)} KB`;
+  return `${b} B`;
+}
 
 const KIND_SEGMENTS = [
   { value: "", label: "全部" },
@@ -60,6 +98,23 @@ const SORT_OPTIONS = [
 ];
 
 export default function SkillHub({ tool }: ToolPageProps) {
+  const routeView = useRoute((st) => st.sub.view);
+  const [hubView, setHubView] = useState<"skills" | "bundles">(() =>
+    routeView === "bundles" ? "bundles" : "skills"
+  );
+  useEffect(() => {
+    if (routeView === "bundles" || routeView === "skills") setHubView(routeView);
+  }, [routeView]);
+
+  const {
+    projects,
+    selectedProjectId,
+    selectedEpisodeNo,
+    loadProjects,
+    selectProjectEpisode,
+    openEpisode,
+  } = useCollabProjectStore();
+
   const [filterKind, setFilterKind] = useState("");
   const [filterCategory, setFilterCategory] = useState("");
   const [filterTag, setFilterTag] = useState("");
@@ -73,8 +128,27 @@ export default function SkillHub({ tool }: ToolPageProps) {
   const [editingSkill, setEditingSkill] = useState<SkillItem | null>(null);
   const [detailSkill, setDetailSkill] = useState<SkillItem | null>(null);
   const [uploadingPkg, setUploadingPkg] = useState(false);
+  const [installingBundle, setInstallingBundle] = useState(false);
+  const [bundles, setBundles] = useState<InstalledBundleView[]>([]);
+  const [lastInstall, setLastInstall] = useState<BundleInstallResp["result"] | null>(null);
   const [importingId, setImportingId] = useState("");
   const [likingId, setLikingId] = useState("");
+
+  const loadBundles = useCallback(async () => {
+    try {
+      const res = await api<{ bundles?: InstalledBundleView[] }>("/api/v1/skills/bundles", {
+        skipAuthPrompt: true,
+      });
+      setBundles(Array.isArray(res?.bundles) ? res.bundles : []);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadProjects();
+    void loadBundles();
+  }, [loadProjects, loadBundles]);
 
   const { data, error, loading, reload } = useAsync(async () => {
     const queryStr = qs({
@@ -109,14 +183,12 @@ export default function SkillHub({ tool }: ToolPageProps) {
   const rooms = data?.rooms || [];
   const yingceStatus = data?.yingce;
 
-  // 如果已有房间列表且当前选中房间不在列表中，自动切换到第一个房间
   useEffect(() => {
     if (rooms.length > 0 && !rooms.some((r) => r.id === selectedRoomId)) {
       setSelectedRoomId(rooms[0].id);
     }
   }, [rooms, selectedRoomId]);
 
-  // 同步更新抽屉内正在查看的 skill 最新计数
   useEffect(() => {
     if (!detailSkill) return;
     const fresh = items.find((x) => x.id === detailSkill.id);
@@ -146,13 +218,50 @@ export default function SkillHub({ tool }: ToolPageProps) {
     [reload]
   );
 
+  const handleInstallBundle = useCallback(
+    async (files: File[]) => {
+      const f = files[0];
+      if (!f) return;
+      setInstallingBundle(true);
+      try {
+        const fd = new FormData();
+        fd.append("file", f);
+        const res = await api<BundleInstallResp>("/api/v1/skills/install-bundle", {
+          method: "POST",
+          body: fd,
+        });
+        if (res?.result) {
+          setLastInstall(res.result);
+          toast.success(
+            `安装成功：${res.result.bundle.skillCount} 个 Skill · ${res.result.characterCount || 0} 个角色 · ${res.result.bundle.assetFileCount || 0} 项资产`
+          );
+        }
+        await Promise.all([loadBundles(), reload({ silent: true })]);
+      } catch (e) {
+        toast.error("安装包导入失败：" + errMsg(e));
+      } finally {
+        setInstallingBundle(false);
+      }
+    },
+    [loadBundles, reload]
+  );
+
   const [pickPackage, packageInput] = useFilePicker(handleUploadPackage, { accept: ".zip,.md,.markdown,.json" });
+  const [pickBundle, bundleInput] = useFilePicker(handleInstallBundle, { accept: ".zip,.hhpkg,.json,.md" });
 
   const handleImportCanvas = useCallback(
     async (item: SkillItem) => {
-      const targetRoomId = selectedRoomId || "room-main-studio";
       setImportingId(item.id);
       try {
+        let targetRoomId = selectedRoomId || "room-main-studio";
+        if (selectedProjectId) {
+          try {
+            const opened = await openEpisode(selectedProjectId, selectedEpisodeNo || 1);
+            if (opened?.roomId) targetRoomId = opened.roomId;
+          } catch {
+            targetRoomId = `ep_${selectedProjectId}_${selectedEpisodeNo || 1}`;
+          }
+        }
         const res = await api<{ import?: CanvasImportResult }>("/api/v1/skills/import-canvas", {
           method: "POST",
           body: {
@@ -166,8 +275,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
         const imp = res?.import || {};
         const nCnt = Array.isArray(imp.nodes) ? imp.nodes.length : 0;
         const eCnt = Array.isArray(imp.edges) ? imp.edges.length : 0;
-        const syncNote = imp.syncedToYingce ? "，并已落盘同步至影策本地 skill-packages" : "";
-        toast.success(`已导入「${item.name}」（${nCnt} 节点 / ${eCnt} 连线${syncNote}），正在直达影策无限画布…`);
+        toast.success(`已导入「${item.name}」（${nCnt} 节点 / ${eCnt} 连线），正在进入分集画布…`);
         setDetailSkill(null);
         reload({ silent: true });
         navigate("yingce-collab-canvas", {
@@ -188,7 +296,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
         setImportingId("");
       }
     },
-    [selectedRoomId, targetCanvasMode, reload]
+    [selectedProjectId, selectedEpisodeNo, openEpisode, selectedRoomId, targetCanvasMode, reload]
   );
 
   const handleDownload = useCallback(
@@ -258,107 +366,195 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
   const hasFilters = Boolean(filterKind || filterCategory || filterTag || query.trim());
 
+  const currentProject = projects.find((p) => p.id === selectedProjectId) || null;
+  const epCount = Math.min(Math.max(currentProject?.totalEpisodes || 6, selectedEpisodeNo, 1), 60);
+  const bundleCols: Column<InstalledBundleView>[] = [
+    { key: "name", title: "安装包名称", render: (b) => <strong>{b.name}</strong> },
+    { key: "version", title: "版本", width: 90, render: (b) => <Badge tone="neutral">{b.version || "1.0.0"}</Badge> },
+    { key: "skills", title: "Skill 数", numeric: true, render: (b) => `${b.skillCount}` },
+    { key: "chars", title: "角色数", numeric: true, render: (b) => `${b.characterCount}` },
+    { key: "assets", title: "媒体文件", numeric: true, render: (b) => `${b.assetFileCount}` },
+    { key: "size", title: "体积", numeric: true, render: (b) => fmtSize(b.sizeBytes) },
+    { key: "file", title: "源文件", render: (b) => <span className="hh-xs hh-subtle">{b.sourceFilename || "—"}</span> },
+  ];
+
   return (
     <Page>
       {packageInput}
+      {bundleInput}
+      <AssetHubNav active={hubView} onSelectLocalView={setHubView} />
 
       <PageHeader
         icon={<tool.Icon />}
-        title={tool.name}
-        description="自由上传团队 Skill 技能包与制作流程规范（SOP），支持打包下载并一键导入无限画布"
-        badge={<Badge tone="accent">共 {items.length} 项</Badge>}
+        title={hubView === "bundles" ? "资产与 Skill 安装包导入" : "Skill 汇总"}
+        description="团队 Skill 工作流模板、角色资产卡与专用安装包管理"
+        badge={<Badge tone="accent">{hubView === "bundles" ? `${bundles.length} 个已装包` : `${items.length} 项 Skill`}</Badge>}
         actions={
-          <>
-            <Button icon={<FileUp />} loading={uploadingPkg} onClick={pickPackage}>
-              上传 .zip/.md/.json
+          hubView === "bundles" ? (
+            <Button variant="primary" icon={<FileArchive size={14} />} loading={installingBundle} onClick={pickBundle}>
+              选择专用安装包 (.zip/.hhpkg)
             </Button>
-            <Button
-              variant="primary"
-              icon={<Plus />}
-              onClick={() => {
-                setEditingSkill(null);
-                setEditorOpen(true);
-              }}
-            >
-              发布 Skill / SOP
-            </Button>
-          </>
+          ) : (
+            <>
+              <Button icon={<FileUp />} loading={uploadingPkg} onClick={pickPackage}>
+                上传单包
+              </Button>
+              <Button
+                variant="primary"
+                icon={<Plus />}
+                onClick={() => {
+                  setEditingSkill(null);
+                  setEditorOpen(true);
+                }}
+              >
+                发布 Skill
+              </Button>
+            </>
+          )
         }
       />
 
-      <Card>
-        <div className={s.filterBar}>
-          <div className={s.filterRow}>
-            <Segmented items={KIND_SEGMENTS} value={filterKind} onChange={setFilterKind} />
-            <Select
-              size="sm"
-              value={filterCategory}
-              options={catOptions}
-              onChange={(e) => setFilterCategory(e.target.value)}
-              aria-label="按分类筛选"
-            />
-            <Select
-              size="sm"
-              value={sortBy}
-              options={SORT_OPTIONS}
-              onChange={(e) => setSortBy(e.target.value)}
-              aria-label="排序方式"
-            />
-            <SearchInput
-              size="sm"
-              value={query}
-              onChange={setQuery}
-              placeholder="搜索名称、用途、提示词或标签…"
-              style={{ flex: 1, minWidth: 180 }}
-            />
-            <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={() => reload()} disabled={loading}>
-              刷新
-            </Button>
-          </div>
-
-          <div className={s.roomBar}>
-            <div className="hh-row-wrap hh-gap-2">
-              <span className="hh-small hh-muted hh-row hh-gap-1">
-                <Waypoints size={14} />
-                导入并直达：
+      {hubView === "bundles" ? (
+        <div className="hh-col hh-gap-4">
+          <Panel
+            title="导入专用资产与 Skill 安装包"
+            icon={<FileArchive size={15} />}
+            actions={
+              <Button size="sm" variant="primary" icon={<FileArchive size={13} />} loading={installingBundle} onClick={pickBundle}>
+                上传安装包
+              </Button>
+            }
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+              <span className="hh-small hh-muted">
+                支持最大 512 MB 的 .zip / .hhpkg / .json / .md 专用包，自动解包入库 Skill 节点、角色视觉卡与媒体素材。
               </span>
-              <Select
-                size="sm"
-                value={targetCanvasMode}
-                options={[
-                  { value: "collab", label: "云端多人协作画布 (自动聚焦节点)" },
-                  { value: "native", label: "原版影策画布 (同步 skill-packages)" },
-                ]}
-                onChange={(e) => setTargetCanvasMode(e.target.value === "native" ? "native" : "collab")}
-                style={{ minWidth: 220 }}
-                aria-label="选择导入后直达的画布模式"
-              />
-              <Select
-                size="sm"
-                value={selectedRoomId}
-                options={roomOptions}
-                onChange={(e) => setSelectedRoomId(e.target.value || "room-main-studio")}
-                style={{ minWidth: 210 }}
-                aria-label="选择目标无限画布房间"
-              />
-              {yingceStatus?.detected && (
-                <Badge tone="success" title={yingceStatus.primaryDir}>
-                  影策 skill-packages 已连通 ({yingceStatus.existingPkgCount} 包)
+              {lastInstall && (
+                <Badge tone="success" icon={<CheckCircle2 size={12} />}>
+                  最近导入：{lastInstall.bundle.name}（+{lastInstall.bundle.skillCount} Skill / +{lastInstall.characterCount || 0} 角色 / +{lastInstall.bundle.assetFileCount} 资产）
                 </Badge>
               )}
             </div>
+          </Panel>
 
-            {filterTag && (
-              <div className="hh-row hh-gap-2">
-                <span className="hh-xs hh-subtle">标签筛选：</span>
-                <Tag active onRemove={() => setFilterTag("")}>
-                  #{filterTag}
-                </Tag>
-              </div>
-            )}
-          </div>
+          <Panel
+            title={`已安装资产包 (${bundles.length})`}
+            flush
+            actions={
+              <Button size="sm" variant="secondary" icon={<RefreshCw size={13} />} onClick={loadBundles}>
+                刷新
+              </Button>
+            }
+          >
+            <Table
+              flush
+              compact
+              data={bundles}
+              rowKey={(b) => b.id}
+              empty="暂未导入专用资产包，点击右上角上传安装包"
+              columns={bundleCols}
+            />
+          </Panel>
         </div>
-      </Card>
+      ) : (
+        <>
+          <Card>
+            <div className={s.filterBar}>
+              <div className={s.filterRow}>
+                <Segmented items={KIND_SEGMENTS} value={filterKind} onChange={setFilterKind} />
+                <Select
+                  size="sm"
+                  value={filterCategory}
+                  options={catOptions}
+                  onChange={(e) => setFilterCategory(e.target.value)}
+                  aria-label="按分类筛选"
+                />
+                <Select
+                  size="sm"
+                  value={sortBy}
+                  options={SORT_OPTIONS}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  aria-label="排序方式"
+                />
+                <SearchInput
+                  size="sm"
+                  value={query}
+                  onChange={setQuery}
+                  placeholder="搜索名称、用途或标签…"
+                  style={{ flex: 1, minWidth: 180 }}
+                />
+                <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={() => reload()} disabled={loading}>
+                  刷新
+                </Button>
+              </div>
+
+              <div className={s.roomBar}>
+                <div className="hh-row-wrap hh-gap-2">
+                  <span className="hh-small hh-muted hh-row hh-gap-1">
+                    <Waypoints size={14} />
+                    导入目标：
+                  </span>
+                  {projects.length > 0 ? (
+                    <>
+                      <Select
+                        size="sm"
+                        value={selectedProjectId}
+                        options={projects.map((p) => ({ value: p.id, label: `《${p.title}》` }))}
+                        onChange={(e) => selectProjectEpisode(e.target.value, 1)}
+                        style={{ minWidth: 155 }}
+                        aria-label="选择漫剧项目"
+                      />
+                      <Select
+                        size="sm"
+                        value={String(selectedEpisodeNo || 1)}
+                        options={Array.from({ length: epCount }, (_, i) => ({
+                          value: String(i + 1),
+                          label: `第${String(i + 1).padStart(2, "0")}集画布`,
+                        }))}
+                        onChange={(e) => selectProjectEpisode(selectedProjectId, Number(e.target.value || 1))}
+                        style={{ minWidth: 120 }}
+                        aria-label="选择目标集数"
+                      />
+                    </>
+                  ) : (
+                    <Select
+                      size="sm"
+                      value={selectedRoomId}
+                      options={roomOptions}
+                      onChange={(e) => setSelectedRoomId(e.target.value || "room-main-studio")}
+                      style={{ minWidth: 200 }}
+                      aria-label="选择目标画布房间"
+                    />
+                  )}
+                  <Select
+                    size="sm"
+                    value={targetCanvasMode}
+                    options={[
+                      { value: "collab", label: "分集协作画布" },
+                      { value: "native", label: "原版影策画布" },
+                    ]}
+                    onChange={(e) => setTargetCanvasMode(e.target.value === "native" ? "native" : "collab")}
+                    style={{ minWidth: 140 }}
+                    aria-label="选择画布视图"
+                  />
+                  {yingceStatus?.detected && (
+                    <Badge tone="success" title={yingceStatus.primaryDir}>
+                      本地库已同步 ({yingceStatus.existingPkgCount})
+                    </Badge>
+                  )}
+                </div>
+
+                {filterTag && (
+                  <div className="hh-row hh-gap-2">
+                    <span className="hh-xs hh-subtle">标签筛选：</span>
+                    <Tag active onRemove={() => setFilterTag("")}>
+                      #{filterTag}
+                    </Tag>
+                  </div>
+                )}
+              </div>
+            </div>
+          </Card>
 
       {loading && !data ? (
         <Card>
@@ -516,6 +712,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       <SkillEditorDialog

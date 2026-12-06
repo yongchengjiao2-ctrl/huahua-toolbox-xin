@@ -29,7 +29,7 @@ function useGroupedTools(query: string) {
       const arr = bySpace.get(t.space);
       if (arr) arr.push(t);
     }
-    return SPACES.filter((sp) => sp.id !== "home")
+    return SPACES.filter((sp) => sp.inSidebar)
       .map((sp) => {
         const list = (bySpace.get(sp.id) || []).filter((t) => {
           if (!q) return true;
@@ -41,7 +41,7 @@ function useGroupedTools(query: string) {
   }, [tools, query]);
 }
 
-/* ------------------------------------------------------------------ 首页「+ 添加常用」大弹窗 */
+/* ------------------------------------------------------------------ 常用工具选择弹窗 */
 export function PinnedPickerDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const pinned = usePrefs((s) => s.pinned);
   const resetDefaultPinned = usePrefs((s) => s.resetDefaultPinned);
@@ -56,8 +56,8 @@ export function PinnedPickerDialog({ open, onClose }: { open: boolean; onClose: 
         setQ("");
         onClose();
       }}
-      title="管理我的常用工具"
-      description="按四大创作板块自由勾选或取消，同步显示在首页与左侧栏「我的常用」"
+      title="管理常用工具"
+      description="按业务板块自由勾选或取消"
       icon={<Star />}
       size="lg"
       footerBetween

@@ -74,6 +74,7 @@ import {
   toast,
 } from "@/ui";
 import { copyWithToast, safeName, useSessionState } from "./shared";
+import { AssetHubNav } from "@/modules/skills/AssetHubNav";
 import { WaveformPlayer, type WaveformTrack } from "./WaveformPlayer";
 import al from "./AudioLibrary.module.css";
 
@@ -1200,9 +1201,8 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
   return (
     <Page width="flush">
       <div className={al.audioWorkspace}>
-        {/* ====================================================================
-            1. 顶部固定区（flex: 0 0 auto）：精简标题 + 剪映直连条 + 搜索上传 + 4 大 Tab
-           ==================================================================== */}
+        <AssetHubNav active="audio" />
+        {/* 顶部固定区 */}
         <div className={al.topFixed}>
           <div className={al.compactHeader}>
             <div className={al.headerTitleGroup}>
@@ -1214,7 +1214,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                   <h1 className={al.headerTitle}>{tool.name}</h1>
                 </div>
                 <div className={al.headerSub}>
-                  云端全员共享曲库 + 海内/海外爆款短剧热曲汇总 + 无损直连剪映草稿音轨 + HTTP 206 极速试听
+                  云端曲库 / 短剧热曲 / 剪映直连配乐
                 </div>
               </div>
             </div>
