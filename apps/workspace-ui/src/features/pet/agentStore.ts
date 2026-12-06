@@ -251,7 +251,7 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
       activeAbort = null;
     }
     petSpeechPlayer.stopAll();
-    set({ sending: false, statusHint: "", streamingText: "" });
+    set({ sending: false, statusHint: "", streamingText: "", liveTools: [] });
   },
 
   sendInstruction: async (text, opts = {}) => {
@@ -386,6 +386,7 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
                     sessions: nextSessions,
                     streamingText: "",
                     statusHint: "",
+                    liveTools: [],
                   };
                 });
                 const summaryBubble =
@@ -414,7 +415,7 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
       if (activeAbort === abortCtrl) {
         activeAbort = null;
       }
-      set({ sending: false, statusHint: "", streamingText: "" });
+      set({ sending: false, statusHint: "", streamingText: "", liveTools: [] });
     }
   },
 
@@ -539,8 +540,11 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
           set((s) => ({
             messages: [...s.messages, aMsg],
             streamingText: "",
+            liveTools: [],
           }));
           get().showBubble(text.replace(/\n+/g, " ").slice(0, 48), "done", 6000);
+        } else {
+          set({ liveTools: [] });
         }
       },
       onNotice: (msg) => {
@@ -566,7 +570,7 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
       activeRealtime.stop();
       activeRealtime = null;
     }
-    set({ realtimeState: "idle", micLevel: 0, realtimeInterim: "" });
+    set({ realtimeState: "idle", micLevel: 0, realtimeInterim: "", liveTools: [] });
     get().showBubble("已结束实时语音通话", "info", 2800);
   },
 
