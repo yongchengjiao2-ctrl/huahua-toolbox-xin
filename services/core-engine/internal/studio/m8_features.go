@@ -808,10 +808,13 @@ type BugReport struct {
 	GroupName         string          `json:"groupName"`
 	Title             string          `json:"title"`
 	Module            string          `json:"module"`
+	Severity          string          `json:"severity,omitempty"`      // low | normal | high | critical
+	ContactWay        string          `json:"contactWay,omitempty"`    // optional WeChat / phone / email
+	ClientSurface     string          `json:"clientSurface,omitempty"` // website | desktop_app | workspace_web
 	Steps             string          `json:"steps"`
 	DiagSummary       string          `json:"diagSummary"`
 	Screenshots       []BugScreenshot `json:"screenshots"`
-	Status            string          `json:"status"` // open | in_progress | fixed
+	Status            string          `json:"status"` // open | in_progress | fixed | closed
 	StatusLabel       string          `json:"statusLabel"`
 	AdminReply        string          `json:"adminReply,omitempty"`
 	RepliedBy         string          `json:"repliedBy,omitempty"`
@@ -824,6 +827,9 @@ type BugReport struct {
 type SubmitBugReportInput struct {
 	Title         string   `json:"title"`
 	Module        string   `json:"module"`
+	Severity      string   `json:"severity"`
+	ContactWay    string   `json:"contactWay"`
+	ClientSurface string   `json:"clientSurface"`
 	GroupName     string   `json:"groupName"`
 	Steps         string   `json:"steps"`
 	DiagSummary   string   `json:"diagSummary"`
@@ -832,7 +838,7 @@ type SubmitBugReportInput struct {
 
 type ReplyBugReportInput struct {
 	ReportID string `json:"reportId"`
-	Status   string `json:"status"` // in_progress | fixed
+	Status   string `json:"status"` // open | in_progress | fixed | closed
 	Reply    string `json:"reply"`
 }
 
@@ -842,8 +848,23 @@ func bugStatusLabel(st string) string {
 		return "已修复"
 	case "in_progress":
 		return "处理中"
+	case "closed":
+		return "已归档"
 	default:
 		return "待处理"
+	}
+}
+
+func normalizeBugSeverity(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "low", "suggestion", "建议":
+		return "low"
+	case "high", "重要":
+		return "high"
+	case "critical", "urgent", "紧急":
+		return "critical"
+	default:
+		return "normal"
 	}
 }
 
@@ -959,6 +980,9 @@ func (s *Service) SubmitBugReport(actor Actor, in SubmitBugReportInput) (*BugRep
 		GroupName:      defaultStr(in.GroupName, "1组"),
 		Title:          title,
 		Module:         defaultStr(in.Module, "工作台综合"),
+		Severity:       normalizeBugSeverity(in.Severity),
+		ContactWay:     strings.TrimSpace(in.ContactWay),
+		ClientSurface:  strings.TrimSpace(in.ClientSurface),
 		Steps:          steps,
 		DiagSummary:    defaultStr(in.DiagSummary, "HuahuaToolbox v6.0.0 · "+s.mode),
 		Screenshots:    shots,
@@ -1017,6 +1041,10 @@ func (s *Service) ReplyBugReport(actor Actor, in ReplyBugReportInput) (*BugRepor
 		st = "fixed"
 	case "in_progress", "处理中":
 		st = "in_progress"
+	case "closed", "已归档":
+		st = "closed"
+	case "open", "待处理":
+		st = "open"
 	default:
 		st = "fixed"
 	}

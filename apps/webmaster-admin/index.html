@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="night">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>花花工具箱 · 站长总控后台</title>
+  <meta name="description" content="花花工具箱全端统一站长管理总控后台：实时运营数据大盘、待维护巡检雷达、网站与版本管理、全端公告撰写、实时用户在线沟通、Bug反馈回执与联系我们工单中心。" />
+  <link rel="icon" type="image/png" sizes="64x64" href="/website/assets/brand/huahua-icon-64.png" />
+  <link rel="stylesheet" href="styles.css?v=20261206a" />
+</head>
+<body>
+  <!-- 登录 / 服务端连接门控遮罩 -->
+  <div class="auth-gate hidden" id="authGate" role="dialog" aria-modal="true" aria-labelledby="authGateTitle">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-mark" aria-hidden="true">花</div>
+        <div>
+          <h2 id="authGateTitle">花花工具箱 · 站长管理后台</h2>
+          <p class="muted" id="authGateDesc">登录管理员账号，统一管控网页官网与桌面客户端全量数据与设置</p>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="gateApiBase">连接服务端地址（留空默认当前站点同源）</label>
+        <input id="gateApiBase" class="input" type="url" placeholder="例如 https://studio.example.com 或 http://127.0.0.1:18660" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="gateUsername">管理员账号 / 手机号</label>
+        <input id="gateUsername" class="input" type="text" placeholder="请输入管理员用户名" autocomplete="username" />
+      </div>
+      <div class="field">
+        <label for="gatePassword">登录密码</label>
+        <input id="gatePassword" class="input" type="password" placeholder="请输入管理员密码" autocomplete="current-password" />
+      </div>
+      <div class="gate-actions">
+        <button type="button" class="btn btn-primary btn-block" id="gateLoginBtn">进入站长总控后台</button>
+      </div>
+      <div class="gate-links">
+        <a href="/website/">← 返回花花官网</a>
+        <a href="/">进入创作工作台</a>
+      </div>
+      <div class="notice hidden" id="gateMsg" role="alert"></div>
+    </div>
+  </div>
+
+  <!-- 主后台工作壳 -->
+  <div class="admin-shell" id="adminShell">
+    <aside class="sidebar" id="sidebar" aria-label="站长后台主导航">
+      <div class="sidebar-brand">
+        <div class="brand-mark">花</div>
+        <div class="brand-copy">
+          <strong>花花站长总控台</strong>
+          <small id="runtimeBadgeText">检测运行模式…</small>
+        </div>
+      </div>
+
+      <nav class="nav-group" id="mainNav">
+        <div class="nav-caption">核心总览与内容运营</div>
+        <button type="button" class="nav-item active" data-tab="overview" id="nav-overview">
+          <span class="nav-ico">📊</span>
+          <span class="nav-lbl">实时数据与待维护</span>
+          <span class="nav-pill warn hidden" id="badge-maint">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="announcements" id="nav-announcements">
+          <span class="nav-ico">📢</span>
+          <span class="nav-lbl">公告撰写与发布</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="website" id="nav-website">
+          <span class="nav-ico">🌐</span>
+          <span class="nav-lbl">网站信息与版本分发</span>
+        </button>
+
+        <div class="nav-caption">用户服务与实时互动</div>
+        <button type="button" class="nav-item" data-tab="support" id="nav-support">
+          <span class="nav-ico">💬</span>
+          <span class="nav-lbl">实时与用户沟通</span>
+          <span class="nav-pill urgent hidden" id="badge-support">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="bugs" id="nav-bugs">
+          <span class="nav-ico">🐞</span>
+          <span class="nav-lbl">Bug 反馈与回执</span>
+          <span class="nav-pill urgent hidden" id="badge-bugs">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="contact" id="nav-contact">
+          <span class="nav-ico">📮</span>
+          <span class="nav-lbl">联系我们与工单</span>
+          <span class="nav-pill warn hidden" id="badge-contact">0</span>
+        </button>
+
+        <div class="nav-caption">商业化、安全与授权</div>
+        <button type="button" class="nav-item" data-tab="entitlements" id="nav-entitlements">
+          <span class="nav-ico">🛠</span>
+          <span class="nav-lbl">工具策略与套餐赠金</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="payments" id="nav-payments">
+          <span class="nav-ico">💳</span>
+          <span class="nav-lbl">支付渠道与快捷登录</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="users" id="nav-users">
+          <span class="nav-ico">🛡</span>
+          <span class="nav-lbl">用户、一机一码与风控</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="ws-indicator" id="wsStatusBox">
+          <span class="status-dot" id="wsDot"></span>
+          <span id="wsStatusLabel">实时通道连接中…</span>
+        </div>
+        <div class="foot-links">
+          <a href="/website/" target="_blank" rel="noopener">官网前台 ↗</a>
+          <a href="/" target="_blank" rel="noopener">工作台 ↗</a>
+        </div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn mobile-menu-btn" id="mobileMenuBtn" aria-label="展开侧栏">☰</button>
+          <div>
+            <h1 class="page-title" id="pageTitle">实时数据大盘与待维护巡检</h1>
+            <p class="page-sub" id="pageSub">网页端与桌面客户端同源实时数据，自动巡检全站需要维护的配置与用户待办</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <button type="button" class="btn btn-soft btn-sm" id="quickWriteAnnBtn">✍ 写全端公告</button>
+          <button type="button" class="btn btn-soft btn-sm" id="themeToggleBtn" title="切换深色/浅色外观">☀️ 浅色</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="refreshAllBtn">↻ 刷新实时数据</button>
+          <div class="admin-chip" id="adminUserChip">
+            <span class="admin-avatar" id="adminAvatarTxt">管</span>
+            <span id="adminNameTxt">站长</span>
+            <button type="button" class="link-btn" id="switchServerBtn" title="切换连接服务器或切换管理员账号">切换</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="main-scroll" id="mainScroll">
+        <!-- 1. 实时总览与待维护巡检 -->
+        <section class="tab-pane active" id="pane-overview" data-pane="overview">
+          <div class="kpi-grid" id="overviewKpiGrid"></div>
+
+          <div class="split-2-1">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>🔧 智能运维巡检 · 哪些内容需要维护</h2>
+                  <p class="muted">系统实时扫描客服队列、Bug 反馈、收款沙盒、OAuth 登录、安装包 SHA-256 与风控状态</p>
+                </div>
+                <div class="seg" id="maintFilterSeg">
+                  <button type="button" class="active" data-mf="all">全部</button>
+                  <button type="button" data-mf="urgent">紧急待办</button>
+                  <button type="button" data-mf="warning">建议维护</button>
+                  <button type="button" data-mf="healthy">运行健康</button>
+                </div>
+              </div>
+              <div class="maint-list" id="maintList"></div>
+            </div>
+
+            <div class="col-stack">
+              <div class="panel">
+                <div class="panel-head">
+                  <div>
+                    <h2>🌐 我的网站与系统信息</h2>
+                    <p class="muted">当前线上实时生效的品牌与运行状态</p>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-xs" data-goto="website">修改设置 →</button>
+                </div>
+                <div class="kv-list" id="websiteSummaryKv"></div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <div>
+                    <h2>⚡ 全站实时动态流</h2>
+                    <p class="muted">登录 · 订单 · 下载 · 咨询 · 反馈</p>
+                  </div>
+                </div>
+                <div class="feed-list" id="activityFeedList"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. 公告撰写与发布中心 -->
+        <section class="tab-pane" id="pane-announcements" data-pane="announcements">
+          <div class="split-1-1">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>📢 撰写并发布全端公告</h2>
+                  <p class="muted">在此书写公告后，可一键同步展示于「官网顶部横幅」、「桌面端启动弹窗」与「工作台通知中心」</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-xs" id="annResetNewBtn">+ 新建空白公告</button>
+              </div>
+
+              <div class="tpl-bar">
+                <span class="muted">一键套用模板：</span>
+                <button type="button" class="chip-btn" data-ann-tpl="version">🚀 版本更新</button>
+                <button type="button" class="chip-btn" data-ann-tpl="maintenance">🛠 维护预告</button>
+                <button type="button" class="chip-btn" data-ann-tpl="promo">🎁 充值赠金活动</button>
+                <button type="button" class="chip-btn" data-ann-tpl="notice">📌 日常通知</button>
+              </div>
+
+              <input type="hidden" id="annEditId" value="" />
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="annTitle">公告标题 <span class="req">*</span></label>
+                  <input id="annTitle" class="input" maxlength="160" placeholder="例如：花花工具箱 6.1 更新公告 · 新增剪映智能对齐" />
+                </div>
+                <div class="field">
+                  <label for="annCategory">公告分类与级别</label>
+                  <div class="row-inline">
+                    <select id="annCategory" class="input">
+                      <option value="version">🚀 版本发布</option>
+                      <option value="notice">📌 日常通知</option>
+                      <option value="promo">🎁 福利活动</option>
+                      <option value="maintenance">🛠 维护预警</option>
+                    </select>
+                    <select id="annLevel" class="input">
+                      <option value="important">重要高亮</option>
+                      <option value="urgent">紧急强提醒</option>
+                      <option value="info">普通通知</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="annMarquee">顶栏滚动跑马灯 / 官网横幅简讯（留空将自动提取正文前 90 字）</label>
+                <input id="annMarquee" class="input" maxlength="480" placeholder="简明扼要的一句话重点，直接显示在官网横幅与客户端跑马灯" />
+              </div>
+
+              <div class="field">
+                <label for="annContent">公告正文详情 <span class="req">*</span>（支持多行分段排版）</label>
+                <textarea id="annContent" class="input textarea-lg" rows="7" placeholder="1. 本次更新核心亮点…&#10;2. 优化与修复内容…&#10;3. 温馨提示…"></textarea>
+              </div>
+
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="annActionLabel">引导按钮文字（可选）</label>
+                  <input id="annActionLabel" class="input" maxlength="32" placeholder="例如：查看更新日志 / 立即体验" />
+                </div>
+                <div class="field">
+                  <label for="annActionUrl">引导按钮跳转地址（可选）</label>
+                  <input id="annActionUrl" class="input" placeholder="例如：#changelog 或 /website/#pricing" />
+                </div>
+              </div>
+
+              <div class="switch-strip">
+                <label class="check-pill"><input type="checkbox" id="annShowWebsite" checked /> 🌐 同步展示到官网顶部横幅</label>
+                <label class="check-pill"><input type="checkbox" id="annPopupBoot" checked /> 🖥 桌面端下次打开主动弹窗提醒</label>
+                <label class="check-pill"><input type="checkbox" id="annPinned" /> 📌 置顶该条公告</label>
+              </div>
+
+              <div class="form-actions">
+                <button type="button" class="btn btn-primary" id="annPublishBtn">🚀 立即发布全端公告</button>
+                <span class="muted" id="annSaveHint"></span>
+              </div>
+            </div>
+
+            <div class="col-stack">
+              <div class="panel">
+                <div class="panel-head">
+                  <div>
+                    <h2>👁 双端效果实时预览</h2>
+                    <p class="muted">左侧输入时自动同步渲染官网与桌面端展示样式</p>
+                  </div>
+                </div>
+                <div class="preview-block">
+                  <div class="preview-label">① 官网 `/website/` 顶部公告横幅效果：</div>
+                  <div class="web-banner-preview" id="previewWebBanner"></div>
+                </div>
+                <div class="preview-block" style="margin-top:14px">
+                  <div class="preview-label">② 桌面客户端 &amp; 工作台弹窗效果：</div>
+                  <div class="client-modal-preview" id="previewClientModal"></div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <div>
+                    <h2>🗂 历史已发公告列表</h2>
+                    <p class="muted">点击「载入编辑」可快速修改重发或撤回删除</p>
+                  </div>
+                </div>
+                <div class="ann-history-list" id="annHistoryList"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. 网站信息、安装包分发与安全门控 -->
+        <section class="tab-pane" id="pane-website" data-pane="website">
+          <div class="split-1-1">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>🌐 网站基础品牌与注册门控</h2>
+                  <p class="muted">保存后立即在官网、门户及客户端登录注册流程生效</p>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field"><label for="siteCfgName">网站/门户名称</label><input id="siteCfgName" class="input" /></div>
+                <div class="field"><label for="siteCfgRegion">服务器节点标签</label><input id="siteCfgRegion" class="input" placeholder="例如：官方主节点 / US-West" /></div>
+              </div>
+              <div class="field"><label for="siteCfgSubtitle">网站副标题与价值主张</label><input id="siteCfgSubtitle" class="input" /></div>
+              <div class="form-row-2">
+                <div class="field"><label for="siteCfgWinUrl">Windows 安装包默认下载路径</label><input id="siteCfgWinUrl" class="input" /></div>
+                <div class="field"><label for="siteCfgMacUrl">macOS 安装包下载路径</label><input id="siteCfgMacUrl" class="input" /></div>
+              </div>
+              <div class="switch-strip">
+                <label class="check-pill"><input type="checkbox" id="siteCfgAllowReg" /> 开放新用户自由注册（账号/手机/Google）</label>
+                <label class="check-pill"><input type="checkbox" id="siteCfgWxBind" /> 微信首次扫码强制绑定手机号</label>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-primary" id="saveSiteCfgBtn">保存网站基础配置</button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>📦 客户端安装包上传与自更新分发</h2>
+                  <p class="muted">上传正式版 `.exe` 安装包后自动生成 SHA-256 指纹，供官网下载与桌面客户端一键原地升级</p>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field"><label for="relVersion">发布版本号</label><input id="relVersion" class="input" placeholder="例如 6.1.0" value="6.0.0" /></div>
+                <div class="field">
+                  <label for="relChannel">发布通道</label>
+                  <select id="relChannel" class="input">
+                    <option value="stable">正式版通道 (stable)</option>
+                    <option value="beta">尝鲜测试通道 (beta)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="relFile">选择安装包文件（.exe / .zip / .dmg，最大 512MB）</label>
+                <input id="relFile" type="file" class="input" accept=".exe,.zip,.dmg,.msi" />
+              </div>
+              <div class="field">
+                <label for="relNotes">版本更新说明（将展示在客户端「软件更新中心」）</label>
+                <textarea id="relNotes" class="input" rows="3" placeholder="简述本版本新增功能与修复项…"></textarea>
+              </div>
+              <div class="switch-strip">
+                <label class="check-pill"><input type="checkbox" id="relMandatory" /> 标记为强制/重要推荐升级</label>
+                <label class="check-pill"><input type="checkbox" id="relRequireLogin" /> 官网下载要求先登录统一账号</label>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-primary" id="uploadReleaseBtn">⬆ 上传并激活新版本安装包</button>
+              </div>
+              <div class="table-wrap" style="margin-top:14px">
+                <table>
+                  <thead><tr><th>版本 / 通道</th><th>文件名 / 大小</th><th>SHA-256 指纹</th><th>下载次数</th><th>状态</th></tr></thead>
+                  <tbody id="releaseTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:18px">
+            <div class="panel-head">
+              <div>
+                <h2>🛡 反机器人人机校验与 IP 黑白名单</h2>
+                <p class="muted">保护注册、登录、短信验证码与安装包下载接口免受脚本刷量攻击</p>
+              </div>
+            </div>
+            <div class="form-row-3">
+              <div class="field">
+                <label for="abProvider">验证引擎</label>
+                <select id="abProvider" class="input">
+                  <option value="builtin_challenge">内置零依赖图形/滑块挑战 (推荐)</option>
+                  <option value="cloudflare_turnstile">Cloudflare Turnstile</option>
+                  <option value="recaptcha_v3">Google reCAPTCHA v3</option>
+                </select>
+              </div>
+              <div class="field"><label for="abThreshold">连续失败自动封标阈值</label><input id="abThreshold" type="number" min="2" max="50" class="input" value="5" /></div>
+              <div class="field"><label for="abSiteKey">第三方 SiteKey（内置模式留空）</label><input id="abSiteKey" class="input" placeholder="内置引擎无需填写" /></div>
+            </div>
+            <div class="switch-strip">
+              <label class="check-pill"><input type="checkbox" id="abEnabled" /> 启用反机器人安全网关</label>
+              <label class="check-pill"><input type="checkbox" id="abReg" /> 注册时校验</label>
+              <label class="check-pill"><input type="checkbox" id="abLogin" /> 登录时校验</label>
+              <label class="check-pill"><input type="checkbox" id="abSms" /> 发短信时校验</label>
+              <label class="check-pill"><input type="checkbox" id="abDownload" /> 下载安装包时校验</label>
+              <label class="check-pill"><input type="checkbox" id="abBlockBots" /> 自动拦截已标记机器人</label>
+            </div>
+            <div class="form-row-2">
+              <div class="field"><label for="abWhitelist">IP 白名单（每行或逗号分隔）</label><textarea id="abWhitelist" class="input" rows="2" placeholder="127.0.0.1"></textarea></div>
+              <div class="field"><label for="abBlacklist">IP 黑名单（立即阻断访问）</label><textarea id="abBlacklist" class="input" rows="2" placeholder="恶意刷量 IP"></textarea></div>
+            </div>
+            <div class="form-actions">
+              <button type="button" class="btn btn-primary" id="saveAntiBotBtn">保存反机器人安全策略</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. 实时与用户沟通台 -->
+        <section class="tab-pane" id="pane-support" data-pane="support">
+          <div class="support-desk">
+            <!-- 左栏：会话列表 -->
+            <div class="support-sessions-col">
+              <div class="support-col-head">
+                <input id="supSearchInput" class="input input-sm" placeholder="搜索昵称 / 账号 / 机器码 / 内容…" />
+                <div class="seg seg-full" id="supFilterSeg">
+                  <button type="button" class="active" data-sf="all">全部</button>
+                  <button type="button" data-sf="unread">待回复</button>
+                  <button type="button" data-sf="active">沟通中</button>
+                  <button type="button" data-sf="resolved">已完结</button>
+                </div>
+              </div>
+              <div class="support-session-list" id="supSessionList"></div>
+            </div>
+
+            <!-- 中栏：实时对话窗口 -->
+            <div class="support-chat-col">
+              <div class="support-chat-head" id="supChatHead">
+                <div>
+                  <strong id="supActiveTitle">请选择左侧一位用户开始实时沟通</strong>
+                  <div class="muted" id="supActiveSub">支持网页访客与桌面客户端用户双向毫秒级消息与截图直传</div>
+                </div>
+                <div class="row-inline hidden" id="supChatActions">
+                  <button type="button" class="btn btn-ghost btn-xs" id="supResolveBtn">✓ 标记已完结</button>
+                </div>
+              </div>
+
+              <div class="support-messages" id="supMessageStream">
+                <div class="empty-box">💬 点击左侧会话列表，实时查看并回复来自官网或桌面客户端的用户消息</div>
+              </div>
+
+              <div class="canned-strip" id="supCannedStrip"></div>
+
+              <div class="support-composer">
+                <input type="file" id="supImgInput" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" />
+                <button type="button" class="btn btn-soft btn-sm" id="supImgBtn" title="发送图片或截图（亦支持直接 Ctrl+V 粘贴截图）">🖼 发图</button>
+                <textarea id="supInput" class="input sup-textarea" rows="2" placeholder="输入回复内容（Enter 发送，Shift + Enter 换行，支持 Ctrl + V 粘贴截图）…"></textarea>
+                <button type="button" class="btn btn-primary" id="supSendBtn">发送回复</button>
+              </div>
+            </div>
+
+            <!-- 右栏：用户 360 档案卡 -->
+            <div class="support-profile-col" id="supProfileCol">
+              <h3>👤 会话用户档案</h3>
+              <div id="supProfileBody" class="muted">选中会话后展示用户身份、来源端、会员等级与机器码信息。</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. Bug 反馈与修复回执 -->
+        <section class="tab-pane" id="pane-bugs" data-pane="bugs">
+          <div class="kpi-grid kpi-grid-4" id="bugKpiRow"></div>
+          <div class="panel">
+            <div class="panel-head">
+              <div class="row-inline">
+                <div class="seg" id="bugStatusSeg">
+                  <button type="button" class="active" data-bs="">全部</button>
+                  <button type="button" data-bs="open">待处理</button>
+                  <button type="button" data-bs="in_progress">处理中</button>
+                  <button type="button" data-bs="fixed">已修复</button>
+                </div>
+                <input id="bugSearchInput" class="input input-sm" style="width:240px" placeholder="搜索标题 / 模块 / 提交人 / 诊断…" />
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" id="reloadBugsBtn">↻ 刷新反馈列表</button>
+            </div>
+            <div class="bug-list" id="adminBugList"></div>
+          </div>
+        </section>
+
+        <!-- 6. 联系我们配置与留言工单 -->
+        <section class="tab-pane" id="pane-contact" data-pane="contact">
+          <div class="split-1-1">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>📇 「联系我们」对外名片与客服话术配置</h2>
+                  <p class="muted">保存后立即同步到官网 `#contact` 联系我们专区、悬浮客服窗与桌面客户端「联系我们」弹窗</p>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field"><label for="ctBrandTitle">联系中心标题</label><input id="ctBrandTitle" class="input" /></div>
+                <div class="field"><label for="ctWorkingHours">在线服务时间</label><input id="ctWorkingHours" class="input" placeholder="周一至周日 09:30 - 22:30" /></div>
+              </div>
+              <div class="field"><label for="ctWelcomeText">联系我们引导说明</label><textarea id="ctWelcomeText" class="input" rows="2"></textarea></div>
+              <div class="form-row-2">
+                <div class="field"><label for="ctWeChat">官方客服微信号</label><input id="ctWeChat" class="input" placeholder="例如 huahua_studio" /></div>
+                <div class="field"><label for="ctWeChatNote">添加微信备注提示</label><input id="ctWeChatNote" class="input" /></div>
+              </div>
+              <div class="form-row-2">
+                <div class="field"><label for="ctQrUrl">客服微信二维码图片地址（可选）</label><input id="ctQrUrl" class="input" placeholder="https://... 或 /website/assets/..." /></div>
+                <div class="field"><label for="ctQqGroup">官方交流 QQ 群</label><input id="ctQqGroup" class="input" placeholder="例如 831668899" /></div>
+              </div>
+              <div class="form-row-2">
+                <div class="field"><label for="ctSupportEmail">技术与售后邮箱</label><input id="ctSupportEmail" class="input" /></div>
+                <div class="field"><label for="ctBizEmail">商务合作与团队采购邮箱</label><input id="ctBizEmail" class="input" /></div>
+              </div>
+              <div class="form-row-2">
+                <div class="field"><label for="ctHotline">客服专线 / 响应承诺</label><input id="ctHotline" class="input" /></div>
+                <div class="field"><label for="ctCompany">主体名称 / 备案信息（可选）</label><input id="ctCompany" class="input" /></div>
+              </div>
+              <div class="field"><label for="ctAutoWelcome">实时在线沟通 · 自动欢迎语</label><textarea id="ctAutoWelcome" class="input" rows="2"></textarea></div>
+              <div class="field"><label for="ctQuickQuestions">用户端快捷提问词条（每行一条）</label><textarea id="ctQuickQuestions" class="input" rows="3"></textarea></div>
+              <div class="field"><label for="ctCannedReplies">站长后台快捷回复话术（每行一条，显示在实时沟通台输入框上方）</label><textarea id="ctCannedReplies" class="input" rows="4"></textarea></div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-primary" id="saveContactCfgBtn">保存联系我们与客服话术</button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>📮 用户留言与商务合作工单</h2>
+                  <p class="muted">来自官网与客户端「联系我们」表单的留言咨询</p>
+                </div>
+                <div class="seg" id="ticketFilterSeg">
+                  <button type="button" class="active" data-tf="all">全部</button>
+                  <button type="button" data-tf="open">待跟进</button>
+                  <button type="button" data-tf="resolved">已办结</button>
+                </div>
+              </div>
+              <div class="ticket-list" id="contactTicketList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. 工具收费策略与套餐赠金 -->
+        <section class="tab-pane" id="pane-entitlements" data-pane="entitlements">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>🛠 45 项工具收费档位与独立下载开关（全端实时同步）</h2>
+                <p class="muted">控制每款工具为「永久免费 / 试后付费 / 付费专享」及是否允许官网单品独立下载</p>
+              </div>
+              <div class="row-inline">
+                <button type="button" class="btn btn-ghost btn-sm" id="resetEntBtn">恢复默认策略</button>
+                <button type="button" class="btn btn-primary btn-sm" id="saveEntBtn">保存策略变更</button>
+              </div>
+            </div>
+            <div class="toolbar-row">
+              <input id="entSearchInput" class="input input-sm" style="width:240px" placeholder="搜索工具名称或 ID…" />
+              <select id="entTierSelect" class="input input-sm" style="width:160px">
+                <option value="all">全部收费档位</option>
+                <option value="free_forever">仅永久免费</option>
+                <option value="trial_then_paid">仅试后付费</option>
+                <option value="paid_only">仅付费专享</option>
+                <option value="standalone">仅可独立下载</option>
+              </select>
+              <button type="button" class="btn btn-soft btn-xs" data-batch-tier="free_forever">筛选结果设为免费</button>
+              <button type="button" class="btn btn-soft btn-xs" data-batch-tier="trial_then_paid">设为试后付费</button>
+              <button type="button" class="btn btn-soft btn-xs" data-batch-tier="paid_only">设为付费专享</button>
+              <span class="muted" id="entDirtySummary"></span>
+            </div>
+            <div class="table-wrap table-scroll">
+              <table>
+                <thead><tr><th>工具名称 / ID</th><th>所属板块</th><th>收费策略</th><th>官网独立下载</th><th>云端核心防破</th></tr></thead>
+                <tbody id="entRulesBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="split-2-1" style="margin-top:18px">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>💰 会员套餐、积分加油包与充值赠金定价</h2>
+                  <p class="muted">修改后官网与桌面端收银台立即同步最新价格与赠送金额</p>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="saveBillingBtn">保存全部定价</button>
+              </div>
+              <div class="form-row-2">
+                <div class="field"><label for="welcomePoints">新人注册自动赠送积分</label><input id="welcomePoints" type="number" min="0" class="input" /></div>
+                <div class="field"><label for="welcomeBonusYuan">新人注册自动赠送金额（元）</label><input id="welcomeBonusYuan" type="number" min="0" step="1" class="input" /></div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>商品名称 / ID</th><th>实付(元)</th><th>基础积分</th><th>赠送积分</th><th>赠金(元)</th><th>角标</th><th>上架</th></tr></thead>
+                  <tbody id="billingCatalogBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>🎁 手动发放积分与赠金补贴</h2>
+                  <p class="muted">实时写入用户 Web+App 统一账单</p>
+                </div>
+              </div>
+              <div class="field"><label for="grantTargetUser">目标用户 ID 或用户名</label><input id="grantTargetUser" class="input" placeholder="例如 creator_01" /></div>
+              <div class="form-row-2">
+                <div class="field"><label for="grantPoints">发放永久积分</label><input id="grantPoints" type="number" min="0" value="200" class="input" /></div>
+                <div class="field"><label for="grantBonus">发放赠送金额(元)</label><input id="grantBonus" type="number" min="0" value="0" class="input" /></div>
+              </div>
+              <div class="field"><label for="grantNote">发放备注说明</label><input id="grantNote" class="input" placeholder="例如：忠实用户回馈补贴" /></div>
+              <button type="button" class="btn btn-primary btn-block" id="submitGrantBtn">立即发放至账户</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 8. 支付渠道与第三方快捷登录 -->
+        <section class="tab-pane" id="pane-payments" data-pane="payments">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>💳 五大支付收款渠道密钥配置（AES-256-GCM 加密）</h2>
+                <p class="muted">异步回调前缀：<code id="payNotifyPrefix">-</code></p>
+              </div>
+              <label class="check-pill warn-pill">
+                <input type="checkbox" id="sandboxSwitch" /> 允许沙盒模拟支付（生产环境务必关闭）
+              </label>
+            </div>
+            <div class="cards-grid-2" id="paymentProvidersCards"></div>
+          </div>
+
+          <div class="split-1-1" style="margin-top:18px">
+            <div class="panel">
+              <div class="panel-head">
+                <div><h2>💬 微信开放平台扫码登录</h2><p class="muted">密钥加密落盘，保存即刻生效</p></div>
+                <span class="pill" id="wxReadyBadge">未检测</span>
+              </div>
+              <label class="check-pill" style="margin-bottom:10px"><input type="checkbox" id="wxEnableChk" /> 启用微信开放平台扫码登录</label>
+              <div class="field"><label for="wxAppIdInput">AppID</label><input id="wxAppIdInput" class="input" placeholder="wx..." /></div>
+              <div class="field"><label for="wxSecretInput">AppSecret（留空保留原密钥）</label><input id="wxSecretInput" type="password" class="input" autocomplete="new-password" /></div>
+              <div class="field"><label for="wxRedirectInput">自定义回调地址（留空使用默认：<code id="wxEffRedirect">-</code>）</label><input id="wxRedirectInput" class="input" /></div>
+              <label class="check-pill" style="margin-bottom:12px"><input type="checkbox" id="wxMockChk" /> 测试模拟扫码（仅开发联调使用）</label>
+              <button type="button" class="btn btn-primary" id="saveWxOAuthBtn">保存微信扫码配置</button>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div><h2>📧 Google 邮箱一键登录 (OAuth 2.0)</h2><p class="muted">支持跳转授权与 One-Tap 快捷登录</p></div>
+                <span class="pill" id="ggReadyBadge">未检测</span>
+              </div>
+              <label class="check-pill" style="margin-bottom:10px"><input type="checkbox" id="ggEnableChk" /> 启用 Google 邮箱一键登录</label>
+              <div class="field"><label for="ggClientIdInput">Google Client ID</label><input id="ggClientIdInput" class="input" placeholder="xxx.apps.googleusercontent.com" /></div>
+              <div class="field"><label for="ggSecretInput">Google Client Secret（留空保留原密钥）</label><input id="ggSecretInput" type="password" class="input" autocomplete="new-password" /></div>
+              <div class="field"><label for="ggRedirectInput">自定义重定向 URI（默认：<code id="ggEffRedirect">-</code>）</label><input id="ggRedirectInput" class="input" /></div>
+              <button type="button" class="btn btn-primary" id="saveGgOAuthBtn">保存 Google 登录配置</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 9. 用户、一机一码与风控审计 -->
+        <section class="tab-pane" id="pane-users" data-pane="users">
+          <div class="split-2-1">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>👥 全站注册账号与权限管控</h2>
+                  <p class="muted">支持调整管理员角色、秒级吊销在线令牌、禁用与恢复账号</p>
+                </div>
+                <input id="userSearchInput" class="input input-sm" style="width:200px" placeholder="搜索用户名 / 昵称…" />
+              </div>
+              <div class="table-wrap table-scroll">
+                <table>
+                  <thead><tr><th>用户 / ID</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>
+                  <tbody id="adminUsersBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div><h2>🔑 批量签发一机一码激活码</h2><p class="muted">支持绑定设备与赠送会员积分</p></div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="licPlanSelect">授权套餐类型</label>
+                  <select id="licPlanSelect" class="input">
+                    <option value="monthly">月度专业授权 (30天)</option>
+                    <option value="yearly">年度专业授权 (365天)</option>
+                    <option value="lifetime">永久买断授权</option>
+                    <option value="uses_pack">按次体验授权</option>
+                  </select>
+                </div>
+                <div class="field"><label for="licCountInput">生成数量</label><input id="licCountInput" type="number" min="1" max="100" value="5" class="input" /></div>
+              </div>
+              <div class="form-row-2">
+                <div class="field"><label for="licPointsInput">附赠积分</label><input id="licPointsInput" type="number" min="0" value="500" class="input" /></div>
+                <div class="field"><label for="licNoteInput">批次备注</label><input id="licNoteInput" class="input" placeholder="如：代理商首批" /></div>
+              </div>
+              <button type="button" class="btn btn-primary btn-block" id="genLicensesBtn">立即生成激活码</button>
+              <pre class="code-box hidden" id="genLicensesOutput"></pre>
+            </div>
+          </div>
+
+          <div class="split-1-1" style="margin-top:18px">
+            <div class="panel">
+              <div class="panel-head">
+                <div><h2>🖥 已上报硬件设备机器码</h2><p class="muted">支持一键冻结异常设备或解绑换机</p></div>
+              </div>
+              <div class="table-wrap table-scroll">
+                <table>
+                  <thead><tr><th>机器码</th><th>状态 / 试用余量</th><th>绑定卡密 / IP</th><th>操作</th></tr></thead>
+                  <tbody id="machinesBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div><h2>🕵 全端统一登录审计日志</h2><p class="muted">追踪官网、下载中心与桌面端登录轨迹</p></div>
+              </div>
+              <div class="table-wrap table-scroll">
+                <table>
+                  <thead><tr><th>时间</th><th>账号</th><th>终端 / 方式</th><th>IP / 机器码</th><th>结果</th></tr></thead>
+                  <tbody id="loginLogsBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 图片放大预览弹窗 -->
+  <div class="lightbox hidden" id="lightboxModal" role="dialog" aria-modal="true" aria-label="图片预览">
+    <button type="button" class="lightbox-close" id="lightboxClose">✕</button>
+    <img id="lightboxImg" alt="放大预览" />
+  </div>
+
+  <!-- 全局轻提示 -->
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script src="app.js?v=20261206a"></script>
+</body>
+</html>

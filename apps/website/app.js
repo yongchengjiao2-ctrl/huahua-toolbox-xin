@@ -1,4 +1,4 @@
-﻿/* ═══════════════════════════════════════════════════════════════════
+/* ═══════════════════════════════════════════════════════════════════
    花花工具箱 · 官网交互引擎
    - 金渐层小猫视觉与星尘爪印氛围画布
    - 白天 / 黑夜一键切换与强调色微调
@@ -1616,10 +1616,17 @@
       btn.classList.toggle('is-admin', adm);
       btn.innerHTML = `<i class="role-dot"></i><span>${esc(shortName)}${adm ? '·管' : ''}</span>`;
       btn.title = `${rawName}（${adm ? '管理员' : '统一账号'}），点击查看账号或退出`;
+      const admNav = $('#navAdminLink');
+      if (admNav) {
+        admNav.hidden = !adm;
+        admNav.href = (backend.apiBase || '') + '/admin/';
+      }
     } else {
       btn.classList.remove('logged-in', 'is-admin');
       btn.textContent = '登录 / 注册';
       btn.title = '统一账号登录或注册，官网与客户端全通用';
+      const admNav = $('#navAdminLink');
+      if (admNav) admNav.hidden = true;
     }
   }
 
@@ -1714,7 +1721,7 @@
             <div class="account-row"><span>微信账号</span><b>${u.wechatBound ? esc(u.wechatNickname || '已绑定') : '未绑定'}</b></div>
           </div>
           <div style="display:grid;gap:8px">
-            ${adm && backend.connected ? `<a class="btn btn-accent" style="width:100%" href="${esc((backend.apiBase || '') + '/portal/admin')}" target="_blank" rel="noopener noreferrer">⚙ 进入管理后台（套餐赠金 / 付费策略 / 支付与登录）</a>` : ''}
+            ${adm ? `<a class="btn btn-accent" style="width:100%" href="${esc((backend.apiBase || '') + '/admin/')}" target="_blank" rel="noopener noreferrer">⚙ 进入站长全能管理后台（实时数据 / 公告 / 客服 / Bug / 定价）</a>` : ''}
             <div style="display:flex;gap:8px">
               <button type="button" class="btn btn-ghost" style="flex:1" id="authGoPay">💎 升级会员 / 充值</button>
               <button type="button" class="btn btn-ghost" style="flex:1;color:var(--danger)" id="authLogoutBtn">退出登录</button>
@@ -2671,7 +2678,7 @@
   const secObs = new IntersectionObserver(es => es.forEach(en => {
     if (en.isIntersecting) $$('.nav-links a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + en.target.id));
   }), { rootMargin: '-45% 0px -50% 0px' });
-  ['store', 'standalone', 'modes', 'pricing', 'changelog', 'faq'].forEach(id => {
+  ['store', 'standalone', 'modes', 'pricing', 'changelog', 'faq', 'contact'].forEach(id => {
     const el = document.getElementById(id);
     if (el) secObs.observe(el);
   });
@@ -2731,6 +2738,13 @@
     setColorMode,
     setAccent,
     startDownload,
-    probeAndSync
+    probeAndSync,
+    toast,
+    getAuth: () => ({
+      token: auth.token || '',
+      user: auth.user || null,
+      apiBase: backend.apiBase || '',
+      connected: Boolean(backend.connected)
+    })
   };
 })();

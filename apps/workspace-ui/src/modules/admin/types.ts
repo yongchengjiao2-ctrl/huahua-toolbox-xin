@@ -193,10 +193,13 @@ export interface BugReportItem {
   groupName?: string;
   title: string;
   module: string;
+  severity?: "low" | "normal" | "high" | "critical" | string;
+  contactWay?: string;
+  clientSurface?: string;
   steps: string;
   diagSummary?: string;
   screenshots?: Array<BugScreenshotItem | string>;
-  status: "open" | "in_progress" | "fixed" | string;
+  status: "open" | "in_progress" | "fixed" | "closed" | string;
   statusLabel?: string;
   adminReply?: string;
   repliedBy?: string;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bug,
   CheckCheck,
+  Headset,
   ImagePlus,
   RefreshCw,
   Send,
@@ -13,6 +14,7 @@ import { authMediaUrl, isAdmin, useConn } from "@/core/conn";
 import { clsx, fmtDateTime } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
 import { useSession } from "@/core/session";
+import { useUi } from "@/core/ui-store";
 import { useIsActiveWindow } from "@/core/window";
 import { refreshSystemNotices } from "@/features/system/notices";
 import type { ToolPageProps } from "@/registry/tools";
@@ -46,8 +48,16 @@ const MODULE_OPTIONS = [
   "影策协作无限画布",
   "831 剧本与资产上传",
   "费用核算 / NAS",
+  "桌面端与安装授权",
   "其他模块",
 ].map((m) => ({ value: m, label: m }));
+
+const SEVERITY_OPTIONS = [
+  { value: "normal", label: "一般问题" },
+  { value: "high", label: "重要问题（影响主流程）" },
+  { value: "critical", label: "紧急阻断（无法使用 / 崩溃）" },
+  { value: "suggestion", label: "功能建议 / 体验优化" },
+];
 
 const STATUS_FILTER_OPTIONS = [
   { value: "", label: "全部状态" },
@@ -67,6 +77,7 @@ export default function BugFeedback({ tool }: ToolPageProps) {
   const conn = useConn();
   const health = useSession((st) => st.health);
   const legacyThemeId = usePrefs((st) => st.legacyThemeId);
+  const openSheet = useUi((st) => st.openSheet);
   const activeWindow = useIsActiveWindow();
   const admin = isAdmin();
 
@@ -78,6 +89,8 @@ export default function BugFeedback({ tool }: ToolPageProps) {
   // 表单状态
   const [title, setTitle] = useState("");
   const [moduleName, setModuleName] = useState("即时聊天 2.0");
+  const [severity, setSeverity] = useState("normal");
+  const [contactWay, setContactWay] = useState("");
   const [steps, setSteps] = useState("");
   const [screenshots, setScreenshots] = useState<BugScreenshotItem[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -197,8 +210,13 @@ export default function BugFeedback({ tool }: ToolPageProps) {
 
   const handleSubmit = async () => {
     const cleanTitle = title.trim();
+    const cleanSteps = steps.trim();
     if (!cleanTitle) {
       toast.warning("请填写问题标题");
+      return;
+    }
+    if (!cleanSteps) {
+      toast.warning("请填写复现步骤与详情描述");
       return;
     }
     setSubmitting(true);
@@ -206,15 +224,19 @@ export default function BugFeedback({ tool }: ToolPageProps) {
       await api.post("/api/v1/studio/bug-reports", {
         title: cleanTitle,
         module: moduleName,
+        severity,
+        contactWay: contactWay.trim(),
+        clientSurface: "desktop_app",
         groupName: "",
-        steps: steps.trim(),
+        steps: cleanSteps,
         diagSummary,
         screenshotIds: screenshots.map((x) => x.fileId).filter(Boolean),
       });
       setTitle("");
       setSteps("");
+      setContactWay("");
       setScreenshots([]);
-      toast.success("反馈单已提交，管理员处理后您将自动收到修复回执");
+      toast.success("反馈单已提交，站长处理后您将自动收到修复回执");
       await reload(true);
     } catch (e) {
       toast.error(errMsg(e));
@@ -290,7 +312,7 @@ export default function BugFeedback({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="提交问题与功能建议，自动附带环境诊断与现场截图，实时接收管理员修复回执"
+        description="提交问题与功能建议，自动附带环境诊断与现场截图，实时接收站长修复回执"
         badge={
           unreadReplies.length > 0 ? (
             <Badge tone="accent" dot>
@@ -300,6 +322,9 @@ export default function BugFeedback({ tool }: ToolPageProps) {
         }
         actions={
           <>
+            <Button variant="soft" icon={<Headset />} onClick={() => openSheet("live-support")}>
+              实时联系站长
+            </Button>
             {unreadReplies.length > 0 && (
               <Button icon={<CheckCheck />} loading={ackingAll} onClick={handleAckAll}>
                 全部已读
@@ -352,7 +377,24 @@ export default function BugFeedback({ tool }: ToolPageProps) {
               </Field>
             </FormGrid>
 
-            <Field label="复现步骤与详情描述">
+            <FormGrid cols={2}>
+              <Field label="严重程度 / 反馈类型">
+                <Select
+                  options={SEVERITY_OPTIONS}
+                  value={severity}
+                  onChange={(e) => setSeverity(e.target.value)}
+                />
+              </Field>
+              <Field label="联系方式（选填）" hint="微信号 / 手机号 / 邮箱，便于站长紧急回访">
+                <Input
+                  value={contactWay}
+                  onChange={(e) => setContactWay(e.target.value)}
+                  placeholder="例如：微信 huahua_user"
+                />
+              </Field>
+            </FormGrid>
+
+            <Field label="复现步骤与详情描述" required>
               <Textarea
                 rows={3}
                 value={steps}

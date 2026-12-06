@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  Activity,
   CreditCard,
+  ExternalLink,
   Globe,
+  Headset,
   KeyRound,
   Lock,
+  Mail,
   Megaphone,
   Plug,
   RefreshCw,
@@ -23,7 +27,6 @@ import {
   Page,
   PageHeader,
   Panel,
-  StatCard,
   Tabs,
   type TabItem,
 } from "@/ui";
@@ -32,6 +35,13 @@ import { LicensesTab } from "./LicensesTab";
 import { NoticesAndBugsTab } from "./NoticesAndBugsTab";
 import { PaymentChannelsTab } from "./PaymentChannelsTab";
 import { UsersTab } from "./UsersTab";
+import {
+  WebmasterContactTab,
+  WebmasterOverviewTab,
+  WebmasterSupportTab,
+  openStandaloneWebmasterConsole,
+  type WebmasterDashboardData,
+} from "./WebmasterHubTabs";
 import { YingceChannelsTab } from "./YingceChannelsTab";
 import type {
   AccountServerConfig,
@@ -42,9 +52,19 @@ import type {
 } from "./types";
 import s from "./admin.module.css";
 
-type AdminTab = "payment" | "licenses" | "users" | "cloud" | "yingce" | "notices";
+type AdminTab =
+  | "overview"
+  | "notices"
+  | "support"
+  | "contact"
+  | "payment"
+  | "licenses"
+  | "users"
+  | "cloud"
+  | "yingce";
 
 interface AdminOverviewData {
+  dashboard: WebmasterDashboardData | null;
   provData: PaymentProvidersResponse;
   users: AdminUserItem[];
   notifications: PaymentNotificationItem[];
@@ -52,13 +72,23 @@ interface AdminOverviewData {
   accountServer: AccountServerConfig;
 }
 
-const VALID_TABS: AdminTab[] = ["payment", "licenses", "users", "cloud", "yingce", "notices"];
+const VALID_TABS: AdminTab[] = [
+  "overview",
+  "notices",
+  "support",
+  "contact",
+  "payment",
+  "licenses",
+  "users",
+  "cloud",
+  "yingce",
+];
 
 export default function AdminSettings({ tool }: ToolPageProps) {
   const sub = useRoute((st) => st.sub);
   const openLogin = useUi((st) => st.openLogin);
 
-  const initialTab: AdminTab = VALID_TABS.includes(sub.tab as AdminTab) ? (sub.tab as AdminTab) : "payment";
+  const initialTab: AdminTab = VALID_TABS.includes(sub.tab as AdminTab) ? (sub.tab as AdminTab) : "overview";
   const [tab, setTab] = useState<AdminTab>(initialTab);
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -76,7 +106,8 @@ export default function AdminSettings({ tool }: ToolPageProps) {
     setError(null);
     setForbiddenMsg("");
     try {
-      const [provRes, usersRes, notifRes, licListRes, accSrvRes] = await Promise.all([
+      const [wmRes, provRes, usersRes, notifRes, licListRes, accSrvRes] = await Promise.all([
+        api.get<{ dashboard?: WebmasterDashboardData }>("/api/v1/webmaster/dashboard").catch(() => ({ dashboard: undefined })),
         api.get<PaymentProvidersResponse>("/api/v1/admin/payment/providers"),
         api.get<{ users?: AdminUserItem[] }>("/api/v1/admin/users"),
         api.get<{ notifications?: PaymentNotificationItem[] }>("/api/v1/admin/payment/notifications"),
@@ -84,6 +115,7 @@ export default function AdminSettings({ tool }: ToolPageProps) {
         api.get<{ config?: AccountServerConfig }>("/api/v1/admin/account-server/config"),
       ]);
       setData({
+        dashboard: wmRes?.dashboard || null,
         provData: provRes || { providers: [], sandboxEnabled: false, mode: "local", notifyBaseUrl: "" },
         users: usersRes?.users || [],
         notifications: notifRes?.notifications || [],
@@ -115,29 +147,33 @@ export default function AdminSettings({ tool }: ToolPageProps) {
   }, []);
 
   useEffect(() => {
-    reload(false);
+    void reload(false);
   }, [reload]);
 
   const providers = data?.provData.providers || [];
   const configuredProviders = providers.filter((p) => p.configured && p.enabled).length;
-  const activeUsers = (data?.users || []).filter((u) => u.status === "active").length;
-  const boundLicenses = (data?.licensesData.licenses || []).filter((l) => l.boundMachineId && !l.revoked).length;
+  const kpis = data?.dashboard?.kpis;
+  const maintAlerts = (kpis?.urgentMaintenanceCount || 0) + (kpis?.warningMaintenanceCount || 0);
+  const openBugsCount = (kpis?.openBugs || 0) + (kpis?.inProgressBugs || 0);
 
   const tabItems: TabItem<AdminTab>[] = [
+    { value: "overview", label: "全站数据与待维护", icon: <Activity />, count: maintAlerts || undefined },
+    { value: "notices", label: "写公告与 Bug 回执", icon: <Megaphone />, count: openBugsCount || undefined },
+    { value: "support", label: "实时与用户沟通", icon: <Headset />, count: kpis?.waitingSupportSessions || undefined },
+    { value: "contact", label: "联系我们与工单", icon: <Mail />, count: kpis?.openContactTickets || undefined },
     { value: "payment", label: "支付渠道与审计", icon: <CreditCard />, count: configuredProviders },
     { value: "licenses", label: "一机一码与设备", icon: <KeyRound />, count: data?.licensesData.licenses.length },
     { value: "users", label: "账号与权限", icon: <Users />, count: data?.users.length },
-    { value: "cloud", label: "云端双模与账号服", icon: <Globe /> },
+    { value: "cloud", label: "云端双模对接", icon: <Globe /> },
     { value: "yingce", label: "模型算力渠道", icon: <Plug /> },
-    { value: "notices", label: "公告与 Bug 回执", icon: <Megaphone /> },
   ];
 
   return (
     <Page>
       <PageHeader
         icon={<tool.Icon />}
-        title={tool.name}
-        description="统一管理支付渠道加密密钥、一机一码授权、团队账号权限、云端双模对接与全员公告"
+        title="站长总控后台 & 系统设置"
+        description="实时掌握网页端与桌面端运营数据、待维护巡检清单、撰写全端公告、实时沟通用户、处理 Bug 与联系工单"
         badge={
           data ? (
             <Badge tone={data.provData.mode === "server" ? "info" : "success"} dot>
@@ -146,22 +182,27 @@ export default function AdminSettings({ tool }: ToolPageProps) {
           ) : undefined
         }
         actions={
-          <Button icon={<RefreshCw />} loading={loading} onClick={() => reload(false)}>
-            刷新数据
-          </Button>
+          <div className="hh-row-wrap hh-gap-2">
+            <Button variant="soft" icon={<ExternalLink />} onClick={openStandaloneWebmasterConsole}>
+              独立全屏打开站长台
+            </Button>
+            <Button icon={<RefreshCw />} loading={loading} onClick={() => reload(false)}>
+              刷新数据
+            </Button>
+          </div>
         }
       />
 
       {loading && !data ? (
-        <Panel title="正在加载管理后台">
+        <Panel title="正在加载站长总控后台">
           <LoadingBlock rows={6} />
         </Panel>
       ) : forbiddenMsg ? (
         <Panel>
           <EmptyState
             icon={<Lock />}
-            title="需要管理员权限"
-            description={`访问「${tool.name}」需要管理员身份（${forbiddenMsg}）`}
+            title="需要站长管理员权限"
+            description={`访问「站长总控后台」需要管理员身份（${forbiddenMsg}）`}
             action={
               <Button variant="primary" icon={<ShieldCheck />} onClick={() => openLogin()}>
                 切换管理员账号登录
@@ -173,48 +214,18 @@ export default function AdminSettings({ tool }: ToolPageProps) {
         <ErrorState error={error} onRetry={() => reload(false)} />
       ) : data ? (
         <div className={s.stack}>
-          <div className={s.statsRow}>
-            <StatCard
-              label="已启用支付渠道"
-              value={configuredProviders}
-              unit={`/ ${providers.length}`}
-              hint={`回调审计 ${data.notifications.length} 条`}
-              icon={<CreditCard />}
-              onClick={() => setTab("payment")}
-            />
-            <StatCard
-              label="一机一码授权"
-              value={boundLicenses}
-              unit={`/ ${data.licensesData.licenses.length}`}
-              hint={`上报设备 ${data.licensesData.machines.length} 台`}
-              icon={<KeyRound />}
-              onClick={() => setTab("licenses")}
-            />
-            <StatCard
-              label="活跃团队账号"
-              value={activeUsers}
-              unit={`/ ${data.users.length}`}
-              hint="支持 HTTP + WS 秒级撤销"
-              icon={<Users />}
-              onClick={() => setTab("users")}
-            />
-            <StatCard
-              label="账号核验模式"
-              value={
-                data.accountServer.mode === "remote"
-                  ? "远程账号服"
-                  : data.accountServer.mode === "hybrid_fallback"
-                    ? "混合容灾"
-                    : "内置服务"
-              }
-              hint={data.accountServer.serverUrl || "本节点直接签发与校验"}
-              icon={<Globe />}
-              onClick={() => setTab("cloud")}
-            />
-          </div>
-
           <Tabs items={tabItems} value={tab} onChange={setTab} />
 
+          {tab === "overview" && (
+            <WebmasterOverviewTab
+              dashboard={data.dashboard}
+              onNavigateTab={(t) => setTab(t as AdminTab)}
+              onRefresh={() => void reload(true)}
+            />
+          )}
+          {tab === "notices" && <NoticesAndBugsTab onRefreshDashboard={() => void reload(true)} />}
+          {tab === "support" && <WebmasterSupportTab onCountsChange={() => void reload(true)} />}
+          {tab === "contact" && <WebmasterContactTab onSaved={() => void reload(true)} />}
           {tab === "payment" && (
             <PaymentChannelsTab
               provData={data.provData}
@@ -222,12 +233,8 @@ export default function AdminSettings({ tool }: ToolPageProps) {
               onRefresh={() => reload(true)}
             />
           )}
-          {tab === "licenses" && (
-            <LicensesTab data={data.licensesData} onRefresh={() => reload(true)} />
-          )}
-          {tab === "users" && (
-            <UsersTab users={data.users} onRefresh={() => reload(true)} />
-          )}
+          {tab === "licenses" && <LicensesTab data={data.licensesData} onRefresh={() => reload(true)} />}
+          {tab === "users" && <UsersTab users={data.users} onRefresh={() => reload(true)} />}
           {tab === "cloud" && (
             <AccountServerTab
               config={data.accountServer}
@@ -237,7 +244,6 @@ export default function AdminSettings({ tool }: ToolPageProps) {
             />
           )}
           {tab === "yingce" && <YingceChannelsTab />}
-          {tab === "notices" && <NoticesAndBugsTab />}
         </div>
       ) : null}
     </Page>

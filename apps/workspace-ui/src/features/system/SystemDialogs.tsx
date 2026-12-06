@@ -53,6 +53,7 @@ import {
   useFilePicker,
 } from "@/ui";
 import { refreshSystemNotices, useNoticeStore, type SystemAnnouncement } from "./notices";
+import { ContactSupportDialog } from "./ContactSupportDialog";
 import { resolveSuggestedServerUrl, useUpdaterStore } from "./updaterStore";
 import s from "./system.module.css";
 
@@ -1089,6 +1090,10 @@ export function SystemDialogs() {
       return <LxMusicDialog onClose={close} />;
     case "film":
       return <FilmRedirect onClose={close} />;
+    case "contact-us":
+      return <ContactSupportDialog initialTab="contact" onClose={close} />;
+    case "live-support":
+      return <ContactSupportDialog initialTab="live" onClose={close} />;
     default:
       return null;
   }

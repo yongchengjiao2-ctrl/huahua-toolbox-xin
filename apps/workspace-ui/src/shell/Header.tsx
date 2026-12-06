@@ -1,4 +1,4 @@
-﻿import { useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import {
   Bell,
   BookMarked,
@@ -6,8 +6,10 @@ import {
   CheckCheck,
   ExternalLink,
   Film,
+  Headset,
   LayoutGrid,
   LogIn,
+  Mail,
   Maximize2,
   Megaphone,
   MessageCircle,
@@ -15,9 +17,10 @@ import {
   Music,
   RefreshCw,
   Settings,
+  SlidersHorizontal,
   Star,
 } from "lucide-react";
-import { authMediaUrl, useConn } from "@/core/conn";
+import { authMediaUrl, isAdmin, useConn } from "@/core/conn";
 import { openDetachedTool } from "@/core/desktop";
 import { clsx, fmtRelative } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
@@ -252,11 +255,17 @@ export function Header() {
         )}
 
         <Menu
-          width={220}
+          width={230}
           items={[
             { section: "快捷应用" },
             { label: "洛雪音乐", icon: <Music />, onSelect: () => openSheet("lx-music") },
             { label: "花花影视", icon: <Film />, onSelect: () => openSheet("film") },
+            { separator: true },
+            { section: "客服与支持" },
+            { label: "在线客服（实时沟通）", icon: <Headset />, onSelect: () => openSheet("live-support") },
+            { label: "联系我们", icon: <Mail />, onSelect: () => openSheet("contact-us") },
+            { label: "反馈问题（Bug）", icon: <Bug />, onSelect: () => navigate("bug-feedback") },
+            { label: "使用教程", icon: <BookMarked />, onSelect: () => navigate("usage-guide") },
             { separator: true },
             { label: "系统公告", icon: <Megaphone />, onSelect: () => openSheet("announcement") },
             {
@@ -267,8 +276,16 @@ export function Header() {
               ) : undefined,
               onSelect: () => openSheet("check-update"),
             },
-            { label: "使用教程", icon: <BookMarked />, onSelect: () => navigate("usage-guide") },
-            { label: "反馈问题", icon: <Bug />, onSelect: () => navigate("bug-feedback") },
+            ...(isAdmin()
+              ? [
+                  { separator: true } as const,
+                  {
+                    label: "站长总控后台",
+                    icon: <SlidersHorizontal />,
+                    onSelect: () => navigate("admin-settings"),
+                  },
+                ]
+              : []),
           ]}
           trigger={
             <IconButton label={hasNewUpdate ? "快捷应用（发现新版本）" : "快捷应用"} badge={hasNewUpdate}>

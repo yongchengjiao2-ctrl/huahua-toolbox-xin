@@ -177,6 +177,7 @@ func DefaultRouteFeatureResolver(r *http.Request) string {
 		"/api/v1/portal",
 		"/api/v1/site",
 		"/api/v1/site-admin",
+		"/api/v1/webmaster",
 	} {
 		if matchRoutePrefix(p, exempt) {
 			return ""

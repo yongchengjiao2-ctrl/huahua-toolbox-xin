@@ -874,6 +874,7 @@ const portalAdminHTML = `<!doctype html>
       <span class="badge ok">管理员：__ADMIN_NAME__</span>
     </div>
     <div class="top-links">
+      <a class="pill-link" style="border-color:#d9822b;background:rgba(217,130,43,.18);color:#fde68a" href="/admin/">🚀 进入站长全能总控台 /admin/</a>
       <a class="pill-link" href="/website/">返回官网 /website/</a>
       <a class="pill-link" href="/">云端工作台</a>
       <a class="pill-link" href="/portal">返回前台门户</a>
