@@ -980,27 +980,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		})
 	})
 
-	mux.HandleFunc("/api/v1/payment/orders/", func(w http.ResponseWriter, r *http.Request) {
-		orderID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/payment/orders/"), "/")
-		if orderID == "" {
-			writeErr(w, http.StatusBadRequest, "缺少订单ID")
-			return
-		}
-		ord, ok := memberEngine.GetOrder(orderID)
-		if !ok {
-			ord, ok = memberEngine.GetOrderByMerchantNo(orderID)
-		}
-		if !ok {
-			writeErr(w, http.StatusNotFound, "订单不存在")
-			return
-		}
-		p := currentPrincipal(r)
-		if mode == "server" && p != nil && p.Role != auth.RoleAdmin && ord.UserID != p.ID {
-			writeErr(w, http.StatusForbidden, "无权查看他人订单")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"order": ord})
-	})
+	registerPaymentScanRoutes(mux, mode, cfg.PublicURL, memberEngine, paymentGw)
 
 	mux.HandleFunc("/api/v1/admin/payment/providers", func(w http.ResponseWriter, r *http.Request) {
 		if !requireAdmin(w, r) {
@@ -1012,40 +992,6 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			"mode":           mode,
 			"notifyBaseUrl":  resolvePublicOrigin(r, cfg.PublicURL) + "/api/v1/payment/notify/",
 		})
-	})
-
-	mux.HandleFunc("/api/v1/admin/payment/providers/", func(w http.ResponseWriter, r *http.Request) {
-		if !requireAdmin(w, r) {
-			return
-		}
-		if r.Method != http.MethodPost {
-			writeErr(w, http.StatusMethodNotAllowed, "POST required")
-			return
-		}
-		providerID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/admin/payment/providers/"), "/")
-		var req struct {
-			ProviderID string            `json:"providerId"`
-			Enabled    bool              `json:"enabled"`
-			Config     map[string]string `json:"config"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, "配置 JSON 格式无效")
-			return
-		}
-		if providerID == "" || providerID == "save" {
-			providerID = req.ProviderID
-		}
-		p := currentPrincipal(r)
-		actor := "admin"
-		if p != nil {
-			actor = p.Username
-		}
-		view, err := paymentGw.SaveProviderConfig(providerID, payment.Config(req.Config), req.Enabled, actor)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"provider": view})
 	})
 
 	mux.HandleFunc("/api/v1/admin/payment/sandbox", func(w http.ResponseWriter, r *http.Request) {
@@ -1074,39 +1020,6 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"notifications": paymentGw.ListNotifications(50),
 		})
-	})
-
-	// P0-12: Real scannable ISO/IEC 18004 QR Code SVG generator for checkout cashiers
-	mux.HandleFunc("/api/v1/payment/qr", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			writeErr(w, http.StatusMethodNotAllowed, "GET required")
-			return
-		}
-		text := strings.TrimSpace(r.URL.Query().Get("text"))
-		if text == "" {
-			writeErr(w, http.StatusBadRequest, "缺少二维码内容参数 text")
-			return
-		}
-		if len(text) > 420 {
-			writeErr(w, http.StatusBadRequest, "二维码内容长度超过 420 字节上限")
-			return
-		}
-		var svg string
-		if rawSize := strings.TrimSpace(r.URL.Query().Get("size")); rawSize != "" {
-			if sz, parseErr := strconv.Atoi(rawSize); parseErr == nil && sz >= 120 && sz <= 512 {
-				svg = usportal.GenerateQRCodeSVG(text, sz)
-			} else {
-				svg = usportal.RenderQRSVG(text)
-			}
-		} else {
-			svg = usportal.RenderQRSVG(text)
-		}
-		w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(svg))
 	})
 
 	// =========================================================================
@@ -1276,17 +1189,25 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			UserID        string `json:"userId"`
 			ProductID     string `json:"productId"`
 			Provider      string `json:"provider"`
+			SubPayType    string `json:"subPayType"`
 			ClientChannel string `json:"clientChannel"`
 			MachineID     string `json:"machineId"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		userID := resolveUserID(r, req.UserID, mode)
 		origin := resolvePublicOrigin(r, cfg.PublicURL)
-		ord, err := paymentGw.CreateOrder(r.Context(), userID, req.ProductID, req.Provider, origin)
+		outcome, err := paymentGw.CreateOrderWithOptions(r.Context(), payment.CreateOrderOptions{
+			UserID:       userID,
+			ProductID:    req.ProductID,
+			ProviderID:   req.Provider,
+			SubPayType:   req.SubPayType,
+			PublicOrigin: origin,
+		})
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		ord := outcome.Order
 		clientCh := strings.ToLower(strings.TrimSpace(req.ClientChannel))
 		if clientCh != usportal.ClientChannelWeb && clientCh != usportal.ClientChannelDesktopApp {
 			clientCh = usportal.ClientChannelDesktopApp
@@ -1321,7 +1242,12 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 				UpdatedAt:       time.Now(),
 			})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"order": ord})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"order":        ord,
+			"scanTask":     outcome.ScanTask,
+			"qrSvg":        outcome.QRSvg,
+			"scanShortUrl": outcome.ScanShortURL,
+		})
 	})
 
 	// Admin membership catalog pricing, bonus points, bonus amount (赠送金额), and direct grant endpoints
@@ -3039,7 +2965,7 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/admin/membership/grant":
 		return true
 	}
-	if strings.HasPrefix(path, "/api/v1/payment/notify/") || strings.HasPrefix(path, "/api/v1/auth/avatar/") {
+	if strings.HasPrefix(path, "/api/v1/payment/notify/") || strings.HasPrefix(path, "/api/v1/payment/go/") || strings.HasPrefix(path, "/api/v1/auth/avatar/") {
 		return true
 	}
 	if path == "/website" || strings.HasPrefix(path, "/website/") {

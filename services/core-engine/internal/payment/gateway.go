@@ -90,6 +90,12 @@ type Gateway struct {
 	providerList []string
 	providers    map[string]Provider
 	state        gatewayPersistentState
+
+	scanTasks    *ScanTaskManager
+	qrGenerator  func(content string, pixelSize int) string
+	pollerMu     sync.Mutex
+	pollerCancel context.CancelFunc
+	pollInterval time.Duration
 }
 
 func NewGateway(dataDir, mode string, memberEngine *membership.Engine, httpClient *http.Client) (*Gateway, error) {
@@ -129,6 +135,9 @@ func NewGateway(dataDir, mode string, memberEngine *membership.Engine, httpClien
 			ProviderXunHuPay:     xunhu,
 			ProviderZhiFuFM:      zhifu,
 		},
+		scanTasks:    NewScanTaskManager(),
+		qrGenerator:  GenerateQRCodeSVG,
+		pollInterval: 5 * time.Second,
 	}
 	_ = gw.load()
 	return gw, nil
@@ -291,87 +300,16 @@ func (g *Gateway) ListProvidersAdmin() []ProviderAdminView {
 }
 
 func (g *Gateway) CreateOrder(ctx context.Context, userID, productID, providerID, publicOrigin string) (*membership.RechargeOrder, error) {
-	providerID = strings.TrimSpace(providerID)
-	if providerID == "" {
-		providerID = ProviderWeChatNative
-	}
-
-	if providerID == ProviderLocalSandbox {
-		if !g.IsSandboxAllowed() {
-			return nil, errors.New("当前生产服务器模式已禁用无签名沙盒渠道，请选择真实支付渠道充值")
-		}
-		ord, err := g.memberEngine.CreateRechargeOrder(userID, productID, ProviderLocalSandbox)
-		if err != nil {
-			return nil, err
-		}
-		exp := time.Now().Add(30 * time.Minute)
-		return g.memberEngine.AttachOrderCheckout(
-			ord.ID,
-			"sandbox-local",
-			1,
-			"sandbox",
-			fmt.Sprintf("sandbox://confirm?order=%s&fen=%d", ord.MerchantOrderNo, ord.AmountFen),
-			exp,
-		)
-	}
-
-	plugin, ok := g.providers[providerID]
-	if !ok {
-		return nil, fmt.Errorf("未知的支付渠道: %s", providerID)
-	}
-
-	g.mu.Lock()
-	latestRec := g.latestConfigLocked(providerID)
-	var decryptedCfg Config
-	if latestRec != nil && latestRec.Enabled {
-		var err error
-		decryptedCfg, err = DecryptConfigMap(g.masterKey, providerID, latestRec.ConfigCipher)
-		if err != nil {
-			g.mu.Unlock()
-			return nil, fmt.Errorf("解密渠道配置失败: %w", err)
-		}
-	}
-	g.mu.Unlock()
-
-	if latestRec == nil || !latestRec.Enabled {
-		return nil, fmt.Errorf("支付渠道【%s】尚未在后台配置或未启用，请管理员前往「⚙ 管理员后台 & 环境设置」配置密钥", plugin.Descriptor().Name)
-	}
-
-	ord, err := g.memberEngine.CreateRechargeOrder(userID, productID, providerID)
-	if err != nil {
-		return nil, err
-	}
-
-	origin := strings.TrimRight(strings.TrimSpace(publicOrigin), "/")
-	if origin == "" {
-		origin = "http://127.0.0.1:8080"
-	}
-	notifyURL := origin + "/api/v1/payment/notify/" + providerID
-	returnURL := origin + "/?paid_order=" + ord.MerchantOrderNo
-	expiresAt := time.Now().Add(15 * time.Minute)
-
-	checkout, err := plugin.CreateOrder(ctx, decryptedCfg, CreateOrderRequest{
-		MerchantOrderNo: ord.MerchantOrderNo,
-		Description:     ord.ProductName,
-		AmountFen:       ord.AmountFen,
-		Currency:        "CNY",
-		NotifyURL:       notifyURL,
-		ReturnURL:       returnURL,
-		ExpiresAt:       expiresAt,
+	outcome, err := g.CreateOrderWithOptions(ctx, CreateOrderOptions{
+		UserID:       userID,
+		ProductID:    productID,
+		ProviderID:   providerID,
+		PublicOrigin: publicOrigin,
 	})
 	if err != nil {
-		g.memberEngine.MarkOrderCreateFailed(ord.ID, err.Error())
 		return nil, err
 	}
-
-	return g.memberEngine.AttachOrderCheckout(
-		ord.ID,
-		latestRec.ID,
-		latestRec.Version,
-		checkout.Mode,
-		checkout.Value,
-		checkout.ExpiresAt,
-	)
+	return outcome.Order, nil
 }
 
 // ConfirmLocalSandbox allows unsigned confirmation ONLY for local_sandbox orders when sandbox is enabled.
@@ -389,7 +327,16 @@ func (g *Gateway) ConfirmLocalSandbox(orderID string, isAdmin bool) (*membership
 	if g.mode == "server" && ord.Provider != ProviderLocalSandbox {
 		return nil, nil, errors.New("真实支付渠道订单不允许跳过签名直接入账")
 	}
-	return g.memberEngine.ConfirmPaymentCallback(orderID, "SANDBOX-"+strings.ToUpper(RandomHex(5)))
+	updatedOrd, st, err := g.memberEngine.ConfirmPaymentCallback(orderID, "SANDBOX-"+strings.ToUpper(RandomHex(5)))
+	if err == nil && updatedOrd != nil && g.scanTasks != nil {
+		g.scanTasks.Update(updatedOrd.ID, func(t *ScanTask) {
+			t.Status = ScanStatusCredited
+			t.CreditedAt = updatedOrd.CreditedAt
+			t.LastUpstreamState = "SANDBOX_CONFIRMED"
+			t.LastError = ""
+		})
+	}
+	return updatedOrd, st, err
 }
 
 // HandleCallback verifies provider cryptographic signatures against the order's pinned config version,
@@ -493,13 +440,30 @@ func (g *Gateway) HandleCallback(ctx context.Context, providerID string, headers
 	}
 
 	if g.isEventProcessed(providerID, verified.EventID) || ord.Status == "credited" {
+		if g.scanTasks != nil {
+			g.scanTasks.Update(ord.ID, func(t *ScanTask) {
+				t.Status = ScanStatusCredited
+				t.CreditedAt = ord.CreditedAt
+				t.LastUpstreamState = verified.ProviderStatus
+				t.LastError = ""
+			})
+		}
 		rec := g.recordNotification(providerID, verified.EventID, usedRec, ord.MerchantOrderNo, ord.ID, verified.ProviderTradeNo, verified.AmountFen, rawBody, "duplicate", "")
 		return desc.SuccessResponse, rec, nil
 	}
 
-	if _, _, err := g.memberEngine.ConfirmPaymentCallback(ord.ID, verified.ProviderTradeNo); err != nil {
+	creditedOrd, _, err := g.memberEngine.ConfirmPaymentCallback(ord.ID, verified.ProviderTradeNo)
+	if err != nil {
 		rec := g.recordNotification(providerID, verified.EventID, usedRec, ord.MerchantOrderNo, ord.ID, verified.ProviderTradeNo, verified.AmountFen, rawBody, "rejected", err.Error())
 		return desc.FailureResponse, rec, err
+	}
+	if g.scanTasks != nil && creditedOrd != nil {
+		g.scanTasks.Update(creditedOrd.ID, func(t *ScanTask) {
+			t.Status = ScanStatusCredited
+			t.CreditedAt = creditedOrd.CreditedAt
+			t.LastUpstreamState = verified.ProviderStatus
+			t.LastError = ""
+		})
 	}
 
 	rec := g.recordNotification(providerID, verified.EventID, usedRec, ord.MerchantOrderNo, ord.ID, verified.ProviderTradeNo, verified.AmountFen, rawBody, "processed", "")

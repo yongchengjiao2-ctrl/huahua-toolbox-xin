@@ -152,13 +152,23 @@ func (p *XunHuPayProvider) CreateOrder(ctx context.Context, cfg Config, req Crea
 	}
 
 	mode := FirstNonEmpty(cfg["checkoutMode"], "qr_code")
-	val := strings.TrimSpace(flat["url_qrcode"])
-	if mode == "redirect" || val == "" {
-		if u := strings.TrimSpace(flat["url"]); u != "" {
-			val = u
-			if mode != "qr_code" || flat["url_qrcode"] == "" {
-				mode = "redirect"
-			}
+	urlQRCode := strings.TrimSpace(flat["url_qrcode"])
+	payURL := strings.TrimSpace(flat["url"])
+	qrImageURL := ""
+	if isLikelyQRImageURL(urlQRCode) {
+		qrImageURL = urlQRCode
+	}
+
+	var val string
+	if qrImageURL != "" {
+		// url_qrcode is a direct image URL; keep clickable pay URL as Value when available
+		val = FirstNonEmpty(payURL, urlQRCode)
+	} else if mode == "redirect" && payURL != "" {
+		val = payURL
+	} else {
+		val = FirstNonEmpty(urlQRCode, payURL)
+		if urlQRCode == "" && payURL != "" && mode == "qr_code" {
+			mode = "redirect"
 		}
 	}
 	if val == "" {
@@ -169,7 +179,153 @@ func (p *XunHuPayProvider) CreateOrder(ctx context.Context, cfg Config, req Crea
 	if expiresAt.IsZero() {
 		expiresAt = p.now().Add(5 * time.Minute)
 	}
-	return CheckoutResult{Mode: mode, Value: val, ExpiresAt: expiresAt}, nil
+	return CheckoutResult{
+		Mode:       mode,
+		Value:      val,
+		QRImageURL: qrImageURL,
+		ExpiresAt:  expiresAt,
+	}, nil
+}
+
+func isLikelyQRImageURL(raw string) bool {
+	u := strings.ToLower(strings.TrimSpace(raw))
+	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		return false
+	}
+	base := u
+	if idx := strings.IndexAny(base, "?#"); idx >= 0 {
+		base = base[:idx]
+	}
+	for _, ext := range []string{".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"} {
+		if strings.HasSuffix(base, ext) {
+			return true
+		}
+	}
+	return strings.Contains(u, "qrcode") || strings.Contains(u, "/qr/")
+}
+
+// QueryOrder queries XunHuPay order status via POST /payment/query.html with MD5 hash signing.
+func (p *XunHuPayProvider) QueryOrder(ctx context.Context, cfg Config, req QueryOrderRequest) (OrderQueryResult, error) {
+	if err := p.ValidateConfig(cfg); err != nil {
+		return OrderQueryResult{}, err
+	}
+	orderNo := strings.TrimSpace(req.MerchantOrderNo)
+	if orderNo == "" {
+		return OrderQueryResult{}, errors.New("虎皮椒查单缺少 out_trade_order")
+	}
+
+	gw, _ := parseCleanGateway(FirstNonEmpty(cfg["gateway"], defaultXunHuPayGateway), true)
+	params := map[string]string{
+		"appid":           strings.TrimSpace(cfg["appId"]),
+		"out_trade_order": orderNo,
+		"time":            strconv.FormatInt(p.now().Unix(), 10),
+		"nonce_str":       RandomHex(16),
+	}
+	if strings.TrimSpace(req.ProviderTradeNo) != "" {
+		params["open_order_id"] = strings.TrimSpace(req.ProviderTradeNo)
+	}
+	params["hash"] = XunHuPayHash(params, cfg["appSecret"])
+
+	payload, err := json.Marshal(params)
+	if err != nil {
+		return OrderQueryResult{}, err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, gw+"/payment/query.html", bytes.NewReader(payload))
+	if err != nil {
+		return OrderQueryResult{}, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json; charset=utf-8")
+
+	resp, err := p.client.Do(httpReq)
+	if err != nil {
+		return OrderQueryResult{}, fmt.Errorf("虎皮椒主动查单请求失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return OrderQueryResult{}, fmt.Errorf("读取虎皮椒查单响应失败: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return OrderQueryResult{}, fmt.Errorf("虎皮椒查单返回 HTTP %d", resp.StatusCode)
+	}
+
+	var env map[string]json.RawMessage
+	if err := json.Unmarshal(bytes.TrimPrefix(body, []byte("\xEF\xBB\xBF")), &env); err != nil {
+		return OrderQueryResult{}, fmt.Errorf("解析虎皮椒查单响应失败: %w", err)
+	}
+
+	flat := make(map[string]string, len(env))
+	for k, rawVal := range env {
+		trimVal := strings.TrimSpace(string(rawVal))
+		if trimVal == "" || trimVal == "null" || strings.HasPrefix(trimVal, "{") || strings.HasPrefix(trimVal, "[") {
+			continue
+		}
+		flat[k] = strings.Trim(trimVal, `"`)
+	}
+	if respHash := strings.TrimSpace(flat["hash"]); respHash != "" {
+		if !ConstantTimeHexEquals(respHash, XunHuPayHash(flat, cfg["appSecret"])) {
+			return OrderQueryResult{}, errors.New("虎皮椒查单响应签名校验失败")
+		}
+	}
+
+	errCode := strings.TrimSpace(flat["errcode"])
+	if errCode != "" && errCode != "0" {
+		return OrderQueryResult{}, fmt.Errorf("虎皮椒查单失败(errcode=%s): %s", errCode, FirstNonEmpty(flat["errmsg"], "未知错误"))
+	}
+
+	var dataObj struct {
+		Status        string          `json:"status"`
+		OpenOrderID   string          `json:"open_order_id"`
+		TransactionID string          `json:"transaction_id"`
+		TotalFee      json.RawMessage `json:"total_fee"`
+		TotalAmount   json.RawMessage `json:"total_amount"`
+		OutTradeOrder string          `json:"out_trade_order"`
+		TradeOrderID  string          `json:"trade_order_id"`
+	}
+	if rawData, ok := env["data"]; ok && len(rawData) > 0 && strings.HasPrefix(strings.TrimSpace(string(rawData)), "{") {
+		_ = json.Unmarshal(rawData, &dataObj)
+	}
+
+	status := strings.ToUpper(FirstNonEmpty(dataObj.Status, flat["status"]))
+	tradeNo := FirstNonEmpty(dataObj.TransactionID, dataObj.OpenOrderID, flat["transaction_id"], flat["open_order_id"])
+	feeStr := strings.Trim(strings.TrimSpace(string(dataObj.TotalFee)), `"`)
+	if feeStr == "" || feeStr == "null" {
+		feeStr = strings.Trim(strings.TrimSpace(string(dataObj.TotalAmount)), `"`)
+	}
+	if feeStr == "" || feeStr == "null" {
+		feeStr = FirstNonEmpty(flat["total_fee"], flat["total_amount"])
+	}
+
+	var amountFen int64
+	if feeStr != "" && feeStr != "null" {
+		if parsedFen, pErr := ParseYuanToFen(feeStr); pErr == nil && parsedFen > 0 {
+			amountFen = parsedFen
+		}
+	}
+
+	paid := false
+	closed := false
+	switch status {
+	case "OD":
+		paid = true
+		if tradeNo == "" {
+			tradeNo = "XH-" + orderNo
+		}
+	case "CD", "CLOSED":
+		closed = true
+	}
+
+	return OrderQueryResult{
+		MerchantOrderNo: FirstNonEmpty(dataObj.OutTradeOrder, dataObj.TradeOrderID, orderNo),
+		ProviderTradeNo: tradeNo,
+		ProviderStatus:  FirstNonEmpty(status, "WP"),
+		AmountFen:       amountFen,
+		Currency:        "CNY",
+		Paid:            paid,
+		Closed:          closed,
+		RawMessage:      flat["errmsg"],
+	}, nil
 }
 
 func (p *XunHuPayProvider) VerifyNotification(_ context.Context, cfg Config, _ http.Header, rawBody []byte) (VerifiedNotification, error) {
