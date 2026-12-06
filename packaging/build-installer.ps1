@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$AppVersion = "6.0.0"
 )
 $ErrorActionPreference = "Stop"
@@ -102,6 +102,7 @@ $requiredShellFiles = @(
     "NasRemoteHost.cs",
     "NativeAppsLauncher.cs",
     "NativeFileDialogs.cs",
+    "PetAgentHost.cs",
     "PetSpriteOverlay.cs",
     "Program.cs",
     "ReviewNativePlayerHost.cs",

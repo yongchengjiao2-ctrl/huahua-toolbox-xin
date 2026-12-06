@@ -221,6 +221,7 @@ func DefaultRouteFeatureResolver(r *http.Request) string {
 		{"/api/v1/studio/nas", "nas-files"},
 		{"/api/v1/chat", "team-chat"},
 		{"/api/v1/ecosystem/pet", "desktop-pet"},
+		{"/api/v1/pet-agent", "desktop-pet"},
 		{"/api/v1/ecosystem/games", "entertainment-suite"},
 	}
 

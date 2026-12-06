@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
 function Resolve-PortableGoExe {
@@ -77,6 +77,7 @@ $requiredShellFiles = @(
     "NasRemoteHost.cs",
     "NativeAppsLauncher.cs",
     "NativeFileDialogs.cs",
+    "PetAgentHost.cs",
     "PetSpriteOverlay.cs",
     "Program.cs",
     "ReviewNativePlayerHost.cs",

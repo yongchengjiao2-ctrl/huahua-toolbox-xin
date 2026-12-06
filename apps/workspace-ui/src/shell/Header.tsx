@@ -1,7 +1,8 @@
-﻿import { useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import {
   Bell,
   BookMarked,
+  Bot,
   Bug,
   CheckCheck,
   ExternalLink,
@@ -27,6 +28,7 @@ import { useWindows } from "@/core/window";
 import { SPACES } from "@/registry/tools";
 import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, Tooltip } from "@/ui";
 import { useChatUnread } from "@/features/chat";
+import { usePetAgentStore } from "@/features/pet";
 import { useNotices, useUpdaterStore } from "@/features/system";
 import { useTools } from "./useTools";
 import { showDesk, showSettings, useDesk } from "./deskStore";
@@ -126,6 +128,8 @@ export function Header() {
   const openLogin = useUi((s) => s.openLogin);
   const openSheet = useUi((s) => s.openSheet);
   const chat = useChatUnread();
+  const petHudOpen = usePetAgentStore((s) => s.hudOpen);
+  const petRealtimeOn = usePetAgentStore((s) => s.realtimeState !== "idle");
   const hasNewUpdate = useUpdaterStore((s) => Boolean(s.hasUpdate && !s.status?.isIgnored));
   const latestUpdateVersion = useUpdaterStore((s) => s.latestVersion);
 
@@ -277,6 +281,16 @@ export function Header() {
           }
         />
         <NotificationButton />
+        <button
+          type="button"
+          className={clsx("hh-chat-pill-btn", (petHudOpen || petRealtimeOn) && "hh-chat-pill-btn--active")}
+          onClick={() => usePetAgentStore.getState().toggleHud()}
+          title="召唤花花桌宠 AI 智能体与实时语音 (Ctrl+Shift+A)"
+        >
+          <Bot size={15} />
+          <span>桌宠AI</span>
+          {petRealtimeOn && <span className="hh-chat-pill-btn__dot">语音</span>}
+        </button>
         <button
           type="button"
           className={clsx("hh-chat-pill-btn", chatOpen && "hh-chat-pill-btn--active")}

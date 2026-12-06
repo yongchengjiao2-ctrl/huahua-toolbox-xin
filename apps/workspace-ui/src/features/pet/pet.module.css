@@ -181,3 +181,43 @@
   0%, 100% { transform: scale(1) rotate(-1.5deg); }
   50% { transform: scale(1.015) rotate(1.5deg); }
 }
+
+.speechBubble {
+  position: absolute;
+  right: 0;
+  top: -12px;
+  transform: translateY(-100%);
+  min-width: 170px;
+  max-width: 280px;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
+  font-size: var(--fs-12);
+  line-height: 1.45;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: petEnter var(--t-fast) var(--ease);
+}
+
+.speechBubbleWorking {
+  border-color: var(--accent);
+}
+
+.speechBubbleVoice {
+  border-color: var(--success);
+}
+
+.liveBadgeDot {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 0 3px rgba(62, 201, 138, 0.25);
+}
+
