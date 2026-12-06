@@ -23,8 +23,28 @@ function stop() {
   setTimeout(() => process.exit(0), 500).unref();
 }
 process.stdin.resume();
+process.stdin.setEncoding('utf8');
+let stdinBuf = '';
 process.stdin.on('end', stop);
-process.stdin.on('data', stop);
+process.stdin.on('close', stop);
+process.stdin.on('data', chunk => {
+  const cleaned = String(chunk || '').replace(/\uFEFF/g, '');
+  if (!cleaned) return;
+  stdinBuf += cleaned;
+  const lines = stdinBuf.split(/\r?\n/);
+  stdinBuf = lines.pop() || '';
+  for (const raw of lines) {
+    const cmd = raw.trim().toLowerCase();
+    if (cmd === 'quit' || cmd === 'exit' || cmd === 'stop') {
+      stop();
+      return;
+    }
+  }
+  const tail = stdinBuf.trim().toLowerCase();
+  if (tail === 'quit' || tail === 'exit' || tail === 'stop') {
+    stop();
+  }
+});
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
 

@@ -5,7 +5,7 @@ import { usePrefs } from "@/core/prefs";
 import { useConn } from "@/core/conn";
 import { ConfirmHost, Toaster } from "@/ui";
 import { AppShell, DetachedShell } from "@/shell/AppShell";
-import { installWindowNavigation } from "@/shell/deskStore";
+import { installWindowNavigation, useDesk } from "@/shell/deskStore";
 import { BootScreen } from "@/shell/BootScreen";
 import { AccountDialogs } from "@/features/account";
 import { SystemDialogs } from "@/features/system";
@@ -24,9 +24,10 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 账号切换后重新载入该账号的界面偏好
+  // 账号切换后重新载入该账号的界面偏好与板块上次工具记忆
   useEffect(() => {
     usePrefs.getState().loadRemote();
+    useDesk.getState().reloadLastTools();
   }, [userId]);
 
   useEffect(() => {

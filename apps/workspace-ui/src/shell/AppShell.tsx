@@ -3,7 +3,6 @@ import { ExternalLink } from "lucide-react";
 import { clsx } from "@/core/format";
 import { useHotkey } from "@/core/hooks";
 import { usePrefs } from "@/core/prefs";
-import { useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
 import { useWindows } from "@/core/window";
@@ -16,6 +15,7 @@ import { Desk } from "./Desk";
 import { ToolHost } from "./ToolHost";
 import { CommandPalette } from "./CommandPalette";
 import { BootScreen } from "./BootScreen";
+import { SplashIntro } from "./SplashIntro";
 import { useActiveTool } from "./useTools";
 import "./shell.css";
 
@@ -39,44 +39,56 @@ function useGlobalHotkeys() {
   });
   useHotkey("mod+d", (e) => {
     if (hasOpenLayer()) return;
-    if (useWindows.getState().wins.some((w) => w.mode !== "min")) {
+    if (useWindows.getState().focusedId) {
       e.preventDefault();
       useWindows.getState().minimizeAll();
     }
   });
+  useHotkey("alt+f", (e) => {
+    if (hasOpenLayer()) return;
+    if (useWindows.getState().focusedId) {
+      e.preventDefault();
+      usePrefs.getState().toggleStageSize();
+    }
+  });
 }
 
-/** 主工作台外壳：极简分类侧栏 + 桌面/分类启动台 + 可自由拖动窗口层 */
+/** 主工作台外壳：板块直出侧栏 + 左侧运行中快切图标栏 + 中屏/全屏保活舞台 */
 export function AppShell() {
   const phase = useSession((s) => s.phase);
   const compact = usePrefs((s) => s.compactSidebar);
   const focusedId = useWindows((s) => s.focusedId);
   useGlobalHotkeys();
 
-  // 当聊天窗口聚焦时收起聊天抽屉
+  // 当聊天页聚焦时收起聊天抽屉
   useEffect(() => {
     if (focusedId === "team-chat") useUi.getState().setChatDrawerOpen(false);
   }, [focusedId]);
 
-  if (phase !== "ready") return <BootScreen />;
-
   return (
-    <div className={clsx("hh-app", compact && "hh-app--compact")}>
-      <Sidebar />
-      <div className="hh-main">
-        <Header />
-        <main className="hh-viewport" id="hh-viewport">
-          <Desk />
-        </main>
-      </div>
-      <StatusBar />
-      <CommandPalette />
-      <ChatDrawer />
-    </div>
+    <>
+      {phase !== "ready" ? (
+        <BootScreen />
+      ) : (
+        <div className={clsx("hh-app", compact && "hh-app--compact")}>
+          <Sidebar />
+          <div className="hh-main">
+            <Header />
+            <main className="hh-viewport" id="hh-viewport">
+              <Desk />
+            </main>
+          </div>
+          <StatusBar />
+          <CommandPalette />
+          <ChatDrawer />
+        </div>
+      )}
+      <SplashIntro phase={phase} />
+    </>
   );
 }
 
-/** 独立工具窗口（/?tool=x&detached=1）：精简标题条 + 工具页 */
+/** 独立工具窗口（/?tool=x&detached=1）：精简标题条 + 全铺工具页（不播开机动画） */
 export function DetachedShell() {
   const phase = useSession((s) => s.phase);
   const { tool } = useActiveTool();

@@ -1,4 +1,5 @@
 import { RotateCcw, Cloud } from "lucide-react";
+import { clsx } from "@/core/format";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
 import { Button, HuahuaCat, HuahuaLogo, Spinner } from "@/ui";
@@ -12,7 +13,7 @@ function greeting() {
   return "晚上好，辛苦啦";
 }
 
-/** 启动 / 登录前 / 内核异常时的全屏界面 */
+/** 启动 / 登录前 / 内核异常时的全屏界面（与暗暖焦预热层无缝衔接，零闪烁） */
 export function BootScreen() {
   const phase = useSession((s) => s.phase);
   const err = useSession((s) => s.bootError);
@@ -20,16 +21,27 @@ export function BootScreen() {
   const openLogin = useUi((s) => s.openLogin);
 
   return (
-    <div className="hh-boot">
+    <div className={clsx("hh-boot", phase === "booting" && "hh-boot--warm-prewarm")}>
       <div className="hh-boot__card">
-        <HuahuaCat className="hh-boot__cat" mood={phase === "error" ? "curious" : phase === "needs-login" ? "happy" : "happy"} />
+        <div className="hh-boot__cat-wrap">
+          <div className="hh-boot__ring" aria-hidden="true" />
+          <HuahuaCat
+            className="hh-boot__cat"
+            mood={phase === "error" ? "curious" : "happy"}
+          />
+        </div>
         <div className="hh-row" style={{ gap: 10 }}>
           <HuahuaLogo size={32} />
           <span className="hh-boot__title">花花工具箱</span>
         </div>
         {phase === "booting" && (
-          <div className="hh-row hh-muted">
-            <Spinner /> 正在唤醒本机内核…
+          <div className="hh-boot__loading">
+            <div className="hh-row hh-muted">
+              <Spinner /> 正在唤醒本机内核…
+            </div>
+            <div className="hh-boot__shimmer" aria-hidden="true">
+              <span className="hh-boot__shimmer-bar" />
+            </div>
           </div>
         )}
         {phase === "needs-login" && (

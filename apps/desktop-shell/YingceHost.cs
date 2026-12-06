@@ -37,7 +37,7 @@ namespace HuahuaToolboxV6
         private readonly Button retryButton;
 
         private Process hostProcess;
-        private StreamWriter hostStdin;
+        private Stream hostStdinStream;
         private string activeOrigin = "";
         private string activeYingceDir = "";
         private bool bootStarted;
@@ -60,19 +60,20 @@ namespace HuahuaToolboxV6
             onToggleWindowMode = toggleWindowModeCallback;
             onYingcePathLinked = yingceLinkedCallback;
 
-            BackColor = Color.FromArgb(245, 249, 246);
+            BackColor = Color.FromArgb(16, 15, 20);
             Font = new Font("Microsoft YaHei UI", 9f);
 
             topBar = new Panel
             {
                 Dock = DockStyle.Top,
                 Height = 38,
-                BackColor = Color.FromArgb(236, 245, 239),
-                Padding = new Padding(10, 4, 10, 4)
+                BackColor = Color.FromArgb(24, 22, 31),
+                Padding = new Padding(10, 4, 10, 4),
+                Visible = false
             };
             topBar.Paint += delegate(object s, PaintEventArgs pe)
             {
-                using (var pen = new Pen(Color.FromArgb(204, 224, 212)))
+                using (var pen = new Pen(Color.FromArgb(52, 46, 62)))
                 {
                     pe.Graphics.DrawLine(pen, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
                 }
@@ -83,7 +84,7 @@ namespace HuahuaToolboxV6
                 Text = "✦ 影策个人版 · 无限画布引擎",
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft,
-                ForeColor = Color.FromArgb(24, 72, 48),
+                ForeColor = Color.FromArgb(246, 241, 231),
                 Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold),
                 AutoEllipsis = true
             };
@@ -126,23 +127,23 @@ namespace HuahuaToolboxV6
             topBar.Controls.Add(titleLabel);
             topBar.Controls.Add(rightButtons);
 
-            stagePanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+            stagePanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(16, 15, 20) };
             webView = new WebView2
             {
                 Dock = DockStyle.Fill,
-                DefaultBackgroundColor = Color.White
+                DefaultBackgroundColor = Color.FromArgb(16, 15, 20)
             };
 
             overlayPanel = new Panel
             {
                 Dock = DockStyle.Fill,
-                BackColor = Color.FromArgb(244, 250, 246)
+                BackColor = Color.FromArgb(16, 15, 20)
             };
 
             var card = new Panel
             {
                 Size = new Size(640, 310),
-                BackColor = Color.White,
+                BackColor = Color.FromArgb(28, 26, 35),
                 BorderStyle = BorderStyle.FixedSingle
             };
 
@@ -150,7 +151,7 @@ namespace HuahuaToolboxV6
             {
                 Text = "✦ 正在启动影策个人版…",
                 Font = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(22, 108, 68),
+                ForeColor = Color.FromArgb(244, 176, 74),
                 Location = new Point(30, 26),
                 Size = new Size(580, 34)
             };
@@ -159,7 +160,7 @@ namespace HuahuaToolboxV6
             {
                 Text = "正在拉起本机影策后端（canvas-backend）与语音服务（whisper-server），请稍候…",
                 Font = new Font("Microsoft YaHei UI", 9.8f),
-                ForeColor = Color.FromArgb(62, 78, 68),
+                ForeColor = Color.FromArgb(196, 188, 178),
                 Location = new Point(30, 72),
                 Size = new Size(580, 118)
             };
@@ -225,17 +226,18 @@ namespace HuahuaToolboxV6
                 Cursor = Cursors.Hand,
                 Margin = new Padding(6, 0, 0, 0),
                 Font = new Font("Microsoft YaHei UI", 8.8f, primary ? FontStyle.Bold : FontStyle.Regular),
-                BackColor = primary ? Color.FromArgb(24, 128, 80) : Color.White,
-                ForeColor = primary ? Color.White : Color.FromArgb(30, 76, 52)
+                BackColor = primary ? Color.FromArgb(244, 176, 74) : Color.FromArgb(35, 32, 44),
+                ForeColor = primary ? Color.FromArgb(29, 20, 8) : Color.FromArgb(240, 234, 224)
             };
             btn.FlatAppearance.BorderSize = primary ? 0 : 1;
-            btn.FlatAppearance.BorderColor = Color.FromArgb(174, 206, 186);
+            btn.FlatAppearance.BorderColor = Color.FromArgb(72, 64, 86);
             return btn;
         }
 
         public void SetStandaloneMode(bool isStandalone)
         {
             standaloneMode = isStandalone;
+            topBar.Visible = isStandalone;
             popoutButton.Text = isStandalone ? "⤵ 停靠回工作台" : "🗗 独立大窗";
         }
 
@@ -356,7 +358,8 @@ namespace HuahuaToolboxV6
                 {
                     throw new InvalidOperationException("无法启动影策本地 Node 宿主进程。");
                 }
-                hostStdin = hostProcess.StandardInput;
+                // Hold the raw BaseStream without writing/flushing any StreamWriter UTF-8 BOM preamble.
+                hostStdinStream = hostProcess.StandardInput.BaseStream;
 
                 var stderrBuf = new StringBuilder();
                 hostProcess.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e)
@@ -508,11 +511,18 @@ namespace HuahuaToolboxV6
         public void StopHostProcess()
         {
             activeOrigin = "";
-            StreamWriter stdin = hostStdin;
-            hostStdin = null;
-            if (stdin != null)
+            Stream stdinStream = hostStdinStream;
+            hostStdinStream = null;
+            if (stdinStream != null)
             {
-                try { stdin.Close(); stdin.Dispose(); } catch { }
+                try
+                {
+                    byte[] quitBytes = Encoding.ASCII.GetBytes("quit\n");
+                    stdinStream.Write(quitBytes, 0, quitBytes.Length);
+                    stdinStream.Flush();
+                }
+                catch { }
+                try { stdinStream.Close(); stdinStream.Dispose(); } catch { }
             }
 
             Process proc = hostProcess;
@@ -557,16 +567,35 @@ namespace HuahuaToolboxV6
         private readonly StudioShellForm ownerShell;
         private readonly string baseDir;
         private readonly Action<string> onPathLinked;
+        private readonly Action<string, bool> onOverlayStateChanged;
         private YingceWorkspacePanel panel;
         private Form standaloneForm;
         private bool isDocked;
         private Rectangle lastDockBounds = Rectangle.Empty;
 
-        public YingceHostController(StudioShellForm shell, string appBaseDir, Action<string> pathLinkedCallback)
+        public YingceHostController(
+            StudioShellForm shell,
+            string appBaseDir,
+            Action<string> pathLinkedCallback,
+            Action<string, bool> overlayStateChangedCallback)
         {
             ownerShell = shell;
             baseDir = appBaseDir;
             onPathLinked = pathLinkedCallback;
+            onOverlayStateChanged = overlayStateChangedCallback;
+        }
+
+        public YingceHostController(StudioShellForm shell, string appBaseDir, Action<string> pathLinkedCallback)
+            : this(shell, appBaseDir, pathLinkedCallback, null)
+        {
+        }
+
+        private void NotifyOverlayState(string mode, bool visible)
+        {
+            if (onOverlayStateChanged != null)
+            {
+                try { onOverlayStateChanged(mode, visible); } catch { }
+            }
         }
 
         private YingceWorkspacePanel EnsurePanel()
@@ -619,6 +648,7 @@ namespace HuahuaToolboxV6
             if (isDocked)
             {
                 AttachToStandaloneWindow(panel);
+                NotifyOverlayState("window", true);
             }
             else
             {
@@ -626,6 +656,7 @@ namespace HuahuaToolboxV6
                     ? lastDockBounds
                     : new Rectangle(240, 56, Math.Max(400, ownerShell.ClientSize.Width - 240), Math.Max(300, ownerShell.ClientSize.Height - 56));
                 AttachDocked(panel, target);
+                NotifyOverlayState("dock", true);
             }
         }
 
@@ -665,14 +696,22 @@ namespace HuahuaToolboxV6
 
             if (standaloneForm == null || standaloneForm.IsDisposed)
             {
+                Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+                if (wa.Width <= 0 || wa.Height <= 0)
+                {
+                    wa = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1440, 900);
+                }
+                int formW = Math.Max(900, Math.Min(1440, wa.Width - 36));
+                int formH = Math.Max(600, Math.Min(900, wa.Height - 36));
+
                 standaloneForm = new Form
                 {
                     Text = "✦ 影策个人版 · 无限画布（独立大窗）",
-                    Size = new Size(1440, 900),
-                    MinimumSize = new Size(960, 620),
+                    Size = new Size(formW, formH),
+                    MinimumSize = new Size(Math.Min(960, formW), Math.Min(620, formH)),
                     StartPosition = FormStartPosition.CenterScreen,
                     ShowInTaskbar = true,
-                    BackColor = Color.White
+                    BackColor = Color.FromArgb(16, 15, 20)
                 };
                 if (ownerShell.Icon != null) standaloneForm.Icon = ownerShell.Icon;
                 standaloneForm.FormClosing += delegate(object s, FormClosingEventArgs e)
@@ -681,6 +720,7 @@ namespace HuahuaToolboxV6
                     {
                         e.Cancel = true;
                         standaloneForm.Hide();
+                        NotifyOverlayState("window", false);
                     }
                 };
             }

@@ -8,3 +8,4 @@ export * from "./Table";
 export * from "./overlay";
 export * from "./feedback";
 export * from "./brand";
+export * from "./PathPicker";

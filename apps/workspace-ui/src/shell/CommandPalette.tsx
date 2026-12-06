@@ -5,6 +5,8 @@ import {
   Copy,
   CreditCard,
   ExternalLink,
+  Maximize2,
+  Minimize2,
   Moon,
   MessagesSquare,
   PanelLeft,
@@ -29,7 +31,8 @@ import { SPACES, type ResolvedTool } from "@/registry/tools";
 import { useWindows } from "@/core/window";
 import { Kbd, toast } from "@/ui";
 import { useTools } from "./useTools";
-import { showDesk, showSettings } from "./deskStore";
+import { openSpaceDirect, showSettings } from "./deskStore";
+import { togglePinnedSync } from "./PinnedPicker";
 
 interface Cmd {
   id: string;
@@ -132,7 +135,7 @@ function PaletteInner({ close }: { close: () => void }) {
         run: () => prefs.setAppearance(prefs.resolvedAppearance === "dark" ? "light" : "dark"),
       },
       { id: "act:system", title: "外观跟随系统", icon: <Monitor />, keywords: "主题 系统 system theme", run: () => prefs.setAppearance("system") },
-      { id: "act:desk", title: "最小化全部窗口（显示桌面）", icon: <PanelLeft />, meta: "Ctrl D", keywords: "桌面 最小化 窗口 desk", run: () => useWindows.getState().minimizeAll() },
+      { id: "act:desk", title: "返回首页桌面", icon: <PanelLeft />, meta: "Ctrl D", keywords: "桌面 首页 返回 desk home", run: () => useWindows.getState().minimizeAll() },
       { id: "act:sidebar", title: prefs.compactSidebar ? "展开侧栏" : "收起侧栏", icon: <PanelLeft />, meta: "Ctrl B", keywords: "侧栏 导航 sidebar", run: () => prefs.setCompactSidebar(!prefs.compactSidebar) },
       { id: "act:announce", title: "查看系统公告", icon: <Megaphone />, keywords: "公告 通知 announcement", run: () => ui.openSheet("announcement") },
       { id: "act:music", title: "打开洛雪音乐", icon: <Music />, keywords: "音乐 洛雪 bgm music", run: () => ui.openSheet("lx-music") },
@@ -142,22 +145,30 @@ function PaletteInner({ close }: { close: () => void }) {
         const I = sp.icon;
         return {
           id: "space:" + sp.id,
-          title: `进入分类：${sp.name}`,
+          title: `进入板块：${sp.name}`,
           desc: sp.desc,
           icon: <I />,
-          keywords: `分类 ${sp.name} ${sp.eyebrow} ${sp.desc}`,
-          run: () => showDesk(sp.id),
+          keywords: `分类 板块 ${sp.name} ${sp.eyebrow} ${sp.desc}`,
+          run: () => openSpaceDirect(sp.id),
         };
       }),
     ];
     if (active && active.id !== "home") {
       list.unshift(
         {
+          id: "act:stage-size",
+          title: prefs.stageSize === "full" ? "切换到中等屏幕（展开板块子工具条）" : "放大到全屏沉浸模式",
+          icon: prefs.stageSize === "full" ? <Minimize2 /> : <Maximize2 />,
+          meta: "Alt F",
+          keywords: "全屏 中屏 放大 沉浸 尺寸 stage fullscreen medium",
+          run: () => prefs.toggleStageSize(),
+        },
+        {
           id: "act:pin",
           title: pinned.includes(active.id) ? `从我的常用移除「${active.short}」` : `把「${active.short}」加入我的常用`,
           icon: <Star />,
           keywords: "收藏 常用 置顶 pin",
-          run: () => prefs.togglePinned(active.id),
+          run: () => togglePinnedSync(active.id),
         },
         {
           id: "act:detach",

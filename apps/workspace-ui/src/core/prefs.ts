@@ -4,6 +4,16 @@ import { effectiveUserId } from "./conn";
 
 export type Appearance = "light" | "dark" | "system";
 export type Accent = "warm" | "green" | "slate" | "purple";
+export type StageSize = "medium" | "full";
+
+export const DEFAULT_PINNED_TOOLS: string[] = [
+  "huahua-edit",
+  "831-episode-download",
+  "tts-studio",
+  "yingce-collab-canvas",
+  "audio-library",
+  "review-workspace",
+];
 
 export const ACCENTS: { id: Accent; name: string; swatch: string }[] = [
   { id: "warm", name: "花花金", swatch: "#F4B04A" },
@@ -16,8 +26,10 @@ interface PrefsState {
   appearance: Appearance;
   accent: Accent;
   compactSidebar: boolean;
+  stageSize: StageSize;
   offWorkReminderEnabled: boolean;
   pinned: string[];
+  pinnedTouched: boolean;
   recent: string[];
   collapsedSpaces: string[];
   lastReadAnnouncementVersion: number;
@@ -28,8 +40,11 @@ interface PrefsStore extends PrefsState {
   setAppearance: (a: Appearance) => void;
   setAccent: (a: Accent) => void;
   setCompactSidebar: (v: boolean) => void;
+  setStageSize: (size: StageSize) => void;
+  toggleStageSize: () => void;
   setOffWorkReminder: (v: boolean) => void;
   togglePinned: (toolId: string) => void;
+  resetDefaultPinned: () => void;
   pushRecent: (toolId: string) => void;
   toggleSpaceCollapsed: (spaceId: string) => void;
   loadRemote: () => Promise<void>;
@@ -41,28 +56,60 @@ const DEFAULTS: PrefsState = {
   appearance: "dark",
   accent: "warm",
   compactSidebar: false,
+  stageSize: "medium",
   offWorkReminderEnabled: true,
-  pinned: [],
+  pinned: [...DEFAULT_PINNED_TOOLS],
+  pinnedTouched: false,
   recent: [],
   collapsedSpaces: [],
   lastReadAnnouncementVersion: 0,
 };
 
+function notifyStageResize() {
+  if (typeof window === "undefined") return;
+  window.requestAnimationFrame(() => {
+    window.dispatchEvent(new Event("resize"));
+    window.requestAnimationFrame(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+  });
+}
+
 function storageKey() {
   return `huahua_v7_prefs_${effectiveUserId()}`;
+}
+
+function normalizePrefs(raw: Partial<PrefsState> | null | undefined): PrefsState {
+  const merged: PrefsState = { ...DEFAULTS, ...(raw || {}) };
+  merged.stageSize = raw?.stageSize === "full" ? "full" : "medium";
+  const rawPinned = Array.isArray(raw?.pinned) ? raw!.pinned.filter((x) => typeof x === "string" && x && x !== "home") : null;
+  const touched = Boolean(raw?.pinnedTouched);
+  if (rawPinned === null) {
+    merged.pinned = [...DEFAULT_PINNED_TOOLS];
+    merged.pinnedTouched = false;
+  } else if (rawPinned.length === 0 && !touched) {
+    merged.pinned = [...DEFAULT_PINNED_TOOLS];
+    merged.pinnedTouched = false;
+  } else {
+    merged.pinned = Array.from(new Set(rawPinned));
+    merged.pinnedTouched = touched || rawPinned.length > 0;
+  }
+  merged.recent = Array.isArray(raw?.recent) ? raw!.recent.filter((x) => typeof x === "string" && x && x !== "home") : [];
+  merged.collapsedSpaces = Array.isArray(raw?.collapsedSpaces) ? raw!.collapsedSpaces : [];
+  return merged;
 }
 
 function loadLocal(): PrefsState {
   try {
     const raw = localStorage.getItem(storageKey());
-    if (raw) return { ...DEFAULTS, ...JSON.parse(raw) };
+    if (raw) return normalizePrefs(JSON.parse(raw));
     // 迁移旧版主题
     const legacy = localStorage.getItem(`huahua_v6_theme_${effectiveUserId()}`);
-    if (legacy) return { ...DEFAULTS, ...fromLegacyTheme(legacy) };
+    if (legacy) return normalizePrefs(fromLegacyTheme(legacy));
   } catch {
     /* ignore */
   }
-  return { ...DEFAULTS };
+  return normalizePrefs(null);
 }
 
 function fromLegacyTheme(id: string): Partial<PrefsState> {
@@ -104,8 +151,10 @@ export const usePrefs = create<PrefsStore>((set, get) => {
       appearance: s.appearance,
       accent: s.accent,
       compactSidebar: s.compactSidebar,
+      stageSize: s.stageSize,
       offWorkReminderEnabled: s.offWorkReminderEnabled,
       pinned: s.pinned,
+      pinnedTouched: s.pinnedTouched,
       recent: s.recent,
       collapsedSpaces: s.collapsedSpaces,
       lastReadAnnouncementVersion: s.lastReadAnnouncementVersion,
@@ -141,6 +190,20 @@ export const usePrefs = create<PrefsStore>((set, get) => {
       set({ compactSidebar: v });
       persist();
       saveRemote({ compactSidebar: v });
+      notifyStageResize();
+    },
+    setStageSize: (size) => {
+      const next: StageSize = size === "full" ? "full" : "medium";
+      if (get().stageSize === next) return;
+      set({ stageSize: next });
+      persist();
+      notifyStageResize();
+    },
+    toggleStageSize: () => {
+      const next: StageSize = get().stageSize === "full" ? "medium" : "full";
+      set({ stageSize: next });
+      persist();
+      notifyStageResize();
     },
     setOffWorkReminder: (v) => {
       set({ offWorkReminderEnabled: v });
@@ -148,8 +211,19 @@ export const usePrefs = create<PrefsStore>((set, get) => {
       saveRemote({ offWorkReminderEnabled: v });
     },
     togglePinned: (id) => {
+      if (!id || id === "home") return;
       const cur = get().pinned;
-      set({ pinned: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id] });
+      set({
+        pinned: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id],
+        pinnedTouched: true,
+      });
+      persist();
+    },
+    resetDefaultPinned: () => {
+      set({
+        pinned: [...DEFAULT_PINNED_TOOLS],
+        pinnedTouched: true,
+      });
       persist();
     },
     pushRecent: (id) => {

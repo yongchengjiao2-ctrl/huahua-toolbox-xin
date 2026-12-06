@@ -5,16 +5,41 @@
  * 发出：chat_attention / chat_clear_attention / chat_toast / open_standalone_chat /
  *       open_detached_tool / desktop_pet_update /
  *       open_real_yingce / open_831_browser / update_overlay_bounds / hide_embedded_overlays /
- *       open_huahua_film / open_lx_music / open_lx_music_sources /
- *       pick_runtime_folder / get_native_capabilities
- * 接收：desktop_pet_native_sync / switch_chat_channel /
+ *       open_huahua_film / restore_huahua_film / open_lx_music / open_lx_music_sources /
+ *       pick_runtime_folder / get_native_capabilities /
+ *       pick_folder / pick_folders / pick_file / pick_files / save_file / open_in_explorer /
+ *       open_codex_edit / float_codex_edit / open_weftcut / open_tts_webview / reload_tts_webview / open_script_viewer /
+ *       open_vsr_host / open_manga_assistant / queue_manga_prompt / open_manga_credentials /
+ *       open_review_player / review_player_load_folder / review_player_seek / review_player_capture /
+ *       review_player_dock_jianying / hide_review_player /
+ *       open_nas_remote / probe_nas_dual_active /
+ *       leave_reminder_sync / leave_reminder_preview / leave_reminder_snooze /
+ *       leave_reminder_cancel_shutdown / leave_reminder_lock_screen /
+ *       open_arcade_window / open_fc_window / open_republic_window /
+ *       boss_key_hide_arcade / boss_key_restore_arcade / boss_key_toggle /
+ *       apply_self_update
+ * 接收：desktop_pet_native_sync / switch_chat_channel / 831_session_synced /
  *       native_overlay_state / native_app_launched / lx_music_sources_closed /
- *       runtime_folder_picked / native_capabilities
+ *       runtime_folder_picked / native_capabilities / native_dialog_result /
+ *       review_player_capture / review_player_state / nas_download_progress /
+ *       nas_download_completed / nas_use_folder_for_mix / nas_dual_active_result /
+ *       leave_reminder_state / arcade_score_recorded / self_update_result
  */
 
 type Handler = (msg: any) => void;
 
-export type RuntimeComponentKey = "yingce" | "lx-music" | "libvlc" | "ffmpeg" | "tts";
+export type RuntimeComponentKey =
+  | "yingce"
+  | "lx-music"
+  | "libvlc"
+  | "ffmpeg"
+  | "tts"
+  | "tts1"
+  | "tts2"
+  | "huahua-edit"
+  | "codex-edit";
+
+export type EmbeddedOverlayTarget = "yingce" | "browser831" | "codex" | "tts" | "vsr" | "manga" | "review" | "all";
 
 export interface NativeOverlayBounds {
   x: number;
@@ -37,8 +62,29 @@ export interface PickRuntimeFolderResult {
   error?: string;
 }
 
+export interface NativeFileFilter {
+  name: string;
+  extensions: string[] | string;
+}
+
+export interface NativeDialogOptions {
+  title?: string;
+  initialDir?: string;
+  filters?: NativeFileFilter[];
+  defaultFileName?: string;
+}
+
+export interface NativeDialogResult {
+  ok: boolean;
+  cancelled: boolean;
+  path: string;
+  paths: string[];
+  error?: string;
+}
+
 export interface NativeCapabilities {
   shellVersion?: string;
+  nativeFileDialogsSupported?: boolean;
   yingceDetected: boolean;
   yingcePath: string;
   yingceHostDetected: boolean;
@@ -50,12 +96,36 @@ export interface NativeCapabilities {
   lxMusicPath: string;
   libvlcDetected: boolean;
   libvlcPath: string;
+  huahuaEditDetected?: boolean;
+  huahuaEditPath?: string;
+  codexEditDetected?: boolean;
+  codexEditPath?: string;
+  weftCutDetected?: boolean;
+  weftCutPath?: string;
+  codexHostSupported?: boolean;
+  ttsHostSupported?: boolean;
+  scriptViewerHostSupported?: boolean;
+  vsrHostSupported?: boolean;
+  mangaHostSupported?: boolean;
+  reviewPlayerSupported?: boolean;
+  nasRemoteSupported?: boolean;
+  leaveReminderSupported?: boolean;
+  petSpriteSupported?: boolean;
+  arcadeHostSupported?: boolean;
+  selfUpdaterSupported?: boolean;
+  currentInstallDir?: string;
+  tts1Detected?: boolean;
+  tts1Path?: string;
+  tts2Detected?: boolean;
+  tts2Path?: string;
   runtimeLinksPath: string;
 }
 
 export interface NativeOverlayState {
-  target: "yingce" | "browser831" | "all" | string;
+  target: EmbeddedOverlayTarget | string;
   mode?: "dock" | "window";
+  engine?: string;
+  site?: string;
   visible: boolean;
   detected?: boolean;
   path?: string;
@@ -64,7 +134,7 @@ export interface NativeOverlayState {
 }
 
 export interface NativeAppLaunchedEvent {
-  app: "huahua-film" | "lx-music" | string;
+  app: "huahua-film" | "lx-music" | "weftcut" | "arcade" | "fc" | "republic" | string;
   ok: boolean;
   path?: string;
   error?: string;
@@ -102,6 +172,7 @@ function nextRequestId(prefix: string): string {
 function normalizeCapabilities(raw: any): NativeCapabilities {
   return {
     shellVersion: typeof raw?.shellVersion === "string" ? raw.shellVersion : undefined,
+    nativeFileDialogsSupported: typeof raw?.nativeFileDialogsSupported === "boolean" ? raw.nativeFileDialogsSupported : true,
     yingceDetected: Boolean(raw?.yingceDetected),
     yingcePath: String(raw?.yingcePath || ""),
     yingceHostDetected: Boolean(raw?.yingceHostDetected),
@@ -113,6 +184,29 @@ function normalizeCapabilities(raw: any): NativeCapabilities {
     lxMusicPath: String(raw?.lxMusicPath || ""),
     libvlcDetected: Boolean(raw?.libvlcDetected),
     libvlcPath: String(raw?.libvlcPath || ""),
+    huahuaEditDetected: Boolean(raw?.huahuaEditDetected),
+    huahuaEditPath: String(raw?.huahuaEditPath || ""),
+    codexEditDetected: Boolean(raw?.codexEditDetected),
+    codexEditPath: String(raw?.codexEditPath || ""),
+    weftCutDetected: Boolean(raw?.weftCutDetected),
+    weftCutPath: String(raw?.weftCutPath || ""),
+    codexHostSupported: typeof raw?.codexHostSupported === "boolean" ? raw.codexHostSupported : true,
+    ttsHostSupported: typeof raw?.ttsHostSupported === "boolean" ? raw.ttsHostSupported : true,
+    scriptViewerHostSupported:
+      typeof raw?.scriptViewerHostSupported === "boolean" ? raw.scriptViewerHostSupported : true,
+    vsrHostSupported: typeof raw?.vsrHostSupported === "boolean" ? raw.vsrHostSupported : true,
+    mangaHostSupported: typeof raw?.mangaHostSupported === "boolean" ? raw.mangaHostSupported : true,
+    reviewPlayerSupported: typeof raw?.reviewPlayerSupported === "boolean" ? raw.reviewPlayerSupported : true,
+    nasRemoteSupported: typeof raw?.nasRemoteSupported === "boolean" ? raw.nasRemoteSupported : true,
+    leaveReminderSupported: typeof raw?.leaveReminderSupported === "boolean" ? raw.leaveReminderSupported : true,
+    petSpriteSupported: typeof raw?.petSpriteSupported === "boolean" ? raw.petSpriteSupported : true,
+    arcadeHostSupported: typeof raw?.arcadeHostSupported === "boolean" ? raw.arcadeHostSupported : true,
+    selfUpdaterSupported: typeof raw?.selfUpdaterSupported === "boolean" ? raw.selfUpdaterSupported : true,
+    currentInstallDir: String(raw?.currentInstallDir || ""),
+    tts1Detected: Boolean(raw?.tts1Detected),
+    tts1Path: String(raw?.tts1Path || ""),
+    tts2Detected: Boolean(raw?.tts2Detected),
+    tts2Path: String(raw?.tts2Path || ""),
     runtimeLinksPath: String(raw?.runtimeLinksPath || ""),
   };
 }
@@ -254,7 +348,10 @@ export function open831Browser(
 }
 
 /** 实时同步已停靠原生嵌入层的屏幕物理矩形 */
-export function updateOverlayBounds(target: "yingce" | "browser831", el: HTMLElement | null): boolean {
+export function updateOverlayBounds(
+  target: "yingce" | "browser831" | "codex" | "tts" | "vsr" | "manga" | "review",
+  el: HTMLElement | null
+): boolean {
   if (!isInDesktopShell() || !el) return false;
   const bounds = measureElementBounds(el);
   if (bounds.width < 20 || bounds.height < 20) return false;
@@ -266,12 +363,13 @@ export function updateOverlayBounds(target: "yingce" | "browser831", el: HTMLEle
   });
 }
 
-/** 隐藏当前所有停靠在主窗体内的原生嵌入层（影策 / 831 浏览器） */
-export function hideEmbeddedOverlays(): boolean {
+/** 精准隐藏停靠在主窗体内的原生嵌入层（默认 "all"，支持按目标精准隐藏避免跨页误杀） */
+export function hideEmbeddedOverlays(target: EmbeddedOverlayTarget = "all"): boolean {
   if (!isInDesktopShell()) return false;
   return postDesktopShellMessage({
     type: "hide_embedded_overlays",
     action: "hide_embedded_overlays",
+    target,
   });
 }
 
@@ -301,6 +399,241 @@ export function openLxMusicSources(): boolean {
     action: "open_lx_music_sources",
   });
 }
+
+/* ------------------------------------------------------------------ R2 / R3 / R4 原生宿主标准消息桥（预留统一契约） */
+
+/** 打开原版 Codex 智能剪辑宿主（停靠或独立窗） */
+export function openCodexEdit(
+  mode: "dock" | "window" = "dock",
+  el?: HTMLElement | null,
+  extra?: { workDir?: string }
+): boolean {
+  if (!isInDesktopShell()) return false;
+  const safeMode = mode === "window" ? "window" : "dock";
+  const bounds = safeMode === "dock" && el ? measureElementBounds(el) : null;
+  return postDesktopShellMessage({
+    type: "open_codex_edit",
+    action: "open_codex_edit",
+    mode: safeMode,
+    workDir: extra?.workDir || "",
+    bounds,
+  });
+}
+
+/** 打开原版花花剪辑 / WeftCut 独立专业桌面版 */
+export function openHuahuaWeftcut(opts?: {
+  mode?: "dock" | "window";
+  projectDir?: string;
+  el?: HTMLElement | null;
+}): boolean {
+  if (!isInDesktopShell()) return false;
+  const safeMode = opts?.mode === "window" ? "window" : "dock";
+  const bounds = safeMode === "dock" && opts?.el ? measureElementBounds(opts.el) : null;
+  return postDesktopShellMessage({
+    type: "open_weftcut",
+    action: "open_weftcut",
+    mode: safeMode,
+    projectDir: opts?.projectDir || "",
+    bounds,
+  });
+}
+export const openWeftcut = openHuahuaWeftcut;
+
+/** 打开独立 Codex 悬浮助手窗（快捷键 Ctrl+Shift+E） */
+export function openCodexFloating(opts?: { workDir?: string; prompt?: string }): boolean {
+  if (!isInDesktopShell()) return false;
+  return postDesktopShellMessage({
+    type: "float_codex_edit",
+    action: "float_codex_edit",
+    workDir: opts?.workDir || "",
+    prompt: opts?.prompt || "",
+  });
+}
+export const floatCodexEdit = openCodexFloating;
+
+/** 打开本地 TTS 1.0 (7860) / 2.0 (8808) 原生 WebView2 宿主（停靠或独立窗） */
+export function openTtsEngine(
+  engine: "tts1" | "tts2",
+  mode: "dock" | "window" = "dock",
+  el?: HTMLElement | null,
+  url?: string
+): boolean {
+  if (!isInDesktopShell()) return false;
+  const safeMode = mode === "window" ? "window" : "dock";
+  const bounds = safeMode === "dock" && el ? measureElementBounds(el) : null;
+  return postDesktopShellMessage({
+    type: "open_tts_webview",
+    action: "open_tts_webview",
+    engine,
+    mode: safeMode,
+    url: url || "",
+    bounds,
+  });
+}
+export const openTtsWebview = openTtsEngine;
+
+/** 刷新当前原生 TTS WebView2 页面 */
+export function reloadTtsWebview(engine?: "tts1" | "tts2"): boolean {
+  if (!isInDesktopShell()) return false;
+  return postDesktopShellMessage({
+    type: "reload_tts_webview",
+    action: "reload_tts_webview",
+    engine: engine || "",
+  });
+}
+
+/** 打开独立悬浮剧本阅读器 / 飞书提词窗（F4 无边框 + 置顶 + 移出半透明） */
+export function openScriptViewerFloating(opts?: {
+  feishuUrl?: string;
+  episodeNumber?: number;
+  chapterTitle?: string;
+  chapterContent?: string;
+  scriptId?: string;
+  title?: string;
+  content?: string;
+}): boolean {
+  if (!isInDesktopShell()) return false;
+  return postDesktopShellMessage({
+    type: "open_script_viewer",
+    action: "open_script_viewer",
+    feishuUrl: opts?.feishuUrl || "",
+    episodeNumber: opts?.episodeNumber ?? 1,
+    chapterTitle: opts?.chapterTitle || opts?.title || "",
+    chapterContent: opts?.chapterContent || opts?.content || "",
+    scriptId: opts?.scriptId || "",
+  });
+}
+export const openScriptViewer = openScriptViewerFloating;
+
+/* ------------------------------------------------------------------ 全局原生 Windows 文件管理器对话框 API */
+
+function requestNativeDialog(
+  kind: "pick_folder" | "pick_folders" | "pick_file" | "pick_files" | "save_file" | "open_in_explorer",
+  extraPayload: Record<string, any>
+): Promise<NativeDialogResult> {
+  if (!isInDesktopShell()) {
+    return Promise.resolve({
+      ok: false,
+      cancelled: false,
+      path: "",
+      paths: [],
+      error: "当前处于浏览器模式，无法调用 Windows 原生资源管理器；请在桌面客户端中操作或直接粘贴路径。",
+    });
+  }
+
+  return new Promise<NativeDialogResult>((resolve) => {
+    const requestId = nextRequestId("dlg");
+    let settled = false;
+
+    const finish = (res: NativeDialogResult) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      unsub();
+      resolve(res);
+    };
+
+    const unsub = onDesktopMessage("native_dialog_result", (msg) => {
+      const msgReqId = String(msg?.requestId || "");
+      if (msgReqId !== requestId) return;
+      const rawPaths = Array.isArray(msg?.paths)
+        ? msg.paths.map((p: any) => String(p || "")).filter(Boolean)
+        : [];
+      const singlePath = String(msg?.path || rawPaths[0] || "");
+      finish({
+        ok: Boolean(msg?.ok),
+        cancelled: Boolean(msg?.cancelled),
+        path: singlePath,
+        paths: rawPaths.length ? rawPaths : singlePath ? [singlePath] : [],
+        error: msg?.error ? String(msg.error) : undefined,
+      });
+    });
+
+    const timer = window.setTimeout(() => {
+      finish({
+        ok: false,
+        cancelled: true,
+        path: "",
+        paths: [],
+        error: "等待 Windows 资源管理器选择超时，请重试。",
+      });
+    }, 600_000);
+
+    const sent = postDesktopShellMessage({
+      type: kind,
+      action: kind,
+      requestId,
+      ...extraPayload,
+    });
+    if (!sent) {
+      finish({
+        ok: false,
+        cancelled: false,
+        path: "",
+        paths: [],
+        error: "未能与桌面壳通信，请确认正在花花工具箱桌面客户端中运行。",
+      });
+    }
+  });
+}
+
+/** 弹出 Windows 现代单文件选择框，返回本机绝对路径 */
+export function pickFile(opts: NativeDialogOptions = {}): Promise<NativeDialogResult> {
+  return requestNativeDialog("pick_file", {
+    title: opts.title || "",
+    initialDir: opts.initialDir || "",
+    filters: opts.filters || [],
+  });
+}
+
+/** 弹出 Windows 现代多文件选择框，返回本机绝对路径数组 */
+export function pickFiles(opts: NativeDialogOptions = {}): Promise<NativeDialogResult> {
+  return requestNativeDialog("pick_files", {
+    title: opts.title || "",
+    initialDir: opts.initialDir || "",
+    filters: opts.filters || [],
+  });
+}
+
+/** 弹出 Windows 现代 Explorer 单文件夹选择框（支持粘贴本地/UNC 路径） */
+export function pickFolder(
+  opts: Omit<NativeDialogOptions, "filters" | "defaultFileName"> = {}
+): Promise<NativeDialogResult> {
+  return requestNativeDialog("pick_folder", {
+    title: opts.title || "",
+    initialDir: opts.initialDir || "",
+  });
+}
+
+/** 弹出 Windows 现代 Explorer 多文件夹选择框（FOS_ALLOWMULTISELECT） */
+export function pickFolders(
+  opts: Omit<NativeDialogOptions, "filters" | "defaultFileName"> = {}
+): Promise<NativeDialogResult> {
+  return requestNativeDialog("pick_folders", {
+    title: opts.title || "",
+    initialDir: opts.initialDir || "",
+  });
+}
+
+/** 弹出 Windows 现代保存文件对话框，返回保存目标绝对路径 */
+export function saveFile(opts: NativeDialogOptions = {}): Promise<NativeDialogResult> {
+  return requestNativeDialog("save_file", {
+    title: opts.title || "",
+    initialDir: opts.initialDir || "",
+    defaultFileName: opts.defaultFileName || "",
+    filters: opts.filters || [],
+  });
+}
+
+/** 在 Windows 资源管理器中打开指定目录，或定位并选中指定文件 */
+export function openInExplorer(path: string, selectFile = true): Promise<NativeDialogResult> {
+  return requestNativeDialog("open_in_explorer", {
+    path: String(path || "").trim(),
+    selectFile: Boolean(selectFile),
+  });
+}
+
+/* ------------------------------------------------------------------ 外置运行库目录挂载 & 桌面能力查询 */
 
 /** 调用 Windows 原生文件夹选择对话框挂载外置运行库 / 软件目录 */
 export function pickRuntimeFolder(
@@ -428,6 +761,8 @@ export function onNativeOverlayState(handler: (state: NativeOverlayState) => voi
     handler({
       target: String(msg?.target || ""),
       mode: msg?.mode === "window" ? "window" : msg?.mode === "dock" ? "dock" : undefined,
+      engine: typeof msg?.engine === "string" ? msg.engine : undefined,
+      site: typeof msg?.site === "string" ? msg.site : undefined,
       visible: Boolean(msg?.visible),
       detected: typeof msg?.detected === "boolean" ? msg.detected : undefined,
       path: typeof msg?.path === "string" ? msg.path : undefined,
@@ -445,5 +780,72 @@ export function onNativeAppLaunched(handler: (ev: NativeAppLaunchedEvent) => voi
       path: typeof msg?.path === "string" ? msg.path : undefined,
       error: typeof msg?.error === "string" ? msg.error : undefined,
     });
+  });
+}
+
+export interface SelfUpdateOptions {
+  installerPath: string;
+  expectedSha256?: string;
+  showMiniUi?: boolean;
+}
+
+export interface SelfUpdateResult {
+  ok: boolean;
+  message?: string;
+  error?: string;
+}
+
+/** 触发桌面壳安全自更新宿主：四道门禁复验后拉起新版安装器原地无锁覆盖并自动重启 */
+export function applySelfUpdate(opts: SelfUpdateOptions): Promise<SelfUpdateResult> {
+  if (!isInDesktopShell()) {
+    return Promise.resolve({
+      ok: false,
+      error: "当前处于浏览器模式，无法自动关闭重启桌面端；请直接在下载目录双击新版安装包完成升级。",
+    });
+  }
+
+  return new Promise<SelfUpdateResult>((resolve) => {
+    const requestId = nextRequestId("upd");
+    let settled = false;
+
+    const finish = (res: SelfUpdateResult) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      unsub();
+      resolve(res);
+    };
+
+    const unsub = onDesktopMessage("self_update_result", (msg) => {
+      const msgReqId = String(msg?.requestId || "");
+      if (msgReqId && msgReqId !== requestId) return;
+      finish({
+        ok: Boolean(msg?.ok),
+        message: msg?.message ? String(msg.message) : undefined,
+        error: msg?.error ? String(msg.error) : undefined,
+      });
+    });
+
+    const timer = window.setTimeout(() => {
+      finish({
+        ok: false,
+        error: "等待桌面更新宿主响应超时，请稍后重试或打开安装包所在目录手动安装。",
+      });
+    }, 30_000);
+
+    const sent = postDesktopShellMessage({
+      type: "apply_self_update",
+      action: "apply_self_update",
+      requestId,
+      installerPath: String(opts.installerPath || "").trim(),
+      expectedSha256: String(opts.expectedSha256 || "").trim(),
+      showMiniUi: opts.showMiniUi !== false,
+    });
+    if (!sent) {
+      finish({
+        ok: false,
+        error: "未能与桌面宿主壳通信，请确认正在花花工具箱桌面客户端中运行。",
+      });
+    }
   });
 }

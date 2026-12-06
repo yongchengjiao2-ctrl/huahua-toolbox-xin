@@ -118,9 +118,18 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
         setOverlayState(st);
         if (st.mode === "window" && st.visible) {
           setPoppedOut(true);
+          mountedDockRef.current = false;
         } else if (st.mode === "dock" && st.visible) {
           setPoppedOut(false);
+          mountedDockRef.current = true;
+        } else if (st.mode === "window" && !st.visible) {
+          setPoppedOut(false);
+          mountedDockRef.current = false;
+        } else if (!st.visible) {
+          mountedDockRef.current = false;
         }
+      } else if (st.target === "all" && !st.visible) {
+        mountedDockRef.current = false;
       }
     });
     return () => {
@@ -136,7 +145,7 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
 
     if (!shouldDock || !el) {
       if (mountedDockRef.current) {
-        hideEmbeddedOverlays();
+        hideEmbeddedOverlays("yingce");
         mountedDockRef.current = false;
         lastRectKeyRef.current = "";
       }
@@ -150,7 +159,15 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
     const syncBounds = (forceOpen: boolean) => {
       if (disposed || !stageRef.current) return;
       const b = measureElementBounds(stageRef.current);
-      if (b.width < 40 || b.height < 40) return;
+      // 全铺保活隐藏 (display: none) 时宽高退化为 0，必须主动隐藏原生覆层防止前景幽灵覆屏
+      if (b.width < 40 || b.height < 40) {
+        if (mountedDockRef.current) {
+          hideEmbeddedOverlays("yingce");
+          mountedDockRef.current = false;
+          lastRectKeyRef.current = "";
+        }
+        return;
+      }
       const key = `${b.x},${b.y},${b.width},${b.height}`;
       if (!forceOpen && key === lastRectKeyRef.current) return;
       lastRectKeyRef.current = key;
@@ -204,11 +221,11 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
     };
   }, [inShell, shouldDock, winState?.x, winState?.y, winState?.w, winState?.h, winState?.mode]);
 
-  // 组件卸载时无条件确保隐藏桌面壳原生停靠层
+  // 组件卸载时精准隐藏影策停靠层，不误杀其他原生嵌入宿主
   useEffect(() => {
     return () => {
       if (isInDesktopShell()) {
-        hideEmbeddedOverlays();
+        hideEmbeddedOverlays("yingce");
       }
     };
   }, []);
@@ -241,9 +258,9 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
       return;
     }
     setPicking(true);
-    // 打开系统原生文件夹选择框前先收起覆盖层，避免窗口层级互相遮挡
+    // 打开系统原生文件夹选择框前精准收起影策覆盖层，避免窗口层级互相遮挡
     if (mountedDockRef.current) {
-      hideEmbeddedOverlays();
+      hideEmbeddedOverlays("yingce");
       mountedDockRef.current = false;
     }
     try {
@@ -287,23 +304,23 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
 
   return (
     <div className={s.nativeWrap}>
-      <div className={s.nativeBar}>
+      <div className={s.nativeBar} style={{ padding: "5px 12px" }}>
         <div className={s.nativeBarLeft}>
           <span className={s.nativeTitle}>
-            <Sparkles size={15} />
-            原版影策个人版无限画布
+            <Sparkles size={14} />
+            影策无限画布
           </span>
           {!inShell ? (
             <Badge tone="warning" dot>
-              浏览器预览模式
+              浏览器模式
             </Badge>
           ) : yingceReady ? (
             <Badge tone="success" dot>
-              {poppedOut ? "独立大窗运行中" : "已就绪 · 原生直出嵌入"}
+              {poppedOut ? "独立大窗" : "原生直出"}
             </Badge>
           ) : (
             <Badge tone="warning" dot>
-              尚未检测到影策目录
+              未关联目录
             </Badge>
           )}
           {yingcePath && (
@@ -315,18 +332,18 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
 
         <div className={s.nativeBarActions}>
           {inShell && poppedOut ? (
-            <Button size="sm" variant="primary" icon={<Layers size={14} />} onClick={handleReDock}>
-              停靠回画布区
+            <Button size="sm" variant="primary" icon={<Layers size={13} />} onClick={handleReDock}>
+              停靠回工作台
             </Button>
           ) : (
-            <Button size="sm" variant="primary" icon={<Maximize2 size={14} />} onClick={handlePopoutWindow}>
-              独立大窗弹出
+            <Button size="sm" variant="primary" icon={<Maximize2 size={13} />} onClick={handlePopoutWindow}>
+              独立大窗
             </Button>
           )}
-          <Button size="sm" icon={<FolderOpen size={14} />} loading={picking} onClick={handlePickFolder}>
-            选择本地影策目录
+          <Button size="sm" icon={<FolderOpen size={13} />} loading={picking} onClick={handlePickFolder}>
+            选择目录
           </Button>
-          <Button size="sm" variant="ghost" icon={<RefreshCw size={14} />} loading={detecting} onClick={handleRedetect}>
+          <Button size="sm" variant="ghost" icon={<RefreshCw size={13} />} loading={detecting} onClick={handleRedetect}>
             重新检测
           </Button>
         </div>

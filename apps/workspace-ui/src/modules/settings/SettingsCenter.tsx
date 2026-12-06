@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clock,
   Cloud,
   Copy,
   Cpu,
@@ -17,6 +18,8 @@ import {
   KeyRound,
   LogIn,
   LogOut,
+  Maximize2,
+  Minimize2,
   Monitor,
   Moon,
   Palette,
@@ -32,29 +35,34 @@ import {
 import { api, errMsg } from "@/core/api";
 import { authMediaUrl, isAdmin, resolveClientMachineId, useConn, type AuthUser } from "@/core/conn";
 import { clsx, copyText, fmtPoints } from "@/core/format";
-import { ACCENTS, usePrefs, type Appearance } from "@/core/prefs";
+import { ACCENTS, usePrefs, type Appearance, type StageSize } from "@/core/prefs";
 import { navigate } from "@/core/router";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
 import { LicenseCard } from "@/features/account";
 import { logoutRemote } from "@/features/account/portal";
 import { usePetStore } from "@/features/pet/store";
+import { useUpdaterStore } from "@/features/system";
 import {
   Alert,
   Avatar,
   Badge,
   Button,
+  Dialog,
   Field,
   FormGrid,
   HuahuaCat,
   Input,
   LoadingBlock,
   PasswordInput,
+  Segmented,
   Switch,
   Textarea,
   toast,
   useFilePicker,
 } from "@/ui";
+import { SalaryCard } from "@/modules/workspace/home/SalaryCard";
+import { useHomeStudio } from "@/modules/workspace/home/useHomeStudio";
 import s from "./SettingsCenter.module.css";
 
 const AdminSettingsLazy = lazy(() => import("@/modules/admin/AdminSettings"));
@@ -414,18 +422,35 @@ function ProfileSettingsPanel() {
   );
 }
 
+function SettingsSalaryDialogBody() {
+  const studio = useHomeStudio();
+  return (
+    <SalaryCard
+      salary={studio.salary}
+      fetchedAt={studio.fetchedAt}
+      loading={studio.loading}
+      error={studio.error}
+      onReload={() => studio.reload()}
+      onUpdated={studio.setSalary}
+    />
+  );
+}
+
 /* ============================================================================
    设置中心主组件
    ============================================================================ */
 export function SettingsCenter({ initialTab = "profile" }: { initialTab?: SettingsTab }) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [salaryOpen, setSalaryOpen] = useState(false);
   const appearance = usePrefs((p) => p.appearance);
   const accent = usePrefs((p) => p.accent);
   const compactSidebar = usePrefs((p) => p.compactSidebar);
+  const stageSize = usePrefs((p) => p.stageSize);
   const offWork = usePrefs((p) => p.offWorkReminderEnabled);
   const setAppearance = usePrefs((p) => p.setAppearance);
   const setAccent = usePrefs((p) => p.setAccent);
   const setCompactSidebar = usePrefs((p) => p.setCompactSidebar);
+  const setStageSize = usePrefs((p) => p.setStageSize);
   const setOffWork = usePrefs((p) => p.setOffWorkReminder);
 
   const conn = useConn();
@@ -436,6 +461,9 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
   const openSheet = useUi((st) => st.openSheet);
   const petCfg = usePetStore((st) => st.config);
   const updatePet = usePetStore((st) => st.update);
+  const hasNewUpdate = useUpdaterStore((st) => Boolean(st.hasUpdate && !st.status?.isIgnored));
+  const latestUpdateVersion = useUpdaterStore((st) => st.latestVersion);
+  const updaterCurrentVersion = useUpdaterStore((st) => st.status?.currentVersion || "");
 
   const isRemote = conn.mode === "remote" || health?.mode === "server";
   const userName = conn.user ? conn.user.displayName || conn.user.username : "本机创作者";
@@ -467,6 +495,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                 <Icon />
                 <span style={{ flex: 1 }}>{item.label}</span>
                 {item.adminBadge && admin && <Badge tone="accent">管理</Badge>}
+                {item.id === "about" && hasNewUpdate && <Badge tone="accent">新版本</Badge>}
               </button>
             </div>
           );
@@ -556,10 +585,29 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   </div>
                   <div className={s.row}>
                     <div className={s.rowMain}>
-                      <div className={s.rowTitle}>每日下班提醒</div>
-                      <div className={s.rowDesc}>到达首页计时卡设定的下班时间后轻提示收工保存草稿</div>
+                      <div className={s.rowTitle}>工具默认显示尺寸</div>
+                      <div className={s.rowDesc}>中屏保留板块子工具快切条，全屏 100% 沉浸铺满（快捷键 Alt+F，切换零重载）</div>
                     </div>
                     <div className={s.rowControl}>
+                      <Segmented<StageSize>
+                        value={stageSize}
+                        onChange={setStageSize}
+                        items={[
+                          { value: "medium", label: "中等屏幕", icon: <Minimize2 size={13} /> },
+                          { value: "full", label: "全屏放大", icon: <Maximize2 size={13} /> },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                  <div className={s.row}>
+                    <div className={s.rowMain}>
+                      <div className={s.rowTitle}>下班提醒与薪资配置</div>
+                      <div className={s.rowDesc}>配置秒薪计费、下班前暖焦 TopMost 离屏倒计时浮窗与提醒开关</div>
+                    </div>
+                    <div className={s.rowControl}>
+                      <Button size="sm" variant="soft" icon={<Clock size={13} />} onClick={() => setSalaryOpen(true)}>
+                        打开配置
+                      </Button>
                       <Switch checked={offWork} onChange={setOffWork} />
                     </div>
                   </div>
@@ -793,13 +841,21 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                 <div>
                   <div className={s.aboutTitle}>
                     <span>花花工具箱</span>
+                    {(updaterCurrentVersion || health?.version) && (
+                      <Badge tone="neutral">v{updaterCurrentVersion || health?.version}</Badge>
+                    )}
+                    {hasNewUpdate && (
+                      <Badge tone="accent" dot>
+                        {latestUpdateVersion ? `发现新版本 v${latestUpdateVersion}` : "发现新版本"}
+                      </Badge>
+                    )}
                   </div>
                   <p className={s.aboutStory}>
-                    「花花」是一只圆脸、绿眼睛、毛茸茸的金渐层小猫。这套工具箱因花花而生，把短剧与漫剧创作者每天要用到的剪辑、剧本、AI 创作、无限画布和好友即时通讯装进一个清爽、可自由拖动窗口的工作台里，希望每一位使用它的人，都能记住这只可爱的金渐层小猫。
+                    「花花」是一只圆脸、绿眼睛、毛茸茸的金渐层小猫。这套工具箱因花花而生，把短剧与漫剧创作者每天要用到的剪辑、剧本、AI 创作、无限画布和好友即时通讯装进一个清爽专注、自由切换中屏与全屏的创作工作台里，希望每一位使用它的人，都能记住这只可爱的金渐层小猫。
                   </p>
                   <div className="hh-row-wrap" style={{ marginTop: 14 }}>
                     <Button variant="primary" size="sm" icon={<RefreshCw />} onClick={() => openSheet("check-update")}>
-                      检查更新
+                      {hasNewUpdate ? "立即查看并更新" : "检查更新"}
                     </Button>
                     <Button size="sm" onClick={() => openSheet("announcement")}>
                       查看系统公告
@@ -838,6 +894,17 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
           )}
         </div>
       </div>
+
+      <Dialog
+        open={salaryOpen}
+        onClose={() => setSalaryOpen(false)}
+        title="下班提醒与薪资配置"
+        description="支持午休自动防双扣核算、下班前暖焦 TopMost 离屏倒计时小窗与定时提醒"
+        icon={<Clock />}
+        size="lg"
+      >
+        {salaryOpen && <SettingsSalaryDialogBody />}
+      </Dialog>
     </div>
   );
 }

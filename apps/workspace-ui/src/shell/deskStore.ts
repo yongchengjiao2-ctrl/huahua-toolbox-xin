@@ -1,29 +1,87 @@
 import { create } from "zustand";
+import { effectiveUserId } from "@/core/conn";
 import { setActiveTool, setMainNavHandler, syncUrl, useRoute } from "@/core/router";
+import { useSession } from "@/core/session";
 import { useWindows } from "@/core/window";
-import type { SpaceId } from "@/registry/tools";
+import { resolveTools, TOOL_DEF_MAP, type ResolvedTool, type SpaceId } from "@/registry/tools";
 import type { SettingsTab } from "@/modules/settings/SettingsCenter";
 
 export type DeskView = "home" | "settings" | SpaceId;
 
-/** 桌面当前显示的视图：首页、设置界面 或 某个创作分类的工具启动台 */
+/** 各创作板块默认直出的主力工具（若不在可用列表中自动回退该板块首个工具） */
+export const DEFAULT_TOOL_BY_SPACE: Partial<Record<SpaceId, string>> = {
+  core: "yingce-collab-canvas",
+  edit: "huahua-edit",
+  script: "831-episode-download",
+  create: "tts-studio",
+};
+
+const CREATIVE_SPACES = new Set<SpaceId>(["core", "edit", "script", "create", "more"]);
+
+function lastToolStorageKey() {
+  return `huahua_v7_last_tool_by_space_${effectiveUserId()}`;
+}
+
+function loadLastToolBySpace(): Partial<Record<SpaceId, string>> {
+  try {
+    const raw = localStorage.getItem(lastToolStorageKey());
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      const out: Partial<Record<SpaceId, string>> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (CREATIVE_SPACES.has(k as SpaceId) && typeof v === "string" && v && v !== "home") {
+          out[k as SpaceId] = v;
+        }
+      }
+      return out;
+    }
+  } catch {
+    /* ignore */
+  }
+  return {};
+}
+
+function saveLastToolBySpace(map: Partial<Record<SpaceId, string>>) {
+  try {
+    localStorage.setItem(lastToolStorageKey(), JSON.stringify(map));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 桌面当前显示的视图：首页、设置界面 或 某个创作分类的板块总览 */
 interface DeskStore {
   view: DeskView;
   settingsTab: SettingsTab;
+  lastToolBySpace: Partial<Record<SpaceId, string>>;
   setView: (v: DeskView) => void;
   setSettingsTab: (t: SettingsTab) => void;
+  rememberSpaceTool: (spaceId: SpaceId, toolId: string) => void;
+  reloadLastTools: () => void;
 }
 
 const VALID: string[] = ["home", "settings", "core", "edit", "script", "create", "eco", "more"];
 
-export const useDesk = create<DeskStore>((set) => ({
+export const useDesk = create<DeskStore>((set, get) => ({
   view: (VALID.includes(useRoute.getState().initialSpace) ? useRoute.getState().initialSpace : "home") as DeskView,
   settingsTab: "general",
+  lastToolBySpace: loadLastToolBySpace(),
   setView: (v) => {
     set({ view: v });
     syncDeskUrl();
   },
   setSettingsTab: (t) => set({ settingsTab: t }),
+  rememberSpaceTool: (spaceId, toolId) => {
+    if (!CREATIVE_SPACES.has(spaceId) || !toolId || toolId === "home") return;
+    if (get().lastToolBySpace[spaceId] === toolId) return;
+    const next = { ...get().lastToolBySpace, [spaceId]: toolId };
+    set({ lastToolBySpace: next });
+    saveLastToolBySpace(next);
+  },
+  reloadLastTools: () => {
+    set({ lastToolBySpace: loadLastToolBySpace() });
+  },
 }));
 
 function syncDeskUrl() {
@@ -32,16 +90,72 @@ function syncDeskUrl() {
   syncUrl(focusedId || "home", focusedId ? useRoute.getState().sub : {}, !focusedId && view !== "home" ? { space: view } : {});
 }
 
-/** 进入某分类（或首页 / 设置）：最小化所有窗口，露出桌面 */
+/** 计算指定创作板块应直出的首选工具（优先上次活跃工具 → 默认主力 → 板块首个工具） */
+export function getPreferredToolForSpace(
+  spaceId: SpaceId,
+  tools: ResolvedTool[],
+  lastToolBySpace: Partial<Record<SpaceId, string>>
+): ResolvedTool | undefined {
+  const spaceTools = tools.filter((t) => t.space === spaceId && t.id !== "home");
+  if (spaceTools.length === 0) return undefined;
+
+  const rememberedId = lastToolBySpace[spaceId];
+  if (rememberedId) {
+    const remembered = spaceTools.find((t) => t.id === rememberedId);
+    if (remembered) return remembered;
+  }
+
+  const defaultId = DEFAULT_TOOL_BY_SPACE[spaceId];
+  if (defaultId) {
+    const defTool = spaceTools.find((t) => t.id === defaultId);
+    if (defTool) return defTool;
+  }
+
+  return spaceTools.find((t) => t.id !== "team-chat") || spaceTools[0];
+}
+
+/** 进入某分类总览（或首页 / 设置）：最小化当前工具，露出对应桌面视图 */
 export function showDesk(view: DeskView) {
   useWindows.getState().minimizeAll();
   useDesk.getState().setView(view);
+}
+
+/**
+ * 板块直出真实工具内容：
+ * 点击任意创作板块（核心工作台 / 剪辑与成片 / 831 助手与剧本 / AI 创作与音频）时，
+ * 直接打开并聚焦该板块上次使用或默认主力的真实工具，不再强制弹出卡片墙。
+ */
+export function openSpaceDirect(spaceId: SpaceId) {
+  if (spaceId === "home") {
+    showDesk("home");
+    return;
+  }
+  if (spaceId === "eco") {
+    showSettings("general");
+    return;
+  }
+  const tools = resolveTools(useSession.getState().tools);
+  const target = getPreferredToolForSpace(spaceId, tools, useDesk.getState().lastToolBySpace);
+  if (!target) {
+    showDesk(spaceId);
+    return;
+  }
+  useDesk.getState().setView(spaceId);
+  useWindows.getState().open(target.id);
 }
 
 /** 直接打开主流设置界面并定位到指定分组 */
 export function showSettings(tab: SettingsTab = "general") {
   useDesk.getState().setSettingsTab(tab);
   showDesk("settings");
+}
+
+function resolveSpaceForToolId(toolId: string): SpaceId | null {
+  const def = TOOL_DEF_MAP.get(toolId);
+  if (def) return def.space;
+  const catalog = useSession.getState().tools;
+  if (catalog.some((t) => t.id === toolId)) return "more";
+  return null;
 }
 
 let installed = false;
@@ -60,9 +174,15 @@ export function installWindowNavigation() {
     }
     useWindows.getState().open(toolId);
   });
-  // 激活窗口变化 → 同步激活工具与 URL
+  // 激活工具变化 → 记录该板块上次使用工具，并同步激活路由与 URL
   useWindows.subscribe((s, prev) => {
     if (s.focusedId === prev.focusedId) return;
+    if (s.focusedId && s.focusedId !== "home" && s.focusedId !== "team-chat") {
+      const sp = resolveSpaceForToolId(s.focusedId);
+      if (sp && CREATIVE_SPACES.has(sp)) {
+        useDesk.getState().rememberSpaceTool(sp, s.focusedId);
+      }
+    }
     setActiveTool(s.focusedId || "home");
     syncDeskUrl();
   });
