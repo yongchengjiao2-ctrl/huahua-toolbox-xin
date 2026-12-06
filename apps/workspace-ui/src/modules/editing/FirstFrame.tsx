@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, ImagePlus, Link2, Rocket, Search, Square } from "lucide-react";
+import { CheckCircle2, Download, ImagePlus, Link2, Play, Rocket, Search, Square } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api } from "@/core/api";
+import { authMediaUrl } from "@/core/conn";
 import {
   Alert,
   Badge,
@@ -22,7 +23,7 @@ import {
 import { useEditStore } from "./editStore";
 import { RATIO_OPTIONS } from "./editTypes";
 import { BatchLayout, StepLabel } from "./BatchLayout";
-import { SandboxBar } from "./SandboxBar";
+import { InlineMediaUploadButton, useEditingRuntime } from "./SandboxBar";
 import { SandboxPathInput } from "./SandboxPathInput";
 import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
@@ -45,6 +46,8 @@ const OP_MODE_OPTIONS = [
 ];
 
 export default function FirstFrame({ tool }: ToolPageProps) {
+  useEditingRuntime();
+
   const pairs = useEditStore((st) => st.firstFramePairs);
   const result = useEditStore((st) => st.firstFrameResult);
   const patchStore = useEditStore((st) => st.patch);
@@ -63,6 +66,7 @@ export default function FirstFrame({ tool }: ToolPageProps) {
   const [useNvenc, setUseNvenc] = useState(true);
   const [toolsEnv, setToolsEnv] = useState<any>(null);
   const [activeJob, setActiveJob] = useState<any>(null);
+  const [previewMp4, setPreviewMp4] = useState<string>("");
   const pollTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -195,7 +199,7 @@ export default function FirstFrame({ tool }: ToolPageProps) {
   const isJobRunning = activeJob && (activeJob.status === "queued" || activeJob.status === "running");
 
   return (
-    <Page>
+    <Page width="full">
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
@@ -205,9 +209,13 @@ export default function FirstFrame({ tool }: ToolPageProps) {
             {toolsEnv?.nvencAvailable ? "NVENC GPU 加速就绪 + Smart GOP" : "精确 eq(n,0) + Smart GOP 无损拼接"}
           </Badge>
         }
+        actions={
+          <InlineMediaUploadButton
+            label="上传视频/封面"
+            onUploaded={() => void previewMatches(true)}
+          />
+        }
       />
-
-      <SandboxBar onChanged={() => previewMatches(true)} />
 
       <BatchLayout
         paramsWidth={365}
@@ -302,14 +310,48 @@ export default function FirstFrame({ tool }: ToolPageProps) {
                 icon={<CheckCircle2 />}
                 title={`首帧注入完成（编码器：${result.encoderUsed || result.mode} · 成功 ${result.completedCount} 集${result.smartGopCount ? ` · Smart GOP 极速命中 ${result.smartGopCount} 集` : ""}）`}
               >
-                <div className={s.chips} style={{ marginTop: 4 }}>
-                  {result.scaleMode && <Badge tone="accent">缩放: {result.scaleMode}</Badge>}
-                  {result.operationMode && <Badge tone="info">方式: {result.operationMode}</Badge>}
-                  {(result.outputs || []).map((o: string) => (
-                    <Badge key={o} tone="neutral">
-                      <span className="hh-mono">{o}</span>
-                    </Badge>
-                  ))}
+                <div className="hh-col hh-gap-2" style={{ marginTop: 4 }}>
+                  <div className={s.chips}>
+                    {result.scaleMode && <Badge tone="accent">缩放: {result.scaleMode}</Badge>}
+                    {result.operationMode && <Badge tone="info">方式: {result.operationMode}</Badge>}
+                    {(result.outputs || []).map((o: string) => {
+                      const isVid = /\.(mp4|mov|m4v|webm)$/i.test(o);
+                      const fileName = o.split(/[\\/]/).pop() || o;
+                      const url = authMediaUrl(`/api/v1/sandbox/media?path=${encodeURIComponent(o)}`);
+                      return isVid ? (
+                        <div key={o} className="hh-row hh-gap-1" style={{ alignItems: "center" }}>
+                          <Button
+                            size="sm"
+                            variant={previewMp4 === o ? "primary" : "soft"}
+                            icon={<Play size={12} />}
+                            onClick={() => setPreviewMp4(previewMp4 === o ? "" : o)}
+                          >
+                            {fileName}
+                          </Button>
+                          <a href={url} download={fileName} className="hh-btn hh-btn--ghost hh-btn--sm" title={`下载 ${fileName}`}>
+                            <Download size={12} />
+                          </a>
+                        </div>
+                      ) : (
+                        <Badge key={o} tone="neutral">
+                          <span className="hh-mono">{o}</span>
+                        </Badge>
+                      );
+                    })}
+                  </div>
+                  {previewMp4 && (
+                    <video
+                      key={previewMp4}
+                      controls
+                      src={authMediaUrl(`/api/v1/sandbox/media?path=${encodeURIComponent(previewMp4)}`)}
+                      style={{
+                        width: "100%",
+                        maxHeight: 320,
+                        borderRadius: "var(--r-sm)",
+                        background: "#000",
+                      }}
+                    />
+                  )}
                 </div>
               </Alert>
             )}
@@ -319,7 +361,7 @@ export default function FirstFrame({ tool }: ToolPageProps) {
                 <EmptyState
                   cat
                   title="暂无配对项"
-                  description="请先点击上方「初始化测试样片」，或点击左侧「浏览」选择源视频与封面图文件夹。"
+                  description="请点击右上角「上传视频/封面」，或点击左侧「浏览」选择源视频与编号封面图文件夹。"
                   action={
                     <Button icon={<Search />} onClick={() => previewMatches(false)}>
                       重新扫描

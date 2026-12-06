@@ -46,7 +46,7 @@ import {
   type EditProject,
   type SubtitleStyleConfig,
 } from "./editTypes";
-import { SandboxBar } from "./SandboxBar";
+import { InlineMediaUploadButton, useEditingRuntime } from "./SandboxBar";
 import { SandboxPathInput, SCRIPT_FILE_FILTERS } from "./SandboxPathInput";
 import { SubtitleStyleStudio } from "./SubtitleStyleStudio";
 import { TaskStatusPanel } from "./TaskStatusPanel";
@@ -88,6 +88,8 @@ function buildSrtFromAlignedItems(items: any[], field: "textZh" | "textEn"): str
 }
 
 export default function DramaRoughCut({ tool }: ToolPageProps) {
+  useEditingRuntime();
+
   const roughCut = useEditStore((st) => st.roughCut);
   const styleConfig = useEditStore((st) => st.subtitleStyleConfig);
   const setStyleConfig = useEditStore((st) => st.setSubtitleStyleConfig);
@@ -357,7 +359,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
   const chapters: string[] = sess?.chapters || [];
 
   return (
-    <Page>
+    <Page width="full">
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
@@ -368,18 +370,29 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
           </Badge>
         }
         actions={
-          <Segmented
-            value={mode}
-            onChange={switchMode}
-            items={[
-              { value: "domestic", label: "普通短剧粗剪", icon: <Film size={14} /> },
-              { value: "overseas", label: "海外漫剧双模", icon: <Globe size={14} /> },
-            ]}
-          />
+          <div className="hh-row hh-row-wrap hh-gap-2" style={{ alignItems: "center" }}>
+            <InlineMediaUploadButton
+              label="上传视频/剧本"
+              onUploaded={(firstPath) => {
+                if (/\.(txt|srt|vtt|md|docx)$/i.test(firstPath)) {
+                  setScriptPath(firstPath);
+                } else if (firstPath.includes("/")) {
+                  setMediaDir(firstPath.split("/").slice(0, -1).join("/") || "media");
+                }
+              }}
+            />
+            <Segmented
+              value={mode}
+              onChange={switchMode}
+              items={[
+                { value: "domestic", label: "普通短剧粗剪", icon: <Film size={14} /> },
+                { value: "overseas", label: "海外漫剧双模", icon: <Globe size={14} /> },
+              ]}
+            />
+          </div>
         }
       />
 
-      <SandboxBar />
       <TaskStatusPanel task={task} />
 
       <Tabs

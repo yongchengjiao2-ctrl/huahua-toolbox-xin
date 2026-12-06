@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Cloud,
+  CloudDownload,
   CloudUpload,
   Copy,
   Download,
@@ -13,6 +14,7 @@ import {
   FolderOpen,
   FolderPlus,
   Globe,
+  GripVertical,
   HardDrive,
   Headphones,
   Lock,
@@ -22,6 +24,7 @@ import {
   RefreshCw,
   Scissors,
   Search,
+  Server,
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
@@ -68,7 +71,6 @@ import {
   Segmented,
   Select,
   Switch,
-  Table,
   Tabs,
   Tag,
   toast,
@@ -181,6 +183,38 @@ interface CloudAudioPageResp {
     overseasCount?: number;
     categories?: string[];
     localMode?: boolean;
+    cloudDir?: string;
+  };
+}
+
+interface DailyCuratedSyncResp {
+  ok?: boolean;
+  result?: {
+    syncedAt?: string;
+    cloudDir?: string;
+    addedCount?: number;
+    skippedCount?: number;
+    failedCount?: number;
+    sourcesUsed?: string[];
+    tracks?: CloudAudioTrack[];
+    errors?: string[];
+  };
+}
+
+interface LxMusicPlayResp {
+  ok?: boolean;
+  result?: {
+    query?: string;
+    title?: string;
+    artist?: string;
+    lxDetected?: boolean;
+    lxLaunched?: boolean;
+    handoffFile?: string;
+    previewUrl?: string;
+    artworkUrl?: string;
+    matchedTrack?: string;
+    matchedArtist?: string;
+    message?: string;
   };
 }
 
@@ -371,6 +405,53 @@ function cloudTrackToPlayItem(tr: CloudAudioTrack): ActivePlayItem {
   };
 }
 
+const ACCEPTED_AUDIO_EXT_RE = /\.(mp3|wav|m4a|flac|ogg|aac)$/i;
+
+function buildAbsoluteAudioUrl(rawPath: string): string {
+  const mediaUrl = authMediaUrl(rawPath);
+  if (!mediaUrl) return "";
+  if (/^https?:\/\//i.test(mediaUrl)) return mediaUrl;
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  return `${origin}${mediaUrl.startsWith("/") ? "" : "/"}${mediaUrl}`;
+}
+
+interface DraggableAudioPayload {
+  id: string;
+  sourceType: "cloud" | "local";
+  title: string;
+  artist?: string;
+  kind?: string;
+  category?: string;
+  extension?: string;
+  durationSeconds?: number;
+  downloadUrl: string;
+  streamUrl: string;
+  fullPath?: string;
+}
+
+function setAudioTrackDragData(e: DragEvent<HTMLElement>, payload: DraggableAudioPayload) {
+  const ext = (payload.extension || "mp3").replace(/^\./, "").toLowerCase() || "mp3";
+  const filename = `${safeName(payload.title, "audio")}.${ext}`;
+  const absDownloadUrl = buildAbsoluteAudioUrl(payload.downloadUrl || payload.streamUrl);
+  const absStreamUrl = buildAbsoluteAudioUrl(payload.streamUrl || payload.downloadUrl);
+  e.dataTransfer.effectAllowed = "copy";
+  if (absDownloadUrl) {
+    e.dataTransfer.setData("DownloadURL", `audio/mpeg:${filename}:${absDownloadUrl}`);
+    e.dataTransfer.setData("text/uri-list", absDownloadUrl);
+    e.dataTransfer.setData("text/plain", absDownloadUrl);
+  }
+  e.dataTransfer.setData(
+    "application/x-huahua-audio",
+    JSON.stringify({
+      ...payload,
+      extension: ext,
+      filename,
+      downloadUrl: absDownloadUrl,
+      streamUrl: absStreamUrl,
+    })
+  );
+}
+
 function localTrackToPlayItem(it: AudioLibraryItem): ActivePlayItem {
   const parts = [
     it.kind || "音频",
@@ -441,10 +522,16 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
   const [cloudTotal, setCloudTotal] = useState(0);
   const [cloudTotalPages, setCloudTotalPages] = useState(1);
   const [cloudTotalCount, setCloudTotalCount] = useState(0);
+  const [cloudDir, setCloudDir] = useState("");
   const [cloudLoading, setCloudLoading] = useState(false);
   const [cloudError, setCloudError] = useState<unknown>(null);
   const [pushingLocalId, setPushingLocalId] = useState<string>("");
   const [deletingCloudId, setDeletingCloudId] = useState<string>("");
+  const [syncingDaily, setSyncingDaily] = useState(false);
+  const [cloudZoneDragActive, setCloudZoneDragActive] = useState(false);
+  const [batchDropUploading, setBatchDropUploading] = useState(false);
+  const [playingLxId, setPlayingLxId] = useState<string>("");
+  const cloudDragDepthRef = useRef(0);
 
   // Local / 26,942+ Library State
   const [localKind, setLocalKind] = useSessionState<string>("audiolib:kind", "全部");
@@ -530,6 +617,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         setCloudTotal(res.total ?? (res.items || []).length);
         setCloudTotalPages(Math.max(1, res.totalPages || 1));
         setCloudTotalCount(res.meta?.totalCount ?? res.total ?? 0);
+        if (res.meta?.cloudDir) {
+          setCloudDir(res.meta.cloudDir);
+        }
       } catch (e) {
         setCloudError(e);
       } finally {
@@ -1012,6 +1102,178 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
   };
 
   /* ==========================================================================
+     Daily Curated Sync to Server, Full-Zone Drag-Drop Upload & LX Music Play
+     ========================================================================== */
+
+  const handleSyncDailyCurated = async () => {
+    setSyncingDaily(true);
+    try {
+      const res = await api.post<DailyCuratedSyncResp>("/api/v1/creation/audio-library/cloud/sync-daily", {
+        maxTracks: 8,
+      });
+      const r = res?.result;
+      if (r?.cloudDir) {
+        setCloudDir(r.cloudDir);
+      }
+      const added = r?.addedCount ?? 0;
+      const skipped = r?.skippedCount ?? 0;
+      const failed = r?.failedCount ?? 0;
+      if (added > 0) {
+        toast.success(`已拉取每日精品音乐到服务器：新增 ${added} 首${skipped > 0 ? `，去重跳过 ${skipped} 首` : ""}`);
+      } else if (skipped > 0) {
+        toast.info(`今日每日精品音乐已全部入库（去重跳过 ${skipped} 首，全员可直接试听下载）`);
+      } else if (failed > 0) {
+        toast.warning(`拉取每日精品音乐完成，但有 ${failed} 首拉取失败，请检查服务器网络`);
+      } else {
+        toast.info("已完成每日精品音乐同步检查");
+      }
+      await loadCloudLibrary({ page: 1 });
+      if (trendItems.length > 0) {
+        void refreshTrendingMatches(trendItems);
+      }
+      setActiveTab("cloud");
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setSyncingDaily(false);
+    }
+  };
+
+  const handleCloudZoneDragEnter = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cloudDragDepthRef.current += 1;
+    setCloudZoneDragActive(true);
+  };
+
+  const handleCloudZoneDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+    if (!cloudZoneDragActive) setCloudZoneDragActive(true);
+  };
+
+  const handleCloudZoneDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cloudDragDepthRef.current = Math.max(0, cloudDragDepthRef.current - 1);
+    if (cloudDragDepthRef.current === 0) {
+      setCloudZoneDragActive(false);
+    }
+  };
+
+  const handleCloudZoneDrop = async (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cloudDragDepthRef.current = 0;
+    setCloudZoneDragActive(false);
+
+    const droppedFiles = Array.from(e.dataTransfer.files || []);
+    if (droppedFiles.length === 0) return;
+
+    const validAudio = droppedFiles.filter(
+      (f) => ACCEPTED_AUDIO_EXT_RE.test(f.name) || String(f.type || "").startsWith("audio/")
+    );
+    if (validAudio.length === 0) {
+      toast.warning("请拖入音频文件（支持 .mp3 / .wav / .m4a / .flac / .ogg / .aac）");
+      return;
+    }
+
+    setBatchDropUploading(true);
+    let uploadedCount = 0;
+    let dedupCount = 0;
+    let failedCount = 0;
+    let lastUploadedTrack: CloudAudioTrack | null = null;
+
+    try {
+      for (const file of validAudio) {
+        if (file.size > 50 * 1024 * 1024) {
+          failedCount += 1;
+          toast.warning(`「${file.name}」超过 50MB 上限，已跳过`);
+          continue;
+        }
+        try {
+          const fd = new FormData();
+          fd.append("file", file);
+          fd.append("title", file.name.replace(/\.[^.]+$/, ""));
+          fd.append("kind", cloudKind === "音效" ? "音效" : "音乐");
+          fd.append("category", cloudCategory !== "全部" ? cloudCategory : "逆袭高燃");
+          fd.append("market", cloudMarket !== "all" ? cloudMarket : "domestic");
+          const res = await api.post<{ ok?: boolean; deduplicated?: boolean; track?: CloudAudioTrack }>(
+            "/api/v1/creation/audio-library/cloud/upload",
+            fd
+          );
+          if (res.deduplicated) dedupCount += 1;
+          else uploadedCount += 1;
+          if (res.track) lastUploadedTrack = res.track;
+        } catch {
+          failedCount += 1;
+        }
+      }
+
+      if (uploadedCount > 0 || dedupCount > 0) {
+        toast.success(
+          `拖拽上传完成：成功入库 ${uploadedCount} 首${dedupCount > 0 ? `，秒传去重 ${dedupCount} 首` : ""}${failedCount > 0 ? `，失败 ${failedCount} 首` : ""}`
+        );
+        await loadCloudLibrary({ page: 1 });
+        if (trendItems.length > 0) {
+          void refreshTrendingMatches(trendItems);
+        }
+        if (lastUploadedTrack && validAudio.length === 1) {
+          const pItem = cloudTrackToPlayItem(lastUploadedTrack);
+          startPlayback(pItem, [pItem, ...cloudItems.map(cloudTrackToPlayItem)]);
+        }
+      } else if (failedCount > 0) {
+        toast.error(`拖拽上传失败（${failedCount} 个文件未能入库）`);
+      }
+    } finally {
+      setBatchDropUploading(false);
+    }
+  };
+
+  const handlePlayInLxMusic = async (title: string, artist?: string, trackKey?: string) => {
+    const key = trackKey || title;
+    setPlayingLxId(key);
+    try {
+      const res = await api.post<LxMusicPlayResp>(
+        "/api/v1/ecosystem/lx-music/play",
+        {
+          title,
+          artist: artist || "",
+          query: `${title} ${artist || ""}`.trim(),
+        },
+        { skipLicensePrompt: true }
+      );
+      const r = res?.result;
+      if (r?.message) {
+        toast.success(r.message);
+      } else {
+        toast.success(`已向洛雪音乐发送播放指令：「${title}」`);
+      }
+      if (r?.previewUrl) {
+        const previewItem: ActivePlayItem = {
+          sourceType: "local",
+          id: `lx_preview_${key}`,
+          title: r.matchedTrack || title,
+          subtitle: `${r.matchedArtist || artist || "洛雪/在线试听"} · 在线预览`,
+          sourceLabel: "🎵 洛雪联动试听",
+          streamUrl: r.previewUrl,
+          downloadName: `${safeName(r.matchedTrack || title, "lx_preview")}.m4a`,
+        };
+        startPlayback(previewItem, [previewItem]);
+      }
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setPlayingLxId("");
+    }
+  };
+
+  /* ==========================================================================
      Trending Collect & Local Folder Scan & LX Music
      ========================================================================== */
 
@@ -1219,8 +1481,12 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
               </div>
             </div>
             <div className={al.headerBadges}>
-              <Badge tone="accent" icon={<Cloud size={12} />}>
-                云端共享 {cloudTotalCount.toLocaleString()} 首
+              <Badge
+                tone="accent"
+                icon={<Server size={12} />}
+                title={cloudDir ? `服务器共享存储路径：${cloudDir}` : "全员共享存储在服务器上的云端音频库"}
+              >
+                服务器共享云端曲库 · {cloudTotalCount.toLocaleString()} 首
               </Badge>
               <Badge tone={localMeta.smbOffline ? "warning" : "success"} icon={<Headphones size={12} />}>
                 索引库 {totalLocalIndexed.toLocaleString()} 首
@@ -1307,7 +1573,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             </div>
           </div>
 
-          {/* 宽敞全局搜索 + 核心上传/扫描/洛雪操作 */}
+          {/* 宽敞全局搜索 + 核心拉取/上传/扫描/洛雪操作 */}
           <div className={al.searchBar}>
             <div className={al.searchInputWrap}>
               <SearchInput
@@ -1318,7 +1584,16 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
               />
             </div>
             <div className={al.searchActions}>
-              <Button size="sm" variant="primary" icon={<CloudUpload size={14} />} onClick={() => openUploadModal()}>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<CloudDownload size={14} />}
+                loading={syncingDaily}
+                onClick={() => void handleSyncDailyCurated()}
+              >
+                一键拉取每日精品音乐到服务器
+              </Button>
+              <Button size="sm" variant="soft" icon={<CloudUpload size={14} />} onClick={() => openUploadModal()}>
                 上传分享到云端
               </Button>
               <Button size="sm" icon={<FolderPlus size={14} />} onClick={() => setActiveTab("local")}>
@@ -1461,9 +1736,32 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                 return (
                   <div
                     key={m.id}
-                    className={`${al.trendCard} ${isCardActive ? al.trendCardActive : ""}`}
+                    draggable={Boolean(matchedPlayItem)}
+                    onDragStart={(e) => {
+                      if (!matchedPlayItem) return;
+                      setAudioTrackDragData(e, {
+                        id: matchedPlayItem.id,
+                        sourceType: matchedPlayItem.sourceType,
+                        title: matchedPlayItem.title,
+                        artist: m.artist,
+                        kind: "音乐",
+                        category: m.moodLabel || "热剧同款",
+                        extension: (matchedPlayItem.downloadName.split(".").pop() || "mp3").toLowerCase(),
+                        durationSeconds: matchedPlayItem.durationSec || m.durationSec,
+                        downloadUrl: matchedPlayItem.downloadUrl || matchedPlayItem.streamUrl,
+                        streamUrl: matchedPlayItem.streamUrl,
+                        fullPath: matchedPlayItem.fullPath,
+                      });
+                    }}
+                    title={matchedPlayItem ? "支持直接拖拽到剪映、花花剪辑或桌面文件夹" : undefined}
+                    className={`${al.trendCard} ${isCardActive ? al.trendCardActive : ""} ${matchedPlayItem ? al.dragRow : ""}`}
                   >
                     <div className={al.trendHead}>
+                      {matchedPlayItem && (
+                        <span className={al.dragHandle} title="拖拽音频到剪映或桌面文件夹">
+                          <GripVertical size={14} />
+                        </span>
+                      )}
                       <span className={`${al.rankBadge} ${rankCls}`}>#{m.rank}</span>
 
                       <div className={al.trendTitleBox}>
@@ -1537,10 +1835,10 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                     <div className={al.trendFoot}>
                       {matchedPlayItem ? (
                         <Badge tone="success" icon={<CheckCircle2 size={12} />}>
-                          {isCloudHit ? "云端已收录" : "本地库已收录"}
+                          {isCloudHit ? "服务器共享已收录 · 可拖拽" : "本地库已收录 · 可拖拽"}
                         </Badge>
                       ) : (
-                        <span className="hh-xs hh-subtle">曲库暂缺实体音频，可一键上传补齐</span>
+                        <span className="hh-xs hh-subtle">曲库暂缺实体音频，可一键上传或洛雪播放</span>
                       )}
 
                       <div className={al.trendActions}>
@@ -1552,7 +1850,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                               icon={<Play size={12} />}
                               onClick={() => startPlayback(matchedPlayItem, matchedTrendingQueue)}
                             >
-                              立即试听
+                              试听
                             </Button>
                             <Button
                               size="sm"
@@ -1583,6 +1881,15 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                               }}
                             >
                               下载
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              icon={<Music size={12} />}
+                              loading={playingLxId === m.id}
+                              onClick={() => void handlePlayInLxMusic(m.title, m.artist, m.id)}
+                            >
+                              洛雪播放
                             </Button>
                           </>
                         ) : (
@@ -1619,11 +1926,12 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                             </Button>
                             <Button
                               size="sm"
-                              variant="ghost"
+                              variant="soft"
                               icon={<Music size={12} />}
-                              onClick={() => void handleLaunchLx(m.title)}
+                              loading={playingLxId === m.id}
+                              onClick={() => void handlePlayInLxMusic(m.title, m.artist, m.id)}
                             >
-                              去洛雪搜原曲
+                              洛雪播放
                             </Button>
                           </>
                         )}
@@ -1638,10 +1946,76 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       )}
 
       {/* ====================================================================
-          TAB 2: ☁️ 云端共享曲库（全员上传、自由试听下载、一键写入剪映）
+          TAB 2: ☁️ 服务器共享云端曲库（全区拖入上传、每行可拖出、每日精品一键拉取）
          ==================================================================== */}
       {activeTab === "cloud" && (
-        <div className="hh-col hh-gap-3">
+        <div
+          className={`${al.cloudDropWrap} ${cloudZoneDragActive ? al.cloudDropActive : ""}`}
+          onDragEnter={handleCloudZoneDragEnter}
+          onDragOver={handleCloudZoneDragOver}
+          onDragLeave={handleCloudZoneDragLeave}
+          onDrop={(e) => void handleCloudZoneDrop(e)}
+        >
+          {cloudZoneDragActive && (
+            <div className={al.cloudDropOverlay}>
+              <CloudUpload size={36} style={{ color: "var(--accent-text)" }} />
+              <strong style={{ fontSize: "var(--fs-16)" }}>松开鼠标，立即批量上传至服务器共享云端曲库</strong>
+              <span className="hh-xs hh-muted">
+                支持 .mp3 / .wav / .m4a / .flac / .ogg / .aac（单文件最大 50MB，自动 SHA-256 去重，全员实时可用）
+              </span>
+            </div>
+          )}
+
+          {/* 服务器共享存储路径 + 一键拉取每日精品音乐到服务器 */}
+          <div className={al.cloudServerBanner}>
+            <div className={al.cloudServerMeta}>
+              <div className={al.cloudServerTitleRow}>
+                <Badge tone="accent" icon={<Server size={12} />}>
+                  服务器共享云端曲库
+                </Badge>
+                <Badge tone="success">全员实时共享 · 免内网随时试听下载</Badge>
+                <span className={al.dragHintPill}>
+                  <GripVertical size={11} /> 拖入音频即上传 · 拖出曲目进剪映/桌面
+                </span>
+              </div>
+              <div className={al.cloudDirRow}>
+                <span>服务器共享目录：</span>
+                <code className={al.cloudDirCode} title={cloudDir || "由服务器自动托管 audio-cloud/files"}>
+                  {cloudDir || "服务器共享存储目录（加载中…）"}
+                </code>
+                {cloudDir && (
+                  <IconButton
+                    size="sm"
+                    label="复制服务器存储路径"
+                    onClick={() => void copyWithToast(cloudDir, "已复制服务器共享曲库存储路径")}
+                  >
+                    <Copy size={12} />
+                  </IconButton>
+                )}
+              </div>
+            </div>
+            <div className="hh-row-wrap hh-gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<CloudDownload size={14} />}
+                loading={syncingDaily}
+                onClick={() => void handleSyncDailyCurated()}
+              >
+                一键拉取每日精品音乐到服务器
+              </Button>
+              <Button
+                size="sm"
+                variant="soft"
+                icon={<CloudUpload size={14} />}
+                loading={batchDropUploading}
+                onClick={() => openUploadModal()}
+              >
+                上传音频入库
+              </Button>
+            </div>
+          </div>
+
           <div className={al.filterStrip}>
             <div className={al.chipGroup}>
               {["全部", "音乐", "音效"].map((k) => (
@@ -1686,13 +2060,16 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
           </div>
 
           <Panel
-            title="全员云端共享音乐音效库"
+            title="服务器共享音乐音效列表"
             icon={<Cloud />}
-            subtitle={`共 ${cloudTotal.toLocaleString()} 首匹配 · 所有成员免内网随时试听、下载与一键写入剪映草稿`}
+            subtitle={`共 ${cloudTotal.toLocaleString()} 首匹配 · 支持桌面音频直接拖入此区域上传，或按住曲目行直接拖出到剪映/桌面文件夹`}
             actions={
-              <Button size="sm" variant="primary" icon={<CloudUpload size={13} />} onClick={() => openUploadModal()}>
-                上传新音频
-              </Button>
+              <div className="hh-row hh-gap-2">
+                {batchDropUploading && <Badge tone="info">正在批量上传拖入的音频…</Badge>}
+                <Button size="sm" variant="soft" icon={<CloudUpload size={13} />} onClick={() => openUploadModal()}>
+                  上传新音频
+                </Button>
+              </div>
             }
             flush
           >
@@ -1708,170 +2085,189 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
               <EmptyState
                 cat
                 compact
-                title={cloudTotalCount === 0 ? "云端共享曲库尚无音频" : "没有找到匹配的云端音频"}
+                title={cloudTotalCount === 0 ? "服务器共享曲库尚无音频" : "没有找到匹配的云端音频"}
                 description={
                   cloudTotalCount === 0
-                    ? "点击上方「上传分享到云端」上传 .mp3 / .wav / .m4a / .flac，或在「全部音效与配乐」中把常用音效一键推送到云端供全员共享下载！"
+                    ? "直接把桌面 .mp3/.wav/.m4a/.flac/.ogg/.aac 文件拖到此处松手即可上传，或点击「一键拉取每日精品音乐到服务器」立即充实团队共享曲库！"
                     : "尝试更换搜索词或重置类型 / 分类筛选"
                 }
                 action={
-                  <Button variant="primary" icon={<CloudUpload size={14} />} onClick={() => openUploadModal()}>
-                    立即上传第一首共享音频
-                  </Button>
+                  <div className="hh-row hh-gap-2">
+                    <Button variant="primary" icon={<CloudDownload size={14} />} loading={syncingDaily} onClick={() => void handleSyncDailyCurated()}>
+                      一键拉取每日精品音乐到服务器
+                    </Button>
+                    <Button variant="soft" icon={<CloudUpload size={14} />} onClick={() => openUploadModal()}>
+                      选择本地音频上传
+                    </Button>
+                  </div>
                 }
               />
             ) : (
               <>
-                <Table<CloudAudioTrack>
-                  flush
-                  compact
-                  loading={cloudLoading}
-                  data={cloudItems}
-                  rowKey={(it) => it.id}
-                  selectedKey={activePlay?.sourceType === "cloud" ? activePlay.id : undefined}
-                  onRowClick={(it) =>
-                    startPlayback(cloudTrackToPlayItem(it), cloudItems.map(cloudTrackToPlayItem))
-                  }
-                  columns={[
-                    {
-                      key: "title",
-                      title: "曲目 / 关联热剧",
-                      render: (it) => {
+                <div className="hh-table-wrap hh-table-wrap--flush">
+                  <table className="hh-table hh-table--clickable hh-table--compact">
+                    <thead>
+                      <tr>
+                        <th>曲目 / 关联热剧（支持整行拖出）</th>
+                        <th style={{ width: 156 }}>分类 / 市场</th>
+                        <th style={{ width: 112, textAlign: "right" }} className="hh-num">
+                          时长 / 大小
+                        </th>
+                        <th style={{ width: 102 }}>热度统计</th>
+                        <th style={{ width: 296 }}>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cloudItems.map((it) => {
                         const isCur = activePlay?.sourceType === "cloud" && activePlay.id === it.id;
-                        return (
-                          <div className={al.trackCell}>
-                            <span className={`${al.playIconMini} ${isCur ? al.playIconMiniActive : ""}`}>
-                              {isCur && isPlaying ? (
-                                <span className={al.eqBars}>
-                                  <span />
-                                  <span />
-                                  <span />
-                                </span>
-                              ) : (
-                                <Play size={12} />
-                              )}
-                            </span>
-                            <div className={al.trackMetaCol}>
-                              <div className={al.trackNameRow}>
-                                <span className={al.trackName} title={it.title}>
-                                  {it.title}
-                                </span>
-                                {it.dramaRef && <Badge tone="accent">《{it.dramaRef}》</Badge>}
-                                {it.bpm ? <span className="hh-xs hh-mono hh-muted">{it.bpm} BPM</span> : null}
-                              </div>
-                              <div className={al.trackSub}>
-                                {[
-                                  it.artist || "",
-                                  it.uploadedByName ? `上传：${it.uploadedByName}` : "",
-                                  it.uploadedAt ? fmtRelative(it.uploadedAt) : "",
-                                  (it.tags || []).length > 0 ? `#${(it.tags || []).slice(0, 3).join(" #")}` : "",
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ")}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      },
-                    },
-                    {
-                      key: "category",
-                      title: "分类 / 市场",
-                      width: 158,
-                      render: (it) => (
-                        <div className="hh-row-wrap hh-gap-1">
-                          <Badge tone={it.kind === "音效" ? "warning" : "info"}>{it.category}</Badge>
-                          <span className="hh-xs hh-muted">{marketLabel(it.market)}</span>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: "durationSeconds",
-                      title: "时长 / 大小",
-                      width: 112,
-                      numeric: true,
-                      render: (it) => (
-                        <div className="hh-col" style={{ alignItems: "flex-end", gap: 1 }}>
-                          <span className="hh-mono">{it.durationSeconds > 0 ? fmtDuration(it.durationSeconds) : "—"}</span>
-                          <span className="hh-xs hh-subtle">
-                            {it.extension} · {fmtBytes(it.fileSizeBytes)}
-                          </span>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: "stats",
-                      title: "热度统计",
-                      width: 110,
-                      render: (it) => (
-                        <div className={al.statCluster}>
-                          <span className={al.statItem} title="云端下载次数">
-                            <Download size={11} />
-                            {it.downloadCount}
-                          </span>
-                          <span className={al.statItem} title="导入剪映次数">
-                            <Scissors size={11} />
-                            {it.jianyingImportCount}
-                          </span>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: "actions",
-                      title: "操作",
-                      width: 224,
-                      render: (it) => {
                         const canDelete = curIsAdmin || it.uploadedBy === curUserId;
                         return (
-                          <div className="hh-row hh-gap-1" onClick={(e) => e.stopPropagation()}>
-                            <Button
-                              size="sm"
-                              variant={activePlay?.id === it.id ? "primary" : "soft"}
-                              icon={<Play size={12} />}
-                              onClick={() =>
-                                startPlayback(cloudTrackToPlayItem(it), cloudItems.map(cloudTrackToPlayItem))
-                              }
-                            >
-                              试听
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="soft"
-                              icon={<Scissors size={12} />}
-                              loading={insertingTrackId === it.id}
-                              onClick={() => void handleInsertToJianying("cloud", it.id, it.title)}
-                            >
-                              导入剪映
-                            </Button>
-                            <IconButton
-                              size="sm"
-                              label="下载到本地"
-                              onClick={() => void handleDownloadCloudTrack(it)}
-                            >
-                              <Download size={13} />
-                            </IconButton>
-                            {canDelete && (
-                              <IconButton
-                                size="sm"
-                                label="删除云端音轨"
-                                disabled={deletingCloudId === it.id}
-                                style={{ color: "var(--danger-text)" }}
-                                onClick={() => void handleDeleteCloudTrack(it)}
-                              >
-                                <Trash2 size={13} />
-                              </IconButton>
-                            )}
-                          </div>
+                          <tr
+                            key={it.id}
+                            draggable
+                            onDragStart={(e) =>
+                              setAudioTrackDragData(e, {
+                                id: it.id,
+                                sourceType: "cloud",
+                                title: it.title,
+                                artist: it.artist,
+                                kind: it.kind,
+                                category: it.category,
+                                extension: it.extension,
+                                durationSeconds: it.durationSeconds,
+                                downloadUrl: it.downloadUrl || it.streamUrl,
+                                streamUrl: it.streamUrl,
+                              })
+                            }
+                            onClick={() =>
+                              startPlayback(cloudTrackToPlayItem(it), cloudItems.map(cloudTrackToPlayItem))
+                            }
+                            title="按住可拖拽到剪映、花花剪辑时间线或桌面文件夹；点击立即试听"
+                            className={`${al.dragRow} ${isCur ? "hh-row--selected" : ""}`}
+                          >
+                            <td>
+                              <div className={al.trackCell}>
+                                <span className={al.dragHandle} title="拖拽曲目到剪映或桌面文件夹">
+                                  <GripVertical size={14} />
+                                </span>
+                                <span className={`${al.playIconMini} ${isCur ? al.playIconMiniActive : ""}`}>
+                                  {isCur && isPlaying ? (
+                                    <span className={al.eqBars}>
+                                      <span />
+                                      <span />
+                                      <span />
+                                    </span>
+                                  ) : (
+                                    <Play size={12} />
+                                  )}
+                                </span>
+                                <div className={al.trackMetaCol}>
+                                  <div className={al.trackNameRow}>
+                                    <span className={al.trackName} title={it.title}>
+                                      {it.title}
+                                    </span>
+                                    {it.dramaRef && <Badge tone="accent">《{it.dramaRef}》</Badge>}
+                                    {it.bpm ? <span className="hh-xs hh-mono hh-muted">{it.bpm} BPM</span> : null}
+                                  </div>
+                                  <div className={al.trackSub}>
+                                    {[
+                                      it.artist || "",
+                                      it.uploadedByName ? `上传：${it.uploadedByName}` : "",
+                                      it.uploadedAt ? fmtRelative(it.uploadedAt) : "",
+                                      (it.tags || []).length > 0 ? `#${(it.tags || []).slice(0, 3).join(" #")}` : "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td>
+                              <div className="hh-row-wrap hh-gap-1">
+                                <Badge tone={it.kind === "音效" ? "warning" : "info"}>{it.category}</Badge>
+                                <span className="hh-xs hh-muted">{marketLabel(it.market)}</span>
+                              </div>
+                            </td>
+                            <td style={{ textAlign: "right" }} className="hh-num">
+                              <div className="hh-col" style={{ alignItems: "flex-end", gap: 1 }}>
+                                <span className="hh-mono">{it.durationSeconds > 0 ? fmtDuration(it.durationSeconds) : "—"}</span>
+                                <span className="hh-xs hh-subtle">
+                                  {it.extension} · {fmtBytes(it.fileSizeBytes)}
+                                </span>
+                              </div>
+                            </td>
+                            <td>
+                              <div className={al.statCluster}>
+                                <span className={al.statItem} title="云端下载次数">
+                                  <Download size={11} />
+                                  {it.downloadCount}
+                                </span>
+                                <span className={al.statItem} title="导入剪映次数">
+                                  <Scissors size={11} />
+                                  {it.jianyingImportCount}
+                                </span>
+                              </div>
+                            </td>
+                            <td>
+                              <div className="hh-row hh-gap-1" onClick={(e) => e.stopPropagation()}>
+                                <Button
+                                  size="sm"
+                                  variant={isCur ? "primary" : "soft"}
+                                  icon={<Play size={12} />}
+                                  onClick={() =>
+                                    startPlayback(cloudTrackToPlayItem(it), cloudItems.map(cloudTrackToPlayItem))
+                                  }
+                                >
+                                  试听
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="soft"
+                                  icon={<Scissors size={12} />}
+                                  loading={insertingTrackId === it.id}
+                                  onClick={() => void handleInsertToJianying("cloud", it.id, it.title)}
+                                >
+                                  导入剪映
+                                </Button>
+                                <IconButton
+                                  size="sm"
+                                  label="下载到本地"
+                                  onClick={() => void handleDownloadCloudTrack(it)}
+                                >
+                                  <Download size={13} />
+                                </IconButton>
+                                <IconButton
+                                  size="sm"
+                                  label="洛雪音乐播放"
+                                  disabled={playingLxId === it.id}
+                                  onClick={() => void handlePlayInLxMusic(it.title, it.artist, it.id)}
+                                >
+                                  <Music size={13} />
+                                </IconButton>
+                                {canDelete && (
+                                  <IconButton
+                                    size="sm"
+                                    label="删除云端音轨"
+                                    disabled={deletingCloudId === it.id}
+                                    style={{ color: "var(--danger-text)" }}
+                                    onClick={() => void handleDeleteCloudTrack(it)}
+                                  >
+                                    <Trash2 size={13} />
+                                  </IconButton>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
                         );
-                      },
-                    },
-                  ]}
-                />
+                      })}
+                    </tbody>
+                  </table>
+                </div>
 
                 {cloudTotalPages > 1 && (
                   <div className={al.pagerBar}>
                     <span className="hh-xs hh-muted">
-                      共 {cloudTotal.toLocaleString()} 首云端共享音频 · 第 {cloudPage} / {cloudTotalPages} 页
+                      共 {cloudTotal.toLocaleString()} 首服务器共享音频 · 第 {cloudPage} / {cloudTotalPages} 页
                     </span>
                     <div className="hh-row hh-gap-2">
                       <Button
@@ -1994,139 +2390,158 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
               />
             ) : (
               <>
-                <Table<AudioLibraryItem>
-                  flush
-                  compact
-                  loading={localLoading}
-                  data={localItems}
-                  rowKey={(it) => it.id}
-                  selectedKey={activePlay?.sourceType === "local" ? activePlay.id : undefined}
-                  onRowClick={(it) =>
-                    startPlayback(localTrackToPlayItem(it), localItems.map(localTrackToPlayItem))
-                  }
-                  columns={[
-                    {
-                      key: "name",
-                      title: "曲目名称",
-                      sortValue: (it) => it.name,
-                      render: (it) => {
+                <div className="hh-table-wrap hh-table-wrap--flush">
+                  <table className="hh-table hh-table--clickable hh-table--compact">
+                    <thead>
+                      <tr>
+                        <th>曲目名称（支持整行拖出）</th>
+                        <th style={{ width: 156 }}>类型 / 分类</th>
+                        <th style={{ width: 98, textAlign: "right" }} className="hh-num">
+                          时长 / 格式
+                        </th>
+                        <th style={{ width: 326 }}>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {localItems.map((it) => {
                         const isCur = activePlay?.sourceType === "local" && activePlay.id === it.id;
+                        const mediaUrl = it.streamV2Url || it.streamUrl;
                         return (
-                          <div className={al.trackCell}>
-                            <span className={`${al.playIconMini} ${isCur ? al.playIconMiniActive : ""}`}>
-                              {isCur && isPlaying ? (
-                                <span className={al.eqBars}>
-                                  <span />
-                                  <span />
-                                  <span />
-                                </span>
-                              ) : (
-                                <Play size={12} />
-                              )}
-                            </span>
-                            <div className={al.trackMetaCol}>
-                              <div className={al.trackNameRow}>
-                                <span className={al.trackName} title={it.name}>
-                                  {it.name}
-                                </span>
-                                {it.bpm ? <span className="hh-xs hh-mono hh-muted">{it.bpm} BPM</span> : null}
-                              </div>
-                              {it.folder && (
-                                <span className={al.trackSub} title={it.fullPath || it.folder}>
-                                  {it.folder}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      },
-                    },
-                    {
-                      key: "kind",
-                      title: "类型 / 分类",
-                      width: 156,
-                      render: (it) => (
-                        <div className="hh-row-wrap hh-gap-1">
-                          <Badge tone={it.kind === "音乐" ? "info" : it.kind === "音效" ? "accent" : "neutral"}>
-                            {it.kind || "音频"}
-                          </Badge>
-                          <span className="hh-xs hh-muted">{it.category}</span>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: "durationSeconds",
-                      title: "时长 / 格式",
-                      width: 98,
-                      numeric: true,
-                      sortValue: (it) => it.durationSeconds,
-                      render: (it) => (
-                        <div className="hh-col" style={{ alignItems: "flex-end", gap: 1 }}>
-                          <span className="hh-mono">
-                            {it.durationSeconds > 0 ? fmtDuration(it.durationSeconds) : "未知"}
-                          </span>
-                          <span className="hh-xs hh-subtle">{it.extension}</span>
-                        </div>
-                      ),
-                    },
-                    {
-                      key: "actions",
-                      title: "操作",
-                      width: 288,
-                      render: (it) => (
-                        <div className="hh-row hh-gap-1" onClick={(e) => e.stopPropagation()}>
-                          <Button
-                            size="sm"
-                            variant={activePlay?.id === it.id ? "primary" : "soft"}
-                            icon={<Play size={12} />}
+                          <tr
+                            key={it.id}
+                            draggable
+                            onDragStart={(e) =>
+                              setAudioTrackDragData(e, {
+                                id: it.id,
+                                sourceType: "local",
+                                title: it.name,
+                                kind: it.kind || "音频",
+                                category: it.category,
+                                extension: it.extension,
+                                durationSeconds: it.durationSeconds,
+                                downloadUrl: mediaUrl,
+                                streamUrl: mediaUrl,
+                                fullPath: it.fullPath,
+                              })
+                            }
                             onClick={() =>
                               startPlayback(localTrackToPlayItem(it), localItems.map(localTrackToPlayItem))
                             }
+                            title="按住可拖拽到剪映、花花剪辑时间线或桌面文件夹；点击立即试听"
+                            className={`${al.dragRow} ${isCur ? "hh-row--selected" : ""}`}
                           >
-                            试听
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="soft"
-                            icon={<Scissors size={12} />}
-                            loading={insertingTrackId === it.id}
-                            onClick={() => void handleInsertToJianying("local", it.id, it.name, it.fullPath)}
-                          >
-                            导入剪映
-                          </Button>
-                          <IconButton
-                            size="sm"
-                            label="一键上传共享到云端曲库"
-                            disabled={pushingLocalId === it.id}
-                            onClick={() => void handlePushLocalToCloud(it)}
-                          >
-                            <CloudUpload size={13} />
-                          </IconButton>
-                          <a
-                            href={authMediaUrl(it.streamV2Url || it.streamUrl)}
-                            download={`${safeName(it.name, "audio")}.${(it.extension || "mp3").toLowerCase()}`}
-                            className="hh-icon-btn hh-icon-btn--sm"
-                            title="下载音频"
-                          >
-                            <Download size={13} />
-                          </a>
-                          <IconButton size="sm" label="打开所在文件夹" onClick={() => void handleOpenFolder(it)}>
-                            <FolderOpen size={13} />
-                          </IconButton>
-                          {it.fullPath && (
-                            <IconButton
-                              size="sm"
-                              label="复制完整路径"
-                              onClick={() => void copyWithToast(it.fullPath || "", "已复制路径")}
-                            >
-                              <Copy size={13} />
-                            </IconButton>
-                          )}
-                        </div>
-                      ),
-                    },
-                  ]}
-                />
+                            <td>
+                              <div className={al.trackCell}>
+                                <span className={al.dragHandle} title="拖拽音频到剪映或桌面文件夹">
+                                  <GripVertical size={14} />
+                                </span>
+                                <span className={`${al.playIconMini} ${isCur ? al.playIconMiniActive : ""}`}>
+                                  {isCur && isPlaying ? (
+                                    <span className={al.eqBars}>
+                                      <span />
+                                      <span />
+                                      <span />
+                                    </span>
+                                  ) : (
+                                    <Play size={12} />
+                                  )}
+                                </span>
+                                <div className={al.trackMetaCol}>
+                                  <div className={al.trackNameRow}>
+                                    <span className={al.trackName} title={it.name}>
+                                      {it.name}
+                                    </span>
+                                    {it.bpm ? <span className="hh-xs hh-mono hh-muted">{it.bpm} BPM</span> : null}
+                                  </div>
+                                  {it.folder && (
+                                    <span className={al.trackSub} title={it.fullPath || it.folder}>
+                                      {it.folder}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+                            <td>
+                              <div className="hh-row-wrap hh-gap-1">
+                                <Badge tone={it.kind === "音乐" ? "info" : it.kind === "音效" ? "accent" : "neutral"}>
+                                  {it.kind || "音频"}
+                                </Badge>
+                                <span className="hh-xs hh-muted">{it.category}</span>
+                              </div>
+                            </td>
+                            <td style={{ textAlign: "right" }} className="hh-num">
+                              <div className="hh-col" style={{ alignItems: "flex-end", gap: 1 }}>
+                                <span className="hh-mono">
+                                  {it.durationSeconds > 0 ? fmtDuration(it.durationSeconds) : "未知"}
+                                </span>
+                                <span className="hh-xs hh-subtle">{it.extension}</span>
+                              </div>
+                            </td>
+                            <td>
+                              <div className="hh-row hh-gap-1" onClick={(e) => e.stopPropagation()}>
+                                <Button
+                                  size="sm"
+                                  variant={isCur ? "primary" : "soft"}
+                                  icon={<Play size={12} />}
+                                  onClick={() =>
+                                    startPlayback(localTrackToPlayItem(it), localItems.map(localTrackToPlayItem))
+                                  }
+                                >
+                                  试听
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="soft"
+                                  icon={<Scissors size={12} />}
+                                  loading={insertingTrackId === it.id}
+                                  onClick={() => void handleInsertToJianying("local", it.id, it.name, it.fullPath)}
+                                >
+                                  导入剪映
+                                </Button>
+                                <IconButton
+                                  size="sm"
+                                  label="一键上传共享到服务器云端曲库"
+                                  disabled={pushingLocalId === it.id}
+                                  onClick={() => void handlePushLocalToCloud(it)}
+                                >
+                                  <CloudUpload size={13} />
+                                </IconButton>
+                                <a
+                                  href={authMediaUrl(mediaUrl)}
+                                  download={`${safeName(it.name, "audio")}.${(it.extension || "mp3").toLowerCase()}`}
+                                  className="hh-icon-btn hh-icon-btn--sm"
+                                  title="下载音频"
+                                >
+                                  <Download size={13} />
+                                </a>
+                                <IconButton
+                                  size="sm"
+                                  label="洛雪音乐播放"
+                                  disabled={playingLxId === it.id}
+                                  onClick={() => void handlePlayInLxMusic(it.name, "", it.id)}
+                                >
+                                  <Music size={13} />
+                                </IconButton>
+                                <IconButton size="sm" label="打开所在文件夹" onClick={() => void handleOpenFolder(it)}>
+                                  <FolderOpen size={13} />
+                                </IconButton>
+                                {it.fullPath && (
+                                  <IconButton
+                                    size="sm"
+                                    label="复制完整路径"
+                                    onClick={() => void copyWithToast(it.fullPath || "", "已复制路径")}
+                                  >
+                                    <Copy size={13} />
+                                  </IconButton>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
 
                 <div className={al.pagerBar}>
                   <span className="hh-xs hh-muted">

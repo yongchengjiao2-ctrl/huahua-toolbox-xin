@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { ArrowRight, AudioWaveform, CopyCheck, Film, Layers, Scissors, Sparkles } from "lucide-react";
+import { ArrowRight, AudioWaveform, CopyCheck, Download, Film, Layers, Play, Scissors, Sparkles } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api } from "@/core/api";
+import { authMediaUrl } from "@/core/conn";
 import { navigate } from "@/core/router";
 import {
   Alert,
@@ -22,7 +23,7 @@ import {
 import { useEditStore } from "./editStore";
 import { RATIO_OPTIONS, type EditProject } from "./editTypes";
 import { BatchLayout, StepLabel } from "./BatchLayout";
-import { SandboxBar } from "./SandboxBar";
+import { InlineMediaUploadButton, useEditingRuntime } from "./SandboxBar";
 import { AUDIO_FILE_FILTERS, SandboxPathInput, VIDEO_FILE_FILTERS } from "./SandboxPathInput";
 import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
@@ -41,6 +42,8 @@ const DUR_MODE_OPTIONS = [
 ];
 
 export default function SmartMix({ tool }: ToolPageProps) {
+  useEditingRuntime();
+
   const res = useEditStore((st) => st.smartMixResult);
   const patchStore = useEditStore((st) => st.patch);
   const setActiveProject = useEditStore((st) => st.setActiveProject);
@@ -61,6 +64,7 @@ export default function SmartMix({ tool }: ToolPageProps) {
   const [exportMp4, setExportMp4] = useState(true);
   const [cropFill, setCropFill] = useState(false);
   const [keepAudio, setKeepAudio] = useState(true);
+  const [showPreview, setShowPreview] = useState(true);
 
   const runSmartMixPlan = async (transferAndExport: boolean) => {
     const sec = Math.max(2, Number(targetSec || 6));
@@ -117,15 +121,25 @@ export default function SmartMix({ tool }: ToolPageProps) {
   const removedDuplicates: string[] = res?.removedDuplicates || [];
 
   return (
-    <Page>
+    <Page width="full">
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
         description="基于真实 FFmpeg 镜头切换检测 (gt(scene,0.3)) 与 16kHz PCM RMS 能量/节拍分析，直出可播放混剪 MP4 成片与带 BGM 音轨的剪映 6.0.1 草稿"
         badge={<Badge tone="accent">FFmpeg 镜头切换 + 16kHz PCM 节拍</Badge>}
+        actions={
+          <InlineMediaUploadButton
+            label="上传视频/BGM"
+            onUploaded={(first, all) => {
+              const audios = all.filter((p) => /\.(mp3|wav|m4a|aac|flac|ogg)$/i.test(p));
+              const videos = all.filter((p) => /\.(mp4|mov|m4v|mkv|webm)$/i.test(p));
+              if (audios[0]) setMusicPath(audios[0]);
+              if (videos.length > 0) setMediaPaths((prev) => Array.from(new Set([...prev, ...videos])));
+              else if (first.includes("/")) setMediaDir(first.split("/").slice(0, -1).join("/") || "media");
+            }}
+          />
+        }
       />
-
-      <SandboxBar />
 
       <BatchLayout
         paramsWidth={370}
@@ -224,12 +238,44 @@ export default function SmartMix({ tool }: ToolPageProps) {
                 </div>
 
                 {res.exportedMp4Path && (
-                  <Alert tone="success" title={`已真实渲染可播放混剪 MP4 成片（分析引擎：${res.analysisEngine || "ffmpeg_scene_pcm16k"}）`}>
+                  <Alert
+                    tone="success"
+                    title={`已真实渲染可播放混剪 MP4 成片（分析引擎：${res.analysisEngine || "ffmpeg_scene_pcm16k"}）`}
+                    actions={
+                      <div className="hh-row hh-gap-1">
+                        <Button size="sm" variant="soft" icon={<Play size={12} />} onClick={() => setShowPreview((v) => !v)}>
+                          {showPreview ? "收起试看" : "在线试看"}
+                        </Button>
+                        <a
+                          href={authMediaUrl(`/api/v1/sandbox/media?path=${encodeURIComponent(res.exportedMp4Path)}`)}
+                          download={String(res.exportedMp4Path).split(/[\\/]/).pop() || "smart_mix.mp4"}
+                          className="hh-btn hh-btn--primary hh-btn--sm"
+                        >
+                          <Download size={12} />
+                          <span>下载成片</span>
+                        </a>
+                      </div>
+                    }
+                  >
                     <div className="hh-xs hh-mono">MP4 成片：{res.exportedMp4Path}</div>
                     {res.draftExport?.draftDir && (
                       <div className="hh-xs hh-mono" style={{ marginTop: 4 }}>
                         剪映 6.0.1 草稿：{res.draftExport.draftDir}（含 BGM 音轨）
                       </div>
+                    )}
+                    {showPreview && (
+                      <video
+                        key={res.exportedMp4Path}
+                        controls
+                        src={authMediaUrl(`/api/v1/sandbox/media?path=${encodeURIComponent(res.exportedMp4Path)}`)}
+                        style={{
+                          width: "100%",
+                          maxHeight: 340,
+                          borderRadius: "var(--r-sm)",
+                          background: "#000",
+                          marginTop: 10,
+                        }}
+                      />
                     )}
                   </Alert>
                 )}
