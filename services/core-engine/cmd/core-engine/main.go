@@ -39,6 +39,7 @@ import (
 	"huahua-toolbox/core-engine/internal/siteadmin"
 	"huahua-toolbox/core-engine/internal/skillhub"
 	"huahua-toolbox/core-engine/internal/studio"
+	"huahua-toolbox/core-engine/internal/team"
 	"huahua-toolbox/core-engine/internal/timeline"
 	"huahua-toolbox/core-engine/internal/ttsruntime"
 	"huahua-toolbox/core-engine/internal/updater"
@@ -91,6 +92,7 @@ type AppComponents struct {
 	YingceRegistry *yingce.Registry
 	YingceChannels *yingce.ChannelStore
 	YingceTasks    *yingce.TaskManager
+	Team           *team.Service
 }
 
 // Shutdown gracefully stops background workers (LAN discovery, updater downloads & daily drama-intel scheduler).
@@ -106,6 +108,9 @@ func (a *AppComponents) Shutdown() {
 	}
 	if a.Chat != nil {
 		a.Chat.StopLANDiscovery()
+	}
+	if a.Team != nil {
+		_ = a.Team.Close()
 	}
 }
 
@@ -2820,6 +2825,17 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	}
 	dramaIntelSvc.RegisterRoutes(mux)
 
+	// v6.2: Pure-Go SQLite Database-Backed Team Mode (shared account, multi-seat, per-member RMB billing)
+	teamSvc, err := initAndRegisterTeam(
+		mux, cfg.DataDir, mode,
+		authSvc, memberEngine, licEng, yingceBilling,
+		studioSvc, createSvc, skillSvc, collabHub, a831Svc,
+		requireUserIdentity,
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	// =========================================================================
 	// 9. Official Marketing Website (/website/) & Static Workspace UI (/)
 	// =========================================================================
@@ -2901,7 +2917,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		})
 	}
 
-	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, mux)))
+	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, teamOperatorMiddleware(teamSvc, mode, mux))))
 	return &AppComponents{
 		Handler:        guarded,
 		Auth:           authSvc,
@@ -2927,6 +2943,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		YingceRegistry: yingceReg,
 		YingceChannels: yingceChannels,
 		YingceTasks:    yingceTasks,
+		Team:           teamSvc,
 	}, nil
 }
 
@@ -3105,14 +3122,24 @@ func requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 
 func resolveUserID(r *http.Request, requestedUserID, mode string) string {
 	p := currentPrincipal(r)
+	op, hasTeamOp := team.OperatorFromContext(r.Context())
 	if mode == "server" && p != nil {
 		if p.Role == auth.RoleAdmin && strings.TrimSpace(requestedUserID) != "" && requestedUserID != "local-admin" {
 			return strings.TrimSpace(requestedUserID)
 		}
+		if hasTeamOp && op.OwnerUserID != "" {
+			return op.OwnerUserID
+		}
 		return p.ID
 	}
 	if p != nil && strings.TrimSpace(requestedUserID) == "" {
+		if hasTeamOp && op.OwnerUserID != "" {
+			return op.OwnerUserID
+		}
 		return p.ID
+	}
+	if strings.TrimSpace(requestedUserID) == "" && hasTeamOp && op.OwnerUserID != "" {
+		return op.OwnerUserID
 	}
 	return defaultStr(requestedUserID, "local-admin")
 }
@@ -3185,7 +3212,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 			if isAllowedCORSOrigin(origin, r) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, X-Huahua-Machine-Id, X-Huahua-License-Code, X-Huahua-Idempotency-Key, X-Huahua-App-Id, X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Session-Token, X-Human-Pass-Token")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, X-Huahua-Machine-Id, X-Huahua-License-Code, X-Huahua-Idempotency-Key, X-Huahua-App-Id, X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Session-Token, X-Human-Pass-Token, X-Huahua-Team-Member-Id, X-Huahua-Team-Seat-Token")
 				w.Header().Set("Access-Control-Expose-Headers", "X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Protection, X-Huahua-AntiCrack-Level, X-Huahua-DRM-Policy, X-Huahua-Package-SHA256, X-Huahua-SHA256, X-Huahua-Release-Version, Content-Disposition, Accept-Ranges, Content-Range, Content-Length")
 				if r.Method == http.MethodOptions {
 					w.WriteHeader(http.StatusNoContent)

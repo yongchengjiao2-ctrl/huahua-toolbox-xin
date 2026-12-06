@@ -31,6 +31,7 @@ import { useNotices, useUpdaterStore } from "@/features/system";
 import { useTools } from "./useTools";
 import { showDesk, showSettings, useDesk } from "./deskStore";
 import { togglePinnedSync } from "./PinnedPicker";
+import { TeamSeatSwitcher } from "@/modules/team/TeamSeatSwitcher";
 
 /* ------------------------------------------------------------------ Avatar button (直达个人设置) */
 function AccountButton() {
@@ -280,6 +281,7 @@ export function Header() {
           }
         />
         <NotificationButton />
+        <TeamSeatSwitcher />
         <button
           type="button"
           className={clsx("hh-chat-pill-btn", chatOpen && "hh-chat-pill-btn--active")}
