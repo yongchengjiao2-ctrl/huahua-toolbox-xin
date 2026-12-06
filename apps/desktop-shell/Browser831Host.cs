@@ -88,15 +88,15 @@ namespace HuahuaToolboxV6
     }
 
     /// <summary>
-    /// Full 831 browser toolbar (Back / Forward / Reload / Home / Address / Fit / Zoom - / 100% / Zoom +),
-    /// ported directly from original BrowserToolbar831.cs in pure C# 5.
+    /// Sleek 38px single-row 831 browser toolbar (Back / Forward / Reload / 主站 w2 / 备用 www / Address / 直连 / 831 工具箱 / 大窗),
+    /// with dynamic dark/light + accent theme support in pure C# 5.
     /// </summary>
     internal sealed class BrowserToolbar831 : Panel
     {
         public readonly TextBox Address = new TextBox();
         public readonly BrowserToolButton831 Back = new BrowserToolButton831("back", "后退", "");
         public readonly BrowserToolButton831 Forward = new BrowserToolButton831("forward", "前进", "");
-        public readonly BrowserToolButton831 Reload = new BrowserToolButton831("reload", "刷新网页", "");
+        public readonly BrowserToolButton831 Reload = new BrowserToolButton831("reload", "刷新网页", "刷新");
         public readonly BrowserToolButton831 Home = new BrowserToolButton831("home", "831 首页", "");
         public readonly BrowserToolButton831 Go = new BrowserToolButton831("forward", "前往地址", "");
         public readonly BrowserToolButton831 Fit = new BrowserToolButton831("fit", "适应窗口", "适应窗口");
@@ -105,14 +105,20 @@ namespace HuahuaToolboxV6
         public readonly BrowserToolButton831 Plus = new BrowserToolButton831("plus", "放大网页", "");
         public readonly BrowserToolButton831 RouteW2 = new BrowserToolButton831("", "切换到 831 主站 w2.831xz.com", "主站 w2");
         public readonly BrowserToolButton831 RouteWww = new BrowserToolButton831("", "切换到 831 备用线路 www.831xz.com", "备用 www");
-        public readonly BrowserToolButton831 DirectBypass = new BrowserToolButton831("", "开启或关闭物理网卡直连桥（绕过本机 Clash/TUN）", "物理网卡直连");
+        public readonly BrowserToolButton831 DirectBypass = new BrowserToolButton831("", "开启或关闭物理网卡直连桥（绕过本机 Clash/TUN）", "直连");
         public readonly BrowserToolButton831 OpenExternal = new BrowserToolButton831("", "使用系统默认浏览器打开当前 831 网址", "系统浏览器打开");
+        public readonly BrowserToolButton831 ToolboxToggle = new BrowserToolButton831("", "展开或收起右侧 831 工具箱扩展面板", "831 工具箱");
+        public readonly BrowserToolButton831 Popout = new BrowserToolButton831("", "独立大窗或停靠回工作台", "大窗");
 
         private readonly ToolTip tips = new ToolTip { InitialDelay = 350, ReshowDelay = 100, AutoPopDelay = 6000, ShowAlways = true };
         private readonly Panel addressShell = new Panel();
-        private readonly Label addressMark = new Label { Text = "网址", TextAlign = ContentAlignment.MiddleCenter };
-        private readonly Label zoomTitle = new Label { Text = "缩放", TextAlign = ContentAlignment.MiddleLeft };
-        private readonly Label zoomStatus = new Label { TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+        private readonly Label addressMark = new Label { Text = "网址", TextAlign = ContentAlignment.MiddleCenter, Visible = false };
+        private readonly Label zoomTitle = new Label { Text = "缩放", TextAlign = ContentAlignment.MiddleLeft, Visible = false };
+        private readonly Label zoomStatus = new Label { TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Visible = false };
+
+        private Color inputBgColor = Color.White;
+        private Color borderColor = Color.FromArgb(218, 223, 230);
+        private Color accentColor = Color.FromArgb(232, 148, 46);
 
         public event Action<string> NavigateRequested;
         public event Action<double?> ZoomRequested;
@@ -120,47 +126,56 @@ namespace HuahuaToolboxV6
         public event Action<string> RouteSwitchRequested;
         public event Action DirectBypassToggleRequested;
         public event Action OpenExternalRequested;
+        public event Action ToolboxToggleRequested;
+        public event Action PopoutRequested;
 
         public BrowserToolbar831()
         {
             Name = "BrowserToolbar831";
-            Height = 94;
+            Height = 38;
             Dock = DockStyle.Top;
             BackColor = Color.FromArgb(243, 245, 249);
             ForeColor = Color.FromArgb(60, 64, 67);
-            Font = new Font("Microsoft YaHei UI", 9f);
+            Font = new Font("Microsoft YaHei UI", 8.8f);
             Padding = Padding.Empty;
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
 
             BrowserToolButton831[] buttons = new[]
             {
                 Back, Forward, Reload, Home, Go, Fit, Minus, Reset, Plus,
-                RouteW2, RouteWww, DirectBypass, OpenExternal
+                RouteW2, RouteWww, DirectBypass, OpenExternal, ToolboxToggle, Popout
             };
             foreach (BrowserToolButton831 button in buttons)
             {
                 Controls.Add(button);
                 tips.SetToolTip(button, button.AccessibleName);
             }
+
+            // Keep single sleek 38px row: hide legacy second-row controls while preserving event contracts
+            Home.Visible = false;
+            Go.Visible = false;
+            Fit.Visible = false;
+            Minus.Visible = false;
+            Reset.Visible = false;
+            Plus.Visible = false;
+            OpenExternal.Visible = false;
+
             Back.Enabled = false;
             Forward.Enabled = false;
             RouteW2.Selected = true;
-            tips.SetToolTip(Fit, "自动缩放网页，完整适应当前窗口");
-            tips.SetToolTip(Minus, "缩小网页（每次 10%）");
-            tips.SetToolTip(Plus, "放大网页（每次 10%）");
             tips.SetToolTip(Address, "输入网址后按 Enter 打开");
-            tips.SetToolTip(addressMark, "当前网页地址");
             tips.SetToolTip(RouteW2, "一键切换主站 https://w2.831xz.com/");
             tips.SetToolTip(RouteWww, "一键切换备用线路 https://www.831xz.com/");
             tips.SetToolTip(DirectBypass, "当本机开启 Clash Meta / Mihomo TUN 虚拟网卡导致 831 打不开时，点击开启物理网卡直连桥自动绕过 TUN");
-            tips.SetToolTip(OpenExternal, "在系统默认浏览器中打开当前 831 页面");
+            tips.SetToolTip(ToolboxToggle, "点击展开或收起右侧 831 Chrome 扩展工具箱（默认收起，保证 w2.831xz.com 100% 满屏视口）");
+            tips.SetToolTip(Popout, "切换独立大窗或停靠回工作台");
 
             Address.Name = "BrowserAddress";
             Address.AccessibleName = "网页地址";
             Address.BorderStyle = BorderStyle.None;
-            Address.BackColor = Color.White;
+            Address.BackColor = inputBgColor;
             Address.ForeColor = ForeColor;
-            Address.Font = new Font("Segoe UI", 10f);
+            Address.Font = new Font("Segoe UI", 9.2f);
             Address.Text = Browser831WorkspacePanel.Default831Url;
             Address.KeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -174,15 +189,14 @@ namespace HuahuaToolboxV6
             Address.Leave += delegate { addressShell.Invalidate(); };
 
             addressShell.BackColor = BackColor;
-            addressMark.BackColor = Color.White;
             addressShell.Controls.Add(addressMark);
             addressShell.Controls.Add(Address);
             addressShell.Paint += delegate(object s, PaintEventArgs e)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using (GraphicsPath path = BrowserToolButton831.Round(new Rectangle(1, 1, addressShell.Width - 3, addressShell.Height - 3), 18))
-                using (var fill = new SolidBrush(Color.White))
-                using (var border = new Pen(Address.Focused ? Color.FromArgb(26, 115, 232) : Color.FromArgb(218, 223, 230), Address.Focused ? 2 : 1))
+                using (GraphicsPath path = BrowserToolButton831.Round(new Rectangle(1, 1, addressShell.Width - 3, addressShell.Height - 3), 13))
+                using (var fill = new SolidBrush(inputBgColor))
+                using (var border = new Pen(Address.Focused ? accentColor : borderColor, Address.Focused ? 1.5f : 1f))
                 {
                     e.Graphics.FillPath(fill, path);
                     e.Graphics.DrawPath(border, path);
@@ -202,84 +216,109 @@ namespace HuahuaToolboxV6
             RouteWww.Click += delegate { if (RouteSwitchRequested != null) RouteSwitchRequested(Browser831WorkspacePanel.Fallback831Url); };
             DirectBypass.Click += delegate { if (DirectBypassToggleRequested != null) DirectBypassToggleRequested(); };
             OpenExternal.Click += delegate { if (OpenExternalRequested != null) OpenExternalRequested(); };
+            ToolboxToggle.Click += delegate { if (ToolboxToggleRequested != null) ToolboxToggleRequested(); };
+            Popout.Click += delegate { if (PopoutRequested != null) PopoutRequested(); };
 
             Resize += delegate { Arrange(); };
             Arrange();
             SetZoom(true, 1.0);
         }
 
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (var pen = new Pen(borderColor, 1f))
+            {
+                e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1);
+            }
+        }
+
+        public void ApplyThemeColors(bool isDark, Color barBg, Color inputBg, Color fg, Color mutedFg, Color bdrColor, Color accColor)
+        {
+            BackColor = barBg;
+            ForeColor = fg;
+            inputBgColor = inputBg;
+            borderColor = bdrColor;
+            accentColor = accColor;
+
+            addressShell.BackColor = barBg;
+            Address.BackColor = inputBg;
+            Address.ForeColor = fg;
+
+            Color hoverBg = isDark
+                ? Color.FromArgb(Math.Min(255, barBg.R + 18), Math.Min(255, barBg.G + 18), Math.Min(255, barBg.B + 22))
+                : Color.FromArgb(Math.Max(0, barBg.R - 14), Math.Max(0, barBg.G - 14), Math.Max(0, barBg.B - 12));
+            Color selectedBg = isDark
+                ? Color.FromArgb(
+                    Math.Min(255, (barBg.R * 3 + accColor.R) / 4),
+                    Math.Min(255, (barBg.G * 3 + accColor.G) / 4),
+                    Math.Min(255, (barBg.B * 3 + accColor.B) / 4))
+                : Color.FromArgb(
+                    Math.Min(255, (255 * 4 + accColor.R) / 5),
+                    Math.Min(255, (255 * 4 + accColor.G) / 5),
+                    Math.Min(255, (255 * 4 + accColor.B) / 5));
+
+            BrowserToolButton831[] buttons = new[]
+            {
+                Back, Forward, Reload, RouteW2, RouteWww, DirectBypass, ToolboxToggle, Popout
+            };
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                buttons[i].ApplyTheme(isDark, fg, mutedFg, hoverBg, selectedBg, accColor);
+            }
+            addressShell.Invalidate();
+            Invalidate();
+        }
+
+        public void SetToolboxOpen(bool open)
+        {
+            ToolboxToggle.Selected = open;
+            ToolboxToggle.Text = open ? "收起工具箱" : "831 工具箱";
+            Arrange();
+        }
+
+        public void SetStandaloneMode(bool isStandalone)
+        {
+            Popout.Text = isStandalone ? "停靠" : "大窗";
+        }
+
         private void Arrange()
         {
+            if (Height != 38) Height = 38;
             int w = ClientSize.Width;
-            int x = 10;
-            BrowserToolButton831[] navs = new[] { Back, Forward, Reload, Home };
-            foreach (BrowserToolButton831 b in navs)
-            {
-                b.SetBounds(x, 7, 36, 36);
-                x += 40;
-            }
-            Go.SetBounds(Math.Max(210, w - 46), 7, 36, 36);
-            addressShell.SetBounds(174, 6, Math.Max(32, Go.Left - 184), 38);
-            addressMark.SetBounds(12, 8, 38, 22);
-            Address.SetBounds(54, 10, Math.Max(8, addressShell.Width - 68), 22);
+            int y = 5;
+            int h = 28;
+            int x = 8;
 
-            bool compact = w < 690;
-            int desiredHeight = w < 580 ? 128 : 94;
-            if (Height != desiredHeight)
-            {
-                Height = desiredHeight;
-            }
+            Back.SetBounds(x, y, 28, h); x += 30;
+            Forward.SetBounds(x, y, 28, h); x += 32;
+            Reload.SetBounds(x, y, 60, h); x += 64;
+            RouteW2.SetBounds(x, y, 66, h); x += 70;
+            RouteWww.SetBounds(x, y, 74, h); x += 78;
 
-            if (w < 580)
-            {
-                zoomTitle.Visible = false;
-                Fit.SetBounds(10, 52, 92, 30);
-                Minus.SetBounds(108, 52, 30, 30);
-                Reset.SetBounds(140, 52, 54, 30);
-                Plus.SetBounds(196, 52, 30, 30);
-                zoomStatus.SetBounds(234, 52, Math.Max(0, w - 244), 30);
-                zoomStatus.Visible = w >= 360;
+            int rx = w - 8;
+            int popW = 48;
+            Popout.SetBounds(Math.Max(x + 4, rx - popW), y, popW, h);
+            rx = Popout.Left - 5;
 
-                RouteW2.SetBounds(10, 88, 72, 32);
-                RouteWww.SetBounds(86, 88, 78, 32);
-                DirectBypass.SetBounds(168, 88, DirectBypass.Selected ? 132 : 112, 32);
-                OpenExternal.SetBounds(DirectBypass.Right + 4, 88, 112, 32);
+            int tbW = ToolboxToggle.Selected ? 88 : 84;
+            ToolboxToggle.SetBounds(Math.Max(x + 4, rx - tbW), y, tbW, h);
+            rx = ToolboxToggle.Left - 5;
+
+            int bypassW = DirectBypass.Selected ? 74 : 50;
+            DirectBypass.SetBounds(Math.Max(x + 4, rx - bypassW), y, bypassW, h);
+            rx = DirectBypass.Left - 8;
+
+            int addrW = rx - x;
+            if (addrW >= 100)
+            {
+                addressShell.Visible = true;
+                addressShell.SetBounds(x, 6, addrW, 26);
+                Address.SetBounds(11, 5, Math.Max(8, addressShell.Width - 22), 17);
             }
             else
             {
-                int zX = 10;
-                zoomTitle.Visible = !compact;
-                if (!compact)
-                {
-                    zoomTitle.SetBounds(zX, 56, 36, 28);
-                    zX += 38;
-                }
-                int fitW = compact ? 86 : 102;
-                Fit.SetBounds(zX, 53, fitW, 32);
-                zX += fitW + 6;
-                Minus.SetBounds(zX, 53, 30, 32);
-                zX += 32;
-                Reset.SetBounds(zX, 53, 54, 32);
-                zX += 56;
-                Plus.SetBounds(zX, 53, 30, 32);
-                zX += 42;
-
-                int routeW2W = 72;
-                int routeWwwW = 78;
-                int bypassW = DirectBypass.Selected ? 136 : 112;
-                int extW = compact ? 102 : 114;
-
-                RouteW2.SetBounds(zX, 53, routeW2W, 32);
-                zX += routeW2W + 4;
-                RouteWww.SetBounds(zX, 53, routeWwwW, 32);
-                zX += routeWwwW + 4;
-                DirectBypass.SetBounds(zX, 53, bypassW, 32);
-                zX += bypassW + 4;
-                OpenExternal.SetBounds(zX, 53, extW, 32);
-                zX += extW + 10;
-
-                zoomStatus.SetBounds(zX, 53, Math.Max(0, w - zX - 10), 32);
-                zoomStatus.Visible = (w - zX) >= 135;
+                addressShell.Visible = false;
             }
         }
 
@@ -300,7 +339,7 @@ namespace HuahuaToolboxV6
         {
             DirectBypass.Selected = enabled;
             DirectBypass.GreenHighlight = enabled;
-            DirectBypass.Text = enabled ? "🟢 物理网卡直连" : "物理网卡直连";
+            DirectBypass.Text = enabled ? "🟢 直连" : "直连";
             string lanTag = string.IsNullOrWhiteSpace(physicalLanIp) ? "" : ("（出口物理网卡 " + physicalLanIp + "）");
             tips.SetToolTip(
                 DirectBypass,
@@ -314,7 +353,6 @@ namespace HuahuaToolboxV6
         {
             Fit.Selected = fit;
             zoomStatus.Text = (fit ? "自动适应 · " : "当前缩放 · ") + Math.Round(zoom * 100) + "%";
-            tips.SetToolTip(zoomStatus, zoomStatus.Text + "；超出窗口的内容可横向或纵向滚动");
         }
 
         protected override void Dispose(bool disposing)
@@ -331,6 +369,13 @@ namespace HuahuaToolboxV6
         private bool pressed;
         private bool selected;
         private bool greenHighlight;
+
+        private bool themeDark;
+        private Color themeFg = Color.FromArgb(60, 64, 67);
+        private Color themeDisabledFg = Color.FromArgb(172, 177, 184);
+        private Color themeHoverBg = Color.FromArgb(225, 229, 235);
+        private Color themeSelectedBg = Color.FromArgb(222, 235, 255);
+        private Color themeAccent = Color.FromArgb(26, 115, 232);
 
         public bool Selected
         {
@@ -351,14 +396,25 @@ namespace HuahuaToolboxV6
             Text = caption ?? "";
             AccessibleName = accessibleName;
             AccessibleRole = AccessibleRole.PushButton;
-            Size = new Size(36, 36);
+            Size = new Size(28, 28);
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderSize = 0;
             Cursor = Cursors.Hand;
             Margin = Padding.Empty;
             Padding = Padding.Empty;
-            Font = new Font("Microsoft YaHei UI", 9f);
+            Font = new Font("Microsoft YaHei UI", 8.5f);
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        public void ApplyTheme(bool isDark, Color fg, Color disabledFg, Color hoverBg, Color selectedBg, Color accentColor)
+        {
+            themeDark = isDark;
+            themeFg = fg;
+            themeDisabledFg = disabledFg;
+            themeHoverBg = hoverBg;
+            themeSelectedBg = selectedBg;
+            themeAccent = accentColor;
+            Invalidate();
         }
 
         public static GraphicsPath Round(Rectangle r, int radius)
@@ -383,20 +439,20 @@ namespace HuahuaToolboxV6
             Graphics g = e.Graphics;
             g.Clear(Parent != null ? Parent.BackColor : Color.White);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (GraphicsPath shape = Round(new Rectangle(1, 1, Width - 3, Height - 3), Text.Length == 0 ? 18 : 8))
+            using (GraphicsPath shape = Round(new Rectangle(1, 1, Width - 3, Height - 3), Text.Length == 0 ? 14 : 7))
             {
                 Color color = !Enabled
-                    ? Color.FromArgb(172, 177, 184)
+                    ? themeDisabledFg
                     : (selected && greenHighlight)
-                        ? Color.FromArgb(18, 122, 68)
-                        : selected ? Color.FromArgb(26, 115, 232) : Color.FromArgb(60, 64, 67);
+                        ? (themeDark ? Color.FromArgb(98, 224, 152) : Color.FromArgb(18, 122, 68))
+                        : selected ? themeAccent : themeFg;
                 if (Enabled && (hovered || pressed || selected))
                 {
                     Color bg = pressed
-                        ? (greenHighlight ? Color.FromArgb(196, 238, 212) : Color.FromArgb(210, 220, 234))
+                        ? (greenHighlight ? Color.FromArgb(themeDark ? 36 : 196, themeDark ? 76 : 238, themeDark ? 52 : 212) : themeSelectedBg)
                         : selected
-                            ? (greenHighlight ? Color.FromArgb(220, 246, 230) : Color.FromArgb(222, 235, 255))
-                            : Color.FromArgb(225, 229, 235);
+                            ? (greenHighlight ? Color.FromArgb(themeDark ? 28 : 220, themeDark ? 64 : 246, themeDark ? 44 : 230) : themeSelectedBg)
+                            : themeHoverBg;
                     using (var fill = new SolidBrush(bg))
                     {
                         g.FillPath(fill, shape);
@@ -404,7 +460,7 @@ namespace HuahuaToolboxV6
                 }
                 if (Focused && ShowFocusCues)
                 {
-                    using (var focus = new Pen(Color.FromArgb(26, 115, 232), 1.5f))
+                    using (var focus = new Pen(themeAccent, 1.4f))
                     {
                         g.DrawPath(focus, shape);
                     }
@@ -412,8 +468,11 @@ namespace HuahuaToolboxV6
                 if (icon.Length > 0)
                 {
                     GraphicsState saved = g.Save();
-                    g.TranslateTransform(Text.Length == 0 ? (Width - 20) / 2f : 10f, (Height - 20) / 2f);
-                    using (var pen = new Pen(color, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    float iconX = Text.Length == 0 ? (Width - 16) / 2f : 6f;
+                    float iconY = (Height - 16) / 2f;
+                    g.TranslateTransform(iconX, iconY);
+                    g.ScaleTransform(0.8f, 0.8f);
+                    using (var pen = new Pen(color, 1.9f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
                     {
                         switch (icon)
                         {
@@ -451,9 +510,10 @@ namespace HuahuaToolboxV6
                 }
                 if (Text.Length > 0)
                 {
+                    int textOffset = icon.Length > 0 ? 22 : 0;
                     TextRenderer.DrawText(
                         g, Text, Font,
-                        new Rectangle(icon.Length > 0 ? 34 : 0, 0, Width - (icon.Length > 0 ? 38 : 0), Height),
+                        new Rectangle(textOffset, 0, Width - textOffset - (icon.Length > 0 ? 4 : 0), Height),
                         color,
                         TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 }
@@ -819,8 +879,11 @@ namespace HuahuaToolboxV6
         private string lastSyncedFingerprint = "";
         private string coreOriginOverride = "";
         private string lastRequested831Url = Default831Url;
-        private bool assistantCollapsed;
+        private bool assistantCollapsed = true;
         private int expandedAssistantWidth = 420;
+        private string themeAppearance = "light";
+        private string themeAccent = "";
+        private string themeCssVarsJson = "";
         private bool initialized;
         private bool initializing;
         private bool rebuilding;
@@ -835,6 +898,7 @@ namespace HuahuaToolboxV6
         private int activeNavToken;
 
         public string LoadedExtensionId { get { return loadedExtensionId; } }
+        public bool IsToolboxOpen { get { return !assistantCollapsed; } }
         public string CoreOrigin
         {
             get { return coreOriginOverride; }
@@ -851,19 +915,14 @@ namespace HuahuaToolboxV6
             BackColor = Color.FromArgb(243, 245, 249);
             Font = new Font("Microsoft YaHei UI", 9f);
 
+            // Hidden legacy header retained only for background status text bindings; single sleek 38px toolbar replaces duplicate headers.
             topHeader = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 36,
+                Height = 0,
+                Visible = false,
                 BackColor = Color.FromArgb(236, 245, 239),
-                Padding = new Padding(10, 4, 10, 4)
-            };
-            topHeader.Paint += delegate(object s, PaintEventArgs pe)
-            {
-                using (var pen = new Pen(Color.FromArgb(204, 224, 212)))
-                {
-                    pe.Graphics.DrawLine(pen, 0, topHeader.Height - 1, topHeader.Width, topHeader.Height - 1);
-                }
+                Padding = Padding.Empty
             };
 
             headerLabel = new Label
@@ -935,7 +994,8 @@ namespace HuahuaToolboxV6
                 Dock = DockStyle.Fill,
                 FixedPanel = FixedPanel.Panel2,
                 SplitterWidth = 5,
-                BackColor = Color.FromArgb(216, 226, 220)
+                BackColor = Color.FromArgb(216, 226, 220),
+                Panel2Collapsed = true
             };
 
             toolbar = new BrowserToolbar831();
@@ -959,7 +1019,6 @@ namespace HuahuaToolboxV6
             };
 
             split.Panel1.Controls.Add(viewport);
-            split.Panel1.Controls.Add(toolbar);
             split.Panel1.Controls.Add(loadingLabel);
             loadingLabel.BringToFront();
 
@@ -990,12 +1049,23 @@ namespace HuahuaToolboxV6
             {
                 OpenInSystemBrowser(GetCurrentOrLast831Url());
             };
+            toolbar.ToolboxToggleRequested += delegate
+            {
+                ToggleToolbox(null);
+            };
+            toolbar.PopoutRequested += delegate
+            {
+                if (onToggleWindowMode != null) onToggleWindowMode();
+            };
             toolbar.ZoomRequested += delegate(double? zoom) { viewport.SetPageZoom(zoom); };
             toolbar.ZoomStepRequested += delegate(int step) { viewport.SetPageZoom(viewport.PageZoom + step * 0.1); };
             viewport.ViewChanged += delegate { toolbar.SetZoom(viewport.FitToWindow, viewport.PageZoom); };
             toolbar.SetZoom(viewport.FitToWindow, viewport.PageZoom);
+            toolbar.SetToolboxOpen(false);
 
+            // Dock ONE sleek 38px toolbar at top; split fills ~100% viewport below it.
             Controls.Add(split);
+            Controls.Add(toolbar);
             Controls.Add(topHeader);
 
             sessionSyncTimer = new System.Windows.Forms.Timer { Interval = 8000 };
@@ -1032,19 +1102,147 @@ namespace HuahuaToolboxV6
         public void SetStandaloneMode(bool isStandalone)
         {
             popoutBtn.Text = isStandalone ? "⤵ 停靠回工作台" : "🗗 独立大窗";
+            toolbar.SetStandaloneMode(isStandalone);
+        }
+
+        public bool ToggleToolbox(bool? explicitOpen)
+        {
+            bool nextOpen = explicitOpen.HasValue ? explicitOpen.Value : assistantCollapsed;
+            ApplyAssistantCollapse(!nextOpen);
+            return !assistantCollapsed;
+        }
+
+        public void ApplyTheme(string appearance, string accent, string cssVarsJson)
+        {
+            themeAppearance = string.Equals(appearance, "dark", StringComparison.OrdinalIgnoreCase) ? "dark" : "light";
+            themeAccent = accent ?? "";
+            themeCssVarsJson = cssVarsJson ?? "";
+
+            bool isDark = string.Equals(themeAppearance, "dark", StringComparison.OrdinalIgnoreCase);
+            Dictionary<string, object> vars = null;
+            if (!string.IsNullOrWhiteSpace(themeCssVarsJson))
+            {
+                try { vars = JsonHelper.ParseObject(themeCssVarsJson); } catch { vars = null; }
+            }
+
+            Color barBg = isDark ? Color.FromArgb(26, 24, 33) : Color.FromArgb(247, 245, 240);
+            Color inputBg = isDark ? Color.FromArgb(18, 17, 24) : Color.White;
+            Color fg = isDark ? Color.FromArgb(242, 236, 226) : Color.FromArgb(46, 42, 38);
+            Color mutedFg = isDark ? Color.FromArgb(136, 130, 146) : Color.FromArgb(146, 140, 132);
+            Color bdr = isDark ? Color.FromArgb(56, 52, 68) : Color.FromArgb(224, 218, 208);
+            Color acc = isDark ? Color.FromArgb(244, 176, 74) : Color.FromArgb(217, 130, 32);
+
+            Color parsed;
+            if (vars != null)
+            {
+                if (TryParseCssHexColor(JsonHelper.GetString(vars, "--surface", ""), out parsed)) barBg = parsed;
+                if (TryParseCssHexColor(JsonHelper.GetString(vars, "--surface-2", ""), out parsed)) inputBg = parsed;
+                if (TryParseCssHexColor(JsonHelper.GetString(vars, "--text", ""), out parsed)) fg = parsed;
+                if (TryParseCssHexColor(JsonHelper.GetString(vars, "--text-3", ""), out parsed)) mutedFg = parsed;
+                if (TryParseCssHexColor(JsonHelper.GetString(vars, "--border", ""), out parsed)) bdr = parsed;
+                if (TryParseCssHexColor(JsonHelper.GetString(vars, "--accent", ""), out parsed)) acc = parsed;
+            }
+            if (TryParseCssHexColor(themeAccent, out parsed))
+            {
+                acc = parsed;
+            }
+            else if (!string.IsNullOrWhiteSpace(themeAccent))
+            {
+                string a = themeAccent.Trim().ToLowerInvariant();
+                if (a == "emerald" || a == "jade" || a == "green") acc = isDark ? Color.FromArgb(52, 211, 153) : Color.FromArgb(16, 148, 96);
+                else if (a == "ocean" || a == "blue" || a == "cobalt") acc = isDark ? Color.FromArgb(96, 165, 250) : Color.FromArgb(37, 99, 235);
+                else if (a == "violet" || a == "purple" || a == "plum") acc = isDark ? Color.FromArgb(167, 139, 250) : Color.FromArgb(124, 58, 237);
+                else if (a == "rose" || a == "coral" || a == "berry") acc = isDark ? Color.FromArgb(251, 113, 133) : Color.FromArgb(225, 29, 72);
+            }
+
+            BackColor = barBg;
+            split.BackColor = bdr;
+            loadingLabel.BackColor = inputBg;
+            loadingLabel.ForeColor = fg;
+            toolbar.ApplyThemeColors(isDark, barBg, inputBg, fg, mutedFg, bdr, acc);
+            InjectThemeIntoAssistant();
+        }
+
+        private void InjectThemeIntoAssistant()
+        {
+            if (IsDisposed || assistantWebView == null || assistantWebView.IsDisposed || assistantWebView.CoreWebView2 == null)
+            {
+                return;
+            }
+            try
+            {
+                string appJs = JsonHelper.Serialize(themeAppearance ?? "light");
+                string accJs = JsonHelper.Serialize(themeAccent ?? "");
+                string varsArg = string.IsNullOrWhiteSpace(themeCssVarsJson) ? "{}" : themeCssVarsJson;
+                // Validate varsArg is JSON object before embedding; otherwise pass JSON string safely
+                Dictionary<string, object> parsedObj = null;
+                try { parsedObj = JsonHelper.ParseObject(varsArg); } catch { parsedObj = null; }
+                string safeVarsJs = parsedObj != null ? JsonHelper.Serialize(parsedObj) : "{}";
+
+                string script =
+                    "(function(appearance, accent, cssVars){try{" +
+                    "if(typeof window.__huahuaApplyTheme==='function'){window.__huahuaApplyTheme(appearance, accent, cssVars);}" +
+                    "document.documentElement.setAttribute('data-theme', appearance);" +
+                    "document.documentElement.setAttribute('data-appearance', appearance);" +
+                    "if(accent){document.documentElement.setAttribute('data-accent', accent);}" +
+                    "if(cssVars && typeof cssVars==='object'){var ks=Object.keys(cssVars);for(var i=0;i<ks.length;i++){var k=ks[i];if(k&&k.indexOf('--')===0){document.documentElement.style.setProperty(k, String(cssVars[k]));}}}" +
+                    "}catch(e){}})(" + appJs + "," + accJs + "," + safeVarsJs + ");";
+
+                Task ignored = assistantWebView.CoreWebView2.ExecuteScriptAsync(script);
+            }
+            catch
+            {
+            }
+        }
+
+        private static bool TryParseCssHexColor(string raw, out Color color)
+        {
+            color = Color.Empty;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            string s = raw.Trim();
+            if (!s.StartsWith("#", StringComparison.Ordinal)) return false;
+            string hex = s.Substring(1);
+            try
+            {
+                if (hex.Length == 3)
+                {
+                    int r = Convert.ToInt32(new string(hex[0], 2), 16);
+                    int g = Convert.ToInt32(new string(hex[1], 2), 16);
+                    int b = Convert.ToInt32(new string(hex[2], 2), 16);
+                    color = Color.FromArgb(r, g, b);
+                    return true;
+                }
+                if (hex.Length == 6)
+                {
+                    int r = Convert.ToInt32(hex.Substring(0, 2), 16);
+                    int g = Convert.ToInt32(hex.Substring(2, 2), 16);
+                    int b = Convert.ToInt32(hex.Substring(4, 2), 16);
+                    color = Color.FromArgb(r, g, b);
+                    return true;
+                }
+            }
+            catch
+            {
+            }
+            return false;
         }
 
         public void ConfigureSplitter()
         {
             if (split == null || split.IsDisposed) return;
+            if (assistantCollapsed)
+            {
+                if (!split.Panel2Collapsed) split.Panel2Collapsed = true;
+                return;
+            }
+            if (split.Panel2Collapsed) split.Panel2Collapsed = false;
+
             int available = Math.Max(0, split.ClientSize.Width - split.SplitterWidth);
             if (available < 80) return;
 
-            int desiredRight = assistantCollapsed ? 56 : Math.Max(365, Math.Min(560, expandedAssistantWidth));
+            int desiredRight = Math.Max(365, Math.Min(560, expandedAssistantWidth));
             int panel1Min = Math.Min(320, available);
-            int panel2Min = assistantCollapsed
-                ? Math.Min(56, Math.Max(0, available - panel1Min))
-                : Math.Min(365, Math.Max(0, available - panel1Min));
+            int panel2Min = Math.Min(365, Math.Max(0, available - panel1Min));
             int preferred = available - desiredRight;
             int maximum = available - panel2Min;
             int safeDistance = Math.Max(panel1Min, Math.Min(maximum, preferred));
@@ -1209,6 +1407,10 @@ namespace HuahuaToolboxV6
 
                 // Wire full 5-group WebMessageReceived host bridges on BOTH WebViews
                 assistantWebView.CoreWebView2.WebMessageReceived += OnAssistantWebMessageReceived;
+                assistantWebView.CoreWebView2.NavigationCompleted += delegate
+                {
+                    InjectThemeIntoAssistant();
+                };
                 siteWebView.CoreWebView2.WebMessageReceived += OnSiteWebMessageReceived;
 
                 siteWebView.CoreWebView2.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs navArgs)
@@ -2053,7 +2255,7 @@ namespace HuahuaToolboxV6
         private void ApplyAssistantCollapse(bool collapsed)
         {
             if (IsDisposed || split == null || split.IsDisposed) return;
-            if (!assistantCollapsed && collapsed)
+            if (!assistantCollapsed && collapsed && !split.Panel2Collapsed)
             {
                 int currentRight = split.ClientSize.Width - split.SplitterDistance - split.SplitterWidth;
                 if (currentRight >= 300 && currentRight <= 700)
@@ -2062,7 +2264,12 @@ namespace HuahuaToolboxV6
                 }
             }
             assistantCollapsed = collapsed;
+            toolbar.SetToolboxOpen(!assistantCollapsed);
             ConfigureSplitter();
+            if (!assistantCollapsed)
+            {
+                InjectThemeIntoAssistant();
+            }
         }
 
         private void HandleDialogueCompare(Dictionary<string, object> msg, WebView2 replyTarget)
@@ -2660,6 +2867,9 @@ namespace HuahuaToolboxV6
         private bool isDocked;
         private Rectangle lastDockBounds = Rectangle.Empty;
         private string coreOrigin = "";
+        private string lastAppearance = "";
+        private string lastAccent = "";
+        private string lastCssVarsJson = "";
 
         public string LoadedExtensionId
         {
@@ -2694,8 +2904,29 @@ namespace HuahuaToolboxV6
                 {
                     if (OnSessionSynced != null) OnSessionSynced(info);
                 };
+                if (!string.IsNullOrEmpty(lastAppearance) || !string.IsNullOrEmpty(lastAccent) || !string.IsNullOrEmpty(lastCssVarsJson))
+                {
+                    panel.ApplyTheme(lastAppearance, lastAccent, lastCssVarsJson);
+                }
             }
             return panel;
+        }
+
+        public void ApplyTheme(string appearance, string accent, string cssVarsJson)
+        {
+            lastAppearance = appearance ?? "";
+            lastAccent = accent ?? "";
+            lastCssVarsJson = cssVarsJson ?? "";
+            if (panel != null && !panel.IsDisposed)
+            {
+                panel.ApplyTheme(lastAppearance, lastAccent, lastCssVarsJson);
+            }
+        }
+
+        public bool ToggleToolbox(bool? explicitOpen)
+        {
+            Browser831WorkspacePanel p = EnsurePanel();
+            return p.ToggleToolbox(explicitOpen);
         }
 
         public Task ForceSyncSessionAsync()
