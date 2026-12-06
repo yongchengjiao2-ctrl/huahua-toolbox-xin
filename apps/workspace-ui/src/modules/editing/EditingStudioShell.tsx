@@ -118,7 +118,7 @@ import {
   type TimelineClip,
   type TrackKind,
 } from "./editTypes";
-import { SandboxBar } from "./SandboxBar";
+import { useEditingRuntime } from "./SandboxBar";
 import { SandboxPathInput } from "./SandboxPathInput";
 import { SubtitleStyleStudio, buildSubtitlePreviewCss } from "./SubtitleStyleStudio";
 import { useEditTask } from "./useEditTask";
@@ -270,6 +270,8 @@ export interface EditingStudioShellProps {
 }
 
 export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioShellProps) {
+  useEditingRuntime();
+
   const inShell = isInDesktopShell();
   const active = useIsActiveWindow();
   const winCtx = useWindowCtx();
@@ -1765,7 +1767,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
             <div className={s.nativeBarLeft}>
               <span className={s.nativeBarTitle}>
                 <Sparkles size={15} />
-                花花剪辑 · 原版 Codex 实时引擎（三栏 + 7 轨）
+                花花剪辑 · AI 剪辑工作台（三栏 + 7 轨）
               </span>
               <Badge tone="success" dot>
                 {nativePoppedOut ? "独立大窗运行中" : "原版引擎直出停靠"}
@@ -1823,7 +1825,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                   setEngineMode("builtin");
                 }}
               >
-                切换内置 NLE
+                切换内置工作台
               </Button>
             </div>
           </div>
@@ -1833,9 +1835,9 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
               <Card className={s.nativePlaceholder} padding="lg">
                 <div className="hh-col hh-gap-3" style={{ alignItems: "center" }}>
                   <ExternalLink size={26} />
-                  <strong>原版花花剪辑 / Codex 引擎已在独立大窗中运行</strong>
+                  <strong>花花剪辑 · AI 剪辑引擎已在独立大窗中运行</strong>
                   <span className="hh-small hh-muted">
-                    本地 Python 流媒体与 Codex MCP 会话保持热运行，可随时停靠回工作台或按 Ctrl+Shift+E 唤起置顶指令浮窗。
+                    本地流媒体与 AI 对话剪辑会话保持热运行，可随时停靠回工作台或按 Ctrl+Shift+E 唤起置顶指令浮窗。
                   </span>
                   <div className="hh-row hh-gap-2">
                     <Button variant="primary" onClick={() => setNativePoppedOut(false)}>
@@ -1847,7 +1849,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                         setEngineMode("builtin");
                       }}
                     >
-                      切换到内置 NLE 工作台
+                      切换到内置剪辑工作台
                     </Button>
                   </div>
                 </div>
@@ -1874,7 +1876,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
   }
 
   // =========================================================================
-  // Mode B: Unified Built-in Real-Video NLE Studio (Huahua Edit + Codex Direct)
+  // Mode B: Unified Built-in Real-Video NLE Studio (Huahua Edit + AI Cut)
   // =========================================================================
   if (bootLoading && !activeProject) {
     return (
@@ -1962,12 +1964,12 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
   if (!activeProject || !tl) {
     return (
       <Page width="flush">
-        <div className={s.root} style={{ gridTemplateRows: "minmax(0, 1fr) auto" }}>
+        <div className={s.root} style={{ gridTemplateRows: "minmax(0, 1fr)" }}>
           <div className={s.empty}>
             <EmptyState
               cat
-              title="还没有剪辑工程"
-              description="新建一个多画幅工程，或点击底部「初始化测试样片」快速体验真视频播放与 Codex 直连。"
+              title="花花剪辑 · AI 剪辑工作台"
+              description="新建一个多画幅剪辑工程后即可导入本地视频/音频，实时播放预览、多轨精剪与 AI 对话剪辑。"
               action={
                 <Button variant="primary" icon={<FolderPlus />} onClick={() => setNewDlgOpen(true)}>
                   新建多画幅工程
@@ -1975,7 +1977,6 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
               }
             />
           </div>
-          <SandboxBar variant="strip" onChanged={reloadAll} />
         </div>
         {newProjectDialog}
       </Page>
@@ -1999,6 +2000,10 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
       <div className={s.root} ref={rootRef}>
         {/* -------------------------------------------------------- Top Toolbar */}
         <div className={s.toolbar}>
+          <span className={s.brandTitle}>
+            <Scissors size={13} />
+            <span>{initialMode === "codex" ? "花花剪辑 · AI 剪辑工作台" : "花花剪辑"}</span>
+          </span>
           <Select
             size="sm"
             className={s.projectSelect}
@@ -2075,7 +2080,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
             </Button>
           </Tooltip>
           {inShell && (
-            <Tooltip content={nativeEngineAvailable ? "切换至原版三栏 + 7 轨 Codex 实时引擎" : "尝试连接本机原版 Codex 实时引擎"}>
+            <Tooltip content={nativeEngineAvailable ? "切换至原版三栏 + 7 轨花花剪辑实时引擎" : "尝试连接本机原版花花剪辑实时引擎"}>
               <Button
                 size="sm"
                 variant={nativeEngineAvailable ? "soft" : "ghost"}
@@ -2103,7 +2108,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
               }
             }}
           >
-            <span className={s.btnText}>Codex 直连</span>
+            <span className={s.btnText}>AI 剪辑助手</span>
           </Button>
           <IconButton
             size="sm"
@@ -2321,7 +2326,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                 value={inspectorTab}
                 onChange={setInspectorTab}
                 items={[
-                  { value: "codex", label: "Codex 直连", icon: <Sparkles size={13} /> },
+                  { value: "codex", label: "AI 剪辑", icon: <Sparkles size={13} /> },
                   { value: "clip", label: "片段", icon: <Scissors size={13} /> },
                   { value: "caption", label: "字幕", icon: <Subtitles size={13} /> },
                   { value: "project", label: "工程", icon: <SlidersHorizontal size={13} /> },
@@ -2329,14 +2334,14 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
               />
 
               <div className={s.inspectorBody}>
-                {/* ------------------------------------------------ Tab 1: Codex Direct Live MCP Stream */}
+                {/* ------------------------------------------------ Tab 1: AI Editing Live MCP Stream */}
                 {inspectorTab === "codex" && (
                   <>
                     <div className={s.codexStatusCard}>
                       <div className={s.codexStatusRow}>
                         <div className="hh-row hh-gap-1">
                           <Activity size={14} />
-                          <strong className="hh-small">Codex 6路径直连状态</strong>
+                          <strong className="hh-small">AI 剪辑引擎直连状态</strong>
                         </div>
                         <Badge tone={codexAuthState === "ready" ? "success" : codexAuthState === "signed_out" ? "warning" : "info"}>
                           {codexAuthState === "ready"
@@ -2349,7 +2354,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                         </Badge>
                       </div>
                       <div className="hh-xs hh-muted">
-                        {codexStatus?.diagnosticMessage || "正在扫描本机 Codex CLI / MCP 13 工具与云端 API…"}
+                        {codexStatus?.diagnosticMessage || "正在扫描本机 AI 剪辑 CLI / MCP 13 工具与云端 API…"}
                       </div>
                       <div className="hh-row hh-gap-1" style={{ flexWrap: "wrap" }}>
                         <Button size="sm" variant="ghost" icon={<RefreshCw />} loading={probingStatus} onClick={() => probeCodexStatus({ probeApi: true })}>
@@ -2357,7 +2362,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                         </Button>
                         {(codexAuthState === "signed_out" || codexStatus?.cliDetected) && (
                           <Button size="sm" variant="soft" icon={<LogIn />} loading={loggingInCodex} onClick={handleTriggerCodexLogin}>
-                            登录 Codex
+                            登录 CLI 引擎
                           </Button>
                         )}
                         {inShell && (
@@ -2382,7 +2387,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                           <Field label="执行驱动模式">
                             <Select size="sm" value={driverMode} onChange={(e) => setDriverMode(e.target.value as CodexDriverMode)} options={DRIVER_MODE_OPTIONS} />
                           </Field>
-                          <Field label="自定义 codex.exe 路径（留空自动 6 路径发现）">
+                          <Field label="自定义本地 CLI 路径（留空自动探测）">
                             <Input size="sm" value={cliPath} onChange={(e) => setCliPath(e.target.value)} placeholder="如 C:\...\codex.exe" />
                           </Field>
                           <FormGrid cols={2}>
@@ -2436,7 +2441,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                           中止
                         </Button>
                       ) : (
-                        <Tooltip content="一键回滚至本次 Codex 修改前的时间线快照">
+                        <Tooltip content="一键回滚至本次 AI 剪辑修改前的时间线快照">
                           <Button
                             size="sm"
                             variant="ghost"
@@ -3143,8 +3148,6 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
             </div>
           )}
         </div>
-
-        <SandboxBar variant="strip" onChanged={reloadAll} />
       </div>
 
       {newProjectDialog}

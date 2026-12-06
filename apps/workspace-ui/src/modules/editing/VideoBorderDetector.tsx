@@ -20,7 +20,7 @@ import {
 } from "@/ui";
 import { useEditStore } from "./editStore";
 import { BatchLayout, StepLabel } from "./BatchLayout";
-import { SandboxBar } from "./SandboxBar";
+import { InlineMediaUploadButton, useEditingRuntime } from "./SandboxBar";
 import { SandboxPathInput, VIDEO_FILE_FILTERS } from "./SandboxPathInput";
 import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
@@ -66,6 +66,8 @@ function BorderPreviewThumb({ previewUrl, title }: { previewUrl: string; title: 
 }
 
 export default function VideoBorderDetector({ tool }: ToolPageProps) {
+  useEditingRuntime();
+
   const results = useEditStore((st) => st.borderResults);
   const patchStore = useEditStore((st) => st.patch);
   const task = useEditTask();
@@ -177,22 +179,28 @@ export default function VideoBorderDetector({ tool }: ToolPageProps) {
   }, [results, filter]);
 
   return (
-    <Page>
+    <Page width="full">
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
         description="6 点位 split=6 纯黑边核验（避开暗场误报），超时或 FFmpeg 异常严格 Fail-Closed 拦截绝不假放行，支持抽帧对比图与可下载 HTML 报告"
         badge={<Badge tone="accent">split=6 纯黑检测 · Fail-Closed</Badge>}
         actions={
-          results.length > 0 ? (
-            <Button size="sm" variant="soft" icon={<Download />} loading={task.isBusy("report")} onClick={exportHtmlReport}>
-              下载 HTML 检测报告
-            </Button>
-          ) : undefined
+          <div className="hh-row hh-gap-2">
+            <InlineMediaUploadButton
+              label="上传待检视频"
+              subdir="media"
+              accept=".mp4,.mov,.m4v,.mkv,.webm"
+              onUploaded={(first) => setTargetPath(first)}
+            />
+            {results.length > 0 && (
+              <Button size="sm" variant="soft" icon={<Download />} loading={task.isBusy("report")} onClick={exportHtmlReport}>
+                下载 HTML 检测报告
+              </Button>
+            )}
+          </div>
         }
       />
-
-      <SandboxBar />
 
       <BatchLayout
         paramsWidth={350}

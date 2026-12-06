@@ -7,11 +7,13 @@ import {
   CheckCircle2,
   Clapperboard,
   Clock,
+  Download,
   Film,
   FolderOpen,
   HardDrive,
   Hash,
   MessageSquareText,
+  Play,
   Plus,
   Scissors,
   Search,
@@ -21,6 +23,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api } from "@/core/api";
+import { authMediaUrl } from "@/core/conn";
 import { clsx } from "@/core/format";
 import {
   Alert,
@@ -50,6 +53,7 @@ import {
   type FlexibleSplitPlan,
 } from "./editTypes";
 import { BatchLayout, StepLabel } from "./BatchLayout";
+import { InlineMediaUploadButton, useEditingRuntime } from "./SandboxBar";
 import { SandboxPathInput, VIDEO_FILE_FILTERS } from "./SandboxPathInput";
 import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
@@ -108,9 +112,15 @@ const QUICK_REGEX_PRESETS = [
 
 export interface FlexibleSplitStudioProps {
   defaultMode?: FlexibleSplitMode;
+  defaultSourceType?: "draft" | "video" | "project";
 }
 
-export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSplitStudioProps) {
+export function FlexibleSplitStudio({
+  defaultMode = "by_duration",
+  defaultSourceType = "draft",
+}: FlexibleSplitStudioProps) {
+  useEditingRuntime();
+
   const projects = useEditStore((st) => st.projects);
   const activeProject = useEditStore((st) => st.activeProject);
   const loadProjects = useEditStore((st) => st.loadProjects);
@@ -122,7 +132,7 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
   const task = useEditTask();
 
   // 数据源：剪映母草稿目录 / 直连视频文件 / 花花剪辑工程
-  const [sourceType, setSourceType] = useState<"draft" | "video" | "project">("draft");
+  const [sourceType, setSourceType] = useState<"draft" | "video" | "project">(defaultSourceType);
   const [draftDir, setDraftDir] = useState("drafts/风雪长歌_合集母稿");
   const [videoPath, setVideoPath] = useState("media/第1章_初入宫门.mp4");
   const [selectedProjectId, setSelectedProjectId] = useState<string>(activeProject?.id || "");
@@ -132,6 +142,7 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
   const [allowOverwrite, setAllowOverwrite] = useState(true);
   const [enableVad, setEnableVad] = useState(true);
   const [exportVideos, setExportVideos] = useState(true);
+  const [previewMp4, setPreviewMp4] = useState<string>("");
 
   // 全模式状态
   const [mode, setMode] = useState<ExtendedSplitMode>(defaultMode);
@@ -437,14 +448,23 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
               </Field>
             ) : sourceType === "video" ? (
               <Field label="原长视频文件" hint="支持直接用 Silero VAD 探测语段间隙并 FFmpeg 真实分集切出 MP4">
-                <SandboxPathInput
-                  mode="file"
-                  filters={VIDEO_FILE_FILTERS}
-                  size="sm"
-                  value={videoPath}
-                  onChange={setVideoPath}
-                  title="选择要自由分集的源视频文件"
-                />
+                <div className="hh-col hh-gap-2">
+                  <SandboxPathInput
+                    mode="file"
+                    filters={VIDEO_FILE_FILTERS}
+                    size="sm"
+                    value={videoPath}
+                    onChange={setVideoPath}
+                    title="选择要自由分集的源视频文件"
+                  />
+                  <InlineMediaUploadButton
+                    label="上传本地视频"
+                    subdir="media"
+                    accept=".mp4,.mov,.m4v,.mkv,.webm"
+                    multiple={false}
+                    onUploaded={(p) => setVideoPath(p)}
+                  />
+                </div>
               </Field>
             ) : (
               <Field label="选择花花剪辑时间线工程">
@@ -458,7 +478,7 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
                           value: p.id,
                           label: `${p.timeline.name} (${p.timeline.ratio} · Rev#${p.timeline.revision})`,
                         }))
-                      : [{ value: "", label: "暂无剪辑工程，请先初始化样片或新建工程" }]
+                      : [{ value: "", label: "暂无剪辑工程，请先在花花剪辑中新建工程" }]
                   }
                 />
               </Field>
@@ -776,9 +796,48 @@ export function FlexibleSplitStudio({ defaultMode = "by_duration" }: FlexibleSpl
                   </div>
                 )}
                 {((execRes as any).videoOutputs || []).length > 0 && (
-                  <div className="hh-xs hh-muted">
-                    FFmpeg 真实切分视频：
-                    <code className="hh-mono">{((execRes as any).videoOutputs as string[]).join("；")}</code>
+                  <div className="hh-col hh-gap-2" style={{ marginTop: 6 }}>
+                    <div className="hh-xs hh-strong">FFmpeg 真实切分视频（点击试看或下载）：</div>
+                    <div className={s.chips}>
+                      {((execRes as any).videoOutputs as string[]).map((vp) => {
+                        const fileName = vp.split(/[\\/]/).pop() || vp;
+                        const mediaUrl = authMediaUrl(`/api/v1/sandbox/media?path=${encodeURIComponent(vp)}`);
+                        return (
+                          <div key={vp} className="hh-row hh-gap-1" style={{ alignItems: "center" }}>
+                            <Button
+                              size="sm"
+                              variant={previewMp4 === vp ? "primary" : "soft"}
+                              icon={<Play size={12} />}
+                              onClick={() => setPreviewMp4(previewMp4 === vp ? "" : vp)}
+                            >
+                              {fileName}
+                            </Button>
+                            <a
+                              href={mediaUrl}
+                              download={fileName}
+                              className="hh-btn hh-btn--ghost hh-btn--sm"
+                              title={`下载 ${fileName}`}
+                            >
+                              <Download size={12} />
+                            </a>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {previewMp4 && (
+                      <video
+                        key={previewMp4}
+                        controls
+                        src={authMediaUrl(`/api/v1/sandbox/media?path=${encodeURIComponent(previewMp4)}`)}
+                        style={{
+                          width: "100%",
+                          maxHeight: 320,
+                          borderRadius: "var(--r-sm)",
+                          background: "#000",
+                          marginTop: 4,
+                        }}
+                      />
+                    )}
                   </div>
                 )}
               </div>

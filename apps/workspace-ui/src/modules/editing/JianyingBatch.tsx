@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, FolderSearch, Lock, LockOpen, Search, Sliders, WandSparkles } from "lucide-react";
+import { CheckCircle2, FolderSearch, Layers, Library, Lock, LockOpen, Search, Sliders, Split, WandSparkles } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api } from "@/core/api";
+import { navigate } from "@/core/router";
 import {
   Alert,
   Badge,
@@ -22,7 +23,7 @@ import {
 import { useEditStore } from "./editStore";
 import { RATIO_OPTIONS, fmtUsToSec } from "./editTypes";
 import { BatchLayout, StepLabel } from "./BatchLayout";
-import { SandboxBar } from "./SandboxBar";
+import { useEditingRuntime } from "./SandboxBar";
 import { SandboxPathInput } from "./SandboxPathInput";
 import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
@@ -31,6 +32,8 @@ import s from "./editing.module.css";
 const BATCH_RATIO_OPTIONS = [{ value: "", label: "保持原画幅" }, ...RATIO_OPTIONS];
 
 export default function JianyingBatch({ tool }: ToolPageProps) {
+  useEditingRuntime();
+
   const drafts = useEditStore((st) => st.batchDrafts);
   const lastResult = useEditStore((st) => st.batchLastResult);
   const patchStore = useEditStore((st) => st.patch);
@@ -128,19 +131,41 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
   }, [list, query]);
 
   return (
-    <Page>
+    <Page width="full">
       <PageHeader
         icon={<tool.Icon />}
-        title={tool.name}
-        description="100% 无损 Raw JSON 批量体检与改写剪映草稿（完整保留特效/滤镜/动画/贴纸/关键帧），支持 jy-draftc.exe 加密草稿透明读写"
+        title="剪映小工具 · 批量体检与一键改写"
+        description="剪映小工具套件（可持续扩展）：100% 无损 Raw JSON 批量体检与改写剪映草稿（完整保留特效/滤镜/动画/贴纸/关键帧），支持 jy-draftc.exe 加密草稿透明读写"
         badge={
-          <Badge tone={codecInfo?.canCrypto ? "success" : "accent"}>
-            {codecInfo?.canCrypto ? "无损 Raw JSON + jy-draftc.exe 就绪" : "100% 无损 Raw JSON 引擎"}
-          </Badge>
+          <div className="hh-row hh-gap-1">
+            <Badge tone="accent">剪映小工具套件</Badge>
+            <Badge tone={codecInfo?.canCrypto ? "success" : "info"}>
+              {codecInfo?.canCrypto ? "无损 Raw JSON + jy-draftc.exe 就绪" : "100% 无损 Raw JSON 引擎"}
+            </Badge>
+          </div>
+        }
+        actions={
+          <div className="hh-row hh-row-wrap hh-gap-2">
+            <Button size="sm" variant="soft" icon={<Library size={13} />} onClick={() => navigate("jianying-draft-library")}>
+              草稿共享库
+            </Button>
+            <Button size="sm" variant="ghost" icon={<Split size={13} />} onClick={() => navigate("series-workflow")}>
+              草稿直接分集
+            </Button>
+          </div>
         }
       />
 
-      <SandboxBar onChanged={() => scanDrafts(true)} />
+      <div className={s.suiteStrip}>
+        <div className="hh-row hh-gap-2" style={{ alignItems: "center" }}>
+          <Layers size={15} style={{ color: "var(--accent-text)" }} />
+          <span className="hh-strong hh-small">剪映小工具扩展套件</span>
+          <Badge tone="accent">当前：批量体检与改写</Badge>
+          <Badge>草稿共享库与跨机搬家</Badge>
+          <Badge>草稿无损分集</Badge>
+        </div>
+        <span className="hh-xs hh-muted">面向剪映 6.0.1 / 加密草稿的统一工具矩阵，后续新增剪映效率插件将持续汇聚于此</span>
+      </div>
 
       <BatchLayout
         paramsWidth={360}
@@ -216,7 +241,7 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
                 <EmptyState
                   cat
                   title="未扫描到剪映草稿"
-                  description="点击上方「初始化测试样片」生成示例草稿，或确认草稿根目录路径。"
+                  description="请在左侧「剪映草稿根目录」选择本机 JianyingPro Drafts 目录并点击「扫描体检草稿」。"
                   action={
                     <Button icon={<Search />} onClick={() => scanDrafts(false)}>
                       重新扫描

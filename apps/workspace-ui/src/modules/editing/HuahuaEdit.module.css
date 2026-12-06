@@ -9,7 +9,7 @@
   overflow: hidden;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) minmax(170px, 40%) auto;
+  grid-template-rows: auto minmax(0, 1fr) minmax(170px, 40%);
   background: var(--bg);
   color: var(--text);
   --hh-monitor-bg: color-mix(in srgb, var(--bg) 22%, black);
@@ -28,6 +28,20 @@
   background: var(--surface);
   min-width: 0;
   flex-wrap: wrap;
+}
+.brandTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--fs-12);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .projectSelect {
   width: 240px;

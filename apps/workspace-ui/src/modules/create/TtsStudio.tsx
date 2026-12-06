@@ -724,6 +724,8 @@ export default function TtsStudio(_props: ToolPageProps) {
 
   const st1 = snapshot?.tts1;
   const st2 = snapshot?.tts2;
+  const st1Badge = stateLabel(st1);
+  const st2Badge = stateLabel(st2);
   const curBadge = stateLabel(curStatus);
   const preflight = curStatus?.preflight;
   const syncJob = curStatus?.sync;
@@ -732,37 +734,72 @@ export default function TtsStudio(_props: ToolPageProps) {
 
   return (
     <div className={s.wrap}>
-      {/* Top warm-amber dual engine switcher & live telemetry bar */}
+      {/* Prominent Top Dual Engine Switcher Cards + Live Telemetry Bar */}
       <div className={s.headerCard}>
-        <div className={s.topRow}>
-          <div className={s.engineTabs} role="tablist" aria-label="本地真实 TTS 引擎切换">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeEngine === "tts1"}
-              className={`${s.engineTab} ${activeEngine === "tts1" ? s.engineTabActive : ""}`}
-              onClick={() => setActiveEngine("tts1")}
-            >
-              <span className={`${s.statusDot} ${stateLabel(st1).dot}`} />
-              <Mic size={14} />
-              <span>TTS 配音 1 · Index-TTS2 (7860)</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeEngine === "tts2"}
-              className={`${s.engineTab} ${activeEngine === "tts2" ? s.engineTabActive : ""}`}
-              onClick={() => setActiveEngine("tts2")}
-            >
-              <span className={`${s.statusDot} ${stateLabel(st2).dot}`} />
-              <Sparkles size={14} />
-              <span>TTS 配音 2 · VoxCPM2 (8808)</span>
-            </button>
-          </div>
+        <div className={s.engineCardsGrid} role="tablist" aria-label="TTS 配音 1 / 2 引擎切换卡片">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeEngine === "tts1"}
+            className={`${s.engineCard} ${activeEngine === "tts1" ? s.engineCardActive : ""}`}
+            onClick={() => setActiveEngine("tts1")}
+          >
+            <div className={s.engineCardTop}>
+              <span className={s.engineCardTitle}>
+                <span className={`${s.statusDot} ${st1Badge.dot}`} />
+                <Mic size={16} style={{ color: "var(--tts-amber)" }} />
+                <span>TTS 配音 1 (Index-TTS2 情感克隆)</span>
+              </span>
+              <div className="hh-row hh-gap-1">
+                <Badge tone={st1Badge.tone} dot>
+                  {st1Badge.text}
+                </Badge>
+                {activeEngine === "tts1" && <Badge tone="accent">当前选中</Badge>}
+              </div>
+            </div>
+            <div className={s.engineCardDesc}>
+              <span>情感音色克隆 · 剧情细腻表达 · 改输出目录免重启</span>
+              <span className="hh-mono">
+                :{st1?.port || 7860}
+                {st1?.preflight?.totalSizeGb ? ` · ${st1.preflight.totalSizeGb.toFixed(1)} GB` : ""}
+              </span>
+            </div>
+          </button>
 
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeEngine === "tts2"}
+            className={`${s.engineCard} ${activeEngine === "tts2" ? s.engineCardActive : ""}`}
+            onClick={() => setActiveEngine("tts2")}
+          >
+            <div className={s.engineCardTop}>
+              <span className={s.engineCardTitle}>
+                <span className={`${s.statusDot} ${st2Badge.dot}`} />
+                <Sparkles size={16} style={{ color: "var(--tts-amber)" }} />
+                <span>TTS 配音 2 (VoxCPM2 极速合成)</span>
+              </span>
+              <div className="hh-row hh-gap-1">
+                <Badge tone={st2Badge.tone} dot>
+                  {st2Badge.text}
+                </Badge>
+                {activeEngine === "tts2" && <Badge tone="accent">当前选中</Badge>}
+              </div>
+            </div>
+            <div className={s.engineCardDesc}>
+              <span>极速配音合成 · 智能显存协同（支持与 TTS 1 共存）</span>
+              <span className="hh-mono">
+                :{st2?.port || 8808}
+                {st2?.preflight?.totalSizeGb ? ` · ${st2.preflight.totalSizeGb.toFixed(1)} GB` : ""}
+              </span>
+            </div>
+          </button>
+        </div>
+
+        <div className={s.topRow}>
           <div className={s.telemetryCluster}>
             <Badge tone={curBadge.tone} dot>
-              {curBadge.text}
+              当前引擎：{activeEngine === "tts1" ? "TTS 配音 1 (Index-TTS2)" : "TTS 配音 2 (VoxCPM2)"} · {curBadge.text}
             </Badge>
             {curStatus?.activeDevice && isRunning && (
               <Badge tone={curStatus.activeDevice === "cpu" ? "info" : "accent"}>

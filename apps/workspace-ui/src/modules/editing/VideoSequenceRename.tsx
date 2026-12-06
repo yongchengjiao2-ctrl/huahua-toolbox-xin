@@ -21,7 +21,7 @@ import {
 } from "@/ui";
 import { useEditStore } from "./editStore";
 import { BatchLayout, StepLabel } from "./BatchLayout";
-import { SandboxBar } from "./SandboxBar";
+import { InlineMediaUploadButton, useEditingRuntime } from "./SandboxBar";
 import { SandboxPathInput } from "./SandboxPathInput";
 import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
@@ -33,6 +33,8 @@ const NAMING_MODE_OPTIONS = [
 ];
 
 export default function VideoSequenceRename({ tool }: ToolPageProps) {
+  useEditingRuntime();
+
   const plan = useEditStore((st) => st.renamePlan);
   const patchStore = useEditStore((st) => st.patch);
   const addRecentPath = useEditStore((st) => st.addRecentPath);
@@ -169,15 +171,21 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
   const manualCount = Object.keys(manualNumbers).length;
 
   return (
-    <Page>
+    <Page width="full">
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
         description="按中文章节自然排序（主章优先于续章）批量命名，支持多目录原生选择、手工逐条自定义序号、同盘零拷贝 + 8MB 流式拷贝（大视频零 OOM）与一键事务回滚"
         badge={<Badge tone="accent">8MB 流式零 OOM · 手工序号 · 一键回滚</Badge>}
+        actions={
+          <InlineMediaUploadButton
+            label="上传视频素材"
+            subdir="media"
+            accept=".mp4,.mov,.m4v,.mkv,.webm"
+            onUploaded={() => void loadTransactions()}
+          />
+        }
       />
-
-      <SandboxBar onChanged={loadTransactions} />
 
       <BatchLayout
         paramsWidth={365}

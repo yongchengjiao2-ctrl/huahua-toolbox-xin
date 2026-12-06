@@ -4,15 +4,19 @@ import {
   Archive,
   Download,
   FolderOpen,
+  Layers,
   Library,
   Recycle,
   RefreshCw,
   RotateCcw,
+  Split,
   Upload,
+  WandSparkles,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api } from "@/core/api";
 import { copyText } from "@/core/format";
+import { navigate } from "@/core/router";
 import {
   Alert,
   Badge,
@@ -31,7 +35,7 @@ import {
 } from "@/ui";
 import { useEditStore } from "./editStore";
 import { fmtUsToSec } from "./editTypes";
-import { SandboxBar } from "./SandboxBar";
+import { useEditingRuntime } from "./SandboxBar";
 import { SandboxPathInput } from "./SandboxPathInput";
 import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
@@ -46,6 +50,8 @@ const STATUS_FILTERS = [
 ];
 
 export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
+  useEditingRuntime();
+
   const overview = useEditStore((st) => st.libraryOverview);
   const patchStore = useEditStore((st) => st.patch);
   const task = useEditTask();
@@ -168,22 +174,25 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
   };
 
   return (
-    <Page>
+    <Page width="full">
       <PageHeader
         icon={<tool.Icon />}
-        title={tool.name}
-        description="全文件 SHA-256 核验 + 外部素材自动收集打包 + 跨电脑无损路径重映射（含 library.py 完整搬家引擎与安全回收站）"
+        title="剪映小工具 · 草稿共享库与跨机搬家"
+        description="剪映小工具套件（可持续扩展）：全文件 SHA-256 核验 + 外部素材自动收集打包 + 跨电脑无损路径重映射与安全回收保护"
         badge={
-          <Badge tone={libEnv?.draftLibrary?.available ? "success" : "accent"}>
-            {libEnv?.draftLibrary?.available ? "library.py + 无损外部素材收集就绪" : "无损素材收集 + 跨机重映射"}
-          </Badge>
+          <div className="hh-row hh-gap-1">
+            <Badge tone="accent">剪映小工具套件</Badge>
+            <Badge tone={libEnv?.draftLibrary?.available ? "success" : "info"}>
+              {libEnv?.draftLibrary?.available ? "library.py + 无损外部素材收集就绪" : "无损素材收集 + 跨机重映射"}
+            </Badge>
+          </div>
         }
         actions={
-          <div className="hh-row hh-gap-2" style={{ alignItems: "center" }}>
+          <div className="hh-row hh-row-wrap hh-gap-2" style={{ alignItems: "center" }}>
             <SandboxPathInput
               mode="folder"
               size="sm"
-              style={{ width: 290 }}
+              style={{ width: 280 }}
               value={draftsRoot}
               onChange={(v) => {
                 setDraftsRoot(v);
@@ -198,7 +207,22 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
         }
       />
 
-      <SandboxBar onChanged={() => refreshOverview(true)} />
+      <div className={s.suiteStrip}>
+        <div className="hh-row hh-gap-2" style={{ alignItems: "center" }}>
+          <Layers size={15} style={{ color: "var(--accent-text)" }} />
+          <span className="hh-strong hh-small">剪映小工具扩展套件</span>
+          <Badge tone="accent">当前：草稿共享库与搬家</Badge>
+        </div>
+        <div className="hh-row hh-gap-2">
+          <Button size="sm" variant="soft" icon={<WandSparkles size={13} />} onClick={() => navigate("jianying-batch")}>
+            批量体检与改写
+          </Button>
+          <Button size="sm" variant="ghost" icon={<Split size={13} />} onClick={() => navigate("series-workflow")}>
+            草稿直接分集
+          </Button>
+        </div>
+      </div>
+
       <TaskStatusPanel task={task} />
 
       <div className={s.statsRow}>
@@ -241,7 +265,7 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
                 cat
                 compact
                 title="当前筛选下暂无草稿"
-                description="切换状态筛选，或点击顶部「初始化测试样片」生成示例草稿。"
+                description="请切换状态筛选，或在右上角选择本机剪映草稿目录后点击「扫描校验状态」。"
               />
             ) : (
               <Table
