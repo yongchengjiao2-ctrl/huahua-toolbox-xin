@@ -139,8 +139,8 @@
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-2);
   backdrop-filter: blur(8px);
-  opacity: 0;
-  transform: translateY(-2px) scale(0.95);
+  opacity: 0.78;
+  transform: none;
   transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
 
@@ -155,7 +155,7 @@
 .host:focus-within .ctrlBar,
 .ctrlBar:hover {
   opacity: 1;
-  transform: none;
+  transform: scale(1.04);
 }
 
 .ctrlBtn {

@@ -1,10 +1,13 @@
-import { Component, Suspense, useEffect, type ReactNode } from "react";
+import { Component, Suspense, useEffect, useState, type ReactNode } from "react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { usePrefs } from "@/core/prefs";
-import { getToolComponent, type ResolvedTool } from "@/registry/tools";
+import { getToolComponent, resetToolLazyComponent, type ResolvedTool } from "@/registry/tools";
 import { Alert, Button, Skeleton } from "@/ui";
 
-class ToolErrorBoundary extends Component<{ toolId: string; children: ReactNode }, { error: Error | null }> {
+class ToolErrorBoundary extends Component<
+  { toolId: string; onRetry: () => void; children: ReactNode },
+  { error: Error | null }
+> {
   state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) {
     return { error };
@@ -17,6 +20,8 @@ class ToolErrorBoundary extends Component<{ toolId: string; children: ReactNode 
   }
   render() {
     if (this.state.error) {
+      const msg = this.state.error.message || "未知渲染异常";
+      const isChunkErr = /preload CSS|dynamically imported module|module script failed|Loading chunk/i.test(msg);
       return (
         <div className="hh-tool-error">
           <Alert
@@ -24,13 +29,28 @@ class ToolErrorBoundary extends Component<{ toolId: string; children: ReactNode 
             icon={<AlertTriangle />}
             title="这个工具遇到了问题"
             actions={
-              <Button size="sm" icon={<RotateCcw />} onClick={() => this.setState({ error: null })}>
-                重新加载
-              </Button>
+              <div className="hh-row hh-gap-2">
+                <Button
+                  size="sm"
+                  icon={<RotateCcw />}
+                  onClick={() => {
+                    resetToolLazyComponent(this.props.toolId);
+                    this.setState({ error: null });
+                    this.props.onRetry();
+                  }}
+                >
+                  重新加载
+                </Button>
+                {isChunkErr && (
+                  <Button size="sm" variant="primary" onClick={() => window.location.reload()}>
+                    刷新页面
+                  </Button>
+                )}
+              </div>
             }
           >
             <div className="hh-selectable" style={{ fontFamily: "var(--font-mono)", fontSize: 12, marginTop: 4 }}>
-              {this.state.error.message}
+              {msg}
             </div>
           </Alert>
         </div>
@@ -63,6 +83,7 @@ function ToolLoading() {
 /** 渲染当前工具页：懒加载 + 骨架屏 + 错误边界 + 最近使用记录 */
 export function ToolHost({ tool }: { tool: ResolvedTool | undefined }) {
   const pushRecent = usePrefs((s) => s.pushRecent);
+  const [retrySeq, setRetrySeq] = useState(0);
   useEffect(() => {
     if (!tool) return;
     pushRecent(tool.id);
@@ -72,9 +93,9 @@ export function ToolHost({ tool }: { tool: ResolvedTool | undefined }) {
   if (!tool) return <ToolLoading />;
   const Comp = getToolComponent(tool);
   return (
-    <ToolErrorBoundary toolId={tool.id}>
+    <ToolErrorBoundary toolId={tool.id} onRetry={() => setRetrySeq((n) => n + 1)}>
       <Suspense fallback={<ToolLoading />}>
-        <Comp key={tool.id} tool={tool} />
+        <Comp key={`${tool.id}:${retrySeq}`} tool={tool} />
       </Suspense>
     </ToolErrorBoundary>
   );

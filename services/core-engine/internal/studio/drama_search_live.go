@@ -131,7 +131,7 @@ func newPublicScraperClient(timeout time.Duration) *http.Client {
 	if timeout <= 0 {
 		timeout = 12 * time.Second
 	}
-	dialer := &net.Dialer{Timeout: 6 * time.Second}
+	dialer := &net.Dialer{Timeout: 3 * time.Second}
 	tr := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -143,12 +143,19 @@ func newPublicScraperClient(timeout time.Duration) *http.Client {
 			if err != nil {
 				return nil, err
 			}
+			var ipv4s, ipv6s []net.IPAddr
 			for _, ipAddr := range ips {
 				if !hongguoAllowTestLocalIP && isPrivateOrLoopbackIP(ipAddr.IP) {
 					return nil, fmt.Errorf("SSRF 防护拦截内网 IP: %s", ipAddr.IP.String())
 				}
+				if ipAddr.IP.To4() != nil {
+					ipv4s = append(ipv4s, ipAddr)
+				} else {
+					ipv6s = append(ipv6s, ipAddr)
+				}
 			}
-			for _, ipAddr := range ips {
+			ordered := append(ipv4s, ipv6s...)
+			for _, ipAddr := range ordered {
 				if conn, dErr := dialer.DialContext(ctx, network, net.JoinHostPort(ipAddr.IP.String(), port)); dErr == nil {
 					return conn, nil
 				}
@@ -311,16 +318,32 @@ func FetchHongguoDetailBySeriesID(ctx context.Context, seriesID string) (*LiveDr
 		return nil, fmt.Errorf("无效的红果 series_id: %s", sid)
 	}
 	target := "https://www.hongguoduanju.com/detail?series_id=" + url.QueryEscape(sid)
-	client := newPublicScraperClient(12 * time.Second)
-	body, finalURL, err := fetchURLBody(ctx, client, target, "")
-	if err != nil {
-		return nil, err
+	client := newPublicScraperClient(22 * time.Second)
+	var lastErr error
+	for attempt := 1; attempt <= 2; attempt++ {
+		body, finalURL, err := fetchURLBody(ctx, client, target, "")
+		if err != nil {
+			lastErr = err
+			if attempt < 2 {
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(250 * time.Millisecond):
+				}
+			}
+			continue
+		}
+		uStr := target
+		if finalURL != nil {
+			uStr = finalURL.String()
+		}
+		res, pErr := ParseHongguoDetailPageHTML(body, uStr)
+		if pErr == nil {
+			return res, nil
+		}
+		lastErr = pErr
 	}
-	uStr := target
-	if finalURL != nil {
-		uStr = finalURL.String()
-	}
-	return ParseHongguoDetailPageHTML(body, uStr)
+	return nil, lastErr
 }
 
 // FetchHongguoHotRankings scrapes real live hot ranking lists from https://www.hongguoduanju.com/

@@ -1,5 +1,6 @@
-import { Suspense, lazy, useEffect, useState, type FormEvent } from "react";
+import { Component, Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
+  AlertTriangle,
   BookMarked,
   Bug,
   Camera,
@@ -65,10 +66,81 @@ import { SalaryCard } from "@/modules/workspace/home/SalaryCard";
 import { useHomeStudio } from "@/modules/workspace/home/useHomeStudio";
 import s from "./SettingsCenter.module.css";
 
-const AdminSettingsLazy = lazy(() => import("@/modules/admin/AdminSettings"));
-const RuntimeHubPanelLazy = lazy(() =>
-  import("@/modules/admin/RuntimeHubPanel").then((m) => ({ default: m.RuntimeHubPanel }))
-);
+async function importWithRetry<T>(loader: () => Promise<T>, retries = 2): Promise<T> {
+  let lastErr: unknown;
+  for (let i = 0; i <= retries; i++) {
+    try {
+      return await loader();
+    } catch (err) {
+      lastErr = err;
+      if (i < retries) {
+        await new Promise((r) => setTimeout(r, 250 * (i + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
+
+const loadAdminSettings = () => import("@/modules/admin/AdminSettings");
+const loadRuntimeHubPanel = () =>
+  import("@/modules/admin/RuntimeHubPanel").then((m) => ({ default: m.RuntimeHubPanel }));
+
+let AdminSettingsLazy = lazy(() => importWithRetry(loadAdminSettings, 2));
+let RuntimeHubPanelLazy = lazy(() => importWithRetry(loadRuntimeHubPanel, 2));
+
+class SettingsSectionBoundary extends Component<
+  { sectionKey: string; onRetry: () => void; children: ReactNode },
+  { error: Error | null }
+> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidUpdate(prev: { sectionKey: string }) {
+    if (prev.sectionKey !== this.props.sectionKey && this.state.error) {
+      this.setState({ error: null });
+    }
+  }
+  componentDidCatch(error: Error) {
+    console.error("[huahua] settings section failed", this.props.sectionKey, error);
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <Alert
+          tone="danger"
+          icon={<AlertTriangle />}
+          title="当前设置面板加载失败"
+          actions={
+            <div className="hh-row hh-gap-2">
+              <Button
+                size="sm"
+                icon={<RefreshCw />}
+                onClick={() => {
+                  if (this.props.sectionKey === "admin") {
+                    AdminSettingsLazy = lazy(() => importWithRetry(loadAdminSettings, 2));
+                  } else if (this.props.sectionKey === "runtime") {
+                    RuntimeHubPanelLazy = lazy(() => importWithRetry(loadRuntimeHubPanel, 2));
+                  }
+                  this.setState({ error: null });
+                  this.props.onRetry();
+                }}
+              >
+                重试加载
+              </Button>
+              <Button size="sm" variant="primary" onClick={() => window.location.reload()}>
+                刷新页面
+              </Button>
+            </div>
+          }
+        >
+          <div className="hh-mono hh-xs hh-selectable">{this.state.error.message}</div>
+        </Alert>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export type SettingsTab = "profile" | "general" | "account" | "runtime" | "lounge" | "help" | "admin" | "about";
 
@@ -450,6 +522,7 @@ function SettingsSalaryDialogBody() {
 export function SettingsCenter({ initialTab = "profile" }: { initialTab?: SettingsTab }) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [salaryOpen, setSalaryOpen] = useState(false);
+  const [lazyRetrySeq, setLazyRetrySeq] = useState(0);
   const appearance = usePrefs((p) => p.appearance);
   const accent = usePrefs((p) => p.accent);
   const compactSidebar = usePrefs((p) => p.compactSidebar);
@@ -701,9 +774,11 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
 
           {/* ===================== 3. 运行库与外置软件 ===================== */}
           {tab === "runtime" && (
-            <Suspense fallback={<LoadingBlock rows={6} label="正在加载运行库与外置软件中心" />}>
-              <RuntimeHubPanelLazy />
-            </Suspense>
+            <SettingsSectionBoundary sectionKey="runtime" onRetry={() => setLazyRetrySeq((n) => n + 1)}>
+              <Suspense fallback={<LoadingBlock rows={6} label="正在加载运行库与外置软件中心" />}>
+                <RuntimeHubPanelLazy key={`runtime:${lazyRetrySeq}`} />
+              </Suspense>
+            </SettingsSectionBoundary>
           )}
 
           {/* ===================== 4. 桌宠与休闲 ===================== */}
@@ -734,7 +809,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   <div className={s.row}>
                     <div className={s.rowMain}>
                       <div className={s.rowTitle}>更多角色、动作与缩放设置</div>
-                      <div className={s.rowDesc}>切换 469 项角色形象、调整 120–360px 体型与互动动作</div>
+                      <div className={s.rowDesc}>切换 478 项角色形象、调整 120–360px 体型与互动动作</div>
                     </div>
                     <div className={s.rowControl}>
                       <Button size="sm" icon={<PawPrint />} onClick={() => navigate("desktop-pet")}>
@@ -746,15 +821,15 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
               </div>
 
               <div className={s.group}>
-                <div className={s.groupLabel}>休闲与共享</div>
+                <div className={s.groupLabel}>休闲娱乐快捷入口</div>
                 <div className={s.quickGrid}>
                   <button type="button" className={s.quickCard} onClick={() => navigate("entertainment-suite", { sub: { tab: "games" } })}>
                     <span className={s.quickIcon}>
                       <Gamepad2 />
                     </span>
                     <span className={s.quickMain}>
-                      <div className={s.quickTitle}>休闲游戏大厅</div>
-                      <div className={s.quickDesc}>斗地主、大富翁、坦克大战、2048、俄罗斯方块</div>
+                      <div className={s.quickTitle}>单机游戏大厅</div>
+                      <div className={s.quickDesc}>斗地主、大富翁、坦克大战、FC 517卡带与红警2</div>
                     </span>
                     <ChevronRight size={16} className="hh-subtle" />
                   </button>
@@ -763,8 +838,8 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                       <Monitor />
                     </span>
                     <span className={s.quickMain}>
-                      <div className={s.quickTitle}>花花影视与 Piik 共享</div>
-                      <div className={s.quickDesc}>本地成片倍速播放器与局域网零延迟同屏共享</div>
+                      <div className={s.quickTitle}>花花影视全屏影院</div>
+                      <div className={s.quickDesc}>本地成片倍速播放器与独立 LibVLC 影院客户端</div>
                     </span>
                     <ChevronRight size={16} className="hh-subtle" />
                   </button>
@@ -807,21 +882,24 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
 
           {/* ===================== 6. 管理后台（仅管理员角色可见） ===================== */}
           {tab === "admin" && isStrictAdmin && (
-            <Suspense fallback={<LoadingBlock rows={6} />}>
-              <AdminSettingsLazy
-                tool={{
-                  id: "admin-settings",
-                  group: "生态与管理",
-                  name: "管理后台",
-                  icon: "",
-                  def: null,
-                  space: "eco",
-                  Icon: SlidersHorizontal,
-                  short: "管理后台",
-                  featured: false,
-                }}
-              />
-            </Suspense>
+            <SettingsSectionBoundary sectionKey="admin" onRetry={() => setLazyRetrySeq((n) => n + 1)}>
+              <Suspense fallback={<LoadingBlock rows={6} />}>
+                <AdminSettingsLazy
+                  key={`admin:${lazyRetrySeq}`}
+                  tool={{
+                    id: "admin-settings",
+                    group: "生态与管理",
+                    name: "管理后台",
+                    icon: "",
+                    def: null,
+                    space: "eco",
+                    Icon: SlidersHorizontal,
+                    short: "管理后台",
+                    featured: false,
+                  }}
+                />
+              </Suspense>
+            </SettingsSectionBoundary>
           )}
 
           {/* ===================== 7. 关于花花 ===================== */}

@@ -180,8 +180,12 @@ export interface LxMusicPlayResult {
 }
 
 export interface DramaMusicMoodMeta {
-  key: string;
-  label: string;
+  code?: string;
+  name?: string;
+  shortLabel?: string;
+  description?: string;
+  key?: string;
+  label?: string;
   desc?: string;
 }
 
@@ -215,7 +219,14 @@ export interface DramaMusicResponse {
   total?: number;
   allTotal?: number;
   items?: DramaMusicItem[];
-  moodStats?: Array<{ mood: string; label: string; count: number }>;
+  moodStats?: Array<{
+    moodCategory?: string;
+    moodLabel?: string;
+    totalCount?: number;
+    mood?: string;
+    label?: string;
+    count?: number;
+  }>;
   filterOptions?: {
     platforms?: string[];
     languages?: string[];

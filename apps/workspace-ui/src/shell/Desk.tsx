@@ -280,9 +280,13 @@ export function Desk() {
     [activeSpace, tools]
   );
 
-  // 多工具板块顶部保留轻盈纤薄的快切条，默认全屏铺满下方舞台
+  // 多工具板块顶部保留轻盈纤薄的快切条，默认全屏铺满下方舞台（831 助手自带单行顶栏与右侧抽屉工具箱，免去重复顶条）
   const showSpaceBar = Boolean(
-    hasActiveTool && activeSpace && activeSpace.inSidebar && activeSpaceTools.length > 1
+    hasActiveTool &&
+      activeSpace &&
+      activeSpace.inSidebar &&
+      activeSpaceTools.length > 1 &&
+      focusedId !== "831-episode-download"
   );
 
   useEffect(() => {

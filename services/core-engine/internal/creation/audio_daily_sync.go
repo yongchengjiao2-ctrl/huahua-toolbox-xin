@@ -98,12 +98,12 @@ func (s *Service) SyncDailyCuratedToCloud(ctx context.Context, actorID, actorNam
 	terms := customTerms
 	if len(terms) == 0 {
 		terms = []string{
-			"短剧 配乐 燃",
-			"古风 纯音乐 笛",
-			"悬疑 紧张 BGM",
-			"钢琴 抒情 悲伤",
+			"起风了",
+			"古风 纯音乐",
+			"悬疑 电影 配乐",
+			"抒情 钢琴 纯音乐",
 			"cinematic epic trailer",
-			"tiktok trending instrumental",
+			"dramatic orchestra ost",
 		}
 	}
 
@@ -117,21 +117,6 @@ func (s *Service) SyncDailyCuratedToCloud(ctx context.Context, actorID, actorNam
 		if q == "" {
 			continue
 		}
-		searchURL := "https://itunes.apple.com/search?term=" + url.QueryEscape(q) + "&media=music&entity=song&limit=2&country=cn"
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
-		if err != nil {
-			continue
-		}
-		req.Header.Set("User-Agent", "HuahuaToolbox-DailyMusicSync/6.1")
-		resp, err := client.Do(req)
-		if err != nil {
-			continue
-		}
-		body, rErr := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
-		_ = resp.Body.Close()
-		if rErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			continue
-		}
 		var parsed struct {
 			Results []struct {
 				TrackName        string `json:"trackName"`
@@ -140,7 +125,28 @@ func (s *Service) SyncDailyCuratedToCloud(ctx context.Context, actorID, actorNam
 				PrimaryGenreName string `json:"primaryGenreName"`
 			} `json:"results"`
 		}
-		if json.Unmarshal(body, &parsed) != nil {
+		for _, country := range []string{"us", "hk", "cn"} {
+			searchURL := "https://itunes.apple.com/search?term=" + url.QueryEscape(q) + "&media=music&entity=song&limit=2&country=" + country
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
+			if err != nil {
+				continue
+			}
+			req.Header.Set("User-Agent", "HuahuaToolbox-DailyMusicSync/6.1")
+			resp, err := client.Do(req)
+			if err != nil {
+				continue
+			}
+			body, rErr := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+			_ = resp.Body.Close()
+			if rErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+				continue
+			}
+			parsed.Results = nil
+			if json.Unmarshal(body, &parsed) == nil && len(parsed.Results) > 0 {
+				break
+			}
+		}
+		if len(parsed.Results) == 0 {
 			continue
 		}
 		for _, item := range parsed.Results {

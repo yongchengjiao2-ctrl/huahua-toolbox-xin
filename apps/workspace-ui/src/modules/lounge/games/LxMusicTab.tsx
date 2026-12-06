@@ -124,10 +124,21 @@ export function LxMusicTab({
   }, [bgmData?.items, bgmSearch]);
 
   const moods = useMemo(() => {
-    if (bgmData?.filterOptions?.moods?.length) {
-      return bgmData.filterOptions.moods.map((m) => ({ key: m.key, label: m.label }));
-    }
-    return (bgmData?.moodStats || []).map((m) => ({ key: m.mood, label: m.label || m.mood }));
+    const rawList = bgmData?.filterOptions?.moods?.length
+      ? bgmData.filterOptions.moods.map((m) => ({
+          key: String(m.code || m.key || "").trim(),
+          label: String(m.shortLabel || m.name || m.label || m.code || m.key || "").trim(),
+        }))
+      : (bgmData?.moodStats || []).map((m) => ({
+          key: String(m.moodCategory || m.mood || "").trim(),
+          label: String(m.moodLabel || m.label || m.moodCategory || m.mood || "").trim(),
+        }));
+    const seen = new Set<string>();
+    return rawList.filter((m) => {
+      if (!m.key || !m.label || seen.has(m.key)) return false;
+      seen.add(m.key);
+      return true;
+    });
   }, [bgmData]);
 
   const handlePlayTrack = useCallback(

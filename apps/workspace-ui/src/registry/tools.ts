@@ -206,7 +206,32 @@ export interface ResolvedTool extends CatalogTool {
   hidden?: boolean;
 }
 
-const L = (loader: () => Promise<{ default: ComponentType<ToolPageProps> }>) => lazy(loader);
+const lazyLoaders = new WeakMap<
+  LazyExoticComponent<ComponentType<ToolPageProps>>,
+  () => Promise<{ default: ComponentType<ToolPageProps> }>
+>();
+const lazyOverrides = new Map<string, LazyExoticComponent<ComponentType<ToolPageProps>>>();
+
+async function importWithRetry<T>(loader: () => Promise<T>, retries = 2): Promise<T> {
+  let lastErr: unknown;
+  for (let i = 0; i <= retries; i++) {
+    try {
+      return await loader();
+    } catch (err) {
+      lastErr = err;
+      if (i < retries) {
+        await new Promise((r) => setTimeout(r, 250 * (i + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
+
+const L = (loader: () => Promise<{ default: ComponentType<ToolPageProps> }>) => {
+  const comp = lazy(() => importWithRetry(loader, 2));
+  lazyLoaders.set(comp, loader);
+  return comp;
+};
 
 /**
  * 45 个工具的前端注册表。
@@ -321,7 +346,18 @@ export function resolveTools(catalog: CatalogTool[]): ResolvedTool[] {
   return out;
 }
 
+export function resetToolLazyComponent(toolId: string) {
+  const def = TOOL_DEF_MAP.get(toolId);
+  if (!def) return;
+  const loader = lazyLoaders.get(def.component);
+  if (loader) {
+    const fresh = lazy(() => importWithRetry(loader, 2));
+    lazyLoaders.set(fresh, loader);
+    lazyOverrides.set(toolId, fresh);
+  }
+}
+
 export function getToolComponent(t: ResolvedTool | undefined) {
-  if (t && t.def) return t.def.component;
+  if (t && t.def) return lazyOverrides.get(t.id) || t.def.component;
   return GenericPage;
 }

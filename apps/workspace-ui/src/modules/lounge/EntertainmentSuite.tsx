@@ -1050,11 +1050,17 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                             )}
 
                             {/* 2. 后端真实 316MB 经典街机 / Cocos / 摸鱼游戏 */}
-                            {visibleArcadeGames.length > 0 && (
+                            {visibleArcadeGames.length > 0 && (() => {
+                              const mountedCount = visibleArcadeGames.filter((g) => g.available).length;
+                              return (
                               <section className={s.gameGroupSection}>
                                 <div className={s.gameGroupHead}>
                                   <h3>经典街机 &amp; HTML5 真游戏库</h3>
-                                  <Badge tone="success">{visibleArcadeGames.length} 款已挂载</Badge>
+                                  <Badge tone={mountedCount > 0 ? "success" : "info"}>
+                                    {mountedCount > 0
+                                      ? `${mountedCount}/${visibleArcadeGames.length} 款已挂载`
+                                      : `${visibleArcadeGames.length} 款收录 · 待挂载资源包`}
+                                  </Badge>
                                 </div>
                                 <div className={s.visualGameGrid}>
                                   {visibleArcadeGames.map((g) => (
@@ -1102,7 +1108,8 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                                   ))}
                                 </div>
                               </section>
-                            )}
+                              );
+                            })()}
 
                             {/* 3. FC 517 款红白机真卡带区 */}
                             {showFcSection && (

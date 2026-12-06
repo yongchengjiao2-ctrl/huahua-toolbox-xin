@@ -164,16 +164,20 @@ function resolveSpaceForToolId(toolId: string): SpaceId | null {
 }
 
 let installed = false;
+let pendingNavSubToolId = "";
 /** 安装主工作台导航行为（App 启动时调用一次） */
 export function installWindowNavigation() {
   if (installed) return;
   installed = true;
-  setMainNavHandler((toolId) => {
+  setMainNavHandler((toolId, opts) => {
+    pendingNavSubToolId = opts.sub ? toolId : "";
     if (toolId === "home") {
+      useRoute.setState({ sub: {} });
       showDesk("home");
       return;
     }
     if (toolId === "admin-settings") {
+      useRoute.setState({ sub: opts.sub || {} });
       showSettings("admin");
       return;
     }
@@ -188,6 +192,10 @@ export function installWindowNavigation() {
         useDesk.getState().rememberSpaceTool(sp, s.focusedId);
       }
     }
+    if (!s.focusedId || (prev.focusedId && s.focusedId !== pendingNavSubToolId)) {
+      useRoute.setState({ sub: {} });
+    }
+    pendingNavSubToolId = "";
     setActiveTool(s.focusedId || "home");
     syncDeskUrl();
   });

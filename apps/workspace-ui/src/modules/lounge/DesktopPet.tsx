@@ -162,7 +162,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
 
   const characters = data?.characters || [];
   const categories = data?.categories || [];
-  const catalogCount = data?.catalogCount || data?.totalCount || characters.length;
+  const catalogCount = data?.totalCount || data?.catalogCount || characters.length;
   const matchedCount = data?.matchedCount ?? characters.length;
   const currentCharMeta = characters.find((c) => c.id === cfg.characterId);
   const currentSize = draftSize ?? Math.max(PET_SIZE_MIN, Math.min(PET_SIZE_MAX, Number(cfg.sizePx || PET_SIZE_DEFAULT)));
@@ -287,7 +287,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="全量 469 只桌宠角色按需极速拉取 + 差异化精灵渲染引擎 · 桌面无抢焦透明置顶，网页悬浮支持自由拖拽、缩小角标与一键关闭"
+        description={`全量 ${catalogCount} 只桌宠角色按需极速拉取 + 差异化精灵渲染引擎 · 桌面无抢焦透明置顶，网页悬浮支持自由拖拽、缩小角标与一键关闭`}
         badge={
           <div className="hh-row hh-gap-1">
             <Badge tone={cfg.enabled ? "success" : "neutral"} dot>
@@ -494,7 +494,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
       </Panel>
 
       <Panel
-        title="全量内置桌宠精灵角色库"
+        title="全量桌宠角色库"
         subtitle={`共收录 ${catalogCount} 只角色（本地已缓存 ${data?.localReadyCount || 0} 只）· 任意角色点击即自动拉取图集并召唤`}
         actions={
           <div className="hh-row-wrap hh-gap-2">
