@@ -543,13 +543,30 @@ func FetchHongguoHotRankings(ctx context.Context, forceRefresh bool) (*HongguoHo
 	return snap, nil
 }
 
+var (
+	sogouThrottleMu   sync.Mutex
+	sogouLastRequest  time.Time
+)
+
 // searchSogouDramaMetrics queries Sogou web search for real reported heat / play count / Hongguo series_id
 // for any drama title (even without a share link!).
 func searchSogouDramaMetrics(ctx context.Context, title string) (seriesID string, heat, playCount, favs *int64, sourceURL string, err error) {
+	sogouThrottleMu.Lock()
+	if wait := 380*time.Millisecond - time.Since(sogouLastRequest); wait > 0 {
+		select {
+		case <-ctx.Done():
+			sogouThrottleMu.Unlock()
+			return "", nil, nil, nil, "", ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+	sogouLastRequest = time.Now()
+	sogouThrottleMu.Unlock()
+
 	client := newPublicScraperClient(10 * time.Second)
 	ua := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-	query := url.QueryEscape(strings.TrimSpace(title) + " 红果短剧 热度 播放量")
+	query := url.QueryEscape(strings.TrimSpace(title) + " 红果 热度 播放量")
 	searchURL := "https://www.sogou.com/web?query=" + query
 	rawHTML, _, fetchErr := fetchURLBody(ctx, client, searchURL, ua)
 	if fetchErr != nil {
