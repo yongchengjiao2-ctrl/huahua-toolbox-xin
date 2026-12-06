@@ -136,6 +136,15 @@ func TestLiveClient_FullWorkflow_EpisodesScriptUploadAssetsAnalysisAndRetryBacko
 	var nextChapID int64 = 1002
 	var mediaAttempts atomic.Int32
 	var committedAssetURL string
+	var committedAssetImgs string
+	assetCards := map[string]map[string]any{
+		"card_99": {
+			"id":          "card_99",
+			"name":        "林风",
+			"imgs":        `[{"id":"old_img_1","url":"https://oss.831xz.com/assets/old_linfeng.png","thumbnail":"https://oss.831xz.com/assets/old_linfeng.png","status":2}]`,
+			"selectedImg": "https://oss.831xz.com/assets/old_linfeng.png",
+		},
+	}
 	var batchAnalysisChapters []string
 
 	mockMP4 := append([]byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2'}, bytes.Repeat([]byte("VIDEOSTREAM"), 1024)...)
@@ -238,10 +247,36 @@ func TestLiveClient_FullWorkflow_EpisodesScriptUploadAssetsAnalysisAndRetryBacko
 				"data": map[string]any{"fileUrl": "https://oss.831xz.com/assets/hero_linfeng.png"},
 			})
 
+		case "/api/chapterMaterial/getDetail":
+			id := r.URL.Query().Get("id")
+			mu.Lock()
+			card, ok := assetCards[id]
+			var cardCopy map[string]any
+			if ok {
+				cardCopy = make(map[string]any, len(card))
+				for k, v := range card {
+					cardCopy[k] = v
+				}
+			}
+			mu.Unlock()
+			if !ok {
+				_ = json.NewEncoder(w).Encode(map[string]any{"code": 404, "msg": "asset not found"})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": cardCopy})
+
 		case "/api/chapterMaterial/saveOrUpdate":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
+			id := anyToString(body["id"])
+			mu.Lock()
 			committedAssetURL = anyToString(body["selectedImg"])
+			committedAssetImgs = anyToString(body["imgs"])
+			if card, ok := assetCards[id]; ok {
+				card["selectedImg"] = committedAssetURL
+				card["imgs"] = committedAssetImgs
+			}
+			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": true})
 
 		case "/api/ai/chapter/batchExtractMaterial":
@@ -318,15 +353,21 @@ func TestLiveClient_FullWorkflow_EpisodesScriptUploadAssetsAnalysisAndRetryBacko
 		t.Fatalf("must not write corrupt media file on login redirect")
 	}
 
-	// 4. Asset image remote upload + commit + SHA-256 dedup
+	// 4. Asset image remote upload + commit + preserve existing imgs + SHA-256 dedup + fail-closed when detail missing
 	pngBytes := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d}
 	imgURL, marker, skipped, err := cli.UploadAssetImage(ctx, "card_99", "林风.png", pngBytes, "", cred)
 	if err != nil || skipped || imgURL != "https://oss.831xz.com/assets/hero_linfeng.png" || committedAssetURL != imgURL {
 		t.Fatalf("UploadAssetImage failed: url=%q marker=%q skipped=%v committed=%q err=%v", imgURL, marker, skipped, committedAssetURL, err)
 	}
+	if !strings.Contains(committedAssetImgs, "old_linfeng.png") || !strings.Contains(committedAssetImgs, "hero_linfeng.png") {
+		t.Fatalf("UploadAssetImage must preserve existing images while appending new image, got imgs=%s", committedAssetImgs)
+	}
 	_, _, skipped2, err := cli.UploadAssetImage(ctx, "card_99", "林风.png", pngBytes, marker, cred)
 	if err != nil || !skipped2 {
 		t.Fatalf("expected SHA-256 dedup skip, got skipped=%v err=%v", skipped2, err)
+	}
+	if _, _, _, err := cli.UploadAssetImage(ctx, "card_missing_404", "林风.png", pngBytes, "", cred); err == nil {
+		t.Fatalf("UploadAssetImage must fail-closed when /api/chapterMaterial/getDetail fails or card is missing")
 	}
 
 	// 5. Batch analysis 1..5 cap enforcement + submit
@@ -388,8 +429,8 @@ func TestBugFixes_ChapterRangeDigitBoundary_SceneMarkers_FullWorkURL_AndAssetCon
 	if batch.GatewayURL != "https://w2.831xz.com/video-generation/1539/clip-manage" {
 		t.Fatalf("expected normalized work URL, got %q", batch.GatewayURL)
 	}
-	if len(batch.Items) != 2 || !strings.HasPrefix(batch.Items[0].VideoURL, "https://w2.831xz.com/media/") {
-		t.Fatalf("expected clean media URL at https://w2.831xz.com/media/..., got %q", batch.Items[0].VideoURL)
+	if len(batch.Items) != 2 || batch.Items[0].VideoURL != "" || batch.SettledMicros != 0 {
+		t.Fatalf("expected NO fabricated media URL and zero fake billing, got url=%q settled=%d", batch.Items[0].VideoURL, batch.SettledMicros)
 	}
 	if batch.TotalCount != 2 || batch.CompletedCount != 2 || batch.ProgressPercent != 100 || batch.RetryRound != 1 {
 		t.Fatalf("unexpected progress fields: total=%d completed=%d pct=%v round=%d",
@@ -451,8 +492,8 @@ func TestBugFixes_ChapterRangeDigitBoundary_SceneMarkers_FullWorkURL_AndAssetCon
 
 func TestRealLiveProbe_W2831xzConnectivity(t *testing.T) {
 	// Real live network probe against https://w2.831xz.com (also exercises legacy rewrite from http://w1.831xz.com).
-	// Logs exact live DNS / TLS / HTTP status and latency truthfully without making unit tests flaky offline.
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	// Automatically bypasses Clash Meta TUN via PhysicalLANDirectHTTPClient when system default routing resets TLS.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	rep := Probe831Connectivity(ctx, "http://w1.831xz.com/works", "")
@@ -460,11 +501,13 @@ func TestRealLiveProbe_W2831xzConnectivity(t *testing.T) {
 		t.Fatalf("expected legacy w1.831xz.com rewritten to %s, got origin=%q rewritten=%v",
 			DefaultGatewayOrigin, rep.NormalizedOrigin, rep.DomainRewritten)
 	}
-	t.Logf("LIVE 831 PROBE | original=%s -> normalized=%s | dnsMs=%d ips=%v | reachable=%v sessionValid=%v latencyMs=%d tls=%s errCode=%s msg=%s",
+	t.Logf("LIVE 831 PROBE | original=%s -> normalized=%s | dnsMs=%d ips=%v | reachable=%v viaPhysicalLanDirect=%v physicalLanIp=%s connectedIp=%s httpStatus=%d sessionValid=%v latencyMs=%d tls=%s errCode=%s msg=%s",
 		rep.OriginalURL, rep.NormalizedOrigin, rep.DNSLatencyMs, rep.ResolvedIPs,
-		rep.NetworkReachable, rep.SessionValid, rep.LatencyMs, rep.TLSVersion, rep.ErrorCode, rep.Message)
+		rep.NetworkReachable, rep.ViaPhysicalLANDirect, rep.PhysicalLANIP, rep.ConnectedIP, rep.HTTPStatus,
+		rep.SessionValid, rep.LatencyMs, rep.TLSVersion, rep.ErrorCode, rep.Message)
 	for _, ep := range rep.EndpointsChecked {
-		t.Logf("  EP [%s] %s -> reachable=%v http=%d loc=%q apiCode=%q session=%s latency=%dms err=%q detail=%q",
-			ep.FeatureKey, ep.Path, ep.Reachable, ep.HTTPStatus, ep.RedirectLocation, ep.APICode, ep.SessionStatus, ep.LatencyMs, ep.Error, ep.Detail)
+		t.Logf("  EP [%s] %s -> reachable=%v http=%d viaLan=%v ip=%s loc=%q apiCode=%q session=%s latency=%dms err=%q detail=%q",
+			ep.FeatureKey, ep.Path, ep.Reachable, ep.HTTPStatus, ep.ViaPhysicalLANDirect, ep.ConnectedIP,
+			ep.RedirectLocation, ep.APICode, ep.SessionStatus, ep.LatencyMs, ep.Error, ep.Detail)
 	}
 }

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,13 +22,26 @@ import (
 )
 
 const (
+	Primary831Origin             = "https://w2.831xz.com"
+	Fallback831Origin            = "https://www.831xz.com"
 	ErrorCodeSessionExpired      = "SESSION_EXPIRED"
 	ErrorCodeDNSFailed           = "DNS_FAILED"
 	ErrorCodeTLSHandshakeFailed  = "TLS_HANDSHAKE_FAILED"
 	ErrorCodeNetworkUnreachable  = "NETWORK_UNREACHABLE"
 	ErrorCodeUpstreamError       = "UPSTREAM_ERROR"
-	SessionExpiredChineseMessage = "831 登录态已失效，请在内置浏览器重新登录 w2.831xz.com 后重试"
+	SessionExpiredChineseMessage = "831 登录态已失效，请在内置浏览器重新登录 831 官网（w2.831xz.com / www.831xz.com）后重试"
 )
+
+// Network831Error wraps transport/TLS/DNS failures with a user-friendly Chinese diagnosis message
+// while preserving the underlying cause for errors.Is/errors.As inspection.
+type Network831Error struct {
+	Code    string
+	Message string
+	Cause   error
+}
+
+func (e *Network831Error) Error() string { return e.Message }
+func (e *Network831Error) Unwrap() error { return e.Cause }
 
 var (
 	ErrSessionExpired = errors.New(SessionExpiredChineseMessage)
@@ -39,38 +51,44 @@ var (
 
 // EndpointProbeResult records the real HTTP probe outcome for a single 831 feature endpoint.
 type EndpointProbeResult struct {
-	FeatureKey       string `json:"featureKey"`
-	FeatureLabel     string `json:"featureLabel"`
-	Method           string `json:"method"`
-	Path             string `json:"path"`
-	URL              string `json:"url"`
-	Reachable        bool   `json:"reachable"`
-	HTTPStatus       int    `json:"httpStatus,omitempty"`
-	RedirectLocation string `json:"redirectLocation,omitempty"`
-	APICode          string `json:"apiCode,omitempty"`
-	SessionStatus    string `json:"sessionStatus"` // valid | expired | public_ok | upstream_error | network_error
-	LatencyMs        int64  `json:"latencyMs"`
-	Error            string `json:"error,omitempty"`
-	Detail           string `json:"detail,omitempty"`
+	FeatureKey           string `json:"featureKey"`
+	FeatureLabel         string `json:"featureLabel"`
+	Method               string `json:"method"`
+	Path                 string `json:"path"`
+	URL                  string `json:"url"`
+	Reachable            bool   `json:"reachable"`
+	HTTPStatus           int    `json:"httpStatus,omitempty"`
+	RedirectLocation     string `json:"redirectLocation,omitempty"`
+	APICode              string `json:"apiCode,omitempty"`
+	SessionStatus        string `json:"sessionStatus"` // valid | expired | public_ok | upstream_error | network_error
+	LatencyMs            int64  `json:"latencyMs"`
+	ViaPhysicalLANDirect bool   `json:"viaPhysicalLanDirect,omitempty"`
+	ConnectedIP          string `json:"connectedIp,omitempty"`
+	Error                string `json:"error,omitempty"`
+	Detail               string `json:"detail,omitempty"`
 }
 
 // ConnectivityReport summarizes real DNS/TLS/HTTP reachability and session validity for w2.831xz.com.
 type ConnectivityReport struct {
-	OriginalURL      string                `json:"originalUrl"`
-	NormalizedOrigin string                `json:"normalizedOrigin"`
-	DomainRewritten  bool                  `json:"domainRewritten"`
-	ResolvedIPs      []string              `json:"resolvedIps,omitempty"`
-	DNSLatencyMs     int64                 `json:"dnsLatencyMs"`
-	NetworkReachable bool                  `json:"networkReachable"`
-	LatencyMs        int64                 `json:"latencyMs"`
-	TLSVersion       string                `json:"tlsVersion,omitempty"`
-	TLSServerName    string                `json:"tlsServerName,omitempty"`
-	SessionProvided  bool                  `json:"sessionProvided"`
-	SessionValid     bool                  `json:"sessionValid"`
-	ErrorCode        string                `json:"errorCode,omitempty"`
-	Message          string                `json:"message"`
-	CheckedAt        time.Time             `json:"checkedAt"`
-	EndpointsChecked []EndpointProbeResult `json:"endpointsChecked"`
+	OriginalURL          string                `json:"originalUrl"`
+	NormalizedOrigin     string                `json:"normalizedOrigin"`
+	DomainRewritten      bool                  `json:"domainRewritten"`
+	ResolvedIPs          []string              `json:"resolvedIps,omitempty"`
+	DNSLatencyMs         int64                 `json:"dnsLatencyMs"`
+	NetworkReachable     bool                  `json:"networkReachable"`
+	ViaPhysicalLANDirect bool                  `json:"viaPhysicalLanDirect"`
+	PhysicalLANIP        string                `json:"physicalLanIp,omitempty"`
+	ConnectedIP          string                `json:"connectedIp,omitempty"`
+	HTTPStatus           int                   `json:"httpStatus,omitempty"`
+	LatencyMs            int64                 `json:"latencyMs"`
+	TLSVersion           string                `json:"tlsVersion,omitempty"`
+	TLSServerName        string                `json:"tlsServerName,omitempty"`
+	SessionProvided      bool                  `json:"sessionProvided"`
+	SessionValid         bool                  `json:"sessionValid"`
+	ErrorCode            string                `json:"errorCode,omitempty"`
+	Message              string                `json:"message"`
+	CheckedAt            time.Time             `json:"checkedAt"`
+	EndpointsChecked     []EndpointProbeResult `json:"endpointsChecked"`
 }
 
 // RemoteWork represents an 831 creation/work item returned by /api/creation/queryByPage.
@@ -83,12 +101,14 @@ type RemoteWork struct {
 
 // RemoteChapter represents a chapter row returned by /api/chapter/getAll.
 type RemoteChapter struct {
-	ID             string `json:"id"`
-	CreationID     string `json:"creationId,omitempty"`
-	Name           string `json:"name"`
-	Content        string `json:"content,omitempty"`
-	WordCount      int    `json:"wordCount,omitempty"`
-	AnalysisStatus int    `json:"analysisStatus,omitempty"`
+	ID                 string `json:"id"`
+	CreationID         string `json:"creationId,omitempty"`
+	Name               string `json:"name"`
+	Content            string `json:"content,omitempty"`
+	WordCount          int    `json:"wordCount,omitempty"`
+	AnalysisStatus     int    `json:"analysisStatus,omitempty"`
+	ShotAnalysisStatus int    `json:"shotAnalysisStatus,omitempty"`
+	AIRunStatus        int    `json:"aiRunStatus,omitempty"`
 }
 
 // RemoteShot represents a shot item returned by /api/chapterSence/queryByChapterId.
@@ -122,26 +142,65 @@ type EpisodeDownloadResult struct {
 	Attempts      int    `json:"attempts"`
 }
 
-// LiveClient executes real HTTPS/HTTP calls against https://w2.831xz.com (or test servers)
-// with automatic legacy domain rewriting, login-expiry detection, and jitter backoff retries.
+// LiveClient executes real HTTPS/HTTP calls against 831官网（主站 https://w2.831xz.com 与备用 https://www.831xz.com，或测试桩）
+// with automatic physical-LAN TUN bypass, dual-domain failover, direct Proxy:nil retry, login-expiry detection, and jitter backoff retries.
 type LiveClient struct {
-	BaseOrigin  string
-	HTTPClient  *http.Client
-	UserAgent   string
-	MaxRetries  int
-	BaseBackoff time.Duration
+	BaseOrigin                  string
+	FallbackOrigins             []string
+	HTTPClient                  *http.Client
+	DirectHTTPClient            *http.Client
+	PhysicalLANDirectHTTPClient *http.Client
+	UserAgent                   string
+	MaxRetries                  int
+	BaseBackoff                 time.Duration
 }
 
-// NewLiveClient builds a production 831 HTTP client that never blindly follows redirects to /login.
+// resolveLiveClientOrigins picks primary + automatic failover origin for 831xz.com domains,
+// defaulting to https://w2.831xz.com with automatic failover to https://www.831xz.com.
+func resolveLiveClientOrigins(rawBaseURL string) (string, []string) {
+	s := strings.TrimSpace(strings.ReplaceAll(rawBaseURL, "\u3000", " "))
+	if s == "" {
+		return Primary831Origin, []string{Fallback831Origin}
+	}
+	parseTarget := s
+	if !strings.Contains(parseTarget, "://") {
+		parseTarget = "https://" + parseTarget
+	}
+	u, err := url.Parse(parseTarget)
+	if err != nil || u.Host == "" {
+		return Primary831Origin, []string{Fallback831Origin}
+	}
+	hostLower := strings.ToLower(u.Hostname())
+	switch {
+	case hostLower == "www.831xz.com":
+		return Fallback831Origin, []string{Primary831Origin}
+	case hostLower == "w2.831xz.com" || hostLower == "831xz.com" || strings.HasSuffix(hostLower, ".831xz.com"):
+		return Primary831Origin, []string{Fallback831Origin}
+	default:
+		return NormalizeGatewayOrigin(s), nil
+	}
+}
+
+// NewLiveClient builds a production 831 HTTP client that never blindly follows redirects to /login,
+// supports physical-LAN direct failover (bypassing Clash Meta TUN), dual-domain failover (w2.831xz.com <-> www.831xz.com),
+// and retries direct (Proxy: nil) on proxy/TLS failures.
 func NewLiveClient(baseURL string, customClient *http.Client) *LiveClient {
-	origin := NormalizeGatewayOrigin(baseURL)
+	origin, fallbacks := resolveLiveClientOrigins(baseURL)
 	client := cloneNoRedirectHTTPClient(customClient)
+	directClient := buildDirectNoRedirectHTTPClient(customClient)
+	var physicalLANClient *http.Client
+	if customClient == nil {
+		physicalLANClient = NewPhysicalLANDirectHTTPClient()
+	}
 	return &LiveClient{
-		BaseOrigin:  origin,
-		HTTPClient:  client,
-		UserAgent:   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HuahuaToolbox/6.0 Chrome/126.0.0.0 Safari/537.36",
-		MaxRetries:  3,
-		BaseBackoff: 300 * time.Millisecond,
+		BaseOrigin:                  origin,
+		FallbackOrigins:             fallbacks,
+		HTTPClient:                  client,
+		DirectHTTPClient:            directClient,
+		PhysicalLANDirectHTTPClient: physicalLANClient,
+		UserAgent:                   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HuahuaToolbox/6.0 Chrome/126.0.0.0 Safari/537.36",
+		MaxRetries:                  3,
+		BaseBackoff:                 300 * time.Millisecond,
 	}
 }
 
@@ -173,6 +232,56 @@ func cloneNoRedirectHTTPClient(src *http.Client) *http.Client {
 	return &cp
 }
 
+// buildDirectNoRedirectHTTPClient builds a companion client with Proxy: nil so TLS/proxy interception
+// failures automatically fall back to a direct connection without system/env proxy.
+func buildDirectNoRedirectHTTPClient(src *http.Client) *http.Client {
+	noRedirect := func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	if src == nil {
+		return &http.Client{
+			Timeout: 20 * time.Second,
+			Transport: &http.Transport{
+				Proxy:                 nil,
+				DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ResponseHeaderTimeout: 15 * time.Second,
+				TLSClientConfig: &tls.Config{
+					MinVersion: tls.VersionTLS12,
+				},
+			},
+			CheckRedirect: noRedirect,
+		}
+	}
+	if src.Transport == nil {
+		return &http.Client{
+			Timeout:       maxDuration(src.Timeout, 20*time.Second),
+			Transport:     &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext, TLSHandshakeTimeout: 10 * time.Second},
+			CheckRedirect: noRedirect,
+		}
+	}
+	if tr, ok := src.Transport.(*http.Transport); ok && tr != nil {
+		trCopy := tr.Clone()
+		trCopy.Proxy = nil
+		cp := *src
+		if cp.Timeout <= 0 {
+			cp.Timeout = 20 * time.Second
+		}
+		cp.Transport = trCopy
+		cp.CheckRedirect = noRedirect
+		return &cp
+	}
+	// Custom RoundTripper (e.g. unit test double): do not bypass unless explicitly configured on LiveClient.DirectHTTPClient.
+	return nil
+}
+
+func maxDuration(a, b time.Duration) time.Duration {
+	if a > 0 {
+		return a
+	}
+	return b
+}
+
 // Probe831Connectivity is the package-level entrypoint for real DNS/TLS/HTTP and session probing against w2.831xz.com.
 func Probe831Connectivity(ctx context.Context, baseURL, sessionCookie string) *ConnectivityReport {
 	return NewLiveClient(baseURL, nil).ProbeConnectivity(ctx, baseURL, sessionCookie)
@@ -187,8 +296,20 @@ func (c *LiveClient) ProbeConnectivity(ctx context.Context, baseURL, sessionCook
 	if rawInput == "" {
 		rawInput = c.BaseOrigin
 	}
-	normOrigin := NormalizeGatewayOrigin(rawInput)
-	rewritten := isLegacy831DomainRewritten(rawInput, normOrigin)
+	var normOrigin string
+	var rewritten bool
+	if parsedRaw, pErr := url.Parse(func() string {
+		if strings.Contains(rawInput, "://") {
+			return rawInput
+		}
+		return "https://" + rawInput
+	}()); pErr == nil && strings.EqualFold(parsedRaw.Hostname(), "www.831xz.com") {
+		normOrigin = Fallback831Origin
+		rewritten = !strings.EqualFold(parsedRaw.Scheme, "https") && strings.Contains(rawInput, "://")
+	} else {
+		normOrigin = NormalizeGatewayOrigin(rawInput)
+		rewritten = isLegacy831DomainRewritten(rawInput, normOrigin)
+	}
 
 	report := &ConnectivityReport{
 		OriginalURL:      rawInput,
@@ -206,19 +327,46 @@ func (c *LiveClient) ProbeConnectivity(ctx context.Context, baseURL, sessionCook
 		return report
 	}
 
-	// 1. Real DNS resolution probe
+	// 1. Real DNS resolution probe (with automatic physical-LAN DNS failover if system DNS fails or returns Fake-IP)
 	dnsStart := time.Now()
 	dnsCtx, dnsCancel := context.WithTimeout(ctx, 5*time.Second)
 	ips, dnsErr := net.DefaultResolver.LookupIPAddr(dnsCtx, u.Hostname())
 	dnsCancel()
+	for _, ip := range ips {
+		report.ResolvedIPs = append(report.ResolvedIPs, ip.IP.String())
+	}
+	if (dnsErr != nil || containsFakeIP(report.ResolvedIPs)) && c.PhysicalLANDirectHTTPClient != nil {
+		if lan, lErr := DiscoverPhysicalLANInterface(); lErr == nil {
+			lanDNSCtx, lanDNSCancel := context.WithTimeout(ctx, 4*time.Second)
+			lanIPs, lanDNSErr := ResolveHostViaPhysicalLAN(lanDNSCtx, lan, u.Hostname())
+			lanDNSCancel()
+			if lanDNSErr == nil && len(lanIPs) > 0 {
+				dnsErr = nil
+				report.PhysicalLANIP = lan.LocalIP.String()
+				seenIP := make(map[string]bool)
+				var merged []string
+				for _, lip := range lanIPs {
+					s := lip.String()
+					if !seenIP[s] {
+						seenIP[s] = true
+						merged = append(merged, s)
+					}
+				}
+				for _, oldIP := range report.ResolvedIPs {
+					if !seenIP[oldIP] {
+						seenIP[oldIP] = true
+						merged = append(merged, oldIP)
+					}
+				}
+				report.ResolvedIPs = merged
+			}
+		}
+	}
 	report.DNSLatencyMs = time.Since(dnsStart).Milliseconds()
 	if dnsErr != nil {
 		report.ErrorCode = ErrorCodeDNSFailed
 		report.Message = fmt.Sprintf("DNS 解析 %s 失败：%v", u.Hostname(), dnsErr)
 		return report
-	}
-	for _, ip := range ips {
-		report.ResolvedIPs = append(report.ResolvedIPs, ip.IP.String())
 	}
 
 	type probeSpec struct {
@@ -245,18 +393,33 @@ func (c *LiveClient) ProbeConnectivity(ctx context.Context, baseURL, sessionCook
 	anySessionExpired := false
 	anyUpstream5xx := false
 	anyTLSError := false
+	preferPhysicalLAN := false
 	firstNetErr := ""
 	firstUpstreamStatus := 0
 
 	for _, sp := range specs {
 		epURL := normOrigin + sp.path
-		epRes, tlsState, netErr := c.probeSingleEndpoint(ctx, sp.key, sp.label, epURL, sessionCookie, sp.isAPI)
-		report.EndpointsChecked = append(report.EndpointsChecked, epRes)
-
+		epRes, tlsState, lanLocalIP, netErr := c.probeSingleEndpoint(ctx, sp.key, sp.label, epURL, sessionCookie, sp.isAPI, preferPhysicalLAN)
 		if tlsState != nil && report.TLSVersion == "" {
 			report.TLSVersion = tlsVersionName(tlsState.Version)
 			report.TLSServerName = tlsState.ServerName
 		}
+		if epRes.ViaPhysicalLANDirect {
+			report.ViaPhysicalLANDirect = true
+			preferPhysicalLAN = true
+			if lanLocalIP != "" && report.PhysicalLANIP == "" {
+				report.PhysicalLANIP = lanLocalIP
+			}
+		}
+		if epRes.ConnectedIP != "" && report.ConnectedIP == "" {
+			report.ConnectedIP = epRes.ConnectedIP
+		} else if epRes.ConnectedIP == "" && epRes.ViaPhysicalLANDirect && report.ConnectedIP != "" {
+			epRes.ConnectedIP = report.ConnectedIP
+		}
+		if epRes.HTTPStatus > 0 && report.HTTPStatus == 0 {
+			report.HTTPStatus = epRes.HTTPStatus
+		}
+		report.EndpointsChecked = append(report.EndpointsChecked, epRes)
 
 		if epRes.Reachable {
 			anyReachable = true
@@ -288,8 +451,25 @@ func (c *LiveClient) ProbeConnectivity(ctx context.Context, baseURL, sessionCook
 		}
 	}
 
+	if report.ConnectedIP == "" && anyReachable && len(report.ResolvedIPs) > 0 {
+		for _, ipStr := range report.ResolvedIPs {
+			if !isFakeIPv4(net.ParseIP(ipStr)) {
+				report.ConnectedIP = ipStr
+				break
+			}
+		}
+		if report.ConnectedIP == "" {
+			report.ConnectedIP = report.ResolvedIPs[0]
+		}
+	}
+
 	report.LatencyMs = time.Since(overallStart).Milliseconds()
 	report.NetworkReachable = anyReachable
+
+	altLineHint := "www.831xz.com"
+	if strings.Contains(strings.ToLower(normOrigin), "www.831xz.com") {
+		altLineHint = "w2.831xz.com"
+	}
 
 	switch {
 	case !anyReachable && anyUpstream5xx:
@@ -301,18 +481,18 @@ func (c *LiveClient) ProbeConnectivity(ctx context.Context, baseURL, sessionCook
 		report.SessionValid = false
 		report.ErrorCode = ErrorCodeTLSHandshakeFailed
 		if containsFakeIP(report.ResolvedIPs) {
-			report.Message = fmt.Sprintf("连接 %s 时 TLS 安全握手失败（%s）；检测到解析 IP %v 属于本机 TUN/代理 Fake-IP 段（198.18.0.0/15），请将 *.831xz.com 加入直连规则或检查站点维护状态后重试", normOrigin, firstNetErr, report.ResolvedIPs)
+			report.Message = fmt.Sprintf("无法连接 831 官网（TLS 握手被重置）：检测到解析 IP %v 属于本机网络代理/TUN Fake-IP 段（198.18.0.0/15），请在代理软件中将 831xz.com 设为直连，或切换备用线路 %s 后重试（详情：%s）", report.ResolvedIPs, altLineHint, firstNetErr)
 		} else {
-			report.Message = fmt.Sprintf("连接 %s 时 TLS 安全握手失败（%s），请检查本机网络/代理规则或站点证书状态", normOrigin, firstNetErr)
+			report.Message = fmt.Sprintf("无法连接 831 官网（TLS 握手被重置）：检测到网络代理/TUN 可能拦截了 831xz.com，请在代理软件中将 831xz.com 设为直连，或切换备用线路 %s 后重试（详情：%s）", altLineHint, firstNetErr)
 		}
 
 	case !anyReachable:
 		report.SessionValid = false
 		report.ErrorCode = ErrorCodeNetworkUnreachable
 		if containsFakeIP(report.ResolvedIPs) {
-			report.Message = fmt.Sprintf("无法连接到 %s（%s）；检测到解析 IP %v 为代理 Fake-IP，建议将 *.831xz.com 设为直连后重试", normOrigin, defaultNonEmpty(firstNetErr, "连接超时"), report.ResolvedIPs)
+			report.Message = fmt.Sprintf("无法连接到 %s（%s）；检测到解析 IP %v 为代理 Fake-IP，请在代理软件中将 831xz.com 设为直连或切换备用线路 %s 后重试", normOrigin, defaultNonEmpty(firstNetErr, "连接超时"), report.ResolvedIPs, altLineHint)
 		} else {
-			report.Message = fmt.Sprintf("无法连接到 %s（%s），请检查网络连接或防火墙代理", normOrigin, defaultNonEmpty(firstNetErr, "连接超时"))
+			report.Message = fmt.Sprintf("无法连接到 %s（%s），请检查网络连接或代理规则，也可尝试切换备用线路 %s", normOrigin, defaultNonEmpty(firstNetErr, "连接超时"), altLineHint)
 		}
 
 	case anySessionExpired:
@@ -323,7 +503,9 @@ func (c *LiveClient) ProbeConnectivity(ctx context.Context, baseURL, sessionCook
 	case anySessionValid:
 		report.SessionValid = true
 		report.ErrorCode = ""
-		if rewritten {
+		if report.ViaPhysicalLANDirect {
+			report.Message = fmt.Sprintf("已自动通过物理网卡直连绕过 TUN 连通 %s（%s · HTTP %d），登录态有效，831 全系接口均已连通！", normOrigin, report.ConnectedIP, report.HTTPStatus)
+		} else if rewritten {
 			report.Message = fmt.Sprintf("已自动从旧域名切换至 %s，网络畅通且登录态有效，831 全系接口均已连通！", normOrigin)
 		} else {
 			report.Message = fmt.Sprintf("831 站点（%s）网络畅通且登录态有效，剧集/剧本/分析/资产接口均已连通！", normOrigin)
@@ -339,7 +521,7 @@ func (c *LiveClient) ProbeConnectivity(ctx context.Context, baseURL, sessionCook
 	return report
 }
 
-func (c *LiveClient) probeSingleEndpoint(ctx context.Context, featureKey, featureLabel, fullURL, sessionCookie string, isAPI bool) (EndpointProbeResult, *tls.ConnectionState, error) {
+func (c *LiveClient) probeSingleEndpoint(ctx context.Context, featureKey, featureLabel, fullURL, sessionCookie string, isAPI bool, preferPhysicalLAN bool) (EndpointProbeResult, *tls.ConnectionState, string, error) {
 	res := EndpointProbeResult{
 		FeatureKey:   featureKey,
 		FeatureLabel: featureLabel,
@@ -353,22 +535,74 @@ func (c *LiveClient) probeSingleEndpoint(ctx context.Context, featureKey, featur
 	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, fullURL, nil)
-	if err != nil {
-		res.SessionStatus = "network_error"
-		res.Error = err.Error()
-		return res, nil, err
+	makeReq := func(rctx context.Context) (*http.Request, error) {
+		r, rErr := http.NewRequestWithContext(rctx, http.MethodGet, fullURL, nil)
+		if rErr != nil {
+			return nil, rErr
+		}
+		c.applyHeaders(r, sessionCookie, isAPI)
+		return r, nil
 	}
-	c.applyHeaders(req, sessionCookie, isAPI)
 
 	start := time.Now()
-	resp, err := c.HTTPClient.Do(req)
+	var resp *http.Response
+	var err error
+	var usedLAN bool
+	var lanLocalIP string
+	var connectedIP string
+
+	if preferPhysicalLAN && c.PhysicalLANDirectHTTPClient != nil {
+		lanCtx, trace := withLANDialTrace(reqCtx)
+		var lanReq *http.Request
+		lanReq, err = makeReq(lanCtx)
+		if err == nil {
+			resp, err = c.PhysicalLANDirectHTTPClient.Do(lanReq)
+			if err == nil {
+				usedLAN = true
+				lanLocalIP, connectedIP = trace.snapshot()
+			}
+		}
+	} else {
+		var req *http.Request
+		req, err = makeReq(reqCtx)
+		if err != nil {
+			res.SessionStatus = "network_error"
+			res.Error = err.Error()
+			return res, nil, "", err
+		}
+		resp, err = c.HTTPClient.Do(req)
+		if err != nil && ctx.Err() == nil && isNetworkOrTLSError(err) {
+			// Priority 2: Physical LAN direct dialer (bypasses both HTTP proxy AND Clash Meta L3 TUN!)
+			if c.PhysicalLANDirectHTTPClient != nil {
+				lanCtx, trace := withLANDialTrace(reqCtx)
+				if lanReq, lReqErr := makeReq(lanCtx); lReqErr == nil {
+					if lanResp, lanErr := c.PhysicalLANDirectHTTPClient.Do(lanReq); lanErr == nil {
+						resp = lanResp
+						err = nil
+						usedLAN = true
+						lanLocalIP, connectedIP = trace.snapshot()
+					}
+				}
+			}
+			// Priority 3: Standard Proxy:nil direct client fallback
+			if err != nil && c.DirectHTTPClient != nil {
+				if directReq, dReqErr := makeReq(reqCtx); dReqErr == nil {
+					if directResp, directErr := c.DirectHTTPClient.Do(directReq); directErr == nil {
+						resp = directResp
+						err = nil
+					}
+				}
+			}
+		}
+	}
 	res.LatencyMs = time.Since(start).Milliseconds()
+	res.ViaPhysicalLANDirect = usedLAN
+	res.ConnectedIP = connectedIP
 	if err != nil {
 		res.Reachable = false
 		res.SessionStatus = "network_error"
 		res.Error = err.Error()
-		return res, nil, err
+		return res, nil, lanLocalIP, err
 	}
 	defer resp.Body.Close()
 
@@ -384,7 +618,7 @@ func (c *LiveClient) probeSingleEndpoint(ctx context.Context, featureKey, featur
 		res.Reachable = false
 		res.SessionStatus = "upstream_error"
 		res.Error = fmt.Sprintf("上游返回 HTTP %d", resp.StatusCode)
-		return res, resp.TLS, nil
+		return res, resp.TLS, lanLocalIP, nil
 	}
 
 	// Any non-5xx HTTP status proves DNS + TLS + HTTP server reachability.
@@ -394,7 +628,7 @@ func (c *LiveClient) probeSingleEndpoint(ctx context.Context, featureKey, featur
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		res.SessionStatus = "expired"
 		res.Detail = fmt.Sprintf("HTTP %d：需要有效 831 登录态", resp.StatusCode)
-		return res, resp.TLS, nil
+		return res, resp.TLS, lanLocalIP, nil
 	}
 
 	// 3. Redirect detection (301/302/303/307/308)
@@ -402,11 +636,11 @@ func (c *LiveClient) probeSingleEndpoint(ctx context.Context, featureKey, featur
 		if isLoginRedirectLocation(loc) {
 			res.SessionStatus = "expired"
 			res.Detail = "重定向至登录页：" + loc
-			return res, resp.TLS, nil
+			return res, resp.TLS, lanLocalIP, nil
 		}
 		res.SessionStatus = "public_ok"
 		res.Detail = "HTTP 重定向至：" + loc
-		return res, resp.TLS, nil
+		return res, resp.TLS, lanLocalIP, nil
 	}
 
 	// 4. API JSON envelope inspection (code == 0 / 200 / 30007 / 30013)
@@ -417,26 +651,26 @@ func (c *LiveClient) probeSingleEndpoint(ctx context.Context, featureKey, featur
 			if env.IsSessionExpired() {
 				res.SessionStatus = "expired"
 				res.Detail = defaultNonEmpty(env.Message, "接口返回登录态失效错误码 "+env.CodeStr)
-				return res, resp.TLS, nil
+				return res, resp.TLS, lanLocalIP, nil
 			}
 			if env.IsSuccess() {
 				res.SessionStatus = "valid"
 				res.Detail = "API 鉴权通过并成功返回数据"
-				return res, resp.TLS, nil
+				return res, resp.TLS, lanLocalIP, nil
 			}
 			res.SessionStatus = "upstream_error"
 			res.Error = defaultNonEmpty(env.Message, "API 返回异常码 "+env.CodeStr)
-			return res, resp.TLS, nil
+			return res, resp.TLS, lanLocalIP, nil
 		}
 		if looksLikeLoginHTML(bodyStr) {
 			res.SessionStatus = "expired"
 			res.Detail = "接口返回登录 HTML 页面"
-			return res, resp.TLS, nil
+			return res, resp.TLS, lanLocalIP, nil
 		}
 		if resp.StatusCode == http.StatusOK {
 			res.SessionStatus = "public_ok"
 			res.Detail = "HTTP 200（非标准 JSON 响应）"
-			return res, resp.TLS, nil
+			return res, resp.TLS, lanLocalIP, nil
 		}
 	}
 
@@ -444,11 +678,11 @@ func (c *LiveClient) probeSingleEndpoint(ctx context.Context, featureKey, featur
 	if looksLikeLoginHTML(bodyStr) {
 		res.SessionStatus = "expired"
 		res.Detail = "页面要求登录"
-		return res, resp.TLS, nil
+		return res, resp.TLS, lanLocalIP, nil
 	}
 	res.SessionStatus = "public_ok"
 	res.Detail = fmt.Sprintf("HTTP %d 页面可达", resp.StatusCode)
-	return res, resp.TLS, nil
+	return res, resp.TLS, lanLocalIP, nil
 }
 
 // FetchWorks queries the real 831 works list via /api/creation/queryByPage with fallback to /api/creation/getAll.
@@ -613,7 +847,8 @@ func (c *LiveClient) fetchChapterDetail(ctx context.Context, chapterID, sessionC
 }
 
 // DownloadEpisodeMedia downloads an 831 episode video with legacy domain rewriting,
-// HTML login-redirect detection, streaming progress callback, atomic file commit, and backoff retry.
+// HTTP Range resumable .part transfer, MP4 header validation, HTML login-redirect detection,
+// streaming progress callback, atomic file commit, and backoff retry.
 func (c *LiveClient) DownloadEpisodeMedia(
 	ctx context.Context,
 	mediaURL string,
@@ -633,17 +868,54 @@ func (c *LiveClient) DownloadEpisodeMedia(
 		return nil, fmt.Errorf("创建剧集下载目录失败: %w", err)
 	}
 
+	partPath := destPath + ".part"
 	var result *EpisodeDownloadResult
 	attempts := 0
 	err = RetryWithBackoff(ctx, c.maxRetries(), c.baseBackoff(), func(attempt int) error {
 		attempts = attempt
+		var existingOffset int64
+		if fi, sErr := os.Stat(partPath); sErr == nil && !fi.IsDir() && fi.Size() > 0 {
+			existingOffset = fi.Size()
+		}
+
 		req, rErr := http.NewRequestWithContext(ctx, http.MethodGet, normURL, nil)
 		if rErr != nil {
 			return rErr
 		}
 		c.applyHeaders(req, sessionCookie, false)
+		if existingOffset > 0 {
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", existingOffset))
+		}
 
 		resp, doErr := c.HTTPClient.Do(req)
+		if doErr != nil && ctx.Err() == nil && isNetworkOrTLSError(doErr) {
+			if c.PhysicalLANDirectHTTPClient != nil {
+				if lanReq, lReqErr := http.NewRequestWithContext(ctx, http.MethodGet, normURL, nil); lReqErr == nil {
+					c.applyHeaders(lanReq, sessionCookie, false)
+					if existingOffset > 0 {
+						lanReq.Header.Set("Range", fmt.Sprintf("bytes=%d-", existingOffset))
+					}
+					if lanResp, lanErr := c.PhysicalLANDirectHTTPClient.Do(lanReq); lanErr == nil {
+						resp = lanResp
+						doErr = nil
+					}
+				}
+			}
+			if doErr != nil && c.DirectHTTPClient != nil {
+				if directReq, dReqErr := http.NewRequestWithContext(ctx, http.MethodGet, normURL, nil); dReqErr == nil {
+					c.applyHeaders(directReq, sessionCookie, false)
+					if existingOffset > 0 {
+						directReq.Header.Set("Range", fmt.Sprintf("bytes=%d-", existingOffset))
+					}
+					if directResp, directErr := c.DirectHTTPClient.Do(directReq); directErr == nil {
+						resp = directResp
+						doErr = nil
+					} else {
+						doErr = directErr
+					}
+				}
+			}
+		}
 		if doErr != nil {
 			return fmt.Errorf("%w: %v", ErrTransientRetry, doErr)
 		}
@@ -659,10 +931,14 @@ func (c *LiveClient) DownloadEpisodeMedia(
 			}
 			return fmt.Errorf("%w: 媒体链接发生意外重定向至 %s", ErrUpstreamError, loc)
 		}
+		if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && existingOffset > 0 {
+			_ = os.Remove(partPath)
+			return fmt.Errorf("%w: HTTP 416 Range 重置重试", ErrTransientRetry)
+		}
 		if isRetryableHTTPStatus(resp.StatusCode) {
 			return fmt.Errorf("%w: HTTP %d", ErrTransientRetry, resp.StatusCode)
 		}
-		if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 			return fmt.Errorf("%w: 剧集媒体下载返回 HTTP %d", ErrUpstreamError, resp.StatusCode)
 		}
 
@@ -678,31 +954,36 @@ func (c *LiveClient) DownloadEpisodeMedia(
 			return fmt.Errorf("%w: 预期音视频流，但返回了 %s", ErrUpstreamError, ct)
 		}
 
-		tmpPath := destPath + "." + randHex(4) + ".part"
-		out, oErr := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		resuming := resp.StatusCode == http.StatusPartialContent && existingOffset > 0
+		var out *os.File
+		var oErr error
+		var written int64
+		total := resp.ContentLength
+		if resuming {
+			out, oErr = os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+			written = existingOffset
+			if total > 0 {
+				total += existingOffset
+			}
+		} else {
+			out, oErr = os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		}
 		if oErr != nil {
 			return oErr
 		}
 
-		hasher := sha256.New()
 		buf := make([]byte, 32*1024)
-		var written int64
-		total := resp.ContentLength
-
 		for {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				_ = out.Close()
-				_ = os.Remove(tmpPath)
 				return ctxErr
 			}
 			n, readErr := resp.Body.Read(buf)
 			if n > 0 {
 				if _, wErr := out.Write(buf[:n]); wErr != nil {
 					_ = out.Close()
-					_ = os.Remove(tmpPath)
 					return wErr
 				}
-				_, _ = hasher.Write(buf[:n])
 				written += int64(n)
 				if onProgress != nil {
 					onProgress(written, total)
@@ -713,23 +994,29 @@ func (c *LiveClient) DownloadEpisodeMedia(
 			}
 			if readErr != nil {
 				_ = out.Close()
-				_ = os.Remove(tmpPath)
+				// Preserve .part file on transient network drop so the next retry resumes via Range!
 				return fmt.Errorf("%w: 读取媒体流中断 (%v)", ErrTransientRetry, readErr)
 			}
 		}
 
 		if err := out.Close(); err != nil {
-			_ = os.Remove(tmpPath)
 			return err
 		}
 		if written == 0 {
-			_ = os.Remove(tmpPath)
+			_ = os.Remove(partPath)
 			return fmt.Errorf("%w: 下载内容为空（0字节）", ErrUpstreamError)
 		}
-		if err := os.Rename(tmpPath, destPath); err != nil {
+
+		// Validate MP4/video container header and compute full-file SHA-256 across resumed chunks
+		fileSHA, hdrErr := verifyDownloadedVideoAndHash(partPath, destPath, ct)
+		if hdrErr != nil {
+			_ = os.Remove(partPath)
+			return hdrErr
+		}
+
+		if err := os.Rename(partPath, destPath); err != nil {
 			_ = os.Remove(destPath)
-			if rErr := os.Rename(tmpPath, destPath); rErr != nil {
-				_ = os.Remove(tmpPath)
+			if rErr := os.Rename(partPath, destPath); rErr != nil {
 				return rErr
 			}
 		}
@@ -740,101 +1027,86 @@ func (c *LiveClient) DownloadEpisodeMedia(
 			DestPath:      destPath,
 			BytesWritten:  written,
 			ContentType:   resp.Header.Get("Content-Type"),
-			SHA256:        hex.EncodeToString(hasher.Sum(nil)),
+			SHA256:        fileSHA,
 			Attempts:      attempts,
 		}
 		return nil
 	})
 	if err != nil {
+		if isNetworkOrTLSError(err) && !errors.Is(err, context.Canceled) {
+			return nil, FormatFriendly831NetworkError(c.BaseOrigin, c.FallbackOrigins, err)
+		}
 		return nil, err
 	}
 	return result, nil
 }
 
+func verifyDownloadedVideoAndHash(partPath, destPath, contentType string) (string, error) {
+	f, err := os.Open(partPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	header := make([]byte, 64)
+	n, _ := io.ReadFull(f, header)
+	hdr := header[:n]
+
+	// Reject disguised HTML/JSON error responses even if Content-Type was omitted/octet-stream
+	trimmedHdr := bytes.TrimSpace(hdr)
+	lowerHdr := strings.ToLower(string(trimmedHdr))
+	if strings.HasPrefix(lowerHdr, "<!doctype") || strings.HasPrefix(lowerHdr, "<html") {
+		if looksLikeLoginHTML(string(trimmedHdr)) {
+			return "", ErrSessionExpired
+		}
+		return "", fmt.Errorf("%w: 下载内容为 HTML 页面而非视频流", ErrUpstreamError)
+	}
+	if strings.HasPrefix(lowerHdr, "{\"code\"") {
+		if env, ok := parse831APIEnvelope(trimmedHdr); ok && env.IsSessionExpired() {
+			return "", ErrSessionExpired
+		}
+		return "", fmt.Errorf("%w: 下载内容为 JSON 错误而非视频流", ErrUpstreamError)
+	}
+
+	// Enforce MP4 ISO-BMFF header check when destination is .mp4 or contentType is video/mp4
+	isMP4 := strings.EqualFold(filepath.Ext(destPath), ".mp4") || strings.Contains(contentType, "video/mp4")
+	if isMP4 {
+		validMP4 := len(hdr) >= 8 && (bytes.Equal(hdr[4:8], []byte("ftyp")) ||
+			bytes.Equal(hdr[4:8], []byte("moov")) ||
+			bytes.Equal(hdr[4:8], []byte("mdat")) ||
+			bytes.Equal(hdr[4:8], []byte("free")) ||
+			bytes.Equal(hdr[4:8], []byte("wide")))
+		if !validMP4 {
+			return "", fmt.Errorf("%w: MP4 文件头校验失败（缺少 ftyp/moov 魔数），已丢弃损坏文件", ErrUpstreamError)
+		}
+	}
+
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
 // UploadAssetImage uploads a verified image to 831 (/api/support/file/upload) and commits it to
 // /api/chapterMaterial/saveOrUpdate with the exact huahua-upload-<sha256> dedup marker.
+// CRITICAL: Always reads existing asset detail first and APPENDS [...oldImgs, newEntry] so historical
+// asset images are NEVER wiped!
 func (c *LiveClient) UploadAssetImage(ctx context.Context, cardID, fileName string, imgBytes []byte, existingMarker string, sessionCookie string) (imageURL, markerID string, skipped bool, err error) {
-	if strings.TrimSpace(cardID) == "" {
-		return "", "", false, fmt.Errorf("%w: 资产卡片 ID 不能为空", ErrInvalidInput)
-	}
-	if len(imgBytes) == 0 || len(imgBytes) > MaxAssetUploadBytes {
-		return "", "", false, fmt.Errorf("%w: 图片大小必须在 1B–10MB 之间", ErrInvalidInput)
-	}
-	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(fileName)))
-	if ext == "" {
-		var ok bool
-		ext, _, ok = sniffAssetImageExt(imgBytes)
-		if !ok {
-			return "", "", false, fmt.Errorf("%w: 不支持的图片格式", ErrInvalidInput)
-		}
-		fileName = "asset" + ext
-	} else if _, ok := validateAssetImageMagic(ext, imgBytes); !ok {
-		return "", "", false, fmt.Errorf("%w: 图片文件头魔数校验未通过", ErrInvalidInput)
-	}
-
-	sum := sha256.Sum256(imgBytes)
-	marker := "huahua-upload-" + hex.EncodeToString(sum[:])
-	if existingMarker != "" && existingMarker == marker {
-		return "", marker, true, nil
-	}
-
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	part, err := mw.CreateFormFile("file", filepath.Base(fileName))
-	if err != nil {
-		return "", "", false, err
-	}
-	if _, err := part.Write(imgBytes); err != nil {
-		return "", "", false, err
-	}
-	if err := mw.Close(); err != nil {
-		return "", "", false, err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseOrigin+"/api/support/file/upload", &body)
-	if err != nil {
-		return "", "", false, err
-	}
-	c.applyHeaders(req, sessionCookie, true)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-
-	resp, err := c.HTTPClient.Do(req)
-	if err != nil {
-		return "", "", false, err
-	}
-	defer resp.Body.Close()
-
-	rawResp, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
-	upData, err := parseAPIResponse(resp, rawResp)
-	if err != nil {
-		return "", "", false, err
-	}
-	uploadedURL := ""
-	if m, ok := upData.(map[string]any); ok {
-		uploadedURL = firstNonEmpty(anyToString(m["fileUrl"]), anyToString(m["url"]))
-	}
-	if uploadedURL == "" || (!strings.HasPrefix(uploadedURL, "https://") && !strings.HasPrefix(uploadedURL, "http://")) {
-		return "", "", false, fmt.Errorf("%w: 831 未返回有效图片地址", ErrUpstreamError)
-	}
-
-	entry := map[string]any{
-		"id":         marker,
-		"url":        uploadedURL,
-		"thumbnail":  uploadedURL,
-		"status":     2,
-		"type":       "image",
-		"createTime": time.Now().Format("2006-01-02 15:04:05"),
-	}
-	imgsJSON, _ := json.Marshal([]any{entry})
-	_, err = c.doAPIPOSTJSON(ctx, "/api/chapterMaterial/saveOrUpdate", map[string]any{
-		"id":          cardID,
-		"imgs":        string(imgsJSON),
-		"selectedImg": uploadedURL,
+	res, err := c.UploadAssetImagePreserveExisting(ctx, RemoteAssetUploadOpts{
+		CardID:            cardID,
+		FileName:          fileName,
+		ImgBytes:          imgBytes,
+		ExistingMarker:    existingMarker,
+		AllowNoDetailMock: false,
 	}, sessionCookie)
 	if err != nil {
 		return "", "", false, err
 	}
-	return uploadedURL, marker, false, nil
+	return res.ImageURL, res.MarkerID, res.State == "already" || res.State == "skipped", nil
 }
 
 // TriggerBatchAnalysis posts up to 5 chapter IDs to /api/ai/chapter/batchExtractMaterial (matching analysis-core.js).
@@ -891,17 +1163,122 @@ func RetryWithBackoff(ctx context.Context, maxAttempts int, baseDelay time.Durat
 	return lastErr
 }
 
+func (c *LiveClient) candidateOrigins() []string {
+	out := make([]string, 0, 1+len(c.FallbackOrigins))
+	seen := make(map[string]bool)
+	add := func(raw string) {
+		trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+		if trimmed == "" || seen[trimmed] {
+			return
+		}
+		seen[trimmed] = true
+		out = append(out, trimmed)
+	}
+	add(c.BaseOrigin)
+	for _, fb := range c.FallbackOrigins {
+		add(fb)
+	}
+	if len(out) == 0 {
+		add(Primary831Origin)
+		add(Fallback831Origin)
+	}
+	return out
+}
+
+// doRequestWithFailover executes an HTTP request against BaseOrigin (default https://w2.831xz.com),
+// seamlessly failing over to PhysicalLANDirectHTTPClient (bypassing Clash Meta TUN & proxy),
+// DirectHTTPClient (Proxy: nil), and FallbackOrigins (e.g. w2.831xz.com <-> www.831xz.com) on network/TLS errors.
+func (c *LiveClient) doRequestWithFailover(
+	ctx context.Context,
+	method, path string,
+	body []byte,
+	contentType string,
+	sessionCookie string,
+	isAPI bool,
+) (*http.Response, error) {
+	origins := c.candidateOrigins()
+	var lastErr error
+
+	for _, origin := range origins {
+		fullURL := origin + path
+		makeReq := func() (*http.Request, error) {
+			var reader io.Reader
+			if body != nil {
+				reader = bytes.NewReader(body)
+			}
+			req, rErr := http.NewRequestWithContext(ctx, method, fullURL, reader)
+			if rErr != nil {
+				return nil, rErr
+			}
+			c.applyHeaders(req, sessionCookie, isAPI)
+			if contentType != "" {
+				req.Header.Set("Content-Type", contentType)
+			}
+			return req, nil
+		}
+
+		req, rErr := makeReq()
+		if rErr != nil {
+			return nil, rErr
+		}
+		resp, doErr := c.HTTPClient.Do(req)
+		if doErr == nil {
+			return resp, nil
+		}
+		if ctx.Err() != nil {
+			return nil, doErr
+		}
+		lastErr = doErr
+
+		if isNetworkOrTLSError(doErr) {
+			// Priority 2: Physical LAN direct dialer (bypasses system proxy AND L3 Clash Meta TUN!)
+			if c.PhysicalLANDirectHTTPClient != nil {
+				if lanReq, lErr := makeReq(); lErr == nil {
+					lanResp, lanDoErr := c.PhysicalLANDirectHTTPClient.Do(lanReq)
+					if lanDoErr == nil {
+						return lanResp, nil
+					}
+					if ctx.Err() != nil {
+						return nil, lanDoErr
+					}
+					if !isTLSError(lastErr) && isTLSError(lanDoErr) {
+						lastErr = lanDoErr
+					}
+				}
+			}
+
+			// Priority 3: Standard direct (Proxy: nil) transport on the same origin.
+			if c.DirectHTTPClient != nil {
+				if directReq, dErr := makeReq(); dErr == nil {
+					directResp, directDoErr := c.DirectHTTPClient.Do(directReq)
+					if directDoErr == nil {
+						return directResp, nil
+					}
+					if ctx.Err() != nil {
+						return nil, directDoErr
+					}
+					// Preserve TLS/reset diagnostic if either attempt hit TLS reset
+					if !isTLSError(lastErr) && isTLSError(directDoErr) {
+						lastErr = directDoErr
+					}
+				}
+			}
+		}
+
+		if !isNetworkOrTLSError(doErr) {
+			return nil, doErr
+		}
+	}
+
+	return nil, FormatFriendly831NetworkError(c.BaseOrigin, c.FallbackOrigins, lastErr)
+}
+
 func (c *LiveClient) doAPIGET(ctx context.Context, path, sessionCookie string) (any, error) {
 	var data any
 	err := RetryWithBackoff(ctx, c.maxRetries(), c.baseBackoff(), func(_ int) error {
-		req, rErr := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseOrigin+path, nil)
-		if rErr != nil {
-			return rErr
-		}
-		c.applyHeaders(req, sessionCookie, true)
-		resp, doErr := c.HTTPClient.Do(req)
+		resp, doErr := c.doRequestWithFailover(ctx, http.MethodGet, path, nil, "", sessionCookie, true)
 		if doErr != nil {
-			return fmt.Errorf("%w: %v", ErrTransientRetry, doErr)
+			return doErr
 		}
 		defer resp.Body.Close()
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
@@ -923,13 +1300,7 @@ func (c *LiveClient) doAPIPOSTJSON(ctx context.Context, path string, payload any
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseOrigin+path, bytes.NewReader(rawBody))
-	if err != nil {
-		return nil, err
-	}
-	c.applyHeaders(req, sessionCookie, true)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTPClient.Do(req)
+	resp, err := c.doRequestWithFailover(ctx, http.MethodPost, path, rawBody, "application/json", sessionCookie, true)
 	if err != nil {
 		return nil, err
 	}
@@ -969,11 +1340,39 @@ func (c *LiveClient) baseBackoff() time.Duration {
 	return c.BaseBackoff
 }
 
+const encodedSessionAuthPrefix = "__hh831auth__|"
+
+// EncodeSessionAuth packs both Bearer token and Cookie header losslessly for LiveClient requests.
+func EncodeSessionAuth(token, cookie string) string {
+	t := strings.TrimSpace(token)
+	c := strings.TrimSpace(cookie)
+	if t == "" {
+		return c
+	}
+	if c == "" {
+		return "Bearer " + t
+	}
+	raw, _ := json.Marshal(struct {
+		T string `json:"t"`
+		C string `json:"c"`
+	}{T: t, C: c})
+	return encodedSessionAuthPrefix + string(raw)
+}
+
 // parseSessionCredential extracts Cookie header and optional Bearer token from user-supplied session string.
 func parseSessionCredential(raw string) (cookieHeader, bearerToken string) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return "", ""
+	}
+	if strings.HasPrefix(s, encodedSessionAuthPrefix) {
+		var box struct {
+			T string `json:"t"`
+			C string `json:"c"`
+		}
+		if json.Unmarshal([]byte(s[len(encodedSessionAuthPrefix):]), &box) == nil {
+			return strings.TrimSpace(box.C), strings.TrimSpace(box.T)
+		}
 	}
 	if strings.HasPrefix(strings.ToLower(s), "bearer ") {
 		return "", strings.TrimSpace(s[7:])
@@ -1149,7 +1548,84 @@ func isTLSError(err error) bool {
 		strings.Contains(msg, "x509:") ||
 		strings.Contains(msg, "handshake") ||
 		strings.Contains(msg, "remote error:") ||
-		strings.Contains(msg, "eof")
+		strings.Contains(msg, "eof") ||
+		strings.Contains(msg, "connection reset") ||
+		strings.Contains(msg, "forcibly closed") ||
+		strings.Contains(msg, "wsarecv") ||
+		strings.Contains(msg, "broken pipe")
+}
+
+func isDNSError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no such host") || strings.Contains(msg, "lookup ")
+}
+
+func isNetworkOrTLSError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	if isTLSError(err) || isDNSError(err) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "dial tcp") ||
+		strings.Contains(msg, "connectex") ||
+		strings.Contains(msg, "connection refused") ||
+		strings.Contains(msg, "proxyconnect") ||
+		strings.Contains(msg, "timeout") ||
+		strings.Contains(msg, "closed by the remote host")
+}
+
+// FormatFriendly831NetworkError turns cryptic Go net/tls errors into actionable Chinese guidance.
+func FormatFriendly831NetworkError(primaryOrigin string, fallbacks []string, err error) error {
+	if err == nil {
+		return &Network831Error{
+			Code:    ErrorCodeNetworkUnreachable,
+			Message: "无法连接 831 官网，请检查网络连接或切换备用线路 www.831xz.com 后重试",
+		}
+	}
+	var existing *Network831Error
+	if errors.As(err, &existing) {
+		return existing
+	}
+	altHint := "www.831xz.com"
+	if strings.Contains(strings.ToLower(primaryOrigin), "www.831xz.com") {
+		altHint = "w2.831xz.com"
+	}
+	switch {
+	case isTLSError(err):
+		return &Network831Error{
+			Code:    ErrorCodeTLSHandshakeFailed,
+			Message: fmt.Sprintf("无法连接 831 官网（TLS 握手被重置）：检测到网络代理/TUN 拦截了 831xz.com，请在代理软件中将 831xz.com 设为直连，或切换备用线路 %s 后重试", altHint),
+			Cause:   err,
+		}
+	case isDNSError(err):
+		return &Network831Error{
+			Code:    ErrorCodeDNSFailed,
+			Message: fmt.Sprintf("无法解析 831 官网域名：请检查网络连接或代理 DNS 规则，将 831xz.com 设为直连或切换备用线路 %s 后重试", altHint),
+			Cause:   err,
+		}
+	default:
+		return &Network831Error{
+			Code:    ErrorCodeNetworkUnreachable,
+			Message: fmt.Sprintf("无法连接 831 官网（网络超时或连接中断）：请检查联网状态，若开启了代理/Clash TUN 请将 831xz.com 设为直连，或切换备用线路 %s 后重试", altHint),
+			Cause:   err,
+		}
+	}
 }
 
 // containsFakeIP checks whether any resolved IP falls inside RFC 2544 (198.18.0.0/15),
@@ -1232,12 +1708,14 @@ func extractChaptersFromData(data any) []RemoteChapter {
 			continue
 		}
 		out = append(out, RemoteChapter{
-			ID:             id,
-			CreationID:     anyToString(r["creationId"]),
-			Name:           anyToString(r["name"]),
-			Content:        anyToString(r["content"]),
-			WordCount:      anyToInt(r["wordCount"]),
-			AnalysisStatus: anyToInt(r["analysisStatus"]),
+			ID:                 id,
+			CreationID:         anyToString(r["creationId"]),
+			Name:               anyToString(r["name"]),
+			Content:            anyToString(r["content"]),
+			WordCount:          anyToInt(r["wordCount"]),
+			AnalysisStatus:     anyToInt(r["analysisStatus"]),
+			ShotAnalysisStatus: anyToInt(r["shotAnalysisStatus"]),
+			AIRunStatus:        anyToInt(r["aiRunStatus"]),
 		})
 	}
 	return out

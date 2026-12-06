@@ -489,7 +489,7 @@
 .nativeBrowserStage {
   position: relative;
   flex: 1;
-  min-height: 400px;
+  min-height: 540px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -551,4 +551,397 @@
   border: 1px solid var(--border);
   color: var(--text-2);
   font-size: var(--fs-12);
+}
+
+/* ---------------------------------------------------------------- 831 统一远端连通顶栏 */
+.remoteBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--surface-2) 85%, var(--accent-soft));
+  border: 1px solid var(--border);
+  margin-bottom: var(--sp-4);
+}
+
+.remoteBarLeft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.remoteBarActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.assetImgCount {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- 3 步傻瓜式剧集下载向导 */
+.wizardHero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 16px 20px;
+  border-radius: var(--r-lg, 14px);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent-soft) 72%, var(--surface)),
+    color-mix(in srgb, var(--surface-2) 92%, var(--surface))
+  );
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border));
+}
+
+.wizardHeroTitle {
+  margin: 0 0 4px;
+  font-size: var(--fs-18, 18px);
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wizardHeroDesc {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.wizardFlowPills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wizardFlowPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.wizardFlowPillActive {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.wizardFlowPillDone {
+  border-color: color-mix(in srgb, #22c55e 45%, var(--border));
+  background: color-mix(in srgb, #22c55e 12%, var(--surface));
+  color: var(--text);
+}
+
+.stepCard {
+  border-radius: var(--r-lg, 14px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.stepCardActive {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.stepCardDimmed {
+  opacity: 0.72;
+}
+
+.stepCardHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: 14px 18px;
+  background: color-mix(in srgb, var(--surface-2) 78%, var(--surface));
+  border-bottom: 1px solid var(--border);
+}
+
+.stepCardHeadLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.stepBadgeNum {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 800;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #f4b04a, #e88924);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(232, 137, 36, 0.3);
+}
+
+.stepBadgeNumDone {
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+  box-shadow: 0 2px 8px rgba(22, 163, 74, 0.28);
+}
+
+.stepBadgeNumMuted {
+  background: var(--surface-3);
+  color: var(--text-3);
+  box-shadow: none;
+}
+
+.stepTitleText {
+  margin: 0;
+  font-size: var(--fs-15, 15px);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.stepSubtitleText {
+  margin: 2px 0 0;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+
+.stepCardBody {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.loginGuideBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: 18px 20px;
+  border-radius: var(--r-md);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #f59e0b 14%, var(--surface)),
+    color-mix(in srgb, #fbbf24 8%, var(--surface-2))
+  );
+  border: 1px solid color-mix(in srgb, #f59e0b 40%, var(--border));
+}
+
+.loginGuideText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 240px;
+  flex: 1;
+}
+
+.loginGuideTitle {
+  font-size: var(--fs-15, 15px);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.loginGuideSub {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.workPickerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.workPickerSelect {
+  flex: 1;
+  min-width: 240px;
+  max-width: 480px;
+}
+
+.episodeQuickBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.episodeRangeGroup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+
+.episodeRangeInput {
+  width: 68px;
+}
+
+.episodeCardGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+  gap: 10px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.episodeCheckCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: var(--r-md);
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.episodeCheckCard:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface-2));
+  transform: translateY(-1px);
+}
+
+.episodeCheckCardSelected {
+  border-color: color-mix(in srgb, #f59e0b 75%, var(--accent));
+  background: color-mix(in srgb, #f59e0b 12%, var(--surface));
+}
+
+.episodeCheckCardEmpty {
+  opacity: 0.56;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+
+.episodeCheckBox {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--border-strong, var(--border));
+  background: var(--surface);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #ffffff;
+}
+
+.episodeCheckBoxOn {
+  background: linear-gradient(135deg, #f4b04a, #e88924);
+  border-color: #e88924;
+}
+
+.episodeCheckInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.episodeCheckName {
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.episodeCheckMeta {
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.downloadFolderRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 170px;
+  gap: var(--sp-3);
+  align-items: start;
+}
+
+@container (max-width: 700px) {
+  .downloadFolderRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.downloadCtaBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding-top: 6px;
+}
+
+.downloadLiveBox {
+  padding: 16px 18px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.downloadLiveTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.downloadDoneBox {
+  padding: 18px 20px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, #22c55e 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, #22c55e 40%, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.nextWorkflowGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 10px;
 }

@@ -2,8 +2,367 @@ import { create } from "zustand";
 import { api } from "@/core/api";
 
 /* ============================================================================
- * 831 助手与剧本模块 — 类型定义与共享状态（多窗口间共享当前选中的剧本项目）
+ * 831 助手与剧本模块 — 真实 831 官网（主站 w2.831xz.com / 备用 www.831xz.com）登录态、作品列表与共享状态
  * ========================================================================== */
+
+export const DEFAULT_831_BASE_URL = "https://w2.831xz.com";
+export const DEFAULT_831_HOME_URL = "https://w2.831xz.com/";
+export const FALLBACK_831_BASE_URL = "https://www.831xz.com";
+export const FALLBACK_831_HOME_URL = "https://www.831xz.com/";
+
+export interface Session831Info {
+  connected: boolean;
+  verified: boolean;
+  baseUrl: string;
+  hasToken: boolean;
+  hasCookie: boolean;
+  source?: string;
+  currentCreationId?: string;
+  accountId?: string;
+  accountName?: string;
+  phone?: string;
+  balance?: string;
+  lastError?: string;
+  syncedAt?: string;
+  verifiedAt?: string;
+}
+
+export interface RemoteWork {
+  id: string;
+  name: string;
+  wordCount?: number;
+  chapterCount?: number;
+}
+
+export interface RemoteChapter {
+  id: string;
+  creationId?: string;
+  name: string;
+  content?: string;
+  wordCount?: number;
+  analysisStatus?: number;
+  shotAnalysisStatus?: number;
+  aiRunStatus?: number;
+}
+
+export interface RemoteShotVideo {
+  id: string;
+  status: number;
+  videoUrl?: string;
+  failReason?: string;
+}
+
+export interface RemoteShotDetail {
+  id: string;
+  chapterId: string;
+  title?: string;
+  content?: string;
+  videoPrompt?: string;
+  seqId?: number;
+  refImageCount: number;
+  refImageBusy?: boolean;
+  totalDuration?: number;
+  videoUrls: RemoteShotVideo[];
+}
+
+export interface RemoteChapterView {
+  chapter: RemoteChapter;
+  lines: ScriptDialogueLine[];
+  shots: RemoteShotDetail[];
+}
+
+export interface VideoModelSupplierPrice {
+  supplierId: string;
+  supplierName?: string;
+  defaultFlag: boolean;
+  resolutions: string[];
+}
+
+export interface RemoteVideoModel {
+  id: string;
+  name: string;
+  prices: VideoModelSupplierPrice[];
+}
+
+export interface RemoteTextModel {
+  id: string;
+  name: string;
+}
+
+export interface RemotePromptTemplate {
+  id: string;
+  title: string;
+  description?: string;
+}
+
+export interface RemoteModelField {
+  id: string;
+  sign: string;
+  label?: string;
+  content: string;
+  placeholder?: string;
+  required?: boolean;
+}
+
+export interface RemoteSupplierPrice {
+  id: string;
+  modelId: string;
+  supplierId: string;
+  supplierName: string;
+  priceLabel?: string;
+}
+
+export interface RemoteGenerationOptions {
+  creationId: string;
+  chapters: RemoteChapter[];
+  videoModels: RemoteVideoModel[];
+  templates: StoryboardTemplate[];
+}
+
+export interface RemoteGenShotState {
+  shotId: string;
+  chapterId: string;
+  chapterTitle: string;
+  title: string;
+  state: "ready" | "pending" | "success" | "blocked" | "uncertain" | string;
+  serverState?: string;
+  seconds?: number | null;
+  duration?: number;
+  refImageCount: number;
+  attempts: number;
+  failures: number;
+  reason?: string;
+  lastError?: string;
+  videoUrl?: string;
+}
+
+export interface RemoteGenerationJob {
+  id: string;
+  ownerUserId: string;
+  creationId: string;
+  workTitle?: string;
+  templateId: string;
+  modelId: string;
+  modelName: string;
+  supplierId: string;
+  resolution: string;
+  ratio: string;
+  startChapter: string;
+  endChapter: string;
+  concurrency: number;
+  continuousRetry: boolean;
+  scheduledAt?: string | null;
+  state: "scheduled" | "running" | "checking" | "paused" | "complete" | string;
+  message: string;
+  successCount: number;
+  pendingCount: number;
+  failedCount: number;
+  blockedCount: number;
+  uncertainCount: number;
+  totalCount: number;
+  progressPercent: number;
+  items: RemoteGenShotState[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RemoteEpisodeChapterSummary {
+  id: string;
+  chapterId: string;
+  name: string;
+  episodeNumber?: number;
+  readyCount: number;
+  totalCount: number;
+  totalSizeEstimate: number;
+}
+
+export interface RemoteEpisodeVideoItem {
+  chapterId: string;
+  chapterName: string;
+  shotId: string;
+  shotIndex: number;
+  videoSeq: number;
+  videoUrl: string;
+  fileName: string;
+  destPath?: string;
+  status: "pending" | "downloading" | "done" | "skipped_dup" | "failed" | "cancelled" | string;
+  bytesWritten?: number;
+  sha256?: string;
+  error?: string;
+}
+
+export interface RemoteEpisodeDownloadJob {
+  id: string;
+  ownerUserId: string;
+  creationId: string;
+  workTitle?: string;
+  destDir: string;
+  reportPath?: string;
+  state: "running" | "completed" | "cancelled" | "failed" | string;
+  totalCount: number;
+  doneCount: number;
+  skippedDupCount: number;
+  failedCount: number;
+  progressPercent: number;
+  message: string;
+  items: RemoteEpisodeVideoItem[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SegmentChapterRow {
+  id: string;
+  title: string;
+  wordCount: number;
+  state: string;
+  status: string;
+  analysisStatus: number;
+}
+
+export interface RemoteSegmentOptions {
+  creationId: string;
+  chapters: SegmentChapterRow[];
+  prompts: RemotePromptTemplate[];
+  models: RemoteTextModel[];
+  suppliers: RemoteSupplierPrice[];
+}
+
+export interface RemoteSegmentJob {
+  id: string;
+  creationId: string;
+  state: string;
+  submitted: number;
+  completed: number;
+  failures: string[];
+  message: string;
+  chapters: SegmentChapterRow[];
+  updatedAt?: string;
+}
+
+export interface MaterialChapterRow {
+  id: string;
+  title: string;
+  wordCount: number;
+  state: string;
+  status: string;
+}
+
+export interface RemoteMaterialOptions {
+  creationId: string;
+  chapters: MaterialChapterRow[];
+  prompts: RemotePromptTemplate[];
+  models: RemoteTextModel[];
+  suppliers: RemoteSupplierPrice[];
+}
+
+export interface RemoteMaterialJob {
+  id: string;
+  creationId: string;
+  mode: string;
+  state: string;
+  submitted: number;
+  completed: number;
+  failures: string[];
+  message: string;
+  chapters: MaterialChapterRow[];
+  updatedAt?: string;
+}
+
+export interface ParsedUploadChapter {
+  title: string;
+  content: string;
+  wordCount: number;
+  episode: number;
+  scene: number;
+  part: number;
+  parts: number;
+}
+
+export interface ParsedUploadScript {
+  chapters: ParsedUploadChapter[];
+  stats: {
+    sourceUnits: number;
+    outputChapters: number;
+    splitUnits: number;
+    totalWordCount: number;
+    maximumCount: number;
+    preserveChapters: boolean;
+    oversizedUnits: Array<{ title: string; wordCount: number; parts: number }>;
+    sceneMappings: Array<{ sourceMarker: string; title: string }>;
+  };
+}
+
+export interface UploadRemoteScriptResult {
+  creationId: string;
+  continueMode: boolean;
+  latestExisting?: string;
+  skippedCount: number;
+  uploadedCount: number;
+  verifiedCount: number;
+  fallbackCount: number;
+  outcomes: Array<{
+    title: string;
+    chapterId?: string;
+    wordCount: number;
+    state: string;
+    verified: boolean;
+    message?: string;
+  }>;
+  message: string;
+}
+
+export interface RemoteAssetCard {
+  id: string;
+  groupId: string;
+  groupName: string;
+  creationId: string;
+  category: string;
+  categoryLabel: string;
+  name: string;
+  isStyle: boolean;
+  hasImage: boolean;
+  busy: boolean;
+  selectedImg?: string;
+  imageCount: number;
+  imageUrls?: string[];
+}
+
+export interface RemoteAssetUploadOutcome {
+  cardId: string;
+  cardName: string;
+  fileName: string;
+  state: "success" | "already" | "skipped" | "failed" | string;
+  imageUrl?: string;
+  markerId?: string;
+  totalImageCount?: number;
+  verified?: boolean;
+  reason?: string;
+}
+
+export interface AssetProcessEntry {
+  id: string;
+  name: string;
+  isStyle: boolean;
+  parentId?: string;
+  imageState: "ready" | "pending" | "missing" | string;
+}
+
+export interface AssetProcessGroupSummary {
+  entries: AssetProcessEntry[];
+  parents: number;
+  styles: number;
+  ready: number;
+  pending: number;
+  missing: number;
+  duplicates?: string[];
+}
+
+export interface AssetProcessSummary {
+  projectId: string;
+  characters: AssetProcessGroupSummary;
+  scenes: AssetProcessGroupSummary;
+  formattedText: string;
+}
 
 export interface ScriptDialogueLine {
   lineNo: number;
@@ -221,6 +580,8 @@ export interface EndpointProbeResult {
   httpStatus?: number;
   sessionStatus: string;
   latencyMs: number;
+  viaPhysicalLanDirect?: boolean;
+  connectedIp?: string;
   error?: string;
   detail?: string;
 }
@@ -232,6 +593,10 @@ export interface ConnectivityReport {
   resolvedIps?: string[];
   dnsLatencyMs: number;
   networkReachable: boolean;
+  viaPhysicalLanDirect?: boolean;
+  physicalLanIp?: string;
+  connectedIp?: string;
+  httpStatus?: number;
   latencyMs: number;
   tlsVersion?: string;
   tlsServerName?: string;
@@ -243,20 +608,28 @@ export interface ConnectivityReport {
   endpointsChecked: EndpointProbeResult[];
 }
 
-export const DEFAULT_SAMPLE_SCRIPT = `第1章 破庙拔刀
-林风：门外何人？
+export const DEFAULT_SAMPLE_SCRIPT = `场次：1-01
+林风：门外风雪这么急，阁下还要藏头露尾吗？
 沈青衣：是我，追兵已至断魂崖！
-【镜头1】0-6秒：风雪破庙木门震开，@material[char_lin] 按刀而立。
+【镜头1】0-6秒：风雪破庙木门震开，林风按刀而立。
 【镜头2】0—7.5秒：沈青衣白衣踏雪掠入殿内，剑穗轻颤。
 
-第2章 寒江截击
-玄冥长老：留下残卷！
+场次：1-02
+玄冥长老：留下断魂残卷，留你全尸！
 【镜头1】0-8秒：寒江孤舟之上双剑交击，火花四溅。`;
 
 export const ASSET_CATEGORIES = ["角色管理", "场景管理", "道具管理", "生物管理"] as const;
 export type AssetCategoryLabel = (typeof ASSET_CATEGORIES)[number];
 
 interface ScriptStore {
+  // 真实 831 在线会话与作品
+  remoteSession: Session831Info | null;
+  remoteWorks: RemoteWork[];
+  selectedCreationId: string;
+  remoteLoading: boolean;
+  remoteError: string;
+
+  // 本地共享文库（离线兜底，默认不优先选中假种子 scp_seed_831）
   meta: Meta831 | null;
   metaLoading: boolean;
   metaError: unknown;
@@ -282,6 +655,12 @@ interface ScriptStore {
   // 资产上传分类
   assetCategory: AssetCategoryLabel;
 
+  loadRemoteSession: (opts?: { verify?: boolean }) => Promise<Session831Info | null>;
+  loadRemoteWorks: () => Promise<RemoteWork[]>;
+  syncRemoteSession: (payload: { token: string; cookie?: string; baseUrl?: string }) => Promise<Session831Info>;
+  clearRemoteSession: () => Promise<void>;
+  setSelectedCreationId: (id: string) => void;
+
   loadMeta: (opts?: { force?: boolean }) => Promise<Meta831 | null>;
   setSelectedProjectId: (id: string) => void;
   setSelectedTemplateId: (id: string) => void;
@@ -296,6 +675,12 @@ interface ScriptStore {
 }
 
 export const useScriptStore = create<ScriptStore>((set, get) => ({
+  remoteSession: null,
+  remoteWorks: [],
+  selectedCreationId: "",
+  remoteLoading: false,
+  remoteError: "",
+
   meta: null,
   metaLoading: false,
   metaError: null,
@@ -303,11 +688,11 @@ export const useScriptStore = create<ScriptStore>((set, get) => ({
   selectedProjectId: "",
   selectedTemplateId: "831-general-7.2",
 
-  analysisMpp: 35,
+  analysisMpp: 30,
   analysisResult: null,
 
-  addDraftTitle: "《断魂刀外传·新上传剧本》",
-  addDraftBody: DEFAULT_SAMPLE_SCRIPT,
+  addDraftTitle: "",
+  addDraftBody: "",
   addPreview: null,
 
   viewerChapterId: "",
@@ -317,6 +702,88 @@ export const useScriptStore = create<ScriptStore>((set, get) => ({
 
   assetCategory: "角色管理",
 
+  loadRemoteSession: async (opts = {}) => {
+    set({ remoteLoading: true, remoteError: "" });
+    try {
+      const res = await api.get<{ session: Session831Info }>(
+        `/api/v1/831/session/status${opts.verify ? "?verify=1" : ""}`,
+        { skipAuthPrompt: true }
+      );
+      const sess = res.session || null;
+      set({ remoteSession: sess, remoteLoading: false });
+      if (sess?.connected) {
+        if (sess.currentCreationId && !get().selectedCreationId) {
+          set({ selectedCreationId: sess.currentCreationId });
+        }
+        await get().loadRemoteWorks();
+      } else {
+        set({ remoteWorks: [] });
+      }
+      return sess;
+    } catch (e: any) {
+      set({ remoteLoading: false, remoteError: String(e?.message || "") });
+      return null;
+    }
+  },
+
+  loadRemoteWorks: async () => {
+    try {
+      const res = await api.get<{ works: RemoteWork[] }>("/api/v1/831/remote/works", { skipAuthPrompt: true });
+      const works = res.works || [];
+      let nextCid = get().selectedCreationId;
+      const hintCid = get().remoteSession?.currentCreationId || "";
+      if (!nextCid || !works.some((w) => w.id === nextCid)) {
+        if (hintCid && works.some((w) => w.id === hintCid)) {
+          nextCid = hintCid;
+        } else {
+          nextCid = works[0]?.id || "";
+        }
+      }
+      set({ remoteWorks: works, selectedCreationId: nextCid, remoteError: "" });
+      return works;
+    } catch (e: any) {
+      set({ remoteError: String(e?.message || "") });
+      return [];
+    }
+  },
+
+  syncRemoteSession: async (payload) => {
+    set({ remoteLoading: true, remoteError: "" });
+    try {
+      const res = await api.post<{ session: Session831Info }>("/api/v1/831/session/sync", {
+        baseUrl: payload.baseUrl || DEFAULT_831_BASE_URL,
+        token: payload.token,
+        cookie: payload.cookie || "",
+        source: "manual",
+      });
+      const sess = res.session;
+      set({ remoteSession: sess, remoteLoading: false });
+      if (sess?.connected) {
+        await get().loadRemoteWorks();
+      }
+      return sess;
+    } catch (e: any) {
+      set({ remoteLoading: false, remoteError: String(e?.message || "") });
+      throw e;
+    }
+  },
+
+  clearRemoteSession: async () => {
+    try {
+      await api.post("/api/v1/831/session/clear", {});
+    } catch {
+      // ignore
+    }
+    set({
+      remoteSession: { connected: false, verified: false, baseUrl: DEFAULT_831_BASE_URL, hasToken: false, hasCookie: false },
+      remoteWorks: [],
+      selectedCreationId: "",
+      remoteError: "",
+    });
+  },
+
+  setSelectedCreationId: (id) => set({ selectedCreationId: id }),
+
   loadMeta: async (opts = {}) => {
     const cur = get();
     if (!opts.force && cur.meta && cur.meta.projects?.length) {
@@ -325,13 +792,15 @@ export const useScriptStore = create<ScriptStore>((set, get) => ({
     set({ metaLoading: true, metaError: null });
     try {
       const res = await api.get<Meta831>("/api/v1/831/meta");
-      const projects = res.projects || [];
+      // Filter out fake seed project scp_seed_831 from default selection unless it is the only local project
+      const allProjects = res.projects || [];
+      const userProjects = allProjects.filter((p) => p.id !== "scp_seed_831");
       let nextProj = get().selectedProjectId;
-      if (!nextProj || !projects.some((p) => p.id === nextProj)) {
-        nextProj = projects[0]?.id || "";
+      if (!nextProj || !allProjects.some((p) => p.id === nextProj)) {
+        nextProj = userProjects[0]?.id || "";
       }
       set({
-        meta: res,
+        meta: { ...res, projects: userProjects },
         selectedProjectId: nextProj,
         metaLoading: false,
         metaError: null,
@@ -374,15 +843,19 @@ export function formatMinutesSeconds(sec: number): string {
 export function batchStateBadge(state: string): { label: string; tone: "neutral" | "accent" | "success" | "warning" | "danger" | "info" } {
   switch (state) {
     case "completed":
+    case "complete":
       return { label: "已完成", tone: "success" };
     case "running":
-      return { label: "执行中", tone: "accent" };
+      return { label: "实时执行中", tone: "accent" };
+    case "checking":
+      return { label: "核查状态中", tone: "info" };
     case "scheduled":
       return { label: "定时待启动", tone: "info" };
     case "continuous_waiting":
       return { label: "持续续点中", tone: "warning" };
+    case "paused":
     case "stopped":
-      return { label: "已停止", tone: "neutral" };
+      return { label: "已暂停/停止", tone: "neutral" };
     default:
       return { label: state || "未知", tone: "neutral" };
   }
@@ -391,15 +864,21 @@ export function batchStateBadge(state: string): { label: string; tone: "neutral"
 export function shotStatusBadge(status: string): { label: string; tone: "neutral" | "accent" | "success" | "warning" | "danger" | "info" } {
   switch (status) {
     case "success":
-      return { label: "生成成功", tone: "success" };
+    case "done":
+      return { label: "成功", tone: "success" };
     case "skipped_success":
-      return { label: "已有成片跳过", tone: "success" };
+    case "skipped_dup":
+      return { label: "已跳过/去重", tone: "info" };
+    case "pending":
+    case "downloading":
     case "ready":
-      return { label: "排队中", tone: "info" };
+      return { label: "进行中/排队", tone: "accent" };
+    case "uncertain":
+      return { label: "待核查(5分钟防重)", tone: "warning" };
     case "blocked":
       return { label: "预检拦截", tone: "warning" };
     case "failed":
-      return { label: "失败待续点", tone: "danger" };
+      return { label: "失败", tone: "danger" };
     case "cancelled":
       return { label: "已取消", tone: "neutral" };
     default:

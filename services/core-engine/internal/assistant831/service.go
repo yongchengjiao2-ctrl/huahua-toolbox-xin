@@ -17,7 +17,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"huahua-toolbox/core-engine/internal/membership"
 )
@@ -128,15 +127,25 @@ type batchRunHandle struct {
 }
 
 type Service struct {
-	mu         sync.RWMutex
-	mode       string
-	stateDir   string
-	assetDir   string
-	stateFile  string
-	membership *membership.Engine
-	httpClient *http.Client
-	inFlight   map[string]*batchRunHandle
-	data       persistent831State
+	mu                  sync.RWMutex
+	mode                string
+	stateDir            string
+	assetDir            string
+	stateFile           string
+	membership          *membership.Engine
+	httpClient          *http.Client
+	inFlight            map[string]*batchRunHandle
+	data                persistent831State
+	vault               *SessionVault
+	actorResolver       func(*http.Request) string
+	remoteMu            sync.RWMutex
+	remoteGenJobs       map[string]*RemoteGenerationJob
+	downloadJobs        map[string]*RemoteEpisodeDownloadJob
+	segmentJobs         map[string]*RemoteSegmentJob
+	materialJobs        map[string]*RemoteMaterialJob
+	testPollInterval    time.Duration
+	testReconcileWindow time.Duration
+	testBackoffBase     time.Duration
 }
 
 func NewService(cfg Config) (*Service, error) {
@@ -150,13 +159,18 @@ func NewService(cfg Config) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{
-		mode:       mode,
-		stateDir:   stateDir,
-		assetDir:   assetDir,
-		stateFile:  filepath.Join(stateDir, "assistant831_state.json"),
-		membership: cfg.Membership,
-		httpClient: cfg.HTTPClient,
-		inFlight:   make(map[string]*batchRunHandle),
+		mode:          mode,
+		stateDir:      stateDir,
+		assetDir:      assetDir,
+		stateFile:     filepath.Join(stateDir, "assistant831_state.json"),
+		membership:    cfg.Membership,
+		httpClient:    cfg.HTTPClient,
+		inFlight:      make(map[string]*batchRunHandle),
+		vault:         NewSessionVault(),
+		remoteGenJobs: make(map[string]*RemoteGenerationJob),
+		downloadJobs:  make(map[string]*RemoteEpisodeDownloadJob),
+		segmentJobs:   make(map[string]*RemoteSegmentJob),
+		materialJobs:  make(map[string]*RemoteMaterialJob),
 		data: persistent831State{
 			Projects: make(map[string]*ScriptProject),
 			Batches:  make(map[string]*GenerationBatch),
@@ -555,6 +569,14 @@ func (s *Service) ExportScriptArchive(userID, projectID, startChapter, endChapte
 	}
 
 	switch fmtLower {
+	case "docx":
+		docxChaps := make([]DocxChapter, 0, len(chaps))
+		for _, ch := range chaps {
+			docxChaps = append(docxChaps, DocxChapter{Title: ch.Name, Content: ch.RawText})
+		}
+		raw, err := BuildScriptDocx(proj.Title, docxChaps)
+		return raw, safeTitle + "_831归档.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", err
+
 	case "json":
 		exportObj := map[string]any{
 			"title":        proj.Title,
@@ -703,7 +725,6 @@ func (s *Service) CreateGenerationBatch(userID string, req CreateGenerationBatch
 	}
 
 	gateway := NormalizeGatewayURL(req.GatewayURL)
-	mediaOrigin := NormalizeGatewayOrigin(gateway)
 
 	// 2. Pre-inspect all shots in chapter range (skip already succeeded, block >9 refs, skip unknown duration)
 	var items []*GenerationShotItem
@@ -723,7 +744,6 @@ func (s *Service) CreateGenerationBatch(userID string, req CreateGenerationBatch
 				item.Seconds = pd.Seconds
 				item.Status = "skipped_success"
 				item.Reason = "已有生成成功成片，自动跳过不重复点击"
-				item.VideoURL = mediaOrigin + "/media/831_done_" + sh.ID + ".mp4"
 				items = append(items, item)
 				continue
 			}
@@ -830,98 +850,44 @@ func (s *Service) CreateGenerationBatch(userID string, req CreateGenerationBatch
 	return outCopy, nil
 }
 
-// executeBatchCopyWithBilling mutates ONLY an isolated working *GenerationBatch copy owned exclusively
-// by the caller goroutine, completely eliminating data races and concurrent double-charging!
-func (s *Service) executeBatchCopyWithBilling(userID string, working *GenerationBatch, simulateTransient bool, handle *batchRunHandle) error {
+// executeBatchCopyWithBilling runs strictly WITHOUT fabricating fake MP4 URLs and WITHOUT deducting fake Huahua credits.
+// Real 831 video generation is executed via StartRemoteGenerationJob (/api/v1/831/remote/generation/start) against w2.831xz.com.
+func (s *Service) executeBatchCopyWithBilling(userID string, working *GenerationBatch, _ bool, handle *batchRunHandle) error {
 	var actionable []*GenerationShotItem
 	for _, it := range working.Items {
 		if it.Status == "ready" || it.Status == "failed" {
 			actionable = append(actionable, it)
 		}
 	}
+	working.ReservedMicros = 0
+	working.SettledMicros = 0
+	working.RefundedMicros = 0
+
 	if len(actionable) == 0 {
 		recomputeBatchCounts(working)
-		if working.ContinuousRetry && working.FailedCount > 0 {
-			working.State = "continuous_waiting"
-		} else {
-			working.State = "completed"
-		}
+		working.State = "completed"
 		working.UpdatedAt = time.Now()
 		return nil
 	}
 
-	var res *membership.BillingReservation
-	if s.membership != nil {
-		baseMicros := int64(len(actionable)) * 25 * membership.MicrocreditScale
-		idemKey := fmt.Sprintf("831_batch_%s_r%d_%s", working.ID, time.Now().UnixNano(), randHex(4))
-		var err error
-		res, err = s.membership.ReserveCreditsForChannel(defaultNonEmpty(userID, "local-admin"), "831_video_gen", idemKey, baseMicros, working.BYOK)
-		if err != nil {
-			return err
-		}
-		working.ReservationID = res.ID
-		working.ReservedMicros += res.ReservedMicros
-	}
-
-	settled := false
-	defer func() {
-		if !settled && res != nil && s.membership != nil {
-			if ref, _, rErr := s.membership.RefundReservation(res.ID, "831 批次执行中断自动退分"); rErr == nil && ref != nil {
-				working.RefundedMicros += ref.RefundedMicros
-			}
-		}
-	}()
-
 	working.RetryRound++
-	mediaOrigin := NormalizeGatewayOrigin(working.GatewayURL)
-	succeededThisRun := 0
-	for idx, it := range actionable {
+	for _, it := range actionable {
 		if handle != nil && handle.stopped.Load() {
 			break
 		}
-		it.Clicked = true
-		it.Attempts++
-		if simulateTransient && idx == len(actionable)-1 && it.Attempts == 1 {
-			it.Status = "failed"
-			it.FailCategory = "transient_limit"
-			it.Reason = "HTTP 429 AccountFlowLimitExceeded（流控限频，可通过持续续点自动重提）"
-			continue
-		}
-		it.Status = "success"
-		it.FailCategory = ""
-		it.Reason = "831 生成完成并校验音视频流通过"
-		it.VideoURL = fmt.Sprintf("%s/media/%s_%s.mp4", mediaOrigin, working.ID, it.ShotID)
-		succeededThisRun++
-	}
-
-	if res != nil && s.membership != nil {
-		if succeededThisRun == 0 {
-			ref, _, rErr := s.membership.RefundReservation(res.ID, "批次无成功镜头或已停止，全额原路退回积分")
-			if rErr == nil && ref != nil {
-				working.RefundedMicros += ref.RefundedMicros
-			}
-			settled = true
-		} else {
-			actualMicros := (res.ReservedMicros * int64(succeededThisRun)) / int64(len(actionable))
-			stl, _, sErr := s.membership.SettleReservation(res.ID, actualMicros)
-			if sErr == nil && stl != nil {
-				working.SettledMicros += stl.SettledMicros
-				working.RefundedMicros += stl.RefundedMicros
-			}
-			settled = true
-		}
-	} else {
-		settled = true
+		it.Clicked = false
+		it.VideoURL = ""
+		it.Status = "blocked"
+		it.FailCategory = "session_required"
+		it.Reason = "已禁用离线伪造生视频与假扣积分；请登录 w2.831xz.com 使用「真实定时生视频」向 831 提交任务（花花零扣分）"
 	}
 
 	recomputeBatchCounts(working)
-	switch {
-	case handle != nil && handle.stopped.Load():
+	if handle != nil && handle.stopped.Load() {
 		working.ContinuousRetry = false
 		working.State = "stopped"
-	case working.FailedCount > 0 && working.ContinuousRetry:
-		working.State = "continuous_waiting"
-	default:
+	} else {
+		working.ContinuousRetry = false
 		working.State = "completed"
 	}
 	working.UpdatedAt = time.Now()
@@ -1137,10 +1103,9 @@ func recomputeBatchCounts(b *GenerationBatch) {
 	}
 }
 
-// count831Words computes chapter character count compatible with 831 script-upload.js rules.
+// count831Words computes exact 831 editor word count: floor((utf8Bytes - compactRunes) / 2).
 func count831Words(raw string) int {
-	compact := strings.NewReplacer(" ", "", "\n", "", "\r", "", "\t", "", "**", "").Replace(strings.TrimSpace(raw))
-	return utf8.RuneCountInString(compact)
+	return Count831PageWords(raw)
 }
 
 // ManuscriptValidationReport summarizes 831 upload readiness checks before pushing chapters to w2.831xz.com.

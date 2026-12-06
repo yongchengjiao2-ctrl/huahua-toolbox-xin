@@ -95,14 +95,7 @@ func TestGatewayNormalizationBatchPrecheckBillingAndScriptArchive(t *testing.T) 
 		t.Fatalf("NewService: %v", err)
 	}
 
-	// 2. Run batch on 40-1 ~ 40-3 with SimulateTransient=true:
-	// Seeded 40-1..40-3 has:
-	// - 40-1 shot1: already success -> skipped_success (0 charge)
-	// - 40-1 shot2: ready (7.5s) -> succeeds
-	// - 40-2 shot1: 10 ref images (>9) -> blocked_over_9_refs (0 charge)
-	// - 40-2 shot2: missing seconds -> blocked_unknown_duration (0 charge)
-	// - 40-2 shot3: ready (6s) -> succeeds
-	// - 40-3 shot1: ready (8s) -> transient 429 fail on first run -> refunded automatically!
+	// 2. Offline precheck on 40-1 ~ 40-3 MUST NOT fabricate fake MP4 URLs or deduct fake Huahua points!
 	batch, err := svc.CreateGenerationBatch("local-admin", CreateGenerationBatchRequest{
 		ProjectID:         "scp_seed_831",
 		GatewayURL:        "http://www.831xz.com",
@@ -119,23 +112,27 @@ func TestGatewayNormalizationBatchPrecheckBillingAndScriptArchive(t *testing.T) 
 	if batch.GatewayURL != "https://w2.831xz.com" {
 		t.Fatalf("expected normalized gateway https://w2.831xz.com, got %s", batch.GatewayURL)
 	}
-	if batch.BlockedCount != 2 || batch.FailedCount != 1 || batch.SuccessCount != 3 {
-		t.Fatalf("unexpected counts: success=%d failed=%d blocked=%d", batch.SuccessCount, batch.FailedCount, batch.BlockedCount)
+	// 1 skipped_success, 5 blocked (2 precheck + 3 requiring real 831 session); ZERO fake success & ZERO fake credits!
+	if batch.SuccessCount != 1 || batch.BlockedCount != 5 || batch.FailedCount != 0 {
+		t.Fatalf("unexpected honest offline precheck counts: success=%d failed=%d blocked=%d", batch.SuccessCount, batch.FailedCount, batch.BlockedCount)
 	}
-	// 3 actionable shots (75 pts reserved), 2 succeeded (50 pts settled), 1 failed (25 pts refunded!)
-	expectedCharged := int64(50) * membership.MicrocreditScale
+	for _, it := range batch.Items {
+		if strings.Contains(it.VideoURL, "/media/") {
+			t.Fatalf("must NEVER fabricate fake MP4 URL, got %q", it.VideoURL)
+		}
+	}
 	uMid, _, _, _ := mem.GetState("local-admin")
-	if availBefore-uMid.TotalAvailableMicros() != expectedCharged {
-		t.Fatalf("expected 50 pts net deducted, got %d micros", availBefore-uMid.TotalAvailableMicros())
+	if availBefore-uMid.TotalAvailableMicros() != 0 {
+		t.Fatalf("must NEVER deduct fake Huahua credits for offline batch, got %d micros deducted", availBefore-uMid.TotalAvailableMicros())
 	}
 
-	// 3. Trigger continuous retry -> recovers the 1 failed shot & settles its 25 pts!
+	// 3. ControlBatch & HTML report still work cleanly without fake billing
 	batch2, err := svc.ControlBatch("local-admin", batch.ID, "enable_continuous")
 	if err != nil {
 		t.Fatalf("ControlBatch(enable_continuous): %v", err)
 	}
-	if batch2.FailedCount != 0 || batch2.SuccessCount != 4 || batch2.State != "completed" {
-		t.Fatalf("expected retry to recover failed shot, got %+v", batch2)
+	if batch2.State != "completed" || batch2.SettledMicros != 0 {
+		t.Fatalf("expected clean zero-charge completion, got %+v", batch2)
 	}
 	htmlBytes, _, err := svc.ExportBatchHTMLReport("local-admin", batch.ID)
 	if err != nil || !strings.Contains(string(htmlBytes), "超过模型 9 张上限") {
@@ -279,10 +276,8 @@ func TestBugFix2_Concurrent16GoroutinesControlBatchSingleBillingAndZeroRace(t *t
 
 	uEnd, _, _, _ := mem.GetState(userID)
 	netDeducted := availStart - uEnd.TotalAvailableMicros()
-	expected25Pts := int64(25) * membership.MicrocreditScale
-	if netDeducted != expected25Pts {
-		t.Fatalf("DOUBLE-CHARGE FAILURE: expected strictly 25 points (%d micros) deducted for 1-shot batch, got %d micros!",
-			expected25Pts, netDeducted)
+	if netDeducted != 0 {
+		t.Fatalf("FAKE-BILLING FAILURE: offline batch must deduct 0 Huahua credits, got %d micros!", netDeducted)
 	}
 	if uEnd.ReservedMicros != 0 {
 		t.Fatalf("expected 0 leftover reserved micros, got %d", uEnd.ReservedMicros)
@@ -293,7 +288,7 @@ func TestBugFix2_Concurrent16GoroutinesControlBatchSingleBillingAndZeroRace(t *t
 		t.Fatalf("expected 1 batch, got %d", len(batches))
 	}
 	finalBatch := batches[0]
-	if finalBatch.SuccessCount != 1 || finalBatch.SettledMicros != expected25Pts || len(finalBatch.Items) != 1 || finalBatch.Items[0].Attempts != 1 {
+	if finalBatch.SettledMicros != 0 || len(finalBatch.Items) != 1 || finalBatch.Items[0].VideoURL != "" {
 		t.Fatalf("unexpected final batch state after 16x concurrent run_now: %+v item=%+v", finalBatch, finalBatch.Items[0])
 	}
 }
@@ -350,7 +345,7 @@ func TestBugFix3_MultiLineShotTimelinesNeverMisclassifiedAsBareSubChapters(t *te
 		t.Fatalf("expected EmptyChapters=[\"第2章 空章待补分镜\"], got %+v", sum.EmptyChapters)
 	}
 
-	// Verify creating generation batch finds actionable == 2 and generates both!
+	// Verify creating offline generation batch prechecks 2 shots honestly without fake URLs or fake billing
 	batch, err := svc.CreateGenerationBatch("local-admin", CreateGenerationBatchRequest{
 		ProjectID:  proj.ID,
 		TemplateID: SupportedTemplateID,
@@ -358,8 +353,8 @@ func TestBugFix3_MultiLineShotTimelinesNeverMisclassifiedAsBareSubChapters(t *te
 	if err != nil {
 		t.Fatalf("CreateGenerationBatch: %v", err)
 	}
-	if len(batch.Items) != 2 || batch.SuccessCount != 2 || batch.BlockedCount != 0 || batch.FailedCount != 0 {
-		t.Fatalf("expected 2 succeeded shots in batch, got %+v", batch)
+	if len(batch.Items) != 2 || batch.SettledMicros != 0 || batch.Items[0].VideoURL != "" {
+		t.Fatalf("expected honest zero-charge precheck for 2 shots, got %+v", batch)
 	}
 
 	// Also verify legitimate bare sub-chapters ("34-1 寒江", "【34-2】断崖") DO split while "3-6.5秒：收招" / "0-5秒：拔刀" do NOT!

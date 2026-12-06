@@ -4,7 +4,7 @@
   function target(value) {
     try {
       const u = new URL(value), m = u.pathname.match(/^\/video-generation\/(\d+)\/(scene-manage|character-manage|props-manage|creature-manage)\/?$/);
-      return u.protocol === 'https:' && /^(www\.|w1\.)?831xz\.com$/i.test(u.hostname) && m ? { url: u.origin + u.pathname.replace(/\/$/, ''), projectId: m[1], type: types[m[2]] } : null;
+      return u.protocol === 'https:' && /(^|\.)831xz\.com$/i.test(u.hostname) && m ? { url: u.origin + u.pathname.replace(/\/$/, ''), projectId: m[1], type: types[m[2]] } : null;
     } catch (_) { return null; }
   }
   function normalize(name) {

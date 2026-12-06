@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { BookOpen, Copy, Film, RefreshCw, Search, X } from "lucide-react";
+import { BookOpen, Copy, ExternalLink, Film, RefreshCw, X } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg, qs } from "@/core/api";
+import { isInDesktopShell, postDesktopShellMessage } from "@/core/desktop";
 import { copyText } from "@/core/format";
 import { useIsActiveWindow } from "@/core/window";
 import {
   Badge,
   Button,
   EmptyState,
-  ErrorState,
   IconButton,
   LoadingBlock,
   Page,
@@ -16,12 +16,16 @@ import {
   Panel,
   SearchInput,
   Segmented,
-  Select,
   Tag,
   Toolbar,
   toast,
 } from "@/ui";
-import { useScriptStore, type ScriptProject, type ScriptSearchHit } from "./scriptStore";
+import { Remote831Bar } from "./Remote831Bar";
+import {
+  useScriptStore,
+  type RemoteChapter,
+  type RemoteChapterView,
+} from "./scriptStore";
 import s from "./script.module.css";
 
 const ROLE_VARS = [
@@ -53,116 +57,132 @@ function renderHighlighted(text: string, query: string): ReactNode {
 }
 
 export default function ScriptViewer({ tool }: ToolPageProps) {
+  const inShell = isInDesktopShell();
   const isActive = useIsActiveWindow();
 
-  const meta = useScriptStore((st) => st.meta);
-  const metaLoading = useScriptStore((st) => st.metaLoading);
-  const metaError = useScriptStore((st) => st.metaError);
-  const loadMeta = useScriptStore((st) => st.loadMeta);
-  const selectedProjectId = useScriptStore((st) => st.selectedProjectId);
-  const setSelectedProjectId = useScriptStore((st) => st.setSelectedProjectId);
-  const viewerChapterId = useScriptStore((st) => st.viewerChapterId);
-  const setViewerChapterId = useScriptStore((st) => st.setViewerChapterId);
+  const session = useScriptStore((st) => st.remoteSession);
+  const creationId = useScriptStore((st) => st.selectedCreationId);
   const viewerFontSize = useScriptStore((st) => st.viewerFontSize);
   const setViewerFontSize = useScriptStore((st) => st.setViewerFontSize);
-  const searchQuery = useScriptStore((st) => st.viewerSearchQuery);
-  const searchHits = useScriptStore((st) => st.viewerSearchHits);
-  const setViewerSearch = useScriptStore((st) => st.setViewerSearch);
 
-  const [project, setProject] = useState<ScriptProject | null>(null);
-  const [projLoading, setProjLoading] = useState(false);
-  const [projError, setProjError] = useState<unknown>(null);
-  const [searching, setSearching] = useState(false);
+  const [remoteChapters, setRemoteChapters] = useState<RemoteChapter[]>([]);
+  const [chaptersLoading, setChaptersLoading] = useState(false);
+  const [activeChapterId, setActiveChapterId] = useState("");
+  const [chapterView, setChapterView] = useState<RemoteChapterView | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
-  useEffect(() => {
-    loadMeta();
-  }, [loadMeta]);
-
-  const effectiveProjectId = selectedProjectId || meta?.projects?.[0]?.id || "";
-
-  const loadProject = useCallback(async (pid: string) => {
-    if (!pid) {
-      setProject(null);
+  const loadRemoteChapters = useCallback(async (cid: string) => {
+    if (!cid) {
+      setRemoteChapters([]);
+      setActiveChapterId("");
+      setChapterView(null);
       return;
     }
-    setProjLoading(true);
-    setProjError(null);
+    setChaptersLoading(true);
     try {
-      const res = await api.get<{ project: ScriptProject }>(`/api/v1/831/projects${qs({ id: pid })}`);
-      const p = res.project || null;
-      setProject(p);
-      const chaps = p?.chapters || [];
-      const curCid = useScriptStore.getState().viewerChapterId;
-      if (!curCid || !chaps.some((c) => c.id === curCid)) {
-        setViewerChapterId(chaps[0]?.id || "");
-      }
+      const res = await api.get<{ chapters: RemoteChapter[] }>(
+        `/api/v1/831/remote/chapters${qs({ creationId: cid })}`
+      );
+      const list = res.chapters || [];
+      setRemoteChapters(list);
+      setActiveChapterId((prev) => (prev && list.some((c) => c.id === prev) ? prev : list[0]?.id || ""));
     } catch (e) {
-      setProjError(e);
+      toast.error(errMsg(e));
+      setRemoteChapters([]);
     } finally {
-      setProjLoading(false);
+      setChaptersLoading(false);
     }
-  }, [setViewerChapterId]);
+  }, []);
+
+  const loadChapterDetail = useCallback(async (chapId: string) => {
+    if (!chapId) {
+      setChapterView(null);
+      return;
+    }
+    setDetailLoading(true);
+    try {
+      const res = await api.get<{ view: RemoteChapterView }>(
+        `/api/v1/831/remote/chapter-detail${qs({ chapterId: chapId })}`
+      );
+      setChapterView(res.view || null);
+    } catch (e) {
+      toast.error(errMsg(e));
+      setChapterView(null);
+    } finally {
+      setDetailLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    loadProject(effectiveProjectId);
-  }, [effectiveProjectId, loadProject]);
+    if (creationId && session?.connected) {
+      void loadRemoteChapters(creationId);
+    }
+  }, [creationId, session?.connected, loadRemoteChapters]);
 
-  const chapters = project?.chapters || [];
-  const activeChap = useMemo(
-    () => chapters.find((c) => c.id === viewerChapterId) || chapters[0] || null,
-    [chapters, viewerChapterId]
-  );
-
-  // 仅在当前工具窗口激活时支持方向键切章
   useEffect(() => {
-    if (!isActive || chapters.length <= 1) return;
+    if (activeChapterId && session?.connected) {
+      void loadChapterDetail(activeChapterId);
+    }
+  }, [activeChapterId, session?.connected, loadChapterDetail]);
+
+  // 键盘上下键快速切换 831 在线章节
+  useEffect(() => {
+    if (!isActive || remoteChapters.length <= 1) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName || "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-      const idx = chapters.findIndex((c) => c.id === activeChap?.id);
+      const idx = remoteChapters.findIndex((c) => c.id === activeChapterId);
       if (idx < 0) return;
-      const next = e.key === "ArrowDown" ? Math.min(chapters.length - 1, idx + 1) : Math.max(0, idx - 1);
+      const next = e.key === "ArrowDown" ? Math.min(remoteChapters.length - 1, idx + 1) : Math.max(0, idx - 1);
       if (next !== idx) {
         e.preventDefault();
-        setViewerChapterId(chapters[next].id);
+        setActiveChapterId(remoteChapters[next].id);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isActive, chapters, activeChap, setViewerChapterId]);
+  }, [isActive, remoteChapters, activeChapterId]);
 
   const roleColorMap = useMemo(() => {
     const map = new Map<string, string>();
-    (project?.characters || []).forEach((role, idx) => {
-      map.set(role, ROLE_VARS[idx % ROLE_VARS.length]);
-    });
-    return map;
-  }, [project]);
-
-  const runSearch = async () => {
-    const q = searchQuery.trim();
-    if (!q || !effectiveProjectId) {
-      setViewerSearch(q, []);
-      return;
-    }
-    setSearching(true);
-    try {
-      const res = await api.get<{ hits: ScriptSearchHit[] }>(
-        `/api/v1/831/scripts/search${qs({ projectId: effectiveProjectId, q })}`
-      );
-      const hits = res.hits || [];
-      setViewerSearch(q, hits);
-      if (hits[0]) {
-        setViewerChapterId(hits[0].chapterId);
-      } else {
-        toast.info(`未在当前剧本中找到「${q}」`);
+    const roles: string[] = [];
+    for (const ln of chapterView?.lines || []) {
+      if (ln.character && !roles.includes(ln.character)) {
+        roles.push(ln.character);
       }
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setSearching(false);
     }
+    roles.forEach((role, idx) => map.set(role, ROLE_VARS[idx % ROLE_VARS.length]));
+    return map;
+  }, [chapterView]);
+
+  const activeChapMeta = useMemo(
+    () => remoteChapters.find((c) => c.id === activeChapterId) || null,
+    [remoteChapters, activeChapterId]
+  );
+
+  const handleOpenFloatingScriptViewer = () => {
+    const epMatch = String(activeChapMeta?.name || "").match(/\d+/);
+    const episodeNumber = epMatch ? Math.max(1, Number(epMatch[0])) : 1;
+    const chapterTitle = chapterView?.chapter?.name || activeChapMeta?.name || "";
+    const chapterContent = chapterView?.chapter?.content || "";
+
+    if (inShell) {
+      const sent = postDesktopShellMessage({
+        type: "open_script_viewer",
+        action: "open_script_viewer",
+        feishuUrl: "",
+        episodeNumber,
+        chapterTitle,
+        chapterContent,
+      });
+      if (sent) {
+        toast.success("已弹出原版悬浮提词窗（支持飞书内嵌、定位本集、移出半透明、置顶锁定与 F4 无边框）");
+        return;
+      }
+    }
+    toast.info("独立无边框悬浮提词窗（飞书 + 移出半透明 + 置顶 + F4）需在花花 Windows 桌面端打开");
   };
 
   const handleCopyPrompt = async (txt: string) => {
@@ -171,252 +191,195 @@ export default function ScriptViewer({ tool }: ToolPageProps) {
     else toast.error("复制失败");
   };
 
-  const projects = meta?.projects || [];
+  const filteredLines = useMemo(() => {
+    const lines = chapterView?.lines || [];
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return lines;
+    return lines.filter((ln) => `${ln.character || ""} ${ln.text}`.toLowerCase().includes(q));
+  }, [chapterView, searchQuery]);
 
   return (
     <Page className={s.cq}>
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="按章节目录树浏览角色着色台词与关联分镜，支持跨章全文检索与字号调节"
+        description="实时切换浏览 w2.831xz.com 在线章节与分镜提示词，一键弹出原版悬浮提词窗（飞书内嵌 + 移出半透明 + 置顶锁定 + F4 极简无边框）"
         actions={
-          <Button
-            icon={<RefreshCw />}
-            onClick={() => {
-              loadMeta({ force: true });
-              if (effectiveProjectId) loadProject(effectiveProjectId);
-            }}
-          >
-            刷新
-          </Button>
+          <div className={s.actionGroup}>
+            <Button variant="primary" icon={<ExternalLink size={14} />} onClick={handleOpenFloatingScriptViewer}>
+              弹出原版悬浮提词窗（飞书 + 移出半透明 + 置顶 + F4）
+            </Button>
+            <Button icon={<RefreshCw />} loading={chaptersLoading} onClick={() => creationId && loadRemoteChapters(creationId)}>
+              刷新在线章节
+            </Button>
+          </div>
         }
       />
 
-      {metaLoading && !meta ? (
-        <Panel>
-          <LoadingBlock rows={5} />
-        </Panel>
-      ) : metaError && !meta ? (
-        <ErrorState error={metaError} onRetry={() => loadMeta({ force: true })} />
-      ) : projects.length === 0 ? (
-        <Panel>
-          <EmptyState
-            cat
-            title="还没有可浏览的剧本"
-            description="先在「添加剧本」导入文稿，即可在这里按章节和角色着色阅读"
-          />
-        </Panel>
-      ) : (
-        <div className="hh-col hh-gap-3">
-          <Toolbar>
-            <Select
-              size="sm"
-              value={effectiveProjectId}
-              onChange={(e) => {
-                setSelectedProjectId(e.target.value);
-                setViewerChapterId("");
-                setViewerSearch("", []);
-              }}
-              options={projects.map((p) => ({
-                value: p.id,
-                label: `${p.title} (${(p.chapters || []).length}章)`,
-              }))}
-              style={{ minWidth: 200, maxWidth: 280 }}
-            />
-            <div
-              className="hh-row"
-              style={{ flex: "1 1 220px", maxWidth: 340 }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") runSearch();
-              }}
-            >
-              <SearchInput
-                size="sm"
-                value={searchQuery}
-                onChange={(v) => {
-                  setViewerSearch(v, v.trim() ? searchHits : []);
-                }}
-                placeholder="跨章搜索角色或台词，回车检索…"
-                className="hh-grow"
-              />
-              <Button size="sm" variant="primary" icon={<Search />} loading={searching} onClick={runSearch}>
-                检索
-              </Button>
-            </div>
-            <Toolbar.Spacer />
-            <span className="hh-small hh-subtle">字号</span>
-            <Segmented<"14" | "16" | "18">
-              value={String(viewerFontSize) as "14" | "16" | "18"}
-              onChange={(v) => setViewerFontSize(Number(v) as 14 | 16 | 18)}
-              items={[
-                { value: "14", label: "14px" },
-                { value: "16", label: "16px" },
-                { value: "18", label: "18px" },
-              ]}
-            />
-          </Toolbar>
+      <Remote831Bar onWorkChange={(cid) => void loadRemoteChapters(cid)} />
 
-          {searchHits.length > 0 && (
+      <div className="hh-col hh-gap-3">
+        <Toolbar>
+          <div className="hh-row" style={{ flex: "1 1 240px", maxWidth: 360 }}>
+            <SearchInput
+              size="sm"
+              value={searchQuery}
+              onChange={setSearchQuery}
+              placeholder="筛选本章角色或台词关键词…"
+              className="hh-grow"
+            />
+            {searchQuery && (
+              <Button size="sm" variant="ghost" icon={<X size={13} />} onClick={() => setSearchQuery("")}>
+                清除
+              </Button>
+            )}
+          </div>
+          <Toolbar.Spacer />
+          <span className="hh-small hh-subtle">字号</span>
+          <Segmented<"14" | "16" | "18">
+            value={String(viewerFontSize) as "14" | "16" | "18"}
+            onChange={(v) => setViewerFontSize(Number(v) as 14 | 16 | 18)}
+            items={[
+              { value: "14", label: "14px" },
+              { value: "16", label: "16px" },
+              { value: "18", label: "18px" },
+            ]}
+          />
+        </Toolbar>
+
+        {chaptersLoading && remoteChapters.length === 0 ? (
+          <Panel>
+            <LoadingBlock rows={5} label="正在从 w2.831xz.com 拉取真实在线章节…" />
+          </Panel>
+        ) : remoteChapters.length === 0 ? (
+          <Panel>
+            <EmptyState
+              cat
+              title="尚未连接 831 在线剧本"
+              description="在顶部登录 w2.831xz.com 并选择作品后，即可实时浏览真实章节、角色着色台词与关联分镜；也可点击右上角弹出飞书悬浮提词窗"
+            />
+          </Panel>
+        ) : (
+          <div className={s.splitViewer}>
             <Panel
-              title={`跨章命中 ${searchHits.length} 处`}
-              subtitle="点击直接定位所在章节"
-              actions={
-                <Button size="sm" variant="ghost" icon={<X />} onClick={() => setViewerSearch("", [])}>
-                  清除高亮
-                </Button>
-              }
+              title="831 在线章节目录"
+              icon={<BookOpen />}
+              subtitle={`${remoteChapters.length} 章`}
+              flush
+              className={s.stickyCol}
             >
-              <div className={s.hitList}>
-                {searchHits.map((h, idx) => (
-                  <button
-                    key={`${h.chapterId}-${h.lineNo}-${idx}`}
-                    type="button"
-                    className={s.hitBtn}
-                    onClick={() => setViewerChapterId(h.chapterId)}
-                  >
-                    <Badge tone="accent">
-                      {h.chapterName} #L{h.lineNo}
-                    </Badge>
-                    <span className={s.hitSnippet}>{h.snippet}</span>
-                  </button>
-                ))}
+              <div className={s.chapterTree}>
+                {remoteChapters.map((c) => {
+                  const active = c.id === activeChapterId;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`${s.chapterItem} ${active ? s.chapterItemActive : ""}`}
+                      onClick={() => setActiveChapterId(c.id)}
+                    >
+                      <span className={s.chapterItemName}>{c.name}</span>
+                      <span className={s.chapterItemMeta}>
+                        {c.wordCount || 0} 字 · #{c.id}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </Panel>
-          )}
 
-          {projLoading && !project ? (
-            <Panel>
-              <LoadingBlock rows={6} />
-            </Panel>
-          ) : projError ? (
-            <ErrorState error={projError} onRetry={() => loadProject(effectiveProjectId)} />
-          ) : (
-            <div className={s.splitViewer}>
-              <Panel
-                title="章节目录"
-                icon={<BookOpen />}
-                subtitle={`${chapters.length} 章`}
-                flush
-                className={s.stickyCol}
-              >
-                <div className={s.chapterTree}>
-                  {chapters.map((c) => {
-                    const active = c.id === activeChap?.id;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        className={`${s.chapterItem} ${active ? s.chapterItemActive : ""}`}
-                        onClick={() => setViewerChapterId(c.id)}
-                      >
-                        <span className={s.chapterItemName}>{c.name}</span>
-                        <span className={s.chapterItemMeta}>
-                          {(c.lines || []).length} 行台词 · {(c.shots || []).length} 镜
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </Panel>
-
-              <Panel
-                title={activeChap ? activeChap.name : "剧本正文"}
-                subtitle={
-                  activeChap
-                    ? `${(activeChap.lines || []).length} 行 · ${(activeChap.shots || []).length} 个关联分镜`
-                    : undefined
-                }
-                actions={
-                  (project?.characters || []).length > 0 ? (
-                    <div className={s.chips}>
-                      {project!.characters.slice(0, 6).map((role) => (
+            <Panel
+              title={chapterView?.chapter?.name || activeChapMeta?.name || "章节正文"}
+              subtitle={
+                chapterView
+                  ? `${chapterView.lines.length} 行正文 · ${chapterView.shots.length} 个 831 关联分镜`
+                  : undefined
+              }
+              actions={
+                roleColorMap.size > 0 ? (
+                  <div className={s.chips}>
+                    {Array.from(roleColorMap.entries())
+                      .slice(0, 6)
+                      .map(([role, color]) => (
                         <Tag key={role}>
-                          <span
-                            style={{
-                              width: 7,
-                              height: 7,
-                              borderRadius: "50%",
-                              background: roleColorMap.get(role) || "var(--accent)",
-                              display: "inline-block",
-                            }}
-                          />
+                          <span style={{ width: 7, height: 7, borderRadius: "50%", background: color, display: "inline-block" }} />
                           {role}
                         </Tag>
                       ))}
-                    </div>
-                  ) : undefined
-                }
-              >
-                {!activeChap ? (
-                  <EmptyState compact title="暂无章节内容" description="请在左侧选择章节" />
-                ) : (
-                  <div className="hh-col hh-gap-4">
-                    <div className={s.readerBody} style={{ fontSize: viewerFontSize }}>
-                      {(activeChap.lines || []).length === 0 ? (
-                        <div className="hh-muted">本章节暂无台词行</div>
-                      ) : (
-                        activeChap.lines.map((ln, idx) => {
-                          if (ln.kind === "dialogue") {
-                            const color = roleColorMap.get(ln.character || "") || "var(--accent)";
-                            return (
-                              <div
-                                key={`${ln.lineNo}-${idx}`}
-                                className={s.dialogueCard}
-                                style={{ borderLeftColor: color }}
-                              >
-                                <span className={s.dialogueRole} style={{ color }}>
-                                  {ln.character}：
-                                </span>
-                                <span>「{renderHighlighted(ln.text, searchQuery)}」</span>
-                              </div>
-                            );
-                          }
-                          if (ln.kind === "heading") {
-                            return (
-                              <div key={`${ln.lineNo}-${idx}`} className={s.headingLine}>
-                                {renderHighlighted(ln.text, searchQuery)}
-                              </div>
-                            );
-                          }
+                  </div>
+                ) : undefined
+              }
+            >
+              {detailLoading ? (
+                <LoadingBlock rows={6} label="正在拉取本章正文与关联分镜…" />
+              ) : !chapterView ? (
+                <EmptyState compact title="请选择左侧章节" description="点击左侧章节目录加载真实在线正文" />
+              ) : (
+                <div className="hh-col hh-gap-4">
+                  <div className={s.readerBody} style={{ fontSize: viewerFontSize }}>
+                    {filteredLines.length === 0 ? (
+                      <div className="hh-muted">没有匹配的台词或正文内容</div>
+                    ) : (
+                      filteredLines.map((ln, idx) => {
+                        if (ln.kind === "dialogue") {
+                          const color = roleColorMap.get(ln.character || "") || "var(--accent)";
                           return (
-                            <p key={`${ln.lineNo}-${idx}`} className={s.actionLine}>
-                              {renderHighlighted(ln.text, searchQuery)}
-                            </p>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    {(activeChap.shots || []).length > 0 && (
-                      <div style={{ paddingTop: 12, borderTop: "1px solid var(--border)" }}>
-                        <div className="hh-between" style={{ marginBottom: 8 }}>
-                          <span className="hh-strong hh-row">
-                            <Film size={15} />
-                            关联 7.2 分镜提示词（{activeChap.shots.length} 镜）
-                          </span>
-                        </div>
-                        <div className={s.shotList}>
-                          {activeChap.shots.map((sh) => (
-                            <div key={sh.id} className={s.shotItem}>
-                              <div className={s.shotHead}>
-                                <span className="hh-strong">{sh.title}</span>
-                                <IconButton label="复制分镜提示词" size="sm" onClick={() => handleCopyPrompt(sh.videoPrompt)}>
-                                  <Copy />
-                                </IconButton>
-                              </div>
-                              <div className="hh-muted">{renderHighlighted(sh.videoPrompt, searchQuery)}</div>
+                            <div key={`${ln.lineNo}-${idx}`} className={s.dialogueCard} style={{ borderLeftColor: color }}>
+                              <span className={s.dialogueRole} style={{ color }}>
+                                {ln.character}：
+                              </span>
+                              <span>「{renderHighlighted(ln.text, searchQuery)}」</span>
                             </div>
-                          ))}
-                        </div>
-                      </div>
+                          );
+                        }
+                        if (ln.kind === "heading") {
+                          return (
+                            <div key={`${ln.lineNo}-${idx}`} className={s.headingLine}>
+                              {renderHighlighted(ln.text, searchQuery)}
+                            </div>
+                          );
+                        }
+                        return (
+                          <p key={`${ln.lineNo}-${idx}`} className={s.actionLine}>
+                            {renderHighlighted(ln.text, searchQuery)}
+                          </p>
+                        );
+                      })
                     )}
                   </div>
-                )}
-              </Panel>
-            </div>
-          )}
-        </div>
-      )}
+
+                  {chapterView.shots.length > 0 && (
+                    <div style={{ paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+                      <div className="hh-between" style={{ marginBottom: 8 }}>
+                        <span className="hh-strong hh-row">
+                          <Film size={15} />
+                          831 实时分镜提示词（{chapterView.shots.length} 镜）
+                        </span>
+                      </div>
+                      <div className={s.shotList}>
+                        {chapterView.shots.map((sh, idx) => (
+                          <div key={sh.id || idx} className={s.shotItem}>
+                            <div className={s.shotHead}>
+                              <span className="hh-strong">
+                                {sh.title || `镜头 ${idx + 1}`}{" "}
+                                <Badge tone="neutral">{sh.refImageCount} 张参考图</Badge>
+                              </span>
+                              <IconButton label="复制分镜提示词" size="sm" onClick={() => handleCopyPrompt(sh.content || sh.videoPrompt || "")}>
+                                <Copy />
+                              </IconButton>
+                            </div>
+                            <div className="hh-muted">{renderHighlighted(sh.content || sh.videoPrompt || "", searchQuery)}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </Panel>
+          </div>
+        )}
+      </div>
     </Page>
   );
 }

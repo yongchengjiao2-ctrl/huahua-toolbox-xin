@@ -25,7 +25,7 @@
   // Serialized into the existing authenticated source page; GET requests only.
   async function pageAction(projectId){
     try{
-      const current=()=>/^https:\/\/(www\.|w1\.)?831xz\.com$/.test(location.origin)&&location.pathname.match(/^\/video-generation\/(\d+)\//)?.[1]===String(projectId);
+      const current=()=>/^https:\/\/(?:[\w-]+\.)*831xz\.com$/i.test(location.origin)&&location.pathname.match(/^\/video-generation\/(\d+)\//)?.[1]===String(projectId);
       if(!current())throw Error('当前作品已切换，请重新读取。');
       let token=localStorage.getItem('token')||'';try{token=JSON.parse(token);}catch{}
       if(!token){try{token=JSON.parse(localStorage.getItem('user')||'{}').token;}catch{}}

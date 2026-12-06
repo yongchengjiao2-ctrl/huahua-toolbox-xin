@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
+  ClipboardList,
+  Copy,
+  Download,
   FolderOpen,
+  FolderTree,
   ImageOff,
-  Plus,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -11,7 +14,7 @@ import {
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg, qs, readFileAsDataUrl } from "@/core/api";
-import { authMediaUrl } from "@/core/conn";
+import { copyText } from "@/core/format";
 import {
   Alert,
   Badge,
@@ -20,8 +23,7 @@ import {
   Dialog,
   Dropzone,
   EmptyState,
-  ErrorState,
-  Input,
+  Field,
   LoadingBlock,
   Page,
   PageHeader,
@@ -29,78 +31,82 @@ import {
   SearchInput,
   Segmented,
   Select,
+  StatCard,
   Table,
+  Tabs,
+  Textarea,
   toast,
   useFilePicker,
 } from "@/ui";
+import { Remote831Bar } from "./Remote831Bar";
 import {
   ASSET_CATEGORIES,
   useScriptStore,
-  type AssetCard,
   type AssetCategoryLabel,
   type AssetMatchRow,
-  type AssetUploadResultItem,
+  type AssetProcessSummary,
+  type RemoteAssetCard,
+  type RemoteAssetUploadOutcome,
 } from "./scriptStore";
 import s from "./script.module.css";
 
 const IMAGE_ACCEPT = ".png,.jpg,.jpeg,.webp,.gif,.bmp";
+type AssetTab = "upload" | "process";
 
 export default function AssetUpload({ tool }: ToolPageProps) {
-  const meta = useScriptStore((st) => st.meta);
-  const loadMeta = useScriptStore((st) => st.loadMeta);
-  const selectedProjectId = useScriptStore((st) => st.selectedProjectId);
-  const setSelectedProjectId = useScriptStore((st) => st.setSelectedProjectId);
+  const session = useScriptStore((st) => st.remoteSession);
+  const creationId = useScriptStore((st) => st.selectedCreationId);
   const category = useScriptStore((st) => st.assetCategory);
   const setCategory = useScriptStore((st) => st.setAssetCategory);
 
-  const [resolvedProjectId, setResolvedProjectId] = useState("");
-  const [cards, setCards] = useState<AssetCard[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
+  const [activeTab, setActiveTab] = useState<AssetTab>("upload");
 
+  // --- Tab 1: Remote Asset Scan & Append-Safe Upload ---
+  const [cards, setCards] = useState<RemoteAssetCard[]>([]);
+  const [loading, setLoading] = useState(false);
   const [cardSearch, setCardSearch] = useState("");
-  const [newCardName, setNewCardName] = useState("");
-  const [creating, setCreating] = useState(false);
-
   const [stagedFiles, setStagedFiles] = useState<File[]>([]);
   const [matchPreview, setMatchPreview] = useState<AssetMatchRow[]>([]);
   const [manualOverrides, setManualOverrides] = useState<Record<string, number>>({});
   const [matching, setMatching] = useState(false);
   const [skipExisting, setSkipExisting] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [lastResults, setLastResults] = useState<AssetUploadResultItem[] | null>(null);
+  const [lastResults, setLastResults] = useState<RemoteAssetUploadOutcome[] | null>(null);
+  const [previewCard, setPreviewCard] = useState<RemoteAssetCard | null>(null);
 
-  const [previewCard, setPreviewCard] = useState<AssetCard | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
 
-  const loadAssets = useCallback(
-    async (pid: string, cat: AssetCategoryLabel) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await api.get<{ projectId: string; cards: AssetCard[] }>(
-          `/api/v1/831/assets${qs({ projectId: pid, category: cat })}`
-        );
-        const finalPid = res.projectId || pid || "proj_default";
-        setResolvedProjectId(finalPid);
-        setCards(res.cards || []);
-      } catch (e) {
-        setError(e);
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
-  );
+  // --- Tab 2: Asset Process Summary (/api/chapterMaterial/queryByCreationId) ---
+  const [procStyle, setProcStyle] = useState("");
+  const [procScriptRef, setProcScriptRef] = useState("");
+  const [procWithPrompt, setProcWithPrompt] = useState(true);
+  const [procLoading, setProcLoading] = useState(false);
+  const [procSummary, setProcSummary] = useState<AssetProcessSummary | null>(null);
+
+  const loadRemoteAssets = useCallback(async (cid: string, cat: AssetCategoryLabel) => {
+    if (!cid) {
+      setCards([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await api.get<{ cards: RemoteAssetCard[] }>(
+        `/api/v1/831/remote/assets${qs({ creationId: cid, category: cat })}`
+      );
+      setCards(res.cards || []);
+    } catch (e) {
+      toast.error(errMsg(e));
+      setCards([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    loadMeta();
-  }, [loadMeta]);
-
-  useEffect(() => {
-    loadAssets(selectedProjectId, category);
-  }, [selectedProjectId, category, loadAssets]);
-
-  const effectiveProjectId = selectedProjectId || resolvedProjectId;
+    if (creationId && session?.connected && activeTab === "upload") {
+      void loadRemoteAssets(creationId, category);
+    }
+  }, [creationId, session?.connected, category, activeTab, loadRemoteAssets]);
 
   const filteredCards = useMemo(() => {
     const q = cardSearch.trim().toLowerCase();
@@ -108,25 +114,36 @@ export default function AssetUpload({ tool }: ToolPageProps) {
     return cards.filter((c) => c.name.toLowerCase().includes(q));
   }, [cards, cardSearch]);
 
+  const cardById = useMemo(() => {
+    const m = new Map<string, RemoteAssetCard>();
+    cards.forEach((c) => m.set(c.id, c));
+    return m;
+  }, [cards]);
+
   const runMatch = useCallback(
-    async (files: File[], pid: string, cat: AssetCategoryLabel) => {
+    async (files: File[], cid: string, cat: AssetCategoryLabel) => {
       if (!files.length) return;
+      if (!cid) {
+        toast.warning("请先在上方登录 831 并选择作品");
+        return;
+      }
       setStagedFiles(files);
       setManualOverrides({});
       setLastResults(null);
       setMatching(true);
       try {
-        const res = await api.post<{ plan: AssetMatchRow[] }>("/api/v1/831/assets/match", {
-          projectId: pid,
+        const res = await api.post<{ plan: AssetMatchRow[]; cards: RemoteAssetCard[] }>("/api/v1/831/remote/assets/match", {
+          creationId: cid,
           category: cat,
           files: files.map((f) => ({
             name: f.name,
             relativePath: (f as File & { webkitRelativePath?: string }).webkitRelativePath || "",
           })),
         });
+        if (res.cards) setCards(res.cards);
         setMatchPreview(res.plan || []);
         const autoCnt = (res.plan || []).filter((r) => r.status === "auto_matched").length;
-        toast.info(`已分析 ${files.length} 个文件，自动高置信度匹配 ${autoCnt} 项资产`);
+        toast.success(`已分析 ${files.length} 个本地图片，自动匹配 ${autoCnt} 项 831 远端资产（≥70%）`);
       } catch (e) {
         toast.error(errMsg(e));
       } finally {
@@ -139,42 +156,16 @@ export default function AssetUpload({ tool }: ToolPageProps) {
   const handleFilesSelected = (files: File[]) => {
     const valid = files.filter((f) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name));
     if (!valid.length) {
-      toast.warning("请选择 PNG / JPG / WEBP / GIF / BMP 格式的图片文件");
+      toast.warning("请选择包含 PNG / JPG / WEBP / GIF / BMP 图片的文件或文件夹");
       return;
     }
-    runMatch(valid, effectiveProjectId, category);
+    void runMatch(valid, creationId, category);
   };
 
   const [pickFiles, filePickerNode] = useFilePicker(handleFilesSelected, {
     accept: IMAGE_ACCEPT,
     multiple: true,
   });
-
-  const handleCreateCard = async () => {
-    const name = newCardName.trim();
-    if (!name) {
-      toast.warning("请输入目标资产卡名称");
-      return;
-    }
-    setCreating(true);
-    try {
-      await api.post("/api/v1/831/assets", {
-        projectId: effectiveProjectId,
-        category,
-        name,
-      });
-      setNewCardName("");
-      toast.success(`已新增资产槽位卡：${name}`);
-      await loadAssets(effectiveProjectId, category);
-      if (stagedFiles.length) {
-        runMatch(stagedFiles, effectiveProjectId, category);
-      }
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setCreating(false);
-    }
-  };
 
   const selectedUploadCount = useMemo(() => {
     let count = 0;
@@ -188,17 +179,20 @@ export default function AssetUpload({ tool }: ToolPageProps) {
   }, [matchPreview, manualOverrides, stagedFiles]);
 
   const handleBatchUpload = async () => {
+    if (!creationId) return toast.warning("请先选择 831 作品");
     if (!stagedFiles.length) return;
     setUploading(true);
     try {
       const queue: Array<{
         cardId: string;
+        groupId: string;
         cardName: string;
         category: string;
         fileName: string;
         base64: string;
         skipExisting: boolean;
       }> = [];
+
       for (const row of matchPreview) {
         const cardId = row.card.id;
         const fIdx =
@@ -206,8 +200,10 @@ export default function AssetUpload({ tool }: ToolPageProps) {
         if (fIdx >= 0 && stagedFiles[fIdx]) {
           const f = stagedFiles[fIdx];
           const base64 = await readFileAsDataUrl(f);
+          const remoteCard = cardById.get(cardId);
           queue.push({
             cardId,
+            groupId: remoteCard?.groupId || cardId,
             cardName: row.card.name,
             category: row.card.category,
             fileName: f.name,
@@ -217,11 +213,13 @@ export default function AssetUpload({ tool }: ToolPageProps) {
         }
       }
       if (!queue.length) {
-        toast.warning("没有已匹配的目标资产项，请在列表中手动选择候选文件");
+        toast.warning("没有已匹配的上传项，请在列表中手动选择候选图片");
         return;
       }
-      const res = await api.post<{ results: AssetUploadResultItem[]; cards: AssetCard[] }>("/api/v1/831/assets/upload", {
-        projectId: effectiveProjectId,
+
+      const res = await api.post<{ results: RemoteAssetUploadOutcome[] }>("/api/v1/831/remote/assets/upload", {
+        creationId,
+        category,
         queue,
       });
       const results = res.results || [];
@@ -233,11 +231,11 @@ export default function AssetUpload({ tool }: ToolPageProps) {
       const alreadyCnt = results.filter((r) => r.state === "already").length;
       const failCnt = results.filter((r) => r.state === "failed").length;
       if (failCnt > 0) {
-        toast.warning(`上传完成：新绑定 ${okCnt} 项、去重跳过 ${alreadyCnt} 项、失败 ${failCnt} 项`);
+        toast.warning(`上传完成：新追加 ${okCnt} 项、SHA-256 去重 ${alreadyCnt} 项、失败 ${failCnt} 项`);
       } else {
-        toast.success(`批量上传核验完成：成功绑定 ${okCnt + alreadyCnt} 项资产${alreadyCnt ? `（其中 ${alreadyCnt} 项哈希去重）` : ""}`);
+        toast.success(`追加上传并回读核验完成：成功 ${okCnt + alreadyCnt} 项（全部保留历史原图）`);
       }
-      await loadAssets(effectiveProjectId, category);
+      await loadRemoteAssets(creationId, category);
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -245,321 +243,353 @@ export default function AssetUpload({ tool }: ToolPageProps) {
     }
   };
 
-  const projectOptions = (meta?.projects || []).map((p) => ({
-    value: p.id,
-    label: p.title,
-  }));
+  const handleLoadProcessSummary = async () => {
+    if (!creationId) return toast.warning("请先登录 831 并选择作品");
+    setProcLoading(true);
+    try {
+      const res = await api.post<{ summary: AssetProcessSummary }>("/api/v1/831/remote/assets/process-summary", {
+        creationId,
+        style: procStyle,
+        scriptRef: procScriptRef,
+        withPrompt: procWithPrompt,
+      });
+      setProcSummary(res.summary || null);
+      toast.success("已从 w2.831xz.com 读取主体与附加造型状态清单");
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setProcLoading(false);
+    }
+  };
+
+  const handleExportChecklistTxt = () => {
+    if (!procSummary?.formattedText) return;
+    const blob = new Blob(["\ufeff", procSummary.formattedText], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `831资产处理清单_${procSummary.projectId}.txt`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast.success("资产清单 TXT 已导出");
+  };
 
   const uploadedCount = cards.filter((c) => c.hasImage).length;
 
   return (
     <Page className={s.cq}>
       {filePickerNode}
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        style={{ display: "none" }}
+        {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+        onChange={(e) => {
+          const files = Array.from(e.target.files || []);
+          e.target.value = "";
+          if (files.length) handleFilesSelected(files);
+        }}
+      />
+
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="按命名相似度自动将本地图片匹配到项目资产槽位，支持手动改选与内容去重校验"
+        description="直连 w2.831xz.com 展开主体与子造型，支持整文件夹选择、SHA-256 防重、追加保存严禁清空历史原图，并支持资产处理清单导出"
         badge={
-          <Badge tone="info" icon={<ShieldCheck />}>
-            已绑定 {uploadedCount} / {cards.length}
+          <Badge tone="success" icon={<ShieldCheck />}>
+            已绑定 {uploadedCount} / {cards.length}（追加模式保留原图）
           </Badge>
         }
         actions={
-          <Button icon={<RefreshCw />} onClick={() => loadAssets(effectiveProjectId, category)}>
-            刷新资产卡
+          <Button icon={<RefreshCw />} loading={loading} onClick={() => creationId && loadRemoteAssets(creationId, category)}>
+            扫描 831 远端资产
           </Button>
         }
       />
 
+      <Remote831Bar />
+
       <div className="hh-col hh-gap-4">
-        <Panel>
-          <div className={s.actionRow}>
-            <div className={s.actionGroup}>
-              {projectOptions.length > 0 && (
-                <Select
-                  size="sm"
-                  value={effectiveProjectId}
-                  onChange={(e) => {
-                    setSelectedProjectId(e.target.value);
+        <Tabs<AssetTab>
+          value={activeTab}
+          onChange={setActiveTab}
+          items={[
+            { value: "upload", label: "批量上传资产图（保留历史原图）", icon: <Upload size={14} />, count: cards.length || undefined },
+            { value: "process", label: "资产处理清单导出", icon: <ClipboardList size={14} /> },
+          ]}
+        />
+
+        {activeTab === "upload" ? (
+          <>
+            <Panel>
+              <div className={s.actionRow}>
+                <Segmented<AssetCategoryLabel>
+                  value={category}
+                  onChange={(v) => {
+                    setCategory(v);
                     setStagedFiles([]);
                     setMatchPreview([]);
                     setManualOverrides({});
                     setLastResults(null);
                   }}
-                  options={projectOptions}
-                  style={{ minWidth: 200 }}
+                  items={ASSET_CATEGORIES.map((c) => ({ value: c, label: c }))}
                 />
-              )}
-              <Segmented<AssetCategoryLabel>
-                value={category}
-                onChange={(v) => {
-                  setCategory(v);
-                  setStagedFiles([]);
-                  setMatchPreview([]);
-                  setManualOverrides({});
-                  setLastResults(null);
-                }}
-                items={ASSET_CATEGORIES.map((c) => ({ value: c, label: c }))}
-              />
-            </div>
-
-            <div className={s.actionGroup}>
-              <Input
-                size="sm"
-                value={newCardName}
-                onChange={(e) => setNewCardName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleCreateCard();
-                }}
-                placeholder="新增资产卡名称（如 陈平安）"
-                style={{ width: 200 }}
-              />
-              <Button size="sm" icon={<Plus />} loading={creating} onClick={handleCreateCard}>
-                新建槽位卡
-              </Button>
-            </div>
-          </div>
-          <div className="hh-xs hh-subtle" style={{ marginTop: 8 }}>
-            自动清洗 <code>角色_ / 原图 / 高清 / 副本</code> 等前后缀，按 ≥70% 编辑距离自动匹配，上传时自动做内容哈希（SHA-256）防重与文件头校验。
-          </div>
-        </Panel>
-
-        {loading && cards.length === 0 ? (
-          <Panel>
-            <LoadingBlock rows={5} />
-          </Panel>
-        ) : error ? (
-          <ErrorState error={error} onRetry={() => loadAssets(effectiveProjectId, category)} />
-        ) : (
-          <div className={s.splitAsset}>
-            <Panel
-              title={`目标资产卡 · ${category}`}
-              subtitle={`${cards.length} 项`}
-              actions={
-                cards.length > 6 ? (
-                  <SearchInput
-                    size="sm"
-                    value={cardSearch}
-                    onChange={setCardSearch}
-                    placeholder="过滤资产名…"
-                    style={{ width: 140 }}
-                  />
-                ) : undefined
-              }
-            >
-              {filteredCards.length === 0 ? (
-                <EmptyState
-                  compact
-                  title="当前分类还没有资产槽位"
-                  description="在上方输入名称点击「新建槽位卡」添加"
-                />
-              ) : (
-                <div className={s.assetGrid}>
-                  {filteredCards.map((c) => (
-                    <div
-                      key={c.id}
-                      className={s.assetCard}
-                      style={{ cursor: c.imageUrl ? "pointer" : "default" }}
-                      onClick={() => c.imageUrl && setPreviewCard(c)}
-                    >
-                      <div className={s.assetThumb}>
-                        {c.imageUrl ? (
-                          <img src={authMediaUrl(c.imageUrl)} alt={c.name} loading="lazy" />
-                        ) : (
-                          <span className="hh-col hh-subtle hh-xs" style={{ alignItems: "center", gap: 4 }}>
-                            <ImageOff size={18} />
-                            待上传立绘
-                          </span>
-                        )}
-                      </div>
-                      <div className={s.assetName} title={c.name}>
-                        {c.name}
-                      </div>
-                      <div className={s.assetFoot}>
-                        <Badge tone={c.hasImage ? "success" : "warning"} dot>
-                          {c.hasImage ? "已上传" : "待绑定"}
-                        </Badge>
-                      </div>
-                    </div>
-                  ))}
+                <div className={s.actionGroup}>
+                  <Button size="sm" variant="primary" icon={<FolderTree />} onClick={() => folderInputRef.current?.click()}>
+                    选择整个资产文件夹
+                  </Button>
+                  <Button size="sm" icon={<FolderOpen />} onClick={pickFiles}>
+                    多选图片文件
+                  </Button>
                 </div>
-              )}
+              </div>
+              <div className="hh-xs hh-subtle" style={{ marginTop: 8 }}>
+                上传前自动查询 <code>/api/chapterMaterial/getDetail</code> 获取全部已有原图，提交 <code>[...oldImgs, newImg]</code> 追加保存并回读核验，绝不覆盖清空原图！
+              </div>
             </Panel>
 
-            <Panel
-              title="批量匹配与上传队列"
-              subtitle={stagedFiles.length ? `已选 ${stagedFiles.length} 个文件 · 待上传 ${selectedUploadCount} 项` : "支持拖拽多张图片"}
-              actions={
-                <div className={s.actionGroup}>
-                  <Button size="sm" icon={<FolderOpen />} onClick={pickFiles}>
-                    选择图片
-                  </Button>
-                  {stagedFiles.length > 0 && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<Trash2 />}
-                      onClick={() => {
-                        setStagedFiles([]);
-                        setMatchPreview([]);
-                        setManualOverrides({});
-                      }}
-                    >
-                      清空
-                    </Button>
-                  )}
-                </div>
-              }
-              footer={
-                <div className={s.actionRow} style={{ width: "100%" }}>
-                  <Checkbox
-                    label="跳过已有图片的资产卡"
-                    checked={skipExisting}
-                    onChange={setSkipExisting}
-                  />
-                  <Button
-                    variant="primary"
-                    icon={<Upload />}
-                    disabled={!selectedUploadCount || matching}
-                    loading={uploading}
-                    onClick={handleBatchUpload}
-                  >
-                    确认批量上传并校验 ({selectedUploadCount})
-                  </Button>
-                </div>
-              }
-            >
-              <div className="hh-col hh-gap-3">
-                <Dropzone
-                  accept={IMAGE_ACCEPT}
-                  multiple
-                  onFiles={handleFilesSelected}
-                  title="点击选择或拖拽多张资产图片到这里"
-                  hint="例如「角色_陈平安_高清.png」，支持 PNG / JPG / WEBP / GIF / BMP（单张 ≤10MB）"
-                />
-
-                {lastResults && lastResults.length > 0 && (
-                  <Alert
-                    tone={lastResults.some((r) => r.state === "failed") ? "warning" : "success"}
-                    title="最近一次批量上传核验结果"
-                    icon={<CheckCircle2 />}
-                  >
-                    <div className="hh-col hh-gap-1" style={{ marginTop: 4 }}>
-                      {lastResults.map((r, idx) => (
-                        <div key={`${r.cardId}-${idx}`} className="hh-between hh-small">
-                          <span>
-                            <span className="hh-strong">{r.cardName}</span> ← {r.fileName}
-                          </span>
-                          <Badge
-                            tone={
-                              r.state === "success"
-                                ? "success"
-                                : r.state === "already" || r.state === "skipped"
-                                  ? "info"
-                                  : "danger"
-                            }
-                          >
-                            {r.state === "success"
-                              ? "已绑定"
-                              : r.state === "already"
-                                ? "哈希去重跳过"
-                                : r.state === "skipped"
-                                  ? "已跳过"
-                                  : r.reason || "失败"}
-                          </Badge>
+            {loading && cards.length === 0 ? (
+              <Panel>
+                <LoadingBlock rows={5} label="正在从 w2.831xz.com 扫描远端资产与子造型…" />
+              </Panel>
+            ) : (
+              <div className={s.splitAsset}>
+                <Panel
+                  title={`831 远端资产 · ${category}`}
+                  subtitle={`${cards.length} 项（含附加造型）`}
+                  actions={
+                    cards.length > 6 ? (
+                      <SearchInput size="sm" value={cardSearch} onChange={setCardSearch} placeholder="过滤资产名…" style={{ width: 140 }} />
+                    ) : undefined
+                  }
+                >
+                  {filteredCards.length === 0 ? (
+                    <EmptyState
+                      compact
+                      title="暂无远端资产卡片"
+                      description="请先在顶部连接 w2.831xz.com 并选择作品，然后点击「扫描 831 远端资产」"
+                    />
+                  ) : (
+                    <div className={s.assetGrid}>
+                      {filteredCards.map((c) => (
+                        <div
+                          key={c.id}
+                          className={s.assetCard}
+                          style={{ cursor: c.selectedImg ? "pointer" : "default" }}
+                          onClick={() => c.selectedImg && setPreviewCard(c)}
+                        >
+                          <div className={s.assetThumb}>
+                            {c.selectedImg ? (
+                              <img src={c.selectedImg} alt={c.name} loading="lazy" />
+                            ) : (
+                              <span className="hh-col hh-subtle hh-xs" style={{ alignItems: "center", gap: 4 }}>
+                                <ImageOff size={18} />
+                                待生 / 待传
+                              </span>
+                            )}
+                          </div>
+                          <div className={s.assetName} title={c.name}>
+                            {c.name}
+                          </div>
+                          <div className={s.assetFoot} style={{ gap: 4 }}>
+                            <Badge tone={c.busy ? "info" : c.hasImage ? "success" : "warning"} dot>
+                              {c.busy ? "生成中" : c.hasImage ? `${Math.max(1, c.imageCount)}张图` : "空槽位"}
+                            </Badge>
+                            {c.isStyle && <span className={s.assetImgCount}>造型</span>}
+                          </div>
                         </div>
                       ))}
                     </div>
-                  </Alert>
-                )}
+                  )}
+                </Panel>
 
-                {matching ? (
-                  <LoadingBlock rows={4} label="正在计算文件名相似度…" />
-                ) : matchPreview.length > 0 ? (
-                  <Table<AssetMatchRow>
-                    compact
-                    data={matchPreview}
-                    rowKey={(row) => row.card.id}
-                    columns={[
-                      {
-                        key: "card",
-                        title: "目标资产卡",
-                        width: 130,
-                        render: (row) => <span className="hh-strong">{row.card.name}</span>,
-                      },
-                      {
-                        key: "status",
-                        title: "匹配状态",
-                        width: 150,
-                        render: (row) => {
-                          const topScore = row.candidates?.[0]?.score;
-                          return (
-                            <div className="hh-col" style={{ gap: 2 }}>
-                              <Badge
-                                tone={
-                                  row.status === "auto_matched"
-                                    ? "success"
-                                    : row.status === "manual_review"
-                                      ? "warning"
-                                      : "neutral"
-                                }
-                                dot
-                              >
-                                {row.reason || row.status}
+                <Panel
+                  title="本地文件匹配与追加上传队列"
+                  subtitle={stagedFiles.length ? `已选 ${stagedFiles.length} 张 · 即将上传 ${selectedUploadCount} 项` : "支持选择整文件夹或拖拽图片"}
+                  actions={
+                    stagedFiles.length > 0 ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<Trash2 />}
+                        onClick={() => {
+                          setStagedFiles([]);
+                          setMatchPreview([]);
+                          setManualOverrides({});
+                        }}
+                      >
+                        清空队列
+                      </Button>
+                    ) : undefined
+                  }
+                  footer={
+                    <div className={s.actionRow} style={{ width: "100%" }}>
+                      <Checkbox label="跳过已有图片的资产卡" checked={skipExisting} onChange={setSkipExisting} />
+                      <Button
+                        variant="primary"
+                        icon={<Upload />}
+                        disabled={!selectedUploadCount || matching}
+                        loading={uploading}
+                        onClick={handleBatchUpload}
+                      >
+                        真实追加上传至 831 ({selectedUploadCount})
+                      </Button>
+                    </div>
+                  }
+                >
+                  <div className="hh-col hh-gap-3">
+                    <Dropzone
+                      accept={IMAGE_ACCEPT}
+                      multiple
+                      onFiles={handleFilesSelected}
+                      title="拖拽多张图片到这里，或点击上方「选择整个资产文件夹」"
+                      hint="支持 角色管理/场景管理/道具管理/生物管理 子目录自动分流，单张 ≤10MB"
+                    />
+
+                    {lastResults && lastResults.length > 0 && (
+                      <Alert
+                        tone={lastResults.some((r) => r.state === "failed") ? "warning" : "success"}
+                        title="831 真实追加上传回读结果"
+                        icon={<CheckCircle2 />}
+                      >
+                        <div className="hh-col hh-gap-1" style={{ marginTop: 4 }}>
+                          {lastResults.map((r, idx) => (
+                            <div key={`${r.cardId}-${idx}`} className="hh-between hh-small">
+                              <span>
+                                <span className="hh-strong">{r.cardName}</span> ← {r.fileName}
+                              </span>
+                              <Badge tone={r.state === "success" ? "success" : r.state === "failed" ? "danger" : "info"}>
+                                {r.state === "success"
+                                  ? `已追加（共${r.totalImageCount || 1}张）`
+                                  : r.state === "already"
+                                    ? "SHA-256去重跳过"
+                                    : r.state === "skipped"
+                                      ? "已有图跳过"
+                                      : r.reason || "失败"}
                               </Badge>
-                              {typeof topScore === "number" && topScore > 0 && (
-                                <span className={s.scorePill}>最高相似度 {Math.round(topScore * 100)}%</span>
-                              )}
                             </div>
-                          );
-                        },
-                      },
-                      {
-                        key: "file",
-                        title: "候选本地文件（可手动改选）",
-                        render: (row) => {
-                          const cardId = row.card.id;
-                          const chosenIdx =
-                            manualOverrides[cardId] !== undefined
-                              ? Number(manualOverrides[cardId])
-                              : Number(row.selectedIndex);
-                          const scoreMap = new Map<number, number>();
-                          (row.candidates || []).forEach((cand) => scoreMap.set(cand.fileIndex, cand.score));
-                          return (
-                            <Select
-                              size="sm"
-                              value={String(chosenIdx)}
-                              onChange={(e) =>
-                                setManualOverrides((prev) => ({
-                                  ...prev,
-                                  [cardId]: Number(e.target.value),
-                                }))
-                              }
-                              options={[
-                                { value: "-1", label: "-- 不上传 --" },
-                                ...stagedFiles.map((f, fIdx) => {
-                                  const sc = scoreMap.get(fIdx);
-                                  return {
-                                    value: String(fIdx),
-                                    label: sc != null ? `${f.name} (${Math.round(sc * 100)}%)` : f.name,
-                                  };
-                                }),
-                              ]}
-                            />
-                          );
-                        },
-                      },
-                    ]}
-                  />
-                ) : (
-                  <EmptyState
-                    compact
-                    title="等待选择图片"
-                    description="拖入本地资产图后将实时预览匹配度，确认无误再批量上传"
-                  />
-                )}
+                          ))}
+                        </div>
+                      </Alert>
+                    )}
+
+                    {matching ? (
+                      <LoadingBlock rows={4} label="正在按 831 命名规则计算相似度…" />
+                    ) : matchPreview.length > 0 ? (
+                      <Table<AssetMatchRow>
+                        compact
+                        data={matchPreview}
+                        rowKey={(row) => row.card.id}
+                        columns={[
+                          { key: "card", title: "远端资产卡", width: 130, render: (row) => <span className="hh-strong">{row.card.name}</span> },
+                          {
+                            key: "status",
+                            title: "匹配状态",
+                            width: 140,
+                            render: (row) => (
+                              <Badge tone={row.status === "auto_matched" ? "success" : row.status === "manual_review" ? "warning" : "neutral"} dot>
+                                {row.status === "auto_matched"
+                                  ? `自动 ${Math.round((row.candidates?.[0]?.score || 0) * 100)}%`
+                                  : row.status === "manual_review"
+                                    ? "待人工确认"
+                                    : "未匹配"}
+                              </Badge>
+                            ),
+                          },
+                          {
+                            key: "file",
+                            title: "绑定本地文件",
+                            render: (row) => {
+                              const currentVal =
+                                manualOverrides[row.card.id] !== undefined
+                                  ? String(manualOverrides[row.card.id])
+                                  : String(row.selectedIndex);
+                              return (
+                                <Select
+                                  size="sm"
+                                  value={currentVal}
+                                  onChange={(e) =>
+                                    setManualOverrides((prev) => ({ ...prev, [row.card.id]: Number(e.target.value) }))
+                                  }
+                                  options={[
+                                    { value: "-1", label: "— 不上传此项 —" },
+                                    ...stagedFiles.map((f, idx) => ({ value: String(idx), label: f.name })),
+                                  ]}
+                                />
+                              );
+                            },
+                          },
+                        ]}
+                      />
+                    ) : null}
+                  </div>
+                </Panel>
+              </div>
+            )}
+          </>
+        ) : (
+          /* ==================== Tab 2: 资产处理清单导出 ==================== */
+          <div className="hh-col hh-gap-4">
+            <Panel
+              title="831 资产处理清单读取（/api/chapterMaterial/queryByCreationId）"
+              subtitle="只读统计当前作品全部人物/场景主体与附加造型，精准区分【已生图片】【生成中】【待生图片】"
+              footer={
+                <div className={s.actionRow} style={{ width: "100%" }}>
+                  <Checkbox label="附加 AI 出图提示词指令前缀（仅要求为待生图片编提示词）" checked={procWithPrompt} onChange={setProcWithPrompt} />
+                  <Button variant="primary" icon={<ClipboardList />} loading={procLoading} onClick={handleLoadProcessSummary}>
+                    读取 831 资产状态并生成清单
+                  </Button>
+                </div>
+              }
+            >
+              <div className={s.formGrid}>
+                <Field label="画面风格说明（可选）">
+                  <Textarea rows={3} value={procStyle} onChange={(e) => setProcStyle(e.target.value)} placeholder="例如：国漫厚涂电影级、冷色调武侠光影…" />
+                </Field>
+                <Field label="剧本参考摘要（可选）">
+                  <Textarea rows={3} value={procScriptRef} onChange={(e) => setProcScriptRef(e.target.value)} placeholder="可选：粘贴供 AI 写生图提示词参考的剧情梗概" />
+                </Field>
               </div>
             </Panel>
+
+            {procSummary ? (
+              <>
+                <div className={s.statGrid}>
+                  <StatCard label="人物（主体 + 造型）" value={`${procSummary.characters.parents} + ${procSummary.characters.styles}`} hint={`已生 ${procSummary.characters.ready} · 待生 ${procSummary.characters.missing}`} />
+                  <StatCard label="场景（主体 + 造型）" value={`${procSummary.scenes.parents} + ${procSummary.scenes.styles}`} hint={`已生 ${procSummary.scenes.ready} · 待生 ${procSummary.scenes.missing}`} />
+                  <StatCard label="待生图片合计" value={procSummary.characters.missing + procSummary.scenes.missing} unit="项" />
+                  <StatCard label="生成中合计" value={procSummary.characters.pending + procSummary.scenes.pending} unit="项" />
+                </div>
+
+                <Panel
+                  title="资产处理清单正文"
+                  actions={
+                    <div className={s.actionGroup}>
+                      <Button
+                        size="sm"
+                        icon={<Copy />}
+                        onClick={async () => {
+                          const ok = await copyText(procSummary.formattedText);
+                          if (ok) toast.success("资产处理清单已复制到剪贴板");
+                        }}
+                      >
+                        一键复制
+                      </Button>
+                      <Button size="sm" variant="primary" icon={<Download />} onClick={handleExportChecklistTxt}>
+                        导出 .txt 清单
+                      </Button>
+                    </div>
+                  }
+                >
+                  <Textarea rows={14} readOnly value={procSummary.formattedText} style={{ lineHeight: 1.7 }} />
+                </Panel>
+              </>
+            ) : (
+              <Panel>
+                <EmptyState cat title="等待读取 831 资产处理状态" description="点击上方「读取 831 资产状态并生成清单」，不会触发任何生成或扣费任务" />
+              </Panel>
+            )}
           </div>
         )}
       </div>
@@ -567,17 +597,31 @@ export default function AssetUpload({ tool }: ToolPageProps) {
       <Dialog
         open={Boolean(previewCard)}
         onClose={() => setPreviewCard(null)}
-        title={previewCard?.name || "资产预览"}
-        description={previewCard?.markerId ? `内容指纹：${previewCard.markerId}` : undefined}
+        title={previewCard ? `${previewCard.name}（共 ${Math.max(1, previewCard.imageCount)} 张原图）` : ""}
         size="md"
+        footer={<Button onClick={() => setPreviewCard(null)}>关闭</Button>}
       >
-        {previewCard?.imageUrl && (
-          <div style={{ textAlign: "center" }}>
-            <img
-              src={authMediaUrl(previewCard.imageUrl)}
-              alt={previewCard.name}
-              style={{ maxWidth: "100%", maxHeight: 480, borderRadius: "var(--r-sm)", objectFit: "contain" }}
-            />
+        {previewCard && (
+          <div className="hh-col hh-gap-3">
+            {previewCard.selectedImg && (
+              <img
+                src={previewCard.selectedImg}
+                alt={previewCard.name}
+                style={{ width: "100%", maxHeight: 380, objectFit: "contain", borderRadius: 8 }}
+              />
+            )}
+            {(previewCard.imageUrls || []).length > 1 && (
+              <div className="hh-row-wrap hh-gap-2">
+                {previewCard.imageUrls!.map((u, idx) => (
+                  <img
+                    key={idx}
+                    src={u}
+                    alt={`${previewCard.name}-${idx + 1}`}
+                    style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 6, border: "1px solid var(--border)" }}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         )}
       </Dialog>
