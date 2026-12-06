@@ -85,7 +85,7 @@
   50% { transform: rotate(3deg); }
 }
 
-/* ================================================================ 网页桌宠宿主（旧版 #browserPetHost） */
+/* ================================================================ 网页桌宠宿主（含悬停缩小/还原与关闭控制条） */
 .host {
   position: fixed;
   right: 26px;
@@ -98,6 +98,96 @@
   animation: petEnter var(--t-slow) var(--ease);
 }
 .hostDragging { cursor: grabbing; }
+
+.hostMinimized {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-elevated, var(--surface)) 92%, var(--accent-soft));
+  border: 1.5px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: var(--shadow-2), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.hostMinimized:hover {
+  transform: scale(1.06);
+  border-color: var(--accent);
+}
+
+.miniPillInner {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.ctrlBar {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--bg-elevated, var(--surface)) 92%, transparent);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-2);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transform: translateY(-2px) scale(0.95);
+  transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.ctrlBarMini {
+  top: -12px;
+  right: -10px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.host:hover .ctrlBar,
+.host:focus-within .ctrlBar,
+.ctrlBar:hover {
+  opacity: 1;
+  transform: none;
+}
+
+.ctrlBtn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: var(--surface-1, var(--surface-2));
+  color: var(--text);
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.ctrlBtn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.ctrlBtnClose:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+
+.ctrlBtn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
 
 .nameTag {
   position: absolute;

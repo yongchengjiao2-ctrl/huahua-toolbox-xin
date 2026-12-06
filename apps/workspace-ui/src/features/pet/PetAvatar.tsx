@@ -34,6 +34,8 @@ export interface PetAvatarProps {
   columns?: number;
   kind?: string;
   localReady?: boolean;
+  /** 可选：按需同步完成后用于刷新图片缓存的版本号 */
+  cacheKey?: string | number;
   className?: string;
 }
 
@@ -47,6 +49,12 @@ const KNOWN_SHEET_META: Record<string, { frames: number; columns: number; kind: 
   "desk-otter": { frames: 72, columns: 8, kind: "atlas" },
   "desk-otter--zihualiu1997": { frames: 72, columns: 8, kind: "atlas" },
 };
+
+function appendCacheKey(url: string, cacheKey?: string | number): string {
+  if (cacheKey === undefined || cacheKey === "" || cacheKey === 0) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}v=${encodeURIComponent(String(cacheKey))}`;
+}
 
 function resolveSheetMeta(
   characterId: string | undefined,
@@ -69,10 +77,10 @@ function resolveSheetMeta(
 }
 
 /**
- * 真实透明 RGBA 精灵桌宠组件（彻底淘汰假圆球/假矢量占位）：
- *  - 本地已就绪的多帧精灵图集（469 桌宠库）：直接用 <canvas> 逐帧渲染真实 RGBA 精灵图集动画（待机/巡逻/挥手/跳跃/专注）
- *  - 卡片静态预览 / 远程待下载角色：请求后端真实裁切的第 0 帧 PNG 流
- *  - 缺省或无 pet-library 时优雅回退显示内置金渐层小猫透明图 huahua-wave-256.png
+ * 真实透明 RGBA 精灵桌宠组件：
+ *  - 本地已就绪的多帧精灵图集（469 桌宠库）：用 <canvas> 逐帧渲染真实 RGBA 精灵图集动画
+ *  - 卡片静态预览 / 按需下载角色：统一请求 /api/v1/ecosystem/pets/preview?id=<id>&mode=frame（后端自动按需下载远程图集或生成差异化角色精灵）
+ *  - 仅在接口请求失败时回退至内置金渐层小猫透明图 huahua-wave-256.png
  */
 export function PetAvatar({
   characterId,
@@ -85,6 +93,7 @@ export function PetAvatar({
   columns,
   kind,
   localReady,
+  cacheKey,
   className,
 }: PetAvatarProps) {
   const id = String(characterId || "huahua-kitten").trim();
@@ -98,7 +107,7 @@ export function PetAvatar({
   useEffect(() => {
     setImgFallback(false);
     setSheetFailed(false);
-  }, [id, previewUrl, spriteUrl]);
+  }, [id, previewUrl, spriteUrl, cacheKey, localReady]);
 
   // 真实多帧 RGBA 精灵图集 Canvas 逐帧播放器
   useEffect(() => {
@@ -113,8 +122,10 @@ export function PetAvatar({
     const img = new Image();
     img.crossOrigin = "anonymous";
 
-    const rawSheetUrl =
-      spriteUrl || `/api/v1/ecosystem/pets/preview?id=${encodeURIComponent(id)}&mode=sheet`;
+    const rawSheetUrl = appendCacheKey(
+      spriteUrl || `/api/v1/ecosystem/pets/preview?id=${encodeURIComponent(id)}&mode=sheet`,
+      cacheKey
+    );
     img.src = authMediaUrl(rawSheetUrl);
 
     img.onerror = () => {
@@ -125,7 +136,6 @@ export function PetAvatar({
       if (cancelled) return;
       const w = img.naturalWidth;
       const h = img.naturalHeight;
-      // 如果后端回退到了 256x256 单帧图，则切换为单帧透明 PNG 展示
       if (w < 512) {
         setSheetFailed(true);
         return;
@@ -189,7 +199,7 @@ export function PetAvatar({
       cancelled = true;
       if (timerId) window.clearInterval(timerId);
     };
-  }, [id, act, size, sheetMeta, spriteUrl, sheetFailed]);
+  }, [id, act, size, sheetMeta, spriteUrl, sheetFailed, cacheKey]);
 
   if (sheetMeta && !sheetFailed) {
     return (
@@ -207,10 +217,8 @@ export function PetAvatar({
     );
   }
 
-  const resolvedImgSrc =
-    imgFallback || id === "huahua-kitten"
-      ? FALLBACK_HUAHUA_PNG
-      : authMediaUrl(previewUrl || `/api/v1/ecosystem/pets/preview?id=${encodeURIComponent(id)}&mode=frame`);
+  const baseFrameUrl = previewUrl || `/api/v1/ecosystem/pets/preview?id=${encodeURIComponent(id)}&mode=frame`;
+  const resolvedImgSrc = imgFallback ? FALLBACK_HUAHUA_PNG : authMediaUrl(appendCacheKey(baseFrameUrl, cacheKey));
 
   return (
     <div
@@ -222,6 +230,7 @@ export function PetAvatar({
         alt={id}
         width={size}
         height={size}
+        loading="lazy"
         draggable={false}
         className={s.spriteImg}
         onError={() => {

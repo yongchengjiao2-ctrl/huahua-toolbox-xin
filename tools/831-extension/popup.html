@@ -1,37 +1,41 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-appearance="dark" data-accent="warm">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>831 高清素材下载器</title>
+  <title>831 助手 · 花花工具箱</title>
   <link rel="stylesheet" href="popup.css">
-<link rel="stylesheet" href="episode-progress.css">
-<link rel="stylesheet" href="duration.css">
+  <link rel="stylesheet" href="episode-progress.css">
+  <link rel="stylesheet" href="duration.css">
 </head>
 <body class="episode-compact">
-  <main style="display: flex; flex-direction: column; gap: 12px; padding: 12px;">
+  <main class="hh-ext-main">
     <header class="assistant-header">
-      <button id="collapsePanel" class="panel-collapse-button" type="button" title="收起/展开工具面板" aria-label="收起工具面板"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <div style="display: flex; align-items: center; gap: 12px;">
-        <img class="logo" src="icons/cat-48.png" alt="猫头 Logo">
-        <div>
-          <h1 style="margin: 0; font-size: 16px;">831 助手 <small id="assistantVersion"></small></h1>
-          <p style="margin: 0; font-size: 12px; color: #666;">剧集下载 · 剧本分析 · 资产图上传</p>
+      <button id="collapsePanel" class="panel-collapse-button" type="button" title="收起/展开工具面板" aria-label="收起工具面板">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <div class="assistant-brand">
+        <img class="logo" src="icons/cat-48.png" alt="花花 Logo">
+        <div class="assistant-title-wrap">
+          <h1>831 助手 <small id="assistantVersion"></small></h1>
+          <p>剧集下载 · 剧本分析 · 资产图上传</p>
         </div>
       </div>
     </header>
-    <div id="collapsedHint" class="collapsed-hint" hidden>高清素材下载器已收起，点击右上角“展开”继续使用。</div>
+    <div id="collapsedHint" class="collapsed-hint" hidden>831 助手已收起，点击左上角展开按钮继续使用。</div>
 
-    <div id="status" class="status" style="margin: 0; font-weight: bold;">请在 831 动画助手的管理页面使用。</div>
+    <div id="status" class="status">请在 831 动画助手的管理页面使用。</div>
 
-    <div class="tabs" style="display: flex; background: #f0f0f0; border-radius: 8px; padding: 4px;">
-      <button id="tabEpisode" style="flex: 1; border: none; background: transparent; padding: 8px; border-radius: 6px; font-weight: normal; cursor: pointer; color: #666;">剧集下载</button>
-      <button id="tabDuration" type="button">时长统计</button>
-      <button id="tabGeneration" type="button">定时生视频</button>
-      <button id="tabScript" style="flex: 1; border: none; background: transparent; padding: 8px 4px; border-radius: 6px; font-weight: normal; cursor: pointer; color: #666;">添加剧本</button>
-      <button id="tabAnalysis" style="flex: 1; border: none; background: transparent; padding: 8px 4px; border-radius: 6px; font-weight: normal; cursor: pointer; color: #666;">批量分析</button>
-      <button id="tabAssetUpload" type="button">批量上传资产图</button>
-      <button id="tabAssetProcess" type="button">资产处理</button>
+    <div class="tabs" role="tablist" aria-label="831 扩展功能切换">
+      <button id="tabEpisode" class="is-active" type="button" role="tab">剧集下载</button>
+      <button id="tabDuration" type="button" role="tab">时长统计</button>
+      <button id="tabGeneration" type="button" role="tab">定时生视频</button>
+      <button id="tabScript" type="button" role="tab">添加剧本</button>
+      <button id="tabAnalysis" type="button" role="tab">批量分析</button>
+      <button id="tabAssetUpload" type="button" role="tab">资产上传</button>
+      <button id="tabAssetProcess" type="button" role="tab">资产处理</button>
     </div>
 
     <section id="generationSection" class="duration-tool generation-tool" style="display:none" aria-label="定时生成视频">
@@ -41,27 +45,39 @@
       <p id="generationTemplateHint" role="status" aria-live="polite"></p>
       <button id="generationRead" class="primary" type="button">读取左侧作品 / 恢复任务</button>
       <p id="generationStatus" role="status" aria-live="polite">请在左侧打开作品片段管理页。定时运行时保持花花开启、电脑唤醒且该作品页面不切换。</p>
-      <section id="generationSettings" aria-label="章节区间、模型与定时设置"><h3>章节区间、模型与定时设置</h3>
-      <div class="generation-pair"><div><label for="generationFrom">开始章节</label><input id="generationFrom" type="text" list="generationChapters" placeholder="例如30或30-1" autocomplete="off"></div><div><label for="generationTo">结束章节（含）</label><input id="generationTo" type="text" list="generationChapters" placeholder="例如32或32-3" autocomplete="off"></div></div>
-      <datalist id="generationChapters"></datalist><p>输入30包含第30集全部片段；输入30-1只定位该片段。例如30至32，包含第30至32集的全部内容。</p>
-      <label for="generationModel">AI模型</label><select id="generationModel"></select>
-      <label for="generationSupplier">供应商</label><select id="generationSupplier"></select>
-      <div class="generation-pair"><div><label for="generationRatio">画面比例</label><select id="generationRatio"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:3</option><option>3:4</option><option>21:9</option></select></div><div><label for="generationResolution">分辨率</label><select id="generationResolution"></select></div></div>
-      <label for="generationConcurrency">同时提交数量（自定，无固定上限）</label><input id="generationConcurrency" type="number" min="1" step="1" value="12">
-      <label for="generationTime">启动日期与时间（本机时间）</label><input id="generationTime" type="datetime-local">
-      <button id="generationSchedule" class="primary" type="button">开启定时生成</button>
-      <button id="generationStart" type="button">立即批量生成</button>
-</section>
-      <p id="generationSummary" role="status"></p><p id="generationPhase" role="status"></p><div id="generationIssues" hidden></div>
+      <section id="generationSettings" aria-label="章节区间、模型与定时设置">
+        <h3>章节区间、模型与定时设置</h3>
+        <div class="generation-pair">
+          <div><label for="generationFrom">开始章节</label><input id="generationFrom" type="text" list="generationChapters" placeholder="例如30或30-1" autocomplete="off"></div>
+          <div><label for="generationTo">结束章节（含）</label><input id="generationTo" type="text" list="generationChapters" placeholder="例如32或32-3" autocomplete="off"></div>
+        </div>
+        <datalist id="generationChapters"></datalist>
+        <p>输入30包含第30集全部片段；输入30-1只定位该片段。例如30至32，包含第30至32集的全部内容。</p>
+        <label for="generationModel">AI模型</label><select id="generationModel"></select>
+        <label for="generationSupplier">供应商</label><select id="generationSupplier"></select>
+        <div class="generation-pair">
+          <div><label for="generationRatio">画面比例</label><select id="generationRatio"><option>16:9</option><option>9:16</option><option>1:1</option><option>4:3</option><option>3:4</option><option>21:9</option></select></div>
+          <div><label for="generationResolution">分辨率</label><select id="generationResolution"></select></div>
+        </div>
+        <label for="generationConcurrency">同时提交数量（自定，无固定上限）</label><input id="generationConcurrency" type="number" min="1" step="1" value="12">
+        <label for="generationTime">启动日期与时间（本机时间）</label><input id="generationTime" type="datetime-local">
+        <button id="generationSchedule" class="primary" type="button">开启定时生成</button>
+        <button id="generationStart" class="secondary" type="button">立即批量生成</button>
+      </section>
+      <p id="generationSummary" role="status"></p>
+      <p id="generationPhase" role="status"></p>
+      <div id="generationIssues" hidden></div>
       <label for="generationFailed">选择失败分镜</label><select id="generationFailed"><option value="all">全部失败分镜</option></select>
       <label for="generationRetryMode">续点方式</label><select id="generationRetryMode"><option value="continuous">持续续点，直到成功或手动停止</option><option value="round">本轮普通失败最多2次</option></select>
       <button id="generationRetry" class="primary" type="button">持续续点失败分镜</button>
-
-      <div class="generation-pair"><button id="generationStop" type="button">停止后续提交</button><button id="generationResume" type="button">继续任务</button></div>
-
-      <button id="generationReport" hidden type="button">导出核验网页报告到桌面</button>
+      <div class="generation-pair">
+        <button id="generationStop" class="secondary" type="button">停止后续提交</button>
+        <button id="generationResume" class="secondary" type="button">继续任务</button>
+      </div>
+      <button id="generationReport" class="secondary" hidden type="button">导出核验网页报告到桌面</button>
       <p>记录自动保存到本机。持续模式直到成功或手动停止；不修改提示词与图片。</p>
     </section>
+
     <section id="sectionDuration" class="duration-tool" style="display:none" aria-label="时长统计">
       <h2>片段时长统计</h2>
       <label for="durationTemplate">分镜模板</label><select id="durationTemplate" aria-describedby="durationTemplateHint"></select>
@@ -76,6 +92,7 @@
         <h3>每人约30分钟 · 不重叠</h3><div id="durationGroups"></div>
       </div>
     </section>
+
     <div id="sectionAssetProcess" style="display:none">
       <section class="asset-upload-card">
         <strong>人物与场景名称导出</strong>
@@ -89,12 +106,13 @@
         <label for="assetProcessFile">导入剧本（可选）</label>
         <input id="assetProcessFile" type="file" accept=".txt,.md,.doc,.docx">
         <textarea id="assetProcessScript" class="script-input" rows="5" placeholder="也可直接粘贴剧本"></textarea>
-        <label><input id="assetProcessPrompt" type="checkbox" checked>附上让 ChatGPT 编写出图提示词的要求</label>
-        <textarea id="assetProcessOutput" class="script-input" rows="15" readonly aria-label="去重后的资产导出预览"></textarea>
+        <label class="asset-upload-option"><input id="assetProcessPrompt" type="checkbox" checked>附上让 ChatGPT 编写出图提示词的要求</label>
+        <textarea id="assetProcessOutput" class="script-input" rows="12" readonly aria-label="去重后的资产导出预览"></textarea>
         <button id="assetProcessCopy" class="primary" type="button" disabled>复制到 ChatGPT</button>
         <button id="assetProcessDownload" class="secondary" type="button" disabled>导出 TXT</button>
       </section>
     </div>
+
     <div id="sectionAssetUpload" style="display:none">
       <section class="asset-upload-card">
         <label for="assetUploadUrl">目标资产管理网址</label>
@@ -126,17 +144,17 @@
           <label class="script-label" for="segmentSupplier">文本供应商（分镜）</label><select id="segmentSupplier" class="script-input"></select>
           <div id="segmentFields"></div>
           <div id="segmentSummary" class="segment-summary">等待识别片段管理章节。</div>
-          <div id="segmentRangeControls" style="margin:8px 0;">
-            <div style="display:flex;gap:6px;margin-bottom:6px;">
-              <button id="segmentSelectAll" class="secondary" type="button" style="flex:1;margin:0;padding:6px;font-size:12px;">全选</button>
-              <button id="segmentDeselectAll" class="secondary" type="button" style="flex:1;margin:0;padding:6px;font-size:12px;">取消全选</button>
+          <div id="segmentRangeControls" class="range-controls-box">
+            <div class="btn-row-2">
+              <button id="segmentSelectAll" class="secondary" type="button">全选</button>
+              <button id="segmentDeselectAll" class="secondary" type="button">取消全选</button>
             </div>
-            <div style="display:flex;align-items:center;gap:5px;font-size:12px;">
-              <span>从第</span><input id="segmentRangeStart" type="number" min="1" value="1" style="width:48px;padding:4px;border:1px solid #ccc;border-radius:4px;">
-              <span>章 到第</span><input id="segmentRangeEnd" type="number" min="1" value="10" style="width:48px;padding:4px;border:1px solid #ccc;border-radius:4px;"><span>章</span>
-              <button id="segmentSelectRange" class="secondary" type="button" style="flex:1;margin:0;padding:6px;font-size:12px;">选择区间</button>
+            <div class="range-input-row">
+              <span>从第</span><input id="segmentRangeStart" class="range-num" type="number" min="1" value="1">
+              <span>章 到第</span><input id="segmentRangeEnd" class="range-num" type="number" min="1" value="10"><span>章</span>
+              <button id="segmentSelectRange" class="secondary range-apply-btn" type="button">选择区间</button>
             </div>
-            <div id="segmentSelectionSummary" style="margin-top:6px;color:#618372;font-size:12px;">已选择 0 章</div>
+            <div id="segmentSelectionSummary" class="selection-summary">已选择 0 章</div>
           </div>
           <div id="segmentList" class="segment-list" hidden></div>
           <button id="scanSegments" class="secondary" type="button">识别片段管理章节</button>
@@ -146,55 +164,55 @@
           <div id="segmentStatus" class="segment-status">按接口读取全部章节，不受网页筛选、滚动和虚拟列表限制；失败章节保留明细，不重复自动扣费重试。</div>
         </div>
       </section>
-
-
     </div>
 
-    <section class="path-card" style="margin: 0;">
+    <section class="path-card">
       <label>保存文件夹</label>
       <div id="folderName" class="folder-name">尚未选择</div>
-      <div style="display: flex; gap: 8px;">
-         <button id="chooseFolder" class="folder-button" style="flex: 1;">选择位置</button>
-         <button id="testFolder" class="folder-test" style="flex: 1;">测试写入</button>
+      <div class="btn-row-2">
+        <button id="chooseFolder" class="folder-button" type="button">选择位置</button>
+        <button id="testFolder" class="folder-test" type="button">测试写入</button>
       </div>
-      <small style="display: block; margin-top: 4px;">首次需授权。文件将按页面名称自动建文件夹归档。</small>
+      <small>首次需授权。文件将按页面名称自动建文件夹归档。</small>
     </section>
 
     <!-- 剧集下载部分 -->
     <div id="sectionEpisode">
-      <section style="border: 1px solid #eaeaea; border-radius: 8px; padding: 12px; box-sizing: border-box;">
-        <div id="episodeControls" style="display: none; margin-bottom: 8px;">
-          <div style="display: flex; gap: 6px; margin-bottom: 6px;">
-            <button id="selectAll" class="secondary" type="button" style="flex:1; margin:0; padding:6px; font-size:12px;">全选</button>
-            <button id="deselectAll" class="secondary" type="button" style="flex:1; margin:0; padding:6px; font-size:12px;">取消全选</button>
+      <section class="episode-panel-card">
+        <div id="episodeControls" class="range-controls-box" style="display: none;">
+          <div class="btn-row-2">
+            <button id="selectAll" class="secondary" type="button">全选</button>
+            <button id="deselectAll" class="secondary" type="button">取消全选</button>
           </div>
-          <div style="display: flex; align-items: center; gap: 6px;">
-            <span style="font-size:12px; white-space:nowrap;">从第</span>
-            <input id="rangeStart" type="number" min="1" value="1" style="width:50px; padding:4px; border:1px solid #ccc; border-radius:4px; font-size:12px;">
-            <span style="font-size:12px; white-space:nowrap;">章 到第</span>
-            <input id="rangeEnd" type="number" min="1" value="10" style="width:50px; padding:4px; border:1px solid #ccc; border-radius:4px; font-size:12px;">
-            <span style="font-size:12px; white-space:nowrap;">章</span>
-            <button id="selectRange" class="secondary" type="button" style="flex:1; margin:0; padding:6px; font-size:12px;">选择区间</button>
+          <div class="range-input-row">
+            <span>从第</span>
+            <input id="rangeStart" class="range-num" type="number" min="1" value="1">
+            <span>章 到第</span>
+            <input id="rangeEnd" class="range-num" type="number" min="1" value="10">
+            <span>章</span>
+            <button id="selectRange" class="secondary range-apply-btn" type="button">选择区间</button>
           </div>
         </div>
-        <div id="episodeList" class="episode-list" style="height: 150px; overflow-y: auto; margin-bottom: 8px; border: 1px solid #eaeaea; border-radius: 4px; padding: 8px; display: none; font-size: 13px;">
+        <div id="episodeList" class="episode-list" style="display: none;">
           <!-- Chapters will be rendered here dynamically -->
         </div>
-        <div class="episode-utilities"><button id="scanEpisodes" class="secondary" style="width: 100%;">扫描当前页面章节</button>
-        <button id="exportEpisodeReport" class="secondary" type="button" style="width:100%;margin-top:8px;">导出下载报告</button> </div>
+        <div class="episode-utilities">
+          <button id="scanEpisodes" class="secondary" type="button">扫描当前页面章节</button>
+          <button id="exportEpisodeReport" class="secondary" type="button">导出下载报告</button>
+        </div>
         <div id="episodeProgress" class="episode-progress" hidden>
           <div class="episode-progress-track"><div id="episodeProgressFill" class="episode-progress-fill"></div></div>
           <div id="episodeProgressText" class="episode-progress-text">准备中</div>
         </div>
 
-        <div id="episodeActions" style="display: none; flex-direction: column; gap: 8px; margin-top: 8px;">
-          <button id="downloadSelectedEpisodes" class="primary" style="width: 100%;">下载选中章节视频</button>
-          <button id="downloadAllEpisodes" class="primary" style="width: 100%;">一键下载全部视频</button>
+        <div id="episodeActions" class="episode-actions-row" style="display: none;">
+          <button id="downloadSelectedEpisodes" class="primary" type="button">下载选中章节视频</button>
+          <button id="downloadAllEpisodes" class="primary" type="button">一键下载全部视频</button>
         </div>
       </section>
     </div>
 
-    <!-- 自动添加剧本（独立模块，不改动资产/剧集下载逻辑） -->
+    <!-- 自动添加剧本（独立模块） -->
     <div id="sectionScript" style="display: none;">
       <section class="script-card">
         <label class="script-label" for="scriptTargetUrl">目标章节页</label>
@@ -205,22 +223,22 @@
         <input id="scriptFile" type="file" accept=".doc,.docx,.txt,.md,.rtf,.html,.htm" hidden>
         <div id="scriptFileName" class="script-file-name">尚未选择（支持 .doc / .docx / .txt 等）</div>
 
-        <label style="display:flex;align-items:flex-start;gap:6px;margin:10px 0 4px;font-size:12px;color:#555;cursor:pointer;">
-          <input id="scriptPreserveChapters" type="checkbox" style="margin-top:2px;">
+        <label class="script-check-option">
+          <input id="scriptPreserveChapters" type="checkbox">
           <span><strong>按原章节直接上传（不拆分）</strong><br><small>保留原场次标题和完整正文，不拆集、不重新分章。2000 字以内直接上传；仅标注超过 2000 字的章节，超长章节也不自动拆分。</small></span>
         </label>
 
-        <label style="display:flex;align-items:flex-start;gap:6px;margin:10px 0 4px;font-size:12px;color:#555;cursor:pointer;">
-          <input id="scriptContinueMode" type="checkbox" style="margin-top:2px;">
+        <label class="script-check-option">
+          <input id="scriptContinueMode" type="checkbox">
           <span><strong>继续添加模式</strong><br><small>自动跳过网页已有最大场次及之前内容。例如已有“33-3”，只上传其后场次，无需删除旧文件。</small></span>
         </label>
 
         <div id="scriptSummary" class="script-summary" hidden></div>
         <details id="scriptOversizedSummary" class="script-oversized" hidden>
           <summary id="scriptOversizedTitle"></summary>
-          <div style="display:flex;gap:6px;margin:8px 0">
-            <button id="scriptExportText" type="button" style="flex:1">导出清单</button>
-            <button id="scriptExportImage" type="button" style="flex:1">保存长图</button>
+          <div class="btn-row-2" style="margin:8px 0">
+            <button id="scriptExportText" class="secondary" type="button">导出清单</button>
+            <button id="scriptExportImage" class="secondary" type="button">保存长图</button>
           </div>
           <div id="scriptOversizedList" class="script-oversized-list"></div>
         </details>
@@ -231,27 +249,27 @@
         <div id="scriptPreview" class="script-preview" hidden></div>
 
         <button id="uploadScript" class="primary" type="button" disabled>自动添加剧本到网页</button>
-        <button id="cancelScriptUpload" class="script-cancel" type="button" hidden>🛑 取消上传</button>
+        <button id="cancelScriptUpload" class="script-cancel" type="button" hidden>停止上传</button>
         <div id="scriptStatus" class="script-status">选择文件后会先解析和检查，不会立即上传。</div>
       </section>
     </div>
 
-    <button id="cancelTask" class="secondary" style="display: none; background: #ffebee; color: #d32f2f; border-color: #ffcdd2;">🛑 取消当前下载任务</button>
+    <button id="cancelTask" class="cancel-task-btn" type="button" style="display: none;">取消当前下载任务</button>
 
-    <details style="font-size: 11px; color: #666; background: #f9f9f9; padding: 8px; border-radius: 4px; border: 1px solid #eee;">
-       <summary style="cursor: pointer; font-weight: bold; outline: none;">📖 使用说明</summary>
-       <ul style="padding-left: 16px; margin: 4px 0 0 0;">
-         <li><strong>剧集下载</strong>：需在【片段管理】页面使用，工具会读取全部分镜的原视频并下载。</li>
-         <li><strong>视频命名</strong>：严格按照 <code>第四十七章-#2-1.mp4</code> 格式；同一 #分镜内按原视频列表顺序编号。</li>
-         <li><strong>批量分析</strong>：打开片段管理页，识别全部章节，选择分镜提示词、文本模型和供应商后依次分析。</li>
-       </ul>
+    <details class="usage-help">
+      <summary>使用说明</summary>
+      <ul>
+        <li><strong>剧集下载</strong>：需在【片段管理】页面使用，工具会读取全部分镜的原视频并下载。</li>
+        <li><strong>视频命名</strong>：严格按照 <code>第四十七章-#2-1.mp4</code> 格式；同一 #分镜内按原视频列表顺序编号。</li>
+        <li><strong>批量分析</strong>：打开片段管理页，识别全部章节，选择分镜提示词、文本模型和供应商后依次分析。</li>
+      </ul>
     </details>
   </main>
-<script src="file-system.js"></script>
+  <script src="file-system.js"></script>
   <script src="episode-progress.js"></script>
-<script src="episode-report.js"></script>
-<script src="episode-watchdog.js"></script>
-<script src="popup.js"></script>
+  <script src="episode-report.js"></script>
+  <script src="episode-watchdog.js"></script>
+  <script src="popup.js"></script>
   <script src="vendor/word-file-reader.js"></script>
   <script src="script-parser.js"></script>
   <script src="script-export.js"></script>
@@ -262,11 +280,11 @@
   <script src="asset-upload.js"></script>
   <script src="asset-process-core.js"></script>
   <script src="asset-process.js"></script>
-<script src="episode-layout.js"></script>
-<script src="duration-core.js"></script>
-<script src="duration-panel.js"></script>
-<script src="generation-core.js"></script>
-<script src="generation-report.js"></script>
-<script src="generation-panel.js"></script>
+  <script src="episode-layout.js"></script>
+  <script src="duration-core.js"></script>
+  <script src="duration-panel.js"></script>
+  <script src="generation-core.js"></script>
+  <script src="generation-report.js"></script>
+  <script src="generation-panel.js"></script>
 </body>
 </html>

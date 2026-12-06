@@ -1,7 +1,7 @@
 import { api } from "@/core/api";
 import { useConn } from "@/core/conn";
 
-export type EntTab = "games" | "music" | "film" | "piik";
+export type EntTab = "hub" | "music" | "film" | "games";
 
 export type ArcadeGameId =
   | "doudizhu"
@@ -151,21 +151,6 @@ export interface FilmWatchProgress {
   updatedAt?: string;
 }
 
-export interface PiikRoomInfo {
-  roomId: string;
-  title: string;
-  hostUserId?: string;
-  hostName?: string;
-  onlinePeers: number;
-  hasLiveFrame?: boolean;
-}
-
-export interface PiikPeer {
-  peerId: string;
-  userId: string;
-  displayName: string;
-}
-
 export interface LxMusicStatus {
   detected: boolean;
   exePath: string;
@@ -178,6 +163,64 @@ export interface LxMusicStatus {
   exeSizeBytes: number;
   running: boolean;
   pid?: number;
+}
+
+export interface LxMusicPlayResult {
+  query: string;
+  title: string;
+  artist?: string;
+  lxDetected: boolean;
+  lxLaunched: boolean;
+  handoffFile?: string;
+  previewUrl?: string;
+  artworkUrl?: string;
+  matchedTrack?: string;
+  matchedArtist?: string;
+  message: string;
+}
+
+export interface DramaMusicMoodMeta {
+  key: string;
+  label: string;
+  desc?: string;
+}
+
+export interface DramaMusicItem {
+  id: string;
+  rank: number;
+  rankDelta?: number;
+  rankDeltaLabel?: string;
+  isNew?: boolean;
+  title: string;
+  artist: string;
+  market?: string;
+  language?: string;
+  sourcePlatform?: string;
+  moodCategory?: string;
+  moodLabel?: string;
+  plotScenes?: string[];
+  dropHookHint?: string;
+  bpm?: number;
+  durationSec?: number;
+  commercialSafe?: boolean;
+  heatScore?: number;
+  heatDisplay?: string;
+  growthPct?: number;
+  linkedDramas?: string[];
+  sourceName?: string;
+}
+
+export interface DramaMusicResponse {
+  ok?: boolean;
+  total?: number;
+  allTotal?: number;
+  items?: DramaMusicItem[];
+  moodStats?: Array<{ mood: string; label: string; count: number }>;
+  filterOptions?: {
+    platforms?: string[];
+    languages?: string[];
+    moods?: DramaMusicMoodMeta[];
+  };
 }
 
 export interface HuahuaFilmStatus {
@@ -254,33 +297,6 @@ export interface RepublicStatus {
   manifestFiles: number;
   installedExe?: string;
   installed: boolean;
-}
-
-export interface LANInterfaceInfo {
-  name: string;
-  ip: string;
-  cidr?: string;
-  subnet: string;
-  preferred: boolean;
-  isVirtual: boolean;
-}
-
-export interface PiikLANStatus {
-  detected: boolean;
-  exePath: string;
-  piikDir: string;
-  captureExeDetected: boolean;
-  enableLanScript?: string;
-  running: boolean;
-  pid?: number;
-  lanAddress: string;
-  port: number;
-  lanUrl: string;
-  hostUrl: string;
-  qrUrl: string;
-  preferredAddress: string;
-  interfaces: LANInterfaceInfo[];
-  startedAt?: string;
 }
 
 export function currentPlayerDisplayName(fallback = "花花创作者"): string {
