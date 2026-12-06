@@ -351,6 +351,44 @@ func (s *Service) EnsureBootstrapAdmin(username, password string) (*UserAccount,
 	return &pub, nil
 }
 
+// HasPasswordAdmin reports whether at least one active admin user has a configured login password.
+func (s *Service) HasPasswordAdmin() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, u := range s.users {
+		if u != nil && u.Role == RoleAdmin && u.Status == StatusActive && strings.TrimSpace(u.PasswordHash) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// SetupAdminAccount configures an admin username+password and immediately issues a signed admin JWT.
+// Callers must enforce that either no passworded admin exists yet OR the caller is already an authenticated admin.
+func (s *Service) SetupAdminAccount(username, password string) (*UserAccount, string, error) {
+	u, err := s.EnsureBootstrapAdmin(username, password)
+	if err != nil {
+		return nil, "", err
+	}
+	s.mu.Lock()
+	live := s.users[u.ID]
+	if live == nil {
+		s.mu.Unlock()
+		return nil, "", errors.New("管理员账号初始化失败")
+	}
+	now := s.now()
+	live.LastLoginAt = &now
+	live.UpdatedAt = now
+	_ = s.saveLocked()
+	token, tokErr := s.issueTokenLocked(live, now)
+	pub := live.PublicView()
+	s.mu.Unlock()
+	if tokErr != nil {
+		return nil, "", tokErr
+	}
+	return &pub, token, nil
+}
+
 func (s *Service) Register(username, password, displayName string) (*UserAccount, string, error) {
 	cleanUser := normalizeUsername(username)
 	if len(cleanUser) < 3 || len(cleanUser) > 48 {

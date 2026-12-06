@@ -308,19 +308,35 @@ const portalStorefrontHTML = `<!doctype html>
 
     <!-- TAB 4: Client Download & Device Licensing -->
     <section id="tab-device" class="grid hidden">
+      <div class="card" id="machineVerifyCard" style="border-color:rgba(99,102,241,.55)">
+        <h3>一机一码 · 获取注册绑定验证码</h3>
+        <p class="muted">将花花工具箱客户端显示的本机硬件码粘贴到下方，系统将生成 15 分钟内有效的专属绑定验证码（HHV-...），返回客户端输入即可完成账号注册与本机绑定。</p>
+        <div class="field">
+          <label>客户端本机码（Machine ID）</label>
+          <input class="input" id="mvMachineInput" placeholder="如 HHM-XXXX-XXXX-XXXX-XXXX" />
+        </div>
+        <button class="btn" style="width:100%" onclick="issueMachineVerifyCode()">匹配本机码并生成验证码</button>
+        <div id="mvResultBox" class="hidden" style="margin-top:14px;padding:14px;border-radius:12px;background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.4)">
+          <div class="muted" style="margin-bottom:4px">您的专属注册绑定验证码（15 分钟有效）：</div>
+          <div class="row" style="justify-content:space-between;gap:10px">
+            <code id="mvCodeOut" style="font-size:20px;font-weight:800;letter-spacing:1.5px;color:#6ee7b7"></code>
+            <button class="btn secondary" type="button" onclick="copyMachineVerifyCode()">复制验证码</button>
+          </div>
+        </div>
+        <div class="msg" id="mvMsg"></div>
+      </div>
+
       <div class="card">
         <h3>客户端安装包下载</h3>
-        <p class="muted">在网页端完成注册与充值后，下载桌面客户端登录即可共享全部权益与一机一码授权。</p>
+        <p class="muted">在网页端完成一机一码校验后，下载桌面客户端登录即可共享全部权益与配套组件。</p>
         <div class="row" style="flex-wrap:wrap;margin-top:14px">
           <a class="btn" id="dlWinLink" href="#">下载 Windows 客户端 (x64)</a>
           <a class="btn secondary" id="dlMacLink" href="#">下载 macOS 客户端</a>
         </div>
-      </div>
-
-      <div class="card">
-        <h3>个人设备一机一码状态查询</h3>
+        <hr style="border:none;border-top:1px solid var(--border);margin:18px 0" />
+        <h4 style="margin:0 0 8px">个人设备授权状态查询</h4>
         <div class="field"><label>设备机器码（可留空查最近登录设备）</label><input class="input" id="devMachineInput" placeholder="HHM-XXXX-XXXX-XXXX-XXXX" /></div>
-        <button class="btn" onclick="queryDeviceStatus()">查询设备授权状态</button>
+        <button class="btn secondary" onclick="queryDeviceStatus()">查询设备授权状态</button>
         <div class="msg" id="devMsg"></div>
       </div>
     </section>
@@ -693,6 +709,27 @@ const portalStorefrontHTML = `<!doctype html>
       } catch (e) {}
     }
 
+    async function issueMachineVerifyCode() {
+      const m = (document.getElementById('mvMachineInput').value || '').trim();
+      if (!m) { showMsg('mvMsg', 'err', '请先粘贴客户端显示的本机设备码（HHM-...）'); return; }
+      try {
+        const data = await api('/api/v1/portal/machine-code/issue', { method: 'POST', body: JSON.stringify({ machineId: m }) });
+        document.getElementById('mvCodeOut').textContent = data.verifyCode || '';
+        document.getElementById('mvResultBox').classList.remove('hidden');
+        showMsg('mvMsg', 'ok', data.message || '绑定验证码已生成，请返回客户端输入');
+      } catch (e) { showMsg('mvMsg', 'err', e.message); }
+    }
+
+    function copyMachineVerifyCode() {
+      const code = (document.getElementById('mvCodeOut').textContent || '').trim();
+      if (!code) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(() => showMsg('mvMsg', 'ok', '已复制验证码：' + code));
+      } else {
+        showMsg('mvMsg', 'info', '请手动复制验证码：' + code);
+      }
+    }
+
     async function queryDeviceStatus() {
       if (!state.token) { showMsg('devMsg', 'err', '请先登录后查询设备一机一码状态'); return; }
       const m = document.getElementById('devMachineInput').value.trim();
@@ -746,8 +783,17 @@ const portalStorefrontHTML = `<!doctype html>
       } catch (e) {}
       await refreshMe();
 
-      // Take over WeChat OAuth2 redirect callback (?wechat_state=...) and Google OAuth (?oauth_code=...)
       const params = new URLSearchParams(window.location.search);
+      const qMachine = (params.get('machineId') || '').trim();
+      if (qMachine) {
+        const mvIn = document.getElementById('mvMachineInput');
+        if (mvIn) mvIn.value = qMachine;
+      }
+      if (window.location.hash === '#machine-verify' || qMachine) {
+        switchTab('device');
+      }
+
+      // Take over WeChat OAuth2 redirect callback (?wechat_state=...) and Google OAuth (?oauth_code=...)
       const oauthCode = (params.get('oauth_code') || '').trim();
       const oauthErr = (params.get('oauth_error') || '').trim();
       if (oauthCode || oauthErr) {

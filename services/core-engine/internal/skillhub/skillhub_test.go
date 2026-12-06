@@ -125,8 +125,8 @@ func TestBuiltInSeedsAndCategories(t *testing.T) {
 	}
 
 	items := svc.ListSkills(Actor{}, ListFilter{})
-	if len(items) != 8 {
-		t.Fatalf("expected 8 built-in seed skills/SOPs, got %d", len(items))
+	if len(items) != 9 {
+		t.Fatalf("expected 9 built-in seed skills/SOPs, got %d", len(items))
 	}
 
 	expectedIDs := []string{
@@ -138,6 +138,7 @@ func TestBuiltInSeedsAndCategories(t *testing.T) {
 		"seed-skill-tts-bgm-sync",
 		"seed-sop-episode-split-bilingual",
 		"seed-skill-collab-pipeline-template",
+		"builtin_skill_bgm_recommender",
 	}
 	byID := make(map[string]SkillItem, len(items))
 	for _, it := range items {
@@ -200,8 +201,8 @@ func TestBuiltInSeedsAndCategories(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload NewService failed: %v", err)
 	}
-	if got := len(reloaded.ListSkills(Actor{}, ListFilter{})); got != 8 {
-		t.Fatalf("expected 8 skills after disk reload, got %d", got)
+	if got := len(reloaded.ListSkills(Actor{}, ListFilter{})); got != 9 {
+		t.Fatalf("expected 9 skills after disk reload, got %d", got)
 	}
 }
 
@@ -1093,8 +1094,8 @@ func TestLikeToggleAndConcurrencySafety(t *testing.T) {
 
 	// Verify final counts are exact with zero lost increments
 	finalItems := env.svc.ListSkills(Actor{}, ListFilter{})
-	if len(finalItems) != 8+workers {
-		t.Fatalf("expected %d total skills after concurrent creates, got %d", 8+workers, len(finalItems))
+	if len(finalItems) != 9+workers {
+		t.Fatalf("expected %d total skills after concurrent creates, got %d", 9+workers, len(finalItems))
 	}
 	afterLike, _ := env.svc.GetSkill(Actor{}, targetID)
 	if afterLike.Likes != before.Likes+workers {

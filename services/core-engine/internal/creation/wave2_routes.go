@@ -358,6 +358,28 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 		})
 	}))
 
+	mux.HandleFunc("/api/v1/creation/audio-library/cloud/sync-daily", wrap(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSONResp(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+			return
+		}
+		var req struct {
+			MaxTracks int      `json:"maxTracks"`
+			Terms     []string `json:"terms"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req)
+		uid, uname, _ := actorFromReq(r)
+		res, err := s.SyncDailyCuratedToCloud(r.Context(), uid, uname, req.MaxTracks, req.Terms)
+		if err != nil {
+			writeCreationErr(w, err)
+			return
+		}
+		writeJSONResp(w, http.StatusOK, map[string]any{
+			"ok":     true,
+			"result": res,
+		})
+	}))
+
 	mux.HandleFunc("/api/v1/creation/audio-library/cloud/stream/", wrap(func(w http.ResponseWriter, r *http.Request) {
 		rawID := strings.TrimPrefix(r.URL.Path, "/api/v1/creation/audio-library/cloud/stream/")
 		if err := s.ServeCloudAudioStream(w, r, rawID); err != nil {

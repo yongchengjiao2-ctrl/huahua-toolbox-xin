@@ -423,27 +423,36 @@ func (m *Manager) ScanAndDetect() *RuntimeStatusSnapshot {
 	tts1Status := m.detectTTSComponent(ComponentTTS1, root, linkedCopy, activeCopy[ComponentTTS1])
 	tts2Status := m.detectTTSComponent(ComponentTTS2, root, linkedCopy, activeCopy[ComponentTTS2])
 	ttsUnifiedStatus, ttsInfo := m.buildUnifiedTTSStatus(root, linkedCopy[ComponentTTS], tts1Status, tts2Status, activeCopy[ComponentTTS])
+	huahuaEditStatus := m.detectHuahuaEdit(root, linkedCopy[ComponentHuahuaEdit], activeCopy[ComponentHuahuaEdit])
 	yingceStatus := m.detectYingce(root, linkedCopy[ComponentYingce], activeCopy[ComponentYingce])
 	lxMusicStatus := m.detectLxMusic(root, linkedCopy[ComponentLxMusic], activeCopy[ComponentLxMusic])
 	libvlcStatus := m.detectLibVLC(root, linkedCopy[ComponentLibVLC], activeCopy[ComponentLibVLC])
+	petPackStatus := m.detectPackDir(ComponentPetPack, "花花桌宠图集扩展包 (469 角色)", "pet-library", "catalog.json", root, linkedCopy[ComponentPetPack], activeCopy[ComponentPetPack])
+	arcadeStatus := m.detectPackDir(ComponentArcade, "单机怀旧游戏库 (FC/街机扩展包)", "arcade", "", root, linkedCopy[ComponentArcade], activeCopy[ComponentArcade])
 
 	now := time.Now()
 	ffStatus.UpdatedAt = now
 	tts1Status.UpdatedAt = now
 	tts2Status.UpdatedAt = now
 	ttsUnifiedStatus.UpdatedAt = now
+	huahuaEditStatus.UpdatedAt = now
 	yingceStatus.UpdatedAt = now
 	lxMusicStatus.UpdatedAt = now
 	libvlcStatus.UpdatedAt = now
+	petPackStatus.UpdatedAt = now
+	arcadeStatus.UpdatedAt = now
 
 	m.mu.Lock()
 	m.components[ComponentFFmpeg] = ffStatus
 	m.components[ComponentTTS] = ttsUnifiedStatus
 	m.components[ComponentTTS1] = tts1Status
 	m.components[ComponentTTS2] = tts2Status
+	m.components[ComponentHuahuaEdit] = huahuaEditStatus
 	m.components[ComponentYingce] = yingceStatus
 	m.components[ComponentLxMusic] = lxMusicStatus
 	m.components[ComponentLibVLC] = libvlcStatus
+	m.components[ComponentPetPack] = petPackStatus
+	m.components[ComponentArcade] = arcadeStatus
 	m.ttsInfo = ttsInfo
 	m.lastScannedAt = now
 	snap := m.buildSnapshotLocked()
@@ -554,6 +563,23 @@ func (m *Manager) LinkExistingRuntimeWithEndpoint(component, targetPath, endpoin
 		}
 		rec = linkedRecord{
 			Path:     vlcDir,
+			LinkedAt: time.Now(),
+		}
+
+	case ComponentHuahuaEdit, ComponentPetPack, ComponentArcade:
+		if rawPath == "" {
+			return nil, fmt.Errorf("%w: 请提供本机组件目录路径", ErrInvalidPath)
+		}
+		cleanDir := filepath.Clean(rawPath)
+		if abs, aErr := filepath.Abs(cleanDir); aErr == nil {
+			cleanDir = abs
+		}
+		fi, sErr := os.Stat(cleanDir)
+		if sErr != nil || !fi.IsDir() {
+			return nil, fmt.Errorf("%w: 组件目录不存在或不是文件夹: %s", ErrInvalidPath, cleanDir)
+		}
+		rec = linkedRecord{
+			Path:     cleanDir,
 			LinkedAt: time.Now(),
 		}
 	}
@@ -1123,9 +1149,12 @@ func (m *Manager) buildSnapshotLocked() *RuntimeStatusSnapshot {
 		ScannedAt:        m.lastScannedAt,
 		FFmpeg:           comps[ComponentFFmpeg],
 		TTS:              m.ttsInfo,
+		HuahuaEdit:       comps[ComponentHuahuaEdit],
 		Yingce:           comps[ComponentYingce],
 		LxMusic:          comps[ComponentLxMusic],
 		LibVLC:           comps[ComponentLibVLC],
+		PetPack:          comps[ComponentPetPack],
+		Arcade:           comps[ComponentArcade],
 		Components:       comps,
 		ActiveTasks:      tasks,
 	}
@@ -2141,12 +2170,18 @@ func normalizeComponent(raw string) (string, bool) {
 		return ComponentTTS1, true
 	case "tts2", "tts-2", "voxcpm":
 		return ComponentTTS2, true
+	case "huahua-edit", "huahua_edit", "codex-edit", "ai-edit":
+		return ComponentHuahuaEdit, true
 	case "yingce", "yingce-canvas", "canvas":
 		return ComponentYingce, true
 	case "lx-music", "lxmusic", "lx_music", "music":
 		return ComponentLxMusic, true
 	case "libvlc", "vlc", "huahua-film-vlc":
 		return ComponentLibVLC, true
+	case "pet-library", "pets", "pet-pack", "desktop-pet":
+		return ComponentPetPack, true
+	case "arcade", "games", "arcade-pack":
+		return ComponentArcade, true
 	default:
 		return "", false
 	}

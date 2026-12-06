@@ -160,8 +160,28 @@ func (s *Service) RegisterWave2EcosystemRoutes(mux *http.ServeMux, authWrap func
 		})
 	})
 
+	handle("/api/v1/ecosystem/pets/ensure", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeWave2JSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			ID  string   `json:"id"`
+			IDs []string `json:"ids"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req); err != nil {
+			writeWave2Err(w, fmt.Errorf("%w: 请求 JSON 无效", ErrEcoBadInput))
+			return
+		}
+		ids := req.IDs
+		if strings.TrimSpace(req.ID) != "" {
+			ids = append(ids, strings.TrimSpace(req.ID))
+		}
+		writeWave2JSON(w, http.StatusOK, s.EnsurePetsReady(ids))
+	})
+
 	// =========================================================================
-	// 2. LX Music (HUAHUA_MUSIC_DATA Crash Fix)
+	// 2. LX Music (HUAHUA_MUSIC_DATA Crash Fix + Direct Play/Search Bridge)
 	// =========================================================================
 	lxMusicStatusHandler := func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -175,6 +195,27 @@ func (s *Service) RegisterWave2EcosystemRoutes(mux *http.ServeMux, authWrap func
 	}
 	handle("/api/v1/ecosystem/lx-music/status", lxMusicStatusHandler)
 	handle("/api/v1/ecosystem/lxmusic/status", lxMusicStatusHandler)
+
+	handle("/api/v1/ecosystem/lx-music/play", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeWave2JSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+			return
+		}
+		var req struct {
+			Title  string `json:"title"`
+			Artist string `json:"artist"`
+			Query  string `json:"query"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req); err != nil {
+			writeWave2Err(w, fmt.Errorf("%w: 播放请求参数无效", ErrEcoBadInput))
+			return
+		}
+		res := s.PlayTrackInLxMusic(req.Title, req.Artist, req.Query)
+		writeWave2JSON(w, http.StatusOK, map[string]any{
+			"ok":     true,
+			"result": res,
+		})
+	})
 
 	handle("/api/v1/ecosystem/lx-music/launch", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

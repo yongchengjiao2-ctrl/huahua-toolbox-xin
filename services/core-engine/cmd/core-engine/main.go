@@ -589,23 +589,65 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	// 1. Public Endpoints (Exempt from JWT in both local and server modes)
 	// =========================================================================
 	mux.HandleFunc("/api/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		hw := licEng.HostIdentity()
 		resp := map[string]any{
-			"ok":             true,
-			"version":        buildVersion,
-			"mode":           mode,
-			"authRequired":   mode == "server",
-			"sandboxEnabled": paymentGw.IsSandboxAllowed(),
-			"dataDir":        cfg.DataDir,
-			"timestamp":      time.Now().Format(time.RFC3339),
+			"ok":               true,
+			"version":          buildVersion,
+			"mode":             mode,
+			"authRequired":     mode == "server",
+			"hasPasswordAdmin": authSvc.HasPasswordAdmin(),
+			"machineId":        hw.MachineID,
+			"fingerprintHash":  hw.FingerprintHash,
+			"sandboxEnabled":   paymentGw.IsSandboxAllowed(),
+			"dataDir":          cfg.DataDir,
+			"timestamp":        time.Now().Format(time.RFC3339),
 		}
 		if mode == "server" {
 			resp["leasePublicKey"] = memberEngine.LeasePublicKeyHex()
-		} else {
-			hw := licEng.HostIdentity()
-			resp["machineId"] = hw.MachineID
-			resp["fingerprintHash"] = hw.FingerprintHash
 		}
 		writeJSON(w, http.StatusOK, resp)
+	})
+
+	// Admin account password setup (fail-closed: allowed only when no passworded admin exists yet OR caller is already admin)
+	mux.HandleFunc("/api/v1/auth/admin-setup", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		if authSvc.HasPasswordAdmin() {
+			caller, authErr := authSvc.AuthenticateRequest(r)
+			if authErr != nil || caller == nil || caller.Role != auth.RoleAdmin {
+				writeErr(w, http.StatusForbidden, "管理员账号已配置，请直接使用管理员账号密码登录")
+				return
+			}
+		}
+		var req struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "请求参数格式无效")
+			return
+		}
+		u, token, err := authSvc.SetupAdminAccount(req.Username, req.Password)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		hw := licEng.HostIdentity()
+		memberEngine.EnsureUserAccount(u.ID, u.DisplayName)
+		if portalSvc != nil {
+			portalSvc.MirrorDirectUser(r.Context(), u.ID, u.Username, u.DisplayName, "", u.FriendCode, string(u.Role), hw.MachineID, licensing.ExtractClientIP(r))
+		}
+		syncUserToChatAndLAN(u, mode == "local")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":          true,
+			"user":        u,
+			"token":       token,
+			"accessToken": token,
+			"mode":        mode,
+			"machineId":   hw.MachineID,
+		})
 	})
 
 	mux.HandleFunc("/api/v1/auth/register", func(w http.ResponseWriter, r *http.Request) {
@@ -1459,6 +1501,18 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"reservation": res, "user": st, "action": "settled"})
+	})
+
+	// Reserved Yingce Canvas Unified Payment / Points Metering Bridge (linked to Huahua Membership)
+	yingceBilling := yingce.NewBillingBridge(memberEngine)
+	yingceBilling.RegisterRoutes(mux, func(r *http.Request) (string, string, string, bool) {
+		if u, err := authSvc.AuthenticateRequest(r); err == nil && u != nil {
+			return u.ID, u.Username, string(u.Role), true
+		}
+		if mode != "server" {
+			return "local-admin", "local-admin", string(auth.RoleAdmin), true
+		}
+		return "", "", "", false
 	})
 
 	// =========================================================================
@@ -2932,7 +2986,7 @@ func resolveLocalInstallerPath() string {
 
 func isPublicRoute(path string) bool {
 	switch path {
-	case "/api/v1/health", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/external-login",
+	case "/api/v1/health", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/admin-setup", "/api/v1/auth/external-login",
 		"/api/v1/payment/qr",
 		// M25 read-only sanitized public catalog pricing & standalone-download policy (never opens /api/v1/admin/entitlement/*)
 		"/api/v1/entitlement/public-matrix",
@@ -2949,6 +3003,9 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/sms/send",
 		"/api/v1/portal/auth/register",
 		"/api/v1/portal/auth/quick-register",
+		"/api/v1/portal/auth/register-machine",
+		"/api/v1/portal/machine-code/local",
+		"/api/v1/portal/machine-code/issue",
 		"/api/v1/portal/auth/login",
 		"/api/v1/portal/auth/sms-login",
 		"/api/v1/portal/auth/me",

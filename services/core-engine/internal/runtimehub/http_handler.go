@@ -86,6 +86,7 @@ func (m *Manager) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 	mux.HandleFunc("/api/v1/runtimes/link", guardMutate(m.handleLink))
 	mux.HandleFunc("/api/v1/runtimes/unlink", guardMutate(m.handleUnlink))
 	mux.HandleFunc("/api/v1/runtimes/download", guardMutate(m.handleDownload))
+	mux.HandleFunc("/api/v1/runtimes/batch-download", guardMutate(m.handleBatchDownload))
 	mux.HandleFunc("/api/v1/runtimes/tasks", guardRead(m.handleListTasks))
 	mux.HandleFunc("/api/v1/runtimes/tasks/cancel", guardMutate(m.handleCancelTaskBody))
 	mux.HandleFunc("/api/v1/runtimes/tasks/", func(w http.ResponseWriter, r *http.Request) {
@@ -215,6 +216,38 @@ func (m *Manager) handleDownload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"ok":   true,
 		"task": task,
+	})
+}
+
+func (m *Manager) handleBatchDownload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	var req struct {
+		Items []DownloadRequest `json:"items"`
+	}
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "批量下载参数无效: "+err.Error())
+		return
+	}
+	started := []*DownloadTask{}
+	errorsOut := []map[string]string{}
+	for _, it := range req.Items {
+		task, err := m.StartDownloadAndInstallWithOpts(it)
+		if err != nil {
+			errorsOut = append(errorsOut, map[string]string{
+				"component": it.Component,
+				"error":     err.Error(),
+			})
+			continue
+		}
+		started = append(started, task)
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"ok":      len(started) > 0 || len(errorsOut) == 0,
+		"started": started,
+		"errors":  errorsOut,
 	})
 }
 

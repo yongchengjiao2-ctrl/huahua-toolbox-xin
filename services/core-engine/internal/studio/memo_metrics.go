@@ -560,12 +560,16 @@ type DramaSnapshot struct {
 	Date                  string    `json:"date"` // YYYY-MM-DD
 	Favorites             *int64    `json:"favorites,omitempty"`
 	Heat                  *int64    `json:"heat,omitempty"`
+	Likes                 *int64    `json:"likes,omitempty"`
 	Reservations          *int64    `json:"reservations,omitempty"`
 	ReservationUnverified bool      `json:"reservationUnverified,omitempty"`
 	// PlayCount is preserved on disk for historical data integrity,
 	// but omitted from standard client views & exports per V4.1 rule unless verified!
 	PlayCount             *int64    `json:"playCount,omitempty"`
 	PlayCountVerified     bool      `json:"playCountVerified,omitempty"`
+	RankLabel             string    `json:"rankLabel,omitempty"`
+	SourcePlatform        string    `json:"sourcePlatform,omitempty"`
+	MatchedURL            string    `json:"matchedUrl,omitempty"`
 	UpdatedAt             time.Time `json:"updatedAt"`
 }
 
@@ -577,6 +581,10 @@ type DramaEntry struct {
 	Season         int              `json:"season"`
 	ShareLink      string           `json:"shareLink,omitempty"`
 	ReservationURL string           `json:"reservationUrl,omitempty"`
+	CoverURL       string           `json:"coverUrl,omitempty"`
+	SeriesID       string           `json:"seriesId,omitempty"`
+	SourcePlatform string           `json:"sourcePlatform,omitempty"`
+	RankLabel      string           `json:"rankLabel,omitempty"`
 	ReleaseDate    string           `json:"releaseDate,omitempty"` // YYYY-MM-DD
 	RenewalDate    string           `json:"renewalDate,omitempty"` // YYYY-MM-DD (版权/投放续期到期日)
 	SourceTitle    string           `json:"sourceTitle,omitempty"`

@@ -239,9 +239,14 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	// Free Registration & Open Login
 	mux.HandleFunc("/api/v1/portal/auth/register", s.handleRegister)
 	mux.HandleFunc("/api/v1/portal/auth/quick-register", s.handleQuickRegister)
+	mux.HandleFunc("/api/v1/portal/auth/register-machine", s.handleRegisterMachine)
 	mux.HandleFunc("/api/v1/portal/auth/login", s.handleLogin)
 	mux.HandleFunc("/api/v1/portal/auth/sms-login", s.handleSMSLogin)
 	mux.HandleFunc("/api/v1/portal/auth/me", s.handleMe)
+
+	// Website One-Machine-One-Code Verification
+	mux.HandleFunc("/api/v1/portal/machine-code/local", s.handleLocalMachineCode)
+	mux.HandleFunc("/api/v1/portal/machine-code/issue", s.handleIssueMachineVerifyCode)
 
 	// WeChat QR Scan + Mandatory Phone Binding
 	mux.HandleFunc("/api/v1/portal/auth/wechat/qr", s.handleWeChatQR)
@@ -1640,10 +1645,12 @@ func (s *Service) handlePublicSiteInfo(w http.ResponseWriter, r *http.Request) {
 		"googleEnabled":      gg.Enabled && gg.Configured,
 		"googleClientId":     googleClientID,
 		"googleRedirectUri":  gg.EffectiveRedirectURI,
-		"smsProvider":        s.cfg.SMSProvider,
-		"smsConfigured":      smsConfigured,
-		"smsDevEcho":         s.cfg.SMSDevEcho,
-		"smsDevMode":         s.shouldEchoSMSDevCode(),
+		"smsProvider":          s.cfg.SMSProvider,
+		"smsConfigured":        smsConfigured,
+		"smsEnabled":           smsConfigured,
+		"machineVerifyEnabled": true,
+		"smsDevEcho":           s.cfg.SMSDevEcho,
+		"smsDevMode":           s.shouldEchoSMSDevCode(),
 	})
 }
 

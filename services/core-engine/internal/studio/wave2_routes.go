@@ -861,6 +861,77 @@ func (s *Service) RegisterWave2StudioRoutes(mux *http.ServeMux, authWrap func(ht
 		writeStudioJSON(w, http.StatusOK, map[string]any{"drama": d})
 	}))
 
+	// 4b. Live Multi-Platform Drama Search Collect (works WITH or WITHOUT share links) + Home Cockpit + Live Hongguo Hot
+	mux.HandleFunc("/api/v1/studio/drama-metrics/v2/search-collect", wrap(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeStudioJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+			return
+		}
+		var req LiveDramaCollectRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 128<<10)).Decode(&req); err != nil {
+			writeStudioJSON(w, http.StatusBadRequest, map[string]any{"error": "剧集全网采集参数无效"})
+			return
+		}
+		res, saved, err := s.SearchAndCollectDramaMetrics(r.Context(), req)
+		if err != nil {
+			writeStudioHTTPErr(w, err)
+			return
+		}
+		writeStudioJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"fetched": res,
+			"drama":   saved,
+		})
+	}))
+
+	mux.HandleFunc("/api/v1/studio/drama-metrics/v2/collect-all", wrap(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeStudioJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+			return
+		}
+		results, matched := s.CollectAllRegisteredDramas(r.Context())
+		writeStudioJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"total":    len(results),
+			"matched":  matched,
+			"results":  results,
+			"myDramas": s.ListUnifiedMyDramas(),
+		})
+	}))
+
+	mux.HandleFunc("/api/v1/studio/hongguo-hot", wrap(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodPost {
+			writeStudioJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "GET/POST required"})
+			return
+		}
+		force := r.Method == http.MethodPost || r.URL.Query().Get("refresh") == "1"
+		snap, err := FetchHongguoHotRankings(r.Context(), force)
+		if err != nil {
+			writeStudioJSON(w, http.StatusOK, map[string]any{
+				"ok":       false,
+				"error":    err.Error(),
+				"sections": map[string][]HongguoHotDrama{"all": {}, "human": {}, "comic": {}, "ai": {}},
+				"allItems": []HongguoHotDrama{},
+			})
+			return
+		}
+		writeStudioJSON(w, http.StatusOK, map[string]any{
+			"ok":        true,
+			"fetchedAt": snap.FetchedAt.Format(time.RFC3339),
+			"sections":  snap.Sections,
+			"allItems":  snap.AllItems,
+		})
+	}))
+
+	mux.HandleFunc("/api/v1/studio/home-dashboard", wrap(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeStudioJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "GET required"})
+			return
+		}
+		actor := actorFromRequest(r, s.mode)
+		writeStudioJSON(w, http.StatusOK, s.BuildHomeDashboard(actor))
+	}))
+
 	// 5. Cost Ledger v2: Real ffprobe Folder Scanner & 831 Remote Duration Import
 	mux.HandleFunc("/api/v1/studio/cost-ledger/v2/scan-folder", wrap(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

@@ -390,6 +390,19 @@ func (s *Service) RenderPetPreviewPNG(petID, mode string) ([]byte, string, error
 	var localFile string
 	if found != nil {
 		localFile = resolvePetLocalSpritePath(libDir, found.ID, found.BundledFile)
+		if localFile == "" {
+			if cp := s.petCacheFilePath(found.ID); cp != "" {
+				if fi, err := os.Stat(cp); err == nil && !fi.IsDir() && fi.Size() > 64 {
+					localFile = cp
+				}
+			}
+		}
+		// Automatically fetch & cache remote pet sprite PNG on first request so all 469 pets actually link & open!
+		if localFile == "" && strings.TrimSpace(found.RemoteURL) != "" {
+			if downloaded, dErr := s.ensurePetSpriteDownloaded(found); dErr == nil && downloaded != "" {
+				localFile = downloaded
+			}
+		}
 	}
 
 	// If local RGBA spritesheet exists, serve full sheet or cropped frame-0 PNG
@@ -415,15 +428,17 @@ func (s *Service) RenderPetPreviewPNG(petID, mode string) ([]byte, string, error
 		}
 	}
 
-	// Graceful fallback: real transparent golden tabby cat PNG (huahua-wave-256.png)
-	if fb := s.DiscoverFallbackKittenPNG(); fb != "" {
-		if raw, err := os.ReadFile(fb); err == nil && len(raw) > 0 {
-			return raw, "image/png", nil
+	// Canonical Huahua kitten uses the real brand PNG when available
+	if id == "" || id == "huahua-kitten" {
+		if fb := s.DiscoverFallbackKittenPNG(); fb != "" {
+			if raw, err := os.ReadFile(fb); err == nil && len(raw) > 0 {
+				return raw, "image/png", nil
+			}
 		}
 	}
 
-	// Secondary fallback: default-dsh.png if pet-library exists
-	if libDir != "" {
+	// For default-dsh use bundled default-dsh.png if present
+	if (id == "dsh-default" || id == "default-dsh") && libDir != "" {
 		if raw, err := os.ReadFile(filepath.Join(libDir, "default-dsh.png")); err == nil && len(raw) > 0 {
 			if m == "sheet" {
 				return raw, "image/png", nil
@@ -431,6 +446,26 @@ func (s *Service) RenderPetPreviewPNG(petID, mode string) ([]byte, string, error
 			if cropped, err2 := cropFirstSpriteFramePNG(raw, &PetCharacter{Columns: 8, Frames: 48, Kind: "video"}); err2 == nil {
 				return cropped, "image/png", nil
 			}
+			return raw, "image/png", nil
+		}
+	}
+
+	// Distinct procedural character sprite fallback (never collapses all 469 pets to the exact same cat!)
+	if proc, pErr := renderProceduralPetPNG(id, found); pErr == nil && len(proc) > 0 {
+		s.mu.Lock()
+		if s.petPreviewCache == nil {
+			s.petPreviewCache = make(map[string][]byte)
+		}
+		if len(s.petPreviewCache) < 256 {
+			s.petPreviewCache[cacheKey] = proc
+		}
+		s.mu.Unlock()
+		return proc, "image/png", nil
+	}
+
+	// Ultimate fallback
+	if fb := s.DiscoverFallbackKittenPNG(); fb != "" {
+		if raw, err := os.ReadFile(fb); err == nil && len(raw) > 0 {
 			return raw, "image/png", nil
 		}
 	}

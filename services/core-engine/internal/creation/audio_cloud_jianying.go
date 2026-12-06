@@ -446,6 +446,7 @@ func (s *Service) QueryCloudAudio(opts CloudAudioQueryOptions) CloudAudioPage {
 			"overseasCount": overseasCount,
 			"categories":    cloudAudioCategories,
 			"localMode":     s.mode == "local",
+			"cloudDir":      s.audioCloudDir(),
 		},
 	}
 }
