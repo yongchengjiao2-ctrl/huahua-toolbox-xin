@@ -548,26 +548,146 @@ function setEpisodeProgress(current, total, text) {
   if (episodeProgressTextEl) episodeProgressTextEl.textContent = `${text || "处理中"}（${safeCurrent}/${safeTotal}）`;
 }
 
+function syncActiveTabPill(activeBtn) {
+  const buttons = document.querySelectorAll(".tabs > button");
+  buttons.forEach((btn) => {
+    const isAct = btn === activeBtn;
+    btn.classList.toggle("is-active", isAct);
+    btn.setAttribute("aria-selected", isAct ? "true" : "false");
+    btn.style.removeProperty("background");
+    btn.style.removeProperty("color");
+    btn.style.removeProperty("font-weight");
+    btn.style.removeProperty("box-shadow");
+  });
+}
+
+(function initHuahuaThemeBridge() {
+  const THEME_KEY = "huahua831ExtensionThemeV1";
+  const VAR_MAP = {
+    "--bg": "--hh-bg",
+    "--bg-app": "--hh-bg",
+    "--surface": "--hh-surface",
+    "--bg-elevated": "--hh-surface",
+    "--surface-1": "--hh-card",
+    "--surface-2": "--hh-card",
+    "--surface-hover": "--hh-card-hover",
+    "--border": "--hh-border",
+    "--border-strong": "--hh-border-strong",
+    "--text": "--hh-text",
+    "--text-2": "--hh-muted",
+    "--accent": "--hh-accent",
+    "--accent-hover": "--hh-accent-hover",
+    "--accent-soft": "--hh-accent-soft",
+    "--on-accent": "--hh-on-accent",
+  };
+
+  function applyTheme(input) {
+    if (!input || typeof input !== "object") return;
+    const root = document.documentElement;
+    const appearance = input.appearance || input.dataAppearance || input["data-appearance"];
+    const accent = input.accent || input.dataAccent || input["data-accent"];
+    if (appearance === "light" || appearance === "dark") {
+      root.setAttribute("data-appearance", appearance);
+    }
+    if (accent === "warm" || accent === "green" || accent === "slate" || accent === "purple") {
+      root.setAttribute("data-accent", accent);
+    }
+    const vars = input.vars && typeof input.vars === "object" ? input.vars : input;
+    for (const [k, v] of Object.entries(vars)) {
+      if (typeof v !== "string" || !v.trim()) continue;
+      if (k.startsWith("--hh-")) {
+        root.style.setProperty(k, v.trim());
+      } else if (VAR_MAP[k]) {
+        root.style.setProperty(VAR_MAP[k], v.trim());
+      }
+    }
+    try {
+      localStorage.setItem(
+        THEME_KEY,
+        JSON.stringify({
+          appearance: root.getAttribute("data-appearance") || "dark",
+          accent: root.getAttribute("data-accent") || "warm",
+          vars: input.vars && typeof input.vars === "object" ? input.vars : undefined,
+        })
+      );
+    } catch (_) {}
+  }
+
+  window.__huahuaApplyTheme = applyTheme;
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(THEME_KEY) || "null");
+    if (saved) applyTheme(saved);
+    const sp = new URLSearchParams(location.search);
+    const qApp = sp.get("appearance");
+    const qAcc = sp.get("accent");
+    if (qApp || qAcc) applyTheme({ appearance: qApp, accent: qAcc });
+  } catch (_) {}
+
+  window.addEventListener("message", (ev) => {
+    const d = ev && ev.data;
+    if (!d || typeof d !== "object") return;
+    if (d.type === "huahua:theme" || d.type === "831_theme_sync" || d.action === "831_theme_sync") {
+      applyTheme(d.theme || d);
+    }
+  });
+
+  if (window.chrome?.webview?.addEventListener) {
+    window.chrome.webview.addEventListener("message", (ev) => {
+      let d = ev && ev.data;
+      if (typeof d === "string") {
+        try {
+          d = JSON.parse(d);
+        } catch (_) {
+          return;
+        }
+      }
+      if (!d || typeof d !== "object") return;
+      if (d.type === "huahua:theme" || d.type === "831_theme_sync" || d.action === "831_theme_sync") {
+        applyTheme(d.theme || d);
+      }
+    });
+  }
+
+  const tabsEl = document.querySelector(".tabs");
+  if (tabsEl) {
+    tabsEl.addEventListener(
+      "click",
+      (ev) => {
+        const btn = ev.target && ev.target.closest ? ev.target.closest(".tabs > button") : null;
+        if (!btn) return;
+        window.setTimeout(() => syncActiveTabPill(btn), 0);
+      },
+      true
+    );
+    tabsEl.addEventListener(
+      "wheel",
+      (ev) => {
+        if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) {
+          tabsEl.scrollLeft += ev.deltaY;
+          ev.preventDefault();
+        }
+      },
+      { passive: false }
+    );
+  }
+})();
+
 const tabEpisodeBtn = document.querySelector("#tabEpisode");
 const sectionEpisode = document.querySelector("#sectionEpisode");
 function switchTab() {
-  for (const id of ["sectionScript", "sectionAnalysis", "sectionAssetUpload"]) {
+  for (const id of ["sectionScript", "sectionAnalysis", "sectionAssetUpload", "sectionAssetProcess", "sectionDuration", "generationSection"]) {
     const section = document.getElementById(id); if (section) section.style.display = "none";
   }
   sectionEpisode.style.display = "block";
   document.querySelector(".path-card").style.display = "block";
+  syncActiveTabPill(tabEpisodeBtn);
 }
 tabEpisodeBtn.addEventListener("click", switchTab);
 function setStatus(text, kind = "") {
   statusEl.textContent = text;
   statusEl.className = `status ${kind}`.trim();
-  if (kind === "error") {
-     statusEl.style.color = "red";
-  } else if (kind === "success") {
-     statusEl.style.color = "green";
-  } else {
-     statusEl.style.color = "#666";
-  }
+  statusEl.style.removeProperty("color");
 }
 
 function setBusy(isBusy) {

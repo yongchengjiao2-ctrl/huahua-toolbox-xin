@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   ExternalLink,
-  FolderDown,
   Globe,
+  KeyRound,
   Layers,
   Maximize2,
-  Monitor,
   Puzzle,
   RefreshCw,
+  Wifi,
+  X,
 } from "lucide-react";
 import {
   getCachedNativeCapabilities,
@@ -23,31 +24,109 @@ import {
   type NativeCapabilities,
   type NativeOverlayState,
 } from "@/core/desktop";
+import { usePrefs } from "@/core/prefs";
 import { useUi } from "@/core/ui-store";
 import { useIsActiveWindow, useWindowCtx, useWindows } from "@/core/window";
-import { Alert, Badge, Button, Card, hasOpenLayer, toast } from "@/ui";
+import { Alert, Button, Card, hasOpenLayer, toast } from "@/ui";
 import s from "./script.module.css";
 
 export const DEFAULT_831_HOME_URL = "https://w2.831xz.com/";
 export const FALLBACK_831_HOME_URL = "https://www.831xz.com/";
 
 export interface Browser831NativePanelProps {
-  /** 当外层业务弹窗（如网络诊断弹窗）打开时，自动临时收起原生覆盖层 */
+  /** 当前展示的 831 线路地址（受控，默认 https://w2.831xz.com/） */
+  targetUrl?: string;
+  /** 线路切换回调（供浏览器兜底条一键切换主备） */
+  onTargetUrlChange?: (url: string) => void;
+  /** 递增触发刷新/同步视口 */
+  refreshSeq?: number;
+  /** 受控：桌面壳是否处于独立大窗弹出状态 */
+  poppedOut?: boolean;
+  onPoppedOutChange?: (popped: boolean) => void;
+  /** 当外层业务弹窗（如网络诊断 / 手贴 Token 弹窗）打开时，自动临时收起原生覆盖层 */
   suppressed?: boolean;
-  /** 可选初始跳转网址，默认 https://w2.831xz.com/ */
-  initialUrl?: string;
-  onSwitchToBatch?: () => void;
+  /** 右侧工具箱是否展开（用于触发原生视口边界重算） */
+  toolboxOpen?: boolean;
+  onOpenProbe?: () => void;
+  onOpenToken?: () => void;
+  onOpenToolbox?: () => void;
+}
+
+/** 读取当前花花主题令牌并整理成 831 宿主与扩展通用的 CSS 变量字典 */
+function readCurrentHuahuaThemePayload(appearance: "light" | "dark", accent: string) {
+  const cs = typeof window !== "undefined" ? window.getComputedStyle(document.documentElement) : null;
+  const pick = (name: string, fallback = "") => (cs ? cs.getPropertyValue(name).trim() || fallback : fallback);
+
+  const bg = pick("--bg", appearance === "light" ? "#fcf8f1" : "#100f14");
+  const surface = pick("--surface", appearance === "light" ? "#ffffff" : "#1c1a23");
+  const surface2 = pick("--surface-2", appearance === "light" ? "#faf4e8" : "#23202c");
+  const surface3 = pick("--surface-3", appearance === "light" ? "#f2eadb" : "#2a2635");
+  const text = pick("--text", appearance === "light" ? "#221b13" : "#f6f1e7");
+  const text2 = pick("--text-2", appearance === "light" ? "#6c6053" : "#b0a89e");
+  const border = pick("--border", appearance === "light" ? "rgba(45, 32, 16, 0.1)" : "rgba(255, 232, 194, 0.09)");
+  const borderStrong = pick(
+    "--border-strong",
+    appearance === "light" ? "rgba(45, 32, 16, 0.18)" : "rgba(255, 232, 194, 0.16)"
+  );
+  const accentColor = pick("--accent", appearance === "light" ? "#d9822b" : "#f4b04a");
+  const accentHover = pick("--accent-hover", appearance === "light" ? "#c97420" : "#f7bf66");
+  const accentSoft = pick("--accent-soft", appearance === "light" ? "#fdebd2" : "rgba(244, 176, 74, 0.14)");
+  const accentText = pick("--accent-text", appearance === "light" ? "#a8601a" : "#f6bd62");
+  const onAccent = pick("--on-accent", appearance === "light" ? "#ffffff" : "#1d1408");
+
+  return {
+    appearance,
+    accent,
+    vars: {
+      "--bg-app": pick("--bg-app", bg),
+      "--bg": bg,
+      "--bg-elevated": pick("--bg-elevated", surface),
+      "--surface": surface,
+      "--surface-1": pick("--surface-1", surface2),
+      "--surface-2": surface2,
+      "--surface-3": surface3,
+      "--text": text,
+      "--text-2": text2,
+      "--border": border,
+      "--border-strong": borderStrong,
+      "--accent": accentColor,
+      "--accent-hover": accentHover,
+      "--accent-soft": accentSoft,
+      "--accent-text": accentText,
+      "--on-accent": onAccent,
+      "--hh-bg": bg,
+      "--hh-surface": surface,
+      "--hh-card": surface2,
+      "--hh-border": border,
+      "--hh-border-strong": borderStrong,
+      "--hh-text": text,
+      "--hh-muted": text2,
+      "--hh-accent": accentColor,
+      "--hh-accent-hover": accentHover,
+      "--hh-accent-soft": accentSoft,
+      "--hh-on-accent": onAccent,
+    },
+  };
 }
 
 export function Browser831NativePanel({
+  targetUrl = DEFAULT_831_HOME_URL,
+  onTargetUrlChange,
+  refreshSeq = 0,
+  poppedOut: controlledPoppedOut,
+  onPoppedOutChange,
   suppressed = false,
-  initialUrl = DEFAULT_831_HOME_URL,
-  onSwitchToBatch,
+  toolboxOpen = false,
+  onOpenProbe,
+  onOpenToken,
+  onOpenToolbox,
 }: Browser831NativePanelProps) {
   const inShell = isInDesktopShell();
   const isActiveWindow = useIsActiveWindow();
   const winCtx = useWindowCtx();
   const winState = useWindows((st) => (winCtx ? st.wins.find((w) => w.id === winCtx.id) || null : null));
+  const resolvedAppearance = usePrefs((st) => st.resolvedAppearance);
+  const accent = usePrefs((st) => st.accent);
 
   const globalOverlayOpen = useUi(
     (st) =>
@@ -61,15 +140,39 @@ export function Browser831NativePanel({
   );
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const lastRectKeyRef = useRef<string>("");
   const mountedDockRef = useRef<boolean>(false);
+  const prevRefreshRef = useRef<number>(refreshSeq);
 
-  const [targetUrl, setTargetUrl] = useState<string>(initialUrl || DEFAULT_831_HOME_URL);
+  const [internalPoppedOut, setInternalPoppedOut] = useState(false);
+  const poppedOut = controlledPoppedOut !== undefined ? controlledPoppedOut : internalPoppedOut;
+  const setPoppedOut = useCallback(
+    (next: boolean) => {
+      if (controlledPoppedOut === undefined) setInternalPoppedOut(next);
+      onPoppedOutChange?.(next);
+    },
+    [controlledPoppedOut, onPoppedOutChange]
+  );
+
   const [caps, setCaps] = useState<NativeCapabilities | null>(() => getCachedNativeCapabilities());
   const [overlayState, setOverlayState] = useState<NativeOverlayState | null>(null);
   const [detecting, setDetecting] = useState(false);
-  const [poppedOut, setPoppedOut] = useState(false);
   const [layerOpen, setLayerOpen] = useState(false);
+  const [fallbackBarDismissed, setFallbackBarDismissed] = useState(false);
+  const [iframeLoaded, setIframeLoaded] = useState(false);
+
+  const sendThemeToShell = useCallback(() => {
+    if (!inShell) return;
+    const payload = readCurrentHuahuaThemePayload(resolvedAppearance, accent);
+    postDesktopShellMessage({
+      type: "831_theme_sync",
+      action: "831_theme_sync",
+      appearance: payload.appearance,
+      accent: payload.accent,
+      vars: payload.vars,
+    });
+  }, [inShell, resolvedAppearance, accent]);
 
   // 监测 UI Portal 弹层（Dialog / Confirm / Popover / Menu）
   useEffect(() => {
@@ -96,7 +199,7 @@ export function Browser831NativePanel({
         if (res) setCaps(res);
         if (!silent) {
           if (res?.ext831Detected) {
-            toast.success("已检测到 831 Chrome 扩展插件目录");
+            toast.success("已同步 831 内置网页与扩展视口");
           } else {
             toast.warning("未检测到 tools\\831-extension\\manifest.json，请确认桌面端安装完整");
           }
@@ -108,6 +211,14 @@ export function Browser831NativePanel({
     },
     [inShell]
   );
+
+  // 主题变化或页面挂载时实时同步花花主题到桌面宿主 & 831 扩展
+  useEffect(() => {
+    if (!inShell) return;
+    sendThemeToShell();
+    const timer = window.setTimeout(sendThemeToShell, 320);
+    return () => window.clearTimeout(timer);
+  }, [inShell, sendThemeToShell]);
 
   useEffect(() => {
     if (!inShell) return;
@@ -121,15 +232,18 @@ export function Browser831NativePanel({
         } else if (st.mode === "dock" && st.visible) {
           setPoppedOut(false);
         }
+        if (st.visible) {
+          sendThemeToShell();
+        }
       }
     });
     return () => {
       unsubCaps();
       unsubOverlay();
     };
-  }, [inShell, refreshCapabilities]);
+  }, [inShell, refreshCapabilities, setPoppedOut, sendThemeToShell]);
 
-  // 停靠挂载、ResizeObserver 与窗口拖动物理矩形实时同步
+  // 停靠挂载、ResizeObserver 与窗口拖动物理矩形实时同步（抽屉展开/收起时自动重算）
   useEffect(() => {
     if (!inShell) return;
     const el = stageRef.current;
@@ -158,7 +272,6 @@ export function Browser831NativePanel({
     const syncBounds = (forceOpen: boolean) => {
       if (disposed || !stageRef.current) return;
       const b = measureElementBounds(stageRef.current);
-      // 严格遵循全铺隐藏原则：容器宽高 < 40 时立即主动隐藏 browser831 原生覆盖层，绝不残留浮层！
       if (b.width < 40 || b.height < 40) {
         if (mountedDockRef.current) {
           hideBrowser831Overlay();
@@ -173,6 +286,7 @@ export function Browser831NativePanel({
       if (forceOpen || !mountedDockRef.current) {
         open831Browser("dock", targetUrl, stageRef.current);
         mountedDockRef.current = true;
+        sendThemeToShell();
       } else {
         updateOverlayBounds("browser831", stageRef.current);
       }
@@ -183,10 +297,10 @@ export function Browser831NativePanel({
       debounceTimer = window.setTimeout(() => {
         debounceTimer = null;
         syncBounds(false);
-      }, 32);
+      }, 24);
     };
 
-    const initTimer = window.setTimeout(() => syncBounds(true), 40);
+    const initTimer = window.setTimeout(() => syncBounds(true), 32);
 
     const ro = new ResizeObserver(() => scheduleSync());
     ro.observe(el);
@@ -199,7 +313,7 @@ export function Browser831NativePanel({
     let lastTick = 0;
     const trackLoop = (ts: number) => {
       if (disposed) return;
-      if (ts - lastTick >= 48) {
+      if (ts - lastTick >= 44) {
         lastTick = ts;
         syncBounds(false);
       }
@@ -216,9 +330,58 @@ export function Browser831NativePanel({
       window.removeEventListener("resize", onWinChange);
       window.removeEventListener("scroll", onWinChange, true);
     };
-  }, [inShell, shouldDock, targetUrl, winState?.x, winState?.y, winState?.w, winState?.h, winState?.mode]);
+  }, [
+    inShell,
+    shouldDock,
+    targetUrl,
+    toolboxOpen,
+    sendThemeToShell,
+    winState?.x,
+    winState?.y,
+    winState?.w,
+    winState?.h,
+    winState?.mode,
+  ]);
 
-  // 组件卸载时立刻隐藏原生嵌入覆盖层（携带 target: "browser831"）
+  // 响应外部「刷新」点击
+  useEffect(() => {
+    if (refreshSeq === prevRefreshRef.current) return;
+    prevRefreshRef.current = refreshSeq;
+    if (!inShell) {
+      setIframeLoaded(false);
+      return;
+    }
+    void refreshCapabilities(true);
+    if (poppedOut) {
+      open831Browser("window", targetUrl);
+      sendThemeToShell();
+    } else if (!blocked && stageRef.current) {
+      lastRectKeyRef.current = "";
+      open831Browser("dock", targetUrl, stageRef.current);
+      mountedDockRef.current = true;
+      sendThemeToShell();
+    }
+  }, [refreshSeq, inShell, poppedOut, blocked, targetUrl, refreshCapabilities, sendThemeToShell]);
+
+  // 切线路时立刻刷新弹出窗或停靠层
+  const prevUrlRef = useRef<string>(targetUrl);
+  useEffect(() => {
+    if (prevUrlRef.current === targetUrl) return;
+    prevUrlRef.current = targetUrl;
+    setIframeLoaded(false);
+    if (!inShell) return;
+    if (poppedOut) {
+      open831Browser("window", targetUrl);
+      sendThemeToShell();
+    } else if (!blocked && stageRef.current) {
+      lastRectKeyRef.current = "";
+      open831Browser("dock", targetUrl, stageRef.current);
+      mountedDockRef.current = true;
+      sendThemeToShell();
+    }
+  }, [targetUrl, inShell, poppedOut, blocked, sendThemeToShell]);
+
+  // 组件卸载时立刻隐藏原生嵌入覆盖层（精准 target: "browser831"）
   useEffect(() => {
     return () => {
       if (isInDesktopShell()) {
@@ -231,34 +394,6 @@ export function Browser831NativePanel({
     };
   }, []);
 
-  const handleSwitchLine = (url: string, label: string) => {
-    setTargetUrl(url);
-    if (!inShell) {
-      window.open(url, "_blank", "noopener,noreferrer");
-      toast.info(`已在新标签页打开 ${label}`);
-      return;
-    }
-    if (poppedOut) {
-      open831Browser("window", url);
-    } else if (stageRef.current) {
-      lastRectKeyRef.current = "";
-      open831Browser("dock", url, stageRef.current);
-      mountedDockRef.current = true;
-    }
-    toast.success(`已切换至 ${label}`);
-  };
-
-  const handlePopoutWindow = () => {
-    if (!inShell) {
-      window.open(targetUrl || DEFAULT_831_HOME_URL, "_blank", "noopener,noreferrer");
-      toast.info("当前为浏览器模式，已在新标签页为您打开 831 官网。");
-      return;
-    }
-    setPoppedOut(true);
-    mountedDockRef.current = false;
-    open831Browser("window", targetUrl);
-  };
-
   const handleReDock = () => {
     if (!inShell) return;
     setPoppedOut(false);
@@ -267,184 +402,163 @@ export function Browser831NativePanel({
       if (stageRef.current) {
         open831Browser("dock", targetUrl, stageRef.current);
         mountedDockRef.current = true;
+        sendThemeToShell();
       }
     }, 30);
   };
 
-  const handleResync = async () => {
+  const handlePopoutWindow = () => {
     if (!inShell) {
-      toast.info("当前为浏览器预览模式，您可以直接点击「打开主站」或切回「一键选集下载」。");
+      window.open(targetUrl || DEFAULT_831_HOME_URL, "_blank", "noopener,noreferrer");
       return;
     }
-    await refreshCapabilities(false);
-    if (!poppedOut && !blocked && stageRef.current) {
-      lastRectKeyRef.current = "";
-      open831Browser("dock", targetUrl, stageRef.current);
-      mountedDockRef.current = true;
-    }
+    setPoppedOut(true);
+    mountedDockRef.current = false;
+    open831Browser("window", targetUrl);
+    sendThemeToShell();
   };
 
-  const extReady = Boolean(caps?.ext831Detected || overlayState?.extDetected);
-  const extId = overlayState?.extId || "";
-  const isW2Active = !targetUrl.toLowerCase().includes("www.831xz.com");
+  const isW2 = !targetUrl.toLowerCase().includes("www.831xz.com");
+  const altUrl = isW2 ? FALLBACK_831_HOME_URL : DEFAULT_831_HOME_URL;
+  const altLabel = isW2 ? "备用 www" : "主站 w2";
 
   return (
-    <div className={s.nativeBrowserWrap}>
-      <div className={s.nativeBrowserBar}>
-        <div className={s.nativeBrowserMeta}>
-          <span className={s.nativeBrowserTitle}>
-            <Puzzle size={15} />
-            831 内置网页与原版扩展插件
-          </span>
-          {!inShell ? (
-            <Badge tone="warning" dot>
-              浏览器预览模式
-            </Badge>
-          ) : poppedOut ? (
-            <Badge tone="info" dot>
-              独立大窗运行中
-            </Badge>
-          ) : extReady ? (
-            <Badge tone="success" dot>
-              扩展已加载{extId ? ` (${extId.slice(0, 8)}…)` : ""}
-            </Badge>
-          ) : (
-            <Badge tone="warning" dot>
-              检测扩展目录中
-            </Badge>
+    <div ref={stageRef} className={s.fullBrowserStage}>
+      {!inShell ? (
+        <div className={s.webIframeWrap}>
+          <iframe
+            ref={iframeRef}
+            key={`${targetUrl}::${refreshSeq}`}
+            src={targetUrl}
+            title="831 官网工作台"
+            className={s.webIframe}
+            allow="clipboard-read; clipboard-write; fullscreen"
+            onLoad={() => setIframeLoaded(true)}
+          />
+
+          {/* 极简底部兜底浮条：若目标站返回 X-Frame-Options 拦截，1 键新标签页打开或切主备节点 */}
+          {!fallbackBarDismissed && (
+            <div className={s.webFallbackBar}>
+              <span className={s.webFallbackHint}>
+                <Globe size={13} />
+                <span>
+                  {iframeLoaded
+                    ? "如页面因浏览器跨域策略空白，可直接新标签页打开 831 原站或切换主备节点"
+                    : "正在直连 831 官网… 若目标站限制 iframe 嵌入，可点击右侧按钮新标签页打开"}
+                </span>
+              </span>
+              <div className={s.webFallbackActions}>
+                <button
+                  type="button"
+                  className={s.miniBarBtnAccent}
+                  onClick={() => window.open(targetUrl, "_blank", "noopener,noreferrer")}
+                >
+                  <ExternalLink size={12} />
+                  新标签页打开 831 原站
+                </button>
+                <button
+                  type="button"
+                  className={s.miniBarBtn}
+                  onClick={() => onTargetUrlChange?.(altUrl)}
+                >
+                  <Globe size={12} />
+                  切换{altLabel}
+                </button>
+                {onOpenToken && (
+                  <button type="button" className={s.miniBarBtn} onClick={onOpenToken}>
+                    <KeyRound size={12} />
+                    手贴 Token
+                  </button>
+                )}
+                {onOpenProbe && (
+                  <button type="button" className={s.miniBarBtn} onClick={onOpenProbe}>
+                    <Wifi size={12} />
+                    诊断
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={s.miniIconBtn}
+                  title="收起提示条"
+                  aria-label="收起提示条"
+                  onClick={() => setFallbackBarDismissed(true)}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
           )}
         </div>
-
-        <div className={s.nativeBrowserActions}>
-          <Button
-            size="sm"
-            variant={isW2Active ? "primary" : "secondary"}
-            icon={<Globe size={14} />}
-            onClick={() => handleSwitchLine(DEFAULT_831_HOME_URL, "主站 w2.831xz.com")}
-          >
-            主站 w2.831xz.com
-          </Button>
-          <Button
-            size="sm"
-            variant={!isW2Active ? "primary" : "secondary"}
-            icon={<Globe size={14} />}
-            onClick={() => handleSwitchLine(FALLBACK_831_HOME_URL, "备用 www.831xz.com")}
-          >
-            备用 www.831xz.com
-          </Button>
-          {inShell && poppedOut ? (
-            <Button size="sm" variant="secondary" icon={<Layers size={14} />} onClick={handleReDock}>
-              停靠回工作台
-            </Button>
-          ) : inShell ? (
-            <Button size="sm" variant="secondary" icon={<Maximize2 size={14} />} onClick={handlePopoutWindow}>
-              独立大窗弹出
-            </Button>
-          ) : null}
-          {inShell && (
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<RefreshCw size={14} />}
-              loading={detecting}
-              onClick={handleResync}
-            >
-              同步视口
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* 原生 831 分屏宿主停靠测量区域（稳定高度 min-height: 540px，兼容中屏与全屏无缝同步） */}
-      <div ref={stageRef} className={s.nativeBrowserStage}>
-        {!inShell ? (
+      ) : poppedOut ? (
+        <div className={s.nativeOverlayStateWrap}>
           <Card className={s.nativePlaceholderCard} padding="lg">
             <div className={s.nativePlaceholderIcon}>
-              <Monitor size={28} />
+              <ExternalLink size={24} />
             </div>
-            <h3 className={s.nativePlaceholderTitle}>选择线路打开 831 官网，或直接用 3 步选集下载</h3>
+            <h3 className={s.nativePlaceholderTitle}>831 内置浏览器已在独立窗口运行</h3>
             <p className={s.nativePlaceholderDesc}>
-              在花花桌面端打开本页会自动内嵌 831 网页和右侧原版扩展插件；当前浏览器预览模式下，你可以直接点击下方按钮打开官网登录，或直接使用更简单的 3 步选集下载。
+              登录态、网页进度与扩展插件持续保持，可随时停靠回当前全屏工作台。
             </p>
-            <Alert tone="info" style={{ textAlign: "left", width: "100%" }}>
-              打不开 831 网站怎么办？桌面端已内置物理网卡直连桥，可自动绕过本机 Clash / TUN 虚拟网卡直连 <code>w2.831xz.com</code>；浏览器模式下建议将 <code>831xz.com</code> 设为直连，或尝试切换「备用 www.831xz.com」。
+            <div className={s.nativePlaceholderBtns}>
+              <Button variant="primary" icon={<Layers size={14} />} onClick={handleReDock}>
+                停靠回当前页面
+              </Button>
+              <Button icon={<Maximize2 size={14} />} onClick={handlePopoutWindow}>
+                置顶独立窗口
+              </Button>
+            </div>
+          </Card>
+        </div>
+      ) : blocked ? (
+        <div className={s.nativeOverlayStateWrap}>
+          <Card className={s.nativePlaceholderCard} padding="lg">
+            <div className={s.nativePlaceholderIcon}>
+              <Layers size={24} />
+            </div>
+            <h3 className={s.nativePlaceholderTitle}>831 视口已临时让位给前景弹窗</h3>
+            <p className={s.nativePlaceholderDesc}>
+              关闭当前弹层或回到本窗口后，831 内置网页会自动无缝恢复，页面内容不会刷新丢失。
+            </p>
+          </Card>
+        </div>
+      ) : caps && !caps.ext831Detected ? (
+        <div className={s.nativeOverlayStateWrap}>
+          <Card className={s.nativePlaceholderCard} padding="lg">
+            <div className={s.nativePlaceholderIcon}>
+              <Puzzle size={24} />
+            </div>
+            <h3 className={s.nativePlaceholderTitle}>未检测到本机 831 扩展包</h3>
+            <Alert tone="warning" style={{ textAlign: "left", width: "100%" }}>
+              未找到 <code>tools\831-extension\manifest.json</code>。请确认桌面端安装目录完整，或点击右侧「831 工具箱」直接使用网页版助手功能。
             </Alert>
             <div className={s.nativePlaceholderBtns}>
               <Button
                 variant="primary"
-                icon={<Globe size={14} />}
-                onClick={() => handleSwitchLine(DEFAULT_831_HOME_URL, "主站 w2.831xz.com")}
+                icon={<RefreshCw size={14} />}
+                loading={detecting}
+                onClick={() => void refreshCapabilities(false)}
               >
-                打开主站 w2.831xz.com
+                重新检测
               </Button>
-              <Button
-                icon={<ExternalLink size={14} />}
-                onClick={() => handleSwitchLine(FALLBACK_831_HOME_URL, "备用 www.831xz.com")}
-              >
-                打开备用 www.831xz.com
-              </Button>
-              {onSwitchToBatch && (
-                <Button variant="secondary" icon={<FolderDown size={14} />} onClick={onSwitchToBatch}>
-                  使用下方 3 步选集下载
+              {onOpenToolbox && (
+                <Button variant="secondary" icon={<Puzzle size={14} />} onClick={onOpenToolbox}>
+                  打开 831 工具箱
                 </Button>
               )}
             </div>
           </Card>
-        ) : poppedOut ? (
-          <Card className={s.nativePlaceholderCard} padding="lg">
-            <div className={s.nativePlaceholderIcon}>
-              <ExternalLink size={26} />
-            </div>
-            <h3 className={s.nativePlaceholderTitle}>831 内置浏览器与插件已在独立大窗运行</h3>
-            <p className={s.nativePlaceholderDesc}>
-              登录态、网页进度与右侧 831 扩展插件均在独立大窗中持续保持，您可以随时将分屏窗口停靠回当前工作台区域。
-            </p>
-            <div className={s.nativePlaceholderBtns}>
-              <Button variant="primary" icon={<Layers size={14} />} onClick={handleReDock}>
-                停靠回工作台分屏
-              </Button>
-              <Button icon={<Maximize2 size={14} />} onClick={handlePopoutWindow}>
-                置顶独立大窗
-              </Button>
-            </div>
-          </Card>
-        ) : blocked ? (
-          <Card className={s.nativePlaceholderCard} padding="lg">
-            <div className={s.nativePlaceholderIcon}>
-              <Layers size={26} />
-            </div>
-            <h3 className={s.nativePlaceholderTitle}>831 分屏浏览器已临时让位给前景弹窗或其它窗口</h3>
-            <p className={s.nativePlaceholderDesc}>
-              关闭当前弹层或回到本窗口后，831 内置浏览器与扩展插件会自动无缝恢复显示，登录态与页面内容不会刷新丢失。
-            </p>
-          </Card>
-        ) : caps && !caps.ext831Detected ? (
-          <Card className={s.nativePlaceholderCard} padding="lg">
-            <div className={s.nativePlaceholderIcon}>
-              <Puzzle size={26} />
-            </div>
-            <h3 className={s.nativePlaceholderTitle}>未检测到本机 831 Chrome 扩展包</h3>
-            <Alert tone="warning" style={{ textAlign: "left", width: "100%" }}>
-              未找到 <code>tools\831-extension\manifest.json</code>。请确认桌面客户端安装目录完整，然后点击「同步视口」重新检测。
-            </Alert>
-            <div className={s.nativePlaceholderBtns}>
-              <Button variant="primary" icon={<RefreshCw size={14} />} loading={detecting} onClick={handleResync}>
-                重新检测并启动
-              </Button>
-              {onSwitchToBatch && (
-                <Button icon={<Layers size={14} />} onClick={onSwitchToBatch}>
-                  前往剧集下载与定时续点
-                </Button>
-              )}
-            </div>
-          </Card>
-        ) : (
+        </div>
+      ) : (
+        <div className={s.nativeOverlayStateWrap}>
           <div className={s.nativeHostingHint}>
-            <CheckCircle2 size={18} />
-            <span>正在与桌面宿主同步 831 内置浏览器与右侧扩展插件视口…</span>
+            <CheckCircle2 size={16} />
+            <span>
+              正在全屏承载 831 官网（{isW2 ? "w2.831xz.com" : "www.831xz.com"}）
+              {overlayState?.extDetected ? " · 扩展已就绪" : ""}
+            </span>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

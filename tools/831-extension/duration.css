@@ -1,18 +1,179 @@
-.duration-tool{padding:14px;background:#fff;border:1px solid var(--line);border-radius:10px;color:var(--ink)}
-.duration-tool h2{font-size:16px;margin:0 0 14px}.duration-tool h3{font-size:14px;margin:22px 0 8px;padding-top:14px;border-top:1px solid var(--line)}
-.duration-tool label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}.duration-tool input{width:100%;box-sizing:border-box;caret-color:var(--green-dark)}
-.duration-tool button{width:100%;margin-top:10px}.duration-tool p{line-height:1.7;overflow-wrap:anywhere;margin:10px 0;font-size:13px}
-#durationTotal{font-weight:600;white-space:pre-line;font-variant-numeric:tabular-nums}#durationWarnings{white-space:pre-line;color:#6f5315;background:#fff8e8;border-radius:6px;padding:9px}
-#durationTargets p,#durationGroups p{padding:9px 0;margin:0;border-bottom:1px solid #edf3ef;font-variant-numeric:tabular-nums}#durationStatus{color:#506058}
-.duration-tool button:disabled{opacity:.65;cursor:wait}.duration-tool button:hover{filter:brightness(.97)}
-.duration-tool button:focus-visible,.duration-tool input:focus-visible{outline:2px solid var(--green-dark);outline-offset:3px}.duration-tool ::selection{background:#cfefdf;color:var(--ink)}
-.tabs,.episode-compact .tabs{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}.tabs .duration-active{background:#fff!important;color:var(--green-dark)!important;font-weight:700!important}
-.duration-view{min-width:0}.duration-view main,.duration-tool,.duration-tool input{min-width:0}
+/* Duration & scheduled generation panels — aligned to dynamic --hh-* theme tokens */
+.duration-tool {
+  padding: 12px;
+  background: var(--hh-card);
+  border: 1px solid var(--hh-border);
+  border-radius: 11px;
+  color: var(--hh-text);
+}
 
-.duration-tool select{width:100%;min-width:0;padding:9px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font:inherit}
-.generation-tool label{margin-top:14px}.generation-pair{display:flex;gap:10px;align-items:end}.generation-pair>div,.generation-pair>button{flex:1;min-width:0}
-.generation-tool input{padding:9px;border:1px solid var(--line);border-radius:6px;font:inherit;color:var(--ink)}
-.duration-tool select:focus-visible{outline:2px solid var(--green-dark);outline-offset:2px}#generationSummary{white-space:pre-line;font-weight:600;font-variant-numeric:tabular-nums}#generationIssues p{color:#8c3325;border-bottom:1px solid var(--line);padding-bottom:8px}
-.generation-view,.generation-view main,.generation-tool{min-width:0}.generation-view{overflow-y:auto!important;height:auto!important}.generation-view main{overflow:visible!important}
+.duration-tool h2 {
+  font-size: 14px;
+  margin: 0 0 10px;
+  color: var(--hh-text);
+}
 
-.generation-tool .primary{background:#087d53;color:#fff}.generation-tool #generationSummary{font-size:17px;line-height:1.8}.generation-tool details{margin-top:16px}.generation-tool summary{cursor:pointer;color:#126044;font-weight:600}
+.duration-tool h3 {
+  font-size: 13px;
+  margin: 16px 0 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hh-border);
+  color: var(--hh-text);
+}
+
+.duration-tool label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 5px;
+  color: var(--hh-text);
+}
+
+.duration-tool input {
+  width: 100%;
+  box-sizing: border-box;
+  caret-color: var(--hh-accent);
+}
+
+.duration-tool button {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.duration-tool p {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+  font-size: 12px;
+  color: var(--hh-muted);
+}
+
+#durationTotal {
+  font-weight: 600;
+  color: var(--hh-text);
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
+}
+
+#durationWarnings {
+  white-space: pre-line;
+  color: var(--hh-warning);
+  background: var(--hh-warning-soft);
+  border: 1px solid color-mix(in srgb, var(--hh-warning) 35%, transparent);
+  border-radius: 7px;
+  padding: 8px;
+}
+
+#durationTargets p,
+#durationGroups p {
+  padding: 7px 0;
+  margin: 0;
+  border-bottom: 1px solid var(--hh-border);
+  font-variant-numeric: tabular-nums;
+  color: var(--hh-text);
+}
+
+#durationStatus {
+  color: var(--hh-muted);
+}
+
+.duration-tool button:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.duration-tool button:focus-visible,
+.duration-tool input:focus-visible,
+.duration-tool select:focus-visible {
+  outline: 2px solid var(--hh-accent);
+  outline-offset: 2px;
+}
+
+.duration-tool ::selection {
+  background: var(--hh-accent-soft);
+  color: var(--hh-text);
+}
+
+.duration-view {
+  min-width: 0;
+}
+
+.duration-view main,
+.duration-tool,
+.duration-tool input {
+  min-width: 0;
+}
+
+.duration-tool select,
+.generation-tool input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--hh-border-strong);
+  border-radius: 8px;
+  background: var(--hh-surface);
+  color: var(--hh-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.generation-tool label {
+  margin-top: 10px;
+}
+
+.generation-pair {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+}
+
+.generation-pair > div,
+.generation-pair > button {
+  flex: 1;
+  min-width: 0;
+}
+
+#generationSummary {
+  white-space: pre-line;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--hh-text);
+}
+
+#generationIssues p {
+  color: var(--hh-danger);
+  border-bottom: 1px solid var(--hh-border);
+  padding-bottom: 6px;
+}
+
+.generation-view,
+.generation-view main,
+.generation-tool {
+  min-width: 0;
+}
+
+.generation-view {
+  overflow-y: auto !important;
+  height: auto !important;
+}
+
+.generation-view main {
+  overflow: visible !important;
+}
+
+.generation-tool .primary {
+  background: var(--hh-accent);
+  color: var(--hh-on-accent);
+}
+
+.generation-tool details {
+  margin-top: 12px;
+}
+
+.generation-tool summary {
+  cursor: pointer;
+  color: var(--hh-accent);
+  font-weight: 600;
+}

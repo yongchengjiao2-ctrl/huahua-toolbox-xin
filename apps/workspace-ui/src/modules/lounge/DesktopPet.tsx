@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Check,
+  CloudDownload,
   Eye,
   EyeOff,
   Focus,
@@ -88,6 +89,12 @@ interface PetsLibraryRes {
   state?: PetConfig;
 }
 
+interface EnsurePetsRes {
+  ok?: boolean;
+  readyCount?: number;
+  results?: Record<string, { ready?: boolean; source?: string; error?: string }>;
+}
+
 const ACTION_ICONS: Record<PetAction, React.ReactNode> = {
   idle: <Wind size={14} />,
   walk: <Footprints size={14} />,
@@ -102,6 +109,8 @@ const SIZE_PRESETS = [
   { label: "大号 280px", value: 280 },
 ];
 
+const ENSURE_BATCH_SIZE = 24;
+
 export default function DesktopPet({ tool }: ToolPageProps) {
   const storeConfig = usePetStore((st) => st.config);
   const applyStore = usePetStore((st) => st.apply);
@@ -113,7 +122,10 @@ export default function DesktopPet({ tool }: ToolPageProps) {
   const [localOnly, setLocalOnly] = useState(false);
   const [pageLimit, setPageLimit] = useState(60);
   const [busyKey, setBusyKey] = useState<string>("");
+  const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null);
   const [draftSize, setDraftSize] = useState<number | null>(null);
+  const [globalSpriteVer, setGlobalSpriteVer] = useState<number>(0);
+  const [petSpriteVers, setPetSpriteVers] = useState<Record<string, number>>({});
 
   const { data, error, loading, reload } = useAsync<PetsLibraryRes>(async () => {
     try {
@@ -126,7 +138,6 @@ export default function DesktopPet({ tool }: ToolPageProps) {
         })}`
       );
     } catch {
-      // 兼容尚未挂接 Wave2 路由时的老接口
       return await api<PetsLibraryRes>(
         `/api/v1/ecosystem/pets${qs({ q: debouncedQuery.trim(), limit: pageLimit })}`
       );
@@ -173,6 +184,64 @@ export default function DesktopPet({ tool }: ToolPageProps) {
     [updateStore]
   );
 
+  // 点击任意卡片「召唤 / 切换此桌宠」：先自动按需下载/就绪资源 (/ensure)，再启用召唤并刷新实时预览
+  const handleSummonCharacter = useCallback(
+    async (pet: PetCharacter) => {
+      const key = `char-${pet.id}`;
+      setBusyKey(key);
+      try {
+        await api<EnsurePetsRes>("/api/v1/ecosystem/pets/ensure", {
+          method: "POST",
+          body: { id: pet.id },
+        }).catch(() => null);
+
+        await updateStore({ enabled: true, characterId: pet.id });
+
+        const nextVer = Date.now();
+        setPetSpriteVers((prev) => ({ ...prev, [pet.id]: nextVer }));
+        reload({ silent: true });
+
+        toast.success(`已召唤「${pet.name}」到桌面陪伴`);
+      } catch (e) {
+        toast.error(errMsg(e));
+      } finally {
+        setBusyKey("");
+      }
+    },
+    [updateStore, reload]
+  );
+
+  // 一键同步当前页所有可见角色（按后端单次 24 个上限分批调用 /api/v1/ecosystem/pets/ensure）
+  const handleSyncVisiblePets = useCallback(async () => {
+    const visibleIds = characters.map((c) => c.id).filter(Boolean);
+    if (visibleIds.length === 0) {
+      toast.info("当前页暂无可同步角色");
+      return;
+    }
+    setBusyKey("sync-page");
+    setSyncProgress({ done: 0, total: visibleIds.length });
+    let readyTotal = 0;
+    try {
+      for (let i = 0; i < visibleIds.length; i += ENSURE_BATCH_SIZE) {
+        const chunk = visibleIds.slice(i, i + ENSURE_BATCH_SIZE);
+        const res = await api<EnsurePetsRes>("/api/v1/ecosystem/pets/ensure", {
+          method: "POST",
+          body: { ids: chunk },
+        });
+        readyTotal += Number(res?.readyCount || 0);
+        setSyncProgress({ done: Math.min(visibleIds.length, i + chunk.length), total: visibleIds.length });
+      }
+      setGlobalSpriteVer(Date.now());
+      reload({ silent: true });
+      toast.success(`当前页角色同步完成：${readyTotal} / ${visibleIds.length} 只图集已就绪（离线角色已自动生成专属精灵）`);
+    } catch (e) {
+      toast.error("同步当前页角色失败：" + errMsg(e));
+    } finally {
+      setBusyKey("");
+      setSyncProgress(null);
+    }
+  }, [characters, reload]);
+
   const commitSize = useCallback(
     async (nextPx: number) => {
       const clamped = Math.max(PET_SIZE_MIN, Math.min(PET_SIZE_MAX, Math.round(nextPx)));
@@ -196,6 +265,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
         "/api/v1/ecosystem/pets/mount",
         { method: "POST", body: { path: picked.path } }
       );
+      setGlobalSpriteVer(Date.now());
       toast.success(`已挂载真精灵图集库（共 ${res.catalogCount || 469} 只角色）`);
       reload();
     } catch (e) {
@@ -210,12 +280,14 @@ export default function DesktopPet({ tool }: ToolPageProps) {
     applyPatch({ action: nextAction }, `act-${nextAction}`, nextAction === "jump" ? "桌宠开心地跳了一下" : "桌宠向你元气招手");
   };
 
+  const heroCacheKey = petSpriteVers[cfg.characterId] || globalSpriteVer || undefined;
+
   return (
-    <Page>
+    <Page width="full">
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="真实 RGBA 透明精灵图集引擎（469 只开源桌宠 + Win32 UpdateLayeredWindow 无抢焦透明置顶 + 内置金渐层花花回退）"
+        description="全量 469 只桌宠角色按需极速拉取 + 差异化精灵渲染引擎 · 桌面无抢焦透明置顶，网页悬浮支持自由拖拽、缩小角标与一键关闭"
         badge={
           <div className="hh-row hh-gap-1">
             <Badge tone={cfg.enabled ? "success" : "neutral"} dot>
@@ -255,7 +327,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
       />
 
       <Panel
-        title="真实 RGBA 精灵伴侣控制台"
+        title="实时桌宠互动预览与控制台"
         subtitle={`当前角色：${cfg.characterName || PET_DEFAULT_NAME} · ${petActionLabel(cfg.action)}`}
         icon={<Sparkles size={15} />}
         actions={
@@ -266,13 +338,13 @@ export default function DesktopPet({ tool }: ToolPageProps) {
               </Button>
             )}
             <Badge tone={inShell ? "accent" : "info"} icon={<Monitor size={12} />}>
-              {inShell ? "UpdateLayeredWindow 透明置顶（不抢焦点）" : "网页透明精灵伴侣"}
+              {inShell ? "UpdateLayeredWindow 透明置顶（不抢焦点）" : "网页悬浮桌宠（支持缩小/关闭）"}
             </Badge>
           </div>
         }
       >
         <div className={s.heroGrid}>
-          {/* 左侧实时 RGBA 精灵预览舞台 */}
+          {/* 左侧实时精灵预览舞台 */}
           <div
             className={s.stage}
             role="button"
@@ -292,11 +364,15 @@ export default function DesktopPet({ tool }: ToolPageProps) {
               size={previewPx}
               animated
               spriteUrl={currentCharMeta?.spriteUrl}
-              previewUrl={currentCharMeta?.previewUrl}
+              previewUrl={
+                currentCharMeta?.previewUrl ||
+                `/api/v1/ecosystem/pets/preview?id=${encodeURIComponent(cfg.characterId)}&mode=frame`
+              }
               frames={currentCharMeta?.frames}
               columns={currentCharMeta?.columns}
               kind={currentCharMeta?.kind}
               localReady={currentCharMeta?.localReady}
+              cacheKey={heroCacheKey}
             />
             <div className={s.stageMeta}>
               <div className={s.stageName}>{cfg.characterName || PET_DEFAULT_NAME}</div>
@@ -310,7 +386,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
 
           {/* 右侧控制项 */}
           <div className={s.controls}>
-            <Field label="精灵互动动作" hint="修改后立即同步至桌面原生透明精灵层（支持走路巡逻、挥手、跳跃、专注）">
+            <Field label="精灵互动动作" hint="修改后立即同步至桌面透明精灵层与网页悬浮桌宠">
               <div className={s.actionGrid}>
                 {PET_ACTIONS.map((a) => {
                   const active = cfg.action === a.value;
@@ -383,7 +459,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                 label={
                   <span className="hh-row hh-gap-1">
                     <Pin size={14} />
-                    <span>窗口始终置顶（TopMost · ShowWithoutActivation）</span>
+                    <span>窗口始终置顶（TopMost · 不抢焦点）</span>
                   </span>
                 }
                 onChange={(v) => applyPatch({ topMost: v }, "topMost", v ? "已开启桌面置顶" : "已取消桌面置顶")}
@@ -412,16 +488,28 @@ export default function DesktopPet({ tool }: ToolPageProps) {
               </Button>
             }
           >
-            点击「立即召唤」或在下方 469 只精灵图集中选择任意角色，即可在屏幕角落呼出透明无抢焦桌宠。
+            点击「立即召唤」或在下方全量角色库中点击任意角色的「召唤 / 切换此桌宠」，即可自动拉取精灵并召唤到桌面角落。
           </Alert>
         )}
       </Panel>
 
       <Panel
-        title="469 只真实桌宠精灵图集库"
-        subtitle={`共收录 ${catalogCount} 只角色（本地图集已就绪 ${data?.localReadyCount || 0} 只）· 支持按来源分类、搜索与一键切换`}
+        title="全量内置桌宠精灵角色库"
+        subtitle={`共收录 ${catalogCount} 只角色（本地已缓存 ${data?.localReadyCount || 0} 只）· 任意角色点击即自动拉取图集并召唤`}
         actions={
           <div className="hh-row-wrap hh-gap-2">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<CloudDownload size={14} />}
+              loading={busyKey === "sync-page"}
+              disabled={characters.length === 0 || Boolean(busyKey && busyKey !== "sync-page")}
+              onClick={handleSyncVisiblePets}
+            >
+              {syncProgress
+                ? `同步中 ${syncProgress.done}/${syncProgress.total}…`
+                : `一键同步当前页角色 (${characters.length})`}
+            </Button>
             <Button
               size="sm"
               variant={localOnly ? "soft" : "ghost"}
@@ -437,41 +525,47 @@ export default function DesktopPet({ tool }: ToolPageProps) {
               }}
               placeholder="搜索花花 / Corgi / Otter / DSH / 作者…"
               size="sm"
-              style={{ width: 240 }}
+              style={{ width: 250 }}
             />
           </div>
         }
       >
         {categories.length > 0 && (
-          <div className="hh-row-wrap hh-gap-1" style={{ marginBottom: 12 }}>
-            <Button
-              size="sm"
-              variant={category === "" ? "soft" : "ghost"}
+          <div className={s.categoryStrip} role="tablist" aria-label="桌宠分类筛选">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={category === ""}
+              className={clsx(s.catPill, category === "" && s.catPillActive)}
               onClick={() => {
                 setCategory("");
                 setPageLimit(60);
               }}
             >
-              全部 ({data?.totalCount ?? catalogCount})
-            </Button>
+              <span>全部</span>
+              <em>{data?.totalCount ?? catalogCount}</em>
+            </button>
             {categories.map((c) => (
-              <Button
+              <button
                 key={c.name}
-                size="sm"
-                variant={category === c.name ? "soft" : "ghost"}
+                type="button"
+                role="tab"
+                aria-selected={category === c.name}
+                className={clsx(s.catPill, category === c.name && s.catPillActive)}
                 onClick={() => {
                   setCategory(c.name);
                   setPageLimit(60);
                 }}
               >
-                {c.name} ({c.totalCount})
-              </Button>
+                <span>{c.name}</span>
+                <em>{c.totalCount}</em>
+              </button>
             ))}
           </div>
         )}
 
         {loading && !data ? (
-          <LoadingBlock rows={5} label="扫描本机 469 只精灵图集索引…" />
+          <LoadingBlock rows={5} label="扫描全量桌宠精灵图集索引…" />
         ) : error ? (
           <ErrorState error={error} onRetry={() => reload()} />
         ) : characters.length === 0 ? (
@@ -500,6 +594,9 @@ export default function DesktopPet({ tool }: ToolPageProps) {
               {characters.map((p) => {
                 const isCurrent = p.id === cfg.characterId;
                 const switching = busyKey === `char-${p.id}`;
+                const cardCacheKey = petSpriteVers[p.id] || globalSpriteVer || undefined;
+                const framePreviewUrl =
+                  p.previewUrl || `/api/v1/ecosystem/pets/preview?id=${encodeURIComponent(p.id)}&mode=frame`;
                 return (
                   <div key={p.id} className={clsx(s.charCard, isCurrent && s.charCardActive)}>
                     <div className={s.charTop}>
@@ -507,14 +604,15 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                         <PetAvatar
                           characterId={p.id}
                           action={isCurrent ? cfg.action : "idle"}
-                          size={48}
+                          size={52}
                           animated={isCurrent && Boolean(p.localReady)}
-                          previewUrl={p.previewUrl}
+                          previewUrl={framePreviewUrl}
                           spriteUrl={p.spriteUrl}
                           frames={p.frames}
                           columns={p.columns}
                           kind={p.kind}
                           localReady={p.localReady}
+                          cacheKey={cardCacheKey}
                         />
                       </div>
                       <div className={s.charInfo}>
@@ -524,13 +622,13 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                         <div className={s.charBadges}>
                           <Badge tone="neutral">{p.license || "MIT"}</Badge>
                           {p.localReady ? (
-                            <Badge tone="success">本地图集</Badge>
+                            <Badge tone="success">已缓存</Badge>
                           ) : p.bundled ? (
                             <Badge tone="accent">内置</Badge>
                           ) : (
-                            <Badge tone="neutral">云端扩展</Badge>
+                            <Badge tone="info">按需直下</Badge>
                           )}
-                          <Badge tone="info">{p.frames || 48} 帧</Badge>
+                          <Badge tone="neutral">{p.frames || 48} 帧</Badge>
                         </div>
                       </div>
                     </div>
@@ -543,18 +641,12 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                       <Button
                         size="sm"
                         block
-                        variant={isCurrent ? "soft" : "secondary"}
-                        icon={isCurrent ? <Check /> : <Sparkles />}
+                        variant={isCurrent && cfg.enabled ? "soft" : "primary"}
+                        icon={isCurrent && cfg.enabled ? <Check /> : <Sparkles />}
                         loading={switching}
-                        onClick={() =>
-                          applyPatch(
-                            { enabled: true, characterId: p.id },
-                            `char-${p.id}`,
-                            isCurrent && cfg.enabled ? `正在由「${p.name}」陪伴` : `已切换为「${p.name}」`
-                          )
-                        }
+                        onClick={() => void handleSummonCharacter(p)}
                       >
-                        {isCurrent && cfg.enabled ? "当前陪伴中" : isCurrent ? "召唤此精灵" : "一键切换"}
+                        {isCurrent && cfg.enabled ? "当前陪伴中" : "召唤 / 切换此桌宠"}
                       </Button>
                     </div>
                   </div>
@@ -563,7 +655,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
             </div>
 
             {characters.length < matchedCount && (
-              <div style={{ display: "flex", justifyContent: "center", marginTop: 14 }}>
+              <div style={{ display: "flex", justifyContent: "center", marginTop: 16 }}>
                 <Button
                   size="sm"
                   onClick={() => setPageLimit((n) => Math.min(500, n + 100))}

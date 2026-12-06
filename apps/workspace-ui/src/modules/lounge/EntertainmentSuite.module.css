@@ -420,7 +420,7 @@
 /* ---- Tank iframe ---- */
 .tankFrame {
   width: 100%;
-  height: 490px;
+  height: clamp(500px, calc(100vh - 230px), 780px);
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--bg);
@@ -453,71 +453,1534 @@
   display: block;
 }
 
-/* ---- Film Player ---- */
-.splitTwo {
+/* ==========================================================================
+   休闲娱乐 · 全屏三支柱门户 + 三大专享全屏工作台
+   ========================================================================== */
+.cq {
+  container-type: inline-size;
+}
+
+.loungeRoot {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-app, var(--desk));
+  overflow: hidden;
+}
+
+/* ---- 入口三支柱全屏纵向画廊 ---- */
+.pillarGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  padding: 16px;
+  min-height: calc(100vh - 96px);
+  height: 100%;
+  overflow-y: auto;
+  background: var(--bg-app, var(--desk));
+}
+
+.pillarCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 26px 24px 24px;
+  border-radius: var(--r-xl);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, var(--surface));
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 220ms var(--ease), border-color 220ms var(--ease), box-shadow 220ms var(--ease);
+}
+
+.pillarCard:hover {
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--pillar-color, var(--accent)) 55%, var(--border));
+  box-shadow: 0 22px 54px -18px color-mix(in srgb, var(--pillar-color, var(--accent)) 36%, rgba(0, 0, 0, 0.45));
+}
+
+.pillarMusic {
+  --pillar-color: #2ad092;
+  --pillar-color-2: var(--accent);
+}
+
+.pillarFilm {
+  --pillar-color: #ff785a;
+  --pillar-color-2: #f4b04a;
+}
+
+.pillarGames {
+  --pillar-color: #a48bff;
+  --pillar-color-2: #6ea8e6;
+}
+
+.pillarAura {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(420px 320px at 85% 12%, color-mix(in srgb, var(--pillar-color) 24%, transparent), transparent 68%),
+    radial-gradient(360px 280px at 10% 95%, color-mix(in srgb, var(--pillar-color-2) 15%, transparent), transparent 68%);
+  opacity: 0.9;
+  transition: opacity 220ms var(--ease);
+}
+
+.pillarCard:hover .pillarAura {
+  opacity: 1;
+}
+
+.pillarTopRow,
+.pillarBody,
+.pillarFooter {
+  position: relative;
+  z-index: 1;
+}
+
+.pillarTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pillarIconBox {
+  width: 54px;
+  height: 54px;
+  border-radius: var(--r-lg);
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--pillar-color) 18%, var(--surface-1, var(--surface-2)));
+  border: 1px solid color-mix(in srgb, var(--pillar-color) 40%, var(--border));
+  color: var(--pillar-color);
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--pillar-color) 55%, transparent);
+}
+
+.pillarBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: auto 0;
+  padding: 18px 0;
+}
+
+.pillarEyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  color: var(--pillar-color);
+}
+
+.pillarTitle {
+  margin: 0;
+  font-size: clamp(26px, 2.5vw, 34px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.pillarDesc {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.pillarSearchForm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px 5px 12px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--surface-1, var(--surface-2)) 88%, var(--bg));
+  border: 1px solid var(--border-strong);
+  margin-top: 6px;
+}
+
+.pillarSearchForm:focus-within {
+  border-color: var(--pillar-color);
+}
+
+.pillarSearchIcon {
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+.pillarSearchInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-12);
+  outline: none;
+}
+
+.pillarSearchInput::placeholder {
+  color: var(--text-3);
+}
+
+.pillarSearchBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--pillar-color);
+  color: var(--text-inverse);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform var(--t-fast) var(--ease);
+}
+
+.pillarSearchBtn:hover {
+  transform: scale(1.06);
+}
+
+.pillarMetricsRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.eqBars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 16px;
+}
+
+.eqBars span {
+  width: 3px;
+  border-radius: 999px;
+  background: var(--pillar-color);
+  animation: eqBounce 1.2s ease-in-out infinite;
+}
+.eqBars span:nth-child(1) { height: 7px; animation-delay: 0ms; }
+.eqBars span:nth-child(2) { height: 14px; animation-delay: 140ms; }
+.eqBars span:nth-child(3) { height: 10px; animation-delay: 280ms; }
+.eqBars span:nth-child(4) { height: 16px; animation-delay: 420ms; }
+.eqBars span:nth-child(5) { height: 9px; animation-delay: 560ms; }
+
+@keyframes eqBounce {
+  0%, 100% { transform: scaleY(0.5); opacity: 0.65; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
+.pillarMetricText {
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+
+.pillarStatChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.pillarChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--surface-1, var(--surface-2)) 85%, transparent);
+  border: 1px solid var(--border);
+  font-size: var(--fs-11);
+  color: var(--text-2);
+}
+
+.pillarInlineAction {
+  margin-top: 4px;
+}
+
+.pillarFooter {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.pillarEnterCta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-14);
+  font-weight: 700;
+  color: var(--text);
+  transition: color var(--t-fast) var(--ease);
+}
+
+.pillarCard:hover .pillarEnterCta {
+  color: var(--pillar-color);
+}
+
+/* ---- 全屏工作台公共壳层 ---- */
+.fullscreenShell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-app, var(--desk));
+}
+
+.fullscreenTopBar {
+  height: 46px;
+  min-height: 46px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px;
+  background: var(--bg-elevated, var(--surface));
+  border-bottom: 1px solid var(--border);
+}
+
+.fullscreenTopLeft,
+.fullscreenTopRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.backPortalBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-1, var(--surface-2));
+  color: var(--text);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.backPortalBtn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.topBarDivider {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+}
+
+.currentPillarTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-14);
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.pillarSwitcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--r-full);
+  background: var(--surface-1, var(--surface-2));
+  border: 1px solid var(--border);
+}
+
+.pillarSwitchPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: var(--r-full);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.pillarSwitchPill:hover {
+  color: var(--text);
+}
+
+.pillarSwitchPillActive {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.fullscreenBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fullscreenScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px 32px;
+}
+
+/* ---- 通用过滤胶囊与诊断折叠 ---- */
+.filterPillsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.filterPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, var(--surface));
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.filterPill:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.filterPillActive {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  color: var(--accent-text);
+}
+
+.pillCount {
+  font-style: normal;
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: var(--r-full);
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+
+.filterPillActive .pillCount {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.runtimeDetails {
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-elevated, var(--surface));
+  overflow: hidden;
+}
+
+.runtimeDetails > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  font-size: var(--fs-12);
+  font-weight: 650;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.runtimeDetailsBody {
+  padding: 0 14px 14px;
+}
+
+/* ==========================================================================
+   洛雪音乐全屏工作台
+   ========================================================================== */
+.musicStudioWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+.musicHeroBanner {
+  padding: 20px 22px;
+  border-radius: var(--r-lg);
+  border: 1px solid color-mix(in srgb, #2ad092 30%, var(--border));
+  background:
+    radial-gradient(620px 280px at 90% 0%, color-mix(in srgb, #2ad092 16%, transparent), transparent 65%),
+    var(--bg-elevated, var(--surface));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.musicHeroTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.musicHeroBrand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.musicHeroVinyl {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, #2ad092 18%, var(--surface-1, var(--surface-2)));
+  border: 1px solid color-mix(in srgb, #2ad092 45%, var(--border));
+  color: #2ad092;
+  flex-shrink: 0;
+}
+
+.musicHeroTitle {
+  margin: 0;
+  font-size: var(--fs-20);
+  font-weight: 800;
+  color: var(--text);
+}
+
+.musicHeroSub {
+  margin: 4px 0 0;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.musicSearchForm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.musicSearchBox {
+  flex: 1 1 320px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r-full);
+  background: var(--surface-1, var(--surface-2));
+  border: 1px solid var(--border-strong);
+}
+
+.musicSearchBox:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.musicSearchIcon {
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+.musicSearchInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-14);
+  outline: none;
+}
+
+.musicQuickChips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.musicQuickLabel {
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+
+.musicQuickChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  background: var(--surface-1, var(--surface-2));
+  color: var(--text-2);
+  font-size: var(--fs-11);
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.musicQuickChip:hover {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+/* 即时试听播放器条 */
+.audioDock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  border-radius: var(--r-lg);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 35%, var(--bg-elevated, var(--surface)));
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  backdrop-filter: blur(12px);
+}
+
+.audioDockLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.audioArtwork {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+  background: var(--surface-1, var(--surface-2));
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.audioArtwork img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.audioMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.audioTitle {
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audioArtist {
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audioDockCenter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1.5 1 280px;
+}
+
+.audioPlayBtn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.audioPlayBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.audioTime {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  min-width: 34px;
+  text-align: center;
+}
+
+.audioSeek,
+.audioVol {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.audioSeek {
+  flex: 1;
+  min-width: 100px;
+}
+
+.audioVol {
+  width: 72px;
+}
+
+.audioDockRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.audioMuteBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-1, var(--surface-2));
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+/* 爆款短剧 BGM 卡片墙 */
+.bgmSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bgmHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bgmHeading {
+  margin: 0;
+  font-size: var(--fs-16);
+  font-weight: 750;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+}
+
+.bgmFilterInputWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--r-full);
+  background: var(--bg-elevated, var(--surface));
+  border: 1px solid var(--border-strong);
+  color: var(--text-3);
+}
+
+.bgmFilterInputWrap input {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-12);
+  outline: none;
+  width: 190px;
+}
+
+.bgmCardGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.bgmCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, var(--surface));
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.bgmCard:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--surface-hover);
+}
+
+.bgmCardActive {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 50%, var(--bg-elevated, var(--surface)));
+}
+
+.bgmCardTop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.bgmRank {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  font-weight: 800;
+  min-width: 28px;
+  height: 24px;
+  border-radius: var(--r-xs);
+  display: grid;
+  place-items: center;
+  background: var(--surface-1, var(--surface-2));
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+
+.bgmRankTop {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.bgmCardTitleWrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.bgmCardTitle {
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bgmCardArtist {
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bgmPlayCircle {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.bgmCardActive .bgmPlayCircle {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.bgmCardMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bgmCardDrama {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bgmEmpty {
+  padding: 24px;
+  border-radius: var(--r-md);
+  border: 1px dashed var(--border);
+  text-align: center;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.spinSlow {
+  animation: hhSpin 6s linear infinite;
+}
+.spinFast {
+  animation: hhSpin 0.9s linear infinite;
+}
+@keyframes hhSpin {
+  to { transform: rotate(360deg); }
+}
+
+/* ==========================================================================
+   花花影视全屏影院工作台
+   ========================================================================== */
+.cinemaStudioWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cinemaHeroBanner {
+  padding: 20px 22px;
+  border-radius: var(--r-lg);
+  border: 1px solid color-mix(in srgb, #ff785a 32%, var(--border));
+  background:
+    radial-gradient(640px 280px at 90% 0%, color-mix(in srgb, #ff785a 16%, transparent), transparent 65%),
+    var(--bg-elevated, var(--surface));
+}
+
+.cinemaHeroTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.cinemaHeroBrand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.cinemaHeroBadgeIcon {
+  width: 50px;
+  height: 50px;
+  border-radius: var(--r-md);
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, #ff785a 18%, var(--surface-1, var(--surface-2)));
+  border: 1px solid color-mix(in srgb, #ff785a 45%, var(--border));
+  color: #ff785a;
+  flex-shrink: 0;
+}
+
+.cinemaHeroTitle {
+  margin: 0;
+  font-size: var(--fs-20);
+  font-weight: 800;
+  color: var(--text);
+}
+
+.cinemaHeroSub {
+  margin: 4px 0 0;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.cinemaMainGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(280px, 0.85fr);
   gap: 16px;
   align-items: start;
 }
 
-.videoPlayer {
-  width: 100%;
-  max-height: 420px;
-  border-radius: var(--r-md);
-  background: var(--bg);
+.cinemaTheaterCard {
+  padding: 16px;
+  border-radius: var(--r-lg);
   border: 1px solid var(--border);
-  display: block;
-}
-
-.videoEmpty {
-  height: 250px;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  border: 1px dashed var(--border-strong);
+  background: var(--bg-elevated, var(--surface));
   display: flex;
   flex-direction: column;
+  gap: 14px;
+}
+
+.cinemaDeckBar {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.speedChip {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  background: var(--surface-1, var(--surface-2));
+  color: var(--text-2);
+  font-size: var(--fs-11);
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+
+.speedChipActive {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.cinemaPlayerCol {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cinemaUrlRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
-  padding: 16px;
-  text-align: center;
+}
+
+.cinemaUrlInput {
+  flex: 1 1 260px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-1, var(--surface-2));
+  color: var(--text);
+  font-size: var(--fs-12);
+  outline: none;
+}
+
+.cinemaUrlInput:focus {
+  border-color: var(--accent);
+}
+
+.cinemaLocalFileBtn,
+.cinemaLocalFileBtnPrimary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cinemaLocalFileBtn {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-1, var(--surface-2));
+  color: var(--text);
+}
+
+.cinemaLocalFileBtnPrimary {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-1, var(--surface-2));
+  color: var(--text);
+  height: 36px;
+  padding: 0 14px;
+}
+
+.cinemaScreenWrap {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: #060608;
+}
+
+.cinemaVideoEl {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 540px;
+  display: block;
+  background: #060608;
+}
+
+.cinemaNowPlayingBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--surface-1, var(--surface-2));
+  font-size: var(--fs-12);
   color: var(--text-2);
 }
 
-.chipList {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* ---- Piik Screen Share ---- */
-.piikStage {
+.cinemaScreenEmpty {
   min-height: 360px;
-  padding: 18px;
+  padding: 28px;
   border-radius: var(--r-md);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  border: 1px dashed var(--border-strong);
+  background:
+    radial-gradient(460px 220px at 50% 45%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%),
+    var(--surface-1, var(--surface-2));
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
   text-align: center;
+  gap: 12px;
 }
 
-.piikMedia {
-  max-width: 100%;
-  max-height: 380px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--bg);
+.cinemaScreenEmpty h3 {
+  margin: 0;
+  font-size: var(--fs-16);
+  color: var(--text);
 }
 
-@container (max-width: 860px) {
-  .arcadeLayout,
-  .splitTwo {
+.cinemaScreenEmpty p {
+  margin: 0;
+  max-width: 520px;
+  font-size: var(--fs-13);
+  line-height: 1.65;
+  color: var(--text-2);
+}
+
+.cinemaEmptyIcon {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.webSourcesGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.webSourceCard {
+  padding: 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-1, var(--surface-2));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.webSourceTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.webSourceCard p {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  flex: 1;
+}
+
+.cinemaSideCol {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cinemaSideCard {
+  padding: 14px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, var(--surface));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cinemaSideHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* ==========================================================================
+   单机游戏全屏大厅 + 全屏游戏舞台
+   ========================================================================== */
+.gamesHubWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.gamesToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gamesHubSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 296px;
+  gap: 16px;
+  align-items: start;
+}
+
+.gamesHubSplitFull {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.gamesCatalogCol {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+
+.hubLeaderboardCol {
+  position: sticky;
+  top: 0;
+}
+
+.gameGroupSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gameGroupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gameGroupHead h3 {
+  margin: 0;
+  font-size: var(--fs-16);
+  font-weight: 750;
+  color: var(--text);
+}
+
+.visualGameGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.visualGameCard {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, var(--surface));
+  overflow: hidden;
+  transition: transform var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.visualGameCard:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: var(--shadow-2);
+}
+
+.visualGameCover,
+.visualGameCoverArcade {
+  height: 82px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+
+.visualGameCoverArcade {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 18%, var(--surface-1, var(--surface-2))), var(--surface-1, var(--surface-2)));
+}
+
+.visualGameIcon {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--bg-elevated, var(--surface)) 78%, transparent);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  color: var(--accent-text);
+}
+
+.visualGameEmoji {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.visualGameBody {
+  padding: 12px 14px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+
+.visualGameTitle {
+  font-size: var(--fs-14);
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.visualGameDesc {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.visualGameFoot {
+  padding: 8px 14px 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fcRomGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(238px, 1fr));
+  gap: 8px;
+}
+
+.fcRomCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, var(--surface));
+}
+
+.fcRomInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.fcRomInfo strong {
+  font-size: var(--fs-12);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fcRomInfo span {
+  font-size: 11px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+}
+
+.fcBannerFallback {
+  padding: 16px;
+  border-radius: var(--r-md);
+  border: 1px dashed var(--border);
+  background: var(--bg-elevated, var(--surface));
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+
+.ra2HeroCard {
+  padding: 18px 20px;
+  border-radius: var(--r-lg);
+  border: 1px solid color-mix(in srgb, #ff6b7d 34%, var(--border));
+  background:
+    radial-gradient(520px 200px at 90% 20%, color-mix(in srgb, #ff6b7d 14%, transparent), transparent 65%),
+    var(--bg-elevated, var(--surface));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.ra2HeroInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 240px;
+  flex: 1;
+}
+
+.ra2Title {
+  font-size: var(--fs-16);
+  font-weight: 750;
+  color: var(--text);
+}
+
+.ra2HeroInfo p {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+/* 100% 全屏游戏运行舞台 */
+.gameStageFullWrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg-app, var(--bg));
+}
+
+.gameStageBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 16px;
+  background: var(--surface-1, var(--surface-2));
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.gameStageName {
+  font-size: var(--fs-14);
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gameStageContentRow {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.gameStageViewport {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--bg-app, var(--bg));
+}
+
+.builtinStageInner {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 18px 20px 28px;
+}
+
+.fullscreenGameIframe {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: calc(100vh - 150px);
+  border: 0;
+  display: block;
+  background: #0c0b10;
+}
+
+.stageLeaderboardDrawer {
+  width: 310px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border);
+  background: var(--bg-elevated, var(--surface));
+  padding: 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stageLbHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text);
+  font-size: var(--fs-13);
+}
+
+.stageLbClose {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-xs);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.stageLbClose:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+@container (max-width: 960px) {
+  .pillarGrid {
     grid-template-columns: 1fr;
+    min-height: auto;
+  }
+  .cinemaMainGrid,
+  .gamesHubSplit,
+  .arcadeLayout {
+    grid-template-columns: 1fr;
+  }
+  .stageLeaderboardDrawer {
+    width: 260px;
   }
 }
 
@@ -525,7 +1988,13 @@
   .ddzSeats {
     grid-template-columns: 1fr;
   }
+  .fullscreenTopBar {
+    height: auto;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+  }
   .tankFrame {
     height: 400px;
   }
 }
+

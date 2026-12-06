@@ -588,360 +588,682 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------------------------------------------------------------- 3 步傻瓜式剧集下载向导 */
-.wizardHero {
+/* ---------------------------------------------------------------- 831 全屏工作台 + 38px 极简顶栏 + 360px 折叠右侧工具箱 */
+.workspace831Root {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-app, var(--bg));
+}
+
+.slimTopBar831 {
+  height: 38px;
+  min-height: 38px;
+  flex-shrink: 0;
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-3);
-  padding: 16px 20px;
-  border-radius: var(--r-lg, 14px);
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--accent-soft) 72%, var(--surface)),
-    color-mix(in srgb, var(--surface-2) 92%, var(--surface))
-  );
-  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border));
+  gap: 8px;
+  padding: 0 10px;
+  background: var(--bg-elevated, var(--surface));
+  border-bottom: 1px solid var(--border);
+  z-index: 20;
 }
 
-.wizardHeroTitle {
-  margin: 0 0 4px;
-  font-size: var(--fs-18, 18px);
-  font-weight: 700;
-  color: var(--text);
+.slimTopLeft831,
+.slimTopRight831 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+  min-width: 0;
 }
 
-.wizardHeroDesc {
-  margin: 0;
-  font-size: var(--fs-13);
+.slimBtn831 {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-2);
-  line-height: 1.6;
+  font-size: var(--fs-12);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
 
-.wizardFlowPills {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.slimBtn831:hover {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
-.wizardFlowPill {
+.slimBtn831Active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  font-weight: 650;
+}
+
+.slimSep831 {
+  width: 1px;
+  height: 14px;
+  background: var(--border);
+  margin: 0 3px;
+}
+
+.toolboxToggleBtn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  height: 28px;
+  padding: 0 11px;
   border-radius: var(--r-full);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
+  background: var(--surface-1, var(--surface-2));
+  color: var(--text);
   font-size: var(--fs-12);
   font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.toolboxToggleBtn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.toolboxToggleBtnOpen {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.toolboxToggleBtnOpen:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--on-accent);
+}
+
+.toolboxRunDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--success) 32%, transparent);
+}
+
+/* 主舞台 + 右侧 360px 折叠抽屉 */
+.workspace831Body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-app, var(--bg));
+}
+
+.workspace831Stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  position: relative;
+}
+
+.fullBrowserStage {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-app, var(--desk));
+  overflow: hidden;
+}
+
+.nativeOverlayStateWrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow: auto;
+}
+
+.webIframeWrap {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-app, var(--bg));
+}
+
+.webIframe {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: var(--surface);
+}
+
+.webFallbackBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--bg-elevated, var(--surface));
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.webFallbackHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  min-width: 0;
+}
+
+.webFallbackActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.miniBarBtn,
+.miniBarBtnAccent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-11);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.miniBarBtn {
+  border: 1px solid var(--border);
+  background: var(--surface-1, var(--surface-2));
   color: var(--text-2);
 }
 
-.wizardFlowPillActive {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+.miniBarBtn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.miniBarBtnAccent {
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
   background: var(--accent-soft);
   color: var(--accent-text);
 }
 
-.wizardFlowPillDone {
-  border-color: color-mix(in srgb, #22c55e 45%, var(--border));
-  background: color-mix(in srgb, #22c55e 12%, var(--surface));
-  color: var(--text);
+.miniBarBtnAccent:hover {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
-.stepCard {
-  border-radius: var(--r-lg, 14px);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  overflow: hidden;
-  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
-}
-
-.stepCardActive {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  box-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-.stepCardDimmed {
-  opacity: 0.72;
-}
-
-.stepCardHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: 14px 18px;
-  background: color-mix(in srgb, var(--surface-2) 78%, var(--surface));
-  border-bottom: 1px solid var(--border);
-}
-
-.stepCardHeadLeft {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.stepBadgeNum {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  display: grid;
+.miniIconBtn {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  display: inline-grid;
   place-items: center;
-  font-size: 14px;
-  font-weight: 800;
+  cursor: pointer;
   flex-shrink: 0;
-  background: linear-gradient(135deg, #f4b04a, #e88924);
-  color: #ffffff;
-  box-shadow: 0 2px 8px rgba(232, 137, 36, 0.3);
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
 
-.stepBadgeNumDone {
-  background: linear-gradient(135deg, #22c55e, #16a34a);
-  box-shadow: 0 2px 8px rgba(22, 163, 74, 0.28);
-}
-
-.stepBadgeNumMuted {
-  background: var(--surface-3);
-  color: var(--text-3);
-  box-shadow: none;
-}
-
-.stepTitleText {
-  margin: 0;
-  font-size: var(--fs-15, 15px);
-  font-weight: 700;
+.miniIconBtn:hover {
+  background: var(--surface-hover);
   color: var(--text);
 }
 
-.stepSubtitleText {
-  margin: 2px 0 0;
-  font-size: var(--fs-12);
-  color: var(--text-2);
+/* 可折叠右侧 360px 工具箱侧栏抽屉 */
+.toolboxDrawer {
+  width: 0;
+  flex: 0 0 auto;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-elevated, var(--surface));
+  border-left: 0 solid var(--border);
+  transition: width 210ms var(--ease), border-left-width 210ms var(--ease);
+  z-index: 15;
 }
 
-.stepCardBody {
-  padding: 16px 18px;
+.toolboxDrawerOpen {
+  width: 360px;
+  border-left-width: 1px;
+  box-shadow: -8px 0 28px rgba(0, 0, 0, 0.24);
+}
+
+@container (max-width: 780px) {
+  .toolboxDrawerOpen {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(360px, 92vw);
+    z-index: 30;
+  }
+}
+
+.toolboxDrawerInner {
+  width: 360px;
+  max-width: 92vw;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-}
-
-.loginGuideBox {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-4);
-  padding: 18px 20px;
-  border-radius: var(--r-md);
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, #f59e0b 14%, var(--surface)),
-    color-mix(in srgb, #fbbf24 8%, var(--surface-2))
-  );
-  border: 1px solid color-mix(in srgb, #f59e0b 40%, var(--border));
-}
-
-.loginGuideText {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 240px;
-  flex: 1;
-}
-
-.loginGuideTitle {
-  font-size: var(--fs-15, 15px);
-  font-weight: 700;
+  min-height: 0;
   color: var(--text);
+  background: var(--bg-elevated, var(--surface));
 }
 
-.loginGuideSub {
-  font-size: var(--fs-13);
-  color: var(--text-2);
-  line-height: 1.6;
-}
-
-.workPickerRow {
+.toolboxDrawerHead {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-3);
-}
-
-.workPickerSelect {
-  flex: 1;
-  min-width: 240px;
-  max-width: 480px;
-}
-
-.episodeQuickBar {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-2);
-  padding: 10px 12px;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-1, var(--surface-2));
+  flex-shrink: 0;
 }
 
-.episodeRangeGroup {
+.toolboxAccountPill {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   font-size: var(--fs-12);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.toolboxStatusDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+  flex-shrink: 0;
+}
+
+.toolboxStatusDotOn {
+  background: var(--success);
+}
+
+.toolboxAccountText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolboxHeadActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* 6 个真实 831 工具紧凑胶囊切换 */
+.toolboxPillGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated, var(--surface));
+  flex-shrink: 0;
+}
+
+.toolboxPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-1, var(--surface-2));
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.toolboxPill:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.toolboxPillActive {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.toolboxDrawerScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+  container-type: inline-size;
+}
+
+.drawerStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.drawerStackSm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subModeBar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--r-sm);
+  background: var(--surface-1, var(--surface-2));
+  border: 1px solid var(--border);
+}
+
+.subModePill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  border-radius: calc(var(--r-sm) - 2px);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.subModePill:hover {
+  color: var(--text);
+}
+
+.subModePillActive {
+  background: var(--bg-elevated, var(--surface));
+  color: var(--accent-text);
+  box-shadow: var(--shadow-1);
+}
+
+.subModeCount {
+  font-style: normal;
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.drawerCard {
+  padding: 10px 11px;
+  border-radius: var(--r-md);
+  background: var(--surface-1, var(--surface-2));
+  border: 1px solid var(--border);
+}
+
+.drawerCardTitle {
+  font-size: var(--fs-12);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.drawerMutedText {
+  margin: 0;
+  font-size: var(--fs-11);
+  line-height: 1.5;
+  color: var(--text-2);
+  word-break: break-word;
+}
+
+.drawerRowBetween {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.drawerMiniActions,
+.drawerBtnRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.drawerRangeRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-11);
   color: var(--text-2);
 }
 
-.episodeRangeInput {
-  width: 68px;
+.drawerRangeInput {
+  width: 56px;
 }
 
-.episodeCardGrid {
+.drawerEpGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
-  gap: 10px;
-  max-height: 360px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 220px;
   overflow-y: auto;
   padding: 2px;
 }
 
-.episodeCheckCard {
+.drawerEpChip {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  gap: 6px;
   width: 100%;
   text-align: left;
-  padding: 11px 12px;
-  border-radius: var(--r-md);
-  border: 1.5px solid var(--border);
-  background: var(--surface-2);
+  padding: 6px 7px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated, var(--surface));
   color: var(--text);
   cursor: pointer;
-  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
 }
 
-.episodeCheckCard:hover:not(:disabled) {
+.drawerEpChip:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
-  background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface-2));
-  transform: translateY(-1px);
 }
 
-.episodeCheckCardSelected {
-  border-color: color-mix(in srgb, #f59e0b 75%, var(--accent));
-  background: color-mix(in srgb, #f59e0b 12%, var(--surface));
+.drawerEpChipOn {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
-.episodeCheckCardEmpty {
-  opacity: 0.56;
+.drawerEpChipDisabled {
+  opacity: 0.48;
   cursor: not-allowed;
   border-style: dashed;
 }
 
-.episodeCheckBox {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  border: 1.5px solid var(--border-strong, var(--border));
-  background: var(--surface);
+.drawerEpCheck {
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface-1, var(--surface-2));
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  margin-top: 1px;
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
-.episodeCheckBoxOn {
-  background: linear-gradient(135deg, #f4b04a, #e88924);
-  border-color: #e88924;
+.drawerEpCheckOn {
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
-.episodeCheckInfo {
+.drawerEpText {
   display: flex;
   flex-direction: column;
-  gap: 3px;
   min-width: 0;
   flex: 1;
 }
 
-.episodeCheckName {
-  font-size: var(--fs-13);
-  font-weight: 700;
+.drawerEpText strong {
+  font-size: var(--fs-11);
+  font-weight: 650;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.episodeCheckMeta {
-  font-size: var(--fs-11);
+.drawerEpText small {
+  font-size: 10px;
   color: var(--text-2);
-  font-variant-numeric: tabular-nums;
 }
 
-.downloadFolderRow {
+.drawerTwoCol {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 170px;
-  gap: var(--sp-3);
-  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
 }
 
-@container (max-width: 700px) {
-  .downloadFolderRow {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.drawerMiniStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
 }
 
-.downloadCtaBar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding-top: 6px;
-}
-
-.downloadLiveBox {
-  padding: 16px 18px;
-  border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-2));
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+.drawerMiniStats > div {
+  padding: 6px 5px;
+  border-radius: var(--r-sm);
+  background: var(--bg-elevated, var(--surface));
+  border: 1px solid var(--border);
+  text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 2px;
 }
 
-.downloadLiveTop {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+.drawerMiniStats span {
+  font-size: 10px;
+  color: var(--text-3);
 }
 
-.downloadDoneBox {
-  padding: 18px 20px;
-  border-radius: var(--r-md);
-  background: color-mix(in srgb, #22c55e 10%, var(--surface));
-  border: 1px solid color-mix(in srgb, #22c55e 40%, var(--border));
+.drawerMiniStats strong {
+  font-size: var(--fs-12);
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+
+.drawerShotList {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 4px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding-bottom: 8px;
 }
 
-.nextWorkflowGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+.drawerShotRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: var(--r-xs);
+  background: var(--bg-elevated, var(--surface));
+  border: 1px solid var(--border);
+  font-size: var(--fs-11);
+}
+
+.drawerShotTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+/* 在 360px 工具箱抽屉内嵌入其余 5 个真实 831 页面组件时，自动紧凑化外壳与间距 */
+.drawerEmbeddedHost {
+  width: 100%;
+  min-width: 0;
+}
+
+.drawerEmbeddedHost :global(.hh-page) {
+  height: auto;
+  overflow: visible;
+}
+
+.drawerEmbeddedHost :global(.hh-page__inner) {
+  padding: 0;
+  margin: 0;
+  max-width: none;
   gap: 10px;
 }
+
+.drawerEmbeddedHost :global(.hh-page-header) {
+  display: none;
+}
+
+.drawerEmbeddedHost :global(.hh-panel__head) {
+  padding: 9px 11px;
+}
+
+.drawerEmbeddedHost :global(.hh-panel__body) {
+  padding: 10px 11px;
+}
+
+.drawerEmbeddedHost .remoteBar {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+
