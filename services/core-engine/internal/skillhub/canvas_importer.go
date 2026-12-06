@@ -87,6 +87,18 @@ func (s *Service) ImportSkillToCanvas(actor Actor, req CanvasImportRequest, onIm
 		payload.ImportedToRoom = true
 	}
 
+	// Also sync eligible Skill packages to native YingceCanvas\data\skill-packages\<slug>\<md5>.zip
+	wantSync := req.SyncYingce == nil || *req.SyncYingce
+	if wantSync && (snapshot.Visibility != VisibilityPaidCloudOnly || actor.IsAdmin()) {
+		if syncRes, syncErr := s.writeSkillPackageToYingceDirs(snapshot); syncErr == nil && syncRes != nil {
+			payload.SyncedToYingce = true
+			payload.YingcePackagePath = syncRes.PackagePath
+			payload.YingceSyncedPaths = syncRes.SyncedPaths
+		} else if syncErr != nil {
+			payload.YingceSyncWarning = syncErr.Error()
+		}
+	}
+
 	s.mu.Lock()
 	if cur, exists := s.skills[id]; exists {
 		cur.ImportsCount++

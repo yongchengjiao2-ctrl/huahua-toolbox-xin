@@ -436,11 +436,31 @@ func (s *Service) UpsertCostEntry(actor Actor, req CostLedgerEntry) (*CostLedger
 	return cloneJSON(entry), nil
 }
 
+func normalizeCostGroupFilter(raw string, entries map[string]*CostLedgerEntry) string {
+	g := strings.TrimSpace(raw)
+	switch strings.ToLower(g) {
+	case "", "all", "全部", "全部项目", "全部制作组":
+		return ""
+	}
+	if g == "默认项目" {
+		// Backward-compatibility fix: legacy UI sent "默认项目" when no group was chosen,
+		// causing 0-row / ¥0.00 queries against real group records ("1组", "2组", ...).
+		// Only filter by "默认项目" if an entry with that literal group name actually exists.
+		for _, it := range entries {
+			if it != nil && strings.TrimSpace(it.GroupName) == "默认项目" {
+				return "默认项目"
+			}
+		}
+		return ""
+	}
+	return g
+}
+
 func (s *Service) ListCostLedger(groupFilter, dateFilter, statusFilter string) ([]*CostLedgerEntry, []*CostGroupBreakdown, *CostScanSummary) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	grpF := strings.TrimSpace(groupFilter)
+	grpF := normalizeCostGroupFilter(groupFilter, s.data.CostEntries)
 	dateF := strings.TrimSpace(dateFilter)
 	stF := strings.ToLower(strings.TrimSpace(statusFilter))
 
@@ -518,8 +538,9 @@ func (s *Service) RunCostScan(actor Actor, groupFilter string, retryResolve bool
 	defer s.mu.Unlock()
 
 	now := time.Now()
-	grpTarget := strings.TrimSpace(groupFilter)
-	if grpTarget == "" || grpTarget == "all" {
+	effectiveGroupFilter := normalizeCostGroupFilter(groupFilter, s.data.CostEntries)
+	grpTarget := effectiveGroupFilter
+	if grpTarget == "" {
 		grpTarget = "1组"
 	}
 
@@ -588,7 +609,7 @@ func (s *Service) RunCostScan(actor Actor, groupFilter string, retryResolve bool
 		if it == nil {
 			continue
 		}
-		if groupFilter != "" && groupFilter != "all" && it.GroupName != groupFilter {
+		if effectiveGroupFilter != "" && it.GroupName != effectiveGroupFilter {
 			continue
 		}
 		scannedItems++
@@ -1199,7 +1220,7 @@ func (s *Service) ListNASFiles(relDir string) ([]NASFileItem, string, NASRemoteC
 		}
 		dlURL := ""
 		if !ent.IsDir() {
-			dlURL = "/api/v1/studio/nas/download?path=" + itemRel
+			dlURL = "/api/v1/studio/nas/download?path=" + url.QueryEscape(itemRel)
 		}
 		items = append(items, NASFileItem{
 			Name:        ent.Name(),
@@ -1272,18 +1293,25 @@ func (s *Service) UploadNASFile(actor Actor, relDir, rawFileName string, r io.Re
 		return nil, err
 	}
 
-	limited := io.LimitReader(r, MaxNASUploadBytes+1)
-	data, err := io.ReadAll(limited)
+	tmp := absFile + "." + randHex(4) + ".tmp"
+	outFile, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(data)) > MaxNASUploadBytes {
-		return nil, fmt.Errorf("%w: 上传共享文件超过 128MB 上限", ErrMediaTooLarge)
+	copyBuf := make([]byte, 256*1024)
+	written, copyErr := io.CopyBuffer(outFile, io.LimitReader(r, MaxNASUploadBytes+1), copyBuf)
+	closeErr := outFile.Close()
+	if copyErr != nil {
+		_ = os.Remove(tmp)
+		return nil, copyErr
 	}
-
-	tmp := absFile + "." + randHex(4) + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return nil, err
+	if closeErr != nil {
+		_ = os.Remove(tmp)
+		return nil, closeErr
+	}
+	if written > MaxNASUploadBytes {
+		_ = os.Remove(tmp)
+		return nil, fmt.Errorf("%w: 上传共享文件超过 128MB 上限", ErrMediaTooLarge)
 	}
 	if err := os.Rename(tmp, absFile); err != nil {
 		_ = os.Remove(tmp)
@@ -1298,8 +1326,8 @@ func (s *Service) UploadNASFile(actor Actor, relDir, rawFileName string, r io.Re
 		Name:        safeName,
 		RelPath:     finalRel,
 		IsDir:       false,
-		SizeBytes:   int64(len(data)),
-		DownloadURL: "/api/v1/studio/nas/download?path=" + finalRel,
+		SizeBytes:   written,
+		DownloadURL: "/api/v1/studio/nas/download?path=" + url.QueryEscape(finalRel),
 		UpdatedAt:   modAt,
 	}, nil
 }
@@ -1325,10 +1353,12 @@ func (s *Service) ServeNASDownload(w http.ResponseWriter, r *http.Request, actor
 	}
 	defer f.Close()
 
+	baseName := filepath.Base(absFile)
+	safeASCII := strings.NewReplacer(`"`, "", "\r", "", "\n", "", `\`, "_", "/", "_").Replace(baseName)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(absFile)))
-	http.ServeContent(w, r, filepath.Base(absFile), fi.ModTime(), f)
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, safeASCII, url.PathEscape(baseName)))
+	http.ServeContent(w, r, baseName, fi.ModTime(), f)
 	return nil
 }
 

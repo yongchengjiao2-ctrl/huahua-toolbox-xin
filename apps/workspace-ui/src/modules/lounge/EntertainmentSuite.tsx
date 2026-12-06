@@ -4,14 +4,14 @@ import {
   Cast,
   Dices,
   ExternalLink,
+  Eye,
+  EyeOff,
   Film,
-  FolderOpen,
   Gamepad2,
   Gem,
   Grid2x2,
   Joystick,
-  Monitor,
-  RefreshCw,
+  Music,
   Shield,
   Spade,
   Waypoints,
@@ -25,18 +25,20 @@ import {
   onNativeAppLaunched,
   onNativeCapabilities,
   openHuahuaFilm,
-  pickRuntimeFolder,
+  openLxMusic,
+  postDesktopShellMessage,
   type NativeCapabilities,
 } from "@/core/desktop";
 import { clsx } from "@/core/format";
 import { useAsync } from "@/core/hooks";
 import { useRoute } from "@/core/router";
 import { useIsActiveWindow } from "@/core/window";
-import { Alert, Badge, Button, Card, Page, PageHeader, Tabs, toast, type TabItem } from "@/ui";
+import { Badge, Button, Page, PageHeader, Tabs, toast, type TabItem } from "@/ui";
 import { DoudizhuGame } from "./games/DoudizhuGame";
 import { Game2048 } from "./games/Game2048";
 import { HuahuaFilmTab } from "./games/HuahuaFilmTab";
 import { LeaderboardPanel } from "./games/LeaderboardPanel";
+import { LxMusicTab } from "./games/LxMusicTab";
 import { Match3Game } from "./games/Match3Game";
 import { MonopolyGame } from "./games/MonopolyGame";
 import { PiikShareTab } from "./games/PiikShareTab";
@@ -54,24 +56,25 @@ import {
 import s from "./EntertainmentSuite.module.css";
 
 const TOP_TABS: TabItem<EntTab>[] = [
-  { value: "games", label: "休闲游戏大厅", icon: <Gamepad2 size={14} />, count: 8 },
+  { value: "games", label: "316MB 真实游戏大厅", icon: <Gamepad2 size={14} />, count: 8 },
+  { value: "music", label: "洛雪音乐", icon: <Music size={14} /> },
   { value: "film", label: "花花影视", icon: <Film size={14} /> },
-  { value: "piik", label: "Piik 屏幕共享", icon: <Cast size={14} /> },
+  { value: "piik", label: "Piik 局域网共享", icon: <Cast size={14} /> },
 ];
 
 const GAME_TABS: Array<{ id: ArcadeGameId; label: string; icon: React.ReactNode }> = [
+  { id: "retro_ra2", label: "FC 517卡带 / Cocos / 红警", icon: <Joystick size={13} /> },
+  { id: "tank", label: "坦克大战 (bridge.js)", icon: <Shield size={13} /> },
   { id: "doudizhu", label: "三人斗地主", icon: <Spade size={13} /> },
   { id: "monopoly", label: "多人大富翁", icon: <Dices size={13} /> },
-  { id: "tank", label: "坦克大战", icon: <Shield size={13} /> },
   { id: "match3", label: "消消乐", icon: <Gem size={13} /> },
   { id: "tetris", label: "俄罗斯方块", icon: <Blocks size={13} /> },
   { id: "g2048", label: "2048", icon: <Grid2x2 size={13} /> },
   { id: "snake", label: "贪吃蛇", icon: <Waypoints size={13} /> },
-  { id: "retro_ra2", label: "FC / 红警修复", icon: <Joystick size={13} /> },
 ];
 
 function parseEntTab(raw: string | undefined): EntTab | null {
-  if (raw === "games" || raw === "film" || raw === "piik") return raw;
+  if (raw === "games" || raw === "music" || raw === "film" || raw === "piik") return raw;
   return null;
 }
 
@@ -81,54 +84,39 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
   const routeSubTab = useRoute((st) => st.sub.tab);
 
   const [entTab, setEntTab] = useState<EntTab>(() => parseEntTab(routeSubTab) || "games");
-  const [arcadeGame, setArcadeGame] = useState<ArcadeGameId>("doudizhu");
-  const [leaderboardGame, setLeaderboardGame] = useState<LeaderboardGameKey>("doudizhu");
+  const [arcadeGame, setArcadeGame] = useState<ArcadeGameId>("retro_ra2");
+  const [leaderboardGame, setLeaderboardGame] = useState<LeaderboardGameKey>("fc_emulator");
 
-  // 原版花花影视桌面端探测与启动状态
   const [nativeCaps, setNativeCaps] = useState<NativeCapabilities | null>(() => getCachedNativeCapabilities());
-  const [detectingNative, setDetectingNative] = useState(false);
   const [launchingFilm, setLaunchingFilm] = useState(false);
-  const [pickingVlc, setPickingVlc] = useState(false);
+  const [launchingMusic, setLaunchingMusic] = useState(false);
+  const [arcadeBossHidden, setArcadeBossHidden] = useState(false);
 
-  // 响应外部路由 sub.tab（如系统模块一键直达花花影视 ?tool=entertainment-suite&tab=film）
   useEffect(() => {
     const parsed = parseEntTab(routeSubTab);
     if (parsed) setEntTab(parsed);
   }, [routeSubTab]);
 
-  const refreshNativeCaps = useCallback(
-    async (silent = true) => {
-      if (!inShell) return null;
-      setDetectingNative(true);
-      try {
-        const res = await getNativeCapabilities();
-        if (res) setNativeCaps(res);
-        if (!silent) {
-          if (res?.filmExeDetected) {
-            toast.success("已检测到本机独立版花花影视程序 (HuahuaFilm.exe)");
-          } else {
-            toast.warning("暂未在本机目录发现 HuahuaFilm.exe，请确认桌面端安装完整");
-          }
-        }
-        return res;
-      } finally {
-        setDetectingNative(false);
-      }
-    },
-    [inShell]
-  );
+  const refreshNativeCaps = useCallback(async () => {
+    if (!inShell) return null;
+    const res = await getNativeCapabilities();
+    if (res) setNativeCaps(res);
+    return res;
+  }, [inShell]);
 
   useEffect(() => {
     if (!inShell) return;
-    void refreshNativeCaps(true);
+    void refreshNativeCaps();
     const unsubCaps = onNativeCapabilities((next) => setNativeCaps(next));
     const unsubLaunch = onNativeAppLaunched((ev) => {
-      if (ev.app !== "huahua-film") return;
-      setLaunchingFilm(false);
-      if (ev.ok) {
-        toast.success("已独立窗口启动原版花花影视（如已运行将自动置顶）");
-      } else {
-        toast.error(ev.error || "启动原版花花影视失败");
+      if (ev.app === "huahua-film") {
+        setLaunchingFilm(false);
+        if (ev.ok) toast.success("已独立窗口启动原版花花影视（如已运行将自动置顶）");
+        else toast.error(ev.error || "启动原版花花影视失败");
+      } else if (ev.app === "lx-music") {
+        setLaunchingMusic(false);
+        if (ev.ok) toast.success("已启动洛雪音乐独立软件（已注入 HUAHUA_MUSIC_DATA）");
+        else toast.error(ev.error || "启动洛雪音乐失败");
       }
     });
     return () => {
@@ -137,46 +125,50 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
     };
   }, [inShell, refreshNativeCaps]);
 
-  const handleLaunchNativeFilm = () => {
+  const handleQuickLaunchLxMusic = async () => {
+    setLaunchingMusic(true);
+    try {
+      if (inShell && nativeCaps?.lxMusicDetected && openLxMusic()) {
+        window.setTimeout(() => setLaunchingMusic(false), 1200);
+        return;
+      }
+      await api("/api/v1/ecosystem/lx-music/launch", { method: "POST", body: {} });
+      toast.success("已启动洛雪音乐独立软件（HUAHUA_MUSIC_DATA 已注入）");
+    } catch {
+      handleTabChange("music");
+      toast.info("请先在「洛雪音乐」页签查看或挂载本机 lx-music-desktop.exe 目录");
+    } finally {
+      setLaunchingMusic(false);
+    }
+  };
+
+  const handleQuickLaunchFilm = () => {
     if (!inShell) {
-      toast.info("当前处于浏览器预览模式，请在花花桌面端一键启动独立版花花影视；您可先使用下方内嵌网页放映室。");
-      if (entTab !== "film") handleTabChange("film");
+      handleTabChange("film");
+      toast.info("已切换到花花影视独立控制台");
       return;
     }
     setLaunchingFilm(true);
-    const sent = openHuahuaFilm();
-    if (!sent) {
+    if (!openHuahuaFilm()) {
       setLaunchingFilm(false);
-      toast.warning("未能与桌面宿主通信，请确认正在桌面客户端中运行。");
+      handleTabChange("film");
       return;
     }
-    // 兜底释放 loading（若收到 native_app_launched 回执会提前释放）
-    window.setTimeout(() => setLaunchingFilm(false), 1800);
+    window.setTimeout(() => setLaunchingFilm(false), 1400);
   };
 
-  const handlePickLibVlc = async () => {
+  const handleToggleArcadeBossKey = () => {
     if (!inShell) {
-      toast.info("请在花花桌面端选择本地 LibVLC / VLC 目录。");
+      toast.info("老板键瞬隐游戏窗口仅在桌面客户端中生效");
       return;
     }
-    setPickingVlc(true);
-    try {
-      const res = await pickRuntimeFolder("libvlc");
-      if (res.cancelled) return;
-      if (!res.ok) {
-        toast.error(res.error || "目录中未找到 libvlc.dll");
-        return;
-      }
-      if (res.path) {
-        api
-          .post("/api/v1/runtimes/link", { component: "libvlc", path: res.path }, { skipAuthPrompt: true, skipLicensePrompt: true })
-          .catch(() => null);
-      }
-      toast.success(`已挂载 LibVLC 运行库：${res.path || ""}`);
-      await refreshNativeCaps(true);
-    } finally {
-      setPickingVlc(false);
-    }
+    const nextHidden = !arcadeBossHidden;
+    setArcadeBossHidden(nextHidden);
+    postDesktopShellMessage({
+      type: nextHidden ? "boss_key_hide_arcade" : "boss_key_restore_arcade",
+      action: nextHidden ? "boss_key_hide_arcade" : "boss_key_restore_arcade",
+    });
+    toast.info(nextHidden ? "已瞬隐所有独立游戏大厅窗口" : "已恢复先前隐藏的游戏大厅窗口");
   };
 
   const {
@@ -194,11 +186,8 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
 
   const handleScoreSubmitted = useCallback(
     (boards: LeaderboardsMap | null) => {
-      if (boards) {
-        setLbData({ leaderboards: boards });
-      } else {
-        reloadLeaderboards({ silent: true });
-      }
+      if (boards) setLbData({ leaderboards: boards });
+      else reloadLeaderboards({ silent: true });
     },
     [reloadLeaderboards, setLbData]
   );
@@ -220,32 +209,53 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
   };
 
   const filmDetected = Boolean(nativeCaps?.filmExeDetected);
-  const libvlcDetected = Boolean(nativeCaps?.libvlcDetected);
+  const lxDetected = Boolean(nativeCaps?.lxMusicDetected);
 
   return (
     <Page>
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="8 款联机与街机小游戏排行榜、独立原版花花影视桌面端与内嵌放映室、Piik 局域网屏幕共享"
+        description="316MB 真实游戏大厅（517 FC 真卡带 / 坦克 bridge.js / Cocos / 摸鱼 / 红警）、洛雪音乐独立软件、原生花花影视与 105MB Piik 局域网共享"
         badge={
-          inShell ? (
-            <Badge tone={filmDetected ? "success" : "warning"} dot>
-              {filmDetected ? "花花影视桌面端已就绪" : "桌面宿主已连接"}
+          <div className="hh-row hh-gap-1">
+            <Badge tone={lxDetected ? "success" : "info"} dot>
+              {lxDetected ? "洛雪音乐已就绪" : "洛雪音乐"}
             </Badge>
-          ) : (
-            <Badge tone="info">浏览器预览模式</Badge>
-          )
+            <Badge tone={filmDetected ? "success" : "neutral"} dot>
+              {filmDetected ? "花花影视独立版已就绪" : inShell ? "桌面宿主已连接" : "浏览器模式"}
+            </Badge>
+          </div>
         }
         actions={
-          <Button
-            variant="primary"
-            icon={<ExternalLink size={14} />}
-            loading={launchingFilm}
-            onClick={handleLaunchNativeFilm}
-          >
-            独立窗口启动原版花花影视
-          </Button>
+          <div className="hh-row-wrap hh-gap-2">
+            <Button
+              variant="soft"
+              icon={<Music size={14} />}
+              loading={launchingMusic}
+              onClick={handleQuickLaunchLxMusic}
+            >
+              启动洛雪音乐
+            </Button>
+            <Button
+              variant="primary"
+              icon={<ExternalLink size={14} />}
+              loading={launchingFilm}
+              onClick={handleQuickLaunchFilm}
+            >
+              启动独立花花影视
+            </Button>
+            {inShell && entTab === "games" && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={arcadeBossHidden ? <Eye size={14} /> : <EyeOff size={14} />}
+                onClick={handleToggleArcadeBossKey}
+              >
+                {arcadeBossHidden ? "恢复游戏窗" : "老板键瞬隐游戏窗"}
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -274,13 +284,14 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
 
           <div className={s.arcadeLayout}>
             <div style={{ minWidth: 0 }}>
+              {arcadeGame === "retro_ra2" && <RetroRa2Stage onScoreSubmitted={handleScoreSubmitted} />}
+              {arcadeGame === "tank" && <TankGame onScoreSubmitted={handleScoreSubmitted} />}
               {arcadeGame === "doudizhu" && (
                 <DoudizhuGame activeWindow={isActiveWindow} onFinished={handleRefreshLeaderboard} />
               )}
               {arcadeGame === "monopoly" && (
                 <MonopolyGame activeWindow={isActiveWindow} onFinished={handleRefreshLeaderboard} />
               )}
-              {arcadeGame === "tank" && <TankGame onScoreSubmitted={handleScoreSubmitted} />}
               {arcadeGame === "match3" && <Match3Game onScoreSubmitted={handleScoreSubmitted} />}
               {arcadeGame === "tetris" && (
                 <TetrisGame activeWindow={isActiveWindow} onScoreSubmitted={handleScoreSubmitted} />
@@ -291,7 +302,6 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
               {arcadeGame === "snake" && (
                 <SnakeGame activeWindow={isActiveWindow} onScoreSubmitted={handleScoreSubmitted} />
               )}
-              {arcadeGame === "retro_ra2" && <RetroRa2Stage onScoreSubmitted={handleScoreSubmitted} />}
             </div>
 
             <LeaderboardPanel
@@ -306,92 +316,12 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
         </div>
       )}
 
+      {entTab === "music" && (
+        <LxMusicTab nativeCaps={nativeCaps} onRefreshNative={refreshNativeCaps} />
+      )}
+
       {entTab === "film" && (
-        <div className="hh-col hh-gap-4">
-          {/* 原版花花影视桌面端（HuahuaFilm.exe）专属启动与片源同步卡片 */}
-          <Card variant="accent" padding="default">
-            <div className="hh-col hh-gap-3">
-              <div className="hh-between hh-row-wrap hh-gap-3">
-                <div className="hh-col hh-gap-1" style={{ minWidth: 0, flex: "1 1 320px" }}>
-                  <div className="hh-row-wrap hh-gap-2">
-                    <strong style={{ fontSize: "var(--fs-14)", display: "inline-flex", alignItems: "center", gap: 6 }}>
-                      <Film size={16} style={{ color: "var(--accent-text)" }} />
-                      原版花花影视桌面端（HuahuaFilm.exe）
-                    </strong>
-                    {inShell ? (
-                      <>
-                        <Badge tone={filmDetected ? "success" : "warning"} dot>
-                          {filmDetected ? "已检测到 HuahuaFilm.exe" : "未检测到 HuahuaFilm.exe"}
-                        </Badge>
-                        <Badge tone={libvlcDetected ? "success" : "neutral"} dot>
-                          {libvlcDetected ? "LibVLC 硬解已就绪" : "LibVLC 未挂载"}
-                        </Badge>
-                      </>
-                    ) : (
-                      <Badge tone="warning" icon={<Monitor size={12} />}>
-                        需在桌面客户端运行
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="hh-small hh-muted">
-                    独立窗口原版客户端自动同步本机片源站点与运行库路径，支持 LibVLC 多格式硬解、全屏追剧与独立任务栏窗口；如程序已在运行，再次点击会直接置顶唤回。
-                  </div>
-                  {inShell && nativeCaps?.filmExePath && (
-                    <div className="hh-xs hh-subtle hh-mono hh-ellipsis" title={nativeCaps.filmExePath}>
-                      程序路径：{nativeCaps.filmExePath}
-                    </div>
-                  )}
-                  {inShell && nativeCaps?.libvlcPath && (
-                    <div className="hh-xs hh-subtle hh-mono hh-ellipsis" title={nativeCaps.libvlcPath}>
-                      LibVLC 路径：{nativeCaps.libvlcPath}
-                    </div>
-                  )}
-                </div>
-
-                <div className="hh-row-wrap hh-gap-2">
-                  <Button
-                    variant="primary"
-                    icon={<ExternalLink size={14} />}
-                    loading={launchingFilm}
-                    onClick={handleLaunchNativeFilm}
-                  >
-                    独立窗口启动原版花花影视
-                  </Button>
-                  {inShell && (
-                    <>
-                      <Button
-                        size="sm"
-                        icon={<FolderOpen size={14} />}
-                        loading={pickingVlc}
-                        onClick={handlePickLibVlc}
-                      >
-                        挂载 LibVLC 目录
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        icon={<RefreshCw size={14} />}
-                        loading={detectingNative}
-                        onClick={() => void refreshNativeCaps(false)}
-                      >
-                        重新检测
-                      </Button>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {!inShell && (
-                <Alert tone="info" title="当前为浏览器预览环境">
-                  浏览器无法直接拉起本机独立 <code>HuahuaFilm.exe</code> 进程。您可以直接使用下方内嵌网页放映室进行倍速审片与断点续播，或在桌面端 <strong>HuahuaToolbox.exe</strong> 中一键启动独立版花花影视。
-                </Alert>
-              )}
-            </div>
-          </Card>
-
-          {/* 完整保留原有内嵌花花影视放映室 */}
-          <HuahuaFilmTab />
-        </div>
+        <HuahuaFilmTab nativeCaps={nativeCaps} onRefreshNative={refreshNativeCaps} />
       )}
 
       {entTab === "piik" && <PiikShareTab />}

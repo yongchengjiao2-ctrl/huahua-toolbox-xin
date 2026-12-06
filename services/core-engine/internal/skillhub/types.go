@@ -309,24 +309,29 @@ type CanvasImportRequest struct {
 	TargetRoomID string  `json:"targetRoomId"`
 	AnchorX      float64 `json:"anchorX"`
 	AnchorY      float64 `json:"anchorY"`
+	SyncYingce   *bool   `json:"syncYingce,omitempty"`
 }
 
 // CanvasImportPayload contains the translated/synthesized nodes, edges, ID map, and import status.
 type CanvasImportPayload struct {
-	SkillID          string             `json:"skillId"`
-	SkillName        string             `json:"skillName"`
-	SkillKind        string             `json:"skillKind"`
-	TargetRoomID     string             `json:"targetRoomId"`
-	AnchorX          float64            `json:"anchorX"`
-	AnchorY          float64            `json:"anchorY"`
-	AutoSynthesized  bool               `json:"autoSynthesized"`
-	MediaInfoVisible bool               `json:"mediaInfoVisible"`
-	NodeIDMap        map[string]string  `json:"nodeIdMap"`
-	Nodes            []CanvasImportNode `json:"nodes"`
-	Edges            []CanvasImportEdge `json:"edges"`
-	ImportedToRoom   bool               `json:"importedToRoom"`
-	ImportsCount     int                `json:"importsCount"`
-	ImportedAt       time.Time          `json:"importedAt"`
+	SkillID           string             `json:"skillId"`
+	SkillName         string             `json:"skillName"`
+	SkillKind         string             `json:"skillKind"`
+	TargetRoomID      string             `json:"targetRoomId"`
+	AnchorX           float64            `json:"anchorX"`
+	AnchorY           float64            `json:"anchorY"`
+	AutoSynthesized   bool               `json:"autoSynthesized"`
+	MediaInfoVisible  bool               `json:"mediaInfoVisible"`
+	NodeIDMap         map[string]string  `json:"nodeIdMap"`
+	Nodes             []CanvasImportNode `json:"nodes"`
+	Edges             []CanvasImportEdge `json:"edges"`
+	ImportedToRoom    bool               `json:"importedToRoom"`
+	SyncedToYingce    bool               `json:"syncedToYingce"`
+	YingcePackagePath string             `json:"yingcePackagePath,omitempty"`
+	YingceSyncedPaths []string           `json:"yingceSyncedPaths,omitempty"`
+	YingceSyncWarning string             `json:"yingceSyncWarning,omitempty"`
+	ImportsCount      int                `json:"importsCount"`
+	ImportedAt        time.Time          `json:"importedAt"`
 }
 
 // OnImportToRoomFunc injects the generated nodes and edges directly into the live Yingce collab room.

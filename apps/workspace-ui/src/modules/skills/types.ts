@@ -72,7 +72,19 @@ export interface CanvasImportResult {
   targetRoomId?: string;
   nodes?: any[];
   edges?: any[];
+  importedToRoom?: boolean;
+  syncedToYingce?: boolean;
+  yingcePackagePath?: string;
+  yingceSyncedPaths?: string[];
+  yingceSyncWarning?: string;
   importsCount?: number;
+}
+
+export interface YingceSyncStatus {
+  detected: boolean;
+  primaryDir: string;
+  detectedDirs?: string[];
+  existingPkgCount: number;
 }
 
 export const DEFAULT_SKILL_CATEGORIES = [

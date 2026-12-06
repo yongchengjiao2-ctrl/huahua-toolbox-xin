@@ -218,7 +218,7 @@ func (s *Service) seedWelcomeMessages() {
 		ch, sender, name, badge, text string
 	}
 	seeds := []seedItem{
-		{"group:all", "system", "系统通知", "内核引擎", "欢迎进入花花工具箱 6.0 个人创作工作台！支持通过账号/好友号/手机号搜索加好友、局域网自动发现好友以及自由拉好友建群。"},
+		{"group:all", "system", "系统通知", "内核引擎", "欢迎进入花花工具箱个人创作工作台！支持通过账号/好友号/手机号搜索加好友、局域网自动发现好友以及自由拉好友建群。"},
 	}
 	if s.mode == "local" {
 		seeds = append(seeds,

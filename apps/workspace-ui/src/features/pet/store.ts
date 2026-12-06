@@ -2,11 +2,12 @@ import { create } from "zustand";
 import { api } from "@/core/api";
 import { postDesktopShellMessage } from "@/core/desktop";
 
-/** 桌宠动作（与后端 DesktopPetConfig.action 一致） */
-export type PetAction = "idle" | "wave" | "jump" | "focus";
+/** 桌宠动作（与后端 DesktopPetConfig.action 及 PetSpriteOverlay.cs 一致） */
+export type PetAction = "idle" | "walk" | "wave" | "jump" | "focus";
 
 export const PET_ACTIONS: Array<{ value: PetAction; label: string }> = [
   { value: "idle", label: "待机呼吸" },
+  { value: "walk", label: "桌面巡逻" },
   { value: "wave", label: "元气挥手" },
   { value: "jump", label: "开心跳跃" },
   { value: "focus", label: "专注陪剪" },
@@ -16,7 +17,7 @@ export const PET_SIZE_MIN = 120;
 export const PET_SIZE_MAX = 360;
 export const PET_SIZE_DEFAULT = 205;
 export const PET_DEFAULT_CHARACTER = "huahua-kitten";
-export const PET_DEFAULT_NAME = "花花灵动小猫";
+export const PET_DEFAULT_NAME = "花花金渐层小猫";
 
 export interface PetConfig {
   userId?: string;
@@ -42,7 +43,7 @@ export function petActionLabel(a: string | undefined): string {
   return PET_ACTIONS.find((x) => x.value === a)?.label || "待机呼吸";
 }
 
-/** 等价旧版 syncDesktopPetWindowAndCompanion 的第 1 步：通知桌面壳（.NET 透明置顶窗口） */
+/** 通知桌面壳（PetSpriteOverlay.cs / DesktopPetOverlayForm 透明置顶窗口） */
 function postToDesktopShell(cfg: PetConfig) {
   postDesktopShellMessage({
     type: "desktop_pet_update",
@@ -57,11 +58,8 @@ function postToDesktopShell(cfg: PetConfig) {
 
 interface PetStore {
   config: PetConfig | null;
-  /** 写入新配置并同步桌面壳 / 网页桌宠（旧版 syncDesktopPetWindowAndCompanion） */
   apply: (cfg: PetConfig | null | undefined, opts?: { silent?: boolean }) => void;
-  /** 拉取当前账号的桌宠状态（旧版 boot() 末尾的 /pets/state 同步） */
   load: () => Promise<PetConfig | null>;
-  /** 修改桌宠设置（旧版 updateDesktopPetPatch）；失败时抛出错误 */
   update: (patch: PetPatch) => Promise<PetConfig | null>;
 }
 

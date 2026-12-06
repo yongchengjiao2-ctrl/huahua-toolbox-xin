@@ -36,7 +36,13 @@ import {
 } from "@/ui";
 import { SkillDetailSheet } from "./SkillDetailSheet";
 import { SkillEditorDialog } from "./SkillEditorDialog";
-import type { CanvasImportResult, CollabRoomSummary, SkillCategorySummary, SkillItem } from "./types";
+import type {
+  CanvasImportResult,
+  CollabRoomSummary,
+  SkillCategorySummary,
+  SkillItem,
+  YingceSyncStatus,
+} from "./types";
 import s from "./SkillHub.module.css";
 
 const KIND_SEGMENTS = [
@@ -62,6 +68,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
   const debouncedQuery = useDebounced(query, 280);
 
   const [selectedRoomId, setSelectedRoomId] = useState("room-main-studio");
+  const [targetCanvasMode, setTargetCanvasMode] = useState<"collab" | "native">("collab");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingSkill, setEditingSkill] = useState<SkillItem | null>(null);
   const [detailSkill, setDetailSkill] = useState<SkillItem | null>(null);
@@ -77,7 +84,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
       tag: filterTag,
       sort: sortBy === "newest" ? "" : sortBy,
     });
-    const [listRes, catRes, roomRes] = await Promise.all([
+    const [listRes, catRes, roomRes, yingceRes] = await Promise.all([
       api<{ items?: SkillItem[]; total?: number }>("/api/v1/skills" + queryStr),
       api<{ categories?: SkillCategorySummary[] }>("/api/v1/skills/categories").catch(() => ({
         categories: [] as SkillCategorySummary[],
@@ -85,17 +92,22 @@ export default function SkillHub({ tool }: ToolPageProps) {
       api<{ rooms?: CollabRoomSummary[] }>("/api/v1/collab/rooms").catch(() => ({
         rooms: [] as CollabRoomSummary[],
       })),
+      api<{ yingce?: YingceSyncStatus }>("/api/v1/skills/yingce-status").catch(() => ({
+        yingce: undefined as YingceSyncStatus | undefined,
+      })),
     ]);
     return {
       items: Array.isArray(listRes.items) ? listRes.items : [],
       categories: Array.isArray(catRes.categories) ? catRes.categories : [],
       rooms: Array.isArray(roomRes.rooms) ? roomRes.rooms : [],
+      yingce: yingceRes.yingce,
     };
   }, [filterKind, filterCategory, debouncedQuery, filterTag, sortBy]);
 
   const items = data?.items || [];
   const categories = data?.categories || [];
   const rooms = data?.rooms || [];
+  const yingceStatus = data?.yingce;
 
   // 如果已有房间列表且当前选中房间不在列表中，自动切换到第一个房间
   useEffect(() => {
@@ -134,7 +146,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
     [reload]
   );
 
-  const [pickPackage, packageInput] = useFilePicker(handleUploadPackage, { accept: ".md,.markdown,.json" });
+  const [pickPackage, packageInput] = useFilePicker(handleUploadPackage, { accept: ".zip,.md,.markdown,.json" });
 
   const handleImportCanvas = useCallback(
     async (item: SkillItem) => {
@@ -148,25 +160,35 @@ export default function SkillHub({ tool }: ToolPageProps) {
             targetRoomId,
             anchorX: 160,
             anchorY: 160,
+            syncYingce: true,
           },
         });
         const imp = res?.import || {};
         const nCnt = Array.isArray(imp.nodes) ? imp.nodes.length : 0;
         const eCnt = Array.isArray(imp.edges) ? imp.edges.length : 0;
-        toast.success(`已一键导入 ${nCnt} 个节点与 ${eCnt} 条连线至无限画布（${targetRoomId}）`, {
-          action: {
-            label: "打开画布",
-            onClick: () => navigate("yingce-collab-canvas"),
+        const syncNote = imp.syncedToYingce ? "，并已落盘同步至影策本地 skill-packages" : "";
+        toast.success(`已导入「${item.name}」（${nCnt} 节点 / ${eCnt} 连线${syncNote}），正在直达影策无限画布…`);
+        setDetailSkill(null);
+        reload({ silent: true });
+        navigate("yingce-collab-canvas", {
+          sub: {
+            mode: targetCanvasMode,
+            roomId: targetRoomId,
+            importedSkillId: item.id,
+            importedSkillName: item.name,
+            importedNodes: String(nCnt),
+            importedEdges: String(eCnt),
+            syncedPath: String(imp.yingcePackagePath || ""),
+            importNonce: String(Date.now()),
           },
         });
-        reload({ silent: true });
       } catch (e) {
         toast.error("导入画布失败：" + errMsg(e));
       } finally {
         setImportingId("");
       }
     },
-    [selectedRoomId, reload]
+    [selectedRoomId, targetCanvasMode, reload]
   );
 
   const handleDownload = useCallback(
@@ -248,7 +270,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
         actions={
           <>
             <Button icon={<FileUp />} loading={uploadingPkg} onClick={pickPackage}>
-              上传 .md/.json
+              上传 .zip/.md/.json
             </Button>
             <Button
               variant="primary"
@@ -298,8 +320,19 @@ export default function SkillHub({ tool }: ToolPageProps) {
             <div className="hh-row-wrap hh-gap-2">
               <span className="hh-small hh-muted hh-row hh-gap-1">
                 <Waypoints size={14} />
-                导入目标画布：
+                导入并直达：
               </span>
+              <Select
+                size="sm"
+                value={targetCanvasMode}
+                options={[
+                  { value: "collab", label: "云端多人协作画布 (自动聚焦节点)" },
+                  { value: "native", label: "原版影策画布 (同步 skill-packages)" },
+                ]}
+                onChange={(e) => setTargetCanvasMode(e.target.value === "native" ? "native" : "collab")}
+                style={{ minWidth: 220 }}
+                aria-label="选择导入后直达的画布模式"
+              />
               <Select
                 size="sm"
                 value={selectedRoomId}
@@ -308,6 +341,11 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 style={{ minWidth: 210 }}
                 aria-label="选择目标无限画布房间"
               />
+              {yingceStatus?.detected && (
+                <Badge tone="success" title={yingceStatus.primaryDir}>
+                  影策 skill-packages 已连通 ({yingceStatus.existingPkgCount} 包)
+                </Badge>
+              )}
             </div>
 
             {filterTag && (
@@ -439,7 +477,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                     loading={importingId === item.id}
                     onClick={() => handleImportCanvas(item)}
                   >
-                    一键导入无限画布
+                    一键导入影策无限画布
                   </Button>
 
                   <div className={s.dlRow}>

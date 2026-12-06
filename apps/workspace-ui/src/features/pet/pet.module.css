@@ -125,5 +125,59 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .avatar *, .host { animation: none !important; }
+  .avatar *, .host, .spriteWrap { animation: none !important; }
+}
+
+/* ================================================================ 真实 RGBA 精灵图集与透明 PNG 动画 */
+.spriteWrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  user-select: none;
+  pointer-events: none;
+}
+
+.spriteCanvas,
+.spriteImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.18));
+}
+
+.sprite_idle { animation: spriteBreathe 3.2s ease-in-out infinite; }
+.sprite_walk { animation: spriteWalk 0.9s ease-in-out infinite; }
+.sprite_wave { animation: spriteWave 1.2s ease-in-out infinite; }
+.sprite_jump { animation: spriteJump 0.85s cubic-bezier(0.3, 0.7, 0.4, 1) infinite; }
+.sprite_focus { animation: spriteFocus 3.6s ease-in-out infinite; }
+
+@keyframes spriteBreathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2px) scale(1.02); }
+}
+
+@keyframes spriteWalk {
+  0%, 100% { transform: translateX(-4px) translateY(0); }
+  25% { transform: translateX(0) translateY(-5px); }
+  50% { transform: translateX(4px) translateY(0); }
+  75% { transform: translateX(0) translateY(-5px); }
+}
+
+@keyframes spriteWave {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(-5deg) translateY(-3px); }
+  65% { transform: rotate(5deg) translateY(-2px); }
+}
+
+@keyframes spriteJump {
+  0%, 100% { transform: translateY(0) scale(1.02, 0.98); }
+  45% { transform: translateY(-16px) scale(0.98, 1.03); }
+}
+
+@keyframes spriteFocus {
+  0%, 100% { transform: scale(1) rotate(-1.5deg); }
+  50% { transform: scale(1.015) rotate(1.5deg); }
 }

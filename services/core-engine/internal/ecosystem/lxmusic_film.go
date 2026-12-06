@@ -1,0 +1,348 @@
+package ecosystem
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// ============================================================================
+// LX Music (洛雪音乐) — Root-Cause Fix for HUAHUA_MUSIC_DATA ExitCode=2 Crash
+// ============================================================================
+
+type LxMusicStatus struct {
+	Detected            bool   `json:"detected"`
+	ExePath             string `json:"exePath"`
+	DirPath             string `json:"dirPath"`
+	DataDir             string `json:"dataDir"`
+	DailyDir            string `json:"dailyDir"`
+	SourceFile          string `json:"sourceFile,omitempty"`
+	BootstrapDetected   bool   `json:"bootstrapDetected"`
+	SourcesJsonDetected bool   `json:"sourcesJsonDetected"`
+	ExeSizeBytes        int64  `json:"exeSizeBytes"`
+	Running             bool   `json:"running"`
+	PID                 int    `json:"pid,omitempty"`
+}
+
+type LxMusicLaunchSpec struct {
+	ExePath    string            `json:"exePath"`
+	WorkDir    string            `json:"workDir"`
+	DataDir    string            `json:"dataDir"`
+	DailyDir   string            `json:"dailyDir"`
+	SourceFile string            `json:"sourceFile,omitempty"`
+	Env        map[string]string `json:"env"`
+}
+
+func (s *Service) resolveLxMusicDataDir() string {
+	s.mu.RLock()
+	override := strings.TrimSpace(s.overrides.LxMusicData)
+	stateDir := s.stateDir
+	s.mu.RUnlock()
+
+	if override != "" {
+		return override
+	}
+	if envData := strings.TrimSpace(os.Getenv("HUAHUA_MUSIC_DATA")); envData != "" {
+		return envData
+	}
+	if localApp := localAppDataDir(); localApp != "" {
+		return filepath.Join(localApp, "HuahuaToolbox", "lx-music-data")
+	}
+	return filepath.Join(stateDir, "lx-music-data")
+}
+
+func (s *Service) resolveLxMusicSourceFile(dataDir string) string {
+	candidates := []string{
+		strings.TrimSpace(os.Getenv("HUAHUA_MUSIC_SOURCE")),
+		filepath.Join(dataDir, "team-source.js"),
+	}
+	if localApp := localAppDataDir(); localApp != "" {
+		candidates = append(candidates,
+			filepath.Join(localApp, "HuahuaToolbox", "Music", "team-source.js"),
+		)
+	}
+	for _, p := range dedupeStrings(candidates) {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
+// GetLxMusicStatus reports real local detection state for tools\lx-music\lx-music-desktop.exe.
+func (s *Service) GetLxMusicStatus() LxMusicStatus {
+	exe := s.DiscoverLxMusicExe()
+	dataDir := s.resolveLxMusicDataDir()
+	dailyDir := filepath.Join(dataDir, "daily")
+	srcFile := s.resolveLxMusicSourceFile(dataDir)
+
+	st := LxMusicStatus{
+		Detected:   exe != "",
+		ExePath:    exe,
+		DataDir:    dataDir,
+		DailyDir:   dailyDir,
+		SourceFile: srcFile,
+	}
+	if exe != "" {
+		dir := filepath.Dir(exe)
+		st.DirPath = dir
+		if fi, err := os.Stat(exe); err == nil {
+			st.ExeSizeBytes = fi.Size()
+		}
+		if fi, err := os.Stat(filepath.Join(dir, "huahua-bootstrap.cjs")); err == nil && !fi.IsDir() {
+			st.BootstrapDetected = true
+		}
+		if fi, err := os.Stat(filepath.Join(dir, "sources.json")); err == nil && !fi.IsDir() {
+			st.SourcesJsonDetected = true
+		}
+	}
+	s.procMu.Lock()
+	if s.lxMusicPID > 0 && isProcessAlive(s.lxMusicPID) {
+		st.Running = true
+		st.PID = s.lxMusicPID
+	}
+	s.procMu.Unlock()
+	return st
+}
+
+// BuildLxMusicLaunchSpec validates lx-music-desktop.exe, ensures writable HUAHUA_MUSIC_DATA directory,
+// and returns the exact launch spec with HUAHUA_MUSIC_DATA injected (preventing ExitCode=2 in huahua-bootstrap.cjs).
+func (s *Service) BuildLxMusicLaunchSpec() (*LxMusicLaunchSpec, error) {
+	exe := s.DiscoverLxMusicExe()
+	if exe == "" {
+		return nil, fmt.Errorf("%w: 未在本机检测到洛雪音乐（lx-music-desktop.exe），请先挂载或安装 tools\\lx-music 目录", ErrEcoNotFound)
+	}
+	dataDir := s.resolveLxMusicDataDir()
+	if strings.TrimSpace(dataDir) == "" {
+		return nil, fmt.Errorf("%w: 无法确定可写的 HUAHUA_MUSIC_DATA 数据目录", ErrEcoBadInput)
+	}
+	// Create HUAHUA_MUSIC_DATA, LxDatas, and daily directories before launch
+	dailyDir := filepath.Join(dataDir, "daily")
+	for _, d := range []string{dataDir, filepath.Join(dataDir, "LxDatas"), dailyDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return nil, fmt.Errorf("创建洛雪音乐数据目录 %s 失败: %w", d, err)
+		}
+	}
+	// Probe writeability cleanly
+	probeFile := filepath.Join(dataDir, ".huahua-writable-check")
+	if err := os.WriteFile(probeFile, []byte("ok"), 0o600); err != nil {
+		return nil, fmt.Errorf("洛雪音乐数据目录不可写 (%s): %w", dataDir, err)
+	}
+	_ = os.Remove(probeFile)
+
+	srcFile := s.resolveLxMusicSourceFile(dataDir)
+	env := map[string]string{
+		"HUAHUA_MUSIC_DATA":  dataDir,
+		"HUAHUA_MUSIC_DAILY": dailyDir,
+	}
+	if srcFile != "" {
+		env["HUAHUA_MUSIC_SOURCE"] = srcFile
+	}
+
+	return &LxMusicLaunchSpec{
+		ExePath:    exe,
+		WorkDir:    filepath.Dir(exe),
+		DataDir:    dataDir,
+		DailyDir:   dailyDir,
+		SourceFile: srcFile,
+		Env:        env,
+	}, nil
+}
+
+// LaunchLxMusic starts the real standalone lx-music-desktop.exe with HUAHUA_MUSIC_DATA properly injected.
+func (s *Service) LaunchLxMusic() (*LxMusicStatus, *LxMusicLaunchSpec, error) {
+	spec, err := s.BuildLxMusicLaunchSpec()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	cmd := exec.Command(spec.ExePath)
+	cmd.Dir = spec.WorkDir
+	cmd.Env = mergeProcessEnv(os.Environ(), spec.Env)
+
+	if err := cmd.Start(); err != nil {
+		return nil, spec, fmt.Errorf("启动洛雪音乐失败: %w", err)
+	}
+
+	pid := 0
+	if cmd.Process != nil {
+		pid = cmd.Process.Pid
+	}
+	s.procMu.Lock()
+	s.lxMusicPID = pid
+	s.procMu.Unlock()
+
+	// Reap asynchronously so finished processes don't linger
+	go func(c *exec.Cmd, p int) {
+		_ = c.Wait()
+		s.procMu.Lock()
+		if s.lxMusicPID == p {
+			s.lxMusicPID = 0
+		}
+		s.procMu.Unlock()
+	}(cmd, pid)
+
+	st := s.GetLxMusicStatus()
+	st.Running = true
+	st.PID = pid
+	return &st, spec, nil
+}
+
+// MountLxMusicPath validates a user-chosen directory/exe for lx-music-desktop.exe and saves it to runtime-links.json.
+func (s *Service) MountLxMusicPath(rawPath string) (*LxMusicStatus, error) {
+	exe := normalizeExePath(rawPath, "lx-music-desktop.exe", "lx-music")
+	if exe == "" {
+		return nil, fmt.Errorf("%w: 所选路径中未找到 lx-music-desktop.exe", ErrEcoBadInput)
+	}
+	s.mu.Lock()
+	s.overrides.LxMusicExe = exe
+	s.mu.Unlock()
+	_ = s.saveRuntimeLink("lx-music", exe)
+	st := s.GetLxMusicStatus()
+	return &st, nil
+}
+
+// SetLxMusicOverrides configures explicit exe/dataDir overrides for testing.
+func (s *Service) SetLxMusicOverrides(exePath, dataDir string) {
+	s.mu.Lock()
+	s.overrides.LxMusicExe = strings.TrimSpace(exePath)
+	s.overrides.LxMusicData = strings.TrimSpace(dataDir)
+	s.mu.Unlock()
+}
+
+// ============================================================================
+// Huahua Film (花花影视 · 原生独立版 HuahuaFilm.exe + 老板键恢复)
+// ============================================================================
+
+type HuahuaFilmStatus struct {
+	Detected             bool   `json:"detected"`
+	ExeDetected          bool   `json:"exeDetected"`
+	ToolsDetected        bool   `json:"toolsDetected"`
+	ExePath              string `json:"exePath"`
+	ToolsDir             string `json:"toolsDir"`
+	SourcesPath          string `json:"sourcesPath,omitempty"`
+	SourceCount          int    `json:"sourceCount"`
+	Running              bool   `json:"running"`
+	PID                  int    `json:"pid,omitempty"`
+	BossRestoreSupported bool   `json:"bossRestoreSupported"`
+	LastRestoreAt        string `json:"lastRestoreAt,omitempty"`
+}
+
+func (s *Service) GetHuahuaFilmStatus() HuahuaFilmStatus {
+	exe, toolsDir := s.DiscoverHuahuaFilm()
+	st := HuahuaFilmStatus{
+		Detected:             exe != "" || toolsDir != "",
+		ExeDetected:          exe != "",
+		ToolsDetected:        toolsDir != "",
+		ExePath:              exe,
+		ToolsDir:             toolsDir,
+		BossRestoreSupported: true,
+	}
+	if toolsDir != "" {
+		srcPath := filepath.Join(toolsDir, "sources.json")
+		if raw, err := os.ReadFile(srcPath); err == nil {
+			st.SourcesPath = srcPath
+			var arr []map[string]any
+			if json.Unmarshal(raw, &arr) == nil {
+				st.SourceCount = len(arr)
+			}
+		}
+	}
+	s.procMu.Lock()
+	if s.filmPID > 0 && isProcessAlive(s.filmPID) {
+		st.Running = true
+		st.PID = s.filmPID
+	}
+	if !s.filmLastRestore.IsZero() {
+		st.LastRestoreAt = s.filmLastRestore.Format(time.RFC3339)
+	}
+	s.procMu.Unlock()
+	return st
+}
+
+// LaunchHuahuaFilm launches the real standalone HuahuaFilm.exe desktop application.
+func (s *Service) LaunchHuahuaFilm() (*HuahuaFilmStatus, error) {
+	exe, _ := s.DiscoverHuahuaFilm()
+	if exe == "" {
+		return nil, fmt.Errorf("%w: 未在本机检测到独立版花花影视程序 (HuahuaFilm.exe)", ErrEcoNotFound)
+	}
+	cmd := exec.Command(exe)
+	cmd.Dir = filepath.Dir(exe)
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("启动独立版花花影视失败: %w", err)
+	}
+	pid := 0
+	if cmd.Process != nil {
+		pid = cmd.Process.Pid
+	}
+	s.procMu.Lock()
+	s.filmPID = pid
+	s.procMu.Unlock()
+
+	go func(c *exec.Cmd, p int) {
+		_ = c.Wait()
+		s.procMu.Lock()
+		if s.filmPID == p {
+			s.filmPID = 0
+		}
+		s.procMu.Unlock()
+	}(cmd, pid)
+
+	st := s.GetHuahuaFilmStatus()
+	st.Running = true
+	st.PID = pid
+	return &st, nil
+}
+
+// RestoreHuahuaFilmWindow records a boss-key restore event and re-invokes HuahuaFilm.exe if detected
+// (HuahuaFilm.exe single-instance handler restores any boss-key hidden window automatically).
+func (s *Service) RestoreHuahuaFilmWindow() (*HuahuaFilmStatus, error) {
+	s.procMu.Lock()
+	s.filmLastRestore = time.Now()
+	s.procMu.Unlock()
+
+	exe, _ := s.DiscoverHuahuaFilm()
+	if exe != "" {
+		cmd := exec.Command(exe, "--restore")
+		cmd.Dir = filepath.Dir(exe)
+		_ = cmd.Start()
+		go func(c *exec.Cmd) { _ = c.Wait() }(cmd)
+	}
+	st := s.GetHuahuaFilmStatus()
+	return &st, nil
+}
+
+func mergeProcessEnv(base []string, overrides map[string]string) []string {
+	if len(overrides) == 0 {
+		return base
+	}
+	out := make([]string, 0, len(base)+len(overrides))
+	upperKeys := make(map[string]bool, len(overrides))
+	for k := range overrides {
+		upperKeys[strings.ToUpper(k)] = true
+	}
+	for _, kv := range base {
+		if idx := strings.IndexByte(kv, '='); idx > 0 {
+			if upperKeys[strings.ToUpper(kv[:idx])] {
+				continue
+			}
+		}
+		out = append(out, kv)
+	}
+	for k, v := range overrides {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
+func isProcessAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	p, err := os.FindProcess(pid)
+	return err == nil && p != nil
+}

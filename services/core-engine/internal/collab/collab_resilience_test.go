@@ -311,8 +311,30 @@ func TestVersionConflictProtectionAndLargeCanvasNonBlockingBroadcast(t *testing.
 	slowPeer, _ := dialTestWS(t, addr, "/ws?uid=slowPeer")
 	defer slowPeer.Close()
 
-	start := time.Now()
 	const totalMoves = 160
+	wantLastX := fmt.Sprintf(`"x":%d`, 100+(totalMoves-1)*5)
+
+	// Start concurrent healthy readers BEFORE bursting >128 frames so peerA (and sender peerB)
+	// continuously drain frames while stalled slowPeer never reads.
+	type readRes struct {
+		frame string
+		err   error
+	}
+	peerAReady := make(chan struct{})
+	peerADone := make(chan readRes, 1)
+	go func() {
+		close(peerAReady)
+		frame, rErr := readWSFrameContainingMax(peerA, readerA, wantLastX, 240, 3*time.Second)
+		peerADone <- readRes{frame: frame, err: rErr}
+	}()
+	peerBDrainDone := make(chan struct{})
+	go func() {
+		defer close(peerBDrainDone)
+		_, _ = readWSFrameContainingMax(peerB, readerB, wantLastX, 240, 3*time.Second)
+	}()
+	<-peerAReady
+
+	start := time.Now()
 	for i := 0; i < totalMoves; i++ {
 		writeMaskedWSJSON(t, peerB, map[string]any{
 			"type":   "node_move",
@@ -320,55 +342,84 @@ func TestVersionConflictProtectionAndLargeCanvasNonBlockingBroadcast(t *testing.
 			"x":      float64(100 + i*5),
 			"y":      float64(200 + i*3),
 		})
+		// Yield briefly every 32 frames (~10ms total) so healthy writer goroutines drain sendCh
+		// under heavy parallel CPU load while stalled slowPeer remains unread.
+		if i%32 == 31 {
+			time.Sleep(2 * time.Millisecond)
+		}
 	}
-	wantLastX := fmt.Sprintf(`"x":%d`, 100+(totalMoves-1)*5)
-	_ = waitWSFrameContainingMax(t, peerA, readerA, wantLastX, 240)
+
+	select {
+	case res := <-peerADone:
+		if res.err != nil {
+			t.Fatalf("healthy peerA failed waiting for %q: %v", wantLastX, res.err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for healthy peerA to receive %q", wantLastX)
+	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("broadcast was slowed down by stalled peer: took %v", elapsed)
 	}
+	select {
+	case <-peerBDrainDone:
+	case <-time.After(1 * time.Second):
+	}
+}
+
+func readWSFrameContainingMax(conn interface{ SetReadDeadline(time.Time) error }, br interface {
+	Read([]byte) (int, error)
+}, substr string, maxFrames int, timeout time.Duration) (string, error) {
+	_ = conn.SetReadDeadline(time.Now().Add(timeout))
+	readFull := func(dst []byte) error {
+		off := 0
+		for off < len(dst) {
+			n, err := br.Read(dst[off:])
+			off += n
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for i := 0; i < maxFrames; i++ {
+		hdr := make([]byte, 2)
+		if err := readFull(hdr); err != nil {
+			return "", fmt.Errorf("read ws frame waiting for %q failed after %d frames: %w", substr, i, err)
+		}
+		length := int(hdr[1] & 0x7F)
+		switch length {
+		case 126:
+			ext := make([]byte, 2)
+			if err := readFull(ext); err != nil {
+				return "", fmt.Errorf("read ws ext16 header: %w", err)
+			}
+			length = int(ext[0])<<8 | int(ext[1])
+		case 127:
+			ext := make([]byte, 8)
+			if err := readFull(ext); err != nil {
+				return "", fmt.Errorf("read ws ext64 header: %w", err)
+			}
+			length = int(ext[4])<<24 | int(ext[5])<<16 | int(ext[6])<<8 | int(ext[7])
+		}
+		buf := make([]byte, length)
+		if err := readFull(buf); err != nil {
+			return "", fmt.Errorf("read ws payload: %w", err)
+		}
+		s := string(buf)
+		if strings.Contains(s, substr) {
+			return s, nil
+		}
+	}
+	return "", fmt.Errorf("did not receive frame containing %q within %d frames", substr, maxFrames)
 }
 
 func waitWSFrameContainingMax(t *testing.T, conn interface{ SetReadDeadline(time.Time) error }, br interface {
 	Read([]byte) (int, error)
 }, substr string, maxFrames int) string {
 	t.Helper()
-	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
-	for i := 0; i < maxFrames; i++ {
-		hdr := make([]byte, 2)
-		readFull := func(dst []byte) error {
-			off := 0
-			for off < len(dst) {
-				n, err := br.Read(dst[off:])
-				off += n
-				if err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-		if err := readFull(hdr); err != nil {
-			t.Fatalf("read ws frame waiting for %q failed after %d frames: %v", substr, i, err)
-		}
-		length := int(hdr[1] & 0x7F)
-		switch length {
-		case 126:
-			ext := make([]byte, 2)
-			_ = readFull(ext)
-			length = int(ext[0])<<8 | int(ext[1])
-		case 127:
-			ext := make([]byte, 8)
-			_ = readFull(ext)
-			length = int(ext[4])<<24 | int(ext[5])<<16 | int(ext[6])<<8 | int(ext[7])
-		}
-		buf := make([]byte, length)
-		if err := readFull(buf); err != nil {
-			t.Fatalf("read ws payload: %v", err)
-		}
-		s := string(buf)
-		if strings.Contains(s, substr) {
-			return s
-		}
+	s, err := readWSFrameContainingMax(conn, br, substr, maxFrames, 3*time.Second)
+	if err != nil {
+		t.Fatalf("%v", err)
 	}
-	t.Fatalf("did not receive frame containing %q within %d frames", substr, maxFrames)
-	return ""
+	return s
 }

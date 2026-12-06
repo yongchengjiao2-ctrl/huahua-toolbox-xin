@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Layers, Rocket, Sparkles, Users } from "lucide-react";
+import { CheckCircle2, Layers, Maximize2, Rocket, Sparkles, Users, X } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { hideEmbeddedOverlays, isInDesktopShell } from "@/core/desktop";
-import { Badge, ErrorState, LoadingBlock, Page, Segmented, type TabItem } from "@/ui";
+import { useRoute } from "@/core/router";
+import { Badge, Button, ErrorState, LoadingBlock, Page, Segmented, type TabItem } from "@/ui";
 import { CanvasInspector } from "./CanvasInspector";
 import { CanvasModals } from "./CanvasModals";
 import { CanvasStage } from "./CanvasStage";
@@ -14,14 +15,33 @@ import s from "./canvas.module.css";
 
 type CanvasWorkspaceMode = "native" | "collab" | "deploy";
 
+interface ImportedSkillBanner {
+  skillId: string;
+  skillName: string;
+  roomId: string;
+  nodesCount: number;
+  edgesCount: number;
+  syncedPath: string;
+  nonce: string;
+}
+
 export default function CollabCanvas(_props: ToolPageProps) {
   const inDesktopShell = isInDesktopShell();
-  const [mode, setMode] = useState<CanvasWorkspaceMode>(() => (inDesktopShell ? "native" : "collab"));
+  const routeSub = useRoute((st) => st.sub);
+  const [mode, setMode] = useState<CanvasWorkspaceMode>(() => {
+    if (routeSub.mode === "collab" || routeSub.mode === "native" || routeSub.mode === "deploy") {
+      return routeSub.mode;
+    }
+    if (routeSub.importedSkillId) return "collab";
+    return inDesktopShell ? "native" : "collab";
+  });
 
   const ctrl = useCanvasController();
   const shellRef = useRef<HTMLDivElement | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const initializedWidthRef = useRef(false);
+  const handledImportNonceRef = useRef("");
+  const [importedBanner, setImportedBanner] = useState<ImportedSkillBanner | null>(null);
 
   // 小窗口（例如 560x380）初次打开时默认折叠检查器，保证画布舞台视野完整
   useEffect(() => {
@@ -33,10 +53,54 @@ export default function CollabCanvas(_props: ToolPageProps) {
 
   const handleModeChange = useCallback((nextMode: CanvasWorkspaceMode) => {
     if (nextMode !== "native") {
-      hideEmbeddedOverlays();
+      hideEmbeddedOverlays("yingce");
     }
     setMode(nextMode);
   }, []);
+
+  // 接收来自 SkillHub「一键导入影策无限画布」的直达参数：自动切换对应模式/房间并弹出成功载入提示卡片
+  useEffect(() => {
+    const skillId = String(routeSub.importedSkillId || "").trim();
+    if (!skillId) return;
+    const nonce = String(routeSub.importNonce || skillId);
+    if (handledImportNonceRef.current === nonce) return;
+    handledImportNonceRef.current = nonce;
+
+    const targetMode: CanvasWorkspaceMode =
+      routeSub.mode === "native" ? "native" : routeSub.mode === "deploy" ? "deploy" : "collab";
+    const targetRoomId = String(routeSub.roomId || "").trim();
+
+    handleModeChange(targetMode);
+    if (targetRoomId) {
+      ctrl.switchRoom(targetRoomId);
+      void ctrl.loadMetadataAndRooms(targetRoomId);
+    } else {
+      void ctrl.loadMetadataAndRooms();
+    }
+
+    setImportedBanner({
+      skillId,
+      skillName: String(routeSub.importedSkillName || skillId),
+      roomId: targetRoomId || ctrl.activeRoomId,
+      nodesCount: Number(routeSub.importedNodes || 0),
+      edgesCount: Number(routeSub.importedEdges || 0),
+      syncedPath: String(routeSub.syncedPath || ""),
+      nonce,
+    });
+  }, [
+    routeSub.importedSkillId,
+    routeSub.importedSkillName,
+    routeSub.importedNodes,
+    routeSub.importedEdges,
+    routeSub.syncedPath,
+    routeSub.importNonce,
+    routeSub.mode,
+    routeSub.roomId,
+    handleModeChange,
+    ctrl.switchRoom,
+    ctrl.loadMetadataAndRooms,
+    ctrl.activeRoomId,
+  ]);
 
   const pluginCount =
     ctrl.yingceMeta.stats?.totalPlugins || ctrl.yingceMeta.plugins.length || 0;
@@ -94,6 +158,55 @@ export default function CollabCanvas(_props: ToolPageProps) {
             <Badge tone="accent">{pluginCount} 套协议插件</Badge>
           </div>
         </div>
+
+        {/* SkillHub 一键导入成功载入提示卡片 */}
+        {importedBanner && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 10,
+              padding: "10px 14px",
+              borderBottom: "1px solid var(--border)",
+              background: "color-mix(in srgb, var(--success) 10%, var(--surface-2))",
+            }}
+          >
+            <div className="hh-row-wrap hh-gap-2" style={{ minWidth: 0 }}>
+              <CheckCircle2 size={16} style={{ color: "var(--success)" }} />
+              <strong className="hh-small">已从 SkillHub 成功载入「{importedBanner.skillName}」</strong>
+              <Badge tone="accent">Skill ID: {importedBanner.skillId}</Badge>
+              {importedBanner.nodesCount > 0 && (
+                <Badge tone="success">
+                  {importedBanner.nodesCount} 节点 / {importedBanner.edgesCount} 连线 → {importedBanner.roomId}
+                </Badge>
+              )}
+              {importedBanner.syncedPath && (
+                <span className="hh-xs hh-subtle hh-mono hh-ellipsis" title={importedBanner.syncedPath}>
+                  已同步至影策：{importedBanner.syncedPath}
+                </span>
+              )}
+            </div>
+            <div className="hh-row hh-gap-2">
+              {mode === "collab" && (
+                <Button size="sm" variant="soft" icon={<Maximize2 size={13} />} onClick={() => ctrl.fitView()}>
+                  聚焦全部节点
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => handleModeChange(mode === "native" ? "collab" : "native")}
+              >
+                {mode === "native" ? "查看协作画布节点" : "前往原版影策画布"}
+              </Button>
+              <Button size="sm" variant="ghost" icon={<X size={13} />} onClick={() => setImportedBanner(null)}>
+                关闭
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* 模式 1：原版影策个人版嵌入画布 */}
         {mode === "native" && (

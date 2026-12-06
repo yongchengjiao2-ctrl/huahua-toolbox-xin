@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -33,19 +34,23 @@ type MemoAttachment struct {
 }
 
 type MemoItem struct {
-	ID            string            `json:"id"`
-	OwnerUserID   string            `json:"ownerUserId"`
-	OwnerName     string            `json:"ownerName"`
-	Title         string            `json:"title"`
-	Content       string            `json:"content"`
-	Tags          []string          `json:"tags"`
-	Pinned        bool              `json:"pinned"`
-	Shared        bool              `json:"shared"`
-	SharedAt      *time.Time        `json:"sharedAt,omitempty"`
-	ShareNote     string            `json:"shareNote,omitempty"`
-	Attachments   []*MemoAttachment `json:"attachments"`
-	CreatedAt     time.Time         `json:"createdAt"`
-	UpdatedAt     time.Time         `json:"updatedAt"`
+	ID          string            `json:"id"`
+	OwnerUserID string            `json:"ownerUserId"`
+	OwnerName   string            `json:"ownerName"`
+	Title       string            `json:"title"`
+	Content     string            `json:"content"`
+	ContentHTML string            `json:"contentHtml,omitempty"`
+	Format      string            `json:"format,omitempty"` // markdown | richtext
+	Tags        []string          `json:"tags"`
+	Pinned      bool              `json:"pinned"`
+	Shared      bool              `json:"shared"`
+	SharedAt    *time.Time        `json:"sharedAt,omitempty"`
+	ShareNote   string            `json:"shareNote,omitempty"`
+	Rev         int64             `json:"rev"`
+	DeletedAt   *time.Time        `json:"deletedAt,omitempty"`
+	Attachments []*MemoAttachment `json:"attachments"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
 }
 
 var memoAllowedExts = map[string]struct {
@@ -59,6 +64,16 @@ var memoAllowedExts = map[string]struct {
 	".webp": {contentType: "image/webp", kind: "image"},
 	".bmp":  {contentType: "image/bmp", kind: "image"},
 	".pdf":  {contentType: "application/pdf", kind: "pdf"},
+	".docx": {contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", kind: "file"},
+	".xlsx": {contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", kind: "file"},
+	".pptx": {contentType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", kind: "file"},
+	".zip":  {contentType: "application/zip", kind: "file"},
+	".txt":  {contentType: "text/plain; charset=utf-8", kind: "file"},
+	".md":   {contentType: "text/markdown; charset=utf-8", kind: "file"},
+	".csv":  {contentType: "text/csv; charset=utf-8", kind: "file"},
+	".mp3":  {contentType: "audio/mpeg", kind: "audio"},
+	".wav":  {contentType: "audio/wav", kind: "audio"},
+	".mp4":  {contentType: "video/mp4", kind: "video"},
 }
 
 func validateMemoMagicBytes(ext string, data []byte) bool {
@@ -75,6 +90,17 @@ func validateMemoMagicBytes(ext string, data []byte) bool {
 		return len(data) >= 14 && data[0] == 'B' && data[1] == 'M'
 	case ".pdf":
 		return len(data) >= 5 && bytes.Equal(data[:5], []byte("%PDF-"))
+	case ".docx", ".xlsx", ".pptx", ".zip":
+		return len(data) >= 4 && data[0] == 'P' && data[1] == 'K' && (data[2] == 0x03 || data[2] == 0x05 || data[2] == 0x07)
+	case ".wav":
+		return len(data) >= 12 && bytes.Equal(data[:4], []byte("RIFF")) && bytes.Equal(data[8:12], []byte("WAVE"))
+	case ".mp3":
+		return len(data) >= 3 && (bytes.Equal(data[:3], []byte("ID3")) || (data[0] == 0xff && (data[1]&0xe0) == 0xe0))
+	case ".mp4":
+		return len(data) >= 8 && bytes.Equal(data[4:8], []byte("ftyp"))
+	case ".txt", ".md", ".csv":
+		// Reject binary NUL bytes
+		return len(data) > 0 && !bytes.ContainsRune(data, 0)
 	default:
 		return false
 	}
@@ -108,6 +134,9 @@ func (s *Service) ListMemos(actor Actor, scope, tagFilter, query string) []*Memo
 
 	var out []*MemoItem
 	for _, m := range s.data.Memos {
+		if m == nil || m.DeletedAt != nil {
+			continue
+		}
 		if !canReadMemo(s.mode, actor, m) {
 			continue
 		}
@@ -160,11 +189,57 @@ func (s *Service) GetMemo(actor Actor, memoID string) (*MemoItem, error) {
 }
 
 type SaveMemoRequest struct {
-	ID      string   `json:"id,omitempty"`
-	Title   string   `json:"title"`
-	Content string   `json:"content"`
-	Tags    []string `json:"tags"`
-	Pinned  *bool    `json:"pinned,omitempty"`
+	ID             string   `json:"id,omitempty"`
+	Title          string   `json:"title"`
+	Content        string   `json:"content"`
+	ContentHTML    string   `json:"contentHtml,omitempty"`
+	Format         string   `json:"format,omitempty"`
+	Tags           []string `json:"tags"`
+	Pinned         *bool    `json:"pinned,omitempty"`
+	ExpectedRev    int64    `json:"expectedRev,omitempty"`
+	StrictConflict bool     `json:"strictConflict,omitempty"`
+}
+
+func memoAttachmentMarkdownLine(att *MemoAttachment) string {
+	if att == nil {
+		return ""
+	}
+	if att.Kind == "image" {
+		return fmt.Sprintf("![%s](%s)", att.OriginalName, att.URL)
+	}
+	if att.Kind == "pdf" {
+		return fmt.Sprintf("[📄 %s](%s)", att.OriginalName, att.URL)
+	}
+	return fmt.Sprintf("[📎 %s](%s)", att.OriginalName, att.URL)
+}
+
+func mergeMissingAttachmentsIntoContent(content string, atts []*MemoAttachment, staleRev bool, now time.Time) string {
+	if len(atts) == 0 {
+		return content
+	}
+	merged := content
+	for _, att := range atts {
+		if att == nil || att.URL == "" {
+			continue
+		}
+		// Always preserve attachments if this save came from a stale revision (e.g. 650ms debounce race!)
+		// or if the attachment was uploaded within the last 15 seconds.
+		recentUpload := !att.CreatedAt.IsZero() && now.Sub(att.CreatedAt) <= 15*time.Second
+		if !staleRev && !recentUpload {
+			continue
+		}
+		if !strings.Contains(merged, att.URL) {
+			line := memoAttachmentMarkdownLine(att)
+			if line != "" {
+				merged = strings.TrimRight(merged, "\n")
+				if merged != "" {
+					merged += "\n\n"
+				}
+				merged += line + "\n"
+			}
+		}
+	}
+	return merged
 }
 
 func (s *Service) SaveMemo(actor Actor, req SaveMemoRequest) (*MemoItem, error) {
@@ -204,14 +279,28 @@ func (s *Service) SaveMemo(actor Actor, req SaveMemoRequest) (*MemoItem, error) 
 		if !canWriteMemo(s.mode, actor, m) {
 			return nil, ErrStudioForbidden
 		}
+		staleRev := req.ExpectedRev > 0 && req.ExpectedRev < m.Rev
+		if staleRev && req.StrictConflict {
+			return nil, fmt.Errorf("%w: 当前版本 rev=%d，提交基线 rev=%d", ErrMemoConflict, m.Rev, req.ExpectedRev)
+		}
+		// Atomic merge guard: never wipe out freshly inserted image/PDF attachments on debounce save race!
+		mergedContent := mergeMissingAttachmentsIntoContent(content, m.Attachments, staleRev, now)
+
 		m.Title = title
-		m.Content = content
+		m.Content = mergedContent
+		if req.ContentHTML != "" || req.Format == "richtext" {
+			m.ContentHTML = req.ContentHTML
+		}
+		if strings.TrimSpace(req.Format) != "" {
+			m.Format = strings.TrimSpace(req.Format)
+		}
 		if req.Tags != nil {
 			m.Tags = cleanTags
 		}
 		if req.Pinned != nil {
 			m.Pinned = *req.Pinned
 		}
+		m.Rev++
 		m.UpdatedAt = now
 		_ = s.saveLocked()
 		return cloneJSON(m), nil
@@ -224,8 +313,11 @@ func (s *Service) SaveMemo(actor Actor, req SaveMemoRequest) (*MemoItem, error) 
 		OwnerName:   defaultStr(actor.DisplayName, uid),
 		Title:       title,
 		Content:     content,
+		ContentHTML: req.ContentHTML,
+		Format:      defaultStr(req.Format, "markdown"),
 		Tags:        cleanTags,
 		Pinned:      req.Pinned != nil && *req.Pinned,
+		Rev:         1,
 		Attachments: []*MemoAttachment{},
 		CreatedAt:   now,
 		UpdatedAt:   now,
@@ -278,39 +370,93 @@ func (s *Service) DeleteMemo(actor Actor, memoID string) error {
 }
 
 func (s *Service) UploadMemoAttachment(actor Actor, memoID, originalName string, r io.Reader) (*MemoAttachment, *MemoItem, error) {
-	limited := io.LimitReader(r, MaxMemoAttachmentBytes+1)
-	data, err := io.ReadAll(limited)
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(data) == 0 {
-		return nil, nil, ErrMediaInvalid
-	}
-	if int64(len(data)) > MaxMemoAttachmentBytes {
-		return nil, nil, ErrMediaTooLarge
-	}
-
 	cleanOrig := filepath.Base(strings.ReplaceAll(strings.TrimSpace(originalName), `\`, "/"))
 	ext := strings.ToLower(filepath.Ext(cleanOrig))
 	spec, ok := memoAllowedExts[ext]
-	if !ok || !validateMemoMagicBytes(ext, data) {
+	if !ok {
 		return nil, nil, ErrMediaInvalid
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	m, exists := s.data.Memos[strings.TrimSpace(memoID)]
-	if !exists {
+	// Read first 512 bytes for magic-byte inspection without buffering 100MB in RAM!
+	headBuf := make([]byte, 512)
+	headN, headErr := io.ReadFull(r, headBuf)
+	if headErr != nil && headErr != io.EOF && headErr != io.ErrUnexpectedEOF {
+		return nil, nil, headErr
+	}
+	headData := headBuf[:headN]
+	if len(headData) == 0 {
+		return nil, nil, ErrMediaInvalid
+	}
+	if !validateMemoMagicBytes(ext, headData) {
+		return nil, nil, ErrMediaInvalid
+	}
+
+	// Validate memo existence & permission before streaming up to 100MB to disk.
+	s.mu.RLock()
+	mCheck, exists := s.data.Memos[strings.TrimSpace(memoID)]
+	var canWrite bool
+	if exists && mCheck != nil {
+		canWrite = canWriteMemo(s.mode, actor, mCheck)
+	}
+	s.mu.RUnlock()
+	if !exists || mCheck == nil {
 		return nil, nil, ErrStudioNotFound
 	}
-	if !canWriteMemo(s.mode, actor, m) {
+	if !canWrite {
 		return nil, nil, ErrStudioForbidden
 	}
 
 	fileID := "matt_" + randHex(10) + ext
 	fullPath := filepath.Join(s.mediaDir, fileID)
-	if err := os.WriteFile(fullPath, data, 0o600); err != nil {
+	tmpPath := fullPath + "." + randHex(4) + ".tmp"
+	outFile, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
 		return nil, nil, err
+	}
+	cleanupTmp := func() {
+		_ = outFile.Close()
+		_ = os.Remove(tmpPath)
+	}
+
+	writtenHead, wErr := outFile.Write(headData)
+	if wErr != nil {
+		cleanupTmp()
+		return nil, nil, wErr
+	}
+	totalWritten := int64(writtenHead)
+	if headErr == nil {
+		copyBuf := make([]byte, 256*1024)
+		remainingLimit := MaxMemoAttachmentBytes - totalWritten + 1
+		nRest, copyErr := io.CopyBuffer(outFile, io.LimitReader(r, remainingLimit), copyBuf)
+		if copyErr != nil {
+			cleanupTmp()
+			return nil, nil, copyErr
+		}
+		totalWritten += nRest
+	}
+	if err := outFile.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return nil, nil, err
+	}
+	if totalWritten > MaxMemoAttachmentBytes {
+		_ = os.Remove(tmpPath)
+		return nil, nil, ErrMediaTooLarge
+	}
+	if err := os.Rename(tmpPath, fullPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return nil, nil, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, exists := s.data.Memos[strings.TrimSpace(memoID)]
+	if !exists || m == nil {
+		_ = os.Remove(fullPath)
+		return nil, nil, ErrStudioNotFound
+	}
+	if !canWriteMemo(s.mode, actor, m) {
+		_ = os.Remove(fullPath)
+		return nil, nil, ErrStudioForbidden
 	}
 
 	now := time.Now()
@@ -321,16 +467,21 @@ func (s *Service) UploadMemoAttachment(actor Actor, memoID, originalName string,
 		OriginalName: defaultStr(cleanOrig, fileID),
 		ContentType:  spec.contentType,
 		Kind:         spec.kind,
-		SizeBytes:    int64(len(data)),
+		SizeBytes:    totalWritten,
 		URL:          "/api/v1/studio/memos/media/" + fileID,
 		CreatedAt:    now,
 	}
 	m.Attachments = append(m.Attachments, att)
-	if spec.kind == "image" {
-		m.Content = strings.TrimRight(m.Content, "\n") + fmt.Sprintf("\n\n![%s](%s)\n", att.OriginalName, att.URL)
-	} else {
-		m.Content = strings.TrimRight(m.Content, "\n") + fmt.Sprintf("\n\n[📄 %s](%s)\n", att.OriginalName, att.URL)
+	line := memoAttachmentMarkdownLine(att)
+	if line != "" && !strings.Contains(m.Content, att.URL) {
+		trimmed := strings.TrimRight(m.Content, "\n")
+		if trimmed != "" {
+			m.Content = trimmed + "\n\n" + line + "\n"
+		} else {
+			m.Content = line + "\n"
+		}
 	}
+	m.Rev++
 	m.UpdatedAt = now
 	s.data.MemoMedia[fileID] = att
 	_ = s.saveLocked()
@@ -374,10 +525,29 @@ func (s *Service) ServeMemoAttachment(w http.ResponseWriter, r *http.Request, ac
 	}
 	defer f.Close()
 
+	safeDispName := strings.NewReplacer(`"`, "", "\r", "", "\n", "", `\`, "_", "/", "_").Replace(defaultStr(attSnap.OriginalName, trimmed))
+	encodedDispName := url.PathEscape(safeDispName)
+
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; object-src 'self'; sandbox")
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	w.Header().Set("Content-Type", attSnap.ContentType)
+
+	// CRITICAL FIX: Never emit 'sandbox' in CSP for PDF/image previews — Chromium/Edge PDF Viewer
+	// refuses to render PDFs inside sandboxed responses! Use safe inline disposition + MIME allowlist instead.
+	switch attSnap.Kind {
+	case "pdf":
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'self'; frame-ancestors 'self'")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"; filename*=UTF-8''%s`, safeDispName, encodedDispName))
+	case "image":
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; frame-ancestors 'self'")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"; filename*=UTF-8''%s`, safeDispName, encodedDispName))
+	case "audio", "video":
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; media-src 'self'; frame-ancestors 'self'")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"; filename*=UTF-8''%s`, safeDispName, encodedDispName))
+	default:
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'self'")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`, safeDispName, encodedDispName))
+	}
 	http.ServeContent(w, r, trimmed, attSnap.CreatedAt, f)
 	return nil
 }
@@ -400,15 +570,21 @@ type DramaSnapshot struct {
 }
 
 type DramaEntry struct {
-	ID        string           `json:"id"`
-	Key       string           `json:"key"` // Canonical: <Title>#S<Season>
-	Group     string           `json:"group"`
-	Title     string           `json:"title"`
-	Season    int              `json:"season"`
-	ShareLink string           `json:"shareLink,omitempty"`
-	Snapshots []*DramaSnapshot `json:"snapshots"`
-	CreatedAt time.Time        `json:"createdAt"`
-	UpdatedAt time.Time        `json:"updatedAt"`
+	ID             string           `json:"id"`
+	Key            string           `json:"key"` // Canonical: <Title>#S<Season>
+	Group          string           `json:"group"`
+	Title          string           `json:"title"`
+	Season         int              `json:"season"`
+	ShareLink      string           `json:"shareLink,omitempty"`
+	ReservationURL string           `json:"reservationUrl,omitempty"`
+	ReleaseDate    string           `json:"releaseDate,omitempty"` // YYYY-MM-DD
+	RenewalDate    string           `json:"renewalDate,omitempty"` // YYYY-MM-DD (版权/投放续期到期日)
+	SourceTitle    string           `json:"sourceTitle,omitempty"`
+	LastFetchError string           `json:"lastFetchError,omitempty"`
+	LastFetchedAt  *time.Time       `json:"lastFetchedAt,omitempty"`
+	Snapshots      []*DramaSnapshot `json:"snapshots"`
+	CreatedAt      time.Time        `json:"createdAt"`
+	UpdatedAt      time.Time        `json:"updatedAt"`
 }
 
 func canonicalDramaKey(title string, season int) string {
@@ -789,14 +965,14 @@ func (s *Service) ExportDramaMetricsCSV() ([]byte, error) {
 				resvState = "未采集"
 			}
 			_ = cw.Write([]string{
-				d.Group,
-				d.Title,
-				fmt.Sprintf("第%d季", d.Season),
-				snap.Date,
+				sanitizeCSVCell(d.Group),
+				sanitizeCSVCell(d.Title),
+				sanitizeCSVCell(fmt.Sprintf("第%d季", d.Season)),
+				sanitizeCSVCell(snap.Date),
 				favStr,
 				heatStr,
 				resvStr,
-				resvState,
+				sanitizeCSVCell(resvState),
 			})
 		}
 	}

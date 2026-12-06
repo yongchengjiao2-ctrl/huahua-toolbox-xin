@@ -4,10 +4,12 @@ import {
   Cpu,
   Download,
   FileCode2,
+  FolderSearch,
   Mic,
   Plus,
   RefreshCw,
   ScanSearch,
+  Upload,
   Wallet,
 } from "lucide-react";
 import { api, downloadFile, errMsg, qs } from "@/core/api";
@@ -28,15 +30,18 @@ import {
   Page,
   PageHeader,
   Panel,
+  PathPicker,
   SearchInput,
   Select,
   StatCard,
   Table,
   Tag,
+  Textarea,
   Toolbar,
   toast,
   type Column,
 } from "@/ui";
+import { todayStr } from "./shared";
 import ws from "./ws.module.css";
 
 interface CostEntry {
@@ -72,6 +77,30 @@ interface CostLedgerResp {
   videoUnitRate?: number;
 }
 
+interface FolderEpisodeItem {
+  episodeLabel: string;
+  fileName: string;
+  relPath: string;
+  durationSec: number;
+  amount: number;
+  probeOk: boolean;
+  probeError?: string;
+}
+
+interface FolderScanResult {
+  folderPath: string;
+  ffprobePath: string;
+  episodeCount: number;
+  probedOkCount: number;
+  failedCount: number;
+  totalSeconds: number;
+  totalMinutes: number;
+  unitRate: number;
+  totalAmount: number;
+  committed: boolean;
+  episodes: FolderEpisodeItem[];
+}
+
 const CATEGORY_OPTIONS = [
   { value: "video", label: "生视频算力" },
   { value: "compute", label: "画布 / 生图算力" },
@@ -93,10 +122,24 @@ export default function CostLedger({ tool }: ToolPageProps) {
   const [scanning, setScanning] = useState(false);
   const [exporting, setExporting] = useState<"" | "csv" | "html">("");
 
+  // 本地成片目录 ffprobe 批量扫描弹窗
+  const [folderOpen, setFolderOpen] = useState(false);
+  const [scanDir, setScanDir] = useState("");
+  const [scanGroup, setScanGroup] = useState("默认制作部");
+  const [scanProject, setScanProject] = useState("");
+  const [scanRate, setScanRate] = useState("0.28");
+  const [probingFolder, setProbingFolder] = useState(false);
+  const [folderRes, setFolderRes] = useState<FolderScanResult | null>(null);
+
+  // 导入 831 远端作品时长弹窗
+  const [imp831Open, setImp831Open] = useState(false);
+  const [imp831Text, setImp831Text] = useState("");
+  const [importing831, setImporting831] = useState(false);
+
   // 手工登记弹窗
   const [addOpen, setAddOpen] = useState(false);
-  const [fGroup, setFGroup] = useState("默认项目");
-  const [fDrama, setFDrama] = useState("剑来·第一季");
+  const [fGroup, setFGroup] = useState("默认制作部");
+  const [fDrama, setFDrama] = useState("风雪断魂刀");
   const [fEp, setFEp] = useState("04");
   const [fScene, setFScene] = useState("01");
   const [fCat, setFCat] = useState("video");
@@ -127,6 +170,7 @@ export default function CostLedger({ tool }: ToolPageProps) {
     let laborCny = 0;
     let issueCount = 0;
     for (const g of grpBreakdowns) {
+      if (groupName && g.groupName !== groupName) continue;
       totalCny += Number(g.totalAmount || 0);
       videoCny += Number(g.videoAmount || 0);
       computeCny += Number(g.computeAmount || 0);
@@ -135,7 +179,7 @@ export default function CostLedger({ tool }: ToolPageProps) {
       issueCount += Number(g.retryPendingCount || 0);
     }
     return { totalCny, videoCny, computeCny, ttsCny, laborCny, issueCount };
-  }, [grpBreakdowns]);
+  }, [grpBreakdowns, groupName]);
 
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -147,22 +191,122 @@ export default function CostLedger({ tool }: ToolPageProps) {
     );
   }, [entries, search]);
 
+  /** 修复 P0 "默认项目" 归零 Bug：未选特定制作组时传 "all"，不再硬传不存在的 "默认项目"！ */
   async function handleFullScan() {
     setScanning(true);
     try {
-      const res = await api<{ scan?: { scannedItems?: number; totalAmount?: number } }>("/api/v1/studio/cost-ledger/scan", {
-        method: "POST",
-        body: { group: groupName || "默认项目", retryResolve: false },
-      });
+      const res = await api<{ scan?: { scannedItems?: number; totalAmount?: number; scannedProjects?: number } }>(
+        "/api/v1/studio/cost-ledger/scan",
+        {
+          method: "POST",
+          body: { group: groupName || "all", retryResolve: true },
+        }
+      );
       const sc = res.scan || {};
       toast.success(
-        `全剧集扫描完成：扫描 ${sc.scannedItems || 0} 条分镜，总金额 ${fmtMoney(sc.totalAmount || 0)}`
+        `全剧集扫描完成：${sc.scannedProjects || 0} 个项目 / ${sc.scannedItems || 0} 条分镜，合计 ${fmtMoney(sc.totalAmount || 0)}`
       );
       await req.reload({ silent: true });
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
       setScanning(false);
+    }
+  }
+
+  /** 真实本机成片目录 ffprobe 批量扫描（支持先预览再一键入账） */
+  async function handleScanLocalFolder(commit: boolean) {
+    if (!scanDir.trim()) {
+      toast.warning("请先通过文件夹选择器选择本地成片目录");
+      return;
+    }
+    setProbingFolder(true);
+    try {
+      const res = await api<{ result: FolderScanResult }>("/api/v1/studio/cost-ledger/v2/scan-folder", {
+        method: "POST",
+        body: {
+          folderPath: scanDir.trim(),
+          groupName: scanGroup.trim() || groupName || "默认制作部",
+          projectName: scanProject.trim(),
+          unitRate: Math.max(0.01, Number(scanRate || unitRate)),
+          date: todayStr(),
+          commit,
+        },
+      });
+      setFolderRes(res.result);
+      if (commit) {
+        toast.success(
+          `已将 ${res.result.probedOkCount} 集成片时长（共 ${res.result.totalMinutes} 分钟 / ${fmtMoney(res.result.totalAmount)}）入账台账！`
+        );
+        setFolderOpen(false);
+        await req.reload({ silent: true });
+      } else {
+        toast.success(
+          `ffprobe 实测完成：共 ${res.result.episodeCount} 集，有效 ${res.result.totalSeconds} 秒（${res.result.totalMinutes} 分钟），预估 ${fmtMoney(res.result.totalAmount)}`
+        );
+      }
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setProbingFolder(false);
+    }
+  }
+
+  /** 导入 831 远端作品时长数据（支持 CSV 行或 JSON 数组） */
+  async function handleImport831Durations() {
+    const raw = imp831Text.trim();
+    if (!raw) {
+      toast.warning("请粘贴 831 作品时长数据（JSON 数组或 CSV 行：剧名,集数,秒数）");
+      return;
+    }
+    let items: any[] = [];
+    if (raw.startsWith("[")) {
+      try {
+        items = JSON.parse(raw);
+      } catch {
+        toast.error("JSON 格式解析失败，请检查语法");
+        return;
+      }
+    } else {
+      for (const line of raw.split(/\r?\n/)) {
+        const t = line.trim();
+        if (!t || t.startsWith("#")) continue;
+        const cols = t.split(/[,，\t]+/).map((c) => c.trim());
+        if (cols.length >= 3) {
+          const sec = Number(cols[2]);
+          if (Number.isFinite(sec) && sec >= 0) {
+            items.push({
+              projectName: cols[0],
+              chapter: cols[1],
+              durationSec: sec,
+              description: cols[3] || "831 远端作品时长导入",
+              date: todayStr(),
+            });
+          }
+        }
+      }
+    }
+    if (!items.length) {
+      toast.warning("未解析到有效的 831 作品时长条目");
+      return;
+    }
+    setImporting831(true);
+    try {
+      const res = await api<{ scan?: { scannedItems?: number; totalAmount?: number } }>(
+        "/api/v1/studio/cost-ledger/v2/import-831",
+        {
+          method: "POST",
+          body: { groupName: groupName || "默认制作部", items },
+        }
+      );
+      setImp831Open(false);
+      setImp831Text("");
+      toast.success(`已导入 ${items.length} 条 831 作品时长并完成核算（台账总额 ${fmtMoney(res.scan?.totalAmount || 0)}）`);
+      await req.reload({ silent: true });
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setImporting831(false);
     }
   }
 
@@ -190,7 +334,7 @@ export default function CostLedger({ tool }: ToolPageProps) {
       await api("/api/v1/studio/cost-ledger", {
         method: "POST",
         body: {
-          groupName: fGroup,
+          groupName: fGroup.trim() || "默认制作部",
           projectName: fDrama.trim(),
           chapter: fEp.trim() || "01",
           sceneOrder: fScene.trim() || "01",
@@ -222,10 +366,10 @@ export default function CostLedger({ tool }: ToolPageProps) {
       },
       {
         key: "groupName",
-        title: "归属项目",
-        width: 92,
+        title: "归属制作组",
+        width: 96,
         sortValue: (r) => r.groupName || "",
-        render: (r) => <Badge tone="neutral">{r.groupName || "默认项目"}</Badge>,
+        render: (r) => <Badge tone="neutral">{r.groupName || "默认制作部"}</Badge>,
       },
       {
         key: "projectName",
@@ -252,10 +396,10 @@ export default function CostLedger({ tool }: ToolPageProps) {
       {
         key: "durationSec",
         title: "时长",
-        width: 76,
+        width: 78,
         numeric: true,
         sortValue: (r) => Number(r.durationSec || 0),
-        render: (r) => `${Number(r.durationSec || 0).toFixed(0)}s`,
+        render: (r) => `${Number(r.durationSec || 0).toFixed(1)}s`,
       },
       {
         key: "amount",
@@ -285,20 +429,41 @@ export default function CostLedger({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="按项目与日期汇总视频生成、AI 算力、TTS 配音与人工成本，一键全剧扫描并导出每日日报"
+        description="支持真实本地成片目录 ffprobe 逐集时长扫描、831 远端作品时长导入与按单价自动核算（已彻底修复「默认项目」归零 Bug）"
         actions={
           <>
             <Button icon={<RefreshCw />} onClick={() => req.reload()}>
               刷新
             </Button>
-            <Button icon={<Plus />} onClick={() => { setFGroup(groupName || "默认项目"); setAddOpen(true); }}>
+            <Button
+              variant="soft"
+              icon={<FolderSearch />}
+              onClick={() => {
+                setScanGroup(groupName || grpBreakdowns[0]?.groupName || "默认制作部");
+                setScanRate(String(unitRate));
+                setFolderRes(null);
+                setFolderOpen(true);
+              }}
+            >
+              ffprobe 扫描目录
+            </Button>
+            <Button icon={<Upload />} onClick={() => setImp831Open(true)}>
+              导入 831 时长
+            </Button>
+            <Button
+              icon={<Plus />}
+              onClick={() => {
+                setFGroup(groupName || grpBreakdowns[0]?.groupName || "默认制作部");
+                setAddOpen(true);
+              }}
+            >
               登记明细
             </Button>
             <Button icon={<Download />} loading={exporting === "csv"} onClick={() => handleExport("csv")}>
-              导出 CSV
+              CSV
             </Button>
             <Button icon={<FileCode2 />} loading={exporting === "html"} onClick={() => handleExport("html")}>
-              导出日报
+              日报
             </Button>
             <Button variant="primary" icon={<ScanSearch />} loading={scanning} onClick={handleFullScan}>
               全剧扫描汇总
@@ -344,8 +509,11 @@ export default function CostLedger({ tool }: ToolPageProps) {
             style={{ width: 154 }}
             value={groupName}
             onChange={(e) => setGroupName(e.target.value)}
-            placeholder="全部项目归属"
-            options={Array.from(new Set(grpBreakdowns.map((g) => g.groupName).filter(Boolean))).map((g) => ({ value: g, label: g }))}
+            placeholder="全部制作组"
+            options={Array.from(new Set(grpBreakdowns.map((g) => g.groupName).filter(Boolean))).map((g) => ({
+              value: g,
+              label: g,
+            }))}
           />
           <Input
             size="sm"
@@ -375,7 +543,7 @@ export default function CostLedger({ tool }: ToolPageProps) {
         {grpBreakdowns.length > 0 && (
           <div className="hh-row hh-row-wrap hh-gap-2">
             <Tag active={groupName === ""} onClick={() => setGroupName("")}>
-              全部项目 {fmtMoney(totals.totalCny)}
+              全部项目 {fmtMoney(grpBreakdowns.reduce((acc, g) => acc + Number(g.totalAmount || 0), 0))}
             </Tag>
             {grpBreakdowns.map((g) => (
               <Tag
@@ -404,11 +572,16 @@ export default function CostLedger({ tool }: ToolPageProps) {
             <EmptyState
               cat
               title="暂无成本台账明细"
-              description="点击右上角「全剧扫描汇总」自动同步 831 分镜生成记录，或点击「登记明细」手工入账"
+              description="点击「ffprobe 扫描目录」真实统计本机成片集数与时长，或点击「全剧扫描汇总」"
               action={
-                <Button variant="primary" icon={<ScanSearch />} loading={scanning} onClick={handleFullScan}>
-                  立即全剧扫描
-                </Button>
+                <div className="hh-row hh-gap-2">
+                  <Button icon={<FolderSearch />} onClick={() => setFolderOpen(true)}>
+                    ffprobe 扫描目录
+                  </Button>
+                  <Button variant="primary" icon={<ScanSearch />} loading={scanning} onClick={handleFullScan}>
+                    立即全剧扫描
+                  </Button>
+                </div>
               }
             />
           ) : (
@@ -422,12 +595,108 @@ export default function CostLedger({ tool }: ToolPageProps) {
         </Panel>
       </div>
 
+      {/* 本地成片目录 ffprobe 批量扫描弹窗（使用全局 PathPicker） */}
+      <Dialog
+        open={folderOpen}
+        onClose={() => setFolderOpen(false)}
+        title="本地成片目录 ffprobe 批量时长扫描核算"
+        description="真实调用本机 ffprobe 解析目录内全部视频精确时长（秒/分钟），并按设定单价自动核算成本"
+        icon={<FolderSearch />}
+        size="lg"
+        footer={
+          <>
+            <Button onClick={() => setFolderOpen(false)}>关闭</Button>
+            <Button loading={probingFolder} onClick={() => void handleScanLocalFolder(false)}>
+              仅扫描预览
+            </Button>
+            <Button variant="primary" loading={probingFolder} onClick={() => void handleScanLocalFolder(true)}>
+              扫描并一键入账
+            </Button>
+          </>
+        }
+      >
+        <div className="hh-col hh-gap-3">
+          <Field label="本地成片文件夹路径" required>
+            <PathPicker
+              mode="folder"
+              title="选择需要 ffprobe 批量核算时长的成片目录"
+              value={scanDir}
+              onChange={setScanDir}
+              placeholder="例如 D:\\短剧成片\\风雪断魂刀"
+            />
+          </Field>
+          <FormGrid cols={3}>
+            <Field label="归属制作组">
+              <Input value={scanGroup} onChange={(e) => setScanGroup(e.target.value)} placeholder="默认制作部" />
+            </Field>
+            <Field label="剧集项目名" hint="留空自动使用目录名">
+              <Input value={scanProject} onChange={(e) => setScanProject(e.target.value)} placeholder="自动取文件夹名" />
+            </Field>
+            <Field label="核算单价 (元/秒)">
+              <Input type="number" step="0.01" min={0.01} value={scanRate} onChange={(e) => setScanRate(e.target.value)} />
+            </Field>
+          </FormGrid>
+
+          {folderRes && (
+            <div className="hh-col hh-gap-2" style={{ padding: 12, borderRadius: 10, background: "var(--surface-2)" }}>
+              <div className="hh-between hh-row hh-row-wrap hh-gap-2">
+                <span className="hh-strong">
+                  实测结果：共 {folderRes.episodeCount} 集（成功 {folderRes.probedOkCount} 集）· 总计 {folderRes.totalSeconds.toFixed(1)} 秒（{folderRes.totalMinutes.toFixed(2)} 分钟）
+                </span>
+                <Badge tone="success">合计 {fmtMoney(folderRes.totalAmount)}</Badge>
+              </div>
+              <div className="hh-xs hh-subtle">ffprobe 引擎：{folderRes.ffprobePath}</div>
+              <div style={{ maxHeight: 210, overflowY: "auto" }}>
+                {folderRes.episodes.map((ep, i) => (
+                  <div key={`${ep.relPath}_${i}`} className="hh-between hh-row hh-xs" style={{ padding: "4px 0", borderBottom: "1px solid var(--border)" }}>
+                    <span className="hh-ellipsis">
+                      第 {ep.episodeLabel} 集 · {ep.relPath}
+                    </span>
+                    <span className={ws.mono}>
+                      {ep.probeOk ? `${ep.durationSec.toFixed(2)}s · ${fmtMoney(ep.amount)}` : `失败：${ep.probeError}`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </Dialog>
+
+      {/* 导入 831 远端作品时长弹窗 */}
+      <Dialog
+        open={imp831Open}
+        onClose={() => setImp831Open(false)}
+        title="导入 831 远端作品时长数据"
+        description="支持粘贴 CSV（剧名,集数,秒数,说明）或 831 导出的 JSON 数组，自动按 ¥0.28/秒核算入账"
+        icon={<Upload />}
+        size="md"
+        footer={
+          <>
+            <Button onClick={() => setImp831Open(false)}>取消</Button>
+            <Button variant="primary" loading={importing831} onClick={handleImport831Durations}>
+              导入并核算
+            </Button>
+          </>
+        }
+      >
+        <Field label="粘贴 831 时长清单" hint="CSV 示例：风雪断魂刀,35,162.5,831成片时长">
+          <Textarea
+            rows={7}
+            mono
+            value={imp831Text}
+            onChange={(e) => setImp831Text(e.target.value)}
+            placeholder={"风雪断魂刀,35,162.5,第35集成片\n风雪断魂刀,36,158.0,第36集成片"}
+          />
+        </Field>
+      </Dialog>
+
       {/* 手工入账登记弹窗 */}
       <Dialog
         open={addOpen}
         onClose={() => setAddOpen(false)}
         title="登记分集成本明细"
-        description="保存后实时计入对应项目的每日成本汇总与日报导出"
+        description="保存后实时计入对应制作组的每日成本汇总与日报导出"
         icon={<Wallet />}
         size="md"
         footer={
@@ -440,15 +709,11 @@ export default function CostLedger({ tool }: ToolPageProps) {
         }
       >
         <FormGrid cols={2}>
-          <Field label="归属项目 / 分组" required>
-            <Input
-              value={fGroup}
-              onChange={(e) => setFGroup(e.target.value)}
-              placeholder="例如：默认项目 / 漫剧项目A"
-            />
+          <Field label="归属制作组" required>
+            <Input value={fGroup} onChange={(e) => setFGroup(e.target.value)} placeholder="例如：核心制作部 / 后期A队" />
           </Field>
           <Field label="剧集名称" required>
-            <Input value={fDrama} onChange={(e) => setFDrama(e.target.value)} placeholder="例如：剑来·第一季" />
+            <Input value={fDrama} onChange={(e) => setFDrama(e.target.value)} placeholder="例如：风雪断魂刀" />
           </Field>
           <Field label="集数">
             <Input value={fEp} onChange={(e) => setFEp(e.target.value)} placeholder="如 04" />

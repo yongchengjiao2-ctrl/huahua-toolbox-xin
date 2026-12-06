@@ -32,13 +32,14 @@ type persistedStore struct {
 // Service manages the Skill & Workflow SOP Hub, persistence, upload parsing,
 // Yingce infinite canvas importing, and multi-format package downloads.
 type Service struct {
-	mu             sync.RWMutex
-	storagePath    string
-	skills         map[string]*SkillItem
-	likesBySkill   map[string]map[string]bool
-	initialized    bool
-	onImportToRoom OnImportToRoomFunc
-	now            func() time.Time
+	mu              sync.RWMutex
+	storagePath     string
+	yingceSkillDirs []string
+	skills          map[string]*SkillItem
+	likesBySkill    map[string]map[string]bool
+	initialized     bool
+	onImportToRoom  OnImportToRoomFunc
+	now             func() time.Time
 }
 
 // NewService creates and initializes the Skill Hub service.
@@ -483,17 +484,20 @@ func (s *Service) CreateSkillFromPackage(actor Actor, filename string, raw []byt
 	var parsed CreateSkillInput
 	var err error
 
-	isJSON := ext == ".json" || (ext == "" && len(trimmed) > 0 && trimmed[0] == '{')
-	isMD := ext == ".md" || ext == ".markdown" || ext == ".txt" || (!isJSON && ext == "")
+	isZIP := ext == ".zip" || isZIPBytes(raw)
+	isJSON := !isZIP && (ext == ".json" || (ext == "" && len(trimmed) > 0 && trimmed[0] == '{'))
+	isMD := !isZIP && (ext == ".md" || ext == ".markdown" || ext == ".txt" || (!isJSON && ext == ""))
 
 	switch {
+	case isZIP:
+		parsed, err = parseZIPSkillPackage(raw)
 	case isJSON:
 		parsed, err = parseJSONSkillPackage(cleanRaw)
 	case isMD:
 		parsed, err = parseMarkdownSkillPackage(string(cleanRaw))
 	default:
 		return nil, newSkillError(http.StatusBadRequest, ErrCodeInvalidRequest,
-			fmt.Sprintf("不支持的技能包格式 %q，仅支持 .md / .json 文件", ext), nil)
+			fmt.Sprintf("不支持的技能包格式 %q，仅支持 .zip / .md / .json 文件", ext), nil)
 	}
 	if err != nil {
 		return nil, err

@@ -25,11 +25,12 @@ var (
 	ErrStudioNotFound  = errors.New("请求的记录或附件不存在")
 	ErrStudioBadInput  = errors.New("请求参数不合法")
 	ErrMediaInvalid    = errors.New("不支持的附件类型或文件头魔数校验未通过")
-	ErrMediaTooLarge   = errors.New("附件大小超出 20MB 限制")
+	ErrMediaTooLarge   = errors.New("附件大小超出 100MB 限制")
 	ErrNASTraversal    = errors.New("非法共享文件路径：禁止越界或目录遍历访问")
+	ErrMemoConflict    = errors.New("备忘录版本冲突：存在更新的修订版本，请刷新合并")
 )
 
-const MaxMemoAttachmentBytes int64 = 20 * 1024 * 1024
+const MaxMemoAttachmentBytes int64 = 100 * 1024 * 1024
 
 type Actor struct {
 	UserID      string `json:"userId"`
@@ -88,6 +89,75 @@ func defaultSalaryConfig(userID string) *SalaryTimerConfig {
 	}
 }
 
+func timeOverlapSeconds(from, to, winStart, winEnd time.Time) float64 {
+	start := maxTime(from, winStart)
+	end := minTime(to, winEnd)
+	if !end.After(start) {
+		return 0
+	}
+	return end.Sub(start).Seconds()
+}
+
+// paidOverlapSeconds mirrors original SalaryTimerState.cs PaidOverlap exactly:
+// computes payable seconds in [from, to] clipped to [workStart, workEnd] minus the lunch break overlap.
+// This prevents double-deduction when a pause overlaps lunch (12:30-14:00), before-work, or after-work hours.
+func paidOverlapSeconds(cfg *SalaryTimerConfig, from, to, refNow time.Time) float64 {
+	if cfg == nil || !to.After(from) {
+		return 0
+	}
+	dayStart := time.Date(refNow.Year(), refNow.Month(), refNow.Day(), 0, 0, 0, 0, refNow.Location())
+	startAt := dayStart.Add(time.Duration(cfg.StartMinute) * time.Minute)
+	endMin := cfg.EndMinute
+	if endMin <= 0 {
+		endMin = 1440
+	}
+	endAt := dayStart.Add(time.Duration(endMin) * time.Minute)
+
+	first := maxTime(from, startAt)
+	last := minTime(to, endAt)
+	if !last.After(first) {
+		return 0
+	}
+
+	lunchStartMin := cfg.LunchStartMinute
+	lunchEndMin := cfg.LunchEndMinute
+	if lunchStartMin <= 0 && lunchEndMin <= 0 {
+		lunchStartMin = 12*60 + 30
+		lunchEndMin = 14 * 60
+	}
+	total := last.Sub(first).Seconds()
+	if lunchEndMin > lunchStartMin {
+		lunchStart := dayStart.Add(time.Duration(lunchStartMin) * time.Minute)
+		lunchEnd := dayStart.Add(time.Duration(lunchEndMin) * time.Minute)
+		total -= timeOverlapSeconds(first, last, lunchStart, lunchEnd)
+	}
+	if total < 0 {
+		return 0
+	}
+	return total
+}
+
+func toggleSalaryPauseAt(cfg *SalaryTimerConfig, now time.Time) {
+	today := now.Format("2006-01-02")
+	if cfg.Day != today {
+		cfg.Day = today
+		cfg.PausedSeconds = 0
+		cfg.PausedAt = nil
+	}
+	if cfg.PausedAt != nil {
+		// Only accumulate pause seconds that actually overlapped payable work hours!
+		delta := paidOverlapSeconds(cfg, *cfg.PausedAt, now, now)
+		if delta > 0 {
+			cfg.PausedSeconds += delta
+		}
+		cfg.PausedAt = nil
+	} else {
+		nowCp := now
+		cfg.PausedAt = &nowCp
+	}
+	cfg.UpdatedAt = now
+}
+
 func computeSalaryView(cfg *SalaryTimerConfig, now time.Time) SalaryTimerView {
 	cp := *cfg
 	today := now.Format("2006-01-02")
@@ -110,27 +180,22 @@ func computeSalaryView(cfg *SalaryTimerConfig, now time.Time) SalaryTimerView {
 		endMin = 1440
 	}
 	endAt := dayStart.Add(time.Duration(endMin) * time.Minute)
-	lunchStart := dayStart.Add(time.Duration(cp.LunchStartMinute) * time.Minute)
-	lunchEnd := dayStart.Add(time.Duration(cp.LunchEndMinute) * time.Minute)
-
-	effectiveNow := now
-	if cp.PausedAt != nil && cp.PausedAt.Before(effectiveNow) {
-		effectiveNow = *cp.PausedAt
+	lunchStartMin := cp.LunchStartMinute
+	lunchEndMin := cp.LunchEndMinute
+	if lunchStartMin <= 0 && lunchEndMin <= 0 {
+		lunchStartMin = 12*60 + 30
+		lunchEndMin = 14 * 60
 	}
-	if effectiveNow.After(endAt) {
-		effectiveNow = endAt
-	}
+	lunchStart := dayStart.Add(time.Duration(lunchStartMin) * time.Minute)
+	lunchEnd := dayStart.Add(time.Duration(lunchEndMin) * time.Minute)
 
 	var worked float64
-	if cp.Configured && effectiveNow.After(startAt) {
-		worked = effectiveNow.Sub(startAt).Seconds()
-		// Deduct 12:30-14:00 lunch overlap automatically (matching SalaryTimerCard.cs)
-		overlapStart := maxTime(startAt, lunchStart)
-		overlapEnd := minTime(effectiveNow, lunchEnd)
-		if overlapEnd.After(overlapStart) {
-			worked -= overlapEnd.Sub(overlapStart).Seconds()
+	if cp.Configured && now.After(startAt) {
+		pauseTotal := cp.PausedSeconds
+		if cp.PausedAt != nil && now.After(*cp.PausedAt) {
+			pauseTotal += paidOverlapSeconds(&cp, *cp.PausedAt, now, now)
 		}
-		worked -= cp.PausedSeconds
+		worked = paidOverlapSeconds(&cp, startAt, now, now) - pauseTotal
 		if worked < 0 {
 			worked = 0
 		}
@@ -150,7 +215,7 @@ func computeSalaryView(cfg *SalaryTimerConfig, now time.Time) SalaryTimerView {
 			status = "等待上班"
 		case !now.Before(endAt):
 			status = "今日已下班"
-		case !now.Before(lunchStart) && now.Before(lunchEnd):
+		case lunchEndMin > lunchStartMin && !now.Before(lunchStart) && now.Before(lunchEnd):
 			status = "午休中 · 14:00继续"
 		default:
 			status = "工作中"
@@ -183,15 +248,59 @@ type DailyWorkTask struct {
 	Detail              string     `json:"detail"`
 	DramaName           string     `json:"dramaName,omitempty"`
 	Priority            string     `json:"priority"` // normal | high | urgent
+	Phase               string     `json:"phase,omitempty"`        // morning | afternoon | asset
+	ScheduleTime        string     `json:"scheduleTime,omitempty"` // e.g. 09:00-12:00
+	ResultText          string     `json:"resultText,omitempty"`
+	Episodes            string     `json:"episodes,omitempty"`
 	CheckedAt           *time.Time `json:"checkedAt,omitempty"`
 	MorningSubmittedAt  *time.Time `json:"morningSubmittedAt,omitempty"`
 	AfternoonVerifiedAt *time.Time `json:"afternoonVerifiedAt,omitempty"`
 	VerifiedBy          string     `json:"verifiedBy,omitempty"`
 	AssetSubmittedAt    *time.Time `json:"assetSubmittedAt,omitempty"`
 	AssetConfirmNote    string     `json:"assetConfirmNote,omitempty"`
+	ReceiptAcked        bool       `json:"receiptAcked,omitempty"`
+	ReceiptAckedBy      string     `json:"receiptAckedBy,omitempty"`
+	ReceiptAckedAt      *time.Time `json:"receiptAckedAt,omitempty"`
+	Revision            int        `json:"revision,omitempty"`
 	Approved            bool       `json:"approved"`
 	StatusLabel         string     `json:"statusLabel"`
 	UpdatedAt           time.Time  `json:"updatedAt"`
+}
+
+type DailyWorkTemplateItem struct {
+	ID           string `json:"id"`
+	RoleType     string `json:"roleType"`     // animator | asset | custom
+	Phase        string `json:"phase"`        // morning | afternoon | asset
+	ScheduleTime string `json:"scheduleTime"` // e.g. 09:00-12:00
+	Title        string `json:"title"`
+	Detail       string `json:"detail,omitempty"`
+}
+
+type DailyWorkReceipt struct {
+	ID           string     `json:"id"`
+	Date         string     `json:"date"`
+	UserID       string     `json:"userId"`
+	UserName     string     `json:"userName"`
+	Phase        string     `json:"phase"` // morning | afternoon | asset
+	ResultText   string     `json:"resultText"`
+	Episodes     string     `json:"episodes,omitempty"`
+	SubmittedAt  time.Time  `json:"submittedAt"`
+	ReadByAdmin  bool       `json:"readByAdmin"`
+	ReadByID     string     `json:"readById,omitempty"`
+	ReadByName   string     `json:"readByName,omitempty"`
+	ReadAt       *time.Time `json:"readAt,omitempty"`
+}
+
+type LeaveReminderConfig struct {
+	UserID        string    `json:"userId"`
+	Enabled       bool      `json:"enabled"`
+	EndMinute     int       `json:"endMinute"`     // e.g. 1110 = 18:30
+	LeadMinutes   int       `json:"leadMinutes"`   // default 5
+	AutoShutdown  bool      `json:"autoShutdown"`  // MUST default false until user explicitly enables
+	FollowSalary  bool      `json:"followSalary"`
+	SoundEnabled  bool      `json:"soundEnabled"`
+	SnoozeMinutes int       `json:"snoozeMinutes"` // default 10
+	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
 func (t *DailyWorkTask) recomputeStatus() {
@@ -281,19 +390,35 @@ type ReviewAnnotation struct {
 	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
+type ReviewSnapshot struct {
+	ID          string    `json:"id"`
+	TimestampMs int64     `json:"timestampMs"`
+	Timecode    string    `json:"timecode"`
+	FileID      string    `json:"fileId"`
+	URL         string    `json:"url"`
+	LocalPath   string    `json:"localPath,omitempty"`
+	Note        string    `json:"note,omitempty"`
+	AuthorName  string    `json:"authorName,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
 type ReviewSession struct {
-	ID              string              `json:"id"`
-	OwnerUserID     string              `json:"ownerUserId"`
-	TeamMemberIDs   []string            `json:"teamMemberIds,omitempty"`
-	DramaTitle      string              `json:"dramaTitle"`
-	EpisodeLabel    string              `json:"episodeLabel"`
-	VideoPath       string              `json:"videoPath"`
-	MediaURL        string              `json:"mediaUrl,omitempty"`
-	SharedMediaFile string              `json:"sharedMediaFile,omitempty"`
-	FPS             int                 `json:"fps"`
-	Annotations     []*ReviewAnnotation `json:"annotations"`
-	CreatedAt       time.Time           `json:"createdAt"`
-	UpdatedAt       time.Time           `json:"updatedAt"`
+	ID                string              `json:"id"`
+	OwnerUserID       string              `json:"ownerUserId"`
+	TeamMemberIDs     []string            `json:"teamMemberIds,omitempty"`
+	DramaTitle        string              `json:"dramaTitle"`
+	EpisodeLabel      string              `json:"episodeLabel"`
+	VideoPath         string              `json:"videoPath"`
+	LocalFolderPath   string              `json:"localFolderPath,omitempty"`
+	FeishuScriptURL   string              `json:"feishuScriptUrl,omitempty"`
+	FeishuFeedbackURL string              `json:"feishuFeedbackUrl,omitempty"`
+	MediaURL          string              `json:"mediaUrl,omitempty"`
+	SharedMediaFile   string              `json:"sharedMediaFile,omitempty"`
+	FPS               int                 `json:"fps"`
+	Annotations       []*ReviewAnnotation `json:"annotations"`
+	Snapshots         []*ReviewSnapshot   `json:"snapshots,omitempty"`
+	CreatedAt         time.Time           `json:"createdAt"`
+	UpdatedAt         time.Time           `json:"updatedAt"`
 }
 
 const MaxReviewVideoBytes int64 = 2 * 1024 * 1024 * 1024 // 2 GiB safety limit
@@ -306,6 +431,11 @@ var (
 		".webm": "video/webm",
 		".mov":  "video/quicktime",
 		".mkv":  "video/x-matroska",
+		".avi":  "video/x-msvideo",
+		".flv":  "video/x-flv",
+		".wmv":  "video/x-ms-wmv",
+		".ts":   "video/mp2t",
+		".m2ts": "video/mp2t",
 	}
 )
 
@@ -347,21 +477,25 @@ type Config struct {
 }
 
 type persistentStudioState struct {
-	SalaryConfigs   map[string]*SalaryTimerConfig `json:"salaryConfigs"`
-	Favorites       map[string][]string           `json:"favorites"`
-	Memos           map[string]*MemoItem          `json:"memos"`
-	MemoMedia       map[string]*MemoAttachment    `json:"memoMedia"`
-	Dramas          map[string]*DramaEntry        `json:"dramas"`
-	DailyTasks      map[string]*DailyWorkTask     `json:"dailyTasks"`
-	RegistryItems   map[string]*DramaRegistryItem `json:"registryItems"`
-	ReviewSessions  map[string]*ReviewSession     `json:"reviewSessions"`
-	UserPreferences map[string]*UserPreferences   `json:"userPreferences,omitempty"`
-	Announcement    *SystemAnnouncement           `json:"announcement,omitempty"`
-	CostEntries     map[string]*CostLedgerEntry   `json:"costEntries,omitempty"`
-	CostScanState   *CostScanSummary              `json:"costScanState,omitempty"`
-	BugReports      map[string]*BugReport         `json:"bugReports,omitempty"`
-	BugMedia        map[string]*BugScreenshot     `json:"bugMedia,omitempty"`
-	NASConfig       *NASRemoteConfig              `json:"nasConfig,omitempty"`
+	SalaryConfigs        map[string]*SalaryTimerConfig     `json:"salaryConfigs"`
+	Favorites            map[string][]string               `json:"favorites"`
+	Memos                map[string]*MemoItem              `json:"memos"`
+	MemoMedia            map[string]*MemoAttachment        `json:"memoMedia"`
+	Dramas               map[string]*DramaEntry            `json:"dramas"`
+	DailyTasks           map[string]*DailyWorkTask         `json:"dailyTasks"`
+	DailyTemplates       map[string][]DailyWorkTemplateItem `json:"dailyTemplates,omitempty"`
+	DailyReceipts        map[string]*DailyWorkReceipt      `json:"dailyReceipts,omitempty"`
+	RegistryItems        map[string]*DramaRegistryItem     `json:"registryItems"`
+	ReviewSessions       map[string]*ReviewSession         `json:"reviewSessions"`
+	UserPreferences      map[string]*UserPreferences       `json:"userPreferences,omitempty"`
+	Announcement         *SystemAnnouncement               `json:"announcement,omitempty"`
+	CostEntries          map[string]*CostLedgerEntry       `json:"costEntries,omitempty"`
+	CostScanState        *CostScanSummary                  `json:"costScanState,omitempty"`
+	BugReports           map[string]*BugReport             `json:"bugReports,omitempty"`
+	BugMedia             map[string]*BugScreenshot         `json:"bugMedia,omitempty"`
+	NASConfig            *NASRemoteConfig                  `json:"nasConfig,omitempty"`
+	NASMounts            []*NASMountRoot                   `json:"nasMounts,omitempty"`
+	LeaveReminderConfigs map[string]*LeaveReminderConfig   `json:"leaveReminderConfigs,omitempty"`
 }
 
 type Service struct {
@@ -411,18 +545,21 @@ func NewService(cfg Config) (*Service, error) {
 		stateFile:      filepath.Join(stateDir, "studio_state.json"),
 		sandbox:        sb,
 		data: persistentStudioState{
-			SalaryConfigs:   make(map[string]*SalaryTimerConfig),
-			Favorites:       make(map[string][]string),
-			Memos:           make(map[string]*MemoItem),
-			MemoMedia:       make(map[string]*MemoAttachment),
-			Dramas:          make(map[string]*DramaEntry),
-			DailyTasks:      make(map[string]*DailyWorkTask),
-			RegistryItems:   make(map[string]*DramaRegistryItem),
-			ReviewSessions:  make(map[string]*ReviewSession),
-			UserPreferences: make(map[string]*UserPreferences),
-			CostEntries:     make(map[string]*CostLedgerEntry),
-			BugReports:      make(map[string]*BugReport),
-			BugMedia:        make(map[string]*BugScreenshot),
+			SalaryConfigs:        make(map[string]*SalaryTimerConfig),
+			Favorites:            make(map[string][]string),
+			Memos:                make(map[string]*MemoItem),
+			MemoMedia:            make(map[string]*MemoAttachment),
+			Dramas:               make(map[string]*DramaEntry),
+			DailyTasks:           make(map[string]*DailyWorkTask),
+			DailyTemplates:       make(map[string][]DailyWorkTemplateItem),
+			DailyReceipts:        make(map[string]*DailyWorkReceipt),
+			RegistryItems:        make(map[string]*DramaRegistryItem),
+			ReviewSessions:       make(map[string]*ReviewSession),
+			UserPreferences:      make(map[string]*UserPreferences),
+			CostEntries:          make(map[string]*CostLedgerEntry),
+			BugReports:           make(map[string]*BugReport),
+			BugMedia:             make(map[string]*BugScreenshot),
+			LeaveReminderConfigs: make(map[string]*LeaveReminderConfig),
 		},
 	}
 	_ = s.load()
@@ -537,23 +674,7 @@ func (s *Service) ToggleSalaryPause(actor Actor, targetUserID string) (SalaryTim
 		s.data.SalaryConfigs[uid] = cfg
 	}
 	now := time.Now()
-	today := now.Format("2006-01-02")
-	if cfg.Day != today {
-		cfg.Day = today
-		cfg.PausedSeconds = 0
-		cfg.PausedAt = nil
-	}
-	if cfg.PausedAt != nil {
-		delta := now.Sub(*cfg.PausedAt).Seconds()
-		if delta > 0 {
-			cfg.PausedSeconds += delta
-		}
-		cfg.PausedAt = nil
-	} else {
-		nowCp := now
-		cfg.PausedAt = &nowCp
-	}
-	cfg.UpdatedAt = now
+	toggleSalaryPauseAt(cfg, now)
 	_ = s.saveLocked()
 	return computeSalaryView(cfg, now), nil
 }
@@ -590,10 +711,16 @@ func (s *Service) ToggleFavoriteTool(actor Actor, targetUserID, toolID string) (
 // --- Daily Work (5.5.83) ---
 
 func (s *Service) ListDailyWork(actor Actor, dateFilter, assigneeFilter string) ([]*DailyWorkTask, error) {
+	if s.mode == "server" && strings.TrimSpace(actor.UserID) == "" {
+		return nil, ErrStudioForbidden
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var list []*DailyWorkTask
 	for _, t := range s.data.DailyTasks {
+		if s.mode == "server" && !actor.IsAdmin && t.AssigneeID != actor.UserID {
+			continue
+		}
 		if dateFilter != "" && t.Date != dateFilter {
 			continue
 		}
@@ -614,14 +741,16 @@ func (s *Service) ListDailyWork(actor Actor, dateFilter, assigneeFilter string) 
 }
 
 type UpsertDailyTaskRequest struct {
-	ID               string `json:"id,omitempty"`
-	Date             string `json:"date"`
-	AssigneeID       string `json:"assigneeId"`
-	AssigneeName     string `json:"assigneeName"`
-	Title            string `json:"title"`
-	Detail           string `json:"detail"`
-	DramaName        string `json:"dramaName"`
-	Priority         string `json:"priority"`
+	ID           string `json:"id,omitempty"`
+	Date         string `json:"date"`
+	AssigneeID   string `json:"assigneeId"`
+	AssigneeName string `json:"assigneeName"`
+	Title        string `json:"title"`
+	Detail       string `json:"detail"`
+	DramaName    string `json:"dramaName"`
+	Priority     string `json:"priority"`
+	Phase        string `json:"phase,omitempty"`
+	ScheduleTime string `json:"scheduleTime,omitempty"`
 }
 
 func (s *Service) UpsertDailyTask(actor Actor, req UpsertDailyTaskRequest) (*DailyWorkTask, error) {
@@ -670,6 +799,13 @@ func (s *Service) UpsertDailyTask(actor Actor, req UpsertDailyTaskRequest) (*Dai
 		if req.Priority != "" {
 			existing.Priority = req.Priority
 		}
+		if strings.TrimSpace(req.Phase) != "" {
+			existing.Phase = strings.TrimSpace(req.Phase)
+		}
+		if strings.TrimSpace(req.ScheduleTime) != "" {
+			existing.ScheduleTime = strings.TrimSpace(req.ScheduleTime)
+		}
+		existing.Revision++
 		existing.UpdatedAt = now
 		existing.recomputeStatus()
 		_ = s.saveLocked()
@@ -689,6 +825,9 @@ func (s *Service) UpsertDailyTask(actor Actor, req UpsertDailyTaskRequest) (*Dai
 		Detail:       strings.TrimSpace(req.Detail),
 		DramaName:    strings.TrimSpace(req.DramaName),
 		Priority:     prio,
+		Phase:        defaultStr(req.Phase, "morning"),
+		ScheduleTime: strings.TrimSpace(req.ScheduleTime),
+		Revision:     1,
 		UpdatedAt:    now,
 	}
 	task.recomputeStatus()
@@ -710,12 +849,15 @@ func (s *Service) RecordDailyStage(actor Actor, taskID, stage, note string) (*Da
 	st := strings.ToLower(strings.TrimSpace(stage))
 
 	if s.mode == "server" {
-		if st == "afternoon_verify" {
-			if !actor.IsAdmin {
-				return nil, fmt.Errorf("%w: 仅管理员或组长可执行下午核对通过操作", ErrStudioForbidden)
-			}
-		} else if !actor.IsAdmin && task.AssigneeID != actor.UserID {
+		if strings.TrimSpace(actor.UserID) == "" {
 			return nil, ErrStudioForbidden
+		}
+		// Fixed inverted RBAC bug:
+		// Both the task owner (regular employee) AND group lead/admin can record their own/team task stages
+		// (check, morning_submit, afternoon_verify, asset_submit), while any other non-admin colleague is strictly 403 Forbidden.
+		// Admin-only oversight receipt acknowledgement is enforced separately in AckDailyReceipt.
+		if !actor.IsAdmin && task.AssigneeID != actor.UserID {
+			return nil, fmt.Errorf("%w: 仅任务本人或管理员/组长可操作该排期阶段", ErrStudioForbidden)
 		}
 	}
 
@@ -966,25 +1108,36 @@ func (s *Service) resolveReviewSessionSourceMedia(sess *ReviewSession) (string, 
 		}
 	}
 
-	// 2. Fallback for legacy sessions: resolve strictly inside the session owner's sandbox
-	if strings.TrimSpace(sess.VideoPath) != "" && strings.TrimSpace(sess.OwnerUserID) != "" {
-		var absOwnerPath string
-		var err error
-		if s.mode == "server" {
-			absOwnerPath, err = s.sandbox.ResolveStrictChildPath(sess.OwnerUserID, sess.VideoPath, "")
-		} else {
-			absOwnerPath, err = s.sandbox.ResolvePath(sess.OwnerUserID, sess.VideoPath, "")
+	// 2. Fallback: in local mode allow verified absolute local media paths; in server mode resolve strictly inside owner sandbox.
+	if strings.TrimSpace(sess.VideoPath) != "" {
+		if s.mode != "server" && filepath.IsAbs(sess.VideoPath) {
+			cleanLocal := filepath.Clean(sess.VideoPath)
+			ext := strings.ToLower(filepath.Ext(cleanLocal))
+			if mime, ok := reviewVideoMIME[ext]; ok {
+				if fi, statErr := os.Stat(cleanLocal); statErr == nil && !fi.IsDir() {
+					return cleanLocal, mime, nil
+				}
+			}
 		}
-		if err != nil {
-			return "", "", err
-		}
-		ext := strings.ToLower(filepath.Ext(absOwnerPath))
-		mime, ok := reviewVideoMIME[ext]
-		if !ok {
-			return "", "", ErrMediaInvalid
-		}
-		if fi, statErr := os.Stat(absOwnerPath); statErr == nil && !fi.IsDir() {
-			return absOwnerPath, mime, nil
+		if strings.TrimSpace(sess.OwnerUserID) != "" {
+			var absOwnerPath string
+			var err error
+			if s.mode == "server" {
+				absOwnerPath, err = s.sandbox.ResolveStrictChildPath(sess.OwnerUserID, sess.VideoPath, "")
+			} else {
+				absOwnerPath, err = s.sandbox.ResolvePath(sess.OwnerUserID, sess.VideoPath, "")
+			}
+			if err != nil {
+				return "", "", err
+			}
+			ext := strings.ToLower(filepath.Ext(absOwnerPath))
+			mime, ok := reviewVideoMIME[ext]
+			if !ok {
+				return "", "", ErrMediaInvalid
+			}
+			if fi, statErr := os.Stat(absOwnerPath); statErr == nil && !fi.IsDir() {
+				return absOwnerPath, mime, nil
+			}
 		}
 	}
 	return "", "", ErrStudioNotFound
@@ -1169,6 +1322,8 @@ func (s *Service) CreateReviewSession(actor Actor, dramaTitle, episodeLabel, raw
 		var err error
 		if s.mode == "server" {
 			absPath, err = s.sandbox.ResolveStrictChildPath(uid, rawVideoPath, "")
+		} else if filepath.IsAbs(strings.TrimSpace(rawVideoPath)) {
+			absPath = filepath.Clean(strings.TrimSpace(rawVideoPath))
 		} else {
 			absPath, err = s.sandbox.ResolvePath(uid, rawVideoPath, "")
 		}
@@ -1177,19 +1332,25 @@ func (s *Service) CreateReviewSession(actor Actor, dramaTitle, episodeLabel, raw
 		}
 		ext := strings.ToLower(filepath.Ext(absPath))
 		if _, ok := reviewVideoMIME[ext]; !ok {
-			return nil, fmt.Errorf("%w: 审片视频仅支持 .mp4 / .m4v / .mov / .webm / .mkv 格式", ErrMediaInvalid)
+			return nil, fmt.Errorf("%w: 审片视频仅支持 .mp4 / .m4v / .mov / .webm / .mkv / .avi / .flv / .wmv / .ts / .m2ts 格式", ErrMediaInvalid)
 		}
-		dispPath = s.sandbox.DisplayPath(uid, absPath)
+		if s.mode != "server" && filepath.IsAbs(strings.TrimSpace(rawVideoPath)) {
+			dispPath = absPath
+		} else {
+			dispPath = s.sandbox.DisplayPath(uid, absPath)
+		}
 		mediaURL = "/api/v1/studio/reviews/media/" + sessID
 		// Archive video into shared team review vault so other authorized collaborators can stream without 404!
-		if fi, statErr := os.Stat(absPath); statErr == nil && !fi.IsDir() {
-			vaultName := "revmedia_" + sessID + "_" + randHex(4) + ext
-			vaultDst := filepath.Clean(filepath.Join(s.reviewMediaDir, vaultName))
-			if isStrictPathWithinDir(s.reviewMediaDir, vaultDst) {
-				if copyErr := copyOrLinkReviewFile(absPath, vaultDst); copyErr != nil {
-					return nil, copyErr
+		if s.mode == "server" {
+			if fi, statErr := os.Stat(absPath); statErr == nil && !fi.IsDir() {
+				vaultName := "revmedia_" + sessID + "_" + randHex(4) + ext
+				vaultDst := filepath.Clean(filepath.Join(s.reviewMediaDir, vaultName))
+				if isStrictPathWithinDir(s.reviewMediaDir, vaultDst) {
+					if copyErr := copyOrLinkReviewFile(absPath, vaultDst); copyErr != nil {
+						return nil, copyErr
+					}
+					sharedFile = vaultName
 				}
-				sharedFile = vaultName
 			}
 		}
 	}
@@ -1345,6 +1506,12 @@ func (s *Service) load() error {
 	if loaded.DailyTasks != nil {
 		s.data.DailyTasks = loaded.DailyTasks
 	}
+	if loaded.DailyTemplates != nil {
+		s.data.DailyTemplates = loaded.DailyTemplates
+	}
+	if loaded.DailyReceipts != nil {
+		s.data.DailyReceipts = loaded.DailyReceipts
+	}
 	if loaded.RegistryItems != nil {
 		s.data.RegistryItems = loaded.RegistryItems
 	}
@@ -1371,6 +1538,12 @@ func (s *Service) load() error {
 	}
 	if loaded.NASConfig != nil {
 		s.data.NASConfig = loaded.NASConfig
+	}
+	if loaded.NASMounts != nil {
+		s.data.NASMounts = loaded.NASMounts
+	}
+	if loaded.LeaveReminderConfigs != nil {
+		s.data.LeaveReminderConfigs = loaded.LeaveReminderConfigs
 	}
 	return nil
 }

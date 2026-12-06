@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -34,14 +35,22 @@ type Actor struct {
 // ============================================================================
 
 type PetCharacter struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Source  string `json:"source"`
-	Author  string `json:"author"`
-	License string `json:"license"`
-	Frames  int    `json:"frames"`
-	Avatar  string `json:"avatar"` // Emoji / archetype badge for crisp rendering
-	Bundled bool   `json:"bundled"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Source      string `json:"source"`
+	Category    string `json:"category,omitempty"`
+	Author      string `json:"author"`
+	License     string `json:"license"`
+	Frames      int    `json:"frames"`
+	Columns     int    `json:"columns,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Avatar      string `json:"avatar"` // Emoji / archetype badge for crisp rendering
+	Bundled     bool   `json:"bundled"`
+	BundledFile string `json:"bundledFile,omitempty"`
+	RemoteURL   string `json:"remoteUrl,omitempty"`
+	LocalReady  bool   `json:"localReady"`
+	SpriteURL   string `json:"spriteUrl,omitempty"`
+	PreviewURL  string `json:"previewUrl,omitempty"`
 }
 
 type DesktopPetConfig struct {
@@ -145,16 +154,31 @@ type persistentEcoState struct {
 }
 
 type Service struct {
-	mu             sync.RWMutex
-	mode           string
-	stateDir       string
-	stateFile      string
-	petCatalogPath string
-	petOnce        sync.Once
-	allPets        []PetCharacter
-	piikMu         sync.Mutex
-	piikRooms      map[string]*piikRoomState
-	data           persistentEcoState
+	mu              sync.RWMutex
+	mode            string
+	stateDir        string
+	stateFile       string
+	petCatalogPath  string
+	petOnce         sync.Once
+	allPets         []PetCharacter
+	petLibDir       string
+	petCatalogCount int
+	petPreviewCache map[string][]byte
+	fcRomsDir       string
+	fcRomsCache     []FcRomEntry
+	overrides       ecoRuntimeOverrides
+	procMu          sync.Mutex
+	lxMusicPID      int
+	filmPID         int
+	filmLastRestore time.Time
+	piikCmd         *exec.Cmd
+	piikPID         int
+	piikLANIP       string
+	piikPort        int
+	piikStartedAt   time.Time
+	piikMu          sync.Mutex
+	piikRooms       map[string]*piikRoomState
+	data            persistentEcoState
 }
 
 func NewService(cfg Config) (*Service, error) {
@@ -240,64 +264,32 @@ func (s *Service) checkUserOwnership(actor Actor, targetUserID string) (string, 
 
 func (s *Service) ensurePetsLoaded() {
 	s.petOnce.Do(func() {
-		base := featuredPetCatalog()
-		seen := make(map[string]bool)
-		for _, p := range base {
-			seen[p.ID] = true
-		}
-		if s.petCatalogPath != "" {
-			if raw, err := os.ReadFile(s.petCatalogPath); err == nil {
-				var ext []struct {
-					ID      string `json:"id"`
-					Name    string `json:"name"`
-					Source  string `json:"source"`
-					Author  string `json:"author"`
-					License string `json:"license"`
-					Frames  int    `json:"frames"`
-					Bundled string `json:"bundled"`
-				}
-				if json.Unmarshal(raw, &ext) == nil {
-					for _, e := range ext {
-						if e.ID == "" || seen[e.ID] {
-							continue
-						}
-						seen[e.ID] = true
-						base = append(base, PetCharacter{
-							ID:      e.ID,
-							Name:    e.Name,
-							Source:  defaultStrE(e.Source, "DSH Pet"),
-							Author:  defaultStrE(e.Author, "Open Source Contributors"),
-							License: defaultStrE(e.License, "MIT"),
-							Frames:  maxIntE(12, e.Frames),
-							Avatar:  "🐾",
-							Bundled: e.Bundled != "",
-						})
-					}
-				}
-			}
-		}
-		s.allPets = base
+		s.mu.Lock()
+		s.reloadPetLibraryLocked()
+		s.mu.Unlock()
 	})
 }
 
 func (s *Service) SearchPets(query string, limit int) ([]PetCharacter, int) {
 	s.ensurePetsLoaded()
-	if limit <= 0 || limit > 200 {
+	if limit <= 0 || limit > 500 {
 		limit = 60
 	}
 	q := strings.ToLower(strings.TrimSpace(query))
+	s.mu.RLock()
+	pets := s.allPets
+	s.mu.RUnlock()
+
 	var out []PetCharacter
-	matchedTotal := 0
-	for _, p := range s.allPets {
+	for _, p := range pets {
 		if q != "" && !strings.Contains(strings.ToLower(p.Name+" "+p.Source+" "+p.Author+" "+p.ID), q) {
 			continue
 		}
-		matchedTotal++
 		if len(out) < limit {
 			out = append(out, p)
 		}
 	}
-	return out, len(s.allPets)
+	return out, len(pets)
 }
 
 func (s *Service) GetPetState(actor Actor, targetUserID string) (*DesktopPetConfig, error) {
@@ -361,7 +353,7 @@ func (s *Service) UpdatePetState(actor Actor, req UpdatePetRequest) (*DesktopPet
 	if strings.TrimSpace(req.Action) != "" {
 		act := strings.ToLower(strings.TrimSpace(req.Action))
 		switch act {
-		case "idle", "wave", "jump", "focus":
+		case "idle", "wave", "jump", "focus", "walk":
 			cfg.Action = act
 		default:
 			return nil, fmt.Errorf("%w: 不支持的桌宠动作 %s", ErrEcoBadInput, act)

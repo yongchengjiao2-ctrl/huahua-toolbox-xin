@@ -1,320 +1,231 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Clapperboard, Clock, Film, PictureInPicture2, Play, RefreshCw, Sparkles } from "lucide-react";
+import { useState } from "react";
+import { Clock, ExternalLink, Eye, Film, FolderOpen, Monitor, RefreshCw, ShieldCheck } from "lucide-react";
 import { api, errMsg } from "@/core/api";
-import { authMediaUrl } from "@/core/conn";
+import {
+  isInDesktopShell,
+  openHuahuaFilm,
+  openInExplorer,
+  pickRuntimeFolder,
+  postDesktopShellMessage,
+  type NativeCapabilities,
+} from "@/core/desktop";
 import { fmtDuration } from "@/core/format";
 import { useAsync } from "@/core/hooks";
-import {
-  Badge,
-  Button,
-  Divider,
-  EmptyState,
-  ErrorState,
-  Input,
-  ListItem,
-  LoadingBlock,
-  Panel,
-  Select,
-  toast,
-} from "@/ui";
-import type { FilmWatchProgress, SandboxFile } from "./types";
-import s from "../EntertainmentSuite.module.css";
+import { Alert, Badge, Button, Card, EmptyState, KeyValue, ListItem, Panel, toast } from "@/ui";
+import type { FilmWatchProgress, HuahuaFilmStatus } from "./types";
 
-const RATE_OPTIONS = [
-  { value: "0.75", label: "0.75x 慢速审看" },
-  { value: "1", label: "1.0x 原速" },
-  { value: "1.25", label: "1.25x 倍速" },
-  { value: "1.5", label: "1.5x 倍速" },
-  { value: "2", label: "2.0x 极速" },
-];
+interface Props {
+  nativeCaps?: NativeCapabilities | null;
+  onRefreshNative?: () => Promise<any>;
+}
 
-export function HuahuaFilmTab() {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const lastSavedRef = useRef<number>(0);
-  const pendingSeekRef = useRef<{ posSec: number; rate: number } | null>(null);
+/**
+ * 原生独立版「花花影视 (HuahuaFilm.exe)」启动与老板键恢复控制台。
+ * 已彻底清理与原生独立版冲突的假 Web 播放器壳子，全部观影均直连独立版 HuahuaFilm.exe。
+ */
+export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
+  const inShell = isInDesktopShell();
+  const [launching, setLaunching] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [pickingVlc, setPickingVlc] = useState(false);
 
-  const [activeKey, setActiveKey] = useState("");
-  const [activeTitle, setActiveTitle] = useState("");
-  const [activeUrl, setActiveUrl] = useState("");
-  const [playbackRate, setPlaybackRate] = useState("1");
-  const [customStream, setCustomStream] = useState("");
-  const [seeding, setSeeding] = useState(false);
-
-  const { data, error, loading, reload } = useAsync(async () => {
-    const [filmRes, sbRes] = await Promise.all([
-      api<{ history?: FilmWatchProgress[] }>("/api/v1/ecosystem/film/progress"),
-      api<{ files?: SandboxFile[] }>("/api/v1/sandbox/files").catch(() => ({ files: [] as SandboxFile[] })),
+  const { data, loading, reload } = useAsync(async () => {
+    const [statusRes, histRes] = await Promise.all([
+      api<{ status?: HuahuaFilmStatus }>("/api/v1/ecosystem/film/status").catch(() => ({
+        status: undefined,
+      })),
+      api<{ history?: FilmWatchProgress[] }>("/api/v1/ecosystem/film/progress").catch(() => ({
+        history: [] as FilmWatchProgress[],
+      })),
     ]);
     return {
-      history: filmRes.history || [],
-      videos: (sbRes.files || []).filter((f) => f.kind === "video"),
+      status: statusRes.status,
+      history: histRes.history || [],
     };
   }, []);
 
-  const videos = data?.videos || [];
+  const st = data?.status;
   const history = data?.history || [];
+  const exeDetected = Boolean(nativeCaps?.filmExeDetected || st?.exeDetected);
+  const toolsDetected = Boolean(st?.toolsDetected);
+  const libvlcDetected = Boolean(nativeCaps?.libvlcDetected);
+  const exePath = nativeCaps?.filmExePath || st?.exePath || "";
+  const toolsDir = st?.toolsDir || "";
 
-  // 首次自动载入第一条沙箱样片
-  useEffect(() => {
-    if (!activeUrl && videos.length > 0) {
-      setActiveUrl(authMediaUrl(videos[0].streamUrl));
-      setActiveKey(videos[0].displayPath);
-      setActiveTitle(videos[0].name);
-    }
-  }, [activeUrl, videos]);
-
-  // 离开时停止播放
-  useEffect(() => {
-    return () => {
-      const v = videoRef.current;
-      if (v) {
-        try {
-          v.pause();
-        } catch {
-          /* ignore */
+  const handleLaunch = async () => {
+    setLaunching(true);
+    try {
+      if (inShell) {
+        const sent = openHuahuaFilm();
+        if (sent) {
+          toast.success("已发送启动指令至原生独立版花花影视（如已运行将自动置顶）");
+          window.setTimeout(() => setLaunching(false), 1200);
+          return;
         }
       }
-    };
-  }, []);
-
-  const saveProgressNow = useCallback(
-    (force = false) => {
-      const v = videoRef.current;
-      if (!v || !activeKey) return;
-      const now = Date.now();
-      if (!force && now - lastSavedRef.current < 3500) return;
-      lastSavedRef.current = now;
-      api("/api/v1/ecosystem/film/progress", {
-        method: "POST",
-        body: {
-          videoKey: activeKey,
-          title: activeTitle || activeKey,
-          positionSec: v.currentTime || 0,
-          durationSec: Number.isFinite(v.duration) ? v.duration : 0,
-          playbackRate: v.playbackRate || 1,
-        },
-      })
-        .then(() => {
-          if (force) reload({ silent: true });
-        })
-        .catch(() => {
-          /* 静默保存 */
-        });
-    },
-    [activeKey, activeTitle, reload]
-  );
-
-  const handleRateChange = (val: string) => {
-    setPlaybackRate(val);
-    if (videoRef.current) {
-      videoRef.current.playbackRate = Number(val || 1);
-    }
-  };
-
-  const handlePiP = async () => {
-    const v = videoRef.current as (HTMLVideoElement & { requestPictureInPicture?: () => Promise<any> }) | null;
-    if (!v) return;
-    try {
-      if (document.pictureInPictureElement) {
-        await document.exitPictureInPicture();
-      } else if (v.requestPictureInPicture) {
-        await v.requestPictureInPicture();
-      } else {
-        toast.info("当前浏览器环境暂不支持画中画模式");
-      }
-    } catch (e) {
-      toast.warning("画中画提示：" + errMsg(e));
-    }
-  };
-
-  const handleSeedSandbox = async () => {
-    setSeeding(true);
-    try {
-      await api("/api/v1/editing/sandbox/seed", { method: "POST", body: {} });
-      toast.success("已在专属沙箱生成标准演示样片");
-      const fresh = await reload();
-      const firstVid = fresh?.videos?.[0];
-      if (firstVid) {
-        setActiveKey(firstVid.displayPath);
-        setActiveTitle(firstVid.name);
-        setActiveUrl(authMediaUrl(firstVid.streamUrl));
-      }
+      await api("/api/v1/ecosystem/film/launch", { method: "POST", body: {} });
+      toast.success("已拉起独立版花花影视窗口 (HuahuaFilm.exe)");
+      reload({ silent: true });
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
-      setSeeding(false);
+      setLaunching(false);
     }
   };
 
-  const playSandbox = (v: SandboxFile) => {
-    pendingSeekRef.current = null;
-    setActiveKey(v.displayPath);
-    setActiveTitle(v.name);
-    setActiveUrl(authMediaUrl(v.streamUrl));
+  const handleBossKeyRestore = async () => {
+    setRestoring(true);
+    try {
+      if (inShell) {
+        postDesktopShellMessage({
+          type: "restore_huahua_film",
+          action: "restore_huahua_film",
+        });
+        openHuahuaFilm();
+      }
+      await api("/api/v1/ecosystem/film/restore", { method: "POST", body: {} }).catch(() => null);
+      toast.success("已触发「一键恢复花花影视窗口」（老板键隐藏的独立观影窗口已唤回）");
+      reload({ silent: true });
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setRestoring(false);
+    }
   };
 
-  const loadCustomStream = () => {
-    const url = customStream.trim();
-    if (!url) {
-      toast.warning("请输入 MP4 / WebM 视频地址");
+  const handlePickLibVlc = async () => {
+    if (!inShell) {
+      toast.info("请在花花桌面端选择本地 LibVLC / VLC 目录。");
       return;
     }
-    pendingSeekRef.current = null;
-    setActiveKey(url);
-    setActiveTitle("外部流媒体片源");
-    setActiveUrl(url);
-  };
-
-  const resumeFromHistory = (h: FilmWatchProgress) => {
-    const url = /^https?:\/\//i.test(h.videoKey)
-      ? h.videoKey
-      : authMediaUrl(`/api/v1/sandbox/media?path=${encodeURIComponent(h.videoKey)}`);
-    const targetPos = Number(h.positionSec || 0);
-    const targetRate = Number(h.playbackRate || 1);
-    setPlaybackRate(String(targetRate));
-    if (url === activeUrl && videoRef.current) {
-      videoRef.current.currentTime = targetPos;
-      videoRef.current.playbackRate = targetRate;
-      videoRef.current.play().catch(() => {});
-      return;
-    }
-    pendingSeekRef.current = { posSec: targetPos, rate: targetRate };
-    setActiveKey(h.videoKey);
-    setActiveTitle(h.title || h.videoKey);
-    setActiveUrl(url);
-  };
-
-  const handleLoadedMetadata = () => {
-    const v = videoRef.current;
-    if (!v) return;
-    if (pendingSeekRef.current) {
-      const { posSec, rate } = pendingSeekRef.current;
-      pendingSeekRef.current = null;
-      v.currentTime = posSec;
-      v.playbackRate = rate;
-      v.play().catch(() => {});
-    } else {
-      v.playbackRate = Number(playbackRate || 1);
+    setPickingVlc(true);
+    try {
+      const res = await pickRuntimeFolder("libvlc");
+      if (res.cancelled) return;
+      if (!res.ok) {
+        toast.error(res.error || "目录中未找到 libvlc.dll");
+        return;
+      }
+      if (res.path) {
+        api
+          .post(
+            "/api/v1/runtimes/link",
+            { component: "libvlc", path: res.path },
+            { skipAuthPrompt: true, skipLicensePrompt: true }
+          )
+          .catch(() => null);
+      }
+      toast.success(`已挂载 LibVLC 运行库：${res.path || ""}`);
+      if (onRefreshNative) await onRefreshNative();
+    } finally {
+      setPickingVlc(false);
     }
   };
 
   return (
-    <div className={s.splitTwo}>
-      <Panel
-        title={activeTitle || "成片样片放映室"}
-        subtitle="支持倍速审看、画中画（PiP）与服务端自动断点续播记忆"
-        icon={<Film size={15} />}
-        actions={
-          <div className="hh-row-wrap hh-gap-2">
-            <Select
-              size="sm"
-              value={playbackRate}
-              options={RATE_OPTIONS}
-              onChange={(e) => handleRateChange(e.target.value)}
-              aria-label="播放倍速"
-            />
-            <Button size="sm" icon={<PictureInPicture2 />} onClick={handlePiP} disabled={!activeUrl}>
-              画中画
-            </Button>
-            <Button size="sm" icon={<Sparkles />} loading={seeding} onClick={handleSeedSandbox}>
-              载入沙箱样片
-            </Button>
-          </div>
-        }
-      >
+    <div className="hh-col hh-gap-4">
+      <Card variant="accent" padding="default">
         <div className="hh-col hh-gap-3">
-          {activeUrl ? (
-            <video
-              ref={videoRef}
-              src={activeUrl}
-              controls
-              className={s.videoPlayer}
-              onLoadedMetadata={handleLoadedMetadata}
-              onTimeUpdate={() => saveProgressNow(false)}
-              onPause={() => saveProgressNow(true)}
-              onEnded={() => saveProgressNow(true)}
-            />
-          ) : (
-            <div className={s.videoEmpty}>
-              <Clapperboard size={28} />
-              <div className="hh-strong">尚未加载视频片源</div>
-              <div className="hh-small hh-subtle">点击右上角「载入沙箱样片」，或在下方输入 MP4 / WebM 流媒体地址</div>
+          <div className="hh-between hh-row-wrap hh-gap-3">
+            <div className="hh-col hh-gap-1" style={{ minWidth: 0, flex: "1 1 340px" }}>
+              <div className="hh-row-wrap hh-gap-2">
+                <strong style={{ fontSize: "var(--fs-15)", display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <Film size={17} style={{ color: "var(--accent-text)" }} />
+                  原生独立版花花影视（HuahuaFilm.exe）控制台
+                </strong>
+                <Badge tone={exeDetected ? "success" : toolsDetected ? "info" : "warning"} dot>
+                  {exeDetected
+                    ? "已检测到 HuahuaFilm.exe"
+                    : toolsDetected
+                      ? "已检测到 tools\\huahua-film 片源资产"
+                      : "未检测到 HuahuaFilm.exe"}
+                </Badge>
+                <Badge tone={libvlcDetected ? "success" : "neutral"} dot>
+                  {libvlcDetected ? "LibVLC 硬解已就绪" : "LibVLC 未挂载"}
+                </Badge>
+                {!inShell && (
+                  <Badge tone="info" icon={<Monitor size={12} />}>
+                    浏览器预览模式
+                  </Badge>
+                )}
+              </div>
+              <div className="hh-small hh-muted">
+                直连原生独立进程 <code>HuahuaFilm.exe</code>（已彻底移除冲突的网页假影视壳）。支持团队片源库、LibVLC 全格式硬解、独立任务栏窗口与老板键瞬隐后一键唤回。
+              </div>
             </div>
-          )}
 
-          <div className="hh-row hh-gap-2">
-            <Input
-              className="hh-grow"
-              value={customStream}
-              placeholder="输入 MP4 / WebM 流媒体地址或从右侧选择沙箱视频…"
-              onChange={(e) => setCustomStream(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") loadCustomStream();
-              }}
-            />
-            <Button variant="primary" size="sm" icon={<Play />} onClick={loadCustomStream}>
-              加载播放
-            </Button>
+            <div className="hh-row-wrap hh-gap-2">
+              <Button variant="primary" icon={<ExternalLink size={14} />} loading={launching} onClick={handleLaunch}>
+                启动独立版花花影视
+              </Button>
+              <Button variant="soft" icon={<Eye size={14} />} loading={restoring} onClick={handleBossKeyRestore}>
+                一键恢复花花影视窗口
+              </Button>
+              {inShell && (
+                <Button size="sm" icon={<FolderOpen size={14} />} loading={pickingVlc} onClick={handlePickLibVlc}>
+                  挂载 LibVLC 目录
+                </Button>
+              )}
+              {(exePath || toolsDir) && inShell && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<FolderOpen size={14} />}
+                  onClick={() => openInExplorer(exePath || toolsDir, Boolean(exePath))}
+                >
+                  定位目录
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<RefreshCw size={14} />}
+                loading={loading}
+                onClick={() => {
+                  reload();
+                  if (onRefreshNative) void onRefreshNative();
+                }}
+              >
+                重新检测
+              </Button>
+            </div>
           </div>
+
+          <Alert tone="info" icon={<ShieldCheck size={15} />} title="老板键瞬隐与窗口恢复说明">
+            当您在独立版花花影视中使用老板键瞬间隐藏窗口后，可随时回到此处点击「一键恢复花花影视窗口」，桌面宿主将立即唤回先前隐藏的观影进程与画面进度。
+          </Alert>
         </div>
+      </Card>
+
+      <Panel title="独立版花花影视路径与片源状态" icon={<Film size={15} />}>
+        <KeyValue
+          items={[
+            ["独立程序 (HuahuaFilm.exe)", exePath || "未检测到（请确认完整安装桌面端套件）"],
+            ["片源目录 (tools\\huahua-film)", toolsDir || "未检测到"],
+            ["已内置片源配置 (sources.json)", st?.sourceCount ? `${st.sourceCount} 个站点接口` : "随独立程序自动同步"],
+            ["LibVLC 硬解库", nativeCaps?.libvlcPath || (libvlcDetected ? "已就绪" : "未挂载")],
+            ["最近窗口恢复", st?.lastRestoreAt || "—"],
+          ]}
+        />
       </Panel>
 
-      <Panel
-        title="片源与断点续播"
-        icon={<Clock size={15} />}
-        actions={
-          <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={() => reload()} disabled={loading}>
-            刷新
-          </Button>
-        }
-      >
-        {loading && !data ? (
-          <LoadingBlock rows={4} label="加载片源与观影记录" />
-        ) : error ? (
-          <ErrorState error={error} onRetry={() => reload()} />
+      <Panel title="观影进度同步记录" subtitle="独立版与账号云端同步的最近观看记忆（只读概览）" icon={<Clock size={15} />}>
+        {history.length === 0 ? (
+          <EmptyState compact icon={<Clock />} title="暂无云端观影记录" description="在独立版花花影视观看后将自动同步进度记录" />
         ) : (
-          <div className="hh-col hh-gap-3">
-            <div>
-              <div className="hh-small hh-muted" style={{ marginBottom: 8 }}>
-                沙箱片源（{videos.length}）
-              </div>
-              {videos.length > 0 ? (
-                <div className={s.chipList}>
-                  {videos.map((v) => (
-                    <Button
-                      key={v.displayPath}
-                      size="sm"
-                      variant={activeKey === v.displayPath ? "soft" : "secondary"}
-                      icon={<Film />}
-                      onClick={() => playSandbox(v)}
-                    >
-                      {v.name}
-                    </Button>
-                  ))}
-                </div>
-              ) : (
-                <div className="hh-small hh-subtle">暂无沙箱视频，可点击左侧「载入沙箱样片」生成演示视频</div>
-              )}
-            </div>
-
-            <Divider label="上次观看进度（点击断点续播）" />
-
-            {history.length === 0 ? (
-              <EmptyState compact icon={<Clock />} title="暂无观影记忆" description="播放视频时会自动保存进度与倍速" />
-            ) : (
-              <div className="hh-col hh-gap-1">
-                {history.map((h) => (
-                  <ListItem
-                    key={h.videoKey}
-                    active={activeKey === h.videoKey}
-                    title={h.title || h.videoKey}
-                    subtitle={`记忆位置 ${fmtDuration(h.positionSec)} / ${fmtDuration(h.durationSec || 0)} · 倍速 ${h.playbackRate || 1}x`}
-                    trailing={<Badge tone="accent">续播</Badge>}
-                    onClick={() => resumeFromHistory(h)}
-                  />
-                ))}
-              </div>
-            )}
+          <div className="hh-col hh-gap-1">
+            {history.map((h) => (
+              <ListItem
+                key={h.videoKey}
+                title={h.title || h.videoKey}
+                subtitle={`上次观看 ${fmtDuration(h.positionSec)} / ${fmtDuration(h.durationSec || 0)} · 倍速 ${h.playbackRate || 1}x`}
+                trailing={
+                  <Button size="sm" variant="ghost" onClick={handleLaunch}>
+                    独立版续播
+                  </Button>
+                }
+              />
+            ))}
           </div>
         )}
       </Panel>

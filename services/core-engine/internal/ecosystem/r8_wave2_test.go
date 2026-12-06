@@ -1,0 +1,303 @@
+package ecosystem
+
+import (
+	"bytes"
+	"encoding/json"
+	"image/png"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestR8PetLibrary469ScanAndRealPNGPreview(t *testing.T) {
+	svc, err := NewService(Config{DataDir: t.TempDir(), Mode: "local"})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	lib := svc.ListPetLibrary("", "", false, 0, 500)
+	if !lib.Detected {
+		t.Fatalf("expected local tools\\pet-library to be auto-discovered, got detected=false")
+	}
+	if lib.CatalogCount != 469 {
+		t.Fatalf("expected 469 real pet-library catalog entries, got %d (dir=%s)", lib.CatalogCount, lib.PetLibraryDir)
+	}
+	if lib.LocalReadyCount < 3 {
+		t.Fatalf("expected at least 3 bundled local RGBA sprite sheets ready, got %d", lib.LocalReadyCount)
+	}
+
+	// Verify real cropped frame-0 PNG and full RGBA sheet PNG for bundled pet
+	frameBytes, ct, err := svc.RenderPetPreviewPNG("corgi-companion--cxian0928-afk", "frame")
+	if err != nil || ct != "image/png" {
+		t.Fatalf("RenderPetPreviewPNG(frame) failed: ct=%s err=%v", ct, err)
+	}
+	frameImg, err := png.Decode(bytes.NewReader(frameBytes))
+	if err != nil {
+		t.Fatalf("cropped frame-0 is not a valid PNG: %v", err)
+	}
+	if frameImg.Bounds().Dx() > 256 || frameImg.Bounds().Dy() > 256 {
+		t.Fatalf("expected cropped single frame <= 256x256, got %dx%d", frameImg.Bounds().Dx(), frameImg.Bounds().Dy())
+	}
+
+	sheetBytes, _, err := svc.RenderPetPreviewPNG("dsh-default", "sheet")
+	if err != nil {
+		t.Fatalf("RenderPetPreviewPNG(sheet) failed: %v", err)
+	}
+	sheetImg, err := png.Decode(bytes.NewReader(sheetBytes))
+	if err != nil {
+		t.Fatalf("full spritesheet is not valid PNG: %v", err)
+	}
+	if sheetImg.Bounds().Dx() < 1000 {
+		t.Fatalf("expected full RGBA spritesheet width >= 1000px, got %dx%d", sheetImg.Bounds().Dx(), sheetImg.Bounds().Dy())
+	}
+
+	// Verify HTTP route /api/v1/ecosystem/pets/library & /preview
+	mux := http.NewServeMux()
+	svc.RegisterWave2EcosystemRoutes(mux, nil)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/ecosystem/pets/library?q=Corgi&limit=10", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /pets/library status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp PetLibraryResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode /pets/library: %v", err)
+	}
+	if resp.CatalogCount != 469 || len(resp.Characters) == 0 {
+		t.Fatalf("unexpected /pets/library response: catalogCount=%d chars=%d", resp.CatalogCount, len(resp.Characters))
+	}
+
+	recImg := httptest.NewRecorder()
+	mux.ServeHTTP(recImg, httptest.NewRequest(http.MethodGet, "/api/v1/ecosystem/pets/preview?id=desk-otter--zihualiu1997&mode=frame", nil))
+	if recImg.Code != http.StatusOK || recImg.Header().Get("Content-Type") != "image/png" || recImg.Body.Len() < 1000 {
+		t.Fatalf("GET /pets/preview unexpected: code=%d ct=%s len=%d", recImg.Code, recImg.Header().Get("Content-Type"), recImg.Body.Len())
+	}
+}
+
+func TestR8LxMusicHuahuaMusicDataInjectionFixesExitCode2(t *testing.T) {
+	svc, err := NewService(Config{DataDir: t.TempDir(), Mode: "local"})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	isolatedData := filepath.Join(t.TempDir(), "lx-music-data")
+	svc.SetLxMusicOverrides("", isolatedData)
+
+	st := svc.GetLxMusicStatus()
+	if !st.Detected || !strings.HasSuffix(strings.ToLower(st.ExePath), "lx-music-desktop.exe") {
+		t.Fatalf("expected local tools\\lx-music\\lx-music-desktop.exe to be detected, got %+v", st)
+	}
+	if !st.BootstrapDetected {
+		t.Fatalf("expected huahua-bootstrap.cjs to be detected alongside lx-music-desktop.exe")
+	}
+
+	spec, err := svc.BuildLxMusicLaunchSpec()
+	if err != nil {
+		t.Fatalf("BuildLxMusicLaunchSpec failed: %v", err)
+	}
+	if spec.Env["HUAHUA_MUSIC_DATA"] != isolatedData {
+		t.Fatalf("expected HUAHUA_MUSIC_DATA=%q, got %q", isolatedData, spec.Env["HUAHUA_MUSIC_DATA"])
+	}
+	if fi, statErr := os.Stat(filepath.Join(isolatedData, "LxDatas")); statErr != nil || !fi.IsDir() {
+		t.Fatalf("expected writable LxDatas dir created inside HUAHUA_MUSIC_DATA, err=%v", statErr)
+	}
+
+	// Verify merged process env always overrides any empty/stale HUAHUA_MUSIC_DATA
+	merged := mergeProcessEnv([]string{"PATH=C:\\Windows", "HUAHUA_MUSIC_DATA="}, spec.Env)
+	foundData := false
+	for _, kv := range merged {
+		if kv == "HUAHUA_MUSIC_DATA="+isolatedData {
+			foundData = true
+		}
+	}
+	if !foundData {
+		t.Fatalf("merged env did not contain injected HUAHUA_MUSIC_DATA=%s", isolatedData)
+	}
+}
+
+func TestR8Arcade517RealFcRomsRealStreamAndNoFakeTankScore(t *testing.T) {
+	svc, err := NewService(Config{DataDir: t.TempDir(), Mode: "local"})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	fc := svc.ListFcRoms("", false, 0, 600)
+	if !fc.Detected {
+		t.Fatalf("expected real tools\\arcade directory to be detected")
+	}
+	if fc.TotalCount != 517 {
+		t.Fatalf("expected 517 real FC .nes ROMs, got %d (dir=%s)", fc.TotalCount, fc.ArcadeDir)
+	}
+	if !fc.JsnesReady {
+		t.Fatalf("expected real JSNES emulator assets to be ready")
+	}
+	if fc.CompatibleCount < 300 {
+		t.Fatalf("expected >= 300 compatible FC ROMs, got %d", fc.CompatibleCount)
+	}
+
+	// Verify real multi-KB .nes ROM byte stream (NOT a 16-byte fake header!)
+	sampleRom := fc.Roms[0]
+	raw, name, err := svc.ReadFcRomBytes(sampleRom.File)
+	if err != nil {
+		t.Fatalf("ReadFcRomBytes(%s) failed: %v", sampleRom.File, err)
+	}
+	if len(raw) <= 16 || len(raw) < 16384 {
+		t.Fatalf("expected real .nes ROM binary (>= 16KB), got only %d bytes for %s", len(raw), name)
+	}
+	if !(raw[0] == 0x4E && raw[1] == 0x45 && raw[2] == 0x53 && raw[3] == 0x1A) {
+		t.Fatalf("ROM %s missing valid iNES magic header (NES\\x1a)", name)
+	}
+
+	// Traversal must be rejected
+	if _, _, err := svc.ReadFcRomBytes("../catalog.json"); err == nil {
+		t.Fatalf("expected directory traversal in ReadFcRomBytes to fail")
+	}
+
+	// Verify real Cocos / Happy / Moyu / Tank / Republic catalog
+	cat := svc.GetArcadeCatalog()
+	if !cat.TankReady || !cat.BridgeReady || !cat.FcEmulatorReady || !cat.RepublicReady {
+		t.Fatalf("expected tank/bridge/fc/republic ready in real tools\\arcade, got %+v", cat)
+	}
+	availCocos, availMoyu := 0, 0
+	for _, g := range cat.Games {
+		if g.Category == "cocos" && g.Available {
+			availCocos++
+		}
+		if g.Category == "moyu" && g.Available {
+			availMoyu++
+		}
+	}
+	if availCocos < 4 || availMoyu < 10 {
+		t.Fatalf("expected real cocos (>=4) and moyu (>=10) games available, got cocos=%d moyu=%d", availCocos, availMoyu)
+	}
+
+	// Verify Tank verified score rejects fake/random/zero scores and records genuine scores
+	actor := Actor{UserID: "u_tank", DisplayName: "坦克手"}
+	if _, _, err := svc.SubmitVerifiedArcadeScore(actor, VerifiedArcadeScoreReq{GameID: "tank_battle", Score: 0, Source: "bridge"}); err == nil {
+		t.Fatalf("expected zero score to be rejected")
+	}
+	if _, _, err := svc.SubmitVerifiedArcadeScore(actor, VerifiedArcadeScoreReq{GameID: "tank_battle", Score: 950, Source: "random"}); err == nil {
+		t.Fatalf("expected synthetic random score source to be rejected")
+	}
+	entry, boards, err := svc.SubmitVerifiedArcadeScore(actor, VerifiedArcadeScoreReq{GameID: "tank_battle", Score: 1400, Level: 2, Done: true, Source: "bridge"})
+	if err != nil || entry.Score != 1400 || len(boards["tank_battle"]) == 0 {
+		t.Fatalf("expected verified real tank score 1400 to succeed, got entry=%+v err=%v", entry, err)
+	}
+
+	// Verify HTTP routes stream real ROM & bridge.js
+	mux := http.NewServeMux()
+	svc.RegisterWave2EcosystemRoutes(mux, nil)
+
+	recRom := httptest.NewRecorder()
+	mux.ServeHTTP(recRom, httptest.NewRequest(http.MethodGet, sampleRom.RomURL, nil))
+	if recRom.Code != http.StatusOK || recRom.Body.Len() != len(raw) {
+		t.Fatalf("GET %s failed: code=%d gotLen=%d wantLen=%d", sampleRom.RomURL, recRom.Code, recRom.Body.Len(), len(raw))
+	}
+
+	recBridge := httptest.NewRecorder()
+	mux.ServeHTTP(recBridge, httptest.NewRequest(http.MethodGet, "/api/v1/ecosystem/arcade/static/bridge.js", nil))
+	if recBridge.Code != http.StatusOK || !strings.Contains(recBridge.Body.String(), "arcadeState") {
+		t.Fatalf("GET bridge.js failed: code=%d body=%s", recBridge.Code, recBridge.Body.String())
+	}
+}
+
+func TestR8PiikPrivateIPv4EnumerationRejectsLoopbackAndBuildsRealLANSpec(t *testing.T) {
+	// 1. Unit-check RFC1918 classifier strictly rejects 127.0.0.1 / link-local / public IPs
+	validCases := []string{"192.168.110.25", "192.168.1.88", "10.0.5.12", "172.16.0.9", "172.31.254.1"}
+	for _, s := range validCases {
+		if !IsPrivateRFC1918IPv4(net.ParseIP(s)) {
+			t.Fatalf("expected %s to be accepted as private RFC1918 IPv4", s)
+		}
+	}
+	invalidCases := []string{"127.0.0.1", "127.0.1.1", "0.0.0.0", "169.254.12.34", "8.8.8.8", "172.15.0.1", "172.32.0.1", "192.168.1.0", "192.168.1.255", "::1"}
+	for _, s := range invalidCases {
+		if IsPrivateRFC1918IPv4(net.ParseIP(s)) {
+			t.Fatalf("expected %s to be REJECTED as non-LAN IPv4", s)
+		}
+	}
+
+	// 2. Verify synthetic filter prefers physical LAN NIC over Hyper-V/WSL/Loopback
+	filtered := filterPrivateLANInterfaces([]rawNICCandidate{
+		{Name: "Loopback Pseudo-Interface 1", Flags: net.FlagUp | net.FlagLoopback, IP: net.ParseIP("127.0.0.1")},
+		{Name: "vEthernet (WSL)", Flags: net.FlagUp, IP: net.ParseIP("172.24.16.1")},
+		{Name: "以太网", Flags: net.FlagUp, IP: net.ParseIP("192.168.110.42")},
+		{Name: "WLAN", Flags: net.FlagUp, IP: net.ParseIP("10.20.30.40")},
+		{Name: "断开网卡", Flags: 0, IP: net.ParseIP("192.168.50.5")},
+	})
+	if len(filtered) != 2 || filtered[0].IP != "192.168.110.42" || !filtered[0].Preferred || filtered[1].IP != "10.20.30.40" {
+		t.Fatalf("unexpected filtered LAN interfaces: %+v", filtered)
+	}
+
+	// 3. Verify REAL host private IPv4 enumeration (never 127.0.0.1!)
+	hostIfaces := ListPrivateLANInterfaces()
+	if len(hostIfaces) == 0 {
+		t.Fatalf("expected at least 1 real private IPv4 LAN interface on this machine")
+	}
+	for _, nic := range hostIfaces {
+		if nic.IP == "127.0.0.1" || strings.HasPrefix(nic.IP, "127.") {
+			t.Fatalf("ListPrivateLANInterfaces MUST NOT return loopback address: %+v", nic)
+		}
+		if !IsPrivateRFC1918IPv4(net.ParseIP(nic.IP)) {
+			t.Fatalf("ListPrivateLANInterfaces returned non-RFC1918 IP: %+v", nic)
+		}
+	}
+
+	// 4. Verify real piik-app.exe discovery & launch spec rejects 127.0.0.1 and accepts real LAN IP
+	svc, err := NewService(Config{DataDir: t.TempDir(), Mode: "local"})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	st := svc.GetPiikLANStatus()
+	if !st.Detected || !strings.HasSuffix(strings.ToLower(st.ExePath), "piik-app.exe") {
+		t.Fatalf("expected local 105MB tools\\piik\\piik-app.exe to be detected, got %+v", st)
+	}
+	if _, err := svc.BuildPiikLANLaunchSpec("127.0.0.1", 18787); err == nil {
+		t.Fatalf("expected BuildPiikLANLaunchSpec('127.0.0.1') to be REJECTED")
+	}
+	spec, err := svc.BuildPiikLANLaunchSpec("", 18787)
+	if err != nil {
+		t.Fatalf("BuildPiikLANLaunchSpec auto-pick failed: %v", err)
+	}
+	if spec.LANAddress == "127.0.0.1" || !IsPrivateRFC1918IPv4(net.ParseIP(spec.LANAddress)) {
+		t.Fatalf("expected real RFC1918 LANAddress, got %+v", spec)
+	}
+	wantArgs := "--local --lan-address " + spec.LANAddress + " --port 18787"
+	if strings.Join(spec.Args, " ") != wantArgs {
+		t.Fatalf("unexpected piik args: got %q want %q", strings.Join(spec.Args, " "), wantArgs)
+	}
+
+	// 5. Verify scannable pure-Go QR code SVG generation
+	svg, err := RenderQRCodeSVG(spec.LANURL)
+	if err != nil || !strings.HasPrefix(svg, "<svg ") || !strings.Contains(svg, "<path ") {
+		t.Fatalf("RenderQRCodeSVG(%s) failed: err=%v len=%d", spec.LANURL, err, len(svg))
+	}
+}
+
+func TestWave2LxMusicStatusAliasRoute(t *testing.T) {
+	svc, err := NewService(Config{DataDir: t.TempDir(), Mode: "local"})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	mux := http.NewServeMux()
+	svc.RegisterWave2EcosystemRoutes(mux, nil)
+
+	recCanonical := httptest.NewRecorder()
+	mux.ServeHTTP(recCanonical, httptest.NewRequest(http.MethodGet, "/api/v1/ecosystem/lx-music/status", nil))
+	if recCanonical.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/ecosystem/lx-music/status status=%d body=%s", recCanonical.Code, recCanonical.Body.String())
+	}
+
+	recAlias := httptest.NewRecorder()
+	mux.ServeHTTP(recAlias, httptest.NewRequest(http.MethodGet, "/api/v1/ecosystem/lxmusic/status", nil))
+	if recAlias.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/ecosystem/lxmusic/status status=%d body=%s", recAlias.Code, recAlias.Body.String())
+	}
+
+	if strings.TrimSpace(recAlias.Body.String()) != strings.TrimSpace(recCanonical.Body.String()) {
+		t.Fatalf("alias response mismatch:\nwant=%s\ngot=%s", recCanonical.Body.String(), recAlias.Body.String())
+	}
+}

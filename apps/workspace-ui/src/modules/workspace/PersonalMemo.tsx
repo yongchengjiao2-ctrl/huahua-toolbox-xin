@@ -5,6 +5,7 @@ import {
   CheckSquare,
   Clock,
   Code,
+  Download,
   ExternalLink,
   Eye,
   FileText,
@@ -20,10 +21,12 @@ import {
   Plus,
   Quote,
   RefreshCw,
+  RotateCcw,
   Trash2,
+  Type,
   Undo2,
 } from "lucide-react";
-import { api, errMsg, qs } from "@/core/api";
+import { api, downloadFile, errMsg, qs } from "@/core/api";
 import { authMediaUrl, effectiveUserId } from "@/core/conn";
 import { clsx, fmtBytes } from "@/core/format";
 import { useAsync, useDebounced } from "@/core/hooks";
@@ -60,7 +63,7 @@ interface MemoAttachment {
   memoId: string;
   originalName: string;
   contentType: string;
-  kind: "image" | "pdf" | string;
+  kind: "image" | "pdf" | "file" | "audio" | "video" | string;
   sizeBytes: number;
   url: string;
   createdAt: string;
@@ -72,19 +75,27 @@ interface MemoItem {
   ownerName: string;
   title: string;
   content: string;
+  contentHtml?: string;
+  format?: "markdown" | "richtext" | string;
   tags?: string[];
   pinned: boolean;
   shared: boolean;
   shareNote?: string;
+  rev?: number;
+  deletedAt?: string | null;
   attachments?: MemoAttachment[];
   createdAt: string;
   updatedAt: string;
 }
 
-type MemoScope = "all" | "mine" | "team";
+type MemoScope = "all" | "mine" | "team" | "trash";
+type EditorMode = "edit" | "richtext" | "preview";
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
-/** 安全渲染轻量 Markdown 行内样式（无 innerHTML） */
+const IMAGE_LINE_RE = /^!\[([^\]]*)\]\(([^)]+)\)$/;
+const LINK_LINE_RE = /^\[([^\]]+)\]\(([^)]+)\)$/;
+
+/** 安全渲染轻量 Markdown 行内样式（无 innerHTML XSS 风险） */
 function renderInline(line: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   const regex = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g;
@@ -103,7 +114,15 @@ function renderInline(line: string): ReactNode[] {
   return nodes;
 }
 
-function MemoMarkdownPreview({ content }: { content: string }) {
+function MemoMarkdownPreview({
+  content,
+  attachments,
+  onOpenAttachment,
+}: {
+  content: string;
+  attachments?: MemoAttachment[];
+  onOpenAttachment?: (att: MemoAttachment) => void;
+}) {
   const lines = content.split("\n");
   if (!content.trim()) {
     return (
@@ -116,8 +135,44 @@ function MemoMarkdownPreview({ content }: { content: string }) {
     <div className={s.preview}>
       {lines.map((raw, idx) => {
         const line = raw.trimEnd();
-        if (!line.trim()) return <div key={idx} style={{ height: 4 }} />;
-        if (/^---+$/.test(line.trim())) return <hr key={idx} />;
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={idx} style={{ height: 4 }} />;
+        const imgM = IMAGE_LINE_RE.exec(trimmed);
+        if (imgM) {
+          const alt = imgM[1] || "图片附件";
+          const url = imgM[2];
+          const matchedAtt = (attachments || []).find((a) => a.url === url);
+          return (
+            <div key={idx} style={{ margin: "8px 0" }}>
+              <img
+                src={authMediaUrl(url)}
+                alt={alt}
+                style={{ maxWidth: "100%", maxHeight: 360, borderRadius: 8, cursor: matchedAtt ? "pointer" : "default", border: "1px solid var(--border)" }}
+                onClick={() => matchedAtt && onOpenAttachment?.(matchedAtt)}
+              />
+            </div>
+          );
+        }
+        const linkM = LINK_LINE_RE.exec(trimmed);
+        if (linkM && linkM[2].startsWith("/api/v1/studio/memos/media/")) {
+          const matchedAtt = (attachments || []).find((a) => a.url === linkM[2]);
+          return (
+            <div key={idx} style={{ margin: "6px 0" }}>
+              <Button
+                size="sm"
+                variant="soft"
+                icon={<FileText size={13} />}
+                onClick={() => {
+                  if (matchedAtt) onOpenAttachment?.(matchedAtt);
+                  else window.open(authMediaUrl(linkM[2]), "_blank", "noopener");
+                }}
+              >
+                {linkM[1]}
+              </Button>
+            </div>
+          );
+        }
+        if (/^---+$/.test(trimmed)) return <hr key={idx} />;
         if (line.startsWith("### ")) return <h3 key={idx}>{renderInline(line.slice(4))}</h3>;
         if (line.startsWith("## ")) return <h2 key={idx}>{renderInline(line.slice(3))}</h2>;
         if (line.startsWith("# ")) return <h1 key={idx}>{renderInline(line.slice(2))}</h1>;
@@ -162,13 +217,14 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
   const debouncedQuery = useDebounced(query, 280);
 
   const [activeId, setActiveId] = useState("");
-  const [mode, setMode] = useState<"edit" | "preview">("edit");
+  const [mode, setMode] = useState<EditorMode>("edit");
   const [creating, setCreating] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [exportingFmt, setExportingFmt] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [previewAtt, setPreviewAtt] = useState<MemoAttachment | null>(null);
 
-  // 编辑草稿状态
+  // 编辑草稿状态（带原子修订号 rev，彻底根治 650ms 防抖抹图 Bug！）
   const [draftTitle, setDraftTitle] = useState("");
   const [draftTags, setDraftTags] = useState("");
   const [draftContent, setDraftContent] = useState("");
@@ -176,9 +232,24 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
 
   const saveTimerRef = useRef<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const draftRef = useRef({ id: "", title: "", tags: "", content: "", dirty: false });
+  const richDivRef = useRef<HTMLDivElement | null>(null);
+  const uploadingRef = useRef(false);
+  const draftRef = useRef({
+    id: "",
+    title: "",
+    tags: "",
+    content: "",
+    rev: 0,
+    dirty: false,
+  });
+
+  const isTrashView = scope === "trash";
 
   const memosReq = useAsync(async () => {
+    if (scope === "trash") {
+      const res = await api<{ memos: MemoItem[] }>("/api/v1/studio/memos/v2/trash");
+      return res.memos || [];
+    }
     const res = await api<{ memos: MemoItem[] }>(
       `/api/v1/studio/memos${qs({ scope, tag: tagFilter, q: debouncedQuery })}`
     );
@@ -187,7 +258,6 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
 
   const memos = memosReq.data || [];
 
-  // 选中第一条或维持当前选中
   useEffect(() => {
     if (!memos.length) {
       setActiveId("");
@@ -199,7 +269,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
   }, [memos, activeId]);
 
   const activeMemo = useMemo(() => memos.find((m) => m.id === activeId) || null, [memos, activeId]);
-  const isOwner = Boolean(activeMemo && (!isServer || activeMemo.ownerUserId === myUid));
+  const isOwner = Boolean(activeMemo && !isTrashView && (!isServer || activeMemo.ownerUserId === myUid));
 
   const allTags = useMemo(() => {
     const set = new Set<string>();
@@ -214,42 +284,87 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
       .map((x) => x.trim())
       .filter(Boolean);
 
+  const cancelPendingSave = useCallback(() => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+  }, []);
+
+  const syncDraftFromServerMemo = useCallback((m: MemoItem | null) => {
+    if (!m) {
+      setDraftTitle("");
+      setDraftTags("");
+      setDraftContent("");
+      setSaveState("saved");
+      draftRef.current = { id: "", title: "", tags: "", content: "", rev: 0, dirty: false };
+      return;
+    }
+    const t = m.title || "";
+    const tg = (m.tags || []).join(", ");
+    const c = m.content || "";
+    const rev = Number(m.rev || 0);
+    setDraftTitle(t);
+    setDraftTags(tg);
+    setDraftContent(c);
+    setSaveState("saved");
+    draftRef.current = { id: m.id, title: t, tags: tg, content: c, rev, dirty: false };
+    if (richDivRef.current) {
+      richDivRef.current.innerText = c;
+    }
+  }, []);
+
   const flushSave = useCallback(
     async (opts?: { silentToast?: boolean }) => {
-      if (saveTimerRef.current) {
-        window.clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
+      cancelPendingSave();
+      // Never race a pending debounced save while an attachment upload is in flight!
+      if (uploadingRef.current) return;
       const cur = draftRef.current;
       if (!cur.id || !cur.dirty) return;
       setSaveState("saving");
+      const snapshotId = cur.id;
+      const snapshotRev = cur.rev;
+      const payload = {
+        id: cur.id,
+        title: cur.title,
+        content: cur.content,
+        tags: parseTags(cur.tags),
+        expectedRev: snapshotRev,
+      };
       try {
-        const res = await api<{ memo: MemoItem }>("/api/v1/studio/memos", {
-          method: "POST",
-          body: {
-            id: cur.id,
-            title: cur.title,
-            content: cur.content,
-            tags: parseTags(cur.tags),
-          },
-        });
-        cur.dirty = false;
+        let res: { memo?: MemoItem };
+        try {
+          res = await api<{ memo: MemoItem }>("/api/v1/studio/memos/v2/save", { method: "POST", body: payload });
+        } catch {
+          res = await api<{ memo: MemoItem }>("/api/v1/studio/memos", { method: "POST", body: payload });
+        }
+        if (draftRef.current.id === snapshotId) {
+          draftRef.current.dirty = false;
+          if (res.memo) {
+            draftRef.current.rev = Number(res.memo.rev || snapshotRev + 1);
+            // If server atomically merged newly uploaded image/PDF links, sync immediately!
+            if (res.memo.content && res.memo.content !== draftRef.current.content) {
+              draftRef.current.content = res.memo.content;
+              setDraftContent(res.memo.content);
+            }
+          }
+        }
         setSaveState("saved");
         if (res.memo) {
           memosReq.setData((prev) =>
-            (prev || []).map((m) => (m.id === res.memo.id ? { ...m, ...res.memo } : m))
+            (prev || []).map((m) => (m.id === res.memo!.id ? { ...m, ...res.memo! } : m))
           );
         }
-        if (opts?.silentToast === false) toast.success("备忘录已保存");
+        if (opts?.silentToast === false) toast.success("备忘录已原子保存");
       } catch (e) {
         setSaveState("error");
         toast.error(errMsg(e));
       }
     },
-    [memosReq]
+    [cancelPendingSave, memosReq]
   );
 
-  // 切换选中备忘录时同步草稿（若上一条未保存则先落盘）
+  // 切换选中备忘录时同步草稿
   const prevMemoIdRef = useRef("");
   useEffect(() => {
     const nextId = activeMemo?.id || "";
@@ -257,44 +372,37 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
       void flushSave();
     }
     prevMemoIdRef.current = nextId;
-    if (activeMemo) {
-      const t = activeMemo.title || "";
-      const tg = (activeMemo.tags || []).join(", ");
-      const c = activeMemo.content || "";
-      setDraftTitle(t);
-      setDraftTags(tg);
-      setDraftContent(c);
-      setSaveState("saved");
-      draftRef.current = { id: activeMemo.id, title: t, tags: tg, content: c, dirty: false };
-    } else {
-      setDraftTitle("");
-      setDraftTags("");
-      setDraftContent("");
-      setSaveState("saved");
-      draftRef.current = { id: "", title: "", tags: "", content: "", dirty: false };
-    }
+    syncDraftFromServerMemo(activeMemo);
   }, [activeMemo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 离开页面时清理定时器并保存未落盘内容
+  // 切入可视化富文本时同步当前文本
+  useEffect(() => {
+    if (mode === "richtext" && richDivRef.current) {
+      richDivRef.current.innerText = draftContent;
+    }
+  }, [mode, activeMemo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 离开页面时清理定时器并安全落盘
   useEffect(() => {
     return () => {
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-      if (draftRef.current.dirty && draftRef.current.id) {
-        api("/api/v1/studio/memos", {
+      cancelPendingSave();
+      if (draftRef.current.dirty && draftRef.current.id && !uploadingRef.current) {
+        api("/api/v1/studio/memos/v2/save", {
           method: "POST",
           body: {
             id: draftRef.current.id,
             title: draftRef.current.title,
             content: draftRef.current.content,
             tags: parseTags(draftRef.current.tags),
+            expectedRev: draftRef.current.rev,
           },
           skipAuthPrompt: true,
         }).catch(() => undefined);
       }
     };
-  }, []);
+  }, [cancelPendingSave]);
 
-  // 激活窗口下支持 Ctrl+S 立即保存
+  // 激活窗口支持 Ctrl+S 立即保存
   useEffect(() => {
     if (!activeWin) return;
     const onKey = (e: KeyboardEvent) => {
@@ -313,6 +421,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
     (nextTitle: string, nextTags: string, nextContent: string) => {
       if (!activeMemo || !isOwner) return;
       draftRef.current = {
+        ...draftRef.current,
         id: activeMemo.id,
         title: nextTitle,
         tags: nextTags,
@@ -320,12 +429,12 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
         dirty: true,
       };
       setSaveState("dirty");
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      cancelPendingSave();
       saveTimerRef.current = window.setTimeout(() => {
         void flushSave();
       }, 650);
     },
-    [activeMemo, isOwner, flushSave]
+    [activeMemo, isOwner, cancelPendingSave, flushSave]
   );
 
   async function handleCreateMemo() {
@@ -336,6 +445,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
         method: "POST",
         body: { title: "新建备忘笔记", content: "", tags: ["随手记"] },
       });
+      if (scope === "trash") setScope("all");
       await memosReq.reload({ silent: true });
       if (res.memo?.id) {
         setActiveId(res.memo.id);
@@ -353,7 +463,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
     if (!activeMemo || !isOwner) return;
     if (draftRef.current.dirty) await flushSave();
     try {
-      await api("/api/v1/studio/memos", {
+      await api("/api/v1/studio/memos/v2/save", {
         method: "POST",
         body: {
           id: activeMemo.id,
@@ -361,6 +471,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
           content: draftContent,
           tags: parseTags(draftTags),
           pinned: !activeMemo.pinned,
+          expectedRev: draftRef.current.rev,
         },
       });
       await memosReq.reload({ silent: true });
@@ -389,68 +500,133 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
     }
   }
 
-  async function handleDelete() {
+  /** 移入回收站（软删，可一键还原） */
+  async function handleSoftDelete() {
     if (!activeMemo || !isOwner) return;
     const ok = await confirm({
-      title: "删除这条备忘录？",
-      message: `将永久删除「${activeMemo.title}」及其挂载附件，不可恢复。`,
-      confirmText: "确认删除",
+      title: "移入回收站？",
+      message: `「${activeMemo.title}」及其附件将移入回收站，可随时还原或彻底清空。`,
+      confirmText: "移入回收站",
       danger: true,
     });
     if (!ok) return;
     try {
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      cancelPendingSave();
       draftRef.current.dirty = false;
-      await api("/api/v1/studio/memos/delete", {
+      await api("/api/v1/studio/memos/v2/trash", {
         method: "POST",
         body: { memoId: activeMemo.id },
       });
       setActiveId("");
       await memosReq.reload({ silent: true });
-      toast.success("备忘录已删除");
+      toast.success("已移入回收站，可在回收站中还原");
     } catch (e) {
       toast.error(errMsg(e));
     }
   }
 
+  async function handleRestoreFromTrash(memoId: string) {
+    try {
+      await api("/api/v1/studio/memos/v2/restore", { method: "POST", body: { memoId } });
+      toast.success("备忘录已从回收站还原");
+      await memosReq.reload({ silent: true });
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  }
+
+  async function handleEmptyTrash() {
+    const ok = await confirm({
+      title: "彻底清空回收站？",
+      message: "回收站内所有已删除备忘录及其附件将被永久清除，无法找回。",
+      confirmText: "彻底清空",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await api<{ purged: number }>("/api/v1/studio/memos/v2/empty-trash", { method: "POST", body: {} });
+      setActiveId("");
+      await memosReq.reload({ silent: true });
+      toast.success(`已彻底清空回收站（共 ${res.purged || 0} 条）`);
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  }
+
+  async function handleExportMemo(format: "txt" | "docx" | "pdf") {
+    if (!activeMemo) return;
+    if (draftRef.current.dirty) await flushSave();
+    setExportingFmt(format);
+    try {
+      await downloadFile(
+        `/api/v1/studio/memos/v2/export${qs({ id: activeMemo.id, format })}`,
+        `${activeMemo.title || "备忘录"}.${format}`
+      );
+      toast.success(`备忘录已导出为 .${format.toUpperCase()}`);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setExportingFmt("");
+    }
+  }
+
+  /**
+   * 原子上传附件（最高 100MB）：
+   * 1. 立即取消任何待定 650ms 自动保存防抖；
+   * 2. 若本地草稿有未落盘正文，先落盘取得最新 rev；
+   * 3. 上传附件后立即用后端返回的完整 memo（含新图片链接与最新 rev）覆盖更新本地 draftContent & draftRef，彻底消灭秒删抹图 Bug！
+   */
   const handleUploadFile = useCallback(
     async (file: File | Blob, fallbackName?: string) => {
       if (!activeMemo || !isOwner) return;
-      if (draftRef.current.dirty) await flushSave();
+      cancelPendingSave();
+      if (draftRef.current.dirty) {
+        await flushSave();
+      }
       const name = ("name" in file && file.name) || fallbackName || `paste_${Date.now()}.png`;
+      uploadingRef.current = true;
       setUploading(true);
       try {
         const res = await uploadForm<{ attachment?: MemoAttachment; memo?: MemoItem }>(
-          "/api/v1/studio/memos/upload",
+          "/api/v1/studio/memos/v2/upload",
           { memoId: activeMemo.id },
           file,
           name
         );
         if (res.memo) {
+          cancelPendingSave();
+          syncDraftFromServerMemo(res.memo);
           memosReq.setData((prev) => (prev || []).map((m) => (m.id === res.memo!.id ? res.memo! : m)));
         } else {
           await memosReq.reload({ silent: true });
         }
-        toast.success("附件安全核验通过并已挂载");
+        toast.success(`附件「${name}」已安全上传并原子写入（最高支持 100MB）`);
       } catch (e) {
         toast.error(errMsg(e));
       } finally {
+        uploadingRef.current = false;
         setUploading(false);
       }
     },
-    [activeMemo, isOwner, flushSave, memosReq]
+    [activeMemo, isOwner, cancelPendingSave, flushSave, syncDraftFromServerMemo, memosReq]
   );
 
   const [pickFile, fileInputNode] = useFilePicker(
     (files) => {
       if (files[0]) void handleUploadFile(files[0]);
     },
-    { accept: ".png,.jpg,.jpeg,.gif,.webp,.bmp,.pdf" }
+    { accept: ".png,.jpg,.jpeg,.gif,.webp,.bmp,.pdf,.docx,.xlsx,.pptx,.zip,.txt,.md,.csv,.mp3,.wav,.mp4" }
   );
 
-  /** 在光标处插入富文本 Markdown 语法 */
   function insertFormat(prefix: string, suffix = "", placeholder = "") {
     if (!isOwner) return;
+    if (mode === "richtext") {
+      const next = draftContent + (draftContent.endsWith("\n") || !draftContent ? "" : "\n") + prefix + placeholder + suffix;
+      setDraftContent(next);
+      if (richDivRef.current) richDivRef.current.innerText = next;
+      scheduleAutoSave(draftTitle, draftTags, next);
+      return;
+    }
     const el = textareaRef.current;
     const cur = draftContent;
     if (!el) {
@@ -478,12 +654,17 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="私有笔记自动保存，支持 Markdown 富文本排版、剪贴板贴图、PDF 在线预览与一键团队共享"
+        description="原子修订防覆盖自动保存（彻底杜绝贴图秒删）、100MB 知识库附件、无拦截 PDF 在线预览、回收站与 TXT/DOCX/PDF 一键导出"
         actions={
           <>
             <Button icon={<RefreshCw />} onClick={() => memosReq.reload()}>
               刷新
             </Button>
+            {isTrashView && memos.length > 0 && (
+              <Button variant="danger-ghost" icon={<Trash2 />} onClick={handleEmptyTrash}>
+                清空回收站
+              </Button>
+            )}
             <Button variant="primary" icon={<Plus />} loading={creating} onClick={handleCreateMemo}>
               新建备忘录
             </Button>
@@ -499,30 +680,35 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
             { value: "all", label: "全部可见" },
             { value: "mine", label: "我的私有", icon: <Lock size={13} /> },
             { value: "team", label: "团队共享", icon: <Globe size={13} /> },
+            { value: "trash", label: "回收站", icon: <Trash2 size={13} /> },
           ]}
         />
-        <Select
-          size="sm"
-          style={{ width: 140 }}
-          value={tagFilter}
-          onChange={(e) => setTagFilter(e.target.value)}
-          placeholder="全部标签"
-          options={allTags.map((t) => ({ value: t, label: `#${t}` }))}
-        />
-        <SearchInput
-          size="sm"
-          style={{ width: 220 }}
-          value={query}
-          onChange={setQuery}
-          placeholder="搜索标题或正文…"
-        />
+        {!isTrashView && (
+          <>
+            <Select
+              size="sm"
+              style={{ width: 140 }}
+              value={tagFilter}
+              onChange={(e) => setTagFilter(e.target.value)}
+              placeholder="全部标签"
+              options={allTags.map((t) => ({ value: t, label: `#${t}` }))}
+            />
+            <SearchInput
+              size="sm"
+              style={{ width: 220 }}
+              value={query}
+              onChange={setQuery}
+              placeholder="搜索标题或正文…"
+            />
+          </>
+        )}
         <Toolbar.Spacer />
         <span className="hh-xs hh-subtle">共 {memos.length} 篇</span>
       </Toolbar>
 
       <div className={ws.split}>
         {/* 左侧列表 */}
-        <Panel title="笔记列表" flush>
+        <Panel title={isTrashView ? "回收站列表" : "笔记列表"} flush>
           {memosReq.loading && !memosReq.data ? (
             <div style={{ padding: 16 }}>
               <LoadingBlock rows={5} />
@@ -535,8 +721,8 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
             <EmptyState
               cat
               compact
-              title="还没有匹配的备忘录"
-              description="点击右上角「新建备忘录」开始随手记"
+              title={isTrashView ? "回收站是空的" : "还没有匹配的备忘录"}
+              description={isTrashView ? "删除的备忘录会暂存在这里，支持随时还原" : "点击右上角「新建备忘录」开始随手记"}
             />
           ) : (
             <div className={ws.list}>
@@ -551,15 +737,29 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
                   >
                     <div className="hh-between hh-row hh-gap-2">
                       <div className={ws.itemTitle}>
-                        {m.pinned && <Pin className={ws.pinIcon} />}
+                        {m.pinned && !isTrashView && <Pin className={ws.pinIcon} />}
                         <span className="hh-ellipsis">{m.title || "未命名笔记"}</span>
                       </div>
-                      <Badge tone={m.shared ? "success" : "neutral"}>{m.shared ? "共享" : "私有"}</Badge>
+                      {isTrashView ? (
+                        <Button
+                          size="sm"
+                          variant="soft"
+                          icon={<RotateCcw size={12} />}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleRestoreFromTrash(m.id);
+                          }}
+                        >
+                          还原
+                        </Button>
+                      ) : (
+                        <Badge tone={m.shared ? "success" : "neutral"}>{m.shared ? "共享" : "私有"}</Badge>
+                      )}
                     </div>
                     <div className={ws.itemMeta}>
                       <span>{m.ownerName}</span>
                       <span>·</span>
-                      <span>{fmtLocal(m.updatedAt)}</span>
+                      <span>{fmtLocal(isTrashView ? m.deletedAt || m.updatedAt : m.updatedAt)}</span>
                       {attCount > 0 && (
                         <>
                           <span>·</span>
@@ -591,12 +791,14 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
           {!activeMemo ? (
             <EmptyState
               cat
-              title="选择一篇备忘录开始阅读或编辑"
-              description="支持直接 Ctrl+V 粘贴截图，所有改动自动防抖保存"
+              title={isTrashView ? "在左侧选择已删除备忘录进行预览或还原" : "选择一篇备忘录开始阅读或编辑"}
+              description="支持直接 Ctrl+V 粘贴截图（原子防覆盖）、上传高达 100MB 知识库附件与导出 TXT / DOCX / PDF"
               action={
-                <Button variant="primary" icon={<Plus />} onClick={handleCreateMemo}>
-                  新建备忘录
-                </Button>
+                !isTrashView ? (
+                  <Button variant="primary" icon={<Plus />} onClick={handleCreateMemo}>
+                    新建备忘录
+                  </Button>
+                ) : undefined
               }
             />
           ) : (
@@ -616,7 +818,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
                 if (f) void handleUploadFile(f);
               }}
             >
-              {/* 顶部标题与操作 */}
+              {/* 顶部标题与原子保存状态 */}
               <div className={ws.detailHead}>
                 <input
                   className={ws.titleInput}
@@ -634,7 +836,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
                     {saveState === "saving" ? (
                       <>
                         <Clock />
-                        保存中…
+                        原子保存中…
                       </>
                     ) : saveState === "dirty" ? (
                       <>
@@ -646,7 +848,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
                     ) : (
                       <>
                         <Check />
-                        已自动保存
+                        已保存 (v{draftRef.current.rev || activeMemo.rev || 1})
                       </>
                     )}
                   </span>
@@ -656,47 +858,64 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
               {/* 工具操作栏 */}
               <div className="hh-row hh-row-wrap hh-gap-2 hh-between">
                 <div className="hh-row hh-row-wrap hh-gap-2">
-                  <Segmented<"edit" | "preview">
+                  <Segmented<EditorMode>
                     value={mode}
                     onChange={setMode}
                     items={[
-                      { value: "edit", label: "编辑", icon: <PenLine size={13} /> },
-                      { value: "preview", label: "预览", icon: <Eye size={13} /> },
+                      { value: "edit", label: "Markdown", icon: <PenLine size={13} /> },
+                      { value: "richtext", label: "富文本", icon: <Type size={13} /> },
+                      { value: "preview", label: "阅读预览", icon: <Eye size={13} /> },
                     ]}
                   />
-                  {!isOwner && (
+                  {!isOwner && !isTrashView && (
                     <Badge tone="info" icon={<Globe size={12} />}>
                       团队只读共享 · 由 {activeMemo.ownerName} 发布
                     </Badge>
                   )}
+                  {isTrashView && (
+                    <Button size="sm" variant="primary" icon={<RotateCcw />} onClick={() => void handleRestoreFromTrash(activeMemo.id)}>
+                      还原这篇备忘录
+                    </Button>
+                  )}
                 </div>
 
-                {isOwner && (
-                  <div className="hh-row hh-row-wrap hh-gap-2">
-                    <Button
-                      size="sm"
-                      icon={activeMemo.pinned ? <PinOff /> : <Pin />}
-                      onClick={handleTogglePin}
-                    >
-                      {activeMemo.pinned ? "取消置顶" : "置顶"}
-                    </Button>
-                    {activeMemo.shared ? (
-                      <Button size="sm" icon={<Undo2 />} onClick={() => handleToggleShare(false)}>
-                        撤回共享
+                <div className="hh-row hh-row-wrap hh-gap-1">
+                  {!isTrashView &&
+                    (["txt", "docx", "pdf"] as const).map((fmt) => (
+                      <Button
+                        key={fmt}
+                        size="sm"
+                        variant="ghost"
+                        icon={<Download size={13} />}
+                        loading={exportingFmt === fmt}
+                        onClick={() => void handleExportMemo(fmt)}
+                      >
+                        {fmt.toUpperCase()}
                       </Button>
-                    ) : (
-                      <Button size="sm" variant="soft" icon={<Globe />} onClick={() => handleToggleShare(true)}>
-                        共享到团队
+                    ))}
+                  {isOwner && (
+                    <>
+                      <Button size="sm" icon={activeMemo.pinned ? <PinOff /> : <Pin />} onClick={handleTogglePin}>
+                        {activeMemo.pinned ? "取消置顶" : "置顶"}
                       </Button>
-                    )}
-                    <Button size="sm" icon={<Paperclip />} loading={uploading} onClick={pickFile}>
-                      贴图 / PDF
-                    </Button>
-                    <Button size="sm" variant="danger-ghost" icon={<Trash2 />} onClick={handleDelete}>
-                      删除
-                    </Button>
-                  </div>
-                )}
+                      {activeMemo.shared ? (
+                        <Button size="sm" icon={<Undo2 />} onClick={() => handleToggleShare(false)}>
+                          撤回共享
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="soft" icon={<Globe />} onClick={() => handleToggleShare(true)}>
+                          共享
+                        </Button>
+                      )}
+                      <Button size="sm" icon={<Paperclip />} loading={uploading} onClick={pickFile}>
+                        附件 (≤100MB)
+                      </Button>
+                      <Button size="sm" variant="danger-ghost" icon={<Trash2 />} onClick={handleSoftDelete}>
+                        回收站
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
 
               {/* 标签输入 */}
@@ -712,8 +931,8 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
                 }}
               />
 
-              {/* 富文本快捷工具条（仅编辑模式 & 本人） */}
-              {mode === "edit" && isOwner && (
+              {/* 富文本快捷工具条 */}
+              {mode !== "preview" && isOwner && (
                 <div className={s.formatBar}>
                   <IconButton size="sm" label="二级标题" onClick={() => insertFormat("## ", "", "小节标题")}>
                     <Heading2 size={14} />
@@ -737,7 +956,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
                     <Code size={14} />
                   </IconButton>
                   <span className="hh-grow" />
-                  <span className="hh-xs hh-subtle">支持 Ctrl+V 粘贴截图 · 拖拽上传图片或 PDF · Ctrl+S 立即保存</span>
+                  <span className="hh-xs hh-subtle">Ctrl+V 粘贴截图原子落盘 · 拖拽上传最高 100MB · Ctrl+S 保存</span>
                 </div>
               )}
 
@@ -749,7 +968,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
                   rows={13}
                   value={draftContent}
                   readOnly={!isOwner}
-                  placeholder="支持 Markdown 语法，按 Ctrl+V 可直接粘贴剪贴板截图，或将图片/PDF 拖到此处…"
+                  placeholder="支持 Markdown 语法，按 Ctrl+V 可直接粘贴剪贴板截图（绝不覆盖抹图），或将最高 100MB 附件拖到此处…"
                   onChange={(e) => {
                     const v = e.target.value;
                     setDraftContent(v);
@@ -771,17 +990,50 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
                     }
                   }}
                 />
+              ) : mode === "richtext" ? (
+                <div
+                  ref={richDivRef}
+                  contentEditable={isOwner}
+                  suppressContentEditableWarning
+                  className={s.preview}
+                  style={{ minHeight: 280, outline: "none", whiteSpace: "pre-wrap", cursor: isOwner ? "text" : "default" }}
+                  onInput={(e) => {
+                    if (!isOwner) return;
+                    const v = e.currentTarget.innerText || "";
+                    setDraftContent(v);
+                    scheduleAutoSave(draftTitle, draftTags, v);
+                  }}
+                  onPaste={(ev) => {
+                    if (!isOwner) return;
+                    const items = ev.clipboardData?.items;
+                    if (!items) return;
+                    for (const it of Array.from(items)) {
+                      if (it.type && it.type.startsWith("image/")) {
+                        const blob = it.getAsFile();
+                        if (blob) {
+                          ev.preventDefault();
+                          void handleUploadFile(blob, `paste_${Date.now()}.png`);
+                          return;
+                        }
+                      }
+                    }
+                  }}
+                />
               ) : (
-                <MemoMarkdownPreview content={draftContent} />
+                <MemoMarkdownPreview
+                  content={draftContent}
+                  attachments={activeMemo.attachments}
+                  onOpenAttachment={setPreviewAtt}
+                />
               )}
 
-              {/* 附件区（贴图缩略图 + PDF 预览入口） */}
+              {/* 附件区 */}
               {Boolean(activeMemo.attachments?.length) && (
                 <div className={s.attSection}>
                   <div className="hh-row hh-gap-2">
                     <Paperclip size={14} className="hh-accent" />
-                    <span className="hh-strong hh-small">已挂载附件（{activeMemo.attachments!.length}）</span>
-                    <span className="hh-xs hh-subtle">点击图片放大查看，点击 PDF 在线预览</span>
+                    <span className="hh-strong hh-small">已挂载知识库附件（{activeMemo.attachments!.length}）</span>
+                    <span className="hh-xs hh-subtle">点击图片放大查看，点击 PDF 原生无拦截在线预览</span>
                   </div>
                   <div className={s.attGrid}>
                     {activeMemo.attachments!.map((att) =>
@@ -807,12 +1059,17 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
                           key={att.fileId}
                           type="button"
                           className={s.pdfCard}
-                          onClick={() => setPreviewAtt(att)}
+                          onClick={() => {
+                            if (att.kind === "pdf") setPreviewAtt(att);
+                            else window.open(authMediaUrl(att.url), "_blank", "noopener");
+                          }}
                         >
                           <FileText />
                           <div style={{ minWidth: 0, textAlign: "left" }}>
                             <div className="hh-small hh-strong hh-ellipsis">{att.originalName}</div>
-                            <div className="hh-xs hh-subtle">PDF · {fmtBytes(att.sizeBytes)}</div>
+                            <div className="hh-xs hh-subtle">
+                              {att.kind === "pdf" ? "PDF 在线预览" : "知识库附件"} · {fmtBytes(att.sizeBytes)}
+                            </div>
                           </div>
                         </button>
                       )
@@ -825,12 +1082,12 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
         </Panel>
       </div>
 
-      {/* 图片大图 / PDF 在线预览弹窗 */}
+      {/* 图片大图 / 无 sandbox 拦截 PDF 在线预览弹窗 */}
       <Dialog
         open={Boolean(previewAtt)}
         onClose={() => setPreviewAtt(null)}
         title={previewAtt?.originalName || "附件预览"}
-        description={previewAtt ? `${previewAtt.kind === "pdf" ? "PDF 文档" : "图片附件"} · ${fmtBytes(previewAtt.sizeBytes)}` : undefined}
+        description={previewAtt ? `${previewAtt.kind === "pdf" ? "PDF 在线预览（已移除 sandbox CSP 拦截）" : "图片附件"} · ${fmtBytes(previewAtt.sizeBytes)}` : undefined}
         size={previewAtt?.kind === "pdf" ? "xl" : "lg"}
         footer={
           previewAtt ? (

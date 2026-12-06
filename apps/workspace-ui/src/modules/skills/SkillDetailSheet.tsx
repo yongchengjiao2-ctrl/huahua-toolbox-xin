@@ -63,7 +63,7 @@ export function SkillDetailSheet({ skill, importing, onClose, onImport, onDownlo
             </Button>
           </div>
           <Button variant="primary" size="sm" icon={<Zap />} loading={importing} onClick={() => onImport(skill)}>
-            一键导入无限画布
+            一键导入影策无限画布
           </Button>
         </div>
       }

@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Bookmark,
   CalendarClock,
+  CloudDownload,
   Download,
   Flame,
+  Link2,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -54,7 +57,28 @@ interface DramaEntry {
   group: string;
   title: string;
   season: number;
+  shareLink?: string;
+  reservationUrl?: string;
+  releaseDate?: string;
+  renewalDate?: string;
+  lastFetchError?: string;
   snapshots: DramaSnapshot[];
+}
+
+interface RenewalAlert {
+  dramaId: string;
+  key: string;
+  group: string;
+  title: string;
+  season: number;
+  releaseDate?: string;
+  renewalDate?: string;
+  monitoringDay?: number;
+  daysUntilRenew: number;
+  alertKind: "renewal" | "monitoring" | string;
+  severity: "expired" | "urgent" | "warning" | "info" | string;
+  severityLabel: string;
+  message: string;
 }
 
 type MetricSeries = "heat" | "favorites" | "reservations";
@@ -72,9 +96,15 @@ function seriesValue(snap: DramaSnapshot, key: MetricSeries): number {
   return v === null || v === undefined ? 0 : Number(v);
 }
 
+function alertTone(sev: string): "danger" | "warning" | "info" {
+  if (sev === "expired" || sev === "urgent") return "danger";
+  if (sev === "warning") return "warning";
+  return "info";
+}
+
 function DramaTrendChart({ snaps, series }: { snaps: DramaSnapshot[]; series: MetricSeries }) {
   if (!snaps.length) {
-    return <EmptyState compact title="暂无历史趋势点" description="登记或导入每日快照后自动生成趋势曲线" />;
+    return <EmptyState compact title="暂无历史趋势点" description="登记、采集或导入每日快照后自动生成趋势曲线" />;
   }
 
   const W = 680;
@@ -126,27 +156,15 @@ function DramaTrendChart({ snaps, series }: { snaps: DramaSnapshot[]; series: Me
   return (
     <div className={s.chartBox}>
       <svg viewBox={`0 0 ${W} ${H}`} className={s.chartSvg} role="img" aria-label="剧集指标历史趋势图">
-        {/* 水平参考网格 */}
         {ticks.map((t, i) => (
           <g key={i}>
-            <line
-              x1={padL}
-              y1={t.y}
-              x2={W - padR}
-              y2={t.y}
-              stroke="var(--border)"
-              strokeDasharray="3 3"
-            />
+            <line x1={padL} y1={t.y} x2={W - padR} y2={t.y} stroke="var(--border)" strokeDasharray="3 3" />
             <text x={padL - 8} y={t.y + 4} fontSize="11" fill="var(--text-3)" textAnchor="end">
               {t.label}
             </text>
           </g>
         ))}
-
-        {/* 面积填充 */}
         {areaPath && <path d={areaPath} fill={color} fillOpacity="0.12" />}
-
-        {/* 折线 */}
         {pts.length > 1 && (
           <polyline
             fill="none"
@@ -157,8 +175,6 @@ function DramaTrendChart({ snaps, series }: { snaps: DramaSnapshot[]; series: Me
             points={linePoints}
           />
         )}
-
-        {/* 数据节点与标签 */}
         {pts.map((p, idx) => {
           const showLabel = idx === 0 || idx === pts.length - 1 || idx % labelStep === 0;
           return (
@@ -201,6 +217,23 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
   // 弹窗状态
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [hongguoOpen, setHongguoOpen] = useState(false);
+  const [metaOpen, setMetaOpen] = useState(false);
+
+  // 红果自动采集表单
+  const [hgShareUrl, setHgShareUrl] = useState("");
+  const [hgResvUrl, setHgResvUrl] = useState("");
+  const [hgGroup, setHgGroup] = useState("连载主力剧");
+  const [hgTitle, setHgTitle] = useState("");
+  const [hgSeason, setHgSeason] = useState("");
+  const [fetchingHg, setFetchingHg] = useState(false);
+
+  // 剧目元数据/续期编辑表单
+  const [mReleaseDate, setMReleaseDate] = useState("");
+  const [mRenewalDate, setMRenewalDate] = useState("");
+  const [mShareLink, setMShareLink] = useState("");
+  const [mResvUrl, setMResvUrl] = useState("");
+  const [savingMeta, setSavingMeta] = useState(false);
 
   // 单条快照表单
   const [fGroup, setFGroup] = useState("连载主力剧");
@@ -218,11 +251,18 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
   const [importing, setImporting] = useState(false);
 
   const req = useAsync(async () => {
-    const res = await api<{ dramas: DramaEntry[] }>(`/api/v1/studio/drama-metrics${qs({ group })}`);
-    return res.dramas || [];
+    const [res, alertRes] = await Promise.all([
+      api<{ dramas: DramaEntry[] }>(`/api/v1/studio/drama-metrics${qs({ group })}`),
+      api<{ alerts: RenewalAlert[] }>("/api/v1/studio/drama-metrics/v2/renewal-alerts?days=30").catch(() => ({ alerts: [] })),
+    ]);
+    return {
+      dramas: res.dramas || [],
+      alerts: alertRes.alerts || [],
+    };
   }, [group]);
 
-  const dramas = req.data || [];
+  const dramas = req.data?.dramas || [];
+  const alerts = req.data?.alerts || [];
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -248,7 +288,6 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
     }
   }, [activeDrama?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 汇总统计
   const summary = useMemo(() => {
     let favSum = 0;
     let heatMax = 0;
@@ -278,6 +317,84 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
     setFHeat("");
     setFResv("");
     setAddOpen(true);
+  }
+
+  function openHongguoModal(preset?: DramaEntry) {
+    setHgShareUrl(preset?.shareLink || "");
+    setHgResvUrl(preset?.reservationUrl || "");
+    setHgGroup(preset?.group || (group !== "all" ? group : "连载主力剧"));
+    setHgTitle(preset?.title || "");
+    setHgSeason(preset ? String(preset.season) : "");
+    setHongguoOpen(true);
+  }
+
+  function openMetaModal(d: DramaEntry) {
+    setMReleaseDate(d.releaseDate || "");
+    setMRenewalDate(d.renewalDate || "");
+    setMShareLink(d.shareLink || "");
+    setMResvUrl(d.reservationUrl || "");
+    setMetaOpen(true);
+  }
+
+  async function handleFetchHongguo() {
+    if (!hgShareUrl.trim() && !hgResvUrl.trim()) {
+      toast.warning("请至少粘贴红果剧集分享链接或预约链接");
+      return;
+    }
+    setFetchingHg(true);
+    try {
+      const res = await api<{
+        fetched?: { title?: string; heat?: number; favorites?: number; reservations?: number };
+        drama?: DramaEntry;
+      }>("/api/v1/studio/drama-metrics/v2/fetch-hongguo", {
+        method: "POST",
+        body: {
+          dramaId: activeDrama?.id || "",
+          group: hgGroup.trim() || "连载主力剧",
+          title: hgTitle.trim(),
+          season: hgSeason ? Number(hgSeason) : 0,
+          shareUrl: hgShareUrl.trim(),
+          reservationUrl: hgResvUrl.trim(),
+          date: todayStr(),
+          saveSnapshot: true,
+        },
+      });
+      setHongguoOpen(false);
+      await req.reload({ silent: true });
+      if (res.drama?.id) setSelectedId(res.drama.id);
+      const f = res.fetched || {};
+      toast.success(
+        `红果 _ROUTER_DATA 实采成功：《${f.title || res.drama?.title || "剧集"}》热度 ${fmtMetricNum(f.heat)} · 预约 ${fmtMetricNum(f.reservations)}`
+      );
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setFetchingHg(false);
+    }
+  }
+
+  async function handleSaveMeta() {
+    if (!activeDrama) return;
+    setSavingMeta(true);
+    try {
+      await api("/api/v1/studio/drama-metrics/v2/meta", {
+        method: "POST",
+        body: {
+          dramaId: activeDrama.id,
+          releaseDate: mReleaseDate.trim(),
+          renewalDate: mRenewalDate.trim(),
+          shareLink: mShareLink.trim(),
+          reservationUrl: mResvUrl.trim(),
+        },
+      });
+      setMetaOpen(false);
+      toast.success("上线日期、30 天续期日与红果链接已更新");
+      await req.reload({ silent: true });
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setSavingMeta(false);
+    }
   }
 
   async function handleSaveSingle() {
@@ -350,7 +467,7 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
     setExporting(true);
     try {
       await downloadFile("/api/v1/studio/drama-metrics/export.csv", "huahua_drama_metrics_v6.csv");
-      toast.success("日报 CSV 已导出");
+      toast.success("日报 CSV 已导出（已启用公式注入安全中和）");
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -406,16 +523,19 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="按「完整剧名 + 季数」去重追踪红果收藏、热度与预约变化趋势，历史快照永久留档"
+        description="真实红果公开页 _ROUTER_DATA 解析抓取（SSRF 白名单防护）、30 天版权/投放续期预警与公式防注入 CSV 导出"
         badge={
           <Badge tone="success" icon={<ShieldCheck size={12} />}>
-            未核验播放量默认隐藏
+            未核验播放量默认隐藏 · CSV 公式中和
           </Badge>
         }
         actions={
           <>
             <Button icon={<RefreshCw />} onClick={() => req.reload()}>
               刷新
+            </Button>
+            <Button variant="soft" icon={<CloudDownload />} onClick={() => openHongguoModal(activeDrama || undefined)}>
+              红果链接抓取
             </Button>
             <Button icon={<Upload />} onClick={() => setImportOpen(true)}>
               批量导入
@@ -436,8 +556,33 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
           <StatCard label="当前分组剧目" value={summary.count} unit="部" icon={<TrendingUp />} />
           <StatCard label="最新合计收藏" value={fmtMetricNum(summary.favSum)} icon={<Bookmark />} />
           <StatCard label="最高单剧热度" value={fmtMetricNum(summary.heatMax)} icon={<Flame />} />
-          <StatCard label="最新合计预约" value={fmtMetricNum(summary.resvSum)} icon={<CalendarClock />} />
+          <StatCard label="30天续期/监测预警" value={alerts.length} unit="项" icon={<AlertTriangle />} />
         </div>
+
+        {/* 30 天版权/投放续期预警列表 */}
+        {alerts.length > 0 && (
+          <Panel title={`30 天版权/投放续期与监测预警（${alerts.length} 项）`} icon={<CalendarClock />}>
+            <div className="hh-col hh-gap-2">
+              {alerts.map((al) => (
+                <div
+                  key={`${al.dramaId}_${al.alertKind}`}
+                  className="hh-between hh-row hh-row-wrap hh-gap-2"
+                  style={{ padding: "8px 10px", borderRadius: 8, background: "var(--surface-2)", cursor: "pointer" }}
+                  onClick={() => setSelectedId(al.dramaId)}
+                >
+                  <div className="hh-row hh-gap-2 hh-row-wrap">
+                    <Badge tone={alertTone(al.severity)}>{al.severityLabel}</Badge>
+                    <span className="hh-strong">
+                      《{al.title}》第 {al.season} 季
+                    </span>
+                    <span className="hh-small hh-muted">{al.message}</span>
+                  </div>
+                  <Badge tone="neutral">{al.group}</Badge>
+                </div>
+              ))}
+            </div>
+          </Panel>
+        )}
 
         {/* 过滤条 */}
         <Toolbar>
@@ -462,10 +607,10 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
             <EmptyState
               cat
               title="还没有剧集数据快照"
-              description="点击「登记快照」或「批量导入」记录红果收藏、热度与预约数据"
+              description="点击「红果链接抓取」直接解析红果公开页面，或使用「登记快照」「批量导入」"
               action={
-                <Button variant="primary" icon={<Plus />} onClick={() => openAddModal()}>
-                  登记首条快照
+                <Button variant="primary" icon={<CloudDownload />} onClick={() => openHongguoModal()}>
+                  红果链接抓取
                 </Button>
               }
             />
@@ -507,7 +652,7 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
                     </div>
                     <div className="hh-between hh-row hh-xs hh-subtle">
                       <span>最新：{last.date || "—"}</span>
-                      <span>累计 {snaps.length} 天</span>
+                      <span>{d.renewalDate ? `续期：${d.renewalDate}` : `累计 ${snaps.length} 天`}</span>
                     </div>
                   </div>
                 );
@@ -519,9 +664,9 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
               <Panel
                 title={`《${activeDrama.title}》第 ${activeDrama.season} 季 · 历史趋势与快照明细`}
                 icon={<TrendingUp />}
-                subtitle={`${activeDrama.group} · 共 ${activeDrama.snapshots.length} 天记录`}
+                subtitle={`${activeDrama.group} · 共 ${activeDrama.snapshots.length} 天记录${activeDrama.renewalDate ? ` · 续期日 ${activeDrama.renewalDate}` : ""}`}
                 actions={
-                  <div className="hh-row hh-gap-2">
+                  <div className="hh-row hh-gap-2 hh-row-wrap">
                     <Segmented<MetricSeries>
                       value={series}
                       onChange={setSeries}
@@ -531,6 +676,12 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
                         { value: "reservations", label: "预约" },
                       ]}
                     />
+                    <Button size="sm" icon={<Link2 />} onClick={() => openMetaModal(activeDrama)}>
+                      续期/链接设置
+                    </Button>
+                    <Button size="sm" icon={<CloudDownload />} onClick={() => openHongguoModal(activeDrama)}>
+                      红果实采
+                    </Button>
                     <Button size="sm" variant="soft" icon={<Plus />} onClick={() => openAddModal(activeDrama)}>
                       补录快照
                     </Button>
@@ -538,6 +689,9 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
                 }
               >
                 <div className={ws.sectionGap}>
+                  {activeDrama.lastFetchError && (
+                    <Badge tone="warning">上次红果拉取提示：{activeDrama.lastFetchError}</Badge>
+                  )}
                   <DramaTrendChart snaps={activeDrama.snapshots || []} series={series} />
                   <Table
                     columns={columns}
@@ -552,6 +706,85 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
           </>
         )}
       </div>
+
+      {/* 红果公开页面 _ROUTER_DATA 真实采集弹窗 */}
+      <Dialog
+        open={hongguoOpen}
+        onClose={() => setHongguoOpen(false)}
+        title="红果短剧公开页面真实抓取 (_ROUTER_DATA)"
+        description="仅允许访问 novelquickapp.com / hongguoduanju.com / fanqienovel.com 官方域名（SSRF 白名单防护），网络异常如实回退不伪造数据"
+        icon={<CloudDownload />}
+        size="md"
+        footer={
+          <>
+            <Button onClick={() => setHongguoOpen(false)}>取消</Button>
+            <Button variant="primary" loading={fetchingHg} onClick={handleFetchHongguo}>
+              立即抓取并入账
+            </Button>
+          </>
+        }
+      >
+        <div className="hh-col hh-gap-3">
+          <Field label="红果剧集分享链接" required hint="例如 https://novelquickapp.com/s/xxxxx/ 或 video-animation-share 链接">
+            <Input
+              value={hgShareUrl}
+              onChange={(e) => setHgShareUrl(e.target.value)}
+              placeholder="粘贴红果 App 分享出来的 http/https 链接…"
+            />
+          </Field>
+          <Field label="下一季预约分享链接（可选）" hint="若需同步抓取预约人数，粘贴红果预约页链接">
+            <Input
+              value={hgResvUrl}
+              onChange={(e) => setHgResvUrl(e.target.value)}
+              placeholder="https://novelquickapp.com/hongguo/ug/pages/video-remind-share?..."
+            />
+          </Field>
+          <FormGrid cols={3}>
+            <Field label="归属分组">
+              <Input value={hgGroup} onChange={(e) => setHgGroup(e.target.value)} placeholder="连载主力剧" />
+            </Field>
+            <Field label="覆盖剧名（可选）">
+              <Input value={hgTitle} onChange={(e) => setHgTitle(e.target.value)} placeholder="留空自动解析" />
+            </Field>
+            <Field label="季数（可选）">
+              <Input type="number" min={1} value={hgSeason} onChange={(e) => setHgSeason(e.target.value)} placeholder="自动" />
+            </Field>
+          </FormGrid>
+        </div>
+      </Dialog>
+
+      {/* 剧目上线日 / 30 天版权续期日 / 红果链接配置弹窗 */}
+      <Dialog
+        open={metaOpen}
+        onClose={() => setMetaOpen(false)}
+        title="配置剧集续期日与红果链接"
+        description="设置版权/投放续期到期日后，系统将在到期前 30 天自动置顶预警"
+        icon={<CalendarClock />}
+        size="md"
+        footer={
+          <>
+            <Button onClick={() => setMetaOpen(false)}>取消</Button>
+            <Button variant="primary" loading={savingMeta} onClick={handleSaveMeta}>
+              保存设置
+            </Button>
+          </>
+        }
+      >
+        <FormGrid cols={2}>
+          <Field label="剧集上线日期（30天监测起点）">
+            <Input type="date" value={mReleaseDate} onChange={(e) => setMReleaseDate(e.target.value)} />
+          </Field>
+          <Field label="版权 / 投放续期到期日">
+            <Input type="date" value={mRenewalDate} onChange={(e) => setMRenewalDate(e.target.value)} />
+          </Field>
+          <Field label="红果剧集分享链接" className="hh-span-all">
+            <Input value={mShareLink} onChange={(e) => setMShareLink(e.target.value)} placeholder="https://novelquickapp.com/s/..." />
+          </Field>
+          <Field label="红果下一季预约链接" className="hh-span-all">
+            <Input value={mResvUrl} onChange={(e) => setMResvUrl(e.target.value)} placeholder="https://novelquickapp.com/hongguo/..." />
+          </Field>
+        </FormGrid>
+      </Dialog>
 
       {/* 单条快照登记弹窗 */}
       <Dialog

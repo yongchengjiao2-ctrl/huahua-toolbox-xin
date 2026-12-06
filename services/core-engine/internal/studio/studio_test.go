@@ -217,9 +217,13 @@ func TestDailyWorkStagesAndServerRBAC(t *testing.T) {
 		t.Fatalf("expected Approved=true after morning_submit, got %+v err=%v", task, err)
 	}
 
-	// Regular member cannot afternoon_verify in server mode; Lead/Admin can!
-	if _, err := svc.RecordDailyStage(memberA, task.ID, "afternoon_verify", ""); !errors.Is(err, ErrStudioForbidden) {
-		t.Fatalf("expected ErrStudioForbidden when non-admin tries afternoon_verify, got %v", err)
+	// Member B still cannot afternoon_verify Member A's task (403); Member A & Lead/Admin can!
+	if _, err := svc.RecordDailyStage(memberB, task.ID, "afternoon_verify", ""); !errors.Is(err, ErrStudioForbidden) {
+		t.Fatalf("expected ErrStudioForbidden when memberB tries afternoon_verify on memberA task, got %v", err)
+	}
+	task, err = svc.RecordDailyStage(memberA, task.ID, "afternoon_verify", "")
+	if err != nil || task.AfternoonVerifiedAt == nil || task.StatusLabel != "已通过" {
+		t.Fatalf("expected memberA own afternoon_verify to succeed (fixed RBAC inversion), got %+v err=%v", task, err)
 	}
 	task, err = svc.RecordDailyStage(leadAdmin, task.ID, "afternoon_verify", "")
 	if err != nil || task.AfternoonVerifiedAt == nil || task.StatusLabel != "已通过" {

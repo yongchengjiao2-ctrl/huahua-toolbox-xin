@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  Activity,
   ArrowUp,
   ChevronRight,
   Copy,
@@ -12,13 +13,16 @@ import {
   Globe,
   HardDrive,
   Home as HomeIcon,
+  Plus,
   RefreshCw,
+  Server,
   Settings2,
   Shuffle,
   Upload,
 } from "lucide-react";
 import { api, downloadFile, errMsg, qs } from "@/core/api";
 import { isAdmin } from "@/core/conn";
+import { isInDesktopShell, onDesktopMessage, postDesktopShellMessage } from "@/core/desktop";
 import { clsx, copyText, fmtBytes } from "@/core/format";
 import { useAsync } from "@/core/hooks";
 import { navigate } from "@/core/router";
@@ -26,6 +30,7 @@ import type { ToolPageProps } from "@/registry/tools";
 import {
   Badge,
   Button,
+  Checkbox,
   Dialog,
   EmptyState,
   ErrorState,
@@ -35,8 +40,10 @@ import {
   Page,
   PageHeader,
   Panel,
+  PathPicker,
   SearchInput,
   Table,
+  Tag,
   Toolbar,
   prompt,
   toast,
@@ -50,6 +57,32 @@ import s from "./NasFiles.module.css";
 interface NasConfig {
   portalUrl?: string;
   smbMountHint?: string;
+  localSyncHint?: string;
+}
+
+interface NasMountRoot {
+  id: string;
+  name: string;
+  kind: "sandbox" | "local" | "smb" | string;
+  rootPath: string;
+  readOnly?: boolean;
+  builtIn?: boolean;
+  available: boolean;
+}
+
+interface DualActiveNode {
+  ip: string;
+  unc: string;
+  reachable: boolean;
+  latencyMs: number;
+  message?: string;
+}
+
+interface DualActiveStatus {
+  selectedIp: string;
+  selectedUnc: string;
+  preferredGroup?: string;
+  nodes: DualActiveNode[];
 }
 
 interface NasItem {
@@ -61,7 +94,10 @@ interface NasItem {
   downloadUrl?: string;
 }
 
-interface NasListResp {
+interface NasV2ListResp {
+  mount?: NasMountRoot;
+  mounts?: NasMountRoot[];
+  dualActive?: DualActiveStatus;
   currentDir: string;
   items: NasItem[];
   config?: NasConfig;
@@ -69,11 +105,25 @@ interface NasListResp {
 
 export default function NasFiles({ tool }: ToolPageProps) {
   const admin = isAdmin();
+  const inShell = isInDesktopShell();
+
+  const [mountId, setMountId] = useState("default");
   const [dir, setDir] = useState("");
   const [search, setSearch] = useState("");
   const [uploading, setUploading] = useState(false);
   const [downloadingPath, setDownloadingPath] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [probingDual, setProbingDual] = useState(false);
+
+  // QuickConnect 实时下载回传状态
+  const [remoteDlStatus, setRemoteDlStatus] = useState("");
+
+  // 添加白名单挂载根弹窗
+  const [mountOpen, setMountOpen] = useState(false);
+  const [newMountName, setNewMountName] = useState("");
+  const [newMountPath, setNewMountPath] = useState("");
+  const [newMountRo, setNewMountRo] = useState(false);
+  const [savingMount, setSavingMount] = useState(false);
 
   // 门户配置弹窗（管理员）
   const [cfgOpen, setCfgOpen] = useState(false);
@@ -82,13 +132,53 @@ export default function NasFiles({ tool }: ToolPageProps) {
   const [savingCfg, setSavingCfg] = useState(false);
 
   const req = useAsync(async () => {
-    return api<NasListResp>(`/api/v1/studio/nas/list${qs({ dir })}`);
-  }, [dir]);
+    try {
+      return await api<NasV2ListResp>(`/api/v1/studio/nas/v2/list${qs({ mountId, dir })}`);
+    } catch {
+      const legacy = await api<NasV2ListResp>(`/api/v1/studio/nas/list${qs({ dir })}`);
+      return legacy;
+    }
+  }, [mountId, dir]);
+
+  useEffect(() => {
+    if (!inShell) return;
+    const unsubProg = onDesktopMessage("nas_download_progress", (msg) => {
+      if (msg?.fileName) {
+        const mb = ((Number(msg.bytesReceived) || 0) / (1024 * 1024)).toFixed(1);
+        setRemoteDlStatus(`QuickConnect 下载中：${msg.fileName} · ${mb} MB${msg.percent ? ` (${msg.percent}%)` : ""}`);
+      }
+    });
+    const unsubDone = onDesktopMessage("nas_download_completed", (msg) => {
+      if (msg?.ok) {
+        setRemoteDlStatus(`已下载至本地：${msg.savePath}`);
+        toast.success(`NAS 文件已保存：${msg.savePath}`);
+      } else if (msg?.error) {
+        setRemoteDlStatus(`下载中断：${msg.fileName || ""} (${msg.error})`);
+        toast.warning(`NAS 下载中断：${msg.error}`);
+      }
+    });
+    const unsubMix = onDesktopMessage("nas_use_folder_for_mix", (msg) => {
+      if (msg?.folderPath) {
+        toast.info(`已同步 NAS 素材目录：${msg.folderPath}，正在跳转智能混剪…`);
+        navigate("smart-mix");
+      }
+    });
+    return () => {
+      unsubProg();
+      unsubDone();
+      unsubMix();
+    };
+  }, [inShell]);
 
   const currentDir = req.data?.currentDir || "";
   const cfg = req.data?.config || {};
+  const mounts = req.data?.mounts || [
+    { id: "default", name: "团队共享沙盒目录", kind: "sandbox", rootPath: "", builtIn: true, available: true },
+  ];
+  const activeMount = mounts.find((m) => m.id === mountId) || req.data?.mount || mounts[0];
+  const dualActive = req.data?.dualActive;
   const safePortalUrl = safeHttpHref(cfg.portalUrl, "https://quickconnect.cn/zzdy-nas");
-  const smbHint = cfg.smbMountHint || "\\\\NAS-STUDIO\\HuahuaShared";
+  const smbHint = dualActive?.selectedUnc ? `${dualActive.selectedUnc}短剧项目\\剧集素材共享` : cfg.smbMountHint || "\\\\192.168.110.221\\短剧项目\\剧集素材共享";
   const items = req.data?.items || [];
 
   const parts = useMemo(() => currentDir.split("/").filter(Boolean), [currentDir]);
@@ -96,12 +186,96 @@ export default function NasFiles({ tool }: ToolPageProps) {
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = q ? items.filter((it) => it.name.toLowerCase().includes(q)) : items;
-    // 文件夹排在前面
     return [...list].sort((a, b) => {
       if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
       return a.name.localeCompare(b.name, "zh-CN");
     });
   }, [items, search]);
+
+  async function handleProbeDualActive() {
+    setProbingDual(true);
+    try {
+      const res = await api<{ dualActive: DualActiveStatus }>("/api/v1/studio/nas/v2/dual-active", {
+        method: "POST",
+        body: { group: "" },
+      });
+      if (inShell) {
+        postDesktopShellMessage({ type: "probe_nas_dual_active", action: "probe_nas_dual_active" });
+      }
+      const da = res.dualActive;
+      const alive = (da?.nodes || []).filter((n) => n.reachable).map((n) => n.ip);
+      toast.success(
+        alive.length
+          ? `双活探测完成：在线节点 ${alive.join(" / ")}，当前主用 ${da.selectedIp}`
+          : `未检测到内网 221/220 SMB 在线，当前保留 ${da?.selectedIp || "192.168.110.221"}（外网请用 QuickConnect）`
+      );
+      await req.reload({ silent: true });
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setProbingDual(false);
+    }
+  }
+
+  function handleOpenQuickConnect() {
+    if (inShell) {
+      postDesktopShellMessage({
+        type: "open_nas_remote",
+        action: "open_nas_remote",
+        portalUrl: safePortalUrl,
+        downloadDir: cfg.localSyncHint || "",
+      });
+      toast.success("正在打开内嵌群晖 QuickConnect 远程下载窗（自动回传下载进度）");
+      return;
+    }
+    window.open(safePortalUrl, "_blank", "noopener,noreferrer");
+  }
+
+  async function handleAddMount() {
+    if (!newMountPath.trim()) {
+      toast.warning("请先通过文件夹选择器选择本地或局域网 SMB 挂载目录");
+      return;
+    }
+    setSavingMount(true);
+    try {
+      const res = await api<{ mount: NasMountRoot }>("/api/v1/studio/nas/v2/mounts", {
+        method: "POST",
+        body: {
+          name: newMountName.trim(),
+          rootPath: newMountPath.trim(),
+          readOnly: newMountRo,
+        },
+      });
+      setMountOpen(false);
+      setNewMountName("");
+      setNewMountPath("");
+      setNewMountRo(false);
+      if (res.mount?.id) {
+        setMountId(res.mount.id);
+        setDir("");
+      }
+      toast.success(`已添加真实挂载目录：${res.mount?.name || newMountPath}`);
+      await req.reload({ silent: true });
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setSavingMount(false);
+    }
+  }
+
+  async function handleRemoveMount(id: string) {
+    try {
+      await api("/api/v1/studio/nas/v2/mounts/remove", { method: "POST", body: { mountId: id } });
+      if (mountId === id) {
+        setMountId("default");
+        setDir("");
+      }
+      toast.success("已移除挂载目录");
+      await req.reload({ silent: true });
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  }
 
   async function handleUploadFiles(files: File[]) {
     if (!files.length) return;
@@ -109,13 +283,13 @@ export default function NasFiles({ tool }: ToolPageProps) {
     let okCount = 0;
     try {
       for (const f of files) {
-        await uploadForm("/api/v1/studio/nas/upload", { dir: currentDir }, f, f.name);
+        await uploadForm("/api/v1/studio/nas/v2/upload", { mountId, dir: currentDir }, f, f.name);
         okCount++;
       }
       toast.success(
         okCount === 1
-          ? `已上传至共享目录：${files[0].name}`
-          : `已成功上传 ${okCount} 个文件至当前共享目录`
+          ? `已流式上传至「${activeMount?.name || "共享目录"}」：${files[0].name}`
+          : `已流式上传 ${okCount} 个文件`
       );
       await req.reload({ silent: true });
     } catch (e) {
@@ -131,7 +305,7 @@ export default function NasFiles({ tool }: ToolPageProps) {
   async function handleCreateFolder() {
     const folderName = await prompt({
       title: "新建共享文件夹",
-      message: "将在当前目录下创建子文件夹（请勿包含 .. 或路径斜杠）",
+      message: `将在「${activeMount?.name || "当前挂载根"}」下创建子文件夹（请勿包含 .. 或斜杠）`,
       defaultValue: "EP01_成片交接",
       placeholder: "输入文件夹名称",
     });
@@ -143,7 +317,7 @@ export default function NasFiles({ tool }: ToolPageProps) {
     }
     const rel = currentDir ? `${currentDir}/${clean}` : clean;
     try {
-      await api("/api/v1/studio/nas/mkdir", { method: "POST", body: { dir: rel } });
+      await api("/api/v1/studio/nas/v2/mkdir", { method: "POST", body: { mountId, dir: rel } });
       toast.success(`已创建文件夹「${clean}」`);
       await req.reload({ silent: true });
     } catch (e) {
@@ -153,10 +327,11 @@ export default function NasFiles({ tool }: ToolPageProps) {
 
   async function handleDownload(item: NasItem) {
     const rel = item.relPath || (currentDir ? `${currentDir}/${item.name}` : item.name);
-    const path = item.downloadUrl || `/api/v1/studio/nas/download${qs({ path: rel })}`;
+    const dlUrl =
+      item.downloadUrl || `/api/v1/studio/nas/v2/download${qs({ mountId, path: rel })}`;
     setDownloadingPath(rel);
     try {
-      await downloadFile(path, item.name);
+      await downloadFile(dlUrl, item.name);
       toast.success(`开始下载：${item.name}`);
     } catch (e) {
       toast.error(errMsg(e));
@@ -299,7 +474,7 @@ export default function NasFiles({ tool }: ToolPageProps) {
         },
       },
     ],
-    [currentDir, downloadingPath] // eslint-disable-line react-hooks/exhaustive-deps
+    [currentDir, downloadingPath, mountId] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   return (
@@ -308,11 +483,17 @@ export default function NasFiles({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="安全浏览团队共享素材与成片交接目录，支持拖拽上传、新建子目录与群晖门户直连"
+        description="真实本地/SMB 挂载根白名单管理、内网 221/220 双活容灾热切、流式上传与内嵌群晖 QuickConnect 下载进度回传"
         actions={
           <>
             <Button icon={<RefreshCw />} onClick={() => req.reload()}>
               刷新
+            </Button>
+            <Button icon={<Activity />} loading={probingDual} onClick={handleProbeDualActive}>
+              双活探测 221/220
+            </Button>
+            <Button icon={<Plus />} onClick={() => setMountOpen(true)}>
+              挂载本地/SMB 目录
             </Button>
             {admin && (
               <Button icon={<Settings2 />} onClick={openConfigDialog}>
@@ -323,40 +504,43 @@ export default function NasFiles({ tool }: ToolPageProps) {
               新建文件夹
             </Button>
             <Button variant="primary" icon={<Upload />} loading={uploading} onClick={pickFiles}>
-              上传文件
+              流式上传
             </Button>
           </>
         }
       />
 
       <div className={ws.sectionGap}>
-        {/* 外网门户与内网 SMB 连接指引 */}
+        {/* 外网门户与双活 221/220 SMB 连接状态 */}
         <div className={s.connGrid}>
           <div className={s.connCard}>
             <div className="hh-row hh-gap-3" style={{ minWidth: 0 }}>
               <Globe size={18} className="hh-accent" style={{ flexShrink: 0 }} />
               <div style={{ minWidth: 0 }}>
-                <div className="hh-xs hh-subtle">群晖外网直连门户</div>
+                <div className="hh-xs hh-subtle">群晖 QuickConnect 外网直连门户</div>
                 <div className="hh-small hh-strong hh-ellipsis" title={safePortalUrl}>
                   {safePortalUrl}
                 </div>
+                {remoteDlStatus && <div className="hh-xs hh-accent">{remoteDlStatus}</div>}
               </div>
             </div>
-            <Button
-              size="sm"
-              variant="soft"
-              icon={<ExternalLink />}
-              onClick={() => window.open(safePortalUrl, "_blank", "noopener,noreferrer")}
-            >
-              打开
+            <Button size="sm" variant="soft" icon={<ExternalLink />} onClick={handleOpenQuickConnect}>
+              {inShell ? "内嵌打开" : "打开"}
             </Button>
           </div>
 
           <div className={s.connCard}>
             <div className="hh-row hh-gap-3" style={{ minWidth: 0 }}>
-              <HardDrive size={18} className="hh-accent" style={{ flexShrink: 0 }} />
+              <Server size={18} className="hh-accent" style={{ flexShrink: 0 }} />
               <div style={{ minWidth: 0 }}>
-                <div className="hh-xs hh-subtle">内网 SMB 挂载路径</div>
+                <div className="hh-row hh-gap-2 hh-row-wrap">
+                  <span className="hh-xs hh-subtle">双活内网 SMB 共享（当前主用 {dualActive?.selectedIp || "192.168.110.221"}）</span>
+                  {(dualActive?.nodes || []).map((n) => (
+                    <Badge key={n.ip} tone={n.reachable ? "success" : "neutral"}>
+                      {n.ip.slice(-3)} {n.reachable ? `在线 ${n.latencyMs}ms` : "离线"}
+                    </Badge>
+                  ))}
+                </div>
                 <div className={clsx("hh-small hh-strong hh-ellipsis hh-selectable", ws.mono)} title={smbHint}>
                   {smbHint}
                 </div>
@@ -367,7 +551,7 @@ export default function NasFiles({ tool }: ToolPageProps) {
               icon={<Copy />}
               onClick={async () => {
                 const ok = await copyText(smbHint);
-                if (ok) toast.success("SMB 路径已复制到剪贴板");
+                if (ok) toast.success("双活 SMB 路径已复制到剪贴板");
               }}
             >
               复制
@@ -375,11 +559,33 @@ export default function NasFiles({ tool }: ToolPageProps) {
           </div>
         </div>
 
+        {/* 白名单挂载根切换条 */}
+        <div className="hh-row hh-row-wrap hh-gap-2" style={{ alignItems: "center" }}>
+          <HardDrive size={14} className="hh-subtle" />
+          <span className="hh-xs hh-subtle">已授权挂载根：</span>
+          {mounts.map((m) => (
+            <Tag
+              key={m.id}
+              active={mountId === m.id}
+              onClick={() => {
+                setMountId(m.id);
+                setDir("");
+              }}
+              onRemove={!m.builtIn ? () => void handleRemoveMount(m.id) : undefined}
+            >
+              <span>
+                {m.name} ({m.kind === "smb" ? "SMB" : m.kind === "local" ? "本机" : "沙盒"}
+                {!m.available ? " · 离线" : ""})
+              </span>
+            </Tag>
+          ))}
+        </div>
+
         {/* 面包屑路径导航与搜索 */}
         <Toolbar>
           <div className={s.breadcrumb}>
             <Button size="sm" variant={currentDir === "" ? "soft" : "ghost"} icon={<HomeIcon />} onClick={() => setDir("")}>
-              共享根目录
+              {activeMount?.name || "共享根目录"}
             </Button>
             {parts.map((p, idx) => {
               const subPath = parts.slice(0, idx + 1).join("/");
@@ -409,7 +615,7 @@ export default function NasFiles({ tool }: ToolPageProps) {
           />
         </Toolbar>
 
-        {/* 文件列表（支持拖拽上传） */}
+        {/* 文件列表 */}
         <div
           className={clsx(dragOver && s.dropHighlight)}
           style={{ borderRadius: "var(--r-md)" }}
@@ -426,8 +632,8 @@ export default function NasFiles({ tool }: ToolPageProps) {
           }}
         >
           <Panel
-            title={currentDir ? `目录：/${currentDir}` : "共享根目录"}
-            subtitle={`共 ${filteredItems.length} 项 · 支持直接拖入文件上传`}
+            title={currentDir ? `${activeMount?.name || "NAS"}：/${currentDir}` : `${activeMount?.name || "共享根目录"}`}
+            subtitle={`共 ${filteredItems.length} 项 · 中文/空格/特殊符号文件名自动转义 · io.CopyBuffer 流式传输`}
             flush
           >
             {req.loading && !req.data ? (
@@ -441,11 +647,11 @@ export default function NasFiles({ tool }: ToolPageProps) {
             ) : filteredItems.length === 0 ? (
               <EmptyState
                 cat
-                title={search ? "当前目录没有匹配项" : "当前共享文件夹为空"}
+                title={search ? "当前目录没有匹配项" : "当前挂载目录为空"}
                 description={
                   search
                     ? "换个关键词试试"
-                    : "可将素材或成片拖入此处上传，或点击右上角「新建文件夹」整理交接目录"
+                    : "可将素材或成片拖入此处流式上传，或点击右上角「新建文件夹」整理交接目录"
                 }
                 action={
                   !search ? (
@@ -478,6 +684,40 @@ export default function NasFiles({ tool }: ToolPageProps) {
         </div>
       </div>
 
+      {/* 添加真实本地/SMB 挂载根白名单弹窗（使用 PathPicker） */}
+      <Dialog
+        open={mountOpen}
+        onClose={() => setMountOpen(false)}
+        title="挂载真实本地或局域网 SMB 共享目录"
+        description="加入白名单后可直接浏览与流式传输真实磁盘或 \\\\192.168.110.221\\... 共享文件，严格防路径穿越越界"
+        icon={<HardDrive />}
+        size="md"
+        footer={
+          <>
+            <Button onClick={() => setMountOpen(false)}>取消</Button>
+            <Button variant="primary" loading={savingMount} onClick={handleAddMount}>
+              加入挂载白名单
+            </Button>
+          </>
+        }
+      >
+        <div className="hh-col hh-gap-3">
+          <Field label="选择本机目录或输入 SMB 共享根路径" required hint="支持本机目录如 D:\\花花NAS素材 或局域网共享 \\\\192.168.110.221\\短剧项目">
+            <PathPicker
+              mode="folder"
+              title="选择要挂载的本地或局域网 SMB 文件夹"
+              value={newMountPath}
+              onChange={setNewMountPath}
+              placeholder="例如 D:\\短剧项目 或 \\\\192.168.110.221\\短剧项目"
+            />
+          </Field>
+          <Field label="显示名称" hint="留空则自动取目录名">
+            <Input value={newMountName} onChange={(e) => setNewMountName(e.target.value)} placeholder="如：221主共享 / 本地素材盘" />
+          </Field>
+          <Checkbox checked={newMountRo} onChange={setNewMountRo} label="仅只读浏览（禁止在此挂载根上传或新建目录）" />
+        </div>
+      </Dialog>
+
       {/* 管理员门户配置弹窗 */}
       <Dialog
         open={cfgOpen}
@@ -508,7 +748,7 @@ export default function NasFiles({ tool }: ToolPageProps) {
               mono
               value={smbInput}
               onChange={(e) => setSmbInput(e.target.value)}
-              placeholder="\\NAS-STUDIO\HuahuaShared"
+              placeholder="\\192.168.110.221\短剧项目\剧集素材共享"
             />
           </Field>
         </div>

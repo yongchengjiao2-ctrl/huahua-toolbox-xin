@@ -43,6 +43,12 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 	mux.HandleFunc("/api/v1/skills/categories", func(w http.ResponseWriter, r *http.Request) {
 		s.handleCategories(w, r)
 	})
+	mux.HandleFunc("/api/v1/skills/sync-yingce", func(w http.ResponseWriter, r *http.Request) {
+		s.handleSyncYingce(w, r, opts)
+	})
+	mux.HandleFunc("/api/v1/skills/yingce-status", func(w http.ResponseWriter, r *http.Request) {
+		s.handleYingceStatus(w, r)
+	})
 }
 
 // =============================================================================
@@ -297,7 +303,7 @@ func (s *Service) handleUploadPackage(w http.ResponseWriter, r *http.Request, op
 			file, hdr, err = r.FormFile("package")
 		}
 		if err != nil {
-			writeSkillErr(w, newSkillError(http.StatusBadRequest, ErrCodeInvalidRequest, "请上传名为 file 或 package 的 .md / .json 技能包文件", nil))
+			writeSkillErr(w, newSkillError(http.StatusBadRequest, ErrCodeInvalidRequest, "请上传名为 file 或 package 的 .zip / .md / .json 技能包文件", nil))
 			return
 		}
 		defer func() { _ = file.Close() }()
@@ -473,6 +479,50 @@ func (s *Service) handleCategories(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"categories": cats,
+	})
+}
+
+func (s *Service) handleSyncYingce(w http.ResponseWriter, r *http.Request, opts RouteOptions) {
+	if r.Method != http.MethodPost {
+		writeSkillErr(w, newSkillError(http.StatusMethodNotAllowed, ErrCodeMethodNotAllowed, "仅支持 POST 方法同步至影策本地技能库", nil))
+		return
+	}
+	actor, ok := enforceAuth(w, r, opts)
+	if !ok {
+		return
+	}
+	raw, err := readLimitedBody(r.Body, 64<<10)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	var req struct {
+		SkillID string `json:"skillId"`
+		ID      string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		writeSkillErr(w, newSkillError(http.StatusBadRequest, ErrCodeInvalidRequest, fmt.Sprintf("请求体 JSON 解析失败: %v", err), nil))
+		return
+	}
+	res, err := s.SyncSkillToYingceDisk(actor, firstNonEmpty(req.SkillID, req.ID))
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":   true,
+		"sync": res,
+	})
+}
+
+func (s *Service) handleYingceStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeSkillErr(w, newSkillError(http.StatusMethodNotAllowed, ErrCodeMethodNotAllowed, "仅支持 GET 方法查询影策技能包同步状态", nil))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"yingce": s.GetYingceSyncStatus(),
 	})
 }
 

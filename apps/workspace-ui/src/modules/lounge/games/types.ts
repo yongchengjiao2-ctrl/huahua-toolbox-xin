@@ -1,7 +1,7 @@
 import { api } from "@/core/api";
 import { useConn } from "@/core/conn";
 
-export type EntTab = "games" | "film" | "piik";
+export type EntTab = "games" | "music" | "film" | "piik";
 
 export type ArcadeGameId =
   | "doudizhu"
@@ -166,6 +166,123 @@ export interface PiikPeer {
   displayName: string;
 }
 
+export interface LxMusicStatus {
+  detected: boolean;
+  exePath: string;
+  dirPath: string;
+  dataDir: string;
+  dailyDir: string;
+  sourceFile?: string;
+  bootstrapDetected: boolean;
+  sourcesJsonDetected: boolean;
+  exeSizeBytes: number;
+  running: boolean;
+  pid?: number;
+}
+
+export interface HuahuaFilmStatus {
+  detected: boolean;
+  exeDetected: boolean;
+  toolsDetected: boolean;
+  exePath: string;
+  toolsDir: string;
+  sourcesPath?: string;
+  sourceCount: number;
+  running: boolean;
+  pid?: number;
+  bossRestoreSupported: boolean;
+  lastRestoreAt?: string;
+}
+
+export interface FcRomEntry {
+  id: string;
+  name: string;
+  file: string;
+  sizeBytes: number;
+  prgKb: number;
+  chrKb: number;
+  validInes: boolean;
+  compatible: boolean;
+  romUrl: string;
+}
+
+export interface FcRomListResponse {
+  detected: boolean;
+  arcadeDir: string;
+  jsnesReady: boolean;
+  emulatorUrl: string;
+  totalCount: number;
+  compatibleCount: number;
+  matchedCount: number;
+  roms: FcRomEntry[];
+}
+
+export interface ArcadeGameEntry {
+  id: string;
+  category: string;
+  icon: string;
+  name: string;
+  description: string;
+  relPath: string;
+  entryUrl: string;
+  leaderboardKey?: string;
+  scored: boolean;
+  available: boolean;
+}
+
+export interface ArcadeCatalogResponse {
+  detected: boolean;
+  arcadeDir: string;
+  totalFcRoms: number;
+  compatibleFcRoms: number;
+  tankReady: boolean;
+  bridgeReady: boolean;
+  fcEmulatorReady: boolean;
+  republicReady: boolean;
+  tankEntryUrl: string;
+  fcEntryUrl: string;
+  games: ArcadeGameEntry[];
+}
+
+export interface RepublicStatus {
+  detected: boolean;
+  arcadeDir: string;
+  manifestPath?: string;
+  repairScript?: string;
+  repairScriptText?: string;
+  build?: string;
+  manifestFiles: number;
+  installedExe?: string;
+  installed: boolean;
+}
+
+export interface LANInterfaceInfo {
+  name: string;
+  ip: string;
+  cidr?: string;
+  subnet: string;
+  preferred: boolean;
+  isVirtual: boolean;
+}
+
+export interface PiikLANStatus {
+  detected: boolean;
+  exePath: string;
+  piikDir: string;
+  captureExeDetected: boolean;
+  enableLanScript?: string;
+  running: boolean;
+  pid?: number;
+  lanAddress: string;
+  port: number;
+  lanUrl: string;
+  hostUrl: string;
+  qrUrl: string;
+  preferredAddress: string;
+  interfaces: LANInterfaceInfo[];
+  startedAt?: string;
+}
+
 export function currentPlayerDisplayName(fallback = "花花创作者"): string {
   const u = useConn.getState().user;
   return (u && (u.displayName || u.username)) || fallback;
@@ -192,6 +309,36 @@ export async function submitGameScore(
     },
   });
   return res?.leaderboards || null;
+}
+
+/** 向 Wave2 真实游戏战绩接口提交来自 bridge.js 运行时的真实得分（拒绝 0 分与随机假分） */
+export async function submitVerifiedArcadeScore(params: {
+  gameId: LeaderboardGameKey;
+  score: number;
+  level?: number;
+  done?: boolean;
+  sessionId?: string;
+}): Promise<LeaderboardsMap | null> {
+  const rounded = Math.round(params.score);
+  if (rounded <= 0) return null;
+  const playerName = currentPlayerDisplayName();
+  try {
+    const res = await api<{ leaderboards?: LeaderboardsMap }>("/api/v1/ecosystem/arcade/score", {
+      method: "POST",
+      body: {
+        gameId: params.gameId,
+        score: rounded,
+        level: Number(params.level || 1),
+        done: Boolean(params.done),
+        sessionId: params.sessionId || "",
+        source: "bridge",
+        displayName: playerName,
+      },
+    });
+    return res?.leaderboards || null;
+  } catch {
+    return submitGameScore(params.gameId, rounded, params.level || 1);
+  }
 }
 
 /** 判断键盘事件是否发生在输入控件内 */

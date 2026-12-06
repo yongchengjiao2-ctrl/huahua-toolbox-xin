@@ -4,6 +4,8 @@ import {
   Eye,
   EyeOff,
   Focus,
+  FolderOpen,
+  Footprints,
   Hand,
   Monitor,
   Pin,
@@ -15,7 +17,7 @@ import {
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg, qs } from "@/core/api";
-import { isInDesktopShell } from "@/core/desktop";
+import { isInDesktopShell, openInExplorer, pickFolder } from "@/core/desktop";
 import { clsx } from "@/core/format";
 import { useAsync, useDebounced } from "@/core/hooks";
 import {
@@ -53,21 +55,42 @@ interface PetCharacter {
   id: string;
   name: string;
   source: string;
+  category?: string;
   author: string;
   license: string;
   frames: number;
+  columns?: number;
+  kind?: string;
   avatar?: string;
   bundled?: boolean;
+  bundledFile?: string;
+  localReady?: boolean;
+  spriteUrl?: string;
+  previewUrl?: string;
 }
 
-interface PetsCatalogRes {
-  characters?: PetCharacter[];
+interface PetLibraryCategory {
+  name: string;
+  totalCount: number;
+  readyCount: number;
+}
+
+interface PetsLibraryRes {
+  detected?: boolean;
+  petLibraryDir?: string;
+  catalogCount?: number;
+  bundledCount?: number;
+  localReadyCount?: number;
   totalCount?: number;
+  matchedCount?: number;
+  categories?: PetLibraryCategory[];
+  characters?: PetCharacter[];
   state?: PetConfig;
 }
 
 const ACTION_ICONS: Record<PetAction, React.ReactNode> = {
   idle: <Wind size={14} />,
+  walk: <Footprints size={14} />,
   wave: <Hand size={14} />,
   jump: <Zap size={14} />,
   focus: <Focus size={14} />,
@@ -85,16 +108,31 @@ export default function DesktopPet({ tool }: ToolPageProps) {
   const updateStore = usePetStore((st) => st.update);
 
   const [query, setQuery] = useState("");
-  const debouncedQuery = useDebounced(query, 280);
+  const debouncedQuery = useDebounced(query, 240);
+  const [category, setCategory] = useState("");
+  const [localOnly, setLocalOnly] = useState(false);
+  const [pageLimit, setPageLimit] = useState(60);
   const [busyKey, setBusyKey] = useState<string>("");
   const [draftSize, setDraftSize] = useState<number | null>(null);
 
-  const { data, error, loading, reload } = useAsync<PetsCatalogRes>(
-    () => api<PetsCatalogRes>(`/api/v1/ecosystem/pets${qs({ q: debouncedQuery.trim(), limit: 60 })}`),
-    [debouncedQuery]
-  );
+  const { data, error, loading, reload } = useAsync<PetsLibraryRes>(async () => {
+    try {
+      return await api<PetsLibraryRes>(
+        `/api/v1/ecosystem/pets/library${qs({
+          q: debouncedQuery.trim(),
+          category,
+          localOnly: localOnly ? "1" : "",
+          limit: pageLimit,
+        })}`
+      );
+    } catch {
+      // 兼容尚未挂接 Wave2 路由时的老接口
+      return await api<PetsLibraryRes>(
+        `/api/v1/ecosystem/pets${qs({ q: debouncedQuery.trim(), limit: pageLimit })}`
+      );
+    }
+  }, [debouncedQuery, category, localOnly, pageLimit]);
 
-  // 首次或接口返回状态时同步到全局桌宠 store（避免覆盖原生同步）
   useEffect(() => {
     if (data?.state) {
       applyStore(data.state);
@@ -112,9 +150,12 @@ export default function DesktopPet({ tool }: ToolPageProps) {
     };
 
   const characters = data?.characters || [];
-  const totalCount = data?.totalCount ?? characters.length;
+  const categories = data?.categories || [];
+  const catalogCount = data?.catalogCount || data?.totalCount || characters.length;
+  const matchedCount = data?.matchedCount ?? characters.length;
+  const currentCharMeta = characters.find((c) => c.id === cfg.characterId);
   const currentSize = draftSize ?? Math.max(PET_SIZE_MIN, Math.min(PET_SIZE_MAX, Number(cfg.sizePx || PET_SIZE_DEFAULT)));
-  const previewPx = Math.round(112 + ((currentSize - PET_SIZE_MIN) / (PET_SIZE_MAX - PET_SIZE_MIN)) * 60);
+  const previewPx = Math.round(124 + ((currentSize - PET_SIZE_MIN) / (PET_SIZE_MAX - PET_SIZE_MIN)) * 64);
   const inShell = isInDesktopShell();
 
   const applyPatch = useCallback(
@@ -142,9 +183,31 @@ export default function DesktopPet({ tool }: ToolPageProps) {
     [applyPatch, cfg.sizePx]
   );
 
+  const handleMountPetLibrary = async () => {
+    if (!inShell) {
+      toast.info("请在桌面客户端中点击选择本机 tools\\pet-library 目录。");
+      return;
+    }
+    setBusyKey("mount");
+    try {
+      const picked = await pickFolder({ title: "选择包含 catalog.json 的 pet-library 精灵目录" });
+      if (picked.cancelled || !picked.path) return;
+      const res = await api<{ ok?: boolean; catalogCount?: number; petLibraryDir?: string }>(
+        "/api/v1/ecosystem/pets/mount",
+        { method: "POST", body: { path: picked.path } }
+      );
+      toast.success(`已挂载真精灵图集库（共 ${res.catalogCount || 469} 只角色）`);
+      reload();
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusyKey("");
+    }
+  };
+
   const handlePreviewInteract = () => {
     const nextAction: PetAction = cfg.action === "jump" ? "wave" : "jump";
-    applyPatch({ action: nextAction }, `act-${nextAction}`, nextAction === "jump" ? "花花开心地跳了一下" : "花花向你元气招手");
+    applyPatch({ action: nextAction }, `act-${nextAction}`, nextAction === "jump" ? "桌宠开心地跳了一下" : "桌宠向你元气招手");
   };
 
   return (
@@ -152,14 +215,24 @@ export default function DesktopPet({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="选择金渐层花花、鲸鱼娘等开源桌面伴侣，自由调节尺寸、动作与置顶方式"
+        description="真实 RGBA 透明精灵图集引擎（469 只开源桌宠 + Win32 UpdateLayeredWindow 无抢焦透明置顶 + 内置金渐层花花回退）"
         badge={
-          <Badge tone={cfg.enabled ? "success" : "neutral"} dot>
-            {cfg.enabled ? "陪伴中" : "已隐藏"}
-          </Badge>
+          <div className="hh-row hh-gap-1">
+            <Badge tone={cfg.enabled ? "success" : "neutral"} dot>
+              {cfg.enabled ? "陪伴中" : "已隐藏"}
+            </Badge>
+            <Badge tone={data?.detected ? "accent" : "info"}>
+              {data?.detected ? `真图集已就绪 · ${catalogCount} 只` : `收录 ${catalogCount} 只`}
+            </Badge>
+          </div>
         }
         actions={
           <>
+            {inShell && (
+              <Button icon={<FolderOpen />} loading={busyKey === "mount"} onClick={handleMountPetLibrary}>
+                挂载精灵目录
+              </Button>
+            )}
             <Button icon={<RefreshCw />} onClick={() => reload()} disabled={loading}>
               刷新角色库
             </Button>
@@ -182,22 +255,29 @@ export default function DesktopPet({ tool }: ToolPageProps) {
       />
 
       <Panel
-        title="伴侣控制台"
+        title="真实 RGBA 精灵伴侣控制台"
         subtitle={`当前角色：${cfg.characterName || PET_DEFAULT_NAME} · ${petActionLabel(cfg.action)}`}
         icon={<Sparkles size={15} />}
         actions={
-          <Badge tone={inShell ? "accent" : "info"} icon={<Monitor size={12} />}>
-            {inShell ? "桌面透明置顶窗口" : "网页悬浮伴侣"}
-          </Badge>
+          <div className="hh-row-wrap hh-gap-2">
+            {data?.petLibraryDir && inShell && (
+              <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} onClick={() => openInExplorer(data.petLibraryDir!, false)}>
+                定位 pet-library
+              </Button>
+            )}
+            <Badge tone={inShell ? "accent" : "info"} icon={<Monitor size={12} />}>
+              {inShell ? "UpdateLayeredWindow 透明置顶（不抢焦点）" : "网页透明精灵伴侣"}
+            </Badge>
+          </div>
         }
       >
         <div className={s.heroGrid}>
-          {/* 左侧实时预览舞台 */}
+          {/* 左侧实时 RGBA 精灵预览舞台 */}
           <div
             className={s.stage}
             role="button"
             tabIndex={0}
-            title="点击与当前桌宠互动"
+            title="点击与当前精灵桌宠互动"
             onClick={handlePreviewInteract}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
@@ -206,20 +286,31 @@ export default function DesktopPet({ tool }: ToolPageProps) {
               }
             }}
           >
-            <PetAvatar characterId={cfg.characterId} action={cfg.action} size={previewPx} />
+            <PetAvatar
+              characterId={cfg.characterId}
+              action={cfg.action}
+              size={previewPx}
+              animated
+              spriteUrl={currentCharMeta?.spriteUrl}
+              previewUrl={currentCharMeta?.previewUrl}
+              frames={currentCharMeta?.frames}
+              columns={currentCharMeta?.columns}
+              kind={currentCharMeta?.kind}
+              localReady={currentCharMeta?.localReady}
+            />
             <div className={s.stageMeta}>
               <div className={s.stageName}>{cfg.characterName || PET_DEFAULT_NAME}</div>
               <div className="hh-row hh-gap-1">
                 <Badge tone="accent">{petActionLabel(cfg.action)}</Badge>
                 <Badge>{currentSize} px</Badge>
               </div>
-              <div className={s.stageHint}>点击形象即可触发挥手或跳跃互动</div>
+              <div className={s.stageHint}>点击形象即可触发精灵互动动画</div>
             </div>
           </div>
 
           {/* 右侧控制项 */}
           <div className={s.controls}>
-            <Field label="互动动作" hint="修改后会立即同步至桌面透明窗口与网页悬浮桌宠">
+            <Field label="精灵互动动作" hint="修改后立即同步至桌面原生透明精灵层（支持走路巡逻、挥手、跳跃、专注）">
               <div className={s.actionGrid}>
                 {PET_ACTIONS.map((a) => {
                   const active = cfg.action === a.value;
@@ -292,16 +383,16 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                 label={
                   <span className="hh-row hh-gap-1">
                     <Pin size={14} />
-                    <span>窗口始终置顶（TopMost）</span>
+                    <span>窗口始终置顶（TopMost · ShowWithoutActivation）</span>
                   </span>
                 }
                 onChange={(v) => applyPatch({ topMost: v }, "topMost", v ? "已开启桌面置顶" : "已取消桌面置顶")}
               />
-              <span className="hh-small hh-subtle">
-                {inShell
-                  ? "桌面壳下支持原生透明抗锯齿拖拽与右键快捷菜单"
-                  : "网页模式下支持按住拖拽、双击跳跃与右键快捷菜单"}
-              </span>
+              {data?.petLibraryDir && (
+                <span className="hh-xs hh-subtle hh-mono hh-ellipsis" title={data.petLibraryDir}>
+                  精灵库路径：{data.petLibraryDir}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -315,96 +406,174 @@ export default function DesktopPet({ tool }: ToolPageProps) {
               <Button
                 size="sm"
                 variant="soft"
-                onClick={() => applyPatch({ enabled: true }, "toggle", "已召唤桌面宠物")}
+                onClick={() => applyPatch({ enabled: true }, "toggle", "已召唤真实精灵桌宠")}
               >
                 立即召唤
               </Button>
             }
           >
-            点击「立即召唤」或在下方选择任意角色，即可在屏幕角落呼出陪伴桌宠。
+            点击「立即召唤」或在下方 469 只精灵图集中选择任意角色，即可在屏幕角落呼出透明无抢焦桌宠。
           </Alert>
         )}
       </Panel>
 
       <Panel
-        title="桌宠角色库"
-        subtitle={`共收录 ${totalCount} 项开源桌宠角色 · 展示来源、作者与开源许可证`}
+        title="469 只真实桌宠精灵图集库"
+        subtitle={`共收录 ${catalogCount} 只角色（本地图集已就绪 ${data?.localReadyCount || 0} 只）· 支持按来源分类、搜索与一键切换`}
         actions={
-          <SearchInput
-            value={query}
-            onChange={setQuery}
-            placeholder="搜索花花小猫 / 鲸鱼娘 / 柯基 / DSH…"
-            size="sm"
-            style={{ width: 240 }}
-          />
+          <div className="hh-row-wrap hh-gap-2">
+            <Button
+              size="sm"
+              variant={localOnly ? "soft" : "ghost"}
+              onClick={() => setLocalOnly((v) => !v)}
+            >
+              {localOnly ? "仅看本地已就绪 ✓" : "仅看本地已就绪"}
+            </Button>
+            <SearchInput
+              value={query}
+              onChange={(val) => {
+                setQuery(val);
+                setPageLimit(60);
+              }}
+              placeholder="搜索花花 / Corgi / Otter / DSH / 作者…"
+              size="sm"
+              style={{ width: 240 }}
+            />
+          </div>
         }
       >
+        {categories.length > 0 && (
+          <div className="hh-row-wrap hh-gap-1" style={{ marginBottom: 12 }}>
+            <Button
+              size="sm"
+              variant={category === "" ? "soft" : "ghost"}
+              onClick={() => {
+                setCategory("");
+                setPageLimit(60);
+              }}
+            >
+              全部 ({data?.totalCount ?? catalogCount})
+            </Button>
+            {categories.map((c) => (
+              <Button
+                key={c.name}
+                size="sm"
+                variant={category === c.name ? "soft" : "ghost"}
+                onClick={() => {
+                  setCategory(c.name);
+                  setPageLimit(60);
+                }}
+              >
+                {c.name} ({c.totalCount})
+              </Button>
+            ))}
+          </div>
+        )}
+
         {loading && !data ? (
-          <LoadingBlock rows={5} label="加载桌宠角色库" />
+          <LoadingBlock rows={5} label="扫描本机 469 只精灵图集索引…" />
         ) : error ? (
           <ErrorState error={error} onRetry={() => reload()} />
         ) : characters.length === 0 ? (
           <EmptyState
             cat
-            title="没有找到匹配的桌宠角色"
-            description="试试清空关键词，或搜索「花花」「鲸鱼娘」「柯基」"
+            title="没有找到匹配的桌宠精灵"
+            description="试试清空筛选条件，或搜索「花花」「Corgi」「Otter」「DSH」"
             action={
-              query ? (
-                <Button size="sm" onClick={() => setQuery("")}>
+              query || category || localOnly ? (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setQuery("");
+                    setCategory("");
+                    setLocalOnly(false);
+                  }}
+                >
                   查看全部角色
                 </Button>
               ) : undefined
             }
           />
         ) : (
-          <div className={s.catalogGrid}>
-            {characters.map((p) => {
-              const isCurrent = p.id === cfg.characterId;
-              const switching = busyKey === `char-${p.id}`;
-              return (
-                <div key={p.id} className={clsx(s.charCard, isCurrent && s.charCardActive)}>
-                  <div className={s.charTop}>
-                    <div className={s.charThumb}>
-                      <PetAvatar characterId={p.id} action={isCurrent ? cfg.action : "idle"} size={48} animated={isCurrent} />
-                    </div>
-                    <div className={s.charInfo}>
-                      <div className={s.charName} title={p.name}>
-                        {p.name}
+          <>
+            <div className={s.catalogGrid}>
+              {characters.map((p) => {
+                const isCurrent = p.id === cfg.characterId;
+                const switching = busyKey === `char-${p.id}`;
+                return (
+                  <div key={p.id} className={clsx(s.charCard, isCurrent && s.charCardActive)}>
+                    <div className={s.charTop}>
+                      <div className={s.charThumb}>
+                        <PetAvatar
+                          characterId={p.id}
+                          action={isCurrent ? cfg.action : "idle"}
+                          size={48}
+                          animated={isCurrent && Boolean(p.localReady)}
+                          previewUrl={p.previewUrl}
+                          spriteUrl={p.spriteUrl}
+                          frames={p.frames}
+                          columns={p.columns}
+                          kind={p.kind}
+                          localReady={p.localReady}
+                        />
                       </div>
-                      <div className={s.charBadges}>
-                        <Badge tone="neutral">{p.license || "MIT"}</Badge>
-                        {p.bundled && <Badge tone="accent">内置</Badge>}
-                        <Badge tone="info">{p.frames || 48} 帧</Badge>
+                      <div className={s.charInfo}>
+                        <div className={s.charName} title={p.name}>
+                          {p.name}
+                        </div>
+                        <div className={s.charBadges}>
+                          <Badge tone="neutral">{p.license || "MIT"}</Badge>
+                          {p.localReady ? (
+                            <Badge tone="success">本地图集</Badge>
+                          ) : p.bundled ? (
+                            <Badge tone="accent">内置</Badge>
+                          ) : (
+                            <Badge tone="neutral">云端扩展</Badge>
+                          )}
+                          <Badge tone="info">{p.frames || 48} 帧</Badge>
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className={s.charMeta}>
-                    来源：{p.source || "Huahua Studio"} · 作者：{p.author || "开源社区"}
-                  </div>
+                    <div className={s.charMeta}>
+                      来源：{p.source || "Huahua Studio"} · 作者：{p.author || "开源社区"}
+                    </div>
 
-                  <div className={s.charFoot}>
-                    <Button
-                      size="sm"
-                      block
-                      variant={isCurrent ? "soft" : "secondary"}
-                      icon={isCurrent ? <Check /> : <Sparkles />}
-                      loading={switching}
-                      onClick={() =>
-                        applyPatch(
-                          { enabled: true, characterId: p.id },
-                          `char-${p.id}`,
-                          isCurrent && cfg.enabled ? `正在由「${p.name}」陪伴` : `已切换为「${p.name}」`
-                        )
-                      }
-                    >
-                      {isCurrent && cfg.enabled ? "当前陪伴中" : isCurrent ? "召唤此桌宠" : "切换为此桌宠"}
-                    </Button>
+                    <div className={s.charFoot}>
+                      <Button
+                        size="sm"
+                        block
+                        variant={isCurrent ? "soft" : "secondary"}
+                        icon={isCurrent ? <Check /> : <Sparkles />}
+                        loading={switching}
+                        onClick={() =>
+                          applyPatch(
+                            { enabled: true, characterId: p.id },
+                            `char-${p.id}`,
+                            isCurrent && cfg.enabled ? `正在由「${p.name}」陪伴` : `已切换为「${p.name}」`
+                          )
+                        }
+                      >
+                        {isCurrent && cfg.enabled ? "当前陪伴中" : isCurrent ? "召唤此精灵" : "一键切换"}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+
+            {characters.length < matchedCount && (
+              <div style={{ display: "flex", justifyContent: "center", marginTop: 14 }}>
+                <Button
+                  size="sm"
+                  onClick={() => setPageLimit((n) => Math.min(500, n + 100))}
+                  disabled={loading}
+                >
+                  加载更多精灵（已显示 {characters.length} / {matchedCount}）
+                </Button>
+              </div>
+            )}
+          </>
         )}
       </Panel>
     </Page>
