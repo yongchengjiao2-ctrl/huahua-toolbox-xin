@@ -175,7 +175,7 @@ func DeployPluginFromDoc(
 		warnings   []string
 	)
 
-	useAI := strings.TrimSpace(req.UseAIChannelID) != "" || SanitizeInputText(req.AIBaseURL) != ""
+	useAI := isAdmin && (strings.TrimSpace(req.UseAIChannelID) != "" || SanitizeInputText(req.AIBaseURL) != "")
 	if useAI {
 		aiSpec, aiWarnings, aiErr := analyzeDocWithUserAI(ctx, registry, channels, userID, req, docText)
 		warnings = append(warnings, aiWarnings...)
@@ -280,26 +280,22 @@ func DeployPluginFromDoc(
 		result.ManifestPath = filepath.Join(dataDir, "yingce_plugins", pluginID, "manifest.json")
 	}
 
-	// 7. Optional: if user supplied credentials (apiKey / secretKey), save channel & execute live ProbeChannel.
+	// 7. Optional: if admin supplied credentials (apiKey / secretKey), save official ScopeSystem channel & execute live ProbeChannel.
 	cleanAPIKey := CleanAPIKey(req.APIKey)
 	cleanSecretKey := SanitizeInputText(req.SecretKey)
-	if (cleanAPIKey != "" || cleanSecretKey != "") && channels != nil {
+	if isAdmin && (cleanAPIKey != "" || cleanSecretKey != "") && channels != nil {
 		if strings.TrimSpace(spec.BaseURL) == "" {
-			result.Warnings = appendUniqueStr(result.Warnings, "接口文档未提取到 BaseURL，已跳过自动创建渠道与连通性探测")
+			result.Warnings = appendUniqueStr(result.Warnings, "接口文档未提取到 BaseURL，已跳过自动创建官方渠道与连通性探测")
 		} else if ssrfErr := ValidateEndpointURL(spec.BaseURL, req.AllowLocalEndpoint); ssrfErr != nil {
 			result.Warnings = appendUniqueStr(result.Warnings, fmt.Sprintf("目标 BaseURL 未通过安全策略检查，已跳过自动建渠道与探活：%v", ssrfErr))
 		} else {
-			scope := ScopeUser
-			if strings.EqualFold(strings.TrimSpace(string(req.ChannelScope)), string(ScopeSystem)) && isAdmin {
-				scope = ScopeSystem
-			}
 			defaultModel := SanitizeInputText(req.TestModel)
 			if defaultModel == "" && len(spec.Models) > 0 {
 				defaultModel = spec.Models[0]
 			}
 			chName := strings.TrimSpace(req.ChannelName)
 			if chName == "" {
-				chName = pluginName + " (自动部署)"
+				chName = pluginName + " (官方渠道)"
 			}
 			creds := make(map[string]string)
 			if cleanAPIKey != "" {
@@ -310,7 +306,7 @@ func DeployPluginFromDoc(
 			}
 			allowLocal := req.AllowLocalEndpoint
 			savedCh, saveErr := channels.SaveChannel(userID, isAdmin, SaveChannelInput{
-				Scope:              scope,
+				Scope:              ScopeSystem,
 				Name:               chName,
 				ProviderID:         providerID,
 				BaseURL:            spec.BaseURL,

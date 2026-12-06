@@ -104,14 +104,16 @@ type UserMembershipState struct {
 	PaidTier              PlanTier            `json:"paidTier,omitempty"`
 	PaidTierExpiresAt     *time.Time          `json:"paidTierExpiresAt,omitempty"`
 	ActiveOfflineLease    *SignedOfflineLease `json:"activeOfflineLease,omitempty"`
-	SubAvailableMicros   int64               `json:"subAvailableMicros"`
-	TopupAvailableMicros int64               `json:"topupAvailableMicros"`
-	ReservedMicros       int64               `json:"reservedMicros"`
-	GiftBalanceFen       int64               `json:"giftBalanceFen"` // 累计/当前可用赠送金额（分）
-	BYOKModeEnabled      bool                `json:"byokModeEnabled"` // Bring-Your-Own-Key local zero-platform-credit mode
-	Version              int64               `json:"version"`
-	Lots                 []*CreditLot        `json:"lots"`
-	UpdatedAt            time.Time           `json:"updatedAt"`
+	SubAvailableMicros    int64               `json:"subAvailableMicros"`
+	TopupAvailableMicros  int64               `json:"topupAvailableMicros"`
+	ReservedMicros        int64               `json:"reservedMicros"`
+	GiftBalanceFen        int64               `json:"giftBalanceFen"`            // 累计/当前可用赠送金额（分）
+	BYOKModeEnabled       bool                `json:"byokModeEnabled"`           // Locked false under Official-API-Only policy
+	ActiveTeamID          string              `json:"activeTeamId,omitempty"`    // 当前默认扣费/协作关联的小组 ID
+	BillingPreference     string              `json:"billingPreference,omitempty"` // "team_first" | "team_only" | "personal_only"
+	Version               int64               `json:"version"`
+	Lots                  []*CreditLot        `json:"lots"`
+	UpdatedAt             time.Time           `json:"updatedAt"`
 }
 
 func (u *UserMembershipState) TotalAvailableMicros() int64 {
@@ -121,8 +123,12 @@ func (u *UserMembershipState) TotalAvailableMicros() int64 {
 type LedgerEntry struct {
 	ID              string    `json:"id"`
 	UserID          string    `json:"userId"`
-	Type            string    `json:"type"` // grant_sub | topup | redeem | admin_grant | reserve | settle | refund
+	AccountScope    string    `json:"accountScope,omitempty"` // "personal" | "team"
+	TeamID          string    `json:"teamId,omitempty"`
+	TeamName        string    `json:"teamName,omitempty"`
+	Type            string    `json:"type"` // grant_sub | topup | redeem | admin_grant | reserve | settle | refund | team_reserve | team_settle | team_refund | team_transfer_out
 	DeltaMicros     int64     `json:"deltaMicros"`
+	TeamDeltaMicros int64     `json:"teamDeltaMicros,omitempty"`
 	DeltaBonusFen   int64     `json:"deltaBonusFen,omitempty"`
 	SubAfterMicros  int64     `json:"subAfterMicros"`
 	TopupAfterMicro int64     `json:"topupAfterMicros"`
@@ -150,25 +156,32 @@ type LotAllocation struct {
 }
 
 type BillingReservation struct {
-	ID             string            `json:"id"`
-	UserID         string            `json:"userId"`
-	IdempotencyKey string            `json:"idempotencyKey"`
-	Scene          string            `json:"scene"`
-	BaseMicros     int64             `json:"baseMicros"`
-	DiscountBps    int64             `json:"discountBps"`
-	ReservedMicros int64             `json:"reservedMicros"`
-	SettledMicros  int64             `json:"settledMicros"`
-	RefundedMicros int64             `json:"refundedMicros"`
-	Allocations    []LotAllocation   `json:"allocations"`
-	Status         ReservationStatus `json:"status"`
-	CreatedAt      time.Time         `json:"createdAt"`
-	UpdatedAt      time.Time         `json:"updatedAt"`
+	ID               string            `json:"id"`
+	UserID           string            `json:"userId"`
+	AccountScope     string            `json:"accountScope,omitempty"` // "personal" | "team"
+	TeamID           string            `json:"teamId,omitempty"`
+	TeamName         string            `json:"teamName,omitempty"`
+	ReservedDayKey   string            `json:"reservedDayKey,omitempty"`
+	ReservedMonthKey string            `json:"reservedMonthKey,omitempty"`
+	IdempotencyKey   string            `json:"idempotencyKey"`
+	Scene            string            `json:"scene"`
+	BaseMicros       int64             `json:"baseMicros"`
+	DiscountBps      int64             `json:"discountBps"`
+	ReservedMicros   int64             `json:"reservedMicros"`
+	SettledMicros    int64             `json:"settledMicros"`
+	RefundedMicros   int64             `json:"refundedMicros"`
+	Allocations      []LotAllocation   `json:"allocations"`
+	Status           ReservationStatus `json:"status"`
+	CreatedAt        time.Time         `json:"createdAt"`
+	UpdatedAt        time.Time         `json:"updatedAt"`
 }
 
 type RechargeOrder struct {
 	ID                    string     `json:"id"`
 	MerchantOrderNo       string     `json:"merchantOrderNo"`
 	UserID                string     `json:"userId"`
+	TargetTeamID          string     `json:"targetTeamId,omitempty"` // When set, order credits directly into the TeamGroup shared pool!
+	TargetTeamName        string     `json:"targetTeamName,omitempty"`
 	ProductID             string     `json:"productId"`
 	ProductName           string     `json:"productName"`
 	Provider              string     `json:"provider"` // alipay | wechat_native | epay | xunhupay | zhifufm | local_sandbox
@@ -202,10 +215,12 @@ type RedeemCard struct {
 
 type persistentSnapshot struct {
 	Users                  map[string]*UserMembershipState `json:"users"`
+	Teams                  map[string]*TeamGroup           `json:"teams,omitempty"`
 	Reservations           map[string]*BillingReservation  `json:"reservations"`
 	Orders                 map[string]*RechargeOrder       `json:"orders"`
 	RedeemCards            map[string]*RedeemCard          `json:"redeemCards"`
 	Ledgers                []LedgerEntry                   `json:"ledgers"`
+	TeamLedgers            []TeamLedgerEntry               `json:"teamLedgers,omitempty"`
 	TrustedLeasePublicKey  string                          `json:"trustedLeasePublicKey,omitempty"`
 	TrustedLeasePublicKeys []string                        `json:"trustedLeasePublicKeys,omitempty"`
 	TrustedIssuerKeys      map[string]string               `json:"trustedIssuerKeys,omitempty"`
@@ -262,14 +277,17 @@ func NewEngine(dataDir string) (*Engine, error) {
 		},
 		data: persistentSnapshot{
 			Users:             make(map[string]*UserMembershipState),
+			Teams:             make(map[string]*TeamGroup),
 			Reservations:      make(map[string]*BillingReservation),
 			Orders:            make(map[string]*RechargeOrder),
 			RedeemCards:       make(map[string]*RedeemCard),
 			Ledgers:           make([]LedgerEntry, 0, 128),
+			TeamLedgers:       make([]TeamLedgerEntry, 0, 64),
 			TrustedIssuerKeys: make(map[string]string),
 		},
 	}
 	_ = e.load()
+	e.ensureTeamMapsLocked()
 	e.hydrateCatalogFromDataLocked()
 	if e.data.TrustedIssuerKeys == nil {
 		e.data.TrustedIssuerKeys = make(map[string]string)
@@ -324,7 +342,7 @@ func defaultPlans() map[PlanTier]MembershipPlan {
 		TierFree: {
 			ID: TierFree, Name: "免费体验版", PriceFen: 0, DurationDays: 3650,
 			GrantPoints: 100, DiscountBps: 10000, MaxConcurrentTasks: 2, MaxCollabEditors: 2,
-			Features: []string{"本机32项基础工具全开放", "局域网双人画布协作", "注册赠送100体验积分", "支持自备API Key本地零扣分"},
+			Features: []string{"本机32项基础工具全开放", "局域网双人画布协作", "注册赠送100体验积分", "接入花花官方统一算力网关"},
 		},
 		TierProMonth: {
 			ID: TierProMonth, Name: "个人专业月卡会员", PriceFen: 3900, DurationDays: 30,
@@ -456,26 +474,36 @@ func (e *Engine) GetState(userID string) (*UserMembershipState, MembershipPlan, 
 	return cloneUserWithLease(u, plan, activeLease), plan, recent, orders
 }
 
-func (e *Engine) SetBYOKMode(userID string, enabled bool) *UserMembershipState {
+// SetBYOKMode permanently locks BYOKModeEnabled to false under the Official-API-Only security policy.
+func (e *Engine) SetBYOKMode(userID string, _ bool) *UserMembershipState {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	u := e.getOrCreateUserLocked(userID)
-	u.BYOKModeEnabled = enabled
-	u.Version++
-	u.UpdatedAt = time.Now()
-	_ = e.saveLocked()
+	if u.BYOKModeEnabled {
+		u.BYOKModeEnabled = false
+		u.Version++
+		u.UpdatedAt = time.Now()
+		_ = e.saveLocked()
+	}
 	return cloneUser(u)
 }
 
 // CreateRechargeOrder creates an immutable server-priced payment order.
 // Clients only pass productId + provider and can never tamper with amountFen or points.
 func (e *Engine) CreateRechargeOrder(userID, productID, provider string) (*RechargeOrder, error) {
-	return e.CreateRechargeOrderForChannel(userID, productID, provider, "")
+	return e.CreateRechargeOrderForTarget(userID, productID, provider, "", "")
 }
 
 func (e *Engine) CreateRechargeOrderForChannel(userID, productID, provider, clientChannel string) (*RechargeOrder, error) {
+	return e.CreateRechargeOrderForTarget(userID, productID, provider, clientChannel, "")
+}
+
+// CreateRechargeOrderForTarget creates a server-priced order for either a user's personal account or a TeamGroup shared pool (leader only).
+func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clientChannel, targetTeamID string) (*RechargeOrder, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.ensureTeamMapsLocked()
+
 	prod, ok := e.products[productID]
 	if !ok {
 		return nil, fmt.Errorf("无效的充值商品: %s", productID)
@@ -487,14 +515,37 @@ func (e *Engine) CreateRechargeOrderForChannel(userID, productID, provider, clie
 		provider = "wechat_native"
 	}
 	_ = e.getOrCreateUserLocked(userID)
+
+	cleanTeamID := strings.TrimSpace(targetTeamID)
+	var targetTeamName string
+	if cleanTeamID != "" {
+		team, tExists := e.data.Teams[cleanTeamID]
+		if !tExists || team == nil {
+			return nil, ErrTeamNotFound
+		}
+		if team.Status != TeamStatusActive {
+			return nil, ErrTeamSuspended
+		}
+		if team.LeaderUserID != userID {
+			return nil, errors.New("仅小组统一负责人可直接为小组共享资金池创建充值订单")
+		}
+		targetTeamName = team.Name
+	}
+
 	orderNo := fmt.Sprintf("HH%s%s", time.Now().Format("20060102150405"), strings.ToUpper(newID("")[:6]))
 	totalPoints := prod.Points + prod.BonusPoints
+	prodDisplayName := prod.Name
+	if targetTeamName != "" {
+		prodDisplayName = fmt.Sprintf("【小组池·%s】%s", targetTeamName, prod.Name)
+	}
 	order := &RechargeOrder{
 		ID:              newID("ord"),
 		MerchantOrderNo: orderNo,
 		UserID:          userID,
+		TargetTeamID:    cleanTeamID,
+		TargetTeamName:  targetTeamName,
 		ProductID:       prod.ID,
-		ProductName:     prod.Name,
+		ProductName:     prodDisplayName,
 		Provider:        provider,
 		ClientChannel:   strings.TrimSpace(clientChannel),
 		AmountFen:       prod.AmountFen,
@@ -625,6 +676,8 @@ func cloneOrder(o *RechargeOrder) *RechargeOrder {
 func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*RechargeOrder, *UserMembershipState, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.ensureTeamMapsLocked()
+
 	order, ok := e.data.Orders[orderID]
 	if !ok {
 		return nil, nil, errors.New("充值订单不存在")
@@ -638,13 +691,59 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 		return nil, nil, fmt.Errorf("订单当前状态不可入账: %s", order.Status)
 	}
 
-	now := time.Now()
+	now := e.now()
 	if providerTradeNo == "" {
 		providerTradeNo = "TRD-" + strings.ToUpper(newID("")[:10])
 	}
 	order.Status = "credited"
 	order.ProviderTradeNo = providerTradeNo
 	order.CreditedAt = &now
+
+	// Direct Team Shared Pool recharge when TargetTeamID is set (and team still exists)
+	if strings.TrimSpace(order.TargetTeamID) != "" {
+		if team, tOk := e.data.Teams[strings.TrimSpace(order.TargetTeamID)]; tOk && team != nil {
+			var lotExp *time.Time
+			bucket := BucketTopup
+			if order.PlanID != "" {
+				tier := PlanTier(order.PlanID)
+				if plan, pOk := e.plans[tier]; pOk {
+					exp := now.Add(time.Duration(plan.DurationDays) * 24 * time.Hour)
+					lotExp = &exp
+					bucket = BucketSubscription
+					if plan.DiscountBps > 0 && (team.DiscountBps <= 0 || plan.DiscountBps < team.DiscountBps) {
+						team.DiscountBps = plan.DiscountBps
+					}
+				}
+			}
+			team.Lots = append(team.Lots, &CreditLot{
+				ID:              newID("tlot"),
+				Bucket:          bucket,
+				InitialMicros:   order.GrantMicros,
+				RemainingMicros: order.GrantMicros,
+				ExpiresAt:       lotExp,
+				SourceNote:      order.ProductName,
+				CreatedAt:       now,
+			})
+			if order.BonusFen > 0 {
+				team.GiftBalanceFen += order.BonusFen
+			}
+			team.TotalRechargedMicros += order.GrantMicros
+			e.recomputeTeamBalancesLocked(team, now)
+			team.Version++
+			team.UpdatedAt = now
+
+			note := fmt.Sprintf("小组资金池充值【%s】到账 %d 积分", order.ProductName, order.GrantMicros/MicrocreditScale)
+			if order.BonusFen > 0 {
+				note += fmt.Sprintf(" + 赠金 ¥%.2f", float64(order.BonusFen)/100.0)
+			}
+			e.appendTeamLedgerLocked(team, u.UserID, u.DisplayName, "recharge", order.GrantMicros, order.BonusFen, "team_recharge", order.MerchantOrderNo, note, now)
+			e.appendLedgerWithTeamLocked(u, "team_recharge", 0, order.GrantMicros, team.ID, team.Name, "team_recharge", order.MerchantOrderNo, note)
+			u.Version++
+			u.UpdatedAt = now
+			_ = e.saveLocked()
+			return cloneOrder(order), cloneUser(u), nil
+		}
+	}
 
 	if order.PlanID != "" {
 		tier := PlanTier(order.PlanID)
@@ -988,11 +1087,17 @@ func (e *Engine) ReserveCredits(userID, scene, idempotencyKey string, customBase
 	return e.ReserveCreditsForChannel(userID, scene, idempotencyKey, customBaseMicros, false)
 }
 
-// ReserveCreditsForChannel freezes credits like ReserveCredits, waiving platform credits ONLY when byokChannel == true
-// (i.e. invocation explicitly routed to a server-verified user-owned private BYOK channel).
+// ReserveCreditsForChannel freezes credits like ReserveCredits, supporting automatic TeamGroup shared pool deduction
+// (subject to unified leader's daily/monthly/total caps & member enable switch) or personal wallet deduction.
 func (e *Engine) ReserveCreditsForChannel(userID, scene, idempotencyKey string, customBaseMicros int64, byokChannel bool) (*BillingReservation, error) {
+	return e.ReserveCreditsWithTeam(userID, "", scene, idempotencyKey, customBaseMicros, byokChannel)
+}
+
+// ReserveCreditsWithTeam freezes credits with optional explicitTeamID override.
+func (e *Engine) ReserveCreditsWithTeam(userID, explicitTeamID, scene, idempotencyKey string, customBaseMicros int64, byokChannel bool) (*BillingReservation, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.ensureTeamMapsLocked()
 
 	if idempotencyKey != "" {
 		for _, r := range e.data.Reservations {
@@ -1006,10 +1111,44 @@ func (e *Engine) ReserveCreditsForChannel(userID, scene, idempotencyKey string, 
 	now := e.now()
 	e.purgeExpiredLotsLocked(u, now)
 
+	// Resolve whether this call should deduct from a TeamGroup shared pool first
+	if !byokChannel {
+		pref := strings.ToLower(strings.TrimSpace(u.BillingPreference))
+		if pref == "" {
+			pref = BillingPrefTeamFirst
+		}
+		targetTeamID := strings.TrimSpace(explicitTeamID)
+		if targetTeamID == "" && pref != BillingPrefPersonalOnly {
+			targetTeamID = strings.TrimSpace(u.ActiveTeamID)
+		}
+
+		if targetTeamID != "" {
+			team := e.data.Teams[targetTeamID]
+			if team != nil && team.Members[u.UserID] != nil {
+				teamRes, teamErr := e.tryReserveFromTeamLocked(u, team, scene, idempotencyKey, customBaseMicros, now)
+				if teamErr == nil {
+					return teamRes, nil
+				}
+				// If caller explicitly specified teamId, or user selected team_only, or personal balance cannot cover charge, return exact team quota/pool error!
+				_, reqPersonal, _ := e.calculateChargeLocked(u, now, scene, customBaseMicros, false)
+				if strings.TrimSpace(explicitTeamID) != "" || pref == BillingPrefTeamOnly || u.TotalAvailableMicros() < reqPersonal {
+					return nil, teamErr
+				}
+			} else if strings.TrimSpace(explicitTeamID) != "" || pref == BillingPrefTeamOnly {
+				if team == nil {
+					return nil, ErrTeamNotFound
+				}
+				return nil, ErrTeamMemberMissing
+			}
+		} else if pref == BillingPrefTeamOnly {
+			return nil, errors.New("当前扣费模式设为「仅扣小组算力池」，但尚未加入任何有效小组")
+		}
+	}
+
 	base, required, discountBps := e.calculateChargeLocked(u, now, scene, customBaseMicros, byokChannel)
 
 	if u.TotalAvailableMicros() < required {
-		return nil, fmt.Errorf("积分余额不足（需要 %.2f 积分，当前可用 %.2f 积分），请前往充值或绑定自有私有通道",
+		return nil, fmt.Errorf("积分余额不足（需要 %.2f 积分，当前可用 %.2f 积分），请前往充值中心充值或联系小组统一负责人分配团队算力",
 			float64(required)/float64(MicrocreditScale),
 			float64(u.TotalAvailableMicros())/float64(MicrocreditScale))
 	}
@@ -1059,6 +1198,7 @@ func (e *Engine) ReserveCreditsForChannel(userID, scene, idempotencyKey string, 
 	res := &BillingReservation{
 		ID:             newID("res"),
 		UserID:         userID,
+		AccountScope:   AccountScopePersonal,
 		IdempotencyKey: idempotencyKey,
 		Scene:          scene,
 		BaseMicros:     base,
@@ -1070,9 +1210,9 @@ func (e *Engine) ReserveCreditsForChannel(userID, scene, idempotencyKey string, 
 		UpdatedAt:      now,
 	}
 	e.data.Reservations[res.ID] = res
-	ledgerNote := fmt.Sprintf("任务预冻结 [%s] (会员折扣 %.1f折)", scene, float64(discountBps)/1000.0)
+	ledgerNote := fmt.Sprintf("任务预冻结 [%s] (官方通道 · 会员折扣 %.1f折)", scene, float64(discountBps)/1000.0)
 	if byokChannel {
-		ledgerNote = fmt.Sprintf("任务预冻结 [%s] (私有 BYOK 渠道免扣平台积分)", scene)
+		ledgerNote = fmt.Sprintf("任务预冻结 [%s] (已验证专用通道)", scene)
 	}
 	e.appendLedgerLocked(u, "reserve", -required, scene, res.ID, ledgerNote)
 	_ = e.saveLocked()
@@ -1083,6 +1223,8 @@ func (e *Engine) ReserveCreditsForChannel(userID, scene, idempotencyKey string, 
 func (e *Engine) SettleReservation(reservationID string, actualMicros int64) (*BillingReservation, *UserMembershipState, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.ensureTeamMapsLocked()
+
 	res, ok := e.data.Reservations[reservationID]
 	if !ok {
 		return nil, nil, errors.New("预授权记录不存在")
@@ -1098,6 +1240,67 @@ func (e *Engine) SettleReservation(reservationID string, actualMicros int64) (*B
 		actualMicros = res.ReservedMicros
 	}
 	surplus := res.ReservedMicros - actualMicros
+	now := e.now()
+
+	if res.AccountScope == AccountScopeTeam && res.TeamID != "" {
+		team := e.data.Teams[res.TeamID]
+		if team != nil {
+			if surplus > 0 {
+				e.returnToTeamLotsLocked(team, res.Allocations, surplus, now)
+			}
+			team.PoolReservedMicros -= res.ReservedMicros
+			if team.PoolReservedMicros < 0 {
+				team.PoolReservedMicros = 0
+			}
+			team.TotalConsumedMicros += actualMicros
+			e.recomputeTeamBalancesLocked(team, now)
+			team.Version++
+			team.UpdatedAt = now
+
+			actorName := u.DisplayName
+			if mem := team.Members[res.UserID]; mem != nil {
+				e.rolloverMemberPeriodsLocked(mem, now)
+				if mem.DisplayName != "" {
+					actorName = mem.DisplayName
+				}
+				dKey, mKey := dayMonthKeys(now)
+				if res.ReservedDayKey == "" || res.ReservedDayKey == dKey {
+					mem.DailyReservedMicros -= res.ReservedMicros
+					if mem.DailyReservedMicros < 0 {
+						mem.DailyReservedMicros = 0
+					}
+					mem.DailyUsedMicros += actualMicros
+				}
+				if res.ReservedMonthKey == "" || res.ReservedMonthKey == mKey {
+					mem.MonthlyReservedMicros -= res.ReservedMicros
+					if mem.MonthlyReservedMicros < 0 {
+						mem.MonthlyReservedMicros = 0
+					}
+					mem.MonthlyUsedMicros += actualMicros
+				}
+				mem.TotalReservedMicros -= res.ReservedMicros
+				if mem.TotalReservedMicros < 0 {
+					mem.TotalReservedMicros = 0
+				}
+				mem.TotalUsedMicros += actualMicros
+				mem.UpdatedAt = now
+			}
+
+			note := fmt.Sprintf("小组算力结算完成 [%s] · 小组【%s】：实扣 %.2f 积分，退回小组池 %.2f 积分",
+				res.Scene, team.Name, float64(actualMicros)/float64(MicrocreditScale), float64(surplus)/float64(MicrocreditScale))
+			e.appendTeamLedgerLocked(team, res.UserID, actorName, "settle", surplus, 0, res.Scene, res.ID, note, now)
+			e.appendLedgerWithTeamLocked(u, "team_settle", 0, surplus, team.ID, team.Name, res.Scene, res.ID, note)
+		}
+		res.SettledMicros = actualMicros
+		res.RefundedMicros = surplus
+		res.Status = ReservationSettled
+		res.UpdatedAt = now
+		u.Version++
+		u.UpdatedAt = now
+		_ = e.saveLocked()
+		return cloneReservation(res), cloneUser(u), nil
+	}
+
 	if surplus > 0 {
 		e.returnToLotsLocked(u, res.Allocations, surplus)
 	}
@@ -1107,7 +1310,6 @@ func (e *Engine) SettleReservation(reservationID string, actualMicros int64) (*B
 		u.ReservedMicros = 0
 	}
 	e.recomputeBalancesLocked(u)
-	now := time.Now()
 	u.Version++
 	u.UpdatedAt = now
 
@@ -1127,6 +1329,8 @@ func (e *Engine) SettleReservation(reservationID string, actualMicros int64) (*B
 func (e *Engine) RefundReservation(reservationID, reason string) (*BillingReservation, *UserMembershipState, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.ensureTeamMapsLocked()
+
 	res, ok := e.data.Reservations[reservationID]
 	if !ok {
 		return nil, nil, errors.New("预授权记录不存在")
@@ -1138,6 +1342,57 @@ func (e *Engine) RefundReservation(reservationID, reason string) (*BillingReserv
 	if res.Status != ReservationActive {
 		return nil, nil, fmt.Errorf("预授权状态不可退回: %s", res.Status)
 	}
+	now := e.now()
+
+	if res.AccountScope == AccountScopeTeam && res.TeamID != "" {
+		team := e.data.Teams[res.TeamID]
+		if team != nil {
+			e.returnToTeamLotsLocked(team, res.Allocations, res.ReservedMicros, now)
+			team.PoolReservedMicros -= res.ReservedMicros
+			if team.PoolReservedMicros < 0 {
+				team.PoolReservedMicros = 0
+			}
+			e.recomputeTeamBalancesLocked(team, now)
+			team.Version++
+			team.UpdatedAt = now
+
+			actorName := u.DisplayName
+			if mem := team.Members[res.UserID]; mem != nil {
+				e.rolloverMemberPeriodsLocked(mem, now)
+				if mem.DisplayName != "" {
+					actorName = mem.DisplayName
+				}
+				dKey, mKey := dayMonthKeys(now)
+				if res.ReservedDayKey == "" || res.ReservedDayKey == dKey {
+					mem.DailyReservedMicros -= res.ReservedMicros
+					if mem.DailyReservedMicros < 0 {
+						mem.DailyReservedMicros = 0
+					}
+				}
+				if res.ReservedMonthKey == "" || res.ReservedMonthKey == mKey {
+					mem.MonthlyReservedMicros -= res.ReservedMicros
+					if mem.MonthlyReservedMicros < 0 {
+						mem.MonthlyReservedMicros = 0
+					}
+				}
+				mem.TotalReservedMicros -= res.ReservedMicros
+				if mem.TotalReservedMicros < 0 {
+					mem.TotalReservedMicros = 0
+				}
+				mem.UpdatedAt = now
+			}
+			note := fmt.Sprintf("任务失败/取消退回小组算力池 [%s] · 小组【%s】: %s", res.Scene, team.Name, reason)
+			e.appendTeamLedgerLocked(team, res.UserID, actorName, "refund", res.ReservedMicros, 0, res.Scene, res.ID, note, now)
+			e.appendLedgerWithTeamLocked(u, "team_refund", 0, res.ReservedMicros, team.ID, team.Name, res.Scene, res.ID, note)
+		}
+		res.RefundedMicros = res.ReservedMicros
+		res.Status = ReservationRefunded
+		res.UpdatedAt = now
+		u.Version++
+		u.UpdatedAt = now
+		_ = e.saveLocked()
+		return cloneReservation(res), cloneUser(u), nil
+	}
 
 	e.returnToLotsLocked(u, res.Allocations, res.ReservedMicros)
 	u.ReservedMicros -= res.ReservedMicros
@@ -1145,7 +1400,6 @@ func (e *Engine) RefundReservation(reservationID, reason string) (*BillingReserv
 		u.ReservedMicros = 0
 	}
 	e.recomputeBalancesLocked(u)
-	now := time.Now()
 	u.Version++
 	u.UpdatedAt = now
 
@@ -1258,10 +1512,32 @@ func (e *Engine) appendLedgerLocked(u *UserMembershipState, entryType string, de
 	e.appendLedgerFullLocked(u, entryType, delta, 0, "", scene, ref, note)
 }
 
+func (e *Engine) appendLedgerWithTeamLocked(u *UserMembershipState, entryType string, personalDelta, teamDelta int64, teamID, teamName, scene, ref, note string) {
+	e.data.Ledgers = append(e.data.Ledgers, LedgerEntry{
+		ID:              newID("led"),
+		UserID:          u.UserID,
+		AccountScope:    AccountScopeTeam,
+		TeamID:          teamID,
+		TeamName:        teamName,
+		Type:            entryType,
+		DeltaMicros:     personalDelta,
+		TeamDeltaMicros: teamDelta,
+		SubAfterMicros:  u.SubAvailableMicros,
+		TopupAfterMicro: u.TopupAvailableMicros,
+		ReservedAfter:   u.ReservedMicros,
+		BonusFenAfter:   u.GiftBalanceFen,
+		Scene:           scene,
+		ReferenceID:     ref,
+		Note:            note,
+		CreatedAt:       e.now(),
+	})
+}
+
 func (e *Engine) appendLedgerFullLocked(u *UserMembershipState, entryType string, deltaMicros, deltaBonusFen int64, clientChannel, scene, ref, note string) {
 	e.data.Ledgers = append(e.data.Ledgers, LedgerEntry{
 		ID:              newID("led"),
 		UserID:          u.UserID,
+		AccountScope:    AccountScopePersonal,
 		Type:            entryType,
 		DeltaMicros:     deltaMicros,
 		DeltaBonusFen:   deltaBonusFen,
@@ -1273,7 +1549,7 @@ func (e *Engine) appendLedgerFullLocked(u *UserMembershipState, entryType string
 		Scene:           scene,
 		ReferenceID:     ref,
 		Note:            note,
-		CreatedAt:       time.Now(),
+		CreatedAt:       e.now(),
 	})
 }
 

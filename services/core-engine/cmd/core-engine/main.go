@@ -1084,6 +1084,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	mux.HandleFunc("/api/v1/membership/state", func(w http.ResponseWriter, r *http.Request) {
 		userID := resolveUserID(r, r.URL.Query().Get("userId"), mode)
 		state, plan, ledgers, orders := memberEngine.GetState(userID)
+		teams, activeTeam, teamLedgers := memberEngine.ListUserTeams(userID)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"user":                  state,
 			"plan":                  plan,
@@ -1093,6 +1094,10 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			"sandboxEnabled":        paymentGw.IsSandboxAllowed(),
 			"ledgers":               ledgers,
 			"orders":                orders,
+			"teams":                 teams,
+			"activeTeam":            activeTeam,
+			"teamLedgers":           teamLedgers,
+			"officialApiOnly":       true,
 			"scale":                 membership.MicrocreditScale,
 			"offlineLease":          state.ActiveOfflineLease,
 			"trustedLeasePublicKey": memberEngine.TrustedLeasePublicKeyHex(),
@@ -1220,9 +1225,13 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			Enabled bool   `json:"enabled"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Enabled {
+			writeErr(w, http.StatusForbidden, "系统已启用官方统一算力网关管控：严禁客户端或个人接入自有 API Key (BYOK)，所有模型调用统一走花花官方认证通道")
+			return
+		}
 		userID := resolveUserID(r, req.UserID, mode)
-		st := memberEngine.SetBYOKMode(userID, req.Enabled)
-		writeJSON(w, http.StatusOK, map[string]any{"user": st})
+		st := memberEngine.SetBYOKMode(userID, false)
+		writeJSON(w, http.StatusOK, map[string]any{"user": st, "officialApiOnly": true})
 	})
 
 	mux.HandleFunc("/api/v1/membership/order/create", func(w http.ResponseWriter, r *http.Request) {
@@ -1232,6 +1241,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		}
 		var req struct {
 			UserID        string `json:"userId"`
+			TargetTeamID  string `json:"targetTeamId"`
 			ProductID     string `json:"productId"`
 			Provider      string `json:"provider"`
 			ClientChannel string `json:"clientChannel"`
@@ -1240,7 +1250,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		userID := resolveUserID(r, req.UserID, mode)
 		origin := resolvePublicOrigin(r, cfg.PublicURL)
-		ord, err := paymentGw.CreateOrder(r.Context(), userID, req.ProductID, req.Provider, origin)
+		ord, err := paymentGw.CreateOrderForTarget(r.Context(), userID, req.ProductID, req.Provider, origin, req.TargetTeamID)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
@@ -1382,7 +1392,8 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			writeErr(w, http.StatusForbidden, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"order": ord, "user": st})
+		teams, activeTeam, _ := memberEngine.ListUserTeams(ord.UserID)
+		writeJSON(w, http.StatusOK, map[string]any{"order": ord, "user": st, "teams": teams, "activeTeam": activeTeam})
 	})
 
 	mux.HandleFunc("/api/v1/membership/redeem", func(w http.ResponseWriter, r *http.Request) {
@@ -1462,19 +1473,22 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	})
 
 	// =========================================================================
-	// 6. Yingce Plugin Registry, Encrypted Channels & Multimodal Task Gateway
+	// 6. Yingce Plugin Registry, Encrypted Official Channels & Multimodal Task Gateway
 	// =========================================================================
+	registerTeamAndOfficialGatewayRoutes(mux, mode, authSvc, memberEngine, licEng, yingceReg, yingceChannels, yingceTasks, cfg.HTTPClient)
+
 	mux.HandleFunc("/api/v1/yingce/plugins", func(w http.ResponseWriter, r *http.Request) {
 		capFilter := r.URL.Query().Get("capability")
 		writeJSON(w, http.StatusOK, map[string]any{
-			"plugins":   yingceReg.ListPlugins(capFilter),
-			"providers": yingceReg.ListProviders(capFilter),
-			"models":    yingceReg.RecommendedModels(),
-			"stats":     yingceReg.Stats(),
+			"plugins":         yingceReg.ListPlugins(capFilter),
+			"providers":       yingceReg.ListProviders(capFilter),
+			"models":          yingceReg.RecommendedModels(),
+			"stats":           yingceReg.Stats(),
+			"officialApiOnly": true,
 		})
 	})
 
-	// M22: AI-assisted / deterministic API documentation parser & one-click hot plugin deployer
+	// M22: AI-assisted / deterministic API documentation parser & one-click hot plugin deployer (Official-API-Only RBAC)
 	mux.HandleFunc("/api/v1/yingce/plugins/deploy-from-doc", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
@@ -1486,7 +1500,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			return
 		}
 		userID := resolveUserID(r, "", mode)
-		isAdmin := mode != "server" || (p != nil && p.Role == auth.RoleAdmin)
+		isAdmin := isOfficialChannelAdmin(r, mode)
 
 		var req yingce.DeployPluginFromDocRequest
 		if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
@@ -1494,18 +1508,18 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			return
 		}
 
-		// In multi-tenant server mode, enforce strict RBAC & anti-SSRF boundaries
-		if mode == "server" && !isAdmin {
-			if strings.EqualFold(strings.TrimSpace(string(req.ChannelScope)), string(yingce.ScopeSystem)) {
-				writeErr(w, http.StatusForbidden, "云端模式下仅管理员可创建或修改系统级共享渠道")
+		// Official-API-Only & anti-SSRF boundaries across BOTH desktop and server modes
+		if !isAdmin {
+			if strings.EqualFold(strings.TrimSpace(string(req.ChannelScope)), string(yingce.ScopeSystem)) || strings.TrimSpace(req.APIKey) != "" || strings.TrimSpace(req.SecretKey) != "" {
+				writeErr(w, http.StatusForbidden, "系统已启用官方统一算力网关管控：严禁非管理员自行接入 API Key 或创建模型渠道")
 				return
 			}
 			if req.AllowLocalEndpoint {
-				writeErr(w, http.StatusForbidden, "云端模式下仅管理员允许启用本地/内网端点探测（防 SSRF 保护）")
+				writeErr(w, http.StatusForbidden, "仅平台超级管理员允许启用本地/内网端点探测（防 SSRF 保护）")
 				return
 			}
 			if !req.DryRun {
-				writeErr(w, http.StatusForbidden, "云端模式下写入全局插件目录仅限管理员操作（普通用户可使用 dryRun: true 预览解析结果）")
+				writeErr(w, http.StatusForbidden, "写入全局插件目录仅限平台管理员操作（普通用户仅可使用 dryRun: true 预览协议解析结构）")
 				return
 			}
 		}
@@ -1520,17 +1534,21 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 
 	mux.HandleFunc("/api/v1/yingce/models", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"models": yingceReg.RecommendedModels(),
-			"stats":  yingceReg.Stats(),
+			"models":          yingceReg.RecommendedModels(),
+			"stats":           yingceReg.Stats(),
+			"officialApiOnly": true,
 		})
 	})
 
 	mux.HandleFunc("/api/v1/yingce/channels", func(w http.ResponseWriter, r *http.Request) {
-		p := currentPrincipal(r)
 		userID := resolveUserID(r, r.URL.Query().Get("userId"), mode)
-		isAdmin := mode != "server" || (p != nil && p.Role == auth.RoleAdmin)
+		isAdmin := isOfficialChannelAdmin(r, mode)
 
 		if r.Method == http.MethodPost {
+			if !isAdmin {
+				writeErr(w, http.StatusForbidden, "系统已启用官方统一算力网关管控：禁止客户端或个人自行接入第三方 API Key")
+				return
+			}
 			var req yingce.SaveChannelInput
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				writeErr(w, http.StatusBadRequest, "渠道配置 JSON 格式无效")
@@ -1545,7 +1563,8 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"channels": yingceChannels.ListVisibleChannels(userID, isAdmin),
+			"channels":        yingceChannels.ListVisibleChannels(userID, isAdmin),
+			"officialApiOnly": true,
 		})
 	})
 
@@ -1554,9 +1573,12 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
 			return
 		}
-		p := currentPrincipal(r)
 		userID := resolveUserID(r, "", mode)
-		isAdmin := mode != "server" || (p != nil && p.Role == auth.RoleAdmin)
+		isAdmin := isOfficialChannelAdmin(r, mode)
+		if !isAdmin {
+			writeErr(w, http.StatusForbidden, "仅平台超级管理员可删除官方模型渠道")
+			return
+		}
 		var req struct {
 			ChannelID string `json:"channelId"`
 		}
@@ -1568,15 +1590,14 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 
-	// M15: Real upstream connectivity & model discovery probe for Yingce channels
+	// M15: Real upstream connectivity & model discovery probe for official Yingce channels (Admin Only)
 	mux.HandleFunc("/api/v1/yingce/channels/probe", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
 			return
 		}
-		p := currentPrincipal(r)
 		userID := resolveUserID(r, "", mode)
-		isAdmin := mode != "server" || (p != nil && p.Role == auth.RoleAdmin)
+		isAdmin := isOfficialChannelAdmin(r, mode)
 		var req yingce.ProbeChannelRequest
 		if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "渠道连通性探测请求 JSON 格式无效")
@@ -1628,9 +1649,12 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			return
 		}
 		st, _, _, _ := memberEngine.GetState(req.UserID)
+		teams, activeTeam, _ := memberEngine.ListUserTeams(req.UserID)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"task": task,
-			"user": st,
+			"task":       task,
+			"user":       st,
+			"teams":      teams,
+			"activeTeam": activeTeam,
 		})
 	})
 

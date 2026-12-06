@@ -31,6 +31,7 @@ import { AccountServerTab } from "./AccountServerTab";
 import { LicensesTab } from "./LicensesTab";
 import { NoticesAndBugsTab } from "./NoticesAndBugsTab";
 import { PaymentChannelsTab } from "./PaymentChannelsTab";
+import { TeamsAdminTab } from "./TeamsAdminTab";
 import { UsersTab } from "./UsersTab";
 import { YingceChannelsTab } from "./YingceChannelsTab";
 import type {
@@ -42,7 +43,7 @@ import type {
 } from "./types";
 import s from "./admin.module.css";
 
-type AdminTab = "payment" | "licenses" | "users" | "cloud" | "yingce" | "notices";
+type AdminTab = "payment" | "licenses" | "users" | "teams" | "cloud" | "yingce" | "notices";
 
 interface AdminOverviewData {
   provData: PaymentProvidersResponse;
@@ -52,7 +53,7 @@ interface AdminOverviewData {
   accountServer: AccountServerConfig;
 }
 
-const VALID_TABS: AdminTab[] = ["payment", "licenses", "users", "cloud", "yingce", "notices"];
+const VALID_TABS: AdminTab[] = ["payment", "licenses", "users", "teams", "cloud", "yingce", "notices"];
 
 export default function AdminSettings({ tool }: ToolPageProps) {
   const sub = useRoute((st) => st.sub);
@@ -127,8 +128,9 @@ export default function AdminSettings({ tool }: ToolPageProps) {
     { value: "payment", label: "支付渠道与审计", icon: <CreditCard />, count: configuredProviders },
     { value: "licenses", label: "一机一码与设备", icon: <KeyRound />, count: data?.licensesData.licenses.length },
     { value: "users", label: "账号与权限", icon: <Users />, count: data?.users.length },
+    { value: "teams", label: "小组与负责人总控", icon: <ShieldCheck /> },
     { value: "cloud", label: "云端双模与账号服", icon: <Globe /> },
-    { value: "yingce", label: "模型算力渠道", icon: <Plug /> },
+    { value: "yingce", label: "官方模型渠道", icon: <Plug /> },
     { value: "notices", label: "公告与 Bug 回执", icon: <Megaphone /> },
   ];
 
@@ -137,7 +139,7 @@ export default function AdminSettings({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="统一管理支付渠道加密密钥、一机一码授权、团队账号权限、云端双模对接与全员公告"
+        description="统一管理支付渠道加密密钥、一机一码授权、小组共享算力池与统一负责人、官方模型渠道及全员公告"
         badge={
           data ? (
             <Badge tone={data.provData.mode === "server" ? "info" : "success"} dot>
@@ -194,9 +196,9 @@ export default function AdminSettings({ tool }: ToolPageProps) {
               label="活跃团队账号"
               value={activeUsers}
               unit={`/ ${data.users.length}`}
-              hint="支持 HTTP + WS 秒级撤销"
+              hint="支持小组算力池与负责人管控"
               icon={<Users />}
-              onClick={() => setTab("users")}
+              onClick={() => setTab("teams")}
             />
             <StatCard
               label="账号核验模式"
@@ -228,6 +230,7 @@ export default function AdminSettings({ tool }: ToolPageProps) {
           {tab === "users" && (
             <UsersTab users={data.users} onRefresh={() => reload(true)} />
           )}
+          {tab === "teams" && <TeamsAdminTab users={data.users} />}
           {tab === "cloud" && (
             <AccountServerTab
               config={data.accountServer}

@@ -1216,6 +1216,7 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 		Provider      string `json:"provider"`
 		ClientChannel string `json:"clientChannel"` // "web" | "desktop_app"
 		MachineID     string `json:"machineId"`
+		TargetTeamID  string `json:"targetTeamId"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "下单参数格式无效", nil))
@@ -1246,7 +1247,7 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	providerID := firstNonEmpty(req.Channel, req.Provider)
-	ord, err := s.cfg.Payment.CreateOrder(r.Context(), u.ID, req.ProductID, providerID, s.resolvePublicOrigin(r))
+	ord, err := s.cfg.Payment.CreateOrderForTarget(r.Context(), u.ID, req.ProductID, providerID, s.resolvePublicOrigin(r), req.TargetTeamID)
 	if err != nil {
 		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodePaymentUnavailable, err.Error(), nil))
 		return

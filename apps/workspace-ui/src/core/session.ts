@@ -9,6 +9,7 @@ import {
   STORAGE_CLOUD_LEASE_KEY,
 } from "./conn";
 import { useUi } from "./ui-store";
+import { setYingceSessionContextProvider, syncYingceSession } from "./desktop";
 
 export interface CatalogTool {
   id: string;
@@ -129,6 +130,12 @@ export const useSession = create<SessionStore>((set, get) => ({
     const uid = encodeURIComponent(effectiveUserId());
     const data = await api(`/api/v1/membership/state?userId=${uid}`);
     set({ membership: data });
+    syncYingceSession({
+      token: useConn.getState().token || "",
+      userId: effectiveUserId(),
+      teamId: data?.activeTeam?.id || data?.user?.activeTeamId || "",
+      apiBase: apiBase() || location.origin,
+    });
     return data;
   },
 
@@ -175,11 +182,22 @@ export const useSession = create<SessionStore>((set, get) => ({
   },
 }));
 
-// 任意业务 POST 成功后，节流刷新一次授权额度（与旧版行为一致）
+setYingceSessionContextProvider(() => {
+  const m = useSession.getState().membership;
+  return {
+    token: useConn.getState().token || "",
+    userId: effectiveUserId(),
+    teamId: m?.activeTeam?.id || m?.user?.activeTeamId || "",
+    apiBase: apiBase() || (typeof location !== "undefined" ? location.origin : ""),
+  };
+});
+
+// 任意业务 POST 成功后，节流刷新一次授权额度与会员/小组余额（与影策画布实时金额联动）
 setAfterMutationHook(() => {
   if (licenseRefreshTimer) window.clearTimeout(licenseRefreshTimer);
   licenseRefreshTimer = window.setTimeout(() => {
     useSession.getState().refreshLicense({ silent: true });
+    useSession.getState().refreshMembership().catch(() => null);
   }, 300);
 });
 
@@ -188,6 +206,18 @@ export function totalPoints(membership: any): number {
   if (!membership || !membership.user) return 0;
   const micros = (membership.user.subAvailableMicros || 0) + (membership.user.topupAvailableMicros || 0);
   return micros / (membership.scale || 1000000);
+}
+
+/** 当前有效可用算力积分（含活跃小组共享算力池联动展示） */
+export function effectiveAvailablePoints(membership: any): number {
+  if (!membership || !membership.user) return 0;
+  const scale = membership.scale || 1000000;
+  const personal = ((membership.user.subAvailableMicros || 0) + (membership.user.topupAvailableMicros || 0)) / scale;
+  const pref = membership.user.billingPreference || "team_first";
+  const teamPool = membership.activeTeam ? (membership.activeTeam.poolAvailableMicros || 0) / scale : 0;
+  if (pref === "personal_only") return personal;
+  if (pref === "team_only") return teamPool;
+  return personal + teamPool;
 }
 
 export function isServerMode(): boolean {

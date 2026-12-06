@@ -203,7 +203,7 @@ func NewManager(opts ManagerOptions) (*Manager, error) {
 		ComponentTTS:     "",
 		ComponentTTS1:    "",
 		ComponentTTS2:    "",
-		ComponentYingce:  "",
+		ComponentYingce:  DefaultYingceMirrorURL,
 		ComponentLxMusic: "",
 		ComponentLibVLC:  "",
 	}
@@ -1496,6 +1496,24 @@ func inspectYingceDirectory(rawPath string) (inspectedYingce, bool) {
 		filepath.Join(baseDir, "tools", "yingce"),
 		filepath.Join(baseDir, "yingce"),
 	}
+	// Support Yingce 1.3.20–1.3.23 portable layout (<InstallRoot>/current.txt + <InstallRoot>/versions/<ver>)
+	if curBytes, rErr := os.ReadFile(filepath.Join(baseDir, "current.txt")); rErr == nil {
+		if ver := strings.TrimSpace(string(curBytes)); ver != "" && !strings.ContainsAny(ver, `/\`) {
+			candidates = append(candidates, filepath.Join(baseDir, "versions", ver))
+		}
+	}
+	if verEntries, rErr := os.ReadDir(filepath.Join(baseDir, "versions")); rErr == nil && len(verEntries) > 0 {
+		var verNames []string
+		for _, e := range verEntries {
+			if e.IsDir() {
+				verNames = append(verNames, e.Name())
+			}
+		}
+		sort.Slice(verNames, func(i, j int) bool { return verNames[i] > verNames[j] })
+		for _, vn := range verNames {
+			candidates = append(candidates, filepath.Join(baseDir, "versions", vn))
+		}
+	}
 	// If user selected <yingce>\runtime or <yingce>\runtime\node, also check parent dirs.
 	parent := filepath.Dir(baseDir)
 	if parent != "" && parent != baseDir {
@@ -1918,6 +1936,7 @@ func commonYingceDirs() []string {
 	}
 	if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
 		dirs = append(dirs,
+			filepath.Join(localAppData, "YingceCanvas"),
 			filepath.Join(localAppData, "花花的工具箱", "tools", "yingce"),
 			filepath.Join(localAppData, "HuahuaToolboxV6", "tools", "yingce"),
 		)

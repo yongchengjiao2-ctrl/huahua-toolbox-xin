@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$AppVersion = "6.0.0"
 )
 $ErrorActionPreference = "Stop"
@@ -260,6 +260,8 @@ foreach ($reqRel in @(
     "tools\831-extension\manifest.json",
     "tools\huahua-film\sources.json",
     "tools\yingce-host\host-v3.cjs",
+    "tools\yingce-host\huahua-yingce-bridge.js",
+    "tools\yingce-host\yingce-v1.3.23\release.json",
     "tools\tts-patches\webui.py",
     "tools\jianying-draft-library\library.py",
     "tools\seedance-combat-prompt\SKILL.md",

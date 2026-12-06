@@ -175,8 +175,11 @@ export function YingceDocDeployPanel({
   onMergeDiscoveredModels,
 }: YingceDocDeployPanelProps) {
   const health = useSession((st) => st.health);
+  const membership = useSession((st) => st.membership);
   const connUser = useConn((st) => st.user);
-  const canManageSystem = !health || health.mode !== "server" || connUser?.role === "admin" || isAdmin();
+  const canManageSystem = Boolean(
+    connUser && connUser.role === "admin" && (health?.mode === "server" || connUser.id !== "local-admin")
+  );
 
   // ---- 文档解析 & 热部署表单 ----
   const [docUrl, setDocUrl] = useState("");
@@ -189,12 +192,12 @@ export function YingceDocDeployPanel({
   const [aiApiKey, setAiApiKey] = useState("");
   const [aiModel, setAiModel] = useState("");
 
-  // 可选同步创建渠道并探活
+  // 可选同步创建官方渠道并探活（仅平台管理员可用）
   const [deployApiKey, setDeployApiKey] = useState("");
   const [deploySecretKey, setDeploySecretKey] = useState("");
   const [deployTestModel, setDeployTestModel] = useState("");
   const [deployChannelName, setDeployChannelName] = useState("");
-  const [deployChannelScope, setDeployChannelScope] = useState<"user" | "system">("user");
+  const [deployChannelScope] = useState<"system">("system");
   const [deployAllowLocal, setDeployAllowLocal] = useState(false);
 
   const [deployBusy, setDeployBusy] = useState<"" | "dry" | "deploy">("");
@@ -206,7 +209,7 @@ export function YingceDocDeployPanel({
   const [loadingChannels, setLoadingChannels] = useState(false);
   const [showAddChannel, setShowAddChannel] = useState(false);
 
-  const [chScope, setChScope] = useState<"user" | "system">("user");
+  const [chScope] = useState<"system">("system");
   const [chProviderId, setChProviderId] = useState("");
   const [chName, setChName] = useState("");
   const [chBaseUrl, setChBaseUrl] = useState("");
@@ -255,15 +258,19 @@ export function YingceDocDeployPanel({
 
   const aiEngineOptions = useMemo(() => {
     const base = [
-      { value: "", label: "内置确定性解析引擎（离线免 Key · 秒级解析 OpenAPI / cURL / Markdown）" },
-      ...upstreamAiChannels.map((c) => ({
-        value: c.id,
-        label: `使用已配置 AI 渠道：${c.name} (${c.providerId}${c.defaultModel ? ` · ${c.defaultModel}` : ""})`,
-      })),
-      { value: "__custom__", label: "临时指定自定义 AI 接口（OpenAI / Claude / Gemini 兼容）" },
+      { value: "", label: "内置确定性解析引擎（免密钥 · 秒级解析 OpenAPI / cURL / Markdown）" },
+      ...(canManageSystem
+        ? [
+            ...upstreamAiChannels.map((c) => ({
+              value: c.id,
+              label: `使用官方 AI 渠道：${c.name} (${c.providerId}${c.defaultModel ? ` · ${c.defaultModel}` : ""})`,
+            })),
+            { value: "__custom__", label: "管理员临时指定 AI 接口（OpenAI / Claude / Gemini 兼容）" },
+          ]
+        : []),
     ];
     return base;
-  }, [upstreamAiChannels]);
+  }, [upstreamAiChannels, canManageSystem]);
 
   const providerOptions = useMemo(
     () =>
@@ -321,12 +328,13 @@ export function YingceDocDeployPanel({
         payload.aiApiKey = aiApiKey.trim();
         payload.aiModel = aiModel.trim();
       }
-      if (deployApiKey.trim()) payload.apiKey = deployApiKey.trim();
-      if (deploySecretKey.trim()) payload.secretKey = deploySecretKey.trim();
-      if (deployTestModel.trim()) payload.testModel = deployTestModel.trim();
-      if (deployChannelName.trim()) payload.channelName = deployChannelName.trim();
-      if (canManageSystem) payload.channelScope = deployChannelScope;
-      else payload.channelScope = "user";
+      if (canManageSystem) {
+        if (deployApiKey.trim()) payload.apiKey = deployApiKey.trim();
+        if (deploySecretKey.trim()) payload.secretKey = deploySecretKey.trim();
+        if (deployTestModel.trim()) payload.testModel = deployTestModel.trim();
+        if (deployChannelName.trim()) payload.channelName = deployChannelName.trim();
+        payload.channelScope = deployChannelScope;
+      }
 
       const res = await api.post<DeployFromDocResponse>("/api/v1/yingce/plugins/deploy-from-doc", payload);
       setDeployResult(res);
@@ -340,8 +348,8 @@ export function YingceDocDeployPanel({
       } else {
         toast.success(
           res.savedChannelId
-            ? `插件 ${res.pluginId} 已热部署生效，并自动创建加密渠道！`
-            : `插件 ${res.pluginId} 已热部署生效，无需重启即可在画布选用！`
+            ? `官方插件 ${res.pluginId} 已热部署生效，并自动创建加密官方渠道！`
+            : `官方插件 ${res.pluginId} 已热部署生效，无需重启即可在画布选用！`
         );
         await Promise.all([refreshChannels(true), onReloadMeta()]);
       }
@@ -421,7 +429,7 @@ export function YingceDocDeployPanel({
       if (chApiKey.trim()) credentials.apiKey = chApiKey.trim();
       if (chSecretKey.trim()) credentials.secretKey = chSecretKey.trim();
       await api.post("/api/v1/yingce/channels", {
-        scope: canManageSystem ? chScope : "user",
+        scope: chScope,
         providerId: chProviderId,
         name: chName.trim(),
         baseUrl: chBaseUrl.trim(),
@@ -431,7 +439,7 @@ export function YingceDocDeployPanel({
         enabled: true,
         credentials,
       });
-      toast.success("已通过 AES-256-GCM 加密保存模型渠道");
+      toast.success("已通过 AES-256-GCM 加密保存官方模型渠道");
       setChName("");
       setChApiKey("");
       setChSecretKey("");
@@ -446,8 +454,8 @@ export function YingceDocDeployPanel({
 
   const handleDeleteChannel = async (ch: ChannelView) => {
     const ok = await confirm({
-      title: `删除模型算力渠道「${ch.name}」？`,
-      message: "删除后将清除加密存储的密钥，并立即从画布渠道列表中移除。",
+      title: `删除官方模型算力渠道「${ch.name}」？`,
+      message: "删除后将清除加密存储的密钥，并立即从官方渠道列表中移除。",
       confirmText: "确认删除",
       danger: true,
     });
@@ -455,7 +463,7 @@ export function YingceDocDeployPanel({
     setBusyChannelId(ch.id);
     try {
       await api.post("/api/v1/yingce/channels/delete", { channelId: ch.id });
-      toast.success("已删除算力渠道");
+      toast.success("已删除官方算力渠道");
       await Promise.all([refreshChannels(true), onReloadMeta()]);
     } catch (e) {
       toast.error(`删除失败：${errMsg(e)}`);
@@ -467,7 +475,7 @@ export function YingceDocDeployPanel({
   const channelCols: Column<ChannelView>[] = [
     {
       key: "name",
-      title: "渠道名称",
+      title: "官方渠道名称",
       render: (c) => (
         <div className="hh-col hh-gap-1">
           <strong>{c.name}</strong>
@@ -480,59 +488,59 @@ export function YingceDocDeployPanel({
     },
     {
       key: "scope",
-      title: "归属",
-      width: 112,
-      render: (c) => (
-        <Badge tone={c.scope === "user" ? "success" : "warning"}>
-          {c.scope === "user" ? "BYOK 0积分" : "系统共享"}
-        </Badge>
-      ),
+      title: "网关属性",
+      width: 118,
+      render: () => <Badge tone="accent">花花官方专线</Badge>,
     },
     {
       key: "baseUrl",
-      title: "BaseURL / 密钥",
+      title: "网关路由 / 鉴权",
       render: (c) => (
         <div className="hh-col hh-gap-1">
           <code className="hh-xs hh-muted hh-ellipsis" style={{ maxWidth: 210 }}>
-            {c.baseUrl || "插件默认"}
+            {c.baseUrl || "official://huahua-gateway"}
           </code>
           <span className="hh-xs hh-subtle">
-            密钥：<code>{(c.maskedSecrets && c.maskedSecrets.apiKey) || "已加密"}</code>
+            密钥：<code>{(c.maskedSecrets && c.maskedSecrets.apiKey) || "官方服务端托管"}</code>
           </span>
         </div>
       ),
     },
-    {
-      key: "actions",
-      title: "测活 / 管理",
-      width: 148,
-      render: (c) => (
-        <div className="hh-row hh-gap-1">
-          <Button
-            size="sm"
-            variant="soft"
-            icon={<Radar size={13} />}
-            loading={busyChannelId === c.id}
-            onClick={() => handleProbeSaved(c.id)}
-          >
-            测活
-          </Button>
-          {c.id === "sys-yingce-studio" ? (
-            <Badge tone="neutral">内置</Badge>
-          ) : (
-            <Button
-              size="sm"
-              variant="danger-ghost"
-              icon={<Trash2 size={13} />}
-              disabled={busyChannelId === c.id}
-              onClick={() => handleDeleteChannel(c)}
-            >
-              删
-            </Button>
-          )}
-        </div>
-      ),
-    },
+    ...(canManageSystem
+      ? [
+          {
+            key: "actions",
+            title: "测活 / 管理",
+            width: 148,
+            render: (c: ChannelView) => (
+              <div className="hh-row hh-gap-1">
+                <Button
+                  size="sm"
+                  variant="soft"
+                  icon={<Radar size={13} />}
+                  loading={busyChannelId === c.id}
+                  onClick={() => handleProbeSaved(c.id)}
+                >
+                  测活
+                </Button>
+                {c.id === "sys-yingce-studio" ? (
+                  <Badge tone="neutral">内置</Badge>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="danger-ghost"
+                    icon={<Trash2 size={13} />}
+                    disabled={busyChannelId === c.id}
+                    onClick={() => handleDeleteChannel(c)}
+                  >
+                    删
+                  </Button>
+                )}
+              </div>
+            ),
+          },
+        ]
+      : []),
   ];
 
   const paramCols: Column<ExtractedAPIParameter>[] = [
@@ -554,12 +562,26 @@ export function YingceDocDeployPanel({
 
   return (
     <div className={s.deployScroll}>
+      {!canManageSystem && (
+        <div style={{ marginBottom: 14 }}>
+          <Alert tone="accent" icon={<Lock size={16} />} title="花花官方统一算力网关已接管（严禁私接个人或第三方 API Key）">
+            工具箱与内嵌影策画布 v1.3.23 的全部模型调用均强制通过花花官方加密算力通道执行，按当前活跃小组资金池（
+            {membership?.activeTeam ? `【${membership.activeTeam.name}】` : "未绑定小组"}
+            ）或个人账本自动实时结算。普通成员与小组负责人仅可使用下方协议结构预览功能，官方渠道由平台管理员统一维护。
+          </Alert>
+        </div>
+      )}
+
       <div className={s.deployGrid}>
-        {/* 左栏：AI 读接口文档一键部署 */}
+        {/* 左栏：AI 读接口文档一键部署 / 协议结构预览 */}
         <div className="hh-col hh-gap-4" style={{ minWidth: 0 }}>
           <Panel
-            title="AI 读接口文档一键热部署"
-            subtitle="粘贴 OpenAPI / Swagger / cURL / Markdown 文档或填链接，自动编译 yingce.plugin/v2 插件免重启上线"
+            title={canManageSystem ? "AI 读接口文档一键热部署（官方渠道管理）" : "yingce.plugin/v2 协议文档离线解析预览"}
+            subtitle={
+              canManageSystem
+                ? "粘贴 OpenAPI / Swagger / cURL / Markdown 文档或填链接，自动编译 yingce.plugin/v2 官方插件免重启上线"
+                : "预览接口参数映射结构（Dry Run）；正式接入与密钥配置仅限花花官方后台管理员操作"
+            }
             icon={<Rocket size={16} />}
             actions={
               <div className="hh-row-wrap hh-gap-1">
@@ -609,7 +631,7 @@ export function YingceDocDeployPanel({
                   rows={8}
                   value={docText}
                   onChange={(e) => setDocText(e.target.value)}
-                  placeholder="在此粘贴第三方 AI 厂商的 API 接口文档、cURL 命令、请求与响应 JSON 示例…"
+                  placeholder="在此粘贴 API 接口文档、cURL 命令、请求与响应 JSON 示例…"
                 />
               </Field>
 
@@ -644,119 +666,110 @@ export function YingceDocDeployPanel({
                 </Field>
               </FormGrid>
 
-              <Card variant="inset" padding="default">
-                <div className="hh-col hh-gap-3">
-                  <div className="hh-row hh-gap-2">
-                    <Bot size={15} style={{ color: "var(--accent-text)" }} />
-                    <strong className="hh-small">解析引擎选择</strong>
-                    <Badge tone="info">支持自有 AI 失败自动降级确定性解析</Badge>
-                  </div>
-                  <Field label="使用哪个 AI 渠道阅读接口文档">
-                    <Select
-                      value={aiEngineChoice}
-                      onChange={(e) => setAiEngineChoice(e.target.value)}
-                      options={aiEngineOptions}
-                    />
-                  </Field>
-                  {aiEngineChoice === "__custom__" && (
-                    <FormGrid cols={3}>
-                      <Field label="AI BaseURL" required>
-                        <Input
-                          value={aiBaseUrl}
-                          onChange={(e) => setAiBaseUrl(e.target.value)}
-                          placeholder="https://api.openai.com"
+              {canManageSystem && (
+                <>
+                  <Card variant="inset" padding="default">
+                    <div className="hh-col hh-gap-3">
+                      <div className="hh-row hh-gap-2">
+                        <Bot size={15} style={{ color: "var(--accent-text)" }} />
+                        <strong className="hh-small">解析引擎选择（管理员）</strong>
+                        <Badge tone="info">支持官方 AI 失败自动降级确定性解析</Badge>
+                      </div>
+                      <Field label="使用哪个官方 AI 渠道阅读接口文档">
+                        <Select
+                          value={aiEngineChoice}
+                          onChange={(e) => setAiEngineChoice(e.target.value)}
+                          options={aiEngineOptions}
                         />
                       </Field>
-                      <Field label="AI API Key">
-                        <PasswordInput
-                          mono
-                          value={aiApiKey}
-                          onChange={(e) => setAiApiKey(e.target.value)}
-                          placeholder="sk-..."
-                        />
-                      </Field>
-                      <Field label="AI 模型 ID">
-                        <Input
-                          value={aiModel}
-                          onChange={(e) => setAiModel(e.target.value)}
-                          placeholder="gpt-4o-mini / deepseek-chat"
-                        />
-                      </Field>
-                    </FormGrid>
-                  )}
-                  {aiEngineChoice && aiEngineChoice !== "__custom__" && (
-                    <Field label="覆盖 AI 模型 ID（可选）" hint="留空使用该渠道的默认模型">
-                      <Input
-                        value={aiModel}
-                        onChange={(e) => setAiModel(e.target.value)}
-                        placeholder="留空默认"
-                      />
-                    </Field>
-                  )}
-                </div>
-              </Card>
+                      {aiEngineChoice === "__custom__" && (
+                        <FormGrid cols={3}>
+                          <Field label="AI BaseURL" required>
+                            <Input
+                              value={aiBaseUrl}
+                              onChange={(e) => setAiBaseUrl(e.target.value)}
+                              placeholder="https://api.openai.com"
+                            />
+                          </Field>
+                          <Field label="AI API Key">
+                            <PasswordInput
+                              mono
+                              value={aiApiKey}
+                              onChange={(e) => setAiApiKey(e.target.value)}
+                              placeholder="sk-..."
+                            />
+                          </Field>
+                          <Field label="AI 模型 ID">
+                            <Input
+                              value={aiModel}
+                              onChange={(e) => setAiModel(e.target.value)}
+                              placeholder="gpt-4o-mini / deepseek-chat"
+                            />
+                          </Field>
+                        </FormGrid>
+                      )}
+                      {aiEngineChoice && aiEngineChoice !== "__custom__" && (
+                        <Field label="覆盖 AI 模型 ID（可选）" hint="留空使用该渠道的默认模型">
+                          <Input
+                            value={aiModel}
+                            onChange={(e) => setAiModel(e.target.value)}
+                            placeholder="留空默认"
+                          />
+                        </Field>
+                      )}
+                    </div>
+                  </Card>
 
-              <Card variant="flat" padding="default">
-                <div className="hh-col hh-gap-3">
-                  <div className="hh-between hh-row-wrap">
-                    <span className="hh-row hh-gap-2">
-                      <Lock size={14} style={{ color: "var(--accent-text)" }} />
-                      <strong className="hh-small">部署后自动建渠道并执行真实探活（可选）</strong>
-                    </span>
-                    <span className="hh-xs hh-subtle">填写 API Key 后将自动加密落盘并立即测活</span>
-                  </div>
-                  <FormGrid cols={2}>
-                    <Field label="目标接口 API Key">
-                      <PasswordInput
-                        mono
-                        value={deployApiKey}
-                        onChange={(e) => setDeployApiKey(e.target.value)}
-                        placeholder="可选：sk-..."
+                  <Card variant="flat" padding="default">
+                    <div className="hh-col hh-gap-3">
+                      <div className="hh-between hh-row-wrap">
+                        <span className="hh-row hh-gap-2">
+                          <Lock size={14} style={{ color: "var(--accent-text)" }} />
+                          <strong className="hh-small">部署后自动建官方系统级渠道并探活（管理员可选）</strong>
+                        </span>
+                        <Badge tone="accent">统一保存为系统级官方渠道</Badge>
+                      </div>
+                      <FormGrid cols={2}>
+                        <Field label="官方上游 API Key">
+                          <PasswordInput
+                            mono
+                            value={deployApiKey}
+                            onChange={(e) => setDeployApiKey(e.target.value)}
+                            placeholder="可选：sk-..."
+                          />
+                        </Field>
+                        <Field label="Secret Key（双密钥接口选填）">
+                          <PasswordInput
+                            mono
+                            value={deploySecretKey}
+                            onChange={(e) => setDeploySecretKey(e.target.value)}
+                            placeholder="可选"
+                          />
+                        </Field>
+                        <Field label="官方渠道显示名（选填）">
+                          <Input
+                            value={deployChannelName}
+                            onChange={(e) => setDeployChannelName(e.target.value)}
+                            placeholder="留空自动命名为 插件名 (官方专线)"
+                          />
+                        </Field>
+                        <Field label="测试模型 ID（选填）">
+                          <Input
+                            value={deployTestModel}
+                            onChange={(e) => setDeployTestModel(e.target.value)}
+                            placeholder="留空使用文档中提取的首个模型"
+                          />
+                        </Field>
+                      </FormGrid>
+                      <Switch
+                        checked={deployAllowLocal}
+                        onChange={setDeployAllowLocal}
+                        label="允许官方私有内网算力节点端点"
                       />
-                    </Field>
-                    <Field label="Secret Key（双密钥接口选填）">
-                      <PasswordInput
-                        mono
-                        value={deploySecretKey}
-                        onChange={(e) => setDeploySecretKey(e.target.value)}
-                        placeholder="可选"
-                      />
-                    </Field>
-                    <Field label="渠道显示名（选填）">
-                      <Input
-                        value={deployChannelName}
-                        onChange={(e) => setDeployChannelName(e.target.value)}
-                        placeholder="留空自动命名为 插件名 (自动部署)"
-                      />
-                    </Field>
-                    <Field label="测试模型 ID（选填）">
-                      <Input
-                        value={deployTestModel}
-                        onChange={(e) => setDeployTestModel(e.target.value)}
-                        placeholder="留空使用文档中提取的首个模型"
-                      />
-                    </Field>
-                  </FormGrid>
-                  <div className="hh-between hh-row-wrap">
-                    <Switch
-                      checked={deployAllowLocal}
-                      onChange={setDeployAllowLocal}
-                      label="允许本地 / 内网端点 (Ollama / ComfyUI / LAN)"
-                    />
-                    {canManageSystem && (
-                      <Select
-                        size="sm"
-                        value={deployChannelScope}
-                        onChange={(e) => setDeployChannelScope(e.target.value as "user" | "system")}
-                        options={[
-                          { value: "user", label: "保存为个人 BYOK 渠道" },
-                          { value: "system", label: "保存为系统级共享渠道" },
-                        ]}
-                      />
-                    )}
-                  </div>
-                </div>
-              </Card>
+                    </div>
+                  </Card>
+                </>
+              )}
 
               <div className="hh-row-wrap" style={{ justifyContent: "flex-end" }}>
                 <Button
@@ -765,17 +778,19 @@ export function YingceDocDeployPanel({
                   disabled={Boolean(deployBusy)}
                   onClick={() => runDeployFromDoc(true)}
                 >
-                  仅解析预览 (Dry Run)
+                  仅解析结构预览 (Dry Run)
                 </Button>
-                <Button
-                  variant="primary"
-                  icon={<Rocket size={14} />}
-                  loading={deployBusy === "deploy"}
-                  disabled={Boolean(deployBusy)}
-                  onClick={() => runDeployFromDoc(false)}
-                >
-                  一键热部署插件并探活
-                </Button>
+                {canManageSystem && (
+                  <Button
+                    variant="primary"
+                    icon={<Rocket size={14} />}
+                    loading={deployBusy === "deploy"}
+                    disabled={Boolean(deployBusy)}
+                    onClick={() => runDeployFromDoc(false)}
+                  >
+                    管理员一键热部署官方插件
+                  </Button>
+                )}
               </div>
             </div>
           </Panel>
@@ -911,22 +926,24 @@ export function YingceDocDeployPanel({
           )}
         </div>
 
-        {/* 右栏：渠道测活与管理 */}
+        {/* 右栏：官方渠道列表与管理员测活 */}
         <div className="hh-col hh-gap-4" style={{ minWidth: 0 }}>
           <Panel
-            title={`加密算力渠道与测活 (${channels.length})`}
+            title={`花花官方统一算力渠道 (${channels.length})`}
             subtitle={`当前已注册 ${yingceMeta.stats?.totalPlugins || yingceMeta.plugins.length || 0} 套影策协议插件`}
             icon={<Plug size={16} />}
             actions={
               <div className="hh-row hh-gap-1">
-                <Button
-                  size="sm"
-                  variant={showAddChannel ? "soft" : "primary"}
-                  icon={<Plus size={14} />}
-                  onClick={() => setShowAddChannel((v) => !v)}
-                >
-                  {showAddChannel ? "收起新增" : "手动新增渠道"}
-                </Button>
+                {canManageSystem && (
+                  <Button
+                    size="sm"
+                    variant={showAddChannel ? "soft" : "primary"}
+                    icon={<Plus size={14} />}
+                    onClick={() => setShowAddChannel((v) => !v)}
+                  >
+                    {showAddChannel ? "收起新增" : "管理员新增官方渠道"}
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
@@ -941,20 +958,13 @@ export function YingceDocDeployPanel({
                 </Button>
               </div>
             }
-            flush={!showAddChannel}
+            flush={!(canManageSystem && showAddChannel)}
           >
-            {showAddChannel && (
+            {canManageSystem && showAddChannel && (
               <div className="hh-col hh-gap-3" style={{ marginBottom: 16 }}>
                 <FormGrid cols={2}>
                   <Field label="渠道归属">
-                    <Select
-                      value={chScope}
-                      onChange={(e) => setChScope(e.target.value as "user" | "system")}
-                      options={[
-                        { value: "user", label: "个人 BYOK（平台 0 积分）" },
-                        ...(canManageSystem ? [{ value: "system", label: "系统级共享渠道" }] : []),
-                      ]}
-                    />
+                    <Input readOnly value="系统级官方统一渠道 (Scope: system)" />
                   </Field>
                   <Field label="关联协议插件 Provider" required>
                     <Select
@@ -967,10 +977,10 @@ export function YingceDocDeployPanel({
                       placeholder="选择协议插件"
                     />
                   </Field>
-                  <Field label="渠道显示名称">
-                    <Input value={chName} onChange={(e) => setChName(e.target.value)} placeholder="例如：中转站 GPT / DeepSeek" />
+                  <Field label="官方渠道名称">
+                    <Input value={chName} onChange={(e) => setChName(e.target.value)} placeholder="例如：花花官方 DeepSeek 专线" />
                   </Field>
-                  <Field label="Base URL">
+                  <Field label="官方上游 Base URL">
                     <Input
                       value={chBaseUrl}
                       onChange={(e) => setChBaseUrl(e.target.value)}
@@ -980,7 +990,7 @@ export function YingceDocDeployPanel({
                       placeholder="https://api.openai.com"
                     />
                   </Field>
-                  <Field label="API Key">
+                  <Field label="官方主控 API Key">
                     <PasswordInput mono value={chApiKey} onChange={(e) => setChApiKey(e.target.value)} placeholder="sk-..." />
                   </Field>
                   <Field label="Secret Key（选填）">
@@ -990,7 +1000,7 @@ export function YingceDocDeployPanel({
                     <Input value={chDefaultModel} onChange={(e) => setChDefaultModel(e.target.value)} placeholder="gpt-4o-mini / deepseek-chat" />
                   </Field>
                   <div className="hh-row" style={{ alignItems: "flex-end", paddingBottom: 6 }}>
-                    <Switch checked={chAllowLocal} onChange={setChAllowLocal} label="允许本机/内网端点" />
+                    <Switch checked={chAllowLocal} onChange={setChAllowLocal} label="允许官方私有内网算力节点" />
                   </div>
                 </FormGrid>
                 <div className="hh-row-wrap" style={{ justifyContent: "flex-end" }}>
@@ -998,7 +1008,7 @@ export function YingceDocDeployPanel({
                     测活并拉取模型
                   </Button>
                   <Button size="sm" variant="primary" icon={<Lock size={14} />} loading={savingChannel} onClick={handleSaveChannel}>
-                    加密保存渠道
+                    加密保存官方渠道
                   </Button>
                 </div>
               </div>
@@ -1008,13 +1018,13 @@ export function YingceDocDeployPanel({
               <div style={{ padding: 18 }}>
                 <EmptyState
                   compact
-                  title="暂无可见算力渠道"
-                  description="可在左侧粘贴接口文档一键部署，或点击右上角「手动新增渠道」添加个人 BYOK 密钥"
+                  title="正在连接官方算力网关"
+                  description="所有 AI 模型统一通过花花官方网关加密路由与结算"
                 />
               </div>
             ) : (
               <Table<ChannelView>
-                flush={!showAddChannel}
+                flush={!(canManageSystem && showAddChannel)}
                 compact
                 data={channels}
                 rowKey={(c) => c.id}

@@ -10,18 +10,20 @@ import {
   FileKey2,
   FlaskConical,
   KeyRound,
+  Lock,
   ReceiptText,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Users,
   Zap,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg } from "@/core/api";
 import { effectiveUserId, STORAGE_CLOUD_LEASE_KEY } from "@/core/conn";
 import { clsx, copyText, fmtDate, fmtDateTime, fmtPoints } from "@/core/format";
-import { navigate } from "@/core/router";
+import { navigate, useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
 import {
   Alert,
@@ -41,7 +43,6 @@ import {
   SearchInput,
   Segmented,
   StatCard,
-  Switch,
   Table,
   Tabs,
   Textarea,
@@ -58,9 +59,10 @@ import {
   type MembershipState,
   type SignedOfflineLease,
 } from "@/features/account/commerce";
+import { TeamManagementPanel } from "./TeamManagementPanel";
 import s from "./accountPages.module.css";
 
-type MemTab = "overview" | "ledger" | "lease";
+type MemTab = "overview" | "team" | "ledger" | "lease";
 type LedgerFilter = "all" | "income" | "expense";
 
 const LEDGER_TYPE_META: Record<string, { label: string; tone: "success" | "warning" | "danger" | "info" | "accent" | "neutral" }> = {
@@ -89,13 +91,17 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
   const health = useSession((st) => st.health);
   const isServer = health?.mode === "server";
 
+  const sub = useRoute((st) => st.sub);
   const [loading, setLoading] = useState(!membership);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const [tab, setTab] = useState<MemTab>("overview");
+  const [tab, setTab] = useState<MemTab>(() => (sub?.tab === "team" ? "team" : "overview"));
 
-  // BYOK
-  const [togglingByok, setTogglingByok] = useState(false);
+  useEffect(() => {
+    if (sub?.tab === "team" || sub?.tab === "ledger" || sub?.tab === "lease" || sub?.tab === "overview") {
+      setTab(sub.tab);
+    }
+  }, [sub?.tab]);
 
   // 扣费演练
   const [demoBusy, setDemoBusy] = useState<string | null>(null);
@@ -154,31 +160,20 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
   const filteredLedgers = useMemo(() => {
     const q = ledgerQuery.trim().toLowerCase();
     return ledgers.filter((l) => {
-      if (ledgerFilter === "income" && l.deltaMicros < 0) return false;
-      if (ledgerFilter === "expense" && l.deltaMicros >= 0) return false;
+      const effDelta = l.accountScope === "team" ? (l.teamDeltaMicros ?? l.deltaMicros) : l.deltaMicros;
+      if (ledgerFilter === "income" && effDelta < 0) return false;
+      if (ledgerFilter === "expense" && effDelta >= 0) return false;
       if (!q) return true;
       const meta = LEDGER_TYPE_META[l.type];
       return (
         l.type.toLowerCase().includes(q) ||
         (meta?.label || "").toLowerCase().includes(q) ||
         (l.scene || "").toLowerCase().includes(q) ||
+        (l.teamName || "").toLowerCase().includes(q) ||
         (l.note || "").toLowerCase().includes(q)
       );
     });
   }, [ledgers, ledgerQuery, ledgerFilter]);
-
-  const handleToggleByok = async (enabled: boolean) => {
-    setTogglingByok(true);
-    try {
-      await api.post("/api/v1/membership/byok", { userId: effectiveUserId(), enabled });
-      toast.success(enabled ? "已开启本机自备密钥模式（零平台积分消耗）" : "已切回平台积分算力模式");
-      await reload(true);
-    } catch (e) {
-      toast.error(errMsg(e), { title: "更新 BYOK 模式失败" });
-    } finally {
-      setTogglingByok(false);
-    }
-  };
 
   const runConsumeDemo = async (scene: string, simulateFail: boolean) => {
     const key = `${scene}:${simulateFail ? "fail" : "ok"}`;
@@ -314,25 +309,32 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
       key: "deltaMicros",
       title: "变动积分",
       numeric: true,
-      width: 110,
-      sortValue: (r) => r.deltaMicros,
-      render: (r) => (
-        <span className={clsx("hh-strong", r.deltaMicros >= 0 ? "hh-success" : "hh-danger")}>
-          {r.deltaMicros >= 0 ? "+" : ""}
-          {fmtPoints(r.deltaMicros, scale)}
-        </span>
-      ),
+      width: 132,
+      sortValue: (r) => (r.accountScope === "team" ? (r.teamDeltaMicros ?? r.deltaMicros) : r.deltaMicros),
+      render: (r) => {
+        const val = r.accountScope === "team" ? (r.teamDeltaMicros ?? r.deltaMicros) : r.deltaMicros;
+        return (
+          <span className={clsx("hh-strong", val >= 0 ? "hh-success" : "hh-danger")}>
+            {val >= 0 ? "+" : ""}
+            {fmtPoints(val, scale)}
+            {r.accountScope === "team" ? " (组)" : ""}
+          </span>
+        );
+      },
     },
     {
       key: "balance",
-      title: "变动后双桶余额",
-      width: 190,
-      render: (r) => (
-        <span className="hh-small hh-muted hh-num">
-          周期 <strong>{fmtPoints(r.subAfterMicros, scale)}</strong> · 永久{" "}
-          <strong>{fmtPoints(r.topupAfterMicros, scale)}</strong>
-        </span>
-      ),
+      title: "账本归属 / 变动后余额",
+      width: 210,
+      render: (r) =>
+        r.accountScope === "team" ? (
+          <Badge tone="accent">小组池 · {r.teamName || r.teamId}</Badge>
+        ) : (
+          <span className="hh-small hh-muted hh-num">
+            周期 <strong>{fmtPoints(r.subAfterMicros, scale)}</strong> · 永久{" "}
+            <strong>{fmtPoints(r.topupAfterMicros, scale)}</strong>
+          </span>
+        ),
     },
     {
       key: "note",
@@ -362,10 +364,13 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
               {membership.plan.discountBps < 10000 && (
                 <Badge tone="success">{discountLabel(membership.plan.discountBps)}</Badge>
               )}
+              <Badge tone="info" icon={<Lock size={11} />}>
+                官方API统一算力
+              </Badge>
             </span>
           ) : undefined
         }
-        description="查看会员等级权益、双账本积分余额、一机一码授权与防篡改离线租约"
+        description="查看会员等级权益、小组共享算力池与统一负责人管控、双账本积分及影策画布实时金额联动"
         actions={
           <>
             <Button icon={<RefreshCw />} loading={refreshing} onClick={() => reload(true)}>
@@ -401,39 +406,52 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
             />
             <StatCard
               icon={<Sparkles />}
-              label="会员周期积分"
+              label="个人周期积分"
               value={fmtPoints(membership.user.subAvailableMicros, scale)}
               unit="积分"
-              hint="扣费顺位 #1 · 优先消耗有期限赠送积分"
+              hint="个人顺位 #1 · 优先消耗有期限赠送积分"
             />
             <StatCard
               icon={<Coins />}
-              label="充值永久积分"
+              label="个人永久积分"
               value={fmtPoints(membership.user.topupAvailableMicros, scale)}
               unit="积分"
               hint={
                 membership.user.reservedMicros
-                  ? `扣费顺位 #2 · 当前冻结 ${fmtPoints(membership.user.reservedMicros, scale)} 积分`
-                  : "扣费顺位 #2 · 永不过期"
+                  ? `个人顺位 #2 · 当前冻结 ${fmtPoints(membership.user.reservedMicros, scale)} 积分`
+                  : "个人顺位 #2 · 永不过期"
               }
             />
             <Card className={s.byokCard}>
               <div className={s.byokHead}>
                 <span className="hh-row hh-gap-1">
-                  <KeyRound />
-                  <span>自备 API Key (BYOK)</span>
+                  <Users />
+                  <span>小组算力池 · 官方网关</span>
                 </span>
-                <Badge tone={membership.user.byokModeEnabled ? "success" : "neutral"}>
-                  {membership.user.byokModeEnabled ? "已开启" : "未开启"}
-                </Badge>
+                <Badge tone="accent">官方API锁定</Badge>
               </div>
-              <Switch
-                checked={Boolean(membership.user.byokModeEnabled)}
-                disabled={togglingByok}
-                onChange={handleToggleByok}
-                label={membership.user.byokModeEnabled ? "本机零积分模式" : "使用平台积分算力"}
-              />
-              <div className="hh-xs hh-subtle">开启后优先使用本机自备密钥，不扣除平台积分</div>
+              {membership.activeTeam ? (
+                <>
+                  <div className="hh-between">
+                    <strong className="hh-small hh-ellipsis" title={membership.activeTeam.name}>
+                      {membership.activeTeam.name}
+                    </strong>
+                    <span className="hh-strong hh-accent">
+                      {fmtPoints(membership.activeTeam.poolAvailableMicros, scale)} 分
+                    </span>
+                  </div>
+                  <Button size="sm" variant="soft" block onClick={() => setTab("team")}>
+                    {membership.activeTeam.myRole === "leader" ? "统一负责人配额总控" : "查看我的组内配额"}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <div className="hh-xs hh-muted">已禁接第三方私密 Key，支持建组共享资金池</div>
+                  <Button size="sm" variant="soft" block icon={<Users size={13} />} onClick={() => setTab("team")}>
+                    创建 / 加入团队小组
+                  </Button>
+                </>
+              )}
             </Card>
           </div>
 
@@ -443,6 +461,12 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
             onChange={setTab}
             items={[
               { value: "overview", label: "总览与授权", icon: <ShieldCheck /> },
+              {
+                value: "team",
+                label: "小组与统一负责人",
+                icon: <Users />,
+                count: membership.teams?.length || undefined,
+              },
               { value: "ledger", label: "积分明细与演练", icon: <ReceiptText />, count: ledgers.length },
               {
                 value: "lease",
@@ -452,6 +476,9 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
               },
             ]}
           />
+
+          {/* ==================== Tab: 小组与统一负责人 ==================== */}
+          {tab === "team" && <TeamManagementPanel membership={membership} onReload={reload} />}
 
           {/* ==================== Tab 1: 总览与授权 ==================== */}
           {tab === "overview" && (

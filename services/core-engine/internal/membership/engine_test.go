@@ -103,11 +103,11 @@ func TestP0_02_GlobalBYOKCannotZeroSystemChannelBilling(t *testing.T) {
 		t.Fatalf("NewEngine failed: %v", err)
 	}
 
-	// Create a normal user with 100 welcome points and enable global BYOKModeEnabled flag!
+	// Create a normal user with 100 welcome points and attempt to enable global BYOKModeEnabled flag!
 	eng.EnsureUserAccount("usr_byok_attacker", "Attacker")
 	st := eng.SetBYOKMode("usr_byok_attacker", true)
-	if !st.BYOKModeEnabled {
-		t.Fatalf("expected BYOKModeEnabled=true on user state")
+	if st.BYOKModeEnabled {
+		t.Fatalf("expected BYOKModeEnabled=false under Official-API-Only policy")
 	}
 
 	// 1. Quote/CalculateCharge for system channel (byokChannel=false) MUST NOT be zeroed by global BYOKModeEnabled!

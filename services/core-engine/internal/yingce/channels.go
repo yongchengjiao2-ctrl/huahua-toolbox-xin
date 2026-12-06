@@ -185,14 +185,16 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
+	// Official-API-Only Policy: strictly forbid any non-admin user or team leader from adding/modifying custom API channels!
+	if !isAdmin {
+		return nil, fmt.Errorf("%w：系统已启用官方统一算力网关管控，严禁自行接入第三方或个人 API Key，所有算力统一走花花官方渠道", ErrChannelForbidden)
+	}
+
 	rawScope := strings.ToLower(strings.TrimSpace(string(in.Scope)))
-	scope := ScopeUser
-	if rawScope == string(ScopeSystem) {
-		scope = ScopeSystem
+	if rawScope == string(ScopeUser) {
+		return nil, fmt.Errorf("%w：系统已彻底关闭个人 BYOK 自定义渠道，仅允许平台超级管理员配置官方共享渠道 (scope=system)", ErrChannelForbidden)
 	}
-	if scope == ScopeSystem && !isAdmin {
-		return nil, fmt.Errorf("%w：仅管理员可配置系统级共享模型渠道", ErrChannelForbidden)
-	}
+	scope := ScopeSystem
 
 	providerID := SanitizeInputText(in.ProviderID)
 	if providerID == "" {
@@ -218,19 +220,9 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 
 	var chID string
 	if existing != nil {
-		// 1) Block non-admin from overwriting or downgrading any system channel!
-		if existing.Scope == ScopeSystem && !isAdmin {
-			return nil, fmt.Errorf("%w：无权修改或覆盖系统级模型渠道", ErrChannelForbidden)
+		if existing.Scope != ScopeSystem {
+			return nil, fmt.Errorf("%w：历史个人渠道已停用封存，禁止修改或激活", ErrChannelForbidden)
 		}
-		// 2) Block non-owner from modifying another user's private BYOK channel!
-		if existing.Scope == ScopeUser && existing.OwnerUserID != actorUserID && !isAdmin {
-			return nil, fmt.Errorf("%w：无权修改他人的个人 BYOK 渠道配置", ErrChannelForbidden)
-		}
-		// 3) Scope is strictly immutable once created (never convert between system and user)!
-		if rawScope != "" && scope != existing.Scope {
-			return nil, fmt.Errorf("%w：禁止变更已有渠道的归属范围 (scope 不可在 system 与 user 间转换)", ErrChannelForbidden)
-		}
-		scope = existing.Scope
 		chID = existing.ID
 	} else {
 		// New channel: always server-generate a fresh random ID, never accept client-chosen external IDs!
@@ -347,15 +339,8 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 	}
 
 	ver := int64(1)
-	ownerID := ""
-	if scope == ScopeUser {
-		ownerID = actorUserID
-	}
 	if existing != nil {
 		ver = existing.Version + 1
-		if existing.OwnerUserID != "" {
-			ownerID = existing.OwnerUserID
-		}
 	}
 
 	name := strings.TrimSpace(in.Name)
@@ -379,7 +364,6 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 	rec := &ChannelRecord{
 		ID:                 chID,
 		Scope:              scope,
-		OwnerUserID:        ownerID,
 		Name:               name,
 		ProviderID:         providerID,
 		BaseURL:            baseURL,
@@ -396,53 +380,50 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 	if err := cs.saveLocked(); err != nil {
 		return nil, err
 	}
-	return cs.toPublicViewLocked(rec), nil
+	return cs.toPublicViewForRoleLocked(rec, true), nil
 }
 
 func (cs *ChannelStore) DeleteChannel(actorUserID string, isAdmin bool, channelID string) error {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
+	if !isAdmin {
+		return fmt.Errorf("%w：仅平台管理员可管理官方模型渠道", ErrChannelForbidden)
+	}
 	id := strings.TrimSpace(channelID)
 	if id == "sys-yingce-studio" {
-		if !isAdmin {
-			return fmt.Errorf("%w：仅管理员可操作系统级渠道", ErrChannelForbidden)
-		}
-		return errors.New("系统内置默认演练渠道不可删除，可按需停用或新增渠道")
+		return errors.New("系统内置默认演练渠道不可删除，可按需停用或新增官方渠道")
 	}
-	rec, ok := cs.channels[id]
-	if !ok {
+	if _, ok := cs.channels[id]; !ok {
 		return ErrChannelNotFound
-	}
-	if rec.Scope == ScopeSystem && !isAdmin {
-		return fmt.Errorf("%w：仅管理员可删除系统渠道", ErrChannelForbidden)
-	}
-	if rec.Scope == ScopeUser && rec.OwnerUserID != actorUserID && !isAdmin {
-		return fmt.Errorf("%w：无权删除他人个人渠道", ErrChannelForbidden)
 	}
 	delete(cs.channels, id)
 	return cs.saveLocked()
 }
 
-func (cs *ChannelStore) ListVisibleChannels(userID string, isAdmin bool) []*ChannelPublicView {
+func (cs *ChannelStore) ListVisibleChannels(_ string, isAdmin bool) []*ChannelPublicView {
 	cs.mu.RLock()
 	defer cs.mu.RUnlock()
 	var out []*ChannelPublicView
 	for _, rec := range cs.channels {
-		if rec.Scope == ScopeSystem || rec.OwnerUserID == userID || isAdmin {
-			out = append(out, cs.toPublicViewLocked(rec))
+		// Official-API-Only: never expose or surface legacy ScopeUser BYOK channels!
+		if rec.Scope == ScopeSystem {
+			out = append(out, cs.toPublicViewForRoleLocked(rec, isAdmin))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].Scope != out[j].Scope {
-			return out[i].Scope == ScopeUser // user's own BYOK channels first
+		if out[i].ID == "sys-yingce-studio" {
+			return false
+		}
+		if out[j].ID == "sys-yingce-studio" {
+			return true
 		}
 		return out[i].ID < out[j].ID
 	})
 	return out
 }
 
-// ResolveForTask picks the matching channel and decrypts credentials in memory only for the active task.
-func (cs *ChannelStore) ResolveForTask(userID, explicitChannelID, providerID string) (*ChannelRecord, map[string]string, error) {
+// ResolveForTask picks the matching OFFICIAL ScopeSystem channel and decrypts credentials in memory only for the active task.
+func (cs *ChannelStore) ResolveForTask(_ string, explicitChannelID, providerID string) (*ChannelRecord, map[string]string, error) {
 	cs.mu.RLock()
 	defer cs.mu.RUnlock()
 
@@ -469,11 +450,11 @@ func (cs *ChannelStore) ResolveForTask(userID, explicitChannelID, providerID str
 		if !ok {
 			return nil, nil, fmt.Errorf("%w: %s", ErrChannelNotFound, explicitChannelID)
 		}
-		if rec.Scope == ScopeUser && rec.OwnerUserID != userID {
-			return nil, nil, fmt.Errorf("%w：无权调用他人的私有 BYOK 渠道", ErrChannelForbidden)
+		if rec.Scope != ScopeSystem {
+			return nil, nil, fmt.Errorf("%w：禁止调用非官方自定义渠道，系统已强制统一使用官方算力通道", ErrChannelForbidden)
 		}
 		if !rec.Enabled {
-			return nil, nil, fmt.Errorf("所选渠道 [%s] 当前已停用", rec.Name)
+			return nil, nil, fmt.Errorf("所选官方渠道 [%s] 当前已停用", rec.Name)
 		}
 		chosen = rec
 	} else {
@@ -484,35 +465,25 @@ func (cs *ChannelStore) ResolveForTask(userID, explicitChannelID, providerID str
 		}
 		sort.Strings(ids)
 
-		// Priority 1: User's own enabled BYOK channel matching providerID (or "*")
+		// Priority 1: Admin-configured official ScopeSystem upstream channel matching providerID
 		for _, id := range ids {
 			rec := cs.channels[id]
-			if rec.Enabled && rec.Scope == ScopeUser && rec.OwnerUserID == userID && matchProvider(rec.ProviderID) {
+			if rec.Enabled && rec.Scope == ScopeSystem && rec.ID != "sys-yingce-studio" && matchProvider(rec.ProviderID) {
 				chosen = rec
 				break
 			}
 		}
-		// Priority 2: Admin-configured system upstream channel matching providerID
-		if chosen == nil {
-			for _, id := range ids {
-				rec := cs.channels[id]
-				if rec.Enabled && rec.Scope == ScopeSystem && rec.ID != "sys-yingce-studio" && matchProvider(rec.ProviderID) {
-					chosen = rec
-					break
-				}
-			}
-		}
-		// Priority 3: User's own OpenAI-compatible relay/aggregator BYOK channel for text/compatible tasks
+		// Priority 2: Official ScopeSystem OpenAI-compatible relay/aggregator channel for text/compatible tasks
 		if chosen == nil && cs.registry != nil && cs.registry.ProviderSupportsCapability(canonReqProv, CapabilityText) {
 			for _, id := range ids {
 				rec := cs.channels[id]
-				if rec.Enabled && rec.Scope == ScopeUser && rec.OwnerUserID == userID && isOpenAICompatibleRelayProvider(rec.ProviderID) {
+				if rec.Enabled && rec.Scope == ScopeSystem && rec.ID != "sys-yingce-studio" && isOpenAICompatibleRelayProvider(rec.ProviderID) {
 					chosen = rec
 					break
 				}
 			}
 		}
-		// Priority 4: Built-in studio local synthesis fallback channel
+		// Priority 3: Built-in studio local synthesis fallback channel
 		if chosen == nil {
 			if fallback, ok := cs.channels["sys-yingce-studio"]; ok && fallback.Enabled {
 				chosen = fallback
@@ -521,7 +492,7 @@ func (cs *ChannelStore) ResolveForTask(userID, explicitChannelID, providerID str
 	}
 
 	if chosen == nil {
-		return nil, nil, errors.New("未找到可用的模型生成渠道，请在渠道配置中启用系统渠道或个人 BYOK 密钥")
+		return nil, nil, errors.New("当前暂无可用的花花官方模型渠道，请联系平台管理员在后台启用官方算力通道")
 	}
 
 	creds, err := payment.DecryptConfigMap(cs.masterKey, "yingce_ch_"+chosen.ID, chosen.CipherText)
@@ -549,10 +520,16 @@ func isOpenAICompatibleRelayProvider(providerID string) bool {
 	}
 }
 
-// ProbeChannel tests live connectivity either for an unsaved channel payload (pre-save verification)
-// or for an already stored encrypted channel (identified by channelId, strictly obeying RBAC and secret-exfiltration guards).
+// ProbeChannel tests live connectivity ONLY for platform admins under the Official-API-Only policy.
 func (cs *ChannelStore) ProbeChannel(ctx context.Context, actorUserID string, isAdmin bool, req ProbeChannelRequest) ProbeChannelResult {
 	started := time.Now()
+	if !isAdmin {
+		return failedProbeResult(started, "", "", ConnectionDiagnostic{
+			Stage:           "auth",
+			UpstreamMessage: ErrChannelForbidden.Error(),
+			ActionableHint:  "系统已启用官方统一算力网关管控，仅平台管理员可在后台配置与探测模型渠道",
+		})
+	}
 	cs.mu.RLock()
 	client := cs.httpClient
 	reg := cs.registry
@@ -574,11 +551,11 @@ func (cs *ChannelStore) ProbeChannel(ctx context.Context, actorUserID string, is
 	}
 
 	if stored != nil {
-		if stored.Scope == ScopeUser && stored.OwnerUserID != actorUserID && !isAdmin {
+		if stored.Scope != ScopeSystem {
 			return failedProbeResult(started, "", "", ConnectionDiagnostic{
 				Stage:           "auth",
 				UpstreamMessage: ErrChannelForbidden.Error(),
-				ActionableHint:  "无权探测他人的私有 BYOK 渠道",
+				ActionableHint:  "个人 BYOK 渠道已被系统封禁",
 			})
 		}
 		// Determine whether caller changed BaseURL (anti-exfiltration: never send stored secret to a different URL!)
@@ -618,36 +595,46 @@ func (cs *ChannelStore) ProbeChannel(ctx context.Context, actorUserID string, is
 	return ProbeChannel(ctx, client, reg, req)
 }
 
-func (cs *ChannelStore) toPublicViewLocked(rec *ChannelRecord) *ChannelPublicView {
+func (cs *ChannelStore) toPublicViewForRoleLocked(rec *ChannelRecord, isAdmin bool) *ChannelPublicView {
 	masked := make(map[string]string)
 	hasSec := make(map[string]bool)
 	if rec.CipherText != "" {
 		if plain, err := payment.DecryptConfigMap(cs.masterKey, "yingce_ch_"+rec.ID, rec.CipherText); err == nil {
 			for k, v := range plain {
 				if strings.TrimSpace(v) != "" {
-					masked[k] = payment.MaskSecretValue(v)
+					if isAdmin {
+						masked[k] = payment.MaskSecretValue(v)
+					}
 					hasSec[k] = true
 				}
 			}
 		}
 	}
-	return &ChannelPublicView{
+	pubBaseURL := "official://huahua-gateway"
+	var cfgDigest string
+	if isAdmin {
+		pubBaseURL = rec.BaseURL
+		cfgDigest = rec.ConfigDigest
+	}
+	view := &ChannelPublicView{
 		ID:                 rec.ID,
 		Scope:              rec.Scope,
-		OwnerUserID:        rec.OwnerUserID,
 		Name:               rec.Name,
 		ProviderID:         rec.ProviderID,
-		BaseURL:            rec.BaseURL,
+		BaseURL:            pubBaseURL,
 		ExecutionMode:      rec.ExecutionMode,
 		DefaultModel:       rec.DefaultModel,
-		AllowLocalEndpoint: rec.AllowLocalEndpoint,
+		AllowLocalEndpoint: isAdmin && rec.AllowLocalEndpoint,
 		Enabled:            rec.Enabled,
 		Version:            rec.Version,
-		ConfigDigest:       rec.ConfigDigest,
-		MaskedSecrets:      masked,
+		ConfigDigest:       cfgDigest,
 		HasSecrets:         hasSec,
 		UpdatedAt:          rec.UpdatedAt,
 	}
+	if isAdmin && len(masked) > 0 {
+		view.MaskedSecrets = masked
+	}
+	return view
 }
 
 func (cs *ChannelStore) load() error {

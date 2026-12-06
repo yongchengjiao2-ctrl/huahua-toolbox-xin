@@ -33,9 +33,76 @@ export interface RechargeOrder {
   expiresAt?: string;
   creditedAt?: string;
   createdAt?: string;
+  targetTeamId?: string;
+  targetTeamName?: string;
   qrSvg?: string;
   qrImageDataUrl?: string;
   [k: string]: any;
+}
+
+export type BillingPreferenceMode = "team_first" | "team_only" | "personal_only";
+
+export interface TeamMember {
+  userId: string;
+  username?: string;
+  displayName: string;
+  role: "leader" | "member" | string;
+  enabled: boolean;
+  dailyLimitMicros: number;
+  monthlyLimitMicros: number;
+  totalLimitMicros: number;
+  dailyKey?: string;
+  dailyUsedMicros: number;
+  dailyReservedMicros?: number;
+  monthlyKey?: string;
+  monthlyUsedMicros: number;
+  monthlyReservedMicros?: number;
+  totalUsedMicros: number;
+  totalReservedMicros?: number;
+  note?: string;
+  joinedAt: string;
+  updatedAt?: string;
+}
+
+export interface TeamSummaryView {
+  id: string;
+  name: string;
+  description?: string;
+  inviteCode?: string;
+  leaderUserId: string;
+  leaderName: string;
+  status: "active" | "suspended" | string;
+  discountBps: number;
+  poolAvailableMicros: number;
+  poolReservedMicros?: number;
+  giftBalanceFen?: number;
+  totalRechargedMicros: number;
+  totalConsumedMicros: number;
+  memberCount: number;
+  myRole?: "leader" | "member" | string;
+  myMember?: TeamMember | null;
+  members?: TeamMember[];
+  createdBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface TeamLedgerEntry {
+  id: string;
+  teamId: string;
+  teamName: string;
+  userId: string;
+  actorName: string;
+  type: "create" | "recharge" | "transfer_in" | "admin_grant" | "reserve" | "settle" | "refund" | string;
+  deltaMicros: number;
+  deltaBonusFen?: number;
+  poolAfterMicros: number;
+  reservedAfterMicros?: number;
+  bonusFenAfter?: number;
+  scene?: string;
+  referenceId?: string;
+  note: string;
+  createdAt: string;
 }
 
 export interface TopupProduct {
@@ -75,7 +142,11 @@ export interface CreditLot {
 export interface LedgerEntry {
   id: string;
   userId?: string;
-  type: "grant_sub" | "topup" | "redeem" | "reserve" | "settle" | "refund" | string;
+  accountScope?: "personal" | "team" | string;
+  teamId?: string;
+  teamName?: string;
+  teamDeltaMicros?: number;
+  type: "grant_sub" | "topup" | "redeem" | "reserve" | "settle" | "refund" | "team_transfer_out" | string;
   deltaMicros: number;
   subAfterMicros: number;
   topupAfterMicros: number;
@@ -122,6 +193,9 @@ export interface MembershipUserState {
   subAvailableMicros: number;
   topupAvailableMicros: number;
   reservedMicros?: number;
+  giftBalanceFen?: number;
+  activeTeamId?: string;
+  billingPreference?: BillingPreferenceMode | string;
   byokModeEnabled?: boolean;
   version?: number;
   lots?: CreditLot[];
@@ -137,6 +211,10 @@ export interface MembershipState {
   sandboxEnabled?: boolean;
   ledgers?: LedgerEntry[];
   orders?: RechargeOrder[];
+  teams?: TeamSummaryView[];
+  activeTeam?: TeamSummaryView | null;
+  teamLedgers?: TeamLedgerEntry[];
+  officialApiOnly?: boolean;
   scale?: number;
   offlineLease?: SignedOfflineLease | null;
   trustedLeasePublicKey?: string;
@@ -222,14 +300,20 @@ export function orderStatus(s: string) {
 
 /* ------------------------------------------------------------------ 动作 */
 
-/** 创建订单并打开收银台（旧版 createAndPayOrder） */
-export async function createAndPayOrder(productId: string, provider: string): Promise<RechargeOrder | null> {
+/** 创建订单并打开收银台（支持为个人账户或作为统一负责人为小组共享算力池充值） */
+export async function createAndPayOrder(
+  productId: string,
+  provider: string,
+  targetTeamId?: string
+): Promise<RechargeOrder | null> {
   try {
-    const res = await api.post<{ order: RechargeOrder }>("/api/v1/membership/order/create", {
+    const payload: Record<string, any> = {
       userId: effectiveUserId(),
       productId,
       provider,
-    });
+    };
+    if (targetTeamId) payload.targetTeamId = targetTeamId;
+    const res = await api.post<{ order: RechargeOrder }>("/api/v1/membership/order/create", payload);
     useSession.getState().refreshMembership().catch(() => null);
     if (res && res.order) useUi.getState().openPay(res.order);
     return res.order || null;

@@ -330,7 +330,18 @@ func TestM21_UnifiedIntegration_AllNewEnginesAndSecurityGates(t *testing.T) {
 	defer mockOpenAI.Close()
 
 	allowLocal := true
-	rProbeOK, probeOKRaw := doReq(http.MethodPost, "/api/v1/yingce/channels/probe", aliceTok, "", nil, map[string]any{
+	// Non-admin user must be blocked from probing custom channels under Official-API-Only policy
+	rProbeAliceBlocked, probeAliceRaw := doReq(http.MethodPost, "/api/v1/yingce/channels/probe", aliceTok, "", nil, map[string]any{
+		"providerId":         "openai-chat-completions",
+		"baseUrl":            mockOpenAI.URL,
+		"apiKey":             "Bearer sk-valid-m21-key",
+		"allowLocalEndpoint": allowLocal,
+	})
+	if rProbeAliceBlocked.StatusCode != http.StatusOK || !strings.Contains(string(probeAliceRaw), `"connected":false`) || !strings.Contains(string(probeAliceRaw), `"stage":"auth"`) {
+		t.Fatalf("M15 expected non-admin probe blocked by Official-API-Only guard: status=%d body=%s", rProbeAliceBlocked.StatusCode, string(probeAliceRaw))
+	}
+
+	rProbeOK, probeOKRaw := doReq(http.MethodPost, "/api/v1/yingce/channels/probe", adminTok, "", nil, map[string]any{
 		"providerId":         "openai-chat-completions",
 		"baseUrl":            mockOpenAI.URL,
 		"apiKey":             "Bearer sk-valid-m21-key",
@@ -340,7 +351,7 @@ func TestM21_UnifiedIntegration_AllNewEnginesAndSecurityGates(t *testing.T) {
 		t.Fatalf("M15 channels/probe OK case failed: status=%d body=%s", rProbeOK.StatusCode, string(probeOKRaw))
 	}
 
-	rProbe401, probe401Raw := doReq(http.MethodPost, "/api/v1/yingce/channels/probe", aliceTok, "", nil, map[string]any{
+	rProbe401, probe401Raw := doReq(http.MethodPost, "/api/v1/yingce/channels/probe", adminTok, "", nil, map[string]any{
 		"providerId":         "openai-chat-completions",
 		"baseUrl":            mockOpenAI.URL,
 		"apiKey":             "sk-wrong-key",

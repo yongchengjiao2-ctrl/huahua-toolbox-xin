@@ -291,6 +291,10 @@ func (g *Gateway) ListProvidersAdmin() []ProviderAdminView {
 }
 
 func (g *Gateway) CreateOrder(ctx context.Context, userID, productID, providerID, publicOrigin string) (*membership.RechargeOrder, error) {
+	return g.CreateOrderForTarget(ctx, userID, productID, providerID, publicOrigin, "")
+}
+
+func (g *Gateway) CreateOrderForTarget(ctx context.Context, userID, productID, providerID, publicOrigin, targetTeamID string) (*membership.RechargeOrder, error) {
 	providerID = strings.TrimSpace(providerID)
 	if providerID == "" {
 		providerID = ProviderWeChatNative
@@ -300,7 +304,7 @@ func (g *Gateway) CreateOrder(ctx context.Context, userID, productID, providerID
 		if !g.IsSandboxAllowed() {
 			return nil, errors.New("当前生产服务器模式已禁用无签名沙盒渠道，请选择真实支付渠道充值")
 		}
-		ord, err := g.memberEngine.CreateRechargeOrder(userID, productID, ProviderLocalSandbox)
+		ord, err := g.memberEngine.CreateRechargeOrderForTarget(userID, productID, ProviderLocalSandbox, "", targetTeamID)
 		if err != nil {
 			return nil, err
 		}
@@ -337,7 +341,7 @@ func (g *Gateway) CreateOrder(ctx context.Context, userID, productID, providerID
 		return nil, fmt.Errorf("支付渠道【%s】尚未在后台配置或未启用，请管理员前往「⚙ 管理员后台 & 环境设置」配置密钥", plugin.Descriptor().Name)
 	}
 
-	ord, err := g.memberEngine.CreateRechargeOrder(userID, productID, providerID)
+	ord, err := g.memberEngine.CreateRechargeOrderForTarget(userID, productID, providerID, "", targetTeamID)
 	if err != nil {
 		return nil, err
 	}
@@ -386,7 +390,7 @@ func (g *Gateway) ConfirmLocalSandbox(orderID string, isAdmin bool) (*membership
 	if !ok {
 		return nil, nil, errors.New("充值订单不存在")
 	}
-	if g.mode == "server" && ord.Provider != ProviderLocalSandbox {
+	if ord.Provider != ProviderLocalSandbox {
 		return nil, nil, errors.New("真实支付渠道订单不允许跳过签名直接入账")
 	}
 	return g.memberEngine.ConfirmPaymentCallback(orderID, "SANDBOX-"+strings.ToUpper(RandomHex(5)))

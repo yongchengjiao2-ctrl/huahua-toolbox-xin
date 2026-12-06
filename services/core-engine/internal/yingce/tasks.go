@@ -51,6 +51,7 @@ type CanvasBroadcaster interface {
 
 type SubmitTaskInput struct {
 	UserID        string                    `json:"userId"`
+	TeamID        string                    `json:"teamId,omitempty"`
 	ActorName     string                    `json:"actorName"`
 	RoomID        string                    `json:"roomId,omitempty"`
 	NodeID        string                    `json:"nodeId,omitempty"`
@@ -218,15 +219,18 @@ func parseLooseMediaInputs(v any, defaultRole string) []MediaInput {
 type GenerationTask struct {
 	ID             string                `json:"id"`
 	UserID         string                `json:"userId"`
+	AccountScope   string                `json:"accountScope,omitempty"`
+	TeamID         string                `json:"teamId,omitempty"`
+	TeamName       string                `json:"teamName,omitempty"`
 	ActorName      string                `json:"actorName"`
 	RoomID         string                `json:"roomId,omitempty"`
 	NodeID         string                `json:"nodeId,omitempty"`
 	NodeKind       string                `json:"kind"`
 	Capability     Capability            `json:"capability"`
 	Prompt         string                `json:"prompt"`
-	SelectedModel  string                `json:"selectedModel"`           // 选用模型 (strictly aligned with CONTEXT.md)
-	ProducedModel  string                `json:"producedModel"`           // 产出模型 (only written upon success!)
-	OutputModel    string                `json:"outputModel,omitempty"`   // Alias of producedModel (strictly empty until success)
+	SelectedModel  string                `json:"selectedModel"`         // 选用模型 (strictly aligned with CONTEXT.md)
+	ProducedModel  string                `json:"producedModel"`         // 产出模型 (only written upon success!)
+	OutputModel    string                `json:"outputModel,omitempty"` // Alias of producedModel (strictly empty until success)
 	ProviderID     string                `json:"providerId"`
 	ChannelID      string                `json:"channelId"`
 	ChannelScope   ChannelScope          `json:"channelScope"`
@@ -406,12 +410,11 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 	if strings.TrimSpace(in.SelectedModel) == "" && strings.TrimSpace(chRec.DefaultModel) != "" {
 		selectedModel = strings.TrimSpace(chRec.DefaultModel)
 	}
-	isBYOK := chRec.Scope == ScopeUser
 
 	taskID := "ytask_" + randHex(6)
 
-	// Step 1: Pre-freeze credits in membership engine BEFORE dispatching upstream!
-	res, err := tm.membership.ReserveCreditsForChannel(userID, scene, "yingce_task_"+taskID, baseMicros, isBYOK)
+	// Step 1: Pre-freeze credits in membership engine (Team Shared Pool first or Personal Wallet, strictly 0 BYOK waiver!)
+	res, err := tm.membership.ReserveCreditsWithTeam(userID, in.TeamID, scene, "yingce_task_"+taskID, baseMicros, false)
 	if err != nil {
 		return nil, err
 	}
@@ -420,6 +423,9 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 	task := &GenerationTask{
 		ID:             taskID,
 		UserID:         userID,
+		AccountScope:   res.AccountScope,
+		TeamID:         res.TeamID,
+		TeamName:       res.TeamName,
 		ActorName:      actor,
 		RoomID:         strings.TrimSpace(in.RoomID),
 		NodeID:         strings.TrimSpace(in.NodeID),
@@ -432,7 +438,7 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 		ProviderID:     providerID,
 		ChannelID:      chRec.ID,
 		ChannelScope:   chRec.Scope,
-		IsBYOK:         isBYOK || res.ReservedMicros == 0,
+		IsBYOK:         false,
 		ReservationID:  res.ID,
 		ReservedMicros: res.ReservedMicros,
 		Status:         "generating",

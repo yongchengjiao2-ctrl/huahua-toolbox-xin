@@ -180,6 +180,34 @@ namespace HuahuaToolboxV6
                     Path.Combine(clean, "tools", "yingce"),
                     Path.Combine(clean, "yingce")
                 };
+                // Support Yingce 1.3.20–1.3.23 portable layout (<InstallRoot>\current.txt + <InstallRoot>\versions\<ver>)
+                string currentTxt = Path.Combine(clean, "current.txt");
+                if (File.Exists(currentTxt))
+                {
+                    try
+                    {
+                        string curVer = File.ReadAllText(currentTxt, Encoding.UTF8).Trim();
+                        if (!string.IsNullOrEmpty(curVer) && curVer.IndexOfAny(new[] { '/', '\\', ':' }) < 0)
+                        {
+                            candidates.Add(Path.Combine(clean, "versions", curVer));
+                        }
+                    }
+                    catch { }
+                }
+                string versionsRoot = Path.Combine(clean, "versions");
+                if (Directory.Exists(versionsRoot))
+                {
+                    try
+                    {
+                        string[] verDirs = Directory.GetDirectories(versionsRoot);
+                        Array.Sort(verDirs, StringComparer.OrdinalIgnoreCase);
+                        for (int vi = verDirs.Length - 1; vi >= 0; vi--)
+                        {
+                            candidates.Add(verDirs[vi]);
+                        }
+                    }
+                    catch { }
+                }
                 string parent = Path.GetDirectoryName(clean);
                 if (!string.IsNullOrEmpty(parent))
                 {
@@ -216,6 +244,7 @@ namespace HuahuaToolboxV6
                 Environment.GetEnvironmentVariable("HUAHUA_YINGCE_DIR"),
                 Environment.GetEnvironmentVariable("YINGCE_DIR"),
                 Path.Combine(GetDataRoot(), "runtimes", "yingce"),
+                Path.Combine(localApp, "YingceCanvas"),
                 Path.Combine(localApp, "花花的工具箱", "tools", "yingce"),
                 Path.Combine(localApp, "HuahuaToolboxV6", "tools", "yingce"),
                 Path.Combine(progFiles, "YingceCanvas")

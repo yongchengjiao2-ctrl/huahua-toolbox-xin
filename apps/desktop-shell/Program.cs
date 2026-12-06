@@ -931,8 +931,23 @@ namespace HuahuaToolboxV6
                     case "open_real_yingce":
                     {
                         string mode = JsonHelper.GetString(root, "mode", "dock");
+                        string tok = JsonHelper.GetString(root, "token", "");
+                        string uid = JsonHelper.GetString(root, "userId", "");
+                        string tid = JsonHelper.GetString(root, "teamId", "");
                         Rectangle bounds = ParseOverlayBounds(root);
+                        EnsureYingceHost().SyncSession(coreOrigin, tok, uid, tid);
                         ObserveTask(HandleOpenRealYingceAsync(mode, bounds));
+                        break;
+                    }
+                    case "sync_yingce_session":
+                    {
+                        string tok = JsonHelper.GetString(root, "token", "");
+                        string uid = JsonHelper.GetString(root, "userId", "");
+                        string tid = JsonHelper.GetString(root, "teamId", "");
+                        if (yingceHost != null)
+                        {
+                            yingceHost.SyncSession(coreOrigin, tok, uid, tid);
+                        }
                         break;
                     }
                     case "update_overlay_bounds":
@@ -1325,6 +1340,7 @@ namespace HuahuaToolboxV6
                         state["path"] = yingcePath;
                         PostMessageToMainWebView(state);
                     });
+                yingceHost.SyncSession(coreOrigin, "", "", "");
             }
             return yingceHost;
         }

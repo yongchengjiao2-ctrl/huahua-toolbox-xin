@@ -3,6 +3,7 @@ package yingce
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -463,10 +464,21 @@ func TestProbeChannelEndToEndWithHTTPTestServer(t *testing.T) {
 		t.Fatalf("expected parse failure on 200 HTML portal page, got %+v", resHTML)
 	}
 
-	// J. Stored encrypted channel probe + RBAC guard + anti-exfiltration when changing BaseURL
-	savedCh, err := chStore.SaveChannel("alice", false, SaveChannelInput{
+	// J. Stored encrypted channel probe + Official-API-Only RBAC guard + anti-exfiltration when changing BaseURL
+	if _, byokErr := chStore.SaveChannel("alice", false, SaveChannelInput{
 		Scope:         ScopeUser,
-		Name:          "Alice Relay",
+		Name:          "Alice Illegal BYOK",
+		ProviderID:    "newapi-chat",
+		BaseURL:       srv.URL + "/relay-ok/v1",
+		ExecutionMode: "upstream",
+		Enabled:       true,
+		Credentials:   map[string]string{"apiKey": "Bearer sk-valid-relay"},
+	}); !errors.Is(byokErr, ErrChannelForbidden) {
+		t.Fatalf("expected ErrChannelForbidden for non-admin BYOK channel creation, got %v", byokErr)
+	}
+	savedCh, err := chStore.SaveChannel("admin_1", true, SaveChannelInput{
+		Scope:         ScopeSystem,
+		Name:          "Official Relay",
 		ProviderID:    "newapi-chat",
 		BaseURL:       srv.URL + "/relay-ok/v1",
 		ExecutionMode: "upstream",
@@ -474,16 +486,16 @@ func TestProbeChannelEndToEndWithHTTPTestServer(t *testing.T) {
 		Credentials:   map[string]string{"apiKey": "Bearer sk-valid-relay"},
 	})
 	if err != nil {
-		t.Fatalf("SaveChannel: %v", err)
+		t.Fatalf("SaveChannel admin: %v", err)
 	}
-	storedProbe := chStore.ProbeChannel(context.Background(), "alice", false, ProbeChannelRequest{ChannelID: savedCh.ID})
+	storedProbe := chStore.ProbeChannel(context.Background(), "admin_1", true, ProbeChannelRequest{ChannelID: savedCh.ID})
 	if !storedProbe.Connected || len(storedProbe.DiscoveredModels) != 3 {
 		t.Fatalf("stored channel probe failed: %+v", storedProbe)
 	}
-	// Non-owner must be blocked from probing Alice's private BYOK channel
+	// Non-admin must be blocked from probing stored channels
 	forbiddenProbe := chStore.ProbeChannel(context.Background(), "mallory", false, ProbeChannelRequest{ChannelID: savedCh.ID})
 	if forbiddenProbe.Connected || forbiddenProbe.Diagnostic.Stage != "auth" {
-		t.Fatalf("expected auth rejection for non-owner probing private channel, got %+v", forbiddenProbe)
+		t.Fatalf("expected auth rejection for non-admin probing channel, got %+v", forbiddenProbe)
 	}
 	// Changing BaseURL during probe must NOT leak stored secret to attacker URL!
 	var leakedAuth string
@@ -492,7 +504,7 @@ func TestProbeChannelEndToEndWithHTTPTestServer(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer evilSrv.Close()
-	_ = chStore.ProbeChannel(context.Background(), "alice", false, ProbeChannelRequest{
+	_ = chStore.ProbeChannel(context.Background(), "admin_1", true, ProbeChannelRequest{
 		ChannelID: savedCh.ID,
 		BaseURL:   evilSrv.URL,
 	})
@@ -546,8 +558,8 @@ func TestFrontendBackendAliasesChannelProtocolPriorityAndDiagnostics(t *testing.
 	// 1. Test SaveChannelInput JSON aliases (protocol, endpoint, top-level apiKey with repeated Bearer, omitted enabled -> defaults true)
 	var saveIn SaveChannelInput
 	rawSaveJSON := `{
-		"scope": "user",
-		"name": "我的中转站",
+		"scope": "system",
+		"name": "官方中转站",
 		"protocol": "newapi-chat",
 		"endpoint": "` + upstream.URL + `/openai-relay/v1/",
 		"model": "gpt-4o-mini",
@@ -556,7 +568,10 @@ func TestFrontendBackendAliasesChannelProtocolPriorityAndDiagnostics(t *testing.
 	if err := json.Unmarshal([]byte(rawSaveJSON), &saveIn); err != nil {
 		t.Fatalf("unmarshal SaveChannelInput aliases: %v", err)
 	}
-	relayCh, err := chStore.SaveChannel("creator_1", false, saveIn)
+	if _, nonAdminErr := chStore.SaveChannel("creator_1", false, saveIn); !errors.Is(nonAdminErr, ErrChannelForbidden) {
+		t.Fatalf("expected non-admin SaveChannel to fail with ErrChannelForbidden, got %v", nonAdminErr)
+	}
+	relayCh, err := chStore.SaveChannel("admin_1", true, saveIn)
 	if err != nil {
 		t.Fatalf("SaveChannel with aliases failed: %v", err)
 	}
@@ -604,8 +619,8 @@ func TestFrontendBackendAliasesChannelProtocolPriorityAndDiagnostics(t *testing.
 	}
 
 	// 3. Test Canonical Provider matching for Claude official channel (RecommendedModels uses claude-api, plugin ID is anthropic-messages)
-	_, err = chStore.SaveChannel("creator_1", false, SaveChannelInput{
-		Scope:         ScopeUser,
+	_, err = chStore.SaveChannel("admin_1", true, SaveChannelInput{
+		Scope:         ScopeSystem,
 		Name:          "官方 Claude",
 		ProviderID:    "anthropic-messages", // plugin ID alias -> canonicalizes to claude-api!
 		BaseURL:       upstream.URL + "/claude-official",
@@ -620,7 +635,7 @@ func TestFrontendBackendAliasesChannelProtocolPriorityAndDiagnostics(t *testing.
 		UserID:        "creator_1",
 		NodeKind:      "script",
 		Prompt:        "润色女主冷冽台词",
-		SelectedModel: "claude-sonnet-4-20250514", // No explicit ChannelID -> must auto-route to creator_1's claude-api channel!
+		SelectedModel: "claude-sonnet-4-20250514", // No explicit ChannelID -> must auto-route to official claude-api channel!
 	})
 	if err != nil {
 		t.Fatalf("auto-routed Claude task failed: %v", err)
@@ -630,8 +645,8 @@ func TestFrontendBackendAliasesChannelProtocolPriorityAndDiagnostics(t *testing.
 	}
 
 	// 4. Test 401 failure returns structured ConnectionDiagnostic & keeps producedModel/outputModel empty
-	badCh, _ := chStore.SaveChannel("creator_1", false, SaveChannelInput{
-		Scope:         ScopeUser,
+	badCh, _ := chStore.SaveChannel("admin_1", true, SaveChannelInput{
+		Scope:         ScopeSystem,
 		Name:          "错误密钥中转",
 		ProviderID:    "newapi-chat",
 		BaseURL:       upstream.URL + "/openai-relay",

@@ -241,16 +241,69 @@ namespace HuahuaToolboxV6
             popoutButton.Text = isStandalone ? "⤵ 停靠回工作台" : "🗗 独立大窗";
         }
 
-        private static string GetYingceDataDir()
+        private string huahuaCoreOrigin = "";
+        private string huahuaAuthToken = "";
+        private string huahuaUserId = "";
+        private string huahuaTeamId = "";
+
+        public void SyncHuahuaSession(string coreOrigin, string authToken, string userId, string teamId)
+        {
+            if (!string.IsNullOrWhiteSpace(coreOrigin)) huahuaCoreOrigin = coreOrigin.Trim();
+            huahuaAuthToken = authToken ?? "";
+            huahuaUserId = userId ?? "";
+            huahuaTeamId = teamId ?? "";
+
+            Stream stdin = hostStdinStream;
+            if (stdin != null && hostProcess != null && !hostProcess.HasExited)
+            {
+                try
+                {
+                    var payload = new Dictionary<string, object>();
+                    payload["coreOrigin"] = huahuaCoreOrigin;
+                    payload["token"] = huahuaAuthToken;
+                    payload["userId"] = huahuaUserId;
+                    payload["teamId"] = huahuaTeamId;
+                    byte[] cmdBytes = Encoding.UTF8.GetBytes("auth " + JsonHelper.Stringify(payload) + "\n");
+                    stdin.Write(cmdBytes, 0, cmdBytes.Length);
+                    stdin.Flush();
+                }
+                catch { }
+            }
+        }
+
+        private static string GetYingceDataDir(string resolvedYingceDir)
         {
             string envData = Environment.GetEnvironmentVariable("HUAHUA_DATA_DIR");
             if (!string.IsNullOrWhiteSpace(envData))
             {
                 return Path.Combine(envData.Trim(), "YingceCanvas");
             }
-            return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "HuahuaToolbox", "YingceCanvas");
+            // If user installed Yingce 1.3.20–1.3.23 via official install.ps1 (%LOCALAPPDATA%\YingceCanvas\versions\<ver>),
+            // reuse its parent %LOCALAPPDATA%\YingceCanvas so existing projects, skills, and assets stay intact!
+            if (!string.IsNullOrEmpty(resolvedYingceDir))
+            {
+                try
+                {
+                    string parent = Path.GetDirectoryName(resolvedYingceDir);
+                    if (!string.IsNullOrEmpty(parent) && string.Equals(Path.GetFileName(parent), "versions", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string installRoot = Path.GetDirectoryName(parent);
+                        if (!string.IsNullOrEmpty(installRoot) && Directory.Exists(Path.Combine(installRoot, "data")))
+                        {
+                            return installRoot;
+                        }
+                    }
+                }
+                catch { }
+            }
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string v6Dir = Path.Combine(localApp, "HuahuaToolboxV6", "YingceCanvas");
+            string legacyDir = Path.Combine(localApp, "HuahuaToolbox", "YingceCanvas");
+            if (!Directory.Exists(v6Dir) && Directory.Exists(legacyDir))
+            {
+                return legacyDir;
+            }
+            return v6Dir;
         }
 
         private void ShowOverlay(string title, string desc, bool showPick, bool showRetry)
@@ -330,13 +383,13 @@ namespace HuahuaToolboxV6
                     return;
                 }
 
-                string dataDir = GetYingceDataDir();
+                string dataDir = GetYingceDataDir(yingceDir);
                 Directory.CreateDirectory(dataDir);
 
-                titleLabel.Text = "✦ 影策个人版 · 正在启动引擎…";
+                titleLabel.Text = "✦ 影策 1.3.23 · 正在启动官方算力联动引擎…";
                 ShowOverlay(
-                    "✦ 正在启动影策个人版无限画布…",
-                    "运行目录：" + yingceDir + "\n数据目录：" + dataDir + "\n\n正在拉起本地画布后端与语音识别服务，通常耗时 3~15 秒…",
+                    "✦ 正在启动影策 1.3.23 无限画布（官方 API 统一计费）…",
+                    "运行目录：" + yingceDir + "\n数据目录：" + dataDir + "\n\n正在拉起本地画布后端、语音识别服务与花花官方算力网关代理，通常耗时 3~15 秒…",
                     false, false);
 
                 var psi = new ProcessStartInfo(nodeExe)
@@ -352,6 +405,10 @@ namespace HuahuaToolboxV6
                     Arguments = "\"" + hostScript + "\" \"" + yingceDir + "\" \"" + dataDir + "\" 0"
                 };
                 psi.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
+                if (!string.IsNullOrWhiteSpace(huahuaCoreOrigin)) psi.EnvironmentVariables["HUAHUA_CORE_ORIGIN"] = huahuaCoreOrigin;
+                if (!string.IsNullOrWhiteSpace(huahuaAuthToken)) psi.EnvironmentVariables["HUAHUA_AUTH_TOKEN"] = huahuaAuthToken;
+                if (!string.IsNullOrWhiteSpace(huahuaUserId)) psi.EnvironmentVariables["HUAHUA_USER_ID"] = huahuaUserId;
+                if (!string.IsNullOrWhiteSpace(huahuaTeamId)) psi.EnvironmentVariables["HUAHUA_TEAM_ID"] = huahuaTeamId;
 
                 hostProcess = Process.Start(psi);
                 if (hostProcess == null)
@@ -603,8 +660,26 @@ namespace HuahuaToolboxV6
             if (panel == null || panel.IsDisposed)
             {
                 panel = new YingceWorkspacePanel(baseDir, ToggleDockWindowMode, onPathLinked);
+                panel.SyncHuahuaSession(coreOrigin, authToken, userId, teamId);
             }
             return panel;
+        }
+
+        private string coreOrigin = "";
+        private string authToken = "";
+        private string userId = "";
+        private string teamId = "";
+
+        public void SyncSession(string origin, string token, string uid, string tid)
+        {
+            if (!string.IsNullOrWhiteSpace(origin)) coreOrigin = origin.Trim();
+            authToken = token ?? "";
+            userId = uid ?? "";
+            teamId = tid ?? "";
+            if (panel != null && !panel.IsDisposed)
+            {
+                panel.SyncHuahuaSession(coreOrigin, authToken, userId, teamId);
+            }
         }
 
         public async Task OpenAsync(string mode, Rectangle dockBounds)

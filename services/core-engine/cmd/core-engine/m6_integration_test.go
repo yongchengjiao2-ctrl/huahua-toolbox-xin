@@ -467,9 +467,15 @@ func TestM6_WatchStdin_SubprocessExitsWhenParentPipeCloses(t *testing.T) {
 	}
 	hResp.Body.Close()
 
-	byokResp, err := http.Post(hs.Origin+"/api/v1/membership/byok", "application/json", strings.NewReader(`{"enabled":true}`))
+	byokForbiddenResp, err := http.Post(hs.Origin+"/api/v1/membership/byok", "application/json", strings.NewReader(`{"enabled":true}`))
+	if err != nil || byokForbiddenResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 when enabling byok on child, got err=%v", err)
+	}
+	byokForbiddenResp.Body.Close()
+
+	byokResp, err := http.Post(hs.Origin+"/api/v1/membership/byok", "application/json", strings.NewReader(`{"enabled":false}`))
 	if err != nil || byokResp.StatusCode != http.StatusOK {
-		t.Fatalf("set byok on child failed: err=%v", err)
+		t.Fatalf("set byok=false on child failed: err=%v", err)
 	}
 	byokResp.Body.Close()
 

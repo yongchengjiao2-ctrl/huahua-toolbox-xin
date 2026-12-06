@@ -72,8 +72,8 @@ export function YingceChannelsTab() {
   const [capFilter, setCapFilter] = useState("");
   const [pluginSearch, setPluginSearch] = useState("");
 
-  // 新增渠道表单
-  const [scope, setScope] = useState(admin ? "system" : "user");
+  // 新增官方渠道表单（统一锁定为 system 官方渠道）
+  const [scope] = useState("system");
   const [providerId, setProviderId] = useState("");
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
@@ -405,20 +405,13 @@ export function YingceChannelsTab() {
       {subTab === "channels" ? (
         <>
           <Panel
-            title="新增加密模型算力渠道"
-            subtitle="支持影策 yingce.plugin/v2 协议、系统共享渠道与个人 BYOK 密钥"
+            title="新增花花官方统一加密算力渠道"
+            subtitle="支持影策 yingce.plugin/v2 协议；已全面禁用个人与客户端私接 BYOK 密钥，统一由官方网关按会员/小组折扣结算"
             icon={<Lock />}
           >
             <FormGrid cols={2}>
               <Field label="渠道归属范围">
-                <Select
-                  value={scope}
-                  onChange={(e) => setScope(e.target.value)}
-                  options={[
-                    { value: "user", label: "个人自备渠道 (BYOK · 平台扣 0 积分)" },
-                    ...(admin ? [{ value: "system", label: "系统级共享渠道 (按会员折扣扣积分)" }] : []),
-                  ]}
-                />
+                <Input readOnly value="系统级官方统一渠道 (Scope: system)" />
               </Field>
               <Field label="关联协议插件 (yingce.plugin/v2)" required>
                 <Select

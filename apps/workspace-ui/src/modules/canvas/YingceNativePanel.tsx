@@ -4,13 +4,18 @@ import {
   ExternalLink,
   FolderOpen,
   Layers,
+  Lock,
   Maximize2,
   Monitor,
   PlugZap,
   RefreshCw,
   Sparkles,
+  Users,
 } from "lucide-react";
 import { api } from "@/core/api";
+import { fmtPoints } from "@/core/format";
+import { navigate } from "@/core/router";
+import { useSession } from "@/core/session";
 import {
   getCachedNativeCapabilities,
   getNativeCapabilities,
@@ -299,6 +304,13 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
     await refreshCapabilities({ silent: false, reDock: !poppedOut });
   };
 
+  const membership = useSession((st) => st.membership);
+  const scale = membership?.scale || 1000000;
+  const personalPts = fmtPoints(
+    (membership?.user?.subAvailableMicros || 0) + (membership?.user?.topupAvailableMicros || 0),
+    scale
+  );
+  const activeTeam = membership?.activeTeam || null;
   const yingceReady = Boolean(caps?.yingceDetected || overlayState?.detected);
   const yingcePath = caps?.yingcePath || overlayState?.path || "";
 
@@ -308,7 +320,7 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
         <div className={s.nativeBarLeft}>
           <span className={s.nativeTitle}>
             <Sparkles size={14} />
-            影策无限画布
+            影策无限画布 v1.3.23
           </span>
           {!inShell ? (
             <Badge tone="warning" dot>
@@ -323,6 +335,16 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
               未关联目录
             </Badge>
           )}
+          <Badge tone="info" icon={<Lock size={11} />}>
+            官方API接管
+          </Badge>
+          {activeTeam ? (
+            <Badge tone="accent" icon={<Users size={11} />}>
+              小组池 {activeTeam.name}：{fmtPoints(activeTeam.poolAvailableMicros, scale)} 分
+            </Badge>
+          ) : (
+            <Badge tone="neutral">个人可用：{personalPts} 分</Badge>
+          )}
           {yingcePath && (
             <span className={s.nativePath} title={yingcePath}>
               {yingcePath}
@@ -331,6 +353,14 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
         </div>
 
         <div className={s.nativeBarActions}>
+          <Button
+            size="sm"
+            variant="soft"
+            icon={<Users size={13} />}
+            onClick={() => navigate("membership-center", { sub: { tab: "team" } })}
+          >
+            小组与额度
+          </Button>
           {inShell && poppedOut ? (
             <Button size="sm" variant="primary" icon={<Layers size={13} />} onClick={handleReDock}>
               停靠回工作台

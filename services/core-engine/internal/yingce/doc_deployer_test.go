@@ -3,6 +3,7 @@ package yingce
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -614,13 +615,23 @@ func TestDeployPluginWithUserAIEndToEndProbeAndTaskExecution(t *testing.T) {
 	}))
 	defer aiServer.Close()
 
-	// Save the user's own encrypted DeepSeek AI channel into ChannelStore
+	// Verify non-admin cannot save custom AI channel, then save official DeepSeek AI channel as admin
 	userID := "director_alice"
 	memEngine.EnsureUserAccount(userID, "导演Alice")
 	allowLocalTrue := true
-	userAICh, err := chStore.SaveChannel(userID, false, SaveChannelInput{
-		Scope:              ScopeUser,
-		Name:               "我的 DeepSeek 解析助手",
+	if _, forbiddenErr := chStore.SaveChannel(userID, false, SaveChannelInput{
+		Scope:       ScopeUser,
+		Name:        "非法个人解析通道",
+		ProviderID:  "deepseek-chat",
+		BaseURL:     aiServer.URL,
+		Enabled:     true,
+		Credentials: map[string]string{"apiKey": "sk-user-deepseek-llm-key"},
+	}); !errors.Is(forbiddenErr, ErrChannelForbidden) {
+		t.Fatalf("expected ErrChannelForbidden for non-admin channel save, got %v", forbiddenErr)
+	}
+	userAICh, err := chStore.SaveChannel("admin_1", true, SaveChannelInput{
+		Scope:              ScopeSystem,
+		Name:               "官方 DeepSeek 解析助手",
 		ProviderID:         "deepseek-chat",
 		BaseURL:            aiServer.URL,
 		ExecutionMode:      "upstream",
@@ -630,11 +641,11 @@ func TestDeployPluginWithUserAIEndToEndProbeAndTaskExecution(t *testing.T) {
 		Credentials:        map[string]string{"apiKey": "sk-user-deepseek-llm-key"},
 	})
 	if err != nil {
-		t.Fatalf("save user AI channel failed: %v", err)
+		t.Fatalf("save official AI channel failed: %v", err)
 	}
 
-	// Execute one-click AI doc parse -> compile -> hot deploy -> auto-save channel -> live ProbeChannel!
-	deployRes, err := DeployPluginFromDoc(context.Background(), reg, chStore, dataDir, userID, false, DeployPluginFromDocRequest{
+	// Execute one-click AI doc parse -> compile -> hot deploy -> auto-save official channel -> live ProbeChannel!
+	deployRes, err := DeployPluginFromDoc(context.Background(), reg, chStore, dataDir, "admin_1", true, DeployPluginFromDocRequest{
 		DocText:            "Nova Studio Video 内部接口文档：请联系管理员获取完整字段说明，支持异步视频渲染。",
 		PluginID:           "nova-studio-video",
 		UseAIChannelID:     userAICh.ID,
@@ -812,7 +823,20 @@ func TestDeployPluginGracefulFallbackWhenUserAIFails(t *testing.T) {
 		}))
 		defer brokenAI.Close()
 
-		res, err := DeployPluginFromDoc(context.Background(), reg, nil, dataDir, "user_fb", false, DeployPluginFromDocRequest{
+		// Non-admin custom AIBaseURL must be ignored under Official-API-Only policy (uses deterministic parser directly)
+		nonAdminRes, err := DeployPluginFromDoc(context.Background(), reg, nil, dataDir, "user_fb", false, DeployPluginFromDocRequest{
+			DocText:            sampleDoc,
+			PluginID:           "fallback-nonadmin-dry",
+			AIBaseURL:          brokenAI.URL,
+			AIAPIKey:           "sk-broken-ai",
+			AllowLocalEndpoint: true,
+			DryRun:             true,
+		})
+		if err != nil || nonAdminRes.ParserMode != ParserModeDeterministic {
+			t.Fatalf("expected non-admin custom AIBaseURL to be ignored cleanly, got err=%v mode=%v", err, nonAdminRes.ParserMode)
+		}
+
+		res, err := DeployPluginFromDoc(context.Background(), reg, nil, dataDir, "admin_fb", true, DeployPluginFromDocRequest{
 			DocText:            sampleDoc,
 			PluginID:           "fallback-500-chat",
 			AIBaseURL:          brokenAI.URL,
@@ -847,7 +871,7 @@ func TestDeployPluginGracefulFallbackWhenUserAIFails(t *testing.T) {
 		}))
 		defer garbledAI.Close()
 
-		res, err := DeployPluginFromDoc(context.Background(), reg, nil, dataDir, "user_fb", false, DeployPluginFromDocRequest{
+		res, err := DeployPluginFromDoc(context.Background(), reg, nil, dataDir, "admin_fb", true, DeployPluginFromDocRequest{
 			DocText:            sampleDoc,
 			PluginID:           "fallback-garbled-chat",
 			AIBaseURL:          garbledAI.URL,

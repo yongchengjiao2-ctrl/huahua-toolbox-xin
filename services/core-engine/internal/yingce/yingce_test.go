@@ -254,8 +254,9 @@ func TestChannelEncryptionAndCreditBillingLifecycle(t *testing.T) {
 			expectedAfterSuccess, afterFail.TotalAvailableMicros(), afterFail.ReservedMicros)
 	}
 
-	// 3. Personal BYOK Channel -> Async Seedance 2.0 video create + poll -> Must charge 0 platform credits!
-	byokCh, err := chStore.SaveChannel(userID, false, SaveChannelInput{
+	// 3. Official-API-Only Guard: Personal BYOK Channel MUST be rejected with ErrChannelForbidden,
+	// while Official System Channel + Shared Team Pool bills the team pool accurately!
+	if _, byokErr := chStore.SaveChannel(userID, false, SaveChannelInput{
 		Scope:         ScopeUser,
 		Name:          "个人自备 A6API Seedance Key",
 		ProviderID:    "a6api-seedance-video",
@@ -263,31 +264,54 @@ func TestChannelEncryptionAndCreditBillingLifecycle(t *testing.T) {
 		ExecutionMode: "upstream",
 		Enabled:       true,
 		Credentials:   map[string]string{"apiKey": "sk-user-byok-seedance-key-12345"},
+	}); !errors.Is(byokErr, ErrChannelForbidden) {
+		t.Fatalf("expected ErrChannelForbidden for personal BYOK channel, got %v", byokErr)
+	}
+
+	officialSeedanceCh, err := chStore.SaveChannel("admin-root", true, SaveChannelInput{
+		Scope:         ScopeSystem,
+		Name:          "花花官方 A6API Seedance 专线",
+		ProviderID:    "a6api-seedance-video",
+		BaseURL:       upstream.URL,
+		ExecutionMode: "upstream",
+		Enabled:       true,
+		Credentials:   map[string]string{"apiKey": "sk-official-seedance-key-12345"},
 	})
 	if err != nil {
-		t.Fatalf("SaveChannel BYOK failed: %v", err)
+		t.Fatalf("Admin SaveChannel Seedance failed: %v", err)
+	}
+
+	teamSummary, err := memEngine.CreateTeam(userID, true, membership.CreateTeamInput{
+		Name:             "A组短剧制作",
+		LeaderUserID:     userID,
+		LeaderName:       "分镜导演小李",
+		AdminGrantPoints: 200,
+	})
+	if err != nil {
+		t.Fatalf("CreateTeam failed: %v", err)
 	}
 
 	vidTask, err := tm.Submit(context.Background(), SubmitTaskInput{
 		UserID:        userID,
+		TeamID:        teamSummary.ID,
 		ActorName:     "分镜导演小李",
 		NodeKind:      "storyboard",
 		Prompt:        "风雪破门挥剑特写",
 		SelectedModel: "doubao-seedance-2.0",
-		ChannelID:     byokCh.ID,
+		ChannelID:     officialSeedanceCh.ID,
 		Duration:      5,
 		AspectRatio:   "16:9",
 		Resolution:    "720p",
 	})
 	if err != nil {
-		t.Fatalf("Submit BYOK async video task failed: %v", err)
+		t.Fatalf("Submit official async video task on team pool failed: %v", err)
 	}
-	if !vidTask.IsBYOK || vidTask.SettledMicros != 0 || vidTask.ProducedModel != "doubao-seedance-2.0" {
-		t.Fatalf("expected BYOK 0-credit video settlement with producedModel=doubao-seedance-2.0, got %+v", vidTask)
+	if vidTask.IsBYOK || vidTask.SettledMicros <= 0 || vidTask.ProducedModel != "doubao-seedance-2.0" {
+		t.Fatalf("expected official billed video settlement with producedModel=doubao-seedance-2.0, got %+v", vidTask)
 	}
-	afterBYOK, _, _, _ := memEngine.GetState(userID)
-	if afterBYOK.TotalAvailableMicros() != expectedAfterSuccess {
-		t.Fatalf("BYOK should deduct 0 platform credits: expected %d, got %d", expectedAfterSuccess, afterBYOK.TotalAvailableMicros())
+	afterTeamTask, _, _, _ := memEngine.GetState(userID)
+	if afterTeamTask.TotalAvailableMicros() != expectedAfterSuccess {
+		t.Fatalf("Team pool deduction should leave personal balance untouched at %d, got %d", expectedAfterSuccess, afterTeamTask.TotalAvailableMicros())
 	}
 }
 
@@ -456,8 +480,8 @@ func TestChannelSecuritySystemDowngradeBaseURLSecretGuardAndForbiddenSentinels(t
 		t.Fatalf("expected error when changing BaseURL without re-providing API Key")
 	}
 
-	// 5. Client-supplied external ID on new channel creation MUST be ignored in favor of server-generated ych_ ID
-	userCh, uErr := chStore.SaveChannel("alice_1", false, SaveChannelInput{
+	// 5. ScopeUser creation is forbidden for all users; client-supplied external ID on new admin channel MUST be ignored in favor of server-generated ych_ ID
+	if _, uByokErr := chStore.SaveChannel("alice_1", false, SaveChannelInput{
 		ID:            "client-chosen-collision-id",
 		Scope:         ScopeUser,
 		Name:          "Alice BYOK",
@@ -466,20 +490,32 @@ func TestChannelSecuritySystemDowngradeBaseURLSecretGuardAndForbiddenSentinels(t
 		ExecutionMode: "upstream",
 		Enabled:       true,
 		Credentials:   map[string]string{"apiKey": "sk-alice-own-key-123456"},
+	}); !errors.Is(uByokErr, ErrChannelForbidden) {
+		t.Fatalf("expected ErrChannelForbidden for Alice BYOK creation, got %v", uByokErr)
+	}
+	adminNewCh, uErr := chStore.SaveChannel("admin_1", true, SaveChannelInput{
+		ID:            "client-chosen-collision-id",
+		Scope:         ScopeSystem,
+		Name:          "Official Backup Image",
+		ProviderID:    "openai-image",
+		BaseURL:       "https://api.openai.com",
+		ExecutionMode: "upstream",
+		Enabled:       true,
+		Credentials:   map[string]string{"apiKey": "sk-official-backup-key-123456"},
 	})
 	if uErr != nil {
-		t.Fatalf("Alice create BYOK failed: %v", uErr)
+		t.Fatalf("Admin create second channel failed: %v", uErr)
 	}
-	if userCh.ID == "client-chosen-collision-id" || !strings.HasPrefix(userCh.ID, "ych_") {
-		t.Fatalf("expected server-generated ych_ ID, got %q", userCh.ID)
+	if adminNewCh.ID == "client-chosen-collision-id" || !strings.HasPrefix(adminNewCh.ID, "ych_") {
+		t.Fatalf("expected server-generated ych_ ID, got %q", adminNewCh.ID)
 	}
 
 	// 6. Sentinel ErrChannelForbidden on unauthorized DeleteChannel
 	if delSysErr := chStore.DeleteChannel("attacker_mallory", false, sysCh.ID); !errors.Is(delSysErr, ErrChannelForbidden) {
 		t.Fatalf("expected ErrChannelForbidden deleting system channel as non-admin, got %v", delSysErr)
 	}
-	if delOtherErr := chStore.DeleteChannel("attacker_mallory", false, userCh.ID); !errors.Is(delOtherErr, ErrChannelForbidden) {
-		t.Fatalf("expected ErrChannelForbidden deleting another user's BYOK channel, got %v", delOtherErr)
+	if delOtherErr := chStore.DeleteChannel("alice_1", false, adminNewCh.ID); !errors.Is(delOtherErr, ErrChannelForbidden) {
+		t.Fatalf("expected ErrChannelForbidden deleting system channel as regular user, got %v", delOtherErr)
 	}
 
 	// 7. Sentinel ErrTaskForbidden on unauthorized CancelTask
@@ -491,14 +527,14 @@ func TestChannelSecuritySystemDowngradeBaseURLSecretGuardAndForbiddenSentinels(t
 	}))
 	defer slowSrv.Close()
 
-	slowCh, _ := chStore.SaveChannel("alice_1", false, SaveChannelInput{
-		Scope:         ScopeUser,
-		Name:          "Alice Slow",
+	slowCh, _ := chStore.SaveChannel("admin_1", true, SaveChannelInput{
+		Scope:         ScopeSystem,
+		Name:          "Official Slow",
 		ProviderID:    "openai-image",
 		BaseURL:       slowSrv.URL,
 		ExecutionMode: "upstream",
 		Enabled:       true,
-		Credentials:   map[string]string{"apiKey": "sk-alice-slow-key-999"},
+		Credentials:   map[string]string{"apiKey": "sk-official-slow-key-999"},
 	})
 	tm, _ := NewTaskManager(dataDir, reg, chStore, memEngine, slowSrv.Client())
 	memEngine.EnsureUserAccount("alice_1", "Alice")

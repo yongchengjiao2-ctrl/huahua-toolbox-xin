@@ -12,6 +12,7 @@ import {
   Settings,
   Sparkles,
   Ticket,
+  Users,
   Wallet,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
@@ -31,6 +32,7 @@ import {
   PageHeader,
   Panel,
   Segmented,
+  Select,
   Table,
   Input,
   toast,
@@ -67,8 +69,9 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
+  const [targetTeamId, setTargetTeamId] = useState<string>(() => sub?.teamId || "");
   const [selectedChannel, setSelectedChannel] = useState<string>("");
-  const [productFilter, setProductFilter] = useState<ProductFilter>("all");
+  const [productFilter, setProductFilter] = useState<ProductFilter>(() => (sub?.teamId ? "points_pack" : "all"));
   const [orderingId, setOrderingId] = useState<string | null>(null);
 
   const [redeemCode, setRedeemCode] = useState("");
@@ -77,6 +80,18 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
 
   const [orderFilter, setOrderFilter] = useState<OrderFilter>("all");
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (sub?.teamId) {
+      setTargetTeamId(sub.teamId);
+      setProductFilter("points_pack");
+    }
+  }, [sub?.teamId]);
+
+  const leaderTeams = useMemo(
+    () => (membership?.teams || []).filter((t) => t.myRole === "leader" && t.status === "active"),
+    [membership?.teams]
+  );
 
   const reload = useCallback(async (silent = false) => {
     if (silent) setRefreshing(true);
@@ -119,9 +134,10 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
 
   const products = membership?.products || [];
   const filteredProducts = useMemo(() => {
+    if (targetTeamId) return products.filter((p) => p.kind === "points_pack");
     if (productFilter === "all") return products;
     return products.filter((p) => p.kind === productFilter);
-  }, [products, productFilter]);
+  }, [products, productFilter, targetTeamId]);
 
   const orders = membership?.orders || [];
   const filteredOrders = useMemo(() => {
@@ -133,7 +149,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
   const handleOrder = async (product: TopupProduct) => {
     setOrderingId(product.id);
     try {
-      await createAndPayOrder(product.id, activeChannel);
+      await createAndPayOrder(product.id, activeChannel, targetTeamId || undefined);
     } finally {
       setOrderingId(null);
     }
@@ -199,7 +215,12 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
     {
       key: "productName",
       title: "商品名称",
-      render: (o) => <span className="hh-strong">{o.productName}</span>,
+      render: (o) => (
+        <span className="hh-row hh-gap-1">
+          <span className="hh-strong">{o.productName}</span>
+          {o.targetTeamId && <Badge tone="accent">小组池</Badge>}
+        </span>
+      ),
     },
     {
       key: "provider",
@@ -303,15 +324,60 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
           <Alert
             tone="accent"
             icon={<Globe />}
-            title="双端统一支付实时同步"
+            title="双端统一支付实时同步（支持个人账户与小组共享资金池直充）"
             actions={
-              <Button size="sm" variant="soft" icon={<ExternalLink />} onClick={() => openWebPortalEntry("/portal")}>
-                打开网页收银台
-              </Button>
+              <div className="hh-row hh-gap-1">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<Users size={14} />}
+                  onClick={() => navigate("membership-center", { sub: { tab: "team" } })}
+                >
+                  管理小组与配额
+                </Button>
+                <Button size="sm" variant="soft" icon={<ExternalLink />} onClick={() => openWebPortalEntry("/portal")}>
+                  打开网页收银台
+                </Button>
+              </div>
             }
           >
-            支持桌面客户端与网页门户 <code>/portal</code> 统一下单，同一账号的充值订单、会员等级与双账本积分实时同步到账。
+            支持桌面客户端与网页门户 <code>/portal</code> 统一下单，充值到账后工具箱与影策画布余额实时同步生效。
           </Alert>
+
+          {/* 小组统一负责人专属：充值入账目标选择 */}
+          {(leaderTeams.length > 0 || targetTeamId) && (
+            <Panel
+              title="选择充值入账目标（统一负责人可直充小组算力池）"
+              subtitle="为小组充值后，组内全体成员均可按您设定的日/月/总配额直接共享消费"
+              icon={<Users />}
+            >
+              <div className="hh-between hh-row-wrap hh-gap-3">
+                <Select
+                  value={targetTeamId}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setTargetTeamId(next);
+                    if (next) setProductFilter("points_pack");
+                  }}
+                  options={[
+                    {
+                      value: "",
+                      label: `充值到我的个人账户（当前可用 ${fmtPoints(totalMicros, scale)} 积分）`,
+                    },
+                    ...leaderTeams.map((t) => ({
+                      value: t.id,
+                      label: `充值到小组【${t.name}】共享算力池（当前池余 ${fmtPoints(t.poolAvailableMicros, scale)} 积分）`,
+                    })),
+                  ]}
+                />
+                {targetTeamId && (
+                  <Badge tone="accent" size="lg">
+                    当前正在为小组共享算力池直充永久积分
+                  </Badge>
+                )}
+              </div>
+            </Panel>
+          )}
 
           {/* 第一步：选择支付渠道 */}
           <Panel

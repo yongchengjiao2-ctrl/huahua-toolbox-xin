@@ -698,15 +698,18 @@ function YingceModal({
   onShowDiagnosticError: (err: any, title: string) => void;
 }) {
   const health = useSession((st) => st.health);
+  const membership = useSession((st) => st.membership);
   const connUser = useConn((st) => st.user);
-  const canManageSystem = !health || health.mode !== "server" || connUser?.role === "admin" || isAdmin();
+  const canManageSystem = Boolean(
+    connUser && connUser.role === "admin" && (health?.mode === "server" || connUser.id !== "local-admin")
+  );
 
   const [tab, setTab] = useState<"channels" | "plugins">(initialTab);
   const [capFilter, setCapFilter] = useState<string>("");
   const [pluginQuery, setPluginQuery] = useState("");
 
-  // 新增渠道表单状态
-  const [scope, setScope] = useState<"user" | "system">("user");
+  // 新增官方渠道表单状态（仅平台管理员可用）
+  const [scope] = useState<"system">("system");
   const [providerId, setProviderId] = useState<string>("");
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
@@ -835,13 +838,13 @@ function YingceModal({
           credentials,
         },
       });
-      toast.success("已通过 AES-256-GCM 加密保存模型算力渠道");
+      toast.success("已通过 AES-256-GCM 加密保存官方模型算力渠道");
       setName("");
       setApiKey("");
       setSecretKey("");
       await onReloadMeta();
     } catch (e) {
-      onShowDiagnosticError(e, "保存模型渠道失败");
+      onShowDiagnosticError(e, "保存官方模型渠道失败");
     } finally {
       setSaving(false);
     }
@@ -849,8 +852,8 @@ function YingceModal({
 
   const handleDeleteChannel = async (ch: any) => {
     const ok = await confirm({
-      title: `删除模型渠道「${ch.name}」？`,
-      message: "删除后已加密保存的密钥凭据将永久清除，不可恢复。",
+      title: `删除官方模型渠道「${ch.name}」？`,
+      message: "删除后已加密保存的官方密钥凭据将永久清除，不可恢复。",
       confirmText: "确认删除",
       danger: true,
     });
@@ -860,10 +863,10 @@ function YingceModal({
         method: "POST",
         body: { channelId: ch.id },
       });
-      toast.success("已删除模型渠道");
+      toast.success("已删除官方模型渠道");
       await onReloadMeta();
     } catch (e) {
-      onShowDiagnosticError(e, "删除模型渠道失败");
+      onShowDiagnosticError(e, "删除官方模型渠道失败");
     }
   };
 
@@ -888,7 +891,7 @@ function YingceModal({
       open
       size="xl"
       icon={<Plug size={18} />}
-      title={`影策协议插件库 (${stats.totalPlugins || yingceMeta.plugins.length} 个已加载) 与加密渠道网关`}
+      title={`影策协议插件库 (${stats.totalPlugins || yingceMeta.plugins.length} 个已加载) · 花花官方统一算力网关`}
       onClose={onClose}
       footer={<Button onClick={onClose}>关闭</Button>}
     >
@@ -899,7 +902,7 @@ function YingceModal({
           items={[
             {
               value: "channels",
-              label: "系统 / 个人 BYOK 算力渠道",
+              label: "花花官方统一算力通道",
               icon: <ShieldCheck size={14} />,
               count: yingceMeta.channels.length,
             },
@@ -914,164 +917,170 @@ function YingceModal({
 
         {tab === "channels" ? (
           <div className="hh-col hh-gap-4">
-            <Panel title="新增加密模型算力渠道" subtitle="密钥使用 AES-256-GCM 加密落盘，绝不明文回传" icon={<Plus size={15} />}>
-              <div className="hh-col hh-gap-3">
-                <FormGrid cols={2}>
-                  <Field label="渠道归属范围">
-                    <Select
-                      value={scope}
-                      options={[
-                        { value: "user", label: "个人自备渠道 (BYOK · 平台扣 0 积分)" },
-                        ...(canManageSystem
-                          ? [{ value: "system", label: "系统级共享渠道（按会员折扣扣积分）" }]
-                          : []),
-                      ]}
-                      onChange={(e) => setScope(e.target.value as "user" | "system")}
-                    />
-                  </Field>
-                  <Field label="关联影策协议插件">
-                    <Select
-                      value={providerId}
-                      options={providerOptions}
-                      onChange={(e) => {
-                        const next = e.target.value;
-                        setProviderId(next);
-                        if (isLocalEndpointHint(next, baseUrl)) setAllowLocalEndpoint(true);
-                      }}
-                    />
-                  </Field>
-                  <Field label="渠道显示名称">
-                    <Input
-                      value={name}
-                      placeholder="例如：我的 Seedance 2.0 专线"
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                  </Field>
-                  <Field label="自定义 Base URL" hint="留空使用插件默认地址">
-                    <Input
-                      value={baseUrl}
-                      placeholder="例如 https://api.openai.com 或 http://127.0.0.1:11434"
-                      onChange={(e) => setBaseUrl(e.target.value)}
-                      onBlur={() => {
-                        if (isLocalEndpointHint(providerId, baseUrl)) setAllowLocalEndpoint(true);
-                      }}
-                    />
-                  </Field>
-                  <Field label="API Key 密钥">
-                    <PasswordInput
-                      value={apiKey}
-                      placeholder="sk-..."
-                      onChange={(e) => setApiKey(e.target.value)}
-                    />
-                  </Field>
-                  <Field label="Secret Key（可选）" hint="火山 / 腾讯 / 阿里云等双密钥协议填写">
-                    <PasswordInput
-                      value={secretKey}
-                      placeholder="留空表示单 API Key 鉴权"
-                      onChange={(e) => setSecretKey(e.target.value)}
-                    />
-                  </Field>
-                  <Field label="默认模型 ID（可选）" hint="可点击下方测连自动发现并一键选用">
-                    <Input
-                      value={defaultModel}
-                      placeholder="例如 gpt-4o / deepseek-chat / qwen2.5:14b"
-                      onChange={(e) => setDefaultModel(e.target.value)}
-                    />
-                  </Field>
-                  <div style={{ display: "flex", alignItems: "center", paddingTop: 18 }}>
-                    <Checkbox
-                      checked={allowLocalEndpoint}
-                      onChange={setAllowLocalEndpoint}
-                      label="允许本地端点 (Ollama / LM Studio / ComfyUI)"
-                    />
-                  </div>
-                </FormGrid>
+            {!canManageSystem ? (
+              <Alert
+                tone="accent"
+                icon={<ShieldCheck />}
+                title="已强制启用花花官方统一算力通道（禁止自行接入第三方或个人 API Key）"
+                actions={
+                  <Button
+                    size="sm"
+                    variant="soft"
+                    onClick={() => {
+                      onClose();
+                      navigate("membership-center", { sub: { tab: "team" } });
+                    }}
+                  >
+                    管理小组与算力配额
+                  </Button>
+                }
+              >
+                所有画布生成节点与影策 v1.3.23 智能体任务统一通过花花服务端加密网关调度，当前绑定小组：
+                <strong>{membership?.activeTeam?.name || "个人独立账本"}</strong>。
+              </Alert>
+            ) : (
+              <Panel title="新增花花官方加密模型渠道（仅管理员）" subtitle="密钥使用 AES-256-GCM 服务端加密托管，永不下发客户端" icon={<Plus size={15} />}>
+                <div className="hh-col hh-gap-3">
+                  <FormGrid cols={2}>
+                    <Field label="渠道归属范围">
+                      <Input readOnly value="系统级官方统一渠道 (Scope: system)" />
+                    </Field>
+                    <Field label="关联影策协议插件">
+                      <Select
+                        value={providerId}
+                        options={providerOptions}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setProviderId(next);
+                          if (isLocalEndpointHint(next, baseUrl)) setAllowLocalEndpoint(true);
+                        }}
+                      />
+                    </Field>
+                    <Field label="官方渠道显示名称">
+                      <Input
+                        value={name}
+                        placeholder="例如：花花官方 Seedance 2.0 专线"
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                    </Field>
+                    <Field label="官方上游 Base URL" hint="对普通用户自动脱敏隐藏">
+                      <Input
+                        value={baseUrl}
+                        placeholder="例如 https://api.openai.com"
+                        onChange={(e) => setBaseUrl(e.target.value)}
+                        onBlur={() => {
+                          if (isLocalEndpointHint(providerId, baseUrl)) setAllowLocalEndpoint(true);
+                        }}
+                      />
+                    </Field>
+                    <Field label="API Key 密钥">
+                      <PasswordInput
+                        value={apiKey}
+                        placeholder="sk-..."
+                        onChange={(e) => setApiKey(e.target.value)}
+                      />
+                    </Field>
+                    <Field label="Secret Key（可选）" hint="火山 / 腾讯 / 阿里云等双密钥协议填写">
+                      <PasswordInput
+                        value={secretKey}
+                        placeholder="留空表示单 API Key 鉴权"
+                        onChange={(e) => setSecretKey(e.target.value)}
+                      />
+                    </Field>
+                    <Field label="默认模型 ID（可选）" hint="可点击下方测连自动发现并一键选用">
+                      <Input
+                        value={defaultModel}
+                        placeholder="例如 gpt-4o / deepseek-chat"
+                        onChange={(e) => setDefaultModel(e.target.value)}
+                      />
+                    </Field>
+                    <div style={{ display: "flex", alignItems: "center", paddingTop: 18 }}>
+                      <Checkbox
+                        checked={allowLocalEndpoint}
+                        onChange={setAllowLocalEndpoint}
+                        label="允许官方内网算力节点端点"
+                      />
+                    </div>
+                  </FormGrid>
 
-                <div className="hh-row-wrap" style={{ justifyContent: "flex-end" }}>
-                  <Button icon={<Radar />} loading={probing} onClick={handleProbeForm}>
-                    测试连接并拉取模型
-                  </Button>
-                  <Button variant="primary" icon={<ShieldCheck />} loading={saving} onClick={handleSaveChannel}>
-                    加密保存渠道
-                  </Button>
+                  <div className="hh-row-wrap" style={{ justifyContent: "flex-end" }}>
+                    <Button icon={<Radar />} loading={probing} onClick={handleProbeForm}>
+                      测试连接并拉取模型
+                    </Button>
+                    <Button variant="primary" icon={<ShieldCheck />} loading={saving} onClick={handleSaveChannel}>
+                      加密保存官方渠道
+                    </Button>
+                  </div>
+
+                  {(probing || probingChannelId) && (
+                    <Alert tone="info">正在向目标端点发起连通性探测与模型列表拉取…</Alert>
+                  )}
+
+                  {probeResult && (
+                    <div className={clsx(s.probeBox, probeResult.connected ? s.probeOk : s.probeFail)}>
+                      <div className="hh-between" style={{ flexWrap: "wrap", gap: 6 }}>
+                        <div className="hh-row-wrap">
+                          <Badge
+                            tone={probeResult.connected ? "success" : "danger"}
+                            icon={probeResult.connected ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
+                          >
+                            {probeResult.connected ? "连接成功" : "连接失败"}
+                          </Badge>
+                          {probeResult.latencyMs != null && <Badge>延迟 {probeResult.latencyMs} ms</Badge>}
+                          {probeResult.httpStatus ? <Badge>HTTP {probeResult.httpStatus}</Badge> : null}
+                          {probeResult.probeMethod ? <Badge>{probeResult.probeMethod}</Badge> : null}
+                        </div>
+                        {probeResult.resolvedUrl && (
+                          <code className="hh-xs hh-muted hh-ellipsis" style={{ maxWidth: 340 }}>
+                            {probeResult.resolvedUrl}
+                          </code>
+                        )}
+                      </div>
+                      <div>
+                        <strong>诊断提示：</strong>
+                        {probeResult.diagnostic?.actionableHint ||
+                          (probeResult.connected
+                            ? "上游连通性验证通过"
+                            : probeResult.diagnostic?.upstreamMessage || "连接测试失败")}
+                      </div>
+                      {probeResult.discoveredModels && probeResult.discoveredModels.length > 0 && (
+                        <div style={{ marginTop: 4 }}>
+                          <div className="hh-xs hh-muted" style={{ marginBottom: 5 }}>
+                            已发现可用模型（{probeResult.discoveredModels.length} 个，点击一键选用）：
+                          </div>
+                          <div className={s.probedModelsWrap}>
+                            {probeResult.discoveredModels.slice(0, 80).map((m) => (
+                              <Tag
+                                key={m}
+                                active={defaultModel === m}
+                                onClick={() => {
+                                  setDefaultModel(m);
+                                  onApplyProbedModel(m);
+                                }}
+                              >
+                                {m}
+                              </Tag>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
+              </Panel>
+            )}
 
-                {/* 连通性探测结果与发现的模型 */}
-                {(probing || probingChannelId) && (
-                  <Alert tone="info">正在向目标端点发起连通性探测与模型列表拉取…</Alert>
-                )}
-
-                {probeResult && (
-                  <div className={clsx(s.probeBox, probeResult.connected ? s.probeOk : s.probeFail)}>
-                    <div className="hh-between" style={{ flexWrap: "wrap", gap: 6 }}>
-                      <div className="hh-row-wrap">
-                        <Badge
-                          tone={probeResult.connected ? "success" : "danger"}
-                          icon={probeResult.connected ? <CheckCircle2 size={12} /> : <XCircle size={12} />}
-                        >
-                          {probeResult.connected ? "连接成功" : "连接失败"}
-                        </Badge>
-                        {probeResult.latencyMs != null && <Badge>延迟 {probeResult.latencyMs} ms</Badge>}
-                        {probeResult.httpStatus ? <Badge>HTTP {probeResult.httpStatus}</Badge> : null}
-                        {probeResult.probeMethod ? <Badge>{probeResult.probeMethod}</Badge> : null}
-                      </div>
-                      {probeResult.resolvedUrl && (
-                        <code className="hh-xs hh-muted hh-ellipsis" style={{ maxWidth: 340 }}>
-                          {probeResult.resolvedUrl}
-                        </code>
-                      )}
-                    </div>
-                    <div>
-                      <strong>诊断提示：</strong>
-                      {probeResult.diagnostic?.actionableHint ||
-                        (probeResult.connected
-                          ? "上游连通性验证通过"
-                          : probeResult.diagnostic?.upstreamMessage || "连接测试失败")}
-                    </div>
-                    {!probeResult.connected &&
-                      probeResult.diagnostic?.upstreamMessage &&
-                      probeResult.diagnostic.upstreamMessage !== probeResult.diagnostic.actionableHint && (
-                        <div className="hh-xs hh-muted" style={{ wordBreak: "break-all" }}>
-                          上游返回：<code>{probeResult.diagnostic.upstreamMessage}</code>
-                        </div>
-                      )}
-                    {probeResult.discoveredModels && probeResult.discoveredModels.length > 0 && (
-                      <div style={{ marginTop: 4 }}>
-                        <div className="hh-xs hh-muted" style={{ marginBottom: 5 }}>
-                          已发现可用模型（{probeResult.discoveredModels.length} 个，点击一键选用为渠道默认模型并同步至当前节点）：
-                        </div>
-                        <div className={s.probedModelsWrap}>
-                          {probeResult.discoveredModels.slice(0, 80).map((m) => (
-                            <Tag
-                              key={m}
-                              active={defaultModel === m}
-                              onClick={() => {
-                                setDefaultModel(m);
-                                onApplyProbedModel(m);
-                              }}
-                            >
-                              {m}
-                            </Tag>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </Panel>
-
-            <Panel title={`已配置算力渠道 (${yingceMeta.channels.length})`} flush>
+            <Panel title={`已启用官方算力渠道 (${yingceMeta.channels.length})`} flush>
               <Table
                 flush
                 compact
                 data={yingceMeta.channels}
                 rowKey={(c) => c.id}
-                empty="暂未配置算力渠道"
+                empty="正在同步官方算力渠道"
                 columns={[
                   {
                     key: "name",
-                    title: "渠道名称",
+                    title: "官方渠道名称",
                     render: (c) => (
                       <div>
                         <div className="hh-strong">{c.name}</div>
@@ -1085,57 +1094,57 @@ function YingceModal({
                   },
                   {
                     key: "scope",
-                    title: "计费归属",
-                    render: (c) => (
-                      <Badge tone={c.scope === "user" ? "success" : "warning"}>
-                        {c.scope === "user" ? "个人 BYOK (0分)" : "系统共享"}
-                      </Badge>
-                    ),
+                    title: "网关属性",
+                    render: () => <Badge tone="accent">花花官方专线</Badge>,
                   },
                   { key: "providerId", title: "协议 Provider", render: (c) => <code>{c.providerId}</code> },
                   {
                     key: "baseUrl",
-                    title: "Base URL",
+                    title: "网关地址",
                     render: (c) => (
                       <code className="hh-xs hh-ellipsis" style={{ display: "inline-block", maxWidth: 180 }} title={c.baseUrl}>
-                        {c.baseUrl || "默认"}
+                        {c.baseUrl || "official://huahua-gateway"}
                       </code>
                     ),
                   },
                   {
                     key: "secret",
-                    title: "脱敏密钥",
-                    render: (c) => <code>{c.maskedSecrets?.apiKey || "已加密"}</code>,
+                    title: "鉴权托管",
+                    render: (c) => <code>{c.maskedSecrets?.apiKey || "服务端加密"}</code>,
                   },
-                  {
-                    key: "act",
-                    title: "操作",
-                    width: 152,
-                    render: (c) => (
-                      <div className="hh-row hh-gap-1">
-                        <Button
-                          size="sm"
-                          icon={<Radar size={13} />}
-                          loading={probingChannelId === c.id}
-                          onClick={() => handleProbeSaved(c.id)}
-                        >
-                          测连
-                        </Button>
-                        {c.id === "sys-yingce-studio" ? (
-                          <span className="hh-xs hh-subtle">内置保底</span>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="danger-ghost"
-                            icon={<Trash2 size={13} />}
-                            onClick={() => handleDeleteChannel(c)}
-                          >
-                            删除
-                          </Button>
-                        )}
-                      </div>
-                    ),
-                  },
+                  ...(canManageSystem
+                    ? [
+                        {
+                          key: "act",
+                          title: "操作",
+                          width: 152,
+                          render: (c: any) => (
+                            <div className="hh-row hh-gap-1">
+                              <Button
+                                size="sm"
+                                icon={<Radar size={13} />}
+                                loading={probingChannelId === c.id}
+                                onClick={() => handleProbeSaved(c.id)}
+                              >
+                                测连
+                              </Button>
+                              {c.id === "sys-yingce-studio" ? (
+                                <span className="hh-xs hh-subtle">内置保底</span>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="danger-ghost"
+                                  icon={<Trash2 size={13} />}
+                                  onClick={() => handleDeleteChannel(c)}
+                                >
+                                  删除
+                                </Button>
+                              )}
+                            </div>
+                          ),
+                        },
+                      ]
+                    : []),
                 ]}
               />
             </Panel>
