@@ -183,15 +183,17 @@ func TestTTSWaveCoverMangaBgmAndSubtitleRemovalSandbox(t *testing.T) {
 
 	balBeforeOffline, _, _, _ := mem.GetState("u_tenant1")
 
-	// 1. TTS synthesis without real upstream VoxCPM -> harmonic WAV preview, MUST NOT deduct real credits!
-	ttsRes, err := svc.SynthesizeTTSBatch(context.Background(), "u_tenant1", TTSSynthesizeRequest{
+	// 1. TTS synthesis without a running real engine MUST return an explicit Chinese error (NO fake sine-wave beep!) and deduct 0 credits!
+	_, ttsErr := svc.SynthesizeTTSBatch(context.Background(), "u_tenant1", TTSSynthesizeRequest{
 		Lines: []TTSLineInput{{Character: "林风", VoiceID: "vc_linfeng", Emotion: "果断", Text: "拔刀吧，今日一决高下！"}},
 	})
-	if err != nil || len(ttsRes.Items) != 1 || len(ttsRes.Items[0].WaveformPeaks) < 32 {
-		t.Fatalf("SynthesizeTTSBatch failed: %+v err=%v", ttsRes, err)
+	if ttsErr == nil || !strings.Contains(ttsErr.Error(), "请先在 TTS 配音工作台启动本机 Index-TTS2 或 VoxCPM2 模型服务") {
+		t.Fatalf("expected explicit ErrRealTTSUnavailable when no real TTS engine is running, got err=%v", ttsErr)
 	}
-	if ttsRes.BillingMode != BillingModeFreeOfflineFallback || ttsRes.ChargedMicros != 0 || ttsRes.ChargedPoints != 0 {
-		t.Fatalf("harmonic beep fallback MUST be free_offline_fallback with 0 charge, got mode=%q micros=%d pts=%v", ttsRes.BillingMode, ttsRes.ChargedMicros, ttsRes.ChargedPoints)
+	// CloneVoiceFromUpload without a running real engine MUST also reject instead of faking a pitch-hash clone!
+	fakeWav := encodePCM16MonoWAV(make([]int16, 1200), 24000)
+	if _, cloneErr := svc.CloneVoiceFromUpload("u_tenant1", "假克隆测试", "测试", "ref.wav", bytes.NewReader(fakeWav)); cloneErr == nil || !strings.Contains(cloneErr.Error(), "Index-TTS2") {
+		t.Fatalf("expected explicit error from CloneVoiceFromUpload without real engine, got err=%v", cloneErr)
 	}
 
 	// 2. Cover generator produces SVG + valid PNG DataURI + Photoshop .jsx (offline template -> 0 charge)
@@ -297,7 +299,7 @@ func TestP013AndP003RealUpstreamTTSBillingFallbackRefundAndBYOKSpoofBlocked(t *t
 
 	// Spin up mock real VoxCPM upstream server that toggles healthy WAV vs HTTP 500 failure
 	failUpstream := false
-	sampleWav, _, _ := SynthesizeHarmonicSpeechWAV("真实上游测试音频", 180, 0.7, 1.0, "自然")
+	sampleWav := synthesizeTestFixtureWAV(24000, 14400)
 	voxSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if failUpstream {
 			http.Error(w, "upstream overloaded", http.StatusInternalServerError)
@@ -366,21 +368,18 @@ func TestP013AndP003RealUpstreamTTSBillingFallbackRefundAndBYOKSpoofBlocked(t *t
 		t.Fatalf("verified_byok should not deduct platform credits")
 	}
 
-	// 4. P0-13: Upstream VoxCPM fails & falls back to harmonic WAV -> MUST auto-refund 100% and report free_offline_fallback!
+	// 4. P0-13 + No Fake Beep: Upstream VoxCPM fails -> MUST return real error AND auto-refund 100% (never fake sine-wave success!)
 	failUpstream = true
 	balBeforeFallback, _, _, _ := mem.GetState("u_paid")
-	fbRes, err := svc.SynthesizeTTSBatch(context.Background(), "u_paid", TTSSynthesizeRequest{
-		Lines: []TTSLineInput{{Character: "林风", VoiceID: "vc_linfeng", Text: "上游异常自动降级本地波形绝不扣分"}},
+	_, fbErr := svc.SynthesizeTTSBatch(context.Background(), "u_paid", TTSSynthesizeRequest{
+		Lines: []TTSLineInput{{Character: "林风", VoiceID: "vc_linfeng", Text: "上游异常必须明确报错并全额退回积分，严禁吐假正弦波"}},
 	})
-	if err != nil {
-		t.Fatalf("expected graceful offline fallback on upstream 500, got err=%v", err)
+	if fbErr == nil {
+		t.Fatalf("REGRESSION: upstream 500 must fail explicitly and NEVER return fake sine-wave beep success!")
 	}
 	balAfterFallback, _, _, _ := mem.GetState("u_paid")
-	if fbRes.BillingMode != BillingModeFreeOfflineFallback || fbRes.ChargedMicros != 0 || fbRes.ChargedPoints != 0 {
-		t.Fatalf("P0-13 REGRESSION: upstream failure fallback must refund and mark free_offline_fallback, got mode=%q micros=%d", fbRes.BillingMode, fbRes.ChargedMicros)
-	}
 	if balAfterFallback.TotalAvailableMicros() != balBeforeFallback.TotalAvailableMicros() || balAfterFallback.ReservedMicros != 0 {
-		t.Fatalf("expected 100%% refund when TTS falls back to harmonic WAV: before=%d after=%d reserved=%d",
+		t.Fatalf("expected 100%% refund when real TTS upstream fails: before=%d after=%d reserved=%d",
 			balBeforeFallback.TotalAvailableMicros(), balAfterFallback.TotalAvailableMicros(), balAfterFallback.ReservedMicros)
 	}
 
@@ -462,4 +461,76 @@ func TestP016CoverPhotoshopJSXCodeInjectionBlocked(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestRealGradioCloneAndSynthesizeBridge(t *testing.T) {
+	realWav := encodePCM16MonoWAV(make([]int16, 4800), 24000)
+	var gotUpload, gotGenerate bool
+	gradioSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/gradio_api/info" || r.URL.Path == "/":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"named_endpoints":{"/generate":{}}}`))
+		case r.URL.Path == "/gradio_api/upload" && r.Method == http.MethodPost:
+			gotUpload = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`["/tmp/gradio/cloned_ref.wav"]`))
+		case r.URL.Path == "/gradio_api/call/generate" && r.Method == http.MethodPost:
+			gotGenerate = true
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"event_id":"ev_real_1"}`))
+		case r.URL.Path == "/gradio_api/call/generate/ev_real_1" && r.Method == http.MethodGet:
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("event: complete\ndata: [{\"path\":\"/tmp/gen.wav\",\"url\":\"/gradio_api/file=/tmp/gen.wav\"}, 1]\n\n"))
+		case strings.HasPrefix(r.URL.Path, "/gradio_api/file="):
+			w.Header().Set("Content-Type", "audio/wav")
+			_, _ = w.Write(realWav)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gradioSrv.Close()
+
+	svc, err := NewService(Config{
+		DataDir:                t.TempDir(),
+		Mode:                   "server",
+		PlatformVoxCPMEndpoint: gradioSrv.URL,
+	})
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	prof, err := svc.CloneVoiceFromUpload("u_real", "真声参考音", "沉稳", "voice.wav", bytes.NewReader(realWav))
+	if err != nil {
+		t.Fatalf("CloneVoiceFromUpload failed with real endpoint: %v", err)
+	}
+	if prof.RefAudioFile == "" {
+		t.Fatalf("expected real normalized reference file stored on cloned profile, got %+v", prof)
+	}
+
+	res, err := svc.SynthesizeTTSBatch(context.Background(), "u_real", TTSSynthesizeRequest{
+		Lines: []TTSLineInput{{Character: "旁白", VoiceID: prof.ID, Emotion: "沉稳大气", Text: "真实模型语音推理测试。"}},
+	})
+	if err != nil {
+		t.Fatalf("SynthesizeTTSBatch via real Gradio failed: %v", err)
+	}
+	if !gotUpload || !gotGenerate || len(res.Items) != 1 || res.Items[0].EngineUsed != "voxcpm2_gradio" {
+		t.Fatalf("expected genuine Gradio upload+generate flow, got upload=%v gen=%v items=%+v", gotUpload, gotGenerate, res.Items)
+	}
+}
+
+// synthesizeTestFixtureWAV builds a deterministic 16-bit mono PCM RIFF WAVE fixture strictly for httptest mocks.
+func synthesizeTestFixtureWAV(sampleRate, sampleCount int) []byte {
+	if sampleRate <= 0 {
+		sampleRate = 24000
+	}
+	if sampleCount <= 0 {
+		sampleCount = 12000
+	}
+	pcm := make([]int16, sampleCount)
+	const period = 133
+	for i := range pcm {
+		pcm[i] = int16(((i % period) - period/2) * 240)
+	}
+	return encodePCM16MonoWAV(pcm, sampleRate)
 }

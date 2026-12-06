@@ -60,15 +60,22 @@ type MaterialRef struct {
 }
 
 type CombatPromptRequest struct {
-	StoryText      string        `json:"storyText"`
-	Style          string        `json:"style"` // wuxia_sword | modern_mma | super_chase | gun_tactical
-	Environment    string        `json:"environment"`
-	TargetTotalSec int           `json:"targetTotalSec"`
-	MaxSegmentSec  int           `json:"maxSegmentSec"` // Strictly capped <= 15
-	Materials      []MaterialRef `json:"materials,omitempty"`
-	BYOK           bool          `json:"byok"`
-	ChannelID      string        `json:"channelId,omitempty"`
-	SimulateFail   bool          `json:"simulateFail,omitempty"`
+	StoryText       string        `json:"storyText"`
+	Style           string        `json:"style"` // wuxia_sword | modern_mma | super_chase | gun_tactical
+	Environment     string        `json:"environment"`
+	TargetTotalSec  int           `json:"targetTotalSec"`
+	MaxSegmentSec   int           `json:"maxSegmentSec"` // Strictly capped <= 15
+	Materials       []MaterialRef `json:"materials,omitempty"`
+	TechniqueFile   string        `json:"techniqueFile,omitempty"`
+	VisualStyle     string        `json:"visualStyle,omitempty"`
+	DurationMode    string        `json:"durationMode,omitempty"`
+	CameraPreset    string        `json:"cameraPreset,omitempty"`
+	RhythmPreset    string        `json:"rhythmPreset,omitempty"`
+	ExcludeSound    bool          `json:"excludeSound,omitempty"`
+	ExcludeNegative bool          `json:"excludeNegative,omitempty"`
+	BYOK            bool          `json:"byok"`
+	ChannelID       string        `json:"channelId,omitempty"`
+	SimulateFail    bool          `json:"simulateFail,omitempty"`
 }
 
 type CombatSegment struct {
@@ -88,18 +95,22 @@ type CombatSegment struct {
 }
 
 type CombatPromptResult struct {
-	Overview       string          `json:"overview"`
-	StyleLabel     string          `json:"styleLabel"`
-	TotalSec       int             `json:"totalSec"`
-	SegmentCount   int             `json:"segmentCount"`
-	MaxSegmentUsed int             `json:"maxSegmentUsed"`
-	Segments       []CombatSegment `json:"segments"`
-	CombinedMarkdown string          `json:"combinedMarkdown"`
-	ReservationID    string          `json:"reservationId,omitempty"`
-	ChargedMicros    int64           `json:"chargedMicros"`
-	ChargedPoints    float64         `json:"chargedPoints"`
-	BillingMode      string          `json:"billingMode"`
-	EngineNotice     string          `json:"engineNotice,omitempty"`
+	Overview             string          `json:"overview"`
+	StyleLabel           string          `json:"styleLabel"`
+	TotalSec             int             `json:"totalSec"`
+	SegmentCount         int             `json:"segmentCount"`
+	MaxSegmentUsed       int             `json:"maxSegmentUsed"`
+	Segments             []CombatSegment `json:"segments"`
+	CombinedMarkdown     string          `json:"combinedMarkdown"`
+	MatchedTechnique     string          `json:"matchedTechnique,omitempty"`
+	MatchedTechniqueFile string          `json:"matchedTechniqueFile,omitempty"`
+	TechniqueExcerpt     string          `json:"techniqueExcerpt,omitempty"`
+	SkillInvocation      string          `json:"skillInvocation,omitempty"`
+	ReservationID        string          `json:"reservationId,omitempty"`
+	ChargedMicros        int64           `json:"chargedMicros"`
+	ChargedPoints        float64         `json:"chargedPoints"`
+	BillingMode          string          `json:"billingMode"`
+	EngineNotice         string          `json:"engineNotice,omitempty"`
 }
 
 // ============================================================================
@@ -107,11 +118,17 @@ type CombatPromptResult struct {
 // ============================================================================
 
 type BGMRecommendRequest struct {
-	ScriptExcerpt string   `json:"scriptExcerpt"`
-	MoodTags      []string `json:"moodTags"`
-	SceneType     string   `json:"sceneType"`
-	BYOK          bool     `json:"byok"`
-	ChannelID     string   `json:"channelId,omitempty"`
+	ScriptExcerpt  string   `json:"scriptExcerpt"`
+	MoodTags       []string `json:"moodTags"`
+	SceneType      string   `json:"sceneType"`
+	Theme          string   `json:"theme,omitempty"`
+	StoryBeat      string   `json:"storyBeat,omitempty"`
+	DurationLabel  string   `json:"durationLabel,omitempty"`
+	FullEpisode    bool     `json:"fullEpisode,omitempty"`
+	SingleClipOnly bool     `json:"singleClipOnly,omitempty"`
+	OmitTiming     bool     `json:"omitTiming,omitempty"`
+	BYOK           bool     `json:"byok"`
+	ChannelID      string   `json:"channelId,omitempty"`
 }
 
 type BGMCuePhase struct {
@@ -123,11 +140,17 @@ type BGMCuePhase struct {
 }
 
 type BGMRecommendResult struct {
-	DominantMood     string            `json:"dominantMood"`
-	RecommendedBPM   string            `json:"recommendedBpm"`
-	CuePointSummary  string            `json:"cuePointSummary"`
-	EmotionCurve     []BGMCuePhase     `json:"emotionCurve"`
+	DominantMood     string             `json:"dominantMood"`
+	RecommendedBPM   string             `json:"recommendedBpm"`
+	CuePointSummary  string             `json:"cuePointSummary"`
+	EmotionCurve     []BGMCuePhase      `json:"emotionCurve"`
 	MatchedTracks    []AudioLibraryItem `json:"matchedTracks"`
+	ThemeMatched     string             `json:"themeMatched,omitempty"`
+	StoryBeatMatched string             `json:"storyBeatMatched,omitempty"`
+	MusicElements    string             `json:"musicElements,omitempty"`
+	JianyingKeywords []string           `json:"jianyingKeywords,omitempty"`
+	AigeiKeywords    []string           `json:"aigeiKeywords,omitempty"`
+	SkillInvocation  string             `json:"skillInvocation,omitempty"`
 	ReservationID    string             `json:"reservationId,omitempty"`
 	ChargedMicros    int64              `json:"chargedMicros"`
 	ChargedPoints    float64            `json:"chargedPoints"`
@@ -233,15 +256,24 @@ type Service struct {
 	stateDir               string
 	ttsDir                 string
 	stateFile              string
+	workspaceConfigDir     string
 	membership             *membership.Engine
 	sandbox                *editing.SandboxResolver
 	toolchain              editing.FFmpegToolchain
 	audioIndexPath         string
 	platformVoxCPMEndpoint string
 	byokVerifier           func(userID, channelID string) bool
-	indexOnce              sync.Once
+	audioMu                sync.RWMutex
+	audioLoaded            bool
 	indexedItems           []AudioLibraryItem
+	audioIndexByID         map[string]*AudioLibraryItem
+	audioAllowedRoots      []string
+	audioCustomRoots       []string
+	audioUpdatedAt         string
+	audioUpdatedBy         string
 	indexLoadedFrom        string
+	coverJobsMu            sync.RWMutex
+	coverJobs              map[string]*CoverBatchJob
 	data                   persistentCreationState
 }
 
@@ -271,9 +303,6 @@ func NewService(cfg Config) (*Service, error) {
 	if idxPath == "" {
 		idxPath = strings.TrimSpace(os.Getenv("HUAHUA_AUDIO_INDEX_PATH"))
 	}
-	if idxPath == "" && mode == "local" {
-		idxPath = filepath.Join(stateDir, "audio-index.json")
-	}
 
 	voxEndpoint := strings.TrimSpace(cfg.PlatformVoxCPMEndpoint)
 	if voxEndpoint == "" {
@@ -285,12 +314,15 @@ func NewService(cfg Config) (*Service, error) {
 		stateDir:               stateDir,
 		ttsDir:                 ttsDir,
 		stateFile:              filepath.Join(stateDir, "creation_state.json"),
+		workspaceConfigDir:     cfg.WorkspaceConfigDir,
 		membership:             cfg.Membership,
 		sandbox:                sb,
 		toolchain:              tc,
 		audioIndexPath:         idxPath,
 		platformVoxCPMEndpoint: voxEndpoint,
 		byokVerifier:           cfg.BYOKChannelVerifier,
+		audioIndexByID:         make(map[string]*AudioLibraryItem),
+		coverJobs:              make(map[string]*CoverBatchJob),
 		data: persistentCreationState{
 			Characters: make(map[string]*MangaCharacterCard),
 			Voices:     make(map[string]*TTSVoiceProfile),
@@ -536,8 +568,14 @@ func (s *Service) GenerateCombatPrompts(userID string, req CombatPromptRequest) 
 		prevAnchor = nextAnchor
 	}
 
-	overview := fmt.Sprintf("分镜总览：共 %d 段；每段严格 ≤15 秒（最大单段 %d 秒）；总时长 %d 秒；切分节点依次为：%s。",
-		len(segments), maxUsed, cursorSec, strings.Join(nodeLabels, " → "))
+	techName, techRel, techExcerpt, _ := s.matchCombatTechniqueFile(req.TechniqueFile, story, req.Style)
+	skillInv, _, _, _ := s.BuildCombatSkillInvocation(req)
+
+	overview := fmt.Sprintf("分镜总览：共 %d 段；每段严格 ≤15 秒（最大单段 %d 秒）；总时长 %d 秒；动作流派：%s；切分节点依次为：%s。",
+		len(segments), maxUsed, cursorSec, styleSpec.label, strings.Join(nodeLabels, " → "))
+	if techName != "" {
+		overview += fmt.Sprintf("（已联动内置武学专项：%s）", techName)
+	}
 
 	mdBuilder.WriteString(overview + "\n\n")
 	for _, seg := range segments {
@@ -545,17 +583,21 @@ func (s *Service) GenerateCombatPrompts(userID string, req CombatPromptRequest) 
 	}
 
 	return &CombatPromptResult{
-		Overview:         overview,
-		StyleLabel:       styleSpec.label,
-		TotalSec:         cursorSec,
-		SegmentCount:     len(segments),
-		MaxSegmentUsed:   maxUsed,
-		Segments:         segments,
-		CombinedMarkdown: strings.TrimSpace(mdBuilder.String()),
-		ChargedMicros:    0,
-		ChargedPoints:    0,
-		BillingMode:      BillingModeFreeOfflineFallback,
-		EngineNotice:     "当前使用本地 Seedance 2.0 离线规则模板生成（未调用外部付费云端大模型），本次免费（0 积分）",
+		Overview:             overview,
+		StyleLabel:           styleSpec.label,
+		TotalSec:             cursorSec,
+		SegmentCount:         len(segments),
+		MaxSegmentUsed:       maxUsed,
+		Segments:             segments,
+		CombinedMarkdown:     strings.TrimSpace(mdBuilder.String()),
+		MatchedTechnique:     techName,
+		MatchedTechniqueFile: techRel,
+		TechniqueExcerpt:     techExcerpt,
+		SkillInvocation:      skillInv,
+		ChargedMicros:        0,
+		ChargedPoints:        0,
+		BillingMode:          BillingModeFreeOfflineFallback,
+		EngineNotice:         "已联动本地 27 文件 Seedance 2.0 武学资料库生成分镜与完整 Skill 调用词，本次免费（0 积分）",
 	}, nil
 }
 
@@ -593,6 +635,17 @@ func resolveCombatStyle(raw string) combatStyleSpec {
 			cameras:    []string{"超广角高速跟拍穿梭障碍物，保留强烈速度感", "360度环绕锁定空中交锋，碰撞瞬间推至极特写", "大远景拉回展现冲击波规模后急速推进"},
 			physics:    []string{"高速俯冲重拳对撞，冲击力将双方震退数米", "借天台边缘翻滚卸力，反手甩出能量弧斩", "腾空蓄力下劈，地面承受全重龟裂凹陷"},
 			vfx:        []string{"环形气浪掀翻碎石与耀眼冲击闪光", "蓝色电弧残影与玻璃幕墙震碎飞溅", "浓烟拖尾与柏油路面犁出焦痕"},
+		}
+	case "gun_tactical", "战术枪战与掩体对抗", "枪械战术":
+		return combatStyleSpec{
+			label:      "战术枪战与掩体对抗 (CQB/实弹火拼)",
+			defaultEnv: "雨夜废弃工业仓库与集装箱掩体区",
+			lighting:   "冷蓝钠灯配合枪口炽橙瞬闪光，硝烟体积光分层清晰",
+			sfx:        "高频清脆点射枪声、黄铜弹壳落地叮当声、子弹击穿铁皮火星声、战术换弹清脆卡扣声",
+			bpm:        156,
+			cameras:    []string{"肩扛战术第一/第三人称过肩低机位切角，开火瞬间微震反馈", "沿掩体走廊横向低速滑移，精准跟拍闪身点射与换弹动线", "120fps 高速特写捕捉弹壳抛壳、枪口焰与掩体碎屑爆裂"},
+			physics:    []string{"双脚前后错步贴近柱体掩体，探身三发短点射后坐力带动肩部清晰回弹", "滑步切换低掩体躲过火力压制，单手退弹匣快速战术换弹并反手压枪还击", "破门近距 CQB 缴械切入，枪身格挡偏转枪口并借势肘击拉开射击距离"},
+			vfx:        []string{"炽亮枪口焰照亮侧脸、滚烫弹壳抛飞与混凝土掩体碎块崩裂", "子弹擦过钢架迸射橘红火星与弥漫硝烟拉丝", "战术激光红点划破雨幕与碎玻璃飞溅"},
 		}
 	default: // wuxia_sword
 		return combatStyleSpec{
@@ -799,25 +852,34 @@ func (s *Service) RecommendBGM(userID string, req BGMRecommendRequest) (*BGMReco
 		{Phase: "高潮卡点 (70%–100%)", TimeWindow: "00:24–结尾", Emotion: "情绪顶点 · 悬念留白", TargetBPM: bpmMax, MixAdvice: "关键台词前骤停 0.5 秒（Drop），尾帧拉起混响收尾"},
 	}
 
-	tracks := s.QueryAudioLibrary(filterCat, "", 4)
+	themeDef, beatDef, jianyingKws, aigeiKws, musicElements := s.detectBgmThemeAndBeat(req)
+	skillInv, _ := s.BuildBgmSkillInvocation(req)
+
+	tracks := s.QueryAudioLibrary(filterCat, "", 6)
 	if len(tracks) < 3 {
-		more := s.QueryAudioLibrary("", "", 4)
+		more := s.QueryAudioLibrary("", "", 6)
 		tracks = append(tracks, more...)
-		if len(tracks) > 5 {
-			tracks = tracks[:5]
+		if len(tracks) > 6 {
+			tracks = tracks[:6]
 		}
 	}
 
 	return &BGMRecommendResult{
-		DominantMood:    mood,
-		RecommendedBPM:  fmt.Sprintf("%d–%d BPM", bpmMin, bpmMax),
-		CuePointSummary: fmt.Sprintf("识别核心情绪为「%s」，建议在第 1.5 秒钩子台词后切入主旋律，高潮冲突处配合转场重击音效做 0.5 秒断奏留白。", mood),
-		EmotionCurve:    curve,
-		MatchedTracks:   tracks,
-		ChargedMicros:   0,
-		ChargedPoints:   0,
-		BillingMode:     BillingModeFreeOfflineFallback,
-		EngineNotice:    "当前使用本地情绪关键词与内置曲库离线匹配引擎（未调用外部付费云端大模型），本次免费（0 积分）",
+		DominantMood:     mood,
+		RecommendedBPM:   fmt.Sprintf("%d–%d BPM", bpmMin, bpmMax),
+		CuePointSummary:  fmt.Sprintf("题材「%s」· 节点「%s」· 核心情绪「%s」。建议在前 1.5 秒钩子台词后切入铺垫旋律，高潮冲突处配合转场重击做 0.5 秒断奏留白。", themeDef.Label, beatDef.Label, mood),
+		EmotionCurve:     curve,
+		MatchedTracks:    tracks,
+		ThemeMatched:     themeDef.Label,
+		StoryBeatMatched: beatDef.Label,
+		MusicElements:    musicElements,
+		JianyingKeywords: jianyingKws,
+		AigeiKeywords:    aigeiKws,
+		SkillInvocation:  skillInv,
+		ChargedMicros:    0,
+		ChargedPoints:    0,
+		BillingMode:      BillingModeFreeOfflineFallback,
+		EngineNotice:     "已联动本地 38 文件 BGM Skill 规则库与真实本地音效曲库离线分析，本次免费（0 积分）",
 	}, nil
 }
 

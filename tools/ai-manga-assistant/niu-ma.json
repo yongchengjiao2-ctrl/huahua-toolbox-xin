@@ -1,0 +1,22 @@
+{
+  "name": "一键牛马",
+  "description": "打工人的常用网站集合",
+  "websites": [
+    {
+      "title": "豆包",
+      "url": "https://www.doubao.com"
+    },
+     {
+      "title": "DeepSeek",
+      "url": "https://chat.deepseek.com"
+    },
+     {
+      "title": "即梦",
+      "url": "https://jimeng.jianying.com/ai-tool/home/"
+    },
+     {
+      "title": "oiloil",
+      "url": "https://oiioii.ai/"
+    }
+  ]
+}

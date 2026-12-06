@@ -25,7 +25,7 @@ import (
 )
 
 // ============================================================================
-// 5. TTS Studio (TTS 配音 1 & 2 · VoxCPM + Built-in Multi-Harmonic .WAV Synth)
+// 5. TTS Studio (TTS 配音 1 & 2 · Real Index-TTS2 / VoxCPM2 Gradio & Upstream Engines)
 // ============================================================================
 
 type TTSVoiceProfile struct {
@@ -37,6 +37,7 @@ type TTSVoiceProfile struct {
 	TimbreBright  float64   `json:"timbreBright"` // 0.3..1.0
 	IsCustomClone bool      `json:"isCustomClone"`
 	RefAudioName  string    `json:"refAudioName,omitempty"`
+	RefAudioFile  string    `json:"refAudioFile,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
 }
 
@@ -63,7 +64,7 @@ type TTSSynthesisRecord struct {
 	VoiceName     string    `json:"voiceName"`
 	Emotion       string    `json:"emotion"`
 	Text          string    `json:"text"`
-	EngineUsed    string    `json:"engineUsed"` // "voxcpm_upstream" | "huahua_harmonic_wav"
+	EngineUsed    string    `json:"engineUsed"` // "indextts2_gradio" | "voxcpm2_gradio" | "voxcpm_upstream"
 	DurationSec   float64   `json:"durationSec"`
 	SampleRate    int       `json:"sampleRate"`
 	AudioURL      string    `json:"audioUrl"`
@@ -132,29 +133,26 @@ func (s *Service) CloneVoiceFromUpload(userID, voiceName, styleTag, origFileName
 		return nil, fmt.Errorf("%w: 参考音频仅支持合法 .wav / .mp3 / .ogg / .m4a 格式且需通过文件头校验", ErrCreationBadInput)
 	}
 
-	uid := defaultStrC(userID, "local-admin")
-	refSaved := "clone_ref_" + randHex(8) + ext
-	if err := os.WriteFile(filepath.Join(s.ttsDir, refSaved), data, 0o600); err != nil {
-		return nil, err
+	// Require a real running local Index-TTS2 (7860) / VoxCPM2 (8808) or configured real TTS engine;
+	// NEVER fake voice cloning with byte-hash pitch heuristics!
+	if _, epErr := s.resolveRealTTSEndpoint(""); epErr != nil {
+		return nil, epErr
 	}
 
-	// Derive deterministic timbre characteristics from reference sample energy
-	var energy uint64
-	for i := 0; i < len(data); i += maxInt(1, len(data)/512) {
-		energy += uint64(data[i])
+	uid := defaultStrC(userID, "local-admin")
+	refSaved, err := s.prepareRealCloneReference(context.Background(), origFileName, data)
+	if err != nil {
+		return nil, err
 	}
-	pitch := 145.0 + float64(energy%115)
-	bright := 0.45 + float64(energy%45)/100.0
 
 	prof := &TTSVoiceProfile{
 		ID:            "vc_" + randHex(6),
 		OwnerUserID:   uid,
 		Name:          name,
-		StyleTag:      defaultStrC(styleTag, "零样本参考克隆"),
-		BasePitchHz:   pitch,
-		TimbreBright:  bright,
+		StyleTag:      defaultStrC(styleTag, "真实零样本参考克隆"),
 		IsCustomClone: true,
 		RefAudioName:  filepath.Base(origFileName),
+		RefAudioFile:  refSaved,
 		CreatedAt:     time.Now(),
 	}
 	s.mu.Lock()
@@ -177,28 +175,12 @@ func (s *Service) SynthesizeTTSBatch(ctx context.Context, userID string, req TTS
 	if len(validLines) > 50 {
 		return nil, fmt.Errorf("%w: 单次批量合成最多 50 句台词", ErrCreationBadInput)
 	}
-	// Block SSRF in server mode if custom client endpoint is supplied
-	clientEndpoint := strings.TrimSpace(req.VoxCPMEndpoint)
-	if clientEndpoint != "" && s.mode == "server" {
-		return nil, fmt.Errorf("%w: 云端多租户模式禁止指定自定义内网/外部 VoxCPM 端点", ErrCreationForbidden)
-	}
-	// Resolve trusted real VoxCPM endpoint (server-configured endpoint in server mode;
-	// client, runtimehub unified TTS endpoint, or configured endpoint in local mode)
-	endpoint := clientEndpoint
-	if endpoint == "" && s.mode != "server" {
-		ttsRT := runtimehub.ResolveTTSRuntime()
-		if ttsRT.Available {
-			if strings.TrimSpace(ttsRT.PreferredEndpoint) != "" && (ttsRT.TTS2Alive || ttsRT.TTS1Alive) {
-				endpoint = strings.TrimSpace(ttsRT.PreferredEndpoint)
-			} else if strings.TrimSpace(ttsRT.TTS2Endpoint) != "" && ttsRT.TTS2Alive {
-				endpoint = strings.TrimSpace(ttsRT.TTS2Endpoint)
-			} else if strings.TrimSpace(ttsRT.TTS1Endpoint) != "" && ttsRT.TTS1Alive {
-				endpoint = strings.TrimSpace(ttsRT.TTS1Endpoint)
-			}
-		}
-	}
-	if endpoint == "" {
-		endpoint = strings.TrimSpace(s.platformVoxCPMEndpoint)
+
+	// Resolve a REAL running Index-TTS2 (7860) / VoxCPM2 (8808) or configured upstream engine.
+	// If no real model is running, return an explicit Chinese error immediately — NEVER return fake sine-wave beeps!
+	target, epErr := s.resolveRealTTSEndpoint(req.VoxCPMEndpoint)
+	if epErr != nil {
+		return nil, epErr
 	}
 
 	voices := s.ListVoices(userID)
@@ -209,13 +191,12 @@ func (s *Service) SynthesizeTTSBatch(ctx context.Context, userID string, req TTS
 
 	uid := defaultStrC(userID, "local-admin")
 
-	// Reserve credits ONLY when a real upstream VoxCPM engine is configured (never charge for pure offline harmonic WAV fallback!).
-	// Client-supplied byok=true is strictly ignored unless verified by server-side BYOKChannelVerifier.
+	// Reserve credits only when platform membership billing is enabled (never charge for failed calls).
 	verifiedBYOK := s.resolveVerifiedBYOK(uid, req.BYOK, req.ChannelID)
 	var reservationID string
 	var reservedMicros int64
 	needRefund := false
-	if endpoint != "" && s.membership != nil {
+	if s.membership != nil {
 		idemKey := fmt.Sprintf("cre_tts_synth_%s_%d", randHex(6), time.Now().UnixNano())
 		res, rErr := s.membership.ReserveCreditsForChannel(uid, "tts_synth", idemKey, 0, verifiedBYOK)
 		if rErr != nil {
@@ -226,42 +207,28 @@ func (s *Service) SynthesizeTTSBatch(ctx context.Context, userID string, req TTS
 		needRefund = true
 		defer func() {
 			if needRefund && reservationID != "" {
-				_, _, _ = s.membership.RefundReservation(reservationID, "TTS 合成异常或降级为免费离线波形，100% 原路退回预冻结积分")
+				_, _, _ = s.membership.RefundReservation(reservationID, "真实 TTS 模型推理异常，100% 原路退回预冻结积分")
 			}
 		}()
 	}
 
 	records := make([]*TTSSynthesisRecord, 0, len(validLines))
-	upstreamSuccessCount := 0
 	for _, ln := range validLines {
 		prof := voiceMap[strings.TrimSpace(ln.VoiceID)]
 		if prof == nil && len(voices) > 0 {
 			prof = voices[0]
 		}
 		if prof == nil {
-			prof = &TTSVoiceProfile{ID: "vc_default", Name: "标准旁白", BasePitchHz: 185, TimbreBright: 0.65}
+			prof = &TTSVoiceProfile{ID: "vc_default", Name: "标准旁白"}
 		}
 		speed := ln.Speed
 		if speed < 0.6 || speed > 1.8 {
 			speed = 1.0
 		}
 
-		var wavBytes []byte
-		var durSec float64
-		var peaks []float64
-		engineUsed := "huahua_harmonic_wav"
-
-		if endpoint != "" {
-			if upWav, uErr := tryUpstreamVoxCPM(ctx, endpoint, ln.Text, prof.Name, speed); uErr == nil && len(upWav) > 44 {
-				wavBytes = upWav
-				engineUsed = "voxcpm_upstream"
-				upstreamSuccessCount++
-				durSec = math.Max(0.8, float64(len(upWav)-44)/(24000.0*2.0))
-				peaks = computePCM16Peaks(upWav[44:], 72)
-			}
-		}
-		if len(wavBytes) == 0 {
-			wavBytes, durSec, peaks = SynthesizeHarmonicSpeechWAV(ln.Text, prof.BasePitchHz, prof.TimbreBright, speed, ln.Emotion)
+		wavBytes, durSec, sr, peaks, engineUsed, synthErr := s.synthesizeLineViaRealEngine(ctx, target, ln, prof, speed)
+		if synthErr != nil {
+			return nil, synthErr
 		}
 
 		recID := "tts_" + randHex(8)
@@ -279,7 +246,7 @@ func (s *Service) SynthesizeTTSBatch(ctx context.Context, userID string, req TTS
 			Text:          strings.TrimSpace(ln.Text),
 			EngineUsed:    engineUsed,
 			DurationSec:   math.Round(durSec*100) / 100,
-			SampleRate:    24000,
+			SampleRate:    sr,
 			AudioURL:      "/api/v1/creation/tts/audio/" + recID,
 			FileName:      fileName,
 			WaveformPeaks: peaks,
@@ -300,33 +267,24 @@ func (s *Service) SynthesizeTTSBatch(ctx context.Context, userID string, req TTS
 		cloned = append(cloned, cloneCreation(r))
 	}
 
-	// Hard billing integrity rule (P0-13): if NO line succeeded via real upstream VoxCPM (all lines fell back to
-	// local harmonic beep waveform), NEVER deduct user credits — immediately refund any reservation and mark free_offline_fallback!
 	var finalResID string
 	var finalCharged int64
-	finalBillingMode := BillingModeFreeOfflineFallback
-	engineNotice := "未连接真实 VoxCPM 语音引擎，已降级为本地谐波试听波形（非真人配音），本次免费（0 积分）"
-
-	if upstreamSuccessCount > 0 {
-		if reservationID != "" && s.membership != nil {
-			stl, _, sErr := s.membership.SettleReservation(reservationID, reservedMicros)
-			if sErr != nil {
-				return nil, sErr
-			}
-			needRefund = false
-			finalResID = stl.ID
-			finalCharged = stl.SettledMicros
+	finalBillingMode := BillingModeStandardCredits
+	if reservationID != "" && s.membership != nil {
+		stl, _, sErr := s.membership.SettleReservation(reservationID, reservedMicros)
+		if sErr != nil {
+			return nil, sErr
 		}
-		if verifiedBYOK {
-			finalBillingMode = BillingModeVerifiedBYOK
-		} else {
-			finalBillingMode = BillingModeStandardCredits
-		}
-		engineNotice = fmt.Sprintf("已通过真实 VoxCPM 语音引擎完成 %d/%d 句配音合成", upstreamSuccessCount, len(records))
-	} else if endpoint != "" {
-		// Upstream VoxCPM was configured but failed/unreachable -> defer refunds reservation automatically!
-		engineNotice = "上游 VoxCPM 语音引擎暂不可用，已自动降级为本地谐波试听波形并全额免扣/退回积分（0 积分）"
+		needRefund = false
+		finalResID = stl.ID
+		finalCharged = stl.SettledMicros
 	}
+	if verifiedBYOK {
+		finalBillingMode = BillingModeVerifiedBYOK
+	} else if s.membership == nil {
+		finalBillingMode = BillingModeFreeOfflineFallback
+	}
+	engineNotice := fmt.Sprintf("已通过真实语音模型引擎（%s）完成 %d 句配音合成", target.Endpoint, len(records))
 
 	return &TTSSynthesizeResult{
 		Items:         cloned,
@@ -409,142 +367,6 @@ func tryUpstreamVoxCPM(ctx context.Context, endpoint, text, voice string, speed 
 		return nil, errors.New("invalid upstream wav")
 	}
 	return raw, nil
-}
-
-// SynthesizeHarmonicSpeechWAV generates a genuine, rich, multi-harmonic formant-shaped 24kHz 16-bit PCM RIFF WAVE file!
-// Syllables articulate along text characters with natural intonation contours & punctuation pauses.
-func SynthesizeHarmonicSpeechWAV(text string, basePitchHz, brightness, speed float64, emotion string) ([]byte, float64, []float64) {
-	const sampleRate = 24000
-	if basePitchHz < 85 || basePitchHz > 380 {
-		basePitchHz = 190
-	}
-	if brightness < 0.2 || brightness > 1.0 {
-		brightness = 0.65
-	}
-	if speed <= 0 {
-		speed = 1.0
-	}
-
-	emoMult := 1.0
-	vibratoDepth := 0.015
-	switch {
-	case strings.Contains(emotion, "激昂"), strings.Contains(emotion, "愤怒"), strings.Contains(emotion, "战斗"):
-		emoMult = 1.18
-		vibratoDepth = 0.028
-	case strings.Contains(emotion, "悲伤"), strings.Contains(emotion, "低沉"):
-		emoMult = 0.88
-		vibratoDepth = 0.022
-	}
-
-	runes := []rune(strings.TrimSpace(text))
-	if len(runes) == 0 {
-		runes = []rune("花花配音")
-	}
-	if len(runes) > 120 {
-		runes = runes[:120]
-	}
-
-	syllableSec := 0.165 / speed
-	var segments []struct {
-		dur   float64
-		pause bool
-		tone  float64
-	}
-	var totalSec float64
-	for i, r := range runes {
-		if strings.ContainsRune("，,、；;：:", r) {
-			d := 0.14 / speed
-			segments = append(segments, struct {
-				dur   float64
-				pause bool
-				tone  float64
-			}{d, true, 1.0})
-			totalSec += d
-		} else if strings.ContainsRune("。！？!?.…\n", r) {
-			d := 0.24 / speed
-			segments = append(segments, struct {
-				dur   float64
-				pause bool
-				tone  float64
-			}{d, true, 1.0})
-			totalSec += d
-		} else if r == ' ' {
-			continue
-		} else {
-			// Deterministic Mandarin-like 4-tone contour variation per character code
-			toneMod := 0.92 + float64((int(r)+i*7)%19)*0.012
-			segments = append(segments, struct {
-				dur   float64
-				pause bool
-				tone  float64
-			}{syllableSec, false, toneMod})
-			totalSec += syllableSec
-		}
-	}
-	totalSec += 0.12 // tail decay
-	if totalSec < 0.6 {
-		totalSec = 0.6
-	}
-	if totalSec > 18.0 {
-		totalSec = 18.0
-	}
-
-	totalSamples := int(totalSec * sampleRate)
-	pcm := make([]int16, totalSamples)
-
-	sampleCursor := 0
-	var phase float64
-	for segIdx, seg := range segments {
-		nSamp := int(seg.dur * sampleRate)
-		if sampleCursor+nSamp > totalSamples {
-			nSamp = totalSamples - sampleCursor
-		}
-		if nSamp <= 0 {
-			break
-		}
-		if !seg.pause {
-			sentenceFall := 1.0 - 0.08*(float64(segIdx)/float64(maxInt(1, len(segments))))
-			f0Base := basePitchHz * emoMult * seg.tone * sentenceFall
-			for i := 0; i < nSamp; i++ {
-				pos := float64(i) / float64(nSamp)
-				// Smooth syllable ADSR envelope
-				var env float64
-				switch {
-				case pos < 0.12:
-					env = pos / 0.12
-				case pos < 0.72:
-					env = 1.0 - 0.18*((pos-0.12)/0.60)
-				default:
-					env = 0.82 * (1.0 - (pos-0.72)/0.28)
-				}
-				tSec := float64(sampleCursor+i) / float64(sampleRate)
-				vib := 1.0 + vibratoDepth*math.Sin(2*math.Pi*5.4*tSec)
-				glide := 1.0 + 0.04*math.Cos(math.Pi*pos)
-				freq := f0Base * vib * glide
-				phase += 2 * math.Pi * freq / float64(sampleRate)
-
-				// Formant-like multi-harmonic glottal synthesis (H1..H5)
-				val := 0.52*math.Sin(phase) +
-					0.27*brightness*math.Sin(2*phase+0.3) +
-					0.14*brightness*math.Sin(3*phase+0.7) +
-					0.07*brightness*math.Sin(4*phase) +
-					0.03*brightness*math.Sin(5*phase)
-
-				sample := val * env * 0.68
-				if sample > 0.98 {
-					sample = 0.98
-				} else if sample < -0.98 {
-					sample = -0.98
-				}
-				pcm[sampleCursor+i] = int16(sample * 32767)
-			}
-		}
-		sampleCursor += nSamp
-	}
-
-	wav := encodePCM16MonoWAV(pcm, sampleRate)
-	peaks := computeInt16Peaks(pcm, 72)
-	return wav, float64(totalSamples) / float64(sampleRate), peaks
 }
 
 func encodePCM16MonoWAV(pcm []int16, sampleRate int) []byte {
@@ -648,6 +470,12 @@ func ProcessCopywriting(req CopywritingProcessRequest) (*CopywritingProcessResul
 
 	var outLines []string
 	switch mode {
+	case "extract_55kb":
+		extRes, extErr := ExtractCopywritingFull(title, raw)
+		if extErr != nil {
+			return nil, extErr
+		}
+		outLines = strings.Split(extRes.PlainText, "\n")
 	case "extract_72_dialogue":
 		// 5.5.92 rule: Extract spoken character dialogues while excluding screen props / SFX / camera instructions
 		for _, ln := range strings.Split(raw, "\n") {
@@ -891,6 +719,7 @@ type SubtitleRemovalResult struct {
 	ChargedMicros     int64   `json:"chargedMicros"`
 	ChargedPoints     float64 `json:"chargedPoints"`
 	BillingMode       string  `json:"billingMode"`
+	EngineNotice      string  `json:"engineNotice,omitempty"`
 }
 
 func (s *Service) resolveActiveToolchain() editing.FFmpegToolchain {
@@ -907,18 +736,39 @@ func (s *Service) resolveActiveToolchain() editing.FFmpegToolchain {
 }
 
 func (s *Service) ExecuteSubtitleRemoval(ctx context.Context, userID string, req SubtitleRemovalRequest) (*SubtitleRemovalResult, error) {
-	if strings.TrimSpace(req.InputVideoPath) == "" {
-		return nil, fmt.Errorf("%w: 请先选择或输入沙箱内的源视频路径", ErrCreationBadInput)
+	rawIn := strings.TrimSpace(strings.Trim(req.InputVideoPath, `"`))
+	if rawIn == "" {
+		return nil, fmt.Errorf("%w: 请先选择源视频文件", ErrCreationBadInput)
 	}
-	// 1. Strict SandboxResolver path confinement BEFORE touching billing!
-	absIn, err := s.sandbox.ResolvePath(userID, req.InputVideoPath, "")
-	if err != nil {
-		return nil, err
+
+	var absIn, absOutDir string
+	var usingLocalHostPath bool
+	if s.mode == "local" && filepath.IsAbs(rawIn) {
+		fi, statErr := os.Stat(rawIn)
+		if statErr != nil || fi.IsDir() {
+			return nil, fmt.Errorf("%w: 源视频文件不存在：%s", ErrCreationNotFound, rawIn)
+		}
+		absIn = filepath.Clean(rawIn)
+		usingLocalHostPath = true
+		rawOut := strings.TrimSpace(strings.Trim(req.OutputDir, `"`))
+		if rawOut != "" && filepath.IsAbs(rawOut) {
+			absOutDir = filepath.Clean(rawOut)
+		} else {
+			absOutDir = filepath.Join(filepath.Dir(absIn), "subtitle_removed")
+		}
+	} else {
+		// Strict SandboxResolver path confinement in server mode & relative sandbox paths
+		var err error
+		absIn, err = s.sandbox.ResolvePath(userID, rawIn, "")
+		if err != nil {
+			return nil, err
+		}
+		absOutDir, err = s.sandbox.ResolveStrictChildPath(userID, req.OutputDir, "subtitle_removed")
+		if err != nil {
+			return nil, err
+		}
 	}
-	absOutDir, err := s.sandbox.ResolveStrictChildPath(userID, req.OutputDir, "subtitle_removed")
-	if err != nil {
-		return nil, err
-	}
+
 	if req.Width <= 0 || req.Height <= 0 || req.X < 0 || req.Y < 0 {
 		return nil, fmt.Errorf("%w: 擦除框坐标与宽高必须大于 0", ErrCreationBadInput)
 	}
@@ -970,278 +820,67 @@ func (s *Service) ExecuteSubtitleRemoval(ctx context.Context, userID string, req
 		return nil, err
 	}
 
-	var out *SubtitleRemovalResult
-	resID, charged, billingMode, err := s.withBilling(userID, "video_inpaint", 0, req.BYOK, req.ChannelID, func() error {
-		if req.SimulateFail {
-			return errors.New("模拟去字幕重绘管线中断（测试自动退分）")
-		}
-		base := strings.TrimSuffix(filepath.Base(absIn), filepath.Ext(absIn))
-		outName := fmt.Sprintf("%s_nosub_%s.mp4", base, randHex(3))
-		outAbs := filepath.Join(absOutDir, outName)
-		tmpAbs := outAbs + ".tmp.mp4"
-
-		filter := fmt.Sprintf("delogo=x=%d:y=%d:w=%d:h=%d:show=0", pxX, pxY, pxW, pxH)
-		fCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-		defer cancel()
-
-		cmd := exec.CommandContext(fCtx, tc.FFmpegPath,
-			"-hide_banner", "-nostdin", "-y",
-			"-i", absIn,
-			"-vf", filter,
-			"-c:v", "libx264", "-preset", "ultrafast", "-crf", "20",
-			"-c:a", "copy",
-			tmpAbs,
-		)
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		if runErr := cmd.Run(); runErr != nil {
-			_ = os.Remove(tmpAbs)
-			return fmt.Errorf("FFmpeg delogo 擦除失败: %v", runErr)
-		}
-		_ = os.Remove(outAbs)
-		if renErr := os.Rename(tmpAbs, outAbs); renErr != nil {
-			_ = os.Remove(tmpAbs)
-			return renErr
-		}
-
-		dispOut := s.sandbox.DisplayPath(userID, outAbs)
-		out = &SubtitleRemovalResult{
-			InputDisplayPath:  s.sandbox.DisplayPath(userID, absIn),
-			OutputDisplayPath: dispOut,
-			OutputStreamURL:   "/api/v1/sandbox/media?path=" + dispOut,
-			DelogoFilter:      filter,
-			FrameWidth:        frameW,
-			FrameHeight:       frameH,
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
+	// CRITICAL FIX: Local FFmpeg delogo is a FREE offline fallback tool (0 credits!).
+	// NEVER deduct expensive cloud video_inpaint credits for a local FFmpeg delogo filter!
+	if req.SimulateFail {
+		return nil, errors.New("模拟去字幕管线中断（本地免费工具，0 积分扣除）")
 	}
-	out.ReservationID = resID
-	out.ChargedMicros = charged
-	out.ChargedPoints = microsToPoints(charged)
-	out.BillingMode = billingMode
-	return out, nil
+
+	base := strings.TrimSuffix(filepath.Base(absIn), filepath.Ext(absIn))
+	outName := fmt.Sprintf("%s_nosub_%s.mp4", base, randHex(3))
+	outAbs := filepath.Join(absOutDir, outName)
+	tmpAbs := outAbs + ".tmp.mp4"
+
+	filter := fmt.Sprintf("delogo=x=%d:y=%d:w=%d:h=%d:show=0", pxX, pxY, pxW, pxH)
+	fCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(fCtx, tc.FFmpegPath,
+		"-hide_banner", "-nostdin", "-y",
+		"-i", absIn,
+		"-vf", filter,
+		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "20",
+		"-c:a", "copy",
+		tmpAbs,
+	)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if runErr := cmd.Run(); runErr != nil {
+		_ = os.Remove(tmpAbs)
+		return nil, fmt.Errorf("FFmpeg delogo 擦除失败: %v", runErr)
+	}
+	_ = os.Remove(outAbs)
+	if renErr := os.Rename(tmpAbs, outAbs); renErr != nil {
+		_ = os.Remove(tmpAbs)
+		return nil, renErr
+	}
+
+	dispIn := absIn
+	dispOut := outAbs
+	streamURL := ""
+	if !usingLocalHostPath {
+		dispIn = s.sandbox.DisplayPath(userID, absIn)
+		dispOut = s.sandbox.DisplayPath(userID, outAbs)
+		streamURL = "/api/v1/sandbox/media?path=" + dispOut
+	}
+
+	return &SubtitleRemovalResult{
+		InputDisplayPath:  dispIn,
+		OutputDisplayPath: dispOut,
+		OutputStreamURL:   streamURL,
+		DelogoFilter:      filter,
+		FrameWidth:        frameW,
+		FrameHeight:       frameH,
+		ChargedMicros:     0,
+		ChargedPoints:     0,
+		BillingMode:       BillingModeFreeOfflineFallback,
+		EngineNotice:      "本地 FFmpeg delogo 免费兜底（0 积分）；AI 无痕去字幕请使用内置 VSR 本地离线引擎（同样 0 积分）",
+	}, nil
 }
 
 // ============================================================================
-// 8. Audio Library & LX Music (音乐音效库 & 洛雪音乐)
+// 8. LX Music Desktop Launcher (Real Audio Library moved to audio_library.go)
 // ============================================================================
-
-type AudioLibraryItem struct {
-	ID              string  `json:"id"`
-	Name            string  `json:"name"`
-	Category        string  `json:"category"`
-	Kind            string  `json:"kind"` // 音效 | 配乐
-	Extension       string  `json:"extension"`
-	DurationSeconds float64 `json:"durationSeconds"`
-	BPM             int     `json:"bpm,omitempty"`
-	Source          string  `json:"source"` // builtin | local_index
-	StreamURL       string  `json:"streamUrl"`
-}
-
-func builtinAudioCatalog() []AudioLibraryItem {
-	return []AudioLibraryItem{
-		{ID: "sfx_sword_clash", Name: "冷兵器刀剑硬碰撞金属火花", Category: "打斗音效", Kind: "音效", Extension: "WAV", DurationSeconds: 1.4, Source: "builtin", StreamURL: "/api/v1/creation/audio-library/stream/sfx_sword_clash"},
-		{ID: "sfx_heavy_punch", Name: "近身格斗重拳闷响+破风", Category: "打斗音效", Kind: "音效", Extension: "WAV", DurationSeconds: 1.1, Source: "builtin", StreamURL: "/api/v1/creation/audio-library/stream/sfx_heavy_punch"},
-		{ID: "sfx_whoosh_rise", Name: "高燃镜头极速推镜转场嗖声", Category: "转场音效", Kind: "音效", Extension: "WAV", DurationSeconds: 1.3, Source: "builtin", StreamURL: "/api/v1/creation/audio-library/stream/sfx_whoosh_rise"},
-		{ID: "sfx_boom_drop", Name: "悬念卡点低频重击 Boom Drop", Category: "转场音效", Kind: "音效", Extension: "WAV", DurationSeconds: 1.8, Source: "builtin", StreamURL: "/api/v1/creation/audio-library/stream/sfx_boom_drop"},
-		{ID: "sfx_wind_snow", Name: "古刹寒夜呼啸风雪环境音", Category: "环境音", Kind: "音效", Extension: "WAV", DurationSeconds: 3.2, Source: "builtin", StreamURL: "/api/v1/creation/audio-library/stream/sfx_wind_snow"},
-		{ID: "sfx_variety_ding", Name: "短剧爽点反转清脆叮声卡点", Category: "综艺卡点音效", Kind: "音效", Extension: "WAV", DurationSeconds: 0.9, Source: "builtin", StreamURL: "/api/v1/creation/audio-library/stream/sfx_variety_ding"},
-		{ID: "bgm_ancient_tense", Name: "【古风悬疑】破庙暗影对峙弦乐鼓点", Category: "古风悬疑配乐", Kind: "配乐", Extension: "WAV", DurationSeconds: 6.0, BPM: 124, Source: "builtin", StreamURL: "/api/v1/creation/audio-library/stream/bgm_ancient_tense"},
-		{ID: "bgm_wuxia_epic", Name: "【高燃武侠】霜刃出鞘快节奏战鼓", Category: "打斗音效", Kind: "配乐", Extension: "WAV", DurationSeconds: 6.4, BPM: 152, Source: "builtin", StreamURL: "/api/v1/creation/audio-library/stream/bgm_wuxia_epic"},
-		{ID: "bgm_warm_sad", Name: "【温暖悲伤】落雪长街钢琴大提琴宿命", Category: "都市情感配乐", Kind: "配乐", Extension: "WAV", DurationSeconds: 6.5, BPM: 74, Source: "builtin", StreamURL: "/api/v1/creation/audio-library/stream/bgm_warm_sad"},
-		{ID: "bgm_comedy_pluck", Name: "【轻松甜宠】古灵精怪拨弦轻喜剧节奏", Category: "综艺卡点音效", Kind: "配乐", Extension: "WAV", DurationSeconds: 5.2, BPM: 120, Source: "builtin", StreamURL: "/api/v1/creation/audio-library/stream/bgm_comedy_pluck"},
-	}
-}
-
-func (s *Service) ensureLocalAudioIndexLoaded() {
-	s.indexOnce.Do(func() {
-		if s.mode != "local" || strings.TrimSpace(s.audioIndexPath) == "" {
-			return
-		}
-		raw, err := os.ReadFile(s.audioIndexPath)
-		if err != nil {
-			return
-		}
-		var parsed struct {
-			UpdatedAt string `json:"UpdatedAt"`
-			Items     []struct {
-				Name            string  `json:"Name"`
-				Folder          string  `json:"Folder"`
-				Extension       string  `json:"Extension"`
-				Kind            string  `json:"Kind"`
-				DurationSeconds float64 `json:"DurationSeconds"`
-			} `json:"Items"`
-		}
-		if json.Unmarshal(raw, &parsed) != nil || len(parsed.Items) == 0 {
-			return
-		}
-		s.indexLoadedFrom = s.audioIndexPath
-		maxKeep := minInt(len(parsed.Items), 4000)
-		items := make([]AudioLibraryItem, 0, maxKeep)
-		for i := 0; i < maxKeep; i++ {
-			it := parsed.Items[i]
-			cat := classifyIndexFolder(it.Folder, it.Name)
-			id := fmt.Sprintf("idx_%05d", i+1)
-			dur := it.DurationSeconds
-			if dur <= 0 {
-				dur = 2.4
-			}
-			items = append(items, AudioLibraryItem{
-				ID:              id,
-				Name:            it.Name,
-				Category:        cat,
-				Kind:            defaultStrC(it.Kind, "音效"),
-				Extension:       defaultStrC(it.Extension, "WAV"),
-				DurationSeconds: math.Round(dur*100) / 100,
-				Source:          "local_index",
-				StreamURL:       "/api/v1/creation/audio-library/stream/" + id,
-			})
-		}
-		s.indexedItems = items
-	})
-}
-
-func classifyIndexFolder(folder, name string) string {
-	hay := strings.ToLower(folder + " " + name)
-	switch {
-	case containsAny(hay, "打斗", "刀", "剑", "拳", "动作", "冲击", "爆炸", "kick", "hit"):
-		return "打斗音效"
-	case containsAny(hay, "转场", "嗖", "whoosh", "riser", "transition"):
-		return "转场音效"
-	case containsAny(hay, "环境", "风", "雨", "雷", "脚步", "走路"):
-		return "环境音"
-	case containsAny(hay, "古", "悬疑", "紧张", "对峙", "阴谋", "神秘"):
-		return "古风悬疑配乐"
-	case containsAny(hay, "悲伤", "温暖", "情感", "抒情", "感动"):
-		return "都市情感配乐"
-	default:
-		return "综艺卡点音效"
-	}
-}
-
-func (s *Service) AudioLibraryMeta() map[string]any {
-	s.ensureLocalAudioIndexLoaded()
-	return map[string]any{
-		"categories":        []string{"全部", "打斗音效", "转场音效", "环境音", "古风悬疑配乐", "都市情感配乐", "综艺卡点音效"},
-		"builtinCount":      len(builtinAudioCatalog()),
-		"mountedIndexCount": len(s.indexedItems),
-		"mountedIndexLabel": filepath.Base(s.indexLoadedFrom),
-		"localMode":         s.mode == "local",
-	}
-}
-
-func (s *Service) QueryAudioLibrary(category, query string, limit int) []AudioLibraryItem {
-	s.ensureLocalAudioIndexLoaded()
-	if limit <= 0 || limit > 120 {
-		limit = 60
-	}
-	cat := strings.TrimSpace(category)
-	if cat == "全部" || cat == "all" {
-		cat = ""
-	}
-	q := strings.ToLower(strings.TrimSpace(query))
-
-	var out []AudioLibraryItem
-	match := func(it AudioLibraryItem) bool {
-		if cat != "" && it.Category != cat {
-			return false
-		}
-		if q != "" && !strings.Contains(strings.ToLower(it.Name+" "+it.Category+" "+it.Kind), q) {
-			return false
-		}
-		return true
-	}
-
-	for _, it := range builtinAudioCatalog() {
-		if match(it) {
-			out = append(out, it)
-			if len(out) >= limit {
-				return out
-			}
-		}
-	}
-	for _, it := range s.indexedItems {
-		if match(it) {
-			out = append(out, it)
-			if len(out) >= limit {
-				return out
-			}
-		}
-	}
-	return out
-}
-
-func (s *Service) ServeLibraryAudioStream(w http.ResponseWriter, r *http.Request, rawID string) error {
-	id := strings.TrimSpace(rawID)
-	if id == "" || strings.ContainsAny(id, `/\:%`) {
-		return ErrCreationBadInput
-	}
-	wav := synthesizeSFXPreviewWAV(id)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Type", "audio/wav")
-	http.ServeContent(w, r, id+".wav", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), bytes.NewReader(wav))
-	return nil
-}
-
-func synthesizeSFXPreviewWAV(id string) []byte {
-	const sr = 24000
-	dur := 1.8
-	if strings.HasPrefix(id, "bgm_") {
-		dur = 4.2
-	}
-	n := int(dur * sr)
-	pcm := make([]int16, n)
-
-	// Distinct acoustic synthesis per effect category
-	var seed uint32 = 2166136261
-	for i := 0; i < len(id); i++ {
-		seed = (seed ^ uint32(id[i])) * 16777619
-	}
-
-	for i := 0; i < n; i++ {
-		t := float64(i) / float64(sr)
-		pos := float64(i) / float64(n)
-		var sample float64
-
-		switch {
-		case strings.Contains(id, "sword"):
-			env := math.Exp(-t * 4.5)
-			sample = env * (0.5*math.Sin(2*math.Pi*1480*t) + 0.35*math.Sin(2*math.Pi*2890*t) + 0.25*math.Sin(2*math.Pi*4310*t))
-		case strings.Contains(id, "punch") || strings.Contains(id, "boom"):
-			env := math.Exp(-t * 5.2)
-			freq := 140.0 * math.Exp(-t*6.0) + 42.0
-			sample = env * (0.8*math.Sin(2*math.Pi*freq*t) + 0.2*math.Sin(2*math.Pi*freq*2.1*t))
-		case strings.Contains(id, "whoosh"):
-			env := math.Sin(math.Pi * pos)
-			freq := 220.0 + 980.0*pos*pos
-			sample = env * 0.65 * math.Sin(2*math.Pi*freq*t)
-		case strings.HasPrefix(id, "bgm_"):
-			notes := []float64{220.0, 261.63, 293.66, 329.63, 392.0, 329.63, 293.66, 246.94}
-			if strings.Contains(id, "sad") {
-				notes = []float64{196.0, 233.08, 261.63, 293.66, 261.63, 233.08, 196.0, 174.61}
-			}
-			stepIdx := int(pos*float64(len(notes))) % len(notes)
-			notePos := math.Mod(pos*float64(len(notes)), 1.0)
-			env := (1.0 - 0.55*notePos) * math.Min(1.0, (1.0-pos)*6.0)
-			f := notes[stepIdx]
-			sample = env * (0.5*math.Sin(2*math.Pi*f*t) + 0.25*math.Sin(2*math.Pi*f*2*t) + 0.15*math.Sin(2*math.Pi*(f*0.5)*t))
-		default:
-			baseF := 320.0 + float64(seed%420)
-			env := math.Exp(-t * 3.0)
-			sample = env * (0.55*math.Sin(2*math.Pi*baseF*t) + 0.3*math.Sin(2*math.Pi*baseF*1.5*t))
-		}
-		if sample > 0.95 {
-			sample = 0.95
-		} else if sample < -0.95 {
-			sample = -0.95
-		}
-		pcm[i] = int16(sample * 32767)
-	}
-	return encodePCM16MonoWAV(pcm, sr)
-}
 
 func (s *Service) LaunchLXMusic() (map[string]any, error) {
 	if s.mode == "server" {
@@ -1258,9 +897,25 @@ func (s *Service) LaunchLXMusic() (map[string]any, error) {
 			continue
 		}
 		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			dataDir := strings.TrimSpace(os.Getenv("HUAHUA_MUSIC_DATA"))
+			if dataDir == "" {
+				if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+					dataDir = filepath.Join(localApp, "HuahuaToolbox", "lx-music-data")
+				} else {
+					dataDir = filepath.Join(s.stateDir, "lx-music-data")
+				}
+			}
+			dailyDir := filepath.Join(dataDir, "daily")
+			_ = os.MkdirAll(filepath.Join(dataDir, "LxDatas"), 0o755)
+			_ = os.MkdirAll(dailyDir, 0o755)
 			cmd := exec.Command(p)
+			cmd.Dir = filepath.Dir(p)
+			cmd.Env = append(os.Environ(),
+				"HUAHUA_MUSIC_DATA="+dataDir,
+				"HUAHUA_MUSIC_DAILY="+dailyDir,
+			)
 			if startErr := cmd.Start(); startErr == nil {
-				return map[string]any{"launched": true, "mode": "native_exe", "message": "已唤起本机洛雪音乐客户端"}, nil
+				return map[string]any{"launched": true, "mode": "native_exe", "dataDir": dataDir, "message": "已唤起本机洛雪音乐客户端"}, nil
 			}
 		}
 	}

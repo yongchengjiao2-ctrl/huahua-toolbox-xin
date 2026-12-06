@@ -1,0 +1,807 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI漫剧助手</title>
+<link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+<div id="piracyWarning" class="piracy-warning">
+请勿使用盗版<br />
+<span class="piracy-sub">Unauthorized Copy Detected</span>
+</div>
+<div class="container" id="mainContainer">
+<div class="header">
+<button class="repeat-btn" id="repeatLastBtn" title="重复上次插入提示词">
+<span class="repeat-icon">🔁</span>
+<span>重复</span>
+</button>
+<h1>
+<img
+src="icons/logo@32.png"
+alt="AI漫剧助手"
+class="header-logo"
+/>AI漫剧助手
+</h1>
+<div class="header-right">
+<div class="ad-buttons hidden" id="advertisementButtonsUp"></div>
+<button class="niu-ma-btn" id="niuMaBtn" title="一键打开打工人常用网站">
+一键牛马 🐮
+</button>
+<div class="user-area" id="userArea">
+<button class="user-btn" id="loginBtn" type="button">登录</button>
+<button class="user-avatar hidden" id="userAvatar" type="button" title="已登录">
+<svg class="user-avatar-icon" viewBox="0 0 24 24" aria-hidden="true">
+<path
+d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12Zm0 2.25c-4.15 0-7.5 2.06-7.5 4.5v.75h15v-.75c0-2.44-3.35-4.5-7.5-4.5Z"
+fill="currentColor"
+/>
+</svg>
+</button>
+<div class="user-menu hidden" id="userMenu">
+<div class="user-menu-line">
+用户名：<span class="user-menu-inline" id="userMenuPhone">-</span>
+</div>
+<div class="user-menu-line">
+<span class="user-menu-inline" id="userMenuPlan">
+套餐:
+<span class="plan-icon" style="vertical-align: middle; display: inline-block; width: 20px; height: 20px; margin-right: 4px; margin-left: 4px;">
+<svg width="20" height="20" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M8 18L16 10L24 18L32 10L40 18V38H8V18Z" fill="#FFD700"/>
+<circle cx="8" cy="14" r="4" fill="#FFD700"/>
+<circle cx="24" cy="6" r="5" fill="#FFD700"/>
+<circle cx="40" cy="14" r="4" fill="#FFD700"/>
+</svg>
+</span>
+<span class="plan-text">游客</span>
+</span>
+</div>
+<div class="user-menu-line">
+<span class="user-menu-inline" id="userMenuPoints">积分: -</span>
+</div>
+<div class="user-menu-error hidden" id="userMenuError"></div>
+<button class="user-menu-logout" id="logoutBtn" type="button">退出登录</button>
+</div>
+</div>
+</div>
+</div>
+<div class="main-body">
+<nav class="side-nav" id="sideNav">
+<button class="side-nav-item active" data-page="prompts" data-tooltip="提示词">
+<span class="side-nav-icon">🪄</span>
+<span class="side-nav-text">提示词</span>
+</button>
+<button class="side-nav-item" data-page="aiweb" data-tooltip="AI网站">
+<span class="side-nav-icon"></span>
+<span class="side-nav-text">AI网站</span>
+</button>
+<button class="side-nav-item" data-page="whisper-hall" data-tooltip="对话">
+<span class="side-nav-icon"></span>
+<span class="side-nav-text">对话</span>
+</button>
+<button class="side-nav-item" data-page="stellar-vault" data-tooltip="资源站">
+<span class="side-nav-icon"></span>
+<span class="side-nav-text">资源站</span>
+</button>
+<button class="side-nav-item" data-page="ink-frame" data-tooltip="画布">
+<span class="side-nav-icon"></span>
+<span class="side-nav-text">画布</span>
+</button>
+<button class="side-nav-item" data-page="forge-kit" data-tooltip="工具">
+<span class="side-nav-icon"></span>
+<span class="side-nav-text">工具</span>
+</button>
+<button class="side-nav-item" data-page="my-verse" data-tooltip="个人中心">
+<span class="side-nav-icon"></span>
+<span class="side-nav-text">个人中心</span>
+</button>
+<button class="side-nav-item" data-page="about" data-tooltip="关于">
+<span class="side-nav-icon">ℹ</span>
+<span class="side-nav-text">关于</span>
+</button>
+</nav>
+<div class="page-area" id="pageArea">
+<div class="page active" id="page-prompts">
+<div class="tabs-row">
+<div class="tabs tabs-container" id="tabButtons">
+<button class="tab-btn tab-btn-hidden" data-tab="ai-sites">AI网站</button>
+<button class="tab-btn tab-btn-hidden" data-tab="about">关于</button>
+</div>
+<button class="user-custom-refresh-btn" id="userPromptRefreshBtn" type="button" aria-label="刷新列表" data-tooltip="刷新列表">
+<svg class="refresh-icon" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M19 13a7 7 0 1 1-2.05-4.95L19 6v7h-7l2.43-2.43A5 5 0 1 0 17 13h2Z" fill="currentColor"></path>
+</svg>
+</button>
+</div>
+<div class="content-wrapper content-container" id="tabContents">
+<div class="tab-content tab-content-hidden" id="ai-sites" data-tab-content="ai-sites"></div>
+<div class="tab-content tab-content-hidden" id="about" data-tab-content="about"></div>
+</div>
+<button class="user-custom-add-btn hidden" id="userPromptAddBtn" type="button" aria-label="添加提示词" data-tooltip="添加">
+<span class="user-prompt-add-icon" aria-hidden="true"></span>
+</button>
+</div>
+<div class="page" id="page-aiweb">
+<div class="tabs-row">
+<div class="tabs-container ai-subtabs" id="aiSiteSubtabs">
+<button class="tab-btn ai-subtab-btn active" data-tab="reasoning" data-ai-tab="reasoning">推理</button>
+<button class="tab-btn ai-subtab-btn" data-tab="image" data-ai-tab="image">出图</button>
+<button class="tab-btn ai-subtab-btn" data-tab="video" data-ai-tab="video">视频</button>
+<button class="tab-btn ai-subtab-btn" data-tab="canvas" data-ai-tab="canvas">画布</button>
+<button class="tab-btn ai-subtab-btn" data-tab="voice" data-ai-tab="voice">配音</button>
+<button class="tab-btn ai-subtab-btn" data-tab="tool" data-ai-tab="tool">工具</button>
+<button class="tab-btn ai-subtab-btn" data-tab="user-custom" data-ai-tab="user-custom">用户自定义</button>
+</div>
+<button class="user-custom-refresh-btn" id="aiSiteUserRefreshBtn" type="button" aria-label="刷新列表" data-tooltip="刷新列表">
+<svg class="refresh-icon" viewBox="0 0 24 24" aria-hidden="true">
+<path d="M19 13a7 7 0 1 1-2.05-4.95L19 6v7h-7l2.43-2.43A5 5 0 1 0 17 13h2Z" fill="currentColor"></path>
+</svg>
+</button>
+</div>
+<div class="content-wrapper content-container" id="aiSitesContent">
+<div class="tab-content active" data-tab-content="reasoning" id="aiweb-reasoning">
+<div class="table-container">
+<table>
+<thead>
+<tr>
+<th class="col-icon">图标</th>
+<th class="col-title">标题</th>
+<th class="col-site">网站</th>
+<th class="col-action">操作</th>
+</tr>
+</thead>
+<tbody data-ai-sites-body="reasoning"></tbody>
+</table>
+</div>
+</div>
+<div class="tab-content" data-tab-content="image" id="aiweb-image">
+<div class="table-container">
+<table>
+<thead>
+<tr>
+<th class="col-icon">图标</th>
+<th class="col-title">标题</th>
+<th class="col-site">网站</th>
+<th class="col-action">操作</th>
+</tr>
+</thead>
+<tbody data-ai-sites-body="image"></tbody>
+</table>
+</div>
+</div>
+<div class="tab-content" data-tab-content="video" id="aiweb-video">
+<div class="table-container">
+<table>
+<thead>
+<tr>
+<th class="col-icon">图标</th>
+<th class="col-title">标题</th>
+<th class="col-site">网站</th>
+<th class="col-action">操作</th>
+</tr>
+</thead>
+<tbody data-ai-sites-body="video"></tbody>
+</table>
+</div>
+</div>
+<div class="tab-content" data-tab-content="canvas" id="aiweb-canvas">
+<div class="table-container">
+<table>
+<thead>
+<tr>
+<th class="col-icon">图标</th>
+<th class="col-title">标题</th>
+<th class="col-site">网站</th>
+<th class="col-action">操作</th>
+</tr>
+</thead>
+<tbody data-ai-sites-body="canvas"></tbody>
+</table>
+</div>
+</div>
+<div class="tab-content" data-tab-content="voice" id="aiweb-voice">
+<div class="table-container">
+<table>
+<thead>
+<tr>
+<th class="col-icon">图标</th>
+<th class="col-title">标题</th>
+<th class="col-site">网站</th>
+<th class="col-action">操作</th>
+</tr>
+</thead>
+<tbody data-ai-sites-body="voice"></tbody>
+</table>
+</div>
+</div>
+<div class="tab-content" data-tab-content="tool" id="aiweb-tool">
+<div class="table-container">
+<table>
+<thead>
+<tr>
+<th class="col-icon">图标</th>
+<th class="col-title">标题</th>
+<th class="col-site">网站</th>
+<th class="col-action">操作</th>
+</tr>
+</thead>
+<tbody data-ai-sites-body="tool"></tbody>
+</table>
+</div>
+</div>
+<div class="tab-content" data-tab-content="user-custom" id="aiweb-user-custom">
+<div class="table-container">
+<table>
+<thead>
+<tr>
+<th class="col-icon">图标</th>
+<th class="col-title">标题</th>
+<th class="col-site">网站</th>
+<th class="col-action">操作</th>
+</tr>
+</thead>
+<tbody data-ai-sites-body="user-custom"></tbody>
+</table>
+</div>
+</div>
+</div>
+<button class="user-custom-add-btn hidden" id="aiSiteUserAddBtn" type="button" aria-label="添加自定义AI网站" data-tooltip="添加">
+<span class="user-prompt-add-icon" aria-hidden="true"></span>
+</button>
+</div>
+<div class="page" id="page-chat">
+<div class="iframe-container">
+<div class="page-placeholder" id="chatPlaceholder">
+正在加载对话页…
+</div>
+<iframe
+id="chatIframe"
+class="chat-iframe"
+src="about:blank"
+data-chat-url="http://feichiym.com/whisper-hall"
+frameborder="0"
+></iframe>
+</div>
+</div>
+<div class="page" id="page-resource">
+<div class="iframe-container">
+<div class="page-placeholder" id="resourcePlaceholder">
+正在加载资源站…
+</div>
+<iframe
+id="resourceIframe"
+class="chat-iframe"
+src="about:blank"
+data-resource-url="http://feichiym.com/stellar-vault"
+frameborder="0"
+></iframe>
+</div>
+</div>
+<div class="page" id="page-canvas">
+<div class="iframe-container">
+<div class="page-placeholder" id="canvasPlaceholder">
+正在加载画布…
+</div>
+<iframe
+id="canvasIframe"
+class="chat-iframe"
+src="about:blank"
+data-canvas-url="http://feichiym.com/ink-frame"
+frameborder="0"
+></iframe>
+</div>
+</div>
+<div class="page" id="page-tools">
+<div class="tools-settings">
+<div class="tools-settings-card">
+<div class="tools-settings-row">
+<div class="tools-settings-text">
+<div class="tools-settings-title">豆包强制 15s</div>
+<div class="tools-settings-desc">拦截 chat/completion 并将 duration 改为 15</div>
+<div class="tools-settings-tip">开启后浏览器顶部会出现“AI助手已开始调试此浏览器”的提示；若你在网页里点了“取消”，拦截会被关闭（如显示不同步，可回到工具页刷新状态）。</div>
+</div>
+<button class="aima-toggle" id="doubaoDuration15Toggle" type="button" aria-pressed="false">
+<span class="aima-toggle-knob" aria-hidden="true"></span>
+</button>
+</div>
+<div class="tools-settings-meta">
+<div class="tools-settings-meta-line" id="doubaoDuration15SupportText"></div>
+<div class="tools-settings-meta-line" id="doubaoDuration15StatusText"></div>
+</div>
+<div class="hidden" id="doubaoDuration15DebugSection">
+<div class="tools-settings-meta">
+<div class="tools-settings-meta-line" id="doubaoDuration15LastText"></div>
+</div>
+<div class="tools-settings-options">
+<div class="tools-settings-row tools-settings-row-compact">
+<div class="tools-settings-text">
+<div class="tools-settings-title">调试日志</div>
+<div class="tools-settings-desc">在后台控制台输出 duration 改写结果</div>
+</div>
+<button class="aima-toggle" id="doubaoDuration15DebugToggle" type="button" aria-pressed="false">
+<span class="aima-toggle-knob" aria-hidden="true"></span>
+</button>
+</div>
+<div class="tools-settings-row tools-settings-row-compact">
+<div class="tools-settings-text">
+<div class="tools-settings-title">仅预览不发送</div>
+<div class="tools-settings-desc">拦截后直接终止请求，不消耗生成额度</div>
+</div>
+<button class="aima-toggle" id="doubaoDuration15DryRunToggle" type="button" aria-pressed="false">
+<span class="aima-toggle-knob" aria-hidden="true"></span>
+</button>
+</div>
+</div>
+</div>
+</div>
+<div class="tools-settings-card">
+<div class="tools-settings-row">
+<div class="tools-settings-text">
+<div class="tools-settings-title">豆包下载器</div>
+<div class="tools-settings-desc">捕获对话中的图片原图和视频，并提供下载按钮与批量下载（需至尊VIP）</div>
+<div class="tools-settings-tip">开启后仅对 doubao.com 生效；关闭后页面不会再注入下载按钮与扫描任务。</div>
+</div>
+<button class="aima-toggle" id="doubaoDownloaderToggle" type="button" aria-pressed="false">
+<span class="aima-toggle-knob" aria-hidden="true"></span>
+</button>
+</div>
+<div class="tools-settings-meta">
+<div class="tools-settings-meta-line" id="doubaoDownloaderSupportText"></div>
+<div class="tools-settings-meta-line" id="doubaoDownloaderStatusText"></div>
+</div>
+</div>
+</div>
+</div>
+<div class="page" id="page-profile">
+<div class="iframe-container">
+<div class="page-placeholder" id="profilePlaceholder">
+正在加载个人中心…
+</div>
+<iframe
+id="profileIframe"
+class="chat-iframe"
+src="about:blank"
+data-profile-url="http://feichiym.com/my-verse"
+frameborder="0"
+></iframe>
+</div>
+</div>
+<div class="page" id="page-about">
+<div class="about-content">
+<div class="qr-section">
+<div class="qr-placeholder">
+<img src="./icons/weixin.png" alt="二维码" />
+</div>
+<p class="qr-text">
+扫码加飞驰影漫社微信：feichiyingman，后续更新免费通知
+</p>
+</div>
+<div class="version-info">
+<h3>📦 版本信息</h3>
+<div class="version-detail">
+<p id="currentVersion">当前版本：v1.0.0</p>
+<p>更新日期：2026-04-17</p>
+</div>
+</div>
+<button class="update-btn" id="updateBtn">🔄 检查更新</button>
+</div>
+</div>
+</div>
+</div>
+<div class="footer">
+<div class="ad-buttons ad-buttons-down hidden" id="advertisementButtonsDown"></div>
+<div class="author-info" id="authorInfo">
+<div id="authorName"></div>
+<div class="official-links">
+<a target="_blank" rel="noopener noreferrer" id="bilibiliLink"></a>
+<a target="_blank" rel="noopener noreferrer" id="douyinLink"></a>
+</div>
+</div>
+</div>
+</div>
+<div class="modal-overlay" id="modalOverlay">
+<div class="modal-content">
+<div class="modal-header">
+<h3>提示词详情</h3>
+<button class="modal-close" id="modalClose">&times;</button>
+</div>
+<div class="modal-body">
+<div class="modal-section">
+<label>完整提示词：</label>
+<div class="modal-prompt" id="modalPrompt"></div>
+<div class="modal-actions">
+<button class="modal-action-btn modal-copy-btn" id="modalCopyBtn">
+📋 复制提示词
+</button>
+<button
+class="modal-action-btn modal-insert-btn"
+id="modalInsertBtn"
+>
+📝 插入到当前页面
+</button>
+</div>
+</div>
+<div class="modal-section">
+<label>说明：</label>
+<div class="modal-desc" id="modalDesc"></div>
+</div>
+</div>
+</div>
+</div>
+<div class="modal-overlay" id="imagePreviewOverlay">
+<div class="modal-content image-preview-modal">
+<div class="modal-header">
+<h3>图片预览</h3>
+<button class="modal-close" id="imagePreviewClose">&times;</button>
+</div>
+<div class="modal-body">
+<img id="imagePreviewImg" alt="preview" title="点击图片在新标签页打开" />
+<p class="image-preview-hint">点击图片在新标签页打开</p>
+</div>
+</div>
+</div>
+<div class="modal-overlay" id="niuMaModal">
+<div class="modal-content niu-ma-modal">
+<div class="modal-header">
+<h3>🐮 一键牛马</h3>
+<button class="modal-close" id="niuMaModalClose">&times;</button>
+</div>
+<div class="modal-body">
+<div class="niu-ma-info">
+<p>即将打开以下 <span id="niuMaCount">0</span> 个网站：</p>
+<div class="niu-ma-list" id="niuMaList"></div>
+</div>
+<div class="niu-ma-actions">
+<button class="niu-ma-confirm" id="niuMaConfirm">确认打开</button>
+<button class="niu-ma-cancel" id="niuMaCancel">取消</button>
+</div>
+</div>
+</div>
+</div>
+<div class="modal-overlay" id="loginModal">
+<div class="modal-content auth-modal">
+<div class="modal-header">
+<h3>登录</h3>
+<button class="modal-close" id="loginModalClose">&times;</button>
+</div>
+<div class="modal-body">
+<div class="tabs auth-method-tabs" id="authLoginMethodTabs">
+<button class="tab-btn active" id="authMethodPasswordBtn" type="button" data-auth-method="password">密码登录</button>
+<button class="tab-btn" id="authMethodCodeBtn" type="button" data-auth-method="code">验证码登录</button>
+</div>
+<div class="auth-form" id="authPasswordForm">
+<div class="auth-field">
+<label class="auth-label" for="authPasswordPhone">手机号</label>
+<input
+class="auth-input"
+id="authPasswordPhone"
+type="tel"
+inputmode="numeric"
+autocomplete="tel"
+placeholder="请输入手机号"
+/>
+<div class="auth-error" id="authPasswordPhoneError"></div>
+</div>
+<div class="auth-field">
+<label class="auth-label" for="authPassword">密码</label>
+<input
+class="auth-input"
+id="authPassword"
+type="password"
+autocomplete="current-password"
+placeholder="请输入登录密码（6-20位，字母+数字）"
+/>
+<div class="auth-error" id="authPasswordError"></div>
+</div>
+<div class="auth-error auth-error-global" id="authPasswordGlobalError"></div>
+<button class="auth-login-btn" id="authPasswordLoginBtn" type="button">登录</button>
+</div>
+<div class="auth-form hidden" id="authForm">
+<div class="auth-field">
+<label class="auth-label" for="authPhone">手机号</label>
+<input
+class="auth-input"
+id="authPhone"
+type="tel"
+inputmode="numeric"
+autocomplete="tel"
+placeholder="请输入手机号"
+/>
+<div class="auth-error" id="authPhoneError"></div>
+</div>
+<div class="auth-field">
+<label class="auth-label" for="authCode">验证码</label>
+<div class="auth-code-row">
+<input
+class="auth-input"
+id="authCode"
+type="text"
+inputmode="numeric"
+autocomplete="one-time-code"
+placeholder="请输入验证码"
+/>
+<button class="auth-code-btn" id="sendCodeBtn" type="button">
+发送验证码
+</button>
+</div>
+<div class="auth-error" id="authCodeError"></div>
+</div>
+<div class="auth-error auth-error-global" id="authGlobalError"></div>
+<button class="auth-login-btn" id="authLoginBtn" type="button">登录</button>
+</div>
+<div class="auth-switch-row">
+<span class="auth-switch-text">没有账号？</span>
+<button class="auth-switch-link" id="openRegisterBtn" type="button">立即注册</button>
+</div>
+</div>
+</div>
+</div>
+<div class="modal-overlay" id="registerModal">
+<div class="modal-content auth-modal">
+<div class="modal-header">
+<h3>注册</h3>
+<button class="modal-close" id="registerModalClose">&times;</button>
+</div>
+<div class="modal-body">
+<div class="auth-form" id="registerForm">
+<div class="auth-field">
+<label class="auth-label" for="registerPhone">手机号</label>
+<input
+class="auth-input"
+id="registerPhone"
+type="tel"
+inputmode="numeric"
+autocomplete="tel"
+placeholder="请输入手机号"
+/>
+<div class="auth-error" id="registerPhoneError"></div>
+</div>
+<div class="auth-field" id="registerCodeField">
+<label class="auth-label" for="registerCode">验证码</label>
+<div class="auth-code-row">
+<input
+class="auth-input"
+id="registerCode"
+type="text"
+inputmode="numeric"
+autocomplete="one-time-code"
+placeholder="请输入验证码"
+/>
+<button class="auth-code-btn" id="registerSendCodeBtn" type="button">
+发送验证码
+</button>
+</div>
+<div class="auth-error" id="registerCodeError"></div>
+</div>
+<div class="auth-field">
+<label class="auth-label" for="registerPassword">密码</label>
+<input
+class="auth-input"
+id="registerPassword"
+type="password"
+autocomplete="new-password"
+placeholder="请输入密码（6-20位，字母+数字）"
+/>
+<div class="auth-error" id="registerPasswordError"></div>
+</div>
+<div class="auth-field">
+<label class="auth-label" for="registerConfirmPassword">确认密码</label>
+<input
+class="auth-input"
+id="registerConfirmPassword"
+type="password"
+autocomplete="new-password"
+placeholder="请再次输入密码"
+/>
+<div class="auth-error" id="registerConfirmPasswordError"></div>
+</div>
+<div class="auth-field">
+<label class="auth-label" for="registerInviteCode">邀请码</label>
+<input
+class="auth-input"
+id="registerInviteCode"
+type="text"
+placeholder="请输入邀请码（必填）"
+/>
+<div class="auth-error" id="registerInviteCodeError"></div>
+</div>
+<div class="auth-agreement-row">
+<input type="checkbox" id="registerAgreementCheckbox" class="auth-agreement-checkbox" />
+<label for="registerAgreementCheckbox" class="auth-agreement-label">
+我已阅读并同意
+<button type="button" class="auth-agreement-link" id="openUserAgreementBtn">《用户服务协议》</button>
+和
+<button type="button" class="auth-agreement-link" id="openPrivacyPolicyBtn">《隐私政策》</button>
+</label>
+</div>
+<div class="auth-error auth-error-global" id="registerGlobalError"></div>
+<button class="auth-login-btn" id="registerSubmitBtn" type="button">注册</button>
+</div>
+<div class="auth-switch-row">
+<span class="auth-switch-text">已有账号？</span>
+<button class="auth-switch-link" id="openLoginFromRegisterBtn" type="button">立即登录</button>
+</div>
+</div>
+</div>
+</div>
+<div class="modal-overlay" id="userPromptModal">
+<div class="modal-content user-prompt-modal">
+<div class="modal-header">
+<h3 id="userPromptModalTitle">新增提示词</h3>
+<button class="modal-close" id="userPromptModalClose">&times;</button>
+</div>
+<div class="modal-body">
+<div class="auth-form">
+<div class="auth-field">
+<label class="auth-label" for="userPromptClassify">分类标题</label>
+<input class="auth-input" id="userPromptClassify" type="text" placeholder="请输入分类（必填）" />
+<div class="auth-error" id="userPromptClassifyError"></div>
+</div>
+<div class="auth-field hidden" id="userPromptSubtabField">
+<label class="auth-label" for="userPromptSubtab">子栏目</label>
+<select class="auth-input auth-select" id="userPromptSubtab"></select>
+<div class="auth-error" id="userPromptSubtabError"></div>
+</div>
+<div class="auth-field">
+<label class="auth-label" for="userPromptKey">提示词内容</label>
+<textarea class="user-prompt-textarea" id="userPromptKey" rows="6" placeholder="请输入提示词（必填，支持换行）"></textarea>
+<div class="auth-error" id="userPromptKeyError"></div>
+</div>
+<div class="auth-field">
+<label class="auth-label" for="userPromptDescription">描述</label>
+<textarea class="user-prompt-textarea" id="userPromptDescription" rows="6" placeholder="可选"></textarea>
+<div class="auth-error" id="userPromptDescriptionError"></div>
+</div>
+<div class="auth-field">
+<label class="auth-label" for="userPromptSort">排序（数字越小越靠前）</label>
+<input class="auth-input" id="userPromptSort" type="number" inputmode="numeric" placeholder="可选" />
+<div class="auth-error" id="userPromptSortError"></div>
+</div>
+<div class="auth-error auth-error-global" id="userPromptGlobalError"></div>
+<div class="user-prompt-actions">
+<button class="user-prompt-cancel" id="userPromptCancelBtn" type="button">取消</button>
+<button class="user-prompt-confirm" id="userPromptSubmitBtn" type="button">确认添加</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="modal-overlay" id="userPromptDeleteModal">
+<div class="modal-content user-prompt-confirm-modal">
+<div class="modal-header">
+<h3>确认删除</h3>
+<button class="modal-close" id="userPromptDeleteModalClose">&times;</button>
+</div>
+<div class="modal-body">
+<div class="user-prompt-confirm-text" id="userPromptDeleteText">确认删除该提示词吗？</div>
+<div class="user-prompt-actions">
+<button class="user-prompt-cancel" id="userPromptDeleteCancelBtn" type="button">取消</button>
+<button class="user-prompt-danger" id="userPromptDeleteConfirmBtn" type="button">确认删除</button>
+</div>
+</div>
+</div>
+</div>
+<div class="modal-overlay" id="userPromptSubtabModal">
+<div class="modal-content user-prompt-modal">
+<div class="modal-header">
+<h3 id="userPromptSubtabModalTitle">新增二级子栏目</h3>
+<button class="modal-close" id="userPromptSubtabModalClose">&times;</button>
+</div>
+<div class="modal-body">
+<div class="auth-form">
+<div class="auth-field">
+<label class="auth-label" for="userPromptSubtabName">栏目名称</label>
+<input class="auth-input" id="userPromptSubtabName" type="text" placeholder="请输入子栏目名称" />
+<div class="auth-error" id="userPromptSubtabNameError"></div>
+</div>
+<div class="auth-field">
+<label class="auth-label" for="userPromptSubtabSort">排序（数字越小越靠前）</label>
+<input class="auth-input" id="userPromptSubtabSort" type="number" inputmode="numeric" placeholder="可选" />
+<div class="auth-error" id="userPromptSubtabSortError"></div>
+</div>
+<div class="auth-error auth-error-global" id="userPromptSubtabGlobalError"></div>
+<div class="user-prompt-actions">
+<button class="user-prompt-cancel" id="userPromptSubtabCancelBtn" type="button">取消</button>
+<button class="user-prompt-confirm" id="userPromptSubtabSubmitBtn" type="button">确认创建</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="modal-overlay" id="userPromptSubtabDeleteModal">
+<div class="modal-content user-prompt-confirm-modal">
+<div class="modal-header">
+<h3>删除子栏目</h3>
+<button class="modal-close" id="userPromptSubtabDeleteModalClose">&times;</button>
+</div>
+<div class="modal-body">
+<div class="user-prompt-confirm-text" id="userPromptSubtabDeleteMessage">确定删除当前子栏目吗？删除后该栏目内所有提示词会自动迁移至【默认子栏目】，栏目删除后无法恢复。</div>
+<div class="user-prompt-actions">
+<button class="user-prompt-cancel" id="userPromptSubtabDeleteCancelBtn" type="button">取消</button>
+<button class="user-prompt-danger" id="userPromptSubtabDeleteConfirmBtn" type="button">确认删除</button>
+</div>
+</div>
+</div>
+</div>
+<div class="modal-overlay" id="aiSiteUserModal">
+<div class="modal-content user-prompt-modal">
+<div class="modal-header">
+<h3>添加自定义AI网站</h3>
+<button class="modal-close" id="aiSiteUserModalClose">&times;</button>
+</div>
+<div class="modal-body">
+<div class="auth-form">
+<div class="auth-field">
+<label class="auth-label" for="aiSiteUserTitle">标题</label>
+<input class="auth-input" id="aiSiteUserTitle" type="text" placeholder="请输入标题（必填）" />
+<div class="auth-error" id="aiSiteUserTitleError"></div>
+</div>
+<div class="auth-field">
+<label class="auth-label" for="aiSiteUserUrl">网址</label>
+<input class="auth-input" id="aiSiteUserUrl" type="text" placeholder="请输入网址（必填，http/https开头）" />
+<div class="auth-error" id="aiSiteUserUrlError"></div>
+</div>
+<div class="auth-field">
+<label class="auth-label" for="aiSiteUserIcon">图标</label>
+<input class="auth-input" id="aiSiteUserIcon" type="text" placeholder="可选，如：🌐" />
+<div class="auth-error" id="aiSiteUserIconError"></div>
+</div>
+<div class="auth-field">
+<label class="auth-label" for="aiSiteUserSort">排序</label>
+<input class="auth-input" id="aiSiteUserSort" type="number" inputmode="numeric" placeholder="请输入排序（必填）" />
+<div class="auth-error" id="aiSiteUserSortError"></div>
+</div>
+<div class="auth-error auth-error-global" id="aiSiteUserGlobalError"></div>
+<div class="user-prompt-actions">
+<button class="user-prompt-cancel" id="aiSiteUserCancelBtn" type="button">取消</button>
+<button class="user-prompt-confirm" id="aiSiteUserSubmitBtn" type="button">确认添加</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="modal-overlay" id="aiSiteUserDeleteModal">
+<div class="modal-content user-prompt-confirm-modal">
+<div class="modal-header">
+<h3>确认删除</h3>
+<button class="modal-close" id="aiSiteUserDeleteModalClose">&times;</button>
+</div>
+<div class="modal-body">
+<div class="user-prompt-confirm-text" id="aiSiteUserDeleteText">确认删除该网站吗？</div>
+<div class="user-prompt-actions">
+<button class="user-prompt-cancel" id="aiSiteUserDeleteCancelBtn" type="button">取消</button>
+<button class="user-prompt-danger" id="aiSiteUserDeleteConfirmBtn" type="button">确认删除</button>
+</div>
+</div>
+</div>
+</div>
+<div class="modal-overlay agreement-modal" id="agreementModal">
+<div class="modal-content agreement-modal-content">
+<div class="modal-header">
+<h3 id="agreementModalTitle">用户服务协议</h3>
+<button class="modal-close" id="agreementModalClose">&times;</button>
+</div>
+<div class="modal-body agreement-modal-body">
+<div class="agreement-content" id="agreementModalContent"></div>
+</div>
+<div class="agreement-modal-footer">
+<button class="agreement-modal-back-btn" id="agreementModalBackBtn" type="button">返回注册</button>
+</div>
+</div>
+</div>
+<div class="modal-overlay agreement-modal" id="limitedTimeActivityModal">
+<div class="modal-content agreement-modal-content">
+<div class="modal-header">
+<h3 id="limitedTimeActivityModalTitle">限时活动</h3>
+<button class="modal-close" id="limitedTimeActivityModalClose">&times;</button>
+</div>
+<div class="modal-body agreement-modal-body">
+<div class="agreement-content" id="limitedTimeActivityModalContent"></div>
+</div>
+</div>
+</div>
+<div class="toast" id="toast">已复制到剪贴板！</div>
+<script src="popup.js"></script>
+</body>
+</html>
