@@ -239,6 +239,91 @@
 .details summary:hover { color: var(--text-2); }
 .details[open] summary { margin-bottom: 8px; }
 
+.countdownPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+.countdownPillUrgent {
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+  color: var(--danger-text);
+}
+.countdownPill svg { width: 13px; height: 13px; }
+
+.qrBoxWrap {
+  position: relative;
+  width: 212px;
+  height: 212px;
+}
+.qrExpiredOverlay {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(3px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+  border: 1px solid var(--border-strong);
+}
+.qrInstruction {
+  font-size: var(--fs-12);
+  font-weight: 550;
+  color: var(--text-2);
+  text-align: center;
+  line-height: 1.45;
+}
+.shortUrlBox {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.shortUrlHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  font-weight: 600;
+}
+.shortUrlText {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  word-break: break-all;
+  line-height: 1.4;
+  user-select: all;
+}
+.pollMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
 /* ---------------------------------------------------------------- 本地开发验证码 & 个人好友号 */
 .devCodeBar {
   display: flex;

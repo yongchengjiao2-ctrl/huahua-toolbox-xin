@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -218,6 +219,121 @@ func (p *WeChatNativeProvider) CreateOrder(ctx context.Context, cfg Config, req 
 		Mode:      "qr_code",
 		Value:     strings.TrimSpace(result.CodeURL),
 		ExpiresAt: expiresAt,
+	}, nil
+}
+
+// QueryOrder queries WeChat Pay v3 transaction status by out_trade_no with RSA request signing and platform RSA response verification.
+func (p *WeChatNativeProvider) QueryOrder(ctx context.Context, cfg Config, req QueryOrderRequest) (OrderQueryResult, error) {
+	if err := p.ValidateConfig(cfg); err != nil {
+		return OrderQueryResult{}, err
+	}
+	orderNo := strings.TrimSpace(req.MerchantOrderNo)
+	if orderNo == "" {
+		return OrderQueryResult{}, errors.New("微信主动查单缺少 out_trade_no")
+	}
+
+	mchID := strings.TrimSpace(cfg["mchId"])
+	gw, _ := parseCleanGateway(FirstNonEmpty(cfg["gateway"], defaultWeChatGateway), true)
+	targetURL := fmt.Sprintf("%s/v3/pay/transactions/out-trade-no/%s?mchid=%s", gw, url.PathEscape(orderNo), url.QueryEscape(mchID))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return OrderQueryResult{}, err
+	}
+
+	ts := strconv.FormatInt(p.now().Unix(), 10)
+	nonce := RandomHex(16)
+	authHeader, err := BuildWeChatV3AuthHeader(cfg, http.MethodGet, httpReq.URL.RequestURI(), ts, nonce, nil)
+	if err != nil {
+		return OrderQueryResult{}, err
+	}
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Wechatpay-Serial", strings.TrimSpace(cfg["wechatPayPublicKeyId"]))
+	httpReq.Header.Set("Authorization", authHeader)
+
+	resp, err := p.client.Do(httpReq)
+	if err != nil {
+		return OrderQueryResult{}, fmt.Errorf("微信主动查单请求失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return OrderQueryResult{}, fmt.Errorf("读取微信查单响应失败: %w", err)
+	}
+	if err := p.verifyHeaders(cfg, resp.Header, respBody); err != nil {
+		return OrderQueryResult{}, fmt.Errorf("微信查单响应验签失败: %w", err)
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return OrderQueryResult{
+			MerchantOrderNo: orderNo,
+			ProviderStatus:  "ORDER_NOT_EXIST",
+			Paid:            false,
+			RawMessage:      "微信侧暂未查到交易单",
+		}, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return OrderQueryResult{}, fmt.Errorf("微信查单返回 HTTP %d: %s", resp.StatusCode, string(respBody))
+	}
+
+	var tx struct {
+		AppID          string `json:"appid"`
+		MchID          string `json:"mchid"`
+		OutTradeNo     string `json:"out_trade_no"`
+		TransactionID  string `json:"transaction_id"`
+		TradeType      string `json:"trade_type"`
+		TradeState     string `json:"trade_state"`
+		TradeStateDesc string `json:"trade_state_desc"`
+		SuccessTime    string `json:"success_time"`
+		Amount         struct {
+			Total    int64  `json:"total"`
+			Currency string `json:"currency"`
+		} `json:"amount"`
+	}
+	if err := json.Unmarshal(respBody, &tx); err != nil {
+		return OrderQueryResult{}, fmt.Errorf("解析微信查单响应失败: %w", err)
+	}
+	if tx.AppID != "" && tx.AppID != strings.TrimSpace(cfg["appId"]) {
+		return OrderQueryResult{}, errors.New("微信查单返回 appid 不匹配")
+	}
+	if tx.MchID != "" && tx.MchID != mchID {
+		return OrderQueryResult{}, errors.New("微信查单返回 mchid 不匹配")
+	}
+	if tx.OutTradeNo != "" && tx.OutTradeNo != orderNo {
+		return OrderQueryResult{}, errors.New("微信查单返回 out_trade_no 不匹配")
+	}
+	if tx.Amount.Currency != "" && tx.Amount.Currency != "CNY" {
+		return OrderQueryResult{}, fmt.Errorf("微信查单币种不匹配: %s", tx.Amount.Currency)
+	}
+
+	state := strings.ToUpper(strings.TrimSpace(tx.TradeState))
+	paid := false
+	closed := false
+	switch state {
+	case "SUCCESS":
+		if tx.TransactionID == "" || tx.Amount.Total <= 0 {
+			return OrderQueryResult{}, errors.New("微信查单 SUCCESS 状态缺少 transaction_id 或有效金额")
+		}
+		paid = true
+	case "CLOSED", "REVOKED", "PAYERROR":
+		closed = true
+	}
+
+	var paidAt time.Time
+	if tx.SuccessTime != "" {
+		if parsed, tErr := time.Parse(time.RFC3339, tx.SuccessTime); tErr == nil {
+			paidAt = parsed
+		}
+	}
+	return OrderQueryResult{
+		MerchantOrderNo: FirstNonEmpty(tx.OutTradeNo, orderNo),
+		ProviderTradeNo: strings.TrimSpace(tx.TransactionID),
+		ProviderStatus:  FirstNonEmpty(state, "UNKNOWN"),
+		AmountFen:       tx.Amount.Total,
+		Currency:        FirstNonEmpty(tx.Amount.Currency, "CNY"),
+		Paid:            paid,
+		Closed:          closed,
+		PaidAt:          paidAt,
+		RawMessage:      strings.TrimSpace(tx.TradeStateDesc),
 	}, nil
 }
 
