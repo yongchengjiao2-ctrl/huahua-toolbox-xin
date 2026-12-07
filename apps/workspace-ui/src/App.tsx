@@ -7,6 +7,7 @@ import { ConfirmHost, Toaster } from "@/ui";
 import { AppShell, DetachedShell } from "@/shell/AppShell";
 import { installWindowNavigation, useDesk } from "@/shell/deskStore";
 import { BootScreen } from "@/shell/BootScreen";
+import { SplashIntro, useSplashStore } from "@/shell/SplashIntro";
 import { AccountDialogs } from "@/features/account";
 import { SystemDialogs } from "@/features/system";
 import { StandaloneChatApp } from "@/features/chat";
@@ -17,6 +18,7 @@ export function App() {
   const phase = useSession((s) => s.phase);
   const bootstrap = useSession((s) => s.bootstrap);
   const userId = useConn((s) => (s.user ? s.user.id : "local-admin"));
+  const splashActive = useSplashStore((s) => s.active);
 
   useEffect(() => {
     installWindowNavigation();
@@ -46,7 +48,8 @@ export function App() {
       ) : (
         <AppShell />
       )}
-      {(form === "main" || form === "detached") && phase === "ready" && <PetCompanion />}
+      {form === "main" && <SplashIntro phase={phase} />}
+      {(form === "detached" || (form === "main" && !splashActive)) && phase === "ready" && <PetCompanion />}
       <AccountDialogs />
       <SystemDialogs />
       <ConfirmHost />

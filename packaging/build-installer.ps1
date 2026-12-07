@@ -215,6 +215,11 @@ $stagedChunksDir = Join-Path $stagedUiDir "chunks"
 if (-not (Test-Path $stagedChunksDir) -or @(Get-ChildItem -Path $stagedChunksDir -Filter "*.js" -File).Count -lt 10) {
     throw "打包熔断：ui\chunks\ 分包目录缺失或异常为空！"
 }
+foreach ($splashRel in @("splash\dots.html", "splash\assets\dots2.jpg")) {
+    if (-not (Test-Path (Join-Path $stagedUiDir $splashRel))) {
+        throw "打包熔断：花花星点开屏动画资源缺失 ui\$splashRel ！"
+    }
+}
 $uiJsFiles = @(Get-ChildItem -Path $stagedUiDir -Filter "*.js" -Recurse -File | Where-Object { $_.FullName -notlike "*\assets\*" })
 if ($uiJsFiles.Count -lt 3) {
     throw "打包熔断：ui\ 中 JS 产物数量异常 ($($uiJsFiles.Count))"

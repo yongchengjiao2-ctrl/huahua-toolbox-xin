@@ -54,7 +54,7 @@ function useGlobalHotkeys() {
   });
 }
 
-/** 主工作台外壳：无开机动画，登录后直入 7 大创作板块 + 全屏保活舞台 */
+/** 主工作台外壳：7 大创作板块 + 全屏保活舞台（主窗口冷启动由顶层 SplashIntro 呈现花花星点开屏动画） */
 export function AppShell() {
   const phase = useSession((s) => s.phase);
   const compact = usePrefs((s) => s.compactSidebar);

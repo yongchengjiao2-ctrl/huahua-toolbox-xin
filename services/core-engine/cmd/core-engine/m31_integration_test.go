@@ -71,6 +71,8 @@ func TestM34_OfficialWarmFocusWebBundleContract(t *testing.T) {
 		"/m10_overseas.css",
 		"/brand/huahua-about-512.png",
 		"/brand/huahua.ico",
+		"/splash/dots.html",
+		"/splash/assets/dots2.jpg",
 	} {
 		resp, err := http.Get(srv.URL + assetPath)
 		if err != nil {
