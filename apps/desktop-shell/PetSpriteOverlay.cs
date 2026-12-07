@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -544,6 +545,11 @@ namespace HuahuaToolboxV6
         private Point dragCursorStart;
         private Point dragFormStart;
 
+        private Action<string> agentCommandCallback;
+        private string bubbleText = "";
+        private string bubbleTone = "info";
+        private long bubbleExpireAtMs;
+
         public PetSpriteOverlay(Action<bool, string, string, int, bool> onSyncToWeb, string baseDir)
         {
             syncCallback = onSyncToWeb;
@@ -626,6 +632,44 @@ namespace HuahuaToolboxV6
         public string GetDetectedPetLibraryPath()
         {
             return detectedLibraryDir;
+        }
+
+        public void SetAgentCommandCallback(Action<string> callback)
+        {
+            agentCommandCallback = callback;
+        }
+
+        public void ShowSpeechBubble(string text, string tone, int durationMs)
+        {
+            if (IsDisposed) return;
+            string clean = (text ?? "").Trim();
+            bubbleText = clean;
+            bubbleTone = string.IsNullOrWhiteSpace(tone) ? "info" : tone.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(clean) || durationMs <= 0)
+            {
+                bubbleExpireAtMs = 0;
+            }
+            else
+            {
+                bubbleExpireAtMs = clock.ElapsedMilliseconds + Math.Max(1200, Math.Min(30000, durationMs));
+            }
+            if (IsHandleCreated && Visible)
+            {
+                RenderLayeredFrame();
+            }
+        }
+
+        private void EmitAgentCommand(string cmd)
+        {
+            Action<string> cb = agentCommandCallback;
+            if (cb == null) return;
+            try
+            {
+                cb(cmd);
+            }
+            catch
+            {
+            }
         }
 
         public void ApplyPetState(string charId, string charName, string action, int sizePx, bool topMost)
@@ -822,6 +866,12 @@ namespace HuahuaToolboxV6
         {
             if (!Visible || IsDisposed || currentAnim == null) return;
 
+            if (!string.IsNullOrEmpty(bubbleText) && bubbleExpireAtMs > 0 && clock.ElapsedMilliseconds >= bubbleExpireAtMs)
+            {
+                bubbleText = "";
+                bubbleExpireAtMs = 0;
+            }
+
             if (animRow != 0 && resetRowAtMs > 0 && clock.ElapsedMilliseconds >= resetRowAtMs)
             {
                 animRow = 0;
@@ -887,6 +937,7 @@ namespace HuahuaToolboxV6
             {
                 TriggerReaction("wave");
                 EmitSync(true);
+                EmitAgentCommand("toggle_popup");
             }
             else
             {
@@ -915,6 +966,18 @@ namespace HuahuaToolboxV6
 
         private void BuildContextMenu()
         {
+            petMenu.Items.Add("召唤花花 AI 智能体 (一句话干活 · Ctrl+Shift+A)", null, delegate
+            {
+                TriggerReaction("wave");
+                EmitAgentCommand("open_popup");
+            });
+            petMenu.Items.Add("开启 / 结束全双工实时语音陪伴", null, delegate
+            {
+                TriggerReaction("focus");
+                EmitAgentCommand("toggle_realtime");
+            });
+            petMenu.Items.Add(new ToolStripSeparator());
+
             petMenu.Items.Add("切换：金渐层小猫（花花）", null, delegate
             {
                 ApplyPetState("huahua-kitten", "花花金渐层小猫", "wave", petSizePx, TopMost);
@@ -987,13 +1050,27 @@ namespace HuahuaToolboxV6
             }
         }
 
+        private static GraphicsPath CreateRoundedRectPath(RectangleF bounds, float radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            float d = radius * 2f;
+            path.AddArc(bounds.X, bounds.Y, d, d, 180f, 90f);
+            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270f, 90f);
+            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0f, 90f);
+            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90f, 90f);
+            path.CloseFigure();
+            return path;
+        }
+
         /// <summary>
-        /// Renders the current RGBA sprite frame (or graceful fallback transparent PNG) directly via Win32 UpdateLayeredWindow.
-        /// Zero GDI+ circle-ball placeholder drawing!
+        /// Renders the current RGBA sprite frame (and optional live AI status pill) via Win32 UpdateLayeredWindow.
         /// </summary>
         public void RenderLayeredFrame()
         {
             if (!IsHandleCreated || IsDisposed || currentAnim == null || Width <= 0 || Height <= 0) return;
+
+            bool hasBubble = !string.IsNullOrEmpty(bubbleText);
+            int topReserve = hasBubble ? 36 : 0;
 
             using (Bitmap canvas = new Bitmap(Width, Height, PixelFormat.Format32bppArgb))
             {
@@ -1003,15 +1080,15 @@ namespace HuahuaToolboxV6
                     g.SmoothingMode = SmoothingMode.HighQuality;
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
                     Rectangle src = currentAnim.GetSourceFrame(animRow, frameIndex);
                     float maxW = Math.Max(16f, Width - 8f);
-                    float maxH = Math.Max(16f, Height - 14f);
+                    float maxH = Math.Max(16f, Height - 14f - topReserve);
                     float scale = Math.Min(maxW / Math.Max(1, src.Width), maxH / Math.Max(1, src.Height));
                     float drawW = src.Width * scale;
                     float drawH = src.Height * scale;
 
-                    // Gentle breathing / bobbing transform for single-frame fallback PNG or jump/walk states
                     float bobY = 0f;
                     if (currentAnim.IsSingleFrame)
                     {
@@ -1034,14 +1111,41 @@ namespace HuahuaToolboxV6
                     float dx = (Width - drawW) / 2f;
                     float dy = Height - drawH - 4f + bobY;
 
+                    GraphicsState savedState = g.Save();
                     if (facingLeft)
                     {
                         g.TranslateTransform(Width, 0f);
                         g.ScaleTransform(-1f, 1f);
                         dx = (Width - drawW) / 2f;
                     }
-
                     g.DrawImage(currentAnim.Atlas, new RectangleF(dx, dy, drawW, drawH), src, GraphicsUnit.Pixel);
+                    g.Restore(savedState);
+
+                    if (hasBubble)
+                    {
+                        RectangleF pillRect = new RectangleF(4f, 2f, Math.Max(60f, Width - 8f), 30f);
+                        Color borderColor = Color.FromArgb(220, 244, 176, 74);
+                        if (bubbleTone == "voice")
+                        {
+                            borderColor = Color.FromArgb(230, 62, 201, 138);
+                        }
+                        using (GraphicsPath pillPath = CreateRoundedRectPath(pillRect, 9f))
+                        using (SolidBrush bgBrush = new SolidBrush(Color.FromArgb(232, 28, 26, 35)))
+                        using (Pen borderPen = new Pen(borderColor, 1.3f))
+                        using (Font font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point))
+                        using (SolidBrush txtBrush = new SolidBrush(Color.FromArgb(248, 246, 241, 231)))
+                        using (StringFormat sf = new StringFormat())
+                        {
+                            sf.Alignment = StringAlignment.Center;
+                            sf.LineAlignment = StringAlignment.Center;
+                            sf.Trimming = StringTrimming.EllipsisCharacter;
+                            sf.FormatFlags = StringFormatFlags.NoWrap;
+                            g.FillPath(bgBrush, pillPath);
+                            g.DrawPath(borderPen, pillPath);
+                            RectangleF txtRect = new RectangleF(pillRect.X + 6f, pillRect.Y + 1f, pillRect.Width - 12f, pillRect.Height - 2f);
+                            g.DrawString(bubbleText, font, txtBrush, txtRect, sf);
+                        }
+                    }
                 }
 
                 IntPtr screenDc = GetDC(IntPtr.Zero);

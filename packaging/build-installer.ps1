@@ -102,6 +102,7 @@ $requiredShellFiles = @(
     "NasRemoteHost.cs",
     "NativeAppsLauncher.cs",
     "NativeFileDialogs.cs",
+    "PetAgentHost.cs",
     "PetSpriteOverlay.cs",
     "Program.cs",
     "ReviewNativePlayerHost.cs",

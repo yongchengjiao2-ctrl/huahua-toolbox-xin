@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { EyeOff, Settings, Sparkles } from "lucide-react";
+import { Bot, EyeOff, PhoneCall, PhoneOff, Settings, Sparkles } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import { useConn } from "@/core/conn";
 import { isInDesktopShell, onDesktopMessage } from "@/core/desktop";
 import { clsx } from "@/core/format";
+import { useHotkey } from "@/core/hooks";
 import { navigate } from "@/core/router";
 import { toast, useContextMenu } from "@/ui";
 import { PetAvatar } from "./PetAvatar";
+import { PetAgentHud } from "./PetAgentHud";
+import { usePetAgentStore } from "./agentStore";
 import {
   PET_ACTIONS,
   PET_DEFAULT_NAME,
@@ -33,33 +36,51 @@ export {
 } from "./store";
 export type { PetConfig, PetPatch, PetAction } from "./store";
 export { PetAvatar, petVariantOf, petTintOf } from "./PetAvatar";
+export { PetAgentHud } from "./PetAgentHud";
+export { usePetAgentStore } from "./agentStore";
+export type * from "./agentTypes";
 
 /** 旧版 isInsideWebView2Shell */
 export const isInsideWebView2Shell = isInDesktopShell;
 
 /**
  * 桌宠伴侣（主工作台常驻挂载）：
- *  - 启动时拉取 /api/v1/ecosystem/pets/state 并同步（旧版 boot() 末尾）
- *  - 桌面壳内：store.apply 发送 desktop_pet_update；监听 desktop_pet_native_sync（原生右键菜单改动）
- *  - 浏览器内：右下角渲染可拖拽、双击跳跃的网页桌宠（旧版 #browserPetHost）
+ *  - 启动时拉取 /api/v1/ecosystem/pets/state 并同步
+ *  - 全局快捷键 Ctrl+Shift+A 随时呼出花花桌宠 AI 智能体与实时语音胶囊
+ *  - 桌面壳内：监听 desktop_pet_native_sync / toggle_pet_agent_hud / pet_agent_open_tool
+ *  - 浏览器内：右下角渲染可拖拽、单击对话、双击跳跃、带实时语音气泡的网页桌宠
  */
 export function PetCompanion() {
   const config = usePetStore((st) => st.config);
   const userId = useConn((st) => (st.user ? st.user.id : "local-admin"));
+  const hudOpen = usePetAgentStore((st) => st.hudOpen);
+  const sending = usePetAgentStore((st) => st.sending);
+  const realtimeState = usePetAgentStore((st) => st.realtimeState);
+  const agentCfg = usePetAgentStore((st) => st.config);
 
-  // 启动 / 切换账号时同步桌宠状态
+  useHotkey("ctrl+shift+a", () => {
+    usePetAgentStore.getState().toggleHud();
+  });
+
+  // 启动 / 切换账号时同步桌宠状态与 AI 智能体 API 配置及 45 频道工具表
   useEffect(() => {
     usePetStore
       .getState()
       .load()
       .catch(() => {
-        /* 与旧版一致：静默失败 */
+        /* 静默失败 */
+      });
+    usePetAgentStore
+      .getState()
+      .loadInitial()
+      .catch(() => {
+        /* 静默失败 */
       });
   }, [userId]);
 
-  // 桌面壳原生窗口右键菜单修改 → 回写服务端（旧版 initDesktopPetBrowserBindings 第 2 部分）
+  // 桌面壳原生窗口右键菜单修改 → 回写服务端 + 原生桌宠点击联动 AI 智能体
   useEffect(() => {
-    return onDesktopMessage("desktop_pet_native_sync", async (msg) => {
+    const offSync = onDesktopMessage("desktop_pet_native_sync", async (msg) => {
       try {
         const res = await api<{ state?: PetConfig }>("/api/v1/ecosystem/pets/state", {
           method: "POST",
@@ -71,33 +92,122 @@ export function PetCompanion() {
             topMost: msg.topMost,
           },
         });
-        // 原生窗口已是最新状态，这里只更新前端 store，避免回声
         usePetStore.getState().apply(res && res.state, { silent: true });
       } catch {
         /* ignore */
       }
     });
+
+    const offToggleHud = onDesktopMessage("toggle_pet_agent_hud", () => {
+      usePetAgentStore.getState().toggleHud();
+    });
+
+    const offToggleRt = onDesktopMessage("toggle_pet_realtime_voice", () => {
+      const st = usePetAgentStore.getState();
+      if (st.realtimeState !== "idle") {
+        st.stopRealtimeCall();
+      } else {
+        st.setHudOpen(true);
+        st.startRealtimeCall();
+      }
+    });
+
+    const offOpenTool = onDesktopMessage("pet_agent_open_tool", (msg) => {
+      if (msg && msg.toolId) {
+        navigate(String(msg.toolId), msg.params ? { sub: msg.params } : undefined);
+      }
+    });
+
+    return () => {
+      offSync();
+      offToggleHud();
+      offToggleRt();
+      offOpenTool();
+    };
   }, []);
 
-  if (!config || !config.enabled || isInDesktopShell()) return null;
-  return <BrowserPet config={config} />;
+  const inShell = isInDesktopShell();
+  const effectiveConfig: PetConfig = config || {
+    enabled: true,
+    characterId: "huahua-kitten",
+    characterName: PET_DEFAULT_NAME,
+    action: "idle",
+    sizePx: 156,
+    topMost: true,
+  };
+  const showBrowserPet = !inShell && effectiveConfig.enabled !== false && !hudOpen;
+  const apiReady = Boolean(
+    agentCfg &&
+      (agentCfg.hasLlmKey ||
+        (agentCfg.activeBrainSummary && !agentCfg.activeBrainSummary.includes("免配置离线")))
+  );
+  const inRealtime = realtimeState !== "idle";
+  const personaName = agentCfg?.personaName || "花花";
+
+  return (
+    <>
+      {showBrowserPet && <BrowserPet config={effectiveConfig} />}
+      {!inShell &&
+        createPortal(
+          <div className={s.dockWrap}>
+            <button
+              type="button"
+              className={clsx(s.dockBtn, hudOpen && s.dockBtnActive)}
+              title="点击打开花花桌宠指令面板，可在任意界面跨频道派发全箱 45 项任务 (Ctrl+Shift+A)"
+              onClick={() => usePetAgentStore.getState().toggleHud()}
+            >
+              <PetAvatar
+                characterId={effectiveConfig.characterId || "huahua-kitten"}
+                action={sending ? "focus" : inRealtime ? "wave" : "idle"}
+                size={26}
+              />
+              <span>
+                {hudOpen
+                  ? `收起${personaName}`
+                  : sending
+                    ? `${personaName}执行中…`
+                    : inRealtime
+                      ? `${personaName}通话中`
+                      : `${personaName} · 点我派活`}
+              </span>
+              <span
+                className={clsx(s.dockStatusDot, (apiReady || inRealtime) && s.dockStatusDotApi)}
+                title={apiReady ? `API已接入: ${agentCfg?.activeBrainSummary}` : "点击打开面板可接入 API 或直接派发任务"}
+              />
+            </button>
+          </div>,
+          document.body
+        )}
+      <PetAgentHud mode="floating" />
+    </>
+  );
 }
 
-/** 浏览器模式下的悬浮桌宠：按住拖拽、双击跳跃、右键快捷菜单 */
+/** 浏览器模式下的悬浮桌宠：单击唤起 AI 智能体、按住拖拽、双击跳跃、右键快捷菜单 */
 function BrowserPet({ config }: { config: PetConfig }) {
-  const drag = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
+  const drag = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const ctxMenu = useContextMenu();
+  const bubbleText = usePetAgentStore((st) => st.bubbleText);
+  const bubbleTone = usePetAgentStore((st) => st.bubbleTone);
+  const realtimeState = usePetAgentStore((st) => st.realtimeState);
+  const hudOpen = usePetAgentStore((st) => st.hudOpen);
+
   const size = Math.max(PET_SIZE_MIN, Math.min(PET_SIZE_MAX, Number(config.sizePx || PET_SIZE_DEFAULT)));
   const hasPos = pos !== null;
+  const inRealtime = realtimeState !== "idle";
 
-  // 浏览器窗口尺寸变化时把桌宠收回可视区域（仅注册一次）
   useEffect(() => {
     if (!hasPos) return;
     const clamp = () =>
       setPos((p) =>
-        p ? { left: Math.max(0, Math.min(p.left, window.innerWidth - 60)), top: Math.max(0, Math.min(p.top, window.innerHeight - 60)) } : p
+        p
+          ? {
+              left: Math.max(0, Math.min(p.left, window.innerWidth - 60)),
+              top: Math.max(0, Math.min(p.top, window.innerHeight - 60)),
+            }
+          : p
       );
     window.addEventListener("resize", clamp);
     return () => window.removeEventListener("resize", clamp);
@@ -106,7 +216,7 @@ function BrowserPet({ config }: { config: PetConfig }) {
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    drag.current = { sx: e.clientX, sy: e.clientY, ox: rect.left, oy: rect.top };
+    drag.current = { sx: e.clientX, sy: e.clientY, ox: rect.left, oy: rect.top, moved: false };
     e.currentTarget.setPointerCapture(e.pointerId);
     setDragging(true);
     setPos({ left: rect.left, top: rect.top });
@@ -114,18 +224,27 @@ function BrowserPet({ config }: { config: PetConfig }) {
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d) return;
-    const nextLeft = Math.max(-size * 0.35, Math.min(window.innerWidth - size * 0.65, d.ox + (e.clientX - d.sx)));
-    const nextTop = Math.max(-size * 0.2, Math.min(window.innerHeight - size * 0.65, d.oy + (e.clientY - d.sy)));
+    const dx = e.clientX - d.sx;
+    const dy = e.clientY - d.sy;
+    if (Math.abs(dx) + Math.abs(dy) > 5) {
+      d.moved = true;
+    }
+    const nextLeft = Math.max(-size * 0.35, Math.min(window.innerWidth - size * 0.65, d.ox + dx));
+    const nextTop = Math.max(-size * 0.2, Math.min(window.innerHeight - size * 0.65, d.oy + dy));
     setPos({ left: nextLeft, top: nextTop });
   };
   const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!drag.current) return;
+    const d = drag.current;
+    if (!d) return;
     drag.current = null;
     setDragging(false);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       /* ignore */
+    }
+    if (!d.moved) {
+      usePetAgentStore.getState().toggleHud();
     }
   };
   const onDoubleClick = async () => {
@@ -138,6 +257,28 @@ function BrowserPet({ config }: { config: PetConfig }) {
   };
   const onContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
     ctxMenu.open(e, [
+      { section: "AI 智能体与实时语音" },
+      {
+        key: "pet-agent-toggle",
+        label: hudOpen ? "收起 AI 智能体面板" : "召唤 AI 智能体助手 (Ctrl+Shift+A)",
+        icon: <Bot size={14} />,
+        onSelect: () => usePetAgentStore.getState().toggleHud(),
+      },
+      {
+        key: "pet-realtime-toggle",
+        label: inRealtime ? "结束实时语音对话" : "开启全双工实时语音对话",
+        icon: inRealtime ? <PhoneOff size={14} /> : <PhoneCall size={14} />,
+        onSelect: () => {
+          const st = usePetAgentStore.getState();
+          if (inRealtime) {
+            st.stopRealtimeCall();
+          } else {
+            st.setHudOpen(true);
+            st.startRealtimeCall();
+          }
+        },
+      },
+      { separator: true },
       { section: "互动动作" },
       ...PET_ACTIONS.map((a) => ({
         key: `act-${a.value}`,
@@ -154,7 +295,7 @@ function BrowserPet({ config }: { config: PetConfig }) {
       { separator: true },
       {
         key: "pet-settings",
-        label: "打开桌宠设置",
+        label: "打开桌宠与智能体中心",
         icon: <Settings size={14} />,
         onSelect: () => navigate("desktop-pet"),
       },
@@ -181,7 +322,7 @@ function BrowserPet({ config }: { config: PetConfig }) {
         <div
           className={clsx(s.host, dragging && s.hostDragging)}
           style={{ width: size, height: size, ...(pos ? { left: pos.left, top: pos.top, right: "auto", bottom: "auto" } : null) }}
-          title="按住拖动桌宠 · 双击跳一跳 · 右键快捷菜单"
+          title="单击召唤 AI 智能体 · 按住拖动 · 双击跳跃 · 右键菜单"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
@@ -189,9 +330,27 @@ function BrowserPet({ config }: { config: PetConfig }) {
           onDoubleClick={onDoubleClick}
           onContextMenu={onContextMenu}
         >
-          <span className={s.nameTag}>
-            {name} · {petActionLabel(config.action)}
-          </span>
+          {bubbleText ? (
+            <div
+              className={clsx(
+                s.speechBubble,
+                bubbleTone === "working" && s.speechBubbleWorking,
+                bubbleTone === "voice" && s.speechBubbleVoice
+              )}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                usePetAgentStore.getState().setHudOpen(true);
+              }}
+            >
+              {bubbleText}
+            </div>
+          ) : (
+            <span className={s.nameTag}>
+              {name} · 单击召唤 AI 干活
+            </span>
+          )}
+          {inRealtime && <span className={s.liveBadgeDot} title="实时语音在线" />}
           <PetAvatar characterId={config.characterId} action={config.action} size={size} />
         </div>,
         document.body

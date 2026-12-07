@@ -1,0 +1,1 @@
+import{t as e}from"./EditingStudioShell-C-33pjSa.js";import{n as t}from"./vendor-CjcHs-2Y.js";var n=t();function r({tool:t}){return(0,n.jsx)(e,{tool:t,initialMode:`codex`})}export{r as default};

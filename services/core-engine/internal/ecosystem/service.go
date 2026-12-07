@@ -67,7 +67,7 @@ type DesktopPetConfig struct {
 func defaultPetConfig(userID string) *DesktopPetConfig {
 	return &DesktopPetConfig{
 		UserID:        userID,
-		Enabled:       false,
+		Enabled:       true,
 		CharacterID:   "huahua-kitten",
 		CharacterName: "花花灵动小猫 · 原生看板",
 		Action:        "idle",

@@ -35,6 +35,7 @@ import (
 	"huahua-toolbox/core-engine/internal/membership"
 	"huahua-toolbox/core-engine/internal/overseasrank"
 	"huahua-toolbox/core-engine/internal/payment"
+	"huahua-toolbox/core-engine/internal/petagent"
 	"huahua-toolbox/core-engine/internal/runtimehub"
 	"huahua-toolbox/core-engine/internal/siteadmin"
 	"huahua-toolbox/core-engine/internal/skillhub"
@@ -94,6 +95,7 @@ type AppComponents struct {
 	YingceRegistry *yingce.Registry
 	YingceChannels *yingce.ChannelStore
 	YingceTasks    *yingce.TaskManager
+	PetAgent       *petagent.Service
 }
 
 // Shutdown gracefully stops background workers (LAN discovery, updater downloads, support WS & daily drama-intel scheduler).
@@ -201,7 +203,11 @@ func main() {
 		log.Fatalf("init core-engine (%s) failed: %v", mode, err)
 	}
 
-	listener, err := net.Listen("tcp", listenAddr)
+	listenNet := "tcp"
+	if strings.HasPrefix(listenAddr, "0.0.0.0:") {
+		listenNet = "tcp4"
+	}
+	listener, err := net.Listen(listenNet, listenAddr)
 	if err != nil {
 		log.Fatalf("listen %s failed: %v", listenAddr, err)
 	}
@@ -2802,6 +2808,74 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	}
 	dramaIntelSvc.RegisterRoutes(mux)
 
+	// Desktop Pet AI Agent + Voice & Real-Time Voice + All-45-Tool Executor (/api/v1/pet-agent/*, /ws/pet-agent/realtime)
+	petAgentSvc, err := petagent.NewService(petagent.Dependencies{
+		DataDir:        cfg.DataDir,
+		Mode:           mode,
+		Auth:           authSvc,
+		Membership:     memberEngine,
+		Editing:        editSvc,
+		Studio:         studioSvc,
+		Assistant831:   a831Svc,
+		Creation:       createSvc,
+		Ecosystem:      ecoSvc,
+		Collab:         collabHub,
+		Chat:           chatSvc,
+		SkillHub:       skillSvc,
+		DramaIntel:     dramaIntelSvc,
+		OverseasRank:   overseasSvc,
+		RuntimeHub:     rtMgr,
+		TTSRuntime:     ttsMgr,
+		Updater:        updaterMgr,
+		YingceRegistry: yingceReg,
+		YingceChannels: yingceChannels,
+		YingceTasks:    yingceTasks,
+		HTTPClient:     cfg.HTTPClient,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init petagent service: %w", err)
+	}
+	petAgentSvc.SetInternalDispatcher(mux, func(r *http.Request, actor petagent.Actor) *http.Request {
+		if u, found := authSvc.FindUser(actor.UserID); found && u != nil {
+			ctx := context.WithValue(r.Context(), principalCtxKey, u)
+			return r.WithContext(ctx)
+		}
+		synthRole := auth.RoleMember
+		if actor.IsAdmin || mode == "local" {
+			synthRole = auth.RoleAdmin
+		}
+		synthUser := &auth.UserAccount{
+			ID:          actor.UserID,
+			Username:    actor.Username,
+			DisplayName: actor.DisplayName,
+			Role:        synthRole,
+			Status:      auth.StatusActive,
+		}
+		ctx := context.WithValue(r.Context(), principalCtxKey, synthUser)
+		return r.WithContext(ctx)
+	})
+	petAgentSvc.RegisterRoutes(mux, func(w http.ResponseWriter, r *http.Request) (petagent.Actor, bool) {
+		uid, uname, role, ok := requireUserIdentity(w, r)
+		if !ok {
+			return petagent.Actor{}, false
+		}
+		dispName := uname
+		isAdmin := strings.EqualFold(strings.TrimSpace(role), string(auth.RoleAdmin)) || mode == "local"
+		if u, found := authSvc.FindUser(uid); found && u != nil {
+			if strings.TrimSpace(u.DisplayName) != "" {
+				dispName = u.DisplayName
+			}
+			isAdmin = u.Role == auth.RoleAdmin || mode == "local"
+		}
+		return petagent.Actor{
+			UserID:      uid,
+			Username:    uname,
+			DisplayName: dispName,
+			Role:        role,
+			IsAdmin:     isAdmin,
+		}, true
+	})
+
 	// =========================================================================
 	// 8B. Unified Webmaster Hub (Real-Time Dashboard, Maintenance Radar,
 	//     Announcements Studio, Bug Triage, Contact Us & Live User Support WS)
@@ -3185,6 +3259,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		YingceRegistry: yingceReg,
 		YingceChannels: yingceChannels,
 		YingceTasks:    yingceTasks,
+		PetAgent:       petAgentSvc,
 	}, nil
 }
 
