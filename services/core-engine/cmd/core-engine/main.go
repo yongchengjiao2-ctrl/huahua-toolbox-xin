@@ -191,7 +191,11 @@ func main() {
 		log.Fatalf("init core-engine (%s) failed: %v", mode, err)
 	}
 
-	listener, err := net.Listen("tcp", listenAddr)
+	listenNet := "tcp"
+	if strings.HasPrefix(listenAddr, "0.0.0.0:") {
+		listenNet = "tcp4"
+	}
+	listener, err := net.Listen(listenNet, listenAddr)
 	if err != nil {
 		log.Fatalf("listen %s failed: %v", listenAddr, err)
 	}
