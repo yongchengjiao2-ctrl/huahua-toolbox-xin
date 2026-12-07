@@ -34,7 +34,7 @@ try {
 
 Write-Host "=== [2/3] 校验官方前端构建产物、官网与独立站长后台资源 (workspace-web + website + webmaster-admin) ===" -ForegroundColor Cyan
 $wbDir = Join-Path $root "apps\workspace-web"
-foreach ($reqRel in @("index.html", "app.js", "app.css", "m8.js", "m8.css", "m10_overseas.js", "m10_overseas.css", "brand\huahua-about-512.png", "brand\huahua.ico")) {
+foreach ($reqRel in @("index.html", "app.js", "app.css", "m8.js", "m8.css", "m10_overseas.js", "m10_overseas.css", "brand\huahua-about-512.png", "brand\huahua.ico", "splash\dots.html", "splash\assets\dots2.jpg")) {
     if (-not (Test-Path (Join-Path $wbDir $reqRel))) {
         throw "官方前端构建产物缺少关键文件: apps\workspace-web\$reqRel"
     }

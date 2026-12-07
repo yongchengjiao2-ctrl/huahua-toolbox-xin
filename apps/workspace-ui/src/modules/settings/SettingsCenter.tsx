@@ -33,9 +33,11 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
+  Sparkles,
   Sun,
   User,
   Users,
+  ExternalLink,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import { authMediaUrl, resolveClientMachineId, useConn, type AuthUser } from "@/core/conn";
@@ -44,6 +46,7 @@ import { ACCENTS, usePrefs, type Appearance, type StageSize } from "@/core/prefs
 import { navigate } from "@/core/router";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
+import { replaySplash, useSplashStore } from "@/shell/SplashIntro";
 import { LicenseCard } from "@/features/account";
 import { logoutRemote } from "@/features/account/portal";
 import { usePetStore } from "@/features/pet/store";
@@ -543,6 +546,8 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
   const setCompactSidebar = usePrefs((p) => p.setCompactSidebar);
   const setStageSize = usePrefs((p) => p.setStageSize);
   const setOffWork = usePrefs((p) => p.setOffWorkReminder);
+  const splashAutoPlay = useSplashStore((st) => st.autoPlayEnabled);
+  const setSplashAutoPlay = useSplashStore((st) => st.setAutoPlayEnabled);
 
   const conn = useConn();
   const health = useSession((st) => st.health);
@@ -706,6 +711,26 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                         打开配置
                       </Button>
                       <Switch checked={offWork} onChange={setOffWork} />
+                    </div>
+                  </div>
+                  <div className={s.row}>
+                    <div className={s.rowMain}>
+                      <div className={s.rowTitle}>花花星点开屏动画</div>
+                      <div className={s.rowDesc}>启动时播放星尘汇聚花花与身份确认开屏动画（支持按 Esc 随时跳过，亦可立即重播或查看分镜台）</div>
+                    </div>
+                    <div className={s.rowControl}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<ExternalLink size={13} />}
+                        onClick={() => window.open("/splash/dots.html", "_blank", "noopener")}
+                      >
+                        分镜审片台
+                      </Button>
+                      <Button size="sm" variant="soft" icon={<Sparkles size={13} />} onClick={() => replaySplash()}>
+                        重播开屏
+                      </Button>
+                      <Switch checked={splashAutoPlay} onChange={setSplashAutoPlay} />
                     </div>
                   </div>
                 </div>
