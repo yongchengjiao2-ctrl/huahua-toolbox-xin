@@ -135,6 +135,16 @@ $shellExe = Join-Path $stageApp "HuahuaToolbox.exe"
     @shellSrcFiles
 if ($LASTEXITCODE -ne 0) { throw "Desktop Shell (.NET Framework 4.8 / C# 5.0 /warn:4 /warnaserror+) 编译失败" }
 
+# Build standalone Yingce-only launcher HuahuaYingce.exe (launches straight into Yingce Canvas + Team/Official API linkage)
+$yingceLauncherSrc = Join-Path $root "packaging\installer-src\YingceLauncherProgram.cs"
+$yingceLauncherExe = Join-Path $stageApp "HuahuaYingce.exe"
+& $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
+    /win32icon:"$iconPath" `
+    /out:"$yingceLauncherExe" `
+    /r:System.dll /r:System.Windows.Forms.dll `
+    "$yingceLauncherSrc"
+if ($LASTEXITCODE -ne 0) { throw "独立影策启动器 HuahuaYingce.exe 编译失败" }
+
 # Build independent original HuahuaFilm.exe (.NET Framework 4.8)
 $filmProj = Join-Path $root "apps\huahua-film\HuahuaFilm.csproj"
 & $dotnetExe build "$filmProj" -c Release --nologo

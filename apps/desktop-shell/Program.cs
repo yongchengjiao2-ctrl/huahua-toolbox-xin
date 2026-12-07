@@ -197,6 +197,7 @@ namespace HuahuaToolboxV6
         private NotifyIcon trayIcon;
         private readonly WarmBootSplashPanel bootSplash;
         private readonly string[] launchArgs;
+        private readonly bool yingceOnlyMode;
         private Process coreProcess;
         private StreamWriter coreStdin;
         private readonly object coreLogLock = new object();
@@ -256,7 +257,8 @@ namespace HuahuaToolboxV6
         public StudioShellForm(string[] args)
         {
             launchArgs = args != null ? args : new string[0];
-            Text = DefaultWindowTitle;
+            yingceOnlyMode = IsYingceStandaloneLaunch(launchArgs);
+            Text = yingceOnlyMode ? "花花影策 · 无限画布" : DefaultWindowTitle;
 
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             if (wa.Width <= 0 || wa.Height <= 0)
@@ -283,14 +285,17 @@ namespace HuahuaToolboxV6
             bootSplash = new WarmBootSplashPanel(AppDomain.CurrentDomain.BaseDirectory)
             {
                 Dock = DockStyle.Fill,
-                StatusText = "正在唤醒本机微内核…"
+                StatusText = yingceOnlyMode ? "正在唤醒影策无限画布引擎…" : "正在唤醒本机微内核…"
             };
             Controls.Add(bootSplash);
 
             Activated += delegate { StopTaskbarFlash(); };
             Shown += async delegate
             {
-                EnsureLeaveReminderHost();
+                if (!yingceOnlyMode)
+                {
+                    EnsureLeaveReminderHost();
+                }
                 await BootLocalCoreAndWebViewAsync();
             };
             FormClosing += delegate
@@ -417,15 +422,35 @@ namespace HuahuaToolboxV6
                 coreOrigin = ExtractNormalizedOrigin(uri);
                 resolvedNativeMachineId = nativeMachineId;
 
-                string targetUrl = uri.ToString();
+                string targetUrl = uri.ToString().TrimEnd('/') + "/";
                 string remotePreset = ResolveRemoteUrlArg(launchArgs);
                 if (string.IsNullOrWhiteSpace(remotePreset))
                 {
                     remotePreset = Environment.GetEnvironmentVariable("HUAHUA_REMOTE_URL");
                 }
+                var queryParts = new List<string>();
+                if (yingceOnlyMode)
+                {
+                    queryParts.Add("tool=collab-canvas");
+                    queryParts.Add("detached=1");
+                    queryParts.Add("yingceOnly=1");
+                }
+                else
+                {
+                    string explicitTool = ResolveToolArg(launchArgs);
+                    if (!string.IsNullOrWhiteSpace(explicitTool))
+                    {
+                        queryParts.Add("tool=" + Uri.EscapeDataString(explicitTool.Trim()));
+                        queryParts.Add("detached=1");
+                    }
+                }
                 if (!string.IsNullOrWhiteSpace(remotePreset))
                 {
-                    targetUrl = targetUrl.TrimEnd('/') + "/?remoteServer=" + Uri.EscapeDataString(remotePreset.Trim());
+                    queryParts.Add("remoteServer=" + Uri.EscapeDataString(remotePreset.Trim()));
+                }
+                if (queryParts.Count > 0)
+                {
+                    targetUrl = targetUrl + "?" + string.Join("&", queryParts.ToArray());
                 }
                 activeTargetUrl = targetUrl;
 
@@ -914,7 +939,8 @@ namespace HuahuaToolboxV6
                     {
                         string toolId = JsonHelper.GetString(root, "toolId", "home");
                         string title = JsonHelper.GetString(root, "title", toolId);
-                        ObserveTask(OpenDetachedToolAsync(toolId, title));
+                        string subQuery = JsonHelper.GetString(root, "subQuery", "");
+                        ObserveTask(OpenDetachedToolAsync(toolId, title, subQuery));
                         break;
                     }
                     case "desktop_pet_update":
@@ -2212,7 +2238,7 @@ namespace HuahuaToolboxV6
             }
         }
 
-        private async Task OpenDetachedToolAsync(string toolId, string title)
+        private async Task OpenDetachedToolAsync(string toolId, string title, string subQuery = "")
         {
             if (IsDisposed || string.IsNullOrWhiteSpace(coreOrigin)) return;
             string safeTool = string.IsNullOrWhiteSpace(toolId) ? "home" : toolId.Trim();
@@ -2224,6 +2250,11 @@ namespace HuahuaToolboxV6
                 "{0}/?tool={1}&detached=1",
                 coreOrigin,
                 Uri.EscapeDataString(safeTool));
+            string cleanSub = (subQuery ?? "").Trim().TrimStart('?', '&');
+            if (!string.IsNullOrEmpty(cleanSub))
+            {
+                url = url + "&" + cleanSub;
+            }
 
             if (sharedWebViewEnv == null)
             {
@@ -2238,6 +2269,10 @@ namespace HuahuaToolboxV6
                 if (existing.WindowState == FormWindowState.Minimized) existing.WindowState = FormWindowState.Normal;
                 existing.BringToFront();
                 existing.Activate();
+                if (!string.IsNullOrEmpty(cleanSub))
+                {
+                    await existing.NavigateOrSwitchChannelAsync(url, "");
+                }
                 return;
             }
 
@@ -2404,6 +2439,43 @@ namespace HuahuaToolboxV6
                 if (File.Exists(Path.Combine(c, "index.html"))) return c;
             }
             throw new DirectoryNotFoundException("未找到前端资源目录 apps/workspace-web 或 ui。");
+        }
+
+        private static bool IsYingceStandaloneLaunch(string[] args)
+        {
+            if (HasSwitchArg(args, "--yingce-only") || HasSwitchArg(args, "--yingce"))
+            {
+                return true;
+            }
+            string envMode = Environment.GetEnvironmentVariable("HUAHUA_YINGCE_ONLY");
+            if (string.Equals(envMode, "1", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(envMode, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            try
+            {
+                string exeName = Path.GetFileNameWithoutExtension(Application.ExecutablePath) ?? "";
+                if (exeName.IndexOf("Yingce", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static string ResolveToolArg(string[] args)
+        {
+            if (args == null) return null;
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], "--tool", StringComparison.OrdinalIgnoreCase))
+                {
+                    return args[i + 1];
+                }
+            }
+            return null;
         }
 
         private static bool HasSwitchArg(string[] args, string flagName)

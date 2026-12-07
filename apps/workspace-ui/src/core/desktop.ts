@@ -251,17 +251,25 @@ export function onDesktopMessage(type: string, handler: Handler): () => void {
 }
 
 /** 在独立任务栏窗口打开工具（桌面壳）或新浏览器窗口（Web） */
-export function openDetachedTool(toolId: string, title: string) {
+export function openDetachedTool(toolId: string, title: string, sub?: Record<string, string>) {
+  const qs = new URLSearchParams();
+  if (sub) {
+    for (const [k, v] of Object.entries(sub)) {
+      if (v) qs.set(k, v);
+    }
+  }
+  const subQuery = qs.toString();
   if (isInDesktopShell()) {
     postDesktopShellMessage({
       type: "open_detached_tool",
       action: "open_detached_tool",
       toolId,
       title,
+      subQuery,
     });
     return;
   }
-  const url = `${location.origin}/?tool=${encodeURIComponent(toolId)}&detached=1`;
+  const url = `${location.origin}/?tool=${encodeURIComponent(toolId)}&detached=1${subQuery ? `&${subQuery}` : ""}`;
   window.open(url, `HuahuaDetached_${toolId}`, "width=1280,height=840,resizable=yes");
 }
 

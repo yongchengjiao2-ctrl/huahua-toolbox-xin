@@ -88,8 +88,8 @@ export const useRoute = create<RouteStore>((set, get) => ({
       return;
     }
     if (form === "detached" && toolId !== get().toolId) {
-      // 独立窗口中跳转到其他工具：交给桌面壳 / 新窗口打开
-      openDetachedTool(toolId, toolId);
+      // 独立窗口中跳转到其他工具：交给桌面壳 / 新窗口打开（携带子参数如 tab=team）
+      openDetachedTool(toolId, toolId, opts.sub);
       return;
     }
     setActiveTool(toolId);
