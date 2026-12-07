@@ -540,6 +540,9 @@ function proxyToHuahuaCore(req, res, targetPath) {
     'content-type': req.headers['content-type'] || 'application/json',
     accept: req.headers.accept || '*/*',
   };
+  if (req.headers.range) {
+    headers.range = req.headers.range;
+  }
   if (huahuaState.token) {
     headers.authorization = `Bearer ${huahuaState.token}`;
   }
@@ -650,6 +653,25 @@ async function start() {
     }
     if (req.url === '/huahua-bridge/preference' && req.method === 'POST') {
       proxyToHuahuaCore(req, res, '/api/v1/teams/billing-preference');
+      return;
+    }
+    if (req.url.startsWith('/huahua-bridge/assets/media/') && (req.method === 'GET' || req.method === 'HEAD')) {
+      const sub = req.url.slice('/huahua-bridge/assets/media/'.length);
+      proxyToHuahuaCore(req, res, '/api/v1/assets/media/' + sub);
+      return;
+    }
+    if (req.url === '/huahua-bridge/assets/sync-yingce' && req.method === 'POST') {
+      proxyToHuahuaCore(req, res, '/api/v1/assets/sync-yingce');
+      return;
+    }
+    if (req.url === '/huahua-bridge/assets/save-local' && req.method === 'POST') {
+      proxyToHuahuaCore(req, res, '/api/v1/assets/save-local');
+      return;
+    }
+    if (req.url.startsWith('/huahua-bridge/assets') && req.method === 'GET') {
+      const qIdx = req.url.indexOf('?');
+      const qsPart = qIdx >= 0 ? req.url.slice(qIdx) : '';
+      proxyToHuahuaCore(req, res, '/api/v1/assets' + qsPart);
       return;
     }
     if (req.url.startsWith('/api/huahua-billing-bridge/')) {

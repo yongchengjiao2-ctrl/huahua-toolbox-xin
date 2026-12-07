@@ -99,6 +99,11 @@ export function SkillDetailSheet({
             </Badge>
           )}
           {skill.visibility === "team" && <Badge tone="neutral">团队共享</Badge>}
+          {skill.visibility === "local" && (
+            <Badge tone="success" icon={<Lock size={11} />}>
+              本地私存
+            </Badge>
+          )}
           {skill.builtIn && <Badge tone="success">官方内置</Badge>}
         </div>
 

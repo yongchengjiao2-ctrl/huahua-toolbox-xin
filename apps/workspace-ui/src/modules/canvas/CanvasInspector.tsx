@@ -2,9 +2,11 @@ import { useEffect, useId, useMemo, useState } from "react";
 import {
   Clapperboard,
   Film,
+  HardDrive,
   Lock,
   Maximize2,
   Save,
+  Share2,
   Sparkles,
   Trash2,
   Unlock,
@@ -12,9 +14,10 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
+import { api, errMsg } from "@/core/api";
 import { authMediaUrl } from "@/core/conn";
 import { fmtBytes } from "@/core/format";
-import { Alert, Badge, Button, Divider, EmptyState, Input, Select, Textarea } from "@/ui";
+import { Alert, Badge, Button, Divider, EmptyState, Input, Select, Textarea, toast } from "@/ui";
 import {
   ASPECT_RATIOS,
   CAMERA_MOTIONS,
@@ -107,6 +110,46 @@ export function CanvasInspector({
   const modelListId = useId();
   const [draft, setDraft] = useState<InspectorDraft | null>(() => (activeNode ? buildDraft(activeNode) : null));
   const [submittingGen, setSubmittingGen] = useState(false);
+  const [savingAssetVis, setSavingAssetVis] = useState<"" | "local" | "public">("");
+
+  const handleSaveToAssetHub = async (visibility: "local" | "public") => {
+    if (!activeNode?.mediaUrl) return;
+    const isVoice = activeNode.kind === "audio";
+    setSavingAssetVis(visibility);
+    try {
+      await api("/api/v1/assets/from-canvas", {
+        method: "POST",
+        body: {
+          kind: isVoice ? "voice" : "image",
+          name: activeNode.title || (isVoice ? "画布声音节点" : "画布资产图"),
+          category: isVoice
+            ? "角色配音"
+            : activeNode.kind === "character"
+              ? "角色设定"
+              : activeNode.kind === "scene"
+                ? "场景原画"
+                : "分镜参考",
+          description: activeNode.textContent || `来自画布节点 ${activeNode.title}`,
+          prompt: activeNode.prompt || "",
+          recommendedModel: activeNode.selectedModel || activeNode.producedModel || "",
+          canvasNodeKind: activeNode.kind,
+          visibility,
+          saveLocal: visibility === "local",
+          mediaUrl: activeNode.mediaUrl,
+          ...(isVoice ? { voiceMeta: { sampleText: activeNode.prompt || activeNode.textContent || "" } } : {}),
+        },
+      });
+      toast.success(
+        visibility === "local"
+          ? `已将「${activeNode.title}」留存到本地资产库（仅自己可见）`
+          : `已将「${activeNode.title}」分享到共享${isVoice ? "声音库" : "资产图库"}！`
+      );
+    } catch (e) {
+      toast.error("存入资产库失败：" + errMsg(e));
+    } finally {
+      setSavingAssetVis("");
+    }
+  };
 
   // 当选中节点切换或远端字段更新时同步草稿
   useEffect(() => {
@@ -540,22 +583,50 @@ export function CanvasInspector({
                     </span>
                   </div>
                 )}
-                {activeNode.mediaUrl && activeNode.kind !== "audio" && (
-                  <div style={{ marginTop: 4 }}>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<Maximize2 size={13} />}
-                      onClick={() =>
-                        onPreviewMedia({
-                          title: activeNode.title,
-                          url: authMediaUrl(activeNode.mediaUrl),
-                          kind: /\.(mp4|webm)(\?|$)/i.test(activeNode.mediaUrl || "") ? "video" : "image",
-                        })
-                      }
-                    >
-                      查看高清产物预览
-                    </Button>
+                {activeNode.mediaUrl && (
+                  <div className="hh-row-wrap hh-gap-1" style={{ marginTop: 6 }}>
+                    {activeNode.kind !== "audio" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<Maximize2 size={13} />}
+                        onClick={() =>
+                          onPreviewMedia({
+                            title: activeNode.title,
+                            url: authMediaUrl(activeNode.mediaUrl),
+                            kind: /\.(mp4|webm)(\?|$)/i.test(activeNode.mediaUrl || "") ? "video" : "image",
+                          })
+                        }
+                      >
+                        高清预览
+                      </Button>
+                    )}
+                    {!/\.(mp4|webm)(\?|$)/i.test(activeNode.mediaUrl || "") && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="soft"
+                          icon={<HardDrive size={12} />}
+                          loading={savingAssetVis === "local"}
+                          disabled={Boolean(savingAssetVis)}
+                          onClick={() => void handleSaveToAssetHub("local")}
+                          title="留存此画布产物到我的本地私存资产库"
+                        >
+                          留存本地库
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon={<Share2 size={12} />}
+                          loading={savingAssetVis === "public"}
+                          disabled={Boolean(savingAssetVis)}
+                          onClick={() => void handleSaveToAssetHub("public")}
+                          title="分享此画布产物到团队/社区共享资产库"
+                        >
+                          分享到资产库
+                        </Button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>

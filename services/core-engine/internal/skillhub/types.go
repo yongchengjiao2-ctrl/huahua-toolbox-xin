@@ -17,6 +17,7 @@ const (
 const (
 	VisibilityPublic        = "public"          // 公开共享：允许社区浏览、一键导入画布与打包下载
 	VisibilityTeam          = "team"            // 团队共享：允许登录成员浏览、导入画布与下载
+	VisibilityLocal         = "local"           // 仅自己本地私存：仅作者本人可见与使用
 	VisibilityPaidCloudOnly = "paid_cloud_only" // 商业云端核心规范：仅允许云端画布受控调用，禁止本地明文打包下载
 )
 

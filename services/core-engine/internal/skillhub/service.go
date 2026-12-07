@@ -97,6 +97,10 @@ func (s *Service) ListSkills(actor Actor, filter ListFilter) []SkillItem {
 
 	out := make([]SkillItem, 0, len(s.skills))
 	for _, item := range s.skills {
+		if item.Visibility == VisibilityLocal && !actor.IsAdmin() &&
+			!(actor.UserID != "" && strings.EqualFold(actor.UserID, item.AuthorID)) {
+			continue
+		}
 		if kindFilter != "" && strings.ToLower(item.Kind) != kindFilter {
 			continue
 		}
@@ -167,6 +171,11 @@ func (s *Service) GetSkill(actor Actor, id string) (*SkillItem, error) {
 	if !ok {
 		s.mu.RUnlock()
 		return nil, newSkillError(http.StatusNotFound, ErrCodeNotFound, "指定的 Skill 或流程规范不存在", map[string]string{"id": cleanID})
+	}
+	if item.Visibility == VisibilityLocal && !actor.IsAdmin() &&
+		!(actor.UserID != "" && strings.EqualFold(actor.UserID, item.AuthorID)) {
+		s.mu.RUnlock()
+		return nil, newSkillError(http.StatusForbidden, ErrCodeForbidden, "该 Skill 为作者本地私存，无权访问", map[string]string{"id": cleanID})
 	}
 	cloned := cloneSkillItem(item)
 	s.mu.RUnlock()
@@ -712,10 +721,10 @@ func normalizeAndValidateCreateInput(in CreateSkillInput) (CreateSkillInput, err
 		out.Visibility = VisibilityPublic
 	}
 	switch out.Visibility {
-	case VisibilityPublic, VisibilityTeam, VisibilityPaidCloudOnly:
+	case VisibilityPublic, VisibilityTeam, VisibilityLocal, VisibilityPaidCloudOnly:
 	default:
 		return CreateSkillInput{}, newSkillError(http.StatusBadRequest, ErrCodeInvalidRequest,
-			fmt.Sprintf("无效的 visibility %q（仅支持 public | team | paid_cloud_only）", out.Visibility), nil)
+			fmt.Sprintf("无效的 visibility %q（仅支持 public | team | local | paid_cloud_only）", out.Visibility), nil)
 	}
 
 	if out.Version == "" {

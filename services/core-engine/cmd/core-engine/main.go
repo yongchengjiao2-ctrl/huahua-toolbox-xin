@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"huahua-toolbox/core-engine/internal/assistant831"
+	"huahua-toolbox/core-engine/internal/assethub"
 	"huahua-toolbox/core-engine/internal/auth"
 	"huahua-toolbox/core-engine/internal/catalog"
 	"huahua-toolbox/core-engine/internal/chat"
@@ -89,6 +90,7 @@ type AppComponents struct {
 	SiteAdmin      *siteadmin.Service
 	Webmaster      *webmaster.Service
 	SkillHub       *skillhub.Service
+	AssetHub       *assethub.Service
 	Entitlement    *entitlement.Service
 	RuntimeHub     *runtimehub.Manager
 	TTSRuntime     *ttsruntime.Manager
@@ -573,6 +575,11 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	skillSvc, err := skillhub.NewService(cfg.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("init skillhub service: %w", err)
+	}
+	// v6.3: Unified Media Asset Hub (Shared & Local Image Assets + Voice Assets + Canvas Bridge)
+	assetSvc, err := assethub.NewService(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("init assethub service: %w", err)
 	}
 	// M17: 3-Tier Feature Entitlement Matrix, CloudVault & L1/L2/L3 Anti-Crack Engine
 	entSvc, err := entitlement.NewService(entitlement.Config{
@@ -2599,6 +2606,83 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		},
 	})
 
+	// v6.3 Unified Media Asset Hub (Image Assets & Voice Assets: Shared + Local Vault + Live Canvas Bridge)
+	assetSvc.RegisterRoutes(mux, assethub.RouteOptions{
+		RequireAuth:  requireUserIdentity,
+		OptionalAuth: optionalIdentity,
+		OnImportToRoom: func(roomID, userID string, nodes []assethub.CanvasImportNode, edges []assethub.CanvasImportEdge) error {
+			actorName := userID
+			isAdmin := mode != "server"
+			if u, ok := authSvc.FindUser(userID); ok {
+				if strings.TrimSpace(u.DisplayName) != "" {
+					actorName = u.DisplayName
+				} else if strings.TrimSpace(u.Username) != "" {
+					actorName = u.Username
+				}
+				if u.Role == auth.RoleAdmin {
+					isAdmin = true
+				}
+			}
+			cNodes := make([]*collab.CanvasNode, 0, len(nodes))
+			for _, n := range nodes {
+				cn := &collab.CanvasNode{
+					ID:                n.ID,
+					Kind:              n.Kind,
+					Title:             n.Title,
+					Prompt:            n.Prompt,
+					SelectedModel:     n.SelectedModel,
+					SelectedChannelID: n.SelectedChannelID,
+					ProducedModel:     n.ProducedModel,
+					MediaURL:          n.MediaURL,
+					TextContent:       n.TextContent,
+					X:                 n.X,
+					Y:                 n.Y,
+					Status:            defaultStr(n.Status, "ready"),
+					UpdatedBy:         defaultStr(n.UpdatedBy, actorName),
+				}
+				if n.MediaMeta != nil {
+					cn.MediaMeta = &collab.MediaMeta{
+						Width:       n.MediaMeta.Width,
+						Height:      n.MediaMeta.Height,
+						SizeBytes:   n.MediaMeta.SizeBytes,
+						DurationSec: n.MediaMeta.DurationSec,
+						MIMEType:    n.MediaMeta.MIMEType,
+						Format:      n.MediaMeta.Format,
+					}
+				}
+				cNodes = append(cNodes, cn)
+			}
+			cEdges := make([]*collab.CanvasEdge, 0, len(edges))
+			for _, e := range edges {
+				cEdges = append(cEdges, &collab.CanvasEdge{
+					ID:     e.ID,
+					FromID: e.FromID,
+					ToID:   e.ToID,
+					Label:  e.Label,
+				})
+			}
+			_, err := collabHub.ImportNodesAndEdgesForUser(roomID, userID, actorName, isAdmin, cNodes, cEdges)
+			return err
+		},
+		LocalMediaResolver: func(rawURL string) ([]byte, string, string, bool) {
+			cleanPath := strings.Split(strings.TrimSpace(rawURL), "?")[0]
+			if strings.HasPrefix(cleanPath, "/api/v1/yingce/media/") {
+				rawName := strings.TrimPrefix(cleanPath, "/api/v1/yingce/media/")
+				safeName := filepath.Base(rawName)
+				if safeName == "" || safeName == "." || safeName == ".." || strings.ContainsAny(rawName, `/\`) {
+					return nil, "", "", false
+				}
+				fullPath := filepath.Join(yingceTasks.MediaDir(), safeName)
+				b, err := os.ReadFile(fullPath)
+				if err != nil || len(b) == 0 {
+					return nil, "", "", false
+				}
+				return b, safeName, http.DetectContentType(b), true
+			}
+			return nil, "", "", false
+		},
+	})
+
 	// M17 3-Tier Feature Entitlement Matrix, CloudVault & L1/L2/L3 Anti-Crack Engine
 	entSvc.RegisterRoutes(mux, entitlement.RouteOptions{
 		RequireAuth:  requireUserIdentity,
@@ -3249,6 +3333,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		SiteAdmin:      siteAdminSvc,
 		Webmaster:      webmasterSvc,
 		SkillHub:       skillSvc,
+		AssetHub:       assetSvc,
 		Entitlement:    entSvc,
 		RuntimeHub:     rtMgr,
 		TTSRuntime:     ttsMgr,

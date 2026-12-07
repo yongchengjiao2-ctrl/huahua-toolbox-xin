@@ -20,6 +20,7 @@ const KIND_OPTIONS = [
 const VISIBILITY_OPTIONS = [
   { value: "public", label: "公开共享（支持浏览、下载与导入）" },
   { value: "team", label: "团队共享（仅登录成员可见）" },
+  { value: "local", label: "仅自己本地私存（不对外公开，私用连画布）" },
 ];
 
 export function SkillEditorDialog({ open, editing, categories, onClose, onSaved }: Props) {
@@ -42,7 +43,9 @@ export function SkillEditorDialog({ open, editing, categories, onClose, onSaved 
       setKind(editing.kind || "skill");
       setCategory(editing.category || "通用工具");
       setTagsRaw((editing.tags || []).join(", "));
-      setVisibility(editing.visibility === "team" ? "team" : "public");
+      setVisibility(
+        editing.visibility === "local" ? "local" : editing.visibility === "team" ? "team" : "public"
+      );
       setVersion(editing.version || "1.0.0");
       setPurpose(editing.purpose || "");
       setUsageGuide(editing.usageGuide || "");

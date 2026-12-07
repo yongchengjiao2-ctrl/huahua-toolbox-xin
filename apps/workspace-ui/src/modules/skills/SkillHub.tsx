@@ -1,35 +1,50 @@
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
+  AudioLines,
   BookOpen,
   Bot,
+  CheckCircle2,
   Clapperboard,
   Download,
   Eye,
-  FileUp,
   Film,
   Flame,
   FolderKanban,
+  FolderOpen,
   Globe2,
+  HardDrive,
   Hash,
+  Image as ImageIcon,
   Layers,
   LayoutGrid,
   List,
   ListChecks,
   Lock,
+  Maximize2,
+  Mic,
   Music2,
+  Palette,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
   Scissors,
+  Share2,
   Sparkles,
   Swords,
   ThumbsUp,
   UploadCloud,
   UserCheck,
+  Users,
+  Volume2,
   Waypoints,
+  X,
   Zap,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
-import { api, downloadFile, errMsg, qs } from "@/core/api";
+import { api, downloadFile, errMsg } from "@/core/api";
+import { authMediaUrl, effectiveUserId, isAdmin } from "@/core/conn";
+import { isInDesktopShell, openInExplorer } from "@/core/desktop";
 import { useAsync, useDebounced } from "@/core/hooks";
 import { navigate } from "@/core/router";
 import {
@@ -48,8 +63,24 @@ import {
   useFilePicker,
 } from "@/ui";
 import { AIToolInstallDialog } from "./AIToolInstallDialog";
+import { MediaAssetDetailSheet } from "./MediaAssetDetailSheet";
+import { MediaAssetPublishDialog } from "./MediaAssetPublishDialog";
 import { SkillDetailSheet } from "./SkillDetailSheet";
 import { SkillEditorDialog } from "./SkillEditorDialog";
+import {
+  DEFAULT_IMAGE_CATEGORIES,
+  DEFAULT_VOICE_CATEGORIES,
+  formatBytesShort,
+  formatDurationShort,
+  visibilityLabel,
+  type AssetCanvasImportResult,
+  type AssetLocalSaveResult,
+  type AssetScopeFilter,
+  type AssetVisibility,
+  type LocalVaultInfo,
+  type MediaAsset,
+  type MediaAssetKind,
+} from "./mediaTypes";
 import {
   DEFAULT_SKILL_CATEGORIES,
   type CanvasImportResult,
@@ -61,17 +92,36 @@ import {
 } from "./types";
 import s from "./SkillHub.module.css";
 
-type RailCollection = "all" | "skill" | "workflow_sop" | "bgm";
+type RailCollection = "all" | "image" | "voice" | "skill" | "workflow_sop" | "bgm";
+
+type UnifiedFeedEntry =
+  | { entryType: "asset"; id: string; sortTime: number; likes: number; downloads: number; imports: number; asset: MediaAsset }
+  | { entryType: "skill"; id: string; sortTime: number; likes: number; downloads: number; imports: number; skill: SkillItem };
 
 const SORT_OPTIONS = [
   { value: "newest", label: "最新发布" },
   { value: "popular", label: "综合热度" },
-  { value: "imports", label: "导入次数最多" },
+  { value: "imports", label: "入画布次数最多" },
   { value: "downloads", label: "下载最多" },
   { value: "likes", label: "点赞最多" },
 ];
 
+const WAVE_BAR_HEIGHTS = [34, 62, 48, 86, 54, 94, 72, 44, 82, 66, 90, 52, 76, 40, 64, 46];
+
 const CATEGORY_VISUALS: Record<string, { color: string; icon: React.ReactNode }> = {
+  // 资产图分类
+  角色设定: { color: "#2d8cf0", icon: <UserCheck size={14} /> },
+  场景原画: { color: "#0ea5e9", icon: <ImageIcon size={14} /> },
+  道具武器: { color: "#f59e0b", icon: <Swords size={14} /> },
+  分镜参考: { color: "#6366f1", icon: <Film size={14} /> },
+  画风质感: { color: "#ec4899", icon: <Palette size={14} /> },
+  // 声音分类
+  角色配音: { color: "#a855f7", icon: <Mic size={14} /> },
+  旁白解说: { color: "#8b5cf6", icon: <AudioLines size={14} /> },
+  情绪样本: { color: "#f97316", icon: <Volume2 size={14} /> },
+  克隆参考干声: { color: "#14b8a6", icon: <Music2 size={14} /> },
+  专属音效: { color: "#eab308", icon: <Sparkles size={14} /> },
+  // Skill / SOP 分类
   分镜剧本: { color: "#e59235", icon: <BookOpen size={14} /> },
   打戏提示词: { color: "#e25845", icon: <Swords size={14} /> },
   角色一致性: { color: "#8b63e8", icon: <UserCheck size={14} /> },
@@ -97,8 +147,21 @@ function getCategoryVisual(category: string, isBgm: boolean) {
   return CATEGORY_VISUALS[category] || { color: "var(--accent)", icon: <Sparkles size={14} /> };
 }
 
+function isImageFile(f: File): boolean {
+  return /\.(png|jpe?g|webp|gif|bmp|svg|avif)$/i.test(f.name) || f.type.startsWith("image/");
+}
+
+function isAudioFile(f: File): boolean {
+  return /\.(wav|mp3|m4a|flac|ogg|aac|webm|opus)$/i.test(f.name) || f.type.startsWith("audio/");
+}
+
+function isSkillFile(f: File): boolean {
+  return /\.(zip|md|markdown|json)$/i.test(f.name);
+}
+
 export default function SkillHub({ tool }: ToolPageProps) {
   const [collection, setCollection] = useState<RailCollection>("all");
+  const [scopeFilter, setScopeFilter] = useState<AssetScopeFilter>("all");
   const [filterCategory, setFilterCategory] = useState("");
   const [filterTag, setFilterTag] = useState("");
   const [sortBy, setSortBy] = useState("newest");
@@ -108,28 +171,89 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
   const [selectedRoomId, setSelectedRoomId] = useState("room-main-studio");
   const [targetCanvasMode, setTargetCanvasMode] = useState<"native" | "collab">("native");
+
+  // Skill dialogs
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingSkill, setEditingSkill] = useState<SkillItem | null>(null);
   const [detailSkill, setDetailSkill] = useState<SkillItem | null>(null);
   const [aiInstallSkill, setAiInstallSkill] = useState<SkillItem | null>(null);
+
+  // Media Asset (Image / Voice) dialogs & lightbox
+  const [mediaDialogOpen, setMediaDialogOpen] = useState(false);
+  const [mediaDialogKind, setMediaDialogKind] = useState<MediaAssetKind>("image");
+  const [editingAsset, setEditingAsset] = useState<MediaAsset | null>(null);
+  const [droppedMediaFiles, setDroppedMediaFiles] = useState<File[]>([]);
+  const [detailAsset, setDetailAsset] = useState<MediaAsset | null>(null);
+  const [lightboxAsset, setLightboxAsset] = useState<MediaAsset | null>(null);
+
+  // Action busy states
   const [uploadingPkg, setUploadingPkg] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [importingId, setImportingId] = useState("");
+  const [savingLocalId, setSavingLocalId] = useState("");
+  const [changingVisId, setChangingVisId] = useState("");
   const [likingId, setLikingId] = useState("");
 
-  const apiKind = collection === "skill" || collection === "workflow_sop" ? collection : "";
+  // Singleton inline audio playback state for voice cards
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playingAssetId, setPlayingAssetId] = useState("");
+  const [audioProgress, setAudioProgress] = useState(0);
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+    };
+  }, []);
+
+  const togglePlayVoice = useCallback(
+    (asset: MediaAsset) => {
+      if (playingAssetId === asset.id && audioRef.current) {
+        audioRef.current.pause();
+        setPlayingAssetId("");
+        return;
+      }
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      const url = authMediaUrl(asset.mediaUrl);
+      if (!url) {
+        toast.warning("该声音资产暂无可试听音频");
+        return;
+      }
+      const el = new Audio(url);
+      audioRef.current = el;
+      setPlayingAssetId(asset.id);
+      setAudioProgress(0);
+      el.ontimeupdate = () => {
+        if (el.duration > 0) {
+          setAudioProgress(Math.min(100, (el.currentTime / el.duration) * 100));
+        }
+      };
+      el.onended = () => {
+        setPlayingAssetId("");
+        setAudioProgress(0);
+      };
+      el.onerror = () => {
+        setPlayingAssetId("");
+        setAudioProgress(0);
+        toast.error("音频播放失败，请检查文件格式或网络连接");
+      };
+      void el.play().catch((err) => {
+        setPlayingAssetId("");
+        toast.error("无法播放音频：" + errMsg(err));
+      });
+    },
+    [playingAssetId]
+  );
 
   const { data, error, loading, reload } = useAsync(async () => {
-    const queryStr = qs({
-      kind: apiKind,
-      category: filterCategory,
-      q: debouncedQuery.trim(),
-      tag: filterTag,
-      sort: sortBy === "newest" ? "" : sortBy,
-    });
-    const [listRes, allRes, catRes, roomRes, yingceRes] = await Promise.all([
-      api<{ items?: SkillItem[]; total?: number }>("/api/v1/skills" + queryStr),
-      api<{ items?: SkillItem[] }>("/api/v1/skills").catch(() => ({ items: [] as SkillItem[] })),
+    const [allSkillRes, allAssetRes, catRes, roomRes, yingceRes] = await Promise.all([
+      api<{ items?: SkillItem[] }>("/api/v1/skills").catch(() => null),
+      api<{ items?: MediaAsset[]; localVault?: LocalVaultInfo }>("/api/v1/assets").catch(() => null),
       api<{ categories?: SkillCategorySummary[] }>("/api/v1/skills/categories").catch(() => ({
         categories: [] as SkillCategorySummary[],
       })),
@@ -140,78 +264,234 @@ export default function SkillHub({ tool }: ToolPageProps) {
         yingce: undefined as YingceSyncStatus | undefined,
       })),
     ]);
+
+    if (!allSkillRes && !allAssetRes) {
+      throw new Error("无法加载资产与 Skill 列表，请检查引擎连接后重试");
+    }
+
+    const safeAllSkills = Array.isArray(allSkillRes?.items) ? allSkillRes.items : [];
+    const safeAllAssets = Array.isArray(allAssetRes?.items) ? allAssetRes.items : [];
+
     return {
-      items: Array.isArray(listRes.items) ? listRes.items : [],
-      allItems: Array.isArray(allRes.items) ? allRes.items : [],
-      categories: Array.isArray(catRes.categories) ? catRes.categories : [],
+      allSkills: safeAllSkills,
+      allAssets: safeAllAssets,
+      localVault: allAssetRes?.localVault,
+      skillCategories: Array.isArray(catRes.categories) ? catRes.categories : [],
       rooms: Array.isArray(roomRes.rooms) ? roomRes.rooms : [],
       yingce: yingceRes.yingce,
     };
-  }, [apiKind, filterCategory, debouncedQuery, filterTag, sortBy]);
+  }, []);
 
-  const rawItems = data?.items || [];
-  const allItems = data?.allItems?.length ? data.allItems : rawItems;
-  const categories = data?.categories || [];
+  const allSkills = data?.allSkills || [];
+  const allAssets = data?.allAssets || [];
+  const localVault = data?.localVault;
   const rooms = data?.rooms || [];
   const yingceStatus = data?.yingce;
+  const inShell = isInDesktopShell();
 
-  // Apply BGM collection filter cleanly & surface BGM skill at top when relevant
-  const items = useMemo(() => {
-    const filtered = collection === "bgm" ? rawItems.filter(isBgmSkillItem) : rawItems;
-    return [...filtered].sort((a, b) => {
-      const aBgm = a.id === "builtin_skill_bgm_recommender" ? 1 : 0;
-      const bBgm = b.id === "builtin_skill_bgm_recommender" ? 1 : 0;
-      if (aBgm !== bBgm && sortBy === "newest") return bBgm - aBgm;
-      return 0;
+  const normalizedQuery = debouncedQuery.trim().toLowerCase();
+
+  // Instant 0ms client-side filtering for Skills / SOPs / BGM Skills
+  const visibleSkills = useMemo(() => {
+    if (collection === "image" || collection === "voice") return [];
+    return allSkills.filter((sk) => {
+      if (collection === "skill" && sk.kind === "workflow_sop") return false;
+      if (collection === "workflow_sop" && sk.kind !== "workflow_sop") return false;
+      if (collection === "bgm" && !isBgmSkillItem(sk)) return false;
+      if (scopeFilter === "shared" && sk.visibility === "local") return false;
+      if (scopeFilter === "local" && sk.visibility !== "local") return false;
+      if (filterCategory && (sk.category || "通用工具") !== filterCategory) return false;
+      if (filterTag && !(sk.tags || []).some((t) => t.toLowerCase() === filterTag.toLowerCase())) return false;
+      if (normalizedQuery) {
+        const hay = [
+          sk.name,
+          sk.purpose,
+          sk.usageGuide,
+          sk.category,
+          sk.authorName,
+          ...(sk.tags || []),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(normalizedQuery)) return false;
+      }
+      return true;
     });
-  }, [rawItems, collection, sortBy]);
+  }, [allSkills, collection, scopeFilter, filterCategory, filterTag, normalizedQuery]);
+
+  // Instant 0ms client-side filtering for Image & Voice Media Assets
+  const visibleAssets = useMemo(() => {
+    if (collection === "skill" || collection === "workflow_sop" || collection === "bgm") return [];
+    return allAssets.filter((a) => {
+      if (collection === "image" && a.kind !== "image") return false;
+      if (collection === "voice" && a.kind !== "voice") return false;
+      if (scopeFilter === "shared" && a.visibility === "local") return false;
+      if (scopeFilter === "local" && a.visibility !== "local" && !a.localSaved) return false;
+      if (filterCategory && (a.category || (a.kind === "voice" ? "角色配音" : "角色设定")) !== filterCategory) {
+        return false;
+      }
+      if (filterTag && !(a.tags || []).some((t) => t.toLowerCase() === filterTag.toLowerCase())) return false;
+      if (normalizedQuery) {
+        const hay = [
+          a.name,
+          a.description,
+          a.category,
+          a.prompt,
+          a.recommendedModel,
+          a.authorName,
+          a.voiceMeta?.gender,
+          a.voiceMeta?.style,
+          a.voiceMeta?.emotion,
+          a.voiceMeta?.language,
+          a.voiceMeta?.sampleText,
+          ...(a.tags || []),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(normalizedQuery)) return false;
+      }
+      return true;
+    });
+  }, [allAssets, collection, scopeFilter, filterCategory, filterTag, normalizedQuery]);
+
+  // Unified sorted feed combining Image Assets, Voice Assets, and Skills/SOPs
+  const feedEntries = useMemo<UnifiedFeedEntry[]>(() => {
+    const entries: UnifiedFeedEntry[] = [];
+    for (const a of visibleAssets) {
+      entries.push({
+        entryType: "asset",
+        id: a.id,
+        sortTime: Date.parse(a.updatedAt || a.createdAt || "") || 0,
+        likes: a.likes || 0,
+        downloads: a.downloads || 0,
+        imports: a.importsCount || 0,
+        asset: a,
+      });
+    }
+    for (const sk of visibleSkills) {
+      entries.push({
+        entryType: "skill",
+        id: sk.id,
+        sortTime: Date.parse(sk.updatedAt || sk.createdAt || "") || 0,
+        likes: sk.likes || 0,
+        downloads: sk.downloads || 0,
+        imports: sk.importsCount || 0,
+        skill: sk,
+      });
+    }
+
+    entries.sort((a, b) => {
+      if (sortBy === "popular") {
+        const sa = a.imports * 3 + a.downloads * 2 + a.likes * 5;
+        const sb = b.imports * 3 + b.downloads * 2 + b.likes * 5;
+        if (sa !== sb) return sb - sa;
+      } else if (sortBy === "imports") {
+        if (a.imports !== b.imports) return b.imports - a.imports;
+      } else if (sortBy === "downloads") {
+        if (a.downloads !== b.downloads) return b.downloads - a.downloads;
+      } else if (sortBy === "likes") {
+        if (a.likes !== b.likes) return b.likes - a.likes;
+      } else {
+        // Default newest: surface newly uploaded & curated media assets right alongside skills cleanly
+        if (a.sortTime !== b.sortTime) return b.sortTime - a.sortTime;
+      }
+      return a.id.localeCompare(b.id);
+    });
+    return entries;
+  }, [visibleAssets, visibleSkills, sortBy]);
 
   const bgmSkill = useMemo(
-    () => allItems.find((x) => x.id === "builtin_skill_bgm_recommender") || allItems.find(isBgmSkillItem) || null,
-    [allItems]
+    () => allSkills.find((x) => x.id === "builtin_skill_bgm_recommender") || allSkills.find(isBgmSkillItem) || null,
+    [allSkills]
   );
 
   const counts = useMemo(() => {
-    const total = allItems.length;
-    const skills = allItems.filter((x) => x.kind !== "workflow_sop").length;
-    const sops = allItems.filter((x) => x.kind === "workflow_sop").length;
-    const bgm = allItems.filter(isBgmSkillItem).length;
+    const images = allAssets.filter((x) => x.kind === "image").length;
+    const voices = allAssets.filter((x) => x.kind === "voice").length;
+    const skills = allSkills.filter((x) => x.kind !== "workflow_sop").length;
+    const sops = allSkills.filter((x) => x.kind === "workflow_sop").length;
+    const bgm = allSkills.filter(isBgmSkillItem).length;
+    const localCount =
+      allAssets.filter((x) => x.visibility === "local" || x.localSaved).length +
+      allSkills.filter((x) => x.visibility === "local").length;
     const byCat = new Map<string, number>();
-    for (const it of allItems) {
+    for (const it of allAssets) {
+      const c = it.category || (it.kind === "voice" ? "角色配音" : "角色设定");
+      byCat.set(c, (byCat.get(c) || 0) + 1);
+    }
+    for (const it of allSkills) {
       const c = it.category || "通用工具";
       byCat.set(c, (byCat.get(c) || 0) + 1);
     }
-    return { total, skills, sops, bgm, byCat };
-  }, [allItems]);
+    return {
+      total: allAssets.length + allSkills.length,
+      images,
+      voices,
+      skills,
+      sops,
+      bgm,
+      localCount,
+      byCat,
+    };
+  }, [allAssets, allSkills]);
 
+  // Context-sensitive categories in left rail
   const railCategories = useMemo(() => {
-    const ordered: string[] = [...DEFAULT_SKILL_CATEGORIES];
-    for (const c of categories) {
-      if (c.name && !ordered.includes(c.name)) ordered.push(c.name);
+    let baseList: string[];
+    if (collection === "image") {
+      baseList = [...DEFAULT_IMAGE_CATEGORIES];
+      allAssets.filter((a) => a.kind === "image").forEach((a) => {
+        if (a.category && !baseList.includes(a.category)) baseList.push(a.category);
+      });
+    } else if (collection === "voice") {
+      baseList = [...DEFAULT_VOICE_CATEGORIES];
+      allAssets.filter((a) => a.kind === "voice").forEach((a) => {
+        if (a.category && !baseList.includes(a.category)) baseList.push(a.category);
+      });
+    } else if (collection === "skill" || collection === "workflow_sop" || collection === "bgm") {
+      baseList = [...DEFAULT_SKILL_CATEGORIES];
+      allSkills.forEach((sk) => {
+        if (sk.category && !baseList.includes(sk.category)) baseList.push(sk.category);
+      });
+    } else {
+      baseList = [...DEFAULT_IMAGE_CATEGORIES, ...DEFAULT_VOICE_CATEGORIES, ...DEFAULT_SKILL_CATEGORIES];
+      allAssets.forEach((a) => {
+        if (a.category && !baseList.includes(a.category)) baseList.push(a.category);
+      });
+      allSkills.forEach((sk) => {
+        if (sk.category && !baseList.includes(sk.category)) baseList.push(sk.category);
+      });
     }
-    return ordered.map((name) => {
-      const fromApi = categories.find((c) => c.name === name);
-      return {
-        name,
-        count: fromApi?.totalCount ?? counts.byCat.get(name) ?? 0,
-      };
-    });
-  }, [categories, counts.byCat]);
+    return baseList.map((name) => ({
+      name,
+      count: counts.byCat.get(name) || 0,
+    }));
+  }, [collection, allAssets, allSkills, counts.byCat]);
 
   const topTags = useMemo(() => {
     const freq = new Map<string, number>();
-    for (const it of allItems) {
-      for (const t of it.tags || []) {
+    const addTags = (tags?: string[]) => {
+      for (const t of tags || []) {
         const clean = String(t || "").trim();
         if (!clean) continue;
         freq.set(clean, (freq.get(clean) || 0) + 1);
       }
+    };
+    if (collection === "all" || collection === "image" || collection === "voice") {
+      allAssets
+        .filter((a) => collection === "all" || a.kind === collection)
+        .forEach((a) => addTags(a.tags));
+    }
+    if (collection === "all" || collection === "skill" || collection === "workflow_sop" || collection === "bgm") {
+      allSkills.forEach((sk) => addTags(sk.tags));
     }
     return Array.from(freq.entries())
       .sort((a, b) => b[1] - a[1])
       .slice(0, 14)
       .map(([tag]) => tag);
-  }, [allItems]);
+  }, [allAssets, allSkills, collection]);
 
   useEffect(() => {
     if (rooms.length > 0 && !rooms.some((r) => r.id === selectedRoomId)) {
@@ -221,39 +501,66 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
   useEffect(() => {
     if (!detailSkill) return;
-    const fresh = allItems.find((x) => x.id === detailSkill.id);
+    const fresh = allSkills.find((x) => x.id === detailSkill.id);
     if (fresh) setDetailSkill(fresh);
-  }, [allItems, detailSkill?.id]);
+  }, [allSkills, detailSkill?.id]);
 
-  const handleUploadPackage = useCallback(
+  useEffect(() => {
+    if (!detailAsset) return;
+    const fresh = allAssets.find((x) => x.id === detailAsset.id);
+    if (fresh) setDetailAsset(fresh);
+  }, [allAssets, detailAsset?.id]);
+
+  // Universal file drop / picker: automatically dispatches images -> 资产图弹窗, audio -> 声音弹窗, zip/md/json -> Skill入库
+  const handleUniversalFiles = useCallback(
     async (files: File[]) => {
-      const valid = files.filter((f) => /\.(zip|md|markdown|json)$/i.test(f.name));
-      const f = valid[0] || files[0];
-      if (!f) return;
-      if (!/\.(zip|md|markdown|json)$/i.test(f.name)) {
-        toast.warning("仅支持上传 .zip / .md / .json 格式的 Skill 或 SOP 资产包");
+      if (!files.length) return;
+      const imgs = files.filter(isImageFile);
+      const audios = files.filter(isAudioFile);
+      const pkgs = files.filter(isSkillFile);
+
+      if (imgs.length > 0) {
+        setEditingAsset(null);
+        setMediaDialogKind("image");
+        setDroppedMediaFiles(imgs);
+        setMediaDialogOpen(true);
         return;
       }
-      setUploadingPkg(true);
-      try {
-        const fd = new FormData();
-        fd.append("file", f);
-        const res = await api<{ skill?: SkillItem }>("/api/v1/skills/upload-package", {
-          method: "POST",
-          body: fd,
-        });
-        toast.success(`已上传技能包「${res?.skill?.name || f.name}」`);
-        reload();
-      } catch (e) {
-        toast.error("上传失败：" + errMsg(e));
-      } finally {
-        setUploadingPkg(false);
+      if (audios.length > 0) {
+        setEditingAsset(null);
+        setMediaDialogKind("voice");
+        setDroppedMediaFiles(audios.slice(0, 1));
+        setMediaDialogOpen(true);
+        return;
       }
+      if (pkgs.length > 0) {
+        const f = pkgs[0];
+        setUploadingPkg(true);
+        try {
+          const fd = new FormData();
+          fd.append("file", f);
+          const res = await api<{ skill?: SkillItem }>("/api/v1/skills/upload-package", {
+            method: "POST",
+            body: fd,
+          });
+          toast.success(`已上传技能包「${res?.skill?.name || f.name}」`);
+          reload();
+        } catch (e) {
+          toast.error("上传失败：" + errMsg(e));
+        } finally {
+          setUploadingPkg(false);
+        }
+        return;
+      }
+      toast.warning("支持上传图片 (PNG/JPG/WEBP/GIF)、声音 (WAV/MP3/M4A/FLAC/OGG) 或技能包 (.zip/.md/.json)");
     },
     [reload]
   );
 
-  const [pickPackage, packageInput] = useFilePicker(handleUploadPackage, { accept: ".zip,.md,.markdown,.json" });
+  const [pickUniversal, universalInput] = useFilePicker(handleUniversalFiles, {
+    accept: ".png,.jpg,.jpeg,.webp,.gif,.svg,.wav,.mp3,.m4a,.flac,.ogg,.aac,.zip,.md,.markdown,.json",
+    multiple: true,
+  });
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -276,11 +583,12 @@ export default function SkillHub({ tool }: ToolPageProps) {
     setDragActive(false);
     const dropped = Array.from(e.dataTransfer?.files || []);
     if (dropped.length > 0) {
-      void handleUploadPackage(dropped);
+      void handleUniversalFiles(dropped);
     }
   };
 
-  const handleImportCanvas = useCallback(
+  // ==================== Skill Actions ====================
+  const handleImportSkillCanvas = useCallback(
     async (item: SkillItem) => {
       const targetRoomId = selectedRoomId || "room-main-studio";
       setImportingId(item.id);
@@ -298,8 +606,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
         const imp = res?.import || {};
         const nCnt = Array.isArray(imp.nodes) ? imp.nodes.length : 0;
         const eCnt = Array.isArray(imp.edges) ? imp.edges.length : 0;
-        const syncNote = imp.syncedToYingce ? "，并已同步至影策本地 skill-packages" : "";
-        toast.success(`已导入「${item.name}」（${nCnt} 节点 / ${eCnt} 连线${syncNote}），正在前往影策无限画布…`);
+        const syncNote = imp.syncedToYingce ? "，并已同步至影策本地目录" : "";
+        toast.success(`已导入「${item.name}」（${nCnt} 节点 / ${eCnt} 连线${syncNote}），正在前往画布…`);
         setDetailSkill(null);
         reload({ silent: true });
         navigate("yingce-collab-canvas", {
@@ -323,7 +631,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
     [selectedRoomId, targetCanvasMode, reload]
   );
 
-  const handleDownload = useCallback(
+  const handleDownloadSkill = useCallback(
     async (item: SkillItem, fmt: "zip" | "md" | "json") => {
       try {
         await downloadFile(
@@ -339,7 +647,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
     [reload]
   );
 
-  const handleLike = useCallback(
+  const handleLikeSkill = useCallback(
     async (item: SkillItem) => {
       setLikingId(item.id);
       try {
@@ -357,7 +665,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
     [reload]
   );
 
-  const handleDelete = useCallback(
+  const handleDeleteSkill = useCallback(
     async (item: SkillItem) => {
       const ok = await confirm({
         title: `删除「${item.name}」？`,
@@ -378,15 +686,162 @@ export default function SkillHub({ tool }: ToolPageProps) {
     [reload]
   );
 
+  // ==================== Media Asset (Image / Voice) Actions ====================
+  const handleImportAssetCanvas = useCallback(
+    async (asset: MediaAsset, nodeKind?: string) => {
+      const targetRoomId = selectedRoomId || "room-main-studio";
+      setImportingId(asset.id);
+      try {
+        const res = await api<{ import?: AssetCanvasImportResult }>("/api/v1/assets/import-canvas", {
+          method: "POST",
+          body: {
+            assetId: asset.id,
+            targetRoomId,
+            canvasNodeKind: nodeKind || asset.canvasNodeKind,
+            anchorX: 180,
+            anchorY: 160,
+            syncYingce: true,
+          },
+        });
+        const imp = res?.import;
+        const nCnt = imp?.nodes?.length || 1;
+        const eCnt = imp?.edges?.length || 0;
+        const syncNote = imp?.syncedToYingce ? "，并已同步原文件至影策本地资产目录" : "";
+        toast.success(
+          `已将${asset.kind === "voice" ? "声音" : "资产图"}「${asset.name}」连入画布（${nCnt} 节点${syncNote}）`
+        );
+        setDetailAsset(null);
+        reload({ silent: true });
+        navigate("yingce-collab-canvas", {
+          sub: {
+            mode: targetCanvasMode,
+            roomId: targetRoomId,
+            importedSkillId: asset.id,
+            importedSkillName: `${asset.kind === "voice" ? "🎙 声音" : "🖼 资产图"} · ${asset.name}`,
+            importedNodes: String(nCnt),
+            importedEdges: String(eCnt),
+            syncedPath: String(imp?.yingceAssetPath || ""),
+            importNonce: String(Date.now()),
+          },
+        });
+      } catch (e) {
+        toast.error("连入画布失败：" + errMsg(e));
+      } finally {
+        setImportingId("");
+      }
+    },
+    [selectedRoomId, targetCanvasMode, reload]
+  );
+
+  const handleSaveAssetLocal = useCallback(
+    async (asset: MediaAsset) => {
+      setSavingLocalId(asset.id);
+      try {
+        const res = await api<{ saved?: AssetLocalSaveResult }>("/api/v1/assets/save-local", {
+          method: "POST",
+          body: { assetId: asset.id },
+        });
+        const folder = res?.saved?.folderPath || "";
+        toast.success(`已留存本地资产库${folder ? `：${folder}` : ""}`);
+        reload({ silent: true });
+      } catch (e) {
+        toast.error("留存本地失败：" + errMsg(e));
+      } finally {
+        setSavingLocalId("");
+      }
+    },
+    [reload]
+  );
+
+  const handleChangeAssetVisibility = useCallback(
+    async (asset: MediaAsset, nextVis: AssetVisibility) => {
+      setChangingVisId(asset.id);
+      try {
+        await api("/api/v1/assets/visibility", {
+          method: "POST",
+          body: { assetId: asset.id, visibility: nextVis },
+        });
+        toast.success(`「${asset.name}」已切换为：${visibilityLabel(nextVis)}`);
+        reload({ silent: true });
+      } catch (e) {
+        toast.error("切换共享状态失败：" + errMsg(e));
+      } finally {
+        setChangingVisId("");
+      }
+    },
+    [reload]
+  );
+
+  const handleDownloadAsset = useCallback(
+    async (asset: MediaAsset, fileId?: string) => {
+      try {
+        const fallback =
+          !fileId && asset.files.length > 1
+            ? `${asset.slug || asset.id}.zip`
+            : asset.files.find((f) => f.id === fileId)?.filename || asset.files[0]?.filename || asset.name;
+        const url = `/api/v1/assets/download?id=${encodeURIComponent(asset.id)}${
+          fileId ? `&fileId=${encodeURIComponent(fileId)}` : ""
+        }`;
+        await downloadFile(url, fallback);
+        toast.success(`已开始下载「${asset.name}」`);
+        reload({ silent: true });
+      } catch (e) {
+        toast.error("下载失败：" + errMsg(e));
+      }
+    },
+    [reload]
+  );
+
+  const handleLikeAsset = useCallback(
+    async (asset: MediaAsset) => {
+      setLikingId(asset.id);
+      try {
+        await api("/api/v1/assets/like", {
+          method: "POST",
+          body: { assetId: asset.id },
+        });
+        reload({ silent: true });
+      } catch (e) {
+        toast.error(errMsg(e));
+      } finally {
+        setLikingId("");
+      }
+    },
+    [reload]
+  );
+
+  const handleDeleteAsset = useCallback(
+    async (asset: MediaAsset) => {
+      const ok = await confirm({
+        title: `删除「${asset.name}」？`,
+        message: "删除后原媒体文件将从资产库移除，确认继续吗？",
+        confirmText: "确认删除",
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await api(`/api/v1/assets/${encodeURIComponent(asset.id)}`, { method: "DELETE" });
+        toast.success(`已删除「${asset.name}」`);
+        setDetailAsset(null);
+        reload();
+      } catch (e) {
+        toast.error("删除失败：" + errMsg(e));
+      }
+    },
+    [reload]
+  );
+
   const roomOptions =
     rooms.length > 0
       ? rooms.map((r) => ({ value: r.id, label: `${r.name || r.id} (${r.id})` }))
       : [{ value: "room-main-studio", label: "默认画布主房间 (room-main-studio)" }];
 
-  const hasFilters = Boolean(collection !== "all" || filterCategory || filterTag || query.trim());
+  const hasFilters = Boolean(collection !== "all" || scopeFilter !== "all" || filterCategory || filterTag || query.trim());
 
   const activeScopeTitle = useMemo(() => {
     if (filterCategory) return filterCategory;
+    if (collection === "image") return "资产图共享库";
+    if (collection === "voice") return "声音共享库";
     if (collection === "skill") return "Agent Skills";
     if (collection === "workflow_sop") return "流程规范 SOP";
     if (collection === "bgm") return "BGM 音乐配乐技能";
@@ -397,12 +852,20 @@ export default function SkillHub({ tool }: ToolPageProps) {
     Boolean(bgmSkill) &&
     !debouncedQuery.trim() &&
     !filterTag &&
-    (collection === "all" || collection === "skill" || collection === "bgm") &&
+    scopeFilter !== "local" &&
+    (collection === "skill" || collection === "bgm") &&
     (!filterCategory || filterCategory === bgmSkill?.category);
+
+  const openPublishMedia = (kind: MediaAssetKind) => {
+    setEditingAsset(null);
+    setDroppedMediaFiles([]);
+    setMediaDialogKind(kind);
+    setMediaDialogOpen(true);
+  };
 
   return (
     <Page width="flush">
-      {packageInput}
+      {universalInput}
 
       <div
         className={s.layout}
@@ -410,7 +873,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
-        {/* 左侧集合 / 分类 / 标签导航栏 */}
+        {/* 左侧统一资产集合 / 共享私存视角 / 分类 / 标签导航栏 */}
         <aside className={s.rail}>
           <div className={s.railBrand}>
             <span className={s.railTitle}>
@@ -420,25 +883,48 @@ export default function SkillHub({ tool }: ToolPageProps) {
             <Badge tone="accent">{counts.total}</Badge>
           </div>
 
-          {/* 拖拽上传区 */}
+          {/* 统一拖拽上传区：图片 / 声音 / Skill 自动分流 */}
           <button
             type="button"
             className={`${s.dropZone} ${dragActive ? s.dropZoneActive : ""}`}
-            onClick={pickPackage}
+            onClick={pickUniversal}
             disabled={uploadingPkg}
           >
             <UploadCloud size={20} />
             <span className={s.dropZoneTitle}>
-              {uploadingPkg ? "正在解析入库…" : "拖拽或点击上传技能包"}
+              {uploadingPkg ? "正在解析入库…" : "拖拽或点击上传资产"}
             </span>
-            <span className={s.dropZoneSub}>支持 .zip / .md / .json（自动解析）</span>
+            <span className={s.dropZoneSub}>图片 · 声音音频 · .zip/.md/.json</span>
           </button>
 
-          {/* 集合视角 */}
+          {/* 共享库 / 本地私库 一键切换 */}
+          <div className={s.railScopeBar} role="tablist" aria-label="共享与本地私存筛选">
+            {(
+              [
+                { id: "all", label: "全部" },
+                { id: "shared", label: "共享库" },
+                { id: "local", label: `本地(${counts.localCount})` },
+              ] as Array<{ id: AssetScopeFilter; label: string }>
+            ).map((sc) => (
+              <button
+                key={sc.id}
+                type="button"
+                role="tab"
+                aria-selected={scopeFilter === sc.id}
+                className={`${s.railScopeBtn} ${scopeFilter === sc.id ? s.railScopeBtnActive : ""}`}
+                onClick={() => setScopeFilter(sc.id)}
+              >
+                {sc.label}
+              </button>
+            ))}
+          </div>
+
+          {/* 资产集合 */}
           <div className={s.railSection}>
             <div className={s.railSectionLabel}>
               <span>资产集合</span>
             </div>
+
             <button
               type="button"
               className={`${s.railItem} ${collection === "all" && !filterCategory ? s.railItemActive : ""}`}
@@ -452,6 +938,36 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 <span className="hh-ellipsis">全部资产与技能</span>
               </span>
               <span className={s.railCount}>{counts.total}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`${s.railItem} ${s.railItemImage} ${collection === "image" && !filterCategory ? s.railItemActive : ""}`}
+              onClick={() => {
+                setCollection("image");
+                setFilterCategory("");
+              }}
+            >
+              <span className={s.railItemLeft}>
+                <ImageIcon size={15} style={{ color: "#2d8cf0" }} />
+                <span className="hh-ellipsis">资产图库</span>
+              </span>
+              <span className={s.railCount}>{counts.images}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`${s.railItem} ${s.railItemVoice} ${collection === "voice" && !filterCategory ? s.railItemActive : ""}`}
+              onClick={() => {
+                setCollection("voice");
+                setFilterCategory("");
+              }}
+            >
+              <span className={s.railItemLeft}>
+                <Mic size={15} style={{ color: "#a855f7" }} />
+                <span className="hh-ellipsis">声音库</span>
+              </span>
+              <span className={s.railCount}>{counts.voices}</span>
             </button>
 
             <button
@@ -500,10 +1016,16 @@ export default function SkillHub({ tool }: ToolPageProps) {
             </button>
           </div>
 
-          {/* 专业分类目录 */}
+          {/* 分类目录 */}
           <div className={s.railSection}>
             <div className={s.railSectionLabel}>
-              <span>制作工艺分类</span>
+              <span>
+                {collection === "image"
+                  ? "资产图分类"
+                  : collection === "voice"
+                    ? "声音分类"
+                    : "资产与工艺分类"}
+              </span>
               {filterCategory && (
                 <button
                   type="button"
@@ -529,7 +1051,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
                   type="button"
                   className={`${s.railItem} ${active ? s.railItemActive : ""}`}
                   onClick={() => {
-                    setCollection("all");
                     setFilterCategory((cur) => (cur === cat.name ? "" : cat.name));
                   }}
                 >
@@ -581,16 +1102,40 @@ export default function SkillHub({ tool }: ToolPageProps) {
             </div>
           )}
 
-          {/* 底部状态提示 */}
+          {/* 底部本地留存库 & 影策连通状态 */}
           <div className={s.railFooter}>
-            <Badge tone={yingceStatus?.detected ? "success" : "neutral"} dot={Boolean(yingceStatus?.detected)}>
-              {yingceStatus?.detected
-                ? `影策技能目录已连通 (${yingceStatus.existingPkgCount})`
-                : "支持一键导入 9 大 AI 工具"}
+            <Badge tone={yingceStatus?.detected || localVault?.yingceDetected ? "success" : "neutral"} dot>
+              {yingceStatus?.detected || localVault?.yingceDetected
+                ? `影策画布已直连 (${yingceStatus?.existingPkgCount || 0} 技能)`
+                : "随时一键连接影策 / 协作画布"}
             </Badge>
-            <span className="hh-xs hh-subtle">
-              Antigravity · Codex · Claude · DeepSeek · Cursor · Windsurf
-            </span>
+            {localVault?.dir && (
+              <div className="hh-row hh-between hh-gap-1">
+                <span className="hh-xs hh-subtle hh-ellipsis" title={localVault.dir}>
+                  本地库：{localVault.savedCount} 项已留存
+                </span>
+                {inShell && (
+                  <button
+                    type="button"
+                    style={{
+                      border: "none",
+                      background: "none",
+                      color: "var(--accent-text)",
+                      cursor: "pointer",
+                      fontSize: 11,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 3,
+                    }}
+                    onClick={() => openInExplorer(localVault.dir, false)}
+                    title={`打开本机资产库目录：${localVault.dir}`}
+                  >
+                    <FolderOpen size={11} />
+                    打开
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </aside>
 
@@ -600,7 +1145,12 @@ export default function SkillHub({ tool }: ToolPageProps) {
             <div className={s.topRow}>
               <div className={s.topHeading}>
                 <h2 className={s.topTitle}>{activeScopeTitle}</h2>
-                <Badge tone="accent">显示 {items.length} 项</Badge>
+                <Badge tone="accent">显示 {feedEntries.length} 项</Badge>
+                {scopeFilter !== "all" && (
+                  <Badge tone={scopeFilter === "local" ? "success" : "info"}>
+                    {scopeFilter === "local" ? "仅看本地私存 / 已留存" : "仅看共享库"}
+                  </Badge>
+                )}
                 {filterTag && (
                   <Tag active onRemove={() => setFilterTag("")}>
                     #{filterTag}
@@ -612,6 +1162,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                     variant="ghost"
                     onClick={() => {
                       setCollection("all");
+                      setScopeFilter("all");
                       setFilterCategory("");
                       setFilterTag("");
                       setQuery("");
@@ -623,12 +1174,25 @@ export default function SkillHub({ tool }: ToolPageProps) {
               </div>
 
               <div className="hh-row-wrap hh-gap-2">
-                <Button size="sm" icon={<FileUp size={14} />} loading={uploadingPkg} onClick={pickPackage}>
-                  上传 .zip/.md/.json
+                <Button
+                  size="sm"
+                  variant={collection === "image" ? "primary" : "soft"}
+                  icon={<ImageIcon size={14} />}
+                  onClick={() => openPublishMedia("image")}
+                >
+                  上传资产图
                 </Button>
                 <Button
                   size="sm"
-                  variant="primary"
+                  variant={collection === "voice" ? "primary" : "soft"}
+                  icon={<Mic size={14} />}
+                  onClick={() => openPublishMedia("voice")}
+                >
+                  上传声音
+                </Button>
+                <Button
+                  size="sm"
+                  variant={collection === "image" || collection === "voice" ? "secondary" : "primary"}
                   icon={<Plus size={14} />}
                   onClick={() => {
                     setEditingSkill(null);
@@ -645,7 +1209,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 size="sm"
                 value={query}
                 onChange={setQuery}
-                placeholder="搜索 Skill 名称、用途、提示词、标签或 SOP 步骤…"
+                placeholder="搜索角色资产图、声音音色、参考台词、Skill 提示词或标签…"
                 style={{ flex: 1, minWidth: 220 }}
               />
               <Select
@@ -682,17 +1246,17 @@ export default function SkillHub({ tool }: ToolPageProps) {
               <div className="hh-row-wrap hh-gap-2">
                 <span className="hh-xs hh-muted hh-row hh-gap-1">
                   <Waypoints size={13} />
-                  影策画布同步目标：
+                  画布直连目标：
                 </span>
                 <Select
                   size="sm"
                   value={targetCanvasMode}
                   options={[
-                    { value: "native", label: "影策无限画布 (同步 skill-packages)" },
-                    { value: "collab", label: "云端多人协作画布 (自动聚焦节点)" },
+                    { value: "native", label: "影策无限画布 (同步资产图/声音/技能目录)" },
+                    { value: "collab", label: "云端多人协作画布 (直插图片/音频/流程节点)" },
                   ]}
                   onChange={(e) => setTargetCanvasMode(e.target.value === "collab" ? "collab" : "native")}
-                  style={{ minWidth: 210 }}
+                  style={{ minWidth: 240 }}
                   aria-label="选择导入后直达的画布模式"
                 />
                 {targetCanvasMode === "collab" && (
@@ -707,13 +1271,13 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 )}
               </div>
               <span className="hh-xs hh-subtle">
-                所有 Skill 均支持一键写入 Antigravity / Codex / Claude / DeepSeek / Cursor / Windsurf / 影策
+                资产图 / 声音 / Skill 均可「分享共享」或「本地私存」，并随时一键连接画布（画布内也可反向打开资产库）
               </span>
             </div>
           </header>
 
           <div className={s.contentScroll}>
-            {/* 融合后的 BGM 配乐 Agent Skill 焦点横幅 */}
+            {/* BGM 配乐 Agent Skill 横幅（仅在 Skill/BGM 视图展示） */}
             {showBgmSpotlight && bgmSkill && (
               <div className={s.bgmSpotlight}>
                 <div className={s.bgmSpotlightMain}>
@@ -746,22 +1310,23 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
             {loading && !data ? (
               <Card>
-                <LoadingBlock rows={6} label="加载资产与 Skill 技能库…" />
+                <LoadingBlock rows={6} label="加载资产图库、声音库与 Skill 技能库…" />
               </Card>
             ) : error ? (
               <ErrorState error={error} onRetry={() => reload()} />
-            ) : items.length === 0 ? (
+            ) : feedEntries.length === 0 ? (
               <Card>
                 <EmptyState
                   cat
-                  title={hasFilters ? "当前筛选条件下暂无 Skill 或流程规范" : "资产与 Skill 库还是空的"}
-                  description="拖拽 .zip / .md / .json 到左侧上传区，或点击右上角「发布 Skill / SOP」即可快速入库"
+                  title={hasFilters ? "当前筛选条件下暂无匹配资产" : "资产库还是空的"}
+                  description="拖拽图片、声音音频或 .zip/.md/.json 到左侧上传区，即可分享或留存到本地私库"
                   action={
                     hasFilters ? (
                       <Button
                         size="sm"
                         onClick={() => {
                           setCollection("all");
+                          setScopeFilter("all");
                           setFilterCategory("");
                           setFilterTag("");
                           setQuery("");
@@ -770,24 +1335,280 @@ export default function SkillHub({ tool }: ToolPageProps) {
                         清空全部筛选
                       </Button>
                     ) : (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        icon={<Plus size={14} />}
-                        onClick={() => {
-                          setEditingSkill(null);
-                          setEditorOpen(true);
-                        }}
-                      >
-                        发布首个 Skill / SOP
-                      </Button>
+                      <div className="hh-row hh-gap-2">
+                        <Button size="sm" variant="primary" icon={<ImageIcon size={14} />} onClick={() => openPublishMedia("image")}>
+                          上传资产图
+                        </Button>
+                        <Button size="sm" variant="soft" icon={<Mic size={14} />} onClick={() => openPublishMedia("voice")}>
+                          上传声音
+                        </Button>
+                      </div>
                     )
                   }
                 />
               </Card>
             ) : viewMode === "grid" ? (
               <div className={s.grid}>
-                {items.map((item) => {
+                {feedEntries.map((entry) => {
+                  if (entry.entryType === "asset") {
+                    const asset = entry.asset;
+                    const isVoice = asset.kind === "voice";
+                    const isPlaying = playingAssetId === asset.id;
+                    const canManage =
+                      !asset.builtIn && (isAdmin() || (asset.authorId && asset.authorId === effectiveUserId()));
+                    const tags = (asset.tags || []).slice(0, 4);
+                    const nextToggleVis: AssetVisibility = asset.visibility === "local" ? "public" : "local";
+
+                    return (
+                      <article key={asset.id} className={s.mediaCard}>
+                        <div
+                          className={s.cardAccentStrip}
+                          style={{ background: isVoice ? "#a855f7" : "#2d8cf0" }}
+                        />
+
+                        {/* 视觉预览头：资产图缩略图 / 声音实时波形试听播放器 */}
+                        {isVoice ? (
+                          <div className={s.voiceHero}>
+                            <div className={s.voiceHeroTop}>
+                              <button
+                                type="button"
+                                className={s.voicePlayBtn}
+                                onClick={() => togglePlayVoice(asset)}
+                                title={isPlaying ? "暂停试听" : "在线试听此声音"}
+                                aria-label={isPlaying ? "暂停试听" : "在线试听"}
+                              >
+                                {isPlaying ? <Pause size={16} /> : <Play size={16} style={{ marginLeft: 2 }} />}
+                              </button>
+                              <div className={s.voiceWaveWrap}>
+                                <div className={s.voiceWaveBars} aria-hidden="true">
+                                  {WAVE_BAR_HEIGHTS.map((h, i) => (
+                                    <span
+                                      key={i}
+                                      className={`${s.voiceWaveBar} ${isPlaying ? s.voiceWaveBarActive : ""}`}
+                                      style={{
+                                        height: `${h}%`,
+                                        animationDelay: `${(i % 5) * 0.11}s`,
+                                      }}
+                                    />
+                                  ))}
+                                </div>
+                                <div className={s.voiceProgressTrack}>
+                                  <div
+                                    className={s.voiceProgressFill}
+                                    style={{ width: `${isPlaying ? audioProgress : 0}%` }}
+                                  />
+                                </div>
+                              </div>
+                              <span className="hh-xs hh-mono" style={{ fontWeight: 600 }}>
+                                {formatDurationShort(asset.durationSec)}
+                              </span>
+                            </div>
+                            <div className="hh-row-wrap hh-between hh-gap-1">
+                              <div className="hh-row-wrap hh-gap-1">
+                                {asset.voiceMeta?.gender && <Badge tone="accent">{asset.voiceMeta.gender}</Badge>}
+                                {asset.voiceMeta?.style && <Badge tone="info">{asset.voiceMeta.style}</Badge>}
+                                {asset.voiceMeta?.emotion && <Badge tone="neutral">{asset.voiceMeta.emotion}</Badge>}
+                              </div>
+                              <Badge
+                                tone={asset.visibility === "local" ? "success" : "info"}
+                                icon={asset.visibility === "local" ? <Lock size={10} /> : <Globe2 size={10} />}
+                              >
+                                {visibilityLabel(asset.visibility)}
+                              </Badge>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className={s.mediaThumbWrap} onClick={() => setDetailAsset(asset)}>
+                            <img
+                              src={authMediaUrl(asset.mediaUrl)}
+                              alt={asset.name}
+                              loading="lazy"
+                              className={s.mediaThumbImg}
+                            />
+                            <div className={s.mediaOverlayTop}>
+                              <span className={s.mediaPill}>
+                                {asset.visibility === "local" ? <Lock size={10} /> : asset.visibility === "team" ? <Users size={10} /> : <Globe2 size={10} />}
+                                {visibilityLabel(asset.visibility)}
+                              </span>
+                              {asset.files.length > 1 && (
+                                <span className={s.mediaPill}>
+                                  <Layers size={10} />
+                                  {asset.files.length} 张图集
+                                </span>
+                              )}
+                            </div>
+                            <div className={s.mediaOverlayBot}>
+                              <span className={s.mediaPill}>
+                                {asset.width && asset.height
+                                  ? `${asset.width}×${asset.height}`
+                                  : formatBytesShort(asset.sizeBytes)}
+                              </span>
+                              <button
+                                type="button"
+                                className={s.mediaZoomBtn}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setLightboxAsset(asset);
+                                }}
+                                title="全屏放大预览"
+                              >
+                                <Maximize2 size={11} />
+                                大图
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* 标题与作者 */}
+                        <div className={s.cardTopRow}>
+                          <div className={s.cardTitleWrap}>
+                            <button
+                              type="button"
+                              className={s.cardTitle}
+                              onClick={() => setDetailAsset(asset)}
+                            >
+                              {asset.name}
+                            </button>
+                            <span className="hh-xs hh-subtle">
+                              {asset.authorName || "团队"} · {formatBytesShort(asset.sizeBytes)}
+                            </span>
+                          </div>
+                          <Badge tone={isVoice ? "warning" : "info"}>{isVoice ? "声音" : "资产图"}</Badge>
+                        </div>
+
+                        <div className="hh-row-wrap hh-gap-1">
+                          <Badge tone="neutral">{asset.category}</Badge>
+                          {asset.localSaved && (
+                            <Badge tone="success" icon={<CheckCircle2 size={10} />}>
+                              已存本地
+                            </Badge>
+                          )}
+                          {asset.builtIn && <Badge tone="success">官方示范</Badge>}
+                        </div>
+
+                        {/* 声音展示参考台词 / 资产图展示提示词或简介 */}
+                        {isVoice && asset.voiceMeta?.sampleText ? (
+                          <p className={s.voiceScriptQuote}>“{asset.voiceMeta.sampleText}”</p>
+                        ) : (
+                          <p className={s.cardPurpose}>
+                            {asset.description || asset.prompt || "可直接连入画布复用或留存到本地目录"}
+                          </p>
+                        )}
+
+                        {tags.length > 0 && (
+                          <div className={s.tagRow}>
+                            {tags.map((t) => (
+                              <Tag
+                                key={t}
+                                active={filterTag === t}
+                                onClick={() => setFilterTag((cur) => (cur === t ? "" : t))}
+                              >
+                                #{t}
+                              </Tag>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className={s.metaStats}>
+                          <span className={s.metaItem}>
+                            <Flame size={12} />
+                            入画布 {asset.importsCount || 0}
+                          </span>
+                          <span className={s.metaItem}>
+                            <Download size={12} />
+                            {asset.downloads || 0}
+                          </span>
+                          <span className={s.metaItem}>
+                            {isVoice
+                              ? asset.recommendedModel || "Index-TTS2"
+                              : asset.canvasNodeKind === "character"
+                                ? "角色卡"
+                                : asset.canvasNodeKind === "scene"
+                                  ? "场景卡"
+                                  : "视觉参考"}
+                          </span>
+                        </div>
+
+                        <div className={s.cardFooter}>
+                          <div className={s.primaryActionRow}>
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              block
+                              icon={<Zap size={13} />}
+                              loading={importingId === asset.id}
+                              onClick={() => handleImportAssetCanvas(asset)}
+                            >
+                              入画布
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={asset.localSaved ? "secondary" : "soft"}
+                              block
+                              icon={asset.localSaved ? <CheckCircle2 size={13} /> : <HardDrive size={13} />}
+                              loading={savingLocalId === asset.id}
+                              onClick={() => handleSaveAssetLocal(asset)}
+                              title={asset.localVaultPath ? `已留存：${asset.localVaultPath}` : "保存到我的本机资产库目录"}
+                            >
+                              {asset.localSaved ? "已存本地" : "留存本地"}
+                            </Button>
+                          </div>
+
+                          <div className={s.secondaryActionRow}>
+                            <div className="hh-row hh-gap-1">
+                              {canManage && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  icon={asset.visibility === "local" ? <Share2 size={12} /> : <Lock size={12} />}
+                                  loading={changingVisId === asset.id}
+                                  onClick={() => handleChangeAssetVisibility(asset, nextToggleVis)}
+                                  title={
+                                    asset.visibility === "local"
+                                      ? "一键公开分享到共享库"
+                                      : "切换为仅自己本地私存"
+                                  }
+                                >
+                                  {asset.visibility === "local" ? "分享出来" : "转私存"}
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                icon={<Download size={12} />}
+                                onClick={() => handleDownloadAsset(asset)}
+                                title="下载原文件"
+                              >
+                                下载
+                              </Button>
+                            </div>
+                            <div className="hh-row hh-gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                icon={<ThumbsUp size={12} />}
+                                loading={likingId === asset.id}
+                                onClick={() => handleLikeAsset(asset)}
+                              >
+                                {asset.likes || 0}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                icon={<Eye size={12} />}
+                                onClick={() => setDetailAsset(asset)}
+                              >
+                                详情
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  }
+
+                  // Skill / SOP Card (preserved 100% cleanly)
+                  const item = entry.skill;
                   const isSop = item.kind === "workflow_sop";
                   const isBgm = isBgmSkillItem(item);
                   const vis = getCategoryVisual(item.category || "通用工具", isBgm);
@@ -804,10 +1625,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
                       <div className={s.cardTopRow}>
                         <div className="hh-row hh-gap-2" style={{ minWidth: 0, alignItems: "flex-start", flex: 1 }}>
-                          <div
-                            className={s.cardIconBox}
-                            style={{ color: vis.color }}
-                          >
+                          <div className={s.cardIconBox} style={{ color: vis.color }}>
                             {vis.icon}
                           </div>
                           <div className={s.cardTitleWrap}>
@@ -823,9 +1641,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                             </span>
                           </div>
                         </div>
-                        <Badge tone={isSop ? "info" : "accent"}>
-                          {isSop ? "SOP" : "Skill"}
-                        </Badge>
+                        <Badge tone={isSop ? "info" : "accent"}>{isSop ? "SOP" : "Skill"}</Badge>
                       </div>
 
                       <div className="hh-row-wrap hh-gap-1">
@@ -836,6 +1652,11 @@ export default function SkillHub({ tool }: ToolPageProps) {
                           </Badge>
                         )}
                         {item.builtIn && !isBgm && <Badge tone="success">官方内置</Badge>}
+                        {item.visibility === "local" && (
+                          <Badge tone="success" icon={<Lock size={10} />}>
+                            本地私存
+                          </Badge>
+                        )}
                         {item.visibility === "paid_cloud_only" && (
                           <Badge tone="warning" icon={<Lock size={10} />}>
                             云端核心
@@ -895,7 +1716,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                             block
                             icon={<Zap size={13} />}
                             loading={importingId === item.id}
-                            onClick={() => handleImportCanvas(item)}
+                            onClick={() => handleImportSkillCanvas(item)}
                           >
                             入影策画布
                           </Button>
@@ -903,13 +1724,13 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
                         <div className={s.secondaryActionRow}>
                           <div className="hh-row hh-gap-1">
-                            <Button size="sm" variant="ghost" onClick={() => handleDownload(item, "zip")} title="打包下载 ZIP">
+                            <Button size="sm" variant="ghost" onClick={() => handleDownloadSkill(item, "zip")} title="打包下载 ZIP">
                               .zip
                             </Button>
-                            <Button size="sm" variant="ghost" onClick={() => handleDownload(item, "md")} title="下载 Markdown">
+                            <Button size="sm" variant="ghost" onClick={() => handleDownloadSkill(item, "md")} title="下载 Markdown">
                               .md
                             </Button>
-                            <Button size="sm" variant="ghost" onClick={() => handleDownload(item, "json")} title="下载 JSON">
+                            <Button size="sm" variant="ghost" onClick={() => handleDownloadSkill(item, "json")} title="下载 JSON">
                               .json
                             </Button>
                           </div>
@@ -919,7 +1740,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                               variant="ghost"
                               icon={<ThumbsUp size={12} />}
                               loading={likingId === item.id}
-                              onClick={() => handleLike(item)}
+                              onClick={() => handleLikeSkill(item)}
                             >
                               {item.likes || 0}
                             </Button>
@@ -939,79 +1760,111 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 })}
               </div>
             ) : (
-              /* 紧凑列表视图 */
+              /* 紧凑列表视图：同样支持资产图 / 声音 / Skill */
               <div className={s.list}>
-                {items.map((item) => {
-                  const isSop = item.kind === "workflow_sop";
-                  const isBgm = isBgmSkillItem(item);
-                  const stepCount = Array.isArray(item.sopSteps) ? item.sopSteps.length : 0;
-
-                  return (
-                    <article
-                      key={item.id}
-                      className={`${s.listRow} ${isBgm ? s.listRowBgm : ""}`}
-                    >
-                      <div className={s.listMain}>
-                        <div className="hh-row-wrap hh-gap-2">
-                          <button
-                            type="button"
-                            className={s.cardTitle}
-                            onClick={() => setDetailSkill(item)}
+                {feedEntries.map((entry) => {
+                  if (entry.entryType === "asset") {
+                    const asset = entry.asset;
+                    const isVoice = asset.kind === "voice";
+                    const isPlaying = playingAssetId === asset.id;
+                    return (
+                      <article key={asset.id} className={s.listRow}>
+                        <div className="hh-row hh-gap-3" style={{ minWidth: 0 }}>
+                          {isVoice ? (
+                            <button
+                              type="button"
+                              className={s.voicePlayBtn}
+                              style={{ width: 34, height: 34 }}
+                              onClick={() => togglePlayVoice(asset)}
+                            >
+                              {isPlaying ? <Pause size={14} /> : <Play size={14} style={{ marginLeft: 2 }} />}
+                            </button>
+                          ) : (
+                            <img
+                              src={authMediaUrl(asset.mediaUrl)}
+                              alt={asset.name}
+                              className={s.listThumb}
+                              onClick={() => setLightboxAsset(asset)}
+                              style={{ cursor: "pointer" }}
+                            />
+                          )}
+                          <div className="hh-col" style={{ gap: 4, minWidth: 0 }}>
+                            <div className="hh-row-wrap hh-gap-2">
+                              <button type="button" className={s.cardTitle} onClick={() => setDetailAsset(asset)}>
+                                {asset.name}
+                              </button>
+                              <Badge tone={isVoice ? "warning" : "info"}>{isVoice ? "声音" : "资产图"}</Badge>
+                              <Badge tone="neutral">{asset.category}</Badge>
+                              <Badge tone={asset.visibility === "local" ? "success" : "accent"}>
+                                {visibilityLabel(asset.visibility)}
+                              </Badge>
+                              {asset.localSaved && <Badge tone="success">已存本地</Badge>}
+                            </div>
+                            <span className="hh-xs hh-muted hh-ellipsis">
+                              {isVoice
+                                ? asset.voiceMeta?.sampleText || asset.description || "可试听并一键连入画布"
+                                : asset.description || asset.prompt || "可一键连入画布或留存本地"}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="hh-row-wrap hh-gap-1">
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            icon={<Zap size={12} />}
+                            loading={importingId === asset.id}
+                            onClick={() => handleImportAssetCanvas(asset)}
                           >
+                            入画布
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="soft"
+                            icon={<HardDrive size={12} />}
+                            loading={savingLocalId === asset.id}
+                            onClick={() => handleSaveAssetLocal(asset)}
+                          >
+                            {asset.localSaved ? "已存本地" : "留存本地"}
+                          </Button>
+                          <Button size="sm" variant="ghost" icon={<Eye size={12} />} onClick={() => setDetailAsset(asset)}>
+                            详情
+                          </Button>
+                        </div>
+                      </article>
+                    );
+                  }
+
+                  const item = entry.skill;
+                  const isSop = item.kind === "workflow_sop";
+                  return (
+                    <article key={item.id} className={s.listRow}>
+                      <div className="hh-col" style={{ gap: 4, minWidth: 0 }}>
+                        <div className="hh-row-wrap hh-gap-2">
+                          <button type="button" className={s.cardTitle} onClick={() => setDetailSkill(item)}>
                             {item.name}
                           </button>
-                          <Badge tone={isSop ? "info" : "accent"}>{isSop ? "流程 SOP" : "Agent Skill"}</Badge>
+                          <Badge tone={isSop ? "info" : "accent"}>{isSop ? "SOP" : "Skill"}</Badge>
                           <Badge tone="neutral">{item.category || "通用工具"}</Badge>
-                          {isBgm && (
-                            <Badge tone="success" icon={<Music2 size={10} />}>
-                              原 BGM 推荐库已融合 · 配合 AI Agent 使用
-                            </Badge>
-                          )}
                           <span className="hh-xs hh-subtle">
-                            v{item.version || "1.0.0"} · {stepCount} 步 · 导入 {item.importsCount || 0}
+                            v{item.version || "1.0.0"} · {item.authorName || "团队"}
                           </span>
                         </div>
-                        <div className="hh-xs hh-muted hh-ellipsis" title={item.purpose}>
-                          {item.purpose || "暂无用途简介"}
-                        </div>
+                        <span className="hh-xs hh-muted hh-ellipsis">{item.purpose}</span>
                       </div>
-
-                      <div className={s.listActions}>
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          icon={<Bot size={13} />}
-                          onClick={() => setAiInstallSkill(item)}
-                        >
-                          一键导入 AI 工具
+                      <div className="hh-row-wrap hh-gap-1">
+                        <Button size="sm" variant="primary" icon={<Bot size={12} />} onClick={() => setAiInstallSkill(item)}>
+                          AI 导入
                         </Button>
                         <Button
                           size="sm"
                           variant="soft"
-                          icon={<Zap size={13} />}
+                          icon={<Zap size={12} />}
                           loading={importingId === item.id}
-                          onClick={() => handleImportCanvas(item)}
+                          onClick={() => handleImportSkillCanvas(item)}
                         >
                           入画布
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => handleDownload(item, "zip")}>
-                          .zip
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          icon={<ThumbsUp size={12} />}
-                          loading={likingId === item.id}
-                          onClick={() => handleLike(item)}
-                        >
-                          {item.likes || 0}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          icon={<Eye size={12} />}
-                          onClick={() => setDetailSkill(item)}
-                        >
+                        <Button size="sm" variant="ghost" onClick={() => setDetailSkill(item)}>
                           详情
                         </Button>
                       </div>
@@ -1022,24 +1875,95 @@ export default function SkillHub({ tool }: ToolPageProps) {
             )}
           </div>
         </section>
-
-        {/* 全区域拖拽上传提示层 */}
-        {dragActive && (
-          <div className={s.dragOverlay}>
-            <div className={s.dragOverlayBox}>
-              <UploadCloud size={34} />
-              <strong>松开鼠标立即上传技能包 / SOP</strong>
-              <span className="hh-xs hh-muted">支持 .zip / .md / .json（自动解析节点与提示词）</span>
-            </div>
-          </div>
-        )}
       </div>
 
+      {/* 全屏大图 Lightbox */}
+      {lightboxAsset && (
+        <div className={s.lightboxBackdrop} onClick={() => setLightboxAsset(null)}>
+          <img
+            src={authMediaUrl(lightboxAsset.mediaUrl)}
+            alt={lightboxAsset.name}
+            className={s.lightboxImg}
+            onClick={(e) => e.stopPropagation()}
+          />
+          <div className="hh-row-wrap hh-gap-2" onClick={(e) => e.stopPropagation()}>
+            <Badge tone="info">{lightboxAsset.name}</Badge>
+            {lightboxAsset.width && lightboxAsset.height && (
+              <Badge tone="neutral">
+                {lightboxAsset.width}×{lightboxAsset.height}
+              </Badge>
+            )}
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Zap size={13} />}
+              onClick={() => {
+                const target = lightboxAsset;
+                setLightboxAsset(null);
+                void handleImportAssetCanvas(target);
+              }}
+            >
+              一键连入画布
+            </Button>
+            <Button
+              size="sm"
+              variant="soft"
+              icon={<HardDrive size={13} />}
+              onClick={() => void handleSaveAssetLocal(lightboxAsset)}
+            >
+              留存到本地
+            </Button>
+            <Button size="sm" variant="secondary" icon={<X size={13} />} onClick={() => setLightboxAsset(null)}>
+              关闭预览
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* 资产图 / 声音 上传与编辑弹窗 */}
+      <MediaAssetPublishDialog
+        open={mediaDialogOpen}
+        initialKind={mediaDialogKind}
+        editing={editingAsset}
+        initialFiles={droppedMediaFiles}
+        onClose={() => {
+          setMediaDialogOpen(false);
+          setEditingAsset(null);
+          setDroppedMediaFiles([]);
+        }}
+        onSaved={() => reload()}
+      />
+
+      {/* 资产图 / 声音 详情抽屉 */}
+      <MediaAssetDetailSheet
+        asset={detailAsset}
+        importing={Boolean(detailAsset && importingId === detailAsset.id)}
+        savingLocal={Boolean(detailAsset && savingLocalId === detailAsset.id)}
+        changingVis={Boolean(detailAsset && changingVisId === detailAsset.id)}
+        onClose={() => setDetailAsset(null)}
+        onImportCanvas={(a, nk) => void handleImportAssetCanvas(a, nk)}
+        onSaveLocal={(a) => void handleSaveAssetLocal(a)}
+        onChangeVisibility={(a, v) => void handleChangeAssetVisibility(a, v)}
+        onDownload={(a, fid) => void handleDownloadAsset(a, fid)}
+        onEdit={(a) => {
+          setDetailAsset(null);
+          setEditingAsset(a);
+          setMediaDialogKind(a.kind);
+          setDroppedMediaFiles([]);
+          setMediaDialogOpen(true);
+        }}
+        onDelete={(a) => void handleDeleteAsset(a)}
+      />
+
+      {/* Skill / SOP 原有编辑、详情与一键导入 AI 工具弹窗 */}
       <SkillEditorDialog
         open={editorOpen}
         editing={editingSkill}
-        categories={categories}
-        onClose={() => setEditorOpen(false)}
+        categories={data?.skillCategories || []}
+        onClose={() => {
+          setEditorOpen(false);
+          setEditingSkill(null);
+        }}
         onSaved={() => reload()}
       />
 
@@ -1047,21 +1971,20 @@ export default function SkillHub({ tool }: ToolPageProps) {
         skill={detailSkill}
         importing={Boolean(detailSkill && importingId === detailSkill.id)}
         onClose={() => setDetailSkill(null)}
-        onImport={handleImportCanvas}
+        onImport={handleImportSkillCanvas}
         onOpenAIInstall={(sk) => setAiInstallSkill(sk)}
-        onDownload={handleDownload}
+        onDownload={handleDownloadSkill}
         onEdit={(sk) => {
           setDetailSkill(null);
           setEditingSkill(sk);
           setEditorOpen(true);
         }}
-        onDelete={handleDelete}
+        onDelete={handleDeleteSkill}
       />
 
       <AIToolInstallDialog
         skill={aiInstallSkill}
         onClose={() => setAiInstallSkill(null)}
-        onInstalled={() => reload({ silent: true })}
       />
     </Page>
   );

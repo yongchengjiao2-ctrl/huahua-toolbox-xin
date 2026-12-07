@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   Coins,
+  FolderKanban,
   Layers,
   Maximize2,
   RefreshCw,
@@ -16,6 +17,7 @@ import { api, errMsg } from "@/core/api";
 import { hideEmbeddedOverlays, isInDesktopShell } from "@/core/desktop";
 import { useRoute } from "@/core/router";
 import { Badge, Button, ErrorState, LoadingBlock, Page, Popover, toast } from "@/ui";
+import { CanvasAssetDrawer } from "./CanvasAssetDrawer";
 import { CanvasInspector } from "./CanvasInspector";
 import { CanvasModals } from "./CanvasModals";
 import { CanvasStage } from "./CanvasStage";
@@ -77,6 +79,7 @@ export default function CollabCanvas(_props: ToolPageProps) {
   const shellRef = useRef<HTMLDivElement | null>(null);
   const billingBtnRef = useRef<HTMLButtonElement | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [assetDrawerOpen, setAssetDrawerOpen] = useState(false);
   const initializedWidthRef = useRef(false);
   const handledImportNonceRef = useRef("");
   const [importedBanner, setImportedBanner] = useState<ImportedSkillBanner | null>(null);
@@ -254,6 +257,16 @@ export default function CollabCanvas(_props: ToolPageProps) {
           </div>
 
           <div className={s.modeStripMeta}>
+            <Button
+              size="sm"
+              variant={assetDrawerOpen ? "primary" : "soft"}
+              icon={<FolderKanban size={13} />}
+              onClick={() => setAssetDrawerOpen((v) => !v)}
+              title="随时从画布连接共享/本地资产图库、声音库与 Skill 库"
+            >
+              连接资产库 (图/声音)
+            </Button>
+
             <button
               ref={billingBtnRef}
               type="button"
@@ -377,8 +390,8 @@ export default function CollabCanvas(_props: ToolPageProps) {
           >
             <div className="hh-row-wrap hh-gap-2" style={{ minWidth: 0 }}>
               <CheckCircle2 size={16} style={{ color: "var(--success)" }} />
-              <strong className="hh-small">已从 SkillHub 成功载入「{importedBanner.skillName}」</strong>
-              <Badge tone="accent">Skill ID: {importedBanner.skillId}</Badge>
+              <strong className="hh-small">已从资产与 Skill 库成功载入「{importedBanner.skillName}」</strong>
+              <Badge tone="accent">{importedBanner.skillId}</Badge>
               {importedBanner.nodesCount > 0 && (
                 <Badge tone="success">
                   {importedBanner.nodesCount} 节点 / {importedBanner.edgesCount} 连线 → {importedBanner.roomId}
@@ -413,7 +426,7 @@ export default function CollabCanvas(_props: ToolPageProps) {
         {/* 模式 1（默认直出）：影策无限画布 */}
         {mode === "native" && (
           <YingceNativePanel
-            suppressed={ctrl.modal !== null || billingOpen}
+            suppressed={ctrl.modal !== null || billingOpen || assetDrawerOpen}
             onSwitchMode={(m) => handleModeChange(m)}
           />
         )}
@@ -525,6 +538,28 @@ export default function CollabCanvas(_props: ToolPageProps) {
             onMergeDiscoveredModels={ctrl.mergeDiscoveredModels}
           />
         )}
+
+        <CanvasAssetDrawer
+          open={assetDrawerOpen}
+          canvasMode={mode}
+          activeRoomId={ctrl.activeRoomId}
+          onClose={() => setAssetDrawerOpen(false)}
+          onImported={(info) => {
+            void ctrl.loadMetadataAndRooms(ctrl.activeRoomId);
+            setImportedBanner({
+              skillId: "asset-drawer",
+              skillName: info.name,
+              roomId: ctrl.activeRoomId,
+              nodesCount: info.nodesCount,
+              edgesCount: info.edgesCount,
+              syncedPath: info.syncedPath || "",
+              nonce: String(Date.now()),
+            });
+            if (mode === "collab") {
+              window.setTimeout(() => ctrl.fitView(), 220);
+            }
+          }}
+        />
 
         <CanvasModals
           modal={ctrl.modal}
