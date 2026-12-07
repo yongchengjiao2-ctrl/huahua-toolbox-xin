@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { Copy, KeyRound, LogOut, QrCode, SlidersHorizontal, UserPlus } from "lucide-react";
+import { Copy, KeyRound, LogOut, QrCode, UserPlus } from "lucide-react";
 import { authMediaUrl, useConn } from "@/core/conn";
 import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
-import { showSettings } from "@/shell/deskStore";
 import { Alert, Avatar, Badge, Button, Dialog, Tabs, toast } from "@/ui";
 import { MachineRegisterForm, PasswordForm, WechatLoginPanel } from "./AuthForms";
 import { logoutRemote } from "./portal";
@@ -25,7 +24,6 @@ export function AuthCard({ notice, onSuccess, showCurrentUser = false }: AuthCar
   const [authTab, setAuthTab] = useState<AuthTab>("password");
 
   const isLoggedIn = Boolean(conn.token && conn.user);
-  const isStrictAdmin = conn.user?.role === "admin";
 
   const handleLogout = () => {
     logoutRemote();
@@ -47,7 +45,7 @@ export function AuthCard({ notice, onSuccess, showCurrentUser = false }: AuthCar
           <div className="hh-grow" style={{ minWidth: 0 }}>
             <div className="hh-row hh-row-wrap hh-gap-1">
               <span className="hh-strong hh-ellipsis">{conn.user.displayName || conn.user.username}</span>
-              <Badge tone={isStrictAdmin ? "accent" : "neutral"}>{isStrictAdmin ? "管理员" : "创作者"}</Badge>
+              <Badge tone="neutral">创作者</Badge>
             </div>
             <div className="hh-row hh-gap-1" style={{ marginTop: 2 }}>
               <span className="hh-xs hh-subtle">@{conn.user.username}</span>
@@ -68,19 +66,6 @@ export function AuthCard({ notice, onSuccess, showCurrentUser = false }: AuthCar
             </div>
           </div>
           <div className="hh-row hh-gap-1">
-            {isStrictAdmin && (
-              <Button
-                variant="soft"
-                size="sm"
-                icon={<SlidersHorizontal size={13} />}
-                onClick={() => {
-                  closeLogin();
-                  showSettings("admin");
-                }}
-              >
-                管理后台
-              </Button>
-            )}
             <Button variant="danger-ghost" size="sm" icon={<LogOut size={13} />} onClick={handleLogout}>
               退出
             </Button>

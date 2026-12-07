@@ -1,13 +1,28 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-mode="day" data-accent="golden">
+<html lang="zh-CN" data-mode="night" data-accent="golden">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
   <title>花花工具箱 · 短剧与 AI 漫剧工业化生产工作台</title>
   <meta name="description" content="花花工具箱：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台。集成 45 项剪辑、831 资产统筹、影策多人无限画布、VoxCPM 配音与剪映交付工具；网页与 Windows 客户端同一账号、同一份实时账单。" />
+  <style>
+    [hidden] { display: none !important; }
+    html[data-mode="night"], html[data-mode="night"] body { background-color: #111015; color: #F6F1E7; }
+  </style>
+  <script>
+    (function () {
+      try {
+        var m = localStorage.getItem('hh-theme-mode-v2');
+        document.documentElement.setAttribute('data-mode', m === 'day' ? 'day' : 'night');
+      } catch (e) {
+        document.documentElement.setAttribute('data-mode', 'night');
+      }
+    })();
+  </script>
   <link rel="icon" type="image/png" sizes="64x64" href="assets/brand/huahua-icon-64.png" />
   <link rel="shortcut icon" href="assets/brand/huahua.ico" />
-  <link rel="stylesheet" href="styles.css?v=20261205h" />
+  <link rel="stylesheet" href="styles.css?v=20261207b" />
 </head>
 <body>
   <canvas id="petals" aria-hidden="true"></canvas>
@@ -45,8 +60,8 @@
       <!-- 白天 / 黑夜一键切换胶囊 + 色调微调 -->
       <div class="mode-switch-wrap">
         <div class="daynight-switch" id="dayNightSwitch" role="group" aria-label="白天黑夜外观切换">
-          <button type="button" data-color-mode="day" aria-pressed="true" title="切换为白天暖纸模式">☀️<span class="dn-lbl"> 白天</span></button>
-          <button type="button" data-color-mode="night" aria-pressed="false" title="切换为黑夜深炭金猫模式">🌙<span class="dn-lbl"> 黑夜</span></button>
+          <button type="button" data-color-mode="day" aria-pressed="false" title="切换为白天暖纸模式">☀️<span class="dn-lbl"> 白天</span></button>
+          <button type="button" data-color-mode="night" aria-pressed="true" title="切换为黑夜深炭金猫模式">🌙<span class="dn-lbl"> 黑夜</span></button>
         </div>
         <div class="accent-menu-wrap">
           <button type="button" class="accent-trigger" id="accentTrigger" title="微调配色色调" aria-label="微调配色色调" aria-expanded="false">
@@ -59,7 +74,6 @@
         </div>
       </div>
 
-      <a class="nav-pill-btn nav-admin-btn" id="navAdminLink" href="/admin/" hidden title="进入花花站长全能管理后台">⚙ 站长后台</a>
       <button type="button" class="nav-pill-btn nav-auth-btn" id="authBtn" title="统一账号登录或注册，支持微信扫码与 Google 邮箱一键登录">登录 / 注册</button>
       <button type="button" class="btn btn-ink btn-sm magnetic" data-action="download-main">免费下载</button>
       <button type="button" class="nav-burger" id="burger" aria-label="展开导航菜单"><i></i><i></i></button>
@@ -579,7 +593,7 @@
     <div class="footer-cols">
       <div><b>产品</b><a href="#store">软件库（<span data-total>45</span> 项）</a><a href="#standalone">独立下载</a><a href="#pricing">会员与加赠</a></div>
       <div><b>账号与账单</b><a href="#login" data-open-auth="login">统一账号 / Google 一键登录</a><a href="#wechat" data-open-auth="wechat">微信扫码登录</a><a href="#register" data-open-auth="register">免费注册新账号</a></div>
-      <div><b>支持与后台</b><a href="#contact">联系我们</a><a href="#bug" data-open-bug="1">Bug 反馈与回执</a><a href="#support" data-open-support="1">实时在线客服</a><a href="/admin/">站长管理后台</a></div>
+      <div><b>帮助与支持</b><a href="#contact">联系我们</a><a href="#bug" data-open-bug="1">Bug 反馈与回执</a><a href="#support" data-open-support="1">实时在线客服</a></div>
     </div>
     <p class="footer-copy">© 2026 花花工具箱 · Huahua Toolbox · Web 与 Windows 客户端统一账号与同一份实时账单</p>
   </footer>
@@ -672,9 +686,9 @@
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
-  <script src="data.js?v=20261205h"></script>
-  <script src="sandbox.js?v=20261205h"></script>
-  <script src="app.js?v=20261206a"></script>
-  <script src="support-hub.js?v=20261206a"></script>
+  <script src="data.js?v=20261207b"></script>
+  <script src="sandbox.js?v=20261207b"></script>
+  <script src="app.js?v=20261207b"></script>
+  <script src="support-hub.js?v=20261207b"></script>
 </body>
 </html>

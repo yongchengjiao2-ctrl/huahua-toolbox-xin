@@ -3,48 +3,51 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>花花工具箱 · 站长总控后台</title>
-  <meta name="description" content="花花工具箱全端统一站长管理总控后台：实时运营数据大盘、待维护巡检雷达、网站与版本管理、全端公告撰写、实时用户在线沟通、Bug反馈回执与联系我们工单中心。" />
+  <meta name="color-scheme" content="dark light" />
+  <title>花花工具箱 · 站长独立管理后台</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <style>
+    html, body { background-color: #0d0f14; color: #eceff4; }
+    .hidden { display: none !important; }
+  </style>
   <link rel="icon" type="image/png" sizes="64x64" href="/website/assets/brand/huahua-icon-64.png" />
-  <link rel="stylesheet" href="styles.css?v=20261206a" />
+  <link rel="stylesheet" href="styles.css?v=20261207b" />
 </head>
 <body>
-  <!-- 登录 / 服务端连接门控遮罩 -->
-  <div class="auth-gate hidden" id="authGate" role="dialog" aria-modal="true" aria-labelledby="authGateTitle">
+  <!-- 管理员专属独立登录门禁（未通过管理员鉴权前，下方主后台工作壳完全隐藏不渲染） -->
+  <div class="auth-gate" id="authGate" role="dialog" aria-modal="true" aria-labelledby="authGateTitle">
     <div class="auth-card">
       <div class="auth-brand">
         <div class="brand-mark" aria-hidden="true">花</div>
         <div>
-          <h2 id="authGateTitle">花花工具箱 · 站长管理后台</h2>
-          <p class="muted" id="authGateDesc">登录管理员账号，统一管控网页官网与桌面客户端全量数据与设置</p>
+          <h2 id="authGateTitle">花花工具箱 · 站长独立后台</h2>
+          <p class="muted" id="authGateDesc">仅限站长管理员本人登录查看全站用户、下载、订单、客服与配置数据</p>
         </div>
       </div>
 
       <div class="field">
-        <label for="gateApiBase">连接服务端地址（留空默认当前站点同源）</label>
-        <input id="gateApiBase" class="input" type="url" placeholder="例如 https://studio.example.com 或 http://127.0.0.1:18660" autocomplete="off" />
+        <label for="gateUsername">管理员账号</label>
+        <input id="gateUsername" class="input" type="text" placeholder="请输入管理员用户名（如 admin）" autocomplete="username" />
       </div>
       <div class="field">
-        <label for="gateUsername">管理员账号 / 手机号</label>
-        <input id="gateUsername" class="input" type="text" placeholder="请输入管理员用户名" autocomplete="username" />
-      </div>
-      <div class="field">
-        <label for="gatePassword">登录密码</label>
+        <label for="gatePassword">管理员密码</label>
         <input id="gatePassword" class="input" type="password" placeholder="请输入管理员密码" autocomplete="current-password" />
       </div>
+      <details style="margin:6px 0 10px;font-size:12px;opacity:.75">
+        <summary style="cursor:pointer;user-select:none">高级连接设置（默认直连当前服务器，无需修改）</summary>
+        <div class="field" style="margin-top:8px">
+          <input id="gateApiBase" class="input" type="url" placeholder="留空默认当前站点同源" autocomplete="off" />
+        </div>
+      </details>
       <div class="gate-actions">
-        <button type="button" class="btn btn-primary btn-block" id="gateLoginBtn">进入站长总控后台</button>
-      </div>
-      <div class="gate-links">
-        <a href="/website/">← 返回花花官网</a>
-        <a href="/">进入创作工作台</a>
+        <button type="button" class="btn btn-primary btn-block" id="gateLoginBtn">验证管理员身份并进入后台</button>
       </div>
       <div class="notice hidden" id="gateMsg" role="alert"></div>
     </div>
   </div>
 
-  <!-- 主后台工作壳 -->
-  <div class="admin-shell" id="adminShell">
+  <!-- 主后台工作壳（未验证管理员身份前严格隐藏） -->
+  <div class="admin-shell hidden" id="adminShell">
     <aside class="sidebar" id="sidebar" aria-label="站长后台主导航">
       <div class="sidebar-brand">
         <div class="brand-mark">花</div>
@@ -723,6 +726,6 @@
   <!-- 全局轻提示 -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <script src="app.js?v=20261206a"></script>
+  <script src="app.js?v=20261207b"></script>
 </body>
 </html>

@@ -144,14 +144,14 @@
   ).join('');
 
   function setColorMode(mode, announce) {
-    const m = mode === 'night' ? 'night' : 'day';
+    const m = mode === 'day' ? 'day' : 'night';
     document.documentElement.dataset.mode = m;
     $$('[data-color-mode]', dayNightSwitch).forEach(b => {
       const on = b.dataset.colorMode === m;
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', String(on));
     });
-    storeSet('hh-color-mode', m);
+    if (announce) storeSet('hh-theme-mode-v2', m);
     AmbientCanvas.recolor();
     if (announce) toast(m === 'night' ? '已切换为黑夜深炭金猫模式' : '已切换为白天暖纸护眼模式', m === 'night' ? '🌙' : '☀️', 1900);
   }
@@ -1635,20 +1635,12 @@
       const shortName = cleanName.length > 5 ? cleanName.slice(0, 5) + '…' : cleanName;
       const adm = isAdminUser();
       btn.classList.add('logged-in');
-      btn.classList.toggle('is-admin', adm);
-      btn.innerHTML = `<i class="role-dot"></i><span>${esc(shortName)}${adm ? '·管' : ''}</span>`;
-      btn.title = `${rawName}（${adm ? '管理员' : '统一账号'}），点击查看账号或退出`;
-      const admNav = $('#navAdminLink');
-      if (admNav) {
-        admNav.hidden = !adm;
-        admNav.href = (backend.apiBase || '') + '/admin/';
-      }
+      btn.innerHTML = `<i class="role-dot"></i><span>${esc(shortName)}</span>`;
+      btn.title = `${rawName}（统一账号），点击查看账号或退出`;
     } else {
       btn.classList.remove('logged-in', 'is-admin');
       btn.textContent = '登录 / 注册';
       btn.title = '统一账号登录或注册，官网与客户端全通用';
-      const admNav = $('#navAdminLink');
-      if (admNav) admNav.hidden = true;
     }
   }
 
@@ -1737,13 +1729,12 @@
           </div>
           <div class="account-card">
             <div class="account-row"><span>账号 / 昵称</span><b>${esc(u.displayName || u.username)}（@${esc(u.username)}）</b></div>
-            <div class="account-row"><span>身份角色</span><b>${adm ? '⚙ 平台管理员' : '创作者成员'}</b></div>
+            <div class="account-row"><span>账户类型</span><b>统一通行证</b></div>
             <div class="account-row"><span>绑定手机</span><b>${esc(u.phoneMasked || (u.phone ? u.phone : '未绑定'))}</b></div>
             <div class="account-row"><span>绑定邮箱</span><b>${u.googleBound ? esc(u.googleEmail || u.email || '已绑定') : (u.email ? esc(u.email) : '未绑定')}</b></div>
             <div class="account-row"><span>微信账号</span><b>${u.wechatBound ? esc(u.wechatNickname || '已绑定') : '未绑定'}</b></div>
           </div>
           <div style="display:grid;gap:8px">
-            ${adm ? `<a class="btn btn-accent" style="width:100%" href="${esc((backend.apiBase || '') + '/admin/')}" target="_blank" rel="noopener noreferrer">⚙ 进入站长全能管理后台（实时数据 / 公告 / 客服 / Bug / 定价）</a>` : ''}
             <div style="display:flex;gap:8px">
               <button type="button" class="btn btn-ghost" style="flex:1" id="authGoPay">💎 升级会员 / 充值</button>
               <button type="button" class="btn btn-ghost" style="flex:1;color:var(--danger)" id="authLogoutBtn">退出登录</button>
@@ -2734,11 +2725,9 @@
   /* ───────── 初始化启动 ───────── */
   AmbientCanvas.init();
 
-  // 初始化白天 / 黑夜模式（优先读取记忆，否则跟随系统暗色偏好）
-  const savedMode = storeGet('hh-color-mode', '');
-  const initialMode = savedMode === 'day' || savedMode === 'night'
-    ? savedMode
-    : (matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day');
+  // 初始化深色/浅色模式（首次打开默认深色黑夜模式，仅当用户主动切过白天时读取记忆）
+  const savedMode = storeGet('hh-theme-mode-v2', '');
+  const initialMode = savedMode === 'day' ? 'day' : 'night';
   const savedAccent = storeGet('hh-accent', 'golden');
   setAccent(savedAccent, false);
   setColorMode(initialMode, false);

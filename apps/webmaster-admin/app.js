@@ -75,15 +75,7 @@
     let token = (params.get('token') || '').trim();
     let apiBase = (params.get('apiBase') || '').trim().replace(/\/+$/, '');
     try {
-      if (!token) token = localStorage.getItem('hh-auth-token') || localStorage.getItem('huahua_portal_token') || '';
-      const rawConn = localStorage.getItem('huahua_v6_conn_state');
-      if (rawConn) {
-        const parsed = JSON.parse(rawConn);
-        if (!token && parsed && parsed.token) token = String(parsed.token);
-        if (!apiBase && parsed && parsed.mode === 'remote' && parsed.remoteUrl) {
-          apiBase = String(parsed.remoteUrl).replace(/\/+$/, '');
-        }
-      }
+      if (!token) token = localStorage.getItem('hh-webmaster-admin-token') || '';
       if (!apiBase) apiBase = (localStorage.getItem('hh-admin-api-base') || '').replace(/\/+$/, '');
     } catch (_) {}
     if (params.get('token')) {
@@ -145,7 +137,7 @@
     loginLogs: []
   };
 
-  function persistAuth(token, apiBase, userObj) {
+  function persistAuth(token, apiBase) {
     state.token = token || '';
     if (typeof apiBase === 'string') {
       state.apiBase = apiBase.trim().replace(/\/+$/, '');
@@ -153,17 +145,9 @@
     try {
       localStorage.setItem('hh-admin-api-base', state.apiBase);
       if (state.token) {
-        localStorage.setItem('hh-auth-token', state.token);
-        localStorage.setItem('huahua_portal_token', state.token);
-        document.cookie = 'huahua_portal_token=' + encodeURIComponent(state.token) + '; path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
-        const rawConn = localStorage.getItem('huahua_v6_conn_state');
-        const prev = rawConn ? JSON.parse(rawConn) : {};
-        localStorage.setItem('huahua_v6_conn_state', JSON.stringify({
-          mode: state.apiBase ? 'remote' : (prev.mode || 'local'),
-          remoteUrl: state.apiBase || prev.remoteUrl || '',
-          token: state.token,
-          user: userObj || prev.user || null
-        }));
+        localStorage.setItem('hh-webmaster-admin-token', state.token);
+      } else {
+        localStorage.removeItem('hh-webmaster-admin-token');
       }
     } catch (_) {}
   }
@@ -248,6 +232,8 @@
 
   /* ═════════ 3. 登录门控与全量实时大盘 (overview) ═════════ */
   function showAuthGate(msg = '') {
+    const shell = $('#adminShell');
+    if (shell) shell.classList.add('hidden');
     $('#authGate').classList.remove('hidden');
     $('#gateApiBase').value = state.apiBase || '';
     const box = $('#gateMsg');
@@ -261,6 +247,8 @@
 
   function hideAuthGate() {
     $('#authGate').classList.add('hidden');
+    const shell = $('#adminShell');
+    if (shell) shell.classList.remove('hidden');
   }
 
   async function doGateLogin() {
@@ -283,12 +271,20 @@
       }
       const tok = loginRes.token || loginRes.accessToken || '';
       if (!tok) throw new Error('未获取到有效登录凭证');
-      persistAuth(tok, base, loginRes.user || null);
-      hideAuthGate();
+      if (loginRes.user && String(loginRes.user.role || '').toLowerCase() !== 'admin') {
+        persistAuth('', base);
+        throw new Error('该账号不是站长管理员，无权查看后台');
+      }
+      persistAuth(tok, base);
       await bootstrapAdmin();
-      toast('欢迎进入花花站长总控后台');
+      if (!state.adminUser || String(state.adminUser.role || '').toLowerCase() !== 'admin') {
+        persistAuth('', base);
+        showAuthGate('该账号不是站长管理员，无权查看后台');
+        return;
+      }
+      toast('欢迎进入花花站长独立后台');
     } catch (e) {
-      showAuthGate(e.message || '登录失败，请确认账号具备管理员权限');
+      showAuthGate(e.message || '登录失败，请确认管理员账号与密码');
     } finally {
       btn.disabled = false;
     }
@@ -1851,23 +1847,33 @@
   }
 
   async function bootstrapAdmin() {
+    if (!state.token) {
+      showAuthGate('');
+      return;
+    }
     try {
-      const me = await api('/api/v1/auth/me').catch(() => null);
-      if (me && me.user) {
-        state.adminUser = me.user;
-        const name = me.user.displayName || me.user.username || '站长';
-        $('#adminNameTxt').textContent = name;
-        $('#adminAvatarTxt').textContent = name.slice(0, 1);
+      const me = await api('/api/v1/auth/me');
+      if (!me || !me.user || String(me.user.role || '').toLowerCase() !== 'admin') {
+        persistAuth('', state.apiBase);
+        state.adminUser = null;
+        showAuthGate('仅限站长管理员本人访问，请使用管理员账号登录');
+        return;
       }
+      state.adminUser = me.user;
+      const name = me.user.displayName || me.user.username || '站长';
+      $('#adminNameTxt').textContent = name;
+      $('#adminAvatarTxt').textContent = name.slice(0, 1);
       await loadDashboard();
       hideAuthGate();
       connectSupportWebSocket();
       switchTab(state.tab);
     } catch (e) {
+      state.adminUser = null;
       if (e.status === 401 || e.status === 403) {
-        showAuthGate('请先使用具备管理员权限的账号登录站长后台');
+        persistAuth('', state.apiBase);
+        showAuthGate('请使用站长管理员账号与密码登录');
       } else {
-        showAuthGate('连接服务端失败：' + (e.message || '请检查服务端地址'));
+        showAuthGate('连接服务端失败：' + (e.message || '请稍后重试'));
       }
     }
   }

@@ -17,7 +17,6 @@ import { ApiError, errMsg } from "@/core/api";
 import { apiBase, DEFAULT_OFFICIAL_CLOUD_URL, resolveClientMachineId, STORAGE_CLOUD_LEASE_KEY, useConn } from "@/core/conn";
 import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
-import { showSettings } from "@/shell/deskStore";
 import { Alert, Button, Field, FormGrid, Input, PasswordInput, Spinner, toast } from "@/ui";
 import { completeAuthLogin, extractAuthToken, openWebPortalEntry, remoteJson } from "./portal";
 import s from "./account.module.css";
@@ -150,27 +149,13 @@ async function provisionLocalFromCloudAuth(
   return localData;
 }
 
-function handlePostLoginAdminHint(forceOpenAdmin = false) {
-  const u = useConn.getState().user;
-  if (u?.role !== "admin") return;
-  if (forceOpenAdmin) {
-    queueMicrotask(() => showSettings("admin"));
-    return;
-  }
-  toast.info("检测到管理员身份，可随时前往「管理后台」", {
-    title: "管理员已就绪",
-    duration: 7000,
-    action: {
-      label: "进入管理后台",
-      onClick: () => showSettings("admin"),
-    },
-  });
+function handlePostLoginAdminHint(_forceOpenAdmin = false) {
+  // 站长后台独立部署于单独的 /admin/ 管理地址，不在用户客户端内提示或暴露入口
 }
 
-/* ================================================================== 1. 账号登录（含首次管理员初始化） */
+/* ================================================================== 1. 账号登录 */
 export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
-  const health = useSession((st) => st.health);
-  const canSetupAdmin = health?.hasPasswordAdmin === false;
+  const canSetupAdmin = false;
 
   const [setupAdminMode, setSetupAdminMode] = useState(false);
   const [username, setUsername] = useState("");

@@ -560,7 +560,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
   const totalMicros = membership?.user ? (membership.user.subAvailableMicros || 0) + (membership.user.topupAvailableMicros || 0) : 0;
   const points = membership ? fmtPoints(totalMicros, membership.scale) : "--";
   const mid = (license && license.machineId) || resolveClientMachineId();
-  const isStrictAdmin = conn.user?.role === "admin";
+  const isStrictAdmin = false; // 站长后台独立部署于单独的 /admin/ 管理地址，不在前端或用户客户端展示
   const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isStrictAdmin);
 
   useEffect(() => {
