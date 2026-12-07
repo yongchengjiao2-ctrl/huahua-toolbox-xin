@@ -119,6 +119,7 @@ function bucketIcon(type: string) {
 export function TeamWorkspace() {
   const team = useTeamStore((st) => st.team);
   const enabled = useTeamStore((st) => st.enabled);
+  const personalMode = useTeamStore((st) => st.personalMode);
   const members = useTeamStore((st) => st.members);
   const activeSeat = useTeamStore((st) => st.activeSeat);
   const devices = useTeamStore((st) => st.devices);
@@ -131,6 +132,9 @@ export function TeamWorkspace() {
   const loadState = useTeamStore((st) => st.loadState);
   const enableTeam = useTeamStore((st) => st.enableTeam);
   const selectSeat = useTeamStore((st) => st.selectSeat);
+  const switchToPersonalMode = useTeamStore((st) => st.switchToPersonalMode);
+  const switchToTeamMode = useTeamStore((st) => st.switchToTeamMode);
+  const leaveTeam = useTeamStore((st) => st.leaveTeam);
   const rotateInviteCode = useTeamStore((st) => st.rotateInviteCode);
   const joinByInviteCode = useTeamStore((st) => st.joinByInviteCode);
   const addMember = useTeamStore((st) => st.addMember);
@@ -138,6 +142,7 @@ export function TeamWorkspace() {
   const removeMember = useTeamStore((st) => st.removeMember);
 
   const [subTab, setSubTab] = useState<SubTab>("overview");
+  const [switchingMode, setSwitchingMode] = useState(false);
   const [rangeKey, setRangeKey] = useState<RangeKey>("month");
   const [summary, setSummary] = useState<ExpenseSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
@@ -606,6 +611,43 @@ export function TeamWorkspace() {
   /* ============================================================================
      未创建团队时的 1 键开启 + 邀请码加入引导页
      ============================================================================ */
+  const guidePanel = (
+    <div
+      className={s.card}
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+        gap: 12,
+        padding: 14,
+      }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <strong className="hh-sm">① 席位共享模式（同一主账号多机登录）</strong>
+        <span className="hh-xs hh-subtle" style={{ lineHeight: 1.55 }}>
+          开启团队后突破单机绑定，多台电脑用同一主账号或邀请码登录并切换个人席位（S01/S02），共用剧集台账、审片单、音频库、Skill 与积分池，每笔消耗按席位独立记账。
+        </span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <strong className="hh-sm">② 独立账号小组算力池（会员中心）</strong>
+        <span className="hh-xs hh-subtle" style={{ lineHeight: 1.55 }}>
+          每位成员使用各自独立账号，由统一负责人发放邀请码组建小组，共享负责人充值的团队积分池，并可对每人设置日/月额度上限，随时可切回「仅扣个人账本」。
+        </span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <strong className="hh-sm">③ 影策实时协同画布 & 审片协同</strong>
+        <span className="hh-xs hh-subtle" style={{ lineHeight: 1.55 }}>
+          通过房间邀请码多人同屏编辑无限分镜画布（实时光标与节点锁），以及在「审片工作台」共享剧本、逐帧时间轴问题打点与修改意见文档。
+        </span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <strong className="hh-sm">④ 局域网直连聊天 / 双活 NAS / 草稿库</strong>
+        <span className="hh-xs hh-subtle" style={{ lineHeight: 1.55 }}>
+          同一 Wi‑Fi / 局域网自动发现身边花花成员建群互传文件，挂载团队 SMB NAS 素材盘与剪映草稿共享库，个人与团队模式均可随时一键无损互切。
+        </span>
+      </div>
+    </div>
+  );
+
   if (!team) {
     return (
       <div className={s.root}>
@@ -613,19 +655,16 @@ export function TeamWorkspace() {
           <div>
             <div className={s.heroTitle}>
               <Users size={22} style={{ color: "var(--accent)" }} />
-              <span>团队模式 · 多人共享账号与独立账单</span>
-              {database?.ready && (
-                <Badge tone="success" icon={<Database size={11} />}>
-                  {database.fileName} · {database.journalMode.toUpperCase()}
-                </Badge>
-              )}
+              <span>团队模式 · 多人共享协同与独立账单</span>
+              <Badge tone="neutral">当前：个人独立模式</Badge>
             </div>
             <p className={s.heroDesc}>
-              多人共用一个花花账号与积分余额池，剧集台账、音乐音效库、Skill 技能与影策画布全员共享；
-              由内置纯 Go SQLite 数据库精准记录每位成员每笔操作花费多少人民币（¥）与积分，随时按人统计、预算预警与导出 Excel 对账单。
+              当前处于个人模式，所有资产与积分均归属您个人空间。需要多人协同时，可开启团队席位共享或通过邀请码加入团队，随时可一键切回个人模式。
             </p>
           </div>
         </div>
+
+        {guidePanel}
 
         <div className={s.setupGrid}>
           <form className={s.card} onSubmit={(e) => void handleSaveTeamConfig(e, true)}>
@@ -713,7 +752,7 @@ export function TeamWorkspace() {
               </div>
             </div>
             <p className="hh-small hh-muted" style={{ lineHeight: 1.6 }}>
-              如果你是团队成员，输入主账号管理员提供的团队邀请码（如 <code>HHT-XXXX-XXXX</code>），即可直接接入主账号共享资源池并领取个人专属席位。
+              如果你是团队成员，输入主账号管理员提供的团队邀请码（如 <code>HHT-XXXX-XXXX</code>），即可接入共享资源池并领取个人席位，也可随时退出切回个人模式。
             </p>
             <Field label="团队邀请码" required>
               <Input
@@ -742,7 +781,7 @@ export function TeamWorkspace() {
   }
 
   /* ============================================================================
-     已创建团队的主控制台（4 大子页签）
+     已创建团队的主控制台（4 大子页签 + 一键切回个人模式 / 退出团队）
      ============================================================================ */
   return (
     <div className={s.root}>
@@ -752,22 +791,19 @@ export function TeamWorkspace() {
           <div className={s.heroTitle}>
             <Users size={21} style={{ color: "var(--accent)" }} />
             <span>{team.name}</span>
-            <Badge tone={enabled ? "success" : "warning"} dot>
-              {enabled ? "团队模式运行中" : "团队模式已暂停"}
+            <Badge tone={enabled ? "success" : personalMode ? "info" : "warning"} dot>
+              {enabled ? "团队模式运行中" : personalMode ? "已切回个人模式" : "团队模式已暂停"}
             </Badge>
-            {activeSeat && (
+            {enabled && activeSeat && (
               <Badge tone="accent">
                 当前操作席位：{activeSeat.seatCode} · {activeSeat.displayName}
               </Badge>
             )}
-            {database?.ready && (
-              <Badge tone="neutral" icon={<Database size={11} />}>
-                {database.fileName} · {database.journalMode.toUpperCase()}
-              </Badge>
-            )}
           </div>
           <p className={s.heroDesc}>
-            多人共用同一花花账号与积分余额池 · 汇率 {team.pointsPerYuan} 积分 = ¥1.00 · 实时 SQLite 记账清晰掌握每位成员消费了多少钱。
+            {enabled
+              ? `当前处于团队共享模式 · 汇率 ${team.pointsPerYuan} 积分 = ¥1.00 · 如需单独使用个人资产与个人账本，点击右侧「切回个人模式」即可立即切换。`
+              : "当前已切回个人独立模式（操作与扣费均归属您个人空间）；下方历史团队账单仍可随时查阅，也可一键恢复团队模式。"}
           </p>
         </div>
         <div className={s.heroActions}>
@@ -786,28 +822,96 @@ export function TeamWorkspace() {
               复制
             </Button>
           </div>
+          {enabled ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={switchingMode}
+              onClick={async () => {
+                setSwitchingMode(true);
+                try {
+                  await switchToPersonalMode();
+                  toast.success("已切回个人独立模式");
+                } catch (err) {
+                  toast.error(errMsg(err));
+                } finally {
+                  setSwitchingMode(false);
+                }
+              }}
+            >
+              切回个人模式
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="primary"
+              loading={switchingMode}
+              onClick={async () => {
+                setSwitchingMode(true);
+                try {
+                  await switchToTeamMode();
+                  toast.success("已切换回团队共享模式");
+                } catch (err) {
+                  toast.error(errMsg(err));
+                } finally {
+                  setSwitchingMode(false);
+                }
+              }}
+            >
+              恢复团队模式
+            </Button>
+          )}
+          {!isOwner && (
+            <Button
+              size="sm"
+              variant="danger-ghost"
+              loading={switchingMode}
+              onClick={async () => {
+                const ok = await confirm({
+                  title: `退出团队「${team.name}」？`,
+                  message: "退出后将解除与该团队的席位绑定并回到您的个人独立空间，您的个人数据不受任何影响。",
+                  confirmText: "确认退出并切回个人模式",
+                  danger: true,
+                });
+                if (!ok) return;
+                setSwitchingMode(true);
+                try {
+                  const msg = await leaveTeam();
+                  toast.success(msg);
+                } catch (err) {
+                  toast.error(errMsg(err));
+                } finally {
+                  setSwitchingMode(false);
+                }
+              }}
+            >
+              退出团队
+            </Button>
+          )}
           <Button size="sm" icon={<RefreshCw size={13} />} onClick={() => void refreshAll()}>
             刷新
           </Button>
         </div>
       </div>
 
+      {guidePanel}
+
       {!enabled && (
         <Alert
-          tone="warning"
-          title="团队模式当前处于暂停状态"
+          tone="info"
+          title={personalMode ? "当前已切回个人独立模式" : "团队模式当前处于暂停状态"}
           actions={
             <Button
               size="sm"
               variant="primary"
-              loading={savingCfg}
-              onClick={() => void handleSaveTeamConfig(undefined, true)}
+              loading={savingCfg || switchingMode}
+              onClick={() => void switchToTeamMode()}
             >
-              重新开启团队模式
+              切回团队共享模式
             </Button>
           }
         >
-          暂停期间不会自动记录新的成员消费与多设备共享登录，历史 SQLite 账单仍可随时查询与导出。
+          您现在的所有操作、资产保存与积分消耗均在个人独立空间进行，不再关联团队席位。
         </Alert>
       )}
 

@@ -139,8 +139,8 @@ func TestCleanLocalNetworkEnvAndVRAMCooperation(t *testing.T) {
 	}
 	rtx4090 := GPUInfo{Available: true, Name: "NVIDIA GeForce RTX 4090", TotalMiB: 24576, FreeMiB: 18000, TotalGB: 24.0, FreeGB: 17.6, LowVRAM: false}
 	dev, stop1, _ = ResolveTTS2Device(rtx4090, true, PolicyAuto)
-	if dev != "auto" || stop1 {
-		t.Fatalf("RTX 4090 auto + TTS1 running should allow GPU auto without stopping TTS1, got dev=%s stop1=%v", dev, stop1)
+	if dev != "cuda" || stop1 {
+		t.Fatalf("RTX 4090 auto + TTS1 running should allow GPU cuda without stopping TTS1, got dev=%s stop1=%v", dev, stop1)
 	}
 }
 

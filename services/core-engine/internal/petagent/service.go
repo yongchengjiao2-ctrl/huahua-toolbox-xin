@@ -63,9 +63,12 @@ type Dependencies struct {
 	HTTPClient     *http.Client
 }
 
+const systemConfigUserID = "_system"
+
 type persistedState struct {
-	Configs  map[string]*AgentConfig   `json:"configs"`
-	Sessions map[string][]*ChatSession `json:"sessions"`
+	SystemConfig *AgentConfig              `json:"systemConfig,omitempty"`
+	Configs      map[string]*AgentConfig   `json:"configs"`
+	Sessions     map[string][]*ChatSession `json:"sessions"`
 }
 
 // Service implements the Desktop Pet AI Agent orchestrator, 45-tool executor, and voice/realtime gateway.
@@ -250,6 +253,51 @@ func (s *Service) loadStateLocked() error {
 		loaded.Sessions = make(map[string][]*ChatSession)
 	}
 	s.state = loaded
+	// Seamlessly migrate legacy local-admin upstream settings into SystemConfig if SystemConfig is absent
+	if s.state.SystemConfig == nil {
+		if legacy, ok := s.state.Configs["local-admin"]; ok && legacy != nil {
+			sys := defaultConfigForUser(systemConfigUserID)
+			sys.BrainMode = legacy.BrainMode
+			sys.YingceChannelID = legacy.YingceChannelID
+			sys.LLMProvider = legacy.LLMProvider
+			sys.LLMBaseURL = legacy.LLMBaseURL
+			sys.LLMModel = legacy.LLMModel
+			sys.Voice.ASREngine = legacy.Voice.ASREngine
+			sys.Voice.ASRBaseURL = legacy.Voice.ASRBaseURL
+			sys.Voice.ASRModel = legacy.Voice.ASRModel
+			sys.Voice.TTSEngine = legacy.Voice.TTSEngine
+			sys.Voice.TTSBaseURL = legacy.Voice.TTSBaseURL
+			sys.Voice.TTSModel = legacy.Voice.TTSModel
+			sys.Voice.TTSVoice = legacy.Voice.TTSVoice
+			sys.Voice.TTSRefAudio = legacy.Voice.TTSRefAudio
+			sys.Voice.TTSEmotion = legacy.Voice.TTSEmotion
+			sys.Realtime.Engine = legacy.Realtime.Engine
+			sys.Realtime.RealtimeURL = legacy.Realtime.RealtimeURL
+			sys.Realtime.RealtimeModel = legacy.Realtime.RealtimeModel
+			sys.Realtime.RealtimeVoice = legacy.Realtime.RealtimeVoice
+			if k := s.decryptUserSecret("local-admin", "llm", legacy.LLMKeyEnc); k != "" {
+				if enc, eErr := s.encryptUserSecret(systemConfigUserID, "llm", k); eErr == nil {
+					sys.LLMKeyEnc = enc
+				}
+			}
+			if k := s.decryptUserSecret("local-admin", "asr", legacy.Voice.ASRKeyEnc); k != "" {
+				if enc, eErr := s.encryptUserSecret(systemConfigUserID, "asr", k); eErr == nil {
+					sys.Voice.ASRKeyEnc = enc
+				}
+			}
+			if k := s.decryptUserSecret("local-admin", "tts", legacy.Voice.TTSKeyEnc); k != "" {
+				if enc, eErr := s.encryptUserSecret(systemConfigUserID, "tts", k); eErr == nil {
+					sys.Voice.TTSKeyEnc = enc
+				}
+			}
+			if k := s.decryptUserSecret("local-admin", "realtime", legacy.Realtime.RealtimeKeyEnc); k != "" {
+				if enc, eErr := s.encryptUserSecret(systemConfigUserID, "realtime", k); eErr == nil {
+					sys.Realtime.RealtimeKeyEnc = enc
+				}
+			}
+			s.state.SystemConfig = sys
+		}
+	}
 	return nil
 }
 
@@ -265,13 +313,7 @@ func (s *Service) saveStateLocked() error {
 	return os.Rename(tmp, s.stateFile)
 }
 
-func (s *Service) getOrCreateConfigLocked(userID string) *AgentConfig {
-	uid := normalizeUserID(userID)
-	cfg, ok := s.state.Configs[uid]
-	if !ok || cfg == nil {
-		cfg = defaultConfigForUser(uid)
-		s.state.Configs[uid] = cfg
-	}
+func ensureConfigDefaults(cfg *AgentConfig) {
 	if cfg.PersonaName == "" {
 		cfg.PersonaName = "花花"
 	}
@@ -299,38 +341,113 @@ func (s *Service) getOrCreateConfigLocked(userID string) *AgentConfig {
 	if len(cfg.Realtime.WakeWords) == 0 {
 		cfg.Realtime.WakeWords = []string{"花花", "小花", "花花助手"}
 	}
+}
+
+func (s *Service) getOrCreateSystemConfigLocked() *AgentConfig {
+	if s.state.SystemConfig == nil {
+		s.state.SystemConfig = defaultConfigForUser(systemConfigUserID)
+	}
+	s.state.SystemConfig.UserID = systemConfigUserID
+	ensureConfigDefaults(s.state.SystemConfig)
+	return s.state.SystemConfig
+}
+
+func (s *Service) getOrCreateConfigLocked(userID string) *AgentConfig {
+	uid := normalizeUserID(userID)
+	if uid == systemConfigUserID {
+		return s.getOrCreateSystemConfigLocked()
+	}
+	cfg, ok := s.state.Configs[uid]
+	if !ok || cfg == nil {
+		cfg = defaultConfigForUser(uid)
+		s.state.Configs[uid] = cfg
+	}
+	ensureConfigDefaults(cfg)
 	return cfg
 }
 
-// GetConfigView returns the user's Pet Agent config with all secrets masked.
-func (s *Service) GetConfigView(actor Actor) AgentConfigPublicView {
-	s.mu.Lock()
-	cfgCopy := *s.getOrCreateConfigLocked(actor.UserID)
-	s.mu.Unlock()
-	return s.toPublicConfigView(actor, &cfgCopy)
+// effectiveRuntimeConfigLocked resolves the active configuration for a user:
+// Upstream LLM, ASR, TTS, and Realtime settings & encrypted keys ALWAYS come from SystemConfig,
+// overlaid with the user's harmless UX preferences (persona, prompt, auto-jump, auto-speak, TTS rate, wake words).
+func (s *Service) effectiveRuntimeConfigLocked(userID string) AgentConfig {
+	sys := s.getOrCreateSystemConfigLocked()
+	uid := normalizeUserID(userID)
+	if uid == systemConfigUserID {
+		cp := *sys
+		cp.Realtime.WakeWords = append([]string(nil), sys.Realtime.WakeWords...)
+		return cp
+	}
+	userCfg := s.getOrCreateConfigLocked(uid)
+	eff := *sys
+	eff.UserID = uid
+	eff.PersonaName = userCfg.PersonaName
+	eff.PersonaStyle = userCfg.PersonaStyle
+	eff.CustomPrompt = userCfg.CustomPrompt
+	eff.AutoOpenTool = userCfg.AutoOpenTool
+	if strings.TrimSpace(userCfg.Voice.ASRLanguage) != "" {
+		eff.Voice.ASRLanguage = userCfg.Voice.ASRLanguage
+	}
+	if userCfg.Voice.TTSSpeed > 0 {
+		eff.Voice.TTSSpeed = userCfg.Voice.TTSSpeed
+	}
+	eff.Voice.AutoSpeak = userCfg.Voice.AutoSpeak
+	eff.Realtime.WakeWordEnabled = userCfg.Realtime.WakeWordEnabled
+	eff.Realtime.WakeWords = append([]string(nil), userCfg.Realtime.WakeWords...)
+	eff.Realtime.BargeInEnabled = userCfg.Realtime.BargeInEnabled
+	if userCfg.Realtime.VADThreshold > 0 {
+		eff.Realtime.VADThreshold = userCfg.Realtime.VADThreshold
+	}
+	if userCfg.Realtime.SilenceDurationMs > 0 {
+		eff.Realtime.SilenceDurationMs = userCfg.Realtime.SilenceDurationMs
+	}
+	if userCfg.UpdatedAt.After(eff.UpdatedAt) {
+		eff.UpdatedAt = userCfg.UpdatedAt
+	}
+	return eff
 }
 
-func (s *Service) toPublicConfigView(actor Actor, cfg *AgentConfig) AgentConfigPublicView {
-	llmPlain := s.decryptUserSecret(cfg.UserID, "llm", cfg.LLMKeyEnc)
-	asrPlain := s.decryptUserSecret(cfg.UserID, "asr", cfg.Voice.ASRKeyEnc)
-	ttsPlain := s.decryptUserSecret(cfg.UserID, "tts", cfg.Voice.TTSKeyEnc)
-	rtPlain := s.decryptUserSecret(cfg.UserID, "realtime", cfg.Realtime.RealtimeKeyEnc)
+// GetConfigView returns the caller's effective Pet Agent config, stripping upstream URLs & masked keys for non-admins.
+func (s *Service) GetConfigView(actor Actor) AgentConfigPublicView {
+	s.mu.Lock()
+	cfgCopy := s.effectiveRuntimeConfigLocked(actor.UserID)
+	s.mu.Unlock()
+	return s.toPublicConfigView(actor, &cfgCopy, actor.IsAdmin)
+}
+
+// GetSystemConfigView returns the official system-wide AI & Voice Gateway configuration view.
+func (s *Service) GetSystemConfigView(includeAdminFields bool) AgentConfigPublicView {
+	s.mu.Lock()
+	cfgCopy := *s.getOrCreateSystemConfigLocked()
+	s.mu.Unlock()
+	sysActor := Actor{UserID: systemConfigUserID, Role: "admin", IsAdmin: includeAdminFields}
+	return s.toPublicConfigView(sysActor, &cfgCopy, includeAdminFields)
+}
+
+func (s *Service) toPublicConfigView(actor Actor, cfg *AgentConfig, includeAdminFields bool) AgentConfigPublicView {
+	llmPlain := s.decryptUserSecret(systemConfigUserID, "llm", cfg.LLMKeyEnc)
+	asrPlain := s.decryptUserSecret(systemConfigUserID, "asr", cfg.Voice.ASRKeyEnc)
+	ttsPlain := s.decryptUserSecret(systemConfigUserID, "tts", cfg.Voice.TTSKeyEnc)
+	rtPlain := s.decryptUserSecret(systemConfigUserID, "realtime", cfg.Realtime.RealtimeKeyEnc)
 
 	voiceClean := cfg.Voice
 	voiceClean.ASRKeyEnc = ""
 	voiceClean.TTSKeyEnc = ""
+	voiceClean.AutoSpeakReply = voiceClean.AutoSpeak
+	voiceClean.TTSRate = voiceClean.TTSSpeed
 
 	rtClean := cfg.Realtime
 	rtClean.RealtimeKeyEnc = ""
 
 	_, summary := s.resolveLLMDriverEndpoint(actor, cfg)
 
-	return AgentConfigPublicView{
+	view := AgentConfigPublicView{
 		UserID:             cfg.UserID,
 		PersonaName:        cfg.PersonaName,
 		PersonaStyle:       cfg.PersonaStyle,
 		CustomPrompt:       cfg.CustomPrompt,
+		SystemPrompt:       cfg.CustomPrompt,
 		AutoOpenTool:       cfg.AutoOpenTool,
+		AutoJumpOnFinish:   cfg.AutoOpenTool,
 		BrainMode:          cfg.BrainMode,
 		YingceChannelID:    cfg.YingceChannelID,
 		LLMProvider:        cfg.LLMProvider,
@@ -349,13 +466,130 @@ func (s *Service) toPublicConfigView(actor Actor, cfg *AgentConfig) AgentConfigP
 		ActiveBrainSummary: summary,
 		UpdatedAt:          cfg.UpdatedAt,
 	}
+
+	if !includeAdminFields {
+		view.YingceChannelID = ""
+		view.LLMBaseURL = ""
+		view.MaskedLLMKey = ""
+		view.MaskedASRKey = ""
+		view.MaskedTTSKey = ""
+		view.MaskedRealtimeKey = ""
+		view.Voice.ASRBaseURL = ""
+		view.Voice.TTSBaseURL = ""
+		view.Voice.TTSRefAudio = ""
+		view.Realtime.RealtimeURL = ""
+	}
+	return view
 }
 
-// UpdateConfig updates and persists per-user Pet Agent configuration.
-func (s *Service) UpdateConfig(actor Actor, in AgentConfigUpdateInput) (AgentConfigPublicView, error) {
-	s.mu.Lock()
-	cfg := s.getOrCreateConfigLocked(actor.UserID)
+func normalizeConfigUpdateInput(in AgentConfigUpdateInput) AgentConfigUpdateInput {
+	if in.CustomPrompt == nil && in.SystemPrompt != nil {
+		in.CustomPrompt = in.SystemPrompt
+	}
+	if in.AutoOpenTool == nil && in.AutoJumpOnFinish != nil {
+		in.AutoOpenTool = in.AutoJumpOnFinish
+	}
+	if in.Voice != nil {
+		v := in.Voice
+		if in.ASREngine == nil && v.ASREngine != nil {
+			in.ASREngine = v.ASREngine
+		}
+		if in.ASRBaseURL == nil && v.ASRBaseURL != nil {
+			in.ASRBaseURL = v.ASRBaseURL
+		}
+		if in.ASRModel == nil && v.ASRModel != nil {
+			in.ASRModel = v.ASRModel
+		}
+		if in.ASRLanguage == nil && v.ASRLanguage != nil {
+			in.ASRLanguage = v.ASRLanguage
+		}
+		if in.ASRAPIKey == nil && v.ASRAPIKey != nil {
+			in.ASRAPIKey = v.ASRAPIKey
+		}
+		if in.TTSEngine == nil && v.TTSEngine != nil {
+			in.TTSEngine = v.TTSEngine
+		}
+		if in.TTSBaseURL == nil && v.TTSBaseURL != nil {
+			in.TTSBaseURL = v.TTSBaseURL
+		}
+		if in.TTSModel == nil && v.TTSModel != nil {
+			in.TTSModel = v.TTSModel
+		}
+		if in.TTSVoice == nil && v.TTSVoice != nil {
+			in.TTSVoice = v.TTSVoice
+		}
+		if in.TTSSpeed == nil && v.TTSSpeed != nil {
+			in.TTSSpeed = v.TTSSpeed
+		}
+		if in.TTSRate == nil && v.TTSRate != nil {
+			in.TTSRate = v.TTSRate
+		}
+		if in.TTSRefAudio == nil && v.TTSRefAudio != nil {
+			in.TTSRefAudio = v.TTSRefAudio
+		}
+		if in.TTSEmotion == nil && v.TTSEmotion != nil {
+			in.TTSEmotion = v.TTSEmotion
+		}
+		if in.TTSAPIKey == nil && v.TTSAPIKey != nil {
+			in.TTSAPIKey = v.TTSAPIKey
+		}
+		if in.AutoSpeak == nil && v.AutoSpeak != nil {
+			in.AutoSpeak = v.AutoSpeak
+		}
+		if in.AutoSpeakReply == nil && v.AutoSpeakReply != nil {
+			in.AutoSpeakReply = v.AutoSpeakReply
+		}
+	}
+	if in.TTSSpeed == nil && in.TTSRate != nil {
+		in.TTSSpeed = in.TTSRate
+	}
+	if in.AutoSpeak == nil && in.AutoSpeakReply != nil {
+		in.AutoSpeak = in.AutoSpeakReply
+	}
+	if in.Realtime != nil {
+		rt := in.Realtime
+		if in.RealtimeEngine == nil {
+			if rt.RealtimeEngine != nil {
+				in.RealtimeEngine = rt.RealtimeEngine
+			} else if rt.Engine != nil {
+				in.RealtimeEngine = rt.Engine
+			}
+		}
+		if in.RealtimeURL == nil && rt.RealtimeURL != nil {
+			in.RealtimeURL = rt.RealtimeURL
+		}
+		if in.RealtimeModel == nil && rt.RealtimeModel != nil {
+			in.RealtimeModel = rt.RealtimeModel
+		}
+		if in.RealtimeVoice == nil && rt.RealtimeVoice != nil {
+			in.RealtimeVoice = rt.RealtimeVoice
+		}
+		if in.RealtimeAPIKey == nil && rt.RealtimeAPIKey != nil {
+			in.RealtimeAPIKey = rt.RealtimeAPIKey
+		}
+		if in.WakeWordEnabled == nil && rt.WakeWordEnabled != nil {
+			in.WakeWordEnabled = rt.WakeWordEnabled
+		}
+		if in.WakeWords == nil && rt.WakeWords != nil {
+			in.WakeWords = rt.WakeWords
+		}
+		if in.BargeInEnabled == nil && rt.BargeInEnabled != nil {
+			in.BargeInEnabled = rt.BargeInEnabled
+		}
+		if in.VADThreshold == nil && rt.VADThreshold != nil {
+			in.VADThreshold = rt.VADThreshold
+		}
+		if in.SilenceDurationMs == nil && rt.SilenceDurationMs != nil {
+			in.SilenceDurationMs = rt.SilenceDurationMs
+		}
+	}
+	if in.RealtimeEngine == nil && in.Engine != nil {
+		in.RealtimeEngine = in.Engine
+	}
+	return in
+}
 
+func applyUXPreferencesLocked(cfg *AgentConfig, in AgentConfigUpdateInput) {
 	if in.PersonaName != nil {
 		name := strings.TrimSpace(*in.PersonaName)
 		if name == "" {
@@ -372,69 +606,8 @@ func (s *Service) UpdateConfig(actor Actor, in AgentConfigUpdateInput) (AgentCon
 	if in.AutoOpenTool != nil {
 		cfg.AutoOpenTool = *in.AutoOpenTool
 	}
-	if in.BrainMode != nil {
-		bm := strings.ToLower(strings.TrimSpace(*in.BrainMode))
-		switch bm {
-		case BrainModeAuto, BrainModeYingceChannel, BrainModeCustomLLM, BrainModeBuiltin:
-			cfg.BrainMode = bm
-		default:
-			s.mu.Unlock()
-			return AgentConfigPublicView{}, fmt.Errorf("不支持的大脑模式: %s", bm)
-		}
-	}
-	if in.YingceChannelID != nil {
-		cfg.YingceChannelID = strings.TrimSpace(*in.YingceChannelID)
-	}
-	if in.LLMProvider != nil {
-		cfg.LLMProvider = strings.ToLower(strings.TrimSpace(*in.LLMProvider))
-	}
-	if in.LLMBaseURL != nil {
-		cfg.LLMBaseURL = strings.TrimSpace(*in.LLMBaseURL)
-	}
-	if in.LLMModel != nil {
-		cfg.LLMModel = strings.TrimSpace(*in.LLMModel)
-	}
-	if in.LLMAPIKey != nil {
-		enc, err := s.encryptUserSecret(cfg.UserID, "llm", *in.LLMAPIKey)
-		if err != nil {
-			s.mu.Unlock()
-			return AgentConfigPublicView{}, err
-		}
-		cfg.LLMKeyEnc = enc
-	}
-
-	if in.ASREngine != nil {
-		cfg.Voice.ASREngine = strings.ToLower(strings.TrimSpace(*in.ASREngine))
-	}
-	if in.ASRBaseURL != nil {
-		cfg.Voice.ASRBaseURL = strings.TrimSpace(*in.ASRBaseURL)
-	}
-	if in.ASRModel != nil {
-		cfg.Voice.ASRModel = strings.TrimSpace(*in.ASRModel)
-	}
 	if in.ASRLanguage != nil {
 		cfg.Voice.ASRLanguage = strings.TrimSpace(*in.ASRLanguage)
-	}
-	if in.ASRAPIKey != nil {
-		enc, err := s.encryptUserSecret(cfg.UserID, "asr", *in.ASRAPIKey)
-		if err != nil {
-			s.mu.Unlock()
-			return AgentConfigPublicView{}, err
-		}
-		cfg.Voice.ASRKeyEnc = enc
-	}
-
-	if in.TTSEngine != nil {
-		cfg.Voice.TTSEngine = strings.ToLower(strings.TrimSpace(*in.TTSEngine))
-	}
-	if in.TTSBaseURL != nil {
-		cfg.Voice.TTSBaseURL = strings.TrimSpace(*in.TTSBaseURL)
-	}
-	if in.TTSModel != nil {
-		cfg.Voice.TTSModel = strings.TrimSpace(*in.TTSModel)
-	}
-	if in.TTSVoice != nil {
-		cfg.Voice.TTSVoice = strings.TrimSpace(*in.TTSVoice)
 	}
 	if in.TTSSpeed != nil {
 		sp := *in.TTSSpeed
@@ -446,48 +619,8 @@ func (s *Service) UpdateConfig(actor Actor, in AgentConfigUpdateInput) (AgentCon
 		}
 		cfg.Voice.TTSSpeed = sp
 	}
-	if in.TTSRefAudio != nil {
-		cfg.Voice.TTSRefAudio = strings.TrimSpace(*in.TTSRefAudio)
-	}
-	if in.TTSEmotion != nil {
-		cfg.Voice.TTSEmotion = strings.TrimSpace(*in.TTSEmotion)
-	}
-	if in.TTSAPIKey != nil {
-		enc, err := s.encryptUserSecret(cfg.UserID, "tts", *in.TTSAPIKey)
-		if err != nil {
-			s.mu.Unlock()
-			return AgentConfigPublicView{}, err
-		}
-		cfg.Voice.TTSKeyEnc = enc
-	}
 	if in.AutoSpeak != nil {
 		cfg.Voice.AutoSpeak = *in.AutoSpeak
-	}
-
-	if in.RealtimeEngine != nil {
-		re := strings.ToLower(strings.TrimSpace(*in.RealtimeEngine))
-		if re == RealtimeEngineOpenAI {
-			cfg.Realtime.Engine = RealtimeEngineOpenAI
-		} else {
-			cfg.Realtime.Engine = RealtimeEngineCascaded
-		}
-	}
-	if in.RealtimeURL != nil {
-		cfg.Realtime.RealtimeURL = strings.TrimSpace(*in.RealtimeURL)
-	}
-	if in.RealtimeModel != nil {
-		cfg.Realtime.RealtimeModel = strings.TrimSpace(*in.RealtimeModel)
-	}
-	if in.RealtimeVoice != nil {
-		cfg.Realtime.RealtimeVoice = strings.TrimSpace(*in.RealtimeVoice)
-	}
-	if in.RealtimeAPIKey != nil {
-		enc, err := s.encryptUserSecret(cfg.UserID, "realtime", *in.RealtimeAPIKey)
-		if err != nil {
-			s.mu.Unlock()
-			return AgentConfigPublicView{}, err
-		}
-		cfg.Realtime.RealtimeKeyEnc = enc
 	}
 	if in.WakeWordEnabled != nil {
 		cfg.Realtime.WakeWordEnabled = *in.WakeWordEnabled
@@ -527,15 +660,176 @@ func (s *Service) UpdateConfig(actor Actor, in AgentConfigUpdateInput) (AgentCon
 		}
 		cfg.Realtime.SilenceDurationMs = sd
 	}
+}
 
+func (s *Service) applySystemGatewayFieldsLocked(sys *AgentConfig, in AgentConfigUpdateInput) error {
+	if in.BrainMode != nil {
+		bm := strings.ToLower(strings.TrimSpace(*in.BrainMode))
+		switch bm {
+		case BrainModeAuto, BrainModeYingceChannel, BrainModeCustomLLM, BrainModeBuiltin:
+			sys.BrainMode = bm
+		default:
+			return fmt.Errorf("不支持的大脑模式: %s", bm)
+		}
+	}
+	if in.YingceChannelID != nil {
+		sys.YingceChannelID = strings.TrimSpace(*in.YingceChannelID)
+	}
+	if in.LLMProvider != nil {
+		sys.LLMProvider = strings.ToLower(strings.TrimSpace(*in.LLMProvider))
+	}
+	if in.LLMBaseURL != nil {
+		sys.LLMBaseURL = strings.TrimSpace(*in.LLMBaseURL)
+	}
+	if in.LLMModel != nil {
+		sys.LLMModel = strings.TrimSpace(*in.LLMModel)
+	}
+	if in.LLMAPIKey != nil {
+		enc, err := s.encryptUserSecret(systemConfigUserID, "llm", *in.LLMAPIKey)
+		if err != nil {
+			return err
+		}
+		sys.LLMKeyEnc = enc
+	}
+
+	if in.ASREngine != nil {
+		sys.Voice.ASREngine = strings.ToLower(strings.TrimSpace(*in.ASREngine))
+	}
+	if in.ASRBaseURL != nil {
+		sys.Voice.ASRBaseURL = strings.TrimSpace(*in.ASRBaseURL)
+	}
+	if in.ASRModel != nil {
+		sys.Voice.ASRModel = strings.TrimSpace(*in.ASRModel)
+	}
+	if in.ASRAPIKey != nil {
+		enc, err := s.encryptUserSecret(systemConfigUserID, "asr", *in.ASRAPIKey)
+		if err != nil {
+			return err
+		}
+		sys.Voice.ASRKeyEnc = enc
+	}
+
+	if in.TTSEngine != nil {
+		sys.Voice.TTSEngine = strings.ToLower(strings.TrimSpace(*in.TTSEngine))
+	}
+	if in.TTSBaseURL != nil {
+		sys.Voice.TTSBaseURL = strings.TrimSpace(*in.TTSBaseURL)
+	}
+	if in.TTSModel != nil {
+		sys.Voice.TTSModel = strings.TrimSpace(*in.TTSModel)
+	}
+	if in.TTSVoice != nil {
+		sys.Voice.TTSVoice = strings.TrimSpace(*in.TTSVoice)
+	}
+	if in.TTSRefAudio != nil {
+		sys.Voice.TTSRefAudio = strings.TrimSpace(*in.TTSRefAudio)
+	}
+	if in.TTSEmotion != nil {
+		sys.Voice.TTSEmotion = strings.TrimSpace(*in.TTSEmotion)
+	}
+	if in.TTSAPIKey != nil {
+		enc, err := s.encryptUserSecret(systemConfigUserID, "tts", *in.TTSAPIKey)
+		if err != nil {
+			return err
+		}
+		sys.Voice.TTSKeyEnc = enc
+	}
+
+	if in.RealtimeEngine != nil {
+		re := strings.ToLower(strings.TrimSpace(*in.RealtimeEngine))
+		if re == RealtimeEngineOpenAI {
+			sys.Realtime.Engine = RealtimeEngineOpenAI
+		} else {
+			sys.Realtime.Engine = RealtimeEngineCascaded
+		}
+	}
+	if in.RealtimeURL != nil {
+		sys.Realtime.RealtimeURL = strings.TrimSpace(*in.RealtimeURL)
+	}
+	if in.RealtimeModel != nil {
+		sys.Realtime.RealtimeModel = strings.TrimSpace(*in.RealtimeModel)
+	}
+	if in.RealtimeVoice != nil {
+		sys.Realtime.RealtimeVoice = strings.TrimSpace(*in.RealtimeVoice)
+	}
+	if in.RealtimeAPIKey != nil {
+		enc, err := s.encryptUserSecret(systemConfigUserID, "realtime", *in.RealtimeAPIKey)
+		if err != nil {
+			return err
+		}
+		sys.Realtime.RealtimeKeyEnc = enc
+	}
+	sys.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+// UpdateConfig updates per-user Pet Agent UX configuration; non-admins cannot modify system upstream URLs or API keys.
+func (s *Service) UpdateConfig(actor Actor, in AgentConfigUpdateInput) (AgentConfigPublicView, error) {
+	in = normalizeConfigUpdateInput(in)
+	s.mu.Lock()
+	cfg := s.getOrCreateConfigLocked(actor.UserID)
+	applyUXPreferencesLocked(cfg, in)
 	cfg.UpdatedAt = time.Now().UTC()
-	cfgCopy := *cfg
+
+	if actor.IsAdmin {
+		sys := s.getOrCreateSystemConfigLocked()
+		if err := s.applySystemGatewayFieldsLocked(sys, in); err != nil {
+			s.mu.Unlock()
+			return AgentConfigPublicView{}, err
+		}
+	}
+
+	effCopy := s.effectiveRuntimeConfigLocked(actor.UserID)
 	if err := s.saveStateLocked(); err != nil {
 		s.mu.Unlock()
 		return AgentConfigPublicView{}, err
 	}
 	s.mu.Unlock()
-	return s.toPublicConfigView(actor, &cfgCopy), nil
+	return s.toPublicConfigView(actor, &effCopy, actor.IsAdmin), nil
+}
+
+// UpdateSystemConfig updates and persists the official system-wide AI & Voice Gateway configuration.
+func (s *Service) UpdateSystemConfig(in AgentConfigUpdateInput) (AgentConfigPublicView, error) {
+	in = normalizeConfigUpdateInput(in)
+	s.mu.Lock()
+	sys := s.getOrCreateSystemConfigLocked()
+	applyUXPreferencesLocked(sys, in)
+	if err := s.applySystemGatewayFieldsLocked(sys, in); err != nil {
+		s.mu.Unlock()
+		return AgentConfigPublicView{}, err
+	}
+	sysCopy := *sys
+	if err := s.saveStateLocked(); err != nil {
+		s.mu.Unlock()
+		return AgentConfigPublicView{}, err
+	}
+	s.mu.Unlock()
+	sysActor := Actor{UserID: systemConfigUserID, Role: "admin", IsAdmin: true}
+	return s.toPublicConfigView(sysActor, &sysCopy, true), nil
+}
+
+func (s *Service) reservePetSceneCredits(userID, scene string) (*membership.BillingReservation, error) {
+	if s.deps.Membership == nil {
+		return nil, nil
+	}
+	if s.deps.Membership.GetScenePrice(scene) <= 0 {
+		return nil, nil
+	}
+	return s.deps.Membership.ReserveCreditsWithTeam(normalizeUserID(userID), "", scene, "", 0, false)
+}
+
+func (s *Service) settlePetCredits(ctx context.Context, res *membership.BillingReservation) {
+	if s.deps.Membership == nil || res == nil || res.ID == "" {
+		return
+	}
+	_, _, _ = s.deps.Membership.SettleReservationWithContext(ctx, res.ID, res.ReservedMicros)
+}
+
+func (s *Service) refundPetCredits(ctx context.Context, res *membership.BillingReservation, reason string) {
+	if s.deps.Membership == nil || res == nil || res.ID == "" {
+		return
+	}
+	_, _, _ = s.deps.Membership.RefundReservationWithContext(ctx, res.ID, reason)
 }
 
 // ListTools returns all registered AgentToolSpec definitions covering all 45 catalog tools.
@@ -909,7 +1203,13 @@ func (s *Service) ResolveAndScanPath(userID, rawPath string) (*ScannedFolderAsse
 			continue
 		}
 		full := filepath.Join(absTarget, name)
-		if ent.IsDir() {
+		isDir := ent.IsDir()
+		if !isDir && ent.Type()&os.ModeSymlink != 0 {
+			if st, stErr := os.Stat(full); stErr == nil && st.IsDir() {
+				isDir = true
+			}
+		}
+		if isDir {
 			if isJianyingDraftDir(full) {
 				out.DraftDirs = append(out.DraftDirs, full)
 				continue
@@ -918,13 +1218,23 @@ func (s *Service) ResolveAndScanPath(userID, rawPath string) (*ScannedFolderAsse
 			subEntries, subErr := os.ReadDir(full)
 			if subErr == nil {
 				for _, sub := range subEntries {
-					if sub.IsDir() || strings.HasPrefix(sub.Name(), ".") {
-						if sub.IsDir() && isJianyingDraftDir(filepath.Join(full, sub.Name())) {
-							out.DraftDirs = append(out.DraftDirs, filepath.Join(full, sub.Name()))
+					if strings.HasPrefix(sub.Name(), ".") {
+						continue
+					}
+					subFull := filepath.Join(full, sub.Name())
+					subIsDir := sub.IsDir()
+					if !subIsDir && sub.Type()&os.ModeSymlink != 0 {
+						if st, stErr := os.Stat(subFull); stErr == nil && st.IsDir() {
+							subIsDir = true
+						}
+					}
+					if subIsDir {
+						if isJianyingDraftDir(subFull) {
+							out.DraftDirs = append(out.DraftDirs, subFull)
 						}
 						continue
 					}
-					classifyFile(filepath.Join(full, sub.Name()), out)
+					classifyFile(subFull, out)
 				}
 			}
 			continue
@@ -946,6 +1256,9 @@ func isJianyingDraftDir(dir string) bool {
 		return true
 	}
 	if _, err := os.Stat(filepath.Join(dir, "draft_info.json")); err == nil {
+		return true
+	}
+	if _, err := os.Stat(filepath.Join(dir, "draft_meta_info.json")); err == nil {
 		return true
 	}
 	return false

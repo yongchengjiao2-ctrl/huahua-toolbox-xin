@@ -201,21 +201,10 @@ export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
             </button>
           </Tooltip>
 
-          <Tooltip content="全局搜索聊天记录" side="right">
-            <button
-              type="button"
-              className="wx-rail__btn"
-              onClick={() => openDialog({ kind: "globalSearch" })}
-              aria-label="全局搜索"
-            >
-              <Search size={19} />
-            </button>
-          </Tooltip>
-
           <div style={{ flex: 1 }} />
 
           {surface === "page" && (
-            <Tooltip content="独立任务栏窗口打开" side="right">
+            <Tooltip content="在独立窗口运行" side="right">
               <button
                 type="button"
                 className="wx-rail__btn"

@@ -3,32 +3,25 @@ import { createPortal } from "react-dom";
 import {
   ChevronRight,
   ExternalLink,
-  Gem,
   House,
   LayoutGrid,
-  LogIn,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Search,
   Settings,
-  Sparkles,
   Star,
   Trash2,
-  Users,
   X,
 } from "lucide-react";
-import { authMediaUrl, useConn } from "@/core/conn";
 import { openDetachedTool } from "@/core/desktop";
-import { clsx, fmtPoints } from "@/core/format";
+import { clsx } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
 import { navigate } from "@/core/router";
-import { useSession } from "@/core/session";
-import { useTeamStore } from "@/core/team";
 import { useUi } from "@/core/ui-store";
 import { useWindows } from "@/core/window";
 import { SPACES, type ResolvedTool, type SpaceDef, type SpaceId } from "@/registry/tools";
-import { Avatar, HuahuaLogo, IconButton, Kbd, Tooltip, useContextMenu } from "@/ui";
+import { HuahuaLogo, IconButton, Kbd, Tooltip, useContextMenu } from "@/ui";
 import { useTools, useVisibleTools } from "./useTools";
 import { getPreferredToolForSpace, openSpaceDirect, showDesk, showSettings, useDesk } from "./deskStore";
 import { PinnedPickerPopover, togglePinnedSync } from "./PinnedPicker";
@@ -44,15 +37,9 @@ export function Sidebar() {
   const setCompact = usePrefs((s) => s.setCompactSidebar);
   const pinned = usePrefs((s) => s.pinned);
   const setPalette = useUi((s) => s.setPaletteOpen);
-  const openLogin = useUi((s) => s.openLogin);
-  const conn = useConn();
-  const membership = useSession((s) => s.membership);
-  const teamEnabled = useTeamStore((s) => s.enabled);
-  const activeSeatName = useTeamStore((s) => s.activeSeat?.displayName || "");
   const allTools = useTools();
   const tools = useVisibleTools();
   const deskView = useDesk((s) => s.view);
-  const settingsTab = useDesk((s) => s.settingsTab);
   const lastToolBySpace = useDesk((s) => s.lastToolBySpace);
   const focusedId = useWindows((s) => s.focusedId);
   const wins = useWindows((s) => s.wins);
@@ -118,15 +105,6 @@ export function Sidebar() {
     }
     return map;
   }, [tools]);
-
-  const totalMicros = membership?.user
-    ? (membership.user.subAvailableMicros || 0) + (membership.user.topupAvailableMicros || 0)
-    : 0;
-  const points = membership ? fmtPoints(totalMicros, membership.scale) : "--";
-  const tier = membership?.plan?.name || "免费体验版";
-  const isLoggedIn = Boolean(conn.token && conn.user);
-  const userName = conn.user ? conn.user.displayName || conn.user.username : "创作者";
-  const avatarSrc = conn.user?.avatarUrl ? authMediaUrl(conn.user.avatarUrl) : undefined;
 
   // 7 大工作流分类（以及动态新增时的 more）；绝不在侧栏渲染独立的站长后台入口
   const spaces: SpaceDef[] = SPACES.filter(
@@ -635,125 +613,23 @@ export function Sidebar() {
       <div className="hh-sidebar__foot">
         {compact ? (
           <div className="hh-sidebar__foot-compact">
-            {!isLoggedIn ? (
-              <Tooltip content="账号登录" side="right">
-                <button
-                  type="button"
-                  className="hh-sidebar-login-icon"
-                  onClick={() => openLogin()}
-                  aria-label="登录"
-                >
-                  <LogIn size={17} />
-                </button>
-              </Tooltip>
-            ) : (
-              <Tooltip content={`${userName} · 点击进入个人设置`} side="right">
-                <button
-                  type="button"
-                  className="hh-sidebar-avatar-compact"
-                  onClick={() => showSettings("profile")}
-                  aria-label="个人资料设置"
-                >
-                  <Avatar name={userName} src={avatarSrc} size={32} />
-                </button>
-              </Tooltip>
-            )}
-            {renderItem({
-              key: "team",
-              label: teamEnabled && activeSeatName ? `团队 · ${activeSeatName}` : "团队模式",
-              tooltip: teamEnabled ? `团队模式已开启 · ${activeSeatName || "查看费用账单"}` : "团队模式与每人费用账单",
-              icon: <Users />,
-              active: !focusedId && deskView === "settings" && settingsTab === "team",
-              accentColor: "#F4B04A",
-              accentColor2: "#FF785A",
-              onClick: () => showSettings("team"),
-            })}
             {renderItem({
               key: "settings",
               label: "设置",
+              tooltip: "系统设置",
               icon: <Settings />,
-              active: !focusedId && deskView === "settings" && settingsTab !== "profile" && settingsTab !== "team",
+              active: !focusedId && deskView === "settings",
               onClick: () => showSettings("general"),
             })}
-            <Tooltip content={`${tier} · ${points} 积分`} side="right">
-              <button type="button" className="hh-cat-nav" onClick={() => navigate("membership-center")} aria-label="会员与积分">
-                <span className="hh-cat-nav__icon">
-                  <Gem />
-                </span>
-              </button>
-            </Tooltip>
           </div>
         ) : (
-          <>
-            {!isLoggedIn ? (
-              <button type="button" className="hh-sidebar-login-btn" onClick={() => openLogin()}>
-                <LogIn size={15} />
-                <span>登录 / 注册</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={clsx(
-                  "hh-sidebar-profile",
-                  !focusedId && deskView === "settings" && settingsTab === "profile" && "hh-sidebar-profile--active"
-                )}
-                onClick={() => showSettings("profile")}
-                title="点击进入个人资料设置（头像 / 好友号 / 改密）"
-              >
-                <Avatar name={userName} src={avatarSrc} size={32} />
-                <span className="hh-sidebar-profile__meta">
-                  <span className="hh-sidebar-profile__name hh-ellipsis">{userName}</span>
-                  <span className="hh-sidebar-profile__sub hh-ellipsis">
-                    {conn.user?.friendCode || `@${conn.user?.username || ""}`}
-                  </span>
-                </span>
-              </button>
-            )}
-
-            <div style={{ marginBottom: 8, display: "flex", flexDirection: "column", gap: 4 }}>
-              {renderItem({
-                key: "team",
-                label: teamEnabled && activeSeatName ? `团队 · ${activeSeatName}` : "团队模式与费用",
-                tooltip: "多人共享花花账号、共享资源池与每人花费统计",
-                icon: <Users />,
-                active: !focusedId && deskView === "settings" && settingsTab === "team",
-                accentColor: "#F4B04A",
-                accentColor2: "#FF785A",
-                badge: teamEnabled ? "共享" : undefined,
-                onClick: () => showSettings("team"),
-              })}
-              {renderItem({
-                key: "settings",
-                label: "设置",
-                icon: <Settings />,
-                active: !focusedId && deskView === "settings" && settingsTab !== "profile" && settingsTab !== "team",
-                onClick: () => showSettings("general"),
-              })}
-            </div>
-
-            <div className="hh-wallet" onClick={() => navigate("membership-center")} role="button" tabIndex={0}>
-              <div className="hh-wallet__top">
-                <span className="hh-wallet__badge">
-                  <Sparkles size={12} />
-                  {tier}
-                </span>
-                <button
-                  type="button"
-                  className="hh-btn hh-btn--sm hh-btn--soft"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigate("recharge-center");
-                  }}
-                >
-                  充值
-                </button>
-              </div>
-              <div className="hh-wallet__points">
-                {points}
-                <small>可用积分</small>
-              </div>
-            </div>
-          </>
+          renderItem({
+            key: "settings",
+            label: "设置",
+            icon: <Settings />,
+            active: !focusedId && deskView === "settings",
+            onClick: () => showSettings("general"),
+          })
         )}
       </div>
 

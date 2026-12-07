@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
-import { Plus, Save } from "lucide-react";
+import { Globe2, HardDrive, Lock, Plus, Save, Users } from "lucide-react";
 import { api, errMsg } from "@/core/api";
-import { Button, Dialog, Field, FormGrid, Input, Select, Textarea, toast } from "@/ui";
+import { Badge, Button, Dialog, Field, FormGrid, Input, Select, Textarea, toast } from "@/ui";
 import { DEFAULT_SKILL_CATEGORIES, type SkillCategorySummary, type SkillItem } from "./types";
 
 interface Props {
@@ -12,15 +12,41 @@ interface Props {
   onSaved: (skill: SkillItem | null) => void;
 }
 
+type SkillVisibilityChoice = "public" | "local" | "team";
+
 const KIND_OPTIONS = [
   { value: "skill", label: "Skill 技能包" },
   { value: "workflow_sop", label: "流程制作规范 SOP" },
 ];
 
-const VISIBILITY_OPTIONS = [
-  { value: "public", label: "公开共享（支持浏览、下载与导入）" },
-  { value: "team", label: "团队共享（仅登录成员可见）" },
-  { value: "local", label: "仅自己本地私存（不对外公开，私用连画布）" },
+const VISIBILITY_CARDS: Array<{
+  value: SkillVisibilityChoice;
+  title: string;
+  desc: string;
+  badge: string;
+  icon: React.ReactNode;
+}> = [
+  {
+    value: "public",
+    title: "🌐 共享给所有人",
+    desc: "全员共享技能库可见，支持所有人浏览、打包下载与一键连入画布",
+    badge: "public",
+    icon: <Globe2 size={15} />,
+  },
+  {
+    value: "local",
+    title: "🔒 仅自己私密保存",
+    desc: "仅保存在本机/个人技能库，不对外公开，仅自己可见与连入画布",
+    badge: "local",
+    icon: <Lock size={15} />,
+  },
+  {
+    value: "team",
+    title: "👥 仅团队共享",
+    desc: "仅当前登录团队成员可见与协作复用",
+    badge: "team",
+    icon: <Users size={15} />,
+  },
 ];
 
 export function SkillEditorDialog({ open, editing, categories, onClose, onSaved }: Props) {
@@ -29,7 +55,7 @@ export function SkillEditorDialog({ open, editing, categories, onClose, onSaved 
   const [kind, setKind] = useState("skill");
   const [category, setCategory] = useState("视频生图工作流");
   const [tagsRaw, setTagsRaw] = useState("");
-  const [visibility, setVisibility] = useState("public");
+  const [visibility, setVisibility] = useState<SkillVisibilityChoice | "">("");
   const [version, setVersion] = useState("1.0.0");
   const [purpose, setPurpose] = useState("");
   const [usageGuide, setUsageGuide] = useState("");
@@ -55,7 +81,7 @@ export function SkillEditorDialog({ open, editing, categories, onClose, onSaved 
       setKind("skill");
       setCategory("视频生图工作流");
       setTagsRaw("");
-      setVisibility("public");
+      setVisibility("");
       setVersion("1.0.0");
       setPurpose("");
       setUsageGuide("");
@@ -72,6 +98,10 @@ export function SkillEditorDialog({ open, editing, categories, onClose, onSaved 
     const cleanPurpose = purpose.trim();
     if (!cleanName || !cleanPurpose) {
       toast.warning("请填写名称与用途简介");
+      return;
+    }
+    if (!visibility) {
+      toast.warning("请明确选择「是否将该技能共享给所有人」（共享给所有人 / 仅自己私密保存 / 仅团队共享）");
       return;
     }
 
@@ -100,13 +130,23 @@ export function SkillEditorDialog({ open, editing, categories, onClose, onSaved 
           method: "PUT",
           body: payload,
         });
-        toast.success(`已更新「${cleanName}」`);
+        toast.success(
+          `已更新「${cleanName}」（${
+            visibility === "local" ? "仅自己私密保存" : visibility === "team" ? "仅团队共享" : "共享给所有人"
+          }）`
+        );
       } else {
         res = await api<{ skill?: SkillItem }>("/api/v1/skills", {
           method: "POST",
           body: payload,
         });
-        toast.success(`已发布「${cleanName}」到 Skill 技能库`);
+        toast.success(
+          visibility === "local"
+            ? `已私密保存「${cleanName}」（仅自己可见）`
+            : visibility === "team"
+              ? `已发布「${cleanName}」到团队共享技能库`
+              : `已发布「${cleanName}」并共享给所有人`
+        );
       }
       onSaved(res?.skill || null);
       onClose();
@@ -117,13 +157,23 @@ export function SkillEditorDialog({ open, editing, categories, onClose, onSaved 
     }
   };
 
+  const submitLabel = editing
+    ? "保存修改"
+    : visibility === "local"
+      ? "仅自己私密保存"
+      : visibility === "team"
+        ? "发布至团队共享"
+        : visibility === "public"
+          ? "发布并共享给所有人"
+          : "请选择是否共享后入库";
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
       size="lg"
       title={editing ? `编辑：${editing.name}` : "发布新 Skill / 制作流程规范 SOP"}
-      description="发布后支持团队成员打包下载（.zip / .md / .json）并自动合成节点图导入无限画布"
+      description="入库前请明确选择「共享给所有人」或「仅自己私密保存」，支持打包下载（.zip / .md / .json）并一键连入无限画布"
       footer={
         <>
           <Button onClick={onClose} disabled={saving}>
@@ -135,12 +185,69 @@ export function SkillEditorDialog({ open, editing, categories, onClose, onSaved 
             loading={saving}
             onClick={handleSubmit}
           >
-            {editing ? "保存修改" : "立即发布入库"}
+            {submitLabel}
           </Button>
         </>
       }
     >
       <div className="hh-col hh-gap-3">
+        <Field label="是否将该技能共享给所有人？（必选）" required>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+              gap: 10,
+            }}
+          >
+            {VISIBILITY_CARDS.map((card) => {
+              const active = visibility === card.value;
+              return (
+                <button
+                  key={card.value}
+                  type="button"
+                  onClick={() => setVisibility(card.value)}
+                  style={{
+                    textAlign: "left",
+                    padding: "10px 12px",
+                    borderRadius: "var(--r-md)",
+                    border: active ? "2px solid var(--accent)" : "1px solid var(--border)",
+                    background: active ? "var(--accent-soft)" : "var(--surface-2)",
+                    color: "var(--text)",
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 4,
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  <div className="hh-row hh-between hh-gap-1" style={{ width: "100%" }}>
+                    <strong className="hh-small" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      {card.title}
+                    </strong>
+                    <Badge tone={active ? "accent" : "neutral"}>{card.badge}</Badge>
+                  </div>
+                  <span className="hh-xs hh-muted" style={{ lineHeight: 1.45 }}>
+                    {card.desc}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div
+            className="hh-row hh-gap-1 hh-xs hh-subtle"
+            style={{
+              marginTop: 6,
+              padding: "6px 10px",
+              borderRadius: "var(--r-sm)",
+              background: "var(--surface-2)",
+              border: "1px dashed var(--border)",
+            }}
+          >
+            <HardDrive size={12} style={{ flexShrink: 0 }} />
+            <span>技能存储位置：本机 DataDir/skillhub/skills_store.json · 共享技能同步至服务器共享库</span>
+          </div>
+        </Field>
+
         <FormGrid cols={2}>
           <Field label="名称" required>
             <Input
@@ -167,9 +274,6 @@ export function SkillEditorDialog({ open, editing, categories, onClose, onSaved 
           </Field>
           <Field label="标签（逗号分隔）">
             <Input value={tagsRaw} placeholder="漫剧, 分镜, Seedance" onChange={(e) => setTagsRaw(e.target.value)} />
-          </Field>
-          <Field label="可见范围">
-            <Select value={visibility} options={VISIBILITY_OPTIONS} onChange={(e) => setVisibility(e.target.value)} />
           </Field>
           <Field label="版本号">
             <Input value={version} placeholder="1.0.0" onChange={(e) => setVersion(e.target.value)} />

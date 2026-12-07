@@ -72,6 +72,7 @@ export interface SharedBalanceSnapshot {
 export interface TeamStateResponse {
   ok: boolean;
   enabled: boolean;
+  personalMode?: boolean;
   team: TeamConfig | null;
   members: TeamMember[];
   activeSeat?: TeamMember | null;
@@ -214,6 +215,27 @@ function seatStorageKey(uid = effectiveUserId()): string {
   return `huahua_v6_team_seat_${uid || "local-admin"}`;
 }
 
+function personalModeStorageKey(uid = effectiveUserId()): string {
+  return `huahua_v6_personal_mode_${uid || "local-admin"}`;
+}
+
+function loadStoredPersonalMode(uid = effectiveUserId()): boolean {
+  try {
+    return localStorage.getItem(personalModeStorageKey(uid)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveStoredPersonalMode(personal: boolean, uid = effectiveUserId()) {
+  try {
+    if (personal) localStorage.setItem(personalModeStorageKey(uid), "1");
+    else localStorage.removeItem(personalModeStorageKey(uid));
+  } catch {
+    /* ignore */
+  }
+}
+
 function loadStoredSeat(uid = effectiveUserId()): StoredSeatCreds {
   try {
     const raw = localStorage.getItem(seatStorageKey(uid));
@@ -244,7 +266,12 @@ function saveStoredSeat(creds: StoredSeatCreds, uid = effectiveUserId()) {
 
 interface TeamStore {
   team: TeamConfig | null;
+  /** 当前是否处于团队模式生效态（team 已开启且未切回个人模式） */
   enabled: boolean;
+  /** 团队本身在服务端是否开启（即使当前切回个人模式仍保留，方便一键切回团队） */
+  teamConfiguredEnabled: boolean;
+  /** 用户显式切回个人独立模式 */
+  personalMode: boolean;
   members: TeamMember[];
   activeSeat: TeamMember | null;
   activeMemberId: string;
@@ -263,6 +290,9 @@ interface TeamStore {
   syncSeatFromStorage: () => void;
   selectSeat: (memberId: string, pin?: string) => Promise<TeamMember>;
   enableTeam: (payload: UpsertTeamPayload) => Promise<TeamConfig>;
+  switchToPersonalMode: () => Promise<void>;
+  switchToTeamMode: (memberId?: string) => Promise<void>;
+  leaveTeam: () => Promise<string>;
   rotateInviteCode: () => Promise<string>;
   joinByInviteCode: (inviteCode: string, displayName?: string) => Promise<{ team: TeamConfig; member: TeamMember }>;
   addMember: (payload: { displayName: string; role?: string; pin?: string; monthlyBudgetFen?: number }) => Promise<TeamMember>;
@@ -275,14 +305,17 @@ interface TeamStore {
 }
 
 const initialSeat = loadStoredSeat();
+const initialPersonal = loadStoredPersonalMode();
 
 export const useTeamStore = create<TeamStore>((set, get) => ({
   team: null,
   enabled: false,
+  teamConfiguredEnabled: false,
+  personalMode: initialPersonal,
   members: [],
   activeSeat: null,
-  activeMemberId: initialSeat.memberId,
-  seatToken: initialSeat.seatToken,
+  activeMemberId: initialPersonal ? "" : initialSeat.memberId,
+  seatToken: initialPersonal ? "" : initialSeat.seatToken,
   devices: [],
   database: null,
   sharedBalance: null,
@@ -294,8 +327,9 @@ export const useTeamStore = create<TeamStore>((set, get) => ({
   error: "",
 
   syncSeatFromStorage: () => {
-    const stored = loadStoredSeat();
-    set({ activeMemberId: stored.memberId, seatToken: stored.seatToken });
+    const personal = loadStoredPersonalMode();
+    const stored = personal ? { memberId: "", seatToken: "" } : loadStoredSeat();
+    set({ personalMode: personal, activeMemberId: stored.memberId, seatToken: stored.seatToken });
   },
 
   clearSeat: () => {
@@ -306,26 +340,45 @@ export const useTeamStore = create<TeamStore>((set, get) => ({
   loadState: async (opts = {}) => {
     if (!opts.silent) set({ loading: true, error: "" });
     try {
-      const stored = loadStoredSeat();
-      if (stored.memberId !== get().activeMemberId || stored.seatToken !== get().seatToken) {
-        set({ activeMemberId: stored.memberId, seatToken: stored.seatToken });
+      const localPersonal = loadStoredPersonalMode();
+      const stored = localPersonal ? { memberId: "", seatToken: "" } : loadStoredSeat();
+      if (
+        localPersonal !== get().personalMode ||
+        stored.memberId !== get().activeMemberId ||
+        stored.seatToken !== get().seatToken
+      ) {
+        set({
+          personalMode: localPersonal,
+          activeMemberId: stored.memberId,
+          seatToken: stored.seatToken,
+        });
       }
       const res = await api<TeamStateResponse>("/api/v1/team/state", { skipAuthPrompt: true });
       const members = Array.isArray(res.members) ? res.members : [];
-      const activeFromServer = res.activeSeat || null;
-      const curMemberId = get().activeMemberId;
-      const matched =
-        members.find((m) => m.id === curMemberId && m.status === "active") ||
-        activeFromServer ||
-        members.find((m) => m.status === "active") ||
-        null;
+      const isPersonal = Boolean(localPersonal || res.personalMode);
+      if (res.personalMode && !localPersonal) {
+        saveStoredPersonalMode(true);
+      }
+
+      const activeFromServer = isPersonal ? null : res.activeSeat || null;
+      const curMemberId = isPersonal ? "" : get().activeMemberId;
+      const matched = isPersonal
+        ? null
+        : members.find((m) => m.id === curMemberId && m.status === "active") ||
+          activeFromServer ||
+          members.find((m) => m.status === "active") ||
+          null;
+
+      const teamEnabledOnServer = Boolean(res.enabled && res.team?.enabled);
 
       set({
         team: res.team || null,
-        enabled: Boolean(res.enabled && res.team?.enabled),
+        teamConfiguredEnabled: teamEnabledOnServer,
+        personalMode: isPersonal,
+        enabled: Boolean(teamEnabledOnServer && !isPersonal),
         members,
         activeSeat: matched,
-        activeMemberId: matched?.id || curMemberId,
+        activeMemberId: isPersonal ? "" : matched?.id || curMemberId,
         devices: Array.isArray(res.devices) ? res.devices : [],
         database: res.database || null,
         sharedBalance: res.sharedBalance || null,
@@ -343,7 +396,88 @@ export const useTeamStore = create<TeamStore>((set, get) => ({
     }
   },
 
+  switchToPersonalMode: async () => {
+    saveStoredPersonalMode(true);
+    saveStoredSeat({ memberId: "", seatToken: "" });
+    set({
+      personalMode: true,
+      enabled: false,
+      activeSeat: null,
+      activeMemberId: "",
+      seatToken: "",
+    });
+    await Promise.all([
+      api.post("/api/v1/team/personal-mode", { personal: true }, { skipAuthPrompt: true }).catch(() => null),
+      api
+        .post(
+          "/api/v1/teams/billing-preference",
+          { activeTeamId: "", billingPreference: "personal_only" },
+          { skipAuthPrompt: true }
+        )
+        .catch(() => null),
+    ]);
+    await get().loadState({ silent: true });
+  },
+
+  switchToTeamMode: async (memberId) => {
+    saveStoredPersonalMode(false);
+    set((s) => ({
+      personalMode: false,
+      enabled: Boolean(s.teamConfiguredEnabled || s.team?.enabled),
+    }));
+    await Promise.all([
+      api.post("/api/v1/team/personal-mode", { personal: false }, { skipAuthPrompt: true }).catch(() => null),
+      api
+        .post(
+          "/api/v1/teams/billing-preference",
+          { activeTeamId: "", billingPreference: "team_first" },
+          { skipAuthPrompt: true }
+        )
+        .catch(() => null),
+    ]);
+    const st = get();
+    if (st.team && !st.team.enabled && st.isOwner) {
+      await st.enableTeam({ enabled: true });
+      return;
+    }
+    const targetId =
+      memberId ||
+      st.members.find((m) => m.status === "active" && !m.hasPin)?.id ||
+      st.members.find((m) => m.status === "active")?.id ||
+      "";
+    if (targetId) {
+      const target = st.members.find((m) => m.id === targetId);
+      if (target && !target.hasPin) {
+        await st.selectSeat(targetId, "").catch(() => null);
+      }
+    }
+    await st.loadState({ silent: true });
+  },
+
+  leaveTeam: async () => {
+    const res = await api<{ ok: boolean; message?: string }>("/api/v1/team/leave", {
+      method: "POST",
+      body: {},
+    });
+    saveStoredPersonalMode(true);
+    saveStoredSeat({ memberId: "", seatToken: "" });
+    set({
+      team: null,
+      enabled: false,
+      teamConfiguredEnabled: false,
+      personalMode: true,
+      activeSeat: null,
+      activeMemberId: "",
+      seatToken: "",
+      members: [],
+    });
+    await get().loadState({ silent: true });
+    return res.message || "已退出团队并切回个人模式";
+  },
+
   selectSeat: async (memberId, pin = "") => {
+    saveStoredPersonalMode(false);
+    await api.post("/api/v1/team/personal-mode", { personal: false }, { skipAuthPrompt: true }).catch(() => null);
     const res = await api<{ ok: boolean; member: TeamMember; seatToken: string; devices?: DeviceSeat[] }>(
       "/api/v1/team/seat/select",
       {
@@ -353,6 +487,8 @@ export const useTeamStore = create<TeamStore>((set, get) => ({
     );
     saveStoredSeat({ memberId: res.member.id, seatToken: res.seatToken });
     set((s) => ({
+      personalMode: false,
+      enabled: Boolean(s.teamConfiguredEnabled || s.team?.enabled),
       activeSeat: res.member,
       activeMemberId: res.member.id,
       seatToken: res.seatToken,
@@ -363,6 +499,11 @@ export const useTeamStore = create<TeamStore>((set, get) => ({
   },
 
   enableTeam: async (payload) => {
+    const turningOff = payload.enabled === false;
+    saveStoredPersonalMode(turningOff);
+    if (turningOff) {
+      saveStoredSeat({ memberId: "", seatToken: "" });
+    }
     const res = await api<{
       ok: boolean;
       team: TeamConfig;
@@ -377,20 +518,23 @@ export const useTeamStore = create<TeamStore>((set, get) => ({
       body: payload,
     });
     const nextMembers = Array.isArray(res.members) ? res.members : get().members;
-    let nextActiveId = get().activeMemberId;
-    let nextToken = get().seatToken;
-    let nextSeat = get().activeSeat;
-    if (res.ownerSeat && res.seatToken && (!nextActiveId || !nextMembers.some((m) => m.id === nextActiveId))) {
+    let nextActiveId = turningOff ? "" : get().activeMemberId;
+    let nextToken = turningOff ? "" : get().seatToken;
+    let nextSeat = turningOff ? null : get().activeSeat;
+    if (!turningOff && res.ownerSeat && res.seatToken && (!nextActiveId || !nextMembers.some((m) => m.id === nextActiveId))) {
       nextActiveId = res.ownerSeat.id;
       nextToken = res.seatToken;
       nextSeat = res.ownerSeat;
       saveStoredSeat({ memberId: nextActiveId, seatToken: nextToken });
     }
+    const cfgOn = Boolean(res.team?.enabled);
     set({
       team: res.team,
-      enabled: Boolean(res.team?.enabled),
+      teamConfiguredEnabled: cfgOn,
+      personalMode: turningOff,
+      enabled: Boolean(cfgOn && !turningOff),
       members: nextMembers,
-      activeSeat: nextSeat || nextMembers[0] || null,
+      activeSeat: turningOff ? null : nextSeat || nextMembers[0] || null,
       activeMemberId: nextActiveId,
       seatToken: nextToken,
       devices: Array.isArray(res.devices) ? res.devices : get().devices,
@@ -410,6 +554,7 @@ export const useTeamStore = create<TeamStore>((set, get) => ({
   },
 
   joinByInviteCode: async (inviteCode, displayName) => {
+    saveStoredPersonalMode(false);
     const res = await api<{
       ok: boolean;
       team: TeamConfig;
@@ -421,9 +566,12 @@ export const useTeamStore = create<TeamStore>((set, get) => ({
       body: { inviteCode, displayName },
     });
     saveStoredSeat({ memberId: res.member.id, seatToken: res.seatToken });
+    const cfgOn = Boolean(res.team?.enabled);
     set({
       team: res.team,
-      enabled: Boolean(res.team?.enabled),
+      teamConfiguredEnabled: cfgOn,
+      personalMode: false,
+      enabled: cfgOn,
       members: Array.isArray(res.members) ? res.members : [res.member],
       activeSeat: res.member,
       activeMemberId: res.member.id,
@@ -465,15 +613,18 @@ export const useTeamStore = create<TeamStore>((set, get) => ({
   },
 }));
 
-// Register live header provider with api.ts so every API request carries verified team seat headers.
+// Register live header provider with api.ts so every API request carries verified team seat or personal mode headers.
 setTeamHeadersProvider(() => {
   const st = useTeamStore.getState();
+  if (st.personalMode || loadStoredPersonalMode()) {
+    return { workspaceMode: "personal" };
+  }
   if (st.activeMemberId || st.seatToken) {
-    return { memberId: st.activeMemberId, seatToken: st.seatToken };
+    return { memberId: st.activeMemberId, seatToken: st.seatToken, workspaceMode: "team" };
   }
   const stored = loadStoredSeat();
   if (stored.memberId || stored.seatToken) {
-    return stored;
+    return { ...stored, workspaceMode: "team" };
   }
   return null;
 });

@@ -219,6 +219,17 @@ func (s *Service) planSingleClauseToolCalls(userText, contextPath string) ([]Too
 			"text":   payload,
 		}), "wave"
 	}
+	if (containsAny(low, "审片", "批注", "修改意见") && containsAny(low, "导入时间轴", "导入剪辑", "导入剪映", "导出到时间轴", "导出时间轴", "同步时间轴")) ||
+		containsAny(low, "批注一键导入", "审片批注导入") {
+		target := "huahua_edit"
+		if strings.Contains(low, "剪映") {
+			target = "jianying_draft"
+		}
+		return makeCall("review_import_to_timeline", map[string]any{
+			"target":   target,
+			"draftDir": primaryPath,
+		}), "focus"
+	}
 
 	// 1. Video Editing & Post-Production (12 tools)
 	if containsAny(low, "黑边", "黑帧", "border") {
@@ -238,6 +249,19 @@ func (s *Service) planSingleClauseToolCalls(userText, contextPath string) ([]Too
 		return makeCall("jianying_draft_split", map[string]any{
 			"draftDir":  primaryPath,
 			"outputDir": secondPath,
+		}), "focus"
+	}
+	if containsAny(low, "无损迁移", "迁移草稿", "草稿迁移", "腾出c盘", "腾c盘", "腾空间", "迁到d盘", "迁到e盘") {
+		srcPath := ""
+		dstPath := primaryPath
+		if secondPath != "" {
+			srcPath = primaryPath
+			dstPath = secondPath
+		}
+		return makeCall("jianying_batch_migrate", map[string]any{
+			"sourceRoot":     srcPath,
+			"targetRoot":     dstPath,
+			"createJunction": true,
 		}), "focus"
 	}
 	if containsAny(low, "草稿共享库", "归档草稿", "还原草稿", "回收草稿", "草稿搬家") {

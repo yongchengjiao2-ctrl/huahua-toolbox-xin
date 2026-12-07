@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -10,11 +11,17 @@ using Microsoft.Web.WebView2.WinForms;
 namespace HuahuaToolboxV6
 {
     /// <summary>
-    /// Floating TopMost Desktop Pet AI Agent &amp; Realtime Voice companion window (/?petAgentPopup=1).
+    /// Floating TopMost Desktop Pet AI Agent companion window (/?petAgentPopup=1).
     /// Strictly C# 5.0 compatible for Windows built-in Framework64 v4.0.30319 csc.exe (/langversion:5 /warnaserror+).
     /// </summary>
     internal sealed class PetAgentFloatingForm : Form
     {
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        private const int DWMWCP_ROUND = 2;
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
         private readonly StudioShellForm ownerShell;
         private readonly CoreWebView2Environment webEnv;
         private readonly WebView2 agentWebView = new WebView2 { Dock = DockStyle.Fill };
@@ -25,10 +32,10 @@ namespace HuahuaToolboxV6
             ownerShell = owner;
             webEnv = env;
 
-            Text = "花花桌宠 · AI 智能体与实时语音";
-            FormBorderStyle = FormBorderStyle.SizableToolWindow;
+            Text = "花花桌宠智能体";
+            FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
-            Size = new Size(430, 600);
+            Size = new Size(400, 540);
             MinimumSize = new Size(360, 480);
             ShowInTaskbar = false;
             TopMost = true;
@@ -49,6 +56,25 @@ namespace HuahuaToolboxV6
                     Hide();
                 }
             };
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int pref = DWMWCP_ROUND;
+                DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+            }
+            catch
+            {
+            }
+        }
+
+        public bool OwnsCoreWebView(CoreWebView2 core)
+        {
+            return core != null && !IsDisposed && agentWebView != null && !agentWebView.IsDisposed &&
+                   ReferenceEquals(agentWebView.CoreWebView2, core);
         }
 
         public async Task EnsureLoadedAsync(string targetUrl)
@@ -205,6 +231,24 @@ namespace HuahuaToolboxV6
             {
                 popupForm.Hide();
             }
+        }
+
+        public IntPtr GetPopupHandle()
+        {
+            if (popupForm != null && !popupForm.IsDisposed && popupForm.IsHandleCreated)
+            {
+                return popupForm.Handle;
+            }
+            return IntPtr.Zero;
+        }
+
+        public Form GetPopupFormIfOwns(CoreWebView2 core)
+        {
+            if (popupForm != null && !popupForm.IsDisposed && popupForm.OwnsCoreWebView(core))
+            {
+                return popupForm;
+            }
+            return null;
         }
 
         public void Dispose()

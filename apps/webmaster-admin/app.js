@@ -197,6 +197,7 @@
     support: { title: '实时与用户沟通工作台', sub: '基于 WebSocket 的零延迟双向在线客服，实时响应官网访客与桌面端用户咨询' },
     bugs: { title: 'Bug 反馈与修复回执管理', sub: '统一处理网页官网与桌面客户端提交的问题单、现场截图与修复回执通知' },
     contact: { title: '联系我们名片配置与留言工单', sub: '配置官方微信、QQ群、支持邮箱、在线时间及跟进商务合作与客服留言' },
+    aigateway: { title: '影策接口 · 花花 AI 桌宠 API · 语音服务后台挂载', sub: '与影策接口统一配置大模型 API 链接、ASR/TTS 语音服务挂载及各操作积分消耗额度' },
     entitlements: { title: '45 项工具收费策略与套餐赠金', sub: '权威管控每项工具收费档位、独立下载开关、会员定价、充值赠金与补贴发放' },
     payments: { title: '五大支付渠道与第三方快捷登录', sub: 'AES-256-GCM 加密配置微信/支付宝/易支付/虎皮椒/支付FM，热更新微信与 Google 登录' },
     users: { title: '用户账号、一机一码与风控审计', sub: '管理全站用户权限、秒级吊销令牌、签发激活码、冻结设备与排查登录轨迹' }
@@ -225,6 +226,7 @@
     else if (key === 'support') loadSupportSessions();
     else if (key === 'bugs') loadAdminBugs();
     else if (key === 'contact') loadContactAndTickets();
+    else if (key === 'aigateway') loadAiGatewayAdmin();
     else if (key === 'entitlements') loadEntitlementsAndBilling();
     else if (key === 'payments') loadPaymentsAndOAuth();
     else if (key === 'users') loadUsersLicensesAudit();
@@ -1839,11 +1841,261 @@
       } catch (err) { toast(err.message); }
     });
 
+    // AI Gateway & Yingce & Voice Service & Scene Pricing
+    const probeYcBtn = $('#probeYcChannelBtn');
+    if (probeYcBtn) {
+      probeYcBtn.addEventListener('click', async () => {
+        try {
+          const providerId = $('#ycProviderSelect').value;
+          const baseUrl = $('#ycBaseUrl').value.trim();
+          const apiKey = $('#ycApiKey').value.trim();
+          const secretKey = $('#ycSecretKey').value.trim();
+          const model = $('#ycDefaultModel').value.trim();
+          const res = await api('/api/v1/yingce/channels/probe', {
+            json: { providerId, baseUrl, apiKey, secretKey, credentials: { apiKey, secretKey }, model }
+          });
+          const p = (res && (res.result || res.probe)) || res || {};
+          toast(p.connected ? '✅ 影策算力渠道连通验证通过' : '⚠️ 测连未通过：' + ((p.diagnostic && p.diagnostic.actionableHint) || '请检查地址与密钥'));
+        } catch (err) { toast('测连失败：' + err.message); }
+      });
+    }
+    const saveYcBtn = $('#saveYcChannelBtn');
+    if (saveYcBtn) {
+      saveYcBtn.addEventListener('click', async () => {
+        try {
+          const providerId = $('#ycProviderSelect').value;
+          if (!providerId) { toast('请选择协议插件 Provider'); return; }
+          const apiKey = $('#ycApiKey').value.trim();
+          const secretKey = $('#ycSecretKey').value.trim();
+          await api('/api/v1/yingce/channels', {
+            json: {
+              scope: 'system',
+              providerId,
+              name: $('#ycChannelName').value.trim() || providerId,
+              baseUrl: $('#ycBaseUrl').value.trim(),
+              defaultModel: $('#ycDefaultModel').value.trim(),
+              executionMode: 'upstream',
+              enabled: true,
+              credentials: secretKey ? { apiKey, secretKey } : { apiKey }
+            }
+          });
+          $('#ycChannelName').value = '';
+          $('#ycApiKey').value = '';
+          $('#ycSecretKey').value = '';
+          toast('✅ 影策官方算力渠道已加密保存');
+          loadAiGatewayAdmin();
+        } catch (err) { toast(err.message); }
+      });
+    }
+    const ycBody = $('#ycChannelsBody');
+    if (ycBody) {
+      ycBody.addEventListener('click', async e => {
+        const delBtn = e.target.closest('[data-yc-del]');
+        if (delBtn) {
+          const cid = delBtn.dataset.ycDel;
+          if (!confirm('确认删除该影策算力渠道吗？')) return;
+          try {
+            await api('/api/v1/yingce/channels/delete', { json: { channelId: cid } });
+            toast('已删除算力渠道');
+            loadAiGatewayAdmin();
+          } catch (err) { toast(err.message); }
+        }
+        const prbBtn = e.target.closest('[data-yc-probe]');
+        if (prbBtn) {
+          try {
+            const res = await api('/api/v1/yingce/channels/probe', { json: { channelId: prbBtn.dataset.ycProbe } });
+            const p = (res && (res.result || res.probe)) || res || {};
+            toast(p.connected ? '✅ 渠道连通正常' : '⚠️ 渠道探测未通过');
+          } catch (err) { toast(err.message); }
+        }
+      });
+    }
+    const probeAiBtn = $('#probeAiGwBtn');
+    if (probeAiBtn) {
+      probeAiBtn.addEventListener('click', async () => {
+        const box = $('#gwProbeNotice');
+        try {
+          const payload = {
+            brainMode: $('#gwBrainMode').value,
+            provider: $('#gwLlmProvider').value,
+            baseUrl: $('#gwLlmBaseUrl').value.trim(),
+            model: $('#gwLlmModel').value.trim(),
+            apiKey: $('#gwLlmApiKey').value.trim() || undefined
+          };
+          let res;
+          try {
+            res = await api('/api/v1/admin/ai-gateway/probe', { json: payload });
+          } catch (_) {
+            res = await api('/api/v1/pet-agent/config/test-llm', { json: payload });
+          }
+          const ok = Boolean(res && (res.ok || res.connected));
+          if (box) {
+            box.textContent = ok
+              ? `✅ 连通成功：${res.provider || payload.provider} · ${res.model || payload.model} (${res.latencyMs || 0}ms)`
+              : `⚠️ 测连未通过：${res.error || res.replyPreview || '请检查链接与密钥'}`;
+            box.classList.remove('hidden');
+          }
+          toast(ok ? '✅ AI 接口测连通过' : '⚠️ AI 接口测连未通过');
+        } catch (err) {
+          if (box) { box.textContent = '❌ ' + err.message; box.classList.remove('hidden'); }
+          toast(err.message);
+        }
+      });
+    }
+    const saveAiBtn = $('#saveAiGwBtn');
+    if (saveAiBtn) {
+      saveAiBtn.addEventListener('click', async () => {
+        const payload = {
+          brainMode: $('#gwBrainMode').value,
+          llmProvider: $('#gwLlmProvider').value,
+          llmBaseUrl: $('#gwLlmBaseUrl').value.trim(),
+          llmModel: $('#gwLlmModel').value.trim(),
+          asrEngine: $('#gwAsrEngine').value,
+          asrBaseUrl: $('#gwAsrBaseUrl').value.trim(),
+          asrModel: $('#gwAsrModel').value.trim(),
+          ttsEngine: $('#gwTtsEngine').value,
+          ttsBaseUrl: $('#gwTtsBaseUrl').value.trim(),
+          ttsModel: $('#gwTtsModel').value.trim(),
+          ttsVoice: $('#gwTtsVoice').value.trim()
+        };
+        if ($('#gwLlmApiKey').value.trim()) payload.llmApiKey = $('#gwLlmApiKey').value.trim();
+        if ($('#gwAsrApiKey').value.trim()) payload.asrApiKey = $('#gwAsrApiKey').value.trim();
+        if ($('#gwTtsApiKey').value.trim()) payload.ttsApiKey = $('#gwTtsApiKey').value.trim();
+        try {
+          try {
+            await api('/api/v1/admin/ai-gateway/config', { method: 'PUT', json: payload });
+          } catch (_) {
+            await api('/api/v1/pet-agent/config', { method: 'POST', json: payload });
+          }
+          $('#gwLlmApiKey').value = '';
+          $('#gwAsrApiKey').value = '';
+          $('#gwTtsApiKey').value = '';
+          toast('✅ 花花 AI 桌宠接口与语音服务挂载配置已加密保存');
+          loadAiGatewayAdmin();
+        } catch (err) { toast(err.message); }
+      });
+    }
+    const saveSpBtn = $('#saveScenePricingBtn');
+    if (saveSpBtn) {
+      saveSpBtn.addEventListener('click', async () => {
+        const rows = $$('#scenePricingBody tr[data-scene]');
+        const pricing = {};
+        const items = rows.map(tr => {
+          const enabled = Boolean($('[data-sp-en]', tr).checked);
+          const rawPts = Math.max(0, Math.round(Number($('[data-sp-pts]', tr).value || 0)));
+          const points = enabled ? rawPts : 0;
+          pricing[tr.dataset.scene] = points;
+          return {
+            scene: tr.dataset.scene,
+            label: tr.dataset.label,
+            unit: tr.dataset.unit || '每次操作',
+            points,
+            enabled
+          };
+        });
+        try {
+          await api('/api/v1/admin/membership/scene-pricing', { method: 'PUT', json: { items, pricing } });
+          toast('✅ 各操作消耗积分额度已保存并全站实时生效');
+          loadAiGatewayAdmin();
+        } catch (err) { toast(err.message); }
+      });
+    }
+
     // Lightbox close
     $('#lightboxClose').addEventListener('click', () => $('#lightboxModal').classList.add('hidden'));
     $('#lightboxModal').addEventListener('click', e => {
       if (e.target === $('#lightboxModal')) $('#lightboxModal').classList.add('hidden');
     });
+  }
+
+  const DEFAULT_SCENE_RULES = [
+    { scene: 'pet_llm_chat', label: '花花桌宠 AI 大模型对话与派活', unit: '每次对话', points: 0, enabled: true },
+    { scene: 'pet_voice_asr', label: '花花语音识别转写 (ASR)', unit: '每次识别', points: 0, enabled: true },
+    { scene: 'pet_voice_tts', label: '花花语音合成播报 (TTS)', unit: '每次播报', points: 0, enabled: true },
+    { scene: 'canvas_ai_gen', label: '影策协同画布 AI 多模态生成', unit: '每次生成', points: 10, enabled: true },
+    { scene: '831_video_gen', label: '831 批量剧本 AI 视频生成', unit: '每条视频', points: 25, enabled: true },
+    { scene: 'ai_roughcut', label: '短剧自动对齐粗剪导草稿', unit: '每次粗剪', points: 15, enabled: true },
+    { scene: 'codex_mcp_edit', label: '智能剪辑指令调度', unit: '每次指令', points: 8, enabled: true },
+    { scene: 'tts_synth', label: '云端 AI 情感配音合成', unit: '每次合成', points: 5, enabled: true },
+    { scene: 'video_inpaint', label: '视频无痕去字幕画面重绘', unit: '每次处理', points: 20, enabled: true },
+    { scene: 'llm_prompt', label: '剧本拆解 / 打戏分镜提示词生成', unit: '每次调用', points: 2, enabled: true },
+    { scene: 'image_gen', label: '剧集竖屏海报封面生成', unit: '每张图片', points: 6, enabled: true },
+    { scene: 'manga_gen', label: 'AI 漫剧锁脸分镜生成', unit: '每次生成', points: 12, enabled: true }
+  ];
+
+  async function loadAiGatewayAdmin() {
+    try {
+      const [plugRes, chRes] = await Promise.all([
+        api('/api/v1/yingce/plugins').catch(() => ({ providers: [] })),
+        api('/api/v1/yingce/channels').catch(() => ({ channels: [] }))
+      ]);
+      const provSel = $('#ycProviderSelect');
+      if (provSel) {
+        const cur = provSel.value;
+        const providers = (plugRes && plugRes.providers) || [];
+        provSel.innerHTML = providers.map(d => {
+          const p = d.provider || {};
+          return `<option value="${esc(p.id)}">${esc(p.label || p.id)} (${esc(d.pluginId)})</option>`;
+        }).join('');
+        if (cur) provSel.value = cur;
+      }
+      const chBody = $('#ycChannelsBody');
+      if (chBody) {
+        const channels = (chRes && chRes.channels) || [];
+        chBody.innerHTML = channels.length
+          ? channels.map(c => `<tr>
+              <td><strong>${esc(c.name)}</strong>${c.defaultModel ? `<br><small class="muted">${esc(c.defaultModel)}</small>` : ''}</td>
+              <td><code>${esc(c.providerId)}</code></td>
+              <td><small class="muted">${esc(c.baseUrl || '默认')}</small></td>
+              <td><code>${esc((c.maskedSecrets && c.maskedSecrets.apiKey) || '已加密')}</code></td>
+              <td>
+                <button type="button" class="btn btn-ghost btn-xs" data-yc-probe="${esc(c.id)}">测连</button>
+                ${c.id === 'sys-yingce-studio' ? '' : `<button type="button" class="btn btn-ghost btn-xs" data-yc-del="${esc(c.id)}">删除</button>`}
+              </td>
+            </tr>`).join('')
+          : '<tr><td colspan="5" class="muted">暂无已配置影策算力渠道</td></tr>';
+      }
+    } catch (_) {}
+
+    try {
+      let gwRes;
+      try {
+        gwRes = await api('/api/v1/admin/ai-gateway/config');
+      } catch (_) {
+        gwRes = await api('/api/v1/pet-agent/config');
+      }
+      const cfg = (gwRes && gwRes.config) || gwRes || {};
+      if (cfg.brainMode) $('#gwBrainMode').value = cfg.brainMode;
+      if (cfg.llmProvider) $('#gwLlmProvider').value = cfg.llmProvider;
+      if (cfg.llmBaseUrl) $('#gwLlmBaseUrl').value = cfg.llmBaseUrl;
+      if (cfg.llmModel) $('#gwLlmModel').value = cfg.llmModel;
+      $('#gwMaskedLlmHint').textContent = cfg.maskedLlmKey ? `（已加密保存 ${cfg.maskedLlmKey}）` : '';
+      const v = cfg.voice || cfg;
+      if (v.asrEngine) $('#gwAsrEngine').value = v.asrEngine;
+      if (v.asrBaseUrl) $('#gwAsrBaseUrl').value = v.asrBaseUrl;
+      if (v.asrModel) $('#gwAsrModel').value = v.asrModel;
+      if (v.ttsEngine) $('#gwTtsEngine').value = v.ttsEngine;
+      if (v.ttsBaseUrl) $('#gwTtsBaseUrl').value = v.ttsBaseUrl;
+      if (v.ttsModel) $('#gwTtsModel').value = v.ttsModel;
+      if (v.ttsVoice) $('#gwTtsVoice').value = v.ttsVoice;
+    } catch (_) {}
+
+    let rules = DEFAULT_SCENE_RULES;
+    try {
+      const spRes = await api('/api/v1/admin/membership/scene-pricing');
+      const raw = (spRes && (spRes.rules || spRes.items || spRes.scenes)) || [];
+      if (Array.isArray(raw) && raw.length > 0) rules = raw;
+    } catch (_) {}
+    const spBody = $('#scenePricingBody');
+    if (spBody) {
+      spBody.innerHTML = rules.map(r => `<tr data-scene="${esc(r.scene || r.id)}" data-label="${esc(r.label || r.name)}" data-unit="${esc(r.unit || '每次操作')}">
+        <td><strong>${esc(r.label || r.name)}</strong></td>
+        <td><code>${esc(r.scene || r.id)}</code></td>
+        <td class="muted">${esc(r.unit || '每次操作')}</td>
+        <td><input type="number" min="0" class="input input-sm" style="width:110px" data-sp-pts value="${Number(r.points != null ? r.points : (r.costPoints || 0))}" /></td>
+        <td><input type="checkbox" data-sp-en ${r.enabled !== false ? 'checked' : ''} /></td>
+      </tr>`).join('');
+    }
   }
 
   async function bootstrapAdmin() {

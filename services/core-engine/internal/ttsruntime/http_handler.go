@@ -1,6 +1,7 @@
 package ttsruntime
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -34,9 +35,38 @@ func (m *Manager) RegisterRoutes(mux *http.ServeMux, authWrap func(http.HandlerF
 	}
 
 	mux.HandleFunc("/api/v1/tts/status", wrap(m.handleStatus))
+	mux.HandleFunc("/api/v1/tts/autostart-all", wrap(m.handleAutoStartAll))
 	mux.HandleFunc("/api/v1/tts/synthesize-gradio", wrap(m.handleSynthesizeGradio))
 	mux.HandleFunc("/api/v1/tts/tts1/output-dir", wrap(m.handleTTS1OutputDir))
 	mux.HandleFunc("/api/v1/tts/", wrap(m.handleEngineSubRoutes))
+}
+
+func (m *Manager) handleAutoStartAll(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	var req struct {
+		Sync bool `json:"sync"`
+	}
+	_ = decodeOptionalJSON(r, &req)
+	if req.Sync {
+		results := m.AutoStartAvailableEngines(r.Context())
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"results": results,
+			"status":  m.GetStatus(r.Context()),
+		})
+		return
+	}
+	go func() {
+		_ = m.AutoStartAvailableEngines(context.Background())
+	}()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"message": "已触发本地双配音引擎（Index-TTS2 7860 + VoxCPM2 8808）后台自动检测与启动",
+		"status":  m.GetStatus(r.Context()),
+	})
 }
 
 func (m *Manager) handleStatus(w http.ResponseWriter, r *http.Request) {

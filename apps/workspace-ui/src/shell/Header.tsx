@@ -1,61 +1,396 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   BookMarked,
   Bot,
   Bug,
+  Check,
   CheckCheck,
+  Columns2,
+  Copy,
+  CreditCard,
+  Crown,
   ExternalLink,
   Film,
   Headset,
   LayoutGrid,
   LogIn,
+  LogOut,
   Mail,
-  Maximize2,
   Megaphone,
   MessageCircle,
-  Minimize2,
   Music,
   RefreshCw,
   Settings,
+  Sparkles,
   Star,
+  User,
+  Users,
+  X,
 } from "lucide-react";
+import { api, errMsg } from "@/core/api";
 import { authMediaUrl, useConn } from "@/core/conn";
-import { openDetachedTool } from "@/core/desktop";
-import { clsx, fmtRelative } from "@/core/format";
+import { isInDesktopShell, openDetachedTool, openHuahuaFilm, openLxMusic } from "@/core/desktop";
+import { clsx, copyText, fmtRelative } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
 import { navigate } from "@/core/router";
+import { effectiveAvailablePoints, useSession } from "@/core/session";
+import { useTeamStore } from "@/core/team";
 import { useUi } from "@/core/ui-store";
 import { useWindows } from "@/core/window";
 import { SPACES } from "@/registry/tools";
-import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, Tooltip } from "@/ui";
+import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, Tooltip, toast } from "@/ui";
 import { useChatUnread } from "@/features/chat";
 import { usePetAgentStore } from "@/features/pet";
 import { useNotices, useUpdaterStore } from "@/features/system";
-import { useTools } from "./useTools";
+import { useTools, useVisibleTools } from "./useTools";
 import { showDesk, showSettings, useDesk } from "./deskStore";
 import { togglePinnedSync } from "./PinnedPicker";
 import { TeamSeatSwitcher } from "@/modules/team/TeamSeatSwitcher";
 
-/* ------------------------------------------------------------------ Avatar button (直达个人设置) */
+/* ------------------------------------------------------------------ Avatar Hover/Click Profile & Credits Card (Item 11) */
 function AccountButton() {
   const conn = useConn();
+  const membership = useSession((s) => s.membership);
+  const openLogin = useUi((s) => s.openLogin);
+  const team = useTeamStore((s) => s.team);
+  const teamEnabled = useTeamStore((s) => s.enabled);
+  const switchToPersonalMode = useTeamStore((s) => s.switchToPersonalMode);
+  const switchToTeamMode = useTeamStore((s) => s.switchToTeamMode);
+
   const user = conn.user;
-  const name = user ? user.displayName || user.username : "个人设置";
+  const isLoggedIn = Boolean(conn.token && user);
+  const name = user ? user.displayName || user.username : "未登录创作者";
   const src = user?.avatarUrl ? authMediaUrl(user.avatarUrl) : undefined;
+  const friendCode = user?.friendCode || "";
+  const tier = membership?.plan?.name || "免费体验版";
+  const availPoints = Math.floor(effectiveAvailablePoints(membership));
+
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const hoverTimerRef = useRef<number | null>(null);
+
+  const clearHoverTimer = () => {
+    if (hoverTimerRef.current) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  };
+
+  const handleMouseEnter = () => {
+    clearHoverTimer();
+    setOpen(true);
+  };
+
+  const handleMouseLeave = () => {
+    clearHoverTimer();
+    hoverTimerRef.current = window.setTimeout(() => {
+      setOpen(false);
+    }, 200);
+  };
+
+  useEffect(() => () => clearHoverTimer(), []);
+
   return (
-    <Tooltip content={`${name} · 点击直达个人资料设置`} side="bottom">
+    <>
       <button
+        ref={btnRef}
         type="button"
         className="hh-avatar-btn"
-        aria-label="个人资料设置"
-        onClick={() => showSettings("profile")}
+        aria-label="个人信息与积分中心"
+        aria-expanded={open}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
+        onClick={() => setOpen((v) => !v)}
       >
         <span style={{ pointerEvents: "none", display: "contents" }}>
           <Avatar name={name} size={28} src={src} />
         </span>
       </button>
-    </Tooltip>
+
+      <Popover open={open} anchorEl={btnRef.current} onClose={() => setOpen(false)} align="end">
+        <div
+          className="hh-account-card"
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
+        >
+          {/* 1. 顶部个人信息头 */}
+          <div className="hh-account-card__head">
+            <Avatar name={name} size={44} src={src} />
+            <div className="hh-account-card__identity">
+              <div className="hh-row hh-gap-1" style={{ flexWrap: "wrap" }}>
+                <strong className="hh-account-card__name hh-ellipsis">{name}</strong>
+                <Badge tone="accent" icon={<Crown size={11} />}>
+                  {tier}
+                </Badge>
+              </div>
+              <div className="hh-account-card__sub">
+                {isLoggedIn ? (
+                  <>
+                    <span>@{user?.username}</span>
+                    {friendCode && (
+                      <button
+                        type="button"
+                        className="hh-account-card__code"
+                        title="点击复制好友号"
+                        onClick={async () => {
+                          await copyText(friendCode);
+                          toast.success(`已复制好友号 ${friendCode}`);
+                        }}
+                      >
+                        <span>{friendCode}</span>
+                        <Copy size={10} />
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <span>登录后同步多端会员权益与资产</span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* 2. 个人 / 团队模式快速切换 */}
+          {team && (
+            <div className="hh-account-card__mode">
+              <button
+                type="button"
+                className={clsx("hh-account-mode-btn", !teamEnabled && "hh-account-mode-btn--active")}
+                onClick={async () => {
+                  await switchToPersonalMode();
+                  await useSession.getState().refreshMembership().catch(() => null);
+                  toast.success("已切回个人独立模式");
+                }}
+              >
+                <User size={13} />
+                <span>个人模式</span>
+                {!teamEnabled && <Check size={12} />}
+              </button>
+              <button
+                type="button"
+                className={clsx("hh-account-mode-btn", teamEnabled && "hh-account-mode-btn--active")}
+                onClick={async () => {
+                  await switchToTeamMode();
+                  await useSession.getState().refreshMembership().catch(() => null);
+                  toast.success(`已切换至团队「${team.name}」`);
+                }}
+              >
+                <Users size={13} />
+                <span className="hh-ellipsis">团队 · {team.name}</span>
+                {teamEnabled && <Check size={12} />}
+              </button>
+            </div>
+          )}
+
+          {/* 3. 功能菜单列表 */}
+          <div className="hh-account-card__menu">
+            <button
+              type="button"
+              className="hh-account-menu-item"
+              onClick={() => {
+                setOpen(false);
+                showSettings("profile");
+              }}
+            >
+              <User size={15} />
+              <span>个人资料与账号安全</span>
+            </button>
+            <button
+              type="button"
+              className="hh-account-menu-item"
+              onClick={() => {
+                setOpen(false);
+                showSettings("team");
+              }}
+            >
+              <Users size={15} />
+              <span>团队模式与共享空间</span>
+              {teamEnabled && <Badge tone="success">共享中</Badge>}
+            </button>
+            <button
+              type="button"
+              className="hh-account-menu-item"
+              onClick={() => {
+                setOpen(false);
+                navigate("membership-center");
+              }}
+            >
+              <Sparkles size={15} />
+              <span>会员权益与账单明细</span>
+            </button>
+            <button
+              type="button"
+              className="hh-account-menu-item"
+              onClick={() => {
+                setOpen(false);
+                showSettings("general");
+              }}
+            >
+              <Settings size={15} />
+              <span>系统设置与主题外观</span>
+            </button>
+            {user?.role === "admin" && (
+              <button
+                type="button"
+                className="hh-account-menu-item"
+                onClick={() => {
+                  setOpen(false);
+                  showSettings("admin");
+                }}
+              >
+                <LayoutGrid size={15} />
+                <span>站长与官方渠道管理后台</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="hh-account-menu-item"
+              onClick={() => {
+                setOpen(false);
+                openLogin();
+              }}
+            >
+              {isLoggedIn ? <LogOut size={15} /> : <LogIn size={15} />}
+              <span>{isLoggedIn ? "切换账号 / 退出登录" : "登录 / 注册账号"}</span>
+            </button>
+          </div>
+
+          {/* 4. 底部可用积分 + 充值按钮 */}
+          <div className="hh-account-card__wallet">
+            <div
+              className="hh-account-card__points"
+              role="button"
+              tabIndex={0}
+              title="查看积分明细"
+              onClick={() => {
+                setOpen(false);
+                navigate("membership-center");
+              }}
+            >
+              <span className="hh-account-card__points-label">可用积分</span>
+              <strong className="hh-account-card__points-val">{membership ? availPoints : "--"}</strong>
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<CreditCard size={13} />}
+              onClick={() => {
+                setOpen(false);
+                navigate("recharge-center");
+              }}
+            >
+              充值
+            </Button>
+          </div>
+        </div>
+      </Popover>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ Apple Stage Manager Multi-Frame Picker (Item 6) */
+function MultiFrameButton({ focusedToolId }: { focusedToolId: string }) {
+  const wins = useWindows((s) => s.wins);
+  const multiFrame = useWindows((s) => s.multiFrame);
+  const frameIds = useWindows((s) => s.frameIds);
+  const toggleFrameTool = useWindows((s) => s.toggleFrameTool);
+  const exitMultiFrame = useWindows((s) => s.exitMultiFrame);
+  const pinned = usePrefs((s) => s.pinned);
+  const visibleTools = useVisibleTools();
+
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+
+  const candidates = useMemo(() => {
+    const byId = new Map(visibleTools.map((t) => [t.id, t]));
+    const seen = new Set<string>();
+    const list: typeof visibleTools = [];
+    const push = (id: string) => {
+      if (!id || id === "home" || id === "team-chat" || seen.has(id)) return;
+      const t = byId.get(id);
+      if (!t) return;
+      seen.add(id);
+      list.push(t);
+    };
+    push(focusedToolId);
+    for (const fid of frameIds) push(fid);
+    for (const w of wins) push(w.id);
+    for (const pid of pinned) push(pid);
+    for (const t of visibleTools) {
+      if (list.length >= 14) break;
+      push(t.id);
+    }
+    return list;
+  }, [visibleTools, focusedToolId, frameIds, wins, pinned]);
+
+  const activeSet = useMemo(
+    () => new Set(frameIds.length > 0 ? frameIds : [focusedToolId]),
+    [frameIds, focusedToolId]
+  );
+
+  return (
+    <>
+      <Tooltip content="自由选择多个工具分框同屏（点击任意框自动放大聚焦）" side="bottom">
+        <button
+          ref={btnRef}
+          type="button"
+          className={clsx("hh-detach-btn", multiFrame && "hh-detach-btn--active")}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <Columns2 size={13} />
+          <span>{multiFrame ? `分框 (${frameIds.length})` : "自由分框"}</span>
+        </button>
+      </Tooltip>
+
+      <Popover open={open} anchorEl={btnRef.current} onClose={() => setOpen(false)} align="end">
+        <div className="hh-multiframe-pop">
+          <div className="hh-multiframe-pop__head">
+            <div>
+              <strong>自由分框同屏（最多 4 框）</strong>
+              <div className="hh-xs hh-subtle">勾选 2 个以上工具并排展示，点到哪个框即自动放大该框</div>
+            </div>
+            {multiFrame && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<X size={12} />}
+                onClick={() => {
+                  exitMultiFrame();
+                  setOpen(false);
+                }}
+              >
+                单框铺满
+              </Button>
+            )}
+          </div>
+
+          <div className="hh-multiframe-pop__list">
+            {candidates.map((t) => {
+              const Icon = t.Icon;
+              const checked = activeSet.has(t.id);
+              const running = wins.some((w) => w.id === t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={clsx("hh-multiframe-item", checked && "hh-multiframe-item--on")}
+                  onClick={() => toggleFrameTool(t.id)}
+                >
+                  <span className={clsx("hh-multiframe-check", checked && "hh-multiframe-check--on")}>
+                    {checked && <Check size={11} />}
+                  </span>
+                  <Icon size={14} />
+                  <span className="hh-ellipsis" style={{ flex: 1, textAlign: "left" }}>
+                    {t.short || t.name}
+                  </span>
+                  {running && <span className="hh-xs hh-subtle">运行中</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </Popover>
+    </>
   );
 }
 
@@ -117,22 +452,19 @@ function NotificationButton() {
   );
 }
 
-/* ------------------------------------------------------------------ Header（清爽面包屑 + 星标常用 + 中屏/全屏切换 + 快捷操作） */
+/* ------------------------------------------------------------------ Header */
 export function Header() {
   const deskView = useDesk((s) => s.view);
   const focusedId = useWindows((s) => s.focusedId);
   const tools = useTools();
   const conn = useConn();
   const pinned = usePrefs((s) => s.pinned);
-  const stageSize = usePrefs((s) => s.stageSize);
-  const setStageSize = usePrefs((s) => s.setStageSize);
   const chatOpen = useUi((s) => s.chatDrawerOpen);
   const setChatOpen = useUi((s) => s.setChatDrawerOpen);
   const openLogin = useUi((s) => s.openLogin);
   const openSheet = useUi((s) => s.openSheet);
   const chat = useChatUnread();
   const petHudOpen = usePetAgentStore((s) => s.hudOpen);
-  const petRealtimeOn = usePetAgentStore((s) => s.realtimeState !== "idle");
   const hasNewUpdate = useUpdaterStore((s) => Boolean(s.hasUpdate && !s.status?.isIgnored));
   const latestUpdateVersion = useUpdaterStore((s) => s.latestVersion);
 
@@ -153,13 +485,40 @@ export function Header() {
     }
   };
 
+  const handleDirectLxMusic = async () => {
+    if (isInDesktopShell() && openLxMusic()) {
+      return;
+    }
+    try {
+      await api.post("/api/v1/ecosystem/lx-music/launch", {});
+      toast.success("已启动洛雪音乐");
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+
+  const handleDirectHuahuaFilm = async () => {
+    if (isInDesktopShell() && openHuahuaFilm()) {
+      return;
+    }
+    try {
+      await api.post("/api/v1/ecosystem/film/launch", {});
+      toast.success("已启动花花影视");
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+
   return (
     <header className="hh-header">
       <div className="hh-header__left">
         <div className="hh-crumbs">
           {focusedTool && activeSpace ? (
             <>
-              <Tooltip content={`查看「${activeSpace.name}」板块总览`} side="bottom">
+              <Tooltip
+                content={activeSpace.id === "lounge" ? "返回休闲娱乐大厅" : `查看「${activeSpace.name}」板块总览`}
+                side="bottom"
+              >
                 <button
                   type="button"
                   className="hh-crumbs__btn"
@@ -216,43 +575,24 @@ export function Header() {
       </div>
 
       <div className="hh-header__right">
-        <div id="hh-page-actions" className="hh-page-actions" />
+        <div
+          id="hh-page-actions"
+          className="hh-page-actions"
+          style={focusedId === "team-chat" ? { display: "none" } : undefined}
+        />
 
-        {focusedTool && (
+        {focusedTool && focusedTool.id !== "team-chat" && (
           <div className="hh-header__tool-ctrls">
-            <div className="hh-stage-toggle" role="group" aria-label="屏幕显示尺寸">
-              <Tooltip content="中等屏幕（展开板块子工具快切条，数据完整保留 · Alt+F）" side="bottom">
-                <button
-                  type="button"
-                  className={clsx("hh-stage-toggle__btn", stageSize === "medium" && "hh-stage-toggle__btn--active")}
-                  aria-pressed={stageSize === "medium"}
-                  onClick={() => setStageSize("medium")}
-                >
-                  <Minimize2 size={13} />
-                  <span>中屏</span>
-                </button>
-              </Tooltip>
-              <Tooltip content="全屏放大（100% 沉浸铺满工作区，数据完整保留 · Alt+F）" side="bottom">
-                <button
-                  type="button"
-                  className={clsx("hh-stage-toggle__btn", stageSize === "full" && "hh-stage-toggle__btn--active")}
-                  aria-pressed={stageSize === "full"}
-                  onClick={() => setStageSize("full")}
-                >
-                  <Maximize2 size={13} />
-                  <span>全屏</span>
-                </button>
-              </Tooltip>
-            </div>
+            <MultiFrameButton focusedToolId={focusedTool.id} />
 
-            <Tooltip content={`在独立系统窗口打开「${focusedTool.name}」`} side="bottom">
+            <Tooltip content={`把「${focusedTool.name}」单独拎出为独立窗口使用`} side="bottom">
               <button
                 type="button"
                 className="hh-detach-btn"
                 onClick={() => openDetachedTool(focusedTool.id, focusedTool.name)}
               >
                 <ExternalLink size={13} />
-                <span>新窗口</span>
+                <span>单独拎出</span>
               </button>
             </Tooltip>
           </div>
@@ -262,8 +602,8 @@ export function Header() {
           width={230}
           items={[
             { section: "快捷应用" },
-            { label: "洛雪音乐", icon: <Music />, onSelect: () => openSheet("lx-music") },
-            { label: "花花影视", icon: <Film />, onSelect: () => openSheet("film") },
+            { label: "洛雪音乐", icon: <Music />, onSelect: () => void handleDirectLxMusic() },
+            { label: "花花影视", icon: <Film />, onSelect: () => void handleDirectHuahuaFilm() },
             { separator: true },
             { section: "客服与支持" },
             { label: "在线客服（实时沟通）", icon: <Headset />, onSelect: () => openSheet("live-support") },
@@ -291,13 +631,12 @@ export function Header() {
         <TeamSeatSwitcher />
         <button
           type="button"
-          className={clsx("hh-chat-pill-btn", (petHudOpen || petRealtimeOn) && "hh-chat-pill-btn--active")}
+          className={clsx("hh-chat-pill-btn", petHudOpen && "hh-chat-pill-btn--active")}
           onClick={() => usePetAgentStore.getState().toggleHud()}
-          title="召唤花花桌宠 AI 智能体与实时语音 (Ctrl+Shift+A)"
+          title="召唤花花 AI 助手 (Ctrl+Shift+A)"
         >
           <Bot size={15} />
           <span>桌宠AI</span>
-          {petRealtimeOn && <span className="hh-chat-pill-btn__dot">语音</span>}
         </button>
         <button
           type="button"

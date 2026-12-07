@@ -140,10 +140,11 @@ export const useSession = create<SessionStore>((set, get) => ({
     const uid = encodeURIComponent(effectiveUserId());
     const data = await api(`/api/v1/membership/state?userId=${uid}`);
     set({ membership: data });
+    const isPersonalPref = data?.user?.billingPreference === "personal_only";
     syncYingceSession({
       token: useConn.getState().token || "",
       userId: effectiveUserId(),
-      teamId: data?.activeTeam?.id || data?.user?.activeTeamId || "",
+      teamId: isPersonalPref ? "" : data?.activeTeam?.id || data?.user?.activeTeamId || "",
       apiBase: apiBase() || location.origin,
     });
     return data;
@@ -194,10 +195,11 @@ export const useSession = create<SessionStore>((set, get) => ({
 
 setYingceSessionContextProvider(() => {
   const m = useSession.getState().membership;
+  const isPersonalPref = m?.user?.billingPreference === "personal_only";
   return {
     token: useConn.getState().token || "",
     userId: effectiveUserId(),
-    teamId: m?.activeTeam?.id || m?.user?.activeTeamId || "",
+    teamId: isPersonalPref ? "" : m?.activeTeam?.id || m?.user?.activeTeamId || "",
     apiBase: apiBase() || (typeof location !== "undefined" ? location.origin : ""),
   };
 });
@@ -234,3 +236,47 @@ export function isServerMode(): boolean {
   const h = useSession.getState().health;
   return Boolean(h && h.mode === "server");
 }
+
+// 登录 / 启动进入工作台后，在本机模式下自动后台预热启动双配音模型（Index-TTS2 + VoxCPM2）
+let ttsAutoWarmStarted = false;
+onWorkspaceReady(async () => {
+  if (ttsAutoWarmStarted || isServerMode()) return;
+  ttsAutoWarmStarted = true;
+  const localOrigin = typeof location !== "undefined" ? location.origin : "";
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const tok = useConn.getState().token;
+  if (tok) headers["Authorization"] = "Bearer " + tok;
+  try {
+    const r = await fetch(`${localOrigin}/api/v1/tts/autostart-all`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ devicePolicy: "auto" }),
+    });
+    if (r.ok) return;
+  } catch {
+    /* fallback to sequential start */
+  }
+  try {
+    const stRes = await fetch(`${localOrigin}/api/v1/tts/status`, { headers });
+    if (!stRes.ok) return;
+    const st = await stRes.json();
+    const tts1 = st?.tts1;
+    const tts2 = st?.tts2;
+    if (tts1?.preflight?.complete && !tts1?.portAlive && tts1?.state !== "starting") {
+      await fetch(`${localOrigin}/api/v1/tts/tts1/start`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ devicePolicy: "auto" }),
+      }).catch(() => null);
+    }
+    if (tts2?.preflight?.complete && !tts2?.portAlive && tts2?.state !== "starting") {
+      await fetch(`${localOrigin}/api/v1/tts/tts2/start`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ devicePolicy: "auto" }),
+      }).catch(() => null);
+    }
+  } catch {
+    /* ignore local runtime probe failure */
+  }
+});

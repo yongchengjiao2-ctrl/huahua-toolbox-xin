@@ -254,14 +254,23 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 		q := r.URL.Query()
 		page, _ := strconv.Atoi(q.Get("page"))
 		pageSize, _ := strconv.Atoi(q.Get("pageSize"))
+		uid, _, role := actorFromReq(r)
+		if s.mode == "local" && (uid == "" || uid == "local-admin") {
+			if qUID := strings.TrimSpace(q.Get("userId")); qUID != "" {
+				uid = qUID
+			}
+		}
+		isAdmin := strings.EqualFold(role, "admin") && !(s.mode == "local" && uid != "local-admin" && strings.TrimSpace(r.Header.Get("X-Huahua-User-Role")) == "")
 		res := s.QueryCloudAudio(CloudAudioQueryOptions{
-			Query:    q.Get("q"),
-			Kind:     q.Get("kind"),
-			Category: q.Get("category"),
-			Market:   q.Get("market"),
-			Sort:     q.Get("sort"),
-			Page:     page,
-			PageSize: pageSize,
+			Query:        q.Get("q"),
+			Kind:         q.Get("kind"),
+			Category:     q.Get("category"),
+			Market:       q.Get("market"),
+			Sort:         q.Get("sort"),
+			Page:         page,
+			PageSize:     pageSize,
+			CallerUserID: uid,
+			IsAdmin:      isAdmin,
 		})
 		writeJSONResp(w, http.StatusOK, res)
 	}
@@ -292,6 +301,12 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 		defer f.Close()
 
 		uid, uname, _ := actorFromReq(r)
+		if formUID := strings.TrimSpace(r.FormValue("userId")); formUID != "" && (uid == "" || (s.mode == "local" && uid == "local-admin")) {
+			uid = formUID
+			if uname == "" || uname == "local-admin" {
+				uname = formUID
+			}
+		}
 		if formName := strings.TrimSpace(r.FormValue("uploadedByName")); formName != "" && (uname == "" || uname == "local-admin") {
 			uname = formName
 		}
@@ -303,22 +318,30 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 		} else if rawTags != "" {
 			tags = []string{rawTags}
 		}
+		vis := strings.TrimSpace(r.FormValue("visibility"))
+		if vis == "" {
+			vis = strings.TrimSpace(r.URL.Query().Get("visibility"))
+		}
 
 		track, dedup, err := s.UploadCloudAudioFromReader(r.Context(), uid, uname, hdr.Filename, f, CloudAudioUploadMeta{
-			Title:    r.FormValue("title"),
-			Artist:   r.FormValue("artist"),
-			Kind:     r.FormValue("kind"),
-			Category: r.FormValue("category"),
-			Market:   r.FormValue("market"),
-			DramaRef: r.FormValue("dramaRef"),
-			BPM:      bpm,
-			Tags:     tags,
+			Title:      r.FormValue("title"),
+			Artist:     r.FormValue("artist"),
+			Kind:       r.FormValue("kind"),
+			Category:   r.FormValue("category"),
+			Market:     r.FormValue("market"),
+			DramaRef:   r.FormValue("dramaRef"),
+			BPM:        bpm,
+			Tags:       tags,
+			Visibility: vis,
 		})
 		if err != nil {
 			writeCreationErr(w, err)
 			return
 		}
 		msg := "已上传并共享至云端音乐音效库"
+		if track != nil && track.Visibility == "local" {
+			msg = "已上传并保存至个人私存云端曲库"
+		}
 		if dedup {
 			msg = "云端曲库已存在相同音频（SHA-256 秒传去重）"
 		}
@@ -340,6 +363,9 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 			writeJSONResp(w, http.StatusBadRequest, map[string]any{"error": "推送本地音轨参数无效"})
 			return
 		}
+		if strings.TrimSpace(req.Visibility) == "" {
+			req.Visibility = strings.TrimSpace(r.URL.Query().Get("visibility"))
+		}
 		uid, uname, _ := actorFromReq(r)
 		track, dedup, err := s.PushLocalAudioToCloud(r.Context(), uid, uname, req)
 		if err != nil {
@@ -347,6 +373,9 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 			return
 		}
 		msg := "已将本地音轨上传共享到云端曲库"
+		if track != nil && track.Visibility == "local" {
+			msg = "已将本地音轨上传至个人私存云端曲库"
+		}
 		if dedup {
 			msg = "云端曲库已存在完全相同的音轨（SHA-256 去重命中）"
 		}
@@ -424,9 +453,11 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 			writeJSONResp(w, http.StatusBadRequest, map[string]any{"error": "热门音乐匹配参数无效"})
 			return
 		}
+		uid, _, role := actorFromReq(r)
+		isAdmin := strings.EqualFold(role, "admin")
 		writeJSONResp(w, http.StatusOK, map[string]any{
 			"ok":      true,
-			"matches": s.MatchTrendingTracks(req.Items),
+			"matches": s.MatchTrendingTracksForActor(req.Items, uid, isAdmin),
 		})
 	}))
 

@@ -654,8 +654,8 @@ namespace HuahuaToolboxV6
         private int catalogCount;
         private int spriteLoadGeneration;
 
-        private string characterId = "dsh-default";
-        private string characterName = "DSH 动画伙伴 · 待机呼吸休闲";
+        private string characterId = "huahua-kitten";
+        private string characterName = "花花金渐层小猫";
         private string actionMode = "idle";
         private int petSizePx = 205;
         private int normalSizePx = 205;
@@ -1273,12 +1273,7 @@ namespace HuahuaToolboxV6
             petMenu.Items.Add("召唤花花 AI 智能体 (一句话干活 · Ctrl+Shift+A)", null, delegate
             {
                 TriggerReaction("wave");
-                EmitAgentCommand("open_popup");
-            });
-            petMenu.Items.Add("开启 / 结束全双工实时语音陪伴", null, delegate
-            {
-                TriggerReaction("focus");
-                EmitAgentCommand("toggle_realtime");
+                EmitAgentCommand("toggle_popup");
             });
             petMenu.Items.Add(new ToolStripSeparator());
 

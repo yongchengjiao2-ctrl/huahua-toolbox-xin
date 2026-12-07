@@ -104,6 +104,11 @@ export function getPreferredToolForSpace(
   const spaceTools = tools.filter((t) => t.space === spaceId && t.id !== "home" && !t.hidden);
   if (spaceTools.length === 0) return undefined;
 
+  if (spaceId === "lounge") {
+    const ent = spaceTools.find((t) => t.id === "entertainment-suite");
+    if (ent) return ent;
+  }
+
   const rememberedId = lastToolBySpace[spaceId];
   if (rememberedId) {
     const remembered = spaceTools.find((t) => t.id === rememberedId);
@@ -119,8 +124,13 @@ export function getPreferredToolForSpace(
   return spaceTools.find((t) => t.id !== "team-chat") || spaceTools[0];
 }
 
-/** 进入某分类总览（或首页 / 设置）：最小化当前工具，露出对应桌面视图 */
+/** 进入某分类总览（或首页 / 设置）：休闲娱乐直接进入四合一卡片大厅，无需板块总览中间页 */
 export function showDesk(view: DeskView) {
+  if (view === "lounge") {
+    useDesk.getState().setView("lounge");
+    useWindows.getState().open("entertainment-suite");
+    return;
+  }
   useWindows.getState().minimizeAll();
   useDesk.getState().setView(view);
 }
@@ -136,6 +146,11 @@ export function openSpaceDirect(spaceId: SpaceId) {
   }
   if (spaceId === "eco") {
     showSettings("general");
+    return;
+  }
+  if (spaceId === "lounge") {
+    useDesk.getState().setView("lounge");
+    useWindows.getState().open("entertainment-suite");
     return;
   }
   const tools = resolveTools(useSession.getState().tools);

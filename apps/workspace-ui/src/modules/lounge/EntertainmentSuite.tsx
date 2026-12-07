@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Blocks,
+  Bot,
   Clapperboard,
   Crown,
   Dices,
@@ -43,14 +44,13 @@ import {
 } from "@/core/desktop";
 import { clsx, fmtBytes } from "@/core/format";
 import { useAsync, useDebounced } from "@/core/hooks";
-import { useRoute } from "@/core/router";
+import { navigate, useRoute } from "@/core/router";
 import { useIsActiveWindow } from "@/core/window";
-import { Badge, Button, Page, toast } from "@/ui";
+import { PET_DEFAULT_NAME, usePetAgentStore, usePetStore } from "@/features/pet";
+import { Badge, Button, HuahuaLogo, Page, toast } from "@/ui";
 import { DoudizhuGame } from "./games/DoudizhuGame";
 import { Game2048 } from "./games/Game2048";
-import { HuahuaFilmTab } from "./games/HuahuaFilmTab";
 import { LeaderboardPanel } from "./games/LeaderboardPanel";
-import { LxMusicTab } from "./games/LxMusicTab";
 import { Match3Game } from "./games/Match3Game";
 import { MonopolyGame } from "./games/MonopolyGame";
 import { RetroRa2Stage } from "./games/RetroRa2Stage";
@@ -171,7 +171,8 @@ const GAME_CAT_FILTERS: Array<{ id: GameCategoryFilter; label: string }> = [
 ];
 
 function parseEntTab(raw: string | undefined): EntTab | null {
-  if (raw === "hub" || raw === "games" || raw === "music" || raw === "film") return raw;
+  if (raw === "games") return "games";
+  if (raw === "hub" || raw === "music" || raw === "film") return "hub";
   return null;
 }
 
@@ -179,10 +180,12 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
   const inShell = isInDesktopShell();
   const isActiveWindow = useIsActiveWindow();
   const routeSubTab = useRoute((st) => st.sub.tab);
+  const petCfg = usePetStore((st) => st.config);
+  const petEnabled = petCfg ? petCfg.enabled !== false : true;
 
   const [entTab, setEntTab] = useState<EntTab>(() => parseEntTab(routeSubTab) || "hub");
-  const [pillarMusicQuery, setPillarMusicQuery] = useState("");
-  const [pendingMusicSearch, setPendingMusicSearch] = useState("");
+  const [togglingPet, setTogglingPet] = useState(false);
+  const [launchingLx, setLaunchingLx] = useState(false);
 
   // 单机游戏中心状态
   const [gameCategory, setGameCategory] = useState<GameCategoryFilter>("all");
@@ -370,8 +373,41 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
     return () => window.removeEventListener("message", onMessage);
   }, [activeStage, handleScoreSubmitted]);
 
+  const handleTogglePet = async (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (togglingPet) return;
+    setTogglingPet(true);
+    try {
+      await usePetStore.getState().update({ enabled: !petEnabled });
+      toast.success(petEnabled ? "已隐藏花花桌宠" : `已召唤「${petCfg?.characterName || PET_DEFAULT_NAME}」`);
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setTogglingPet(false);
+    }
+  };
+
+  const handleQuickLaunchLxMusic = async (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (launchingLx) return;
+    setLaunchingLx(true);
+    try {
+      if (inShell && openLxMusic()) {
+        window.setTimeout(() => setLaunchingLx(false), 1100);
+        return;
+      }
+      await api("/api/v1/ecosystem/lx-music/launch", { method: "POST", body: {} });
+      toast.success("已直接打开洛雪音乐客户端");
+    } catch (err) {
+      toast.warning(errMsg(err) || "请在桌面端运行以直接打开洛雪音乐客户端");
+    } finally {
+      setLaunchingLx(false);
+    }
+  };
+
   const handleQuickLaunchFilm = async (e?: React.MouseEvent) => {
     e?.stopPropagation();
+    if (launchingFilm) return;
     setLaunchingFilm(true);
     try {
       if (inShell && openHuahuaFilm()) {
@@ -379,10 +415,9 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
         return;
       }
       await api("/api/v1/ecosystem/film/launch", { method: "POST", body: {} });
-      toast.success("已启动独立版花花影视 (HuahuaFilm.exe)");
-    } catch {
-      navigatePillar("film");
-      toast.info("已进入花花影视全屏工作台");
+      toast.success("已直接打开花花影视 (HuahuaFilm.exe)");
+    } catch (err) {
+      toast.warning(errMsg(err) || "请在桌面端运行以直接打开花花影视客户端");
     } finally {
       setLaunchingFilm(false);
     }
@@ -487,19 +522,88 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
   return (
     <Page width="flush" className={s.cq}>
       <div className={s.loungeRoot}>
-        {/* ================================================================ 入口页：三大纵向震撼视觉支柱门户 */}
+        {/* ================================================================ 入口页：四大模块统一门户（花花桌宠 · 洛雪音乐 · 花花影视 · 单机游戏） */}
         {entTab === "hub" && (
           <div className={s.pillarGrid}>
-            {/* 支柱 1：洛雪音乐 */}
+            {/* 支柱 1：花花桌宠 */}
             <article
-              className={clsx(s.pillarCard, s.pillarMusic)}
-              onClick={() => navigatePillar("music")}
+              className={clsx(s.pillarCard, s.pillarPet)}
+              onClick={() => navigate("desktop-pet")}
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  navigatePillar("music");
+                  navigate("desktop-pet");
+                }
+              }}
+            >
+              <div className={s.pillarAura} aria-hidden="true" />
+              <div className={s.pillarTopRow}>
+                <div className={s.pillarIconBox}>
+                  <HuahuaLogo size={34} />
+                </div>
+                <Badge tone={petEnabled ? "success" : "neutral"} dot>
+                  {petEnabled ? "桌面陪伴中" : "已隐藏"}
+                </Badge>
+              </div>
+
+              <div className={s.pillarBody}>
+                <span className={s.pillarEyebrow}>HUAHUA PET · AI COMPANION</span>
+                <h2 className={s.pillarTitle}>花花桌宠</h2>
+                <p className={s.pillarDesc}>
+                  启动工具箱自动陪伴，点击桌宠即可弹出简洁对话框帮你执行剪辑、配音与工作台任务，支持 478+ 精灵换装。
+                </p>
+
+                <div className={s.pillarStatChips}>
+                  <span className={s.pillarChip}>单击桌宠即刻对话</span>
+                  <span className={s.pillarChip}>478+ 精灵皮肤库</span>
+                </div>
+
+                <div className={s.pillarInlineAction} onClick={(e) => e.stopPropagation()}>
+                  <div className="hh-row-wrap hh-gap-2">
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<Bot size={13} />}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        usePetAgentStore.getState().setHudOpen(true);
+                      }}
+                    >
+                      打开花花对话
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={petEnabled ? <EyeOff size={13} /> : <Eye size={13} />}
+                      loading={togglingPet}
+                      onClick={handleTogglePet}
+                    >
+                      {petEnabled ? "隐藏桌宠" : "召唤桌宠"}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              <div className={s.pillarFooter}>
+                <span className={s.pillarEnterCta}>
+                  <span>桌宠形象与技能目录</span>
+                  <ArrowRight size={16} />
+                </span>
+              </div>
+            </article>
+
+            {/* 支柱 2：洛雪音乐（点击直接打开独立洛雪音乐客户端，无需内置页，已预置跳过协议倒计时） */}
+            <article
+              className={clsx(s.pillarCard, s.pillarMusic)}
+              onClick={(e) => void handleQuickLaunchLxMusic(e)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  void handleQuickLaunchLxMusic();
                 }
               }}
             >
@@ -509,43 +613,17 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                   <Headphones size={26} />
                 </div>
                 <Badge tone={lxReady ? "success" : "accent"} dot>
-                  {lxSt?.running ? `运行中 · PID ${lxSt.pid}` : lxReady ? "内置洛雪已就绪" : "在线试听就绪"}
+                  {lxSt?.running ? `运行中 · PID ${lxSt.pid}` : lxReady ? "独立客户端就绪" : "点击直接启动"}
                 </Badge>
               </div>
 
               <div className={s.pillarBody}>
-                <span className={s.pillarEyebrow}>LX MUSIC · ACOUSTIC STUDIO</span>
+                <span className={s.pillarEyebrow}>LX MUSIC · DIRECT LAUNCH</span>
                 <h2 className={s.pillarTitle}>洛雪音乐</h2>
                 <p className={s.pillarDesc}>
-                  内置 10 音源无损搜歌、爆款短剧热歌 BGM 一键快播与即时音频试听，剪片配乐与摸鱼听歌一步直达。
+                  点击直接打开洛雪音乐独立桌面界面（已自动跳过首次许可协议倒计时弹窗），无损搜歌、剪片找配乐一步直达。
                 </p>
 
-                {/* 支柱内嵌快捷搜歌条：输入即直达全屏音乐工作台直播 */}
-                <form
-                  className={s.pillarSearchForm}
-                  onClick={(e) => e.stopPropagation()}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const q = pillarMusicQuery.trim();
-                    if (q) setPendingMusicSearch(q);
-                    navigatePillar("music");
-                  }}
-                >
-                  <Search size={15} className={s.pillarSearchIcon} />
-                  <input
-                    type="text"
-                    className={s.pillarSearchInput}
-                    value={pillarMusicQuery}
-                    onChange={(e) => setPillarMusicQuery(e.target.value)}
-                    placeholder="直接搜歌名 / 歌手回车听…"
-                  />
-                  <button type="submit" className={s.pillarSearchBtn} title="搜索并试听">
-                    <Play size={13} />
-                  </button>
-                </form>
-
-                {/* 声学律动视觉条 + 实时数据 */}
                 <div className={s.pillarMetricsRow}>
                   <div className={s.eqBars} aria-hidden="true">
                     <span />
@@ -555,29 +633,41 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                     <span />
                   </div>
                   <span className={s.pillarMetricText}>
-                    {hotBgmCount > 0 ? `${hotBgmCount} 首爆款短剧热歌就绪` : "直连本机洛雪 + 即时试听"}
+                    {hotBgmCount > 0 ? `免内置页 · 多音源无损直连` : "点击即刻拉起洛雪音乐界面"}
                   </span>
+                </div>
+
+                <div className={s.pillarInlineAction} onClick={(e) => e.stopPropagation()}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<ExternalLink size={13} />}
+                    loading={launchingLx}
+                    onClick={handleQuickLaunchLxMusic}
+                  >
+                    直接打开洛雪音乐
+                  </Button>
                 </div>
               </div>
 
               <div className={s.pillarFooter}>
                 <span className={s.pillarEnterCta}>
-                  <span>进入全屏音乐工作台</span>
-                  <ArrowRight size={16} />
+                  <span>直接打开洛雪音乐界面</span>
+                  <ExternalLink size={16} />
                 </span>
               </div>
             </article>
 
-            {/* 支柱 2：花花影视 */}
+            {/* 支柱 3：花花影视（点击直接打开独立花花影视客户端，无需内置页） */}
             <article
               className={clsx(s.pillarCard, s.pillarFilm)}
-              onClick={() => navigatePillar("film")}
+              onClick={(e) => void handleQuickLaunchFilm(e)}
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
-                  navigatePillar("film");
+                  void handleQuickLaunchFilm();
                 }
               }}
             >
@@ -587,15 +677,15 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                   <Clapperboard size={26} />
                 </div>
                 <Badge tone={filmReady ? "success" : "info"} dot>
-                  {filmReady ? "独立影院已就绪" : "全屏放映厅就绪"}
+                  {filmReady ? "独立影院已就绪" : "点击直接启动"}
                 </Badge>
               </div>
 
               <div className={s.pillarBody}>
-                <span className={s.pillarEyebrow}>HUAHUA FILM · CINEMA DECK</span>
+                <span className={s.pillarEyebrow}>HUAHUA FILM · NATIVE CINEMA</span>
                 <h2 className={s.pillarTitle}>花花影视</h2>
                 <p className={s.pillarDesc}>
-                  原生独立影院（LibVLC 全格式硬解 + 老板键瞬隐一键恢复），同步支持大屏本地观影与热门片源站直达。
+                  点击直接启动原生独立版花花影视（LibVLC 全格式硬解 + 多片源站聚合 + 老板键瞬隐恢复），告别繁琐中转页。
                 </p>
 
                 <div className={s.pillarStatChips}>
@@ -615,20 +705,20 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                     loading={launchingFilm}
                     onClick={handleQuickLaunchFilm}
                   >
-                    直接启动独立版 HuahuaFilm.exe
+                    直接打开花花影视
                   </Button>
                 </div>
               </div>
 
               <div className={s.pillarFooter}>
                 <span className={s.pillarEnterCta}>
-                  <span>进入全屏影视工作台</span>
-                  <ArrowRight size={16} />
+                  <span>直接打开花花影视界面</span>
+                  <ExternalLink size={16} />
                 </span>
               </div>
             </article>
 
-            {/* 支柱 3：单机游戏 */}
+            {/* 支柱 4：单机游戏 */}
             <article
               className={clsx(s.pillarCard, s.pillarGames)}
               onClick={() => navigatePillar("games")}
@@ -677,8 +767,8 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
           </div>
         )}
 
-        {/* ================================================================ 全屏专享工作台顶栏 + 内容 */}
-        {entTab !== "hub" && (
+        {/* ================================================================ 全屏专享单机游戏大厅 */}
+        {entTab === "games" && (
           <div className={s.fullscreenShell}>
             <header className={s.fullscreenTopBar}>
               <div className={s.fullscreenTopLeft}>
@@ -692,56 +782,40 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                 </button>
                 <span className={s.topBarDivider} aria-hidden="true" />
                 <span className={s.currentPillarTitle}>
-                  {entTab === "music" && (
-                    <>
-                      <Music size={15} />
-                      <span>洛雪音乐</span>
-                    </>
-                  )}
-                  {entTab === "film" && (
-                    <>
-                      <Film size={15} />
-                      <span>花花影视</span>
-                    </>
-                  )}
-                  {entTab === "games" && (
-                    <>
-                      <Gamepad2 size={15} />
-                      <span>单机游戏大厅</span>
-                    </>
-                  )}
+                  <Gamepad2 size={15} />
+                  <span>单机游戏大厅</span>
                 </span>
               </div>
 
               <div className={s.fullscreenTopRight}>
-                <nav className={s.pillarSwitcher} aria-label="切换休闲娱乐模块">
+                <nav className={s.pillarSwitcher} aria-label="快捷打开娱乐模块">
                   <button
                     type="button"
-                    className={clsx(s.pillarSwitchPill, entTab === "music" && s.pillarSwitchPillActive)}
-                    onClick={() => navigatePillar("music")}
+                    className={s.pillarSwitchPill}
+                    onClick={() => navigate("desktop-pet")}
+                  >
+                    <Bot size={13} />
+                    <span>花花桌宠</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={s.pillarSwitchPill}
+                    onClick={(e) => void handleQuickLaunchLxMusic(e)}
                   >
                     <Music size={13} />
-                    <span>洛雪音乐</span>
+                    <span>打开洛雪音乐</span>
                   </button>
                   <button
                     type="button"
-                    className={clsx(s.pillarSwitchPill, entTab === "film" && s.pillarSwitchPillActive)}
-                    onClick={() => navigatePillar("film")}
+                    className={s.pillarSwitchPill}
+                    onClick={(e) => void handleQuickLaunchFilm(e)}
                   >
                     <Film size={13} />
-                    <span>花花影视</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={clsx(s.pillarSwitchPill, entTab === "games" && s.pillarSwitchPillActive)}
-                    onClick={() => navigatePillar("games")}
-                  >
-                    <Gamepad2 size={13} />
-                    <span>单机游戏</span>
+                    <span>打开花花影视</span>
                   </button>
                 </nav>
 
-                {inShell && entTab === "games" && (
+                {inShell && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -755,26 +829,7 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
             </header>
 
             <div className={s.fullscreenBody}>
-              {/* 支柱 1 全屏：洛雪音乐 */}
-              {entTab === "music" && (
-                <div className={s.fullscreenScroll}>
-                  <LxMusicTab
-                    nativeCaps={nativeCaps}
-                    onRefreshNative={refreshNativeCaps}
-                    initialSearchQuery={pendingMusicSearch}
-                    onConsumedInitialSearch={() => setPendingMusicSearch("")}
-                  />
-                </div>
-              )}
-
-              {/* 支柱 2 全屏：花花影视 */}
-              {entTab === "film" && (
-                <div className={s.fullscreenScroll}>
-                  <HuahuaFilmTab nativeCaps={nativeCaps} onRefreshNative={refreshNativeCaps} />
-                </div>
-              )}
-
-              {/* 支柱 3 全屏：单机游戏中心 & 全屏游戏舞台 */}
+              {/* 单机游戏中心 & 全屏游戏舞台 */}
               {entTab === "games" && (
                 <>
                   {activeStage ? (

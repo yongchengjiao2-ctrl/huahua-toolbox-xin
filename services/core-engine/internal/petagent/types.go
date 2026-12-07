@@ -54,8 +54,10 @@ type VoiceConfig struct {
 	TTSSpeed      float64 `json:"ttsSpeed,omitempty"`     // 0.5 .. 2.0 (default 1.0)
 	TTSRefAudio   string `json:"ttsRefAudio,omitempty"`   // optional local reference WAV/MP3 for Index-TTS2 / VoxCPM2
 	TTSEmotion    string `json:"ttsEmotion,omitempty"`    // optional emotion/control instruction
-	TTSKeyEnc     string `json:"ttsKeyEnc,omitempty"`     // AES-256-GCM encrypted key
-	AutoSpeak     bool   `json:"autoSpeak"`               // automatically speak agent replies
+	TTSKeyEnc      string  `json:"ttsKeyEnc,omitempty"`      // AES-256-GCM encrypted key
+	AutoSpeak      bool    `json:"autoSpeak"`                // automatically speak agent replies
+	AutoSpeakReply bool    `json:"autoSpeakReply"`           // alias synced with AutoSpeak for frontend UX bindings
+	TTSRate        float64 `json:"ttsRate,omitempty"`        // alias synced with TTSSpeed for frontend UX bindings
 }
 
 // RealtimeVoiceConfig configures full-duplex real-time voice conversation & live tool calling.
@@ -96,7 +98,9 @@ type AgentConfigPublicView struct {
 	PersonaName        string              `json:"personaName"`
 	PersonaStyle       string              `json:"personaStyle"`
 	CustomPrompt       string              `json:"customPrompt,omitempty"`
+	SystemPrompt       string              `json:"systemPrompt,omitempty"`
 	AutoOpenTool       bool                `json:"autoOpenTool"`
+	AutoJumpOnFinish   bool                `json:"autoJumpOnFinish"`
 	BrainMode          string              `json:"brainMode"`
 	YingceChannelID    string              `json:"yingceChannelId,omitempty"`
 	LLMProvider        string              `json:"llmProvider,omitempty"`
@@ -116,34 +120,74 @@ type AgentConfigPublicView struct {
 	UpdatedAt          time.Time           `json:"updatedAt"`
 }
 
-// AgentConfigUpdateInput updates per-user Pet Agent configuration.
+// VoiceConfigUpdatePatch supports nested {"voice": {...}} JSON updates alongside flat fields.
+type VoiceConfigUpdatePatch struct {
+	ASREngine      *string  `json:"asrEngine,omitempty"`
+	ASRBaseURL     *string  `json:"asrBaseUrl,omitempty"`
+	ASRModel       *string  `json:"asrModel,omitempty"`
+	ASRLanguage    *string  `json:"asrLanguage,omitempty"`
+	ASRAPIKey      *string  `json:"asrApiKey,omitempty"`
+	TTSEngine      *string  `json:"ttsEngine,omitempty"`
+	TTSBaseURL     *string  `json:"ttsBaseUrl,omitempty"`
+	TTSModel       *string  `json:"ttsModel,omitempty"`
+	TTSVoice       *string  `json:"ttsVoice,omitempty"`
+	TTSSpeed       *float64 `json:"ttsSpeed,omitempty"`
+	TTSRate        *float64 `json:"ttsRate,omitempty"`
+	TTSRefAudio    *string  `json:"ttsRefAudio,omitempty"`
+	TTSEmotion     *string  `json:"ttsEmotion,omitempty"`
+	TTSAPIKey      *string  `json:"ttsApiKey,omitempty"`
+	AutoSpeak      *bool    `json:"autoSpeak,omitempty"`
+	AutoSpeakReply *bool    `json:"autoSpeakReply,omitempty"`
+}
+
+// RealtimeConfigUpdatePatch supports nested {"realtime": {...}} JSON updates alongside flat fields.
+type RealtimeConfigUpdatePatch struct {
+	Engine            *string   `json:"engine,omitempty"`
+	RealtimeEngine    *string   `json:"realtimeEngine,omitempty"`
+	RealtimeURL       *string   `json:"realtimeUrl,omitempty"`
+	RealtimeModel     *string   `json:"realtimeModel,omitempty"`
+	RealtimeVoice     *string   `json:"realtimeVoice,omitempty"`
+	RealtimeAPIKey    *string   `json:"realtimeApiKey,omitempty"`
+	WakeWordEnabled   *bool     `json:"wakeWordEnabled,omitempty"`
+	WakeWords         *[]string `json:"wakeWords,omitempty"`
+	BargeInEnabled    *bool     `json:"bargeInEnabled"`
+	VADThreshold      *float64  `json:"vadThreshold,omitempty"`
+	SilenceDurationMs *int      `json:"silenceDurationMs,omitempty"`
+}
+
+// AgentConfigUpdateInput updates per-user UX preferences or system-wide AI gateway configuration.
 type AgentConfigUpdateInput struct {
-	PersonaName     *string `json:"personaName,omitempty"`
-	PersonaStyle    *string `json:"personaStyle,omitempty"`
-	CustomPrompt    *string `json:"customPrompt,omitempty"`
-	AutoOpenTool    *bool   `json:"autoOpenTool,omitempty"`
-	BrainMode       *string `json:"brainMode,omitempty"`
-	YingceChannelID *string `json:"yingceChannelId,omitempty"`
-	LLMProvider     *string `json:"llmProvider,omitempty"`
-	LLMBaseURL      *string `json:"llmBaseUrl,omitempty"`
-	LLMModel        *string `json:"llmModel,omitempty"`
-	LLMAPIKey       *string `json:"llmApiKey,omitempty"` // empty string clears, nil leaves unchanged
+	PersonaName      *string `json:"personaName,omitempty"`
+	PersonaStyle     *string `json:"personaStyle,omitempty"`
+	CustomPrompt     *string `json:"customPrompt,omitempty"`
+	SystemPrompt     *string `json:"systemPrompt,omitempty"`
+	AutoOpenTool     *bool   `json:"autoOpenTool,omitempty"`
+	AutoJumpOnFinish *bool   `json:"autoJumpOnFinish,omitempty"`
+	BrainMode        *string `json:"brainMode,omitempty"`
+	YingceChannelID  *string `json:"yingceChannelId,omitempty"`
+	LLMProvider      *string `json:"llmProvider,omitempty"`
+	LLMBaseURL       *string `json:"llmBaseUrl,omitempty"`
+	LLMModel         *string `json:"llmModel,omitempty"`
+	LLMAPIKey        *string `json:"llmApiKey,omitempty"` // empty string clears, nil leaves unchanged
 
-	ASREngine     *string  `json:"asrEngine,omitempty"`
-	ASRBaseURL    *string  `json:"asrBaseUrl,omitempty"`
-	ASRModel      *string  `json:"asrModel,omitempty"`
-	ASRLanguage   *string  `json:"asrLanguage,omitempty"`
-	ASRAPIKey     *string  `json:"asrApiKey,omitempty"`
-	TTSEngine     *string  `json:"ttsEngine,omitempty"`
-	TTSBaseURL    *string  `json:"ttsBaseUrl,omitempty"`
-	TTSModel      *string  `json:"ttsModel,omitempty"`
-	TTSVoice      *string  `json:"ttsVoice,omitempty"`
-	TTSSpeed      *float64 `json:"ttsSpeed,omitempty"`
-	TTSRefAudio   *string  `json:"ttsRefAudio,omitempty"`
-	TTSEmotion    *string  `json:"ttsEmotion,omitempty"`
-	TTSAPIKey     *string  `json:"ttsApiKey,omitempty"`
-	AutoSpeak     *bool    `json:"autoSpeak,omitempty"`
+	ASREngine      *string  `json:"asrEngine,omitempty"`
+	ASRBaseURL     *string  `json:"asrBaseUrl,omitempty"`
+	ASRModel       *string  `json:"asrModel,omitempty"`
+	ASRLanguage    *string  `json:"asrLanguage,omitempty"`
+	ASRAPIKey      *string  `json:"asrApiKey,omitempty"`
+	TTSEngine      *string  `json:"ttsEngine,omitempty"`
+	TTSBaseURL     *string  `json:"ttsBaseUrl,omitempty"`
+	TTSModel       *string  `json:"ttsModel,omitempty"`
+	TTSVoice       *string  `json:"ttsVoice,omitempty"`
+	TTSSpeed       *float64 `json:"ttsSpeed,omitempty"`
+	TTSRate        *float64 `json:"ttsRate,omitempty"`
+	TTSRefAudio    *string  `json:"ttsRefAudio,omitempty"`
+	TTSEmotion     *string  `json:"ttsEmotion,omitempty"`
+	TTSAPIKey      *string  `json:"ttsApiKey,omitempty"`
+	AutoSpeak      *bool    `json:"autoSpeak,omitempty"`
+	AutoSpeakReply *bool    `json:"autoSpeakReply,omitempty"`
 
+	Engine            *string   `json:"engine,omitempty"`
 	RealtimeEngine    *string   `json:"realtimeEngine,omitempty"`
 	RealtimeURL       *string   `json:"realtimeUrl,omitempty"`
 	RealtimeModel     *string   `json:"realtimeModel,omitempty"`
@@ -154,6 +198,9 @@ type AgentConfigUpdateInput struct {
 	BargeInEnabled    *bool     `json:"bargeInEnabled,omitempty"`
 	VADThreshold      *float64  `json:"vadThreshold,omitempty"`
 	SilenceDurationMs *int      `json:"silenceDurationMs,omitempty"`
+
+	Voice    *VoiceConfigUpdatePatch    `json:"voice,omitempty"`
+	Realtime *RealtimeConfigUpdatePatch `json:"realtime,omitempty"`
 }
 
 // ClientCommand instructs workspace-ui and/or desktop-shell to perform synchronized UI/native actions
@@ -195,8 +242,10 @@ type ToolExecutorFunc func(ctx context.Context, actor Actor, args map[string]any
 type AgentToolSpec struct {
 	Name           string           `json:"name"`
 	Title          string           `json:"title"`
-	Category       string           `json:"category"`       // editing | script_831 | creation_audio | workspace_studio | ecosystem_system
-	CatalogToolIDs []string         `json:"catalogToolIds"` // 1-to-N mapping covering all 45 catalog.AllTools() IDs
+	Category       string           `json:"category"`                // editing | script_831 | creation_audio | workspace_studio | ecosystem_system
+	WorkflowGroup  string           `json:"workflowGroup,omitempty"` // script_preprod | core_roughcut | jianying_draft | post_polish | review_ops
+	Featured       bool             `json:"featured,omitempty"`      // top flagship workflow tools
+	CatalogToolIDs []string         `json:"catalogToolIds"`          // 1-to-N mapping covering all 45 catalog.AllTools() IDs
 	Description    string           `json:"description"`
 	ExamplePrompts []string         `json:"examplePrompts"`
 	Parameters     map[string]any   `json:"parameters"` // JSON Schema object

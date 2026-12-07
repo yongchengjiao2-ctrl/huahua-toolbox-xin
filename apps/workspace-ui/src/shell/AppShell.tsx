@@ -45,13 +45,6 @@ function useGlobalHotkeys() {
       useWindows.getState().minimizeAll();
     }
   });
-  useHotkey("alt+f", (e) => {
-    if (hasOpenLayer()) return;
-    if (useWindows.getState().focusedId) {
-      e.preventDefault();
-      usePrefs.getState().toggleStageSize();
-    }
-  });
 }
 
 /** 主工作台外壳：7 大创作板块 + 全屏保活舞台（主窗口冷启动由顶层 SplashIntro 呈现花花星点开屏动画） */

@@ -120,7 +120,8 @@ type Manager struct {
 	drivesProbeFn     func() []runtimehub.DriveSpaceInfo
 	processLauncherFn func(ctx context.Context, engine string, cmd *exec.Cmd, logBuf *ringLogBuffer, logFile string) (int, error)
 
-	engines map[string]*managedEngine
+	engines     map[string]*managedEngine
+	autoStartMu sync.Mutex
 }
 
 var (
@@ -791,15 +792,20 @@ func (m *Manager) StartEngine(ctx context.Context, rawEngine string, req StartRe
 			cacheDir = filepath.Join(preflight.RootDir, "cache")
 		}
 		tempDir := filepath.Join(preflight.RootDir, "temp")
+		gradioTempDir := filepath.Join(tempDir, "gradio")
 		_ = os.MkdirAll(filepath.Join(cacheDir, "modelscope"), 0o755)
-		_ = os.MkdirAll(tempDir, 0o755)
+		_ = os.MkdirAll(gradioTempDir, 0o755)
 
 		env = SetOrReplaceEnv(env, "HF_HOME", cacheDir)
+		env = SetOrReplaceEnv(env, "HF_HUB_OFFLINE", "1")
+		env = SetOrReplaceEnv(env, "TRANSFORMERS_OFFLINE", "1")
+		env = SetOrReplaceEnv(env, "HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 		env = SetOrReplaceEnv(env, "MODELSCOPE_CACHE", filepath.Join(cacheDir, "modelscope"))
 		env = SetOrReplaceEnv(env, "PYTHONUTF8", "1")
 		env = SetOrReplaceEnv(env, "PYTHONIOENCODING", "utf-8")
 		env = SetOrReplaceEnv(env, "PYTHONDONTWRITEBYTECODE", "1")
 		env = SetOrReplaceEnv(env, "PYTHONNOUSERSITE", "1")
+		env = SetOrReplaceEnv(env, "GRADIO_TEMP_DIR", gradioTempDir)
 		env = SetOrReplaceEnv(env, "TEMP", tempDir)
 		env = SetOrReplaceEnv(env, "TMP", tempDir)
 
@@ -868,6 +874,50 @@ func (m *Manager) StartEngine(ctx context.Context, rawEngine string, req StartRe
 		Message:      startMsg,
 		EngineStatus: es,
 	}, nil
+}
+
+// AutoStartAvailableEngines scans local TTS runtimes and automatically starts both TTS1 (7860)
+// and TTS2 (8808, with VRAM cooperation PolicyAuto) whenever their preflight checks are complete.
+func (m *Manager) AutoStartAvailableEngines(ctx context.Context) map[string]any {
+	m.autoStartMu.Lock()
+	defer m.autoStartMu.Unlock()
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	rtSnap := m.runtimeMgr.ScanAndDetect()
+	results := make(map[string]any, 2)
+
+	tryStart := func(engine string, defaultPort int) {
+		ep := fmt.Sprintf("http://127.0.0.1:%d", defaultPort)
+		if m.portProbeFn(ep) {
+			res, err := m.StartEngine(ctx, engine, StartRequest{DevicePolicy: PolicyAuto})
+			if err != nil {
+				results[engine] = map[string]any{"ok": false, "error": err.Error()}
+			} else {
+				results[engine] = res
+			}
+			return
+		}
+		var comp *runtimehub.ComponentStatus
+		if rtSnap != nil && rtSnap.Components != nil {
+			comp = rtSnap.Components[engine]
+		}
+		if comp == nil || comp.Preflight == nil || !comp.Preflight.Complete || !comp.Preflight.IntegrityVerified {
+			results[engine] = map[string]any{"ok": false, "skipped": true, "reason": "preflight_incomplete"}
+			return
+		}
+		res, err := m.StartEngine(ctx, engine, StartRequest{DevicePolicy: PolicyAuto})
+		if err != nil {
+			results[engine] = map[string]any{"ok": false, "error": err.Error()}
+			return
+		}
+		results[engine] = res
+	}
+
+	tryStart(EngineTTS1, runtimehub.DefaultTTS1Port)
+	tryStart(EngineTTS2, runtimehub.DefaultTTS2Port)
+	return results
 }
 
 func (m *Manager) launchAndMonitorProcess(me *managedEngine, cmd *exec.Cmd, endpoint string) (int, error) {

@@ -381,6 +381,8 @@ type ReviewAnnotation struct {
 	Timecode     string    `json:"timecode"`
 	Category     string    `json:"category"`
 	Content      string    `json:"content"`
+	PinX         *float64  `json:"pinX,omitempty"`
+	PinY         *float64  `json:"pinY,omitempty"`
 	AuthorID     string    `json:"authorId"`
 	AuthorName   string    `json:"authorName"`
 	Status       string    `json:"status"` // pending_fix | fixed | approved
@@ -412,6 +414,8 @@ type ReviewSession struct {
 	LocalFolderPath   string              `json:"localFolderPath,omitempty"`
 	FeishuScriptURL   string              `json:"feishuScriptUrl,omitempty"`
 	FeishuFeedbackURL string              `json:"feishuFeedbackUrl,omitempty"`
+	ScriptText        string              `json:"scriptText,omitempty"`
+	ReviewDocText     string              `json:"reviewDocText,omitempty"`
 	MediaURL          string              `json:"mediaUrl,omitempty"`
 	SharedMediaFile   string              `json:"sharedMediaFile,omitempty"`
 	FPS               int                 `json:"fps"`
@@ -1279,6 +1283,7 @@ func (s *Service) ResolveReviewMediaPath(actor Actor, sessionID string) (string,
 
 // ServeReviewMedia streams a team review video with HTTP Range support after enforcing JWT auth,
 // team collaboration membership, and strict directory sandbox checks (P1-19).
+// For non-browser containers (.mov/.mkv/.avi/.flv/.wmv/.ts), automatically serves a cached faststart H.264 MP4 when FFmpeg succeeds.
 func (s *Service) ServeReviewMedia(w http.ResponseWriter, r *http.Request, actor Actor, sessionID string) error {
 	absPath, contentType, err := s.ResolveReviewMediaPath(actor, sessionID)
 	if err != nil {
@@ -1287,6 +1292,28 @@ func (s *Service) ServeReviewMedia(w http.ResponseWriter, r *http.Request, actor
 	info, err := os.Stat(absPath)
 	if err != nil || info.IsDir() {
 		return ErrStudioNotFound
+	}
+	ext := strings.ToLower(filepath.Ext(absPath))
+	if r.URL.Query().Get("raw") != "1" && !isBrowserNativeVideoExt(ext) {
+		if ffmpegExe := findFFmpegBinary("ffmpeg"); ffmpegExe != "" {
+			if cachedMP4, cErr := s.ensureCachedCompatibleMP4(r.Context(), ffmpegExe, absPath, info); cErr == nil {
+				if cf, oErr := os.Open(cachedMP4); oErr == nil {
+					defer cf.Close()
+					cInfo, _ := cf.Stat()
+					modTime := info.ModTime()
+					if cInfo != nil {
+						modTime = cInfo.ModTime()
+					}
+					w.Header().Set("X-Content-Type-Options", "nosniff")
+					w.Header().Set("Content-Security-Policy", "default-src 'none'; media-src 'self'")
+					w.Header().Set("Accept-Ranges", "bytes")
+					w.Header().Set("Content-Type", "video/mp4")
+					w.Header().Set("X-Review-Transcoded", "ffmpeg-faststart-cache")
+					http.ServeContent(w, r, strings.TrimSuffix(filepath.Base(absPath), ext)+".mp4", modTime, cf)
+					return nil
+				}
+			}
+		}
 	}
 	f, err := os.Open(absPath)
 	if err != nil {
@@ -1377,7 +1404,26 @@ func (s *Service) CreateReviewSession(actor Actor, dramaTitle, episodeLabel, raw
 	return s.buildReviewSessionView(snap, actor), nil
 }
 
+func sanitizePinCoord(v *float64) *float64 {
+	if v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) {
+		return nil
+	}
+	c := *v
+	if c < 0 {
+		c = 0
+	}
+	if c > 100 {
+		c = 100
+	}
+	cp := math.Round(c*10000) / 10000
+	return &cp
+}
+
 func (s *Service) AddReviewAnnotation(actor Actor, sessionID string, timestampMs int64, category, content string) (*ReviewSession, *ReviewAnnotation, error) {
+	return s.AddReviewAnnotationWithPin(actor, sessionID, timestampMs, category, content, nil, nil)
+}
+
+func (s *Service) AddReviewAnnotationWithPin(actor Actor, sessionID string, timestampMs int64, category, content string, pinX, pinY *float64) (*ReviewSession, *ReviewAnnotation, error) {
 	if s.mode == "server" && strings.TrimSpace(actor.UserID) == "" {
 		return nil, nil, ErrStudioForbidden
 	}
@@ -1404,6 +1450,8 @@ func (s *Service) AddReviewAnnotation(actor Actor, sessionID string, timestampMs
 		Timecode:    tc,
 		Category:    defaultStr(category, "画面细节"),
 		Content:     txt,
+		PinX:        sanitizePinCoord(pinX),
+		PinY:        sanitizePinCoord(pinY),
 		AuthorID:    actor.UserID,
 		AuthorName:  defaultStr(actor.DisplayName, actor.UserID),
 		Status:      "pending_fix",
@@ -1421,6 +1469,86 @@ func (s *Service) AddReviewAnnotation(actor Actor, sessionID string, timestampMs
 	annCopy := cloneJSON(ann)
 	s.mu.Unlock()
 	return s.buildReviewSessionView(snap, actor), annCopy, nil
+}
+
+func (s *Service) UpdateReviewSessionDoc(actor Actor, sessionID string, scriptText, reviewDocText *string) (*ReviewSession, error) {
+	if s.mode == "server" && strings.TrimSpace(actor.UserID) == "" {
+		return nil, ErrStudioForbidden
+	}
+	s.mu.Lock()
+	sess, ok := s.data.ReviewSessions[strings.TrimSpace(sessionID)]
+	if !ok {
+		s.mu.Unlock()
+		return nil, ErrStudioNotFound
+	}
+	if !canAccessReviewSession(s.mode, actor, sess) {
+		s.mu.Unlock()
+		return nil, ErrStudioForbidden
+	}
+	if scriptText != nil {
+		sess.ScriptText = *scriptText
+	}
+	if reviewDocText != nil {
+		sess.ReviewDocText = *reviewDocText
+	}
+	sess.UpdatedAt = time.Now()
+	_ = s.saveLocked()
+	snap := cloneJSON(sess)
+	s.mu.Unlock()
+	return s.buildReviewSessionView(snap, actor), nil
+}
+
+func (s *Service) DeleteReviewAnnotation(actor Actor, sessionID, annotationID string) (*ReviewSession, error) {
+	if s.mode == "server" && strings.TrimSpace(actor.UserID) == "" {
+		return nil, ErrStudioForbidden
+	}
+	aid := strings.TrimSpace(annotationID)
+	if aid == "" {
+		return nil, fmt.Errorf("%w: 缺少批注 ID", ErrStudioBadInput)
+	}
+	s.mu.Lock()
+	sess, ok := s.data.ReviewSessions[strings.TrimSpace(sessionID)]
+	if !ok {
+		s.mu.Unlock()
+		return nil, ErrStudioNotFound
+	}
+	if !canAccessReviewSession(s.mode, actor, sess) {
+		s.mu.Unlock()
+		return nil, ErrStudioForbidden
+	}
+	if s.mode == "server" && !actor.IsAdmin {
+		// In multi-tenant server mode, only session owner or annotation author may delete an annotation
+		allowed := sess.OwnerUserID == actor.UserID
+		for _, a := range sess.Annotations {
+			if a.ID == aid && a.AuthorID == actor.UserID {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			s.mu.Unlock()
+			return nil, ErrStudioForbidden
+		}
+	}
+	kept := make([]*ReviewAnnotation, 0, len(sess.Annotations))
+	removed := false
+	for _, a := range sess.Annotations {
+		if a.ID == aid {
+			removed = true
+			continue
+		}
+		kept = append(kept, a)
+	}
+	if !removed {
+		s.mu.Unlock()
+		return nil, ErrStudioNotFound
+	}
+	sess.Annotations = kept
+	sess.UpdatedAt = time.Now()
+	_ = s.saveLocked()
+	snap := cloneJSON(sess)
+	s.mu.Unlock()
+	return s.buildReviewSessionView(snap, actor), nil
 }
 
 func (s *Service) UpdateReviewAnnotationStatus(actor Actor, sessionID, annotationID, status, revisionNote string) (*ReviewSession, error) {

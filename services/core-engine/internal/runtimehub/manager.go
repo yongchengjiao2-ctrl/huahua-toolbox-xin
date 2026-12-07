@@ -777,9 +777,20 @@ func (m *Manager) detectTTSComponent(comp, root string, linked map[string]linked
 
 	// 2. High-priority native cache roots (tts-cache-root.txt and <Drive>:\HuahuaToolboxCache\<user>\tts[2-runtime])
 	if !m.disableCommonDirs {
-		if comp == ComponentTTS1 {
-			if cfgRoot := ReadTTSCacheRootConfig(); cfgRoot != "" {
+		if cfgRoot := ReadTTSCacheRootConfig(); cfgRoot != "" {
+			if comp == ComponentTTS1 {
 				probes = append(probes, searchProbe{path: cfgRoot, source: SourceCommonDir})
+			} else if comp == ComponentTTS2 {
+				parent := filepath.Dir(cfgRoot)
+				probes = append(probes,
+					searchProbe{path: filepath.Join(parent, "tts2-runtime"), source: SourceCommonDir},
+					searchProbe{path: filepath.Join(parent, "VoxCPM"), source: SourceCommonDir},
+					searchProbe{path: filepath.Join(parent, "voxcpm"), source: SourceCommonDir},
+					searchProbe{path: filepath.Join(parent, "VoxCPM2"), source: SourceCommonDir},
+					searchProbe{path: filepath.Join(parent, "TTS2运行环境"), source: SourceCommonDir},
+					searchProbe{path: filepath.Join(cfgRoot, "tts2-runtime"), source: SourceCommonDir},
+					searchProbe{path: filepath.Join(cfgRoot, "VoxCPM"), source: SourceCommonDir},
+				)
 			}
 		}
 		if runtime.GOOS == "windows" {
@@ -1308,6 +1319,16 @@ func inspectTTSDirectory(comp, rawDir string) (inspectedTTS, bool) {
 
 	// Layout-aware detection for real TTS2 (VoxCPM2) portable_bundle: python\ + packages\ + VoxCPM\app.py + models\VoxCPM2
 	if comp == ComponentTTS2 || comp == ComponentTTS {
+		if baseLower == "voxcpm" {
+			parent := filepath.Dir(clean)
+			if isDir(filepath.Join(parent, "packages")) ||
+				isDir(filepath.Join(parent, "models")) ||
+				isRegularFile(filepath.Join(parent, "python", "python.exe")) ||
+				isRegularFile(filepath.Join(parent, "python", "python")) {
+				clean = parent
+				baseLower = strings.ToLower(filepath.Base(clean))
+			}
+		}
 		voxApp := firstRegularFile(filepath.Join(clean, "VoxCPM", "app.py"))
 		voxModel := firstExistingDir(filepath.Join(clean, "models", "VoxCPM2"), filepath.Join(clean, "models", "voxcpm2"))
 		if voxApp != "" || voxModel != "" {

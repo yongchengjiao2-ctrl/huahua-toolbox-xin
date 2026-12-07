@@ -333,6 +333,23 @@ func isPathStrictlyWithinRoot(candidatePath, allowedRoot string) bool {
 	if cand == "" || root == "" {
 		return false
 	}
+	// Cross-platform UNC / Windows backslash normalization when running on Unix
+	if os.PathSeparator != '\\' && (isUNCPath(cand) || isUNCPath(root)) {
+		slashCand := strings.ReplaceAll(cand, `\`, "/")
+		slashRoot := strings.ReplaceAll(root, `\`, "/")
+		// Reject any ".." segment before cleaning
+		for _, seg := range strings.Split(slashCand, "/") {
+			if seg == ".." {
+				return false
+			}
+		}
+		slashRoot = strings.TrimRight(slashRoot, "/")
+		slashCand = strings.TrimRight(slashCand, "/")
+		if strings.EqualFold(slashCand, slashRoot) {
+			return false
+		}
+		return strings.HasPrefix(strings.ToLower(slashCand), strings.ToLower(slashRoot)+"/")
+	}
 	if strings.EqualFold(cand, root) {
 		return false // must be a file INSIDE root, not the root directory itself
 	}

@@ -1009,7 +1009,10 @@ func (e *Engine) SetUserTeamBillingPreference(userID, activeTeamID, preference s
 
 	var activeSummary *TeamSummaryView
 	tid := strings.TrimSpace(activeTeamID)
-	if tid != "" {
+	if pref == BillingPrefPersonalOnly && tid == "" {
+		u.ActiveTeamID = ""
+		activeSummary = nil
+	} else if tid != "" {
 		team, ok := e.data.Teams[tid]
 		if !ok || team == nil {
 			return nil, nil, ErrTeamNotFound
@@ -1068,7 +1071,7 @@ func (e *Engine) ListUserTeams(userID string) ([]*TeamSummaryView, *TeamSummaryV
 			}
 		}
 	}
-	if active == nil && len(teams) > 0 {
+	if active == nil && len(teams) > 0 && u.BillingPreference != BillingPrefPersonalOnly {
 		active = teams[0]
 		u.ActiveTeamID = active.ID
 		_ = e.saveLocked()
@@ -1161,8 +1164,9 @@ func (e *Engine) tryReserveFromTeamLocked(u *UserMembershipState, team *TeamGrou
 
 	base := customBaseMicros
 	if base <= 0 {
-		base = e.scenePricing[scene]
-		if base <= 0 {
+		if configured, exists := e.scenePricing[scene]; exists {
+			base = configured
+		} else {
 			base = 5 * MicrocreditScale
 		}
 	}

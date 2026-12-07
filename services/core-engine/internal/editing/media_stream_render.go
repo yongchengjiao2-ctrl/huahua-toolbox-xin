@@ -1504,17 +1504,28 @@ func (s *Service) RegisterMediaAndRenderRoutes(mux *http.ServeMux, authWrap func
 			return
 		}
 		draftRoot := ""
+		var draftRoots []string
 		exePath := ""
 		if !s.sandbox.IsServerMode() {
-			draftRoot = timeline.DiscoverJianyingDraftRoot()
+			draftRoots = timeline.DiscoverAllJianyingDraftRoots()
+			if len(draftRoots) > 0 {
+				draftRoot = draftRoots[0]
+			} else {
+				draftRoot = timeline.DiscoverJianyingDraftRoot()
+			}
 			exePath = timeline.DiscoverJianyingProExe()
 		}
+		if draftRoots == nil {
+			draftRoots = []string{}
+		}
 		writeEditingJSON(w, http.StatusOK, map[string]any{
-			"ok":            true,
-			"draftRoot":     draftRoot,
-			"exePath":       exePath,
-			"installed":     exePath != "",
-			"draftRootFound": draftRoot != "",
+			"ok":                 true,
+			"draftRoot":          draftRoot,
+			"draftRoots":         draftRoots,
+			"jianyingDraftRoots": draftRoots,
+			"exePath":            exePath,
+			"installed":          exePath != "",
+			"draftRootFound":     draftRoot != "",
 		})
 	}))
 

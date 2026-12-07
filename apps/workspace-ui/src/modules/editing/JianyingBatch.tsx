@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, FolderSearch, Layers, Library, Lock, LockOpen, Search, Sliders, Split, WandSparkles } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api } from "@/core/api";
@@ -14,10 +14,12 @@ import {
   Page,
   PageHeader,
   Panel,
+  PathPicker,
   SearchInput,
   Select,
   Switch,
   Table,
+  Tag,
   confirm,
 } from "@/ui";
 import { useEditStore } from "./editStore";
@@ -40,6 +42,7 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
   const task = useEditTask();
 
   const [draftsRoot, setDraftsRoot] = useState("drafts");
+  const [detectedRoots, setDetectedRoots] = useState<string[]>([]);
   const [oldPrefix, setOldPrefix] = useState("");
   const [newMediaDir, setNewMediaDir] = useState("media");
   const [scalePct, setScalePct] = useState("105");
@@ -50,18 +53,11 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
   const [cleanSubtitles, setCleanSubtitles] = useState(true);
   const [query, setQuery] = useState("");
   const [codecInfo, setCodecInfo] = useState<any>(null);
-
-  useEffect(() => {
-    api<{ env?: any }>("/api/v1/editing/tools/env")
-      .then((res) => {
-        if (res?.env?.draftSplit?.codec) setCodecInfo(res.env.draftSplit.codec);
-      })
-      .catch(() => undefined);
-  }, []);
+  const initScanDoneRef = useRef(false);
 
   const scanDrafts = useCallback(
-    async (silent = false) => {
-      const root = draftsRoot.trim() || "drafts";
+    async (silent = false, overrideRoot?: string) => {
+      const root = (overrideRoot !== undefined ? overrideRoot : draftsRoot).trim() || "drafts";
       const res = await task.run(
         "scan",
         "扫描草稿目录",
@@ -76,9 +72,44 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
   );
 
   useEffect(() => {
-    if (drafts === null) {
-      scanDrafts(true);
-    }
+    let cancelled = false;
+    api<{ env?: any; jianyingDrafts?: string; jianyingDraftRoots?: string[] }>("/api/v1/editing/tools/env")
+      .then((res) => {
+        if (cancelled) return;
+        const env = res?.env || res || {};
+        if (env?.draftSplit?.codec) setCodecInfo(env.draftSplit.codec);
+
+        const primary = String(env?.jianyingDrafts || "").trim();
+        const extraRoots: string[] = Array.isArray(env?.jianyingDraftRoots)
+          ? env.jianyingDraftRoots.map((x: unknown) => String(x || "").trim()).filter(Boolean)
+          : [];
+        const uniqueRoots = Array.from(new Set([primary, ...extraRoots].filter(Boolean)));
+        if (uniqueRoots.length > 0) setDetectedRoots(uniqueRoots);
+
+        const bestRoot = primary || uniqueRoots[0] || "";
+        if (bestRoot) {
+          setDraftsRoot((prev) => {
+            const next = !prev || prev === "drafts" ? bestRoot : prev;
+            if (!initScanDoneRef.current) {
+              initScanDoneRef.current = true;
+              void scanDrafts(true, next);
+            }
+            return next;
+          });
+        } else if (!initScanDoneRef.current && drafts === null) {
+          initScanDoneRef.current = true;
+          void scanDrafts(true, "drafts");
+        }
+      })
+      .catch(() => {
+        if (!cancelled && !initScanDoneRef.current && drafts === null) {
+          initScanDoneRef.current = true;
+          void scanDrafts(true, "drafts");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [drafts, scanDrafts]);
 
   const applyBatch = async () => {
@@ -175,7 +206,32 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
               <StepLabel n={1}>草稿目录</StepLabel>
               <Field label="剪映草稿根目录">
                 <div className="hh-col hh-gap-2">
-                  <SandboxPathInput mode="folder" value={draftsRoot} onChange={setDraftsRoot} title="选择剪映草稿根目录" placeholder="点击浏览选择剪映草稿目录" />
+                  <PathPicker
+                    mode="folder"
+                    value={draftsRoot}
+                    onChange={(v) => {
+                      setDraftsRoot(v);
+                      if (v.trim()) void scanDrafts(false, v);
+                    }}
+                    title="浏览选择剪映草稿根目录"
+                    placeholder="点击浏览选择剪映草稿目录"
+                  />
+                  {detectedRoots.length > 0 && (
+                    <div className="hh-row-wrap hh-gap-1">
+                      {detectedRoots.map((rt) => (
+                        <Tag
+                          key={rt}
+                          active={draftsRoot === rt}
+                          onClick={() => {
+                            setDraftsRoot(rt);
+                            void scanDrafts(false, rt);
+                          }}
+                        >
+                          {/CapCut/i.test(rt) ? "CapCut草稿库" : "剪映专业版草稿库"}
+                        </Tag>
+                      ))}
+                    </div>
+                  )}
                   <Button size="sm" block icon={<Search />} loading={task.isBusy("scan")} onClick={() => scanDrafts(false)}>
                     扫描体检草稿
                   </Button>

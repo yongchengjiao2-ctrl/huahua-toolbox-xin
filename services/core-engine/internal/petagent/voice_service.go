@@ -30,7 +30,7 @@ const (
 // ProbeVoiceCapabilities inspects local TTS Gradio runtimes, local Whisper/FunASR/VAD, and cloud voice config.
 func (s *Service) ProbeVoiceCapabilities(ctx context.Context, actor Actor) VoiceCapabilities {
 	s.mu.Lock()
-	cfg := *s.getOrCreateConfigLocked(actor.UserID)
+	cfg := s.effectiveRuntimeConfigLocked(actor.UserID)
 	s.mu.Unlock()
 
 	caps := VoiceCapabilities{
@@ -86,10 +86,10 @@ func (s *Service) ProbeVoiceCapabilities(ctx context.Context, actor Actor) Voice
 }
 
 func (s *Service) resolveASRKey(cfg *AgentConfig) string {
-	if k := s.decryptUserSecret(cfg.UserID, "asr", cfg.Voice.ASRKeyEnc); k != "" {
+	if k := s.decryptUserSecret(systemConfigUserID, "asr", cfg.Voice.ASRKeyEnc); k != "" {
 		return k
 	}
-	if k := s.decryptUserSecret(cfg.UserID, "llm", cfg.LLMKeyEnc); k != "" {
+	if k := s.decryptUserSecret(systemConfigUserID, "llm", cfg.LLMKeyEnc); k != "" {
 		return k
 	}
 	if s.mode == "local" {
@@ -99,10 +99,10 @@ func (s *Service) resolveASRKey(cfg *AgentConfig) string {
 }
 
 func (s *Service) resolveTTSKey(cfg *AgentConfig) string {
-	if k := s.decryptUserSecret(cfg.UserID, "tts", cfg.Voice.TTSKeyEnc); k != "" {
+	if k := s.decryptUserSecret(systemConfigUserID, "tts", cfg.Voice.TTSKeyEnc); k != "" {
 		return k
 	}
-	if k := s.decryptUserSecret(cfg.UserID, "llm", cfg.LLMKeyEnc); k != "" {
+	if k := s.decryptUserSecret(systemConfigUserID, "llm", cfg.LLMKeyEnc); k != "" {
 		return k
 	}
 	if s.mode == "local" {
@@ -112,10 +112,10 @@ func (s *Service) resolveTTSKey(cfg *AgentConfig) string {
 }
 
 func (s *Service) resolveRealtimeKey(actor Actor, cfg *AgentConfig) string {
-	if k := s.decryptUserSecret(cfg.UserID, "realtime", cfg.Realtime.RealtimeKeyEnc); k != "" {
+	if k := s.decryptUserSecret(systemConfigUserID, "realtime", cfg.Realtime.RealtimeKeyEnc); k != "" {
 		return k
 	}
-	if k := s.decryptUserSecret(cfg.UserID, "llm", cfg.LLMKeyEnc); k != "" {
+	if k := s.decryptUserSecret(systemConfigUserID, "llm", cfg.LLMKeyEnc); k != "" {
 		return k
 	}
 	if s.deps.YingceChannels != nil && cfg.YingceChannelID != "" {
@@ -132,13 +132,29 @@ func (s *Service) resolveRealtimeKey(actor Actor, cfg *AgentConfig) string {
 }
 
 // TranscribeAudio converts recorded voice audio (WebM/WAV/MP3/PCM) into text via Cloud Whisper/SenseVoice or Local Whisper/FunASR.
-func (s *Service) TranscribeAudio(ctx context.Context, actor Actor, in AudioTranscribeInput) (*AudioTranscribeResult, error) {
+func (s *Service) TranscribeAudio(ctx context.Context, actor Actor, in AudioTranscribeInput) (res *AudioTranscribeResult, retErr error) {
 	if len(in.AudioBytes) == 0 {
 		return nil, errors.New("未收到语音音频数据")
 	}
 	s.mu.Lock()
-	cfg := *s.getOrCreateConfigLocked(actor.UserID)
+	cfg := s.effectiveRuntimeConfigLocked(actor.UserID)
 	s.mu.Unlock()
+
+	creditRes, rErr := s.reservePetSceneCredits(actor.UserID, "pet_voice_asr")
+	if rErr != nil {
+		return nil, rErr
+	}
+	defer func() {
+		if retErr != nil || res == nil {
+			reason := "pet_voice_asr_failed"
+			if retErr != nil {
+				reason += ": " + retErr.Error()
+			}
+			s.refundPetCredits(ctx, creditRes, reason)
+		} else {
+			s.settlePetCredits(ctx, creditRes)
+		}
+	}()
 
 	engine := strings.ToLower(strings.TrimSpace(cfg.Voice.ASREngine))
 	if engine == "" {
@@ -343,13 +359,13 @@ func transcodeAudioTo16kWAV(ctx context.Context, ffmpegPath string, raw []byte, 
 }
 
 // SynthesizeSpeech synthesizes spoken reply audio via Local Index-TTS2/VoxCPM2, Creation Voice, Cloud OpenAI/CosyVoice/Fish/ElevenLabs, or Browser fallback.
-func (s *Service) SynthesizeSpeech(ctx context.Context, actor Actor, in SpeechSynthesizeInput) (*SpeechSynthesizeResult, error) {
+func (s *Service) SynthesizeSpeech(ctx context.Context, actor Actor, in SpeechSynthesizeInput) (res *SpeechSynthesizeResult, retErr error) {
 	text := strings.TrimSpace(in.Text)
 	if text == "" {
 		return nil, errors.New("配音文本不能为空")
 	}
 	s.mu.Lock()
-	cfg := *s.getOrCreateConfigLocked(actor.UserID)
+	cfg := s.effectiveRuntimeConfigLocked(actor.UserID)
 	s.mu.Unlock()
 
 	eng := strings.ToLower(strings.TrimSpace(chooseNonEmpty(in.Engine, cfg.Voice.TTSEngine, TTSEngineAuto)))
@@ -373,6 +389,24 @@ func (s *Service) SynthesizeSpeech(ctx context.Context, actor Actor, in SpeechSy
 			Text:              text,
 		}, nil
 	}
+
+	creditRes, rErr := s.reservePetSceneCredits(actor.UserID, "pet_voice_tts")
+	if rErr != nil {
+		return nil, rErr
+	}
+	defer func() {
+		if retErr != nil || res == nil || res.FallbackWebSpeech {
+			reason := "pet_voice_tts_failed"
+			if retErr != nil {
+				reason += ": " + retErr.Error()
+			} else if res != nil && res.FallbackWebSpeech {
+				reason = "pet_voice_tts_fallback_web_speech"
+			}
+			s.refundPetCredits(ctx, creditRes, reason)
+		} else {
+			s.settlePetCredits(ctx, creditRes)
+		}
+	}()
 
 	// 1. Local Large-Model Gradio TTS (Index-TTS2 :7860 / VoxCPM2 :8808)
 	if s.mode == "local" && (eng == TTSEngineLocalIndexTTS2 || eng == TTSEngineLocalVoxCPM2 || eng == TTSEngineAuto) {

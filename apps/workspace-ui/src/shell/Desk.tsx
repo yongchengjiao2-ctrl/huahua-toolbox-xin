@@ -255,13 +255,14 @@ function CategoryView({ spaceId }: { spaceId: SpaceId }) {
   );
 }
 
-/* ------------------------------------------------------------------ 主工作舞台（首页 / 设置 / 板块总览 + 零卸载保活工具舞台） */
+/* ------------------------------------------------------------------ 主工作舞台（首页 / 设置 / 板块总览 + 零卸载保活工具舞台 & 自由分框） */
 export function Desk() {
   const view = useDesk((s) => s.view);
   const settingsTab = useDesk((s) => s.settingsTab);
-  const stageSize = usePrefs((s) => s.stageSize);
   const wins = useWindows((s) => s.wins);
   const focusedId = useWindows((s) => s.focusedId);
+  const multiFrame = useWindows((s) => s.multiFrame);
+  const frameIds = useWindows((s) => s.frameIds);
   const setDeskRect = useWindows((s) => s.setDesk);
   const tools = useTools();
   const ref = useRef<HTMLDivElement>(null);
@@ -269,6 +270,7 @@ export function Desk() {
   const openIds = useMemo(() => new Set(wins.map((w) => w.id)), [wins]);
   const home = byId.get("home");
 
+  const isMulti = multiFrame && frameIds.length >= 2;
   const hasActiveTool = Boolean(focusedId && wins.some((w) => w.id === focusedId && w.mode !== "min"));
   const focusedTool = hasActiveTool && focusedId ? byId.get(focusedId) : undefined;
   const activeSpace = useMemo(
@@ -280,11 +282,13 @@ export function Desk() {
     [activeSpace, tools]
   );
 
-  // 多工具板块顶部保留轻盈纤薄的快切条，默认全屏铺满下方舞台（831 助手自带单行顶栏与右侧抽屉工具箱，免去重复顶条）
+  // 休闲娱乐已整合为统一的四合一卡片门户（含桌宠），免去顶部切换条避免困惑
   const showSpaceBar = Boolean(
-    hasActiveTool &&
+    !isMulti &&
+      hasActiveTool &&
       activeSpace &&
       activeSpace.inSidebar &&
+      activeSpace.id !== "lounge" &&
       activeSpaceTools.length > 1 &&
       focusedId !== "831-episode-download"
   );
@@ -300,7 +304,6 @@ export function Desk() {
     return () => ro.disconnect();
   }, [setDeskRect]);
 
-  // 切换中屏/全屏或子工具条显隐后，在 rAF 中触发 resize，确保内置 WebView2 停靠宿主精准重新测量矩形
   useEffect(() => {
     if (!hasActiveTool) return;
     let raf2 = 0;
@@ -314,7 +317,16 @@ export function Desk() {
       window.cancelAnimationFrame(raf1);
       window.cancelAnimationFrame(raf2);
     };
-  }, [stageSize, showSpaceBar, focusedId, hasActiveTool]);
+  }, [isMulti, frameIds.length, showSpaceBar, focusedId, hasActiveTool]);
+
+  const multiGridStyle = useMemo<CSSProperties | undefined>(() => {
+    if (!isMulti) return undefined;
+    const sideCount = Math.max(1, frameIds.length - 1);
+    return {
+      gridTemplateColumns: "minmax(0, 2.28fr) minmax(300px, 1fr)",
+      gridTemplateRows: `repeat(${sideCount}, minmax(0, 1fr))`,
+    };
+  }, [isMulti, frameIds.length]);
 
   return (
     <div className="hh-desk" ref={ref}>
@@ -332,7 +344,8 @@ export function Desk() {
         <div
           className={clsx(
             "hh-desk__stage",
-            stageSize === "medium" ? "hh-desk__stage--medium" : "hh-desk__stage--full",
+            "hh-desk__stage--full",
+            isMulti && "hh-desk__stage--multiframe",
             !hasActiveTool && "hh-desk__stage--idle"
           )}
         >
@@ -342,9 +355,11 @@ export function Desk() {
 
           <div
             key="stage-body"
+            style={multiGridStyle}
             className={clsx(
               "hh-stage-body",
-              stageSize === "medium" ? "hh-stage-body--medium" : "hh-stage-body--full"
+              "hh-stage-body--full",
+              isMulti && "hh-stage-body--multiframe"
             )}
           >
             {wins.map((w) => {

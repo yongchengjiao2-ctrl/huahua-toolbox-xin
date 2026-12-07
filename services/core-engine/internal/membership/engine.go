@@ -230,6 +230,48 @@ type persistentSnapshot struct {
 	CustomProducts         map[string]TopupProduct         `json:"customProducts,omitempty"`
 	ProductOrder           []string                        `json:"productOrder,omitempty"`
 	CatalogSettings        *CatalogSettings                `json:"catalogSettings,omitempty"`
+	ScenePricing           map[string]int64                `json:"scenePricing,omitempty"` // integer credit points per operation
+}
+
+type ScenePricingItem struct {
+	Scene         string `json:"scene"`
+	Label         string `json:"label"`
+	Category      string `json:"category"`
+	Points        int64  `json:"points"`
+	Micros        int64  `json:"micros"`
+	DefaultPoints int64  `json:"defaultPoints"`
+	Description   string `json:"description,omitempty"`
+}
+
+type sceneMetaSpec struct {
+	Scene         string
+	Label         string
+	Category      string
+	DefaultPoints int64
+	Description   string
+}
+
+var builtinSceneSpecs = []sceneMetaSpec{
+	{Scene: "canvas_ai_gen", Label: "AI 画布生成", Category: "影策创作", DefaultPoints: 10, Description: "无限画布多模态节点单次生成"},
+	{Scene: "831_video_gen", Label: "831 批量生视频", Category: "影策创作", DefaultPoints: 25, Description: "831 短剧工作流单镜头视频生成"},
+	{Scene: "ai_roughcut", Label: "AI 剧本粗剪", Category: "智能剪辑", DefaultPoints: 15, Description: "国内/海外短剧人声对齐粗剪"},
+	{Scene: "codex_mcp_edit", Label: "Codex 自然语言精剪", Category: "智能剪辑", DefaultPoints: 8, Description: "Codex MCP 时间轴自动剪辑指令"},
+	{Scene: "tts_synth", Label: "云端配音合成", Category: "语音音频", DefaultPoints: 5, Description: "平台云端 TTS 语音合成单次调用"},
+	{Scene: "video_inpaint", Label: "视频去字幕/重绘", Category: "画面增强", DefaultPoints: 20, Description: "视频画面修复与局部重绘"},
+	{Scene: "llm_prompt", Label: "文案脚本大模型", Category: "文本创作", DefaultPoints: 2, Description: "短剧脚本拆解与爆款文案生成"},
+	{Scene: "image_gen", Label: "分镜图像生成", Category: "影策创作", DefaultPoints: 6, Description: "角色资产与分镜画面单张生成"},
+	{Scene: "manga_gen", Label: "漫剧分镜合成", Category: "影策创作", DefaultPoints: 12, Description: "海外/国内动态漫剧单镜生成"},
+	{Scene: "pet_llm_chat", Label: "桌宠 AI 对话调度", Category: "花花桌宠", DefaultPoints: 0, Description: "桌宠智能助手单轮官方大模型对话"},
+	{Scene: "pet_voice_asr", Label: "桌宠语音识别 (ASR)", Category: "花花桌宠", DefaultPoints: 0, Description: "桌宠麦克风语音转文字单次调用"},
+	{Scene: "pet_voice_tts", Label: "桌宠语音播报 (TTS)", Category: "花花桌宠", DefaultPoints: 0, Description: "桌宠回复语音播报合成单次调用"},
+}
+
+func defaultScenePricingPoints() map[string]int64 {
+	m := make(map[string]int64, len(builtinSceneSpecs))
+	for _, sp := range builtinSceneSpecs {
+		m[sp.Scene] = sp.DefaultPoints
+	}
+	return m
 }
 
 type Engine struct {
@@ -258,6 +300,10 @@ func NewEngine(dataDir string) (*Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init offline lease keypair: %w", err)
 	}
+	initSceneMicros := make(map[string]int64, len(builtinSceneSpecs))
+	for k, pts := range defaultScenePricingPoints() {
+		initSceneMicros[k] = pts * MicrocreditScale
+	}
 	e := &Engine{
 		storageFile:         filepath.Join(dataDir, "membership_ledger_v6.json"),
 		plans:               defaultPlans(),
@@ -266,17 +312,7 @@ func NewEngine(dataDir string) (*Engine, error) {
 		leasePubKey:         pubKey,
 		trustedLeasePubKeys: make(map[string]ed25519.PublicKey),
 		now:                 time.Now,
-		scenePricing: map[string]int64{
-			"canvas_ai_gen":  10 * MicrocreditScale,
-			"831_video_gen":  25 * MicrocreditScale,
-			"ai_roughcut":    15 * MicrocreditScale,
-			"codex_mcp_edit": 8 * MicrocreditScale,
-			"tts_synth":      5 * MicrocreditScale,
-			"video_inpaint":  20 * MicrocreditScale,
-			"llm_prompt":     2 * MicrocreditScale,
-			"image_gen":      6 * MicrocreditScale,
-			"manga_gen":      12 * MicrocreditScale,
-		},
+		scenePricing:        initSceneMicros,
 		data: persistentSnapshot{
 			Users:             make(map[string]*UserMembershipState),
 			Teams:             make(map[string]*TeamGroup),
@@ -286,11 +322,13 @@ func NewEngine(dataDir string) (*Engine, error) {
 			Ledgers:           make([]LedgerEntry, 0, 128),
 			TeamLedgers:       make([]TeamLedgerEntry, 0, 64),
 			TrustedIssuerKeys: make(map[string]string),
+			ScenePricing:      defaultScenePricingPoints(),
 		},
 	}
 	_ = e.load()
 	e.ensureTeamMapsLocked()
 	e.hydrateCatalogFromDataLocked()
+	e.hydrateScenePricingLocked()
 	if e.data.TrustedIssuerKeys == nil {
 		e.data.TrustedIssuerKeys = make(map[string]string)
 	}
@@ -1096,11 +1134,122 @@ func (e *Engine) CalculateCharge(userID, scene string, customBaseMicros int64, b
 	return e.calculateChargeLocked(u, now, scene, customBaseMicros, byokChannel)
 }
 
+func (e *Engine) hydrateScenePricingLocked() {
+	merged := defaultScenePricingPoints()
+	for k, pts := range e.data.ScenePricing {
+		cleanKey := strings.TrimSpace(k)
+		if cleanKey == "" {
+			continue
+		}
+		if pts < 0 {
+			pts = 0
+		}
+		merged[cleanKey] = pts
+	}
+	e.data.ScenePricing = merged
+	if e.scenePricing == nil {
+		e.scenePricing = make(map[string]int64, len(merged))
+	}
+	for k, pts := range merged {
+		e.scenePricing[k] = pts * MicrocreditScale
+	}
+}
+
+// GetScenePrice returns the configured integer credit points for a scene (0 if free, 5 default if unknown).
+func (e *Engine) GetScenePrice(scene string) int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	key := strings.TrimSpace(scene)
+	if micros, exists := e.scenePricing[key]; exists {
+		return micros / MicrocreditScale
+	}
+	return 5
+}
+
+// GetScenePricingMap returns a copy of all configured scene prices in integer credit points.
+func (e *Engine) GetScenePricingMap() map[string]int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.hydrateScenePricingLocked()
+	out := make(map[string]int64, len(e.data.ScenePricing))
+	for k, v := range e.data.ScenePricing {
+		out[k] = v
+	}
+	return out
+}
+
+// GetScenePricingList returns all built-in + custom operation credit cost entries in stable UI display order.
+func (e *Engine) GetScenePricingList() []ScenePricingItem {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.hydrateScenePricingLocked()
+
+	seen := make(map[string]bool, len(e.data.ScenePricing))
+	items := make([]ScenePricingItem, 0, len(e.data.ScenePricing))
+	for _, sp := range builtinSceneSpecs {
+		pts := e.data.ScenePricing[sp.Scene]
+		items = append(items, ScenePricingItem{
+			Scene:         sp.Scene,
+			Label:         sp.Label,
+			Category:      sp.Category,
+			Points:        pts,
+			Micros:        pts * MicrocreditScale,
+			DefaultPoints: sp.DefaultPoints,
+			Description:   sp.Description,
+		})
+		seen[sp.Scene] = true
+	}
+
+	var extraKeys []string
+	for k := range e.data.ScenePricing {
+		if !seen[k] {
+			extraKeys = append(extraKeys, k)
+		}
+	}
+	sort.Strings(extraKeys)
+	for _, k := range extraKeys {
+		pts := e.data.ScenePricing[k]
+		items = append(items, ScenePricingItem{
+			Scene:         k,
+			Label:         k,
+			Category:      "自定义操作",
+			Points:        pts,
+			Micros:        pts * MicrocreditScale,
+			DefaultPoints: pts,
+		})
+	}
+	return items
+}
+
+// UpdateScenePricing updates one or more per-operation credit point costs and saves atomically to membership_ledger_v6.json.
+func (e *Engine) UpdateScenePricing(updates map[string]int64) error {
+	if len(updates) == 0 {
+		return errors.New("请提供至少一项要更新的操作积分单价")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.hydrateScenePricingLocked()
+
+	for rawKey, pts := range updates {
+		key := strings.TrimSpace(rawKey)
+		if key == "" {
+			continue
+		}
+		if pts < 0 || pts > 1_000_000 {
+			return fmt.Errorf("操作 [%s] 的积分单价必须在 0 ~ 1000000 之间（收到 %d）", key, pts)
+		}
+		e.data.ScenePricing[key] = pts
+		e.scenePricing[key] = pts * MicrocreditScale
+	}
+	return e.saveLocked()
+}
+
 func (e *Engine) calculateChargeLocked(u *UserMembershipState, now time.Time, scene string, customBaseMicros int64, byokChannel bool) (baseMicros int64, requiredMicros int64, discountBps int64) {
 	base := customBaseMicros
 	if base <= 0 {
-		base = e.scenePricing[scene]
-		if base <= 0 {
+		if configured, exists := e.scenePricing[scene]; exists {
+			base = configured
+		} else {
 			base = 5 * MicrocreditScale
 		}
 	}
@@ -1109,6 +1258,10 @@ func (e *Engine) calculateChargeLocked(u *UserMembershipState, now time.Time, sc
 	discountBps = plan.DiscountBps
 	if discountBps <= 0 {
 		discountBps = 10000
+	}
+
+	if base == 0 {
+		return 0, 0, discountBps
 	}
 
 	// Security P0-02: NEVER waive platform credits based on global u.BYOKModeEnabled!

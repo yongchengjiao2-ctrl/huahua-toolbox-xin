@@ -549,27 +549,108 @@ func registerM5Routes(
 		writeJSON(w, http.StatusOK, map[string]any{"sessions": studioSvc.ListReviewSessions(actor)})
 	})
 
-	mux.HandleFunc("/api/v1/studio/reviews/annotate", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			writeErr(w, http.StatusMethodNotAllowed, "POST required")
-			return
-		}
+	handleDeleteReviewAnnotation := func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			SessionID   string `json:"sessionId"`
-			TimestampMs int64  `json:"timestampMs"`
-			Category    string `json:"category"`
-			Content     string `json:"content"`
+			SessionID    string `json:"sessionId"`
+			AnnotationID string `json:"annotationId"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, "批注参数无效")
-			return
+		if r.Body != nil {
+			_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
 		}
-		sess, ann, err := studioSvc.AddReviewAnnotation(studioActor(r, mode), req.SessionID, req.TimestampMs, req.Category, req.Content)
+		if strings.TrimSpace(req.SessionID) == "" {
+			req.SessionID = r.URL.Query().Get("sessionId")
+		}
+		if strings.TrimSpace(req.AnnotationID) == "" {
+			req.AnnotationID = r.URL.Query().Get("annotationId")
+		}
+		sess, err := studioSvc.DeleteReviewAnnotation(studioActor(r, mode), req.SessionID, req.AnnotationID)
 		if err != nil {
 			writeM5Err(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"session": sess, "annotation": ann})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session": sess})
+	}
+
+	mux.HandleFunc("/api/v1/studio/reviews/annotate", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			handleDeleteReviewAnnotation(w, r)
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST or DELETE required")
+			return
+		}
+		var req struct {
+			SessionID   string   `json:"sessionId"`
+			TimestampMs int64    `json:"timestampMs"`
+			Category    string   `json:"category"`
+			Content     string   `json:"content"`
+			Comment     string   `json:"comment"`
+			PinX        *float64 `json:"pinX,omitempty"`
+			PinY        *float64 `json:"pinY,omitempty"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "批注参数无效")
+			return
+		}
+		text := strings.TrimSpace(req.Content)
+		if text == "" {
+			text = strings.TrimSpace(req.Comment)
+		}
+		sess, ann, err := studioSvc.AddReviewAnnotationWithPin(studioActor(r, mode), req.SessionID, req.TimestampMs, req.Category, text, req.PinX, req.PinY)
+		if err != nil {
+			writeM5Err(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session": sess, "annotation": ann})
+	})
+
+	mux.HandleFunc("/api/v1/studio/reviews/annotate/delete", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+			writeErr(w, http.StatusMethodNotAllowed, "POST or DELETE required")
+			return
+		}
+		handleDeleteReviewAnnotation(w, r)
+	})
+
+	mux.HandleFunc("/api/v1/studio/reviews/doc", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost && r.Method != http.MethodPut {
+			writeErr(w, http.StatusMethodNotAllowed, "POST or PUT required")
+			return
+		}
+		var req struct {
+			SessionID     string  `json:"sessionId"`
+			ScriptText    *string `json:"scriptText"`
+			ReviewDocText *string `json:"reviewDocText"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "剧本与修改文档参数格式无效")
+			return
+		}
+		sess, err := studioSvc.UpdateReviewSessionDoc(studioActor(r, mode), req.SessionID, req.ScriptText, req.ReviewDocText)
+		if err != nil {
+			writeM5Err(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session": sess})
+	})
+
+	mux.HandleFunc("/api/v1/studio/reviews/export-timeline", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req studio.ExportReviewTimelineRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "导出时间轴请求格式无效")
+			return
+		}
+		res, err := studioSvc.ExportReviewToTimeline(r.Context(), studioActor(r, mode), editSvc, req)
+		if err != nil {
+			writeM5Err(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
 	})
 
 	mux.HandleFunc("/api/v1/studio/reviews/status", func(w http.ResponseWriter, r *http.Request) {

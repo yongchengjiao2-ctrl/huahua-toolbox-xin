@@ -1956,6 +1956,18 @@ func (s *Service) requireAdmin(r *http.Request) (*PortalUser, error) {
 	return u, nil
 }
 
+// CheckAdminStatus evaluates whether r carries a valid usportal session token/cookie and whether the user is an admin.
+func (s *Service) CheckAdminStatus(r *http.Request) (userID string, isAuthed bool, isAdmin bool) {
+	if s == nil || r == nil {
+		return "", false, false
+	}
+	u, err := s.authenticateStrict(r)
+	if err != nil || u == nil {
+		return "", false, false
+	}
+	return u.ID, true, strings.EqualFold(strings.TrimSpace(u.Role), "admin")
+}
+
 func extractPortalToken(r *http.Request) string {
 	if r == nil {
 		return ""

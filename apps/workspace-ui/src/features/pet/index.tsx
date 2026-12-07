@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bot, EyeOff, Minus, PhoneCall, PhoneOff, Plus, Settings, Sparkles, X } from "lucide-react";
+import { Bot, EyeOff, Minus, Plus, Settings, Sparkles, X } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import { useConn } from "@/core/conn";
 import { isInDesktopShell, onDesktopMessage } from "@/core/desktop";
 import { clsx } from "@/core/format";
 import { useHotkey } from "@/core/hooks";
 import { navigate } from "@/core/router";
-import { toast, useContextMenu } from "@/ui";
+import { HuahuaLogo, toast, useContextMenu } from "@/ui";
 import { PetAvatar } from "./PetAvatar";
 import { PetAgentHud } from "./PetAgentHud";
 import { usePetAgentStore } from "./agentStore";
@@ -46,24 +46,19 @@ const MINIMIZED_STORAGE_KEY = "huahua_browser_pet_minimized_v1";
 
 /**
  * 桌宠伴侣（主工作台常驻挂载）：
- *  - 启动时拉取 /api/v1/ecosystem/pets/state 并同步
- *  - 全局快捷键 Ctrl+Shift+A 随时呼出花花桌宠 AI 智能体与实时语音胶囊
- *  - 桌面壳内：监听 desktop_pet_native_sync / toggle_pet_agent_hud / pet_agent_open_tool
- *  - 浏览器内：右下角渲染可拖拽、可缩小为迷你角标、可一键关闭、单击对话与实时语音气泡的网页桌宠
+ *  - 打开应用即默认召唤桌宠，点击桌宠即刻呼出统一的「花花助手」对话框
+ *  - 全局快捷键 Ctrl+Shift+A 随时开关对话框
+ *  - 桌面壳与网页端共用同一套简洁对话框 UI
  */
 export function PetCompanion() {
   const config = usePetStore((st) => st.config);
   const userId = useConn((st) => (st.user ? st.user.id : "local-admin"));
   const hudOpen = usePetAgentStore((st) => st.hudOpen);
-  const sending = usePetAgentStore((st) => st.sending);
-  const realtimeState = usePetAgentStore((st) => st.realtimeState);
-  const agentCfg = usePetAgentStore((st) => st.config);
 
   useHotkey("ctrl+shift+a", () => {
     usePetAgentStore.getState().toggleHud();
   });
 
-  // 启动 / 切换账号时同步桌宠状态与 AI 智能体 API 配置及 45 频道工具表
   useEffect(() => {
     usePetStore
       .getState()
@@ -79,7 +74,6 @@ export function PetCompanion() {
       });
   }, [userId]);
 
-  // 桌面壳原生窗口右键菜单修改 → 回写服务端 + 原生桌宠点击联动 AI 智能体
   useEffect(() => {
     const offSync = onDesktopMessage("desktop_pet_native_sync", async (msg) => {
       try {
@@ -103,16 +97,6 @@ export function PetCompanion() {
       usePetAgentStore.getState().toggleHud();
     });
 
-    const offToggleRt = onDesktopMessage("toggle_pet_realtime_voice", () => {
-      const st = usePetAgentStore.getState();
-      if (st.realtimeState !== "idle") {
-        st.stopRealtimeCall();
-      } else {
-        st.setHudOpen(true);
-        st.startRealtimeCall();
-      }
-    });
-
     const offOpenTool = onDesktopMessage("pet_agent_open_tool", (msg) => {
       if (msg && msg.toolId) {
         navigate(String(msg.toolId), msg.params ? { sub: msg.params } : undefined);
@@ -122,7 +106,6 @@ export function PetCompanion() {
     return () => {
       offSync();
       offToggleHud();
-      offToggleRt();
       offOpenTool();
     };
   }, []);
@@ -133,48 +116,28 @@ export function PetCompanion() {
     characterId: "huahua-kitten",
     characterName: PET_DEFAULT_NAME,
     action: "idle",
-    sizePx: 156,
+    sizePx: 148,
     topMost: true,
   };
   const showBrowserPet = !inShell && effectiveConfig.enabled !== false && !hudOpen;
-  const apiReady = Boolean(
-    agentCfg &&
-      (agentCfg.hasLlmKey ||
-        (agentCfg.activeBrainSummary && !agentCfg.activeBrainSummary.includes("免配置离线")))
-  );
-  const inRealtime = realtimeState !== "idle";
-  const personaName = agentCfg?.personaName || "花花";
 
   return (
     <>
       {showBrowserPet && <BrowserPet config={effectiveConfig} />}
-      {!inShell &&
+      {!inShell && effectiveConfig.enabled === false && !hudOpen &&
         createPortal(
           <div className={s.dockWrap}>
             <button
               type="button"
-              className={clsx(s.dockBtn, hudOpen && s.dockBtnActive)}
-              title="点击打开花花桌宠指令面板，可在任意界面跨频道派发全箱 45 项任务 (Ctrl+Shift+A)"
-              onClick={() => usePetAgentStore.getState().toggleHud()}
+              className={s.dockBtn}
+              title="点击召唤花花助手 (Ctrl+Shift+A)"
+              onClick={() => {
+                void usePetStore.getState().update({ enabled: true });
+                usePetAgentStore.getState().setHudOpen(true);
+              }}
             >
-              <PetAvatar
-                characterId={effectiveConfig.characterId || "huahua-kitten"}
-                action={sending ? "focus" : inRealtime ? "wave" : "idle"}
-                size={26}
-              />
-              <span>
-                {hudOpen
-                  ? `收起${personaName}`
-                  : sending
-                    ? `${personaName}执行中…`
-                    : inRealtime
-                      ? `${personaName}通话中`
-                      : `${personaName} · 点我派活`}
-              </span>
-              <span
-                className={clsx(s.dockStatusDot, (apiReady || inRealtime) && s.dockStatusDotApi)}
-                title={apiReady ? `API已接入: ${agentCfg?.activeBrainSummary}` : "点击打开面板可接入 API 或直接派发任务"}
-              />
+              <HuahuaLogo size={24} />
+              <span>花花助手</span>
             </button>
           </div>,
           document.body
@@ -184,7 +147,7 @@ export function PetCompanion() {
   );
 }
 
-/** 浏览器模式下的悬浮桌宠：单击唤起 AI 智能体、按住拖拽、双击跳跃、悬停缩小/还原与一键关闭 */
+/** 浏览器模式下的悬浮桌宠：打开应用自动出现，单击即弹出对话框，按住可拖拽 */
 function BrowserPet({ config }: { config: PetConfig }) {
   const drag = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -200,13 +163,11 @@ function BrowserPet({ config }: { config: PetConfig }) {
   const ctxMenu = useContextMenu();
   const bubbleText = usePetAgentStore((st) => st.bubbleText);
   const bubbleTone = usePetAgentStore((st) => st.bubbleTone);
-  const realtimeState = usePetAgentStore((st) => st.realtimeState);
   const hudOpen = usePetAgentStore((st) => st.hudOpen);
 
   const fullSize = Math.max(PET_SIZE_MIN, Math.min(PET_SIZE_MAX, Number(config.sizePx || PET_SIZE_DEFAULT)));
   const activeSize = minimized ? 44 : fullSize;
   const hasPos = pos !== null;
-  const inRealtime = realtimeState !== "idle";
 
   const setMinimizedPersisted = (next: boolean) => {
     setMinimized(next);
@@ -239,7 +200,7 @@ function BrowserPet({ config }: { config: PetConfig }) {
     setClosing(true);
     try {
       await usePetStore.getState().update({ enabled: false });
-      toast.info("已关闭悬浮桌宠，可在「花花桌宠」页面随时重新召唤");
+      toast.info("已隐藏桌宠，可在「休闲娱乐 → 花花桌宠」随时重新召唤");
     } catch (err) {
       toast.error(errMsg(err));
     } finally {
@@ -291,9 +252,8 @@ function BrowserPet({ config }: { config: PetConfig }) {
     if (!wasMoved) {
       if (minimized) {
         setMinimizedPersisted(false);
-      } else {
-        usePetAgentStore.getState().toggleHud();
       }
+      usePetAgentStore.getState().toggleHud();
     }
   };
 
@@ -304,7 +264,6 @@ function BrowserPet({ config }: { config: PetConfig }) {
     }
     try {
       await usePetStore.getState().update({ action: "jump" });
-      toast.success("桌宠开心地跳了一下！");
     } catch (err) {
       toast.error(errMsg(err));
     }
@@ -312,26 +271,11 @@ function BrowserPet({ config }: { config: PetConfig }) {
 
   const onContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
     ctxMenu.open(e, [
-      { section: "AI 智能体与实时语音" },
       {
         key: "pet-agent-toggle",
-        label: hudOpen ? "收起 AI 智能体面板" : "召唤 AI 智能体助手 (Ctrl+Shift+A)",
+        label: hudOpen ? "收起对话框" : "打开花花对话 (Ctrl+Shift+A)",
         icon: <Bot size={14} />,
         onSelect: () => usePetAgentStore.getState().toggleHud(),
-      },
-      {
-        key: "pet-realtime-toggle",
-        label: inRealtime ? "结束实时语音对话" : "开启全双工实时语音对话",
-        icon: inRealtime ? <PhoneOff size={14} /> : <PhoneCall size={14} />,
-        onSelect: () => {
-          const st = usePetAgentStore.getState();
-          if (inRealtime) {
-            st.stopRealtimeCall();
-          } else {
-            st.setHudOpen(true);
-            st.startRealtimeCall();
-          }
-        },
       },
       { separator: true },
       { section: "互动动作" },
@@ -350,19 +294,19 @@ function BrowserPet({ config }: { config: PetConfig }) {
       { separator: true },
       {
         key: "pet-minimize",
-        label: minimized ? "还原桌宠尺寸" : "缩小为角标",
+        label: minimized ? "还原尺寸" : "缩小为角标",
         icon: minimized ? <Plus size={14} /> : <Minus size={14} />,
         onSelect: () => setMinimizedPersisted(!minimized),
       },
       {
         key: "pet-settings",
-        label: "打开桌宠与智能体中心",
+        label: "桌宠形象与技能",
         icon: <Settings size={14} />,
         onSelect: () => navigate("desktop-pet"),
       },
       {
         key: "pet-hide",
-        label: "关闭桌宠",
+        label: "隐藏桌宠",
         icon: <EyeOff size={14} />,
         danger: true,
         onSelect: () => void handleClosePet(),
@@ -380,13 +324,9 @@ function BrowserPet({ config }: { config: PetConfig }) {
           style={{
             width: activeSize,
             height: activeSize,
-            ...(pos ? { left: pos.left, top: pos.top, right: "auto", bottom: "auto" } : null),
+            ...(pos ? { left: pos.left, top: pos.top, right: "auto", bottom: "auto" } : { right: 20, bottom: 24 }),
           }}
-          title={
-            minimized
-              ? `${name}（点击还原桌宠 · 拖动可移动位置）`
-              : `${name} · 单击召唤 AI 智能体 · 按住拖动 · 双击跳跃 · 右键菜单`
-          }
+          title={`${name} · 点击打开对话框 · 按住拖动`}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
@@ -394,7 +334,6 @@ function BrowserPet({ config }: { config: PetConfig }) {
           onDoubleClick={onDoubleClick}
           onContextMenu={onContextMenu}
         >
-          {/* 顶部悬浮快捷控制条：缩小/还原 + 关闭（严格阻止冒泡，绝不误触拖拽） */}
           <div
             className={clsx(s.ctrlBar, minimized && s.ctrlBarMini)}
             onPointerDown={stopBtnPropagation}
@@ -404,7 +343,7 @@ function BrowserPet({ config }: { config: PetConfig }) {
             <button
               type="button"
               className={s.ctrlBtn}
-              title={minimized ? "还原桌宠" : "缩小为迷你角标"}
+              title={minimized ? "还原桌宠" : "缩小为角标"}
               aria-label={minimized ? "还原桌宠" : "缩小桌宠"}
               onPointerDown={stopBtnPropagation}
               onClick={handleToggleMinimize}
@@ -414,8 +353,8 @@ function BrowserPet({ config }: { config: PetConfig }) {
             <button
               type="button"
               className={clsx(s.ctrlBtn, s.ctrlBtnClose)}
-              title="关闭悬浮桌宠"
-              aria-label="关闭悬浮桌宠"
+              title="隐藏桌宠"
+              aria-label="隐藏桌宠"
               disabled={closing}
               onPointerDown={stopBtnPropagation}
               onClick={(e) => void handleClosePet(e)}
@@ -426,21 +365,15 @@ function BrowserPet({ config }: { config: PetConfig }) {
 
           {minimized ? (
             <div className={s.miniPillInner}>
-              <PetAvatar
-                characterId={config.characterId}
-                action="idle"
-                size={34}
-                animated={false}
-              />
+              <HuahuaLogo size={32} />
             </div>
           ) : (
             <>
-              {bubbleText ? (
+              {bubbleText && (
                 <div
                   className={clsx(
                     s.speechBubble,
-                    bubbleTone === "working" && s.speechBubbleWorking,
-                    bubbleTone === "voice" && s.speechBubbleVoice
+                    bubbleTone === "working" && s.speechBubbleWorking
                   )}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
@@ -450,12 +383,7 @@ function BrowserPet({ config }: { config: PetConfig }) {
                 >
                   {bubbleText}
                 </div>
-              ) : (
-                <span className={s.nameTag}>
-                  {name} · 单击召唤 AI 干活
-                </span>
               )}
-              {inRealtime && <span className={s.liveBadgeDot} title="实时语音在线" />}
               <PetAvatar
                 characterId={config.characterId}
                 action={config.action}

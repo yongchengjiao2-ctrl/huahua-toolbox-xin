@@ -68,6 +68,7 @@ type AppConfig struct {
 	AdminDir   string
 	PluginsDir string
 	PublicURL  string
+	YingceOnly bool
 	HTTPClient *http.Client
 }
 
@@ -139,6 +140,7 @@ func main() {
 	pluginsDirFlag := flag.String("plugins-dir", os.Getenv("HUAHUA_PLUGINS_DIR"), "yingce.plugin/v2 core plugins directory")
 	publicURLFlag := flag.String("public-url", os.Getenv("HUAHUA_PUBLIC_URL"), "external base URL for payment async callbacks (e.g. https://studio.example.com)")
 	machineIDFlag := flag.String("machine-id", os.Getenv("HUAHUA_MACHINE_ID"), "optional native desktop shell hardware machine ID")
+	yingceOnlyFlag := flag.Bool("yingce-only", strings.TrimSpace(os.Getenv("HUAHUA_YINGCE_ONLY")) == "1", "lightweight Yingce-only mode (skips heavy desktop local TTS auto-start)")
 	watchStdinFlag := flag.Bool("watch-stdin", false, "exit gracefully when stdin pipe closes/reaches EOF (prevents orphan processes when desktop shell exits)")
 	flag.Parse()
 
@@ -205,6 +207,7 @@ func main() {
 		AdminDir:   adminDir,
 		PluginsDir: *pluginsDirFlag,
 		PublicURL:  *publicURLFlag,
+		YingceOnly: *yingceOnlyFlag,
 	})
 	if err != nil {
 		log.Fatalf("init core-engine (%s) failed: %v", mode, err)
@@ -414,6 +417,11 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		Mode:       mode,
 	})
 	ttsruntime.SetDefaultManager(ttsMgr)
+	if mode == "local" && !cfg.YingceOnly && flag.Lookup("test.v") == nil && strings.TrimSpace(os.Getenv("HUAHUA_DISABLE_TTS_AUTOSTART")) != "1" {
+		go func() {
+			_ = ttsMgr.AutoStartAvailableEngines(context.Background())
+		}()
+	}
 
 	editSvc, err := editing.NewService(editing.Config{
 		DataDir:            cfg.DataDir,
@@ -2941,12 +2949,12 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			return petagent.Actor{}, false
 		}
 		dispName := uname
-		isAdmin := strings.EqualFold(strings.TrimSpace(role), string(auth.RoleAdmin)) || mode == "local"
+		isAdmin := strings.EqualFold(strings.TrimSpace(role), string(auth.RoleAdmin))
 		if u, found := authSvc.FindUser(uid); found && u != nil {
 			if strings.TrimSpace(u.DisplayName) != "" {
 				dispName = u.DisplayName
 			}
-			isAdmin = u.Role == auth.RoleAdmin || mode == "local"
+			isAdmin = u.Role == auth.RoleAdmin
 		}
 		return petagent.Actor{
 			UserID:      uid,
@@ -3221,6 +3229,186 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	})
 
 	// =========================================================================
+	// 8C. Official Admin AI & Voice Gateway + Configurable Per-Operation Scene Pricing
+	//     (Authorized for Workspace Admin JWT, /admin/ Webmaster Admin JWT, and /portal/admin session token)
+	// =========================================================================
+	requireUnifiedAdmin := func(w http.ResponseWriter, r *http.Request) bool {
+		if isOfficialChannelAdmin(r, mode) {
+			return true
+		}
+		if tok := auth.ExtractTokenFromRequest(r); tok != "" {
+			if p, aErr := authSvc.AuthenticateRequest(r); aErr == nil && p != nil {
+				if p.Role == auth.RoleAdmin {
+					return true
+				}
+				writeErr(w, http.StatusForbidden, auth.ErrForbidden.Error())
+				return false
+			}
+		}
+		if portalSvc != nil {
+			if _, portalAuthed, portalAdmin := portalSvc.CheckAdminStatus(r); portalAuthed {
+				if portalAdmin {
+					return true
+				}
+				writeErr(w, http.StatusForbidden, auth.ErrForbidden.Error())
+				return false
+			}
+		}
+		if mode == "local" && auth.ExtractTokenFromRequest(r) == "" {
+			return true
+		}
+		writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
+		return false
+	}
+
+	mux.HandleFunc("/api/v1/admin/membership/scene-pricing", func(w http.ResponseWriter, r *http.Request) {
+		if !requireUnifiedAdmin(w, r) {
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":      true,
+				"items":   memberEngine.GetScenePricingList(),
+				"pricing": memberEngine.GetScenePricingMap(),
+			})
+		case http.MethodPut, http.MethodPost:
+			rawBody, err := io.ReadAll(io.LimitReader(r.Body, 512<<10))
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, "读取请求体失败")
+				return
+			}
+			var wrapper struct {
+				Pricing map[string]int64 `json:"pricing"`
+				Updates map[string]int64 `json:"updates"`
+				Scene   string           `json:"scene"`
+				Points  *int64           `json:"points"`
+				Items   []struct {
+					Scene  string `json:"scene"`
+					Points int64  `json:"points"`
+				} `json:"items"`
+			}
+			updates := make(map[string]int64)
+			if err := json.Unmarshal(rawBody, &wrapper); err == nil {
+				for k, v := range wrapper.Pricing {
+					updates[k] = v
+				}
+				for k, v := range wrapper.Updates {
+					updates[k] = v
+				}
+				for _, it := range wrapper.Items {
+					if strings.TrimSpace(it.Scene) != "" {
+						updates[it.Scene] = it.Points
+					}
+				}
+				if strings.TrimSpace(wrapper.Scene) != "" && wrapper.Points != nil {
+					updates[wrapper.Scene] = *wrapper.Points
+				}
+			}
+			if len(updates) == 0 {
+				var flat map[string]any
+				if err := json.Unmarshal(rawBody, &flat); err != nil {
+					writeErr(w, http.StatusBadRequest, "请求参数格式无效: "+err.Error())
+					return
+				}
+				for k, v := range flat {
+					switch num := v.(type) {
+					case float64:
+						updates[k] = int64(num)
+					}
+				}
+			}
+			if err := memberEngine.UpdateScenePricing(updates); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":      true,
+				"items":   memberEngine.GetScenePricingList(),
+				"pricing": memberEngine.GetScenePricingMap(),
+			})
+		default:
+			writeErr(w, http.StatusMethodNotAllowed, "GET, PUT or POST required")
+		}
+	})
+
+	mux.HandleFunc("/api/v1/admin/ai-gateway/config", func(w http.ResponseWriter, r *http.Request) {
+		if !requireUnifiedAdmin(w, r) {
+			return
+		}
+		adminActor := petagent.Actor{UserID: "_system", Username: "admin", Role: string(auth.RoleAdmin), IsAdmin: true}
+		switch r.Method {
+		case http.MethodGet:
+			cfgView := petAgentSvc.GetSystemConfigView(true)
+			caps := petAgentSvc.ProbeVoiceCapabilities(r.Context(), adminActor)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":                true,
+				"config":            cfgView,
+				"voiceCapabilities": caps,
+			})
+		case http.MethodPut, http.MethodPost:
+			rawBody, err := io.ReadAll(io.LimitReader(r.Body, 512<<10))
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, "读取请求体失败")
+				return
+			}
+			var wrapped struct {
+				Config *petagent.AgentConfigUpdateInput `json:"config"`
+			}
+			var in petagent.AgentConfigUpdateInput
+			if err := json.Unmarshal(rawBody, &wrapped); err == nil && wrapped.Config != nil {
+				in = *wrapped.Config
+			} else if err := json.Unmarshal(rawBody, &in); err != nil {
+				writeErr(w, http.StatusBadRequest, "配置参数格式无效: "+err.Error())
+				return
+			}
+			updated, err := petAgentSvc.UpdateSystemConfig(in)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			caps := petAgentSvc.ProbeVoiceCapabilities(r.Context(), adminActor)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":                true,
+				"config":            updated,
+				"voiceCapabilities": caps,
+			})
+		default:
+			writeErr(w, http.StatusMethodNotAllowed, "GET, PUT or POST required")
+		}
+	})
+
+	mux.HandleFunc("/api/v1/admin/ai-gateway/probe", func(w http.ResponseWriter, r *http.Request) {
+		if !requireUnifiedAdmin(w, r) {
+			return
+		}
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var in petagent.LLMTestInput
+		_ = json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&in)
+		res, err := petAgentSvc.ProbeSystemLLM(r.Context(), in)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":                res.OK,
+			"mode":              res.Mode,
+			"provider":          res.Provider,
+			"endpoint":          res.Endpoint,
+			"model":             res.Model,
+			"sourceDesc":        res.SourceDesc,
+			"latencyMs":         res.LatencyMs,
+			"toolCallSupported": res.ToolCallSupported,
+			"replyPreview":      res.ReplyPreview,
+			"error":             res.Error,
+			"result":            res,
+		})
+	})
+
+	// =========================================================================
 	// 9. Official Marketing Website (/website/), Standalone Webmaster Admin (/admin/) & Static Workspace UI (/)
 	// =========================================================================
 	registerWebsiteToolDownloadRoutes(mux, mode, cfg.PublicURL, entSvc, memberEngine, optionalIdentity)
@@ -3492,7 +3680,11 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/admin/site-config",
 		"/api/v1/portal/admin/oauth-config",
 		"/api/v1/portal/admin/membership/catalog",
-		"/api/v1/portal/admin/membership/grant":
+		"/api/v1/portal/admin/membership/grant",
+		// Unified self-gated admin routes (strictly enforce authSvc RoleAdmin OR usportal admin session inside requireUnifiedAdmin)
+		"/api/v1/admin/membership/scene-pricing",
+		"/api/v1/admin/ai-gateway/config",
+		"/api/v1/admin/ai-gateway/probe":
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/payment/notify/") ||

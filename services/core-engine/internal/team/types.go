@@ -10,6 +10,7 @@ const (
 	HeaderTeamMemberID  = "X-Huahua-Team-Member-Id"
 	HeaderTeamSeatToken = "X-Huahua-Team-Seat-Token"
 	HeaderMachineID     = "X-Huahua-Machine-Id"
+	HeaderWorkspaceMode = "X-Huahua-Workspace-Mode"
 )
 
 const (
@@ -348,6 +349,7 @@ type RegisterResourceInput struct {
 type TeamStateResponse struct {
 	OK            bool                   `json:"ok"`
 	Enabled       bool                   `json:"enabled"`
+	PersonalMode  bool                   `json:"personalMode"`
 	Team          *Team                  `json:"team"`
 	Members       []TeamMember           `json:"members"`
 	ActiveSeat    *TeamMember            `json:"activeSeat,omitempty"`

@@ -31,6 +31,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Users,
   WifiOff,
   Zap,
 } from "lucide-react";
@@ -301,6 +302,8 @@ interface ActivePlayItem {
   fullPath?: string;
 }
 
+type AudioUploadVisibility = "public" | "local" | "team";
+
 interface UploadDraftForm {
   title: string;
   artist: string;
@@ -310,6 +313,7 @@ interface UploadDraftForm {
   dramaRef: string;
   bpm: string;
   tags: string;
+  visibility: AudioUploadVisibility | "";
 }
 
 /* ============================================================================
@@ -359,6 +363,7 @@ const EMPTY_UPLOAD_FORM: UploadDraftForm = {
   dramaRef: "",
   bpm: "",
   tags: "",
+  visibility: "",
 };
 
 function moodToCloudCategory(mood: string): string {
@@ -554,6 +559,8 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
   const [uploadForm, setUploadForm] = useState<UploadDraftForm>(EMPTY_UPLOAD_FORM);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [pendingDropFiles, setPendingDropFiles] = useState<File[]>([]);
+  const [pendingPushItem, setPendingPushItem] = useState<AudioLibraryItem | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
 
   // Active Audition Dock State
@@ -991,6 +998,10 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       toast.warning("请先选择或拖入要上传的音频文件（.mp3 / .wav / .m4a / .flac / .ogg / .aac）");
       return;
     }
+    if (!uploadForm.visibility) {
+      toast.warning("请先选择「上传后是否共享给所有人」（共享给所有人 / 仅自己私密保存 / 仅团队共享）");
+      return;
+    }
     setUploading(true);
     try {
       const fd = new FormData();
@@ -1001,14 +1012,21 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       fd.append("category", uploadForm.category);
       fd.append("market", uploadForm.market);
       fd.append("dramaRef", uploadForm.dramaRef.trim());
+      fd.append("visibility", uploadForm.visibility);
       if (uploadForm.bpm.trim()) fd.append("bpm", uploadForm.bpm.trim());
       if (uploadForm.tags.trim()) fd.append("tags", uploadForm.tags.trim());
 
       const res = await api.post<{ ok?: boolean; deduplicated?: boolean; message?: string; track?: CloudAudioTrack }>(
-        "/api/v1/creation/audio-library/cloud/upload",
+        `/api/v1/creation/audio-library/cloud/upload?visibility=${encodeURIComponent(uploadForm.visibility)}`,
         fd
       );
-      toast.success(res.message || "已上传并共享到云端曲库");
+      const visTip =
+        uploadForm.visibility === "local"
+          ? "（仅自己私密保存）"
+          : uploadForm.visibility === "team"
+            ? "（仅团队共享）"
+            : "（已共享给所有人）";
+      toast.success((res.message || "音频已上传入库") + visTip);
       setUploadOpen(false);
       setUploadFile(null);
       await loadCloudLibrary({ page: 1 });
@@ -1026,7 +1044,13 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     }
   };
 
-  const handlePushLocalToCloud = async (it: AudioLibraryItem) => {
+  const handlePushLocalToCloud = (it: AudioLibraryItem) => {
+    setPendingPushItem(it);
+  };
+
+  const executePushLocalToCloud = async (chosenVisibility: AudioUploadVisibility) => {
+    const it = pendingPushItem;
+    if (!it) return;
     setPushingLocalId(it.id);
     try {
       const res = await api.post<{ message?: string; track?: CloudAudioTrack }>(
@@ -1037,9 +1061,17 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
           kind: it.kind === "音效" ? "音效" : "音乐",
           category: it.category,
           bpm: it.bpm || 0,
+          visibility: chosenVisibility,
         }
       );
-      toast.success(res.message || `「${it.name}」已上传至云端共享曲库，全员可自由下载`);
+      const visTip =
+        chosenVisibility === "local"
+          ? "（仅自己私密保存）"
+          : chosenVisibility === "team"
+            ? "（仅团队共享）"
+            : "（已共享给所有人）";
+      toast.success((res.message || `「${it.name}」已入库`) + visTip);
+      setPendingPushItem(null);
       await loadCloudLibrary({ page: 1 });
       if (trendItems.length > 0) {
         void refreshTrendingMatches(trendItems);
@@ -1165,7 +1197,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     }
   };
 
-  const handleCloudZoneDrop = async (e: DragEvent<HTMLDivElement>) => {
+  const handleCloudZoneDrop = (e: DragEvent<HTMLDivElement>) => {
     if (!e.dataTransfer.types.includes("Files")) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1182,6 +1214,12 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       toast.warning("请拖入音频文件（支持 .mp3 / .wav / .m4a / .flac / .ogg / .aac）");
       return;
     }
+    setPendingDropFiles(validAudio);
+  };
+
+  const executeBatchDropUpload = async (chosenVisibility: AudioUploadVisibility) => {
+    const validAudio = pendingDropFiles;
+    if (!validAudio.length) return;
 
     setBatchDropUploading(true);
     let uploadedCount = 0;
@@ -1203,8 +1241,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
           fd.append("kind", cloudKind === "音效" ? "音效" : "音乐");
           fd.append("category", cloudCategory !== "全部" ? cloudCategory : "逆袭高燃");
           fd.append("market", cloudMarket !== "all" ? cloudMarket : "domestic");
+          fd.append("visibility", chosenVisibility);
           const res = await api.post<{ ok?: boolean; deduplicated?: boolean; track?: CloudAudioTrack }>(
-            "/api/v1/creation/audio-library/cloud/upload",
+            `/api/v1/creation/audio-library/cloud/upload?visibility=${encodeURIComponent(chosenVisibility)}`,
             fd
           );
           if (res.deduplicated) dedupCount += 1;
@@ -1215,10 +1254,18 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         }
       }
 
+      const visTip =
+        chosenVisibility === "local"
+          ? "（仅自己私密保存）"
+          : chosenVisibility === "team"
+            ? "（仅团队共享）"
+            : "（已共享给所有人）";
+
       if (uploadedCount > 0 || dedupCount > 0) {
         toast.success(
-          `拖拽上传完成：成功入库 ${uploadedCount} 首${dedupCount > 0 ? `，秒传去重 ${dedupCount} 首` : ""}${failedCount > 0 ? `，失败 ${failedCount} 首` : ""}`
+          `上传完成${visTip}：成功入库 ${uploadedCount} 首${dedupCount > 0 ? `，秒传去重 ${dedupCount} 首` : ""}${failedCount > 0 ? `，失败 ${failedCount} 首` : ""}`
         );
+        setPendingDropFiles([]);
         await loadCloudLibrary({ page: 1 });
         if (trendItems.length > 0) {
           void refreshTrendingMatches(trendItems);
@@ -2768,13 +2815,13 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       </div>
 
       {/* ====================================================================
-          弹窗 1：☁️ 上传音频到云端共享曲库
+          弹窗 1：☁️ 上传音频到云端曲库（显式询问是否共享给所有人）
          ==================================================================== */}
       <Dialog
         open={uploadOpen}
         onClose={() => !uploading && setUploadOpen(false)}
-        title="上传分享音频到云端共享曲库"
-        description="支持 .mp3 / .wav / .m4a / .flac / .ogg / .aac（单文件最大 50MB，自动 SHA-256 去重与 FFprobe 时长检测），上传后所有成员均可自由试听、下载并一键导入剪映"
+        title="上传音频入库（请选择是否共享给所有人）"
+        description="支持 .mp3 / .wav / .m4a / .flac / .ogg / .aac（单文件最大 50MB，自动 SHA-256 去重与时长检测），上传前请明确选择「共享给所有人」或「仅自己私密保存」"
         icon={<CloudUpload size={18} />}
         size="lg"
         footer={
@@ -2789,7 +2836,13 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
               disabled={!uploadFile}
               onClick={() => void handleSubmitCloudUpload()}
             >
-              立即上传并全员共享
+              {uploadForm.visibility === "local"
+                ? "立即上传并仅自己私密保存"
+                : uploadForm.visibility === "team"
+                  ? "立即上传并仅团队共享"
+                  : uploadForm.visibility === "public"
+                    ? "立即上传并共享给所有人"
+                    : "请先选择是否共享给所有人"}
             </Button>
           </>
         }
@@ -2833,6 +2886,62 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
               }}
             />
           </div>
+
+          <Field label="上传后是否共享给所有人？（必选）" required>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: 10 }}>
+              {(
+                [
+                  {
+                    value: "public",
+                    title: "🌐 共享给所有人",
+                    badge: "public",
+                    desc: "存入服务器全员共享曲库，所有人均可试听、下载与导入剪映",
+                  },
+                  {
+                    value: "local",
+                    title: "🔒 仅自己私密保存",
+                    badge: "local",
+                    desc: "仅自己个人账号可见与调用，不对其他成员公开展示",
+                  },
+                  {
+                    value: "team",
+                    title: "👥 仅团队共享",
+                    badge: "team",
+                    desc: "仅登录团队成员可见与协作使用",
+                  },
+                ] as Array<{ value: AudioUploadVisibility; title: string; badge: string; desc: string }>
+              ).map((opt) => {
+                const active = uploadForm.visibility === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setUploadForm((f) => ({ ...f, visibility: opt.value }))}
+                    style={{
+                      textAlign: "left",
+                      padding: "10px 12px",
+                      borderRadius: "var(--r-md)",
+                      border: active ? "2px solid var(--accent)" : "1px solid var(--border)",
+                      background: active ? "var(--accent-soft)" : "var(--surface-2)",
+                      color: "var(--text)",
+                      cursor: "pointer",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 4,
+                    }}
+                  >
+                    <div className="hh-row hh-between hh-gap-1" style={{ width: "100%" }}>
+                      <strong className="hh-small">{opt.title}</strong>
+                      <Badge tone={active ? "accent" : "neutral"}>{opt.badge}</Badge>
+                    </div>
+                    <span className="hh-xs hh-muted" style={{ lineHeight: 1.45 }}>
+                      {opt.desc}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
 
           <div className={al.formGrid2}>
             <Field label="曲目名称" required>
@@ -2901,6 +3010,149 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                 placeholder="例如：打脸, 高燃卡点, 0:16进副歌"
               />
             </Field>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* 弹窗 1b：拖拽批量上传 / 本地推送云端 显式询问：上传后是否共享给所有人？ */}
+      <Dialog
+        open={pendingDropFiles.length > 0 || Boolean(pendingPushItem)}
+        onClose={() => {
+          if (batchDropUploading || pushingLocalId) return;
+          setPendingDropFiles([]);
+          setPendingPushItem(null);
+        }}
+        title="上传后是否共享给所有人？"
+        description="上传音频入库前，请明确选择是否将该音频共享给所有人。"
+        icon={<CloudUpload size={18} />}
+        size="md"
+        footer={
+          <>
+            <Button
+              disabled={batchDropUploading || Boolean(pushingLocalId)}
+              onClick={() => {
+                setPendingDropFiles([]);
+                setPendingPushItem(null);
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<Lock size={14} />}
+              loading={batchDropUploading || Boolean(pushingLocalId)}
+              onClick={() =>
+                pendingDropFiles.length > 0
+                  ? void executeBatchDropUpload("local")
+                  : void executePushLocalToCloud("local")
+              }
+            >
+              仅自己私密保存
+            </Button>
+            <Button
+              variant="soft"
+              icon={<Users size={14} />}
+              loading={batchDropUploading || Boolean(pushingLocalId)}
+              onClick={() =>
+                pendingDropFiles.length > 0
+                  ? void executeBatchDropUpload("team")
+                  : void executePushLocalToCloud("team")
+              }
+            >
+              仅团队共享
+            </Button>
+            <Button
+              variant="primary"
+              icon={<Globe size={14} />}
+              loading={batchDropUploading || Boolean(pushingLocalId)}
+              onClick={() =>
+                pendingDropFiles.length > 0
+                  ? void executeBatchDropUpload("public")
+                  : void executePushLocalToCloud("public")
+              }
+            >
+              共享给所有人
+            </Button>
+          </>
+        }
+      >
+        <div className="hh-col hh-gap-3">
+          <div
+            style={{
+              padding: "10px 12px",
+              borderRadius: "var(--r-sm)",
+              background: "var(--surface-2)",
+              border: "1px solid var(--border)",
+            }}
+          >
+            {pendingPushItem ? (
+              <div className="hh-row hh-between hh-gap-2">
+                <strong className="hh-small hh-ellipsis">「{pendingPushItem.name}」</strong>
+                <Badge tone="info">{pendingPushItem.category}</Badge>
+              </div>
+            ) : (
+              <div className="hh-col hh-gap-1">
+                <span className="hh-xs hh-subtle">待上传音频（共 {pendingDropFiles.length} 首）：</span>
+                <span className="hh-small">
+                  {pendingDropFiles
+                    .slice(0, 5)
+                    .map((f) => f.name)
+                    .join("、")}
+                  {pendingDropFiles.length > 5 ? ` 等 ${pendingDropFiles.length} 个文件` : ""}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <button
+              type="button"
+              disabled={batchDropUploading || Boolean(pushingLocalId)}
+              onClick={() =>
+                pendingDropFiles.length > 0
+                  ? void executeBatchDropUpload("public")
+                  : void executePushLocalToCloud("public")
+              }
+              style={{
+                textAlign: "left",
+                padding: "12px",
+                borderRadius: "var(--r-md)",
+                border: "2px solid var(--accent)",
+                background: "var(--accent-soft)",
+                color: "var(--text)",
+                cursor: "pointer",
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+              }}
+            >
+              <strong className="hh-small">🌐 共享给所有人 (public)</strong>
+              <span className="hh-xs hh-muted">存入服务器全员共享曲库，所有人可实时试听、下载与导入剪映</span>
+            </button>
+            <button
+              type="button"
+              disabled={batchDropUploading || Boolean(pushingLocalId)}
+              onClick={() =>
+                pendingDropFiles.length > 0
+                  ? void executeBatchDropUpload("local")
+                  : void executePushLocalToCloud("local")
+              }
+              style={{
+                textAlign: "left",
+                padding: "12px",
+                borderRadius: "var(--r-md)",
+                border: "1px solid var(--border)",
+                background: "var(--surface-2)",
+                color: "var(--text)",
+                cursor: "pointer",
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+              }}
+            >
+              <strong className="hh-small">🔒 仅自己私密保存 (local)</strong>
+              <span className="hh-xs hh-muted">仅您个人账号可见与调用，不对其他成员公开</span>
+            </button>
           </div>
         </div>
       </Dialog>

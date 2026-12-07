@@ -4,7 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
+	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"html"
@@ -18,7 +21,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"huahua-toolbox/core-engine/internal/editing"
+	"huahua-toolbox/core-engine/internal/timeline"
 )
 
 // ============================================================================
@@ -254,14 +261,37 @@ func (s *Service) ServeLocalReviewVideo(w http.ResponseWriter, r *http.Request, 
 		return ErrStudioNotFound
 	}
 
-	rawFlag := r.URL.Query().Get("raw") == "1"
-	wantTranscode := !rawFlag && (transcodeMode == "1" || transcodeMode == "force" || (transcodeMode == "auto" && !isBrowserNativeVideoExt(ext)))
+	tm := strings.ToLower(strings.TrimSpace(transcodeMode))
+	rawFlag := r.URL.Query().Get("raw") == "1" || tm == "0" || tm == "off" || tm == "raw"
+	if tm == "" {
+		tm = "auto"
+	}
+	wantTranscode := !rawFlag && (tm == "1" || tm == "force" || (tm == "auto" && !isBrowserNativeVideoExt(ext)))
 
-	if wantTranscode && r.Method == http.MethodGet {
+	if wantTranscode && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		ffmpegExe := findFFmpegBinary("ffmpeg")
 		if ffmpegExe != "" {
-			if streamErr := streamFFmpegCompatibleMP4(r.Context(), w, ffmpegExe, absPath); streamErr == nil {
-				return nil
+			if cachedMP4, cErr := s.ensureCachedCompatibleMP4(r.Context(), ffmpegExe, absPath, info); cErr == nil {
+				if cf, oErr := os.Open(cachedMP4); oErr == nil {
+					defer cf.Close()
+					cInfo, _ := cf.Stat()
+					modTime := info.ModTime()
+					if cInfo != nil {
+						modTime = cInfo.ModTime()
+					}
+					w.Header().Set("X-Content-Type-Options", "nosniff")
+					w.Header().Set("Content-Security-Policy", "default-src 'none'; media-src 'self'")
+					w.Header().Set("Accept-Ranges", "bytes")
+					w.Header().Set("Content-Type", "video/mp4")
+					w.Header().Set("X-Review-Transcoded", "ffmpeg-faststart-cache")
+					http.ServeContent(w, r, strings.TrimSuffix(filepath.Base(absPath), ext)+".mp4", modTime, cf)
+					return nil
+				}
+			}
+			if r.Method == http.MethodGet {
+				if streamErr := streamFFmpegCompatibleMP4(r.Context(), w, ffmpegExe, absPath); streamErr == nil {
+					return nil
+				}
 			}
 		}
 		w.Header().Set("X-Review-Transcode-Fallback", "raw")
@@ -279,6 +309,80 @@ func (s *Service) ServeLocalReviewVideo(w http.ResponseWriter, r *http.Request, 
 	w.Header().Set("Content-Type", mime)
 	http.ServeContent(w, r, filepath.Base(absPath), info.ModTime(), f)
 	return nil
+}
+
+var (
+	compatCacheMu    sync.Mutex
+	compatCacheLocks = make(map[string]*sync.Mutex)
+)
+
+func lockForCompatCacheKey(key string) *sync.Mutex {
+	compatCacheMu.Lock()
+	defer compatCacheMu.Unlock()
+	lk, ok := compatCacheLocks[key]
+	if !ok {
+		lk = &sync.Mutex{}
+		compatCacheLocks[key] = lk
+	}
+	return lk
+}
+
+// ensureCachedCompatibleMP4 transcodes a non-browser container (.mov/.mkv/.avi/.flv/.wmv/.ts) once into
+// `<stateDir>/review_compat_cache/<sha256>.mp4` with `-movflags +faststart` so HTML5 `<video>` supports
+// instant HTTP 206 Range seeking and frame-accurate scrubbing!
+func (s *Service) ensureCachedCompatibleMP4(ctx context.Context, ffmpegExe, absPath string, info os.FileInfo) (string, error) {
+	if ffmpegExe == "" || absPath == "" || info == nil {
+		return "", fmt.Errorf("invalid transcode input")
+	}
+	cacheDir := filepath.Join(filepath.Dir(s.stateFile), "review_compat_cache")
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%d", filepath.Clean(absPath), info.Size(), info.ModTime().UnixNano())))
+	keyHex := hex.EncodeToString(sum[:16])
+	outFile := filepath.Join(cacheDir, keyHex+".mp4")
+
+	if fi, err := os.Stat(outFile); err == nil && !fi.IsDir() && fi.Size() > 256 {
+		return outFile, nil
+	}
+
+	lk := lockForCompatCacheKey(keyHex)
+	lk.Lock()
+	defer lk.Unlock()
+
+	if fi, err := os.Stat(outFile); err == nil && !fi.IsDir() && fi.Size() > 256 {
+		return outFile, nil
+	}
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	// Detach from short-lived initial range request cancellations while keeping a bounded 20-minute cap
+	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Minute)
+	defer cancel()
+
+	tmpFile := filepath.Join(cacheDir, fmt.Sprintf("%s.tmp.%s.mp4", keyHex, randHex(4)))
+	defer func() { _ = os.Remove(tmpFile) }()
+
+	cmd := exec.CommandContext(runCtx, ffmpegExe,
+		"-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+		"-i", absPath,
+		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
+		"-c:a", "aac", "-b:a", "128k", "-ac", "2",
+		"-movflags", "+faststart",
+		"-f", "mp4", tmpFile,
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("ffmpeg faststart transcode failed: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	fi, err := os.Stat(tmpFile)
+	if err != nil || fi.Size() <= 256 {
+		return "", fmt.Errorf("ffmpeg produced empty mp4 cache")
+	}
+	if err := os.Rename(tmpFile, outFile); err != nil {
+		return "", err
+	}
+	return outFile, nil
 }
 
 func streamFFmpegCompatibleMP4(ctx context.Context, w http.ResponseWriter, ffmpegExe, absPath string) error {
@@ -672,3 +776,337 @@ func buildSimpleDocxBytes(title string, paragraphs []string) ([]byte, error) {
 	}
 	return buf.Bytes(), nil
 }
+
+// ============================================================================
+// Export Review Annotations to Timeline (花花剪辑工程 / 剪映草稿标记轨)
+// ============================================================================
+
+type ExportReviewTimelineRequest struct {
+	SessionID string `json:"sessionId"`
+	Target    string `json:"target"`             // "huahua_edit" | "jianying_draft"
+	DraftDir  string `json:"draftDir,omitempty"` // optional existing Jianying draft folder
+	ProjectID string `json:"projectId,omitempty"`
+}
+
+type ExportReviewTimelineResult struct {
+	OK          bool   `json:"ok"`
+	Target      string `json:"target"`
+	SessionID   string `json:"sessionId"`
+	ProjectID   string `json:"projectId,omitempty"`
+	ProjectName string `json:"projectName,omitempty"`
+	DraftDir    string `json:"draftDir,omitempty"`
+	DraftName   string `json:"draftName,omitempty"`
+	MarkerCount int    `json:"markerCount"`
+	Message     string `json:"message"`
+}
+
+func formatAnnotationMarkerText(ann *ReviewAnnotation) string {
+	pinSuffix := ""
+	if ann.PinX != nil && ann.PinY != nil {
+		pinSuffix = fmt.Sprintf(" (坐标 %.1f%%, %.1f%%)", *ann.PinX, *ann.PinY)
+	}
+	return fmt.Sprintf("[%s · %s]%s %s", ann.Timecode, ann.Category, pinSuffix, ann.Content)
+}
+
+func injectReviewMarkersIntoRawJianyingDoc(doc map[string]any, anns []*ReviewAnnotation) int {
+	if doc == nil {
+		return 0
+	}
+	materials, _ := doc["materials"].(map[string]any)
+	if materials == nil {
+		materials = make(map[string]any)
+		doc["materials"] = materials
+	}
+	texts, _ := materials["texts"].([]any)
+	tracks, _ := doc["tracks"].([]any)
+
+	// Remove any previous "审片批注标记" track to make repeated exports idempotent
+	keptTracks := make([]any, 0, len(tracks)+1)
+	for _, tr := range tracks {
+		if m, ok := tr.(map[string]any); ok {
+			if name, _ := m["name"].(string); name == "审片批注标记" {
+				continue
+			}
+		}
+		keptTracks = append(keptTracks, tr)
+	}
+
+	const defaultMarkerDurationUs = int64(2_500_000) // 2.5s readable marker overlay
+	segments := make([]any, 0, len(anns))
+	markItems := make([]any, 0, len(anns))
+	var maxEndUs int64
+
+	for idx, ann := range anns {
+		if ann == nil {
+			continue
+		}
+		startUs := ann.TimestampMs * 1000
+		if startUs < 0 {
+			startUs = 0
+		}
+		durUs := defaultMarkerDurationUs
+		if idx+1 < len(anns) && anns[idx+1] != nil {
+			nextStart := anns[idx+1].TimestampMs * 1000
+			if gap := nextStart - startUs; gap > 300_000 && gap < durUs {
+				durUs = gap
+			}
+		}
+		if startUs+durUs > maxEndUs {
+			maxEndUs = startUs + durUs
+		}
+
+		label := formatAnnotationMarkerText(ann)
+		matID := "rev_txt_" + randHex(6)
+		contentObj, _ := json.Marshal(map[string]any{
+			"text": label,
+			"styles": []map[string]any{
+				{
+					"range": []int{0, len([]rune(label))},
+					"size":  6.0,
+					"fill": map[string]any{
+						"content": map[string]any{
+							"solid": map[string]any{"color": []float64{1.0, 0.84, 0.2}},
+						},
+					},
+				},
+			},
+		})
+		texts = append(texts, map[string]any{
+			"id":               matID,
+			"type":             "subtitle",
+			"content":          string(contentObj),
+			"recognize_text":   label,
+			"font_title":       "系统默认",
+			"font_size":        6.0,
+			"bold":             true,
+			"text_color":       "#FFD633",
+			"border_color":     "#000000",
+			"border_width":     0.08,
+			"background_color": "#000000",
+			"background_alpha": 0.55,
+			"alignment":        1,
+			"check_flag":       7,
+		})
+		segments = append(segments, map[string]any{
+			"id":          "rev_seg_" + randHex(6),
+			"material_id": matID,
+			"target_timerange": map[string]any{
+				"start":    startUs,
+				"duration": durUs,
+			},
+			"visible":      true,
+			"render_index": 15000 + idx,
+			"volume":       1.0,
+		})
+		markItems = append(markItems, map[string]any{
+			"id":    "rev_mark_" + randHex(6),
+			"title": label,
+			"color": 3,
+			"time_range": map[string]any{
+				"start":    startUs,
+				"duration": 0,
+			},
+		})
+	}
+
+	materials["texts"] = texts
+	if len(segments) > 0 {
+		keptTracks = append(keptTracks, map[string]any{
+			"id":        "rev_track_" + randHex(6),
+			"type":      "text",
+			"name":      "审片批注标记",
+			"attribute": 0,
+			"flag":      0,
+			"segments":  segments,
+		})
+	}
+	doc["tracks"] = keptTracks
+	doc["time_marks"] = map[string]any{
+		"mark_items": markItems,
+	}
+
+	var curDur int64
+	switch d := doc["duration"].(type) {
+	case json.Number:
+		curDur, _ = d.Int64()
+	case float64:
+		curDur = int64(d)
+	case int64:
+		curDur = d
+	}
+	if maxEndUs > curDur {
+		doc["duration"] = maxEndUs
+	}
+	return len(segments)
+}
+
+// ExportReviewToTimeline exports all annotations on a ReviewSession directly into either a
+// Huahua Edit timeline project (`target == "huahua_edit"`) or a Jianying Pro draft (`target == "jianying_draft"`).
+func (s *Service) ExportReviewToTimeline(ctx context.Context, actor Actor, editSvc *editing.Service, req ExportReviewTimelineRequest) (*ExportReviewTimelineResult, error) {
+	if editSvc == nil {
+		return nil, fmt.Errorf("%w: 剪辑服务未就绪", ErrStudioBadInput)
+	}
+	sess, err := s.GetReviewSession(actor, req.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	uid := defaultStr(actor.UserID, "local-admin")
+	target := strings.ToLower(strings.TrimSpace(req.Target))
+	if target == "" {
+		target = "huahua_edit"
+	}
+	switch target {
+	case "huahua_edit", "huahua-edit", "edit", "project":
+		target = "huahua_edit"
+	case "jianying_draft", "jianying-draft", "jianying", "draft":
+		target = "jianying_draft"
+	default:
+		return nil, fmt.Errorf("%w: 不支持的导出目标 %q（仅支持 huahua_edit 或 jianying_draft）", ErrStudioBadInput, req.Target)
+	}
+
+	fps := sess.FPS
+	if fps <= 0 || fps > 120 {
+		fps = 30
+	}
+
+	if target == "huahua_edit" {
+		var proj *editing.EditProject
+		if strings.TrimSpace(req.ProjectID) != "" {
+			proj, err = editSvc.GetProject(uid, strings.TrimSpace(req.ProjectID))
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			projName := fmt.Sprintf("%s_%s_审片返修", sess.DramaTitle, sess.EpisodeLabel)
+			proj, err = editSvc.CreateProject(uid, editing.CreateProjectRequest{
+				Name:  projName,
+				Ratio: "9:16",
+				FPS:   strconv.Itoa(fps),
+			})
+			if err != nil {
+				return nil, err
+			}
+			// Import review session video onto the timeline if accessible
+			if mediaAbs, _, mErr := s.ResolveReviewMediaPath(actor, sess.ID); mErr == nil && mediaAbs != "" {
+				importPath := mediaAbs
+				if s.mode == "server" {
+					importPath = editSvc.Sandbox().DisplayPath(uid, mediaAbs)
+				}
+				if updatedProj, _, iErr := editSvc.ImportProjectMedia(ctx, uid, proj.ID, []string{importPath}, true); iErr == nil && updatedProj != nil {
+					proj = updatedProj
+				}
+			}
+		}
+
+		markerCount := 0
+		for _, ann := range sess.Annotations {
+			if ann == nil {
+				continue
+			}
+			atFrames := ann.FrameNumber
+			if atFrames <= 0 && ann.TimestampMs > 0 {
+				atFrames = (ann.TimestampMs * int64(fps)) / 1000
+			}
+			if _, sErr := editSvc.CodexManageShotReview(uid, editing.ShotReviewActionRequest{
+				ProjectID:   proj.ID,
+				Action:      "add",
+				AtFrames:    atFrames,
+				Kind:        "visual",
+				Description: formatAnnotationMarkerText(ann),
+			}); sErr == nil {
+				markerCount++
+			}
+		}
+
+		projNameOut := proj.ID
+		if proj.Timeline != nil && proj.Timeline.Name != "" {
+			projNameOut = proj.Timeline.Name
+		}
+		return &ExportReviewTimelineResult{
+			OK:          true,
+			Target:      "huahua_edit",
+			SessionID:   sess.ID,
+			ProjectID:   proj.ID,
+			ProjectName: projNameOut,
+			MarkerCount: markerCount,
+			Message:     fmt.Sprintf("已将 %d 条审片批注一键导入花花剪辑工程「%s」时间轴标记轨", markerCount, projNameOut),
+		}, nil
+	}
+
+	// target == "jianying_draft"
+	sb := editSvc.Sandbox()
+	var absDraftDir string
+	draftName := fmt.Sprintf("%s_%s_审片批注草稿", sess.DramaTitle, sess.EpisodeLabel)
+
+	if strings.TrimSpace(req.DraftDir) != "" {
+		absDraftDir, err = sb.ResolveStrictChildPath(uid, strings.TrimSpace(req.DraftDir), "")
+		if err != nil {
+			return nil, err
+		}
+		draftName = filepath.Base(absDraftDir)
+	} else {
+		// Create a fresh Jianying 6.0.1 draft inside discovered Jianying root (local mode) or sandbox drafts
+		proj, cErr := editSvc.CreateProject(uid, editing.CreateProjectRequest{
+			Name:  draftName,
+			Ratio: "9:16",
+			FPS:   strconv.Itoa(fps),
+		})
+		if cErr != nil {
+			return nil, cErr
+		}
+		if mediaAbs, _, mErr := s.ResolveReviewMediaPath(actor, sess.ID); mErr == nil && mediaAbs != "" {
+			importPath := mediaAbs
+			if s.mode == "server" {
+				importPath = sb.DisplayPath(uid, mediaAbs)
+			}
+			_, _, _ = editSvc.ImportProjectMedia(ctx, uid, proj.ID, []string{importPath}, true)
+		}
+		outRoot := ""
+		if !sb.IsServerMode() {
+			if autoRoot := timeline.DiscoverJianyingDraftRoot(); autoRoot != "" {
+				outRoot = autoRoot
+			}
+		}
+		expRes, eErr := editSvc.ExportProjectJianyingDraft(uid, editing.ExportDraftRequest{
+			ProjectID:         proj.ID,
+			DraftName:         draftName,
+			OutputParentDir:   outRoot,
+			AllowOverwrite:    true,
+			AllowWhileRunning: true,
+		})
+		_ = editSvc.DeleteProject(uid, proj.ID)
+		if eErr != nil {
+			return nil, eErr
+		}
+		absDraftDir, err = sb.ResolveStrictChildPath(uid, expRes.DraftDir, "")
+		if err != nil {
+			return nil, err
+		}
+		draftName = expRes.DraftName
+	}
+
+	rawDraft, err := timeline.LoadRawJianyingDraft(absDraftDir)
+	if err != nil {
+		return nil, fmt.Errorf("读取目标剪映草稿失败: %w", err)
+	}
+	markerCount := injectReviewMarkersIntoRawJianyingDoc(rawDraft.Doc, sess.Annotations)
+	if err := timeline.SaveRawJianyingDraft(rawDraft); err != nil {
+		return nil, fmt.Errorf("写入剪映审片标记轨失败: %w", err)
+	}
+	parentRoot := filepath.Dir(absDraftDir)
+	if _, statErr := os.Stat(filepath.Join(parentRoot, "root_meta_info.json")); statErr == nil || (!sb.IsServerMode() && timeline.DiscoverJianyingDraftRoot() == parentRoot) {
+		_ = timeline.UpsertDraftInRootMetaInfo(absDraftDir, parentRoot)
+	}
+
+	dispDraft := sb.DisplayPath(uid, absDraftDir)
+	return &ExportReviewTimelineResult{
+		OK:          true,
+		Target:      "jianying_draft",
+		SessionID:   sess.ID,
+		DraftDir:    dispDraft,
+		DraftName:   draftName,
+		MarkerCount: markerCount,
+		Message:     fmt.Sprintf("已将 %d 条审片批注写入剪映草稿「%s」标记与字幕提示轨", markerCount, draftName),
+	}, nil
+}
+

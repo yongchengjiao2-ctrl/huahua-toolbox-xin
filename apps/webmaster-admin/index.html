@@ -90,7 +90,11 @@
           <span class="nav-pill warn hidden" id="badge-contact">0</span>
         </button>
 
-        <div class="nav-caption">商业化、安全与授权</div>
+        <div class="nav-caption">商业化、算力网关与授权</div>
+        <button type="button" class="nav-item" data-tab="aigateway" id="nav-aigateway">
+          <span class="nav-ico">🤖</span>
+          <span class="nav-lbl">影策·AI与语音服务网关</span>
+        </button>
         <button type="button" class="nav-item" data-tab="entitlements" id="nav-entitlements">
           <span class="nav-ico">🛠</span>
           <span class="nav-lbl">工具策略与套餐赠金</span>
@@ -710,6 +714,183 @@
                   <tbody id="loginLogsBody"></tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 10. 影策接口 · 花花 AI 桌宠 API · 语音服务后台挂载 & 各操作积分定价 -->
+        <section class="tab-pane" id="pane-aigateway" data-pane="aigateway">
+          <div class="split-1-1">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>🎬 影策算力渠道接口配置（统一加密）</h2>
+                  <p class="muted">在此与右侧花花桌宠 AI 接口一起配置 API 链接，前台全体用户开箱即用并按额度计费</p>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="ycProviderSelect">协议插件 Provider</label>
+                  <select id="ycProviderSelect" class="input"></select>
+                </div>
+                <div class="field">
+                  <label for="ycChannelName">渠道名称</label>
+                  <input id="ycChannelName" class="input" placeholder="例如：官方 DeepSeek / Seedance 专线" />
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="ycBaseUrl">API Base URL</label>
+                  <input id="ycBaseUrl" class="input" placeholder="例如 https://api.openai.com/v1" />
+                </div>
+                <div class="field">
+                  <label for="ycDefaultModel">默认模型 ID</label>
+                  <input id="ycDefaultModel" class="input" placeholder="例如 gpt-4o / deepseek-chat" />
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="ycApiKey">API Key（AES-256-GCM 加密保存）</label>
+                  <input id="ycApiKey" type="password" class="input" placeholder="sk-..." autocomplete="new-password" />
+                </div>
+                <div class="field">
+                  <label for="ycSecretKey">Secret Key（可选）</label>
+                  <input id="ycSecretKey" type="password" class="input" placeholder="双密钥渠道选填" autocomplete="new-password" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="btn btn-soft" id="probeYcChannelBtn">⚡ 测试影策渠道连通</button>
+                <button type="button" class="btn btn-primary" id="saveYcChannelBtn">🔒 加密新增影策渠道</button>
+              </div>
+              <div class="table-wrap" style="margin-top:14px">
+                <table>
+                  <thead><tr><th>渠道名称</th><th>Provider</th><th>Base URL</th><th>密钥</th><th>操作</th></tr></thead>
+                  <tbody id="ycChannelsBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>🤖 花花桌宠 AI 接口 &amp; 语音服务后台挂载</h2>
+                  <p class="muted">前台桌宠已隐藏 API 与语音配置，统一由站长在此为所有用户接入</p>
+                </div>
+                <div class="row-inline">
+                  <button type="button" class="btn btn-soft btn-sm" id="probeAiGwBtn">测试 AI 接口</button>
+                  <button type="button" class="btn btn-primary btn-sm" id="saveAiGwBtn">保存 AI 与语音配置</button>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="gwBrainMode">花花 AI 路由方式</label>
+                  <select id="gwBrainMode" class="input">
+                    <option value="custom_llm">独立配置大模型 API 链接</option>
+                    <option value="yingce_channel">直接复用左侧影策渠道</option>
+                    <option value="auto">智能高可用（独立 API + 影策兜底）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="gwLlmProvider">大模型协议</label>
+                  <select id="gwLlmProvider" class="input">
+                    <option value="deepseek">DeepSeek</option>
+                    <option value="openai">OpenAI 兼容接口</option>
+                    <option value="qwen">通义千问 DashScope</option>
+                    <option value="doubao">火山方舟豆包</option>
+                    <option value="siliconflow">硅基流动 SiliconFlow</option>
+                    <option value="claude">Anthropic Claude</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="gwLlmBaseUrl">AI 大模型 API 链接</label>
+                  <input id="gwLlmBaseUrl" class="input" placeholder="https://api.deepseek.com/v1" />
+                </div>
+                <div class="field">
+                  <label for="gwLlmModel">默认模型名称</label>
+                  <input id="gwLlmModel" class="input" placeholder="deepseek-chat" />
+                </div>
+              </div>
+              <div class="field">
+                <label for="gwLlmApiKey">大模型 API Key <span class="muted" id="gwMaskedLlmHint"></span></label>
+                <input id="gwLlmApiKey" type="password" class="input" placeholder="留空保持已保存密钥不变" autocomplete="new-password" />
+              </div>
+
+              <hr style="border:0;border-top:1px solid rgba(255,255,255,.08);margin:14px 0" />
+              <h3 style="margin:0 0 10px;font-size:14px">🎙 语音服务挂载（ASR 语音识别 + TTS 语音合成）</h3>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="gwAsrEngine">ASR 语音识别服务</label>
+                  <select id="gwAsrEngine" class="input">
+                    <option value="auto">自动优选（本地识别 + 云端兜底）</option>
+                    <option value="openai_whisper">云端 Whisper / SenseVoice 接口</option>
+                    <option value="local_whisper">客户端离线 Whisper</option>
+                    <option value="browser_stt">客户端流式识别</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="gwAsrBaseUrl">云端 ASR 接口地址</label>
+                  <input id="gwAsrBaseUrl" class="input" placeholder="https://api.openai.com/v1" />
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="gwAsrModel">ASR 模型</label>
+                  <input id="gwAsrModel" class="input" placeholder="whisper-1" />
+                </div>
+                <div class="field">
+                  <label for="gwAsrApiKey">ASR API Key（留空复用大模型密钥）</label>
+                  <input id="gwAsrApiKey" type="password" class="input" autocomplete="new-password" />
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="gwTtsEngine">TTS 语音合成服务</label>
+                  <select id="gwTtsEngine" class="input">
+                    <option value="auto">自动优选（本地双模型 VoxCPM2/Index-TTS2 + 云端兜底）</option>
+                    <option value="local_voxcpm2">客户端本地 VoxCPM2 (:8808)</option>
+                    <option value="local_indextts2">客户端本地 Index-TTS2 (:7860)</option>
+                    <option value="openai_tts">云端 OpenAI / CosyVoice 接口</option>
+                    <option value="fish_audio">Fish Audio 接口</option>
+                    <option value="elevenlabs">ElevenLabs 接口</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="gwTtsBaseUrl">云端 TTS 接口地址</label>
+                  <input id="gwTtsBaseUrl" class="input" placeholder="https://api.openai.com/v1" />
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="gwTtsModel">TTS 模型 / 音色</label>
+                  <div class="row-inline">
+                    <input id="gwTtsModel" class="input" placeholder="gpt-4o-mini-tts" />
+                    <input id="gwTtsVoice" class="input" placeholder="nova" />
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="gwTtsApiKey">TTS API Key</label>
+                  <input id="gwTtsApiKey" type="password" class="input" autocomplete="new-password" />
+                </div>
+              </div>
+              <div class="notice hidden" id="gwProbeNotice" style="margin-top:8px"></div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:18px">
+            <div class="panel-head">
+              <div>
+                <h2>🪙 付费操作 · 各功能每次消耗积分额度配置表</h2>
+                <p class="muted">计算好每项操作的额度后直接在此修改并保存，全站用户实时按最新额度扣减可用积分</p>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="saveScenePricingBtn">保存各操作消耗额度</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>操作名称</th><th>场景标识 (scene)</th><th>计费单位</th><th>消耗积分额度</th><th>启用计费</th></tr></thead>
+                <tbody id="scenePricingBody"></tbody>
+              </table>
             </div>
           </div>
         </section>

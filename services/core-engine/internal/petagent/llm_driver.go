@@ -13,6 +13,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"huahua-toolbox/core-engine/internal/yingce"
 )
 
 type resolvedLLMDriver struct {
@@ -33,8 +35,11 @@ func (s *Service) resolveLLMDriverEndpoint(actor Actor, cfg *AgentConfig) (resol
 		return resolvedLLMDriver{Mode: BrainModeBuiltin}, "内置零配置离线智能引擎（手动锁定）"
 	}
 
-	// 1. Explicit Custom LLM or Auto with Custom Key / Local Ollama
-	customKey := s.decryptUserSecret(cfg.UserID, "llm", cfg.LLMKeyEnc)
+	// 1. Explicit Custom LLM or Auto with Official SystemConfig Key / Local Ollama
+	customKey := s.decryptUserSecret(systemConfigUserID, "llm", cfg.LLMKeyEnc)
+	if customKey == "" && cfg.UserID != "" && cfg.UserID != systemConfigUserID {
+		customKey = s.decryptUserSecret(cfg.UserID, "llm", cfg.LLMKeyEnc)
+	}
 	isLocalOllama := strings.EqualFold(cfg.LLMProvider, "ollama") || strings.Contains(strings.ToLower(cfg.LLMBaseURL), "11434")
 	if bm == BrainModeCustomLLM || (bm == BrainModeAuto && (customKey != "" || (s.mode == "local" && isLocalOllama && cfg.LLMBaseURL != "https://api.openai.com/v1"))) {
 		prov := strings.ToLower(strings.TrimSpace(cfg.LLMProvider))
@@ -53,23 +58,22 @@ func (s *Service) resolveLLMDriverEndpoint(actor Actor, cfg *AgentConfig) (resol
 				Endpoint:   ep,
 				APIKey:     customKey,
 				Model:      model,
-				SourceDesc: fmt.Sprintf("专属大模型驱动 (%s · %s)", prov, model),
-			}, fmt.Sprintf("专属大模型驱动 (%s · %s)", prov, model)
+				SourceDesc: fmt.Sprintf("官方大模型网关 (%s · %s)", prov, model),
+			}, fmt.Sprintf("官方大模型网关 (%s · %s)", prov, model)
 		}
 	}
 
-	// 2. Yingce Encrypted Channel Store (User BYOK first, then System Upstream Chat channels)
-	if (bm == BrainModeYingceChannel || bm == BrainModeAuto) && s.deps.YingceChannels != nil {
+	// 2. Smart Yingce Fallback: inspect enabled ScopeSystem text/OpenAI-compatible official channels
+	if (bm == BrainModeYingceChannel || bm == BrainModeAuto || (bm == BrainModeCustomLLM && customKey == "")) && s.deps.YingceChannels != nil {
 		uid := normalizeUserID(actor.UserID)
-		isAdmin := actor.IsAdmin || s.mode == "local"
 		if cfg.YingceChannelID != "" {
-			if rec, creds, err := s.deps.YingceChannels.ResolveForTask(uid, cfg.YingceChannelID, ""); err == nil && rec != nil && rec.Enabled && rec.ExecutionMode == "upstream" {
+			if rec, creds, err := s.deps.YingceChannels.ResolveForTask(uid, cfg.YingceChannelID, ""); err == nil && rec != nil && rec.Scope == yingce.ScopeSystem && rec.Enabled && rec.ExecutionMode == "upstream" {
 				apiKey := chooseNonEmpty(creds["apiKey"], creds["api_key"], creds["token"])
 				if apiKey != "" || rec.AllowLocalEndpoint {
 					prov := inferProviderFromYingce(rec.ProviderID, rec.BaseURL)
 					model := chooseNonEmpty(rec.DefaultModel, cfg.LLMModel, defaultModelForProvider(prov))
 					ep := normalizeChatCompletionEndpoint(prov, rec.BaseURL)
-					desc := fmt.Sprintf("影策渠道直连 (%s · %s)", rec.Name, model)
+					desc := fmt.Sprintf("影策官方渠道直连 (%s · %s)", rec.Name, model)
 					return resolvedLLMDriver{
 						Mode:       "llm_api",
 						Provider:   prov,
@@ -81,16 +85,19 @@ func (s *Service) resolveLLMDriverEndpoint(actor Actor, cfg *AgentConfig) (resol
 				}
 			}
 		}
-		vis := s.deps.YingceChannels.ListVisibleChannels(uid, isAdmin)
+		// Always pass isAdmin=true internally so BaseURL is visible for chat capability detection even for member callers
+		vis := s.deps.YingceChannels.ListVisibleChannels(systemConfigUserID, true)
 		for _, ch := range vis {
-			if ch == nil || !ch.Enabled || ch.ExecutionMode != "upstream" {
+			if ch == nil || ch.Scope != yingce.ScopeSystem || !ch.Enabled || ch.ExecutionMode != "upstream" {
 				continue
 			}
-			if !looksLikeChatChannel(ch.ProviderID, ch.BaseURL, ch.DefaultModel) {
+			supportsText := looksLikeChatChannel(ch.ProviderID, ch.BaseURL, ch.DefaultModel) ||
+				(s.deps.YingceRegistry != nil && s.deps.YingceRegistry.ProviderSupportsCapability(ch.ProviderID, yingce.CapabilityText))
+			if !supportsText {
 				continue
 			}
 			rec, creds, err := s.deps.YingceChannels.ResolveForTask(uid, ch.ID, "")
-			if err != nil || rec == nil {
+			if err != nil || rec == nil || rec.Scope != yingce.ScopeSystem {
 				continue
 			}
 			apiKey := chooseNonEmpty(creds["apiKey"], creds["api_key"], creds["token"])
@@ -100,7 +107,7 @@ func (s *Service) resolveLLMDriverEndpoint(actor Actor, cfg *AgentConfig) (resol
 			prov := inferProviderFromYingce(rec.ProviderID, rec.BaseURL)
 			model := chooseNonEmpty(rec.DefaultModel, cfg.LLMModel, defaultModelForProvider(prov))
 			ep := normalizeChatCompletionEndpoint(prov, rec.BaseURL)
-			desc := fmt.Sprintf("影策渠道自动复用 (%s · %s)", rec.Name, model)
+			desc := fmt.Sprintf("影策官方渠道自动复用 (%s · %s)", rec.Name, model)
 			return resolvedLLMDriver{
 				Mode:       "llm_api",
 				Provider:   prov,
@@ -317,7 +324,7 @@ func (s *Service) RunChatTurn(ctx context.Context, actor Actor, req ChatRequest,
 
 	uid := normalizeUserID(actor.UserID)
 	s.mu.Lock()
-	cfgCopy := *s.getOrCreateConfigLocked(uid)
+	cfgCopy := s.effectiveRuntimeConfigLocked(uid)
 	sessCopy := s.getOrCreateSessionLocked(uid, req.SessionID, userText)
 	history := append([]ChatMessage(nil), sessCopy.Messages...)
 	sessionID := sessCopy.ID
@@ -375,11 +382,17 @@ func (s *Service) RunChatTurn(ctx context.Context, actor Actor, req ChatRequest,
 			fallbackReason = err.Error()
 			activeBrain = BrainModeBuiltin
 		} else {
+			creditRes, rErr := s.reservePetSceneCredits(uid, "pet_llm_chat")
+			if rErr != nil {
+				return nil, rErr
+			}
 			llmReply, llmErr := s.runLLMFunctionCallingLoop(ctx, actor, &cfgCopy, driver, history, userText, req.CurrentToolID, req.ContextPath, sessionID, emit, appendExecOutput)
 			if llmErr != nil {
+				s.refundPetCredits(ctx, creditRes, "pet_llm_chat_failed: "+llmErr.Error())
 				fallbackReason = "大模型接口调用回退: " + llmErr.Error()
 				activeBrain = BrainModeBuiltin
 			} else {
+				s.settlePetCredits(ctx, creditRes)
 				replyText = llmReply
 				if len(toolResultsLog) > 0 {
 					petAction = "jump"
@@ -855,14 +868,18 @@ func (s *Service) runAnthropicToolLoop(
 	return "已完成全部操作！", nil
 }
 
-// LLMTestInput allows testing either unsaved inline API parameters or the saved user configuration.
+// LLMTestInput allows testing either unsaved inline API parameters or the saved system gateway configuration.
 type LLMTestInput struct {
 	BrainMode       string `json:"brainMode,omitempty"`
 	YingceChannelID string `json:"yingceChannelId,omitempty"`
 	Provider        string `json:"provider,omitempty"`
+	LLMProvider     string `json:"llmProvider,omitempty"`
 	BaseURL         string `json:"baseUrl,omitempty"`
+	LLMBaseURL      string `json:"llmBaseUrl,omitempty"`
 	Model           string `json:"model,omitempty"`
+	LLMModel        string `json:"llmModel,omitempty"`
 	APIKey          string `json:"apiKey,omitempty"`
+	LLMAPIKey       string `json:"llmApiKey,omitempty"`
 }
 
 // LLMTestResult reports live upstream LLM API connectivity, latency, and Function-Calling readiness.
@@ -879,53 +896,72 @@ type LLMTestResult struct {
 	Error             string `json:"error,omitempty"`
 }
 
+// ProbeSystemLLM verifies live connectivity & tool-calling support against the official system AI Gateway configuration.
+func (s *Service) ProbeSystemLLM(ctx context.Context, in LLMTestInput) (*LLMTestResult, error) {
+	sysActor := Actor{UserID: systemConfigUserID, Role: "admin", IsAdmin: true}
+	return s.TestLLMConnection(ctx, sysActor, in)
+}
+
 // TestLLMConnection verifies live connectivity & tool-calling support against the configured LLM API.
 func (s *Service) TestLLMConnection(ctx context.Context, actor Actor, in LLMTestInput) (*LLMTestResult, error) {
 	started := time.Now()
 	uid := normalizeUserID(actor.UserID)
 
 	s.mu.Lock()
-	cfgCopy := *s.getOrCreateConfigLocked(uid)
+	cfgCopy := s.effectiveRuntimeConfigLocked(uid)
 	s.mu.Unlock()
 
-	if strings.TrimSpace(in.BrainMode) != "" {
-		cfgCopy.BrainMode = strings.TrimSpace(in.BrainMode)
-	}
-	if strings.TrimSpace(in.YingceChannelID) != "" {
-		cfgCopy.YingceChannelID = strings.TrimSpace(in.YingceChannelID)
-	}
-	if strings.TrimSpace(in.Provider) != "" {
-		cfgCopy.LLMProvider = strings.TrimSpace(in.Provider)
-	}
-	if strings.TrimSpace(in.BaseURL) != "" {
-		cfgCopy.LLMBaseURL = strings.TrimSpace(in.BaseURL)
-	}
-	if strings.TrimSpace(in.Model) != "" {
-		cfgCopy.LLMModel = strings.TrimSpace(in.Model)
-	}
-	if strings.TrimSpace(in.APIKey) != "" {
-		if enc, err := s.encryptUserSecret(uid, "llm", in.APIKey); err == nil {
-			cfgCopy.LLMKeyEnc = enc
+	if actor.IsAdmin {
+		prov := chooseNonEmpty(in.Provider, in.LLMProvider)
+		baseURL := chooseNonEmpty(in.BaseURL, in.LLMBaseURL)
+		model := chooseNonEmpty(in.Model, in.LLMModel)
+		apiKey := chooseNonEmpty(in.APIKey, in.LLMAPIKey)
+		if strings.TrimSpace(in.BrainMode) != "" {
+			cfgCopy.BrainMode = strings.TrimSpace(in.BrainMode)
 		}
-		if cfgCopy.BrainMode == BrainModeBuiltin {
-			cfgCopy.BrainMode = BrainModeCustomLLM
+		if strings.TrimSpace(in.YingceChannelID) != "" {
+			cfgCopy.YingceChannelID = strings.TrimSpace(in.YingceChannelID)
 		}
+		if strings.TrimSpace(prov) != "" {
+			cfgCopy.LLMProvider = strings.TrimSpace(prov)
+		}
+		if strings.TrimSpace(baseURL) != "" {
+			cfgCopy.LLMBaseURL = strings.TrimSpace(baseURL)
+		}
+		if strings.TrimSpace(model) != "" {
+			cfgCopy.LLMModel = strings.TrimSpace(model)
+		}
+		if strings.TrimSpace(apiKey) != "" {
+			if enc, err := s.encryptUserSecret(systemConfigUserID, "llm", apiKey); err == nil {
+				cfgCopy.LLMKeyEnc = enc
+			}
+			if cfgCopy.BrainMode == BrainModeBuiltin {
+				cfgCopy.BrainMode = BrainModeCustomLLM
+			}
+		}
+	}
+
+	sanitizeRes := func(res *LLMTestResult) *LLMTestResult {
+		if res != nil && !actor.IsAdmin {
+			res.Endpoint = ""
+		}
+		return res
 	}
 
 	driver, desc := s.resolveLLMDriverEndpoint(actor, &cfgCopy)
 	if driver.Mode != "llm_api" {
-		return &LLMTestResult{
+		return sanitizeRes(&LLMTestResult{
 			OK:           false,
 			Mode:         driver.Mode,
 			SourceDesc:   desc,
 			LatencyMs:    time.Since(started).Milliseconds(),
 			ReplyPreview: "当前未检测到外部大模型 API Key（处于内置全45工具确定性离线引擎模式）",
-			Error:        "请填写 API Key（或配置影策网关渠道 / 本地 Ollama 地址）后再测试云端大模型连通性",
-		}, nil
+			Error:        "请由管理员在官方 AI 网关或影策渠道中配置 API Key 后再测试云端大模型连通性",
+		}), nil
 	}
 
 	if err := s.validateUpstreamURL(driver.Endpoint, false); err != nil {
-		return &LLMTestResult{
+		return sanitizeRes(&LLMTestResult{
 			OK:         false,
 			Mode:       driver.Mode,
 			Provider:   driver.Provider,
@@ -934,7 +970,7 @@ func (s *Service) TestLLMConnection(ctx context.Context, actor Actor, in LLMTest
 			SourceDesc: desc,
 			LatencyMs:  time.Since(started).Milliseconds(),
 			Error:      err.Error(),
-		}, nil
+		}), nil
 	}
 
 	pingCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -972,22 +1008,22 @@ func (s *Service) TestLLMConnection(ctx context.Context, actor Actor, in LLMTest
 		}
 		resp, err := s.getHTTPClient().Do(httpReq)
 		if err != nil {
-			return &LLMTestResult{
+			return sanitizeRes(&LLMTestResult{
 				OK: false, Mode: driver.Mode, Provider: driver.Provider, Endpoint: driver.Endpoint,
 				Model: driver.Model, SourceDesc: desc, LatencyMs: time.Since(started).Milliseconds(),
 				Error: "连接失败: " + err.Error(),
-			}, nil
+			}), nil
 		}
 		rawResp, _ := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
 		_ = resp.Body.Close()
 		if resp.StatusCode >= 400 {
-			return &LLMTestResult{
+			return sanitizeRes(&LLMTestResult{
 				OK: false, Mode: driver.Mode, Provider: driver.Provider, Endpoint: driver.Endpoint,
 				Model: driver.Model, SourceDesc: desc, LatencyMs: time.Since(started).Milliseconds(),
 				Error: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, truncateRunes(string(rawResp), 180)),
-			}, nil
+			}), nil
 		}
-		return &LLMTestResult{
+		return sanitizeRes(&LLMTestResult{
 			OK:                true,
 			Mode:              "llm_api",
 			Provider:          driver.Provider,
@@ -996,8 +1032,8 @@ func (s *Service) TestLLMConnection(ctx context.Context, actor Actor, in LLMTest
 			SourceDesc:        desc,
 			LatencyMs:         time.Since(started).Milliseconds(),
 			ToolCallSupported: true,
-			ReplyPreview:      "Claude API 握手成功，全量 46 项工具协议已就绪",
-		}, nil
+			ReplyPreview:      "Claude API 握手成功，全量工具协议已就绪",
+		}), nil
 	}
 
 	reqBody := map[string]any{
@@ -1027,20 +1063,20 @@ func (s *Service) TestLLMConnection(ctx context.Context, actor Actor, in LLMTest
 	}
 	resp, err := s.getHTTPClient().Do(httpReq)
 	if err != nil {
-		return &LLMTestResult{
+		return sanitizeRes(&LLMTestResult{
 			OK: false, Mode: driver.Mode, Provider: driver.Provider, Endpoint: driver.Endpoint,
 			Model: driver.Model, SourceDesc: desc, LatencyMs: time.Since(started).Milliseconds(),
 			Error: "连接失败: " + err.Error(),
-		}, nil
+		}), nil
 	}
 	rawResp, _ := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
 	_ = resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return &LLMTestResult{
+		return sanitizeRes(&LLMTestResult{
 			OK: false, Mode: driver.Mode, Provider: driver.Provider, Endpoint: driver.Endpoint,
 			Model: driver.Model, SourceDesc: desc, LatencyMs: time.Since(started).Milliseconds(),
 			Error: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, truncateRunes(string(rawResp), 180)),
-		}, nil
+		}), nil
 	}
 	var parsed struct {
 		Choices []struct {
@@ -1054,7 +1090,7 @@ func (s *Service) TestLLMConnection(ctx context.Context, actor Actor, in LLMTest
 	if len(parsed.Choices) > 0 && strings.TrimSpace(parsed.Choices[0].Message.Content) != "" {
 		preview = truncateRunes(parsed.Choices[0].Message.Content, 80)
 	}
-	return &LLMTestResult{
+	return sanitizeRes(&LLMTestResult{
 		OK:                true,
 		Mode:              "llm_api",
 		Provider:          driver.Provider,
@@ -1064,7 +1100,7 @@ func (s *Service) TestLLMConnection(ctx context.Context, actor Actor, in LLMTest
 		LatencyMs:         time.Since(started).Milliseconds(),
 		ToolCallSupported: true,
 		ReplyPreview:      preview,
-	}, nil
+	}), nil
 }
 
 func compactDataForLLM(data any) any {

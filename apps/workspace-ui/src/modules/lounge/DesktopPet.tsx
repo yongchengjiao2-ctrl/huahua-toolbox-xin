@@ -1,38 +1,36 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowUpRight,
   Bot,
   Check,
   CloudDownload,
-  Cpu,
   Eye,
   EyeOff,
+  Flame,
   Focus,
   FolderOpen,
   Footprints,
   Hand,
-  Mic,
+  Layers,
   Monitor,
-  PhoneCall,
-  PhoneOff,
   Pin,
   Play,
   Plus,
   Puzzle,
   RefreshCw,
   RotateCcw,
-  Save,
   Sparkles,
   Trash2,
-  Volume2,
   Wind,
   Zap,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg, qs } from "@/core/api";
-import { isInDesktopShell, openInExplorer, pickFile, pickFolder, postDesktopShellMessage } from "@/core/desktop";
+import { isInDesktopShell, openInExplorer, pickFolder } from "@/core/desktop";
 import { clsx } from "@/core/format";
 import { useAsync, useDebounced } from "@/core/hooks";
-import { useRoute } from "@/core/router";
+import { navigate, useRoute } from "@/core/router";
+import { useSession } from "@/core/session";
 import {
   PET_ACTIONS,
   PET_DEFAULT_CHARACTER,
@@ -48,6 +46,7 @@ import {
   type PetAction,
   type PetConfig,
   type PetPatch,
+  type PetAgentToolSpec,
 } from "@/features/pet";
 import {
   Alert,
@@ -56,18 +55,15 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  HuahuaLogo,
   IconButton,
-  Input,
   LoadingBlock,
   Page,
   PageHeader,
   Panel,
-  PasswordInput,
   SearchInput,
-  Select,
   Switch,
   Tabs,
-  Textarea,
   toast,
 } from "@/ui";
 import s from "./DesktopPet.module.css";
@@ -115,7 +111,9 @@ interface EnsurePetsRes {
   results?: Record<string, { ready?: boolean; source?: string; error?: string }>;
 }
 
-type PetCenterTab = "agent" | "voice" | "sprites" | "skills";
+type PetCenterTab = "sprites" | "agent" | "skills";
+
+type WorkflowStageKey = "all" | "stage_script" | "stage_cut" | "stage_jianying" | "stage_ai_voice" | "stage_review_ops";
 
 const ACTION_ICONS: Record<PetAction, React.ReactNode> = {
   idle: <Wind size={14} />,
@@ -133,20 +131,125 @@ const SIZE_PRESETS = [
 
 const ENSURE_BATCH_SIZE = 24;
 
-const CATEGORY_LABELS: Record<string, string> = {
-  editing: "剪辑与成片 (12项)",
-  script_831: "831助手与剧本 (6项)",
-  creation_audio: "AI创作与配音 (8项)",
-  workspace_studio: "核心工作台 (15项)",
-  ecosystem_system: "桌宠与系统管理",
-};
+interface FeaturedWorkflowItem {
+  id: string;
+  title: string;
+  stage: string;
+  summary: string;
+  toolId: string;
+  prompt: string;
+}
+
+const FEATURED_CORE_WORKFLOWS: FeaturedWorkflowItem[] = [
+  {
+    id: "fw-roughcut",
+    title: "短剧粗剪直出剪映草稿",
+    stage: "主力粗剪",
+    summary: "自动对齐剧本台词、剔除停顿气口并生成 9:16 竖屏剪映工程草稿。",
+    toolId: "drama-roughcut",
+    prompt: "帮我把选中的素材目录粗剪成 9:16 竖屏并导出剪映草稿",
+  },
+  {
+    id: "fw-series",
+    title: "智能防切嘴分集",
+    stage: "批量分集",
+    summary: "基于人声静音间隙智能切集，杜绝台词切半句，支持留悬念钩子。",
+    toolId: "series-workflow",
+    prompt: "把这个目录或母片按智能防切嘴分集导出",
+  },
+  {
+    id: "fw-jianying",
+    title: "剪映草稿 0 空间批量迁移",
+    stage: "草稿管理",
+    summary: "极速扫描剪映草稿，一键软链迁移释放 C 盘空间且剪映仍可直接打开。",
+    toolId: "jianying-draft-library",
+    prompt: "扫描本机剪映草稿库并查看草稿占用情况",
+  },
+  {
+    id: "fw-tts",
+    title: "双引擎 AI 情感配音",
+    stage: "配音合成",
+    summary: "Index-TTS2 与 VoxCPM2 登录即预热，零配置合成角色情感对白。",
+    toolId: "tts-studio",
+    prompt: "配音：三年之期已到，恭迎龙王归位！",
+  },
+  {
+    id: "fw-sub-remove",
+    title: "原生内置无痕去字幕",
+    stage: "画面修复",
+    summary: "内置框选硬字幕区域一键无痕擦除重绘，无需打开外部独立窗口。",
+    toolId: "subtitle-removal",
+    prompt: "打开去字幕工具处理视频底部硬字幕",
+  },
+  {
+    id: "fw-review",
+    title: "分屏审片打点导时间轴",
+    stage: "审片协同",
+    summary: "左审片播放器打点标注、右剧本与修改文档对照，节点一键导入时间轴。",
+    toolId: "review-workspace",
+    prompt: "打开分屏审片工作台核对成片问题节点",
+  },
+];
+
+const WORKFLOW_STAGES: Array<{
+  key: Exclude<WorkflowStageKey, "all">;
+  title: string;
+  subtitle: string;
+}> = [
+  {
+    key: "stage_script",
+    title: "① 剧本拆解与 831 前期",
+    subtitle: "剧本分场统计、爽点钩子诊断、831 剧集连接与下载队列",
+  },
+  {
+    key: "stage_cut",
+    title: "② 核心粗剪·混剪与智能分集",
+    subtitle: "自动去气口粗剪、防切嘴智能分集、高光去重混剪与多轨精剪",
+  },
+  {
+    key: "stage_jianying",
+    title: "③ 剪映草稿库与批量质检",
+    subtitle: "剪映草稿识别迁移、视频黑边检测、按集数重命名、首帧封面合成",
+  },
+  {
+    key: "stage_ai_voice",
+    title: "④ AI 配音·漫剧·去字幕与配乐",
+    subtitle: "双模型情感配音、无痕去字幕、提取纯净台词、漫剧分镜与卡点 BGM",
+  },
+  {
+    key: "stage_review_ops",
+    title: "⑤ 审片协同·秒薪台账与日常管理",
+    subtitle: "分屏审片导时间轴、影策协同画布、秒薪核算、项目排期与备忘录",
+  },
+];
+
+function classifyToolStage(spec: PetAgentToolSpec): Exclude<WorkflowStageKey, "all"> {
+  const hay = `${spec.name} ${spec.title} ${(spec.catalogToolIds || []).join(" ")}`.toLowerCase();
+  if (spec.category === "script_831" || /script|831|剧本/.test(hay)) {
+    return "stage_script";
+  }
+  if (spec.category === "creation_audio" || /tts|voice|配音|字幕|漫剧|海报|封面|bgm|音乐|subtitle/.test(hay)) {
+    if (/rename|black|border|黑边|jianying|剪映|草稿/.test(hay)) {
+      return "stage_jianying";
+    }
+    return "stage_ai_voice";
+  }
+  if (spec.category === "editing") {
+    if (/jianying|draft|剪映|草稿|black|黑边|rename|重命名|cover|首帧|batch|批量/.test(hay)) {
+      return "stage_jianying";
+    }
+    return "stage_cut";
+  }
+  return "stage_review_ops";
+}
 
 export default function DesktopPet({ tool }: ToolPageProps) {
   const subTab = useRoute((st) => st.sub?.tab);
-  const [tab, setTab] = useState<PetCenterTab>("agent");
+  const catalogTools = useSession((st) => st.tools);
+  const [tab, setTab] = useState<PetCenterTab>("sprites");
 
   useEffect(() => {
-    if (subTab === "voice" || subTab === "sprites" || subTab === "skills" || subTab === "agent") {
+    if (subTab === "sprites" || subTab === "skills" || subTab === "agent") {
       setTab(subTab);
     }
   }, [subTab]);
@@ -157,20 +260,14 @@ export default function DesktopPet({ tool }: ToolPageProps) {
 
   const {
     config: agentCfg,
-    voiceCaps,
     tools: agentTools,
     sessions,
     activeSessionId,
-    realtimeState,
     loadInitial: loadAgentInit,
-    saveConfig: saveAgentCfg,
     selectSession,
     createNewSession,
     deleteSession,
     sendInstruction,
-    startRealtimeCall,
-    stopRealtimeCall,
-    testVoiceSynthesis,
   } = usePetAgentStore();
 
   useEffect(() => {
@@ -189,76 +286,9 @@ export default function DesktopPet({ tool }: ToolPageProps) {
   const [globalSpriteVer, setGlobalSpriteVer] = useState<number>(0);
   const [petSpriteVers, setPetSpriteVers] = useState<Record<string, number>>({});
 
-  // Skill catalog filter
+  // Consolidated workflow skill catalog filter
   const [skillQuery, setSkillQuery] = useState("");
-  const [skillCat, setSkillCat] = useState("");
-
-  // Voice & LLM config form state
-  const [personaName, setPersonaName] = useState("花花");
-  const [personaStyle, setPersonaStyle] = useState("energetic");
-  const [customPrompt, setCustomPrompt] = useState("");
-  const [autoOpenTool, setAutoOpenTool] = useState(true);
-  const [brainMode, setBrainMode] = useState("auto");
-  const [llmProvider, setLlmProvider] = useState("openai");
-  const [llmBaseUrl, setLlmBaseUrl] = useState("https://api.openai.com/v1");
-  const [llmModel, setLlmModel] = useState("gpt-4o-mini");
-  const [llmApiKey, setLlmApiKey] = useState("");
-
-  const [asrEngine, setAsrEngine] = useState("auto");
-  const [asrBaseUrl, setAsrBaseUrl] = useState("https://api.openai.com/v1");
-  const [asrModel, setAsrModel] = useState("whisper-1");
-  const [asrApiKey, setAsrApiKey] = useState("");
-
-  const [ttsEngine, setTtsEngine] = useState("auto");
-  const [ttsBaseUrl, setTtsBaseUrl] = useState("https://api.openai.com/v1");
-  const [ttsModel, setTtsModel] = useState("gpt-4o-mini-tts");
-  const [ttsVoice, setTtsVoice] = useState("nova");
-  const [ttsRefAudio, setTtsRefAudio] = useState("");
-  const [ttsEmotion, setTtsEmotion] = useState("");
-  const [ttsApiKey, setTtsApiKey] = useState("");
-  const [autoSpeak, setAutoSpeak] = useState(true);
-
-  const [realtimeEngine, setRealtimeEngine] = useState("cascaded_realtime");
-  const [realtimeUrl, setRealtimeUrl] = useState("wss://api.openai.com/v1/realtime");
-  const [realtimeModel, setRealtimeModel] = useState("gpt-4o-realtime-preview");
-  const [realtimeVoice, setRealtimeVoice] = useState("shimmer");
-  const [realtimeApiKey, setRealtimeApiKey] = useState("");
-  const [wakeWordEnabled, setWakeWordEnabled] = useState(false);
-  const [wakeWordsText, setWakeWordsText] = useState("花花,小花,花花助手");
-  const [bargeInEnabled, setBargeInEnabled] = useState(true);
-  const [savingCfg, setSavingCfg] = useState(false);
-
-  useEffect(() => {
-    if (!agentCfg) return;
-    setPersonaName(agentCfg.personaName || "花花");
-    setPersonaStyle(agentCfg.personaStyle || "energetic");
-    setCustomPrompt(agentCfg.customPrompt || "");
-    setAutoOpenTool(agentCfg.autoOpenTool !== false);
-    setBrainMode(agentCfg.brainMode || "auto");
-    setLlmProvider(agentCfg.llmProvider || "openai");
-    setLlmBaseUrl(agentCfg.llmBaseUrl || "https://api.openai.com/v1");
-    setLlmModel(agentCfg.llmModel || "gpt-4o-mini");
-
-    setAsrEngine(agentCfg.voice?.asrEngine || "auto");
-    setAsrBaseUrl(agentCfg.voice?.asrBaseUrl || "https://api.openai.com/v1");
-    setAsrModel(agentCfg.voice?.asrModel || "whisper-1");
-
-    setTtsEngine(agentCfg.voice?.ttsEngine || "auto");
-    setTtsBaseUrl(agentCfg.voice?.ttsBaseUrl || "https://api.openai.com/v1");
-    setTtsModel(agentCfg.voice?.ttsModel || "gpt-4o-mini-tts");
-    setTtsVoice(agentCfg.voice?.ttsVoice || "nova");
-    setTtsRefAudio(agentCfg.voice?.ttsRefAudio || "");
-    setTtsEmotion(agentCfg.voice?.ttsEmotion || "");
-    setAutoSpeak(agentCfg.voice?.autoSpeak !== false);
-
-    setRealtimeEngine(agentCfg.realtime?.engine || "cascaded_realtime");
-    setRealtimeUrl(agentCfg.realtime?.realtimeUrl || "wss://api.openai.com/v1/realtime");
-    setRealtimeModel(agentCfg.realtime?.realtimeModel || "gpt-4o-realtime-preview");
-    setRealtimeVoice(agentCfg.realtime?.realtimeVoice || "shimmer");
-    setWakeWordEnabled(Boolean(agentCfg.realtime?.wakeWordEnabled));
-    setWakeWordsText((agentCfg.realtime?.wakeWords || ["花花", "小花"]).join(","));
-    setBargeInEnabled(agentCfg.realtime?.bargeInEnabled !== false);
-  }, [agentCfg]);
+  const [stageFilter, setStageFilter] = useState<WorkflowStageKey>("all");
 
   const { data, error, loading, reload } = useAsync<PetsLibraryRes>(async () => {
     try {
@@ -285,7 +315,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
 
   const cfg: PetConfig = storeConfig ||
     data?.state || {
-      enabled: false,
+      enabled: true,
       characterId: PET_DEFAULT_CHARACTER,
       characterName: PET_DEFAULT_NAME,
       action: "idle",
@@ -301,21 +331,39 @@ export default function DesktopPet({ tool }: ToolPageProps) {
   const currentSize = draftSize ?? Math.max(PET_SIZE_MIN, Math.min(PET_SIZE_MAX, Number(cfg.sizePx || PET_SIZE_DEFAULT)));
   const previewPx = Math.round(124 + ((currentSize - PET_SIZE_MIN) / (PET_SIZE_MAX - PET_SIZE_MIN)) * 64);
   const inShell = isInDesktopShell();
-  const inRealtime = realtimeState !== "idle";
 
-  const filteredSkills = useMemo(() => {
+  const toolNameMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const ct of catalogTools) {
+      m.set(ct.id, ct.name);
+    }
+    return m;
+  }, [catalogTools]);
+
+  const groupedSkills = useMemo(() => {
     const q = skillQuery.trim().toLowerCase();
-    return agentTools.filter((t) => {
-      if (skillCat && t.category !== skillCat) return false;
-      if (!q) return true;
-      return (
-        t.name.toLowerCase().includes(q) ||
-        t.title.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q) ||
-        (t.catalogToolIds || []).some((id) => id.toLowerCase().includes(q))
-      );
-    });
-  }, [agentTools, skillQuery, skillCat]);
+    const buckets: Record<Exclude<WorkflowStageKey, "all">, PetAgentToolSpec[]> = {
+      stage_script: [],
+      stage_cut: [],
+      stage_jianying: [],
+      stage_ai_voice: [],
+      stage_review_ops: [],
+    };
+    for (const spec of agentTools) {
+      const stg = classifyToolStage(spec);
+      if (stageFilter !== "all" && stg !== stageFilter) continue;
+      if (q) {
+        const modLabels = (spec.catalogToolIds || []).map((id) => toolNameMap.get(id) || id).join(" ");
+        const match =
+          spec.title.toLowerCase().includes(q) ||
+          spec.description.toLowerCase().includes(q) ||
+          modLabels.toLowerCase().includes(q);
+        if (!match) continue;
+      }
+      buckets[stg].push(spec);
+    }
+    return buckets;
+  }, [agentTools, skillQuery, stageFilter, toolNameMap]);
 
   const applyPatch = useCallback(
     async (patch: PetPatch, key = "patch", successMsg?: string) => {
@@ -332,7 +380,6 @@ export default function DesktopPet({ tool }: ToolPageProps) {
     [updateStore]
   );
 
-  // 点击任意卡片「召唤 / 切换此桌宠」：先自动按需下载/就绪资源 (/ensure)，再启用召唤并刷新实时预览
   const handleSummonCharacter = useCallback(
     async (pet: PetCharacter) => {
       const key = `char-${pet.id}`;
@@ -349,7 +396,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
         setPetSpriteVers((prev) => ({ ...prev, [pet.id]: nextVer }));
         reload({ silent: true });
 
-        toast.success(`已召唤「${pet.name}」到桌面陪伴`);
+        toast.success(`已切换桌宠为「${pet.name}」`);
       } catch (e) {
         toast.error(errMsg(e));
       } finally {
@@ -359,7 +406,6 @@ export default function DesktopPet({ tool }: ToolPageProps) {
     [updateStore, reload]
   );
 
-  // 一键同步当前页所有可见角色（按后端单次 24 个上限分批调用 /api/v1/ecosystem/pets/ensure）
   const handleSyncVisiblePets = useCallback(async () => {
     const visibleIds = characters.map((c) => c.id).filter(Boolean);
     if (visibleIds.length === 0) {
@@ -381,7 +427,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
       }
       setGlobalSpriteVer(Date.now());
       reload({ silent: true });
-      toast.success(`当前页角色同步完成：${readyTotal} / ${visibleIds.length} 只图集已就绪（离线角色已自动生成专属精灵）`);
+      toast.success(`当前页角色同步完成：${readyTotal} / ${visibleIds.length} 只图集已就绪`);
     } catch (e) {
       toast.error("同步当前页角色失败：" + errMsg(e));
     } finally {
@@ -414,7 +460,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
         { method: "POST", body: { path: picked.path } }
       );
       setGlobalSpriteVer(Date.now());
-      toast.success(`已挂载真精灵图集库（共 ${res.catalogCount || 478} 只角色）`);
+      toast.success(`已挂载精灵图集库（共 ${res.catalogCount || 478} 只角色）`);
       reload();
     } catch (e) {
       toast.error(errMsg(e));
@@ -425,109 +471,34 @@ export default function DesktopPet({ tool }: ToolPageProps) {
 
   const handlePreviewInteract = () => {
     const nextAction: PetAction = cfg.action === "jump" ? "wave" : "jump";
-    applyPatch({ action: nextAction }, `act-${nextAction}`, nextAction === "jump" ? "桌宠开心地跳了一下" : "桌宠向你元气招手");
+    applyPatch({ action: nextAction }, `act-${nextAction}`);
   };
 
   const heroCacheKey = petSpriteVers[cfg.characterId] || globalSpriteVer || undefined;
 
-  const handleSaveAgentConfig = async () => {
-    setSavingCfg(true);
-    try {
-      const payload: Record<string, any> = {
-        personaName,
-        personaStyle,
-        customPrompt,
-        autoOpenTool,
-        brainMode,
-        llmProvider,
-        llmBaseUrl,
-        llmModel,
-        asrEngine,
-        asrBaseUrl,
-        asrModel,
-        ttsEngine,
-        ttsBaseUrl,
-        ttsModel,
-        ttsVoice,
-        ttsRefAudio,
-        ttsEmotion,
-        autoSpeak,
-        realtimeEngine,
-        realtimeUrl,
-        realtimeModel,
-        realtimeVoice,
-        wakeWordEnabled,
-        wakeWords: wakeWordsText
-          .split(/[,，\s]+/)
-          .map((x) => x.trim())
-          .filter(Boolean),
-        bargeInEnabled,
-      };
-      if (llmApiKey.trim()) payload.llmApiKey = llmApiKey.trim();
-      if (asrApiKey.trim()) payload.asrApiKey = asrApiKey.trim();
-      if (ttsApiKey.trim()) payload.ttsApiKey = ttsApiKey.trim();
-      if (realtimeApiKey.trim()) payload.realtimeApiKey = realtimeApiKey.trim();
-
-      await saveAgentCfg(payload);
-      setLlmApiKey("");
-      setAsrApiKey("");
-      setTtsApiKey("");
-      setRealtimeApiKey("");
-      toast.success("已保存桌宠 AI 智能体与语音服务配置");
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setSavingCfg(false);
-    }
-  };
-
-  const handlePickRefAudio = async () => {
-    if (!inShell) return;
-    const picked = await pickFile({
-      title: "选择 3-10 秒参考克隆音频 (WAV/MP3)",
-      filters: [{ name: "音频文件", extensions: ["wav", "mp3", "m4a", "flac"] }],
-    });
-    if (!picked.cancelled && picked.path) {
-      setTtsRefAudio(picked.path);
-    }
-  };
-
   return (
     <Page width="full">
       <PageHeader
-        icon={<tool.Icon />}
-        title="花花桌宠 & 全能 AI 智能体"
-        description={`一句话/语音指令直接操控全量 45 项工具干活 · 支持全双工实时语音对话、全量 ${catalogCount} 只精灵按需拉取与悬浮缩小/一键关闭`}
+        icon={<HuahuaLogo size={28} />}
+        title="花花桌宠"
+        description="启动工具箱自动出现陪伴，单击桌宠即可弹出花花助手对话框跨模块派活"
         badge={
-          <div className="hh-row hh-gap-1">
-            <Badge tone={cfg.enabled ? "success" : "neutral"} dot>
-              {cfg.enabled ? "桌面陪伴中" : "桌宠已隐藏"}
-            </Badge>
-            <Badge tone={inRealtime ? "success" : "accent"}>
-              {inRealtime ? "实时语音通话中" : `支持全量 45 项工具`}
-            </Badge>
-          </div>
+          <Badge tone={cfg.enabled ? "success" : "neutral"} dot>
+            {cfg.enabled ? "桌面陪伴中" : "已隐藏"}
+          </Badge>
         }
         actions={
           <>
             <Button
-              variant={inRealtime ? "danger" : "soft"}
-              icon={inRealtime ? <PhoneOff /> : <PhoneCall />}
-              onClick={() => (inRealtime ? stopRealtimeCall() : startRealtimeCall())}
+              variant="soft"
+              icon={<Bot size={15} />}
+              onClick={() => usePetAgentStore.getState().setHudOpen(true)}
             >
-              {inRealtime ? "挂断实时语音" : "开启实时语音"}
+              打开花花对话
             </Button>
-            {inShell && (
-              <Button
-                icon={<Bot />}
-                onClick={() => postDesktopShellMessage({ type: "open_pet_agent_popup" })}
-              >
-                弹出桌面悬浮助手窗
-              </Button>
-            )}
             <Button
               variant={cfg.enabled ? "secondary" : "primary"}
-              icon={cfg.enabled ? <EyeOff /> : <Eye />}
+              icon={cfg.enabled ? <EyeOff size={15} /> : <Eye size={15} />}
               loading={busyKey === "toggle"}
               onClick={() =>
                 applyPatch(
@@ -537,7 +508,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                 )
               }
             >
-              {cfg.enabled ? "隐藏桌面宠物" : "召唤桌面宠物"}
+              {cfg.enabled ? "隐藏桌宠" : "召唤桌宠"}
             </Button>
           </>
         }
@@ -547,10 +518,9 @@ export default function DesktopPet({ tool }: ToolPageProps) {
         value={tab}
         onChange={setTab}
         items={[
-          { value: "agent", label: "AI 智能体工作台", icon: <Bot size={15} /> },
-          { value: "voice", label: "语音与实时服务配置", icon: <Mic size={15} /> },
-          { value: "sprites", label: `全量精灵形象库`, icon: <Sparkles size={15} />, count: catalogCount },
-          { value: "skills", label: "全量45项能力目录", icon: <Puzzle size={15} />, count: agentTools.length || 45 },
+          { value: "sprites", label: "桌宠精灵形象库", icon: <Sparkles size={15} />, count: catalogCount },
+          { value: "skills", label: "核心工作流与技能整合", icon: <Layers size={15} />, count: agentTools.length || 45 },
+          { value: "agent", label: "花花助手对话记录", icon: <Puzzle size={15} /> },
         ]}
       />
 
@@ -559,41 +529,26 @@ export default function DesktopPet({ tool }: ToolPageProps) {
           <aside className={s.sessionRail}>
             <div
               className={s.stage}
-              style={{ minHeight: 176 }}
+              style={{ minHeight: 164 }}
               role="button"
               tabIndex={0}
-              title="点击互动或切换精灵形象"
+              title="点击互动"
               onClick={handlePreviewInteract}
             >
-              <PetAvatar
-                characterId={cfg.characterId}
-                action={cfg.action}
-                size={116}
-                animated
-                spriteUrl={currentCharMeta?.spriteUrl}
-                previewUrl={
-                  currentCharMeta?.previewUrl ||
-                  `/api/v1/ecosystem/pets/preview?id=${encodeURIComponent(cfg.characterId)}&mode=frame`
-                }
-                frames={currentCharMeta?.frames}
-                columns={currentCharMeta?.columns}
-                kind={currentCharMeta?.kind}
-                localReady={currentCharMeta?.localReady}
-                cacheKey={heroCacheKey}
-              />
+              <HuahuaLogo size={68} />
               <div className={s.stageMeta}>
-                <div className={s.stageName}>{agentCfg?.personaName || cfg.characterName || PET_DEFAULT_NAME}</div>
+                <div className={s.stageName}>{agentCfg?.personaName || "花花"}助手</div>
                 <div className="hh-row hh-gap-1">
-                  <Badge tone="accent">{petActionLabel(cfg.action)}</Badge>
+                  <Badge tone="success">在线</Badge>
                   <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setTab("sprites"); }}>
-                    换装
+                    更换桌宠外观
                   </Button>
                 </div>
               </div>
             </div>
 
             <div className="hh-row hh-between">
-              <strong className="hh-sm">历史任务会话</strong>
+              <strong className="hh-sm">历史对话</strong>
               <Button size="sm" variant="soft" icon={<Plus size={13} />} onClick={() => createNewSession()}>
                 新对话
               </Button>
@@ -602,7 +557,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
             <div className={s.sessionList}>
               {sessions.length === 0 ? (
                 <div className="hh-xs hh-subtle" style={{ padding: "8px 4px" }}>
-                  发送第一句指令即可自动创建持久化任务记录
+                  点击桌宠或在此输入指令即可开始对话
                 </div>
               ) : (
                 sessions.map((sess) => (
@@ -628,266 +583,10 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                 ))
               )}
             </div>
-
-            <div className="hh-xs hh-subtle" style={{ lineHeight: 1.5 }}>
-              全局快捷键 <code>Ctrl+Shift+A</code> 可在工具箱任意界面或桌面随时唤起花花智能体胶囊。
-            </div>
           </aside>
 
           <div>
-            <PetAgentHud mode="embedded" onOpenSettingsTab={() => setTab("voice")} />
-          </div>
-        </div>
-      )}
-
-      {tab === "voice" && (
-        <div className="hh-col hh-gap-4">
-          <Panel
-            title="本机与云端语音/模型运行环境实时探针"
-            subtitle="自动探测本机 Index-TTS2、VoxCPM2、Whisper、Silero VAD 与云端密钥就绪情况"
-            icon={<Cpu size={15} />}
-            actions={
-              <div className="hh-row hh-gap-2">
-                <Button size="sm" icon={<Volume2 size={13} />} onClick={() => testVoiceSynthesis()}>
-                  试听桌宠语音播报
-                </Button>
-                <Button size="sm" variant="primary" icon={<Save size={13} />} loading={savingCfg} onClick={handleSaveAgentConfig}>
-                  保存全部配置
-                </Button>
-              </div>
-            }
-          >
-            <div className={s.capBadges}>
-              <Badge tone={voiceCaps?.ffmpegAvailable ? "success" : "neutral"}>
-                FFmpeg 音视频流：{voiceCaps?.ffmpegAvailable ? "已就绪" : "按需关联"}
-              </Badge>
-              <Badge tone={voiceCaps?.sileroVadAvailable ? "success" : "neutral"}>
-                Silero VAD 防切嘴/断句：{voiceCaps?.sileroVadAvailable ? "已就绪" : "内置能量VAD兜底"}
-              </Badge>
-              <Badge tone={voiceCaps?.indexTts2Running ? "success" : "neutral"}>
-                本地 Index-TTS2 (:7860)：{voiceCaps?.indexTts2Running ? "运行中" : "未启动"}
-              </Badge>
-              <Badge tone={voiceCaps?.voxCpm2Running ? "success" : "neutral"}>
-                本地 VoxCPM2 (:8808)：{voiceCaps?.voxCpm2Running ? "运行中" : "未启动"}
-              </Badge>
-              <Badge tone={voiceCaps?.localWhisperAvailable || voiceCaps?.localFunasrAvailable ? "success" : "info"}>
-                本地离线 ASR：{voiceCaps?.localWhisperAvailable ? "Whisper 就绪" : voiceCaps?.localFunasrAvailable ? "FunASR 就绪" : "浏览器流式识别已启用"}
-              </Badge>
-              <Badge tone="accent">推荐 TTS：{voiceCaps?.recommendedTts || "auto"}</Badge>
-            </div>
-          </Panel>
-
-          <div className={s.configGrid}>
-            <Panel title="AI 智能体大脑与人设" subtitle={agentCfg?.activeBrainSummary || "支持影策渠道零配置复用与离线确定性执行"}>
-              <div className="hh-col hh-gap-3">
-                <Field label="桌宠唤醒昵称与性格风格">
-                  <div className="hh-row hh-gap-2">
-                    <Input value={personaName} onChange={(e) => setPersonaName(e.target.value)} placeholder="花花" />
-                    <Select
-                      value={personaStyle}
-                      onChange={(e) => setPersonaStyle(e.target.value)}
-                      options={[
-                        { value: "energetic", label: "元气贴心小猫助理" },
-                        { value: "director", label: "资深短剧后期总监" },
-                        { value: "concise", label: "极简高效数字汇报" },
-                      ]}
-                    />
-                  </div>
-                </Field>
-
-                <Field label="智能体决策引擎模式" hint="自动模式下优先复用已配置的影策 BYOK/系统渠道大模型，断网自动无感切换离线引擎">
-                  <Select
-                    value={brainMode}
-                    onChange={(e) => setBrainMode(e.target.value)}
-                    options={[
-                      { value: "auto", label: "智能自适应（优先大模型工具规划 · 断网自动回退离线引擎）" },
-                      { value: "yingce_channel", label: "复用影策 AI 网关已配置渠道" },
-                      { value: "custom_llm", label: "独立自定义大模型 API（OpenAI / DeepSeek / 通义千问 / Claude / Ollama）" },
-                      { value: "builtin_agent", label: "纯离线确定性引擎（零 Token 消耗 · 毫秒级响应）" },
-                    ]}
-                  />
-                </Field>
-
-                {(brainMode === "custom_llm" || brainMode === "auto") && (
-                  <>
-                    <Field label="大模型服务商与接口地址">
-                      <div className="hh-row hh-gap-2">
-                        <Select
-                          value={llmProvider}
-                          onChange={(e) => setLlmProvider(e.target.value)}
-                          options={[
-                            { value: "openai", label: "OpenAI 兼容接口" },
-                            { value: "deepseek", label: "DeepSeek" },
-                            { value: "qwen", label: "通义千问 DashScope" },
-                            { value: "doubao", label: "火山方舟 Doubao" },
-                            { value: "claude", label: "Anthropic Claude" },
-                            { value: "ollama", label: "本地 Ollama" },
-                          ]}
-                        />
-                        <Input mono value={llmBaseUrl} onChange={(e) => setLlmBaseUrl(e.target.value)} placeholder="https://api.openai.com/v1" />
-                      </div>
-                    </Field>
-                    <Field label={`模型名称与 API Key ${agentCfg?.hasLlmKey ? `（已加密保存 ${agentCfg.maskedLlmKey}）` : ""}`}>
-                      <div className="hh-row hh-gap-2">
-                        <Input mono value={llmModel} onChange={(e) => setLlmModel(e.target.value)} placeholder="gpt-4o-mini / deepseek-chat" />
-                        <PasswordInput
-                          value={llmApiKey}
-                          onChange={(e) => setLlmApiKey(e.target.value)}
-                          placeholder={agentCfg?.hasLlmKey ? "留空保持原密钥不变" : "sk-..."}
-                        />
-                      </div>
-                    </Field>
-                  </>
-                )}
-
-                <Field label="补充系统提示词（可选）">
-                  <Textarea
-                    rows={2}
-                    value={customPrompt}
-                    onChange={(e) => setCustomPrompt(e.target.value)}
-                    placeholder="例如：默认剪辑画幅一律使用 9:16 竖屏，导出目录统一放在 D:\成片…"
-                  />
-                </Field>
-
-                <Switch
-                  checked={autoOpenTool}
-                  onChange={setAutoOpenTool}
-                  label="执行完成后自动打开并同步对应工具界面（关闭则在后台静默完成干活）"
-                />
-              </div>
-            </Panel>
-
-            <Panel title="标准语音服务（ASR 语音识别 + TTS 语音播报）" subtitle="支持本地 Index-TTS2 / VoxCPM2 大模型克隆音色与云端语音无缝搭配">
-              <div className="hh-col hh-gap-3">
-                <Field label="语音识别（ASR）服务">
-                  <Select
-                    value={asrEngine}
-                    onChange={(e) => setAsrEngine(e.target.value)}
-                    options={[
-                      { value: "auto", label: "自动优选（桌面/浏览器流式识别 + Whisper 兜底）" },
-                      { value: "browser_stt", label: "内置低延迟流式语音识别（免配置）" },
-                      { value: "local_whisper", label: "本机离线 Faster-Whisper / FunASR 模型" },
-                      { value: "openai_whisper", label: "云端 Whisper / SenseVoice 兼容 API" },
-                    ]}
-                  />
-                </Field>
-
-                {asrEngine === "openai_whisper" && (
-                  <Field label={`ASR 接口地址、模型与密钥 ${agentCfg?.hasAsrKey ? `（已保存 ${agentCfg.maskedAsrKey}）` : ""}`}>
-                    <div className="hh-col hh-gap-2">
-                      <div className="hh-row hh-gap-2">
-                        <Input mono value={asrBaseUrl} onChange={(e) => setAsrBaseUrl(e.target.value)} placeholder="https://api.siliconflow.cn/v1" />
-                        <Input mono value={asrModel} onChange={(e) => setAsrModel(e.target.value)} placeholder="FunAudioLLM/SenseVoiceSmall" />
-                      </div>
-                      <PasswordInput value={asrApiKey} onChange={(e) => setAsrApiKey(e.target.value)} placeholder="留空可复用上方大模型 API Key" />
-                    </div>
-                  </Field>
-                )}
-
-                <Field label="语音合成（TTS）播报服务">
-                  <Select
-                    value={ttsEngine}
-                    onChange={(e) => setTtsEngine(e.target.value)}
-                    options={[
-                      { value: "auto", label: "自动优选（优先本地运行中的 VoxCPM2/Index-TTS2 -> 云端 -> 系统自然语音）" },
-                      { value: "local_voxcpm2", label: "本机 VoxCPM2 大模型 (:8808)" },
-                      { value: "local_indextts2", label: "本机 Index-TTS2 情感大模型 (:7860)" },
-                      { value: "creation_voice", label: "配音工坊已保存克隆音色" },
-                      { value: "openai_tts", label: "云端 OpenAI / CosyVoice2 / FishSpeech 兼容接口" },
-                      { value: "fish_audio", label: "Fish Audio 官方接口" },
-                      { value: "elevenlabs", label: "ElevenLabs 多语种接口" },
-                      { value: "browser_tts", label: "系统内置低延迟语音（零配置）" },
-                    ]}
-                  />
-                </Field>
-
-                {(ttsEngine === "openai_tts" || ttsEngine === "fish_audio" || ttsEngine === "elevenlabs") && (
-                  <Field label={`云端 TTS 地址、模型、音色与密钥 ${agentCfg?.hasTtsKey ? `（已保存 ${agentCfg.maskedTtsKey}）` : ""}`}>
-                    <div className="hh-col hh-gap-2">
-                      <div className="hh-row hh-gap-2">
-                        <Input mono value={ttsBaseUrl} onChange={(e) => setTtsBaseUrl(e.target.value)} placeholder="https://api.openai.com/v1" />
-                        <Input mono value={ttsModel} onChange={(e) => setTtsModel(e.target.value)} placeholder="gpt-4o-mini-tts" />
-                      </div>
-                      <div className="hh-row hh-gap-2">
-                        <Input mono value={ttsVoice} onChange={(e) => setTtsVoice(e.target.value)} placeholder="nova / shimmer / 音色ID" />
-                        <PasswordInput value={ttsApiKey} onChange={(e) => setTtsApiKey(e.target.value)} placeholder="TTS API Key" />
-                      </div>
-                    </div>
-                  </Field>
-                )}
-
-                {(ttsEngine === "local_indextts2" || ttsEngine === "local_voxcpm2" || ttsEngine === "auto") && (
-                  <Field label="本地大模型参考音色与情感控制词（可选）">
-                    <div className="hh-row hh-gap-2">
-                      <Input
-                        mono
-                        value={ttsRefAudio}
-                        onChange={(e) => setTtsRefAudio(e.target.value)}
-                        placeholder="参考克隆音频 WAV 路径（可选）"
-                      />
-                      {inShell && (
-                        <Button size="sm" icon={<FolderOpen size={13} />} onClick={handlePickRefAudio}>
-                          选音频
-                        </Button>
-                      )}
-                      <Input value={ttsEmotion} onChange={(e) => setTtsEmotion(e.target.value)} placeholder="情感词：温柔元气" />
-                    </div>
-                  </Field>
-                )}
-
-                <Switch checked={autoSpeak} onChange={setAutoSpeak} label="智能体完成任务后自动语音播报结果汇报" />
-              </div>
-            </Panel>
-
-            <Panel title="全双工实时语音服务（Realtime Voice）" subtitle="支持免按键持续聆听、开口即打断（Barge-In）、唤醒词守候与通话中直接执行剪辑">
-              <div className="hh-col hh-gap-3">
-                <Field label="实时语音架构模式">
-                  <Select
-                    value={realtimeEngine}
-                    onChange={(e) => setRealtimeEngine(e.target.value)}
-                    options={[
-                      { value: "cascaded_realtime", label: "全双工流式级联实时引擎（兼容任意大模型/离线引擎 + 本机或云端语音）" },
-                      { value: "openai_realtime", label: "原生端到端多模态 Realtime WebSocket（OpenAI Realtime / Qwen-Omni-Realtime）" },
-                    ]}
-                  />
-                </Field>
-
-                {realtimeEngine === "openai_realtime" && (
-                  <Field label={`原生 Realtime WebSocket 地址、模型与密钥 ${agentCfg?.hasRealtimeKey ? `（已保存 ${agentCfg.maskedRealtimeKey}）` : ""}`}>
-                    <div className="hh-col hh-gap-2">
-                      <Input mono value={realtimeUrl} onChange={(e) => setRealtimeUrl(e.target.value)} placeholder="wss://api.openai.com/v1/realtime" />
-                      <div className="hh-row hh-gap-2">
-                        <Input mono value={realtimeModel} onChange={(e) => setRealtimeModel(e.target.value)} placeholder="gpt-4o-realtime-preview" />
-                        <Input mono value={realtimeVoice} onChange={(e) => setRealtimeVoice(e.target.value)} placeholder="shimmer / coral / alloy" />
-                      </div>
-                      <PasswordInput value={realtimeApiKey} onChange={(e) => setRealtimeApiKey(e.target.value)} placeholder="Realtime API Key（留空可复用大模型密钥）" />
-                    </div>
-                  </Field>
-                )}
-
-                <Switch checked={bargeInEnabled} onChange={setBargeInEnabled} label="开启全双工随时打断（桌宠说话时用户开口立即停止播报并转入聆听）" />
-                <Switch checked={wakeWordEnabled} onChange={setWakeWordEnabled} label="开启免唤醒过滤（仅当语句包含唤醒词时才触发智能体干活）" />
-
-                {wakeWordEnabled && (
-                  <Field label="自定义唤醒词（逗号分隔）">
-                    <Input value={wakeWordsText} onChange={(e) => setWakeWordsText(e.target.value)} placeholder="花花,小花,花花助手" />
-                  </Field>
-                )}
-
-                <div className="hh-row hh-gap-2">
-                  <Button
-                    variant={inRealtime ? "danger" : "soft"}
-                    icon={inRealtime ? <PhoneOff size={14} /> : <PhoneCall size={14} />}
-                    onClick={() => (inRealtime ? stopRealtimeCall() : startRealtimeCall(realtimeEngine))}
-                  >
-                    {inRealtime ? "挂断当前实时语音" : "立即开启实时语音测试"}
-                  </Button>
-                  <Button variant="primary" icon={<Save size={14} />} loading={savingCfg} onClick={handleSaveAgentConfig}>
-                    保存配置
-                  </Button>
-                </div>
-              </div>
-            </Panel>
+            <PetAgentHud mode="embedded" />
           </div>
         </div>
       )}
@@ -895,8 +594,8 @@ export default function DesktopPet({ tool }: ToolPageProps) {
       {tab === "sprites" && (
         <div className="hh-col hh-gap-4">
           <Panel
-            title="真实 RGBA 精灵伴侣控制台"
-            subtitle={`当前角色：${cfg.characterName || PET_DEFAULT_NAME} · ${petActionLabel(cfg.action)}`}
+            title="桌宠外观与尺寸设置"
+            subtitle={`当前形象：${cfg.characterName || PET_DEFAULT_NAME} · ${petActionLabel(cfg.action)}`}
             icon={<Sparkles size={15} />}
             actions={
               <div className="hh-row-wrap hh-gap-2">
@@ -907,14 +606,14 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                 )}
                 {data?.petLibraryDir && inShell && (
                   <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} onClick={() => openInExplorer(data.petLibraryDir!, false)}>
-                    定位 pet-library
+                    打开精灵文件夹
                   </Button>
                 )}
                 <Button size="sm" icon={<RefreshCw size={13} />} onClick={() => reload()} disabled={loading}>
-                  刷新角色库
+                  刷新
                 </Button>
                 <Badge tone={inShell ? "accent" : "info"} icon={<Monitor size={12} />}>
-                  {inShell ? "UpdateLayeredWindow 透明置顶（不抢焦点）" : "网页透明精灵伴侣"}
+                  {inShell ? "桌面透明悬浮" : "窗口内悬浮"}
                 </Badge>
               </div>
             }
@@ -944,6 +643,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                   columns={currentCharMeta?.columns}
                   kind={currentCharMeta?.kind}
                   localReady={currentCharMeta?.localReady}
+                  cacheKey={heroCacheKey}
                 />
                 <div className={s.stageMeta}>
                   <div className={s.stageName}>{cfg.characterName || PET_DEFAULT_NAME}</div>
@@ -951,12 +651,11 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                     <Badge tone="accent">{petActionLabel(cfg.action)}</Badge>
                     <Badge>{currentSize} px</Badge>
                   </div>
-                  <div className={s.stageHint}>点击形象即可触发精灵互动动画</div>
                 </div>
               </div>
 
               <div className={s.controls}>
-                <Field label="精灵互动动作" hint="修改后立即同步至桌面原生透明精灵层（支持走路巡逻、挥手、跳跃、专注）">
+                <Field label="桌宠动作">
                   <div className={s.actionGrid}>
                     {PET_ACTIONS.map((a) => {
                       const active = cfg.action === a.value;
@@ -976,7 +675,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                   </div>
                 </Field>
 
-                <Field label="自由缩放尺寸" hint={`可调范围 ${PET_SIZE_MIN}px ~ ${PET_SIZE_MAX}px，默认 ${PET_SIZE_DEFAULT}px`}>
+                <Field label="缩放尺寸">
                   <div className="hh-col hh-gap-2">
                     <div className={s.sliderRow}>
                       <input
@@ -996,7 +695,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                       />
                       <span className={s.sizeValue}>{currentSize} px</span>
                       <Button size="sm" icon={<RotateCcw />} loading={busyKey === "size"} onClick={() => commitSize(PET_SIZE_DEFAULT)}>
-                        重置 205px
+                        重置
                       </Button>
                     </div>
                     <div className={s.presets}>
@@ -1021,16 +720,11 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                     label={
                       <span className="hh-row hh-gap-1">
                         <Pin size={14} />
-                        <span>窗口始终置顶（TopMost · ShowWithoutActivation）</span>
+                        <span>始终置顶显示</span>
                       </span>
                     }
                     onChange={(v) => applyPatch({ topMost: v }, "topMost", v ? "已开启桌面置顶" : "已取消桌面置顶")}
                   />
-                  {data?.petLibraryDir && (
-                    <span className="hh-xs hh-subtle hh-mono hh-ellipsis" title={data.petLibraryDir}>
-                      精灵库路径：{data.petLibraryDir}
-                    </span>
-                  )}
                 </div>
               </div>
             </div>
@@ -1039,21 +733,21 @@ export default function DesktopPet({ tool }: ToolPageProps) {
               <Alert
                 tone="accent"
                 style={{ marginTop: 14 }}
-                title="当前桌宠处于隐藏状态"
+                title="当前桌宠已隐藏"
                 actions={
-                  <Button size="sm" variant="soft" onClick={() => applyPatch({ enabled: true }, "toggle", "已召唤真实精灵桌宠")}>
+                  <Button size="sm" variant="soft" onClick={() => applyPatch({ enabled: true }, "toggle", "已召唤桌宠")}>
                     立即召唤
                   </Button>
                 }
               >
-                点击「立即召唤」或在下方全量 {catalogCount} 只精灵图集中选择任意角色，即可自动拉取精灵并召唤透明无抢焦桌宠。
+                点击「立即召唤」或在下方选择任意精灵形象即可恢复桌面陪伴。
               </Alert>
             )}
           </Panel>
 
           <Panel
-            title="全量桌宠精灵图集库"
-            subtitle={`共收录 ${catalogCount} 只角色（本地图集已就绪 ${data?.localReadyCount || 0} 只）· 任意角色点击即自动拉取图集并召唤`}
+            title="全部精灵形象库"
+            subtitle={`共 ${catalogCount} 只精灵角色，点击即可切换形象`}
             actions={
               <div className="hh-row-wrap hh-gap-2">
                 <Button
@@ -1066,10 +760,10 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                 >
                   {syncProgress
                     ? `同步中 ${syncProgress.done}/${syncProgress.total}…`
-                    : `一键同步当前页角色 (${characters.length})`}
+                    : `同步本页图集 (${characters.length})`}
                 </Button>
                 <Button size="sm" variant={localOnly ? "soft" : "ghost"} onClick={() => setLocalOnly((v) => !v)}>
-                  {localOnly ? "仅看本地已就绪 ✓" : "仅看本地已就绪"}
+                  {localOnly ? "仅看本地已缓存 ✓" : "仅看本地已缓存"}
                 </Button>
                 <SearchInput
                   value={query}
@@ -1077,9 +771,9 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                     setQuery(val);
                     setPageLimit(60);
                   }}
-                  placeholder="搜索花花 / Corgi / Otter / DSH / 作者…"
+                  placeholder="搜索角色名称…"
                   size="sm"
-                  style={{ width: 240 }}
+                  style={{ width: 220 }}
                 />
               </div>
             }
@@ -1113,14 +807,14 @@ export default function DesktopPet({ tool }: ToolPageProps) {
             )}
 
             {loading && !data ? (
-              <LoadingBlock rows={5} label="扫描全量桌宠精灵图集索引…" />
+              <LoadingBlock rows={5} label="加载桌宠形象库…" />
             ) : error ? (
               <ErrorState error={error} onRetry={() => reload()} />
             ) : characters.length === 0 ? (
               <EmptyState
                 cat
                 title="没有找到匹配的桌宠精灵"
-                description="试试清空筛选条件，或搜索「花花」「Corgi」「Otter」「DSH」"
+                description="请清空筛选条件重试"
                 action={
                   query || category || localOnly ? (
                     <Button
@@ -1168,21 +862,15 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                               {p.name}
                             </div>
                             <div className={s.charBadges}>
-                              <Badge tone="neutral">{p.license || "MIT"}</Badge>
                               {p.localReady ? (
                                 <Badge tone="success">已缓存</Badge>
                               ) : p.bundled ? (
                                 <Badge tone="accent">内置</Badge>
                               ) : (
-                                <Badge tone="info">按需直下</Badge>
+                                <Badge tone="info">云端按需</Badge>
                               )}
-                              <Badge tone="neutral">{p.frames || 48} 帧</Badge>
                             </div>
                           </div>
-                        </div>
-
-                        <div className={s.charMeta}>
-                          来源：{p.source || "Huahua Studio"} · 作者：{p.author || "开源社区"}
                         </div>
 
                         <div className={s.charFoot}>
@@ -1194,7 +882,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                             loading={switching}
                             onClick={() => void handleSummonCharacter(p)}
                           >
-                            {isCurrent && cfg.enabled ? "当前陪伴中" : "召唤 / 切换此桌宠"}
+                            {isCurrent && cfg.enabled ? "当前使用中" : "切换此形象"}
                           </Button>
                         </div>
                       </div>
@@ -1205,7 +893,7 @@ export default function DesktopPet({ tool }: ToolPageProps) {
                 {characters.length < matchedCount && (
                   <div style={{ display: "flex", justifyContent: "center", marginTop: 14 }}>
                     <Button size="sm" onClick={() => setPageLimit((n) => Math.min(500, n + 100))} disabled={loading}>
-                      加载更多精灵（已显示 {characters.length} / {matchedCount}）
+                      加载更多（{characters.length} / {matchedCount}）
                     </Button>
                   </div>
                 )}
@@ -1216,58 +904,150 @@ export default function DesktopPet({ tool }: ToolPageProps) {
       )}
 
       {tab === "skills" && (
-        <Panel
-          title="全量 45 项工具箱智能体能力矩阵"
-          subtitle="桌宠 AI 智能体已直连全部剪辑、831剧本、AI创作配音、工作台运营与娱乐系统接口，点击任意示例即可立即测试运行"
-          actions={
-            <SearchInput
-              value={skillQuery}
-              onChange={setSkillQuery}
-              placeholder="搜索剪辑 / 分集 / 配音 / 831 / 备忘…"
-              size="sm"
-              style={{ width: 250 }}
-            />
-          }
-        >
-          <div className="hh-row-wrap hh-gap-1" style={{ marginBottom: 14 }}>
-            <Button size="sm" variant={skillCat === "" ? "soft" : "ghost"} onClick={() => setSkillCat("")}>
-              全部能力 ({agentTools.length})
-            </Button>
-            {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
-              <Button key={k} size="sm" variant={skillCat === k ? "soft" : "ghost"} onClick={() => setSkillCat(k)}>
-                {label}
-              </Button>
-            ))}
-          </div>
-
-          <div className={s.skillGrid}>
-            {filteredSkills.map((spec) => (
-              <div key={spec.name} className={s.skillCard}>
-                <div className="hh-row hh-between hh-gap-2">
-                  <span className={s.skillTitle}>{spec.title}</span>
-                  <Badge tone="accent">{spec.catalogToolIds?.[0] || "全局"}</Badge>
-                </div>
-                <div className="hh-xs hh-mono hh-subtle">{spec.name}</div>
-                <div className={s.skillDesc}>{spec.description}</div>
-                {spec.examplePrompts && spec.examplePrompts[0] && (
-                  <div style={{ marginTop: "auto", paddingTop: 4 }}>
+        <div className="hh-col hh-gap-4">
+          {/* 1. 核心主线工作流精选（突出重点主体，一目了然） */}
+          <Panel
+            title="核心主力工作流（6 大高频重点工具）"
+            subtitle="全部已实装可用 · 支持直接进入工具操作，或点击桌宠一句话代执行"
+            icon={<Flame size={15} />}
+          >
+            <div className={s.skillGrid}>
+              {FEATURED_CORE_WORKFLOWS.map((fw) => (
+                <div
+                  key={fw.id}
+                  className={s.skillCard}
+                  style={{ borderColor: "color-mix(in srgb, var(--accent) 42%, var(--border))" }}
+                >
+                  <div className="hh-row hh-between hh-gap-2">
+                    <span className={s.skillTitle}>{fw.title}</span>
+                    <Badge tone="accent">{fw.stage}</Badge>
+                  </div>
+                  <div className={s.skillDesc}>{fw.summary}</div>
+                  <div className="hh-row-wrap hh-gap-2" style={{ marginTop: "auto", paddingTop: 6 }}>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<ArrowUpRight size={13} />}
+                      onClick={() => navigate(fw.toolId)}
+                    >
+                      进入工具
+                    </Button>
                     <Button
                       size="sm"
                       variant="secondary"
                       icon={<Play size={12} />}
                       onClick={() => {
-                        setTab("agent");
-                        sendInstruction(spec.examplePrompts[0]);
+                        usePetAgentStore.getState().setHudOpen(true);
+                        void sendInstruction(fw.prompt);
                       }}
                     >
-                      试运行：{spec.examplePrompts[0].slice(0, 22)}…
+                      让花花执行
                     </Button>
                   </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </Panel>
+                </div>
+              ))}
+            </div>
+          </Panel>
+
+          {/* 2. 按五大短剧创作阶段分类整合的全量技能清单 */}
+          <Panel
+            title="全量技能按创作流程分类目录"
+            subtitle="已将全部技能按「剧本前期 → 粗剪分集 → 剪映批处理 → 配音去字幕 → 审片协同」五大阶段归类整合"
+            icon={<Layers size={15} />}
+            actions={
+              <SearchInput
+                value={skillQuery}
+                onChange={setSkillQuery}
+                placeholder="搜索工具或用途（如 粗剪、分集、配音、草稿、审片）…"
+                size="sm"
+                style={{ width: 260 }}
+              />
+            }
+          >
+            <div className="hh-row-wrap hh-gap-1" style={{ marginBottom: 16 }}>
+              <Button size="sm" variant={stageFilter === "all" ? "soft" : "ghost"} onClick={() => setStageFilter("all")}>
+                全部阶段 ({agentTools.length})
+              </Button>
+              {WORKFLOW_STAGES.map((stg) => (
+                <Button
+                  key={stg.key}
+                  size="sm"
+                  variant={stageFilter === stg.key ? "soft" : "ghost"}
+                  onClick={() => setStageFilter(stg.key)}
+                >
+                  {stg.title}
+                </Button>
+              ))}
+            </div>
+
+            <div className="hh-col hh-gap-4">
+              {WORKFLOW_STAGES.map((stg) => {
+                const list = groupedSkills[stg.key] || [];
+                if (list.length === 0) return null;
+                return (
+                  <div key={stg.key} className="hh-col hh-gap-2">
+                    <div
+                      className="hh-row hh-between hh-row-wrap"
+                      style={{
+                        padding: "8px 12px",
+                        borderRadius: "var(--r-md)",
+                        background: "var(--surface-2)",
+                        border: "1px solid var(--border)",
+                      }}
+                    >
+                      <div className="hh-row hh-gap-2">
+                        <strong style={{ fontSize: 13 }}>{stg.title}</strong>
+                        <span className="hh-xs hh-subtle">{stg.subtitle}</span>
+                      </div>
+                      <Badge tone="neutral">{list.length} 项可用</Badge>
+                    </div>
+
+                    <div className={s.skillGrid}>
+                      {list.map((spec) => {
+                        const targetToolId = spec.catalogToolIds?.[0];
+                        const targetToolName = targetToolId ? toolNameMap.get(targetToolId) || targetToolId : "全局指令";
+                        return (
+                          <div key={spec.name} className={s.skillCard}>
+                            <div className="hh-row hh-between hh-gap-2">
+                              <span className={s.skillTitle}>{spec.title}</span>
+                              <Badge tone="neutral">{targetToolName}</Badge>
+                            </div>
+                            <div className={s.skillDesc}>{spec.description}</div>
+                            <div className="hh-row-wrap hh-gap-2" style={{ marginTop: "auto", paddingTop: 4 }}>
+                              {targetToolId && (
+                                <Button
+                                  size="sm"
+                                  variant="soft"
+                                  icon={<ArrowUpRight size={12} />}
+                                  onClick={() => navigate(targetToolId)}
+                                >
+                                  打开工具
+                                </Button>
+                              )}
+                              {spec.examplePrompts && spec.examplePrompts[0] && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  icon={<Play size={12} />}
+                                  onClick={() => {
+                                    usePetAgentStore.getState().setHudOpen(true);
+                                    void sendInstruction(spec.examplePrompts[0]);
+                                  }}
+                                >
+                                  试运行
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Panel>
+        </div>
       )}
     </Page>
   );

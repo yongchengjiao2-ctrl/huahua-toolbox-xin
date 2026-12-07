@@ -72,17 +72,18 @@ type PhotoshopToolInfo struct {
 }
 
 type EditingToolsEnvironment struct {
-	FFmpegAvailable bool                 `json:"ffmpegAvailable"`
-	FFmpegPath      string               `json:"ffmpegPath,omitempty"`
-	FFprobePath     string               `json:"ffprobePath,omitempty"`
-	NVENCAvailable  bool                 `json:"nvencAvailable"`
-	RoughCut        RoughCutToolInfo     `json:"roughcut"`
-	SpeechVAD       SpeechVADToolInfo    `json:"speechVad"`
-	DraftSplit      DraftSplitToolInfo   `json:"draftSplit"`
-	DraftLibrary    DraftLibraryToolInfo `json:"draftLibrary"`
-	Photoshop       PhotoshopToolInfo    `json:"photoshop"`
-	JianyingDrafts  string               `json:"jianyingDrafts,omitempty"`
-	JianyingExe     string               `json:"jianyingExe,omitempty"`
+	FFmpegAvailable    bool                 `json:"ffmpegAvailable"`
+	FFmpegPath         string               `json:"ffmpegPath,omitempty"`
+	FFprobePath        string               `json:"ffprobePath,omitempty"`
+	NVENCAvailable     bool                 `json:"nvencAvailable"`
+	RoughCut           RoughCutToolInfo     `json:"roughcut"`
+	SpeechVAD          SpeechVADToolInfo    `json:"speechVad"`
+	DraftSplit         DraftSplitToolInfo   `json:"draftSplit"`
+	DraftLibrary       DraftLibraryToolInfo `json:"draftLibrary"`
+	Photoshop          PhotoshopToolInfo    `json:"photoshop"`
+	JianyingDrafts     string               `json:"jianyingDrafts,omitempty"`
+	JianyingDraftRoots []string             `json:"jianyingDraftRoots,omitempty"`
+	JianyingExe        string               `json:"jianyingExe,omitempty"`
 }
 
 var (
@@ -241,7 +242,12 @@ func (s *Service) DiscoverEditingTools() EditingToolsEnvironment {
 
 	roots := collectToolSearchRoots(s.stateDir)
 	env.NVENCAvailable = tc.Available && ProbeFFmpegNVENC(tc.FFmpegPath)
-	env.JianyingDrafts = timeline.DiscoverJianyingDraftRoot()
+	env.JianyingDraftRoots = timeline.DiscoverAllJianyingDraftRoots()
+	if len(env.JianyingDraftRoots) > 0 {
+		env.JianyingDrafts = env.JianyingDraftRoots[0]
+	} else {
+		env.JianyingDrafts = timeline.DiscoverJianyingDraftRoot()
+	}
 	env.JianyingExe = timeline.DiscoverJianyingProExe()
 
 	// 1. drama-roughcut & overseas-roughcut

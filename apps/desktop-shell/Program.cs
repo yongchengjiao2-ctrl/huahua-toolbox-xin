@@ -115,6 +115,125 @@ namespace HuahuaToolboxV6
         }
     }
 
+    internal static class Win32AppUserModelId
+    {
+        private static readonly Guid IPropertyStoreGuid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
+        private static readonly Guid AppUserModelIdFmtId = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
+        private const uint AppUserModelIdPid = 5;
+        private const ushort VT_LPWSTR = 31;
+
+        [StructLayout(LayoutKind.Sequential, Pack = 4)]
+        private struct PROPERTYKEY
+        {
+            public Guid fmtid;
+            public uint pid;
+
+            public PROPERTYKEY(Guid formatId, uint propertyId)
+            {
+                fmtid = formatId;
+                pid = propertyId;
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROPVARIANT
+        {
+            public ushort vt;
+            public ushort wReserved1;
+            public ushort wReserved2;
+            public ushort wReserved3;
+            public IntPtr ptrVal;
+            public IntPtr ptrPad;
+
+            public static PROPVARIANT FromUnicodeString(string val)
+            {
+                PROPVARIANT pv = new PROPVARIANT();
+                pv.vt = VT_LPWSTR;
+                pv.wReserved1 = 0;
+                pv.wReserved2 = 0;
+                pv.wReserved3 = 0;
+                pv.ptrVal = Marshal.StringToCoTaskMemUni(val ?? "");
+                pv.ptrPad = IntPtr.Zero;
+                return pv;
+            }
+        }
+
+        [ComImport]
+        [Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IPropertyStore
+        {
+            [PreserveSig]
+            int GetCount(out uint cProps);
+
+            [PreserveSig]
+            int GetAt(uint iProp, out PROPERTYKEY pkey);
+
+            [PreserveSig]
+            int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);
+
+            [PreserveSig]
+            int SetValue(ref PROPERTYKEY key, ref PROPVARIANT propvar);
+
+            [PreserveSig]
+            int Commit();
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern int SetCurrentProcessExplicitAppUserModelID(string AppID);
+
+        [DllImport("shell32.dll", SetLastError = true)]
+        private static extern int SHGetPropertyStoreForWindow(
+            IntPtr hwnd,
+            ref Guid iid,
+            [Out, MarshalAs(UnmanagedType.Interface)] out IPropertyStore propertyStore);
+
+        [DllImport("ole32.dll")]
+        private static extern int PropVariantClear(ref PROPVARIANT pvar);
+
+        public static void TrySetProcessAppUserModelId(string appId)
+        {
+            if (string.IsNullOrWhiteSpace(appId)) return;
+            try
+            {
+                SetCurrentProcessExplicitAppUserModelID(appId);
+            }
+            catch
+            {
+            }
+        }
+
+        public static void TrySetWindowAppUserModelId(IntPtr hwnd, string appId)
+        {
+            if (hwnd == IntPtr.Zero || string.IsNullOrWhiteSpace(appId)) return;
+            try
+            {
+                Guid iid = IPropertyStoreGuid;
+                IPropertyStore store;
+                int hr = SHGetPropertyStoreForWindow(hwnd, ref iid, out store);
+                if (hr < 0 || store == null) return;
+
+                PROPVARIANT pv = PROPVARIANT.FromUnicodeString(appId);
+                try
+                {
+                    PROPERTYKEY key = new PROPERTYKEY(AppUserModelIdFmtId, AppUserModelIdPid);
+                    if (store.SetValue(ref key, ref pv) >= 0)
+                    {
+                        store.Commit();
+                    }
+                }
+                finally
+                {
+                    try { PropVariantClear(ref pv); } catch { }
+                    try { Marshal.FinalReleaseComObject(store); } catch { }
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+
     internal static class Program
     {
         [DllImport("user32.dll", SetLastError = true)]
@@ -157,6 +276,7 @@ namespace HuahuaToolboxV6
             }
             catch { }
 
+            Win32AppUserModelId.TrySetProcessAppUserModelId("HuahuaToolboxV6.MainStudio");
             EnablePerMonitorDpiAwareness();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -175,6 +295,8 @@ namespace HuahuaToolboxV6
         private const uint FLASHW_STOP = 0;
         private const uint FLASHW_TRAY = 0x00000002;
         private const uint FLASHW_TIMERNOFG = 0x0000000C;
+        private const int WM_NCLBUTTONDOWN = 0xA1;
+        private const int HTCAPTION = 2;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct FLASHWINFO
@@ -191,6 +313,12 @@ namespace HuahuaToolboxV6
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
         private WebView2 webView;
         private Panel fallbackPanel;
@@ -232,6 +360,17 @@ namespace HuahuaToolboxV6
         public bool IsShellClosing
         {
             get { return shellClosing; }
+        }
+
+        internal string CoreOrigin
+        {
+            get { return coreOrigin; }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Win32AppUserModelId.TrySetWindowAppUserModelId(Handle, "HuahuaToolboxV6.MainStudio");
         }
 
         private static void ObserveTask(Task task)
@@ -300,7 +439,28 @@ namespace HuahuaToolboxV6
             };
             Controls.Add(bootSplash);
 
-            Activated += delegate { StopTaskbarFlash(); };
+            Activated += delegate
+            {
+                StopTaskbarFlash();
+                if (Visible && WindowState != FormWindowState.Minimized && petAgentHost != null)
+                {
+                    petAgentHost.HidePopup();
+                }
+            };
+            Resize += delegate
+            {
+                if (Visible && WindowState != FormWindowState.Minimized && petAgentHost != null)
+                {
+                    petAgentHost.HidePopup();
+                }
+            };
+            VisibleChanged += delegate
+            {
+                if (Visible && WindowState != FormWindowState.Minimized && petAgentHost != null)
+                {
+                    petAgentHost.HidePopup();
+                }
+            };
             Shown += async delegate
             {
                 if (!yingceOnlyMode)
@@ -978,18 +1138,30 @@ namespace HuahuaToolboxV6
                     }
                     case "open_pet_agent_popup":
                     {
-                        bool startRt = JsonHelper.GetBool(root, "startRealtime", false);
-                        ObserveTask(EnsurePetAgentHost().OpenPopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds(), startRt));
+                        ToggleOrOpenUnifiedPetAgent(true);
                         break;
                     }
                     case "toggle_pet_agent_popup":
                     {
-                        ObserveTask(EnsurePetAgentHost().TogglePopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds()));
+                        ToggleOrOpenUnifiedPetAgent(false);
                         break;
                     }
                     case "hide_pet_agent_popup":
-                        EnsurePetAgentHost().HidePopup();
+                        if (petAgentHost != null)
+                        {
+                            petAgentHost.HidePopup();
+                        }
                         break;
+                    case "start_pet_popup_drag":
+                    {
+                        IntPtr popupHwnd = petAgentHost != null ? petAgentHost.GetPopupHandle() : IntPtr.Zero;
+                        if (popupHwnd != IntPtr.Zero)
+                        {
+                            ReleaseCapture();
+                            SendMessage(popupHwnd, WM_NCLBUTTONDOWN, new IntPtr(HTCAPTION), IntPtr.Zero);
+                        }
+                        break;
+                    }
                     case "restore_and_open_tool":
                     {
                         string toolId = JsonHelper.GetString(root, "toolId", "home");
@@ -1514,6 +1686,10 @@ namespace HuahuaToolboxV6
                         PostMessageToMainWebView(state);
                     });
             }
+            if (!string.IsNullOrEmpty(coreOrigin))
+            {
+                ttsHost.CoreOrigin = coreOrigin;
+            }
             return ttsHost;
         }
 
@@ -1968,6 +2144,14 @@ namespace HuahuaToolboxV6
                 {
                     return standaloneChatForm;
                 }
+                if (petAgentHost != null)
+                {
+                    Form petPopup = petAgentHost.GetPopupFormIfOwns(sourceCore);
+                    if (petPopup != null)
+                    {
+                        return petPopup;
+                    }
+                }
                 foreach (StandaloneChildWebForm child in detachedToolForms.Values)
                 {
                     if (child != null && !child.IsDisposed && child.OwnsCoreWebView(sourceCore))
@@ -2176,40 +2360,54 @@ namespace HuahuaToolboxV6
             return Rectangle.Empty;
         }
 
-        internal void TriggerTogglePetAgentFromShortcut()
+        private void ToggleOrOpenUnifiedPetAgent(bool preferExplicitOpen)
         {
             if (IsDisposed) return;
-            if (WindowState == FormWindowState.Minimized || !Visible)
+            if (Visible && WindowState != FormWindowState.Minimized)
             {
-                ObserveTask(EnsurePetAgentHost().TogglePopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds()));
+                if (petAgentHost != null)
+                {
+                    petAgentHost.HidePopup();
+                }
+                BringToFront();
+                Activate();
+                if (webView != null && webView.CoreWebView2 != null)
+                {
+                    var payload = new Dictionary<string, object> { { "type", "toggle_pet_agent_hud" } };
+                    webView.CoreWebView2.PostWebMessageAsJson(JsonHelper.Serialize(payload));
+                }
                 return;
             }
-            if (webView != null && webView.CoreWebView2 != null)
+
+            if (preferExplicitOpen)
             {
-                var payload = new Dictionary<string, object> { { "type", "toggle_pet_agent_hud" } };
-                webView.CoreWebView2.PostWebMessageAsJson(JsonHelper.Serialize(payload));
+                ObserveTask(EnsurePetAgentHost().OpenPopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds(), false));
             }
+            else
+            {
+                ObserveTask(EnsurePetAgentHost().TogglePopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds()));
+            }
+        }
+
+        internal void TriggerTogglePetAgentFromShortcut()
+        {
+            ToggleOrOpenUnifiedPetAgent(false);
         }
 
         private void OnNativePetAgentCommand(string cmd)
         {
             if (IsDisposed) return;
-            if (string.Equals(cmd, "toggle_realtime", StringComparison.OrdinalIgnoreCase))
-            {
-                ObserveTask(EnsurePetAgentHost().OpenPopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds(), true));
-                return;
-            }
-            if (string.Equals(cmd, "open_popup", StringComparison.OrdinalIgnoreCase))
-            {
-                ObserveTask(EnsurePetAgentHost().OpenPopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds(), false));
-                return;
-            }
-            ObserveTask(EnsurePetAgentHost().TogglePopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds()));
+            bool explicitOpen = string.Equals(cmd, "open_popup", StringComparison.OrdinalIgnoreCase);
+            ToggleOrOpenUnifiedPetAgent(explicitOpen);
         }
 
         private void RestoreMainShellAndOpenTool(string toolId, object paramsObj)
         {
             if (IsDisposed) return;
+            if (petAgentHost != null)
+            {
+                petAgentHost.HidePopup();
+            }
             if (!Visible) Show();
             if (WindowState == FormWindowState.Minimized)
             {
@@ -2425,12 +2623,18 @@ namespace HuahuaToolboxV6
                     new Size(1080, 760),
                     new Size(840, 640),
                     true,
-                    Icon);
+                    Icon,
+                    "HuahuaToolboxV6.StandaloneChat");
+                standaloneChatForm.Owner = null;
+                standaloneChatForm.ShowInTaskbar = true;
                 await standaloneChatForm.NavigateOrSwitchChannelAsync(url, safeCh);
                 standaloneChatForm.Show();
             }
             else
             {
+                standaloneChatForm.Owner = null;
+                standaloneChatForm.ShowInTaskbar = true;
+                standaloneChatForm.Text = "花花聊天";
                 if (!standaloneChatForm.Visible) standaloneChatForm.Show();
                 if (standaloneChatForm.WindowState == FormWindowState.Minimized)
                 {
@@ -2487,7 +2691,8 @@ namespace HuahuaToolboxV6
                 new Size(1280, 840),
                 new Size(900, 620),
                 false,
-                Icon);
+                Icon,
+                "");
             child.FormClosed += delegate { detachedToolForms.Remove(safeTool); };
             detachedToolForms[safeTool] = child;
             await child.NavigateOrSwitchChannelAsync(url, "");
@@ -2817,6 +3022,7 @@ namespace HuahuaToolboxV6
         private readonly CoreWebView2Environment webEnv;
         private readonly WebView2 childWebView = new WebView2 { Dock = DockStyle.Fill };
         private readonly bool hideInsteadOfClose;
+        private readonly string appUserModelId;
         private bool initialized;
 
         public StandaloneChildWebForm(
@@ -2826,11 +3032,13 @@ namespace HuahuaToolboxV6
             Size initialSize,
             Size minSize,
             bool hideOnUserClose,
-            Icon appIcon)
+            Icon appIcon,
+            string explicitAppUserModelId)
         {
             ownerShell = owner;
             webEnv = env;
             hideInsteadOfClose = hideOnUserClose;
+            appUserModelId = explicitAppUserModelId ?? "";
 
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             if (wa.Width <= 0 || wa.Height <= 0)
@@ -2842,6 +3050,7 @@ namespace HuahuaToolboxV6
             int clampedMinW = Math.Min(minSize.Width, clampedW);
             int clampedMinH = Math.Min(minSize.Height, clampedH);
 
+            Owner = null;
             Text = windowTitle;
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(clampedW, clampedH);
@@ -2862,6 +3071,15 @@ namespace HuahuaToolboxV6
                     Hide();
                 }
             };
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (!string.IsNullOrEmpty(appUserModelId))
+            {
+                Win32AppUserModelId.TrySetWindowAppUserModelId(Handle, appUserModelId);
+            }
         }
 
         public bool OwnsCoreWebView(CoreWebView2 core)

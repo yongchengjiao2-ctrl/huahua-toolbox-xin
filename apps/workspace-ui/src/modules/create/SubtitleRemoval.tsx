@@ -1,43 +1,39 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent } from "react";
 import {
-  Cpu,
+  CheckCircle2,
   Download,
   Eraser,
-  ExternalLink,
   Film,
   FolderOpen,
-  Layers,
-  RefreshCw,
+  ListVideo,
+  Play,
+  Plus,
   Sparkles,
+  Trash2,
   Upload,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg } from "@/core/api";
 import { authMediaUrl } from "@/core/conn";
+import { isInDesktopShell, openInExplorer, postDesktopShellMessage } from "@/core/desktop";
 import {
-  hideEmbeddedOverlays,
-  isInDesktopShell,
-  measureElementBounds,
-  onNativeOverlayState,
-  openInExplorer,
-  postDesktopShellMessage,
-} from "@/core/desktop";
-import {
-  Alert,
   Badge,
   Button,
-  Card,
+  EmptyState,
   Field,
+  IconButton,
   Page,
   PageHeader,
   Panel,
   PathPicker,
+  Progress,
+  Segmented,
   Select,
   Tag,
   toast,
   useFilePicker,
 } from "@/ui";
-import { RunBar, Workbench, useGeneration, useSessionState } from "./shared";
+import { Workbench, useSessionState } from "./shared";
 import s from "./create.module.css";
 
 interface SandboxFile {
@@ -54,148 +50,103 @@ interface CropBox {
   height: number;
 }
 
-interface VSRProbeResult {
-  available: boolean;
-  localMode: boolean;
-  launcherPath: string;
-  launcherSizeMb: number;
-  componentDir: string;
-  workingExePath: string;
-  configPath: string;
-  readyMarker: boolean;
-  components: {
-    pytorchCuda: boolean;
-    paddleOcr: boolean;
-    sttn: boolean;
-    proPainter: boolean;
-    lama: boolean;
-    modelFilesCount: number;
-  };
-  ffmpegAvailable: boolean;
-  ffmpegPath: string;
-  billingNotice: string;
-  downloadHint: string;
-}
+type RepairStrength = "standard" | "fine" | "fast";
 
 interface SubtitleRemovalResult {
   inputDisplayPath: string;
   outputDisplayPath: string;
   outputStreamUrl: string;
-  delogoFilter: string;
   frameWidth: number;
   frameHeight: number;
   chargedPoints?: number;
-  billingMode?: string;
-  engineNotice?: string;
+}
+
+interface QueueVideoItem {
+  id: string;
+  name: string;
+  inputPath: string;
+  rawFile?: File;
+  previewUrl: string;
+  isBlobUrl?: boolean;
+  status: "pending" | "uploading" | "processing" | "done" | "error";
+  errorText?: string;
+  result?: SubtitleRemovalResult;
 }
 
 function clampBox(next: CropBox): CropBox {
-  const x = Math.max(1, Math.min(90, Math.round(next.x)));
-  const y = Math.max(1, Math.min(92, Math.round(next.y)));
+  const x = Math.max(1, Math.min(92, Math.round(next.x)));
+  const y = Math.max(1, Math.min(93, Math.round(next.y)));
   const width = Math.max(5, Math.min(96, Math.min(98 - x, Math.round(next.width))));
   const height = Math.max(4, Math.min(45, Math.min(98 - y, Math.round(next.height))));
   return { x, y, width, height };
 }
 
+function isAbsoluteLocalPath(p: string): boolean {
+  return /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith("\\\\") || p.startsWith("/");
+}
+
+function baseFileName(p: string): string {
+  const clean = p.replace(/[\\/]+$/, "");
+  const parts = clean.split(/[\\/]/);
+  return parts[parts.length - 1] || clean || "未命名视频.mp4";
+}
+
 const BOX_PRESETS: Array<{ label: string; box: CropBox }> = [
-  { label: "底部双行字幕", box: { x: 10, y: 76, width: 80, height: 14 } },
-  { label: "底部单行字幕", box: { x: 12, y: 82, width: 76, height: 9 } },
-  { label: "顶部水印 / 标题", box: { x: 10, y: 5, width: 80, height: 11 } },
+  { label: "底部常规短剧字幕区", box: { x: 10, y: 80, width: 80, height: 10 } },
+  { label: "偏下双行字幕区", box: { x: 8, y: 74, width: 84, height: 15 } },
+  { label: "顶部水印/贴字区", box: { x: 8, y: 5, width: 84, height: 11 } },
+  { label: "右上角角标区", box: { x: 73, y: 5, width: 22, height: 10 } },
+];
+
+const STRENGTH_ITEMS: Array<{ value: RepairStrength; label: string; desc: string }> = [
+  { value: "standard", label: "标准无痕", desc: "画质与速度均衡，适合绝大多数短剧硬字幕与台标擦除" },
+  { value: "fine", label: "精细重绘", desc: "边缘过渡更柔和细腻，适合复杂动态背景与双行大字幕" },
+  { value: "fast", label: "极速处理", desc: "高吞吐快速成片，适合大批量剧集快速导出" },
 ];
 
 export default function SubtitleRemoval({ tool }: ToolPageProps) {
   const inShell = isInDesktopShell();
-  const [vsrProbe, setVsrProbe] = useState<VSRProbeResult | null>(null);
-  const [probingVsr, setProbingVsr] = useState(true);
-  const [vsrMountPath, setVsrMountPath] = useSessionState<string>("sub:vsrMount", "");
-  const [vsrDocked, setVsrDocked] = useState(false);
-  const [launchingVsr, setLaunchingVsr] = useState(false);
 
-  const [videos, setVideos] = useState<SandboxFile[]>([]);
-  const [uploadingVideo, setUploadingVideo] = useState(false);
-  const [selectedVideo, setSelectedVideo] = useSessionState<string>("sub:video", "");
+  const [sandboxVideos, setSandboxVideos] = useState<SandboxFile[]>([]);
+  const [queue, setQueue] = useState<QueueVideoItem[]>([]);
+  const [activeId, setActiveId] = useState<string>("");
+  const [localPathDraft, setLocalPathDraft] = useState<string>("");
+  const [stageDragOver, setStageDragOver] = useState(false);
+
+  const [strength, setStrength] = useSessionState<RepairStrength>("sub:strength", "standard");
   const [outputDir, setOutputDir] = useSessionState<string>("sub:outDir", "");
-  const [box, setBox] = useSessionState<CropBox>("sub:box", { x: 10, y: 76, width: 80, height: 14 });
+  const [box, setBox] = useSessionState<CropBox>("sub:box", { x: 10, y: 80, width: 80, height: 10 });
 
-  const gen = useGeneration<SubtitleRemovalResult>("sub");
+  const [runningBatch, setRunningBatch] = useState(false);
+  const [batchProgressPct, setBatchProgressPct] = useState(0);
+  const [batchStepLabel, setBatchStepLabel] = useState("");
+  const [previewMode, setPreviewMode] = useState<"source" | "result">("source");
 
-  const dockStageRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const resultVideoRef = useRef<HTMLVideoElement | null>(null);
+  const blobUrlsRef = useRef<string[]>([]);
   const dragRef = useRef<{ mode: "move" | "resize"; startX: number; startY: number; orig: CropBox } | null>(null);
 
-  const probeVSR = useCallback(async () => {
-    setProbingVsr(true);
-    try {
-      const res = await api.get<VSRProbeResult>("/api/v1/creation/vsr/probe", {
-        skipAuthPrompt: true,
-        skipLicensePrompt: true,
+  // Ensure any legacy embedded external overlay is hidden — subtitle removal is 100% built-in!
+  useEffect(() => {
+    if (inShell) {
+      postDesktopShellMessage({
+        type: "hide_embedded_overlays",
+        action: "hide_embedded_overlays",
+        target: "vsr",
       });
-      setVsrProbe(res);
-    } catch {
-      setVsrProbe(null);
-    } finally {
-      setProbingVsr(false);
     }
-  }, []);
-
-  const loadFiles = useCallback(async () => {
-    try {
-      const res = await api.get<{ files: SandboxFile[] }>("/api/v1/sandbox/files");
-      const vids = (res.files || []).filter((f) => f.kind === "video");
-      setVideos(vids);
-      setSelectedVideo((prev) => (prev ? prev : vids[0]?.displayPath || ""));
-    } catch {
-      /* ignore */
-    }
-  }, [setSelectedVideo]);
-
-  useEffect(() => {
-    void probeVSR();
-    void loadFiles();
-  }, [probeVSR, loadFiles]);
-
-  // Listen for native VSR host overlay state & clean up docked overlay on unmount
-  useEffect(() => {
-    if (!inShell) return;
-    const unsub = onNativeOverlayState((st) => {
-      if (st.target === "vsr") {
-        setVsrDocked(Boolean(st.visible && st.mode === "dock"));
-      }
-    });
     return () => {
-      unsub();
-      postDesktopShellMessage({ type: "hide_embedded_overlays", action: "hide_embedded_overlays", target: "vsr" });
-    };
-  }, [inShell]);
-
-  // Keep docked VSR bounds synced while docked
-  useEffect(() => {
-    if (!inShell || !vsrDocked || !dockStageRef.current) return;
-    const el = dockStageRef.current;
-    const sync = () => {
-      const bounds = measureElementBounds(el);
-      if (bounds.width > 40 && bounds.height > 40) {
+      if (inShell) {
         postDesktopShellMessage({
-          type: "update_overlay_bounds",
-          action: "update_overlay_bounds",
+          type: "hide_embedded_overlays",
+          action: "hide_embedded_overlays",
           target: "vsr",
-          bounds,
         });
       }
-    };
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    window.addEventListener("scroll", sync, true);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("scroll", sync, true);
-    };
-  }, [inShell, vsrDocked]);
-
-  useEffect(() => {
-    return () => {
+      blobUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      blobUrlsRef.current = [];
       [previewVideoRef.current, resultVideoRef.current].forEach((v) => {
         if (!v) return;
         v.pause();
@@ -203,75 +154,112 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
         v.load();
       });
     };
+  }, [inShell]);
+
+  const loadSandboxVideos = useCallback(async () => {
+    try {
+      const res = await api.get<{ files: SandboxFile[] }>("/api/v1/sandbox/files", {
+        skipAuthPrompt: true,
+      });
+      const vids = (res.files || []).filter((f) => f.kind === "video");
+      setSandboxVideos(vids);
+      setQueue((prev) => {
+        if (prev.length > 0 || vids.length === 0) return prev;
+        const first = vids[0];
+        const initItem: QueueVideoItem = {
+          id: `sb_${Date.now()}`,
+          name: first.name || baseFileName(first.displayPath),
+          inputPath: first.displayPath,
+          previewUrl: authMediaUrl(first.streamUrl),
+          status: "pending",
+        };
+        setActiveId(initItem.id);
+        return [initItem];
+      });
+    } catch {
+      /* ignore */
+    }
   }, []);
 
-  const handleOpenVsr = async (mode: "dock" | "window") => {
-    if (inShell) {
-      const bounds = mode === "dock" && dockStageRef.current ? measureElementBounds(dockStageRef.current) : null;
-      postDesktopShellMessage({
-        type: "open_vsr_host",
-        action: "open_vsr_host",
-        mode,
-        bounds,
-      });
-      if (mode === "dock") setVsrDocked(true);
-      toast.success(mode === "dock" ? "正在停靠嵌入本机 VSR AI 去字幕工作区…" : "正在独立大窗拉起本机 VSR AI 去字幕引擎…");
+  useEffect(() => {
+    void loadSandboxVideos();
+  }, [loadSandboxVideos]);
+
+  const addLocalFilesToQueue = useCallback((files: File[]) => {
+    const valid = files.filter(
+      (f) => /\.(mp4|mov|mkv|avi|webm|m4v|flv|ts)$/i.test(f.name) || f.type.startsWith("video/")
+    );
+    if (valid.length === 0) {
+      toast.warning("请选择常见视频格式文件（MP4 / MOV / MKV / AVI / WEBM）");
       return;
     }
+    const added: QueueVideoItem[] = valid.map((f, idx) => {
+      const blobUrl = URL.createObjectURL(f);
+      blobUrlsRef.current.push(blobUrl);
+      const nativePath = String((f as unknown as { path?: string }).path || "");
+      return {
+        id: `file_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        name: f.name,
+        inputPath: nativePath,
+        rawFile: nativePath ? undefined : f,
+        previewUrl: blobUrl,
+        isBlobUrl: true,
+        status: "pending",
+      };
+    });
+    setQueue((prev) => [...prev, ...added]);
+    setActiveId(added[0].id);
+    setPreviewMode("source");
+    toast.success(`已加入 ${added.length} 个视频到无痕去字幕队列`);
+  }, []);
 
-    setLaunchingVsr(true);
-    try {
-      const res = await api.post<{ launched?: boolean; exePath?: string }>("/api/v1/creation/vsr/launch", {});
-      if (res.launched) {
-        toast.success(`已拉起本机 VSR AI 去字幕引擎（0 积分离线算力）`);
-      }
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setLaunchingVsr(false);
-    }
+  const [pickVideos, uploadInputNode] = useFilePicker(addLocalFilesToQueue, {
+    accept: ".mp4,.mov,.mkv,.avi,.webm,.m4v,video/*",
+    multiple: true,
+  });
+
+  const handleAddPathToQueue = (rawPath: string) => {
+    const clean = rawPath.trim();
+    if (!clean) return;
+    const sbHit = sandboxVideos.find((v) => v.displayPath === clean);
+    const stream = sbHit
+      ? authMediaUrl(sbHit.streamUrl)
+      : isAbsoluteLocalPath(clean)
+        ? authMediaUrl(`/api/v1/studio/reviews/local-stream?path=${encodeURIComponent(clean)}`)
+        : authMediaUrl(`/api/v1/sandbox/media?path=${encodeURIComponent(clean)}`);
+
+    const item: QueueVideoItem = {
+      id: `path_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: sbHit?.name || baseFileName(clean),
+      inputPath: clean,
+      previewUrl: stream,
+      status: "pending",
+    };
+    setQueue((prev) => [...prev, item]);
+    setActiveId(item.id);
+    setLocalPathDraft("");
+    setPreviewMode("source");
   };
 
-  const handleLinkVsrDir = async () => {
-    if (!vsrMountPath.trim()) {
-      toast.warning("请先通过路径选择器选择 VSR 组件目录或 vsr-embedded.exe");
-      return;
-    }
-    try {
-      const next = await api.post<VSRProbeResult>("/api/v1/creation/vsr/link", { path: vsrMountPath.trim() });
-      setVsrProbe(next);
-      toast.success(next.available ? "已成功挂载本机 VSR 组件路径！" : "路径已保存，请确认目录内包含 vsr-embedded.exe");
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
+  const handleRemoveQueueItem = (id: string) => {
+    setQueue((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      if (activeId === id) {
+        setActiveId(next[0]?.id || "");
+      }
+      return next;
+    });
   };
 
-  const [pickUploadVideo, uploadInputNode] = useFilePicker(
-    async (files) => {
-      const f = files[0];
-      if (!f) return;
-      setUploadingVideo(true);
-      try {
-        const fd = new FormData();
-        fd.append("subdir", "media");
-        fd.append("file", f, f.name);
-        const res = await api<{ displayPath?: string }>("/api/v1/editing/sandbox/upload", {
-          method: "POST",
-          body: fd,
-        });
-        if (res?.displayPath) {
-          setSelectedVideo(res.displayPath);
-          toast.success(`已上传视频：${f.name}`);
-        }
-        await loadFiles();
-      } catch (e) {
-        toast.error(errMsg(e));
-      } finally {
-        setUploadingVideo(false);
-      }
-    },
-    { accept: ".mp4,.mov,.mkv,.avi,.webm,.m4v", multiple: false }
-  );
+  const handleStageDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setStageDragOver(false);
+    const dropped = Array.from(e.dataTransfer?.files || []);
+    if (dropped.length > 0) {
+      addLocalFilesToQueue(dropped);
+    }
+  };
 
   const updateBoxKey = (key: keyof CropBox, val: number) => {
     setBox((prev) => clampBox({ ...prev, [key]: val }));
@@ -302,29 +290,137 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
     dragRef.current = null;
   };
 
-  const handleRunFreeDelogo = async () => {
-    if (!selectedVideo.trim()) {
-      toast.warning("请先选择或上传源视频文件");
+  const activeItem = useMemo(
+    () => queue.find((item) => item.id === activeId) || queue[0] || null,
+    [queue, activeId]
+  );
+
+  const handleStartSubtitleRemoval = async () => {
+    if (queue.length === 0) {
+      toast.warning("请先拖入或选择需要去字幕的视频文件");
       return;
     }
-    const res = await gen.run(() =>
-      api.post<SubtitleRemovalResult>("/api/v1/creation/subtitle-removal", {
-        inputVideoPath: selectedVideo.trim(),
-        outputDir: outputDir.trim() || undefined,
-        unit: "percent",
-        x: box.x,
-        y: box.y,
-        width: box.width,
-        height: box.height,
-      })
-    );
-    if (res) {
-      toast.success("本地免费 FFmpeg delogo 区域擦除完成（0 积分）");
+
+    // Process pending/error items, or re-process active item if all are already done
+    const targets = queue.filter((q) => q.status !== "done");
+    const runList = targets.length > 0 ? targets : activeItem ? [activeItem] : [];
+    if (runList.length === 0) return;
+
+    setRunningBatch(true);
+    setBatchProgressPct(4);
+
+    let successCount = 0;
+    let lastDoneId = "";
+
+    try {
+      for (let i = 0; i < runList.length; i++) {
+        const cur = runList[i];
+        const basePct = Math.round((i / runList.length) * 100);
+        const spanPct = Math.round(100 / runList.length);
+        setActiveId(cur.id);
+        setPreviewMode("source");
+
+        let resolvedInputPath = cur.inputPath;
+
+        // Upload browser File first if no native path is available
+        if (!resolvedInputPath && cur.rawFile) {
+          setBatchStepLabel(`正在准备视频 (${i + 1}/${runList.length})：${cur.name}`);
+          setQueue((prev) =>
+            prev.map((x) => (x.id === cur.id ? { ...x, status: "uploading", errorText: undefined } : x))
+          );
+          const fd = new FormData();
+          fd.append("subdir", "media");
+          fd.append("file", cur.rawFile, cur.rawFile.name);
+          const upRes = await api<{ displayPath?: string }>("/api/v1/editing/sandbox/upload", {
+            method: "POST",
+            body: fd,
+          });
+          resolvedInputPath = upRes?.displayPath || "";
+          if (!resolvedInputPath) {
+            throw new Error(`未能载入视频「${cur.name}」`);
+          }
+          setQueue((prev) =>
+            prev.map((x) => (x.id === cur.id ? { ...x, inputPath: resolvedInputPath } : x))
+          );
+        }
+
+        setBatchStepLabel(`正在无痕去字幕 (${i + 1}/${runList.length})：${cur.name}`);
+        setQueue((prev) =>
+          prev.map((x) => (x.id === cur.id ? { ...x, status: "processing", errorText: undefined } : x))
+        );
+
+        let tickPct = basePct + Math.min(12, Math.round(spanPct * 0.15));
+        setBatchProgressPct(tickPct);
+        const ticker = window.setInterval(() => {
+          tickPct = Math.min(basePct + Math.round(spanPct * 0.88), tickPct + 4);
+          setBatchProgressPct(tickPct);
+        }, 450);
+
+        try {
+          const res = await api.post<SubtitleRemovalResult>("/api/v1/creation/subtitle-removal", {
+            inputVideoPath: resolvedInputPath,
+            outputDir: outputDir.trim() || undefined,
+            unit: "percent",
+            x: box.x,
+            y: box.y,
+            width: box.width,
+            height: box.height,
+            strength,
+            mode: strength,
+          });
+
+          window.clearInterval(ticker);
+          successCount += 1;
+          lastDoneId = cur.id;
+          setQueue((prev) =>
+            prev.map((x) => (x.id === cur.id ? { ...x, status: "done", result: res } : x))
+          );
+          setBatchProgressPct(Math.min(100, Math.round(((i + 1) / runList.length) * 100)));
+        } catch (itemErr) {
+          window.clearInterval(ticker);
+          const msg = errMsg(itemErr);
+          setQueue((prev) =>
+            prev.map((x) => (x.id === cur.id ? { ...x, status: "error", errorText: msg } : x))
+          );
+          toast.error(`「${cur.name}」处理失败：${msg}`);
+        }
+      }
+
+      if (successCount > 0) {
+        setBatchProgressPct(100);
+        setBatchStepLabel(`已完成 ${successCount} 条视频原生无痕去字幕`);
+        if (lastDoneId) {
+          setActiveId(lastDoneId);
+          setPreviewMode("result");
+        }
+        toast.success(`原生无痕去字幕完成（成功 ${successCount} 条 · 0 积分免费）`);
+      }
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setRunningBatch(false);
     }
   };
 
-  const activeVid = useMemo(() => videos.find((v) => v.displayPath === selectedVideo) || null, [videos, selectedVideo]);
-  const r = gen.result;
+  const handleOpenOutputFolder = async () => {
+    const outFile = activeItem?.result?.outputDisplayPath || queue.find((q) => q.result?.outputDisplayPath)?.result?.outputDisplayPath || "";
+    const target = outputDir.trim() || outFile;
+    if (!target) {
+      toast.info("请先指定输出目录或完成至少一条去字幕任务");
+      return;
+    }
+    if (inShell) {
+      const isFile = Boolean(!outputDir.trim() && outFile);
+      const res = await openInExplorer(target, isFile);
+      if (!res.ok && res.error) toast.warning(res.error);
+    } else {
+      toast.info(`输出位置：${target}`);
+    }
+  };
+
+  const doneCount = queue.filter((q) => q.status === "done").length;
+  const pendingCount = queue.filter((q) => q.status !== "done").length;
+  const activeStrengthInfo = STRENGTH_ITEMS.find((x) => x.value === strength) || STRENGTH_ITEMS[0];
 
   return (
     <Page width="full" className={s.cq}>
@@ -332,313 +428,457 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="直连本机 74.4MB VSR 离线 AI 深度去字幕/去水印引擎（PyTorch CUDA + PaddleOCR PP-OCRv5 + STTN/ProPainter/LaMa），并提供零扣费本地 FFmpeg delogo 快捷兜底"
-        badge={<Badge tone="success">本地算力 · 0 积分免费</Badge>}
+        description="内置花花原生智能去字幕引擎，无需打开任何外部窗口，框选字幕或台标区域即可一键批量无痕擦除"
+        badge={<Badge tone="success">花花原生智能去字幕引擎 · 本地免费 0 积分</Badge>}
         actions={
-          <>
-            <Button variant="primary" icon={<Sparkles size={14} />} loading={launchingVsr} onClick={() => void handleOpenVsr("window")}>
-              独立启动 VSR AI 去字幕
+          <div className="hh-row hh-gap-2">
+            <Button variant="soft" icon={<Plus size={14} />} onClick={pickVideos} disabled={runningBatch}>
+              添加本地视频
             </Button>
-            {inShell && (
-              <Button icon={<Layers size={14} />} onClick={() => void handleOpenVsr("dock")}>
-                {vsrDocked ? "刷新停靠嵌入" : "停靠嵌入工作区"}
+            {(outputDir.trim() || doneCount > 0) && (
+              <Button icon={<FolderOpen size={14} />} onClick={() => void handleOpenOutputFolder()}>
+                打开输出目录
               </Button>
             )}
-            <Button icon={<RefreshCw size={14} />} loading={probingVsr} onClick={() => void probeVSR()}>
-              重新检测环境
-            </Button>
-          </>
+          </div>
         }
       />
 
-      <div className="hh-col hh-gap-4">
-        {/* 真 VSR 本地离线 AI 引擎状态卡片 */}
-        <Card variant="accent" padding="default">
-          <div className="hh-col hh-gap-3">
-            <div className="hh-between hh-row-wrap hh-gap-3">
-              <div className="hh-col hh-gap-1" style={{ flex: "1 1 360px", minWidth: 0 }}>
-                <div className="hh-row-wrap hh-gap-2">
-                  <strong style={{ fontSize: "var(--fs-14)", display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <Cpu size={16} style={{ color: "var(--accent-text)" }} />
-                    VSR 真实 AI 视频去字幕 / 去水印引擎（vsr-embedded.exe）
-                  </strong>
-                  <Badge tone={vsrProbe?.available ? "success" : "warning"} dot>
-                    {probingVsr ? "正在探测…" : vsrProbe?.available ? "本机已就绪 · 0 积分" : "未检测到 VSR 组件"}
-                  </Badge>
+      <Workbench
+        input={
+          <Panel
+            title="视频画面预览与字幕擦除框定位"
+            icon={<Film />}
+            subtitle="直接在视频画面上拖拽或缩放擦除框，覆盖需要抹除的字幕或角标区域"
+            actions={
+              activeItem?.result?.outputStreamUrl ? (
+                <Segmented<"source" | "result">
+                  value={previewMode}
+                  onChange={setPreviewMode}
+                  items={[
+                    { value: "source", label: "原片框选定位" },
+                    { value: "result", label: "无痕成片预览" },
+                  ]}
+                />
+              ) : undefined
+            }
+          >
+            <div className="hh-col hh-gap-3">
+              {/* 快捷框位预设条 */}
+              <div className="hh-row-wrap hh-between hh-gap-2">
+                <div className={s.chips}>
+                  <span className="hh-xs hh-subtle" style={{ alignSelf: "center" }}>
+                    快捷定位预设：
+                  </span>
+                  {BOX_PRESETS.map((p) => {
+                    const isMatch =
+                      box.x === p.box.x &&
+                      box.y === p.box.y &&
+                      box.width === p.box.width &&
+                      box.height === p.box.height;
+                    return (
+                      <Tag key={p.label} active={isMatch} onClick={() => {
+                        setPreviewMode("source");
+                        setBox(clampBox(p.box));
+                      }}>
+                        {p.label}
+                      </Tag>
+                    );
+                  })}
                 </div>
-
-                <div className={s.chips} style={{ marginTop: 4 }}>
-                  <Badge tone={vsrProbe?.launcherPath ? "success" : "neutral"}>
-                    启动器 {vsrProbe?.launcherPath ? `(${vsrProbe.launcherSizeMb} MB)` : "未发现"}
-                  </Badge>
-                  <Badge tone={vsrProbe?.components?.pytorchCuda ? "success" : "neutral"}>PyTorch CUDA</Badge>
-                  <Badge tone={vsrProbe?.components?.paddleOcr ? "success" : "neutral"}>PaddleOCR PP-OCRv5</Badge>
-                  <Badge tone={vsrProbe?.components?.sttn ? "success" : "neutral"}>STTN</Badge>
-                  <Badge tone={vsrProbe?.components?.proPainter ? "success" : "neutral"}>ProPainter</Badge>
-                  <Badge tone={vsrProbe?.components?.lama ? "success" : "neutral"}>LaMa</Badge>
-                  {vsrProbe?.components?.modelFilesCount ? (
-                    <Badge tone="info">权重文件 {vsrProbe.components.modelFilesCount} 项</Badge>
-                  ) : null}
-                </div>
-
-                {vsrProbe?.workingExePath && (
-                  <div className="hh-xs hh-subtle hh-mono hh-ellipsis" title={vsrProbe.workingExePath}>
-                    引擎路径：{vsrProbe.workingExePath}
-                  </div>
-                )}
-                {vsrProbe?.componentDir && (
-                  <div className="hh-xs hh-subtle hh-mono hh-ellipsis" title={vsrProbe.componentDir}>
-                    模型目录：{vsrProbe.componentDir}
-                  </div>
+                {activeItem && (
+                  <Badge tone="neutral">{activeItem.name}</Badge>
                 )}
               </div>
 
-              <div className="hh-row-wrap hh-gap-2">
-                {vsrProbe?.available && (
-                  <Button variant="primary" size="sm" icon={<ExternalLink size={14} />} loading={launchingVsr} onClick={() => void handleOpenVsr("window")}>
-                    启动 VSR 引擎
-                  </Button>
-                )}
-                {inShell && vsrDocked && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      hideEmbeddedOverlays("all");
-                      setVsrDocked(false);
-                    }}
-                  >
-                    收起停靠窗口
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            {!vsrProbe?.available && !probingVsr && (
-              <Alert tone="warning" title="未检测到 VSR 组件包（vsr-embedded.exe / vsr-20261013）">
-                {vsrProbe?.downloadHint || "请选择本机已有 VSR 组件目录挂载，或使用下方免费的 FFmpeg delogo 快速区域擦除。"}
-              </Alert>
-            )}
-
-            <div className="hh-row hh-gap-2" style={{ alignItems: "flex-end" }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <Field label="手动挂载本机 VSR 组件目录 / vsr-embedded.exe">
-                  <PathPicker
-                    mode="file-or-folder"
-                    value={vsrMountPath}
-                    onChange={setVsrMountPath}
-                    filters={[{ name: "VSR 启动器", extensions: ["exe"] }]}
-                    title="选择 VSR 组件目录或 vsr-embedded.exe"
-                    placeholder="选择包含 vsr-embedded.exe 或 vsr-20261013 的本地路径…"
-                  />
-                </Field>
-              </div>
-              <Button icon={<FolderOpen size={14} />} onClick={() => void handleLinkVsrDir()}>
-                保存并挂载
-              </Button>
-            </div>
-          </div>
-        </Card>
-
-        {inShell && vsrDocked && (
-          <div ref={dockStageRef} className={s.nativeDockStage}>
-            <strong>VSR AI 去字幕原生窗口停靠区</strong>
-            <span className="hh-xs hh-muted">原生 Win32 嵌入窗口将自动覆盖停靠在此区域，切换页面时自动隐藏。</span>
-          </div>
-        )}
-
-        {/* 本地免费 FFmpeg delogo 快捷擦除兜底（严格零扣费！） */}
-        <Workbench
-          input={
-            <Panel
-              title="本地免费 FFmpeg delogo 快捷框选（0 积分兜底）"
-              subtitle="无需 AI 模型即可快速模糊/擦除固定位置角标或水印，绝不扣除任何云端积分"
-            >
-              <div ref={stageRef} className={s.cropStage}>
-                {activeVid ? (
-                  <video
-                    ref={previewVideoRef}
-                    src={authMediaUrl(activeVid.streamUrl)}
-                    muted
-                    loop
-                    autoPlay
-                    playsInline
-                    className={s.cropVideo}
-                  />
-                ) : (
-                  <div className={s.cropEmpty}>
-                    <Film size={28} />
-                    <span>选择本地视频文件或沙箱测试视频后可拖拽定位擦除区域</span>
-                  </div>
-                )}
+              {/* 交互式预览与拖拽擦除框舞台 */}
+              {previewMode === "result" && activeItem?.result?.outputStreamUrl ? (
                 <div
-                  className={s.cropBox}
                   style={{
-                    left: `${box.x}%`,
-                    top: `${box.y}%`,
-                    width: `${box.width}%`,
-                    height: `${box.height}%`,
+                    borderRadius: "var(--r-md)",
+                    overflow: "hidden",
+                    border: "1px solid var(--border)",
+                    background: "#0a0b0f",
                   }}
-                  onPointerDown={onBoxPointerDown("move")}
-                  onPointerMove={onBoxPointerMove}
-                  onPointerUp={onBoxPointerUp}
-                  onPointerCancel={onBoxPointerUp}
                 >
-                  <span className={s.cropLabel}>delogo 免费擦除框</span>
+                  <video
+                    ref={resultVideoRef}
+                    key={activeItem.result.outputStreamUrl}
+                    controls
+                    autoPlay
+                    src={authMediaUrl(activeItem.result.outputStreamUrl)}
+                    style={{ width: "100%", maxHeight: 460, display: "block", background: "#0a0b0f" }}
+                  />
+                </div>
+              ) : (
+                <div
+                  ref={stageRef}
+                  className={s.cropStage}
+                  style={
+                    stageDragOver
+                      ? { outline: "2px dashed var(--accent)", outlineOffset: -4 }
+                      : undefined
+                  }
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setStageDragOver(true);
+                  }}
+                  onDragLeave={() => setStageDragOver(false)}
+                  onDrop={handleStageDrop}
+                >
+                  {activeItem?.previewUrl ? (
+                    <video
+                      ref={previewVideoRef}
+                      key={activeItem.previewUrl}
+                      src={activeItem.previewUrl}
+                      controls
+                      muted
+                      loop
+                      playsInline
+                      className={s.cropVideo}
+                    />
+                  ) : (
+                    <div
+                      className={s.cropEmpty}
+                      style={{ cursor: "pointer", padding: "36px 20px" }}
+                      onClick={pickVideos}
+                    >
+                      <Upload size={30} style={{ color: "var(--accent-text)" }} />
+                      <strong>拖入单个或多个视频文件，或点击此处选择本地视频</strong>
+                      <span className="hh-xs hh-subtle">
+                        支持 MP4 / MOV / MKV / AVI / WEBM，内置原生无痕去字幕，无需启动任何外部界面
+                      </span>
+                    </div>
+                  )}
+
                   <div
-                    className={s.cropHandle}
-                    onPointerDown={onBoxPointerDown("resize")}
+                    className={s.cropBox}
+                    style={{
+                      left: `${box.x}%`,
+                      top: `${box.y}%`,
+                      width: `${box.width}%`,
+                      height: `${box.height}%`,
+                    }}
+                    onPointerDown={onBoxPointerDown("move")}
                     onPointerMove={onBoxPointerMove}
                     onPointerUp={onBoxPointerUp}
                     onPointerCancel={onBoxPointerUp}
+                  >
+                    <span className={s.cropLabel}>字幕擦除框 ({box.width}% × {box.height}%)</span>
+                    <div
+                      className={s.cropHandle}
+                      onPointerDown={onBoxPointerDown("resize")}
+                      onPointerMove={onBoxPointerMove}
+                      onPointerUp={onBoxPointerUp}
+                      onPointerCancel={onBoxPointerUp}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* X / Y / 宽 / 高 精细微调滑块 */}
+              <div className={s.formRow}>
+                <div className={s.rangeField}>
+                  <div className={s.rangeHead}>
+                    <span>X 横向位置</span>
+                    <span className="hh-mono">{box.x}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={92}
+                    value={box.x}
+                    className={s.rangeInput}
+                    onChange={(e) => updateBoxKey("x", Number(e.target.value))}
+                  />
+                </div>
+                <div className={s.rangeField}>
+                  <div className={s.rangeHead}>
+                    <span>Y 纵向位置</span>
+                    <span className="hh-mono">{box.y}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={93}
+                    value={box.y}
+                    className={s.rangeInput}
+                    onChange={(e) => updateBoxKey("y", Number(e.target.value))}
+                  />
+                </div>
+                <div className={s.rangeField}>
+                  <div className={s.rangeHead}>
+                    <span>擦除框宽度</span>
+                    <span className="hh-mono">{box.width}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={5}
+                    max={96}
+                    value={box.width}
+                    className={s.rangeInput}
+                    onChange={(e) => updateBoxKey("width", Number(e.target.value))}
+                  />
+                </div>
+                <div className={s.rangeField}>
+                  <div className={s.rangeHead}>
+                    <span>擦除框高度</span>
+                    <span className="hh-mono">{box.height}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={4}
+                    max={45}
+                    value={box.height}
+                    className={s.rangeInput}
+                    onChange={(e) => updateBoxKey("height", Number(e.target.value))}
                   />
                 </div>
               </div>
-              <div className="hh-xs hh-subtle" style={{ textAlign: "center", marginTop: 8 }}>
-                坐标：X {box.x}% · Y {box.y}% · 宽 {box.width}% · 高 {box.height}%
-              </div>
-            </Panel>
-          }
-          output={
-            <div className={s.benchOutput}>
-              <Panel
-                title="FFmpeg 免费区域擦除参数"
-                icon={<Eraser />}
-                actions={
-                  <Button size="sm" variant="soft" icon={<Upload size={13} />} loading={uploadingVideo} onClick={pickUploadVideo}>
-                    上传本地视频
-                  </Button>
-                }
-                footer={
-                  <RunBar hint={<Badge tone="success">本地 FFmpeg 兜底 · 0 积分免费</Badge>}>
-                    <Button variant="primary" icon={<Eraser size={14} />} loading={gen.running} onClick={handleRunFreeDelogo}>
-                      执行免费 FFmpeg 区域擦除
-                    </Button>
-                  </RunBar>
-                }
-              >
-                <div className={s.formCol}>
-                  <Field label="源视频文件路径" required hint="桌面端直接用系统资源管理器选择任意本机 MP4/MOV/MKV">
-                    <PathPicker
-                      mode="file"
-                      value={selectedVideo}
-                      onChange={setSelectedVideo}
-                      filters={[{ name: "视频文件", extensions: ["mp4", "mov", "mkv", "avi", "webm"] }]}
-                      title="选择要去字幕/水印的源视频"
-                      placeholder="选择本地视频绝对路径，或从下方沙箱列表选取…"
-                    />
-                  </Field>
+            </div>
+          </Panel>
+        }
+        output={
+          <div className={s.benchOutput}>
+            <Panel
+              title="原生无痕去字幕设置与批量队列"
+              icon={<Sparkles />}
+              actions={
+                <Button size="sm" variant="soft" icon={<Upload size={13} />} onClick={pickVideos} disabled={runningBatch}>
+                  批量添加视频
+                </Button>
+              }
+            >
+              <div className="hh-col hh-gap-4">
+                {/* 1. 修复强度 */}
+                <Field label="修复强度" hint={activeStrengthInfo.desc}>
+                  <Segmented<RepairStrength>
+                    value={strength}
+                    onChange={setStrength}
+                    items={STRENGTH_ITEMS.map((it) => ({ value: it.value, label: it.label }))}
+                  />
+                </Field>
 
-                  {videos.length > 0 && (
-                    <Field label="或从沙箱测试视频快速选取">
-                      <Select
-                        value={videos.some((v) => v.displayPath === selectedVideo) ? selectedVideo : ""}
-                        onChange={(e) => e.target.value && setSelectedVideo(e.target.value)}
-                        placeholder="-- 快捷选用沙箱测试视频 --"
-                        options={videos.map((v) => ({ value: v.displayPath, label: v.displayPath }))}
-                      />
-                    </Field>
-                  )}
-
-                  <Field label="输出保存目录（可选，留空保存到源视频同级 subtitle_removed 目录）">
-                    <PathPicker
-                      mode="folder"
-                      value={outputDir}
-                      onChange={setOutputDir}
-                      title="选择去字幕成片输出目录"
-                      placeholder="留空自动输出至源视频旁 subtitle_removed 文件夹"
-                    />
-                  </Field>
-
-                  <div className={s.chips}>
-                    <span className="hh-xs hh-subtle" style={{ alignSelf: "center" }}>
-                      快捷框位：
+                {/* 2. 批量视频队列 */}
+                <div className="hh-col hh-gap-2">
+                  <div className="hh-row hh-between">
+                    <span className="hh-small hh-strong" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <ListVideo size={15} />
+                      批量视频队列（共 {queue.length} 条{doneCount > 0 ? ` · 已完成 ${doneCount} 条` : ""}）
                     </span>
-                    {BOX_PRESETS.map((p) => (
-                      <Tag key={p.label} onClick={() => setBox(clampBox(p.box))}>
-                        {p.label}
-                      </Tag>
-                    ))}
+                    {doneCount > 0 && !runningBatch && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setQueue((prev) => prev.filter((q) => q.status !== "done"))}
+                      >
+                        清理已完成
+                      </Button>
+                    )}
                   </div>
 
-                  <div className={s.formRow}>
-                    <div className={s.rangeField}>
-                      <div className={s.rangeHead}>
-                        <span>X 起点</span>
-                        <span className="hh-mono">{box.x}%</span>
-                      </div>
-                      <input type="range" min={1} max={90} value={box.x} className={s.rangeInput} onChange={(e) => updateBoxKey("x", Number(e.target.value))} />
+                  {/* 支持直接从本机路径或沙箱选取加入队列 */}
+                  <div className="hh-row hh-gap-2">
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <PathPicker
+                        mode="file"
+                        size="sm"
+                        value={localPathDraft}
+                        onChange={(p) => {
+                          setLocalPathDraft(p);
+                          if (p.trim()) handleAddPathToQueue(p);
+                        }}
+                        filters={[{ name: "视频文件", extensions: ["mp4", "mov", "mkv", "avi", "webm", "m4v"] }]}
+                        title="选择本机需要去字幕的视频文件"
+                        placeholder="或点击浏览本机视频路径加入队列…"
+                      />
                     </div>
-                    <div className={s.rangeField}>
-                      <div className={s.rangeHead}>
-                        <span>Y 起点</span>
-                        <span className="hh-mono">{box.y}%</span>
-                      </div>
-                      <input type="range" min={1} max={92} value={box.y} className={s.rangeInput} onChange={(e) => updateBoxKey("y", Number(e.target.value))} />
-                    </div>
-                    <div className={s.rangeField}>
-                      <div className={s.rangeHead}>
-                        <span>宽度</span>
-                        <span className="hh-mono">{box.width}%</span>
-                      </div>
-                      <input type="range" min={5} max={96} value={box.width} className={s.rangeInput} onChange={(e) => updateBoxKey("width", Number(e.target.value))} />
-                    </div>
-                    <div className={s.rangeField}>
-                      <div className={s.rangeHead}>
-                        <span>高度</span>
-                        <span className="hh-mono">{box.height}%</span>
-                      </div>
-                      <input type="range" min={4} max={45} value={box.height} className={s.rangeInput} onChange={(e) => updateBoxKey("height", Number(e.target.value))} />
-                    </div>
-                  </div>
-                </div>
-              </Panel>
-
-              {r && (
-                <Panel
-                  title="擦除成片输出（免费 0 积分）"
-                  subtitle={<span className={s.code}>{r.outputDisplayPath}</span>}
-                  actions={
-                    <div className="hh-row hh-gap-2">
-                      {inShell && r.outputDisplayPath && (
-                        <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void openInExplorer(r.outputDisplayPath, true)}>
-                          定位文件
-                        </Button>
-                      )}
-                      {r.outputStreamUrl && (
-                        <a
-                          href={authMediaUrl(r.outputStreamUrl)}
-                          download={r.outputDisplayPath.split(/[\\/]/).pop() || "subtitle_removed.mp4"}
-                          className="hh-btn hh-btn--sm"
-                        >
-                          <Download size={13} />
-                          <span>下载成片</span>
-                        </a>
-                      )}
-                    </div>
-                  }
-                >
-                  <div className={s.formCol}>
-                    <div className="hh-row-wrap hh-small hh-muted">
-                      <span>滤镜：</span>
-                      <span className={s.code}>{r.delogoFilter}</span>
-                      <Badge tone="success">本次 0 积分</Badge>
-                    </div>
-                    {r.outputStreamUrl && (
-                      <video
-                        ref={resultVideoRef}
-                        controls
-                        src={authMediaUrl(r.outputStreamUrl)}
-                        style={{ width: "100%", maxHeight: 300, borderRadius: "var(--r-sm)", background: "var(--surface-2)" }}
+                    {sandboxVideos.length > 0 && (
+                      <Select
+                        size="sm"
+                        style={{ width: 148 }}
+                        value=""
+                        onChange={(e) => e.target.value && handleAddPathToQueue(e.target.value)}
+                        placeholder="选用演示视频"
+                        options={sandboxVideos.map((v) => ({ value: v.displayPath, label: v.name }))}
                       />
                     )}
                   </div>
-                </Panel>
-              )}
-            </div>
-          }
-        />
-      </div>
+
+                  {queue.length === 0 ? (
+                    <EmptyState
+                      compact
+                      title="队列中还没有视频"
+                      description="点击「批量添加视频」或直接把视频拖入左侧画面即可"
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 6,
+                        maxHeight: 220,
+                        overflow: "auto",
+                        padding: 6,
+                        borderRadius: "var(--r-sm)",
+                        background: "var(--surface-2)",
+                        border: "1px solid var(--border)",
+                      }}
+                    >
+                      {queue.map((item, idx) => {
+                        const isSelected = activeItem?.id === item.id;
+                        return (
+                          <div
+                            key={item.id}
+                            onClick={() => {
+                              setActiveId(item.id);
+                              setPreviewMode(item.status === "done" ? "result" : "source");
+                            }}
+                            style={{
+                              padding: "8px 10px",
+                              borderRadius: "var(--r-sm)",
+                              background: isSelected ? "var(--accent-soft)" : "var(--surface)",
+                              border: isSelected ? "1px solid var(--accent)" : "1px solid var(--border)",
+                              cursor: "pointer",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: 8,
+                            }}
+                          >
+                            <div className="hh-row hh-gap-2" style={{ minWidth: 0, flex: 1 }}>
+                              <span className="hh-xs hh-mono hh-subtle">#{idx + 1}</span>
+                              <span className="hh-small hh-ellipsis" title={item.name}>
+                                {item.name}
+                              </span>
+                            </div>
+
+                            <div className="hh-row hh-gap-1" onClick={(e) => e.stopPropagation()}>
+                              {item.status === "done" ? (
+                                <Badge tone="success" icon={<CheckCircle2 size={10} />}>
+                                  已完成
+                                </Badge>
+                              ) : item.status === "processing" || item.status === "uploading" ? (
+                                <Badge tone="info">处理中…</Badge>
+                              ) : item.status === "error" ? (
+                                <Badge tone="danger" title={item.errorText}>
+                                  失败
+                                </Badge>
+                              ) : (
+                                <Badge tone="neutral">待处理</Badge>
+                              )}
+
+                              {item.result?.outputStreamUrl && (
+                                <a
+                                  href={authMediaUrl(item.result.outputStreamUrl)}
+                                  download={baseFileName(item.result.outputDisplayPath || "无痕成片.mp4")}
+                                  className="hh-icon-btn hh-icon-btn--sm"
+                                  title="下载无痕去字幕成片"
+                                >
+                                  <Download size={13} />
+                                </a>
+                              )}
+
+                              {!runningBatch && (
+                                <IconButton
+                                  size="sm"
+                                  label="移出队列"
+                                  onClick={() => handleRemoveQueueItem(item.id)}
+                                >
+                                  <Trash2 size={13} />
+                                </IconButton>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. 输出目录 */}
+                <Field label="输出保存目录" hint="留空自动保存至原视频同级无痕成片文件夹">
+                  <PathPicker
+                    mode="folder"
+                    value={outputDir}
+                    onChange={setOutputDir}
+                    title="选择无痕去字幕成片输出目录"
+                    placeholder="留空自动输出到原视频旁无痕成片目录"
+                  />
+                </Field>
+
+                {/* 4. 实时处理进度条 */}
+                {(runningBatch || batchProgressPct > 0) && (
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "var(--r-sm)",
+                      background: "var(--surface-2)",
+                      border: "1px solid var(--border)",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                    }}
+                  >
+                    <div className="hh-row hh-between hh-xs">
+                      <span className="hh-strong">{batchStepLabel || "准备就绪"}</span>
+                      <span className="hh-mono">{batchProgressPct}%</span>
+                    </div>
+                    <Progress
+                      value={batchProgressPct}
+                      tone={batchProgressPct >= 100 && !runningBatch ? "success" : undefined}
+                    />
+                  </div>
+                )}
+
+                {/* 5. 醒目主执行按钮 + 一键打开输出目录 */}
+                <div className="hh-col hh-gap-2">
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    block
+                    icon={<Eraser size={16} />}
+                    loading={runningBatch}
+                    disabled={queue.length === 0}
+                    onClick={() => void handleStartSubtitleRemoval()}
+                  >
+                    {runningBatch
+                      ? "正在执行原生无痕去字幕…"
+                      : pendingCount > 1
+                        ? `开始无痕去字幕（批量 ${pendingCount} 条视频）`
+                        : "开始无痕去字幕"}
+                  </Button>
+
+                  {doneCount > 0 && (
+                    <div className="hh-row hh-gap-2">
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        block
+                        icon={<FolderOpen size={14} />}
+                        onClick={() => void handleOpenOutputFolder()}
+                      >
+                        打开输出目录
+                      </Button>
+                      {activeItem?.result?.outputStreamUrl && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          block
+                          icon={<Play size={14} />}
+                          onClick={() => setPreviewMode("result")}
+                        >
+                          预览无痕成片
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </Panel>
+          </div>
+        }
+      />
     </Page>
   );
 }
