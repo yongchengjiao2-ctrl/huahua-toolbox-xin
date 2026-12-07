@@ -257,8 +257,34 @@ func (c *LiveCollector) Collect(ctx context.Context, cfg SchedulerConfig, prev *
 		liveMusic  []MusicItem
 	)
 
-	// 1. Built-in public Apple Music RSS feeds
+	// 1. Built-in public Apple Music RSS feeds + Real Live Hongguo Hot Dramas
 	if cfg.EnablePublicFeeds {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			start := time.Now()
+			items, err := c.fetchHongguoLiveHotDramas(ctx, targetDate)
+			st := SourceCollectStatus{
+				SourceID:   "hongguo_live_hot",
+				SourceName: "红果短剧实时热榜（短剧/真人/漫剧/AI剧）",
+				URL:        "https://www.hongguoduanju.com/",
+				Kind:       "drama",
+				Market:     MarketDomestic,
+				OK:         err == nil,
+				ItemsCount: len(items),
+				DurationMs: time.Since(start).Milliseconds(),
+			}
+			if err != nil {
+				st.Error = err.Error()
+			}
+			mu.Lock()
+			statuses = append(statuses, st)
+			if err == nil {
+				liveDramas = append(liveDramas, items...)
+			}
+			mu.Unlock()
+		}()
+
 		for _, feed := range c.publicFeeds {
 			f := feed
 			wg.Add(1)

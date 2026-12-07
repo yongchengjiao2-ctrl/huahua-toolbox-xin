@@ -49,9 +49,12 @@ import {
   orderStatus,
   providerLabel,
   SANDBOX_CHANNEL,
+  SUB_PAY_OPTIONS,
+  syncOrderStatus,
   type MembershipState,
   type PaymentProvider,
   type RechargeOrder,
+  type SubPayType,
   type TopupProduct,
 } from "@/features/account/commerce";
 import { openWebPortalEntry } from "@/features/account/portal";
@@ -71,6 +74,10 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
 
   const [targetTeamId, setTargetTeamId] = useState<string>(() => sub?.teamId || "");
   const [selectedChannel, setSelectedChannel] = useState<string>("");
+  const [subPayTypes, setSubPayTypes] = useState<Record<string, SubPayType>>({
+    epay: "wxpay",
+    zhifufm: "wechat",
+  });
   const [productFilter, setProductFilter] = useState<ProductFilter>(() => (sub?.teamId ? "points_pack" : "all"));
   const [orderingId, setOrderingId] = useState<string | null>(null);
 
@@ -80,6 +87,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
 
   const [orderFilter, setOrderFilter] = useState<OrderFilter>("all");
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
+  const [syncingOrderId, setSyncingOrderId] = useState<string | null>(null);
 
   useEffect(() => {
     if (sub?.teamId) {
@@ -128,6 +136,8 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
   }, [membership, provMap, sandboxEnabled, selectedChannel]);
 
   const activeChannel = selectedChannel || FIVE_CHANNELS[0].id;
+  const subOptions = SUB_PAY_OPTIONS[activeChannel] || [];
+  const activeSubPayType: SubPayType = subOptions.length > 0 ? subPayTypes[activeChannel] || subOptions[0].value : "";
   const scale = membership?.scale || 1000000;
   const totalMicros =
     (membership?.user?.subAvailableMicros || 0) + (membership?.user?.topupAvailableMicros || 0);
@@ -149,7 +159,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
   const handleOrder = async (product: TopupProduct) => {
     setOrderingId(product.id);
     try {
-      await createAndPayOrder(product.id, activeChannel, targetTeamId || undefined);
+      await createAndPayOrder(product.id, activeChannel, activeSubPayType || undefined, targetTeamId || undefined);
     } finally {
       setOrderingId(null);
     }
@@ -205,6 +215,28 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
     }
   };
 
+  const handleSyncOrder = async (orderId: string) => {
+    setSyncingOrderId(orderId);
+    try {
+      const res = await syncOrderStatus(orderId);
+      if (res?.order?.status === "credited") {
+        toast.success(`订单 ${res.order.merchantOrderNo} 已主动核验入账`);
+        await reload(true);
+      } else if (res?.syncError) {
+        toast.warning(`查单提示：${res.syncError}`);
+      } else {
+        const st = orderStatus(res?.scanTask?.status || res?.order?.status || "pending");
+        const up = res?.scanTask?.lastUpstreamState ? `（上游：${res.scanTask.lastUpstreamState}）` : "";
+        toast.info(`同步完成：${st.label}${up}`);
+        await reload(true);
+      }
+    } catch (err) {
+      toast.error(errMsg(err), { title: "同步查单失败" });
+    } finally {
+      setSyncingOrderId(null);
+    }
+  };
+
   const orderColumns: Column<RechargeOrder>[] = [
     {
       key: "merchantOrderNo",
@@ -256,14 +288,25 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
     },
     {
       key: "actions",
-      title: "收银台 / 流水号",
-      width: 210,
+      title: "收银台 / 查单 / 流水号",
+      width: 260,
       render: (o) =>
         o.status === "pending" ? (
           <div className="hh-row-wrap hh-gap-1">
             <Button size="sm" icon={<QrCode />} onClick={() => openOrderById(o.id)}>
               查看支付码
             </Button>
+            {o.provider !== "local_sandbox" && (
+              <Button
+                size="sm"
+                variant="soft"
+                icon={<RefreshCw />}
+                loading={syncingOrderId === o.id}
+                onClick={() => handleSyncOrder(o.id)}
+              >
+                立即同步查单
+              </Button>
+            )}
             {sandboxEnabled && o.provider === "local_sandbox" && (
               <Button
                 size="sm"
@@ -429,12 +472,41 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                 );
               })}
             </div>
+
+            {subOptions.length > 0 && (
+              <div
+                className="hh-between"
+                style={{
+                  marginTop: 12,
+                  paddingTop: 12,
+                  borderTop: "1px solid var(--border)",
+                  flexWrap: "wrap",
+                  gap: 10,
+                }}
+              >
+                <div className="hh-row hh-gap-1">
+                  <span className="hh-small hh-strong">扫码子通道：</span>
+                  <span className="hh-xs hh-muted">
+                    {providerLabel(activeChannel)} 支持按子方式拉起扫码或收银台
+                  </span>
+                </div>
+                <Segmented<SubPayType>
+                  value={activeSubPayType}
+                  onChange={(val) => setSubPayTypes((prev) => ({ ...prev, [activeChannel]: val }))}
+                  items={subOptions.map((opt) => ({ value: opt.value, label: opt.label }))}
+                />
+              </div>
+            )}
           </Panel>
 
           {/* 第二步：会员套餐与积分充值包 */}
           <Panel
             title="会员套餐与积分充值包"
-            subtitle={`当前支付方式：${providerLabel(activeChannel)}`}
+            subtitle={`当前支付方式：${providerLabel(activeChannel)}${
+              activeSubPayType
+                ? ` · ${subOptions.find((o) => o.value === activeSubPayType)?.label || activeSubPayType}`
+                : ""
+            }`}
             icon={<Sparkles />}
             actions={
               <Segmented<ProductFilter>

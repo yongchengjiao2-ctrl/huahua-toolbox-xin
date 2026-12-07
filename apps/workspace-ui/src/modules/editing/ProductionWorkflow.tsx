@@ -21,7 +21,7 @@ import {
 } from "@/ui";
 import { useEditStore, type CoverStrategy, type WorkflowFields } from "./editStore";
 import { RATIO_OPTIONS } from "./editTypes";
-import { SandboxBar } from "./SandboxBar";
+import { InlineMediaUploadButton, useEditingRuntime } from "./SandboxBar";
 import { EXE_FILE_FILTERS, PSD_FILE_FILTERS, SandboxPathInput } from "./SandboxPathInput";
 import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
@@ -54,6 +54,8 @@ const TRAILER_RATIO_OPTIONS = [
 ];
 
 export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPageProps & { forceSplit?: boolean }) {
+  useEditingRuntime();
+
   const f = useEditStore((st) => st.workflowFields);
   const cp = useEditStore((st) => st.workflowCheckpoint);
   const styleConfig = useEditStore((st) => st.subtitleStyleConfig);
@@ -197,7 +199,7 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
   const pct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
   return (
-    <Page>
+    <Page width="full">
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
@@ -215,6 +217,7 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
         }
         actions={
           <>
+            <InlineMediaUploadButton label="上传素材" onUploaded={() => inspectCheckpoint()} />
             <Button size="sm" icon={<RefreshCw />} onClick={() => inspectCheckpoint()}>
               检查断点
             </Button>
@@ -229,13 +232,12 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
               </Button>
             )}
             <Button size="sm" variant="primary" icon={<Rocket />} loading={task.isBusy("run")} onClick={() => startWorkflowRun(false, 0)}>
-              开始全套制作
+              开始成片制作
             </Button>
           </>
         }
       />
 
-      <SandboxBar onChanged={() => inspectCheckpoint()} />
       <TaskStatusPanel task={task} />
 
       {/* -------------------------------------------------- Global Settings */}

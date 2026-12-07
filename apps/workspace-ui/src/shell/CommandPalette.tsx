@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowRight,
@@ -24,13 +24,13 @@ import { clsx, copyText } from "@/core/format";
 import { navigate, useRoute } from "@/core/router";
 import { usePrefs } from "@/core/prefs";
 import { useUi } from "@/core/ui-store";
-import { resolveClientMachineId } from "@/core/conn";
+import { resolveClientMachineId, useConn } from "@/core/conn";
 import { useSession } from "@/core/session";
 import { openDetachedTool } from "@/core/desktop";
 import { SPACES, type ResolvedTool } from "@/registry/tools";
 import { useWindows } from "@/core/window";
 import { Kbd, toast } from "@/ui";
-import { useTools } from "./useTools";
+import { useVisibleTools } from "./useTools";
 import { openSpaceDirect, showSettings } from "./deskStore";
 import { togglePinnedSync } from "./PinnedPicker";
 
@@ -78,7 +78,12 @@ export function CommandPalette() {
 }
 
 function PaletteInner({ close }: { close: () => void }) {
-  const tools = useTools();
+  const allVisibleTools = useVisibleTools();
+  const isStrictAdmin = useConn((s) => s.user?.role === "admin");
+  const tools = useMemo(
+    () => allVisibleTools.filter((t) => isStrictAdmin || t.id !== "admin-settings"),
+    [allVisibleTools, isStrictAdmin]
+  );
   const recent = usePrefs((s) => s.recent);
   const pinned = usePrefs((s) => s.pinned);
   const prefs = usePrefs();
@@ -125,7 +130,7 @@ function PaletteInner({ close }: { close: () => void }) {
         },
       },
       { id: "act:license", title: "设备授权（一机一码）", icon: <ShieldCheck />, keywords: "授权 激活 一机一码 license", run: () => ui.openLicense() },
-      { id: "act:conn", title: "登录 / 免费注册 / 切换连接", icon: <Cloud />, keywords: "登录 注册 微信 短信 云端 本机 连接 服务器 login", run: () => ui.openLogin() },
+      { id: "act:conn", title: "切换账号 / 账号登录", icon: <Cloud />, keywords: "登录 注册 微信 切换账号 login", run: () => ui.openLogin() },
       { id: "act:profile", title: "个人资料设置（头像 / 好友号 / 改密）", icon: <ShieldCheck />, keywords: "个人资料 头像 昵称 好友号 密码 profile settings", run: () => showSettings("profile") },
       {
         id: "act:theme-toggle",

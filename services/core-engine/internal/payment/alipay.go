@@ -30,15 +30,15 @@ func NewAlipayProvider(client *http.Client) *AlipayProvider {
 func (p *AlipayProvider) Descriptor() ProviderDescriptor {
 	return ProviderDescriptor{
 		ID:           ProviderAlipay,
-		Name:         "支付宝官方支付 (当面付 / 电脑网站付)",
+		Name:         "支付宝官方支付 (当面付扫码 / 电脑网站付)",
 		Badge:        "RSA2 官方验签",
-		CheckoutMode: "redirect",
+		CheckoutMode: "qr_code",
 		Fields: []FieldSpec{
 			{Key: "appId", Label: "支付宝应用 AppID", Required: true, Placeholder: "2021000000000000"},
 			{Key: "sellerId", Label: "商户 PID (sellerId, 可选校验)", Required: false, Placeholder: "2088102146225135"},
 			{Key: "merchantPrivateKey", Label: "应用私钥 (RSA2 PKCS#8/PKCS#1)", Required: true, Secret: true, Placeholder: "-----BEGIN PRIVATE KEY----- ..."},
 			{Key: "alipayPublicKey", Label: "支付宝公钥 (RSA2 Public Key)", Required: true, Placeholder: "-----BEGIN PUBLIC KEY----- ..."},
-			{Key: "productMode", Label: "产品模式", Required: false, Default: "page", Placeholder: "page (电脑网站跳转) 或 precreate (当面付扫码)"},
+			{Key: "productMode", Label: "产品模式", Required: false, Default: "precreate", Placeholder: "precreate (当面付扫码, 默认) 或 page (电脑网站跳转)"},
 			{Key: "gateway", Label: "支付宝网关", Required: false, Default: defaultAlipayGateway, Placeholder: defaultAlipayGateway},
 		},
 		SuccessResponse: NotificationHTTPResponse{Status: http.StatusOK, ContentType: "text/plain; charset=utf-8", Body: "success"},
@@ -62,7 +62,7 @@ func (p *AlipayProvider) ValidateConfig(cfg Config) error {
 	if _, err := parseCleanGateway(gw, true); err != nil {
 		return fmt.Errorf("支付宝网关无效: %w", err)
 	}
-	mode := FirstNonEmpty(cfg["productMode"], "page")
+	mode := FirstNonEmpty(cfg["productMode"], "precreate")
 	if mode != "page" && mode != "precreate" {
 		return errors.New("支付宝 productMode 必须是 page 或 precreate")
 	}
@@ -119,7 +119,7 @@ func (p *AlipayProvider) CreateOrder(ctx context.Context, cfg Config, req Create
 	}
 
 	gw := FirstNonEmpty(cfg["gateway"], defaultAlipayGateway)
-	productMode := FirstNonEmpty(cfg["productMode"], "page")
+	productMode := FirstNonEmpty(cfg["productMode"], "precreate")
 	cst := time.FixedZone("CST", 8*3600)
 
 	if productMode == "precreate" {
@@ -224,6 +224,145 @@ func (p *AlipayProvider) CreateOrder(ctx context.Context, cfg Config, req Create
 		Mode:      "redirect",
 		Value:     gw + sep + params.Encode(),
 		ExpiresAt: expiresAt,
+	}, nil
+}
+
+// QueryOrder queries Alipay trade status using alipay.trade.query with RSA2 request signing and response verification.
+func (p *AlipayProvider) QueryOrder(ctx context.Context, cfg Config, req QueryOrderRequest) (OrderQueryResult, error) {
+	if err := p.ValidateConfig(cfg); err != nil {
+		return OrderQueryResult{}, err
+	}
+	orderNo := strings.TrimSpace(req.MerchantOrderNo)
+	if orderNo == "" {
+		return OrderQueryResult{}, errors.New("支付宝查单缺少 out_trade_no")
+	}
+
+	gw := FirstNonEmpty(cfg["gateway"], defaultAlipayGateway)
+	cst := time.FixedZone("CST", 8*3600)
+	biz := map[string]any{"out_trade_no": orderNo}
+	if strings.TrimSpace(req.ProviderTradeNo) != "" {
+		biz["trade_no"] = strings.TrimSpace(req.ProviderTradeNo)
+	}
+	bizRaw, _ := json.Marshal(biz)
+	params := url.Values{
+		"app_id":      {strings.TrimSpace(cfg["appId"])},
+		"method":      {"alipay.trade.query"},
+		"format":      {"JSON"},
+		"charset":     {"utf-8"},
+		"sign_type":   {"RSA2"},
+		"timestamp":   {p.now().In(cst).Format("2006-01-02 15:04:05")},
+		"version":     {"1.0"},
+		"biz_content": {string(bizRaw)},
+	}
+	if err := SignAlipayParams(cfg["merchantPrivateKey"], params); err != nil {
+		return OrderQueryResult{}, err
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, gw, strings.NewReader(params.Encode()))
+	if err != nil {
+		return OrderQueryResult{}, err
+	}
+	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
+	resp, err := p.client.Do(httpReq)
+	if err != nil {
+		return OrderQueryResult{}, fmt.Errorf("支付宝主动查单请求失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return OrderQueryResult{}, fmt.Errorf("读取支付宝查单响应失败: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return OrderQueryResult{}, fmt.Errorf("支付宝查单返回 HTTP %d", resp.StatusCode)
+	}
+
+	var env map[string]json.RawMessage
+	if err := json.Unmarshal(body, &env); err != nil {
+		return OrderQueryResult{}, fmt.Errorf("解析支付宝查单响应失败: %w", err)
+	}
+	respNode := env["alipay_trade_query_response"]
+	if len(respNode) == 0 {
+		return OrderQueryResult{}, errors.New("支付宝查单响应缺少 alipay_trade_query_response")
+	}
+	var respSig string
+	_ = json.Unmarshal(env["sign"], &respSig)
+	pub, err := ParseRSAPublicKey(cfg["alipayPublicKey"])
+	if err != nil {
+		return OrderQueryResult{}, err
+	}
+	if err := RSASHA256Verify(pub, respNode, respSig); err != nil {
+		return OrderQueryResult{}, fmt.Errorf("支付宝查单响应 RSA2 验签失败: %w", err)
+	}
+
+	var q struct {
+		Code        string `json:"code"`
+		Msg         string `json:"msg"`
+		SubCode     string `json:"sub_code"`
+		SubMsg      string `json:"sub_msg"`
+		OutTradeNo  string `json:"out_trade_no"`
+		TradeNo     string `json:"trade_no"`
+		TradeStatus string `json:"trade_status"`
+		TotalAmount string `json:"total_amount"`
+		SendPayDate string `json:"send_pay_date"`
+	}
+	if err := json.Unmarshal(respNode, &q); err != nil {
+		return OrderQueryResult{}, fmt.Errorf("解析支付宝查单节点失败: %w", err)
+	}
+	// Precreate QR orders return ACQ.TRADE_NOT_EXIST until the buyer scans the QR code.
+	if q.Code == "40004" && strings.EqualFold(strings.TrimSpace(q.SubCode), "ACQ.TRADE_NOT_EXIST") {
+		return OrderQueryResult{
+			MerchantOrderNo: orderNo,
+			ProviderStatus:  "WAIT_BUYER_SCAN",
+			Paid:            false,
+			RawMessage:      FirstNonEmpty(q.SubMsg, q.Msg, "等待买家扫码"),
+		}, nil
+	}
+	if q.Code != "10000" {
+		return OrderQueryResult{}, fmt.Errorf("支付宝查单失败: %s", FirstNonEmpty(q.SubMsg, q.Msg, q.Code))
+	}
+	if q.OutTradeNo != "" && q.OutTradeNo != orderNo {
+		return OrderQueryResult{}, errors.New("支付宝查单返回 out_trade_no 不匹配")
+	}
+
+	var amountFen int64
+	if strings.TrimSpace(q.TotalAmount) != "" {
+		parsedFen, pErr := ParseYuanToFen(q.TotalAmount)
+		if pErr != nil || parsedFen <= 0 {
+			return OrderQueryResult{}, errors.New("支付宝查单 total_amount 无效")
+		}
+		amountFen = parsedFen
+	}
+
+	status := strings.ToUpper(strings.TrimSpace(q.TradeStatus))
+	paid := false
+	closed := false
+	switch status {
+	case "TRADE_SUCCESS", "TRADE_FINISHED":
+		if strings.TrimSpace(q.TradeNo) == "" || amountFen <= 0 {
+			return OrderQueryResult{}, errors.New("支付宝查单成功状态缺少 trade_no 或有效金额")
+		}
+		paid = true
+	case "TRADE_CLOSED":
+		closed = true
+	}
+
+	var paidAt time.Time
+	if q.SendPayDate != "" {
+		if parsed, tErr := time.ParseInLocation("2006-01-02 15:04:05", q.SendPayDate, cst); tErr == nil {
+			paidAt = parsed
+		}
+	}
+	return OrderQueryResult{
+		MerchantOrderNo: FirstNonEmpty(q.OutTradeNo, orderNo),
+		ProviderTradeNo: strings.TrimSpace(q.TradeNo),
+		ProviderStatus:  FirstNonEmpty(status, "UNKNOWN"),
+		AmountFen:       amountFen,
+		Currency:        "CNY",
+		Paid:            paid,
+		Closed:          closed,
+		PaidAt:          paidAt,
+		RawMessage:      FirstNonEmpty(q.SubMsg, q.Msg),
 	}, nil
 }
 

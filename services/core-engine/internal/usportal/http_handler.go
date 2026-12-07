@@ -239,9 +239,14 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	// Free Registration & Open Login
 	mux.HandleFunc("/api/v1/portal/auth/register", s.handleRegister)
 	mux.HandleFunc("/api/v1/portal/auth/quick-register", s.handleQuickRegister)
+	mux.HandleFunc("/api/v1/portal/auth/register-machine", s.handleRegisterMachine)
 	mux.HandleFunc("/api/v1/portal/auth/login", s.handleLogin)
 	mux.HandleFunc("/api/v1/portal/auth/sms-login", s.handleSMSLogin)
 	mux.HandleFunc("/api/v1/portal/auth/me", s.handleMe)
+
+	// Website One-Machine-One-Code Verification
+	mux.HandleFunc("/api/v1/portal/machine-code/local", s.handleLocalMachineCode)
+	mux.HandleFunc("/api/v1/portal/machine-code/issue", s.handleIssueMachineVerifyCode)
 
 	// WeChat QR Scan + Mandatory Phone Binding
 	mux.HandleFunc("/api/v1/portal/auth/wechat/qr", s.handleWeChatQR)
@@ -1214,6 +1219,7 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 		ProductID     string `json:"productId"`
 		Channel       string `json:"channel"`
 		Provider      string `json:"provider"`
+		SubPayType    string `json:"subPayType"`
 		ClientChannel string `json:"clientChannel"` // "web" | "desktop_app"
 		MachineID     string `json:"machineId"`
 		TargetTeamID  string `json:"targetTeamId"`
@@ -1247,23 +1253,43 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	providerID := firstNonEmpty(req.Channel, req.Provider)
-	ord, err := s.cfg.Payment.CreateOrderForTarget(r.Context(), u.ID, req.ProductID, providerID, s.resolvePublicOrigin(r), req.TargetTeamID)
+	origin := s.resolvePublicOrigin(r)
+	outcome, err := s.cfg.Payment.CreateOrderWithOptions(r.Context(), payment.CreateOrderOptions{
+		UserID:       u.ID,
+		TargetTeamID: req.TargetTeamID,
+		ProductID:    req.ProductID,
+		ProviderID:   providerID,
+		SubPayType:   req.SubPayType,
+		PublicOrigin: origin,
+	})
 	if err != nil {
 		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodePaymentUnavailable, err.Error(), nil))
 		return
 	}
+	ord := outcome.Order
 	s.cfg.Membership.SetOrderClientChannel(ord.ID, clientCh)
 	ord.ClientChannel = clientCh
 
 	now := s.now()
-	payURL := ""
+	payURL := ord.PayCodeURL
 	qrCodeURL := ""
-	if ord.CheckoutMode == "redirect" {
-		payURL = ord.PayCodeURL
-	} else {
+	if ord.CheckoutMode != "redirect" {
 		qrCodeURL = ord.PayCodeURL
-		payURL = ord.PayCodeURL
 	}
+	scanShortURL := outcome.ScanShortURL
+	if scanShortURL == "" {
+		scanShortURL = s.cfg.Payment.BuildScanShortURL(origin, ord.MerchantOrderNo)
+	}
+	qrContent := payment.SelectCompactQRContent(ord.PayCodeURL, scanShortURL)
+	qrSVG := ""
+	if qrContent != "" {
+		qrSVG = GenerateQRCodeSVG(qrContent, 200)
+	}
+	qrImageURL := ""
+	if outcome.ScanTask != nil {
+		qrImageURL = outcome.ScanTask.QRImageURL
+	}
+
 	grantPts := ord.GrantMicros / membership.MicrocreditScale
 	meta := &PortalOrderMeta{
 		OrderID:         ord.ID,
@@ -1288,11 +1314,6 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.store.SaveOrderMeta(r.Context(), meta)
 
-	qrSVG := ""
-	if qrCodeURL != "" {
-		qrSVG = GenerateQRCodeSVG(qrCodeURL, 200)
-	}
-
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,
 		"orderId":       ord.ID,
@@ -1305,12 +1326,16 @@ func (s *Service) handlePayCreate(w http.ResponseWriter, r *http.Request) {
 		"grantPoints":   grantPts,
 		"channel":       ord.Provider,
 		"provider":      ord.Provider,
+		"subPayType":    req.SubPayType,
 		"checkoutMode":  ord.CheckoutMode,
 		"clientChannel": clientCh,
 		"machineId":     machineID,
 		"payUrl":        payURL,
 		"qrCodeUrl":     qrCodeURL,
+		"qrImageUrl":    qrImageURL,
+		"scanShortUrl":  scanShortURL,
 		"qrSvg":         qrSVG,
+		"scanTask":      outcome.ScanTask,
 		"status":        ord.Status,
 		"expiresAt":     ord.ExpiresAt,
 		"createdAt":     ord.CreatedAt,
@@ -1378,10 +1403,49 @@ func (s *Service) handlePayOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var scanTask *payment.ScanTask
+	origin := s.resolvePublicOrigin(r)
+	wantSync := r.URL.Query().Get("sync") == "1" || strings.EqualFold(r.URL.Query().Get("sync"), "true")
+	if liveOrd != nil && s.cfg.Payment != nil {
+		if wantSync && liveOrd.Status == "pending" && liveOrd.Provider != payment.ProviderLocalSandbox {
+			syncCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			updatedOrd, updatedTask, _ := s.cfg.Payment.SyncOrder(syncCtx, liveOrd.ID)
+			cancel()
+			if updatedOrd != nil {
+				liveOrd = updatedOrd
+			}
+			scanTask = updatedTask
+		}
+		if scanTask == nil {
+			scanTask = s.cfg.Payment.EnsureScanTaskForOrder(liveOrd, origin)
+		}
+	}
+
 	merged := mergeOrderView(liveOrd, meta)
+	scanShortURL := ""
+	qrSVG := ""
+	if scanTask != nil {
+		scanShortURL = scanTask.ScanShortURL
+		qrSVG = scanTask.QRSvg
+		if qrSVG == "" && scanTask.QRContent != "" {
+			qrSVG = GenerateQRCodeSVG(scanTask.QRContent, 200)
+		}
+	} else if merged != nil && merged.MerchantOrderNo != "" {
+		scanShortURL = strings.TrimRight(origin, "/") + "/api/v1/payment/go/" + merged.MerchantOrderNo
+		qrContent := payment.SelectCompactQRContent(firstNonEmpty(merged.QRCodeURL, merged.PayURL), scanShortURL)
+		if qrContent != "" {
+			qrSVG = GenerateQRCodeSVG(qrContent, 200)
+		}
+	}
+
 	resp := map[string]any{
-		"ok":    true,
-		"order": merged,
+		"ok":           true,
+		"order":        merged,
+		"scanShortUrl": scanShortURL,
+		"qrSvg":        qrSVG,
+	}
+	if scanTask != nil {
+		resp["scanTask"] = scanTask
 	}
 	if s.cfg.Membership != nil {
 		resp["wallet"] = s.buildWalletSummary(ownerID)
@@ -1641,10 +1705,12 @@ func (s *Service) handlePublicSiteInfo(w http.ResponseWriter, r *http.Request) {
 		"googleEnabled":      gg.Enabled && gg.Configured,
 		"googleClientId":     googleClientID,
 		"googleRedirectUri":  gg.EffectiveRedirectURI,
-		"smsProvider":        s.cfg.SMSProvider,
-		"smsConfigured":      smsConfigured,
-		"smsDevEcho":         s.cfg.SMSDevEcho,
-		"smsDevMode":         s.shouldEchoSMSDevCode(),
+		"smsProvider":          s.cfg.SMSProvider,
+		"smsConfigured":        smsConfigured,
+		"smsEnabled":           smsConfigured,
+		"machineVerifyEnabled": true,
+		"smsDevEcho":           s.cfg.SMSDevEcho,
+		"smsDevMode":           s.shouldEchoSMSDevCode(),
 	})
 }
 

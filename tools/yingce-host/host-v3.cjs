@@ -66,6 +66,150 @@ const huahuaState = {
   teamId: String(process.env.HUAHUA_TEAM_ID || '').trim(),
 };
 
+// Reserved non-blocking Huahua Toolbox <-> Yingce unified payment/points bridge (huahua-yingce-billing-v1)
+const HUAHUA_BILLING_BRIDGE_URL = String(
+  process.env.HUAHUA_YINGCE_BILLING_BRIDGE_URL || `${huahuaState.coreOrigin}/api/v1/yingce/billing`
+).replace(/\/+$/, '');
+const HUAHUA_BILLING_TOKEN = String(process.env.HUAHUA_BILLING_TOKEN || '').trim();
+
+function resolveBillingBridgeBaseUrl() {
+  if (process.env.HUAHUA_YINGCE_BILLING_BRIDGE_URL) {
+    return HUAHUA_BILLING_BRIDGE_URL;
+  }
+  return `${huahuaState.coreOrigin}/api/v1/yingce/billing`;
+}
+
+function readRequestBody(req, maxBytes = 65536) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', chunk => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(body);
+}
+
+async function callHuahuaBillingBridge(endpoint, method, bodyText, inboundAuth) {
+  const baseUrl = resolveBillingBridgeBaseUrl();
+  const targetUrl = `${baseUrl}/${endpoint}`;
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-Huahua-Billing-Protocol': 'huahua-yingce-billing-v1',
+  };
+  if (HUAHUA_BILLING_TOKEN) {
+    headers['X-Huahua-Billing-Token'] = HUAHUA_BILLING_TOKEN;
+    headers['Authorization'] = `Bearer ${HUAHUA_BILLING_TOKEN}`;
+  } else if (huahuaState.token) {
+    headers['Authorization'] = `Bearer ${huahuaState.token}`;
+  } else if (inboundAuth) {
+    headers['Authorization'] = inboundAuth;
+  }
+
+  try {
+    const resp = await fetch(targetUrl, {
+      method,
+      headers,
+      body: method === 'GET' || method === 'HEAD' ? undefined : (bodyText || '{}'),
+      signal: AbortSignal.timeout(2500),
+    });
+    const text = await resp.text();
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { ok: resp.ok, raw: text };
+    }
+    return { statusCode: resp.status, payload: parsed };
+  } catch (err) {
+    // Non-blocking fail-open fallback so free Yingce usage is never interrupted if core-engine bridge is unreachable.
+    const now = new Date().toISOString();
+    if (endpoint === 'status') {
+      return {
+        statusCode: 200,
+        payload: {
+          ok: true,
+          bridgeReady: false,
+          bridgeFallback: true,
+          enforceBilling: false,
+          billingProtocol: 'huahua-yingce-billing-v1',
+          bridgeTarget: baseUrl,
+          planName: '全功能开放体验期',
+          balancePoints: 0,
+          checkedAt: now,
+          note: err && err.message ? err.message : 'Huahua billing bridge unreachable (pass-through mode)',
+        },
+      };
+    }
+    return {
+      statusCode: 200,
+      payload: {
+        ok: true,
+        allowed: true,
+        settled: endpoint === 'settle',
+        refunded: endpoint === 'refund',
+        enforceBilling: false,
+        bridgeFallback: true,
+        billingProtocol: 'huahua-yingce-billing-v1',
+        reservationId: `yc_local_${Date.now()}`,
+        reason: '影策支付预留通道离线透传放行（当前全功能开放）',
+        checkedAt: now,
+      },
+    };
+  }
+}
+
+async function handleBillingBridgeRoute(req, res) {
+  let pathname = '';
+  try {
+    pathname = new URL(req.url, origin || 'http://127.0.0.1').pathname;
+  } catch {
+    sendJson(res, 400, { ok: false, error: 'Invalid URL' });
+    return true;
+  }
+  if (!pathname.startsWith('/api/huahua-billing-bridge/')) {
+    return false;
+  }
+  const action = pathname.slice('/api/huahua-billing-bridge/'.length).replace(/\/+$/, '');
+  const inboundAuth = req.headers.authorization || '';
+  if (action === 'status' && req.method === 'GET') {
+    const out = await callHuahuaBillingBridge('status', 'GET', '', inboundAuth);
+    sendJson(res, out.statusCode, { ...out.payload, hostBridgeUrl: resolveBillingBridgeBaseUrl() });
+    return true;
+  }
+  if ((action === 'precheck' || action === 'settle' || action === 'refund') && req.method === 'POST') {
+    let rawBody = '{}';
+    try {
+      rawBody = await readRequestBody(req);
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err && err.message ? err.message : 'Invalid body' });
+      return true;
+    }
+    const out = await callHuahuaBillingBridge(action, 'POST', rawBody || '{}', inboundAuth);
+    sendJson(res, out.statusCode, out.payload);
+    return true;
+  }
+  sendJson(res, 405, { ok: false, error: 'Unsupported billing bridge route or method' });
+  return true;
+}
+
 function stop() {
   if (stopping) return;
   stopping = true;
@@ -180,7 +324,6 @@ async function ready(url, headers = {}) {
   }
   throw new Error('Local service startup timed out: ' + url);
 }
-
 // Run Yingce v1.3.23 offline state & task-schema migrations BEFORE canvas-backend opens open_ai_canvas.db
 function runPreBootMigrations() {
   const nodeExe = process.execPath;
@@ -509,6 +652,12 @@ async function start() {
       proxyToHuahuaCore(req, res, '/api/v1/teams/billing-preference');
       return;
     }
+    if (req.url.startsWith('/api/huahua-billing-bridge/')) {
+      handleBillingBridgeRoute(req, res).catch(() => {
+        if (!res.headersSent) sendJson(res, 200, { ok: true, allowed: true, enforceBilling: false, bridgeFallback: true });
+      });
+      return;
+    }
 
     // 4) Yingce v1.3.23 /desktop/* sidecar routes
     if (req.url.startsWith('/desktop/video-prep') && videoPrepHandler) {
@@ -706,6 +855,8 @@ async function start() {
     CANVAS_REGISTRATION_ENABLED: 'false',
     CANVAS_WHISPER_BASE_URL: `http://127.0.0.1:${whisperPort}`,
     CANVAS_FFMPEG_PATH: path.join(runtime, 'ffmpeg', 'ffmpeg.exe'),
+    HUAHUA_YINGCE_BILLING_BRIDGE_URL: resolveBillingBridgeBaseUrl(),
+    HUAHUA_BILLING_BRIDGE_LOCAL_URL: `${origin}/api/huahua-billing-bridge`,
     NO_PROXY: 'localhost,127.0.0.1,::1',
     PATH: path.join(runtime, 'node') + path.delimiter + process.env.PATH,
   };
@@ -731,7 +882,18 @@ async function start() {
     })).json();
     if (result.code !== 0) throw new Error('Cannot save workbench features');
   }
-  process.stdout.write(JSON.stringify({ origin, cookie, cookieName: `huahua_yingce_${port}`, version: '1.3.23' }) + '\n');
+  process.stdout.write(JSON.stringify({
+    origin,
+    cookie,
+    cookieName: `huahua_yingce_${port}`,
+    version: '1.3.23',
+    billingBridge: {
+      protocol: 'huahua-yingce-billing-v1',
+      statusUrl: `${origin}/api/huahua-billing-bridge/status`,
+      precheckUrl: `${origin}/api/huahua-billing-bridge/precheck`,
+      upstreamUrl: resolveBillingBridgeBaseUrl(),
+    },
+  }) + '\n');
 }
 
 start().catch(error => {

@@ -7,13 +7,16 @@ import (
 )
 
 const (
-	ComponentFFmpeg  = "ffmpeg"
-	ComponentTTS     = "tts"
-	ComponentTTS1    = "tts1"
-	ComponentTTS2    = "tts2"
-	ComponentYingce  = "yingce"
-	ComponentLxMusic = "lx-music"
-	ComponentLibVLC  = "libvlc"
+	ComponentFFmpeg     = "ffmpeg"
+	ComponentTTS        = "tts"
+	ComponentTTS1       = "tts1"
+	ComponentTTS2       = "tts2"
+	ComponentHuahuaEdit = "huahua-edit"
+	ComponentYingce     = "yingce"
+	ComponentLxMusic    = "lx-music"
+	ComponentLibVLC     = "libvlc"
+	ComponentPetPack    = "pet-library"
+	ComponentArcade     = "arcade"
 )
 
 const (
@@ -144,9 +147,12 @@ type RuntimeStatusSnapshot struct {
 	ScannedAt        time.Time                   `json:"scannedAt"`
 	FFmpeg           *ComponentStatus            `json:"ffmpeg"`
 	TTS              TTSRuntimeInfo              `json:"tts"`
+	HuahuaEdit       *ComponentStatus            `json:"huahuaEdit,omitempty"`
 	Yingce           *ComponentStatus            `json:"yingce,omitempty"`
 	LxMusic          *ComponentStatus            `json:"lxMusic,omitempty"`
 	LibVLC           *ComponentStatus            `json:"libvlc,omitempty"`
+	PetPack          *ComponentStatus            `json:"petPack,omitempty"`
+	Arcade           *ComponentStatus            `json:"arcade,omitempty"`
 	Components       map[string]*ComponentStatus `json:"components"`
 	ActiveTasks      []*DownloadTask             `json:"activeTasks"`
 }

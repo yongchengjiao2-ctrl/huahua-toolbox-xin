@@ -34,6 +34,7 @@ import { useNotices, useUpdaterStore } from "@/features/system";
 import { useTools } from "./useTools";
 import { showDesk, showSettings, useDesk } from "./deskStore";
 import { togglePinnedSync } from "./PinnedPicker";
+import { TeamSeatSwitcher } from "@/modules/team/TeamSeatSwitcher";
 
 /* ------------------------------------------------------------------ Avatar button (直达个人设置) */
 function AccountButton() {
@@ -260,6 +261,9 @@ export function Header() {
             { section: "快捷应用" },
             { label: "洛雪音乐", icon: <Music />, onSelect: () => openSheet("lx-music") },
             { label: "花花影视", icon: <Film />, onSelect: () => openSheet("film") },
+            ...(conn.user?.role === "admin"
+              ? [{ separator: true as const }, { label: "管理后台", icon: <Settings />, onSelect: () => showSettings("admin") }]
+              : []),
             { separator: true },
             { section: "客服与支持" },
             { label: "在线客服（实时沟通）", icon: <Headset />, onSelect: () => openSheet("live-support") },
@@ -294,6 +298,7 @@ export function Header() {
           }
         />
         <NotificationButton />
+        <TeamSeatSwitcher />
         <button
           type="button"
           className={clsx("hh-chat-pill-btn", chatOpen && "hh-chat-pill-btn--active")}
@@ -309,7 +314,7 @@ export function Header() {
             type="button"
             className="hh-login-pill-btn"
             onClick={() => openLogin()}
-            title="账号密码、免费注册、短信验证码或微信扫码登录"
+            title="账号登录、官网一机一码注册绑定或微信扫码"
           >
             <LogIn size={14} />
             <span>登录 / 注册</span>

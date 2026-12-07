@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Cat,
   CheckCircle2,
   Clapperboard,
   Copy,
@@ -8,11 +9,14 @@ import {
   ExternalLink,
   Film,
   FolderOpen,
+  Gamepad2,
   HardDrive,
   Link2,
   Mic,
   Music,
+  PackageCheck,
   RefreshCw,
+  Scissors,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -27,6 +31,7 @@ import {
   onDesktopMessage,
   onNativeCapabilities,
   openHuahuaFilm,
+  openHuahuaWeftcut,
   openLxMusic,
   openLxMusicSources,
   openRealYingce,
@@ -43,6 +48,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   EmptyState,
   ErrorState,
   Field,
@@ -175,14 +181,17 @@ interface RuntimeStatusSnapshot {
   scannedAt?: string;
   ffmpeg?: ComponentStatus;
   tts?: TTSRuntimeInfo;
+  huahuaEdit?: ComponentStatus;
   yingce?: ComponentStatus;
   lxMusic?: ComponentStatus;
   libvlc?: ComponentStatus;
+  petPack?: ComponentStatus;
+  arcade?: ComponentStatus;
   components?: Record<string, ComponentStatus>;
   activeTasks?: DownloadTask[];
 }
 
-type HubComponentKey = RuntimeComponentKey | "tts1" | "tts2";
+type HubComponentKey = RuntimeComponentKey | "tts1" | "tts2" | "huahua-edit" | "pet-library" | "arcade";
 
 interface ComponentMetaDef {
   key: HubComponentKey;
@@ -208,7 +217,7 @@ const RUNTIME_COMPONENTS: ComponentMetaDef[] = [
   },
   {
     key: "tts1",
-    title: "TTS 1 · Index-TTS2 配音引擎（端口 7860）",
+    title: "TTS 配音 1 · Index-TTS2 情感克隆（端口 7860）",
     subtitle: "本地零样本音色克隆与情感控制引擎（支持 tts-cache-root.txt 与非系统盘 HuahuaToolboxCache 自动探测）",
     icon: <Mic size={16} />,
     pathPlaceholder: "例如：D:\\HuahuaToolboxCache\\<用户名>\\tts（含 tts-runtime + tts-models + tts-hf-cache）",
@@ -218,7 +227,7 @@ const RUNTIME_COMPONENTS: ComponentMetaDef[] = [
   },
   {
     key: "tts2",
-    title: "TTS 2 · VoxCPM2 情感克隆引擎（端口 8808）",
+    title: "TTS 配音 2 · VoxCPM2 极速合成（端口 8808）",
     subtitle: "本地高表现力情感合成与极致克隆引擎（支持便携包与 .venv 布局，目录绑定 distlib SHA-256 校验）",
     icon: <Sparkles size={16} />,
     pathPlaceholder: "例如：D:\\HuahuaToolboxCache\\<用户名>\\tts2-runtime 或 D:\\voxcpm",
@@ -227,33 +236,57 @@ const RUNTIME_COMPONENTS: ComponentMetaDef[] = [
     mirrorPlaceholder: "粘贴 VoxCPM2 离线整合包 ZIP 地址（支持最大 32 GiB 安全解压）",
   },
   {
+    key: "huahua-edit",
+    title: "花花剪辑 (AI 剪辑增强运行包)",
+    subtitle: "AI 语音精准对齐、智能粗剪/去气口、字幕擦除与花花剪辑桌面工作台增强运行包",
+    icon: <Scissors size={16} />,
+    pathPlaceholder: "例如：D:\\Apps\\huahua-edit 或 tools\\huahua-edit 目录",
+    mirrorPlaceholder: "粘贴花花剪辑增强运行包 ZIP 镜像地址",
+  },
+  {
     key: "yingce",
-    title: "影策个人版无限画布",
-    subtitle: "原版嵌入式无限画布（需包含 runtime\\node\\node.exe 及 canvas-backend.exe / web\\dist）",
+    title: "影策无限画布",
+    subtitle: "原版嵌入式漫剧无限画布（需包含 runtime\\node\\node.exe 及 canvas-backend.exe / web\\dist）",
     icon: <Sparkles size={16} />,
     pathPlaceholder: "例如：D:\\Apps\\yingce 目录",
-    mirrorPlaceholder: "粘贴影策个人版运行包 ZIP 镜像地址",
+    mirrorPlaceholder: "粘贴影策无限画布运行包 ZIP 镜像地址",
   },
   {
     key: "lx-music",
     title: "洛雪音乐桌面端",
-    subtitle: "原版 lx-music-desktop.exe 独立播放器与 10 路音源智能切换管理",
+    subtitle: "原版 lx-music-desktop.exe 独立播放器与 10 路音源智能切换管理（联动热歌试听）",
     icon: <Music size={16} />,
     pathPlaceholder: "例如：D:\\Apps\\lx-music 目录（含 lx-music-desktop.exe）",
     mirrorPlaceholder: "粘贴洛雪音乐便携版 ZIP 镜像地址",
   },
   {
     key: "libvlc",
-    title: "LibVLC 播放器运行库",
+    title: "LibVLC / 花花影视解码引擎",
     subtitle: "独立版花花影视（HuahuaFilm.exe）多格式硬解播放核心（需含 libvlc.dll）",
     icon: <Film size={16} />,
     pathPlaceholder: "例如：C:\\Program Files\\VideoLAN\\VLC 或 libvlc\\win-x64 目录",
     mirrorPlaceholder: "粘贴 LibVLC win-x64 ZIP 镜像地址",
   },
+  {
+    key: "pet-library",
+    title: "花花桌宠图集包 (469 角色)",
+    subtitle: "469 套高帧率透明 RGBA 桌面精灵图集离线包（也支持按需云端自动拉取缓存）",
+    icon: <Cat size={16} />,
+    pathPlaceholder: "例如：D:\\HuahuaToolbox\\tools\\pet-library（含 catalog.json）",
+    mirrorPlaceholder: "粘贴花花桌宠 469 角色离线包 ZIP 镜像地址",
+  },
+  {
+    key: "arcade",
+    title: "单机怀旧游戏扩展包",
+    subtitle: "内置摸鱼游戏厅、FC 红白机与复古单机合集离线运行资源包（支持一键老板键隐藏）",
+    icon: <Gamepad2 size={16} />,
+    pathPlaceholder: "例如：D:\\HuahuaToolbox\\tools\\arcade 目录",
+    mirrorPlaceholder: "粘贴单机怀旧游戏扩展包 ZIP 镜像地址",
+  },
 ];
 
 function pickHubRuntimeFolder(component: HubComponentKey): Promise<PickRuntimeFolderResult> {
-  if (component === "tts1" || component === "tts2") {
+  if (component === "tts1" || component === "tts2" || component === "pet-library" || component === "arcade") {
     if (!isInDesktopShell()) {
       return Promise.resolve({
         ok: false,
@@ -480,9 +513,12 @@ export function RuntimeHubPanel() {
       const fromMap = snapshot.components?.[key];
       if (fromMap) return fromMap;
       if (key === "ffmpeg") return snapshot.ffmpeg || null;
+      if (key === "huahua-edit") return snapshot.huahuaEdit || null;
       if (key === "yingce") return snapshot.yingce || null;
       if (key === "lx-music") return snapshot.lxMusic || null;
       if (key === "libvlc") return snapshot.libvlc || null;
+      if (key === "pet-library") return snapshot.petPack || null;
+      if (key === "arcade") return snapshot.arcade || null;
       return null;
     },
     [snapshot]
@@ -492,6 +528,8 @@ export function RuntimeHubPanel() {
     (key: HubComponentKey): { detected: boolean; path: string } => {
       if (!nativeCaps) return { detected: false, path: "" };
       switch (key) {
+        case "huahua-edit":
+          return { detected: Boolean(nativeCaps.huahuaEditDetected), path: nativeCaps.huahuaEditPath || "" };
         case "yingce":
           return { detected: nativeCaps.yingceDetected, path: nativeCaps.yingcePath };
         case "lx-music":
@@ -504,6 +542,107 @@ export function RuntimeHubPanel() {
     },
     [nativeCaps]
   );
+
+  const isComponentReady = useCallback(
+    (key: HubComponentKey): boolean => {
+      const st = resolveComponentStatus(key);
+      const nat = resolveNativeOverlayPath(key);
+      if (key === "tts1") {
+        return Boolean(st?.preflight?.complete || st?.endpointAlive || snapshot?.tts?.tts1Complete);
+      }
+      if (key === "tts2") {
+        return Boolean(st?.preflight?.complete || st?.endpointAlive || snapshot?.tts?.tts2Complete);
+      }
+      return st?.status === "ready" || st?.status === "linked_existing" || nat.detected;
+    },
+    [resolveComponentStatus, resolveNativeOverlayPath, snapshot]
+  );
+
+  const missingComponentKeys = useMemo(
+    () => RUNTIME_COMPONENTS.map((c) => c.key).filter((k) => !isComponentReady(k)),
+    [isComponentReady]
+  );
+
+  const [selectedBatch, setSelectedBatch] = useState<Set<HubComponentKey>>(new Set());
+  const batchInitRef = useRef(false);
+  const [batchDownloading, setBatchDownloading] = useState(false);
+  const [batchErrors, setBatchErrors] = useState<Array<{ component: string; error: string }>>([]);
+
+  useEffect(() => {
+    if (!snapshot || batchInitRef.current) return;
+    batchInitRef.current = true;
+    setSelectedBatch(new Set(missingComponentKeys));
+  }, [snapshot, missingComponentKeys]);
+
+  const toggleBatchKey = (key: HubComponentKey, checked: boolean) => {
+    setSelectedBatch((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  };
+
+  const handleBatchDownload = async (keys: HubComponentKey[]) => {
+    const unique = Array.from(new Set(keys)).filter((k) => {
+      const running = tasks.some((t) => t.component === k && ACTIVE_STAGES.has(t.stage));
+      return !running;
+    });
+    if (unique.length === 0) {
+      toast.info("当前所选配套组件已安装就绪或正在下载中");
+      return;
+    }
+    setBatchDownloading(true);
+    setBatchErrors([]);
+    try {
+      const items = unique.map((k) => {
+        const st = resolveComponentStatus(k);
+        const mirrorUrl = (mirrorDrafts[k] || "").trim() || st?.defaultMirrorUrl || "";
+        const expectedSha256 = (shaDrafts[k] || "").trim();
+        return {
+          component: k,
+          mirrorUrl: mirrorUrl || undefined,
+          expectedSha256: expectedSha256 || undefined,
+        };
+      });
+      const res = await api.post<{
+        ok?: boolean;
+        started?: DownloadTask[];
+        errors?: Array<{ component: string; error: string }>;
+      }>("/api/v1/runtimes/batch-download", { items }, { skipLicensePrompt: true });
+
+      const started = Array.isArray(res?.started) ? res.started : [];
+      const errs = Array.isArray(res?.errors) ? res.errors : [];
+      if (started.length > 0) {
+        setTasks((prev) => {
+          const startedIds = new Set(started.map((t) => t.taskId));
+          return [...started, ...prev.filter((t) => !startedIds.has(t.taskId))];
+        });
+      }
+      if (errs.length > 0) {
+        setBatchErrors(errs);
+        setExpandedAdvanced((prev) => {
+          const next = { ...prev };
+          errs.forEach((e) => {
+            if (e.component) next[e.component] = true;
+          });
+          return next;
+        });
+      }
+      if (started.length > 0 && errs.length === 0) {
+        toast.success(`已一键启动 ${started.length} 个配套组件的后台下载与校验安装任务！`);
+      } else if (started.length > 0 && errs.length > 0) {
+        toast.warning(`已启动 ${started.length} 个下载任务，另有 ${errs.length} 项需补充镜像地址或手动挂载`);
+      } else if (errs.length > 0) {
+        toast.warning(`共 ${errs.length} 个组件未配置默认镜像，请在对应卡片填写镜像地址或点击「关联本地目录」`);
+      }
+      await loadAll({ silent: true });
+    } catch (e) {
+      toast.error(`批量下载启动失败：${errMsg(e)}`);
+    } finally {
+      setBatchDownloading(false);
+    }
+  };
 
   const handlePickAndLink = async (key: HubComponentKey) => {
     if (!inShell) {
@@ -600,7 +739,7 @@ export function RuntimeHubPanel() {
     const expectedSha256 = (shaDrafts[def.key] || "").trim();
     if (!mirrorUrl) {
       setExpandedAdvanced((prev) => ({ ...prev, [def.key]: true }));
-      toast.warning(`请先在下方填写「${def.title}」的 ZIP 安装包镜像地址（或点击「选择本地目录挂载」）`);
+      toast.warning(`请先在下方填写「${def.title}」的 ZIP 安装包镜像地址（或点击「关联本地目录」）`);
       return;
     }
     setCompBusy(def.key, "download");
@@ -639,20 +778,10 @@ export function RuntimeHubPanel() {
     }
   };
 
-  // 统计 6 大核心组件就绪数（FFmpeg + TTS1 + TTS2 + 影策 + 洛雪 + LibVLC）
+  // 统计 9 大配套组件就绪数（FFmpeg + TTS1 + TTS2 + 花花剪辑 + 影策 + 洛雪 + LibVLC + 桌宠 + 单机游戏）
   const readyCount = useMemo(() => {
-    return RUNTIME_COMPONENTS.reduce((acc, def) => {
-      const st = resolveComponentStatus(def.key);
-      const nat = resolveNativeOverlayPath(def.key);
-      const ok =
-        def.key === "tts1"
-          ? Boolean(st?.preflight?.complete || st?.endpointAlive || snapshot?.tts?.tts1Complete)
-          : def.key === "tts2"
-          ? Boolean(st?.preflight?.complete || st?.endpointAlive || snapshot?.tts?.tts2Complete)
-          : st?.status === "ready" || st?.status === "linked_existing" || nat.detected;
-      return acc + (ok ? 1 : 0);
-    }, 0);
-  }, [resolveComponentStatus, resolveNativeOverlayPath, snapshot]);
+    return RUNTIME_COMPONENTS.reduce((acc, def) => acc + (isComponentReady(def.key) ? 1 : 0), 0);
+  }, [isComponentReady]);
 
   const taskCols: Column<DownloadTask>[] = [
     {
@@ -738,17 +867,17 @@ export function RuntimeHubPanel() {
 
   return (
     <div className="hh-col hh-gap-4">
-      {/* 顶部概览与统一根目录 */}
+      {/* 顶部概览与配套组件一键批量下载 */}
       <Panel
-        title="运行库与外置软件管理中心"
-        subtitle="集中管理 FFmpeg、TTS 配音引擎、影策个人版、洛雪音乐与 LibVLC 播放器，支持一键选择本地目录挂载与后台校验下载"
+        title="配套组件与外置运行库管理中心"
+        subtitle="集中管理 FFmpeg、TTS 双配音引擎、花花剪辑、影策无限画布、洛雪音乐、LibVLC 影视解码、469 桌宠图集与单机怀旧游戏包"
         icon={<Cpu size={16} />}
         actions={
           <div className="hh-row-wrap hh-gap-2">
             <Badge tone={inShell ? "success" : "info"} dot>
               {inShell ? "桌面原生宿主已连接" : "浏览器模式（支持手动路径）"}
             </Badge>
-            <Button size="sm" variant="primary" icon={<RefreshCw size={14} />} loading={rescanning} onClick={handleRescan}>
+            <Button size="sm" variant="secondary" icon={<RefreshCw size={14} />} loading={rescanning} onClick={handleRescan}>
               全盘重新扫描
             </Button>
           </div>
@@ -763,11 +892,15 @@ export function RuntimeHubPanel() {
             }}
           >
             <StatCard
-              label="核心组件就绪"
+              label="配套组件就绪"
               value={readyCount}
               unit={`/ ${RUNTIME_COMPONENTS.length}`}
               icon={<CheckCircle2 />}
-              hint={readyCount === RUNTIME_COMPONENTS.length ? "全部核心运行库已就绪" : "支持挂载本机目录免重复下载"}
+              hint={
+                missingComponentKeys.length === 0
+                  ? "全部 9 大配套组件已就绪"
+                  : `尚缺 ${missingComponentKeys.length} 项，支持一键批量下载或挂载本地目录`
+              }
             />
             <StatCard
               label="后台下载任务"
@@ -783,6 +916,89 @@ export function RuntimeHubPanel() {
               hint={`7860 ${snapshot?.tts?.tts1Alive ? "在线" : "未启"} · 8808 ${snapshot?.tts?.tts2Alive ? "在线" : "未启"}`}
             />
           </div>
+
+          {/* 一键批量下载配套组件控制栏 */}
+          <div
+            className="hh-between hh-row-wrap hh-gap-3"
+            style={{
+              padding: "11px 14px",
+              borderRadius: "var(--r-md)",
+              background: "color-mix(in srgb, var(--accent) 9%, var(--surface-2))",
+              border: "1px solid color-mix(in srgb, var(--accent) 32%, var(--border))",
+            }}
+          >
+            <div className="hh-col hh-gap-1" style={{ minWidth: 0, flex: "1 1 280px" }}>
+              <div className="hh-row-wrap hh-gap-2">
+                <PackageCheck size={16} style={{ color: "var(--accent-text)" }} />
+                <strong className="hh-small">配套组件一键批量安装</strong>
+                <Badge tone={missingComponentKeys.length === 0 ? "success" : "warning"}>
+                  {missingComponentKeys.length === 0 ? "已全部就绪" : `待补全 ${missingComponentKeys.length} 项`}
+                </Badge>
+                <Badge tone="accent">已勾选 {selectedBatch.size} 项</Badge>
+              </div>
+              <span className="hh-xs hh-muted">
+                勾选下方任意组件卡片即可批量下载，或直接一键补全全部缺失配套组件（支持自动 SHA-256 校验与后台并发）
+              </span>
+            </div>
+
+            <div className="hh-row-wrap hh-gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelectedBatch(new Set(missingComponentKeys))}
+                disabled={missingComponentKeys.length === 0}
+              >
+                全选缺失 ({missingComponentKeys.length})
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelectedBatch(new Set(RUNTIME_COMPONENTS.map((c) => c.key)))}
+              >
+                全选 ({RUNTIME_COMPONENTS.length})
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelectedBatch(new Set())}
+                disabled={selectedBatch.size === 0}
+              >
+                清空
+              </Button>
+              <Button
+                size="sm"
+                variant="soft"
+                icon={<Download size={14} />}
+                loading={batchDownloading}
+                disabled={selectedBatch.size === 0}
+                onClick={() => void handleBatchDownload(Array.from(selectedBatch))}
+              >
+                下载已选 ({selectedBatch.size})
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Download size={14} />}
+                loading={batchDownloading}
+                disabled={missingComponentKeys.length === 0}
+                onClick={() => void handleBatchDownload(missingComponentKeys)}
+              >
+                一键下载全部缺失配套组件
+              </Button>
+            </div>
+          </div>
+
+          {batchErrors.length > 0 && (
+            <Alert tone="warning" title={`以下 ${batchErrors.length} 项组件需要补充镜像地址或手动关联本地目录`}>
+              <div className="hh-col hh-gap-1">
+                {batchErrors.map((err, idx) => (
+                  <div key={`${err.component}_${idx}`} className="hh-xs">
+                    <strong>{err.component}</strong>：{err.error}
+                  </div>
+                ))}
+              </div>
+            </Alert>
+          )}
 
           {snapshot?.runtimeRoot && (
             <div
@@ -822,7 +1038,7 @@ export function RuntimeHubPanel() {
         </div>
       </Panel>
 
-      {/* 5 大核心组件卡片网格 */}
+      {/* 9 大配套组件卡片列表 */}
       <div className="hh-col hh-gap-3">
         {RUNTIME_COMPONENTS.map((def) => {
           const st = resolveComponentStatus(def.key);
@@ -855,71 +1071,85 @@ export function RuntimeHubPanel() {
           const busyAction = busyMap[def.key] || "";
           const showAdv = Boolean(expandedAdvanced[def.key]);
           const candidates = st?.detectedCandidates || [];
+          const isSelected = selectedBatch.has(def.key);
 
           return (
             <Card key={def.key} padding="default">
               <div className="hh-col hh-gap-3">
-                {/* 头部：标题、状态徽标、主操作按钮 */}
+                {/* 头部：批量复选框、标题、状态徽标、主操作按钮 */}
                 <div className="hh-between hh-row-wrap hh-gap-3" style={{ alignItems: "flex-start" }}>
-                  <div className="hh-col hh-gap-1" style={{ minWidth: 0, flex: "1 1 300px" }}>
-                    <div className="hh-row-wrap hh-gap-2" style={{ minWidth: 0 }}>
-                      <span style={{ color: "var(--accent-text)", display: "inline-flex", flexShrink: 0 }}>{def.icon}</span>
-                      <strong style={{ fontSize: "var(--fs-14)" }}>{def.title}</strong>
-                      <Badge tone={badge.tone} dot>
-                        {badge.label}
-                      </Badge>
-                      {st?.source && (effectiveStatus === "ready" || effectiveStatus === "linked_existing") && (
-                        <Badge tone="neutral">{sourceLabel(st.source)}</Badge>
-                      )}
-                      {st?.version && (
-                        <span
-                          className="hh-badge hh-badge--info"
-                          title={st.version}
-                          style={{
-                            height: "auto",
-                            minHeight: 20,
-                            padding: "2px 8px",
-                            whiteSpace: "normal",
-                            wordBreak: "break-all",
-                            overflowWrap: "anywhere",
-                            lineHeight: 1.35,
-                            flexShrink: 1,
-                            maxWidth: "100%",
-                          }}
-                        >
-                          {st.version}
-                        </span>
-                      )}
+                  <div className="hh-row hh-gap-2" style={{ minWidth: 0, flex: "1 1 300px", alignItems: "flex-start" }}>
+                    <div style={{ paddingTop: 2 }}>
+                      <Checkbox
+                        checked={isSelected}
+                        disabled={isDownloading}
+                        onChange={(checked) => toggleBatchKey(def.key, checked)}
+                        aria-label={`勾选批量下载 ${def.title}`}
+                      />
                     </div>
-                    <div className="hh-xs hh-muted">{def.subtitle}</div>
+                    <div className="hh-col hh-gap-1" style={{ minWidth: 0, flex: 1 }}>
+                      <div className="hh-row-wrap hh-gap-2" style={{ minWidth: 0 }}>
+                        <span style={{ color: "var(--accent-text)", display: "inline-flex", flexShrink: 0 }}>{def.icon}</span>
+                        <strong style={{ fontSize: "var(--fs-14)" }}>{def.title}</strong>
+                        <Badge tone={badge.tone} dot>
+                          {badge.label}
+                        </Badge>
+                        {st?.source && (effectiveStatus === "ready" || effectiveStatus === "linked_existing") && (
+                          <Badge tone="neutral">{sourceLabel(st.source)}</Badge>
+                        )}
+                        {st?.version && (
+                          <span
+                            className="hh-badge hh-badge--info"
+                            title={st.version}
+                            style={{
+                              height: "auto",
+                              minHeight: 20,
+                              padding: "2px 8px",
+                              whiteSpace: "normal",
+                              wordBreak: "break-all",
+                              overflowWrap: "anywhere",
+                              lineHeight: 1.35,
+                              flexShrink: 1,
+                              maxWidth: "100%",
+                            }}
+                          >
+                            {st.version}
+                          </span>
+                        )}
+                      </div>
+                      <div className="hh-xs hh-muted">{def.subtitle}</div>
+                    </div>
                   </div>
 
                   <div className="hh-row-wrap hh-gap-2" style={{ flexShrink: 0 }}>
                     <Button
                       size="sm"
                       variant="primary"
+                      icon={<Download size={14} />}
+                      loading={busyAction === "download"}
+                      disabled={isDownloading}
+                      onClick={() => void handleStartDownload(def, st)}
+                    >
+                      下载
+                    </Button>
+
+                    <Button
+                      size="sm"
+                      variant="soft"
                       icon={<FolderOpen size={14} />}
                       loading={busyAction === "pick"}
                       disabled={isDownloading}
                       onClick={() => void handlePickAndLink(def.key)}
                     >
-                      选择本地目录挂载
+                      关联本地目录
                     </Button>
 
-                    {(def.supportsDirectDownload || Boolean(st?.defaultMirrorUrl) || Boolean(mirrorDrafts[def.key])) && (
-                      <Button
-                        size="sm"
-                        variant="soft"
-                        icon={<Download size={14} />}
-                        loading={busyAction === "download"}
-                        disabled={isDownloading}
-                        onClick={() => void handleStartDownload(def, st)}
-                      >
-                        {def.key === "ffmpeg" ? "一键下载安装" : "从镜像下载安装"}
+                    {/* 外置桌面软件快捷启动按钮 */}
+                    {inShell && def.key === "huahua-edit" && (effectiveStatus === "ready" || effectiveStatus === "linked_existing") && (
+                      <Button size="sm" icon={<ExternalLink size={13} />} onClick={() => openHuahuaWeftcut({ mode: "window" })}>
+                        启动花花剪辑
                       </Button>
                     )}
-
-                    {/* 外置桌面软件快捷启动按钮 */}
                     {inShell && def.key === "yingce" && (effectiveStatus === "ready" || effectiveStatus === "linked_existing") && (
                       <Button size="sm" icon={<ExternalLink size={13} />} onClick={() => openRealYingce("window")}>
                         大窗启动
@@ -949,7 +1179,7 @@ export function RuntimeHubPanel() {
                         loading={busyAction === "unlink"}
                         onClick={() => void handleUnlink(def.key, def.title)}
                       >
-                        解除挂载
+                        解绑
                       </Button>
                     )}
 

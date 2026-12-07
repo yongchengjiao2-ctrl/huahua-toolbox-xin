@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState, type CSSProperties, type WheelEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type WheelEvent } from "react";
 import { ArrowUpRight, ExternalLink, LayoutGrid, Sparkles, Star } from "lucide-react";
 import { clsx } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
@@ -181,7 +181,7 @@ function CategoryView({ spaceId }: { spaceId: SpaceId }) {
   const tools = useTools();
   const space = SPACES.find((s) => s.id === spaceId) || SPACES[0];
   const [q, setQ] = useState("");
-  const list = tools.filter((t) => t.space === space.id);
+  const list = tools.filter((t) => t.space === space.id && !t.hidden);
   const query = q.trim().toLowerCase();
   const shown = query ? list.filter((t) => (t.name + t.short + (t.description || "")).toLowerCase().includes(query)) : list;
   const featured = !query ? shown.filter((t) => t.featured) : [];
@@ -276,13 +276,17 @@ export function Desk() {
     [focusedTool]
   );
   const activeSpaceTools = useMemo(
-    () => (activeSpace ? tools.filter((t) => t.space === activeSpace.id && t.id !== "home") : []),
+    () => (activeSpace ? tools.filter((t) => t.space === activeSpace.id && t.id !== "home" && !t.hidden) : []),
     [activeSpace, tools]
   );
 
-  // 仅在中等屏幕 + 激活工具属于有效创作板块时展开顶部板块子工具快切条；全屏放大时自动隐藏
+  // 多工具板块顶部保留轻盈纤薄的快切条，默认全屏铺满下方舞台（831 助手自带单行顶栏与右侧抽屉工具箱，免去重复顶条）
   const showSpaceBar = Boolean(
-    hasActiveTool && stageSize === "medium" && activeSpace && activeSpace.inSidebar && activeSpaceTools.length > 0
+    hasActiveTool &&
+      activeSpace &&
+      activeSpace.inSidebar &&
+      activeSpaceTools.length > 1 &&
+      focusedId !== "831-episode-download"
   );
 
   useEffect(() => {

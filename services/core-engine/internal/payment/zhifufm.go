@@ -72,6 +72,22 @@ func ZhiFuFMNotifySign(state, merchantNum, orderNo, amount, secretKey string) st
 	return MD5Hex(strings.TrimSpace(state) + strings.TrimSpace(merchantNum) + strings.TrimSpace(orderNo) + strings.TrimSpace(amount) + strings.TrimSpace(secretKey))
 }
 
+// ZhiFuFMQuerySign computes md5(merchantNum + orderNo + secretKey).
+func ZhiFuFMQuerySign(merchantNum, orderNo, secretKey string) string {
+	return MD5Hex(strings.TrimSpace(merchantNum) + strings.TrimSpace(orderNo) + strings.TrimSpace(secretKey))
+}
+
+func normalizeZhiFuFMSubPayType(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "wechat", "wxpay", "wx":
+		return "wechat"
+	case "alipay", "ali":
+		return "alipay"
+	default:
+		return ""
+	}
+}
+
 func (p *ZhiFuFMProvider) CreateOrder(ctx context.Context, cfg Config, req CreateOrderRequest) (CheckoutResult, error) {
 	if err := p.ValidateConfig(cfg); err != nil {
 		return CheckoutResult{}, err
@@ -84,13 +100,14 @@ func (p *ZhiFuFMProvider) CreateOrder(ctx context.Context, cfg Config, req Creat
 	secretKey := strings.TrimSpace(cfg["secretKey"])
 	amountYuan := FormatFenToYuan(req.AmountFen)
 	sign := ZhiFuFMOrderSign(merchantNum, req.MerchantOrderNo, amountYuan, req.NotifyURL, secretKey)
+	payType := FirstNonEmpty(normalizeZhiFuFMSubPayType(req.SubPayType), cfg["payType"], "alipay")
 
 	form := url.Values{}
 	form.Set("merchantNum", merchantNum)
 	form.Set("orderNo", req.MerchantOrderNo)
 	form.Set("amount", amountYuan)
 	form.Set("notifyUrl", req.NotifyURL)
-	form.Set("payType", FirstNonEmpty(cfg["payType"], "alipay"))
+	form.Set("payType", payType)
 	form.Set("sign", sign)
 	form.Set("returnType", "json")
 	form.Set("apiMode", "post_form")
@@ -143,6 +160,114 @@ func (p *ZhiFuFMProvider) CreateOrder(ctx context.Context, cfg Config, req Creat
 		Mode:      FirstNonEmpty(cfg["checkoutMode"], "redirect"),
 		Value:     strings.TrimSpace(parsed.Data.PayURL),
 		ExpiresAt: expiresAt,
+	}, nil
+}
+
+// QueryOrder queries ZhiFuFM order status via GET /getOrder?merchantNum=...&orderNo=...&sign=...
+func (p *ZhiFuFMProvider) QueryOrder(ctx context.Context, cfg Config, req QueryOrderRequest) (OrderQueryResult, error) {
+	if err := p.ValidateConfig(cfg); err != nil {
+		return OrderQueryResult{}, err
+	}
+	orderNo := strings.TrimSpace(req.MerchantOrderNo)
+	if orderNo == "" {
+		return OrderQueryResult{}, errors.New("ZhiFuFM 查单缺少 orderNo")
+	}
+
+	merchantNum := strings.TrimSpace(cfg["merchantNum"])
+	secretKey := strings.TrimSpace(cfg["secretKey"])
+	sign := ZhiFuFMQuerySign(merchantNum, orderNo, secretKey)
+
+	gw, _ := parseCleanGateway(FirstNonEmpty(cfg["gateway"], defaultZhiFuFMGateway), true)
+	q := url.Values{}
+	q.Set("merchantNum", merchantNum)
+	q.Set("orderNo", orderNo)
+	q.Set("sign", sign)
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, gw+"/getOrder?"+q.Encode(), nil)
+	if err != nil {
+		return OrderQueryResult{}, err
+	}
+	resp, err := p.client.Do(httpReq)
+	if err != nil {
+		return OrderQueryResult{}, fmt.Errorf("ZhiFuFM 主动查单请求失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return OrderQueryResult{}, fmt.Errorf("读取 ZhiFuFM 查单响应失败: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return OrderQueryResult{}, fmt.Errorf("ZhiFuFM 查单返回 HTTP %d", resp.StatusCode)
+	}
+
+	var parsed struct {
+		Success bool   `json:"success"`
+		Code    int    `json:"code"`
+		Msg     string `json:"msg"`
+		Data    struct {
+			ID              string          `json:"id"`
+			OrderNo         string          `json:"orderNo"`
+			PlatformOrderNo string          `json:"platformOrderNo"`
+			State           json.RawMessage `json:"state"`
+			Amount          json.RawMessage `json:"amount"`
+			ActualPayAmount json.RawMessage `json:"actualPayAmount"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return OrderQueryResult{}, fmt.Errorf("解析 ZhiFuFM 查单响应失败: %w", err)
+	}
+	if !parsed.Success || parsed.Code != 200 {
+		return OrderQueryResult{}, fmt.Errorf("ZhiFuFM 查单失败: %s", FirstNonEmpty(parsed.Msg, fmt.Sprintf("code=%d", parsed.Code)))
+	}
+	if parsed.Data.OrderNo != "" && strings.TrimSpace(parsed.Data.OrderNo) != orderNo {
+		return OrderQueryResult{}, errors.New("ZhiFuFM 查单返回 orderNo 不匹配")
+	}
+
+	state := strings.Trim(strings.TrimSpace(string(parsed.Data.State)), `"`)
+	amountStr := strings.Trim(strings.TrimSpace(string(parsed.Data.Amount)), `"`)
+	actualStr := strings.Trim(strings.TrimSpace(string(parsed.Data.ActualPayAmount)), `"`)
+
+	var amountFen int64
+	if amountStr != "" && amountStr != "null" {
+		parsedFen, pErr := ParseYuanToFen(amountStr)
+		if pErr != nil || parsedFen <= 0 {
+			return OrderQueryResult{}, fmt.Errorf("ZhiFuFM 查单金额无效: %s", amountStr)
+		}
+		amountFen = parsedFen
+	}
+	if actualStr != "" && actualStr != "null" && amountFen > 0 {
+		actualFen, aErr := ParseYuanToFen(actualStr)
+		if aErr != nil || actualFen != amountFen {
+			return OrderQueryResult{}, fmt.Errorf("ZhiFuFM 查单实付金额(%s)与订单金额(%s)不一致", actualStr, amountStr)
+		}
+	}
+
+	paid := false
+	closed := false
+	switch state {
+	case "1":
+		if amountFen <= 0 {
+			return OrderQueryResult{}, errors.New("ZhiFuFM 查单已支付状态缺少有效金额")
+		}
+		paid = true
+	case "2", "3", "-1":
+		closed = true
+	}
+
+	tradeNo := FirstNonEmpty(parsed.Data.PlatformOrderNo, parsed.Data.ID)
+	if paid && tradeNo == "" {
+		tradeNo = "ZFFM-" + orderNo
+	}
+	return OrderQueryResult{
+		MerchantOrderNo: FirstNonEmpty(parsed.Data.OrderNo, orderNo),
+		ProviderTradeNo: tradeNo,
+		ProviderStatus:  FirstNonEmpty(state, "0"),
+		AmountFen:       amountFen,
+		Currency:        "CNY",
+		Paid:            paid,
+		Closed:          closed,
+		RawMessage:      parsed.Msg,
 	}, nil
 }
 

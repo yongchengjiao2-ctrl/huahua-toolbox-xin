@@ -1146,3 +1146,201 @@
     grid-template-columns: minmax(0, 1fr) !important;
   }
 }
+
+/* ---------------------------------------------------------------- v6.1 Streamlined Rankings & LX Mini Player */
+.cleanDramaCell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.cleanCover {
+  width: 32px;
+  height: 44px;
+  border-radius: 6px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+}
+
+.musicHasMiniPlayer {
+  padding-bottom: 76px;
+}
+.musicSearchBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.musicSearchInput {
+  flex: 1 1 280px;
+  min-width: 200px;
+}
+.musicRow {
+  cursor: pointer;
+}
+.musicRowPlaying {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface)) !important;
+}
+
+.miniPlayer {
+  position: sticky;
+  bottom: 10px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 94%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border-strong));
+  box-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(12px);
+}
+.miniPlayerLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 280px;
+}
+.miniCover {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+}
+.miniCoverFallback {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+.miniMeta {
+  min-width: 0;
+}
+.miniTitle {
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.miniSub {
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.miniCenter {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.miniPlayBtn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.miniSeek {
+  flex: 1;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.miniTime {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.miniStatusText {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+.miniCloseBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.miniCloseBtn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* 折叠深度洞察面板 */
+.collapsibleBox {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+.collapsibleHead {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-13);
+  cursor: pointer;
+  text-align: left;
+}
+.collapsibleHead:hover {
+  background: var(--surface-hover);
+}
+.collapsibleBody {
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--border);
+}
+.themeChipGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+.themeMiniCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+.themeMiniCard:hover {
+  border-color: var(--accent);
+}

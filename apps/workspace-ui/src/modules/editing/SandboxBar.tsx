@@ -1,112 +1,107 @@
 import { useEffect, useState } from "react";
-import { HardDrive, Monitor, ShieldCheck, Sprout, Upload, Cpu } from "lucide-react";
+import { Upload } from "lucide-react";
 import { api } from "@/core/api";
-import { clsx } from "@/core/format";
-import { Badge, Button, Tooltip, toast, useFilePicker } from "@/ui";
+import { Button, toast, useFilePicker } from "@/ui";
 import { useEditStore } from "./editStore";
 import { SANDBOX_ACCEPT, sandboxSubdirOf } from "./editTypes";
 import { notifyError } from "./useEditTask";
-import s from "./editing.module.css";
 
 /**
- * 沙箱工作目录条（等价旧版 renderEditingSandboxBanner）：
- * 运行模式、工作目录、FFmpeg 状态 + 上传素材入沙箱 / 一键初始化测试样片。
- * 所有路径类参数都是相对于这个工作目录的。
+ * 静默初始化剪辑运行时（FFmpeg 探测与工作区路径解析），不在页面渲染多余的状态横幅。
  */
-export function SandboxBar({ onChanged, variant = "card" }: { onChanged?: () => void; variant?: "card" | "strip" }) {
-  const runtime = useEditStore((st) => st.runtime);
+export function useEditingRuntime() {
   const loadRuntime = useEditStore((st) => st.loadRuntime);
-  const [uploading, setUploading] = useState(false);
-  const [seeding, setSeeding] = useState(false);
-
   useEffect(() => {
     loadRuntime().catch(() => undefined);
   }, [loadRuntime]);
+}
+
+export interface InlineMediaUploadButtonProps {
+  label?: string;
+  accept?: string;
+  subdir?: "media" | "covers" | "scripts";
+  multiple?: boolean;
+  size?: "sm" | "md" | "lg";
+  variant?: "primary" | "secondary" | "soft" | "ghost";
+  block?: boolean;
+  onUploaded?: (firstPath: string, allPaths: string[]) => void;
+}
+
+/**
+ * 轻量内联素材上传按钮：直接嵌在文件选择器或页头操作栏旁，上传到工作区并自动写入最近路径。
+ */
+export function InlineMediaUploadButton({
+  label = "上传素材",
+  accept = SANDBOX_ACCEPT,
+  subdir,
+  multiple = true,
+  size = "sm",
+  variant = "soft",
+  block = false,
+  onUploaded,
+}: InlineMediaUploadButtonProps) {
+  const [uploading, setUploading] = useState(false);
 
   const [pick, inputNode] = useFilePicker(
     async (files) => {
-      const f = files[0];
-      if (!f) return;
+      if (!files.length) return;
       setUploading(true);
+      const uploadedPaths: string[] = [];
       try {
-        const fd = new FormData();
-        fd.append("subdir", sandboxSubdirOf(f.name));
-        fd.append("file", f, f.name);
-        const d = await api<any>("/api/v1/editing/sandbox/upload", { method: "POST", body: fd });
         const store = useEditStore.getState();
-        store.addRecentPath(d.displayPath);
-        toast.success(`已上传至沙箱：${d.displayPath}`);
-        const proj = store.activeProject;
-        if (d.media && d.media.kind === "video" && proj) {
-          const res = await api<any>("/api/v1/editing/projects/import-media", {
-            method: "POST",
-            body: { projectId: proj.id, paths: [d.displayPath], appendToTimeline: true },
-          });
-          if (res && res.project) store.setActiveProject(res.project);
+        for (const f of files) {
+          const fd = new FormData();
+          fd.append("subdir", subdir || sandboxSubdirOf(f.name));
+          fd.append("file", f, f.name);
+          const d = await api<any>("/api/v1/editing/sandbox/upload", { method: "POST", body: fd });
+          if (d?.displayPath) {
+            store.addRecentPath(d.displayPath);
+            uploadedPaths.push(d.displayPath);
+          }
+          const proj = store.activeProject;
+          if (d?.media && d.media.kind === "video" && proj && uploadedPaths.length === 1) {
+            try {
+              const res = await api<any>("/api/v1/editing/projects/import-media", {
+                method: "POST",
+                body: { projectId: proj.id, paths: [d.displayPath], appendToTimeline: true },
+              });
+              if (res?.project) store.setActiveProject(res.project);
+            } catch {
+              /* 不影响上传本身 */
+            }
+          }
         }
-        onChanged?.();
+        if (uploadedPaths.length > 0) {
+          toast.success(
+            uploadedPaths.length === 1
+              ? `已上传素材：${uploadedPaths[0]}`
+              : `已批量上传 ${uploadedPaths.length} 个素材至工作区`
+          );
+          onUploaded?.(uploadedPaths[0], uploadedPaths);
+        }
       } catch (e) {
-        notifyError(e, "上传失败");
+        notifyError(e, "上传素材失败");
       } finally {
         setUploading(false);
       }
     },
-    { accept: SANDBOX_ACCEPT }
+    { accept, multiple }
   );
-
-  const seed = async () => {
-    setSeeding(true);
-    try {
-      toast.info("正在合成测试样片、封面、双语剧本与剪映合集母稿…");
-      const res = await api<any>("/api/v1/editing/sandbox/seed", { method: "POST", body: {} });
-      const store = useEditStore.getState();
-      if (res.activeProject) store.setActiveProject(res.activeProject);
-      store.addRecentPath(res.mediaPath);
-      store.addRecentPath(res.draftsPath);
-      // 母稿相关缓存失效，下次进入各工具时重新扫描
-      store.patch({ batchDrafts: null, libraryOverview: null, firstFramePairs: null });
-      toast.success(`样片包已就绪（媒体：${res.mediaPath} · 母稿：${res.draftsPath}）`);
-      onChanged?.();
-    } catch (e) {
-      notifyError(e, "初始化样片失败");
-    } finally {
-      setSeeding(false);
-    }
-  };
-
-  const rt = runtime || {};
-  const isSrv = Boolean(rt.sandboxEnforced);
-  const root = rt.workspaceRoot || "workspaces/local-admin";
 
   return (
-    <div className={clsx(s.sandbox, variant === "strip" && s.sandboxStrip)}>
-      <div className={s.sandboxInfo}>
-        {isSrv ? (
-          <Badge tone="warning" icon={<ShieldCheck />}>云端沙箱隔离</Badge>
-        ) : (
-          <Badge tone="success" icon={<Monitor />}>本机直连</Badge>
-        )}
-        <Tooltip content="所有路径参数都相对于这个工作目录">
-          <span className={s.sandboxRoot}>
-            <HardDrive />
-            <span className="hh-ellipsis hh-mono">{root}</span>
-          </span>
-        </Tooltip>
-        {runtime && (
-          <Badge tone={rt.ffmpegAvailable ? "info" : "neutral"} icon={<Cpu />} title={rt.ffmpegAvailable ? "FFmpeg 引擎已就绪" : "未检测到 FFmpeg，使用内置元数据降级模式"}>
-            {rt.ffmpegAvailable ? "FFmpeg 就绪" : "元数据降级"}
-          </Badge>
-        )}
-      </div>
-      <div className="hh-row hh-gap-1">
-        {inputNode}
-        <Button size="sm" variant="ghost" icon={<Upload />} loading={uploading} onClick={pick}>
-          上传素材
-        </Button>
-        <Button size="sm" variant="ghost" icon={<Sprout />} loading={seeding} onClick={seed}>
-          初始化测试样片
-        </Button>
-      </div>
-    </div>
+    <>
+      {inputNode}
+      <Button size={size} variant={variant} block={block} icon={<Upload />} loading={uploading} onClick={pick}>
+        {label}
+      </Button>
+    </>
   );
+}
+
+/**
+ * 保留空壳导出仅做向后兼容：页面内不再渲染绿框沙箱状态横幅，但挂载时仍静默初始化 runtime。
+ */
+export function SandboxBar(_props: { onChanged?: () => void; variant?: "card" | "strip" }) {
+  useEditingRuntime();
+  return null;
 }

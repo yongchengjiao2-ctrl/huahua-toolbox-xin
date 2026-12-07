@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { effectiveUserId } from "@/core/conn";
+import { effectiveUserId, useConn } from "@/core/conn";
 import { setActiveTool, setMainNavHandler, syncUrl, useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
 import { useWindows } from "@/core/window";
@@ -8,15 +8,18 @@ import type { SettingsTab } from "@/modules/settings/SettingsCenter";
 
 export type DeskView = "home" | "settings" | SpaceId;
 
-/** 各创作板块默认直出的主力工具（若不在可用列表中自动回退该板块首个工具） */
+/** 各创作板块默认直出的主力工具（若不在可用列表中自动回退该板块首个可见工具） */
 export const DEFAULT_TOOL_BY_SPACE: Partial<Record<SpaceId, string>> = {
-  core: "yingce-collab-canvas",
-  edit: "huahua-edit",
+  data: "overseas-drama-ranking",
+  create: "yingce-collab-canvas",
   script: "831-episode-download",
-  create: "tts-studio",
+  aiedit: "codex-edit",
+  post: "series-workflow",
+  skills: "skill-hub",
+  lounge: "entertainment-suite",
 };
 
-const CREATIVE_SPACES = new Set<SpaceId>(["core", "edit", "script", "create", "more"]);
+const CREATIVE_SPACES = new Set<SpaceId>(["data", "create", "script", "aiedit", "post", "skills", "lounge", "more"]);
 
 function lastToolStorageKey() {
   return `huahua_v7_last_tool_by_space_${effectiveUserId()}`;
@@ -61,7 +64,7 @@ interface DeskStore {
   reloadLastTools: () => void;
 }
 
-const VALID: string[] = ["home", "settings", "core", "edit", "script", "create", "eco", "more"];
+const VALID: string[] = ["home", "settings", "data", "create", "script", "aiedit", "post", "skills", "lounge", "eco", "more"];
 
 export const useDesk = create<DeskStore>((set, get) => ({
   view: (VALID.includes(useRoute.getState().initialSpace) ? useRoute.getState().initialSpace : "home") as DeskView,
@@ -74,6 +77,8 @@ export const useDesk = create<DeskStore>((set, get) => ({
   setSettingsTab: (t) => set({ settingsTab: t }),
   rememberSpaceTool: (spaceId, toolId) => {
     if (!CREATIVE_SPACES.has(spaceId) || !toolId || toolId === "home") return;
+    const def = TOOL_DEF_MAP.get(toolId);
+    if (def?.hidden) return;
     if (get().lastToolBySpace[spaceId] === toolId) return;
     const next = { ...get().lastToolBySpace, [spaceId]: toolId };
     set({ lastToolBySpace: next });
@@ -90,13 +95,13 @@ function syncDeskUrl() {
   syncUrl(focusedId || "home", focusedId ? useRoute.getState().sub : {}, !focusedId && view !== "home" ? { space: view } : {});
 }
 
-/** 计算指定创作板块应直出的首选工具（优先上次活跃工具 → 默认主力 → 板块首个工具） */
+/** 计算指定创作板块应直出的首选工具（优先上次活跃可见工具 → 默认主力 → 板块首个可见工具） */
 export function getPreferredToolForSpace(
   spaceId: SpaceId,
   tools: ResolvedTool[],
   lastToolBySpace: Partial<Record<SpaceId, string>>
 ): ResolvedTool | undefined {
-  const spaceTools = tools.filter((t) => t.space === spaceId && t.id !== "home");
+  const spaceTools = tools.filter((t) => t.space === spaceId && t.id !== "home" && !t.hidden);
   if (spaceTools.length === 0) return undefined;
 
   const rememberedId = lastToolBySpace[spaceId];
@@ -122,8 +127,7 @@ export function showDesk(view: DeskView) {
 
 /**
  * 板块直出真实工具内容：
- * 点击任意创作板块（核心工作台 / 剪辑与成片 / 831 助手与剧本 / AI 创作与音频）时，
- * 直接打开并聚焦该板块上次使用或默认主力的真实工具，不再强制弹出卡片墙。
+ * 点击任意创作板块时，直接打开并聚焦该板块上次使用或默认主力的真实工具。
  */
 export function openSpaceDirect(spaceId: SpaceId) {
   if (spaceId === "home") {
@@ -146,7 +150,8 @@ export function openSpaceDirect(spaceId: SpaceId) {
 
 /** 直接打开主流设置界面并定位到指定分组 */
 export function showSettings(tab: SettingsTab = "general") {
-  useDesk.getState().setSettingsTab(tab);
+  const safeTab: SettingsTab = tab === "admin" && useConn.getState().user?.role !== "admin" ? "general" : tab;
+  useDesk.getState().setSettingsTab(safeTab);
   showDesk("settings");
 }
 
@@ -159,16 +164,20 @@ function resolveSpaceForToolId(toolId: string): SpaceId | null {
 }
 
 let installed = false;
+let pendingNavSubToolId = "";
 /** 安装主工作台导航行为（App 启动时调用一次） */
 export function installWindowNavigation() {
   if (installed) return;
   installed = true;
-  setMainNavHandler((toolId) => {
+  setMainNavHandler((toolId, opts) => {
+    pendingNavSubToolId = opts.sub ? toolId : "";
     if (toolId === "home") {
+      useRoute.setState({ sub: {} });
       showDesk("home");
       return;
     }
     if (toolId === "admin-settings") {
+      useRoute.setState({ sub: opts.sub || {} });
       showSettings("admin");
       return;
     }
@@ -183,6 +192,10 @@ export function installWindowNavigation() {
         useDesk.getState().rememberSpaceTool(sp, s.focusedId);
       }
     }
+    if (!s.focusedId || (prev.focusedId && s.focusedId !== pendingNavSubToolId)) {
+      useRoute.setState({ sub: {} });
+    }
+    pendingNavSubToolId = "";
     setActiveTool(s.focusedId || "home");
     syncDeskUrl();
   });

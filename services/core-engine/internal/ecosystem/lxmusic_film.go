@@ -214,6 +214,104 @@ func (s *Service) SetLxMusicOverrides(exePath, dataDir string) {
 	s.mu.Unlock()
 }
 
+type LxMusicPlayResult struct {
+	Query         string `json:"query"`
+	Title         string `json:"title"`
+	Artist        string `json:"artist,omitempty"`
+	LxDetected    bool   `json:"lxDetected"`
+	LxLaunched    bool   `json:"lxLaunched"`
+	HandoffFile   string `json:"handoffFile,omitempty"`
+	PreviewURL    string `json:"previewUrl,omitempty"`
+	ArtworkURL    string `json:"artworkUrl,omitempty"`
+	MatchedTrack  string `json:"matchedTrack,omitempty"`
+	MatchedArtist string `json:"matchedArtist,omitempty"`
+	Message       string `json:"message"`
+}
+
+// PlayTrackInLxMusic launches/signals local built-in LX Music with the target track query
+// AND looks up a real playable preview stream so clicking a hot song plays immediately.
+func (s *Service) PlayTrackInLxMusic(title, artist, query string) *LxMusicPlayResult {
+	q := strings.TrimSpace(query)
+	t := strings.TrimSpace(title)
+	a := strings.TrimSpace(artist)
+	if q == "" {
+		q = strings.TrimSpace(t + " " + a)
+	}
+	if t == "" {
+		t = q
+	}
+	res := &LxMusicPlayResult{
+		Query:  q,
+		Title:  t,
+		Artist: a,
+	}
+
+	// 1. Write handoff request file & launch/focus local LX Music desktop app with search env
+	if spec, err := s.BuildLxMusicLaunchSpec(); err == nil && spec != nil {
+		res.LxDetected = true
+		handoffPath := filepath.Join(spec.DataDir, "huahua-play-request.json")
+		payload, _ := json.MarshalIndent(map[string]any{
+			"query":       q,
+			"title":       t,
+			"artist":      a,
+			"autoPlay":    true,
+			"requestedAt": time.Now().Format(time.RFC3339),
+		}, "", "  ")
+		if os.WriteFile(handoffPath, payload, 0o600) == nil {
+			res.HandoffFile = handoffPath
+		}
+		env := map[string]string{}
+		for k, v := range spec.Env {
+			env[k] = v
+		}
+		env["HUAHUA_MUSIC_SEARCH"] = q
+		env["HUAHUA_MUSIC_AUTOPLAY"] = "1"
+		cmd := exec.Command(spec.ExePath)
+		cmd.Dir = spec.WorkDir
+		cmd.Env = mergeProcessEnv(os.Environ(), env)
+		if startErr := cmd.Start(); startErr == nil {
+			res.LxLaunched = true
+			pid := 0
+			if cmd.Process != nil {
+				pid = cmd.Process.Pid
+			}
+			s.procMu.Lock()
+			s.lxMusicPID = pid
+			s.procMu.Unlock()
+			go func(c *exec.Cmd, p int) {
+				_ = c.Wait()
+				s.procMu.Lock()
+				if s.lxMusicPID == p {
+					s.lxMusicPID = 0
+				}
+				s.procMu.Unlock()
+			}(cmd, pid)
+		}
+	}
+
+	// 2. Also resolve a real playable audio preview via public iTunes Search API (best-effort 5s timeout)
+	if q != "" {
+		if prevURL, artURL, mTrack, mArtist := lookupITunesAudioPreview(q); prevURL != "" {
+			res.PreviewURL = prevURL
+			res.ArtworkURL = artURL
+			res.MatchedTrack = mTrack
+			res.MatchedArtist = mArtist
+		}
+	}
+
+	switch {
+	case res.LxLaunched && res.PreviewURL != "":
+		res.Message = "已唤起本机洛雪音乐搜索「" + q + "」并同步开启试听"
+	case res.LxLaunched:
+		res.Message = "已唤起本机洛雪音乐并传递搜索曲目「" + q + "」"
+	case res.PreviewURL != "":
+		res.Message = "已为您匹配到在线试听音源（本机未挂载洛雪音乐客户端，可在休闲娱乐或运行库中心一键安装）"
+	default:
+		res.Message = "已复制曲目「" + q + "」，请先挂载或安装本机洛雪音乐客户端即可直接播放"
+	}
+	return res
+}
+
 // ============================================================================
 // Huahua Film (花花影视 · 原生独立版 HuahuaFilm.exe + 老板键恢复)
 // ============================================================================

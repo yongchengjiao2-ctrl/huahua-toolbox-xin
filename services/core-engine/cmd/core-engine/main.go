@@ -39,6 +39,7 @@ import (
 	"huahua-toolbox/core-engine/internal/siteadmin"
 	"huahua-toolbox/core-engine/internal/skillhub"
 	"huahua-toolbox/core-engine/internal/studio"
+	"huahua-toolbox/core-engine/internal/team"
 	"huahua-toolbox/core-engine/internal/timeline"
 	"huahua-toolbox/core-engine/internal/ttsruntime"
 	"huahua-toolbox/core-engine/internal/updater"
@@ -94,6 +95,7 @@ type AppComponents struct {
 	YingceRegistry *yingce.Registry
 	YingceChannels *yingce.ChannelStore
 	YingceTasks    *yingce.TaskManager
+	Team           *team.Service
 }
 
 // Shutdown gracefully stops background workers (LAN discovery, updater downloads, support WS & daily drama-intel scheduler).
@@ -112,6 +114,9 @@ func (a *AppComponents) Shutdown() {
 	}
 	if a.Chat != nil {
 		a.Chat.StopLANDiscovery()
+	}
+	if a.Team != nil {
+		_ = a.Team.Close()
 	}
 }
 
@@ -601,23 +606,65 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	// 1. Public Endpoints (Exempt from JWT in both local and server modes)
 	// =========================================================================
 	mux.HandleFunc("/api/v1/health", func(w http.ResponseWriter, r *http.Request) {
+		hw := licEng.HostIdentity()
 		resp := map[string]any{
-			"ok":             true,
-			"version":        buildVersion,
-			"mode":           mode,
-			"authRequired":   mode == "server",
-			"sandboxEnabled": paymentGw.IsSandboxAllowed(),
-			"dataDir":        cfg.DataDir,
-			"timestamp":      time.Now().Format(time.RFC3339),
+			"ok":               true,
+			"version":          buildVersion,
+			"mode":             mode,
+			"authRequired":     mode == "server",
+			"hasPasswordAdmin": authSvc.HasPasswordAdmin(),
+			"machineId":        hw.MachineID,
+			"fingerprintHash":  hw.FingerprintHash,
+			"sandboxEnabled":   paymentGw.IsSandboxAllowed(),
+			"dataDir":          cfg.DataDir,
+			"timestamp":        time.Now().Format(time.RFC3339),
 		}
 		if mode == "server" {
 			resp["leasePublicKey"] = memberEngine.LeasePublicKeyHex()
-		} else {
-			hw := licEng.HostIdentity()
-			resp["machineId"] = hw.MachineID
-			resp["fingerprintHash"] = hw.FingerprintHash
 		}
 		writeJSON(w, http.StatusOK, resp)
+	})
+
+	// Admin account password setup (fail-closed: allowed only when no passworded admin exists yet OR caller is already admin)
+	mux.HandleFunc("/api/v1/auth/admin-setup", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		if authSvc.HasPasswordAdmin() {
+			caller, authErr := authSvc.AuthenticateRequest(r)
+			if authErr != nil || caller == nil || caller.Role != auth.RoleAdmin {
+				writeErr(w, http.StatusForbidden, "管理员账号已配置，请直接使用管理员账号密码登录")
+				return
+			}
+		}
+		var req struct {
+			Username string `json:"username"`
+			Password string `json:"password"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "请求参数格式无效")
+			return
+		}
+		u, token, err := authSvc.SetupAdminAccount(req.Username, req.Password)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		hw := licEng.HostIdentity()
+		memberEngine.EnsureUserAccount(u.ID, u.DisplayName)
+		if portalSvc != nil {
+			portalSvc.MirrorDirectUser(r.Context(), u.ID, u.Username, u.DisplayName, "", u.FriendCode, string(u.Role), hw.MachineID, licensing.ExtractClientIP(r))
+		}
+		syncUserToChatAndLAN(u, mode == "local")
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":          true,
+			"user":        u,
+			"token":       token,
+			"accessToken": token,
+			"mode":        mode,
+			"machineId":   hw.MachineID,
+		})
 	})
 
 	mux.HandleFunc("/api/v1/auth/register", func(w http.ResponseWriter, r *http.Request) {
@@ -950,27 +997,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		})
 	})
 
-	mux.HandleFunc("/api/v1/payment/orders/", func(w http.ResponseWriter, r *http.Request) {
-		orderID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/payment/orders/"), "/")
-		if orderID == "" {
-			writeErr(w, http.StatusBadRequest, "缺少订单ID")
-			return
-		}
-		ord, ok := memberEngine.GetOrder(orderID)
-		if !ok {
-			ord, ok = memberEngine.GetOrderByMerchantNo(orderID)
-		}
-		if !ok {
-			writeErr(w, http.StatusNotFound, "订单不存在")
-			return
-		}
-		p := currentPrincipal(r)
-		if mode == "server" && p != nil && p.Role != auth.RoleAdmin && ord.UserID != p.ID {
-			writeErr(w, http.StatusForbidden, "无权查看他人订单")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"order": ord})
-	})
+	registerPaymentScanRoutes(mux, mode, cfg.PublicURL, memberEngine, paymentGw)
 
 	mux.HandleFunc("/api/v1/admin/payment/providers", func(w http.ResponseWriter, r *http.Request) {
 		if !requireAdmin(w, r) {
@@ -982,40 +1009,6 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			"mode":           mode,
 			"notifyBaseUrl":  resolvePublicOrigin(r, cfg.PublicURL) + "/api/v1/payment/notify/",
 		})
-	})
-
-	mux.HandleFunc("/api/v1/admin/payment/providers/", func(w http.ResponseWriter, r *http.Request) {
-		if !requireAdmin(w, r) {
-			return
-		}
-		if r.Method != http.MethodPost {
-			writeErr(w, http.StatusMethodNotAllowed, "POST required")
-			return
-		}
-		providerID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/admin/payment/providers/"), "/")
-		var req struct {
-			ProviderID string            `json:"providerId"`
-			Enabled    bool              `json:"enabled"`
-			Config     map[string]string `json:"config"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, "配置 JSON 格式无效")
-			return
-		}
-		if providerID == "" || providerID == "save" {
-			providerID = req.ProviderID
-		}
-		p := currentPrincipal(r)
-		actor := "admin"
-		if p != nil {
-			actor = p.Username
-		}
-		view, err := paymentGw.SaveProviderConfig(providerID, payment.Config(req.Config), req.Enabled, actor)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"provider": view})
 	})
 
 	mux.HandleFunc("/api/v1/admin/payment/sandbox", func(w http.ResponseWriter, r *http.Request) {
@@ -1044,39 +1037,6 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"notifications": paymentGw.ListNotifications(50),
 		})
-	})
-
-	// P0-12: Real scannable ISO/IEC 18004 QR Code SVG generator for checkout cashiers
-	mux.HandleFunc("/api/v1/payment/qr", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			writeErr(w, http.StatusMethodNotAllowed, "GET required")
-			return
-		}
-		text := strings.TrimSpace(r.URL.Query().Get("text"))
-		if text == "" {
-			writeErr(w, http.StatusBadRequest, "缺少二维码内容参数 text")
-			return
-		}
-		if len(text) > 420 {
-			writeErr(w, http.StatusBadRequest, "二维码内容长度超过 420 字节上限")
-			return
-		}
-		var svg string
-		if rawSize := strings.TrimSpace(r.URL.Query().Get("size")); rawSize != "" {
-			if sz, parseErr := strconv.Atoi(rawSize); parseErr == nil && sz >= 120 && sz <= 512 {
-				svg = usportal.GenerateQRCodeSVG(text, sz)
-			} else {
-				svg = usportal.RenderQRSVG(text)
-			}
-		} else {
-			svg = usportal.RenderQRSVG(text)
-		}
-		w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(svg))
 	})
 
 	// =========================================================================
@@ -1256,17 +1216,26 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			TargetTeamID  string `json:"targetTeamId"`
 			ProductID     string `json:"productId"`
 			Provider      string `json:"provider"`
+			SubPayType    string `json:"subPayType"`
 			ClientChannel string `json:"clientChannel"`
 			MachineID     string `json:"machineId"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		userID := resolveUserID(r, req.UserID, mode)
 		origin := resolvePublicOrigin(r, cfg.PublicURL)
-		ord, err := paymentGw.CreateOrderForTarget(r.Context(), userID, req.ProductID, req.Provider, origin, req.TargetTeamID)
+		outcome, err := paymentGw.CreateOrderWithOptions(r.Context(), payment.CreateOrderOptions{
+			UserID:       userID,
+			TargetTeamID: req.TargetTeamID,
+			ProductID:    req.ProductID,
+			ProviderID:   req.Provider,
+			SubPayType:   req.SubPayType,
+			PublicOrigin: origin,
+		})
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		ord := outcome.Order
 		clientCh := strings.ToLower(strings.TrimSpace(req.ClientChannel))
 		if clientCh != usportal.ClientChannelWeb && clientCh != usportal.ClientChannelDesktopApp {
 			clientCh = usportal.ClientChannelDesktopApp
@@ -1301,7 +1270,12 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 				UpdatedAt:       time.Now(),
 			})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"order": ord})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"order":        ord,
+			"scanTask":     outcome.ScanTask,
+			"qrSvg":        outcome.QRSvg,
+			"scanShortUrl": outcome.ScanShortURL,
+		})
 	})
 
 	// Admin membership catalog pricing, bonus points, bonus amount (赠送金额), and direct grant endpoints
@@ -1482,6 +1456,18 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"reservation": res, "user": st, "action": "settled"})
+	})
+
+	// Reserved Yingce Canvas Unified Payment / Points Metering Bridge (linked to Huahua Membership)
+	yingceBilling := yingce.NewBillingBridge(memberEngine)
+	yingceBilling.RegisterRoutes(mux, func(r *http.Request) (string, string, string, bool) {
+		if u, err := authSvc.AuthenticateRequest(r); err == nil && u != nil {
+			return u.ID, u.Username, string(u.Role), true
+		}
+		if mode != "server" {
+			return "local-admin", "local-admin", string(auth.RoleAdmin), true
+		}
+		return "", "", "", false
 	})
 
 	// =========================================================================
@@ -2802,6 +2788,17 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	}
 	dramaIntelSvc.RegisterRoutes(mux)
 
+	// v6.2: Pure-Go SQLite Database-Backed Team Mode (shared account, multi-seat, per-member RMB billing)
+	teamSvc, err := initAndRegisterTeam(
+		mux, cfg.DataDir, mode,
+		authSvc, memberEngine, licEng, yingceBilling,
+		studioSvc, createSvc, skillSvc, collabHub, a831Svc,
+		requireUserIdentity,
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	// =========================================================================
 	// 8B. Unified Webmaster Hub (Real-Time Dashboard, Maintenance Radar,
 	//     Announcements Studio, Bug Triage, Contact Us & Live User Support WS)
@@ -3158,7 +3155,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		})
 	}
 
-	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, mux)))
+	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, teamOperatorMiddleware(teamSvc, mode, mux))))
 	return &AppComponents{
 		Handler:        guarded,
 		Auth:           authSvc,
@@ -3185,6 +3182,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		YingceRegistry: yingceReg,
 		YingceChannels: yingceChannels,
 		YingceTasks:    yingceTasks,
+		Team:           teamSvc,
 	}, nil
 }
 
@@ -3273,7 +3271,7 @@ func resolveLocalInstallerPath() string {
 
 func isPublicRoute(path string) bool {
 	switch path {
-	case "/api/v1/health", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/external-login",
+	case "/api/v1/health", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/admin-setup", "/api/v1/auth/external-login",
 		"/api/v1/payment/qr",
 		// M25 read-only sanitized public catalog pricing & standalone-download policy (never opens /api/v1/admin/entitlement/*)
 		"/api/v1/entitlement/public-matrix",
@@ -3301,6 +3299,9 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/sms/send",
 		"/api/v1/portal/auth/register",
 		"/api/v1/portal/auth/quick-register",
+		"/api/v1/portal/auth/register-machine",
+		"/api/v1/portal/machine-code/local",
+		"/api/v1/portal/machine-code/issue",
 		"/api/v1/portal/auth/login",
 		"/api/v1/portal/auth/sms-login",
 		"/api/v1/portal/auth/me",
@@ -3335,6 +3336,7 @@ func isPublicRoute(path string) bool {
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/payment/notify/") ||
+		strings.HasPrefix(path, "/api/v1/payment/go/") ||
 		strings.HasPrefix(path, "/api/v1/auth/avatar/") ||
 		strings.HasPrefix(path, "/api/v1/site/bug-reports/media/") ||
 		strings.HasPrefix(path, "/api/v1/site/support/media/") {
@@ -3403,14 +3405,24 @@ func requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 
 func resolveUserID(r *http.Request, requestedUserID, mode string) string {
 	p := currentPrincipal(r)
+	op, hasTeamOp := team.OperatorFromContext(r.Context())
 	if mode == "server" && p != nil {
 		if p.Role == auth.RoleAdmin && strings.TrimSpace(requestedUserID) != "" && requestedUserID != "local-admin" {
 			return strings.TrimSpace(requestedUserID)
 		}
+		if hasTeamOp && op.OwnerUserID != "" {
+			return op.OwnerUserID
+		}
 		return p.ID
 	}
 	if p != nil && strings.TrimSpace(requestedUserID) == "" {
+		if hasTeamOp && op.OwnerUserID != "" {
+			return op.OwnerUserID
+		}
 		return p.ID
+	}
+	if strings.TrimSpace(requestedUserID) == "" && hasTeamOp && op.OwnerUserID != "" {
+		return op.OwnerUserID
 	}
 	return defaultStr(requestedUserID, "local-admin")
 }
@@ -3483,7 +3495,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 			if isAllowedCORSOrigin(origin, r) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, X-Huahua-Machine-Id, X-Huahua-License-Code, X-Huahua-Idempotency-Key, X-Huahua-App-Id, X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Session-Token, X-Human-Pass-Token")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, X-Huahua-Machine-Id, X-Huahua-License-Code, X-Huahua-Idempotency-Key, X-Huahua-App-Id, X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Session-Token, X-Human-Pass-Token, X-Huahua-Team-Member-Id, X-Huahua-Team-Seat-Token")
 				w.Header().Set("Access-Control-Expose-Headers", "X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Protection, X-Huahua-AntiCrack-Level, X-Huahua-DRM-Policy, X-Huahua-Package-SHA256, X-Huahua-SHA256, X-Huahua-Release-Version, Content-Disposition, Accept-Ranges, Content-Range, Content-Length")
 				if r.Method == http.MethodOptions {
 					w.WriteHeader(http.StatusNoContent)

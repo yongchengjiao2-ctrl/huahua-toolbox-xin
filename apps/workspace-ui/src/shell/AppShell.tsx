@@ -17,7 +17,6 @@ import { Desk } from "./Desk";
 import { ToolHost } from "./ToolHost";
 import { CommandPalette } from "./CommandPalette";
 import { BootScreen } from "./BootScreen";
-import { SplashIntro } from "./SplashIntro";
 import { useActiveTool } from "./useTools";
 import "./shell.css";
 
@@ -55,7 +54,7 @@ function useGlobalHotkeys() {
   });
 }
 
-/** 主工作台外壳：板块直出侧栏 + 左侧运行中快切图标栏 + 中屏/全屏保活舞台 */
+/** 主工作台外壳：无开机动画，登录后直入 7 大创作板块 + 全屏保活舞台 */
 export function AppShell() {
   const phase = useSession((s) => s.phase);
   const compact = usePrefs((s) => s.compactSidebar);
@@ -67,26 +66,23 @@ export function AppShell() {
     if (focusedId === "team-chat") useUi.getState().setChatDrawerOpen(false);
   }, [focusedId]);
 
+  if (phase !== "ready") {
+    return <BootScreen />;
+  }
+
   return (
-    <>
-      {phase !== "ready" ? (
-        <BootScreen />
-      ) : (
-        <div className={clsx("hh-app", compact && "hh-app--compact")}>
-          <Sidebar />
-          <div className="hh-main">
-            <Header />
-            <main className="hh-viewport" id="hh-viewport">
-              <Desk />
-            </main>
-          </div>
-          <StatusBar />
-          <CommandPalette />
-          <ChatDrawer />
-        </div>
-      )}
-      <SplashIntro phase={phase} />
-    </>
+    <div className={clsx("hh-app", compact && "hh-app--compact")}>
+      <Sidebar />
+      <div className="hh-main">
+        <Header />
+        <main className="hh-viewport" id="hh-viewport">
+          <Desk />
+        </main>
+      </div>
+      <StatusBar />
+      <CommandPalette />
+      <ChatDrawer />
+    </div>
   );
 }
 

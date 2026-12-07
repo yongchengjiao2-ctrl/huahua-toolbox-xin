@@ -90,9 +90,59 @@
   flex-wrap: wrap;
 }
 
+.categoryStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.catPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.catPill:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.catPillActive {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  color: var(--accent-text);
+}
+
+.catPill em {
+  font-style: normal;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: var(--r-full);
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+
+.catPillActive em {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 .catalogGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(242px, 1fr));
   gap: 12px;
 }
 
@@ -110,6 +160,7 @@
 .charCard:hover {
   border-color: var(--border-strong);
   background: var(--surface-hover);
+  transform: translateY(-2px);
 }
 
 .charCardActive {
@@ -125,8 +176,8 @@
 }
 
 .charThumb {
-  width: 52px;
-  height: 52px;
+  width: 58px;
+  height: 58px;
   border-radius: var(--r-sm);
   background: var(--surface);
   border: 1px solid var(--border);

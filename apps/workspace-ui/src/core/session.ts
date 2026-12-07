@@ -29,6 +29,7 @@ export interface Health {
   dataDir?: string;
   machineId?: string;
   authRequired?: boolean;
+  hasPasswordAdmin?: boolean;
   [k: string]: any;
 }
 
@@ -81,17 +82,26 @@ export const useSession = create<SessionStore>((set, get) => ({
         conn.setConn({ mode: "remote", remoteUrl: location.origin });
       }
 
-      if (health.authRequired && !useConn.getState().token) {
-        set({ phase: "needs-login" });
-        useUi.getState().openLogin("当前连接的是云端服务器，请登录或免费注册个人账号后进入工作空间");
+      // 强制先登录：无论本机还是云端模式，均必须持有有效登录令牌后方可进入工作台
+      if (!useConn.getState().token) {
+        useUi.getState().closeLogin();
+        set({ phase: "needs-login", bootError: "" });
         return;
       }
 
       try {
-        const me = await api("/api/v1/auth/me");
-        if (me && me.user) useConn.getState().setConn({ user: me.user });
+        const me = await api<{ user?: any }>("/api/v1/auth/me", { skipAuthPrompt: true });
+        if (!me || !me.user) {
+          useConn.getState().clearAuth();
+          useUi.getState().closeLogin();
+          set({ phase: "needs-login", bootError: "" });
+          return;
+        }
+        useConn.getState().setConn({ user: me.user });
       } catch {
-        set({ phase: "needs-login" });
+        useConn.getState().clearAuth();
+        useUi.getState().closeLogin();
+        set({ phase: "needs-login", bootError: "" });
         return;
       }
 

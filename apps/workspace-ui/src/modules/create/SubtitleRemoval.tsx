@@ -9,7 +9,7 @@ import {
   Layers,
   RefreshCw,
   Sparkles,
-  Sprout,
+  Upload,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg } from "@/core/api";
@@ -35,6 +35,7 @@ import {
   Select,
   Tag,
   toast,
+  useFilePicker,
 } from "@/ui";
 import { RunBar, Workbench, useGeneration, useSessionState } from "./shared";
 import s from "./create.module.css";
@@ -111,7 +112,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
   const [launchingVsr, setLaunchingVsr] = useState(false);
 
   const [videos, setVideos] = useState<SandboxFile[]>([]);
-  const [seeding, setSeeding] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [selectedVideo, setSelectedVideo] = useSessionState<string>("sub:video", "");
   const [outputDir, setOutputDir] = useSessionState<string>("sub:outDir", "");
   const [box, setBox] = useSessionState<CropBox>("sub:box", { x: 10, y: 76, width: 80, height: 14 });
@@ -245,18 +246,32 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
     }
   };
 
-  const handleSeed = async () => {
-    setSeeding(true);
-    try {
-      await api.post("/api/v1/editing/sandbox/seed", {});
-      toast.success("已生成测试视频");
-      await loadFiles();
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setSeeding(false);
-    }
-  };
+  const [pickUploadVideo, uploadInputNode] = useFilePicker(
+    async (files) => {
+      const f = files[0];
+      if (!f) return;
+      setUploadingVideo(true);
+      try {
+        const fd = new FormData();
+        fd.append("subdir", "media");
+        fd.append("file", f, f.name);
+        const res = await api<{ displayPath?: string }>("/api/v1/editing/sandbox/upload", {
+          method: "POST",
+          body: fd,
+        });
+        if (res?.displayPath) {
+          setSelectedVideo(res.displayPath);
+          toast.success(`已上传视频：${f.name}`);
+        }
+        await loadFiles();
+      } catch (e) {
+        toast.error(errMsg(e));
+      } finally {
+        setUploadingVideo(false);
+      }
+    },
+    { accept: ".mp4,.mov,.mkv,.avi,.webm,.m4v", multiple: false }
+  );
 
   const updateBoxKey = (key: keyof CropBox, val: number) => {
     setBox((prev) => clampBox({ ...prev, [key]: val }));
@@ -289,7 +304,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
 
   const handleRunFreeDelogo = async () => {
     if (!selectedVideo.trim()) {
-      toast.warning("请先选择源视频文件");
+      toast.warning("请先选择或上传源视频文件");
       return;
     }
     const res = await gen.run(() =>
@@ -312,7 +327,8 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
   const r = gen.result;
 
   return (
-    <Page className={s.cq}>
+    <Page width="full" className={s.cq}>
+      {uploadInputNode}
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
@@ -489,8 +505,8 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
                 title="FFmpeg 免费区域擦除参数"
                 icon={<Eraser />}
                 actions={
-                  <Button size="sm" icon={<Sprout size={13} />} loading={seeding} onClick={handleSeed}>
-                    生成测试视频
+                  <Button size="sm" variant="soft" icon={<Upload size={13} />} loading={uploadingVideo} onClick={pickUploadVideo}>
+                    上传本地视频
                   </Button>
                 }
                 footer={

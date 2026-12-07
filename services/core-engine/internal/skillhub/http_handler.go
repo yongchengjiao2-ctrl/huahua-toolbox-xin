@@ -49,6 +49,42 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 	mux.HandleFunc("/api/v1/skills/yingce-status", func(w http.ResponseWriter, r *http.Request) {
 		s.handleYingceStatus(w, r)
 	})
+	mux.HandleFunc("/api/v1/skills/ai-targets", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeSkillErr(w, newSkillError(http.StatusMethodNotAllowed, ErrCodeMethodNotAllowed, "仅支持 GET", nil))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"targets": s.ListAIToolTargets(),
+		})
+	})
+	mux.HandleFunc("/api/v1/skills/install-ai", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeSkillErr(w, newSkillError(http.StatusMethodNotAllowed, ErrCodeMethodNotAllowed, "仅支持 POST", nil))
+			return
+		}
+		actor := resolveOptionalActor(r, opts)
+		raw, err := readLimitedBody(r.Body, 128<<10)
+		if err != nil {
+			writeAnyErr(w, err)
+			return
+		}
+		var req AIToolInstallRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			writeSkillErr(w, newSkillError(http.StatusBadRequest, ErrCodeInvalidRequest, "安装参数无效", nil))
+			return
+		}
+		res, err := s.InstallSkillToAITools(actor, req)
+		if err != nil {
+			writeAnyErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":     true,
+			"result": res,
+		})
+	})
 }
 
 // =============================================================================

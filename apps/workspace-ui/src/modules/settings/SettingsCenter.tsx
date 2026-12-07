@@ -1,5 +1,6 @@
-import { Suspense, lazy, useEffect, useState, type FormEvent } from "react";
+import { Component, Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
+  AlertTriangle,
   BookMarked,
   Bug,
   Camera,
@@ -34,9 +35,10 @@ import {
   Smartphone,
   Sun,
   User,
+  Users,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
-import { authMediaUrl, isAdmin, resolveClientMachineId, useConn, type AuthUser } from "@/core/conn";
+import { authMediaUrl, resolveClientMachineId, useConn, type AuthUser } from "@/core/conn";
 import { clsx, copyText, fmtPoints } from "@/core/format";
 import { ACCENTS, usePrefs, type Appearance, type StageSize } from "@/core/prefs";
 import { navigate } from "@/core/router";
@@ -68,27 +70,104 @@ import { SalaryCard } from "@/modules/workspace/home/SalaryCard";
 import { useHomeStudio } from "@/modules/workspace/home/useHomeStudio";
 import s from "./SettingsCenter.module.css";
 
-const AdminSettingsLazy = lazy(() => import("@/modules/admin/AdminSettings"));
-const RuntimeHubPanelLazy = lazy(() =>
-  import("@/modules/admin/RuntimeHubPanel").then((m) => ({ default: m.RuntimeHubPanel }))
-);
+async function importWithRetry<T>(loader: () => Promise<T>, retries = 2): Promise<T> {
+  let lastErr: unknown;
+  for (let i = 0; i <= retries; i++) {
+    try {
+      return await loader();
+    } catch (err) {
+      lastErr = err;
+      if (i < retries) {
+        await new Promise((r) => setTimeout(r, 250 * (i + 1)));
+      }
+    }
+  }
+  throw lastErr;
+}
 
-export type SettingsTab = "profile" | "general" | "account" | "runtime" | "lounge" | "help" | "admin" | "about";
+const loadAdminSettings = () => import("@/modules/admin/AdminSettings");
+const loadRuntimeHubPanel = () =>
+  import("@/modules/admin/RuntimeHubPanel").then((m) => ({ default: m.RuntimeHubPanel }));
+const loadTeamWorkspace = () =>
+  import("@/modules/team/TeamWorkspace").then((m) => ({ default: m.TeamWorkspace }));
+
+let AdminSettingsLazy = lazy(() => importWithRetry(loadAdminSettings, 2));
+let RuntimeHubPanelLazy = lazy(() => importWithRetry(loadRuntimeHubPanel, 2));
+let TeamWorkspaceLazy = lazy(() => importWithRetry(loadTeamWorkspace, 2));
+
+class SettingsSectionBoundary extends Component<
+  { sectionKey: string; onRetry: () => void; children: ReactNode },
+  { error: Error | null }
+> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidUpdate(prev: { sectionKey: string }) {
+    if (prev.sectionKey !== this.props.sectionKey && this.state.error) {
+      this.setState({ error: null });
+    }
+  }
+  componentDidCatch(error: Error) {
+    console.error("[huahua] settings section failed", this.props.sectionKey, error);
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <Alert
+          tone="danger"
+          icon={<AlertTriangle />}
+          title="当前设置面板加载失败"
+          actions={
+            <div className="hh-row hh-gap-2">
+              <Button
+                size="sm"
+                icon={<RefreshCw />}
+                onClick={() => {
+                  if (this.props.sectionKey === "admin") {
+                    AdminSettingsLazy = lazy(() => importWithRetry(loadAdminSettings, 2));
+                  } else if (this.props.sectionKey === "runtime") {
+                    RuntimeHubPanelLazy = lazy(() => importWithRetry(loadRuntimeHubPanel, 2));
+                  } else if (this.props.sectionKey === "team") {
+                    TeamWorkspaceLazy = lazy(() => importWithRetry(loadTeamWorkspace, 2));
+                  }
+                  this.setState({ error: null });
+                  this.props.onRetry();
+                }}
+              >
+                重试加载
+              </Button>
+              <Button size="sm" variant="primary" onClick={() => window.location.reload()}>
+                刷新页面
+              </Button>
+            </div>
+          }
+        >
+          <div className="hh-mono hh-xs hh-selectable">{this.state.error.message}</div>
+        </Alert>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export type SettingsTab = "profile" | "general" | "account" | "team" | "runtime" | "lounge" | "help" | "admin" | "about";
 
 const NAV_ITEMS: Array<{
   id: SettingsTab;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   sepBefore?: boolean;
-  adminBadge?: boolean;
+  adminOnly?: boolean;
 }> = [
   { id: "profile", label: "个人资料", icon: User },
   { id: "general", label: "通用与外观", icon: Palette },
   { id: "account", label: "账号与授权", icon: ShieldCheck },
+  { id: "team", label: "团队模式与费用", icon: Users },
   { id: "runtime", label: "运行库与外置软件", icon: Cpu },
   { id: "lounge", label: "桌宠与休闲", icon: PawPrint },
   { id: "help", label: "客服、反馈与教程", icon: BookMarked },
-  { id: "admin", label: "站长后台设置", icon: SlidersHorizontal, sepBefore: true, adminBadge: true },
+  { id: "admin", label: "管理后台", icon: SlidersHorizontal, sepBefore: true, adminOnly: true },
   { id: "about", label: "关于花花", icon: Heart },
 ];
 
@@ -313,7 +392,15 @@ function ProfileSettingsPanel() {
               {isLoggedIn ? "切换账号" : "登录 / 注册"}
             </Button>
             {isLoggedIn && (
-              <Button size="sm" variant="danger-ghost" icon={<LogOut />} onClick={() => logoutRemote()}>
+              <Button
+                size="sm"
+                variant="danger-ghost"
+                icon={<LogOut />}
+                onClick={() => {
+                  logoutRemote();
+                  void useSession.getState().bootstrap();
+                }}
+              >
                 退出登录
               </Button>
             )}
@@ -445,6 +532,7 @@ function SettingsSalaryDialogBody() {
 export function SettingsCenter({ initialTab = "profile" }: { initialTab?: SettingsTab }) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [salaryOpen, setSalaryOpen] = useState(false);
+  const [lazyRetrySeq, setLazyRetrySeq] = useState(0);
   const appearance = usePrefs((p) => p.appearance);
   const accent = usePrefs((p) => p.accent);
   const compactSidebar = usePrefs((p) => p.compactSidebar);
@@ -468,12 +556,18 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
   const latestUpdateVersion = useUpdaterStore((st) => st.latestVersion);
   const updaterCurrentVersion = useUpdaterStore((st) => st.status?.currentVersion || "");
 
-  const isRemote = conn.mode === "remote" || health?.mode === "server";
-  const userName = conn.user ? conn.user.displayName || conn.user.username : "本机创作者";
+  const userName = conn.user ? conn.user.displayName || conn.user.username : "创作者";
   const totalMicros = membership?.user ? (membership.user.subAvailableMicros || 0) + (membership.user.topupAvailableMicros || 0) : 0;
   const points = membership ? fmtPoints(totalMicros, membership.scale) : "--";
   const mid = (license && license.machineId) || resolveClientMachineId();
-  const admin = isAdmin();
+  const isStrictAdmin = conn.user?.role === "admin";
+  const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isStrictAdmin);
+
+  useEffect(() => {
+    if (tab === "admin" && !isStrictAdmin) {
+      setTab("general");
+    }
+  }, [tab, isStrictAdmin]);
 
   const modes: Array<{ id: Appearance; label: string; icon: React.ReactNode; previewCls: string }> = [
     { id: "dark", label: "深色模式", icon: <Moon size={14} />, previewCls: s.modePreviewDark },
@@ -488,7 +582,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
           <div className={s.navTitle}>设置</div>
           <div className={s.navSub}>个人资料、外观、运行库与系统偏好</div>
         </div>
-        {NAV_ITEMS.map((item) => {
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const active = tab === item.id;
           return (
@@ -497,7 +591,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
               <button className={clsx(s.navItem, active && s.navItemActive)} onClick={() => setTab(item.id)}>
                 <Icon />
                 <span style={{ flex: 1 }}>{item.label}</span>
-                {item.adminBadge && admin && <Badge tone="accent">管理</Badge>}
+                {item.adminOnly && isStrictAdmin && <Badge tone="accent">管理</Badge>}
                 {item.id === "about" && hasNewUpdate && <Badge tone="accent">新版本</Badge>}
               </button>
             </div>
@@ -506,7 +600,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
       </aside>
 
       <div className={s.content}>
-        <div className={clsx(s.inner, (tab === "admin" || tab === "runtime") && s.innerWide)}>
+        <div className={clsx(s.inner, (tab === "admin" || tab === "runtime" || tab === "team") && s.innerWide)}>
           {/* ===================== 0. 个人资料 ===================== */}
           {tab === "profile" && <ProfileSettingsPanel />}
 
@@ -515,7 +609,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             <>
               <div className={s.secHead}>
                 <h2 className={s.secTitle}>通用与外观</h2>
-                <p className={s.secDesc}>统一管理外观模式、主题强调色、侧栏布局与本机/云端连接方式。</p>
+                <p className={s.secDesc}>统一管理外观模式、主题强调色、侧栏布局与工作台偏好。</p>
               </div>
 
               <div className={s.group}>
@@ -614,24 +708,6 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                       <Switch checked={offWork} onChange={setOffWork} />
                     </div>
                   </div>
-                  <div className={s.row}>
-                    <div className={s.rowMain}>
-                      <div className={s.rowTitle}>
-                        运行连接模式
-                        <Badge tone={isRemote ? "info" : "success"} icon={isRemote ? <Cloud /> : <HardDrive />}>
-                          {isRemote ? "云端服务模式" : "本机离线微内核"}
-                        </Badge>
-                      </div>
-                      <div className={s.rowDesc}>
-                        {isRemote ? `已连接：${(conn.remoteUrl || location.origin).replace(/^https?:\/\//, "")}` : "离线可用，数据安全保存在本机目录"}
-                      </div>
-                    </div>
-                    <div className={s.rowControl}>
-                      <Button size="sm" onClick={() => openLogin()}>
-                        切换连接 / 登录
-                      </Button>
-                    </div>
-                  </div>
                 </div>
               </div>
             </>
@@ -706,11 +782,22 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             </>
           )}
 
+          {/* ===================== 2.5 团队模式与费用 ===================== */}
+          {tab === "team" && (
+            <SettingsSectionBoundary sectionKey="team" onRetry={() => setLazyRetrySeq((n) => n + 1)}>
+              <Suspense fallback={<LoadingBlock rows={6} label="正在加载团队模式与 SQLite 账本" />}>
+                <TeamWorkspaceLazy key={`team:${lazyRetrySeq}`} />
+              </Suspense>
+            </SettingsSectionBoundary>
+          )}
+
           {/* ===================== 3. 运行库与外置软件 ===================== */}
           {tab === "runtime" && (
-            <Suspense fallback={<LoadingBlock rows={6} label="正在加载运行库与外置软件中心" />}>
-              <RuntimeHubPanelLazy />
-            </Suspense>
+            <SettingsSectionBoundary sectionKey="runtime" onRetry={() => setLazyRetrySeq((n) => n + 1)}>
+              <Suspense fallback={<LoadingBlock rows={6} label="正在加载运行库与外置软件中心" />}>
+                <RuntimeHubPanelLazy key={`runtime:${lazyRetrySeq}`} />
+              </Suspense>
+            </SettingsSectionBoundary>
           )}
 
           {/* ===================== 4. 桌宠与休闲 ===================== */}
@@ -741,7 +828,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   <div className={s.row}>
                     <div className={s.rowMain}>
                       <div className={s.rowTitle}>更多角色、动作与缩放设置</div>
-                      <div className={s.rowDesc}>切换 469 项角色形象、调整 120–360px 体型与互动动作</div>
+                      <div className={s.rowDesc}>切换 478 项角色形象、调整 120–360px 体型与互动动作</div>
                     </div>
                     <div className={s.rowControl}>
                       <Button size="sm" icon={<PawPrint />} onClick={() => navigate("desktop-pet")}>
@@ -753,15 +840,15 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
               </div>
 
               <div className={s.group}>
-                <div className={s.groupLabel}>休闲与共享</div>
+                <div className={s.groupLabel}>休闲娱乐快捷入口</div>
                 <div className={s.quickGrid}>
                   <button type="button" className={s.quickCard} onClick={() => navigate("entertainment-suite", { sub: { tab: "games" } })}>
                     <span className={s.quickIcon}>
                       <Gamepad2 />
                     </span>
                     <span className={s.quickMain}>
-                      <div className={s.quickTitle}>休闲游戏大厅</div>
-                      <div className={s.quickDesc}>斗地主、大富翁、坦克大战、2048、俄罗斯方块</div>
+                      <div className={s.quickTitle}>单机游戏大厅</div>
+                      <div className={s.quickDesc}>斗地主、大富翁、坦克大战、FC 517卡带与红警2</div>
                     </span>
                     <ChevronRight size={16} className="hh-subtle" />
                   </button>
@@ -770,8 +857,8 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                       <Monitor />
                     </span>
                     <span className={s.quickMain}>
-                      <div className={s.quickTitle}>花花影视与 Piik 共享</div>
-                      <div className={s.quickDesc}>本地成片倍速播放器与局域网零延迟同屏共享</div>
+                      <div className={s.quickTitle}>花花影视全屏影院</div>
+                      <div className={s.quickDesc}>本地成片倍速播放器与独立 LibVLC 影院客户端</div>
                     </span>
                     <ChevronRight size={16} className="hh-subtle" />
                   </button>
@@ -842,23 +929,26 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             </>
           )}
 
-          {/* ===================== 6. 站长后台设置 ===================== */}
-          {tab === "admin" && (
-            <Suspense fallback={<LoadingBlock rows={6} />}>
-              <AdminSettingsLazy
-                tool={{
-                  id: "admin-settings",
-                  group: "生态与管理",
-                  name: "站长后台设置",
-                  icon: "",
-                  def: null,
-                  space: "eco",
-                  Icon: SlidersHorizontal,
-                  short: "站长后台",
-                  featured: false,
-                }}
-              />
-            </Suspense>
+          {/* ===================== 6. 管理后台（仅管理员角色可见） ===================== */}
+          {tab === "admin" && isStrictAdmin && (
+            <SettingsSectionBoundary sectionKey="admin" onRetry={() => setLazyRetrySeq((n) => n + 1)}>
+              <Suspense fallback={<LoadingBlock rows={6} />}>
+                <AdminSettingsLazy
+                  key={`admin:${lazyRetrySeq}`}
+                  tool={{
+                    id: "admin-settings",
+                    group: "生态与管理",
+                    name: "管理后台",
+                    icon: "",
+                    def: null,
+                    space: "eco",
+                    Icon: SlidersHorizontal,
+                    short: "管理后台",
+                    featured: false,
+                  }}
+                />
+              </Suspense>
+            </SettingsSectionBoundary>
           )}
 
           {/* ===================== 7. 关于花花 ===================== */}

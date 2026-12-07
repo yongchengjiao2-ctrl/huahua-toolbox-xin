@@ -96,6 +96,19 @@ func EpayMD5Sign(values map[string]string, key string) string {
 	return MD5Hex(EpayCanonical(values) + strings.TrimSpace(key))
 }
 
+func normalizeEpaySubPayType(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "wxpay", "wechat", "wx":
+		return "wxpay"
+	case "alipay", "ali":
+		return "alipay"
+	case "qqpay", "qq":
+		return "qqpay"
+	default:
+		return ""
+	}
+}
+
 func (p *EpayProvider) CreateOrder(ctx context.Context, cfg Config, req CreateOrderRequest) (CheckoutResult, error) {
 	if err := p.ValidateConfig(cfg); err != nil {
 		return CheckoutResult{}, err
@@ -106,7 +119,7 @@ func (p *EpayProvider) CreateOrder(ctx context.Context, cfg Config, req CreateOr
 	gateway, _ := parseCleanGateway(cfg["gateway"], true)
 	ver := FirstNonEmpty(cfg["version"], "0")
 	apiMode := strings.ToLower(FirstNonEmpty(cfg["apiMode"], "submit"))
-	payType := FirstNonEmpty(cfg["payType"], "alipay")
+	payType := FirstNonEmpty(normalizeEpaySubPayType(req.SubPayType), cfg["payType"], "alipay")
 	title := strings.ReplaceAll(FirstNonEmpty(req.Description, "商品订单:"+req.MerchantOrderNo), "%", "")
 
 	params := map[string]string{
@@ -226,6 +239,163 @@ func (p *EpayProvider) CreateOrder(ctx context.Context, cfg Config, req CreateOr
 		return CheckoutResult{}, errors.New("易支付未返回有效支付链接或二维码")
 	}
 	return CheckoutResult{Mode: mode, Value: payURL, ExpiresAt: expiresAt}, nil
+}
+
+// QueryOrder queries Epay order status via V1 (/api.php?act=order) or V2 RSA (/api/pay/query).
+func (p *EpayProvider) QueryOrder(ctx context.Context, cfg Config, req QueryOrderRequest) (OrderQueryResult, error) {
+	if err := p.ValidateConfig(cfg); err != nil {
+		return OrderQueryResult{}, err
+	}
+	orderNo := strings.TrimSpace(req.MerchantOrderNo)
+	if orderNo == "" {
+		return OrderQueryResult{}, errors.New("易支付查单缺少 out_trade_no")
+	}
+
+	gateway, _ := parseCleanGateway(cfg["gateway"], true)
+	ver := FirstNonEmpty(cfg["version"], "0")
+	pid := strings.TrimSpace(cfg["pid"])
+
+	var httpReq *http.Request
+	var err error
+	successCode := "1"
+
+	if ver == "1" {
+		params := map[string]string{
+			"pid":          pid,
+			"out_trade_no": orderNo,
+			"timestamp":    strconv.FormatInt(p.now().Unix(), 10),
+		}
+		if strings.TrimSpace(req.ProviderTradeNo) != "" {
+			params["trade_no"] = strings.TrimSpace(req.ProviderTradeNo)
+		}
+		priv, pErr := ParseRSAPrivateKey(cfg["privateKey"])
+		if pErr != nil {
+			return OrderQueryResult{}, pErr
+		}
+		sig, sErr := RSASHA256Sign(priv, []byte(EpayCanonical(params)))
+		if sErr != nil {
+			return OrderQueryResult{}, sErr
+		}
+		params["sign"] = sig
+		params["sign_type"] = "RSA"
+		form := url.Values{}
+		for k, v := range params {
+			if v != "" {
+				form.Set(k, v)
+			}
+		}
+		httpReq, err = http.NewRequestWithContext(ctx, http.MethodPost, gateway+"/api/pay/query", strings.NewReader(form.Encode()))
+		if err != nil {
+			return OrderQueryResult{}, err
+		}
+		httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		successCode = "0"
+	} else {
+		q := url.Values{}
+		q.Set("act", "order")
+		q.Set("pid", pid)
+		q.Set("key", strings.TrimSpace(cfg["key"]))
+		q.Set("out_trade_no", orderNo)
+		httpReq, err = http.NewRequestWithContext(ctx, http.MethodGet, gateway+"/api.php?"+q.Encode(), nil)
+		if err != nil {
+			return OrderQueryResult{}, err
+		}
+	}
+
+	resp, err := p.client.Do(httpReq)
+	if err != nil {
+		return OrderQueryResult{}, fmt.Errorf("易支付主动查单请求失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return OrderQueryResult{}, fmt.Errorf("读取易支付查单响应失败: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return OrderQueryResult{}, fmt.Errorf("易支付查单返回 HTTP %d", resp.StatusCode)
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(body, []byte("\xEF\xBB\xBF"))))
+	dec.UseNumber()
+	var raw map[string]any
+	if err := dec.Decode(&raw); err != nil {
+		return OrderQueryResult{}, fmt.Errorf("解析易支付查单 JSON 响应失败: %w", err)
+	}
+	strMap := make(map[string]string, len(raw))
+	for k, v := range raw {
+		if v == nil {
+			continue
+		}
+		strMap[k] = strings.TrimSpace(fmt.Sprint(v))
+	}
+
+	if ver == "1" && strMap["sign"] != "" {
+		pub, pErr := ParseRSAPublicKey(cfg["platformPublicKey"])
+		if pErr != nil {
+			return OrderQueryResult{}, pErr
+		}
+		if vErr := RSASHA256Verify(pub, []byte(EpayCanonical(strMap)), strMap["sign"]); vErr != nil {
+			return OrderQueryResult{}, errors.New("易支付 V2 查单响应 RSA 验签失败")
+		}
+	}
+
+	if strMap["code"] != successCode {
+		msg := FirstNonEmpty(strMap["msg"], "code="+strMap["code"])
+		if strings.Contains(msg, "不存在") || strings.Contains(strings.ToLower(msg), "not exist") {
+			return OrderQueryResult{
+				MerchantOrderNo: orderNo,
+				ProviderStatus:  "ORDER_NOT_EXIST",
+				Paid:            false,
+				RawMessage:      msg,
+			}, nil
+		}
+		return OrderQueryResult{}, fmt.Errorf("易支付查单失败: %s", msg)
+	}
+
+	if respOrderNo := strings.TrimSpace(strMap["out_trade_no"]); respOrderNo != "" && respOrderNo != orderNo {
+		return OrderQueryResult{}, errors.New("易支付查单返回 out_trade_no 不匹配")
+	}
+
+	var amountFen int64
+	if moneyStr := strings.TrimSpace(strMap["money"]); moneyStr != "" {
+		parsedFen, pErr := ParseYuanToFen(moneyStr)
+		if pErr != nil || parsedFen <= 0 {
+			return OrderQueryResult{}, errors.New("易支付查单 money 无效")
+		}
+		amountFen = parsedFen
+	}
+
+	statusVal := strings.TrimSpace(strMap["status"])
+	tradeNo := FirstNonEmpty(strMap["trade_no"], strMap["api_trade_no"])
+	paid := false
+	closed := false
+	providerStatus := "WAIT_BUYER_PAY"
+
+	switch statusVal {
+	case "1":
+		if tradeNo == "" || amountFen <= 0 {
+			return OrderQueryResult{}, errors.New("易支付查单已支付状态缺少 trade_no 或有效金额")
+		}
+		paid = true
+		providerStatus = "TRADE_SUCCESS"
+	case "2", "-1":
+		closed = true
+		providerStatus = "CLOSED"
+	default:
+		providerStatus = "WAIT_BUYER_PAY"
+	}
+
+	return OrderQueryResult{
+		MerchantOrderNo: FirstNonEmpty(strMap["out_trade_no"], orderNo),
+		ProviderTradeNo: tradeNo,
+		ProviderStatus:  providerStatus,
+		AmountFen:       amountFen,
+		Currency:        "CNY",
+		Paid:            paid,
+		Closed:          closed,
+		RawMessage:      strMap["msg"],
+	}, nil
 }
 
 func (p *EpayProvider) VerifyNotification(_ context.Context, cfg Config, _ http.Header, rawBody []byte) (VerifiedNotification, error) {

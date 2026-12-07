@@ -53,13 +53,32 @@ type CreateOrderRequest struct {
 	Currency        string
 	NotifyURL       string
 	ReturnURL       string
+	SubPayType      string // Optional sub-channel: wxpay | alipay | qqpay | wechat
 	ExpiresAt       time.Time
 }
 
 type CheckoutResult struct {
-	Mode      string    `json:"mode"`  // qr_code | redirect | sandbox
-	Value     string    `json:"value"` // code_url or redirect URL
-	ExpiresAt time.Time `json:"expiresAt"`
+	Mode       string    `json:"mode"`                 // qr_code | redirect | sandbox
+	Value      string    `json:"value"`                // code_url or redirect URL
+	QRImageURL string    `json:"qrImageUrl,omitempty"` // Direct QR image URL when upstream returns an image link
+	ExpiresAt  time.Time `json:"expiresAt"`
+}
+
+type QueryOrderRequest struct {
+	MerchantOrderNo string
+	ProviderTradeNo string
+}
+
+type OrderQueryResult struct {
+	MerchantOrderNo string    `json:"merchantOrderNo"`
+	ProviderTradeNo string    `json:"providerTradeNo,omitempty"`
+	ProviderStatus  string    `json:"providerStatus"`
+	AmountFen       int64     `json:"amountFen,omitempty"`
+	Currency        string    `json:"currency,omitempty"`
+	Paid            bool      `json:"paid"`
+	Closed          bool      `json:"closed,omitempty"`
+	PaidAt          time.Time `json:"paidAt,omitempty"`
+	RawMessage      string    `json:"rawMessage,omitempty"`
 }
 
 type VerifiedNotification struct {
@@ -78,4 +97,8 @@ type Provider interface {
 	ValidateConfig(cfg Config) error
 	CreateOrder(ctx context.Context, cfg Config, req CreateOrderRequest) (CheckoutResult, error)
 	VerifyNotification(ctx context.Context, cfg Config, headers http.Header, rawBody []byte) (VerifiedNotification, error)
+}
+
+type OrderQuerier interface {
+	QueryOrder(ctx context.Context, cfg Config, req QueryOrderRequest) (OrderQueryResult, error)
 }

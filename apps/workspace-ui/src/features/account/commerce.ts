@@ -15,18 +15,91 @@ export interface PaymentProvider {
   version?: number;
 }
 
+export type SubPayType = "wxpay" | "alipay" | "qqpay" | "wechat" | "";
+
+export interface ScanTask {
+  taskId: string;
+  orderId: string;
+  merchantOrderNo: string;
+  userId: string;
+  provider: string;
+  subPayType?: SubPayType | string;
+  amountFen: number;
+  productName: string;
+  checkoutMode: string;
+  payCodeUrl: string;
+  qrImageUrl?: string;
+  scanShortUrl: string;
+  qrContent: string;
+  qrSvg?: string;
+  status: "pending" | "credited" | "expired" | "closed" | "failed" | string;
+  pollCount: number;
+  lastPolledAt?: string;
+  lastUpstreamState?: string;
+  lastError?: string;
+  expiresAt?: string;
+  creditedAt?: string;
+  createdAt: string;
+}
+
+export interface DiagnosticStep {
+  key: string;
+  name: string;
+  passed: boolean;
+  durationMs: number;
+  detail?: string;
+  error?: string;
+}
+
+export interface ChannelDiagnosticResult {
+  providerId: string;
+  providerName: string;
+  mode: "live_config" | "crypto_drill" | string;
+  passed: boolean;
+  configured: boolean;
+  enabled: boolean;
+  checkoutMode?: string;
+  samplePayUrl?: string;
+  sampleShortUrl?: string;
+  sampleQrSvg?: string;
+  durationMs: number;
+  steps: DiagnosticStep[];
+  summary: string;
+  checkedAt: string;
+}
+
+export interface DrillAllResult {
+  ok: boolean;
+  totalChannels: number;
+  passedCount: number;
+  durationMs: number;
+  results: ChannelDiagnosticResult[];
+  checkedAt: string;
+}
+
+export interface SyncOrderResponse {
+  ok?: boolean;
+  order?: RechargeOrder;
+  scanTask?: ScanTask;
+  qrSvg?: string;
+  scanShortUrl?: string;
+  synced?: boolean;
+  syncError?: string;
+}
+
 export interface RechargeOrder {
   id: string;
   merchantOrderNo: string;
   productId?: string;
   productName: string;
   provider: string;
+  subPayType?: SubPayType | string;
   providerConfigVersion?: number;
   checkoutMode?: string;
   amountFen: number;
   grantMicros?: number;
   planId?: string;
-  status: "pending" | "credited" | "closed" | "create_failed" | string;
+  status: "pending" | "credited" | "closed" | "expired" | "create_failed" | string;
   payCodeUrl?: string;
   providerTradeNo?: string;
   lastError?: string;
@@ -36,7 +109,10 @@ export interface RechargeOrder {
   targetTeamId?: string;
   targetTeamName?: string;
   qrSvg?: string;
+  qrImageUrl?: string;
   qrImageDataUrl?: string;
+  scanShortUrl?: string;
+  scanTask?: ScanTask;
   [k: string]: any;
 }
 
@@ -256,13 +332,25 @@ export interface LicenseStatus {
 
 /* ------------------------------------------------------------------ 支付渠道（与旧版 FIVE_CHANNELS 一致） */
 export const FIVE_CHANNELS: Array<{ id: string; label: string; hint: string }> = [
-  { id: "wechat_native", label: "微信支付", hint: "微信扫码" },
-  { id: "alipay", label: "支付宝", hint: "支付宝扫码 / 跳转" },
-  { id: "epay", label: "易支付", hint: "聚合收银台" },
-  { id: "xunhupay", label: "虎皮椒", hint: "个人收款通道" },
-  { id: "zhifufm", label: "ZhiFuFM", hint: "聚合收银台" },
+  { id: "wechat_native", label: "微信支付", hint: "微信 Native 扫码" },
+  { id: "alipay", label: "支付宝", hint: "当面付扫码 / 网页" },
+  { id: "epay", label: "易支付", hint: "聚合扫码收银" },
+  { id: "xunhupay", label: "虎皮椒", hint: "微信/支付宝免签扫码" },
+  { id: "zhifufm", label: "ZhiFuFM", hint: "聚合免签扫码" },
 ];
 export const SANDBOX_CHANNEL = { id: "local_sandbox", label: "沙盒体验", hint: "仅测试，不产生真实扣款" };
+
+export const SUB_PAY_OPTIONS: Record<string, Array<{ value: SubPayType; label: string }>> = {
+  epay: [
+    { value: "wxpay", label: "微信扫码" },
+    { value: "alipay", label: "支付宝扫码" },
+    { value: "qqpay", label: "QQ 钱包" },
+  ],
+  zhifufm: [
+    { value: "wechat", label: "微信扫码" },
+    { value: "alipay", label: "支付宝扫码" },
+  ],
+};
 
 const CHANNEL_LABELS: Record<string, string> = Object.fromEntries(
   [...FIVE_CHANNELS, SANDBOX_CHANNEL].map((c) => [c.id, c.label])
@@ -270,6 +358,30 @@ const CHANNEL_LABELS: Record<string, string> = Object.fromEntries(
 export function providerLabel(id: string | undefined): string {
   if (!id) return "—";
   return CHANNEL_LABELS[id] || id;
+}
+
+export function channelScanInstruction(provider: string | undefined, subPayType?: string): string {
+  switch (provider) {
+    case "wechat_native":
+      return "请打开手机「微信」扫一扫完成支付";
+    case "alipay":
+      return "请打开手机「支付宝」扫一扫完成支付";
+    case "epay":
+      if (subPayType === "wxpay" || subPayType === "wechat") return "请使用手机「微信」扫一扫完成易支付聚合收款";
+      if (subPayType === "alipay") return "请使用手机「支付宝」扫一扫完成易支付聚合收款";
+      if (subPayType === "qqpay") return "请使用手机「QQ」扫一扫完成支付";
+      return "请使用微信 / 支付宝扫一扫聚合收银二维码完成支付";
+    case "xunhupay":
+      return "请使用手机微信 / 支付宝扫一扫虎皮椒收款码完成支付";
+    case "zhifufm":
+      if (subPayType === "wechat" || subPayType === "wxpay") return "请使用手机「微信」扫一扫 ZhiFuFM 收款码完成支付";
+      if (subPayType === "alipay") return "请使用手机「支付宝」扫一扫 ZhiFuFM 收款码完成支付";
+      return "请使用手机微信 / 支付宝扫一扫 ZhiFuFM 聚合收款码完成支付";
+    case "local_sandbox":
+      return "本机沙盒演练订单，可点击下方「触发本机沙盒到账」体验入账";
+    default:
+      return "请使用手机扫码或点击左侧收银台链接完成支付";
+  }
 }
 
 export function isProviderReady(p: PaymentProvider | undefined): boolean {
@@ -291,19 +403,37 @@ export function discountLabel(bps: number | null | undefined): string {
 export const ORDER_STATUS: Record<string, { label: string; tone: "success" | "warning" | "danger" | "neutral" }> = {
   pending: { label: "待支付", tone: "warning" },
   credited: { label: "已到账", tone: "success" },
+  expired: { label: "已过期", tone: "neutral" },
   closed: { label: "已关闭", tone: "neutral" },
+  failed: { label: "失败", tone: "danger" },
   create_failed: { label: "创建失败", tone: "danger" },
 };
 export function orderStatus(s: string) {
   return ORDER_STATUS[s] || { label: s || "未知", tone: "neutral" as const };
 }
 
+function mergeOrderScanMeta(
+  order: RechargeOrder,
+  extra?: { scanTask?: ScanTask; qrSvg?: string; scanShortUrl?: string; subPayType?: string }
+): RechargeOrder {
+  const task = extra?.scanTask || order.scanTask;
+  return {
+    ...order,
+    qrSvg: extra?.qrSvg || task?.qrSvg || order.qrSvg,
+    qrImageUrl: task?.qrImageUrl || order.qrImageUrl,
+    scanShortUrl: extra?.scanShortUrl || task?.scanShortUrl || order.scanShortUrl,
+    subPayType: extra?.subPayType || task?.subPayType || order.subPayType,
+    scanTask: task,
+  };
+}
+
 /* ------------------------------------------------------------------ 动作 */
 
-/** 创建订单并打开收银台（支持为个人账户或作为统一负责人为小组共享算力池充值） */
+/** 创建订单并打开收银台（支持子通道 wxpay / alipay / qqpay / wechat，及作为负责人为小组共享算力池充值） */
 export async function createAndPayOrder(
   productId: string,
   provider: string,
+  subPayType?: SubPayType,
   targetTeamId?: string
 ): Promise<RechargeOrder | null> {
   try {
@@ -312,28 +442,94 @@ export async function createAndPayOrder(
       productId,
       provider,
     };
+    if (subPayType) payload.subPayType = subPayType;
     if (targetTeamId) payload.targetTeamId = targetTeamId;
-    const res = await api.post<{ order: RechargeOrder }>("/api/v1/membership/order/create", payload);
+    const res = await api.post<{
+      order: RechargeOrder;
+      scanTask?: ScanTask;
+      qrSvg?: string;
+      scanShortUrl?: string;
+    }>("/api/v1/membership/order/create", payload);
     useSession.getState().refreshMembership().catch(() => null);
-    if (res && res.order) useUi.getState().openPay(res.order);
-    return res.order || null;
+    if (res && res.order) {
+      const enriched = mergeOrderScanMeta(res.order, {
+        scanTask: res.scanTask,
+        qrSvg: res.qrSvg,
+        scanShortUrl: res.scanShortUrl,
+        subPayType,
+      });
+      useUi.getState().openPay(enriched);
+      return enriched;
+    }
+    return null;
   } catch (e) {
     toast.error(errMsg(e), { title: "下单失败" });
     return null;
   }
 }
 
-/** 按订单 ID 重新打开收银台（旧版 openOrderPayModalById） */
+/** 按订单 ID 重新打开收银台 */
 export async function openOrderById(orderId: string): Promise<void> {
   try {
-    const res = await api.get<{ order: RechargeOrder }>(`/api/v1/payment/orders/${encodeURIComponent(orderId)}`);
-    if (res.order) useUi.getState().openPay(res.order);
+    const res = await api.get<{
+      order: RechargeOrder;
+      scanTask?: ScanTask;
+      qrSvg?: string;
+      scanShortUrl?: string;
+    }>(`/api/v1/payment/orders/${encodeURIComponent(orderId)}`);
+    if (res.order) {
+      useUi.getState().openPay(
+        mergeOrderScanMeta(res.order, {
+          scanTask: res.scanTask,
+          qrSvg: res.qrSvg,
+          scanShortUrl: res.scanShortUrl,
+        })
+      );
+    }
   } catch (e) {
     toast.error(errMsg(e));
   }
 }
 
-/** 沙盒订单模拟回调到账（旧版 confirmSandboxOrder） */
+/** 主动向上游渠道查单同步状态 */
+export async function syncOrderStatus(orderId: string): Promise<SyncOrderResponse> {
+  const res = await api.post<SyncOrderResponse>(`/api/v1/payment/orders/${encodeURIComponent(orderId)}/sync`, {});
+  if (res?.order) {
+    res.order = mergeOrderScanMeta(res.order, {
+      scanTask: res.scanTask,
+      qrSvg: res.qrSvg,
+      scanShortUrl: res.scanShortUrl,
+    });
+    if (res.order.status === "credited") {
+      useSession.getState().refreshMembership().catch(() => null);
+    }
+  }
+  return res;
+}
+
+/** 获取实时扫码任务监控列表 */
+export async function listScanTasks(limit = 30): Promise<ScanTask[]> {
+  const res = await api.get<{ ok?: boolean; tasks?: ScanTask[] }>(
+    `/api/v1/payment/scan-tasks?limit=${encodeURIComponent(String(limit))}`
+  );
+  return res?.tasks || [];
+}
+
+/** 管理员：检测单个支付渠道（live 配置连通性检查 或 协议加密演练） */
+export async function diagnoseProvider(providerId: string, drill = false): Promise<ChannelDiagnosticResult> {
+  const res = await api.post<{ ok?: boolean; result: ChannelDiagnosticResult }>(
+    `/api/v1/admin/payment/providers/${encodeURIComponent(providerId)}/diagnose`,
+    { drill }
+  );
+  return res.result;
+}
+
+/** 管理员：一键全检 5 大支付渠道扫码链路（真实协议加密演练） */
+export async function drillAllFiveChannels(): Promise<DrillAllResult> {
+  return api.post<DrillAllResult>("/api/v1/admin/payment/providers/drill-all", {});
+}
+
+/** 沙盒订单模拟回调到账 */
 export async function confirmSandboxOrder(orderId: string): Promise<RechargeOrder | null> {
   try {
     const res = await api.post<{ order?: RechargeOrder }>("/api/v1/membership/order/confirm", { orderId });

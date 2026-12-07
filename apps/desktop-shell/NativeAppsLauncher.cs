@@ -815,6 +815,11 @@ namespace HuahuaToolboxV6
 
         public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon)
         {
+            return LaunchLxMusic(owner, baseDir, appIcon, "", "", "");
+        }
+
+        public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon, string query, string title, string artist)
+        {
             string exe = RuntimeLinksStore.ResolveLxMusicExe(baseDir);
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
             {
@@ -840,6 +845,44 @@ namespace HuahuaToolboxV6
                 Directory.CreateDirectory(playerDir);
                 Directory.CreateDirectory(dailyDir);
 
+                string safeTitle = (title ?? "").Trim();
+                string safeArtist = (artist ?? "").Trim();
+                string searchQuery = (query ?? "").Trim();
+                if (string.IsNullOrEmpty(searchQuery))
+                {
+                    searchQuery = string.IsNullOrEmpty(safeArtist)
+                        ? safeTitle
+                        : (safeTitle + " " + safeArtist).Trim();
+                }
+
+                if (!string.IsNullOrEmpty(searchQuery))
+                {
+                    var reqPayload = new Dictionary<string, object>();
+                    reqPayload["query"] = searchQuery;
+                    reqPayload["title"] = string.IsNullOrEmpty(safeTitle) ? searchQuery : safeTitle;
+                    reqPayload["artist"] = safeArtist;
+                    reqPayload["autoPlay"] = true;
+                    reqPayload["requestedAt"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+                    string reqJson = JsonHelper.Serialize(reqPayload);
+
+                    try
+                    {
+                        File.WriteAllText(Path.Combine(playerDir, "huahua-play-request.json"), reqJson, new UTF8Encoding(false));
+                    }
+                    catch { }
+
+                    try
+                    {
+                        string altDataDir = Path.Combine(
+                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                            "HuahuaToolbox",
+                            "lx-music-data");
+                        Directory.CreateDirectory(altDataDir);
+                        File.WriteAllText(Path.Combine(altDataDir, "huahua-play-request.json"), reqJson, new UTF8Encoding(false));
+                    }
+                    catch { }
+                }
+
                 var psi = new ProcessStartInfo(exe)
                 {
                     UseShellExecute = false,
@@ -850,6 +893,11 @@ namespace HuahuaToolboxV6
                 if (File.Exists(sourceFile))
                 {
                     psi.EnvironmentVariables["HUAHUA_MUSIC_SOURCE"] = sourceFile;
+                }
+                if (!string.IsNullOrEmpty(searchQuery))
+                {
+                    psi.EnvironmentVariables["HUAHUA_MUSIC_SEARCH"] = searchQuery;
+                    psi.EnvironmentVariables["HUAHUA_MUSIC_AUTOPLAY"] = "1";
                 }
 
                 // LX Music is Electron single-instance; re-invoking restores hidden/minimized windows automatically.
@@ -1229,6 +1277,12 @@ namespace HuahuaToolboxV6
                 case "tts2":
                     description = "请选择 VoxCPM2 (TTS2 · 8808) 本地模型目录（需包含 app.py / voxcpm / runtime）";
                     break;
+                case "pet-library":
+                    description = "请选择花花桌宠图集包目录（需包含 catalog.json）";
+                    break;
+                case "arcade":
+                    description = "请选择单机怀旧游戏扩展包目录";
+                    break;
                 default:
                     return new FolderPickResult
                     {
@@ -1338,6 +1392,13 @@ namespace HuahuaToolboxV6
                 case "tts2":
                     normalized = RuntimeLinksStore.NormalizeTtsDir(selected, comp == "tts" ? "tts1" : comp);
                     if (string.IsNullOrEmpty(normalized)) normalized = Path.GetFullPath(selected);
+                    break;
+                case "pet-library":
+                    normalized = PetSpriteLibraryResolver.NormalizePetLibraryDir(selected);
+                    if (string.IsNullOrEmpty(normalized)) normalized = Path.GetFullPath(selected);
+                    break;
+                case "arcade":
+                    normalized = Path.GetFullPath(selected);
                     break;
             }
 

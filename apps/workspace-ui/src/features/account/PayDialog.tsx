@@ -1,14 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   CreditCard,
   ExternalLink,
   FlaskConical,
   QrCode,
   RefreshCw,
+  RotateCw,
+  Smartphone,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import { apiBase, authMediaUrl } from "@/core/conn";
@@ -16,25 +19,69 @@ import { clsx, copyText, fmtDateTime } from "@/core/format";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
 import { Badge, Button, Dialog, KeyValue, Spinner, toast } from "@/ui";
-import { confirmSandboxOrder, fen, orderStatus, providerLabel, type RechargeOrder } from "./commerce";
+import {
+  channelScanInstruction,
+  confirmSandboxOrder,
+  createAndPayOrder,
+  fen,
+  orderStatus,
+  providerLabel,
+  syncOrderStatus,
+  type RechargeOrder,
+  type ScanTask,
+  type SubPayType,
+} from "./commerce";
 import s from "./account.module.css";
 
-function resolvePaymentQrSrc(order: RechargeOrder | null): string {
-  if (!order) return "";
-  const qrContent = String(order.payCodeUrl || order.merchantOrderNo || "").trim();
-  const qrSvg = typeof order.qrSvg === "string" ? order.qrSvg.trim() : "";
-  const qrImageDataUrl = typeof order.qrImageDataUrl === "string" ? order.qrImageDataUrl.trim() : "";
+/**
+ * Smart QR display priority:
+ * 1) inline qrSvg (or qrImageDataUrl)
+ * 2) upstream direct qrImageUrl (e.g. XunHuPay url_qrcode image)
+ * 3) /api/v1/payment/qr?orderNo={merchantOrderNo} (server-selected compact QR)
+ * 4) /api/v1/payment/qr?text=... (fallback if <= 420 bytes)
+ */
+function resolvePaymentQrCandidates(order: RechargeOrder | null, scanTask: ScanTask | null): string[] {
+  if (!order) return [];
+  const out: string[] = [];
+  const pushUnique = (u: string) => {
+    const clean = u.trim();
+    if (clean && !out.includes(clean)) out.push(clean);
+  };
 
+  const qrImageDataUrl = typeof order.qrImageDataUrl === "string" ? order.qrImageDataUrl.trim() : "";
   if (qrImageDataUrl && /^data:image\/(png|jpeg|webp|svg\+xml);/i.test(qrImageDataUrl)) {
-    return qrImageDataUrl;
+    pushUnique(qrImageDataUrl);
   }
+
+  const qrSvg = String(order.qrSvg || scanTask?.qrSvg || "").trim();
   if (qrSvg && /<svg[\s>]/i.test(qrSvg)) {
-    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg)}`;
+    pushUnique(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvg)}`);
   }
-  if (qrContent) {
-    return authMediaUrl(`/api/v1/payment/qr?text=${encodeURIComponent(qrContent)}`);
+
+  const qrImageUrl = String(order.qrImageUrl || scanTask?.qrImageUrl || "").trim();
+  if (qrImageUrl && /^https?:\/\//i.test(qrImageUrl)) {
+    pushUnique(qrImageUrl);
   }
-  return "";
+
+  if (order.merchantOrderNo) {
+    pushUnique(authMediaUrl(`/api/v1/payment/qr?orderNo=${encodeURIComponent(order.merchantOrderNo)}`));
+  }
+
+  const shortUrl = String(order.scanShortUrl || scanTask?.scanShortUrl || "").trim();
+  const rawContent = String(scanTask?.qrContent || order.payCodeUrl || shortUrl || "").trim();
+  if (rawContent && rawContent.length <= 420) {
+    pushUnique(authMediaUrl(`/api/v1/payment/qr?text=${encodeURIComponent(rawContent)}`));
+  } else if (shortUrl && shortUrl.length <= 420) {
+    pushUnique(authMediaUrl(`/api/v1/payment/qr?text=${encodeURIComponent(shortUrl)}`));
+  }
+  return out;
+}
+
+function formatCountdown(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(safe / 60);
+  const sec = safe % 60;
+  return `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
 }
 
 export function PayDialog() {
@@ -43,15 +90,20 @@ export function PayDialog() {
   const membership = useSession((st) => st.membership);
 
   const [order, setOrder] = useState<RechargeOrder | null>(null);
-  const [qrFailed, setQrFailed] = useState(false);
+  const [scanTask, setScanTask] = useState<ScanTask | null>(null);
+  const [qrIdx, setQrIdx] = useState(0);
   const [checking, setChecking] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
   const [confirmingSandbox, setConfirmingSandbox] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const creditedNotifiedRef = useRef<string>("");
 
   // 打开或切换订单时同步状态
   useEffect(() => {
     setOrder(payOrder);
-    setQrFailed(false);
+    setScanTask(payOrder?.scanTask || null);
+    setQrIdx(0);
+    setNowMs(Date.now());
     if (!payOrder) {
       creditedNotifiedRef.current = "";
     } else if (payOrder.status === "credited") {
@@ -66,22 +118,57 @@ export function PayDialog() {
     await useSession.getState().refreshMembership().catch(() => null);
   };
 
-  // 待支付订单每 3 秒自动轮询；关闭对话框或离开 pending 状态自动停止轮询
-  const orderId = order?.id || "";
-  const isPending = Boolean(payOrder && order && order.status === "pending");
+  const expiresMs = useMemo(() => {
+    const raw = order?.expiresAt || scanTask?.expiresAt;
+    if (!raw) return 0;
+    const t = new Date(raw).getTime();
+    return Number.isFinite(t) ? t : 0;
+  }, [order?.expiresAt, scanTask?.expiresAt]);
+
+  const remainingSec = expiresMs > 0 ? Math.max(0, Math.ceil((expiresMs - nowMs) / 1000)) : null;
+  const isExpired = Boolean(
+    order &&
+      order.status === "pending" &&
+      (scanTask?.status === "expired" || (remainingSec !== null && remainingSec <= 0))
+  );
+
+  // 每秒驱动实时倒计时（仅 pending 未过期时运行）
+  const shouldTick = Boolean(payOrder && order && order.status === "pending" && expiresMs > 0 && !isExpired);
   useEffect(() => {
-    if (!isPending || !orderId) return;
+    if (!shouldTick) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [shouldTick]);
+
+  // 待支付订单每 3 秒自动主动轮询 (?sync=1)；关闭对话框、入账或过期后自动停止
+  const orderId = order?.id || "";
+  const isPendingActive = Boolean(payOrder && order && order.status === "pending" && !isExpired);
+  useEffect(() => {
+    if (!isPendingActive || !orderId) return;
     let alive = true;
     const timer = window.setInterval(async () => {
       try {
-        const res = await api<{ order?: RechargeOrder }>(`/api/v1/payment/orders/${encodeURIComponent(orderId)}`, {
+        const res = await api<{
+          order?: RechargeOrder;
+          scanTask?: ScanTask;
+          qrSvg?: string;
+          scanShortUrl?: string;
+        }>(`/api/v1/payment/orders/${encodeURIComponent(orderId)}?sync=1`, {
           skipAuthPrompt: true,
         });
         if (!alive || !res?.order) return;
-        setOrder(res.order);
-        if (res.order.status === "credited") {
+        const merged: RechargeOrder = {
+          ...res.order,
+          qrSvg: res.qrSvg || res.scanTask?.qrSvg || res.order.qrSvg,
+          qrImageUrl: res.scanTask?.qrImageUrl || res.order.qrImageUrl,
+          scanShortUrl: res.scanShortUrl || res.scanTask?.scanShortUrl || res.order.scanShortUrl,
+          scanTask: res.scanTask || res.order.scanTask,
+        };
+        setOrder(merged);
+        if (res.scanTask) setScanTask(res.scanTask);
+        if (merged.status === "credited") {
           window.clearInterval(timer);
-          await handleCredited(res.order);
+          await handleCredited(merged);
         }
       } catch {
         /* 轮询偶发失败保持重试 */
@@ -91,27 +178,50 @@ export function PayDialog() {
       alive = false;
       window.clearInterval(timer);
     };
-  }, [isPending, orderId]);
+  }, [isPendingActive, orderId]);
 
-  const pollOnce = async () => {
+  const handleSyncNow = async () => {
     if (!order) return;
     setChecking(true);
     try {
-      const res = await api<{ order?: RechargeOrder }>(`/api/v1/payment/orders/${encodeURIComponent(order.id)}`);
+      const res = await syncOrderStatus(order.id);
       if (res?.order) {
         setOrder(res.order);
-        setQrFailed(false);
+        if (res.scanTask) setScanTask(res.scanTask);
+        setQrIdx(0);
         if (res.order.status === "credited") {
           await handleCredited(res.order);
+        } else if (res.syncError) {
+          toast.warning(`上游查单提示：${res.syncError}`);
         } else {
-          const st = orderStatus(res.order.status);
-          toast.info(`当前订单状态：${st.label}`);
+          const st = orderStatus(res.scanTask?.status || res.order.status);
+          const up = res.scanTask?.lastUpstreamState ? ` · 上游：${res.scanTask.lastUpstreamState}` : "";
+          const polls = res.scanTask?.pollCount ? `（第 ${res.scanTask.pollCount} 次）` : "";
+          toast.info(`当前订单状态：${st.label}${up}${polls}`);
         }
       }
     } catch (e) {
-      toast.error(errMsg(e), { title: "查询订单失败" });
+      toast.error(errMsg(e), { title: "主动查单失败" });
     } finally {
       setChecking(false);
+    }
+  };
+
+  const handleRegenerateQR = async () => {
+    if (!order?.productId) {
+      toast.warning("当前订单缺少商品标识，请在充值中心重新发起下单");
+      return;
+    }
+    setRegenerating(true);
+    try {
+      await createAndPayOrder(
+        order.productId,
+        order.provider,
+        ((order.subPayType || "") as SubPayType) || undefined,
+        order.targetTeamId || undefined
+      );
+    } finally {
+      setRegenerating(false);
     }
   };
 
@@ -120,6 +230,13 @@ export function PayDialog() {
     if (!raw) return;
     const ok = await copyText(raw);
     toast.success(ok ? "已复制支付链接 / 二维码内容" : `支付地址：${raw}`);
+  };
+
+  const handleCopyShortUrl = async () => {
+    const raw = scanShortUrl;
+    if (!raw) return;
+    const ok = await copyText(raw);
+    toast.success(ok ? "已复制手机扫码直达短链" : `直达短链：${raw}`);
   };
 
   const handleSandboxConfirm = async () => {
@@ -137,13 +254,23 @@ export function PayDialog() {
   };
 
   const cur = order;
-  const isCredited = cur?.status === "credited";
-  const isFailedOrClosed = Boolean(cur && cur.status !== "pending" && cur.status !== "credited");
+  const effectiveStatus = isExpired ? "expired" : cur?.status || "";
+  const isCredited = effectiveStatus === "credited";
+  const isFailedOrClosed = Boolean(cur && effectiveStatus !== "pending" && effectiveStatus !== "credited");
   const isHttpLink = Boolean(cur?.payCodeUrl && /^https?:\/\//i.test(cur.payCodeUrl));
-  const sandboxAllowed = Boolean(membership?.sandboxEnabled && cur?.provider === "local_sandbox" && cur?.status === "pending");
-  const notifyUrl = cur ? `${apiBase() || location.origin}/api/v1/payment/notify/${cur.provider}` : "";
-  const qrSrc = resolvePaymentQrSrc(cur);
-  const stMeta = orderStatus(cur?.status || "");
+  const sandboxAllowed = Boolean(
+    membership?.sandboxEnabled && cur?.provider === "local_sandbox" && effectiveStatus === "pending"
+  );
+  const originBase = apiBase() || location.origin;
+  const notifyUrl = cur ? `${originBase}/api/v1/payment/notify/${cur.provider}` : "";
+  const scanShortUrl = cur
+    ? cur.scanShortUrl || scanTask?.scanShortUrl || `${originBase}/api/v1/payment/go/${cur.merchantOrderNo}`
+    : "";
+
+  const qrCandidates = useMemo(() => resolvePaymentQrCandidates(cur, scanTask), [cur, scanTask]);
+  const qrSrc = qrIdx < qrCandidates.length ? qrCandidates[qrIdx] : "";
+  const stMeta = orderStatus(effectiveStatus);
+  const scanInstruction = channelScanInstruction(cur?.provider, String(cur?.subPayType || scanTask?.subPayType || ""));
 
   return (
     <Dialog
@@ -165,9 +292,22 @@ export function PayDialog() {
             </>
           ) : (
             <>
-              <Button size="sm" icon={<RefreshCw />} loading={checking} onClick={pollOnce}>
-                立即查单刷新
-              </Button>
+              <div className="hh-row-wrap hh-gap-1">
+                <Button size="sm" icon={<RefreshCw />} loading={checking} onClick={handleSyncNow}>
+                  立即查单同步
+                </Button>
+                {isExpired && cur.productId && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<RotateCw />}
+                    loading={regenerating}
+                    onClick={handleRegenerateQR}
+                  >
+                    重新生成二维码
+                  </Button>
+                )}
+              </div>
               <div className="hh-row">
                 {sandboxAllowed && (
                   <Button
@@ -205,7 +345,7 @@ export function PayDialog() {
             <span className={s.stepLine} />
             <div className={clsx(s.step, isCredited && s.stepActive)}>
               <span className={s.stepNum}>{isCredited ? <Check /> : "3"}</span>
-              <span>自动验签入账</span>
+              <span>主动查单 / 验签入账</span>
             </div>
           </div>
 
@@ -243,20 +383,41 @@ export function PayDialog() {
                       {fen(cur.amountFen)}
                     </div>
                   </div>
-                  <Badge tone={stMeta.tone} dot size="lg">
-                    {stMeta.label}
-                  </Badge>
+                  <div className="hh-row hh-gap-1" style={{ flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    {remainingSec !== null && effectiveStatus === "pending" && (
+                      <span className={clsx(s.countdownPill, remainingSec <= 120 && s.countdownPillUrgent)}>
+                        <Clock />
+                        <span>剩余 {formatCountdown(remainingSec)}</span>
+                      </span>
+                    )}
+                    <Badge tone={stMeta.tone} dot size="lg">
+                      {stMeta.label}
+                    </Badge>
+                  </div>
                 </div>
 
                 {/* 实时状态条 */}
                 <div className={clsx(s.payStatus, isFailedOrClosed && s.payStatusErr)}>
-                  {cur.status === "pending" ? <Spinner /> : <AlertCircle />}
+                  {effectiveStatus === "pending" ? <Spinner /> : <AlertCircle />}
                   <span>
-                    {cur.status === "pending"
-                      ? "等待支付回调中（每 3 秒自动查单刷新）"
-                      : cur.lastError || `订单状态：${stMeta.label}`}
+                    {effectiveStatus === "pending"
+                      ? "等待支付中（每 3 秒自动向上游查单同步，支付后自动入账）"
+                      : isExpired
+                        ? "收款二维码已过期，请点击「重新生成二维码」发起新订单"
+                        : cur.lastError || scanTask?.lastError || `订单状态：${stMeta.label}`}
                   </span>
                 </div>
+
+                {/* 主动查单状态摘要 */}
+                {scanTask && (scanTask.pollCount > 0 || scanTask.lastUpstreamState || scanTask.lastError) && (
+                  <div className={s.pollMetaRow}>
+                    <span>
+                      上游状态：<code>{scanTask.lastUpstreamState || "待查单"}</code>
+                    </span>
+                    <span>已主动查单 {scanTask.pollCount} 次</span>
+                    {scanTask.lastError && <span className="hh-danger">提示：{scanTask.lastError}</span>}
+                  </div>
+                )}
 
                 <KeyValue
                   items={[
@@ -265,7 +426,14 @@ export function PayDialog() {
                     [
                       "支付渠道",
                       <span>
-                        {providerLabel(cur.provider)} · <code>v{cur.providerConfigVersion || 1}</code> ·{" "}
+                        {providerLabel(cur.provider)}
+                        {(cur.subPayType || scanTask?.subPayType) ? (
+                          <>
+                            {" "}
+                            · <code>{cur.subPayType || scanTask?.subPayType}</code>
+                          </>
+                        ) : null}{" "}
+                        · <code>v{cur.providerConfigVersion || 1}</code> ·{" "}
                         <span className="hh-subtle">{cur.checkoutMode || "qr_code"}</span>
                       </span>,
                     ],
@@ -281,7 +449,7 @@ export function PayDialog() {
                       <Button size="sm" icon={<Copy />} onClick={handleCopyPayUrl}>
                         复制支付链接
                       </Button>
-                      {isHttpLink && (
+                      {isHttpLink && !isExpired && (
                         <a
                           className="hh-btn hh-btn--primary hh-btn--sm"
                           href={cur.payCodeUrl}
@@ -320,27 +488,59 @@ export function PayDialog() {
 
               {/* 右侧标准二维码区 */}
               <div className={s.qrWrap}>
-                {qrSrc && !qrFailed ? (
-                  <div className={s.qrBox}>
-                    <img
-                      src={qrSrc}
-                      alt="标准收款二维码"
-                      onError={() => setQrFailed(true)}
-                    />
-                  </div>
-                ) : (
-                  <div className={s.qrEmpty}>
-                    <QrCode />
-                    <span>
-                      {qrFailed
-                        ? "二维码图像加载失败，请复制左侧支付链接或直接打开收银台页面完成支付"
-                        : "暂未获取到可扫描的支付二维码，请刷新订单或点击收银台链接"}
-                    </span>
+                <div className={s.qrBoxWrap}>
+                  {qrSrc ? (
+                    <div className={s.qrBox}>
+                      <img
+                        src={qrSrc}
+                        alt="标准收款二维码"
+                        onError={() => setQrIdx((prev) => prev + 1)}
+                      />
+                    </div>
+                  ) : (
+                    <div className={s.qrEmpty}>
+                      <QrCode />
+                      <span>
+                        暂未获取到可扫描的支付二维码，请点击「立即查单同步」或复制左侧支付链接完成支付
+                      </span>
+                    </div>
+                  )}
+
+                  {isExpired && (
+                    <div className={s.qrExpiredOverlay}>
+                      <AlertCircle style={{ width: 26, height: 26, color: "var(--danger-text)" }} />
+                      <div className="hh-strong hh-small">二维码已过期</div>
+                      {cur.productId && (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          icon={<RotateCw />}
+                          loading={regenerating}
+                          onClick={handleRegenerateQR}
+                        >
+                          重新生成二维码
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className={s.qrInstruction}>{scanInstruction}</div>
+
+                {scanShortUrl && (
+                  <div className={s.shortUrlBox}>
+                    <div className={s.shortUrlHead}>
+                      <span className="hh-row hh-gap-1">
+                        <Smartphone style={{ width: 13, height: 13 }} />
+                        <span>手机扫码直达短链</span>
+                      </span>
+                      <Button size="sm" variant="ghost" icon={<Copy />} onClick={handleCopyShortUrl}>
+                        复制
+                      </Button>
+                    </div>
+                    <div className={s.shortUrlText}>{scanShortUrl}</div>
                   </div>
                 )}
-                <div className="hh-xs hh-subtle" style={{ textAlign: "center" }}>
-                  请使用 {providerLabel(cur.provider)} 扫一扫完成支付
-                </div>
               </div>
             </div>
           )}

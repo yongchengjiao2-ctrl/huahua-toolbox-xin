@@ -81,13 +81,14 @@ export const useRoute = create<RouteStore>((set, get) => ({
   initialChannelId: initial.channelId,
   initialSpace: initial.space,
   navigate: (toolId, opts = {}) => {
-    const { form } = get();
+    const { form, toolId: prevToolId } = get();
     if (opts.sub) set({ sub: opts.sub });
+    else if (toolId !== prevToolId) set({ sub: {} });
     if (form === "main" && mainNavHandler) {
       mainNavHandler(toolId, opts);
       return;
     }
-    if (form === "detached" && toolId !== get().toolId) {
+    if (form === "detached" && toolId !== prevToolId) {
       // 独立窗口中跳转到其他工具：交给桌面壳 / 新窗口打开（携带子参数如 tab=team）
       openDetachedTool(toolId, toolId, opts.sub);
       return;

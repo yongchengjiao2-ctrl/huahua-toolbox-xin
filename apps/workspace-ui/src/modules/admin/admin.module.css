@@ -29,7 +29,7 @@
 
 .providerGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
   gap: var(--sp-2);
   margin-bottom: var(--sp-4);
 }
@@ -123,6 +123,139 @@
   max-height: 132px;
   overflow-y: auto;
   margin-top: 8px;
+}
+
+/* ---- Payment 5-Channel QR Drill Matrix & Diagnostics ---- */
+.drillMatrixWrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+
+.drillTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-12);
+}
+
+.drillTable th,
+.drillTable td {
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.drillTable th {
+  font-weight: 600;
+  color: var(--text-2);
+  background: var(--surface-2);
+  white-space: nowrap;
+}
+
+.drillTable tr:last-child td {
+  border-bottom: 0;
+}
+
+.stepChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--r-full);
+  font-size: var(--fs-11);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stepChip svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.stepChipPass {
+  background: var(--success-soft);
+  color: var(--success-text);
+}
+
+.stepChipFail {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.drillQrThumb {
+  width: 44px;
+  height: 44px;
+  padding: 3px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border);
+  background: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.drillQrThumb:hover {
+  transform: scale(1.08);
+  border-color: var(--accent);
+}
+
+.drillQrThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.drillPreviewCard {
+  margin-top: var(--sp-3);
+  padding: 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+}
+
+.drillPreviewQrBox {
+  width: 164px;
+  height: 164px;
+  padding: 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: #ffffff;
+  flex: none;
+}
+
+.drillPreviewQrBox img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.diagStepList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.diagStepItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--fs-12);
 }
 
 /* ---- Bug Feedback ---- */

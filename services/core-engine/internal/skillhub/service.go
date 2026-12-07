@@ -70,6 +70,7 @@ func NewService(dataDir string) (*Service, error) {
 			return nil, fmt.Errorf("persist seeded skillhub store: %w", err)
 		}
 	}
+	s.ensureBGMRecommenderSeeded()
 
 	return s, nil
 }

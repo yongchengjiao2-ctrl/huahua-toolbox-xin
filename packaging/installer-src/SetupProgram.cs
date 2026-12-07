@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -1008,7 +1008,96 @@ namespace HuahuaSetup
             Thread.Sleep(150);
         }
 
+        internal static string GetRuntimeInstallQueuePath()
+        {
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "HuahuaToolboxV6",
+                "data",
+                "runtime-install-queue.json");
+        }
+
+        private static string EscapeJson(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "";
+            var sb = new StringBuilder(raw.Length + 8);
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char ch = raw[i];
+                switch (ch)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"': sb.Append("\\\""); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (ch < 0x20)
+                        {
+                            sb.Append("\\u");
+                            sb.Append(((int)ch).ToString("x4", CultureInfo.InvariantCulture));
+                        }
+                        else
+                        {
+                            sb.Append(ch);
+                        }
+                        break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        internal static string SaveRuntimeInstallQueue(string[] componentKeys, string[] componentLabels)
+        {
+            string queuePath = GetRuntimeInstallQueuePath();
+            try
+            {
+                string dir = Path.GetDirectoryName(queuePath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+                var sb = new StringBuilder(512);
+                sb.Append("{\n");
+                sb.Append("  \"version\": 1,\n");
+                sb.Append("  \"createdBy\": \"HuahuaToolbox-Setup\",\n");
+                sb.Append("  \"createdAt\": \"").Append(EscapeJson(DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture))).Append("\",\n");
+                bool hasAny = componentKeys != null && componentKeys.Length > 0;
+                sb.Append("  \"autoPrompt\": ").Append(hasAny ? "true" : "false").Append(",\n");
+                sb.Append("  \"components\": [");
+                if (componentKeys != null)
+                {
+                    for (int i = 0; i < componentKeys.Length; i++)
+                    {
+                        if (i > 0) sb.Append(", ");
+                        sb.Append("\"").Append(EscapeJson(componentKeys[i])).Append("\"");
+                    }
+                }
+                sb.Append("],\n");
+                sb.Append("  \"selectedLabels\": [");
+                if (componentLabels != null)
+                {
+                    for (int i = 0; i < componentLabels.Length; i++)
+                    {
+                        if (i > 0) sb.Append(", ");
+                        sb.Append("\"").Append(EscapeJson(componentLabels[i])).Append("\"");
+                    }
+                }
+                sb.Append("]\n");
+                sb.Append("}\n");
+
+                File.WriteAllText(queuePath, sb.ToString(), new UTF8Encoding(false));
+            }
+            catch
+            {
+            }
+            return queuePath;
+        }
+
         internal static void RelaunchInstalledApp(string targetDir)
+        {
+            RelaunchInstalledApp(targetDir, false);
+        }
+
+        internal static void RelaunchInstalledApp(string targetDir, bool installRuntimes)
         {
             if (string.IsNullOrWhiteSpace(targetDir)) return;
             try
@@ -1017,11 +1106,16 @@ namespace HuahuaSetup
                 string exe = Path.Combine(fullDir, "HuahuaToolbox.exe");
                 if (File.Exists(exe))
                 {
-                    Process.Start(new ProcessStartInfo(exe)
+                    var psi = new ProcessStartInfo(exe)
                     {
                         WorkingDirectory = fullDir,
                         UseShellExecute = true
-                    });
+                    };
+                    if (installRuntimes)
+                    {
+                        psi.Arguments = "--install-runtimes";
+                    }
+                    Process.Start(psi);
                 }
             }
             catch { }
@@ -2483,8 +2577,39 @@ namespace HuahuaSetup
         private WarmButton minBtn;
         private WarmButton closeBtn;
 
+        private sealed class CompanionOptionDef
+        {
+            public readonly string[] RuntimeKeys;
+            public readonly string Title;
+            public readonly bool DefaultChecked;
+
+            public CompanionOptionDef(string[] keys, string title, bool defaultChecked)
+            {
+                RuntimeKeys = keys;
+                Title = title;
+                DefaultChecked = defaultChecked;
+            }
+        }
+
+        private static readonly CompanionOptionDef[] CompanionOptions = new CompanionOptionDef[]
+        {
+            new CompanionOptionDef(new string[] { "ffmpeg" }, "FFmpeg 音视频核心", true),
+            new CompanionOptionDef(new string[] { "tts1" }, "TTS配音1 (Index-TTS2)", true),
+            new CompanionOptionDef(new string[] { "tts2" }, "TTS配音2 (VoxCPM2)", true),
+            new CompanionOptionDef(new string[] { "huahua-edit" }, "花花剪辑增强包", true),
+            new CompanionOptionDef(new string[] { "yingce" }, "影策无限画布", true),
+            new CompanionOptionDef(new string[] { "lx-music" }, "洛雪音乐桌面端", true),
+            new CompanionOptionDef(new string[] { "libvlc" }, "花花影视 (LibVLC)", true),
+            new CompanionOptionDef(new string[] { "pet-library", "arcade" }, "桌宠与单机游戏扩展包", true)
+        };
+
         // Page 0 controls
         private DoubleBufferedPanel pageWelcome;
+        private WarmCheckBox selectAllCompChk;
+        private WarmCheckBox[] companionChks;
+        private bool syncingCompanionCheckboxes;
+        private string[] queuedRuntimeKeys = new string[0];
+        private string[] queuedRuntimeLabels = new string[0];
         private RoundedInputBox dirInputWrap;
         private WarmButton browseBtn;
         private WarmCheckBox shortcutChk;
@@ -2682,6 +2807,75 @@ namespace HuahuaSetup
             };
             pageWelcome.SetBounds(0, S(TitleBarHeight), S(LogicalWidth), S(LogicalHeight - TitleBarHeight));
             pageWelcome.Paint += OnPaintPageWelcome;
+
+            // Right top card (x=380, y=18, w=476, h=258): Companion components selection
+            selectAllCompChk = new WarmCheckBox(dpiScale)
+            {
+                Text = "全选推荐配套组件",
+                Checked = true,
+                Font = UiFont(11.4f, FontStyle.Bold)
+            };
+            selectAllCompChk.SetBounds(S(692), S(27), S(150), S(24));
+            selectAllCompChk.CheckedChanged += delegate
+            {
+                if (syncingCompanionCheckboxes || companionChks == null) return;
+                syncingCompanionCheckboxes = true;
+                try
+                {
+                    bool targetState = selectAllCompChk.Checked;
+                    for (int i = 0; i < companionChks.Length; i++)
+                    {
+                        companionChks[i].Checked = targetState;
+                    }
+                }
+                finally
+                {
+                    syncingCompanionCheckboxes = false;
+                }
+                pageWelcome.Invalidate(new Rectangle(S(380), S(18), S(476), S(258)));
+            };
+            pageWelcome.Controls.Add(selectAllCompChk);
+
+            companionChks = new WarmCheckBox[CompanionOptions.Length];
+            for (int i = 0; i < CompanionOptions.Length; i++)
+            {
+                int row = i / 2;
+                int col = i % 2;
+                int cellX = 396 + col * 226;
+                int cellY = 82 + row * 41;
+                var chk = new WarmCheckBox(dpiScale)
+                {
+                    Text = CompanionOptions[i].Title,
+                    Checked = CompanionOptions[i].DefaultChecked,
+                    Font = UiFont(11.3f, FontStyle.Regular)
+                };
+                chk.SetBounds(S(cellX + 8), S(cellY + 4), S(204), S(26));
+                chk.CheckedChanged += delegate
+                {
+                    if (syncingCompanionCheckboxes) return;
+                    syncingCompanionCheckboxes = true;
+                    try
+                    {
+                        bool allChecked = true;
+                        for (int j = 0; j < companionChks.Length; j++)
+                        {
+                            if (!companionChks[j].Checked)
+                            {
+                                allChecked = false;
+                                break;
+                            }
+                        }
+                        selectAllCompChk.Checked = allChecked;
+                    }
+                    finally
+                    {
+                        syncingCompanionCheckboxes = false;
+                    }
+                    pageWelcome.Invalidate(new Rectangle(S(380), S(18), S(476), S(258)));
+                };
+                companionChks[i] = chk;
+                pageWelcome.Controls.Add(chk);
+            }
 
             string existingDir = SetupProgram.DetectExistingInstallDir();
             string defaultDir = !string.IsNullOrWhiteSpace(explicitInstallDir)
@@ -3154,9 +3348,9 @@ namespace HuahuaSetup
                     new RectangleF(leftCard.X + Sf(10f), leftCard.Y + Sf(452f), leftCard.Width - Sf(20f), Sf(24f)), sf);
             }
 
-            // === RIGHT TOP CARD: 5 Core Selling Points Overview (380, 18, 476, 258) ===
-            RectangleF featCard = new RectangleF(Sf(380f), Sf(18f), Sf(476f), Sf(258f));
-            using (GraphicsPath fcp = GdiKit.RoundedRect(featCard, Sf(16f)))
+            // === RIGHT TOP CARD: Companion Components One-Click Download Selection (380, 18, 476, 258) ===
+            RectangleF compCard = new RectangleF(Sf(380f), Sf(18f), Sf(476f), Sf(258f));
+            using (GraphicsPath fcp = GdiKit.RoundedRect(compCard, Sf(16f)))
             using (var bg = new SolidBrush(ThemePalette.CardBg))
             using (var border = new Pen(ThemePalette.CardBorder, 1f))
             {
@@ -3164,63 +3358,68 @@ namespace HuahuaSetup
                 g.DrawPath(border, fcp);
             }
 
-            using (var secFont = UiFont(13.2f, FontStyle.Bold))
-            using (var hintFont = UiFont(10.6f, FontStyle.Bold))
-            using (var ink = new SolidBrush(ThemePalette.InkPrimary))
-            using (var sfNear = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center })
-            using (var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            int selectedPkgCount = 0;
+            if (companionChks != null)
             {
-                g.DrawString("核心卖点速览（与官网一致）", secFont, ink,
-                    new RectangleF(featCard.X + Sf(16f), featCard.Y + Sf(12f), Sf(220f), Sf(24f)), sfNear);
-
-                RectangleF pillR = new RectangleF(featCard.Right - Sf(194f), featCard.Y + Sf(13f), Sf(178f), Sf(22f));
-                using (GraphicsPath pp = GdiKit.RoundedRect(pillR, Sf(11f)))
-                using (var pb = new SolidBrush(ThemePalette.ApricotSoft))
-                using (var pt = new SolidBrush(ThemePalette.AmberText))
+                for (int i = 0; i < companionChks.Length; i++)
                 {
-                    g.FillPath(pb, pp);
-                    g.DrawString("安装时可全幅轮播细看详情", hintFont, pt, pillR, sfCenter);
+                    if (companionChks[i] != null && companionChks[i].Checked) selectedPkgCount++;
                 }
             }
 
-            // 5 compact rows
-            float rowStartY = featCard.Y + Sf(44f);
-            float rowH = Sf(40.5f);
-            using (var rowTitleFont = UiFont(12f, FontStyle.Bold))
-            using (var rowSubFont = UiFont(11.1f, FontStyle.Regular))
-            using (var sfNear = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            using (var secFont = UiFont(13.2f, FontStyle.Bold))
+            using (var subFont = UiFont(10.8f, FontStyle.Regular))
+            using (var badgeFont = UiFont(10.4f, FontStyle.Bold))
+            using (var ink = new SolidBrush(ThemePalette.InkPrimary))
+            using (var muted = new SolidBrush(ThemePalette.InkSecondary))
+            using (var sfNear = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center })
+            using (var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
-                for (int i = 0; i < slides.Length; i++)
+                g.DrawString("配套组件一键下载选择", secFont, ink,
+                    new RectangleF(compCard.X + Sf(16f), compCard.Y + Sf(9f), Sf(190f), Sf(24f)), sfNear);
+
+                RectangleF countPill = new RectangleF(compCard.X + Sf(194f), compCard.Y + Sf(11f), Sf(98f), Sf(20f));
+                using (GraphicsPath cp = GdiKit.RoundedRect(countPill, Sf(10f)))
+                using (var pb = new SolidBrush(selectedPkgCount > 0 ? ThemePalette.GreenSoft : ThemePalette.ApricotSoft))
+                using (var pt = new SolidBrush(selectedPkgCount > 0 ? ThemePalette.GreenText : ThemePalette.AmberText))
                 {
-                    FeatureSlide sl = slides[i];
-                    float ry = rowStartY + i * rowH;
-                    if (i > 0)
-                    {
-                        using (var sep = new Pen(ThemePalette.Divider, 1f))
-                        {
-                            g.DrawLine(sep, featCard.X + Sf(48f), ry, featCard.Right - Sf(16f), ry);
-                        }
-                    }
-
-                    // Colored circular dot badge
-                    RectangleF outerDot = new RectangleF(featCard.X + Sf(16f), ry + (rowH - Sf(22f)) / 2f, Sf(22f), Sf(22f));
-                    using (var ob = new SolidBrush(sl.SoftBg)) g.FillEllipse(ob, outerDot);
-                    using (var ib = new SolidBrush(sl.Accent))
-                    {
-                        g.FillEllipse(ib, outerDot.X + Sf(6.5f), outerDot.Y + Sf(6.5f), Sf(9f), Sf(9f));
-                    }
-
-                    using (var tb = new SolidBrush(ThemePalette.InkPrimary))
-                    {
-                        g.DrawString(sl.Tag, rowTitleFont, tb,
-                            new RectangleF(featCard.X + Sf(48f), ry + Sf(3f), featCard.Width - Sf(64f), Sf(18f)), sfNear);
-                    }
-                    using (var sb = new SolidBrush(ThemePalette.InkSecondary))
-                    {
-                        g.DrawString(sl.ShortSummary, rowSubFont, sb,
-                            new RectangleF(featCard.X + Sf(48f), ry + Sf(20f), featCard.Width - Sf(64f), Sf(17f)), sfNear);
-                    }
+                    g.FillPath(pb, cp);
+                    g.DrawString(
+                        string.Format(CultureInfo.InvariantCulture, "已选 {0} / {1} 项", selectedPkgCount, CompanionOptions.Length),
+                        badgeFont, pt, countPill, sfCenter);
                 }
+
+                g.DrawString("安装后首次启动将自动引导一键下载所选组件（也可随时在运行库中心调整）", subFont, muted,
+                    new RectangleF(compCard.X + Sf(16f), compCard.Y + Sf(36f), compCard.Width - Sf(32f), Sf(18f)), sfNear);
+            }
+
+            using (var div = new Pen(ThemePalette.Divider, 1f))
+            {
+                g.DrawLine(div, compCard.X + Sf(16f), compCard.Y + Sf(58f), compCard.Right - Sf(16f), compCard.Y + Sf(58f));
+            }
+
+            // 2 x 4 rounded option tiles backing the 8 WarmCheckBox controls
+            for (int i = 0; i < CompanionOptions.Length; i++)
+            {
+                int row = i / 2;
+                int col = i % 2;
+                bool isChecked = companionChks != null && i < companionChks.Length && companionChks[i] != null && companionChks[i].Checked;
+                RectangleF cellR = new RectangleF(Sf(396f + col * 226f), Sf(82f + row * 41f), Sf(218f), Sf(34f));
+                using (GraphicsPath cp = GdiKit.RoundedRect(cellR, Sf(9f)))
+                using (var fill = new SolidBrush(isChecked ? ThemePalette.ApricotSoft : ThemePalette.BgCanvas))
+                using (var bdr = new Pen(isChecked ? ThemePalette.ApricotBorder : ThemePalette.CardBorder, 1f))
+                {
+                    g.FillPath(fill, cp);
+                    g.DrawPath(bdr, cp);
+                }
+            }
+
+            using (var footFont = UiFont(10.5f, FontStyle.Regular))
+            using (var footBrush = new SolidBrush(ThemePalette.InkMuted))
+            using (var sfNear = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center })
+            {
+                g.DrawString("安装核心本体时自动保存勾选清单 · 全程 SHA-256 校验 · 支持跳过与断点续传", footFont, footBrush,
+                    new RectangleF(compCard.X + Sf(16f), compCard.Bottom - Sf(24f), compCard.Width - Sf(32f), Sf(18f)), sfNear);
             }
 
             // === RIGHT MIDDLE CARD: Install Path & Options (380, 288, 476, 152) ===
@@ -3500,7 +3699,7 @@ namespace HuahuaSetup
                     g.DrawString(statsLine, lblFont, gt, new RectangleF(sumBox.X + Sf(40f), sumBox.Y + Sf(45f), sumBox.Width - Sf(56f), Sf(24f)), sfNear);
                 }
 
-                // Row 3: Out-of-the-box tip strip
+                // Row 3: Companion component queue summary or out-of-the-box tip strip
                 RectangleF tipStrip = new RectangleF(sumBox.X + Sf(14f), sumBox.Y + Sf(79f), sumBox.Width - Sf(28f), Sf(32f));
                 using (GraphicsPath tp = GdiKit.RoundedRect(tipStrip, Sf(9f)))
                 using (var tb = new SolidBrush(ThemePalette.ApricotSoft))
@@ -3510,10 +3709,43 @@ namespace HuahuaSetup
                     g.FillPath(tb, tp);
                     g.DrawPath(tbo, tp);
                     GdiKit.DrawPawGlyph(g, new RectangleF(tipStrip.X + Sf(10f), tipStrip.Y + Sf(9f), Sf(14f), Sf(14f)), ThemePalette.AmberStart);
-                    g.DrawString("开箱即用提示：进入工作台后，可在左下角随时免费登录 / 注册账号或进入个人设置。", tipFont, tt,
+                    string tipLine = (queuedRuntimeLabels != null && queuedRuntimeLabels.Length > 0)
+                        ? string.Format(
+                            CultureInfo.InvariantCulture,
+                            "已预选 {0} 项配套组件（{1}）：点击「立即启动」将自动引导一键下载安装。",
+                            queuedRuntimeLabels.Length,
+                            string.Join("、", queuedRuntimeLabels))
+                        : "开箱即用提示：进入工作台后，可在「系统设置 → 运行库中心」随时一键下载或挂载配套组件。";
+                    g.DrawString(tipLine, tipFont, tt,
                         new RectangleF(tipStrip.X + Sf(30f), tipStrip.Y, tipStrip.Width - Sf(40f), tipStrip.Height), sfNear);
                 }
             }
+        }
+
+        private void CollectSelectedCompanionComponents()
+        {
+            var keys = new List<string>();
+            var labels = new List<string>();
+            if (companionChks != null)
+            {
+                for (int i = 0; i < companionChks.Length && i < CompanionOptions.Length; i++)
+                {
+                    if (companionChks[i] != null && companionChks[i].Checked)
+                    {
+                        labels.Add(CompanionOptions[i].Title);
+                        string[] optKeys = CompanionOptions[i].RuntimeKeys;
+                        if (optKeys != null)
+                        {
+                            for (int k = 0; k < optKeys.Length; k++)
+                            {
+                                keys.Add(optKeys[k]);
+                            }
+                        }
+                    }
+                }
+            }
+            queuedRuntimeKeys = keys.ToArray();
+            queuedRuntimeLabels = labels.ToArray();
         }
 
         private async void OnStartInstallClick(object sender, EventArgs e)
@@ -3526,6 +3758,10 @@ namespace HuahuaSetup
                 MessageBox.Show(this, "请先选择有效的安装目录。", "花花工具箱 安装向导", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
+
+            CollectSelectedCompanionComponents();
+            string[] chosenKeys = queuedRuntimeKeys;
+            string[] chosenLabels = queuedRuntimeLabels;
 
             bool makeShortcuts = shortcutChk.Checked;
             isInstalling = true;
@@ -3541,24 +3777,29 @@ namespace HuahuaSetup
 
             try
             {
-                InstallSummary summary = await Task.Run(() => SetupProgram.InstallTo(
-                    target,
-                    makeShortcuts,
-                    makeShortcuts,
-                    customPayloadZip,
-                    (msg, pct) =>
-                    {
-                        if (IsHandleCreated && !IsDisposed)
+                InstallSummary summary = await Task.Run(() =>
+                {
+                    InstallSummary res = SetupProgram.InstallTo(
+                        target,
+                        makeShortcuts,
+                        makeShortcuts,
+                        customPayloadZip,
+                        (msg, pct) =>
                         {
-                            BeginInvoke((Action)(() =>
+                            if (IsHandleCreated && !IsDisposed)
                             {
-                                currentStatusText = msg;
-                                currentRawPercent = pct;
-                                silkyProgress.SetTarget(pct, false);
-                                pageInstalling.Invalidate(new Rectangle(0, S(408), Width, S(128)));
-                            }));
-                        }
-                    }));
+                                BeginInvoke((Action)(() =>
+                                {
+                                    currentStatusText = msg;
+                                    currentRawPercent = pct;
+                                    silkyProgress.SetTarget(pct, false);
+                                    pageInstalling.Invalidate(new Rectangle(0, S(408), Width, S(128)));
+                                }));
+                            }
+                        });
+                    SetupProgram.SaveRuntimeInstallQueue(chosenKeys, chosenLabels);
+                    return res;
+                });
 
                 lastSummary = summary;
                 isInstalling = false;
@@ -3600,11 +3841,16 @@ namespace HuahuaSetup
                 string exe = Path.Combine(target, "HuahuaToolbox.exe");
                 if (File.Exists(exe))
                 {
-                    Process.Start(new ProcessStartInfo(exe)
+                    var psi = new ProcessStartInfo(exe)
                     {
                         WorkingDirectory = target,
                         UseShellExecute = true
-                    });
+                    };
+                    if (queuedRuntimeKeys != null && queuedRuntimeKeys.Length > 0)
+                    {
+                        psi.Arguments = "--install-runtimes";
+                    }
+                    Process.Start(psi);
                 }
             }
             catch (Exception ex)

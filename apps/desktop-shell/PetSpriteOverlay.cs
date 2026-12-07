@@ -5,9 +5,11 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -247,6 +249,128 @@ namespace HuahuaToolboxV6
             {
                 return "";
             }
+        }
+
+        public static bool IsValidRemotePetUrl(string rawUrl)
+        {
+            if (string.IsNullOrWhiteSpace(rawUrl)) return false;
+            Uri uri;
+            if (!Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out uri)) return false;
+            if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+            if (string.IsNullOrWhiteSpace(uri.Host) || uri.IsLoopback) return false;
+            string host = uri.Host.ToLowerInvariant();
+            if (host == "localhost" || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
+        }
+
+        private static bool HasPngSignature(byte[] data)
+        {
+            return data != null && data.Length >= 8 &&
+                data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47 &&
+                data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A;
+        }
+
+        private static bool IsValidCachedPngFile(string filePath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) return false;
+                var info = new FileInfo(filePath);
+                if (info.Length < 64) return false;
+                byte[] header = new byte[8];
+                using (FileStream fs = File.OpenRead(filePath))
+                {
+                    int read = fs.Read(header, 0, 8);
+                    return read == 8 && HasPngSignature(header);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static Task<string> DownloadAndCacheRemoteSpriteAsync(string petId, string url)
+        {
+            return Task.Run<string>(delegate
+            {
+                if (string.IsNullOrWhiteSpace(petId) || !IsValidRemotePetUrl(url)) return "";
+                string cachePath = GetV5CachedSpritePath(petId);
+                if (string.IsNullOrEmpty(cachePath)) return "";
+                if (IsValidCachedPngFile(cachePath)) return cachePath;
+
+                try
+                {
+                    try
+                    {
+                        ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                    }
+                    catch
+                    {
+                    }
+
+                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url.Trim());
+                    req.Method = "GET";
+                    req.Timeout = 15000;
+                    req.ReadWriteTimeout = 15000;
+                    req.UserAgent = "HuahuaToolbox-DesktopPet/6.1";
+                    req.AllowAutoRedirect = true;
+                    req.MaximumAutomaticRedirections = 5;
+
+                    byte[] payload;
+                    using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                    {
+                        if ((int)resp.StatusCode < 200 || (int)resp.StatusCode >= 300) return "";
+                        using (Stream stream = resp.GetResponseStream())
+                        {
+                            if (stream == null) return "";
+                            using (var ms = new MemoryStream())
+                            {
+                                byte[] buf = new byte[16384];
+                                int total = 0;
+                                const int maxBytes = 16 * 1024 * 1024;
+                                int n;
+                                while ((n = stream.Read(buf, 0, buf.Length)) > 0)
+                                {
+                                    total += n;
+                                    if (total > maxBytes) return "";
+                                    ms.Write(buf, 0, n);
+                                }
+                                payload = ms.ToArray();
+                            }
+                        }
+                    }
+
+                    if (!HasPngSignature(payload)) return "";
+
+                    string cacheDir = Path.GetDirectoryName(cachePath);
+                    if (!string.IsNullOrEmpty(cacheDir)) Directory.CreateDirectory(cacheDir);
+
+                    string tmpPath = cachePath + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+                    File.WriteAllBytes(tmpPath, payload);
+                    if (File.Exists(cachePath))
+                    {
+                        try
+                        {
+                            File.Replace(tmpPath, cachePath, null);
+                        }
+                        catch
+                        {
+                            File.Delete(cachePath);
+                            File.Move(tmpPath, cachePath);
+                        }
+                    }
+                    else
+                    {
+                        File.Move(tmpPath, cachePath);
+                    }
+                    return cachePath;
+                }
+                catch
+                {
+                    return "";
+                }
+            });
         }
     }
 
@@ -523,14 +647,18 @@ namespace HuahuaToolboxV6
 
         private ToolStripMenuItem topMostItem;
         private ToolStripMenuItem walkItem;
+        private ToolStripMenuItem miniModeItem;
         private PetSpriteAnimation currentAnim;
         private string detectedLibraryDir = "";
         private int catalogCount;
+        private int spriteLoadGeneration;
 
         private string characterId = "dsh-default";
         private string characterName = "DSH 动画伙伴 · 待机呼吸休闲";
         private string actionMode = "idle";
         private int petSizePx = 205;
+        private int normalSizePx = 205;
+        private bool isMiniMode;
         private int frameIndex;
         private int animRow;
         private long resetRowAtMs;
@@ -538,6 +666,9 @@ namespace HuahuaToolboxV6
         private int walkSpeedPx = 3;
         private bool hiddenByBossKey;
         private bool wasVisibleBeforeBoss;
+
+        private bool isHovered;
+        private int hoveredControlBtn; // 0 = none, 1 = shrink/expand, 2 = close
 
         private bool dragging;
         private bool movedDuringDrag;
@@ -566,11 +697,17 @@ namespace HuahuaToolboxV6
 
             LoadCharacterSprite(characterId, characterName);
 
+            MouseEnter += OnSpriteMouseEnter;
+            MouseLeave += OnSpriteMouseLeave;
             MouseDown += OnSpriteMouseDown;
             MouseMove += OnSpriteMouseMove;
             MouseUp += OnSpriteMouseUp;
-            MouseDoubleClick += delegate
+            MouseDoubleClick += delegate(object s, MouseEventArgs e)
             {
+                if (GetCloseButtonRect().Contains(e.Location) || GetShrinkButtonRect().Contains(e.Location))
+                {
+                    return;
+                }
                 TriggerReaction("jump");
                 EmitSync(true);
             };
@@ -595,6 +732,8 @@ namespace HuahuaToolboxV6
                 }
                 else
                 {
+                    isHovered = false;
+                    hoveredControlBtn = 0;
                     animTimer.Stop();
                 }
             };
@@ -633,17 +772,27 @@ namespace HuahuaToolboxV6
             string nextId = string.IsNullOrWhiteSpace(charId) ? "huahua-kitten" : charId.Trim();
             string nextName = string.IsNullOrWhiteSpace(charName) ? nextId : charName.Trim();
             string nextAction = string.IsNullOrWhiteSpace(action) ? "idle" : action.Trim().ToLowerInvariant();
-            int nextSize = Math.Max(120, Math.Min(360, sizePx <= 0 ? 205 : sizePx));
+            int nextSize = sizePx <= 0 ? 205 : Math.Max(72, Math.Min(360, sizePx));
 
             bool changedChar = !string.Equals(characterId, nextId, StringComparison.OrdinalIgnoreCase);
             characterId = nextId;
             characterName = nextName;
             actionMode = nextAction;
             petSizePx = nextSize;
+            if (petSizePx >= 120)
+            {
+                normalSizePx = petSizePx;
+                isMiniMode = false;
+            }
+            else
+            {
+                isMiniMode = true;
+            }
             TopMost = topMost;
 
             if (topMostItem != null) topMostItem.Checked = topMost;
             if (walkItem != null) walkItem.Checked = string.Equals(actionMode, "walk", StringComparison.OrdinalIgnoreCase);
+            if (miniModeItem != null) miniModeItem.Checked = isMiniMode;
 
             if (changedChar || currentAnim == null)
             {
@@ -741,6 +890,7 @@ namespace HuahuaToolboxV6
 
         private void LoadCharacterSprite(string id, string displayName)
         {
+            int requestGen = ++spriteLoadGeneration;
             string dir;
             List<PetSpriteCatalogEntry> catalog = PetSpriteLibraryResolver.LoadCatalog(appBaseDir, out dir);
             detectedLibraryDir = dir;
@@ -759,6 +909,7 @@ namespace HuahuaToolboxV6
                 }
             }
 
+            PetSpriteCatalogEntry remoteCandidate = matched;
             string spritePath = "";
             bool wantsHuahuaFallback = string.Equals(id, "huahua-kitten", StringComparison.OrdinalIgnoreCase);
 
@@ -767,8 +918,10 @@ namespace HuahuaToolboxV6
                 spritePath = PetSpriteLibraryResolver.ResolveSpriteFile(dir, matched, id);
             }
 
-            // Graceful fallback to bundled golden tabby cat transparent PNG (huahua-wave-256.png)
-            if (string.IsNullOrEmpty(spritePath))
+            bool foundLocalFile = !string.IsNullOrEmpty(spritePath) && File.Exists(spritePath);
+
+            // Graceful fallback to bundled golden tabby cat transparent PNG (huahua-wave-256.png) while remote spritesheet downloads
+            if (!foundLocalFile)
             {
                 spritePath = PetSpriteLibraryResolver.ResolveFallbackHuahuaPng(appBaseDir);
                 matched = null;
@@ -795,32 +948,123 @@ namespace HuahuaToolboxV6
                 }
             }
 
-            if (string.IsNullOrEmpty(spritePath) || !File.Exists(spritePath))
+            if (!string.IsNullOrEmpty(spritePath) && File.Exists(spritePath))
             {
-                return;
+                SwapSpriteAnimation(spritePath, matched, displayName);
             }
 
+            // If a catalog entry exists with a valid HTTPS URL and wasn't cached locally yet,
+            // download & cache it atomically into %LOCALAPPDATA%\HuahuaToolbox\DesktopPets\cache\<sha256>.png and hot-swap!
+            if (!wantsHuahuaFallback && !foundLocalFile && remoteCandidate != null &&
+                PetSpriteLibraryResolver.IsValidRemotePetUrl(remoteCandidate.url))
+            {
+                BeginDownloadRemoteSpriteAsync(id, displayName, remoteCandidate, requestGen);
+            }
+        }
+
+        private void SwapSpriteAnimation(string spritePath, PetSpriteCatalogEntry entry, string displayName)
+        {
+            if (string.IsNullOrEmpty(spritePath) || !File.Exists(spritePath)) return;
             try
             {
-                PetSpriteAnimation next = new PetSpriteAnimation(spritePath, matched);
+                PetSpriteAnimation next = new PetSpriteAnimation(spritePath, entry);
                 PetSpriteAnimation old = currentAnim;
                 currentAnim = next;
                 if (old != null) old.Dispose();
-                if (matched != null && !string.IsNullOrEmpty(matched.name) && string.IsNullOrEmpty(displayName))
+                if (entry != null && !string.IsNullOrEmpty(entry.name) && string.IsNullOrEmpty(displayName))
                 {
-                    characterName = matched.name;
+                    characterName = entry.name;
                 }
                 frameIndex = 0;
-                animRow = 0;
+                ApplyActionRow(actionMode);
+                if (IsHandleCreated && Visible)
+                {
+                    RenderLayeredFrame();
+                }
             }
             catch
             {
             }
         }
 
+        private async void BeginDownloadRemoteSpriteAsync(string requestedId, string displayName, PetSpriteCatalogEntry entry, int requestGen)
+        {
+            try
+            {
+                string cacheId = !string.IsNullOrEmpty(entry.id) ? entry.id : requestedId;
+                string cachedPath = await PetSpriteLibraryResolver.DownloadAndCacheRemoteSpriteAsync(cacheId, entry.url);
+                if (string.IsNullOrEmpty(cachedPath) || !File.Exists(cachedPath)) return;
+                if (IsDisposed || requestGen != spriteLoadGeneration) return;
+                if (!string.Equals(characterId, requestedId, StringComparison.OrdinalIgnoreCase)) return;
+
+                if (InvokeRequired && IsHandleCreated)
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        if (IsDisposed || requestGen != spriteLoadGeneration) return;
+                        SwapSpriteAnimation(cachedPath, entry, displayName);
+                    }));
+                }
+                else
+                {
+                    SwapSpriteAnimation(cachedPath, entry, displayName);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private Rectangle GetCloseButtonRect()
+        {
+            int sz = Width < 115 ? 18 : 22;
+            return new Rectangle(Math.Max(4, Width - sz - 4), 4, sz, sz);
+        }
+
+        private Rectangle GetShrinkButtonRect()
+        {
+            Rectangle closeR = GetCloseButtonRect();
+            int sz = closeR.Width;
+            return new Rectangle(Math.Max(2, closeR.X - sz - 5), closeR.Y, sz, sz);
+        }
+
+        private void ToggleMiniMode()
+        {
+            int oldRight = Right;
+            int oldBottom = Bottom;
+            if (!isMiniMode)
+            {
+                normalSizePx = Math.Max(120, Math.Min(360, petSizePx));
+                isMiniMode = true;
+                petSizePx = Math.Max(72, (int)Math.Round(normalSizePx * 0.45));
+            }
+            else
+            {
+                isMiniMode = false;
+                petSizePx = Math.Max(120, Math.Min(360, normalSizePx));
+            }
+            if (miniModeItem != null) miniModeItem.Checked = isMiniMode;
+
+            int newW = petSizePx;
+            int newH = petSizePx + 12;
+            Bounds = new Rectangle(oldRight - newW, oldBottom - newH, newW, newH);
+            KeepOnScreen();
+            if (IsHandleCreated && Visible)
+            {
+                RenderLayeredFrame();
+            }
+        }
+
         private void OnAnimationTick(object sender, EventArgs e)
         {
             if (!Visible || IsDisposed || currentAnim == null) return;
+
+            if (isHovered && !dragging && !Bounds.Contains(Cursor.Position))
+            {
+                isHovered = false;
+                hoveredControlBtn = 0;
+                Cursor = Cursors.Default;
+            }
 
             if (animRow != 0 && resetRowAtMs > 0 && clock.ElapsedMilliseconds >= resetRowAtMs)
             {
@@ -853,9 +1097,47 @@ namespace HuahuaToolboxV6
             RenderLayeredFrame();
         }
 
+        private void OnSpriteMouseEnter(object sender, EventArgs e)
+        {
+            if (!isHovered)
+            {
+                isHovered = true;
+                RenderLayeredFrame();
+            }
+        }
+
+        private void OnSpriteMouseLeave(object sender, EventArgs e)
+        {
+            if (!dragging && (isHovered || hoveredControlBtn != 0))
+            {
+                isHovered = false;
+                hoveredControlBtn = 0;
+                Cursor = Cursors.Default;
+                RenderLayeredFrame();
+            }
+        }
+
         private void OnSpriteMouseDown(object sender, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left) return;
+
+            // Hit-test hover controls BEFORE starting drag!
+            if (GetCloseButtonRect().Contains(e.Location))
+            {
+                isHovered = false;
+                hoveredControlBtn = 0;
+                Cursor = Cursors.Default;
+                Hide();
+                EmitSync(false);
+                return;
+            }
+            if (GetShrinkButtonRect().Contains(e.Location))
+            {
+                ToggleMiniMode();
+                EmitSync(true);
+                return;
+            }
+
             dragging = true;
             movedDuringDrag = false;
             Capture = true;
@@ -865,7 +1147,26 @@ namespace HuahuaToolboxV6
 
         private void OnSpriteMouseMove(object sender, MouseEventArgs e)
         {
-            if (!dragging || !Capture) return;
+            if (!dragging || !Capture)
+            {
+                int nextHoverBtn = 0;
+                if (GetCloseButtonRect().Contains(e.Location))
+                {
+                    nextHoverBtn = 2;
+                }
+                else if (GetShrinkButtonRect().Contains(e.Location))
+                {
+                    nextHoverBtn = 1;
+                }
+                if (!isHovered || hoveredControlBtn != nextHoverBtn)
+                {
+                    isHovered = true;
+                    hoveredControlBtn = nextHoverBtn;
+                    Cursor = nextHoverBtn != 0 ? Cursors.Hand : Cursors.Default;
+                    RenderLayeredFrame();
+                }
+                return;
+            }
             Point cur = Cursor.Position;
             int dx = cur.X - dragCursorStart.X;
             int dy = cur.Y - dragCursorStart.Y;
@@ -896,7 +1197,10 @@ namespace HuahuaToolboxV6
 
         private void ResizePet(int delta)
         {
+            isMiniMode = false;
+            if (miniModeItem != null) miniModeItem.Checked = false;
             petSizePx = Math.Max(120, Math.Min(360, petSizePx + delta));
+            normalSizePx = petSizePx;
             Size = new Size(petSizePx, petSizePx + 12);
             KeepOnScreen();
             if (IsHandleCreated && Visible)
@@ -953,6 +1257,14 @@ namespace HuahuaToolboxV6
             });
             petMenu.Items.Add(new ToolStripSeparator());
 
+            miniModeItem = new ToolStripMenuItem("迷你缩小模式 (0.45x)");
+            miniModeItem.Click += delegate
+            {
+                ToggleMiniMode();
+                EmitSync(true);
+            };
+            petMenu.Items.Add(miniModeItem);
+
             petMenu.Items.Add("放大 (+20px)", null, delegate { ResizePet(20); EmitSync(true); });
             petMenu.Items.Add("缩小 (-20px)", null, delegate { ResizePet(-20); EmitSync(true); });
             petMenu.Items.Add("恢复默认 205px", null, delegate { ResizePet(205 - petSizePx); EmitSync(true); });
@@ -984,6 +1296,53 @@ namespace HuahuaToolboxV6
             }
             catch
             {
+            }
+        }
+
+        private void DrawHoverControls(Graphics g)
+        {
+            Rectangle shrinkRect = GetShrinkButtonRect();
+            Rectangle closeRect = GetCloseButtonRect();
+
+            Color shrinkBg = hoveredControlBtn == 1
+                ? Color.FromArgb(238, 224, 146, 46)
+                : Color.FromArgb(196, 34, 31, 42);
+            Color closeBg = hoveredControlBtn == 2
+                ? Color.FromArgb(240, 218, 66, 66)
+                : Color.FromArgb(196, 34, 31, 42);
+
+            using (var borderPen = new Pen(Color.FromArgb(185, 255, 248, 236), 1.2f))
+            using (var glyphPen = new Pen(Color.FromArgb(250, 255, 255, 255), 1.85f))
+            {
+                glyphPen.StartCap = LineCap.Round;
+                glyphPen.EndCap = LineCap.Round;
+
+                // Shrink / Restore circular button (− or +)
+                using (var sb = new SolidBrush(shrinkBg))
+                {
+                    g.FillEllipse(sb, shrinkRect);
+                }
+                g.DrawEllipse(borderPen, shrinkRect);
+                float scx = shrinkRect.X + shrinkRect.Width / 2f;
+                float scy = shrinkRect.Y + shrinkRect.Height / 2f;
+                float arm = Math.Max(3.2f, shrinkRect.Width * 0.22f);
+                g.DrawLine(glyphPen, scx - arm, scy, scx + arm, scy);
+                if (isMiniMode)
+                {
+                    g.DrawLine(glyphPen, scx, scy - arm, scx, scy + arm);
+                }
+
+                // Close circular button (×)
+                using (var cb = new SolidBrush(closeBg))
+                {
+                    g.FillEllipse(cb, closeRect);
+                }
+                g.DrawEllipse(borderPen, closeRect);
+                float ccx = closeRect.X + closeRect.Width / 2f;
+                float ccy = closeRect.Y + closeRect.Height / 2f;
+                float xArm = Math.Max(3.0f, closeRect.Width * 0.20f);
+                g.DrawLine(glyphPen, ccx - xArm, ccy - xArm, ccx + xArm, ccy + xArm);
+                g.DrawLine(glyphPen, ccx + xArm, ccy - xArm, ccx - xArm, ccy + xArm);
             }
         }
 
@@ -1034,14 +1393,20 @@ namespace HuahuaToolboxV6
                     float dx = (Width - drawW) / 2f;
                     float dy = Height - drawH - 4f + bobY;
 
+                    GraphicsState spriteState = g.Save();
                     if (facingLeft)
                     {
                         g.TranslateTransform(Width, 0f);
                         g.ScaleTransform(-1f, 1f);
                         dx = (Width - drawW) / 2f;
                     }
-
                     g.DrawImage(currentAnim.Atlas, new RectangleF(dx, dy, drawW, drawH), src, GraphicsUnit.Pixel);
+                    g.Restore(spriteState);
+
+                    if (isHovered && !dragging)
+                    {
+                        DrawHoverControls(g);
+                    }
                 }
 
                 IntPtr screenDc = GetDC(IntPtr.Zero);
