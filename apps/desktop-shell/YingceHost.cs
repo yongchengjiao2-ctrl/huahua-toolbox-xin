@@ -263,7 +263,7 @@ namespace HuahuaToolboxV6
                     payload["token"] = huahuaAuthToken;
                     payload["userId"] = huahuaUserId;
                     payload["teamId"] = huahuaTeamId;
-                    byte[] cmdBytes = Encoding.UTF8.GetBytes("auth " + JsonHelper.Stringify(payload) + "\n");
+                    byte[] cmdBytes = Encoding.UTF8.GetBytes("auth " + JsonHelper.Serialize(payload) + "\n");
                     stdin.Write(cmdBytes, 0, cmdBytes.Length);
                     stdin.Flush();
                 }

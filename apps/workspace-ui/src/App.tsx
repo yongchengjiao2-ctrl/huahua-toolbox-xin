@@ -1,4 +1,4 @@
-﻿import { useEffect } from "react";
+import { useEffect } from "react";
 import { useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
 import { usePrefs } from "@/core/prefs";
@@ -10,7 +10,7 @@ import { BootScreen } from "@/shell/BootScreen";
 import { AccountDialogs } from "@/features/account";
 import { SystemDialogs } from "@/features/system";
 import { StandaloneChatApp } from "@/features/chat";
-import { PetCompanion } from "@/features/pet";
+import { PetAgentHud, PetCompanion } from "@/features/pet";
 
 export function App() {
   const form = useRoute((s) => s.form);
@@ -32,18 +32,21 @@ export function App() {
 
   useEffect(() => {
     if (form === "standaloneChat") document.title = "花花聊天";
+    else if (form === "petAgentPopup") document.title = "花花桌宠智能体";
   }, [form]);
 
   return (
     <>
-      {form === "standaloneChat" ? (
+      {form === "petAgentPopup" ? (
+        phase === "ready" ? <PetAgentHud mode="standalone" /> : <BootScreen />
+      ) : form === "standaloneChat" ? (
         phase === "ready" ? <StandaloneChatApp /> : <BootScreen />
       ) : form === "detached" ? (
         <DetachedShell />
       ) : (
         <AppShell />
       )}
-      {form === "main" && phase === "ready" && <PetCompanion />}
+      {(form === "main" || form === "detached") && phase === "ready" && <PetCompanion />}
       <AccountDialogs />
       <SystemDialogs />
       <ConfirmHost />

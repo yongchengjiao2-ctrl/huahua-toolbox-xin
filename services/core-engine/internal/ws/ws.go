@@ -2,6 +2,7 @@ package ws
 
 import (
 	"bufio"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
@@ -21,13 +22,14 @@ const wsGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 // ErrForbiddenOrigin is returned when a WebSocket handshake presents an untrusted Origin header (CSWSH defense).
 var ErrForbiddenOrigin = errors.New("forbidden websocket origin")
 
-// Conn implements a lightweight, thread-safe RFC 6455 WebSocket server connection
+// Conn implements a lightweight, thread-safe RFC 6455 WebSocket connection (server & client)
 // using pure Go standard library so local builds never depend on external proxies.
 type Conn struct {
-	netConn net.Conn
-	rw      *bufio.ReadWriter
-	writeMu sync.Mutex
-	closed  bool
+	netConn  net.Conn
+	rw       *bufio.ReadWriter
+	writeMu  sync.Mutex
+	isClient bool
+	closed   bool
 }
 
 // CheckOrigin validates the WebSocket handshake Origin header against CSWSH attacks:
@@ -201,11 +203,14 @@ func Upgrade(w http.ResponseWriter, r *http.Request) (*Conn, error) {
 }
 
 func (c *Conn) ReadMessage() ([]byte, error) {
+	var fragBuf []byte
+	var inFragment bool
 	for {
 		header := make([]byte, 2)
 		if _, err := io.ReadFull(c.rw, header); err != nil {
 			return nil, err
 		}
+		fin := (header[0] & 0x80) != 0
 		opcode := header[0] & 0x0F
 		masked := (header[1] & 0x80) != 0
 		payloadLen := int64(header[1] & 0x7F)
@@ -248,7 +253,33 @@ func (c *Conn) ReadMessage() ([]byte, error) {
 
 		switch opcode {
 		case 0x1, 0x2: // Text or Binary
-			return payload, nil
+			if fin && !inFragment {
+				return payload, nil
+			}
+			inFragment = true
+			fragBuf = append(fragBuf[:0], payload...)
+			if fin {
+				out := make([]byte, len(fragBuf))
+				copy(out, fragBuf)
+				fragBuf = nil
+				inFragment = false
+				return out, nil
+			}
+		case 0x0: // Continuation frame
+			if !inFragment {
+				return nil, errors.New("unexpected continuation frame")
+			}
+			if int64(len(fragBuf))+int64(len(payload)) > 16*1024*1024 {
+				return nil, errors.New("reassembled message exceeds max allowed payload")
+			}
+			fragBuf = append(fragBuf, payload...)
+			if fin {
+				out := make([]byte, len(fragBuf))
+				copy(out, fragBuf)
+				fragBuf = nil
+				inFragment = false
+				return out, nil
+			}
 		case 0x8: // Close
 			_ = c.Close()
 			return nil, io.EOF
@@ -264,6 +295,14 @@ func (c *Conn) WriteText(data []byte) error {
 	return c.writeFrame(0x1, data)
 }
 
+func (c *Conn) WriteBinary(data []byte) error {
+	return c.writeFrame(0x2, data)
+}
+
+func (c *Conn) WritePing(data []byte) error {
+	return c.writeFrame(0x9, data)
+}
+
 func (c *Conn) writeFrame(opcode byte, payload []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
@@ -274,15 +313,36 @@ func (c *Conn) writeFrame(opcode byte, payload []byte) error {
 	var header []byte
 	header = append(header, 0x80|opcode)
 	n := len(payload)
+	var maskBit byte
+	if c.isClient {
+		maskBit = 0x80
+	}
 	switch {
 	case n < 126:
-		header = append(header, byte(n))
+		header = append(header, maskBit|byte(n))
 	case n <= 65535:
-		header = append(header, 126, byte(n>>8), byte(n))
+		header = append(header, maskBit|126, byte(n>>8), byte(n))
 	default:
-		header = append(header, 127,
+		header = append(header, maskBit|127,
 			byte(n>>56), byte(n>>48), byte(n>>40), byte(n>>32),
 			byte(n>>24), byte(n>>16), byte(n>>8), byte(n))
+	}
+
+	if c.isClient {
+		var maskKey [4]byte
+		_, _ = rand.Read(maskKey[:])
+		header = append(header, maskKey[:]...)
+		if _, err := c.rw.Write(header); err != nil {
+			return err
+		}
+		masked := make([]byte, len(payload))
+		for i := range payload {
+			masked[i] = payload[i] ^ maskKey[i%4]
+		}
+		if _, err := c.rw.Write(masked); err != nil {
+			return err
+		}
+		return c.rw.Flush()
 	}
 
 	if _, err := c.rw.Write(header); err != nil {

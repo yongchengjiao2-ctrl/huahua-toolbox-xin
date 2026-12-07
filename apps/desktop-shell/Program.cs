@@ -227,6 +227,7 @@ namespace HuahuaToolboxV6
         private ReviewNativePlayerHostController reviewPlayerHost;
         private NasRemoteHostController nasRemoteHost;
         private LeaveReminderHostController leaveReminderHost;
+        private PetAgentHostController petAgentHost;
 
         public bool IsShellClosing
         {
@@ -246,6 +247,13 @@ namespace HuahuaToolboxV6
             if (keyData == (Keys.Control | Keys.Shift | Keys.E))
             {
                 if (EnsureCodexEditHost().HandleGlobalShortcutKey(keyData))
+                {
+                    return true;
+                }
+            }
+            if (keyData == (Keys.Control | Keys.Shift | Keys.A))
+            {
+                if (EnsurePetAgentHost().HandleShortcutKey(keyData))
                 {
                     return true;
                 }
@@ -955,6 +963,38 @@ namespace HuahuaToolboxV6
                         int sizePx = JsonHelper.GetInt(root, "sizePx", 205);
                         bool topMost = JsonHelper.GetBool(root, "topMost", true);
                         ApplyDesktopPetUpdate(enabled, character, charName, action, sizePx, topMost);
+                        break;
+                    }
+                    case "desktop_pet_bubble":
+                    {
+                        string text = JsonHelper.GetString(root, "text", "");
+                        string tone = JsonHelper.GetString(root, "tone", "info");
+                        int durationMs = JsonHelper.GetInt(root, "durationMs", 5200);
+                        if (petOverlay != null && !petOverlay.IsDisposed)
+                        {
+                            petOverlay.ShowSpeechBubble(text, tone, durationMs);
+                        }
+                        break;
+                    }
+                    case "open_pet_agent_popup":
+                    {
+                        bool startRt = JsonHelper.GetBool(root, "startRealtime", false);
+                        ObserveTask(EnsurePetAgentHost().OpenPopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds(), startRt));
+                        break;
+                    }
+                    case "toggle_pet_agent_popup":
+                    {
+                        ObserveTask(EnsurePetAgentHost().TogglePopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds()));
+                        break;
+                    }
+                    case "hide_pet_agent_popup":
+                        EnsurePetAgentHost().HidePopup();
+                        break;
+                    case "restore_and_open_tool":
+                    {
+                        string toolId = JsonHelper.GetString(root, "toolId", "home");
+                        object paramsObj = root.ContainsKey("params") ? root["params"] : null;
+                        RestoreMainShellAndOpenTool(toolId, paramsObj);
                         break;
                     }
                     case "open_real_yingce":
@@ -2109,6 +2149,87 @@ namespace HuahuaToolboxV6
             {
                 try { lh.Dispose(); } catch { }
             }
+
+            PetAgentHostController pah = petAgentHost;
+            petAgentHost = null;
+            if (pah != null)
+            {
+                try { pah.Dispose(); } catch { }
+            }
+        }
+
+        private PetAgentHostController EnsurePetAgentHost()
+        {
+            if (petAgentHost == null)
+            {
+                petAgentHost = new PetAgentHostController(this);
+            }
+            return petAgentHost;
+        }
+
+        private Rectangle GetCurrentPetBounds()
+        {
+            if (petOverlay != null && !petOverlay.IsDisposed && petOverlay.Visible)
+            {
+                return petOverlay.Bounds;
+            }
+            return Rectangle.Empty;
+        }
+
+        internal void TriggerTogglePetAgentFromShortcut()
+        {
+            if (IsDisposed) return;
+            if (WindowState == FormWindowState.Minimized || !Visible)
+            {
+                ObserveTask(EnsurePetAgentHost().TogglePopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds()));
+                return;
+            }
+            if (webView != null && webView.CoreWebView2 != null)
+            {
+                var payload = new Dictionary<string, object> { { "type", "toggle_pet_agent_hud" } };
+                webView.CoreWebView2.PostWebMessageAsJson(JsonHelper.Serialize(payload));
+            }
+        }
+
+        private void OnNativePetAgentCommand(string cmd)
+        {
+            if (IsDisposed) return;
+            if (string.Equals(cmd, "toggle_realtime", StringComparison.OrdinalIgnoreCase))
+            {
+                ObserveTask(EnsurePetAgentHost().OpenPopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds(), true));
+                return;
+            }
+            if (string.Equals(cmd, "open_popup", StringComparison.OrdinalIgnoreCase))
+            {
+                ObserveTask(EnsurePetAgentHost().OpenPopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds(), false));
+                return;
+            }
+            ObserveTask(EnsurePetAgentHost().TogglePopupAsync(sharedWebViewEnv, coreOrigin, Icon, GetCurrentPetBounds()));
+        }
+
+        private void RestoreMainShellAndOpenTool(string toolId, object paramsObj)
+        {
+            if (IsDisposed) return;
+            if (!Visible) Show();
+            if (WindowState == FormWindowState.Minimized)
+            {
+                WindowState = FormWindowState.Normal;
+            }
+            BringToFront();
+            Activate();
+            if (webView != null && webView.CoreWebView2 != null)
+            {
+                var payload = new Dictionary<string, object>
+                {
+                    { "type", "pet_agent_open_tool" },
+                    { "toolId", string.IsNullOrWhiteSpace(toolId) ? "home" : toolId.Trim() }
+                };
+                if (paramsObj != null)
+                {
+                    payload["params"] = paramsObj;
+                }
+                webView.CoreWebView2.PostWebMessageAsJson(JsonHelper.Serialize(payload));
+            }
         }
 
         private void ApplyDesktopPetUpdate(bool enabled, string characterId, string characterName, string action, int sizePx, bool topMost)
@@ -2124,6 +2245,7 @@ namespace HuahuaToolboxV6
             if (petOverlay == null || petOverlay.IsDisposed)
             {
                 petOverlay = new PetSpriteOverlay(NotifyPetStateToWeb, AppDomain.CurrentDomain.BaseDirectory);
+                petOverlay.SetAgentCommandCallback(OnNativePetAgentCommand);
             }
             petOverlay.ApplyPetState(characterId, characterName, action, sizePx, topMost);
             if (!petOverlay.Visible)

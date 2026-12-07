@@ -1,21 +1,22 @@
 import { create } from "zustand";
 import { openDetachedTool } from "./desktop";
 
-export type AppForm = "main" | "detached" | "standaloneChat";
+export type AppForm = "main" | "detached" | "standaloneChat" | "petAgentPopup";
 
 function readUrl() {
   const p = new URLSearchParams(location.search);
   let form: AppForm = "main";
-  if (p.get("standaloneChat") === "1" || p.get("standalone") === "chat") form = "standaloneChat";
+  if (p.get("petAgentPopup") === "1") form = "petAgentPopup";
+  else if (p.get("standaloneChat") === "1" || p.get("standalone") === "chat") form = "standaloneChat";
   else if (p.get("detached") === "1" && p.get("tool")) form = "detached";
-  const toolId = form === "standaloneChat" ? "team-chat" : p.get("tool") || "home";
+  const toolId = form === "standaloneChat" ? "team-chat" : form === "petAgentPopup" ? "desktop-pet" : p.get("tool") || "home";
   return { form, toolId, channelId: p.get("channelId") || "", space: p.get("space") || "", params: p };
 }
 
 function subFromParams(p: URLSearchParams): Record<string, string> {
   const out: Record<string, string> = {};
   p.forEach((v, k) => {
-    if (k !== "tool" && k !== "detached" && k !== "standaloneChat" && k !== "channelId" && k !== "space") out[k] = v;
+    if (k !== "tool" && k !== "detached" && k !== "standaloneChat" && k !== "petAgentPopup" && k !== "channelId" && k !== "space") out[k] = v;
   });
   return out;
 }
