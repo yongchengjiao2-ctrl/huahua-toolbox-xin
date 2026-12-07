@@ -505,26 +505,7 @@
   /* ── 沙盒 7：金渐层花花交互桌宠（摸头 / 喂小鱼干 / 导出报喜 / 自由缩放） ── */
   function mountPet(root) {
     let scale = 100, mood = 'idle', msg = '喵~ 摸摸我的头或喂小鱼干呀 🐾';
-    const catSVG = `<svg viewBox="0 0 120 112" style="width:100%;height:100%;overflow:visible">
-      <ellipse cx="58" cy="103" rx="30" ry="5" fill="rgba(60,36,12,.16)"/>
-      <path d="M82 88 C100 86, 108 72, 103 60 C100 54, 93 55, 94 62 C95 70, 90 78, 80 80 Z" fill="#E3992E" stroke="#76420F" stroke-width="1.8"/>
-      <path d="M32 88 C32 67, 41 60, 58 60 C75 60, 84 67, 84 88 C84 97, 75 101, 58 101 C41 101, 32 97, 32 88 Z" fill="#EBA940" stroke="#76420F" stroke-width="1.8"/>
-      <ellipse cx="58" cy="84" rx="15" ry="13" fill="#FFF5DF"/>
-      <path d="M28 36 L24 14 C23.5 11.5, 26.2 10, 28.4 11.4 L45 21 Z" fill="#DA8F28" stroke="#76420F" stroke-width="1.8"/>
-      <path d="M30.5 31.5 L27.8 17 L40 24 Z" fill="#F6A6B2"/>
-      <path d="M88 36 L92 14 C92.5 11.5, 89.8 10, 87.6 11.4 L71 21 Z" fill="#DA8F28" stroke="#76420F" stroke-width="1.8"/>
-      <path d="M85.5 31.5 L88.2 17 L76 24 Z" fill="#F6A6B2"/>
-      <ellipse cx="58" cy="46" rx="32" ry="26" fill="#F2B649" stroke="#76420F" stroke-width="1.8"/>
-      <ellipse cx="44" cy="56" rx="13.5" ry="9.5" fill="#FFF5DE"/><ellipse cx="72" cy="56" rx="13.5" ry="9.5" fill="#FFF5DE"/><ellipse cx="58" cy="61" rx="14" ry="8" fill="#FFF8E8"/>
-      <path d="M49 24.5 C51 29, 52 31.5, 52.5 34 M58 22.5 L58 33.5 M67 24.5 C65 29, 64 31.5, 63.5 34" fill="none" stroke="#9B5614" stroke-width="2.1" stroke-linecap="round" opacity=".7"/>
-      <circle cx="44.5" cy="45.5" r="7.6" fill="#1FA86B" stroke="#4D2B0D" stroke-width="1.6"/>
-      <circle cx="71.5" cy="45.5" r="7.6" fill="#1FA86B" stroke="#4D2B0D" stroke-width="1.6"/>
-      <circle cx="44.8" cy="45.8" r="4.5" fill="#16211B"/><circle cx="71.2" cy="45.8" r="4.5" fill="#16211B"/>
-      <circle cx="42.4" cy="43.2" r="2" fill="#FFF"/><circle cx="69" cy="43.2" r="2" fill="#FFF"/>
-      <ellipse cx="34" cy="53.5" rx="4.2" ry="2.2" fill="#F47E96" opacity=".5"/><ellipse cx="82" cy="53.5" rx="4.2" ry="2.2" fill="#F47E96" opacity=".5"/>
-      <path d="M54.8 53 L61.2 53 L58 56.5 Z" fill="#F07B93"/>
-      <path d="M58 56.5 C58 60, 53 61.5, 50.2 58.8 M58 56.5 C58 60, 63 61.5, 65.8 58.8" fill="none" stroke="#6E3B10" stroke-width="1.8" stroke-linecap="round"/>
-    </svg>`;
+    const catSVG = `<img src="assets/brand/huahua-stardust-cat.png?v=20261207c" alt="花花金渐层小猫" style="width:100%;height:100%;object-fit:contain;display:block;filter:drop-shadow(0 8px 18px rgba(244,176,74,.32))" draggable="false" />`;
     function render() {
       root.innerHTML = `<div class="sb-wrap sb-pet-wrap">
         <div class="sb-bar" style="position:relative;z-index:3">

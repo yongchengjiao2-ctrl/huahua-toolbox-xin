@@ -151,7 +151,7 @@
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', String(on));
     });
-    if (announce) storeSet('hh-theme-mode-v2', m);
+    if (announce) storeSet('hh-theme-mode-v3', m);
     AmbientCanvas.recolor();
     if (announce) toast(m === 'night' ? '已切换为黑夜深炭金猫模式' : '已切换为白天暖纸护眼模式', m === 'night' ? '🌙' : '☀️', 1900);
   }
@@ -434,9 +434,7 @@
       if (UNLOCK_META[item.unlockTier]) {
         t.unlockTier = item.unlockTier;
       }
-      if (typeof item.standaloneDownloadable === 'boolean') {
-        t.standalone = item.standaloneDownloadable;
-      }
+      t.standalone = false;
       if (typeof item.cloudCoreProtected === 'boolean') {
         t.cloudCoreProtected = item.cloudCoreProtected;
       }
@@ -672,25 +670,7 @@
   }
 
   function miniGoldenCatSVG() {
-    return `<svg viewBox="0 0 120 112" style="width:100%;height:100%">
-      <ellipse cx="58" cy="103" rx="30" ry="5" fill="rgba(60,36,12,0.18)"/>
-      <path d="M82 88 C100 86, 108 72, 103 60 C100 54, 93 56, 94 62 C96 70, 90 78, 80 80 Z" fill="#DA8E28" stroke="#76420F" stroke-width="2"/>
-      <path d="M32 88 C32 68, 42 60, 58 60 C74 60, 84 68, 84 88 C84 98, 74 101, 58 101 C42 101, 32 98, 32 88 Z" fill="#EBAA42" stroke="#76420F" stroke-width="2"/>
-      <ellipse cx="58" cy="84" rx="15" ry="13" fill="#FFF5DF"/>
-      <path d="M28 36 L23 13 C22.5 10, 25.5 8.5, 28 10 L45 20 Z" fill="#DA8F28" stroke="#76420F" stroke-width="2"/>
-      <path d="M88 36 L93 13 C93.5 10, 90.5 8.5, 88 10 L71 20 Z" fill="#DA8F28" stroke="#76420F" stroke-width="2"/>
-      <path d="M30 31 L27 16 L40 23 Z" fill="#F6A6B2"/><path d="M86 31 L89 16 L76 23 Z" fill="#F6A6B2"/>
-      <ellipse cx="58" cy="46" rx="32" ry="26" fill="#F4C15D" stroke="#76420F" stroke-width="2"/>
-      <ellipse cx="45" cy="56" rx="13" ry="9" fill="#FFF5DE"/><ellipse cx="71" cy="56" rx="13" ry="9" fill="#FFF5DE"/>
-      <ellipse cx="58" cy="61" rx="14" ry="8" fill="#FFF8E8"/>
-      <path d="M49 24 L52 33 M58 22 L58 33 M67 24 L64 33" stroke="#9B5614" stroke-width="2.2" stroke-linecap="round" opacity="0.72"/>
-      <circle cx="45" cy="45" r="7.5" fill="#1FA86B" stroke="#4D2B0D" stroke-width="1.6"/>
-      <circle cx="71" cy="45" r="7.5" fill="#1FA86B" stroke="#4D2B0D" stroke-width="1.6"/>
-      <circle cx="45" cy="45" r="4.2" fill="#16211B"/><circle cx="71" cy="45" r="4.2" fill="#16211B"/>
-      <circle cx="43" cy="43" r="1.9" fill="#FFF"/><circle cx="69" cy="43" r="1.9" fill="#FFF"/>
-      <path d="M55 53 L61 53 L58 56.5 Z" fill="#F07B93"/>
-      <path d="M58 56.5 C58 60, 53 61, 50.5 58.5 M58 56.5 C58 60, 63 61, 65.5 58.5" fill="none" stroke="#6E3B10" stroke-width="1.8" stroke-linecap="round"/>
-    </svg>`;
+    return `<img src="assets/brand/huahua-stardust-cat.png?v=20261207c" alt="花花金渐层小猫" style="width:100%;height:100%;object-fit:contain;display:block;filter:drop-shadow(0 8px 18px rgba(244,176,74,.32))" draggable="false" />`;
   }
 
   function mock(type, small) {
@@ -723,7 +703,7 @@
   let awIdx = 0, awTimer = null, awUser = false;
   awSide.innerHTML = HH.groups.map((g, i) =>
     `<button type="button" data-i="${i}" style="--gc:${g.color}" title="${esc(g.name)}"><span class="ico">${g.icon}</span><span class="lbl">${esc(g.name)}</span><i class="progress"></i></button>`
-  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png" alt="" />花花工具箱 6.0</b>45 项工业级短剧漫剧工具</div>`;
+  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png?v=20261207c" alt="" />花花工具箱 6.2</b>${HH.tools.length} 项内置短剧漫剧模块</div>`;
 
   function awShow(i) {
     awIdx = i;
@@ -739,7 +719,7 @@
     $('#awEn').textContent = g.en;
     awGrid.style.setProperty('--gc', g.color);
     awGrid.innerHTML = HH.tools.filter(t => t.g === g.id).slice(0, 6).map((t, k) =>
-      `<div class="aw-card" data-open="${esc(t.id)}" style="animation-delay:${k * 45}ms"><div class="i">${esc(t.icon)}</div><b>${esc(t.name)}</b><small>${esc(t.tagline)}</small></div>`
+      `<div class="aw-card" data-open="${esc(t.id)}" style="animation-delay:${k * 45}ms"><div class="i">${esc(t.icon)}</div><b>${esc(t.short || t.name)}</b><small>${esc(t.tagline)}</small></div>`
     ).join('');
   }
   function awAuto() { clearInterval(awTimer); if (!awUser) awTimer = setInterval(() => awShow((awIdx + 1) % HH.groups.length), 4200); }
@@ -766,11 +746,11 @@
   const pet = $('#heroPet'), bubble = $('#petBubble');
   const petLines = [
     '第 12 集剪映草稿已就绪，点我看看工作台 🎬',
-    `45 项短剧漫剧工业工具，全装在这一个窗口里！`,
+    `${HH.tools.length} 项短剧漫剧工业模块，全装在这一个主程序里！`,
     '网页端与 Windows 客户端共用同一份实时账单 💎',
-    '点顶栏 ☀️/🌙 一键切换白天暖纸与黑夜深炭护眼模式！',
-    '支持账号快速注册、微信扫码与 Google 邮箱一键登录 ✨',
-    `桌宠库内置 ${HH.brand.petsCount} 位角色，全部永久免费下载！`
+    '默认深炭护眼界面，点顶栏 ☀️ 也可随时切换暖纸模式！',
+    '支持客户端一机一码安全注册绑定与统一账号登录 ✨',
+    `桌宠库内置 ${HH.brand.petsCount} 位角色，在客户端永久免费陪伴！`
   ];
   let petIdx = 0;
   function pokePet() {
@@ -830,22 +810,25 @@
 
     const metaDesc = document.querySelector('meta[name=description]');
     if (metaDesc) {
-      metaDesc.content = `花花工具箱：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，集结 ${m.total} 项专业工具（${m.free} 款永久免费、${m.trial} 款试后付费、${m.paid} 款付费专享、${m.standalone} 款独立下载），网页与客户端同一账号、同一份实时账单。`;
+      metaDesc.content = `花花工具箱 6.2：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，主程序内置 ${m.total} 项专业模块（${m.free} 项永久免费、${m.trial} 项试后付费、${m.paid} 项付费专享），网页与客户端同一账号、同一份实时账单。`;
     }
     const palIn = $('#paletteInput');
-    if (palIn) palIn.placeholder = `搜索全部 ${m.total} 项工具…`;
+    if (palIn) palIn.placeholder = `搜索全部 ${m.total} 项内置模块…`;
   }
 
   function renderBento() {
     $('#bento').innerHTML = HH.groups.map((g, i) => {
       const list = HH.tools.filter(t => t.g === g.id);
       const freeN = list.filter(t => t.unlockTier === 'free_forever').length;
-      const heroMock = i === 0 ? `<div class="bento-hero-mock" style="--gc:${g.color}"><div class="d-shot" style="border-radius:16px">${shot(T['yingce-collab-canvas'], true)}</div></div>` : '';
+      const maxTags = (i === 2 || i === 3 || i === 4) ? 3 : 4;
+      const shown = list.slice(0, maxTags);
+      const extra = list.length - shown.length;
+      const countTxt = freeN > 0 ? `${freeN} 项永久免费` : '专业核心流程';
       return `<button type="button" class="bento-card" data-group="${esc(g.id)}" style="--gc:${g.color}">
-        <div class="bento-top"><span class="bento-ico">${esc(g.icon)}</span><span class="bento-count"><b>${list.length}</b>项工具 · ${freeN} 项永久免费</span></div>
+        <div class="bento-top"><span class="bento-ico">${esc(g.icon)}</span><span class="bento-count"><b>${list.length}</b>项模块 · ${esc(countTxt)}</span></div>
         <h3>${esc(g.name)}<small>${esc(g.en)}</small></h3><p>${esc(g.desc)}</p>
-        <div class="bento-tags">${list.slice(0, i === 0 ? 6 : 5).map(t => `<span>${esc(t.icon)} ${esc(t.name)}</span>`).join('')}</div>
-        <span class="bento-arrow">→</span>${heroMock}</button>`;
+        <div class="bento-tags">${shown.map(t => `<span>${esc(t.icon)} ${esc(t.short || t.name)}</span>`).join('')}${extra > 0 ? `<span>+${extra} 项</span>` : ''}</div>
+        <span class="bento-arrow">→</span></button>`;
     }).join('');
   }
   $('#bento').addEventListener('click', e => {
@@ -865,15 +848,14 @@
     c.style.setProperty('--my', `${e.clientY - r.top}px`);
   }, { passive: true });
 
-  /* ───────── 软件库 ───────── */
+  /* ───────── 软件功能模块库 ───────── */
   const storeState = { group: 'all', filter: 'all', q: '' };
   const matchFilter = (t, f) =>
     f === 'all' ||
     (f === 'free_forever' && t.unlockTier === 'free_forever') ||
     (f === 'trial_then_paid' && t.unlockTier === 'trial_then_paid') ||
-    (f === 'paid_only' && t.unlockTier === 'paid_only') ||
-    (f === 'standalone' && t.standalone);
-  const matchQ = (t, q) => !q || [t.id, t.name, t.tagline, t.desc, G[t.g].name, ...(t.feats || [])].join(' ').toLowerCase().includes(q.toLowerCase());
+    (f === 'paid_only' && t.unlockTier === 'paid_only');
+  const matchQ = (t, q) => !q || [t.id, t.name, t.short || '', t.tagline, t.desc, G[t.g]?.name || '', ...(t.feats || [])].join(' ').toLowerCase().includes(q.toLowerCase());
   const hl = (s, q) => {
     const safe = esc(s);
     if (!q) return safe;
@@ -887,7 +869,6 @@
     const um = UNLOCK_META[t.unlockTier] || UNLOCK_META.free_forever;
     if (t.badge) b.push(`<span class="tag tag-new">${esc(t.badge)}</span>`);
     b.push(`<span class="tag ${um.cls}">${esc(um.label)}</span>`);
-    if (t.standalone) b.push(`<span class="tag tag-dl">⬇ 独立下载</span>`);
     if (t.cloudCoreProtected) b.push(`<span class="tag tag-cloud">☁ 云端保护</span>`);
     if (t.credit) b.push(`<span class="tag tag-soft">AI 积分</span>`);
     return b.slice(0, max).join('');
@@ -898,7 +879,7 @@
     const counts = { all: base.length };
     HH.groups.forEach(g => { counts[g.id] = base.filter(t => t.g === g.id).length; });
 
-    $('#groupTabs').innerHTML = [{ id: 'all', name: '全部分组', icon: '✦', color: 'var(--ink)' }, ...HH.groups].map(g =>
+    $('#groupTabs').innerHTML = [{ id: 'all', name: '全部空间', icon: '✦', color: 'var(--ink)' }, ...HH.groups].map(g =>
       `<button type="button" class="tab${storeState.group === g.id ? ' active' : ''}" data-group="${esc(g.id)}" style="--gc:${g.color}">${esc(g.icon)} ${esc(g.name)}<span class="n">${counts[g.id]}</span></button>`
     ).join('');
 
@@ -906,18 +887,16 @@
 
     const list = base.filter(t => storeState.group === 'all' || t.g === storeState.group);
     $('#toolGrid').innerHTML = list.map((t, i) => {
-      const goText = t.standalone && t.unlockTier === 'free_forever'
-        ? '免费下载'
-        : (t.unlockTier === 'paid_only' && !isToolUnlocked(t) ? '会员解锁' : '查看详情');
+      const goText = (t.unlockTier === 'paid_only' && !isToolUnlocked(t)) ? '会员解锁' : '查看详情';
       return `<article class="tool-card" tabindex="0" data-open="${esc(t.id)}" style="--gc:${G[t.g].color};animation-delay:${Math.min(i, 12) * 30}ms">
         <div class="tc-head"><span class="tc-ico">${esc(t.icon)}</span><div class="tc-badges">${badges(t, 3)}</div></div>
         <h3>${hl(t.name, storeState.q)}</h3><p>${hl(t.tagline, storeState.q)}</p>
-        <div class="tc-foot"><span>${esc(G[t.g].name)} · v${esc(t.ver)}</span><span class="go">${goText} →</span></div></article>`;
+        <div class="tc-foot"><span>${esc(G[t.g].name)} · 主程序内置</span><span class="go">${goText} →</span></div></article>`;
     }).join('');
 
     $('#emptyState').hidden = list.length > 0;
-    const scope = storeState.group === 'all' ? '全部分组' : G[storeState.group].name;
-    $('#resultCount').innerHTML = `${esc(scope)} · 共 <b>${list.length}</b> 项${storeState.q ? `，关键词「${esc(storeState.q)}」` : ''}`;
+    const scope = storeState.group === 'all' ? '全部空间' : G[storeState.group].name;
+    $('#resultCount').innerHTML = `${esc(scope)} · 共 <b>${list.length}</b> 项内置模块${storeState.q ? `，关键词「${esc(storeState.q)}」` : ''}`;
   }
 
   $('#groupTabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) { storeState.group = b.dataset.group; renderStore(); } });
@@ -935,89 +914,8 @@
   $('#toolGrid').addEventListener('pointerout', e => { const c = e.target.closest('.tool-card'); if (c && !c.contains(e.relatedTarget)) c.style.transform = ''; });
   $('#toolGrid').addEventListener('keydown', e => { if (e.key === 'Enter') { const c = e.target.closest('.tool-card'); if (c) openTool(c.dataset.open); } });
 
-  /* ───────── 独立下载中心（实时跟随 standalone 开关刷新） ───────── */
-  let dlFilter = 'all';
-  const selected = new Set();
-
-  function renderDL() {
-    const sw = $('#dlSwitch');
-    const saAll = HH.tools.filter(t => t.standalone);
-    const counts = {
-      all: saAll.length,
-      free_forever: saAll.filter(t => t.unlockTier === 'free_forever').length,
-      trial_then_paid: saAll.filter(t => t.unlockTier === 'trial_then_paid').length,
-      paid_only: saAll.filter(t => t.unlockTier === 'paid_only').length
-    };
-    // 清理不再属于 standalone 的勾选
-    for (const id of [...selected]) {
-      if (!T[id] || !T[id].standalone) selected.delete(id);
-    }
-
-    $$('button', sw).forEach(b => {
-      $('span', b).textContent = counts[b.dataset.dl] ?? 0;
-      b.classList.toggle('active', b.dataset.dl === dlFilter);
-    });
-    const act = $('button.active', sw), ind = $('.dl-switch-ind', sw);
-    if (act && ind) { ind.style.left = act.offsetLeft + 'px'; ind.style.width = act.offsetWidth + 'px'; }
-
-    const orderRank = { free_forever: 0, trial_then_paid: 1, paid_only: 2 };
-    const list = saAll
-      .filter(t => dlFilter === 'all' || t.unlockTier === dlFilter)
-      .sort((a, b) => (orderRank[a.unlockTier] ?? 9) - (orderRank[b.unlockTier] ?? 9));
-
-    if (!list.length) {
-      $('#dlList').innerHTML = `<div class="empty" style="grid-column:1/-1;padding:36px 0"><div class="empty-pet">🐾</div><p>该分类下暂未上架独立下载软件，管理员可在后端管理控制台随时上架。</p></div>`;
-      syncBatch();
-      return;
-    }
-
-    $('#dlList').innerHTML = list.map((t, i) => {
-      const um = UNLOCK_META[t.unlockTier] || UNLOCK_META.free_forever;
-      const sel = selected.has(t.id);
-      const ok = isToolUnlocked(t);
-      const free = t.unlockTier === 'free_forever';
-      const pkgSize = t.size && t.size !== '内置' ? t.size : '独立轻包 · 12.0 MB';
-      return `<div class="dl-item${sel ? ' selected' : ''}" style="--gc:${G[t.g].color};animation-delay:${Math.min(i, 12) * 28}ms">
-        <button type="button" class="check${sel ? ' on' : ''}${ok ? '' : ' lock'}" data-check="${esc(t.id)}" aria-label="选择 ${esc(t.name)}" ${ok ? '' : 'title="付费专享软件，开通会员后可批量下载"'}><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-6.5"/></svg></button>
-        <span class="tc-ico">${esc(t.icon)}</span>
-        <div class="dl-info" data-open="${esc(t.id)}"><b>${esc(t.name)} <span class="tag ${um.cls}">${esc(um.label)}</span></b><small>${esc(t.tagline)}</small><div class="meta">v${esc(t.ver)} · ${esc(pkgSize)} · Windows x64</div></div>
-        ${ok
-          ? `<button type="button" class="btn ${free ? 'btn-free' : 'btn-accent'} btn-sm dl-btn" data-dl-id="${esc(t.id)}"><i class="fillbar"></i>${downloaded.has(t.id) ? '重新下载' : free ? '免费下载' : t.unlockTier === 'trial_then_paid' ? '试用下载' : '会员下载'}</button>`
-          : `<button type="button" class="btn btn-ink btn-sm dl-btn" data-buy="${esc(t.tier === 'studio' ? 'studio' : 'pro_y')}" data-tool="${esc(t.id)}">开通解锁</button>`}
-      </div>`;
-    }).join('');
-    tasks.filter(k => !k.done).forEach(k => updateBtns(k.id, k.p, false));
-    syncBatch();
-  }
-
-  function syncBatch() {
-    const mb = [...selected].reduce((s, id) => s + (sizeMB(T[id]?.size) || 12), 0);
-    $('#batchCount').textContent = selected.size;
-    $('#batchSize').textContent = fmtMB(mb);
-    $('#batchBar').classList.toggle('show', selected.size > 0);
-  }
-  $('#dlSwitch').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { dlFilter = b.dataset.dl; renderDL(); } });
-  $('#dlList').addEventListener('click', e => {
-    const c = e.target.closest('[data-check]');
-    if (c) {
-      const t = T[c.dataset.check];
-      if (!isToolUnlocked(t)) { toast('付费专享软件需开通会员后才能下载', '🔒'); return; }
-      selected.has(t.id) ? selected.delete(t.id) : selected.add(t.id);
-      renderDL();
-      return;
-    }
-    const d = e.target.closest('[data-dl-id]');
-    if (d) startDownload(T[d.dataset.dlId]);
-  });
-  $('#batchClear').addEventListener('click', () => { selected.clear(); renderDL(); });
-  $('#batchGo').addEventListener('click', () => {
-    const ids = [...selected];
-    ids.forEach((id, i) => setTimeout(() => startDownload(T[id]), i * 240));
-    toast(`已加入 ${ids.length} 个独立软件下载任务`, '⬇');
-    selected.clear();
-    renderDL();
-  });
-  addEventListener('resize', () => renderDL());
+  /* ───────── 仅保留主程序一体化下载（独立子包下载已移除） ───────── */
+  function renderDL() { /* standalone download section removed by design */ }
 
   /* ───────── 会员方案 & 对比表 & FAQ（动态刷新） ───────── */
   function renderPlansAndFaq() {
@@ -1045,16 +943,16 @@
     }).join('');
 
     const rows = [
-      ['永久免费 + 试后付费工具', `${m.free} 永久免费 + ${m.trial} 试用`, `全部 ${m.total} 项`, `全部 ${m.total} 项`, `全部 ${m.total} 项`],
-      ['核心付费专享（当前 ' + m.paid + ' 项）', 'n', 'y', 'y', 'y'],
-      ['独立软件下载（当前 ' + m.standalone + ' 款）', `${m.freeStandalone} 款免费`, '全部支持', '全部支持', '全部支持'],
+      ['永久免费 + 试后付费模块', `${m.free} 永久免费 + ${m.trial} 试用`, `全部 ${m.total} 项`, `全部 ${m.total} 项`, `全部 ${m.total} 项`],
+      ['核心付费专享模块（当前 ' + m.paid + ' 项）', 'n', 'y', 'y', 'y'],
+      ['Windows 主程序一体化内置', '完整内置', '完整内置', '完整内置', '完整内置'],
       ['Web + 客户端统一账号与同一份账单', 'y', 'y', 'y', 'y'],
       ['AI 算力折扣', '原价', '9.0 折', '8.0 折', '7.5 折'],
       ['赠送金额', HH.plans[0].bonusFen > 0 ? `¥${fmtYuan(HH.plans[0].bonusFen)}` : '—', HH.plans[1].bonusFen > 0 ? `¥${fmtYuan(HH.plans[1].bonusFen)}` : '—', HH.plans[2].bonusFen > 0 ? `¥${fmtYuan(HH.plans[2].bonusFen)}` : '—', HH.plans[3].bonusFen > 0 ? `¥${fmtYuan(HH.plans[3].bonusFen)}` : '—'],
       ['包含积分', HH.plans[0].points, HH.plans[1].points, HH.plans[2].points, HH.plans[3].points],
       ['画布协作人数', String(HH.plans[0].editors), String(HH.plans[1].editors), String(HH.plans[2].editors), String(HH.plans[3].editors)],
       ['离线租约', '7 天', '30 天', '30 天', '30 天'],
-      ['团队对账与权限管理', 'n', 'n', 'n', 'y']
+      ['团队共享草稿库与多席位管理', 'n', 'n', 'n', 'y']
     ];
     const cell = v => v === 'y' ? '<span class="y">✓</span>' : v === 'n' ? '<span class="n">—</span>' : esc(v);
     $('#compareBody').innerHTML = `<div><table><thead><tr><th>权益</th>${HH.plans.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r[0])}</td>${r.slice(1).map(v => `<td>${cell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -1445,7 +1343,7 @@
   }
 
   antibotModal.addEventListener('click', async e => {
-    if (e.target === antibotModal || e.target.closest('[data-ab-close]')) return closeAntiBotModal();
+    if (e.target.closest('[data-ab-close]')) return closeAntiBotModal();
     if (e.target.closest('#abRefreshBtn')) { openAntiBotModal(abScene, abCallback); return; }
     if (e.target.closest('#abSubmitBtn') && abChallenge) {
       const ans = ($('#abAnswer')?.value || '').trim();
@@ -1486,29 +1384,22 @@
     const free = t.unlockTier === 'free_forever';
     const trial = t.unlockTier === 'trial_then_paid';
     const unlocked = isToolUnlocked(t);
-    const pkgSize = t.size && t.size !== '内置' ? t.size : '12.0 MB';
 
     let price, ctas;
     if (free) {
-      price = `<b class="free">永久免费</b>${t.credit ? 'AI 生成按积分计费 · 自备 Key 零扣分' : '不扣试用次数，开箱即用'}`;
-      ctas = t.standalone
-        ? `<button type="button" class="btn btn-ghost" data-action="download-main">完整套件</button><button type="button" class="btn btn-free dl-btn" data-dl-id="${esc(t.id)}"><i class="fillbar"></i>免费下载 · ${esc(pkgSize)}</button>`
-        : `<button type="button" class="btn btn-accent" data-action="download-main">下载套件立即使用</button>`;
+      price = `<b class="free">永久免费 · 主程序内置</b>${t.credit ? 'AI 生成按积分计费 · 自备 Key 零扣分' : '不扣试用次数，安装客户端即用'}`;
+      ctas = `<button type="button" class="btn btn-accent btn-sm" data-action="download-main">下载客户端主程序</button>`;
     } else if (trial) {
       const rem = typeof t._trialRemaining === 'number' ? `（剩余试用 ${t._trialRemaining}/${t._trialTotal || 10} 次）` : '（每机可免费试用）';
-      price = `<b class="trial">试后付费</b>${esc('先试用满意再付费' + rem)}`;
-      ctas = t.standalone
-        ? `<button type="button" class="btn btn-ghost" data-buy="pro_y" data-tool="${esc(t.id)}">开通会员</button><button type="button" class="btn btn-accent dl-btn" data-dl-id="${esc(t.id)}"><i class="fillbar"></i>试用下载 · ${esc(pkgSize)}</button>`
-        : `<button type="button" class="btn btn-ghost" data-action="download-main">下载套件试用</button><button type="button" class="btn btn-ink" data-buy="pro_y" data-tool="${esc(t.id)}">开通会员解锁</button>`;
+      price = `<b class="trial">试后付费 · 主程序内置</b>${esc('先试用满意再付费' + rem)}`;
+      ctas = `<button type="button" class="btn btn-ghost btn-sm" data-action="download-main">下载客户端试用</button><button type="button" class="btn btn-ink btn-sm" data-buy="pro_y" data-tool="${esc(t.id)}">开通会员解锁</button>`;
     } else if (unlocked) {
-      price = `<b class="free">✓ 已解锁（付费专享）</b>您的会员或管理员权益已生效`;
-      ctas = t.standalone
-        ? `<button type="button" class="btn btn-ghost" data-action="download-main">完整套件</button><button type="button" class="btn btn-accent dl-btn" data-dl-id="${esc(t.id)}"><i class="fillbar"></i>会员下载 · ${esc(pkgSize)}</button>`
-        : `<button type="button" class="btn btn-accent" data-action="download-main">下载套件立即使用</button>`;
+      price = `<b class="free">✓ 已解锁（付费专享）</b>您的会员权益已生效`;
+      ctas = `<button type="button" class="btn btn-accent btn-sm" data-action="download-main">下载客户端立即使用</button>`;
     } else {
       const planLabel = t.tier === 'studio' ? '团队旗舰版 ¥999/年' : '专业会员 ¥39/月起';
-      price = `<b>${planLabel}</b>${t.cloudCoreProtected ? '核心商业资产受云端加密保护，开通即解锁' : '开通会员或一机一码后立即解锁'}`;
-      ctas = `<button type="button" class="btn btn-ghost" data-action="download-main">下载全功能套件</button><button type="button" class="btn btn-ink" data-buy="${esc(t.tier === 'studio' ? 'studio' : 'pro_y')}" data-tool="${esc(t.id)}">立即开通解锁</button>`;
+      price = `<b>${planLabel}</b>${t.cloudCoreProtected ? '核心商业模块受云端加密保护，开通即解锁' : '开通会员或一机一码后在客户端立即解锁'}`;
+      ctas = `<button type="button" class="btn btn-ghost btn-sm" data-action="download-main">下载客户端主程序</button><button type="button" class="btn btn-ink btn-sm" data-buy="${esc(t.tier === 'studio' ? 'studio' : 'pro_y')}" data-tool="${esc(t.id)}">立即开通解锁</button>`;
     }
 
     const hasSandbox = !!(window.HHSandbox && window.HHSandbox.hasDemo(t));
@@ -1526,24 +1417,22 @@
         <div class="d-shot">${previewHTML}</div>
       </div>
       <div class="d-body">
-        <h4>软件介绍</h4><p class="d-desc">${esc(t.desc)}</p>
+        <h4>模块介绍</h4><p class="d-desc">${esc(t.desc)}</p>
         <h4>功能亮点</h4><div class="d-feats">${t.feats.map((f, i) => `<div class="d-feat" style="animation-delay:${i * 55}ms"><span>${String(i + 1).padStart(2, '0')}</span>${esc(f)}</div>`).join('')}</div>
-        <h4>版本与商业策略</h4><div class="d-specs">
+        <h4>版本与运行信息</h4><div class="d-specs">
           <div><small>当前版本</small><b>v${esc(t.ver)}</b></div>
-          <div><small>独立下载</small><b>${t.standalone ? esc('已上架 · ' + pkgSize) : '套件内置'}</b></div>
+          <div><small>获取方式</small><b>主程序一体化内置</b></div>
           <div><small>收费策略</small><b>${esc(um.label)}</b></div>
           <div><small>系统要求</small><b>Win10 / 11 x64</b></div>
-          <div><small>防破解保护</small><b>${t.cloudCoreProtected ? '☁ 云端加密保护' : '本地可运行'}</b></div>
+          <div><small>安全保护</small><b>${t.cloudCoreProtected ? '☁ 云端加密保护' : '本机微内核运行'}</b></div>
           <div><small>AI 算力</small><b>${t.credit ? '按积分计费' : '不消耗积分'}</b></div>
         </div>
-        ${related.length ? `<h4>同组软件</h4><div class="d-related">${related.map(r => { const rm = UNLOCK_META[r.unlockTier] || UNLOCK_META.free_forever; return `<button type="button" data-open="${esc(r.id)}"><span>${esc(r.icon)}</span>${esc(r.name)}<span class="tag ${rm.cls}">${esc(rm.label)}</span></button>`; }).join('')}</div>` : ''}
+        ${related.length ? `<h4>同一工作流空间</h4><div class="d-related">${related.map(r => { const rm = UNLOCK_META[r.unlockTier] || UNLOCK_META.free_forever; return `<button type="button" data-open="${esc(r.id)}"><span>${esc(r.icon)}</span>${esc(r.short || r.name)}<span class="tag ${rm.cls}">${esc(rm.label)}</span></button>`; }).join('')}</div>` : ''}
       </div>
       <div class="d-cta"><div class="price">${price}</div>${ctas}</div>`;
 
     $('.drawer-scroll').scrollTop = 0;
     if (hasSandbox) window.HHSandbox.mount($('#drawerSandboxRoot'), t, { toast });
-    const k = tasks.find(x => x.id === t.id && !x.done);
-    if (k) updateBtns(t.id, k.p, false);
     drawer.classList.add('show');
     scrim.classList.add('show');
     syncBodyLock();
@@ -1563,8 +1452,6 @@
 
   drawer.addEventListener('click', e => {
     if (e.target.closest('[data-close]')) closeDrawer();
-    const d = e.target.closest('[data-dl-id]');
-    if (d) startDownload(T[d.dataset.dlId]);
   });
   scrim.addEventListener('click', () => closeDrawer());
   document.addEventListener('click', e => {
@@ -1828,7 +1715,7 @@
               <div style="min-width:0"><b>${esc(d.icon || '📦')} ${esc(d.name)}</b><small>${esc(d.file)} · ${esc(d.size)}${d.sha256 ? ` · SHA ${d.sha256.slice(0, 8)}` : ''}</small></div>
               <div class="acc-item-r"><small>${esc(d.at || '')}</small><button type="button" class="link" data-acc-redl="${idx}">重下</button></div>
             </div>`).join('')}</div>`
-          : `<div class="acc-empty">本次还没有下载记录，去「独立下载中心」挑选需要的轻量工具吧~</div>`;
+          : `<div class="acc-empty">还没有下载记录，点击顶部「下载客户端」即可获取最新主程序安装包~</div>`;
       }
 
       authCard.innerHTML = `<button type="button" class="icon-btn drawer-close" data-auth-close aria-label="关闭">✕</button>
@@ -2137,7 +2024,7 @@
   $('#authBtn').addEventListener('click', () => openAuthModal('login'));
 
   authModal.addEventListener('click', async e => {
-    if (e.target === authModal || e.target.closest('[data-auth-close]')) return closeAuthModal();
+    if (e.target.closest('[data-auth-close]')) return closeAuthModal();
 
     const tabBtn = e.target.closest('[data-auth-tab]');
     if (tabBtn) {
@@ -2453,7 +2340,7 @@
     card.innerHTML = `<button type="button" class="icon-btn drawer-close" data-co-close aria-label="关闭">✕</button>
       <div class="co-head">
         <h3>${co.tool ? `解锁「${esc(co.tool.name)}」` : (isPack ? '购买永久积分加油包' : '开通花花工具箱会员')}</h3>
-        <p>${co.tool ? '开通会员后立即解锁全部付费专享工具与独立安装包，网页与桌面端同步生效。' : '统一账号支付，官网与 Windows 客户端权益实时互通。'}</p>
+        <p>${co.tool ? '开通会员后立即解锁客户端内全部付费专享创作模块，网页与桌面端同步生效。' : '统一账号支付，官网与 Windows 客户端权益实时互通。'}</p>
       </div>
       <div class="co-plans">${items.map(x => {
         const disabled = co.tool && co.tool.tier === 'studio' && x.key !== 'studio';
@@ -2526,9 +2413,7 @@
       <div class="big"><svg viewBox="0 0 40 40"><path d="M11 21l6 6 13-14"/></svg></div>
       <h3>${esc(title)} 开通成功</h3>
       <p style="color:var(--muted);margin:8px 0 22px">${esc(subtitle)}</p>
-      ${co.tool && co.tool.standalone
-        ? `<button type="button" class="btn btn-accent" style="width:100%" data-co-dl="${esc(co.tool.id)}">立即下载「${esc(co.tool.name)}」</button>`
-        : `<button type="button" class="btn btn-ink" style="width:100%" data-co-close>太棒了，去使用</button>`}
+      <button type="button" class="btn btn-ink" style="width:100%" data-co-close>太棒了，去使用</button>
     </div>`;
   }
 
@@ -2557,7 +2442,7 @@
   }
 
   checkout.addEventListener('click', e => {
-    if (e.target === checkout || e.target.closest('[data-co-close]')) return closeCheckout();
+    if (e.target.closest('[data-co-close]')) return closeCheckout();
     const pl = e.target.closest('[data-plan]');
     if (pl && !pl.disabled) { co.itemKey = pl.dataset.plan; co.liveOrder = null; co.err = ''; renderCheckout(); return; }
     const py = e.target.closest('[data-pay]');
@@ -2576,12 +2461,10 @@
       storeSet('hh-member', auth.demoMember);
       refreshAllViews();
       const cur = getCheckoutItems().find(x => x.key === co.itemKey);
-      showCheckoutSuccess(cur ? cur.name : '会员', '离线预览会员权益已生效，付费专享独立软件已解锁');
-      toast('离线预览会员已开通，付费专享软件可直接体验下载', '🔓', 3600);
+      showCheckoutSuccess(cur ? cur.name : '会员', '离线预览会员权益已生效，付费专享模块已解锁');
+      toast('离线预览会员已开通，全部内置模块已解锁', '🔓', 3600);
       return;
     }
-    const dl = e.target.closest('[data-co-dl]');
-    if (dl) { const t = T[dl.dataset.coDl]; closeCheckout(); startDownload(t); }
   });
 
   /* ───────── 双模架构 ───────── */
@@ -2589,16 +2472,16 @@
     const total = HH.tools.length;
     return {
       local: {
-        desc: `默认自动拉起本机离线微内核：${total} 项本机工具开箱即用，所有画布、聊天、草稿与账本数据保存在你自己的电脑里。`,
+        desc: `安装客户端主程序后自动拉起本机微内核：${total} 项内置模块开箱即用，所有影策画布、聊天、剪映草稿与台账数据保存在你自己的电脑里。`,
         node: '--mode local',
-        n: [['桌面壳', 'WebView2 · .NET 10'], ['本机数据', '%LOCALAPPDATA%'], ['离线租约', 'Ed25519 验签'], [total + ' 项工具', '后端策略同步']],
-        points: ['零配置开箱即用，断网也能工作', '--watch-stdin 守护，主窗口退出后台自动清理', 'SHA-256 增量升级，同哈希文件秒级跳过', '卸载 100% 保留你的个人数据']
+        n: [['桌面壳', 'WebView2 · .NET 10'], ['本机数据', '%LOCALAPPDATA%'], ['离线租约', 'Ed25519 验签'], [total + ' 项模块', '主程序一体化内置']],
+        points: ['单一主程序安装，无需散装插件', '--watch-stdin 守护，主窗口退出后台自动清理', 'SHA-256 增量升级，同哈希文件秒级跳过', '卸载 100% 保留你的个人作品与数据']
       },
       server: {
-        desc: '一键部署到云服务器，支撑短剧 / 漫剧团队实时协作与商业化运营，支持微信扫码与 Google 邮箱一键登录，管理员在后端统一配置 45 项付费策略与支付渠道。',
+        desc: '连通官方云端服务后，支持短剧 / 漫剧团队影策画布多人实时协作、好友建群聊天、一机一码安全注册绑定与全端同一份实时账单。',
         node: '--mode server',
-        n: [['统一账号', '微信 + Google 登录'], ['后端策略', '45 项付费权威管控'], ['支付网关', '五渠道真实验签'], ['防破解保护', 'L1/L2/L3 云端加密']],
-        points: ['WebSocket 实时协作画布与即时通讯', '统一账号体系 + 微信扫码 + Google 邮箱一键登录', '五大支付渠道 AES-GCM 加密密钥与后端管理控制台', 'Caddy / Nginx 反向代理 + 自动 HTTPS 生产级部署']
+        n: [['统一账号', '一机一码 + 快捷登录'], ['实时同步', '双端同账与权益同步'], ['支付网关', '五渠道真实验签'], ['安全保护', 'L1/L2/L3 云端加密']],
+        points: ['WebSocket 影策实时协作画布与好友通讯', '官网与 Windows 客户端同一账号实时同账', '五大支付渠道回调验签与充值赠金秒到账', 'HTTPS 全链路加密与一机一码设备保护']
       }
     };
   }
@@ -2652,11 +2535,14 @@
   palette.addEventListener('click', e => { if (e.target === palette) closePalette(); });
 
   document.addEventListener('keydown', e => {
+    if (e.isComposing) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); palette.classList.contains('show') ? closePalette() : openPalette(); }
     else if (e.key === 'Escape') {
+      const ae = document.activeElement;
+      const inFormInput = ae && /^(INPUT|TEXTAREA|SELECT)$/i.test(ae.tagName);
       if (palette.classList.contains('show')) closePalette();
-      else if (antibotModal.classList.contains('show')) closeAntiBotModal();
-      else if (authModal.classList.contains('show')) closeAuthModal();
+      else if (antibotModal.classList.contains('show')) { if (!inFormInput) closeAntiBotModal(); else ae.blur(); }
+      else if (authModal.classList.contains('show')) { if (!inFormInput) closeAuthModal(); else ae.blur(); }
       else if (checkout.classList.contains('show')) closeCheckout();
       else closeDrawer();
     } else if (e.key === '/' && !/input|textarea|select/i.test(document.activeElement.tagName)) {
@@ -2691,7 +2577,7 @@
   const secObs = new IntersectionObserver(es => es.forEach(en => {
     if (en.isIntersecting) $$('.nav-links a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + en.target.id));
   }), { rootMargin: '-45% 0px -50% 0px' });
-  ['store', 'standalone', 'modes', 'pricing', 'changelog', 'faq', 'contact'].forEach(id => {
+  ['groups', 'store', 'machine-verify', 'modes', 'pricing', 'changelog', 'faq', 'contact'].forEach(id => {
     const el = document.getElementById(id);
     if (el) secObs.observe(el);
   });
@@ -2725,8 +2611,8 @@
   /* ───────── 初始化启动 ───────── */
   AmbientCanvas.init();
 
-  // 初始化深色/浅色模式（首次打开默认深色黑夜模式，仅当用户主动切过白天时读取记忆）
-  const savedMode = storeGet('hh-theme-mode-v2', '');
+  // 初始化深色/浅色模式（首次打开无条件默认深色黑夜模式，仅当用户主动切过白天时读取记忆）
+  const savedMode = storeGet('hh-theme-mode-v3', '');
   const initialMode = savedMode === 'day' ? 'day' : 'night';
   const savedAccent = storeGet('hh-accent', 'golden');
   setAccent(savedAccent, false);

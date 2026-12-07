@@ -535,18 +535,38 @@
     box.scrollTop = box.scrollHeight;
   }
 
+  function setSupportMinimized(minState) {
+    const panel = $('#supportChatPanel');
+    const minBtn = $('#supportMinBtn');
+    const nextMin = Boolean(minState);
+    hubState.supportMinimized = nextMin;
+    if (panel) panel.classList.toggle('is-minimized', nextMin);
+    if (minBtn) {
+      minBtn.textContent = nextMin ? '□' : '−';
+      minBtn.title = nextMin ? '展开聊天窗口' : '缩小聊天窗口';
+    }
+    if (!nextMin && hubState.supportOpen) {
+      syncUnreadBadge(0);
+      if (hubState.session) {
+        hubApi('/api/v1/site/support/read', { json: { sessionId: hubState.session.id, visitorId } }).catch(() => {});
+      }
+    }
+  }
+
   async function toggleSupportChat(forceOpen) {
     const next = typeof forceOpen === 'boolean' ? forceOpen : !hubState.supportOpen;
     hubState.supportOpen = next;
-    $('#supportChatPanel').hidden = !next;
+    const panel = $('#supportChatPanel');
+    if (panel) panel.hidden = !next;
     if (next) {
+      setSupportMinimized(false);
       syncUnreadBadge(0);
       try {
         await ensureLiveSupportSession();
         if (hubState.session) {
           hubApi('/api/v1/site/support/read', { json: { sessionId: hubState.session.id, visitorId } }).catch(() => {});
         }
-        $('#supportTextInput').focus();
+        $('#supportTextInput')?.focus();
       } catch (e) {
         showToast(e.message, '⚠️');
       }
@@ -596,8 +616,8 @@
       openAnnModal();
       return;
     }
-    if (e.target.closest('[data-close-ann]') || e.target === $('#annModal')) {
-      $('#annModal').classList.remove('show');
+    if (e.target.closest('[data-close-ann]')) {
+      $('#annModal')?.classList.remove('show');
       return;
     }
     if (e.target.closest('[data-open-bug]')) {
@@ -605,8 +625,8 @@
       openBugModal('submit');
       return;
     }
-    if (e.target.closest('[data-close-bug]') || e.target === $('#bugModal')) {
-      $('#bugModal').classList.remove('show');
+    if (e.target.closest('[data-close-bug]')) {
+      $('#bugModal')?.classList.remove('show');
       return;
     }
     const bugTabBtn = e.target.closest('[data-bug-tab]');
@@ -660,8 +680,26 @@
   });
 
   $('#ctFormSubmitBtn')?.addEventListener('click', submitContactForm);
-  $('#supportFabBtn')?.addEventListener('click', () => toggleSupportChat());
-  $('#supportCloseBtn')?.addEventListener('click', () => toggleSupportChat(false));
+  $('#supportFabBtn')?.addEventListener('click', () => {
+    if (hubState.supportOpen && hubState.supportMinimized) {
+      setSupportMinimized(false);
+    } else {
+      toggleSupportChat();
+    }
+  });
+  $('#supportMinBtn')?.addEventListener('click', e => {
+    e.stopPropagation();
+    setSupportMinimized(!hubState.supportMinimized);
+  });
+  $('#supportChatHeader')?.addEventListener('click', e => {
+    if (hubState.supportMinimized && !e.target.closest('.support-chat-ctrl')) {
+      setSupportMinimized(false);
+    }
+  });
+  $('#supportCloseBtn')?.addEventListener('click', e => {
+    e.stopPropagation();
+    toggleSupportChat(false);
+  });
   $('#supportSendBtn')?.addEventListener('click', () => {
     const inp = $('#supportTextInput');
     const val = inp.value;
