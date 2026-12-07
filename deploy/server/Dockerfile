@@ -19,6 +19,8 @@ RUN rm -rf /web/ui/m12_boot_cat.js /web/ui/m12_studio_ui.css /web/ui/splash-prev
     test -f /web/ui/m10_overseas.css && \
     test -f /web/ui/brand/huahua-about-512.png && \
     test -f /web/ui/brand/huahua.ico && \
+    test -f /web/ui/splash/dots.html && \
+    test -f /web/ui/splash/assets/dots2.jpg && \
     test -d /web/ui/chunks && \
     test -f /web/website/index.html && \
     test -f /web/website/app.js && \

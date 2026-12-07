@@ -285,7 +285,7 @@ namespace HuahuaToolboxV6
             MinimumSize = new Size(minW, minH);
             Size = new Size(restoreW, restoreH);
             WindowState = FormWindowState.Maximized;
-            BackColor = Color.FromArgb(16, 15, 20);
+            BackColor = Color.FromArgb(20, 9, 22);
             try
             {
                 Icon appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -575,7 +575,7 @@ namespace HuahuaToolboxV6
                     {
                         Dock = DockStyle.Fill,
                         Visible = false,
-                        DefaultBackgroundColor = Color.FromArgb(16, 15, 20)
+                        DefaultBackgroundColor = Color.FromArgb(20, 9, 22)
                     };
                     Controls.Add(webView);
                     webView.BringToFront();
@@ -2317,6 +2317,18 @@ namespace HuahuaToolboxV6
                 coreWv.Settings.AreBrowserAcceleratorKeysEnabled = false;
             }
             coreWv.Settings.IsWebMessageEnabled = true;
+            try
+            {
+                string splashDir = ResolveSplashAssetsPath(AppDomain.CurrentDomain.BaseDirectory);
+                if (!string.IsNullOrEmpty(splashDir) && Directory.Exists(splashDir))
+                {
+                    coreWv.SetVirtualHostNameToFolderMapping(
+                        "splash.local",
+                        splashDir,
+                        CoreWebView2HostResourceAccessKind.Allow);
+                }
+            }
+            catch { }
             coreWv.WebMessageReceived += OnWebMessageReceived;
             coreWv.PermissionRequested += delegate(object s, CoreWebView2PermissionRequestedEventArgs pe)
             {
@@ -2336,6 +2348,13 @@ namespace HuahuaToolboxV6
                 if (ne == null || !IsTrustedCoreOriginUrl(ne.Uri)) return;
                 Uri reqUri;
                 if (!Uri.TryCreate(ne.Uri, UriKind.Absolute, out reqUri)) return;
+                string reqPath = reqUri.AbsolutePath ?? "";
+                if (reqPath.StartsWith("/splash/", StringComparison.OrdinalIgnoreCase))
+                {
+                    ne.Handled = true;
+                    OpenUrlInDefaultBrowser(ne.Uri);
+                    return;
+                }
                 string query = reqUri.Query ?? "";
                 if (query.IndexOf("standaloneChat=1", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
@@ -2624,6 +2643,30 @@ namespace HuahuaToolboxV6
                 if (File.Exists(Path.Combine(c, "index.html"))) return c;
             }
             throw new DirectoryNotFoundException("未找到前端资源目录 apps/workspace-web 或 ui。");
+        }
+
+        private static string ResolveSplashAssetsPath(string baseDir)
+        {
+            string root = baseDir ?? "";
+            string[] candidates = new[]
+            {
+                Path.Combine(root, "ui", "splash"),
+                Path.Combine(root, "splash"),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "workspace-web", "splash")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "huahua-splash")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "..", "..", "workspace-web", "splash")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "..", "..", "..", "apps", "workspace-web", "splash")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "..", "..", "..", "apps", "huahua-splash"))
+            };
+            foreach (string c in candidates)
+            {
+                try
+                {
+                    if (File.Exists(Path.Combine(c, "dots.html"))) return c;
+                }
+                catch { }
+            }
+            return "";
         }
 
         private static bool IsYingceStandaloneLaunch(string[] args)
@@ -3125,8 +3168,8 @@ namespace HuahuaToolboxV6
     }
 
     /// <summary>
-    /// Double-buffered Warm Focus (#100F14) startup pre-warm splash rendered natively
-    /// while core-engine and WebView2 initialize in parallel (zero green/white flash, zero blocking).
+    /// Double-buffered Huahua Stardust Night (#140916) startup pre-warm splash rendered natively
+    /// while core-engine and WebView2 initialize in parallel (zero flash handoff into WebGL stardust splash).
     /// </summary>
     internal sealed class WarmBootSplashPanel : Control
     {
@@ -3155,8 +3198,8 @@ namespace HuahuaToolboxV6
                 ControlStyles.OptimizedDoubleBuffer |
                 ControlStyles.ResizeRedraw,
                 true);
-            BackColor = Color.FromArgb(16, 15, 20);
-            catImage = TryLoadWaveCatImage(baseDir);
+            BackColor = Color.FromArgb(20, 9, 22);
+            catImage = TryLoadStardustCatImage(baseDir);
 
             animTimer = new Timer { Interval = 28 };
             animTimer.Tick += delegate
@@ -3192,17 +3235,18 @@ namespace HuahuaToolboxV6
             animTimer.Stop();
         }
 
-        private static Image TryLoadWaveCatImage(string baseDir)
+        private static Image TryLoadStardustCatImage(string baseDir)
         {
             string root = baseDir ?? "";
             string[] candidates = new[]
             {
-                Path.Combine(root, "ui", "brand", "huahua-wave-256.png"),
-                Path.Combine(root, "brand", "huahua-wave-256.png"),
-                Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "workspace-ui", "public", "brand", "huahua-wave-256.png")),
-                Path.GetFullPath(Path.Combine(root, "..", "..", "..", "..", "workspace-ui", "public", "brand", "huahua-wave-256.png")),
-                Path.GetFullPath(Path.Combine(root, "..", "..", "..", "..", "..", "apps", "workspace-ui", "public", "brand", "huahua-wave-256.png")),
-                Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "workspace-web", "brand", "huahua-wave-256.png"))
+                Path.Combine(root, "ui", "splash", "assets", "dots2.jpg"),
+                Path.Combine(root, "splash", "assets", "dots2.jpg"),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "workspace-web", "splash", "assets", "dots2.jpg")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "huahua-splash", "assets", "dots2.jpg")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "workspace-ui", "public", "splash", "assets", "dots2.jpg")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "..", "..", "workspace-web", "splash", "assets", "dots2.jpg")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "..", "..", "..", "apps", "workspace-web", "splash", "assets", "dots2.jpg"))
             };
             foreach (string path in candidates)
             {
@@ -3230,40 +3274,65 @@ namespace HuahuaToolboxV6
 
             int w = ClientSize.Width;
             int h = ClientSize.Height;
-            g.Clear(Color.FromArgb(16, 15, 20));
+            g.Clear(Color.FromArgb(20, 9, 22));
             if (w <= 0 || h <= 0) return;
 
             float cx = w * 0.5f;
-            float cy = h * 0.5f - 28f;
+            float cy = h * 0.5f - 24f;
 
-            // Warm golden radial ambient glow behind Huahua kitten
-            float glowR = Math.Min(w, h) * 0.34f;
-            if (glowR < 160f) glowR = 160f;
-            if (glowR > 340f) glowR = 340f;
+            // Night plum ambient radial vignette matching Shot 01 (星尘汇聚)
+            float glowR = Math.Max(w, h) * 0.52f;
+            if (glowR < 240f) glowR = 240f;
             using (var glowPath = new GraphicsPath())
             {
                 glowPath.AddEllipse(cx - glowR, cy - glowR, glowR * 2f, glowR * 2f);
                 using (var pgb = new PathGradientBrush(glowPath))
                 {
-                    pgb.CenterColor = Color.FromArgb(44, 244, 176, 74);
-                    pgb.SurroundColors = new Color[] { Color.FromArgb(0, 16, 15, 20) };
+                    pgb.CenterColor = Color.FromArgb(72, 60, 24, 40);
+                    pgb.SurroundColors = new Color[] { Color.FromArgb(0, 15, 7, 16) };
                     g.FillEllipse(pgb, cx - glowR, cy - glowR, glowR * 2f, glowR * 2f);
                 }
             }
 
-            // Subtle orbiting warm gold ring
+            // Drifting golden stardust motes (#FFC47A)
+            for (int i = 0; i < 42; i++)
+            {
+                uint seed = (uint)(i * 2654435761u + 17u);
+                float rx = ((seed & 0xFFFFu) / 65535f) * w;
+                float ryBase = (((seed >> 8) & 0xFFFFu) / 65535f) * h;
+                float speed = 0.35f + ((seed >> 16) & 0xFFu) / 255f * 0.85f;
+                float ry = ryBase - (tickCount * speed) % h;
+                if (ry < 0f) ry += h;
+                float sway = (float)Math.Sin(tickCount * 0.03f + i * 0.9f) * 8f;
+                double tw = 0.45 + 0.55 * Math.Sin(tickCount * 0.08 + i * 1.3);
+                int alpha = (int)(26 + tw * 78);
+                if (alpha < 10) alpha = 10;
+                if (alpha > 140) alpha = 140;
+                float dotSize = 1.4f + (i % 3) * 0.7f;
+                using (var dustBrush = new SolidBrush(Color.FromArgb(alpha, 255, 196, 122)))
+                {
+                    g.FillEllipse(dustBrush, rx + sway, ry, dotSize, dotSize);
+                }
+            }
+
+            // During sub-second normal handoff (< 24 ticks), keep pure starry night sky so WebView2 Shot 01 enters seamlessly
+            if (!isError && tickCount < 24)
+            {
+                return;
+            }
+
             float phase = tickCount * 0.06f;
-            float bobY = isError ? 0f : (float)(Math.Sin(phase) * 5.0);
-            float ringSize = 168f;
+            float bobY = isError ? 0f : (float)(Math.Sin(phase) * 4.0);
+            float ringSize = 164f;
             RectangleF ringRect = new RectangleF(cx - ringSize * 0.5f, cy - 36f - ringSize * 0.5f + bobY, ringSize, ringSize);
-            using (var ringBgPen = new Pen(Color.FromArgb(34, 244, 176, 74), 1.6f))
+            using (var ringBgPen = new Pen(Color.FromArgb(38, 255, 191, 102), 1.6f))
             {
                 g.DrawEllipse(ringBgPen, ringRect);
             }
             if (!isError)
             {
                 float startDeg = (tickCount * 3.2f) % 360f;
-                using (var arcPen = new Pen(Color.FromArgb(185, 244, 176, 74), 2.4f))
+                using (var arcPen = new Pen(Color.FromArgb(196, 255, 191, 102), 2.4f))
                 {
                     arcPen.StartCap = LineCap.Round;
                     arcPen.EndCap = LineCap.Round;
@@ -3271,16 +3340,27 @@ namespace HuahuaToolboxV6
                 }
             }
 
-            // Waving Golden British Shorthair kitten
-            float catSize = 142f;
+            // Circular stardust Huahua kitten emblem
+            float catSize = 140f;
             RectangleF catRect = new RectangleF(cx - catSize * 0.5f, cy - 36f - catSize * 0.5f + bobY, catSize, catSize);
             if (catImage != null)
             {
-                g.DrawImage(catImage, catRect);
+                using (var clipPath = new GraphicsPath())
+                {
+                    clipPath.AddEllipse(catRect);
+                    g.SetClip(clipPath);
+                    RectangleF zoomRect = new RectangleF(
+                        catRect.X - catRect.Width * 0.07f,
+                        catRect.Y - catRect.Height * 0.07f,
+                        catRect.Width * 1.14f,
+                        catRect.Height * 1.14f);
+                    g.DrawImage(catImage, zoomRect);
+                    g.ResetClip();
+                }
             }
             else
             {
-                using (var fallbackBrush = new SolidBrush(Color.FromArgb(48, 244, 176, 74)))
+                using (var fallbackBrush = new SolidBrush(Color.FromArgb(48, 255, 191, 102)))
                 {
                     g.FillEllipse(fallbackBrush, catRect);
                 }
@@ -3288,7 +3368,7 @@ namespace HuahuaToolboxV6
 
             // Brand title
             using (var titleFont = new Font("Microsoft YaHei UI", 19f, FontStyle.Bold))
-            using (var titleBrush = new SolidBrush(Color.FromArgb(246, 241, 231)))
+            using (var titleBrush = new SolidBrush(Color.FromArgb(251, 239, 224)))
             using (var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
                 RectangleF titleRect = new RectangleF(24f, cy + 66f, w - 48f, 34f);
@@ -3297,7 +3377,7 @@ namespace HuahuaToolboxV6
 
             // Status / Error text
             using (var subFont = new Font("Microsoft YaHei UI", 10f, FontStyle.Regular))
-            using (var subBrush = new SolidBrush(isError ? Color.FromArgb(255, 141, 155) : Color.FromArgb(176, 168, 158)))
+            using (var subBrush = new SolidBrush(isError ? Color.FromArgb(255, 141, 155) : Color.FromArgb(168, 148, 159)))
             using (var sfSub = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
             {
                 RectangleF subRect = new RectangleF(Math.Max(24f, cx - 320f), cy + 106f, Math.Min(w - 48f, 640f), 64f);
@@ -3313,7 +3393,7 @@ namespace HuahuaToolboxV6
                 float barY = cy + 144f;
 
                 using (var trackPath = CreateCapsulePath(barX, barY, barW, barH))
-                using (var trackBrush = new SolidBrush(Color.FromArgb(44, 255, 232, 194)))
+                using (var trackBrush = new SolidBrush(Color.FromArgb(32, 251, 239, 224)))
                 {
                     g.FillPath(trackBrush, trackPath);
                     g.SetClip(trackPath);
@@ -3324,18 +3404,18 @@ namespace HuahuaToolboxV6
                     RectangleF segRect = new RectangleF(barX + progress, barY, segW, barH);
                     using (var grad = new LinearGradientBrush(
                         segRect,
-                        Color.FromArgb(20, 244, 176, 74),
-                        Color.FromArgb(255, 255, 120, 90),
+                        Color.FromArgb(20, 238, 154, 62),
+                        Color.FromArgb(255, 255, 224, 160),
                         LinearGradientMode.Horizontal))
                     {
                         var blend = new ColorBlend
                         {
                             Colors = new Color[]
                             {
-                                Color.FromArgb(0, 244, 176, 74),
-                                Color.FromArgb(255, 244, 176, 74),
-                                Color.FromArgb(255, 255, 132, 92),
-                                Color.FromArgb(0, 255, 120, 90)
+                                Color.FromArgb(0, 238, 154, 62),
+                                Color.FromArgb(255, 238, 154, 62),
+                                Color.FromArgb(255, 255, 224, 160),
+                                Color.FromArgb(0, 255, 224, 160)
                             },
                             Positions = new float[] { 0f, 0.35f, 0.72f, 1f }
                         };
