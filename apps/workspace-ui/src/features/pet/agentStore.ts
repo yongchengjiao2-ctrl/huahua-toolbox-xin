@@ -238,34 +238,43 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
   },
 
   createNewSession: async (title) => {
-    const res = await api<{ session?: PetChatSession }>("/api/v1/pet-agent/sessions", {
-      method: "POST",
-      body: { title: title || "" },
-    });
-    if (res?.session) {
-      set((s) => ({
-        sessions: [res.session!, ...s.sessions.filter((x) => x.id !== res.session!.id)],
-        activeSessionId: res.session!.id,
-        messages: [],
-        streamingText: "",
-        liveTools: [],
-      }));
+    try {
+      const res = await api<{ session?: PetChatSession }>("/api/v1/pet-agent/sessions", {
+        method: "POST",
+        body: { title: title || "" },
+      });
+      if (res?.session) {
+        set((s) => ({
+          sessions: [res.session!, ...s.sessions.filter((x) => x.id !== res.session!.id)],
+          activeSessionId: res.session!.id,
+          messages: [],
+          streamingText: "",
+          liveTools: [],
+        }));
+      }
+    } catch (err) {
+      toast.error(errMsg(err));
     }
   },
 
   deleteSession: async (sessionId) => {
-    await api(`/api/v1/pet-agent/sessions?sessionId=${encodeURIComponent(sessionId)}`, {
-      method: "DELETE",
-    });
-    set((s) => {
-      const next = s.sessions.filter((x) => x.id !== sessionId);
-      const nextActive = s.activeSessionId === sessionId ? next[0] || null : s.sessions.find((x) => x.id === s.activeSessionId) || null;
-      return {
-        sessions: next,
-        activeSessionId: nextActive ? nextActive.id : "",
-        messages: nextActive ? nextActive.messages || [] : [],
-      };
-    });
+    try {
+      await api(`/api/v1/pet-agent/sessions?sessionId=${encodeURIComponent(sessionId)}`, {
+        method: "DELETE",
+      });
+      set((s) => {
+        const next = s.sessions.filter((x) => x.id !== sessionId);
+        const nextActive =
+          s.activeSessionId === sessionId ? next[0] || null : s.sessions.find((x) => x.id === s.activeSessionId) || null;
+        return {
+          sessions: next,
+          activeSessionId: nextActive ? nextActive.id : "",
+          messages: nextActive ? nextActive.messages || [] : [],
+        };
+      });
+    } catch (err) {
+      toast.error(errMsg(err));
+    }
   },
 
   cancelSending: () => {
