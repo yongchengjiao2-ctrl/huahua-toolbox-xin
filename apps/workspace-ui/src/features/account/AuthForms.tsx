@@ -14,7 +14,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { ApiError, errMsg } from "@/core/api";
-import { apiBase, resolveClientMachineId, useConn } from "@/core/conn";
+import { apiBase, DEFAULT_OFFICIAL_CLOUD_URL, resolveClientMachineId, STORAGE_CLOUD_LEASE_KEY, useConn } from "@/core/conn";
 import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
 import { showSettings } from "@/shell/deskStore";
@@ -35,11 +35,119 @@ interface Msg {
   text: string;
 }
 
+function isLoopbackOrigin(): boolean {
+  if (typeof location === "undefined") return false;
+  const h = location.hostname.toLowerCase();
+  return h === "127.0.0.1" || h === "localhost" || h === "::1";
+}
+
 function resolveCurrentTarget(): { mode: "local" | "remote"; base: string } {
   const conn = useConn.getState();
   const base = apiBase();
   const mode: "local" | "remote" = base ? "remote" : conn.mode === "remote" && conn.remoteUrl ? "remote" : "local";
   return { mode, base: mode === "remote" ? base || conn.remoteUrl : "" };
+}
+
+async function loginAgainstBase(base: string, account: string, password: string, machineId: string): Promise<any> {
+  try {
+    return await remoteJson(base, "/api/v1/auth/login", {
+      body: { username: account, password, machineId },
+      machine: true,
+      fallbackError: "登录失败，请检查账号或密码",
+    });
+  } catch (primaryErr) {
+    const status = primaryErr instanceof ApiError ? primaryErr.status : 0;
+    const code = primaryErr instanceof ApiError ? primaryErr.errorCode : "";
+    if (code === "ACCOUNT_MACHINE_BOUND" || code === "MACHINE_FROZEN") {
+      throw primaryErr;
+    }
+    if (status === 401 || status === 404 || status === 400) {
+      return await remoteJson(base, "/api/v1/portal/auth/login", {
+        body: {
+          loginType: "password",
+          account,
+          username: account,
+          password,
+          machineId,
+        },
+        machine: true,
+        fallbackError: errMsg(primaryErr) || "登录失败，请检查账号或密码",
+      });
+    }
+    throw primaryErr;
+  }
+}
+
+/**
+ * 本机桌面客户端通过官网云端认证成功后，自动在本机微内核同步创建/登录同名账号并导入 Ed25519 离线会员租约，
+ * 既让官网注册账号零配置直登桌面端，又保持本机微内核（FFmpeg/运行库/831/TTS）100% 本地高速运行。
+ */
+async function provisionLocalFromCloudAuth(
+  cloudBase: string,
+  account: string,
+  password: string,
+  machineId: string,
+  cloudData: any
+): Promise<any> {
+  const cloudToken = extractAuthToken(cloudData);
+  const cloudUsername = String(cloudData?.user?.username || account).trim();
+  const displayName = String(cloudData?.user?.displayName || cloudUsername).trim();
+
+  let localData: any = null;
+  try {
+    localData = await remoteJson("", "/api/v1/auth/login", {
+      body: { username: cloudUsername, password, machineId },
+      machine: true,
+    });
+  } catch {
+    try {
+      localData = await remoteJson("", "/api/v1/auth/register", {
+        body: { username: cloudUsername, password, displayName, machineId },
+        machine: true,
+      });
+    } catch {
+      // 若本机旧密码不同或无法写入本机，平滑回退为直连云端模式
+      return null;
+    }
+  }
+
+  if (cloudToken) {
+    try {
+      const leaseRes = await fetch(`${cloudBase.replace(/\/+$/, "")}/api/v1/membership/lease`, {
+        headers: { Authorization: `Bearer ${cloudToken}` },
+      });
+      if (leaseRes.ok) {
+        const leaseData = await leaseRes.json();
+        if (leaseData?.lease) {
+          try {
+            localStorage.setItem(
+              STORAGE_CLOUD_LEASE_KEY,
+              JSON.stringify({
+                lease: leaseData.lease,
+                publicKey: leaseData.publicKey || "",
+                remoteUrl: cloudBase,
+                savedAt: new Date().toISOString(),
+              })
+            );
+          } catch {
+            /* ignore */
+          }
+          await fetch("/api/v1/membership/lease/import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              lease: leaseData.lease,
+              publicKey: leaseData.publicKey || "",
+            }),
+          }).catch(() => null);
+        }
+      }
+    } catch {
+      /* ignore lease sync error */
+    }
+  }
+
+  return localData;
 }
 
 function handlePostLoginAdminHint(forceOpenAdmin = false) {
@@ -89,38 +197,37 @@ export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
     setError("");
     const machineId = resolveClientMachineId();
     try {
+      let finalMode = mode;
+      let finalBase = base;
       let data: any;
       try {
-        data = await remoteJson(base, "/api/v1/auth/login", {
-          body: { username: account, password, machineId },
-          machine: true,
-          fallbackError: "登录失败，请检查账号或密码",
-        });
-      } catch (primaryErr) {
-        // 若输入的是手机号或门户注册账号，自动回退调用 /api/v1/portal/auth/login
-        const status = primaryErr instanceof ApiError ? primaryErr.status : 0;
-        const code = primaryErr instanceof ApiError ? primaryErr.errorCode : "";
-        if (code === "ACCOUNT_MACHINE_BOUND" || code === "MACHINE_FROZEN") {
-          throw primaryErr;
-        }
-        if (status === 401 || status === 404 || status === 400) {
-          data = await remoteJson(base, "/api/v1/portal/auth/login", {
-            body: {
-              loginType: "password",
-              account,
-              username: account,
-              password,
-              machineId,
-            },
-            machine: true,
-            fallbackError: errMsg(primaryErr) || "登录失败，请检查账号或密码",
-          });
+        data = await loginAgainstBase(base, account, password, machineId);
+      } catch (localErr) {
+        const status = localErr instanceof ApiError ? localErr.status : 0;
+        if (mode === "local" && !base && isLoopbackOrigin() && DEFAULT_OFFICIAL_CLOUD_URL && (status === 401 || status === 404 || status === 400)) {
+          const cloudData = await loginAgainstBase(DEFAULT_OFFICIAL_CLOUD_URL, account, password, machineId);
+          const provisioned = await provisionLocalFromCloudAuth(
+            DEFAULT_OFFICIAL_CLOUD_URL,
+            account,
+            password,
+            machineId,
+            cloudData
+          );
+          if (provisioned) {
+            data = provisioned;
+            finalMode = "local";
+            finalBase = "";
+          } else {
+            data = cloudData;
+            finalMode = "remote";
+            finalBase = DEFAULT_OFFICIAL_CLOUD_URL;
+          }
         } else {
-          throw primaryErr;
+          throw localErr;
         }
       }
 
-      await completeAuthLogin(mode, base, data);
+      await completeAuthLogin(finalMode, finalBase, data);
       onSuccess?.();
       handlePostLoginAdminHint(false);
     } catch (err) {
@@ -313,7 +420,8 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
   const handleOpenPortalVerify = () => {
     const mid = machineId.trim() || resolveClientMachineId();
     const { base } = resolveCurrentTarget();
-    openWebPortalEntry(`/portal?machineId=${encodeURIComponent(mid)}#machine-verify`, base);
+    const portalBase = base || (isLoopbackOrigin() ? DEFAULT_OFFICIAL_CLOUD_URL : "");
+    openWebPortalEntry(`/website/?machineId=${encodeURIComponent(mid)}#machine-verify`, portalBase);
   };
 
   const submit = async (e?: FormEvent) => {
@@ -339,7 +447,8 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
     setBusy(true);
     setMsg(null);
     try {
-      const data = await remoteJson(base, "/api/v1/portal/auth/register-machine", {
+      const targetCloud = base || (isLoopbackOrigin() ? DEFAULT_OFFICIAL_CLOUD_URL : "");
+      const data = await remoteJson(targetCloud, "/api/v1/portal/auth/register-machine", {
         body: {
           username: cleanUser,
           password,
@@ -351,7 +460,21 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
         machine: true,
         fallbackError: "一机一码绑定注册失败",
       });
-      await completeAuthLogin(mode, base, data);
+      let finalMode = mode;
+      let finalBase = base;
+      let finalData = data;
+      if (mode === "local" && !base && targetCloud) {
+        const provisioned = await provisionLocalFromCloudAuth(targetCloud, cleanUser, password, mid, data);
+        if (provisioned) {
+          finalData = provisioned;
+          finalMode = "local";
+          finalBase = "";
+        } else {
+          finalMode = "remote";
+          finalBase = targetCloud;
+        }
+      }
+      await completeAuthLogin(finalMode, finalBase, finalData);
       onSuccess?.();
       handlePostLoginAdminHint(false);
     } catch (err) {

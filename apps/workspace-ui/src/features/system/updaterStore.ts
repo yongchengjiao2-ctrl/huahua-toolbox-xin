@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, ApiError, errMsg } from "@/core/api";
-import { resolveClientMachineId, useConn } from "@/core/conn";
+import { DEFAULT_OFFICIAL_CLOUD_URL, resolveClientMachineId, useConn } from "@/core/conn";
 import { applySelfUpdate, isInDesktopShell } from "@/core/desktop";
 import { useSession } from "@/core/session";
 import { toast } from "@/ui";
@@ -115,7 +115,7 @@ export function resolveSuggestedServerUrl(): string {
   if (health?.mode === "server" && typeof location !== "undefined" && /^https?:\/\//i.test(location.origin)) {
     return location.origin.replace(/\/+$/, "");
   }
-  return "";
+  return DEFAULT_OFFICIAL_CLOUD_URL;
 }
 
 interface UpdaterStore {

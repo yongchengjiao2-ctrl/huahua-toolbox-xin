@@ -4,6 +4,7 @@ import { create } from "zustand";
 export const STORAGE_CONN_KEY = "huahua_v6_conn_state";
 export const STORAGE_CLOUD_LEASE_KEY = "huahua_v6_cloud_lease_cache";
 export const STORAGE_BROWSER_MACHINE_KEY = "huahua_v6_browser_machine_id";
+export const DEFAULT_OFFICIAL_CLOUD_URL = "https://huahua-toolbox.duckdns.org";
 
 export interface AuthUser {
   id: string;

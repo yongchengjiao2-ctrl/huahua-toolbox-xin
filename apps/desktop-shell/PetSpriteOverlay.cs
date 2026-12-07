@@ -1103,18 +1103,17 @@ namespace HuahuaToolboxV6
         {
             if (!Visible || IsDisposed || currentAnim == null) return;
 
-<<<<<<< HEAD
             if (isHovered && !dragging && !Bounds.Contains(Cursor.Position))
             {
                 isHovered = false;
                 hoveredControlBtn = 0;
                 Cursor = Cursors.Default;
-=======
+            }
+
             if (!string.IsNullOrEmpty(bubbleText) && bubbleExpireAtMs > 0 && clock.ElapsedMilliseconds >= bubbleExpireAtMs)
             {
                 bubbleText = "";
                 bubbleExpireAtMs = 0;
->>>>>>> origin/main
             }
 
             if (animRow != 0 && resetRowAtMs > 0 && clock.ElapsedMilliseconds >= resetRowAtMs)
@@ -1363,7 +1362,6 @@ namespace HuahuaToolboxV6
             }
         }
 
-<<<<<<< HEAD
         private void DrawHoverControls(Graphics g)
         {
             Rectangle shrinkRect = GetShrinkButtonRect();
@@ -1409,7 +1407,8 @@ namespace HuahuaToolboxV6
                 g.DrawLine(glyphPen, ccx - xArm, ccy - xArm, ccx + xArm, ccy + xArm);
                 g.DrawLine(glyphPen, ccx + xArm, ccy - xArm, ccx - xArm, ccy + xArm);
             }
-=======
+        }
+
         private static GraphicsPath CreateRoundedRectPath(RectangleF bounds, float radius)
         {
             GraphicsPath path = new GraphicsPath();
@@ -1420,7 +1419,6 @@ namespace HuahuaToolboxV6
             path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90f, 90f);
             path.CloseFigure();
             return path;
->>>>>>> origin/main
         }
 
         /// <summary>
@@ -1472,11 +1470,7 @@ namespace HuahuaToolboxV6
                     float dx = (Width - drawW) / 2f;
                     float dy = Height - drawH - 4f + bobY;
 
-<<<<<<< HEAD
-                    GraphicsState spriteState = g.Save();
-=======
                     GraphicsState savedState = g.Save();
->>>>>>> origin/main
                     if (facingLeft)
                     {
                         g.TranslateTransform(Width, 0f);
@@ -1484,13 +1478,6 @@ namespace HuahuaToolboxV6
                         dx = (Width - drawW) / 2f;
                     }
                     g.DrawImage(currentAnim.Atlas, new RectangleF(dx, dy, drawW, drawH), src, GraphicsUnit.Pixel);
-<<<<<<< HEAD
-                    g.Restore(spriteState);
-
-                    if (isHovered && !dragging)
-                    {
-                        DrawHoverControls(g);
-=======
                     g.Restore(savedState);
 
                     if (hasBubble)
@@ -1517,7 +1504,11 @@ namespace HuahuaToolboxV6
                             RectangleF txtRect = new RectangleF(pillRect.X + 6f, pillRect.Y + 1f, pillRect.Width - 12f, pillRect.Height - 2f);
                             g.DrawString(bubbleText, font, txtBrush, txtRect, sf);
                         }
->>>>>>> origin/main
+                    }
+
+                    if (isHovered && !dragging)
+                    {
+                        DrawHoverControls(g);
                     }
                 }
 

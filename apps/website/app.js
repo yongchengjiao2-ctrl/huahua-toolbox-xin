@@ -1327,14 +1327,36 @@
           toast((errJson && errJson.error) || `下载失败 (HTTP ${res.status})`, '⚠', 4000);
           return;
         }
-        k.p = 70; renderTasks();
-        const blob = await res.blob();
+        const totalBytes = Number(res.headers.get('content-length') || 0) || Number(p.sizeBytes || 0);
+        let blob;
+        if (res.body && typeof res.body.getReader === 'function' && totalBytes > 0) {
+          const reader = res.body.getReader();
+          const chunks = [];
+          let received = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              chunks.push(value);
+              received += value.byteLength;
+              k.p = Math.min(99, Math.max(5, Math.round((received / totalBytes) * 100)));
+              k.size = `${fmtBytes(received)} / ${fmtBytes(totalBytes)}`;
+              renderTasks();
+            }
+          }
+          blob = new Blob(chunks, { type: 'application/octet-stream' });
+          k.size = fmtBytes(blob.size);
+        } else {
+          k.p = 70; renderTasks();
+          blob = await res.blob();
+          if (blob.size > 0) k.size = fmtBytes(blob.size);
+        }
         const blobUrl = URL.createObjectURL(blob);
         triggerBrowserDownload(blobUrl, p.file);
         setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
         k.p = 100; k.done = true; renderTasks();
-        recordDownloadHistory({ toolId: '__main__', name: p.name, icon: '🐱', file: p.file, size: p.size, sha256: p.sha256 || '' });
-        toast(`正在下载 ${p.file}（${p.size}）`, '⬇', 3600);
+        recordDownloadHistory({ toolId: '__main__', name: p.name, icon: '🐱', file: p.file, size: k.size, sha256: p.sha256 || '' });
+        toast(`下载完成：${p.file}（${k.size}），请双击运行安装向导`, '✅', 4200);
       } catch (err) {
         tasks.shift(); renderTasks();
         toast('下载请求被中断，请检查网络连接后重试', '⚠');
