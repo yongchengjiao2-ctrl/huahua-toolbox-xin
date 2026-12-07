@@ -245,7 +245,7 @@ export function PetAgentHud({ mode = "floating", onOpenSettingsTab }: PetAgentHu
   }
 
   const inRealtime = realtimeState !== "idle";
-  const personaName = config?.personaName || petCfg?.characterName || PET_DEFAULT_NAME;
+  const personaName = config?.personaName || "花花";
   const charId = petCfg?.characterId || PET_DEFAULT_CHARACTER;
   const currentScreenTitle = catalogNameById.get(currentToolId || "home") || currentToolId || "首页桌面";
 

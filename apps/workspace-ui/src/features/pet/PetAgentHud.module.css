@@ -2,7 +2,7 @@
   position: fixed;
   right: 20px;
   bottom: 82px;
-  width: min(456px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 28px));
   height: min(630px, calc(100vh - 108px));
   z-index: 1030;
   display: flex;
@@ -221,14 +221,15 @@
 .headerIdentity {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  flex: 1;
   min-width: 0;
 }
 
 .avatarWrap {
   position: relative;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--r-md);
   background: var(--surface-3);
   display: flex;
@@ -270,6 +271,9 @@
   font-size: var(--fs-13);
   font-weight: 600;
   color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .subtitle {
