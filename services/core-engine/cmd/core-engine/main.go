@@ -43,6 +43,7 @@ import (
 	"huahua-toolbox/core-engine/internal/ttsruntime"
 	"huahua-toolbox/core-engine/internal/updater"
 	"huahua-toolbox/core-engine/internal/usportal"
+	"huahua-toolbox/core-engine/internal/webmaster"
 	"huahua-toolbox/core-engine/internal/ws"
 	"huahua-toolbox/core-engine/internal/yingce"
 )
@@ -61,6 +62,7 @@ type AppConfig struct {
 	MachineID  string
 	WebDir     string
 	WebsiteDir string
+	AdminDir   string
 	PluginsDir string
 	PublicURL  string
 	HTTPClient *http.Client
@@ -83,6 +85,7 @@ type AppComponents struct {
 	DramaIntel     *dramaintel.Service
 	USPortal       *usportal.Service
 	SiteAdmin      *siteadmin.Service
+	Webmaster      *webmaster.Service
 	SkillHub       *skillhub.Service
 	Entitlement    *entitlement.Service
 	RuntimeHub     *runtimehub.Manager
@@ -93,13 +96,16 @@ type AppComponents struct {
 	YingceTasks    *yingce.TaskManager
 }
 
-// Shutdown gracefully stops background workers (LAN discovery, updater downloads & daily drama-intel scheduler).
+// Shutdown gracefully stops background workers (LAN discovery, updater downloads, support WS & daily drama-intel scheduler).
 func (a *AppComponents) Shutdown() {
 	if a == nil {
 		return
 	}
 	if a.Updater != nil {
 		a.Updater.CancelDownload()
+	}
+	if a.Webmaster != nil {
+		a.Webmaster.Shutdown()
 	}
 	if a.DramaIntel != nil {
 		a.DramaIntel.StopScheduler()
@@ -120,6 +126,7 @@ func main() {
 	dataDirFlag := flag.String("data-dir", os.Getenv("HUAHUA_DATA_DIR"), "persistent data directory")
 	webDirFlag := flag.String("web-dir", os.Getenv("HUAHUA_WEB_DIR"), "workspace-web static assets directory")
 	websiteDirFlag := flag.String("website-dir", os.Getenv("HUAHUA_WEBSITE_DIR"), "official marketing website static assets directory")
+	adminDirFlag := flag.String("admin-dir", os.Getenv("HUAHUA_ADMIN_DIR"), "standalone webmaster admin static assets directory")
 	pluginsDirFlag := flag.String("plugins-dir", os.Getenv("HUAHUA_PLUGINS_DIR"), "yingce.plugin/v2 core plugins directory")
 	publicURLFlag := flag.String("public-url", os.Getenv("HUAHUA_PUBLIC_URL"), "external base URL for payment async callbacks (e.g. https://studio.example.com)")
 	machineIDFlag := flag.String("machine-id", os.Getenv("HUAHUA_MACHINE_ID"), "optional native desktop shell hardware machine ID")
@@ -175,6 +182,10 @@ func main() {
 	if websiteDir == "" {
 		websiteDir = resolveWebsiteDir(webDir)
 	}
+	adminDir := strings.TrimSpace(*adminDirFlag)
+	if adminDir == "" {
+		adminDir = resolveAdminDir(webDir)
+	}
 
 	app, err := BuildApp(AppConfig{
 		Mode:       mode,
@@ -182,6 +193,7 @@ func main() {
 		MachineID:  *machineIDFlag,
 		WebDir:     webDir,
 		WebsiteDir: websiteDir,
+		AdminDir:   adminDir,
 		PluginsDir: *pluginsDirFlag,
 		PublicURL:  *publicURLFlag,
 	})
@@ -2791,75 +2803,350 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	dramaIntelSvc.RegisterRoutes(mux)
 
 	// =========================================================================
-	// 9. Official Marketing Website (/website/) & Static Workspace UI (/)
+	// 8B. Unified Webmaster Hub (Real-Time Dashboard, Maintenance Radar,
+	//     Announcements Studio, Bug Triage, Contact Us & Live User Support WS)
+	// =========================================================================
+	webmasterSvc, err := webmaster.NewService(webmaster.Config{
+		DataDir: cfg.DataDir,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init webmaster service: %w", err)
+	}
+	webmasterSvc.RegisterRoutes(mux, webmaster.RouteOptions{
+		Mode:         mode,
+		RequireAdmin: requireAdminIdentity,
+		OptionalAuth: optionalIdentity,
+		Studio:       studioSvc,
+		OnSyncSiteAnn: func(summary string) {
+			if portalSvc != nil {
+				portalSvc.SyncSiteAnnouncement(context.Background(), summary)
+			}
+		},
+		ResolveUserDetail: func(userID string) (string, string, string) {
+			disp, avatar, tier := "", "", "免费体验版"
+			if u, ok := authSvc.FindUser(userID); ok && u != nil {
+				disp = defaultStr(u.DisplayName, u.Username)
+				avatar = u.AvatarURL
+			}
+			if pl := memberEngine.GetUserPlan(userID); pl.Name != "" {
+				tier = pl.Name
+			}
+			return disp, avatar, tier
+		},
+		TelemetryProvider: func() webmaster.ExternalTelemetry {
+			users := authSvc.ListUsers()
+			activeUsers, disabledUsers := 0, 0
+			tierCounts := map[string]int{}
+			totalOrders, paidOrders, pendingOrders := 0, 0, 0
+			var totalRevFen, todayRevFen, totalGrantBonusFen int64
+			nowLocal := time.Now()
+			todayKey := nowLocal.Format("2006-01-02")
+
+			var extActivities []webmaster.ActivityFeedItem
+			for _, u := range users {
+				if u.Status == auth.StatusActive {
+					activeUsers++
+				} else {
+					disabledUsers++
+				}
+				memState, effPlan, _, orders := memberEngine.GetState(u.ID)
+				planKey := defaultStr(string(effPlan.ID), "free")
+				tierCounts[planKey]++
+				if memState != nil && memState.GiftBalanceFen > 0 {
+					totalGrantBonusFen += memState.GiftBalanceFen
+				}
+				for _, ord := range orders {
+					if ord == nil {
+						continue
+					}
+					totalOrders++
+					stLower := strings.ToLower(strings.TrimSpace(ord.Status))
+					if stLower == "paid" || stLower == "succeeded" || stLower == "credited" {
+						paidOrders++
+						totalRevFen += ord.AmountFen
+						if ord.CreatedAt.In(nowLocal.Location()).Format("2006-01-02") == todayKey {
+							todayRevFen += ord.AmountFen
+						}
+					} else if stLower == "pending" || stLower == "created" {
+						pendingOrders++
+					}
+					extActivities = append(extActivities, webmaster.ActivityFeedItem{
+						ID:        "act_ord_" + ord.ID,
+						Kind:      "order",
+						Tone:      map[bool]string{true: "success", false: "info"}[stLower == "paid" || stLower == "credited"],
+						Title:     fmt.Sprintf("订单 %s · ¥%.2f（%s）", ord.ProductName, float64(ord.AmountFen)/100.0, ord.Status),
+						Subtitle:  fmt.Sprintf("用户 %s · 渠道 %s", defaultStr(u.DisplayName, u.Username), ord.Provider),
+						Surface:   ord.ClientChannel,
+						CreatedAt: ord.CreatedAt,
+					})
+				}
+			}
+
+			licenses, machines, _, _, _ := licEng.ListAdminOverview()
+			activatedLic := 0
+			for _, lc := range licenses {
+				if lc != nil && strings.TrimSpace(lc.BoundMachineID) != "" && !lc.Revoked {
+					activatedLic++
+				}
+			}
+			frozenMach := 0
+			for _, m := range machines {
+				if m != nil && m.Status == licensing.MachineStatusFrozen {
+					frozenMach++
+				}
+			}
+
+			siteOv := siteAdminSvc.GetOverview(siteadmin.ExternalOverviewStats{
+				TotalRegisteredUsers: len(users),
+				ActiveUsers:          activeUsers,
+				BoundMachines:        len(machines),
+				FrozenMachines:       frozenMach,
+				TotalLicenseCodes:    len(licenses),
+				ActivatedLicenses:    activatedLic,
+				TotalOrders:          totalOrders,
+				TotalRevenueCents:    totalRevFen,
+			})
+			pubSite := siteAdminSvc.GetPublicSiteInfo(resolveLocalInstallerPath())
+
+			loginPage := siteAdminSvc.ListLoginLogs(siteadmin.LoginLogFilter{Page: 1, PageSize: 8})
+			for _, lg := range loginPage.Items {
+				extActivities = append(extActivities, webmaster.ActivityFeedItem{
+					ID:        "act_lg_" + lg.ID,
+					Kind:      "login",
+					Tone:      map[bool]string{true: "info", false: "warning"}[lg.Success],
+					Title:     fmt.Sprintf("账号登录 · %s（%s）", defaultStr(lg.Username, lg.UserID), map[bool]string{true: "成功", false: "失败"}[lg.Success]),
+					Subtitle:  fmt.Sprintf("IP %s · 方式 %s", lg.IP, lg.Method),
+					Surface:   lg.ClientSurface,
+					CreatedAt: lg.CreatedAt,
+				})
+			}
+
+			dlPage := siteAdminSvc.ListDownloadLogs(siteadmin.DownloadLogFilter{Page: 1, PageSize: 6})
+			for _, dl := range dlPage.Items {
+				extActivities = append(extActivities, webmaster.ActivityFeedItem{
+					ID:        "act_dl_" + dl.ID,
+					Kind:      "download",
+					Tone:      "info",
+					Title:     fmt.Sprintf("安装包下载 · %s (v%s)", dl.FileName, dl.Version),
+					Subtitle:  fmt.Sprintf("IP %s · 用户 %s", dl.IP, defaultStr(dl.Username, "访客")),
+					Surface:   dl.ClientSurface,
+					CreatedAt: dl.CreatedAt,
+				})
+			}
+
+			payProvs := paymentGw.ListProvidersAdmin()
+			var enabledPays []string
+			for _, p := range payProvs {
+				if p.Configured && p.Enabled {
+					enabledPays = append(enabledPays, p.Name)
+				}
+			}
+
+			catPol := entSvc.GetPublicCatalogPolicy()
+			portalSnap := portalSvc.SnapshotForWebmaster(context.Background())
+
+			visChans := yingceChannels.ListVisibleChannels("local-admin", true)
+			sysChans, enabledChans := 0, 0
+			for _, ch := range visChans {
+				if ch == nil {
+					continue
+				}
+				if ch.Scope == "system" {
+					sysChans++
+				}
+				if ch.Enabled {
+					enabledChans++
+				}
+			}
+
+			skills := skillSvc.ListSkills(skillhub.Actor{UserID: "local-admin", Role: "admin", LoggedIn: true}, skillhub.ListFilter{})
+			rooms := collabHub.ListRooms()
+			sched := dramaIntelSvc.SchedulerStatus()
+			allBugs, _, _ := studioSvc.ListBugReports(studio.Actor{UserID: "local-admin", IsAdmin: true})
+
+			latestVer := siteOv.ReleaseStats.LatestStableVersion
+			latestFile := ""
+			latestSha := ""
+			if pubSite.LatestRelease != nil {
+				if pubSite.LatestRelease.Version != "" {
+					latestVer = pubSite.LatestRelease.Version
+				}
+				latestFile = pubSite.LatestRelease.FileName
+				latestSha = pubSite.LatestRelease.SHA256
+			}
+			if latestVer == "" {
+				latestVer = buildVersion
+			}
+
+			totalPaidYuan := float64(totalRevFen) / 100.0
+			if siteOv.PaymentStats.TotalPaidYuan > totalPaidYuan {
+				totalPaidYuan = siteOv.PaymentStats.TotalPaidYuan
+			}
+			todayPaidYuan := float64(todayRevFen) / 100.0
+			if siteOv.PaymentStats.TodayPaidYuan > todayPaidYuan {
+				todayPaidYuan = siteOv.PaymentStats.TodayPaidYuan
+			}
+
+			return webmaster.ExternalTelemetry{
+				RuntimeMode:            mode,
+				ServerVersion:          buildVersion,
+				DataDir:                cfg.DataDir,
+				PublicURL:              cfg.PublicURL,
+				TotalUsers:             len(users),
+				ActiveUsers:            activeUsers,
+				DisabledUsers:          disabledUsers,
+				WeChatBoundUsers:       portalSnap.WeChatBoundUsers,
+				GoogleBoundUsers:       portalSnap.GoogleBoundUsers,
+				PhoneVerified:          portalSnap.PhoneVerified,
+				TodayLogins:            siteOv.LoginStats.TodayLogins,
+				TotalLogins:            siteOv.LoginStats.TotalLogins,
+				FailedLogins:           siteOv.LoginStats.FailedLogins,
+				BotSuspectLogins:       siteOv.LoginStats.BotSuspectLogins,
+				LoginsBySurface:        siteOv.LoginStats.BySurface,
+				BannedUsers:            siteOv.RiskStats.BannedUsers,
+				FlaggedBotUsers:        siteOv.RiskStats.FlaggedBotUsers,
+				FlaggedBotIPs:          siteOv.RiskStats.FlaggedBotIPs,
+				ForceHumanUsers:        siteOv.RiskStats.ForceHumanCheckUsers,
+				TotalOrders:            totalOrders,
+				PaidOrders:             paidOrders,
+				PendingOrders:          pendingOrders,
+				TotalRevenueYuan:       totalPaidYuan,
+				TodayRevenueYuan:       todayPaidYuan,
+				WebsiteOrders:          siteOv.PaymentStats.TotalOrders,
+				DesktopOrders:          0,
+				TotalGrantedBonusYuan:  float64(totalGrantBonusFen) / 100.0,
+				TierCounts:             tierCounts,
+				ConfiguredPayProviders: enabledPays,
+				TotalPayProviders:      len(payProvs),
+				PaymentSandboxEnabled:  paymentGw.IsSandboxAllowed(),
+				TotalMachines:          len(machines),
+				FrozenMachines:         frozenMach,
+				TotalLicenses:          len(licenses),
+				ActivatedLicenses:      activatedLic,
+				TotalTools:             len(catalog.AllTools()),
+				FreeForeverTools:       catPol.Summary.FreeCount,
+				TrialTools:             catPol.Summary.TrialCount,
+				PaidOnlyTools:          catPol.Summary.PaidCount,
+				StandaloneTools:        catPol.Summary.StandaloneCount,
+				LatestReleaseVersion:   latestVer,
+				LatestReleaseFileName:  latestFile,
+				LatestReleaseSHA256:    latestSha,
+				TotalReleases:          siteOv.ReleaseStats.TotalReleases,
+				TotalDownloads:         siteOv.ReleaseStats.TotalDownloads,
+				TodayDownloads:         siteOv.ReleaseStats.TodayDownloads,
+				RequireLoginToDownload: pubSite.RequireLoginToDownload,
+				YingceTotalPlugins:     yingceReg.Stats().TotalPlugins,
+				YingceSystemChannels:   sysChans,
+				YingceEnabledChannels:  enabledChans,
+				SkillCount:             len(skills),
+				CollabRoomCount:        len(rooms),
+				DramaSchedulerRunning:  sched.Config.Enabled,
+				SiteName:               portalSnap.SiteConfig.SiteName,
+				Subtitle:               portalSnap.SiteConfig.Subtitle,
+				PortalAnnouncement:     portalSnap.SiteConfig.Announcement,
+				RegionTag:              portalSnap.SiteConfig.RegionTag,
+				DownloadWinURL:         portalSnap.SiteConfig.DownloadWinURL,
+				DownloadMacURL:         portalSnap.SiteConfig.DownloadMacURL,
+				PortalSupportContact:   portalSnap.SiteConfig.SupportContact,
+				AllowFreeRegister:      portalSnap.SiteConfig.AllowFreeRegister,
+				RequireWeChatPhoneBind: portalSnap.SiteConfig.RequireWeChatPhoneBind,
+				WeChatOAuthReady:       portalSnap.WeChatOAuthReady,
+				WeChatDevMock:          portalSnap.WeChatDevMock,
+				GoogleOAuthReady:       portalSnap.GoogleOAuthReady,
+				AntiBotEnabled:         siteOv.AntiBotStats.Enabled,
+				AntiBotProvider:        siteOv.AntiBotStats.Provider,
+				AntiBotBlockedCount:    siteOv.AntiBotStats.BlockedCount,
+				DBDriver:               portalSnap.Stats.ActiveDriver,
+				DBFallbackActive:       portalSnap.Stats.FallbackActive,
+				DBFallbackReason:       portalSnap.Stats.FallbackReason,
+				ExternalActivities:     extActivities,
+				AllBugReports:          allBugs,
+			}
+		},
+	})
+
+	// =========================================================================
+	// 9. Official Marketing Website (/website/), Standalone Webmaster Admin (/admin/) & Static Workspace UI (/)
 	// =========================================================================
 	registerWebsiteToolDownloadRoutes(mux, mode, cfg.PublicURL, entSvc, memberEngine, optionalIdentity)
 	websiteDir := strings.TrimSpace(cfg.WebsiteDir)
 	if websiteDir == "" {
 		websiteDir = resolveWebsiteDir(cfg.WebDir)
 	}
-	mux.HandleFunc("/website", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			writeErr(w, http.StatusMethodNotAllowed, "GET or HEAD required")
-			return
-		}
-		target := "/website/"
-		if r.URL.RawQuery != "" {
-			target += "?" + r.URL.RawQuery
-		}
-		http.Redirect(w, r, target, http.StatusFound)
-	})
-	mux.HandleFunc("/website/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			writeErr(w, http.StatusMethodNotAllowed, "GET or HEAD required")
-			return
-		}
-		if websiteDir == "" {
-			http.NotFound(w, r)
-			return
-		}
-		rawRel := strings.TrimPrefix(r.URL.Path, "/website/")
-		rawEscaped := strings.ToLower(r.URL.EscapedPath())
-		if strings.Contains(rawRel, "..") || strings.Contains(rawRel, `\`) ||
-			strings.Contains(rawRel, "\x00") ||
-			strings.Contains(rawEscaped, "%2e") || strings.Contains(rawEscaped, "%5c") {
-			writeErr(w, http.StatusBadRequest, "非法路径访问已被安全网关拦截")
-			return
-		}
-		cleanRel := filepath.FromSlash(strings.TrimPrefix(path.Clean("/"+rawRel), "/"))
-		if cleanRel == "" || cleanRel == "." {
-			cleanRel = "index.html"
-		}
-		absRoot, err := filepath.Abs(websiteDir)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		fullPath := filepath.Join(absRoot, cleanRel)
-		relCheck, err := filepath.Rel(absRoot, fullPath)
-		if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) || filepath.IsAbs(relCheck) {
-			writeErr(w, http.StatusBadRequest, "非法路径访问已被安全网关拦截")
-			return
-		}
-		info, err := os.Stat(fullPath)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		if info.IsDir() {
-			fullPath = filepath.Join(fullPath, "index.html")
-			if idxInfo, idxErr := os.Stat(fullPath); idxErr != nil || idxInfo.IsDir() {
+	adminDir := strings.TrimSpace(cfg.AdminDir)
+	if adminDir == "" {
+		adminDir = resolveAdminDir(cfg.WebDir)
+	}
+
+	mountSafeStaticPrefix := func(routePrefix, rootDir string) {
+		trimmedPrefix := strings.TrimRight(routePrefix, "/")
+		slashPrefix := trimmedPrefix + "/"
+		mux.HandleFunc(trimmedPrefix, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				writeErr(w, http.StatusMethodNotAllowed, "GET or HEAD required")
+				return
+			}
+			target := slashPrefix
+			if r.URL.RawQuery != "" {
+				target += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, target, http.StatusFound)
+		})
+		mux.HandleFunc(slashPrefix, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				writeErr(w, http.StatusMethodNotAllowed, "GET or HEAD required")
+				return
+			}
+			if rootDir == "" {
 				http.NotFound(w, r)
 				return
 			}
-		}
-		if ext := strings.ToLower(filepath.Ext(fullPath)); ext == ".html" || ext == ".js" || ext == ".css" {
-			w.Header().Set("Cache-Control", "no-cache")
-		}
-		http.ServeFile(w, r, fullPath)
-	})
+			rawRel := strings.TrimPrefix(r.URL.Path, slashPrefix)
+			rawEscaped := strings.ToLower(r.URL.EscapedPath())
+			if strings.Contains(rawRel, "..") || strings.Contains(rawRel, `\`) ||
+				strings.Contains(rawRel, "\x00") ||
+				strings.Contains(rawEscaped, "%2e") || strings.Contains(rawEscaped, "%5c") {
+				writeErr(w, http.StatusBadRequest, "非法路径访问已被安全网关拦截")
+				return
+			}
+			cleanRel := filepath.FromSlash(strings.TrimPrefix(path.Clean("/"+rawRel), "/"))
+			if cleanRel == "" || cleanRel == "." {
+				cleanRel = "index.html"
+			}
+			absRoot, err := filepath.Abs(rootDir)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			fullPath := filepath.Join(absRoot, cleanRel)
+			relCheck, err := filepath.Rel(absRoot, fullPath)
+			if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) || filepath.IsAbs(relCheck) {
+				writeErr(w, http.StatusBadRequest, "非法路径访问已被安全网关拦截")
+				return
+			}
+			info, err := os.Stat(fullPath)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			if info.IsDir() {
+				fullPath = filepath.Join(fullPath, "index.html")
+				if idxInfo, idxErr := os.Stat(fullPath); idxErr != nil || idxInfo.IsDir() {
+					http.NotFound(w, r)
+					return
+				}
+			}
+			if ext := strings.ToLower(filepath.Ext(fullPath)); ext == ".html" || ext == ".js" || ext == ".css" {
+				w.Header().Set("Cache-Control", "no-cache")
+			}
+			http.ServeFile(w, r, fullPath)
+		})
+	}
+
+	mountSafeStaticPrefix("/website", websiteDir)
+	mountSafeStaticPrefix("/admin", adminDir)
 
 	if cfg.WebDir != "" {
 		fs := http.FileServer(http.Dir(cfg.WebDir))
@@ -2889,6 +3176,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		DramaIntel:     dramaIntelSvc,
 		USPortal:       portalSvc,
 		SiteAdmin:      siteAdminSvc,
+		Webmaster:      webmasterSvc,
 		SkillHub:       skillSvc,
 		Entitlement:    entSvc,
 		RuntimeHub:     rtMgr,
@@ -2916,6 +3204,35 @@ func resolveWebsiteDir(webDir string) string {
 		filepath.Join(".", "apps", "website"),
 		filepath.Join("..", "..", "apps", "website"),
 		filepath.Join("..", "..", "..", "..", "apps", "website"),
+	)
+	for _, c := range candidates {
+		if info, err := os.Stat(filepath.Join(c, "index.html")); err == nil && !info.IsDir() {
+			return c
+		}
+	}
+	return ""
+}
+
+func resolveAdminDir(webDir string) string {
+	var candidates []string
+	if w := strings.TrimSpace(webDir); w != "" {
+		candidates = append(candidates,
+			filepath.Join(filepath.Dir(w), "admin"),
+			filepath.Join(filepath.Dir(w), "webmaster-admin"),
+		)
+	}
+	if exePath, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exePath)
+		candidates = append(candidates,
+			filepath.Join(exeDir, "admin"),
+			filepath.Join(exeDir, "webmaster-admin"),
+			filepath.Join(exeDir, "..", "..", "apps", "webmaster-admin"),
+		)
+	}
+	candidates = append(candidates,
+		filepath.Join(".", "apps", "webmaster-admin"),
+		filepath.Join("..", "..", "apps", "webmaster-admin"),
+		filepath.Join("..", "..", "..", "..", "apps", "webmaster-admin"),
 	)
 	for _, c := range candidates {
 		if info, err := os.Stat(filepath.Join(c, "index.html")); err == nil && !info.IsDir() {
@@ -2960,13 +3277,24 @@ func isPublicRoute(path string) bool {
 		"/api/v1/payment/qr",
 		// M25 read-only sanitized public catalog pricing & standalone-download policy (never opens /api/v1/admin/entitlement/*)
 		"/api/v1/entitlement/public-matrix",
-		// M13B siteadmin public/self-gated routes (download/latest enforces login & anti-bot internally; /api/v1/site-admin/* is strictly admin JWT gated!)
+		// M13B & Webmaster public/self-gated routes (/api/v1/site-admin/* & /api/v1/webmaster/* are strictly admin JWT gated!)
 		"/api/v1/site/public-info",
 		"/api/v1/site/updates/check",
 		"/api/v1/site/antibot/challenge",
 		"/api/v1/site/antibot/verify",
 		"/api/v1/site/download/latest",
 		"/api/v1/site/download/tool",
+		"/api/v1/site/announcements",
+		"/api/v1/site/contact",
+		"/api/v1/site/contact/tickets",
+		"/api/v1/site/bug-reports",
+		"/api/v1/site/bug-reports/upload",
+		"/api/v1/site/bug-reports/ack",
+		"/api/v1/site/support/session",
+		"/api/v1/site/support/messages",
+		"/api/v1/site/support/read",
+		"/api/v1/site/support/upload",
+		"/ws/support",
 		// M11 usportal endpoints: public auth/QR/SMS/catalog/site-info routes remain open,
 		// while protected endpoints (/me, /pay/create, /pay/order*, /device/status, /admin/*)
 		// enforce strict Bearer/Cookie JWT & admin role checks directly inside usportal.
@@ -3006,10 +3334,13 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/admin/membership/grant":
 		return true
 	}
-	if strings.HasPrefix(path, "/api/v1/payment/notify/") || strings.HasPrefix(path, "/api/v1/auth/avatar/") {
+	if strings.HasPrefix(path, "/api/v1/payment/notify/") ||
+		strings.HasPrefix(path, "/api/v1/auth/avatar/") ||
+		strings.HasPrefix(path, "/api/v1/site/bug-reports/media/") ||
+		strings.HasPrefix(path, "/api/v1/site/support/media/") {
 		return true
 	}
-	if path == "/website" || strings.HasPrefix(path, "/website/") {
+	if path == "/website" || strings.HasPrefix(path, "/website/") || path == "/admin" || strings.HasPrefix(path, "/admin/") {
 		return true
 	}
 	// Static frontend assets remain accessible so browsers can render the login dialog

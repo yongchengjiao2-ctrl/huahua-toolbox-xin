@@ -227,6 +227,10 @@ Copy-Item (Join-Path $root "apps\website") (Join-Path $stageApp "website") -Recu
 if (-not (Test-Path (Join-Path $stageApp "website\index.html"))) {
     throw "官网前台资源缺失: website\index.html"
 }
+Copy-Item (Join-Path $root "apps\webmaster-admin") (Join-Path $stageApp "admin") -Recurse -Force
+if (-not (Test-Path (Join-Path $stageApp "admin\index.html"))) {
+    throw "站长总控后台资源缺失: admin\index.html"
+}
 Copy-Item (Join-Path $root "config") (Join-Path $stageApp "config") -Recurse -Force
 Copy-Item (Join-Path $root "plugins") (Join-Path $stageApp "plugins") -Recurse -Force
 Copy-Item $iconPath (Join-Path $stageApp "huahua.ico") -Force

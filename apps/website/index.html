@@ -30,6 +30,8 @@
       <a href="#pricing">会员</a>
       <a href="#changelog">更新日志</a>
       <a href="#faq">常见问题</a>
+      <a href="#contact">联系我们</a>
+      <button type="button" class="nav-link-btn" data-open-bug="1">🐞 Bug反馈</button>
       <button type="button" class="nav-mobile-only" data-open-auth="login">🔑 微信 / Google 一键登录</button>
       <button type="button" class="nav-mobile-only nav-mobile-cta" data-action="download-main">⬇ 下载全功能套件</button>
     </nav>
@@ -57,6 +59,7 @@
         </div>
       </div>
 
+      <a class="nav-pill-btn nav-admin-btn" id="navAdminLink" href="/admin/" hidden title="进入花花站长全能管理后台">⚙ 站长后台</a>
       <button type="button" class="nav-pill-btn nav-auth-btn" id="authBtn" title="统一账号登录或注册，支持微信扫码与 Google 邮箱一键登录">登录 / 注册</button>
       <button type="button" class="btn btn-ink btn-sm magnetic" data-action="download-main">免费下载</button>
       <button type="button" class="nav-burger" id="burger" aria-label="展开导航菜单"><i></i><i></i></button>
@@ -64,6 +67,16 @@
   </header>
 
   <main id="top">
+    <!-- ═════════ 站长实时全站公告横幅 ═════════ -->
+    <div class="site-ann-bar" id="siteAnnBanner" hidden role="region" aria-label="官方公告">
+      <div class="site-ann-inner">
+        <span class="site-ann-tag" id="siteAnnTag">官方公告</span>
+        <strong class="site-ann-title" id="siteAnnTitle"></strong>
+        <span class="site-ann-marquee" id="siteAnnMarquee"></span>
+        <button type="button" class="site-ann-more" id="siteAnnMoreBtn">查看全文 →</button>
+      </div>
+    </div>
+
     <!-- ═════════ HERO ═════════ -->
     <section class="hero">
       <div class="hero-copy">
@@ -375,9 +388,113 @@
         <div class="section-head left reveal">
           <span class="eyebrow">常见问题</span>
           <h2>你可能想知道</h2>
-          <p>没找到答案？在工具箱内打开「Bug 反馈与回执中心」，管理员会尽快回复。</p>
+          <p>没找到答案？可直接在下方「联系我们」发起实时在线沟通，或点击提交 Bug 反馈，站长第一时间回复。</p>
         </div>
         <div class="faq" id="faqList"></div>
+      </div>
+    </section>
+
+    <!-- ═════════ 联系我们 & 实时支持 ═════════ -->
+    <section class="section section-tint" id="contact">
+      <div class="section-head reveal">
+        <span class="eyebrow">联系我们 · 在线支持 · 商务合作</span>
+        <h2 id="contactSectionTitle">随时找到站长，问题实时响应</h2>
+        <p id="contactSectionDesc">无论是软件使用疑问、会员账单核对、Bug 反馈还是短剧团队批量采购合作，您都可以通过实时在线客服或官方渠道直接联系我们。</p>
+      </div>
+
+      <div class="contact-layout reveal">
+        <!-- 左：官方联系渠道卡 -->
+        <div class="contact-channels-card">
+          <div class="contact-status-bar">
+            <span class="contact-live-dot" id="contactAdminOnlineDot"></span>
+            <span id="contactAdminOnlineTxt">官方在线客服通道已开启</span>
+            <small id="contactWorkHours">周一至周日 09:30 - 22:30</small>
+          </div>
+
+          <div class="contact-grid-items" id="contactChannelsGrid">
+            <div class="contact-kv-card">
+              <small>💬 官方客服微信号</small>
+              <b id="ctValWeChat">huahua_studio_vip</b>
+              <span class="contact-note" id="ctValWeChatNote">添加请备注「花花工具箱」</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-copy-target="ctValWeChat">复制微信号</button>
+            </div>
+            <div class="contact-kv-card">
+              <small>🐧 官方交流 QQ 群</small>
+              <b id="ctValQq">831668899</b>
+              <span class="contact-note">短剧漫剧剪辑与工作流交流</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-copy-target="ctValQq">复制群号</button>
+            </div>
+            <div class="contact-kv-card">
+              <small>📧 技术与售后支持邮箱</small>
+              <b id="ctValEmail">support@huahua-toolbox.example</b>
+              <span class="contact-note">账号授权、账单与技术排查</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-copy-target="ctValEmail">复制邮箱</button>
+            </div>
+            <div class="contact-kv-card">
+              <small>🤝 商务合作与团队采购</small>
+              <b id="ctValBizEmail">bd@huahua-toolbox.example</b>
+              <span class="contact-note" id="ctValHotline">工作室批量席位与定制合作</span>
+              <button type="button" class="btn btn-ghost btn-sm" data-copy-target="ctValBizEmail">复制商务邮箱</button>
+            </div>
+          </div>
+
+          <div class="contact-qr-row" id="contactQrWrap" hidden>
+            <img id="contactQrImg" alt="官方客服微信二维码" />
+            <div>
+              <b>微信扫码添加官方客服</b>
+              <p>扫码直连花花站长，获取一对一技术支持与团队部署指导</p>
+            </div>
+          </div>
+
+          <div class="contact-cta-row">
+            <button type="button" class="btn btn-accent" data-open-support="1">💬 立即发起实时在线沟通</button>
+            <button type="button" class="btn btn-soft" data-open-bug="1">🐞 提交 Bug 反馈与查看回执</button>
+          </div>
+        </div>
+
+        <!-- 右：在线留言与商务合作表单 -->
+        <div class="contact-form-card">
+          <div class="contact-form-tabs">
+            <button type="button" class="active" data-ct-tab="submit">✍ 在线留言 / 合作咨询</button>
+            <button type="button" data-ct-tab="history">📋 我的留言记录 <span id="myTicketsCount"></span></button>
+          </div>
+
+          <div id="ctTabSubmit">
+            <div class="contact-form-row">
+              <label class="contact-field">
+                <span>咨询类型</span>
+                <select id="ctFormCategory">
+                  <option value="support">产品使用咨询</option>
+                  <option value="business">团队采购 / 商务合作</option>
+                  <option value="billing">充值与账单问题</option>
+                  <option value="custom">功能定制开发</option>
+                  <option value="other">其他建议</option>
+                </select>
+              </label>
+              <label class="contact-field">
+                <span>您的称呼</span>
+                <input id="ctFormName" placeholder="如：王导演 / 剪辑小李" maxlength="40" />
+              </label>
+            </div>
+            <label class="contact-field">
+              <span>您的联系方式（微信号 / 手机号 / 邮箱，必填）</span>
+              <input id="ctFormContact" placeholder="方便站长第一时间联系回复您" maxlength="120" />
+            </label>
+            <label class="contact-field">
+              <span>留言主题</span>
+              <input id="ctFormSubject" placeholder="简要概括您的需求或问题" maxlength="120" />
+            </label>
+            <label class="contact-field">
+              <span>详细内容（必填）</span>
+              <textarea id="ctFormContent" rows="4" placeholder="请描述您的具体需求、团队规模或遇到的问题…" maxlength="4000"></textarea>
+            </label>
+            <button type="button" class="btn btn-ink" style="width:100%" id="ctFormSubmitBtn">提交留言给站长</button>
+          </div>
+
+          <div id="ctTabHistory" hidden>
+            <div class="my-records-list" id="myContactTicketsList"></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -419,7 +536,7 @@
     <div class="footer-cols">
       <div><b>产品</b><a href="#store">软件库（<span data-total>45</span> 项）</a><a href="#standalone">独立下载</a><a href="#pricing">会员与加赠</a></div>
       <div><b>账号与账单</b><a href="#login" data-open-auth="login">统一账号 / Google 一键登录</a><a href="#wechat" data-open-auth="wechat">微信扫码登录</a><a href="#register" data-open-auth="register">免费注册新账号</a></div>
-      <div><b>资源与文档</b><a href="#modes">双模架构</a><a href="#changelog">更新日志</a><a href="#tool/usage-guide" data-open="usage-guide">新电脑教程</a></div>
+      <div><b>支持与后台</b><a href="#contact">联系我们</a><a href="#bug" data-open-bug="1">Bug 反馈与回执</a><a href="#support" data-open-support="1">实时在线客服</a><a href="/admin/">站长管理后台</a></div>
     </div>
     <p class="footer-copy">© 2026 花花工具箱 · Huahua Toolbox · Web 与 Windows 客户端统一账号与同一份实时账单</p>
   </footer>
@@ -444,6 +561,16 @@
   <!-- ═════════ 人机安全校验弹窗（反机器人保护） ═════════ -->
   <div class="modal" id="antibotModal" role="dialog" aria-modal="true" aria-label="安全验证">
     <div class="modal-card modal-sm" id="antibotCard"></div>
+  </div>
+
+  <!-- ═════════ 官方公告详情与历史弹窗 ═════════ -->
+  <div class="modal" id="annModal" role="dialog" aria-modal="true" aria-label="官方公告详情">
+    <div class="modal-card modal-wide" id="annModalCard"></div>
+  </div>
+
+  <!-- ═════════ Bug 反馈与修复回执弹窗 ═════════ -->
+  <div class="modal" id="bugModal" role="dialog" aria-modal="true" aria-label="Bug 反馈与回执中心">
+    <div class="modal-card modal-wide" id="bugModalCard"></div>
   </div>
 
   <!-- ═════════ 命令面板 (Ctrl + K) ═════════ -->
@@ -471,10 +598,40 @@
     </div>
   </div>
 
+  <!-- ═════════ 悬浮实时与站长沟通客服窗 ═════════ -->
+  <div class="support-fab-wrap" id="supportWidget">
+    <button type="button" class="support-fab" id="supportFabBtn" aria-label="实时联系站长在线客服">
+      <span class="support-fab-dot" id="supportFabOnlineDot"></span>
+      <span>💬 在线客服</span>
+      <span class="support-fab-badge" id="supportUnreadBadge" hidden>0</span>
+    </button>
+
+    <div class="support-chat-box" id="supportChatPanel" hidden role="dialog" aria-label="实时在线客服">
+      <div class="support-chat-top">
+        <div>
+          <strong>🐾 花花站长实时客服</strong>
+          <small id="supportStatusSub">实时双向连接 · 支持粘贴或上传截图</small>
+        </div>
+        <button type="button" class="icon-btn" id="supportCloseBtn" aria-label="收起对话">✕</button>
+      </div>
+
+      <div class="support-quick-chips" id="supportQuickChips"></div>
+      <div class="support-msg-list" id="supportMsgList"></div>
+
+      <div class="support-input-bar">
+        <input type="file" id="supportImgFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+        <button type="button" class="support-img-btn" id="supportImgTrigger" title="上传截图">🖼</button>
+        <input id="supportTextInput" placeholder="输入问题或直接粘贴截图，回车发送…" autocomplete="off" />
+        <button type="button" class="btn btn-accent btn-sm" id="supportSendBtn">发送</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <script src="data.js?v=20261205h"></script>
   <script src="sandbox.js?v=20261205h"></script>
-  <script src="app.js?v=20261205h"></script>
+  <script src="app.js?v=20261206a"></script>
+  <script src="support-hub.js?v=20261206a"></script>
 </body>
 </html>

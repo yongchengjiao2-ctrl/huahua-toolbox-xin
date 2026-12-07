@@ -14,11 +14,14 @@ import {
   Gamepad2,
   Gem,
   HardDrive,
+  Headset,
   Heart,
   KeyRound,
   LogIn,
   LogOut,
+  Mail,
   Maximize2,
+  Megaphone,
   Minimize2,
   Monitor,
   Moon,
@@ -84,8 +87,8 @@ const NAV_ITEMS: Array<{
   { id: "account", label: "账号与授权", icon: ShieldCheck },
   { id: "runtime", label: "运行库与外置软件", icon: Cpu },
   { id: "lounge", label: "桌宠与休闲", icon: PawPrint },
-  { id: "help", label: "教程与反馈", icon: BookMarked },
-  { id: "admin", label: "系统管理", icon: SlidersHorizontal, sepBefore: true, adminBadge: true },
+  { id: "help", label: "客服、反馈与教程", icon: BookMarked },
+  { id: "admin", label: "站长后台设置", icon: SlidersHorizontal, sepBefore: true, adminBadge: true },
   { id: "about", label: "关于花花", icon: Heart },
 ];
 
@@ -777,14 +780,54 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             </>
           )}
 
-          {/* ===================== 5. 教程与反馈 ===================== */}
+          {/* ===================== 5. 客服、反馈与教程 ===================== */}
           {tab === "help" && (
             <>
               <div className={s.secHead}>
-                <h2 className={s.secTitle}>使用教程与反馈</h2>
-                <p className={s.secDesc}>新电脑开箱指引、常见问题排查，以及向管理员提交 Bug 与查看回执。</p>
+                <h2 className={s.secTitle}>在线客服、联系我们与问题反馈</h2>
+                <p className={s.secDesc}>与站长实时在线沟通、查询官方联系方式与商务留言、提交 Bug 接收修复回执，或查阅离线使用手册。</p>
               </div>
               <div className={s.quickGrid}>
+                <button type="button" className={s.quickCard} onClick={() => openSheet("live-support")}>
+                  <span className={s.quickIcon}>
+                    <Headset />
+                  </span>
+                  <span className={s.quickMain}>
+                    <div className={s.quickTitle}>实时联系站长（在线客服）</div>
+                    <div className={s.quickDesc}>打开双向 WebSocket 实时客服会话，支持发送文字与现场截图</div>
+                  </span>
+                  <ChevronRight size={16} className="hh-subtle" />
+                </button>
+                <button type="button" className={s.quickCard} onClick={() => openSheet("contact-us")}>
+                  <span className={s.quickIcon}>
+                    <Mail />
+                  </span>
+                  <span className={s.quickMain}>
+                    <div className={s.quickTitle}>联系我们与商务合作</div>
+                    <div className={s.quickDesc}>查看官方客服微信、QQ 群、邮箱与服务时间，或提交合作咨询工单</div>
+                  </span>
+                  <ChevronRight size={16} className="hh-subtle" />
+                </button>
+                <button type="button" className={s.quickCard} onClick={() => navigate("bug-feedback")}>
+                  <span className={s.quickIcon}>
+                    <Bug />
+                  </span>
+                  <span className={s.quickMain}>
+                    <div className={s.quickTitle}>Bug 反馈与修复回执</div>
+                    <div className={s.quickDesc}>带环境诊断与截图提交问题，实时接收站长处理进度与回执</div>
+                  </span>
+                  <ChevronRight size={16} className="hh-subtle" />
+                </button>
+                <button type="button" className={s.quickCard} onClick={() => openSheet("announcement")}>
+                  <span className={s.quickIcon}>
+                    <Megaphone />
+                  </span>
+                  <span className={s.quickMain}>
+                    <div className={s.quickTitle}>系统公告与跑马灯</div>
+                    <div className={s.quickDesc}>查看最新全站公告通知；站长亦可在此或站长后台直接撰写发布公告</div>
+                  </span>
+                  <ChevronRight size={16} className="hh-subtle" />
+                </button>
                 <button type="button" className={s.quickCard} onClick={() => navigate("usage-guide")}>
                   <span className={s.quickIcon}>
                     <BookMarked />
@@ -795,33 +838,23 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   </span>
                   <ChevronRight size={16} className="hh-subtle" />
                 </button>
-                <button type="button" className={s.quickCard} onClick={() => navigate("bug-feedback")}>
-                  <span className={s.quickIcon}>
-                    <Bug />
-                  </span>
-                  <span className={s.quickMain}>
-                    <div className={s.quickTitle}>Bug 反馈与回执</div>
-                    <div className={s.quickDesc}>带环境诊断与截图提交问题，实时接收管理员修复回执</div>
-                  </span>
-                  <ChevronRight size={16} className="hh-subtle" />
-                </button>
               </div>
             </>
           )}
 
-          {/* ===================== 6. 系统管理 ===================== */}
+          {/* ===================== 6. 站长后台设置 ===================== */}
           {tab === "admin" && (
             <Suspense fallback={<LoadingBlock rows={6} />}>
               <AdminSettingsLazy
                 tool={{
                   id: "admin-settings",
                   group: "生态与管理",
-                  name: "系统管理",
+                  name: "站长后台设置",
                   icon: "",
                   def: null,
                   space: "eco",
                   Icon: SlidersHorizontal,
-                  short: "系统管理",
+                  short: "站长后台",
                   featured: false,
                 }}
               />

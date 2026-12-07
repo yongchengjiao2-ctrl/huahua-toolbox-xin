@@ -2168,3 +2168,73 @@ func writeAnyErr(w http.ResponseWriter, err error) {
 		"error": err.Error(),
 	})
 }
+
+// WebmasterPortalSnapshot exposes safe portal configuration, OAuth readiness, and user binding counts for the unified Webmaster Dashboard.
+type WebmasterPortalSnapshot struct {
+	SiteConfig        SiteConfig
+	Stats             StoreStats
+	WeChatOAuthReady  bool
+	WeChatDevMock     bool
+	GoogleOAuthReady  bool
+	WeChatBoundUsers  int
+	GoogleBoundUsers  int
+	PhoneVerified     int
+}
+
+func (s *Service) SnapshotForWebmaster(ctx context.Context) WebmasterPortalSnapshot {
+	cfg, _ := s.store.GetSiteConfig(ctx)
+	if cfg == nil {
+		cfg = DefaultSiteConfig(s.now())
+	}
+	stats := s.store.Stats(ctx)
+	origin := strings.TrimRight(strings.TrimSpace(s.cfg.PublicURL), "/")
+	if origin == "" {
+		origin = "http://127.0.0.1:8080"
+	}
+	wx := s.effectiveWeChatConfig(origin)
+	gg := s.effectiveGoogleConfig(origin)
+
+	users, _, _ := s.store.ListUsers(ctx, 0, 5000)
+	wxBound, ggBound, phoneVer := 0, 0, 0
+	for _, u := range users {
+		if u == nil {
+			continue
+		}
+		if u.WeChatBound {
+			wxBound++
+		}
+		if u.GoogleBound {
+			ggBound++
+		}
+		if u.PhoneVerified && strings.TrimSpace(u.Phone) != "" {
+			phoneVer++
+		}
+	}
+
+	return WebmasterPortalSnapshot{
+		SiteConfig:       *cfg,
+		Stats:            stats,
+		WeChatOAuthReady: wx.Enabled && wx.Configured,
+		WeChatDevMock:    wx.DevMock,
+		GoogleOAuthReady: gg.Enabled && gg.Configured,
+		WeChatBoundUsers: wxBound,
+		GoogleBoundUsers: ggBound,
+		PhoneVerified:    phoneVer,
+	}
+}
+
+// SyncSiteAnnouncement updates SiteConfig.Announcement when the webmaster publishes a website announcement.
+func (s *Service) SyncSiteAnnouncement(ctx context.Context, text string) {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return
+	}
+	cur, _ := s.store.GetSiteConfig(ctx)
+	if cur == nil {
+		cur = DefaultSiteConfig(s.now())
+	}
+	cur.Announcement = trimmed
+	cur.UpdatedAt = s.now()
+	_ = s.store.SaveSiteConfig(ctx, cur)
+}
+

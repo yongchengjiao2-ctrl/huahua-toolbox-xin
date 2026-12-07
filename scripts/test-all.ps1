@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
 function Resolve-PortableGoExe {
@@ -32,11 +32,17 @@ try {
     Pop-Location
 }
 
-Write-Host "=== [2/3] 校验官方前端构建产物与官网资源 (workspace-web + website) ===" -ForegroundColor Cyan
+Write-Host "=== [2/3] 校验官方前端构建产物、官网与独立站长后台资源 (workspace-web + website + webmaster-admin) ===" -ForegroundColor Cyan
 $wbDir = Join-Path $root "apps\workspace-web"
 foreach ($reqRel in @("index.html", "app.js", "app.css", "m8.js", "m8.css", "m10_overseas.js", "m10_overseas.css", "brand\huahua-about-512.png", "brand\huahua.ico")) {
     if (-not (Test-Path (Join-Path $wbDir $reqRel))) {
         throw "官方前端构建产物缺少关键文件: apps\workspace-web\$reqRel"
+    }
+}
+$wmDir = Join-Path $root "apps\webmaster-admin"
+foreach ($reqAdminRel in @("index.html", "app.js", "styles.css")) {
+    if (-not (Test-Path (Join-Path $wmDir $reqAdminRel))) {
+        throw "独立站长后台缺少关键文件: apps\webmaster-admin\$reqAdminRel"
     }
 }
 if ($nodeExe) {
@@ -49,7 +55,11 @@ if ($nodeExe) {
     if ($LASTEXITCODE -ne 0) { throw "官网 website/data.js 语法校验未通过" }
     & $nodeExe --check (Join-Path $root "apps\website\app.js")
     if ($LASTEXITCODE -ne 0) { throw "官网 website/app.js 语法校验未通过" }
-    Write-Host "  ✓ Node.js 前端与官网语法校验全部通过 (workspace-web + website via $nodeExe)" -ForegroundColor Green
+    & $nodeExe --check (Join-Path $root "apps\website\support-hub.js")
+    if ($LASTEXITCODE -ne 0) { throw "官网 website/support-hub.js 语法校验未通过" }
+    & $nodeExe --check (Join-Path $root "apps\webmaster-admin\app.js")
+    if ($LASTEXITCODE -ne 0) { throw "独立站长后台 webmaster-admin/app.js 语法校验未通过" }
+    Write-Host "  ✓ Node.js 前端、官网与独立站长后台语法校验全部通过 (workspace-web + website + webmaster-admin via $nodeExe)" -ForegroundColor Green
 } else {
     Write-Host "  ⚠ 未检测到 Node.js，跳过 node --check" -ForegroundColor Yellow
 }
