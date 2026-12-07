@@ -284,7 +284,36 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, resolveActor ResolveActorFu
 		writeJSON(w, http.StatusOK, res)
 	}))
 
-	// 7. Full-Duplex Real-Time Voice & Tool Execution WebSocket
+	// 7. Live LLM API Connectivity & Function-Calling Probe + Local Folder Browser
+	mux.HandleFunc("/api/v1/pet-agent/test-llm", withActor(func(w http.ResponseWriter, r *http.Request, actor Actor) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var in LLMTestInput
+		_ = json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&in)
+		res, err := s.TestLLMConnection(r.Context(), actor, in)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}))
+
+	mux.HandleFunc("/api/v1/pet-agent/browse-dirs", withActor(func(w http.ResponseWriter, r *http.Request, actor Actor) {
+		if r.Method != http.MethodGet {
+			writeErr(w, http.StatusMethodNotAllowed, "GET required")
+			return
+		}
+		res, err := s.BrowseLocalDirectories(actor, r.URL.Query().Get("path"))
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	}))
+
+	// 8. Full-Duplex Real-Time Voice & Tool Execution WebSocket
 	mux.HandleFunc("/ws/pet-agent/realtime", withActor(func(w http.ResponseWriter, r *http.Request, actor Actor) {
 		s.ServeRealtimeWS(w, r, actor)
 	}))

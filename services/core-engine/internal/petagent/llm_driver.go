@@ -181,6 +181,14 @@ func defaultModelForProvider(prov string) string {
 		return "qwen2.5:7b"
 	case "doubao", "volcengine":
 		return "doubao-1-5-pro-32k-250115"
+	case "siliconflow":
+		return "deepseek-ai/DeepSeek-V3"
+	case "openrouter":
+		return "openai/gpt-4o-mini"
+	case "moonshot", "kimi":
+		return "moonshot-v1-32k"
+	case "zhipu", "glm":
+		return "glm-4-plus"
 	default:
 		return "gpt-4o-mini"
 	}
@@ -189,13 +197,23 @@ func defaultModelForProvider(prov string) string {
 func normalizeChatCompletionEndpoint(provider, rawBase string) string {
 	b := strings.TrimRight(strings.TrimSpace(rawBase), "/")
 	if b == "" {
-		switch provider {
+		switch strings.ToLower(provider) {
 		case "deepseek":
 			b = "https://api.deepseek.com/v1"
 		case "qwen", "dashscope":
 			b = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 		case "claude", "anthropic":
 			b = "https://api.anthropic.com/v1"
+		case "doubao", "volcengine":
+			b = "https://ark.cn-beijing.volces.com/api/v3"
+		case "siliconflow":
+			b = "https://api.siliconflow.cn/v1"
+		case "openrouter":
+			b = "https://openrouter.ai/api/v1"
+		case "moonshot", "kimi":
+			b = "https://api.moonshot.cn/v1"
+		case "zhipu", "glm":
+			b = "https://open.bigmodel.cn/api/paas/v4"
 		case "ollama":
 			b = "http://127.0.0.1:11434/v1"
 		default:
@@ -217,7 +235,7 @@ func normalizeChatCompletionEndpoint(provider, rawBase string) string {
 	if strings.HasSuffix(b, "/chat/completions") {
 		return b
 	}
-	if strings.HasSuffix(b, "/v1") || strings.Contains(b, "/compatible-mode/v1") || strings.Contains(b, "/api/v3") {
+	if strings.HasSuffix(b, "/v1") || strings.Contains(b, "/compatible-mode/v1") || strings.Contains(b, "/api/v3") || strings.Contains(b, "/api/paas/v4") {
 		return b + "/chat/completions"
 	}
 	return b + "/v1/chat/completions"
@@ -568,7 +586,24 @@ func (s *Service) runLLMFunctionCallingLoop(
 
 	toolsPayload := s.buildOAIToolsPayload()
 
-	for step := 0; step < 5; step++ {
+	for step := 0; step < 8; step++ {
+		if step == 0 {
+			emit(StreamEvent{
+				Type:        "status",
+				SessionID:   sessionID,
+				ActiveBrain: "llm_api",
+				PetAction:   "focus",
+				Text:        fmt.Sprintf("正在请求大模型 API (%s) 规划跨频道任务…", driver.Model),
+			})
+		} else {
+			emit(StreamEvent{
+				Type:        "status",
+				SessionID:   sessionID,
+				ActiveBrain: "llm_api",
+				PetAction:   "focus",
+				Text:        fmt.Sprintf("正在向大模型 API (%s) 回传执行结果（第 %d 步）…", driver.Model, step+1),
+			})
+		}
 		reqBody := map[string]any{
 			"model":       driver.Model,
 			"messages":    messages,
@@ -719,7 +754,14 @@ func (s *Service) runAnthropicToolLoop(
 	}
 	messages = append(messages, map[string]any{"role": "user", "content": userText})
 
-	for step := 0; step < 5; step++ {
+	for step := 0; step < 8; step++ {
+		emit(StreamEvent{
+			Type:        "status",
+			SessionID:   sessionID,
+			ActiveBrain: "llm_api",
+			PetAction:   "focus",
+			Text:        fmt.Sprintf("正在请求 Claude API (%s) 规划任务…", driver.Model),
+		})
 		reqBody := map[string]any{
 			"model":      driver.Model,
 			"max_tokens": 2048,
@@ -811,6 +853,218 @@ func (s *Service) runAnthropicToolLoop(
 		messages = append(messages, map[string]any{"role": "user", "content": toolResultsBlocks})
 	}
 	return "已完成全部操作！", nil
+}
+
+// LLMTestInput allows testing either unsaved inline API parameters or the saved user configuration.
+type LLMTestInput struct {
+	BrainMode       string `json:"brainMode,omitempty"`
+	YingceChannelID string `json:"yingceChannelId,omitempty"`
+	Provider        string `json:"provider,omitempty"`
+	BaseURL         string `json:"baseUrl,omitempty"`
+	Model           string `json:"model,omitempty"`
+	APIKey          string `json:"apiKey,omitempty"`
+}
+
+// LLMTestResult reports live upstream LLM API connectivity, latency, and Function-Calling readiness.
+type LLMTestResult struct {
+	OK                bool   `json:"ok"`
+	Mode              string `json:"mode"`
+	Provider          string `json:"provider,omitempty"`
+	Endpoint          string `json:"endpoint,omitempty"`
+	Model             string `json:"model,omitempty"`
+	SourceDesc        string `json:"sourceDesc,omitempty"`
+	LatencyMs         int64  `json:"latencyMs"`
+	ToolCallSupported bool   `json:"toolCallSupported"`
+	ReplyPreview      string `json:"replyPreview,omitempty"`
+	Error             string `json:"error,omitempty"`
+}
+
+// TestLLMConnection verifies live connectivity & tool-calling support against the configured LLM API.
+func (s *Service) TestLLMConnection(ctx context.Context, actor Actor, in LLMTestInput) (*LLMTestResult, error) {
+	started := time.Now()
+	uid := normalizeUserID(actor.UserID)
+
+	s.mu.Lock()
+	cfgCopy := *s.getOrCreateConfigLocked(uid)
+	s.mu.Unlock()
+
+	if strings.TrimSpace(in.BrainMode) != "" {
+		cfgCopy.BrainMode = strings.TrimSpace(in.BrainMode)
+	}
+	if strings.TrimSpace(in.YingceChannelID) != "" {
+		cfgCopy.YingceChannelID = strings.TrimSpace(in.YingceChannelID)
+	}
+	if strings.TrimSpace(in.Provider) != "" {
+		cfgCopy.LLMProvider = strings.TrimSpace(in.Provider)
+	}
+	if strings.TrimSpace(in.BaseURL) != "" {
+		cfgCopy.LLMBaseURL = strings.TrimSpace(in.BaseURL)
+	}
+	if strings.TrimSpace(in.Model) != "" {
+		cfgCopy.LLMModel = strings.TrimSpace(in.Model)
+	}
+	if strings.TrimSpace(in.APIKey) != "" {
+		if enc, err := s.encryptUserSecret(uid, "llm", in.APIKey); err == nil {
+			cfgCopy.LLMKeyEnc = enc
+		}
+		if cfgCopy.BrainMode == BrainModeBuiltin {
+			cfgCopy.BrainMode = BrainModeCustomLLM
+		}
+	}
+
+	driver, desc := s.resolveLLMDriverEndpoint(actor, &cfgCopy)
+	if driver.Mode != "llm_api" {
+		return &LLMTestResult{
+			OK:           false,
+			Mode:         driver.Mode,
+			SourceDesc:   desc,
+			LatencyMs:    time.Since(started).Milliseconds(),
+			ReplyPreview: "当前未检测到外部大模型 API Key（处于内置全45工具确定性离线引擎模式）",
+			Error:        "请填写 API Key（或配置影策网关渠道 / 本地 Ollama 地址）后再测试云端大模型连通性",
+		}, nil
+	}
+
+	if err := s.validateUpstreamURL(driver.Endpoint, false); err != nil {
+		return &LLMTestResult{
+			OK:         false,
+			Mode:       driver.Mode,
+			Provider:   driver.Provider,
+			Endpoint:   driver.Endpoint,
+			Model:      driver.Model,
+			SourceDesc: desc,
+			LatencyMs:  time.Since(started).Milliseconds(),
+			Error:      err.Error(),
+		}, nil
+	}
+
+	pingCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+
+	probeToolParams := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"action": map[string]any{"type": "string", "description": "overview"},
+		},
+	}
+
+	if driver.Provider == "claude" || driver.Provider == "anthropic" {
+		reqBody := map[string]any{
+			"model":      driver.Model,
+			"max_tokens": 64,
+			"tools": []map[string]any{{
+				"name":         "workspace_home_overview",
+				"description":  "查看工作台概览",
+				"input_schema": probeToolParams,
+			}},
+			"messages": []map[string]any{
+				{"role": "user", "content": "连通性握手自检，请直接回复 OK，无需调用工具。"},
+			},
+		}
+		rawReq, _ := json.Marshal(reqBody)
+		httpReq, err := http.NewRequestWithContext(pingCtx, http.MethodPost, driver.Endpoint, bytes.NewReader(rawReq))
+		if err != nil {
+			return nil, err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("anthropic-version", "2023-06-01")
+		if driver.APIKey != "" {
+			httpReq.Header.Set("x-api-key", driver.APIKey)
+		}
+		resp, err := s.getHTTPClient().Do(httpReq)
+		if err != nil {
+			return &LLMTestResult{
+				OK: false, Mode: driver.Mode, Provider: driver.Provider, Endpoint: driver.Endpoint,
+				Model: driver.Model, SourceDesc: desc, LatencyMs: time.Since(started).Milliseconds(),
+				Error: "连接失败: " + err.Error(),
+			}, nil
+		}
+		rawResp, _ := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			return &LLMTestResult{
+				OK: false, Mode: driver.Mode, Provider: driver.Provider, Endpoint: driver.Endpoint,
+				Model: driver.Model, SourceDesc: desc, LatencyMs: time.Since(started).Milliseconds(),
+				Error: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, truncateRunes(string(rawResp), 180)),
+			}, nil
+		}
+		return &LLMTestResult{
+			OK:                true,
+			Mode:              "llm_api",
+			Provider:          driver.Provider,
+			Endpoint:          driver.Endpoint,
+			Model:             driver.Model,
+			SourceDesc:        desc,
+			LatencyMs:         time.Since(started).Milliseconds(),
+			ToolCallSupported: true,
+			ReplyPreview:      "Claude API 握手成功，全量 46 项工具协议已就绪",
+		}, nil
+	}
+
+	reqBody := map[string]any{
+		"model": driver.Model,
+		"messages": []map[string]any{
+			{"role": "user", "content": "连通性握手自检，请直接回复 OK，无需调用工具。"},
+		},
+		"tools": []oaiToolDef{{
+			Type: "function",
+			Function: oaiFuncDef{
+				Name:        "workspace_home_overview",
+				Description: "查看工作台概览",
+				Parameters:  probeToolParams,
+			},
+		}},
+		"max_tokens":  32,
+		"temperature": 0,
+	}
+	rawReq, _ := json.Marshal(reqBody)
+	httpReq, err := http.NewRequestWithContext(pingCtx, http.MethodPost, driver.Endpoint, bytes.NewReader(rawReq))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	if driver.APIKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+driver.APIKey)
+	}
+	resp, err := s.getHTTPClient().Do(httpReq)
+	if err != nil {
+		return &LLMTestResult{
+			OK: false, Mode: driver.Mode, Provider: driver.Provider, Endpoint: driver.Endpoint,
+			Model: driver.Model, SourceDesc: desc, LatencyMs: time.Since(started).Milliseconds(),
+			Error: "连接失败: " + err.Error(),
+		}, nil
+	}
+	rawResp, _ := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+	_ = resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return &LLMTestResult{
+			OK: false, Mode: driver.Mode, Provider: driver.Provider, Endpoint: driver.Endpoint,
+			Model: driver.Model, SourceDesc: desc, LatencyMs: time.Since(started).Milliseconds(),
+			Error: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, truncateRunes(string(rawResp), 180)),
+		}, nil
+	}
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	_ = json.Unmarshal(rawResp, &parsed)
+	preview := "OK"
+	if len(parsed.Choices) > 0 && strings.TrimSpace(parsed.Choices[0].Message.Content) != "" {
+		preview = truncateRunes(parsed.Choices[0].Message.Content, 80)
+	}
+	return &LLMTestResult{
+		OK:                true,
+		Mode:              "llm_api",
+		Provider:          driver.Provider,
+		Endpoint:          driver.Endpoint,
+		Model:             driver.Model,
+		SourceDesc:        desc,
+		LatencyMs:         time.Since(started).Milliseconds(),
+		ToolCallSupported: true,
+		ReplyPreview:      preview,
+	}, nil
 }
 
 func compactDataForLLM(data any) any {

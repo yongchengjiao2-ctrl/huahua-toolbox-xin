@@ -53,16 +53,26 @@ export const isInsideWebView2Shell = isInDesktopShell;
 export function PetCompanion() {
   const config = usePetStore((st) => st.config);
   const userId = useConn((st) => (st.user ? st.user.id : "local-admin"));
+  const hudOpen = usePetAgentStore((st) => st.hudOpen);
+  const sending = usePetAgentStore((st) => st.sending);
+  const realtimeState = usePetAgentStore((st) => st.realtimeState);
+  const agentCfg = usePetAgentStore((st) => st.config);
 
   useHotkey("ctrl+shift+a", () => {
     usePetAgentStore.getState().toggleHud();
   });
 
-  // 启动 / 切换账号时同步桌宠状态
+  // 启动 / 切换账号时同步桌宠状态与 AI 智能体 API 配置及 45 频道工具表
   useEffect(() => {
     usePetStore
       .getState()
       .load()
+      .catch(() => {
+        /* 静默失败 */
+      });
+    usePetAgentStore
+      .getState()
+      .loadInitial()
       .catch(() => {
         /* 静默失败 */
       });
@@ -116,10 +126,58 @@ export function PetCompanion() {
     };
   }, []);
 
-  const showBrowserPet = Boolean(config && config.enabled && !isInDesktopShell());
+  const inShell = isInDesktopShell();
+  const effectiveConfig: PetConfig = config || {
+    enabled: true,
+    characterId: "huahua-kitten",
+    characterName: PET_DEFAULT_NAME,
+    action: "idle",
+    sizePx: 156,
+    topMost: true,
+  };
+  const showBrowserPet = !inShell && effectiveConfig.enabled !== false && !hudOpen;
+  const apiReady = Boolean(
+    agentCfg &&
+      (agentCfg.hasLlmKey ||
+        (agentCfg.activeBrainSummary && !agentCfg.activeBrainSummary.includes("免配置离线")))
+  );
+  const inRealtime = realtimeState !== "idle";
+  const personaName = agentCfg?.personaName || "花花";
+
   return (
     <>
-      {showBrowserPet && <BrowserPet config={config!} />}
+      {showBrowserPet && <BrowserPet config={effectiveConfig} />}
+      {!inShell &&
+        createPortal(
+          <div className={s.dockWrap}>
+            <button
+              type="button"
+              className={clsx(s.dockBtn, hudOpen && s.dockBtnActive)}
+              title="点击打开花花桌宠指令面板，可在任意界面跨频道派发全箱 45 项任务 (Ctrl+Shift+A)"
+              onClick={() => usePetAgentStore.getState().toggleHud()}
+            >
+              <PetAvatar
+                characterId={effectiveConfig.characterId || "huahua-kitten"}
+                action={sending ? "focus" : inRealtime ? "wave" : "idle"}
+                size={26}
+              />
+              <span>
+                {hudOpen
+                  ? `收起${personaName}`
+                  : sending
+                    ? `${personaName}执行中…`
+                    : inRealtime
+                      ? `${personaName}通话中`
+                      : `${personaName} · 点我派活`}
+              </span>
+              <span
+                className={clsx(s.dockStatusDot, (apiReady || inRealtime) && s.dockStatusDotApi)}
+                title={apiReady ? `API已接入: ${agentCfg?.activeBrainSummary}` : "点击打开面板可接入 API 或直接派发任务"}
+              />
+            </button>
+          </div>,
+          document.body
+        )}
       <PetAgentHud mode="floating" />
     </>
   );

@@ -197,3 +197,34 @@ export interface PetStreamEvent {
   response?: PetChatResponse;
   error?: string;
 }
+
+export interface PetLLMTestResult {
+  ok: boolean;
+  mode: string;
+  provider?: string;
+  endpoint?: string;
+  model?: string;
+  sourceDesc?: string;
+  latencyMs: number;
+  toolCallSupported: boolean;
+  replyPreview?: string;
+  error?: string;
+}
+
+export interface PetDirEntry {
+  name: string;
+  path: string;
+}
+
+export interface PetBrowseDirsResult {
+  ok: boolean;
+  currentPath: string;
+  parentPath?: string;
+  quickRoots: PetDirEntry[];
+  directories: PetDirEntry[];
+  videoCount: number;
+  audioCount: number;
+  subtitleCount: number;
+  scriptCount: number;
+  sampleFiles?: string[];
+}

@@ -88,8 +88,57 @@ func extractColonPayload(text string) string {
 	return ""
 }
 
-// planBuiltinToolCalls deterministically maps natural-language user instructions into real AgentToolSpec calls.
+var reCompoundSplit = regexp.MustCompile(`(?:[；;\n]+|[，,]\s*(?:顺便|再帮我|然后再|然后|同时|另外|并且|接着|再)\s*)`)
+
+// planBuiltinToolCalls deterministically maps single or multi-channel compound instructions into real AgentToolSpec calls.
 func (s *Service) planBuiltinToolCalls(userText, contextPath string) ([]ToolCall, string) {
+	msg := strings.TrimSpace(userText)
+	if msg == "" && strings.TrimSpace(contextPath) == "" {
+		return nil, "wave"
+	}
+
+	allPaths := extractPathsFromText(msg, contextPath)
+	sharedPrimaryPath := contextPath
+	if len(allPaths) > 0 {
+		sharedPrimaryPath = allPaths[0]
+	}
+
+	// Check if user issued a multi-channel compound instruction (e.g. "粗剪 X，顺便检测黑边，再记一条备忘录：...")
+	clauses := reCompoundSplit.Split(msg, -1)
+	if len(clauses) >= 2 {
+		var combined []ToolCall
+		seenKey := map[string]bool{}
+		finalAction := "wave"
+		for _, rawClause := range clauses {
+			c := strings.TrimSpace(rawClause)
+			if c == "" {
+				continue
+			}
+			subCalls, subAct := s.planSingleClauseToolCalls(c, sharedPrimaryPath)
+			for _, sc := range subCalls {
+				// Avoid falling back to generic edit_video_project for non-editing sub-clauses that merely inherited sharedPrimaryPath
+				if sc.Name == "edit_video_project" && len(extractPathsFromText(c, "")) == 0 && !containsAny(strings.ToLower(c), "剪辑", "精剪", "去气口", "变速") {
+					continue
+				}
+				dedupKey := fmt.Sprintf("%s:%v", sc.Name, sc.Arguments)
+				if !seenKey[dedupKey] {
+					seenKey[dedupKey] = true
+					combined = append(combined, sc)
+					if subAct == "focus" || subAct == "jump" {
+						finalAction = subAct
+					}
+				}
+			}
+		}
+		if len(combined) >= 2 {
+			return combined, finalAction
+		}
+	}
+
+	return s.planSingleClauseToolCalls(msg, contextPath)
+}
+
+func (s *Service) planSingleClauseToolCalls(userText, contextPath string) ([]ToolCall, string) {
 	msg := strings.TrimSpace(userText)
 	low := strings.ToLower(msg)
 	paths := extractPathsFromText(msg, contextPath)

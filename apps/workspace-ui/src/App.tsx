@@ -46,7 +46,7 @@ export function App() {
       ) : (
         <AppShell />
       )}
-      {form === "main" && phase === "ready" && <PetCompanion />}
+      {(form === "main" || form === "detached") && phase === "ready" && <PetCompanion />}
       <AccountDialogs />
       <SystemDialogs />
       <ConfirmHost />

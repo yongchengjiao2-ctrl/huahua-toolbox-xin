@@ -8,10 +8,12 @@ import { usePetStore } from "./store";
 import type {
   PetAgentConfigView,
   PetAgentToolSpec,
+  PetBrowseDirsResult,
   PetChatMessage,
   PetChatResponse,
   PetChatSession,
   PetClientCommand,
+  PetLLMTestResult,
   PetToolCall,
   PetToolExecutionOutput,
   PetVoiceCapabilities,
@@ -41,6 +43,7 @@ interface PetAgentStore {
   activeSessionId: string;
   messages: PetChatMessage[];
   attachedPath: string;
+  autoJumpOnFinish: boolean;
 
   // Streaming turn state
   sending: boolean;
@@ -62,15 +65,18 @@ interface PetAgentStore {
   setHudOpen: (open: boolean) => void;
   toggleHud: () => void;
   setAttachedPath: (p: string) => void;
+  setAutoJumpOnFinish: (v: boolean) => void;
   showBubble: (text: string, tone?: "info" | "working" | "done" | "voice", durationMs?: number) => void;
 
   loadInitial: () => Promise<void>;
   saveConfig: (patch: Record<string, any>) => Promise<PetAgentConfigView | null>;
+  testLLMConnection: (input?: Record<string, any>) => Promise<PetLLMTestResult>;
+  browseDirectories: (path?: string) => Promise<PetBrowseDirsResult>;
   selectSession: (sessionId: string) => void;
   createNewSession: (title?: string) => Promise<void>;
   deleteSession: (sessionId: string) => Promise<void>;
 
-  sendInstruction: (text: string, opts?: { source?: string; speakReply?: boolean }) => Promise<PetChatResponse | null>;
+  sendInstruction: (text: string, opts?: { source?: string; speakReply?: boolean; autoOpenOverride?: boolean }) => Promise<PetChatResponse | null>;
   cancelSending: () => void;
 
   startPushToTalk: () => Promise<void>;
@@ -105,6 +111,7 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
   activeSessionId: "",
   messages: [],
   attachedPath: "",
+  autoJumpOnFinish: false,
 
   sending: false,
   streamingText: "",
@@ -138,6 +145,10 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
     if (activeRealtime) {
       activeRealtime.updateContext(cleaned, useRoute.getState().toolId);
     }
+  },
+
+  setAutoJumpOnFinish: (v) => {
+    set({ autoJumpOnFinish: Boolean(v) });
   },
 
   showBubble: (text, tone = "info", durationMs = 5200) => {
@@ -201,6 +212,18 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
       });
     }
     return res?.config || null;
+  },
+
+  testLLMConnection: async (input = {}) => {
+    return api<PetLLMTestResult>("/api/v1/pet-agent/test-llm", {
+      method: "POST",
+      body: input,
+    });
+  },
+
+  browseDirectories: async (path = "") => {
+    const q = path ? `?path=${encodeURIComponent(path)}` : "";
+    return api<PetBrowseDirsResult>(`/api/v1/pet-agent/browse-dirs${q}`);
   },
 
   selectSession: (sessionId) => {
@@ -275,6 +298,7 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
 
     const cfg = get().config;
     const wantTTS = opts.speakReply ?? Boolean(cfg?.voice?.autoSpeak);
+    const shouldAutoOpen = opts.autoOpenOverride ?? get().autoJumpOnFinish;
     const displayText = trimmed || `帮我剪辑处理路径 ${attached}`;
 
     const optimisticUserMsg: PetChatMessage = {
@@ -288,11 +312,11 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
     set((s) => ({
       sending: true,
       streamingText: "",
-      statusHint: "正在解析指令…",
+      statusHint: "正在解析指令并调度对应频道…",
       liveTools: [],
       messages: [...s.messages, optimisticUserMsg],
     }));
-    get().showBubble("收到指令，正在为您干活…", "working", 15000);
+    get().showBubble("收到指令，正在跨频道为您干活…", "working", 15000);
 
     let finalResp: PetChatResponse | null = null;
 
@@ -305,6 +329,7 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
           contextPath: attached,
           currentToolId: useRoute.getState().toolId,
           synthesizeTts: wantTTS,
+          autoOpenTool: shouldAutoOpen,
         },
         (ev) => {
           switch (ev.type) {
@@ -359,6 +384,9 @@ export const usePetAgentStore = create<PetAgentStore>((set, get) => ({
               if (ev.response) {
                 finalResp = ev.response;
                 const r = ev.response as PetChatResponse;
+                if (r.fallbackReason) {
+                  toast.info(r.fallbackReason);
+                }
                 set((s) => {
                   const updatedMessages = [...s.messages, r.message];
                   const existingIdx = s.sessions.findIndex((x) => x.id === r.sessionId);

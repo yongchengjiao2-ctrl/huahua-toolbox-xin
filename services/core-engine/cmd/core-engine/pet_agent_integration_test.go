@@ -313,3 +313,99 @@ func TestPetAgent_LLMFunctionCalling_VoiceAndRealtimeWebSocket(t *testing.T) {
 		t.Fatalf("realtime ws incomplete flow: toolDone=%v audioSentence=%v responseDone=%v", sawToolDone, sawAudioSentence, sawResponseDone)
 	}
 }
+
+func TestPetAgent_CrossChannelCompoundAndApiProbe(t *testing.T) {
+	tmp := t.TempDir()
+	app, err := BuildApp(AppConfig{
+		Mode:    "local",
+		DataDir: filepath.Join(tmp, "data"),
+	})
+	if err != nil {
+		t.Fatalf("BuildApp failed: %v", err)
+	}
+	defer app.Shutdown()
+	srv := httptest.NewServer(app.Handler)
+	defer srv.Close()
+
+	// 1. Default pet state should be enabled out of the box so bottom-right Huahua Pet renders immediately
+	petResp, err := http.Get(srv.URL + "/api/v1/ecosystem/pets/state")
+	if err != nil || petResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET pets/state failed: %v", err)
+	}
+	var petBody struct {
+		State struct {
+			Enabled bool `json:"enabled"`
+		} `json:"state"`
+	}
+	_ = json.NewDecoder(petResp.Body).Decode(&petBody)
+	_ = petResp.Body.Close()
+	if !petBody.State.Enabled {
+		t.Fatalf("expected default pet state Enabled=true for bottom-right pet button, got false")
+	}
+
+	// 2. Prepare media dir and verify /api/v1/pet-agent/browse-dirs
+	mediaDir := filepath.Join(tmp, "ep_clips")
+	_ = os.MkdirAll(mediaDir, 0o755)
+	wav := petagent.WrapPCM16ToWAV(make([]byte, 16000*2), 16000)
+	_ = os.WriteFile(filepath.Join(mediaDir, "01.wav"), wav, 0o644)
+	_ = os.WriteFile(filepath.Join(mediaDir, "01.srt"), []byte("1\n00:00:00,000 --> 00:00:01,000\n台词\n"), 0o644)
+
+	browseResp, err := http.Get(srv.URL + "/api/v1/pet-agent/browse-dirs?path=" + mediaDir)
+	if err != nil || browseResp.StatusCode != http.StatusOK {
+		t.Fatalf("browse-dirs failed: %v", err)
+	}
+	var browseOut petagent.BrowseDirsResult
+	_ = json.NewDecoder(browseResp.Body).Decode(&browseOut)
+	_ = browseResp.Body.Close()
+	if !browseOut.OK || browseOut.AudioCount != 1 || browseOut.SubtitleCount != 1 {
+		t.Fatalf("unexpected browse-dirs result: %+v", browseOut)
+	}
+
+	// 3. Test live /api/v1/pet-agent/test-llm endpoint against mock OpenAI API
+	mockLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"OK"}}]}`))
+	}))
+	defer mockLLM.Close()
+
+	probePayload, _ := json.Marshal(petagent.LLMTestInput{
+		BrainMode: "custom_llm",
+		Provider:  "deepseek",
+		BaseURL:   mockLLM.URL + "/v1",
+		Model:     "deepseek-chat",
+		APIKey:    "sk-test-probe-key-123456",
+	})
+	probeResp, err := http.Post(srv.URL+"/api/v1/pet-agent/test-llm", "application/json", bytes.NewReader(probePayload))
+	if err != nil || probeResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST test-llm failed: %v", err)
+	}
+	var probeOut petagent.LLMTestResult
+	_ = json.NewDecoder(probeResp.Body).Decode(&probeOut)
+	_ = probeResp.Body.Close()
+	if !probeOut.OK || !probeOut.ToolCallSupported || probeOut.Mode != "llm_api" {
+		t.Fatalf("expected test-llm OK with toolCallSupported, got: %+v", probeOut)
+	}
+
+	// 4. Test 3-channel compound background dispatch from a single sentence (autoOpenTool=false)
+	autoOpenFalse := false
+	compoundReq, _ := json.Marshal(petagent.ChatRequest{
+		Message:       "帮我把 " + mediaDir + " 粗剪成 9:16 竖屏，顺便检测一下黑边，再记一条备忘录：跨频道连招测试已完成",
+		CurrentToolID: "831-episode-download",
+		AutoOpenTool:  &autoOpenFalse,
+	})
+	compResp, err := http.Post(srv.URL+"/api/v1/pet-agent/chat", "application/json", bytes.NewReader(compoundReq))
+	if err != nil || compResp.StatusCode != http.StatusOK {
+		t.Fatalf("compound chat failed: %v", err)
+	}
+	var compOut petagent.ChatResponse
+	_ = json.NewDecoder(compResp.Body).Decode(&compOut)
+	_ = compResp.Body.Close()
+	if len(compOut.ToolResults) != 3 {
+		t.Fatalf("expected 3 cross-channel tool executions in 1 turn, got %d: %+v", len(compOut.ToolResults), compOut.ToolResults)
+	}
+	for _, cmd := range compOut.ClientCommands {
+		if cmd.Type == "open_tool" {
+			t.Fatalf("expected open_tool suppressed when autoOpenTool=false, got %+v", cmd)
+		}
+	}
+}

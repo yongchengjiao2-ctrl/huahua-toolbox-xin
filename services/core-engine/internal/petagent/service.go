@@ -1130,3 +1130,147 @@ func strSliceArg(args map[string]any, keys ...string) []string {
 	}
 	return nil
 }
+
+// DirectoryEntry represents a subdirectory or media root shown in the Pet Agent inline folder browser.
+type DirectoryEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// BrowseDirsResult returns navigable local directories and media file counts for the Pet Agent folder selector.
+type BrowseDirsResult struct {
+	OK            bool             `json:"ok"`
+	CurrentPath   string           `json:"currentPath"`
+	ParentPath    string           `json:"parentPath,omitempty"`
+	QuickRoots    []DirectoryEntry `json:"quickRoots"`
+	Directories   []DirectoryEntry `json:"directories"`
+	VideoCount    int              `json:"videoCount"`
+	AudioCount    int              `json:"audioCount"`
+	SubtitleCount int              `json:"subtitleCount"`
+	ScriptCount   int              `json:"scriptCount"`
+	SampleFiles   []string         `json:"sampleFiles,omitempty"`
+}
+
+// BrowseLocalDirectories lists local directories and media counts so web/preview users can pick folders inline.
+func (s *Service) BrowseLocalDirectories(actor Actor, rawPath string) (*BrowseDirsResult, error) {
+	if s.mode == "server" && !actor.IsAdmin {
+		return nil, errors.New("云端多租户模式下不支持直接浏览宿主机目录，请直接输入云盘或工作区相对路径")
+	}
+
+	var quickRoots []DirectoryEntry
+	seenRoot := map[string]bool{}
+	addRoot := func(label, p string) {
+		if strings.TrimSpace(p) == "" {
+			return
+		}
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return
+		}
+		info, err := os.Stat(abs)
+		if err != nil || !info.IsDir() || seenRoot[abs] {
+			return
+		}
+		seenRoot[abs] = true
+		quickRoots = append(quickRoots, DirectoryEntry{Name: label, Path: abs})
+	}
+
+	homeDir, _ := os.UserHomeDir()
+	if homeDir != "" {
+		addRoot("实测短剧素材库", filepath.Join(homeDir, "demo_media", "霸总归来_素材"))
+		addRoot("实测媒体目录", filepath.Join(homeDir, "demo_media"))
+		addRoot("用户主目录", homeDir)
+		addRoot("桌面 Desktop", filepath.Join(homeDir, "Desktop"))
+	}
+	if wd, err := os.Getwd(); err == nil {
+		addRoot("当前工作区", wd)
+	}
+	for _, drv := range []string{"C:\\", "D:\\", "E:\\", "F:\\", "G:\\"} {
+		if info, err := os.Stat(drv); err == nil && info.IsDir() {
+			addRoot("磁盘 "+drv, drv)
+		}
+	}
+
+	target := strings.TrimSpace(rawPath)
+	if target == "" {
+		if len(quickRoots) > 0 {
+			target = quickRoots[0].Path
+		} else if homeDir != "" {
+			target = homeDir
+		} else {
+			target = "."
+		}
+	}
+
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(absTarget)
+	if err != nil {
+		return nil, fmt.Errorf("路径不存在或无法访问: %s", absTarget)
+	}
+	if !info.IsDir() {
+		absTarget = filepath.Dir(absTarget)
+	}
+
+	entries, err := os.ReadDir(absTarget)
+	if err != nil {
+		return nil, fmt.Errorf("无法读取目录 %s: %w", absTarget, err)
+	}
+
+	out := &BrowseDirsResult{
+		OK:          true,
+		CurrentPath: absTarget,
+		QuickRoots:  quickRoots,
+		Directories: make([]DirectoryEntry, 0, 32),
+	}
+	parent := filepath.Dir(absTarget)
+	if parent != "" && parent != absTarget {
+		out.ParentPath = parent
+	}
+
+	for _, ent := range entries {
+		name := ent.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		full := filepath.Join(absTarget, name)
+		if ent.IsDir() {
+			if len(out.Directories) < 80 {
+				out.Directories = append(out.Directories, DirectoryEntry{
+					Name: name,
+					Path: full,
+				})
+			}
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(name))
+		switch {
+		case videoExts[ext]:
+			out.VideoCount++
+			if len(out.SampleFiles) < 6 {
+				out.SampleFiles = append(out.SampleFiles, name)
+			}
+		case audioExts[ext]:
+			out.AudioCount++
+			if len(out.SampleFiles) < 6 {
+				out.SampleFiles = append(out.SampleFiles, name)
+			}
+		case subtitleExts[ext]:
+			out.SubtitleCount++
+			if len(out.SampleFiles) < 6 {
+				out.SampleFiles = append(out.SampleFiles, name)
+			}
+		case scriptExts[ext]:
+			out.ScriptCount++
+			if len(out.SampleFiles) < 6 {
+				out.SampleFiles = append(out.SampleFiles, name)
+			}
+		}
+	}
+	sort.Slice(out.Directories, func(i, j int) bool {
+		return naturalLess(out.Directories[i].Name, out.Directories[j].Name)
+	})
+	return out, nil
+}
