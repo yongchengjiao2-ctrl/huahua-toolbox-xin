@@ -39,6 +39,9 @@ type ChannelRecord struct {
 	BaseURL            string       `json:"baseUrl"`
 	ExecutionMode      string       `json:"executionMode"` // "upstream" (real HTTP) | "local_synth" (deterministic verifiable studio media)
 	DefaultModel       string       `json:"defaultModel,omitempty"`
+	Models             []string     `json:"models,omitempty"`
+	Capabilities       []Capability `json:"capabilities,omitempty"`
+	RateMultiplier     float64      `json:"rateMultiplier,omitempty"`
 	AllowLocalEndpoint bool         `json:"allowLocalEndpoint,omitempty"`
 	Enabled            bool         `json:"enabled"`
 	Version            int64        `json:"version"`
@@ -56,6 +59,9 @@ type ChannelPublicView struct {
 	BaseURL            string            `json:"baseUrl"`
 	ExecutionMode      string            `json:"executionMode"`
 	DefaultModel       string            `json:"defaultModel,omitempty"`
+	Models             []string          `json:"models,omitempty"`
+	Capabilities       []Capability      `json:"capabilities,omitempty"`
+	RateMultiplier     float64           `json:"rateMultiplier,omitempty"`
 	AllowLocalEndpoint bool              `json:"allowLocalEndpoint,omitempty"`
 	Enabled            bool              `json:"enabled"`
 	Version            int64             `json:"version"`
@@ -73,27 +79,85 @@ type SaveChannelInput struct {
 	BaseURL            string            `json:"baseUrl"`
 	ExecutionMode      string            `json:"executionMode"` // "upstream" or "local_synth"
 	DefaultModel       string            `json:"defaultModel"`
+	Models             []string          `json:"models,omitempty"`
+	Capabilities       []Capability      `json:"capabilities,omitempty"`
+	RateMultiplier     float64           `json:"rateMultiplier,omitempty"`
 	AllowLocalEndpoint *bool             `json:"allowLocalEndpoint,omitempty"`
 	Enabled            bool              `json:"enabled"`
 	Credentials        map[string]string `json:"credentials"` // e.g. {"apiKey": "sk-...", "secretKey": "..."}
 
 	fromJSON   bool
 	enabledSet bool
+	modelsSet  bool
+	rateSet    bool
+}
+
+func splitLooseModels(raw any) []string {
+	var out []string
+	seen := make(map[string]bool)
+	add := func(s string) {
+		clean := SanitizeInputText(s)
+		if clean == "" || seen[strings.ToLower(clean)] {
+			return
+		}
+		seen[strings.ToLower(clean)] = true
+		out = append(out, clean)
+	}
+	switch v := raw.(type) {
+	case string:
+		for _, part := range strings.FieldsFunc(v, func(r rune) bool {
+			return r == ',' || r == ';' || r == '\n' || r == '\r' || r == '，'
+		}) {
+			add(part)
+		}
+	case []string:
+		for _, item := range v {
+			add(item)
+		}
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				add(s)
+			}
+		}
+	}
+	return out
 }
 
 func (in *SaveChannelInput) UnmarshalJSON(data []byte) error {
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	// Handle flexible "models" string or array before strict struct unmarshal
+	var looseModels []string
+	if mVal, ok := raw["models"]; ok {
+		in.modelsSet = true
+		looseModels = splitLooseModels(mVal)
+		delete(raw, "models")
+	} else if mVal, ok := raw["supportedModels"]; ok {
+		in.modelsSet = true
+		looseModels = splitLooseModels(mVal)
+	}
+	cleanedData, _ := json.Marshal(raw)
+
 	type alias SaveChannelInput
 	var a alias
-	if err := json.Unmarshal(data, &a); err != nil {
+	if err := json.Unmarshal(cleanedData, &a); err != nil {
 		return err
 	}
 	*in = SaveChannelInput(a)
 	in.fromJSON = true
+	if len(looseModels) > 0 || in.modelsSet {
+		in.Models = looseModels
+	}
 
-	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err == nil && raw != nil {
+	if raw != nil {
 		if _, ok := raw["enabled"]; ok {
 			in.enabledSet = true
+		}
+		if _, ok := raw["rateMultiplier"]; ok {
+			in.rateSet = true
 		}
 		if in.ProviderID == "" {
 			in.ProviderID = firstNonEmptyStr(raw, "protocol", "provider", "provider_id")
@@ -361,6 +425,44 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 		}
 	}
 
+	models := splitLooseModels(in.Models)
+	if !in.modelsSet && existing != nil {
+		models = append([]string(nil), existing.Models...)
+	}
+	defaultModel := SanitizeInputText(in.DefaultModel)
+	if defaultModel != "" {
+		hasDef := false
+		for _, m := range models {
+			if strings.EqualFold(m, defaultModel) {
+				hasDef = true
+				break
+			}
+		}
+		if !hasDef {
+			models = append([]string{defaultModel}, models...)
+		}
+	}
+
+	var caps []Capability
+	if len(in.Capabilities) > 0 {
+		caps = append(caps, in.Capabilities...)
+	} else if existing != nil && len(existing.Capabilities) > 0 {
+		caps = append(caps, existing.Capabilities...)
+	} else if provDesc != nil && len(provDesc.Provider.Capabilities) > 0 {
+		caps = append(caps, provDesc.Provider.Capabilities...)
+	}
+
+	rateMult := in.RateMultiplier
+	if !in.rateSet && existing != nil && existing.RateMultiplier > 0 {
+		rateMult = existing.RateMultiplier
+	}
+	if rateMult <= 0 {
+		rateMult = 1.0
+	}
+	if rateMult > 20.0 {
+		rateMult = 20.0
+	}
+
 	rec := &ChannelRecord{
 		ID:                 chID,
 		Scope:              scope,
@@ -368,7 +470,10 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 		ProviderID:         providerID,
 		BaseURL:            baseURL,
 		ExecutionMode:      execMode,
-		DefaultModel:       SanitizeInputText(in.DefaultModel),
+		DefaultModel:       defaultModel,
+		Models:             models,
+		Capabilities:       caps,
+		RateMultiplier:     rateMult,
 		AllowLocalEndpoint: allowLocal,
 		Enabled:            enabled,
 		Version:            ver,
@@ -381,6 +486,43 @@ func (cs *ChannelStore) SaveChannel(actorUserID string, isAdmin bool, in SaveCha
 		return nil, err
 	}
 	return cs.toPublicViewForRoleLocked(rec, true), nil
+}
+
+// SetChannelEnabled toggles a system channel online/offline without requiring re-entry of encrypted credentials.
+func (cs *ChannelStore) SetChannelEnabled(_ string, isAdmin bool, channelID string, enabled bool) (*ChannelPublicView, error) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if !isAdmin {
+		return nil, fmt.Errorf("%w：仅平台管理员可启停官方模型渠道", ErrChannelForbidden)
+	}
+	rec, ok := cs.channels[strings.TrimSpace(channelID)]
+	if !ok || rec.Scope != ScopeSystem {
+		return nil, ErrChannelNotFound
+	}
+	rec.Enabled = enabled
+	rec.Version++
+	rec.UpdatedAt = time.Now()
+	if err := cs.saveLocked(); err != nil {
+		return nil, err
+	}
+	return cs.toPublicViewForRoleLocked(rec, true), nil
+}
+
+// ListActiveUpstreamChannels returns cloned records of enabled non-local_synth official channels.
+func (cs *ChannelStore) ListActiveUpstreamChannels() []*ChannelRecord {
+	cs.mu.RLock()
+	defer cs.mu.RUnlock()
+	var out []*ChannelRecord
+	for _, rec := range cs.channels {
+		if rec != nil && rec.Scope == ScopeSystem && rec.Enabled && rec.ExecutionMode != "local_synth" && rec.ID != "sys-yingce-studio" {
+			cp := *rec
+			cp.Models = append([]string(nil), rec.Models...)
+			cp.Capabilities = append([]Capability(nil), rec.Capabilities...)
+			out = append(out, &cp)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
 }
 
 func (cs *ChannelStore) DeleteChannel(actorUserID string, isAdmin bool, channelID string) error {
@@ -423,7 +565,12 @@ func (cs *ChannelStore) ListVisibleChannels(_ string, isAdmin bool) []*ChannelPu
 }
 
 // ResolveForTask picks the matching OFFICIAL ScopeSystem channel and decrypts credentials in memory only for the active task.
-func (cs *ChannelStore) ResolveForTask(_ string, explicitChannelID, providerID string) (*ChannelRecord, map[string]string, error) {
+func (cs *ChannelStore) ResolveForTask(userID, explicitChannelID, providerID string) (*ChannelRecord, map[string]string, error) {
+	return cs.ResolveForTaskWithModel(userID, explicitChannelID, providerID, "")
+}
+
+// ResolveForTaskWithModel prefers an official upstream channel explicitly supporting selectedModel, then providerID, then relay, then local_synth fallback.
+func (cs *ChannelStore) ResolveForTaskWithModel(_ string, explicitChannelID, providerID, selectedModel string) (*ChannelRecord, map[string]string, error) {
 	cs.mu.RLock()
 	defer cs.mu.RUnlock()
 
@@ -440,6 +587,20 @@ func (cs *ChannelStore) ResolveForTask(_ string, explicitChannelID, providerID s
 		}
 		if cs.registry != nil && cs.registry.CanonicalProviderID(recProv) == canonReqProv {
 			return true
+		}
+		return false
+	}
+	matchModel := func(rec *ChannelRecord, mdl string) bool {
+		if mdl == "" || rec == nil {
+			return false
+		}
+		if strings.EqualFold(strings.TrimSpace(rec.DefaultModel), mdl) {
+			return true
+		}
+		for _, item := range rec.Models {
+			if strings.EqualFold(strings.TrimSpace(item), mdl) {
+				return true
+			}
 		}
 		return false
 	}
@@ -465,12 +626,25 @@ func (cs *ChannelStore) ResolveForTask(_ string, explicitChannelID, providerID s
 		}
 		sort.Strings(ids)
 
+		// Priority 0: Upstream channel explicitly declaring selectedModel in DefaultModel or Models list
+		if strings.TrimSpace(selectedModel) != "" {
+			for _, id := range ids {
+				rec := cs.channels[id]
+				if rec.Enabled && rec.Scope == ScopeSystem && rec.ID != "sys-yingce-studio" && matchModel(rec, strings.TrimSpace(selectedModel)) {
+					chosen = rec
+					break
+				}
+			}
+		}
+
 		// Priority 1: Admin-configured official ScopeSystem upstream channel matching providerID
-		for _, id := range ids {
-			rec := cs.channels[id]
-			if rec.Enabled && rec.Scope == ScopeSystem && rec.ID != "sys-yingce-studio" && matchProvider(rec.ProviderID) {
-				chosen = rec
-				break
+		if chosen == nil {
+			for _, id := range ids {
+				rec := cs.channels[id]
+				if rec.Enabled && rec.Scope == ScopeSystem && rec.ID != "sys-yingce-studio" && matchProvider(rec.ProviderID) {
+					chosen = rec
+					break
+				}
 			}
 		}
 		// Priority 2: Official ScopeSystem OpenAI-compatible relay/aggregator channel for text/compatible tasks
@@ -592,7 +766,23 @@ func (cs *ChannelStore) ProbeChannel(ctx context.Context, actorUserID string, is
 		}
 	}
 
-	return ProbeChannel(ctx, client, reg, req)
+	res := ProbeChannel(ctx, client, reg, req)
+	if res.Connected && stored != nil && len(res.DiscoveredModels) > 0 {
+		cs.mu.Lock()
+		if cur, ok := cs.channels[stored.ID]; ok {
+			merged := splitLooseModels(append(append([]string(nil), cur.Models...), res.DiscoveredModels...))
+			if len(merged) != len(cur.Models) {
+				cur.Models = merged
+				if cur.DefaultModel == "" && len(merged) > 0 {
+					cur.DefaultModel = merged[0]
+				}
+				cur.UpdatedAt = time.Now()
+				_ = cs.saveLocked()
+			}
+		}
+		cs.mu.Unlock()
+	}
+	return res
 }
 
 func (cs *ChannelStore) toPublicViewForRoleLocked(rec *ChannelRecord, isAdmin bool) *ChannelPublicView {
@@ -616,6 +806,20 @@ func (cs *ChannelStore) toPublicViewForRoleLocked(rec *ChannelRecord, isAdmin bo
 		pubBaseURL = rec.BaseURL
 		cfgDigest = rec.ConfigDigest
 	}
+	rateMult := rec.RateMultiplier
+	if rateMult <= 0 {
+		rateMult = 1.0
+	}
+	var caps []Capability
+	if len(rec.Capabilities) > 0 {
+		caps = append(caps, rec.Capabilities...)
+	} else if cs.registry != nil && rec.ProviderID != "" && rec.ProviderID != "*" {
+		if desc, ok := cs.registry.FindProvider(rec.ProviderID); ok {
+			caps = append(caps, desc.Provider.Capabilities...)
+		}
+	} else if rec.ProviderID == "*" {
+		caps = []Capability{CapabilityText, CapabilityImage, CapabilityVideo, CapabilityAudio}
+	}
 	view := &ChannelPublicView{
 		ID:                 rec.ID,
 		Scope:              rec.Scope,
@@ -624,6 +828,9 @@ func (cs *ChannelStore) toPublicViewForRoleLocked(rec *ChannelRecord, isAdmin bo
 		BaseURL:            pubBaseURL,
 		ExecutionMode:      rec.ExecutionMode,
 		DefaultModel:       rec.DefaultModel,
+		Models:             append([]string(nil), rec.Models...),
+		Capabilities:       caps,
+		RateMultiplier:     rateMult,
 		AllowLocalEndpoint: isAdmin && rec.AllowLocalEndpoint,
 		Enabled:            rec.Enabled,
 		Version:            rec.Version,

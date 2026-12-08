@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.5.0.0")]
-[assembly: AssemblyFileVersion("6.5.0.0")]
+[assembly: AssemblyVersion("6.6.0.0")]
+[assembly: AssemblyFileVersion("6.6.0.0")]
 
 namespace HuahuaSetup
 {
@@ -655,6 +655,16 @@ namespace HuahuaSetup
                             targetDir,
                             mainExePath,
                             "启动 花花工具箱（本机与云端双模创作工作台）");
+                        string canvasExePath = Path.Combine(targetDir, "HuahuaCanvas.exe");
+                        if (File.Exists(canvasExePath))
+                        {
+                            CreateShortcut(
+                                Path.Combine(desktopDir, "花花画布.lnk"),
+                                canvasExePath,
+                                targetDir,
+                                canvasExePath,
+                                "启动 花花画布（独立任务栏 AI 漫剧与影视无限画布）");
+                        }
                         string editExePath = Path.Combine(targetDir, "HuahuaEdit.exe");
                         if (File.Exists(editExePath))
                         {
@@ -681,6 +691,16 @@ namespace HuahuaSetup
                             targetDir,
                             mainExePath,
                             "启动 花花工具箱");
+                        string canvasExePath = Path.Combine(targetDir, "HuahuaCanvas.exe");
+                        if (File.Exists(canvasExePath))
+                        {
+                            CreateShortcut(
+                                Path.Combine(groupDir, "花花画布.lnk"),
+                                canvasExePath,
+                                targetDir,
+                                canvasExePath,
+                                "启动 花花画布");
+                        }
                         string editExePath = Path.Combine(targetDir, "HuahuaEdit.exe");
                         if (File.Exists(editExePath))
                         {
@@ -714,7 +734,7 @@ namespace HuahuaSetup
                 string uninstallExe = Path.Combine(targetDir, "Uninstall.exe");
 
                 key.SetValue("DisplayName", ShortcutDisplayName, RegistryValueKind.String);
-                key.SetValue("DisplayVersion", "6.5.0", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", "6.6.0", RegistryValueKind.String);
                 key.SetValue("Publisher", "Huahua Studio", RegistryValueKind.String);
                 key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", mainExe, RegistryValueKind.String);

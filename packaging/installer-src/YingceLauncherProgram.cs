@@ -6,12 +6,12 @@ using System.Reflection;
 using System.Text;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("花花影策 · 无限画布独立端")]
-[assembly: AssemblyDescription("花花影策无限画布独立启动器（官方统一算力网关 + 小组额度联动）")]
+[assembly: AssemblyTitle("花花画布 · AI 漫剧与影视无限画布")]
+[assembly: AssemblyDescription("花花画布独立桌面客户端（与花花工具箱统一账号、积分计费及 API 节点无缝联动）")]
 [assembly: AssemblyCompany("Huahua Studio")]
-[assembly: AssemblyProduct("花花影策")]
-[assembly: AssemblyVersion("6.5.0.0")]
-[assembly: AssemblyFileVersion("6.5.0.0")]
+[assembly: AssemblyProduct("花花画布")]
+[assembly: AssemblyVersion("6.6.0.0")]
+[assembly: AssemblyFileVersion("6.6.0.0")]
 
 namespace HuahuaYingceLauncher
 {
@@ -27,22 +27,27 @@ namespace HuahuaYingceLauncher
                 if (!File.Exists(shellExe))
                 {
                     MessageBox.Show(
-                        "未在同一目录下找到核心宿主程序 HuahuaToolbox.exe，请重新安装或保持目录完整。",
-                        "花花影策启动提示",
+                        "未在同一目录下找到核心运行时程序 HuahuaToolbox.exe，请重新安装或保持目录完整。",
+                        "花花画布启动提示",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Warning);
                     return 1;
                 }
 
                 var argList = new List<string>();
-                argList.Add("--yingce-only");
+                argList.Add("--canvas");
                 if (args != null)
                 {
                     for (int i = 0; i < args.Length; i++)
                     {
                         string a = args[i];
                         if (string.IsNullOrWhiteSpace(a)) continue;
-                        if (string.Equals(a, "--yingce-only", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (string.Equals(a, "--canvas", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(a, "--huahua-canvas", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(a, "--yingce-only", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
                         argList.Add(QuoteArgIfNeeded(a));
                     }
                 }
@@ -59,8 +64,8 @@ namespace HuahuaYingceLauncher
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    "启动花花影策无限画布失败：" + ex.Message,
-                    "花花影策",
+                    "启动独立版《花花画布》失败：" + ex.Message,
+                    "花花画布",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
                 return 1;
