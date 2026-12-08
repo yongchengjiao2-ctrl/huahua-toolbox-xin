@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   Activity,
+  Brush,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clapperboard,
   Download,
+  Eraser,
   ExternalLink,
   Film,
   Flag,
   FolderPlus,
   GitCompareArrows,
-  Layers,
+  Headphones,
   Link2,
   List,
   LogIn,
@@ -23,6 +25,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Pause,
+  PenLine,
   Play,
   Plus,
   Redo2,
@@ -49,22 +52,23 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { ToolPageProps } from "@/registry/tools";
+import { TOOL_DEF_MAP, type ToolPageProps } from "@/registry/tools";
 import { api } from "@/core/api";
 import { apiBase, useConn } from "@/core/conn";
+import * as desktopBridge from "@/core/desktop";
 import {
   getCachedNativeCapabilities,
   getNativeCapabilities,
+  hideEmbeddedOverlays,
   isInDesktopShell,
-  measureElementBounds,
   onDesktopMessage,
   postDesktopShellMessage,
   type NativeCapabilities,
 } from "@/core/desktop";
 import { clsx } from "@/core/format";
+import { navigate } from "@/core/router";
 import { useSession } from "@/core/session";
-import { useUi } from "@/core/ui-store";
-import { useIsActiveWindow, useWindowCtx, useWindows } from "@/core/window";
+import { useIsActiveWindow } from "@/core/window";
 import {
   Alert,
   Badge,
@@ -91,7 +95,6 @@ import {
   Textarea,
   Tooltip,
   confirm,
-  hasOpenLayer,
   toast,
 } from "@/ui";
 import { useEditStore } from "./editStore";
@@ -123,6 +126,18 @@ import { SandboxPathInput } from "./SandboxPathInput";
 import { SubtitleStyleStudio, buildSubtitlePreviewCss } from "./SubtitleStyleStudio";
 import { useEditTask } from "./useEditTask";
 import s from "./HuahuaEdit.module.css";
+
+function triggerOpenHuahuaEditStandalone(): boolean {
+  const bridge = desktopBridge as Record<string, any>;
+  if (typeof bridge.openCodexEditStandalone === "function") {
+    return Boolean(bridge.openCodexEditStandalone());
+  }
+  return desktopBridge.openCodexEdit("window", null);
+}
+
+function sanitizeHuahuaText(raw: string | undefined | null): string {
+  return String(raw || "").replace(/Codex/gi, "花花剪辑");
+}
 
 const LANE_HEAD_W = 140;
 
@@ -163,8 +178,8 @@ const RATIO_DETAIL_OPTIONS = ASPECT_RATIO_PRESETS.map((p) => ({
 }));
 
 const DRIVER_MODE_OPTIONS = [
-  { value: "auto", label: "自动优先 (Codex CLI → 云端 API → 内置 NLE)" },
-  { value: "cli", label: "强制本机 Codex CLI (MCP 13 工具)" },
+  { value: "auto", label: "自动优先 (花花剪辑引擎 → 云端 API → 内置 NLE)" },
+  { value: "cli", label: "强制本机花花剪辑引擎 (MCP 13 工具)" },
   { value: "llm_api", label: "强制自有云端 LLM API" },
   { value: "builtin_nle", label: "内置离线中文 NLE 引擎" },
 ];
@@ -177,12 +192,12 @@ const PROVIDER_OPTIONS = [
 ];
 
 const DRIVER_LABEL: Record<string, string> = {
-  cli: "本机 Codex CLI",
+  cli: "本机花花剪辑引擎",
   llm_api: "云端 LLM API",
   builtin_nle: "内置离线 NLE",
 };
 
-const QUICK_CODEX_CHIPS = [
+const QUICK_EDIT_CHIPS = [
   "裁掉超过0.5秒的静音，保护60ms人声",
   "整体加速1.15倍",
   "切换9:16竖屏并缩放105%",
@@ -191,6 +206,45 @@ const QUICK_CODEX_CHIPS = [
   "按每90秒自由分成多集",
   "导出剪映草稿",
 ];
+
+const WORKFLOW_SHORTCUTS = [
+  {
+    step: "STEP 01",
+    toolId: "cover-generator",
+    title: "封面生成",
+    desc: "批量高点击短剧海报与吸睛首帧出图",
+    Icon: Brush,
+  },
+  {
+    step: "STEP 02",
+    toolId: "copywriting",
+    title: "文案处理",
+    desc: "剧本台词规整、爆款钩子提炼与字幕清洗",
+    Icon: PenLine,
+  },
+  {
+    step: "STEP 03",
+    toolId: "tts-dubbing",
+    fallbackToolId: "tts-studio",
+    title: "TTS 配音 1/2",
+    desc: "多角色情感音色克隆与批量台词配音",
+    Icon: Mic,
+  },
+  {
+    step: "STEP 04",
+    toolId: "subtitle-removal",
+    title: "去字幕",
+    desc: "原片硬烧录字幕无痕擦除与画面修复",
+    Icon: Eraser,
+  },
+  {
+    step: "STEP 05",
+    toolId: "audio-library",
+    title: "音乐音效库",
+    desc: "爆款热歌试听、卡点打标与直连洛雪音乐",
+    Icon: Headphones,
+  },
+] as const;
 
 interface LiveStreamEvent {
   seq: number;
@@ -266,7 +320,7 @@ function formatBytes(n: number): string {
 
 export interface EditingStudioShellProps {
   tool: ToolPageProps["tool"];
-  initialMode: "edit" | "codex";
+  initialMode: "edit" | "ai" | "codex";
 }
 
 export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioShellProps) {
@@ -274,18 +328,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
 
   const inShell = isInDesktopShell();
   const active = useIsActiveWindow();
-  const winCtx = useWindowCtx();
-  const winState = useWindows((st) => (winCtx ? st.wins.find((w) => w.id === winCtx.id) || null : null));
-  const globalOverlayOpen = useUi(
-    (st) =>
-      st.login.open ||
-      st.license.open ||
-      Boolean(st.payOrder) ||
-      st.paletteOpen ||
-      st.chatDrawerOpen ||
-      st.notifyOpen ||
-      Boolean(st.sheet)
-  );
+  const isAiEntry = initialMode === "ai" || initialMode === "codex";
 
   const projects = useEditStore((st) => st.projects);
   const activeProject = useEditStore((st) => st.activeProject);
@@ -304,24 +347,15 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
 
   const task = useEditTask();
 
-  // Desktop native Python Codex engine state (auto-docked when entering codex-edit on desktop with engine detected)
+  // Desktop standalone mode: NEVER dock a dark child WebView2 inside the main window!
   const [nativeCaps, setNativeCaps] = useState<(NativeCapabilities & Record<string, any>) | null>(
     () => getCachedNativeCapabilities() as any
   );
-  const [nativeEngineAvailable, setNativeEngineAvailable] = useState<boolean>(() =>
-    Boolean((getCachedNativeCapabilities() as any)?.codexEditDetected)
+  const [standaloneLaunched, setStandaloneLaunched] = useState(false);
+  const [engineMode, setEngineMode] = useState<"standalone_hub" | "builtin">(() =>
+    inShell ? "standalone_hub" : "builtin"
   );
-  const [engineMode, setEngineMode] = useState<"builtin" | "native">(() =>
-    initialMode === "codex" && inShell && Boolean((getCachedNativeCapabilities() as any)?.codexEditDetected)
-      ? "native"
-      : "builtin"
-  );
-  const [nativePoppedOut, setNativePoppedOut] = useState(false);
-  const [portalLayerOpen, setPortalLayerOpen] = useState(false);
-  const nativeStageRef = useRef<HTMLDivElement | null>(null);
-  const nativeMountedRef = useRef(false);
-  const nativeRectKeyRef = useRef("");
-  const userToggledModeRef = useRef(false);
+  const autoLaunchedOnceRef = useRef(false);
 
   const [bootLoading, setBootLoading] = useState(!activeProject);
   const [bootError, setBootError] = useState<unknown>(null);
@@ -329,15 +363,15 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
   // NLE layout & inspector state
   const rootRef = useRef<HTMLDivElement>(null);
   const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [inspectorTab, setInspectorTab] = useState<"codex" | "clip" | "caption" | "project">(
-    initialMode === "codex" ? "codex" : "clip"
+  const [inspectorTab, setInspectorTab] = useState<"ai" | "clip" | "caption" | "project">(
+    isAiEntry ? "ai" : "clip"
   );
   useEffect(() => {
     const el = rootRef.current;
-    if (initialMode !== "codex" && el && el.clientWidth > 0 && el.clientWidth < 920) {
+    if (!isAiEntry && el && el.clientWidth > 0 && el.clientWidth < 920) {
       setInspectorOpen(false);
     }
-  }, [initialMode]);
+  }, [isAiEntry]);
 
   const [tlView, setTlView] = useState<"tracks" | "table">("tracks");
   const [pxPerSec, setPxPerSec] = useState(64);
@@ -390,8 +424,8 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
   const [jyLaunchAfter, setJyLaunchAfter] = useState(false);
   const [jyEnvInfo, setJyEnvInfo] = useState<{ draftRoot?: string; installed?: boolean } | null>(null);
 
-  // Codex Direct panel state
-  const [codexPrompt, setCodexPrompt] = useState("");
+  // AI Direct panel state
+  const [aiPrompt, setAiPrompt] = useState("");
   const [useByok, setUseByok] = useState(defaultByok);
   const [dryRun, setDryRun] = useState(false);
   const [driverMode, setDriverMode] = useState<CodexDriverMode>("auto");
@@ -402,14 +436,14 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
   const [apiKey, setApiKey] = useState("");
   const [apiModel, setApiModel] = useState("");
   const [probingStatus, setProbingStatus] = useState(false);
-  const [loggingInCodex, setLoggingInCodex] = useState(false);
+  const [loggingInEngine, setLoggingInEngine] = useState(false);
   const [latestRecord, setLatestRecord] = useState<CodexRunRecord | null>(null);
   const [liveEvents, setLiveEvents] = useState<LiveStreamEvent[]>([]);
   const [activeRunId, setActiveRunId] = useState("");
-  const [codexStreaming, setCodexStreaming] = useState(false);
+  const [aiStreaming, setAiStreaming] = useState(false);
   const streamAbortRef = useRef<AbortController | null>(null);
 
-  // Compact duplicate resolver & shot review drawer inside Codex panel
+  // Compact duplicate resolver & shot review drawer inside AI panel
   const [showReviewTools, setShowReviewTools] = useState(false);
   const [dupFirstId, setDupFirstId] = useState("");
   const [dupAltId, setDupAltId] = useState("");
@@ -428,34 +462,27 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
     setCustomHField(String(styleConfig.canvasHeight));
   }, [styleConfig.canvasWidth, styleConfig.canvasHeight]);
 
-  // Monitor native desktop capabilities (detecting tools\huahua-edit\engine\server.py or codex-edit\server.py)
+  // Desktop Shell: hide any legacy embedded overlay immediately & auto-launch standalone 花花剪辑 taskbar window once!
   useEffect(() => {
     if (!inShell) return;
+    hideEmbeddedOverlays("codex");
+    if (!autoLaunchedOnceRef.current) {
+      autoLaunchedOnceRef.current = true;
+      const ok = triggerOpenHuahuaEditStandalone();
+      if (ok) setStandaloneLaunched(true);
+    }
+
     let alive = true;
     getNativeCapabilities().then((caps) => {
       if (!alive || !caps) return;
-      const ext = caps as any;
-      setNativeCaps(ext);
-      const detected = Boolean(ext.codexEditDetected);
-      setNativeEngineAvailable(detected);
-      if (initialMode === "codex" && detected && !userToggledModeRef.current) {
-        setEngineMode("native");
-      }
+      setNativeCaps(caps as any);
     });
     const unsubCaps = onDesktopMessage("native_capabilities", (msg) => {
       setNativeCaps(msg);
-      const detected = Boolean(msg?.codexEditDetected);
-      setNativeEngineAvailable(detected);
-      if (initialMode === "codex" && detected && !userToggledModeRef.current) {
-        setEngineMode("native");
-      }
     });
     const unsubOverlay = onDesktopMessage("native_overlay_state", (msg) => {
       if (msg?.target === "codex" || msg?.target === "codex-edit") {
-        if (typeof msg.detected === "boolean") setNativeEngineAvailable(msg.detected);
-        if (msg.mode === "window" && msg.visible) setNativePoppedOut(true);
-        else if (msg.mode === "dock" && msg.visible) setNativePoppedOut(false);
-        else if (msg.mode === "window" && !msg.visible) setNativePoppedOut(false);
+        if (msg.mode === "window" && msg.visible) setStandaloneLaunched(true);
       }
     });
     const unsubApp = onDesktopMessage("native_app_launched", (msg) => {
@@ -470,129 +497,25 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
       unsubOverlay();
       unsubApp();
     };
-  }, [inShell, initialMode]);
-
-  // Poll UI portal layers when in desktop native mode so native WebView2 yields cleanly to dialogs/popovers
-  useEffect(() => {
-    if (!inShell || engineMode !== "native") return;
-    const check = () => {
-      const open = hasOpenLayer();
-      setPortalLayerOpen((prev) => (prev === open ? prev : open));
-    };
-    check();
-    const timer = window.setInterval(check, 180);
-    return () => window.clearInterval(timer);
-  }, [inShell, engineMode]);
-
-  const hideNativeCodexOverlay = useCallback(() => {
-    if (!inShell) return;
-    postDesktopShellMessage({
-      type: "hide_embedded_overlays",
-      action: "hide_embedded_overlays",
-      target: "codex",
-    });
-    nativeMountedRef.current = false;
-    nativeRectKeyRef.current = "";
   }, [inShell]);
 
-  const winMinimized = winState?.mode === "min";
-  const nativeBlocked =
-    styleStudioOpen ||
-    newDlgOpen ||
-    renderDlgOpen ||
-    jyDlgOpen ||
-    globalOverlayOpen ||
-    portalLayerOpen ||
-    !active ||
-    winMinimized;
-  const shouldDockNative = inShell && engineMode === "native" && !nativePoppedOut && !nativeBlocked;
-
-  // Dock / sync bounds / auto-hide native CodexEditHost WebView2
-  useEffect(() => {
-    if (!inShell) return;
-    const el = nativeStageRef.current;
-    if (!shouldDockNative || !el) {
-      if (nativeMountedRef.current) {
-        hideNativeCodexOverlay();
-      }
-      return;
+  const handleOpenStandaloneWindow = useCallback(() => {
+    hideEmbeddedOverlays("codex");
+    const ok = triggerOpenHuahuaEditStandalone();
+    if (ok) {
+      setStandaloneLaunched(true);
+      toast.success("已打开「花花剪辑」独立软件窗口（请查看底部任务栏）");
+    } else {
+      toast.info("独立软件窗口需要在桌面客户端中启动，已为您切换至内置多轨精剪台");
+      setEngineMode("builtin");
     }
+  }, []);
 
-    let rafId = 0;
-    let debounceTimer: number | null = null;
-    let disposed = false;
-
-    const syncBounds = (forceOpen: boolean) => {
-      if (disposed || !nativeStageRef.current) return;
-      const b = measureElementBounds(nativeStageRef.current);
-      if (b.width < 40 || b.height < 40) return;
-      const key = `${b.x},${b.y},${b.width},${b.height}`;
-      if (!forceOpen && key === nativeRectKeyRef.current) return;
-      nativeRectKeyRef.current = key;
-      if (forceOpen || !nativeMountedRef.current) {
-        postDesktopShellMessage({
-          type: "open_codex_edit",
-          action: "open_codex_edit",
-          mode: "dock",
-          bounds: b,
-        });
-        nativeMountedRef.current = true;
-      } else {
-        postDesktopShellMessage({
-          type: "update_overlay_bounds",
-          action: "update_overlay_bounds",
-          target: "codex",
-          bounds: b,
-        });
-      }
-    };
-
-    const scheduleSync = () => {
-      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(() => {
-        debounceTimer = null;
-        syncBounds(false);
-      }, 32);
-    };
-
-    const initTimer = window.setTimeout(() => syncBounds(true), 40);
-    const ro = new ResizeObserver(() => scheduleSync());
-    ro.observe(el);
-    if (document.documentElement) ro.observe(document.documentElement);
-    window.addEventListener("resize", scheduleSync);
-    window.addEventListener("scroll", scheduleSync, true);
-
-    let lastTick = 0;
-    const trackLoop = (ts: number) => {
-      if (disposed) return;
-      if (ts - lastTick >= 48) {
-        lastTick = ts;
-        syncBounds(false);
-      }
-      rafId = window.requestAnimationFrame(trackLoop);
-    };
-    rafId = window.requestAnimationFrame(trackLoop);
-
-    return () => {
-      disposed = true;
-      window.clearTimeout(initTimer);
-      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      window.cancelAnimationFrame(rafId);
-      ro.disconnect();
-      window.removeEventListener("resize", scheduleSync);
-      window.removeEventListener("scroll", scheduleSync, true);
-    };
-  }, [inShell, shouldDockNative, hideNativeCodexOverlay, winState?.x, winState?.y, winState?.w, winState?.h, winState?.mode]);
-
-  // Always hide native docked overlay on unmount
+  // Cleanup streams & audio on unmount
   useEffect(() => {
     return () => {
       if (isInDesktopShell()) {
-        postDesktopShellMessage({
-          type: "hide_embedded_overlays",
-          action: "hide_embedded_overlays",
-          target: "codex",
-        });
+        hideEmbeddedOverlays("codex");
       }
       streamAbortRef.current?.abort();
       audioPoolRef.current.forEach((el) => {
@@ -623,7 +546,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
   const scrollerRef = useRef<HTMLDivElement>(null);
   const scrubbingRef = useRef(false);
 
-  const probeCodexStatus = useCallback(
+  const probeEngineStatus = useCallback(
     async (opts?: { probeApi?: boolean; silent?: boolean }) => {
       setProbingStatus(true);
       try {
@@ -652,12 +575,12 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
           patchStore({ codexStatus: res.status });
           if (!opts?.silent) {
             toast.success(
-              `Codex 探测完成：${DRIVER_LABEL[res.status.activeDriver] || res.status.activeDriver} (${res.status.latencyMs}ms)`
+              `花花剪辑引擎探测完成：${DRIVER_LABEL[res.status.activeDriver] || res.status.activeDriver} (${res.status.latencyMs}ms)`
             );
           }
         }
       } catch (e: any) {
-        if (!opts?.silent) toast.error(e?.message || "探测 Codex 状态失败");
+        if (!opts?.silent) toast.error(sanitizeHuahuaText(e?.message) || "探测花花剪辑引擎状态失败");
       } finally {
         setProbingStatus(false);
       }
@@ -669,13 +592,13 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
     setBootError(null);
     setBootLoading(true);
     try {
-      await Promise.all([loadProjects(), probeCodexStatus({ silent: true })]);
+      await Promise.all([loadProjects(), probeEngineStatus({ silent: true })]);
     } catch (e) {
       setBootError(e);
     } finally {
       setBootLoading(false);
     }
-  }, [loadProjects, probeCodexStatus]);
+  }, [loadProjects, probeEngineStatus]);
 
   useEffect(() => {
     reloadAll();
@@ -734,7 +657,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
   }, [totalUs]);
 
   useEffect(() => {
-    if ((!active || engineMode === "native") && playing) {
+    if ((!active || engineMode === "standalone_hub") && playing) {
       setPlaying(false);
     }
   }, [active, engineMode, playing]);
@@ -941,7 +864,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
     [task, setActiveProject]
   );
 
-  // Keyboard shortcuts (Ctrl+Z undo, Ctrl+Y redo, Space play/pause, Left/Right frame step, Ctrl+Shift+E float Codex)
+  // Keyboard shortcuts (Ctrl+Z undo, Ctrl+Y redo, Space play/pause, Left/Right frame step, Ctrl+Shift+E float assistant)
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -952,7 +875,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
           return;
         }
       }
-      if (engineMode === "native") return;
+      if (engineMode === "standalone_hub") return;
       const el = e.target as HTMLElement | null;
       const tag = el?.tagName || "";
       const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(el?.isContentEditable);
@@ -1365,25 +1288,27 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
     postDesktopShellMessage({ type: "open_weftcut", action: "open_weftcut" });
   };
 
-  // Trigger real `codex login` OAuth window
-  const handleTriggerCodexLogin = async () => {
-    setLoggingInCodex(true);
+  // Trigger OAuth login window for local AI editing CLI
+  const handleTriggerEngineLogin = async () => {
+    setLoggingInEngine(true);
     try {
       const res = await api<{ ok: boolean; status?: CodexConnectionStatus; error?: string }>("/api/v1/editing/codex/login", {
         method: "POST",
         body: { cliPath: cliPath.trim() || undefined },
       });
       if (res?.status) patchStore({ codexStatus: res.status });
-      toast.success(res?.status?.diagnosticMessage || "已打开 Codex CLI 登录窗口，完成登录后请点击「探测」");
+      toast.success(
+        sanitizeHuahuaText(res?.status?.diagnosticMessage) || "已打开花花剪辑引擎登录窗口，完成登录后请点击「探测」"
+      );
     } catch (e: any) {
-      toast.error(e?.message || "启动 Codex 登录失败");
+      toast.error(sanitizeHuahuaText(e?.message) || "启动花花剪辑引擎登录失败");
     } finally {
-      setLoggingInCodex(false);
+      setLoggingInEngine(false);
     }
   };
 
-  // Live Codex instruction execution (SSE streaming with instant fallback to /codex/execute)
-  const runCodexStreamOrExecute = async (instructionText: string, presetKey = "") => {
+  // Live AI instruction execution (SSE streaming with instant fallback to execute)
+  const runAiStreamOrExecute = async (instructionText: string, presetKey = "") => {
     if (!activeProject) return;
     const trimmed = instructionText.trim();
     if (!trimmed && !presetKey) {
@@ -1395,12 +1320,12 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
     const abortCtrl = new AbortController();
     streamAbortRef.current = abortCtrl;
 
-    setCodexStreaming(true);
+    setAiStreaming(true);
     setLiveEvents([
       {
         seq: 0,
         kind: "stage",
-        text: dryRun ? "正在预览剪辑动作规划…" : "正在提交至 Codex MCP 剪辑引擎并保存改前快照…",
+        text: dryRun ? "正在预览剪辑动作规划…" : "正在提交至花花剪辑 MCP 引擎并保存改前快照…",
       },
     ]);
 
@@ -1455,17 +1380,18 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
             try {
               const ev: LiveStreamEvent = JSON.parse(dataLine);
               if (ev?.payload?.runId) setActiveRunId(String(ev.payload.runId));
-              setLiveEvents((prev) => [...prev.slice(-24), ev]);
+              const cleanEv: LiveStreamEvent = { ...ev, text: sanitizeHuahuaText(ev.text) };
+              setLiveEvents((prev) => [...prev.slice(-24), cleanEv]);
               if (ev.kind === "done") {
                 if (ev.payload?.record) setLatestRecord(ev.payload.record);
                 if (ev.payload?.project) {
                   setActiveProject(ev.payload.project);
-                  if (trimmed) setCodexPrompt("");
+                  if (trimmed) setAiPrompt("");
                 }
-                toast.success(ev.text || "Codex 剪辑执行完成");
+                toast.success(sanitizeHuahuaText(ev.text) || "花花剪辑执行完成");
               } else if (ev.kind === "error") {
                 if (ev.payload?.record) setLatestRecord(ev.payload.record);
-                toast.error(ev.text || "Codex 执行失败");
+                toast.error(sanitizeHuahuaText(ev.text) || "花花剪辑执行失败");
               }
             } catch {
               /* ignore malformed SSE frame */
@@ -1476,7 +1402,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
         return;
       }
 
-      // Fallback to standard JSON /api/v1/editing/codex/execute if stream route is not mounted
+      // Fallback to standard JSON execute if stream route is not mounted
       const res = await api<{ project: EditProject; record: CodexRunRecord }>("/api/v1/editing/codex/execute", {
         method: "POST",
         body,
@@ -1487,30 +1413,33 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
           ...(res.record.plannedActions || []).map((a, idx) => ({
             seq: idx + 1,
             kind: "tool_done",
-            text: `${a.description}${a.outcome ? ` · ${a.outcome}` : ""}`,
+            text: sanitizeHuahuaText(`${a.description}${a.outcome ? ` · ${a.outcome}` : ""}`),
           })),
-          { seq: 99, kind: "done", text: res.record.replyText || res.record.summary || "执行完成" },
+          { seq: 99, kind: "done", text: sanitizeHuahuaText(res.record.replyText || res.record.summary) || "执行完成" },
         ]);
       }
       if (res?.project) {
         setActiveProject(res.project);
-        if (trimmed) setCodexPrompt("");
+        if (trimmed) setAiPrompt("");
       }
-      toast.success(res?.record?.replyText || "Codex 剪辑执行完成");
+      toast.success(sanitizeHuahuaText(res?.record?.replyText) || "花花剪辑执行完成");
       refreshMembership().catch(() => undefined);
     } catch (e: any) {
       if (e?.name !== "AbortError") {
-        setLiveEvents((prev) => [...prev, { seq: prev.length + 1, kind: "error", text: e?.message || "执行失败" }]);
-        toast.error(e?.message || "Codex 执行失败");
+        setLiveEvents((prev) => [
+          ...prev,
+          { seq: prev.length + 1, kind: "error", text: sanitizeHuahuaText(e?.message) || "执行失败" },
+        ]);
+        toast.error(sanitizeHuahuaText(e?.message) || "花花剪辑执行失败");
       }
     } finally {
-      setCodexStreaming(false);
+      setAiStreaming(false);
     }
   };
 
-  const handleCancelCodexRun = async (rollback: boolean) => {
+  const handleCancelAiRun = async (rollback: boolean) => {
     streamAbortRef.current?.abort();
-    setCodexStreaming(false);
+    setAiStreaming(false);
     if (activeRunId) {
       try {
         const res = await api<{ ok: boolean; project?: EditProject }>("/api/v1/editing/codex/cancel", {
@@ -1518,7 +1447,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
           body: { runId: activeRunId, rollback },
         });
         if (res?.project) setActiveProject(res.project);
-        toast.info(rollback ? "已中止并一键回滚至改前快照" : "已中止 Codex 执行");
+        toast.info(rollback ? "已中止并一键回滚至改前快照" : "已中止花花剪辑执行");
         setActiveRunId("");
         return;
       } catch {
@@ -1757,117 +1686,112 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
   );
 
   // =========================================================================
-  // Mode A: Native Desktop Docked Original Huahua Edit / Codex Python Engine
+  // Mode A: Desktop Shell Warm-White Standalone Window Launch Hub (NO Docked Dark WebView2)
   // =========================================================================
-  if (inShell && engineMode === "native") {
+  if (inShell && engineMode === "standalone_hub") {
+    const detectedEnginePath = String((nativeCaps as any)?.huahuaEditPath || (nativeCaps as any)?.codexEditPath || "");
     return (
       <Page width="flush">
-        <div className={s.nativeRoot}>
-          <div className={s.nativeBar}>
-            <div className={s.nativeBarLeft}>
-              <span className={s.nativeBarTitle}>
-                <Sparkles size={15} />
-                花花剪辑 · AI 剪辑工作台（三栏 + 7 轨）
-              </span>
-              <Badge tone="success" dot>
-                {nativePoppedOut ? "独立大窗运行中" : "原版引擎直出停靠"}
-              </Badge>
-              {(nativeCaps as any)?.codexEditPath && (
-                <Badge>{String((nativeCaps as any).codexEditPath).split(/[\\/]/).slice(-2).join("/")}</Badge>
-              )}
-            </div>
-            <div className={s.nativeBarActions}>
-              <Button size="sm" variant="soft" icon={<Palette />} onClick={() => setStyleStudioOpen(true)}>
-                M27 画幅与双行字幕
-              </Button>
-              <Button
-                size="sm"
-                icon={<MessageSquare />}
-                onClick={() => postDesktopShellMessage({ type: "float_codex_edit", action: "float_codex_edit" })}
-              >
-                弹出置顶浮窗
-              </Button>
-              {nativePoppedOut ? (
-                <Button
-                  size="sm"
-                  variant="primary"
-                  icon={<Layers />}
-                  onClick={() => {
-                    setNativePoppedOut(false);
-                    nativeRectKeyRef.current = "";
-                  }}
-                >
-                  停靠回工作台
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  icon={<Maximize2 />}
-                  onClick={() => {
-                    setNativePoppedOut(true);
-                    nativeMountedRef.current = false;
-                    postDesktopShellMessage({ type: "open_codex_edit", action: "open_codex_edit", mode: "window" });
-                  }}
-                >
-                  独立大窗
-                </Button>
-              )}
-              <Button size="sm" icon={<Clapperboard />} onClick={handleLaunchWeftCut}>
-                专业桌面版 (WeftCut)
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<Scissors />}
-                onClick={() => {
-                  userToggledModeRef.current = true;
-                  hideNativeCodexOverlay();
-                  setEngineMode("builtin");
-                }}
-              >
-                切换内置工作台
-              </Button>
-            </div>
-          </div>
-
-          <div ref={nativeStageRef} className={s.nativeStage}>
-            {nativePoppedOut ? (
-              <Card className={s.nativePlaceholder} padding="lg">
-                <div className="hh-col hh-gap-3" style={{ alignItems: "center" }}>
-                  <ExternalLink size={26} />
-                  <strong>花花剪辑 · AI 剪辑引擎已在独立大窗中运行</strong>
-                  <span className="hh-small hh-muted">
-                    本地流媒体与 AI 对话剪辑会话保持热运行，可随时停靠回工作台或按 Ctrl+Shift+E 唤起置顶指令浮窗。
-                  </span>
-                  <div className="hh-row hh-gap-2">
-                    <Button variant="primary" onClick={() => setNativePoppedOut(false)}>
-                      停靠回工作台
-                    </Button>
-                    <Button
-                      onClick={() => {
-                        userToggledModeRef.current = true;
-                        setEngineMode("builtin");
-                      }}
-                    >
-                      切换到内置剪辑工作台
-                    </Button>
+        <div className={s.launchHubRoot}>
+          <div className={s.launchHubInner}>
+            <div className={s.launchHeroCard}>
+              <div className={s.launchHeroHead}>
+                <div className={s.launchHeroIcon}>
+                  <Scissors size={22} />
+                </div>
+                <div className={s.launchHeroMain}>
+                  <div className={s.launchHeroBadges}>
+                    <Badge tone="accent" dot>
+                      花花剪辑 · 独立桌面软件
+                    </Badge>
+                    <Badge tone="success">
+                      {standaloneLaunched ? "已在底部任务栏独立运行" : "独立窗口就绪 · 不遮挡主窗口侧栏"}
+                    </Badge>
+                    {detectedEnginePath && (
+                      <Badge>{detectedEnginePath.split(/[\\/]/).slice(-2).join("/")}</Badge>
+                    )}
                   </div>
+                  <h2 className={s.launchHeroTitle}>花花剪辑 · AI 实时多轨剪辑软件</h2>
+                  <p className={s.launchHeroDesc}>
+                    已采用底部任务栏独立软件窗口架构，不再内嵌深色子视口遮挡左侧导航与页面文字。进入本页已自动为您拉起独立窗口，您可随时自由缩放、双屏分屏精剪，或在下方一键跳转剪辑前置配套工序。
+                  </p>
                 </div>
-              </Card>
-            ) : nativeBlocked ? (
-              <Card className={s.nativePlaceholder} padding="lg">
-                <div className="hh-col hh-gap-2" style={{ alignItems: "center" }}>
-                  <Layers size={24} />
-                  <strong>原版引擎视口已临时让位给前景弹层</strong>
-                  <span className="hh-small hh-muted">关闭当前弹窗或返回本窗口后将自动恢复停靠，剪辑进度不会丢失。</span>
-                </div>
-              </Card>
-            ) : (
-              <div className={s.nativeHostingHint}>
-                <CheckCircle2 size={18} />
-                <span>正在与桌面宿主同步原版花花剪辑三栏 + 7 轨视口…</span>
               </div>
-            )}
+
+              <div className={s.launchActionRow}>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  className={s.launchPrimaryBtn}
+                  icon={<ExternalLink size={16} />}
+                  onClick={handleOpenStandaloneWindow}
+                >
+                  打开「花花剪辑」独立软件窗口（底部任务栏独立运行）
+                </Button>
+                <Button
+                  size="md"
+                  variant="soft"
+                  icon={<Palette size={15} />}
+                  onClick={() => setStyleStudioOpen(true)}
+                >
+                  画幅与双行字幕工作室
+                </Button>
+                <Button
+                  size="md"
+                  icon={<MessageSquare size={15} />}
+                  onClick={() => postDesktopShellMessage({ type: "float_codex_edit", action: "float_codex_edit" })}
+                >
+                  置顶指令浮窗
+                </Button>
+                <Button size="md" icon={<Clapperboard size={15} />} onClick={handleLaunchWeftCut}>
+                  专业桌面版 (WeftCut)
+                </Button>
+                <Button
+                  size="md"
+                  variant="ghost"
+                  icon={<Film size={15} />}
+                  onClick={() => setEngineMode("builtin")}
+                >
+                  内置多轨辅助台
+                </Button>
+              </div>
+            </div>
+
+            <div className={s.workflowHeader}>
+              <span className={s.workflowSectionTitle}>
+                <Sparkles size={15} />
+                花花剪辑 · 全流程配套工序快捷直达
+              </span>
+              <span className={s.workflowSectionHint}>制作封面、洗稿提炼、配音克隆、擦除硬字幕与热歌配乐一键联动</span>
+            </div>
+
+            <div className={s.workflowGrid}>
+              {WORKFLOW_SHORTCUTS.map((item) => {
+                const Icon = item.Icon;
+                const targetToolId = TOOL_DEF_MAP.has(item.toolId)
+                  ? item.toolId
+                  : "fallbackToolId" in item
+                    ? item.fallbackToolId
+                    : item.toolId;
+                return (
+                  <button
+                    key={item.toolId}
+                    type="button"
+                    className={s.workflowCard}
+                    onClick={() => navigate(targetToolId)}
+                  >
+                    <div className={s.workflowCardHead}>
+                      <span className={s.workflowCardIcon}>
+                        <Icon size={16} />
+                      </span>
+                      <span className={s.workflowStepBadge}>{item.step}</span>
+                    </div>
+                    <div className={s.workflowCardTitle}>{item.title}</div>
+                    <div className={s.workflowCardDesc}>{item.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
         {m27StyleDialog}
@@ -1876,7 +1800,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
   }
 
   // =========================================================================
-  // Mode B: Unified Built-in Real-Video NLE Studio (Huahua Edit + AI Cut)
+  // Mode B: Unified Built-in Real-Video NLE Studio (花花剪辑)
   // =========================================================================
   if (bootLoading && !activeProject) {
     return (
@@ -2002,7 +1926,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
         <div className={s.toolbar}>
           <span className={s.brandTitle}>
             <Scissors size={13} />
-            <span>{initialMode === "codex" ? "花花剪辑 · AI 剪辑工作台" : "花花剪辑"}</span>
+            <span>{isAiEntry ? "花花剪辑 · AI 剪辑工作台" : "花花剪辑"}</span>
           </span>
           <Select
             size="sm"
@@ -2080,35 +2004,38 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
             </Button>
           </Tooltip>
           {inShell && (
-            <Tooltip content={nativeEngineAvailable ? "切换至原版三栏 + 7 轨花花剪辑实时引擎" : "尝试连接本机原版花花剪辑实时引擎"}>
+            <>
+              <Tooltip content="在底部任务栏独立窗口中打开「花花剪辑」">
+                <Button size="sm" variant="soft" icon={<ExternalLink />} onClick={handleOpenStandaloneWindow}>
+                  <span className={s.btnText}>花花剪辑独立窗</span>
+                </Button>
+              </Tooltip>
               <Button
                 size="sm"
-                variant={nativeEngineAvailable ? "soft" : "ghost"}
-                icon={<Sparkles />}
+                variant="ghost"
                 onClick={() => {
-                  userToggledModeRef.current = true;
                   setPlaying(false);
-                  setEngineMode("native");
+                  setEngineMode("standalone_hub");
                 }}
               >
-                <span className={s.btnText}>原版引擎</span>
+                <span className={s.btnText}>返回启动中枢</span>
               </Button>
-            </Tooltip>
+            </>
           )}
           <Button
             size="sm"
-            variant={inspectorOpen && inspectorTab === "codex" ? "primary" : "ghost"}
+            variant={inspectorOpen && inspectorTab === "ai" ? "primary" : "ghost"}
             icon={<Sparkles />}
             onClick={() => {
-              if (inspectorOpen && inspectorTab === "codex") {
+              if (inspectorOpen && inspectorTab === "ai") {
                 setInspectorTab("clip");
               } else {
                 setInspectorOpen(true);
-                setInspectorTab("codex");
+                setInspectorTab("ai");
               }
             }}
           >
-            <span className={s.btnText}>AI 剪辑助手</span>
+            <span className={s.btnText}>花花剪辑助手</span>
           </Button>
           <IconButton
             size="sm"
@@ -2120,12 +2047,12 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
           </IconButton>
         </div>
 
-        {/* -------------------------------------------------------- Middle: Real <video> Monitor + Switchable Inspector / Codex Stream */}
+        {/* -------------------------------------------------------- Middle: Real <video> Monitor + Switchable Inspector / AI Stream */}
         <div
           className={clsx(
             s.main,
             !inspectorOpen && s.mainNoInspector,
-            inspectorOpen && inspectorTab === "codex" && s.mainCodex
+            inspectorOpen && inspectorTab === "ai" && s.mainCodex
           )}
         >
           <div className={s.monitor}>
@@ -2326,7 +2253,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                 value={inspectorTab}
                 onChange={setInspectorTab}
                 items={[
-                  { value: "codex", label: "AI 剪辑", icon: <Sparkles size={13} /> },
+                  { value: "ai", label: "花花剪辑", icon: <Sparkles size={13} /> },
                   { value: "clip", label: "片段", icon: <Scissors size={13} /> },
                   { value: "caption", label: "字幕", icon: <Subtitles size={13} /> },
                   { value: "project", label: "工程", icon: <SlidersHorizontal size={13} /> },
@@ -2334,35 +2261,36 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
               />
 
               <div className={s.inspectorBody}>
-                {/* ------------------------------------------------ Tab 1: AI Editing Live MCP Stream */}
-                {inspectorTab === "codex" && (
+                {/* ------------------------------------------------ Tab 1: 花花剪辑 Live MCP Stream */}
+                {inspectorTab === "ai" && (
                   <>
                     <div className={s.codexStatusCard}>
                       <div className={s.codexStatusRow}>
                         <div className="hh-row hh-gap-1">
                           <Activity size={14} />
-                          <strong className="hh-small">AI 剪辑引擎直连状态</strong>
+                          <strong className="hh-small">花花剪辑引擎直连状态</strong>
                         </div>
                         <Badge tone={codexAuthState === "ready" ? "success" : codexAuthState === "signed_out" ? "warning" : "info"}>
                           {codexAuthState === "ready"
-                            ? "CLI 已登录就绪"
+                            ? "本机引擎已就绪"
                             : codexAuthState === "signed_out"
-                              ? "CLI 未登录"
+                              ? "本机引擎未登录"
                               : codexStatus
                                 ? DRIVER_LABEL[codexStatus.activeDriver] || codexStatus.activeDriver
                                 : "探测中…"}
                         </Badge>
                       </div>
                       <div className="hh-xs hh-muted">
-                        {codexStatus?.diagnosticMessage || "正在扫描本机 AI 剪辑 CLI / MCP 13 工具与云端 API…"}
+                        {sanitizeHuahuaText(codexStatus?.diagnosticMessage) ||
+                          "正在扫描本机花花剪辑引擎 / MCP 13 工具与云端 API…"}
                       </div>
                       <div className="hh-row hh-gap-1" style={{ flexWrap: "wrap" }}>
-                        <Button size="sm" variant="ghost" icon={<RefreshCw />} loading={probingStatus} onClick={() => probeCodexStatus({ probeApi: true })}>
+                        <Button size="sm" variant="ghost" icon={<RefreshCw />} loading={probingStatus} onClick={() => probeEngineStatus({ probeApi: true })}>
                           探测
                         </Button>
                         {(codexAuthState === "signed_out" || codexStatus?.cliDetected) && (
-                          <Button size="sm" variant="soft" icon={<LogIn />} loading={loggingInCodex} onClick={handleTriggerCodexLogin}>
-                            登录 CLI 引擎
+                          <Button size="sm" variant="soft" icon={<LogIn />} loading={loggingInEngine} onClick={handleTriggerEngineLogin}>
+                            登录剪辑引擎
                           </Button>
                         )}
                         {inShell && (
@@ -2387,8 +2315,8 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                           <Field label="执行驱动模式">
                             <Select size="sm" value={driverMode} onChange={(e) => setDriverMode(e.target.value as CodexDriverMode)} options={DRIVER_MODE_OPTIONS} />
                           </Field>
-                          <Field label="自定义本地 CLI 路径（留空自动探测）">
-                            <Input size="sm" value={cliPath} onChange={(e) => setCliPath(e.target.value)} placeholder="如 C:\...\codex.exe" />
+                          <Field label="自定义本地引擎路径（留空自动探测）">
+                            <Input size="sm" value={cliPath} onChange={(e) => setCliPath(e.target.value)} placeholder="留空自动识别花花剪辑本地引擎路径" />
                           </Field>
                           <FormGrid cols={2}>
                             <Field label="云端提供商">
@@ -2410,16 +2338,16 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                       </Card>
                     )}
 
-                    <Field label="自然语言剪辑指令（直连 13 项 MCP 剪辑工具）">
+                    <Field label="自然语言剪辑指令（直连花花剪辑 13 项 MCP 工具）">
                       <Textarea
                         rows={3}
-                        value={codexPrompt}
-                        onChange={(e) => setCodexPrompt(e.target.value)}
+                        value={aiPrompt}
+                        onChange={(e) => setAiPrompt(e.target.value)}
                         placeholder="例：裁掉超过0.5秒的静音保护60ms人声，然后切换9:16竖屏并添加0.5秒叠化转场"
                         onKeyDown={(e) => {
                           if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                             e.preventDefault();
-                            runCodexStreamOrExecute(codexPrompt);
+                            runAiStreamOrExecute(aiPrompt);
                           }
                         }}
                       />
@@ -2431,23 +2359,23 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                         variant="primary"
                         className="hh-grow"
                         icon={<Send />}
-                        loading={codexStreaming}
-                        onClick={() => runCodexStreamOrExecute(codexPrompt)}
+                        loading={aiStreaming}
+                        onClick={() => runAiStreamOrExecute(aiPrompt)}
                       >
                         {dryRun ? "预览动作规划" : "发送剪辑指令"}
                       </Button>
-                      {codexStreaming ? (
-                        <Button size="sm" variant="danger-ghost" icon={<Square />} onClick={() => handleCancelCodexRun(false)}>
+                      {aiStreaming ? (
+                        <Button size="sm" variant="danger-ghost" icon={<Square />} onClick={() => handleCancelAiRun(false)}>
                           中止
                         </Button>
                       ) : (
-                        <Tooltip content="一键回滚至本次 AI 剪辑修改前的时间线快照">
+                        <Tooltip content="一键回滚至本次花花剪辑修改前的时间线快照">
                           <Button
                             size="sm"
                             variant="ghost"
                             icon={<RotateCcw />}
                             disabled={!tl.canUndo && !activeRunId}
-                            onClick={() => handleCancelCodexRun(true)}
+                            onClick={() => handleCancelAiRun(true)}
                           >
                             撤销改前
                           </Button>
@@ -2456,13 +2384,13 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                     </div>
 
                     <div className={s.codexChipRow}>
-                      {QUICK_CODEX_CHIPS.map((chip) => (
+                      {QUICK_EDIT_CHIPS.map((chip) => (
                         <button
                           key={chip}
                           type="button"
                           className={s.codexChip}
-                          disabled={codexStreaming}
-                          onClick={() => runCodexStreamOrExecute(chip)}
+                          disabled={aiStreaming}
+                          onClick={() => runAiStreamOrExecute(chip)}
                         >
                           {chip}
                         </button>
@@ -2471,7 +2399,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
 
                     {(liveEvents.length > 0 || shownRecord) && (
                       <>
-                        <Divider label="MCP 工具执行流与实时 Diff" />
+                        <Divider label="花花剪辑工具执行流与实时 Diff" />
                         {liveEvents.length > 0 && (
                           <div className={s.codexStreamList}>
                             {liveEvents.map((ev, idx) => (
@@ -2484,7 +2412,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                                   ev.kind === "done" && s.codexEventDone
                                 )}
                               >
-                                <span className="hh-strong">{ev.text}</span>
+                                <span className="hh-strong">{sanitizeHuahuaText(ev.text)}</span>
                               </div>
                             ))}
                           </div>
@@ -2496,11 +2424,11 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                               <span className="hh-mono hh-muted">{shownRecord.latencyMs || 0}ms</span>
                             </div>
                             <div className="hh-small" style={{ marginTop: 4 }}>
-                              {shownRecord.replyText || shownRecord.summary}
+                              {sanitizeHuahuaText(shownRecord.replyText || shownRecord.summary)}
                             </div>
                             {shownRecord.appliedDiff && (
                               <div className="hh-xs hh-mono hh-muted" style={{ marginTop: 4 }}>
-                                {shownRecord.appliedDiff.summaryText}
+                                {sanitizeHuahuaText(shownRecord.appliedDiff.summaryText)}
                               </div>
                             )}
                           </div>

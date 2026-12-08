@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom";
 import {
   ChevronRight,
+  Coins,
+  Compass,
   ExternalLink,
   House,
   LayoutGrid,
@@ -14,22 +16,37 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { openDetachedTool } from "@/core/desktop";
+import { isInDesktopShell, openDetachedTool } from "@/core/desktop";
 import { clsx } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
 import { navigate } from "@/core/router";
 import { useUi } from "@/core/ui-store";
 import { useWindows } from "@/core/window";
 import { SPACES, type ResolvedTool, type SpaceDef, type SpaceId } from "@/registry/tools";
-import { HuahuaLogo, IconButton, Kbd, Tooltip, useContextMenu } from "@/ui";
+import { HuahuaLogo, IconButton, Kbd, Tooltip } from "@/ui";
 import { useTools, useVisibleTools } from "./useTools";
-import { getPreferredToolForSpace, openSpaceDirect, showDesk, showSettings, useDesk } from "./deskStore";
-import { PinnedPickerPopover, togglePinnedSync } from "./PinnedPicker";
+import {
+  getPreferredToolForSpace,
+  launchHuahuaEditIfDesktop,
+  openSpaceDirect,
+  showDesk,
+  showSettings,
+  useDesk,
+} from "./deskStore";
+import { PinnedPickerPopover, togglePinnedSync, useShellContextMenu } from "./PinnedPicker";
 
 interface FlyoutState {
   key: "home" | SpaceId;
   top: number;
   left: number;
+}
+
+function openToolNewWindow(t: ResolvedTool) {
+  if (t.id === "huahua-edit" && isInDesktopShell()) {
+    launchHuahuaEditIfDesktop();
+    return;
+  }
+  openDetachedTool(t.id, t.name);
 }
 
 export function Sidebar() {
@@ -43,7 +60,7 @@ export function Sidebar() {
   const lastToolBySpace = useDesk((s) => s.lastToolBySpace);
   const focusedId = useWindows((s) => s.focusedId);
   const wins = useWindows((s) => s.wins);
-  const ctx = useContextMenu();
+  const ctx = useShellContextMenu();
 
   const [hoverBrand, setHoverBrand] = useState(false);
   const [pinAnchor, setPinAnchor] = useState<HTMLElement | null>(null);
@@ -88,18 +105,37 @@ export function Sidebar() {
   const byId = useMemo(() => new Map(tools.map((t) => [t.id, t])), [tools]);
   const spaceById = useMemo(() => new Map(SPACES.map((sp) => [sp.id, sp])), []);
   const openIds = useMemo(() => new Set(wins.map((w) => w.id)), [wins]);
-  const orderedWins = useMemo(() => [...wins].sort((a, b) => a.openedAt - b.openedAt), [wins]);
-
-  const pinnedTools = useMemo(
-    () => pinned.map((id) => byId.get(id)).filter((t): t is ResolvedTool => Boolean(t && t.id !== "home")),
-    [pinned, byId]
+  const orderedWins = useMemo(
+    () =>
+      [...wins]
+        .filter((w) => {
+          const t = byId.get(w.id);
+          return Boolean(t && !t.hidden);
+        })
+        .sort((a, b) => a.openedAt - b.openedAt),
+    [wins, byId]
   );
+
+  const pinnedTools = useMemo(() => {
+    const out: ResolvedTool[] = [];
+    const seen = new Set<string>();
+    for (const rawId of pinned) {
+      const id = rawId === "codex-edit" ? "huahua-edit" : rawId;
+      if (!id || id === "home" || seen.has(id)) continue;
+      const t = byId.get(id);
+      if (t && !t.hidden) {
+        seen.add(id);
+        out.push(t);
+      }
+    }
+    return out;
+  }, [pinned, byId]);
 
   const toolsBySpace = useMemo(() => {
     const map = new Map<SpaceId, ResolvedTool[]>();
     for (const sp of SPACES) map.set(sp.id, []);
     for (const t of tools) {
-      if (t.id === "home" || t.id === "team-chat") continue;
+      if (t.id === "home" || t.id === "team-chat" || t.hidden) continue;
       const arr = map.get(t.space);
       if (arr) arr.push(t);
     }
@@ -111,6 +147,11 @@ export function Sidebar() {
     (s) => s.inSidebar && (s.id !== "more" || (toolsBySpace.get("more")?.length || 0) > 0)
   );
   const activeSpaceOfFocused = focusedId && focusedId !== "team-chat" ? allById.get(focusedId)?.space : null;
+
+  const togglePinPopover = (e: React.MouseEvent<HTMLElement>) => {
+    const el = e.currentTarget;
+    setPinAnchor((cur) => (cur === el ? null : el));
+  };
 
   const renderItem = (opts: {
     key: string;
@@ -168,7 +209,6 @@ export function Sidebar() {
         ) : null}
       </button>
     );
-    // 有悬停浮层菜单的分类项不再叠加 Tooltip，防止浮层遮挡碰撞
     if (compact && !opts.flyoutKey) {
       return (
         <Tooltip key={opts.key} content={opts.tooltip || opts.label} side="right">
@@ -184,8 +224,8 @@ export function Sidebar() {
     const isHome = flyout.key === "home";
     const sp = isHome ? spaceById.get("data") : spaceById.get(flyout.key);
     const list = isHome ? toolsBySpace.get("data") || [] : toolsBySpace.get(flyout.key) || [];
-    const accent = sp?.color || "#F4B04A";
-    const accent2 = sp?.color2 || "#FF785A";
+    const accent = sp?.color || "#D9822B";
+    const accent2 = sp?.color2 || "#E85D4A";
     const title = isHome ? "首页与数据汇总" : sp?.name || "工具列表";
     const SpaceIcon = isHome ? House : sp?.icon || LayoutGrid;
 
@@ -239,8 +279,8 @@ export function Sidebar() {
               <span className="hh-flyout__icon">
                 <House size={14} />
               </span>
-              <span className="hh-flyout__name">首页总览</span>
-              <span className="hh-flyout__tag">每日驾驶舱</span>
+              <span className="hh-flyout__name">首页工作室</span>
+              <span className="hh-flyout__tag">创作总览</span>
             </button>
           )}
           {isHome && list.length > 0 && <div className="hh-flyout__sep" />}
@@ -290,17 +330,17 @@ export function Sidebar() {
             </IconButton>
           ) : (
             <button type="button" className="hh-brand-logo-btn" aria-label="回到首页" onClick={() => showDesk("home")}>
-              <HuahuaLogo size={36} />
+              <HuahuaLogo size={34} />
             </button>
           )
         ) : (
           <>
             <button type="button" className="hh-brand-logo-btn" aria-label="回到首页" onClick={() => showDesk("home")}>
-              <HuahuaLogo size={36} />
+              <HuahuaLogo size={34} />
             </button>
             <div className="hh-sidebar__brand-text" onClick={() => showDesk("home")} style={{ cursor: "pointer" }}>
               <span className="hh-sidebar__brand-name">花花工具箱</span>
-              <span className="hh-sidebar__brand-sub">短剧漫剧 · 创作工作台</span>
+              <span className="hh-sidebar__brand-sub">短剧漫剧 · 暖白创作台</span>
             </div>
             <IconButton label="收起侧栏 (Ctrl+B)" size="sm" onClick={() => setCompact(true)}>
               <PanelLeftClose />
@@ -329,14 +369,14 @@ export function Sidebar() {
       )}
 
       <nav className="hh-sidebar__scroll">
-        {/* 1. 首页入口（悬停弹出首页总览 + 数据汇总全部工具） */}
+        {/* 1. 首页入口 */}
         {renderItem({
           key: "home",
           label: "首页桌面",
           icon: <House />,
           active: !focusedId && deskView === "home",
-          accentColor: "#F4B04A",
-          accentColor2: "#FF785A",
+          accentColor: "#D9822B",
+          accentColor2: "#E85D4A",
           flyoutKey: "home",
           onClick: () => showDesk("home"),
         })}
@@ -352,24 +392,28 @@ export function Sidebar() {
                 const isActive = focusedId === t.id;
                 const isRunning = openIds.has(t.id);
                 return (
-                  <Tooltip key={t.id} content={`常用 · ${t.short}`} side="right">
+                  <Tooltip key={t.id} content={`常用 · ${t.short}（右键管理）`} side="right">
                     <button
                       type="button"
                       className={clsx("hh-pin-mini", isActive && "hh-pin-mini--active")}
                       style={
                         {
-                          ["--pm-c1" as any]: sp?.color || "#F4B04A",
-                          ["--pm-c2" as any]: sp?.color2 || "#FF785A",
+                          ["--pm-c1" as any]: sp?.color || "#D9822B",
+                          ["--pm-c2" as any]: sp?.color2 || "#E85D4A",
                         } as CSSProperties
                       }
                       aria-label={t.name}
                       onClick={() => navigate(t.id)}
                       onContextMenu={(e) =>
                         ctx.open(e, [
-                          { label: `打开「${t.short}」`, icon: <Icon />, onSelect: () => navigate(t.id) },
-                          { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openDetachedTool(t.id, t.name) },
+                          { label: `切换到「${t.short}」`, icon: <Icon />, onSelect: () => navigate(t.id) },
+                          { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openToolNewWindow(t) },
                           { separator: true },
-                          { label: "从我的常用移除", icon: <Star />, onSelect: () => togglePinnedSync(t.id) },
+                          {
+                            label: "从我的常用移除",
+                            icon: <Star />,
+                            onSelect: () => togglePinnedSync(t.id, { notify: true, toolName: t.short }),
+                          },
                         ])
                       }
                     >
@@ -384,7 +428,7 @@ export function Sidebar() {
                   type="button"
                   className="hh-pin-mini hh-pin-mini--add"
                   aria-label="管理我的常用"
-                  onClick={(e) => setPinAnchor((cur) => (cur ? null : e.currentTarget))}
+                  onClick={togglePinPopover}
                 >
                   <Plus />
                 </button>
@@ -403,18 +447,14 @@ export function Sidebar() {
                   type="button"
                   className="hh-rail-head__btn"
                   aria-label="添加常用工具"
-                  onClick={(e) => setPinAnchor((cur) => (cur ? null : e.currentTarget))}
+                  onClick={togglePinPopover}
                 >
                   <Plus size={12} />
                 </button>
               </Tooltip>
             </div>
             {pinnedTools.length === 0 ? (
-              <button
-                type="button"
-                className="hh-pin-empty-btn"
-                onClick={(e) => setPinAnchor((cur) => (cur ? null : e.currentTarget))}
-              >
+              <button type="button" className="hh-pin-empty-btn" onClick={togglePinPopover}>
                 <Plus size={13} />
                 <span>添加常用工具</span>
               </button>
@@ -427,29 +467,49 @@ export function Sidebar() {
                   const isRunning = openIds.has(t.id);
                   return (
                     <Tooltip key={t.id} content={t.short} side="right">
-                      <button
-                        type="button"
-                        className={clsx("hh-pin-mini", isActive && "hh-pin-mini--active")}
-                        style={
-                          {
-                            ["--pm-c1" as any]: sp?.color || "#F4B04A",
-                            ["--pm-c2" as any]: sp?.color2 || "#FF785A",
-                          } as CSSProperties
-                        }
-                        aria-label={t.name}
-                        onClick={() => navigate(t.id)}
+                      <div
+                        className="hh-pin-mini-wrap"
                         onContextMenu={(e) =>
                           ctx.open(e, [
-                            { label: `打开「${t.short}」`, icon: <Icon />, onSelect: () => navigate(t.id) },
-                            { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openDetachedTool(t.id, t.name) },
+                            { label: `切换到「${t.short}」`, icon: <Icon />, onSelect: () => navigate(t.id) },
+                            { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openToolNewWindow(t) },
                             { separator: true },
-                            { label: "从我的常用移除", icon: <Star />, onSelect: () => togglePinnedSync(t.id) },
+                            {
+                              label: "从我的常用移除",
+                              icon: <Star />,
+                              onSelect: () => togglePinnedSync(t.id, { notify: true, toolName: t.short }),
+                            },
                           ])
                         }
                       >
-                        <Icon />
-                        {isRunning && !isActive && <span className="hh-pin-mini__dot" />}
-                      </button>
+                        <button
+                          type="button"
+                          className={clsx("hh-pin-mini", isActive && "hh-pin-mini--active")}
+                          style={
+                            {
+                              ["--pm-c1" as any]: sp?.color || "#D9822B",
+                              ["--pm-c2" as any]: sp?.color2 || "#E85D4A",
+                            } as CSSProperties
+                          }
+                          aria-label={t.name}
+                          onClick={() => navigate(t.id)}
+                        >
+                          <Icon />
+                          {isRunning && !isActive && <span className="hh-pin-mini__dot" />}
+                        </button>
+                        <button
+                          type="button"
+                          className="hh-pin-mini__unpin"
+                          aria-label={`从我的常用移除 ${t.short}`}
+                          title={`从我的常用移除「${t.short}」`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            togglePinnedSync(t.id, { notify: true, toolName: t.short });
+                          }}
+                        >
+                          <X size={10} />
+                        </button>
+                      </div>
                     </Tooltip>
                   );
                 })}
@@ -458,7 +518,7 @@ export function Sidebar() {
           </section>
         )}
 
-        {/* 3. 7 大工作流分类（悬停展开右侧浮层子菜单，点击直出主力工具） */}
+        {/* 3. 7 大工作流分类（单工具板块直出无多余切换条，多工具板块悬停展开右侧浮层子菜单） */}
         {!compact && <div className="hh-sidebar__section-label">工作流分类</div>}
         {compact && <div className="hh-compact-sep" />}
 
@@ -468,31 +528,52 @@ export function Sidebar() {
           const hasOpen = spTools.some((t) => openIds.has(t.id));
           const isCurrent = (!focusedId && deskView === sp.id) || activeSpaceOfFocused === sp.id;
           const preferred = getPreferredToolForSpace(sp.id, tools, lastToolBySpace);
+          const hasMultiple = spTools.length > 1;
           return renderItem({
             key: sp.id,
             label: sp.name,
-            tooltip: preferred ? `${sp.name} · 直出「${preferred.short}」` : sp.name,
+            tooltip: preferred && hasMultiple ? `${sp.name} · 直出「${preferred.short}」` : sp.name,
             icon: <Icon />,
             active: isCurrent,
             accentColor: sp.color,
             accentColor2: sp.color2,
             hasOpenWin: hasOpen,
-            count: spTools.length,
-            flyoutKey: sp.id,
+            count: hasMultiple ? spTools.length : undefined,
+            flyoutKey: hasMultiple ? sp.id : undefined,
             onClick: () => openSpaceDirect(sp.id),
             onContextMenu: (e) =>
-              ctx.open(e, [
-                {
-                  label: preferred ? `直出「${preferred.short}」` : `进入「${sp.name}」`,
-                  icon: <Icon />,
-                  onSelect: () => openSpaceDirect(sp.id),
-                },
-                {
-                  label: `查看板块总览 (${spTools.length} 项)`,
-                  icon: <LayoutGrid />,
-                  onSelect: () => showDesk(sp.id),
-                },
-              ]),
+              ctx.open(
+                e,
+                hasMultiple
+                  ? [
+                      {
+                        label: preferred ? `直出「${preferred.short}」` : `进入「${sp.name}」`,
+                        icon: <Icon />,
+                        onSelect: () => openSpaceDirect(sp.id),
+                      },
+                      {
+                        label: `查看板块总览 (${spTools.length} 项)`,
+                        icon: <LayoutGrid />,
+                        onSelect: () => showDesk(sp.id),
+                      },
+                    ]
+                  : [
+                      {
+                        label: `打开「${sp.name}」`,
+                        icon: <Icon />,
+                        onSelect: () => openSpaceDirect(sp.id),
+                      },
+                      ...(preferred
+                        ? [
+                            {
+                              label: "在新窗口打开",
+                              icon: <ExternalLink />,
+                              onSelect: () => openToolNewWindow(preferred),
+                            },
+                          ]
+                        : []),
+                    ]
+              ),
           });
         })}
 
@@ -525,15 +606,15 @@ export function Sidebar() {
 
               <div className={clsx("hh-running-grid", compact && "hh-running-grid--compact")}>
                 {orderedWins.map((w) => {
-                  const t = allById.get(w.id);
-                  if (!t) return null;
+                  const t = byId.get(w.id);
+                  if (!t || t.hidden) return null;
                   const Icon = t.Icon;
                   const sp = spaceById.get(t.space);
                   const isActive = focusedId === w.id && w.mode !== "min";
                   const isPinned = pinned.includes(t.id);
                   const tileStyle = {
-                    ["--run-c1" as any]: sp?.color || "#F4B04A",
-                    ["--run-c2" as any]: sp?.color2 || "#FF785A",
+                    ["--run-c1" as any]: sp?.color || "#D9822B",
+                    ["--run-c2" as any]: sp?.color2 || "#E85D4A",
                   } as CSSProperties;
 
                   return (
@@ -556,12 +637,12 @@ export function Sidebar() {
                             {
                               label: "在新窗口打开",
                               icon: <ExternalLink />,
-                              onSelect: () => openDetachedTool(t.id, t.name),
+                              onSelect: () => openToolNewWindow(t),
                             },
                             {
                               label: isPinned ? "从我的常用移除" : "加入我的常用",
                               icon: <Star />,
-                              onSelect: () => togglePinnedSync(t.id),
+                              onSelect: () => togglePinnedSync(t.id, { notify: true, toolName: t.short }),
                             },
                             { separator: true },
                             {
@@ -616,10 +697,20 @@ export function Sidebar() {
             {renderItem({
               key: "settings",
               label: "设置",
-              tooltip: "系统设置",
+              tooltip: "系统设置与每日时薪",
               icon: <Settings />,
               active: !focusedId && deskView === "settings",
               onClick: () => showSettings("general"),
+              onContextMenu: (e) =>
+                ctx.open(e, [
+                  { label: "通用与外观设置", icon: <Settings />, onSelect: () => showSettings("general") },
+                  { label: "每日时薪计算器", icon: <Coins />, onSelect: () => showSettings("wage") },
+                  {
+                    label: "新手五步引导",
+                    icon: <Compass />,
+                    onSelect: () => window.dispatchEvent(new CustomEvent("huahua:open-onboarding")),
+                  },
+                ]),
             })}
           </div>
         ) : (
@@ -629,6 +720,16 @@ export function Sidebar() {
             icon: <Settings />,
             active: !focusedId && deskView === "settings",
             onClick: () => showSettings("general"),
+            onContextMenu: (e) =>
+              ctx.open(e, [
+                { label: "通用与外观设置", icon: <Settings />, onSelect: () => showSettings("general") },
+                { label: "每日时薪计算器", icon: <Coins />, onSelect: () => showSettings("wage") },
+                {
+                  label: "新手五步引导",
+                  icon: <Compass />,
+                  onSelect: () => window.dispatchEvent(new CustomEvent("huahua:open-onboarding")),
+                },
+              ]),
           })
         )}
       </div>

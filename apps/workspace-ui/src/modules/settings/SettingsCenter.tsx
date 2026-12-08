@@ -9,9 +9,13 @@ import {
   ChevronRight,
   Clock,
   Cloud,
+  Coins,
+  Compass,
   Copy,
   Cpu,
   CreditCard,
+  Eye,
+  EyeOff,
   Gamepad2,
   Gem,
   HardDrive,
@@ -25,7 +29,6 @@ import {
   Megaphone,
   Minimize2,
   Monitor,
-  Moon,
   Palette,
   PawPrint,
   RefreshCw,
@@ -42,7 +45,7 @@ import {
 import { api, errMsg } from "@/core/api";
 import { authMediaUrl, resolveClientMachineId, useConn, type AuthUser } from "@/core/conn";
 import { clsx, copyText, fmtPoints } from "@/core/format";
-import { ACCENTS, usePrefs, type Appearance, type StageSize } from "@/core/prefs";
+import { ACCENTS, usePrefs, type StageSize } from "@/core/prefs";
 import { navigate } from "@/core/router";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
@@ -63,6 +66,7 @@ import {
   Input,
   LoadingBlock,
   PasswordInput,
+  Progress,
   Segmented,
   Switch,
   Textarea,
@@ -71,6 +75,12 @@ import {
 } from "@/ui";
 import { SalaryCard } from "@/modules/workspace/home/SalaryCard";
 import { useHomeStudio } from "@/modules/workspace/home/useHomeStudio";
+import {
+  formatCountdownHms,
+  formatCurrencyValue,
+  useHourlyWageLive,
+  type WageMode,
+} from "./hourlyWage";
 import s from "./SettingsCenter.module.css";
 
 async function importWithRetry<T>(loader: () => Promise<T>, retries = 2): Promise<T> {
@@ -154,7 +164,17 @@ class SettingsSectionBoundary extends Component<
   }
 }
 
-export type SettingsTab = "profile" | "general" | "account" | "team" | "runtime" | "lounge" | "help" | "admin" | "about";
+export type SettingsTab =
+  | "profile"
+  | "general"
+  | "wage"
+  | "account"
+  | "team"
+  | "runtime"
+  | "lounge"
+  | "help"
+  | "admin"
+  | "about";
 
 const NAV_ITEMS: Array<{
   id: SettingsTab;
@@ -165,6 +185,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: "profile", label: "个人资料", icon: User },
   { id: "general", label: "通用与外观", icon: Palette },
+  { id: "wage", label: "每日时薪", icon: Coins },
   { id: "account", label: "账号与授权", icon: ShieldCheck },
   { id: "team", label: "团队模式与费用", icon: Users },
   { id: "runtime", label: "运行库与外置软件", icon: Cpu },
@@ -530,13 +551,253 @@ function SettingsSalaryDialogBody() {
 }
 
 /* ============================================================================
+   独立「每日时薪计算器」面板（Item 19）
+   ============================================================================ */
+function HourlyWageSettingsPanel({ onOpenNativeOffWork }: { onOpenNativeOffWork: () => void }) {
+  const { config, snapshot, updateConfig, togglePrivacyMask } = useHourlyWageLive(1000);
+  const masked = config.privacyMask;
+
+  const amountLabel =
+    config.mode === "monthly" ? "税前/到手月薪（元/月）" : config.mode === "daily" ? "固定日薪（元/天）" : "固定时薪（元/小时）";
+  const amountPlaceholder = config.mode === "monthly" ? "12000" : config.mode === "daily" ? "550" : "68";
+
+  const countdownText =
+    snapshot.phase === "working"
+      ? formatCountdownHms(snapshot.remainSeconds)
+      : snapshot.phase === "before"
+        ? `距上班 ${formatCountdownHms(snapshot.untilStartSeconds)}`
+        : "今日已圆满收工";
+
+  return (
+    <>
+      <div className={s.secHead}>
+        <h2 className={s.secTitle}>每日时薪计算器</h2>
+        <p className={s.secDesc}>
+          实时折算你的创作时薪与今日累计收入，支持顶栏暖金胶囊陪伴与一键隐藏数字防窥，所有数据仅保存在本机。
+        </p>
+      </div>
+
+      {/* 实时跳动仪表卡 */}
+      <div className={s.wageHero}>
+        <div className={s.wageHeroTop}>
+          <div>
+            <div className={s.wageEyebrow}>
+              <Coins size={14} />
+              <span>今日已赚实时跳动</span>
+              <Badge tone={snapshot.phase === "working" ? "success" : snapshot.phase === "after" ? "accent" : "neutral"}>
+                {snapshot.phase === "working" ? "计薪进行中" : snapshot.phase === "after" ? "今日已满额" : "等待开工"}
+              </Badge>
+            </div>
+            <div className={s.wageEarnedRow}>
+              <span className={s.wageCurrency}>¥</span>
+              <strong className={s.wageBigNum}>{formatCurrencyValue(snapshot.earnedToday, masked)}</strong>
+              <button
+                type="button"
+                className={s.wageEyeBtn}
+                onClick={togglePrivacyMask}
+                title={masked ? "显示具体金额" : "一键隐藏金额防窥"}
+                aria-label={masked ? "显示具体金额" : "隐藏金额防窥"}
+              >
+                {masked ? <EyeOff size={15} /> : <Eye size={15} />}
+                <span>{masked ? "已防窥隐藏" : "防窥隐藏"}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className={s.wageCountdownBox}>
+            <span className={s.wageCountdownLabel}>
+              {snapshot.phase === "working" ? "距离下班倒计时" : "当前作息状态"}
+            </span>
+            <strong className={s.wageCountdownVal}>{countdownText}</strong>
+            <span className={s.wageShiftHint}>
+              每日班次 {config.startTime} – {config.endTime}（共 {snapshot.shiftHours.toFixed(1)} 小时）
+            </span>
+          </div>
+        </div>
+
+        <div className={s.wageProgressWrap}>
+          <div className="hh-between hh-xs hh-muted">
+            <span>今日工作进度</span>
+            <span className="hh-mono">{snapshot.progressPct.toFixed(1)}%</span>
+          </div>
+          <Progress value={snapshot.progressPct} tone="success" />
+        </div>
+
+        <div className={s.wageStatGrid}>
+          <div className={s.wageStatCell}>
+            <span className={s.wageStatLabel}>折算时薪</span>
+            <strong className={s.wageStatVal}>
+              ¥ {formatCurrencyValue(snapshot.hourlyRate, masked)}
+              <small> / 小时</small>
+            </strong>
+          </div>
+          <div className={s.wageStatCell}>
+            <span className={s.wageStatLabel}>折算日薪</span>
+            <strong className={s.wageStatVal}>
+              ¥ {formatCurrencyValue(snapshot.dailyRate, masked)}
+              <small> / 天</small>
+            </strong>
+          </div>
+          <div className={s.wageStatCell}>
+            <span className={s.wageStatLabel}>每秒进账</span>
+            <strong className={s.wageStatVal}>
+              {masked ? "¥ ****" : `¥ ${snapshot.perSecondRate.toFixed(4)}`}
+              <small> / 秒</small>
+            </strong>
+          </div>
+        </div>
+      </div>
+
+      {/* 薪资参数配置 */}
+      <div className={s.group}>
+        <div className={s.groupLabel}>薪资核算参数</div>
+        <div className={s.groupBox}>
+          <div className={s.formBody}>
+            <Field label="薪资计算模式">
+              <Segmented<WageMode>
+                value={config.mode}
+                onChange={(mode) => {
+                  const defaultAmt = mode === "monthly" ? 12000 : mode === "daily" ? 550 : 68;
+                  updateConfig({
+                    mode,
+                    amount:
+                      (config.mode === "monthly" && mode !== "monthly" && config.amount > 3000) ||
+                      (config.mode !== "monthly" && mode === "monthly" && config.amount < 1000)
+                        ? defaultAmt
+                        : config.amount,
+                  });
+                }}
+                items={[
+                  { value: "monthly", label: "月薪自动折算" },
+                  { value: "daily", label: "固定日薪" },
+                  { value: "hourly", label: "固定时薪" },
+                ]}
+              />
+            </Field>
+
+            <FormGrid cols={2}>
+              <Field label={amountLabel} hint="修改后立即生效，仅存于本机浏览器存储">
+                <Input
+                  type="number"
+                  min={0}
+                  step={config.mode === "hourly" ? 1 : 100}
+                  value={String(config.amount)}
+                  placeholder={amountPlaceholder}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    updateConfig({ amount: Number.isFinite(v) && v >= 0 ? v : 0 });
+                  }}
+                />
+              </Field>
+
+              {config.mode === "monthly" && (
+                <Field
+                  label="每月计薪天数"
+                  hint="国家法定月均计薪天数为 21.75 天，亦可切换 22 / 26 天"
+                >
+                  <div className="hh-row hh-gap-2">
+                    <Input
+                      type="number"
+                      min={1}
+                      max={31}
+                      step={0.25}
+                      value={String(config.workDaysPerMonth)}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v) && v >= 1 && v <= 31) {
+                          updateConfig({ workDaysPerMonth: v });
+                        }
+                      }}
+                    />
+                    {[21.75, 22, 26].map((d) => (
+                      <Button
+                        key={d}
+                        size="sm"
+                        variant={config.workDaysPerMonth === d ? "primary" : "secondary"}
+                        onClick={() => updateConfig({ workDaysPerMonth: d })}
+                      >
+                        {d}天
+                      </Button>
+                    ))}
+                  </div>
+                </Field>
+              )}
+            </FormGrid>
+
+            <FormGrid cols={2}>
+              <Field label="每日上班时间">
+                <Input
+                  type="time"
+                  value={config.startTime}
+                  onChange={(e) => updateConfig({ startTime: e.target.value || "09:00" })}
+                />
+              </Field>
+              <Field label="每日下班时间">
+                <Input
+                  type="time"
+                  value={config.endTime}
+                  onChange={(e) => updateConfig({ endTime: e.target.value || "18:00" })}
+                />
+              </Field>
+            </FormGrid>
+          </div>
+        </div>
+      </div>
+
+      {/* 顶栏胶囊与隐私开关 */}
+      <div className={s.group}>
+        <div className={s.groupLabel}>顶栏展示与防窥保护</div>
+        <div className={s.groupBox}>
+          <div className={s.row}>
+            <div className={s.rowMain}>
+              <div className={s.rowTitle}>在顶栏实时显示今日已赚金额胶囊</div>
+              <div className={s.rowDesc}>开启后在工作台右上角与首页展示暖金「今日已赚」胶囊，点击胶囊可随时隐藏数字或回到此页</div>
+            </div>
+            <div className={s.rowControl}>
+              <Switch
+                checked={config.showInHeader}
+                onChange={(v) => updateConfig({ showInHeader: v })}
+              />
+            </div>
+          </div>
+
+          <div className={s.row}>
+            <div className={s.rowMain}>
+              <div className={s.rowTitle}>防窥模糊隐藏具体数字</div>
+              <div className={s.rowDesc}>开启后将所有金额替换为星号掩码（¥ ****），共享屏幕或同事在旁时保护隐私</div>
+            </div>
+            <div className={s.rowControl}>
+              <Switch
+                checked={config.privacyMask}
+                onChange={(v) => updateConfig({ privacyMask: v })}
+              />
+            </div>
+          </div>
+
+          <div className={s.row}>
+            <div className={s.rowMain}>
+              <div className={s.rowTitle}>桌面端下班倒计时浮窗提醒</div>
+              <div className={s.rowDesc}>配置下班前桌面置顶温馨提醒弹窗与午休时段精细化提醒</div>
+            </div>
+            <div className={s.rowControl}>
+              <Button size="sm" variant="soft" icon={<Clock size={13} />} onClick={onOpenNativeOffWork}>
+                下班提醒设置
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/* ============================================================================
    设置中心主组件
    ============================================================================ */
 export function SettingsCenter({ initialTab = "profile" }: { initialTab?: SettingsTab }) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [salaryOpen, setSalaryOpen] = useState(false);
   const [lazyRetrySeq, setLazyRetrySeq] = useState(0);
-  const appearance = usePrefs((p) => p.appearance);
   const accent = usePrefs((p) => p.accent);
   const compactSidebar = usePrefs((p) => p.compactSidebar);
   const stageSize = usePrefs((p) => p.stageSize);
@@ -569,23 +830,21 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
   const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isStrictAdmin);
 
   useEffect(() => {
+    setAppearance("light");
+  }, [setAppearance]);
+
+  useEffect(() => {
     if (tab === "admin" && !isStrictAdmin) {
       setTab("general");
     }
   }, [tab, isStrictAdmin]);
-
-  const modes: Array<{ id: Appearance; label: string; icon: React.ReactNode; previewCls: string }> = [
-    { id: "dark", label: "深色模式", icon: <Moon size={14} />, previewCls: s.modePreviewDark },
-    { id: "light", label: "奶油浅色", icon: <Sun size={14} />, previewCls: s.modePreviewLight },
-    { id: "system", label: "跟随系统", icon: <Monitor size={14} />, previewCls: s.modePreviewAuto },
-  ];
 
   return (
     <div className={s.shell}>
       <aside className={s.nav} aria-label="设置选项">
         <div className={s.navHead}>
           <div className={s.navTitle}>设置</div>
-          <div className={s.navSub}>个人资料、外观、运行库与系统偏好</div>
+          <div className={s.navSub}>个人资料、时薪、运行库与偏好</div>
         </div>
         {visibleNavItems.map((item) => {
           const Icon = item.icon;
@@ -596,6 +855,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
               <button className={clsx(s.navItem, active && s.navItemActive)} onClick={() => setTab(item.id)}>
                 <Icon />
                 <span style={{ flex: 1 }}>{item.label}</span>
+                {item.id === "wage" && <Badge tone="accent">实时</Badge>}
                 {item.adminOnly && isStrictAdmin && <Badge tone="accent">管理</Badge>}
                 {item.id === "about" && hasNewUpdate && <Badge tone="accent">新版本</Badge>}
               </button>
@@ -614,41 +874,40 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             <>
               <div className={s.secHead}>
                 <h2 className={s.secTitle}>通用与外观</h2>
-                <p className={s.secDesc}>统一管理外观模式、主题强调色、侧栏布局与工作台偏好。</p>
+                <p className={s.secDesc}>已默认锁定舒适护眼的暖白工作室界面，可自由搭配主题强调色与工作台布局偏好。</p>
               </div>
 
               <div className={s.group}>
-                <div className={s.groupLabel}>外观模式</div>
+                <div className={s.groupLabel}>工作台视觉基调</div>
                 <div className={s.groupBox}>
-                  <div className={s.modeGrid}>
-                    {modes.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        className={clsx(s.modeCard, appearance === m.id && s.modeCardActive)}
-                        onClick={() => setAppearance(m.id)}
-                      >
-                        <div className={clsx(s.modePreview, m.previewCls)}>
-                          <div className={s.mpSide}>
-                            <div className={s.mpDot} />
-                            <div className={s.mpBar} />
-                            <div className={s.mpBar} style={{ width: "55%" }} />
-                          </div>
-                          <div className={s.mpBody}>
-                            <div className={s.mpBar} style={{ width: "50%" }} />
-                            <div className={s.mpBar} style={{ height: 22, width: "100%" }} />
-                            <div className={s.mpDot} style={{ width: "36%" }} />
-                          </div>
+                  <div className={s.row}>
+                    <div className="hh-row hh-gap-3" style={{ flex: 1, minWidth: 0 }}>
+                      <div className={clsx(s.modePreview, s.modePreviewLight)} style={{ width: 108, height: 62, flexShrink: 0 }}>
+                        <div className={s.mpSide}>
+                          <div className={s.mpDot} />
+                          <div className={s.mpBar} />
+                          <div className={s.mpBar} style={{ width: "55%" }} />
                         </div>
-                        <div className={s.modeFoot}>
-                          <span className="hh-row hh-gap-1">
-                            {m.icon}
-                            {m.label}
-                          </span>
-                          {appearance === m.id && <Check size={15} style={{ color: "var(--accent)" }} />}
+                        <div className={s.mpBody}>
+                          <div className={s.mpBar} style={{ width: "50%" }} />
+                          <div className={s.mpBar} style={{ height: 18, width: "100%" }} />
+                          <div className={s.mpDot} style={{ width: "36%" }} />
                         </div>
-                      </button>
-                    ))}
+                      </div>
+                      <div className={s.rowMain}>
+                        <div className={s.rowTitle}>
+                          <Sun size={15} style={{ color: "var(--accent)" }} />
+                          <span>花花暖白工作室（默认锁定）</span>
+                          <Badge tone="accent">护眼暖白 #FAF8F4</Badge>
+                        </div>
+                        <div className={s.rowDesc}>
+                          采用柔和奶油暖白纸感底色与高对比深褐墨字，长时间分镜创作与审片不易视觉疲劳。
+                        </div>
+                      </div>
+                    </div>
+                    <div className={s.rowControl}>
+                      <Check size={16} style={{ color: "var(--accent)" }} />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -688,7 +947,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   <div className={s.row}>
                     <div className={s.rowMain}>
                       <div className={s.rowTitle}>工具默认显示尺寸</div>
-                      <div className={s.rowDesc}>中屏保留板块子工具快切条，全屏 100% 沉浸铺满（快捷键 Alt+F，切换零重载）</div>
+                      <div className={s.rowDesc}>中屏或全屏 100% 沉浸铺满（快捷键 Alt+F，切换零重载）</div>
                     </div>
                     <div className={s.rowControl}>
                       <Segmented<StageSize>
@@ -703,20 +962,39 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   </div>
                   <div className={s.row}>
                     <div className={s.rowMain}>
-                      <div className={s.rowTitle}>下班提醒与薪资配置</div>
-                      <div className={s.rowDesc}>配置秒薪计费、下班前暖焦 TopMost 离屏倒计时浮窗与提醒开关</div>
+                      <div className={s.rowTitle}>每日时薪计算器与下班提醒</div>
+                      <div className={s.rowDesc}>配置月薪/日薪/时薪实时跳动顶栏胶囊，以及下班前倒计时提醒</div>
                     </div>
                     <div className={s.rowControl}>
+                      <Button size="sm" variant="primary" icon={<Coins size={13} />} onClick={() => setTab("wage")}>
+                        每日时薪计算器
+                      </Button>
                       <Button size="sm" variant="soft" icon={<Clock size={13} />} onClick={() => setSalaryOpen(true)}>
-                        打开配置
+                        下班提醒
                       </Button>
                       <Switch checked={offWork} onChange={setOffWork} />
                     </div>
                   </div>
                   <div className={s.row}>
                     <div className={s.rowMain}>
-                      <div className={s.rowTitle}>花花星点开屏动画</div>
-                      <div className={s.rowDesc}>启动时播放星尘汇聚花花与身份确认开屏动画（支持按 Esc 随时跳过，亦可立即重播或查看分镜台）</div>
+                      <div className={s.rowTitle}>新手五步功能导览</div>
+                      <div className={s.rowDesc}>随时重新打开花花工具箱核心工作流五步快速引导</div>
+                    </div>
+                    <div className={s.rowControl}>
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        icon={<Compass size={13} />}
+                        onClick={() => window.dispatchEvent(new CustomEvent("huahua:open-onboarding"))}
+                      >
+                        打开新手引导
+                      </Button>
+                    </div>
+                  </div>
+                  <div className={s.row}>
+                    <div className={s.rowMain}>
+                      <div className={s.rowTitle}>花花星点艺术开屏（按需欣赏）</div>
+                      <div className={s.rowDesc}>默认关闭以保证秒进暖白工作台；需要欣赏时可点击重播开屏或打开分镜台</div>
                     </div>
                     <div className={s.rowControl}>
                       <Button
@@ -737,6 +1015,9 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
               </div>
             </>
           )}
+
+          {/* ===================== 1.5 每日时薪计算器 ===================== */}
+          {tab === "wage" && <HourlyWageSettingsPanel onOpenNativeOffWork={() => setSalaryOpen(true)} />}
 
           {/* ===================== 2. 账号与授权 ===================== */}
           {tab === "account" && (

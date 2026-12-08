@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Archive,
-  CheckSquare,
+  CheckCircle2,
   Download,
   ExternalLink,
   FolderInput,
@@ -11,12 +11,13 @@ import {
   Layers,
   Library,
   Link2,
+  Minimize2,
   Recycle,
   RefreshCw,
   RotateCcw,
   Scissors,
+  Sparkles,
   Split,
-  Square,
   Trash2,
   Upload,
   WandSparkles,
@@ -30,6 +31,7 @@ import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   Dialog,
   EmptyState,
   Field,
@@ -37,6 +39,7 @@ import {
   PageHeader,
   Panel,
   PathPicker,
+  Progress,
   SearchInput,
   Segmented,
   StatCard,
@@ -63,6 +66,21 @@ const STATUS_FILTERS = [
 
 type MigrateMode = "junction" | "copy";
 
+interface BgTaskEventPayload {
+  id: string;
+  title: string;
+  status: "running" | "done" | "error";
+  progress?: number;
+  message?: string;
+  toolId?: string;
+  freedBytes?: number;
+}
+
+function emitBgTaskUpdate(detail: BgTaskEventPayload) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent("huahua:bg-task-update", { detail }));
+}
+
 function getDraftBytes(d: any): number {
   return Number(d?.sizeBytes ?? d?.totalSizeBytes ?? d?.bundleSizeBytes ?? d?.diskBytes ?? 0) || 0;
 }
@@ -78,9 +96,9 @@ function shortRootLabel(p: string): string {
 export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
   useEditingRuntime();
   const inShell = isInDesktopShell();
+  const mountedRef = useRef(true);
 
   const overview = useEditStore((st) => st.libraryOverview);
-  const patchStore = useEditStore((st) => st.patch);
   const task = useEditTask();
 
   const [draftsRoot, setDraftsRoot] = useState("drafts");
@@ -91,15 +109,25 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
   const [query, setQuery] = useState("");
   const [libEnv, setLibEnv] = useState<any>(null);
 
-  // 多选 / 全选状态
+  // 多选状态（全选控件对齐在表格第一列表头，不在右上角工具栏）
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
 
-  // 批量零占原盘迁移弹窗状态
+  // 批量导出/迁移 + 默认自动清理源草稿占空间数据 + 小窗后台运行状态
   const [migrateOpen, setMigrateOpen] = useState(false);
   const [migratePaths, setMigratePaths] = useState<string[]>([]);
   const [migrateTargetDir, setMigrateTargetDir] = useState("");
   const [migrateMode, setMigrateMode] = useState<MigrateMode>("junction");
+  const [cleanSourceData, setCleanSourceData] = useState(true);
   const [migrating, setMigrating] = useState(false);
+  const [migrateProgress, setMigrateProgress] = useState(0);
+  const [migrateStageText, setMigrateStageText] = useState("");
+  const [bgMiniMode, setBgMiniMode] = useState(false);
+  const [lastCleanSummary, setLastCleanSummary] = useState<{
+    count: number;
+    freedBytes: number;
+    targetDir: string;
+    cleanedSource: boolean;
+  } | null>(null);
 
   // 批量删除 / 直接彻底删除确认弹窗状态
   const [deleteConfirmPaths, setDeleteConfirmPaths] = useState<string[]>([]);
@@ -107,6 +135,13 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
   const [openingJyPath, setOpeningJyPath] = useState("");
 
   const initScanDoneRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const refreshOverview = useCallback(
     async (silent = false, overrideRoot?: string) => {
@@ -118,13 +153,13 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
         silent ? {} : { success: "已刷新剪映草稿清单与校验状态" }
       );
       if (data) {
-        patchStore({ libraryOverview: data });
+        useEditStore.getState().patch({ libraryOverview: data });
       }
     },
-    [draftsRoot, task, patchStore]
+    [draftsRoot, task]
   );
 
-  // 启动时自动探测本机真实剪映草稿目录（解决默认 "drafts" 导致剪映无法识别到草稿的问题）
+  // 启动时自动探测本机真实剪映草稿目录
   useEffect(() => {
     let cancelled = false;
     api<{ env?: any; jianyingDrafts?: string; jianyingDraftRoots?: string[] }>("/api/v1/editing/tools/env")
@@ -236,61 +271,206 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
         toast.error("唤起剪映失败：" + errMsg(e));
       }
     } finally {
-      setOpeningJyPath("");
+      if (mountedRef.current) setOpeningJyPath("");
     }
   };
+
+  const localDrafts: any[] = overview?.localDrafts || [];
+  const archivedItems: any[] = overview?.archivedItems || [];
+  const recycledItems: any[] = overview?.recycledItems || [];
+
+  const draftBytesByPath = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const d of localDrafts) {
+      if (d?.draftPath) {
+        map.set(String(d.draftPath), getDraftBytes(d));
+      }
+    }
+    return map;
+  }, [localDrafts]);
 
   const openBatchMigrateDialog = (paths: string[]) => {
     if (paths.length === 0) {
-      toast.warning("请先勾选至少 1 份要导出或迁移的剪映草稿");
+      toast.warning("请先在列表左侧勾选至少 1 份要导出或迁移的剪映草稿");
       return;
     }
     setMigratePaths(paths);
+    setBgMiniMode(false);
     setMigrateOpen(true);
   };
 
-  const handleExecuteBatchMigrate = async () => {
+  const handleSwitchToMiniBackground = () => {
+    setBgMiniMode(true);
+    setMigrateOpen(false);
+    emitBgTaskUpdate({
+      id: "jianying-draft-export",
+      title: "剪映草稿批量导出与空间清理",
+      status: "running",
+      progress: Math.max(5, migrateProgress),
+      message: migrateStageText || `正在后台导出 ${migratePaths.length} 份剪映草稿并清理原盘占空间文件…`,
+      toolId: "jianying-draft-library",
+    });
+    toast.info("已切换至右下角小窗后台运行，您可自由切换去其他功能工作");
+  };
+
+  const handleExecuteBatchMigrate = async (startInMiniWindow = false) => {
     if (migratePaths.length === 0) return;
-    if (!migrateTargetDir.trim()) {
-      toast.warning("请先选择导出/迁移目标目录（例如 D:\\剪映草稿存储库 或外置移动硬盘目录）");
+    const targetDir = migrateTargetDir.trim();
+    if (!targetDir) {
+      toast.warning("请先选择导出/迁移目标目录（例如 D:\\剪映草稿仓库 或移动硬盘目录）");
       return;
     }
+
+    const pathsToProcess = [...migratePaths];
+    const rootSnapshot = draftsRoot.trim() || "drafts";
+    const modeSnapshot = migrateMode;
+    const cleanSnapshot = cleanSourceData;
+
     setMigrating(true);
-    try {
-      const res = await api<{
-        ok?: boolean;
-        migratedCount?: number;
-        freedBytes?: number;
-        message?: string;
-      }>("/api/v1/editing/draft-library/batch-migrate", {
-        method: "POST",
-        body: {
-          draftPaths: migratePaths,
-          targetRoot: migrateTargetDir.trim(),
-          targetDir: migrateTargetDir.trim(),
-          mode: migrateMode,
-          createJunction: migrateMode === "junction",
-          registerJianying: true,
-          registerJianyingMeta: true,
-          draftsRoot: draftsRoot.trim() || "drafts",
-        },
-      });
-      const cnt = res?.migratedCount ?? migratePaths.length;
-      const freedNote =
-        res?.freedBytes && res.freedBytes > 0 ? `，已释放原盘空间 ${fmtBytes(res.freedBytes)}` : "";
-      toast.success(
-        res?.message ||
-          (migrateMode === "junction"
-            ? `已无感迁移 ${cnt} 份草稿至新位置${freedNote}（原位已建目录联接，剪映内仍可直接打开！）`
-            : `已将 ${cnt} 份草稿完整复制备份到新位置`)
-      );
+    setMigrateProgress(6);
+    const initMsg = `准备导出 ${pathsToProcess.length} 份剪映草稿${cleanSnapshot ? "（导出后自动清理原草稿占空间文件）" : ""}…`;
+    setMigrateStageText(initMsg);
+
+    if (startInMiniWindow) {
+      setBgMiniMode(true);
       setMigrateOpen(false);
-      setSelectedPaths(new Set());
-      await refreshOverview(true);
+      toast.info("已在右下角开启小窗后台导出与 C 盘空间清理");
+    }
+
+    emitBgTaskUpdate({
+      id: "jianying-draft-export",
+      title: "剪映草稿批量导出与空间清理",
+      status: "running",
+      progress: 6,
+      message: initMsg,
+      toolId: "jianying-draft-library",
+    });
+
+    try {
+      let totalMigrated = 0;
+      let totalFreedBytes = 0;
+
+      // Process per-item when multiple drafts are selected so progress & mini-window floater update smoothly in real time
+      for (let i = 0; i < pathsToProcess.length; i++) {
+        const singlePath = pathsToProcess[i];
+        const baseName = singlePath.split(/[\\/]/).pop() || `草稿 #${i + 1}`;
+        const runningPct = Math.max(8, Math.round(((i + 0.35) / pathsToProcess.length) * 100));
+        const stepMsg = `正在导出 (${i + 1}/${pathsToProcess.length})：${baseName}${cleanSnapshot ? " · 同步清理原盘缓存" : ""}`;
+
+        if (mountedRef.current) {
+          setMigrateProgress(runningPct);
+          setMigrateStageText(stepMsg);
+        }
+        emitBgTaskUpdate({
+          id: "jianying-draft-export",
+          title: "剪映草稿批量导出与空间清理",
+          status: "running",
+          progress: runningPct,
+          message: stepMsg,
+          toolId: "jianying-draft-library",
+          freedBytes: totalFreedBytes > 0 ? totalFreedBytes : undefined,
+        });
+
+        const res = await api<{
+          ok?: boolean;
+          migratedCount?: number;
+          freedBytes?: number;
+          cleanedBytes?: number;
+          message?: string;
+        }>("/api/v1/editing/draft-library/batch-migrate", {
+          method: "POST",
+          body: {
+            draftPaths: [singlePath],
+            targetRoot: targetDir,
+            targetDir,
+            mode: modeSnapshot,
+            cleanSourceData: cleanSnapshot,
+            autoCleanSource: cleanSnapshot,
+            createJunction: modeSnapshot === "junction",
+            registerJianying: true,
+            registerJianyingMeta: true,
+            draftsRoot: rootSnapshot,
+          },
+        });
+
+        totalMigrated += res?.migratedCount ?? 1;
+        const reportedFreed = Number(res?.freedBytes ?? res?.cleanedBytes ?? 0);
+        const estimatedDraftBytes = draftBytesByPath.get(singlePath) || 0;
+        if (reportedFreed > 0) {
+          totalFreedBytes += reportedFreed;
+        } else if (cleanSnapshot || modeSnapshot === "junction") {
+          totalFreedBytes += estimatedDraftBytes;
+        }
+
+        const doneStepPct = Math.round(((i + 1) / pathsToProcess.length) * 100);
+        if (mountedRef.current) {
+          setMigrateProgress(doneStepPct);
+        }
+        emitBgTaskUpdate({
+          id: "jianying-draft-export",
+          title: "剪映草稿批量导出与空间清理",
+          status: "running",
+          progress: doneStepPct,
+          message: `已完成 ${i + 1}/${pathsToProcess.length} 份草稿导出${
+            totalFreedBytes > 0 ? ` · 累计已释放 ${fmtBytes(totalFreedBytes)}` : ""
+          }`,
+          toolId: "jianying-draft-library",
+          freedBytes: totalFreedBytes > 0 ? totalFreedBytes : undefined,
+        });
+      }
+
+      const freedLabel = totalFreedBytes > 0 ? `，已释放 ${fmtBytes(totalFreedBytes)} C盘/原盘空间` : "";
+      const finalMsg = cleanSnapshot
+        ? `已完成 ${totalMigrated} 份草稿导出并自动清理原草稿占空间文件${freedLabel}`
+        : `已完成 ${totalMigrated} 份剪映草稿导出至 ${targetDir}${freedLabel}`;
+
+      emitBgTaskUpdate({
+        id: "jianying-draft-export",
+        title: "剪映草稿批量导出与空间清理",
+        status: "done",
+        progress: 100,
+        message: finalMsg,
+        toolId: "jianying-draft-library",
+        freedBytes: totalFreedBytes > 0 ? totalFreedBytes : undefined,
+      });
+
+      toast.success(finalMsg);
+
+      // Refresh store overview even if user switched to another page while running in mini-window mode
+      const latestOverview = await api<any>(
+        `/api/v1/editing/draft-library/overview?draftsRoot=${encodeURIComponent(rootSnapshot)}`
+      ).catch(() => null);
+      if (latestOverview) {
+        useEditStore.getState().patch({ libraryOverview: latestOverview });
+      }
+
+      if (mountedRef.current) {
+        setLastCleanSummary({
+          count: totalMigrated,
+          freedBytes: totalFreedBytes,
+          targetDir,
+          cleanedSource: cleanSnapshot || modeSnapshot === "junction",
+        });
+        setMigrateOpen(false);
+        setBgMiniMode(false);
+        setSelectedPaths(new Set());
+      }
     } catch (e) {
-      toast.error("批量迁移失败：" + errMsg(e));
+      const errText = errMsg(e);
+      emitBgTaskUpdate({
+        id: "jianying-draft-export",
+        title: "剪映草稿批量导出与空间清理",
+        status: "error",
+        progress: migrateProgress,
+        message: `批量导出异常：${errText}`,
+        toolId: "jianying-draft-library",
+      });
+      toast.error("批量导出/迁移失败：" + errText);
     } finally {
-      setMigrating(false);
+      if (mountedRef.current) {
+        setMigrating(false);
+        setMigrateStageText("");
+      }
     }
   };
 
@@ -311,16 +491,13 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
           }
         );
         const cnt = res?.deletedCount ?? deleteConfirmPaths.length;
-        const freed = res?.freedBytes ? `（释放 ${fmtBytes(res.freedBytes)}）` : "";
+        const freed = res?.freedBytes ? `（已释放 ${fmtBytes(res.freedBytes)}）` : "";
         toast.success(
           res?.message ||
-            (permanent
-              ? `已直接彻底删除 ${cnt} 份草稿${freed}`
-              : `已将 ${cnt} 份草稿移入安全回收站`)
+            (permanent ? `已直接彻底删除 ${cnt} 份草稿${freed}` : `已将 ${cnt} 份草稿移入安全回收站`)
         );
       } catch (err) {
         if (!permanent) {
-          // Fallback to single recycle endpoint if batch-delete not yet available
           for (const p of deleteConfirmPaths) {
             await api("/api/v1/editing/draft-library/recycle", {
               method: "POST",
@@ -338,13 +515,9 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
     } catch (e) {
       toast.error("删除失败：" + errMsg(e));
     } finally {
-      setDeletingBatch(false);
+      if (mountedRef.current) setDeletingBatch(false);
     }
   };
-
-  const localDrafts: any[] = overview?.localDrafts || [];
-  const archivedItems: any[] = overview?.archivedItems || [];
-  const recycledItems: any[] = overview?.recycledItems || [];
 
   const missingCount = useMemo(
     () => localDrafts.filter((d) => d.libraryStatus === "待补素材" || d.libraryStatus === "缺在用素材").length,
@@ -356,13 +529,7 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
     return localDrafts.filter((d) => {
       if (statusFilter !== "ALL" && d.libraryStatus !== statusFilter) return false;
       if (!q) return true;
-      const hay = [
-        d.draftName,
-        d.draftPath,
-        d.migratedTo,
-        d.targetPath,
-        d.bundleSha256,
-      ]
+      const hay = [d.draftName, d.draftPath, d.migratedTo, d.targetPath, d.bundleSha256]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
@@ -370,8 +537,10 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
     });
   }, [localDrafts, statusFilter, query]);
 
-  // Keep selectedPaths clean when draft list changes
-  const validPathSet = useMemo(() => new Set(localDrafts.map((d) => String(d.draftPath || "")).filter(Boolean)), [localDrafts]);
+  const validPathSet = useMemo(
+    () => new Set(localDrafts.map((d) => String(d.draftPath || "")).filter(Boolean)),
+    [localDrafts]
+  );
 
   const activeSelectedPaths = useMemo(
     () => Array.from(selectedPaths).filter((p) => validPathSet.has(p)),
@@ -384,8 +553,18 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
     return localDrafts.reduce((sum, d) => (set.has(d.draftPath) ? sum + getDraftBytes(d) : sum), 0);
   }, [activeSelectedPaths, localDrafts]);
 
-  const allFilteredSelected =
-    filteredLocal.length > 0 && filteredLocal.every((d) => d.draftPath && selectedPaths.has(d.draftPath));
+  const selectableFilteredCount = useMemo(
+    () => filteredLocal.filter((d) => Boolean(d.draftPath)).length,
+    [filteredLocal]
+  );
+
+  const selectedFilteredCount = useMemo(
+    () => filteredLocal.filter((d) => d.draftPath && selectedPaths.has(d.draftPath)).length,
+    [filteredLocal, selectedPaths]
+  );
+
+  const allFilteredSelected = selectableFilteredCount > 0 && selectedFilteredCount === selectableFilteredCount;
+  const someFilteredSelected = selectedFilteredCount > 0 && !allFilteredSelected;
 
   const toggleSelectRow = (draftPath: string) => {
     if (!draftPath) return;
@@ -397,7 +576,7 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
     });
   };
 
-  const handleSelectAllFiltered = () => {
+  const handleToggleSelectAllFiltered = useCallback(() => {
     if (allFilteredSelected) {
       setSelectedPaths((prev) => {
         const next = new Set(prev);
@@ -411,19 +590,7 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
         return next;
       });
     }
-  };
-
-  const handleInvertFiltered = () => {
-    setSelectedPaths((prev) => {
-      const next = new Set(prev);
-      filteredLocal.forEach((d) => {
-        if (!d.draftPath) return;
-        if (next.has(d.draftPath)) next.delete(d.draftPath);
-        else next.add(d.draftPath);
-      });
-      return next;
-    });
-  };
+  }, [allFilteredSelected, filteredLocal]);
 
   const copySha = async (sha: string) => {
     if (!sha) return;
@@ -435,7 +602,7 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title="剪映小工具 · 草稿管理、零占C盘批量迁移与共享库"
-        description="自动识别本机剪映专业版草稿目录 · 支持草稿快速搜索、全选多选、零占原盘软链迁移（释放C盘且剪映直接打开）及批量彻底删除"
+        description="自动识别本机剪映专业版草稿目录 · 支持草稿快速搜索、表头一键全选、导出后自动清理原草稿占空间文件（释放C盘）与小窗后台运行"
         badge={
           <div className="hh-row hh-gap-1">
             <Badge tone="accent">剪映草稿自动识别</Badge>
@@ -508,6 +675,61 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
 
       <TaskStatusPanel task={task} />
 
+      {/* 空间释放结果回执横幅（精确展示已释放的 MB/GB 空间） */}
+      {lastCleanSummary && (
+        <Alert
+          tone="success"
+          icon={<CheckCircle2 />}
+          title={
+            lastCleanSummary.freedBytes > 0
+              ? `已完成 ${lastCleanSummary.count} 份剪映草稿导出清理 · 已释放 ${fmtBytes(lastCleanSummary.freedBytes)} 空间`
+              : `已完成 ${lastCleanSummary.count} 份剪映草稿导出（目标目录：${lastCleanSummary.targetDir}）`
+          }
+          actions={
+            <Button size="sm" variant="ghost" onClick={() => setLastCleanSummary(null)}>
+              知道了
+            </Button>
+          }
+        >
+          <span className="hh-xs">
+            导出目录：<code className="hh-mono">{lastCleanSummary.targetDir}</code>
+            {lastCleanSummary.cleanedSource ? " · 原剪映草稿内占空间的缓存与冗余媒体已自动清理，剪映内仍可无缝打开。" : ""}
+          </span>
+        </Alert>
+      )}
+
+      {/* 正在执行批量导出与空间清理时的内联进度卡（支持一键切换小窗后台运行） */}
+      {migrating && (
+        <div
+          className="hh-col hh-gap-2"
+          style={{
+            padding: "10px 14px",
+            borderRadius: "var(--r-md)",
+            background: "linear-gradient(135deg, var(--accent-soft), var(--surface))",
+            border: "1px solid var(--accent)",
+          }}
+        >
+          <div className="hh-row-wrap hh-between hh-gap-2" style={{ alignItems: "center" }}>
+            <div className="hh-row hh-gap-2" style={{ alignItems: "center" }}>
+              <Sparkles size={14} style={{ color: "var(--accent-text)" }} />
+              <strong className="hh-xs">{migrateStageText || "正在批量导出剪映草稿并清理原盘空间…"}</strong>
+              <Badge tone="accent">{migrateProgress}%</Badge>
+            </div>
+            {!bgMiniMode && (
+              <Button
+                size="sm"
+                variant="soft"
+                icon={<Minimize2 size={12} />}
+                onClick={handleSwitchToMiniBackground}
+              >
+                切换小窗后台运行
+              </Button>
+            )}
+          </div>
+          <Progress value={migrateProgress} />
+        </div>
+      )}
+
       <div className={s.statsRow}>
         <StatCard label="当前识别草稿" value={localDrafts.length} unit="份" icon={<FolderOpen />} onClick={() => setTab("local")} />
         <StatCard label="共享库已归档" value={archivedItems.length} unit="份" icon={<Archive />} onClick={() => setTab("archived")} />
@@ -539,7 +761,7 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
 
         {tab === "local" && (
           <>
-            {/* 搜索 + 全选/反选 + 批量零占原盘导出迁移 + 批量删除 工具栏 */}
+            {/* 搜索筛选 + 批量导出清理工具栏（注意：右上角不放「全选」，全选点直接对齐在下方列表第一列选择点正上方！） */}
             <div
               className="hh-col hh-gap-2"
               style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)" }}
@@ -557,26 +779,14 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
                 </div>
 
                 <div className="hh-row-wrap hh-gap-2" style={{ alignItems: "center" }}>
-                  <Button
-                    size="sm"
-                    variant={allFilteredSelected ? "soft" : "ghost"}
-                    icon={allFilteredSelected ? <CheckSquare size={13} /> : <Square size={13} />}
-                    onClick={handleSelectAllFiltered}
-                    disabled={filteredLocal.length === 0}
-                  >
-                    {allFilteredSelected ? "取消全选" : "全选当前列表"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={handleInvertFiltered}
-                    disabled={filteredLocal.length === 0}
-                  >
-                    反选
-                  </Button>
+                  <Checkbox
+                    checked={cleanSourceData}
+                    onChange={setCleanSourceData}
+                    label="导出完成后自动清理原剪映草稿内的占空间文件（释放 C 盘空间）"
+                  />
                   {activeSelectedPaths.length > 0 && (
                     <Button size="sm" variant="ghost" onClick={() => setSelectedPaths(new Set())}>
-                      清空选择
+                      清空已选 ({activeSelectedPaths.length})
                     </Button>
                   )}
                 </div>
@@ -598,10 +808,10 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
                     已选 {activeSelectedPaths.length} / {filteredLocal.length} 项
                   </Badge>
                   {selectedTotalBytes > 0 && (
-                    <Badge tone="info">已选总占用：{fmtBytes(selectedTotalBytes)}</Badge>
+                    <Badge tone="info">预计可释放：{fmtBytes(selectedTotalBytes)}</Badge>
                   )}
                   <span className="hh-xs hh-muted">
-                    迁移后自动建立原位软链/目录联接：C盘 0 占用，剪映首页无需导入即可直接识别打开，且此处依然可随时搜索管理
+                    点击下方表头最左侧选择框可一键全选；支持切换右下角小窗后台导出与自动释放 C 盘空间
                   </span>
                 </div>
 
@@ -610,10 +820,10 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
                     size="sm"
                     variant="primary"
                     icon={<HardDriveDownload size={13} />}
-                    disabled={activeSelectedPaths.length === 0}
+                    disabled={activeSelectedPaths.length === 0 || migrating}
                     onClick={() => openBatchMigrateDialog(activeSelectedPaths)}
                   >
-                    批量导出/迁移释放空间 ({activeSelectedPaths.length})
+                    批量导出并清理空间 ({activeSelectedPaths.length})
                   </Button>
                   <Button
                     size="sm"
@@ -666,8 +876,29 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
                 columns={[
                   {
                     key: "sel",
-                    title: "选择",
-                    width: 46,
+                    width: 44,
+                    align: "center",
+                    title: (
+                      <Tooltip content={allFilteredSelected ? "取消全选当前列表" : "全选当前列表"}>
+                        <input
+                          type="checkbox"
+                          checked={allFilteredSelected}
+                          ref={(el) => {
+                            if (el) el.indeterminate = someFilteredSelected;
+                          }}
+                          disabled={selectableFilteredCount === 0}
+                          onChange={handleToggleSelectAllFiltered}
+                          aria-label="全选当前草稿列表"
+                          style={{
+                            cursor: selectableFilteredCount === 0 ? "not-allowed" : "pointer",
+                            accentColor: "var(--accent)",
+                            width: 15,
+                            height: 15,
+                            verticalAlign: "middle",
+                          }}
+                        />
+                      </Tooltip>
+                    ),
                     render: (d: any) => (
                       <input
                         type="checkbox"
@@ -675,7 +906,13 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
                         onChange={() => toggleSelectRow(d.draftPath)}
                         onClick={(e) => e.stopPropagation()}
                         aria-label={`选择草稿 ${d.draftName}`}
-                        style={{ cursor: "pointer", accentColor: "var(--accent)" }}
+                        style={{
+                          cursor: "pointer",
+                          accentColor: "var(--accent)",
+                          width: 15,
+                          height: 15,
+                          verticalAlign: "middle",
+                        }}
                       />
                     ),
                   },
@@ -781,7 +1018,7 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
                           icon={<FolderInput size={12} />}
                           onClick={() => openBatchMigrateDialog([d.draftPath])}
                         >
-                          迁移
+                          导出/迁移
                         </Button>
                         <Button
                           size="sm"
@@ -945,27 +1182,43 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
         )}
       </Panel>
 
-      {/* 弹窗 1：零占原盘空间批量导出 / 迁移草稿 */}
+      {/* 弹窗 1：批量导出 / 迁移草稿 + 默认自动清理原草稿占空间文件 + 小窗后台运行模式 */}
       <Dialog
         open={migrateOpen}
         onClose={() => !migrating && setMigrateOpen(false)}
         title={`批量导出 / 迁移剪映草稿（已选 ${migratePaths.length} 份）`}
-        description="将大体积剪映草稿一键搬移至 D/E 盘、移动固态硬盘或 NAS 目录，原盘空间瞬间清零，剪映首页依然可直接打开编辑！"
+        description="支持导出完成后自动清理原剪映草稿内占空间的缓存与冗余媒体以释放 C 盘，并可一键切换至右下角小窗后台运行。"
         icon={<HardDriveDownload size={18} />}
         size="lg"
+        footerBetween
         footer={
           <>
-            <Button onClick={() => setMigrateOpen(false)} disabled={migrating}>
-              取消
-            </Button>
             <Button
-              variant="primary"
-              icon={<HardDriveDownload size={14} />}
-              loading={migrating}
-              onClick={() => void handleExecuteBatchMigrate()}
+              variant="soft"
+              icon={<Minimize2 size={14} />}
+              onClick={() => {
+                if (migrating) {
+                  handleSwitchToMiniBackground();
+                } else {
+                  void handleExecuteBatchMigrate(true);
+                }
+              }}
             >
-              {migrateMode === "junction" ? "立即无感迁移并释放原盘空间" : "立即复制备份到目标位置"}
+              切换小窗后台运行
             </Button>
+            <div className="hh-row hh-gap-2">
+              <Button onClick={() => setMigrateOpen(false)} disabled={migrating}>
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                icon={<HardDriveDownload size={14} />}
+                loading={migrating}
+                onClick={() => void handleExecuteBatchMigrate(false)}
+              >
+                {cleanSourceData ? "立即导出并清理原草稿空间" : "立即导出到目标位置"}
+              </Button>
+            </div>
           </>
         }
       >
@@ -979,12 +1232,31 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
               mode="folder"
               value={migrateTargetDir}
               onChange={setMigrateTargetDir}
-              title="选择剪映草稿迁移目标文件夹"
+              title="选择剪映草稿导出目标文件夹"
               placeholder="点击浏览选择目标目录，例如 D:\JianyingDrafts_Vault"
             />
           </Field>
 
-          <Field label="迁移模式" required>
+          <div
+            className="hh-col hh-gap-1"
+            style={{
+              padding: "11px 14px",
+              borderRadius: "var(--r-md)",
+              background: "color-mix(in srgb, var(--accent-soft) 50%, var(--surface-2))",
+              border: "1px solid color-mix(in srgb, var(--accent) 36%, var(--border))",
+            }}
+          >
+            <Checkbox
+              checked={cleanSourceData}
+              onChange={setCleanSourceData}
+              label="导出完成后自动清理原剪映草稿内的占空间文件（释放 C 盘空间）"
+            />
+            <span className="hh-xs hh-subtle" style={{ paddingLeft: 24, lineHeight: 1.5 }}>
+              默认开启：安全校验目标目录导出完整性后，自动清理原 C 盘剪映草稿目录内的大体积缓存/代理与占空间文件，并在完成后精确展示已释放的 MB/GB 空间。
+            </span>
+          </div>
+
+          <Field label="导出与联接方式" required>
             <div className="hh-col hh-gap-2">
               <button
                 type="button"
@@ -1004,12 +1276,12 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
               >
                 <div className="hh-row hh-between">
                   <strong className="hh-small">
-                    ⚡ 迁移并建立原位无感软链/目录联接（释放C盘空间，剪映仍可直接识别打开）
+                    ⚡ 导出迁移并建立原位无感软链/目录联接（C盘 0 占用，剪映首页仍可直接打开）
                   </strong>
                   <Badge tone="accent">推荐默认</Badge>
                 </div>
                 <span className="hh-xs hh-muted">
-                  实体草稿与缓存文件全部移入新盘，不占原盘 1 字节空间；自动在原剪映目录建立 Windows 目录联接（Junction）并同步剪映元数据，打开剪映即可直接看到并继续剪辑，花花草稿库也能随时搜索到！
+                  实体草稿与大体积素材全部移入新盘，自动在原剪映目录建立 Windows 目录联接（Junction），打开剪映即可直接看到并继续剪辑。
                 </span>
               </button>
 
@@ -1030,15 +1302,25 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
                 }}
               >
                 <div className="hh-row hh-between">
-                  <strong className="hh-small">📦 纯复制备份到新位置</strong>
-                  <Badge tone="neutral">保留原盘副本</Badge>
+                  <strong className="hh-small">📦 导出独立备份副本到目标盘</strong>
+                  <Badge tone="neutral">跨机拷盘适用</Badge>
                 </div>
                 <span className="hh-xs hh-muted">
-                  将选中草稿完整拷贝一份到目标目录用于归档或拷给其他电脑，原目录草稿保持不动。
+                  将选中草稿完整导出到移动硬盘或团队共享目录；若上方勾选自动清理，导出校验通过后将同步清理原草稿内冗余占空间缓存。
                 </span>
               </button>
             </div>
           </Field>
+
+          {migrating && (
+            <div className="hh-col hh-gap-1">
+              <div className="hh-row hh-between hh-xs">
+                <span>{migrateStageText}</span>
+                <span className="hh-mono">{migrateProgress}%</span>
+              </div>
+              <Progress value={migrateProgress} />
+            </div>
+          )}
         </div>
       </Dialog>
 

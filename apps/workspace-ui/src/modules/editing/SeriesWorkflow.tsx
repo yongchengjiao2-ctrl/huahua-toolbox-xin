@@ -13,6 +13,7 @@ import {
   Hash,
   ImagePlus,
   Layers,
+  Lock,
   Play,
   RefreshCw,
   Rocket,
@@ -190,8 +191,9 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
   // Top-level 3 mode pills in exact requested order
   const [hubMode, setHubMode] = useState<HubMode>("wizard");
 
-  // 6-step wizard current step (freely clickable 1..6)
+  // 6-step wizard current step + strict sequential completion gating (Item 24)
   const [step, setStep] = useState<WizardStep>(1);
+  const [completedSteps, setCompletedSteps] = useState<WizardStep[]>([]);
 
   // Step 1: Source media & drama metadata
   const [dramaTitle, setDramaTitle] = useState(wfFields.title || "风雪长歌");
@@ -262,6 +264,80 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
     const joined = sLabel && !base.includes(sLabel) ? `${base}_${sLabel}` : base;
     return namingPattern === "en_ep" ? `${joined}_EP` : joined;
   }, [dramaTitle, season, namingPattern]);
+
+  const completedSet = useMemo(() => new Set<WizardStep>(completedSteps), [completedSteps]);
+
+  const maxUnlockedStep = useMemo<WizardStep>(() => {
+    const ordered: WizardStep[] = [1, 2, 3, 4, 5];
+    for (const sIdx of ordered) {
+      if (!completedSet.has(sIdx)) return sIdx;
+    }
+    return 6;
+  }, [completedSet]);
+
+  const markStepCompleted = useCallback((target: WizardStep) => {
+    setCompletedSteps((prev) => (prev.includes(target) ? prev : [...prev, target]));
+  }, []);
+
+  const validateWizardStep = (target: WizardStep): boolean => {
+    if (target === 1) {
+      if (!dramaTitle.trim()) {
+        toast.warning("请先填写剧集名称后再进入下一步");
+        return false;
+      }
+      if (!inputDir.trim() && selectedVideos.length === 0) {
+        toast.warning("请先选择源视频素材文件夹或勾选至少 1 个已上传视频");
+        return false;
+      }
+      if (!outputBaseDir.trim()) {
+        toast.warning("请填写总输出根目录");
+        return false;
+      }
+      return true;
+    }
+    if (target === 2) {
+      const epNum = Number(episodeCount || 0);
+      if (!Number.isFinite(epNum) || epNum < 1) {
+        toast.warning("请设置有效的目标集数（至少 1 集）");
+        return false;
+      }
+      if (splitStrategy === "by_duration" && Number(targetSecPerEp || 0) < 5) {
+        toast.warning("每集目标时长至少为 5 秒");
+        return false;
+      }
+      return true;
+    }
+    if (target === 4) {
+      if (coverStrategy === "existing" && !existingCoversDir.trim() && !customCoverFile.trim()) {
+        toast.warning("请选择自定义首帧封面文件夹或上传首帧封面图");
+        return false;
+      }
+      return true;
+    }
+    if (target === 5) {
+      if (!exportMp4 && !exportJianyingDraft && !enableTrailer && !enablePromote) {
+        toast.warning("请至少开启一种成片或剪映草稿交付通道");
+        return false;
+      }
+      return true;
+    }
+    return true;
+  };
+
+  const completeAndAdvance = (fromStep: WizardStep, nextStep: WizardStep) => {
+    if (!validateWizardStep(fromStep)) return;
+    markStepCompleted(fromStep);
+    setStep(nextStep);
+  };
+
+  const handleWizardStepClick = (targetStep: WizardStep) => {
+    if (targetStep <= maxUnlockedStep) {
+      setStep(targetStep);
+      return;
+    }
+    const blockerStep = WIZARD_STEPS.find((x) => x.step === maxUnlockedStep) || WIZARD_STEPS[0];
+    toast.warning(`请先完成上一步「${blockerStep.title}」后再进行下一步操作`);
+  };
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current) {
@@ -555,6 +631,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
               }
               await runExtraFlexibleSplitIfNeeded();
               await loadSandboxFiles();
+              markStepCompleted(6);
               appendLog(`全套成片全部输出完成（${nextCp?.completedCount ?? 0}/${nextCp?.totalCount ?? 0} 项已核验）`);
               toast.success(`全套成片输出完成！共核验 ${nextCp?.completedCount ?? 0} 项交付产物`);
             } else if (job.status === "failed" || job.status === "cancelled") {
@@ -587,6 +664,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
       addRecentPath(splitOutDir);
       await runExtraFlexibleSplitIfNeeded();
       await loadSandboxFiles();
+      markStepCompleted(6);
       appendLog(`同步输出完成：已核验 ${res.checkpoint.completedCount}/${res.checkpoint.totalCount} 项`);
     }
   };
@@ -711,29 +789,39 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
         <div className="hh-col hh-gap-4">
           <TaskStatusPanel task={task} />
 
-          {/* 6-Step Freely Clickable Stepper */}
-          <div className={s.wizardStepper} role="tablist" aria-label="全套成片六步向导">
+          {/* 6-Step Strictly Gated Stepper (Item 24: must complete current step before advancing) */}
+          <div className={s.wizardStepper} role="tablist" aria-label="全套成片六步向导（按步骤顺序解锁）">
             {WIZARD_STEPS.map((st) => {
               const isActive = step === st.step;
-              const isDone = st.step < step;
+              const isDone = completedSet.has(st.step);
+              const isLocked = st.step > maxUnlockedStep;
               return (
                 <button
                   key={st.step}
                   type="button"
                   role="tab"
                   aria-selected={isActive}
+                  aria-disabled={isLocked}
+                  title={
+                    isLocked
+                      ? `请先完成第 ${maxUnlockedStep} 步「${WIZARD_STEPS[maxUnlockedStep - 1]?.title || ""}」`
+                      : st.title
+                  }
                   className={clsx(
                     s.wizardStepPill,
                     isActive && s.wizardStepActive,
-                    isDone && s.wizardStepDone
+                    isDone && !isActive && s.wizardStepDone,
+                    isLocked && s.wizardStepLocked
                   )}
-                  onClick={() => setStep(st.step)}
+                  onClick={() => handleWizardStepClick(st.step)}
                 >
                   <span className={s.wizardStepBadge}>
-                    {isDone ? <Check size={13} /> : st.step}
+                    {isLocked ? <Lock size={12} /> : isDone ? <Check size={13} /> : st.step}
                   </span>
                   <span className={s.wizardStepText}>
-                    <span className={s.wizardStepIdx}>第 {st.step} 步</span>
+                    <span className={s.wizardStepIdx}>
+                      第 {st.step} 步{isLocked ? " · 待解锁" : isDone ? " · 已完成" : ""}
+                    </span>
                     <span className={s.wizardStepLabel}>{st.short}</span>
                   </span>
                 </button>
@@ -836,8 +924,8 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                   <span className="hh-xs hh-muted">
                     输出目录预览：<code className="hh-mono">{splitOutDir}</code>
                   </span>
-                  <Button variant="primary" iconRight={<ArrowRight />} onClick={() => setStep(2)}>
-                    下一步 · 选择分集策略
+                  <Button variant="primary" iconRight={<ArrowRight />} onClick={() => completeAndAdvance(1, 2)}>
+                    完成本步并继续 · 选择分集策略
                   </Button>
                 </div>
               </div>
@@ -1052,8 +1140,8 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                   <Button icon={<ArrowLeft />} onClick={() => setStep(1)}>
                     上一步
                   </Button>
-                  <Button variant="primary" iconRight={<ArrowRight />} onClick={() => setStep(3)}>
-                    下一步 · 画幅比例与字幕样式
+                  <Button variant="primary" iconRight={<ArrowRight />} onClick={() => completeAndAdvance(2, 3)}>
+                    完成本步并继续 · 画幅比例与字幕样式
                   </Button>
                 </div>
               </div>
@@ -1150,8 +1238,8 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                   <Button icon={<ArrowLeft />} onClick={() => setStep(2)}>
                     上一步
                   </Button>
-                  <Button variant="primary" iconRight={<ArrowRight />} onClick={() => setStep(4)}>
-                    下一步 · 封面与首帧策略
+                  <Button variant="primary" iconRight={<ArrowRight />} onClick={() => completeAndAdvance(3, 4)}>
+                    完成本步并继续 · 封面与首帧策略
                   </Button>
                 </div>
               </div>
@@ -1297,8 +1385,8 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                   <Button icon={<ArrowLeft />} onClick={() => setStep(3)}>
                     上一步
                   </Button>
-                  <Button variant="primary" iconRight={<ArrowRight />} onClick={() => setStep(5)}>
-                    下一步 · 预告片与交付通道
+                  <Button variant="primary" iconRight={<ArrowRight />} onClick={() => completeAndAdvance(4, 5)}>
+                    完成本步并继续 · 预告片与交付通道
                   </Button>
                 </div>
               </div>
@@ -1453,8 +1541,8 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                   <Button icon={<ArrowLeft />} onClick={() => setStep(4)}>
                     上一步
                   </Button>
-                  <Button variant="primary" iconRight={<ArrowRight />} onClick={() => setStep(6)}>
-                    下一步 · 核对清单与一键输出
+                  <Button variant="primary" iconRight={<ArrowRight />} onClick={() => completeAndAdvance(5, 6)}>
+                    完成本步并继续 · 核对清单与一键输出
                   </Button>
                 </div>
               </div>

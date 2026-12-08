@@ -27,11 +27,11 @@ const LOADS: ReadonlyArray<readonly [string, number, number]> = [
 ];
 
 function readAutoPlayPref(): boolean {
-  if (typeof window === "undefined") return true;
+  if (typeof window === "undefined") return false;
   try {
-    return window.localStorage.getItem(SPLASH_AUTOPLAY_KEY) !== "0";
+    return window.localStorage.getItem(SPLASH_AUTOPLAY_KEY) === "1";
   } catch {
-    return true;
+    return false;
   }
 }
 

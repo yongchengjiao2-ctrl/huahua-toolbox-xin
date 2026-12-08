@@ -127,6 +127,36 @@ namespace HuahuaToolboxV6
             return "";
         }
 
+        public static string ResolveHuahuaTailSheetPng(string baseDir)
+        {
+            List<string> candidates = new List<string>();
+            if (!string.IsNullOrEmpty(baseDir))
+            {
+                candidates.Add(Path.Combine(baseDir, "ui", "brand", "huahua-tail-sheet.png"));
+                candidates.Add(Path.Combine(baseDir, "brand", "huahua-tail-sheet.png"));
+                candidates.Add(Path.Combine(baseDir, "assets", "huahua-tail-sheet.png"));
+            }
+            string cur = baseDir;
+            for (int depth = 0; depth < 6 && !string.IsNullOrEmpty(cur); depth++)
+            {
+                candidates.Add(Path.Combine(cur, "apps", "workspace-ui", "public", "brand", "huahua-tail-sheet.png"));
+                candidates.Add(Path.Combine(cur, "apps", "workspace-web", "brand", "huahua-tail-sheet.png"));
+                candidates.Add(Path.Combine(cur, "ui", "brand", "huahua-tail-sheet.png"));
+                cur = Path.GetDirectoryName(cur);
+            }
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                try
+                {
+                    if (File.Exists(candidates[i])) return Path.GetFullPath(candidates[i]);
+                }
+                catch
+                {
+                }
+            }
+            return "";
+        }
+
         public static string ResolveFallbackHuahuaPng(string baseDir)
         {
             List<string> candidates = new List<string>();
@@ -964,11 +994,28 @@ namespace HuahuaToolboxV6
 
             bool foundLocalFile = !string.IsNullOrEmpty(spritePath) && File.Exists(spritePath);
 
-            // Graceful fallback to bundled golden tabby cat transparent PNG (huahua-wave-256.png) while remote spritesheet downloads
+            // Prefer 8-frame 2048x256 horizontal tail-wagging sprite sheet (huahua-tail-sheet.png) for huahua-kitten / fallback,
+            // with graceful fallback to static huahua-wave-256.png while remote spritesheet downloads.
             if (!foundLocalFile)
             {
-                spritePath = PetSpriteLibraryResolver.ResolveFallbackHuahuaPng(appBaseDir);
-                matched = null;
+                string tailSheet = PetSpriteLibraryResolver.ResolveHuahuaTailSheetPng(appBaseDir);
+                if (!string.IsNullOrEmpty(tailSheet) && File.Exists(tailSheet))
+                {
+                    spritePath = tailSheet;
+                    matched = new PetSpriteCatalogEntry
+                    {
+                        id = "huahua-kitten",
+                        name = "花花金渐层小猫",
+                        kind = "strip",
+                        columns = 8,
+                        frames = 8
+                    };
+                }
+                else
+                {
+                    spritePath = PetSpriteLibraryResolver.ResolveFallbackHuahuaPng(appBaseDir);
+                    matched = null;
+                }
             }
 
             // Secondary fallback to default-dsh.png if huahua-wave-256.png wasn't found in dev cwd

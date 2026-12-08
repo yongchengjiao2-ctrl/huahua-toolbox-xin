@@ -1474,6 +1474,10 @@ func (s *Service) RecoverRecycledDraft(userID, recycleID string) (*RecycledDraft
 type BatchMigrateDraftsRequest struct {
 	DraftPaths       []string `json:"draftPaths"`
 	TargetRoot       string   `json:"targetRoot"`
+	TargetDir        string   `json:"targetDir,omitempty"`
+	Mode             string   `json:"mode,omitempty"`
+	CleanSourceData  *bool    `json:"cleanSourceData,omitempty"`
+	AutoCleanSource  *bool    `json:"autoCleanSource,omitempty"`
 	CreateJunction   bool     `json:"createJunction"`
 	RegisterJianying bool     `json:"registerJianying"`
 }
@@ -1483,6 +1487,7 @@ type MigratedDraftItem struct {
 	SourcePath     string    `json:"sourcePath"`
 	TargetPath     string    `json:"targetPath"`
 	IsJunction     bool      `json:"isJunction"`
+	SourceCleaned  bool      `json:"sourceCleaned"`
 	RegisteredRoot string    `json:"registeredRoot,omitempty"`
 	SizeBytes      int64     `json:"sizeBytes"`
 	MigratedAt     time.Time `json:"migratedAt"`
@@ -1492,6 +1497,7 @@ type BatchMigrateDraftsResult struct {
 	OK            bool                `json:"ok"`
 	MigratedCount int                 `json:"migratedCount"`
 	FreedBytes    int64               `json:"freedBytes"`
+	CleanedBytes  int64               `json:"cleanedBytes"`
 	IndexFile     string              `json:"indexFile,omitempty"`
 	Items         []MigratedDraftItem `json:"items"`
 	Errors        []string            `json:"errors,omitempty"`
@@ -1512,26 +1518,35 @@ func createDirectoryJunctionOrSymlink(linkPath, targetDir string) error {
 	return os.Symlink(targetDir, linkPath)
 }
 
+func copyDraftDirectoryVerified(srcDir, dstDir string) (int64, error) {
+	srcSize, _ := fastDraftSizeAndModTime(srcDir)
+	stageDst := dstDir + ".copying-" + newHexID(4)
+	_ = os.RemoveAll(stageDst)
+	if err := copyDirectoryRecursive(srcDir, stageDst); err != nil {
+		_ = os.RemoveAll(stageDst)
+		return 0, fmt.Errorf("拷贝草稿失败: %w", err)
+	}
+	dstSize, _ := fastDraftSizeAndModTime(stageDst)
+	if !hasAnyDraftContentFile(stageDst) || dstSize < srcSize {
+		_ = os.RemoveAll(stageDst)
+		return 0, fmt.Errorf("拷贝完整性校验未通过 (原大小 %d, 目标 %d)", srcSize, dstSize)
+	}
+	if err := os.Rename(stageDst, dstDir); err != nil {
+		_ = os.RemoveAll(stageDst)
+		return 0, fmt.Errorf("提交目标草稿目录失败: %w", err)
+	}
+	return dstSize, nil
+}
+
 func moveDraftDirectoryVerified(srcDir, dstDir string) (int64, error) {
 	srcSize, _ := fastDraftSizeAndModTime(srcDir)
 	if err := os.Rename(srcDir, dstDir); err == nil {
 		return srcSize, nil
 	}
 	// Cross-volume fallback: copy with 8MB buffer -> verify size & content markers -> delete original
-	stageDst := dstDir + ".migrating-" + newHexID(4)
-	_ = os.RemoveAll(stageDst)
-	if err := copyDirectoryRecursive(srcDir, stageDst); err != nil {
-		_ = os.RemoveAll(stageDst)
-		return 0, fmt.Errorf("跨盘拷贝草稿失败: %w", err)
-	}
-	dstSize, _ := fastDraftSizeAndModTime(stageDst)
-	if !hasAnyDraftContentFile(stageDst) || dstSize < srcSize {
-		_ = os.RemoveAll(stageDst)
-		return 0, fmt.Errorf("跨盘拷贝完整性校验未通过 (原大小 %d, 目标 %d)", srcSize, dstSize)
-	}
-	if err := os.Rename(stageDst, dstDir); err != nil {
-		_ = os.RemoveAll(stageDst)
-		return 0, fmt.Errorf("提交目标草稿目录失败: %w", err)
+	dstSize, err := copyDraftDirectoryVerified(srcDir, dstDir)
+	if err != nil {
+		return 0, err
 	}
 	if err := os.RemoveAll(srcDir); err != nil {
 		return dstSize, fmt.Errorf("草稿已安全拷贝至目标盘，但清理原目录失败: %w", err)
@@ -1545,6 +1560,9 @@ func moveDraftDirectoryVerified(srcDir, dstDir string) (int64, error) {
 func (s *Service) BatchMigrateDrafts(userID string, req BatchMigrateDraftsRequest) (*BatchMigrateDraftsResult, error) {
 	if len(req.DraftPaths) == 0 {
 		return nil, errors.New("请至少选择一个要迁移的剪映草稿")
+	}
+	if strings.TrimSpace(req.TargetRoot) == "" && strings.TrimSpace(req.TargetDir) != "" {
+		req.TargetRoot = req.TargetDir
 	}
 	if strings.TrimSpace(req.TargetRoot) == "" {
 		return nil, errors.New("请选择目标迁移磁盘目录 (targetRoot)")
@@ -1606,15 +1624,31 @@ func (s *Service) BatchMigrateDrafts(userID string, req BatchMigrateDraftsReques
 			continue
 		}
 
+		cleanSource := true
+		if req.CleanSourceData != nil {
+			cleanSource = *req.CleanSourceData
+		} else if req.AutoCleanSource != nil {
+			cleanSource = *req.AutoCleanSource
+		}
+		if strings.EqualFold(strings.TrimSpace(req.Mode), "copy") && !req.CreateJunction && req.CleanSourceData == nil && req.AutoCleanSource == nil {
+			cleanSource = false
+		}
+
 		origParent := filepath.Dir(absSrc)
-		movedBytes, mErr := moveDraftDirectoryVerified(absSrc, dstDir)
+		var movedBytes int64
+		var mErr error
+		if cleanSource || req.CreateJunction {
+			movedBytes, mErr = moveDraftDirectoryVerified(absSrc, dstDir)
+		} else {
+			movedBytes, mErr = copyDraftDirectoryVerified(absSrc, dstDir)
+		}
 		if mErr != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", baseName, mErr))
 			continue
 		}
 
 		juncCreated := false
-		if req.CreateJunction {
+		if req.CreateJunction && (cleanSource || req.CreateJunction) {
 			if jErr := createDirectoryJunctionOrSymlink(absSrc, dstDir); jErr != nil {
 				res.Errors = append(res.Errors, fmt.Sprintf("%s: 已迁移至 %s，但创建原位联接点失败: %v", baseName, s.sandbox.DisplayPath(userID, dstDir), jErr))
 			} else {
@@ -1626,7 +1660,7 @@ func (s *Service) BatchMigrateDrafts(userID string, req BatchMigrateDraftsReques
 		if req.RegisterJianying {
 			regDraftDir := dstDir
 			regRoot := origParent
-			if juncCreated {
+			if juncCreated || !cleanSource {
 				regDraftDir = absSrc
 			} else {
 				_ = timeline.RemoveDraftFromRootMetaInfo(absSrc, "", origParent)
@@ -1644,18 +1678,24 @@ func (s *Service) BatchMigrateDrafts(userID string, req BatchMigrateDraftsReques
 			}
 		}
 
+		freedForItem := int64(0)
+		if cleanSource || req.CreateJunction {
+			freedForItem = movedBytes
+		}
 		item := MigratedDraftItem{
 			DraftName:      baseName,
 			SourcePath:     s.sandbox.DisplayPath(userID, absSrc),
 			TargetPath:     s.sandbox.DisplayPath(userID, dstDir),
 			IsJunction:     juncCreated,
+			SourceCleaned:  cleanSource || req.CreateJunction,
 			RegisteredRoot: regRootDisp,
 			SizeBytes:      movedBytes,
 			MigratedAt:     time.Now(),
 		}
 		res.Items = append(res.Items, item)
 		res.MigratedCount++
-		res.FreedBytes += movedBytes
+		res.FreedBytes += freedForItem
+		res.CleanedBytes += freedForItem
 	}
 
 	if len(res.Items) > 0 {

@@ -568,3 +568,197 @@
   background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 8%, var(--surface)), var(--surface) 60%);
 }
 
+/* ---------------------------------------------------------------- Item 24: 智能分集严格步骤门禁锁定态 */
+.wizardStepLocked {
+  opacity: 0.56;
+  cursor: not-allowed;
+  background: var(--surface-2);
+  border-style: dashed;
+}
+.wizardStepLocked:hover {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.wizardStepLocked .wizardStepBadge {
+  background: var(--surface-3);
+  color: var(--text-3);
+}
+
+/* ---------------------------------------------------------------- Item 25: 智能混剪一屏双栏工作台 */
+.smartMixViewport {
+  height: calc(100vh - 96px);
+  min-height: 540px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+@media (max-width: 1060px) {
+  .smartMixViewport {
+    height: auto;
+    min-height: calc(100vh - 96px);
+    overflow: auto;
+  }
+}
+
+.smartMixHeaderBar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-1);
+}
+
+.smartMixGrid {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(380px, 0.96fr) minmax(0, 1.04fr);
+  gap: 10px;
+  overflow: hidden;
+}
+
+@media (max-width: 1060px) {
+  .smartMixGrid {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
+}
+
+.smartMixCol {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.smartMixSectionTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-12);
+  font-weight: 700;
+  color: var(--text);
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.smartMixSwitchGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+@media (max-width: 620px) {
+  .smartMixSwitchGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.smartMixSwitchPill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: var(--fs-12);
+  font-weight: 550;
+  color: var(--text);
+}
+
+.smartMixActionBox {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent-soft) 48%, var(--surface)) 0%, var(--surface) 70%);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+}
+
+.smartMixResultScroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+
+.smartMixMiniStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.smartMixMiniStat {
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------- Item 26: 剪映批处理三胶囊通俗说明栏 */
+.batchExplainGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: var(--sp-3);
+}
+
+@media (max-width: 920px) {
+  .batchExplainGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.batchExplainPill {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 14px;
+  border-radius: var(--r-md);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--accent-soft) 38%, var(--surface)) 0%, var(--surface) 68%);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
+  box-shadow: var(--shadow-1);
+}
+
+.batchExplainTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.batchExplainDesc {
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  line-height: 1.48;
+}
+
+

@@ -422,13 +422,26 @@ export function openHuahuaFilm(): boolean {
   });
 }
 
-/** 独立窗口启动原版「洛雪音乐 (lx-music-desktop.exe)」 */
-export function openLxMusic(): boolean {
-  if (!isInDesktopShell()) return false;
-  return postDesktopShellMessage({
-    type: "open_lx_music",
-    action: "open_lx_music",
-  });
+/** 独立窗口启动原版「洛雪音乐 (lx-music-desktop.exe)」，支持传入歌曲/关键词直接检索播放 */
+export function openLxMusic(query?: string): boolean {
+  const cleanQuery = typeof query === "string" ? query.trim() : "";
+  if (isInDesktopShell()) {
+    return postDesktopShellMessage({
+      type: "open_lx_music",
+      action: "lxMusicOpen",
+      query: cleanQuery,
+      title: cleanQuery,
+    });
+  }
+  if (cleanQuery && typeof window !== "undefined") {
+    window.open(
+      `https://music.163.com/#/search/m/?s=${encodeURIComponent(cleanQuery)}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+    return true;
+  }
+  return false;
 }
 
 /** 打开原版「洛雪音乐 · 10 音源管理与自定义脚本导入」原生对话框 */
@@ -442,7 +455,7 @@ export function openLxMusicSources(): boolean {
 
 /* ------------------------------------------------------------------ R2 / R3 / R4 原生宿主标准消息桥（预留统一契约） */
 
-/** 打开原版 Codex 智能剪辑宿主（停靠或独立窗） */
+/** 打开「花花剪辑」智能剪辑宿主（停靠或独立任务栏窗口） */
 export function openCodexEdit(
   mode: "dock" | "window" = "dock",
   el?: HTMLElement | null,
@@ -458,6 +471,11 @@ export function openCodexEdit(
     workDir: extra?.workDir || "",
     bounds,
   });
+}
+
+/** 直接作为独立底部任务栏软件窗口打开「花花剪辑」（不遮挡主界面） */
+export function openCodexEditStandalone(extra?: { workDir?: string }): boolean {
+  return openCodexEdit("window", null, extra);
 }
 
 /** 打开原版花花剪辑 / WeftCut 独立专业桌面版 */

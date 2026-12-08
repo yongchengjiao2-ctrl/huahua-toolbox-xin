@@ -273,17 +273,17 @@ namespace HuahuaToolboxV6
         }
 
         /// <summary>
-        /// Generates a bootstrap JS script for 831xz.com login pages that:
-        /// 1. Auto-fills remembered account/password into React/Vue/NaiveUI controlled inputs;
-        /// 2. Injects a subtle "记住831账密(本机DPAPI加密)" bar and persists via SAVE_831_LOGIN / SAVE_831_ACCOUNT / CLEAR_831_LOGIN.
+        /// Generates a bootstrap JS script for w2.831xz.com login pages that:
+        /// 1. Automatically captures and DPAPI-encrypts account/password whenever a login form/button is submitted;
+        /// 2. On subsequent loads, auto-fills saved credentials into React/Vue/NaiveUI inputs and triggers auto-login seamlessly.
         /// </summary>
         public static string BuildAutoFillBootstrapScript(LoginRememberRecord831 saved)
         {
             LoginRememberRecord831 rec = saved ?? new LoginRememberRecord831();
             var payload = new Dictionary<string, object>();
             payload["account"] = rec.Account ?? "";
-            payload["password"] = rec.Remember ? (rec.Password ?? "") : "";
-            payload["remember"] = rec.Remember;
+            payload["password"] = !string.IsNullOrEmpty(rec.Password) ? rec.Password : "";
+            payload["remember"] = !string.IsNullOrEmpty(rec.Password) || rec.Remember;
             string jsonData = JsonHelper.Serialize(payload);
 
             var sb = new StringBuilder();
@@ -294,7 +294,6 @@ namespace HuahuaToolboxV6
             sb.AppendLine("  window.__huahua831LoginBridge = true;");
             sb.AppendLine("  var SAVED = " + jsonData + ";");
             sb.AppendLine("  var filledOnce = false;");
-            sb.AppendLine("  var rememberChecked = !!SAVED.remember || !SAVED.account;");
             sb.AppendLine("  function postHost(msg) {");
             sb.AppendLine("    try { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(msg); } catch (_) {}");
             sb.AppendLine("  }");
@@ -308,7 +307,7 @@ namespace HuahuaToolboxV6
             sb.AppendLine("  }");
             sb.AppendLine("  function findLoginInputs() {");
             sb.AppendLine("    var pw = document.querySelector('input[type=\"password\"]');");
-            sb.AppendLine("    if (!pw) return null;");
+            sb.AppendLine("    if (!pw || pw.offsetParent === null && (!pw.getClientRects || pw.getClientRects().length === 0)) return null;");
             sb.AppendLine("    var form = pw.closest('form') || pw.parentElement && pw.parentElement.parentElement && pw.parentElement.parentElement.parentElement || document;");
             sb.AppendLine("    var inputs = Array.prototype.slice.call(form.querySelectorAll('input'));");
             sb.AppendLine("    var acc = null;");
@@ -320,26 +319,21 @@ namespace HuahuaToolboxV6
             sb.AppendLine("    }");
             sb.AppendLine("    return { acc: acc, pw: pw, form: form };");
             sb.AppendLine("  }");
-            sb.AppendLine("  function mountRememberToggle(pair) {");
-            sb.AppendLine("    if (!pair || !pair.pw || document.getElementById('huahua-831-remember-bar')) return;");
-            sb.AppendLine("    var host = pair.pw.closest('.n-form-item') || pair.pw.parentElement;");
-            sb.AppendLine("    if (!host || !host.parentElement) return;");
-            sb.AppendLine("    var bar = document.createElement('div');");
-            sb.AppendLine("    bar.id = 'huahua-831-remember-bar';");
-            sb.AppendLine("    bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0 10px;padding:6px 10px;border-radius:8px;background:#eef8f2;border:1px solid #cce7d6;font-size:12px;color:#1e5638;';");
-            sb.AppendLine("    var lbl = document.createElement('label');");
-            sb.AppendLine("    lbl.style.cssText = 'display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none;';");
-            sb.AppendLine("    var cb = document.createElement('input');");
-            sb.AppendLine("    cb.type = 'checkbox'; cb.checked = rememberChecked;");
-            sb.AppendLine("    cb.onchange = function() { rememberChecked = cb.checked; if (!cb.checked) postHost({ type: 'CLEAR_831_LOGIN' }); };");
-            sb.AppendLine("    lbl.appendChild(cb);");
-            sb.AppendLine("    lbl.appendChild(document.createTextNode('花花安全记住 831 账密（Windows DPAPI 本机加密）'));");
-            sb.AppendLine("    var clr = document.createElement('button');");
-            sb.AppendLine("    clr.type = 'button'; clr.textContent = '清除记忆';");
-            sb.AppendLine("    clr.style.cssText = 'border:1px solid #c3dccd;background:#fff;color:#4a6b59;border-radius:5px;padding:2px 8px;font-size:11px;cursor:pointer;';");
-            sb.AppendLine("    clr.onclick = function() { SAVED = { account: '', password: '', remember: false }; cb.checked = false; rememberChecked = false; postHost({ type: 'CLEAR_831_LOGIN' }); };");
-            sb.AppendLine("    bar.appendChild(lbl); bar.appendChild(clr);");
-            sb.AppendLine("    host.parentElement.insertBefore(bar, host.nextSibling);");
+            sb.AppendLine("  function findLoginButton(pair) {");
+            sb.AppendLine("    if (!pair) return null;");
+            sb.AppendLine("    var scope = pair.form || document;");
+            sb.AppendLine("    var btns = Array.prototype.slice.call(scope.querySelectorAll('button,[role=\"button\"],input[type=\"submit\"]'));");
+            sb.AppendLine("    for (var i = 0; i < btns.length; i++) {");
+            sb.AppendLine("      var b = btns[i];");
+            sb.AppendLine("      var txt = String(b.textContent || b.value || '').trim();");
+            sb.AppendLine("      if (/^(立即)?登\\s*录$|^Sign\\s*In$|^Login$/i.test(txt)) return b;");
+            sb.AppendLine("    }");
+            sb.AppendLine("    for (var j = 0; j < btns.length; j++) {");
+            sb.AppendLine("      var b2 = btns[j];");
+            sb.AppendLine("      var txt2 = String(b2.textContent || b2.value || '');");
+            sb.AppendLine("      if (/登\\s*录|Sign\\s*In/i.test(txt2) && !/注册|忘记|找回|退出/i.test(txt2)) return b2;");
+            sb.AppendLine("    }");
+            sb.AppendLine("    return scope.querySelector ? scope.querySelector('button[type=\"submit\"],input[type=\"submit\"]') : null;");
             sb.AppendLine("  }");
             sb.AppendLine("  function bindCapture(pair) {");
             sb.AppendLine("    if (!pair || !pair.pw || pair.pw.dataset.huahuaBound) return;");
@@ -348,32 +342,56 @@ namespace HuahuaToolboxV6
             sb.AppendLine("      var a = pair.acc ? String(pair.acc.value || '').trim() : '';");
             sb.AppendLine("      var p = String(pair.pw.value || '');");
             sb.AppendLine("      if (!a) return;");
-            sb.AppendLine("      if (rememberChecked && p) postHost({ type: 'SAVE_831_LOGIN', account: a, password: p, remember: true });");
-            sb.AppendLine("      else postHost({ type: 'SAVE_831_ACCOUNT', account: a });");
+            sb.AppendLine("      if (p) {");
+            sb.AppendLine("        SAVED = { account: a, password: p, remember: true };");
+            sb.AppendLine("        postHost({ type: 'SAVE_831_LOGIN', account: a, password: p, remember: true });");
+            sb.AppendLine("      } else {");
+            sb.AppendLine("        postHost({ type: 'SAVE_831_ACCOUNT', account: a });");
+            sb.AppendLine("      }");
             sb.AppendLine("    }");
             sb.AppendLine("    if (pair.form && pair.form.addEventListener) pair.form.addEventListener('submit', saveNow, true);");
             sb.AppendLine("    document.addEventListener('click', function(ev) {");
-            sb.AppendLine("      var btn = ev.target && ev.target.closest ? ev.target.closest('button,[role=\"button\"]') : null;");
-            sb.AppendLine("      if (btn && /登\\s*录|Sign\\s*In/i.test(btn.textContent || '')) saveNow();");
+            sb.AppendLine("      var btn = ev.target && ev.target.closest ? ev.target.closest('button,[role=\"button\"],input[type=\"submit\"]') : null;");
+            sb.AppendLine("      if (btn && (/登\\s*录|Sign\\s*In|Login/i.test(btn.textContent || btn.value || '') || btn.type === 'submit')) saveNow();");
             sb.AppendLine("    }, true);");
             sb.AppendLine("    pair.pw.addEventListener('keydown', function(ev) { if (ev.key === 'Enter') saveNow(); }, true);");
+            sb.AppendLine("    pair.pw.addEventListener('change', function() { if (pair.acc && pair.acc.value && pair.pw.value) saveNow(); }, true);");
             sb.AppendLine("  }");
-            sb.AppendLine("  function tryFill() {");
+            sb.AppendLine("  function tryFillAndAutoLogin() {");
             sb.AppendLine("    var pair = findLoginInputs();");
             sb.AppendLine("    if (!pair) return;");
-            sb.AppendLine("    mountRememberToggle(pair);");
             sb.AppendLine("    bindCapture(pair);");
             sb.AppendLine("    if (filledOnce) return;");
+            sb.AppendLine("    var hasAcc = !!(SAVED.account && pair.acc);");
+            sb.AppendLine("    var hasPw = !!(SAVED.password && pair.pw);");
             sb.AppendLine("    var didFill = false;");
-            sb.AppendLine("    if (SAVED.account && pair.acc && !pair.acc.value) { setNativeValue(pair.acc, SAVED.account); didFill = true; }");
-            sb.AppendLine("    if (SAVED.remember && SAVED.password && pair.pw && !pair.pw.value) { setNativeValue(pair.pw, SAVED.password); didFill = true; }");
-            sb.AppendLine("    if (didFill) filledOnce = true;");
+            sb.AppendLine("    if (hasAcc && !pair.acc.value) { setNativeValue(pair.acc, SAVED.account); didFill = true; }");
+            sb.AppendLine("    if (hasPw && !pair.pw.value) { setNativeValue(pair.pw, SAVED.password); didFill = true; }");
+            sb.AppendLine("    if (didFill || (hasAcc && hasPw)) {");
+            sb.AppendLine("      filledOnce = true;");
+            sb.AppendLine("      if (hasAcc && hasPw) {");
+            sb.AppendLine("        var guardKey = '__hh831_autologin_' + String(SAVED.account);");
+            sb.AppendLine("        var alreadyTried = false;");
+            sb.AppendLine("        try { alreadyTried = sessionStorage.getItem(guardKey) === '1'; } catch (_) {}");
+            sb.AppendLine("        if (!alreadyTried) {");
+            sb.AppendLine("          try { sessionStorage.setItem(guardKey, '1'); } catch (_) {}");
+            sb.AppendLine("          setTimeout(function() {");
+            sb.AppendLine("            var curPair = findLoginInputs() || pair;");
+            sb.AppendLine("            if (curPair.acc && !curPair.acc.value) setNativeValue(curPair.acc, SAVED.account);");
+            sb.AppendLine("            if (curPair.pw && !curPair.pw.value) setNativeValue(curPair.pw, SAVED.password);");
+            sb.AppendLine("            var btn = findLoginButton(curPair);");
+            sb.AppendLine("            if (btn && typeof btn.click === 'function') { btn.click(); }");
+            sb.AppendLine("            else if (curPair.form && typeof curPair.form.requestSubmit === 'function') { curPair.form.requestSubmit(); }");
+            sb.AppendLine("          }, 260);");
+            sb.AppendLine("        }");
+            sb.AppendLine("      }");
+            sb.AppendLine("    }");
             sb.AppendLine("  }");
-            sb.AppendLine("  var observer = new MutationObserver(function() { tryFill(); });");
+            sb.AppendLine("  var observer = new MutationObserver(function() { tryFillAndAutoLogin(); });");
             sb.AppendLine("  function start() {");
-            sb.AppendLine("    tryFill();");
+            sb.AppendLine("    tryFillAndAutoLogin();");
             sb.AppendLine("    if (document.body) observer.observe(document.body, { childList: true, subtree: true });");
-            sb.AppendLine("    setInterval(tryFill, 1200);");
+            sb.AppendLine("    setInterval(tryFillAndAutoLogin, 1200);");
             sb.AppendLine("  }");
             sb.AppendLine("  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();");
             sb.AppendLine("})();");

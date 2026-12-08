@@ -985,6 +985,118 @@ func (s *Service) UpsertDramaRegistry(actor Actor, req DramaRegistryItem) (*Dram
 	return cloneJSON(item), nil
 }
 
+// isSyntheticDemoDramaEntry identifies legacy initial seed records (hongguo.demo) so user-facing UIs never display fake metrics.
+func isSyntheticDemoDramaEntry(d *DramaEntry) bool {
+	if d == nil {
+		return false
+	}
+	if strings.Contains(strings.ToLower(d.ShareLink), "hongguo.demo") {
+		return true
+	}
+	if d.Title == "开局捡了把噬魂刀" && d.ShareLink == "" && d.SourcePlatform == "" && d.LastFetchedAt == nil {
+		return true
+	}
+	return false
+}
+
+func (s *Service) ListDramaMetricsExcludingDemo(groupFilter string, showUnverifiedPlayCount bool) []*DramaEntry {
+	all := s.ListDramaMetrics(groupFilter, showUnverifiedPlayCount)
+	out := make([]*DramaEntry, 0, len(all))
+	for _, d := range all {
+		if isSyntheticDemoDramaEntry(d) {
+			continue
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+func (s *Service) DeleteDramaMetrics(id, title string, season int) (int, error) {
+	cleanID := strings.TrimSpace(id)
+	cleanTitle := strings.TrimSpace(title)
+	if cleanID == "" && cleanTitle == "" {
+		return 0, fmt.Errorf("%w: 请提供要删除的剧集监测标识或剧名", ErrStudioBadInput)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	deleted := 0
+	for k, d := range s.data.Dramas {
+		if d == nil {
+			continue
+		}
+		matchID := cleanID != "" && (strings.EqualFold(k, cleanID) || strings.EqualFold(d.ID, cleanID) || strings.EqualFold(d.Key, cleanID))
+		matchTitle := cleanTitle != "" && strings.EqualFold(strings.TrimSpace(d.Title), cleanTitle) && (season <= 0 || d.Season == season)
+		if matchID || matchTitle {
+			delete(s.data.Dramas, k)
+			deleted++
+		}
+	}
+	if deleted > 0 {
+		_ = s.saveLocked()
+	}
+	return deleted, nil
+}
+
+func (s *Service) DeleteDramaRegistry(id, title string, season int, deleteMetrics bool) (int, int, error) {
+	cleanID := strings.TrimSpace(id)
+	cleanTitle := strings.TrimSpace(title)
+	if cleanID == "" && cleanTitle == "" {
+		return 0, 0, fmt.Errorf("%w: 请提供要删除的剧集台账 ID 或剧名", ErrStudioBadInput)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	deletedReg := 0
+	var matchedTitles []struct {
+		title  string
+		season int
+	}
+	if cleanTitle != "" {
+		matchedTitles = append(matchedTitles, struct {
+			title  string
+			season int
+		}{title: cleanTitle, season: season})
+	}
+
+	for k, item := range s.data.RegistryItems {
+		if item == nil {
+			continue
+		}
+		byID := cleanID != "" && (k == cleanID || item.ID == cleanID)
+		byTitle := cleanID == "" && cleanTitle != "" && strings.EqualFold(strings.TrimSpace(item.Title), cleanTitle) && (season <= 0 || item.Season == season)
+		if byID || byTitle {
+			matchedTitles = append(matchedTitles, struct {
+				title  string
+				season int
+			}{title: strings.TrimSpace(item.Title), season: item.Season})
+			delete(s.data.RegistryItems, k)
+			deletedReg++
+		}
+	}
+
+	deletedMetrics := 0
+	if deleteMetrics && len(matchedTitles) > 0 {
+		for mk, md := range s.data.Dramas {
+			if md == nil {
+				continue
+			}
+			for _, mt := range matchedTitles {
+				if mt.title != "" && strings.EqualFold(strings.TrimSpace(md.Title), mt.title) && (mt.season <= 0 || md.Season == mt.season) {
+					delete(s.data.Dramas, mk)
+					deletedMetrics++
+					break
+				}
+			}
+		}
+	}
+
+	if deletedReg == 0 && deletedMetrics == 0 {
+		return 0, 0, ErrStudioNotFound
+	}
+	_ = s.saveLocked()
+	return deletedReg, deletedMetrics, nil
+}
+
 // --- Review Workspace (审片工作台) ---
 
 func canAccessReviewSession(mode string, actor Actor, sess *ReviewSession) bool {

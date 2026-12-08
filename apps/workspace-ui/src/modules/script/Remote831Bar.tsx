@@ -7,7 +7,6 @@ import { Badge, Button, Dialog, Field, Input, Select, Textarea, toast } from "@/
 import {
   DEFAULT_831_BASE_URL,
   DEFAULT_831_HOME_URL,
-  FALLBACK_831_BASE_URL,
   useScriptStore,
 } from "./scriptStore";
 import s from "./script.module.css";
@@ -180,30 +179,12 @@ export function Remote831Bar({ extraActions, onWorkChange, onOpenEmbeddedLogin }
         }
       >
         <div className="hh-col hh-gap-3">
-          <Field label="选择 831 官网线路" hint="主站打不开时可一键切换备用线路，后台也会自动容灾重试">
-            <div className="hh-col hh-gap-2">
-              <div className={s.actionGroup}>
-                <Button
-                  size="sm"
-                  variant={manualBaseUrl.includes("w2.831xz.com") ? "primary" : "secondary"}
-                  onClick={() => setManualBaseUrl(DEFAULT_831_BASE_URL)}
-                >
-                  主站 w2.831xz.com
-                </Button>
-                <Button
-                  size="sm"
-                  variant={manualBaseUrl.includes("www.831xz.com") ? "primary" : "secondary"}
-                  onClick={() => setManualBaseUrl(FALLBACK_831_BASE_URL)}
-                >
-                  备用 www.831xz.com
-                </Button>
-              </div>
-              <Input
-                value={manualBaseUrl}
-                onChange={(e) => setManualBaseUrl(e.target.value)}
-                placeholder={DEFAULT_831_BASE_URL}
-              />
-            </div>
+          <Field label="831 官网地址" hint="默认直连 https://w2.831xz.com">
+            <Input
+              value={manualBaseUrl}
+              onChange={(e) => setManualBaseUrl(e.target.value)}
+              placeholder={DEFAULT_831_BASE_URL}
+            />
           </Field>
           <Field label="登录 Token（localStorage.token）" required>
             <Textarea

@@ -2,13 +2,13 @@ import { create } from "zustand";
 import { api } from "@/core/api";
 
 /* ============================================================================
- * 831 助手与剧本模块 — 真实 831 官网（主站 w2.831xz.com / 备用 www.831xz.com）登录态、作品列表与共享状态
+ * 831 助手与剧本模块 — 真实 831 官网（https://w2.831xz.com）登录态、作品列表与共享状态
  * ========================================================================== */
 
 export const DEFAULT_831_BASE_URL = "https://w2.831xz.com";
 export const DEFAULT_831_HOME_URL = "https://w2.831xz.com/";
-export const FALLBACK_831_BASE_URL = "https://www.831xz.com";
-export const FALLBACK_831_HOME_URL = "https://www.831xz.com/";
+export const FALLBACK_831_BASE_URL = "https://w2.831xz.com";
+export const FALLBACK_831_HOME_URL = "https://w2.831xz.com/";
 
 export interface Session831Info {
   connected: boolean;

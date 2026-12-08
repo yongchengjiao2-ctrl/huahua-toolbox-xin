@@ -31,7 +31,7 @@ import { Alert, Button, Card, hasOpenLayer, toast } from "@/ui";
 import s from "./script.module.css";
 
 export const DEFAULT_831_HOME_URL = "https://w2.831xz.com/";
-export const FALLBACK_831_HOME_URL = "https://www.831xz.com/";
+export const FALLBACK_831_HOME_URL = "https://w2.831xz.com/";
 
 export interface Browser831NativePanelProps {
   /** 当前展示的 831 线路地址（受控，默认 https://w2.831xz.com/） */
@@ -111,7 +111,6 @@ function readCurrentHuahuaThemePayload(appearance: "light" | "dark", accent: str
 
 export function Browser831NativePanel({
   targetUrl = DEFAULT_831_HOME_URL,
-  onTargetUrlChange,
   refreshSeq = 0,
   poppedOut: controlledPoppedOut,
   onPoppedOutChange,
@@ -418,9 +417,7 @@ export function Browser831NativePanel({
     sendThemeToShell();
   };
 
-  const isW2 = !targetUrl.toLowerCase().includes("www.831xz.com");
-  const altUrl = isW2 ? FALLBACK_831_HOME_URL : DEFAULT_831_HOME_URL;
-  const altLabel = isW2 ? "备用 www" : "主站 w2";
+  const canonicalUrl = DEFAULT_831_HOME_URL;
 
   return (
     <div ref={stageRef} className={s.fullBrowserStage}>
@@ -428,41 +425,33 @@ export function Browser831NativePanel({
         <div className={s.webIframeWrap}>
           <iframe
             ref={iframeRef}
-            key={`${targetUrl}::${refreshSeq}`}
-            src={targetUrl}
+            key={`${canonicalUrl}::${refreshSeq}`}
+            src={canonicalUrl}
             title="831 官网工作台"
             className={s.webIframe}
             allow="clipboard-read; clipboard-write; fullscreen"
             onLoad={() => setIframeLoaded(true)}
           />
 
-          {/* 极简底部兜底浮条：若目标站返回 X-Frame-Options 拦截，1 键新标签页打开或切主备节点 */}
+          {/* 极简底部兜底浮条：若目标站返回 X-Frame-Options 拦截，1 键新标签页打开 w2.831xz.com */}
           {!fallbackBarDismissed && (
             <div className={s.webFallbackBar}>
               <span className={s.webFallbackHint}>
                 <Globe size={13} />
                 <span>
                   {iframeLoaded
-                    ? "如页面因浏览器跨域策略空白，可直接新标签页打开 831 原站或切换主备节点"
-                    : "正在直连 831 官网… 若目标站限制 iframe 嵌入，可点击右侧按钮新标签页打开"}
+                    ? "如页面因浏览器跨域策略空白，可直接新标签页打开 w2.831xz.com"
+                    : "正在直连 w2.831xz.com… 若目标站限制 iframe 嵌入，可点击右侧按钮新标签页打开"}
                 </span>
               </span>
               <div className={s.webFallbackActions}>
                 <button
                   type="button"
                   className={s.miniBarBtnAccent}
-                  onClick={() => window.open(targetUrl, "_blank", "noopener,noreferrer")}
+                  onClick={() => window.open(canonicalUrl, "_blank", "noopener,noreferrer")}
                 >
                   <ExternalLink size={12} />
-                  新标签页打开 831 原站
-                </button>
-                <button
-                  type="button"
-                  className={s.miniBarBtn}
-                  onClick={() => onTargetUrlChange?.(altUrl)}
-                >
-                  <Globe size={12} />
-                  切换{altLabel}
+                  在浏览器直接打开 w2.831xz.com
                 </button>
                 {onOpenToken && (
                   <button type="button" className={s.miniBarBtn} onClick={onOpenToken}>
@@ -553,7 +542,7 @@ export function Browser831NativePanel({
           <div className={s.nativeHostingHint}>
             <CheckCircle2 size={16} />
             <span>
-              正在全屏承载 831 官网（{isW2 ? "w2.831xz.com" : "www.831xz.com"}）
+              正在全屏承载 831 官网（w2.831xz.com）
               {overlayState?.extDetected ? " · 扩展已就绪" : ""}
             </span>
           </div>

@@ -70,6 +70,7 @@ export interface SpaceDef {
   name: string;
   /** 分类页英文眉标 */
   eyebrow: string;
+  enLabel?: string;
   /** 分类一句话说明 */
   desc: string;
   /** 分类专属标识色（制造明确视觉重点） */
@@ -80,45 +81,38 @@ export interface SpaceDef {
   inSidebar: boolean;
 }
 
-/** 7 大清晰创作工作流分类；生态与系统配置整合进顶部/底部设置界面 */
+/** 7 大清晰创作工作流分类；831 工具箱置于休闲娱乐下方；生态与系统配置整合进顶部/底部设置界面 */
 export const SPACES: SpaceDef[] = [
   {
     id: "data",
     name: "数据汇总",
     eyebrow: "DATA HUB",
-    desc: "红果与海外热榜、剧集数据日报、在制台账、今日任务与个人备忘提醒。",
-    color: "#F4B04A",
-    color2: "#FF785A",
+    enLabel: "DATA HUB",
+    desc: "海外 TikTok 与国内短剧热榜、剧集数据日报、在制台账、今日任务与个人备忘提醒。",
+    color: "#D9822B",
+    color2: "#E85D4A",
     icon: ChartColumn,
     inSidebar: true,
   },
   {
     id: "create",
-    name: "漫剧创作",
-    eyebrow: "CREATION",
-    desc: "影策多人无限画布、AI 漫剧助手、打戏提示词、封面生成与文案处理。",
-    color: "#A78BFA",
-    color2: "#EC6CE5",
-    icon: Palette,
-    inSidebar: true,
-  },
-  {
-    id: "script",
-    name: "831 工具箱",
-    eyebrow: "831 TOOLBOX",
-    desc: "831 网页内嵌工作台与配套辅助工具箱，右侧工具箱内全部辅助小工具均可直接使用。",
-    color: "#4F95FF",
-    color2: "#38BDF8",
-    icon: BookOpen,
+    name: "花花画布",
+    eyebrow: "HUAHUA CANVAS",
+    enLabel: "HUAHUA CANVAS",
+    desc: "AI 短剧漫剧分镜、生图生视频、108+ 技能插件与多人无限节点自由画布。",
+    color: "#C96A2B",
+    color2: "#E05263",
+    icon: Waypoints,
     inSidebar: true,
   },
   {
     id: "aiedit",
     name: "花花剪辑",
-    eyebrow: "AI EDITING",
-    desc: "花花剪辑实时粗剪、剧集粗剪、TTS 配音 1/2、音乐音效库、去字幕与黑边检测。",
-    color: "#FF5E8A",
-    color2: "#FF926B",
+    eyebrow: "HUAHUA EDIT",
+    enLabel: "HUAHUA EDIT",
+    desc: "独立任务栏花花剪辑软件、封面生成、文案处理、剧集粗剪、双模型配音、全网音效库与去字幕。",
+    color: "#E05263",
+    color2: "#EE8057",
     icon: Scissors,
     inSidebar: true,
   },
@@ -126,9 +120,10 @@ export const SPACES: SpaceDef[] = [
     id: "post",
     name: "后期成片",
     eyebrow: "POST PRODUCTION",
-    desc: "智能分集（含草稿分集）、智能混剪、首帧替换、视频重命名、剪映小工具与审片交付。",
-    color: "#2AD092",
-    color2: "#38BDF8",
+    enLabel: "POST PRODUCTION",
+    desc: "严格步骤智能分集、一屏智能混剪、AI 积分初审与联动审片、首帧替换、重命名与剪映工具。",
+    color: "#149B6E",
+    color2: "#2B8AC6",
     icon: Clapperboard,
     inSidebar: true,
   },
@@ -136,9 +131,10 @@ export const SPACES: SpaceDef[] = [
     id: "skills",
     name: "资产与 Skill",
     eyebrow: "SKILLS",
+    enLabel: "SKILLS",
     desc: "资产与 Skill 技能库，内置 BGM 推荐与一键 AI 扩展安装。",
-    color: "#38BDF8",
-    color2: "#818CF8",
+    color: "#2F7CC0",
+    color2: "#5F6AD2",
     icon: Puzzle,
     inSidebar: true,
   },
@@ -146,19 +142,32 @@ export const SPACES: SpaceDef[] = [
     id: "lounge",
     name: "休闲娱乐",
     eyebrow: "LOUNGE",
-    desc: "花花影视、洛雪音乐、休闲单机小游戏与金渐层花花桌宠。",
-    color: "#FB923C",
-    color2: "#F472B6",
+    enLabel: "LOUNGE",
+    desc: "花花影视、洛雪音乐、休闲单机小游戏与摇尾巴金渐层花花桌宠。",
+    color: "#D97724",
+    color2: "#DC5B82",
     icon: Gamepad2,
+    inSidebar: true,
+  },
+  {
+    id: "script",
+    name: "831 工具箱",
+    eyebrow: "831 TOOLBOX",
+    enLabel: "831 TOOLBOX",
+    desc: "831 网页内嵌工作台与右侧配套辅助工具箱。",
+    color: "#3F78C8",
+    color2: "#2C9AB7",
+    icon: BookOpen,
     inSidebar: true,
   },
   {
     id: "eco",
     name: "设置与生态",
     eyebrow: "SETTINGS",
+    enLabel: "SETTINGS",
     desc: "好友聊天、会员积分、使用教程与系统管理。",
-    color: "#2AD092",
-    color2: "#38BDF8",
+    color: "#149B6E",
+    color2: "#2B8AC6",
     icon: Settings,
     inSidebar: false,
   },
@@ -166,9 +175,10 @@ export const SPACES: SpaceDef[] = [
     id: "more",
     name: "更多工具",
     eyebrow: "MORE",
+    enLabel: "MORE",
     desc: "新版本扩展工具。",
-    color: "#94A3B8",
-    color2: "#CBD5E1",
+    color: "#8B8175",
+    color2: "#B3A89A",
     icon: Boxes,
     inSidebar: true,
   },
@@ -187,7 +197,7 @@ export interface ToolDef {
   short?: string;
   /** 是否在分类启动台顶部作为「核心主打」重点展示 */
   featured?: boolean;
-  /** 重点标签（如 主力剪辑 / 实时协作 / BI 选品） */
+  /** 重点标签（如 主力剪辑 / 无限画布 / BI 选品） */
   highlight?: string;
   /** 页面布局：flush = 全屏无边距（画布 / 剪辑 / 聊天） */
   layout?: "page" | "flush";
@@ -242,7 +252,7 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "home", space: "home", icon: House, short: "首页", component: L(() => import("@/modules/workspace/Home")) },
 
   // ---- 1. 数据汇总
-  { id: "overseas-drama-ranking", space: "data", icon: Globe, short: "剧查查热榜", featured: true, highlight: "热榜·洛雪音乐", component: L(() => import("@/modules/overseas/OverseasRanking")) },
+  { id: "overseas-drama-ranking", space: "data", icon: Globe, short: "剧查查热榜", featured: true, highlight: "TikTok·热榜", component: L(() => import("@/modules/overseas/OverseasRanking")) },
   { id: "drama-metrics", space: "data", icon: TrendingUp, short: "剧集数据日报", featured: true, highlight: "全网无链实采", component: L(() => import("@/modules/workspace/DramaMetrics")) },
   { id: "drama-registry", space: "data", icon: ClipboardList, short: "剧集台账", component: L(() => import("@/modules/workspace/DramaRegistry")) },
   { id: "daily-work", space: "data", icon: ListChecks, short: "今日任务", component: L(() => import("@/modules/workspace/DailyWork")) },
@@ -250,48 +260,48 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "nas-files", space: "data", icon: HardDrive, short: "共享网盘", hidden: true, component: L(() => import("@/modules/workspace/NasFiles")) },
   { id: "cost-ledger", space: "data", icon: Wallet, short: "费用核算", hidden: true, component: L(() => import("@/modules/workspace/CostLedger")) },
 
-  // ---- 2. 漫剧创作
-  { id: "yingce-collab-canvas", space: "create", icon: Waypoints, short: "影策画布", featured: true, highlight: "原版嵌入·协作", layout: "flush", component: L(() => import("@/modules/canvas/CollabCanvas")) },
-  { id: "ai-manga-assistant", space: "create", icon: Palette, short: "AI 漫剧助手", featured: true, highlight: "分镜出图", layout: "flush", component: L(() => import("@/modules/create/AiMangaAssistant")) },
-  { id: "combat-prompt", space: "create", icon: Swords, short: "打戏提示词", featured: true, highlight: "Seedance 2.0", component: L(() => import("@/modules/create/CombatPrompt")) },
-  { id: "cover-generator", space: "create", icon: Brush, short: "封面生成", highlight: "批量出图", component: L(() => import("@/modules/create/CoverGenerator")) },
-  { id: "copywriting", space: "create", icon: PenLine, short: "文案处理", component: L(() => import("@/modules/create/Copywriting")) },
+  // ---- 2. 花花画布（唯一主入口，零顶部子切换条；打戏提示词与 BGM 等已内嵌进画布工作台；AI 漫剧助手下线隐藏）
+  { id: "yingce-collab-canvas", space: "create", icon: Waypoints, short: "花花画布", featured: true, highlight: "无限画布", layout: "flush", component: L(() => import("@/modules/canvas/CollabCanvas")) },
+  { id: "ai-manga-assistant", space: "create", icon: Palette, short: "AI 漫剧助手", hidden: true, layout: "flush", component: L(() => import("@/modules/create/AiMangaAssistant")) },
+  { id: "combat-prompt", space: "create", icon: Swords, short: "打戏提示词", hidden: true, component: L(() => import("@/modules/create/CombatPrompt")) },
 
-  // ---- 3. 831 工具箱（内嵌 831 网页 + 右侧内置全套辅助小工具，不与花花原生剧本混用）
+  // ---- 3. 花花剪辑（独立任务栏剪辑软件 + 封面生成 + 文案处理 + 粗剪 + 双模型 TTS + 音效库 + 去字幕）
+  { id: "huahua-edit", space: "aiedit", icon: Scissors, short: "花花剪辑", featured: true, highlight: "独立软件窗口", layout: "flush", component: L(() => import("@/modules/editing/HuahuaEdit")) },
+  { id: "cover-generator", space: "aiedit", icon: Brush, short: "封面生成", featured: true, highlight: "批量出图", component: L(() => import("@/modules/create/CoverGenerator")) },
+  { id: "copywriting", space: "aiedit", icon: PenLine, short: "文案处理", featured: true, highlight: "台词清洗", component: L(() => import("@/modules/create/Copywriting")) },
+  { id: "drama-roughcut", space: "aiedit", icon: Film, short: "剧集粗剪", featured: true, highlight: "双语漫剧", layout: "flush", component: L(() => import("@/modules/editing/DramaRoughCut")) },
+  { id: "tts-studio", space: "aiedit", icon: Mic, short: "TTS 配音 1/2", featured: true, highlight: "双模型配音", layout: "flush", component: L(() => import("@/modules/create/TtsStudio")) },
+  { id: "audio-library", space: "aiedit", icon: Headphones, short: "音乐音效库", layout: "flush", component: L(() => import("@/modules/create/AudioLibrary")) },
+  { id: "subtitle-removal", space: "aiedit", icon: Eraser, short: "去字幕", layout: "flush", component: L(() => import("@/modules/create/SubtitleRemoval")) },
+  { id: "video-border-detector", space: "aiedit", icon: ScanLine, short: "黑边检测", layout: "flush", component: L(() => import("@/modules/editing/VideoBorderDetector")) },
+  { id: "codex-edit", space: "aiedit", icon: SquareTerminal, short: "花花剪辑", hidden: true, layout: "flush", component: L(() => import("@/modules/editing/CodexEdit")) },
+  { id: "production-workflow", space: "aiedit", icon: Workflow, short: "制作工作流", layout: "flush", hidden: true, component: L(() => import("@/modules/editing/ProductionWorkflow")) },
+
+  // ---- 4. 后期成片（剪映批处理与剪映草稿库置于所在板块顺序最后边）
+  { id: "series-workflow", space: "post", icon: ListOrdered, short: "智能分集", featured: true, highlight: "严格步骤分集", layout: "flush", component: L(() => import("@/modules/editing/SeriesWorkflow")) },
+  { id: "smart-mix", space: "post", icon: Shuffle, short: "智能混剪", featured: true, highlight: "一屏混剪", layout: "flush", component: L(() => import("@/modules/editing/SmartMix")) },
+  { id: "review-workspace", space: "post", icon: MonitorPlay, short: "审片交付", featured: true, highlight: "AI初审·联动", layout: "flush", component: L(() => import("@/modules/workspace/ReviewWorkspace")) },
+  { id: "first-frame", space: "post", icon: ImagePlus, short: "首帧替换", layout: "flush", component: L(() => import("@/modules/editing/FirstFrame")) },
+  { id: "video-sequence-rename", space: "post", icon: Replace, short: "视频重命名", layout: "flush", component: L(() => import("@/modules/editing/VideoSequenceRename")) },
+  { id: "jianying-batch", space: "post", icon: WandSparkles, short: "剪映批处理", layout: "flush", component: L(() => import("@/modules/editing/JianyingBatch")) },
+  { id: "jianying-draft-library", space: "post", icon: Library, short: "剪映草稿库", layout: "flush", component: L(() => import("@/modules/editing/JianyingDraftLibrary")) },
+  { id: "jianying-draft-split", space: "post", icon: Split, short: "剪映草稿分集", layout: "flush", hidden: true, component: L(() => import("@/modules/editing/JianyingDraftSplit")) },
+
+  // ---- 5. 资产与 Skill
+  { id: "skill-hub", space: "skills", icon: Puzzle, short: "资产与 Skill 库", featured: true, highlight: "技能·BGM·扩展", layout: "flush", component: L(() => import("@/modules/skills/SkillHub")) },
+  { id: "bgm-recommender", space: "skills", icon: Music, short: "BGM 推荐", hidden: true, component: L(() => import("@/modules/create/BgmRecommender")) },
+
+  // ---- 6. 休闲娱乐
+  { id: "entertainment-suite", space: "lounge", icon: Gamepad2, short: "影音与单机游戏", featured: true, highlight: "影视·音乐·游戏", layout: "flush", component: L(() => import("@/modules/lounge/EntertainmentSuite")) },
+  { id: "desktop-pet", space: "lounge", icon: PawPrint, short: "花花桌宠", featured: true, highlight: "摇尾陪伴", layout: "flush", component: L(() => import("@/modules/lounge/DesktopPet")) },
+
+  // ---- 7. 831 工具箱（置于休闲娱乐下方，内嵌 831 网页 + 右侧内置全套辅助小工具）
   { id: "831-episode-download", space: "script", icon: Download, short: "831 工具箱", featured: true, highlight: "网页工具箱", layout: "flush", component: L(() => import("@/modules/script/EpisodeDownload")) },
   { id: "831-batch-analysis", space: "script", icon: ChartPie, short: "批量分析", hidden: true, layout: "flush", component: L(() => import("@/modules/script/BatchAnalysis")) },
   { id: "script-viewer", space: "script", icon: BookOpenText, short: "章节查看", hidden: true, layout: "flush", component: L(() => import("@/modules/script/ScriptViewer")) },
   { id: "831-add-script", space: "script", icon: FilePlus2, short: "分场上传", hidden: true, layout: "flush", component: L(() => import("@/modules/script/AddScript")) },
   { id: "831-asset-upload", space: "script", icon: ImageUp, short: "批量上传资产图", hidden: true, layout: "flush", component: L(() => import("@/modules/script/AssetUpload")) },
   { id: "831-script-download", space: "script", icon: FileDown, short: "章节归档导出", hidden: true, layout: "flush", component: L(() => import("@/modules/script/ScriptDownload")) },
-
-  // ---- 4. 花花剪辑
-  { id: "codex-edit", space: "aiedit", icon: SquareTerminal, short: "花花剪辑", featured: true, highlight: "AI 实时剪辑", layout: "flush", component: L(() => import("@/modules/editing/CodexEdit")) },
-  { id: "drama-roughcut", space: "aiedit", icon: Film, short: "剧集粗剪", featured: true, highlight: "双语漫剧", layout: "flush", component: L(() => import("@/modules/editing/DramaRoughCut")) },
-  { id: "tts-studio", space: "aiedit", icon: Mic, short: "TTS 配音 1/2", featured: true, highlight: "音色克隆", layout: "flush", component: L(() => import("@/modules/create/TtsStudio")) },
-  { id: "audio-library", space: "aiedit", icon: Headphones, short: "音乐音效库", layout: "flush", component: L(() => import("@/modules/create/AudioLibrary")) },
-  { id: "subtitle-removal", space: "aiedit", icon: Eraser, short: "去字幕", layout: "flush", component: L(() => import("@/modules/create/SubtitleRemoval")) },
-  { id: "video-border-detector", space: "aiedit", icon: ScanLine, short: "黑边检测", layout: "flush", component: L(() => import("@/modules/editing/VideoBorderDetector")) },
-  { id: "huahua-edit", space: "aiedit", icon: Scissors, short: "多轨精剪", layout: "flush", hidden: true, component: L(() => import("@/modules/editing/HuahuaEdit")) },
-  { id: "production-workflow", space: "aiedit", icon: Workflow, short: "制作工作流", layout: "flush", hidden: true, component: L(() => import("@/modules/editing/ProductionWorkflow")) },
-
-  // ---- 5. 后期成片
-  { id: "series-workflow", space: "post", icon: ListOrdered, short: "智能分集", featured: true, highlight: "含草稿分集", layout: "flush", component: L(() => import("@/modules/editing/SeriesWorkflow")) },
-  { id: "smart-mix", space: "post", icon: Shuffle, short: "智能混剪", featured: true, highlight: "批量混剪", layout: "flush", component: L(() => import("@/modules/editing/SmartMix")) },
-  { id: "first-frame", space: "post", icon: ImagePlus, short: "首帧替换", layout: "flush", component: L(() => import("@/modules/editing/FirstFrame")) },
-  { id: "video-sequence-rename", space: "post", icon: Replace, short: "视频重命名", layout: "flush", component: L(() => import("@/modules/editing/VideoSequenceRename")) },
-  { id: "jianying-batch", space: "post", icon: WandSparkles, short: "剪映小工具·批处理", layout: "flush", component: L(() => import("@/modules/editing/JianyingBatch")) },
-  { id: "jianying-draft-library", space: "post", icon: Library, short: "剪映小工具·草稿库", layout: "flush", component: L(() => import("@/modules/editing/JianyingDraftLibrary")) },
-  { id: "review-workspace", space: "post", icon: MonitorPlay, short: "审片交付", featured: true, highlight: "帧级批注", layout: "flush", component: L(() => import("@/modules/workspace/ReviewWorkspace")) },
-  { id: "jianying-draft-split", space: "post", icon: Split, short: "剪映草稿分集", layout: "flush", hidden: true, component: L(() => import("@/modules/editing/JianyingDraftSplit")) },
-
-  // ---- 6. 资产与 Skill
-  { id: "skill-hub", space: "skills", icon: Puzzle, short: "资产与 Skill 库", featured: true, highlight: "技能·BGM·扩展", layout: "flush", component: L(() => import("@/modules/skills/SkillHub")) },
-  { id: "bgm-recommender", space: "skills", icon: Music, short: "BGM 推荐", hidden: true, component: L(() => import("@/modules/create/BgmRecommender")) },
-
-  // ---- 7. 休闲娱乐
-  { id: "entertainment-suite", space: "lounge", icon: Gamepad2, short: "影音与单机游戏", featured: true, highlight: "影视·音乐·游戏", layout: "flush", component: L(() => import("@/modules/lounge/EntertainmentSuite")) },
-  { id: "desktop-pet", space: "lounge", icon: PawPrint, short: "花花桌宠", featured: true, highlight: "桌面陪伴", layout: "flush", component: L(() => import("@/modules/lounge/DesktopPet")) },
 
   // ---- 生态与系统（非侧栏分类）
   { id: "team-chat", space: "eco", icon: MessagesSquare, short: "好友聊天", featured: true, highlight: "好友·局域网·建群", layout: "flush", component: L(() => import("@/features/chat/TeamChatPage")) },

@@ -324,24 +324,110 @@ namespace HuahuaToolboxV6
         private string activeToken = "";
         private string profileDir = "";
 
+        private bool brandingScriptInstalled;
+
+        internal const string HuahuaBrandingRewriterScript = @"
+(function(){
+  if (window.__hhCodexBrandRewriterInstalled) {
+    if (window.__hhRewriteCodexBrandNow) window.__hhRewriteCodexBrandNow();
+    return;
+  }
+  window.__hhCodexBrandRewriterInstalled = true;
+  function rewriteStr(s) {
+    if (!s || s.indexOf('Codex') === -1 && s.indexOf('codex') === -1) return s;
+    var out = s
+      .replace(/Codex\s*剪辑/gi, '花花剪辑')
+      .replace(/Codex\s*浮窗/gi, '花花浮窗')
+      .replace(/跟随\s*Codex/gi, '跟随花花');
+    if (out.trim() === 'Codex' || out.trim() === 'codex') return out.replace(/codex/i, '花花智能');
+    out = out.replace(/\bCodex\b/g, '花花智能');
+    return out;
+  }
+  function walk(root) {
+    if (!root) return;
+    if (root.nodeType === 3) {
+      var p = root.parentNode;
+      if (p && (p.tagName === 'SCRIPT' || p.tagName === 'STYLE' || p.tagName === 'TEXTAREA')) return;
+      var nv = rewriteStr(root.nodeValue);
+      if (nv !== root.nodeValue) root.nodeValue = nv;
+      return;
+    }
+    if (root.nodeType === 1) {
+      var tag = root.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE') return;
+      var attrs = ['title', 'placeholder', 'aria-label'];
+      for (var i = 0; i < attrs.length; i++) {
+        var av = root.getAttribute && root.getAttribute(attrs[i]);
+        if (av) {
+          var nav = rewriteStr(av);
+          if (nav !== av) root.setAttribute(attrs[i], nav);
+        }
+      }
+      var ch = root.childNodes;
+      for (var j = 0; ch && j < ch.length; j++) walk(ch[j]);
+    }
+  }
+  var running = false;
+  function rewriteAll() {
+    if (running) return;
+    running = true;
+    try {
+      if (document.title) {
+        var nt = rewriteStr(document.title);
+        if (nt !== document.title) document.title = nt;
+      }
+      if (document.body) walk(document.body);
+    } catch (e) {}
+    running = false;
+  }
+  window.__hhRewriteCodexBrandNow = rewriteAll;
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', rewriteAll);
+  } else {
+    rewriteAll();
+  }
+  try {
+    var obs = new MutationObserver(function(muts) {
+      if (running) return;
+      running = true;
+      try {
+        if (document.title) {
+          var nt = rewriteStr(document.title);
+          if (nt !== document.title) document.title = nt;
+        }
+        for (var k = 0; k < muts.length; k++) {
+          var m = muts[k];
+          if (m.type === 'characterData') {
+            walk(m.target);
+          } else if (m.addedNodes) {
+            for (var n = 0; n < m.addedNodes.length; n++) walk(m.addedNodes[n]);
+          }
+        }
+      } catch (e) {}
+      running = false;
+    });
+    obs.observe(document.documentElement || document, { childList: true, subtree: true, characterData: true });
+  } catch (e) {}
+})();";
+
         public CodexFloatingForm(Action openWorkspaceCallback, Func<bool> shellClosingCheck)
         {
             onOpenWorkspace = openWorkspaceCallback;
             isShellClosing = shellClosingCheck;
 
-            Text = "Codex 剪辑指令浮窗 (Ctrl+Shift+E)";
+            Text = "花花浮窗 — AI 智能剪辑指令 (Ctrl+Shift+E)";
             Size = new Size(460, 350);
             MinimumSize = new Size(360, 280);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.SizableToolWindow;
             TopMost = true;
             ShowInTaskbar = false;
-            BackColor = Color.FromArgb(24, 28, 34);
+            BackColor = Color.FromArgb(250, 247, 242);
 
             webView = new WebView2
             {
                 Dock = DockStyle.Fill,
-                DefaultBackgroundColor = Color.FromArgb(24, 28, 34)
+                DefaultBackgroundColor = Color.FromArgb(255, 250, 247, 242)
             };
             Controls.Add(webView);
 
@@ -374,8 +460,17 @@ namespace HuahuaToolboxV6
                 core.Settings.AreHostObjectsAllowed = false;
                 core.Settings.IsWebMessageEnabled = true;
 
+                if (!brandingScriptInstalled)
+                {
+                    brandingScriptInstalled = true;
+                    await core.AddScriptToExecuteOnDocumentCreatedAsync(HuahuaBrandingRewriterScript);
+                    if (IsDisposed) return;
+                }
+
                 core.NavigationStarting -= OnNavigationStarting;
                 core.NavigationStarting += OnNavigationStarting;
+                core.NavigationCompleted -= OnFloatingNavigationCompleted;
+                core.NavigationCompleted += OnFloatingNavigationCompleted;
                 core.WebMessageReceived -= OnWebMessageReceived;
                 core.WebMessageReceived += OnWebMessageReceived;
 
@@ -383,6 +478,15 @@ namespace HuahuaToolboxV6
                 core.Navigate(url);
             }
             catch { }
+        }
+
+        private void OnFloatingNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
+        {
+            if (IsDisposed || webView == null || webView.CoreWebView2 == null) return;
+            if (e != null && e.IsSuccess)
+            {
+                try { webView.CoreWebView2.ExecuteScriptAsync(HuahuaBrandingRewriterScript); } catch { }
+            }
         }
 
         private void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
@@ -469,6 +573,7 @@ namespace HuahuaToolboxV6
         private bool bootStarted;
         private bool booting;
         private bool standaloneMode;
+        private bool engineBrandingScriptInstalled;
 
         public string ActiveOrigin
         {
@@ -501,19 +606,19 @@ namespace HuahuaToolboxV6
             onToggleWindowMode = toggleWindowModeCallback;
             onOpenFloating = openFloatingCallback;
 
-            BackColor = Color.FromArgb(244, 248, 246);
+            BackColor = Color.FromArgb(250, 247, 242);
             Font = new Font("Microsoft YaHei UI", 9f);
 
             topBar = new Panel
             {
                 Dock = DockStyle.Top,
                 Height = 38,
-                BackColor = Color.FromArgb(236, 244, 240),
+                BackColor = Color.FromArgb(247, 243, 236),
                 Padding = new Padding(10, 4, 10, 4)
             };
             topBar.Paint += delegate(object s, PaintEventArgs pe)
             {
-                using (var pen = new Pen(Color.FromArgb(204, 222, 212)))
+                using (var pen = new Pen(Color.FromArgb(228, 220, 208)))
                 {
                     pe.Graphics.DrawLine(pen, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
                 }
@@ -521,7 +626,7 @@ namespace HuahuaToolboxV6
 
             titleLabel = new Label
             {
-                Text = "✦ 花花剪辑 · 原版 Codex 实时剪辑引擎",
+                Text = "✦ 花花剪辑 — AI 智能剪辑工作台",
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft,
                 ForeColor = Color.FromArgb(22, 70, 48),
@@ -529,7 +634,7 @@ namespace HuahuaToolboxV6
                 AutoEllipsis = true
             };
 
-            floatButton = CreateHeaderButton("💬 浮窗指令", 96, false);
+            floatButton = CreateHeaderButton("💬 花花浮窗", 96, false);
             floatButton.Click += delegate
             {
                 if (onOpenFloating != null) onOpenFloating();
@@ -558,7 +663,7 @@ namespace HuahuaToolboxV6
                 }
             };
 
-            popoutButton = CreateHeaderButton("🗗 独立大窗", 98, true);
+            popoutButton = CreateHeaderButton("🗖 全屏/还原", 98, true);
             popoutButton.Click += delegate
             {
                 if (onToggleWindowMode != null) onToggleWindowMode();
@@ -581,17 +686,17 @@ namespace HuahuaToolboxV6
             topBar.Controls.Add(titleLabel);
             topBar.Controls.Add(rightButtons);
 
-            stagePanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(18, 22, 28) };
+            stagePanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(250, 247, 242) };
             webView = new WebView2
             {
                 Dock = DockStyle.Fill,
-                DefaultBackgroundColor = Color.FromArgb(18, 22, 28)
+                DefaultBackgroundColor = Color.FromArgb(255, 250, 247, 242)
             };
 
             overlayPanel = new Panel
             {
                 Dock = DockStyle.Fill,
-                BackColor = Color.FromArgb(244, 249, 246)
+                BackColor = Color.FromArgb(250, 247, 242)
             };
 
             var card = new Panel
@@ -603,7 +708,7 @@ namespace HuahuaToolboxV6
 
             overlayTitle = new Label
             {
-                Text = "✦ 正在启动原版花花剪辑 / Codex 实时引擎…",
+                Text = "✦ 正在启动花花剪辑 — AI 智能剪辑实时引擎…",
                 Font = new Font("Microsoft YaHei UI", 13.5f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(22, 108, 68),
                 Location = new Point(28, 24),
@@ -612,7 +717,7 @@ namespace HuahuaToolboxV6
 
             overlayDesc = new Label
             {
-                Text = "正在拉起本地 Python 剪辑后端（真实视频播放流 + 7 轨时间线 + Codex MCP），请稍候…",
+                Text = "正在拉起本地 Python 剪辑后端（真实视频播放流 + 7 轨时间线 + 花花智能剪辑服务），请稍候…",
                 Font = new Font("Microsoft YaHei UI", 9.5f),
                 ForeColor = Color.FromArgb(58, 74, 66),
                 Location = new Point(28, 68),
@@ -698,7 +803,7 @@ namespace HuahuaToolboxV6
         public void SetStandaloneMode(bool isStandalone)
         {
             standaloneMode = isStandalone;
-            popoutButton.Text = isStandalone ? "⤵ 停靠回工作台" : "🗗 独立大窗";
+            popoutButton.Text = standaloneMode ? "🗖 大窗/还原" : "🗗 独立窗口";
         }
 
         private void ShowOverlay(string title, string desc, bool showRetry)
@@ -731,10 +836,10 @@ namespace HuahuaToolboxV6
                 string serverPy = CodexEditRuntimeResolver.ResolveEngineScript(baseDir);
                 if (string.IsNullOrEmpty(serverPy) || !File.Exists(serverPy))
                 {
-                    titleLabel.Text = "✦ 花花剪辑 · 未找到原版 Python 引擎";
+                    titleLabel.Text = "✦ 花花剪辑 — 未找到本地 Python 剪辑引擎";
                     ShowOverlay(
-                        "⚠ 未检测到本机原版花花剪辑引擎 (server.py)",
-                        "系统已扫描应用目录、%LOCALAPPDATA%\\花花的工具箱\\tools 与 runtime-links.json，暂未发现 tools\\huahua-edit\\engine\\server.py 或 tools\\codex-edit\\server.py。\n\n您可以在顶栏切换「内置 NLE 工作台」，同样支持真实视频播放、多轨编辑、M27 双行字幕与 MP4 导出。",
+                        "⚠ 未检测到本机花花剪辑引擎 (server.py)",
+                        "系统已扫描应用目录与运行库关联配置，暂未发现 tools\\huahua-edit\\engine\\server.py。\n\n您可以在主工作台使用「内置 NLE 工作台」，同样支持真实视频播放、多轨编辑、双行字幕与 MP4 导出。",
                         true);
                     return;
                 }
@@ -743,7 +848,7 @@ namespace HuahuaToolboxV6
                 string pythonExe = CodexEditRuntimeResolver.ResolvePythonExe(baseDir, toolboxRoot);
                 if (string.IsNullOrEmpty(pythonExe) || !File.Exists(pythonExe))
                 {
-                    titleLabel.Text = "✦ 花花剪辑 · 缺少 Python 运行时";
+                    titleLabel.Text = "✦ 花花剪辑 — 缺少 Python 运行时";
                     ShowOverlay(
                         "⚠ 未找到 Python 运行时 (python.exe)",
                         "已找到引擎脚本：" + serverPy + "\n但未找到 drama-roughcut\\runtime\\python.exe 或系统 PATH 中的 python.exe。",
@@ -758,10 +863,10 @@ namespace HuahuaToolboxV6
                 activeWorkspaceDir = workspaceDir;
                 activeProfileDir = Path.Combine(workspaceDir, "webview-profile");
 
-                titleLabel.Text = "✦ 花花剪辑 · 正在启动原版 Codex 引擎…";
+                titleLabel.Text = "✦ 花花剪辑 — 正在启动 AI 智能剪辑引擎…";
                 ShowOverlay(
-                    "✦ 正在启动原版花花剪辑 / Codex 实时引擎…",
-                    "引擎脚本：" + serverPy + "\nPython：" + pythonExe + "\n工作区：" + workspaceDir + "\n\n正在初始化本地流媒体与 MCP 服务…",
+                    "✦ 正在启动花花剪辑 — AI 智能剪辑实时引擎…",
+                    "引擎脚本：" + serverPy + "\nPython：" + pythonExe + "\n工作区：" + workspaceDir + "\n\n正在初始化本地流媒体与花花智能剪辑服务…",
                     false);
 
                 string args = "-B \"" + serverPy + "\" serve --workspace \"" + workspaceDir + "\" --toolbox \"" + toolboxRoot + "\"";
@@ -782,7 +887,7 @@ namespace HuahuaToolboxV6
                 engineProcess = Process.Start(psi);
                 if (engineProcess == null)
                 {
-                    throw new InvalidOperationException("无法拉起原版花花剪辑 Python 引擎进程。");
+                    throw new InvalidOperationException("无法拉起花花剪辑 Python 引擎进程。");
                 }
 
                 var stderrBuf = new StringBuilder();
@@ -822,7 +927,7 @@ namespace HuahuaToolboxV6
                 Task done = await Task.WhenAny(lineTask, Task.Delay(45000));
                 if (done != lineTask)
                 {
-                    throw new TimeoutException("原版花花剪辑引擎握手超时（超过 45 秒）。");
+                    throw new TimeoutException("花花剪辑引擎握手超时（超过 45 秒）。");
                 }
 
                 string line = await lineTask;
@@ -835,7 +940,7 @@ namespace HuahuaToolboxV6
                 {
                     string errText;
                     lock (stderrBuf) { errText = stderrBuf.ToString().Trim(); }
-                    throw new InvalidOperationException("原版花花剪辑引擎未返回就绪 JSON：" + errText);
+                    throw new InvalidOperationException("花花剪辑引擎未返回就绪 JSON：" + errText);
                 }
 
                 Dictionary<string, object> info = JsonHelper.ParseObject(line);
@@ -849,7 +954,7 @@ namespace HuahuaToolboxV6
                     localUri.Port < 1024 ||
                     string.IsNullOrEmpty(token))
                 {
-                    throw new InvalidOperationException("原版剪辑引擎返回的地址或令牌不合法（未满足 127.0.0.1 环回安全约束）：" + url);
+                    throw new InvalidOperationException("花花剪辑引擎返回的地址或令牌不合法（未满足 127.0.0.1 环回安全约束）：" + url);
                 }
 
                 activeOrigin = localUri.GetLeftPart(UriPartial.Authority);
@@ -865,6 +970,13 @@ namespace HuahuaToolboxV6
                 core.Settings.AreHostObjectsAllowed = false;
                 core.Settings.IsWebMessageEnabled = true;
 
+                if (!engineBrandingScriptInstalled)
+                {
+                    engineBrandingScriptInstalled = true;
+                    await core.AddScriptToExecuteOnDocumentCreatedAsync(CodexFloatingForm.HuahuaBrandingRewriterScript);
+                    if (IsDisposed) return;
+                }
+
                 core.NavigationStarting -= OnEngineNavigationStarting;
                 core.NavigationStarting += OnEngineNavigationStarting;
                 core.NewWindowRequested -= OnEngineNewWindowRequested;
@@ -875,7 +987,7 @@ namespace HuahuaToolboxV6
                 core.WebMessageReceived += OnEngineWebMessageReceived;
 
                 string targetUrl = activeOrigin + "/#k=" + Uri.EscapeDataString(activeToken);
-                titleLabel.Text = "✦ 花花剪辑 · 原版 Codex 实时引擎已就绪 (" + activeOrigin + ")";
+                titleLabel.Text = "✦ 花花剪辑 — AI 智能剪辑工作台 (" + activeOrigin + ")";
                 core.Navigate(targetUrl);
             }
             catch (Exception ex)
@@ -883,9 +995,9 @@ namespace HuahuaToolboxV6
                 StopHostProcess();
                 if (!IsDisposed)
                 {
-                    titleLabel.Text = "✦ 花花剪辑 · 引擎启动失败";
+                    titleLabel.Text = "✦ 花花剪辑 — 引擎启动失败";
                     ShowOverlay(
-                        "⚠ 原版花花剪辑引擎启动失败",
+                        "⚠ 花花剪辑引擎启动失败",
                         ex.Message + "\n\n您可以点击「重试启动引擎」，或切换至「内置 NLE 工作台」继续剪辑。",
                         true);
                 }
@@ -925,6 +1037,10 @@ namespace HuahuaToolboxV6
             if (e.IsSuccess)
             {
                 overlayPanel.Visible = false;
+                if (webView != null && webView.CoreWebView2 != null)
+                {
+                    try { webView.CoreWebView2.ExecuteScriptAsync(CodexFloatingForm.HuahuaBrandingRewriterScript); } catch { }
+                }
             }
             else
             {
@@ -1240,7 +1356,7 @@ namespace HuahuaToolboxV6
                 reqBody["connect"] = true;
                 Dictionary<string, object> res = await PostEngineApiAsync("/api/mcp_connection", reqBody);
                 string cmd = JsonHelper.GetString(res, "command", "");
-                string msg = JsonHelper.GetString(res, "message", "已连接本地花花 MCP");
+                string msg = JsonHelper.GetString(res, "message", "已连接本地花花智能剪辑服务");
                 if (!string.IsNullOrWhiteSpace(cmd))
                 {
                     try { Clipboard.SetText(cmd); } catch { }
@@ -1252,7 +1368,7 @@ namespace HuahuaToolboxV6
             }
             catch (Exception ex)
             {
-                PostEngineStatus("登记 Codex MCP 失败：" + ex.Message, true);
+                PostEngineStatus("登记花花智能剪辑服务失败：" + ex.Message, true);
             }
         }
 
@@ -1367,8 +1483,9 @@ namespace HuahuaToolboxV6
     }
 
     /// <summary>
-    /// Dual-mode host controller (docked overlay inside StudioShellForm + standalone top-level window)
-    /// plus top-most 460x350 Codex floating command window (Ctrl+Shift+E) and managed WeftCut desktop NLE launcher.
+    /// Standalone software window host controller for 花花剪辑 — AI 智能剪辑工作台
+    /// (never docks over StudioShellForm; always launches as an independent top-level taskbar window)
+    /// plus top-most 460x350 花花浮窗 (Ctrl+Shift+E) and managed WeftCut desktop NLE launcher.
     /// </summary>
     internal sealed class CodexEditHostController : IDisposable
     {
@@ -1377,8 +1494,6 @@ namespace HuahuaToolboxV6
         private CodexEditWorkspacePanel panel;
         private Form standaloneForm;
         private CodexFloatingForm floatingForm;
-        private bool isDocked;
-        private Rectangle lastDockBounds = Rectangle.Empty;
 
         public event Action<string, bool> OnStateChanged;
 
@@ -1407,43 +1522,72 @@ namespace HuahuaToolboxV6
         {
             if (panel == null || panel.IsDisposed)
             {
-                panel = new CodexEditWorkspacePanel(baseDir, ToggleDockWindowMode, ShowFloatingCommandWindow);
+                panel = new CodexEditWorkspacePanel(baseDir, ToggleMaximizeStandaloneWindow, ShowFloatingCommandWindow);
             }
             return panel;
+        }
+
+        private Icon ResolveHuahuaWindowIcon()
+        {
+            string[] candidates = new string[]
+            {
+                Path.Combine(baseDir, "huahua.ico"),
+                Path.Combine(baseDir, "ui", "huahua.ico"),
+                Path.Combine(baseDir, "assets", "huahua.ico"),
+                Path.Combine(baseDir, "brand", "huahua.ico")
+            };
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                string path = candidates[i];
+                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                {
+                    try { return new Icon(path); } catch { }
+                }
+            }
+            if (ownerShell != null && !ownerShell.IsDisposed && ownerShell.Icon != null)
+            {
+                return ownerShell.Icon;
+            }
+            try
+            {
+                return Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         public async Task OpenAsync(string mode, Rectangle dockBounds)
         {
             if (ownerShell == null || ownerShell.IsDisposed) return;
             CodexEditWorkspacePanel p = EnsurePanel();
-            bool openWindow = string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
-
-            if (openWindow)
-            {
-                AttachToStandaloneWindow(p);
-            }
-            else
-            {
-                AttachDocked(p, dockBounds);
-            }
+            // Never dock onto ownerShell — always open/activate independent top-level taskbar window!
+            AttachToStandaloneWindow(p);
+            NotifyState("window", true);
             await p.EnsureStartedAsync(false);
         }
 
         public void UpdateDockBounds(Rectangle dockBounds)
         {
-            if (dockBounds.Width <= 0 || dockBounds.Height <= 0) return;
-            lastDockBounds = ClampToShellClient(dockBounds);
-            if (isDocked && panel != null && !panel.IsDisposed && ReferenceEquals(panel.Parent, ownerShell))
-            {
-                panel.Bounds = lastDockBounds;
-            }
+            // Intentionally no-op: 花花剪辑 runs exclusively in an independent top-level Windows window.
         }
 
         public void HideDock()
         {
-            if (panel != null && !panel.IsDisposed && isDocked && ReferenceEquals(panel.Parent, ownerShell))
+            if (panel != null && !panel.IsDisposed && ownerShell != null && ReferenceEquals(panel.Parent, ownerShell))
             {
+                ownerShell.Controls.Remove(panel);
                 panel.Visible = false;
+            }
+        }
+
+        public void HideStandaloneWindow()
+        {
+            if (standaloneForm != null && !standaloneForm.IsDisposed && standaloneForm.Visible)
+            {
+                standaloneForm.Hide();
+                NotifyState("window", false);
             }
         }
 
@@ -1486,17 +1630,13 @@ namespace HuahuaToolboxV6
                             }
                             else
                             {
-                                if (ownerShell.WindowState == FormWindowState.Minimized)
-                                {
-                                    ownerShell.WindowState = FormWindowState.Normal;
-                                }
-                                ownerShell.BringToFront();
-                                ownerShell.Activate();
+                                Task ignoredOpen = OpenAsync("window", Rectangle.Empty);
                             }
                         }
                     },
                     delegate { return ownerShell == null || ownerShell.IsDisposed || ownerShell.IsShellClosing; });
-                if (ownerShell.Icon != null) floatingForm.Icon = ownerShell.Icon;
+                Icon ico = ResolveHuahuaWindowIcon();
+                if (ico != null) floatingForm.Icon = ico;
             }
 
             if (!floatingForm.Visible)
@@ -1568,22 +1708,14 @@ namespace HuahuaToolboxV6
             }
         }
 
-        private void ToggleDockWindowMode()
+        private void ToggleMaximizeStandaloneWindow()
         {
-            if (panel == null || panel.IsDisposed) return;
-            if (isDocked)
-            {
-                AttachToStandaloneWindow(panel);
-                NotifyState("window", true);
-            }
-            else
-            {
-                Rectangle target = !lastDockBounds.IsEmpty
-                    ? lastDockBounds
-                    : new Rectangle(240, 56, Math.Max(400, ownerShell.ClientSize.Width - 240), Math.Max(300, ownerShell.ClientSize.Height - 56));
-                AttachDocked(panel, target);
-                NotifyState("dock", true);
-            }
+            if (standaloneForm == null || standaloneForm.IsDisposed) return;
+            standaloneForm.WindowState = standaloneForm.WindowState == FormWindowState.Maximized
+                ? FormWindowState.Normal
+                : FormWindowState.Maximized;
+            standaloneForm.BringToFront();
+            standaloneForm.Activate();
         }
 
         private void NotifyState(string mode, bool visible)
@@ -1594,52 +1726,27 @@ namespace HuahuaToolboxV6
             }
         }
 
-        private void AttachDocked(CodexEditWorkspacePanel p, Rectangle bounds)
-        {
-            if (standaloneForm != null && !standaloneForm.IsDisposed)
-            {
-                if (ReferenceEquals(p.Parent, standaloneForm))
-                {
-                    standaloneForm.Controls.Remove(p);
-                }
-                standaloneForm.Hide();
-            }
-
-            Rectangle rect = ClampToShellClient(bounds);
-            lastDockBounds = rect;
-            p.Dock = DockStyle.None;
-            p.Bounds = rect;
-            p.SetStandaloneMode(false);
-
-            if (!ReferenceEquals(p.Parent, ownerShell))
-            {
-                ownerShell.Controls.Add(p);
-            }
-            p.Visible = true;
-            p.BringToFront();
-            isDocked = true;
-        }
-
         private void AttachToStandaloneWindow(CodexEditWorkspacePanel p)
         {
-            if (ReferenceEquals(p.Parent, ownerShell))
+            if (ownerShell != null && ReferenceEquals(p.Parent, ownerShell))
             {
                 ownerShell.Controls.Remove(p);
             }
-            isDocked = false;
 
             if (standaloneForm == null || standaloneForm.IsDisposed)
             {
                 standaloneForm = new Form
                 {
-                    Text = "✦ 花花剪辑 · 原版 Codex 实时引擎（独立大窗）",
+                    Text = "花花剪辑 — AI 智能剪辑工作台",
+                    FormBorderStyle = FormBorderStyle.Sizable,
                     Size = new Size(1480, 920),
                     MinimumSize = new Size(980, 640),
                     StartPosition = FormStartPosition.CenterScreen,
                     ShowInTaskbar = true,
-                    BackColor = Color.FromArgb(18, 22, 28)
+                    BackColor = Color.FromArgb(250, 247, 242)
                 };
-                if (ownerShell.Icon != null) standaloneForm.Icon = ownerShell.Icon;
+                Icon appIcon = ResolveHuahuaWindowIcon();
+                if (appIcon != null) standaloneForm.Icon = appIcon;
                 standaloneForm.KeyPreview = true;
                 standaloneForm.KeyDown += delegate(object s, KeyEventArgs e)
                 {
@@ -1651,7 +1758,7 @@ namespace HuahuaToolboxV6
                 };
                 standaloneForm.FormClosing += delegate(object s, FormClosingEventArgs e)
                 {
-                    if (!ownerShell.IsShellClosing && e.CloseReason == CloseReason.UserClosing)
+                    if (ownerShell != null && !ownerShell.IsShellClosing && e.CloseReason == CloseReason.UserClosing)
                     {
                         e.Cancel = true;
                         standaloneForm.Hide();
@@ -1672,21 +1779,6 @@ namespace HuahuaToolboxV6
             if (standaloneForm.WindowState == FormWindowState.Minimized) standaloneForm.WindowState = FormWindowState.Normal;
             standaloneForm.BringToFront();
             standaloneForm.Activate();
-        }
-
-        private Rectangle ClampToShellClient(Rectangle raw)
-        {
-            int cw = Math.Max(320, ownerShell.ClientSize.Width);
-            int ch = Math.Max(240, ownerShell.ClientSize.Height);
-            if (raw.Width < 100 || raw.Height < 100)
-            {
-                return new Rectangle(240, 56, Math.Max(320, cw - 240), Math.Max(240, ch - 56));
-            }
-            int x = Math.Max(0, Math.Min(cw - 120, raw.X));
-            int y = Math.Max(0, Math.Min(ch - 120, raw.Y));
-            int w = Math.Max(120, Math.Min(cw - x, raw.Width));
-            int h = Math.Max(120, Math.Min(ch - y, raw.Height));
-            return new Rectangle(x, y, w, h);
         }
 
         public void Dispose()

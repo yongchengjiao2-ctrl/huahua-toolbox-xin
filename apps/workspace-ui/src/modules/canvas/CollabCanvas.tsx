@@ -1,203 +1,159 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CheckCircle2,
+  ChevronRight,
+  Clapperboard,
+  Clock,
   Coins,
   FolderKanban,
-  Layers,
-  Maximize2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
   RefreshCw,
-  Rocket,
-  ShieldCheck,
   Sparkles,
+  Swords,
   Users,
-  X,
+  Waypoints,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
-import { api, errMsg } from "@/core/api";
-import { hideEmbeddedOverlays, isInDesktopShell } from "@/core/desktop";
+import { api } from "@/core/api";
+import { useConn } from "@/core/conn";
+import { hideEmbeddedOverlays } from "@/core/desktop";
+import { clsx } from "@/core/format";
 import { useRoute } from "@/core/router";
-import { Badge, Button, ErrorState, LoadingBlock, Page, Popover, toast } from "@/ui";
-import { CanvasAssetDrawer } from "./CanvasAssetDrawer";
+import { effectiveAvailablePoints, useSession } from "@/core/session";
+import { Button, ErrorState, LoadingBlock, Page, Popover, Tooltip, toast } from "@/ui";
+import type { MediaAsset } from "@/modules/skills/mediaTypes";
+import { CanvasAssetsSection, mediaAssetToCanvasNode } from "./CanvasAssetsSection";
+import { CanvasHistorySection } from "./CanvasHistorySection";
+import { CanvasHomeSection } from "./CanvasHomeSection";
 import { CanvasInspector } from "./CanvasInspector";
+import { CanvasManagerView } from "./CanvasManagerView";
 import { CanvasModals } from "./CanvasModals";
+import { CanvasSkillsSection } from "./CanvasSkillsSection";
 import { CanvasStage } from "./CanvasStage";
-import { CanvasToolbar } from "./CanvasToolbar";
-import { YingceDocDeployPanel } from "./YingceDocDeployPanel";
-import { YingceNativePanel } from "./YingceNativePanel";
+import { CanvasStoryboardSection } from "./CanvasStoryboardSection";
+import type { ComposerRefAsset, HuahuaSection } from "./types";
 import { useCanvasController } from "./useCanvasController";
 import s from "./canvas.module.css";
 
-type CanvasWorkspaceMode = "native" | "collab" | "deploy";
-
-interface ImportedSkillBanner {
-  skillId: string;
-  skillName: string;
-  roomId: string;
-  nodesCount: number;
-  edgesCount: number;
-  syncedPath: string;
-  nonce: string;
+interface NavDef {
+  id: HuahuaSection;
+  label: string;
+  Icon: typeof Sparkles;
+  tip: string;
 }
 
-interface YingceBillingStatus {
-  ok?: boolean;
-  bridgeReady?: boolean;
-  enforceBilling?: boolean;
-  userId?: string;
-  username?: string;
-  role?: string;
-  planName?: string;
-  balancePoints?: number;
-  checkoutPortal?: string;
-  billingProtocol?: string;
-  checkedAt?: string;
-}
-
-interface YingceBillingPrecheckResult {
-  ok?: boolean;
-  allowed?: boolean;
-  enforceBilling?: boolean;
-  balancePoints?: number;
-  estimatedUnits?: number;
-  reservationId?: string;
-  reason?: string;
-  checkoutUrl?: string;
-}
+const RAIL_NAV_ITEMS: NavDef[] = [
+  { id: "home", label: "创作", Icon: Sparkles, tip: "多模态快速创作与灵感大厅" },
+  { id: "storyboard", label: "短剧分镜", Icon: Clapperboard, tip: "单集剧本拆镜一键铺入自由画布" },
+  { id: "canvas", label: "自由画布", Icon: Waypoints, tip: "我的画布管理与无限节点连线舞台" },
+  { id: "skills", label: "技能与打戏", Icon: Swords, tip: "内置 108+ 插件与 Seedance 打戏提示词工坊" },
+  { id: "assets", label: "资产库", Icon: FolderKanban, tip: "花花图像资产与音色资产一键置入画布" },
+  { id: "history", label: "创作历史", Icon: Clock, tip: "全部历史生成作品检索与一键复用到画布" },
+];
 
 export default function CollabCanvas(_props: ToolPageProps) {
-  const inDesktopShell = isInDesktopShell();
-  const routeSub = useRoute((st) => st.sub);
-  // #24: 点击漫剧创作中的「画布」立即默认直出影策无限画布 (native)，协作画布与接口部署作为次级入口保留
-  const [mode, setMode] = useState<CanvasWorkspaceMode>(() => {
-    if (routeSub.mode === "collab" || routeSub.mode === "native" || routeSub.mode === "deploy") {
-      return routeSub.mode;
-    }
-    return "native";
-  });
-
   const ctrl = useCanvasController();
+  const routeSub = useRoute((st) => st.sub);
+  const user = useConn((st) => st.user);
+  const membership = useSession((st) => st.membership);
+  const refreshMembership = useSession((st) => st.refreshMembership);
+
   const shellRef = useRef<HTMLDivElement | null>(null);
-  const billingBtnRef = useRef<HTMLButtonElement | null>(null);
+  const workspaceBtnRef = useRef<HTMLButtonElement | null>(null);
+
   const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [assetDrawerOpen, setAssetDrawerOpen] = useState(false);
+  const [workspacePopoverOpen, setWorkspacePopoverOpen] = useState(false);
+  const [composerRefs, setComposerRefs] = useState<ComposerRefAsset[]>([]);
+  const [fallbackPoints, setFallbackPoints] = useState<number | null>(null);
+  const [refreshingPts, setRefreshingPts] = useState(false);
   const initializedWidthRef = useRef(false);
   const handledImportNonceRef = useRef("");
-  const [importedBanner, setImportedBanner] = useState<ImportedSkillBanner | null>(null);
 
-  // #26 / #27: 影策支付与积分预留联动状态（非阻塞，当前全功能开放）
-  const [billingStatus, setBillingStatus] = useState<YingceBillingStatus | null>(null);
-  const [billingLoading, setBillingLoading] = useState(false);
-  const [billingOpen, setBillingOpen] = useState(false);
-  const [precheckLoading, setPrecheckLoading] = useState(false);
-  const [precheckResult, setPrecheckResult] = useState<YingceBillingPrecheckResult | null>(null);
-
-  const loadBillingStatus = useCallback(async (opts: { silent?: boolean } = {}) => {
-    if (!opts.silent) setBillingLoading(true);
-    try {
-      const res = await api.get<YingceBillingStatus>("/api/v1/yingce/billing/status", {
-        skipAuthPrompt: true,
-        skipLicensePrompt: true,
-      });
-      if (res) setBillingStatus(res);
-    } catch {
-      // 非阻塞：即使离线/预览也保留默认预留联动展示，不阻断创作
-    } finally {
-      if (!opts.silent) setBillingLoading(false);
-    }
+  // 确保彻底关闭任何遗留桌面原生子窗口覆盖层，杜绝原生窗口遮挡界面
+  useEffect(() => {
+    hideEmbeddedOverlays("yingce");
   }, []);
 
-  useEffect(() => {
-    void loadBillingStatus({ silent: true });
-  }, [loadBillingStatus]);
-
-  const handleTestBillingPrecheck = useCallback(async () => {
-    setPrecheckLoading(true);
-    try {
-      const res = await api.post<YingceBillingPrecheckResult>(
-        "/api/v1/yingce/billing/precheck",
-        {
-          action: "image_gen",
-          model: "yingce-preview",
-          estimatedUnits: 1,
-          taskId: `precheck_${Date.now()}`,
-        },
-        { skipAuthPrompt: true, skipLicensePrompt: true }
-      );
-      setPrecheckResult(res || null);
-      if (res?.allowed) {
-        toast.success("影策支付预检接口连通正常（当前全功能开放放行）");
-      } else {
-        toast.info(res?.reason || "预检已返回计费状态");
-      }
-      void loadBillingStatus({ silent: true });
-    } catch (e) {
-      toast.error("预检接口测试失败：" + errMsg(e));
-    } finally {
-      setPrecheckLoading(false);
-    }
-  }, [loadBillingStatus]);
-
-  // 小窗口（例如 560x380）初次打开时默认折叠检查器，保证画布舞台视野完整
+  // 窄窗口初次进入自动收起右侧检查器，保障画布视野充足
   useEffect(() => {
     if (initializedWidthRef.current) return;
     initializedWidthRef.current = true;
     const w = shellRef.current?.clientWidth || 0;
-    if (w > 0 && w < 760) setInspectorOpen(false);
+    if (w > 0 && w < 860) setInspectorOpen(false);
   }, []);
 
-  const handleModeChange = useCallback((nextMode: CanvasWorkspaceMode) => {
-    if (nextMode !== "native") {
-      hideEmbeddedOverlays("yingce");
+  // 同步当前用户积分余额（优先读取会话会员状态，兼容 /api/v1/membership/me 或预检状态回退）
+  const syncLivePoints = useCallback(async () => {
+    setRefreshingPts(true);
+    try {
+      await refreshMembership();
+    } catch {
+      try {
+        const meRes = await api.get<{ balancePoints?: number; points?: number }>("/api/v1/membership/me", {
+          skipAuthPrompt: true,
+          skipLicensePrompt: true,
+        });
+        const pts = meRes?.balancePoints ?? meRes?.points;
+        if (typeof pts === "number") setFallbackPoints(pts);
+      } catch {
+        /* non-blocking */
+      }
+    } finally {
+      setRefreshingPts(false);
     }
-    setMode(nextMode);
-  }, []);
+  }, [refreshMembership]);
 
-  // 接收来自 SkillHub「一键导入影策无限画布」的直达参数：自动切换对应模式/房间并弹出成功载入提示卡片
   useEffect(() => {
+    if (!membership) {
+      void syncLivePoints();
+    }
+  }, [membership, syncLivePoints]);
+
+  const livePoints = useMemo(() => {
+    if (membership) return Math.round(effectiveAvailablePoints(membership));
+    if (fallbackPoints !== null) return Math.round(fallbackPoints);
+    return 0;
+  }, [membership, fallbackPoints]);
+
+  // 兼容外部模块（如资产与 Skill 库、打戏提示词）跳转直达指定画布或协作房间
+  useEffect(() => {
+    const targetSec = routeSub.section as HuahuaSection | undefined;
+    if (
+      targetSec &&
+      ["home", "storyboard", "canvas", "skills", "assets", "history"].includes(targetSec)
+    ) {
+      ctrl.setSection(targetSec);
+    }
+
     const skillId = String(routeSub.importedSkillId || "").trim();
-    if (!skillId) return;
-    const nonce = String(routeSub.importNonce || skillId);
-    if (handledImportNonceRef.current === nonce) return;
+    const targetRoomId = String(routeSub.roomId || "").trim();
+    const wantsCollab = routeSub.mode === "collab" || Boolean(targetRoomId) || Boolean(skillId);
+    if (!wantsCollab) return;
+
+    const nonce = String(routeSub.importNonce || skillId || targetRoomId);
+    if (!nonce || handledImportNonceRef.current === nonce) return;
     handledImportNonceRef.current = nonce;
 
-    const targetMode: CanvasWorkspaceMode =
-      routeSub.mode === "collab" ? "collab" : routeSub.mode === "deploy" ? "deploy" : "native";
-    const targetRoomId = String(routeSub.roomId || "").trim();
+    const roomToOpen = targetRoomId || ctrl.activeRoomId;
+    ctrl.switchCollabRoom(roomToOpen, true);
+    void ctrl.loadMetadataAndRooms(roomToOpen);
 
-    handleModeChange(targetMode);
-    if (targetRoomId) {
-      ctrl.switchRoom(targetRoomId);
-      void ctrl.loadMetadataAndRooms(targetRoomId);
-    } else {
-      void ctrl.loadMetadataAndRooms();
+    if (routeSub.importedSkillName || skillId) {
+      toast.success(`已载入「${routeSub.importedSkillName || skillId}」至协作画布`);
     }
-
-    setImportedBanner({
-      skillId,
-      skillName: String(routeSub.importedSkillName || skillId),
-      roomId: targetRoomId || ctrl.activeRoomId,
-      nodesCount: Number(routeSub.importedNodes || 0),
-      edgesCount: Number(routeSub.importedEdges || 0),
-      syncedPath: String(routeSub.syncedPath || ""),
-      nonce,
-    });
   }, [
+    routeSub.section,
     routeSub.importedSkillId,
     routeSub.importedSkillName,
-    routeSub.importedNodes,
-    routeSub.importedEdges,
-    routeSub.syncedPath,
     routeSub.importNonce,
     routeSub.mode,
     routeSub.roomId,
-    handleModeChange,
-    ctrl.switchRoom,
-    ctrl.loadMetadataAndRooms,
     ctrl.activeRoomId,
+    ctrl.switchCollabRoom,
+    ctrl.loadMetadataAndRooms,
+    ctrl.setSection,
   ]);
-
-  const pluginCount =
-    ctrl.yingceMeta.stats?.totalPlugins || ctrl.yingceMeta.plugins.length || 0;
 
   const activeNode = useMemo(() => {
     if (!ctrl.room) return null;
@@ -205,286 +161,416 @@ export default function CollabCanvas(_props: ToolPageProps) {
     if (ctrl.selectedNodeId && nodesMap[ctrl.selectedNodeId]) {
       return nodesMap[ctrl.selectedNodeId];
     }
-    const first = Object.values(nodesMap)[0];
-    return first || null;
+    return null;
   }, [ctrl.room, ctrl.selectedNodeId]);
+
+  const activeNodeCount = useMemo(
+    () => Object.keys(ctrl.room?.nodes || {}).length,
+    [ctrl.room?.nodes]
+  );
 
   const handleSelectNodes = useCallback(
     (primaryId: string, ids: Set<string>) => {
       ctrl.setSelectedNodeId(primaryId);
       ctrl.setSelectedNodeIds(ids);
+      if (primaryId) setInspectorOpen(true);
     },
     [ctrl.setSelectedNodeId, ctrl.setSelectedNodeIds]
   );
 
-  const billingProtocol = billingStatus?.billingProtocol || "huahua-yingce-billing-v1";
-  const balancePoints = Number(billingStatus?.balancePoints ?? 0);
-  const enforceBilling = Boolean(billingStatus?.enforceBilling);
+  // 从资产选择弹窗回填（用于创作台参考资产或画布节点参考资产）
+  const handlePickVaultAsset = useCallback(
+    (asset: MediaAsset, target: "composer" | "node" | "storyboard", nodeId?: string) => {
+      if (target === "composer") {
+        setComposerRefs((prev) => {
+          if (prev.some((x) => x.id === asset.id)) return prev;
+          return [
+            ...prev,
+            {
+              id: asset.id,
+              name: asset.name,
+              kind: asset.kind,
+              mediaUrl: asset.mediaUrl,
+              prompt: asset.prompt || asset.voiceMeta?.sampleText || asset.description,
+              category: asset.category,
+            },
+          ];
+        });
+        toast.success(`已添加参考资产「${asset.name}」`);
+        return;
+      }
+
+      if (target === "node" && nodeId) {
+        ctrl.patchNode(nodeId, {
+          title: asset.name,
+          mediaUrl: asset.mediaUrl,
+          prompt: asset.prompt || asset.voiceMeta?.sampleText || ctrl.room?.nodes?.[nodeId]?.prompt || "",
+        });
+      }
+    },
+    [ctrl]
+  );
+
+  // 从「资产库」一键置入当前画布并自动跳转打开
+  const handleSendAssetToCanvas = useCallback(
+    (asset: MediaAsset, openCanvas = true) => {
+      const { kind, overrides } = mediaAssetToCanvasNode(asset);
+      const id = ctrl.addNodeOfKind(kind, overrides);
+      if (id && openCanvas) {
+        ctrl.setSection("canvas");
+        ctrl.setCanvasSubView("editor");
+        setInspectorOpen(true);
+        toast.success(`已将资产「${asset.name}」置入画布`);
+      }
+    },
+    [ctrl]
+  );
 
   return (
     <Page width="flush">
-      <div ref={shellRef} className={s.shell}>
-        {/* 顶部主/次模式栏：默认直出影策无限画布，保留协作房间与接口部署作为次级入口 + 非阻塞支付预留联动徽标 */}
-        <div className={s.modeStrip}>
-          <div className="hh-row-wrap hh-gap-2">
-            <Button
-              size="sm"
-              variant={mode === "native" ? "primary" : "soft"}
-              icon={<Sparkles size={14} />}
-              onClick={() => handleModeChange("native")}
+      <div ref={shellRef} className={s.huahuaStudio}>
+        {/* ==================== 1. 左侧可折叠导航栏（花花画布 · 创作工作台） ==================== */}
+        <aside className={clsx(s.leftRail, ctrl.railCollapsed && s.leftRailCollapsed)}>
+          {/* 顶部品牌头 + 折叠按钮 */}
+          <div className={s.railBrand}>
+            <div
+              className={s.railBrandLeft}
+              title="花花画布 · 创作工作台"
+              onClick={() => ctrl.setSection("home")}
             >
-              影策无限画布
-            </Button>
-
-            <div className={s.secondaryModes}>
-              <Button
-                size="sm"
-                variant={mode === "collab" ? "secondary" : "ghost"}
-                icon={<Users size={13} />}
-                onClick={() => handleModeChange("collab")}
-              >
-                多人协作房间
-              </Button>
-              <Button
-                size="sm"
-                variant={mode === "deploy" ? "secondary" : "ghost"}
-                icon={<Rocket size={13} />}
-                onClick={() => handleModeChange("deploy")}
-              >
-                接口文档部署{pluginCount > 0 ? ` (${pluginCount})` : ""}
-              </Button>
+              <div className={s.brandLogoWrap}>
+                <img
+                  src="/brand/huahua-logo-128.png"
+                  alt="花花画布"
+                  className={s.brandLogoImg}
+                  draggable={false}
+                />
+              </div>
+              {!ctrl.railCollapsed && (
+                <div className={s.brandTitles}>
+                  <span className={s.brandName}>花花画布</span>
+                  <span className={s.brandSub}>创作工作台</span>
+                </div>
+              )}
             </div>
+
+            <Tooltip
+              side="right"
+              content={ctrl.railCollapsed ? "展开花花画布导航栏" : "收起侧栏以释放最大画布空间"}
+            >
+              <button
+                type="button"
+                className={s.railToggleBtn}
+                aria-label={ctrl.railCollapsed ? "展开导航栏" : "收起导航栏"}
+                onClick={() => ctrl.setRailCollapsed((v) => !v)}
+              >
+                {ctrl.railCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+              </button>
+            </Tooltip>
           </div>
 
-          <div className={s.modeStripMeta}>
-            <Button
-              size="sm"
-              variant={assetDrawerOpen ? "primary" : "soft"}
-              icon={<FolderKanban size={13} />}
-              onClick={() => setAssetDrawerOpen((v) => !v)}
-              title="随时从画布连接共享/本地资产图库、声音库与 Skill 库"
-            >
-              连接资产库 (图/声音)
-            </Button>
+          {/* 快捷新建空白画布按钮 */}
+          <div className={s.railNewBtnWrap}>
+            {ctrl.railCollapsed ? (
+              <Tooltip side="right" content="新建空白花花画布">
+                <button
+                  type="button"
+                  className={s.railNewCanvasBtn}
+                  onClick={() => ctrl.createPersonalCanvas("新建花花创作画布", true)}
+                >
+                  <Plus size={16} />
+                </button>
+              </Tooltip>
+            ) : (
+              <button
+                type="button"
+                className={s.railNewCanvasBtn}
+                onClick={() => ctrl.createPersonalCanvas("新建花花创作画布", true)}
+              >
+                <Plus size={15} />
+                <span>新建空白画布</span>
+              </button>
+            )}
+          </div>
+
+          {/* 六大核心工具导航（全部围绕画布服务） */}
+          <nav className={s.railNav} aria-label="花花画布主导航">
+            {RAIL_NAV_ITEMS.map((item) => {
+              const Icon = item.Icon;
+              const isActive = ctrl.section === item.id;
+              const btn = (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={clsx(s.railNavItem, isActive && s.railNavItemActive)}
+                  onClick={() => {
+                    ctrl.setSection(item.id);
+                  }}
+                >
+                  <Icon size={16} style={{ flexShrink: 0 }} />
+                  {!ctrl.railCollapsed && (
+                    <>
+                      <span>{item.label}</span>
+                      {item.id === "canvas" && activeNodeCount > 0 && (
+                        <span className={s.railNavBadge}>{activeNodeCount}</span>
+                      )}
+                    </>
+                  )}
+                </button>
+              );
+              return ctrl.railCollapsed ? (
+                <Tooltip key={item.id} side="right" content={`${item.label} · ${item.tip}`}>
+                  {btn}
+                </Tooltip>
+              ) : (
+                btn
+              );
+            })}
+          </nav>
+
+          {/* 底部工作区指示与实时可用积分胶囊（严格不展示外部设置或后台入口） */}
+          <div className={s.railFooter}>
+            {ctrl.railCollapsed ? (
+              <>
+                <Tooltip
+                  side="right"
+                  content={
+                    ctrl.storageMode === "personal"
+                      ? "个人工作区 · 本机保存（点击切换协作模式）"
+                      : "团队共享协作 · 实时同步（点击切换工作区）"
+                  }
+                >
+                  <button
+                    ref={workspaceBtnRef}
+                    type="button"
+                    className={s.railCollapsedIconPill}
+                    onClick={() => setWorkspacePopoverOpen((v) => !v)}
+                  >
+                    {ctrl.storageMode === "personal" ? <Waypoints size={16} /> : <Users size={16} />}
+                  </button>
+                </Tooltip>
+                <Tooltip side="right" content={`可用积分：${livePoints.toLocaleString()}（点击刷新）`}>
+                  <button
+                    type="button"
+                    className={s.railCollapsedIconPill}
+                    onClick={() => void syncLivePoints()}
+                  >
+                    <Coins size={16} />
+                  </button>
+                </Tooltip>
+              </>
+            ) : (
+              <>
+                <button
+                  ref={workspaceBtnRef}
+                  type="button"
+                  className={s.workspaceSwitchCard}
+                  onClick={() => setWorkspacePopoverOpen((v) => !v)}
+                >
+                  <span
+                    className={clsx(
+                      s.workspaceDot,
+                      ctrl.storageMode === "collab" && s.workspaceDotTeam
+                    )}
+                  />
+                  <div className={s.workspaceTexts}>
+                    <span className={s.workspaceTitle}>
+                      {ctrl.storageMode === "personal"
+                        ? "个人工作区 · 本机保存"
+                        : "团队共享协作 · 实时同步"}
+                    </span>
+                    <span className={s.workspaceSub}>
+                      {user?.displayName || user?.username || "花花创作者"} · {ctrl.room?.name || "就绪"}
+                    </span>
+                  </div>
+                  <ChevronRight size={14} style={{ color: "var(--hc-text-3)", flexShrink: 0 }} />
+                </button>
+
+                <div className={s.pointsCapsule}>
+                  <span className="hh-row hh-gap-1">
+                    <Coins size={13} />
+                    <span>可用积分</span>
+                  </span>
+                  <span className="hh-row hh-gap-1">
+                    <strong>{livePoints.toLocaleString()}</strong>
+                    <button
+                      type="button"
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        color: "#92400E",
+                        cursor: "pointer",
+                        padding: 2,
+                        display: "grid",
+                        placeItems: "center",
+                      }}
+                      title="刷新积分余额"
+                      onClick={() => void syncLivePoints()}
+                    >
+                      <RefreshCw size={11} className={refreshingPts ? "hh-spin" : undefined} />
+                    </button>
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+        </aside>
+
+        {/* 工作区切换轻量浮层（仅切换个人画布或团队实时协作空间） */}
+        <Popover
+          open={workspacePopoverOpen}
+          onClose={() => setWorkspacePopoverOpen(false)}
+          anchorEl={workspaceBtnRef.current}
+          side="top"
+          align="start"
+          width={256}
+        >
+          <div className="hh-col hh-gap-2" style={{ padding: 4 }}>
+            <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--hc-text-3)", padding: "2px 4px" }}>
+              切换画布工作空间
+            </span>
 
             <button
-              ref={billingBtnRef}
               type="button"
-              className={s.billingPill}
-              onClick={() => setBillingOpen((v) => !v)}
-              title="查看花花 × 影策统一支付/积分预留联动协议与预检接口测试"
+              className={s.workspaceSwitchCard}
+              style={
+                ctrl.storageMode === "personal"
+                  ? { borderColor: "#D97706", background: "#FFF9EF" }
+                  : undefined
+              }
+              onClick={() => {
+                ctrl.setStorageMode("personal");
+                setWorkspacePopoverOpen(false);
+                toast.success("已切换至个人工作区（本机实时自动保存）");
+              }}
             >
-              <span className={s.billingPillDot} />
-              <ShieldCheck size={13} style={{ color: "var(--success)" }} />
-              <span>
-                {enforceBilling
-                  ? `影策计费已启用 · 余额 ${balancePoints} 积分`
-                  : "影策支付接口已预留联动 · 当前全功能开放"}
-              </span>
+              <span className={s.workspaceDot} />
+              <div className={s.workspaceTexts}>
+                <span className={s.workspaceTitle}>个人工作区 · 本机保存</span>
+                <span className={s.workspaceSub}>独立敏捷创作，支持 JSON 导入导出</span>
+              </div>
             </button>
 
-            <Badge tone={inDesktopShell ? "success" : "info"} icon={<Layers size={12} />}>
-              {inDesktopShell ? "桌面原生宿主" : "浏览器模式"}
-            </Badge>
-          </div>
-        </div>
-
-        {/* 影策支付/积分预留联动详情 Popover（非阻塞） */}
-        <Popover
-          open={billingOpen}
-          onClose={() => setBillingOpen(false)}
-          anchorEl={billingBtnRef.current}
-          side="bottom"
-          align="end"
-          width={380}
-        >
-          <div className={s.billingPopover}>
-            <div className="hh-row hh-between hh-gap-2">
-              <div className="hh-row hh-gap-2">
-                <Coins size={16} style={{ color: "var(--accent-text)" }} />
-                <strong className="hh-small">影策 × 花花统一计费桥接状态</strong>
+            <button
+              type="button"
+              className={s.workspaceSwitchCard}
+              style={
+                ctrl.storageMode === "collab"
+                  ? { borderColor: "#D97706", background: "#FFF9EF" }
+                  : undefined
+              }
+              onClick={() => {
+                ctrl.setStorageMode("collab");
+                ctrl.setSection("canvas");
+                setWorkspacePopoverOpen(false);
+                toast.success("已切换至团队共享协作空间");
+              }}
+            >
+              <span className={clsx(s.workspaceDot, s.workspaceDotTeam)} />
+              <div className={s.workspaceTexts}>
+                <span className={s.workspaceTitle}>团队共享协作 · 实时同步</span>
+                <span className={s.workspaceSub}>多光标同步编排、批注与历史快照</span>
               </div>
-              <Badge tone="success" dot>
-                {billingStatus?.bridgeReady === false ? "待连接" : "已预留连通"}
-              </Badge>
-            </div>
-
-            <p className="hh-xs hh-muted" style={{ margin: 0, lineHeight: 1.55 }}>
-              已为影策无限画布完整预留花花积分预检（precheck）、结算（settle）与失败退款（refund）联动接口。
-              当前处于全功能免费开放期，不会拦截任何生图或视频生成操作。
-            </p>
-
-            <div className={s.billingKvGrid}>
-              <div className={s.billingKvItem}>
-                <span className="hh-xs hh-subtle">关联花花积分余额</span>
-                <span className={s.billingKvVal}>{balancePoints.toLocaleString()} 积分</span>
-              </div>
-              <div className={s.billingKvItem}>
-                <span className="hh-xs hh-subtle">当前套餐 / 阶段</span>
-                <span className={s.billingKvVal}>{billingStatus?.planName || "全功能开放体验期"}</span>
-              </div>
-              <div className={s.billingKvItem}>
-                <span className="hh-xs hh-subtle">联动协议版本</span>
-                <span className={`${s.billingKvVal} hh-mono`} style={{ fontSize: 11.5 }}>
-                  {billingProtocol}
-                </span>
-              </div>
-              <div className={s.billingKvItem}>
-                <span className="hh-xs hh-subtle">计费拦截策略</span>
-                <span className={s.billingKvVal}>
-                  {enforceBilling ? "强制扣点" : "透传放行（全开放）"}
-                </span>
-              </div>
-            </div>
-
-            {precheckResult && (
-              <div className={s.billingPrecheckBox}>
-                <div className="hh-row hh-between">
-                  <strong style={{ color: "var(--success)" }}>
-                    {precheckResult.allowed ? "✓ 预检放行通过" : "× 预检提示余额不足"}
-                  </strong>
-                  {precheckResult.reservationId && (
-                    <code className="hh-mono">{precheckResult.reservationId}</code>
-                  )}
-                </div>
-                <div>{precheckResult.reason || "预检响应成功"}</div>
-              </div>
-            )}
-
-            <div className="hh-row hh-between hh-gap-2">
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<RefreshCw size={12} />}
-                loading={billingLoading}
-                onClick={() => void loadBillingStatus()}
-              >
-                刷新状态
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<ShieldCheck size={13} />}
-                loading={precheckLoading}
-                onClick={() => void handleTestBillingPrecheck()}
-              >
-                测试预检接口
-              </Button>
-            </div>
+            </button>
           </div>
         </Popover>
 
-        {/* SkillHub 一键导入成功载入提示卡片 */}
-        {importedBanner && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-              gap: 10,
-              padding: "10px 14px",
-              borderBottom: "1px solid var(--border)",
-              background: "color-mix(in srgb, var(--success) 10%, var(--surface-2))",
-            }}
-          >
-            <div className="hh-row-wrap hh-gap-2" style={{ minWidth: 0 }}>
-              <CheckCircle2 size={16} style={{ color: "var(--success)" }} />
-              <strong className="hh-small">已从资产与 Skill 库成功载入「{importedBanner.skillName}」</strong>
-              <Badge tone="accent">{importedBanner.skillId}</Badge>
-              {importedBanner.nodesCount > 0 && (
-                <Badge tone="success">
-                  {importedBanner.nodesCount} 节点 / {importedBanner.edgesCount} 连线 → {importedBanner.roomId}
-                </Badge>
-              )}
-              {importedBanner.syncedPath && (
-                <span className="hh-xs hh-subtle hh-mono hh-ellipsis" title={importedBanner.syncedPath}>
-                  已同步至影策：{importedBanner.syncedPath}
-                </span>
-              )}
-            </div>
-            <div className="hh-row hh-gap-2">
-              {mode === "collab" && (
-                <Button size="sm" variant="soft" icon={<Maximize2 size={13} />} onClick={() => ctrl.fitView()}>
-                  聚焦全部节点
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => handleModeChange(mode === "native" ? "collab" : "native")}
-              >
-                {mode === "native" ? "查看协作画布节点" : "前往影策无限画布"}
-              </Button>
-              <Button size="sm" variant="ghost" icon={<X size={13} />} onClick={() => setImportedBanner(null)}>
-                关闭
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {/* 模式 1（默认直出）：影策无限画布 */}
-        {mode === "native" && (
-          <YingceNativePanel
-            suppressed={ctrl.modal !== null || billingOpen || assetDrawerOpen}
-            onSwitchMode={(m) => handleModeChange(m)}
-          />
-        )}
-
-        {/* 模式 2（次级入口）：云端多人协作画布 */}
-        {mode === "collab" && (
-          <>
-            <CanvasToolbar
-              roomsList={ctrl.roomsList}
-              activeRoomId={ctrl.activeRoomId}
-              onSwitchRoom={ctrl.switchRoom}
-              onCreateRoom={() => ctrl.setModal({ type: "create-room" })}
-              onJoinRoom={() => ctrl.setModal({ type: "join-room" })}
-              onOpenInvite={() => ctrl.setModal({ type: "invite" })}
-              onOpenSnapshots={() => ctrl.setModal({ type: "snapshots" })}
-              onOpenYingce={() => ctrl.setModal({ type: "yingce", tab: "channels" })}
-              pluginCount={pluginCount}
-              tool={ctrl.tool}
-              onSetTool={ctrl.setTool}
-              canEdit={ctrl.canEdit}
-              undoCount={ctrl.undoCount}
-              redoCount={ctrl.redoCount}
-              onUndo={() => ctrl.applyUndoRedo(true)}
-              onRedo={() => ctrl.applyUndoRedo(false)}
-              onExportJson={ctrl.exportCanvasJson}
-              onImportJson={ctrl.importCanvasJson}
-              mediaInfoVisible={ctrl.room ? Boolean(ctrl.room.mediaInfoVisible) : true}
-              onToggleMediaInfo={ctrl.toggleMediaInfo}
-              inspectorOpen={inspectorOpen}
-              onToggleInspector={() => setInspectorOpen((v) => !v)}
+        {/* ==================== 2. 主工作台视口 ==================== */}
+        <main className={s.mainViewport}>
+          {/* Section 1: 创作（多模态快速创作器 + 4 快捷卡 + 最近画布 + 灵感大厅） */}
+          {ctrl.section === "home" && (
+            <CanvasHomeSection
+              refAssets={composerRefs}
+              onRemoveRefAsset={(id) => setComposerRefs((prev) => prev.filter((x) => x.id !== id))}
+              onOpenAssetPicker={() => ctrl.setModal({ type: "asset-picker", target: "composer" })}
+              personalCanvases={ctrl.personalCanvases}
+              activePersonalId={ctrl.activePersonalId}
+              onCreateBlankCanvas={() => ctrl.createPersonalCanvas("新建花花创作画布", true)}
+              onOpenPersonalCanvas={(id) => ctrl.openPersonalCanvas(id)}
+              onNavigateSection={(sec) => {
+                if (sec === "canvas") ctrl.setCanvasSubView("manager");
+                ctrl.setSection(sec);
+              }}
+              onSpawnPipeline={ctrl.spawnPipeline}
             />
+          )}
 
-            {!ctrl.metaLoaded ? (
-              <div style={{ padding: 24 }}>
-                <LoadingBlock rows={5} label="正在加载无限协作画布与影策协议…" />
+          {/* Section 2: 短剧分镜（剧本 -> 角色锚点 -> 分镜表 -> 一键铺入自由画布并连线） */}
+          {ctrl.section === "storyboard" && (
+            <CanvasStoryboardSection onSpawnPipeline={ctrl.spawnPipeline} />
+          )}
+
+          {/* Section 3: 自由画布（我的画布管理网格 + 全视口无限节点连线编辑器） */}
+          {ctrl.section === "canvas" &&
+            (ctrl.canvasSubView === "manager" ? (
+              <CanvasManagerView
+                storageMode={ctrl.storageMode}
+                onChangeStorageMode={(m) => ctrl.setStorageMode(m)}
+                personalCanvases={ctrl.personalCanvases}
+                activePersonalId={ctrl.activePersonalId}
+                onCreatePersonalCanvas={(name) => ctrl.createPersonalCanvas(name, true)}
+                onOpenPersonalCanvas={(id) => ctrl.openPersonalCanvas(id)}
+                onDuplicatePersonalCanvas={ctrl.duplicatePersonalCanvas}
+                onRenamePersonalCanvas={(name, id) => ctrl.renameActiveCanvas(name, id)}
+                onDeletePersonalCanvas={ctrl.deletePersonalCanvas}
+                onExportPersonalCanvas={(cvs) => void ctrl.exportCanvasJson(cvs)}
+                onImportCanvasFile={(file, asNew) => void ctrl.importCanvasJson(file, asNew)}
+                roomsList={ctrl.roomsList}
+                activeRoomId={ctrl.activeRoomId}
+                onOpenCollabRoom={(rid) => ctrl.switchCollabRoom(rid, true)}
+                onRequestCreateCollabRoom={() => ctrl.setModal({ type: "create-room" })}
+                onRequestJoinCollabRoom={() => ctrl.setModal({ type: "join-room" })}
+              />
+            ) : ctrl.storageMode === "collab" && !ctrl.metaLoaded ? (
+              <div style={{ padding: 28 }}>
+                <LoadingBlock rows={5} label="正在连接花花团队实时协作画布…" />
               </div>
-            ) : ctrl.loadError && !ctrl.room ? (
-              <div style={{ padding: 24 }}>
-                <ErrorState error={ctrl.loadError} onRetry={() => ctrl.loadMetadataAndRooms()} />
+            ) : ctrl.storageMode === "collab" && ctrl.loadError && !ctrl.room ? (
+              <div style={{ padding: 28 }}>
+                <ErrorState error={ctrl.loadError} onRetry={() => void ctrl.loadMetadataAndRooms()} />
               </div>
             ) : (
               <div className={s.workspace}>
                 <CanvasStage
                   room={ctrl.room}
+                  storageMode={ctrl.storageMode}
+                  saveState={ctrl.saveState}
+                  wsStatus={ctrl.wsStatus}
                   self={ctrl.self}
                   peers={ctrl.peers}
                   canEdit={ctrl.canEdit}
                   canComment={ctrl.canComment}
+                  gridSnap={ctrl.gridSnap}
+                  onToggleGridSnap={() => ctrl.setGridSnap((v) => !v)}
+                  inspectorOpen={inspectorOpen}
+                  onToggleInspector={() => setInspectorOpen((v) => !v)}
+                  onBackToManager={() => ctrl.setCanvasSubView("manager")}
+                  onRenameCanvas={(nextName) => ctrl.renameActiveCanvas(nextName)}
                   view={ctrl.view}
                   setView={ctrl.setView}
                   stageSize={ctrl.stageSize}
                   onStageSizeChange={ctrl.setStageSize}
                   tool={ctrl.tool}
+                  onSetTool={ctrl.setTool}
                   spacePressed={ctrl.spacePressed}
                   selectedNodeId={ctrl.selectedNodeId}
                   selectedNodeIds={ctrl.selectedNodeIds}
                   onSelectNodes={handleSelectNodes}
-                  onAddNode={ctrl.addNodeOfKind}
+                  onAddNode={(kind) => {
+                    ctrl.addNodeOfKind(kind);
+                    setInspectorOpen(true);
+                  }}
+                  onRunNode={(nid) => void ctrl.generateNode(nid)}
+                  onDuplicateNode={(nid) => ctrl.duplicateSelectedNodes(nid)}
+                  onAutoArrange={ctrl.autoArrangeNodes}
+                  undoCount={ctrl.undoCount}
+                  redoCount={ctrl.redoCount}
+                  onUndo={() => void ctrl.applyUndoRedo(true)}
+                  onRedo={() => void ctrl.applyUndoRedo(false)}
+                  onExportJson={() => void ctrl.exportCanvasJson()}
+                  onImportJson={(file) => void ctrl.importCanvasJson(file, false)}
+                  onOpenInvite={() => ctrl.setModal({ type: "invite" })}
+                  onOpenSnapshots={() => ctrl.setModal({ type: "snapshots" })}
                   onPushUndo={ctrl.pushUndoSnapshot}
                   onNodesLocalMove={ctrl.updateNodesLocalPositions}
                   onSendNodeMove={ctrl.sendNodeMove}
@@ -507,73 +593,87 @@ export default function CollabCanvas(_props: ToolPageProps) {
                 {inspectorOpen && (
                   <CanvasInspector
                     room={ctrl.room}
+                    storageMode={ctrl.storageMode}
                     self={ctrl.self}
                     peers={ctrl.peers}
                     quota={ctrl.quota}
-                    yingceMeta={ctrl.yingceMeta}
+                    gatewayMeta={ctrl.gatewayMeta}
                     wsStatus={ctrl.wsStatus}
                     reconnectDelaySec={ctrl.reconnectDelaySec}
                     canEdit={ctrl.canEdit}
                     activeNode={activeNode}
                     selectedCount={ctrl.selectedNodeIds.size}
-                    pendingModelFill={ctrl.pendingModelFill}
+                    onClose={() => setInspectorOpen(false)}
                     onFollowPeer={ctrl.followPeer}
                     onSaveNode={(nodeId, fields) => ctrl.patchNode(nodeId, fields)}
-                    onGenerateNode={ctrl.generateNode}
+                    onGenerateNode={(nodeId, fields) => ctrl.generateNode(nodeId, fields)}
+                    onDuplicateNode={(nodeId) => ctrl.duplicateSelectedNodes(nodeId)}
                     onToggleLock={ctrl.toggleNodeLock}
                     onDeleteNode={ctrl.deleteNode}
                     onPreviewMedia={(data) => ctrl.setModal({ type: "media", data })}
+                    onOpenAssetPicker={(nodeId) =>
+                      ctrl.setModal({ type: "asset-picker", target: "node", nodeId })
+                    }
                   />
                 )}
               </div>
-            )}
-          </>
-        )}
+            ))}
 
-        {/* 模式 3（次级入口）：AI 读接口文档一键部署 & 渠道测活 */}
-        {mode === "deploy" && (
-          <YingceDocDeployPanel
-            yingceMeta={ctrl.yingceMeta}
-            onReloadMeta={() => ctrl.loadMetadataAndRooms()}
-            onMergeDiscoveredModels={ctrl.mergeDiscoveredModels}
-          />
-        )}
+          {/* Section 4: 技能与打戏（108+ 内置插件 & Seedance 打戏提示词工坊） */}
+          {ctrl.section === "skills" && (
+            <CanvasSkillsSection
+              gatewayMeta={ctrl.gatewayMeta}
+              onAddSingleNode={(kind, overrides) => {
+                const id = ctrl.addNodeOfKind(kind, overrides);
+                if (id) {
+                  ctrl.setSection("canvas");
+                  ctrl.setCanvasSubView("editor");
+                  setInspectorOpen(true);
+                }
+              }}
+              onSpawnPipeline={ctrl.spawnPipeline}
+            />
+          )}
 
-        <CanvasAssetDrawer
-          open={assetDrawerOpen}
-          canvasMode={mode}
-          activeRoomId={ctrl.activeRoomId}
-          onClose={() => setAssetDrawerOpen(false)}
-          onImported={(info) => {
-            void ctrl.loadMetadataAndRooms(ctrl.activeRoomId);
-            setImportedBanner({
-              skillId: "asset-drawer",
-              skillName: info.name,
-              roomId: ctrl.activeRoomId,
-              nodesCount: info.nodesCount,
-              edgesCount: info.edgesCount,
-              syncedPath: info.syncedPath || "",
-              nonce: String(Date.now()),
-            });
-            if (mode === "collab") {
-              window.setTimeout(() => ctrl.fitView(), 220);
-            }
-          }}
-        />
+          {/* Section 5: 资产库（花花图像资产与音色资产直连画布） */}
+          {ctrl.section === "assets" && (
+            <CanvasAssetsSection
+              storageMode={ctrl.storageMode}
+              activeRoomId={ctrl.activeRoomId}
+              onSendAssetToCanvas={handleSendAssetToCanvas}
+            />
+          )}
 
+          {/* Section 6: 创作历史（全部生成作品检索、预览、下载与一键复用到画布） */}
+          {ctrl.section === "history" && (
+            <CanvasHistorySection
+              historyItems={ctrl.historyItems}
+              personalCanvases={ctrl.personalCanvases}
+              onReuseToCanvas={(kind, overrides) => {
+                const id = ctrl.addNodeOfKind(kind, overrides);
+                if (id) {
+                  ctrl.setSection("canvas");
+                  ctrl.setCanvasSubView("editor");
+                  setInspectorOpen(true);
+                }
+              }}
+              onPreviewMedia={(data) => ctrl.setModal({ type: "media", data })}
+              onRemoveHistoryItem={ctrl.removeHistoryItem}
+            />
+          )}
+        </main>
+
+        {/* 统一弹窗层（资产快选 / 媒体灯箱 / 团队房间邀请码 / 历史快照 / 审片批注） */}
         <CanvasModals
           modal={ctrl.modal}
           onClose={() => ctrl.setModal(null)}
-          onOpenYingce={() => ctrl.setModal({ type: "yingce", tab: "channels" })}
           room={ctrl.room}
           canEdit={ctrl.canEdit}
-          yingceMeta={ctrl.yingceMeta}
           onReloadMeta={ctrl.loadMetadataAndRooms}
+          onSwitchCollabRoom={(rid) => ctrl.switchCollabRoom(rid, true)}
           onRoomRestored={ctrl.applyRestoredRoom}
           onAddComment={ctrl.addComment}
-          onMergeDiscoveredModels={ctrl.mergeDiscoveredModels}
-          onApplyProbedModel={ctrl.applyProbedModelToActiveNode}
-          onShowDiagnosticError={ctrl.showDiagnosticError}
+          onPickVaultAsset={handlePickVaultAsset}
         />
       </div>
     </Page>

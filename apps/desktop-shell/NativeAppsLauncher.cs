@@ -1000,20 +1000,22 @@ namespace HuahuaToolboxV6
             return false;
         }
 
-        private static void TriggerLxMusicSchemeSearchPlay(string searchQuery, string safeTitle, string safeArtist, int delayMs)
+        private static void TriggerLxMusicSchemeSearchPlay(string exePath, string searchQuery, string safeTitle, string safeArtist, bool autoPlay, int delayMs)
         {
-            if (string.IsNullOrWhiteSpace(searchQuery) || !IsLxMusicProtocolRegistered())
+            if (string.IsNullOrWhiteSpace(searchQuery))
             {
                 return;
             }
+            string directSchemeUrl = "lxmusic://music/searchPlay/" + Uri.EscapeDataString(searchQuery);
             var schemeData = new Dictionary<string, object>();
             schemeData["name"] = string.IsNullOrEmpty(safeTitle) ? searchQuery : safeTitle;
             if (!string.IsNullOrEmpty(safeArtist))
             {
                 schemeData["singer"] = safeArtist;
             }
-            schemeData["playLater"] = false;
-            string schemeUrl = "lxmusic://music/searchPlay?data=" + Uri.EscapeDataString(JsonHelper.Serialize(schemeData));
+            schemeData["playLater"] = !autoPlay;
+            string jsonSchemeUrl = "lxmusic://music/searchPlay?data=" + Uri.EscapeDataString(JsonHelper.Serialize(schemeData));
+            bool protocolRegistered = IsLxMusicProtocolRegistered();
 
             Task bgTask = Task.Run(async delegate
             {
@@ -1023,8 +1025,43 @@ namespace HuahuaToolboxV6
                     {
                         await Task.Delay(delayMs);
                     }
-                    using (Process.Start(new ProcessStartInfo(schemeUrl) { UseShellExecute = true }))
+                    if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
                     {
+                        var cliPsi = new ProcessStartInfo(exePath)
+                        {
+                            Arguments = "--url=\"" + directSchemeUrl + "\"",
+                            WorkingDirectory = Path.GetDirectoryName(exePath),
+                            UseShellExecute = false
+                        };
+                        using (Process.Start(cliPsi))
+                        {
+                        }
+                    }
+                    else if (protocolRegistered)
+                    {
+                        try
+                        {
+                            using (Process.Start(new ProcessStartInfo(directSchemeUrl) { UseShellExecute = true }))
+                            {
+                            }
+                        }
+                        catch
+                        {
+                            using (Process.Start(new ProcessStartInfo(jsonSchemeUrl) { UseShellExecute = true }))
+                            {
+                            }
+                        }
+                    }
+                    if (protocolRegistered && !string.IsNullOrEmpty(exePath))
+                    {
+                        try
+                        {
+                            await Task.Delay(250);
+                            using (Process.Start(new ProcessStartInfo(directSchemeUrl) { UseShellExecute = true }))
+                            {
+                            }
+                        }
+                        catch { }
                     }
                 }
                 catch { }
@@ -1036,10 +1073,15 @@ namespace HuahuaToolboxV6
 
         public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon)
         {
-            return LaunchLxMusic(owner, baseDir, appIcon, "", "", "");
+            return LaunchLxMusic(owner, baseDir, appIcon, "", "", "", true);
         }
 
         public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon, string query, string title, string artist)
+        {
+            return LaunchLxMusic(owner, baseDir, appIcon, query, title, artist, true);
+        }
+
+        public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon, string query, string title, string artist, bool autoPlay)
         {
             string exe = RuntimeLinksStore.ResolveLxMusicExe(baseDir);
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
@@ -1083,13 +1125,18 @@ namespace HuahuaToolboxV6
                         : (safeTitle + " " + safeArtist).Trim();
                 }
 
+                string deepLinkUrl = "";
                 if (!string.IsNullOrEmpty(searchQuery))
                 {
+                    deepLinkUrl = "lxmusic://music/searchPlay/" + Uri.EscapeDataString(searchQuery);
+                    try { Clipboard.SetText(searchQuery); } catch { }
+
                     var reqPayload = new Dictionary<string, object>();
                     reqPayload["query"] = searchQuery;
                     reqPayload["title"] = string.IsNullOrEmpty(safeTitle) ? searchQuery : safeTitle;
                     reqPayload["artist"] = safeArtist;
-                    reqPayload["autoPlay"] = true;
+                    reqPayload["autoPlay"] = autoPlay;
+                    reqPayload["schemeUrl"] = deepLinkUrl;
                     reqPayload["requestedAt"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
                     string reqJson = JsonHelper.Serialize(reqPayload);
 
@@ -1126,6 +1173,10 @@ namespace HuahuaToolboxV6
                     UseShellExecute = false,
                     WorkingDirectory = Path.GetDirectoryName(exe)
                 };
+                if (!string.IsNullOrEmpty(deepLinkUrl))
+                {
+                    psi.Arguments = "--url=\"" + deepLinkUrl + "\"";
+                }
                 psi.EnvironmentVariables["HUAHUA_MUSIC_DATA"] = playerDir;
                 psi.EnvironmentVariables["HUAHUA_MUSIC_DAILY"] = dailyDir;
                 if (File.Exists(sourceFile))
@@ -1135,10 +1186,10 @@ namespace HuahuaToolboxV6
                 if (!string.IsNullOrEmpty(searchQuery))
                 {
                     psi.EnvironmentVariables["HUAHUA_MUSIC_SEARCH"] = searchQuery;
-                    psi.EnvironmentVariables["HUAHUA_MUSIC_AUTOPLAY"] = "1";
+                    psi.EnvironmentVariables["HUAHUA_MUSIC_AUTOPLAY"] = autoPlay ? "1" : "0";
                 }
 
-                // LX Music is Electron single-instance; re-invoking restores hidden/minimized windows automatically.
+                // LX Music is Electron single-instance; re-invoking restores hidden/minimized windows and forwards --url deep link.
                 using (Process launched = Process.Start(psi))
                 {
                     if (launched == null)
@@ -1149,7 +1200,7 @@ namespace HuahuaToolboxV6
 
                 if (!string.IsNullOrEmpty(searchQuery))
                 {
-                    TriggerLxMusicSchemeSearchPlay(searchQuery, safeTitle, safeArtist, wasRunning ? 300 : 2200);
+                    TriggerLxMusicSchemeSearchPlay(exe, searchQuery, safeTitle, safeArtist, autoPlay, wasRunning ? 280 : 2300);
                 }
 
                 return new NativeLaunchResult { Ok = true, Path = exe, Error = "" };

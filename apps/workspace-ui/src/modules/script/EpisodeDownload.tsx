@@ -4,7 +4,6 @@ import {
   BookOpenText,
   ChartPie,
   Check,
-  CheckCircle2,
   Clock,
   Download,
   ExternalLink,
@@ -63,11 +62,9 @@ import {
 import {
   Browser831NativePanel,
   DEFAULT_831_HOME_URL,
-  FALLBACK_831_HOME_URL,
 } from "./Browser831NativePanel";
 import {
   DEFAULT_831_BASE_URL,
-  FALLBACK_831_BASE_URL,
   batchStateBadge,
   shotStatusBadge,
   useScriptStore,
@@ -128,7 +125,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
   const routeSubTab = useRoute((st) => st.sub.tab);
 
   // 831 全屏主视口状态：默认立即展示全尺寸 w2.831xz.com，右侧工具箱默认收起
-  const [targetUrl, setTargetUrl] = useState<string>(DEFAULT_831_HOME_URL);
+  const targetUrl = DEFAULT_831_HOME_URL;
   const [refreshSeq, setRefreshSeq] = useState<number>(0);
   const [poppedOut, setPoppedOut] = useState<boolean>(false);
   const [toolboxOpen, setToolboxOpen] = useState<boolean>(false);
@@ -158,12 +155,14 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
     }
   }, [routeSubTab]);
 
-  // 监听桌面壳可能的工具箱切换同步消息
+  // 监听桌面壳原生工具栏「831 工具箱」按钮点击与状态同步消息
   useEffect(() => {
     if (!inShell) return;
     return onDesktopMessage("831_toggle_toolbox", (msg) => {
       if (typeof msg?.open === "boolean") {
         setToolboxOpen(msg.open);
+      } else {
+        setToolboxOpen((prev) => !prev);
       }
     });
   }, [inShell]);
@@ -193,19 +192,10 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
     }
   }, [inShell]);
 
-  const handleSwitchLine = useCallback((url: string, label: string) => {
-    setTargetUrl(url);
-    toast.success(`已切换至 ${label}`);
-  }, []);
-
-  const handleRefreshViewport = useCallback(() => {
-    setRefreshSeq((n) => n + 1);
-  }, []);
-
   const handlePopoutOrRedock = useCallback(() => {
     if (!inShell) {
-      window.open(targetUrl || DEFAULT_831_HOME_URL, "_blank", "noopener,noreferrer");
-      toast.info("已在新标签页打开 831 官网");
+      window.open(targetUrl, "_blank", "noopener,noreferrer");
+      toast.info("已在浏览器打开 w2.831xz.com");
       return;
     }
     if (poppedOut) {
@@ -673,7 +663,6 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
     }
   };
 
-  const isW2Active = !targetUrl.toLowerCase().includes("www.831xz.com");
   const dlFinishedCount = activeDlJob
     ? activeDlJob.doneCount + activeDlJob.skippedDupCount + activeDlJob.failedCount
     : 0;
@@ -681,61 +670,54 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
   return (
     <Page width="flush" className={s.cq}>
       <div className={s.workspace831Root}>
-        {/* 唯一极简 38px 顶栏：左侧 [主站 w2] [备用 www] [刷新] [独立窗口]，右侧 [831 工具箱] */}
-        <header className={s.slimTopBar831}>
-          <div className={s.slimTopLeft831}>
-            <button
-              type="button"
-              className={`${s.slimBtn831} ${isW2Active ? s.slimBtn831Active : ""}`}
-              onClick={() => handleSwitchLine(DEFAULT_831_HOME_URL, "主站 w2.831xz.com")}
-            >
-              <Globe size={13} />
-              <span>主站 w2</span>
-            </button>
-            <button
-              type="button"
-              className={`${s.slimBtn831} ${!isW2Active ? s.slimBtn831Active : ""}`}
-              onClick={() => handleSwitchLine(FALLBACK_831_HOME_URL, "备用 www.831xz.com")}
-            >
-              <Globe size={13} />
-              <span>备用 www</span>
-            </button>
-            <span className={s.slimSep831} aria-hidden="true" />
-            <button type="button" className={s.slimBtn831} onClick={handleRefreshViewport} title="刷新当前 831 页面">
-              <RefreshCw size={13} />
-              <span>刷新</span>
-            </button>
-            <button
-              type="button"
-              className={s.slimBtn831}
-              onClick={handlePopoutOrRedock}
-              title={inShell ? (poppedOut ? "将 831 停靠回工作台" : "独立大窗打开 831") : "在新标签页打开 831"}
-            >
-              {inShell && poppedOut ? <Layers size={13} /> : <ExternalLink size={13} />}
-              <span>{inShell && poppedOut ? "停靠回页面" : "独立窗口"}</span>
-            </button>
-          </div>
+        {/* 桌面端由原生 BrowserToolbar831 提供唯一极简单行栏；纯网页浏览器模式仅保留单行 w2.831xz.com 地址 + 右侧工具栏 */}
+        {!inShell && (
+          <header className={s.slimTopBar831}>
+            <div className={s.slimTopLeft831}>
+              <span className={s.slimBtn831} style={{ cursor: "default", opacity: 0.9 }}>
+                <Globe size={13} />
+                <span>https://w2.831xz.com/</span>
+              </span>
+            </div>
 
-          <div className={s.slimTopRight831}>
-            <button
-              type="button"
-              className={`${s.toolboxToggleBtn} ${toolboxOpen ? s.toolboxToggleBtnOpen : ""}`}
-              onClick={handleToggleToolbox}
-              aria-expanded={toolboxOpen}
-            >
-              {toolboxOpen ? <PanelRightClose size={14} /> : <Wrench size={14} />}
-              <span>831 工具箱</span>
-              {hasRunningTask && <span className={s.toolboxRunDot} title="有后台任务正在运行" />}
-            </button>
-          </div>
-        </header>
+            <div className={s.slimTopRight831}>
+              <button
+                type="button"
+                className={`${s.toolboxToggleBtn} ${toolboxOpen ? s.toolboxToggleBtnOpen : ""}`}
+                onClick={handleToggleToolbox}
+                aria-expanded={toolboxOpen}
+              >
+                {toolboxOpen ? <PanelRightClose size={14} /> : <Wrench size={14} />}
+                <span>831 工具箱</span>
+                {hasRunningTask && <span className={s.toolboxRunDot} title="有后台任务正在运行" />}
+              </button>
+              <button
+                type="button"
+                className={s.slimBtn831}
+                onClick={() => window.open(DEFAULT_831_HOME_URL, "huahua_831_standalone", "noopener,noreferrer,width=1440,height=900")}
+                title="独立窗口打开 w2.831xz.com"
+              >
+                <Layers size={13} />
+                <span>独立窗口</span>
+              </button>
+              <button
+                type="button"
+                className={s.slimBtn831}
+                onClick={handlePopoutOrRedock}
+                title="在系统默认浏览器直接打开 w2.831xz.com"
+              >
+                <ExternalLink size={13} />
+                <span>浏览器打开</span>
+              </button>
+            </div>
+          </header>
+        )}
 
-        {/* 主工作区：左侧 100% 831 网页舞台 + 右侧可折叠 360px 主题自适应工具箱抽屉 */}
+        {/* 主工作区：左侧 100% w2.831xz.com 网页舞台 + 右侧可折叠 360px 主题自适应工具箱抽屉 */}
         <div className={s.workspace831Body}>
           <div className={s.workspace831Stage}>
             <Browser831NativePanel
-              targetUrl={targetUrl}
-              onTargetUrlChange={setTargetUrl}
+              targetUrl={DEFAULT_831_HOME_URL}
               refreshSeq={refreshSeq}
               poppedOut={poppedOut}
               onPoppedOutChange={setPoppedOut}
@@ -1445,30 +1427,12 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
         }
       >
         <div className="hh-col hh-gap-3">
-          <Field label="831 官网线路">
-            <div className="hh-col hh-gap-2">
-              <div className={s.actionGroup}>
-                <Button
-                  size="sm"
-                  variant={manualBaseUrl.includes("w2.831xz.com") ? "primary" : "secondary"}
-                  onClick={() => setManualBaseUrl(DEFAULT_831_BASE_URL)}
-                >
-                  主站 w2.831xz.com
-                </Button>
-                <Button
-                  size="sm"
-                  variant={manualBaseUrl.includes("www.831xz.com") ? "primary" : "secondary"}
-                  onClick={() => setManualBaseUrl(FALLBACK_831_BASE_URL)}
-                >
-                  备用 www.831xz.com
-                </Button>
-              </div>
-              <Input
-                value={manualBaseUrl}
-                onChange={(e) => setManualBaseUrl(e.target.value)}
-                placeholder={DEFAULT_831_BASE_URL}
-              />
-            </div>
+          <Field label="831 官网地址" hint="默认直连 https://w2.831xz.com">
+            <Input
+              value={manualBaseUrl}
+              onChange={(e) => setManualBaseUrl(e.target.value)}
+              placeholder={DEFAULT_831_BASE_URL}
+            />
           </Field>
           <Field label="登录 Token（localStorage.token）" required>
             <Textarea
@@ -1493,7 +1457,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
         open={probeOpen}
         onClose={() => setProbeOpen(false)}
         title="831 官网网络诊断"
-        description="一键检测主站 w2 与备用 www 线路连通状态"
+        description="检测 w2.831xz.com 连通状态与响应延迟"
         icon={<Activity />}
         size="md"
         footer={
@@ -1506,30 +1470,12 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
         }
       >
         <div className="hh-col hh-gap-3">
-          <Field label="选择要检测的线路">
-            <div className="hh-col hh-gap-2">
-              <div className={s.actionGroup}>
-                <Button
-                  size="sm"
-                  variant={probeGateway.includes("w2.831xz.com") ? "primary" : "secondary"}
-                  onClick={() => setProbeGateway(DEFAULT_831_BASE_URL)}
-                >
-                  主站 w2.831xz.com
-                </Button>
-                <Button
-                  size="sm"
-                  variant={probeGateway.includes("www.831xz.com") ? "primary" : "secondary"}
-                  onClick={() => setProbeGateway(FALLBACK_831_BASE_URL)}
-                >
-                  备用 www.831xz.com
-                </Button>
-              </div>
-              <Input
-                value={probeGateway}
-                onChange={(e) => setProbeGateway(e.target.value)}
-                placeholder={DEFAULT_831_BASE_URL}
-              />
-            </div>
+          <Field label="检测地址">
+            <Input
+              value={probeGateway}
+              onChange={(e) => setProbeGateway(e.target.value)}
+              placeholder={DEFAULT_831_BASE_URL}
+            />
           </Field>
           <Field label="可选 Token / Cookie">
             <Input

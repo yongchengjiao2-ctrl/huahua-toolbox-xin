@@ -1,35 +1,51 @@
 <!doctype html>
-<html lang="zh-CN" data-appearance="dark" data-accent="warm">
+<html lang="zh-CN" data-appearance="light" data-accent="warm">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark light" />
+    <meta name="color-scheme" content="light" />
     <title>花花工具箱</title>
-    <style>html[data-appearance=dark],html[data-appearance=dark] body{color:#f5f0e6;background-color:#121110}</style>
+    <style>html,body{color:#1f1c18;--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;background-color:#faf8f4}html[data-appearance=light],html[data-appearance=light] body,html[data-appearance=dark],html[data-appearance=dark] body{color:#1f1c18;background-color:#faf8f4}</style>
     <link rel="icon" type="image/png" href="/brand/huahua-icon-64.png" />
     <script>
-      /* 首帧主题：避免深色模式闪白 */
+      /* 首帧主题：统一锁定护眼暖白工作室界面，迁移历史深色缓存 */
       (function () {
         try {
-          var raw = null;
+          var accent = "warm";
+          var foundPrefs = false;
           for (var i = 0; i < localStorage.length; i++) {
             var k = localStorage.key(i);
-            if (k && k.indexOf("huahua_v7_prefs_") === 0) { raw = localStorage.getItem(k); break; }
+            if (k && k.indexOf("huahua_v7_prefs_") === 0) {
+              foundPrefs = true;
+              var raw = localStorage.getItem(k);
+              var p = raw ? JSON.parse(raw) : {};
+              if (p.accent) accent = p.accent;
+              if (p.appearance !== "light") {
+                p.appearance = "light";
+                localStorage.setItem(k, JSON.stringify(p));
+              }
+            }
           }
-          var p = raw ? JSON.parse(raw) : {};
-          var a = p.appearance || "dark";
-          if (a === "system") a = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-          document.documentElement.setAttribute("data-appearance", a);
-          document.documentElement.setAttribute("data-accent", p.accent || "warm");
-        } catch (e) {}
+          if (!foundPrefs) {
+            localStorage.setItem("huahua_v7_prefs_local-admin", JSON.stringify({ appearance: "light", accent: "warm" }));
+          }
+          localStorage.setItem("huahua_theme_v64", "light");
+          document.documentElement.setAttribute("data-appearance", "light");
+          document.documentElement.setAttribute("data-accent", accent);
+          document.documentElement.setAttribute("data-theme", accent);
+        } catch (e) {
+          document.documentElement.setAttribute("data-appearance", "light");
+          document.documentElement.setAttribute("data-accent", "warm");
+        }
       })();
     </script>
     <script type="module" crossorigin src="/app.js"></script>
     <link rel="modulepreload" crossorigin href="/chunks/rolldown-runtime-BLXQ4ufn.js">
-    <link rel="modulepreload" crossorigin href="/chunks/vendor-Cz7ORmfv.js">
-    <link rel="modulepreload" crossorigin href="/chunks/core-Dxg9Xjvc.js">
-    <link rel="modulepreload" crossorigin href="/chunks/ui-CjiDWWiq.js">
+    <link rel="modulepreload" crossorigin href="/chunks/vendor-BF8hZn6S.js">
+    <link rel="modulepreload" crossorigin href="/chunks/core-C6oKnUDq.js">
+    <link rel="modulepreload" crossorigin href="/chunks/ui-BQRFJYmO.js">
     <link rel="modulepreload" crossorigin href="/m8.js">
+    <link rel="modulepreload" crossorigin href="/chunks/preload-helper-DdBB-4Xk.js">
     <link rel="stylesheet" crossorigin href="/chunks/ui-Bt_kImBc.css">
     <link rel="stylesheet" crossorigin href="/m8.css">
     <link rel="stylesheet" crossorigin href="/app.css">

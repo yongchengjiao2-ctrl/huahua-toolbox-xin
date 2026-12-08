@@ -6,11 +6,15 @@ import {
   Bug,
   Check,
   CheckCheck,
+  Coins,
   Columns2,
+  Compass,
   Copy,
   CreditCard,
   Crown,
   ExternalLink,
+  Eye,
+  EyeOff,
   Film,
   Headset,
   LayoutGrid,
@@ -43,12 +47,48 @@ import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, Tooltip, 
 import { useChatUnread } from "@/features/chat";
 import { usePetAgentStore } from "@/features/pet";
 import { useNotices, useUpdaterStore } from "@/features/system";
+import { formatCurrencyValue, useHourlyWageLive } from "@/modules/settings/hourlyWage";
 import { useTools, useVisibleTools } from "./useTools";
-import { showDesk, showSettings, useDesk } from "./deskStore";
+import { launchHuahuaEditIfDesktop, showDesk, showSettings, useDesk } from "./deskStore";
 import { togglePinnedSync } from "./PinnedPicker";
 import { TeamSeatSwitcher } from "@/modules/team/TeamSeatSwitcher";
 
-/* ------------------------------------------------------------------ Avatar Hover/Click Profile & Credits Card (Item 11) */
+/* ------------------------------------------------------------------ 顶栏实时跳动「今日已赚」暖金胶囊（Item 19） */
+function HourlyWageHeaderCapsule() {
+  const { config, snapshot, togglePrivacyMask } = useHourlyWageLive(1000);
+  if (!config.showInHeader) return null;
+
+  return (
+    <div className="hh-wage-pill" role="group" aria-label="今日已赚实时时薪胶囊">
+      <button
+        type="button"
+        className="hh-wage-pill__main"
+        onClick={() => showSettings("wage")}
+        title={`点击配置每日时薪（折算 ¥${formatCurrencyValue(snapshot.hourlyRate, config.privacyMask)}/小时）`}
+      >
+        <Coins size={13} className="hh-wage-pill__icon" />
+        <span className="hh-wage-pill__label">今日已赚</span>
+        <strong className="hh-wage-pill__val">
+          ¥{formatCurrencyValue(snapshot.earnedToday, config.privacyMask)}
+        </strong>
+      </button>
+      <button
+        type="button"
+        className="hh-wage-pill__eye"
+        onClick={(e) => {
+          e.stopPropagation();
+          togglePrivacyMask();
+        }}
+        title={config.privacyMask ? "显示今日已赚数字" : "一键隐藏数字防窥"}
+        aria-label={config.privacyMask ? "显示今日已赚数字" : "隐藏数字防窥"}
+      >
+        {config.privacyMask ? <EyeOff size={12} /> : <Eye size={12} />}
+      </button>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Avatar Hover/Click Profile & Credits Card */
 function AccountButton() {
   const conn = useConn();
   const membership = useSession((s) => s.membership);
@@ -104,7 +144,7 @@ function AccountButton() {
         onClick={() => setOpen((v) => !v)}
       >
         <span style={{ pointerEvents: "none", display: "contents" }}>
-          <Avatar name={name} size={28} src={src} />
+          <Avatar name={name} size={26} src={src} />
         </span>
       </button>
 
@@ -114,9 +154,8 @@ function AccountButton() {
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
         >
-          {/* 1. 顶部个人信息头 */}
           <div className="hh-account-card__head">
-            <Avatar name={name} size={44} src={src} />
+            <Avatar name={name} size={42} src={src} />
             <div className="hh-account-card__identity">
               <div className="hh-row hh-gap-1" style={{ flexWrap: "wrap" }}>
                 <strong className="hh-account-card__name hh-ellipsis">{name}</strong>
@@ -150,7 +189,6 @@ function AccountButton() {
             </div>
           </div>
 
-          {/* 2. 个人 / 团队模式快速切换 */}
           {team && (
             <div className="hh-account-card__mode">
               <button
@@ -182,7 +220,6 @@ function AccountButton() {
             </div>
           )}
 
-          {/* 3. 功能菜单列表 */}
           <div className="hh-account-card__menu">
             <button
               type="button"
@@ -212,6 +249,17 @@ function AccountButton() {
               className="hh-account-menu-item"
               onClick={() => {
                 setOpen(false);
+                showSettings("wage");
+              }}
+            >
+              <Coins size={15} />
+              <span>每日时薪计算器</span>
+            </button>
+            <button
+              type="button"
+              className="hh-account-menu-item"
+              onClick={() => {
+                setOpen(false);
                 navigate("membership-center");
               }}
             >
@@ -227,7 +275,7 @@ function AccountButton() {
               }}
             >
               <Settings size={15} />
-              <span>系统设置与主题外观</span>
+              <span>系统设置与主题强调色</span>
             </button>
             {user?.role === "admin" && (
               <button
@@ -255,7 +303,6 @@ function AccountButton() {
             </button>
           </div>
 
-          {/* 4. 底部可用积分 + 充值按钮 */}
           <div className="hh-account-card__wallet">
             <div
               className="hh-account-card__points"
@@ -288,7 +335,7 @@ function AccountButton() {
   );
 }
 
-/* ------------------------------------------------------------------ Apple Stage Manager Multi-Frame Picker (Item 6) */
+/* ------------------------------------------------------------------ Apple Stage Manager Multi-Frame Picker */
 function MultiFrameButton({ focusedToolId }: { focusedToolId: string }) {
   const wins = useWindows((s) => s.wins);
   const multiFrame = useWindows((s) => s.multiFrame);
@@ -308,7 +355,7 @@ function MultiFrameButton({ focusedToolId }: { focusedToolId: string }) {
     const push = (id: string) => {
       if (!id || id === "home" || id === "team-chat" || seen.has(id)) return;
       const t = byId.get(id);
-      if (!t) return;
+      if (!t || t.hidden) return;
       seen.add(id);
       list.push(t);
     };
@@ -337,8 +384,8 @@ function MultiFrameButton({ focusedToolId }: { focusedToolId: string }) {
           className={clsx("hh-detach-btn", multiFrame && "hh-detach-btn--active")}
           onClick={() => setOpen((v) => !v)}
         >
-          <Columns2 size={13} />
-          <span>{multiFrame ? `分框 (${frameIds.length})` : "自由分框"}</span>
+          <Columns2 size={12} />
+          <span>{multiFrame ? `分框 (${frameIds.length})` : "分框"}</span>
         </button>
       </Tooltip>
 
@@ -402,7 +449,7 @@ function NotificationButton() {
   const setOpen = useUi((s) => s.setNotifyOpen);
   return (
     <>
-      <IconButton ref={ref} label="通知中心" badge={unreadCount} active={open} onClick={() => setOpen(!open)}>
+      <IconButton ref={ref} size="sm" label="通知中心" badge={unreadCount} active={open} onClick={() => setOpen(!open)}>
         <Bell />
       </IconButton>
       <Popover open={open} anchorEl={ref.current} onClose={() => setOpen(false)} align="end">
@@ -452,11 +499,12 @@ function NotificationButton() {
   );
 }
 
-/* ------------------------------------------------------------------ Header */
+/* ------------------------------------------------------------------ Slim 44px Header */
 export function Header() {
   const deskView = useDesk((s) => s.view);
   const focusedId = useWindows((s) => s.focusedId);
   const tools = useTools();
+  const visibleTools = useVisibleTools();
   const conn = useConn();
   const pinned = usePrefs((s) => s.pinned);
   const chatOpen = useUi((s) => s.chatDrawerOpen);
@@ -472,9 +520,14 @@ export function Header() {
   const isLoggedIn = Boolean(conn.token && conn.user);
   const focusedTool = focusedId ? byId.get(focusedId) : undefined;
   const activeSpace = SPACES.find((s) => s.id === (focusedTool ? focusedTool.space : deskView));
+  const activeSpaceCount = useMemo(
+    () => (activeSpace ? visibleTools.filter((t) => t.space === activeSpace.id && t.id !== "home").length : 0),
+    [activeSpace, visibleTools]
+  );
   const SpaceIcon = activeSpace?.icon;
   const ToolIcon = focusedTool?.Icon;
   const isFocusedPinned = focusedTool ? pinned.includes(focusedTool.id) : false;
+  const sameSpaceName = Boolean(focusedTool && activeSpace && focusedTool.name === activeSpace.name);
 
   const handleOpenSpaceOverview = () => {
     if (activeSpace) {
@@ -513,7 +566,7 @@ export function Header() {
     <header className="hh-header">
       <div className="hh-header__left">
         <div className="hh-crumbs">
-          {focusedTool && activeSpace ? (
+          {focusedTool && activeSpace && !sameSpaceName && activeSpaceCount > 1 ? (
             <>
               <Tooltip
                 content={activeSpace.id === "lounge" ? "返回休闲娱乐大厅" : `查看「${activeSpace.name}」板块总览`}
@@ -538,13 +591,13 @@ export function Header() {
             </>
           ) : focusedTool ? (
             <span className="hh-crumbs__tool">
-              {ToolIcon && <ToolIcon />}
+              {ToolIcon && <ToolIcon style={{ color: activeSpace?.color }} />}
               <span className="hh-crumbs__title" title={focusedTool.name}>
                 {focusedTool.name}
               </span>
             </span>
           ) : deskView === "home" ? (
-            <span className="hh-crumbs__title">首页桌面</span>
+            <span className="hh-crumbs__title">花花创作工作室</span>
           ) : deskView === "settings" ? (
             <span className="hh-crumbs__space">
               <Settings />
@@ -566,9 +619,9 @@ export function Header() {
               className={clsx("hh-crumb-star", isFocusedPinned && "hh-crumb-star--on")}
               aria-label={isFocusedPinned ? "从我的常用移除" : "加入我的常用"}
               aria-pressed={isFocusedPinned}
-              onClick={() => togglePinnedSync(focusedTool.id)}
+              onClick={() => togglePinnedSync(focusedTool.id, { notify: true, toolName: focusedTool.short })}
             >
-              <Star size={14} fill={isFocusedPinned ? "currentColor" : "none"} />
+              <Star size={13} fill={isFocusedPinned ? "currentColor" : "none"} />
             </button>
           </Tooltip>
         )}
@@ -581,6 +634,8 @@ export function Header() {
           style={focusedId === "team-chat" ? { display: "none" } : undefined}
         />
 
+        <HourlyWageHeaderCapsule />
+
         {focusedTool && focusedTool.id !== "team-chat" && (
           <div className="hh-header__tool-ctrls">
             <MultiFrameButton focusedToolId={focusedTool.id} />
@@ -589,21 +644,33 @@ export function Header() {
               <button
                 type="button"
                 className="hh-detach-btn"
-                onClick={() => openDetachedTool(focusedTool.id, focusedTool.name)}
+                onClick={() => {
+                  if (focusedTool.id === "huahua-edit" && isInDesktopShell()) {
+                    launchHuahuaEditIfDesktop();
+                  } else {
+                    openDetachedTool(focusedTool.id, focusedTool.name);
+                  }
+                }}
               >
-                <ExternalLink size={13} />
-                <span>单独拎出</span>
+                <ExternalLink size={12} />
+                <span>拎出</span>
               </button>
             </Tooltip>
           </div>
         )}
 
         <Menu
-          width={230}
+          width={232}
           items={[
-            { section: "快捷应用" },
+            { section: "快捷应用与工具" },
             { label: "洛雪音乐", icon: <Music />, onSelect: () => void handleDirectLxMusic() },
             { label: "花花影视", icon: <Film />, onSelect: () => void handleDirectHuahuaFilm() },
+            { label: "每日时薪计算器", icon: <Coins />, onSelect: () => showSettings("wage") },
+            {
+              label: "新手五步功能引导",
+              icon: <Compass />,
+              onSelect: () => window.dispatchEvent(new CustomEvent("huahua:open-onboarding")),
+            },
             { separator: true },
             { section: "客服与支持" },
             { label: "在线客服（实时沟通）", icon: <Headset />, onSelect: () => openSheet("live-support") },
@@ -622,7 +689,7 @@ export function Header() {
             },
           ]}
           trigger={
-            <IconButton label={hasNewUpdate ? "快捷应用（发现新版本）" : "快捷应用"} badge={hasNewUpdate}>
+            <IconButton size="sm" label={hasNewUpdate ? "快捷应用（发现新版本）" : "快捷应用"} badge={hasNewUpdate}>
               <LayoutGrid />
             </IconButton>
           }
@@ -635,7 +702,7 @@ export function Header() {
           onClick={() => usePetAgentStore.getState().toggleHud()}
           title="召唤花花 AI 助手 (Ctrl+Shift+A)"
         >
-          <Bot size={15} />
+          <Bot size={14} />
           <span>桌宠AI</span>
         </button>
         <button
@@ -644,7 +711,7 @@ export function Header() {
           onClick={() => setChatOpen(!chatOpen)}
           title="打开好友聊天 (Ctrl+J)"
         >
-          <MessageCircle size={15} />
+          <MessageCircle size={14} />
           <span>聊天</span>
           {chat.unread > 0 && <span className="hh-chat-pill-btn__dot">{chat.unread > 99 ? "99+" : chat.unread}</span>}
         </button>
@@ -655,8 +722,8 @@ export function Header() {
             onClick={() => openLogin()}
             title="账号登录、官网一机一码注册绑定或微信扫码"
           >
-            <LogIn size={14} />
-            <span>登录 / 注册</span>
+            <LogIn size={13} />
+            <span>登录</span>
           </button>
         )}
         <AccountButton />

@@ -187,6 +187,28 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
         }
       />
 
+      {/* Item 26: 一眼看懂剪映批处理能做什么（三胶囊通俗可视化说明） */}
+      <div className={s.batchExplainGrid}>
+        <div className={s.batchExplainPill}>
+          <span className={s.batchExplainTitle}>① 批量统一多套草稿字幕样式</span>
+          <span className={s.batchExplainDesc}>
+            几十集剪映草稿不用逐个点开：一键把所有草稿的字幕字号调成一致，并自动清理句尾标点、修正小数点读音。
+          </span>
+        </div>
+        <div className={s.batchExplainPill}>
+          <span className={s.batchExplainTitle}>② 批量静音原片或统一音量</span>
+          <span className={s.batchExplainDesc}>
+            统一提升全剧配音人声响度（或调低/静音原片环境声），避免上一集声音太轻、下一集突然炸麦。
+          </span>
+        </div>
+        <div className={s.batchExplainPill}>
+          <span className={s.batchExplainTitle}>③ 批量检查缺失素材与规范参数</span>
+          <span className={s.batchExplainDesc}>
+            换电脑或移动素材后一键体检哪些草稿丢了素材并批量重新链回，同时统一画幅比例与画面微缩放防黑边，特效关键帧 0 丢失。
+          </span>
+        </div>
+      </div>
+
       <div className={s.suiteStrip}>
         <div className="hh-row hh-gap-2" style={{ alignItems: "center" }}>
           <Layers size={15} style={{ color: "var(--accent-text)" }} />

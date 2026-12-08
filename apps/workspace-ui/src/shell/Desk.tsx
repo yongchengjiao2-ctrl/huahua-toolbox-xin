@@ -1,20 +1,28 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type WheelEvent } from "react";
-import { ArrowUpRight, ExternalLink, LayoutGrid, Sparkles, Star } from "lucide-react";
+import { ArrowUpRight, ExternalLink, Sparkles, Star } from "lucide-react";
 import { clsx } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
 import { navigate } from "@/core/router";
-import { openDetachedTool } from "@/core/desktop";
+import { isInDesktopShell, openDetachedTool } from "@/core/desktop";
 import { useWindows } from "@/core/window";
 import { SPACES, type ResolvedTool, type SpaceDef, type SpaceId } from "@/registry/tools";
 import { SettingsCenter } from "@/modules/settings/SettingsCenter";
-import { Badge, Button, EmptyState, SearchInput, Tooltip, useContextMenu } from "@/ui";
+import { Badge, Button, EmptyState, SearchInput } from "@/ui";
 import { useTools } from "./useTools";
-import { openSpaceDirect, showDesk, useDesk } from "./deskStore";
-import { togglePinnedSync } from "./PinnedPicker";
+import { launchHuahuaEditIfDesktop, openSpaceDirect, useDesk } from "./deskStore";
+import { togglePinnedSync, useShellContextMenu } from "./PinnedPicker";
 import { WindowFrame } from "./WindowFrame";
 import { ToolHost } from "./ToolHost";
 
-/* ------------------------------------------------------------------ 板块内子工具快速切换条（中等屏幕展开，1 秒直切兄弟工具） */
+function openToolNewWindow(t: ResolvedTool) {
+  if (t.id === "huahua-edit" && isInDesktopShell()) {
+    launchHuahuaEditIfDesktop();
+    return;
+  }
+  openDetachedTool(t.id, t.name);
+}
+
+/* ------------------------------------------------------------------ 板块内紧凑 34px 步骤切换条（仅 >= 2 个可见工具的板块显示，零冗余按钮） */
 function SpaceToolBar({
   space,
   tools,
@@ -28,7 +36,7 @@ function SpaceToolBar({
 }) {
   const pinned = usePrefs((s) => s.pinned);
   const stripRef = useRef<HTMLDivElement>(null);
-  const ctx = useContextMenu();
+  const ctx = useShellContextMenu();
 
   useEffect(() => {
     const strip = stripRef.current;
@@ -52,7 +60,7 @@ function SpaceToolBar({
   } as CSSProperties;
 
   return (
-    <div className="hh-space-bar" style={barStyle} role="navigation" aria-label={`${space.name}子工具快速切换`}>
+    <div className="hh-space-bar" style={barStyle} role="navigation" aria-label={`${space.name}步骤快速切换`}>
       <div ref={stripRef} className="hh-space-bar__strip" onWheel={handleWheel}>
         {tools.map((t) => {
           const Icon = t.Icon;
@@ -74,12 +82,12 @@ function SpaceToolBar({
               onContextMenu={(e) =>
                 ctx.open(e, [
                   { label: `切换到「${t.short}」`, icon: <Icon />, onSelect: () => navigate(t.id) },
-                  { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openDetachedTool(t.id, t.name) },
+                  { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openToolNewWindow(t) },
                   { separator: true },
                   {
                     label: isPinned ? "从我的常用移除" : "加入我的常用",
                     icon: <Star />,
-                    onSelect: () => togglePinnedSync(t.id),
+                    onSelect: () => togglePinnedSync(t.id, { notify: true, toolName: t.short }),
                   },
                 ])
               }
@@ -93,20 +101,6 @@ function SpaceToolBar({
           );
         })}
       </div>
-
-      <div className="hh-space-bar__right">
-        <Tooltip content={`查看「${space.name}」全部工具卡片、搜索与批量收藏`} side="bottom">
-          <button
-            type="button"
-            className="hh-space-bar__overview"
-            onClick={() => showDesk(space.id)}
-            aria-label="板块总览"
-          >
-            <LayoutGrid size={13} />
-            <span>板块总览</span>
-          </button>
-        </Tooltip>
-      </div>
       {ctx.node}
     </div>
   );
@@ -116,7 +110,7 @@ function SpaceToolBar({
 function ToolCard({ tool, spotlight = false }: { tool: ResolvedTool; spotlight?: boolean }) {
   const pinned = usePrefs((s) => s.pinned.includes(tool.id));
   const isOpen = useWindows((s) => s.wins.some((w) => w.id === tool.id));
-  const ctx = useContextMenu();
+  const ctx = useShellContextMenu();
   const Icon = tool.Icon;
   return (
     <>
@@ -126,9 +120,13 @@ function ToolCard({ tool, spotlight = false }: { tool: ResolvedTool; spotlight?:
         onContextMenu={(e) =>
           ctx.open(e, [
             { label: "打开工具", icon: <Icon />, onSelect: () => navigate(tool.id) },
-            { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openDetachedTool(tool.id, tool.name) },
+            { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openToolNewWindow(tool) },
             { separator: true },
-            { label: pinned ? "从我的常用移除" : "添加到我的常用", icon: <Star />, onSelect: () => togglePinnedSync(tool.id) },
+            {
+              label: pinned ? "从我的常用移除" : "添加到我的常用",
+              icon: <Star />,
+              onSelect: () => togglePinnedSync(tool.id, { notify: true, toolName: tool.short }),
+            },
           ])
         }
       >
@@ -165,7 +163,7 @@ function ToolCard({ tool, spotlight = false }: { tool: ResolvedTool; spotlight?:
           title={pinned ? "从我的常用移除" : "添加到我的常用"}
           onClick={(e) => {
             e.stopPropagation();
-            togglePinnedSync(tool.id);
+            togglePinnedSync(tool.id, { notify: true, toolName: tool.short });
           }}
         >
           <Star fill={pinned ? "currentColor" : "none"} />
@@ -282,15 +280,14 @@ export function Desk() {
     [activeSpace, tools]
   );
 
-  // 休闲娱乐已整合为统一的四合一卡片门户（含桌宠），免去顶部切换条避免困惑
+  // 单工具板块（花花画布 / 831 工具箱 / 资产与 Skill）及休闲娱乐大厅彻底隐藏二级切换条，释放垂直工作区高度
   const showSpaceBar = Boolean(
     !isMulti &&
       hasActiveTool &&
       activeSpace &&
       activeSpace.inSidebar &&
       activeSpace.id !== "lounge" &&
-      activeSpaceTools.length > 1 &&
-      focusedId !== "831-episode-download"
+      activeSpaceTools.length >= 2
   );
 
   useEffect(() => {

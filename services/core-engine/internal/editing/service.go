@@ -1354,3 +1354,12 @@ func defaultText(v, fallback string) string {
 	}
 	return strings.TrimSpace(v)
 }
+
+func (s *Service) ProbeUserMedia(ctx context.Context, userID, rawPath string) (*ProbedMedia, error) {
+	abs, err := s.sandbox.ResolveStrictChildPath(userID, rawPath, "")
+	if err != nil {
+		return nil, err
+	}
+	return ProbeMediaFile(ctx, s.Toolchain(), abs)
+}
+

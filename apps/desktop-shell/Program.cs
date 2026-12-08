@@ -22,8 +22,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.3.0.0")]
-[assembly: AssemblyFileVersion("6.3.0.0")]
+[assembly: AssemblyVersion("6.4.0.0")]
+[assembly: AssemblyFileVersion("6.4.0.0")]
 
 namespace HuahuaToolboxV6
 {
@@ -408,7 +408,7 @@ namespace HuahuaToolboxV6
         {
             launchArgs = args != null ? args : new string[0];
             yingceOnlyMode = IsYingceStandaloneLaunch(launchArgs);
-            Text = yingceOnlyMode ? "花花影策 · 无限画布" : DefaultWindowTitle;
+            Text = yingceOnlyMode ? "花花画布" : DefaultWindowTitle;
 
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             if (wa.Width <= 0 || wa.Height <= 0)
@@ -424,7 +424,7 @@ namespace HuahuaToolboxV6
             MinimumSize = new Size(minW, minH);
             Size = new Size(restoreW, restoreH);
             WindowState = FormWindowState.Maximized;
-            BackColor = Color.FromArgb(20, 9, 22);
+            BackColor = Color.FromArgb(255, 250, 247, 242);
             try
             {
                 Icon appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -435,7 +435,7 @@ namespace HuahuaToolboxV6
             bootSplash = new WarmBootSplashPanel(AppDomain.CurrentDomain.BaseDirectory)
             {
                 Dock = DockStyle.Fill,
-                StatusText = yingceOnlyMode ? "正在唤醒影策无限画布引擎…" : "正在唤醒本机微内核…"
+                StatusText = yingceOnlyMode ? "正在唤醒花花画布…" : "正在唤醒本机微内核…"
             };
             Controls.Add(bootSplash);
 
@@ -600,11 +600,13 @@ namespace HuahuaToolboxV6
                     remotePreset = Environment.GetEnvironmentVariable("HUAHUA_REMOTE_URL");
                 }
                 var queryParts = new List<string>();
+                string hashFragment = "";
                 if (yingceOnlyMode)
                 {
-                    queryParts.Add("tool=collab-canvas");
+                    queryParts.Add("tool=yingce-collab-canvas");
                     queryParts.Add("detached=1");
                     queryParts.Add("yingceOnly=1");
+                    hashFragment = "#/tool/yingce-collab-canvas";
                 }
                 else
                 {
@@ -622,6 +624,10 @@ namespace HuahuaToolboxV6
                 if (queryParts.Count > 0)
                 {
                     targetUrl = targetUrl + "?" + string.Join("&", queryParts.ToArray());
+                }
+                if (!string.IsNullOrEmpty(hashFragment))
+                {
+                    targetUrl = targetUrl + hashFragment;
                 }
                 activeTargetUrl = targetUrl;
 
@@ -735,7 +741,7 @@ namespace HuahuaToolboxV6
                     {
                         Dock = DockStyle.Fill,
                         Visible = false,
-                        DefaultBackgroundColor = Color.FromArgb(20, 9, 22)
+                        DefaultBackgroundColor = Color.FromArgb(255, 250, 247, 242)
                     };
                     Controls.Add(webView);
                     webView.BringToFront();
@@ -1170,13 +1176,21 @@ namespace HuahuaToolboxV6
                         break;
                     }
                     case "open_real_yingce":
+                    case "yingceDock":
+                    case "yingceOpen":
                     {
-                        string mode = JsonHelper.GetString(root, "mode", "dock");
+                        bool vis = !root.ContainsKey("visible") || JsonHelper.GetBool(root, "visible", true);
+                        string mode = JsonHelper.GetString(root, "mode", string.Equals(msgType, "yingceOpen", StringComparison.OrdinalIgnoreCase) ? "window" : "dock");
                         string tok = JsonHelper.GetString(root, "token", "");
                         string uid = JsonHelper.GetString(root, "userId", "");
                         string tid = JsonHelper.GetString(root, "teamId", "");
                         Rectangle bounds = ParseOverlayBounds(root);
                         EnsureYingceHost().SyncSession(coreOrigin, tok, uid, tid);
+                        if (!vis)
+                        {
+                            if (yingceHost != null) yingceHost.HideDock();
+                            break;
+                        }
                         ObserveTask(HandleOpenRealYingceAsync(mode, bounds));
                         break;
                     }
@@ -1205,8 +1219,16 @@ namespace HuahuaToolboxV6
                         break;
                     }
                     case "open_831_browser":
+                    case "browser831Dock":
+                    case "browser831Open":
                     {
-                        string mode = JsonHelper.GetString(root, "mode", "dock");
+                        bool vis = !root.ContainsKey("visible") || JsonHelper.GetBool(root, "visible", true);
+                        if (!vis)
+                        {
+                            if (browser831Host != null) browser831Host.HideDock();
+                            break;
+                        }
+                        string mode = JsonHelper.GetString(root, "mode", string.Equals(msgType, "browser831Open", StringComparison.OrdinalIgnoreCase) ? "window" : "dock");
                         string url = JsonHelper.GetString(root, "url", Browser831WorkspacePanel.Default831Url);
                         Rectangle bounds = ParseOverlayBounds(root);
                         ObserveTask(HandleOpen831BrowserAsync(mode, url, bounds));
@@ -1296,14 +1318,34 @@ namespace HuahuaToolboxV6
                         break;
                     }
                     case "open_codex_edit":
+                    case "codexEditDock":
+                    case "codexEditOpen":
+                    case "open_huahua_edit":
+                    case "huahuaEditOpen":
+                    case "huahua-edit":
+                    case "codex-edit":
                     {
-                        string mode = JsonHelper.GetString(root, "mode", "dock");
+                        bool vis = !root.ContainsKey("visible") || JsonHelper.GetBool(root, "visible", true);
+                        if (!vis)
+                        {
+                            if (codexEditHost != null)
+                            {
+                                codexEditHost.HideDock();
+                                if (JsonHelper.GetBool(root, "closeWindow", false))
+                                {
+                                    codexEditHost.HideStandaloneWindow();
+                                }
+                            }
+                            break;
+                        }
                         Rectangle bounds = ParseOverlayBounds(root);
-                        ObserveTask(HandleOpenCodexEditAsync(mode, bounds));
+                        ObserveTask(HandleOpenCodexEditAsync("window", bounds));
                         break;
                     }
                     case "float_codex_edit":
                     case "open_codex_floating":
+                    case "float_huahua_edit":
+                    case "huahuaEditFloat":
                     {
                         ObserveTask(HandleFloatCodexEditAsync());
                         break;
@@ -1507,11 +1549,14 @@ namespace HuahuaToolboxV6
                         break;
                     }
                     case "open_lx_music":
+                    case "lxMusicOpen":
+                    case "openLxMusic":
                     {
-                        string query = JsonHelper.GetString(root, "query", "");
-                        string title = JsonHelper.GetString(root, "title", "");
-                        string artist = JsonHelper.GetString(root, "artist", "");
-                        BeginInvoke(new Action(delegate { HandleOpenLxMusic(query, title, artist); }));
+                        string query = JsonHelper.GetString(root, "query", JsonHelper.GetString(root, "keyword", JsonHelper.GetString(root, "search", "")));
+                        string title = JsonHelper.GetString(root, "title", JsonHelper.GetString(root, "name", ""));
+                        string artist = JsonHelper.GetString(root, "artist", JsonHelper.GetString(root, "singer", ""));
+                        bool autoPlay = !root.ContainsKey("play") || JsonHelper.GetBool(root, "play", true);
+                        BeginInvoke(new Action(delegate { HandleOpenLxMusic(query, title, artist, autoPlay); }));
                         break;
                     }
                     case "open_lx_music_sources":
@@ -1863,22 +1908,18 @@ namespace HuahuaToolboxV6
         private async Task HandleOpenRealYingceAsync(string mode, Rectangle bounds)
         {
             if (IsDisposed) return;
-            bool isDock = !string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
-            if (isDock)
-            {
-                HideOtherDockHosts("yingce");
-            }
+            bool isWindow = string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
 
             YingceHostController host = EnsureYingceHost();
-            await host.OpenAsync(mode, bounds);
+            await host.OpenAsync(isWindow ? "window" : "dock", bounds);
 
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string yingcePath = RuntimeLinksStore.ResolveYingceDir(baseDir);
             var state = new Dictionary<string, object>();
             state["type"] = "native_overlay_state";
             state["target"] = "yingce";
-            state["mode"] = isDock ? "dock" : "window";
-            state["visible"] = true;
+            state["mode"] = isWindow ? "window" : "dock";
+            state["visible"] = isWindow;
             state["detected"] = !string.IsNullOrEmpty(yingcePath);
             state["path"] = yingcePath;
             PostMessageToMainWebView(state);
@@ -1924,19 +1965,13 @@ namespace HuahuaToolboxV6
         private async Task HandleOpenCodexEditAsync(string mode, Rectangle bounds)
         {
             if (IsDisposed) return;
-            bool isDock = !string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
-            if (isDock)
-            {
-                HideOtherDockHosts("codex");
-            }
-
             CodexEditHostController host = EnsureCodexEditHost();
-            await host.OpenAsync(mode, bounds);
+            await host.OpenAsync("window", bounds);
 
             var state = new Dictionary<string, object>();
             state["type"] = "native_overlay_state";
             state["target"] = "codex";
-            state["mode"] = isDock ? "dock" : "window";
+            state["mode"] = "window";
             state["visible"] = true;
             state["detected"] = host.IsEngineAvailable;
             state["path"] = host.DetectedEnginePath ?? "";
@@ -2175,9 +2210,9 @@ namespace HuahuaToolboxV6
             PostNativeAppLaunch("huahua-film", res);
         }
 
-        private void HandleOpenLxMusic(string query, string title, string artist)
+        private void HandleOpenLxMusic(string query, string title, string artist, bool autoPlay)
         {
-            NativeLaunchResult res = NativeAppsLauncher.LaunchLxMusic(this, AppDomain.CurrentDomain.BaseDirectory, Icon, query, title, artist);
+            NativeLaunchResult res = NativeAppsLauncher.LaunchLxMusic(this, AppDomain.CurrentDomain.BaseDirectory, Icon, query, title, artist, autoPlay);
             var msg = new Dictionary<string, object>();
             msg["type"] = "native_app_launched";
             msg["app"] = "lx-music";
@@ -2188,6 +2223,7 @@ namespace HuahuaToolboxV6
             {
                 msg["query"] = !string.IsNullOrWhiteSpace(query) ? query.Trim() : title.Trim();
             }
+            msg["play"] = autoPlay;
             PostMessageToMainWebView(msg);
             PushNativeCapabilities("", null);
         }

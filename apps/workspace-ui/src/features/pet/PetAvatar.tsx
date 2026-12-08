@@ -39,6 +39,7 @@ export interface PetAvatarProps {
   className?: string;
 }
 
+const HUAHUA_TAIL_WAG_WEBP = "/brand/huahua-tail-wag.webp";
 const FALLBACK_HUAHUA_PNG = "/brand/huahua-wave-256.png";
 
 const KNOWN_SHEET_META: Record<string, { frames: number; columns: number; kind: "atlas" | "video" }> = {
@@ -56,6 +57,11 @@ function appendCacheKey(url: string, cacheKey?: string | number): string {
   return `${url}${sep}v=${encodeURIComponent(String(cacheKey))}`;
 }
 
+function isHuahuaDefaultId(characterId: string | undefined): boolean {
+  const norm = String(characterId || "").trim().toLowerCase();
+  return !norm || norm === "huahua-kitten" || norm === "huahua" || norm.startsWith("huahua-");
+}
+
 function resolveSheetMeta(
   characterId: string | undefined,
   frames?: number,
@@ -64,7 +70,7 @@ function resolveSheetMeta(
   localReady?: boolean
 ): { frames: number; columns: number; kind: string } | null {
   const id = String(characterId || "").trim().toLowerCase();
-  if (!id || id === "huahua-kitten" || id === "whale-musume") return null;
+  if (isHuahuaDefaultId(id) || id === "whale-musume") return null;
   if (KNOWN_SHEET_META[id]) return KNOWN_SHEET_META[id];
   if (localReady && (frames || 0) > 1 && (columns || 0) > 1) {
     return {
@@ -78,9 +84,10 @@ function resolveSheetMeta(
 
 /**
  * 真实透明 RGBA 精灵桌宠组件：
+ *  - 默认/金渐层花花（huahua-kitten）：直接渲染 32-bit RGBA 灵动摇尾巴动图 /brand/huahua-tail-wag.webp
  *  - 本地已就绪的多帧精灵图集（469 桌宠库）：用 <canvas> 逐帧渲染真实 RGBA 精灵图集动画
- *  - 卡片静态预览 / 按需下载角色：统一请求 /api/v1/ecosystem/pets/preview?id=<id>&mode=frame（后端自动按需下载远程图集或生成差异化角色精灵）
- *  - 仅在接口请求失败时回退至内置金渐层小猫透明图 huahua-wave-256.png
+ *  - 卡片静态预览 / 按需下载角色：统一请求 /api/v1/ecosystem/pets/preview?id=<id>&mode=frame
+ *  - 接口异常时平滑回退至摇尾巴花花动图与内置透明 PNG
  */
 export function PetAvatar({
   characterId,
@@ -97,15 +104,16 @@ export function PetAvatar({
   className,
 }: PetAvatarProps) {
   const id = String(characterId || "huahua-kitten").trim();
+  const isHuahua = isHuahuaDefaultId(id);
   const act = ["idle", "walk", "wave", "jump", "focus"].includes(action) ? action : "idle";
   const sheetMeta = animated ? resolveSheetMeta(id, frames, columns, kind, localReady) : null;
 
-  const [imgFallback, setImgFallback] = useState(false);
+  const [fallbackLevel, setFallbackLevel] = useState<0 | 1 | 2>(0);
   const [sheetFailed, setSheetFailed] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    setImgFallback(false);
+    setFallbackLevel(0);
     setSheetFailed(false);
   }, [id, previewUrl, spriteUrl, cacheKey, localReady]);
 
@@ -217,8 +225,17 @@ export function PetAvatar({
     );
   }
 
-  const baseFrameUrl = previewUrl || `/api/v1/ecosystem/pets/preview?id=${encodeURIComponent(id)}&mode=frame`;
-  const resolvedImgSrc = imgFallback ? FALLBACK_HUAHUA_PNG : authMediaUrl(appendCacheKey(baseFrameUrl, cacheKey));
+  let resolvedImgSrc: string;
+  if (isHuahua) {
+    resolvedImgSrc = fallbackLevel >= 1 ? FALLBACK_HUAHUA_PNG : HUAHUA_TAIL_WAG_WEBP;
+  } else if (fallbackLevel === 1) {
+    resolvedImgSrc = HUAHUA_TAIL_WAG_WEBP;
+  } else if (fallbackLevel >= 2) {
+    resolvedImgSrc = FALLBACK_HUAHUA_PNG;
+  } else {
+    const baseFrameUrl = previewUrl || `/api/v1/ecosystem/pets/preview?id=${encodeURIComponent(id)}&mode=frame`;
+    resolvedImgSrc = authMediaUrl(appendCacheKey(baseFrameUrl, cacheKey));
+  }
 
   return (
     <div
@@ -234,7 +251,7 @@ export function PetAvatar({
         draggable={false}
         className={s.spriteImg}
         onError={() => {
-          if (!imgFallback) setImgFallback(true);
+          setFallbackLevel((cur) => (cur < 2 ? ((cur + 1) as 1 | 2) : 2));
         }}
       />
     </div>

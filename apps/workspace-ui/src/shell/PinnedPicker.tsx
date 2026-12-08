@@ -1,22 +1,173 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { Check, Plus, RotateCcw, Star } from "lucide-react";
 import { api } from "@/core/api";
 import { clsx } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
-import { SPACES, type ResolvedTool, type SpaceId } from "@/registry/tools";
-import { Badge, Button, Dialog, Popover, SearchInput, toast } from "@/ui";
+import { SPACES, TOOL_DEF_MAP, type ResolvedTool, type SpaceId } from "@/registry/tools";
+import { Badge, Button, Dialog, MenuList, Popover, SearchInput, toast, type MenuItemDef } from "@/ui";
 import { useConn } from "@/core/conn";
 import { useVisibleTools } from "./useTools";
 
+/** 迁移旧版默认常用 ID（如 codex-edit -> huahua-edit，剔除已下线隐藏工具） */
+export function migrateLegacyPinnedTools() {
+  const state = usePrefs.getState();
+  const cur = state.pinned;
+  const needsCodexMigrate = cur.includes("codex-edit");
+  const hasHidden = cur.some((id) => id !== "codex-edit" && Boolean(TOOL_DEF_MAP.get(id)?.hidden));
+  if (!needsCodexMigrate && !hasHidden) return;
+
+  if (needsCodexMigrate) {
+    state.togglePinned("codex-edit");
+    if (!usePrefs.getState().pinned.includes("huahua-edit")) {
+      usePrefs.getState().togglePinned("huahua-edit");
+    }
+  }
+  for (const id of [...usePrefs.getState().pinned]) {
+    if (TOOL_DEF_MAP.get(id)?.hidden) {
+      usePrefs.getState().togglePinned(id);
+    }
+  }
+}
+
 /** 切换「我的常用」并静默同步服务端收藏接口 */
-export function togglePinnedSync(toolId: string) {
-  usePrefs.getState().togglePinned(toolId);
+export function togglePinnedSync(toolId: string, opts?: { notify?: boolean; toolName?: string }) {
+  const normalizedId = toolId === "codex-edit" ? "huahua-edit" : toolId;
+  if (!normalizedId || normalizedId === "home") return;
+  const def = TOOL_DEF_MAP.get(normalizedId);
+  const wasPinned = usePrefs.getState().pinned.includes(normalizedId);
+  if (def?.hidden && !wasPinned) return;
+
+  usePrefs.getState().togglePinned(normalizedId);
+  if (opts?.notify) {
+    const label = opts.toolName ? `「${opts.toolName}」` : "";
+    toast.success(wasPinned ? `已将${label}从我的常用移除` : `已将${label}添加到我的常用`);
+  }
   api("/api/v1/studio/favorites", {
     method: "POST",
-    body: { toolId },
+    body: { toolId: normalizedId },
     skipAuthPrompt: true,
     skipLicensePrompt: true,
   }).catch(() => undefined);
+}
+
+/* ------------------------------------------------------------------ 零偏移确定性锚定右键菜单（彻底修复首次挂载退化至左上角 (8,8) Bug） */
+interface ShellCtxMenuState {
+  rawX: number;
+  rawY: number;
+  rect: { left: number; top: number; right: number; bottom: number } | null;
+  items: MenuItemDef[];
+}
+
+export function useShellContextMenu() {
+  const [state, setState] = useState<ShellCtxMenuState | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; ready: boolean }>({ left: -9999, top: -9999, ready: false });
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const close = useCallback(() => {
+    setState(null);
+  }, []);
+
+  const open = useCallback((e: React.MouseEvent, items: MenuItemDef[], explicitAnchor?: HTMLElement | null) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const targetEl = explicitAnchor || (e.currentTarget as HTMLElement | null);
+    const r = targetEl && typeof targetEl.getBoundingClientRect === "function" ? targetEl.getBoundingClientRect() : null;
+    const rectSnapshot = r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+
+    let rawX = e.clientX;
+    let rawY = e.clientY;
+    if ((rawX <= 4 && rawY <= 4) && rectSnapshot) {
+      rawX = rectSnapshot.right + 6;
+      rawY = rectSnapshot.top;
+    }
+    setPos({ left: Math.max(8, rawX), top: Math.max(8, rawY), ready: false });
+    setState({ rawX, rawY, rect: rectSnapshot, items });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!state) return;
+    const el = menuRef.current;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    const mw = el?.offsetWidth || 216;
+    const mh = el?.offsetHeight || 176;
+    const pad = 8;
+
+    let x = state.rawX;
+    let y = state.rawY;
+
+    if ((x <= 4 && y <= 4) && state.rect) {
+      x = state.rect.right + 6;
+      y = state.rect.top;
+    }
+
+    if (x + mw + pad > vw) {
+      if (state.rect && state.rect.left - mw - 6 >= pad) {
+        x = state.rect.left - mw - 6;
+      } else {
+        x = Math.max(pad, vw - mw - pad);
+      }
+    }
+    if (y + mh + pad > vh) {
+      y = Math.max(pad, vh - mh - pad);
+    }
+    x = Math.max(pad, x);
+    y = Math.max(pad, y);
+
+    setPos({ left: Math.round(x), top: Math.round(y), ready: true });
+  }, [state]);
+
+  useEffect(() => {
+    if (!state) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      const t = ev.target as Node | null;
+      if (menuRef.current && t && menuRef.current.contains(t)) return;
+      setState(null);
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setState(null);
+    };
+    const onScrollOrResize = (ev: Event) => {
+      if (menuRef.current && ev.target instanceof Node && menuRef.current.contains(ev.target)) return;
+      setState(null);
+    };
+    window.addEventListener("mousedown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("resize", onScrollOrResize);
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("resize", onScrollOrResize);
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("blur", close);
+    };
+  }, [state, close]);
+
+  const node = state
+    ? createPortal(
+        <div
+          ref={menuRef}
+          className="hh-popover hh-shell-ctx-menu"
+          style={{
+            position: "fixed",
+            left: pos.left,
+            top: pos.top,
+            minWidth: 204,
+            zIndex: 1320,
+            visibility: pos.ready ? "visible" : "hidden",
+          }}
+          onContextMenu={(ev) => ev.preventDefault()}
+        >
+          <MenuList items={state.items} onClose={close} />
+        </div>,
+        document.body
+      )
+    : null;
+
+  return { open, close, node };
 }
 
 function useGroupedTools(query: string) {
@@ -27,7 +178,7 @@ function useGroupedTools(query: string) {
     const bySpace = new Map<SpaceId, ResolvedTool[]>();
     for (const sp of SPACES) bySpace.set(sp.id, []);
     for (const t of tools) {
-      if (t.id === "home") continue;
+      if (t.id === "home" || t.hidden) continue;
       if (t.id === "admin-settings" && !isStrictAdmin) continue;
       const arr = bySpace.get(t.space);
       if (arr) arr.push(t);
@@ -48,9 +199,11 @@ function useGroupedTools(query: string) {
 export function PinnedPickerDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const pinned = usePrefs((s) => s.pinned);
   const resetDefaultPinned = usePrefs((s) => s.resetDefaultPinned);
+  const visibleTools = useVisibleTools();
   const [q, setQ] = useState("");
   const groups = useGroupedTools(q);
-  const pinSet = useMemo(() => new Set(pinned), [pinned]);
+  const visibleIdSet = useMemo(() => new Set(visibleTools.map((t) => t.id)), [visibleTools]);
+  const pinSet = useMemo(() => new Set(pinned.filter((id) => visibleIdSet.has(id))), [pinned, visibleIdSet]);
 
   return (
     <Dialog
@@ -60,7 +213,7 @@ export function PinnedPickerDialog({ open, onClose }: { open: boolean; onClose: 
         onClose();
       }}
       title="管理我的常用工具"
-      description="按 7 大工作流分类自由勾选或取消，同步显示在左侧栏「我的常用」"
+      description="按 7 大工作流分类自由勾选或取消，同步显示在左侧栏与首页「我的常用」"
       icon={<Star />}
       size="lg"
       footerBetween
@@ -72,13 +225,14 @@ export function PinnedPickerDialog({ open, onClose }: { open: boolean; onClose: 
             icon={<RotateCcw />}
             onClick={() => {
               resetDefaultPinned();
+              migrateLegacyPinnedTools();
               toast.success("已恢复 6 项精选默认常用工具");
             }}
           >
             恢复默认推荐
           </Button>
           <div className="hh-row hh-gap-2">
-            <Badge tone="accent">已选 {pinned.length} 项</Badge>
+            <Badge tone="accent">已选 {pinSet.size} 项</Badge>
             <Button
               variant="primary"
               onClick={() => {
@@ -159,13 +313,15 @@ export function PinnedPickerPopover({
   onClose: () => void;
 }) {
   const pinned = usePrefs((s) => s.pinned);
+  const visibleTools = useVisibleTools();
   const [q, setQ] = useState("");
   const groups = useGroupedTools(q);
-  const pinSet = useMemo(() => new Set(pinned), [pinned]);
+  const visibleIdSet = useMemo(() => new Set(visibleTools.map((t) => t.id)), [visibleTools]);
+  const pinSet = useMemo(() => new Set(pinned.filter((id) => visibleIdSet.has(id))), [pinned, visibleIdSet]);
 
   return (
     <Popover
-      open={open}
+      open={open && Boolean(anchorEl)}
       anchorEl={anchorEl}
       onClose={() => {
         setQ("");
@@ -173,7 +329,7 @@ export function PinnedPickerPopover({
       }}
       side="right"
       align="start"
-      width={300}
+      width={304}
     >
       <div className="hh-pin-pop">
         <div className="hh-pin-pop__head">
@@ -181,7 +337,7 @@ export function PinnedPickerPopover({
             <Star size={13} />
             管理我的常用
           </span>
-          <span className="hh-pin-pop__count">已选 {pinned.length}</span>
+          <span className="hh-pin-pop__count">已选 {pinSet.size}</span>
         </div>
         <SearchInput size="sm" value={q} onChange={setQ} placeholder="搜索并点击勾选或取消…" autoFocus />
         <div className="hh-pin-pop__list">

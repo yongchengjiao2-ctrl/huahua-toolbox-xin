@@ -472,6 +472,137 @@
   gap: 12px;
 }
 
+/* 每日时薪计算器实时仪表卡 */
+.wageHero {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px 24px;
+  border-radius: var(--r-lg);
+  background: linear-gradient(155deg, #fffdf9 0%, #faf3e6 100%);
+  border: 1px solid rgba(217, 130, 43, 0.24);
+  box-shadow: var(--shadow-1);
+}
+.wageHeroTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.wageEyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-12);
+  font-weight: 650;
+  color: var(--accent-text);
+}
+.wageEarnedRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.wageCurrency {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--accent-text);
+}
+.wageBigNum {
+  font-family: var(--font-mono);
+  font-size: 38px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.wageEyeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  margin-left: 4px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: 550;
+  cursor: pointer;
+  align-self: center;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+.wageEyeBtn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.wageCountdownBox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.wageCountdownLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.wageCountdownVal {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 750;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.wageShiftHint {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.wageProgressWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wageStatGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.wageStatCell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 13px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.wageStatLabel {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.wageStatVal {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.wageStatVal small {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
 @container (max-width: 720px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
@@ -498,7 +629,12 @@
   .modeGrid,
   .accentGrid,
   .quickGrid,
-  .aboutHero {
+  .aboutHero,
+  .wageStatGrid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .wageCountdownBox {
+    align-items: flex-start;
+    width: 100%;
   }
 }

@@ -30,16 +30,21 @@ export interface PageHeaderProps {
   className?: string;
 }
 export function PageHeader({ title, description, icon, badge, actions, className }: PageHeaderProps) {
+  const descTitle = typeof description === "string" ? description : undefined;
   return (
-    <div className={clsx("hh-page-header", className)}>
+    <div className={clsx("hh-page-header hh-page-header--compact", className)}>
       <div className="hh-page-header__main">
         {icon && <div className="hh-page-header__icon">{icon}</div>}
-        <div style={{ minWidth: 0 }}>
+        <div className="hh-page-header__headline">
           <h1 className="hh-page-header__title">
             {title}
             {badge}
           </h1>
-          {description && <div className="hh-page-header__desc">{description}</div>}
+          {description && (
+            <div className="hh-page-header__desc" title={descTitle}>
+              {description}
+            </div>
+          )}
         </div>
       </div>
       {actions && <div className="hh-page-header__actions">{actions}</div>}

@@ -397,6 +397,39 @@ func registerM5Routes(
 
 	// Drama Metrics Daily Report
 	mux.HandleFunc("/api/v1/studio/drama-metrics", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			q := r.URL.Query()
+			id := firstNonEmpty(q.Get("id"), q.Get("dramaId"), q.Get("registryId"))
+			title := q.Get("title")
+			season, _ := strconv.Atoi(q.Get("season"))
+			if r.Body != nil {
+				var body struct {
+					ID         string `json:"id"`
+					DramaID    string `json:"dramaId"`
+					RegistryID string `json:"registryId"`
+					Title      string `json:"title"`
+					Season     int    `json:"season"`
+				}
+				if json.NewDecoder(r.Body).Decode(&body) == nil {
+					if id == "" {
+						id = firstNonEmpty(body.ID, body.DramaID, body.RegistryID)
+					}
+					if title == "" {
+						title = body.Title
+					}
+					if season <= 0 {
+						season = body.Season
+					}
+				}
+			}
+			deleted, err := studioSvc.DeleteDramaMetrics(id, title, season)
+			if err != nil {
+				writeM5Err(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": deleted})
+			return
+		}
 		if r.Method == http.MethodPost {
 			var req studio.RecordDramaSnapshotInput
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -412,7 +445,12 @@ func registerM5Routes(
 			return
 		}
 		q := r.URL.Query()
-		list := studioSvc.ListDramaMetrics(q.Get("group"), false)
+		var list []*studio.DramaEntry
+		if q.Get("includeDemo") == "1" || q.Get("includeDemo") == "true" {
+			list = studioSvc.ListDramaMetrics(q.Get("group"), false)
+		} else {
+			list = studioSvc.ListDramaMetricsExcludingDemo(q.Get("group"), false)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"dramas":            list,
 			"playCountHiddenV4": true,
@@ -504,6 +542,42 @@ func registerM5Routes(
 	// Drama Registry
 	mux.HandleFunc("/api/v1/studio/drama-registry", func(w http.ResponseWriter, r *http.Request) {
 		actor := studioActor(r, mode)
+		if r.Method == http.MethodDelete {
+			q := r.URL.Query()
+			id := q.Get("id")
+			title := q.Get("title")
+			season, _ := strconv.Atoi(q.Get("season"))
+			deleteMetrics := q.Get("deleteMetrics") == "true" || q.Get("deleteMetrics") == "1"
+			if r.Body != nil {
+				var body struct {
+					ID            string `json:"id"`
+					Title         string `json:"title"`
+					Season        int    `json:"season"`
+					DeleteMetrics *bool  `json:"deleteMetrics"`
+				}
+				if json.NewDecoder(r.Body).Decode(&body) == nil {
+					if id == "" {
+						id = body.ID
+					}
+					if title == "" {
+						title = body.Title
+					}
+					if season <= 0 {
+						season = body.Season
+					}
+					if body.DeleteMetrics != nil {
+						deleteMetrics = *body.DeleteMetrics
+					}
+				}
+			}
+			delReg, delMet, err := studioSvc.DeleteDramaRegistry(id, title, season, deleteMetrics)
+			if err != nil {
+				writeM5Err(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deletedRegistry": delReg, "deletedMetrics": delMet})
+			return
+		}
 		if r.Method == http.MethodPost {
 			var req studio.DramaRegistryItem
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

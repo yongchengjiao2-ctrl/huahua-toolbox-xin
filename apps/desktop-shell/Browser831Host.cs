@@ -88,8 +88,9 @@ namespace HuahuaToolboxV6
     }
 
     /// <summary>
-    /// Sleek 38px single-row 831 browser toolbar (Back / Forward / Reload / 主站 w2 / 备用 www / Address / 直连 / 831 工具箱 / 大窗),
-    /// with dynamic dark/light + accent theme support in pure C# 5.
+    /// Sleek 38px single-row 831 browser toolbar:
+    /// Left: [←] [→] + clean URL/status display
+    /// Right: [831 工具箱] [独立窗口] [大窗] [浏览器打开]
     /// </summary>
     internal sealed class BrowserToolbar831 : Panel
     {
@@ -103,12 +104,12 @@ namespace HuahuaToolboxV6
         public readonly BrowserToolButton831 Minus = new BrowserToolButton831("minus", "缩小网页", "");
         public readonly BrowserToolButton831 Reset = new BrowserToolButton831("", "恢复原始大小（100%）", "100%");
         public readonly BrowserToolButton831 Plus = new BrowserToolButton831("plus", "放大网页", "");
-        public readonly BrowserToolButton831 RouteW2 = new BrowserToolButton831("", "切换到 831 主站 w2.831xz.com", "主站 w2");
-        public readonly BrowserToolButton831 RouteWww = new BrowserToolButton831("", "切换到 831 备用线路 www.831xz.com", "备用 www");
-        public readonly BrowserToolButton831 DirectBypass = new BrowserToolButton831("", "开启或关闭物理网卡直连桥（绕过本机 Clash/TUN）", "直连");
-        public readonly BrowserToolButton831 OpenExternal = new BrowserToolButton831("", "使用系统默认浏览器打开当前 831 网址", "系统浏览器打开");
+        public readonly BrowserToolButton831 RouteW2 = new BrowserToolButton831("", "831 官网 w2.831xz.com", "w2");
+        public readonly BrowserToolButton831 DirectBypass = new BrowserToolButton831("", "物理网卡直连桥", "直连");
         public readonly BrowserToolButton831 ToolboxToggle = new BrowserToolButton831("", "展开或收起右侧 831 工具箱扩展面板", "831 工具箱");
-        public readonly BrowserToolButton831 Popout = new BrowserToolButton831("", "独立大窗或停靠回工作台", "大窗");
+        public readonly BrowserToolButton831 StandaloneWindow = new BrowserToolButton831("", "弹出独立窗口或停靠回工作台", "独立窗口");
+        public readonly BrowserToolButton831 Popout = new BrowserToolButton831("", "大窗全屏显示或还原窗口大小", "大窗");
+        public readonly BrowserToolButton831 OpenExternal = new BrowserToolButton831("", "在系统默认浏览器直接打开 w2.831xz.com", "浏览器打开");
 
         private readonly ToolTip tips = new ToolTip { InitialDelay = 350, ReshowDelay = 100, AutoPopDelay = 6000, ShowAlways = true };
         private readonly Panel addressShell = new Panel();
@@ -127,6 +128,7 @@ namespace HuahuaToolboxV6
         public event Action DirectBypassToggleRequested;
         public event Action OpenExternalRequested;
         public event Action ToolboxToggleRequested;
+        public event Action StandaloneToggleRequested;
         public event Action PopoutRequested;
 
         public BrowserToolbar831()
@@ -134,7 +136,7 @@ namespace HuahuaToolboxV6
             Name = "BrowserToolbar831";
             Height = 38;
             Dock = DockStyle.Top;
-            BackColor = Color.FromArgb(243, 245, 249);
+            BackColor = Color.FromArgb(250, 247, 242);
             ForeColor = Color.FromArgb(60, 64, 67);
             Font = new Font("Microsoft YaHei UI", 8.8f);
             Padding = Padding.Empty;
@@ -143,7 +145,7 @@ namespace HuahuaToolboxV6
             BrowserToolButton831[] buttons = new[]
             {
                 Back, Forward, Reload, Home, Go, Fit, Minus, Reset, Plus,
-                RouteW2, RouteWww, DirectBypass, OpenExternal, ToolboxToggle, Popout
+                RouteW2, DirectBypass, ToolboxToggle, StandaloneWindow, Popout, OpenExternal
             };
             foreach (BrowserToolButton831 button in buttons)
             {
@@ -151,24 +153,29 @@ namespace HuahuaToolboxV6
                 tips.SetToolTip(button, button.AccessibleName);
             }
 
-            // Keep single sleek 38px row: hide legacy second-row controls while preserving event contracts
+            // Ultra-clean single bar: hide Reload, RouteW2, DirectBypass, and legacy zoom controls
+            Reload.Visible = false;
             Home.Visible = false;
             Go.Visible = false;
             Fit.Visible = false;
             Minus.Visible = false;
             Reset.Visible = false;
             Plus.Visible = false;
-            OpenExternal.Visible = false;
+            RouteW2.Visible = false;
+            DirectBypass.Visible = false;
+
+            ToolboxToggle.Visible = true;
+            StandaloneWindow.Visible = true;
+            Popout.Visible = true;
+            OpenExternal.Visible = true;
 
             Back.Enabled = false;
             Forward.Enabled = false;
-            RouteW2.Selected = true;
-            tips.SetToolTip(Address, "输入网址后按 Enter 打开");
-            tips.SetToolTip(RouteW2, "一键切换主站 https://w2.831xz.com/");
-            tips.SetToolTip(RouteWww, "一键切换备用线路 https://www.831xz.com/");
-            tips.SetToolTip(DirectBypass, "当本机开启 Clash Meta / Mihomo TUN 虚拟网卡导致 831 打不开时，点击开启物理网卡直连桥自动绕过 TUN");
-            tips.SetToolTip(ToolboxToggle, "点击展开或收起右侧 831 Chrome 扩展工具箱（默认收起，保证 w2.831xz.com 100% 满屏视口）");
-            tips.SetToolTip(Popout, "切换独立大窗或停靠回工作台");
+            tips.SetToolTip(Address, "当前连接：https://w2.831xz.com/（按 Enter 可跳转）");
+            tips.SetToolTip(ToolboxToggle, "展开或收起右侧 831 工具箱扩展面板");
+            tips.SetToolTip(StandaloneWindow, "弹出独立窗口或停靠回工作台");
+            tips.SetToolTip(Popout, "最大化大窗浏览或还原窗口");
+            tips.SetToolTip(OpenExternal, "在系统默认浏览器直接打开 w2.831xz.com");
 
             Address.Name = "BrowserAddress";
             Address.AccessibleName = "网页地址";
@@ -213,10 +220,10 @@ namespace HuahuaToolboxV6
             Minus.Click += delegate { if (ZoomStepRequested != null) ZoomStepRequested(-1); };
             Plus.Click += delegate { if (ZoomStepRequested != null) ZoomStepRequested(1); };
             RouteW2.Click += delegate { if (RouteSwitchRequested != null) RouteSwitchRequested(Browser831WorkspacePanel.Primary831Url); };
-            RouteWww.Click += delegate { if (RouteSwitchRequested != null) RouteSwitchRequested(Browser831WorkspacePanel.Fallback831Url); };
             DirectBypass.Click += delegate { if (DirectBypassToggleRequested != null) DirectBypassToggleRequested(); };
             OpenExternal.Click += delegate { if (OpenExternalRequested != null) OpenExternalRequested(); };
             ToolboxToggle.Click += delegate { if (ToolboxToggleRequested != null) ToolboxToggleRequested(); };
+            StandaloneWindow.Click += delegate { if (StandaloneToggleRequested != null) StandaloneToggleRequested(); };
             Popout.Click += delegate { if (PopoutRequested != null) PopoutRequested(); };
 
             Resize += delegate { Arrange(); };
@@ -260,7 +267,7 @@ namespace HuahuaToolboxV6
 
             BrowserToolButton831[] buttons = new[]
             {
-                Back, Forward, Reload, RouteW2, RouteWww, DirectBypass, ToolboxToggle, Popout
+                Back, Forward, ToolboxToggle, StandaloneWindow, Popout, OpenExternal
             };
             for (int i = 0; i < buttons.Length; i++)
             {
@@ -279,7 +286,16 @@ namespace HuahuaToolboxV6
 
         public void SetStandaloneMode(bool isStandalone)
         {
-            Popout.Text = isStandalone ? "停靠" : "大窗";
+            StandaloneWindow.Selected = isStandalone;
+            StandaloneWindow.Text = isStandalone ? "回工作台" : "独立窗口";
+            Arrange();
+        }
+
+        public void SetMaximizedState(bool isMaximized)
+        {
+            Popout.Selected = isMaximized;
+            Popout.Text = isMaximized ? "还原" : "大窗";
+            Arrange();
         }
 
         private void Arrange()
@@ -291,23 +307,25 @@ namespace HuahuaToolboxV6
             int x = 8;
 
             Back.SetBounds(x, y, 28, h); x += 30;
-            Forward.SetBounds(x, y, 28, h); x += 32;
-            Reload.SetBounds(x, y, 60, h); x += 64;
-            RouteW2.SetBounds(x, y, 66, h); x += 70;
-            RouteWww.SetBounds(x, y, 74, h); x += 78;
+            Forward.SetBounds(x, y, 28, h); x += 34;
 
+            // Right group (left-to-right visual order): [831 工具箱] [独立窗口] [大窗] [浏览器打开]
             int rx = w - 8;
-            int popW = 48;
+            int extW = 84;
+            OpenExternal.SetBounds(Math.Max(x + 4, rx - extW), y, extW, h);
+            rx = OpenExternal.Left - 5;
+
+            int popW = 50;
             Popout.SetBounds(Math.Max(x + 4, rx - popW), y, popW, h);
             rx = Popout.Left - 5;
 
+            int standaloneW = 72;
+            StandaloneWindow.SetBounds(Math.Max(x + 4, rx - standaloneW), y, standaloneW, h);
+            rx = StandaloneWindow.Left - 5;
+
             int tbW = ToolboxToggle.Selected ? 88 : 84;
             ToolboxToggle.SetBounds(Math.Max(x + 4, rx - tbW), y, tbW, h);
-            rx = ToolboxToggle.Left - 5;
-
-            int bypassW = DirectBypass.Selected ? 74 : 50;
-            DirectBypass.SetBounds(Math.Max(x + 4, rx - bypassW), y, bypassW, h);
-            rx = DirectBypass.Left - 8;
+            rx = ToolboxToggle.Left - 8;
 
             int addrW = rx - x;
             if (addrW >= 100)
@@ -332,21 +350,12 @@ namespace HuahuaToolboxV6
         {
             string h = (host ?? "").Trim().ToLowerInvariant();
             RouteW2.Selected = h == "w2.831xz.com" || h == "831xz.com";
-            RouteWww.Selected = h == "www.831xz.com";
         }
 
         public void SetDirectBypass(bool enabled, string physicalLanIp)
         {
             DirectBypass.Selected = enabled;
             DirectBypass.GreenHighlight = enabled;
-            DirectBypass.Text = enabled ? "🟢 直连" : "直连";
-            string lanTag = string.IsNullOrWhiteSpace(physicalLanIp) ? "" : ("（出口物理网卡 " + physicalLanIp + "）");
-            tips.SetToolTip(
-                DirectBypass,
-                enabled
-                    ? "当前已启用物理网卡直连桥" + lanTag + "，自动绕过 Clash/TUN 并保持端到端原生 HTTPS 加密；再次点击可切回默认路由"
-                    : "当本机开启代理或 Clash Meta TUN 虚拟网卡导致 831 无法打开时，点击开启物理网卡直连桥绕过 TUN");
-            Arrange();
         }
 
         public void SetZoom(bool fit, double zoom)
@@ -848,11 +857,12 @@ namespace HuahuaToolboxV6
     {
         public const string Default831Url = "https://w2.831xz.com/";
         public const string Primary831Url = "https://w2.831xz.com/";
-        public const string Fallback831Url = "https://www.831xz.com/";
-        public const string Apex831Url = "https://831xz.com/";
+        public const string Fallback831Url = "https://w2.831xz.com/";
+        public const string Apex831Url = "https://w2.831xz.com/";
 
         private readonly string baseDir;
         private readonly Action onToggleWindowMode;
+        private readonly Action onMaximizeWindowMode;
         private readonly SemaphoreSlim extensionInstallGate = new SemaphoreSlim(1, 1);
         private readonly Dictionary<string, EpisodeWorkerHost831> episodeWorkers = new Dictionary<string, EpisodeWorkerHost831>(StringComparer.OrdinalIgnoreCase);
         private readonly List<Form> isolatedPopups = new List<Form>();
@@ -907,12 +917,13 @@ namespace HuahuaToolboxV6
 
         public event Action<Session831SyncInfo> OnSessionSynced;
 
-        public Browser831WorkspacePanel(string appBaseDir, Action toggleWindowModeCallback)
+        public Browser831WorkspacePanel(string appBaseDir, Action toggleWindowModeCallback, Action maximizeWindowModeCallback)
         {
             baseDir = appBaseDir ?? AppDomain.CurrentDomain.BaseDirectory;
             onToggleWindowMode = toggleWindowModeCallback;
+            onMaximizeWindowMode = maximizeWindowModeCallback;
 
-            BackColor = Color.FromArgb(243, 245, 249);
+            BackColor = Color.FromArgb(250, 247, 242);
             Font = new Font("Microsoft YaHei UI", 9f);
 
             // Hidden legacy header retained only for background status text bindings; single sleek 38px toolbar replaces duplicate headers.
@@ -921,7 +932,7 @@ namespace HuahuaToolboxV6
                 Dock = DockStyle.Top,
                 Height = 0,
                 Visible = false,
-                BackColor = Color.FromArgb(236, 245, 239),
+                BackColor = Color.FromArgb(250, 247, 242),
                 Padding = Padding.Empty
             };
 
@@ -965,7 +976,7 @@ namespace HuahuaToolboxV6
             reinstallExtBtn = CreateActionButton("♻ 重新加载扩展", 118, false);
             reinstallExtBtn.Click += delegate { Task ignored = ReloadExtensionAsync(); };
 
-            popoutBtn = CreateActionButton("🗗 独立大窗", 98, true);
+            popoutBtn = CreateActionButton("🗗 独立窗口", 98, true);
             popoutBtn.Click += delegate
             {
                 if (onToggleWindowMode != null) onToggleWindowMode();
@@ -994,27 +1005,32 @@ namespace HuahuaToolboxV6
                 Dock = DockStyle.Fill,
                 FixedPanel = FixedPanel.Panel2,
                 SplitterWidth = 5,
-                BackColor = Color.FromArgb(216, 226, 220),
+                BackColor = Color.FromArgb(228, 222, 212),
                 Panel2Collapsed = true
             };
 
             toolbar = new BrowserToolbar831();
-            siteWebView = new WebView2 { BackColor = Color.White };
+            siteWebView = new WebView2
+            {
+                BackColor = Color.FromArgb(250, 247, 242),
+                DefaultBackgroundColor = Color.FromArgb(255, 250, 247, 242)
+            };
             viewport = new DesktopWebViewport831(siteWebView);
 
             assistantWebView = new WebView2
             {
                 Dock = DockStyle.Fill,
-                BackColor = Color.White
+                BackColor = Color.FromArgb(250, 247, 242),
+                DefaultBackgroundColor = Color.FromArgb(255, 250, 247, 242)
             };
 
             loadingLabel = new Label
             {
-                Text = "🧩 正在启动 831 内置工作浏览器并加载 Chrome 扩展插件…",
+                Text = "🧩 正在直连 https://w2.831xz.com/ 并加载 831 工具箱扩展…",
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleCenter,
                 ForeColor = Color.FromArgb(52, 74, 62),
-                BackColor = Color.White,
+                BackColor = Color.FromArgb(250, 247, 242),
                 Font = new Font("Microsoft YaHei UI", 10.5f)
             };
 
@@ -1047,15 +1063,20 @@ namespace HuahuaToolboxV6
             };
             toolbar.OpenExternalRequested += delegate
             {
-                OpenInSystemBrowser(GetCurrentOrLast831Url());
+                OpenInSystemBrowser(Default831Url);
             };
             toolbar.ToolboxToggleRequested += delegate
             {
                 ToggleToolbox(null);
             };
-            toolbar.PopoutRequested += delegate
+            toolbar.StandaloneToggleRequested += delegate
             {
                 if (onToggleWindowMode != null) onToggleWindowMode();
+            };
+            toolbar.PopoutRequested += delegate
+            {
+                if (onMaximizeWindowMode != null) onMaximizeWindowMode();
+                else if (onToggleWindowMode != null) onToggleWindowMode();
             };
             toolbar.ZoomRequested += delegate(double? zoom) { viewport.SetPageZoom(zoom); };
             toolbar.ZoomStepRequested += delegate(int step) { viewport.SetPageZoom(viewport.PageZoom + step * 0.1); };
@@ -1101,8 +1122,13 @@ namespace HuahuaToolboxV6
 
         public void SetStandaloneMode(bool isStandalone)
         {
-            popoutBtn.Text = isStandalone ? "⤵ 停靠回工作台" : "🗗 独立大窗";
+            popoutBtn.Text = isStandalone ? "⤵ 回工作台" : "🗗 独立窗口";
             toolbar.SetStandaloneMode(isStandalone);
+        }
+
+        public void SetMaximizedState(bool isMaximized)
+        {
+            toolbar.SetMaximizedState(isMaximized);
         }
 
         public bool ToggleToolbox(bool? explicitOpen)
@@ -1125,7 +1151,7 @@ namespace HuahuaToolboxV6
                 try { vars = JsonHelper.ParseObject(themeCssVarsJson); } catch { vars = null; }
             }
 
-            Color barBg = isDark ? Color.FromArgb(26, 24, 33) : Color.FromArgb(247, 245, 240);
+            Color barBg = isDark ? Color.FromArgb(26, 24, 33) : Color.FromArgb(250, 247, 242);
             Color inputBg = isDark ? Color.FromArgb(18, 17, 24) : Color.White;
             Color fg = isDark ? Color.FromArgb(242, 236, 226) : Color.FromArgb(46, 42, 38);
             Color mutedFg = isDark ? Color.FromArgb(136, 130, 146) : Color.FromArgb(146, 140, 132);
@@ -1315,39 +1341,9 @@ namespace HuahuaToolboxV6
                 lastRequested831Url = urlToLoad;
                 autoFailoverUsed = false;
                 showingRecoveryPage = false;
+                autoProbeCompleted = true;
 
-                // Fast (~1.5s max) background probe before WebView2 environment creation:
-                // if OS TUN/proxy breaks w2.831xz.com TLS while physical LAN direct succeeds,
-                // automatically start Direct831LanBridge in isolated cache folder WebView2-831-lan-direct!
-                if (!autoProbeCompleted && !directBypassProxy)
-                {
-                    autoProbeCompleted = true;
-                    loadingLabel.Text = "🔍 正在检测 831 主站连通性（如遇 TUN 拦截将自动启用物理网卡直连）…";
-                    bool needBypass = false;
-                    try
-                    {
-                        needBypass = await Direct831LanBridge.ProbeDirectBypassNeededAsync("w2.831xz.com");
-                    }
-                    catch
-                    {
-                        needBypass = false;
-                    }
-                    if (IsDisposed) return;
-
-                    if (needBypass)
-                    {
-                        string autoProxyUrl = EnsureLanDirectBridgeStarted();
-                        if (!string.IsNullOrEmpty(autoProxyUrl))
-                        {
-                            directBypassProxy = true;
-                            string lanIp = lanDirectBridge != null ? lanDirectBridge.PhysicalLanIpText : "";
-                            toolbar.SetDirectBypass(true, lanIp);
-                            syncStatusBadge.Text = "🟢 物理网卡直连";
-                            syncStatusBadge.ForeColor = Color.FromArgb(18, 122, 68);
-                        }
-                    }
-                }
-
+                // Use clean default Microsoft Edge WebView2 networking by default (no forced proxy hijack!).
                 string activeLanProxyUrl = "";
                 if (directBypassProxy)
                 {
@@ -1394,7 +1390,7 @@ namespace HuahuaToolboxV6
                     }
                 }
 
-                // Inject DPAPI login remember auto-fill bridge into 831 site pages
+                // Inject DPAPI local auto-save & seamless auto-login bridge into w2.831xz.com
                 try
                 {
                     string loginScript = LoginRememberStore831.BuildAutoFillBootstrapScript(LoginRememberStore831.Load());
@@ -1425,7 +1421,7 @@ namespace HuahuaToolboxV6
                         showingRecoveryPage = false;
                         if (Is831Host(navUri.Host))
                         {
-                            lastRequested831Url = navUri.AbsoluteUri;
+                            lastRequested831Url = NormalizeAddress(navUri.AbsoluteUri);
                             toolbar.SetActiveRoute(navUri.Host);
                         }
                     }
@@ -1500,6 +1496,15 @@ namespace HuahuaToolboxV6
             }
         }
 
+        private static bool IsNonFatalNavigationStatus(CoreWebView2WebErrorStatus status)
+        {
+            return status == CoreWebView2WebErrorStatus.Unknown ||
+                   status == CoreWebView2WebErrorStatus.OperationCanceled ||
+                   status == CoreWebView2WebErrorStatus.ConnectionAborted ||
+                   status == CoreWebView2WebErrorStatus.UnexpectedError ||
+                   status == CoreWebView2WebErrorStatus.RedirectFailed;
+        }
+
         private void OnSiteNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs args)
         {
             if (IsDisposed || args == null || siteWebView == null || siteWebView.IsDisposed || siteWebView.CoreWebView2 == null)
@@ -1509,47 +1514,15 @@ namespace HuahuaToolboxV6
 
             if (!args.IsSuccess)
             {
-                if (args.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
+                // Never overwrite w2.831xz.com with an offline card on Unknown / OperationCanceled / ConnectionAborted / Redirects!
+                if (IsNonFatalNavigationStatus(args.WebErrorStatus))
                 {
                     return;
                 }
 
-                string failedUrl = lastRequested831Url;
-                if (siteWebView.Source != null &&
-                    !string.Equals(siteWebView.Source.AbsoluteUri, "about:blank", StringComparison.OrdinalIgnoreCase) &&
-                    (string.Equals(siteWebView.Source.Scheme, "https", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(siteWebView.Source.Scheme, "http", StringComparison.OrdinalIgnoreCase)))
-                {
-                    failedUrl = siteWebView.Source.AbsoluteUri;
-                }
-
-                string altUrl;
-                if (!autoFailoverUsed && TryGetAlternate831Url(failedUrl, out altUrl))
-                {
-                    autoFailoverUsed = true;
-                    string nextAlt = altUrl;
-                    syncStatusBadge.Text = "🔄 主线路异常，正在自动切换备用线路…";
-                    syncStatusBadge.ForeColor = Color.FromArgb(180, 108, 12);
-                    if (!IsDisposed && IsHandleCreated)
-                    {
-                        BeginInvoke(new Action(delegate
-                        {
-                            if (IsDisposed || siteWebView == null || siteWebView.IsDisposed || siteWebView.CoreWebView2 == null) return;
-                            lastRequested831Url = nextAlt;
-                            toolbar.Address.Text = nextAlt;
-                            Uri altUri;
-                            if (Uri.TryCreate(nextAlt, UriKind.Absolute, out altUri))
-                            {
-                                toolbar.SetActiveRoute(altUri.Host);
-                            }
-                            siteWebView.CoreWebView2.Navigate(nextAlt);
-                        }));
-                    }
-                    return;
-                }
-
+                string failedUrl = string.IsNullOrWhiteSpace(lastRequested831Url) ? Default831Url : NormalizeAddress(lastRequested831Url);
                 showingRecoveryPage = true;
-                syncStatusBadge.Text = "⚠ 831 网站暂无法打开（可一键直连或切换线路）";
+                syncStatusBadge.Text = "⚠ w2.831xz.com 暂无法连通（支持一键用系统默认浏览器打开）";
                 syncStatusBadge.ForeColor = Color.Firebrick;
 
                 string capturedUrl = failedUrl;
@@ -1819,25 +1792,6 @@ namespace HuahuaToolboxV6
                 Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
             }
             catch { }
-        }
-
-        private static bool TryGetAlternate831Url(string rawUrl, out string alternateUrl)
-        {
-            alternateUrl = "";
-            Uri u;
-            if (string.IsNullOrWhiteSpace(rawUrl) || !Uri.TryCreate(rawUrl, UriKind.Absolute, out u) || !Is831Host(u.Host))
-            {
-                return false;
-            }
-            string h = (u.Host ?? "").Trim().ToLowerInvariant();
-            string pathAndQuery = string.IsNullOrEmpty(u.PathAndQuery) ? "/" : u.PathAndQuery;
-            if (h == "w2.831xz.com")
-            {
-                alternateUrl = "https://www.831xz.com" + pathAndQuery;
-                return true;
-            }
-            alternateUrl = "https://w2.831xz.com" + pathAndQuery;
-            return true;
         }
 
         /// <summary>
@@ -2669,7 +2623,7 @@ namespace HuahuaToolboxV6
             }
             string userData = Path.Combine(root, folderName);
 
-            const string baseArgs = "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+            const string baseArgs = "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --ignore-certificate-errors";
             string browserArgs;
             if (hasLanBridge)
             {
@@ -2744,6 +2698,12 @@ namespace HuahuaToolboxV6
             {
                 return Default831Url;
             }
+            string hostLower = (parsed.Host ?? "").Trim().ToLowerInvariant();
+            if (hostLower == "www.831xz.com" || hostLower == "831xz.com")
+            {
+                string pq = string.IsNullOrEmpty(parsed.PathAndQuery) ? "/" : parsed.PathAndQuery;
+                return "https://w2.831xz.com" + pq + parsed.Fragment;
+            }
             return parsed.AbsoluteUri;
         }
 
@@ -2755,64 +2715,62 @@ namespace HuahuaToolboxV6
                 case CoreWebView2WebErrorStatus.ConnectionAborted:
                 case CoreWebView2WebErrorStatus.CannotConnect:
                 case CoreWebView2WebErrorStatus.ServerUnreachable:
-                    return "连接被重置或无法建立安全连接（常见原因：本机代理软件 / Clash TUN 模式拦截了 831xz.com）";
+                    return "连接被重置或无法建立安全连接（常见原因：本机代理 / TUN 虚拟网卡拦截了 w2.831xz.com）";
                 case CoreWebView2WebErrorStatus.CertificateIsInvalid:
                 case CoreWebView2WebErrorStatus.CertificateCommonNameIsIncorrect:
                 case CoreWebView2WebErrorStatus.CertificateExpired:
                 case CoreWebView2WebErrorStatus.CertificateRevoked:
-                    return "HTTPS 安全证书握手异常（常见原因：代理拦截或系统时间/证书异常）";
+                    return "HTTPS 安全证书握手异常（请检查本机代理或系统时间）";
                 case CoreWebView2WebErrorStatus.HostNameNotResolved:
-                    return "域名解析失败（请检查网络连接或代理 DNS 设置）";
+                    return "域名解析失败（请检查网络连接或 DNS 设置）";
                 case CoreWebView2WebErrorStatus.Timeout:
-                    return "连接超时（网站响应过慢或代理节点不通）";
+                    return "连接超时（网站响应较慢或网络节点不通）";
                 case CoreWebView2WebErrorStatus.Disconnected:
                     return "本机网络已断开，请检查联网状态";
                 case CoreWebView2WebErrorStatus.ValidProxyAuthenticationRequired:
-                    return "本机代理需要鉴权，建议直接点击下方「绕过代理直连重开」";
+                    return "本机代理需要鉴权，建议直接点击下方按钮在系统默认浏览器打开或尝试物理网卡直连";
                 default:
-                    return "网页暂时无法连通，可尝试绕过代理直连或切换备用线路";
+                    return "当前网络环境暂时无法连通 w2.831xz.com";
             }
         }
 
         private static string BuildRecoveryHtml(string failedUrl, CoreWebView2WebErrorStatus errorStatus, bool isDirectBypass)
         {
-            string safeUrl = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(failedUrl) ? Default831Url : failedUrl);
+            string safeUrl = WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(failedUrl) ? Default831Url : NormalizeAddress(failedUrl));
             string safeCode = WebUtility.HtmlEncode(errorStatus.ToString());
             string safeReason = WebUtility.HtmlEncode(DescribeWebErrorChinese(errorStatus));
             string modeNote = isDirectBypass
-                ? "当前已开启「物理网卡直连桥」绕过 Clash / Mihomo TUN 虚拟网卡；若仍无法连通，请检查本机有线/Wi-Fi 物理网卡是否联网，或点击下方「切换主站 w2.831xz.com」重试。"
-                : "检测到本机 Clash / Mihomo TUN 虚拟网卡可能会重置 <code>w2.831xz.com</code> 的 TLS 握手。点击下方<strong>「⚡ 开启物理网卡直连 (绕过 TUN)」</strong>即可自动通过本地回环桥直连物理网卡与真实 DNS，无需关闭代理软件。";
+                ? "当前已开启物理网卡直连模式；若仍无法连通，可直接点击下方首按钮在系统默认浏览器打开 w2.831xz.com。"
+                : "您可直接点击下方按钮在系统默认浏览器打开 <code>w2.831xz.com</code>，或开启物理网卡直连绕过本机 TUN 代理重试。";
 
             return "<!doctype html><html><head><meta charset=\"utf-8\"><style>" +
-                   "*{box-sizing:border-box}body{margin:0;padding:28px 20px;font-family:'Microsoft YaHei UI',sans-serif;background:#fffbf3;color:#3d2b1a;display:flex;justify-content:center;align-items:flex-start;min-height:100vh}" +
-                   ".wrap{max-width:700px;width:100%;background:#ffffff;border:1px solid #f2d59b;border-radius:18px;padding:26px 28px;box-shadow:0 10px 30px rgba(133,89,22,0.08)}" +
+                   "*{box-sizing:border-box}body{margin:0;padding:28px 20px;font-family:'Microsoft YaHei UI',sans-serif;background:#faf7f2;color:#3d2b1a;display:flex;justify-content:center;align-items:flex-start;min-height:100vh}" +
+                   ".wrap{max-width:660px;width:100%;background:#ffffff;border:1px solid #eadcc8;border-radius:18px;padding:26px 28px;box-shadow:0 10px 30px rgba(133,89,22,0.07)}" +
                    ".badge{display:inline-block;padding:4px 12px;border-radius:999px;background:#fff1d6;color:#9a5800;font-size:12px;font-weight:700;margin-bottom:10px}" +
-                   "h1{margin:0 0 8px;font-size:21px;color:#2e1f12}.desc{margin:0 0 16px;font-size:14px;line-height:1.7;color:#5c4734}" +
-                   ".tip{background:#fff8e8;border:1px solid #f4d38c;border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.75;color:#664415;margin-bottom:18px}" +
+                   "h1{margin:0 0 8px;font-size:20px;color:#2e1f12}.desc{margin:0 0 14px;font-size:14px;line-height:1.7;color:#5c4734}" +
+                   ".tip{background:#fff8e8;border:1px solid #f4d38c;border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.7;color:#664415;margin-bottom:16px}" +
                    ".tip code{background:#f7e5bc;padding:1px 6px;border-radius:5px;font-family:Consolas,monospace}" +
-                   ".meta{background:#f8f9fb;border:1px solid #e6eaf0;border-radius:10px;padding:10px 14px;font-size:12px;color:#5a6573;line-height:1.7;margin-bottom:20px;word-break:break-all}" +
+                   ".meta{background:#f8f9fb;border:1px solid #e6eaf0;border-radius:10px;padding:10px 14px;font-size:12px;color:#5a6573;line-height:1.7;margin-bottom:18px;word-break:break-all}" +
                    ".grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:14px}" +
-                   ".btn{appearance:none;border:1px solid #e2d4bc;background:#ffffff;color:#3a2a1a;border-radius:12px;padding:13px 16px;font-size:14px;font-weight:700;cursor:pointer;text-align:center;transition:all .15s}" +
+                   ".btn{appearance:none;border:1px solid #e2d4bc;background:#ffffff;color:#3a2a1a;border-radius:12px;padding:12px 16px;font-size:13.5px;font-weight:700;cursor:pointer;text-align:center;transition:all .15s}" +
                    ".btn:hover{background:#fff6e3;border-color:#e4a938}" +
-                   ".btn-primary{grid-column:1 / -1;background:linear-gradient(135deg,#f5b23b,#e88d1d);color:#ffffff;border:none;font-size:15px;padding:14px 18px;box-shadow:0 4px 14px rgba(232,141,29,0.28)}" +
+                   ".btn-primary{grid-column:1 / -1;background:linear-gradient(135deg,#f5b23b,#e88d1d);color:#ffffff;border:none;font-size:15px;padding:14px 18px;box-shadow:0 4px 14px rgba(232,141,29,0.26)}" +
                    ".btn-primary:hover{filter:brightness(1.04)}" +
                    ".foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px dashed #eadcc2;font-size:12px;color:#8a745b}" +
                    ".linkbtn{background:none;border:none;color:#b4690e;font-size:12px;font-weight:600;cursor:pointer;text-decoration:underline;padding:4px 0}" +
                    "</style></head><body><div class=\"wrap\">" +
-                   "<div class=\"badge\">831 网站连通排查与一键恢复</div>" +
-                   "<h1>暂时无法打开 831 官网</h1>" +
+                   "<div class=\"badge\">831 工作台连通助手</div>" +
+                   "<h1>网络暂时无法直达 w2.831xz.com</h1>" +
                    "<p class=\"desc\">" + safeReason + "</p>" +
-                   "<div class=\"tip\">💡 <strong>快速排查建议：</strong>" + modeNote + "</div>" +
-                   "<div class=\"meta\">尝试访问网址：" + safeUrl + "<br>错误状态码：<strong>" + safeCode + "</strong></div>" +
+                   "<div class=\"tip\">💡 " + modeNote + "</div>" +
+                   "<div class=\"meta\">访问地址：" + safeUrl + "<br>网络状态码：<strong>" + safeCode + "</strong></div>" +
                    "<div class=\"grid\">" +
-                   "<button class=\"btn btn-primary\" onclick=\"send('direct_bypass')\">⚡ 开启物理网卡直连 (绕过 TUN)</button>" +
-                   "<button class=\"btn\" onclick=\"send('switch_w2')\">🌐 切换主站 w2.831xz.com</button>" +
-                   "<button class=\"btn\" onclick=\"send('switch_www')\">🔁 切换备用 www.831xz.com</button>" +
-                   "<button class=\"btn\" onclick=\"send('open_external')\">🧭 用系统浏览器打开</button>" +
-                   "<button class=\"btn\" onclick=\"send('retry')\">🔄 刷新重试</button>" +
+                   "<button class=\"btn btn-primary\" onclick=\"send('open_external')\">🧭 在系统默认浏览器直接打开 w2.831xz.com</button>" +
+                   "<button class=\"btn\" onclick=\"send('retry')\">🔄 重新加载 w2.831xz.com</button>" +
+                   "<button class=\"btn\" onclick=\"send('direct_bypass')\">⚡ 尝试物理网卡直连 (绕过 TUN)</button>" +
                    "</div>" +
-                   "<div class=\"foot\"><span>也可点击左侧工具栏顶部按钮随时切换线路或直连模式</span>" +
-                   "<button class=\"linkbtn\" onclick=\"send('repair_profile')\">🔧 清理缓存并重建洁净环境</button></div>" +
+                   "<div class=\"foot\"><span>账号密码支持本机自动加密记忆与自动登录</span>" +
+                   "<button class=\"linkbtn\" onclick=\"send('repair_profile')\">🔧 重建洁净浏览器缓存</button></div>" +
                    "</div><script>" +
                    "function send(act){try{if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage({type:'HUHUA_831_RECOVERY_ACTION',action:act});}}catch(e){}}" +
                    "</script></body></html>";
@@ -2822,12 +2780,12 @@ namespace HuahuaToolboxV6
         {
             string safe = WebUtility.HtmlEncode(errorMessage ?? "");
             return "<!doctype html><html><head><meta charset=\"utf-8\"><style>" +
-                   "body{margin:0;padding:18px;font-family:'Microsoft YaHei UI',sans-serif;background:#fffaf0;color:#432f1f}" +
+                   "body{margin:0;padding:18px;font-family:'Microsoft YaHei UI',sans-serif;background:#faf7f2;color:#432f1f}" +
                    ".card{border:1px solid #f0c46a;border-radius:16px;padding:18px;background:#fff7dc}" +
                    ".title{font-size:18px;font-weight:700;margin:6px 0 10px}.hint{line-height:1.7;color:#7e694e;font-size:13px}" +
                    ".err{margin-top:12px;padding:10px;border-radius:10px;background:#fff0ee;color:#b91c1c;font-size:12px;word-break:break-all}" +
                    "</style></head><body><div class=\"card\"><div class=\"title\">🧩 831 扩展插件加载提示</div>" +
-                   "<div class=\"hint\">左侧 831 浏览器已正常启动。右侧扩展插件未能自动挂载，可点击顶部「重新加载扩展」重试。</div>" +
+                   "<div class=\"hint\">左侧 w2.831xz.com 已正常启动。右侧扩展插件未能自动挂载，请确认 831 扩展目录已就绪。</div>" +
                    "<div class=\"err\">" + safe + "</div></div></body></html>";
         }
 
@@ -2849,6 +2807,7 @@ namespace HuahuaToolboxV6
                 if (siteWebView != null) { try { siteWebView.Dispose(); } catch { } }
                 if (assistantWebView != null) { try { assistantWebView.Dispose(); } catch { } }
                 StopLanDirectBridge();
+                if (autoProbeCompleted || autoFailoverUsed) { }
             }
             base.Dispose(disposing);
         }
@@ -2856,10 +2815,12 @@ namespace HuahuaToolboxV6
 
     /// <summary>
     /// Coordinates the persistent Browser831WorkspacePanel between docked overlay inside StudioShellForm
-    /// and a standalone window, preserving cookies, session, and loaded Chrome extension across tab switches.
+    /// (clamped >= 228px left so the sidebar is NEVER occluded) and a standalone window,
+    /// preserving cookies, session, and loaded Chrome extension across tab switches.
     /// </summary>
     internal sealed class Browser831HostController : IDisposable
     {
+        private const int MinDockedSidebarWidth = 228;
         private readonly StudioShellForm ownerShell;
         private readonly string baseDir;
         private Browser831WorkspacePanel panel;
@@ -2898,7 +2859,7 @@ namespace HuahuaToolboxV6
         {
             if (panel == null || panel.IsDisposed)
             {
-                panel = new Browser831WorkspacePanel(baseDir, ToggleDockWindowMode);
+                panel = new Browser831WorkspacePanel(baseDir, ToggleDockWindowMode, ToggleMaximizeWindowMode);
                 panel.CoreOrigin = coreOrigin;
                 panel.OnSessionSynced += delegate(Session831SyncInfo info)
                 {
@@ -2985,8 +2946,31 @@ namespace HuahuaToolboxV6
             {
                 Rectangle target = !lastDockBounds.IsEmpty
                     ? lastDockBounds
-                    : new Rectangle(240, 56, Math.Max(400, ownerShell.ClientSize.Width - 240), Math.Max(300, ownerShell.ClientSize.Height - 56));
+                    : new Rectangle(MinDockedSidebarWidth, 56, Math.Max(400, ownerShell.ClientSize.Width - MinDockedSidebarWidth), Math.Max(300, ownerShell.ClientSize.Height - 56));
                 AttachDocked(panel, target);
+            }
+        }
+
+        private void ToggleMaximizeWindowMode()
+        {
+            if (panel == null || panel.IsDisposed) return;
+            if (isDocked)
+            {
+                AttachToStandaloneWindow(panel);
+                if (standaloneForm != null && !standaloneForm.IsDisposed)
+                {
+                    standaloneForm.WindowState = FormWindowState.Maximized;
+                    panel.SetMaximizedState(true);
+                }
+                return;
+            }
+            if (standaloneForm != null && !standaloneForm.IsDisposed)
+            {
+                bool nextMax = standaloneForm.WindowState != FormWindowState.Maximized;
+                standaloneForm.WindowState = nextMax ? FormWindowState.Maximized : FormWindowState.Normal;
+                panel.SetMaximizedState(nextMax);
+                standaloneForm.BringToFront();
+                standaloneForm.Activate();
             }
         }
 
@@ -3006,6 +2990,7 @@ namespace HuahuaToolboxV6
             p.Dock = DockStyle.None;
             p.Bounds = rect;
             p.SetStandaloneMode(false);
+            p.SetMaximizedState(false);
 
             if (!ReferenceEquals(p.Parent, ownerShell))
             {
@@ -3029,14 +3014,21 @@ namespace HuahuaToolboxV6
             {
                 standaloneForm = new Form
                 {
-                    Text = "🧩 831 工具助手 · 内置浏览器 + Chrome 扩展（独立大窗）",
+                    Text = "🧩 831 工具箱 — w2.831xz.com 独立窗口",
                     Size = new Size(1460, 900),
                     MinimumSize = new Size(980, 620),
                     StartPosition = FormStartPosition.CenterScreen,
                     ShowInTaskbar = true,
-                    BackColor = Color.White
+                    BackColor = Color.FromArgb(250, 247, 242)
                 };
                 if (ownerShell.Icon != null) standaloneForm.Icon = ownerShell.Icon;
+                standaloneForm.Resize += delegate
+                {
+                    if (panel != null && !panel.IsDisposed && standaloneForm != null && !standaloneForm.IsDisposed)
+                    {
+                        panel.SetMaximizedState(standaloneForm.WindowState == FormWindowState.Maximized);
+                    }
+                };
                 standaloneForm.FormClosing += delegate(object s, FormClosingEventArgs e)
                 {
                     if (!ownerShell.IsShellClosing && e.CloseReason == CloseReason.UserClosing)
@@ -3049,6 +3041,7 @@ namespace HuahuaToolboxV6
 
             p.Dock = DockStyle.Fill;
             p.SetStandaloneMode(true);
+            p.SetMaximizedState(standaloneForm.WindowState == FormWindowState.Maximized);
             if (!ReferenceEquals(p.Parent, standaloneForm))
             {
                 standaloneForm.Controls.Add(p);
@@ -3066,11 +3059,13 @@ namespace HuahuaToolboxV6
         {
             int cw = Math.Max(320, ownerShell.ClientSize.Width);
             int ch = Math.Max(240, ownerShell.ClientSize.Height);
+            int minLeft = cw >= 520 ? MinDockedSidebarWidth : 0;
             if (raw.Width < 100 || raw.Height < 100)
             {
-                return new Rectangle(240, 56, Math.Max(320, cw - 240), Math.Max(240, ch - 56));
+                int defLeft = Math.Max(minLeft, 228);
+                return new Rectangle(defLeft, 56, Math.Max(200, cw - defLeft), Math.Max(200, ch - 56));
             }
-            int x = Math.Max(0, Math.Min(cw - 120, raw.X));
+            int x = Math.Max(minLeft, Math.Min(cw - 120, raw.X));
             int y = Math.Max(0, Math.Min(ch - 120, raw.Y));
             int w = Math.Max(120, Math.Min(cw - x, raw.Width));
             int h = Math.Max(120, Math.Min(ch - y, raw.Height));

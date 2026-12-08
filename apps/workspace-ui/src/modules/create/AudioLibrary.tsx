@@ -1335,8 +1335,34 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     }
   };
 
-  const handlePlayInLxMusic = async (title: string, artist?: string, trackKey?: string) => {
+  const invokeLxWithQuery = (query?: string): boolean => {
+    if (!inShell) return false;
+    try {
+      const fn = openLxMusic as unknown as (q?: string) => boolean | void;
+      return Boolean(fn(query));
+    } catch {
+      return false;
+    }
+  };
+
+  const handlePlayInLxMusic = async (
+    title: string,
+    artist?: string,
+    trackKey?: string,
+    matchedPlayItem?: ActivePlayItem | null,
+    matchedQueue?: ActivePlayItem[]
+  ) => {
     const key = trackKey || title;
+    const query = `${title} ${artist || ""}`.trim();
+
+    // 1. 若花花曲库已收录该曲目（streamV2Url / cloud streamUrl），零延迟立即在内置播放器开播！
+    if (matchedPlayItem) {
+      startPlayback(matchedPlayItem, matchedQueue && matchedQueue.length > 0 ? matchedQueue : [matchedPlayItem]);
+    }
+
+    // 2. 桌面壳内立即带参数调用 openLxMusic(query)，直达洛雪搜索并播放该曲目！
+    const desktopLaunched = invokeLxWithQuery(query);
+
     setPlayingLxId(key);
     try {
       const res = await api.post<LxMusicPlayResp>(
@@ -1344,7 +1370,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         {
           title,
           artist: artist || "",
-          query: `${title} ${artist || ""}`.trim(),
+          query,
         },
         { skipLicensePrompt: true }
       );
@@ -1352,9 +1378,10 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       if (r?.message) {
         toast.success(r.message);
       } else {
-        toast.success(`已向洛雪音乐发送播放指令：「${title}」`);
+        toast.success(`正在播放「${title}」${desktopLaunched ? " · 已同步直连洛雪音乐" : ""}`);
       }
-      if (r?.previewUrl) {
+      // 仅当曲库未命中完整音轨时，使用在线 previewUrl 放入内置播放器试听
+      if (!matchedPlayItem && r?.previewUrl) {
         const previewItem: ActivePlayItem = {
           sourceType: "local",
           id: `lx_preview_${key}`,
@@ -1367,7 +1394,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         startPlayback(previewItem, [previewItem]);
       }
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!matchedPlayItem && !desktopLaunched) {
+        toast.error(errMsg(e));
+      }
     } finally {
       setPlayingLxId("");
     }
@@ -1437,29 +1466,30 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
   };
 
   const handleLaunchLx = async (searchHint?: string) => {
-    if (searchHint) {
-      await copyText(searchHint);
+    const query = (searchHint || globalQuery || "").trim();
+    if (query) {
+      await copyText(query);
     }
     if (inShell) {
       setLaunchingLx(true);
-      if (!openLxMusic()) {
+      if (!invokeLxWithQuery(query || undefined)) {
         setLaunchingLx(false);
         toast.warning("未能与桌面壳通信");
         return;
       }
-      if (searchHint) {
-        toast.success(`已复制歌名「${searchHint}」并唤起洛雪音乐，可直接粘贴搜索原曲`);
-      }
+      toast.success(query ? `已直连洛雪音乐搜索播放「${query}」` : "已唤起洛雪音乐");
       window.setTimeout(() => setLaunchingLx(false), 1800);
       return;
     }
     if (localMeta.localMode) {
       setLaunchingLx(true);
       try {
-        const res = await api.post<{ message?: string }>("/api/v1/creation/audio-library/launch-lxmusic", {});
+        const res = await api.post<{ message?: string }>("/api/v1/creation/audio-library/launch-lxmusic", {
+          query,
+        });
         toast.success(
-          searchHint
-            ? `已复制「${searchHint}」· ${res.message || "已唤起洛雪音乐"}`
+          query
+            ? `已直连洛雪搜索「${query}」· ${res.message || "已唤起洛雪音乐"}`
             : res.message || "已唤起洛雪音乐"
         );
       } catch (e) {
@@ -1470,8 +1500,8 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       return;
     }
     toast.info(
-      searchHint
-        ? `已复制歌名「${searchHint}」，请在花花桌面端启动洛雪音乐粘贴搜索`
+      query
+        ? `已复制歌名「${query}」，请在花花桌面端启动洛雪音乐直接播放`
         : "请在花花桌面端独立启动原版洛雪音乐"
     );
   };
@@ -1713,7 +1743,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             items={[
               {
                 value: "trending",
-                label: "热门音乐汇总",
+                label: "爆款热歌榜",
                 icon: <Flame size={14} />,
                 count: trendItems.length || undefined,
               },
@@ -1742,7 +1772,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             2. 中间唯一滚动区（flex: 1 1 auto; min-height: 0; overflow-y: auto）
            ==================================================================== */}
         <div className={al.middleScroll}>
-          {/* TAB 1: 🔥 最近热门音乐汇总（海内 + 海外剧集热曲） */}
+          {/* TAB 1: 🔥 爆款热歌榜（点击任意歌曲即刻试听 & 一键直连洛雪播放） */}
           {activeTab === "trending" && (
         <div className="hh-col hh-gap-3">
           <div className={al.trendingBanner}>
@@ -1797,7 +1827,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             </div>
             <span className={al.spacer} />
             <span className="hh-xs hh-subtle">
-              共汇总 {trendItems.length} 首爆款剧集音乐 · 已自动交叉匹配云端与本地曲库
+              共汇总 {trendItems.length} 首爆款剧集音乐 · 单击任意卡片即刻试听并直连洛雪播放
             </span>
           </div>
 
@@ -1829,7 +1859,10 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                   : isLocalHit && match?.localTrack
                     ? localTrackToPlayItem(match.localTrack)
                     : null;
-                const isCardActive = Boolean(matchedPlayItem && activePlay?.id === matchedPlayItem.id);
+                const isCardActive = Boolean(
+                  (matchedPlayItem && activePlay?.id === matchedPlayItem.id) ||
+                    activePlay?.id === `lx_preview_${m.id}`
+                );
                 const rankCls =
                   m.rank === 1 ? al.rank1 : m.rank === 2 ? al.rank2 : m.rank === 3 ? al.rank3 : "";
 
@@ -1837,6 +1870,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                   <div
                     key={m.id}
                     draggable={Boolean(matchedPlayItem)}
+                    onClick={() =>
+                      void handlePlayInLxMusic(m.title, m.artist, m.id, matchedPlayItem, matchedTrendingQueue)
+                    }
                     onDragStart={(e) => {
                       if (!matchedPlayItem) return;
                       setAudioTrackDragData(e, {
@@ -1853,7 +1889,8 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                         fullPath: matchedPlayItem.fullPath,
                       });
                     }}
-                    title={matchedPlayItem ? "支持直接拖拽到剪映、花花剪辑或桌面文件夹" : undefined}
+                    style={{ cursor: "pointer" }}
+                    title="单击立即试听并直连洛雪播放；已收录曲目可按住直接拖入剪映或桌面"
                     className={`${al.trendCard} ${isCardActive ? al.trendCardActive : ""} ${matchedPlayItem ? al.dragRow : ""}`}
                   >
                     <div className={al.trendHead}>
@@ -1932,26 +1969,40 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                     </div>
 
                     {/* Smart Linked Footer */}
-                    <div className={al.trendFoot}>
+                    <div className={al.trendFoot} onClick={(e) => e.stopPropagation()}>
                       {matchedPlayItem ? (
                         <Badge tone="success" icon={<CheckCircle2 size={12} />}>
-                          {isCloudHit ? "服务器共享已收录 · 可拖拽" : "本地库已收录 · 可拖拽"}
+                          {isCloudHit ? "曲库已收录 · 秒播可拖拽" : "本地库已收录 · 秒播可拖拽"}
                         </Badge>
                       ) : (
-                        <span className="hh-xs hh-subtle">曲库暂缺实体音频，可一键上传或洛雪播放</span>
+                        <span className="hh-xs hh-subtle">单击即听 · 一键拉起洛雪直播全曲</span>
                       )}
 
                       <div className={al.trendActions}>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          icon={<Play size={12} />}
+                          loading={playingLxId === m.id}
+                          onClick={() =>
+                            void handlePlayInLxMusic(m.title, m.artist, m.id, matchedPlayItem, matchedTrendingQueue)
+                          }
+                        >
+                          立即听歌
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="soft"
+                          icon={<Music size={12} />}
+                          loading={playingLxId === m.id}
+                          onClick={() =>
+                            void handlePlayInLxMusic(m.title, m.artist, m.id, matchedPlayItem, matchedTrendingQueue)
+                          }
+                        >
+                          洛雪直播
+                        </Button>
                         {matchedPlayItem ? (
                           <>
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              icon={<Play size={12} />}
-                              onClick={() => startPlayback(matchedPlayItem, matchedTrendingQueue)}
-                            >
-                              试听
-                            </Button>
                             <Button
                               size="sm"
                               variant="soft"
@@ -1982,58 +2033,27 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                             >
                               下载
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              icon={<Music size={12} />}
-                              loading={playingLxId === m.id}
-                              onClick={() => void handlePlayInLxMusic(m.title, m.artist, m.id)}
-                            >
-                              洛雪播放
-                            </Button>
                           </>
                         ) : (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="soft"
-                              icon={<Search size={12} />}
-                              onClick={() => {
-                                setGlobalQuery(m.title.split(/[（(·\-\s]/)[0] || m.title);
-                                setActiveTab(cloudTotalCount > 0 ? "cloud" : "all");
-                              }}
-                            >
-                              曲库搜同款
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              icon={<CloudUpload size={12} />}
-                              onClick={() =>
-                                openUploadModal({
-                                  title: m.title,
-                                  artist: m.artist,
-                                  kind: "音乐",
-                                  category: moodToCloudCategory(m.moodCategory),
-                                  market: m.market === "overseas" ? "overseas" : "domestic",
-                                  dramaRef: (m.linkedDramas || [])[0] || "",
-                                  bpm: m.bpm > 0 ? String(m.bpm) : "",
-                                  tags: (m.plotScenes || []).join(","),
-                                })
-                              }
-                            >
-                              上传补齐到云端
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="soft"
-                              icon={<Music size={12} />}
-                              loading={playingLxId === m.id}
-                              onClick={() => void handlePlayInLxMusic(m.title, m.artist, m.id)}
-                            >
-                              洛雪播放
-                            </Button>
-                          </>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon={<CloudUpload size={12} />}
+                            onClick={() =>
+                              openUploadModal({
+                                title: m.title,
+                                artist: m.artist,
+                                kind: "音乐",
+                                category: moodToCloudCategory(m.moodCategory),
+                                market: m.market === "overseas" ? "overseas" : "domestic",
+                                dramaRef: (m.linkedDramas || [])[0] || "",
+                                bpm: m.bpm > 0 ? String(m.bpm) : "",
+                                tags: (m.plotScenes || []).join(","),
+                              })
+                            }
+                          >
+                            上传入库
+                          </Button>
                         )}
                       </div>
                     </div>
@@ -2318,7 +2338,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                                     startPlayback(cloudTrackToPlayItem(it), cloudItems.map(cloudTrackToPlayItem))
                                   }
                                 >
-                                  试听
+                                  立即听歌
                                 </Button>
                                 <Button
                                   size="sm"
@@ -2338,9 +2358,17 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                                 </IconButton>
                                 <IconButton
                                   size="sm"
-                                  label="洛雪音乐播放"
+                                  label="洛雪直播"
                                   disabled={playingLxId === it.id}
-                                  onClick={() => void handlePlayInLxMusic(it.title, it.artist, it.id)}
+                                  onClick={() =>
+                                    void handlePlayInLxMusic(
+                                      it.title,
+                                      it.artist,
+                                      it.id,
+                                      cloudTrackToPlayItem(it),
+                                      cloudItems.map(cloudTrackToPlayItem)
+                                    )
+                                  }
                                 >
                                   <Music size={13} />
                                 </IconButton>
@@ -2615,7 +2643,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                                     startPlayback(localTrackToPlayItem(it), localItems.map(localTrackToPlayItem))
                                   }
                                 >
-                                  试听
+                                  立即听歌
                                 </Button>
                                 <Button
                                   size="sm"
@@ -2644,9 +2672,17 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                                 </a>
                                 <IconButton
                                   size="sm"
-                                  label="洛雪音乐播放"
+                                  label="洛雪直播"
                                   disabled={playingLxId === it.id}
-                                  onClick={() => void handlePlayInLxMusic(it.name, "", it.id)}
+                                  onClick={() =>
+                                    void handlePlayInLxMusic(
+                                      it.name,
+                                      "",
+                                      it.id,
+                                      localTrackToPlayItem(it),
+                                      localItems.map(localTrackToPlayItem)
+                                    )
+                                  }
                                 >
                                   <Music size={13} />
                                 </IconButton>

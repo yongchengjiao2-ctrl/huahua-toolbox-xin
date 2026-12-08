@@ -1,10 +1,12 @@
 import { create } from "zustand";
 import { effectiveUserId, useConn } from "@/core/conn";
+import { isInDesktopShell, openCodexEditStandalone } from "@/core/desktop";
 import { setActiveTool, setMainNavHandler, syncUrl, useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
 import { useWindows } from "@/core/window";
 import { resolveTools, TOOL_DEF_MAP, type ResolvedTool, type SpaceId } from "@/registry/tools";
 import type { SettingsTab } from "@/modules/settings/SettingsCenter";
+import { toast } from "@/ui";
 
 export type DeskView = "home" | "settings" | SpaceId;
 
@@ -12,14 +14,22 @@ export type DeskView = "home" | "settings" | SpaceId;
 export const DEFAULT_TOOL_BY_SPACE: Partial<Record<SpaceId, string>> = {
   data: "overseas-drama-ranking",
   create: "yingce-collab-canvas",
-  script: "831-episode-download",
-  aiedit: "codex-edit",
+  aiedit: "huahua-edit",
   post: "series-workflow",
   skills: "skill-hub",
   lounge: "entertainment-suite",
+  script: "831-episode-download",
 };
 
 const CREATIVE_SPACES = new Set<SpaceId>(["data", "create", "script", "aiedit", "post", "skills", "lounge", "more"]);
+
+/** 桌面客户端内点击「花花剪辑」直接弹出独立任务栏窗口，不内置遮挡主工作台 */
+export function launchHuahuaEditIfDesktop(): boolean {
+  if (!isInDesktopShell()) return false;
+  openCodexEditStandalone();
+  toast.success("已打开独立「花花剪辑」软件窗口（可在底部任务栏切换）");
+  return true;
+}
 
 function lastToolStorageKey() {
   return `huahua_v7_last_tool_by_space_${effectiveUserId()}`;
@@ -34,7 +44,10 @@ function loadLastToolBySpace(): Partial<Record<SpaceId, string>> {
       const out: Partial<Record<SpaceId, string>> = {};
       for (const [k, v] of Object.entries(parsed)) {
         if (CREATIVE_SPACES.has(k as SpaceId) && typeof v === "string" && v && v !== "home") {
-          out[k as SpaceId] = v;
+          const def = TOOL_DEF_MAP.get(v);
+          if (!def?.hidden) {
+            out[k as SpaceId] = v;
+          }
         }
       }
       return out;
@@ -104,6 +117,10 @@ export function getPreferredToolForSpace(
   const spaceTools = tools.filter((t) => t.space === spaceId && t.id !== "home" && !t.hidden);
   if (spaceTools.length === 0) return undefined;
 
+  if (spaceId === "create") {
+    const canvas = spaceTools.find((t) => t.id === "yingce-collab-canvas");
+    if (canvas) return canvas;
+  }
   if (spaceId === "lounge") {
     const ent = spaceTools.find((t) => t.id === "entertainment-suite");
     if (ent) return ent;
@@ -111,6 +128,10 @@ export function getPreferredToolForSpace(
   if (spaceId === "script") {
     const t831 = spaceTools.find((t) => t.id === "831-episode-download");
     if (t831) return t831;
+  }
+  if (spaceId === "skills") {
+    const hub = spaceTools.find((t) => t.id === "skill-hub");
+    if (hub) return hub;
   }
 
   const rememberedId = lastToolBySpace[spaceId];
@@ -128,8 +149,18 @@ export function getPreferredToolForSpace(
   return spaceTools.find((t) => t.id !== "team-chat") || spaceTools[0];
 }
 
-/** 进入某分类总览（或首页 / 设置）：休闲娱乐与 831 工具箱均直接打开主体界面，无需板块总览中间页 */
+/** 进入某分类总览（或首页 / 设置）：单工具板块（花花画布 / 资产与 Skill / 831 工具箱）与休闲娱乐均直出主体界面 */
 export function showDesk(view: DeskView) {
+  if (view === "create") {
+    useDesk.getState().setView("create");
+    useWindows.getState().open("yingce-collab-canvas");
+    return;
+  }
+  if (view === "skills") {
+    useDesk.getState().setView("skills");
+    useWindows.getState().open("skill-hub");
+    return;
+  }
   if (view === "lounge") {
     useDesk.getState().setView("lounge");
     useWindows.getState().open("entertainment-suite");
@@ -157,15 +188,26 @@ export function openSpaceDirect(spaceId: SpaceId) {
     showSettings("general");
     return;
   }
-  if (spaceId === "lounge") {
-    useDesk.getState().setView("lounge");
-    useWindows.getState().open("entertainment-suite");
+  if (spaceId === "create" || spaceId === "skills" || spaceId === "lounge" || spaceId === "script") {
+    showDesk(spaceId);
     return;
   }
   const tools = resolveTools(useSession.getState().tools);
   const target = getPreferredToolForSpace(spaceId, tools, useDesk.getState().lastToolBySpace);
   if (!target) {
     showDesk(spaceId);
+    return;
+  }
+  if ((target.id === "huahua-edit" || target.id === "codex-edit") && isInDesktopShell()) {
+    launchHuahuaEditIfDesktop();
+    // 主窗体不嵌入遮挡，直接切到花花剪辑配套步骤（如封面生成）以便随时配合使用
+    const companion = tools.find((t) => t.space === "aiedit" && !t.hidden && t.id !== "huahua-edit");
+    if (companion) {
+      useDesk.getState().setView("aiedit");
+      useWindows.getState().open(companion.id);
+    } else {
+      showDesk("aiedit");
+    }
     return;
   }
   useDesk.getState().setView(spaceId);
@@ -194,18 +236,22 @@ export function installWindowNavigation() {
   if (installed) return;
   installed = true;
   setMainNavHandler((toolId, opts) => {
-    pendingNavSubToolId = opts.sub ? toolId : "";
-    if (toolId === "home") {
+    const normalizedId = toolId === "codex-edit" ? "huahua-edit" : toolId;
+    pendingNavSubToolId = opts.sub ? normalizedId : "";
+    if (normalizedId === "home") {
       useRoute.setState({ sub: {} });
       showDesk("home");
       return;
     }
-    if (toolId === "admin-settings") {
+    if (normalizedId === "admin-settings") {
       useRoute.setState({ sub: opts.sub || {} });
       showSettings("admin");
       return;
     }
-    useWindows.getState().open(toolId);
+    if (normalizedId === "huahua-edit" && launchHuahuaEditIfDesktop()) {
+      return;
+    }
+    useWindows.getState().open(normalizedId);
   });
   // 激活工具变化 → 记录该板块上次使用工具，并同步激活路由与 URL
   useWindows.subscribe((s, prev) => {
@@ -224,11 +270,13 @@ export function installWindowNavigation() {
     syncDeskUrl();
   });
   // 启动时 URL 带 ?tool=xxx：直接打开该工具窗口
-  const initialTool = useRoute.getState().toolId;
+  const rawInitial = useRoute.getState().toolId;
+  const initialTool = rawInitial === "codex-edit" ? "huahua-edit" : rawInitial;
   if (useRoute.getState().form === "main" && initialTool && initialTool !== "home") {
     useRoute.setState({ toolId: "home" });
     queueMicrotask(() => {
       if (initialTool === "admin-settings") showSettings("admin");
+      else if (initialTool === "huahua-edit" && launchHuahuaEditIfDesktop()) return;
       else useWindows.getState().open(initialTool);
     });
   }
