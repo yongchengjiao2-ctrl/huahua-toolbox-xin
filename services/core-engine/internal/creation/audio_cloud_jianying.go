@@ -1692,7 +1692,7 @@ func (s *Service) InsertAudioIntoJianyingDraft(ctx context.Context, req Jianying
 		if !ok || item == nil {
 			return nil, ErrCreationNotFound
 		}
-		f, resolvedPath, _, _, oErr := openAudioFileWithFailover(item.FullPath, item.SourceRoot, allowedRoots)
+		f, resolvedPath, _, _, oErr := s.openLibraryItemFileWithCloudFallback(ctx, item, allowedRoots)
 		if oErr != nil {
 			return nil, oErr
 		}

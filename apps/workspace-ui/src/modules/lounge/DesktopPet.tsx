@@ -198,8 +198,8 @@ const WORKFLOW_STAGES: Array<{
 }> = [
   {
     key: "stage_script",
-    title: "① 剧本拆解与 831 前期",
-    subtitle: "剧本分场统计、爽点钩子诊断、831 剧集连接与下载队列",
+    title: "① 831 网页工具箱",
+    subtitle: "内嵌 831 网页与配套辅助小工具（选集下载、定时续点、时长分组、资产上传）",
   },
   {
     key: "stage_cut",

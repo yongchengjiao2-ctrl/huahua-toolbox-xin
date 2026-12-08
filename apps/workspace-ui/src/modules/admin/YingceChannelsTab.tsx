@@ -157,9 +157,12 @@ export function YingceChannelsTab() {
   const [gwProbing, setGwProbing] = useState(false);
   const [gwProbeMsg, setGwProbeMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // 3. 各操作消耗积分额度配置表
+  // 3. 各操作消耗积分额度配置表 + 全网音乐音效库分发源
   const [scenePrices, setScenePrices] = useState<ScenePriceItem[]>(DEFAULT_SCENE_PRICES);
   const [savingPrices, setSavingPrices] = useState(false);
+  const [audioCdnBaseUrl, setAudioCdnBaseUrl] = useState("");
+  const [audioServerDir, setAudioServerDir] = useState("/data/audio-library");
+  const [savingAudioMirror, setSavingAudioMirror] = useState(false);
 
   const applyAiGatewayConfig = useCallback((cfg: any) => {
     if (!cfg) return;
@@ -219,6 +222,15 @@ export function YingceChannelsTab() {
       }
     } catch {
       /* use default list until backend route responds */
+    }
+
+    try {
+      const amRes = await api.get<any>("/api/v1/creation/audio-library/mirror-config");
+      const mc = amRes?.config || amRes;
+      if (mc?.cdnBaseUrl != null) setAudioCdnBaseUrl(String(mc.cdnBaseUrl));
+      if (mc?.serverFilesDir) setAudioServerDir(String(mc.serverFilesDir));
+    } catch {
+      /* optional */
     }
   }, [applyAiGatewayConfig]);
 
@@ -974,6 +986,62 @@ export function YingceChannelsTab() {
                 保存语音与 AI 后台挂载配置
               </Button>
             </div>
+          </Panel>
+
+          <Panel
+            title="全网音乐音效库云端分发源配置（让所有花花用户外网共用整套 2.6 万+ 音乐音效库）"
+            subtitle="解决外网用户无法访问内网共享盘的问题：将曲库上传至对象存储（OSS/COS/R2）或云服务器 /data/audio-library 目录后，全国所有客户端均可在线秒播并一键导入剪映"
+            icon={<Plug />}
+            actions={
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Save size={14} />}
+                loading={savingAudioMirror}
+                onClick={async () => {
+                  setSavingAudioMirror(true);
+                  try {
+                    await api.put("/api/v1/creation/audio-library/mirror-config", {
+                      cdnBaseUrl: audioCdnBaseUrl.trim(),
+                      serverFilesDir: audioServerDir.trim(),
+                      autoSyncIndex: true,
+                    });
+                    toast.success("已保存全网音乐音效库云端分发源配置");
+                  } catch (e) {
+                    toast.error(errMsg(e));
+                  } finally {
+                    setSavingAudioMirror(false);
+                  }
+                }}
+              >
+                保存音效库全网分发配置
+              </Button>
+            }
+          >
+            <FormGrid cols={2}>
+              <Field
+                label="方案一（推荐）：对象存储 / CDN 音频加速根地址"
+                hint="将音效库按原相对目录传至阿里云 OSS / 腾讯云 COS / Cloudflare R2 后填入域名，免占云服务器带宽"
+              >
+                <Input
+                  mono
+                  value={audioCdnBaseUrl}
+                  onChange={(e) => setAudioCdnBaseUrl(e.target.value)}
+                  placeholder="例如 https://audio-cdn.yourdomain.com（留空则走右侧服务器目录直传）"
+                />
+              </Field>
+              <Field
+                label="方案二：云服务器本地曲库挂载目录"
+                hint="也可直接将音效文件夹与 audio-index.json 上传到云服务器的此目录下对外流式分发"
+              >
+                <Input
+                  mono
+                  value={audioServerDir}
+                  onChange={(e) => setAudioServerDir(e.target.value)}
+                  placeholder="/data/audio-library"
+                />
+              </Field>
+            </FormGrid>
           </Panel>
         </div>
       )}

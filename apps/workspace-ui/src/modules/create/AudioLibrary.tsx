@@ -37,7 +37,7 @@ import {
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, downloadFile, errMsg, qs } from "@/core/api";
-import { authMediaUrl, effectiveUserId, isAdmin } from "@/core/conn";
+import { DEFAULT_OFFICIAL_CLOUD_URL, authMediaUrl, effectiveUserId, isAdmin, useConn } from "@/core/conn";
 import {
   getCachedNativeCapabilities,
   getNativeCapabilities,
@@ -661,6 +661,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             pageSize: 50,
           })}`
         );
+        const count = Number(res.meta?.totalCount ?? res.meta?.mountedIndexCount ?? res.total ?? (res.items || []).length);
         setLocalMeta(res.meta || {});
         setLocalItems(res.items || []);
         setLocalTotal(res.total ?? (res.items || []).length);
@@ -668,8 +669,10 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         if (typeof res.meta?.cloudCount === "number") {
           setCloudTotalCount(res.meta.cloudCount);
         }
+        return count;
       } catch (e) {
         setLocalError(e);
+        return -1;
       } finally {
         setLocalLoading(false);
       }
@@ -733,11 +736,61 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     }
   }, [debouncedQuery, refreshTrendingMatches, trendMarket, trendMood, trendPeriod]);
 
-  // Initial mount: load Jianying drafts + counts cleanly
+  const [syncingCloudCatalog, setSyncingCloudCatalog] = useState(false);
+  const autoCloudSyncTriedRef = useRef(false);
+
+  const resolveOfficialCloudOrigin = useCallback(() => {
+    const conn = useConn.getState();
+    if (conn.mode === "remote" && conn.remoteUrl) {
+      return conn.remoteUrl.replace(/\/+$/, "");
+    }
+    return DEFAULT_OFFICIAL_CLOUD_URL;
+  }, []);
+
+  const handleSyncCatalogFromCloud = useCallback(
+    async (silent = false) => {
+      if (syncingCloudCatalog) return;
+      setSyncingCloudCatalog(true);
+      try {
+        const serverUrl = resolveOfficialCloudOrigin();
+        const res = await api.post<{ ok?: boolean; syncedCount?: number }>(
+          "/api/v1/creation/audio-library/sync-from-cloud",
+          { serverUrl },
+          { skipAuthPrompt: true, skipLicensePrompt: true }
+        );
+        const cnt = Number(res?.syncedCount || 0);
+        if (cnt > 0) {
+          if (!silent) toast.success(`已从官方云端同步 ${cnt.toLocaleString()} 首全套音乐音效库目录！`);
+          await loadLocalLibrary({ page: 1 });
+        } else if (!silent) {
+          toast.info("已连接官方云端曲库（站长在服务器上传曲库目录后即可自动拉取全套曲目）");
+        }
+      } catch (e) {
+        if (!silent) toast.warning("同步云端曲库索引暂不可用：" + errMsg(e));
+      } finally {
+        setSyncingCloudCatalog(false);
+      }
+    },
+    [loadLocalLibrary, resolveOfficialCloudOrigin, syncingCloudCatalog]
+  );
+
+  // Initial mount: load Jianying drafts + bind cloud audio mirror + counts cleanly
   useEffect(() => {
     void loadJianyingDrafts();
     void loadCloudLibrary({ page: 1 });
-    void loadLocalLibrary({ page: 1 });
+    void api
+      .put(
+        "/api/v1/creation/audio-library/mirror-config",
+        { officialServerUrl: resolveOfficialCloudOrigin(), autoSyncIndex: true },
+        { skipAuthPrompt: true, skipLicensePrompt: true }
+      )
+      .catch(() => {});
+    void loadLocalLibrary({ page: 1 }).then((cnt) => {
+      if (!autoCloudSyncTriedRef.current && cnt === 0) {
+        autoCloudSyncTriedRef.current = true;
+        void handleSyncCatalogFromCloud(true);
+      }
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -2349,20 +2402,26 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         <div className="hh-col hh-gap-3">
           {localMeta.smbOffline && (
             <Alert
-              tone="warning"
-              title="内网共享音效盘（192.168.110.221 / 220）当前离线"
+              tone="info"
+              title="已启用全网云端曲库直连模式（非本地共享盘环境自动通过网络试听并按需缓存）"
               actions={
                 <div className="hh-row hh-gap-2">
-                  <Button size="sm" variant="primary" icon={<Cloud size={13} />} onClick={() => setActiveTab("cloud")}>
-                    切换云端共享曲库
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<CloudDownload size={13} />}
+                    loading={syncingCloudCatalog}
+                    onClick={() => void handleSyncCatalogFromCloud(false)}
+                  >
+                    从云端同步全套曲库
                   </Button>
-                  <Button size="sm" icon={<FolderPlus size={13} />} onClick={() => setActiveTab("local")}>
-                    扫描本机目录
+                  <Button size="sm" icon={<Cloud size={13} />} onClick={() => setActiveTab("cloud")}>
+                    查看云端共享上传曲库
                   </Button>
                 </div>
               }
             >
-              检测到办公室局域网共享盘不可达，页面仍可极速检索 {totalLocalIndexed.toLocaleString()} 首曲库目录；如需随时试听与下载，推荐使用「☁️ 云端共享曲库」或在本机扫描本地音效文件夹。
+              当前电脑不在工作室本地局域网共享盘环境，系统已自动切换为全网云端直连：点击任意曲目即可通过服务器/CDN 边下边播、自动缓存至本机并直接导入剪映草稿。
             </Alert>
           )}
 
@@ -2405,6 +2464,15 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
               style={{ width: 96 }}
             />
             <span className={al.spacer} />
+            <Button
+              size="sm"
+              variant="soft"
+              icon={<CloudDownload size={13} />}
+              loading={syncingCloudCatalog}
+              onClick={() => void handleSyncCatalogFromCloud(false)}
+            >
+              云端同步全库
+            </Button>
             <Button size="sm" icon={<RefreshCw size={13} />} onClick={() => void loadLocalLibrary()}>
               刷新
             </Button>
@@ -2413,7 +2481,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
           <Panel
             title="全量音效与配乐索引目录"
             icon={<Headphones />}
-            subtitle={`命中 ${localTotal.toLocaleString()} 首 · 第 ${localPage} / ${localTotalPages} 页（点击任意行即刻边下边播，支持一键推送到云端共享）`}
+            subtitle={`命中 ${localTotal.toLocaleString()} 首 · 第 ${localPage} / ${localTotalPages} 页（全网用户点击即刻边下边播，支持一键无损导入剪映）`}
             flush
           >
             {localLoading && localItems.length === 0 ? (
@@ -2428,11 +2496,24 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
               <EmptyState
                 cat
                 compact
-                title={totalLocalIndexed === 0 ? "尚未加载本地音效库索引" : "没有找到匹配的音效或配乐"}
+                title={totalLocalIndexed === 0 ? "点击同步即可加载全网共享音乐音效库" : "没有找到匹配的音效或配乐"}
                 description={
                   totalLocalIndexed === 0
-                    ? "请前往「📂 本地扫描与目录」选择本地音效文件夹一键建索引，或切换到「☁️ 云端共享曲库」"
+                    ? "点击下方「从官方云端同步全套曲库」即可拉取完整音乐音效索引并在线试听/导入剪映，也可在「📂 本地扫描与目录」挂载本地音效盘"
                     : "尝试更换搜索关键词、放宽时长/BPM 筛选或切换类型"
+                }
+                action={
+                  totalLocalIndexed === 0 ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<CloudDownload size={14} />}
+                      loading={syncingCloudCatalog}
+                      onClick={() => void handleSyncCatalogFromCloud(false)}
+                    >
+                      从官方云端同步全套曲库
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : (

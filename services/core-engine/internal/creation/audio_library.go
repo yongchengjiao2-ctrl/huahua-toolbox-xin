@@ -449,8 +449,10 @@ func (s *Service) resolvePrimaryAudioIndexPaths() []string {
 		if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
 			add(filepath.Join(localApp, "HuahuaToolbox", "音乐音效索引只读缓存.json"))
 		}
-		add(filepath.Join(s.stateDir, "audio-index.json"))
 	}
+	add(filepath.Join(s.stateDir, "audio-index.json"))
+	add(filepath.Join(s.audioLibraryDataDir(), "audio-index.json"))
+	add(filepath.Join(s.audioLibraryDataDir(), "音乐音效索引只读缓存.json"))
 	return paths
 }
 
@@ -947,11 +949,8 @@ func (s *Service) ServeLibraryAudioStream(w http.ResponseWriter, r *http.Request
 	if !ok || item == nil {
 		return ErrCreationNotFound
 	}
-	if strings.TrimSpace(item.FullPath) == "" {
-		return fmt.Errorf("%w: 该音轨未包含有效源文件路径", ErrCreationNotFound)
-	}
 
-	f, resolvedPath, mimeType, failoverUsed, err := openAudioFileWithFailover(item.FullPath, item.SourceRoot, allowedRoots)
+	f, resolvedPath, mimeType, failoverUsed, err := s.openLibraryItemFileWithCloudFallback(r.Context(), item, allowedRoots)
 	if err != nil {
 		return err
 	}
@@ -1102,7 +1101,7 @@ func (s *Service) CopyAudioToDir(trackID, targetDir string) (map[string]any, err
 	if cleanTarget == "" {
 		return nil, fmt.Errorf("%w: 请先选择目标文件夹（如剪映素材目录）", ErrCreationBadInput)
 	}
-	in, srcPath, _, _, err := openAudioFileWithFailover(item.FullPath, item.SourceRoot, allowedRoots)
+	in, srcPath, _, _, err := s.openLibraryItemFileWithCloudFallback(nil, item, allowedRoots)
 	if err != nil {
 		return nil, err
 	}

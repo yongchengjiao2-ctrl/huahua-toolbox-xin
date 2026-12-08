@@ -104,9 +104,9 @@ export const SPACES: SpaceDef[] = [
   },
   {
     id: "script",
-    name: "831 助手",
-    eyebrow: "831 SCRIPT",
-    desc: "831 助手工作台、批量分析、剧本查看器、添加剧本、批量上传资产图与剧本下载。",
+    name: "831 工具箱",
+    eyebrow: "831 TOOLBOX",
+    desc: "831 网页内嵌工作台与配套辅助工具箱，右侧工具箱内全部辅助小工具均可直接使用。",
     color: "#4F95FF",
     color2: "#38BDF8",
     icon: BookOpen,
@@ -257,13 +257,13 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "cover-generator", space: "create", icon: Brush, short: "封面生成", highlight: "批量出图", component: L(() => import("@/modules/create/CoverGenerator")) },
   { id: "copywriting", space: "create", icon: PenLine, short: "文案处理", component: L(() => import("@/modules/create/Copywriting")) },
 
-  // ---- 3. 831 助手
-  { id: "831-episode-download", space: "script", icon: Download, short: "831 助手工作台", featured: true, highlight: "内置插件·采集", layout: "flush", component: L(() => import("@/modules/script/EpisodeDownload")) },
-  { id: "831-batch-analysis", space: "script", icon: ChartPie, short: "批量分析", featured: true, highlight: "智能分组", layout: "flush", component: L(() => import("@/modules/script/BatchAnalysis")) },
-  { id: "script-viewer", space: "script", icon: BookOpenText, short: "剧本查看器", featured: true, highlight: "分角色高亮", layout: "flush", component: L(() => import("@/modules/script/ScriptViewer")) },
-  { id: "831-add-script", space: "script", icon: FilePlus2, short: "添加剧本", layout: "flush", component: L(() => import("@/modules/script/AddScript")) },
-  { id: "831-asset-upload", space: "script", icon: ImageUp, short: "批量上传资产图", layout: "flush", component: L(() => import("@/modules/script/AssetUpload")) },
-  { id: "831-script-download", space: "script", icon: FileDown, short: "剧本一键下载", layout: "flush", component: L(() => import("@/modules/script/ScriptDownload")) },
+  // ---- 3. 831 工具箱（内嵌 831 网页 + 右侧内置全套辅助小工具，不与花花原生剧本混用）
+  { id: "831-episode-download", space: "script", icon: Download, short: "831 工具箱", featured: true, highlight: "网页工具箱", layout: "flush", component: L(() => import("@/modules/script/EpisodeDownload")) },
+  { id: "831-batch-analysis", space: "script", icon: ChartPie, short: "批量分析", hidden: true, layout: "flush", component: L(() => import("@/modules/script/BatchAnalysis")) },
+  { id: "script-viewer", space: "script", icon: BookOpenText, short: "章节查看", hidden: true, layout: "flush", component: L(() => import("@/modules/script/ScriptViewer")) },
+  { id: "831-add-script", space: "script", icon: FilePlus2, short: "分场上传", hidden: true, layout: "flush", component: L(() => import("@/modules/script/AddScript")) },
+  { id: "831-asset-upload", space: "script", icon: ImageUp, short: "批量上传资产图", hidden: true, layout: "flush", component: L(() => import("@/modules/script/AssetUpload")) },
+  { id: "831-script-download", space: "script", icon: FileDown, short: "章节归档导出", hidden: true, layout: "flush", component: L(() => import("@/modules/script/ScriptDownload")) },
 
   // ---- 4. 花花剪辑
   { id: "codex-edit", space: "aiedit", icon: SquareTerminal, short: "花花剪辑", featured: true, highlight: "AI 实时剪辑", layout: "flush", component: L(() => import("@/modules/editing/CodexEdit")) },

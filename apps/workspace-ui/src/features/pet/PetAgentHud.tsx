@@ -73,12 +73,10 @@ const CHANNEL_DECKS: Record<Exclude<ChannelDeckKey, "all_tools">, { label: strin
     ],
   },
   script_831: {
-    label: "剧本",
+    label: "831工具箱",
     items: [
-      { label: "统计角色与场次", prompt: "帮我解析查看这个目录下的剧本角色台词与场次统计", needFolder: true },
-      { label: "新剧本自动拆章", prompt: "录入新剧本《风雪龙王》：第一章 破庙归来\n萧战推门踏雪而入，护住苏轻雪。", needFolder: false },
-      { label: "爽点钩子分析", prompt: "对剧本执行 831 批量爽点钩子与冲突密度分析：三年之期已到，全场震惊反转", needFolder: false },
-      { label: "831 下载队列", prompt: "查看 831 助手连接状态与当前分集下载队列", needFolder: false },
+      { label: "查看 831 下载与续点任务", prompt: "查看 831 工具箱连接状态与当前分集下载队列", needFolder: false },
+      { label: "提取字幕纯净台词", prompt: "帮我提取清洗这个目录下字幕文件的纯净台词文案", needFolder: true },
     ],
   },
   creation_audio: {

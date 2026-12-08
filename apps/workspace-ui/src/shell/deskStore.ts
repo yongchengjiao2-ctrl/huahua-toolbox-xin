@@ -108,6 +108,10 @@ export function getPreferredToolForSpace(
     const ent = spaceTools.find((t) => t.id === "entertainment-suite");
     if (ent) return ent;
   }
+  if (spaceId === "script") {
+    const t831 = spaceTools.find((t) => t.id === "831-episode-download");
+    if (t831) return t831;
+  }
 
   const rememberedId = lastToolBySpace[spaceId];
   if (rememberedId) {
@@ -124,11 +128,16 @@ export function getPreferredToolForSpace(
   return spaceTools.find((t) => t.id !== "team-chat") || spaceTools[0];
 }
 
-/** 进入某分类总览（或首页 / 设置）：休闲娱乐直接进入四合一卡片大厅，无需板块总览中间页 */
+/** 进入某分类总览（或首页 / 设置）：休闲娱乐与 831 工具箱均直接打开主体界面，无需板块总览中间页 */
 export function showDesk(view: DeskView) {
   if (view === "lounge") {
     useDesk.getState().setView("lounge");
     useWindows.getState().open("entertainment-suite");
+    return;
+  }
+  if (view === "script") {
+    useDesk.getState().setView("script");
+    useWindows.getState().open("831-episode-download");
     return;
   }
   useWindows.getState().minimizeAll();

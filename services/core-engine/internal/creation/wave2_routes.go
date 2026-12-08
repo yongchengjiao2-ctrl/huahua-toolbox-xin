@@ -183,6 +183,63 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 		writeJSONResp(w, http.StatusOK, map[string]any{"ok": true, "meta": s.ReloadAudioLibrary()})
 	}))
 
+	mux.HandleFunc("/api/v1/creation/audio-library/mirror-config", wrap(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSONResp(w, http.StatusOK, map[string]any{
+				"ok":     true,
+				"config": s.GetAudioMirrorConfig(),
+			})
+		case http.MethodPost, http.MethodPut:
+			var in AudioMirrorConfig
+			if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
+				writeJSONResp(w, http.StatusBadRequest, map[string]any{"error": "曲库镜像配置格式无效"})
+				return
+			}
+			saved, err := s.SaveAudioMirrorConfig(in)
+			if err != nil {
+				writeCreationErr(w, err)
+				return
+			}
+			writeJSONResp(w, http.StatusOK, map[string]any{"ok": true, "config": saved})
+		default:
+			writeJSONResp(w, http.StatusMethodNotAllowed, map[string]any{"error": "GET, POST or PUT required"})
+		}
+	}))
+
+	mux.HandleFunc("/api/v1/creation/audio-library/export-index", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSONResp(w, http.StatusMethodNotAllowed, map[string]any{"error": "GET required"})
+			return
+		}
+		raw, _, err := s.ExportAudioIndexBytes()
+		if err != nil {
+			writeCreationErr(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=120")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(raw)
+	})
+
+	mux.HandleFunc("/api/v1/creation/audio-library/sync-from-cloud", wrap(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSONResp(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+			return
+		}
+		var req struct {
+			ServerURL string `json:"serverUrl"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req)
+		res, err := s.SyncAudioIndexFromCloud(r.Context(), req.ServerURL)
+		if err != nil {
+			writeCreationErr(w, err)
+			return
+		}
+		writeJSONResp(w, http.StatusOK, res)
+	}))
+
 	mux.HandleFunc("/api/v1/creation/audio-library/cues", wrap(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			var req struct {
