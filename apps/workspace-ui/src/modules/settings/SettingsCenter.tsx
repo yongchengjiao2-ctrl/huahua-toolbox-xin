@@ -182,17 +182,18 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
   sepBefore?: boolean;
   adminOnly?: boolean;
+  desc: string;
 }> = [
-  { id: "profile", label: "个人资料", icon: User },
-  { id: "general", label: "通用与外观", icon: Palette },
-  { id: "wage", label: "每日时薪", icon: Coins },
-  { id: "account", label: "账号与授权", icon: ShieldCheck },
-  { id: "team", label: "团队模式与费用", icon: Users },
-  { id: "runtime", label: "运行库与外置软件", icon: Cpu },
-  { id: "lounge", label: "桌宠与休闲", icon: PawPrint },
-  { id: "help", label: "客服、反馈与教程", icon: BookMarked },
-  { id: "admin", label: "管理后台", icon: SlidersHorizontal, sepBefore: true, adminOnly: true },
-  { id: "about", label: "关于花花", icon: Heart },
+  { id: "profile", label: "个人资料", icon: User, desc: "头像、昵称、签名与登录密码" },
+  { id: "general", label: "通用与外观", icon: Palette, desc: "主题强调色与工作台布局偏好" },
+  { id: "wage", label: "每日时薪", icon: Coins, desc: "薪资核算与下班提醒" },
+  { id: "account", label: "账号与授权", icon: ShieldCheck, desc: "身份、积分钱包与设备绑定" },
+  { id: "team", label: "团队与费用", icon: Users, desc: "团队席位、成员与费用明细" },
+  { id: "runtime", label: "运行库", icon: Cpu, desc: "运行库与外置软件的安装状态" },
+  { id: "lounge", label: "桌宠与休闲", icon: PawPrint, desc: "桌宠陪伴与休息小游戏" },
+  { id: "help", label: "客服与反馈", icon: BookMarked, desc: "在线客服、问题反馈与使用教程" },
+  { id: "admin", label: "管理后台", icon: SlidersHorizontal, sepBefore: true, adminOnly: true, desc: "站长管理" },
+  { id: "about", label: "关于花花", icon: Heart, desc: "版本信息与检查更新" },
 ];
 
 /* ============================================================================
@@ -828,6 +829,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
   const mid = (license && license.machineId) || resolveClientMachineId();
   const isStrictAdmin = false; // 站长后台独立部署于单独的 /admin/ 管理地址，不在前端或用户客户端展示
   const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isStrictAdmin);
+  const currentItem = NAV_ITEMS.find((item) => item.id === tab);
 
   useEffect(() => {
     setAppearance("light");
@@ -841,28 +843,45 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
 
   return (
     <div className={s.shell}>
-      <aside className={s.nav} aria-label="设置选项">
-        <div className={s.navHead}>
-          <div className={s.navTitle}>设置</div>
-          <div className={s.navSub}>个人资料、时薪、运行库与偏好</div>
+      <div className={s.top}>
+        <nav className={s.crumbs} aria-label="位置">
+          <span>设置</span>
+          <span className={s.crumbSep}>/</span>
+          <span>后台设置</span>
+          <span className={s.crumbSep}>/</span>
+          <strong>{currentItem?.label}</strong>
+        </nav>
+        <h1 className={s.pageTitle}>后台设置</h1>
+        <p className={s.pageDesc}>管理个人资料、时薪、账号授权、运行库与界面偏好，修改即时生效。</p>
+      </div>
+
+      <section className={s.tileCard} aria-label="设置选项">
+        <div className={s.tileCardHead}>
+          <span className={s.tileCardTitle}>设置分类</span>
+          <span className={s.tileCardSub}>{currentItem?.desc}</span>
         </div>
-        {visibleNavItems.map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <div key={item.id}>
-              {item.sepBefore && <div className={s.navSep} />}
-              <button className={clsx(s.navItem, active && s.navItemActive)} onClick={() => setTab(item.id)}>
-                <Icon />
-                <span style={{ flex: 1 }}>{item.label}</span>
-                {item.id === "wage" && <Badge tone="accent">实时</Badge>}
-                {item.adminOnly && isStrictAdmin && <Badge tone="accent">管理</Badge>}
-                {item.id === "about" && hasNewUpdate && <Badge tone="accent">新版本</Badge>}
+        <div className={s.tiles}>
+          {visibleNavItems.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                className={clsx(s.tile, active && s.tileActive)}
+                onClick={() => setTab(item.id)}
+                aria-current={active ? "page" : undefined}
+              >
+                <span className={s.tileIcon}>
+                  <Icon />
+                </span>
+                <span className={s.tileLabel}>{item.label}</span>
+                {item.id === "wage" && <i className={s.tileDot} title="实时" />}
+                {item.id === "about" && hasNewUpdate && <i className={s.tileDot} title="新版本" />}
               </button>
-            </div>
-          );
-        })}
-      </aside>
+            );
+          })}
+        </div>
+      </section>
 
       <div className={s.content}>
         <div className={clsx(s.inner, (tab === "admin" || tab === "runtime" || tab === "team") && s.innerWide)}>
@@ -874,7 +893,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             <>
               <div className={s.secHead}>
                 <h2 className={s.secTitle}>通用与外观</h2>
-                <p className={s.secDesc}>已默认锁定舒适护眼的暖白工作室界面，可自由搭配主题强调色与工作台布局偏好。</p>
+                <p className={s.secDesc}>默认使用晴空玻璃浅色界面，可自由搭配主题强调色与工作台布局偏好。</p>
               </div>
 
               <div className={s.group}>
@@ -897,11 +916,11 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                       <div className={s.rowMain}>
                         <div className={s.rowTitle}>
                           <Sun size={15} style={{ color: "var(--accent)" }} />
-                          <span>花花暖白工作室（默认锁定）</span>
-                          <Badge tone="accent">护眼暖白 #FAF8F4</Badge>
+                          <span>晴空玻璃工作室（默认）</span>
+                          <Badge tone="accent">柔光浅色</Badge>
                         </div>
                         <div className={s.rowDesc}>
-                          采用柔和奶油暖白纸感底色与高对比深褐墨字，长时间分镜创作与审片不易视觉疲劳。
+                          蓝紫柔光渐变底色搭配白色磨砂玻璃卡片，层次清晰、长时间创作不易视觉疲劳。
                         </div>
                       </div>
                     </div>
@@ -994,7 +1013,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   <div className={s.row}>
                     <div className={s.rowMain}>
                       <div className={s.rowTitle}>花花星点艺术开屏（按需欣赏）</div>
-                      <div className={s.rowDesc}>默认关闭以保证秒进暖白工作台；需要欣赏时可点击重播开屏或打开分镜台</div>
+                      <div className={s.rowDesc}>默认关闭以保证秒进工作台；需要欣赏时可点击重播开屏或打开分镜台</div>
                     </div>
                     <div className={s.rowControl}>
                       <Button

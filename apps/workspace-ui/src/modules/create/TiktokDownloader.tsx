@@ -369,7 +369,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
               onClick={() => handleLaunchStandalone(false)}
             >
               <Rocket size={14} />
-              <span>🚀 启动本机「TikTok 短剧下载器 2.2.0」独立客户端</span>
+              <span>启动本机「TikTok 短剧下载器 2.2.0」独立客户端</span>
             </button>
 
             <button

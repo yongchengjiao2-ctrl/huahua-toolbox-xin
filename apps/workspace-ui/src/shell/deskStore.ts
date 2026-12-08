@@ -9,7 +9,7 @@ import { resolveTools, TOOL_DEF_MAP, type ResolvedTool, type SpaceId } from "@/r
 import type { SettingsTab } from "@/modules/settings/SettingsCenter";
 import { toast } from "@/ui";
 
-export type DeskView = "home" | "settings" | SpaceId;
+export type DeskView = "home" | "settings" | "all" | SpaceId;
 
 /** 多窗口工作台布局模式：单窗口全铺 | 苹果 Mac 台前调度切屏 | 自由分屏位置任选 */
 export type MultiLayoutMode = "single" | "stage" | "split";
@@ -370,6 +370,7 @@ interface DeskStore {
 
 const VALID: string[] = [
   "home",
+  "all",
   "settings",
   "preselect",
   "data",

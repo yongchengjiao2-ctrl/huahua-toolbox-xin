@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Check, ChevronDown, ChevronRight, ExternalLink, LogIn, MessageCircle, Star } from "lucide-react";
+import { Check, ChevronDown, Crown, ChevronRight, ExternalLink, LogIn, MessageCircle, Star } from "lucide-react";
 import { useConn } from "@/core/conn";
 import { isInDesktopShell, openDetachedTool } from "@/core/desktop";
 import { clsx } from "@/core/format";
@@ -82,7 +82,9 @@ export function MacTopBar() {
     <header className="hh-header hh-topbar">
       <div className="hh-topbar__crumbs">
         {deskView === "settings" && !focusedTool ? (
-          <span className="hh-topbar__title">设置</span>
+          <span className="hh-topbar__title">后台设置</span>
+        ) : deskView === "all" && !focusedTool ? (
+          <span className="hh-topbar__title">更多功能</span>
         ) : (
           <>
             {space && space.id !== "home" ? (
@@ -90,7 +92,7 @@ export function MacTopBar() {
                 {space.name}
               </button>
             ) : (
-              <span className={clsx(focusedTool ? "hh-topbar__space" : "hh-topbar__title")}>首页</span>
+              <span className={clsx(focusedTool ? "hh-topbar__space" : "hh-topbar__title")}>工作台</span>
             )}
             {focusedTool && (focusedTool.name !== space?.name || siblings.length > 1) && (
               <>
@@ -133,6 +135,10 @@ export function MacTopBar() {
             <span>登录</span>
           </button>
         )}
+        <button type="button" className="hh-topbar__upgrade" onClick={() => navigate("membership-center")}>
+          <Crown size={13} />
+          <span>升级套餐</span>
+        </button>
         <AccountButton />
       </div>
     </header>

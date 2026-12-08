@@ -1,145 +1,169 @@
-import { useMemo } from "react";
-import { LayoutGrid, PanelLeftClose, PanelLeftOpen, Rows3, Search, Settings, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, LayoutGrid, PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
 import { clsx } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
 import { navigate } from "@/core/router";
-import { useUi } from "@/core/ui-store";
 import { useWindows } from "@/core/window";
 import type { SpaceId } from "@/registry/tools";
-import { HuahuaLogo } from "@/ui";
-import { showSettings } from "../deskStore";
-import { useTools } from "../useTools";
-import { goSpace, MAC_SPACES, useCurrentSpaceId, useMac, useRunningIds } from "./macStore";
+import { HuahuaLogo, PawPrint } from "@/ui";
+import { showDesk, showSettings } from "../deskStore";
+import { useVisibleTools } from "../useTools";
+import { goSpace, MAC_SPACES, useCurrentSpaceId, useRunningIds } from "./macStore";
 
 /**
- * 全新侧边栏（参考 macOS 访达 / 系统设置的来源列表）：
- * 品牌 → 搜索 → 工作空间（单色图标 + 名称）→ 运行中 → 底部调度中心 / 启动台 / 设置。
- * 无彩色色块、无数字徽标，选中项只用浅色底 + 强调色图标表达。
+ * 分组侧边栏（参考百度一念工作台）：
+ * 工作台 → 各创作空间（可展开，子项为该空间内的工具）→ 底部更多功能 / 设置。
+ * 白色玻璃底，选中子项为浅蓝胶囊 + 蓝色文字。
  */
 export function MacSidebar() {
   const collapsed = usePrefs((s) => s.compactSidebar);
   const current = useCurrentSpaceId();
-  const running = useRunningIds();
   const focusedId = useWindows((s) => s.focusedId);
-  const closeWin = useWindows((s) => s.close);
-  const tools = useTools();
-  const byId = useMemo(() => new Map(tools.map((t) => [t.id, t])), [tools]);
+  const tools = useVisibleTools();
+  const running = useRunningIds();
+  const runningSet = useMemo(() => new Set(running), [running]);
+  const [open, setOpen] = useState<Set<string>>(() => new Set([String(current)]));
 
-  const runningSpaces = useMemo(() => {
-    const set = new Set<SpaceId>();
-    for (const id of running) {
-      const t = byId.get(id);
-      if (t) set.add(t.space);
+  // 进入某个空间时自动展开它
+  useEffect(() => {
+    setOpen((prev) => (prev.has(String(current)) ? prev : new Set(prev).add(String(current))));
+  }, [current]);
+
+  const toolsBySpace = useMemo(() => {
+    const m = new Map<SpaceId, typeof tools>();
+    for (const t of tools) {
+      if (t.id === "home") continue;
+      const arr = m.get(t.space) || [];
+      arr.push(t);
+      m.set(t.space, arr);
     }
-    return set;
-  }, [running, byId]);
+    return m;
+  }, [tools]);
 
-  const runningTools = running
-    .map((id) => byId.get(id))
-    .filter((t): t is NonNullable<typeof t> => Boolean(t));
+  const toggleGroup = (id: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
-  const toggle = () => usePrefs.getState().setCompactSidebar(!collapsed);
+  const toggleCollapsed = () => usePrefs.getState().setCompactSidebar(!collapsed);
+  const spaces = MAC_SPACES.filter((s) => s.id !== "home");
+  const HomeIcon = MAC_SPACES[0].icon;
 
   return (
     <aside className={clsx("hh-sb", collapsed && "hh-sb--collapsed")} aria-label="侧边栏">
       <div className="hh-sb__brand">
-        <button type="button" className="hh-sb__brand-btn" onClick={() => goSpace("home")} title="回到首页">
-          <HuahuaLogo size={26} />
-          {!collapsed && <span className="hh-sb__brand-name">花花工具箱</span>}
+        <button type="button" className="hh-sb__brand-btn" onClick={() => goSpace("home")} title="回到工作台">
+          <HuahuaLogo size={30} />
+          {!collapsed && (
+            <span className="hh-sb__brand-text">
+              <strong>花花工具箱</strong>
+              <em>HUAHUA STUDIO</em>
+            </span>
+          )}
         </button>
-        {!collapsed && (
-          <button type="button" className="hh-sb__icon" onClick={toggle} title="收起侧边栏 (Ctrl+B)" aria-label="收起侧边栏">
-            <PanelLeftClose size={16} />
-          </button>
-        )}
       </div>
 
-      {collapsed ? (
-        <button type="button" className="hh-sb__item" onClick={toggle} title="展开侧边栏 (Ctrl+B)" aria-label="展开侧边栏">
-          <span className="hh-sb__item-icon">
-            <PanelLeftOpen />
-          </span>
-        </button>
-      ) : (
-        <button type="button" className="hh-sb__search" onClick={() => useUi.getState().setPaletteOpen(true)}>
-          <Search size={14} />
-          <span>搜索</span>
-          <kbd>Ctrl K</kbd>
-        </button>
-      )}
-
       <nav className="hh-sb__scroll">
-        {!collapsed && <div className="hh-sb__label">工作空间</div>}
-        {MAC_SPACES.map((sp) => {
+        <button
+          type="button"
+          className={clsx("hh-sb__item hh-sb__item--top", current === "home" && !focusedId && "hh-sb__item--active")}
+          onClick={() => showDesk("home")}
+          title="工作台"
+        >
+          <span className="hh-sb__item-icon">
+            <HomeIcon />
+          </span>
+          {!collapsed && <span className="hh-sb__item-name">工作台</span>}
+        </button>
+
+        {spaces.map((sp) => {
           const Icon = sp.icon;
-          const active = current === sp.id;
+          const list = toolsBySpace.get(sp.id) || [];
+          const multi = list.length > 1;
+          const isOpen = open.has(sp.id) && multi && !collapsed;
+          const inSpace = current === sp.id;
+          const live = list.some((t) => runningSet.has(t.id));
           return (
-            <button
-              key={sp.id}
-              type="button"
-              className={clsx("hh-sb__item", active && "hh-sb__item--active")}
-              onClick={() => goSpace(sp.id)}
-              title={collapsed ? sp.name : sp.desc}
-              aria-current={active ? "page" : undefined}
-            >
-              <span className="hh-sb__item-icon">
-                <Icon />
-              </span>
-              {!collapsed && <span className="hh-sb__item-name">{sp.name}</span>}
-              {runningSpaces.has(sp.id) && !active && <span className="hh-sb__live" title="有工具在后台运行" />}
-            </button>
+            <div key={sp.id} className={clsx("hh-sb__group", isOpen && "hh-sb__group--open")}>
+              <button
+                type="button"
+                className={clsx(
+                  "hh-sb__item hh-sb__item--top",
+                  inSpace && (!multi || collapsed) && "hh-sb__item--active",
+                  inSpace && multi && !collapsed && "hh-sb__item--current"
+                )}
+                onClick={() => {
+                  if (multi && !collapsed) {
+                    toggleGroup(sp.id);
+                    if (!inSpace) goSpace(sp.id);
+                  } else goSpace(sp.id);
+                }}
+                title={sp.name}
+              >
+                <span className="hh-sb__item-icon">
+                  <Icon />
+                </span>
+                {!collapsed && <span className="hh-sb__item-name">{sp.name}</span>}
+                {!collapsed && live && !isOpen && <span className="hh-sb__live" />}
+                {!collapsed && multi && <ChevronDown size={14} className="hh-sb__chev" />}
+              </button>
+              {isOpen && (
+                <div className="hh-sb__children">
+                  {list.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={clsx("hh-sb__sub", focusedId === t.id && "hh-sb__sub--active")}
+                      onClick={() => navigate(t.id)}
+                      title={t.description || t.name}
+                    >
+                      <span className="hh-ellipsis">{t.short || t.name}</span>
+                      {runningSet.has(t.id) && focusedId !== t.id && <span className="hh-sb__live" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           );
         })}
-
-        {!collapsed && runningTools.length > 0 && (
-          <>
-            <div className="hh-sb__label hh-sb__label--gap">运行中</div>
-            {runningTools.map((t) => {
-              const Icon = t.Icon;
-              const active = focusedId === t.id;
-              return (
-                <div key={t.id} className={clsx("hh-sb__item hh-sb__item--sub", active && "hh-sb__item--active")}>
-                  <button type="button" className="hh-sb__item-main" onClick={() => navigate(t.id)} title={t.name}>
-                    <span className="hh-sb__item-icon">
-                      <Icon />
-                    </span>
-                    <span className="hh-sb__item-name">{t.short || t.name}</span>
-                  </button>
-                  <button type="button" className="hh-sb__close" onClick={() => closeWin(t.id)} aria-label={`关闭 ${t.name}`} title="关闭">
-                    <X size={12} />
-                  </button>
-                </div>
-              );
-            })}
-          </>
-        )}
       </nav>
 
       <div className="hh-sb__foot">
-        <button type="button" className="hh-sb__item" onClick={() => useMac.getState().openMission(true)} title="调度中心：左右滑动选择空间 (F3)">
-          <span className="hh-sb__item-icon">
-            <Rows3 />
-          </span>
-          {!collapsed && <span className="hh-sb__item-name">调度中心</span>}
-          {!collapsed && <kbd>F3</kbd>}
-        </button>
-        <button type="button" className="hh-sb__item" onClick={() => useMac.getState().openLaunchpad(true)} title="启动台：全部工具 (F4)">
+        {!collapsed && (
+          <div className="hh-sb__paws" aria-hidden="true">
+            <PawPrint size={10} />
+            <PawPrint size={12} />
+            <PawPrint size={10} />
+          </div>
+        )}
+        <button
+          type="button"
+          className={clsx("hh-sb__item hh-sb__item--top", current === "all" && "hh-sb__item--active")}
+          onClick={() => showDesk("all")}
+          title="更多功能"
+        >
           <span className="hh-sb__item-icon">
             <LayoutGrid />
           </span>
-          {!collapsed && <span className="hh-sb__item-name">全部工具</span>}
-          {!collapsed && <kbd>F4</kbd>}
+          {!collapsed && <span className="hh-sb__item-name">更多功能</span>}
         </button>
         <button
           type="button"
-          className={clsx("hh-sb__item", current === "settings" && "hh-sb__item--active")}
+          className={clsx("hh-sb__item hh-sb__item--top", current === "settings" && "hh-sb__item--active")}
           onClick={() => showSettings("general")}
           title="设置"
         >
           <span className="hh-sb__item-icon">
             <Settings />
           </span>
-          {!collapsed && <span className="hh-sb__item-name">设置</span>}
+          {!collapsed && <span className="hh-sb__item-name">后台设置</span>}
+        </button>
+        <button type="button" className="hh-sb__item hh-sb__item--top hh-sb__collapse" onClick={toggleCollapsed} title="收起 / 展开侧边栏 (Ctrl+B)">
+          <span className="hh-sb__item-icon">{collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}</span>
+          {!collapsed && <span className="hh-sb__item-name">收起侧边栏</span>}
         </button>
       </div>
     </aside>

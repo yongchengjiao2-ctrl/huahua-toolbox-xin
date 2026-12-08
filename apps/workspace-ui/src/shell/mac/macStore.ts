@@ -80,11 +80,11 @@ export const useMac = create<MacStore>((set, get) => ({
 export const MAC_SPACES: SpaceDef[] = (() => {
   const home: SpaceDef = SPACES.find((s) => s.id === "home") || {
     id: "home",
-    name: "首页桌面",
+    name: "工作台",
     eyebrow: "HOME",
     desc: "今日概览、核心创作流水线与备忘录。",
-    color: "#5F6B7D",
-    color2: "#7C8798",
+    color: "#4F7CFF",
+    color2: "#8A5CFF",
     icon: House,
     inSidebar: true,
   };
@@ -92,7 +92,7 @@ export const MAC_SPACES: SpaceDef[] = (() => {
   return [home, ...rest];
 })();
 
-export const MAC_SPACE_INDEX = new Map<SpaceId, number>(MAC_SPACES.map((s, i) => [s.id, i]));
+export const MAC_SPACE_INDEX = new Map<string, number>(MAC_SPACES.map((s, i) => [s.id, i]));
 
 /** 进入某个空间（复用原有板块直出逻辑） */
 export function goSpace(id: SpaceId) {
@@ -101,7 +101,7 @@ export function goSpace(id: SpaceId) {
 }
 
 /** 当前所在空间：聚焦工具所属板块，否则取桌面视图 */
-export function useCurrentSpaceId(): SpaceId | "settings" {
+export function useCurrentSpaceId(): SpaceId | "settings" | "all" {
   const tools = useTools();
   const focusedId = useWindows((s) => s.focusedId);
   const view = useDesk((s) => s.view);
@@ -115,8 +115,8 @@ export function useCurrentSpaceId(): SpaceId | "settings" {
 }
 
 /** 相邻空间切换（dir = 1 下一个，-1 上一个），循环到头时停住 */
-export function stepSpace(current: SpaceId | "settings", dir: 1 | -1) {
-  const idx = current === "settings" ? -1 : MAC_SPACE_INDEX.get(current) ?? -1;
+export function stepSpace(current: SpaceId | "settings" | "all", dir: 1 | -1) {
+  const idx = current === "settings" || current === "all" ? -1 : MAC_SPACE_INDEX.get(current) ?? -1;
   const next = idx < 0 ? (dir > 0 ? 0 : MAC_SPACES.length - 1) : idx + dir;
   if (next < 0 || next >= MAC_SPACES.length) return false;
   goSpace(MAC_SPACES[next].id);

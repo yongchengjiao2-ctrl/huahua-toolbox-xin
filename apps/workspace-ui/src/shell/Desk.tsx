@@ -35,6 +35,7 @@ import {
 import { togglePinnedSync, useShellContextMenu } from "./PinnedPicker";
 import { WindowFrame } from "./WindowFrame";
 import { useMac } from "./mac/macStore";
+import { AllToolsPage } from "./mac/AllToolsPage";
 import { ToolHost } from "./ToolHost";
 
 function openToolNewWindow(t: ResolvedTool) {
@@ -767,6 +768,8 @@ export function Desk() {
           <ToolHost tool={home} />
         ) : view === "settings" ? (
           <SettingsCenter key={settingsTab} initialTab={settingsTab} />
+        ) : view === "all" ? (
+          <AllToolsPage />
         ) : (
           <CategoryView spaceId={view} />
         )}

@@ -25,7 +25,7 @@ export function MissionControl() {
   return <MissionControlBody startIdx={startIdx} current={current} />;
 }
 
-function MissionControlBody({ startIdx, current }: { startIdx: number; current: SpaceId | "settings" }) {
+function MissionControlBody({ startIdx, current }: { startIdx: number; current: SpaceId | "settings" | "all" }) {
   const tools = useVisibleTools();
   const running = useRunningIds();
   const closeWin = useWindows((s) => s.close);
