@@ -21,9 +21,11 @@ import { OnboardingTour } from "./OnboardingTour";
 import { BackgroundTaskFloater } from "./BackgroundTaskFloater";
 import { migrateLegacyPinnedTools } from "./PinnedPicker";
 import { useActiveTool } from "./useTools";
+import { MacShell } from "./mac/MacShell";
+import { useMac } from "./mac/macStore";
 import "./shell.css";
 
-function useWarmWhiteLock() {
+export function useWarmWhiteLock() {
   const appearance = usePrefs((s) => s.appearance);
   const resolvedAppearance = usePrefs((s) => s.resolvedAppearance);
   const pinned = usePrefs((s) => s.pinned);
@@ -45,7 +47,7 @@ function useWarmWhiteLock() {
   }, [pinned]);
 }
 
-function useGlobalHotkeys() {
+export function useGlobalHotkeys() {
   const setPalette = useUi((s) => s.setPaletteOpen);
   const paletteOpen = useUi((s) => s.paletteOpen);
   const toggleChat = () => useUi.getState().setChatDrawerOpen(!useUi.getState().chatDrawerOpen);
@@ -72,8 +74,14 @@ function useGlobalHotkeys() {
   });
 }
 
-/** 主工作台外壳：暖白创作工作室 + 7 大工作流板块 + 全屏保活舞台 */
+/** 主工作台外壳：按偏好在「苹果 Mac 风格」与「经典侧栏」之间切换 */
 export function AppShell() {
+  const shellStyle = useMac((s) => s.shellStyle);
+  return shellStyle === "mac" ? <MacShell /> : <ClassicShell />;
+}
+
+/** 经典侧栏外壳：暖白创作工作室 + 7 大工作流板块 + 全屏保活舞台 */
+function ClassicShell() {
   const phase = useSession((s) => s.phase);
   const compact = usePrefs((s) => s.compactSidebar);
   const focusedId = useWindows((s) => s.focusedId);

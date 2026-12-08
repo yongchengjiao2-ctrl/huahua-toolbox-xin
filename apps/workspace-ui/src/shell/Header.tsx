@@ -77,6 +77,9 @@ import {
 } from "./deskStore";
 import { togglePinnedSync } from "./PinnedPicker";
 import { TeamSeatSwitcher } from "@/modules/team/TeamSeatSwitcher";
+import { ControlCenterButton } from "./mac/ControlCenter";
+import { MacMenubarLead } from "./mac/MenubarLead";
+import { useMac } from "./mac/macStore";
 
 /* ------------------------------------------------------------------ 顶栏实时跳动「今日已赚」暖金胶囊（Item 19） */
 function HourlyWageHeaderCapsule() {
@@ -566,7 +569,8 @@ function NotificationButton() {
 }
 
 /* ------------------------------------------------------------------ Slim 44px Header */
-export function Header() {
+export function Header({ variant }: { variant?: "mac" } = {}) {
+  const mac = variant === "mac";
   const deskView = useDesk((s) => s.view);
   const focusedId = useWindows((s) => s.focusedId);
   const tools = useTools();
@@ -629,7 +633,8 @@ export function Header() {
   };
 
   return (
-    <header className="hh-header">
+    <header className={clsx("hh-header", mac && "hh-menubar")}>
+      {mac && <MacMenubarLead />}
       <div className="hh-header__left">
         <div className="hh-crumbs">
           {focusedTool && activeSpace && !sameSpaceName && activeSpaceCount > 1 ? (
@@ -703,7 +708,7 @@ export function Header() {
         <HourlyWageHeaderCapsule />
 
         <div className="hh-header__tool-ctrls">
-          <MultiWindowControls focusedToolId={focusedTool?.id} />
+          {!mac && <MultiWindowControls focusedToolId={focusedTool?.id} />}
 
           {focusedTool && focusedTool.id !== "team-chat" && (
             <Tooltip content={`把「${focusedTool.name}」单独拎出为独立窗口使用`} side="bottom">
@@ -725,11 +730,17 @@ export function Header() {
           )}
         </div>
 
-        <WindowPresetButton />
+        {!mac && <WindowPresetButton />}
 
         <Menu
           width={232}
           items={[
+            ...(mac
+              ? []
+              : ([
+                  { label: "切换到 Mac 风格界面", icon: <Sparkles />, onSelect: () => useMac.getState().setShellStyle("mac") },
+                  { separator: true },
+                ] as MenuItemDef[])),
             { section: "快捷应用与工具" },
             { label: "TikTok 视频下载", icon: <Film />, onSelect: () => navigate("tiktok-drama-downloader") },
             { label: "洛雪音乐", icon: <Music />, onSelect: () => void handleDirectLxMusic() },
@@ -763,9 +774,10 @@ export function Header() {
             </IconButton>
           }
         />
+        {mac && <ControlCenterButton />}
         <NotificationButton />
         <TeamSeatSwitcher />
-        <button
+        {!mac && <button
           type="button"
           className={clsx("hh-chat-pill-btn", petHudOpen && "hh-chat-pill-btn--active")}
           onClick={() => usePetAgentStore.getState().toggleHud()}
@@ -773,7 +785,7 @@ export function Header() {
         >
           <Bot size={14} />
           <span className="hh-pill-text">桌宠AI</span>
-        </button>
+        </button>}
         <button
           type="button"
           className={clsx("hh-chat-pill-btn", chatOpen && "hh-chat-pill-btn--active")}
