@@ -1,6 +1,10 @@
-# 花花工具箱 6.0 · 全量双模重构封版总手册
+<div align="center">
+  <img src="apps/workspace-ui/public/brand/huahua-tail-wag.gif" alt="花花小猫" width="136" height="136" />
+  <h1>花花工具箱 · Huahua Toolbox</h1>
+  <p><b>AI 短剧与漫剧一站式创作 · 花花画布 · 花花剪辑 · 前期选片 · 团队审片工作台</b></p>
+</div>
 
-本项目为 **花花的工具箱（Huahua Toolbox v6.0）** 全量重构工程，采用 **「本机优先微内核 (`--mode local`) + 云端网络服务器 (`--mode server`)」双模同源架构**，既可作为零配置离线 Windows 桌面生产力软件开箱即用，也可一键部署至云服务器支撑大型短剧/漫剧团队实时协作与商业化充值运营。
+本项目为 **花花工具箱（Huahua Toolbox）** 全量双模工程，采用 **「本机优先微内核 (`--mode local`) + 云端网络服务器 (`--mode server`)」双模同源架构**，既可作为零配置离线 Windows 桌面生产力软件开箱即用，也可一键部署至云服务器支撑短剧/漫剧团队实时协作与商业化充值运营。
 
 ---
 
