@@ -32,16 +32,18 @@ export function HuahuaLogo({ size = 32, className }: { size?: number; className?
       style={{
         width: size,
         height: size,
-        borderRadius: Math.round(size * 0.3),
         flexShrink: 0,
         display: "inline-block",
-        overflow: "hidden",
-        background: "#2a1712",
-        boxShadow:
-          "0 0 0 1.5px rgba(255, 214, 140, 0.9), 0 0 0 3px rgba(255, 255, 255, 0.9), 0 6px 16px -6px rgba(190, 110, 20, 0.6)",
       }}
     >
-      <img src={src} alt="" width={size} height={size} draggable={false} style={{ display: "block", width: "100%", height: "100%" }} />
+      <img
+        src={src}
+        alt=""
+        width={size}
+        height={size}
+        draggable={false}
+        style={{ display: "block", width: "100%", height: "100%", filter: "drop-shadow(0 4px 10px rgba(120, 60, 10, 0.35))" }}
+      />
     </span>
   );
 }
