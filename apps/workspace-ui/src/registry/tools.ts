@@ -251,7 +251,7 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "cost-ledger", space: "data", icon: Wallet, short: "费用核算", hidden: true, component: L(() => import("@/modules/workspace/CostLedger")) },
 
   // ---- 2. 漫剧创作
-  { id: "yingce-collab-canvas", space: "create", icon: Waypoints, short: "影策画布", featured: true, highlight: "原版嵌入·协作", layout: "flush", component: L(() => import("@/modules/canvas/CollabCanvas")) },
+  { id: "yingce-collab-canvas", space: "create", icon: Waypoints, short: "花花画布", featured: true, highlight: "独立软件·一体计费", layout: "flush", component: L(() => import("@/modules/canvas/CollabCanvas")) },
   { id: "ai-manga-assistant", space: "create", icon: Palette, short: "AI 漫剧助手", featured: true, highlight: "分镜出图", layout: "flush", component: L(() => import("@/modules/create/AiMangaAssistant")) },
   { id: "combat-prompt", space: "create", icon: Swords, short: "打戏提示词", featured: true, highlight: "Seedance 2.0", component: L(() => import("@/modules/create/CombatPrompt")) },
   { id: "cover-generator", space: "create", icon: Brush, short: "封面生成", highlight: "批量出图", component: L(() => import("@/modules/create/CoverGenerator")) },

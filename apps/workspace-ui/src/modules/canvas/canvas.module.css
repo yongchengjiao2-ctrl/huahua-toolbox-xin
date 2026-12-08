@@ -104,6 +104,16 @@
   cursor: default;
 }
 
+.stageCross {
+  background-image:
+    radial-gradient(circle, color-mix(in srgb, var(--text-3) 45%, transparent) 1.4px, transparent 1.4px),
+    radial-gradient(circle, color-mix(in srgb, var(--text-3) 18%, transparent) 3px, transparent 3px);
+}
+
+.stageClean {
+  background-image: none;
+}
+
 .stagePan {
   cursor: grab;
 }
@@ -153,11 +163,18 @@
 .edgeLine {
   pointer-events: none;
   fill: none;
-  stroke: var(--accent);
-  stroke-width: 2.25;
+  stroke: color-mix(in srgb, var(--accent) 76%, var(--text-3));
+  stroke-width: 2;
   stroke-dasharray: 6 4;
-  opacity: 0.85;
+  opacity: 0.82;
   transition: stroke var(--t-fast) var(--ease), stroke-width var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+}
+
+.edgeLineActive {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-dasharray: none;
+  opacity: 1;
 }
 
 .edgeGroup:hover .edgeLine {
@@ -178,7 +195,7 @@
 /* ------------------------------------------------------------------ 节点卡片 */
 .node {
   position: absolute;
-  width: 268px;
+  width: 292px;
   background: var(--surface);
   border: 1.5px solid var(--border-strong);
   border-radius: var(--r-md);
@@ -199,7 +216,7 @@
 
 .nodeSelected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-2);
+  box-shadow: 0 0 0 2.5px var(--accent-soft), var(--shadow-2);
   z-index: 8;
 }
 
@@ -1259,4 +1276,1009 @@
   background: color-mix(in srgb, var(--success) 9%, var(--surface-2));
   font-size: 11.5px;
   color: var(--text-2);
+}
+
+/* ==========================================================================
+   花花画布 v2.0 独立创作软件壳层 (StandaloneCanvasApp) + 3 套专业制片室主题
+   遵循创作级工具低干扰中性色规范：炭黑 / 青灰 / 暖砂纸，拒绝紫色霓虹与网格线干扰
+   ========================================================================== */
+
+.standaloneRoot {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--desk);
+  color: var(--text);
+  container-type: inline-size;
+}
+
+.standaloneRoot[data-canvas-theme="dark-studio"] {
+  --desk: #111214;
+  --surface: #1a1c20;
+  --surface-2: #22252b;
+  --surface-hover: #292d35;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #f3f4f6;
+  --text-2: #b8bec8;
+  --text-3: #7d8592;
+  --accent: #e5993e;
+  --accent-text: #f3b15c;
+  --accent-soft: rgba(229, 153, 62, 0.16);
+}
+
+.standaloneRoot[data-canvas-theme="slate-focus"] {
+  --desk: #181c22;
+  --surface: #20262e;
+  --surface-2: #28303a;
+  --surface-hover: #303945;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --text: #eef1f5;
+  --text-2: #b5c0cc;
+  --text-3: #818f9e;
+  --accent: #38a19d;
+  --accent-text: #59c3bf;
+  --accent-soft: rgba(56, 161, 157, 0.16);
+}
+
+.standaloneRoot[data-canvas-theme="warm-paper"] {
+  --desk: #f4f1ea;
+  --surface: #ffffff;
+  --surface-2: #f8f6f1;
+  --surface-hover: #efeae0;
+  --border: rgba(28, 25, 23, 0.09);
+  --border-strong: rgba(28, 25, 23, 0.16);
+  --text: #1c1917;
+  --text-2: #57534e;
+  --text-3: #8a847c;
+  --accent: #c8741d;
+  --accent-text: #b46212;
+  --accent-soft: rgba(200, 116, 29, 0.12);
+}
+
+.studioHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  min-height: 46px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  z-index: 25;
+}
+
+.studioHeader::-webkit-scrollbar {
+  display: none;
+}
+
+.studioHeaderLeft,
+.studioHeaderRight {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.studioHeader .roomSelect {
+  min-width: 148px;
+  max-width: 196px;
+}
+
+.studioBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 4px;
+  user-select: none;
+}
+
+.studioBrandLogo {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-sm);
+  background: var(--accent);
+  color: #121212;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.studioBrandText {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.studioBrandText strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--text);
+}
+
+.studioBrandText span {
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+/* 后台 API 连接前 / 连接后 顶栏中央状态胶囊 */
+.apiStageBanner {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.apiStageBanner:hover {
+  background: var(--surface-hover);
+}
+
+.apiStageDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--text-3);
+}
+
+.apiStageBefore .apiStageDot {
+  background: var(--text-3);
+}
+
+.apiStagePartial {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border-strong));
+}
+
+.apiStagePartial .apiStageDot {
+  background: var(--accent);
+}
+
+.apiStageFull {
+  border-color: color-mix(in srgb, var(--success) 42%, var(--border-strong));
+}
+
+.apiStageFull .apiStageDot {
+  background: var(--success);
+}
+
+.apiStageModeTag {
+  padding: 1px 7px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+/* 顶栏右侧一体化钱包胶囊 */
+.walletHeaderPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.walletHeaderPill:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+}
+
+.walletHeaderPill svg {
+  color: var(--accent-text);
+}
+
+.walletDiscountChip {
+  padding: 1px 5px;
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.walletTopupTag {
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: var(--accent);
+  color: #141414;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.accountChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.accountChip:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.wsMiniDot {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+}
+
+.wsMiniDotOk {
+  color: var(--success);
+}
+
+.wsMiniDotWarn {
+  color: var(--warning);
+}
+
+.stageContainer {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   节点卡片升级：API 在线徽章、上游参考数、多模态规格标签、实时积分铭牌、快捷衍生 +
+   ========================================================================== */
+
+.quickBtnActive {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.nodeApiMicroDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.nodeApiMicroDotOn {
+  background: var(--success);
+}
+
+.nodeApiMicroDotOff {
+  background: color-mix(in srgb, var(--text-3) 55%, transparent);
+}
+
+.nodeSpawnPlus {
+  position: absolute;
+  top: 22px;
+  right: -26px;
+  margin-top: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 13;
+  transition: opacity var(--t-fast) var(--ease), background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.node:hover .nodeSpawnPlus,
+.nodeSelected .nodeSpawnPlus {
+  opacity: 1;
+}
+
+.nodeSpawnPlus:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #141414;
+}
+
+.nodeApiChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--r-full);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.nodeApiChipOn {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  color: var(--success);
+}
+
+.nodeApiChipOff {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+.nodeRefChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.nodeSpecPills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 6px;
+}
+
+.nodeSpecTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 10.5px;
+  font-weight: 550;
+  color: var(--text-2);
+}
+
+.nodeSpecTagAccent {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--accent-text);
+}
+
+.nodeQuickActionRow {
+  margin: 4px 0 6px;
+}
+
+.nodeActionChip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--r-xs);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease);
+}
+
+.nodeActionChip:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.nodeCostBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: var(--r-full);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.nodeCostBadgeFree {
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  color: var(--success);
+}
+
+/* ==========================================================================
+   底部悬浮影策式自适应生成台 (CanvasAdaptiveComposer)
+   ========================================================================== */
+
+.adaptiveComposer {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  width: min(940px, calc(100% - 36px));
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-lg, 14px);
+  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-3, 0 14px 36px rgba(0, 0, 0, 0.35));
+}
+
+.composerTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.composerKindTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+  border: 1.5px solid var(--accent);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+.composerTitleInput {
+  width: 176px;
+  font-weight: 600;
+}
+
+.composerRefStrip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.composerRefChip {
+  padding: 1px 7px;
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text);
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composerPromptRow {
+  width: 100%;
+}
+
+.composerTextarea {
+  width: 100%;
+  resize: none;
+  font-size: 13px;
+  line-height: 1.48;
+}
+
+.composerParamRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.composerParamsLeft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.composerModelSelect {
+  width: 218px;
+}
+
+.audioSyncChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.audioSyncChip:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.audioSyncChipActive {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent-text);
+}
+
+.composerActionRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.quoteBreakdownBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--r-sm);
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border-strong));
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.quoteBreakdownBtn:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.quotePopoverBody {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px;
+}
+
+.quoteLines {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.quoteLineRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quoteWaivedBox {
+  padding: 6px 9px;
+  border-radius: var(--r-xs);
+  background: color-mix(in srgb, var(--success) 12%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--success) 32%, transparent);
+  color: var(--success);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* ==========================================================================
+   内置画布设置弹窗与多维积分计费规则表 (CanvasSettingsModal)
+   ========================================================================== */
+
+.settingsShell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.settingsSection {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settingsGroupCard {
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settingsGroupTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+
+.settingsGroupTitle svg {
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.settingsToggleGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 10px;
+}
+
+.settingsToggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.settingsToggleRow p {
+  margin: 3px 0 0;
+  line-height: 1.45;
+}
+
+.settingsAccountHero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+}
+
+.settingsWalletGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.settingsWalletCard {
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.settingsWalletBig {
+  font-size: 24px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.quickPackGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.quickPackItem {
+  padding: 11px 13px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* 后台 API 连接前 / 连接后 7 大节点状态矩阵 */
+.nodeStatusMatrixGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.nodeStatusCard {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.nodeStatusConnected {
+  border-color: color-mix(in srgb, var(--success) 42%, var(--border));
+}
+
+.nodeStatusSandbox {
+  border-style: dashed;
+}
+
+.adminChanList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 6px;
+}
+
+.adminChanRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.addRuleBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.pricingRuleTableWrap {
+  overflow-x: auto;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.pricingRuleTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.pricingRuleTable th,
+.pricingRuleTable td {
+  padding: 9px 11px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.pricingRuleTable th {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-2);
+  background: var(--surface-2);
+  white-space: nowrap;
+}
+
+.pricingRuleTable tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.shortcutGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 8px;
+}
+
+.shortcutRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.shortcutKey {
+  padding: 2px 7px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   花花工具箱内的《花花画布》非嵌入式独立软件启动中心 (CollabCanvas Launcher)
+   ========================================================================== */
+
+.launcherScroll {
+  height: 100%;
+  width: 100%;
+  overflow-y: auto;
+  padding: 22px 24px 128px;
+  background: var(--desk);
+}
+
+.launcherContainer {
+  max-width: 1240px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.launcherImportBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--success) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--success) 38%, var(--border));
+}
+
+.launcherHeroCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(290px, 0.85fr);
+  gap: 18px;
+  padding: 24px;
+  border-radius: var(--r-lg, 14px);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-1);
+}
+
+@media (max-width: 900px) {
+  .launcherHeroCard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.launcherHeroMain {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.launcherHeroTitle {
+  margin: 2px 0 0;
+  font-size: 24px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.launcherHeroDesc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-2);
+  max-width: 68ch;
+}
+
+.launcherStatusStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.launcherMiniCard {
+  padding: 13px 15px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.launcherSectionCard {
+  padding: 18px 20px;
+  border-radius: var(--r-lg, 14px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.launcherRoomsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(256px, 1fr));
+  gap: 12px;
+}
+
+.launcherRoomCard {
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.launcherRoomCard:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.launcherOpenLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--accent-text);
+}
+
+.launcherRoomCreateTile {
+  min-height: 108px;
+  padding: 14px;
+  border-radius: var(--r-md);
+  border: 1.5px dashed var(--border-strong);
+  background: transparent;
+  color: var(--text-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.launcherRoomCreateTile:hover {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--surface-2);
 }

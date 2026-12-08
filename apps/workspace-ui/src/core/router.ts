@@ -1,22 +1,50 @@
 import { create } from "zustand";
 import { openDetachedTool } from "./desktop";
 
-export type AppForm = "main" | "detached" | "standaloneChat" | "petAgentPopup";
+export type AppForm = "main" | "detached" | "standaloneChat" | "petAgentPopup" | "standaloneCanvas";
 
 function readUrl() {
   const p = new URLSearchParams(location.search);
+  const path = location.pathname || "/";
+  const isCanvasPath = path === "/canvas" || path.startsWith("/canvas/");
+  const isCanvasQuery =
+    p.get("standaloneCanvas") === "1" ||
+    p.get("standalone") === "canvas" ||
+    p.get("yingceOnly") === "1" ||
+    (p.get("detached") === "1" && (p.get("tool") === "yingce-collab-canvas" || p.get("tool") === "collab-canvas"));
+
   let form: AppForm = "main";
   if (p.get("petAgentPopup") === "1") form = "petAgentPopup";
   else if (p.get("standaloneChat") === "1" || p.get("standalone") === "chat") form = "standaloneChat";
+  else if (isCanvasPath || isCanvasQuery) form = "standaloneCanvas";
   else if (p.get("detached") === "1" && p.get("tool")) form = "detached";
-  const toolId = form === "standaloneChat" ? "team-chat" : form === "petAgentPopup" ? "desktop-pet" : p.get("tool") || "home";
+
+  const toolId =
+    form === "standaloneChat"
+      ? "team-chat"
+      : form === "petAgentPopup"
+        ? "desktop-pet"
+        : form === "standaloneCanvas"
+          ? "yingce-collab-canvas"
+          : p.get("tool") || "home";
   return { form, toolId, channelId: p.get("channelId") || "", space: p.get("space") || "", params: p };
 }
 
 function subFromParams(p: URLSearchParams): Record<string, string> {
   const out: Record<string, string> = {};
   p.forEach((v, k) => {
-    if (k !== "tool" && k !== "detached" && k !== "standaloneChat" && k !== "petAgentPopup" && k !== "channelId" && k !== "space") out[k] = v;
+    if (
+      k !== "tool" &&
+      k !== "detached" &&
+      k !== "standaloneChat" &&
+      k !== "standaloneCanvas" &&
+      k !== "yingceOnly" &&
+      k !== "petAgentPopup" &&
+      k !== "channelId" &&
+      k !== "space"
+    ) {
+      out[k] = v;
+    }
   });
   return out;
 }
@@ -61,6 +89,10 @@ export function syncUrl(toolId: string, sub: Record<string, string> = {}, extra:
   const p = new URLSearchParams();
   if (form === "standaloneChat") {
     p.set("standaloneChat", "1");
+  } else if (form === "standaloneCanvas") {
+    if (!location.pathname.startsWith("/canvas")) {
+      p.set("standaloneCanvas", "1");
+    }
   } else {
     if (toolId && toolId !== "home") p.set("tool", toolId);
     if (form === "detached") p.set("detached", "1");
@@ -89,8 +121,8 @@ export const useRoute = create<RouteStore>((set, get) => ({
       mainNavHandler(toolId, opts);
       return;
     }
-    if (form === "detached" && toolId !== prevToolId) {
-      // 独立窗口中跳转到其他工具：交给桌面壳 / 新窗口打开（携带子参数如 tab=team）
+    if ((form === "detached" || form === "standaloneCanvas") && toolId !== prevToolId) {
+      // 独立窗口或独立版花花画布中跳转到其他工具：交给桌面壳 / 新窗口打开（携带子参数如 tab=team）
       openDetachedTool(toolId, toolId, opts.sub);
       return;
     }

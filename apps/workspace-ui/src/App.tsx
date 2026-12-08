@@ -12,6 +12,7 @@ import { AccountDialogs } from "@/features/account";
 import { SystemDialogs } from "@/features/system";
 import { StandaloneChatApp } from "@/features/chat";
 import { PetAgentHud, PetCompanion } from "@/features/pet";
+import { StandaloneCanvasApp } from "@/modules/canvas/StandaloneCanvasApp";
 
 export function App() {
   const form = useRoute((s) => s.form);
@@ -34,6 +35,7 @@ export function App() {
 
   useEffect(() => {
     if (form === "standaloneChat") document.title = "花花聊天";
+    else if (form === "standaloneCanvas") document.title = "花花画布 · AI 漫剧与影视无限画布";
     else if (form === "petAgentPopup") document.title = "花花桌宠智能体";
   }, [form]);
 
@@ -43,6 +45,8 @@ export function App() {
         phase === "ready" ? <PetAgentHud mode="standalone" /> : <BootScreen />
       ) : form === "standaloneChat" ? (
         phase === "ready" ? <StandaloneChatApp /> : <BootScreen />
+      ) : form === "standaloneCanvas" ? (
+        phase === "ready" ? <StandaloneCanvasApp /> : <BootScreen />
       ) : form === "detached" ? (
         <DetachedShell />
       ) : (

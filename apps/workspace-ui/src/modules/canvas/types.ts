@@ -32,6 +32,13 @@ export interface CanvasNode {
   prompt: string;
   selectedModel?: string;
   selectedChannelId?: string;
+  genMode?: string;
+  resolution?: string;
+  quality?: string;
+  aspectRatio?: string;
+  imageCount?: number;
+  durationSec?: number;
+  generateAudio?: boolean;
   producedModel?: string;
   x: number;
   y: number;
@@ -247,20 +254,20 @@ export function roleCanComment(role: string | undefined): boolean {
 }
 
 /* ============================================================== 常量 */
-export const NODE_W = 268;
+export const NODE_W = 292;
 /** 连线端口相对节点顶部的 Y 偏移（与 CSS .port 位置一致） */
 export const PORT_Y = 22;
-export const DEFAULT_NODE_H = 130;
-export const ZOOM_MIN = 0.28;
-export const ZOOM_MAX = 2.4;
-export const DEFAULT_VIEW: View = { x: 24, y: 48, zoom: 0.92 };
+export const DEFAULT_NODE_H = 156;
+export const ZOOM_MIN = 0.24;
+export const ZOOM_MAX = 2.5;
+export const DEFAULT_VIEW: View = { x: 48, y: 56, zoom: 0.94 };
 export const DEFAULT_ROOM_ID = "room-main-studio";
 export const CANVAS_SCHEMA = "huahua.yingce.canvas/v2";
 
-export const CAMERA_MOTIONS = ["推镜头", "拉镜头", "环绕", "跟拍", "摇镜", "固定"];
+export const CAMERA_MOTIONS = ["推镜头", "拉镜头", "环绕", "跟拍", "摇镜", "手持", "固定"];
 export const SHOT_SIZES = ["特写", "近景", "中景", "全景", "远景"];
-export const ASPECT_RATIOS = ["16:9", "9:16", "1:1", "2.35:1"];
-export const DEFAULT_STORYBOARD: StoryboardSpec = { cameraMotion: "推镜头", shotSize: "中景", durationSec: 5, aspectRatio: "16:9" };
+export const ASPECT_RATIOS = ["9:16", "16:9", "1:1", "3:4", "2.35:1"];
+export const DEFAULT_STORYBOARD: StoryboardSpec = { cameraMotion: "推镜头", shotSize: "中景", durationSec: 5, aspectRatio: "9:16" };
 
 export function isEditableTarget(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
@@ -348,6 +355,8 @@ export interface MediaPreviewState {
   kind: string;
 }
 
+export type CanvasSettingsTab = "canvas" | "defaults" | "account" | "pricing" | "shortcuts";
+
 export type CanvasModalState =
   | null
   | { type: "create-room" }
@@ -355,6 +364,8 @@ export type CanvasModalState =
   | { type: "invite" }
   | { type: "snapshots" }
   | { type: "yingce"; tab?: "channels" | "plugins" }
+  | { type: "settings"; tab?: CanvasSettingsTab }
+  | { type: "deploy" }
   | { type: "comment"; x: number; y: number }
   | { type: "diagnostic"; data: DiagnosticAlertState }
   | { type: "media"; data: MediaPreviewState };

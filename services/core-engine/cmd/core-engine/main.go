@@ -1486,7 +1486,16 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	// =========================================================================
 	// 6. Yingce Plugin Registry, Encrypted Official Channels & Multimodal Task Gateway
 	// =========================================================================
+	yingcePricing := yingceTasks.PricingStore()
+	if yingcePricing == nil {
+		yingcePricing, _ = yingce.NewPricingStore(cfg.DataDir)
+		yingceTasks.SetPricingStore(yingcePricing)
+	}
 	registerTeamAndOfficialGatewayRoutes(mux, mode, authSvc, memberEngine, licEng, yingceReg, yingceChannels, yingceTasks, cfg.HTTPClient)
+	registerHuahuaCanvasRoutes(mux, mode, authSvc, memberEngine, yingceReg, yingceChannels, yingceTasks, yingcePricing, cfg.WebDir)
+	if _, err := registerYingceDramaStudioRoutes(mux, mode, cfg.DataDir, authSvc, collabHub, skillSvc, yingceTasks); err != nil {
+		return nil, fmt.Errorf("init yingce drama studio store: %w", err)
+	}
 
 	mux.HandleFunc("/api/v1/yingce/plugins", func(w http.ResponseWriter, r *http.Request) {
 		capFilter := r.URL.Query().Get("capability")
@@ -3492,7 +3501,16 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/admin/site-config",
 		"/api/v1/portal/admin/oauth-config",
 		"/api/v1/portal/admin/membership/catalog",
-		"/api/v1/portal/admin/membership/grant":
+		"/api/v1/portal/admin/membership/grant",
+		"/api/v1/portal/admin/yingce/pricing",
+		"/api/v1/portal/admin/yingce/channels",
+		"/api/v1/portal/admin/yingce/channels/toggle",
+		"/api/v1/portal/admin/yingce/channels/probe",
+		"/api/v1/portal/admin/yingce/channels/delete",
+		"/api/v1/yingce/canvas-bootstrap",
+		"/api/v1/yingce/pricing",
+		"/api/v1/yingce/pricing/estimate",
+		"/api/v1/yingce/studio/templates":
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/payment/notify/") ||
@@ -3502,7 +3520,9 @@ func isPublicRoute(path string) bool {
 		strings.HasPrefix(path, "/api/v1/site/support/media/") {
 		return true
 	}
-	if path == "/website" || strings.HasPrefix(path, "/website/") || path == "/admin" || strings.HasPrefix(path, "/admin/") {
+	if path == "/website" || strings.HasPrefix(path, "/website/") ||
+		path == "/admin" || strings.HasPrefix(path, "/admin/") ||
+		path == "/canvas" || strings.HasPrefix(path, "/canvas/") {
 		return true
 	}
 	// Static frontend assets remain accessible so browsers can render the login dialog

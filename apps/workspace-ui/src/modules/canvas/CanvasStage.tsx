@@ -2,24 +2,45 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Coins,
+  Copy,
   ExternalLink,
   Film,
+  GitBranchPlus,
+  Hand,
+  LayoutGrid,
+  Link2,
   Lock,
   Maximize2,
+  MessageSquarePlus,
   Minus,
+  MousePointer,
   MousePointer2,
   Pin,
   Plus,
   RotateCcw,
   Scan,
+  Settings2,
   Trash2,
   Unlock,
+  Volume2,
+  WandSparkles,
   X,
 } from "lucide-react";
 import { authMediaUrl } from "@/core/conn";
 import { clsx, fmtBytes } from "@/core/format";
+import { openStandaloneCanvas } from "@/core/desktop";
 import { Button, EmptyState, IconButton, Progress, Tooltip, toast, useContextMenu, type MenuItemDef } from "@/ui";
 import { CanvasMinimap } from "./CanvasMinimap";
+import {
+  estimateLocalQuote,
+  GEN_MODES_BY_KIND,
+  inferCapFromKind,
+  useCanvasSettings,
+  type CanvasNodesMatrix,
+  type NodeConnectionStatus,
+  type PricingConfig,
+} from "./pricingEngine";
 import {
   DEFAULT_NODE_H,
   NODE_KINDS,
@@ -32,6 +53,7 @@ import {
   type CanvasComment,
   type CanvasEdge,
   type CanvasNode,
+  type CanvasSettingsTab,
   type CanvasTool,
   type MediaPreviewState,
   type NodeKind,
@@ -67,11 +89,22 @@ interface CanvasStageProps {
   stageSize: StageSize;
   onStageSizeChange: (size: StageSize) => void;
   tool: CanvasTool;
+  onSetTool?: (tool: CanvasTool) => void;
   spacePressed: boolean;
   selectedNodeId: string;
   selectedNodeIds: Set<string>;
   onSelectNodes: (primaryId: string, ids: Set<string>) => void;
-  onAddNode: (kind: NodeKind) => void;
+  onAddNode: (kind: NodeKind, customOpts?: { x?: number; y?: number }) => void;
+  onSpawnDownstream?: (sourceNodeId: string, targetKind?: NodeKind) => void;
+  onBreakdownScript?: (nodeId: string) => Promise<void>;
+  onDuplicateNodes?: () => void;
+  onAutoLayout?: () => void;
+  onOpenSettings?: (tab?: CanvasSettingsTab) => void;
+  pricingConfig?: PricingConfig | null;
+  nodesMatrix?: CanvasNodesMatrix | null;
+  discountBps?: number;
+  accountScope?: string;
+  splittingNodeId?: string;
   onPushUndo: () => void;
   onNodesLocalMove: (updates: Array<{ id: string; x: number; y: number }>) => void;
   onSendNodeMove: (nodeId: string, x: number, y: number) => void;
@@ -95,6 +128,35 @@ function isVideoMediaUrl(rawUrl: string): boolean {
   return /\.(mp4|webm)(\?|$)/i.test(rawUrl);
 }
 
+function buildEdgePath(x1: number, y1: number, x2: number, y2: number, style: "bezier" | "smoothstep"): string {
+  if (style === "smoothstep") {
+    const midX = Math.round((x1 + x2) / 2);
+    const r = Math.min(16, Math.abs(x2 - x1) / 4, Math.abs(y2 - y1) / 2);
+    if (r < 2 || Math.abs(y2 - y1) < 4) {
+      return `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`;
+    }
+    const dirY = y2 > y1 ? 1 : -1;
+    const dirX = x2 >= x1 ? 1 : -1;
+    return [
+      `M ${x1} ${y1}`,
+      `L ${midX - dirX * r} ${y1}`,
+      `Q ${midX} ${y1} ${midX} ${y1 + dirY * r}`,
+      `L ${midX} ${y2 - dirY * r}`,
+      `Q ${midX} ${y2} ${midX + dirX * r} ${y2}`,
+      `L ${x2} ${y2}`,
+    ].join(" ");
+  }
+  const ctrl = Math.max(64, Math.abs(x2 - x1) * 0.45);
+  return `M ${x1} ${y1} C ${x1 + ctrl} ${y1}, ${x2 - ctrl} ${y2}, ${x2} ${y2}`;
+}
+
+function resolveModeShortLabel(kind: string, genMode?: string): string {
+  if (!genMode) return "";
+  const list = GEN_MODES_BY_KIND[kind] || [];
+  const hit = list.find((m) => m.value === genMode);
+  return hit ? hit.label : "";
+}
+
 export function CanvasStage({
   room,
   self,
@@ -106,11 +168,22 @@ export function CanvasStage({
   stageSize,
   onStageSizeChange,
   tool,
+  onSetTool,
   spacePressed,
   selectedNodeId,
   selectedNodeIds,
   onSelectNodes,
   onAddNode,
+  onSpawnDownstream,
+  onBreakdownScript,
+  onDuplicateNodes,
+  onAutoLayout,
+  onOpenSettings,
+  pricingConfig = null,
+  nodesMatrix = null,
+  discountBps = 0,
+  accountScope = "personal",
+  splittingNodeId = "",
   onPushUndo,
   onNodesLocalMove,
   onSendNodeMove,
@@ -137,6 +210,8 @@ export function CanvasStage({
   const selectedIdsRef = useRef<Set<string>>(selectedNodeIds);
   selectedIdsRef.current = selectedNodeIds;
 
+  const settings = useCanvasSettings();
+
   const [isPanning, setIsPanning] = useState(false);
   const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
   const [linking, setLinking] = useState<LinkingState | null>(null);
@@ -158,12 +233,22 @@ export function CanvasStage({
     return () => ro.disconnect();
   }, [onStageSizeChange]);
 
-  // 滚轮围绕光标平滑缩放（non-passive）
+  // 滚轮交互：支持「滚轮直接缩放」或「滚轮平移 + Ctrl/Cmd 缩放」
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      const wheelPref = useCanvasSettings.getState().wheelBehavior;
+      const shouldZoom = wheelPref === "zoom" || e.ctrlKey || e.metaKey;
+      if (!shouldZoom) {
+        setView((prev) => ({
+          ...prev,
+          x: Math.round(prev.x - e.deltaX),
+          y: Math.round(prev.y - e.deltaY),
+        }));
+        return;
+      }
       const rect = el.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
@@ -203,6 +288,34 @@ export function CanvasStage({
     () => peers.filter((p) => !self || p.peerId !== self.peerId),
     [peers, self]
   );
+
+  // 计算后台连接 API 前后的可见节点类型与在线状态
+  const nodeAvailMap = useMemo(() => {
+    const map = new Map<string, NodeConnectionStatus>();
+    for (const item of nodesMatrix?.nodes || []) {
+      map.set(item.kind, item);
+    }
+    return map;
+  }, [nodesMatrix?.nodes]);
+
+  const visibleNodeKinds = useMemo(() => {
+    if (!nodesMatrix?.nodes || nodesMatrix.nodes.length === 0) return NODE_KINDS;
+    return NODE_KINDS.filter((kind) => {
+      const item = nodeAvailMap.get(kind);
+      return item ? item.visible !== false : true;
+    });
+  }, [nodeAvailMap, nodesMatrix?.nodes]);
+
+  // 统计每个节点的入边参考数量
+  const incomingCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const e of edges) {
+      if (room?.nodes?.[e.fromId]) {
+        counts.set(e.toId, (counts.get(e.toId) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [edges, room?.nodes]);
 
   // 舞台鼠标移动：广播协作者光标
   const onStageMouseMove = useCallback(
@@ -271,14 +384,14 @@ export function CanvasStage({
               picked.add(n.id);
             }
           }
-          const primary = picked.size > 0 ? Array.from(picked)[0] : selectedNodeId;
+          const primary = picked.size > 0 ? Array.from(picked)[0] : "";
           onSelectNodes(primary, picked);
         };
 
         const onBoxUp = () => {
           setMarquee(null);
           if (!dragged) {
-            onSelectNodes(selectedNodeId, new Set());
+            onSelectNodes("", new Set());
           }
           window.removeEventListener("mousemove", onBoxMove);
           window.removeEventListener("mouseup", onBoxUp);
@@ -288,10 +401,82 @@ export function CanvasStage({
         window.addEventListener("mouseup", onBoxUp);
       }
     },
-    [spacePressed, tool, canComment, screenToWorld, onRequestAddComment, onSelectNodes, selectedNodeId, setView]
+    [spacePressed, tool, canComment, screenToWorld, onRequestAddComment, onSelectNodes, setView]
   );
 
-  // 节点拖拽（支持多选批量移动）
+  // 空白舞台右键菜单：在光标处创建任意可见节点 / 自动排版 / 打开设置
+  const onStageContextMenu = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("[data-node-id], [data-canvas-ui]")) return;
+      const pt = screenToWorld(e.clientX, e.clientY);
+      const items: MenuItemDef[] = [];
+      if (canEdit) {
+        for (const kind of visibleNodeKinds) {
+          const meta = NODE_KIND_META[kind];
+          const avail = nodeAvailMap.get(kind);
+          const Icon = meta.Icon;
+          items.push({
+            key: `add_${kind}`,
+            label: `在此处新建${meta.label}${avail?.apiConnected ? " (🟢API)" : ""}`,
+            icon: <Icon size={14} />,
+            onSelect: () => onAddNode(kind, { x: Math.max(24, pt.x - 140), y: Math.max(24, pt.y - 40) }),
+          });
+        }
+      }
+      if (canComment) {
+        if (items.length > 0) items.push({ key: "sep_comment", separator: true });
+        items.push({
+          key: "add_comment",
+          label: "在此处插入审片批注图钉",
+          icon: <Pin size={14} />,
+          onSelect: () => onRequestAddComment(pt.x, pt.y),
+        });
+      }
+      if (onAutoLayout || onOpenSettings) {
+        if (items.length > 0) items.push({ key: "sep_ops", separator: true });
+        if (onAutoLayout && canEdit && nodes.length > 1) {
+          items.push({
+            key: "auto_layout",
+            label: "一键自动排版画布工作流",
+            icon: <LayoutGrid size={14} />,
+            onSelect: () => onAutoLayout(),
+          });
+        }
+        items.push({
+          key: "fit_view",
+          label: "自适应居中全部节点",
+          icon: <Scan size={14} />,
+          onSelect: () => onFitView(),
+        });
+        if (onOpenSettings) {
+          items.push({
+            key: "open_settings",
+            label: "画布设置与 API 计费规则…",
+            icon: <Settings2 size={14} />,
+            onSelect: () => onOpenSettings("canvas"),
+          });
+        }
+      }
+      if (items.length > 0) ctxMenu.open(e, items);
+    },
+    [
+      canComment,
+      canEdit,
+      ctxMenu,
+      nodeAvailMap,
+      nodes.length,
+      onAddNode,
+      onAutoLayout,
+      onFitView,
+      onOpenSettings,
+      onRequestAddComment,
+      screenToWorld,
+      visibleNodeKinds,
+    ]
+  );
+
+  // 节点拖拽（支持多选批量移动 + 16px 磁吸网格）
   const startNodeDrag = useCallback(
     (e: React.MouseEvent<HTMLDivElement>, node: CanvasNode) => {
       if (e.button !== 0 || spacePressed || tool === "pan" || tool === "comment") return;
@@ -312,6 +497,8 @@ export function CanvasStage({
         }
       } else if (!nextIds.has(node.id)) {
         nextIds = new Set([node.id]);
+      } else {
+        primaryId = node.id;
       }
       onSelectNodes(primaryId, nextIds);
 
@@ -330,6 +517,7 @@ export function CanvasStage({
       let movedAny = false;
       let lastMoveSent = 0;
       const latestPos = new Map<string, { x: number; y: number }>();
+      const snapEnabled = useCanvasSettings.getState().snapToGrid;
 
       const onMove = (me: MouseEvent) => {
         const zoom = viewRef.current.zoom;
@@ -346,8 +534,10 @@ export function CanvasStage({
 
         const updates: Array<{ id: string; x: number; y: number }> = [];
         for (const [mid, orig] of origins.entries()) {
-          const nx = Math.max(10, Math.round(orig.x + dx));
-          const ny = Math.max(10, Math.round(orig.y + dy));
+          const rawX = orig.x + dx;
+          const rawY = orig.y + dy;
+          const nx = Math.max(10, snapEnabled ? Math.round(rawX / 16) * 16 : Math.round(rawX));
+          const ny = Math.max(10, snapEnabled ? Math.round(rawY / 16) * 16 : Math.round(rawY));
           latestPos.set(mid, { x: nx, y: ny });
           updates.push({ id: mid, x: nx, y: ny });
           if (shouldSend) onSendNodeMove(mid, nx, ny);
@@ -409,9 +599,33 @@ export function CanvasStage({
 
   const openNodeContextMenu = useCallback(
     (e: React.MouseEvent, node: CanvasNode) => {
-      if (!canEdit && !node.mediaUrl) return;
+      e.stopPropagation();
       onSelectNodes(node.id, new Set([node.id]));
       const items: MenuItemDef[] = [];
+      if (canEdit && onSpawnDownstream) {
+        items.push({
+          key: "spawn",
+          label: "衍生并连接下游节点",
+          icon: <GitBranchPlus size={14} />,
+          onSelect: () => onSpawnDownstream(node.id),
+        });
+      }
+      if (canEdit && node.kind === "script" && onBreakdownScript) {
+        items.push({
+          key: "breakdown",
+          label: "一键拆解生成角色/场景/分镜流",
+          icon: <WandSparkles size={14} />,
+          onSelect: () => void onBreakdownScript(node.id),
+        });
+      }
+      if (canEdit && onDuplicateNodes) {
+        items.push({
+          key: "dup",
+          label: "复制此节点 (Ctrl+D)",
+          icon: <Copy size={14} />,
+          onSelect: () => onDuplicateNodes(),
+        });
+      }
       if (canEdit) {
         items.push({
           key: "lock",
@@ -428,7 +642,7 @@ export function CanvasStage({
           onSelect: () =>
             onPreviewMedia({
               title: node.title,
-              url: authMediaUrl(node.mediaUrl),
+              url: authMediaUrl(node.mediaUrl) || "",
               kind: isVideoMediaUrl(node.mediaUrl || "") ? "video" : "image",
             }),
         });
@@ -445,22 +659,34 @@ export function CanvasStage({
       }
       if (items.length > 0) ctxMenu.open(e, items);
     },
-    [canEdit, ctxMenu, onSelectNodes, onToggleNodeLock, onPreviewMedia, onDeleteNode]
+    [
+      canEdit,
+      ctxMenu,
+      onBreakdownScript,
+      onDeleteNode,
+      onDuplicateNodes,
+      onPreviewMedia,
+      onSelectNodes,
+      onSpawnDownstream,
+      onToggleNodeLock,
+    ]
   );
 
-  const gridPx = Math.max(12, Math.round(24 * view.zoom));
+  const gridPx = Math.max(14, Math.round(24 * view.zoom));
   const curRole = self?.role || "editor";
   const roleHint = canEdit
-    ? "滚轮缩放 · 空格拖拽漫游 · 从右侧圆点拖向左侧圆点连线"
+    ? "滚轮缩放 · 空格拖拽漫游 · 拖出右侧圆点建立参考连线 · 右键空白处快速建卡"
     : curRole === "commenter"
-      ? "批注者模式：可浏览与打批注图钉，节点编辑已受服务端保护"
-      : "只读观察者模式：支持浏览与视角跟随，写操作由服务端保护";
+      ? "批注者模式：可浏览与打批注图钉，节点编辑受服务端保护"
+      : "只读观察者模式：支持浏览与视角跟随，写操作受服务端保护";
 
   return (
     <div
       ref={stageRef}
       className={clsx(
         s.stage,
+        settings.surfacePattern === "cross" && s.stageCross,
+        settings.surfacePattern === "clean" && s.stageClean,
         (tool === "pan" || spacePressed) && !isPanning && s.stagePan,
         isPanning && s.stagePanning,
         tool === "comment" && !spacePressed && s.stageComment
@@ -471,55 +697,140 @@ export function CanvasStage({
       }}
       onMouseMove={onStageMouseMove}
       onMouseDown={onStageMouseDown}
+      onContextMenu={onStageContextMenu}
     >
       {ctxMenu.node}
 
-      {/* 左上角 7 类影视短剧节点快捷创建栏 */}
+      {/* 左上角悬浮创作坞：交互工具 + 7 类漫剧影视节点（实时感知后台 API 连接前后状态）+ 排版操作 */}
       <div className={s.quickbar} data-canvas-ui="1">
-        {NODE_KINDS.map((kind) => {
-          const meta = NODE_KIND_META[kind];
-          const Icon = meta.Icon;
-          return (
+        {onSetTool && (
+          <>
             <button
-              key={kind}
               type="button"
-              className={s.quickBtn}
-              disabled={!canEdit}
-              title={`新增${meta.label}节点`}
-              onClick={() => onAddNode(kind)}
+              className={clsx(s.quickBtn, tool === "select" && s.quickBtnActive)}
+              title="选择与框选工具"
+              onClick={() => onSetTool("select")}
             >
-              <span className={s.quickDot} style={{ background: meta.color }} />
-              <Icon />
-              <span>+{meta.label}</span>
+              <MousePointer />
             </button>
-          );
-        })}
+            <button
+              type="button"
+              className={clsx(s.quickBtn, tool === "pan" && s.quickBtnActive)}
+              title="抓手漫游平移 (按住空格亦可临时漫游)"
+              onClick={() => onSetTool("pan")}
+            >
+              <Hand />
+            </button>
+            <button
+              type="button"
+              className={clsx(s.quickBtn, tool === "comment" && s.quickBtnActive)}
+              disabled={!canComment}
+              title="点击画布任意位置插入审片批注图钉"
+              onClick={() => onSetTool("comment")}
+            >
+              <MessageSquarePlus />
+            </button>
+            <span className={s.toolbarSep} />
+          </>
+        )}
+
+        {visibleNodeKinds.length > 0 ? (
+          visibleNodeKinds.map((kind) => {
+            const meta = NODE_KIND_META[kind];
+            const Icon = meta.Icon;
+            const avail = nodeAvailMap.get(kind);
+            const apiOnline = Boolean(avail?.apiConnected);
+            return (
+              <button
+                key={kind}
+                type="button"
+                className={s.quickBtn}
+                disabled={!canEdit}
+                title={
+                  apiOnline
+                    ? `新增${meta.label}节点 · 🟢 官方 API 已连接 (${(avail?.channelNames || []).join("/") || avail?.recommendedModel})`
+                    : `新增${meta.label}节点 · ⚪ 后台待接 API（当前使用沙盒预演）`
+                }
+                onClick={() => onAddNode(kind)}
+              >
+                <span className={s.quickDot} style={{ background: meta.color }} />
+                <Icon />
+                <span>+{meta.label}</span>
+                <span
+                  className={clsx(s.nodeApiMicroDot, apiOnline ? s.nodeApiMicroDotOn : s.nodeApiMicroDotOff)}
+                  aria-hidden="true"
+                />
+              </button>
+            );
+          })
+        ) : (
+          <button
+            type="button"
+            className={s.quickBtn}
+            onClick={() => onOpenSettings?.("pricing")}
+            title="当前展示策略设为「仅展示已连接真实 API 的节点」，点击接入 API 或切换展示全部节点"
+          >
+            <Settings2 />
+            <span>后台暂未接入 API 节点 · 点击配置或开启沙盒节点</span>
+          </button>
+        )}
+
         <span className={s.toolbarSep} />
+
+        {onAutoLayout && canEdit && nodes.length > 1 && (
+          <button
+            type="button"
+            className={s.quickBtn}
+            title="按上下游拓扑关系自动对齐整理全部画布节点"
+            onClick={onAutoLayout}
+          >
+            <LayoutGrid />
+            <span>自动排版</span>
+          </button>
+        )}
+
+        {onDuplicateNodes && canEdit && selectedNodeIds.size > 0 && (
+          <button
+            type="button"
+            className={s.quickBtn}
+            title="复制选中的节点 (Ctrl+D)"
+            onClick={onDuplicateNodes}
+          >
+            <Copy />
+            <span>复制</span>
+          </button>
+        )}
+
         <button
           type="button"
           className={s.quickBtn}
-          title="新开独立窗口体验实时多光标协同"
-          onClick={() => window.open(location.href, "_blank", "width=1240,height=820")}
+          title="新开独立花花画布窗口体验多窗口实时多光标协同"
+          onClick={() => openStandaloneCanvas({ roomId: room?.id })}
         >
           <ExternalLink />
-          <span>双窗协同</span>
+          <span>新窗协同</span>
         </button>
       </div>
 
-      {/* 空画布引导 */}
+      {/* 空画布创作起点引导 */}
       {room && nodes.length === 0 && (
         <div className={s.stageEmpty}>
           <div className={s.stageEmptyInner}>
             <EmptyState
               cat
               compact
-              title="画布还是空的"
-              description="点击左上角快捷栏创建剧本、角色、场景或分镜节点，拖出右侧圆点即可连线编排"
+              title="开启你的 AI 漫剧与影视无限画布"
+              description="从新建「剧本卡」一键拆解角色/场景/分镜流，或直接创建角色三视图、场景与首尾帧视频节点，拖出右侧圆点即可连线"
               action={
                 canEdit ? (
-                  <Button variant="primary" size="sm" icon={<Plus />} onClick={() => onAddNode("storyboard")}>
-                    创建第一个分镜卡
-                  </Button>
+                  <div className="hh-row-wrap hh-gap-2" style={{ justifyContent: "center" }}>
+                    <Button variant="primary" size="sm" icon={<Plus />} onClick={() => onAddNode("script")}>
+                      新建剧本卡 (支持一键拆场)
+                    </Button>
+                    <Button variant="secondary" size="sm" icon={<Film size={13} />} onClick={() => onAddNode("storyboard")}>
+                      新建分镜视频卡
+                    </Button>
+                  </div>
                 ) : undefined
               }
             />
@@ -530,7 +841,7 @@ export function CanvasStage({
       {/* 无限平移缩放的世界坐标系层 */}
       <div
         className={s.world}
-        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
+        style={{ transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.zoom})` }}
       >
         {/* 连线 SVG 层 */}
         <svg className={s.edgesSvg}>
@@ -542,8 +853,9 @@ export function CanvasStage({
             const y1 = a.y + PORT_Y;
             const x2 = b.x;
             const y2 = b.y + PORT_Y;
-            const ctrl = Math.max(60, Math.abs(x2 - x1) * 0.45);
-            const d = `M ${x1} ${y1} C ${x1 + ctrl} ${y1}, ${x2 - ctrl} ${y2}, ${x2} ${y2}`;
+            const d = buildEdgePath(x1, y1, x2, y2, settings.wireStyle);
+            const isHighlighted =
+              selectedNodeIds.has(a.id) || selectedNodeIds.has(b.id) || selectedNodeId === a.id || selectedNodeId === b.id;
             return (
               <g key={edge.id} className={s.edgeGroup}>
                 <path
@@ -555,9 +867,9 @@ export function CanvasStage({
                     if (canEdit) onDeleteEdge(edge.id);
                   }}
                 >
-                  <title>{canEdit ? "点击删除此连线" : "节点连线"}</title>
+                  <title>{canEdit ? "点击删除此参考连线" : "节点参考连线"}</title>
                 </path>
-                <path className={s.edgeLine} d={d} />
+                <path className={clsx(s.edgeLine, isHighlighted && s.edgeLineActive)} d={d} />
               </g>
             );
           })}
@@ -568,11 +880,10 @@ export function CanvasStage({
             const y1 = src.y + PORT_Y;
             const x2 = linking.x;
             const y2 = linking.y;
-            const ctrl = Math.max(60, Math.abs(x2 - x1) * 0.45);
             return (
               <path
                 className={s.edgeDraft}
-                d={`M ${x1} ${y1} C ${x1 + ctrl} ${y1}, ${x2 - ctrl} ${y2}, ${x2} ${y2}`}
+                d={buildEdgePath(x1, y1, x2, y2, settings.wireStyle)}
               />
             );
           })()}
@@ -582,8 +893,10 @@ export function CanvasStage({
         {nodes.map((n) => {
           const meta = kindMeta(n.kind);
           const KindIcon = meta.Icon;
+          const cap = inferCapFromKind(n.kind);
           const selfPeerId = self?.peerId;
-          const lockedByOther = Boolean(n.lockedBy) && (!selfPeerId || (Boolean(n.lockedByPeerId) && n.lockedByPeerId !== selfPeerId));
+          const lockedByOther =
+            Boolean(n.lockedBy) && (!selfPeerId || (Boolean(n.lockedByPeerId) && n.lockedByPeerId !== selfPeerId));
           const lockedBySelf = Boolean(n.lockedBy) && !lockedByOther;
           const isSelected = selectedNodeIds.has(n.id) || n.id === selectedNodeId;
           const mediaUrl = authMediaUrl(n.mediaUrl);
@@ -597,6 +910,32 @@ export function CanvasStage({
           const sizePart = n.mediaMeta?.sizeBytes ? fmtBytes(n.mediaMeta.sizeBytes) : "";
           const extraDimSize = isImageLike ? [dimPart, sizePart].filter(Boolean).join(" · ") : "";
           const progressVal = Math.max(12, Number(n.progress || 20));
+          const refCount = incomingCounts.get(n.id) || 0;
+
+          const nodeQuote = settings.showCostOnNode
+            ? estimateLocalQuote(pricingConfig, nodesMatrix, {
+                nodeKind: n.kind,
+                selectedModel: n.selectedModel || "",
+                genMode: n.genMode,
+                resolution: n.resolution,
+                quality: n.quality,
+                imageCount: n.imageCount || 1,
+                durationSec: n.durationSec || n.storyboard?.durationSec || 5,
+                generateAudio: Boolean(n.generateAudio),
+                promptChars: (n.prompt || "").length,
+                refImageCount: refCount,
+                discountBps,
+                accountScope,
+              })
+            : null;
+          const apiConnected = nodeQuote
+            ? nodeQuote.apiConnected
+            : Boolean(nodeAvailMap.get(n.kind)?.apiConnected);
+
+          const modeShort = resolveModeShortLabel(n.kind, n.genMode);
+          const ratioTag = n.aspectRatio || n.storyboard?.aspectRatio || "";
+          const resTag = (n.resolution || "").toUpperCase();
+          const durTag = cap === "video" ? `${n.durationSec || n.storyboard?.durationSec || 5}s` : "";
 
           return (
             <div
@@ -616,21 +955,50 @@ export function CanvasStage({
               onMouseDown={(e) => startNodeDrag(e, n)}
               onContextMenu={(e) => openNodeContextMenu(e, n)}
             >
-              {/* 输入 / 输出端口 */}
-              <div className={clsx(s.port, s.portIn)} data-port-in={n.id} title="拖入此处建立连线" />
+              {/* 输入 / 输出端口 + 快捷下游衍生按钮 */}
+              <div className={clsx(s.port, s.portIn)} data-port-in={n.id} title="拖入此处接入上游参考连线" />
               <div
                 className={clsx(s.port, s.portOut)}
                 data-port-out={n.id}
-                title="从此拖出贝塞尔连线"
+                title="从此拖出参考连线到下游节点"
                 onMouseDown={(e) => startPortLink(e, n)}
               />
+              {canEdit && onSpawnDownstream && (
+                <button
+                  type="button"
+                  data-no-drag="1"
+                  className={s.nodeSpawnPlus}
+                  title="一键在右侧衍生并连接下游节点"
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    onSpawnDownstream(n.id);
+                  }}
+                >
+                  <Plus size={11} />
+                </button>
+              )}
 
-              {/* 头部类型徽标 + 锁/版本 */}
+              {/* 头部类型徽标 + API在线态 + 锁/版本 */}
               <div className={s.nodeHead}>
-                <span className={s.nodeKindBadge}>
-                  <KindIcon />
-                  {meta.label}
-                </span>
+                <div className="hh-row hh-gap-1" style={{ minWidth: 0 }}>
+                  <span className={s.nodeKindBadge}>
+                    <KindIcon />
+                    {meta.label}
+                  </span>
+                  <span
+                    className={clsx(s.nodeApiChip, apiConnected ? s.nodeApiChipOn : s.nodeApiChipOff)}
+                    title={apiConnected ? "后台已连接官方真实 API 渠道" : "后台未连接此模态 API，走沙盒预演"}
+                  >
+                    {apiConnected ? "API" : "沙盒"}
+                  </span>
+                  {refCount > 0 && (
+                    <span className={s.nodeRefChip} title={`已自动继承 ${refCount} 个上游连线参考节点`}>
+                      <Link2 size={10} />
+                      {refCount}
+                    </span>
+                  )}
+                </div>
+
                 <div className={s.nodeMetaRight}>
                   {n.lockedBy ? (
                     <button
@@ -653,7 +1021,7 @@ export function CanvasStage({
                         <button
                           type="button"
                           className={s.nodeLockBtn}
-                          title="锁定此节点（防协作冲突）"
+                          title="锁定此节点（防多人协作覆盖）"
                           onClick={(ev) => {
                             ev.stopPropagation();
                             onToggleNodeLock(n);
@@ -669,23 +1037,51 @@ export function CanvasStage({
 
               <div className={s.nodeTitle}>{n.title}</div>
 
-              {n.kind === "storyboard" && n.storyboard && (
-                <div className={s.nodeSbSpec}>
-                  <Film />
-                  <span>
-                    {n.storyboard.cameraMotion || "推镜头"} · {n.storyboard.shotSize || "中景"} ·{" "}
-                    {n.storyboard.durationSec || 5}s · {n.storyboard.aspectRatio || "16:9"}
-                  </span>
+              {/* 影策式多模态参数胶囊行 */}
+              {(modeShort || ratioTag || resTag || durTag || n.generateAudio || n.storyboard?.cameraMotion) && (
+                <div className={s.nodeSpecPills}>
+                  {modeShort && <span className={s.nodeSpecTag}>{modeShort}</span>}
+                  {ratioTag && (cap === "image" || cap === "video") && <span className={s.nodeSpecTag}>{ratioTag}</span>}
+                  {resTag && <span className={s.nodeSpecTag}>{resTag}</span>}
+                  {durTag && <span className={s.nodeSpecTag}>{durTag}</span>}
+                  {cap === "image" && (n.imageCount || 1) > 1 && <span className={s.nodeSpecTag}>×{n.imageCount}张</span>}
+                  {cap === "video" && n.storyboard?.cameraMotion && (
+                    <span className={s.nodeSpecTag}>{n.storyboard.cameraMotion}</span>
+                  )}
+                  {cap === "video" && n.generateAudio && (
+                    <span className={clsx(s.nodeSpecTag, s.nodeSpecTagAccent)}>
+                      <Volume2 size={10} />
+                      音画
+                    </span>
+                  )}
                 </div>
               )}
 
               {n.prompt && <div className={s.nodePrompt}>{n.prompt}</div>}
 
+              {/* 剧本节点专属：一键拆解生成角色+场景+分镜工作流 */}
+              {n.kind === "script" && canEdit && onBreakdownScript && (
+                <div className={s.nodeQuickActionRow} data-no-drag="1">
+                  <button
+                    type="button"
+                    className={s.nodeActionChip}
+                    disabled={splittingNodeId === n.id}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      void onBreakdownScript(n.id);
+                    }}
+                  >
+                    <WandSparkles size={12} />
+                    <span>{splittingNodeId === n.id ? "正在拆解分镜流…" : "一键拆解角色 / 场景 / 分镜流"}</span>
+                  </button>
+                </div>
+              )}
+
               {/* 生成中进度条与取消退分 */}
               {n.status === "generating" && (
                 <div className={s.nodeGenBar} data-no-drag="1">
                   <div className={s.nodeGenHead}>
-                    <span>AI 生成中 ({progressVal}%)…</span>
+                    <span>AI 渲染中 ({progressVal}%)…</span>
                     {n.activeTaskId && canEdit && (
                       <Button
                         size="sm"
@@ -724,7 +1120,7 @@ export function CanvasStage({
                   <button
                     type="button"
                     className={s.nodeMediaExpand}
-                    title="大图预览"
+                    title="大图预览视频"
                     onClick={(ev) => {
                       ev.stopPropagation();
                       onPreviewMedia({ title: n.title, url: mediaUrl, kind: "video" });
@@ -739,7 +1135,7 @@ export function CanvasStage({
                   <button
                     type="button"
                     className={s.nodeMediaExpand}
-                    title="大图预览"
+                    title="大图预览图片"
                     onClick={(ev) => {
                       ev.stopPropagation();
                       onPreviewMedia({ title: n.title, url: mediaUrl, kind: "image" });
@@ -752,7 +1148,7 @@ export function CanvasStage({
                 <div className={s.nodeTextBox}>{n.textContent}</div>
               ) : null}
 
-              {/* 媒体信息开关展示区（严格遵循 CONTEXT.md） */}
+              {/* 媒体信息开关展示区 */}
               {showMediaInfo && hasProducedContent && n.kind !== "script" && (
                 <div className={s.nodeMediaInfoBar}>
                   <div>
@@ -766,12 +1162,24 @@ export function CanvasStage({
                 </div>
               )}
 
-              {/* 底部选用模型 */}
+              {/* 底部选用模型 + 实时预计积分消耗铭牌 */}
               <div className={s.nodeFoot}>
-                <span>选用模型</span>
                 <code className={s.nodeModelCode} title={n.selectedModel || "-"}>
                   {n.selectedModel || "-"}
                 </code>
+                {nodeQuote && (
+                  <span
+                    className={clsx(s.nodeCostBadge, nodeQuote.waived && s.nodeCostBadgeFree)}
+                    title={
+                      nodeQuote.waived
+                        ? `${nodeQuote.waivedReason || "当前免扣积分"}（正式单价 ${nodeQuote.discountedPoints} 积分）`
+                        : `按当前参数预计消耗 ${nodeQuote.payablePoints} 积分`
+                    }
+                  >
+                    <Coins size={10} />
+                    {nodeQuote.waived ? "0分预演" : `${nodeQuote.payablePoints}分`}
+                  </span>
+                )}
               </div>
             </div>
           );
@@ -800,7 +1208,10 @@ export function CanvasStage({
                 <Pin />
                 {c.authorName}
               </span>
-              <span className={c.resolved ? "hh-success" : "hh-warning"} style={{ display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
+              <span
+                className={c.resolved ? "hh-success" : "hh-warning"}
+                style={{ display: "inline-flex", alignItems: "center", gap: 3, flexShrink: 0 }}
+              >
                 {c.resolved && <CheckCircle2 size={11} />}
                 {c.resolved ? "已解决" : "待处理"}
               </span>
@@ -852,8 +1263,14 @@ export function CanvasStage({
         <IconButton size="sm" label="放大" tooltipSide="top" onClick={onZoomIn}>
           <Plus />
         </IconButton>
-        <Tooltip content="复位到默认视角" side="top">
-          <Button size="sm" variant="ghost" icon={<RotateCcw size={13} />} style={{ height: 26, padding: "0 8px" }} onClick={onZoomReset}>
+        <Tooltip content="复位到 100% 视角" side="top">
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<RotateCcw size={13} />}
+            style={{ height: 26, padding: "0 8px" }}
+            onClick={onZoomReset}
+          >
             复位
           </Button>
         </Tooltip>
@@ -865,8 +1282,8 @@ export function CanvasStage({
         </span>
       </div>
 
-      {/* 右下角小地图缩略导航 */}
-      {room && (
+      {/* 右下角小地图缩略导航（可在画布设置中开关） */}
+      {room && settings.showMinimap && (
         <CanvasMinimap
           nodes={nodes}
           comments={comments}

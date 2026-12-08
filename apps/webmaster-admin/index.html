@@ -91,6 +91,10 @@
         </button>
 
         <div class="nav-caption">商业化、安全与授权</div>
+        <button type="button" class="nav-item" data-tab="canvas" id="nav-canvas">
+          <span class="nav-ico">🎨</span>
+          <span class="nav-lbl">画布 API 节点与计费</span>
+        </button>
         <button type="button" class="nav-item" data-tab="entitlements" id="nav-entitlements">
           <span class="nav-ico">🛠</span>
           <span class="nav-lbl">工具策略与套餐赠金</span>
@@ -112,7 +116,8 @@
         </div>
         <div class="foot-links">
           <a href="/website/" target="_blank" rel="noopener">官网前台 ↗</a>
-          <a href="/" target="_blank" rel="noopener">工作台 ↗</a>
+          <a href="/" target="_blank" rel="noopener">工具箱 ↗</a>
+          <a href="/canvas/" target="_blank" rel="noopener">花花画布 ↗</a>
         </div>
       </div>
     </aside>
@@ -713,6 +718,148 @@
             </div>
           </div>
         </section>
+
+        <!-- 10. 花花画布 API 节点矩阵与多维积分计费规则 -->
+        <section class="tab-pane" id="pane-canvas" data-pane="canvas">
+          <div class="kpi-grid" id="canvasKpiGrid"></div>
+
+          <div class="split-1-1">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>📡 后台连接 API 前后 · 7 大画布节点实时状态</h2>
+                  <p class="muted" id="canvasStageSummary">实时反映官方 API 渠道上线前后每个节点的可用性与模型状态</p>
+                </div>
+                <a class="btn btn-soft btn-sm" href="/canvas/" target="_blank" rel="noopener">打开独立版《花花画布》↗</a>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>画布节点</th><th>模态</th><th>API 连接状态</th><th>默认模型 / 可用数</th><th>画布启用</th></tr>
+                  </thead>
+                  <tbody id="canvasNodesMatrixBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>🔌 接入官方上游 API 渠道（接入后实时点亮画布节点）</h2>
+                  <p class="muted">API Key 经 AES-256-GCM 加密存储，客户端零明文暴露</p>
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="cvChProvider">关联协议插件</label>
+                  <select id="cvChProvider" class="input"></select>
+                </div>
+                <div class="field">
+                  <label for="cvChName">渠道显示名称</label>
+                  <input id="cvChName" class="input" placeholder="如：Seedance 2.0 官方视频专线" />
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="cvChBaseUrl">上游 BaseURL</label>
+                  <input id="cvChBaseUrl" class="input" placeholder="https://api.example.com" />
+                </div>
+                <div class="field">
+                  <label for="cvChApiKey">API Key 密钥</label>
+                  <input id="cvChApiKey" type="password" class="input" placeholder="sk-..." />
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label for="cvChModels">开放模型列表（逗号分隔，自动上架至节点）</label>
+                  <input id="cvChModels" class="input" placeholder="doubao-seedance-2.0, kling-v2-master" />
+                </div>
+                <div class="field">
+                  <label for="cvChRate">线路计费倍率 (1.0=标准)</label>
+                  <input id="cvChRate" type="number" step="0.1" min="0.1" value="1.0" class="input" />
+                </div>
+              </div>
+              <button type="button" class="btn btn-primary btn-block" id="cvAddChannelBtn">接入并点亮对应画布节点</button>
+
+              <div class="table-wrap" style="margin-top:14px">
+                <table>
+                  <thead><tr><th>渠道名称 / 协议</th><th>状态 / 倍率</th><th>开放模型</th><th>操作</th></tr></thead>
+                  <tbody id="canvasChannelsBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:18px">
+            <div class="panel-head">
+              <div>
+                <h2>⚡ 画布计费运营模式与多模型积分计费规则表（随时修改调价）</h2>
+                <p class="muted">与花花工具箱统一积分钱包、会员算力折扣（9折/8折/7.5折）及团队共享算力池 100% 一体结算</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-ghost btn-sm" id="cvResetPricingBtn">↺ 恢复预设积分规则</button>
+                <button type="button" class="btn btn-primary btn-sm" id="cvSavePricingBtn">💾 保存计费模式与全部积分规则</button>
+              </div>
+            </div>
+
+            <div class="form-row-2" style="margin-bottom:14px">
+              <div class="field">
+                <label for="cvBillingMode">全局计费运营模式</label>
+                <select id="cvBillingMode" class="input">
+                  <option value="sandbox_free_prod_paid">智能双轨模式（未接API前沙盒免扣0分 · 接入API后按规则正式扣分）</option>
+                  <option value="enforced">正式全量扣点模式（无论沙盒/正式均严格按多维积分规则扣分）</option>
+                  <option value="preview_free">全开放体验免扣模式（展示积分估算明细但实际扣 0 分）</option>
+                  <option value="flat_per_node">按节点类型一口价模式（按文本/图片/视频/音频四类固定单次积分）</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="cvDisplayPolicy">后台连接 API 前后的节点与模型展示策略</label>
+                <select id="cvDisplayPolicy" class="input">
+                  <option value="show_all_with_badge">展示全部节点与模型（明确标识 🟢API在线 与 ⚪沙盒预演）</option>
+                  <option value="connected_only">仅展示后台已连接真实 API 的节点与模型（未接API自动隐藏）</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row-2 hidden" id="cvFlatRatesBox" style="margin-bottom:14px">
+              <div class="field"><label for="cvFlatText">剧本/文本节点一口价 (分)</label><input id="cvFlatText" type="number" min="0" value="2" class="input" /></div>
+              <div class="field"><label for="cvFlatImage">角色/场景/图片一口价 (分)</label><input id="cvFlatImage" type="number" min="0" value="6" class="input" /></div>
+              <div class="field"><label for="cvFlatVideo">分镜/视频节点一口价 (分)</label><input id="cvFlatVideo" type="number" min="0" value="15" class="input" /></div>
+              <div class="field"><label for="cvFlatAudio">配音/音频节点一口价 (分)</label><input id="cvFlatAudio" type="number" min="0" value="5" class="input" /></div>
+            </div>
+
+            <div class="form-row-2" style="margin-bottom:12px;align-items:end">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;flex:1">
+                <input id="cvNewModelId" class="input" style="max-width:190px" placeholder="新增模型ID (如 sora-2)" />
+                <input id="cvNewModelLabel" class="input" style="max-width:200px" placeholder="显示名称 (如 OpenAI Sora 2)" />
+                <select id="cvNewModelCap" class="input" style="max-width:130px">
+                  <option value="video">视频/分镜</option>
+                  <option value="image">图片/角色</option>
+                  <option value="text">剧本/文本</option>
+                  <option value="audio">配音/音频</option>
+                </select>
+                <input id="cvNewModelPts" type="number" min="0" value="15" class="input" style="max-width:105px" placeholder="基准积分" />
+                <button type="button" class="btn btn-soft btn-sm" id="cvAddModelRuleBtn">+ 添加模型计费规则</button>
+              </div>
+            </div>
+
+            <div class="table-wrap table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>模型名称 / ID</th>
+                    <th>模态</th>
+                    <th>基准积分 (可直接改价)</th>
+                    <th>高清倍率 (1080P / 2K)</th>
+                    <th>特殊模式加价 (首尾帧/三视图/拆场)</th>
+                    <th>音画同出附加分</th>
+                  </tr>
+                </thead>
+                <tbody id="canvasPricingRulesBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   </div>
@@ -726,6 +873,6 @@
   <!-- 全局轻提示 -->
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <script src="app.js?v=20261207b"></script>
+  <script src="app.js?v=20261208a"></script>
 </body>
 </html>

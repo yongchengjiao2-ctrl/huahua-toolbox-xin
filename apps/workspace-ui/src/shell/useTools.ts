@@ -7,7 +7,7 @@ const NAME_OVERRIDES: Record<string, string> = {
   "team-chat": "好友聊天",
   "codex-edit": "花花剪辑",
   "series-workflow": "智能分集",
-  "yingce-collab-canvas": "影策画布",
+  "yingce-collab-canvas": "花花画布",
   "831-episode-download": "831 助手工作台",
   "skill-hub": "资产与 Skill 库",
   "entertainment-suite": "影音与单机游戏",

@@ -49,6 +49,25 @@ type CanvasBroadcaster interface {
 	OnNodeGenerationFailed(roomID, nodeID, taskID, actor, errMsg string)
 }
 
+type TaskSourceMeta struct {
+	SourceType     string `json:"sourceType,omitempty"` // free_canvas | project_canvas | shot_workbench | character_sheet | creation_chat | chapter_ai | video_teardown
+	ProjectID      string `json:"projectId,omitempty"`
+	ProjectName    string `json:"projectName,omitempty"`
+	ChapterID      string `json:"chapterId,omitempty"`
+	ChapterTitle   string `json:"chapterTitle,omitempty"`
+	ShotID         string `json:"shotId,omitempty"`
+	ShotTitle      string `json:"shotTitle,omitempty"`
+	Stage          string `json:"stage,omitempty"` // storyboard | previz | video
+	CanvasID       string `json:"canvasId,omitempty"`
+	CanvasName     string `json:"canvasName,omitempty"`
+	CanvasDeleted  bool   `json:"canvasDeleted,omitempty"`
+	NodeID         string `json:"nodeId,omitempty"`
+	NodeTitle      string `json:"nodeTitle,omitempty"`
+	AssetID        string `json:"assetId,omitempty"`
+	AssetName      string `json:"assetName,omitempty"`
+	ConversationID string `json:"conversationId,omitempty"`
+}
+
 type SubmitTaskInput struct {
 	UserID        string                    `json:"userId"`
 	TeamID        string                    `json:"teamId,omitempty"`
@@ -56,6 +75,7 @@ type SubmitTaskInput struct {
 	RoomID        string                    `json:"roomId,omitempty"`
 	NodeID        string                    `json:"nodeId,omitempty"`
 	NodeKind      string                    `json:"kind"` // script | character | scene | storyboard | image | video | audio
+	GenMode       string                    `json:"genMode,omitempty"`
 	Title         string                    `json:"title,omitempty"`
 	Prompt        string                    `json:"prompt"`
 	Instructions  string                    `json:"instructions,omitempty"`
@@ -75,6 +95,7 @@ type SubmitTaskInput struct {
 	Audios        []MediaInput              `json:"audios,omitempty"`
 	ProviderOpts  map[string]map[string]any `json:"providerOptions,omitempty"`
 	Extra         map[string]any            `json:"extra,omitempty"`
+	SourceMeta    *TaskSourceMeta           `json:"sourceMeta,omitempty"`
 	SimulateFail  bool                      `json:"simulateFail,omitempty"`
 	Async         bool                      `json:"async,omitempty"`
 }
@@ -105,6 +126,9 @@ func (in *SubmitTaskInput) UnmarshalJSON(data []byte) error {
 	}
 	if in.NodeKind == "" {
 		in.NodeKind = firstNonEmptyStr(raw, "nodeKind", "capability", "node_kind", "type")
+	}
+	if in.GenMode == "" {
+		in.GenMode = firstNonEmptyStr(raw, "genMode", "generationMode", "generation_mode", "subMode")
 	}
 	if in.Prompt == "" {
 		in.Prompt = firstNonEmptyStr(raw, "text", "content")
@@ -153,7 +177,7 @@ func (in *SubmitTaskInput) UnmarshalJSON(data []byte) error {
 	if ff := firstNonEmptyStr(raw, "firstFrameUrl", "first_frame_url"); ff != "" {
 		in.Images = append(in.Images, makeMediaInputFromStr(ff, "first_frame", 1))
 	}
-	if lf := firstNonEmptyStr(raw, "lastFrameUrl", "last_frame_url"); lf != "" {
+	if lf := firstNonEmptyStr(raw, "last_frame_url", "lastFrameUrl"); lf != "" {
 		in.Images = append(in.Images, makeMediaInputFromStr(lf, "last_frame", 2))
 	}
 	if refs, ok := raw["referenceImages"]; ok {
@@ -225,7 +249,11 @@ type GenerationTask struct {
 	ActorName      string                `json:"actorName"`
 	RoomID         string                `json:"roomId,omitempty"`
 	NodeID         string                `json:"nodeId,omitempty"`
+	Title          string                `json:"title,omitempty"`
 	NodeKind       string                `json:"kind"`
+	GenMode        string                `json:"genMode,omitempty"`
+	AspectRatio    string                `json:"aspectRatio,omitempty"`
+	DurationSec    int                   `json:"durationSec,omitempty"`
 	Capability     Capability            `json:"capability"`
 	Prompt         string                `json:"prompt"`
 	SelectedModel  string                `json:"selectedModel"`         // 选用模型 (strictly aligned with CONTEXT.md)
@@ -235,6 +263,7 @@ type GenerationTask struct {
 	ChannelID      string                `json:"channelId"`
 	ChannelScope   ChannelScope          `json:"channelScope"`
 	IsBYOK         bool                  `json:"isByok"`
+	BillingQuote   *PriceQuote           `json:"billingQuote,omitempty"`
 	ReservationID  string                `json:"reservationId"`
 	ReservedMicros int64                 `json:"reservedMicros"`
 	SettledMicros  int64                 `json:"settledMicros"`
@@ -242,11 +271,12 @@ type GenerationTask struct {
 	Status         string                `json:"status"` // pending | generating | succeeded | failed | cancelled
 	Progress       int                   `json:"progress"`
 	MediaURL       string                `json:"mediaUrl,omitempty"`
-	ResultURL      string                `json:"resultUrl,omitempty"`  // Alias of mediaUrl for frontend compatibility
+	ResultURL      string                `json:"resultUrl,omitempty"` // Alias of mediaUrl for frontend compatibility
 	TextContent    string                `json:"textContent,omitempty"`
 	OutputText     string                `json:"outputText,omitempty"` // Alias of textContent for frontend compatibility
 	MediaMeta      *MediaArtifactMeta    `json:"mediaMeta,omitempty"`
 	Outputs        []TaskMediaOutput     `json:"outputs,omitempty"`
+	SourceMeta     *TaskSourceMeta       `json:"sourceMeta,omitempty"`
 	UpstreamTaskID string                `json:"upstreamTaskId,omitempty"`
 	ErrorMessage   string                `json:"errorMessage,omitempty"`
 	Diagnostic     *ConnectionDiagnostic `json:"diagnostic,omitempty"`
@@ -257,9 +287,11 @@ type GenerationTask struct {
 type TaskManager struct {
 	mu              sync.Mutex
 	mediaDir        string
+	tasksFile       string
 	registry        *Registry
 	channels        *ChannelStore
 	membership      *membership.Engine
+	pricing         *PricingStore
 	broadcaster     CanvasBroadcaster
 	httpClient      *http.Client
 	tasks           map[string]*GenerationTask
@@ -276,16 +308,35 @@ func NewTaskManager(dataDir string, registry *Registry, channels *ChannelStore, 
 	if httpClient == nil {
 		httpClient = NewResilientHTTPClient(180 * time.Second)
 	}
-	return &TaskManager{
+	pricing, _ := NewPricingStore(dataDir)
+	tm := &TaskManager{
 		mediaDir:   mediaDir,
+		tasksFile:  filepath.Join(dataDir, "yingce_tasks_v6.json"),
 		registry:   registry,
 		channels:   channels,
 		membership: memberEngine,
+		pricing:    pricing,
 		httpClient: httpClient,
 		tasks:      make(map[string]*GenerationTask),
 		cancels:    make(map[string]context.CancelFunc),
 		PollDelay:  250 * time.Millisecond,
-	}, nil
+	}
+	tm.loadPersistedTasks()
+	return tm, nil
+}
+
+func (tm *TaskManager) SetPricingStore(ps *PricingStore) {
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	if ps != nil {
+		tm.pricing = ps
+	}
+}
+
+func (tm *TaskManager) PricingStore() *PricingStore {
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	return tm.pricing
 }
 
 func (tm *TaskManager) SetBroadcaster(b CanvasBroadcaster) {
@@ -391,7 +442,7 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 
 	capKind, providerID, selectedModel, scene, baseMicros := tm.resolveProviderAndPricing(in)
 
-	chRec, creds, err := tm.channels.ResolveForTask(userID, in.ChannelID, providerID)
+	chRec, creds, err := tm.channels.ResolveForTaskWithModel(userID, in.ChannelID, providerID, selectedModel)
 	if err != nil {
 		return nil, err
 	}
@@ -413,23 +464,125 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 
 	taskID := "ytask_" + randHex(6)
 
-	// Step 1: Pre-freeze credits in membership engine (Team Shared Pool first or Personal Wallet, strictly 0 BYOK waiver!)
-	res, err := tm.membership.ReserveCreditsWithTeam(userID, in.TeamID, scene, "yingce_task_"+taskID, baseMicros, false)
-	if err != nil {
-		return nil, err
+	var quotePtr *PriceQuote
+	tm.mu.Lock()
+	ps := tm.pricing
+	tm.mu.Unlock()
+	if ps != nil {
+		discBps := int64(10000)
+		acctScope := "personal"
+		if tm.membership != nil {
+			if _, plan, _, _ := tm.membership.GetState(userID); plan.DiscountBps > 0 {
+				discBps = int64(plan.DiscountBps)
+			}
+			if _, activeTeam, _ := tm.membership.ListUserTeams(userID); activeTeam != nil && (in.TeamID != "" || activeTeam.ID != "") {
+				acctScope = "team"
+				if activeTeam.DiscountBps > 0 {
+					discBps = int64(activeTeam.DiscountBps)
+				}
+			}
+		}
+		genMode := strings.TrimSpace(in.GenMode)
+		if genMode == "" && capKind == CapabilityVideo && len(in.Images) > 0 {
+			hasFirst, hasLast := false, false
+			for _, im := range in.Images {
+				if im.Role == "first_frame" {
+					hasFirst = true
+				} else if im.Role == "last_frame" {
+					hasLast = true
+				}
+			}
+			if hasFirst && hasLast {
+				genMode = "flf_control"
+			} else if len(in.Images) >= 2 {
+				genMode = "multi_ref"
+			} else {
+				genMode = "i2v_first"
+			}
+		}
+		q := ps.EstimateQuote(QuoteInput{
+			NodeKind:              defaultStr(in.NodeKind, string(capKind)),
+			SelectedModel:         selectedModel,
+			GenMode:               genMode,
+			Resolution:            in.Resolution,
+			Quality:               in.Quality,
+			AspectRatio:           in.AspectRatio,
+			ImageCount:            in.ImageCount,
+			DurationSec:           in.Duration,
+			GenerateAudio:         in.GenerateAudio,
+			PromptChars:           len([]rune(in.Prompt)),
+			RefImageCount:         len(in.Images),
+			ExecutionMode:         chRec.ExecutionMode,
+			ChannelRateMultiplier: chRec.RateMultiplier,
+			DiscountBps:           discBps,
+			AccountScope:          acctScope,
+		})
+		quotePtr = &q
+		baseMicros = q.FormalMicros
+	}
+
+	var resID, resScope, resTeamID, resTeamName string
+	var reservedMicros int64
+	if quotePtr != nil && (quotePtr.Waived || baseMicros <= 0) {
+		resScope = quotePtr.AccountScope
+		resTeamID = strings.TrimSpace(in.TeamID)
+	} else {
+		// Step 1: Pre-freeze credits in membership engine (Team Shared Pool first or Personal Wallet, strictly 0 BYOK waiver!)
+		res, err := tm.membership.ReserveCreditsWithTeam(userID, in.TeamID, scene, "yingce_task_"+taskID, baseMicros, false)
+		if err != nil {
+			return nil, err
+		}
+		resID = res.ID
+		resScope = res.AccountScope
+		resTeamID = res.TeamID
+		resTeamName = res.TeamName
+		reservedMicros = res.ReservedMicros
 	}
 
 	now := time.Now()
+	var srcMeta *TaskSourceMeta
+	if in.SourceMeta != nil {
+		cp := *in.SourceMeta
+		if cp.CanvasID == "" && strings.TrimSpace(in.RoomID) != "" {
+			cp.CanvasID = strings.TrimSpace(in.RoomID)
+		}
+		if cp.NodeID == "" && strings.TrimSpace(in.NodeID) != "" {
+			cp.NodeID = strings.TrimSpace(in.NodeID)
+		}
+		if cp.NodeTitle == "" && strings.TrimSpace(in.Title) != "" {
+			cp.NodeTitle = strings.TrimSpace(in.Title)
+		}
+		if cp.SourceType == "" {
+			if cp.ProjectID != "" && cp.CanvasID != "" {
+				cp.SourceType = "project_canvas"
+			} else if cp.CanvasID != "" {
+				cp.SourceType = "free_canvas"
+			}
+		}
+		srcMeta = &cp
+	} else if strings.TrimSpace(in.RoomID) != "" || strings.TrimSpace(in.NodeID) != "" {
+		srcMeta = &TaskSourceMeta{
+			SourceType: "free_canvas",
+			CanvasID:   strings.TrimSpace(in.RoomID),
+			NodeID:     strings.TrimSpace(in.NodeID),
+			NodeTitle:  strings.TrimSpace(in.Title),
+		}
+	}
+
 	task := &GenerationTask{
 		ID:             taskID,
 		UserID:         userID,
-		AccountScope:   res.AccountScope,
-		TeamID:         res.TeamID,
-		TeamName:       res.TeamName,
+		AccountScope:   resScope,
+		TeamID:         resTeamID,
+		TeamName:       resTeamName,
 		ActorName:      actor,
 		RoomID:         strings.TrimSpace(in.RoomID),
 		NodeID:         strings.TrimSpace(in.NodeID),
+		Title:          strings.TrimSpace(in.Title),
 		NodeKind:       defaultStr(in.NodeKind, string(capKind)),
+		GenMode:        strings.TrimSpace(in.GenMode),
+		AspectRatio:    strings.TrimSpace(in.AspectRatio),
+		DurationSec:    in.Duration,
 		Capability:     capKind,
 		Prompt:         strings.TrimSpace(in.Prompt),
 		SelectedModel:  selectedModel,
@@ -439,8 +592,10 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 		ChannelID:      chRec.ID,
 		ChannelScope:   chRec.Scope,
 		IsBYOK:         false,
-		ReservationID:  res.ID,
-		ReservedMicros: res.ReservedMicros,
+		BillingQuote:   quotePtr,
+		ReservationID:  resID,
+		ReservedMicros: reservedMicros,
+		SourceMeta:     srcMeta,
 		Status:         "generating",
 		Progress:       15,
 		CreatedAt:      now,
@@ -450,6 +605,7 @@ func (tm *TaskManager) Submit(ctx context.Context, in SubmitTaskInput) (*Generat
 	tm.mu.Lock()
 	tm.tasks[taskID] = task
 	tm.cancels[taskID] = cancelFn
+	tm.saveTasksLocked()
 	b := tm.broadcaster
 	tm.mu.Unlock()
 
@@ -531,8 +687,11 @@ func (tm *TaskManager) GetTask(taskID string) (*GenerationTask, bool) {
 func (tm *TaskManager) ListTasks(userID string, isAdmin bool, limit int) []*GenerationTask {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
-	if limit <= 0 || limit > 100 {
-		limit = 30
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 500 {
+		limit = 500
 	}
 	var out []*GenerationTask
 	for _, t := range tm.tasks {
@@ -548,6 +707,134 @@ func (tm *TaskManager) ListTasks(userID string, isAdmin bool, limit int) []*Gene
 		out = out[:limit]
 	}
 	return out
+}
+
+// MarkCanvasDeletedInTasks preserves produced asset history even after a canvas room is deleted,
+// labeling its history provenance as "已删除画布：<名称>" just like Yingce Canvas.
+func (tm *TaskManager) MarkCanvasDeletedInTasks(canvasID, canvasName string) {
+	cleanID := strings.TrimSpace(canvasID)
+	if cleanID == "" {
+		return
+	}
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	changed := false
+	for _, t := range tm.tasks {
+		if t == nil {
+			continue
+		}
+		matched := t.RoomID == cleanID || (t.SourceMeta != nil && t.SourceMeta.CanvasID == cleanID)
+		if !matched {
+			continue
+		}
+		if t.SourceMeta == nil {
+			t.SourceMeta = &TaskSourceMeta{
+				SourceType: "free_canvas",
+				CanvasID:   cleanID,
+				NodeID:     t.NodeID,
+				NodeTitle:  t.Title,
+			}
+		}
+		t.SourceMeta.CanvasDeleted = true
+		if strings.TrimSpace(canvasName) != "" {
+			t.SourceMeta.CanvasName = strings.TrimSpace(canvasName)
+		}
+		changed = true
+	}
+	if changed {
+		tm.saveTasksLocked()
+	}
+}
+
+// EnrichTaskCanvasMeta updates SourceMeta project/canvas names for tasks created from canvas WS/HTTP calls.
+func (tm *TaskManager) EnrichTaskCanvasMeta(canvasID, canvasName, projectID, projectName string) {
+	cleanID := strings.TrimSpace(canvasID)
+	if cleanID == "" {
+		return
+	}
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	changed := false
+	for _, t := range tm.tasks {
+		if t == nil {
+			continue
+		}
+		if t.RoomID != cleanID && (t.SourceMeta == nil || t.SourceMeta.CanvasID != cleanID) {
+			continue
+		}
+		if t.SourceMeta == nil {
+			t.SourceMeta = &TaskSourceMeta{
+				CanvasID:  cleanID,
+				NodeID:    t.NodeID,
+				NodeTitle: t.Title,
+			}
+		}
+		if canvasName != "" && t.SourceMeta.CanvasName != canvasName {
+			t.SourceMeta.CanvasName = canvasName
+			changed = true
+		}
+		if projectID != "" && t.SourceMeta.ProjectID != projectID {
+			t.SourceMeta.ProjectID = projectID
+			t.SourceMeta.ProjectName = projectName
+			if t.SourceMeta.SourceType == "" || t.SourceMeta.SourceType == "free_canvas" {
+				t.SourceMeta.SourceType = "project_canvas"
+			}
+			changed = true
+		}
+	}
+	if changed {
+		tm.saveTasksLocked()
+	}
+}
+
+func (tm *TaskManager) loadPersistedTasks() {
+	if tm.tasksFile == "" {
+		return
+	}
+	raw, err := os.ReadFile(tm.tasksFile)
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	var list []*GenerationTask
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return
+	}
+	now := time.Now()
+	for _, t := range list {
+		if t == nil || strings.TrimSpace(t.ID) == "" {
+			continue
+		}
+		if t.Status == "generating" || t.Status == "pending" {
+			t.Status = "failed"
+			t.ErrorMessage = "服务重启导致运行中任务中断"
+			t.CompletedAt = &now
+		}
+		tm.tasks[t.ID] = t
+	}
+}
+
+func (tm *TaskManager) saveTasksLocked() {
+	if tm.tasksFile == "" {
+		return
+	}
+	list := make([]*GenerationTask, 0, len(tm.tasks))
+	for _, t := range tm.tasks {
+		if t != nil {
+			list = append(list, t)
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].CreatedAt.After(list[j].CreatedAt) })
+	if len(list) > 500 {
+		list = list[:500]
+	}
+	raw, err := json.MarshalIndent(list, "", "  ")
+	if err != nil {
+		return
+	}
+	tmp := tm.tasksFile + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o644); err == nil {
+		_ = os.Rename(tmp, tm.tasksFile)
+	}
 }
 
 func (tm *TaskManager) executeTask(ctx context.Context, task *GenerationTask, in SubmitTaskInput, chRec *ChannelRecord, creds map[string]string) {
@@ -590,10 +877,15 @@ func (tm *TaskManager) executeTask(ctx context.Context, task *GenerationTask, in
 	}
 
 	// Settle frozen credits & write producedModel upon success!
-	res, _, settleErr := tm.membership.SettleReservation(task.ReservationID, task.ReservedMicros)
-	if settleErr != nil {
-		tm.failAndRefund(task, "积分结算异常: "+settleErr.Error(), false, nil)
-		return
+	var settledMicros, refundedMicros int64
+	if task.ReservationID != "" {
+		res, _, settleErr := tm.membership.SettleReservation(task.ReservationID, task.ReservedMicros)
+		if settleErr != nil {
+			tm.failAndRefund(task, "积分结算异常: "+settleErr.Error(), false, nil)
+			return
+		}
+		settledMicros = res.SettledMicros
+		refundedMicros = res.RefundedMicros
 	}
 
 	now := time.Now()
@@ -609,9 +901,10 @@ func (tm *TaskManager) executeTask(ctx context.Context, task *GenerationTask, in
 	task.MediaMeta = meta
 	task.Outputs = outputs
 	task.Diagnostic = diag
-	task.SettledMicros = res.SettledMicros
-	task.RefundedMicros = res.RefundedMicros
+	task.SettledMicros = settledMicros
+	task.RefundedMicros = refundedMicros
 	task.CompletedAt = &now
+	tm.saveTasksLocked()
 	b := tm.broadcaster
 	tm.mu.Unlock()
 
@@ -651,6 +944,7 @@ func (tm *TaskManager) failAndRefund(task *GenerationTask, reason string, cancel
 	}
 	task.RefundedMicros = refunded
 	task.CompletedAt = &now
+	tm.saveTasksLocked()
 	tm.mu.Unlock()
 
 	if b != nil && task.RoomID != "" && task.NodeID != "" {

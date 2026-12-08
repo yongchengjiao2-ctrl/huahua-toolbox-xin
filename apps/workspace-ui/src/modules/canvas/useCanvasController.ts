@@ -53,19 +53,53 @@ export interface NodePatchFields {
   prompt: string;
   selectedModel: string;
   selectedChannelId: string;
+  genMode?: string;
+  resolution?: string;
+  quality?: string;
+  aspectRatio?: string;
+  imageCount?: number;
+  durationSec?: number;
+  generateAudio?: boolean;
+  mediaUrl?: string;
   storyboard?: StoryboardSpec;
+}
+
+import {
+  GEN_MODES_BY_KIND,
+  inferCapFromKind,
+  useCanvasSettings,
+  type CanvasBootstrapResponse,
+  type CanvasNodesMatrix,
+  type PricingConfig,
+} from "./pricingEngine";
+
+function resolveInitialRoomFromUrl(): string {
+  try {
+    const p = new URLSearchParams(location.search);
+    const rid = (p.get("roomId") || "").trim();
+    if (rid) return rid;
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_ROOM_ID;
 }
 
 export function useCanvasController() {
   const isActiveWin = useIsActiveWindow();
 
-  const [activeRoomId, setActiveRoomId] = useState<string>(DEFAULT_ROOM_ID);
+  const [activeRoomId, setActiveRoomId] = useState<string>(resolveInitialRoomFromUrl);
   const [roomsList, setRoomsList] = useState<RoomSummary[]>([]);
   const [room, setRoom] = useState<RoomState | null>(null);
   const [self, setSelf] = useState<SelfInfo | null>(null);
   const [peers, setPeers] = useState<Peer[]>([]);
   const [quota, setQuota] = useState<CollabQuota | null>(null);
   const [yingceMeta, setYingceMeta] = useState<YingceMeta>(EMPTY_META);
+
+  const [pricingConfig, setPricingConfig] = useState<PricingConfig | null>(null);
+  const [nodesMatrix, setNodesMatrix] = useState<CanvasNodesMatrix | null>(null);
+  const [isServerAdmin, setIsServerAdmin] = useState<boolean>(false);
+  const [walletSummary, setWalletSummary] = useState<CanvasBootstrapResponse["wallet"] | null>(null);
+  const [splittingNodeId, setSplittingNodeId] = useState<string>("");
 
   const [metaLoaded, setMetaLoaded] = useState(false);
   const [loadError, setLoadError] = useState<Error | null>(null);
@@ -91,6 +125,8 @@ export function useCanvasController() {
   selfRef.current = self;
   const selectedNodeIdRef = useRef<string>("");
   selectedNodeIdRef.current = selectedNodeId;
+  const selectedNodeIdsRef = useRef<Set<string>>(selectedNodeIds);
+  selectedNodeIdsRef.current = selectedNodeIds;
   const viewRef = useRef<View>(view);
   viewRef.current = view;
   const stageSizeRef = useRef<StageSize>(stageSize);
@@ -99,6 +135,8 @@ export function useCanvasController() {
   peersRef.current = peers;
   const activeRoomIdRef = useRef<string>(activeRoomId);
   activeRoomIdRef.current = activeRoomId;
+  const matrixRef = useRef<CanvasNodesMatrix | null>(nodesMatrix);
+  matrixRef.current = nodesMatrix;
 
   const wsRef = useRef<WebSocket | null>(null);
   const pingTimerRef = useRef<number | null>(null);
@@ -131,7 +169,7 @@ export function useCanvasController() {
     return false;
   }, []);
 
-  const showDiagnosticError = useCallback((err: any, actionTitle = "影策算力接口排障提示") => {
+  const showDiagnosticError = useCallback((err: any, actionTitle = "花花画布算力网关排障提示") => {
     const diag = extractDiagnostic(err);
     const hint = diag?.actionableHint ? String(diag.actionableHint).trim() : "";
     const rawMsg = errMsg(err);
@@ -146,22 +184,53 @@ export function useCanvasController() {
     toast.error(`${actionTitle}：${rawMsg}`);
   }, []);
 
+  const refreshCanvasBootstrap = useCallback(async () => {
+    try {
+      const boot = await api.get<CanvasBootstrapResponse>("/api/v1/yingce/canvas-bootstrap", {
+        skipAuthPrompt: true,
+        skipLicensePrompt: true,
+      });
+      if (boot) {
+        if (boot.pricing) setPricingConfig(boot.pricing);
+        if (boot.matrix) setNodesMatrix(boot.matrix);
+        setIsServerAdmin(Boolean(boot.isAdmin));
+        if (boot.wallet) setWalletSummary(boot.wallet);
+        setYingceMeta((prev) => ({
+          plugins: boot.plugins || prev.plugins,
+          providers: boot.providers || prev.providers,
+          models: boot.matrix?.models || prev.models,
+          stats: boot.stats || prev.stats,
+          channels: boot.channels || prev.channels,
+          discoveredModels: prev.discoveredModels,
+        }));
+      }
+      return boot;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const loadMetadataAndRooms = useCallback(async (preferredRoomId?: string) => {
     setLoadError(null);
     try {
-      const [plugData, chData, roomsData] = await Promise.all([
-        api("/api/v1/yingce/plugins"),
-        api("/api/v1/yingce/channels"),
-        api("/api/v1/collab/rooms"),
+      const [boot, roomsData] = await Promise.all([
+        refreshCanvasBootstrap(),
+        api("/api/v1/collab/rooms", { skipAuthPrompt: true }).catch(() => null),
       ]);
-      setYingceMeta((prev) => ({
-        plugins: plugData?.plugins || [],
-        providers: plugData?.providers || [],
-        models: plugData?.models || [],
-        stats: plugData?.stats || null,
-        channels: chData?.channels || [],
-        discoveredModels: prev.discoveredModels,
-      }));
+      if (!boot) {
+        const [plugData, chData] = await Promise.all([
+          api("/api/v1/yingce/plugins", { skipAuthPrompt: true }),
+          api("/api/v1/yingce/channels", { skipAuthPrompt: true }),
+        ]);
+        setYingceMeta((prev) => ({
+          plugins: plugData?.plugins || [],
+          providers: plugData?.providers || [],
+          models: plugData?.models || [],
+          stats: plugData?.stats || null,
+          channels: chData?.channels || [],
+          discoveredModels: prev.discoveredModels,
+        }));
+      }
       const list: RoomSummary[] = roomsData?.rooms || [];
       setRoomsList(list);
       const targetId = preferredRoomId || activeRoomIdRef.current;
@@ -182,10 +251,9 @@ export function useCanvasController() {
     } catch (e: any) {
       const err = e instanceof Error ? e : new Error(String(e));
       setLoadError(err);
-      toast.error("加载影策插件或房间列表异常：" + err.message);
       setMetaLoaded(true);
     }
-  }, [clearUndoHistory]);
+  }, [clearUndoHistory, refreshCanvasBootstrap]);
 
   useEffect(() => {
     loadMetadataAndRooms();
@@ -687,62 +755,372 @@ export function useCanvasController() {
     [sendWs]
   );
 
+  const resolveDefaultModelForKind = useCallback((kind: string): string => {
+    const cap = inferCapFromKind(kind);
+    const prefs = useCanvasSettings.getState().preferredModels;
+    const mat = matrixRef.current;
+    const matNode = (mat?.nodes || []).find((n) => n.kind === kind);
+    // If backend has connected an API channel for this capability, prefer a connected model!
+    if (matNode?.apiConnected && matNode.recommendedModel) {
+      const prefId = prefs[cap];
+      const prefConnected = (mat?.models || []).some(
+        (m) => m.capability === cap && m.apiConnected && m.modelId.toLowerCase() === String(prefId || "").toLowerCase()
+      );
+      if (prefConnected && prefId) return prefId;
+      return matNode.recommendedModel;
+    }
+    return prefs[cap] || kindMeta(kind).defaultModel;
+  }, []);
+
+  const snapCoord = (val: number): number => {
+    if (!useCanvasSettings.getState().snapToGrid) return Math.round(val);
+    return Math.round(val / 16) * 16;
+  };
+
   const addNodeOfKind = useCallback(
-    (kind: NodeKind) => {
+    (
+      kind: NodeKind,
+      customOpts?: {
+        x?: number;
+        y?: number;
+        title?: string;
+        prompt?: string;
+        genMode?: string;
+        aspectRatio?: string;
+        durationSec?: number;
+        firstFrameNodeId?: string;
+        connectFromId?: string;
+      }
+    ) => {
       if (!roomRef.current || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-        toast.warning("协作连接尚未就绪，请稍后再试");
-        return;
+        toast.warning("画布连接尚未就绪，请稍后再试");
+        return "";
       }
       if (!roleCanEdit(selfRef.current?.role)) {
         toast.warning("当前角色权限不可新增画布节点");
-        return;
+        return "";
       }
       pushUndoSnapshot();
       const meta = kindMeta(kind);
+      const settings = useCanvasSettings.getState();
+      const cap = inferCapFromKind(kind);
       const suffix = Math.floor(100 + Math.random() * 899);
-      const id = `node_${kind}_${suffix}`;
+      const id = `node_${kind}_${suffix}_${Math.floor(Math.random() * 90 + 10)}`;
       const { width, height } = stageSizeRef.current;
       const curView = viewRef.current;
-      const centerX = Math.max(
-        40,
-        Math.round((width * 0.42 - curView.x) / curView.zoom + (Math.random() * 80 - 40))
-      );
-      const centerY = Math.max(
-        60,
-        Math.round((height * 0.42 - curView.y) / curView.zoom + (Math.random() * 80 - 40))
-      );
+      const rawX =
+        typeof customOpts?.x === "number"
+          ? customOpts.x
+          : Math.max(40, Math.round((width * 0.42 - curView.x) / curView.zoom + (Math.random() * 80 - 40)));
+      const rawY =
+        typeof customOpts?.y === "number"
+          ? customOpts.y
+          : Math.max(60, Math.round((height * 0.4 - curView.y) / curView.zoom + (Math.random() * 80 - 40)));
+
+      const defaultModes = GEN_MODES_BY_KIND[kind] || [];
+      const genMode = customOpts?.genMode || defaultModes[0]?.value || "";
+      const ratio =
+        customOpts?.aspectRatio ||
+        (kind === "character" ? "1:1" : settings.defaultAspectRatio || "9:16");
+      const dur = customOpts?.durationSec || settings.defaultVideoDuration || 5;
 
       const node: CanvasNode = {
         id,
         kind,
-        title: `${meta.defaultTitle} #${suffix}`,
-        prompt: meta.defaultPrompt,
-        selectedModel: meta.defaultModel,
+        title: customOpts?.title || `${meta.defaultTitle} #${suffix}`,
+        prompt: customOpts?.prompt ?? meta.defaultPrompt,
+        selectedModel: resolveDefaultModelForKind(kind),
+        genMode,
+        aspectRatio: ratio,
+        resolution: cap === "video" ? settings.defaultVideoRes : cap === "image" ? settings.defaultImageRes : "",
+        quality: "standard",
+        imageCount: 1,
+        durationSec: cap === "video" ? dur : undefined,
+        generateAudio: false,
         producedModel: "",
-        x: centerX,
-        y: centerY,
+        x: snapCoord(rawX),
+        y: snapCoord(rawY),
         status: "idle",
       };
-      if (kind === "storyboard") {
-        node.storyboard = { ...DEFAULT_STORYBOARD };
+      if (kind === "storyboard" || kind === "video") {
+        node.storyboard = {
+          ...DEFAULT_STORYBOARD,
+          aspectRatio: ratio,
+          durationSec: dur,
+          firstFrameNodeId: customOpts?.firstFrameNodeId || "",
+        };
       }
+      setRoom((prev) => (prev ? { ...prev, nodes: { ...prev.nodes, [id]: node } } : prev));
       setSelectedNodeId(id);
       setSelectedNodeIds(new Set([id]));
       sendWs({ type: "node_upsert", node });
+      if (customOpts?.connectFromId) {
+        sendWs({ type: "edge_add", fromId: customOpts.connectFromId, toId: id });
+      }
+      return id;
     },
-    [pushUndoSnapshot, sendWs]
+    [pushUndoSnapshot, resolveDefaultModelForKind, sendWs]
   );
+
+  const spawnDownstreamNode = useCallback(
+    (sourceNodeId: string, targetKind?: NodeKind) => {
+      const curRoom = roomRef.current;
+      const src = curRoom?.nodes?.[sourceNodeId];
+      if (!curRoom || !src) return;
+
+      const srcCap = inferCapFromKind(src.kind);
+      const nextKind: NodeKind =
+        targetKind ||
+        (src.kind === "script"
+          ? "storyboard"
+          : srcCap === "image"
+            ? "storyboard"
+            : srcCap === "video"
+              ? "audio"
+              : "image");
+
+      const hasSrcImage = srcCap === "image" && Boolean(src.mediaUrl);
+      const nextGenMode =
+        (nextKind === "storyboard" || nextKind === "video") && hasSrcImage
+          ? "i2v_first"
+          : nextKind === "image" && hasSrcImage
+            ? "ref2img"
+            : undefined;
+
+      // Avoid stacking directly over existing downstream siblings
+      const existingOutCount = Object.values(curRoom.edges || {}).filter((e) => e.fromId === sourceNodeId).length;
+      const targetX = src.x + NODE_W + 84;
+      const targetY = src.y + existingOutCount * 196;
+
+      addNodeOfKind(nextKind, {
+        x: targetX,
+        y: targetY,
+        title: `${src.title} → ${kindMeta(nextKind).label}`,
+        prompt: src.prompt || kindMeta(nextKind).defaultPrompt,
+        genMode: nextGenMode,
+        aspectRatio: src.aspectRatio || src.storyboard?.aspectRatio,
+        firstFrameNodeId: hasSrcImage ? src.id : undefined,
+        connectFromId: src.id,
+      });
+    },
+    [addNodeOfKind]
+  );
+
+  const breakdownScriptNode = useCallback(
+    async (nodeId: string) => {
+      const curRoom = roomRef.current;
+      const src = curRoom?.nodes?.[nodeId];
+      if (!curRoom || !src) return;
+      if (!roleCanEdit(selfRef.current?.role)) {
+        toast.warning("当前角色权限不可执行拆场建图");
+        return;
+      }
+      const scriptBody = String(src.textContent || src.prompt || "").trim();
+      if (!scriptBody) {
+        toast.warning("请先在该剧本节点中输入剧情或场次台词");
+        return;
+      }
+      setSplittingNodeId(nodeId);
+      try {
+        const ratio = src.aspectRatio || useCanvasSettings.getState().defaultAspectRatio || "9:16";
+        const res = await api.post<{
+          ok?: boolean;
+          breakdown?: Array<{
+            kind: NodeKind;
+            title: string;
+            prompt: string;
+            genMode?: string;
+            aspectRatio?: string;
+            durationSec?: number;
+            shotSize?: string;
+            cameraMotion?: string;
+            linkRole?: string;
+          }>;
+        }>("/api/v1/yingce/script/breakdown", {
+          title: src.title,
+          script: scriptBody,
+          aspectRatio: ratio,
+          maxShots: 5,
+        });
+        const items = res?.breakdown || [];
+        if (items.length === 0) {
+          toast.info("未解析到可拆解的镜头段落");
+          return;
+        }
+        pushUndoSnapshot();
+        const charAndSceneIds: string[] = [];
+        let refRow = 0;
+        let shotRow = 0;
+        const createdIds: string[] = [];
+
+        for (const item of items) {
+          const isRefAsset = item.linkRole === "character" || item.linkRole === "scene";
+          const colOffset = isRefAsset ? NODE_W + 88 : (NODE_W + 88) * 2;
+          const rowIdx = isRefAsset ? refRow++ : shotRow++;
+          const nx = snapCoord(src.x + colOffset);
+          const ny = snapCoord(Math.max(40, src.y - 60 + rowIdx * 236));
+          const nid = `node_${item.kind}_${Math.floor(100 + Math.random() * 899)}_${rowIdx}`;
+          const newNode: CanvasNode = {
+            id: nid,
+            kind: item.kind,
+            title: item.title,
+            prompt: item.prompt,
+            selectedModel: resolveDefaultModelForKind(item.kind),
+            genMode: item.genMode || (GEN_MODES_BY_KIND[item.kind]?.[0]?.value ?? ""),
+            aspectRatio: item.aspectRatio || ratio,
+            resolution:
+              inferCapFromKind(item.kind) === "video"
+                ? useCanvasSettings.getState().defaultVideoRes
+                : inferCapFromKind(item.kind) === "image"
+                  ? useCanvasSettings.getState().defaultImageRes
+                  : "",
+            quality: "standard",
+            imageCount: 1,
+            durationSec: item.durationSec || 5,
+            producedModel: "",
+            x: nx,
+            y: ny,
+            status: "idle",
+            storyboard:
+              item.kind === "storyboard" || item.kind === "video"
+                ? {
+                    cameraMotion: item.cameraMotion || "推镜头",
+                    shotSize: item.shotSize || "中景",
+                    durationSec: item.durationSec || 5,
+                    aspectRatio: item.aspectRatio || ratio,
+                  }
+                : undefined,
+          };
+          sendWs({ type: "node_upsert", node: newNode });
+          sendWs({ type: "edge_add", fromId: src.id, toId: nid });
+          if (isRefAsset) {
+            charAndSceneIds.push(nid);
+          } else if (item.linkRole === "shot") {
+            for (const assetId of charAndSceneIds) {
+              sendWs({ type: "edge_add", fromId: assetId, toId: nid });
+            }
+          }
+          createdIds.push(nid);
+        }
+        toast.success(`已自动拆解生成 ${createdIds.length} 个角色/场景/分镜联动节点！`);
+        window.setTimeout(() => fitView(), 240);
+      } catch (e) {
+        toast.error("智能拆场失败：" + errMsg(e));
+      } finally {
+        setSplittingNodeId("");
+      }
+    },
+    [fitView, pushUndoSnapshot, resolveDefaultModelForKind, sendWs]
+  );
+
+  const duplicateSelectedNodes = useCallback(() => {
+    const curRoom = roomRef.current;
+    if (!curRoom || !roleCanEdit(selfRef.current?.role)) return;
+    const ids = Array.from(selectedNodeIdsRef.current);
+    const targets = ids.length > 0 ? ids : selectedNodeIdRef.current ? [selectedNodeIdRef.current] : [];
+    if (targets.length === 0) return;
+
+    pushUndoSnapshot();
+    const newSel = new Set<string>();
+    let lastId = "";
+    targets.forEach((tid, idx) => {
+      const orig = curRoom.nodes?.[tid];
+      if (!orig) return;
+      const copyId = `${orig.id}_copy_${Math.floor(10 + Math.random() * 89)}`;
+      const cloned: CanvasNode = {
+        ...orig,
+        id: copyId,
+        title: `${orig.title} (副本)`,
+        x: snapCoord(orig.x + 42 + idx * 16),
+        y: snapCoord(orig.y + 42 + idx * 16),
+        lockedBy: "",
+        lockedByPeerId: "",
+        status: orig.mediaUrl || orig.textContent ? "ready" : "idle",
+        activeTaskId: "",
+      };
+      sendWs({ type: "node_upsert", node: cloned });
+      newSel.add(copyId);
+      lastId = copyId;
+    });
+    if (lastId) {
+      setSelectedNodeId(lastId);
+      setSelectedNodeIds(newSel);
+      toast.success(`已复制 ${newSel.size} 个节点`);
+    }
+  }, [pushUndoSnapshot, sendWs]);
+
+  const autoLayoutCanvas = useCallback(() => {
+    const curRoom = roomRef.current;
+    if (!curRoom || !roleCanEdit(selfRef.current?.role)) return;
+    const all = Object.values(curRoom.nodes || {});
+    if (all.length === 0) return;
+    pushUndoSnapshot();
+
+    const colOrder = (kind: string): number => {
+      switch (kind) {
+        case "script":
+          return 0;
+        case "character":
+        case "scene":
+          return 1;
+        case "image":
+        case "storyboard":
+          return 2;
+        default:
+          return 3;
+      }
+    };
+
+    const cols = new Map<number, CanvasNode[]>();
+    for (const n of all) {
+      const c = colOrder(n.kind);
+      if (!cols.has(c)) cols.set(c, []);
+      cols.get(c)!.push(n);
+    }
+
+    const sortedCols = Array.from(cols.keys()).sort((a, b) => a - b);
+    const updates: Array<{ id: string; x: number; y: number }> = [];
+    sortedCols.forEach((colKey, visualColIdx) => {
+      const group = cols.get(colKey)!.sort((a, b) => a.y - b.y);
+      group.forEach((n, rowIdx) => {
+        if (n.lockedBy && selfRef.current?.role !== "owner" && n.lockedByPeerId !== selfRef.current?.peerId) {
+          return;
+        }
+        const nx = snapCoord(80 + visualColIdx * (NODE_W + 96));
+        const ny = snapCoord(80 + rowIdx * 248);
+        updates.push({ id: n.id, x: nx, y: ny });
+      });
+    });
+
+    if (updates.length === 0) return;
+    setRoom((prev) => {
+      if (!prev) return prev;
+      const nextNodes = { ...prev.nodes };
+      for (const u of updates) {
+        if (nextNodes[u.id]) nextNodes[u.id] = { ...nextNodes[u.id], x: u.x, y: u.y };
+      }
+      return { ...prev, nodes: nextNodes };
+    });
+    for (const u of updates) {
+      sendWs({ type: "node_move", nodeId: u.id, x: u.x, y: u.y });
+    }
+    window.setTimeout(() => fitView(), 80);
+    toast.success("已按「剧本 → 角色/场景 → 分镜/关键帧 → 成片/配音」工作流自动对齐排版");
+  }, [fitView, pushUndoSnapshot, sendWs]);
 
   const updateNodesLocalPositions = useCallback((updates: Array<{ id: string; x: number; y: number }>) => {
     if (updates.length === 0) return;
+    const snap = useCanvasSettings.getState().snapToGrid;
     setRoom((prev) => {
       if (!prev) return prev;
       const nextNodes = { ...prev.nodes };
       let changed = false;
       for (const u of updates) {
+        const sx = snap ? Math.round(u.x / 16) * 16 : u.x;
+        const sy = snap ? Math.round(u.y / 16) * 16 : u.y;
         const existing = nextNodes[u.id];
-        if (existing && (existing.x !== u.x || existing.y !== u.y)) {
-          nextNodes[u.id] = { ...existing, x: u.x, y: u.y };
+        if (existing && (existing.x !== sx || existing.y !== sy)) {
+          nextNodes[u.id] = { ...existing, x: sx, y: sy };
           changed = true;
         }
       }
@@ -752,7 +1130,9 @@ export function useCanvasController() {
 
   const sendNodeMove = useCallback(
     (nodeId: string, x: number, y: number) => {
-      sendWs({ type: "node_move", nodeId, x, y });
+      const sx = snapCoord(x);
+      const sy = snapCoord(y);
+      sendWs({ type: "node_move", nodeId, x: sx, y: sy });
     },
     [sendWs]
   );
@@ -772,7 +1152,7 @@ export function useCanvasController() {
   );
 
   const patchNode = useCallback(
-    (nodeId: string, fields: NodePatchFields, silent = false) => {
+    (nodeId: string, fields: Partial<NodePatchFields>, silent = false) => {
       const curRoom = roomRef.current;
       const target = curRoom?.nodes?.[nodeId];
       if (!curRoom || !target || !roleCanEdit(selfRef.current?.role)) return;
@@ -788,7 +1168,7 @@ export function useCanvasController() {
       );
       const ok = sendWs({ type: "node_patch", nodeId, fields, baseLamport });
       if (ok && !silent) {
-        toast.success("已按字段级无冲突补丁同步给房间全员");
+        toast.success("节点配置已保存并实时同步");
       }
     },
     [pushUndoSnapshot, sendWs]
@@ -832,39 +1212,80 @@ export function useCanvasController() {
 
       const sbSpec = fields.storyboard || target.storyboard || {};
       const roomNodes = curRoom.nodes || {};
+      const roomEdges = Object.values(curRoom.edges || {});
+
       const refMediaUrl = (refNodeId?: string) => {
         if (!refNodeId) return "";
         const refNode = roomNodes[refNodeId];
         return refNode?.mediaUrl ? String(refNode.mediaUrl).trim() : "";
       };
-      const firstFrameUrl = refMediaUrl(sbSpec.firstFrameNodeId);
+
+      // Collect upstream connected nodes automatically (Character, Scene, Keyframe Image, or Script context)
+      const upstreamNodes = roomEdges
+        .filter((e) => e.toId === nodeId && roomNodes[e.fromId])
+        .map((e) => roomNodes[e.fromId]);
+
+      let firstFrameUrl = refMediaUrl(sbSpec.firstFrameNodeId);
       const lastFrameUrl = refMediaUrl(sbSpec.lastFrameNodeId);
+      const referenceImages: string[] = [];
+      const contextNotes: string[] = [];
+
+      for (const up of upstreamNodes) {
+        if (up.mediaUrl && inferCapFromKind(up.kind) === "image") {
+          const u = String(up.mediaUrl).trim();
+          if (!firstFrameUrl && (fields.genMode === "i2v_first" || fields.genMode === "flf_control")) {
+            firstFrameUrl = u;
+          } else if (u !== firstFrameUrl && u !== lastFrameUrl && !referenceImages.includes(u)) {
+            referenceImages.push(u);
+          }
+        }
+        if ((up.kind === "character" || up.kind === "scene") && up.prompt) {
+          contextNotes.push(`【参考${up.kind === "character" ? "角色" : "场景"}：${up.title}】${up.prompt}`);
+        }
+      }
+
+      const finalPrompt =
+        contextNotes.length > 0 && inferCapFromKind(fields.kind) !== "audio"
+          ? `${fields.prompt}\n\n${contextNotes.join("\n")}`
+          : fields.prompt;
+
+      const aspectRatio = fields.aspectRatio || sbSpec.aspectRatio || target.aspectRatio || "9:16";
+      const duration = fields.durationSec || sbSpec.durationSec || target.durationSec || 5;
 
       const payload: Record<string, any> = {
         roomId: curRoom.id,
         nodeId,
         kind: fields.kind,
+        genMode: fields.genMode || target.genMode || "",
         title: fields.title,
-        prompt: fields.prompt,
+        prompt: finalPrompt,
         selectedModel: fields.selectedModel,
         channelId: fields.selectedChannelId || "",
-        aspectRatio: sbSpec.aspectRatio || "16:9",
-        duration: sbSpec.durationSec || 5,
+        aspectRatio,
+        resolution: fields.resolution || target.resolution || "",
+        quality: fields.quality || target.quality || "standard",
+        imageCount: fields.imageCount || target.imageCount || 1,
+        duration,
         cameraMotion: sbSpec.cameraMotion || "推镜头",
+        generateAudio: Boolean(fields.generateAudio ?? target.generateAudio),
         async: true,
       };
       if (firstFrameUrl) payload.firstFrameUrl = firstFrameUrl;
       if (lastFrameUrl) payload.lastFrameUrl = lastFrameUrl;
+      if (referenceImages.length > 0) payload.referenceImages = referenceImages;
 
       try {
         await api("/api/v1/yingce/tasks/generate", { method: "POST", body: payload });
-        toast.success(`已提交「${fields.selectedModel || "默认模型"}」算力生成任务，全员实时同步进度中…`);
-        await useSession.getState().refreshMembership().catch(() => {});
+        toast.success(`已提交「${fields.selectedModel || "默认模型"}」生成任务，画布正在实时渲染…`);
+        await Promise.all([
+          useSession.getState().refreshMembership().catch(() => {}),
+          refreshCanvasBootstrap().catch(() => null),
+        ]);
       } catch (e) {
         showDiagnosticError(e, "发起生成失败");
       }
     },
-    [sendWs, showDiagnosticError]
+    [refreshCanvasBootstrap, sendWs, showDiagnosticError]
   );
 
   const cancelTask = useCallback(
@@ -872,12 +1293,15 @@ export function useCanvasController() {
       try {
         await api(`/api/v1/yingce/tasks/${encodeURIComponent(taskId)}/cancel`, { method: "POST" });
         toast.success("已取消生成任务，预冻结积分已 100% 原路退回");
-        await useSession.getState().refreshMembership().catch(() => {});
+        await Promise.all([
+          useSession.getState().refreshMembership().catch(() => {}),
+          refreshCanvasBootstrap().catch(() => null),
+        ]);
       } catch (e) {
         showDiagnosticError(e, "取消生成任务失败");
       }
     },
-    [showDiagnosticError]
+    [refreshCanvasBootstrap, showDiagnosticError]
   );
 
   const addEdge = useCallback(
@@ -945,8 +1369,8 @@ export function useCanvasController() {
     try {
       const bundle = await api(`/api/v1/collab/rooms/${encodeURIComponent(cur.id)}/export`);
       const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
-      saveBlob(blob, `${cur.id}-canvas-v2.json`);
-      toast.success("已导出画布工程 JSON 备份文件");
+      saveBlob(blob, `${cur.id}-huahua-canvas.json`);
+      toast.success("已导出花花画布工程 JSON 备份文件");
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -1007,6 +1431,11 @@ export function useCanvasController() {
     peers,
     quota,
     yingceMeta,
+    pricingConfig,
+    nodesMatrix,
+    isServerAdmin,
+    walletSummary,
+    splittingNodeId,
     metaLoaded,
     loadError,
     wsStatus,
@@ -1030,9 +1459,12 @@ export function useCanvasController() {
     setView,
     setStageSize,
     setModal,
+    setPricingConfig,
+    setNodesMatrix,
 
     // Actions
     loadMetadataAndRooms,
+    refreshCanvasBootstrap,
     switchRoom,
     setTool,
     zoomIn,
@@ -1045,6 +1477,10 @@ export function useCanvasController() {
     applyUndoRedo,
     sendAwareness,
     addNodeOfKind,
+    spawnDownstreamNode,
+    breakdownScriptNode,
+    duplicateSelectedNodes,
+    autoLayoutCanvas,
     updateNodesLocalPositions,
     sendNodeMove,
     toggleNodeLock,
