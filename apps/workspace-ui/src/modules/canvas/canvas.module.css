@@ -1,11 +1,11 @@
 /* ==========================================================================
    花花画布（Huahua Canvas） — 暖白创作工作台 Warm-White Creative Studio
-   限定暖白明亮视觉体系 (#FAF8F4 / #F6F3ED / #FFFFFF)，无多行臃肿顶栏
+   限定暖白明亮视觉体系 (var(--surface-2) / #F6F3ED / #FFFFFF)，无多行臃肿顶栏
    ========================================================================== */
 
 .huahuaStudio {
   /* 强制限定暖白创作视觉变量，确保首次打开始终为纯净暖白界面 */
-  --hc-bg: #FAF8F4;
+  --hc-bg: var(--surface-2);
   --hc-canvas: #F6F3ED;
   --hc-dot: rgba(120, 108, 92, 0.24);
   --hc-surface: #FFFFFF;
@@ -27,7 +27,7 @@
   --hc-shadow-float: 0 4px 16px rgba(31, 28, 24, 0.07), 0 16px 36px rgba(31, 28, 24, 0.08);
 
   /* 同步内部通用 UI 组件变量至暖白浅色域 */
-  --desk: #FAF8F4;
+  --desk: var(--surface-2);
   --surface: #FFFFFF;
   --surface-2: #F5F1E9;
   --surface-hover: #ECE6DA;
@@ -522,7 +522,7 @@
   gap: 7px;
   padding: 4px 10px 4px 5px;
   border-radius: 999px;
-  background: #FAF6EE;
+  background: var(--surface-2);
   border: 1px solid var(--hc-border);
   font-size: 12px;
   color: var(--hc-text);
@@ -1164,7 +1164,7 @@
 
 .dockNodeBtn:hover:not(:disabled) {
   transform: translateY(-2px);
-  background: #FAF6EE;
+  background: var(--surface-2);
   border-color: var(--hc-border);
 }
 

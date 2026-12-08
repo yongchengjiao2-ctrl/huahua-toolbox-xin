@@ -3,7 +3,10 @@ import { clsx } from "@/core/format";
 import { useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
 import { AuthCard } from "@/features/account/LoginDialog";
-import { Button, HuahuaCat, Spinner } from "@/ui";
+import { Button, HuahuaLogo, Spinner } from "@/ui";
+
+/** 开屏星点动画会画出小猫形象，按需求暂时隐藏入口 */
+const SHOW_SPLASH_REPLAY = false;
 import { replaySplash, useSplashStore } from "./SplashIntro";
 
 /** 启动 / 登录门禁 / 异常时的暖白工作室欢迎界面（配备摇尾巴金渐层花花动图，零暗黑闪屏） */
@@ -23,16 +26,14 @@ export function BootScreen() {
       <div className="hh-boot hh-boot--login hh-boot--warm-studio" data-appearance="light" data-accent="warm">
         <div className="hh-boot-login-shell">
           <div className="hh-boot-stardust-head">
-            <div className="hh-boot-warm-emblem">
-              <HuahuaCat size={88} />
-            </div>
+            <HuahuaLogo size={56} />
             <div className="hh-boot-login-title">花花工具箱</div>
-            <div className="hh-boot-login-sub">HUAHUA STUDIO · 短剧与 AI 漫剧创作工作台</div>
+            <div className="hh-boot-login-sub">短剧与 AI 漫剧创作工作台</div>
           </div>
           <div className="hh-boot-login-card">
             <AuthCard />
           </div>
-          {form === "main" && (
+          {SHOW_SPLASH_REPLAY && form === "main" && (
             <div className="hh-boot-replay-row">
               <button type="button" className="hh-boot-replay-btn" onClick={() => replaySplash()}>
                 <Sparkles size={13} />
@@ -54,9 +55,7 @@ export function BootScreen() {
       <div className="hh-boot__card hh-boot__card--warm">
         <div className="hh-boot__cat-wrap">
           <div className="hh-boot__ring" aria-hidden="true" />
-          <div className="hh-boot-warm-emblem hh-boot-warm-emblem--lg">
-            <HuahuaCat size={118} />
-          </div>
+          <HuahuaLogo size={64} />
         </div>
         <div className="hh-boot__brand-stack">
           <span className="hh-boot__title">花花工具箱</span>
@@ -65,7 +64,7 @@ export function BootScreen() {
         {phase === "booting" && (
           <div className="hh-boot__loading">
             <div className="hh-row hh-muted">
-              <Spinner /> 正在准备暖白创作工作室…
+              <Spinner /> 正在启动…
             </div>
             <div className="hh-boot__shimmer" aria-hidden="true">
               <span className="hh-boot__shimmer-bar" />

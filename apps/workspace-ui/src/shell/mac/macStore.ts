@@ -11,6 +11,7 @@ export type ShellStyle = "mac" | "classic";
 
 const LS_STYLE = "huahua_shell_style_v1";
 const LS_DOCK_AUTOHIDE = "huahua_dock_autohide_v1";
+const LS_SHOW_DOCK = "huahua_show_dock_v1";
 
 function readLs(key: string, fallback: string) {
   try {
@@ -30,6 +31,8 @@ function writeLs(key: string, value: string) {
 interface MacStore {
   shellStyle: ShellStyle;
   dockAutoHide: boolean;
+  showDock: boolean;
+  setShowDock: (v: boolean) => void;
   missionOpen: boolean;
   launchpadOpen: boolean;
   setShellStyle: (s: ShellStyle) => void;
@@ -38,13 +41,29 @@ interface MacStore {
   openLaunchpad: (v?: boolean) => void;
 }
 
+function applyShellAttr(style: ShellStyle) {
+  try {
+    document.documentElement.dataset.shell = style;
+  } catch {
+    /* ignore */
+  }
+}
+applyShellAttr(readLs(LS_STYLE, "mac") === "classic" ? "classic" : "mac");
+
 export const useMac = create<MacStore>((set, get) => ({
   shellStyle: readLs(LS_STYLE, "mac") === "classic" ? "classic" : "mac",
   dockAutoHide: readLs(LS_DOCK_AUTOHIDE, "0") === "1",
+  showDock: readLs(LS_SHOW_DOCK, "0") === "1",
+  setShowDock: (v) => {
+    writeLs(LS_SHOW_DOCK, v ? "1" : "0");
+    set({ showDock: v });
+    window.dispatchEvent(new Event("resize"));
+  },
   missionOpen: false,
   launchpadOpen: false,
   setShellStyle: (s) => {
     writeLs(LS_STYLE, s);
+    applyShellAttr(s);
     set({ shellStyle: s, missionOpen: false, launchpadOpen: false });
     window.dispatchEvent(new Event("resize"));
   },
@@ -64,8 +83,8 @@ export const MAC_SPACES: SpaceDef[] = (() => {
     name: "首页桌面",
     eyebrow: "HOME",
     desc: "今日概览、核心创作流水线与备忘录。",
-    color: "#D9822B",
-    color2: "#E85D4A",
+    color: "#5F6B7D",
+    color2: "#7C8798",
     icon: House,
     inSidebar: true,
   };

@@ -10,9 +10,11 @@ import { BackgroundTaskFloater } from "../BackgroundTaskFloater";
 import { BootScreen } from "../BootScreen";
 import { CommandPalette } from "../CommandPalette";
 import { Desk } from "../Desk";
-import { Header } from "../Header";
 import { OnboardingTour } from "../OnboardingTour";
 import { Dock } from "./Dock";
+import { MacSidebar } from "./MacSidebar";
+import { MacTopBar } from "./MacTopBar";
+import { usePrefs } from "@/core/prefs";
 import { Launchpad } from "./Launchpad";
 import { MAC_SPACE_INDEX, stepSpace, useCurrentSpaceId, useMac } from "./macStore";
 import { MissionControl } from "./MissionControl";
@@ -81,7 +83,8 @@ function useSlideTransition(current: ReturnType<typeof useCurrentSpaceId>) {
 export function MacShell() {
   const phase = useSession((s) => s.phase);
   const focusedId = useWindows((s) => s.focusedId);
-  const autoHide = useMac((s) => s.dockAutoHide);
+  const showDock = useMac((s) => s.showDock);
+  const collapsed = usePrefs((s) => s.compactSidebar);
   const current = useCurrentSpaceId();
   const viewRef = useSlideTransition(current);
   const wheelLock = useRef(0);
@@ -111,13 +114,15 @@ export function MacShell() {
   if (phase !== "ready") return <BootScreen />;
 
   return (
-    <div className={clsx("hh-app hh-mac", autoHide && "hh-mac--dock-autohide")}>
-      <div className="hh-mac__wallpaper" aria-hidden="true" />
-      <Header variant="mac" />
-      <main ref={viewRef} className="hh-viewport hh-mac-view" id="hh-viewport" onWheel={onWheel}>
-        <Desk />
-      </main>
-      <Dock />
+    <div className={clsx("hh-app hh-mac", collapsed && "hh-mac--sb-collapsed", showDock && "hh-mac--dock")}>
+      <MacSidebar />
+      <div className="hh-mac__main">
+        <MacTopBar />
+        <main ref={viewRef} className="hh-viewport hh-mac-view" id="hh-viewport" onWheel={onWheel}>
+          <Desk />
+        </main>
+      </div>
+      {showDock && <Dock />}
       <CommandPalette />
       <ChatDrawer />
       <OnboardingTour />

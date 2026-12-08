@@ -13,6 +13,8 @@ import { SystemDialogs } from "@/features/system";
 import { StandaloneChatApp } from "@/features/chat";
 import { PetAgentHud, PetCompanion } from "@/features/pet";
 
+const SHOW_PET = false;
+
 export function App() {
   const form = useRoute((s) => s.form);
   const phase = useSession((s) => s.phase);
@@ -49,7 +51,8 @@ export function App() {
         <AppShell />
       )}
       {form === "main" && <SplashIntro phase={phase} />}
-      {(form === "detached" || (form === "main" && !splashActive)) && phase === "ready" && <PetCompanion />}
+      {/* 花花桌宠小猫按需求暂不在界面中展示；如需恢复，取消下一行注释即可 */}
+      {SHOW_PET && (form === "detached" || (form === "main" && !splashActive)) && phase === "ready" && <PetCompanion />}
       <AccountDialogs />
       <SystemDialogs />
       <ConfirmHost />

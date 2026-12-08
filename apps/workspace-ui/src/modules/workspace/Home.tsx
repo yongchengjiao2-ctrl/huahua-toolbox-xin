@@ -312,100 +312,47 @@ export default function Home(_props: ToolPageProps) {
   return (
     <div className={s.root} id="hh-home-studio">
       <div className={s.inner}>
-        {/* 1. 暖白工作室迎宾头栏 */}
+        {/* 1. 简洁问候：一行大标题 + 一行灰色日期，不再放卡片框和按钮堆 */}
         <header className={s.welcomeHeader}>
-          <div className={s.welcomeIdentity}>
-            <div className={s.mascotFrame}>
-              <HuahuaCat mood={mood} size={52} className={s.mascotImg} />
-            </div>
-            <div className={s.welcomeCopy}>
-              <div className={s.welcomeTitleRow}>
-                <h1 className={s.welcomeTitle}>
-                  {greet}，<span className={s.welcomeName}>{displayName}</span>
-                </h1>
-                <button
-                  type="button"
-                  id="hh-home-mode-badge"
-                  className={clsx(s.modeBadge, teamEnabled && team && s.modeBadgeTeam)}
-                  onClick={() => showSettings("team")}
-                  title="点击管理个人独立模式或团队共享空间"
-                >
-                  {teamEnabled && team ? <Users size={12} /> : <User size={12} />}
-                  <span>{teamEnabled && team ? `团队共享 · ${team.name}` : "个人独立模式"}</span>
-                </button>
-              </div>
-
-              <div className={s.welcomeMeta}>
-                <CalendarDays size={13} />
-                <span>{formatTodayHeader(nowDate)}</span>
-                <span className={s.metaSep}>·</span>
-                <span>短剧与漫剧全流程暖白创作台</span>
-              </div>
+          <div className={s.welcomeCopy}>
+            <h1 className={s.welcomeTitle}>
+              {greet}，<span className={s.welcomeName}>{displayName}</span>
+            </h1>
+            <div className={s.welcomeMeta}>
+              <span>{formatTodayHeader(nowDate)}</span>
+              <span className={s.metaSep}>·</span>
+              <button
+                type="button"
+                id="hh-home-mode-badge"
+                className={s.modeLink}
+                onClick={() => showSettings("team")}
+                title="点击管理个人独立模式或团队共享空间"
+              >
+                {teamEnabled && team ? `团队共享 · ${team.name}` : "个人独立模式"}
+              </button>
+              {pendingCount > 0 && (
+                <>
+                  <span className={s.metaSep}>·</span>
+                  <span>今日还有 {pendingCount} 项待办</span>
+                </>
+              )}
             </div>
           </div>
-
-          <div className={s.welcomeActions}>
-            {wageCfg.showInHeader && (
-              <div className={s.wageCapsule} id="hh-home-wage-capsule">
-                <button
-                  type="button"
-                  className={s.wageCapsuleMain}
-                  onClick={() => showSettings("wage")}
-                  title={
-                    wageSnap.phase === "working"
-                      ? `距下班还有 ${formatCountdownHms(wageSnap.remainSeconds)} · 点击配置每日时薪`
-                      : "点击打开每日时薪计算器"
-                  }
-                >
-                  <Coins size={13} className={s.wageCapsuleIcon} />
-                  <span className={s.wageCapsuleLabel}>今日已赚</span>
-                  <strong className={s.wageCapsuleVal}>
-                    ¥{formatCurrencyValue(wageSnap.earnedToday, wageCfg.privacyMask)}
-                  </strong>
-                </button>
-                <button
-                  type="button"
-                  className={s.wageCapsuleEye}
-                  onClick={togglePrivacyMask}
-                  aria-label={wageCfg.privacyMask ? "显示金额" : "隐藏金额防窥"}
-                  title={wageCfg.privacyMask ? "显示金额" : "隐藏金额防窥"}
-                >
-                  {wageCfg.privacyMask ? <EyeOff size={12} /> : <Eye size={12} />}
-                </button>
-              </div>
-            )}
-
-            <Button
-              id="hh-home-open-onboarding"
-              size="sm"
-              variant="secondary"
-              icon={<Compass size={14} />}
-              onClick={() => window.dispatchEvent(new CustomEvent("huahua:open-onboarding"))}
-            >
-              新手功能引导
-            </Button>
-
-            <Button
-              id="hh-home-refresh-btn"
-              size="sm"
-              variant="ghost"
-              icon={<RefreshCw size={13} className={loading ? s.spin : undefined} />}
-              onClick={() => void loadStudioDesk(false)}
-            >
-              刷新
-            </Button>
-          </div>
+          <button
+            id="hh-home-refresh-btn"
+            type="button"
+            className={s.refreshBtn}
+            onClick={() => void loadStudioDesk(false)}
+            title="刷新"
+            aria-label="刷新"
+          >
+            <RefreshCw size={15} className={loading ? s.spin : undefined} />
+          </button>
         </header>
 
-        {/* 2. 核心创作流水线四步直达带 */}
-        <section className={s.pipelineSection} aria-label="核心创作工作流">
-          <div className={s.sectionHeader}>
-            <div className={s.sectionHeadingGroup}>
-              <h2 className={s.sectionHeading}>核心创作流水线</h2>
-              <span className={s.sectionHint}>从无限画布分镜、独立窗口剪辑到 AI 初审与热榜选品，一键直达</span>
-            </div>
-          </div>
-
+        {/* 2. 重点：开始创作（四个主入口，整卡可点） */}
+        <section className={s.pipelineSection} aria-label="开始创作">
+          <h2 className={s.sectionHeading}>开始创作</h2>
           <div className={s.pipelineGrid}>
             {PIPELINE_STEPS.map((step) => {
               const Icon = step.icon;
@@ -414,52 +361,40 @@ export default function Home(_props: ToolPageProps) {
                   key={step.num}
                   id={`hh-pipeline-step-${step.num}`}
                   className={s.stepCard}
-                  style={{ ["--step-c" as any]: step.accent } as CSSProperties}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleLaunchTool(step.primaryToolId)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleLaunchTool(step.primaryToolId);
+                  }}
                 >
-                  <div className={s.stepTop}>
-                    <span className={s.stepIndex}>{step.num}</span>
-                    <span className={s.stepIconBox}>
-                      <Icon size={17} />
-                    </span>
-                  </div>
-
+                  <span className={s.stepIconBox}>
+                    <Icon size={20} />
+                  </span>
                   <div className={s.stepBody}>
                     <h3 className={s.stepTitle}>
-                      <button
-                        type="button"
-                        className={s.stepTitleBtn}
-                        onClick={() => handleLaunchTool(step.primaryToolId)}
-                      >
-                        <span>{step.num} · {step.title}</span>
-                        <ArrowUpRight size={15} className={s.stepArrow} />
-                      </button>
+                      {step.title}
+                      <ArrowUpRight size={15} className={s.stepArrow} />
                     </h3>
                     <p className={s.stepDesc}>{step.subtitle}</p>
                   </div>
-
-                  <div className={s.stepFooter}>
-                    <button
-                      type="button"
-                      className={s.stepPrimaryBtn}
-                      onClick={() => handleLaunchTool(step.primaryToolId)}
-                    >
-                      <span>{step.primaryCta}</span>
-                      <ArrowRight size={13} />
-                    </button>
-
+                  {step.subSteps.length > 0 && (
                     <div className={s.stepSubPills}>
                       {step.subSteps.map((sub) => (
                         <button
                           key={sub.toolId}
                           type="button"
                           className={s.stepSubPill}
-                          onClick={() => handleLaunchTool(sub.toolId)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleLaunchTool(sub.toolId);
+                          }}
                         >
                           {sub.label}
                         </button>
                       ))}
                     </div>
-                  </div>
+                  )}
                 </article>
               );
             })}
@@ -672,7 +607,7 @@ export default function Home(_props: ToolPageProps) {
               <div className={s.panelHead}>
                 <div className={s.panelTitleWrap}>
                   <Headphones size={15} className={s.coralAccent} />
-                  <h2 className={s.panelTitle}>音效曲库与配套工具坞</h2>
+                  <h2 className={s.panelTitle}>快捷入口</h2>
                 </div>
               </div>
 
@@ -683,7 +618,7 @@ export default function Home(_props: ToolPageProps) {
                   className={s.dockItem}
                   onClick={() => navigate("audio-library")}
                 >
-                  <span className={s.dockIcon} style={{ color: "#D9822B", background: "#FDECD4" }}>
+                  <span className={s.dockIcon}>
                     <Headphones size={17} />
                   </span>
                   <span className={s.dockCopy}>
@@ -698,7 +633,7 @@ export default function Home(_props: ToolPageProps) {
                   className={s.dockItem}
                   onClick={() => void handleDirectLxMusic()}
                 >
-                  <span className={s.dockIcon} style={{ color: "#149B6E", background: "#E2F5ED" }}>
+                  <span className={s.dockIcon}>
                     <Music size={17} />
                   </span>
                   <span className={s.dockCopy}>
@@ -713,7 +648,7 @@ export default function Home(_props: ToolPageProps) {
                   className={s.dockItem}
                   onClick={() => void handleDirectHuahuaFilm()}
                 >
-                  <span className={s.dockIcon} style={{ color: "#E05263", background: "#FCE8EB" }}>
+                  <span className={s.dockIcon}>
                     <Film size={17} />
                   </span>
                   <span className={s.dockCopy}>
@@ -728,7 +663,7 @@ export default function Home(_props: ToolPageProps) {
                   className={s.dockItem}
                   onClick={() => navigate("831-episode-download")}
                 >
-                  <span className={s.dockIcon} style={{ color: "#2F7CC0", background: "#E6F0FA" }}>
+                  <span className={s.dockIcon}>
                     <BookOpen size={17} />
                   </span>
                   <span className={s.dockCopy}>

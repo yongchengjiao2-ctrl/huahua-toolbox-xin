@@ -20,6 +20,8 @@ import { usePetAgentStore } from "@/features/pet";
 import { Popover } from "@/ui";
 import { SPLIT_PRESETS, useDesk, type SplitPreset } from "../deskStore";
 import { useMac } from "./macStore";
+import { HourlyWageHeaderCapsule } from "../Header";
+import { TeamSeatSwitcher } from "@/modules/team/TeamSeatSwitcher";
 
 function presetIcon(id: SplitPreset) {
   switch (id) {
@@ -71,7 +73,7 @@ export function ControlCenterButton() {
   const windowPreset = useDesk((s) => s.windowPreset);
   const focusedId = useWindows((s) => s.focusedId) || undefined;
   const petHudOpen = usePetAgentStore((s) => s.hudOpen);
-  const autoHide = useMac((s) => s.dockAutoHide);
+  const showDock = useMac((s) => s.showDock);
 
   const desk = useDesk.getState;
 
@@ -89,6 +91,13 @@ export function ControlCenterButton() {
       </button>
       <Popover open={open} anchorEl={btnRef.current} onClose={() => setOpen(false)} side="bottom" align="end" width={340} className="hh-cc-pop">
         <div className="hh-cc">
+          <div className="hh-cc__section">
+            <span className="hh-cc__label">今日与工作模式</span>
+            <div className="hh-cc__row">
+              <HourlyWageHeaderCapsule />
+              <TeamSeatSwitcher />
+            </div>
+          </div>
           <div className="hh-cc__section">
             <span className="hh-cc__label">窗口布局</span>
             <div className="hh-cc__grid">
@@ -154,11 +163,11 @@ export function ControlCenterButton() {
                 onClick={() => usePetAgentStore.getState().toggleHud()}
               />
               <Tile
-                on={autoHide}
+                on={showDock}
                 icon={<PanelBottom />}
-                title="自动隐藏程序坞"
-                sub={autoHide ? "鼠标移到底部显示" : "常驻显示"}
-                onClick={() => useMac.getState().setDockAutoHide(!autoHide)}
+                title="底部程序坞"
+                sub={showDock ? "已显示" : "已隐藏"}
+                onClick={() => useMac.getState().setShowDock(!showDock)}
               />
               <Tile
                 wide

@@ -29,7 +29,27 @@ export interface PageHeaderProps {
   actions?: ReactNode;
   className?: string;
 }
+/** Mac 风格外壳下页面头部收拢为「一行」：标题已在顶栏显示，操作按钮挂到顶栏右侧 */
+function isCompactShell() {
+  return typeof document !== "undefined" && document.documentElement.dataset.shell === "mac";
+}
+
 export function PageHeader({ title, description, icon, badge, actions, className }: PageHeaderProps) {
+  const win = useWindowCtx();
+  const compact = isCompactShell();
+  if (compact && win) {
+    // 聚焦窗口：整行头部隐藏，操作按钮进入顶栏；非聚焦（分屏）窗口：只保留一行标题 + 操作
+    if (win.actionsHost) return actions ? createPortal(<>{actions}</>, win.actionsHost) : null;
+    return (
+      <div className={clsx("hh-page-header hh-page-header--compact hh-page-header--oneline", className)}>
+        <div className="hh-page-header__main">
+          <h1 className="hh-page-header__title">{title}</h1>
+        </div>
+        {actions && <div className="hh-page-header__actions">{actions}</div>}
+      </div>
+    );
+  }
+  if (compact) description = undefined;
   const descTitle = typeof description === "string" ? description : undefined;
   return (
     <div className={clsx("hh-page-header hh-page-header--compact", className)}>

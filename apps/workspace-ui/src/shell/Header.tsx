@@ -14,6 +14,7 @@ import {
   CreditCard,
   Crown,
   ExternalLink,
+  Ellipsis,
   Eye,
   EyeOff,
   Film,
@@ -82,7 +83,7 @@ import { MacMenubarLead } from "./mac/MenubarLead";
 import { useMac } from "./mac/macStore";
 
 /* ------------------------------------------------------------------ 顶栏实时跳动「今日已赚」暖金胶囊（Item 19） */
-function HourlyWageHeaderCapsule() {
+export function HourlyWageHeaderCapsule() {
   const { config, snapshot, togglePrivacyMask } = useHourlyWageLive(1000);
   if (!config.showInHeader) return null;
 
@@ -117,7 +118,7 @@ function HourlyWageHeaderCapsule() {
 }
 
 /* ------------------------------------------------------------------ Avatar Hover/Click Profile & Credits Card */
-function AccountButton() {
+export function AccountButton() {
   const conn = useConn();
   const membership = useSession((s) => s.membership);
   const openLogin = useUi((s) => s.openLogin);
@@ -510,8 +511,84 @@ function WindowPresetButton() {
   );
 }
 
+
+/* ------------------------------------------------------------------ 快捷应用 / 客服 / 更新 菜单（经典顶栏与 Mac 顶栏共用） */
+export function QuickAppsMenu({ mac }: { mac?: boolean }) {
+  const openSheet = useUi((s) => s.openSheet);
+  const hasNewUpdate = useUpdaterStore((s) => Boolean(s.hasUpdate && !s.status?.isIgnored));
+  const latestUpdateVersion = useUpdaterStore((s) => s.latestVersion);
+  const handleDirectLxMusic = async () => {
+    if (isInDesktopShell() && openLxMusic()) {
+      return;
+    }
+    try {
+      await api.post("/api/v1/ecosystem/lx-music/launch", {});
+      toast.success("已启动洛雪音乐");
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+
+  const handleDirectHuahuaFilm = async () => {
+    if (isInDesktopShell() && openHuahuaFilm()) {
+      return;
+    }
+    try {
+      await api.post("/api/v1/ecosystem/film/launch", {});
+      toast.success("已启动花花影视");
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+
+  return (
+    <Menu
+          width={232}
+          items={[
+            ...(mac
+              ? []
+              : ([
+                  { label: "切换到 Mac 风格界面", icon: <Sparkles />, onSelect: () => useMac.getState().setShellStyle("mac") },
+                  { separator: true },
+                ] as MenuItemDef[])),
+            { section: "快捷应用与工具" },
+            { label: "TikTok 视频下载", icon: <Film />, onSelect: () => navigate("tiktok-drama-downloader") },
+            { label: "洛雪音乐", icon: <Music />, onSelect: () => void handleDirectLxMusic() },
+            { label: "花花影视", icon: <Film />, onSelect: () => void handleDirectHuahuaFilm() },
+            { label: "每日时薪计算器", icon: <Coins />, onSelect: () => showSettings("wage") },
+            {
+              label: "新手五步功能引导",
+              icon: <Compass />,
+              onSelect: () => window.dispatchEvent(new CustomEvent("huahua:open-onboarding")),
+            },
+            { separator: true },
+            { section: "客服与支持" },
+            { label: "在线客服（实时沟通）", icon: <Headset />, onSelect: () => openSheet("live-support") },
+            { label: "联系我们", icon: <Mail />, onSelect: () => openSheet("contact-us") },
+            { label: "反馈问题（Bug）", icon: <Bug />, onSelect: () => navigate("bug-feedback") },
+            { label: "使用教程", icon: <BookMarked />, onSelect: () => navigate("usage-guide") },
+            { separator: true },
+            { label: "系统公告", icon: <Megaphone />, onSelect: () => openSheet("announcement") },
+            {
+              label: "检查更新",
+              icon: <RefreshCw />,
+              hint: hasNewUpdate ? (
+                <Badge tone="accent">{latestUpdateVersion ? `v${latestUpdateVersion}` : "发现新版本"}</Badge>
+              ) : undefined,
+              onSelect: () => openSheet("check-update"),
+            },
+          ]}
+          trigger={
+            <IconButton size="sm" label={hasNewUpdate ? "快捷应用（发现新版本）" : "快捷应用"} badge={hasNewUpdate}>
+              {mac ? <Ellipsis /> : <LayoutGrid />}
+            </IconButton>
+          }
+        />
+  );
+}
+
 /* ------------------------------------------------------------------ Notification center */
-function NotificationButton() {
+export function NotificationButton() {
   const { items, unreadCount, markAllRead } = useNotices();
   const ref = useRef<HTMLButtonElement>(null);
   const open = useUi((s) => s.notifyOpen);
@@ -605,30 +682,6 @@ export function Header({ variant }: { variant?: "mac" } = {}) {
       else showDesk(activeSpace.id);
     } else {
       showDesk("home");
-    }
-  };
-
-  const handleDirectLxMusic = async () => {
-    if (isInDesktopShell() && openLxMusic()) {
-      return;
-    }
-    try {
-      await api.post("/api/v1/ecosystem/lx-music/launch", {});
-      toast.success("已启动洛雪音乐");
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
-  };
-
-  const handleDirectHuahuaFilm = async () => {
-    if (isInDesktopShell() && openHuahuaFilm()) {
-      return;
-    }
-    try {
-      await api.post("/api/v1/ecosystem/film/launch", {});
-      toast.success("已启动花花影视");
-    } catch (e) {
-      toast.error(errMsg(e));
     }
   };
 
@@ -732,48 +785,7 @@ export function Header({ variant }: { variant?: "mac" } = {}) {
 
         {!mac && <WindowPresetButton />}
 
-        <Menu
-          width={232}
-          items={[
-            ...(mac
-              ? []
-              : ([
-                  { label: "切换到 Mac 风格界面", icon: <Sparkles />, onSelect: () => useMac.getState().setShellStyle("mac") },
-                  { separator: true },
-                ] as MenuItemDef[])),
-            { section: "快捷应用与工具" },
-            { label: "TikTok 视频下载", icon: <Film />, onSelect: () => navigate("tiktok-drama-downloader") },
-            { label: "洛雪音乐", icon: <Music />, onSelect: () => void handleDirectLxMusic() },
-            { label: "花花影视", icon: <Film />, onSelect: () => void handleDirectHuahuaFilm() },
-            { label: "每日时薪计算器", icon: <Coins />, onSelect: () => showSettings("wage") },
-            {
-              label: "新手五步功能引导",
-              icon: <Compass />,
-              onSelect: () => window.dispatchEvent(new CustomEvent("huahua:open-onboarding")),
-            },
-            { separator: true },
-            { section: "客服与支持" },
-            { label: "在线客服（实时沟通）", icon: <Headset />, onSelect: () => openSheet("live-support") },
-            { label: "联系我们", icon: <Mail />, onSelect: () => openSheet("contact-us") },
-            { label: "反馈问题（Bug）", icon: <Bug />, onSelect: () => navigate("bug-feedback") },
-            { label: "使用教程", icon: <BookMarked />, onSelect: () => navigate("usage-guide") },
-            { separator: true },
-            { label: "系统公告", icon: <Megaphone />, onSelect: () => openSheet("announcement") },
-            {
-              label: "检查更新",
-              icon: <RefreshCw />,
-              hint: hasNewUpdate ? (
-                <Badge tone="accent">{latestUpdateVersion ? `v${latestUpdateVersion}` : "发现新版本"}</Badge>
-              ) : undefined,
-              onSelect: () => openSheet("check-update"),
-            },
-          ]}
-          trigger={
-            <IconButton size="sm" label={hasNewUpdate ? "快捷应用（发现新版本）" : "快捷应用"} badge={hasNewUpdate}>
-              <LayoutGrid />
-            </IconButton>
-          }
-        />
+        <QuickAppsMenu mac={mac} />
         {mac && <ControlCenterButton />}
         <NotificationButton />
         <TeamSeatSwitcher />

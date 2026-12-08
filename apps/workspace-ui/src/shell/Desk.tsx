@@ -34,6 +34,7 @@ import {
 } from "./deskStore";
 import { togglePinnedSync, useShellContextMenu } from "./PinnedPicker";
 import { WindowFrame } from "./WindowFrame";
+import { useMac } from "./mac/macStore";
 import { ToolHost } from "./ToolHost";
 
 function openToolNewWindow(t: ResolvedTool) {
@@ -689,7 +690,10 @@ export function Desk() {
   );
 
   // 单工具板块及多窗口模式下隐藏二级步骤条，释放最大垂直工作区高度
+  const shellStyle = useMac((s) => s.shellStyle);
+  // Mac 风格下板块内工具切换收进顶栏下拉框，不再单独占一行
   const showSpaceBar = Boolean(
+    shellStyle !== "mac" &&
     layoutMode === "single" &&
       hasFocusedSingle &&
       activeSpace &&

@@ -21,7 +21,7 @@ import { hideEmbeddedOverlays } from "@/core/desktop";
 import { clsx } from "@/core/format";
 import { useRoute } from "@/core/router";
 import { effectiveAvailablePoints, useSession } from "@/core/session";
-import { Button, ErrorState, LoadingBlock, Page, Popover, Tooltip, toast } from "@/ui";
+import { Button, ErrorState, HuahuaLogo, LoadingBlock, Page, Popover, Tooltip, toast } from "@/ui";
 import type { MediaAsset } from "@/modules/skills/mediaTypes";
 import { CanvasAssetsSection, mediaAssetToCanvasNode } from "./CanvasAssetsSection";
 import { CanvasHistorySection } from "./CanvasHistorySection";
@@ -252,12 +252,7 @@ export default function CollabCanvas(_props: ToolPageProps) {
               onClick={() => ctrl.setSection("home")}
             >
               <div className={s.brandLogoWrap}>
-                <img
-                  src="/brand/huahua-logo-128.png"
-                  alt="花花画布"
-                  className={s.brandLogoImg}
-                  draggable={false}
-                />
+                <HuahuaLogo size={28} />
               </div>
               {!ctrl.railCollapsed && (
                 <div className={s.brandTitles}>
