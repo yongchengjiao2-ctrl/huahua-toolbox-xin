@@ -173,4 +173,33 @@ func TestV65_ZeroSeeds_ExternalDraftReconnect_VersionDowngrade_AndZeroLeakDialog
 			t.Fatalf("line[%d] mismatch: got %q, want %q", i, lines[i], exp)
 		}
 	}
+
+	// 5. All-in-One Short Drama Downloader 3.1.0 route alias & yt-dlp discovery
+	code, dlErrRes := doJSON(http.MethodPost, "/api/v1/creation/drama-downloader/download", map[string]any{
+		"urls": []string{},
+	})
+	if code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on empty urls for /api/v1/creation/drama-downloader/download, got %d %+v", code, dlErrRes)
+	}
 }
+
+func TestV65_ResolveDramaDownloader310BundledYtDlp(t *testing.T) {
+	fakeLocalApp := t.TempDir()
+	t.Setenv("LOCALAPPDATA", fakeLocalApp)
+	t.Setenv("PATH", "")
+
+	ytBinDir := filepath.Join(fakeLocalApp, "Programs", "全能短剧视频下载器", "resources", "bin")
+	if err := os.MkdirAll(ytBinDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeYt := filepath.Join(ytBinDir, "yt-dlp.exe")
+	if err := os.WriteFile(fakeYt, []byte("stub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got := resolveDramaDownloaderYtDlp()
+	if got != fakeYt {
+		t.Fatalf("resolveDramaDownloaderYtDlp() = %q, want %q", got, fakeYt)
+	}
+}
+

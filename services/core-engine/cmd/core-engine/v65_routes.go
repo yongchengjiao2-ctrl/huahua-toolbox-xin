@@ -282,8 +282,8 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 		})
 	})
 
-	// 7. Item 4: Built-in Pre-Selection TikTok Video & Short-Drama Batch Downloader
-	mux.HandleFunc("/api/v1/creation/tiktok/download", func(w http.ResponseWriter, r *http.Request) {
+	// 7. Item 4: Built-in Pre-Selection All-in-One Short-Drama & TikTok Batch Downloader (3.1.0 aligned)
+	handleDramaBatchDownload := func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
 			return
@@ -298,6 +298,8 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			OutputDir     string   `json:"outputDir"`
 			StartEpisode  int      `json:"startEpisode"`
 			AutoNumbering bool     `json:"autoNumbering"`
+			AudioOnly     bool     `json:"audioOnly"`
+			Quality       string   `json:"quality"`
 			ResolveOnly   bool     `json:"resolveOnly"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
@@ -312,7 +314,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			}
 		}
 		if len(cleanURLs) == 0 {
-			writeErr(w, http.StatusBadRequest, "请至少输入一条有效的 TikTok 视频链接 (http/https)")
+			writeErr(w, http.StatusBadRequest, "请至少输入一条有效的短剧或视频链接 (http/https)")
 			return
 		}
 
@@ -320,9 +322,9 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 		if mode == "server" || outRoot == "" {
 			home, _ := os.UserHomeDir()
 			if home != "" && mode != "server" {
-				outRoot = filepath.Join(home, "Downloads", "HuahuaTikTokDramas")
+				outRoot = filepath.Join(home, "Downloads", "HuahuaShortDramas")
 			} else {
-				outRoot = filepath.Join(os.TempDir(), "huahua-tiktok-downloads")
+				outRoot = filepath.Join(os.TempDir(), "huahua-drama-downloads")
 			}
 		}
 		if sub := sanitizeTikTokFileToken(req.DramaName); sub != "" {
@@ -339,7 +341,8 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 		if startEp <= 0 {
 			startEp = 1
 		}
-		ytDlpExe, _ := exec.LookPath("yt-dlp")
+		audioOnly := req.AudioOnly || strings.EqualFold(strings.TrimSpace(req.Quality), "audio_only")
+		ytDlpExe := resolveDramaDownloaderYtDlp()
 
 		results := make([]tiktokDownloadItemResult, 0, len(cleanURLs))
 		downloadedCount := 0
@@ -352,14 +355,24 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 
 			prefix := fmt.Sprintf("EP%02d", epNum)
 			if !req.AutoNumbering && len(cleanURLs) == 1 {
-				prefix = "TikTok"
+				prefix = "Drama"
 			}
 
-			// Strategy A: Use local yt-dlp if installed and not ResolveOnly
+			// Strategy A: Use local or 全能短剧视频下载器 3.1.0 bundled yt-dlp (supports multi-platform short dramas & TikTok)
 			if ytDlpExe != "" && !req.ResolveOnly {
-				outPattern := filepath.Join(outRoot, prefix+"_"+fmt.Sprintf("%d.mp4", time.Now().Unix()%100000))
+				ext := ".mp4"
+				if audioOnly {
+					ext = ".mp3"
+				}
+				outPattern := filepath.Join(outRoot, prefix+"_"+fmt.Sprintf("%d%s", time.Now().Unix()%100000, ext))
+				args := []string{"--no-playlist"}
+				if audioOnly {
+					args = append(args, "-x", "--audio-format", "mp3", "-o", outPattern, videoURL)
+				} else {
+					args = append(args, "--merge-output-format", "mp4", "-o", outPattern, videoURL)
+				}
 				cmdCtx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
-				cmd := exec.CommandContext(cmdCtx, ytDlpExe, "--no-playlist", "--merge-output-format", "mp4", "-o", outPattern, videoURL)
+				cmd := exec.CommandContext(cmdCtx, ytDlpExe, args...)
 				_, yErr := cmd.CombinedOutput()
 				cancel()
 				if yErr == nil {
@@ -419,5 +432,57 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			"downloadedCount": downloadedCount,
 			"items":           results,
 		})
-	})
+	}
+	mux.HandleFunc("/api/v1/creation/tiktok/download", handleDramaBatchDownload)
+	mux.HandleFunc("/api/v1/creation/drama-downloader/download", handleDramaBatchDownload)
 }
+
+func resolveDramaDownloaderYtDlp() string {
+	if p, err := exec.LookPath("yt-dlp"); err == nil && p != "" {
+		return p
+	}
+	if p, err := exec.LookPath("yt-dlp.exe"); err == nil && p != "" {
+		return p
+	}
+	localApp := os.Getenv("LOCALAPPDATA")
+	if localApp == "" {
+		return ""
+	}
+	var candidates []string
+	// Check saved 全能短剧视频下载器 3.1.0 / TikTokDramaDownloader path if present
+	cfgPath := filepath.Join(localApp, "HuahuaToolboxV6", "config", "tiktok-downloader-path.txt")
+	if raw, err := os.ReadFile(cfgPath); err == nil {
+		exeOrDir := strings.Trim(strings.TrimSpace(string(raw)), `"`)
+		if exeOrDir != "" {
+			dir := exeOrDir
+			if fi, stErr := os.Stat(exeOrDir); stErr == nil && !fi.IsDir() {
+				dir = filepath.Dir(exeOrDir)
+			}
+			candidates = append(candidates,
+				filepath.Join(dir, "resources", "bin", "yt-dlp.exe"),
+				filepath.Join(dir, "resources", "yt-dlp.exe"),
+				filepath.Join(dir, "bin", "yt-dlp.exe"),
+				filepath.Join(dir, "yt-dlp.exe"),
+			)
+		}
+	}
+	for _, appFolder := range []string{"全能短剧视频下载器", "tiktok-drama-downloader", "TikTokDramaDownloader", "TikTok短剧下载器"} {
+		appDir := filepath.Join(localApp, "Programs", appFolder)
+		candidates = append(candidates,
+			filepath.Join(appDir, "resources", "bin", "yt-dlp.exe"),
+			filepath.Join(appDir, "resources", "yt-dlp.exe"),
+			filepath.Join(appDir, "bin", "yt-dlp.exe"),
+		)
+	}
+	candidates = append(candidates,
+		filepath.Join(localApp, "HuahuaToolboxV6", "runtime", "yt-dlp", "yt-dlp.exe"),
+		filepath.Join(localApp, "HuahuaToolboxV6", "runtime", "ffmpeg", "yt-dlp.exe"),
+	)
+	for _, c := range candidates {
+		if fi, err := os.Stat(c); err == nil && !fi.IsDir() {
+			return c
+		}
+	}
+	return ""
+}
+

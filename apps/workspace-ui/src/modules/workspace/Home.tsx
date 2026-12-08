@@ -130,13 +130,13 @@ const PIPELINE_STEPS: PipelineCardDef[] = [
   {
     num: "04",
     title: "选片与热榜",
-    subtitle: "TikTok 无水印选片下载 + 海外热榜 + 国内飙升拆解 + 数据日报",
+    subtitle: "全能短剧视频下载 3.1.0 + 海外热榜 + 国内飙升拆解 + 数据日报",
     primaryToolId: "overseas-drama-ranking",
     primaryCta: "查看短剧热榜",
     accent: "#2F7CC0",
     icon: Globe,
     subSteps: [
-      { label: "TikTok 下载", toolId: "tiktok-drama-downloader" },
+      { label: "全能短剧下载", toolId: "tiktok-drama-downloader" },
       { label: "数据日报", toolId: "drama-metrics" },
       { label: "剧集台账", toolId: "drama-registry" },
     ],

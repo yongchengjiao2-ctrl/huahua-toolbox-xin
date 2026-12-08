@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_VERSION="${1:-6.6.0}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+STAGE_ROOT="$ROOT/build/stage"
+STAGE_APP="$STAGE_ROOT/app"
+STAGE_X64="$STAGE_APP/x64"
+DIST_DIR="$ROOT/build/dist"
+CS_BUILD_TMP="$ROOT/build/cs-cross"
+
+ICON_PATH="$ROOT/assets/huahua.ico"
+BRAND_DIR="$ROOT/apps/workspace-ui/public/brand"
+BRAND_ABOUT_PNG="$BRAND_DIR/huahua-about-512.png"
+BRAND_LOGO_PNG="$BRAND_DIR/huahua-icon-128.png"
+BRAND_WAVE_PNG="$BRAND_DIR/huahua-wave-256.png"
+WV_VENDOR_DIR="$ROOT/vendor/webview2"
+VLC_VENDOR_DIR="$ROOT/vendor/libvlc"
+
+for req_asset in "$ICON_PATH" "$BRAND_ABOUT_PNG" "$BRAND_LOGO_PNG" "$BRAND_WAVE_PNG"; do
+  if [[ ! -f "$req_asset" ]]; then
+    echo "ERROR: Missing required brand asset: $req_asset" >&2
+    exit 1
+  fi
+done
+
+rm -rf "$STAGE_ROOT" "$CS_BUILD_TMP"
+mkdir -p "$STAGE_APP" "$STAGE_X64" "$DIST_DIR" "$CS_BUILD_TMP"
+
+echo "=== [1/5] Cross-compiling Go core-engine ($APP_VERSION) for Windows x64 + Linux amd64 ==="
+(
+  cd "$ROOT/services/core-engine"
+  export CGO_ENABLED=0
+  GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.buildVersion=$APP_VERSION" -o "$STAGE_APP/core-engine.exe" ./cmd/core-engine
+  cp -f "$STAGE_APP/core-engine.exe" "$DIST_DIR/core-engine-windows-amd64.exe"
+  GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.buildVersion=$APP_VERSION" -o "$DIST_DIR/core-engine-linux-amd64" ./cmd/core-engine
+)
+
+echo "=== [2/5] Cross-compiling .NET Framework 4.8 Windows x64 executables ==="
+# 2a. HuahuaToolbox.exe
+dotnet build "$ROOT/apps/desktop-shell/HuahuaToolboxV6.csproj" -c Release -p:TreatWarningsAsErrors=true --nologo
+cp -f "$ROOT/apps/desktop-shell/bin/Release/net48/HuahuaToolbox.exe" "$STAGE_APP/HuahuaToolbox.exe"
+
+# 2b. HuahuaFilm.exe
+dotnet build "$ROOT/apps/huahua-film/HuahuaFilm.csproj" -c Release --nologo
+cp -f "$ROOT/apps/huahua-film/bin/Release/net48/HuahuaFilm.exe" "$STAGE_APP/HuahuaFilm.exe"
+
+# Helper function to compile standalone single-file C# 5.0 net48 executables via MSBuild
+build_single_net48() {
+  local name="$1"
+  local src_file="$2"
+  local out_exe="$3"
+  local extra_items="${4:-}"
+  local proj_dir="$CS_BUILD_TMP/$name"
+  mkdir -p "$proj_dir"
+  cp -f "$src_file" "$proj_dir/Program.cs"
+  cat > "$proj_dir/$name.csproj" <<EOF
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>5</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>$name</AssemblyName>
+    <ApplicationIcon>$ICON_PATH</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    $extra_items
+  </ItemGroup>
+</Project>
+EOF
+  dotnet build "$proj_dir/$name.csproj" -c Release --nologo
+  cp -f "$proj_dir/bin/Release/net48/$name.exe" "$out_exe"
+}
+
+# 2c. HuahuaYingce.exe
+build_single_net48 "HuahuaYingce" \
+  "$ROOT/packaging/installer-src/YingceLauncherProgram.cs" \
+  "$STAGE_APP/HuahuaYingce.exe"
+
+# 2d. HuahuaEdit.exe
+build_single_net48 "HuahuaEdit" \
+  "$ROOT/packaging/installer-src/HuahuaEditLauncherProgram.cs" \
+  "$STAGE_APP/HuahuaEdit.exe"
+
+# 2e. HuahuaAdmin.exe + dist/HuahuaAdmin-x64.exe
+build_single_net48 "HuahuaAdmin" \
+  "$ROOT/packaging/installer-src/AdminConsoleProgram.cs" \
+  "$STAGE_APP/HuahuaAdmin.exe" \
+  '<Reference Include="System.Security" /><Reference Include="System.Web.Extensions" />'
+cp -f "$STAGE_APP/HuahuaAdmin.exe" "$DIST_DIR/HuahuaAdmin-x64.exe"
+
+# Copy managed LibVLCSharp + WebView2 bindings and native WebView2Loader
+for vlc_dll in LibVLCSharp.dll LibVLCSharp.WinForms.dll; do
+  cp -f "$VLC_VENDOR_DIR/$vlc_dll" "$STAGE_APP/$vlc_dll"
+done
+cp -f "$WV_VENDOR_DIR/Microsoft.Web.WebView2.Core.dll" "$STAGE_APP/Microsoft.Web.WebView2.Core.dll"
+cp -f "$WV_VENDOR_DIR/Microsoft.Web.WebView2.WinForms.dll" "$STAGE_APP/Microsoft.Web.WebView2.WinForms.dll"
+cp -f "$WV_VENDOR_DIR/WebView2Loader.dll" "$STAGE_APP/WebView2Loader.dll"
+cp -f "$WV_VENDOR_DIR/WebView2Loader.dll" "$STAGE_X64/WebView2Loader.dll"
+
+echo "=== [3/5] Cross-compiling Uninstall.exe (with embedded brand PNGs) ==="
+build_single_net48 "Uninstall" \
+  "$ROOT/packaging/installer-src/UninstallProgram.cs" \
+  "$STAGE_APP/Uninstall.exe" \
+  "<EmbeddedResource Include=\"$BRAND_LOGO_PNG\" LogicalName=\"HuahuaLogo.png\" /><EmbeddedResource Include=\"$BRAND_WAVE_PNG\" LogicalName=\"HuahuaWave.png\" />"
+
+echo "=== [4/5] Staging UI, website, admin, plugins, tools & generating managed-files.sha256 ==="
+cp -a "$ROOT/apps/workspace-web" "$STAGE_APP/ui"
+rm -rf "$STAGE_APP/ui/m12_boot_cat.js" "$STAGE_APP/ui/m12_studio_ui.css" "$STAGE_APP/ui/splash-preview.html"
+
+cp -a "$ROOT/apps/website" "$STAGE_APP/website"
+cp -a "$ROOT/apps/webmaster-admin" "$STAGE_APP/admin"
+cp -a "$ROOT/config" "$STAGE_APP/config"
+cp -a "$ROOT/plugins" "$STAGE_APP/plugins"
+cp -f "$ICON_PATH" "$STAGE_APP/huahua.ico"
+
+mkdir -p "$STAGE_APP/tools"
+for tool_sub in \
+  831-extension \
+  huahua-film \
+  yingce-host \
+  tts-patches \
+  jianying-draft-library \
+  seedance-combat-prompt \
+  bgm-recommender \
+  ai-manga-assistant; do
+  cp -a "$ROOT/tools/$tool_sub" "$STAGE_APP/tools/$tool_sub"
+done
+
+# Validate staged assets, generate managed-files.sha256, payload.zip, and HuahuaToolbox-Green-Win64.zip
+python3 - "$STAGE_APP" "$STAGE_ROOT/payload.zip" "$DIST_DIR/HuahuaToolbox-Green-Win64.zip" <<'PY'
+import hashlib, os, re, sys, zipfile
+
+stage_app, payload_zip, green_zip = sys.argv[1], sys.argv[2], sys.argv[3]
+
+# Hard guards matching build-installer.ps1
+if list(f for r, _, fs in os.walk(stage_app) for f in fs if f.endswith(".runtimeconfig.json")):
+    raise SystemExit("ERROR: Unexpected .runtimeconfig.json found in net48 stage!")
+if list(f for r, _, fs in os.walk(stage_app) for f in fs if f.lower() in ("libvlc.dll", "libvlccore.dll")):
+    raise SystemExit("ERROR: Native libvlc DLLs must not be bundled!")
+
+idx_html = open(os.path.join(stage_app, "ui", "index.html"), encoding="utf-8").read()
+if "<title>花花工具箱</title>" not in idx_html or "6.0" in idx_html:
+    raise SystemExit("ERROR: ui/index.html title check failed!")
+
+required_rels = [
+    "core-engine.exe",
+    "HuahuaToolbox.exe",
+    "HuahuaFilm.exe",
+    "HuahuaYingce.exe",
+    "HuahuaEdit.exe",
+    "HuahuaAdmin.exe",
+    "LibVLCSharp.dll",
+    "LibVLCSharp.WinForms.dll",
+    "Uninstall.exe",
+    "tools/831-extension/manifest.json",
+    "tools/huahua-film/sources.json",
+    "tools/yingce-host/host-v3.cjs",
+    "tools/yingce-host/huahua-yingce-bridge.js",
+    "tools/yingce-host/yingce-v1.3.23/release.json",
+    "tools/tts-patches/webui.py",
+    "tools/jianying-draft-library/library.py",
+    "tools/seedance-combat-prompt/SKILL.md",
+    "tools/bgm-recommender/SKILL.md",
+    "tools/ai-manga-assistant/manifest.json",
+    "ui/index.html",
+    "ui/app.js",
+    "ui/app.css",
+    "ui/m8.js",
+    "ui/m8.css",
+    "ui/m10_overseas.js",
+    "ui/m10_overseas.css",
+    "ui/brand/huahua-about-512.png",
+    "ui/brand/huahua.ico",
+]
+for rel in required_rels:
+    if not os.path.isfile(os.path.join(stage_app, rel)):
+        raise SystemExit(f"ERROR: Missing required staged file: {rel}")
+
+plugin_count = sum(
+    1 for r, _, fs in os.walk(os.path.join(stage_app, "plugins", "yingce-core"))
+    for f in fs if f == "manifest.json"
+)
+if plugin_count < 100:
+    raise SystemExit(f"ERROR: Expected >= 100 yingce plugins, got {plugin_count}")
+
+# Build managed-files.sha256
+entries = []
+for root, _, files in os.walk(stage_app):
+    for fn in files:
+        if fn in ("managed-files.sha256", "previous-managed-files.sha256"):
+            continue
+        full = os.path.join(root, fn)
+        rel = os.path.relpath(full, stage_app).replace("\\", "/")
+        entries.append((rel, full))
+entries.sort(key=lambda x: x[0])
+
+lines = []
+for rel, full in entries:
+    h = hashlib.sha256(open(full, "rb").read()).hexdigest().lower()
+    lines.append(f"{h}  {rel}")
+
+manifest_path = os.path.join(stage_app, "managed-files.sha256")
+with open(manifest_path, "wb") as f:
+    f.write(("\r\n".join(lines) + "\r\n").encode("utf-8"))
+
+# Create payload.zip (files at archive root, identical to ZipFile.CreateFromDirectory($stageApp, $payloadZip, Optimal, $false))
+with zipfile.ZipFile(payload_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    for rel, full in entries:
+        zf.write(full, arcname=rel)
+    zf.write(manifest_path, arcname="managed-files.sha256")
+
+# Create HuahuaToolbox-Green-Win64.zip (portable green archive under HuahuaToolbox/ directory)
+with zipfile.ZipFile(green_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    for rel, full in entries:
+        zf.write(full, arcname=f"HuahuaToolbox/{rel}")
+    zf.write(manifest_path, arcname="HuahuaToolbox/managed-files.sha256")
+
+print(f"Staged {len(entries)} managed files and {plugin_count} yingce plugins.")
+PY
+
+echo "=== [5/5] Cross-compiling single-file installer HuahuaToolbox-Setup-x64.exe ($APP_VERSION) ==="
+build_single_net48 "HuahuaToolbox-Setup-x64" \
+  "$ROOT/packaging/installer-src/SetupProgram.cs" \
+  "$DIST_DIR/HuahuaToolbox-Setup-x64.exe" \
+  "<Reference Include=\"System.IO.Compression\" /><Reference Include=\"System.IO.Compression.FileSystem\" /><EmbeddedResource Include=\"$STAGE_ROOT/payload.zip\" LogicalName=\"HuahuaPayload.zip\" /><EmbeddedResource Include=\"$BRAND_ABOUT_PNG\" LogicalName=\"HuahuaAbout.png\" /><EmbeddedResource Include=\"$BRAND_LOGO_PNG\" LogicalName=\"HuahuaLogo.png\" /><EmbeddedResource Include=\"$BRAND_WAVE_PNG\" LogicalName=\"HuahuaWave.png\" />"
+
+echo "=== Release v$APP_VERSION Build Artifacts Ready in $DIST_DIR ==="
+sha256sum "$DIST_DIR/HuahuaToolbox-Setup-x64.exe" "$DIST_DIR/HuahuaToolbox-Green-Win64.zip" "$DIST_DIR/HuahuaAdmin-x64.exe"
+ls -lh "$DIST_DIR/HuahuaToolbox-Setup-x64.exe" "$DIST_DIR/HuahuaToolbox-Green-Win64.zip" "$DIST_DIR/HuahuaAdmin-x64.exe"

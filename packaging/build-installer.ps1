@@ -1,5 +1,5 @@
 param(
-    [string]$AppVersion = "6.0.0"
+    [string]$AppVersion = "6.6.0"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -145,6 +145,28 @@ $yingceLauncherExe = Join-Path $stageApp "HuahuaYingce.exe"
     /r:System.dll /r:System.Windows.Forms.dll `
     "$yingceLauncherSrc"
 if ($LASTEXITCODE -ne 0) { throw "独立影策启动器 HuahuaYingce.exe 编译失败" }
+
+# Build standalone HuahuaEdit.exe launcher
+$editLauncherSrc = Join-Path $root "packaging\installer-src\HuahuaEditLauncherProgram.cs"
+$editLauncherExe = Join-Path $stageApp "HuahuaEdit.exe"
+& $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
+    /win32icon:"$iconPath" `
+    /out:"$editLauncherExe" `
+    /r:System.dll /r:System.Windows.Forms.dll `
+    "$editLauncherSrc"
+if ($LASTEXITCODE -ne 0) { throw "独立花花剪辑启动器 HuahuaEdit.exe 编译失败" }
+
+# Build standalone HuahuaAdmin.exe (+ dist\HuahuaAdmin-x64.exe) webmaster desktop direct-login console
+$adminConsoleSrc = Join-Path $root "packaging\installer-src\AdminConsoleProgram.cs"
+$adminConsoleExe = Join-Path $stageApp "HuahuaAdmin.exe"
+& $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
+    /win32icon:"$iconPath" `
+    /out:"$adminConsoleExe" `
+    /r:System.dll /r:System.Drawing.dll /r:System.Security.dll /r:System.Windows.Forms.dll `
+    /r:"$(Join-Path $fwDir 'System.Web.Extensions.dll')" `
+    "$adminConsoleSrc"
+if ($LASTEXITCODE -ne 0) { throw "站长桌面直登工具 HuahuaAdmin.exe 编译失败" }
+Copy-Item $adminConsoleExe (Join-Path $distDir "HuahuaAdmin-x64.exe") -Force
 
 # Build independent original HuahuaFilm.exe (.NET Framework 4.8)
 $filmProj = Join-Path $root "apps\huahua-film\HuahuaFilm.csproj"

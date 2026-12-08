@@ -60,7 +60,7 @@ const FEATURES: FeatureDef[] = [
 ];
 
 const QUICK_PROMPTS: Array<{ label: string; toolId: string }> = [
-  { label: "下载今天 TikTok 热门短剧做选片", toolId: "tiktok-drama-downloader" },
+  { label: "用全能短剧视频下载 3.1.0 批量下载热门短剧做选片", toolId: "tiktok-drama-downloader" },
   { label: "把整季素材一键智能分集", toolId: "series-workflow" },
   { label: "用画布做第 1 集分镜", toolId: "yingce-collab-canvas" },
 ];

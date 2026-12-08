@@ -553,7 +553,7 @@ export function QuickAppsMenu({ mac }: { mac?: boolean }) {
                   { separator: true },
                 ] as MenuItemDef[])),
             { section: "快捷应用与工具" },
-            { label: "TikTok 视频下载", icon: <Film />, onSelect: () => navigate("tiktok-drama-downloader") },
+            { label: "全能短剧视频下载 3.1.0", icon: <Film />, onSelect: () => navigate("tiktok-drama-downloader") },
             { label: "洛雪音乐", icon: <Music />, onSelect: () => void handleDirectLxMusic() },
             { label: "花花影视", icon: <Film />, onSelect: () => void handleDirectHuahuaFilm() },
             { label: "每日时薪计算器", icon: <Coins />, onSelect: () => showSettings("wage") },

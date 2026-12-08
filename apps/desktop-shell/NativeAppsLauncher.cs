@@ -1545,6 +1545,44 @@ namespace HuahuaToolboxV6
             return Path.Combine(localApp, "HuahuaToolboxV6", "config", "tiktok-downloader-path.txt");
         }
 
+        private static bool IsV3DramaDownloaderName(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            return text.IndexOf("全能短剧", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   text.IndexOf("短剧视频下载", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   text.IndexOf("TikTokDramaDownloader", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   text.IndexOf("-3.1.", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   text.IndexOf("-3.", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool IsDramaDownloaderNameMatch(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            return IsV3DramaDownloaderName(text) ||
+                   text.IndexOf("tiktok-drama-downloader", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   text.IndexOf("TikTok", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   text.IndexOf("短剧下载", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool IsUninstallerOrHelperExeName(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName)) return true;
+            return fileName.StartsWith("unins", StringComparison.OrdinalIgnoreCase) ||
+                   fileName.StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase) ||
+                   fileName.IndexOf("elevate", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   fileName.IndexOf("squirrel", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool IsLegacyV2DownloaderPath(string fullPath)
+        {
+            if (string.IsNullOrEmpty(fullPath)) return false;
+            string fn = Path.GetFileName(fullPath) ?? "";
+            if (IsV3DramaDownloaderName(fn)) return false;
+            return fullPath.IndexOf("Setup-2.", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   string.Equals(fn, "TikTok短剧下载器.exe", StringComparison.OrdinalIgnoreCase) ||
+                   fn.IndexOf("TikTok短剧下载器-Setup", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         private static string TryNormalizeTiktokExeCandidate(string rawPath)
         {
             if (string.IsNullOrWhiteSpace(rawPath)) return "";
@@ -1559,8 +1597,10 @@ namespace HuahuaToolboxV6
                 {
                     string[] named = new[]
                     {
-                        Path.Combine(clean, "TikTok短剧下载器.exe"),
-                        Path.Combine(clean, "tiktok-drama-downloader.exe")
+                        Path.Combine(clean, "全能短剧视频下载器.exe"),
+                        Path.Combine(clean, "TikTokDramaDownloader.exe"),
+                        Path.Combine(clean, "tiktok-drama-downloader.exe"),
+                        Path.Combine(clean, "TikTok短剧下载器.exe")
                     };
                     for (int i = 0; i < named.Length; i++)
                     {
@@ -1581,33 +1621,370 @@ namespace HuahuaToolboxV6
             {
                 string[] exes = Directory.GetFiles(dir, "*.exe", SearchOption.TopDirectoryOnly);
                 if (exes == null || exes.Length == 0) return "";
+                string bestV3 = "";
+                string bestLegacy = "";
                 string fallbackAny = "";
                 for (int i = 0; i < exes.Length; i++)
                 {
                     string f = exes[i];
                     string fn = Path.GetFileName(f) ?? "";
-                    if (fn.StartsWith("unins", StringComparison.OrdinalIgnoreCase) ||
-                        fn.StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase) ||
-                        fn.IndexOf("elevate", StringComparison.OrdinalIgnoreCase) >= 0)
+                    if (IsUninstallerOrHelperExeName(fn))
                     {
                         continue;
                     }
-                    if (fn.IndexOf("TikTok", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        fn.IndexOf("短剧下载", StringComparison.OrdinalIgnoreCase) >= 0)
+                    if (IsV3DramaDownloaderName(fn))
                     {
-                        return Path.GetFullPath(f);
+                        bestV3 = Path.GetFullPath(f);
+                        break;
+                    }
+                    if (string.IsNullOrEmpty(bestLegacy) && IsDramaDownloaderNameMatch(fn))
+                    {
+                        bestLegacy = Path.GetFullPath(f);
                     }
                     if (string.IsNullOrEmpty(fallbackAny))
                     {
                         fallbackAny = Path.GetFullPath(f);
                     }
                 }
+                if (!string.IsNullOrEmpty(bestV3)) return bestV3;
+                if (!string.IsNullOrEmpty(bestLegacy)) return bestLegacy;
                 return fallbackAny;
             }
             catch
             {
                 return "";
             }
+        }
+
+        private static string ExtractCleanExeFromRegistryValue(string rawVal)
+        {
+            if (string.IsNullOrWhiteSpace(rawVal)) return "";
+            string s = rawVal.Trim();
+            int commaIdx = s.LastIndexOf(',');
+            if (commaIdx > 0 && s.IndexOf(".exe", StringComparison.OrdinalIgnoreCase) < commaIdx)
+            {
+                s = s.Substring(0, commaIdx).Trim();
+            }
+            if (s.StartsWith("\"", StringComparison.Ordinal))
+            {
+                int endQuote = s.IndexOf('"', 1);
+                if (endQuote > 1)
+                {
+                    s = s.Substring(1, endQuote - 1);
+                }
+            }
+            else
+            {
+                int exeIdx = s.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+                if (exeIdx > 0)
+                {
+                    s = s.Substring(0, exeIdx + 4);
+                }
+            }
+            return s.Trim().Trim('"');
+        }
+
+        private static string TryResolveInstalledDramaDownloaderFromRegistry(out bool isV3Match)
+        {
+            isV3Match = false;
+            string bestV3 = "";
+            string bestLegacy = "";
+            RegistryKey[] roots = new[] { Registry.CurrentUser, Registry.LocalMachine };
+            string[] subPaths = new[]
+            {
+                @"Software\Microsoft\Windows\CurrentVersion\Uninstall",
+                @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+            };
+
+            for (int r = 0; r < roots.Length; r++)
+            {
+                for (int sp = 0; sp < subPaths.Length; sp++)
+                {
+                    try
+                    {
+                        using (RegistryKey uninstallRoot = roots[r].OpenSubKey(subPaths[sp]))
+                        {
+                            if (uninstallRoot == null) continue;
+                            string[] keyNames = uninstallRoot.GetSubKeyNames();
+                            for (int k = 0; k < keyNames.Length; k++)
+                            {
+                                try
+                                {
+                                    using (RegistryKey appKey = uninstallRoot.OpenSubKey(keyNames[k]))
+                                    {
+                                        if (appKey == null) continue;
+                                        string displayName = Convert.ToString(appKey.GetValue("DisplayName") ?? "");
+                                        if (!IsDramaDownloaderNameMatch(displayName)) continue;
+
+                                        string displayVersion = Convert.ToString(appKey.GetValue("DisplayVersion") ?? "");
+                                        bool entryIsV3 = IsV3DramaDownloaderName(displayName) ||
+                                                         displayVersion.StartsWith("3.", StringComparison.OrdinalIgnoreCase);
+
+                                        string foundExe = "";
+                                        string installLoc = Convert.ToString(appKey.GetValue("InstallLocation") ?? "").Trim().Trim('"');
+                                        if (!string.IsNullOrEmpty(installLoc) && Directory.Exists(installLoc))
+                                        {
+                                            foundExe = TryNormalizeTiktokExeCandidate(installLoc);
+                                        }
+                                        if (string.IsNullOrEmpty(foundExe))
+                                        {
+                                            string iconExe = ExtractCleanExeFromRegistryValue(Convert.ToString(appKey.GetValue("DisplayIcon") ?? ""));
+                                            if (!string.IsNullOrEmpty(iconExe) && File.Exists(iconExe) &&
+                                                !IsUninstallerOrHelperExeName(Path.GetFileName(iconExe) ?? ""))
+                                            {
+                                                foundExe = Path.GetFullPath(iconExe);
+                                            }
+                                        }
+                                        if (string.IsNullOrEmpty(foundExe))
+                                        {
+                                            string uninstExe = ExtractCleanExeFromRegistryValue(Convert.ToString(appKey.GetValue("UninstallString") ?? ""));
+                                            if (!string.IsNullOrEmpty(uninstExe))
+                                            {
+                                                string uninstDir = Path.GetDirectoryName(uninstExe);
+                                                if (!string.IsNullOrEmpty(uninstDir) && Directory.Exists(uninstDir))
+                                                {
+                                                    foundExe = TryNormalizeTiktokExeCandidate(uninstDir);
+                                                }
+                                            }
+                                        }
+
+                                        if (!string.IsNullOrEmpty(foundExe) &&
+                                            foundExe.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) < 0)
+                                        {
+                                            if (entryIsV3 || IsV3DramaDownloaderName(foundExe))
+                                            {
+                                                bestV3 = foundExe;
+                                                isV3Match = true;
+                                                return bestV3;
+                                            }
+                                            if (string.IsNullOrEmpty(bestLegacy))
+                                            {
+                                                bestLegacy = foundExe;
+                                            }
+                                        }
+                                    }
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            return bestLegacy;
+        }
+
+        private static string TryResolveInstalledDramaDownloaderExe(
+            string baseDir,
+            string localApp,
+            string progFiles,
+            string progFiles86,
+            out bool isV3Installed)
+        {
+            isV3Installed = false;
+
+            // 1. Primary v3.1+ installed app candidates (全能短剧视频下载器 / TikTokDramaDownloader)
+            var v3Candidates = new List<string>
+            {
+                Path.Combine(localApp, "Programs", "全能短剧视频下载器", "全能短剧视频下载器.exe"),
+                Path.Combine(localApp, "Programs", "tiktok-drama-downloader", "全能短剧视频下载器.exe"),
+                Path.Combine(localApp, "Programs", "tiktok-drama-downloader", "TikTokDramaDownloader.exe"),
+                Path.Combine(localApp, "Programs", "TikTokDramaDownloader", "TikTokDramaDownloader.exe"),
+                Path.Combine(localApp, "Programs", "TikTokDramaDownloader", "全能短剧视频下载器.exe"),
+                Path.Combine(progFiles, "全能短剧视频下载器", "全能短剧视频下载器.exe"),
+                Path.Combine(progFiles, "TikTokDramaDownloader", "TikTokDramaDownloader.exe"),
+                Path.Combine(progFiles86, "全能短剧视频下载器", "全能短剧视频下载器.exe"),
+                Path.Combine(progFiles86, "TikTokDramaDownloader", "TikTokDramaDownloader.exe"),
+                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "全能短剧视频下载器.exe"),
+                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "TikTokDramaDownloader.exe"),
+                @"D:\花花工具箱重构\build\tiktok-drama-downloader\dist\win-unpacked\全能短剧视频下载器.exe",
+                @"D:\花花工具箱重构\build\tiktok-drama-downloader\dist\win-unpacked\TikTokDramaDownloader.exe",
+                @"D:\花花工具箱重构\build\tiktok-drama-downloader\win-unpacked\全能短剧视频下载器.exe",
+                @"D:\花花工具箱重构\build\tiktok-drama-downloader\win-unpacked\TikTokDramaDownloader.exe"
+            };
+            string cur = baseDir;
+            for (int i = 0; i < 5 && !string.IsNullOrEmpty(cur); i++)
+            {
+                v3Candidates.Add(Path.Combine(cur, "tools", "tiktok-drama-downloader", "全能短剧视频下载器.exe"));
+                v3Candidates.Add(Path.Combine(cur, "tools", "tiktok-drama-downloader", "TikTokDramaDownloader.exe"));
+                v3Candidates.Add(Path.Combine(cur, "build", "tiktok-drama-downloader", "dist", "win-unpacked", "全能短剧视频下载器.exe"));
+                v3Candidates.Add(Path.Combine(cur, "build", "tiktok-drama-downloader", "dist", "win-unpacked", "TikTokDramaDownloader.exe"));
+                cur = Path.GetDirectoryName(cur);
+            }
+            for (int i = 0; i < v3Candidates.Count; i++)
+            {
+                string cand = v3Candidates[i];
+                if (!string.IsNullOrWhiteSpace(cand))
+                {
+                    try
+                    {
+                        if (File.Exists(cand))
+                        {
+                            isV3Installed = true;
+                            return Path.GetFullPath(cand);
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            // 2. Windows Registry Uninstall keys (handles custom install drives such as D:\ / E:\)
+            bool regIsV3;
+            string fromReg = TryResolveInstalledDramaDownloaderFromRegistry(out regIsV3);
+            if (!string.IsNullOrEmpty(fromReg) && regIsV3)
+            {
+                isV3Installed = true;
+                return fromReg;
+            }
+
+            // 3. Scan %LOCALAPPDATA%\Programs and Program Files one level deep for v3 folder names
+            string[] programRoots = new[] { Path.Combine(localApp, "Programs"), progFiles, progFiles86 };
+            string legacyProgramMatch = "";
+            for (int r = 0; r < programRoots.Length; r++)
+            {
+                string pRoot = programRoots[r];
+                if (string.IsNullOrWhiteSpace(pRoot) || !Directory.Exists(pRoot)) continue;
+                try
+                {
+                    string[] subDirs = Directory.GetDirectories(pRoot);
+                    for (int i = 0; i < subDirs.Length; i++)
+                    {
+                        string dirName = Path.GetFileName(subDirs[i]) ?? "";
+                        if (!IsDramaDownloaderNameMatch(dirName)) continue;
+                        string foundInSub = PickBestExeFromDirectory(subDirs[i]);
+                        if (string.IsNullOrEmpty(foundInSub)) continue;
+                        if (IsV3DramaDownloaderName(dirName) || IsV3DramaDownloaderName(Path.GetFileName(foundInSub) ?? ""))
+                        {
+                            isV3Installed = true;
+                            return foundInSub;
+                        }
+                        if (string.IsNullOrEmpty(legacyProgramMatch))
+                        {
+                            legacyProgramMatch = foundInSub;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (!string.IsNullOrEmpty(fromReg))
+            {
+                return fromReg;
+            }
+            if (!string.IsNullOrEmpty(legacyProgramMatch))
+            {
+                return legacyProgramMatch;
+            }
+
+            // 4. Legacy v2 fallback locations
+            var legacyCandidates = new List<string>
+            {
+                Path.Combine(localApp, "Programs", "tiktok-drama-downloader", "TikTok短剧下载器.exe"),
+                Path.Combine(localApp, "Programs", "tiktok-drama-downloader", "tiktok-drama-downloader.exe"),
+                Path.Combine(localApp, "Programs", "TikTok短剧下载器", "TikTok短剧下载器.exe"),
+                Path.Combine(progFiles, "TikTok短剧下载器", "TikTok短剧下载器.exe"),
+                Path.Combine(progFiles86, "TikTok短剧下载器", "TikTok短剧下载器.exe"),
+                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "TikTok短剧下载器.exe"),
+                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "tiktok-drama-downloader.exe")
+            };
+            string curLegacy = baseDir;
+            for (int i = 0; i < 5 && !string.IsNullOrEmpty(curLegacy); i++)
+            {
+                legacyCandidates.Add(Path.Combine(curLegacy, "tools", "tiktok-drama-downloader", "TikTok短剧下载器.exe"));
+                curLegacy = Path.GetDirectoryName(curLegacy);
+            }
+            for (int i = 0; i < legacyCandidates.Count; i++)
+            {
+                string cand = legacyCandidates[i];
+                if (!string.IsNullOrWhiteSpace(cand))
+                {
+                    try
+                    {
+                        if (File.Exists(cand)) return Path.GetFullPath(cand);
+                    }
+                    catch { }
+                }
+            }
+
+            return "";
+        }
+
+        private static string TryResolveDramaDownloaderDistSetup(string baseDir, out bool isV3Setup)
+        {
+            isV3Setup = false;
+            var distDirs = new List<string>();
+            string cur = baseDir;
+            for (int i = 0; i < 5 && !string.IsNullOrEmpty(cur); i++)
+            {
+                distDirs.Add(Path.Combine(cur, "build", "tiktok-drama-downloader", "dist"));
+                cur = Path.GetDirectoryName(cur);
+            }
+            distDirs.Add(@"D:\花花工具箱重构\build\tiktok-drama-downloader\dist");
+
+            string legacySetup = "";
+            for (int d = 0; d < distDirs.Count; d++)
+            {
+                string distDir = distDirs[d];
+                if (string.IsNullOrWhiteSpace(distDir) || !Directory.Exists(distDir)) continue;
+                try
+                {
+                    string[] preferredV3Names = new[]
+                    {
+                        Path.Combine(distDir, "全能短剧视频下载器-Setup-3.1.0-x64.exe"),
+                        Path.Combine(distDir, "TikTokDramaDownloader-Setup-3.1.0-x64.exe")
+                    };
+                    for (int p = 0; p < preferredV3Names.Length; p++)
+                    {
+                        if (File.Exists(preferredV3Names[p]))
+                        {
+                            isV3Setup = true;
+                            return Path.GetFullPath(preferredV3Names[p]);
+                        }
+                    }
+
+                    string[] distExes = Directory.GetFiles(distDir, "*.exe", SearchOption.TopDirectoryOnly);
+                    Array.Sort(distExes, StringComparer.OrdinalIgnoreCase);
+
+                    // First pass: prefer Chinese 全能短剧视频下载器 v3+ Setup
+                    for (int i = distExes.Length - 1; i >= 0; i--)
+                    {
+                        string fn = Path.GetFileName(distExes[i]) ?? "";
+                        if (fn.IndexOf("全能短剧", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            fn.IndexOf("短剧视频下载", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            isV3Setup = true;
+                            return Path.GetFullPath(distExes[i]);
+                        }
+                    }
+                    // Second pass: TikTokDramaDownloader v3+ Setup
+                    for (int i = distExes.Length - 1; i >= 0; i--)
+                    {
+                        string fn = Path.GetFileName(distExes[i]) ?? "";
+                        if (fn.IndexOf("TikTokDramaDownloader", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            isV3Setup = true;
+                            return Path.GetFullPath(distExes[i]);
+                        }
+                    }
+                    // Third pass: any matching legacy installer
+                    if (string.IsNullOrEmpty(legacySetup))
+                    {
+                        for (int i = distExes.Length - 1; i >= 0; i--)
+                        {
+                            string fn = Path.GetFileName(distExes[i]) ?? "";
+                            if (IsDramaDownloaderNameMatch(fn))
+                            {
+                                legacySetup = Path.GetFullPath(distExes[i]);
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            return legacySetup;
         }
 
         public static void SaveTiktokDownloaderPath(string exePath)
@@ -1652,7 +2029,14 @@ namespace HuahuaToolboxV6
             string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
             string progFiles86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
 
-            // 2. Saved path in %LOCALAPPDATA%\HuahuaToolboxV6\config\tiktok-downloader-path.txt
+            bool hasV3Installed;
+            string installedExe = TryResolveInstalledDramaDownloaderExe(baseDir, localApp, progFiles, progFiles86, out hasV3Installed);
+
+            bool hasV3DistSetup;
+            string distSetupExe = TryResolveDramaDownloaderDistSetup(baseDir, out hasV3DistSetup);
+
+            // 2. Saved path in %LOCALAPPDATA%\HuahuaToolboxV6\config\tiktok-downloader-path.txt or runtime-links.json
+            string savedCandidate = "";
             string[] savedCfgFiles = new[]
             {
                 GetTiktokDownloaderConfigFilePath(),
@@ -1667,91 +2051,55 @@ namespace HuahuaToolboxV6
                     {
                         string savedRaw = File.ReadAllText(cfgFile, Encoding.UTF8);
                         string validSaved = TryNormalizeTiktokExeCandidate(savedRaw);
-                        if (!string.IsNullOrEmpty(validSaved)) return validSaved;
-                    }
-                }
-                catch { }
-            }
-
-            string fromLink = TryNormalizeTiktokExeCandidate(RuntimeLinksStore.ReadLink("tiktok-downloader"));
-            if (!string.IsNullOrEmpty(fromLink)) return fromLink;
-
-            // 3. Installed app locations
-            var installedCandidates = new List<string>
-            {
-                Path.Combine(localApp, "Programs", "tiktok-drama-downloader", "TikTok短剧下载器.exe"),
-                Path.Combine(localApp, "Programs", "tiktok-drama-downloader", "tiktok-drama-downloader.exe"),
-                Path.Combine(localApp, "Programs", "TikTok短剧下载器", "TikTok短剧下载器.exe"),
-                Path.Combine(progFiles, "TikTok短剧下载器", "TikTok短剧下载器.exe"),
-                Path.Combine(progFiles86, "TikTok短剧下载器", "TikTok短剧下载器.exe"),
-                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "TikTok短剧下载器.exe"),
-                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "tiktok-drama-downloader.exe")
-            };
-            string cur = baseDir;
-            for (int i = 0; i < 5 && !string.IsNullOrEmpty(cur); i++)
-            {
-                installedCandidates.Add(Path.Combine(cur, "tools", "tiktok-drama-downloader", "TikTok短剧下载器.exe"));
-                cur = Path.GetDirectoryName(cur);
-            }
-            for (int i = 0; i < installedCandidates.Count; i++)
-            {
-                string cand = installedCandidates[i];
-                if (!string.IsNullOrWhiteSpace(cand))
-                {
-                    try
-                    {
-                        if (File.Exists(cand)) return Path.GetFullPath(cand);
-                    }
-                    catch { }
-                }
-            }
-
-            // 4. Scan %LOCALAPPDATA%\Programs one level deep for *tiktok*/*.exe or *短剧下载*/*.exe,
-            //    and check user's known D-drive build/installer path.
-            string programsRoot = Path.Combine(localApp, "Programs");
-            if (Directory.Exists(programsRoot))
-            {
-                try
-                {
-                    string[] subDirs = Directory.GetDirectories(programsRoot);
-                    for (int i = 0; i < subDirs.Length; i++)
-                    {
-                        string dirName = Path.GetFileName(subDirs[i]) ?? "";
-                        if (dirName.IndexOf("tiktok", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            dirName.IndexOf("短剧下载", StringComparison.OrdinalIgnoreCase) >= 0)
+                        if (!string.IsNullOrEmpty(validSaved))
                         {
-                            string foundInSub = PickBestExeFromDirectory(subDirs[i]);
-                            if (!string.IsNullOrEmpty(foundInSub)) return foundInSub;
+                            savedCandidate = validSaved;
+                            break;
                         }
                     }
                 }
                 catch { }
             }
-
-            string dDriveKnownSetup = @"D:\花花工具箱重构\build\tiktok-drama-downloader\dist\TikTok短剧下载器-Setup-2.2.0-x64.exe";
-            try
+            if (string.IsNullOrEmpty(savedCandidate))
             {
-                if (File.Exists(dDriveKnownSetup))
-                {
-                    return Path.GetFullPath(dDriveKnownSetup);
-                }
-                string dDriveDistDir = @"D:\花花工具箱重构\build\tiktok-drama-downloader\dist";
-                if (Directory.Exists(dDriveDistDir))
-                {
-                    string[] distExes = Directory.GetFiles(dDriveDistDir, "*.exe", SearchOption.TopDirectoryOnly);
-                    Array.Sort(distExes, StringComparer.OrdinalIgnoreCase);
-                    for (int i = distExes.Length - 1; i >= 0; i--)
-                    {
-                        string fn = Path.GetFileName(distExes[i]) ?? "";
-                        if (fn.IndexOf("TikTok", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            fn.IndexOf("短剧下载", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            return Path.GetFullPath(distExes[i]);
-                        }
-                    }
-                }
+                savedCandidate = TryNormalizeTiktokExeCandidate(RuntimeLinksStore.ReadLink("tiktok-downloader"));
             }
-            catch { }
+
+            if (!string.IsNullOrEmpty(savedCandidate))
+            {
+                bool savedIsSetup = savedCandidate.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool savedIsLegacyV2 = IsLegacyV2DownloaderPath(savedCandidate);
+
+                // Auto-upgrade saved legacy 2.x path or saved Setup installer once 3.1.0 app/installer is available
+                if ((savedIsSetup || savedIsLegacyV2) && hasV3Installed && !string.IsNullOrEmpty(installedExe))
+                {
+                    SaveTiktokDownloaderPath(installedExe);
+                    return installedExe;
+                }
+                if (savedIsLegacyV2 && hasV3DistSetup && !string.IsNullOrEmpty(distSetupExe))
+                {
+                    SaveTiktokDownloaderPath(distSetupExe);
+                    return distSetupExe;
+                }
+                if (savedIsSetup && !string.IsNullOrEmpty(installedExe) && !IsLegacyV2DownloaderPath(installedExe))
+                {
+                    SaveTiktokDownloaderPath(installedExe);
+                    return installedExe;
+                }
+                return savedCandidate;
+            }
+
+            // 3. Installed app locations (v3.1.0 preferred, v2 fallback)
+            if (!string.IsNullOrEmpty(installedExe))
+            {
+                return installedExe;
+            }
+
+            // 4. Build dist Setup installer (全能短剧视频下载器-Setup-3.1.0-x64.exe / TikTokDramaDownloader-Setup-3.1.0-x64.exe)
+            if (!string.IsNullOrEmpty(distSetupExe))
+            {
+                return distSetupExe;
+            }
 
             return "";
         }
@@ -1760,8 +2108,8 @@ namespace HuahuaToolboxV6
         {
             using (var dlg = new OpenFileDialog())
             {
-                dlg.Title = "请选择 TikTok短剧下载器.exe 或安装包";
-                dlg.Filter = "TikTok短剧下载器或安装包 (*.exe)|*.exe|所有文件 (*.*)|*.*";
+                dlg.Title = "请选择 全能短剧视频下载器.exe (3.1.0) 或安装包";
+                dlg.Filter = "全能短剧视频下载器 / TikTokDramaDownloader (*.exe)|*.exe|所有文件 (*.*)|*.*";
                 dlg.Multiselect = false;
                 dlg.CheckFileExists = true;
                 if (!string.IsNullOrWhiteSpace(initialPath))
@@ -1816,7 +2164,7 @@ namespace HuahuaToolboxV6
                 res["cancelled"] = false;
                 res["path"] = foundPath;
                 res["isSetup"] = isSetup;
-                res["error"] = "启动 TikTok短剧下载器失败：" + ex.Message;
+                res["error"] = "启动全能短剧视频下载器失败：" + ex.Message;
                 return res;
             }
         }
@@ -1843,7 +2191,7 @@ namespace HuahuaToolboxV6
                     missing["cancelled"] = false;
                     missing["path"] = "";
                     missing["isSetup"] = false;
-                    missing["error"] = "未在本机检测到 TikTok短剧下载器.exe 或安装包，请手动指定本地程序路径。";
+                    missing["error"] = "未在本机检测到全能短剧视频下载器 3.1.0（或 TikTokDramaDownloader）程序或安装包，请手动指定本地程序路径。";
                     return missing;
                 }
 
@@ -1933,7 +2281,7 @@ namespace HuahuaToolboxV6
                     description = "请选择花花智能剪辑运行目录";
                     break;
                 case "tiktok-downloader":
-                    description = "请选择 TikTok短剧下载器安装目录";
+                    description = "请选择全能短剧视频下载器 3.1.0 安装目录";
                     break;
                 case "tts":
                 case "tts1":
@@ -2104,7 +2452,7 @@ namespace HuahuaToolboxV6
             var caps = new Dictionary<string, object>();
             caps["type"] = "native_capabilities";
             if (!string.IsNullOrEmpty(requestId)) caps["requestId"] = requestId;
-            caps["shellVersion"] = "6.5.0";
+            caps["shellVersion"] = "6.6.0";
             caps["nativeFileDialogsSupported"] = true;
             caps["codexHostSupported"] = true;
             caps["ttsHostSupported"] = true;

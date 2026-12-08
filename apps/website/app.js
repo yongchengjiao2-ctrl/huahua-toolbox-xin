@@ -703,7 +703,7 @@
   let awIdx = 0, awTimer = null, awUser = false;
   awSide.innerHTML = HH.groups.map((g, i) =>
     `<button type="button" data-i="${i}" style="--gc:${g.color}" title="${esc(g.name)}"><span class="ico">${g.icon}</span><span class="lbl">${esc(g.name)}</span><i class="progress"></i></button>`
-  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png?v=20261207c" alt="" />花花工具箱 6.2</b>${HH.tools.length} 项内置短剧漫剧模块</div>`;
+  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png?v=20261207c" alt="" />花花工具箱 ${esc(HH.brand.version || '6.6')}</b>${HH.tools.length} 项内置短剧漫剧模块</div>`;
 
   function awShow(i) {
     awIdx = i;
@@ -810,7 +810,7 @@
 
     const metaDesc = document.querySelector('meta[name=description]');
     if (metaDesc) {
-      metaDesc.content = `花花工具箱 6.2：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，主程序内置 ${m.total} 项专业模块（${m.free} 项永久免费、${m.trial} 项试后付费、${m.paid} 项付费专享），网页与客户端同一账号、同一份实时账单。`;
+      metaDesc.content = `花花工具箱 ${HH.brand.version || '6.6'}：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，主程序内置 ${m.total} 项专业模块（${m.free} 项永久免费、${m.trial} 项试后付费、${m.paid} 项付费专享），网页与客户端同一账号、同一份实时账单。`;
     }
     const palIn = $('#paletteInput');
     if (palIn) palIn.placeholder = `搜索全部 ${m.total} 项内置模块…`;

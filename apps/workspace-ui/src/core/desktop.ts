@@ -113,6 +113,9 @@ export interface NativeCapabilities {
   petSpriteSupported?: boolean;
   arcadeHostSupported?: boolean;
   selfUpdaterSupported?: boolean;
+  tiktokDownloaderSupported?: boolean;
+  tiktokDownloaderDetected?: boolean;
+  tiktokDownloaderPath?: string;
   currentInstallDir?: string;
   tts1Detected?: boolean;
   tts1Path?: string;
@@ -202,6 +205,9 @@ function normalizeCapabilities(raw: any): NativeCapabilities {
     petSpriteSupported: typeof raw?.petSpriteSupported === "boolean" ? raw.petSpriteSupported : true,
     arcadeHostSupported: typeof raw?.arcadeHostSupported === "boolean" ? raw.arcadeHostSupported : true,
     selfUpdaterSupported: typeof raw?.selfUpdaterSupported === "boolean" ? raw.selfUpdaterSupported : true,
+    tiktokDownloaderSupported: typeof raw?.tiktokDownloaderSupported === "boolean" ? raw.tiktokDownloaderSupported : true,
+    tiktokDownloaderDetected: Boolean(raw?.tiktokDownloaderDetected),
+    tiktokDownloaderPath: String(raw?.tiktokDownloaderPath || ""),
     currentInstallDir: String(raw?.currentInstallDir || ""),
     tts1Detected: Boolean(raw?.tts1Detected),
     tts1Path: String(raw?.tts1Path || ""),
@@ -908,7 +914,7 @@ export function applySelfUpdate(opts: SelfUpdateOptions): Promise<SelfUpdateResu
   });
 }
 
-/** 启动本机「TikTok 短剧下载器 2.2.0」独立客户端，或手动指定本地程序路径 */
+/** 启动本机「全能短剧视频下载器 3.1.0」（兼容 TikTokDramaDownloader 3.1.0）独立客户端，或手动指定本地程序路径 */
 export function openTiktokDownloader(pickIfMissing?: boolean): boolean {
   return postDesktopShellMessage({
     type: pickIfMissing ? "tiktokDownloaderPick" : "tiktokDownloaderOpen",

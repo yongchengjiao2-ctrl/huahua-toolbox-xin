@@ -1059,9 +1059,9 @@ export function CanvasSidePlugins({
             <div className="hh-col hh-gap-2" style={{ marginTop: 4 }}>
               <div className={s.sideLauncherRow}>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: 13, fontWeight: 700 }}>TikTok 视频下载</div>
+                  <div style={{ fontSize: 13, fontWeight: 700 }}>全能短剧视频下载 3.1.0</div>
                   <div style={{ fontSize: 11, color: "var(--hc-text-3)" }}>
-                    前期选片无水印批量下载与剧集自动编号
+                    全平台 / TikTok 短剧无水印批量下载与剧集自动编号
                   </div>
                 </div>
                 <div className="hh-row hh-gap-1">
@@ -1071,10 +1071,10 @@ export function CanvasSidePlugins({
                       variant="ghost"
                       onClick={() => {
                         openTiktokDownloader(false);
-                        toast.info("正在唤起 TikTok 短剧下载器 2.2.0 客户端");
+                        toast.info("正在唤起全能短剧视频下载器 3.1.0 客户端");
                       }}
                     >
-                      2.2.0端
+                      3.1.0端
                     </Button>
                   )}
                   <Button
@@ -1082,8 +1082,8 @@ export function CanvasSidePlugins({
                     variant="primary"
                     icon={<Download size={13} />}
                     onClick={() => {
-                      openDetachedTool("tiktok-drama-downloader", "TikTok 视频下载");
-                      toast.success("已在独立窗口打开「TikTok 视频下载」");
+                      openDetachedTool("tiktok-drama-downloader", "全能短剧视频下载 3.1.0");
+                      toast.success("已在独立窗口打开「全能短剧视频下载 3.1.0」");
                     }}
                   >
                     独立窗打开
