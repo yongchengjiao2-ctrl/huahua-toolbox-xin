@@ -296,20 +296,47 @@ function needsAutoTranscode(p?: string): boolean {
   return /\.(mkv|avi|flv|wmv|ts|m2ts)$/i.test(p.trim());
 }
 
+function isUntouchedLegacySeedSession(s?: Partial<ReviewSession> | null): boolean {
+  if (!s) return true;
+  const hasRealVideo = Boolean(String(s.videoPath || "").trim() || String(s.mediaUrl || "").trim());
+  const anns = Array.isArray(s.annotations) ? s.annotations : [];
+  const onlySeedAnns =
+    anns.length === 0 || anns.every((a) => String(a?.id || "").startsWith("ann_seed_"));
+  if (s.id === "rev_seed_ep01" && !hasRealVideo && onlySeedAnns) {
+    return true;
+  }
+  if (
+    (s.id === "local-default-review" ||
+      s.dramaTitle === "风雪断魂刀" ||
+      s.dramaTitle === "默认审片工作台") &&
+    !hasRealVideo &&
+    onlySeedAnns
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function loadDefaultLocalSession(): ReviewSession {
   try {
     const raw = localStorage.getItem(LOCAL_SESSION_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as ReviewSession;
-      if (parsed && parsed.id) return parsed;
+      if (parsed && parsed.id) {
+        if (isUntouchedLegacySeedSession(parsed)) {
+          localStorage.removeItem(LOCAL_SESSION_STORAGE_KEY);
+        } else {
+          return parsed;
+        }
+      }
     }
   } catch {
     /* ignore */
   }
   return {
-    id: "local-default-review",
-    dramaTitle: "默认审片工作台",
-    episodeLabel: "第1集",
+    id: "local-empty-review",
+    dramaTitle: "",
+    episodeLabel: "",
     fps: 30,
     scriptText: "",
     reviewDocText: "",
@@ -438,7 +465,6 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
   const localVideoFileInputRef = useRef<HTMLInputElement | null>(null);
   const scriptFileInputRef = useRef<HTMLInputElement | null>(null);
   const issueInputRef = useRef<HTMLInputElement | null>(null);
-  const autoCreateTriedRef = useRef(false);
 
   const [localFallbackSess, setLocalFallbackSess] = useState<ReviewSession>(() => loadDefaultLocalSession());
   const [pinMetaMap, setPinMetaMap] = useState<Record<string, PinExtraMeta>>(() => loadPinMetaMap());
@@ -575,8 +601,10 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
     for (const m of collabRes.members || []) pushMember(m);
     for (const m of teamRes.members || []) pushMember(m);
 
+    const cleanedSessions = (revRes.sessions || []).filter((item) => !isUntouchedLegacySeedSession(item));
+
     return {
-      sessions: revRes.sessions || [],
+      sessions: cleanedSessions,
       videos: (sbRes.files || []).filter((f) => f.kind === "video"),
       members: memberList,
       isSupervisorDefault: Boolean(teamRes.isOwner),
@@ -593,37 +621,12 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
     }
   }, [req.data?.isSupervisorDefault]);
 
-  // Auto-create default backend session once if backend returned empty sessions list
   useEffect(() => {
     if (req.loading || !req.data) return;
-    if (sessions.length > 0) {
-      if (!activeId || !sessions.some((x) => x.id === activeId)) {
-        setActiveId(sessions[0].id);
-      }
-      return;
+    if (sessions.length > 0 && (!activeId || !sessions.some((x) => x.id === activeId))) {
+      setActiveId(sessions[0].id);
     }
-    if (autoCreateTriedRef.current) return;
-    autoCreateTriedRef.current = true;
-    void api<{ session?: ReviewSession }>("/api/v1/studio/reviews", {
-      method: "POST",
-      skipAuthPrompt: true,
-      body: {
-        dramaTitle: "默认审片工作台",
-        episodeLabel: "第1集",
-        videoPath: videos[0]?.displayPath || "",
-        fps: 30,
-      },
-    })
-      .then((res) => {
-        if (res?.session?.id) {
-          setActiveId(res.session.id);
-          void req.reload({ silent: true });
-        }
-      })
-      .catch(() => {
-        /* Fallback local session seamlessly takes over in Personal/Offline mode */
-      });
-  }, [req.loading, req.data, sessions, activeId, videos, req]);
+  }, [req.loading, req.data, sessions, activeId]);
 
   const backendSess = useMemo(() => sessions.find((x) => x.id === activeId) || sessions[0] || null, [sessions, activeId]);
   const sess: ReviewSession = backendSess || localFallbackSess;
@@ -706,9 +709,9 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
     }
     if (sess.mediaUrl) return authMediaUrl(sess.mediaUrl);
     if (effectivePath) return authMediaUrl(`/api/v1/sandbox/media?path=${encodeURIComponent(effectivePath)}`);
-    if (videos[0]?.streamUrl) return authMediaUrl(videos[0].streamUrl);
+    if (backendSess && videos[0]?.streamUrl) return authMediaUrl(videos[0].streamUrl);
     return "";
-  }, [blobVideoUrl, activeLocalItem, effectivePath, useAltMediaStream, sess.mediaUrl, videos]);
+  }, [blobVideoUrl, activeLocalItem, effectivePath, useAltMediaStream, sess.mediaUrl, backendSess, videos]);
 
   const resolvedNativeVideoPath =
     activeLocalPath || (effectivePath && isAbsoluteLocalPath(effectivePath) ? effectivePath : "");
@@ -988,13 +991,16 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
 
   async function ensureBackendSessionId(): Promise<string | null> {
     if (backendSess) return backendSess.id;
+    const rawFile =
+      blobVideoName || activeLocalItem?.name || (effectivePath ? effectivePath.split(/[\\/]/).pop() : "") || "";
+    const derivedTitle = rawFile ? rawFile.replace(/\.[^.]+$/, "").trim() : "";
     try {
       const created = await api<{ session?: ReviewSession }>("/api/v1/studio/reviews", {
         method: "POST",
         skipAuthPrompt: true,
         body: {
-          dramaTitle: sess.dramaTitle || "默认审片工作台",
-          episodeLabel: sess.episodeLabel || "第1集",
+          dramaTitle: sess.dramaTitle.trim() || derivedTitle || "未命名审片单",
+          episodeLabel: sess.episodeLabel.trim() || "第01集",
           videoPath: effectivePath,
           fps,
         },
@@ -1664,8 +1670,15 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
     setSeeding(true);
     try {
       await api("/api/v1/editing/sandbox/seed", { method: "POST", body: {} });
+      const sb = await api<{ files?: SandboxFile[] }>("/api/v1/sandbox/files", { skipAuthPrompt: true }).catch(() => ({
+        files: [] as SandboxFile[],
+      }));
+      const firstVid = (sb.files || []).find((f) => f.kind === "video");
       toast.success("已在专属沙箱生成标准演示成片素材");
       setBlobVideoUrl("");
+      if (firstVid?.displayPath) {
+        setDirectPathInput(firstVid.displayPath);
+      }
       await req.reload({ silent: true });
     } catch (e) {
       toast.error(errMsg(e));
@@ -2028,13 +2041,24 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
         label: `《${x.dramaTitle}》${x.episodeLabel}（${x.annotations?.length || 0} 点）`,
       }));
     }
+    const localTitle = localFallbackSess.dramaTitle.trim();
+    if (localTitle) {
+      return [
+        {
+          value: localFallbackSess.id,
+          label: `《${localTitle}》${localFallbackSess.episodeLabel}（${annotations.length} 点）`,
+        },
+      ];
+    }
     return [
       {
         value: localFallbackSess.id,
-        label: `《${localFallbackSess.dramaTitle}》${localFallbackSess.episodeLabel}（${annotations.length} 点）`,
+        label: activeVideoDisplayName
+          ? `当前审片：${activeVideoDisplayName}（${annotations.length} 点）`
+          : "暂未创建审片单（拖入或选视频即刻开始）",
       },
     ];
-  }, [sessions, localFallbackSess, annotations.length]);
+  }, [sessions, localFallbackSess, annotations.length, activeVideoDisplayName]);
 
   const memberSelectOptions = useMemo(() => {
     const opts = [{ value: "", label: collabMembers.length > 0 ? "选择组内成员…" : "下方可直接输入成员…" }];
@@ -2195,7 +2219,9 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
             <div className={s.stageTitle}>
               <Film size={15} />
               <span className="hh-ellipsis">
-                《{sess.dramaTitle}》{activeVideoDisplayName || sess.episodeLabel}
+                {sess.dramaTitle
+                  ? `《${sess.dramaTitle}》${activeVideoDisplayName || sess.episodeLabel}`
+                  : activeVideoDisplayName || "待载入审片视频"}
               </span>
               {videoMeta.width > 0 && (
                 <Badge tone="neutral">
@@ -2311,7 +2337,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
             ) : (
               <div className={s.emptyVideoStage}>
                 <Film size={32} style={{ color: "#fbbf24" }} />
-                <strong style={{ fontSize: "var(--fs-14)" }}>拖入本地成片视频，一屏开启 AI 初审与逐帧打点</strong>
+                <strong style={{ fontSize: "var(--fs-14)" }}>拖入或选择视频开始 AI 初审与组内审片</strong>
                 <span className="hh-xs" style={{ color: "rgba(243,244,246,0.72)", maxWidth: 400 }}>
                   支持 MP4 / MOV / WEBM / MKV 直放，点击画面生成带坐标时间轴节点，支持提交审片主管复核
                 </span>
@@ -2327,11 +2353,10 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                   <Button
                     size="sm"
                     variant="soft"
-                    icon={<Sparkles size={13} />}
-                    loading={seeding}
-                    onClick={handleSeedSandbox}
+                    icon={<Plus size={13} />}
+                    onClick={() => setCreateOpen(true)}
                   >
-                    加载沙箱样片
+                    新建审片单
                   </Button>
                 </div>
               </div>

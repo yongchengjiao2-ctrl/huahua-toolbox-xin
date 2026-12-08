@@ -339,6 +339,8 @@ type DramaRegistryItem struct {
 	StageLabel        string    `json:"stageLabel"`
 	DueDate           string    `json:"dueDate"` // YYYY-MM-DD
 	IsOverdue         bool      `json:"isOverdue"`
+	ShareLink         string    `json:"shareLink,omitempty"`
+	SourceURL         string    `json:"sourceUrl,omitempty"`
 	Notes             string    `json:"notes"`
 	CreatedBy         string    `json:"createdBy"`
 	UpdatedAt         time.Time `json:"updatedAt"`
@@ -500,6 +502,7 @@ type persistentStudioState struct {
 	NASConfig            *NASRemoteConfig                  `json:"nasConfig,omitempty"`
 	NASMounts            []*NASMountRoot                   `json:"nasMounts,omitempty"`
 	LeaveReminderConfigs map[string]*LeaveReminderConfig   `json:"leaveReminderConfigs,omitempty"`
+	V65SeedsPurged       bool                              `json:"v65SeedsPurged,omitempty"`
 }
 
 type Service struct {
@@ -569,7 +572,29 @@ func NewService(cfg Config) (*Service, error) {
 	_ = s.load()
 	s.seedDefaultsIfEmpty()
 	s.seedM8DefaultsIfEmpty()
+	s.purgeLegacySeedDataIfNeeded()
 	return s, nil
+}
+
+func (s *Service) purgeLegacySeedDataIfNeeded() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.V65SeedsPurged {
+		return
+	}
+	delete(s.data.Memos, "memo_seed_team")
+	delete(s.data.Memos, "memo_seed_priv")
+	delete(s.data.DailyTasks, "dw_seed_1")
+	delete(s.data.RegistryItems, "reg_seed_1")
+	delete(s.data.RegistryItems, "reg_seed_2")
+	delete(s.data.ReviewSessions, "rev_seed_ep01")
+	for uid, favs := range s.data.Favorites {
+		if len(favs) == 6 && favs[0] == "yingce-collab-canvas" && favs[1] == "huahua-edit" && favs[5] == "tts-studio" {
+			s.data.Favorites[uid] = []string{}
+		}
+	}
+	s.data.V65SeedsPurged = true
+	_ = s.saveLocked()
 }
 
 func (s *Service) checkPersonalAccess(actor Actor, targetUserID string) (string, error) {
@@ -608,7 +633,7 @@ func (s *Service) GetHomeState(actor Actor, targetUserID string) (SalaryTimerVie
 	}
 	favs, ok := s.data.Favorites[uid]
 	if !ok {
-		favs = []string{"yingce-collab-canvas", "huahua-edit", "831-batch-analysis", "combat-prompt", "drama-metrics", "tts-studio"}
+		favs = []string{}
 		s.data.Favorites[uid] = favs
 		_ = s.saveLocked()
 	}
@@ -978,6 +1003,16 @@ func (s *Service) UpsertDramaRegistry(actor Actor, req DramaRegistryItem) (*Dram
 	item.Stage = normalizeStage(req.Stage)
 	item.StageLabel = stageLabelOf(item.Stage)
 	item.DueDate = strings.TrimSpace(req.DueDate)
+	if sl := strings.TrimSpace(req.ShareLink); sl != "" {
+		item.ShareLink = sl
+	} else if su := strings.TrimSpace(req.SourceURL); su != "" {
+		item.ShareLink = su
+	}
+	if su := strings.TrimSpace(req.SourceURL); su != "" {
+		item.SourceURL = su
+	} else if sl := strings.TrimSpace(req.ShareLink); sl != "" {
+		item.SourceURL = sl
+	}
 	item.Notes = strings.TrimSpace(req.Notes)
 	item.IsOverdue = item.DueDate != "" && item.DueDate < today && item.Stage != "completed"
 	item.UpdatedAt = now
@@ -1785,6 +1820,7 @@ func (s *Service) load() error {
 	if loaded.LeaveReminderConfigs != nil {
 		s.data.LeaveReminderConfigs = loaded.LeaveReminderConfigs
 	}
+	s.data.V65SeedsPurged = loaded.V65SeedsPurged
 	return nil
 }
 

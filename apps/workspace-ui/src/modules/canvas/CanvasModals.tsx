@@ -171,11 +171,15 @@ function RoomModal({
   onClose: () => void;
   onRoomEntered: (roomId: string) => Promise<void>;
 }) {
-  const [name, setName] = useState("花花短剧团队协作画布");
+  const [name, setName] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
+    if (mode === "create" && !name.trim()) {
+      toast.warning("请先输入协作房间名称");
+      return;
+    }
     setBusy(true);
     try {
       if (mode === "create") {
@@ -183,7 +187,7 @@ function RoomModal({
           method: "POST",
           body: { name: name.trim() },
         });
-        toast.success("已创建协作房间：" + (res?.room?.name || name));
+        toast.success("已创建协作房间：" + (res?.room?.name || name.trim()));
         if (res?.room?.id) await onRoomEntered(res.room.id);
       } else {
         const code = inviteCode.trim();
@@ -226,6 +230,7 @@ function RoomModal({
           <Input
             autoFocus
             value={name}
+            placeholder="例如：短剧分镜协作空间"
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") void submit();

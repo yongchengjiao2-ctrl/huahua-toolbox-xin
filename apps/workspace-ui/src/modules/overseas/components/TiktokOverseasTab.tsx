@@ -24,6 +24,7 @@ import {
 import {
   TIKTOK_REGIONS,
   buildTiktokOverseasList,
+  resolveOverseasDramaUrl,
   type TiktokHotDrama,
   type TiktokRegion,
 } from "../tiktokHotData";
@@ -298,8 +299,8 @@ export function TiktokOverseasTab({ refreshToken, initialSearch = "" }: Props) {
                   <th style={{ width: 152 }}>TikTok 话题播放量</th>
                   <th style={{ width: 102 }}>互动率</th>
                   <th style={{ width: 108 }}>集数规格</th>
-                  <th style={{ minWidth: 290 }}>黄金 3 秒爆款钩子拆解</th>
-                  <th style={{ width: 106, textAlign: "right" }}>操作</th>
+                  <th style={{ minWidth: 270 }}>黄金 3 秒爆款钩子拆解</th>
+                  <th style={{ width: 206, textAlign: "right" }}>直达与操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -313,6 +314,7 @@ export function TiktokOverseasTab({ refreshToken, initialSearch = "" }: Props) {
                         : displayRank === 3
                           ? st.rankTop3
                           : "";
+                  const directUrl = resolveOverseasDramaUrl(d);
                   return (
                     <tr key={d.id}>
                       <td>
@@ -377,6 +379,14 @@ export function TiktokOverseasTab({ refreshToken, initialSearch = "" }: Props) {
                       </td>
                       <td style={{ textAlign: "right" }}>
                         <div className={s.rowActions} style={{ justifyContent: "flex-end" }}>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            title={`一键直达观看《${d.originalTitle || d.title}》`}
+                            onClick={() => window.open(directUrl, "_blank", "noopener,noreferrer")}
+                          >
+                            直达原剧 ↗
+                          </Button>
                           <Button
                             size="sm"
                             variant="ghost"

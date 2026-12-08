@@ -21,6 +21,39 @@ export interface TiktokHotDrama {
   growthPct: number;
   hook3s: string;
   sourceTag?: string;
+  sourceUrl?: string;
+  videoUrl?: string;
+  shareLink?: string;
+}
+
+export function resolveOverseasDramaUrl(item: {
+  title: string;
+  originalTitle?: string;
+  sourceUrl?: string;
+  videoUrl?: string;
+  shareLink?: string;
+}): string {
+  for (const cand of [item.sourceUrl, item.videoUrl, item.shareLink]) {
+    const u = String(cand || "").trim();
+    if (/^https?:\/\//i.test(u)) return u;
+  }
+  const dramaTitle = (item.originalTitle || item.title || "").trim();
+  return `https://www.tiktok.com/search/video?q=${encodeURIComponent(dramaTitle)}`;
+}
+
+export function resolveDomesticDramaUrl(item: {
+  title: string;
+  sourceUrl?: string;
+  videoUrl?: string;
+  shareLink?: string;
+  detailUrl?: string;
+}): string {
+  for (const cand of [item.sourceUrl, item.videoUrl, item.shareLink, item.detailUrl]) {
+    const u = String(cand || "").trim();
+    if (/^https?:\/\//i.test(u)) return u;
+  }
+  const dramaTitle = (item.title || "").replace(/[《》]/g, "").trim();
+  return `https://www.douyin.com/search/${encodeURIComponent(`${dramaTitle} 短剧`)}?type=video`;
 }
 
 export interface HotGenreBreakdown {
@@ -93,7 +126,7 @@ const SEED_TIKTOK_DRAMAS: SeedTiktokDrama[] = [
     region: "北美",
     theme: "黑帮闪婚",
     hashtag: "#MafiaForbiddenLove",
-    viewsM: 356.0,
+    viewsM: 356,
     eng: 8.5,
     ep: 75,
     sec: 84,
@@ -1011,6 +1044,9 @@ export function buildTiktokOverseasList(
       growthPct: Number((d.growthPct || 32.4).toFixed(1)),
       hook3s: synthesizeHook3s(d.title, d.theme || ""),
       sourceTag: "实时榜单",
+      sourceUrl: (d as any).sourceUrl,
+      videoUrl: (d as any).videoUrl,
+      shareLink: (d as any).shareLink,
     });
   }
 
@@ -1040,6 +1076,9 @@ export function buildTiktokOverseasList(
       growthPct: Number((28 + ((item.heatScore || 88) % 30)).toFixed(1)),
       hook3s: synthesizeHook3s(item.title, item.theme || "", item.notes),
       sourceTag: "TikTok实采",
+      sourceUrl: item.sourceUrl,
+      videoUrl: item.videoUrl,
+      shareLink: item.shareLink,
     });
   }
 

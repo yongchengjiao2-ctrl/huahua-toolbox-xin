@@ -761,4 +761,337 @@
   line-height: 1.48;
 }
 
+/* ---------------------------------------------------------------- Item 1: 剪映外部盘草稿回连 3 步可视化指引栏 */
+.reconnectGuideBanner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent-soft) 46%, var(--surface)) 0%, var(--surface) 72%);
+}
 
+.reconnectStepGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.reconnectStepCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border));
+  box-shadow: var(--shadow-1);
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.reconnectStepBadge {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+  margin-top: 1px;
+}
+
+/* ---------------------------------------------------------------- Item 3 & Item 5: 一屏双栏工作室网格 (calc(100vh - 88px)) */
+.oneScreenViewport {
+  height: calc(100vh - 88px);
+  min-height: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.oneScreenTopBar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-1);
+}
+
+.oneScreenGrid {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 384px minmax(0, 1fr);
+  gap: 10px;
+  overflow: hidden;
+}
+
+.oneScreenLeftCol {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.oneScreenLeftBody {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.oneScreenLeftFooter {
+  flex: 0 0 auto;
+  padding: 9px 12px;
+  border-top: 1px solid var(--border);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--accent-soft) 40%, var(--surface)) 0%, var(--surface) 75%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.oneScreenRightCol {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.oneScreenRightHead {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 50%, var(--surface));
+}
+
+.oneScreenRightBody {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 剪映草稿版本修改工具：版本预设卡片 & 内网小工具检索盒 */
+.versionPresetList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.versionPresetCard {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.versionPresetCard:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.versionPresetCardActive {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.lanToolBox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: var(--r-sm);
+  border: 1px dashed color-mix(in srgb, var(--accent) 38%, var(--border));
+  background: color-mix(in srgb, var(--surface-2) 70%, var(--surface));
+}
+
+.lanToolItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: var(--fs-12);
+}
+
+/* ---------------------------------------------------------------- Item 7b: 剧本原文 + 字幕无漏实时提取并排工作区 */
+.scriptExtractSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 10px;
+  align-items: stretch;
+}
+
+.scriptExtractPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent-soft) 32%, var(--surface)) 0%, var(--surface) 60%);
+  min-width: 0;
+}
+
+.scriptExtractHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: var(--fs-12);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.scriptExtractRules {
+  font-size: 11px;
+  color: var(--text-2);
+  line-height: 1.45;
+  padding: 5px 8px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.scriptExtractList {
+  max-height: 185px;
+  min-height: 120px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 2px;
+}
+
+.scriptExtractRow {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--r-xs);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: var(--fs-12);
+  line-height: 1.45;
+}
+
+.scriptExtractIdx {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-3);
+  flex: 0 0 auto;
+}
+
+.scriptExtractSpeaker {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  padding: 0 5px;
+  border-radius: 4px;
+  flex: 0 0 auto;
+}
+
+/* ---------------------------------------------------------------- Item 16: 中等窗模式 (1160×740 / <=1320px) 响应式观感打磨 */
+@media (max-width: 1320px) {
+  .oneScreenViewport {
+    padding: 6px 10px 8px;
+    gap: 6px;
+  }
+  .oneScreenGrid {
+    grid-template-columns: 360px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .oneScreenLeftBody {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .oneScreenLeftFooter {
+    padding: 7px 10px;
+  }
+  .smartMixGrid {
+    grid-template-columns: minmax(340px, 0.94fr) minmax(0, 1.06fr);
+    gap: 8px;
+  }
+  .batch {
+    grid-template-columns: minmax(310px, 340px) minmax(0, 1fr);
+    gap: 10px;
+  }
+  .splitWide {
+    grid-template-columns: minmax(0, 1fr) 290px;
+    gap: 10px;
+  }
+  .reconnectStepGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .reconnectStepCard {
+    padding: 8px 10px;
+    font-size: 11.5px;
+  }
+  .scriptExtractSplit {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+
+@media (max-width: 960px) {
+  .oneScreenViewport {
+    height: auto;
+    min-height: calc(100vh - 88px);
+    overflow: auto;
+  }
+  .oneScreenGrid {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
+  .reconnectStepGrid,
+  .scriptExtractSplit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

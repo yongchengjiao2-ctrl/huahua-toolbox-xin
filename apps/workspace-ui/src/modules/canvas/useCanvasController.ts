@@ -50,6 +50,7 @@ const STORAGE_PERSONAL_CANVASES_KEY = "huahua_canvas_projects_v3";
 const STORAGE_ACTIVE_PERSONAL_ID_KEY = "huahua_canvas_active_id_v3";
 const STORAGE_CREATION_HISTORY_KEY = "huahua_canvas_history_v3";
 const STORAGE_STORAGE_MODE_KEY = "huahua_canvas_storage_mode_v3";
+const MIGRATION_EMPTY_DEMO_CANVAS_KEY = "huahua_v65_empty_demo_canvas";
 
 const EMPTY_META: GatewayMeta = {
   plugins: [],
@@ -85,94 +86,44 @@ export interface SpawnPipelineInput {
   openEditor?: boolean;
 }
 
-function makeStarterPersonalCanvas(): RoomState {
-  const now = new Date().toISOString();
-  return {
-    id: "canvas_starter_01",
-    name: "短剧首镜创作示例画布",
-    lamport: 4,
-    mediaInfoVisible: true,
-    createdAt: now,
-    updatedAt: now,
-    nodes: {
-      node_script_101: {
-        id: "node_script_101",
-        kind: "script",
-        title: "第一场 · 雨夜归来剧本",
-        prompt: "【夜·豪门庄园大门外】暴雨倾盆，黑色轿车停稳，女主撑黑伞下车抬头凝视灯火通明的别墅，眼神冷静克制。",
-        selectedModel: "deepseek-chat",
-        x: 64,
-        y: 80,
-        status: "idle",
-      },
-      node_char_102: {
-        id: "node_char_102",
-        kind: "character",
-        title: "女主角色视觉锚点",
-        prompt: "都市清冷女主，剪裁利落黑色羊绒风衣，乌发微湿贴于颊侧，电影级暖金车灯轮廓逆光，保持五官与服装一致。",
-        selectedModel: "jimeng-image-3.0",
-        x: 64,
-        y: 288,
-        status: "idle",
-      },
-      node_img_103: {
-        id: "node_img_103",
-        kind: "image",
-        title: "首镜关键帧画面 (9:16)",
-        prompt: "9:16竖屏电影剧照，撑黑伞女主站在雨夜积水倒影中回眸，冷青雨幕与暖金车灯强烈对比，浅景深高细节。",
-        selectedModel: "jimeng-image-3.0",
-        storyboard: { ...DEFAULT_STORYBOARD, aspectRatio: "9:16", shotSize: "中景", resolution: "1080P" },
-        x: 416,
-        y: 160,
-        status: "idle",
-      },
-      node_vid_104: {
-        id: "node_vid_104",
-        kind: "video",
-        title: "首镜 5s 动态运镜视频",
-        prompt: "镜头从雨滴飞溅的伞沿缓慢推近女主双眼特写，呼吸克制，背景车灯光斑柔和流转。",
-        selectedModel: "doubao-seedance-2.0",
-        storyboard: {
-          ...DEFAULT_STORYBOARD,
-          firstFrameNodeId: "node_img_103",
-          cameraMotion: "推镜头",
-          shotSize: "特写",
-          durationSec: 5,
-          aspectRatio: "9:16",
-        },
-        x: 768,
-        y: 160,
-        status: "idle",
-      },
-    },
-    edges: {
-      edge_init_1: { id: "edge_init_1", fromId: "node_script_101", toId: "node_img_103" },
-      edge_init_2: { id: "edge_init_2", fromId: "node_char_102", toId: "node_img_103" },
-      edge_init_3: { id: "edge_init_3", fromId: "node_img_103", toId: "node_vid_104" },
-    },
-    comments: {},
-  };
+function isUntouchedStarterDemoCanvas(c: RoomState | null | undefined): boolean {
+  if (!c || typeof c !== "object") return false;
+  if (c.id !== "canvas_starter_01" && c.name !== "短剧首镜创作示例画布") return false;
+  if (Number(c.lamport || 0) > 6) return false;
+  const nodes = Object.values(c.nodes || {});
+  return !nodes.some((n) => Boolean(n?.mediaUrl || n?.textContent));
 }
 
 function loadPersonalCanvases(): RoomState[] {
   try {
+    const migrated = localStorage.getItem(MIGRATION_EMPTY_DEMO_CANVAS_KEY) === "1";
     const raw = localStorage.getItem(STORAGE_PERSONAL_CANVASES_KEY);
+    if (!migrated) {
+      localStorage.setItem(MIGRATION_EMPTY_DEMO_CANVAS_KEY, "1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const cleaned = parsed.filter((c) => !isUntouchedStarterDemoCanvas(c));
+          localStorage.setItem(STORAGE_PERSONAL_CANVASES_KEY, JSON.stringify(cleaned));
+          if (cleaned.length === 0) {
+            localStorage.removeItem(STORAGE_ACTIVE_PERSONAL_ID_KEY);
+          }
+          return cleaned;
+        }
+      }
+      localStorage.setItem(STORAGE_PERSONAL_CANVASES_KEY, JSON.stringify([]));
+      return [];
+    }
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed;
       }
     }
   } catch {
     /* ignore */
   }
-  const starter = makeStarterPersonalCanvas();
-  try {
-    localStorage.setItem(STORAGE_PERSONAL_CANVASES_KEY, JSON.stringify([starter]));
-  } catch {
-    /* ignore */
-  }
-  return [starter];
+  return [];
 }
 
 function loadSavedHistory(): CreationHistoryItem[] {
@@ -231,21 +182,24 @@ export function useCanvasController() {
     }
     return "personal";
   });
-  const [canvasSubView, setCanvasSubView] = useState<CanvasSubView>("editor");
+
+  // 本机个人画布列表（全新安装默认为空 []）
+  const [personalCanvases, setPersonalCanvases] = useState<RoomState[]>(() => loadPersonalCanvases());
+  const [canvasSubView, setCanvasSubView] = useState<CanvasSubView>(() =>
+    loadPersonalCanvases().length > 0 ? "editor" : "manager"
+  );
   const [gridSnap, setGridSnap] = useState<boolean>(true);
   const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
 
-  // 本机个人画布列表
-  const [personalCanvases, setPersonalCanvases] = useState<RoomState[]>(() => loadPersonalCanvases());
   const [activePersonalId, setActivePersonalId] = useState<string>(() => {
+    const list = loadPersonalCanvases();
     try {
       const saved = localStorage.getItem(STORAGE_ACTIVE_PERSONAL_ID_KEY);
-      if (saved) return saved;
+      if (saved && list.some((c) => c.id === saved)) return saved;
     } catch {
       /* ignore */
     }
-    const list = loadPersonalCanvases();
-    return list[0]?.id || "canvas_starter_01";
+    return list[0]?.id || "";
   });
 
   // 团队多人实时协作房间状态
@@ -989,19 +943,9 @@ export function useCanvasController() {
       setPersonalCanvases((prev) => {
         const remaining = prev.filter((c) => c.id !== canvasId);
         if (remaining.length === 0) {
-          const blank: RoomState = {
-            id: `canvas_${Date.now()}`,
-            name: "新建空白画布",
-            lamport: 1,
-            mediaInfoVisible: true,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            nodes: {},
-            edges: {},
-            comments: {},
-          };
-          setActivePersonalId(blank.id);
-          return [blank];
+          setActivePersonalId("");
+          setCanvasSubView("manager");
+          return [];
         }
         if (activePersonalIdRef.current === canvasId) {
           setActivePersonalId(remaining[0].id);
@@ -1123,10 +1067,29 @@ export function useCanvasController() {
       setSelectedNodeIds(new Set([id]));
 
       if (storageModeRef.current === "personal") {
-        mutateActivePersonalRoom((r) => ({
-          ...r,
-          nodes: { ...r.nodes, [id]: node },
-        }));
+        if (!roomRef.current) {
+          const now = new Date().toISOString();
+          const cid = `canvas_${Date.now()}_${Math.floor(100 + Math.random() * 899)}`;
+          const fresh: RoomState = {
+            id: cid,
+            name: "未命名花花画布",
+            lamport: 1,
+            mediaInfoVisible: true,
+            createdAt: now,
+            updatedAt: now,
+            nodes: { [id]: node },
+            edges: {},
+            comments: {},
+          };
+          setPersonalCanvases((prev) => [fresh, ...prev]);
+          setActivePersonalId(cid);
+          setCanvasSubView("editor");
+        } else {
+          mutateActivePersonalRoom((r) => ({
+            ...r,
+            nodes: { ...r.nodes, [id]: node },
+          }));
+        }
       } else {
         sendWs({ type: "node_upsert", node });
       }
@@ -2020,8 +1983,9 @@ export function useCanvasController() {
 
       const now = new Date().toISOString();
       let snapshotForRun: RoomState | null = null;
+      const curExisting = personalCanvases.find((c) => c.id === activePersonalIdRef.current) || personalCanvases[0];
 
-      if (createFreshCanvas) {
+      if (createFreshCanvas || !curExisting) {
         const cid = `canvas_${Date.now()}_${Math.floor(100 + Math.random() * 899)}`;
         const nodesMap: Record<string, CanvasNode> = {};
         const edgesMap: Record<string, CanvasEdge> = {};
@@ -2044,7 +2008,7 @@ export function useCanvasController() {
         clearUndoHistory();
       } else {
         pushUndoSnapshot();
-        const cur = personalCanvases.find((c) => c.id === activePersonalIdRef.current) || personalCanvases[0];
+        const cur = curExisting;
         const existingNodes = Object.values(cur?.nodes || {});
         const baseYOffset =
           existingNodes.length > 0

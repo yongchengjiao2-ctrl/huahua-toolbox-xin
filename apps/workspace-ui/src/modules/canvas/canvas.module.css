@@ -1859,3 +1859,329 @@
   border-radius: 8px;
   object-fit: contain;
 }
+
+/* 空提示词节点的柔和引导文案 */
+.nodePromptEmpty {
+  font-size: 11.5px;
+  color: var(--hc-text-3);
+  font-style: italic;
+  padding: 2px 0;
+}
+
+/* 折叠左侧栏严格防溢出与无滚动条 */
+.leftRailCollapsed {
+  overflow-x: hidden;
+}
+
+.leftRailCollapsed .railNav {
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+.leftRailCollapsed .railNav::-webkit-scrollbar {
+  display: none;
+}
+
+/* ==========================================================================
+   7. 右侧「🧩 画布小插件」折叠抽屉面板（340px 宽，不遮挡左栏与自由画布）
+   ========================================================================== */
+.floatingPluginsDockBtn {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  z-index: 22;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(217, 119, 6, 0.34);
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
+  color: #9A4D0C;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: var(--hc-shadow-sm);
+  transition: transform 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+
+.floatingPluginsDockBtn:hover {
+  background: #FFF7ED;
+  transform: translateY(-1px);
+  box-shadow: var(--hc-shadow-md);
+}
+
+.sidePluginsPanel {
+  width: 340px;
+  flex-shrink: 0;
+  height: 100%;
+  background: #FFFFFF;
+  border-left: 1px solid var(--hc-border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  z-index: 25;
+  box-shadow: -4px 0 20px rgba(31, 28, 24, 0.045);
+}
+
+.sidePluginsHeader {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--hc-border);
+  background: #FCFBF8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sidePluginsBrandIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #FFF7ED, #FDE68A);
+  border: 1px solid rgba(217, 119, 6, 0.28);
+  color: #B45309;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.sidePluginsTabs {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--hc-border);
+  background: #FAF8F3;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.sidePluginTabBtn {
+  height: 29px;
+  padding: 0 4px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--hc-text-2);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.sidePluginTabBtn:hover {
+  background: var(--hc-surface-muted);
+  color: var(--hc-text);
+}
+
+.sidePluginTabBtnActive {
+  background: #FFF5E5;
+  border-color: rgba(217, 119, 6, 0.34);
+  color: #9A4D0C;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(217, 119, 6, 0.1);
+}
+
+.sidePluginsBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sidePluginCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sidePluginResultBox {
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: #FAF7F0;
+  border: 1px solid #EAE2D3;
+}
+
+.sidePluginLinesList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 176px;
+  overflow-y: auto;
+}
+
+.sidePluginLineRow {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--hc-text);
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: #FFFFFF;
+  border: 1px solid #EFE9DD;
+}
+
+.sidePluginLineIdx {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #B45309;
+  font-variant-numeric: tabular-nums;
+}
+
+.coverMiniMock {
+  padding: 12px;
+  border-radius: 12px;
+  background: linear-gradient(155deg, #27221D 0%, #3E3227 55%, #1E1A16 100%);
+  color: #FFFDF9;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid rgba(217, 119, 6, 0.36);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.coverMiniTag {
+  font-size: 10px;
+  color: #FCD34D;
+  opacity: 0.9;
+}
+
+.coverMiniMain {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #FDE68A;
+  margin-top: 4px;
+}
+
+.coverMiniSub {
+  font-size: 11px;
+  color: rgba(255, 253, 249, 0.82);
+}
+
+.sidePluginTrackList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.sidePluginTrackRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: #FAF8F3;
+  border: 1px solid var(--hc-border);
+}
+
+.sidePluginPlayBtn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(217, 119, 6, 0.3);
+  background: #FFF7ED;
+  color: #B45309;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sidePluginMiniInsert {
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(217, 119, 6, 0.32);
+  background: #FFF6E8;
+  color: #9A4D0C;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.sidePluginMiniInsert:hover {
+  background: #FDE68A;
+}
+
+.sideLauncherRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: #FAF8F3;
+  border: 1px solid var(--hc-border);
+}
+
+/* ==========================================================================
+   8. 中等窗口模式（1160px × 740px）全局呼吸感与紧凑视口适配
+   ========================================================================== */
+@media (max-width: 1320px) {
+  .leftRail:not(.leftRailCollapsed) {
+    width: 188px;
+  }
+
+  .scrollPage {
+    padding: 18px 20px 32px;
+  }
+
+  .pageInner {
+    gap: 20px;
+  }
+
+  .inspector {
+    width: 308px;
+  }
+}
+
+:global([data-window-preset="medium"]) .leftRail:not(.leftRailCollapsed) {
+  width: 188px;
+}
+
+:global([data-window-preset="medium"]) .scrollPage {
+  padding: 18px 20px 30px;
+}
+
+:global([data-window-preset="medium"]) .pageInner {
+  gap: 18px;
+}
+
+:global([data-window-preset="medium"]) .inspector {
+  width: 308px;
+}
+
+@media (max-height: 780px) {
+  .heroWrap {
+    margin: 2px auto;
+    gap: 12px;
+  }
+
+  .floatingNodeDock {
+    bottom: 10px;
+    padding: 5px 8px;
+  }
+
+  .minimapWrap {
+    width: 144px;
+    height: 92px;
+    bottom: 10px;
+  }
+}
+

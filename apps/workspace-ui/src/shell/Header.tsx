@@ -6,6 +6,7 @@ import {
   Bug,
   Check,
   CheckCheck,
+  ChevronDown,
   Coins,
   Columns2,
   Compass,
@@ -16,21 +17,27 @@ import {
   Eye,
   EyeOff,
   Film,
+  Grid2x2,
   Headset,
+  Layers,
   LayoutGrid,
+  LayoutPanelLeft,
+  LayoutPanelTop,
   LogIn,
   LogOut,
   Mail,
+  Maximize2,
   Megaphone,
   MessageCircle,
+  Minimize2,
   Music,
   RefreshCw,
+  Rows2,
   Settings,
   Sparkles,
   Star,
   User,
   Users,
-  X,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import { authMediaUrl, useConn } from "@/core/conn";
@@ -43,13 +50,31 @@ import { useTeamStore } from "@/core/team";
 import { useUi } from "@/core/ui-store";
 import { useWindows } from "@/core/window";
 import { SPACES } from "@/registry/tools";
-import { Avatar, Badge, Button, EmptyState, IconButton, Menu, Popover, Tooltip, toast } from "@/ui";
+import {
+  Avatar,
+  Badge,
+  Button,
+  EmptyState,
+  IconButton,
+  Menu,
+  Popover,
+  Tooltip,
+  toast,
+  type MenuItemDef,
+} from "@/ui";
 import { useChatUnread } from "@/features/chat";
 import { usePetAgentStore } from "@/features/pet";
 import { useNotices, useUpdaterStore } from "@/features/system";
 import { formatCurrencyValue, useHourlyWageLive } from "@/modules/settings/hourlyWage";
 import { useTools, useVisibleTools } from "./useTools";
-import { launchHuahuaEditIfDesktop, showDesk, showSettings, useDesk } from "./deskStore";
+import {
+  launchHuahuaEditIfDesktop,
+  showDesk,
+  showSettings,
+  SPLIT_PRESETS,
+  useDesk,
+  type SplitPreset,
+} from "./deskStore";
 import { togglePinnedSync } from "./PinnedPicker";
 import { TeamSeatSwitcher } from "@/modules/team/TeamSeatSwitcher";
 
@@ -335,109 +360,150 @@ function AccountButton() {
   );
 }
 
-/* ------------------------------------------------------------------ Apple Stage Manager Multi-Frame Picker */
-function MultiFrameButton({ focusedToolId }: { focusedToolId: string }) {
-  const wins = useWindows((s) => s.wins);
-  const multiFrame = useWindows((s) => s.multiFrame);
-  const frameIds = useWindows((s) => s.frameIds);
-  const toggleFrameTool = useWindows((s) => s.toggleFrameTool);
-  const exitMultiFrame = useWindows((s) => s.exitMultiFrame);
-  const pinned = usePrefs((s) => s.pinned);
-  const visibleTools = useVisibleTools();
+/* ------------------------------------------------------------------ Item 9 & Item 11: 顶栏「苹果 Mac 台前调度」+「自由分屏位置任选」双模式控制器 */
+function presetMenuIcon(id: SplitPreset) {
+  switch (id) {
+    case "lr-2":
+      return <Columns2 size={14} />;
+    case "tb-2":
+      return <Rows2 size={14} />;
+    case "l1-r2":
+      return <LayoutPanelLeft size={14} />;
+    case "l2-r1":
+      return <LayoutPanelTop size={14} />;
+    case "grid-4":
+      return <Grid2x2 size={14} />;
+  }
+}
 
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+function MultiWindowControls({ focusedToolId }: { focusedToolId?: string }) {
+  const layoutMode = useDesk((s) => s.layoutMode);
+  const splitPreset = useDesk((s) => s.splitPreset);
+  const enterStageMode = useDesk((s) => s.enterStageMode);
+  const enterSplitMode = useDesk((s) => s.enterSplitMode);
+  const exitMultiMode = useDesk((s) => s.exitMultiMode);
+  const openCount = useWindows((s) => s.wins.filter((w) => w.id !== "home").length);
 
-  const candidates = useMemo(() => {
-    const byId = new Map(visibleTools.map((t) => [t.id, t]));
-    const seen = new Set<string>();
-    const list: typeof visibleTools = [];
-    const push = (id: string) => {
-      if (!id || id === "home" || id === "team-chat" || seen.has(id)) return;
-      const t = byId.get(id);
-      if (!t || t.hidden) return;
-      seen.add(id);
-      list.push(t);
-    };
-    push(focusedToolId);
-    for (const fid of frameIds) push(fid);
-    for (const w of wins) push(w.id);
-    for (const pid of pinned) push(pid);
-    for (const t of visibleTools) {
-      if (list.length >= 14) break;
-      push(t.id);
+  const splitMenuItems = useMemo<MenuItemDef[]>(() => {
+    const items: MenuItemDef[] = [{ section: "自由分屏（每个槽位均可自由选位置）" }];
+    for (const p of SPLIT_PRESETS) {
+      const isCurrent = layoutMode === "split" && splitPreset === p.id;
+      items.push({
+        label: p.label,
+        icon: presetMenuIcon(p.id),
+        hint: isCurrent ? <Badge tone="accent">当前</Badge> : undefined,
+        onSelect: () => enterSplitMode(p.id, focusedToolId),
+      });
     }
-    return list;
-  }, [visibleTools, focusedToolId, frameIds, wins, pinned]);
-
-  const activeSet = useMemo(
-    () => new Set(frameIds.length > 0 ? frameIds : [focusedToolId]),
-    [frameIds, focusedToolId]
-  );
+    items.push(
+      { separator: true },
+      {
+        label: "苹果 Mac 台前调度切屏",
+        icon: <Layers size={14} />,
+        hint: layoutMode === "stage" ? <Badge tone="accent">当前</Badge> : undefined,
+        onSelect: () => enterStageMode(focusedToolId),
+      }
+    );
+    if (layoutMode !== "single") {
+      items.push(
+        { separator: true },
+        {
+          label: "恢复单窗口全铺",
+          icon: <Maximize2 size={14} />,
+          onSelect: () => exitMultiMode(focusedToolId),
+        }
+      );
+    }
+    return items;
+  }, [layoutMode, splitPreset, enterSplitMode, enterStageMode, exitMultiMode, focusedToolId]);
 
   return (
-    <>
-      <Tooltip content="自由选择多个工具分框同屏（点击任意框自动放大聚焦）" side="bottom">
+    <div className="hh-multiwin-group" role="group" aria-label="多窗口台前调度与自由分屏">
+      <Tooltip content="苹果 macOS 台前调度切屏（左侧 3D 窗口叠放，点击平滑切入中心主舞台）" side="bottom">
         <button
-          ref={btnRef}
           type="button"
-          className={clsx("hh-detach-btn", multiFrame && "hh-detach-btn--active")}
-          onClick={() => setOpen((v) => !v)}
+          className={clsx("hh-detach-btn", layoutMode === "stage" && "hh-detach-btn--active")}
+          onClick={() => {
+            if (layoutMode === "stage") exitMultiMode(focusedToolId);
+            else enterStageMode(focusedToolId);
+          }}
         >
-          <Columns2 size={12} />
-          <span>{multiFrame ? `分框 (${frameIds.length})` : "分框"}</span>
+          <Layers size={12} />
+          <span className="hh-multiwin-btn__text">
+            {layoutMode === "stage" && openCount > 0 ? `台前 (${openCount})` : "台前调度"}
+          </span>
         </button>
       </Tooltip>
 
-      <Popover open={open} anchorEl={btnRef.current} onClose={() => setOpen(false)} align="end">
-        <div className="hh-multiframe-pop">
-          <div className="hh-multiframe-pop__head">
-            <div>
-              <strong>自由分框同屏（最多 4 框）</strong>
-              <div className="hh-xs hh-subtle">勾选 2 个以上工具并排展示，点到哪个框即自动放大该框</div>
-            </div>
-            {multiFrame && (
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<X size={12} />}
-                onClick={() => {
-                  exitMultiFrame();
-                  setOpen(false);
-                }}
-              >
-                单框铺满
-              </Button>
+      <div className="hh-split-combo">
+        <Tooltip content="自由分屏同屏（支持左右/上下/三屏/田字四宫格，任意窗口自由选位置）" side="bottom">
+          <button
+            type="button"
+            className={clsx(
+              "hh-detach-btn hh-split-combo__main",
+              layoutMode === "split" && "hh-detach-btn--active"
             )}
-          </div>
+            onClick={() => {
+              if (layoutMode === "split") exitMultiMode(focusedToolId);
+              else enterSplitMode(splitPreset, focusedToolId);
+            }}
+          >
+            <Columns2 size={12} />
+            <span className="hh-multiwin-btn__text">自由分屏</span>
+          </button>
+        </Tooltip>
 
-          <div className="hh-multiframe-pop__list">
-            {candidates.map((t) => {
-              const Icon = t.Icon;
-              const checked = activeSet.has(t.id);
-              const running = wins.some((w) => w.id === t.id);
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={clsx("hh-multiframe-item", checked && "hh-multiframe-item--on")}
-                  onClick={() => toggleFrameTool(t.id)}
-                >
-                  <span className={clsx("hh-multiframe-check", checked && "hh-multiframe-check--on")}>
-                    {checked && <Check size={11} />}
-                  </span>
-                  <Icon size={14} />
-                  <span className="hh-ellipsis" style={{ flex: 1, textAlign: "left" }}>
-                    {t.short || t.name}
-                  </span>
-                  {running && <span className="hh-xs hh-subtle">运行中</span>}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </Popover>
-    </>
+        <Menu
+          width={236}
+          items={splitMenuItems}
+          trigger={
+            <button
+              type="button"
+              className={clsx(
+                "hh-detach-btn hh-split-combo__arrow",
+                layoutMode === "split" && "hh-detach-btn--active"
+              )}
+              aria-label="选择分屏布局模式"
+              title="选择分屏布局"
+            >
+              <ChevronDown size={11} />
+            </button>
+          }
+        />
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ Item 16: 顶栏紧凑「中窗 / 大窗」一键尺寸切换 */
+function WindowPresetButton() {
+  const windowPreset = useDesk((s) => s.windowPreset);
+  const setWindowPresetMode = useDesk((s) => s.setWindowPresetMode);
+  const isMedium = windowPreset === "medium";
+
+  return (
+    <div className="hh-win-preset-seg" role="group" aria-label="窗口尺寸切换">
+      <Tooltip content="中等窗舒适模式（1160×740 紧凑呼吸感布局）" side="bottom">
+        <button
+          type="button"
+          className={clsx("hh-win-preset-seg__btn", isMedium && "hh-win-preset-seg__btn--active")}
+          onClick={() => setWindowPresetMode("medium")}
+        >
+          <Minimize2 size={11} />
+          <span>中窗</span>
+        </button>
+      </Tooltip>
+      <Tooltip content="大窗 / 最大化沉浸铺满模式" side="bottom">
+        <button
+          type="button"
+          className={clsx("hh-win-preset-seg__btn", !isMedium && "hh-win-preset-seg__btn--active")}
+          onClick={() => setWindowPresetMode("maximized")}
+        >
+          <Maximize2 size={11} />
+          <span>大窗</span>
+        </button>
+      </Tooltip>
+    </div>
   );
 }
 
@@ -613,11 +679,11 @@ export function Header() {
         </div>
 
         {focusedTool && (
-          <Tooltip content={isFocusedPinned ? "已加入我的常用（点击移除）" : "加入我的常用"} side="bottom">
+          <Tooltip content={isFocusedPinned ? "已加入我的常用（点击移除）" : "添加到我的常用"} side="bottom">
             <button
               type="button"
               className={clsx("hh-crumb-star", isFocusedPinned && "hh-crumb-star--on")}
-              aria-label={isFocusedPinned ? "从我的常用移除" : "加入我的常用"}
+              aria-label={isFocusedPinned ? "从我的常用移除" : "添加到我的常用"}
               aria-pressed={isFocusedPinned}
               onClick={() => togglePinnedSync(focusedTool.id, { notify: true, toolName: focusedTool.short })}
             >
@@ -636,14 +702,14 @@ export function Header() {
 
         <HourlyWageHeaderCapsule />
 
-        {focusedTool && focusedTool.id !== "team-chat" && (
-          <div className="hh-header__tool-ctrls">
-            <MultiFrameButton focusedToolId={focusedTool.id} />
+        <div className="hh-header__tool-ctrls">
+          <MultiWindowControls focusedToolId={focusedTool?.id} />
 
+          {focusedTool && focusedTool.id !== "team-chat" && (
             <Tooltip content={`把「${focusedTool.name}」单独拎出为独立窗口使用`} side="bottom">
               <button
                 type="button"
-                className="hh-detach-btn"
+                className="hh-detach-btn hh-detach-btn--popout"
                 onClick={() => {
                   if (focusedTool.id === "huahua-edit" && isInDesktopShell()) {
                     launchHuahuaEditIfDesktop();
@@ -653,16 +719,19 @@ export function Header() {
                 }}
               >
                 <ExternalLink size={12} />
-                <span>拎出</span>
+                <span className="hh-popout-text">拎出</span>
               </button>
             </Tooltip>
-          </div>
-        )}
+          )}
+        </div>
+
+        <WindowPresetButton />
 
         <Menu
           width={232}
           items={[
             { section: "快捷应用与工具" },
+            { label: "TikTok 视频下载", icon: <Film />, onSelect: () => navigate("tiktok-drama-downloader") },
             { label: "洛雪音乐", icon: <Music />, onSelect: () => void handleDirectLxMusic() },
             { label: "花花影视", icon: <Film />, onSelect: () => void handleDirectHuahuaFilm() },
             { label: "每日时薪计算器", icon: <Coins />, onSelect: () => showSettings("wage") },
@@ -703,7 +772,7 @@ export function Header() {
           title="召唤花花 AI 助手 (Ctrl+Shift+A)"
         >
           <Bot size={14} />
-          <span>桌宠AI</span>
+          <span className="hh-pill-text">桌宠AI</span>
         </button>
         <button
           type="button"
@@ -712,7 +781,7 @@ export function Header() {
           title="打开好友聊天 (Ctrl+J)"
         >
           <MessageCircle size={14} />
-          <span>聊天</span>
+          <span className="hh-pill-text">聊天</span>
           {chat.unread > 0 && <span className="hh-chat-pill-btn__dot">{chat.unread > 99 ? "99+" : chat.unread}</span>}
         </button>
         {!isLoggedIn && (

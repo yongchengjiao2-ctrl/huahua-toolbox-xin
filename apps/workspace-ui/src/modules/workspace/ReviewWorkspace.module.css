@@ -616,3 +616,34 @@
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* 中等窗口（如 1160×740）双栏自适应防裁切 */
+@media (max-width: 1320px) and (min-width: 1121px) {
+  .splitWorkspace {
+    grid-template-columns: minmax(0, 1.16fr) minmax(336px, 0.92fr);
+    gap: 8px;
+  }
+}
+
+@media (max-width: 1320px) {
+  .viewportRoot {
+    height: calc(100vh - 88px);
+    padding: 6px 8px 8px;
+    gap: 6px;
+  }
+  .leftCol {
+    padding: 8px;
+    gap: 6px;
+  }
+  .annotateForm {
+    grid-template-columns: 76px 94px 86px minmax(0, 1fr) auto;
+    gap: 5px;
+  }
+  .workflowBar {
+    padding: 8px 10px;
+  }
+  .workflowControls {
+    grid-template-columns: 128px minmax(0, 1fr);
+  }
+}
+

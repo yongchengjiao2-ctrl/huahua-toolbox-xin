@@ -207,3 +207,28 @@
   height: auto;
   display: block;
 }
+
+/* 中等窗口（如 1160×740）防裁切紧凑排布 */
+@media (max-width: 1320px) {
+  .quickCollectCard {
+    padding: 11px 13px;
+    gap: 8px;
+  }
+  .quickSeasonInput {
+    width: 66px;
+    flex: 0 0 66px;
+  }
+  .quickGroupInput {
+    width: 98px;
+    flex: 0 0 98px;
+  }
+  .dramaGrid {
+    grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+    gap: var(--sp-2);
+  }
+  .dramaCard {
+    padding: 12px 13px;
+    gap: 8px;
+  }
+}
+

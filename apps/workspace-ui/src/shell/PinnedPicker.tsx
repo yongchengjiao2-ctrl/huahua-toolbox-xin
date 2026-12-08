@@ -9,8 +9,56 @@ import { Badge, Button, Dialog, MenuList, Popover, SearchInput, toast, type Menu
 import { useConn } from "@/core/conn";
 import { useVisibleTools } from "./useTools";
 
-/** 迁移旧版默认常用 ID（如 codex-edit -> huahua-edit，剔除已下线隐藏工具） */
+const EMPTY_DEFAULT_PINS_MIGRATION_KEY = "huahua_v65_empty_default_pins";
+const LEGACY_AUTO_SEEDED_PIN_SET = new Set([
+  "codex-edit",
+  "huahua-edit",
+  "series-workflow",
+  "831-episode-download",
+  "yingce-collab-canvas",
+  "tts-studio",
+  "audio-library",
+]);
+
+function isLegacyAutoSeededPins(ids: string[]): boolean {
+  if (ids.length !== 6) return false;
+  return ids.every((id) => LEGACY_AUTO_SEEDED_PIN_SET.has(id));
+}
+
+export function clearAllPinnedTools() {
+  const cur = [...usePrefs.getState().pinned];
+  if (cur.length > 0) {
+    for (const id of cur) {
+      usePrefs.getState().togglePinned(id);
+    }
+  } else if (!usePrefs.getState().pinnedTouched) {
+    // Force pinnedTouched=true while keeping pinned=[]
+    usePrefs.getState().togglePinned("huahua-edit");
+    usePrefs.getState().togglePinned("huahua-edit");
+  }
+}
+
+/** 迁移旧版默认常用 ID：v6.5 起未手动添加过常用工具时默认为空 []，彻底隐藏空「我的常用」区块 */
 export function migrateLegacyPinnedTools() {
+  if (typeof window !== "undefined") {
+    try {
+      const migrated = window.localStorage.getItem(EMPTY_DEFAULT_PINS_MIGRATION_KEY) === "1";
+      const st = usePrefs.getState();
+      if (!migrated) {
+        window.localStorage.setItem(EMPTY_DEFAULT_PINS_MIGRATION_KEY, "1");
+        if (!st.pinnedTouched || isLegacyAutoSeededPins(st.pinned)) {
+          clearAllPinnedTools();
+          return;
+        }
+      } else if (!st.pinnedTouched && st.pinned.length > 0) {
+        clearAllPinnedTools();
+        return;
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+  }
+
   const state = usePrefs.getState();
   const cur = state.pinned;
   const needsCodexMigrate = cur.includes("codex-edit");
@@ -29,6 +77,9 @@ export function migrateLegacyPinnedTools() {
     }
   }
 }
+
+// 模块首屏加载即执行一次默认置空迁移，避免首帧闪现旧默认常用
+migrateLegacyPinnedTools();
 
 /** 切换「我的常用」并静默同步服务端收藏接口 */
 export function togglePinnedSync(toolId: string, opts?: { notify?: boolean; toolName?: string }) {
@@ -198,7 +249,6 @@ function useGroupedTools(query: string) {
 /* ------------------------------------------------------------------ 首页「+ 添加常用」大弹窗 */
 export function PinnedPickerDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const pinned = usePrefs((s) => s.pinned);
-  const resetDefaultPinned = usePrefs((s) => s.resetDefaultPinned);
   const visibleTools = useVisibleTools();
   const [q, setQ] = useState("");
   const groups = useGroupedTools(q);
@@ -213,7 +263,7 @@ export function PinnedPickerDialog({ open, onClose }: { open: boolean; onClose: 
         onClose();
       }}
       title="管理我的常用工具"
-      description="按 7 大工作流分类自由勾选或取消，同步显示在左侧栏与首页「我的常用」"
+      description="按工作流分类自由勾选或取消，未添加任何常用工具时左侧栏将保持清爽不显示空栏"
       icon={<Star />}
       size="lg"
       footerBetween
@@ -223,13 +273,13 @@ export function PinnedPickerDialog({ open, onClose }: { open: boolean; onClose: 
             size="sm"
             variant="ghost"
             icon={<RotateCcw />}
+            disabled={pinSet.size === 0}
             onClick={() => {
-              resetDefaultPinned();
-              migrateLegacyPinnedTools();
-              toast.success("已恢复 6 项精选默认常用工具");
+              clearAllPinnedTools();
+              toast.success("已清空全部常用工具");
             }}
           >
-            恢复默认推荐
+            清空全部常用
           </Button>
           <div className="hh-row hh-gap-2">
             <Badge tone="accent">已选 {pinSet.size} 项</Badge>

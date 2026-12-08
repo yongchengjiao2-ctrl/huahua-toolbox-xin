@@ -907,3 +907,26 @@ export function applySelfUpdate(opts: SelfUpdateOptions): Promise<SelfUpdateResu
     }
   });
 }
+
+/** 启动本机「TikTok 短剧下载器 2.2.0」独立客户端，或手动指定本地程序路径 */
+export function openTiktokDownloader(pickIfMissing?: boolean): boolean {
+  return postDesktopShellMessage({
+    type: pickIfMissing ? "tiktokDownloaderPick" : "tiktokDownloaderOpen",
+  });
+}
+
+/** 切换桌面客户端窗口尺寸预设（中窗 / 大窗 / 最大化铺满） */
+export function setDesktopWindowPreset(preset: "medium" | "large" | "maximized"): boolean {
+  return postDesktopShellMessage({
+    type: "setWindowPreset",
+    preset,
+  });
+}
+
+/** 唤起桌面端独立站长管理后台窗口 */
+export function openHuahuaAdminDesktop(): boolean {
+  return postDesktopShellMessage({
+    type: "huahuaAdminOpen",
+  });
+}
+

@@ -142,7 +142,7 @@ export function Sidebar() {
     return map;
   }, [tools]);
 
-  // 7 大工作流分类（以及动态新增时的 more）；绝不在侧栏渲染独立的站长后台入口
+  // 8 大工作流分类（以及动态新增时的 more）；绝不在侧栏渲染独立的站长后台入口
   const spaces: SpaceDef[] = SPACES.filter(
     (s) => s.inSidebar && (s.id !== "more" || (toolsBySpace.get("more")?.length || 0) > 0)
   );
@@ -289,17 +289,51 @@ export function Sidebar() {
             const Icon = t.Icon;
             const isActive = focusedId === t.id;
             const isRunning = openIds.has(t.id);
+            const isPinned = pinned.includes(t.id);
             const tag = t.highlight || t.badge;
             return (
-              <button
+              <div
                 key={t.id}
-                type="button"
-                role="menuitem"
                 className={clsx("hh-flyout__item", isActive && "hh-flyout__item--active")}
+                role="menuitem"
+                tabIndex={0}
                 onClick={() => {
                   closeFlyoutNow();
                   navigate(t.id);
                 }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    closeFlyoutNow();
+                    navigate(t.id);
+                  }
+                }}
+                onContextMenu={(e) =>
+                  ctx.open(e, [
+                    {
+                      label: `打开「${t.short}」`,
+                      icon: <Icon />,
+                      onSelect: () => {
+                        closeFlyoutNow();
+                        navigate(t.id);
+                      },
+                    },
+                    {
+                      label: "在新窗口打开",
+                      icon: <ExternalLink />,
+                      onSelect: () => {
+                        closeFlyoutNow();
+                        openToolNewWindow(t);
+                      },
+                    },
+                    { separator: true },
+                    {
+                      label: isPinned ? "从我的常用移除" : "添加到我的常用",
+                      icon: <Star />,
+                      onSelect: () => togglePinnedSync(t.id, { notify: true, toolName: t.short }),
+                    },
+                  ])
+                }
               >
                 <span className="hh-flyout__icon">
                   <Icon size={14} />
@@ -307,7 +341,19 @@ export function Sidebar() {
                 <span className="hh-flyout__name">{t.short}</span>
                 {isRunning && !isActive && <span className="hh-flyout__dot" title="后台保活运行中" />}
                 {tag && <span className="hh-flyout__tag">{tag}</span>}
-              </button>
+                <button
+                  type="button"
+                  className={clsx("hh-flyout__star", isPinned && "hh-flyout__star--on")}
+                  title={isPinned ? "从我的常用移除" : "添加到我的常用"}
+                  aria-label={isPinned ? "从我的常用移除" : "添加到我的常用"}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    togglePinnedSync(t.id, { notify: true, toolName: t.short });
+                  }}
+                >
+                  <Star size={12} fill={isPinned ? "currentColor" : "none"} />
+                </button>
+              </div>
             );
           })}
         </div>
@@ -350,7 +396,7 @@ export function Sidebar() {
       </div>
 
       {compact ? (
-        <div style={{ padding: "4px 10px 6px" }}>
+        <div className="hh-sidebar__compact-search">
           <Tooltip content="搜索工具或操作 (Ctrl+K)" side="right">
             <button type="button" className="hh-cat-nav" onClick={() => setPalette(true)} aria-label="搜索工具">
               <span className="hh-cat-nav__icon">
@@ -381,8 +427,8 @@ export function Sidebar() {
           onClick: () => showDesk("home"),
         })}
 
-        {/* 2. 我的常用快捷小图标区 */}
-        {compact ? (
+        {/* 2. 我的常用快捷小图标区（Item 12：未添加任何常用工具时完全不显示，返回 null） */}
+        {pinnedTools.length === 0 ? null : compact ? (
           <>
             <div className="hh-compact-sep" />
             <div className="hh-pinned-rail hh-pinned-rail--compact" aria-label="我的常用">
@@ -453,72 +499,65 @@ export function Sidebar() {
                 </button>
               </Tooltip>
             </div>
-            {pinnedTools.length === 0 ? (
-              <button type="button" className="hh-pin-empty-btn" onClick={togglePinPopover}>
-                <Plus size={13} />
-                <span>添加常用工具</span>
-              </button>
-            ) : (
-              <div className="hh-pin-grid">
-                {pinnedTools.map((t) => {
-                  const Icon = t.Icon;
-                  const sp = spaceById.get(t.space);
-                  const isActive = focusedId === t.id;
-                  const isRunning = openIds.has(t.id);
-                  return (
-                    <Tooltip key={t.id} content={t.short} side="right">
-                      <div
-                        className="hh-pin-mini-wrap"
-                        onContextMenu={(e) =>
-                          ctx.open(e, [
-                            { label: `切换到「${t.short}」`, icon: <Icon />, onSelect: () => navigate(t.id) },
-                            { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openToolNewWindow(t) },
-                            { separator: true },
-                            {
-                              label: "从我的常用移除",
-                              icon: <Star />,
-                              onSelect: () => togglePinnedSync(t.id, { notify: true, toolName: t.short }),
-                            },
-                          ])
+            <div className="hh-pin-grid">
+              {pinnedTools.map((t) => {
+                const Icon = t.Icon;
+                const sp = spaceById.get(t.space);
+                const isActive = focusedId === t.id;
+                const isRunning = openIds.has(t.id);
+                return (
+                  <Tooltip key={t.id} content={t.short} side="right">
+                    <div
+                      className="hh-pin-mini-wrap"
+                      onContextMenu={(e) =>
+                        ctx.open(e, [
+                          { label: `切换到「${t.short}」`, icon: <Icon />, onSelect: () => navigate(t.id) },
+                          { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openToolNewWindow(t) },
+                          { separator: true },
+                          {
+                            label: "从我的常用移除",
+                            icon: <Star />,
+                            onSelect: () => togglePinnedSync(t.id, { notify: true, toolName: t.short }),
+                          },
+                        ])
+                      }
+                    >
+                      <button
+                        type="button"
+                        className={clsx("hh-pin-mini", isActive && "hh-pin-mini--active")}
+                        style={
+                          {
+                            ["--pm-c1" as any]: sp?.color || "#D9822B",
+                            ["--pm-c2" as any]: sp?.color2 || "#E85D4A",
+                          } as CSSProperties
                         }
+                        aria-label={t.name}
+                        onClick={() => navigate(t.id)}
                       >
-                        <button
-                          type="button"
-                          className={clsx("hh-pin-mini", isActive && "hh-pin-mini--active")}
-                          style={
-                            {
-                              ["--pm-c1" as any]: sp?.color || "#D9822B",
-                              ["--pm-c2" as any]: sp?.color2 || "#E85D4A",
-                            } as CSSProperties
-                          }
-                          aria-label={t.name}
-                          onClick={() => navigate(t.id)}
-                        >
-                          <Icon />
-                          {isRunning && !isActive && <span className="hh-pin-mini__dot" />}
-                        </button>
-                        <button
-                          type="button"
-                          className="hh-pin-mini__unpin"
-                          aria-label={`从我的常用移除 ${t.short}`}
-                          title={`从我的常用移除「${t.short}」`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            togglePinnedSync(t.id, { notify: true, toolName: t.short });
-                          }}
-                        >
-                          <X size={10} />
-                        </button>
-                      </div>
-                    </Tooltip>
-                  );
-                })}
-              </div>
-            )}
+                        <Icon />
+                        {isRunning && !isActive && <span className="hh-pin-mini__dot" />}
+                      </button>
+                      <button
+                        type="button"
+                        className="hh-pin-mini__unpin"
+                        aria-label={`从我的常用移除 ${t.short}`}
+                        title={`从我的常用移除「${t.short}」`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          togglePinnedSync(t.id, { notify: true, toolName: t.short });
+                        }}
+                      >
+                        <X size={10} />
+                      </button>
+                    </div>
+                  </Tooltip>
+                );
+              })}
+            </div>
           </section>
         )}
 
-        {/* 3. 7 大工作流分类（单工具板块直出无多余切换条，多工具板块悬停展开右侧浮层子菜单） */}
+        {/* 3. 8 大工作流分类（单工具板块直出无多余切换条，多工具板块悬停展开右侧浮层子菜单） */}
         {!compact && <div className="hh-sidebar__section-label">工作流分类</div>}
         {compact && <div className="hh-compact-sep" />}
 
@@ -529,6 +568,8 @@ export function Sidebar() {
           const isCurrent = (!focusedId && deskView === sp.id) || activeSpaceOfFocused === sp.id;
           const preferred = getPreferredToolForSpace(sp.id, tools, lastToolBySpace);
           const hasMultiple = spTools.length > 1;
+          const isPreferredPinned = preferred ? pinned.includes(preferred.id) : false;
+
           return renderItem({
             key: sp.id,
             label: sp.name,
@@ -556,6 +597,19 @@ export function Sidebar() {
                         icon: <LayoutGrid />,
                         onSelect: () => showDesk(sp.id),
                       },
+                      ...(preferred
+                        ? [
+                            { separator: true as const },
+                            {
+                              label: isPreferredPinned
+                                ? `将「${preferred.short}」从我的常用移除`
+                                : `添加到我的常用（${preferred.short}）`,
+                              icon: <Star />,
+                              onSelect: () =>
+                                togglePinnedSync(preferred.id, { notify: true, toolName: preferred.short }),
+                            },
+                          ]
+                        : []),
                     ]
                   : [
                       {
@@ -569,6 +623,13 @@ export function Sidebar() {
                               label: "在新窗口打开",
                               icon: <ExternalLink />,
                               onSelect: () => openToolNewWindow(preferred),
+                            },
+                            { separator: true as const },
+                            {
+                              label: isPreferredPinned ? "从我的常用移除" : "添加到我的常用",
+                              icon: <Star />,
+                              onSelect: () =>
+                                togglePinnedSync(preferred.id, { notify: true, toolName: preferred.short }),
                             },
                           ]
                         : []),
@@ -640,7 +701,7 @@ export function Sidebar() {
                               onSelect: () => openToolNewWindow(t),
                             },
                             {
-                              label: isPinned ? "从我的常用移除" : "加入我的常用",
+                              label: isPinned ? "从我的常用移除" : "添加到我的常用",
                               icon: <Star />,
                               onSelect: () => togglePinnedSync(t.id, { notify: true, toolName: t.short }),
                             },

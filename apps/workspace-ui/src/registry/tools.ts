@@ -55,6 +55,7 @@ import type { CatalogTool } from "@/core/session";
 
 export type SpaceId =
   | "home"
+  | "preselect"
   | "data"
   | "create"
   | "script"
@@ -81,8 +82,19 @@ export interface SpaceDef {
   inSidebar: boolean;
 }
 
-/** 7 大清晰创作工作流分类；831 工具箱置于休闲娱乐下方；生态与系统配置整合进顶部/底部设置界面 */
+/** 8 大清晰创作工作流分类（前期选片置顶）；831 工具箱置于休闲娱乐下方；生态与系统配置整合进顶部/底部设置界面 */
 export const SPACES: SpaceDef[] = [
+  {
+    id: "preselect",
+    name: "前期选片",
+    eyebrow: "PRE-SELECTION",
+    enLabel: "PRE-SELECTION",
+    desc: "TikTok 短剧无水印选片批量下载、本地下载器联动与一键送入去字幕或花花剪辑。",
+    color: "#D95D39",
+    color2: "#E88B2B",
+    icon: Download,
+    inSidebar: true,
+  },
   {
     id: "data",
     name: "数据汇总",
@@ -121,7 +133,7 @@ export const SPACES: SpaceDef[] = [
     name: "后期成片",
     eyebrow: "POST PRODUCTION",
     enLabel: "POST PRODUCTION",
-    desc: "严格步骤智能分集、一屏智能混剪、AI 积分初审与联动审片、首帧替换、重命名与剪映工具。",
+    desc: "严格步骤智能分集、一屏智能混剪、AI 积分初审与联动审片、首帧替换、重命名与剪映版本修改及批处理。",
     color: "#149B6E",
     color2: "#2B8AC6",
     icon: Clapperboard,
@@ -193,8 +205,14 @@ export interface ToolDef {
   id: string;
   space: SpaceId;
   icon: LucideIcon;
+  /** 工具完整展示名（前端新增扩展工具或覆盖后端默认名） */
+  name?: string;
+  /** 侧栏/Dock 中显示的短名（兼容 shortName 与 short） */
+  shortName?: string;
   /** 侧栏/Dock 中显示的短名（缺省使用后端 name） */
   short?: string;
+  /** 工具简介兜底说明 */
+  description?: string;
   /** 是否在分类启动台顶部作为「核心主打」重点展示 */
   featured?: boolean;
   /** 重点标签（如 主力剪辑 / 无限画布 / BI 选品） */
@@ -244,12 +262,27 @@ const L = (loader: () => Promise<{ default: ComponentType<ToolPageProps> }>) => 
 };
 
 /**
- * 45 个工具的前端注册表。
+ * 核心与扩展工具前端注册表（完整保留全部 45 个既有目录工具 ID + 新增前期选片与剪映版本修改）。
  * 注意：每个工具 ID 都必须以带引号的字符串字面量出现在 app.js 中（后端 m5 集成测试与 legacyContractPlugin 校验）。
  */
 export const TOOL_DEFS: ToolDef[] = [
   // ---- 首页
   { id: "home", space: "home", icon: House, short: "首页", component: L(() => import("@/modules/workspace/Home")) },
+
+  // ---- 0. 前期选片（置顶工作流分类）
+  {
+    id: "tiktok-drama-downloader",
+    name: "TikTok 视频下载",
+    shortName: "TikTok 下载",
+    short: "TikTok 下载",
+    description: "一键启动本机 TikTok 短剧下载器 2.2.0 独立客户端，或花花直连批量解析下载无水印高清短剧并自动集数编号。",
+    space: "preselect",
+    icon: Download,
+    featured: true,
+    highlight: "选片下载",
+    layout: "flush",
+    component: L(() => import("@/modules/create/TiktokDownloader")),
+  },
 
   // ---- 1. 数据汇总
   { id: "overseas-drama-ranking", space: "data", icon: Globe, short: "剧查查热榜", featured: true, highlight: "TikTok·热榜", component: L(() => import("@/modules/overseas/OverseasRanking")) },
@@ -277,12 +310,24 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "codex-edit", space: "aiedit", icon: SquareTerminal, short: "花花剪辑", hidden: true, layout: "flush", component: L(() => import("@/modules/editing/CodexEdit")) },
   { id: "production-workflow", space: "aiedit", icon: Workflow, short: "制作工作流", layout: "flush", hidden: true, component: L(() => import("@/modules/editing/ProductionWorkflow")) },
 
-  // ---- 4. 后期成片（剪映批处理与剪映草稿库置于所在板块顺序最后边）
+  // ---- 4. 后期成片（剪映版本修改置于剪映批处理与剪映草稿库之前，保持剪映批处理与剪映草稿库在最末尾）
   { id: "series-workflow", space: "post", icon: ListOrdered, short: "智能分集", featured: true, highlight: "严格步骤分集", layout: "flush", component: L(() => import("@/modules/editing/SeriesWorkflow")) },
   { id: "smart-mix", space: "post", icon: Shuffle, short: "智能混剪", featured: true, highlight: "一屏混剪", layout: "flush", component: L(() => import("@/modules/editing/SmartMix")) },
   { id: "review-workspace", space: "post", icon: MonitorPlay, short: "审片交付", featured: true, highlight: "AI初审·联动", layout: "flush", component: L(() => import("@/modules/workspace/ReviewWorkspace")) },
   { id: "first-frame", space: "post", icon: ImagePlus, short: "首帧替换", layout: "flush", component: L(() => import("@/modules/editing/FirstFrame")) },
   { id: "video-sequence-rename", space: "post", icon: Replace, short: "视频重命名", layout: "flush", component: L(() => import("@/modules/editing/VideoSequenceRename")) },
+  {
+    id: "jianying-version-tool",
+    name: "剪映草稿版本修改",
+    shortName: "版本修改",
+    short: "版本修改",
+    description: "剪映草稿高低版本无损降级与跨版本互转，解决高版本草稿在低版本剪映无法打开的问题。",
+    space: "post",
+    icon: Replace,
+    highlight: "版本降级/互转",
+    layout: "flush",
+    component: L(() => import("@/modules/editing/JianyingVersionTool")),
+  },
   { id: "jianying-batch", space: "post", icon: WandSparkles, short: "剪映批处理", layout: "flush", component: L(() => import("@/modules/editing/JianyingBatch")) },
   { id: "jianying-draft-library", space: "post", icon: Library, short: "剪映草稿库", layout: "flush", component: L(() => import("@/modules/editing/JianyingDraftLibrary")) },
   { id: "jianying-draft-split", space: "post", icon: Split, short: "剪映草稿分集", layout: "flush", hidden: true, component: L(() => import("@/modules/editing/JianyingDraftSplit")) },
@@ -313,10 +358,11 @@ export const TOOL_DEFS: ToolDef[] = [
 ];
 
 export const TOOL_DEF_MAP = new Map(TOOL_DEFS.map((d) => [d.id, d]));
+const TOOL_DEF_ORDER = new Map(TOOL_DEFS.map((d, idx) => [d.id, idx]));
 
 const GenericPage = lazy(() => import("@/shell/GenericToolPage"));
 
-/** 合并后端目录（名称/描述/徽标）与前端注册表（空间/图标/组件） */
+/** 合并后端目录（名称/描述/徽标）与前端注册表（空间/图标/组件），并严格按 TOOL_DEFS 规定顺序排列 */
 export function resolveTools(catalog: CatalogTool[]): ResolvedTool[] {
   const out: ResolvedTool[] = [];
   const seen = new Set<string>();
@@ -325,34 +371,46 @@ export function resolveTools(catalog: CatalogTool[]): ResolvedTool[] {
     seen.add(t.id);
     out.push({
       ...t,
+      name: (def && def.name) || t.name,
+      description: t.description || def?.description || "",
       def,
       space: def ? def.space : "more",
       Icon: def ? def.icon : Boxes,
-      short: (def && def.short) || t.name,
+      short: (def && (def.shortName || def.short)) || t.name,
       featured: Boolean(def && def.featured),
       highlight: def?.highlight,
       hidden: Boolean(def && def.hidden),
     });
   }
-  // 后端目录尚未加载时，用注册表兜底（例如独立窗口快速渲染）
-  if (catalog.length === 0) {
-    for (const def of TOOL_DEFS) {
-      if (seen.has(def.id)) continue;
-      out.push({
-        id: def.id,
-        group: "",
-        name: def.short || def.id,
-        icon: "",
-        def,
-        space: def.space,
-        Icon: def.icon,
-        short: def.short || def.id,
-        featured: Boolean(def.featured),
-        highlight: def.highlight,
-        hidden: Boolean(def.hidden),
-      });
-    }
+  // 补齐前端注册表中尚未出现在后端目录的工具（如新增的前期选片下载器、剪映版本修改，或独立窗未加载目录时）
+  for (const def of TOOL_DEFS) {
+    if (seen.has(def.id)) continue;
+    const displayName = def.name || def.shortName || def.short || def.id;
+    const shortLabel = def.shortName || def.short || displayName;
+    out.push({
+      id: def.id,
+      group: "",
+      name: displayName,
+      description: def.description || "",
+      icon: "",
+      def,
+      space: def.space,
+      Icon: def.icon,
+      short: shortLabel,
+      featured: Boolean(def.featured),
+      highlight: def.highlight,
+      hidden: Boolean(def.hidden),
+    });
   }
+  // 保持 TOOL_DEFS 严格顺序（确保剪映批处理与剪映草稿库固定在后期成片最末尾），未知动态扩展工具排在末尾
+  out.sort((a, b) => {
+    const ia = TOOL_DEF_ORDER.get(a.id);
+    const ib = TOOL_DEF_ORDER.get(b.id);
+    if (ia !== undefined && ib !== undefined) return ia - ib;
+    if (ia !== undefined) return -1;
+    if (ib !== undefined) return 1;
+    return 0;
+  });
   return out;
 }
 

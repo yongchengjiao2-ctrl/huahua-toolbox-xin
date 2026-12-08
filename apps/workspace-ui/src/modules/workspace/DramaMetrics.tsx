@@ -5,6 +5,7 @@ import {
   CalendarClock,
   CloudDownload,
   Download,
+  ExternalLink,
   Flame,
   Link2,
   Plus,
@@ -110,6 +111,18 @@ function extractShareUrl(raw: string): string {
   if (!trimmed) return "";
   const match = trimmed.match(/https?:\/\/[^\s"'<>，。；！）)】\]]+/i);
   return match ? match[0].replace(/[.,;!?]+$/, "") : trimmed;
+}
+
+function resolveMetricsDramaUrl(d: DramaEntry): string {
+  for (const cand of [d.shareLink, d.reservationUrl]) {
+    const u = extractShareUrl(String(cand || ""));
+    if (/^https?:\/\//i.test(u)) return u;
+  }
+  const cleanTitle = (d.title || "").replace(/[《》]/g, "").trim();
+  if (/tiktok/i.test(d.sourcePlatform || "")) {
+    return `https://www.tiktok.com/search/video?q=${encodeURIComponent(cleanTitle)}`;
+  }
+  return `https://www.douyin.com/search/${encodeURIComponent(`${cleanTitle} 短剧`)}?type=video`;
 }
 
 function extractTitleFromCommand(raw: string): string {
@@ -342,6 +355,7 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
   const [fFav, setFFav] = useState("");
   const [fHeat, setFHeat] = useState("");
   const [fResv, setFResv] = useState("");
+  const [fShareLink, setFShareLink] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   // 批量导入表单
@@ -406,10 +420,12 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
       setFGroup(preset.group || "连载主力剧");
       setFTitle(preset.title);
       setFSeason(String(preset.season || 1));
+      setFShareLink(preset.shareLink || "");
     } else {
       setFGroup(group !== "all" ? group : "连载主力剧");
       setFTitle("");
       setFSeason("1");
+      setFShareLink("");
     }
     setFDate(todayStr());
     setFFav("");
@@ -688,6 +704,7 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
       return str === "" ? undefined : Number(str);
     };
     const resvVal = parseOpt(fResv);
+    const cleanedShareLink = extractShareUrl(fShareLink);
     setSubmitting(true);
     try {
       const res = await api<{ drama?: DramaEntry; createdNew?: boolean }>("/api/v1/studio/drama-metrics", {
@@ -701,8 +718,25 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
           heat: parseOpt(fHeat),
           reservations: resvVal,
           missingReservationZero: resvVal === undefined,
+          shareLink: cleanedShareLink || undefined,
         },
       });
+      if (cleanedShareLink && res.drama?.id) {
+        try {
+          await api("/api/v1/studio/drama-metrics/v2/meta", {
+            method: "POST",
+            body: {
+              dramaId: res.drama.id,
+              releaseDate: res.drama.releaseDate || "",
+              renewalDate: res.drama.renewalDate || "",
+              shareLink: cleanedShareLink,
+              reservationUrl: res.drama.reservationUrl || "",
+            },
+          });
+        } catch {
+          // ignore if v1 endpoint already persisted shareLink
+        }
+      }
       setAddOpen(false);
       await req.reload({ silent: true });
       if (res.drama?.id) setSelectedId(res.drama.id);
@@ -1114,6 +1148,15 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
                         <div className="hh-row hh-gap-2 hh-row-wrap">
                           <Button
                             size="sm"
+                            variant="soft"
+                            icon={<ExternalLink size={12} />}
+                            onClick={() => window.open(resolveMetricsDramaUrl(d), "_blank", "noopener,noreferrer")}
+                            title={d.shareLink ? `打开绑定原剧：${d.shareLink}` : `一键检索并直达《${d.title}》原剧视频`}
+                          >
+                            直达短剧 ↗
+                          </Button>
+                          <Button
+                            size="sm"
                             variant="primary"
                             icon={<Radar size={12} />}
                             loading={isDetectingThis}
@@ -1142,6 +1185,15 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
                       <div className={s.cardQuickActions} onClick={(e) => e.stopPropagation()}>
                         <Button
                           size="sm"
+                          variant="soft"
+                          icon={<ExternalLink size={12} />}
+                          onClick={() => window.open(resolveMetricsDramaUrl(d), "_blank", "noopener,noreferrer")}
+                          title={d.shareLink ? `打开绑定原剧：${d.shareLink}` : `一键检索并直达《${d.title}》原剧视频`}
+                        >
+                          直达短剧 ↗
+                        </Button>
+                        <Button
+                          size="sm"
                           variant="ghost"
                           icon={<Radar size={12} />}
                           loading={isDetectingThis}
@@ -1155,7 +1207,7 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
                           icon={<Link2 size={12} />}
                           onClick={() => openHongguoModal(d)}
                         >
-                          {d.shareLink ? "更新红果链接" : "粘贴红果分享链接绑定"}
+                          {d.shareLink ? "更新短剧链接" : "粘贴红果分享链接绑定"}
                         </Button>
                       </div>
                     )}
@@ -1186,6 +1238,14 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
                     />
                     <Button
                       size="sm"
+                      variant="soft"
+                      icon={<ExternalLink size={13} />}
+                      onClick={() => window.open(resolveMetricsDramaUrl(activeDrama), "_blank", "noopener,noreferrer")}
+                    >
+                      直达短剧 ↗
+                    </Button>
+                    <Button
+                      size="sm"
                       variant="primary"
                       icon={<Radar />}
                       loading={detectingDramaId === activeDrama.id}
@@ -1197,7 +1257,7 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
                       粘贴红果分享链接绑定
                     </Button>
                     <Button size="sm" icon={<CalendarClock />} onClick={() => openMetaModal(activeDrama)}>
-                      续期设置
+                      续期与链接设置
                     </Button>
                     <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => openAddModal(activeDrama)}>
                       补录快照
@@ -1257,8 +1317,8 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
             <Field label="归属分组">
               <Input value={scGroup} onChange={(e) => setScGroup(e.target.value)} placeholder="连载主力剧" />
             </Field>
-            <Field label="红果分享链接（可选）">
-              <Input value={scShareUrl} onChange={(e) => setScShareUrl(e.target.value)} placeholder="无链接可留空" />
+            <Field label="短剧直达链接（可选）">
+              <Input value={scShareUrl} onChange={(e) => setScShareUrl(e.target.value)} placeholder="红果/抖音链接，无链接可留空" />
             </Field>
           </FormGrid>
         </div>
@@ -1325,12 +1385,12 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
         </div>
       </Dialog>
 
-      {/* 剧目上线日 / 30 天版权续期日 / 红果链接配置弹窗 */}
+      {/* 剧目上线日 / 30 天版权续期日 / 短剧直达链接配置弹窗 */}
       <Dialog
         open={metaOpen}
         onClose={() => setMetaOpen(false)}
-        title="配置剧集续期日与红果绑定链接"
-        description="设置版权/投放续期到期日后，系统将在到期前 30 天自动置顶预警"
+        title="配置剧集续期日与短剧直达链接"
+        description="设置版权/投放续期到期日后，系统将在到期前 30 天自动置顶预警；绑定短剧直达链接后点击「直达短剧 ↗」直接打开原剧"
         icon={<CalendarClock />}
         size="md"
         footer={
@@ -1349,8 +1409,8 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
           <Field label="版权 / 投放续期到期日">
             <Input type="date" value={mRenewalDate} onChange={(e) => setMRenewalDate(e.target.value)} />
           </Field>
-          <Field label="红果剧集分享链接" className="hh-span-all">
-            <Input value={mShareLink} onChange={(e) => setMShareLink(e.target.value)} placeholder="粘贴红果剧集官方分享链接" />
+          <Field label="短剧直达链接（红果 / 抖音 / TikTok 官方原剧链接）" className="hh-span-all">
+            <Input value={mShareLink} onChange={(e) => setMShareLink(e.target.value)} placeholder="粘贴红果、抖音或 TikTok 原剧分享链接" />
           </Field>
           <Field label="红果下一季预约链接" className="hh-span-all">
             <Input value={mResvUrl} onChange={(e) => setMResvUrl(e.target.value)} placeholder="粘贴红果下一季预约链接" />
@@ -1396,6 +1456,13 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
           </Field>
           <Field label="预约数" hint="留空默认记 0 并标注「未核验」" className="hh-span-all">
             <Input type="number" value={fResv} onChange={(e) => setFResv(e.target.value)} placeholder="填写已核验整数" />
+          </Field>
+          <Field label="短剧直达链接（红果 / 抖音 / TikTok 原剧链接，可选）" className="hh-span-all">
+            <Input
+              value={fShareLink}
+              onChange={(e) => setFShareLink(e.target.value)}
+              placeholder="粘贴 https:// 原剧链接，留空也可通过「直达短剧 ↗」一键检索打开"
+            />
           </Field>
         </FormGrid>
       </Dialog>

@@ -115,7 +115,7 @@ const PIPELINE_STEPS: PipelineCardDef[] = [
   {
     num: "03",
     title: "后期与审片",
-    subtitle: "AI 积分初审 + 审片主管组内联动 + 智能分集/混剪",
+    subtitle: "AI 积分初审 + 审片主管组内联动 + 智能分集/混剪/版本修改",
     primaryToolId: "review-workspace",
     primaryCta: "进入审片交付",
     accent: "#149B6E",
@@ -123,18 +123,20 @@ const PIPELINE_STEPS: PipelineCardDef[] = [
     subSteps: [
       { label: "智能分集", toolId: "series-workflow" },
       { label: "智能混剪", toolId: "smart-mix" },
+      { label: "版本修改", toolId: "jianying-version-tool" },
       { label: "剪映批处理", toolId: "jianying-batch" },
     ],
   },
   {
     num: "04",
-    title: "榜单与数据",
-    subtitle: "海外 TikTok 短剧热榜 + 国内飙升题材拆解 + 真实数据日报",
+    title: "选片与热榜",
+    subtitle: "TikTok 无水印选片下载 + 海外热榜 + 国内飙升拆解 + 数据日报",
     primaryToolId: "overseas-drama-ranking",
     primaryCta: "查看短剧热榜",
     accent: "#2F7CC0",
     icon: Globe,
     subSteps: [
+      { label: "TikTok 下载", toolId: "tiktok-drama-downloader" },
       { label: "数据日报", toolId: "drama-metrics" },
       { label: "剧集台账", toolId: "drama-registry" },
     ],
@@ -468,33 +470,26 @@ export default function Home(_props: ToolPageProps) {
         <div className={s.deskGrid}>
           {/* 左栏 */}
           <div className={s.deskCol}>
-            {/* 我的常用与快捷直达 */}
-            <section className={s.deskPanel} aria-label="我的常用与快捷直达">
-              <div className={s.panelHead}>
-                <div className={s.panelTitleWrap}>
-                  <Star size={15} className={s.starAccent} />
-                  <h2 className={s.panelTitle}>我的常用与快捷直达</h2>
-                  <span className={s.panelCount}>{pinnedTools.length}</span>
+            {/* 我的常用与快捷直达（未添加任何常用工具时不显示空栏） */}
+            {pinnedTools.length > 0 && (
+              <section className={s.deskPanel} aria-label="我的常用与快捷直达">
+                <div className={s.panelHead}>
+                  <div className={s.panelTitleWrap}>
+                    <Star size={15} className={s.starAccent} />
+                    <h2 className={s.panelTitle}>我的常用与快捷直达</h2>
+                    <span className={s.panelCount}>{pinnedTools.length}</span>
+                  </div>
+                  <button
+                    type="button"
+                    id="hh-home-edit-favorites"
+                    className={s.panelActionBtn}
+                    onClick={() => setPickerOpen(true)}
+                  >
+                    <SlidersHorizontal size={12} />
+                    <span>编辑常用</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  id="hh-home-edit-favorites"
-                  className={s.panelActionBtn}
-                  onClick={() => setPickerOpen(true)}
-                >
-                  <SlidersHorizontal size={12} />
-                  <span>编辑常用</span>
-                </button>
-              </div>
 
-              {pinnedTools.length === 0 ? (
-                <div className={s.emptyBlock}>
-                  <span>还没有收藏常用工具，将每天高频使用的工具固定在此处可一键直达</span>
-                  <Button size="sm" variant="secondary" icon={<Plus size={13} />} onClick={() => setPickerOpen(true)}>
-                    挑选常用工具
-                  </Button>
-                </div>
-              ) : (
                 <div className={s.favPills}>
                   {pinnedTools.map((t) => {
                     const Icon = t.Icon;
@@ -543,8 +538,8 @@ export default function Home(_props: ToolPageProps) {
                     <span>添加</span>
                   </button>
                 </div>
-              )}
-            </section>
+              </section>
+            )}
 
             {/* 最近今日排期任务 */}
             <section className={s.deskPanel} aria-label="最近今日排期任务">

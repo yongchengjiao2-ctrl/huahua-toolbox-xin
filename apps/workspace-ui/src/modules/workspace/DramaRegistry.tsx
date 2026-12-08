@@ -55,6 +55,8 @@ interface DramaRegistryItem {
   stageLabel?: string;
   dueDate: string;
   isOverdue: boolean;
+  shareLink?: string;
+  sourceUrl?: string;
   notes?: string;
   updatedAt?: string;
 }
@@ -67,6 +69,28 @@ interface LiveMetricBrief {
   playCount?: number | null;
   rankLabel?: string;
   sourcePlatform?: string;
+  shareLink?: string;
+}
+
+function extractFirstHttpUrl(raw?: string): string {
+  const txt = String(raw || "").trim();
+  if (!txt) return "";
+  const m = txt.match(/https?:\/\/[^\s"'<>，。；！）)】\]]+/i);
+  return m ? m[0].replace(/[.,;!?]+$/, "") : "";
+}
+
+function resolveRegistryDramaUrl(r: DramaRegistryItem, m?: LiveMetricBrief): string {
+  const direct =
+    extractFirstHttpUrl(r.shareLink) ||
+    extractFirstHttpUrl(r.sourceUrl) ||
+    extractFirstHttpUrl(m?.shareLink) ||
+    extractFirstHttpUrl(r.notes);
+  if (direct) return direct;
+  const cleanTitle = (r.title || "").replace(/[《》]/g, "").trim();
+  if (/tiktok/i.test(`${m?.sourcePlatform || ""} ${r.notes || ""}`)) {
+    return `https://www.tiktok.com/search/video?q=${encodeURIComponent(cleanTitle)}`;
+  }
+  return `https://www.douyin.com/search/${encodeURIComponent(`${cleanTitle} 短剧`)}?type=video`;
 }
 
 const STAGE_OPTIONS = [
@@ -96,6 +120,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
   const [fReviewer, setFReviewer] = useState("");
   const [fDueDate, setFDueDate] = useState(() => todayStr(7));
   const [fStage, setFStage] = useState("pending");
+  const [fShareLink, setFShareLink] = useState("");
   const [fNotes, setFNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -163,6 +188,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
     setFReviewer("");
     setFDueDate(todayStr(7));
     setFStage("pending");
+    setFShareLink("");
     setFNotes("");
     setDialogOpen(true);
   }
@@ -178,6 +204,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
     setFReviewer(it.reviewer || "");
     setFDueDate(it.dueDate || todayStr(7));
     setFStage(it.stage || "pending");
+    setFShareLink(it.shareLink || it.sourceUrl || extractFirstHttpUrl(it.notes));
     setFNotes(it.notes || "");
     setDialogOpen(true);
   }
@@ -286,6 +313,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       toast.warning("请填写剧集项目名称");
       return;
     }
+    const cleanUrl = extractFirstHttpUrl(fShareLink) || fShareLink.trim();
     setSaving(true);
     try {
       await api("/api/v1/studio/drama-registry", {
@@ -301,6 +329,8 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
           reviewer: fReviewer.trim(),
           dueDate: fDueDate,
           stage: fStage,
+          shareLink: cleanUrl,
+          sourceUrl: cleanUrl,
           notes: fNotes.trim(),
         },
       });
@@ -350,6 +380,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
           group: "台账登记剧集",
           title: it.title,
           season: it.season || 1,
+          shareUrl: extractFirstHttpUrl(it.shareLink || it.sourceUrl || it.notes) || undefined,
           saveSnapshot: true,
         },
       });
@@ -412,7 +443,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       {
         key: "liveMetrics",
         title: "全网实时数据",
-        width: 210,
+        width: 200,
         render: (r) => {
           const m = getLiveMetric(r);
           if (!m || (!m.heat && !m.playCount && !m.rankLabel)) {
@@ -435,7 +466,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       {
         key: "progress",
         title: "集数交付进度",
-        width: 190,
+        width: 180,
         sortValue: (r) => (r.totalEpisodes ? r.deliveredEpisodes / r.totalEpisodes : 0),
         render: (r) => {
           const pct = r.totalEpisodes > 0 ? Math.min(100, Math.round((r.deliveredEpisodes / r.totalEpisodes) * 100)) : 0;
@@ -486,14 +517,14 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       {
         key: "dueDate",
         title: "截止日期",
-        width: 112,
+        width: 108,
         sortValue: (r) => r.dueDate || "",
         render: (r) => <span className={r.isOverdue ? `${ws.mono} hh-danger` : ws.mono}>{r.dueDate || "—"}</span>,
       },
       {
         key: "stage",
         title: "当前环节流转",
-        width: 132,
+        width: 126,
         sortValue: (r) => r.stage,
         render: (r) => (
           <Select
@@ -508,47 +539,61 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       },
       {
         key: "actions",
-        title: "操作",
-        width: 210,
+        title: "直达与操作",
+        width: 284,
         align: "right",
-        render: (r) => (
-          <div className="hh-row hh-gap-1" style={{ justifyContent: "flex-end" }}>
-            <Button
-              size="sm"
-              variant="soft"
-              icon={<Radar size={12} />}
-              loading={collectingId === r.id}
-              onClick={(e) => {
-                e.stopPropagation();
-                void handleCollectRow(r);
-              }}
-            >
-              无链实采
-            </Button>
-            <IconButton
-              size="sm"
-              label="编辑项目详情"
-              onClick={(e) => {
-                e.stopPropagation();
-                openEditDialog(r);
-              }}
-            >
-              <Pencil size={14} />
-            </IconButton>
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<Trash2 size={13} />}
-              style={{ color: "var(--danger, #c93b2b)" }}
-              onClick={(e) => {
-                e.stopPropagation();
-                openDeleteConfirm(r);
-              }}
-            >
-              删除
-            </Button>
-          </div>
-        ),
+        render: (r) => {
+          const directUrl = resolveRegistryDramaUrl(r, getLiveMetric(r));
+          return (
+            <div className="hh-row hh-gap-1" style={{ justifyContent: "flex-end" }}>
+              <Button
+                size="sm"
+                variant="primary"
+                title={`一键直达观看《${r.title}》`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  window.open(directUrl, "_blank", "noopener,noreferrer");
+                }}
+              >
+                直达短剧 ↗
+              </Button>
+              <Button
+                size="sm"
+                variant="soft"
+                icon={<Radar size={12} />}
+                loading={collectingId === r.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleCollectRow(r);
+                }}
+              >
+                无链实采
+              </Button>
+              <IconButton
+                size="sm"
+                label="编辑项目详情"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openEditDialog(r);
+                }}
+              >
+                <Pencil size={14} />
+              </IconButton>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Trash2 size={13} />}
+                style={{ color: "var(--danger, #c93b2b)" }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openDeleteConfirm(r);
+                }}
+              >
+                删除
+              </Button>
+            </div>
+          );
+        },
       },
     ],
     [busyId, collectingId, metricMap] // eslint-disable-line react-hooks/exhaustive-deps
@@ -702,6 +747,13 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
           </Field>
           <Field label="审片负责人" className="hh-span-all">
             <Input value={fReviewer} onChange={(e) => setFReviewer(e.target.value)} placeholder="负责成片审验成员" />
+          </Field>
+          <Field label="短剧直达链接（红果 / 抖音 / TikTok 原剧链接，可选）" className="hh-span-all">
+            <Input
+              value={fShareLink}
+              onChange={(e) => setFShareLink(e.target.value)}
+              placeholder="粘贴红果分享链接或平台原剧链接，列表点击「直达短剧 ↗」一键观看（留空自动直联平台同剧视频）"
+            />
           </Field>
           <Field label="交付备注" className="hh-span-all">
             <Textarea rows={2} value={fNotes} onChange={(e) => setFNotes(e.target.value)} placeholder="补充交付要求或风险提示…" />

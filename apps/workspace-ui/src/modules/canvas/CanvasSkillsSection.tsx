@@ -164,16 +164,14 @@ export function CanvasSkillsSection({
     }
   };
 
-  // 打戏提示词工坊表单状态
+  // 打戏提示词工坊表单状态（默认空白，通过 placeholder 提供引导）
   const [actionStyle, setActionStyle] = useState("wuxia_sword");
-  const [weaponElem, setWeaponElem] = useState("断魂唐刀 · 飞雪寒芒火星");
+  const [weaponElem, setWeaponElem] = useState("");
   const [cameraMove, setCameraMove] = useState("低角度贴身手持跟拍 + 急推刀锋特写");
   const [rhythm, setRhythm] = useState("15秒高密度快打（前2秒接敌）");
-  const [environment, setEnvironment] = useState("暴风雪古刹青石庭院");
+  const [environment, setEnvironment] = useState("");
   const [targetEngine, setTargetEngine] = useState("Seedance 2.0 / 可灵 / 即梦通用");
-  const [storyInput, setStoryInput] = useState(
-    "暴风雪破庙庭院中，白衣剑客拔剑横挡玄甲刀客的重劈，火星与积雪炸开；白衣剑客借力旋身踏柱跃起，反手一剑破开寒霜气浪将对手逼退三步。"
-  );
+  const [storyInput, setStoryInput] = useState("");
   const [generatingCombat, setGeneratingCombat] = useState(false);
   const [combatSegments, setCombatSegments] = useState<CombatSegmentOut[]>([]);
   const [combatCombined, setCombatCombined] = useState("");
@@ -319,6 +317,8 @@ export function CanvasSkillsSection({
       toast.warning("请先输入动作或打斗剧情描述");
       return;
     }
+    const safeWeapon = weaponElem.trim() || "主兵器与凌厉劲风";
+    const safeEnv = environment.trim() || "高反差电影光影战场";
     setGeneratingCombat(true);
     try {
       const res = await api.post<{
@@ -335,7 +335,7 @@ export function CanvasSkillsSection({
           durationMode: "按剧情自动拆分（每段≤15秒）",
           cameraPreset: cameraMove,
           rhythmPreset: rhythm,
-          environment,
+          environment: safeEnv,
           targetTotalSec: 20,
           maxSegmentSec: 15,
         },
@@ -357,9 +357,9 @@ export function CanvasSkillsSection({
           durationSec: 6,
           timeRangeLabel: "00:00 - 00:06",
           cameraWork: cameraMove,
-          strikePhysics: `${weaponElem}碰撞爆发冷暖火花，受击后仰重心下沉滑行半步`,
-          environmentVfx: `${environment}，冲击气浪卷起地面雪沫与碎屑`,
-          fullPrompt: `[${targetEngine} 动态打戏镜头 1 · 6s] 场景：${environment}。运镜：${cameraMove}。动作调度：${storyInput.trim().slice(0, 90)}。物理细节：${weaponElem}高速交击迸发火星，快门模糊自然，人物服饰随劲风翻飞，角色五官与服装严格保持一致。`,
+          strikePhysics: `${safeWeapon}碰撞爆发冷暖火花，受击后仰重心下沉滑行半步`,
+          environmentVfx: `${safeEnv}，冲击气浪卷起地面碎屑与烟尘`,
+          fullPrompt: `[${targetEngine} 动态打戏镜头 1 · 6s] 场景：${safeEnv}。运镜：${cameraMove}。动作调度：${storyInput.trim().slice(0, 90)}。物理细节：${safeWeapon}高速交击迸发火星，快门模糊自然，人物服饰随劲风翻飞，角色五官与服装严格保持一致。`,
         },
         {
           index: 2,
@@ -368,8 +368,8 @@ export function CanvasSkillsSection({
           timeRangeLabel: "00:06 - 00:12",
           cameraWork: "360°环绕交锋转低机位仰拍定格",
           strikePhysics: "蓄力 0.4s 顿帧后瞬发破防斩击，气浪向外扩散",
-          environmentVfx: `${environment}光影剧烈明暗交替`,
-          fullPrompt: `[${targetEngine} 动态打戏镜头 2 · 6s] 承接上镜动作惯性，360度环绕跟拍主角旋身变招反击，${weaponElem}划出清晰轨迹破开气浪，微慢镜蓄力后瞬发终结一击，镜头急推主角冷冽眼神定格。`,
+          environmentVfx: `${safeEnv}光影剧烈明暗交替`,
+          fullPrompt: `[${targetEngine} 动态打戏镜头 2 · 6s] 承接上镜动作惯性，360度环绕跟拍主角旋身变招反击，${safeWeapon}划出清晰轨迹破开气浪，微慢镜蓄力后瞬发终结一击，镜头急推主角冷冽眼神定格。`,
         },
       ];
       setCombatSegments(localSegs);
@@ -381,6 +381,12 @@ export function CanvasSkillsSection({
   };
 
   const handlePushCombatToCanvas = () => {
+    if (!storyInput.trim() && combatSegments.length === 0) {
+      toast.warning("请先输入打斗剧情或点击「生成动态打戏运镜词」");
+      return;
+    }
+    const safeWeapon = weaponElem.trim() || "主兵器与凌厉劲风";
+    const safeEnv = environment.trim() || "实战动作场景";
     const ts = Date.now().toString(36);
     const segs =
       combatSegments.length > 0
@@ -391,7 +397,7 @@ export function CanvasSkillsSection({
               title: "打戏核心交锋镜头",
               durationSec: 6,
               timeRangeLabel: "0-6s",
-              fullPrompt: `[${targetEngine}] ${environment}，${cameraMove}，${weaponElem}：${storyInput}`,
+              fullPrompt: `[${targetEngine}] ${safeEnv}，${cameraMove}，${safeWeapon}：${storyInput.trim()}`,
             },
           ];
 
@@ -401,18 +407,18 @@ export function CanvasSkillsSection({
       {
         id: combatNodeId,
         kind: "combat",
-        title: `打戏强化 · ${environment.slice(0, 10)}`,
-        prompt: storyInput,
+        title: `打戏强化 · ${safeEnv.slice(0, 10)}`,
+        prompt: storyInput.trim(),
         textContent: combatCombined || segs[0].fullPrompt,
         selectedModel: "seedance-combat-enhancer",
         producedModel: "seedance-combat-2.0",
         combatSpec: {
           ...DEFAULT_COMBAT_SPEC,
           actionStyle,
-          weaponElement: weaponElem,
+          weaponElement: weaponElem.trim(),
           cameraMovement: cameraMove,
           rhythm,
-          environment,
+          environment: environment.trim(),
         },
         x: 72,
         y: 140,

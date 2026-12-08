@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "@/core/api";
 import { authMediaUrl } from "@/core/conn";
-import { Badge, Button, Field, Input, Select, Textarea, toast } from "@/ui";
+import { Badge, Button, EmptyState, Field, Input, Select, Textarea, toast } from "@/ui";
 import type { MediaAsset } from "@/modules/skills/mediaTypes";
 import {
   ASPECT_RATIO_OPTIONS,
@@ -31,70 +31,18 @@ interface CanvasStoryboardSectionProps {
   onSpawnPipeline: (input: SpawnPipelineInput) => void;
 }
 
-const SAMPLE_EPISODE_SCRIPT = `【第01集 · 雨夜破局】
-暴雨倾盆的江城金融大厦顶层落地窗前，沈知意一身剪裁利落的黑色西装转身直面顾氏董事局众人，将加密账本重重拍在长桌上。
-顾寒舟推开会议室大门缓步走入，目光深沉锁定沈知意，低声开口：“你终于还是回来了。”
-沈知意冷笑抬眸直视顾寒舟：“属于沈家的每一分股权，今天我都要亲手拿回来。”
-窗外闪电划破夜空照亮两人紧绷的对峙侧影，会议室气氛剑拔弩张。`;
-
-const INITIAL_SHOTS: StoryboardShotRow[] = [
-  {
-    id: "shot_init_1",
-    shotNo: 1,
-    shotSize: "全景",
-    cameraMotion: "推镜头",
-    characterIds: ["char_1"],
-    visualPrompt: "9:16竖屏短剧高质感内景，暴雨夜摩天大楼顶层会议室落地窗前，身着黑色利落西装的女主沈知意转身将账本拍在会议长桌上，冷暖光影对比强烈。",
-    dialogue: "",
-    durationSec: 5,
-  },
-  {
-    id: "shot_init_2",
-    shotNo: 2,
-    shotSize: "中景",
-    cameraMotion: "环绕跟拍",
-    characterIds: ["char_2"],
-    visualPrompt: "会议室厚重双门推开，身着深灰高定大衣的顾寒舟逆光缓步走入，走廊暖金轮廓光勾勒高挑身形，神情深沉克制。",
-    dialogue: "你终于还是回来了。",
-    durationSec: 5,
-  },
-  {
-    id: "shot_init_3",
-    shotNo: 3,
-    shotSize: "特写",
-    cameraMotion: "过肩对拍",
-    characterIds: ["char_1", "char_2"],
-    visualPrompt: "过顾寒舟肩部拍向沈知意面部大特写，窗外闪电冷光掠过她凌厉清冷的双眼，微扬嘴角目光锋利如刃，电影浅景深。",
-    dialogue: "属于沈家的每一分股权，今天我都要亲手拿回来。",
-    durationSec: 5,
-  },
-];
-
 export function CanvasStoryboardSection({ onSpawnPipeline }: CanvasStoryboardSectionProps) {
-  const [episodeTitle, setEpisodeTitle] = useState("第01集 · 雨夜破局");
+  const [episodeTitle, setEpisodeTitle] = useState("");
   const [aspectRatio, setAspectRatio] = useState("9:16");
-  const [scriptText, setScriptText] = useState(SAMPLE_EPISODE_SCRIPT);
+  const [scriptText, setScriptText] = useState("");
   const [splitting, setSplitting] = useState(false);
 
-  const [anchors, setAnchors] = useState<CharacterAnchor[]>([
-    {
-      id: "char_1",
-      name: "沈知意",
-      roleTag: "女主",
-      descriptor: "26岁都市清冷女主，剪裁利落黑色西装，高智感精致五官，眼神坚定锐利",
-    },
-    {
-      id: "char_2",
-      name: "顾寒舟",
-      roleTag: "男主",
-      descriptor: "29岁豪门执掌人，深灰羊绒大衣配银框眼镜，轮廓立体冷峻，气场沉稳",
-    },
-  ]);
+  const [anchors, setAnchors] = useState<CharacterAnchor[]>([]);
 
   const [vaultImages, setVaultImages] = useState<MediaAsset[]>([]);
   const [newCharName, setNewCharName] = useState("");
   const [newCharDesc, setNewCharDesc] = useState("");
-  const [shots, setShots] = useState<StoryboardShotRow[]>(INITIAL_SHOTS);
+  const [shots, setShots] = useState<StoryboardShotRow[]>([]);
 
   // 加载花花图像资产库中的真实角色/参考图资产供一键绑定为角色锚点
   useEffect(() => {
@@ -240,7 +188,7 @@ export function CanvasStoryboardSection({ onSpawnPipeline }: CanvasStoryboardSec
         shotSize: "中景",
         cameraMotion: "推镜头",
         characterIds: anchors[0] ? [anchors[0].id] : [],
-        visualPrompt: `${aspectRatio}电影短剧画面，人物神态细腻，侧逆光立体构图。`,
+        visualPrompt: "",
         dialogue: "",
         durationSec: 5,
       },
@@ -254,6 +202,7 @@ export function CanvasStoryboardSection({ onSpawnPipeline }: CanvasStoryboardSec
       return;
     }
 
+    const epTitle = episodeTitle.trim() || "未命名分集";
     const ts = Date.now().toString(36);
     const nodes: CanvasNode[] = [];
     const edges: CanvasEdge[] = [];
@@ -263,7 +212,7 @@ export function CanvasStoryboardSection({ onSpawnPipeline }: CanvasStoryboardSec
     nodes.push({
       id: scriptNodeId,
       kind: "script",
-      title: `${episodeTitle} · 总剧本`,
+      title: `${epTitle} · 总剧本`,
       prompt: scriptText.trim(),
       selectedModel: "deepseek-chat",
       x: 64,
@@ -379,7 +328,7 @@ export function CanvasStoryboardSection({ onSpawnPipeline }: CanvasStoryboardSec
     nodes.push({
       id: asmNodeId,
       kind: "assembly",
-      title: `${episodeTitle} · 成片汇总`,
+      title: `${epTitle} · 成片汇总`,
       prompt: `汇总本集 ${shots.length} 个连续分镜画面、动态视频与配音节点，支持按序预览与一键进入花花剪辑。`,
       selectedModel: "huahua-shot-assembler",
       x: 1504,
@@ -388,7 +337,7 @@ export function CanvasStoryboardSection({ onSpawnPipeline }: CanvasStoryboardSec
     });
 
     onSpawnPipeline({
-      canvasTitle: episodeTitle.trim() || "短剧分镜画布",
+      canvasTitle: epTitle,
       createFreshCanvas: true,
       nodes,
       edges,
@@ -561,6 +510,14 @@ export function CanvasStoryboardSection({ onSpawnPipeline }: CanvasStoryboardSec
               </Button>
             </div>
           </div>
+
+          {shots.length === 0 ? (
+            <EmptyState
+              compact
+              title="暂无分镜镜头"
+              description="在上方粘贴单集剧情并点击「智能拆解分镜表」，或点击右上角「新增分镜行」手动创建镜头。"
+            />
+          ) : null}
 
           <div className={s.shotTableWrap}>
             {shots.map((sh, idx) => (

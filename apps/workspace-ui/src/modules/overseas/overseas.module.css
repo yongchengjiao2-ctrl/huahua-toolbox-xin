@@ -1649,3 +1649,33 @@
   line-height: 1.5;
 }
 
+/* 中等窗口（如 1160×740）视口级自适应防裁切兜底 */
+@media (max-width: 1320px) {
+  .filterRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .searchWrap {
+    grid-column: span 2;
+  }
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .radarSummaryStrip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-2);
+  }
+  .radarStatCard {
+    padding: 10px 12px;
+  }
+  .whyHotPanel {
+    padding: var(--sp-3) var(--sp-4);
+  }
+  .whyHotGrid3 {
+    grid-template-columns: repeat(auto-fit, minmax(256px, 1fr));
+  }
+  .miniPlayerLeft {
+    max-width: 210px;
+  }
+}
+
+

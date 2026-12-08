@@ -29,6 +29,7 @@ import { CanvasHomeSection } from "./CanvasHomeSection";
 import { CanvasInspector } from "./CanvasInspector";
 import { CanvasManagerView } from "./CanvasManagerView";
 import { CanvasModals } from "./CanvasModals";
+import { CanvasSidePlugins } from "./CanvasSidePlugins";
 import { CanvasSkillsSection } from "./CanvasSkillsSection";
 import { CanvasStage } from "./CanvasStage";
 import { CanvasStoryboardSection } from "./CanvasStoryboardSection";
@@ -63,12 +64,24 @@ export default function CollabCanvas(_props: ToolPageProps) {
   const workspaceBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [pluginsOpen, setPluginsOpen] = useState(false);
   const [workspacePopoverOpen, setWorkspacePopoverOpen] = useState(false);
   const [composerRefs, setComposerRefs] = useState<ComposerRefAsset[]>([]);
   const [fallbackPoints, setFallbackPoints] = useState<number | null>(null);
   const [refreshingPts, setRefreshingPts] = useState(false);
   const initializedWidthRef = useRef(false);
   const handledImportNonceRef = useRef("");
+
+  const handleTogglePlugins = useCallback(() => {
+    setPluginsOpen((prev) => {
+      const next = !prev;
+      const w = shellRef.current?.clientWidth || 0;
+      if (next && w > 0 && w < 1260) {
+        setInspectorOpen(false);
+      }
+      return next;
+    });
+  }, []);
 
   // 确保彻底关闭任何遗留桌面原生子窗口覆盖层，杜绝原生窗口遮挡界面
   useEffect(() => {
@@ -80,7 +93,7 @@ export default function CollabCanvas(_props: ToolPageProps) {
     if (initializedWidthRef.current) return;
     initializedWidthRef.current = true;
     const w = shellRef.current?.clientWidth || 0;
-    if (w > 0 && w < 860) setInspectorOpen(false);
+    if (w > 0 && w < 960) setInspectorOpen(false);
   }, []);
 
   // 同步当前用户积分余额（优先读取会话会员状态，兼容 /api/v1/membership/me 或预检状态回退）
@@ -477,6 +490,22 @@ export default function CollabCanvas(_props: ToolPageProps) {
 
         {/* ==================== 2. 主工作台视口 ==================== */}
         <main className={s.mainViewport}>
+          {!(
+            ctrl.section === "canvas" &&
+            ctrl.canvasSubView === "editor" &&
+            (ctrl.storageMode !== "personal" || Boolean(ctrl.room))
+          ) &&
+            !pluginsOpen && (
+              <button
+                type="button"
+                className={s.floatingPluginsDockBtn}
+                onClick={handleTogglePlugins}
+                title="打开右侧工具箱全能小插件侧边栏"
+              >
+                <span>🧩 画布小插件</span>
+              </button>
+            )}
+
           {/* Section 1: 创作（多模态快速创作器 + 4 快捷卡 + 最近画布 + 灵感大厅） */}
           {ctrl.section === "home" && (
             <CanvasHomeSection
@@ -502,7 +531,7 @@ export default function CollabCanvas(_props: ToolPageProps) {
 
           {/* Section 3: 自由画布（我的画布管理网格 + 全视口无限节点连线编辑器） */}
           {ctrl.section === "canvas" &&
-            (ctrl.canvasSubView === "manager" ? (
+            (ctrl.canvasSubView === "manager" || (ctrl.storageMode === "personal" && !ctrl.room) ? (
               <CanvasManagerView
                 storageMode={ctrl.storageMode}
                 onChangeStorageMode={(m) => ctrl.setStorageMode(m)}
@@ -543,7 +572,18 @@ export default function CollabCanvas(_props: ToolPageProps) {
                   gridSnap={ctrl.gridSnap}
                   onToggleGridSnap={() => ctrl.setGridSnap((v) => !v)}
                   inspectorOpen={inspectorOpen}
-                  onToggleInspector={() => setInspectorOpen((v) => !v)}
+                  onToggleInspector={() => {
+                    setInspectorOpen((prev) => {
+                      const next = !prev;
+                      const w = shellRef.current?.clientWidth || 0;
+                      if (next && w > 0 && w < 1260) {
+                        setPluginsOpen(false);
+                      }
+                      return next;
+                    });
+                  }}
+                  pluginsOpen={pluginsOpen}
+                  onTogglePlugins={handleTogglePlugins}
                   onBackToManager={() => ctrl.setCanvasSubView("manager")}
                   onRenameCanvas={(nextName) => ctrl.renameActiveCanvas(nextName)}
                   view={ctrl.view}
@@ -662,6 +702,20 @@ export default function CollabCanvas(_props: ToolPageProps) {
             />
           )}
         </main>
+
+        {/* ==================== 3. 右侧工具箱全能小插件侧边栏（340px 宽，不遮挡左栏与自由画布） ==================== */}
+        <CanvasSidePlugins
+          open={pluginsOpen}
+          onClose={() => setPluginsOpen(false)}
+          onInsertNode={(kind, overrides) => {
+            const id = ctrl.addNodeOfKind(kind, overrides);
+            if (id) {
+              ctrl.setSection("canvas");
+              ctrl.setCanvasSubView("editor");
+              toast.success(`已生成「${overrides.title || "新节点"}」入画布`);
+            }
+          }}
+        />
 
         {/* 统一弹窗层（资产快选 / 媒体灯箱 / 团队房间邀请码 / 历史快照 / 审片批注） */}
         <CanvasModals

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Clapperboard,
@@ -79,6 +79,7 @@ export function CanvasHomeSection({
   const [resolution, setResolution] = useState("1080P");
   const [durationSec, setDurationSec] = useState(5);
   const [inspCat, setInspCat] = useState<string>("全部");
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
   const filteredInspirations = useMemo(() => {
     if (inspCat === "全部") return INSPIRATION_GALLERY;
@@ -543,6 +544,7 @@ export function CanvasHomeSection({
 
             {/* 创作提示词输入 */}
             <textarea
+              ref={composerRef}
               className={s.composerTextarea}
               value={prompt}
               placeholder={MODE_PLACEHOLDERS[composerMode]}
@@ -645,9 +647,7 @@ export function CanvasHomeSection({
             className={s.starterCard}
             onClick={() => {
               setComposerMode("video");
-              setPrompt(
-                "9:16竖屏短剧首镜，暮色天台微风吹动女主风衣与长发，暖金色落日逆光勾勒侧颜，镜头由中景平稳推向眼部特写，电影级浅景深。"
-              );
+              composerRef.current?.focus();
             }}
           >
             <div className={s.starterIconBox} style={{ background: "rgba(217, 119, 6, 0.12)", color: "#D97706" }}>

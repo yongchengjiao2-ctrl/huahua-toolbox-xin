@@ -1,76 +1,186 @@
-import { memo, useEffect, useMemo, useState, type CSSProperties } from "react";
-import { ExternalLink, Maximize2, X } from "lucide-react";
-import { openDetachedTool } from "@/core/desktop";
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  ExternalLink,
+  GripVertical,
+  Maximize2,
+  Move,
+  X,
+} from "lucide-react";
+import { isInDesktopShell, openDetachedTool } from "@/core/desktop";
 import { clsx } from "@/core/format";
 import { useWindows, WindowContext, type WinState } from "@/core/window";
-import type { ResolvedTool } from "@/registry/tools";
+import { SPACES, type ResolvedTool, type SpaceId } from "@/registry/tools";
+import { Menu, type MenuItemDef } from "@/ui";
+import {
+  launchHuahuaEditIfDesktop,
+  SPLIT_PRESETS,
+  SPLIT_PRESET_MAP,
+  useDesk,
+  type NamedSlotPosition,
+} from "./deskStore";
 import { ToolHost } from "./ToolHost";
 
-/** 工具内容：memo 隔离，切换工具或分框聚焦时不无谓重渲染工具内部树 */
+/** 工具内容：memo 隔离，切换工具、台前调度或自由分屏换位时不无谓重渲染工具内部树，100% DOM 保活 */
 const StageBody = memo(function StageBody({ tool }: { tool: ResolvedTool }) {
   return <ToolHost tool={tool} />;
 });
 
-/**
- * 舞台保活面板（支持单框全铺 & 苹果式自由分框聚焦放大）：
- * - 切走其他工具或切换分框主次位置时保持同一 DOM 节点与 React key，视频进度、时间线、草稿与滚动位置 100% 保留；
- * - 多框模式下点击任意次级框，立即将其平滑放大为主焦点舞台。
- */
-export const WindowFrame = memo(function WindowFrame({ win, tool }: { win: WinState; tool: ResolvedTool }) {
+const NAMED_DIRECTIONS: Array<{ pos: NamedSlotPosition; label: string }> = [
+  { pos: "left", label: "移至左侧" },
+  { pos: "right", label: "移至右侧" },
+  { pos: "top-left", label: "移至左上" },
+  { pos: "top-right", label: "移至右上" },
+  { pos: "bottom-left", label: "移至左下" },
+  { pos: "bottom-right", label: "移至右下" },
+];
+
+export interface WindowFrameProps {
+  win: WinState;
+  tool: ResolvedTool;
+  selectableTools?: ResolvedTool[];
+  openIds?: Set<string>;
+  draggingSlot?: number | null;
+  onSlotDragStart?: (slotIdx: number) => void;
+  onSlotDragEnd?: () => void;
+}
+
+export const WindowFrame = memo(function WindowFrame({
+  win,
+  tool,
+  selectableTools = [],
+  openIds,
+  draggingSlot = null,
+  onSlotDragStart,
+  onSlotDragEnd,
+}: WindowFrameProps) {
   const focused = useWindows((s) => s.focusedId === win.id);
-  const multiFrame = useWindows((s) => s.multiFrame);
-  const frameIds = useWindows((s) => s.frameIds);
   const focusWin = useWindows((s) => s.focus);
-  const removeFrameTool = useWindows((s) => s.removeFrameTool);
+  const closeWin = useWindows((s) => s.close);
 
-  const isMulti = multiFrame && frameIds.length >= 2;
-  const inMultiSet = isMulti && frameIds.includes(win.id);
-  const active = focused && win.mode !== "min";
-  const visible = isMulti ? inMultiSet && win.mode !== "min" : active;
+  const layoutMode = useDesk((s) => s.layoutMode);
+  const splitPreset = useDesk((s) => s.splitPreset);
+  const splitSlots = useDesk((s) => s.splitSlots);
+  const activeSlotIndex = useDesk((s) => s.activeSlotIndex);
+  const stageSwapSeq = useDesk((s) => s.stageSwapSeq);
 
-  const sideIds = useMemo(
-    () => (isMulti ? frameIds.filter((fid) => fid !== useWindows.getState().focusedId) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isMulti, frameIds, focused]
+  const setSplitSlotTool = useDesk((s) => s.setSplitSlotTool);
+  const swapSplitSlots = useDesk((s) => s.swapSplitSlots);
+  const moveSplitSlotToNamedPos = useDesk((s) => s.moveSplitSlotToNamedPos);
+  const setActiveSlotIndex = useDesk((s) => s.setActiveSlotIndex);
+  const maximizeSlotAsMain = useDesk((s) => s.maximizeSlotAsMain);
+  const exitMultiMode = useDesk((s) => s.exitMultiMode);
+
+  const [dragOver, setDragOver] = useState(false);
+  const [animatingSwap, setAnimatingSwap] = useState(false);
+  const prevSwapSeqRef = useRef(stageSwapSeq);
+
+  const presetDef = useMemo(
+    () => SPLIT_PRESET_MAP.get(splitPreset) || SPLIT_PRESETS[0],
+    [splitPreset]
   );
 
-  const gridStyle = useMemo<CSSProperties | undefined>(() => {
-    if (!inMultiSet) return undefined;
-    const sideCount = Math.max(1, frameIds.length - 1);
-    if (focused) {
-      return {
-        gridColumn: "1 / 2",
-        gridRow: `1 / span ${sideCount}`,
-      };
+  const slotIndex = useMemo(() => {
+    if (layoutMode !== "split") return -1;
+    return splitSlots.slice(0, presetDef.slotCount).indexOf(win.id);
+  }, [layoutMode, splitSlots, presetDef.slotCount, win.id]);
+
+  const inSplit = layoutMode === "split" && slotIndex >= 0 && win.mode !== "min";
+  const inMacStage = layoutMode === "stage" && focused && win.mode !== "min";
+  const activeSingle = layoutMode === "single" && focused && win.mode !== "min";
+  const visible = layoutMode === "split" ? inSplit : layoutMode === "stage" ? inMacStage : activeSingle;
+
+  // 苹果 Mac 台前调度切入主舞台时的平滑弹簧过渡
+  useEffect(() => {
+    if (!inMacStage) return;
+    if (prevSwapSeqRef.current !== stageSwapSeq) {
+      prevSwapSeqRef.current = stageSwapSeq;
     }
-    const idx = Math.max(0, sideIds.indexOf(win.id));
+    setAnimatingSwap(true);
+    const t = window.setTimeout(() => setAnimatingSwap(false), 310);
+    return () => window.clearTimeout(t);
+  }, [inMacStage, stageSwapSeq]);
+
+  const slotCell = inSplit ? presetDef.slots[slotIndex] : undefined;
+
+  const gridStyle = useMemo<CSSProperties | undefined>(() => {
+    if (!inSplit || !slotCell) return undefined;
     return {
-      gridColumn: "2 / 3",
-      gridRow: `${idx + 1} / ${idx + 2}`,
+      gridColumn: slotCell.gridColumn,
+      gridRow: slotCell.gridRow,
     };
-  }, [inMultiSet, frameIds.length, focused, sideIds, win.id]);
+  }, [inSplit, slotCell]);
 
   const [headerActionsEl, setHeaderActionsEl] = useState<HTMLElement | null>(() =>
     typeof document !== "undefined" ? document.getElementById("hh-page-actions") : null
   );
 
+  const isForeground = focused && win.mode !== "min";
+
   useEffect(() => {
-    if (!active) return;
+    if (!isForeground) return;
     const host = document.getElementById("hh-page-actions");
     if (host && host !== headerActionsEl) {
       setHeaderActionsEl(host);
     }
-  }, [active, headerActionsEl]);
+  }, [isForeground, headerActionsEl]);
 
   const ctx = useMemo(
     () => ({
       id: win.id,
-      actionsHost: active ? headerActionsEl : null,
+      actionsHost: isForeground ? headerActionsEl : null,
     }),
-    [win.id, active, headerActionsEl]
+    [win.id, isForeground, headerActionsEl]
   );
 
+  const groupedTools = useMemo(() => {
+    const bySpace = new Map<SpaceId, ResolvedTool[]>();
+    for (const sp of SPACES) bySpace.set(sp.id, []);
+    for (const t of selectableTools) {
+      if (t.id === "home" || t.hidden) continue;
+      bySpace.get(t.space)?.push(t);
+    }
+    return SPACES.filter((sp) => sp.id !== "home")
+      .map((sp) => ({ space: sp, items: bySpace.get(sp.id) || [] }))
+      .filter((g) => g.items.length > 0);
+  }, [selectableTools]);
+
+  const moveMenuItems = useMemo<MenuItemDef[]>(() => {
+    if (!inSplit) return [];
+    const items: MenuItemDef[] = [{ section: `当前布局（${presetDef.label}）槽位互换` }];
+    for (const cell of presetDef.slots) {
+      const isHere = cell.index === slotIndex;
+      items.push({
+        label: isHere ? `${cell.title}（当前位置）` : `${cell.moveLabel}（${cell.title}）`,
+        icon: <ArrowLeftRight size={13} />,
+        disabled: isHere,
+        onSelect: () => swapSplitSlots(slotIndex, cell.index),
+      });
+    }
+    items.push({ separator: true }, { section: "自由指定屏幕方位" });
+    for (const dir of NAMED_DIRECTIONS) {
+      const isCurrentDir = slotCell?.posKey === dir.pos;
+      items.push({
+        label: dir.label,
+        icon: <Move size={13} />,
+        disabled: isCurrentDir,
+        onSelect: () => moveSplitSlotToNamedPos(slotIndex, dir.pos),
+      });
+    }
+    return items;
+  }, [inSplit, presetDef, slotIndex, slotCell?.posKey, swapSplitSlots, moveSplitSlotToNamedPos]);
+
+  const handleDetach = () => {
+    if (tool.id === "huahua-edit" && isInDesktopShell()) {
+      launchHuahuaEditIfDesktop();
+      return;
+    }
+    openDetachedTool(tool.id, tool.name);
+  };
+
   const Icon = tool.Icon;
+  const isActiveSlot = inSplit && (activeSlotIndex === slotIndex || focused);
 
   return (
     <section
@@ -78,51 +188,230 @@ export const WindowFrame = memo(function WindowFrame({ win, tool }: { win: WinSt
       className={clsx(
         "hh-stage-pane",
         "hh-stage-pane--full",
-        inMultiSet && "hh-stage-pane--framed",
-        inMultiSet && (focused ? "hh-stage-pane--frame-primary" : "hh-stage-pane--frame-side"),
+        inMacStage && "hh-stage-pane--mac-main",
+        inMacStage && animatingSwap && "hh-stage-pane--mac-swap",
+        inSplit && "hh-stage-pane--split-slot",
+        inSplit && isActiveSlot && "hh-stage-pane--split-active",
+        inSplit && dragOver && "hh-stage-pane--split-dropover",
+        inSplit && draggingSlot === slotIndex && "hh-stage-pane--split-dragging",
         tool.def?.layout === "flush" && "hh-stage-pane--flush",
         !visible && "hh-stage-pane--hidden"
       )}
       aria-label={tool.name}
       aria-hidden={!visible}
       onPointerDownCapture={() => {
-        if (inMultiSet && !focused) {
-          focusWin(win.id);
+        if (inSplit) {
+          if (activeSlotIndex !== slotIndex) setActiveSlotIndex(slotIndex);
+          else if (!focused) focusWin(win.id);
         }
       }}
+      onDragOver={
+        inSplit
+          ? (e) => {
+              if (e.dataTransfer.types.includes("text/x-hh-slot")) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                if (!dragOver) setDragOver(true);
+              }
+            }
+          : undefined
+      }
+      onDragLeave={
+        inSplit
+          ? () => {
+              if (dragOver) setDragOver(false);
+            }
+          : undefined
+      }
+      onDrop={
+        inSplit
+          ? (e) => {
+              e.preventDefault();
+              setDragOver(false);
+              const rawFrom = e.dataTransfer.getData("text/x-hh-slot");
+              const fromIdx = Number.parseInt(rawFrom, 10);
+              if (!Number.isNaN(fromIdx) && fromIdx !== slotIndex) {
+                swapSplitSlots(fromIdx, slotIndex);
+              }
+              onSlotDragEnd?.();
+            }
+          : undefined
+      }
     >
-      {inMultiSet && (
-        <div
-          className={clsx("hh-frame-chrome", focused && "hh-frame-chrome--primary")}
-          onClick={() => {
-            if (!focused) focusWin(win.id);
-          }}
-        >
-          <div className="hh-frame-chrome__title">
-            <Icon size={13} />
-            <span className="hh-ellipsis">{tool.short || tool.name}</span>
-            {focused ? (
-              <span className="hh-frame-chrome__badge hh-frame-chrome__badge--on">主焦点</span>
-            ) : (
-              <span className="hh-frame-chrome__badge">
-                <Maximize2 size={10} /> 点击放大
-              </span>
-            )}
+      {/* ① 苹果 Mac 台前调度主舞台窗口顶栏 */}
+      {inMacStage && (
+        <div className="hh-mac-main-chrome">
+          <div className="hh-mac-main-chrome__left">
+            <div className="hh-mac-dots" aria-label="窗口控制">
+              <button
+                type="button"
+                className="hh-mac-dot hh-mac-dot--close"
+                title={`关闭「${tool.name}」`}
+                onClick={() => closeWin(win.id)}
+              />
+              <button
+                type="button"
+                className="hh-mac-dot hh-mac-dot--min"
+                title="退回单窗视图"
+                onClick={() => exitMultiMode(win.id)}
+              />
+              <button
+                type="button"
+                className="hh-mac-dot hh-mac-dot--max"
+                title="放大铺满全屏工作区"
+                onClick={() => exitMultiMode(win.id)}
+              />
+            </div>
+
+            <span className="hh-mac-main-chrome__title">
+              <Icon size={13} />
+              <span className="hh-ellipsis">{tool.name}</span>
+            </span>
+            <span className="hh-mac-main-chrome__pill">台前主舞台</span>
           </div>
-          <div className="hh-frame-chrome__ops" onClick={(e) => e.stopPropagation()}>
+
+          <div className="hh-mac-main-chrome__ops">
             <button
               type="button"
-              className="hh-frame-chrome__btn"
-              title="单独拎出为独立窗口"
-              onClick={() => openDetachedTool(tool.id, tool.name)}
+              className="hh-frame-chrome__text-btn"
+              title="拎出为独立窗口"
+              onClick={handleDetach}
             >
-              <ExternalLink size={12} />
+              <ExternalLink size={11} />
+              <span>拎出</span>
             </button>
             <button
               type="button"
+              className="hh-frame-chrome__text-btn hh-frame-chrome__text-btn--primary"
+              onClick={() => exitMultiMode(win.id)}
+            >
+              <Maximize2 size={11} />
+              <span>单窗铺满</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ② 自由分屏槽位标题栏（支持拖拽换位 + 内联切工具 + 移至任意方位 + 一键放大为主窗口） */}
+      {inSplit && slotCell && (
+        <div
+          className={clsx("hh-split-chrome", isActiveSlot && "hh-split-chrome--active")}
+          draggable
+          onDragStart={(e) => {
+            e.dataTransfer.setData("text/x-hh-slot", String(slotIndex));
+            e.dataTransfer.effectAllowed = "move";
+            onSlotDragStart?.(slotIndex);
+          }}
+          onDragEnd={() => {
+            setDragOver(false);
+            onSlotDragEnd?.();
+          }}
+        >
+          <div className="hh-split-chrome__left">
+            <span
+              className="hh-split-chrome__grip"
+              title="按住标题栏拖拽到其他分屏槽位即可自由互换位置"
+            >
+              <GripVertical size={13} />
+            </span>
+
+            <span className="hh-split-chrome__pos-badge">{slotCell.title}</span>
+
+            {/* 内联工具切换选择器 */}
+            <div className="hh-split-chrome__switcher" onClick={(e) => e.stopPropagation()}>
+              <Icon size={12} className="hh-split-chrome__tool-icon" />
+              <select
+                className="hh-split-chrome__select"
+                value={tool.id}
+                aria-label={`${slotCell.title}工具选择`}
+                onChange={(e) => setSplitSlotTool(slotIndex, e.target.value || null)}
+              >
+                {groupedTools.map(({ space, items }) => (
+                  <optgroup key={space.id} label={space.name}>
+                    {items.map((cand) => (
+                      <option key={cand.id} value={cand.id}>
+                        {openIds?.has(cand.id) ? "● " : ""}
+                        {cand.short || cand.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="hh-split-chrome__ops" onClick={(e) => e.stopPropagation()}>
+            {/* 双屏快捷互换 */}
+            {presetDef.slotCount === 2 && (
+              <button
+                type="button"
+                className="hh-frame-chrome__text-btn"
+                title={
+                  splitPreset === "lr-2"
+                    ? slotIndex === 0
+                      ? "移至右侧"
+                      : "移至左侧"
+                    : slotIndex === 0
+                      ? "移至下侧"
+                      : "移至上侧"
+                }
+                onClick={() => swapSplitSlots(0, 1)}
+              >
+                <ArrowLeftRight size={11} />
+                <span>
+                  {splitPreset === "lr-2"
+                    ? slotIndex === 0
+                      ? "移至右侧"
+                      : "移至左侧"
+                    : slotIndex === 0
+                      ? "移至下侧"
+                      : "移至上侧"}
+                </span>
+              </button>
+            )}
+
+            {/* 任意方位移动下拉菜单 */}
+            <Menu
+              width={216}
+              items={moveMenuItems}
+              trigger={
+                <button
+                  type="button"
+                  className="hh-frame-chrome__text-btn"
+                  title="自由选择将该窗口移至哪个位置"
+                >
+                  <Move size={11} />
+                  <span>位置</span>
+                  <ChevronDown size={11} />
+                </button>
+              }
+            />
+
+            {/* 一键放大为主窗口 */}
+            <button
+              type="button"
+              className="hh-frame-chrome__text-btn hh-frame-chrome__text-btn--primary"
+              title="将该槽位工具放大为主窗口"
+              onClick={() => maximizeSlotAsMain(slotIndex)}
+            >
+              <Maximize2 size={11} />
+              <span>放大为主窗口</span>
+            </button>
+
+            <button
+              type="button"
               className="hh-frame-chrome__btn"
-              title="移出分框"
-              onClick={() => removeFrameTool(win.id)}
+              title="拎出为独立窗口"
+              onClick={handleDetach}
+            >
+              <ExternalLink size={12} />
+            </button>
+
+            <button
+              type="button"
+              className="hh-frame-chrome__btn"
+              title="清空此分屏槽位（工具保持后台运行）"
+              onClick={() => setSplitSlotTool(slotIndex, null)}
             >
               <X size={12} />
             </button>

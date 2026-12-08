@@ -39,6 +39,7 @@ import {
   DOMESTIC_HOT_GENRES,
   enrichHotGenresWithBackend,
   formatGenreBreakdownForMemo,
+  resolveDomesticDramaUrl,
 } from "../tiktokHotData";
 import s from "../overseas.module.css";
 import st from "../intel.module.css";
@@ -64,6 +65,9 @@ interface HongguoHotDrama {
   favorites?: number | null;
   rankLabel?: string;
   detailUrl?: string;
+  sourceUrl?: string;
+  videoUrl?: string;
+  shareLink?: string;
 }
 
 interface HongguoHotPayload {
@@ -89,6 +93,9 @@ interface UnifiedDomesticRow {
   growthPct: number;
   coverUrl?: string;
   detailUrl?: string;
+  sourceUrl?: string;
+  videoUrl?: string;
+  shareLink?: string;
 }
 
 interface Props {
@@ -223,6 +230,10 @@ export function DomesticRankingTab({ refreshToken, initialSearch = "" }: Props) 
         heatText: formatHeatW(d.heatScore, d.heatDisplay),
         heatNum: Number(d.heatScore || 300),
         growthPct: Number(d.growthPct || 28.5),
+        sourceUrl: (d as any).sourceUrl,
+        videoUrl: (d as any).videoUrl,
+        shareLink: (d as any).shareLink,
+        detailUrl: (d as any).detailUrl,
       });
     }
 
@@ -253,6 +264,9 @@ export function DomesticRankingTab({ refreshToken, initialSearch = "" }: Props) 
         growthPct: Number(synthGrowth.toFixed(1)),
         coverUrl: h.coverUrl,
         detailUrl: h.detailUrl,
+        sourceUrl: h.sourceUrl,
+        videoUrl: h.videoUrl,
+        shareLink: h.shareLink,
       });
     });
 
@@ -512,7 +526,7 @@ export function DomesticRankingTab({ refreshToken, initialSearch = "" }: Props) 
                   <th style={{ width: 136 }}>实时热度</th>
                   <th style={{ width: 132 }}>涨幅趋势</th>
                   <th style={{ width: 118 }}>集数规格</th>
-                  <th style={{ width: 120, textAlign: "right" }}>监测操作</th>
+                  <th style={{ width: 212, textAlign: "right" }}>直达与监测</th>
                 </tr>
               </thead>
               <tbody>
@@ -520,6 +534,7 @@ export function DomesticRankingTab({ refreshToken, initialSearch = "" }: Props) 
                   const topCls =
                     row.rank === 1 ? st.rankTop1 : row.rank === 2 ? st.rankTop2 : row.rank === 3 ? st.rankTop3 : "";
                   const g = formatGrowthText(row.growthPct);
+                  const directUrl = resolveDomesticDramaUrl(row);
                   return (
                     <tr key={row.id}>
                       <td>
@@ -575,15 +590,25 @@ export function DomesticRankingTab({ refreshToken, initialSearch = "" }: Props) 
                         <div className={s.subMeta}>单集约 {row.avgEpisodeSec}s</div>
                       </td>
                       <td style={{ textAlign: "right" }}>
-                        <Button
-                          size="sm"
-                          variant="soft"
-                          icon={<Plus size={12} />}
-                          loading={trackingKey === row.title}
-                          onClick={() => void handleTrackDrama(row)}
-                        >
-                          加入监测
-                        </Button>
+                        <div className={s.rowActions} style={{ justifyContent: "flex-end" }}>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            title={`一键直达观看《${row.title}》`}
+                            onClick={() => window.open(directUrl, "_blank", "noopener,noreferrer")}
+                          >
+                            直达原剧 ↗
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="soft"
+                            icon={<Plus size={12} />}
+                            loading={trackingKey === row.title}
+                            onClick={() => void handleTrackDrama(row)}
+                          >
+                            加入监测
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );

@@ -1044,7 +1044,7 @@ func (s *Service) ListUnifiedMyDramas() []HomeDramaCard {
 
 	// 1. Seed from DramaMetrics entries
 	for _, d := range s.data.Dramas {
-		if d == nil {
+		if d == nil || isSyntheticDemoDramaEntry(d) {
 			continue
 		}
 		san := sanitizeDramaForView(d, false)

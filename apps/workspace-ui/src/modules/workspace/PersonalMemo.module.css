@@ -483,3 +483,26 @@
   place-items: center;
   padding: var(--sp-6);
 }
+
+/* 中等窗口（如 1160×740）紧凑双栏防挤压 */
+@media (max-width: 1320px) and (min-width: 861px) {
+  .studioShell {
+    grid-template-columns: 264px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1320px) {
+  .topBar {
+    padding: 6px 12px;
+  }
+  .paperScroll {
+    padding: 16px 20px 22px;
+  }
+  .paperTitleInput {
+    font-size: 20px;
+  }
+  .paperTextarea {
+    min-height: 240px;
+  }
+}
+

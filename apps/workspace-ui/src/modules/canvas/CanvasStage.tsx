@@ -98,6 +98,8 @@ interface CanvasStageProps {
   onToggleGridSnap: () => void;
   inspectorOpen: boolean;
   onToggleInspector: () => void;
+  pluginsOpen?: boolean;
+  onTogglePlugins?: () => void;
   onBackToManager: () => void;
   onRenameCanvas: (nextName: string) => void;
   view: View;
@@ -158,6 +160,8 @@ export function CanvasStage({
   onToggleGridSnap,
   inspectorOpen,
   onToggleInspector,
+  pluginsOpen,
+  onTogglePlugins,
   onBackToManager,
   onRenameCanvas,
   view,
@@ -742,6 +746,18 @@ export function CanvasStage({
 
         <span className={s.pillDivider} />
 
+        {onTogglePlugins && (
+          <Tooltip content={pluginsOpen ? "收起右侧画布小插件侧边栏" : "打开画布小插件（文案切分 / 封面构图 / 打戏 / 配音 / 曲库 / 便签 / 外部工具）"}>
+            <button
+              type="button"
+              className={clsx(s.floatIconBtn, pluginsOpen && s.floatIconBtnActive)}
+              onClick={onTogglePlugins}
+            >
+              <span>🧩 画布小插件</span>
+            </button>
+          </Tooltip>
+        )}
+
         <Tooltip content={inspectorOpen ? "收起右侧节点属性面板" : "展开右侧节点属性面板"}>
           <button
             type="button"
@@ -952,7 +968,7 @@ export function CanvasStage({
                       title="一键打开花花剪辑"
                       onClick={(ev) => {
                         ev.stopPropagation();
-                        navigate("codex-edit");
+                        navigate("huahua-edit");
                       }}
                     >
                       <Scissors size={11} />
@@ -996,7 +1012,11 @@ export function CanvasStage({
                 </div>
               )}
 
-              {n.prompt && <div className={s.nodePrompt}>{n.prompt}</div>}
+              {n.prompt ? (
+                <div className={s.nodePrompt}>{n.prompt}</div>
+              ) : !n.mediaUrl && !n.textContent ? (
+                <div className={s.nodePromptEmpty}>点击在右侧面板输入提示词…</div>
+              ) : null}
 
               {/* 生成中进度条 */}
               {n.status === "generating" && (

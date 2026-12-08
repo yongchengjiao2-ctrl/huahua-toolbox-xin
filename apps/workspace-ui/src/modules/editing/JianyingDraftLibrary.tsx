@@ -93,6 +93,36 @@ function shortRootLabel(p: string): string {
   return parts.length > 2 ? `${parts[0]}\\…\\${parts[parts.length - 1]}` : clean;
 }
 
+const EXTERNAL_ROOT_STORAGE_KEY = "huahua:jy-external-backup-root";
+
+interface ExternalBackupDraftItem {
+  draftPath: string;
+  draftName: string;
+  sizeBytes: number;
+  modifiedAt: string;
+  durationUs?: number;
+  reconnected: boolean;
+  linkedDraftPath?: string;
+}
+
+function fmtDraftTime(raw: unknown): string {
+  if (!raw) return "—";
+  if (typeof raw === "number") {
+    const ms = raw > 1e12 ? raw : raw * 1000;
+    const d = new Date(ms);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleString("zh-CN", { hour12: false });
+    }
+  }
+  const str = String(raw).trim();
+  if (!str) return "—";
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toLocaleString("zh-CN", { hour12: false });
+  }
+  return str;
+}
+
 export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
   useEditingRuntime();
   const inShell = isInDesktopShell();
@@ -104,10 +134,25 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
   const [draftsRoot, setDraftsRoot] = useState("drafts");
   const [restoreTargetDir, setRestoreTargetDir] = useState("drafts");
   const [detectedRoots, setDetectedRoots] = useState<string[]>([]);
-  const [tab, setTab] = useState<"local" | "archived" | "recycled">("local");
+  const [tab, setTab] = useState<"local" | "reconnect" | "archived" | "recycled">("local");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [query, setQuery] = useState("");
   const [libEnv, setLibEnv] = useState<any>(null);
+
+  // Item 1: 外部盘已迁移草稿回连剪映（不占 C 盘）持久化目录与状态
+  const [externalRoot, setExternalRoot] = useState<string>(() => {
+    try {
+      return localStorage.getItem(EXTERNAL_ROOT_STORAGE_KEY) || "";
+    } catch {
+      return "";
+    }
+  });
+  const [externalDraftsRaw, setExternalDraftsRaw] = useState<any[]>([]);
+  const [externalQuery, setExternalQuery] = useState("");
+  const [selectedExternalPaths, setSelectedExternalPaths] = useState<Set<string>>(() => new Set());
+  const [scanningExternal, setScanningExternal] = useState(false);
+  const [reconnectingMode, setReconnectingMode] = useState<"" | "junction" | "copy">("");
+  const externalAutoScannedRef = useRef(false);
 
   // 多选状态（全选控件对齐在表格第一列表头，不在右上角工具栏）
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
@@ -115,7 +160,13 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
   // 批量导出/迁移 + 默认自动清理源草稿占空间数据 + 小窗后台运行状态
   const [migrateOpen, setMigrateOpen] = useState(false);
   const [migratePaths, setMigratePaths] = useState<string[]>([]);
-  const [migrateTargetDir, setMigrateTargetDir] = useState("");
+  const [migrateTargetDir, setMigrateTargetDir] = useState(() => {
+    try {
+      return localStorage.getItem(EXTERNAL_ROOT_STORAGE_KEY) || "";
+    } catch {
+      return "";
+    }
+  });
   const [migrateMode, setMigrateMode] = useState<MigrateMode>("junction");
   const [cleanSourceData, setCleanSourceData] = useState(true);
   const [migrating, setMigrating] = useState(false);
@@ -143,6 +194,19 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
     };
   }, []);
 
+  const persistExternalRoot = useCallback((nextDir: string) => {
+    setExternalRoot(nextDir);
+    try {
+      if (nextDir.trim()) {
+        localStorage.setItem(EXTERNAL_ROOT_STORAGE_KEY, nextDir.trim());
+      } else {
+        localStorage.removeItem(EXTERNAL_ROOT_STORAGE_KEY);
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+  }, []);
+
   const refreshOverview = useCallback(
     async (silent = false, overrideRoot?: string) => {
       const root = (overrideRoot !== undefined ? overrideRoot : draftsRoot).trim() || "drafts";
@@ -157,6 +221,52 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
       }
     },
     [draftsRoot, task]
+  );
+
+  const scanExternalDrafts = useCallback(
+    async (overrideExtRoot?: string, silent = false) => {
+      const extDir = (overrideExtRoot !== undefined ? overrideExtRoot : externalRoot).trim();
+      if (!extDir) {
+        if (!silent) toast.warning("请先选择之前导出存放草稿的外部盘目录（如 D:\\剪映草稿备份）");
+        return;
+      }
+      const jyRoot = draftsRoot.trim() || "drafts";
+      setScanningExternal(true);
+      try {
+        let list: any[] | null = null;
+        try {
+          const res = await api<any>(
+            `/api/v1/editing/draft-library/external-scan?externalRoot=${encodeURIComponent(extDir)}&draftsRoot=${encodeURIComponent(jyRoot)}`
+          );
+          const candidate = res?.drafts ?? res?.externalDrafts ?? res?.items ?? res?.localDrafts;
+          if (Array.isArray(candidate)) {
+            list = candidate;
+          }
+        } catch {
+          /* Fallback to overview scan on externalRoot so every draft on the external drive is listed */
+        }
+
+        if (list === null) {
+          const fb = await api<any>(
+            `/api/v1/editing/draft-library/overview?draftsRoot=${encodeURIComponent(extDir)}`
+          );
+          list = Array.isArray(fb?.localDrafts) ? fb.localDrafts : Array.isArray(fb?.drafts) ? fb.drafts : [];
+        }
+
+        const finalList: any[] = list ?? [];
+        if (mountedRef.current) {
+          setExternalDraftsRaw(finalList);
+          if (!silent) {
+            toast.success(`已在外部盘扫描到 ${finalList.length} 份剪映草稿`);
+          }
+        }
+      } catch (e) {
+        if (!silent) toast.error("扫描外部盘草稿目录失败：" + errMsg(e));
+      } finally {
+        if (mountedRef.current) setScanningExternal(false);
+      }
+    },
+    [externalRoot, draftsRoot]
   );
 
   // 启动时自动探测本机真实剪映草稿目录
@@ -203,6 +313,15 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
       cancelled = true;
     };
   }, [refreshOverview]);
+
+  // 若本地已记忆外部盘草稿备份目录，首次打开自动静默扫描
+  useEffect(() => {
+    if (externalAutoScannedRef.current) return;
+    if (externalRoot.trim()) {
+      externalAutoScannedRef.current = true;
+      void scanExternalDrafts(externalRoot.trim(), true);
+    }
+  }, [externalRoot, scanExternalDrafts]);
 
   const handleSwitchRoot = (nextRoot: string) => {
     setDraftsRoot(nextRoot);
@@ -445,6 +564,9 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
       }
 
       if (mountedRef.current) {
+        if (!externalRoot.trim()) {
+          persistExternalRoot(targetDir);
+        }
         setLastCleanSummary({
           count: totalMigrated,
           freedBytes: totalFreedBytes,
@@ -454,6 +576,7 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
         setMigrateOpen(false);
         setBgMiniMode(false);
         setSelectedPaths(new Set());
+        void scanExternalDrafts(targetDir, true);
       }
     } catch (e) {
       const errText = errMsg(e);
@@ -516,6 +639,152 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
       toast.error("删除失败：" + errMsg(e));
     } finally {
       if (mountedRef.current) setDeletingBatch(false);
+    }
+  };
+
+  // 归一化外部盘草稿清单，并与当前剪映草稿目录实时比对是否已回连
+  const externalDrafts = useMemo<ExternalBackupDraftItem[]>(() => {
+    const normPath = (p: unknown) =>
+      String(p || "")
+        .trim()
+        .replace(/[\\/]+$/, "")
+        .replace(/\\/g, "/")
+        .toLowerCase();
+
+    const localByTarget = new Map<string, string>();
+    const localByName = new Map<string, { draftPath: string; isLinked: boolean }>();
+    for (const loc of localDrafts) {
+      const lp = String(loc?.draftPath || "").trim();
+      const ln = String(loc?.draftName || "").trim().toLowerCase();
+      const mig = normPath(loc?.migratedTo || loc?.targetPath || loc?.externalPath);
+      if (mig && lp) localByTarget.set(mig, lp);
+      if (ln && lp) {
+        localByName.set(ln, {
+          draftPath: lp,
+          isLinked: Boolean(loc?.isJunction || loc?.isSymlink || loc?.migratedTo),
+        });
+      }
+    }
+
+    return externalDraftsRaw
+      .map((d: any): ExternalBackupDraftItem | null => {
+        const rawPath = String(
+          d?.externalPath ?? d?.externalDraftPath ?? d?.draftPath ?? d?.path ?? ""
+        ).trim();
+        if (!rawPath) return null;
+        const baseName = rawPath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || rawPath;
+        const draftName = String(d?.draftName ?? d?.name ?? baseName).trim() || baseName;
+        const np = normPath(rawPath);
+        const byTargetPath = localByTarget.get(np);
+        const byNameHit = localByName.get(draftName.toLowerCase());
+        const explicitReconnected = Boolean(
+          d?.connected ??
+            d?.reconnected ??
+            d?.isReconnected ??
+            d?.linkedInJianying ??
+            d?.isLinked ??
+            (d?.connectionType && d.connectionType !== "disconnected")
+        );
+        const reconnected = explicitReconnected || Boolean(byTargetPath) || Boolean(byNameHit);
+        const linkedDraftPath =
+          String(d?.jianyingLinkPath ?? d?.linkedDraftPath ?? d?.jianyingDraftPath ?? "").trim() ||
+          byTargetPath ||
+          byNameHit?.draftPath ||
+          undefined;
+
+        return {
+          draftPath: rawPath,
+          draftName,
+          sizeBytes: getDraftBytes(d),
+          modifiedAt: fmtDraftTime(d?.modifiedAt ?? d?.updatedAt ?? d?.mtime ?? d?.lastModified),
+          durationUs: Number(d?.durationUs || 0) || undefined,
+          reconnected,
+          linkedDraftPath,
+        };
+      })
+      .filter((x): x is ExternalBackupDraftItem => Boolean(x));
+  }, [externalDraftsRaw, localDrafts]);
+
+  const filteredExternal = useMemo(() => {
+    const q = externalQuery.trim().toLowerCase();
+    if (!q) return externalDrafts;
+    return externalDrafts.filter(
+      (d) => d.draftName.toLowerCase().includes(q) || d.draftPath.toLowerCase().includes(q)
+    );
+  }, [externalDrafts, externalQuery]);
+
+  const validExternalSet = useMemo(
+    () => new Set(externalDrafts.map((d) => d.draftPath)),
+    [externalDrafts]
+  );
+
+  const activeSelectedExternalPaths = useMemo(
+    () => Array.from(selectedExternalPaths).filter((p) => validExternalSet.has(p)),
+    [selectedExternalPaths, validExternalSet]
+  );
+
+  const allExternalFilteredSelected =
+    filteredExternal.length > 0 &&
+    filteredExternal.every((d) => selectedExternalPaths.has(d.draftPath));
+  const someExternalFilteredSelected =
+    filteredExternal.some((d) => selectedExternalPaths.has(d.draftPath)) && !allExternalFilteredSelected;
+
+  const toggleSelectExternalRow = (draftPath: string) => {
+    if (!draftPath) return;
+    setSelectedExternalPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(draftPath)) next.delete(draftPath);
+      else next.add(draftPath);
+      return next;
+    });
+  };
+
+  const handleToggleSelectAllExternal = useCallback(() => {
+    setSelectedExternalPaths((prev) => {
+      const next = new Set(prev);
+      if (allExternalFilteredSelected) {
+        filteredExternal.forEach((d) => next.delete(d.draftPath));
+      } else {
+        filteredExternal.forEach((d) => next.add(d.draftPath));
+      }
+      return next;
+    });
+  }, [allExternalFilteredSelected, filteredExternal]);
+
+  const handleReconnectExternalDrafts = async (paths: string[], mode: "junction" | "copy") => {
+    if (paths.length === 0) {
+      toast.warning("请先勾选需要找回回连剪映的外部盘草稿");
+      return;
+    }
+    const targetRoot = draftsRoot.trim() || "drafts";
+    setReconnectingMode(mode);
+    try {
+      const res = await api<{
+        ok?: boolean;
+        reconnectedCount?: number;
+        count?: number;
+        message?: string;
+      }>("/api/v1/editing/draft-library/reconnect", {
+        method: "POST",
+        body: {
+          externalDraftPaths: paths,
+          draftsRoot: targetRoot,
+          mode,
+        },
+      });
+      const cnt = res?.reconnectedCount ?? res?.count ?? paths.length;
+      toast.success(
+        res?.message ||
+          (mode === "junction"
+            ? `已零空间回连 ${cnt} 份草稿至剪映（C 盘 0 占用，打开剪映即可直接剪辑）`
+            : `已将 ${cnt} 份草稿物理拷回剪映原目录并注册索引`)
+      );
+      setSelectedExternalPaths(new Set());
+      await Promise.all([refreshOverview(true), scanExternalDrafts(undefined, true)]);
+    } catch (e) {
+      toast.error("回连剪映草稿失败：" + errMsg(e));
+    } finally {
+      if (mountedRef.current) setReconnectingMode("");
     }
   };
 
@@ -601,8 +870,8 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
     <Page width="full">
       <PageHeader
         icon={<tool.Icon />}
-        title="剪映小工具 · 草稿管理、零占C盘批量迁移与共享库"
-        description="自动识别本机剪映专业版草稿目录 · 支持草稿快速搜索、表头一键全选、导出后自动清理原草稿占空间文件（释放C盘）与小窗后台运行"
+        title="剪映小工具 · 草稿管理、零占C盘批量迁移与外部盘一键回连"
+        description="自动识别本机剪映专业版草稿目录 · 支持释放 C 盘外迁、外部盘已迁移草稿零占 C 盘一键回连剪映、表头全选与小窗后台运行"
         badge={
           <div className="hh-row hh-gap-1">
             <Badge tone="accent">剪映草稿自动识别</Badge>
@@ -636,6 +905,41 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
         }
       />
 
+      {/* 顶栏醒目模式切换器：一键直达「外部盘草稿回连剪映（不占 C 盘回连）」 */}
+      <div
+        className="hh-row-wrap hh-between hh-gap-2"
+        style={{
+          padding: "8px 12px",
+          borderRadius: "var(--r-md)",
+          background: "var(--surface)",
+          border: "1px solid color-mix(in srgb, var(--accent) 32%, var(--border))",
+          boxShadow: "var(--shadow-1)",
+          alignItems: "center",
+        }}
+      >
+        <div className="hh-row-wrap hh-gap-2" style={{ alignItems: "center" }}>
+          <Segmented
+            value={tab === "reconnect" ? "reconnect" : "local"}
+            onChange={(v) => setTab(v as "local" | "reconnect")}
+            items={[
+              { value: "local", label: "📂 本机剪映草稿管理与外迁释放 C 盘" },
+              { value: "reconnect", label: "🔗 外部盘草稿回连剪映（不占 C 盘回连）" },
+            ]}
+          />
+          <span className="hh-xs hh-muted">
+            已把草稿迁到 D 盘 / E 盘 / 移动硬盘？切到「🔗 外部盘草稿回连剪映」3 步即可零占 C 盘找回继续剪辑！
+          </span>
+        </div>
+        <div className="hh-row hh-gap-2">
+          <Button size="sm" variant="soft" icon={<WandSparkles size={13} />} onClick={() => navigate("jianying-batch")}>
+            批量体检与改写
+          </Button>
+          <Button size="sm" variant="ghost" icon={<Split size={13} />} onClick={() => navigate("series-workflow")}>
+            草稿直接分集
+          </Button>
+        </div>
+      </div>
+
       {/* 自动探测到的剪映 / CapCut 草稿根目录快捷切换条 */}
       <div className={s.suiteStrip} style={{ flexWrap: "wrap", gap: 8 }}>
         <div className="hh-row-wrap hh-gap-2" style={{ alignItems: "center" }}>
@@ -663,14 +967,16 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
             </Button>
           )}
         </div>
-        <div className="hh-row hh-gap-2">
-          <Button size="sm" variant="soft" icon={<WandSparkles size={13} />} onClick={() => navigate("jianying-batch")}>
-            批量体检与改写
+        {tab !== "reconnect" && (
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<Link2 size={13} />}
+            onClick={() => setTab("reconnect")}
+          >
+            🔗 外部盘草稿回连剪映
           </Button>
-          <Button size="sm" variant="ghost" icon={<Split size={13} />} onClick={() => navigate("series-workflow")}>
-            草稿直接分集
-          </Button>
-        </div>
+        )}
       </div>
 
       <TaskStatusPanel task={task} />
@@ -686,14 +992,30 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
               : `已完成 ${lastCleanSummary.count} 份剪映草稿导出（目标目录：${lastCleanSummary.targetDir}）`
           }
           actions={
-            <Button size="sm" variant="ghost" onClick={() => setLastCleanSummary(null)}>
-              知道了
-            </Button>
+            <div className="hh-row hh-gap-1">
+              <Button
+                size="sm"
+                variant="soft"
+                icon={<Link2 size={12} />}
+                onClick={() => {
+                  persistExternalRoot(lastCleanSummary.targetDir);
+                  setTab("reconnect");
+                  void scanExternalDrafts(lastCleanSummary.targetDir, false);
+                }}
+              >
+                去回连管理查看
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setLastCleanSummary(null)}>
+                知道了
+              </Button>
+            </div>
           }
         >
           <span className="hh-xs">
             导出目录：<code className="hh-mono">{lastCleanSummary.targetDir}</code>
-            {lastCleanSummary.cleanedSource ? " · 原剪映草稿内占空间的缓存与冗余媒体已自动清理，剪映内仍可无缝打开。" : ""}
+            {lastCleanSummary.cleanedSource
+              ? " · 原剪映草稿内占空间的缓存与冗余媒体已自动清理；后续需要找回剪辑时，在「🔗 外部盘草稿回连剪映」一键零占 C 盘回连即可。"
+              : ""}
           </span>
         </Alert>
       )}
@@ -732,6 +1054,13 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
 
       <div className={s.statsRow}>
         <StatCard label="当前识别草稿" value={localDrafts.length} unit="份" icon={<FolderOpen />} onClick={() => setTab("local")} />
+        <StatCard
+          label="外部盘备份草稿"
+          value={externalDrafts.length}
+          unit="份"
+          icon={<Link2 />}
+          onClick={() => setTab("reconnect")}
+        />
         <StatCard label="共享库已归档" value={archivedItems.length} unit="份" icon={<Archive />} onClick={() => setTab("archived")} />
         <StatCard label="回收保护区" value={recycledItems.length} unit="份" icon={<Recycle />} onClick={() => setTab("recycled")} />
         <StatCard
@@ -753,6 +1082,12 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
             onChange={setTab}
             items={[
               { value: "local", label: "剪映草稿清单", icon: <FolderOpen size={14} />, count: localDrafts.length },
+              {
+                value: "reconnect",
+                label: "🔗 外部盘草稿回连剪映（不占 C 盘回连）",
+                icon: <Link2 size={14} />,
+                count: externalDrafts.length,
+              },
               { value: "archived", label: "共享库归档版本", icon: <Library size={14} />, count: archivedItems.length },
               { value: "recycled", label: ".huahua-草稿回收", icon: <Recycle size={14} />, count: recycledItems.length },
             ]}
@@ -1036,6 +1371,319 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
                           onClick={() => setDeleteConfirmPaths([d.draftPath])}
                         >
                           删除
+                        </Button>
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            )}
+          </>
+        )}
+
+        {tab === "reconnect" && (
+          <>
+            {/* 清晰 3 步操作说明横幅 */}
+            <div className={s.reconnectGuideBanner}>
+              <div className="hh-row-wrap hh-between hh-gap-2" style={{ alignItems: "center" }}>
+                <div className="hh-row hh-gap-2" style={{ alignItems: "center" }}>
+                  <Link2 size={16} style={{ color: "var(--accent-text)" }} />
+                  <strong style={{ fontSize: "var(--fs-13)" }}>
+                    外部盘已迁移草稿一键回连剪映 · 3 步找回草稿且依然 0 占用 C 盘空间
+                  </strong>
+                </div>
+                <Badge tone="success">自动记忆外部盘路径 · 免重复选择</Badge>
+              </div>
+              <div className={s.reconnectStepGrid}>
+                <div className={s.reconnectStepCard}>
+                  <span className={s.reconnectStepBadge}>1</span>
+                  <span>第 1 步：选择之前导出存放草稿的外部盘目录（如 D:\剪映草稿备份）</span>
+                </div>
+                <div className={s.reconnectStepCard}>
+                  <span className={s.reconnectStepBadge}>2</span>
+                  <span>第 2 步：勾选需要找回继续剪辑的草稿（支持全选，列首圆点一键全选）</span>
+                </div>
+                <div className={s.reconnectStepCard}>
+                  <span className={s.reconnectStepBadge}>3</span>
+                  <span>
+                    第 3 步：点击「一键零空间回连到剪映」—— 系统自动在剪映草稿目录建立软连接并注册索引，打开剪映即可直接看到并正常剪辑，且依然 0 占用 C 盘空间！
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* 外部盘目录选择 + 搜索 + 三大回连操作工具栏 */}
+            <div
+              className="hh-col hh-gap-2"
+              style={{ padding: "12px 16px", borderBottom: "1px solid var(--border)" }}
+            >
+              <div className="hh-row-wrap hh-between hh-gap-2" style={{ alignItems: "center" }}>
+                <div className="hh-row-wrap hh-gap-2" style={{ alignItems: "center", flex: "1 1 520px" }}>
+                  <span className="hh-xs hh-strong" style={{ whiteSpace: "nowrap" }}>
+                    外部盘草稿备份目录：
+                  </span>
+                  <div style={{ flex: "1 1 320px", maxWidth: 440 }}>
+                    <PathPicker
+                      mode="folder"
+                      size="sm"
+                      value={externalRoot}
+                      onChange={(v) => {
+                        persistExternalRoot(v);
+                        setSelectedExternalPaths(new Set());
+                        if (v.trim()) void scanExternalDrafts(v, false);
+                      }}
+                      title="选择之前导出存放剪映草稿的外部盘目录（如 D:\剪映草稿备份）"
+                      placeholder="点击浏览选择外部盘草稿目录（如 D:\剪映草稿备份 或 E:\剪映仓库）…"
+                    />
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="soft"
+                    icon={<RefreshCw size={13} />}
+                    loading={scanningExternal}
+                    onClick={() => void scanExternalDrafts(undefined, false)}
+                  >
+                    扫描外部盘草稿
+                  </Button>
+                  {inShell && externalRoot.trim() && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={<FolderOpen size={13} />}
+                      onClick={() => void openInExplorer(externalRoot.trim(), false)}
+                    >
+                      打开目录
+                    </Button>
+                  )}
+                </div>
+
+                <SearchInput
+                  size="sm"
+                  style={{ width: 230 }}
+                  value={externalQuery}
+                  onChange={setExternalQuery}
+                  placeholder="搜索外部盘草稿名称…"
+                />
+              </div>
+
+              {/* 批量回连主操作条 */}
+              <div
+                className="hh-row-wrap hh-between hh-gap-2"
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: "var(--r-sm)",
+                  background: activeSelectedExternalPaths.length > 0 ? "var(--accent-soft)" : "var(--surface-2)",
+                  border:
+                    activeSelectedExternalPaths.length > 0
+                      ? "1px solid var(--accent)"
+                      : "1px solid var(--border)",
+                  alignItems: "center",
+                }}
+              >
+                <div className="hh-row-wrap hh-gap-2" style={{ alignItems: "center" }}>
+                  <Badge tone={activeSelectedExternalPaths.length > 0 ? "accent" : "neutral"}>
+                    已选 {activeSelectedExternalPaths.length} / {filteredExternal.length} 份外部草稿
+                  </Badge>
+                  <span className="hh-xs hh-muted">
+                    目标回连剪映目录：<code className="hh-mono">{draftsRoot}</code>
+                  </span>
+                </div>
+
+                <div className="hh-row-wrap hh-gap-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Link2 size={13} />}
+                    disabled={activeSelectedExternalPaths.length === 0 || Boolean(reconnectingMode)}
+                    loading={reconnectingMode === "junction"}
+                    onClick={() => void handleReconnectExternalDrafts(activeSelectedExternalPaths, "junction")}
+                  >
+                    🔗 一键零空间回连到剪映（推荐 · 不占 C 盘）
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="soft"
+                    icon={<Download size={13} />}
+                    disabled={activeSelectedExternalPaths.length === 0 || Boolean(reconnectingMode)}
+                    loading={reconnectingMode === "copy"}
+                    onClick={() => void handleReconnectExternalDrafts(activeSelectedExternalPaths, "copy")}
+                  >
+                    📥 物理拷回剪映原目录
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<ExternalLink size={13} />}
+                    disabled={activeSelectedExternalPaths.length === 0}
+                    loading={Boolean(openingJyPath)}
+                    onClick={() => {
+                      const firstSel = externalDrafts.find((x) => x.draftPath === activeSelectedExternalPaths[0]);
+                      void handleOpenInJianying(
+                        firstSel?.linkedDraftPath || activeSelectedExternalPaths[0],
+                        firstSel?.draftName
+                      );
+                    }}
+                  >
+                    🎬 直接在剪映中打开
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            {filteredExternal.length === 0 && !scanningExternal ? (
+              <EmptyState
+                cat
+                compact
+                title={
+                  !externalRoot.trim()
+                    ? "请先选择外部盘草稿备份目录"
+                    : externalQuery.trim()
+                      ? "未搜索到匹配的外部盘草稿"
+                      : "该外部盘目录下暂未扫描到剪映草稿"
+                }
+                description={
+                  !externalRoot.trim()
+                    ? "点击上方「浏览」选择您之前导出草稿的 D 盘 / E 盘 / 移动硬盘文件夹（系统会自动记忆路径，下次打开直接展示）。"
+                    : externalQuery.trim()
+                      ? "请尝试更换搜索词或清空搜索框"
+                      : "请确认所选目录下包含含有 draft_content.json / draft_info.json 的剪映草稿子文件夹。"
+                }
+                action={
+                  externalQuery.trim() ? (
+                    <Button size="sm" onClick={() => setExternalQuery("")}>
+                      清空搜索
+                    </Button>
+                  ) : externalRoot.trim() ? (
+                    <Button size="sm" icon={<RefreshCw size={13} />} onClick={() => void scanExternalDrafts(undefined, false)}>
+                      重新扫描外部盘
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <Table
+                flush
+                compact
+                loading={scanningExternal}
+                data={filteredExternal}
+                rowKey={(d: ExternalBackupDraftItem, i) => d.draftPath || `${d.draftName}-${i}`}
+                columns={[
+                  {
+                    key: "sel",
+                    width: 44,
+                    align: "center",
+                    title: (
+                      <Tooltip content={allExternalFilteredSelected ? "取消全选外部草稿" : "列首一键全选外部草稿"}>
+                        <input
+                          type="checkbox"
+                          checked={allExternalFilteredSelected}
+                          ref={(el) => {
+                            if (el) el.indeterminate = someExternalFilteredSelected;
+                          }}
+                          disabled={filteredExternal.length === 0}
+                          onChange={handleToggleSelectAllExternal}
+                          aria-label="全选外部盘草稿列表"
+                          style={{
+                            cursor: filteredExternal.length === 0 ? "not-allowed" : "pointer",
+                            accentColor: "var(--accent)",
+                            width: 15,
+                            height: 15,
+                            verticalAlign: "middle",
+                          }}
+                        />
+                      </Tooltip>
+                    ),
+                    render: (d: ExternalBackupDraftItem) => (
+                      <input
+                        type="checkbox"
+                        checked={selectedExternalPaths.has(d.draftPath)}
+                        onChange={() => toggleSelectExternalRow(d.draftPath)}
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`勾选外部草稿 ${d.draftName}`}
+                        style={{
+                          cursor: "pointer",
+                          accentColor: "var(--accent)",
+                          width: 15,
+                          height: 15,
+                          verticalAlign: "middle",
+                        }}
+                      />
+                    ),
+                  },
+                  {
+                    key: "name",
+                    title: "外部盘草稿名称与存储路径",
+                    sortValue: (d: ExternalBackupDraftItem) => d.draftName,
+                    render: (d: ExternalBackupDraftItem) => (
+                      <div className={s.pathCell}>
+                        <span className="hh-strong">{d.draftName}</span>
+                        <span className={s.pathSub}>{d.draftPath}</span>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: "status",
+                    title: "剪映回连状态",
+                    width: 215,
+                    render: (d: ExternalBackupDraftItem) =>
+                      d.reconnected ? (
+                        <Badge tone="success">✅ 已回连剪映（零占C盘）</Badge>
+                      ) : (
+                        <Badge tone="warning">📦 仅存外部盘（未连入剪映）</Badge>
+                      ),
+                  },
+                  {
+                    key: "size",
+                    title: "草稿体积",
+                    width: 104,
+                    numeric: true,
+                    sortValue: (d: ExternalBackupDraftItem) => d.sizeBytes,
+                    render: (d: ExternalBackupDraftItem) => (
+                      <span className="hh-mono">{d.sizeBytes > 0 ? fmtBytes(d.sizeBytes) : "—"}</span>
+                    ),
+                  },
+                  {
+                    key: "mtime",
+                    title: "修改时间",
+                    width: 158,
+                    render: (d: ExternalBackupDraftItem) => (
+                      <span className="hh-xs hh-mono hh-muted">{d.modifiedAt}</span>
+                    ),
+                  },
+                  {
+                    key: "act",
+                    title: "快捷回连与打开",
+                    width: 340,
+                    render: (d: ExternalBackupDraftItem) => (
+                      <div className="hh-row hh-gap-1">
+                        <Button
+                          size="sm"
+                          variant={d.reconnected ? "soft" : "primary"}
+                          icon={<Link2 size={12} />}
+                          disabled={Boolean(reconnectingMode)}
+                          onClick={() => void handleReconnectExternalDrafts([d.draftPath], "junction")}
+                        >
+                          零占C盘回连
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon={<Download size={12} />}
+                          disabled={Boolean(reconnectingMode)}
+                          onClick={() => void handleReconnectExternalDrafts([d.draftPath], "copy")}
+                        >
+                          物理拷回
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="soft"
+                          icon={<ExternalLink size={12} />}
+                          loading={openingJyPath === (d.linkedDraftPath || d.draftPath)}
+                          onClick={() =>
+                            void handleOpenInJianying(d.linkedDraftPath || d.draftPath, d.draftName)
+                          }
+                        >
+                          🎬 直接在剪映中打开
                         </Button>
                       </div>
                     ),

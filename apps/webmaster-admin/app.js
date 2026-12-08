@@ -92,7 +92,7 @@
   const state = {
     apiBase: init.apiBase,
     token: init.token,
-    theme: localStorage.getItem('hh-admin-theme') || 'night',
+    theme: localStorage.getItem('hh-admin-theme') || 'day',
     tab: (params.get('tab') || location.hash.replace(/^#/, '') || 'overview').trim() || 'overview',
     adminUser: null,
     dashboard: null,
