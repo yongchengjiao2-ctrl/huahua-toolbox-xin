@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, LayoutGrid, PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
+import { ChevronDown, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { clsx } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
 import { navigate } from "@/core/router";
 import { useWindows } from "@/core/window";
 import type { SpaceId } from "@/registry/tools";
-import { HuahuaLogo, PawPrint } from "@/ui";
-import { showDesk, showSettings } from "../deskStore";
+import { HuahuaLogo } from "@/ui";
+import { showDesk } from "../deskStore";
 import { useVisibleTools } from "../useTools";
 import { goSpace, MAC_SPACES, useCurrentSpaceId, useRunningIds } from "./macStore";
+import { startWindowDrag, WindowControls } from "./WindowControls";
 
 /**
- * 分组侧边栏（参考百度一念工作台）：
- * 工作台 → 各创作空间（可展开，子项为该空间内的工具）→ 底部更多功能 / 设置。
- * 白色玻璃底，选中子项为浅蓝胶囊 + 蓝色文字。
+ * 玻璃侧边栏（v8 花花金）：
+ * 窗口按钮 → 品牌（花花头像 + 得意黑字标）→ 工作台 / 各创作空间（可展开）→ 底部仅保留「收起侧边栏」。
+ * 「更多功能」「后台设置」移到顶栏右侧。
  */
 export function MacSidebar() {
   const collapsed = usePrefs((s) => s.compactSidebar);
@@ -54,19 +55,23 @@ export function MacSidebar() {
 
   return (
     <aside className={clsx("hh-sb", collapsed && "hh-sb--collapsed")} aria-label="侧边栏">
+      <div className="hh-sb__chrome" onMouseDown={startWindowDrag}>
+        <WindowControls />
+      </div>
       <div className="hh-sb__brand">
         <button type="button" className="hh-sb__brand-btn" onClick={() => goSpace("home")} title="回到工作台">
-          <HuahuaLogo size={30} />
+          <HuahuaLogo size={collapsed ? 34 : 38} />
           {!collapsed && (
             <span className="hh-sb__brand-text">
               <strong>花花工具箱</strong>
-              <em>HUAHUA STUDIO</em>
+              <em>金渐层 · 短剧创作工作台</em>
             </span>
           )}
         </button>
       </div>
 
       <nav className="hh-sb__scroll">
+        {!collapsed && <div className="hh-sb__label">导航</div>}
         <button
           type="button"
           className={clsx("hh-sb__item hh-sb__item--top", current === "home" && !focusedId && "hh-sb__item--active")}
@@ -132,38 +137,9 @@ export function MacSidebar() {
       </nav>
 
       <div className="hh-sb__foot">
-        {!collapsed && (
-          <div className="hh-sb__paws" aria-hidden="true">
-            <PawPrint size={10} />
-            <PawPrint size={12} />
-            <PawPrint size={10} />
-          </div>
-        )}
-        <button
-          type="button"
-          className={clsx("hh-sb__item hh-sb__item--top", current === "all" && "hh-sb__item--active")}
-          onClick={() => showDesk("all")}
-          title="更多功能"
-        >
-          <span className="hh-sb__item-icon">
-            <LayoutGrid />
-          </span>
-          {!collapsed && <span className="hh-sb__item-name">更多功能</span>}
-        </button>
-        <button
-          type="button"
-          className={clsx("hh-sb__item hh-sb__item--top", current === "settings" && "hh-sb__item--active")}
-          onClick={() => showSettings("general")}
-          title="设置"
-        >
-          <span className="hh-sb__item-icon">
-            <Settings />
-          </span>
-          {!collapsed && <span className="hh-sb__item-name">后台设置</span>}
-        </button>
-        <button type="button" className="hh-sb__item hh-sb__item--top hh-sb__collapse" onClick={toggleCollapsed} title="收起 / 展开侧边栏 (Ctrl+B)">
-          <span className="hh-sb__item-icon">{collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}</span>
-          {!collapsed && <span className="hh-sb__item-name">收起侧边栏</span>}
+        <button type="button" className="hh-sb__collapse" onClick={toggleCollapsed} title="收起 / 展开侧边栏 (Ctrl+B)">
+          {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          {!collapsed && <span>收起侧边栏</span>}
         </button>
       </div>
     </aside>

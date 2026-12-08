@@ -893,7 +893,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             <>
               <div className={s.secHead}>
                 <h2 className={s.secTitle}>通用与外观</h2>
-                <p className={s.secDesc}>默认使用晴空玻璃浅色界面，可自由搭配主题强调色与工作台布局偏好。</p>
+                <p className={s.secDesc}>默认使用花花金浅色界面，可自由搭配主题强调色与工作台布局偏好。</p>
               </div>
 
               <div className={s.group}>
@@ -916,11 +916,11 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                       <div className={s.rowMain}>
                         <div className={s.rowTitle}>
                           <Sun size={15} style={{ color: "var(--accent)" }} />
-                          <span>晴空玻璃工作室（默认）</span>
+                          <span>花花金工作室（默认）</span>
                           <Badge tone="accent">柔光浅色</Badge>
                         </div>
                         <div className={s.rowDesc}>
-                          蓝紫柔光渐变底色搭配白色磨砂玻璃卡片，层次清晰、长时间创作不易视觉疲劳。
+                          白色为主、奶油浅黄与蜜橙柔光底色，搭配白色磨砂玻璃卡片，层次清晰、长时间创作不易视觉疲劳。
                         </div>
                       </div>
                     </div>

@@ -130,7 +130,8 @@ export function AccountButton() {
   const user = conn.user;
   const isLoggedIn = Boolean(conn.token && user);
   const name = user ? user.displayName || user.username : "未登录创作者";
-  const src = user?.avatarUrl ? authMediaUrl(user.avatarUrl) : undefined;
+  // 用户在「个人资料」里上传的头像优先；未设置时用花花头像
+  const src = user?.avatarUrl ? authMediaUrl(user.avatarUrl) : "/brand/huahua-face-64.png";
   const friendCode = user?.friendCode || "";
   const tier = membership?.plan?.name || "免费体验版";
   const availPoints = Math.floor(effectiveAvailablePoints(membership));

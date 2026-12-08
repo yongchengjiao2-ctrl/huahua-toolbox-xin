@@ -91,3 +91,12 @@ npm run build   # 类型检查 + 构建到 apps/workspace-web
 - 更多功能：分类胶囊 + 搜索 + 4 列白卡片（彩色玻璃图标、标题、简介、热门/运行中角标）。
 - 后台设置：参考 B 端 SaaS —— 面包屑、页面标题与说明、「设置分类」白卡片中的图标瓷砖（选中为黑底青柠图标）、内容白卡片；局部青柠强调色。
 - 截图见 `screens-v3/`。花花剪辑页面布局保持不变。
+
+## 七、v4「花花金」（claude/glass-workbench-ui）
+
+- 品牌：Logo / 默认头像 / 探头小猫统一使用星点开屏里的真实花花头像（`public/brand/huahua-face-*.png`、抠图版 `huahua-face-cut-*.png`）。
+- 配色：白色为主，奶油浅黄 + 蜜橙 + 淡桃柔光背景；强调色花花金 `#FA9A1F`，渐变 `#FFC84A → #FFA12E → #FF7B3D`；各空间图标为金 / 橙 / 珊瑚 / 蜜糖等暖色。
+- 字体包（均为 OFL，可商用、随软件打包）：Inter（数字与英文）、思源黑体 Noto Sans SC（中文正文）、得意黑 Smiley Sans（品牌字标与大标题）。
+- 侧边栏：厚玻璃卡片 + 左上角红黄绿窗口按钮 + 花花头像字标；选中项为白色玻璃胶囊 + 金橙渐变图标；子项带金色引导线；底部只保留「收起侧边栏」。
+- 顶栏：新增「更多功能」「后台设置」图标；头像优先显示用户在个人资料里上传的头像，未上传时显示花花。
+- 自绘窗口：桌面客户端收到 `window_use_custom_chrome` 后隐藏系统标题栏（四周保留 6px 缩放边），网页发送 `window_close / window_minimize / window_toggle_maximize / window_drag`；顶栏空白处可拖动、双击最大化。切回经典界面时发送 `window_use_native_chrome` 恢复系统标题栏。

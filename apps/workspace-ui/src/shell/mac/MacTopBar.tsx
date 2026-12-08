@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Check, ChevronDown, Crown, ChevronRight, ExternalLink, LogIn, MessageCircle, Star } from "lucide-react";
+import { Check, ChevronDown, Crown, ChevronRight, ExternalLink, LayoutGrid, LogIn, MessageCircle, Settings, Star } from "lucide-react";
 import { useConn } from "@/core/conn";
 import { isInDesktopShell, openDetachedTool } from "@/core/desktop";
 import { clsx } from "@/core/format";
@@ -10,12 +10,13 @@ import { useWindows } from "@/core/window";
 import { SPACES } from "@/registry/tools";
 import { IconButton, Menu, type MenuItemDef } from "@/ui";
 import { useChatUnread } from "@/features/chat";
-import { launchHuahuaEditIfDesktop, useDesk } from "../deskStore";
+import { launchHuahuaEditIfDesktop, showDesk, showSettings, useDesk } from "../deskStore";
 import { AccountButton, NotificationButton, QuickAppsMenu } from "../Header";
 import { togglePinnedSync } from "../PinnedPicker";
 import { useTools, useVisibleTools } from "../useTools";
 import { ControlCenterButton } from "./ControlCenter";
 import { goSpace, MAC_SPACES } from "./macStore";
+import { startWindowDrag } from "./WindowControls";
 
 /**
  * 单行顶栏：左侧「空间 › 当前工具 ▾」（同空间工具用下拉框切换），右侧页面操作 + 少量图标。
@@ -79,7 +80,7 @@ export function MacTopBar() {
   const ToolIcon = focusedTool?.Icon;
 
   return (
-    <header className="hh-header hh-topbar">
+    <header className="hh-header hh-topbar" onMouseDown={startWindowDrag}>
       <div className="hh-topbar__crumbs">
         {deskView === "settings" && !focusedTool ? (
           <span className="hh-topbar__title">后台设置</span>
@@ -117,6 +118,9 @@ export function MacTopBar() {
       <div className="hh-topbar__right">
         <div id="hh-page-actions" className="hh-page-actions" style={focusedId === "team-chat" ? { display: "none" } : undefined} />
         <span className="hh-topbar__divider" aria-hidden="true" />
+        <IconButton size="sm" label="更多功能" active={deskView === "all" && !focusedId} onClick={() => showDesk("all")}>
+          <LayoutGrid />
+        </IconButton>
         <ControlCenterButton />
         <QuickAppsMenu mac />
         <NotificationButton />
@@ -128,6 +132,9 @@ export function MacTopBar() {
           onClick={() => useUi.getState().setChatDrawerOpen(!chatOpen)}
         >
           <MessageCircle />
+        </IconButton>
+        <IconButton size="sm" label="后台设置" active={deskView === "settings" && !focusedId} onClick={() => showSettings("general")}>
+          <Settings />
         </IconButton>
         {!isLoggedIn && (
           <button type="button" className="hh-topbar__login" onClick={() => useUi.getState().openLogin()}>

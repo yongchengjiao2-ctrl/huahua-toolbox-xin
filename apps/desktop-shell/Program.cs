@@ -336,6 +336,22 @@ namespace HuahuaToolboxV6
         [DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
+        // ---- 自绘窗口外框（v8）：前端工作台发送 window_use_custom_chrome 后隐藏系统标题栏，
+        //      由网页顶栏的红黄绿按钮负责关闭 / 最小化 / 最大化，四周保留 6px 透明边用于拖拽缩放。
+        private const int WS_CAPTION = 0x00C00000;
+        private const int WS_THICKFRAME = 0x00040000;
+        private const int WM_NCHITTEST = 0x0084;
+        private const int HTLEFT = 10;
+        private const int HTRIGHT = 11;
+        private const int HTTOP = 12;
+        private const int HTTOPLEFT = 13;
+        private const int HTTOPRIGHT = 14;
+        private const int HTBOTTOM = 15;
+        private const int HTBOTTOMLEFT = 16;
+        private const int HTBOTTOMRIGHT = 17;
+        private const int CustomChromeResizeGrip = 6;
+        private bool customChromeActive;
+
         private WebView2 webView;
         private Panel fallbackPanel;
         private NotifyIcon trayIcon;
@@ -487,7 +503,7 @@ namespace HuahuaToolboxV6
             WindowState = forceMax ? FormWindowState.Maximized : FormWindowState.Normal;
             currentWindowPreset = forceMax ? "maximized" : "medium";
             lastNormalWindowPreset = "medium";
-            BackColor = Color.FromArgb(255, 250, 248, 244);
+            BackColor = Color.FromArgb(255, 255, 252, 247);
             try
             {
                 Icon appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -512,8 +528,13 @@ namespace HuahuaToolboxV6
                     petAgentHost.HidePopup();
                 }
             };
+            Move += delegate
+            {
+                if (customChromeActive && WindowState == FormWindowState.Normal) UpdateCustomChromeLayout();
+            };
             Resize += delegate
             {
+                if (customChromeActive) UpdateCustomChromeLayout();
                 if (Visible && WindowState != FormWindowState.Minimized && petAgentHost != null)
                 {
                     petAgentHost.HidePopup();
@@ -1758,6 +1779,24 @@ namespace HuahuaToolboxV6
                         }));
                         break;
                     }
+                    case "window_use_custom_chrome":
+                        BeginInvoke(new Action(delegate { SetCustomWindowChrome(true); }));
+                        break;
+                    case "window_use_native_chrome":
+                        BeginInvoke(new Action(delegate { SetCustomWindowChrome(false); }));
+                        break;
+                    case "window_minimize":
+                        BeginInvoke(new Action(delegate { if (!IsDisposed) WindowState = FormWindowState.Minimized; }));
+                        break;
+                    case "window_toggle_maximize":
+                        BeginInvoke(new Action(ToggleCustomChromeMaximize));
+                        break;
+                    case "window_close":
+                        BeginInvoke(new Action(delegate { if (!IsDisposed) Close(); }));
+                        break;
+                    case "window_drag":
+                        BeginCustomChromeDrag();
+                        break;
                     case "setWindowPreset":
                     case "set_window_preset":
                     {
@@ -2564,6 +2603,99 @@ namespace HuahuaToolboxV6
                 return "large";
             }
             return "medium";
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                if (customChromeActive)
+                {
+                    cp.Style &= ~(WS_CAPTION | WS_THICKFRAME);
+                }
+                return cp;
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (customChromeActive && m.Msg == WM_NCHITTEST && WindowState == FormWindowState.Normal)
+            {
+                base.WndProc(ref m);
+                long lp = m.LParam.ToInt64();
+                Point pt = PointToClient(new Point(unchecked((short)(lp & 0xFFFF)), unchecked((short)((lp >> 16) & 0xFFFF))));
+                int g = CustomChromeResizeGrip;
+                bool left = pt.X < g;
+                bool right = pt.X >= ClientSize.Width - g;
+                bool top = pt.Y < g;
+                bool bottom = pt.Y >= ClientSize.Height - g;
+                int hit = 0;
+                if (top && left) hit = HTTOPLEFT;
+                else if (top && right) hit = HTTOPRIGHT;
+                else if (bottom && left) hit = HTBOTTOMLEFT;
+                else if (bottom && right) hit = HTBOTTOMRIGHT;
+                else if (left) hit = HTLEFT;
+                else if (right) hit = HTRIGHT;
+                else if (top) hit = HTTOP;
+                else if (bottom) hit = HTBOTTOM;
+                if (hit != 0) m.Result = new IntPtr(hit);
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        private void SetCustomWindowChrome(bool enable)
+        {
+            if (IsDisposed || !IsHandleCreated || customChromeActive == enable) return;
+            customChromeActive = enable;
+            try
+            {
+                UpdateStyles();
+            }
+            catch { }
+            UpdateCustomChromeLayout();
+        }
+
+        private void UpdateCustomChromeLayout()
+        {
+            if (IsDisposed) return;
+            if (!customChromeActive)
+            {
+                if (Padding != Padding.Empty) Padding = Padding.Empty;
+                return;
+            }
+            try
+            {
+                Screen scr = Screen.FromHandle(Handle);
+                Rectangle wa = scr.WorkingArea;
+                Rectangle sb = scr.Bounds;
+                MaximizedBounds = new Rectangle(wa.X - sb.X, wa.Y - sb.Y, wa.Width, wa.Height);
+            }
+            catch { }
+            Padding want = WindowState == FormWindowState.Normal ? new Padding(CustomChromeResizeGrip) : Padding.Empty;
+            if (Padding != want) Padding = want;
+        }
+
+        private void ToggleCustomChromeMaximize()
+        {
+            if (IsDisposed) return;
+            if (WindowState == FormWindowState.Maximized)
+            {
+                ApplyWindowPreset(lastNormalWindowPreset, "", null);
+            }
+            else
+            {
+                UpdateCustomChromeLayout();
+                ApplyWindowPreset("maximized", "", null);
+            }
+        }
+
+        private void BeginCustomChromeDrag()
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            ReleaseCapture();
+            SendMessage(Handle, WM_NCLBUTTONDOWN, new IntPtr(HTCAPTION), IntPtr.Zero);
         }
 
         private void CycleWindowPreset(string requestId, CoreWebView2 replyCore)

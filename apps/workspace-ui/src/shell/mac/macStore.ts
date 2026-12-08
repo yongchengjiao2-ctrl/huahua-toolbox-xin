@@ -83,8 +83,8 @@ export const MAC_SPACES: SpaceDef[] = (() => {
     name: "工作台",
     eyebrow: "HOME",
     desc: "今日概览、核心创作流水线与备忘录。",
-    color: "#4F7CFF",
-    color2: "#8A5CFF",
+    color: "#FFB020",
+    color2: "#FF7B3D",
     icon: House,
     inSidebar: true,
   };

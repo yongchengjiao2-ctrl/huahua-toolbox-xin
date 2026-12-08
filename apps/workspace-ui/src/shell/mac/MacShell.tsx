@@ -18,6 +18,8 @@ import { usePrefs } from "@/core/prefs";
 import { Launchpad } from "./Launchpad";
 import { MAC_SPACE_INDEX, stepSpace, useCurrentSpaceId, useMac } from "./macStore";
 import { MissionControl } from "./MissionControl";
+import { hasCustomWindowChrome } from "./WindowControls";
+import { postDesktopShellMessage } from "@/core/desktop";
 import "./mac.css";
 
 function isEditable(t: EventTarget | null) {
@@ -93,6 +95,16 @@ export function MacShell() {
   useGlobalHotkeys();
   useMacHotkeys(current);
 
+  // 桌面客户端：隐藏系统标题栏，改用侧边栏左上角的自绘窗口按钮；离开 Mac 风格界面时恢复系统标题栏
+  const customChrome = hasCustomWindowChrome();
+  useEffect(() => {
+    if (!customChrome) return;
+    postDesktopShellMessage({ type: "window_use_custom_chrome" });
+    return () => {
+      postDesktopShellMessage({ type: "window_use_native_chrome" });
+    };
+  }, [customChrome]);
+
   useEffect(() => {
     if (focusedId === "team-chat") useUi.getState().setChatDrawerOpen(false);
   }, [focusedId]);
@@ -114,7 +126,7 @@ export function MacShell() {
   if (phase !== "ready") return <BootScreen />;
 
   return (
-    <div className={clsx("hh-app hh-mac", collapsed && "hh-mac--sb-collapsed", showDock && "hh-mac--dock")}>
+    <div className={clsx("hh-app hh-mac", collapsed && "hh-mac--sb-collapsed", showDock && "hh-mac--dock", customChrome && "hh-mac--frameless")}>
       <MacSidebar />
       <div className="hh-mac__main">
         <MacTopBar />

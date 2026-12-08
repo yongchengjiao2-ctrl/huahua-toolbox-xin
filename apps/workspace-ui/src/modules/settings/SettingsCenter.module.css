@@ -2,19 +2,11 @@
    Settings Center — 主流桌面软件设置界面（左侧导航 + 右侧分组设置表单）
    ========================================================================== */
 .shell {
-  /* 后台设置：浅灰底 + 白卡片 + 黑色选中 + 青柠强调（参考 B 端 SaaS 设置页） */
-  --accent: #b5e61d;
-  --accent-2: #9fd400;
-  --accent-text: #4d6b00;
-  --accent-soft: #f1fbd6;
-  --accent-soft-2: #e4f7b0;
-  --on-accent: #10130a;
-  --accent-hover: #a8d915;
-  --accent-active: #98c50f;
-  --focus-ring: 0 0 0 3px rgba(181, 230, 29, 0.35);
+  /* 后台设置：暖白底 + 白卡片 + 深色选中瓷砖 + 花花金强调（参考 B 端 SaaS 设置页构图） */
+  --focus-ring: 0 0 0 3px rgba(250, 154, 31, 0.3);
   height: 100%;
   overflow-y: auto;
-  background: #f4f5f7;
+  background: transparent;
   container-type: inline-size;
   display: flex;
   flex-direction: column;
@@ -22,21 +14,21 @@
   padding: 22px 28px 64px;
 }
 .top { display: flex; flex-direction: column; gap: 6px; }
-.crumbs { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #8a8f99; }
-.crumbs strong { color: #1b1d22; font-weight: 600; }
-.crumbSep { color: #c5c9d1; }
-.pageTitle { margin: 6px 0 0; font-size: 22px; font-weight: 750; color: #14161a; letter-spacing: 0.01em; }
-.pageDesc { margin: 0; font-size: 13px; color: #8a8f99; }
+.crumbs { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); }
+.crumbs strong { color: var(--text); font-weight: 600; }
+.crumbSep { color: #dcc9b0; }
+.pageTitle { margin: 6px 0 0; font-family: var(--font-display); font-size: 28px; font-weight: 400; color: var(--text); letter-spacing: 0.03em; }
+.pageDesc { margin: 0; font-size: 13px; color: var(--text-3); }
 
 .tileCard {
   background: #fff;
   border-radius: 16px;
   padding: 18px 20px 20px;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 0 0 1px rgba(16, 24, 40, 0.04);
+  box-shadow: 0 1px 2px rgba(170, 105, 25, 0.05), 0 0 0 1px rgba(200, 140, 60, 0.08);
 }
 .tileCardHead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
-.tileCardTitle { font-size: 15px; font-weight: 700; color: #14161a; }
-.tileCardSub { font-size: 12px; color: #9aa0aa; }
+.tileCardTitle { font-size: 15px; font-weight: 650; color: var(--text); }
+.tileCardSub { font-size: 12px; color: var(--text-3); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 12px; }
 .tile {
   position: relative;
@@ -48,13 +40,13 @@
   height: 96px;
   padding: 10px 8px;
   border-radius: 14px;
-  background: #f6f7f9;
-  border: 1px solid #eceef2;
-  color: #2a2e35;
+  background: #fffaf2;
+  border: 1px solid #f6e8d4;
+  color: var(--text);
   font-size: 13px;
   transition: background 140ms, transform 140ms, box-shadow 140ms;
 }
-.tile:hover { background: #fff; box-shadow: 0 6px 16px -10px rgba(16, 24, 40, 0.3); transform: translateY(-1px); }
+.tile:hover { background: #fff; box-shadow: 0 8px 18px -10px rgba(170, 105, 25, 0.35); transform: translateY(-1px); }
 .tileIcon {
   width: 36px;
   height: 36px;
@@ -62,21 +54,21 @@
   display: grid;
   place-items: center;
   background: #fff;
-  color: #2a2e35;
-  box-shadow: 0 0 0 1px #eceef2;
+  color: #b78a55;
+  box-shadow: 0 0 0 1px #f6e8d4;
 }
 .tileIcon svg { width: 18px; height: 18px; }
 .tileLabel { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .tileActive,
-.tileActive:hover { background: #14161a; border-color: #14161a; color: #fff; box-shadow: 0 10px 22px -12px rgba(16, 20, 10, 0.6); }
-.tileActive .tileIcon { background: rgba(181, 230, 29, 0.14); color: #c6f432; box-shadow: none; }
-.tileDot { position: absolute; top: 10px; right: 10px; width: 7px; height: 7px; border-radius: 99px; background: #b5e61d; box-shadow: 0 0 0 3px rgba(181, 230, 29, 0.25); }
+.tileActive:hover { background: #2b2117; border-color: #2b2117; color: #fff; box-shadow: 0 12px 24px -12px rgba(60, 35, 5, 0.6); }
+.tileActive .tileIcon { background: linear-gradient(140deg, #ffc84a, #ff9a2e 60%, #ff7b3d); color: #fff; box-shadow: 0 4px 10px -4px rgba(255, 150, 30, 0.8); }
+.tileDot { position: absolute; top: 10px; right: 10px; width: 7px; height: 7px; border-radius: 99px; background: #fa9a1f; box-shadow: 0 0 0 3px rgba(250, 154, 31, 0.25); }
 
 .content {
   background: #fff;
   border-radius: 16px;
   padding: 24px 28px 32px;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 0 0 1px rgba(16, 24, 40, 0.04);
+  box-shadow: 0 1px 2px rgba(170, 105, 25, 0.05), 0 0 0 1px rgba(200, 140, 60, 0.08);
   min-width: 0;
 }
 .inner { display: flex; flex-direction: column; gap: 24px; }
@@ -111,7 +103,7 @@
 }
 .groupBox {
   background: #fff;
-  border: 1px solid #eceef2;
+  border: 1px solid #f3e6d3;
   border-radius: var(--r-md);
   overflow: hidden;
 }

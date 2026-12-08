@@ -1,8 +1,8 @@
 import { clsx } from "@/core/format";
 
 /**
- * 品牌形象（v7.2 玻璃工作台）：极简线条小猫。
- * 统一用 SVG 绘制，任意尺寸清晰；颜色跟随当前强调色。
+ * 品牌形象（v8 花花金）：品牌标与探头小猫使用花花星点开屏里的真实头像（金渐层，绿眼睛）；
+ * 线条小猫仅用于空状态等小插画，颜色跟随当前强调色。
  */
 
 /** 小猫头部线稿（viewBox 0 0 64 64） */
@@ -23,6 +23,7 @@ function CatFacePaths({ stroke = "currentColor", fill = "none", sw = 3 }: { stro
 
 /** 品牌标：玻璃渐变圆角方块 + 白色线条小猫 */
 export function HuahuaLogo({ size = 32, className }: { size?: number; className?: string }) {
+  const src = size <= 40 ? "/brand/huahua-face-64.png" : size <= 96 ? "/brand/huahua-face-128.png" : "/brand/huahua-face-256.png";
   return (
     <span
       className={clsx("hh-logo", className)}
@@ -31,18 +32,16 @@ export function HuahuaLogo({ size = 32, className }: { size?: number; className?
       style={{
         width: size,
         height: size,
-        borderRadius: Math.round(size * 0.28),
+        borderRadius: Math.round(size * 0.3),
         flexShrink: 0,
-        display: "inline-grid",
-        placeItems: "center",
-        background: "linear-gradient(140deg, #6f8cff 0%, #5b6cff 45%, #9a6bff 100%)",
+        display: "inline-block",
+        overflow: "hidden",
+        background: "#2a1712",
         boxShadow:
-          "inset 0 1px 0 rgba(255,255,255,0.45), inset 0 -2px 6px rgba(40,30,120,0.18), 0 4px 12px -4px rgba(80,90,230,0.55)",
+          "0 0 0 1.5px rgba(255, 214, 140, 0.9), 0 0 0 3px rgba(255, 255, 255, 0.9), 0 6px 16px -6px rgba(190, 110, 20, 0.6)",
       }}
     >
-      <svg viewBox="0 0 64 64" width={size * 0.72} height={size * 0.72} aria-hidden="true">
-        <CatFacePaths stroke="#fff" sw={size < 28 ? 4.2 : 3.4} />
-      </svg>
+      <img src={src} alt="" width={size} height={size} draggable={false} style={{ display: "block", width: "100%", height: "100%" }} />
     </span>
   );
 }
@@ -54,23 +53,28 @@ export function HuahuaAppIcon({ size = 64, className }: { size?: number; classNa
 
 /** 探头小猫：趴在输入框 / 卡片上沿，露出脑袋和两只爪子 */
 export function CatPeek({ width = 96, className }: { width?: number; className?: string }) {
+  const h = Math.round(width * 0.54);
+  const face = Math.round(width * 0.74);
   return (
-    <svg
-      className={clsx("hh-cat-peek", className)}
-      viewBox="0 0 120 56"
-      width={width}
-      height={(width * 56) / 120}
-      aria-hidden="true"
-    >
-      <g transform="translate(28 -2) scale(1)">
-        <CatFacePaths stroke="var(--accent)" fill="#fff" sw={2.6} />
-      </g>
-      <g fill="#fff" stroke="var(--accent)" strokeWidth={2.6} strokeLinecap="round">
-        <path d="M33 56 q0 -9 8.5 -9 q8.5 0 8.5 9" />
-        <path d="M70 56 q0 -9 8.5 -9 q8.5 0 8.5 9" />
-        <path d="M38 52 v3 M41.5 51 v4 M45 52 v3 M75 52 v3 M78.5 51 v4 M82 52 v3" strokeWidth={1.6} />
-      </g>
-    </svg>
+    <span className={clsx("hh-cat-peek", className)} aria-hidden="true" style={{ display: "block", width, height: h }}>
+      <span style={{ position: "absolute", left: (width - face) / 2, top: 0, width: face, height: h, overflow: "hidden" }}>
+        <img
+          src="/brand/huahua-face-cut-128.png"
+          alt=""
+          width={face}
+          height={face}
+          draggable={false}
+          style={{ display: "block", width: face, height: face, filter: "drop-shadow(0 4px 8px rgba(140, 70, 0, 0.25))" }}
+        />
+      </span>
+      <svg viewBox="0 0 120 20" width={width} height={(width * 20) / 120} style={{ position: "absolute", left: 0, bottom: -2 }}>
+        <g fill="#fff4e0" stroke="#d08a35" strokeWidth={2.2} strokeLinecap="round">
+          <path d="M26 20 q0 -12 11 -12 q11 0 11 12" />
+          <path d="M72 20 q0 -12 11 -12 q11 0 11 12" />
+          <path d="M33 16 v3 M37 15 v4 M41 16 v3 M79 16 v3 M83 15 v4 M87 16 v3" strokeWidth={1.5} />
+        </g>
+      </svg>
+    </span>
   );
 }
 

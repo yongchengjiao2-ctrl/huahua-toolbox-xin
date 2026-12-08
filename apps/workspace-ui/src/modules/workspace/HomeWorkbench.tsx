@@ -21,7 +21,7 @@ import { SPACES, type ResolvedTool, type ToolPageProps } from "@/registry/tools"
 import { showDesk } from "@/shell/deskStore";
 import { PinnedPickerDialog } from "@/shell/PinnedPicker";
 import { useVisibleTools } from "@/shell/useTools";
-import { CatPeek, HuahuaCat, PawPrint, toast } from "@/ui";
+import { CatPeek, PawPrint, toast } from "@/ui";
 import s from "./HomeWorkbench.module.css";
 
 interface TaskItem {
@@ -52,11 +52,11 @@ interface FeatureDef {
 }
 
 const FEATURES: FeatureDef[] = [
-  { title: "花花画布", desc: "AI 分镜，生图生视频", icon: Waypoints, c1: "#45a3ff", c2: "#7fd0ff", tag: "NEW", onOpen: () => navigate("yingce-collab-canvas") },
-  { title: "花花剪辑", desc: "独立剪辑，一键成片", icon: Scissors, c1: "#4f7cff", c2: "#8fb0ff", onOpen: () => navigate("huahua-edit") },
-  { title: "智能分集", desc: "严格步骤，分集混剪", icon: Clapperboard, c1: "#2fb6d0", c2: "#7ee0d6", onOpen: () => navigate("series-workflow") },
-  { title: "剧查查热榜", desc: "TikTok 与国内热榜", icon: Globe, c1: "#7a63ff", c2: "#b49cff", tag: "热门", onOpen: () => navigate("overseas-drama-ranking") },
-  { title: "更多功能", desc: "探索全部创作工具", icon: LayoutGrid, c1: "#9b7bff", c2: "#d2c2ff", onOpen: () => showDesk("all") },
+  { title: "花花画布", desc: "AI 分镜，生图生视频", icon: Waypoints, c1: "#ff8a4c", c2: "#ffbe8f", tag: "NEW", onOpen: () => navigate("yingce-collab-canvas") },
+  { title: "花花剪辑", desc: "独立剪辑，一键成片", icon: Scissors, c1: "#ffad1f", c2: "#ffd875", onOpen: () => navigate("huahua-edit") },
+  { title: "智能分集", desc: "严格步骤，分集混剪", icon: Clapperboard, c1: "#f6913a", c2: "#ffc98f", onOpen: () => navigate("series-workflow") },
+  { title: "剧查查热榜", desc: "TikTok 与国内热榜", icon: Globe, c1: "#ff7f8e", c2: "#ffb8b0", tag: "热门", onOpen: () => navigate("overseas-drama-ranking") },
+  { title: "更多功能", desc: "探索全部创作工具", icon: LayoutGrid, c1: "#e0a24a", c2: "#f5d39a", onOpen: () => showDesk("all") },
 ];
 
 const QUICK_PROMPTS: Array<{ label: string; toolId: string }> = [
@@ -181,7 +181,7 @@ export default function HomeWorkbench(_props: ToolPageProps) {
 
           {/* 2. 搜索框 + 探头小猫 */}
           <form className={clsx(s.searchWrap, focus && s.searchWrapFocus)} onSubmit={submit}>
-            <CatPeek width={84} className={s.peek} />
+            <CatPeek width={96} className={s.peek} />
             <input
               ref={inputRef}
               className={s.searchInput}
@@ -356,7 +356,7 @@ export default function HomeWorkbench(_props: ToolPageProps) {
 function Empty({ text, action, onAction }: { text: string; action: string; onAction: () => void }) {
   return (
     <div className={s.empty}>
-      <HuahuaCat mood="sleepy" size={64} />
+      <img className={s.emptyCat} src="/brand/huahua-face-cut-128.png" alt="" width={64} height={64} draggable={false} />
       <span>{text}</span>
       <button type="button" className={s.emptyBtn} onClick={onAction}>
         {action}
