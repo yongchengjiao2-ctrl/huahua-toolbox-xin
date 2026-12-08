@@ -101,6 +101,12 @@ var schemaStatements = []string{
 		FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
 		FOREIGN KEY (member_id) REFERENCES team_members(id) ON DELETE CASCADE
 	);`,
+
+	`CREATE TABLE IF NOT EXISTS team_user_prefs (
+		user_id TEXT PRIMARY KEY,
+		personal_mode INTEGER NOT NULL DEFAULT 0,
+		updated_at TEXT NOT NULL DEFAULT ''
+	);`,
 }
 
 func resolveDBPath(cfg Config) (string, error) {

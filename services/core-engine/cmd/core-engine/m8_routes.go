@@ -254,7 +254,7 @@ func registerM8Routes(
 			return
 		}
 		q := r.URL.Query()
-		entries, groups, scan := studioSvc.ListCostLedger(q.Get("group"), q.Get("date"), q.Get("status"))
+		entries, groups, scan := studioSvc.ListUserCostLedger(q.Get("group"), q.Get("date"), q.Get("status"))
 		writeJSON(w, http.StatusOK, map[string]any{
 			"entries":       entries,
 			"groups":        groups,

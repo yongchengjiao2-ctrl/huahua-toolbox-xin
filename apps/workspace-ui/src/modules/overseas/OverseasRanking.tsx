@@ -1,6 +1,6 @@
 import "./overseas.css";
 import { useCallback, useEffect, useState } from "react";
-import { BarChart3, Flame, Music, RefreshCw, Upload } from "lucide-react";
+import { Flame, Globe, Music, RefreshCw, Upload } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { useRoute } from "@/core/router";
 import { useIsActiveWindow } from "@/core/window";
@@ -12,28 +12,30 @@ import {
   type ChartDrillPreset,
   type IntelTabId,
 } from "./intelLib";
-import { DramaDashboardTab } from "./components/DramaDashboardTab";
-import { DramaChartsTab } from "./components/DramaChartsTab";
+import { TiktokOverseasTab } from "./components/TiktokOverseasTab";
+import { DomesticRankingTab } from "./components/DomesticRankingTab";
 import { DramaMusicTab } from "./components/DramaMusicTab";
 import { DramaImportDialog } from "./components/DramaImportDialog";
 
-type FocusedTabId = "charts" | "music" | "dashboard";
+type RadarTabId = "tiktok" | "domestic" | "music";
 
-const INTEL_TABS: TabItem<FocusedTabId>[] = [
-  { value: "charts", label: "今日热榜", icon: <Flame /> },
-  { value: "music", label: "热门音乐 (洛雪直播)", icon: <Music /> },
-  { value: "dashboard", label: "深度洞察与采集", icon: <BarChart3 /> },
+const RADAR_TABS: TabItem<RadarTabId>[] = [
+  { value: "tiktok", label: "海外 TikTok 短剧热榜", icon: <Globe /> },
+  { value: "domestic", label: "国内短剧排行榜 & 爆火题材拆解", icon: <Flame /> },
+  { value: "music", label: "热门配乐（点击即听 · 洛雪直播）", icon: <Music /> },
 ];
 
-function normalizeTab(raw: string | null | undefined): FocusedTabId | null {
+function normalizeTab(raw: string | null | undefined): RadarTabId | null {
   if (!raw) return null;
-  if (raw === "charts" || raw === "music" || raw === "dashboard") return raw;
-  if (raw === "ops" || raw === "legacy-bi") return "dashboard";
-  if (isValidIntelTab(raw)) return "dashboard";
+  if (raw === "tiktok" || raw === "overseas") return "tiktok";
+  if (raw === "domestic" || raw === "dashboard") return "domestic";
+  if (raw === "music") return "music";
+  if (raw === "charts") return "tiktok";
+  if (isValidIntelTab(raw)) return "domestic";
   return null;
 }
 
-function consumeStoredTab(): FocusedTabId | null {
+function consumeStoredTab(): RadarTabId | null {
   try {
     const raw = window.sessionStorage.getItem(DRAMA_INTEL_TAB_STORAGE_KEY);
     const norm = normalizeTab(raw);
@@ -47,7 +49,7 @@ function consumeStoredTab(): FocusedTabId | null {
   return null;
 }
 
-function resolveInitialTab(): FocusedTabId {
+function resolveInitialTab(): RadarTabId {
   const fromStorage = consumeStoredTab();
   if (fromStorage) return fromStorage;
 
@@ -60,7 +62,7 @@ function resolveInitialTab(): FocusedTabId {
   } catch {
     /* ignore */
   }
-  return "charts";
+  return "tiktok";
 }
 
 export default function OverseasRanking({ tool }: ToolPageProps) {
@@ -68,10 +70,9 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
   const routeSubTab = useRoute((s) => s.sub?.tab);
   const routeToolId = useRoute((s) => s.toolId);
 
-  const [activeTab, setActiveTab] = useState<FocusedTabId>(resolveInitialTab);
+  const [activeTab, setActiveTab] = useState<RadarTabId>(resolveInitialTab);
   const [refreshToken, setRefreshToken] = useState(0);
-  const [drillPreset, setDrillPreset] = useState<ChartDrillPreset | null>(null);
-  const [drillSeq, setDrillSeq] = useState(0);
+  const [drillSearch, setDrillSearch] = useState("");
   const [importModal, setImportModal] = useState<{ open: boolean; kind: "drama" | "music" }>({
     open: false,
     kind: "drama",
@@ -104,7 +105,7 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
   }, []);
 
   const handleTabChange = useCallback(
-    (next: FocusedTabId) => {
+    (next: RadarTabId) => {
       setActiveTab(next);
       if (active) {
         useRoute.getState().setSub({ tab: next });
@@ -117,11 +118,10 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
     setRefreshToken((n) => n + 1);
   }, []);
 
-  const handleDrillCharts = useCallback(
+  const handleDrillDrama = useCallback(
     (preset: ChartDrillPreset) => {
-      setDrillPreset(preset);
-      setDrillSeq((n) => n + 1);
-      handleTabChange("charts");
+      setDrillSearch(preset.search || preset.theme || "");
+      handleTabChange(preset.market === "overseas" ? "tiktok" : "domestic");
     },
     [handleTabChange]
   );
@@ -134,16 +134,16 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
     <Page width="full" className="hh-overseas-root">
       <PageHeader
         icon={<tool.Icon />}
-        title="剧查查热榜 · 短剧与洛雪配乐"
+        title="短剧风向与热歌雷达"
         badge={
           <Badge tone="accent" dot>
-            红果实时 + 海外榜单
+            TikTok 60+ 热剧 · 爆火题材拆解 · 洛雪直连
           </Badge>
         }
-        description="精简三栏视图：直看今日红果与海外热榜、热门配乐一键洛雪直连试听、按需展开深度趋势洞察与实时采集"
+        description="海外聚焦 TikTok 短剧投流热榜与黄金 3 秒钩子拆解；国内常驻爆火题材底层原因与剪辑建议；热门配乐单击即听并直连洛雪播放"
         actions={
           <>
-            <IconButton label="刷新当前视图" onClick={handleDataMutated}>
+            <IconButton label="刷新当前榜单" onClick={handleDataMutated}>
               <RefreshCw />
             </IconButton>
             <Button
@@ -151,37 +151,27 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
               icon={<Upload />}
               onClick={() => handleOpenImport(activeTab === "music" ? "music" : "drama")}
             >
-              导入
+              导入榜单
             </Button>
           </>
         }
       />
 
-      <Tabs items={INTEL_TABS} value={activeTab} onChange={handleTabChange} />
+      <Tabs items={RADAR_TABS} value={activeTab} onChange={handleTabChange} />
 
-      {activeTab === "charts" && (
-        <DramaChartsTab
-          refreshToken={refreshToken}
-          drillPreset={drillPreset}
-          drillSeq={drillSeq}
-          onOpenImport={handleOpenImport}
-        />
+      {activeTab === "tiktok" && (
+        <TiktokOverseasTab refreshToken={refreshToken} initialSearch={drillSearch} />
+      )}
+
+      {activeTab === "domestic" && (
+        <DomesticRankingTab refreshToken={refreshToken} initialSearch={drillSearch} />
       )}
 
       {activeTab === "music" && (
         <DramaMusicTab
           refreshToken={refreshToken}
           onOpenImport={handleOpenImport}
-          onDrillDrama={handleDrillCharts}
-        />
-      )}
-
-      {activeTab === "dashboard" && (
-        <DramaDashboardTab
-          refreshToken={refreshToken}
-          onDataMutated={handleDataMutated}
-          onDrillCharts={handleDrillCharts}
-          onOpenOps={() => handleTabChange("dashboard")}
+          onDrillDrama={handleDrillDrama}
         />
       )}
 

@@ -10,8 +10,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("花花影策无限画布独立启动器（官方统一算力网关 + 小组额度联动）")]
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花影策")]
-[assembly: AssemblyVersion("6.0.0.0")]
-[assembly: AssemblyFileVersion("6.0.0.0")]
+[assembly: AssemblyVersion("6.5.0.0")]
+[assembly: AssemblyFileVersion("6.5.0.0")]
 
 namespace HuahuaYingceLauncher
 {

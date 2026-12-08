@@ -8,8 +8,9 @@ import {
   Plus,
   Radar,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
-import { api, errMsg, qs } from "@/core/api";
+import { ApiError, api, errMsg, qs } from "@/core/api";
 import { useAsync } from "@/core/hooks";
 import type { ToolPageProps } from "@/registry/tools";
 import {
@@ -54,6 +55,8 @@ interface DramaRegistryItem {
   stageLabel?: string;
   dueDate: string;
   isOverdue: boolean;
+  shareLink?: string;
+  sourceUrl?: string;
   notes?: string;
   updatedAt?: string;
 }
@@ -66,6 +69,28 @@ interface LiveMetricBrief {
   playCount?: number | null;
   rankLabel?: string;
   sourcePlatform?: string;
+  shareLink?: string;
+}
+
+function extractFirstHttpUrl(raw?: string): string {
+  const txt = String(raw || "").trim();
+  if (!txt) return "";
+  const m = txt.match(/https?:\/\/[^\s"'<>，。；！）)】\]]+/i);
+  return m ? m[0].replace(/[.,;!?]+$/, "") : "";
+}
+
+function resolveRegistryDramaUrl(r: DramaRegistryItem, m?: LiveMetricBrief): string {
+  const direct =
+    extractFirstHttpUrl(r.shareLink) ||
+    extractFirstHttpUrl(r.sourceUrl) ||
+    extractFirstHttpUrl(m?.shareLink) ||
+    extractFirstHttpUrl(r.notes);
+  if (direct) return direct;
+  const cleanTitle = (r.title || "").replace(/[《》]/g, "").trim();
+  if (/tiktok/i.test(`${m?.sourcePlatform || ""} ${r.notes || ""}`)) {
+    return `https://www.tiktok.com/search/video?q=${encodeURIComponent(cleanTitle)}`;
+  }
+  return `https://www.douyin.com/search/${encodeURIComponent(`${cleanTitle} 短剧`)}?type=video`;
 }
 
 const STAGE_OPTIONS = [
@@ -95,8 +120,14 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
   const [fReviewer, setFReviewer] = useState("");
   const [fDueDate, setFDueDate] = useState(() => todayStr(7));
   const [fStage, setFStage] = useState("pending");
+  const [fShareLink, setFShareLink] = useState("");
   const [fNotes, setFNotes] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // 删除确认弹窗（支持勾选是否同步删除无链接全网实采数据）
+  const [deleteTarget, setDeleteTarget] = useState<DramaRegistryItem | null>(null);
+  const [syncDeleteMetrics, setSyncDeleteMetrics] = useState(true);
+  const [deleting, setDeleting] = useState(false);
 
   const req = useAsync(async () => {
     const [res, dash] = await Promise.all([
@@ -157,6 +188,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
     setFReviewer("");
     setFDueDate(todayStr(7));
     setFStage("pending");
+    setFShareLink("");
     setFNotes("");
     setDialogOpen(true);
   }
@@ -172,8 +204,108 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
     setFReviewer(it.reviewer || "");
     setFDueDate(it.dueDate || todayStr(7));
     setFStage(it.stage || "pending");
+    setFShareLink(it.shareLink || it.sourceUrl || extractFirstHttpUrl(it.notes));
     setFNotes(it.notes || "");
     setDialogOpen(true);
+  }
+
+  function openDeleteConfirm(it: DramaRegistryItem) {
+    setDeleteTarget(it);
+    setSyncDeleteMetrics(true);
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    const deleteMetricsFlag = syncDeleteMetrics ? "true" : "false";
+    setDeleting(true);
+    try {
+      let deletedPrimary = false;
+      try {
+        await api(
+          `/api/v1/studio/dramas/${encodeURIComponent(target.id)}${qs({
+            deleteMetrics: deleteMetricsFlag,
+            title: target.title,
+            season: target.season || 1,
+          })}`,
+          { method: "DELETE" }
+        );
+        deletedPrimary = true;
+      } catch (primaryErr) {
+        const st = primaryErr instanceof ApiError ? primaryErr.status : 0;
+        if (st === 404 || st === 405) {
+          // Fallback to /api/v1/studio/drama-registry delete endpoint + optional drama-metrics cleanup
+          await api(
+            `/api/v1/studio/drama-registry${qs({
+              id: target.id,
+              deleteMetrics: deleteMetricsFlag,
+            })}`,
+            {
+              method: "DELETE",
+              body: {
+                id: target.id,
+                title: target.title,
+                season: target.season || 1,
+                deleteMetrics: syncDeleteMetrics,
+              },
+            }
+          );
+          if (syncDeleteMetrics) {
+            await api(
+              `/api/v1/studio/drama-metrics${qs({
+                registryId: target.id,
+                title: target.title,
+                season: target.season || 1,
+              })}`,
+              {
+                method: "DELETE",
+                body: {
+                  registryId: target.id,
+                  title: target.title,
+                  season: target.season || 1,
+                },
+              }
+            ).catch(() => undefined);
+          }
+          deletedPrimary = true;
+        } else {
+          throw primaryErr;
+        }
+      }
+
+      if (deletedPrimary && syncDeleteMetrics) {
+        // Also ensure /api/v1/studio/drama-metrics has no residual matching record if stored under separate ID
+        const metricsList = await api<{ dramas?: Array<{ id: string; title: string; season: number }> }>(
+          "/api/v1/studio/drama-metrics"
+        ).catch(() => ({ dramas: [] }));
+        const normTitle = target.title.trim().toLowerCase();
+        const matchingMetrics = (metricsList.dramas || []).filter(
+          (m) => m.title.trim().toLowerCase() === normTitle && (m.season || 1) === (target.season || 1)
+        );
+        for (const m of matchingMetrics) {
+          await api(`/api/v1/studio/drama-metrics${qs({ id: m.id, dramaId: m.id })}`, {
+            method: "DELETE",
+            body: { id: m.id, dramaId: m.id, title: m.title, season: m.season },
+          }).catch(() => undefined);
+        }
+      }
+
+      setDeleteTarget(null);
+      if (editingItem?.id === target.id) {
+        setDialogOpen(false);
+        setEditingItem(null);
+      }
+      await req.reload({ silent: true });
+      toast.success(
+        syncDeleteMetrics
+          ? `已删除剧集《${target.title}》并同步清理「剧集数据日报」同名监测记录`
+          : `已从协作台账删除剧集《${target.title}》（已保留数据日报监测记录）`
+      );
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setDeleting(false);
+    }
   }
 
   async function handleSubmitDialog() {
@@ -181,6 +313,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       toast.warning("请填写剧集项目名称");
       return;
     }
+    const cleanUrl = extractFirstHttpUrl(fShareLink) || fShareLink.trim();
     setSaving(true);
     try {
       await api("/api/v1/studio/drama-registry", {
@@ -196,6 +329,8 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
           reviewer: fReviewer.trim(),
           dueDate: fDueDate,
           stage: fStage,
+          shareLink: cleanUrl,
+          sourceUrl: cleanUrl,
           notes: fNotes.trim(),
         },
       });
@@ -245,6 +380,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
           group: "台账登记剧集",
           title: it.title,
           season: it.season || 1,
+          shareUrl: extractFirstHttpUrl(it.shareLink || it.sourceUrl || it.notes) || undefined,
           saveSnapshot: true,
         },
       });
@@ -307,7 +443,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       {
         key: "liveMetrics",
         title: "全网实时数据",
-        width: 210,
+        width: 200,
         render: (r) => {
           const m = getLiveMetric(r);
           if (!m || (!m.heat && !m.playCount && !m.rankLabel)) {
@@ -330,7 +466,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       {
         key: "progress",
         title: "集数交付进度",
-        width: 190,
+        width: 180,
         sortValue: (r) => (r.totalEpisodes ? r.deliveredEpisodes / r.totalEpisodes : 0),
         render: (r) => {
           const pct = r.totalEpisodes > 0 ? Math.min(100, Math.round((r.deliveredEpisodes / r.totalEpisodes) * 100)) : 0;
@@ -381,14 +517,14 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       {
         key: "dueDate",
         title: "截止日期",
-        width: 112,
+        width: 108,
         sortValue: (r) => r.dueDate || "",
         render: (r) => <span className={r.isOverdue ? `${ws.mono} hh-danger` : ws.mono}>{r.dueDate || "—"}</span>,
       },
       {
         key: "stage",
         title: "当前环节流转",
-        width: 132,
+        width: 126,
         sortValue: (r) => r.stage,
         render: (r) => (
           <Select
@@ -403,35 +539,61 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       },
       {
         key: "actions",
-        title: "操作",
-        width: 148,
+        title: "直达与操作",
+        width: 284,
         align: "right",
-        render: (r) => (
-          <div className="hh-row hh-gap-1" style={{ justifyContent: "flex-end" }}>
-            <Button
-              size="sm"
-              variant="soft"
-              icon={<Radar size={12} />}
-              loading={collectingId === r.id}
-              onClick={(e) => {
-                e.stopPropagation();
-                void handleCollectRow(r);
-              }}
-            >
-              无链实采
-            </Button>
-            <IconButton
-              size="sm"
-              label="编辑项目详情"
-              onClick={(e) => {
-                e.stopPropagation();
-                openEditDialog(r);
-              }}
-            >
-              <Pencil size={14} />
-            </IconButton>
-          </div>
-        ),
+        render: (r) => {
+          const directUrl = resolveRegistryDramaUrl(r, getLiveMetric(r));
+          return (
+            <div className="hh-row hh-gap-1" style={{ justifyContent: "flex-end" }}>
+              <Button
+                size="sm"
+                variant="primary"
+                title={`一键直达观看《${r.title}》`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  window.open(directUrl, "_blank", "noopener,noreferrer");
+                }}
+              >
+                直达短剧 ↗
+              </Button>
+              <Button
+                size="sm"
+                variant="soft"
+                icon={<Radar size={12} />}
+                loading={collectingId === r.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleCollectRow(r);
+                }}
+              >
+                无链实采
+              </Button>
+              <IconButton
+                size="sm"
+                label="编辑项目详情"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openEditDialog(r);
+                }}
+              >
+                <Pencil size={14} />
+              </IconButton>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Trash2 size={13} />}
+                style={{ color: "var(--danger, #c93b2b)" }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openDeleteConfirm(r);
+                }}
+              >
+                删除
+              </Button>
+            </div>
+          );
+        },
       },
     ],
     [busyId, collectingId, metricMap] // eslint-disable-line react-hooks/exhaustive-deps
@@ -529,13 +691,33 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
         title={editingItem ? `编辑剧集台账 · 《${editingItem.title}》` : "新剧立项与人员指派"}
         icon={<ClipboardList />}
         size="md"
+        footerBetween={Boolean(editingItem)}
         footer={
-          <>
-            <Button onClick={() => setDialogOpen(false)}>取消</Button>
-            <Button variant="primary" loading={saving} onClick={handleSubmitDialog}>
-              {editingItem ? "保存修改" : "确认立项"}
-            </Button>
-          </>
+          editingItem ? (
+            <>
+              <Button
+                variant="ghost"
+                icon={<Trash2 size={14} />}
+                style={{ color: "var(--danger, #c93b2b)" }}
+                onClick={() => openDeleteConfirm(editingItem)}
+              >
+                删除剧集
+              </Button>
+              <div className="hh-row hh-gap-2">
+                <Button onClick={() => setDialogOpen(false)}>取消</Button>
+                <Button variant="primary" loading={saving} onClick={handleSubmitDialog}>
+                  保存修改
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <Button onClick={() => setDialogOpen(false)}>取消</Button>
+              <Button variant="primary" loading={saving} onClick={handleSubmitDialog}>
+                确认立项
+              </Button>
+            </>
+          )
         }
       >
         <FormGrid cols={2}>
@@ -563,13 +745,72 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
           <Field label="动画 / 剪辑师">
             <Input value={fAnimator} onChange={(e) => setFAnimator(e.target.value)} placeholder="负责制作剪辑成员" />
           </Field>
-          <Field label="审片人" className="hh-span-all">
+          <Field label="审片负责人" className="hh-span-all">
             <Input value={fReviewer} onChange={(e) => setFReviewer(e.target.value)} placeholder="负责成片审验成员" />
+          </Field>
+          <Field label="短剧直达链接（红果 / 抖音 / TikTok 原剧链接，可选）" className="hh-span-all">
+            <Input
+              value={fShareLink}
+              onChange={(e) => setFShareLink(e.target.value)}
+              placeholder="粘贴红果分享链接或平台原剧链接，列表点击「直达短剧 ↗」一键观看（留空自动直联平台同剧视频）"
+            />
           </Field>
           <Field label="交付备注" className="hh-span-all">
             <Textarea rows={2} value={fNotes} onChange={(e) => setFNotes(e.target.value)} placeholder="补充交付要求或风险提示…" />
           </Field>
         </FormGrid>
+      </Dialog>
+
+      {/* 删除确认弹窗：删除前明确询问是否同步删除无链接全网实采数据 */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        title={deleteTarget ? `确认删除剧集《${deleteTarget.title}》吗？` : "确认删除剧集"}
+        description={
+          deleteTarget
+            ? `将从剧集协作台账中移除《${deleteTarget.title}》第 ${deleteTarget.season || 1} 季（已交付 ${deleteTarget.deliveredEpisodes}/${deleteTarget.totalEpisodes} 集），该操作不可撤销。`
+            : undefined
+        }
+        icon={<AlertTriangle />}
+        size="md"
+        footer={
+          <>
+            <Button disabled={deleting} onClick={() => setDeleteTarget(null)}>
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              icon={<Trash2 size={14} />}
+              loading={deleting}
+              onClick={() => void handleConfirmDelete()}
+            >
+              确认删除
+            </Button>
+          </>
+        }
+      >
+        <div
+          className="hh-col hh-gap-2"
+          style={{
+            padding: "12px 14px",
+            borderRadius: "var(--r-md)",
+            background: "var(--surface-2)",
+            border: "1px solid var(--border)",
+          }}
+        >
+          <Checkbox
+            checked={syncDeleteMetrics}
+            onChange={setSyncDeleteMetrics}
+            label="同时删除「剧集数据日报（无链接全网实采）」中的同名监测记录"
+          />
+          <div className="hh-xs hh-subtle" style={{ paddingLeft: 24, lineHeight: 1.5 }}>
+            {syncDeleteMetrics
+              ? "已勾选：删除台账的同时，一并清理剧集数据日报中无链接全网实采产生的同名热度/播放/收藏历史快照。"
+              : "未勾选：仅删除当前协作台账记录，保留剧集数据日报中的历史热度与播放监测快照。"}
+          </div>
+        </div>
       </Dialog>
     </Page>
   );

@@ -5,10 +5,13 @@ import { resolveTools, SPACES, type ResolvedTool, type SpaceDef } from "@/regist
 
 const NAME_OVERRIDES: Record<string, string> = {
   "team-chat": "好友聊天",
+  "huahua-edit": "花花剪辑",
   "codex-edit": "花花剪辑",
+  "cover-generator": "封面生成",
+  "copywriting": "文案处理",
   "series-workflow": "智能分集",
-  "yingce-collab-canvas": "影策画布",
-  "831-episode-download": "831 助手工作台",
+  "yingce-collab-canvas": "花花画布",
+  "831-episode-download": "831 工具箱",
   "skill-hub": "资产与 Skill 库",
   "entertainment-suite": "影音与单机游戏",
   "overseas-drama-ranking": "剧查查热榜",
@@ -16,8 +19,8 @@ const NAME_OVERRIDES: Record<string, string> = {
   "review-workspace": "审片交付",
   "video-sequence-rename": "视频重命名",
   "first-frame": "首帧替换",
-  "jianying-batch": "剪映小工具·批处理",
-  "jianying-draft-library": "剪映小工具·草稿库",
+  "jianying-batch": "剪映批处理",
+  "jianying-draft-library": "剪映草稿库",
 };
 
 /** 合并后的工具列表（后端目录 + 前端注册表） */

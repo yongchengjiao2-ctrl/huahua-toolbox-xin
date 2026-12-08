@@ -100,8 +100,8 @@ interface CombatResult {
   engineNotice?: string;
 }
 
-const DEFAULT_STORY =
-  "暴风雪破庙中，林风拔出断魂长刀横挡玄冥长老的幽冥双掌，火星与积雪炸开；林风被震退撞裂石柱嘴角溢血，随即单手撑柱借力旋身跃起，与掠入庙门的沈青衣双剑合璧破开寒霜气浪，一剑劈碎玄冥长老护体黑盾将其逼退至庙门边缘。";
+const STORY_PLACEHOLDER =
+  "描述谁与谁战斗、动作交锋顺序与胜负转折（例如：暴雨天台中，主角横刀格挡重击后借力旋身反击，连续破防将对手逼退至边缘…）";
 
 interface CombatDraft {
   style: string;
@@ -130,17 +130,17 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
   const [installing, setInstalling] = useState(false);
   const [exportingZip, setExportingZip] = useState(false);
 
-  const [draft, setDraft] = useSessionState<CombatDraft>("combat:draft", {
+  const [draft, setDraft] = useSessionState<CombatDraft>("combat:draft:v2", {
     style: "wuxia_sword",
     techniqueFile: "auto",
     visualStyle: "日式动漫电影感",
     durationMode: "按剧情自动拆分（每段≤15秒）",
     cameraPreset: "自动匹配运镜",
     rhythmPreset: "标准起承转合",
-    env: "风雪古刹青石庭院",
+    env: "",
     totalSec: "36",
-    materials: "char_linfeng, scene_temple",
-    story: DEFAULT_STORY,
+    materials: "",
+    story: "",
     includeSound: true,
     includeNegative: true,
     sendSite: "豆包",
@@ -408,11 +408,11 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
               </Field>
 
               <Field label="参考图锚点（@material）" hint="最多 9 图 + 3 视频，多个名称用逗号分隔">
-                <Input value={draft.materials} onChange={(e) => patch({ materials: e.target.value })} placeholder="例如：char_linfeng, scene_temple" />
+                <Input value={draft.materials} onChange={(e) => patch({ materials: e.target.value })} placeholder="例如：char_hero, scene_arena（可选）" />
               </Field>
 
               <Field label="原剧情打斗段落" required>
-                <Textarea rows={6} value={draft.story} onChange={(e) => patch({ story: e.target.value })} placeholder="描述谁与谁战斗、事件顺序与结果…" />
+                <Textarea rows={6} value={draft.story} onChange={(e) => patch({ story: e.target.value })} placeholder={STORY_PLACEHOLDER} />
               </Field>
 
               <Advanced title="音效 / 负面约束与发送目标">

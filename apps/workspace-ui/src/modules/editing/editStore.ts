@@ -51,7 +51,7 @@ export interface WorkflowFields {
 }
 
 export const DEFAULT_WORKFLOW_FIELDS: WorkflowFields = {
-  title: "风雪长歌",
+  title: "",
   inputDir: "media",
   makeSplit: true,
   splitMode: "firstTen",
@@ -174,7 +174,7 @@ export const useEditStore = create<EditStore>((set, get) => ({
 
   codexStatus: null,
 
-  roughCut: { mode: "domestic", scriptText: DOMESTIC_SCRIPT, session: null },
+  roughCut: { mode: "domestic", scriptText: "", session: null },
   workflowFields: { ...DEFAULT_WORKFLOW_FIELDS },
   workflowCheckpoint: null,
   smartMixResult: null,

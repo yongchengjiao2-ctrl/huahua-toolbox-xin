@@ -136,17 +136,17 @@ export default function CostLedger({ tool }: ToolPageProps) {
   const [imp831Text, setImp831Text] = useState("");
   const [importing831, setImporting831] = useState(false);
 
-  // 手工登记弹窗
+  // 手工登记弹窗（未填写前保持干净空值）
   const [addOpen, setAddOpen] = useState(false);
   const [fGroup, setFGroup] = useState("默认制作部");
-  const [fDrama, setFDrama] = useState("风雪断魂刀");
-  const [fEp, setFEp] = useState("04");
-  const [fScene, setFScene] = useState("01");
+  const [fDrama, setFDrama] = useState("");
+  const [fEp, setFEp] = useState("");
+  const [fScene, setFScene] = useState("");
   const [fCat, setFCat] = useState("video");
-  const [fDur, setFDur] = useState("15");
-  const [fAmt, setFAmt] = useState("4.2");
+  const [fDur, setFDur] = useState("");
+  const [fAmt, setFAmt] = useState("");
   const [fStatus, setFStatus] = useState("ok");
-  const [fDesc, setFDesc] = useState("工作台手工核算登记");
+  const [fDesc, setFDesc] = useState("");
   const [saving, setSaving] = useState(false);
 
   const req = useAsync(async () => {

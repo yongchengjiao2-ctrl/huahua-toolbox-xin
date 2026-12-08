@@ -227,6 +227,120 @@ function sendTtsHideOverlay() {
   });
 }
 
+function getLocalCoreOrigin(): string {
+  if (typeof window === "undefined") return "";
+  const injected = String(
+    (window as unknown as { __HUAHUA_LOCAL_CORE_ORIGIN__?: string }).__HUAHUA_LOCAL_CORE_ORIGIN__ || ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  if (injected) return injected;
+  if (isInDesktopShell()) return "http://127.0.0.1:19831";
+  return "";
+}
+
+async function fetchDirectJson<T>(url: string, method: "GET" | "POST", body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (method === "POST") {
+    headers["Content-Type"] = "application/json";
+  }
+  const resp = await fetch(url, {
+    method,
+    headers,
+    body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
+  });
+  const text = await resp.text();
+  let parsed: any = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+  }
+  if (!resp.ok) {
+    const msg = parsed?.error?.message || parsed?.error || parsed?.message || `HTTP ${resp.status}`;
+    const err = new Error(typeof msg === "string" ? msg : JSON.stringify(msg)) as Error & { status?: number };
+    err.status = resp.status;
+    throw err;
+  }
+  return (parsed ?? ({} as unknown)) as T;
+}
+
+async function ttsGet<T>(path: string, opts: { silent?: boolean } = {}): Promise<T> {
+  const localOrigin = getLocalCoreOrigin();
+  if (localOrigin) {
+    try {
+      return await fetchDirectJson<T>(`${localOrigin}${path}`, "GET");
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (status && status !== 404 && status !== 502 && status !== 503) {
+        throw err;
+      }
+      // Fallback to global api() if local origin port differs
+      return await api.get<T>(path, {
+        skipLicensePrompt: true,
+        skipAuthPrompt: opts.silent,
+      });
+    }
+  }
+  try {
+    return await api.get<T>(path, {
+      skipLicensePrompt: true,
+      skipAuthPrompt: opts.silent,
+    });
+  } catch (primaryErr) {
+    try {
+      return await fetchDirectJson<T>(`http://127.0.0.1:19831${path}`, "GET");
+    } catch {
+      throw primaryErr;
+    }
+  }
+}
+
+async function ttsPost<T>(path: string, body: unknown = {}): Promise<T> {
+  const localOrigin = getLocalCoreOrigin();
+  if (localOrigin) {
+    try {
+      return await fetchDirectJson<T>(`${localOrigin}${path}`, "POST", body);
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      // Only fallback to api.post on connection failure or 502/503; preserve 404 or real engine 4xx/500 errors
+      if (status && status !== 502 && status !== 503) {
+        throw err;
+      }
+      return await api.post<T>(path, body, { skipLicensePrompt: true });
+    }
+  }
+  try {
+    return await api.post<T>(path, body, { skipLicensePrompt: true });
+  } catch (primaryErr) {
+    try {
+      return await fetchDirectJson<T>(`http://127.0.0.1:19831${path}`, "POST", body);
+    } catch {
+      throw primaryErr;
+    }
+  }
+}
+
+function isEngineRunning(st?: EngineStatus | null): boolean {
+  return Boolean(st && (st.state === "running" || st.portAlive));
+}
+
+function canAutoStartEngine(st?: EngineStatus | null): boolean {
+  if (!st) return false;
+  if (isEngineRunning(st) || st.state === "starting") return false;
+  const extra = st as unknown as { ready?: boolean; installed?: boolean };
+  return Boolean(st.preflight?.complete || extra.ready || extra.installed);
+}
+
+function getEngineWebUrl(engine: EngineKey, st?: EngineStatus | null): string {
+  const raw = String(st?.webUiUrl || "").trim();
+  if (raw) return raw;
+  const port = st?.port || (engine === "tts2" ? 8808 : 7860);
+  return `http://127.0.0.1:${port}`;
+}
+
 export default function TtsStudio(_props: ToolPageProps) {
   const inShell = isInDesktopShell();
   const isActiveWindow = useIsActiveWindow();
@@ -251,6 +365,7 @@ export default function TtsStudio(_props: ToolPageProps) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [busyAction, setBusyAction] = useState<string>("");
+  const [autoStarting, setAutoStarting] = useState<Record<EngineKey, boolean>>({ tts1: false, tts2: false });
 
   // TTS1 hot output dir switching
   const [editingOutDir, setEditingOutDir] = useState(false);
@@ -272,6 +387,10 @@ export default function TtsStudio(_props: ToolPageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const lastRectKeyRef = useRef("");
   const mountedDockRef = useRef(false);
+  const dockedEngineRef = useRef<EngineKey | "">("");
+  const autoStartAttemptedRef = useRef(false);
+  const prevRunningRef = useRef<Record<EngineKey, boolean>>({ tts1: false, tts2: false });
+
   const [nativeConfirmed, setNativeConfirmed] = useState(false);
   const [poppedOut, setPoppedOut] = useState(false);
   const [layerOpen, setLayerOpen] = useState(false);
@@ -312,15 +431,25 @@ export default function TtsStudio(_props: ToolPageProps) {
     if (!opts.silent) setLoading(true);
     setLoadError(null);
     try {
-      const res = await api.get<{ ok?: boolean; status?: TtsStatusSnapshot }>("/api/v1/tts/status", {
-        skipLicensePrompt: true,
-        skipAuthPrompt: opts.silent,
+      const res = await ttsGet<{ ok?: boolean; status?: TtsStatusSnapshot }>("/api/v1/tts/status", {
+        silent: opts.silent,
       });
       if (res?.status) {
         setSnapshot(res.status);
         if (res.status.tts1?.outputDir) {
           setOutDirDraft((prev) => (prev ? prev : res.status!.tts1.outputDir || ""));
         }
+        // Clear autoStarting flags once engine reaches running or error
+        setAutoStarting((prev) => ({
+          tts1:
+            prev.tts1 &&
+            !isEngineRunning(res.status!.tts1) &&
+            res.status!.tts1?.state !== "error",
+          tts2:
+            prev.tts2 &&
+            !isEngineRunning(res.status!.tts2) &&
+            res.status!.tts2?.state !== "error",
+        }));
       }
       return res?.status || null;
     } catch (e) {
@@ -333,9 +462,9 @@ export default function TtsStudio(_props: ToolPageProps) {
 
   const fetchLogs = useCallback(async (engine: EngineKey) => {
     try {
-      const res = await api.get<{ ok?: boolean; logFile?: string; lines?: string[] }>(
+      const res = await ttsGet<{ ok?: boolean; logFile?: string; lines?: string[] }>(
         `/api/v1/tts/${engine}/logs?limit=200`,
-        { skipLicensePrompt: true, skipAuthPrompt: true }
+        { silent: true }
       );
       setLogLines(res?.lines || []);
       setLogFilePath(res?.logFile || "");
@@ -344,18 +473,174 @@ export default function TtsStudio(_props: ToolPageProps) {
     }
   }, []);
 
+  const startSpecificEngine = useCallback(
+    async (engine: EngineKey, opts: { silent?: boolean } = {}) => {
+      setAutoStarting((prev) => ({ ...prev, [engine]: true }));
+      if (!opts.silent) setBusyAction("start");
+      try {
+        const payload = engine === "tts2" ? { devicePolicy: tts2Policy } : {};
+        const res = await ttsPost<{ ok?: boolean; reused?: boolean; message?: string }>(
+          `/api/v1/tts/${engine}/start`,
+          payload
+        );
+        if (!opts.silent) {
+          toast.success(
+            res?.message ||
+              `正在启动 ${engine === "tts1" ? "Index-TTS2 (7860)" : "VoxCPM2 (8808)"} 配音服务…`
+          );
+        }
+        await fetchStatus({ silent: true });
+        void fetchLogs(engine);
+      } catch (e) {
+        setAutoStarting((prev) => ({ ...prev, [engine]: false }));
+        if (!opts.silent) {
+          toast.error(errMsg(e));
+        }
+      } finally {
+        if (!opts.silent) setBusyAction("");
+      }
+    },
+    [tts2Policy, fetchStatus, fetchLogs]
+  );
+
+  // Initial status fetch + background auto-start of BOTH TTS1 (7860) and TTS2 (8808) when detected/ready!
   useEffect(() => {
-    void fetchStatus();
-  }, [fetchStatus]);
+    let cancelled = false;
+    void fetchStatus().then(async (initial) => {
+      if (cancelled || !initial || autoStartAttemptedRef.current) return;
+      autoStartAttemptedRef.current = true;
+
+      const need1 = canAutoStartEngine(initial.tts1);
+      const need2 = canAutoStartEngine(initial.tts2);
+      if (!need1 && !need2) return;
+
+      setAutoStarting({ tts1: need1, tts2: need2 });
+
+      // Try batch autostart-all endpoint first, then verify/fallback to individual starts
+      let batchHandled = false;
+      try {
+        const batchRes = await ttsPost<{ ok?: boolean }>("/api/v1/tts/autostart-all", {
+          devicePolicy: tts2Policy,
+          tts2DevicePolicy: tts2Policy,
+        });
+        if (batchRes?.ok) {
+          batchHandled = true;
+        }
+      } catch {
+        batchHandled = false;
+      }
+
+      if (cancelled) return;
+      const afterBatch = await fetchStatus({ silent: true });
+      if (cancelled) return;
+
+      const stillNeed1 = need1 && (!batchHandled || canAutoStartEngine(afterBatch?.tts1));
+      const stillNeed2 = need2 && (!batchHandled || canAutoStartEngine(afterBatch?.tts2));
+
+      const tasks: Promise<unknown>[] = [];
+      if (stillNeed1) {
+        tasks.push(
+          ttsPost("/api/v1/tts/tts1/start", {}).catch(() => {
+            setAutoStarting((prev) => ({ ...prev, tts1: false }));
+          })
+        );
+      }
+      if (stillNeed2) {
+        tasks.push(
+          ttsPost("/api/v1/tts/tts2/start", { devicePolicy: tts2Policy }).catch(() => {
+            setAutoStarting((prev) => ({ ...prev, tts2: false }));
+          })
+        );
+      }
+      if (tasks.length > 0) {
+        await Promise.all(tasks);
+        if (!cancelled) {
+          await fetchStatus({ silent: true });
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchStatus, tts2Policy]);
+
+  // Switch engine card handler: when clicking TTS2 (VoxCPM2 · 8808), auto-start if not yet running!
+  const handleSelectEngine = useCallback(
+    (nextEngine: EngineKey) => {
+      setActiveEngine(nextEngine);
+      lastRectKeyRef.current = "";
+      const targetSt = snapshot?.[nextEngine];
+      if (
+        targetSt &&
+        !isEngineRunning(targetSt) &&
+        targetSt.state !== "starting" &&
+        !autoStarting[nextEngine] &&
+        canAutoStartEngine(targetSt)
+      ) {
+        void startSpecificEngine(nextEngine, { silent: false });
+      }
+    },
+    [setActiveEngine, snapshot, autoStarting, startSpecificEngine]
+  );
 
   const curStatus: EngineStatus | null = snapshot ? snapshot[activeEngine] : null;
-  const isRunning = Boolean(curStatus && (curStatus.state === "running" || curStatus.portAlive));
-  const isStarting = Boolean(curStatus && curStatus.state === "starting" && !curStatus.portAlive);
+  const resolvedWebUiUrl = getEngineWebUrl(activeEngine, curStatus);
+  const isRunning = isEngineRunning(curStatus);
+  const isStarting = Boolean(
+    !isRunning && (curStatus?.state === "starting" || autoStarting[activeEngine])
+  );
+  const anyStarting = Boolean(
+    snapshot?.tts1?.state === "starting" ||
+      snapshot?.tts2?.state === "starting" ||
+      autoStarting.tts1 ||
+      autoStarting.tts2
+  );
   const isSyncing = Boolean(
     snapshot?.tts1?.sync?.status === "running" || snapshot?.tts2?.sync?.status === "running"
   );
 
-  // Poll status while starting, syncing, or every 6s in background to keep GPU VRAM & port liveness fresh
+  // When an engine transitions from starting/stopped -> running, auto-refresh WebView/iframe so Gradio opens cleanly!
+  useEffect(() => {
+    const r1 = isEngineRunning(snapshot?.tts1);
+    const r2 = isEngineRunning(snapshot?.tts2);
+    const newlyStarted1 = r1 && !prevRunningRef.current.tts1;
+    const newlyStarted2 = r2 && !prevRunningRef.current.tts2;
+    prevRunningRef.current = { tts1: r1, tts2: r2 };
+
+    const activeJustStarted =
+      (activeEngine === "tts1" && newlyStarted1) || (activeEngine === "tts2" && newlyStarted2);
+    if (!activeJustStarted) return;
+
+    const timer = window.setTimeout(() => {
+      setFrameNonce((n) => n + 1);
+      lastRectKeyRef.current = "";
+      dockedEngineRef.current = "";
+      if (inShell && stageRef.current) {
+        const b = measureElementBounds(stageRef.current);
+        if (b.width >= 40 && b.height >= 40) {
+          postDesktopShellMessage({
+            type: "open_tts_webview",
+            action: "open_tts_webview",
+            engine: activeEngine,
+            mode: "dock",
+            url: getEngineWebUrl(activeEngine, snapshot?.[activeEngine]),
+            bounds: b,
+          });
+          postDesktopShellMessage({
+            type: "reload_tts_webview",
+            action: "reload_tts_webview",
+            engine: activeEngine,
+          });
+          mountedDockRef.current = true;
+          dockedEngineRef.current = activeEngine;
+        }
+      }
+    }, 400);
+
+    return () => window.clearTimeout(timer);
+  }, [snapshot?.tts1, snapshot?.tts2, activeEngine, inShell]);
+
+  // Poll status every 1.5s while any model is starting/syncing, or every 6s in background
   useInterval(
     () => {
       void fetchStatus({ silent: true });
@@ -363,7 +648,7 @@ export default function TtsStudio(_props: ToolPageProps) {
         void fetchLogs(activeEngine);
       }
     },
-    isStarting || isSyncing ? 1500 : 6000
+    anyStarting || isSyncing ? 1500 : 6000
   );
 
   useEffect(() => {
@@ -391,6 +676,7 @@ export default function TtsStudio(_props: ToolPageProps) {
       if (mountedDockRef.current) {
         sendTtsHideOverlay();
         mountedDockRef.current = false;
+        dockedEngineRef.current = "";
         lastRectKeyRef.current = "";
       }
       return;
@@ -404,20 +690,22 @@ export default function TtsStudio(_props: ToolPageProps) {
       if (disposed || !stageRef.current) return;
       const b = measureElementBounds(stageRef.current);
       if (b.width < 40 || b.height < 40) return;
-      const key = `${activeEngine}:${b.x},${b.y},${b.width},${b.height}`;
-      if (!forceOpen && key === lastRectKeyRef.current) return;
+      const engineSwitched = dockedEngineRef.current !== activeEngine;
+      const key = `${activeEngine}:${resolvedWebUiUrl}:${b.x},${b.y},${b.width},${b.height}`;
+      if (!forceOpen && !engineSwitched && key === lastRectKeyRef.current) return;
       lastRectKeyRef.current = key;
 
-      if (forceOpen || !mountedDockRef.current) {
+      if (forceOpen || !mountedDockRef.current || engineSwitched) {
         postDesktopShellMessage({
           type: "open_tts_webview",
           action: "open_tts_webview",
           engine: activeEngine,
           mode: "dock",
-          url: curStatus.webUiUrl,
+          url: resolvedWebUiUrl,
           bounds: b,
         });
         mountedDockRef.current = true;
+        dockedEngineRef.current = activeEngine;
       } else {
         postDesktopShellMessage({
           type: "update_overlay_bounds",
@@ -437,7 +725,7 @@ export default function TtsStudio(_props: ToolPageProps) {
       }, 32);
     };
 
-    const initTimer = window.setTimeout(() => syncBounds(true), 40);
+    const initTimer = window.setTimeout(() => syncBounds(true), 30);
     const ro = new ResizeObserver(() => scheduleSync());
     ro.observe(el);
     if (document.documentElement) ro.observe(document.documentElement);
@@ -446,7 +734,7 @@ export default function TtsStudio(_props: ToolPageProps) {
     window.addEventListener("resize", onWinChange);
     window.addEventListener("scroll", onWinChange, true);
 
-    let lastTick = 0;
+    let lastTick = performance.now();
     const trackLoop = (ts: number) => {
       if (disposed) return;
       if (ts - lastTick >= 60) {
@@ -470,7 +758,8 @@ export default function TtsStudio(_props: ToolPageProps) {
     inShell,
     shouldDockNative,
     activeEngine,
-    curStatus?.webUiUrl,
+    resolvedWebUiUrl,
+    curStatus,
     winState?.x,
     winState?.y,
     winState?.w,
@@ -486,35 +775,19 @@ export default function TtsStudio(_props: ToolPageProps) {
   }, []);
 
   const handleStart = async () => {
-    setBusyAction("start");
-    try {
-      const payload = activeEngine === "tts2" ? { devicePolicy: tts2Policy } : {};
-      const res = await api.post<{ ok?: boolean; reused?: boolean; message?: string }>(
-        `/api/v1/tts/${activeEngine}/start`,
-        payload,
-        { skipLicensePrompt: true }
-      );
-      toast.success(res?.message || "已触发本机真实模型启动");
-      if (!res?.reused) {
-        setLogsOpen(true);
-        void fetchLogs(activeEngine);
-      }
-      await fetchStatus({ silent: true });
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setBusyAction("");
-    }
+    await startSpecificEngine(activeEngine, { silent: false });
   };
 
   const handleStop = async () => {
     setBusyAction("stop");
+    setAutoStarting((prev) => ({ ...prev, [activeEngine]: false }));
     try {
       if (mountedDockRef.current) {
         sendTtsHideOverlay();
         mountedDockRef.current = false;
+        dockedEngineRef.current = "";
       }
-      await api.post(`/api/v1/tts/${activeEngine}/stop`, {}, { skipLicensePrompt: true });
+      await ttsPost(`/api/v1/tts/${activeEngine}/stop`, {});
       toast.info(`已停止 ${activeEngine === "tts1" ? "Index-TTS2 (7860)" : "VoxCPM2 (8808)"} 服务`);
       await fetchStatus({ silent: true });
     } catch (e) {
@@ -526,22 +799,20 @@ export default function TtsStudio(_props: ToolPageProps) {
 
   const handleRestart = async () => {
     setBusyAction("restart");
+    setAutoStarting((prev) => ({ ...prev, [activeEngine]: true }));
     try {
       if (mountedDockRef.current) {
         sendTtsHideOverlay();
         mountedDockRef.current = false;
+        dockedEngineRef.current = "";
       }
       const payload = activeEngine === "tts2" ? { devicePolicy: tts2Policy } : {};
-      const res = await api.post<{ message?: string }>(
-        `/api/v1/tts/${activeEngine}/restart`,
-        payload,
-        { skipLicensePrompt: true }
-      );
+      const res = await ttsPost<{ message?: string }>(`/api/v1/tts/${activeEngine}/restart`, payload);
       toast.success(res?.message || "正在重启真实模型服务…");
-      setLogsOpen(true);
       await fetchStatus({ silent: true });
       void fetchLogs(activeEngine);
     } catch (e) {
+      setAutoStarting((prev) => ({ ...prev, [activeEngine]: false }));
       toast.error(errMsg(e));
     } finally {
       setBusyAction("");
@@ -556,11 +827,9 @@ export default function TtsStudio(_props: ToolPageProps) {
     }
     setSavingOutDir(true);
     try {
-      const res = await api.post<{ outputDir?: string; message?: string }>(
-        "/api/v1/tts/tts1/output-dir",
-        { outputDir: dir },
-        { skipLicensePrompt: true }
-      );
+      const res = await ttsPost<{ outputDir?: string; message?: string }>("/api/v1/tts/tts1/output-dir", {
+        outputDir: dir,
+      });
       toast.success(res?.message || "输出目录已即时热切换（无需重启模型）");
       setEditingOutDir(false);
       await fetchStatus({ silent: true });
@@ -573,7 +842,7 @@ export default function TtsStudio(_props: ToolPageProps) {
 
   const handleOpenFolder = async (kind: "model" | "output") => {
     try {
-      await api.post(`/api/v1/tts/${activeEngine}/open-folder`, { kind }, { skipLicensePrompt: true });
+      await ttsPost(`/api/v1/tts/${activeEngine}/open-folder`, { kind });
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -587,9 +856,12 @@ export default function TtsStudio(_props: ToolPageProps) {
     }
     setBusyAction("link");
     try {
-      await api.post(`/api/v1/tts/${activeEngine}/link`, { path: target }, { skipLicensePrompt: true });
-      toast.success(`已挂载并完成 ${activeEngine.toUpperCase()} 文件级体检`);
-      await fetchStatus({ silent: true });
+      await ttsPost(`/api/v1/tts/${activeEngine}/link`, { path: target });
+      toast.success(`已挂载并完成 ${activeEngine.toUpperCase()} 文件级体检，正在自动启动…`);
+      const next = await fetchStatus({ silent: true });
+      if (canAutoStartEngine(next?.[activeEngine])) {
+        void startSpecificEngine(activeEngine, { silent: false });
+      }
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -601,6 +873,7 @@ export default function TtsStudio(_props: ToolPageProps) {
     if (mountedDockRef.current) {
       sendTtsHideOverlay();
       mountedDockRef.current = false;
+      dockedEngineRef.current = "";
     }
     const picked = await pickNativeFolder(activeEngine);
     if (picked.cancelled) return;
@@ -620,14 +893,10 @@ export default function TtsStudio(_props: ToolPageProps) {
     }
     setBusyAction("sync");
     try {
-      await api.post(
-        `/api/v1/tts/${activeEngine}/sync-share`,
-        {
-          sourcePath: src,
-          targetDrive: syncDriveDrafts[activeEngine] || undefined,
-        },
-        { skipLicensePrompt: true }
-      );
+      await ttsPost(`/api/v1/tts/${activeEngine}/sync-share`, {
+        sourcePath: src,
+        targetDrive: syncDriveDrafts[activeEngine] || undefined,
+      });
       toast.success("已启动增量同步任务到非系统数据盘，请等待进度完成");
       await fetchStatus({ silent: true });
     } catch (e) {
@@ -642,22 +911,24 @@ export default function TtsStudio(_props: ToolPageProps) {
     if (inShell && nativeConfirmed) {
       setPoppedOut(true);
       mountedDockRef.current = false;
+      dockedEngineRef.current = "";
       postDesktopShellMessage({
         type: "open_tts_webview",
         action: "open_tts_webview",
         engine: activeEngine,
         mode: "window",
-        url: curStatus.webUiUrl,
+        url: resolvedWebUiUrl,
       });
       return;
     }
-    window.open(curStatus.webUiUrl, `_blank`, "noopener,noreferrer");
+    window.open(resolvedWebUiUrl, `_blank`, "noopener,noreferrer");
   };
 
   const handleReDock = () => {
     if (!inShell || !curStatus) return;
     setPoppedOut(false);
     lastRectKeyRef.current = "";
+    dockedEngineRef.current = "";
     window.setTimeout(() => {
       if (stageRef.current) {
         postDesktopShellMessage({
@@ -665,10 +936,11 @@ export default function TtsStudio(_props: ToolPageProps) {
           action: "open_tts_webview",
           engine: activeEngine,
           mode: "dock",
-          url: curStatus.webUiUrl,
+          url: resolvedWebUiUrl,
           bounds: measureElementBounds(stageRef.current),
         });
         mountedDockRef.current = true;
+        dockedEngineRef.current = activeEngine;
       }
     }, 30);
   };
@@ -724,9 +996,18 @@ export default function TtsStudio(_props: ToolPageProps) {
 
   const st1 = snapshot?.tts1;
   const st2 = snapshot?.tts2;
-  const st1Badge = stateLabel(st1);
-  const st2Badge = stateLabel(st2);
-  const curBadge = stateLabel(curStatus);
+  const st1Badge =
+    autoStarting.tts1 && !isEngineRunning(st1)
+      ? { text: "后台自动启动中…", tone: "warning" as const, dot: s.dotStarting }
+      : stateLabel(st1);
+  const st2Badge =
+    autoStarting.tts2 && !isEngineRunning(st2)
+      ? { text: "后台自动启动中…", tone: "warning" as const, dot: s.dotStarting }
+      : stateLabel(st2);
+  const curBadge =
+    isStarting && !isRunning
+      ? { text: "自动启动加载中…", tone: "warning" as const, dot: s.dotStarting }
+      : stateLabel(curStatus);
   const preflight = curStatus?.preflight;
   const syncJob = curStatus?.sync;
   const gpu = snapshot?.gpu;
@@ -742,7 +1023,7 @@ export default function TtsStudio(_props: ToolPageProps) {
             role="tab"
             aria-selected={activeEngine === "tts1"}
             className={`${s.engineCard} ${activeEngine === "tts1" ? s.engineCardActive : ""}`}
-            onClick={() => setActiveEngine("tts1")}
+            onClick={() => handleSelectEngine("tts1")}
           >
             <div className={s.engineCardTop}>
               <span className={s.engineCardTitle}>
@@ -758,7 +1039,7 @@ export default function TtsStudio(_props: ToolPageProps) {
               </div>
             </div>
             <div className={s.engineCardDesc}>
-              <span>情感音色克隆 · 剧情细腻表达 · 改输出目录免重启</span>
+              <span>情感音色克隆 · 剧情细腻表达 · 打开即自动启动</span>
               <span className="hh-mono">
                 :{st1?.port || 7860}
                 {st1?.preflight?.totalSizeGb ? ` · ${st1.preflight.totalSizeGb.toFixed(1)} GB` : ""}
@@ -771,7 +1052,7 @@ export default function TtsStudio(_props: ToolPageProps) {
             role="tab"
             aria-selected={activeEngine === "tts2"}
             className={`${s.engineCard} ${activeEngine === "tts2" ? s.engineCardActive : ""}`}
-            onClick={() => setActiveEngine("tts2")}
+            onClick={() => handleSelectEngine("tts2")}
           >
             <div className={s.engineCardTop}>
               <span className={s.engineCardTitle}>
@@ -787,7 +1068,7 @@ export default function TtsStudio(_props: ToolPageProps) {
               </div>
             </div>
             <div className={s.engineCardDesc}>
-              <span>极速配音合成 · 智能显存协同（支持与 TTS 1 共存）</span>
+              <span>极速配音合成 · 智能显存协同（支持与 TTS 1 双开自动启动）</span>
               <span className="hh-mono">
                 :{st2?.port || 8808}
                 {st2?.preflight?.totalSizeGb ? ` · ${st2.preflight.totalSizeGb.toFixed(1)} GB` : ""}
@@ -823,10 +1104,10 @@ export default function TtsStudio(_props: ToolPageProps) {
                 variant="primary"
                 icon={<Play size={13} />}
                 loading={busyAction === "start" || isStarting}
-                disabled={!preflight?.complete}
+                disabled={!preflight?.complete && !isStarting}
                 onClick={() => void handleStart()}
               >
-                {isStarting ? "模型加载中…" : "一键启动"}
+                {isStarting ? "模型自动加载中…" : "一键启动"}
               </Button>
             ) : (
               <>
@@ -1016,7 +1297,7 @@ export default function TtsStudio(_props: ToolPageProps) {
         </div>
       )}
 
-      {/* Main Stage: Running WebUI | Ready-to-Start | 4-Item Preflight Onboarding */}
+      {/* Main Stage: Running WebUI | Auto-Starting / Ready-to-Start | 4-Item Preflight Onboarding */}
       <div ref={stageRef} className={s.stage}>
         {isRunning && curStatus ? (
           inShell && nativeConfirmed ? (
@@ -1045,7 +1326,7 @@ export default function TtsStudio(_props: ToolPageProps) {
             ) : (
               <div className={s.nativeHintStage}>
                 <CheckCircle2 size={22} style={{ color: "#16a34a" }} />
-                <span>原生 WebView2 配音引擎（{curStatus.webUiUrl}）已无缝停靠，支持原生参考音频自动转码上传…</span>
+                <span>原生 WebView2 配音引擎（{resolvedWebUiUrl}）已无缝停靠，支持原生参考音频自动转码上传…</span>
               </div>
             )
           ) : (
@@ -1055,31 +1336,45 @@ export default function TtsStudio(_props: ToolPageProps) {
                 variant="soft"
                 icon={<ExternalLink size={13} />}
                 className={s.floatingOpenBtn}
-                onClick={() => window.open(curStatus.webUiUrl, "_blank", "noopener,noreferrer")}
+                onClick={() => window.open(resolvedWebUiUrl, "_blank", "noopener,noreferrer")}
               >
                 新标签打开原生界面
               </Button>
               <iframe
-                key={`${activeEngine}-${curStatus.webUiUrl}-${frameNonce}`}
-                src={curStatus.webUiUrl}
+                key={`${activeEngine}-${resolvedWebUiUrl}-${frameNonce}`}
+                src={resolvedWebUiUrl}
                 title={curStatus.displayName}
                 className={s.gradioFrame}
                 allow="microphone; autoplay; clipboard-read; clipboard-write"
               />
             </div>
           )
-        ) : preflight?.complete ? (
-          /* State 2: Complete real local environment detected, waiting to start */
+        ) : isStarting || preflight?.complete ? (
+          /* State 2: Auto-starting in background or ready to start */
           <div className={s.centerScroll}>
             <div className={s.launchHero}>
               <div className={s.heroTop}>
                 <div>
                   <h2 className={s.heroTitle}>
                     {activeEngine === "tts1" ? <Mic size={20} style={{ color: "var(--tts-amber)" }} /> : <Sparkles size={20} style={{ color: "var(--tts-amber)" }} />}
-                    {activeEngine === "tts1" ? "Index-TTS2 本地真模型已就绪" : "VoxCPM2 情感克隆真模型已就绪"}
+                    {isStarting
+                      ? activeEngine === "tts1"
+                        ? "正在为您自动启动 TTS 配音 1 (Index-TTS2 · 7860)…"
+                        : "正在为您自动启动 TTS 配音 2 (VoxCPM2 · 8808)…"
+                      : activeEngine === "tts1"
+                        ? "Index-TTS2 本地真模型已就绪"
+                        : "VoxCPM2 极速合成真模型已就绪"}
                   </h2>
                   <p className={s.heroDesc}>
-                    已通过全部文件级完整性体检（本地纯离线推理，<strong>无云端扣费、无正弦波假配音</strong>）。点击下方按钮即可一键拉起原生 Gradio 配音界面。
+                    {isStarting ? (
+                      <>
+                        正在后台加载本地推理权重并等待服务端口 <strong>{resolvedWebUiUrl}</strong> 就绪。端口就绪后将<strong>自动嵌入并刷新配音工作台</strong>，无需手动操作！
+                      </>
+                    ) : (
+                      <>
+                        已通过全部文件级完整性体检（本地纯离线推理，<strong>无云端扣费、无正弦波假配音</strong>）。点击右侧按钮即可拉起配音界面。
+                      </>
+                    )}
                   </p>
                 </div>
                 <Button
@@ -1088,11 +1383,11 @@ export default function TtsStudio(_props: ToolPageProps) {
                   loading={busyAction === "start" || isStarting}
                   onClick={() => void handleStart()}
                 >
-                  {isStarting ? "大模型加载中，请稍候…" : "一键启动真模型服务"}
+                  {isStarting ? "模型自动加载中，请稍候…" : "一键启动真模型服务"}
                 </Button>
               </div>
 
-              {curStatus?.lastError && (
+              {curStatus?.lastError && !isStarting && (
                 <Alert tone="danger" title="上次启动遇到异常">
                   {curStatus.lastError}
                 </Alert>
@@ -1101,30 +1396,40 @@ export default function TtsStudio(_props: ToolPageProps) {
               {isStarting && (
                 <div className="hh-col hh-gap-2">
                   <div className="hh-between hh-xs">
-                    <span className="hh-strong">正在后台加载 PyTorch 权重并拉起 http://127.0.0.1:{curStatus?.port} …</span>
-                    <span className="hh-subtle">首次冷启动通常需要 20~90 秒，就绪后自动切入原生界面</span>
+                    <span className="hh-strong">正在后台加载模型权重并拉起 {resolvedWebUiUrl} …</span>
+                    <span className="hh-subtle">首次冷启动通常需要 15~60 秒，就绪后自动切入配音界面</span>
                   </div>
                   <Progress indeterminate />
+                  {logLines.length > 0 && (
+                    <pre
+                      className={s.logPre}
+                      style={{ maxHeight: 110, marginTop: 4, fontSize: 11 }}
+                    >
+                      {logLines.slice(-6).join("\n")}
+                    </pre>
+                  )}
                 </div>
               )}
 
               <div className={s.metaGrid}>
                 <div className={s.metaBox}>
                   <span className={s.metaKey}>已命中本机模型环境目录</span>
-                  <span className={s.metaVal}>{preflight.rootDir}</span>
+                  <span className={s.metaVal}>{preflight?.rootDir || curStatus?.activePath || "本机内置目录"}</span>
                 </div>
                 <div className={s.metaBox}>
                   <span className={s.metaKey}>模型环境实测占用</span>
-                  <span className={s.metaVal}>{preflight.totalSizeGb.toFixed(2)} GB · 校验全部通过</span>
+                  <span className={s.metaVal}>
+                    {preflight?.totalSizeGb ? `${preflight.totalSizeGb.toFixed(2)} GB · 校验全部通过` : "校验通过"}
+                  </span>
                 </div>
                 <div className={s.metaBox}>
                   <span className={s.metaKey}>Python 虚拟环境</span>
-                  <span className={s.metaVal}>{preflight.pythonPath || "已就绪"}</span>
+                  <span className={s.metaVal}>{preflight?.pythonPath || "已就绪"}</span>
                 </div>
                 <div className={s.metaBox}>
                   <span className={s.metaKey}>本地服务端口 / 显存策略</span>
                   <span className={s.metaVal}>
-                    127.0.0.1:{curStatus?.port} ·{" "}
+                    127.0.0.1:{curStatus?.port || (activeEngine === "tts2" ? 8808 : 7860)} ·{" "}
                     {activeEngine === "tts2"
                       ? TTS2_POLICY_OPTIONS.find((o) => o.value === tts2Policy)?.label || tts2Policy
                       : gpu?.available

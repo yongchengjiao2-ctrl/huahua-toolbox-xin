@@ -649,6 +649,80 @@ func registerEditingRoutes(mux *http.ServeMux, editSvc *editing.Service, licEng 
 		writeJSON(w, http.StatusOK, map[string]any{"recovered": rec})
 	})
 
+	mux.HandleFunc("/api/v1/editing/draft-library/batch-migrate", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req editing.BatchMigrateDraftsRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "批量迁移请求参数格式无效")
+			return
+		}
+		uid, ok := requireEditingActor(w, r, mode, "")
+		if !ok {
+			return
+		}
+		res, err := editSvc.BatchMigrateDrafts(uid, req)
+		if err != nil {
+			if res != nil {
+				writeJSON(w, editingErrCode(err), map[string]any{"ok": false, "error": err.Error(), "result": res})
+				return
+			}
+			writeEditingErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("/api/v1/editing/draft-library/batch-delete", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req editing.BatchDeleteDraftsRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "批量删除请求参数格式无效")
+			return
+		}
+		uid, ok := requireEditingActor(w, r, mode, "")
+		if !ok {
+			return
+		}
+		res, err := editSvc.BatchDeleteDrafts(uid, req)
+		if err != nil {
+			if res != nil {
+				writeJSON(w, editingErrCode(err), map[string]any{"ok": false, "error": err.Error(), "result": res})
+				return
+			}
+			writeEditingErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("/api/v1/editing/draft-library/open-in-jianying", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req editing.OpenDraftInJianyingRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "剪映打开草稿请求参数格式无效")
+			return
+		}
+		uid, ok := requireEditingActor(w, r, mode, "")
+		if !ok {
+			return
+		}
+		res, err := editSvc.OpenDraftInJianying(uid, req)
+		if err != nil {
+			writeEditingErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
 	// 9. 首帧封面替换 (first-frame)
 	mux.HandleFunc("/api/v1/editing/first-frame/preview", func(w http.ResponseWriter, r *http.Request) {
 		uid, ok := requireEditingActor(w, r, mode, r.URL.Query().Get("userId"))

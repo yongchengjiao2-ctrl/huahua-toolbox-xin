@@ -84,32 +84,23 @@ interface CopywritingExtractResult {
   detectedEncoding?: string;
 }
 
-const SAMPLE_SCRIPT = `剧名：风雪断魂刀
+const SAMPLE_SCRIPT_PLACEHOLDER = `在此粘贴完整剧本原文，或在上方选择 .docx / .txt 文件读取：
+示例支持格式：
 第1集
-场次：1-1
-时间：夜
-地点：破庙庭院
-人物：林风（22岁，冷峻刀客）、沈青衣（20岁，剑仙）、玄冥长老
-人物状态：
-林风：22岁，身穿玄色劲装，眼神冰冷
----
-正文：
-画面：暴风雪呼啸，木门被震碎。
-林风（冷冷按刀）：你以为凭你们这几个空架子就能吓唬人但是我告诉你现在走还来得及！
-玄冥长老[怒斥]：“交出断魂残卷！”说完抬手挥出幽冥掌。沈青衣：“凭你也配染指师门信物！”
-系统音：【叮，检测到敌方杀气暴涨，宿主修为突破！】
-△ 林风猛地转身拔刀迎战。
-第2集
-场次：2-1
-旁白（画外音）：风雪未歇，真正的死战才刚刚开始。`;
+场次：1-1  时间：夜  地点：古刹庭院
+人物：主角、反派
+△ 狂风震碎木门。
+主角（冷冷按刀）：你以为凭这几个空架子就能吓唬人？现在走还来得及！
+反派[怒斥]：“交出残卷！”
+旁白（画外音）：真正的较量才刚刚开始。`;
 
 export default function Copywriting({ tool }: ToolPageProps) {
   const inShell = isInDesktopShell();
   const [scriptFilePath, setScriptFilePath] = useSessionState<string>("copy55:filePath", "");
   const [savePath, setSavePath] = useSessionState<string>("copy55:savePath", "");
-  const [title, setTitle] = useSessionState<string>("copy55:title", "风雪断魂刀");
-  const [sourceText, setSourceText] = useSessionState<string>("copy55:source", SAMPLE_SCRIPT);
-  const [rightMode, setRightMode] = useState<"linked" | "edit">("linked");
+  const [title, setTitle] = useSessionState<string>("copy55:title:v2", "");
+  const [sourceText, setSourceText] = useSessionState<string>("copy55:source:v2", "");
+  const [rightMode, setRightMode] = useState<"linked" | "edit">(() => (sourceText.trim() ? "linked" : "edit"));
   const [activeLinkIdx, setActiveLinkIdx] = useState<number>(-1);
   const [readingFile, setReadingFile] = useState(false);
   const [exporting, setExporting] = useState<string>("");
@@ -455,7 +446,7 @@ export default function Copywriting({ tool }: ToolPageProps) {
                 rows={22}
                 value={sourceText}
                 onChange={(e) => setSourceText(e.target.value)}
-                placeholder="直接粘贴完整剧本（支持分集头、场次头、人物状态卡、动作描写、括号旁白、多轮台词）…"
+                placeholder={SAMPLE_SCRIPT_PLACEHOLDER}
                 style={{ lineHeight: 1.7, minHeight: 420 }}
               />
             ) : (

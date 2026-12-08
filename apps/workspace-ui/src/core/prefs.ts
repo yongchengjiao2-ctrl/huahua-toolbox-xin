@@ -16,7 +16,7 @@ export const DEFAULT_PINNED_TOOLS: string[] = [
 ];
 
 export const ACCENTS: { id: Accent; name: string; swatch: string }[] = [
-  { id: "warm", name: "花花金", swatch: "#F4B04A" },
+  { id: "warm", name: "花花金（默认）", swatch: "#FA9A1F" },
   { id: "green", name: "薄荷绿", swatch: "#2AD092" },
   { id: "slate", name: "雾蓝", swatch: "#8FB0E0" },
   { id: "purple", name: "藤紫", swatch: "#A48BFF" },

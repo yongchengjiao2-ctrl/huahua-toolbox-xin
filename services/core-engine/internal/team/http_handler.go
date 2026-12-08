@@ -67,11 +67,13 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 		if !ok {
 			return
 		}
+		isPersonal := strings.EqualFold(strings.TrimSpace(r.Header.Get(HeaderWorkspaceMode)), "personal") || s.IsPersonalMode(uid)
 		t, isOwner, err := s.ResolveTeamForUser(uid)
 		if errors.Is(err, ErrTeamNotFound) {
 			writeTeamJSON(w, http.StatusOK, TeamStateResponse{
 				OK:            true,
 				Enabled:       false,
+				PersonalMode:  isPersonal,
 				Team:          nil,
 				Members:       []TeamMember{},
 				Devices:       []DeviceSeat{},
@@ -90,17 +92,20 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 
 		members, _ := s.ListMembers(t.ID)
 		devices, _ := s.ListDeviceSeats(t.ID)
-		op := s.ResolveRequestOperator(t, uid, r.Header.Get(HeaderTeamMemberID), r.Header.Get(HeaderTeamSeatToken), resolveMachine(r))
 		var activeSeat *TeamMember
-		if op.MemberID != "" {
-			if m, mErr := s.GetMember(t.ID, op.MemberID); mErr == nil {
-				activeSeat = m
+		if !isPersonal {
+			op := s.ResolveRequestOperator(t, uid, r.Header.Get(HeaderTeamMemberID), r.Header.Get(HeaderTeamSeatToken), resolveMachine(r))
+			if op.MemberID != "" {
+				if m, mErr := s.GetMember(t.ID, op.MemberID); mErr == nil {
+					activeSeat = m
+				}
 			}
 		}
 
 		writeTeamJSON(w, http.StatusOK, TeamStateResponse{
 			OK:            true,
 			Enabled:       t.Enabled,
+			PersonalMode:  isPersonal,
 			Team:          t,
 			Members:       members,
 			ActiveSeat:    activeSeat,
@@ -110,6 +115,61 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 			CallerUserID:  uid,
 			OwnerUserID:   t.OwnerUserID,
 			IsOwner:       isOwner,
+		})
+	})
+
+	// POST /api/v1/team/personal-mode
+	mux.HandleFunc("/api/v1/team/personal-mode", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeTeamErr(w, http.StatusMethodNotAllowed, "POST required", "")
+			return
+		}
+		uid, _, _, _, ok := opts.RequireAuth(w, r)
+		if !ok {
+			return
+		}
+		var req struct {
+			Personal     *bool `json:"personal"`
+			PersonalMode *bool `json:"personalMode"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err.Error() != "EOF" {
+			writeTeamErr(w, http.StatusBadRequest, "请求参数 JSON 格式错误", "")
+			return
+		}
+		personal := true
+		if req.Personal != nil {
+			personal = *req.Personal
+		} else if req.PersonalMode != nil {
+			personal = *req.PersonalMode
+		}
+		if err := s.SetPersonalMode(uid, personal); err != nil {
+			writeTeamErr(w, http.StatusInternalServerError, err.Error(), "")
+			return
+		}
+		writeTeamJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"personalMode": personal,
+		})
+	})
+
+	// POST /api/v1/team/leave
+	mux.HandleFunc("/api/v1/team/leave", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeTeamErr(w, http.StatusMethodNotAllowed, "POST required", "")
+			return
+		}
+		uid, _, _, _, ok := opts.RequireAuth(w, r)
+		if !ok {
+			return
+		}
+		if err := s.LeaveTeam(uid); err != nil {
+			writeTeamErr(w, http.StatusInternalServerError, err.Error(), "")
+			return
+		}
+		writeTeamJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"personalMode": true,
+			"message":      "已退出团队并切回个人模式",
 		})
 	})
 
@@ -153,6 +213,11 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 			writeTeamErr(w, http.StatusBadRequest, err.Error(), "")
 			return
 		}
+		if req.Enabled != nil {
+			_ = s.SetPersonalMode(uid, !*req.Enabled)
+		} else if t.Enabled {
+			_ = s.SetPersonalMode(uid, false)
+		}
 
 		members, _ := s.ListMembers(t.ID)
 		devices, _ := s.ListDeviceSeats(t.ID)
@@ -165,6 +230,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 			"team":          t,
 			"ownerSeat":     ownerSeat,
 			"seatToken":     seatToken,
+			"personalMode":  s.IsPersonalMode(uid),
 			"members":       members,
 			"devices":       devices,
 			"database":      s.DatabaseStatus(),
@@ -242,13 +308,15 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 			writeTeamErr(w, code, err.Error(), errCode)
 			return
 		}
+		_ = s.SetPersonalMode(uid, false)
 		members, _ := s.ListMembers(t.ID)
 		writeTeamJSON(w, http.StatusOK, map[string]any{
-			"ok":        true,
-			"team":      t,
-			"member":    member,
-			"seatToken": token,
-			"members":   members,
+			"ok":           true,
+			"team":         t,
+			"member":       member,
+			"seatToken":    token,
+			"personalMode": false,
+			"members":      members,
 		})
 	})
 
@@ -413,12 +481,14 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 			writeTeamErr(w, code, err.Error(), errCode)
 			return
 		}
+		_ = s.SetPersonalMode(uid, false)
 		devices, _ := s.ListDeviceSeats(t.ID)
 		writeTeamJSON(w, http.StatusOK, map[string]any{
-			"ok":        true,
-			"member":    member,
-			"seatToken": token,
-			"devices":   devices,
+			"ok":           true,
+			"member":       member,
+			"seatToken":    token,
+			"personalMode": false,
+			"devices":      devices,
 		})
 	})
 

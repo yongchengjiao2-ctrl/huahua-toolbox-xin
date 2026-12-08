@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,6 +25,14 @@ type JianyingCodecInfo struct {
 	Available   bool   `json:"available"`
 	CanCrypto   bool   `json:"canCrypto"`
 }
+
+var (
+	jyCodecCacheMu sync.RWMutex
+	jyCodecCache   = make(map[string]struct {
+		info      JianyingCodecInfo
+		expiresAt time.Time
+	})
+)
 
 // RawJianyingDraft holds a 100% lossless raw JSON representation of a Jianying draft
 // (preserving all effects, filters, animations, stickers, keyframes, audio fades, curves, and unknown keys).
@@ -55,7 +64,23 @@ type RawJianyingSummary struct {
 
 // DiscoverJianyingDraftCodec scans workspace tools, executable directory, and %LOCALAPPDATA%\花花的工具箱\tools
 // for jy-draftc.exe and the matching JianyingPro installation folder containing videoeditor.dll.
+// Results are cached for 30s keyed by environment + extraSearchRoots to eliminate redundant disk walks during batch scans.
 func DiscoverJianyingDraftCodec(extraSearchRoots ...string) JianyingCodecInfo {
+	cacheKey := strings.Join([]string{
+		os.Getenv("HUAHUA_JY_DRAFTC_PATH"),
+		os.Getenv("JY_INSTALL_DIR"),
+		os.Getenv("HUAHUA_JIANYING_EXE"),
+		os.Getenv("LOCALAPPDATA"),
+		strings.Join(extraSearchRoots, "\x00"),
+	}, "\x1f")
+
+	jyCodecCacheMu.RLock()
+	if cached, ok := jyCodecCache[cacheKey]; ok && time.Now().Before(cached.expiresAt) {
+		jyCodecCacheMu.RUnlock()
+		return cached.info
+	}
+	jyCodecCacheMu.RUnlock()
+
 	info := JianyingCodecInfo{}
 	var candidates []string
 
@@ -107,6 +132,16 @@ func DiscoverJianyingDraftCodec(extraSearchRoots ...string) JianyingCodecInfo {
 
 	info.JianyingDir = discoverJianyingDLLDir()
 	info.CanCrypto = info.Available && info.JianyingDir != ""
+
+	jyCodecCacheMu.Lock()
+	jyCodecCache[cacheKey] = struct {
+		info      JianyingCodecInfo
+		expiresAt time.Time
+	}{
+		info:      info,
+		expiresAt: time.Now().Add(30 * time.Second),
+	}
+	jyCodecCacheMu.Unlock()
 	return info
 }
 
@@ -228,7 +263,6 @@ func LoadRawJianyingDraft(draftDir string, extraSearchRoots ...string) (*RawJian
 		return nil, err
 	}
 
-	codec := DiscoverJianyingDraftCodec(extraSearchRoots...)
 	if doc, decErr := DecodeLosslessJSONObject(rawBytes); decErr == nil {
 		return &RawJianyingDraft{
 			DraftDir:    draftDir,
@@ -236,10 +270,10 @@ func LoadRawJianyingDraft(draftDir string, extraSearchRoots ...string) (*RawJian
 			FileName:    fileName,
 			Encrypted:   false,
 			Doc:         doc,
-			Codec:       codec,
 		}, nil
 	}
 
+	codec := DiscoverJianyingDraftCodec(extraSearchRoots...)
 	// Non-plain JSON: attempt decryption via jy-draftc.exe
 	if !codec.Available {
 		return nil, fmt.Errorf("草稿 [%s] 为加密格式，但未找到 jy-draftc.exe 解码器组件", filepath.Base(draftDir))

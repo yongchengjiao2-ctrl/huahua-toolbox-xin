@@ -339,6 +339,8 @@ type DramaRegistryItem struct {
 	StageLabel        string    `json:"stageLabel"`
 	DueDate           string    `json:"dueDate"` // YYYY-MM-DD
 	IsOverdue         bool      `json:"isOverdue"`
+	ShareLink         string    `json:"shareLink,omitempty"`
+	SourceURL         string    `json:"sourceUrl,omitempty"`
 	Notes             string    `json:"notes"`
 	CreatedBy         string    `json:"createdBy"`
 	UpdatedAt         time.Time `json:"updatedAt"`
@@ -381,6 +383,8 @@ type ReviewAnnotation struct {
 	Timecode     string    `json:"timecode"`
 	Category     string    `json:"category"`
 	Content      string    `json:"content"`
+	PinX         *float64  `json:"pinX,omitempty"`
+	PinY         *float64  `json:"pinY,omitempty"`
 	AuthorID     string    `json:"authorId"`
 	AuthorName   string    `json:"authorName"`
 	Status       string    `json:"status"` // pending_fix | fixed | approved
@@ -412,6 +416,8 @@ type ReviewSession struct {
 	LocalFolderPath   string              `json:"localFolderPath,omitempty"`
 	FeishuScriptURL   string              `json:"feishuScriptUrl,omitempty"`
 	FeishuFeedbackURL string              `json:"feishuFeedbackUrl,omitempty"`
+	ScriptText        string              `json:"scriptText,omitempty"`
+	ReviewDocText     string              `json:"reviewDocText,omitempty"`
 	MediaURL          string              `json:"mediaUrl,omitempty"`
 	SharedMediaFile   string              `json:"sharedMediaFile,omitempty"`
 	FPS               int                 `json:"fps"`
@@ -496,6 +502,7 @@ type persistentStudioState struct {
 	NASConfig            *NASRemoteConfig                  `json:"nasConfig,omitempty"`
 	NASMounts            []*NASMountRoot                   `json:"nasMounts,omitempty"`
 	LeaveReminderConfigs map[string]*LeaveReminderConfig   `json:"leaveReminderConfigs,omitempty"`
+	V65SeedsPurged       bool                              `json:"v65SeedsPurged,omitempty"`
 }
 
 type Service struct {
@@ -565,7 +572,29 @@ func NewService(cfg Config) (*Service, error) {
 	_ = s.load()
 	s.seedDefaultsIfEmpty()
 	s.seedM8DefaultsIfEmpty()
+	s.purgeLegacySeedDataIfNeeded()
 	return s, nil
+}
+
+func (s *Service) purgeLegacySeedDataIfNeeded() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.V65SeedsPurged {
+		return
+	}
+	delete(s.data.Memos, "memo_seed_team")
+	delete(s.data.Memos, "memo_seed_priv")
+	delete(s.data.DailyTasks, "dw_seed_1")
+	delete(s.data.RegistryItems, "reg_seed_1")
+	delete(s.data.RegistryItems, "reg_seed_2")
+	delete(s.data.ReviewSessions, "rev_seed_ep01")
+	for uid, favs := range s.data.Favorites {
+		if len(favs) == 6 && favs[0] == "yingce-collab-canvas" && favs[1] == "huahua-edit" && favs[5] == "tts-studio" {
+			s.data.Favorites[uid] = []string{}
+		}
+	}
+	s.data.V65SeedsPurged = true
+	_ = s.saveLocked()
 }
 
 func (s *Service) checkPersonalAccess(actor Actor, targetUserID string) (string, error) {
@@ -604,7 +633,7 @@ func (s *Service) GetHomeState(actor Actor, targetUserID string) (SalaryTimerVie
 	}
 	favs, ok := s.data.Favorites[uid]
 	if !ok {
-		favs = []string{"yingce-collab-canvas", "huahua-edit", "831-batch-analysis", "combat-prompt", "drama-metrics", "tts-studio"}
+		favs = []string{}
 		s.data.Favorites[uid] = favs
 		_ = s.saveLocked()
 	}
@@ -974,11 +1003,133 @@ func (s *Service) UpsertDramaRegistry(actor Actor, req DramaRegistryItem) (*Dram
 	item.Stage = normalizeStage(req.Stage)
 	item.StageLabel = stageLabelOf(item.Stage)
 	item.DueDate = strings.TrimSpace(req.DueDate)
+	if sl := strings.TrimSpace(req.ShareLink); sl != "" {
+		item.ShareLink = sl
+	} else if su := strings.TrimSpace(req.SourceURL); su != "" {
+		item.ShareLink = su
+	}
+	if su := strings.TrimSpace(req.SourceURL); su != "" {
+		item.SourceURL = su
+	} else if sl := strings.TrimSpace(req.ShareLink); sl != "" {
+		item.SourceURL = sl
+	}
 	item.Notes = strings.TrimSpace(req.Notes)
 	item.IsOverdue = item.DueDate != "" && item.DueDate < today && item.Stage != "completed"
 	item.UpdatedAt = now
 	_ = s.saveLocked()
 	return cloneJSON(item), nil
+}
+
+// isSyntheticDemoDramaEntry identifies legacy initial seed records (hongguo.demo) so user-facing UIs never display fake metrics.
+func isSyntheticDemoDramaEntry(d *DramaEntry) bool {
+	if d == nil {
+		return false
+	}
+	if strings.Contains(strings.ToLower(d.ShareLink), "hongguo.demo") {
+		return true
+	}
+	if d.Title == "开局捡了把噬魂刀" && d.ShareLink == "" && d.SourcePlatform == "" && d.LastFetchedAt == nil {
+		return true
+	}
+	return false
+}
+
+func (s *Service) ListDramaMetricsExcludingDemo(groupFilter string, showUnverifiedPlayCount bool) []*DramaEntry {
+	all := s.ListDramaMetrics(groupFilter, showUnverifiedPlayCount)
+	out := make([]*DramaEntry, 0, len(all))
+	for _, d := range all {
+		if isSyntheticDemoDramaEntry(d) {
+			continue
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+func (s *Service) DeleteDramaMetrics(id, title string, season int) (int, error) {
+	cleanID := strings.TrimSpace(id)
+	cleanTitle := strings.TrimSpace(title)
+	if cleanID == "" && cleanTitle == "" {
+		return 0, fmt.Errorf("%w: 请提供要删除的剧集监测标识或剧名", ErrStudioBadInput)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	deleted := 0
+	for k, d := range s.data.Dramas {
+		if d == nil {
+			continue
+		}
+		matchID := cleanID != "" && (strings.EqualFold(k, cleanID) || strings.EqualFold(d.ID, cleanID) || strings.EqualFold(d.Key, cleanID))
+		matchTitle := cleanTitle != "" && strings.EqualFold(strings.TrimSpace(d.Title), cleanTitle) && (season <= 0 || d.Season == season)
+		if matchID || matchTitle {
+			delete(s.data.Dramas, k)
+			deleted++
+		}
+	}
+	if deleted > 0 {
+		_ = s.saveLocked()
+	}
+	return deleted, nil
+}
+
+func (s *Service) DeleteDramaRegistry(id, title string, season int, deleteMetrics bool) (int, int, error) {
+	cleanID := strings.TrimSpace(id)
+	cleanTitle := strings.TrimSpace(title)
+	if cleanID == "" && cleanTitle == "" {
+		return 0, 0, fmt.Errorf("%w: 请提供要删除的剧集台账 ID 或剧名", ErrStudioBadInput)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	deletedReg := 0
+	var matchedTitles []struct {
+		title  string
+		season int
+	}
+	if cleanTitle != "" {
+		matchedTitles = append(matchedTitles, struct {
+			title  string
+			season int
+		}{title: cleanTitle, season: season})
+	}
+
+	for k, item := range s.data.RegistryItems {
+		if item == nil {
+			continue
+		}
+		byID := cleanID != "" && (k == cleanID || item.ID == cleanID)
+		byTitle := cleanID == "" && cleanTitle != "" && strings.EqualFold(strings.TrimSpace(item.Title), cleanTitle) && (season <= 0 || item.Season == season)
+		if byID || byTitle {
+			matchedTitles = append(matchedTitles, struct {
+				title  string
+				season int
+			}{title: strings.TrimSpace(item.Title), season: item.Season})
+			delete(s.data.RegistryItems, k)
+			deletedReg++
+		}
+	}
+
+	deletedMetrics := 0
+	if deleteMetrics && len(matchedTitles) > 0 {
+		for mk, md := range s.data.Dramas {
+			if md == nil {
+				continue
+			}
+			for _, mt := range matchedTitles {
+				if mt.title != "" && strings.EqualFold(strings.TrimSpace(md.Title), mt.title) && (mt.season <= 0 || md.Season == mt.season) {
+					delete(s.data.Dramas, mk)
+					deletedMetrics++
+					break
+				}
+			}
+		}
+	}
+
+	if deletedReg == 0 && deletedMetrics == 0 {
+		return 0, 0, ErrStudioNotFound
+	}
+	_ = s.saveLocked()
+	return deletedReg, deletedMetrics, nil
 }
 
 // --- Review Workspace (审片工作台) ---
@@ -1279,6 +1430,7 @@ func (s *Service) ResolveReviewMediaPath(actor Actor, sessionID string) (string,
 
 // ServeReviewMedia streams a team review video with HTTP Range support after enforcing JWT auth,
 // team collaboration membership, and strict directory sandbox checks (P1-19).
+// For non-browser containers (.mov/.mkv/.avi/.flv/.wmv/.ts), automatically serves a cached faststart H.264 MP4 when FFmpeg succeeds.
 func (s *Service) ServeReviewMedia(w http.ResponseWriter, r *http.Request, actor Actor, sessionID string) error {
 	absPath, contentType, err := s.ResolveReviewMediaPath(actor, sessionID)
 	if err != nil {
@@ -1287,6 +1439,28 @@ func (s *Service) ServeReviewMedia(w http.ResponseWriter, r *http.Request, actor
 	info, err := os.Stat(absPath)
 	if err != nil || info.IsDir() {
 		return ErrStudioNotFound
+	}
+	ext := strings.ToLower(filepath.Ext(absPath))
+	if r.URL.Query().Get("raw") != "1" && !isBrowserNativeVideoExt(ext) {
+		if ffmpegExe := findFFmpegBinary("ffmpeg"); ffmpegExe != "" {
+			if cachedMP4, cErr := s.ensureCachedCompatibleMP4(r.Context(), ffmpegExe, absPath, info); cErr == nil {
+				if cf, oErr := os.Open(cachedMP4); oErr == nil {
+					defer cf.Close()
+					cInfo, _ := cf.Stat()
+					modTime := info.ModTime()
+					if cInfo != nil {
+						modTime = cInfo.ModTime()
+					}
+					w.Header().Set("X-Content-Type-Options", "nosniff")
+					w.Header().Set("Content-Security-Policy", "default-src 'none'; media-src 'self'")
+					w.Header().Set("Accept-Ranges", "bytes")
+					w.Header().Set("Content-Type", "video/mp4")
+					w.Header().Set("X-Review-Transcoded", "ffmpeg-faststart-cache")
+					http.ServeContent(w, r, strings.TrimSuffix(filepath.Base(absPath), ext)+".mp4", modTime, cf)
+					return nil
+				}
+			}
+		}
 	}
 	f, err := os.Open(absPath)
 	if err != nil {
@@ -1377,7 +1551,26 @@ func (s *Service) CreateReviewSession(actor Actor, dramaTitle, episodeLabel, raw
 	return s.buildReviewSessionView(snap, actor), nil
 }
 
+func sanitizePinCoord(v *float64) *float64 {
+	if v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) {
+		return nil
+	}
+	c := *v
+	if c < 0 {
+		c = 0
+	}
+	if c > 100 {
+		c = 100
+	}
+	cp := math.Round(c*10000) / 10000
+	return &cp
+}
+
 func (s *Service) AddReviewAnnotation(actor Actor, sessionID string, timestampMs int64, category, content string) (*ReviewSession, *ReviewAnnotation, error) {
+	return s.AddReviewAnnotationWithPin(actor, sessionID, timestampMs, category, content, nil, nil)
+}
+
+func (s *Service) AddReviewAnnotationWithPin(actor Actor, sessionID string, timestampMs int64, category, content string, pinX, pinY *float64) (*ReviewSession, *ReviewAnnotation, error) {
 	if s.mode == "server" && strings.TrimSpace(actor.UserID) == "" {
 		return nil, nil, ErrStudioForbidden
 	}
@@ -1404,6 +1597,8 @@ func (s *Service) AddReviewAnnotation(actor Actor, sessionID string, timestampMs
 		Timecode:    tc,
 		Category:    defaultStr(category, "画面细节"),
 		Content:     txt,
+		PinX:        sanitizePinCoord(pinX),
+		PinY:        sanitizePinCoord(pinY),
 		AuthorID:    actor.UserID,
 		AuthorName:  defaultStr(actor.DisplayName, actor.UserID),
 		Status:      "pending_fix",
@@ -1421,6 +1616,86 @@ func (s *Service) AddReviewAnnotation(actor Actor, sessionID string, timestampMs
 	annCopy := cloneJSON(ann)
 	s.mu.Unlock()
 	return s.buildReviewSessionView(snap, actor), annCopy, nil
+}
+
+func (s *Service) UpdateReviewSessionDoc(actor Actor, sessionID string, scriptText, reviewDocText *string) (*ReviewSession, error) {
+	if s.mode == "server" && strings.TrimSpace(actor.UserID) == "" {
+		return nil, ErrStudioForbidden
+	}
+	s.mu.Lock()
+	sess, ok := s.data.ReviewSessions[strings.TrimSpace(sessionID)]
+	if !ok {
+		s.mu.Unlock()
+		return nil, ErrStudioNotFound
+	}
+	if !canAccessReviewSession(s.mode, actor, sess) {
+		s.mu.Unlock()
+		return nil, ErrStudioForbidden
+	}
+	if scriptText != nil {
+		sess.ScriptText = *scriptText
+	}
+	if reviewDocText != nil {
+		sess.ReviewDocText = *reviewDocText
+	}
+	sess.UpdatedAt = time.Now()
+	_ = s.saveLocked()
+	snap := cloneJSON(sess)
+	s.mu.Unlock()
+	return s.buildReviewSessionView(snap, actor), nil
+}
+
+func (s *Service) DeleteReviewAnnotation(actor Actor, sessionID, annotationID string) (*ReviewSession, error) {
+	if s.mode == "server" && strings.TrimSpace(actor.UserID) == "" {
+		return nil, ErrStudioForbidden
+	}
+	aid := strings.TrimSpace(annotationID)
+	if aid == "" {
+		return nil, fmt.Errorf("%w: 缺少批注 ID", ErrStudioBadInput)
+	}
+	s.mu.Lock()
+	sess, ok := s.data.ReviewSessions[strings.TrimSpace(sessionID)]
+	if !ok {
+		s.mu.Unlock()
+		return nil, ErrStudioNotFound
+	}
+	if !canAccessReviewSession(s.mode, actor, sess) {
+		s.mu.Unlock()
+		return nil, ErrStudioForbidden
+	}
+	if s.mode == "server" && !actor.IsAdmin {
+		// In multi-tenant server mode, only session owner or annotation author may delete an annotation
+		allowed := sess.OwnerUserID == actor.UserID
+		for _, a := range sess.Annotations {
+			if a.ID == aid && a.AuthorID == actor.UserID {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			s.mu.Unlock()
+			return nil, ErrStudioForbidden
+		}
+	}
+	kept := make([]*ReviewAnnotation, 0, len(sess.Annotations))
+	removed := false
+	for _, a := range sess.Annotations {
+		if a.ID == aid {
+			removed = true
+			continue
+		}
+		kept = append(kept, a)
+	}
+	if !removed {
+		s.mu.Unlock()
+		return nil, ErrStudioNotFound
+	}
+	sess.Annotations = kept
+	sess.UpdatedAt = time.Now()
+	_ = s.saveLocked()
+	snap := cloneJSON(sess)
+	s.mu.Unlock()
+	return s.buildReviewSessionView(snap, actor), nil
 }
 
 func (s *Service) UpdateReviewAnnotationStatus(actor Actor, sessionID, annotationID, status, revisionNote string) (*ReviewSession, error) {
@@ -1545,6 +1820,7 @@ func (s *Service) load() error {
 	if loaded.LeaveReminderConfigs != nil {
 		s.data.LeaveReminderConfigs = loaded.LeaveReminderConfigs
 	}
+	s.data.V65SeedsPurged = loaded.V65SeedsPurged
 	return nil
 }
 

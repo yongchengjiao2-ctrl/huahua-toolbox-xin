@@ -1,51 +1,366 @@
-.editorWrap {
+/* ==========================================================================
+   个人备忘录 · 暖白纸感沉浸式工作室笔记布局（v6.4）
+   ========================================================================== */
+
+.memoPage :global(.hh-page__inner) {
+  padding: var(--sp-3) var(--sp-4) !important;
+  height: calc(100vh - 84px);
+  min-height: 540px;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
 }
 
-.formatBar {
+.studioShell {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 304px minmax(0, 1fr);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+
+@media (max-width: 860px) {
+  .memoPage :global(.hh-page__inner) {
+    height: auto;
+  }
+  .studioShell {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 720px;
+  }
+}
+
+/* ---------------------------------------------------------------- Left Compact Sidebar (304px) */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface-2);
+  border-right: 1px solid var(--border);
+}
+
+.sidebarHead {
   display: flex;
   align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-  padding: 6px 8px;
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px 8px;
 }
 
-.textarea {
-  min-height: 300px;
-  line-height: 1.7;
-  resize: vertical;
+.sidebarBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-14);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.sidebarCount {
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  padding: 1px 6px;
+  border-radius: var(--r-full);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+
+.sidebarControls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 12px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.scopeTabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+}
+
+.scopeTab {
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  padding: 4px 4px;
+  border-radius: calc(var(--r-sm) - 2px);
+  cursor: pointer;
+  transition: all var(--t-fast) var(--ease);
+  white-space: nowrap;
+}
+
+.scopeTab:hover {
+  color: var(--text);
+}
+
+.scopeTabActive {
+  background: var(--surface);
+  color: var(--accent-text);
+  box-shadow: var(--shadow-1);
+}
+
+.filterRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.noteList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.noteCard {
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition:
+    background var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
+
+.noteCard:hover {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.noteCardActive {
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+  box-shadow: var(--shadow-1);
+}
+
+.noteCardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.noteCardTitle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   font-size: var(--fs-13);
+  font-weight: 650;
+  color: var(--text);
+  min-width: 0;
+  flex: 1;
+}
+
+.pinIcon {
+  width: 12px;
+  height: 12px;
+  color: var(--accent-text);
+  flex-shrink: 0;
+}
+
+.notePreviewLine {
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.noteCardFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.noteCardTags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.miniTagPill {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- Right Warm-White Paper Editor */
+.paperPane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
 }
 
 .dropActive {
   outline: 2px dashed var(--accent);
-  outline-offset: -4px;
-  background: var(--accent-soft);
+  outline-offset: -6px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
 }
 
-.preview {
-  min-height: 300px;
-  padding: var(--sp-4);
-  border-radius: var(--r-sm);
+.topBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+  flex-wrap: wrap;
+}
+
+.topBarLeft,
+.topBarRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.barDivider {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  margin: 0 3px;
+}
+
+.formatIcons {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.autoSaveIndicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  padding: 2px 8px;
+  border-radius: var(--r-full);
   background: var(--surface-2);
-  border: 1px solid var(--border);
-  line-height: 1.75;
+  white-space: nowrap;
+}
+
+.paperScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px clamp(20px, 4vw, 48px) 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.paperTitleInput {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 23px;
+  font-weight: 750;
+  color: var(--text);
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  padding: 0;
+}
+
+.paperTitleInput::placeholder {
+  color: var(--text-3);
+}
+
+.inlineTagBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--border);
+}
+
+.inlineTagInput {
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-12);
+  min-width: 110px;
+  padding: 2px 4px;
+}
+
+.inlineTagInput::placeholder {
+  color: var(--text-3);
+}
+
+.paperTextarea {
+  flex: 1;
+  width: 100%;
+  min-height: 320px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-14);
+  line-height: 1.82;
+  padding: 4px 0;
+}
+
+.paperTextarea::placeholder {
+  color: var(--text-3);
+}
+
+/* ---------------------------------------------------------------- Markdown Clean Paper Preview */
+.preview {
+  flex: 1;
+  min-height: 280px;
+  padding: 4px 0;
+  line-height: 1.82;
+  font-size: var(--fs-14);
+  color: var(--text);
   display: flex;
   flex-direction: column;
   gap: 8px;
   overflow-wrap: anywhere;
 }
+
 .preview h1,
 .preview h2,
 .preview h3 {
-  margin: 6px 0 2px;
-  font-weight: 650;
+  margin: 10px 0 2px;
+  font-weight: 700;
   color: var(--text);
+  letter-spacing: -0.01em;
 }
 .preview h1 {
   font-size: var(--fs-20);
@@ -58,37 +373,40 @@
 }
 .preview blockquote {
   margin: 4px 0;
-  padding: 6px 12px;
+  padding: 8px 14px;
   border-left: 3px solid var(--accent);
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--text-2);
-  border-radius: 0 var(--r-xs) var(--r-xs) 0;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
 }
 .preview code {
   font-family: var(--font-mono);
   font-size: var(--fs-12);
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: var(--r-xs);
-  background: var(--surface-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
 }
 .preview hr {
   border: none;
   border-top: 1px solid var(--border);
-  margin: 6px 0;
+  margin: 8px 0;
 }
 
-.attSection {
-  padding-top: var(--sp-3);
+/* ---------------------------------------------------------------- Attachment Strip & Drawer */
+.attStrip {
+  margin-top: auto;
+  padding-top: 12px;
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: 8px;
 }
 
 .attGrid {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-3);
+  gap: 10px;
 }
 
 .imgCard {
@@ -100,7 +418,7 @@
   border: 1px solid var(--border);
   background: var(--surface-2);
   cursor: pointer;
-  width: 148px;
+  width: 140px;
   text-align: left;
   color: var(--text);
   transition: border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
@@ -111,7 +429,7 @@
 }
 .imgThumb {
   width: 100%;
-  height: 92px;
+  height: 86px;
   object-fit: cover;
   border-radius: var(--r-xs);
   background: var(--surface-3);
@@ -158,3 +476,33 @@
   margin: 0 auto;
   border-radius: var(--r-sm);
 }
+
+.emptyPane {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-6);
+}
+
+/* 中等窗口（如 1160×740）紧凑双栏防挤压 */
+@media (max-width: 1320px) and (min-width: 861px) {
+  .studioShell {
+    grid-template-columns: 264px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1320px) {
+  .topBar {
+    padding: 6px 12px;
+  }
+  .paperScroll {
+    padding: 16px 20px 22px;
+  }
+  .paperTitleInput {
+    font-size: 20px;
+  }
+  .paperTextarea {
+    min-height: 240px;
+  }
+}
+

@@ -1,22 +1,20 @@
 import { useEffect, useState } from "react";
 import {
-  AppWindow,
   ExternalLink,
   Maximize2,
   Minimize2,
-  Search,
   User,
 } from "lucide-react";
 import { openStandaloneChat } from "@/core/desktop";
-import { navigate } from "@/core/router";
 import { useUi } from "@/core/ui-store";
+import { useWindows } from "@/core/window";
 import { Badge, Button, IconButton, Sheet } from "@/ui";
 import { ChatDialogHost } from "./ChatDialogs";
 import { ChatWorkspace } from "./ChatWorkspace";
 import { useChatStore } from "./store";
 import "./chat.css";
 
-/** 全局右侧双栏聊天抽屉（会话列表 + 消息区；同时在 main 模式下承担唯一弹窗宿主） */
+/** 全局右侧双栏聊天抽屉（弹出独立窗口时自动关闭此小窗，不保留重复的内置页） */
 export function ChatDrawer() {
   const open = useUi((s) => s.chatDrawerOpen);
   const setOpen = useUi((s) => s.setChatDrawerOpen);
@@ -26,7 +24,6 @@ export function ChatDrawer() {
   const activeChannelId = useChatStore((s) => s.activeChannelId);
   const openDialog = useChatStore((s) => s.openDialog);
 
-  // 打开抽屉时：连接实时流、拉取最新频道，如有未读 @提醒/未读频道则优先切换并标记已读
   useEffect(() => {
     if (!open) return;
     const syncOnOpen = async () => {
@@ -48,6 +45,12 @@ export function ChatDrawer() {
     };
     void syncOnOpen();
   }, [open]);
+
+  const handleOpenStandalone = () => {
+    setOpen(false);
+    useWindows.getState().close("team-chat");
+    openStandaloneChat(activeChannelId);
+  };
 
   return (
     <>
@@ -72,13 +75,6 @@ export function ChatDrawer() {
           <>
             <IconButton
               size="sm"
-              label="跨会话搜索记录"
-              onClick={() => openDialog({ kind: "globalSearch" })}
-            >
-              <Search size={14} />
-            </IconButton>
-            <IconButton
-              size="sm"
               label="个人名片"
               onClick={() => openDialog({ kind: "editProfile" })}
             >
@@ -91,23 +87,13 @@ export function ChatDrawer() {
             >
               {wide ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </IconButton>
-            <IconButton
-              size="sm"
-              label="在独立任务栏窗口打开"
-              onClick={() => openStandaloneChat(activeChannelId)}
-            >
-              <ExternalLink size={14} />
-            </IconButton>
             <Button
               size="sm"
               variant="soft"
-              icon={<AppWindow size={13} />}
-              onClick={() => {
-                setOpen(false);
-                navigate("team-chat");
-              }}
+              icon={<ExternalLink size={13} />}
+              onClick={handleOpenStandalone}
             >
-              进入聊天窗口
+              在独立窗口运行
             </Button>
           </>
         }

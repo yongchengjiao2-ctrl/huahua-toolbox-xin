@@ -31,12 +31,13 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Users,
   WifiOff,
   Zap,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, downloadFile, errMsg, qs } from "@/core/api";
-import { authMediaUrl, effectiveUserId, isAdmin } from "@/core/conn";
+import { DEFAULT_OFFICIAL_CLOUD_URL, authMediaUrl, effectiveUserId, isAdmin, useConn } from "@/core/conn";
 import {
   getCachedNativeCapabilities,
   getNativeCapabilities,
@@ -301,6 +302,8 @@ interface ActivePlayItem {
   fullPath?: string;
 }
 
+type AudioUploadVisibility = "public" | "local" | "team";
+
 interface UploadDraftForm {
   title: string;
   artist: string;
@@ -310,6 +313,7 @@ interface UploadDraftForm {
   dramaRef: string;
   bpm: string;
   tags: string;
+  visibility: AudioUploadVisibility | "";
 }
 
 /* ============================================================================
@@ -359,6 +363,7 @@ const EMPTY_UPLOAD_FORM: UploadDraftForm = {
   dramaRef: "",
   bpm: "",
   tags: "",
+  visibility: "",
 };
 
 function moodToCloudCategory(mood: string): string {
@@ -554,6 +559,8 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
   const [uploadForm, setUploadForm] = useState<UploadDraftForm>(EMPTY_UPLOAD_FORM);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [pendingDropFiles, setPendingDropFiles] = useState<File[]>([]);
+  const [pendingPushItem, setPendingPushItem] = useState<AudioLibraryItem | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
 
   // Active Audition Dock State
@@ -654,6 +661,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             pageSize: 50,
           })}`
         );
+        const count = Number(res.meta?.totalCount ?? res.meta?.mountedIndexCount ?? res.total ?? (res.items || []).length);
         setLocalMeta(res.meta || {});
         setLocalItems(res.items || []);
         setLocalTotal(res.total ?? (res.items || []).length);
@@ -661,8 +669,10 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         if (typeof res.meta?.cloudCount === "number") {
           setCloudTotalCount(res.meta.cloudCount);
         }
+        return count;
       } catch (e) {
         setLocalError(e);
+        return -1;
       } finally {
         setLocalLoading(false);
       }
@@ -726,11 +736,61 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     }
   }, [debouncedQuery, refreshTrendingMatches, trendMarket, trendMood, trendPeriod]);
 
-  // Initial mount: load Jianying drafts + counts cleanly
+  const [syncingCloudCatalog, setSyncingCloudCatalog] = useState(false);
+  const autoCloudSyncTriedRef = useRef(false);
+
+  const resolveOfficialCloudOrigin = useCallback(() => {
+    const conn = useConn.getState();
+    if (conn.mode === "remote" && conn.remoteUrl) {
+      return conn.remoteUrl.replace(/\/+$/, "");
+    }
+    return DEFAULT_OFFICIAL_CLOUD_URL;
+  }, []);
+
+  const handleSyncCatalogFromCloud = useCallback(
+    async (silent = false) => {
+      if (syncingCloudCatalog) return;
+      setSyncingCloudCatalog(true);
+      try {
+        const serverUrl = resolveOfficialCloudOrigin();
+        const res = await api.post<{ ok?: boolean; syncedCount?: number }>(
+          "/api/v1/creation/audio-library/sync-from-cloud",
+          { serverUrl },
+          { skipAuthPrompt: true, skipLicensePrompt: true }
+        );
+        const cnt = Number(res?.syncedCount || 0);
+        if (cnt > 0) {
+          if (!silent) toast.success(`已从官方云端同步 ${cnt.toLocaleString()} 首全套音乐音效库目录！`);
+          await loadLocalLibrary({ page: 1 });
+        } else if (!silent) {
+          toast.info("已连接官方云端曲库（站长在服务器上传曲库目录后即可自动拉取全套曲目）");
+        }
+      } catch (e) {
+        if (!silent) toast.warning("同步云端曲库索引暂不可用：" + errMsg(e));
+      } finally {
+        setSyncingCloudCatalog(false);
+      }
+    },
+    [loadLocalLibrary, resolveOfficialCloudOrigin, syncingCloudCatalog]
+  );
+
+  // Initial mount: load Jianying drafts + bind cloud audio mirror + counts cleanly
   useEffect(() => {
     void loadJianyingDrafts();
     void loadCloudLibrary({ page: 1 });
-    void loadLocalLibrary({ page: 1 });
+    void api
+      .put(
+        "/api/v1/creation/audio-library/mirror-config",
+        { officialServerUrl: resolveOfficialCloudOrigin(), autoSyncIndex: true },
+        { skipAuthPrompt: true, skipLicensePrompt: true }
+      )
+      .catch(() => {});
+    void loadLocalLibrary({ page: 1 }).then((cnt) => {
+      if (!autoCloudSyncTriedRef.current && cnt === 0) {
+        autoCloudSyncTriedRef.current = true;
+        void handleSyncCatalogFromCloud(true);
+      }
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -991,6 +1051,10 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       toast.warning("请先选择或拖入要上传的音频文件（.mp3 / .wav / .m4a / .flac / .ogg / .aac）");
       return;
     }
+    if (!uploadForm.visibility) {
+      toast.warning("请先选择「上传后是否共享给所有人」（共享给所有人 / 仅自己私密保存 / 仅团队共享）");
+      return;
+    }
     setUploading(true);
     try {
       const fd = new FormData();
@@ -1001,14 +1065,21 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       fd.append("category", uploadForm.category);
       fd.append("market", uploadForm.market);
       fd.append("dramaRef", uploadForm.dramaRef.trim());
+      fd.append("visibility", uploadForm.visibility);
       if (uploadForm.bpm.trim()) fd.append("bpm", uploadForm.bpm.trim());
       if (uploadForm.tags.trim()) fd.append("tags", uploadForm.tags.trim());
 
       const res = await api.post<{ ok?: boolean; deduplicated?: boolean; message?: string; track?: CloudAudioTrack }>(
-        "/api/v1/creation/audio-library/cloud/upload",
+        `/api/v1/creation/audio-library/cloud/upload?visibility=${encodeURIComponent(uploadForm.visibility)}`,
         fd
       );
-      toast.success(res.message || "已上传并共享到云端曲库");
+      const visTip =
+        uploadForm.visibility === "local"
+          ? "（仅自己私密保存）"
+          : uploadForm.visibility === "team"
+            ? "（仅团队共享）"
+            : "（已共享给所有人）";
+      toast.success((res.message || "音频已上传入库") + visTip);
       setUploadOpen(false);
       setUploadFile(null);
       await loadCloudLibrary({ page: 1 });
@@ -1026,7 +1097,13 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     }
   };
 
-  const handlePushLocalToCloud = async (it: AudioLibraryItem) => {
+  const handlePushLocalToCloud = (it: AudioLibraryItem) => {
+    setPendingPushItem(it);
+  };
+
+  const executePushLocalToCloud = async (chosenVisibility: AudioUploadVisibility) => {
+    const it = pendingPushItem;
+    if (!it) return;
     setPushingLocalId(it.id);
     try {
       const res = await api.post<{ message?: string; track?: CloudAudioTrack }>(
@@ -1037,9 +1114,17 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
           kind: it.kind === "音效" ? "音效" : "音乐",
           category: it.category,
           bpm: it.bpm || 0,
+          visibility: chosenVisibility,
         }
       );
-      toast.success(res.message || `「${it.name}」已上传至云端共享曲库，全员可自由下载`);
+      const visTip =
+        chosenVisibility === "local"
+          ? "（仅自己私密保存）"
+          : chosenVisibility === "team"
+            ? "（仅团队共享）"
+            : "（已共享给所有人）";
+      toast.success((res.message || `「${it.name}」已入库`) + visTip);
+      setPendingPushItem(null);
       await loadCloudLibrary({ page: 1 });
       if (trendItems.length > 0) {
         void refreshTrendingMatches(trendItems);
@@ -1165,7 +1250,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     }
   };
 
-  const handleCloudZoneDrop = async (e: DragEvent<HTMLDivElement>) => {
+  const handleCloudZoneDrop = (e: DragEvent<HTMLDivElement>) => {
     if (!e.dataTransfer.types.includes("Files")) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1182,6 +1267,12 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       toast.warning("请拖入音频文件（支持 .mp3 / .wav / .m4a / .flac / .ogg / .aac）");
       return;
     }
+    setPendingDropFiles(validAudio);
+  };
+
+  const executeBatchDropUpload = async (chosenVisibility: AudioUploadVisibility) => {
+    const validAudio = pendingDropFiles;
+    if (!validAudio.length) return;
 
     setBatchDropUploading(true);
     let uploadedCount = 0;
@@ -1203,8 +1294,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
           fd.append("kind", cloudKind === "音效" ? "音效" : "音乐");
           fd.append("category", cloudCategory !== "全部" ? cloudCategory : "逆袭高燃");
           fd.append("market", cloudMarket !== "all" ? cloudMarket : "domestic");
+          fd.append("visibility", chosenVisibility);
           const res = await api.post<{ ok?: boolean; deduplicated?: boolean; track?: CloudAudioTrack }>(
-            "/api/v1/creation/audio-library/cloud/upload",
+            `/api/v1/creation/audio-library/cloud/upload?visibility=${encodeURIComponent(chosenVisibility)}`,
             fd
           );
           if (res.deduplicated) dedupCount += 1;
@@ -1215,10 +1307,18 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         }
       }
 
+      const visTip =
+        chosenVisibility === "local"
+          ? "（仅自己私密保存）"
+          : chosenVisibility === "team"
+            ? "（仅团队共享）"
+            : "（已共享给所有人）";
+
       if (uploadedCount > 0 || dedupCount > 0) {
         toast.success(
-          `拖拽上传完成：成功入库 ${uploadedCount} 首${dedupCount > 0 ? `，秒传去重 ${dedupCount} 首` : ""}${failedCount > 0 ? `，失败 ${failedCount} 首` : ""}`
+          `上传完成${visTip}：成功入库 ${uploadedCount} 首${dedupCount > 0 ? `，秒传去重 ${dedupCount} 首` : ""}${failedCount > 0 ? `，失败 ${failedCount} 首` : ""}`
         );
+        setPendingDropFiles([]);
         await loadCloudLibrary({ page: 1 });
         if (trendItems.length > 0) {
           void refreshTrendingMatches(trendItems);
@@ -1235,8 +1335,34 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     }
   };
 
-  const handlePlayInLxMusic = async (title: string, artist?: string, trackKey?: string) => {
+  const invokeLxWithQuery = (query?: string): boolean => {
+    if (!inShell) return false;
+    try {
+      const fn = openLxMusic as unknown as (q?: string) => boolean | void;
+      return Boolean(fn(query));
+    } catch {
+      return false;
+    }
+  };
+
+  const handlePlayInLxMusic = async (
+    title: string,
+    artist?: string,
+    trackKey?: string,
+    matchedPlayItem?: ActivePlayItem | null,
+    matchedQueue?: ActivePlayItem[]
+  ) => {
     const key = trackKey || title;
+    const query = `${title} ${artist || ""}`.trim();
+
+    // 1. 若花花曲库已收录该曲目（streamV2Url / cloud streamUrl），零延迟立即在内置播放器开播！
+    if (matchedPlayItem) {
+      startPlayback(matchedPlayItem, matchedQueue && matchedQueue.length > 0 ? matchedQueue : [matchedPlayItem]);
+    }
+
+    // 2. 桌面壳内立即带参数调用 openLxMusic(query)，直达洛雪搜索并播放该曲目！
+    const desktopLaunched = invokeLxWithQuery(query);
+
     setPlayingLxId(key);
     try {
       const res = await api.post<LxMusicPlayResp>(
@@ -1244,7 +1370,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         {
           title,
           artist: artist || "",
-          query: `${title} ${artist || ""}`.trim(),
+          query,
         },
         { skipLicensePrompt: true }
       );
@@ -1252,9 +1378,10 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       if (r?.message) {
         toast.success(r.message);
       } else {
-        toast.success(`已向洛雪音乐发送播放指令：「${title}」`);
+        toast.success(`正在播放「${title}」${desktopLaunched ? " · 已同步直连洛雪音乐" : ""}`);
       }
-      if (r?.previewUrl) {
+      // 仅当曲库未命中完整音轨时，使用在线 previewUrl 放入内置播放器试听
+      if (!matchedPlayItem && r?.previewUrl) {
         const previewItem: ActivePlayItem = {
           sourceType: "local",
           id: `lx_preview_${key}`,
@@ -1267,7 +1394,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         startPlayback(previewItem, [previewItem]);
       }
     } catch (e) {
-      toast.error(errMsg(e));
+      if (!matchedPlayItem && !desktopLaunched) {
+        toast.error(errMsg(e));
+      }
     } finally {
       setPlayingLxId("");
     }
@@ -1337,29 +1466,30 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
   };
 
   const handleLaunchLx = async (searchHint?: string) => {
-    if (searchHint) {
-      await copyText(searchHint);
+    const query = (searchHint || globalQuery || "").trim();
+    if (query) {
+      await copyText(query);
     }
     if (inShell) {
       setLaunchingLx(true);
-      if (!openLxMusic()) {
+      if (!invokeLxWithQuery(query || undefined)) {
         setLaunchingLx(false);
         toast.warning("未能与桌面壳通信");
         return;
       }
-      if (searchHint) {
-        toast.success(`已复制歌名「${searchHint}」并唤起洛雪音乐，可直接粘贴搜索原曲`);
-      }
+      toast.success(query ? `已直连洛雪音乐搜索播放「${query}」` : "已唤起洛雪音乐");
       window.setTimeout(() => setLaunchingLx(false), 1800);
       return;
     }
     if (localMeta.localMode) {
       setLaunchingLx(true);
       try {
-        const res = await api.post<{ message?: string }>("/api/v1/creation/audio-library/launch-lxmusic", {});
+        const res = await api.post<{ message?: string }>("/api/v1/creation/audio-library/launch-lxmusic", {
+          query,
+        });
         toast.success(
-          searchHint
-            ? `已复制「${searchHint}」· ${res.message || "已唤起洛雪音乐"}`
+          query
+            ? `已直连洛雪搜索「${query}」· ${res.message || "已唤起洛雪音乐"}`
             : res.message || "已唤起洛雪音乐"
         );
       } catch (e) {
@@ -1370,8 +1500,8 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       return;
     }
     toast.info(
-      searchHint
-        ? `已复制歌名「${searchHint}」，请在花花桌面端启动洛雪音乐粘贴搜索`
+      query
+        ? `已复制歌名「${query}」，请在花花桌面端启动洛雪音乐直接播放`
         : "请在花花桌面端独立启动原版洛雪音乐"
     );
   };
@@ -1613,7 +1743,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             items={[
               {
                 value: "trending",
-                label: "热门音乐汇总",
+                label: "爆款热歌榜",
                 icon: <Flame size={14} />,
                 count: trendItems.length || undefined,
               },
@@ -1642,7 +1772,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             2. 中间唯一滚动区（flex: 1 1 auto; min-height: 0; overflow-y: auto）
            ==================================================================== */}
         <div className={al.middleScroll}>
-          {/* TAB 1: 🔥 最近热门音乐汇总（海内 + 海外剧集热曲） */}
+          {/* TAB 1: 🔥 爆款热歌榜（点击任意歌曲即刻试听 & 一键直连洛雪播放） */}
           {activeTab === "trending" && (
         <div className="hh-col hh-gap-3">
           <div className={al.trendingBanner}>
@@ -1697,7 +1827,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             </div>
             <span className={al.spacer} />
             <span className="hh-xs hh-subtle">
-              共汇总 {trendItems.length} 首爆款剧集音乐 · 已自动交叉匹配云端与本地曲库
+              共汇总 {trendItems.length} 首爆款剧集音乐 · 单击任意卡片即刻试听并直连洛雪播放
             </span>
           </div>
 
@@ -1729,7 +1859,10 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                   : isLocalHit && match?.localTrack
                     ? localTrackToPlayItem(match.localTrack)
                     : null;
-                const isCardActive = Boolean(matchedPlayItem && activePlay?.id === matchedPlayItem.id);
+                const isCardActive = Boolean(
+                  (matchedPlayItem && activePlay?.id === matchedPlayItem.id) ||
+                    activePlay?.id === `lx_preview_${m.id}`
+                );
                 const rankCls =
                   m.rank === 1 ? al.rank1 : m.rank === 2 ? al.rank2 : m.rank === 3 ? al.rank3 : "";
 
@@ -1737,6 +1870,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                   <div
                     key={m.id}
                     draggable={Boolean(matchedPlayItem)}
+                    onClick={() =>
+                      void handlePlayInLxMusic(m.title, m.artist, m.id, matchedPlayItem, matchedTrendingQueue)
+                    }
                     onDragStart={(e) => {
                       if (!matchedPlayItem) return;
                       setAudioTrackDragData(e, {
@@ -1753,7 +1889,8 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                         fullPath: matchedPlayItem.fullPath,
                       });
                     }}
-                    title={matchedPlayItem ? "支持直接拖拽到剪映、花花剪辑或桌面文件夹" : undefined}
+                    style={{ cursor: "pointer" }}
+                    title="单击立即试听并直连洛雪播放；已收录曲目可按住直接拖入剪映或桌面"
                     className={`${al.trendCard} ${isCardActive ? al.trendCardActive : ""} ${matchedPlayItem ? al.dragRow : ""}`}
                   >
                     <div className={al.trendHead}>
@@ -1832,26 +1969,40 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                     </div>
 
                     {/* Smart Linked Footer */}
-                    <div className={al.trendFoot}>
+                    <div className={al.trendFoot} onClick={(e) => e.stopPropagation()}>
                       {matchedPlayItem ? (
                         <Badge tone="success" icon={<CheckCircle2 size={12} />}>
-                          {isCloudHit ? "服务器共享已收录 · 可拖拽" : "本地库已收录 · 可拖拽"}
+                          {isCloudHit ? "曲库已收录 · 秒播可拖拽" : "本地库已收录 · 秒播可拖拽"}
                         </Badge>
                       ) : (
-                        <span className="hh-xs hh-subtle">曲库暂缺实体音频，可一键上传或洛雪播放</span>
+                        <span className="hh-xs hh-subtle">单击即听 · 一键拉起洛雪直播全曲</span>
                       )}
 
                       <div className={al.trendActions}>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          icon={<Play size={12} />}
+                          loading={playingLxId === m.id}
+                          onClick={() =>
+                            void handlePlayInLxMusic(m.title, m.artist, m.id, matchedPlayItem, matchedTrendingQueue)
+                          }
+                        >
+                          立即听歌
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="soft"
+                          icon={<Music size={12} />}
+                          loading={playingLxId === m.id}
+                          onClick={() =>
+                            void handlePlayInLxMusic(m.title, m.artist, m.id, matchedPlayItem, matchedTrendingQueue)
+                          }
+                        >
+                          洛雪直播
+                        </Button>
                         {matchedPlayItem ? (
                           <>
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              icon={<Play size={12} />}
-                              onClick={() => startPlayback(matchedPlayItem, matchedTrendingQueue)}
-                            >
-                              试听
-                            </Button>
                             <Button
                               size="sm"
                               variant="soft"
@@ -1882,58 +2033,27 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                             >
                               下载
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              icon={<Music size={12} />}
-                              loading={playingLxId === m.id}
-                              onClick={() => void handlePlayInLxMusic(m.title, m.artist, m.id)}
-                            >
-                              洛雪播放
-                            </Button>
                           </>
                         ) : (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="soft"
-                              icon={<Search size={12} />}
-                              onClick={() => {
-                                setGlobalQuery(m.title.split(/[（(·\-\s]/)[0] || m.title);
-                                setActiveTab(cloudTotalCount > 0 ? "cloud" : "all");
-                              }}
-                            >
-                              曲库搜同款
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              icon={<CloudUpload size={12} />}
-                              onClick={() =>
-                                openUploadModal({
-                                  title: m.title,
-                                  artist: m.artist,
-                                  kind: "音乐",
-                                  category: moodToCloudCategory(m.moodCategory),
-                                  market: m.market === "overseas" ? "overseas" : "domestic",
-                                  dramaRef: (m.linkedDramas || [])[0] || "",
-                                  bpm: m.bpm > 0 ? String(m.bpm) : "",
-                                  tags: (m.plotScenes || []).join(","),
-                                })
-                              }
-                            >
-                              上传补齐到云端
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="soft"
-                              icon={<Music size={12} />}
-                              loading={playingLxId === m.id}
-                              onClick={() => void handlePlayInLxMusic(m.title, m.artist, m.id)}
-                            >
-                              洛雪播放
-                            </Button>
-                          </>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon={<CloudUpload size={12} />}
+                            onClick={() =>
+                              openUploadModal({
+                                title: m.title,
+                                artist: m.artist,
+                                kind: "音乐",
+                                category: moodToCloudCategory(m.moodCategory),
+                                market: m.market === "overseas" ? "overseas" : "domestic",
+                                dramaRef: (m.linkedDramas || [])[0] || "",
+                                bpm: m.bpm > 0 ? String(m.bpm) : "",
+                                tags: (m.plotScenes || []).join(","),
+                              })
+                            }
+                          >
+                            上传入库
+                          </Button>
                         )}
                       </div>
                     </div>
@@ -2218,7 +2338,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                                     startPlayback(cloudTrackToPlayItem(it), cloudItems.map(cloudTrackToPlayItem))
                                   }
                                 >
-                                  试听
+                                  立即听歌
                                 </Button>
                                 <Button
                                   size="sm"
@@ -2238,9 +2358,17 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                                 </IconButton>
                                 <IconButton
                                   size="sm"
-                                  label="洛雪音乐播放"
+                                  label="洛雪直播"
                                   disabled={playingLxId === it.id}
-                                  onClick={() => void handlePlayInLxMusic(it.title, it.artist, it.id)}
+                                  onClick={() =>
+                                    void handlePlayInLxMusic(
+                                      it.title,
+                                      it.artist,
+                                      it.id,
+                                      cloudTrackToPlayItem(it),
+                                      cloudItems.map(cloudTrackToPlayItem)
+                                    )
+                                  }
                                 >
                                   <Music size={13} />
                                 </IconButton>
@@ -2302,20 +2430,26 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         <div className="hh-col hh-gap-3">
           {localMeta.smbOffline && (
             <Alert
-              tone="warning"
-              title="内网共享音效盘（192.168.110.221 / 220）当前离线"
+              tone="info"
+              title="已启用全网云端曲库直连模式（非本地共享盘环境自动通过网络试听并按需缓存）"
               actions={
                 <div className="hh-row hh-gap-2">
-                  <Button size="sm" variant="primary" icon={<Cloud size={13} />} onClick={() => setActiveTab("cloud")}>
-                    切换云端共享曲库
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<CloudDownload size={13} />}
+                    loading={syncingCloudCatalog}
+                    onClick={() => void handleSyncCatalogFromCloud(false)}
+                  >
+                    从云端同步全套曲库
                   </Button>
-                  <Button size="sm" icon={<FolderPlus size={13} />} onClick={() => setActiveTab("local")}>
-                    扫描本机目录
+                  <Button size="sm" icon={<Cloud size={13} />} onClick={() => setActiveTab("cloud")}>
+                    查看云端共享上传曲库
                   </Button>
                 </div>
               }
             >
-              检测到办公室局域网共享盘不可达，页面仍可极速检索 {totalLocalIndexed.toLocaleString()} 首曲库目录；如需随时试听与下载，推荐使用「☁️ 云端共享曲库」或在本机扫描本地音效文件夹。
+              当前电脑不在工作室本地局域网共享盘环境，系统已自动切换为全网云端直连：点击任意曲目即可通过服务器/CDN 边下边播、自动缓存至本机并直接导入剪映草稿。
             </Alert>
           )}
 
@@ -2358,6 +2492,15 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
               style={{ width: 96 }}
             />
             <span className={al.spacer} />
+            <Button
+              size="sm"
+              variant="soft"
+              icon={<CloudDownload size={13} />}
+              loading={syncingCloudCatalog}
+              onClick={() => void handleSyncCatalogFromCloud(false)}
+            >
+              云端同步全库
+            </Button>
             <Button size="sm" icon={<RefreshCw size={13} />} onClick={() => void loadLocalLibrary()}>
               刷新
             </Button>
@@ -2366,7 +2509,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
           <Panel
             title="全量音效与配乐索引目录"
             icon={<Headphones />}
-            subtitle={`命中 ${localTotal.toLocaleString()} 首 · 第 ${localPage} / ${localTotalPages} 页（点击任意行即刻边下边播，支持一键推送到云端共享）`}
+            subtitle={`命中 ${localTotal.toLocaleString()} 首 · 第 ${localPage} / ${localTotalPages} 页（全网用户点击即刻边下边播，支持一键无损导入剪映）`}
             flush
           >
             {localLoading && localItems.length === 0 ? (
@@ -2381,11 +2524,24 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
               <EmptyState
                 cat
                 compact
-                title={totalLocalIndexed === 0 ? "尚未加载本地音效库索引" : "没有找到匹配的音效或配乐"}
+                title={totalLocalIndexed === 0 ? "点击同步即可加载全网共享音乐音效库" : "没有找到匹配的音效或配乐"}
                 description={
                   totalLocalIndexed === 0
-                    ? "请前往「📂 本地扫描与目录」选择本地音效文件夹一键建索引，或切换到「☁️ 云端共享曲库」"
+                    ? "点击下方「从官方云端同步全套曲库」即可拉取完整音乐音效索引并在线试听/导入剪映，也可在「📂 本地扫描与目录」挂载本地音效盘"
                     : "尝试更换搜索关键词、放宽时长/BPM 筛选或切换类型"
+                }
+                action={
+                  totalLocalIndexed === 0 ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<CloudDownload size={14} />}
+                      loading={syncingCloudCatalog}
+                      onClick={() => void handleSyncCatalogFromCloud(false)}
+                    >
+                      从官方云端同步全套曲库
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : (
@@ -2487,7 +2643,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                                     startPlayback(localTrackToPlayItem(it), localItems.map(localTrackToPlayItem))
                                   }
                                 >
-                                  试听
+                                  立即听歌
                                 </Button>
                                 <Button
                                   size="sm"
@@ -2516,9 +2672,17 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                                 </a>
                                 <IconButton
                                   size="sm"
-                                  label="洛雪音乐播放"
+                                  label="洛雪直播"
                                   disabled={playingLxId === it.id}
-                                  onClick={() => void handlePlayInLxMusic(it.name, "", it.id)}
+                                  onClick={() =>
+                                    void handlePlayInLxMusic(
+                                      it.name,
+                                      "",
+                                      it.id,
+                                      localTrackToPlayItem(it),
+                                      localItems.map(localTrackToPlayItem)
+                                    )
+                                  }
                                 >
                                   <Music size={13} />
                                 </IconButton>
@@ -2768,13 +2932,13 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       </div>
 
       {/* ====================================================================
-          弹窗 1：☁️ 上传音频到云端共享曲库
+          弹窗 1：☁️ 上传音频到云端曲库（显式询问是否共享给所有人）
          ==================================================================== */}
       <Dialog
         open={uploadOpen}
         onClose={() => !uploading && setUploadOpen(false)}
-        title="上传分享音频到云端共享曲库"
-        description="支持 .mp3 / .wav / .m4a / .flac / .ogg / .aac（单文件最大 50MB，自动 SHA-256 去重与 FFprobe 时长检测），上传后所有成员均可自由试听、下载并一键导入剪映"
+        title="上传音频入库（请选择是否共享给所有人）"
+        description="支持 .mp3 / .wav / .m4a / .flac / .ogg / .aac（单文件最大 50MB，自动 SHA-256 去重与时长检测），上传前请明确选择「共享给所有人」或「仅自己私密保存」"
         icon={<CloudUpload size={18} />}
         size="lg"
         footer={
@@ -2789,7 +2953,13 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
               disabled={!uploadFile}
               onClick={() => void handleSubmitCloudUpload()}
             >
-              立即上传并全员共享
+              {uploadForm.visibility === "local"
+                ? "立即上传并仅自己私密保存"
+                : uploadForm.visibility === "team"
+                  ? "立即上传并仅团队共享"
+                  : uploadForm.visibility === "public"
+                    ? "立即上传并共享给所有人"
+                    : "请先选择是否共享给所有人"}
             </Button>
           </>
         }
@@ -2833,6 +3003,62 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
               }}
             />
           </div>
+
+          <Field label="上传后是否共享给所有人？（必选）" required>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: 10 }}>
+              {(
+                [
+                  {
+                    value: "public",
+                    title: "🌐 共享给所有人",
+                    badge: "public",
+                    desc: "存入服务器全员共享曲库，所有人均可试听、下载与导入剪映",
+                  },
+                  {
+                    value: "local",
+                    title: "🔒 仅自己私密保存",
+                    badge: "local",
+                    desc: "仅自己个人账号可见与调用，不对其他成员公开展示",
+                  },
+                  {
+                    value: "team",
+                    title: "👥 仅团队共享",
+                    badge: "team",
+                    desc: "仅登录团队成员可见与协作使用",
+                  },
+                ] as Array<{ value: AudioUploadVisibility; title: string; badge: string; desc: string }>
+              ).map((opt) => {
+                const active = uploadForm.visibility === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setUploadForm((f) => ({ ...f, visibility: opt.value }))}
+                    style={{
+                      textAlign: "left",
+                      padding: "10px 12px",
+                      borderRadius: "var(--r-md)",
+                      border: active ? "2px solid var(--accent)" : "1px solid var(--border)",
+                      background: active ? "var(--accent-soft)" : "var(--surface-2)",
+                      color: "var(--text)",
+                      cursor: "pointer",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 4,
+                    }}
+                  >
+                    <div className="hh-row hh-between hh-gap-1" style={{ width: "100%" }}>
+                      <strong className="hh-small">{opt.title}</strong>
+                      <Badge tone={active ? "accent" : "neutral"}>{opt.badge}</Badge>
+                    </div>
+                    <span className="hh-xs hh-muted" style={{ lineHeight: 1.45 }}>
+                      {opt.desc}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
 
           <div className={al.formGrid2}>
             <Field label="曲目名称" required>
@@ -2901,6 +3127,149 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                 placeholder="例如：打脸, 高燃卡点, 0:16进副歌"
               />
             </Field>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* 弹窗 1b：拖拽批量上传 / 本地推送云端 显式询问：上传后是否共享给所有人？ */}
+      <Dialog
+        open={pendingDropFiles.length > 0 || Boolean(pendingPushItem)}
+        onClose={() => {
+          if (batchDropUploading || pushingLocalId) return;
+          setPendingDropFiles([]);
+          setPendingPushItem(null);
+        }}
+        title="上传后是否共享给所有人？"
+        description="上传音频入库前，请明确选择是否将该音频共享给所有人。"
+        icon={<CloudUpload size={18} />}
+        size="md"
+        footer={
+          <>
+            <Button
+              disabled={batchDropUploading || Boolean(pushingLocalId)}
+              onClick={() => {
+                setPendingDropFiles([]);
+                setPendingPushItem(null);
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<Lock size={14} />}
+              loading={batchDropUploading || Boolean(pushingLocalId)}
+              onClick={() =>
+                pendingDropFiles.length > 0
+                  ? void executeBatchDropUpload("local")
+                  : void executePushLocalToCloud("local")
+              }
+            >
+              仅自己私密保存
+            </Button>
+            <Button
+              variant="soft"
+              icon={<Users size={14} />}
+              loading={batchDropUploading || Boolean(pushingLocalId)}
+              onClick={() =>
+                pendingDropFiles.length > 0
+                  ? void executeBatchDropUpload("team")
+                  : void executePushLocalToCloud("team")
+              }
+            >
+              仅团队共享
+            </Button>
+            <Button
+              variant="primary"
+              icon={<Globe size={14} />}
+              loading={batchDropUploading || Boolean(pushingLocalId)}
+              onClick={() =>
+                pendingDropFiles.length > 0
+                  ? void executeBatchDropUpload("public")
+                  : void executePushLocalToCloud("public")
+              }
+            >
+              共享给所有人
+            </Button>
+          </>
+        }
+      >
+        <div className="hh-col hh-gap-3">
+          <div
+            style={{
+              padding: "10px 12px",
+              borderRadius: "var(--r-sm)",
+              background: "var(--surface-2)",
+              border: "1px solid var(--border)",
+            }}
+          >
+            {pendingPushItem ? (
+              <div className="hh-row hh-between hh-gap-2">
+                <strong className="hh-small hh-ellipsis">「{pendingPushItem.name}」</strong>
+                <Badge tone="info">{pendingPushItem.category}</Badge>
+              </div>
+            ) : (
+              <div className="hh-col hh-gap-1">
+                <span className="hh-xs hh-subtle">待上传音频（共 {pendingDropFiles.length} 首）：</span>
+                <span className="hh-small">
+                  {pendingDropFiles
+                    .slice(0, 5)
+                    .map((f) => f.name)
+                    .join("、")}
+                  {pendingDropFiles.length > 5 ? ` 等 ${pendingDropFiles.length} 个文件` : ""}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <button
+              type="button"
+              disabled={batchDropUploading || Boolean(pushingLocalId)}
+              onClick={() =>
+                pendingDropFiles.length > 0
+                  ? void executeBatchDropUpload("public")
+                  : void executePushLocalToCloud("public")
+              }
+              style={{
+                textAlign: "left",
+                padding: "12px",
+                borderRadius: "var(--r-md)",
+                border: "2px solid var(--accent)",
+                background: "var(--accent-soft)",
+                color: "var(--text)",
+                cursor: "pointer",
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+              }}
+            >
+              <strong className="hh-small">🌐 共享给所有人 (public)</strong>
+              <span className="hh-xs hh-muted">存入服务器全员共享曲库，所有人可实时试听、下载与导入剪映</span>
+            </button>
+            <button
+              type="button"
+              disabled={batchDropUploading || Boolean(pushingLocalId)}
+              onClick={() =>
+                pendingDropFiles.length > 0
+                  ? void executeBatchDropUpload("local")
+                  : void executePushLocalToCloud("local")
+              }
+              style={{
+                textAlign: "left",
+                padding: "12px",
+                borderRadius: "var(--r-md)",
+                border: "1px solid var(--border)",
+                background: "var(--surface-2)",
+                color: "var(--text)",
+                cursor: "pointer",
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+              }}
+            >
+              <strong className="hh-small">🔒 仅自己私密保存 (local)</strong>
+              <span className="hh-xs hh-muted">仅您个人账号可见与调用，不对其他成员公开</span>
+            </button>
           </div>
         </div>
       </Dialog>

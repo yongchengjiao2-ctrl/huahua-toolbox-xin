@@ -1,43 +1,324 @@
+.viewportRoot {
+  height: calc(100vh - 96px);
+  min-height: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+  padding: 8px 12px 10px;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1120px) {
+  .viewportRoot {
+    height: auto;
+    min-height: calc(100vh - 96px);
+    overflow: auto;
+  }
+}
+
+.topBar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-1);
+}
+
+.topBarLeft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.topTitleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-14);
+  font-weight: 700;
+  color: var(--text);
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.topBarRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.splitWorkspace {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.28fr) minmax(400px, 0.92fr);
+  gap: 10px;
+  overflow: hidden;
+}
+
+@media (max-width: 1120px) {
+  .splitWorkspace {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
+}
+
+/* ==================== 左栏：一屏大画面视频审片台 ==================== */
+.leftCol {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.stageHeader {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stageTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--text);
+  min-width: 0;
+}
+
 .playerShell {
+  flex: 1 1 0;
+  min-height: 220px;
   position: relative;
   border-radius: var(--r-md);
   overflow: hidden;
-  background: var(--bg);
+  background: #111318;
   border: 1px solid var(--border);
+  user-select: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.playerShellDrag {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
+}
+
+.videoStageWrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0d0f14;
+}
+
+.videoStagePinMode {
+  cursor: crosshair;
 }
 
 .video {
   width: 100%;
-  max-height: 380px;
+  height: 100%;
+  max-height: 100%;
   display: block;
-  background: var(--bg);
+  background: #0d0f14;
+  object-fit: contain;
+}
+
+.emptyVideoStage {
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  color: #f3f4f6;
+  background: radial-gradient(circle at 50% 38%, rgba(217, 119, 6, 0.16), rgba(15, 17, 23, 0.96) 72%);
+}
+
+.pinHitLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  cursor: crosshair;
+}
+
+.pinOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.pinBadge {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  min-width: 25px;
+  height: 25px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.38), 0 0 12px rgba(245, 158, 11, 0.72);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.pinBadge:hover {
+  transform: translate(-50%, -50%) scale(1.16);
+  z-index: 5;
+}
+
+.pinBadgeSelected {
+  transform: translate(-50%, -50%) scale(1.22);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.35), 0 0 18px rgba(59, 130, 246, 0.95);
+  z-index: 6;
+}
+
+.pinDraftBadge {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  padding: 2px 8px;
+  height: 23px;
+  border-radius: 999px;
+  border: 2px dashed #ffffff;
+  background: rgba(239, 68, 68, 0.92);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.88);
+}
+
+.pinModeBanner {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  z-index: 4;
+  pointer-events: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(12, 14, 20, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f3f4f6;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  backdrop-filter: blur(6px);
 }
 
 .frameBar {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-2);
+  gap: 6px;
   flex-wrap: wrap;
-  padding: var(--sp-2) var(--sp-3);
+  padding: 5px 8px;
   border-radius: var(--r-sm);
   background: var(--surface-2);
   border: 1px solid var(--border);
 }
 
+.speedGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.speedBtn {
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+.speedBtnActive {
+  background: var(--accent);
+  color: #ffffff;
+}
+
 .timeReadout {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: var(--fs-13);
-  font-weight: 600;
+  font-size: var(--fs-12);
+  font-weight: 650;
   color: var(--accent-text);
+}
+
+.timelineBox {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.rulerLabels {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-3);
 }
 
 .markerTrack {
   position: relative;
-  height: 22px;
-  border-radius: var(--r-full);
-  background: var(--surface-2);
+  height: 24px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
   border: 1px solid var(--border);
   cursor: pointer;
 }
@@ -47,34 +328,68 @@
   left: 0;
   top: 0;
   bottom: 0;
-  border-radius: var(--r-full);
+  border-radius: var(--r-sm) 0 0 var(--r-sm);
   background: var(--accent-soft);
   pointer-events: none;
+}
+
+.playhead {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 2;
 }
 
 .markerDot {
   position: absolute;
   top: 50%;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
   transform: translate(-50%, -50%);
   border: 2px solid var(--surface);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  padding: 0;
-  transition: transform var(--t-fast) var(--ease);
+  z-index: 3;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
-.markerDot:hover {
-  transform: translate(-50%, -50%) scale(1.35);
+
+.markerDot:hover,
+.markerDotSelected {
+  transform: translate(-50%, -50%) scale(1.24);
+  z-index: 4;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.quickPinCard {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
 }
 
 .annotateForm {
   display: grid;
-  grid-template-columns: 112px 118px minmax(0, 1fr) auto;
-  gap: var(--sp-2);
+  grid-template-columns: 88px 106px 96px minmax(0, 1fr) auto;
+  gap: 6px;
   align-items: center;
 }
-@container (max-width: 680px) {
+
+@media (max-width: 780px) {
   .annotateForm {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -83,28 +398,143 @@
   }
 }
 
+/* ==================== 右栏：AI 智能初审 + 打点/剧本 + 审片主管组内联动 ==================== */
+.rightCol {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.rightTabHeader {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.rightScrollArea {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+
+/* 前置 AI 智能初审卡片（暖白独立充值积分项目） */
+.aiPrereviewCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: linear-gradient(150deg, #fffaf2 0%, var(--surface) 64%);
+  border: 1px solid color-mix(in srgb, #d97706 36%, var(--border));
+  box-shadow: var(--shadow-1);
+}
+
+.aiCreditBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #b45309;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  white-space: nowrap;
+}
+
+.aiDropZone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px dashed color-mix(in srgb, #d97706 42%, var(--border));
+}
+
+.aiChecklist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aiCheckItem {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: var(--fs-12);
+}
+
+.aiCheckItemClickable {
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.aiCheckItemClickable:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* 打点列表与剧本面板 */
+.contentCard {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
 .annList {
   display: flex;
   flex-direction: column;
-  max-height: 560px;
-  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
 }
 
 .annItem {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
+  gap: 5px;
+  padding: 9px 11px;
   border-bottom: 1px solid var(--border);
   cursor: pointer;
   transition: background var(--t-fast) var(--ease);
 }
+
 .annItem:last-child {
   border-bottom: none;
 }
+
 .annItem:hover {
   background: var(--surface-hover);
 }
+
 .annActive {
   background: var(--accent-soft);
 }
@@ -115,19 +545,105 @@
   gap: 4px;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: var(--fs-12);
-  font-weight: 650;
+  font-size: var(--fs-11);
+  font-weight: 700;
   color: var(--accent-text);
   background: var(--accent-soft);
   border-radius: var(--r-xs);
-  padding: 2px 7px;
+  padding: 2px 6px;
+}
+
+.coordChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  padding: 1px 5px;
 }
 
 .revNote {
-  font-size: var(--fs-12);
+  font-size: var(--fs-11);
   color: var(--text-2);
-  padding: 6px 8px;
+  padding: 5px 8px;
   border-radius: var(--r-xs);
   background: var(--surface-2);
   border-left: 2px solid var(--accent);
 }
+
+/* 组内流转与反馈提交栏（常驻底部） */
+.workflowBar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--accent-soft) 42%, var(--surface)) 0%, var(--surface) 70%);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  box-shadow: var(--shadow-1);
+}
+
+.workflowHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.workflowControls {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+
+@media (max-width: 680px) {
+  .workflowControls {
+    grid-template-columns: 1fr;
+  }
+}
+
+.workflowActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 中等窗口（如 1160×740）双栏自适应防裁切 */
+@media (max-width: 1320px) and (min-width: 1121px) {
+  .splitWorkspace {
+    grid-template-columns: minmax(0, 1.16fr) minmax(336px, 0.92fr);
+    gap: 8px;
+  }
+}
+
+@media (max-width: 1320px) {
+  .viewportRoot {
+    height: calc(100vh - 88px);
+    padding: 6px 8px 8px;
+    gap: 6px;
+  }
+  .leftCol {
+    padding: 8px;
+    gap: 6px;
+  }
+  .annotateForm {
+    grid-template-columns: 76px 94px 86px minmax(0, 1fr) auto;
+    gap: 5px;
+  }
+  .workflowBar {
+    padding: 8px 10px;
+  }
+  .workflowControls {
+    grid-template-columns: 128px minmax(0, 1fr);
+  }
+}
+

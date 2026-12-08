@@ -147,15 +147,15 @@ export default function CoverGenerator({ tool }: ToolPageProps) {
     fallbackRatio: "9:16",
   });
 
-  const [previewDraft, setPreviewDraft] = useSessionState<PreviewDraft>("cover:draft", {
-    title: "风雪断魂刀",
-    sub: "一刀斩尽天下敌 · 逆袭高燃",
+  const [previewDraft, setPreviewDraft] = useSessionState<PreviewDraft>("cover:draft:v2", {
+    title: "",
+    sub: "",
     tagBadge: "",
     ratio: "9:16",
     palette: "jade_wuxia",
     start: "1",
     end: "3",
-    prompt: "冷冽风雪古刹，主角仗刀逆光剪影，电影级体积光",
+    prompt: "",
   });
 
   const gen = useGeneration<CoverResult>("cover");
@@ -548,10 +548,18 @@ export default function CoverGenerator({ tool }: ToolPageProps) {
               >
                 <div className={s.formCol}>
                   <Field label="剧名大字" required>
-                    <Input value={previewDraft.title} onChange={(e) => patchPreview({ title: e.target.value })} />
+                    <Input
+                      value={previewDraft.title}
+                      onChange={(e) => patchPreview({ title: e.target.value })}
+                      placeholder="输入短剧主标题，如：星河战神"
+                    />
                   </Field>
                   <Field label="副标题">
-                    <Input value={previewDraft.sub} onChange={(e) => patchPreview({ sub: e.target.value })} />
+                    <Input
+                      value={previewDraft.sub}
+                      onChange={(e) => patchPreview({ sub: e.target.value })}
+                      placeholder="输入副标题或核心爽点文案（可选）"
+                    />
                   </Field>
                   <div className={s.formRow}>
                     <Field label="画幅比例">
@@ -587,7 +595,12 @@ export default function CoverGenerator({ tool }: ToolPageProps) {
                     </Field>
                   </div>
                   <Field label="画面构图说明">
-                    <Textarea rows={3} value={previewDraft.prompt} onChange={(e) => patchPreview({ prompt: e.target.value })} />
+                    <Textarea
+                      rows={3}
+                      value={previewDraft.prompt}
+                      onChange={(e) => patchPreview({ prompt: e.target.value })}
+                      placeholder="例如：高对比电影级侧逆光，突出主角眼神与质感（可选）"
+                    />
                   </Field>
                 </div>
               </Panel>

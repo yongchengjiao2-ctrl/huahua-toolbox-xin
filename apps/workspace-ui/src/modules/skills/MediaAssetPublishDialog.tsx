@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { Image as ImageIcon, Mic, Plus, Save, Trash2, UploadCloud } from "lucide-react";
+import { Globe2, HardDrive, Image as ImageIcon, Lock, Mic, Plus, Save, Trash2, UploadCloud, Users } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import {
   Badge,
@@ -15,7 +15,6 @@ import {
   useFilePicker,
 } from "@/ui";
 import {
-  ASSET_VISIBILITY_OPTIONS,
   DEFAULT_IMAGE_CATEGORIES,
   DEFAULT_VOICE_CATEGORIES,
   IMAGE_NODE_KIND_OPTIONS,
@@ -27,6 +26,36 @@ import {
   type MediaAssetKind,
 } from "./mediaTypes";
 import s from "./SkillHub.module.css";
+
+const ASSET_VISIBILITY_CARDS: Array<{
+  value: AssetVisibility;
+  title: string;
+  desc: string;
+  badge: string;
+  icon: React.ReactNode;
+}> = [
+  {
+    value: "public",
+    title: "🌐 共享给所有人 (public)",
+    desc: "发布至全员共享资产库，所有人均可浏览、试听、下载与一键连入画布",
+    badge: "public",
+    icon: <Globe2 size={15} />,
+  },
+  {
+    value: "local",
+    title: "🔒 仅自己私密保存 (local)",
+    desc: "仅存入本机私密资产库，不对外公开，仅自己可见与连入画布",
+    badge: "local",
+    icon: <Lock size={15} />,
+  },
+  {
+    value: "team",
+    title: "👥 团队内共享 (team)",
+    desc: "仅当前登录团队成员可见与协作调用",
+    badge: "team",
+    icon: <Users size={15} />,
+  },
+];
 
 interface Props {
   open: boolean;
@@ -57,7 +86,7 @@ export function MediaAssetPublishDialog({
   const [category, setCategory] = useState(
     initialKind === "voice" ? DEFAULT_VOICE_CATEGORIES[0] : DEFAULT_IMAGE_CATEGORIES[0]
   );
-  const [visibility, setVisibility] = useState<AssetVisibility>("public");
+  const [visibility, setVisibility] = useState<AssetVisibility | "">("");
   const [saveLocal, setSaveLocal] = useState(true);
   const [tagsRaw, setTagsRaw] = useState("");
   const [description, setDescription] = useState("");
@@ -151,7 +180,7 @@ export function MediaAssetPublishDialog({
       setKind(k);
       setName("");
       setCategory(k === "voice" ? DEFAULT_VOICE_CATEGORIES[0] : DEFAULT_IMAGE_CATEGORIES[0]);
-      setVisibility("public");
+      setVisibility("");
       setSaveLocal(true);
       setTagsRaw("");
       setDescription("");
@@ -210,6 +239,10 @@ export function MediaAssetPublishDialog({
     const cleanName = name.trim();
     if (!cleanName) {
       toast.warning(kind === "image" ? "请填写资产图名称" : "请填写声音名称");
+      return;
+    }
+    if (!visibility) {
+      toast.warning("请先选择「是否共享给所有人」（共享给所有人 / 仅自己私密保存 / 团队内共享）");
       return;
     }
 
@@ -315,7 +348,7 @@ export function MediaAssetPublishDialog({
             ? "上传并发布声音资产"
             : "上传并发布资产图（支持多图三视图）"
       }
-      description="支持设为「公开共享」「团队共享」或「仅本地私存」，并可随时一键连入影策无限画布与协作画布"
+      description="入库前请明确选择「共享给所有人」或「仅自己私密保存」，并可随时一键连入影策无限画布与协作画布"
       footer={
         <>
           <Button onClick={onClose} disabled={saving}>
@@ -327,7 +360,15 @@ export function MediaAssetPublishDialog({
             loading={saving}
             onClick={handleSubmit}
           >
-            {editing ? "保存修改" : visibility === "local" ? "存入本地私库" : "发布入资产库"}
+            {editing
+              ? "保存修改"
+              : visibility === "local"
+                ? "仅自己私密保存"
+                : visibility === "team"
+                  ? "发布至团队共享"
+                  : visibility === "public"
+                    ? "发布并共享给所有人"
+                    : "请选择是否共享后入库"}
           </Button>
         </>
       }
@@ -423,6 +464,64 @@ export function MediaAssetPublishDialog({
           </div>
         )}
 
+        {/* 显式必选：上传之后是否共享给所有人 */}
+        <Field label="是否共享给所有人？（必选）" required>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))",
+              gap: 10,
+            }}
+          >
+            {ASSET_VISIBILITY_CARDS.map((card) => {
+              const active = visibility === card.value;
+              return (
+                <button
+                  key={card.value}
+                  type="button"
+                  onClick={() => setVisibility(card.value)}
+                  style={{
+                    textAlign: "left",
+                    padding: "10px 12px",
+                    borderRadius: "var(--r-md)",
+                    border: active ? "2px solid var(--accent)" : "1px solid var(--border)",
+                    background: active ? "var(--accent-soft)" : "var(--surface-2)",
+                    color: "var(--text)",
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 4,
+                    transition: "all 0.15s ease",
+                  }}
+                >
+                  <div className="hh-row hh-between hh-gap-1" style={{ width: "100%" }}>
+                    <strong className="hh-small">{card.title}</strong>
+                    <Badge tone={active ? "accent" : "neutral"}>{card.badge}</Badge>
+                  </div>
+                  <span className="hh-xs hh-muted" style={{ lineHeight: 1.45 }}>
+                    {card.desc}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div
+            className="hh-row hh-gap-1 hh-xs hh-subtle"
+            style={{
+              marginTop: 6,
+              padding: "6px 10px",
+              borderRadius: "var(--r-sm)",
+              background: "var(--surface-2)",
+              border: "1px dashed var(--border)",
+            }}
+          >
+            <HardDrive size={12} style={{ flexShrink: 0 }} />
+            <span>
+              图像/音频资产存储：本机 local-assets/{"{images,voices}"} 与 assethub/media · 共享资产存于服务器 /data/assethub/media
+            </span>
+          </div>
+        </Field>
+
         <FormGrid cols={2}>
           <Field label={kind === "image" ? "资产图名称" : "声音名称"} required>
             <Input
@@ -449,15 +548,7 @@ export function MediaAssetPublishDialog({
             </datalist>
           </Field>
 
-          <Field label="共享 / 私存范围">
-            <Select
-              value={visibility}
-              options={ASSET_VISIBILITY_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-              onChange={(e) => setVisibility(e.target.value as AssetVisibility)}
-            />
-          </Field>
-
-          <Field label="标签（逗号分隔）">
+          <Field label="标签（逗号分隔）" className="hh-span-all">
             <Input
               value={tagsRaw}
               placeholder={kind === "image" ? "角色三视图, 古风, 蓝青色" : "女声, 御姐, 克隆干声"}

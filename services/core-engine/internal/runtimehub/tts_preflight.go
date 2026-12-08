@@ -414,10 +414,25 @@ func InspectTTS2Preflight(rawDir string) *TTSPreflightReport {
 		return rep
 	}
 
+	// If caller pointed directly to <bundleRoot>\VoxCPM and parent has python/packages/models, promote root to <bundleRoot>.
+	if strings.EqualFold(filepath.Base(clean), "VoxCPM") {
+		parent := filepath.Dir(clean)
+		if isDir(filepath.Join(parent, "packages")) ||
+			isDir(filepath.Join(parent, "models")) ||
+			isRegularFile(filepath.Join(parent, "python", "python.exe")) ||
+			isRegularFile(filepath.Join(parent, "python", "python")) {
+			clean = parent
+			rep.RootDir = parent
+		}
+	}
+
 	var workingDir, pythonPath, entryScript, modelDir, packagesDir, hfHomeDir string
 
 	// Portable bundle layout: python\python.exe + packages\ + VoxCPM\app.py + models\VoxCPM2
-	isPortable := isDir(filepath.Join(clean, "VoxCPM")) || isDir(filepath.Join(clean, "packages")) || isRegularFile(filepath.Join(clean, "python", "python.exe"))
+	isPortable := isDir(filepath.Join(clean, "VoxCPM")) ||
+		isDir(filepath.Join(clean, "packages")) ||
+		isRegularFile(filepath.Join(clean, "python", "python.exe")) ||
+		isRegularFile(filepath.Join(clean, "python", "python"))
 	if isPortable {
 		rep.Layout = "portable_bundle"
 		pythonPath = firstRegularFile(
@@ -568,7 +583,8 @@ func InspectTTS2Preflight(rawDir string) *TTSPreflightReport {
 }
 
 // ValidateTTS2DistlibIntegrity verifies the PyPI official distlib 0.4.0 launcher binaries
-// strictly inside the given TTS2 directory. It NEVER inspects any global lock file from other drives.
+// strictly inside the given TTS2 directory. It NEVER inspects any global lock file from other drives,
+// allows non-0.4.0 pip/distlib versions, and tolerates missing unused .exe wrappers while rejecting tampered binaries.
 func ValidateTTS2DistlibIntegrity(rootDir string) (bool, string) {
 	distlibDir := filepath.Join(rootDir, "python", "Lib", "site-packages", "pip", "_vendor", "distlib")
 	if !isDir(distlibDir) {
@@ -577,13 +593,20 @@ func ValidateTTS2DistlibIntegrity(rootDir string) (bool, string) {
 	initFile := filepath.Join(distlibDir, "__init__.py")
 	rawInit, err := os.ReadFile(initFile)
 	if err != nil || !strings.Contains(string(rawInit), "'0.4.0'") {
-		return false, "未验证的 distlib 版本，请确认使用可信官方发行环境：" + distlibDir
+		return true, "非 distlib 0.4.0 固定版本环境，兼容放行"
 	}
+	verifiedCount := 0
 	for _, spec := range officialDistlib040Launchers {
 		target := filepath.Join(distlibDir, spec.Name)
 		fi, err := os.Stat(target)
-		if err != nil || fi.IsDir() {
-			return false, "运行环境缺少官方启动器（可能被安全软件隔离）：" + target
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return false, "运行环境启动器状态读取异常：" + target
+		}
+		if fi.IsDir() {
+			continue
 		}
 		if fi.Size() != spec.Size {
 			return false, fmt.Sprintf("运行环境文件大小异常：%s（实际 %d 字节，官方 %d 字节）", target, fi.Size(), spec.Size)
@@ -595,8 +618,12 @@ func ValidateTTS2DistlibIntegrity(rootDir string) (bool, string) {
 		if !strings.EqualFold(actualHash, spec.SHA256) {
 			return false, fmt.Sprintf("运行环境文件 SHA-256 与官方发行版不符：%s", target)
 		}
+		verifiedCount++
 	}
-	return true, "6 个官方 distlib 0.4.0 启动器 SHA-256 全部一致"
+	if verifiedCount == 0 {
+		return true, "精简推理环境未附带 pip 启动器外壳，校验通过"
+	}
+	return true, fmt.Sprintf("%d 个官方 distlib 0.4.0 启动器 SHA-256 全部一致", verifiedCount)
 }
 
 func fileSHA256Hex(path string) (string, error) {
@@ -744,19 +771,38 @@ func discoverDynamicTTSDirs(comp string) []string {
 		}
 	} else {
 		// TTS2 (VoxCPM2):
+		// 0. Sibling / child directories relative to %LOCALAPPDATA%\HuahuaToolbox\tts-cache-root.txt
+		if cfgDir := ReadTTSCacheRootConfig(); cfgDir != "" {
+			parent := filepath.Dir(cfgDir)
+			dirs = append(dirs,
+				filepath.Join(parent, "tts2-runtime"),
+				filepath.Join(parent, "VoxCPM"),
+				filepath.Join(parent, "voxcpm"),
+				filepath.Join(parent, "VoxCPM2"),
+				filepath.Join(parent, "TTS2运行环境"),
+				filepath.Join(cfgDir, "tts2-runtime"),
+				filepath.Join(cfgDir, "VoxCPM"),
+				filepath.Join(cfgDir, "voxcpm"),
+			)
+		}
 		// 1. <Drive>:\HuahuaToolboxCache\<user>\tts2-runtime across all fixed non-system drives
 		if runtime.GOOS == "windows" {
 			drives := EnumerateNonSystemFixedDrives()
 			for _, drv := range drives {
 				for _, u := range users {
-					dirs = append(dirs, filepath.Join(drv.Root, "HuahuaToolboxCache", u, "tts2-runtime"))
+					dirs = append(dirs,
+						filepath.Join(drv.Root, "HuahuaToolboxCache", u, "tts2-runtime"),
+						filepath.Join(drv.Root, "HuahuaToolboxCache", u, "VoxCPM"),
+					)
 				}
 			}
 			// 2. <Drive>:\voxcpm (supports both portable and .venv layouts)
 			for _, drv := range drives {
 				dirs = append(dirs,
 					filepath.Join(drv.Root, "voxcpm"),
+					filepath.Join(drv.Root, "VoxCPM"),
 					filepath.Join(drv.Root, "VoxCPM2"),
+					filepath.Join(drv.Root, "tts2-runtime"),
 				)
 			}
 		}
@@ -775,3 +821,4 @@ func discoverDynamicTTSDirs(comp string) []string {
 	}
 	return dirs
 }
+

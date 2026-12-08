@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Copy, Lock, Settings2, Users } from "lucide-react";
+import { Check, ChevronDown, Copy, Lock, Settings2, User, Users } from "lucide-react";
 import { errMsg } from "@/core/api";
 import { useConn } from "@/core/conn";
 import { clsx, copyText, fmtMoney } from "@/core/format";
+import { useSession } from "@/core/session";
 import { useTeamStore, type TeamMember } from "@/core/team";
 import { showSettings } from "@/shell/deskStore";
 import { Avatar, Badge, Button, Input, Popover, Tooltip, toast } from "@/ui";
@@ -18,29 +19,35 @@ export function TeamSeatSwitcher() {
   const conn = useConn();
   const team = useTeamStore((st) => st.team);
   const enabled = useTeamStore((st) => st.enabled);
+  const personalMode = useTeamStore((st) => st.personalMode);
+  const teamConfiguredEnabled = useTeamStore((st) => st.teamConfiguredEnabled);
   const members = useTeamStore((st) => st.members);
   const activeSeat = useTeamStore((st) => st.activeSeat);
   const activeMemberId = useTeamStore((st) => st.activeMemberId);
   const sharedBalance = useTeamStore((st) => st.sharedBalance);
   const loadState = useTeamStore((st) => st.loadState);
   const selectSeat = useTeamStore((st) => st.selectSeat);
+  const switchToPersonalMode = useTeamStore((st) => st.switchToPersonalMode);
+  const switchToTeamMode = useTeamStore((st) => st.switchToTeamMode);
 
   const btnRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [pinTarget, setPinTarget] = useState<TeamMember | null>(null);
   const [pinInput, setPinInput] = useState("");
   const [switchingId, setSwitchingId] = useState("");
+  const [switchingMode, setSwitchingMode] = useState(false);
 
   useEffect(() => {
     void loadState({ silent: true });
   }, [conn.user?.id, conn.token, conn.mode, conn.remoteUrl, loadState]);
 
   const activeMembers = members.filter((m) => m.status === "active");
-  const currentSeat =
-    activeSeat ||
-    activeMembers.find((m) => m.id === activeMemberId) ||
-    activeMembers[0] ||
-    null;
+  const currentSeat = enabled
+    ? activeSeat ||
+      activeMembers.find((m) => m.id === activeMemberId) ||
+      activeMembers[0] ||
+      null
+    : null;
 
   const handleToggle = () => {
     const next = !open;
@@ -52,12 +59,40 @@ export function TeamSeatSwitcher() {
     }
   };
 
+  const handleSwitchPersonal = async () => {
+    setSwitchingMode(true);
+    try {
+      await switchToPersonalMode();
+      await useSession.getState().refreshMembership().catch(() => null);
+      toast.success("已切回个人独立模式（使用个人资产与个人账本）");
+      setOpen(false);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setSwitchingMode(false);
+    }
+  };
+
+  const handleSwitchTeam = async () => {
+    setSwitchingMode(true);
+    try {
+      await switchToTeamMode();
+      await useSession.getState().refreshMembership().catch(() => null);
+      toast.success(`已切换至团队模式${team ? `「${team.name}」` : ""}`);
+      setOpen(false);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setSwitchingMode(false);
+    }
+  };
+
   const handlePickSeat = async (m: TeamMember) => {
-    if (m.id === currentSeat?.id && !m.hasPin) {
+    if (enabled && m.id === currentSeat?.id && !m.hasPin) {
       setOpen(false);
       return;
     }
-    if (m.hasPin && m.id !== currentSeat?.id) {
+    if (m.hasPin && (!enabled || m.id !== currentSeat?.id)) {
       setPinTarget(m);
       setPinInput("");
       return;
@@ -65,7 +100,8 @@ export function TeamSeatSwitcher() {
     setSwitchingId(m.id);
     try {
       await selectSeat(m.id, "");
-      toast.success(`已切换当前操作席位为「${m.displayName}」`);
+      await useSession.getState().refreshMembership().catch(() => null);
+      toast.success(`已切换至团队席位「${m.displayName}」`);
       setOpen(false);
     } catch (e) {
       toast.error(errMsg(e));
@@ -83,6 +119,7 @@ export function TeamSeatSwitcher() {
     setSwitchingId(pinTarget.id);
     try {
       await selectSeat(pinTarget.id, pinInput.trim());
+      await useSession.getState().refreshMembership().catch(() => null);
       toast.success(`PIN 验证通过，已切换为「${pinTarget.displayName}」`);
       setPinTarget(null);
       setPinInput("");
@@ -94,16 +131,16 @@ export function TeamSeatSwitcher() {
     }
   };
 
-  if (!enabled || !team) {
+  if (!team) {
     return (
-      <Tooltip content="开启多人共享花花账号 · 追踪团队每人消费明细" side="bottom">
+      <Tooltip content="当前为个人模式 · 点击开启或加入多人团队协同" side="bottom">
         <button
           type="button"
           className={clsx(s.headerPill, s.headerPillSubtle)}
           onClick={() => showSettings("team")}
         >
-          <Users size={14} />
-          <span>团队模式</span>
+          <User size={14} />
+          <span>个人模式</span>
         </button>
       </Tooltip>
     );
@@ -111,17 +148,24 @@ export function TeamSeatSwitcher() {
 
   return (
     <>
-      <Tooltip content={`${team.name} · 点击快速切换操作席位或查看每人花费`} side="bottom">
+      <Tooltip
+        content={
+          enabled
+            ? `${team.name} · 点击切回个人模式或切换成员席位`
+            : "当前为个人模式 · 点击一键切回团队共享模式"
+        }
+        side="bottom"
+      >
         <button
           ref={btnRef}
           type="button"
-          className={s.headerPill}
+          className={clsx(s.headerPill, !enabled && s.headerPillSubtle)}
           onClick={handleToggle}
           aria-expanded={open}
         >
-          <span className={s.headerDot} />
+          {enabled ? <span className={s.headerDot} /> : <User size={13} />}
           <span className={s.headerPillName}>
-            团队 · {currentSeat?.displayName || "未选席位"}
+            {enabled ? `团队 · ${currentSeat?.displayName || team.name}` : "个人模式"}
           </span>
           <ChevronDown size={13} />
         </button>
@@ -134,12 +178,18 @@ export function TeamSeatSwitcher() {
               <div className={s.popTitle}>
                 <Users size={14} />
                 <span className="hh-ellipsis">{team.name}</span>
+                <Badge tone={enabled ? "success" : "neutral"}>
+                  {enabled ? "团队模式" : "个人模式中"}
+                </Badge>
               </div>
               <div className={s.popMeta}>
-                共享池余额：
-                {sharedBalance
-                  ? `${fmtMoney(sharedBalance.estimatedYuan)}（${sharedBalance.totalPoints.toFixed(0)} 积分）`
-                  : "已联通"}
+                {enabled
+                  ? `共享池余额：${
+                      sharedBalance
+                        ? `${fmtMoney(sharedBalance.estimatedYuan)}（${sharedBalance.totalPoints.toFixed(0)} 积分）`
+                        : "已联通"
+                    }`
+                  : "当前使用个人独立空间与个人积分账本"}
               </div>
             </div>
             {team.inviteCode && (
@@ -159,9 +209,34 @@ export function TeamSeatSwitcher() {
             )}
           </div>
 
+          <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--border)", display: "flex", gap: 8 }}>
+            <Button
+              size="sm"
+              block
+              variant={!enabled || personalMode ? "primary" : "secondary"}
+              icon={<User size={13} />}
+              loading={switchingMode && enabled}
+              disabled={!enabled && personalMode}
+              onClick={() => void handleSwitchPersonal()}
+            >
+              {!enabled || personalMode ? "当前：个人模式 ✓" : "切回个人模式"}
+            </Button>
+            <Button
+              size="sm"
+              block
+              variant={enabled ? "primary" : "soft"}
+              icon={<Users size={13} />}
+              loading={switchingMode && !enabled}
+              disabled={enabled && !personalMode}
+              onClick={() => void handleSwitchTeam()}
+            >
+              {enabled ? "当前：团队模式 ✓" : teamConfiguredEnabled ? "切回团队模式" : "开启团队模式"}
+            </Button>
+          </div>
+
           <div className={s.popList}>
             {activeMembers.map((m) => {
-              const isSelected = m.id === currentSeat?.id;
+              const isSelected = enabled && m.id === currentSeat?.id;
               return (
                 <button
                   key={m.id}
@@ -232,7 +307,7 @@ export function TeamSeatSwitcher() {
                 showSettings("team");
               }}
             >
-              打开团队费用与共享中心
+              团队管理中心
             </Button>
           </div>
         </div>

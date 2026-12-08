@@ -148,11 +148,11 @@ namespace HuahuaToolboxV6
 
             if (info.Available)
             {
-                info.Summary = "已就绪 · 本地离线 AI 去字幕算力（0 积分）";
+                info.Summary = "已就绪 · 原生智能视频去字幕引擎（0 积分）";
             }
             else
             {
-                info.Summary = "未检测到 vsr-embedded.exe 或 AI 模型组件目录，可点击挂载本地 VSR 目录";
+                info.Summary = "未检测到内置去字幕服务组件，可点击关联本地组件目录";
             }
             return info;
         }
@@ -275,12 +275,13 @@ namespace HuahuaToolboxV6
                 Dock = DockStyle.Top,
                 Height = 62,
                 BackColor = Color.FromArgb(242, 247, 244),
-                Padding = new Padding(12, 8, 12, 6)
+                Padding = new Padding(12, 8, 12, 6),
+                Visible = false
             };
 
             titleLabel = new Label
             {
-                Text = "AI 视频去字幕 / 去水印 · VSR 本地离线算力引擎",
+                Text = "原生智能视频去字幕引擎",
                 Location = new Point(12, 8),
                 AutoSize = true,
                 Font = new Font("Microsoft YaHei UI", 11.5f, FontStyle.Bold),
@@ -289,7 +290,7 @@ namespace HuahuaToolboxV6
 
             statusLabel = new Label
             {
-                Text = "正在检测本机 VSR 去字幕引擎与 PyTorch / PaddleOCR / STTN 组件…",
+                Text = "正在启动内置去字幕服务…",
                 Location = new Point(12, 34),
                 Size = new Size(560, 22),
                 AutoEllipsis = true,
@@ -297,8 +298,9 @@ namespace HuahuaToolboxV6
             };
 
             btnRetry = CreateBtn("重新启动", 86, false);
-            btnMount = CreateBtn("挂载 VSR 目录", 104, false);
+            btnMount = CreateBtn("关联组件目录", 104, false);
             btnPopout = CreateBtn("独立大窗", 86, true);
+            btnPopout.Visible = false;
 
             headerPanel.Controls.Add(titleLabel);
             headerPanel.Controls.Add(statusLabel);
@@ -330,7 +332,7 @@ namespace HuahuaToolboxV6
 
             missingTitle = new Label
             {
-                Text = "未检测到本机 VSR AI 去字幕引擎",
+                Text = "未检测到内置智能视频去字幕服务",
                 Font = new Font("Microsoft YaHei UI", 13.5f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(23, 62, 55),
                 Location = new Point(26, 24),
@@ -346,7 +348,7 @@ namespace HuahuaToolboxV6
                 Size = new Size(568, 150)
             };
 
-            missingMountBtn = CreateBtn("选择本地 VSR 目录 / 组件路径", 220, true);
+            missingMountBtn = CreateBtn("选择本地去字幕组件目录", 220, true);
             missingMountBtn.Location = new Point(26, 228);
             missingMountBtn.Height = 38;
 
@@ -381,7 +383,7 @@ namespace HuahuaToolboxV6
                 {
                     embeddedWindow = IntPtr.Zero;
                     healthTimer.Stop();
-                    SetStatus("去字幕引擎已退出，可点击「重新启动」再次拉起。");
+                    SetStatus("内置去字幕服务已退出，可点击「重新启动」再次拉起。");
                     NotifyEngineState(false, activeExePath);
                 }
             };
@@ -442,8 +444,11 @@ namespace HuahuaToolboxV6
             int gap = 8;
             int rightX = w - 12;
 
-            btnPopout.Location = new Point(Math.Max(12, rightX - btnPopout.Width), 16);
-            rightX -= btnPopout.Width + gap;
+            if (btnPopout.Visible)
+            {
+                btnPopout.Location = new Point(Math.Max(12, rightX - btnPopout.Width), 16);
+                rightX -= btnPopout.Width + gap;
+            }
             btnMount.Location = new Point(Math.Max(12, rightX - btnMount.Width), 16);
             rightX -= btnMount.Width + gap;
             btnRetry.Location = new Point(Math.Max(12, rightX - btnRetry.Width), 16);
@@ -455,7 +460,10 @@ namespace HuahuaToolboxV6
         public void SetStandaloneMode(bool isStandalone)
         {
             standaloneMode = isStandalone;
-            btnPopout.Text = standaloneMode ? "停靠工作台" : "独立大窗";
+            btnPopout.Visible = false;
+            headerPanel.Visible = standaloneMode;
+            PerformLayout();
+            ResizeEmbeddedWindow();
         }
 
         public async Task EnsureStartedAsync(bool forceRestart)
@@ -464,6 +472,10 @@ namespace HuahuaToolboxV6
             if (!forceRestart && vsrProcess != null && !vsrProcess.HasExited && embeddedWindow != IntPtr.Zero)
             {
                 missingOverlay.Visible = false;
+                if (!standaloneMode)
+                {
+                    headerPanel.Visible = false;
+                }
                 ResizeEmbeddedWindow();
                 return;
             }
@@ -492,7 +504,7 @@ namespace HuahuaToolboxV6
                 if (IsDisposed) return;
 
                 activeExePath = exeToLaunch;
-                SetStatus("正在启动本地 AI 去字幕引擎（PyTorch CUDA + PaddleOCR + STTN/ProPainter/LaMa），首次加载模型约需数秒…");
+                SetStatus("正在启动内置去字幕服务…");
 
                 if (launchCts != null)
                 {
@@ -550,7 +562,7 @@ namespace HuahuaToolboxV6
                     vsrProcess.Refresh();
                     if (vsrProcess.HasExited)
                     {
-                        throw new IOException("去字幕引擎意外退出，退出码：" + vsrProcess.ExitCode);
+                        throw new IOException("内置去字幕服务意外退出，退出码：" + vsrProcess.ExitCode);
                     }
                     if (embeddedWindow == IntPtr.Zero)
                     {
@@ -562,13 +574,17 @@ namespace HuahuaToolboxV6
 
                 if (embeddedWindow == IntPtr.Zero)
                 {
-                    SetStatus("去字幕引擎仍在加载模型，请稍候或点击「重新启动」重新连接。");
+                    SetStatus("内置去字幕服务仍在初始化，请稍候或点击「重新启动」重新连接。");
                     return;
                 }
 
+                if (!standaloneMode)
+                {
+                    headerPanel.Visible = false;
+                }
                 ResizeEmbeddedWindow();
                 healthTimer.Start();
-                SetStatus("已直连本地 VSR 离线算力（0 积分）· 框选字幕区域即可高精度无痕擦除并左右对比。");
+                SetStatus("原生智能视频去字幕引擎已就绪（0 积分）· 框选字幕区域即可高精度无痕擦除并左右对比。");
                 NotifyEngineState(true, activeExePath);
             }
             catch (OperationCanceledException)
@@ -608,21 +624,20 @@ namespace HuahuaToolboxV6
                 }
                 return probe.LauncherExePath;
             }
-            throw new FileNotFoundException("未找到 vsr-embedded.exe。");
+            throw new FileNotFoundException("未找到内置去字幕服务启动程序。");
         }
 
         private void ShowMissingDiagnostics(VsrProbeInfo probe)
         {
             string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            missingTitle.Text = "尚未检测到本机 VSR AI 去字幕组件";
+            missingTitle.Text = "尚未检测到内置智能视频去字幕组件";
             missingDesc.Text =
                 "自动扫描路径：\r\n" +
-                "• 启动器：<应用目录>\\tools\\vsr-host\\vsr-embedded.exe 或 %LOCALAPPDATA%\\花花的工具箱\\tools\\vsr-host\\vsr-embedded.exe\r\n" +
-                "• AI 模型组件：" + Path.Combine(localApp, "HuahuaToolbox", "Components", "vsr-*") + "\r\n" +
-                "  （包含 PyTorch CUDA、PaddleOCR PP-OCRv5 与 STTN / ProPainter / LaMa 无痕修补模型）\r\n\r\n" +
-                "状态：启动器 " + (string.IsNullOrEmpty(probe.LauncherExePath) ? "未找到" : "已找到") +
-                " · 模型目录 " + (string.IsNullOrEmpty(probe.ComponentDir) ? "未找到" : "已找到") + "\r\n" +
-                "您可点击下方按钮直接挂载已有 VSR 目录，或在页面下方使用免费本地 FFmpeg delogo 兜底擦除（0 积分）。";
+                "• 内置服务程序：<应用目录>\\tools\\vsr-host 或 %LOCALAPPDATA%\\花花的工具箱\\tools\\vsr-host\r\n" +
+                "• 本地去字幕组件：" + Path.Combine(localApp, "HuahuaToolbox", "Components") + "\r\n\r\n" +
+                "状态：服务程序 " + (string.IsNullOrEmpty(probe.LauncherExePath) ? "未找到" : "已找到") +
+                " · 组件目录 " + (string.IsNullOrEmpty(probe.ComponentDir) ? "未找到" : "已找到") + "\r\n" +
+                "您可点击下方按钮关联已有本地去字幕组件目录，或直接使用页面内置快速去字幕功能（0 积分）。";
             missingOverlay.Visible = true;
             missingOverlay.BringToFront();
             SetStatus(probe.Summary);
@@ -634,12 +649,12 @@ namespace HuahuaToolboxV6
             Form owner = FindForm();
             NativeDialogResult res = NativeFileDialogs.PickFolder(
                 owner,
-                "选择本机 VSR 组件目录（含 vsr-embedded.exe 或 backend 模型目录）",
+                "选择本地智能视频去字幕组件目录",
                 "");
             if (!res.Ok || string.IsNullOrWhiteSpace(res.Path)) return;
 
             RuntimeLinksStore.SaveLink("vsr", res.Path.Trim());
-            SetStatus("已关联 VSR 目录：" + res.Path.Trim() + "，正在启动…");
+            SetStatus("已关联去字幕组件目录：" + res.Path.Trim() + "，正在启动内置去字幕服务…");
             Task ignored = EnsureStartedAsync(true);
         }
 
@@ -865,7 +880,7 @@ namespace HuahuaToolboxV6
             {
                 standaloneForm = new Form
                 {
-                    Text = "AI 视频去字幕 / 去水印 · VSR 本地离线引擎",
+                    Text = "原生智能视频去字幕引擎",
                     Size = new Size(1340, 860),
                     MinimumSize = new Size(900, 600),
                     StartPosition = FormStartPosition.CenterScreen,

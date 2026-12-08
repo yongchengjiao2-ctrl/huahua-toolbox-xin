@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Check,
   Copy,
@@ -14,12 +14,13 @@ import {
   Wifi,
   X,
 } from "lucide-react";
-import { errMsg } from "@/core/api";
+import { api, errMsg, qs } from "@/core/api";
 import { authMediaUrl, effectiveUserId, useConn } from "@/core/conn";
 import { clsx, copyText, fmtRelative } from "@/core/format";
 import { Avatar, Badge, Button, IconButton, Spinner, confirm, toast } from "@/ui";
 import { useChatStore } from "./store";
-import type { ChatChannel, ChatPaneTab, SurfaceKind, UserSearchResult } from "./types";
+import type { ChatChannel, ChatMessage, ChatPaneTab, SurfaceKind, UserSearchResult } from "./types";
+import { messagePreviewText } from "./utils";
 
 interface ChannelSidebarProps {
   surface: SurfaceKind;
@@ -34,7 +35,13 @@ function sourceLabel(src?: string): string {
   return "账号搜索";
 }
 
-/** 微信 PC 端风格中间通讯栏：4 页签（消息 / 好友 / 局域网 / 申请）+ 顶部搜索 + 个人自由拉好友建群 */
+/** 供右键「搜一搜」直接聚焦顶部下拉搜索框 */
+let externalSearchSetter: ((q: string) => void) | null = null;
+export function focusTopChatSearch(query: string) {
+  externalSearchSetter?.(query);
+}
+
+/** 微信 PC 端风格中间通讯栏：顶部输入直接下拉检索跨会话记录（无需全屏中央弹窗） */
 export function ChannelSidebar({
   surface: _surface,
   paneTab = "chats",
@@ -42,6 +49,12 @@ export function ChannelSidebar({
   onPickedChannel,
 }: ChannelSidebarProps) {
   const [filter, setFilter] = useState("");
+  const [dropOpen, setDropOpen] = useState(false);
+  const [msgHits, setMsgHits] = useState<ChatMessage[]>([]);
+  const [searchingMsgs, setSearchingMsgs] = useState(false);
+  const searchWrapRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
   const [userQuery, setUserQuery] = useState("");
   const [searchingUsers, setSearchingUsers] = useState(false);
   const [searchResults, setSearchResults] = useState<UserSearchResult[] | null>(null);
@@ -59,6 +72,7 @@ export function ChannelSidebar({
   const activeChannelId = useChatStore((s) => s.activeChannelId);
 
   const switchChannel = useChatStore((s) => s.switchChannel);
+  const requestJumpToMessage = useChatStore((s) => s.requestJumpToMessage);
   const openDirectChat = useChatStore((s) => s.openDirectChat);
   const openDialog = useChatStore((s) => s.openDialog);
   const refreshFriends = useChatStore((s) => s.refreshFriends);
@@ -73,6 +87,60 @@ export function ChannelSidebar({
   const myId = effectiveUserId();
   const myFriendCode = connUser?.friendCode || "";
 
+  useEffect(() => {
+    externalSearchSetter = (q: string) => {
+      setFilter(q);
+      setDropOpen(true);
+      searchInputRef.current?.focus();
+    };
+    return () => {
+      if (externalSearchSetter) externalSearchSetter = null;
+    };
+  }, []);
+
+  // 点击外部收起顶部搜索下拉框
+  useEffect(() => {
+    if (!dropOpen) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target as Node)) {
+        setDropOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocDown);
+    return () => document.removeEventListener("mousedown", onDocDown);
+  }, [dropOpen]);
+
+  // 输入关键词时自动跨会话检索聊天记录并在下拉框展示
+  useEffect(() => {
+    const q = filter.trim();
+    if (!q) {
+      setMsgHits([]);
+      setSearchingMsgs(false);
+      return;
+    }
+    let cancelled = false;
+    setSearchingMsgs(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await api<{ results?: ChatMessage[]; messages?: ChatMessage[] }>(
+          `/api/v1/chat/search${qs({ q, limit: 24 })}`,
+          { skipAuthPrompt: true }
+        );
+        if (!cancelled) {
+          setMsgHits(res.results || res.messages || []);
+        }
+      } catch {
+        if (!cancelled) setMsgHits([]);
+      } finally {
+        if (!cancelled) setSearchingMsgs(false);
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [filter]);
+
   const pendingIncomingCount = useMemo(
     () => incomingRequests.filter((r) => r.status === "pending").length,
     [incomingRequests]
@@ -84,6 +152,12 @@ export function ChannelSidebar({
     else if (paneTab === "lan") void refreshLanPeers();
     else if (paneTab === "requests") void refreshFriendRequests();
   }, [paneTab, refreshFriends, refreshLanPeers, refreshFriendRequests]);
+
+  const channelNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of channels) m.set(c.id, c.name || c.id);
+    return m;
+  }, [channels]);
 
   const orderedChannels = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -114,6 +188,16 @@ export function ChannelSidebar({
 
   const handleSelectChannel = (chId: string) => {
     void switchChannel(chId, { focusSurface: true });
+    onPickedChannel?.();
+  };
+
+  const handlePickSearchHit = async (m: ChatMessage) => {
+    setDropOpen(false);
+    onChangePaneTab?.("chats");
+    await switchChannel(m.channelId, { focusSurface: true });
+    window.setTimeout(() => {
+      requestJumpToMessage(m.id);
+    }, 60);
     onPickedChannel?.();
   };
 
@@ -193,18 +277,36 @@ export function ChannelSidebar({
 
   return (
     <aside className="wx-list-col" aria-label="好友消息与发现栏">
-      {/* 顶部栏：过滤搜索 + 对所有个人用户开放的「＋ 发起群聊」按钮 */}
-      <div className="wx-list-head">
+      {/* 顶部栏：跨会话下拉检索框 + 发起群聊按钮 */}
+      <div className="wx-list-head" ref={searchWrapRef} style={{ position: "relative" }}>
         <div className="wx-search-box">
           <Search size={13} />
           <input
+            ref={searchInputRef}
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder={paneTab === "friends" ? "筛选我的好友" : "搜索会话"}
-            aria-label="筛选会话或好友"
+            onFocus={() => {
+              if (filter.trim()) setDropOpen(true);
+            }}
+            onChange={(e) => {
+              setFilter(e.target.value);
+              setDropOpen(Boolean(e.target.value.trim()));
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setDropOpen(false);
+            }}
+            placeholder={paneTab === "friends" ? "筛选我的好友" : "搜索会话 / 聊天记录"}
+            aria-label="跨会话搜索"
           />
           {filter && (
-            <button type="button" className="wx-search-clear" onClick={() => setFilter("")} aria-label="清空筛选">
+            <button
+              type="button"
+              className="wx-search-clear"
+              onClick={() => {
+                setFilter("");
+                setDropOpen(false);
+              }}
+              aria-label="清空搜索"
+            >
               <X size={12} />
             </button>
           )}
@@ -218,6 +320,68 @@ export function ChannelSidebar({
         >
           <Plus size={15} />
         </IconButton>
+
+        {/* 顶部跨会话检索下拉面板 */}
+        {dropOpen && filter.trim() && (
+          <div className="wx-search-dropdown" role="listbox" aria-label="跨会话搜索结果">
+            {orderedChannels.length > 0 && (
+              <div className="wx-search-drop-sec">
+                <div className="wx-search-drop-label">匹配会话 ({orderedChannels.length})</div>
+                {orderedChannels.slice(0, 5).map((ch) => (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    className="wx-search-drop-item"
+                    onClick={() => {
+                      setDropOpen(false);
+                      onChangePaneTab?.("chats");
+                      handleSelectChannel(ch.id);
+                    }}
+                  >
+                    <span className="wx-search-drop-title hh-ellipsis">{ch.name}</span>
+                    {ch.lastPreview && (
+                      <span className="wx-search-drop-sub hh-ellipsis">{ch.lastPreview}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="wx-search-drop-sec">
+              <div className="wx-search-drop-label">
+                跨会话聊天记录 {searchingMsgs ? "· 检索中…" : `(${msgHits.length})`}
+              </div>
+              {searchingMsgs && msgHits.length === 0 ? (
+                <div className="wx-search-drop-empty">
+                  <Spinner /> 正在搜索历史消息…
+                </div>
+              ) : msgHits.length === 0 ? (
+                <div className="wx-search-drop-empty">未找到包含「{filter.trim()}」的消息</div>
+              ) : (
+                msgHits.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className="wx-search-drop-item"
+                    onClick={() => void handlePickSearchHit(m)}
+                  >
+                    <div className="hh-between hh-row" style={{ gap: 6 }}>
+                      <span className="wx-search-drop-title hh-ellipsis">
+                        {channelNameById.get(m.channelId) || m.groupName || m.displayName}
+                      </span>
+                      <span className="hh-xs hh-subtle" style={{ flexShrink: 0 }}>
+                        {m.createdAt ? fmtRelative(m.createdAt) : ""}
+                      </span>
+                    </div>
+                    <span className="wx-search-drop-sub hh-ellipsis">
+                      {m.displayName}：{messagePreviewText(m)}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 4 页签导航：消息 | 好友 | 局域网 | 申请 */}

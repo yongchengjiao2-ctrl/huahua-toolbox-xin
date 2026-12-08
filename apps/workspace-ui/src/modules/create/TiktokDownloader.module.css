@@ -1,0 +1,657 @@
+/* ==========================================================================
+   前期选片 · TikTok 视频下载工作台（Warm-White 1-Screen Zero-Scroll Studio）
+   ========================================================================== */
+
+.root {
+  height: 100%;
+  max-height: calc(100vh - 68px);
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+  background:
+    radial-gradient(680px 280px at 90% -10%, rgba(250, 154, 31, 0.08), transparent 65%),
+    var(--surface-2);
+  color: #2b2117;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+/* ---------------------------------------------------------------- 顶部独立客户端唤起栏 */
+.topBar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(17, 24, 39, 0.1);
+  box-shadow: 0 2px 10px -4px rgba(17, 24, 39, 0.06);
+}
+
+.topIdentity {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.topIconBox {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #ffb020, #ff7b3d);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px -3px rgba(250, 154, 31, 0.45);
+}
+
+.topTitles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.topTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.topTitle {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 750;
+  color: #2b2117;
+  letter-spacing: -0.01em;
+}
+
+.directBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 21px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #fff6e8;
+  border: 1px solid rgba(255, 123, 61, 0.26);
+  color: #c46a00;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.topSub {
+  margin: 0;
+  font-size: 11.5px;
+  color: #9a8a76;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topLaunchers {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.launcherPrimaryBtn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(250, 154, 31, 0.36);
+  background: linear-gradient(135deg, #ffb020 0%, #c46a00 100%);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px -4px rgba(250, 154, 31, 0.45);
+  transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
+}
+
+.launcherPrimaryBtn:hover {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px -4px rgba(250, 154, 31, 0.52);
+}
+
+.launcherPrimaryBtn:active {
+  transform: translateY(0);
+}
+
+.launcherPathBtn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(17, 24, 39, 0.14);
+  background: var(--surface-2);
+  color: #6a5a48;
+  font-size: 12px;
+  font-weight: 620;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.launcherPathBtn:hover {
+  background: #f4e7d4;
+  border-color: rgba(250, 154, 31, 0.35);
+  color: #2b2117;
+}
+
+/* ---------------------------------------------------------------- 双栏一屏主体 */
+.bodyGrid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(340px, 0.96fr) minmax(380px, 1.04fr);
+  gap: 12px;
+  overflow: hidden;
+}
+
+.panelCard {
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 15px;
+  background: #ffffff;
+  border: 1px solid rgba(17, 24, 39, 0.09);
+  box-shadow: 0 1px 4px rgba(17, 24, 39, 0.04);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.panelHeader {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.panelTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 740;
+  color: #2b2117;
+}
+
+.panelTools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.miniBtn {
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(17, 24, 39, 0.11);
+  background: var(--surface-2);
+  color: #6a5a48;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 130ms ease;
+}
+
+.miniBtn:hover:not(:disabled) {
+  background: #f4e7d4;
+  border-color: rgba(17, 24, 39, 0.22);
+  color: #2b2117;
+}
+
+.miniBtn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* 左栏：批量链接 + 参数表单 */
+.urlBoxWrap {
+  flex: 1;
+  min-height: 92px;
+  display: flex;
+  flex-direction: column;
+}
+
+.urlTextarea {
+  flex: 1;
+  width: 100%;
+  min-height: 92px;
+  resize: none;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(17, 24, 39, 0.13);
+  background: #fffaf2;
+  color: #2b2117;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.urlTextarea:focus {
+  background: #ffffff;
+  border-color: #ffb020;
+  box-shadow: 0 0 0 3px rgba(250, 154, 31, 0.12);
+}
+
+.urlTextarea::placeholder {
+  color: #a3927e;
+  font-family: var(--font-sans, sans-serif);
+}
+
+.formRows {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.twoCols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 9px;
+}
+
+.fieldBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #6a5a48;
+}
+
+.fieldHint {
+  font-size: 11px;
+  font-weight: 500;
+  color: #9a8a76;
+  font-family: var(--font-mono, monospace);
+}
+
+.numberingRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(17, 24, 39, 0.11);
+  background: var(--surface-2);
+}
+
+.numberingCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 620;
+  color: #2b2117;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.startEpInput {
+  width: 54px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(17, 24, 39, 0.15);
+  background: #ffffff;
+  color: #2b2117;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  text-align: center;
+  outline: none;
+}
+
+.streamPills {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.streamPill {
+  height: 31px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(17, 24, 39, 0.11);
+  background: var(--surface-2);
+  color: #6a5a48;
+  font-size: 11.5px;
+  font-weight: 620;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 130ms ease;
+}
+
+.streamPill:hover {
+  background: #f4e7d4;
+  color: #2b2117;
+}
+
+.streamPillActive {
+  background: #fff6e8;
+  border-color: rgba(250, 154, 31, 0.45);
+  color: #c46a00;
+  font-weight: 700;
+}
+
+.downloadSubmitBtn {
+  flex-shrink: 0;
+  width: 100%;
+  height: 38px;
+  border-radius: 11px;
+  border: none;
+  background: linear-gradient(135deg, #ffa12e 0%, #ff7b3d 100%);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 740;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px -3px rgba(250, 154, 31, 0.38);
+  transition: transform 140ms ease, filter 140ms ease, opacity 140ms ease;
+}
+
+.downloadSubmitBtn:hover:not(:disabled) {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+}
+
+.downloadSubmitBtn:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+/* 右栏：视频预览 + 快捷流转按钮组 + 实时剧集下载队列 */
+.previewStage {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 11px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: #fffcf7;
+  border: 1px solid rgba(17, 24, 39, 0.09);
+}
+
+.videoBox {
+  height: 116px;
+  border-radius: 9px;
+  background: #2b2117;
+  overflow: hidden;
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(17, 24, 39, 0.14);
+}
+
+.videoPlayer {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.videoPlaceholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  color: #dcc9b0;
+  font-size: 11px;
+  text-align: center;
+  padding: 8px;
+}
+
+.previewMetaCol {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+  min-width: 0;
+}
+
+.previewTitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: #2b2117;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.previewSub {
+  font-size: 11.5px;
+  color: #9a8a76;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+}
+
+.downstreamBar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.downstreamBtn {
+  height: 29px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(17, 24, 39, 0.13);
+  background: #ffffff;
+  color: #2b2117;
+  font-size: 11.5px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 130ms ease;
+}
+
+.downstreamBtn:hover {
+  border-color: #ffa12e;
+  background: #fff6e8;
+  color: #c46a00;
+}
+
+.downstreamBtnPrimary {
+  background: #fff6e8;
+  border-color: rgba(255, 123, 61, 0.34);
+  color: #c46a00;
+}
+
+.downstreamBtnPrimary:hover {
+  background: #ffa12e;
+  border-color: #ffa12e;
+  color: #ffffff;
+}
+
+/* 队列列表 */
+.queueList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 2px;
+}
+
+.queueEmpty {
+  flex: 1;
+  min-height: 120px;
+  border-radius: 12px;
+  border: 1px dashed rgba(17, 24, 39, 0.14);
+  background: #fffaf2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 18px;
+  text-align: center;
+  color: #9a8a76;
+  font-size: 12px;
+}
+
+.queueRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(17, 24, 39, 0.08);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background 130ms ease, border-color 130ms ease;
+}
+
+.queueRow:hover {
+  background: #fff4e4;
+  border-color: rgba(17, 24, 39, 0.16);
+}
+
+.queueRowActive {
+  background: #fff3df;
+  border-color: rgba(255, 123, 61, 0.42);
+}
+
+.epBadge {
+  min-width: 42px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  background: #fff3df;
+  border: 1px solid rgba(250, 154, 31, 0.25);
+  color: #c46a00;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 750;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.queueMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.queueTitle {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #2b2117;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.queueUrl {
+  font-size: 11px;
+  color: #9a8a76;
+  font-family: var(--font-mono, monospace);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.queueRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1100px) {
+  .bodyGrid {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+  .root {
+    overflow-y: auto;
+  }
+}
+
+@media (max-height: 780px) {
+  .root {
+    padding: 9px 13px;
+    gap: 8px;
+  }
+  .topBar {
+    padding: 8px 12px;
+  }
+  .panelCard {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .videoBox {
+    height: 98px;
+  }
+  .previewStage {
+    grid-template-columns: 144px minmax(0, 1fr);
+    padding: 7px 9px;
+  }
+}

@@ -80,6 +80,8 @@ type CloudAudioTrack struct {
 	SHA256              string   `json:"sha256"`
 	FileName            string   `json:"fileName,omitempty"` // controlled internal name "<id>.<ext>"
 	OriginalFileName    string   `json:"originalFileName,omitempty"`
+	Visibility          string   `json:"visibility,omitempty"` // "public" | "local" (empty/legacy treated as "public")
+	UploaderID          string   `json:"uploaderId,omitempty"`
 	UploadedBy          string   `json:"uploadedBy"`
 	UploadedByName      string   `json:"uploadedByName,omitempty"`
 	UploadedAt          string   `json:"uploadedAt"`
@@ -95,13 +97,15 @@ type cloudAudioCatalogDisk struct {
 }
 
 type CloudAudioQueryOptions struct {
-	Query    string
-	Kind     string // 全部 | 音乐 | 音效
-	Category string
-	Market   string // all | domestic | overseas
-	Sort     string // newest | downloads | jianying
-	Page     int
-	PageSize int
+	Query        string
+	Kind         string // 全部 | 音乐 | 音效
+	Category     string
+	Market       string // all | domestic | overseas
+	Sort         string // newest | downloads | jianying
+	Page         int
+	PageSize     int
+	CallerUserID string
+	IsAdmin      bool
 }
 
 type CloudAudioPage struct {
@@ -114,27 +118,30 @@ type CloudAudioPage struct {
 }
 
 type CloudAudioUploadMeta struct {
-	Title    string
-	Artist   string
-	Kind     string
-	Category string
-	Market   string
-	DramaRef string
-	BPM      int
-	Tags     []string
+	Title      string
+	Artist     string
+	Kind       string
+	Category   string
+	Market     string
+	DramaRef   string
+	BPM        int
+	Tags       []string
+	Visibility string
 }
 
 type CloudPushLocalRequest struct {
-	TrackID  string   `json:"trackId,omitempty"`
-	FilePath string   `json:"filePath,omitempty"`
-	Title    string   `json:"title,omitempty"`
-	Artist   string   `json:"artist,omitempty"`
-	Kind     string   `json:"kind,omitempty"`
-	Category string   `json:"category,omitempty"`
-	Market   string   `json:"market,omitempty"`
-	DramaRef string   `json:"dramaRef,omitempty"`
-	BPM      int      `json:"bpm,omitempty"`
-	Tags     []string `json:"tags,omitempty"`
+	TrackID    string   `json:"trackId,omitempty"`
+	FilePath   string   `json:"filePath,omitempty"`
+	Title      string   `json:"title,omitempty"`
+	Artist     string   `json:"artist,omitempty"`
+	Kind       string   `json:"kind,omitempty"`
+	Category   string   `json:"category,omitempty"`
+	Market     string   `json:"market,omitempty"`
+	DramaRef   string   `json:"dramaRef,omitempty"`
+	BPM        int      `json:"bpm,omitempty"`
+	Tags       []string `json:"tags,omitempty"`
+	Visibility string   `json:"visibility,omitempty"`
+	UserID     string   `json:"userId,omitempty"`
 }
 
 // Per-DataDir thread-safe cloud audio store registry (avoids adding fields to Service in service.go).
@@ -207,12 +214,46 @@ func (st *cloudAudioStore) saveLocked() error {
 	return writeFileAtomicCreation(st.catalogFile(), raw, 0o600)
 }
 
+func normalizeCloudVisibility(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "local", "private", "self":
+		return "local"
+	default:
+		return "public"
+	}
+}
+
+func canAccessCloudTrack(t CloudAudioTrack, callerUserID string, isAdmin bool) bool {
+	if isAdmin {
+		return true
+	}
+	if normalizeCloudVisibility(t.Visibility) != "local" {
+		return true
+	}
+	ownerID := strings.TrimSpace(t.UploaderID)
+	if ownerID == "" {
+		ownerID = strings.TrimSpace(t.UploadedBy)
+	}
+	if ownerID == "" {
+		return true
+	}
+	return ownerID == strings.TrimSpace(callerUserID)
+}
+
 func normalizeCloudTrackURLs(t *CloudAudioTrack) {
 	if t == nil || t.ID == "" {
 		return
 	}
 	t.StreamURL = "/api/v1/creation/audio-library/cloud/stream/" + t.ID
 	t.DownloadURL = "/api/v1/creation/audio-library/cloud/download/" + t.ID
+	if t.Visibility == "" {
+		t.Visibility = "public"
+	} else {
+		t.Visibility = normalizeCloudVisibility(t.Visibility)
+	}
+	if t.UploaderID == "" && t.UploadedBy != "" {
+		t.UploaderID = t.UploadedBy
+	}
 	if t.Market == "" {
 		t.Market = "all"
 	}
@@ -308,7 +349,12 @@ func (s *Service) cloudAudioCount() int {
 	st := s.cloudStore()
 	st.mu.Lock()
 	st.ensureLoadedLocked()
-	n := len(st.catalog.Items)
+	n := 0
+	for _, it := range st.catalog.Items {
+		if normalizeCloudVisibility(it.Visibility) != "local" {
+			n++
+		}
+	}
 	st.mu.Unlock()
 	return n
 }
@@ -317,8 +363,16 @@ func (s *Service) QueryCloudAudio(opts CloudAudioQueryOptions) CloudAudioPage {
 	st := s.cloudStore()
 	st.mu.Lock()
 	st.ensureLoadedLocked()
-	snapshot := append([]CloudAudioTrack(nil), st.catalog.Items...)
+	rawItems := append([]CloudAudioTrack(nil), st.catalog.Items...)
 	st.mu.Unlock()
+
+	snapshot := make([]CloudAudioTrack, 0, len(rawItems))
+	for _, it := range rawItems {
+		if !canAccessCloudTrack(it, opts.CallerUserID, opts.IsAdmin) {
+			continue
+		}
+		snapshot = append(snapshot, it)
+	}
 
 	page := opts.Page
 	if page < 1 {
@@ -774,21 +828,42 @@ func (s *Service) UploadCloudAudioFromReader(
 	}
 
 	sumHex := hex.EncodeToString(hasher.Sum(nil))
+	vis := normalizeCloudVisibility(meta.Visibility)
+	uid := strings.TrimSpace(actorID)
+	if uid == "" {
+		uid = "local-admin"
+	}
+	uname := strings.TrimSpace(actorName)
+	if uname == "" {
+		uname = uid
+	}
 
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.ensureLoadedLocked()
 
-	// 3. Real-time SHA-256 deduplication check
+	// 3. Real-time SHA-256 deduplication check (scoped to public tracks or same user's local tracks)
 	for i := range st.catalog.Items {
 		ex := &st.catalog.Items[i]
-		if strings.EqualFold(ex.SHA256, sumHex) {
-			backing := filepath.Join(st.filesDir(), ex.FileName)
-			if fi, statErr := os.Stat(backing); statErr == nil && !fi.IsDir() {
-				normalizeCloudTrackURLs(ex)
-				cp := *ex
-				return &cp, true, nil
-			}
+		if !strings.EqualFold(ex.SHA256, sumHex) {
+			continue
+		}
+		exVis := normalizeCloudVisibility(ex.Visibility)
+		exOwner := strings.TrimSpace(ex.UploaderID)
+		if exOwner == "" {
+			exOwner = strings.TrimSpace(ex.UploadedBy)
+		}
+		if exVis != vis {
+			continue
+		}
+		if vis == "local" && !strings.EqualFold(exOwner, uid) {
+			continue
+		}
+		backing := filepath.Join(st.filesDir(), ex.FileName)
+		if fi, statErr := os.Stat(backing); statErr == nil && !fi.IsDir() {
+			normalizeCloudTrackURLs(ex)
+			cp := *ex
+			return &cp, true, nil
 		}
 	}
 
@@ -817,15 +892,6 @@ func (s *Service) UploadCloudAudioFromReader(
 	category := normalizeCloudCategory(meta.Category, title, kind, cleanTags)
 	market := normalizeCloudMarket(meta.Market)
 
-	uid := strings.TrimSpace(actorID)
-	if uid == "" {
-		uid = "local-admin"
-	}
-	uname := strings.TrimSpace(actorName)
-	if uname == "" {
-		uname = uid
-	}
-
 	track := CloudAudioTrack{
 		ID:               id,
 		Title:            title,
@@ -844,6 +910,8 @@ func (s *Service) UploadCloudAudioFromReader(
 		SHA256:           sumHex,
 		FileName:         fileName,
 		OriginalFileName: cleanOrig,
+		Visibility:       vis,
+		UploaderID:       uid,
 		UploadedBy:       uid,
 		UploadedByName:   uname,
 		UploadedAt:       time.Now().Format(time.RFC3339),
@@ -861,6 +929,12 @@ func (s *Service) UploadCloudAudioFromReader(
 
 // PushLocalAudioToCloud pushes a verified track from the 26,942+ index or whitelisted local audio folder to the shared cloud library.
 func (s *Service) PushLocalAudioToCloud(ctx context.Context, actorID, actorName string, req CloudPushLocalRequest) (*CloudAudioTrack, bool, error) {
+	if reqUID := strings.TrimSpace(req.UserID); reqUID != "" && (strings.TrimSpace(actorID) == "" || (s.mode == "local" && actorID == "local-admin")) {
+		actorID = reqUID
+		if strings.TrimSpace(actorName) == "" || actorName == "local-admin" {
+			actorName = reqUID
+		}
+	}
 	s.ensureLocalAudioIndexLoaded()
 	s.audioMu.RLock()
 	allowedRoots := append([]string(nil), s.audioAllowedRoots...)
@@ -875,14 +949,15 @@ func (s *Service) PushLocalAudioToCloud(ctx context.Context, actorID, actorName 
 
 	var fullPath, sourceRoot string
 	meta := CloudAudioUploadMeta{
-		Title:    strings.TrimSpace(req.Title),
-		Artist:   strings.TrimSpace(req.Artist),
-		Kind:     strings.TrimSpace(req.Kind),
-		Category: strings.TrimSpace(req.Category),
-		Market:   strings.TrimSpace(req.Market),
-		DramaRef: strings.TrimSpace(req.DramaRef),
-		BPM:      req.BPM,
-		Tags:     req.Tags,
+		Title:      strings.TrimSpace(req.Title),
+		Artist:     strings.TrimSpace(req.Artist),
+		Kind:       strings.TrimSpace(req.Kind),
+		Category:   strings.TrimSpace(req.Category),
+		Market:     strings.TrimSpace(req.Market),
+		DramaRef:   strings.TrimSpace(req.DramaRef),
+		BPM:        req.BPM,
+		Tags:       req.Tags,
+		Visibility: strings.TrimSpace(req.Visibility),
 	}
 
 	if item != nil {
@@ -958,6 +1033,13 @@ func (s *Service) ServeCloudAudioStream(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		return err
 	}
+	if s.mode == "server" {
+		callerUID := strings.TrimSpace(r.Header.Get("X-Huahua-User-Id"))
+		isAdmin := strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Huahua-User-Role")), "admin")
+		if !canAccessCloudTrack(*track, callerUID, isAdmin) {
+			return fmt.Errorf("%w: 该音频为上传者个人私存，无权访问", ErrCreationForbidden)
+		}
+	}
 	f, err := os.Open(fullPath)
 	if err != nil {
 		return ErrCreationNotFound
@@ -989,6 +1071,13 @@ func (s *Service) ServeCloudAudioDownload(w http.ResponseWriter, r *http.Request
 	track, fullPath, err := s.resolveCloudTrackFile(rawID)
 	if err != nil {
 		return err
+	}
+	if s.mode == "server" {
+		callerUID := strings.TrimSpace(r.Header.Get("X-Huahua-User-Id"))
+		isAdmin := strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Huahua-User-Role")), "admin")
+		if !canAccessCloudTrack(*track, callerUID, isAdmin) {
+			return fmt.Errorf("%w: 该音频为上传者个人私存，无权下载", ErrCreationForbidden)
+		}
 	}
 	f, err := os.Open(fullPath)
 	if err != nil {
@@ -1077,7 +1166,11 @@ func (s *Service) DeleteCloudAudio(actorID, actorRole, rawID string) error {
 		return ErrCreationNotFound
 	}
 	target := st.catalog.Items[idx]
-	if !isAdmin && (uid == "" || !strings.EqualFold(target.UploadedBy, uid)) {
+	ownerID := strings.TrimSpace(target.UploaderID)
+	if ownerID == "" {
+		ownerID = strings.TrimSpace(target.UploadedBy)
+	}
+	if !isAdmin && (uid == "" || !strings.EqualFold(ownerID, uid)) {
 		return fmt.Errorf("%w: 仅上传者或管理员可以删除该云端共享音轨", ErrCreationForbidden)
 	}
 
@@ -1126,6 +1219,12 @@ func normalizeMatchNeedle(s string) string {
 // MatchTrendingTracks quickly cross-matches trending domestic/overseas drama BGM titles
 // against BOTH the Cloud Shared Library (prioritized) and the 26,942+ Local Index.
 func (s *Service) MatchTrendingTracks(inputs []TrendingMatchInput) map[string]TrendingMatchResult {
+	return s.MatchTrendingTracksForActor(inputs, "", false)
+}
+
+// MatchTrendingTracksForActor cross-matches trending drama BGM titles while filtering out
+// another user's private local-visibility cloud tracks.
+func (s *Service) MatchTrendingTracksForActor(inputs []TrendingMatchInput, callerUserID string, isAdmin bool) map[string]TrendingMatchResult {
 	out := make(map[string]TrendingMatchResult, len(inputs))
 	if len(inputs) == 0 {
 		return out
@@ -1134,8 +1233,15 @@ func (s *Service) MatchTrendingTracks(inputs []TrendingMatchInput) map[string]Tr
 	st := s.cloudStore()
 	st.mu.Lock()
 	st.ensureLoadedLocked()
-	cloudItems := append([]CloudAudioTrack(nil), st.catalog.Items...)
+	rawCloud := append([]CloudAudioTrack(nil), st.catalog.Items...)
 	st.mu.Unlock()
+
+	cloudItems := make([]CloudAudioTrack, 0, len(rawCloud))
+	for _, c := range rawCloud {
+		if canAccessCloudTrack(c, callerUserID, isAdmin) {
+			cloudItems = append(cloudItems, c)
+		}
+	}
 
 	type normCloud struct {
 		idx   int
@@ -1586,7 +1692,7 @@ func (s *Service) InsertAudioIntoJianyingDraft(ctx context.Context, req Jianying
 		if !ok || item == nil {
 			return nil, ErrCreationNotFound
 		}
-		f, resolvedPath, _, _, oErr := openAudioFileWithFailover(item.FullPath, item.SourceRoot, allowedRoots)
+		f, resolvedPath, _, _, oErr := s.openLibraryItemFileWithCloudFallback(ctx, item, allowedRoots)
 		if oErr != nil {
 			return nil, oErr
 		}

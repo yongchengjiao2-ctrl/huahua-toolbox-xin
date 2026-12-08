@@ -1,29 +1,49 @@
 <!doctype html>
-<html lang="zh-CN" data-appearance="dark" data-accent="warm">
+<html lang="zh-CN" data-appearance="light" data-accent="warm">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="dark light" />
+    <meta name="color-scheme" content="light" />
     <title>花花工具箱</title>
     <style>
-      html[data-appearance="dark"], html[data-appearance="dark"] body { background-color: #121110; color: #f5f0e6; }
+      html, body { background-color: #FAF8F4; color: #1F1C18; color-scheme: light; }
+      html[data-appearance="light"], html[data-appearance="light"] body,
+      html[data-appearance="dark"], html[data-appearance="dark"] body {
+        background-color: #FAF8F4;
+        color: #1F1C18;
+      }
     </style>
-    <link rel="icon" type="image/png" href="/brand/huahua-icon-64.png" />
+    <link rel="icon" type="image/png" href="/brand/huahua-face-64.png" />
     <script>
-      /* 首帧主题：避免深色模式闪白 */
+      /* 首帧主题：统一锁定护眼暖白工作室界面，迁移历史深色缓存 */
       (function () {
         try {
-          var raw = null;
+          var accent = "warm";
+          var foundPrefs = false;
           for (var i = 0; i < localStorage.length; i++) {
             var k = localStorage.key(i);
-            if (k && k.indexOf("huahua_v7_prefs_") === 0) { raw = localStorage.getItem(k); break; }
+            if (k && k.indexOf("huahua_v7_prefs_") === 0) {
+              foundPrefs = true;
+              var raw = localStorage.getItem(k);
+              var p = raw ? JSON.parse(raw) : {};
+              if (p.accent) accent = p.accent;
+              if (p.appearance !== "light") {
+                p.appearance = "light";
+                localStorage.setItem(k, JSON.stringify(p));
+              }
+            }
           }
-          var p = raw ? JSON.parse(raw) : {};
-          var a = p.appearance || "dark";
-          if (a === "system") a = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-          document.documentElement.setAttribute("data-appearance", a);
-          document.documentElement.setAttribute("data-accent", p.accent || "warm");
-        } catch (e) {}
+          if (!foundPrefs) {
+            localStorage.setItem("huahua_v7_prefs_local-admin", JSON.stringify({ appearance: "light", accent: "warm" }));
+          }
+          localStorage.setItem("huahua_theme_v64", "light");
+          document.documentElement.setAttribute("data-appearance", "light");
+          document.documentElement.setAttribute("data-accent", accent);
+          document.documentElement.setAttribute("data-theme", accent);
+        } catch (e) {
+          document.documentElement.setAttribute("data-appearance", "light");
+          document.documentElement.setAttribute("data-accent", "warm");
+        }
       })();
     </script>
   </head>

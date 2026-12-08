@@ -1397,17 +1397,15 @@ func RegisterDraftInJianyingRoot(sourceDraftDir, jianyingRootDir string) (string
 	if err != nil {
 		return "", err
 	}
+	contentFileName := "draft_content.json"
 	if _, err := os.Stat(filepath.Join(absSrc, "draft_content.json")); err != nil {
-		return "", fmt.Errorf("源草稿目录缺少 draft_content.json: %s", absSrc)
+		if _, err2 := os.Stat(filepath.Join(absSrc, "draft_info.json")); err2 == nil {
+			contentFileName = "draft_info.json"
+		} else if _, err3 := os.Stat(filepath.Join(absSrc, "draft_meta_info.json")); err3 != nil {
+			return "", fmt.Errorf("源草稿目录缺少 draft_content.json / draft_info.json: %s", absSrc)
+		}
 	}
-	metaRaw, err := os.ReadFile(filepath.Join(absSrc, "draft_meta_info.json"))
-	if err != nil {
-		return "", fmt.Errorf("源草稿目录缺少 draft_meta_info.json: %w", err)
-	}
-	var srcMeta map[string]any
-	if err := json.Unmarshal(stripUTF8BOM(metaRaw), &srcMeta); err != nil {
-		return "", fmt.Errorf("解析源 draft_meta_info.json 失败: %w", err)
-	}
+	srcMeta := loadOrSynthesizeDraftMetaMap(absSrc, contentFileName)
 	draftID, _ := srcMeta["draft_id"].(string)
 	if strings.TrimSpace(draftID) == "" {
 		draftID = "jy6_" + randHex(6)
@@ -1464,7 +1462,7 @@ func RegisterDraftInJianyingRoot(sourceDraftDir, jianyingRootDir string) (string
 				rid, _ := row["draft_id"].(string)
 				rfold, _ := row["draft_fold_path"].(string)
 				if rid == draftID && strings.EqualFold(filepath.ToSlash(filepath.Clean(rfold)), filepath.ToSlash(candidate)) {
-					if _, sErr := os.Stat(filepath.Join(candidate, "draft_content.json")); sErr == nil {
+					if _, sErr := os.Stat(filepath.Join(candidate, contentFileName)); sErr == nil {
 						return candidate, nil
 					}
 				}
@@ -1486,7 +1484,7 @@ func RegisterDraftInJianyingRoot(sourceDraftDir, jianyingRootDir string) (string
 
 		oldSlash := filepath.ToSlash(absSrc)
 		newSlash := filepath.ToSlash(destDir)
-		for _, jsonName := range []string{"draft_content.json", "draft_virtual_store.json"} {
+		for _, jsonName := range []string{"draft_content.json", "draft_info.json", "draft_virtual_store.json"} {
 			fp := filepath.Join(destDir, jsonName)
 			if raw, rErr := os.ReadFile(fp); rErr == nil {
 				var parsed any
@@ -1505,7 +1503,7 @@ func RegisterDraftInJianyingRoot(sourceDraftDir, jianyingRootDir string) (string
 
 	destSlash := filepath.ToSlash(destDir)
 	rootSlash := filepath.ToSlash(absRoot)
-	jsonSlash := filepath.ToSlash(filepath.Join(destDir, "draft_content.json"))
+	jsonSlash := filepath.ToSlash(filepath.Join(destDir, contentFileName))
 	srcMeta["draft_fold_path"] = destSlash
 	srcMeta["draft_root_path"] = rootSlash
 	srcMeta["draft_json_file"] = jsonSlash
@@ -1579,9 +1577,9 @@ func RegisterDraftInJianyingRoot(sourceDraftDir, jianyingRootDir string) (string
 		}
 		indexDoc["draft_ids"] = nextIDs
 	case float64:
-		indexDoc["draft_ids"] = int(idsVal) + 1
+		indexDoc["draft_ids"] = len(filtered)
 	case int:
-		indexDoc["draft_ids"] = idsVal + 1
+		indexDoc["draft_ids"] = len(filtered)
 	default:
 		indexDoc["draft_ids"] = len(filtered)
 	}
@@ -1596,54 +1594,498 @@ func RegisterDraftInJianyingRoot(sourceDraftDir, jianyingRootDir string) (string
 	return destDir, nil
 }
 
-// DiscoverJianyingDraftRoot auto-detects the local Jianying Pro 6.0.1 draft directory.
-func DiscoverJianyingDraftRoot() string {
-	if envRoot := strings.TrimSpace(os.Getenv("HUAHUA_JIANYING_DRAFT_ROOT")); envRoot != "" {
-		if info, err := os.Stat(envRoot); err == nil && info.IsDir() {
-			return filepath.Clean(envRoot)
+func loadOrSynthesizeDraftMetaMap(draftDir, contentFileName string) map[string]any {
+	var srcMeta map[string]any
+	if metaRaw, err := os.ReadFile(filepath.Join(draftDir, "draft_meta_info.json")); err == nil {
+		_ = json.Unmarshal(stripUTF8BOM(metaRaw), &srcMeta)
+	}
+	if srcMeta == nil {
+		srcMeta = make(map[string]any)
+	}
+	nowMicro := time.Now().UnixMicro()
+	if fi, err := os.Stat(draftDir); err == nil {
+		nowMicro = fi.ModTime().UnixMicro()
+	}
+	if id, _ := srcMeta["draft_id"].(string); strings.TrimSpace(id) == "" {
+		srcMeta["draft_id"] = "jy6_" + randHex(6)
+	}
+	if name, _ := srcMeta["draft_name"].(string); strings.TrimSpace(name) == "" {
+		srcMeta["draft_name"] = filepath.Base(draftDir)
+	}
+	if _, ok := srcMeta["tm_draft_create"]; !ok {
+		srcMeta["tm_draft_create"] = nowMicro
+	}
+	if _, ok := srcMeta["tm_draft_modified"]; !ok {
+		srcMeta["tm_draft_modified"] = nowMicro
+	}
+	if _, ok := srcMeta["tm_duration"]; !ok {
+		// Try reading duration from plain JSON content if available
+		if rawC, err := os.ReadFile(filepath.Join(draftDir, contentFileName)); err == nil {
+			if doc, dErr := DecodeLosslessJSONObject(rawC); dErr == nil {
+				if dur := jsonInt64Value(doc["duration"]); dur > 0 {
+					srcMeta["tm_duration"] = dur
+				}
+			}
+		}
+		if _, ok2 := srcMeta["tm_duration"]; !ok2 {
+			srcMeta["tm_duration"] = int64(0)
 		}
 	}
-	var candidates []string
-	if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
-		candidates = append(candidates,
+	return srcMeta
+}
+
+func jsonInt64Value(v any) int64 {
+	switch x := v.(type) {
+	case json.Number:
+		if i, err := x.Int64(); err == nil {
+			return i
+		}
+		if f, err := x.Float64(); err == nil {
+			return int64(f)
+		}
+	case float64:
+		return int64(x)
+	case int64:
+		return x
+	case int:
+		return int64(x)
+	}
+	return 0
+}
+
+// UpsertDraftInRootMetaInfo registers draftDir in-place inside `<jianyingRootDir>/root_meta_info.json`
+// (`all_draft_store`) WITHOUT copying or duplicating the draft folder (ideal for junction-migrated drafts,
+// restored drafts, and Open-in-Jianying).
+func UpsertDraftInRootMetaInfo(draftDir, jianyingRootDir string) error {
+	draftClean := strings.TrimSpace(draftDir)
+	if draftClean == "" {
+		return errors.New("草稿目录不能为空")
+	}
+	absDraft, err := filepath.Abs(filepath.Clean(draftClean))
+	if err != nil {
+		return err
+	}
+	rootClean := strings.TrimSpace(jianyingRootDir)
+	if rootClean == "" {
+		rootClean = filepath.Dir(absDraft)
+	}
+	absRoot, err := filepath.Abs(filepath.Clean(rootClean))
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(absRoot, 0o755); err != nil {
+		return err
+	}
+
+	contentFileName := "draft_content.json"
+	if _, err := os.Stat(filepath.Join(absDraft, "draft_content.json")); err != nil {
+		if _, err2 := os.Stat(filepath.Join(absDraft, "draft_info.json")); err2 == nil {
+			contentFileName = "draft_info.json"
+		}
+	}
+	srcMeta := loadOrSynthesizeDraftMetaMap(absDraft, contentFileName)
+	draftID, _ := srcMeta["draft_id"].(string)
+	destSlash := filepath.ToSlash(absDraft)
+	rootSlash := filepath.ToSlash(absRoot)
+	srcMeta["draft_fold_path"] = destSlash
+	srcMeta["draft_root_path"] = rootSlash
+	srcMeta["draft_json_file"] = filepath.ToSlash(filepath.Join(absDraft, contentFileName))
+	srcMeta["tm_draft_modified"] = time.Now().UnixMicro()
+	if _, hasVer := srcMeta["draft_new_version"]; !hasVer {
+		srcMeta["draft_new_version"] = "75.0.0"
+	}
+	if _, hasInv := srcMeta["draft_is_invisible"]; !hasInv {
+		srcMeta["draft_is_invisible"] = false
+	}
+	if updatedMetaBytes, mErr := json.MarshalIndent(srcMeta, "", "  "); mErr == nil {
+		_ = writeFileAtomicSynced(filepath.Join(absDraft, "draft_meta_info.json"), updatedMetaBytes)
+	}
+
+	indexPath := filepath.Join(absRoot, "root_meta_info.json")
+	var indexDoc map[string]any
+	if rawIdx, rErr := os.ReadFile(indexPath); rErr == nil && len(bytes.TrimSpace(rawIdx)) > 0 {
+		_ = json.Unmarshal(stripUTF8BOM(rawIdx), &indexDoc)
+	}
+	if indexDoc == nil {
+		indexDoc = map[string]any{
+			"all_draft_store": []any{},
+			"draft_ids":       0,
+			"root_path":       rootSlash,
+		}
+	}
+
+	var storeList []any
+	if existing, ok := indexDoc["all_draft_store"].([]any); ok {
+		storeList = existing
+	}
+
+	summary := make(map[string]any, len(srcMeta))
+	for k, v := range srcMeta {
+		if k == "draft_materials" {
+			continue
+		}
+		summary[k] = v
+	}
+	if _, ok := summary["draft_cover"]; !ok {
+		summary["draft_cover"] = "draft_cover.jpg"
+	}
+
+	filtered := make([]any, 0, len(storeList)+1)
+	filtered = append(filtered, summary)
+	for _, item := range storeList {
+		if row, ok := item.(map[string]any); ok {
+			rid, _ := row["draft_id"].(string)
+			rfold, _ := row["draft_fold_path"].(string)
+			if (draftID != "" && rid == draftID) || strings.EqualFold(filepath.ToSlash(filepath.Clean(rfold)), destSlash) {
+				continue
+			}
+		}
+		filtered = append(filtered, item)
+	}
+	indexDoc["all_draft_store"] = filtered
+	indexDoc["root_path"] = rootSlash
+
+	switch idsVal := indexDoc["draft_ids"].(type) {
+	case []any:
+		nextIDs := make([]any, 0, len(idsVal)+1)
+		nextIDs = append(nextIDs, draftID)
+		for _, v := range idsVal {
+			if s, ok := v.(string); ok && s == draftID {
+				continue
+			}
+			nextIDs = append(nextIDs, v)
+		}
+		indexDoc["draft_ids"] = nextIDs
+	default:
+		indexDoc["draft_ids"] = len(filtered)
+	}
+
+	outBytes, err := json.MarshalIndent(indexDoc, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomicSynced(indexPath, outBytes)
+}
+
+// RemoveDraftFromRootMetaInfo removes any stale entry matching draftDir or draftID from `<jianyingRootDir>/root_meta_info.json`.
+func RemoveDraftFromRootMetaInfo(draftDir, draftID, jianyingRootDir string) error {
+	rootClean := strings.TrimSpace(jianyingRootDir)
+	if rootClean == "" && strings.TrimSpace(draftDir) != "" {
+		rootClean = filepath.Dir(filepath.Clean(draftDir))
+	}
+	if rootClean == "" {
+		return nil
+	}
+	absRoot, err := filepath.Abs(filepath.Clean(rootClean))
+	if err != nil {
+		return err
+	}
+	indexPath := filepath.Join(absRoot, "root_meta_info.json")
+	rawIdx, err := os.ReadFile(indexPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var indexDoc map[string]any
+	if err := json.Unmarshal(stripUTF8BOM(rawIdx), &indexDoc); err != nil || indexDoc == nil {
+		return nil
+	}
+	storeList, ok := indexDoc["all_draft_store"].([]any)
+	if !ok {
+		return nil
+	}
+
+	var targetSlash, targetBase string
+	if strings.TrimSpace(draftDir) != "" {
+		if absD, aErr := filepath.Abs(filepath.Clean(draftDir)); aErr == nil {
+			targetSlash = filepath.ToSlash(absD)
+			targetBase = filepath.Base(absD)
+		}
+	}
+
+	changed := false
+	filtered := make([]any, 0, len(storeList))
+	var removedIDs = make(map[string]bool)
+	if strings.TrimSpace(draftID) != "" {
+		removedIDs[strings.TrimSpace(draftID)] = true
+	}
+
+	for _, item := range storeList {
+		row, ok := item.(map[string]any)
+		if !ok {
+			filtered = append(filtered, item)
+			continue
+		}
+		rid, _ := row["draft_id"].(string)
+		rfold, _ := row["draft_fold_path"].(string)
+		rfoldClean := filepath.ToSlash(filepath.Clean(rfold))
+		match := (rid != "" && removedIDs[rid]) ||
+			(targetSlash != "" && strings.EqualFold(rfoldClean, targetSlash)) ||
+			(targetBase != "" && strings.EqualFold(filepath.ToSlash(filepath.Join(absRoot, targetBase)), rfoldClean))
+		if match {
+			if rid != "" {
+				removedIDs[rid] = true
+			}
+			changed = true
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+	if !changed {
+		return nil
+	}
+	indexDoc["all_draft_store"] = filtered
+	if idsList, ok := indexDoc["draft_ids"].([]any); ok {
+		nextIDs := make([]any, 0, len(idsList))
+		for _, v := range idsList {
+			if s, ok := v.(string); ok && removedIDs[s] {
+				continue
+			}
+			nextIDs = append(nextIDs, v)
+		}
+		indexDoc["draft_ids"] = nextIDs
+	} else {
+		indexDoc["draft_ids"] = len(filtered)
+	}
+	outBytes, err := json.MarshalIndent(indexDoc, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomicSynced(indexPath, outBytes)
+}
+
+func parseCustomDraftPathsFromConfigFile(cfgPath string) []string {
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil || len(raw) == 0 {
+		return nil
+	}
+	content := strings.TrimSpace(string(stripUTF8BOM(raw)))
+	if content == "" {
+		return nil
+	}
+	var paths []string
+	// 1. JSON object config (globalSetting / settings.json)
+	var doc map[string]any
+	if json.Unmarshal([]byte(content), &doc) == nil && doc != nil {
+		var walk func(m map[string]any)
+		walk = func(m map[string]any) {
+			for k, v := range m {
+				kl := strings.ToLower(strings.TrimSpace(k))
+				if kl == "current_custom_draft_path" || kl == "custom_draft_path" || kl == "customdraftpath" || kl == "draft_root_path" {
+					if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+						paths = append(paths, filepath.FromSlash(strings.TrimSpace(s)))
+					}
+				} else if sub, ok := v.(map[string]any); ok && sub != nil {
+					walk(sub)
+				}
+			}
+		}
+		walk(doc)
+	}
+	// 2. INI / key=value globalSetting lines
+	for _, line := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") || strings.HasPrefix(trimmed, "[") {
+			continue
+		}
+		eq := strings.IndexByte(trimmed, '=')
+		if eq <= 0 {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(trimmed[:eq]))
+		val := strings.Trim(strings.TrimSpace(trimmed[eq+1:]), `"'`)
+		if val == "" {
+			continue
+		}
+		if key == "current_custom_draft_path" || key == "custom_draft_path" || key == "customdraftpath" || key == "draft_path" {
+			paths = append(paths, filepath.FromSlash(val))
+		}
+	}
+	return paths
+}
+
+func dirHasJianyingIndexOrDraft(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, "root_meta_info.json")); err == nil {
+		return true
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	checked := 0
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		checked++
+		if checked > 40 {
+			break
+		}
+		sub := filepath.Join(dir, e.Name())
+		for _, marker := range []string{"draft_content.json", "draft_info.json", "draft_meta_info.json"} {
+			if fi, sErr := os.Stat(filepath.Join(sub, marker)); sErr == nil && !fi.IsDir() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// DiscoverAllJianyingDraftRoots auto-discovers all configured and existing Jianying Pro / CapCut draft roots
+// (including user custom draft paths from globalSetting, standard AppData/Documents paths, and C:\..G:\ drives),
+// ordered with populated draft roots (having root_meta_info.json or draft folders) first.
+func DiscoverAllJianyingDraftRoots() []string {
+	var rawCandidates []string
+	if envRoot := strings.TrimSpace(os.Getenv("HUAHUA_JIANYING_DRAFT_ROOT")); envRoot != "" {
+		for _, part := range strings.Split(envRoot, string(os.PathListSeparator)) {
+			if strings.TrimSpace(part) != "" {
+				rawCandidates = append(rawCandidates, strings.TrimSpace(part))
+			}
+		}
+	}
+
+	localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
+	appData := strings.TrimSpace(os.Getenv("APPDATA"))
+	home, _ := os.UserHomeDir()
+
+	// Parse Jianying Pro & CapCut globalSetting config files for custom draft directories
+	var cfgFiles []string
+	if localApp != "" {
+		for _, appName := range []string{"JianyingPro", "CapCut"} {
+			cfgDir := filepath.Join(localApp, appName, "User Data", "Config")
+			cfgFiles = append(cfgFiles,
+				filepath.Join(cfgDir, "globalSetting"),
+				filepath.Join(cfgDir, "globalSetting.json"),
+				filepath.Join(cfgDir, "global_setting.json"),
+				filepath.Join(cfgDir, "settings.json"),
+			)
+			if entries, err := os.ReadDir(cfgDir); err == nil {
+				for _, e := range entries {
+					if !e.IsDir() && (strings.Contains(strings.ToLower(e.Name()), "setting") || strings.HasSuffix(strings.ToLower(e.Name()), ".ini") || strings.HasSuffix(strings.ToLower(e.Name()), ".json")) {
+						cfgFiles = append(cfgFiles, filepath.Join(cfgDir, e.Name()))
+					}
+				}
+			}
+		}
+	}
+	if appData != "" {
+		for _, appName := range []string{"JianyingPro", "CapCut"} {
+			cfgFiles = append(cfgFiles,
+				filepath.Join(appData, appName, "globalSetting"),
+				filepath.Join(appData, appName, "Config", "globalSetting"),
+				filepath.Join(appData, appName, "User Data", "Config", "globalSetting"),
+			)
+		}
+	}
+	for _, cf := range cfgFiles {
+		rawCandidates = append(rawCandidates, parseCustomDraftPathsFromConfigFile(cf)...)
+	}
+
+	// Standard Jianying Pro & CapCut directories
+	if localApp != "" {
+		rawCandidates = append(rawCandidates,
 			filepath.Join(localApp, "JianyingPro", "User Data", "Projects", "com.lveditor.draft"),
 			filepath.Join(localApp, "JianyingPro Drafts"),
+			filepath.Join(localApp, "CapCut", "User Data", "Projects", "com.lveditor.draft"),
+			filepath.Join(localApp, "CapCut Drafts"),
 		)
 	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		candidates = append(candidates,
+	if home != "" {
+		rawCandidates = append(rawCandidates,
 			filepath.Join(home, "AppData", "Local", "JianyingPro", "User Data", "Projects", "com.lveditor.draft"),
 			filepath.Join(home, "Documents", "JianyingPro Drafts"),
+			filepath.Join(home, "AppData", "Local", "CapCut", "User Data", "Projects", "com.lveditor.draft"),
+			filepath.Join(home, "Documents", "CapCut Drafts"),
 		)
 	}
-	for _, c := range candidates {
-		if _, err := os.Stat(filepath.Join(c, "root_meta_info.json")); err == nil {
-			return filepath.Clean(c)
+	if runtime.GOOS == "windows" {
+		for _, drive := range []string{`C:\`, `D:\`, `E:\`, `F:\`, `G:\`} {
+			if fi, err := os.Stat(drive); err != nil || !fi.IsDir() {
+				continue
+			}
+			for _, folder := range []string{
+				"JianyingPro Drafts",
+				"剪映草稿",
+				"JianyingDrafts",
+				"CapCut Drafts",
+				"花花迁移草稿",
+				"HuahuaMigratedDrafts",
+			} {
+				rawCandidates = append(rawCandidates, filepath.Join(drive, folder))
+			}
 		}
 	}
-	for _, c := range candidates {
-		if info, err := os.Stat(c); err == nil && info.IsDir() {
-			return filepath.Clean(c)
+
+	seen := make(map[string]bool)
+	var populated []string
+	var fallbackDirs []string
+	for _, c := range rawCandidates {
+		trimmed := strings.TrimSpace(c)
+		if trimmed == "" {
+			continue
 		}
+		cleaned := filepath.Clean(trimmed)
+		key := strings.ToLower(cleaned)
+		if seen[key] {
+			continue
+		}
+		fi, err := os.Stat(cleaned)
+		if err != nil || !fi.IsDir() {
+			continue
+		}
+		seen[key] = true
+		if dirHasJianyingIndexOrDraft(cleaned) {
+			populated = append(populated, cleaned)
+		} else {
+			fallbackDirs = append(fallbackDirs, cleaned)
+		}
+	}
+	return append(populated, fallbackDirs...)
+}
+
+// DiscoverJianyingDraftRoot auto-detects the primary local Jianying Pro / CapCut draft directory.
+func DiscoverJianyingDraftRoot() string {
+	roots := DiscoverAllJianyingDraftRoots()
+	if len(roots) > 0 {
+		return roots[0]
 	}
 	return ""
 }
 
-// DiscoverJianyingProExe auto-detects the installed JianyingPro.exe binary on Windows.
+// DiscoverJianyingProExe auto-detects the installed JianyingPro.exe binary on Windows (or HUAHUA_JIANYING_EXE override).
 func DiscoverJianyingProExe() string {
-	if runtime.GOOS != "windows" {
-		return ""
-	}
 	if envExe := strings.TrimSpace(os.Getenv("HUAHUA_JIANYING_EXE")); envExe != "" {
 		if info, err := os.Stat(envExe); err == nil && !info.IsDir() {
 			return filepath.Clean(envExe)
 		}
+	}
+	if runtime.GOOS != "windows" {
+		return ""
 	}
 	var candidates []string
 	if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
 		candidates = append(candidates,
 			filepath.Join(localApp, "JianyingPro", "Apps", "JianyingPro.exe"),
 			filepath.Join(localApp, "JianyingPro", "JianyingPro.exe"),
+		)
+		appsDir := filepath.Join(localApp, "JianyingPro", "Apps")
+		if entries, err := os.ReadDir(appsDir); err == nil {
+			var subNames []string
+			for _, e := range entries {
+				if e.IsDir() {
+					subNames = append(subNames, e.Name())
+				}
+			}
+			sort.Sort(sort.Reverse(sort.StringSlice(subNames)))
+			for _, sub := range subNames {
+				candidates = append(candidates, filepath.Join(appsDir, sub, "JianyingPro.exe"))
+			}
+		}
+		candidates = append(candidates,
+			filepath.Join(localApp, "CapCut", "Apps", "CapCut.exe"),
+			filepath.Join(localApp, "CapCut", "CapCut.exe"),
 		)
 	}
 	if progFiles := strings.TrimSpace(os.Getenv("ProgramFiles")); progFiles != "" {

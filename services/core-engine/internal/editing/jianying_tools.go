@@ -11,8 +11,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"huahua-toolbox/core-engine/internal/timeline"
@@ -39,14 +41,51 @@ type JianyingDraftHealthItem struct {
 	ContentFile       string   `json:"contentFile,omitempty"`
 	LibraryStatus     string   `json:"libraryStatus,omitempty"`
 	BundleSHA256      string   `json:"bundleSha256,omitempty"`
+	IsJunction        bool     `json:"isJunction,omitempty"`
+	LinkedTarget      string   `json:"linkedTarget,omitempty"`
+	SizeBytes         int64    `json:"sizeBytes,omitempty"`
+	ModifiedAt        string   `json:"modifiedAt,omitempty"`
+}
+
+func (s *Service) resolveDefaultOrExplicitDraftsRoot(userID, rawDraftsRoot string) (absRoot, userRoot string, err error) {
+	userRoot, err = s.sandbox.UserRoot(userID)
+	if err != nil {
+		return "", "", err
+	}
+	absRoot, err = s.sandbox.ResolvePath(userID, rawDraftsRoot, "drafts")
+	if err != nil {
+		return "", "", err
+	}
+	if !s.sandbox.IsServerMode() && strings.TrimSpace(rawDraftsRoot) == "" {
+		existing, _ := discoverDraftDirectories(absRoot, userRoot, false)
+		if len(existing) == 0 {
+			if autoRoot := timeline.DiscoverJianyingDraftRoot(); autoRoot != "" {
+				absRoot = autoRoot
+			}
+		}
+	}
+	return absRoot, userRoot, nil
+}
+
+func draftScanWorkerCount(total int) int {
+	if total <= 1 {
+		return 1
+	}
+	w := runtime.NumCPU()
+	if w < 2 {
+		w = 2
+	}
+	if w > 8 {
+		w = 8
+	}
+	if total < w {
+		w = total
+	}
+	return w
 }
 
 func (s *Service) ScanJianyingDrafts(userID, rawDraftsRoot string) ([]JianyingDraftHealthItem, error) {
-	userRoot, err := s.sandbox.UserRoot(userID)
-	if err != nil {
-		return nil, err
-	}
-	absRoot, err := s.sandbox.ResolvePath(userID, rawDraftsRoot, "drafts")
+	absRoot, userRoot, err := s.resolveDefaultOrExplicitDraftsRoot(userID, rawDraftsRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -54,14 +93,43 @@ func (s *Service) ScanJianyingDrafts(userID, rawDraftsRoot string) ([]JianyingDr
 	if err != nil {
 		return nil, err
 	}
+	if len(draftDirs) == 0 {
+		return []JianyingDraftHealthItem{}, nil
+	}
 
-	var items []JianyingDraftHealthItem
-	for _, dir := range draftDirs {
-		item, err := s.inspectSingleDraft(userID, dir)
-		if err != nil {
-			continue
+	searchRoots := collectToolSearchRoots(s.stateDir)
+	rootIndexMeta := loadParentRootMetaLookup(absRoot)
+	results := make([]JianyingDraftHealthItem, len(draftDirs))
+	valid := make([]bool, len(draftDirs))
+
+	workers := draftScanWorkerCount(len(draftDirs))
+	jobs := make(chan int, len(draftDirs))
+	for i := range draftDirs {
+		jobs <- i
+	}
+	close(jobs)
+
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				item, _, iErr := s.inspectSingleDraftDetailed(userID, draftDirs[idx], searchRoots, rootIndexMeta)
+				if iErr == nil {
+					results[idx] = item
+					valid[idx] = true
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	items := make([]JianyingDraftHealthItem, 0, len(draftDirs))
+	for i := range results {
+		if valid[i] {
+			items = append(items, results[i])
 		}
-		items = append(items, item)
 	}
 	return items, nil
 }
@@ -795,27 +863,31 @@ type DraftLibraryOverview struct {
 }
 
 func (s *Service) ScanDraftLibraryOverview(userID, rawDraftsRoot string) (*DraftLibraryOverview, error) {
-	userRoot, err := s.sandbox.UserRoot(userID)
+	absRoot, userRoot, err := s.resolveDefaultOrExplicitDraftsRoot(userID, rawDraftsRoot)
 	if err != nil {
 		return nil, err
 	}
-	absRoot, err := s.sandbox.ResolvePath(userID, rawDraftsRoot, "drafts")
+	allDirs, err := discoverDraftDirectories(absRoot, userRoot, s.sandbox.IsServerMode())
 	if err != nil {
 		return nil, err
 	}
-	dirs, err := discoverDraftDirectories(absRoot, userRoot, s.sandbox.IsServerMode())
-	if err != nil {
-		return nil, err
+	var dirs []string
+	for _, d := range allDirs {
+		if strings.Contains(d, SafeDraftRecycleFolder) || strings.Contains(d, ".huahua-batch-backups") {
+			continue
+		}
+		dirs = append(dirs, d)
 	}
 
 	s.mu.Lock()
-	archivedByHash := make(map[string]*LibraryArchiveEntry)
+	archivedByName := make(map[string][]*LibraryArchiveEntry)
 	var archivedList []*LibraryArchiveEntry
 	for _, a := range s.data.LibraryArchives {
 		if a.OwnerUserID == userID || !s.sandbox.IsServerMode() {
-			archivedByHash[a.BundleSHA256] = a
 			cp := *a
 			archivedList = append(archivedList, &cp)
+			key := strings.ToLower(strings.TrimSpace(cp.DraftName))
+			archivedByName[key] = append(archivedByName[key], &cp)
 		}
 	}
 	var recycledList []*RecycledDraftRecord
@@ -830,29 +902,57 @@ func (s *Service) ScanDraftLibraryOverview(userID, rawDraftsRoot string) (*Draft
 	sort.Slice(archivedList, func(i, j int) bool { return archivedList[i].CreatedAt.After(archivedList[j].CreatedAt) })
 	sort.Slice(recycledList, func(i, j int) bool { return recycledList[i].RecycledAt.After(recycledList[j].RecycledAt) })
 
-	var scanned []JianyingDraftHealthItem
-	for _, d := range dirs {
-		if strings.Contains(d, SafeDraftRecycleFolder) || strings.Contains(d, ".huahua-batch-backups") {
-			continue
-		}
-		item, iErr := s.inspectSingleDraft(userID, d)
-		if iErr != nil {
-			continue
-		}
-		bundleHash, _, _, missUnused := computeDraftManifestAndMissing(s.sandbox, userID, d)
-		item.BundleSHA256 = bundleHash
+	scanned := make([]JianyingDraftHealthItem, 0, len(dirs))
+	if len(dirs) > 0 {
+		searchRoots := collectToolSearchRoots(s.stateDir)
+		rootIndexMeta := loadParentRootMetaLookup(absRoot)
+		results := make([]JianyingDraftHealthItem, len(dirs))
+		valid := make([]bool, len(dirs))
 
-		switch {
-		case item.MissingInUseCount > 0:
-			item.LibraryStatus = "缺在用素材"
-		case missUnused > 0:
-			item.LibraryStatus = "待补素材"
-		case archivedByHash[bundleHash] != nil:
-			item.LibraryStatus = "已有同步"
-		default:
-			item.LibraryStatus = "新增"
+		workers := draftScanWorkerCount(len(dirs))
+		jobs := make(chan int, len(dirs))
+		for i := range dirs {
+			jobs <- i
 		}
-		scanned = append(scanned, item)
+		close(jobs)
+
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for idx := range jobs {
+					d := dirs[idx]
+					item, missUnused, iErr := s.inspectSingleDraftDetailed(userID, d, searchRoots, rootIndexMeta)
+					if iErr != nil {
+						continue
+					}
+					matchedBundleHash := matchArchivedDraftFast(d, archivedByName)
+					if matchedBundleHash != "" {
+						item.BundleSHA256 = matchedBundleHash
+					}
+					switch {
+					case item.MissingInUseCount > 0:
+						item.LibraryStatus = "缺在用素材"
+					case missUnused > 0:
+						item.LibraryStatus = "待补素材"
+					case matchedBundleHash != "":
+						item.LibraryStatus = "已有同步"
+					default:
+						item.LibraryStatus = "新增"
+					}
+					results[idx] = item
+					valid[idx] = true
+				}
+			}()
+		}
+		wg.Wait()
+
+		for i := range results {
+			if valid[i] {
+				scanned = append(scanned, results[i])
+			}
+		}
 	}
 
 	libReady := false
@@ -866,6 +966,55 @@ func (s *Service) ScanDraftLibraryOverview(userID, rawDraftsRoot string) (*Draft
 		RecycledItems:      recycledList,
 		LibraryScriptReady: libReady,
 	}, nil
+}
+
+// matchArchivedDraftFast checks whether draftDir matches an archived entry by hashing ONLY its small
+// JSON metadata files (<8MB) against LibraryArchiveEntry.FileHashes (avoiding multi-GB video hashing on scan).
+func matchArchivedDraftFast(draftDir string, archivedByName map[string][]*LibraryArchiveEntry) string {
+	if len(archivedByName) == 0 {
+		return ""
+	}
+	candKey := strings.ToLower(sanitizeFileName(filepath.Base(draftDir)))
+	candidates := archivedByName[candKey]
+	if len(candidates) == 0 {
+		rawKey := strings.ToLower(strings.TrimSpace(filepath.Base(draftDir)))
+		candidates = archivedByName[rawKey]
+	}
+	if len(candidates) == 0 {
+		return ""
+	}
+	var jsonHashes map[string]string
+	for _, marker := range []string{"draft_content.json", "draft_info.json", "draft_meta_info.json"} {
+		p := filepath.Join(draftDir, marker)
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Size() <= 16<<20 {
+			if h, _, hErr := fullFileSHA256(p); hErr == nil {
+				if jsonHashes == nil {
+					jsonHashes = make(map[string]string, 3)
+				}
+				jsonHashes[marker] = h
+			}
+		}
+	}
+	for _, arch := range candidates {
+		if len(arch.FileHashes) == 0 {
+			return arch.BundleSHA256
+		}
+		checkedAny := false
+		allMatch := true
+		for marker, gotHash := range jsonHashes {
+			if wantHash, ok := arch.FileHashes[marker]; ok && wantHash != "" {
+				checkedAny = true
+				if !strings.EqualFold(wantHash, gotHash) {
+					allMatch = false
+					break
+				}
+			}
+		}
+		if checkedAny && allMatch {
+			return arch.BundleSHA256
+		}
+	}
+	return ""
 }
 
 type ArchiveDraftRequest struct {
@@ -887,8 +1036,8 @@ func (s *Service) ArchiveDraftToLibrary(userID string, req ArchiveDraftRequest) 
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := timeline.FindDraftContentFile(absDraft); err != nil {
-		return nil, errors.New("所选目录不是有效的剪映草稿（缺少 draft_content.json）")
+	if !hasAnyDraftContentFile(absDraft) {
+		return nil, errors.New("所选目录不是有效的剪映草稿（缺少 draft_content.json / draft_info.json / draft_meta_info.json）")
 	}
 
 	userRoot, err := s.sandbox.UserRoot(userID)
@@ -1123,7 +1272,24 @@ func (s *Service) RestoreDraftFromLibrary(userID, archiveID, targetDraftsRoot st
 		_ = os.RemoveAll(stageDir)
 		return "", err
 	}
+	// If restoring into a Jianying root (or a directory already carrying root_meta_info.json), auto-register in all_draft_store
+	if !s.sandbox.IsServerMode() {
+		if isRegularFile(filepath.Join(absTargetRoot, "root_meta_info.json")) || isKnownJianyingDraftRoot(absTargetRoot) {
+			_ = timeline.UpsertDraftInRootMetaInfo(destDir, absTargetRoot)
+		}
+	} else if isRegularFile(filepath.Join(absTargetRoot, "root_meta_info.json")) {
+		_ = timeline.UpsertDraftInRootMetaInfo(destDir, absTargetRoot)
+	}
 	return s.sandbox.DisplayPath(userID, destDir), nil
+}
+
+func isKnownJianyingDraftRoot(absDir string) bool {
+	for _, r := range timeline.DiscoverAllJianyingDraftRoots() {
+		if strings.EqualFold(filepath.Clean(r), filepath.Clean(absDir)) {
+			return true
+		}
+	}
+	return false
 }
 
 // RunPortableLibraryPython invokes the migrated original `tools/jianying-draft-library/library.py`
@@ -1202,7 +1368,8 @@ func (s *Service) RecycleDraftSafely(userID, rawDraftDir, reason string) (*Recyc
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := timeline.FindDraftContentFile(absDraft); err != nil {
+	isJunc, _ := detectJunctionOrSymlink(absDraft)
+	if !isJunc && !hasAnyDraftContentFile(absDraft) {
 		return nil, errors.New("目标草稿目录不存在或非有效剪映草稿")
 	}
 	if timeline.HasDraftLockFile(absDraft) {
@@ -1231,6 +1398,7 @@ func (s *Service) RecycleDraftSafely(userID, rawDraftDir, reason string) (*Recyc
 	if err := os.Rename(absDraft, recycleDest); err != nil {
 		return nil, fmt.Errorf("移入安全草稿回收站失败: %w", err)
 	}
+	_ = timeline.RemoveDraftFromRootMetaInfo(absDraft, "", filepath.Dir(absDraft))
 
 	rec := &RecycledDraftRecord{
 		ID:              recID,
@@ -1287,6 +1455,9 @@ func (s *Service) RecoverRecycledDraft(userID, recycleID string) (*RecycledDraft
 	if err := os.Rename(recPath, origPath); err != nil {
 		return nil, fmt.Errorf("从 .huahua-草稿回收 恢复原稿失败: %w", err)
 	}
+	if isRegularFile(filepath.Join(filepath.Dir(origPath), "root_meta_info.json")) {
+		_ = timeline.UpsertDraftInRootMetaInfo(origPath, filepath.Dir(origPath))
+	}
 
 	s.mu.Lock()
 	rec.Restored = true
@@ -1297,11 +1468,567 @@ func (s *Service) RecoverRecycledDraft(userID, recycleID string) (*RecycledDraft
 }
 
 // ============================================================================
+// Batch Migrate (Zero-Space NTFS Junction), Multi-Delete & Open in Jianying
+// ============================================================================
+
+type BatchMigrateDraftsRequest struct {
+	DraftPaths       []string `json:"draftPaths"`
+	TargetRoot       string   `json:"targetRoot"`
+	TargetDir        string   `json:"targetDir,omitempty"`
+	Mode             string   `json:"mode,omitempty"`
+	CleanSourceData  *bool    `json:"cleanSourceData,omitempty"`
+	AutoCleanSource  *bool    `json:"autoCleanSource,omitempty"`
+	CreateJunction   bool     `json:"createJunction"`
+	RegisterJianying bool     `json:"registerJianying"`
+}
+
+type MigratedDraftItem struct {
+	DraftName      string    `json:"draftName"`
+	SourcePath     string    `json:"sourcePath"`
+	TargetPath     string    `json:"targetPath"`
+	IsJunction     bool      `json:"isJunction"`
+	SourceCleaned  bool      `json:"sourceCleaned"`
+	RegisteredRoot string    `json:"registeredRoot,omitempty"`
+	SizeBytes      int64     `json:"sizeBytes"`
+	MigratedAt     time.Time `json:"migratedAt"`
+}
+
+type BatchMigrateDraftsResult struct {
+	OK            bool                `json:"ok"`
+	MigratedCount int                 `json:"migratedCount"`
+	FreedBytes    int64               `json:"freedBytes"`
+	CleanedBytes  int64               `json:"cleanedBytes"`
+	IndexFile     string              `json:"indexFile,omitempty"`
+	Items         []MigratedDraftItem `json:"items"`
+	Errors        []string            `json:"errors,omitempty"`
+}
+
+func createDirectoryJunctionOrSymlink(linkPath, targetDir string) error {
+	if runtime.GOOS == "windows" {
+		cmd := exec.Command("cmd", "/c", "mklink", "/J", linkPath, targetDir)
+		if out, err := cmd.CombinedOutput(); err == nil {
+			return nil
+		} else {
+			if sErr := os.Symlink(targetDir, linkPath); sErr == nil {
+				return nil
+			}
+			return fmt.Errorf("创建目录软链接(mklink /J)失败: %v (%s)", err, strings.TrimSpace(string(out)))
+		}
+	}
+	return os.Symlink(targetDir, linkPath)
+}
+
+func copyDraftDirectoryVerified(srcDir, dstDir string) (int64, error) {
+	srcSize, _ := fastDraftSizeAndModTime(srcDir)
+	stageDst := dstDir + ".copying-" + newHexID(4)
+	_ = os.RemoveAll(stageDst)
+	if err := copyDirectoryRecursive(srcDir, stageDst); err != nil {
+		_ = os.RemoveAll(stageDst)
+		return 0, fmt.Errorf("拷贝草稿失败: %w", err)
+	}
+	dstSize, _ := fastDraftSizeAndModTime(stageDst)
+	if !hasAnyDraftContentFile(stageDst) || dstSize < srcSize {
+		_ = os.RemoveAll(stageDst)
+		return 0, fmt.Errorf("拷贝完整性校验未通过 (原大小 %d, 目标 %d)", srcSize, dstSize)
+	}
+	if err := os.Rename(stageDst, dstDir); err != nil {
+		_ = os.RemoveAll(stageDst)
+		return 0, fmt.Errorf("提交目标草稿目录失败: %w", err)
+	}
+	return dstSize, nil
+}
+
+func moveDraftDirectoryVerified(srcDir, dstDir string) (int64, error) {
+	srcSize, _ := fastDraftSizeAndModTime(srcDir)
+	if err := os.Rename(srcDir, dstDir); err == nil {
+		return srcSize, nil
+	}
+	// Cross-volume fallback: copy with 8MB buffer -> verify size & content markers -> delete original
+	dstSize, err := copyDraftDirectoryVerified(srcDir, dstDir)
+	if err != nil {
+		return 0, err
+	}
+	if err := os.RemoveAll(srcDir); err != nil {
+		return dstSize, fmt.Errorf("草稿已安全拷贝至目标盘，但清理原目录失败: %w", err)
+	}
+	return dstSize, nil
+}
+
+// BatchMigrateDrafts moves one or more Jianying draft folders to targetRoot (e.g. D:\ or E:\ drive),
+// optionally leaving an NTFS directory junction (`mklink /J`) at the original C:\ path so Jianying Pro
+// keeps editing seamlessly while freeing 100% of C:\ disk space, and writes `huahua_migrated_index.json`.
+func (s *Service) BatchMigrateDrafts(userID string, req BatchMigrateDraftsRequest) (*BatchMigrateDraftsResult, error) {
+	if len(req.DraftPaths) == 0 {
+		return nil, errors.New("请至少选择一个要迁移的剪映草稿")
+	}
+	if strings.TrimSpace(req.TargetRoot) == "" && strings.TrimSpace(req.TargetDir) != "" {
+		req.TargetRoot = req.TargetDir
+	}
+	if strings.TrimSpace(req.TargetRoot) == "" {
+		return nil, errors.New("请选择目标迁移磁盘目录 (targetRoot)")
+	}
+	userRoot, err := s.sandbox.UserRoot(userID)
+	if err != nil {
+		return nil, err
+	}
+	absTargetRoot, err := s.sandbox.ResolveStrictChildPath(userID, req.TargetRoot, "")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(absTargetRoot, 0o755); err != nil {
+		return nil, fmt.Errorf("创建目标迁移目录失败: %w", err)
+	}
+
+	res := &BatchMigrateDraftsResult{
+		OK:    true,
+		Items: []MigratedDraftItem{},
+	}
+
+	for _, rawPath := range req.DraftPaths {
+		if strings.TrimSpace(rawPath) == "" {
+			continue
+		}
+		absSrc, rErr := s.sandbox.ResolveStrictChildPath(userID, rawPath, "")
+		if rErr != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", rawPath, rErr))
+			continue
+		}
+		if s.sandbox.IsServerMode() && !isStrictChildOfRoot(userRoot, absSrc) {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", rawPath, ErrSandboxForbidden))
+			continue
+		}
+		baseName := filepath.Base(absSrc)
+		if isJunc, existingTarget := detectJunctionOrSymlink(absSrc); isJunc {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: 已是目录软链接/联接点 (%s)，无需重复迁移", baseName, existingTarget))
+			continue
+		}
+		if !hasAnyDraftContentFile(absSrc) {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: 不是有效的剪映草稿目录", baseName))
+			continue
+		}
+		if timeline.HasDraftLockFile(absSrc) {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", baseName, timeline.ErrDraftLocked))
+			continue
+		}
+		if strings.EqualFold(filepath.Clean(filepath.Dir(absSrc)), filepath.Clean(absTargetRoot)) {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: 已位于目标目录中", baseName))
+			continue
+		}
+
+		dstDir := filepath.Join(absTargetRoot, baseName)
+		if _, statErr := os.Stat(dstDir); statErr == nil {
+			dstDir = filepath.Join(absTargetRoot, fmt.Sprintf("%s_%s", baseName, time.Now().Format("20060102_150405")))
+		}
+		if s.sandbox.IsServerMode() && !isStrictChildOfRoot(userRoot, dstDir) {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", baseName, ErrSandboxForbidden))
+			continue
+		}
+
+		cleanSource := true
+		if req.CleanSourceData != nil {
+			cleanSource = *req.CleanSourceData
+		} else if req.AutoCleanSource != nil {
+			cleanSource = *req.AutoCleanSource
+		}
+		if strings.EqualFold(strings.TrimSpace(req.Mode), "copy") && !req.CreateJunction && req.CleanSourceData == nil && req.AutoCleanSource == nil {
+			cleanSource = false
+		}
+
+		origParent := filepath.Dir(absSrc)
+		var movedBytes int64
+		var mErr error
+		if cleanSource || req.CreateJunction {
+			movedBytes, mErr = moveDraftDirectoryVerified(absSrc, dstDir)
+		} else {
+			movedBytes, mErr = copyDraftDirectoryVerified(absSrc, dstDir)
+		}
+		if mErr != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", baseName, mErr))
+			continue
+		}
+
+		juncCreated := false
+		if req.CreateJunction && (cleanSource || req.CreateJunction) {
+			if jErr := createDirectoryJunctionOrSymlink(absSrc, dstDir); jErr != nil {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: 已迁移至 %s，但创建原位联接点失败: %v", baseName, s.sandbox.DisplayPath(userID, dstDir), jErr))
+			} else {
+				juncCreated = true
+			}
+		}
+
+		regRootDisp := ""
+		if req.RegisterJianying {
+			regDraftDir := dstDir
+			regRoot := origParent
+			if juncCreated || !cleanSource {
+				regDraftDir = absSrc
+			} else {
+				_ = timeline.RemoveDraftFromRootMetaInfo(absSrc, "", origParent)
+			}
+			if isRegularFile(filepath.Join(regRoot, "root_meta_info.json")) || (!s.sandbox.IsServerMode() && isKnownJianyingDraftRoot(regRoot)) {
+				if uErr := timeline.UpsertDraftInRootMetaInfo(regDraftDir, regRoot); uErr == nil {
+					regRootDisp = s.sandbox.DisplayPath(userID, regRoot)
+				}
+			} else if !s.sandbox.IsServerMode() {
+				if autoRoot := timeline.DiscoverJianyingDraftRoot(); autoRoot != "" {
+					if uErr := timeline.UpsertDraftInRootMetaInfo(regDraftDir, autoRoot); uErr == nil {
+						regRootDisp = autoRoot
+					}
+				}
+			}
+		}
+
+		freedForItem := int64(0)
+		if cleanSource || req.CreateJunction {
+			freedForItem = movedBytes
+		}
+		item := MigratedDraftItem{
+			DraftName:      baseName,
+			SourcePath:     s.sandbox.DisplayPath(userID, absSrc),
+			TargetPath:     s.sandbox.DisplayPath(userID, dstDir),
+			IsJunction:     juncCreated,
+			SourceCleaned:  cleanSource || req.CreateJunction,
+			RegisteredRoot: regRootDisp,
+			SizeBytes:      movedBytes,
+			MigratedAt:     time.Now(),
+		}
+		res.Items = append(res.Items, item)
+		res.MigratedCount++
+		res.FreedBytes += freedForItem
+		res.CleanedBytes += freedForItem
+	}
+
+	if len(res.Items) > 0 {
+		idxPath := filepath.Join(absTargetRoot, "huahua_migrated_index.json")
+		var existing []MigratedDraftItem
+		if rawIdx, rErr := os.ReadFile(idxPath); rErr == nil {
+			_ = json.Unmarshal(rawIdx, &existing)
+		}
+		existing = append(res.Items, existing...)
+		if idxBytes, mErr := json.MarshalIndent(existing, "", "  "); mErr == nil {
+			_ = writeAtomicFile(idxPath, idxBytes)
+			res.IndexFile = s.sandbox.DisplayPath(userID, idxPath)
+		}
+	}
+	if res.MigratedCount == 0 && len(res.Errors) > 0 {
+		res.OK = false
+		return res, errors.New(res.Errors[0])
+	}
+	return res, nil
+}
+
+type BatchDeleteDraftsRequest struct {
+	DraftPaths []string `json:"draftPaths"`
+	ArchiveIDs []string `json:"archiveIds,omitempty"`
+	RecycleIDs []string `json:"recycleIds,omitempty"`
+	Permanent  bool     `json:"permanent"`
+	DraftsRoot string   `json:"draftsRoot,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
+}
+
+type BatchDeleteDraftsResult struct {
+	OK            bool     `json:"ok"`
+	DeletedCount  int      `json:"deletedCount"`
+	RecycledCount int      `json:"recycledCount"`
+	FreedBytes    int64    `json:"freedBytes"`
+	DeletedPaths  []string `json:"deletedPaths"`
+	Errors        []string `json:"errors,omitempty"`
+}
+
+// BatchDeleteDrafts performs multi-select safe recycle (`Permanent: false`) or permanent deletion (`Permanent: true`).
+// CRITICAL SAFETY: When deleting a junction/symlink permanently, ONLY the junction link itself (`os.Remove`) is removed
+// so the migrated target draft on D:/E: drive is NEVER destroyed!
+func (s *Service) BatchDeleteDrafts(userID string, req BatchDeleteDraftsRequest) (*BatchDeleteDraftsResult, error) {
+	if len(req.DraftPaths) == 0 && len(req.ArchiveIDs) == 0 && len(req.RecycleIDs) == 0 {
+		return nil, errors.New("请至少选择一项要删除或移入回收站的草稿")
+	}
+	userRoot, err := s.sandbox.UserRoot(userID)
+	if err != nil {
+		return nil, err
+	}
+	var explicitRoot string
+	if strings.TrimSpace(req.DraftsRoot) != "" {
+		if r, rErr := s.sandbox.ResolvePath(userID, req.DraftsRoot, ""); rErr == nil {
+			explicitRoot = r
+		}
+	}
+
+	res := &BatchDeleteDraftsResult{
+		OK:           true,
+		DeletedPaths: []string{},
+	}
+
+	for _, rawPath := range req.DraftPaths {
+		if strings.TrimSpace(rawPath) == "" {
+			continue
+		}
+		if !req.Permanent {
+			rec, rErr := s.RecycleDraftSafely(userID, rawPath, defaultText(req.Reason, "批量移入安全草稿回收区"))
+			if rErr != nil {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", rawPath, rErr))
+				continue
+			}
+			res.RecycledCount++
+			res.DeletedPaths = append(res.DeletedPaths, rec.OriginalDisplay)
+			continue
+		}
+
+		absDraft, rErr := s.sandbox.ResolveStrictChildPath(userID, rawPath, "")
+		if rErr != nil {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", rawPath, rErr))
+			continue
+		}
+		if s.sandbox.IsServerMode() && !isStrictChildOfRoot(userRoot, absDraft) {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", rawPath, ErrSandboxForbidden))
+			continue
+		}
+		isJunc, _ := detectJunctionOrSymlink(absDraft)
+		if !isJunc {
+			if timeline.HasDraftLockFile(absDraft) {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", filepath.Base(absDraft), timeline.ErrDraftLocked))
+				continue
+			}
+		}
+
+		var sz int64
+		if isJunc {
+			// Unlink ONLY the junction/symlink; NEVER delete the linked target folder!
+			if err := os.Remove(absDraft); err != nil {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: 移除目录软链接失败: %v", filepath.Base(absDraft), err))
+				continue
+			}
+		} else {
+			sz, _ = fastDraftSizeAndModTime(absDraft)
+			if err := os.RemoveAll(absDraft); err != nil {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: 彻底删除失败: %v", filepath.Base(absDraft), err))
+				continue
+			}
+		}
+		_ = timeline.RemoveDraftFromRootMetaInfo(absDraft, "", filepath.Dir(absDraft))
+		if explicitRoot != "" && !strings.EqualFold(explicitRoot, filepath.Dir(absDraft)) {
+			_ = timeline.RemoveDraftFromRootMetaInfo(absDraft, "", explicitRoot)
+		}
+		res.DeletedCount++
+		res.FreedBytes += sz
+		res.DeletedPaths = append(res.DeletedPaths, s.sandbox.DisplayPath(userID, absDraft))
+	}
+
+	// Optional batch delete of archived entries
+	if len(req.ArchiveIDs) > 0 {
+		s.mu.Lock()
+		for _, aid := range req.ArchiveIDs {
+			aid = strings.TrimSpace(aid)
+			entry, ok := s.data.LibraryArchives[aid]
+			if !ok {
+				continue
+			}
+			if s.sandbox.IsServerMode() && entry.OwnerUserID != userID {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", aid, ErrProjectForbidden))
+				continue
+			}
+			if entry.ArchiveDir != "" && isStrictChildOfRoot(userRoot, entry.ArchiveDir) {
+				sz, _ := fastDraftSizeAndModTime(entry.ArchiveDir)
+				_ = os.RemoveAll(entry.ArchiveDir)
+				res.FreedBytes += sz
+			}
+			delete(s.data.LibraryArchives, aid)
+			res.DeletedCount++
+			res.DeletedPaths = append(res.DeletedPaths, entry.ArchiveDisplay)
+		}
+		_ = s.saveLocked()
+		s.mu.Unlock()
+	}
+
+	// Optional batch permanent purge of recycled entries
+	if len(req.RecycleIDs) > 0 {
+		s.mu.Lock()
+		for _, rid := range req.RecycleIDs {
+			rid = strings.TrimSpace(rid)
+			rec, ok := s.data.RecycledDrafts[rid]
+			if !ok {
+				continue
+			}
+			if s.sandbox.IsServerMode() && rec.OwnerUserID != userID {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", rid, ErrProjectForbidden))
+				continue
+			}
+			if rec.RecyclePath != "" && (!s.sandbox.IsServerMode() || isStrictChildOfRoot(userRoot, rec.RecyclePath)) {
+				if isJ, _ := detectJunctionOrSymlink(rec.RecyclePath); isJ {
+					_ = os.Remove(rec.RecyclePath)
+				} else {
+					sz, _ := fastDraftSizeAndModTime(rec.RecyclePath)
+					_ = os.RemoveAll(rec.RecyclePath)
+					res.FreedBytes += sz
+				}
+			}
+			delete(s.data.RecycledDrafts, rid)
+			res.DeletedCount++
+			res.DeletedPaths = append(res.DeletedPaths, rec.RecycleDisplay)
+		}
+		_ = s.saveLocked()
+		s.mu.Unlock()
+	}
+
+	if res.DeletedCount == 0 && res.RecycledCount == 0 && len(res.Errors) > 0 {
+		res.OK = false
+		return res, errors.New(res.Errors[0])
+	}
+	return res, nil
+}
+
+type OpenDraftInJianyingRequest struct {
+	DraftPath  string `json:"draftPath"`
+	DraftsRoot string `json:"draftsRoot,omitempty"`
+	Launch     *bool  `json:"launch,omitempty"`
+}
+
+type OpenDraftInJianyingResult struct {
+	OK         bool   `json:"ok"`
+	DraftName  string `json:"draftName"`
+	DraftPath  string `json:"draftPath"`
+	DraftsRoot string `json:"draftsRoot"`
+	Registered bool   `json:"registered"`
+	Launched   bool   `json:"launched"`
+	ExePath    string `json:"exePath,omitempty"`
+	Message    string `json:"message"`
+}
+
+// OpenDraftInJianying ensures draftPath is registered at the top of Jianying Pro's `root_meta_info.json`
+// (`all_draft_store`) and launches `JianyingPro.exe` if installed on the local workstation.
+func (s *Service) OpenDraftInJianying(userID string, req OpenDraftInJianyingRequest) (*OpenDraftInJianyingResult, error) {
+	if strings.TrimSpace(req.DraftPath) == "" {
+		return nil, ErrSandboxBadPath
+	}
+	userRoot, err := s.sandbox.UserRoot(userID)
+	if err != nil {
+		return nil, err
+	}
+	absDraft, err := s.sandbox.ResolveStrictChildPath(userID, req.DraftPath, "")
+	if err != nil {
+		return nil, err
+	}
+	if s.sandbox.IsServerMode() && !isStrictChildOfRoot(userRoot, absDraft) {
+		return nil, ErrSandboxForbidden
+	}
+	if !hasAnyDraftContentFile(absDraft) {
+		return nil, errors.New("目标目录不是有效的剪映草稿")
+	}
+
+	var absRoot string
+	if strings.TrimSpace(req.DraftsRoot) != "" {
+		absRoot, err = s.sandbox.ResolvePath(userID, req.DraftsRoot, "")
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		parent := filepath.Dir(absDraft)
+		if isRegularFile(filepath.Join(parent, "root_meta_info.json")) || s.sandbox.IsServerMode() {
+			absRoot = parent
+		} else if autoRoot := timeline.DiscoverJianyingDraftRoot(); autoRoot != "" {
+			absRoot = autoRoot
+		} else {
+			absRoot = parent
+		}
+	}
+	if s.sandbox.IsServerMode() && !isWithinRoot(userRoot, absRoot) {
+		return nil, ErrSandboxForbidden
+	}
+
+	if err := timeline.UpsertDraftInRootMetaInfo(absDraft, absRoot); err != nil {
+		return nil, fmt.Errorf("注册剪映草稿索引 root_meta_info.json 失败: %w", err)
+	}
+
+	shouldLaunch := !s.sandbox.IsServerMode()
+	if req.Launch != nil {
+		shouldLaunch = *req.Launch && !s.sandbox.IsServerMode()
+	}
+
+	launched := false
+	exePath := ""
+	msg := fmt.Sprintf("草稿「%s」已同步至剪映草稿列表顶部", filepath.Base(absDraft))
+	if !s.sandbox.IsServerMode() {
+		exePath = timeline.DiscoverJianyingProExe()
+		if shouldLaunch && exePath != "" {
+			if _, lErr := timeline.LaunchJianyingPro(); lErr == nil {
+				launched = true
+				msg = fmt.Sprintf("草稿「%s」已置顶登记并成功拉起剪映专业版", filepath.Base(absDraft))
+			} else {
+				msg = fmt.Sprintf("草稿「%s」已登记至剪映索引（拉起剪映提示：%v）", filepath.Base(absDraft), lErr)
+			}
+		}
+	}
+
+	return &OpenDraftInJianyingResult{
+		OK:         true,
+		DraftName:  filepath.Base(absDraft),
+		DraftPath:  s.sandbox.DisplayPath(userID, absDraft),
+		DraftsRoot: s.sandbox.DisplayPath(userID, absRoot),
+		Registered: true,
+		Launched:   launched,
+		ExePath:    exePath,
+		Message:    msg,
+	}, nil
+}
+
+// ============================================================================
 // Helpers for Jianying Draft Inspection & Atomic Operations
 // ============================================================================
 
 func hasAnyDraftContentFile(dir string) bool {
-	return isRegularFile(filepath.Join(dir, "draft_content.json")) || isRegularFile(filepath.Join(dir, "draft_info.json"))
+	return isRegularFile(filepath.Join(dir, "draft_content.json")) ||
+		isRegularFile(filepath.Join(dir, "draft_info.json")) ||
+		isRegularFile(filepath.Join(dir, "draft_meta_info.json"))
+}
+
+func isSkippedDraftSubfolderName(name string) bool {
+	if strings.HasPrefix(name, ".") {
+		return true
+	}
+	switch strings.ToLower(name) {
+	case strings.ToLower(SafeDraftRecycleFolder),
+		"resources",
+		"common_attachment",
+		"matting",
+		"smart_crop",
+		"subdraft",
+		"adjust_mask",
+		"qr_upload",
+		strings.ToLower(PortableAssetsSubdir),
+		strings.ToLower(RestoredCollectedAssetDir):
+		return true
+	}
+	return false
+}
+
+func isDirOrLinkedDir(path string, entry os.DirEntry) bool {
+	if entry.IsDir() {
+		return true
+	}
+	if entry.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		if fi, err := os.Stat(path); err == nil && fi.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+func detectJunctionOrSymlink(path string) (bool, string) {
+	lfi, err := os.Lstat(path)
+	if err != nil {
+		return false, ""
+	}
+	if lfi.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0 {
+		return false, ""
+	}
+	if target, rErr := os.Readlink(path); rErr == nil && strings.TrimSpace(target) != "" {
+		// Strip Windows NT prefix `\??\` if returned by Readlink on an NTFS junction
+		cleanTarget := strings.TrimPrefix(strings.TrimSpace(target), `\??\`)
+		return true, cleanTarget
+	}
+	if resolved, eErr := filepath.EvalSymlinks(path); eErr == nil && !strings.EqualFold(filepath.Clean(resolved), filepath.Clean(path)) {
+		return true, resolved
+	}
+	return true, ""
 }
 
 func discoverDraftDirectories(absRoot, userRoot string, isServerMode bool) ([]string, error) {
@@ -1327,35 +2054,208 @@ func discoverDraftDirectories(absRoot, userRoot string, isServerMode bool) ([]st
 		return nil, err
 	}
 	var out []string
+	seen := make(map[string]bool)
+	addDir := func(p string) {
+		key := strings.ToLower(filepath.Clean(p))
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, p)
+		}
+	}
+
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if isSkippedDraftSubfolderName(e.Name()) {
 			continue
 		}
 		sub := filepath.Join(absRoot, e.Name())
+		if !isDirOrLinkedDir(sub, e) {
+			continue
+		}
 		if isServerMode {
 			if !isStrictChildOfRoot(userRoot, sub) || verifySymlinkConfinement(userRoot, sub) != nil {
 				continue
 			}
 		}
 		if hasAnyDraftContentFile(sub) {
-			out = append(out, sub)
+			addDir(sub)
+			continue
+		}
+		// Depth-2 scan for grouped draft folders (e.g. drama project subfolders containing episode drafts)
+		subEntries, subErr := os.ReadDir(sub)
+		if subErr != nil {
+			continue
+		}
+		for _, se := range subEntries {
+			if isSkippedDraftSubfolderName(se.Name()) {
+				continue
+			}
+			sub2 := filepath.Join(sub, se.Name())
+			if !isDirOrLinkedDir(sub2, se) {
+				continue
+			}
+			if isServerMode {
+				if !isStrictChildOfRoot(userRoot, sub2) || verifySymlinkConfinement(userRoot, sub2) != nil {
+					continue
+				}
+			}
+			if hasAnyDraftContentFile(sub2) {
+				addDir(sub2)
+			}
 		}
 	}
 	sort.Strings(out)
 	return out, nil
 }
 
+type fallbackDraftMeta struct {
+	DraftName  string
+	DurationUs int64
+	ModifiedAt string
+}
+
+func loadParentRootMetaLookup(absRoot string) map[string]fallbackDraftMeta {
+	lookup := make(map[string]fallbackDraftMeta)
+	raw, err := os.ReadFile(filepath.Join(absRoot, "root_meta_info.json"))
+	if err != nil || len(raw) == 0 {
+		return lookup
+	}
+	var doc map[string]any
+	if json.Unmarshal(raw, &doc) != nil || doc == nil {
+		return lookup
+	}
+	store, _ := doc["all_draft_store"].([]any)
+	for _, item := range store {
+		row, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		fold, _ := row["draft_fold_path"].(string)
+		name, _ := row["draft_name"].(string)
+		dur := parseMetaInt64(row["tm_duration"])
+		modMicro := parseMetaInt64(row["tm_draft_modified"])
+		var modStr string
+		if modMicro > 0 {
+			modStr = parseTimestampMicroOrSec(modMicro).UTC().Format(time.RFC3339)
+		}
+		entry := fallbackDraftMeta{
+			DraftName:  strings.TrimSpace(name),
+			DurationUs: dur,
+			ModifiedAt: modStr,
+		}
+		if strings.TrimSpace(fold) != "" {
+			cleanSlash := strings.ToLower(filepath.ToSlash(filepath.Clean(filepath.FromSlash(fold))))
+			lookup[cleanSlash] = entry
+			base := strings.ToLower(filepath.Base(filepath.FromSlash(fold)))
+			if base != "" && base != "." {
+				if _, exists := lookup["base:"+base]; !exists {
+					lookup["base:"+base] = entry
+				}
+			}
+		}
+	}
+	return lookup
+}
+
+func parseMetaInt64(v any) int64 {
+	switch x := v.(type) {
+	case json.Number:
+		if i, err := x.Int64(); err == nil {
+			return i
+		}
+		if f, err := x.Float64(); err == nil {
+			return int64(f)
+		}
+	case float64:
+		return int64(x)
+	case int64:
+		return x
+	case int:
+		return int64(x)
+	case string:
+		var parsed int64
+		_, _ = fmt.Sscanf(strings.TrimSpace(x), "%d", &parsed)
+		return parsed
+	}
+	return 0
+}
+
+func parseTimestampMicroOrSec(ts int64) time.Time {
+	if ts > 1e14 {
+		return time.UnixMicro(ts)
+	}
+	if ts > 1e11 {
+		return time.UnixMilli(ts)
+	}
+	return time.Unix(ts, 0)
+}
+
+func fastDraftSizeAndModTime(dir string) (int64, time.Time) {
+	var total int64
+	var latest time.Time
+	if fi, err := os.Stat(dir); err == nil {
+		latest = fi.ModTime()
+	}
+	// Resolve symlink/junction root so WalkDir measures actual draft contents cleanly
+	walkRoot := dir
+	if isJ, target := detectJunctionOrSymlink(dir); isJ && target != "" {
+		if fi, err := os.Stat(target); err == nil && fi.IsDir() {
+			walkRoot = target
+		}
+	}
+	_ = filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			nameLower := strings.ToLower(d.Name())
+			if nameLower == ".cache" || nameLower == "cache" || nameLower == ".locks" || nameLower == PortableAssetsSubdir {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if info, iErr := d.Info(); iErr == nil {
+			total += info.Size()
+			if info.ModTime().After(latest) {
+				latest = info.ModTime()
+			}
+		}
+		return nil
+	})
+	return total, latest
+}
+
 // inspectSingleDraft checks embedded material paths strictly via CheckEmbeddedMaterialFile (Critical #2: zero os.Stat oracle!)
-// and reads the draft losslessly via LoadRawJianyingDraft (supports encrypted drafts via jy-draftc.exe).
+// and reads the draft losslessly via LoadRawJianyingDraft (with draft_meta_info.json fallback for encrypted drafts).
 func (s *Service) inspectSingleDraft(userID, dir string) (JianyingDraftHealthItem, error) {
-	searchRoots := collectToolSearchRoots(s.stateDir)
+	item, _, err := s.inspectSingleDraftDetailed(userID, dir, collectToolSearchRoots(s.stateDir), nil)
+	return item, err
+}
+
+func (s *Service) inspectSingleDraftDetailed(userID, dir string, searchRoots []string, rootIndexMeta map[string]fallbackDraftMeta) (JianyingDraftHealthItem, int, error) {
+	isJunc, linkedTarget := detectJunctionOrSymlink(dir)
+	if s.sandbox.IsServerMode() && linkedTarget != "" {
+		linkedTarget = s.sandbox.DisplayPath(userID, linkedTarget)
+	}
+	sizeBytes, modTime := fastDraftSizeAndModTime(dir)
+	modAt := ""
+	if !modTime.IsZero() {
+		modAt = modTime.UTC().Format(time.RFC3339)
+	}
+
 	rawDraft, err := timeline.LoadRawJianyingDraft(dir, searchRoots...)
 	if err != nil {
-		return JianyingDraftHealthItem{}, err
+		// Fallback for encrypted Jianying 6+/7+ drafts (when jy-draftc.exe / videoeditor.dll is absent)
+		// or drafts whose metadata lives in draft_meta_info.json / root_meta_info.json!
+		metaItem, ok := s.fallbackInspectEncryptedOrMetaDraft(userID, dir, isJunc, linkedTarget, sizeBytes, modAt, rootIndexMeta)
+		if ok {
+			return metaItem, 0, nil
+		}
+		return JianyingDraftHealthItem{}, 0, err
 	}
 	sum := timeline.SummarizeRawDraft(rawDraft)
 
 	var missingPaths []string
+	missingUnused := 0
 	for _, m := range timeline.RawExtractMediaEntries(rawDraft.Doc) {
 		if strings.TrimSpace(m.Path) == "" {
 			continue
@@ -1363,12 +2263,17 @@ func (s *Service) inspectSingleDraft(userID, dir string) (JianyingDraftHealthIte
 		if m.Category != "videos" && m.Category != "audios" {
 			continue
 		}
-		if _, exists := s.sandbox.CheckEmbeddedMaterialFile(userID, m.Path); !exists && sum.InUseMaterialIDs[m.ID] {
-			disp := m.Path
-			if s.sandbox.IsServerMode() {
-				disp = filepath.Base(strings.ReplaceAll(m.Path, `\`, "/"))
+		_, exists := s.sandbox.CheckEmbeddedMaterialFile(userID, m.Path)
+		if !exists {
+			if sum.InUseMaterialIDs[m.ID] {
+				disp := m.Path
+				if s.sandbox.IsServerMode() {
+					disp = filepath.Base(strings.ReplaceAll(m.Path, `\`, "/"))
+				}
+				missingPaths = append(missingPaths, disp)
+			} else {
+				missingUnused++
 			}
-			missingPaths = append(missingPaths, disp)
 		}
 	}
 
@@ -1387,7 +2292,92 @@ func (s *Service) inspectSingleDraft(userID, dir string) (JianyingDraftHealthIte
 		Locked:            timeline.HasDraftLockFile(dir),
 		Encrypted:         sum.Encrypted,
 		ContentFile:       sum.ContentFileName,
-	}, nil
+		IsJunction:        isJunc,
+		LinkedTarget:      linkedTarget,
+		SizeBytes:         sizeBytes,
+		ModifiedAt:        modAt,
+	}, missingUnused, nil
+}
+
+func (s *Service) fallbackInspectEncryptedOrMetaDraft(
+	userID, dir string,
+	isJunc bool,
+	linkedTarget string,
+	sizeBytes int64,
+	defaultModAt string,
+	rootIndexMeta map[string]fallbackDraftMeta,
+) (JianyingDraftHealthItem, bool) {
+	if !hasAnyDraftContentFile(dir) {
+		return JianyingDraftHealthItem{}, false
+	}
+	contentFile := ""
+	encrypted := false
+	for _, cname := range []string{"draft_content.json", "draft_info.json"} {
+		cp := filepath.Join(dir, cname)
+		if isRegularFile(cp) {
+			contentFile = cname
+			if raw, err := os.ReadFile(cp); err == nil && len(strings.TrimSpace(string(raw))) > 0 {
+				if _, decErr := timeline.DecodeLosslessJSONObject(raw); decErr != nil {
+					encrypted = true
+				}
+			}
+			break
+		}
+	}
+	if contentFile == "" && isRegularFile(filepath.Join(dir, "draft_meta_info.json")) {
+		contentFile = "draft_meta_info.json"
+		encrypted = true
+	}
+
+	draftName := filepath.Base(dir)
+	var durationUs int64
+	modAt := defaultModAt
+
+	if metaRaw, err := os.ReadFile(filepath.Join(dir, "draft_meta_info.json")); err == nil {
+		if mDoc, decErr := timeline.DecodeLosslessJSONObject(metaRaw); decErr == nil {
+			if n, _ := mDoc["draft_name"].(string); strings.TrimSpace(n) != "" {
+				draftName = strings.TrimSpace(n)
+			}
+			if d := parseMetaInt64(mDoc["tm_duration"]); d > 0 {
+				durationUs = d
+			}
+			if modMicro := parseMetaInt64(mDoc["tm_draft_modified"]); modMicro > 0 {
+				modAt = parseTimestampMicroOrSec(modMicro).UTC().Format(time.RFC3339)
+			}
+		}
+	}
+	if rootIndexMeta != nil {
+		slashKey := strings.ToLower(filepath.ToSlash(filepath.Clean(dir)))
+		fb, ok := rootIndexMeta[slashKey]
+		if !ok {
+			fb, ok = rootIndexMeta["base:"+strings.ToLower(filepath.Base(dir))]
+		}
+		if ok {
+			if draftName == filepath.Base(dir) && fb.DraftName != "" {
+				draftName = fb.DraftName
+			}
+			if durationUs == 0 && fb.DurationUs > 0 {
+				durationUs = fb.DurationUs
+			}
+			if fb.ModifiedAt != "" && modAt == defaultModAt {
+				modAt = fb.ModifiedAt
+			}
+		}
+	}
+
+	return JianyingDraftHealthItem{
+		DraftName:    draftName,
+		DraftPath:    s.sandbox.DisplayPath(userID, dir),
+		Ratio:        "9:16",
+		DurationUs:   durationUs,
+		Locked:       timeline.HasDraftLockFile(dir),
+		Encrypted:    encrypted,
+		ContentFile:  contentFile,
+		IsJunction:   isJunc,
+		LinkedTarget: linkedTarget,
+		SizeBytes:    sizeBytes,
+		ModifiedAt:   modAt,
+	}, true
 }
 
 // computeDraftManifestAndMissing computes SHA-256 over draft files (excluding portable metadata/cache folders)

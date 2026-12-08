@@ -1344,3 +1344,338 @@
 .themeMiniCard:hover {
   border-color: var(--accent);
 }
+
+/* ---------------------------------------------------------------- v6.4 短剧风向与热歌雷达（TikTok 热榜 + 国内爆火题材深度拆解） */
+.radarSummaryStrip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+
+@container (max-width: 900px) {
+  .radarSummaryStrip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.radarStatCard {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-1);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.radarStatLabel {
+  font-size: var(--fs-11);
+  font-weight: 600;
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.radarStatVal {
+  font-size: var(--fs-20);
+  font-weight: 700;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.radarStatSub {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.regionPills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.regionPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--t-fast) var(--ease);
+}
+
+.regionPill:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.regionPillActive {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.regionCount {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: var(--r-full);
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.hashtagPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.hookBox {
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
+  font-size: var(--fs-12);
+  color: var(--text);
+  line-height: 1.48;
+}
+
+.hookLabel {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.engBarWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 78px;
+}
+
+.engBarTrack {
+  height: 5px;
+  border-radius: var(--r-full);
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.engBarFill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--success);
+}
+
+/* ---------------------------------------------------------------- 国内近期爆火题材 & 为什么火 深度拆解常驻面板 */
+.whyHotPanel {
+  border-radius: var(--r-lg);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  background:
+    radial-gradient(560px 220px at 98% 0%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 70%),
+    linear-gradient(155deg, var(--surface) 0%, var(--surface-2) 100%);
+  box-shadow: var(--shadow-1);
+  padding: var(--sp-4) var(--sp-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.whyHotHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.whyHotTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.whyHotMainTitle {
+  font-size: var(--fs-16);
+  font-weight: 700;
+  color: var(--text);
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.whyHotGenrePills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.whyHotGenrePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--t-fast) var(--ease);
+}
+
+.whyHotGenrePill:hover {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  color: var(--text);
+}
+
+.whyHotGenrePillActive {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 2px 10px -3px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.whyHotGrid3 {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr 1.15fr;
+  gap: var(--sp-3);
+}
+
+@container (max-width: 1020px) {
+  .whyHotGrid3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.whyHotBlock {
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.whyHotBlockHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--fs-13);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.whyHotBlockNum {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.whyHotReasonItem {
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  line-height: 1.52;
+}
+
+.whyHotReasonKey {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.whyHotRepChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.whyHotRepChip {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  transition: all var(--t-fast) var(--ease);
+}
+
+.whyHotRepChip:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.whyHotTipList {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+/* 中等窗口（如 1160×740）视口级自适应防裁切兜底 */
+@media (max-width: 1320px) {
+  .filterRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .searchWrap {
+    grid-column: span 2;
+  }
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .radarSummaryStrip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-2);
+  }
+  .radarStatCard {
+    padding: 10px 12px;
+  }
+  .whyHotPanel {
+    padding: var(--sp-3) var(--sp-4);
+  }
+  .whyHotGrid3 {
+    grid-template-columns: repeat(auto-fit, minmax(256px, 1fr));
+  }
+  .miniPlayerLeft {
+    max-width: 210px;
+  }
+}
+
+

@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -211,6 +214,7 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
 
         private bool coreReady;
         private bool bridgeAttached;
+        private bool lastNavigationSucceeded;
         private string loadedUrl = "";
 
         public string EngineKey
@@ -311,11 +315,15 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
                 coreReady = true;
             }
 
-            if (forceReload || !string.Equals(loadedUrl, safeUrl, StringComparison.OrdinalIgnoreCase))
+            if (forceReload || !lastNavigationSucceeded || !string.Equals(loadedUrl, safeUrl, StringComparison.OrdinalIgnoreCase))
             {
                 ShowStatus("正在加载 " + displayName + " (" + safeUrl + ")…");
                 loadedUrl = safeUrl;
                 webView.CoreWebView2.Navigate(safeUrl);
+            }
+            else
+            {
+                loadingOverlay.Visible = false;
             }
         }
 
@@ -347,7 +355,7 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
             return "http://127.0.0.1:" + expectedPort + "/";
         }
 
-        private void ShowStatus(string message)
+        public void ShowStatus(string message)
         {
             if (IsDisposed) return;
             loadingDesc.Text = message;
@@ -472,6 +480,7 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
         private void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
             if (IsDisposed) return;
+            lastNavigationSucceeded = e.IsSuccess;
             if (e.IsSuccess)
             {
                 loadingOverlay.Visible = false;
@@ -520,11 +529,19 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
 
         private CoreWebView2Environment sharedEnv;
         private string activeEngine = "tts1";
+        private string coreOrigin = "";
+        private int activationGen;
         private bool standaloneMode;
 
         public string ActiveEngine
         {
             get { return activeEngine; }
+        }
+
+        public string CoreOrigin
+        {
+            get { return coreOrigin; }
+            set { coreOrigin = value ?? ""; }
         }
 
         public TtsWorkspacePanel(string appBaseDir, Action toggleWindowModeCallback, Action<string> engineSwitchedCallback)
@@ -647,16 +664,174 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
         public void SetStandaloneMode(bool isStandalone)
         {
             standaloneMode = isStandalone;
-            btnPopout.Text = isStandalone ? "⤵ 停靠回工作台" : "🗗 独立大窗";
+            btnPopout.Text = standaloneMode ? "⤵ 停靠回工作台" : "🗗 独立大窗";
+        }
+
+        private static bool IsLocalPortAccepting(int port, int timeoutMs)
+        {
+            try
+            {
+                using (var client = new TcpClient())
+                {
+                    IAsyncResult ar = client.BeginConnect("127.0.0.1", port, null, null);
+                    bool signaled = ar.AsyncWaitHandle.WaitOne(timeoutMs);
+                    if (!signaled)
+                    {
+                        return false;
+                    }
+                    client.EndConnect(ar);
+                    return client.Connected;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static Task<string> RequestStartTtsBackendAsync(string origin, string engine)
+        {
+            string cleanOrigin = (origin ?? "").Trim().TrimEnd('/');
+            if (string.IsNullOrEmpty(cleanOrigin))
+            {
+                return Task.FromResult("");
+            }
+            return Task.Run(delegate
+            {
+                try
+                {
+                    string apiUrl = cleanOrigin + "/api/v1/tts/" + engine + "/start";
+                    byte[] body = Encoding.UTF8.GetBytes("{\"devicePolicy\":\"auto\"}");
+                    var req = (HttpWebRequest)WebRequest.Create(apiUrl);
+                    req.Method = "POST";
+                    req.ContentType = "application/json; charset=utf-8";
+                    req.Timeout = 40000;
+                    req.ReadWriteTimeout = 40000;
+                    req.Proxy = null;
+                    req.ContentLength = body.Length;
+                    using (Stream reqStream = req.GetRequestStream())
+                    {
+                        reqStream.Write(body, 0, body.Length);
+                    }
+                    using (req.GetResponse())
+                    {
+                        return "";
+                    }
+                }
+                catch (WebException wex)
+                {
+                    try
+                    {
+                        if (wex.Response != null)
+                        {
+                            using (Stream errStream = wex.Response.GetResponseStream())
+                            {
+                                if (errStream != null)
+                                {
+                                    using (var reader = new StreamReader(errStream, Encoding.UTF8))
+                                    {
+                                        string raw = reader.ReadToEnd();
+                                        Dictionary<string, object> obj = JsonHelper.ParseObject(raw);
+                                        string errMsg = JsonHelper.GetString(obj, "error", "");
+                                        if (string.IsNullOrEmpty(errMsg))
+                                        {
+                                            errMsg = JsonHelper.GetString(obj, "message", "");
+                                        }
+                                        if (!string.IsNullOrEmpty(errMsg))
+                                        {
+                                            return errMsg;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch
+                    {
+                    }
+                    return "";
+                }
+                catch
+                {
+                    return "";
+                }
+            });
         }
 
         public async Task ActivateEngineAsync(string engine, string targetUrl, bool forceReload)
         {
             if (IsDisposed) return;
             string norm = string.Equals(engine, "tts2", StringComparison.OrdinalIgnoreCase) ? "tts2" : "tts1";
+            int myGen = ++activationGen;
             activeEngine = norm;
 
             UpdateHeaderHighlight();
+
+            TtsEngineWebViewPane activePane;
+            int targetPort;
+            string resolvedUrl;
+            if (norm == "tts2")
+            {
+                tts1Pane.Visible = false;
+                tts2Pane.Visible = true;
+                tts2Pane.BringToFront();
+                activePane = tts2Pane;
+                targetPort = 8808;
+                resolvedUrl = string.IsNullOrWhiteSpace(targetUrl) ? "http://127.0.0.1:8808/" : targetUrl;
+            }
+            else
+            {
+                tts2Pane.Visible = false;
+                tts1Pane.Visible = true;
+                tts1Pane.BringToFront();
+                activePane = tts1Pane;
+                targetPort = 7860;
+                resolvedUrl = string.IsNullOrWhiteSpace(targetUrl) ? "http://127.0.0.1:7860/" : targetUrl;
+            }
+
+            if (onEngineSwitched != null)
+            {
+                onEngineSwitched(activeEngine);
+            }
+
+            bool portAlive = await Task.Run(delegate { return IsLocalPortAccepting(targetPort, 250); });
+            if (IsDisposed || myGen != activationGen) return;
+
+            if (!portAlive)
+            {
+                activePane.ShowStatus("正在自动启动本地配音模型，请稍候…");
+                Task<string> startTask = RequestStartTtsBackendAsync(coreOrigin, norm);
+
+                DateTime deadline = DateTime.UtcNow.AddSeconds(35);
+                while (DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(600);
+                    if (IsDisposed || myGen != activationGen) return;
+
+                    portAlive = await Task.Run(delegate { return IsLocalPortAccepting(targetPort, 250); });
+                    if (IsDisposed || myGen != activationGen) return;
+                    if (portAlive)
+                    {
+                        break;
+                    }
+                    if (startTask != null && startTask.IsCompleted)
+                    {
+                        string startErr = "";
+                        try { startErr = startTask.Result ?? ""; } catch { }
+                        if (!string.IsNullOrEmpty(startErr))
+                        {
+                            activePane.ShowStatus("本地配音模型未能自动启动：" + startErr + "\n请先在运行库管理中心挂载对应模型目录，然后点击上方「刷新」。");
+                            return;
+                        }
+                    }
+                }
+
+                if (!portAlive)
+                {
+                    activePane.ShowStatus("等待本地配音模型端口（127.0.0.1:" + targetPort + "）就绪超时（35 秒）。\n模型首次加载权重可能较慢，请稍候点击上方「刷新」重试。");
+                    return;
+                }
+            }
 
             if (sharedEnv == null)
             {
@@ -665,43 +840,16 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
                     "HuahuaToolbox", "WebView2-TTS");
                 Directory.CreateDirectory(userData);
                 sharedEnv = await CoreWebView2Environment.CreateAsync(null, userData, new CoreWebView2EnvironmentOptions());
-                if (IsDisposed) return;
+                if (IsDisposed || myGen != activationGen) return;
             }
 
-            if (norm == "tts2")
-            {
-                tts1Pane.Visible = false;
-                tts2Pane.Visible = true;
-                tts2Pane.BringToFront();
-                string u = string.IsNullOrWhiteSpace(targetUrl) ? "http://127.0.0.1:8808/" : targetUrl;
-                await tts2Pane.EnsureLoadedAsync(sharedEnv, u, forceReload);
-            }
-            else
-            {
-                tts2Pane.Visible = false;
-                tts1Pane.Visible = true;
-                tts1Pane.BringToFront();
-                string u = string.IsNullOrWhiteSpace(targetUrl) ? "http://127.0.0.1:7860/" : targetUrl;
-                await tts1Pane.EnsureLoadedAsync(sharedEnv, u, forceReload);
-            }
-
-            if (onEngineSwitched != null)
-            {
-                onEngineSwitched(activeEngine);
-            }
+            await activePane.EnsureLoadedAsync(sharedEnv, resolvedUrl, forceReload);
         }
 
         public void ReloadActive()
         {
             if (IsDisposed) return;
-            if (activeEngine == "tts2")
-            {
-                tts2Pane.Reload();
-            }
-            else
-            {
-                tts1Pane.Reload();
-            }
+            Task ignored = ActivateEngineAsync(activeEngine, "", true);
         }
 
         private void UpdateHeaderHighlight()
@@ -744,7 +892,21 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
         private TtsWorkspacePanel panel;
         private Form standaloneForm;
         private bool isDocked;
+        private string coreOrigin = "";
         private Rectangle lastDockBounds = Rectangle.Empty;
+
+        public string CoreOrigin
+        {
+            get { return coreOrigin; }
+            set
+            {
+                coreOrigin = value ?? "";
+                if (panel != null && !panel.IsDisposed)
+                {
+                    panel.CoreOrigin = coreOrigin;
+                }
+            }
+        }
 
         public string ActiveEngine
         {
@@ -772,6 +934,10 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
                     NotifyState(eng, isDocked ? "dock" : "window", true);
                 });
             }
+            string resolvedOrigin = !string.IsNullOrEmpty(coreOrigin)
+                ? coreOrigin
+                : (ownerShell != null ? ownerShell.CoreOrigin : "");
+            panel.CoreOrigin = resolvedOrigin;
             return panel;
         }
 

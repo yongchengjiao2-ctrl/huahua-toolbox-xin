@@ -183,6 +183,63 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 		writeJSONResp(w, http.StatusOK, map[string]any{"ok": true, "meta": s.ReloadAudioLibrary()})
 	}))
 
+	mux.HandleFunc("/api/v1/creation/audio-library/mirror-config", wrap(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			writeJSONResp(w, http.StatusOK, map[string]any{
+				"ok":     true,
+				"config": s.GetAudioMirrorConfig(),
+			})
+		case http.MethodPost, http.MethodPut:
+			var in AudioMirrorConfig
+			if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
+				writeJSONResp(w, http.StatusBadRequest, map[string]any{"error": "曲库镜像配置格式无效"})
+				return
+			}
+			saved, err := s.SaveAudioMirrorConfig(in)
+			if err != nil {
+				writeCreationErr(w, err)
+				return
+			}
+			writeJSONResp(w, http.StatusOK, map[string]any{"ok": true, "config": saved})
+		default:
+			writeJSONResp(w, http.StatusMethodNotAllowed, map[string]any{"error": "GET, POST or PUT required"})
+		}
+	}))
+
+	mux.HandleFunc("/api/v1/creation/audio-library/export-index", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSONResp(w, http.StatusMethodNotAllowed, map[string]any{"error": "GET required"})
+			return
+		}
+		raw, _, err := s.ExportAudioIndexBytes()
+		if err != nil {
+			writeCreationErr(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=120")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(raw)
+	})
+
+	mux.HandleFunc("/api/v1/creation/audio-library/sync-from-cloud", wrap(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSONResp(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+			return
+		}
+		var req struct {
+			ServerURL string `json:"serverUrl"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req)
+		res, err := s.SyncAudioIndexFromCloud(r.Context(), req.ServerURL)
+		if err != nil {
+			writeCreationErr(w, err)
+			return
+		}
+		writeJSONResp(w, http.StatusOK, res)
+	}))
+
 	mux.HandleFunc("/api/v1/creation/audio-library/cues", wrap(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			var req struct {
@@ -254,14 +311,23 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 		q := r.URL.Query()
 		page, _ := strconv.Atoi(q.Get("page"))
 		pageSize, _ := strconv.Atoi(q.Get("pageSize"))
+		uid, _, role := actorFromReq(r)
+		if s.mode == "local" && (uid == "" || uid == "local-admin") {
+			if qUID := strings.TrimSpace(q.Get("userId")); qUID != "" {
+				uid = qUID
+			}
+		}
+		isAdmin := strings.EqualFold(role, "admin") && !(s.mode == "local" && uid != "local-admin" && strings.TrimSpace(r.Header.Get("X-Huahua-User-Role")) == "")
 		res := s.QueryCloudAudio(CloudAudioQueryOptions{
-			Query:    q.Get("q"),
-			Kind:     q.Get("kind"),
-			Category: q.Get("category"),
-			Market:   q.Get("market"),
-			Sort:     q.Get("sort"),
-			Page:     page,
-			PageSize: pageSize,
+			Query:        q.Get("q"),
+			Kind:         q.Get("kind"),
+			Category:     q.Get("category"),
+			Market:       q.Get("market"),
+			Sort:         q.Get("sort"),
+			Page:         page,
+			PageSize:     pageSize,
+			CallerUserID: uid,
+			IsAdmin:      isAdmin,
 		})
 		writeJSONResp(w, http.StatusOK, res)
 	}
@@ -292,6 +358,12 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 		defer f.Close()
 
 		uid, uname, _ := actorFromReq(r)
+		if formUID := strings.TrimSpace(r.FormValue("userId")); formUID != "" && (uid == "" || (s.mode == "local" && uid == "local-admin")) {
+			uid = formUID
+			if uname == "" || uname == "local-admin" {
+				uname = formUID
+			}
+		}
 		if formName := strings.TrimSpace(r.FormValue("uploadedByName")); formName != "" && (uname == "" || uname == "local-admin") {
 			uname = formName
 		}
@@ -303,22 +375,30 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 		} else if rawTags != "" {
 			tags = []string{rawTags}
 		}
+		vis := strings.TrimSpace(r.FormValue("visibility"))
+		if vis == "" {
+			vis = strings.TrimSpace(r.URL.Query().Get("visibility"))
+		}
 
 		track, dedup, err := s.UploadCloudAudioFromReader(r.Context(), uid, uname, hdr.Filename, f, CloudAudioUploadMeta{
-			Title:    r.FormValue("title"),
-			Artist:   r.FormValue("artist"),
-			Kind:     r.FormValue("kind"),
-			Category: r.FormValue("category"),
-			Market:   r.FormValue("market"),
-			DramaRef: r.FormValue("dramaRef"),
-			BPM:      bpm,
-			Tags:     tags,
+			Title:      r.FormValue("title"),
+			Artist:     r.FormValue("artist"),
+			Kind:       r.FormValue("kind"),
+			Category:   r.FormValue("category"),
+			Market:     r.FormValue("market"),
+			DramaRef:   r.FormValue("dramaRef"),
+			BPM:        bpm,
+			Tags:       tags,
+			Visibility: vis,
 		})
 		if err != nil {
 			writeCreationErr(w, err)
 			return
 		}
 		msg := "已上传并共享至云端音乐音效库"
+		if track != nil && track.Visibility == "local" {
+			msg = "已上传并保存至个人私存云端曲库"
+		}
 		if dedup {
 			msg = "云端曲库已存在相同音频（SHA-256 秒传去重）"
 		}
@@ -340,6 +420,9 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 			writeJSONResp(w, http.StatusBadRequest, map[string]any{"error": "推送本地音轨参数无效"})
 			return
 		}
+		if strings.TrimSpace(req.Visibility) == "" {
+			req.Visibility = strings.TrimSpace(r.URL.Query().Get("visibility"))
+		}
 		uid, uname, _ := actorFromReq(r)
 		track, dedup, err := s.PushLocalAudioToCloud(r.Context(), uid, uname, req)
 		if err != nil {
@@ -347,6 +430,9 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 			return
 		}
 		msg := "已将本地音轨上传共享到云端曲库"
+		if track != nil && track.Visibility == "local" {
+			msg = "已将本地音轨上传至个人私存云端曲库"
+		}
 		if dedup {
 			msg = "云端曲库已存在完全相同的音轨（SHA-256 去重命中）"
 		}
@@ -424,9 +510,11 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 			writeJSONResp(w, http.StatusBadRequest, map[string]any{"error": "热门音乐匹配参数无效"})
 			return
 		}
+		uid, _, role := actorFromReq(r)
+		isAdmin := strings.EqualFold(role, "admin")
 		writeJSONResp(w, http.StatusOK, map[string]any{
 			"ok":      true,
-			"matches": s.MatchTrendingTracks(req.Items),
+			"matches": s.MatchTrendingTracksForActor(req.Items, uid, isAdmin),
 		})
 	}))
 

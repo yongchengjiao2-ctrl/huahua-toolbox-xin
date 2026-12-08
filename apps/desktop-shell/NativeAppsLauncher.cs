@@ -10,6 +10,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace HuahuaToolboxV6
 {
@@ -813,12 +814,274 @@ namespace HuahuaToolboxV6
             return LaunchHuahuaFilm(owner, baseDir);
         }
 
+        private static void EnsureLxMusicLicenseAccepted(string exePath, IEnumerable<string> dataDirs)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var targets = new List<KeyValuePair<string, bool>>();
+
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (!string.IsNullOrEmpty(appData))
+            {
+                string roamed = Path.Combine(appData, "lx-music-desktop", "LxDatas");
+                if (seen.Add(roamed))
+                {
+                    targets.Add(new KeyValuePair<string, bool>(roamed, true));
+                }
+            }
+
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrEmpty(localApp))
+            {
+                string playerLxDatas = Path.Combine(localApp, "HuahuaToolbox", "Music", "Player", "LxDatas");
+                if (seen.Add(playerLxDatas))
+                {
+                    targets.Add(new KeyValuePair<string, bool>(playerLxDatas, true));
+                }
+
+                string altLxDatas = Path.Combine(localApp, "HuahuaToolbox", "lx-music-data", "LxDatas");
+                if (seen.Add(altLxDatas))
+                {
+                    targets.Add(new KeyValuePair<string, bool>(altLxDatas, true));
+                }
+            }
+
+            if (dataDirs != null)
+            {
+                foreach (string d in dataDirs)
+                {
+                    if (string.IsNullOrWhiteSpace(d)) continue;
+                    string customLxDatas = Path.Combine(d.Trim(), "LxDatas");
+                    if (seen.Add(customLxDatas))
+                    {
+                        targets.Add(new KeyValuePair<string, bool>(customLxDatas, true));
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath))
+            {
+                string exeDir = Path.GetDirectoryName(exePath);
+                if (!string.IsNullOrEmpty(exeDir))
+                {
+                    string portableParent = Path.Combine(exeDir, "portable");
+                    string portableLxDatas = Path.Combine(portableParent, "LxDatas");
+                    if (seen.Add(portableLxDatas))
+                    {
+                        // Only create portable\LxDatas if <exeDir>\portable already exists so non-portable installs stay non-portable
+                        targets.Add(new KeyValuePair<string, bool>(portableLxDatas, Directory.Exists(portableParent)));
+                    }
+                }
+            }
+
+            var serializer = new JavaScriptSerializer();
+            serializer.MaxJsonLength = int.MaxValue;
+            Encoding utf8NoBom = new UTF8Encoding(false);
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                string lxDatasDir = targets[i].Key;
+                bool allowCreate = targets[i].Value;
+                try
+                {
+                    if (!Directory.Exists(lxDatasDir))
+                    {
+                        if (!allowCreate) continue;
+                        Directory.CreateDirectory(lxDatasDir);
+                    }
+
+                    // 1. LX Music v2 config_v2.json ("common.isAgreePact": true)
+                    string cfgV2Path = Path.Combine(lxDatasDir, "config_v2.json");
+                    try
+                    {
+                        if (File.Exists(cfgV2Path))
+                        {
+                            string rawV2 = File.ReadAllText(cfgV2Path, Encoding.UTF8);
+                            Dictionary<string, object> dictV2 = null;
+                            if (!string.IsNullOrWhiteSpace(rawV2))
+                            {
+                                dictV2 = serializer.DeserializeObject(rawV2) as Dictionary<string, object>;
+                            }
+                            if (dictV2 == null)
+                            {
+                                dictV2 = new Dictionary<string, object>();
+                            }
+                            dictV2["common.isAgreePact"] = true;
+                            object nestedCommonObj;
+                            if (dictV2.TryGetValue("common", out nestedCommonObj))
+                            {
+                                var nestedCommon = nestedCommonObj as Dictionary<string, object>;
+                                if (nestedCommon != null)
+                                {
+                                    nestedCommon["isAgreePact"] = true;
+                                }
+                            }
+                            File.WriteAllText(cfgV2Path, serializer.Serialize(dictV2), utf8NoBom);
+                        }
+                        else
+                        {
+                            File.WriteAllText(cfgV2Path, "{\"common.isAgreePact\":true}", utf8NoBom);
+                        }
+                    }
+                    catch { }
+
+                    // 2. LX Music v1 / legacy config.json (common.isAgreePact = true & setting.isAgreePact = true)
+                    string cfgV1Path = Path.Combine(lxDatasDir, "config.json");
+                    try
+                    {
+                        Dictionary<string, object> dictV1 = null;
+                        if (File.Exists(cfgV1Path))
+                        {
+                            string rawV1 = File.ReadAllText(cfgV1Path, Encoding.UTF8);
+                            if (!string.IsNullOrWhiteSpace(rawV1))
+                            {
+                                dictV1 = serializer.DeserializeObject(rawV1) as Dictionary<string, object>;
+                            }
+                        }
+                        if (dictV1 == null)
+                        {
+                            dictV1 = new Dictionary<string, object>();
+                        }
+
+                        dictV1["common.isAgreePact"] = true;
+                        dictV1["setting.isAgreePact"] = true;
+
+                        object commonObj;
+                        Dictionary<string, object> commonDict = null;
+                        if (dictV1.TryGetValue("common", out commonObj))
+                        {
+                            commonDict = commonObj as Dictionary<string, object>;
+                        }
+                        if (commonDict == null)
+                        {
+                            commonDict = new Dictionary<string, object>();
+                            dictV1["common"] = commonDict;
+                        }
+                        commonDict["isAgreePact"] = true;
+
+                        object settingObj;
+                        Dictionary<string, object> settingDict = null;
+                        if (dictV1.TryGetValue("setting", out settingObj))
+                        {
+                            settingDict = settingObj as Dictionary<string, object>;
+                        }
+                        if (settingDict == null)
+                        {
+                            settingDict = new Dictionary<string, object>();
+                            dictV1["setting"] = settingDict;
+                        }
+                        settingDict["isAgreePact"] = true;
+
+                        File.WriteAllText(cfgV1Path, serializer.Serialize(dictV1), utf8NoBom);
+                    }
+                    catch { }
+                }
+                catch { }
+            }
+        }
+
+        private static bool IsLxMusicProtocolRegistered()
+        {
+            try
+            {
+                using (RegistryKey hkcu = Registry.CurrentUser.OpenSubKey(@"Software\Classes\lxmusic"))
+                {
+                    if (hkcu != null) return true;
+                }
+            }
+            catch { }
+            try
+            {
+                using (RegistryKey hkcr = Registry.ClassesRoot.OpenSubKey("lxmusic"))
+                {
+                    if (hkcr != null) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static void TriggerLxMusicSchemeSearchPlay(string exePath, string searchQuery, string safeTitle, string safeArtist, bool autoPlay, int delayMs)
+        {
+            if (string.IsNullOrWhiteSpace(searchQuery))
+            {
+                return;
+            }
+            string directSchemeUrl = "lxmusic://music/searchPlay/" + Uri.EscapeDataString(searchQuery);
+            var schemeData = new Dictionary<string, object>();
+            schemeData["name"] = string.IsNullOrEmpty(safeTitle) ? searchQuery : safeTitle;
+            if (!string.IsNullOrEmpty(safeArtist))
+            {
+                schemeData["singer"] = safeArtist;
+            }
+            schemeData["playLater"] = !autoPlay;
+            string jsonSchemeUrl = "lxmusic://music/searchPlay?data=" + Uri.EscapeDataString(JsonHelper.Serialize(schemeData));
+            bool protocolRegistered = IsLxMusicProtocolRegistered();
+
+            Task bgTask = Task.Run(async delegate
+            {
+                try
+                {
+                    if (delayMs > 0)
+                    {
+                        await Task.Delay(delayMs);
+                    }
+                    if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
+                    {
+                        var cliPsi = new ProcessStartInfo(exePath)
+                        {
+                            Arguments = "--url=\"" + directSchemeUrl + "\"",
+                            WorkingDirectory = Path.GetDirectoryName(exePath),
+                            UseShellExecute = false
+                        };
+                        using (Process.Start(cliPsi))
+                        {
+                        }
+                    }
+                    else if (protocolRegistered)
+                    {
+                        try
+                        {
+                            using (Process.Start(new ProcessStartInfo(directSchemeUrl) { UseShellExecute = true }))
+                            {
+                            }
+                        }
+                        catch
+                        {
+                            using (Process.Start(new ProcessStartInfo(jsonSchemeUrl) { UseShellExecute = true }))
+                            {
+                            }
+                        }
+                    }
+                    if (protocolRegistered && !string.IsNullOrEmpty(exePath))
+                    {
+                        try
+                        {
+                            await Task.Delay(250);
+                            using (Process.Start(new ProcessStartInfo(directSchemeUrl) { UseShellExecute = true }))
+                            {
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            });
+            bgTask.ContinueWith(
+                delegate(Task t) { Exception ignored = t.Exception; if (ignored != null) { } },
+                TaskContinuationOptions.OnlyOnFaulted);
+        }
+
         public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon)
         {
-            return LaunchLxMusic(owner, baseDir, appIcon, "", "", "");
+            return LaunchLxMusic(owner, baseDir, appIcon, "", "", "", true);
         }
 
         public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon, string query, string title, string artist)
+        {
+            return LaunchLxMusic(owner, baseDir, appIcon, query, title, artist, true);
+        }
+
+        public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon, string query, string title, string artist, bool autoPlay)
         {
             string exe = RuntimeLinksStore.ResolveLxMusicExe(baseDir);
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
@@ -841,9 +1104,16 @@ namespace HuahuaToolboxV6
                 string musicRoot = GetMusicDataRoot();
                 string playerDir = Path.Combine(musicRoot, "Player");
                 string dailyDir = Path.Combine(musicRoot, "HomeDaily");
+                string altDataDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "HuahuaToolbox",
+                    "lx-music-data");
                 string sourceFile = GetMusicSourceFile();
                 Directory.CreateDirectory(playerDir);
                 Directory.CreateDirectory(dailyDir);
+                try { Directory.CreateDirectory(altDataDir); } catch { }
+
+                EnsureLxMusicLicenseAccepted(exe, new string[] { playerDir, altDataDir });
 
                 string safeTitle = (title ?? "").Trim();
                 string safeArtist = (artist ?? "").Trim();
@@ -855,13 +1125,18 @@ namespace HuahuaToolboxV6
                         : (safeTitle + " " + safeArtist).Trim();
                 }
 
+                string deepLinkUrl = "";
                 if (!string.IsNullOrEmpty(searchQuery))
                 {
+                    deepLinkUrl = "lxmusic://music/searchPlay/" + Uri.EscapeDataString(searchQuery);
+                    try { Clipboard.SetText(searchQuery); } catch { }
+
                     var reqPayload = new Dictionary<string, object>();
                     reqPayload["query"] = searchQuery;
                     reqPayload["title"] = string.IsNullOrEmpty(safeTitle) ? searchQuery : safeTitle;
                     reqPayload["artist"] = safeArtist;
-                    reqPayload["autoPlay"] = true;
+                    reqPayload["autoPlay"] = autoPlay;
+                    reqPayload["schemeUrl"] = deepLinkUrl;
                     reqPayload["requestedAt"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
                     string reqJson = JsonHelper.Serialize(reqPayload);
 
@@ -873,21 +1148,35 @@ namespace HuahuaToolboxV6
 
                     try
                     {
-                        string altDataDir = Path.Combine(
-                            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                            "HuahuaToolbox",
-                            "lx-music-data");
-                        Directory.CreateDirectory(altDataDir);
                         File.WriteAllText(Path.Combine(altDataDir, "huahua-play-request.json"), reqJson, new UTF8Encoding(false));
                     }
                     catch { }
                 }
+
+                bool wasRunning = false;
+                try
+                {
+                    Process[] running = Process.GetProcessesByName("lx-music-desktop");
+                    if (running != null)
+                    {
+                        wasRunning = running.Length > 0;
+                        for (int i = 0; i < running.Length; i++)
+                        {
+                            try { running[i].Dispose(); } catch { }
+                        }
+                    }
+                }
+                catch { }
 
                 var psi = new ProcessStartInfo(exe)
                 {
                     UseShellExecute = false,
                     WorkingDirectory = Path.GetDirectoryName(exe)
                 };
+                if (!string.IsNullOrEmpty(deepLinkUrl))
+                {
+                    psi.Arguments = "--url=\"" + deepLinkUrl + "\"";
+                }
                 psi.EnvironmentVariables["HUAHUA_MUSIC_DATA"] = playerDir;
                 psi.EnvironmentVariables["HUAHUA_MUSIC_DAILY"] = dailyDir;
                 if (File.Exists(sourceFile))
@@ -897,10 +1186,10 @@ namespace HuahuaToolboxV6
                 if (!string.IsNullOrEmpty(searchQuery))
                 {
                     psi.EnvironmentVariables["HUAHUA_MUSIC_SEARCH"] = searchQuery;
-                    psi.EnvironmentVariables["HUAHUA_MUSIC_AUTOPLAY"] = "1";
+                    psi.EnvironmentVariables["HUAHUA_MUSIC_AUTOPLAY"] = autoPlay ? "1" : "0";
                 }
 
-                // LX Music is Electron single-instance; re-invoking restores hidden/minimized windows automatically.
+                // LX Music is Electron single-instance; re-invoking restores hidden/minimized windows and forwards --url deep link.
                 using (Process launched = Process.Start(psi))
                 {
                     if (launched == null)
@@ -908,6 +1197,12 @@ namespace HuahuaToolboxV6
                         return new NativeLaunchResult { Ok = false, Path = exe, Error = "无法拉起洛雪音乐进程" };
                     }
                 }
+
+                if (!string.IsNullOrEmpty(searchQuery))
+                {
+                    TriggerLxMusicSchemeSearchPlay(exe, searchQuery, safeTitle, safeArtist, autoPlay, wasRunning ? 280 : 2300);
+                }
+
                 return new NativeLaunchResult { Ok = true, Path = exe, Error = "" };
             }
             catch (Exception ex)
@@ -1244,6 +1539,373 @@ namespace HuahuaToolboxV6
             });
         }
 
+        public static string GetTiktokDownloaderConfigFilePath()
+        {
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            return Path.Combine(localApp, "HuahuaToolboxV6", "config", "tiktok-downloader-path.txt");
+        }
+
+        private static string TryNormalizeTiktokExeCandidate(string rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) return "";
+            string clean = rawPath.Trim().Trim('"');
+            try
+            {
+                if (File.Exists(clean))
+                {
+                    return Path.GetFullPath(clean);
+                }
+                if (Directory.Exists(clean))
+                {
+                    string[] named = new[]
+                    {
+                        Path.Combine(clean, "TikTok短剧下载器.exe"),
+                        Path.Combine(clean, "tiktok-drama-downloader.exe")
+                    };
+                    for (int i = 0; i < named.Length; i++)
+                    {
+                        if (File.Exists(named[i])) return Path.GetFullPath(named[i]);
+                    }
+                    string picked = PickBestExeFromDirectory(clean);
+                    if (!string.IsNullOrEmpty(picked)) return picked;
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static string PickBestExeFromDirectory(string dir)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return "";
+            try
+            {
+                string[] exes = Directory.GetFiles(dir, "*.exe", SearchOption.TopDirectoryOnly);
+                if (exes == null || exes.Length == 0) return "";
+                string fallbackAny = "";
+                for (int i = 0; i < exes.Length; i++)
+                {
+                    string f = exes[i];
+                    string fn = Path.GetFileName(f) ?? "";
+                    if (fn.StartsWith("unins", StringComparison.OrdinalIgnoreCase) ||
+                        fn.StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase) ||
+                        fn.IndexOf("elevate", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        continue;
+                    }
+                    if (fn.IndexOf("TikTok", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        fn.IndexOf("短剧下载", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        return Path.GetFullPath(f);
+                    }
+                    if (string.IsNullOrEmpty(fallbackAny))
+                    {
+                        fallbackAny = Path.GetFullPath(f);
+                    }
+                }
+                return fallbackAny;
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        public static void SaveTiktokDownloaderPath(string exePath)
+        {
+            if (string.IsNullOrWhiteSpace(exePath)) return;
+            string clean = exePath.Trim().Trim('"');
+            Encoding utf8NoBom = new UTF8Encoding(false);
+            string primaryCfg = GetTiktokDownloaderConfigFilePath();
+            try
+            {
+                string dir = Path.GetDirectoryName(primaryCfg);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(primaryCfg, clean, utf8NoBom);
+            }
+            catch { }
+
+            try
+            {
+                string dataRootCfg = Path.Combine(RuntimeLinksStore.GetDataRoot(), "config", "tiktok-downloader-path.txt");
+                if (!string.Equals(dataRootCfg, primaryCfg, StringComparison.OrdinalIgnoreCase))
+                {
+                    string d2 = Path.GetDirectoryName(dataRootCfg);
+                    if (!string.IsNullOrEmpty(d2)) Directory.CreateDirectory(d2);
+                    File.WriteAllText(dataRootCfg, clean, utf8NoBom);
+                }
+            }
+            catch { }
+
+            RuntimeLinksStore.SaveLink("tiktok-downloader", clean);
+        }
+
+        public static string ResolveTiktokDownloaderExe(string customExePath = null, string appBaseDir = null)
+        {
+            // 1. customExePath (if provided and exists)
+            string fromCustom = TryNormalizeTiktokExeCandidate(customExePath);
+            if (!string.IsNullOrEmpty(fromCustom)) return fromCustom;
+
+            string baseDir = string.IsNullOrWhiteSpace(appBaseDir)
+                ? AppDomain.CurrentDomain.BaseDirectory
+                : appBaseDir.Trim();
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string progFiles86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+
+            // 2. Saved path in %LOCALAPPDATA%\HuahuaToolboxV6\config\tiktok-downloader-path.txt
+            string[] savedCfgFiles = new[]
+            {
+                GetTiktokDownloaderConfigFilePath(),
+                Path.Combine(RuntimeLinksStore.GetDataRoot(), "config", "tiktok-downloader-path.txt")
+            };
+            for (int i = 0; i < savedCfgFiles.Length; i++)
+            {
+                try
+                {
+                    string cfgFile = savedCfgFiles[i];
+                    if (!string.IsNullOrEmpty(cfgFile) && File.Exists(cfgFile))
+                    {
+                        string savedRaw = File.ReadAllText(cfgFile, Encoding.UTF8);
+                        string validSaved = TryNormalizeTiktokExeCandidate(savedRaw);
+                        if (!string.IsNullOrEmpty(validSaved)) return validSaved;
+                    }
+                }
+                catch { }
+            }
+
+            string fromLink = TryNormalizeTiktokExeCandidate(RuntimeLinksStore.ReadLink("tiktok-downloader"));
+            if (!string.IsNullOrEmpty(fromLink)) return fromLink;
+
+            // 3. Installed app locations
+            var installedCandidates = new List<string>
+            {
+                Path.Combine(localApp, "Programs", "tiktok-drama-downloader", "TikTok短剧下载器.exe"),
+                Path.Combine(localApp, "Programs", "tiktok-drama-downloader", "tiktok-drama-downloader.exe"),
+                Path.Combine(localApp, "Programs", "TikTok短剧下载器", "TikTok短剧下载器.exe"),
+                Path.Combine(progFiles, "TikTok短剧下载器", "TikTok短剧下载器.exe"),
+                Path.Combine(progFiles86, "TikTok短剧下载器", "TikTok短剧下载器.exe"),
+                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "TikTok短剧下载器.exe"),
+                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "tiktok-drama-downloader.exe")
+            };
+            string cur = baseDir;
+            for (int i = 0; i < 5 && !string.IsNullOrEmpty(cur); i++)
+            {
+                installedCandidates.Add(Path.Combine(cur, "tools", "tiktok-drama-downloader", "TikTok短剧下载器.exe"));
+                cur = Path.GetDirectoryName(cur);
+            }
+            for (int i = 0; i < installedCandidates.Count; i++)
+            {
+                string cand = installedCandidates[i];
+                if (!string.IsNullOrWhiteSpace(cand))
+                {
+                    try
+                    {
+                        if (File.Exists(cand)) return Path.GetFullPath(cand);
+                    }
+                    catch { }
+                }
+            }
+
+            // 4. Scan %LOCALAPPDATA%\Programs one level deep for *tiktok*/*.exe or *短剧下载*/*.exe,
+            //    and check user's known D-drive build/installer path.
+            string programsRoot = Path.Combine(localApp, "Programs");
+            if (Directory.Exists(programsRoot))
+            {
+                try
+                {
+                    string[] subDirs = Directory.GetDirectories(programsRoot);
+                    for (int i = 0; i < subDirs.Length; i++)
+                    {
+                        string dirName = Path.GetFileName(subDirs[i]) ?? "";
+                        if (dirName.IndexOf("tiktok", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            dirName.IndexOf("短剧下载", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            string foundInSub = PickBestExeFromDirectory(subDirs[i]);
+                            if (!string.IsNullOrEmpty(foundInSub)) return foundInSub;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            string dDriveKnownSetup = @"D:\花花工具箱重构\build\tiktok-drama-downloader\dist\TikTok短剧下载器-Setup-2.2.0-x64.exe";
+            try
+            {
+                if (File.Exists(dDriveKnownSetup))
+                {
+                    return Path.GetFullPath(dDriveKnownSetup);
+                }
+                string dDriveDistDir = @"D:\花花工具箱重构\build\tiktok-drama-downloader\dist";
+                if (Directory.Exists(dDriveDistDir))
+                {
+                    string[] distExes = Directory.GetFiles(dDriveDistDir, "*.exe", SearchOption.TopDirectoryOnly);
+                    Array.Sort(distExes, StringComparer.OrdinalIgnoreCase);
+                    for (int i = distExes.Length - 1; i >= 0; i--)
+                    {
+                        string fn = Path.GetFileName(distExes[i]) ?? "";
+                        if (fn.IndexOf("TikTok", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            fn.IndexOf("短剧下载", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            return Path.GetFullPath(distExes[i]);
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return "";
+        }
+
+        private static string PromptPickTiktokDownloaderFile(IWin32Window owner, string initialPath)
+        {
+            using (var dlg = new OpenFileDialog())
+            {
+                dlg.Title = "请选择 TikTok短剧下载器.exe 或安装包";
+                dlg.Filter = "TikTok短剧下载器或安装包 (*.exe)|*.exe|所有文件 (*.*)|*.*";
+                dlg.Multiselect = false;
+                dlg.CheckFileExists = true;
+                if (!string.IsNullOrWhiteSpace(initialPath))
+                {
+                    try
+                    {
+                        string initDir = File.Exists(initialPath) ? Path.GetDirectoryName(initialPath) : initialPath;
+                        if (!string.IsNullOrEmpty(initDir) && Directory.Exists(initDir))
+                        {
+                            dlg.InitialDirectory = initDir;
+                        }
+                    }
+                    catch { }
+                }
+                else if (Directory.Exists(@"D:\花花工具箱重构\build\tiktok-drama-downloader\dist"))
+                {
+                    dlg.InitialDirectory = @"D:\花花工具箱重构\build\tiktok-drama-downloader\dist";
+                }
+
+                if (dlg.ShowDialog(owner) == DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.FileName) && File.Exists(dlg.FileName))
+                {
+                    return Path.GetFullPath(dlg.FileName);
+                }
+            }
+            return "";
+        }
+
+        private static Dictionary<string, object> StartTiktokExecutable(string foundPath)
+        {
+            var res = new Dictionary<string, object>();
+            bool isSetup = foundPath.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0;
+            try
+            {
+                var psi = new ProcessStartInfo(foundPath)
+                {
+                    UseShellExecute = true,
+                    WorkingDirectory = Path.GetDirectoryName(foundPath) ?? ""
+                };
+                Process.Start(psi);
+                res["ok"] = true;
+                res["launched"] = true;
+                res["cancelled"] = false;
+                res["path"] = foundPath;
+                res["isSetup"] = isSetup;
+                res["error"] = "";
+                return res;
+            }
+            catch (Exception ex)
+            {
+                res["ok"] = false;
+                res["launched"] = false;
+                res["cancelled"] = false;
+                res["path"] = foundPath;
+                res["isSetup"] = isSetup;
+                res["error"] = "启动 TikTok短剧下载器失败：" + ex.Message;
+                return res;
+            }
+        }
+
+        public static Dictionary<string, object> LaunchTiktokDownloader(string customExePath = null)
+        {
+            return LaunchTiktokDownloader(customExePath, false, null, null);
+        }
+
+        public static Dictionary<string, object> LaunchTiktokDownloader(
+            string customExePath,
+            bool pickIfMissing,
+            IWin32Window owner = null,
+            string appBaseDir = null)
+        {
+            string foundPath = ResolveTiktokDownloaderExe(customExePath, appBaseDir);
+            if (string.IsNullOrEmpty(foundPath))
+            {
+                if (!pickIfMissing)
+                {
+                    var missing = new Dictionary<string, object>();
+                    missing["ok"] = false;
+                    missing["launched"] = false;
+                    missing["cancelled"] = false;
+                    missing["path"] = "";
+                    missing["isSetup"] = false;
+                    missing["error"] = "未在本机检测到 TikTok短剧下载器.exe 或安装包，请手动指定本地程序路径。";
+                    return missing;
+                }
+
+                string picked = PromptPickTiktokDownloaderFile(owner, customExePath);
+                if (string.IsNullOrEmpty(picked))
+                {
+                    var cancelled = new Dictionary<string, object>();
+                    cancelled["ok"] = false;
+                    cancelled["launched"] = false;
+                    cancelled["cancelled"] = true;
+                    cancelled["path"] = "";
+                    cancelled["isSetup"] = false;
+                    cancelled["error"] = "";
+                    return cancelled;
+                }
+
+                SaveTiktokDownloaderPath(picked);
+                foundPath = picked;
+            }
+            else if (!string.IsNullOrWhiteSpace(customExePath))
+            {
+                SaveTiktokDownloaderPath(foundPath);
+            }
+
+            return StartTiktokExecutable(foundPath);
+        }
+
+        public static Dictionary<string, object> PickAndLaunchTiktokDownloader(
+            IWin32Window owner = null,
+            bool launchAfterPick = true,
+            string appBaseDir = null)
+        {
+            string existing = ResolveTiktokDownloaderExe(null, appBaseDir);
+            string picked = PromptPickTiktokDownloaderFile(owner, existing);
+            if (string.IsNullOrEmpty(picked))
+            {
+                var cancelled = new Dictionary<string, object>();
+                cancelled["ok"] = false;
+                cancelled["launched"] = false;
+                cancelled["cancelled"] = true;
+                cancelled["path"] = existing ?? "";
+                cancelled["isSetup"] = !string.IsNullOrEmpty(existing) && existing.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0;
+                cancelled["error"] = "";
+                return cancelled;
+            }
+
+            SaveTiktokDownloaderPath(picked);
+            if (!launchAfterPick)
+            {
+                var savedOnly = new Dictionary<string, object>();
+                savedOnly["ok"] = true;
+                savedOnly["launched"] = false;
+                savedOnly["cancelled"] = false;
+                savedOnly["path"] = picked;
+                savedOnly["isSetup"] = picked.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0;
+                savedOnly["error"] = "";
+                return savedOnly;
+            }
+
+            return StartTiktokExecutable(picked);
+        }
+
         public static FolderPickResult PickRuntimeFolder(IWin32Window owner, string rawComponent)
         {
             string comp = (rawComponent ?? "").Trim().ToLowerInvariant();
@@ -1268,7 +1930,10 @@ namespace HuahuaToolboxV6
                     description = "请选择花花剪辑 / WeftCut 运行目录";
                     break;
                 case "codex-edit":
-                    description = "请选择 Codex 智能剪辑助手运行目录";
+                    description = "请选择花花智能剪辑运行目录";
+                    break;
+                case "tiktok-downloader":
+                    description = "请选择 TikTok短剧下载器安装目录";
                     break;
                 case "tts":
                 case "tts1":
@@ -1387,6 +2052,11 @@ namespace HuahuaToolboxV6
                     normalized = RuntimeLinksStore.NormalizeCodexEditDir(selected);
                     if (string.IsNullOrEmpty(normalized)) normalized = Path.GetFullPath(selected);
                     break;
+                case "tiktok-downloader":
+                    normalized = TryNormalizeTiktokExeCandidate(selected);
+                    if (string.IsNullOrEmpty(normalized)) normalized = Path.GetFullPath(selected);
+                    SaveTiktokDownloaderPath(normalized);
+                    break;
                 case "tts":
                 case "tts1":
                 case "tts2":
@@ -1427,13 +2097,14 @@ namespace HuahuaToolboxV6
                 ? codexScriptPath
                 : RuntimeLinksStore.ResolveCodexEditDir(baseDir);
             string weftCutPath = CodexEditRuntimeResolver.ResolveWeftCutExe(baseDir);
+            string tiktokDownloaderPath = ResolveTiktokDownloaderExe(null, baseDir);
             string tts1Path = RuntimeLinksStore.ResolveTtsDir(baseDir, "tts1");
             string tts2Path = RuntimeLinksStore.ResolveTtsDir(baseDir, "tts2");
 
             var caps = new Dictionary<string, object>();
             caps["type"] = "native_capabilities";
             if (!string.IsNullOrEmpty(requestId)) caps["requestId"] = requestId;
-            caps["shellVersion"] = "6.0.0";
+            caps["shellVersion"] = "6.5.0";
             caps["nativeFileDialogsSupported"] = true;
             caps["codexHostSupported"] = true;
             caps["ttsHostSupported"] = true;
@@ -1446,6 +2117,8 @@ namespace HuahuaToolboxV6
             caps["petSpriteSupported"] = true;
             caps["arcadeHostSupported"] = true;
             caps["selfUpdaterSupported"] = true;
+            caps["tiktokDownloaderSupported"] = true;
+            caps["windowPresetsSupported"] = true;
             caps["currentInstallDir"] = SelfUpdaterHost.ResolveInstallDirectory();
             caps["yingceDetected"] = !string.IsNullOrEmpty(yingcePath) && !string.IsNullOrEmpty(yingceHostPath);
             caps["yingcePath"] = yingcePath;
@@ -1464,6 +2137,8 @@ namespace HuahuaToolboxV6
             caps["codexEditPath"] = codexEditPath;
             caps["weftCutDetected"] = !string.IsNullOrEmpty(weftCutPath);
             caps["weftCutPath"] = weftCutPath;
+            caps["tiktokDownloaderDetected"] = !string.IsNullOrEmpty(tiktokDownloaderPath);
+            caps["tiktokDownloaderPath"] = tiktokDownloaderPath;
             caps["tts1Detected"] = !string.IsNullOrEmpty(tts1Path);
             caps["tts1Path"] = tts1Path;
             caps["tts2Detected"] = !string.IsNullOrEmpty(tts2Path);

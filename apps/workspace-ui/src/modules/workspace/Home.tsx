@@ -1,77 +1,53 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   ArrowRight,
-  Bookmark,
+  ArrowUpRight,
+  BookOpen,
   CalendarDays,
   CheckCircle2,
   Circle,
-  ClipboardList,
-  Clock,
-  Flame,
+  Clapperboard,
+  Coins,
+  Compass,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Film,
+  Globe,
+  Headphones,
   ListChecks,
+  Music,
   NotebookPen,
   Pin,
-  Play,
   Plus,
-  Radar,
   RefreshCw,
-  Search,
-  Sparkles,
-  TrendingUp,
-  Trophy,
+  Scissors,
+  SlidersHorizontal,
+  Star,
+  User,
+  Users,
+  Waypoints,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import { useConn } from "@/core/conn";
+import { isInDesktopShell, openDetachedTool, openHuahuaFilm, openLxMusic } from "@/core/desktop";
 import { clsx, fmtRelative } from "@/core/format";
+import { usePrefs } from "@/core/prefs";
 import { navigate } from "@/core/router";
-import type { ToolPageProps } from "@/registry/tools";
-import { Badge, Button, Dialog, HuahuaCat, Input, Skeleton, toast } from "@/ui";
-import { SalaryCard } from "./home/SalaryCard";
-import { useHomeStudio } from "./home/useHomeStudio";
-import { fmtMetricNum } from "./shared";
+import { useTeamStore } from "@/core/team";
+import { SPACES, type ResolvedTool, type ToolPageProps } from "@/registry/tools";
+import { formatCountdownHms, formatCurrencyValue, useHourlyWageLive } from "@/modules/settings/hourlyWage";
+import { launchHuahuaEditIfDesktop, showSettings } from "@/shell/deskStore";
+import { PinnedPickerDialog, togglePinnedSync, useShellContextMenu } from "@/shell/PinnedPicker";
+import { useVisibleTools } from "@/shell/useTools";
+import { Badge, Button, HuahuaCat, Skeleton, toast } from "@/ui";
 import s from "./Home.module.css";
 
 const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
-type HotTabKey = "all" | "human" | "comic" | "ai";
-
-const HOT_TABS: Array<{ key: HotTabKey; label: string }> = [
-  { key: "all", label: "热播短剧" },
-  { key: "human", label: "真人剧" },
-  { key: "comic", label: "漫剧" },
-  { key: "ai", label: "AI剧" },
-];
-
-interface HomeDramaCard {
-  key: string;
-  dramaId?: string;
-  registryId?: string;
-  title: string;
-  season: number;
-  group?: string;
-  stage?: string;
-  stageLabel?: string;
-  deliveredEpisodes?: number;
-  totalEpisodes?: number;
-  shareLink?: string;
-  coverUrl?: string;
-  seriesId?: string;
-  rankLabel?: string;
-  sourcePlatform?: string;
-  heat?: number | null;
-  playCount?: number | null;
-  favorites?: number | null;
-  likes?: number | null;
-  reservations?: number | null;
-  latestDate?: string;
-  lastFetchedAt?: string;
-  lastFetchError?: string;
-  hasMetrics: boolean;
-}
-
 interface HomeTaskItem {
   id: string;
-  date: string;
+  date?: string;
   title: string;
   detail?: string;
   dramaName?: string;
@@ -93,40 +69,79 @@ interface HomeMemoItem {
 interface HomeDashboardPayload {
   ok?: boolean;
   today?: string;
-  myDramas?: HomeDramaCard[];
-  myDramasCount?: number;
   todayTasks?: HomeTaskItem[];
   todayTasksTotal?: number;
   todayTasksPending?: number;
   recentMemos?: HomeMemoItem[];
-  renewalAlerts?: Array<{ dramaId: string; title: string; season: number; message: string; severity: string }>;
 }
 
-interface HongguoHotDrama {
-  seriesId: string;
+interface PipelineCardDef {
+  num: string;
   title: string;
-  tabType: string;
-  tabName?: string;
-  rank: number;
-  episodeCount: number;
-  coverUrl?: string;
-  categories?: string[];
-  heat?: number | null;
-  heatText?: string;
-  favorites?: number | null;
-  likes?: number | null;
-  rating?: number;
-  rankLabel?: string;
-  detailUrl?: string;
+  subtitle: string;
+  primaryToolId: string;
+  primaryCta: string;
+  accent: string;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  subSteps: Array<{ label: string; toolId: string }>;
 }
 
-interface HongguoHotPayload {
-  ok?: boolean;
-  error?: string;
-  fetchedAt?: string;
-  sections?: Record<string, HongguoHotDrama[]>;
-  allItems?: HongguoHotDrama[];
-}
+const PIPELINE_STEPS: PipelineCardDef[] = [
+  {
+    num: "01",
+    title: "花花画布",
+    subtitle: "AI 分镜、生图生视频与 108+ 技能无限节点画布",
+    primaryToolId: "yingce-collab-canvas",
+    primaryCta: "打开花花画布",
+    accent: "#C96A2B",
+    icon: Waypoints,
+    subSteps: [{ label: "资产与 Skill 库", toolId: "skill-hub" }],
+  },
+  {
+    num: "02",
+    title: "花花剪辑",
+    subtitle: "独立任务栏剪辑软件 + 封面生成 + 文案处理 + 双模型配音",
+    primaryToolId: "huahua-edit",
+    primaryCta: "启动花花剪辑",
+    accent: "#E05263",
+    icon: Scissors,
+    subSteps: [
+      { label: "封面生成", toolId: "cover-generator" },
+      { label: "文案处理", toolId: "copywriting" },
+      { label: "双模型配音", toolId: "tts-studio" },
+      { label: "剧集粗剪", toolId: "drama-roughcut" },
+    ],
+  },
+  {
+    num: "03",
+    title: "后期与审片",
+    subtitle: "AI 积分初审 + 审片主管组内联动 + 智能分集/混剪/版本修改",
+    primaryToolId: "review-workspace",
+    primaryCta: "进入审片交付",
+    accent: "#149B6E",
+    icon: Clapperboard,
+    subSteps: [
+      { label: "智能分集", toolId: "series-workflow" },
+      { label: "智能混剪", toolId: "smart-mix" },
+      { label: "版本修改", toolId: "jianying-version-tool" },
+      { label: "剪映批处理", toolId: "jianying-batch" },
+    ],
+  },
+  {
+    num: "04",
+    title: "选片与热榜",
+    subtitle: "TikTok 无水印选片下载 + 海外热榜 + 国内飙升拆解 + 数据日报",
+    primaryToolId: "overseas-drama-ranking",
+    primaryCta: "查看短剧热榜",
+    accent: "#2F7CC0",
+    icon: Globe,
+    subSteps: [
+      { label: "TikTok 下载", toolId: "tiktok-drama-downloader" },
+      { label: "数据日报", toolId: "drama-metrics" },
+      { label: "剧集台账", toolId: "drama-registry" },
+    ],
+  },
+];
 
 function getTimeGreeting(d: Date): { greet: string; mood: "happy" | "sleepy" | "curious" } {
   const h = d.getHours();
@@ -143,243 +158,102 @@ function formatTodayHeader(d: Date): string {
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 · ${WEEKDAYS[d.getDay()]}`;
 }
 
-function stageTone(stage?: string): "success" | "accent" | "info" | "neutral" {
-  if (stage === "completed") return "success";
-  if (stage === "review") return "accent";
-  if (stage === "roughcut") return "info";
-  return "neutral";
+function formatIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 function stripPreview(raw: string): string {
   return String(raw || "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " [图片] ")
     .replace(/[#>*_`~\[\]()]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function SalaryDialogBody() {
-  const studio = useHomeStudio();
-  return (
-    <SalaryCard
-      salary={studio.salary}
-      fetchedAt={studio.fetchedAt}
-      loading={studio.loading}
-      error={studio.error}
-      onReload={() => studio.reload()}
-      onUpdated={studio.setSalary}
-    />
-  );
-}
-
 export default function Home(_props: ToolPageProps) {
   const conn = useConn();
+  const team = useTeamStore((st) => st.team);
+  const teamEnabled = useTeamStore((st) => st.enabled);
+  const pinned = usePrefs((st) => st.pinned);
+  const visibleTools = useVisibleTools();
+  const { config: wageCfg, snapshot: wageSnap, togglePrivacyMask } = useHourlyWageLive(1000);
+  const ctx = useShellContextMenu();
 
-  const [dash, setDash] = useState<HomeDashboardPayload | null>(null);
-  const [dashLoading, setDashLoading] = useState(true);
-  const [hotData, setHotData] = useState<HongguoHotPayload | null>(null);
-  const [hotLoading, setHotLoading] = useState(true);
-  const [hotTab, setHotTab] = useState<HotTabKey>("all");
-
-  // 登记并实采（无链接也可用）
-  const [quickTitle, setQuickTitle] = useState("");
-  const [quickSeason, setQuickSeason] = useState("1");
-  const [quickCollecting, setQuickCollecting] = useState(false);
-  const [collectingAll, setCollectingAll] = useState(false);
-  const [collectingKey, setCollectingKey] = useState("");
+  const [tasks, setTasks] = useState<HomeTaskItem[]>([]);
+  const [memos, setMemos] = useState<HomeMemoItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [checkingTaskId, setCheckingTaskId] = useState("");
-  const [salaryOpen, setSalaryOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
-  const quickInputRef = useRef<HTMLInputElement>(null);
+  const byId = useMemo(() => new Map(visibleTools.map((t) => [t.id, t])), [visibleTools]);
+  const spaceById = useMemo(() => new Map(SPACES.map((sp) => [sp.id, sp])), []);
 
-  const loadDashboard = useCallback(async (silent = false) => {
-    if (!silent) setDashLoading(true);
-    try {
-      const res = await api<HomeDashboardPayload>("/api/v1/studio/home-dashboard");
-      setDash(res || {});
-    } catch (e) {
-      if (!silent) toast.error(errMsg(e), { title: "加载首页数据失败" });
-    } finally {
-      setDashLoading(false);
-    }
-  }, []);
-
-  const loadHongguoHot = useCallback(async (force = false) => {
-    setHotLoading(true);
-    try {
-      const res = await api<HongguoHotPayload>(
-        force ? "/api/v1/studio/hongguo-hot?refresh=1" : "/api/v1/studio/hongguo-hot"
-      );
-      setHotData(res || {});
-      if (force && res?.ok) {
-        toast.success("今日红果热榜已同步最新数据");
+  const pinnedTools = useMemo(() => {
+    const out: ResolvedTool[] = [];
+    const seen = new Set<string>();
+    for (const rawId of pinned) {
+      const id = rawId === "codex-edit" ? "huahua-edit" : rawId;
+      if (!id || id === "home" || seen.has(id)) continue;
+      const t = byId.get(id);
+      if (t && !t.hidden) {
+        seen.add(id);
+        out.push(t);
       }
+    }
+    return out;
+  }, [pinned, byId]);
+
+  const loadStudioDesk = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    const todayStr = formatIsoDate(new Date());
+    try {
+      const [dashRes, dailyRes, memoRes] = await Promise.all([
+        api<HomeDashboardPayload>("/api/v1/studio/home-dashboard", {
+          skipAuthPrompt: true,
+          skipLicensePrompt: true,
+        }).catch(() => null),
+        api<{ tasks?: HomeTaskItem[] }>(`/api/v1/studio/daily-work?date=${encodeURIComponent(todayStr)}`, {
+          skipAuthPrompt: true,
+          skipLicensePrompt: true,
+        }).catch(() => null),
+        api<{ memos?: HomeMemoItem[] }>("/api/v1/studio/memos", {
+          skipAuthPrompt: true,
+          skipLicensePrompt: true,
+        }).catch(() => null),
+      ]);
+
+      const nextTasks =
+        (Array.isArray(dailyRes?.tasks) && dailyRes!.tasks!.length > 0
+          ? dailyRes!.tasks!
+          : dashRes?.todayTasks) || [];
+      setTasks(nextTasks);
+
+      const rawMemos =
+        (Array.isArray(memoRes?.memos) && memoRes!.memos!.length > 0
+          ? memoRes!.memos!
+          : dashRes?.recentMemos) || [];
+      const sortedMemos = [...rawMemos]
+        .sort((a, b) => {
+          const pinDiff = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+          if (pinDiff !== 0) return pinDiff;
+          return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+        })
+        .slice(0, 3);
+      setMemos(sortedMemos);
     } catch (e) {
-      if (force) toast.error(errMsg(e), { title: "刷新红果热榜失败" });
+      if (!silent) toast.error(errMsg(e), { title: "同步首页动态失败" });
     } finally {
-      setHotLoading(false);
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadDashboard(false);
-    void loadHongguoHot(false);
-  }, [loadDashboard, loadHongguoHot]);
+    void loadStudioDesk(false);
+  }, [loadStudioDesk]);
 
-  const myDramas = dash?.myDramas || [];
-  const todayTasks = dash?.todayTasks || [];
-  const pendingTasks = dash?.todayTasksPending ?? todayTasks.filter((t) => !t.checkedAt && !t.afternoonVerifiedAt).length;
-  const recentMemos = useMemo(() => {
-    const raw = dash?.recentMemos || [];
-    return [...raw].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))).slice(0, 5);
-  }, [dash?.recentMemos]);
-
-  const hotList = useMemo(() => {
-    const sec = hotData?.sections?.[hotTab];
-    if (Array.isArray(sec) && sec.length > 0) return sec.slice(0, 8);
-    if (hotTab === "all" && Array.isArray(hotData?.allItems)) return hotData.allItems.slice(0, 8);
-    return [];
-  }, [hotData, hotTab]);
-
-  // 无链接一键登记并全网实采
-  const handleQuickCollect = async (e?: FormEvent) => {
-    e?.preventDefault();
-    const title = quickTitle.trim();
-    if (!title) {
-      toast.warning("请先输入剧名，无需链接也能全网实采");
-      quickInputRef.current?.focus();
-      return;
-    }
-    setQuickCollecting(true);
-    try {
-      const res = await api<{
-        ok?: boolean;
-        fetched?: {
-          found?: boolean;
-          title?: string;
-          heat?: number | null;
-          heatText?: string;
-          playCount?: number | null;
-          sourcePlatform?: string;
-          notes?: string;
-        };
-      }>("/api/v1/studio/drama-metrics/v2/search-collect", {
-        method: "POST",
-        body: {
-          title,
-          season: Math.max(1, Number(quickSeason || 1)),
-          group: "我做过的剧",
-          saveSnapshot: true,
-        },
-      });
-      setQuickTitle("");
-      setQuickSeason("1");
-      await loadDashboard(true);
-      const f = res?.fetched;
-      if (f?.found) {
-        toast.success(
-          `《${f.title || title}》实采成功 · ${f.sourcePlatform || "全网"} 热度 ${f.heatText || fmtMetricNum(f.heat)}${
-            f.playCount ? ` · 播放 ${fmtMetricNum(f.playCount)}` : ""
-          }`
-        );
-      } else {
-        toast.info(f?.notes || `《${title}》已登记到追踪列表，暂未检出公开实时热度`);
-      }
-    } catch (err) {
-      toast.error(errMsg(err), { title: "登记实采失败" });
-    } finally {
-      setQuickCollecting(false);
-    }
-  };
-
-  // 单剧立即实采
-  const handleCollectOne = async (d: HomeDramaCard) => {
-    setCollectingKey(d.key);
-    try {
-      const res = await api<{
-        fetched?: {
-          found?: boolean;
-          heat?: number | null;
-          heatText?: string;
-          playCount?: number | null;
-          sourcePlatform?: string;
-          notes?: string;
-        };
-      }>("/api/v1/studio/drama-metrics/v2/search-collect", {
-        method: "POST",
-        body: {
-          dramaId: d.dramaId || "",
-          registryId: d.registryId || "",
-          group: d.group || "我做过的剧",
-          title: d.title,
-          season: d.season || 1,
-          shareUrl: d.shareLink || "",
-          saveSnapshot: true,
-        },
-      });
-      await loadDashboard(true);
-      const f = res?.fetched;
-      if (f?.found) {
-        toast.success(
-          `《${d.title}》实采完成 · 热度 ${f.heatText || fmtMetricNum(f.heat)}${
-            f.playCount ? ` · 播放 ${fmtMetricNum(f.playCount)}` : ""
-          }`
-        );
-      } else {
-        toast.info(f?.notes || `《${d.title}》暂无公开实时热度`);
-      }
-    } catch (err) {
-      toast.error(errMsg(err));
-    } finally {
-      setCollectingKey("");
-    }
-  };
-
-  // 一键实采全部剧集
-  const handleCollectAll = async () => {
-    if (collectingAll) return;
-    setCollectingAll(true);
-    try {
-      const res = await api<{ total?: number; matched?: number; myDramas?: HomeDramaCard[] }>(
-        "/api/v1/studio/drama-metrics/v2/collect-all",
-        { method: "POST", body: {} }
-      );
-      if (Array.isArray(res?.myDramas)) {
-        setDash((prev) => ({ ...(prev || {}), myDramas: res.myDramas, myDramasCount: res.myDramas!.length }));
-      } else {
-        await loadDashboard(true);
-      }
-      toast.success(`全网实采完成：共 ${res?.total ?? myDramas.length} 部，命中实采 ${res?.matched ?? 0} 部`);
-    } catch (err) {
-      toast.error(errMsg(err), { title: "一键实采失败" });
-    } finally {
-      setCollectingAll(false);
-    }
-  };
-
-  // 热榜一键加入我的追踪
-  const handleTrackHotDrama = async (item: HongguoHotDrama) => {
-    setCollectingKey(`hot:${item.seriesId || item.title}`);
-    try {
-      await api("/api/v1/studio/drama-metrics/v2/search-collect", {
-        method: "POST",
-        body: {
-          title: item.title,
-          season: 1,
-          shareUrl: item.detailUrl || "",
-          group: "热榜追踪",
-          saveSnapshot: true,
-        },
-      });
-      toast.success(`已将《${item.title}》加入追踪并同步实时数据`);
-      await loadDashboard(true);
-    } catch (err) {
-      toast.error(errMsg(err));
-    } finally {
-      setCollectingKey("");
-    }
-  };
-
-  // 今日任务打卡
   const handleCheckTask = async (t: HomeTaskItem) => {
     if (t.checkedAt || t.afternoonVerifiedAt) return;
     setCheckingTaskId(t.id);
@@ -389,7 +263,7 @@ export default function Home(_props: ToolPageProps) {
         body: { taskId: t.id, stage: "check" },
       });
       toast.success(`已完成「${t.title}」`);
-      await loadDashboard(true);
+      await loadStudioDesk(true);
     } catch (err) {
       toast.error(errMsg(err));
     } finally {
@@ -397,478 +271,414 @@ export default function Home(_props: ToolPageProps) {
     }
   };
 
+  const handleLaunchTool = (toolId: string) => {
+    navigate(toolId);
+  };
+
+  const handleDirectLxMusic = async () => {
+    if (isInDesktopShell() && openLxMusic()) {
+      toast.success("已唤起洛雪音乐");
+      return;
+    }
+    try {
+      await api.post("/api/v1/ecosystem/lx-music/launch", {});
+      toast.success("已启动洛雪音乐");
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+
+  const handleDirectHuahuaFilm = async () => {
+    if (isInDesktopShell() && openHuahuaFilm()) {
+      toast.success("已唤起花花影视");
+      return;
+    }
+    try {
+      await api.post("/api/v1/ecosystem/film/launch", {});
+      toast.success("已启动花花影视");
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+
   const nowDate = new Date();
   const { greet, mood } = getTimeGreeting(nowDate);
   const displayName = conn.user?.displayName || conn.user?.username || "创作者";
+  const pendingCount = useMemo(
+    () => tasks.filter((t) => !t.checkedAt && !t.afternoonVerifiedAt).length,
+    [tasks]
+  );
 
   return (
-    <div className={s.root}>
+    <div className={s.root} id="hh-home-studio">
       <div className={s.inner}>
-        {/* 1. 顶部精简问候条 */}
-        <header className={s.topBar}>
-          <div className={s.greetLeft}>
-            <HuahuaCat mood={mood} size={40} className={s.greetCat} />
-            <div className={s.greetText}>
-              <h1 className={s.greetTitle}>
-                {greet}，<span className={s.greetName}>{displayName}</span>
-              </h1>
-              <div className={s.greetDate}>
-                <CalendarDays size={13} />
-                <span>{formatTodayHeader(nowDate)}</span>
-                {myDramas.length > 0 && (
-                  <>
-                    <span className={s.dot}>·</span>
-                    <span>追踪中 {myDramas.length} 部剧集</span>
-                  </>
-                )}
-              </div>
+        {/* 1. 简洁问候：一行大标题 + 一行灰色日期，不再放卡片框和按钮堆 */}
+        <header className={s.welcomeHeader}>
+          <div className={s.welcomeCopy}>
+            <h1 className={s.welcomeTitle}>
+              {greet}，<span className={s.welcomeName}>{displayName}</span>
+            </h1>
+            <div className={s.welcomeMeta}>
+              <span>{formatTodayHeader(nowDate)}</span>
+              <span className={s.metaSep}>·</span>
+              <button
+                type="button"
+                id="hh-home-mode-badge"
+                className={s.modeLink}
+                onClick={() => showSettings("team")}
+                title="点击管理个人独立模式或团队共享空间"
+              >
+                {teamEnabled && team ? `团队共享 · ${team.name}` : "个人独立模式"}
+              </button>
+              {pendingCount > 0 && (
+                <>
+                  <span className={s.metaSep}>·</span>
+                  <span>今日还有 {pendingCount} 项待办</span>
+                </>
+              )}
             </div>
           </div>
-
-          <div className={s.topActions}>
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<Clock size={14} />}
-              onClick={() => setSalaryOpen(true)}
-            >
-              下班提醒
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<Plus size={14} />}
-              onClick={() => quickInputRef.current?.focus()}
-            >
-              登记新剧
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<Radar size={14} />}
-              loading={collectingAll}
-              disabled={myDramas.length === 0}
-              onClick={() => void handleCollectAll()}
-            >
-              一键实采全部剧集
-            </Button>
-          </div>
+          <button
+            id="hh-home-refresh-btn"
+            type="button"
+            className={s.refreshBtn}
+            onClick={() => void loadStudioDesk(false)}
+            title="刷新"
+            aria-label="刷新"
+          >
+            <RefreshCw size={15} className={loading ? s.spin : undefined} />
+          </button>
         </header>
 
-        {/* 2. 主焦点一（全宽 Hero）：我做过的剧 · 全网实时数据追踪 */}
-        <section className={s.heroSection} aria-label="我做过的剧实时数据追踪">
-          <div className={s.secHead}>
-            <div className={s.secTitleWrap}>
-              <span className={s.secIcon}>
-                <TrendingUp size={16} />
-              </span>
-              <div>
-                <h2 className={s.secTitle}>我做过的剧 · 全网实时数据追踪</h2>
-                <p className={s.secSub}>自动聚合台账与数据日报剧目，无需链接也能实时采集红果热度、全网播放量、收藏与排名</p>
-              </div>
-            </div>
-            <div className={s.secActions}>
-              <Button size="sm" variant="ghost" icon={<ClipboardList size={13} />} onClick={() => navigate("drama-registry")}>
-                剧集台账
-              </Button>
-              <Button size="sm" variant="ghost" icon={<TrendingUp size={13} />} onClick={() => navigate("drama-metrics")}>
-                数据日报
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<RefreshCw size={13} />}
-                onClick={() => void loadDashboard(false)}
-              >
-                刷新
-              </Button>
-            </div>
+        {/* 2. 重点：开始创作（四个主入口，整卡可点） */}
+        <section className={s.pipelineSection} aria-label="开始创作">
+          <h2 className={s.sectionHeading}>开始创作</h2>
+          <div className={s.pipelineGrid}>
+            {PIPELINE_STEPS.map((step) => {
+              const Icon = step.icon;
+              return (
+                <article
+                  key={step.num}
+                  id={`hh-pipeline-step-${step.num}`}
+                  className={s.stepCard}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleLaunchTool(step.primaryToolId)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleLaunchTool(step.primaryToolId);
+                  }}
+                >
+                  <span className={s.stepIconBox}>
+                    <Icon size={20} />
+                  </span>
+                  <div className={s.stepBody}>
+                    <h3 className={s.stepTitle}>
+                      {step.title}
+                      <ArrowUpRight size={15} className={s.stepArrow} />
+                    </h3>
+                    <p className={s.stepDesc}>{step.subtitle}</p>
+                  </div>
+                  {step.subSteps.length > 0 && (
+                    <div className={s.stepSubPills}>
+                      {step.subSteps.map((sub) => (
+                        <button
+                          key={sub.toolId}
+                          type="button"
+                          className={s.stepSubPill}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleLaunchTool(sub.toolId);
+                          }}
+                        >
+                          {sub.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
-
-          {/* 无需链接快捷登记并实采条 */}
-          <form className={s.quickBar} onSubmit={handleQuickCollect}>
-            <div className={s.quickInputWrap}>
-              <Input
-                ref={quickInputRef}
-                size="sm"
-                value={quickTitle}
-                onChange={(e) => setQuickTitle(e.target.value)}
-                placeholder="输入剧名，无需链接也能登记并实采（如：家里家外、好一个乖乖女）…"
-                icon={<Search size={14} />}
-              />
-            </div>
-            <div className={s.quickSeasonWrap}>
-              <span className={s.quickSeasonLabel}>第</span>
-              <input
-                type="number"
-                min={1}
-                max={20}
-                value={quickSeason}
-                onChange={(e) => setQuickSeason(e.target.value)}
-                className={s.quickSeasonInput}
-                aria-label="季数"
-              />
-              <span className={s.quickSeasonLabel}>季</span>
-            </div>
-            <Button
-              type="submit"
-              size="sm"
-              variant="primary"
-              icon={<Sparkles size={13} />}
-              loading={quickCollecting}
-            >
-              登记并实采
-            </Button>
-          </form>
-
-          {dashLoading && !dash ? (
-            <div className={s.dramaGrid}>
-              <Skeleton height={164} radius={12} />
-              <Skeleton height={164} radius={12} />
-              <Skeleton height={164} radius={12} />
-            </div>
-          ) : myDramas.length === 0 ? (
-            <div className={s.emptyHero}>
-              <div className={s.emptyHeroText}>
-                <strong>还没有登记追踪的剧集</strong>
-                <span>在上方输入框直接键入你制作过的剧名（无需红果链接），即可一键登记并实时采集全网数据</span>
-              </div>
-              <Button size="sm" variant="secondary" icon={<ClipboardList size={14} />} onClick={() => navigate("drama-registry")}>
-                去剧集台账批量立项
-              </Button>
-            </div>
-          ) : (
-            <div className={s.dramaGrid}>
-              {myDramas.map((d) => {
-                const isBusy = collectingKey === d.key || collectingAll;
-                return (
-                  <article key={d.key} className={s.dramaCard}>
-                    <div className={s.dramaTop}>
-                      {d.coverUrl ? (
-                        <img
-                          src={d.coverUrl}
-                          alt={d.title}
-                          className={s.dramaCover}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <div className={s.dramaCoverFallback} aria-hidden="true">
-                          {d.title.slice(0, 1) || "剧"}
-                        </div>
-                      )}
-                      <div className={s.dramaHeadMeta}>
-                        <div className={s.dramaTitleRow}>
-                          <button
-                            type="button"
-                            className={s.dramaTitleBtn}
-                            title={`查看《${d.title}》数据趋势`}
-                            onClick={() => navigate("drama-metrics")}
-                          >
-                            《{d.title}》
-                          </button>
-                          <span className={s.seasonTag}>第{d.season || 1}季</span>
-                        </div>
-                        <div className={s.dramaBadges}>
-                          {d.stageLabel && <Badge tone={stageTone(d.stage)}>{d.stageLabel}</Badge>}
-                          {d.totalEpisodes ? (
-                            <span className={s.epBadge}>
-                              {d.deliveredEpisodes || 0}/{d.totalEpisodes} 集
-                            </span>
-                          ) : null}
-                          {d.rankLabel && (
-                            <Badge tone="accent" icon={<Trophy size={10} />}>
-                              {d.rankLabel}
-                            </Badge>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className={s.metricsRow}>
-                      <div className={s.metricCell}>
-                        <span className={s.metricLabel}>
-                          <Flame size={11} /> 红果热度
-                        </span>
-                        <span className={clsx(s.metricValue, d.heat ? s.metricAccent : s.metricMuted)}>
-                          {fmtMetricNum(d.heat)}
-                        </span>
-                      </div>
-                      <div className={s.metricCell}>
-                        <span className={s.metricLabel}>
-                          <Play size={11} /> 全网播放
-                        </span>
-                        <span className={clsx(s.metricValue, !d.playCount && s.metricMuted)}>
-                          {fmtMetricNum(d.playCount)}
-                        </span>
-                      </div>
-                      <div className={s.metricCell}>
-                        <span className={s.metricLabel}>
-                          <Bookmark size={11} /> 收藏
-                        </span>
-                        <span className={clsx(s.metricValue, !d.favorites && s.metricMuted)}>
-                          {fmtMetricNum(d.favorites)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className={s.dramaFoot}>
-                      <span className={s.dramaSource} title={d.lastFetchError || undefined}>
-                        {d.sourcePlatform ? `${d.sourcePlatform}` : "待采集"}
-                        {d.lastFetchedAt ? ` · ${fmtRelative(d.lastFetchedAt)}` : ""}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="soft"
-                        icon={<Radar size={12} />}
-                        loading={isBusy}
-                        onClick={() => void handleCollectOne(d)}
-                      >
-                        立即实采
-                      </Button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
         </section>
 
-        {/* 3. 主焦点二：不对称双栏（左 65% 今日红果热榜精选 / 右 35% 今日任务 + 备忘录提醒） */}
-        <div className={s.lowerGrid}>
-          {/* 左栏：今日红果热榜精选 */}
-          <section className={s.panelCard} aria-label="今日红果热榜精选">
-            <div className={s.panelHead}>
-              <div className={s.panelTitleGroup}>
-                <Flame size={16} className={s.flameIcon} />
-                <h2 className={s.panelTitle}>今日红果热榜精选</h2>
-                {hotData?.fetchedAt && (
-                  <span className={s.panelSub}>{fmtRelative(hotData.fetchedAt)}更新</span>
-                )}
-              </div>
-              <div className={s.panelActions}>
-                <button
-                  type="button"
-                  className={s.iconRefreshBtn}
-                  title="重新拉取红果热榜"
-                  disabled={hotLoading}
-                  onClick={() => void loadHongguoHot(true)}
-                >
-                  <RefreshCw size={13} className={hotLoading ? s.spin : undefined} />
-                </button>
-                <button
-                  type="button"
-                  className={s.linkMore}
-                  onClick={() => navigate("overseas-drama-ranking")}
-                >
-                  查看完整热榜
-                  <ArrowRight size={13} />
-                </button>
-              </div>
-            </div>
+        {/* 3. 双栏实时创作案头（左：我的常用 + 今日排期任务 / 右：最近备忘笔记 + 影音音效工作坞） */}
+        <div className={s.deskGrid}>
+          {/* 左栏 */}
+          <div className={s.deskCol}>
+            {/* 我的常用与快捷直达（未添加任何常用工具时不显示空栏） */}
+            {pinnedTools.length > 0 && (
+              <section className={s.deskPanel} aria-label="我的常用与快捷直达">
+                <div className={s.panelHead}>
+                  <div className={s.panelTitleWrap}>
+                    <Star size={15} className={s.starAccent} />
+                    <h2 className={s.panelTitle}>我的常用与快捷直达</h2>
+                    <span className={s.panelCount}>{pinnedTools.length}</span>
+                  </div>
+                  <button
+                    type="button"
+                    id="hh-home-edit-favorites"
+                    className={s.panelActionBtn}
+                    onClick={() => setPickerOpen(true)}
+                  >
+                    <SlidersHorizontal size={12} />
+                    <span>编辑常用</span>
+                  </button>
+                </div>
 
-            <div className={s.pillTabs} role="tablist" aria-label="红果热榜频道">
-              {HOT_TABS.map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={hotTab === t.key}
-                  className={clsx(s.pillTab, hotTab === t.key && s.pillTabActive)}
-                  onClick={() => setHotTab(t.key)}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            {hotLoading && !hotData ? (
-              <div className={s.hotSkeleton}>
-                <Skeleton height={46} radius={8} />
-                <Skeleton height={46} radius={8} />
-                <Skeleton height={46} radius={8} />
-                <Skeleton height={46} radius={8} />
-              </div>
-            ) : hotList.length === 0 ? (
-              <div className={s.emptyCompact}>
-                <span>{hotData?.error || "当前频道暂无红果热榜数据，请稍后刷新或进入剧查查热榜查看"}</span>
-                <Button size="sm" variant="secondary" onClick={() => navigate("overseas-drama-ranking")}>
-                  打开剧查查热榜
-                </Button>
-              </div>
-            ) : (
-              <ol className={s.hotList}>
-                {hotList.map((item, idx) => {
-                  const rankNum = item.rank || idx + 1;
-                  const tracking = collectingKey === `hot:${item.seriesId || item.title}`;
-                  return (
-                    <li key={`${hotTab}-${item.seriesId || item.title}-${idx}`} className={s.hotRow}>
-                      <span
-                        className={clsx(
-                          s.rankBadge,
-                          rankNum === 1 && s.rank1,
-                          rankNum === 2 && s.rank2,
-                          rankNum === 3 && s.rank3
-                        )}
+                <div className={s.favPills}>
+                  {pinnedTools.map((t) => {
+                    const Icon = t.Icon;
+                    const sp = spaceById.get(t.space);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className={s.favPill}
+                        style={{ ["--fav-c" as any]: sp?.color || "#D9822B" } as CSSProperties}
+                        onClick={() => handleLaunchTool(t.id)}
+                        onContextMenu={(e) =>
+                          ctx.open(e, [
+                            { label: `打开「${t.short}」`, icon: <Icon />, onSelect: () => handleLaunchTool(t.id) },
+                            {
+                              label: "在新窗口打开",
+                              icon: <ExternalLink />,
+                              onSelect: () => {
+                                if (t.id === "huahua-edit" && isInDesktopShell()) launchHuahuaEditIfDesktop();
+                                else openDetachedTool(t.id, t.name);
+                              },
+                            },
+                            { separator: true },
+                            {
+                              label: "从我的常用移除",
+                              icon: <Star />,
+                              onSelect: () => togglePinnedSync(t.id, { notify: true, toolName: t.short }),
+                            },
+                          ])
+                        }
                       >
-                        {rankNum}
-                      </span>
-                      {item.coverUrl ? (
-                        <img
-                          src={item.coverUrl}
-                          alt={item.title}
-                          className={s.hotCover}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <div className={s.hotCoverFallback}>{item.title.slice(0, 1)}</div>
-                      )}
-                      <div className={s.hotMain}>
-                        <div className={s.hotTitle}>{item.title}</div>
-                        <div className={s.hotMeta}>
-                          {item.episodeCount > 0 && <span>共 {item.episodeCount} 集</span>}
-                          {item.categories && item.categories.length > 0 && (
-                            <span>{item.categories.slice(0, 2).join(" · ")}</span>
-                          )}
-                          {item.rankLabel && <span className={s.hotRankLabel}>{item.rankLabel}</span>}
-                        </div>
-                      </div>
-                      <div className={s.hotRight}>
-                        <span className={s.hotHeat}>
-                          {item.heatText || (item.heat ? `${fmtMetricNum(item.heat)}热度` : "热播")}
+                        <span className={s.favPillIcon}>
+                          <Icon size={14} />
                         </span>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          loading={tracking}
-                          onClick={() => void handleTrackHotDrama(item)}
-                        >
-                          追踪
-                        </Button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
+                        <span className={s.favPillName}>{t.short}</span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    className={clsx(s.favPill, s.favPillAdd)}
+                    onClick={() => setPickerOpen(true)}
+                    aria-label="添加更多常用工具"
+                  >
+                    <Plus size={14} />
+                    <span>添加</span>
+                  </button>
+                </div>
+              </section>
             )}
-          </section>
 
-          {/* 右栏：今日任务 + 备忘录提醒 */}
-          <div className={s.sideStack}>
-            {/* 今日任务卡片 */}
-            <section className={s.panelCard} aria-label="今日任务">
+            {/* 最近今日排期任务 */}
+            <section className={s.deskPanel} aria-label="最近今日排期任务">
               <div className={s.panelHead}>
-                <div className={s.panelTitleGroup}>
-                  <ListChecks size={16} className={s.taskIcon} />
-                  <h2 className={s.panelTitle}>今日任务</h2>
-                  <Badge tone={pendingTasks > 0 ? "accent" : "success"}>
-                    {pendingTasks > 0 ? `待办 ${pendingTasks}` : "全部完成"}
+                <div className={s.panelTitleWrap}>
+                  <ListChecks size={15} className={s.emeraldAccent} />
+                  <h2 className={s.panelTitle}>今日排期任务</h2>
+                  <Badge tone={pendingCount > 0 ? "accent" : "success"}>
+                    {tasks.length === 0 ? "待排期" : pendingCount > 0 ? `待办 ${pendingCount}` : "全部完成"}
                   </Badge>
                 </div>
-                <button type="button" className={s.linkMore} onClick={() => navigate("daily-work")}>
-                  进入
+                <button
+                  type="button"
+                  className={s.panelLinkBtn}
+                  onClick={() => navigate("daily-work")}
+                >
+                  <span>进入排期台</span>
                   <ArrowRight size={13} />
                 </button>
               </div>
 
-              {todayTasks.length === 0 ? (
-                <div className={s.emptyCompact}>
-                  <span>今日还没有安排任务</span>
+              {loading && tasks.length === 0 ? (
+                <div className={s.skeletonList}>
+                  <Skeleton height={40} radius={9} />
+                  <Skeleton height={40} radius={9} />
+                  <Skeleton height={40} radius={9} />
+                </div>
+              ) : tasks.length === 0 ? (
+                <div className={s.emptyBlock}>
+                  <span>今日暂无排期记录，可前往「今日任务」规划上下午交付清单</span>
                   <Button size="sm" variant="secondary" onClick={() => navigate("daily-work")}>
-                    去安排今日任务
+                    新建今日排期
                   </Button>
                 </div>
               ) : (
                 <ul className={s.taskList}>
-                  {todayTasks.slice(0, 6).map((t) => {
+                  {tasks.slice(0, 5).map((t) => {
                     const done = Boolean(t.checkedAt || t.afternoonVerifiedAt);
                     const busy = checkingTaskId === t.id;
                     return (
                       <li key={t.id} className={clsx(s.taskRow, done && s.taskRowDone)}>
                         <button
                           type="button"
-                          className={s.taskCheckBtn}
+                          className={s.taskCheck}
                           disabled={done || busy}
-                          aria-label={done ? "已完成" : `打卡完成 ${t.title}`}
+                          aria-label={done ? "已完成" : `完成 ${t.title}`}
                           onClick={() => void handleCheckTask(t)}
                         >
-                          {done ? <CheckCircle2 size={16} className={s.taskDoneIcon} /> : <Circle size={16} />}
+                          {done ? <CheckCircle2 size={16} className={s.doneIcon} /> : <Circle size={16} />}
                         </button>
-                        <div className={s.taskBody} onClick={() => navigate("daily-work")}>
-                          <div className={s.taskTitle}>{t.title}</div>
-                          {(t.scheduleTime || t.dramaName) && (
-                            <div className={s.taskSub}>
-                              {[t.scheduleTime, t.dramaName].filter(Boolean).join(" · ")}
-                            </div>
+                        <button
+                          type="button"
+                          className={s.taskContentBtn}
+                          onClick={() => navigate("daily-work")}
+                        >
+                          <span className={s.taskTitle}>{t.title}</span>
+                          {(t.scheduleTime || t.dramaName || t.statusLabel) && (
+                            <span className={s.taskMeta}>
+                              {[t.scheduleTime, t.dramaName, t.statusLabel].filter(Boolean).join(" · ")}
+                            </span>
                           )}
-                        </div>
+                        </button>
                       </li>
                     );
                   })}
                 </ul>
               )}
             </section>
+          </div>
 
-            {/* 备忘录提醒卡片 */}
-            <section className={s.panelCard} aria-label="备忘录提醒">
+          {/* 右栏 */}
+          <div className={s.deskCol}>
+            {/* 最近备忘笔记 */}
+            <section className={s.deskPanel} aria-label="最近备忘笔记">
               <div className={s.panelHead}>
-                <div className={s.panelTitleGroup}>
-                  <NotebookPen size={16} className={s.memoIcon} />
-                  <h2 className={s.panelTitle}>备忘录提醒</h2>
+                <div className={s.panelTitleWrap}>
+                  <NotebookPen size={15} className={s.amberAccent} />
+                  <h2 className={s.panelTitle}>最近备忘笔记</h2>
                 </div>
-                <button type="button" className={s.linkMore} onClick={() => navigate("personal-memo")}>
-                  全部
+                <button
+                  type="button"
+                  className={s.panelLinkBtn}
+                  onClick={() => navigate("personal-memo")}
+                >
+                  <span>打开备忘录</span>
                   <ArrowRight size={13} />
                 </button>
               </div>
 
-              {recentMemos.length === 0 ? (
-                <div className={s.emptyCompact}>
-                  <span>暂无置顶或近期备忘</span>
+              {loading && memos.length === 0 ? (
+                <div className={s.skeletonList}>
+                  <Skeleton height={54} radius={9} />
+                  <Skeleton height={54} radius={9} />
+                </div>
+              ) : memos.length === 0 ? (
+                <div className={s.emptyBlock}>
+                  <span>随时记录分镜灵感、剪辑注意事项、配音参考或审片修改备忘</span>
                   <Button size="sm" variant="secondary" onClick={() => navigate("personal-memo")}>
-                    新建备忘录
+                    撰写第一条备忘
                   </Button>
                 </div>
               ) : (
                 <ul className={s.memoList}>
-                  {recentMemos.map((m) => (
+                  {memos.map((m) => (
                     <li key={m.id}>
                       <button
                         type="button"
-                        className={s.memoItem}
+                        className={s.memoRow}
                         onClick={() => navigate("personal-memo")}
                       >
-                        <div className={s.memoTop}>
+                        <div className={s.memoHead}>
                           <span className={s.memoTitle}>
                             {m.pinned && <Pin size={11} className={s.memoPin} />}
-                            {m.title || "未命名备忘"}
+                            <span>{m.title || "未命名笔记"}</span>
                           </span>
-                          <span className={s.memoTime}>{fmtRelative(m.updatedAt)}</span>
+                          {m.updatedAt && <span className={s.memoDate}>{fmtRelative(m.updatedAt)}</span>}
                         </div>
-                        <div className={s.memoPreview}>
-                          {stripPreview(m.content) || "点击查看或编辑内容"}
-                        </div>
+                        <p className={s.memoSnippet}>
+                          {stripPreview(m.content) || "点击进入备忘录查看完整富文本与附件内容"}
+                        </p>
                       </button>
                     </li>
                   ))}
                 </ul>
               )}
             </section>
+
+            {/* 音乐音效库 / 洛雪音乐 / 花花影视 / 831 快捷工作坞 */}
+            <section className={s.deskPanel} aria-label="素材音效与影音工具坞">
+              <div className={s.panelHead}>
+                <div className={s.panelTitleWrap}>
+                  <Headphones size={15} className={s.coralAccent} />
+                  <h2 className={s.panelTitle}>快捷入口</h2>
+                </div>
+              </div>
+
+              <div className={s.dockGrid}>
+                <button
+                  type="button"
+                  id="hh-dock-audio-library"
+                  className={s.dockItem}
+                  onClick={() => navigate("audio-library")}
+                >
+                  <span className={s.dockIcon}>
+                    <Headphones size={17} />
+                  </span>
+                  <span className={s.dockCopy}>
+                    <strong className={s.dockName}>全网音乐音效库</strong>
+                    <span className={s.dockSub}>云端音效检索、波形试听与导入</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  id="hh-dock-lx-music"
+                  className={s.dockItem}
+                  onClick={() => void handleDirectLxMusic()}
+                >
+                  <span className={s.dockIcon}>
+                    <Music size={17} />
+                  </span>
+                  <span className={s.dockCopy}>
+                    <strong className={s.dockName}>洛雪音乐</strong>
+                    <span className={s.dockSub}>热榜配乐直连与多音源畅听</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  id="hh-dock-huahua-film"
+                  className={s.dockItem}
+                  onClick={() => void handleDirectHuahuaFilm()}
+                >
+                  <span className={s.dockIcon}>
+                    <Film size={17} />
+                  </span>
+                  <span className={s.dockCopy}>
+                    <strong className={s.dockName}>花花影视</strong>
+                    <span className={s.dockSub}>倍速拉片审看与独立影院播放</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  id="hh-dock-831-toolbox"
+                  className={s.dockItem}
+                  onClick={() => navigate("831-episode-download")}
+                >
+                  <span className={s.dockIcon}>
+                    <BookOpen size={17} />
+                  </span>
+                  <span className={s.dockCopy}>
+                    <strong className={s.dockName}>831 工具箱</strong>
+                    <span className={s.dockSub}>网页内嵌工作台与右侧辅助工具</span>
+                  </span>
+                </button>
+              </div>
+            </section>
           </div>
         </div>
       </div>
 
-      <Dialog
-        open={salaryOpen}
-        onClose={() => setSalaryOpen(false)}
-        title="下班提醒与秒薪计时"
-        description="支持下班前暖焦 TopMost 离屏提醒小窗与按需定时配置"
-        icon={<Clock />}
-        size="lg"
-      >
-        {salaryOpen && <SalaryDialogBody />}
-      </Dialog>
+      <PinnedPickerDialog open={pickerOpen} onClose={() => setPickerOpen(false)} />
+      {ctx.node}
     </div>
   );
 }

@@ -227,18 +227,21 @@ func teamOperatorMiddleware(teamSvc *team.Service, mode string, next http.Handle
 			callerUID = "local-admin"
 		}
 		if callerUID != "" {
-			if t, _, err := teamSvc.ResolveTeamForUser(callerUID); err == nil && t != nil && t.Enabled {
-				op := teamSvc.ResolveRequestOperator(
-					t,
-					callerUID,
-					r.Header.Get(team.HeaderTeamMemberID),
-					r.Header.Get(team.HeaderTeamSeatToken),
-					r.Header.Get(team.HeaderMachineID),
-				)
-				if op.MemberID != "" && (op.Verified || r.Method != http.MethodGet) {
-					teamSvc.TouchRequestOperator(t.OwnerUserID, op)
+			isPersonal := strings.EqualFold(strings.TrimSpace(r.Header.Get(team.HeaderWorkspaceMode)), "personal") || teamSvc.IsPersonalMode(callerUID)
+			if !isPersonal {
+				if t, _, err := teamSvc.ResolveTeamForUser(callerUID); err == nil && t != nil && t.Enabled {
+					op := teamSvc.ResolveRequestOperator(
+						t,
+						callerUID,
+						r.Header.Get(team.HeaderTeamMemberID),
+						r.Header.Get(team.HeaderTeamSeatToken),
+						r.Header.Get(team.HeaderMachineID),
+					)
+					if op.MemberID != "" && (op.Verified || r.Method != http.MethodGet) {
+						teamSvc.TouchRequestOperator(t.OwnerUserID, op)
+					}
+					r = r.WithContext(team.WithOperator(r.Context(), op))
 				}
-				r = r.WithContext(team.WithOperator(r.Context(), op))
 			}
 		}
 		next.ServeHTTP(w, r)

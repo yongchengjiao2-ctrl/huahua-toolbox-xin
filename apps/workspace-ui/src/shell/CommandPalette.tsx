@@ -2,19 +2,19 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowRight,
+  Coins,
+  Compass,
   Copy,
   CreditCard,
   ExternalLink,
   Maximize2,
   Minimize2,
-  Moon,
   MessagesSquare,
   PanelLeft,
   RefreshCw,
   Search,
   ShieldCheck,
   Star,
-  Sun,
   Cloud,
   Megaphone,
   Music,
@@ -26,12 +26,12 @@ import { usePrefs } from "@/core/prefs";
 import { useUi } from "@/core/ui-store";
 import { resolveClientMachineId, useConn } from "@/core/conn";
 import { useSession } from "@/core/session";
-import { openDetachedTool } from "@/core/desktop";
+import { isInDesktopShell, openDetachedTool } from "@/core/desktop";
 import { SPACES, type ResolvedTool } from "@/registry/tools";
 import { useWindows } from "@/core/window";
 import { Kbd, toast } from "@/ui";
 import { useVisibleTools } from "./useTools";
-import { openSpaceDirect, showSettings } from "./deskStore";
+import { launchHuahuaEditIfDesktop, openSpaceDirect, showSettings } from "./deskStore";
 import { togglePinnedSync } from "./PinnedPicker";
 
 interface Cmd {
@@ -81,7 +81,7 @@ function PaletteInner({ close }: { close: () => void }) {
   const allVisibleTools = useVisibleTools();
   const isStrictAdmin = useConn((s) => s.user?.role === "admin");
   const tools = useMemo(
-    () => allVisibleTools.filter((t) => isStrictAdmin || t.id !== "admin-settings"),
+    () => allVisibleTools.filter((t) => !t.hidden && (isStrictAdmin || t.id !== "admin-settings")),
     [allVisibleTools, isStrictAdmin]
   );
   const recent = usePrefs((s) => s.recent);
@@ -107,7 +107,14 @@ function PaletteInner({ close }: { close: () => void }) {
           icon: <I />,
           tool: t,
           keywords: [t.name, t.short, t.description, t.group, space?.name, t.id].filter(Boolean).join(" "),
-          run: ({ detached }) => (detached ? openDetachedTool(t.id, t.name) : navigate(t.id)),
+          run: ({ detached }) => {
+            if (detached) {
+              if (t.id === "huahua-edit" && isInDesktopShell()) launchHuahuaEditIfDesktop();
+              else openDetachedTool(t.id, t.name);
+            } else {
+              navigate(t.id);
+            }
+          },
         };
       }),
     [tools]
@@ -116,6 +123,20 @@ function PaletteInner({ close }: { close: () => void }) {
   const actionCmds: Cmd[] = useMemo(() => {
     const active = tools.find((t) => t.id === activeId);
     const list: Cmd[] = [
+      {
+        id: "act:wage",
+        title: "每日时薪计算器（实时跳动收入与下班倒计时）",
+        icon: <Coins />,
+        keywords: "时薪 日薪 月薪 工资 已赚 下班 wage salary",
+        run: () => showSettings("wage"),
+      },
+      {
+        id: "act:onboarding",
+        title: "打开新手五步功能引导",
+        icon: <Compass />,
+        keywords: "新手 引导 教程 帮助 guide tour onboarding",
+        run: () => window.dispatchEvent(new CustomEvent("huahua:open-onboarding")),
+      },
       { id: "act:chat", title: "打开消息抽屉", icon: <MessagesSquare />, meta: "Ctrl J", keywords: "聊天 消息 chat", run: () => ui.setChatDrawerOpen(true) },
       { id: "act:recharge", title: "充值积分 / 兑换卡密", icon: <CreditCard />, keywords: "充值 支付 卡密 recharge", run: () => navigate("recharge-center") },
       {
@@ -132,19 +153,11 @@ function PaletteInner({ close }: { close: () => void }) {
       { id: "act:license", title: "设备授权（一机一码）", icon: <ShieldCheck />, keywords: "授权 激活 一机一码 license", run: () => ui.openLicense() },
       { id: "act:conn", title: "切换账号 / 账号登录", icon: <Cloud />, keywords: "登录 注册 微信 切换账号 login", run: () => ui.openLogin() },
       { id: "act:profile", title: "个人资料设置（头像 / 好友号 / 改密）", icon: <ShieldCheck />, keywords: "个人资料 头像 昵称 好友号 密码 profile settings", run: () => showSettings("profile") },
-      {
-        id: "act:theme-toggle",
-        title: prefs.resolvedAppearance === "dark" ? "切换到浅色外观" : "切换到深色外观",
-        icon: prefs.resolvedAppearance === "dark" ? <Sun /> : <Moon />,
-        keywords: "主题 浅色 深色 夜间 light dark theme",
-        run: () => prefs.setAppearance(prefs.resolvedAppearance === "dark" ? "light" : "dark"),
-      },
-      { id: "act:system", title: "外观跟随系统", icon: <Monitor />, keywords: "主题 系统 system theme", run: () => prefs.setAppearance("system") },
       { id: "act:desk", title: "返回首页桌面", icon: <PanelLeft />, meta: "Ctrl D", keywords: "桌面 首页 返回 desk home", run: () => useWindows.getState().minimizeAll() },
       { id: "act:sidebar", title: prefs.compactSidebar ? "展开侧栏" : "收起侧栏", icon: <PanelLeft />, meta: "Ctrl B", keywords: "侧栏 导航 sidebar", run: () => prefs.setCompactSidebar(!prefs.compactSidebar) },
       { id: "act:announce", title: "查看系统公告", icon: <Megaphone />, keywords: "公告 通知 announcement", run: () => ui.openSheet("announcement") },
       { id: "act:music", title: "打开洛雪音乐", icon: <Music />, keywords: "音乐 洛雪 bgm music", run: () => ui.openSheet("lx-music") },
-      { id: "act:settings", title: "打开外观与系统设置", icon: <Monitor />, keywords: "设置 主题 颜色 外观 settings", run: () => showSettings("general") },
+      { id: "act:settings", title: "打开通用与主题强调色设置", icon: <Monitor />, keywords: "设置 主题 颜色 外观 settings", run: () => showSettings("general") },
       { id: "act:update", title: "检查更新", icon: <RefreshCw />, keywords: "更新 版本 update", run: () => ui.openSheet("check-update") },
       ...SPACES.filter((s) => s.inSidebar && s.id !== "more").map((sp) => {
         const I = sp.icon;
@@ -237,7 +250,7 @@ function PaletteInner({ close }: { close: () => void }) {
           <input
             autoFocus
             className="hh-palette__input"
-            placeholder="搜索工具、操作… 例如「剪映」「充值」「深色」"
+            placeholder="搜索工具、操作… 例如「花花画布」「花花剪辑」「时薪」"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {

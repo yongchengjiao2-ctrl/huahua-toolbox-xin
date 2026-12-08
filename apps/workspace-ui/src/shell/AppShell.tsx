@@ -17,10 +17,37 @@ import { Desk } from "./Desk";
 import { ToolHost } from "./ToolHost";
 import { CommandPalette } from "./CommandPalette";
 import { BootScreen } from "./BootScreen";
+import { OnboardingTour } from "./OnboardingTour";
+import { BackgroundTaskFloater } from "./BackgroundTaskFloater";
+import { migrateLegacyPinnedTools } from "./PinnedPicker";
 import { useActiveTool } from "./useTools";
+import { MacShell } from "./mac/MacShell";
+import { useMac } from "./mac/macStore";
 import "./shell.css";
 
-function useGlobalHotkeys() {
+export function useWarmWhiteLock() {
+  const appearance = usePrefs((s) => s.appearance);
+  const resolvedAppearance = usePrefs((s) => s.resolvedAppearance);
+  const pinned = usePrefs((s) => s.pinned);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("huahua_theme_v64", "light");
+    } catch {
+      /* ignore */
+    }
+    if (appearance !== "light" || resolvedAppearance !== "light") {
+      usePrefs.getState().setAppearance("light");
+    }
+    document.documentElement.setAttribute("data-appearance", "light");
+  }, [appearance, resolvedAppearance]);
+
+  useEffect(() => {
+    migrateLegacyPinnedTools();
+  }, [pinned]);
+}
+
+export function useGlobalHotkeys() {
   const setPalette = useUi((s) => s.setPaletteOpen);
   const paletteOpen = useUi((s) => s.paletteOpen);
   const toggleChat = () => useUi.getState().setChatDrawerOpen(!useUi.getState().chatDrawerOpen);
@@ -45,20 +72,20 @@ function useGlobalHotkeys() {
       useWindows.getState().minimizeAll();
     }
   });
-  useHotkey("alt+f", (e) => {
-    if (hasOpenLayer()) return;
-    if (useWindows.getState().focusedId) {
-      e.preventDefault();
-      usePrefs.getState().toggleStageSize();
-    }
-  });
 }
 
-/** 主工作台外壳：7 大创作板块 + 全屏保活舞台（主窗口冷启动由顶层 SplashIntro 呈现花花星点开屏动画） */
+/** 主工作台外壳：按偏好在「苹果 Mac 风格」与「经典侧栏」之间切换 */
 export function AppShell() {
+  const shellStyle = useMac((s) => s.shellStyle);
+  return shellStyle === "mac" ? <MacShell /> : <ClassicShell />;
+}
+
+/** 经典侧栏外壳：暖白创作工作室 + 7 大工作流板块 + 全屏保活舞台 */
+function ClassicShell() {
   const phase = useSession((s) => s.phase);
   const compact = usePrefs((s) => s.compactSidebar);
   const focusedId = useWindows((s) => s.focusedId);
+  useWarmWhiteLock();
   useGlobalHotkeys();
 
   // 当聊天页聚焦时收起聊天抽屉
@@ -82,23 +109,29 @@ export function AppShell() {
       <StatusBar />
       <CommandPalette />
       <ChatDrawer />
+      <OnboardingTour />
+      <BackgroundTaskFloater />
     </div>
   );
 }
 
-/** 独立工具窗口（/?tool=x&detached=1 或 HuahuaYingce.exe 独立端）：精简标题条 + 全铺工具页（不播开机动画） */
+/** 独立工具窗口（/?tool=x&detached=1 或独立画布端）：精简标题条 + 全铺工具页 */
 export function DetachedShell() {
   const phase = useSession((s) => s.phase);
   const connUser = useConn((s) => s.user);
   const { tool } = useActiveTool();
-  const isYingceStandalone =
-    tool?.id === "collab-canvas" || new URLSearchParams(location.search).get("yingceOnly") === "1";
+  useWarmWhiteLock();
+
+  const isCanvasStandalone =
+    tool?.id === "yingce-collab-canvas" ||
+    tool?.id === "collab-canvas" ||
+    new URLSearchParams(location.search).get("yingceOnly") === "1";
 
   useEffect(() => {
-    if (isYingceStandalone) {
-      document.title = "花花影策 · 无限画布";
+    if (isCanvasStandalone) {
+      document.title = "花花画布 · 无限画布";
     }
-  }, [isYingceStandalone]);
+  }, [isCanvasStandalone]);
 
   if (phase !== "ready") return <BootScreen />;
   const Icon = tool?.Icon || ExternalLink;
@@ -109,12 +142,12 @@ export function DetachedShell() {
           <div className="hh-detached-bar__title">
             <Icon />
             <span className="hh-ellipsis">
-              {isYingceStandalone ? "花花影策 · 无限画布专享端" : tool?.name || "花花工具箱"}
+              {isCanvasStandalone ? "花花画布 · 无限画布专享端" : tool?.name || "花花工具箱"}
             </span>
           </div>
           <div className="hh-header__spacer" />
           <div id="hh-page-actions" className="hh-page-actions" />
-          {isYingceStandalone && (
+          {isCanvasStandalone && (
             <div className="hh-row hh-gap-1" style={{ marginLeft: 8 }}>
               <Button size="sm" variant="ghost" icon={<CreditCard size={13} />} onClick={() => navigate("recharge-center")}>
                 充值中心
@@ -135,6 +168,7 @@ export function DetachedShell() {
         </main>
       </div>
       <StatusBar />
+      <BackgroundTaskFloater />
     </div>
   );
 }

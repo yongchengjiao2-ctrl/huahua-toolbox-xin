@@ -12,11 +12,96 @@ import (
 	"huahua-toolbox/core-engine/internal/studio"
 )
 
+var (
+	toolWorkflowGroupMap = map[string]string{
+		// Stage 1: script_preprod
+		"assistant831_add_script":      "script_preprod",
+		"assistant831_script_download": "script_preprod",
+		"assistant831_batch_analysis":  "script_preprod",
+		"assistant831_asset_upload":    "script_preprod",
+		"assistant831_episode_download": "script_preprod",
+		"script_viewer_open":           "script_preprod",
+		"process_copywriting":          "script_preprod",
+		"generate_combat_prompt":       "script_preprod",
+		"manga_assistant_generate":     "script_preprod",
+		"collab_canvas_manage":         "script_preprod",
+
+		// Stage 2: core_roughcut
+		"drama_roughcut_run":      "core_roughcut",
+		"edit_video_project":      "core_roughcut",
+		"codex_ai_edit":           "core_roughcut",
+		"production_workflow_run": "core_roughcut",
+		"series_episode_split":    "core_roughcut",
+		"smart_mix_videos":        "core_roughcut",
+
+		// Stage 3: jianying_draft
+		"jianying_batch_migrate": "jianying_draft",
+		"jianying_batch_process": "jianying_draft",
+		"jianying_draft_split":   "jianying_draft",
+		"jianying_draft_library": "jianying_draft",
+
+		// Stage 4: post_polish
+		"tts_voice_studio":           "post_polish",
+		"audio_library_manage":       "post_polish",
+		"recommend_bgm":              "post_polish",
+		"generate_drama_cover":       "post_polish",
+		"replace_video_first_frame":  "post_polish",
+		"remove_video_subtitles":     "post_polish",
+		"detect_video_black_borders": "post_polish",
+		"rename_video_sequence":      "post_polish",
+
+		// Stage 5: review_ops
+		"review_import_to_timeline":        "review_ops",
+		"review_workspace_manage":          "review_ops",
+		"drama_registry_manage":            "review_ops",
+		"cost_ledger_manage":               "review_ops",
+		"daily_work_manage":                "review_ops",
+		"drama_metrics_track":              "review_ops",
+		"drama_intel_and_overseas_ranking": "review_ops",
+		"memo_knowledge_manage":            "review_ops",
+		"team_chat_action":                 "review_ops",
+		"nas_files_manage":                 "review_ops",
+		"skill_hub_manage":                 "review_ops",
+		"workspace_home_overview":          "review_ops",
+		"membership_status_manage":         "review_ops",
+		"recharge_and_redeem":              "review_ops",
+		"bug_feedback_submit":              "review_ops",
+		"desktop_pet_control":              "review_ops",
+		"entertainment_suite_control":      "review_ops",
+		"usage_guide_query":                "review_ops",
+		"system_and_runtime_manage":        "review_ops",
+		"navigate_workspace_tool":          "review_ops",
+	}
+
+	// Top 8 flagship tools marked Featured: true
+	featuredToolsSet = map[string]bool{
+		"drama_roughcut_run":        true,
+		"edit_video_project":        true,
+		"codex_ai_edit":             true,
+		"series_episode_split":      true,
+		"jianying_batch_migrate":    true,
+		"jianying_batch_process":    true,
+		"tts_voice_studio":          true,
+		"review_import_to_timeline": true,
+	}
+)
+
 func (s *Service) registerAllTools() {
 	var all []AgentToolSpec
 	all = append(all, s.buildEditingTools()...)
 	all = append(all, s.buildCreationAnd831Tools()...)
 	all = append(all, s.buildWorkspaceAndEcoTools()...)
+
+	for i := range all {
+		if grp, ok := toolWorkflowGroupMap[all[i].Name]; ok {
+			all[i].WorkflowGroup = grp
+		} else if all[i].WorkflowGroup == "" {
+			all[i].WorkflowGroup = "review_ops"
+		}
+		if featuredToolsSet[all[i].Name] {
+			all[i].Featured = true
+		}
+	}
 
 	s.tools = all
 	s.toolMap = make(map[string]AgentToolSpec, len(all))
@@ -290,6 +375,31 @@ func (s *Service) buildWorkspaceAndEcoTools() []AgentToolSpec {
 				},
 			},
 			Execute: s.execReviewWorkspace,
+		},
+
+		// 10b. review-import-to-timeline: 审片批注一键导入时间轴
+		{
+			Name:           "review_import_to_timeline",
+			Title:          "审片批注一键导入时间轴",
+			Category:       "workspace_studio",
+			WorkflowGroup:  "review_ops",
+			Featured:       true,
+			CatalogToolIDs: []string{"review-workspace", "huahua-edit"},
+			Description:    "将审片工作台会话中的逐帧批注、时间码与画面标记点坐标一键导入花花剪辑时间轴打点或直接注入剪映草稿修改轨道。",
+			ExamplePrompts: []string{
+				"把最新的审片批注一键导入花花剪辑时间轴",
+				"将当前审片修改意见导入到剪映草稿 D:\\Drafts\\第1集精剪",
+			},
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"sessionId": map[string]any{"type": "string", "description": "审片会话 ID（留空则自动选取最近一条带批注的审片会话）"},
+					"target":    map[string]any{"type": "string", "description": "huahua_edit（花花剪辑时间轴，默认）| jianying_draft（剪映草稿修改轨）"},
+					"draftDir":  map[string]any{"type": "string", "description": "可选：目标为 jianying_draft 时指定已有剪映草稿目录"},
+					"projectId": map[string]any{"type": "string", "description": "可选：目标为 huahua_edit 时指定已有剪辑工程 ID"},
+				},
+			},
+			Execute: s.execReviewImportToTimeline,
 		},
 
 		// 11. cost-ledger: 剧集费用核算
@@ -1143,6 +1253,74 @@ func (s *Service) execReviewWorkspace(ctx context.Context, actor Actor, args map
 		Data:          map[string]any{"sessions": sessions},
 		ClientCommands: []ClientCommand{
 			{Type: "open_tool", ToolID: "review-workspace"},
+		},
+	}, nil
+}
+
+func (s *Service) execReviewImportToTimeline(ctx context.Context, actor Actor, args map[string]any) (*ToolExecutionOutput, error) {
+	if s.deps.Studio == nil {
+		return nil, errors.New("审片工作台服务未初始化")
+	}
+	if s.deps.Editing == nil {
+		return nil, errors.New("剪辑微内核服务未初始化")
+	}
+	stAct := s.toStudioActor(actor)
+	sessionID := strArg(args, "sessionId", "reviewSessionId", "id")
+	if sessionID == "" {
+		sessions := s.deps.Studio.ListReviewSessions(stAct)
+		for _, sess := range sessions {
+			if sess != nil && len(sess.Annotations) > 0 {
+				sessionID = sess.ID
+				break
+			}
+		}
+		if sessionID == "" && len(sessions) > 0 && sessions[0] != nil {
+			sessionID = sessions[0].ID
+		}
+	}
+	if sessionID == "" {
+		return nil, errors.New("当前没有可导入的审片会话，请先在审片工作台创建审片会话并添加批注")
+	}
+
+	target := strings.ToLower(strArg(args, "target", "mode"))
+	if target == "" {
+		if strArg(args, "draftDir") != "" {
+			target = "jianying_draft"
+		} else {
+			target = "huahua_edit"
+		}
+	}
+
+	res, err := s.deps.Studio.ExportReviewToTimeline(ctx, stAct, s.deps.Editing, studio.ExportReviewTimelineRequest{
+		SessionID: sessionID,
+		Target:    target,
+		DraftDir:  strArg(args, "draftDir", "path"),
+		ProjectID: strArg(args, "projectId"),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var outPaths []string
+	openToolID := "huahua-edit"
+	openParams := map[string]any{}
+	if res.ProjectID != "" {
+		openParams["projectId"] = res.ProjectID
+	}
+	if res.DraftDir != "" {
+		outPaths = append(outPaths, res.DraftDir)
+		openToolID = "jianying-draft-library"
+	}
+
+	return &ToolExecutionOutput{
+		OK:            true,
+		CatalogToolID: openToolID,
+		Summary:       res.Message,
+		OutputPaths:   outPaths,
+		Data:          res,
+		ClientCommands: []ClientCommand{
+			{Type: "store_sync", Target: "studio.reviewTimelineExport", Payload: res},
+			{Type: "open_tool", ToolID: openToolID, Params: openParams},
 		},
 	}, nil
 }

@@ -51,6 +51,7 @@ import {
   Badge,
   Button,
   Card,
+  Dialog,
   EmptyState,
   ErrorState,
   LoadingBlock,
@@ -156,7 +157,7 @@ function isAudioFile(f: File): boolean {
 }
 
 function isSkillFile(f: File): boolean {
-  return /\.(zip|md|markdown|json)$/i.test(f.name);
+  return /\.(zip|skill|md|markdown|json)$/i.test(f.name);
 }
 
 export default function SkillHub({ tool }: ToolPageProps) {
@@ -177,6 +178,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
   const [editingSkill, setEditingSkill] = useState<SkillItem | null>(null);
   const [detailSkill, setDetailSkill] = useState<SkillItem | null>(null);
   const [aiInstallSkill, setAiInstallSkill] = useState<SkillItem | null>(null);
+  const [pendingSkillPkgs, setPendingSkillPkgs] = useState<File[]>([]);
 
   // Media Asset (Image / Voice) dialogs & lightbox
   const [mediaDialogOpen, setMediaDialogOpen] = useState(false);
@@ -511,54 +513,73 @@ export default function SkillHub({ tool }: ToolPageProps) {
     if (fresh) setDetailAsset(fresh);
   }, [allAssets, detailAsset?.id]);
 
-  // Universal file drop / picker: automatically dispatches images -> 资产图弹窗, audio -> 声音弹窗, zip/md/json -> Skill入库
-  const handleUniversalFiles = useCallback(
-    async (files: File[]) => {
-      if (!files.length) return;
-      const imgs = files.filter(isImageFile);
-      const audios = files.filter(isAudioFile);
-      const pkgs = files.filter(isSkillFile);
-
-      if (imgs.length > 0) {
-        setEditingAsset(null);
-        setMediaDialogKind("image");
-        setDroppedMediaFiles(imgs);
-        setMediaDialogOpen(true);
-        return;
-      }
-      if (audios.length > 0) {
-        setEditingAsset(null);
-        setMediaDialogKind("voice");
-        setDroppedMediaFiles(audios.slice(0, 1));
-        setMediaDialogOpen(true);
-        return;
-      }
-      if (pkgs.length > 0) {
-        const f = pkgs[0];
-        setUploadingPkg(true);
-        try {
+  const executeUploadSkillPackages = useCallback(
+    async (chosenVis: "public" | "local" | "team") => {
+      if (!pendingSkillPkgs.length) return;
+      setUploadingPkg(true);
+      try {
+        const uploadedNames: string[] = [];
+        for (const f of pendingSkillPkgs) {
           const fd = new FormData();
           fd.append("file", f);
-          const res = await api<{ skill?: SkillItem }>("/api/v1/skills/upload-package", {
-            method: "POST",
-            body: fd,
-          });
-          toast.success(`已上传技能包「${res?.skill?.name || f.name}」`);
-          reload();
-        } catch (e) {
-          toast.error("上传失败：" + errMsg(e));
-        } finally {
-          setUploadingPkg(false);
+          fd.append("visibility", chosenVis);
+          const res = await api<{ skill?: SkillItem }>(
+            `/api/v1/skills/upload-package?visibility=${encodeURIComponent(chosenVis)}`,
+            {
+              method: "POST",
+              body: fd,
+            }
+          );
+          uploadedNames.push(res?.skill?.name || f.name);
         }
-        return;
+        const visTip =
+          chosenVis === "local"
+            ? "（仅自己私密保存）"
+            : chosenVis === "team"
+              ? "（仅团队共享）"
+              : "（已共享给所有人）";
+        toast.success(`已上传技能包「${uploadedNames.join("、")}」${visTip}`);
+        setPendingSkillPkgs([]);
+        reload();
+      } catch (e) {
+        toast.error("上传失败：" + errMsg(e));
+      } finally {
+        setUploadingPkg(false);
       }
-      toast.warning("支持上传图片 (PNG/JPG/WEBP/GIF)、声音 (WAV/MP3/M4A/FLAC/OGG) 或技能包 (.zip/.md/.json)");
     },
-    [reload]
+    [pendingSkillPkgs, reload]
   );
 
+  // Universal file drop / picker: automatically dispatches images -> 资产图弹窗, audio -> 声音弹窗, zip/skill/md/json -> 询问是否共享后入库
+  const handleUniversalFiles = useCallback(async (files: File[]) => {
+    if (!files.length) return;
+    const imgs = files.filter(isImageFile);
+    const audios = files.filter(isAudioFile);
+    const pkgs = files.filter(isSkillFile);
+
+    if (imgs.length > 0) {
+      setEditingAsset(null);
+      setMediaDialogKind("image");
+      setDroppedMediaFiles(imgs);
+      setMediaDialogOpen(true);
+      return;
+    }
+    if (audios.length > 0) {
+      setEditingAsset(null);
+      setMediaDialogKind("voice");
+      setDroppedMediaFiles(audios.slice(0, 1));
+      setMediaDialogOpen(true);
+      return;
+    }
+    if (pkgs.length > 0) {
+      setPendingSkillPkgs(pkgs);
+      return;
+    }
+    toast.warning("支持上传图片 (PNG/JPG/WEBP/GIF)、声音 (WAV/MP3/M4A/FLAC/OGG) 或技能包 (.zip/.skill/.md/.json)");
+  }, []);
+
   const [pickUniversal, universalInput] = useFilePicker(handleUniversalFiles, {
-    accept: ".png,.jpg,.jpeg,.webp,.gif,.svg,.wav,.mp3,.m4a,.flac,.ogg,.aac,.zip,.md,.markdown,.json",
+    accept: ".png,.jpg,.jpeg,.webp,.gif,.svg,.wav,.mp3,.m4a,.flac,.ogg,.aac,.zip,.skill,.md,.markdown,.json",
     multiple: true,
   });
 
@@ -894,7 +915,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
             <span className={s.dropZoneTitle}>
               {uploadingPkg ? "正在解析入库…" : "拖拽或点击上传资产"}
             </span>
-            <span className={s.dropZoneSub}>图片 · 声音音频 · .zip/.md/.json</span>
+            <span className={s.dropZoneSub}>图片 · 声音音频 · .zip/.skill/.md/.json</span>
           </button>
 
           {/* 共享库 / 本地私库 一键切换 */}
@@ -1271,7 +1292,25 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 )}
               </div>
               <span className="hh-xs hh-subtle">
-                资产图 / 声音 / Skill 均可「分享共享」或「本地私存」，并随时一键连接画布（画布内也可反向打开资产库）
+                资产图 / 声音 / Skill 均可「共享给所有人」或「仅自己私密保存」，并随时一键连接画布
+              </span>
+            </div>
+            <div
+              className="hh-row-wrap hh-gap-2 hh-xs hh-subtle"
+              style={{
+                padding: "4px 10px",
+                borderRadius: "var(--r-sm)",
+                background: "var(--surface-2)",
+                border: "1px dashed var(--border)",
+              }}
+            >
+              <span className="hh-row hh-gap-1">
+                <HardDrive size={12} />
+                技能存储位置：本机 DataDir/skillhub/skills_store.json · 共享技能同步至服务器共享库
+              </span>
+              <span>｜</span>
+              <span>
+                图像/音频资产存储：本机 local-assets/{"{images,voices}"} 与 assethub/media · 共享资产存于服务器 /data/assethub/media
               </span>
             </div>
           </header>
@@ -1986,6 +2025,123 @@ export default function SkillHub({ tool }: ToolPageProps) {
         skill={aiInstallSkill}
         onClose={() => setAiInstallSkill(null)}
       />
+
+      {/* 上传技能包前显式询问：是否将该技能共享给所有人？ */}
+      <Dialog
+        open={pendingSkillPkgs.length > 0}
+        onClose={() => !uploadingPkg && setPendingSkillPkgs([])}
+        title="是否将该技能共享给所有人？"
+        description="上传技能包前，请选择该技能的可见范围。共享给所有人后全员可在共享技能库浏览下载；私密保存则仅保存在您的本机/个人库中。"
+        size="md"
+        footer={
+          <>
+            <Button onClick={() => setPendingSkillPkgs([])} disabled={uploadingPkg}>
+              取消上传
+            </Button>
+            <Button
+              variant="secondary"
+              icon={<Lock size={14} />}
+              loading={uploadingPkg}
+              onClick={() => void executeUploadSkillPackages("local")}
+            >
+              仅自己私密使用
+            </Button>
+            <Button
+              variant="soft"
+              icon={<Users size={14} />}
+              loading={uploadingPkg}
+              onClick={() => void executeUploadSkillPackages("team")}
+            >
+              仅团队共享
+            </Button>
+            <Button
+              variant="primary"
+              icon={<Globe2 size={14} />}
+              loading={uploadingPkg}
+              onClick={() => void executeUploadSkillPackages("public")}
+            >
+              共享给所有人
+            </Button>
+          </>
+        }
+      >
+        <div className="hh-col hh-gap-3">
+          <div
+            style={{
+              padding: "10px 12px",
+              borderRadius: "var(--r-sm)",
+              background: "var(--surface-2)",
+              border: "1px solid var(--border)",
+            }}
+          >
+            <div className="hh-xs hh-subtle" style={{ marginBottom: 4 }}>
+              待入库技能包（{pendingSkillPkgs.length} 个）：
+            </div>
+            <div className="hh-col hh-gap-1">
+              {pendingSkillPkgs.map((f, idx) => (
+                <div key={`${f.name}_${idx}`} className="hh-row hh-between hh-gap-2">
+                  <strong className="hh-small hh-ellipsis">{f.name}</strong>
+                  <Badge tone="neutral">{formatBytesShort(f.size)}</Badge>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: 10,
+            }}
+          >
+            <button
+              type="button"
+              disabled={uploadingPkg}
+              onClick={() => void executeUploadSkillPackages("public")}
+              style={{
+                textAlign: "left",
+                padding: "12px",
+                borderRadius: "var(--r-md)",
+                border: "2px solid var(--accent)",
+                background: "var(--accent-soft)",
+                color: "var(--text)",
+                cursor: "pointer",
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+              }}
+            >
+              <strong className="hh-small">🌐 共享给所有人 (public)</strong>
+              <span className="hh-xs hh-muted">全员共享技能库可见，支持所有人浏览、下载与一键连入画布</span>
+            </button>
+            <button
+              type="button"
+              disabled={uploadingPkg}
+              onClick={() => void executeUploadSkillPackages("local")}
+              style={{
+                textAlign: "left",
+                padding: "12px",
+                borderRadius: "var(--r-md)",
+                border: "1px solid var(--border)",
+                background: "var(--surface-2)",
+                color: "var(--text)",
+                cursor: "pointer",
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+              }}
+            >
+              <strong className="hh-small">🔒 仅自己私密保存 (local)</strong>
+              <span className="hh-xs hh-muted">仅本机/个人可见，不对外公开，仅自己私密使用</span>
+            </button>
+          </div>
+
+          <div className="hh-row hh-gap-1 hh-xs hh-subtle">
+            <HardDrive size={12} />
+            <span>技能存储位置：本机 DataDir/skillhub/skills_store.json · 共享技能同步至服务器共享库</span>
+          </div>
+        </div>
+      </Dialog>
     </Page>
   );
 }

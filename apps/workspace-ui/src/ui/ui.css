@@ -633,3 +633,4 @@
   background: var(--danger-soft);
 }
 
+:where(.hh-cat-peek) { position: relative; }

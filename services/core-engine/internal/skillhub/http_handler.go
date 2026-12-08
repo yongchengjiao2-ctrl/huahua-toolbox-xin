@@ -357,7 +357,7 @@ func (s *Service) handleUploadPackage(w http.ResponseWriter, r *http.Request, op
 			UsageGuide: r.FormValue("usageGuide"),
 			Category:   r.FormValue("category"),
 			Kind:       r.FormValue("kind"),
-			Visibility: r.FormValue("visibility"),
+			Visibility: firstNonEmpty(r.FormValue("visibility"), r.URL.Query().Get("visibility")),
 			Version:    r.FormValue("version"),
 		}
 		if rawTags := strings.TrimSpace(r.FormValue("tags")); rawTags != "" {
@@ -376,22 +376,45 @@ func (s *Service) handleUploadPackage(w http.ResponseWriter, r *http.Request, op
 			return
 		}
 		filename = firstNonEmpty(r.URL.Query().Get("filename"), r.Header.Get("X-Filename"))
+		visOverride := strings.TrimSpace(r.URL.Query().Get("visibility"))
 
-		// Support JSON envelope {"filename": "demo.md", "content": "---\n..."} as well as direct JSON skill file.
+		// Support JSON envelope {"filename": "demo.md", "content": "---\n...", "visibility": "local"} as well as direct JSON skill file.
 		if strings.Contains(ct, "application/json") || (len(bytes.TrimSpace(rawBytes)) > 0 && bytes.TrimSpace(rawBytes)[0] == '{') {
 			var env struct {
-				Filename string `json:"filename"`
-				Content  string `json:"content"`
-				Name     string `json:"name"`
+				Filename   string `json:"filename"`
+				Content    string `json:"content"`
+				Name       string `json:"name"`
+				Visibility string `json:"visibility"`
 			}
-			if json.Unmarshal(rawBytes, &env) == nil && strings.TrimSpace(env.Content) != "" && strings.TrimSpace(env.Name) == "" {
-				filename = firstNonEmpty(env.Filename, filename, "skill.md")
-				rawBytes = []byte(env.Content)
+			if json.Unmarshal(rawBytes, &env) == nil {
+				if visOverride == "" && strings.TrimSpace(env.Visibility) != "" {
+					visOverride = strings.TrimSpace(env.Visibility)
+				}
+				if strings.TrimSpace(env.Content) != "" && strings.TrimSpace(env.Name) == "" {
+					filename = firstNonEmpty(env.Filename, filename, "skill.md")
+					rawBytes = []byte(env.Content)
+				} else if filename == "" {
+					filename = "skill.json"
+				}
 			} else if filename == "" {
 				filename = "skill.json"
 			}
 		} else if filename == "" {
 			filename = "skill.md"
+		}
+		if visOverride != "" {
+			overrides = &CreateSkillInput{Visibility: visOverride}
+		}
+	}
+
+	if overrides != nil && strings.TrimSpace(overrides.Visibility) != "" {
+		switch strings.ToLower(strings.TrimSpace(overrides.Visibility)) {
+		case VisibilityLocal, "private", "self":
+			overrides.Visibility = VisibilityLocal
+		case VisibilityTeam:
+			overrides.Visibility = VisibilityTeam
+		case VisibilityPublic:
+			overrides.Visibility = VisibilityPublic
 		}
 	}
 

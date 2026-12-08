@@ -3,6 +3,7 @@ import {
   Bold,
   Check,
   CheckSquare,
+  ChevronDown,
   Clock,
   Code,
   Download,
@@ -10,10 +11,12 @@ import {
   Eye,
   FileText,
   Globe,
+  Hash,
   Heading2,
   Italic,
   List,
   Lock,
+  NotebookPen,
   Paperclip,
   PenLine,
   Pin,
@@ -23,12 +26,11 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
-  Type,
-  Undo2,
+  Upload,
 } from "lucide-react";
 import { api, downloadFile, errMsg, qs } from "@/core/api";
 import { authMediaUrl, effectiveUserId } from "@/core/conn";
-import { clsx, fmtBytes } from "@/core/format";
+import { clsx, fmtBytes, fmtRelative } from "@/core/format";
 import { useAsync, useDebounced } from "@/core/hooks";
 import { useSession } from "@/core/session";
 import { useIsActiveWindow } from "@/core/window";
@@ -40,22 +42,19 @@ import {
   EmptyState,
   ErrorState,
   IconButton,
-  Input,
   LoadingBlock,
+  Menu,
   Page,
-  PageHeader,
-  Panel,
   SearchInput,
   Segmented,
   Select,
-  Textarea,
-  Toolbar,
+  Sheet,
+  Tag,
   confirm,
   toast,
   useFilePicker,
 } from "@/ui";
-import { fmtLocal, uploadForm } from "./shared";
-import ws from "./ws.module.css";
+import { uploadForm } from "./shared";
 import s from "./PersonalMemo.module.css";
 
 interface MemoAttachment {
@@ -89,11 +88,25 @@ interface MemoItem {
 }
 
 type MemoScope = "all" | "mine" | "team" | "trash";
-type EditorMode = "edit" | "richtext" | "preview";
+type EditorMode = "edit" | "preview";
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
 const IMAGE_LINE_RE = /^!\[([^\]]*)\]\(([^)]+)\)$/;
 const LINK_LINE_RE = /^\[([^\]]+)\]\(([^)]+)\)$/;
+
+/** 剥离 Markdown 符号（# / * / > / 链接图片语法），生成干净的单行卡片摘要 */
+function stripMarkdownToPreview(raw: string | undefined): string {
+  if (!raw) return "暂无正文内容…";
+  const cleaned = raw
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, "[图片附件] ")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/^[#>*\-\s]+/gm, "")
+    .replace(/\[[ xX]\]\s*/g, "")
+    .replace(/[*_`~]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || "暂无正文内容…";
+}
 
 /** 安全渲染轻量 Markdown 行内样式（无 innerHTML XSS 风险） */
 function renderInline(line: string): ReactNode[] {
@@ -127,7 +140,7 @@ function MemoMarkdownPreview({
   if (!content.trim()) {
     return (
       <div className={s.preview}>
-        <span className="hh-subtle">暂无正文内容，切回「编辑」模式开始记录…</span>
+        <span className="hh-subtle">暂无正文内容，切回「编辑」即可开始书写…</span>
       </div>
     );
   }
@@ -147,7 +160,13 @@ function MemoMarkdownPreview({
               <img
                 src={authMediaUrl(url)}
                 alt={alt}
-                style={{ maxWidth: "100%", maxHeight: 360, borderRadius: 8, cursor: matchedAtt ? "pointer" : "default", border: "1px solid var(--border)" }}
+                style={{
+                  maxWidth: "100%",
+                  maxHeight: 360,
+                  borderRadius: 10,
+                  cursor: matchedAtt ? "pointer" : "default",
+                  border: "1px solid var(--border)",
+                }}
                 onClick={() => matchedAtt && onOpenAttachment?.(matchedAtt)}
               />
             </div>
@@ -206,7 +225,14 @@ function MemoMarkdownPreview({
   );
 }
 
-export default function PersonalMemo({ tool }: ToolPageProps) {
+const SCOPE_TABS: Array<{ value: MemoScope; label: string }> = [
+  { value: "all", label: "全部" },
+  { value: "mine", label: "私有" },
+  { value: "team", label: "团队" },
+  { value: "trash", label: "回收站" },
+];
+
+export default function PersonalMemo(_props: ToolPageProps) {
   const activeWin = useIsActiveWindow();
   const isServer = useSession((st) => st.health?.mode === "server");
   const myUid = effectiveUserId();
@@ -214,7 +240,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
   const [scope, setScope] = useState<MemoScope>("all");
   const [tagFilter, setTagFilter] = useState("");
   const [query, setQuery] = useState("");
-  const debouncedQuery = useDebounced(query, 280);
+  const debouncedQuery = useDebounced(query, 240);
 
   const [activeId, setActiveId] = useState("");
   const [mode, setMode] = useState<EditorMode>("edit");
@@ -222,22 +248,23 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
   const [uploading, setUploading] = useState(false);
   const [exportingFmt, setExportingFmt] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [attDrawerOpen, setAttDrawerOpen] = useState(false);
   const [previewAtt, setPreviewAtt] = useState<MemoAttachment | null>(null);
 
-  // 编辑草稿状态（带原子修订号 rev，彻底根治 650ms 防抖抹图 Bug！）
+  // 编辑草稿状态（带原子修订号 rev，彻底根治防抖抹图）
   const [draftTitle, setDraftTitle] = useState("");
-  const [draftTags, setDraftTags] = useState("");
+  const [draftTagsList, setDraftTagsList] = useState<string[]>([]);
+  const [tagInputDraft, setTagInputDraft] = useState("");
   const [draftContent, setDraftContent] = useState("");
   const [saveState, setSaveState] = useState<SaveState>("saved");
 
   const saveTimerRef = useRef<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const richDivRef = useRef<HTMLDivElement | null>(null);
   const uploadingRef = useRef(false);
   const draftRef = useRef({
     id: "",
     title: "",
-    tags: "",
+    tags: [] as string[],
     content: "",
     rev: 0,
     dirty: false,
@@ -278,12 +305,6 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
     return Array.from(set);
   }, [memos, tagFilter]);
 
-  const parseTags = (raw: string) =>
-    raw
-      .split(/[,，]/)
-      .map((x) => x.trim())
-      .filter(Boolean);
-
   const cancelPendingSave = useCallback(() => {
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
@@ -291,33 +312,43 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
     }
   }, []);
 
-  const syncDraftFromServerMemo = useCallback((m: MemoItem | null) => {
-    if (!m) {
-      setDraftTitle("");
-      setDraftTags("");
-      setDraftContent("");
+  const syncDraftFromServerMemo = useCallback(
+    (m: MemoItem | null) => {
+      if (!m) {
+        setDraftTitle("");
+        setDraftTagsList([]);
+        setTagInputDraft("");
+        setDraftContent("");
+        setSaveState("saved");
+        draftRef.current = { id: "", title: "", tags: [], content: "", rev: 0, dirty: false };
+        return;
+      }
+      const t = m.title || "";
+      const tg = (m.tags || []).filter(Boolean);
+      const c = m.content || "";
+      const rev = Number(m.rev || 0);
+      setDraftTitle(t);
+      setDraftTagsList(tg);
+      setTagInputDraft("");
+      setDraftContent(c);
       setSaveState("saved");
-      draftRef.current = { id: "", title: "", tags: "", content: "", rev: 0, dirty: false };
-      return;
-    }
-    const t = m.title || "";
-    const tg = (m.tags || []).join(", ");
-    const c = m.content || "";
-    const rev = Number(m.rev || 0);
-    setDraftTitle(t);
-    setDraftTags(tg);
-    setDraftContent(c);
-    setSaveState("saved");
-    draftRef.current = { id: m.id, title: t, tags: tg, content: c, rev, dirty: false };
-    if (richDivRef.current) {
-      richDivRef.current.innerText = c;
-    }
-  }, []);
+      draftRef.current = { id: m.id, title: t, tags: tg, content: c, rev, dirty: false };
+      // 若为只读或以标题符号开头的结构化报告，默认进入清爽阅读预览，否则保持顺滑编辑态
+      const readOnly = isTrashView || (isServer && m.ownerUserId !== myUid);
+      if (readOnly) {
+        setMode("preview");
+      } else if (/^\s*#{1,3}\s+/m.test(c) && c.length > 80) {
+        setMode("preview");
+      } else {
+        setMode("edit");
+      }
+    },
+    [isServer, isTrashView, myUid]
+  );
 
   const flushSave = useCallback(
     async (opts?: { silentToast?: boolean }) => {
       cancelPendingSave();
-      // Never race a pending debounced save while an attachment upload is in flight!
       if (uploadingRef.current) return;
       const cur = draftRef.current;
       if (!cur.id || !cur.dirty) return;
@@ -328,7 +359,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
         id: cur.id,
         title: cur.title,
         content: cur.content,
-        tags: parseTags(cur.tags),
+        tags: cur.tags,
         expectedRev: snapshotRev,
       };
       try {
@@ -342,7 +373,6 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
           draftRef.current.dirty = false;
           if (res.memo) {
             draftRef.current.rev = Number(res.memo.rev || snapshotRev + 1);
-            // If server atomically merged newly uploaded image/PDF links, sync immediately!
             if (res.memo.content && res.memo.content !== draftRef.current.content) {
               draftRef.current.content = res.memo.content;
               setDraftContent(res.memo.content);
@@ -355,7 +385,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
             (prev || []).map((m) => (m.id === res.memo!.id ? { ...m, ...res.memo! } : m))
           );
         }
-        if (opts?.silentToast === false) toast.success("备忘录已原子保存");
+        if (opts?.silentToast === false) toast.success("备忘录已保存");
       } catch (e) {
         setSaveState("error");
         toast.error(errMsg(e));
@@ -364,7 +394,6 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
     [cancelPendingSave, memosReq]
   );
 
-  // 切换选中备忘录时同步草稿
   const prevMemoIdRef = useRef("");
   useEffect(() => {
     const nextId = activeMemo?.id || "";
@@ -375,14 +404,6 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
     syncDraftFromServerMemo(activeMemo);
   }, [activeMemo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 切入可视化富文本时同步当前文本
-  useEffect(() => {
-    if (mode === "richtext" && richDivRef.current) {
-      richDivRef.current.innerText = draftContent;
-    }
-  }, [mode, activeMemo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // 离开页面时清理定时器并安全落盘
   useEffect(() => {
     return () => {
       cancelPendingSave();
@@ -393,7 +414,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
             id: draftRef.current.id,
             title: draftRef.current.title,
             content: draftRef.current.content,
-            tags: parseTags(draftRef.current.tags),
+            tags: draftRef.current.tags,
             expectedRev: draftRef.current.rev,
           },
           skipAuthPrompt: true,
@@ -402,7 +423,6 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
     };
   }, [cancelPendingSave]);
 
-  // 激活窗口支持 Ctrl+S 立即保存
   useEffect(() => {
     if (!activeWin) return;
     const onKey = (e: KeyboardEvent) => {
@@ -418,7 +438,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
   }, [activeWin, isOwner, flushSave]);
 
   const scheduleAutoSave = useCallback(
-    (nextTitle: string, nextTags: string, nextContent: string) => {
+    (nextTitle: string, nextTags: string[], nextContent: string) => {
       if (!activeMemo || !isOwner) return;
       draftRef.current = {
         ...draftRef.current,
@@ -436,6 +456,29 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
     },
     [activeMemo, isOwner, cancelPendingSave, flushSave]
   );
+
+  const handleAddInlineTag = (rawVal: string) => {
+    if (!isOwner) return;
+    const parts = rawVal
+      .split(/[,，\s#]+/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    if (!parts.length) {
+      setTagInputDraft("");
+      return;
+    }
+    const next = Array.from(new Set([...draftTagsList, ...parts]));
+    setDraftTagsList(next);
+    setTagInputDraft("");
+    scheduleAutoSave(draftTitle, next, draftContent);
+  };
+
+  const handleRemoveInlineTag = (target: string) => {
+    if (!isOwner) return;
+    const next = draftTagsList.filter((t) => t !== target);
+    setDraftTagsList(next);
+    scheduleAutoSave(draftTitle, next, draftContent);
+  };
 
   async function handleCreateMemo() {
     if (draftRef.current.dirty) await flushSave();
@@ -469,7 +512,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
           id: activeMemo.id,
           title: draftTitle,
           content: draftContent,
-          tags: parseTags(draftTags),
+          tags: draftTagsList,
           pinned: !activeMemo.pinned,
           expectedRev: draftRef.current.rev,
         },
@@ -494,18 +537,17 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
         },
       });
       await memosReq.reload({ silent: true });
-      toast.success(shared ? "已共享到团队备忘录" : "已撤回共享，恢复为仅本人可见");
+      toast.success(shared ? "已开启团队共享可见" : "已切换为仅自己私有可见");
     } catch (e) {
       toast.error(errMsg(e));
     }
   }
 
-  /** 移入回收站（软删，可一键还原） */
   async function handleSoftDelete() {
     if (!activeMemo || !isOwner) return;
     const ok = await confirm({
       title: "移入回收站？",
-      message: `「${activeMemo.title}」及其附件将移入回收站，可随时还原或彻底清空。`,
+      message: `「${activeMemo.title || "未命名笔记"}」及其附件将移入回收站，可随时还原。`,
       confirmText: "移入回收站",
       danger: true,
     });
@@ -519,7 +561,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
       });
       setActiveId("");
       await memosReq.reload({ silent: true });
-      toast.success("已移入回收站，可在回收站中还原");
+      toast.success("已移入回收站");
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -570,12 +612,6 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
     }
   }
 
-  /**
-   * 原子上传附件（最高 100MB）：
-   * 1. 立即取消任何待定 650ms 自动保存防抖；
-   * 2. 若本地草稿有未落盘正文，先落盘取得最新 rev；
-   * 3. 上传附件后立即用后端返回的完整 memo（含新图片链接与最新 rev）覆盖更新本地 draftContent & draftRef，彻底消灭秒删抹图 Bug！
-   */
   const handleUploadFile = useCallback(
     async (file: File | Blob, fallbackName?: string) => {
       if (!activeMemo || !isOwner) return;
@@ -595,12 +631,21 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
         );
         if (res.memo) {
           cancelPendingSave();
-          syncDraftFromServerMemo(res.memo);
-          memosReq.setData((prev) => (prev || []).map((m) => (m.id === res.memo!.id ? res.memo! : m)));
+          const latest = res.memo;
+          const t = latest.title || "";
+          const tg = (latest.tags || []).filter(Boolean);
+          const c = latest.content || "";
+          const rev = Number(latest.rev || 0);
+          setDraftTitle(t);
+          setDraftTagsList(tg);
+          setDraftContent(c);
+          setSaveState("saved");
+          draftRef.current = { id: latest.id, title: t, tags: tg, content: c, rev, dirty: false };
+          memosReq.setData((prev) => (prev || []).map((m) => (m.id === latest.id ? latest : m)));
         } else {
           await memosReq.reload({ silent: true });
         }
-        toast.success(`附件「${name}」已安全上传并原子写入（最高支持 100MB）`);
+        toast.success(`附件「${name}」已上传入库`);
       } catch (e) {
         toast.error(errMsg(e));
       } finally {
@@ -608,7 +653,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
         setUploading(false);
       }
     },
-    [activeMemo, isOwner, cancelPendingSave, flushSave, syncDraftFromServerMemo, memosReq]
+    [activeMemo, isOwner, cancelPendingSave, flushSave, memosReq]
   );
 
   const [pickFile, fileInputNode] = useFilePicker(
@@ -620,19 +665,13 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
 
   function insertFormat(prefix: string, suffix = "", placeholder = "") {
     if (!isOwner) return;
-    if (mode === "richtext") {
-      const next = draftContent + (draftContent.endsWith("\n") || !draftContent ? "" : "\n") + prefix + placeholder + suffix;
-      setDraftContent(next);
-      if (richDivRef.current) richDivRef.current.innerText = next;
-      scheduleAutoSave(draftTitle, draftTags, next);
-      return;
-    }
+    if (mode === "preview") setMode("edit");
     const el = textareaRef.current;
     const cur = draftContent;
     if (!el) {
       const next = cur + (cur.endsWith("\n") || !cur ? "" : "\n") + prefix + placeholder + suffix;
       setDraftContent(next);
-      scheduleAutoSave(draftTitle, draftTags, next);
+      scheduleAutoSave(draftTitle, draftTagsList, next);
       return;
     }
     const start = el.selectionStart;
@@ -640,7 +679,7 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
     const selected = cur.slice(start, end) || placeholder;
     const next = cur.slice(0, start) + prefix + selected + suffix + cur.slice(end);
     setDraftContent(next);
-    scheduleAutoSave(draftTitle, draftTags, next);
+    scheduleAutoSave(draftTitle, draftTagsList, next);
     requestAnimationFrame(() => {
       el.focus();
       const posStart = start + prefix.length;
@@ -648,103 +687,118 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
     });
   }
 
-  return (
-    <Page className={ws.cq}>
-      {fileInputNode}
-      <PageHeader
-        icon={<tool.Icon />}
-        title={tool.name}
-        description="原子修订防覆盖自动保存（彻底杜绝贴图秒删）、100MB 知识库附件、无拦截 PDF 在线预览、回收站与 TXT/DOCX/PDF 一键导出"
-        actions={
-          <>
-            <Button icon={<RefreshCw />} onClick={() => memosReq.reload()}>
-              刷新
-            </Button>
-            {isTrashView && memos.length > 0 && (
-              <Button variant="danger-ghost" icon={<Trash2 />} onClick={handleEmptyTrash}>
-                清空回收站
-              </Button>
-            )}
-            <Button variant="primary" icon={<Plus />} loading={creating} onClick={handleCreateMemo}>
-              新建备忘录
-            </Button>
-          </>
-        }
-      />
+  const attCount = activeMemo?.attachments?.length || 0;
 
-      <Toolbar style={{ marginBottom: 16 }}>
-        <Segmented<MemoScope>
-          value={scope}
-          onChange={setScope}
-          items={[
-            { value: "all", label: "全部可见" },
-            { value: "mine", label: "我的私有", icon: <Lock size={13} /> },
-            { value: "team", label: "团队共享", icon: <Globe size={13} /> },
-            { value: "trash", label: "回收站", icon: <Trash2 size={13} /> },
-          ]}
-        />
-        {!isTrashView && (
-          <>
-            <Select
-              size="sm"
-              style={{ width: 140 }}
-              value={tagFilter}
-              onChange={(e) => setTagFilter(e.target.value)}
-              placeholder="全部标签"
-              options={allTags.map((t) => ({ value: t, label: `#${t}` }))}
-            />
+  return (
+    <Page width="full" className={s.memoPage}>
+      {fileInputNode}
+
+      <div className={s.studioShell}>
+        {/* ================================================================
+            左侧紧凑笔记栏 (304px)
+           ================================================================ */}
+        <aside className={s.sidebar}>
+          <div className={s.sidebarHead}>
+            <div className={s.sidebarBrand}>
+              <NotebookPen size={16} style={{ color: "var(--accent-text)" }} />
+              <span>备忘录</span>
+              <span className={s.sidebarCount}>{memos.length}</span>
+            </div>
+            <div className="hh-row hh-gap-1">
+              <IconButton size="sm" label="刷新列表" onClick={() => memosReq.reload()}>
+                <RefreshCw size={13} />
+              </IconButton>
+              {isTrashView && memos.length > 0 ? (
+                <Button size="sm" variant="danger-ghost" icon={<Trash2 size={13} />} onClick={handleEmptyTrash}>
+                  清空
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<Plus size={14} />}
+                  loading={creating}
+                  onClick={handleCreateMemo}
+                >
+                  新建备忘
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className={s.sidebarControls}>
             <SearchInput
               size="sm"
-              style={{ width: 220 }}
               value={query}
               onChange={setQuery}
-              placeholder="搜索标题或正文…"
+              placeholder="搜索笔记标题或正文…"
             />
-          </>
-        )}
-        <Toolbar.Spacer />
-        <span className="hh-xs hh-subtle">共 {memos.length} 篇</span>
-      </Toolbar>
 
-      <div className={ws.split}>
-        {/* 左侧列表 */}
-        <Panel title={isTrashView ? "回收站列表" : "笔记列表"} flush>
-          {memosReq.loading && !memosReq.data ? (
-            <div style={{ padding: 16 }}>
-              <LoadingBlock rows={5} />
+            <div className={s.scopeTabs} role="tablist" aria-label="笔记范围切换">
+              {SCOPE_TABS.map((tab) => (
+                <button
+                  key={tab.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={scope === tab.value}
+                  className={clsx(s.scopeTab, scope === tab.value && s.scopeTabActive)}
+                  onClick={() => setScope(tab.value)}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
-          ) : memosReq.error ? (
-            <div style={{ padding: 16 }}>
-              <ErrorState error={memosReq.error} onRetry={() => memosReq.reload()} />
-            </div>
-          ) : memos.length === 0 ? (
-            <EmptyState
-              cat
-              compact
-              title={isTrashView ? "回收站是空的" : "还没有匹配的备忘录"}
-              description={isTrashView ? "删除的备忘录会暂存在这里，支持随时还原" : "点击右上角「新建备忘录」开始随手记"}
-            />
-          ) : (
-            <div className={ws.list}>
-              {memos.map((m) => {
+
+            {!isTrashView && allTags.length > 0 && (
+              <div className={s.filterRow}>
+                <Select
+                  size="sm"
+                  value={tagFilter}
+                  onChange={(e) => setTagFilter(e.target.value)}
+                  placeholder="全部标签筛选"
+                  options={allTags.map((t) => ({ value: t, label: `# ${t}` }))}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className={s.noteList}>
+            {memosReq.loading && !memosReq.data ? (
+              <div style={{ padding: 12 }}>
+                <LoadingBlock rows={5} />
+              </div>
+            ) : memosReq.error ? (
+              <div style={{ padding: 12 }}>
+                <ErrorState error={memosReq.error} onRetry={() => memosReq.reload()} />
+              </div>
+            ) : memos.length === 0 ? (
+              <EmptyState
+                cat
+                compact
+                title={isTrashView ? "回收站为空" : "暂无备忘笔记"}
+                description={isTrashView ? "删除的笔记会暂存于此" : "点击右上角「+ 新建备忘」开始记录"}
+              />
+            ) : (
+              memos.map((m) => {
                 const selected = m.id === activeId;
-                const attCount = m.attachments?.length || 0;
+                const mAtts = m.attachments?.length || 0;
+                const previewLine = stripMarkdownToPreview(m.content);
                 return (
                   <div
                     key={m.id}
-                    className={clsx(ws.item, selected && ws.itemActive)}
+                    className={clsx(s.noteCard, selected && s.noteCardActive)}
                     onClick={() => setActiveId(m.id)}
                   >
-                    <div className="hh-between hh-row hh-gap-2">
-                      <div className={ws.itemTitle}>
-                        {m.pinned && !isTrashView && <Pin className={ws.pinIcon} />}
+                    <div className={s.noteCardTop}>
+                      <div className={s.noteCardTitle}>
+                        {m.pinned && !isTrashView && <Pin className={s.pinIcon} />}
                         <span className="hh-ellipsis">{m.title || "未命名笔记"}</span>
                       </div>
                       {isTrashView ? (
                         <Button
                           size="sm"
                           variant="soft"
-                          icon={<RotateCcw size={12} />}
+                          icon={<RotateCcw size={11} />}
                           onClick={(e) => {
                             e.stopPropagation();
                             void handleRestoreFromTrash(m.id);
@@ -753,341 +807,434 @@ export default function PersonalMemo({ tool }: ToolPageProps) {
                           还原
                         </Button>
                       ) : (
-                        <Badge tone={m.shared ? "success" : "neutral"}>{m.shared ? "共享" : "私有"}</Badge>
+                        <Badge tone={m.shared ? "success" : "neutral"}>
+                          {m.shared ? "团队" : "私有"}
+                        </Badge>
                       )}
                     </div>
-                    <div className={ws.itemMeta}>
-                      <span>{m.ownerName}</span>
-                      <span>·</span>
-                      <span>{fmtLocal(isTrashView ? m.deletedAt || m.updatedAt : m.updatedAt)}</span>
-                      {attCount > 0 && (
-                        <>
-                          <span>·</span>
-                          <span className="hh-row hh-gap-1">
-                            <Paperclip size={11} />
-                            {attCount}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    {Boolean(m.tags?.length) && (
-                      <div className={ws.tagRow}>
-                        {m.tags!.map((t) => (
-                          <span key={t} className={ws.hashTag}>
+
+                    <div className={s.notePreviewLine}>{previewLine}</div>
+
+                    <div className={s.noteCardFoot}>
+                      <div className={s.noteCardTags}>
+                        {(m.tags || []).slice(0, 2).map((t) => (
+                          <span key={t} className={s.miniTagPill}>
                             #{t}
                           </span>
                         ))}
+                        {mAtts > 0 && (
+                          <span className="hh-row hh-gap-1">
+                            <Paperclip size={10} />
+                            {mAtts}
+                          </span>
+                        )}
                       </div>
-                    )}
+                      <span>{fmtRelative(isTrashView ? m.deletedAt || m.updatedAt : m.updatedAt)}</span>
+                    </div>
                   </div>
                 );
-              })}
-            </div>
-          )}
-        </Panel>
+              })
+            )}
+          </div>
+        </aside>
 
-        {/* 右侧编辑器 */}
-        <Panel>
+        {/* ================================================================
+            右侧无干扰暖白纸面编辑器
+           ================================================================ */}
+        <section
+          className={clsx(s.paperPane, dragOver && isOwner && s.dropActive)}
+          onDragOver={(e) => {
+            if (!isOwner) return;
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            if (!isOwner) return;
+            const f = e.dataTransfer.files?.[0];
+            if (f) void handleUploadFile(f);
+          }}
+        >
           {!activeMemo ? (
+            <div className={s.emptyPane}>
+              <EmptyState
+                cat
+                title={isTrashView ? "选择左侧笔记预览或一键还原" : "选择或新建一篇备忘笔记"}
+                description="支持 Ctrl+V 直接粘贴截图、拖拽挂载附件与导出 TXT / DOCX / PDF"
+                action={
+                  !isTrashView ? (
+                    <Button variant="primary" icon={<Plus size={14} />} onClick={handleCreateMemo}>
+                      新建备忘
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
+          ) : (
+            <>
+              {/* 单行精简排版与导出工具栏 */}
+              <header className={s.topBar}>
+                <div className={s.topBarLeft}>
+                  <Segmented<EditorMode>
+                    value={mode}
+                    onChange={setMode}
+                    items={[
+                      { value: "edit", label: "编辑", icon: <PenLine size={12} /> },
+                      { value: "preview", label: "阅读预览", icon: <Eye size={12} /> },
+                    ]}
+                  />
+
+                  {mode === "edit" && isOwner && (
+                    <>
+                      <span className={s.barDivider} />
+                      <div className={s.formatIcons}>
+                        <IconButton size="sm" label="小节标题" onClick={() => insertFormat("## ", "", "小节标题")}>
+                          <Heading2 size={14} />
+                        </IconButton>
+                        <IconButton size="sm" label="加粗" onClick={() => insertFormat("**", "**", "重点文字")}>
+                          <Bold size={14} />
+                        </IconButton>
+                        <IconButton size="sm" label="斜体" onClick={() => insertFormat("*", "*", "强调")}>
+                          <Italic size={14} />
+                        </IconButton>
+                        <IconButton size="sm" label="列表" onClick={() => insertFormat("- ", "", "列表项")}>
+                          <List size={14} />
+                        </IconButton>
+                        <IconButton size="sm" label="待办清单" onClick={() => insertFormat("- [ ] ", "", "待办事项")}>
+                          <CheckSquare size={14} />
+                        </IconButton>
+                        <IconButton size="sm" label="引用" onClick={() => insertFormat("> ", "", "引用内容")}>
+                          <Quote size={14} />
+                        </IconButton>
+                        <IconButton size="sm" label="代码" onClick={() => insertFormat("`", "`", "code")}>
+                          <Code size={14} />
+                        </IconButton>
+                      </div>
+                    </>
+                  )}
+
+                  {!isOwner && !isTrashView && (
+                    <Badge tone="info" icon={<Globe size={11} />}>
+                      团队共享 · {activeMemo.ownerName}
+                    </Badge>
+                  )}
+                </div>
+
+                <div className={s.topBarRight}>
+                  {isOwner && (
+                    <span className={s.autoSaveIndicator}>
+                      {saveState === "saving" ? (
+                        <>
+                          <Clock size={11} /> 保存中…
+                        </>
+                      ) : saveState === "dirty" ? (
+                        <>
+                          <Clock size={11} /> 待自动保存
+                        </>
+                      ) : saveState === "error" ? (
+                        <span className="hh-danger">保存失败</span>
+                      ) : (
+                        <>
+                          <Check size={11} /> 已自动保存
+                        </>
+                      )}
+                    </span>
+                  )}
+
+                  {isTrashView ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<RotateCcw size={13} />}
+                      onClick={() => void handleRestoreFromTrash(activeMemo.id)}
+                    >
+                      还原笔记
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<Paperclip size={13} />}
+                        loading={uploading}
+                        onClick={() => setAttDrawerOpen(true)}
+                      >
+                        附件{attCount > 0 ? ` (${attCount})` : ""}
+                      </Button>
+
+                      {isOwner && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant={activeMemo.shared ? "soft" : "ghost"}
+                            icon={activeMemo.shared ? <Globe size={13} /> : <Lock size={13} />}
+                            onClick={() => void handleToggleShare(!activeMemo.shared)}
+                          >
+                            {activeMemo.shared ? "团队可见" : "仅自己"}
+                          </Button>
+                          <IconButton
+                            size="sm"
+                            label={activeMemo.pinned ? "取消置顶" : "置顶笔记"}
+                            active={activeMemo.pinned}
+                            onClick={handleTogglePin}
+                          >
+                            {activeMemo.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+                          </IconButton>
+                        </>
+                      )}
+
+                      <Menu
+                        width={168}
+                        trigger={
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon={<Download size={13} />}
+                            iconRight={<ChevronDown size={12} />}
+                            loading={Boolean(exportingFmt)}
+                          >
+                            导出
+                          </Button>
+                        }
+                        items={[
+                          {
+                            key: "txt",
+                            label: "导出为纯文本 (.TXT)",
+                            onSelect: () => void handleExportMemo("txt"),
+                          },
+                          {
+                            key: "docx",
+                            label: "导出为 Word (.DOCX)",
+                            onSelect: () => void handleExportMemo("docx"),
+                          },
+                          {
+                            key: "pdf",
+                            label: "导出为排版文档 (.PDF)",
+                            onSelect: () => void handleExportMemo("pdf"),
+                          },
+                        ]}
+                      />
+
+                      {isOwner && (
+                        <IconButton size="sm" label="移入回收站" onClick={handleSoftDelete}>
+                          <Trash2 size={14} />
+                        </IconButton>
+                      )}
+                    </>
+                  )}
+                </div>
+              </header>
+
+              {/* 纸面主体书写与阅读区 */}
+              <div className={s.paperScroll}>
+                <input
+                  className={s.paperTitleInput}
+                  value={draftTitle}
+                  readOnly={!isOwner}
+                  placeholder="无标题备忘…"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setDraftTitle(v);
+                    scheduleAutoSave(v, draftTagsList, draftContent);
+                  }}
+                />
+
+                {/* 行内胶囊标签栏 */}
+                <div className={s.inlineTagBar}>
+                  <Hash size={13} style={{ color: "var(--text-3)" }} />
+                  {draftTagsList.map((tag) => (
+                    <Tag key={tag} onRemove={isOwner ? () => handleRemoveInlineTag(tag) : undefined}>
+                      {tag}
+                    </Tag>
+                  ))}
+                  {isOwner && (
+                    <input
+                      className={s.inlineTagInput}
+                      value={tagInputDraft}
+                      placeholder={draftTagsList.length ? "+ 添加标签…" : "输入标签按回车添加…"}
+                      onChange={(e) => setTagInputDraft(e.target.value)}
+                      onBlur={() => {
+                        if (tagInputDraft.trim()) handleAddInlineTag(tagInputDraft);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === "," || e.key === "，") {
+                          e.preventDefault();
+                          handleAddInlineTag(tagInputDraft);
+                        } else if (e.key === "Backspace" && !tagInputDraft && draftTagsList.length > 0) {
+                          handleRemoveInlineTag(draftTagsList[draftTagsList.length - 1]);
+                        }
+                      }}
+                    />
+                  )}
+                </div>
+
+                {/* 正文编辑或阅读预览 */}
+                {mode === "edit" ? (
+                  <textarea
+                    ref={textareaRef}
+                    className={s.paperTextarea}
+                    value={draftContent}
+                    readOnly={!isOwner}
+                    placeholder="开始记录灵感、审片要点或拆解笔记…（支持 Ctrl+V 直接粘贴截图，或拖入附件）"
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setDraftContent(v);
+                      scheduleAutoSave(draftTitle, draftTagsList, v);
+                    }}
+                    onPaste={(ev) => {
+                      if (!isOwner) return;
+                      const items = ev.clipboardData?.items;
+                      if (!items) return;
+                      for (const it of Array.from(items)) {
+                        if (it.type && it.type.startsWith("image/")) {
+                          const blob = it.getAsFile();
+                          if (blob) {
+                            ev.preventDefault();
+                            void handleUploadFile(blob, `paste_${Date.now()}.png`);
+                            return;
+                          }
+                        }
+                      }
+                    }}
+                  />
+                ) : (
+                  <MemoMarkdownPreview
+                    content={draftContent}
+                    attachments={activeMemo.attachments}
+                    onOpenAttachment={setPreviewAtt}
+                  />
+                )}
+
+                {/* 底部轻量附件缩略条（有附件时直观展示） */}
+                {attCount > 0 && (
+                  <div className={s.attStrip}>
+                    <div className="hh-between hh-row">
+                      <span className="hh-xs hh-muted">已附带 {attCount} 个文件（点击即可放大或在线预览 PDF）</span>
+                      {isOwner && (
+                        <Button size="sm" variant="ghost" icon={<Upload size={12} />} loading={uploading} onClick={pickFile}>
+                          继续添加
+                        </Button>
+                      )}
+                    </div>
+                    <div className={s.attGrid}>
+                      {activeMemo.attachments!.map((att) =>
+                        att.kind === "image" ? (
+                          <button
+                            key={att.fileId}
+                            type="button"
+                            className={s.imgCard}
+                            onClick={() => setPreviewAtt(att)}
+                          >
+                            <img
+                              className={s.imgThumb}
+                              src={authMediaUrl(att.url)}
+                              alt={att.originalName}
+                              loading="lazy"
+                            />
+                            <span className="hh-xs hh-ellipsis" title={att.originalName}>
+                              {att.originalName}
+                            </span>
+                          </button>
+                        ) : (
+                          <button
+                            key={att.fileId}
+                            type="button"
+                            className={s.pdfCard}
+                            onClick={() => {
+                              if (att.kind === "pdf") setPreviewAtt(att);
+                              else window.open(authMediaUrl(att.url), "_blank", "noopener");
+                            }}
+                          >
+                            <FileText />
+                            <div style={{ minWidth: 0, textAlign: "left" }}>
+                              <div className="hh-small hh-strong hh-ellipsis">{att.originalName}</div>
+                              <div className="hh-xs hh-subtle">
+                                {att.kind === "pdf" ? "PDF 在线预览" : "附件"} · {fmtBytes(att.sizeBytes)}
+                              </div>
+                            </div>
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+
+      {/* 附件管理侧拉抽屉 */}
+      <Sheet
+        open={attDrawerOpen}
+        onClose={() => setAttDrawerOpen(false)}
+        title={`笔记附件 (${attCount})`}
+        width={380}
+        actions={
+          isOwner ? (
+            <Button size="sm" variant="primary" icon={<Upload size={13} />} loading={uploading} onClick={pickFile}>
+              上传附件
+            </Button>
+          ) : undefined
+        }
+      >
+        <div className="hh-col hh-gap-3">
+          <div className="hh-xs hh-muted">
+            支持图片、PDF、Office 文档与音视频附件（单文件最高 100MB），在编辑区按 Ctrl+V 也可直接粘贴剪贴板截图。
+          </div>
+          {attCount === 0 ? (
             <EmptyState
-              cat
-              title={isTrashView ? "在左侧选择已删除备忘录进行预览或还原" : "选择一篇备忘录开始阅读或编辑"}
-              description="支持直接 Ctrl+V 粘贴截图（原子防覆盖）、上传高达 100MB 知识库附件与导出 TXT / DOCX / PDF"
+              compact
+              icon={<Paperclip />}
+              title="暂无挂载附件"
+              description={isOwner ? "点击右上角「上传附件」或把文件拖入纸面编辑区" : "该共享笔记未包含附件"}
               action={
-                !isTrashView ? (
-                  <Button variant="primary" icon={<Plus />} onClick={handleCreateMemo}>
-                    新建备忘录
+                isOwner ? (
+                  <Button size="sm" variant="soft" icon={<Upload size={13} />} loading={uploading} onClick={pickFile}>
+                    选择文件上传
                   </Button>
                 ) : undefined
               }
             />
           ) : (
-            <div
-              className={clsx(s.editorWrap, dragOver && isOwner && s.dropActive)}
-              onDragOver={(e) => {
-                if (!isOwner) return;
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                if (!isOwner) return;
-                const f = e.dataTransfer.files?.[0];
-                if (f) void handleUploadFile(f);
-              }}
-            >
-              {/* 顶部标题与原子保存状态 */}
-              <div className={ws.detailHead}>
-                <input
-                  className={ws.titleInput}
-                  value={draftTitle}
-                  readOnly={!isOwner}
-                  placeholder="输入备忘录标题…"
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setDraftTitle(v);
-                    scheduleAutoSave(v, draftTags, draftContent);
+            <div className="hh-col hh-gap-2">
+              {activeMemo?.attachments?.map((att) => (
+                <button
+                  key={att.fileId}
+                  type="button"
+                  className={s.pdfCard}
+                  style={{ maxWidth: "100%", width: "100%" }}
+                  onClick={() => {
+                    if (att.kind === "image" || att.kind === "pdf") setPreviewAtt(att);
+                    else window.open(authMediaUrl(att.url), "_blank", "noopener");
                   }}
-                />
-                {isOwner && (
-                  <span className={ws.saveState}>
-                    {saveState === "saving" ? (
-                      <>
-                        <Clock />
-                        原子保存中…
-                      </>
-                    ) : saveState === "dirty" ? (
-                      <>
-                        <Clock />
-                        待保存…
-                      </>
-                    ) : saveState === "error" ? (
-                      <span className="hh-danger">保存失败</span>
-                    ) : (
-                      <>
-                        <Check />
-                        已保存 (v{draftRef.current.rev || activeMemo.rev || 1})
-                      </>
-                    )}
-                  </span>
-                )}
-              </div>
-
-              {/* 工具操作栏 */}
-              <div className="hh-row hh-row-wrap hh-gap-2 hh-between">
-                <div className="hh-row hh-row-wrap hh-gap-2">
-                  <Segmented<EditorMode>
-                    value={mode}
-                    onChange={setMode}
-                    items={[
-                      { value: "edit", label: "Markdown", icon: <PenLine size={13} /> },
-                      { value: "richtext", label: "富文本", icon: <Type size={13} /> },
-                      { value: "preview", label: "阅读预览", icon: <Eye size={13} /> },
-                    ]}
-                  />
-                  {!isOwner && !isTrashView && (
-                    <Badge tone="info" icon={<Globe size={12} />}>
-                      团队只读共享 · 由 {activeMemo.ownerName} 发布
-                    </Badge>
-                  )}
-                  {isTrashView && (
-                    <Button size="sm" variant="primary" icon={<RotateCcw />} onClick={() => void handleRestoreFromTrash(activeMemo.id)}>
-                      还原这篇备忘录
-                    </Button>
-                  )}
-                </div>
-
-                <div className="hh-row hh-row-wrap hh-gap-1">
-                  {!isTrashView &&
-                    (["txt", "docx", "pdf"] as const).map((fmt) => (
-                      <Button
-                        key={fmt}
-                        size="sm"
-                        variant="ghost"
-                        icon={<Download size={13} />}
-                        loading={exportingFmt === fmt}
-                        onClick={() => void handleExportMemo(fmt)}
-                      >
-                        {fmt.toUpperCase()}
-                      </Button>
-                    ))}
-                  {isOwner && (
-                    <>
-                      <Button size="sm" icon={activeMemo.pinned ? <PinOff /> : <Pin />} onClick={handleTogglePin}>
-                        {activeMemo.pinned ? "取消置顶" : "置顶"}
-                      </Button>
-                      {activeMemo.shared ? (
-                        <Button size="sm" icon={<Undo2 />} onClick={() => handleToggleShare(false)}>
-                          撤回共享
-                        </Button>
-                      ) : (
-                        <Button size="sm" variant="soft" icon={<Globe />} onClick={() => handleToggleShare(true)}>
-                          共享
-                        </Button>
-                      )}
-                      <Button size="sm" icon={<Paperclip />} loading={uploading} onClick={pickFile}>
-                        附件 (≤100MB)
-                      </Button>
-                      <Button size="sm" variant="danger-ghost" icon={<Trash2 />} onClick={handleSoftDelete}>
-                        回收站
-                      </Button>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* 标签输入 */}
-              <Input
-                size="sm"
-                value={draftTags}
-                readOnly={!isOwner}
-                placeholder="标签（用逗号分隔，如：团队规范, 分镜返修）"
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setDraftTags(v);
-                  scheduleAutoSave(draftTitle, v, draftContent);
-                }}
-              />
-
-              {/* 富文本快捷工具条 */}
-              {mode !== "preview" && isOwner && (
-                <div className={s.formatBar}>
-                  <IconButton size="sm" label="二级标题" onClick={() => insertFormat("## ", "", "小节标题")}>
-                    <Heading2 size={14} />
-                  </IconButton>
-                  <IconButton size="sm" label="加粗" onClick={() => insertFormat("**", "**", "重点文字")}>
-                    <Bold size={14} />
-                  </IconButton>
-                  <IconButton size="sm" label="斜体" onClick={() => insertFormat("*", "*", "强调")}>
-                    <Italic size={14} />
-                  </IconButton>
-                  <IconButton size="sm" label="无序列表" onClick={() => insertFormat("- ", "", "列表项")}>
-                    <List size={14} />
-                  </IconButton>
-                  <IconButton size="sm" label="待办勾选框" onClick={() => insertFormat("- [ ] ", "", "待办事项")}>
-                    <CheckSquare size={14} />
-                  </IconButton>
-                  <IconButton size="sm" label="引用块" onClick={() => insertFormat("> ", "", "引用内容")}>
-                    <Quote size={14} />
-                  </IconButton>
-                  <IconButton size="sm" label="行内代码" onClick={() => insertFormat("`", "`", "code")}>
-                    <Code size={14} />
-                  </IconButton>
-                  <span className="hh-grow" />
-                  <span className="hh-xs hh-subtle">Ctrl+V 粘贴截图原子落盘 · 拖拽上传最高 100MB · Ctrl+S 保存</span>
-                </div>
-              )}
-
-              {/* 正文区 */}
-              {mode === "edit" ? (
-                <Textarea
-                  ref={textareaRef}
-                  className={s.textarea}
-                  rows={13}
-                  value={draftContent}
-                  readOnly={!isOwner}
-                  placeholder="支持 Markdown 语法，按 Ctrl+V 可直接粘贴剪贴板截图（绝不覆盖抹图），或将最高 100MB 附件拖到此处…"
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setDraftContent(v);
-                    scheduleAutoSave(draftTitle, draftTags, v);
-                  }}
-                  onPaste={(ev) => {
-                    if (!isOwner) return;
-                    const items = ev.clipboardData?.items;
-                    if (!items) return;
-                    for (const it of Array.from(items)) {
-                      if (it.type && it.type.startsWith("image/")) {
-                        const blob = it.getAsFile();
-                        if (blob) {
-                          ev.preventDefault();
-                          void handleUploadFile(blob, `paste_${Date.now()}.png`);
-                          return;
-                        }
-                      }
-                    }
-                  }}
-                />
-              ) : mode === "richtext" ? (
-                <div
-                  ref={richDivRef}
-                  contentEditable={isOwner}
-                  suppressContentEditableWarning
-                  className={s.preview}
-                  style={{ minHeight: 280, outline: "none", whiteSpace: "pre-wrap", cursor: isOwner ? "text" : "default" }}
-                  onInput={(e) => {
-                    if (!isOwner) return;
-                    const v = e.currentTarget.innerText || "";
-                    setDraftContent(v);
-                    scheduleAutoSave(draftTitle, draftTags, v);
-                  }}
-                  onPaste={(ev) => {
-                    if (!isOwner) return;
-                    const items = ev.clipboardData?.items;
-                    if (!items) return;
-                    for (const it of Array.from(items)) {
-                      if (it.type && it.type.startsWith("image/")) {
-                        const blob = it.getAsFile();
-                        if (blob) {
-                          ev.preventDefault();
-                          void handleUploadFile(blob, `paste_${Date.now()}.png`);
-                          return;
-                        }
-                      }
-                    }
-                  }}
-                />
-              ) : (
-                <MemoMarkdownPreview
-                  content={draftContent}
-                  attachments={activeMemo.attachments}
-                  onOpenAttachment={setPreviewAtt}
-                />
-              )}
-
-              {/* 附件区 */}
-              {Boolean(activeMemo.attachments?.length) && (
-                <div className={s.attSection}>
-                  <div className="hh-row hh-gap-2">
-                    <Paperclip size={14} className="hh-accent" />
-                    <span className="hh-strong hh-small">已挂载知识库附件（{activeMemo.attachments!.length}）</span>
-                    <span className="hh-xs hh-subtle">点击图片放大查看，点击 PDF 原生无拦截在线预览</span>
+                >
+                  <FileText />
+                  <div style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
+                    <div className="hh-small hh-strong hh-ellipsis">{att.originalName}</div>
+                    <div className="hh-xs hh-subtle">
+                      {att.kind.toUpperCase()} · {fmtBytes(att.sizeBytes)}
+                    </div>
                   </div>
-                  <div className={s.attGrid}>
-                    {activeMemo.attachments!.map((att) =>
-                      att.kind === "image" ? (
-                        <button
-                          key={att.fileId}
-                          type="button"
-                          className={s.imgCard}
-                          onClick={() => setPreviewAtt(att)}
-                        >
-                          <img
-                            className={s.imgThumb}
-                            src={authMediaUrl(att.url)}
-                            alt={att.originalName}
-                            loading="lazy"
-                          />
-                          <span className="hh-xs hh-ellipsis" title={att.originalName}>
-                            {att.originalName}
-                          </span>
-                        </button>
-                      ) : (
-                        <button
-                          key={att.fileId}
-                          type="button"
-                          className={s.pdfCard}
-                          onClick={() => {
-                            if (att.kind === "pdf") setPreviewAtt(att);
-                            else window.open(authMediaUrl(att.url), "_blank", "noopener");
-                          }}
-                        >
-                          <FileText />
-                          <div style={{ minWidth: 0, textAlign: "left" }}>
-                            <div className="hh-small hh-strong hh-ellipsis">{att.originalName}</div>
-                            <div className="hh-xs hh-subtle">
-                              {att.kind === "pdf" ? "PDF 在线预览" : "知识库附件"} · {fmtBytes(att.sizeBytes)}
-                            </div>
-                          </div>
-                        </button>
-                      )
-                    )}
-                  </div>
-                </div>
-              )}
+                </button>
+              ))}
             </div>
           )}
-        </Panel>
-      </div>
+        </div>
+      </Sheet>
 
-      {/* 图片大图 / 无 sandbox 拦截 PDF 在线预览弹窗 */}
+      {/* 图片大图 / PDF 在线预览弹窗 */}
       <Dialog
         open={Boolean(previewAtt)}
         onClose={() => setPreviewAtt(null)}
         title={previewAtt?.originalName || "附件预览"}
-        description={previewAtt ? `${previewAtt.kind === "pdf" ? "PDF 在线预览（已移除 sandbox CSP 拦截）" : "图片附件"} · ${fmtBytes(previewAtt.sizeBytes)}` : undefined}
+        description={
+          previewAtt
+            ? `${previewAtt.kind === "pdf" ? "PDF 在线预览" : "图片附件"} · ${fmtBytes(previewAtt.sizeBytes)}`
+            : undefined
+        }
         size={previewAtt?.kind === "pdf" ? "xl" : "lg"}
         footer={
           previewAtt ? (

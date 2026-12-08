@@ -457,6 +457,14 @@ func normalizeCostGroupFilter(raw string, entries map[string]*CostLedgerEntry) s
 }
 
 func (s *Service) ListCostLedger(groupFilter, dateFilter, statusFilter string) ([]*CostLedgerEntry, []*CostGroupBreakdown, *CostScanSummary) {
+	return s.listCostLedgerInternal(groupFilter, dateFilter, statusFilter, false)
+}
+
+func (s *Service) ListUserCostLedger(groupFilter, dateFilter, statusFilter string) ([]*CostLedgerEntry, []*CostGroupBreakdown, *CostScanSummary) {
+	return s.listCostLedgerInternal(groupFilter, dateFilter, statusFilter, true)
+}
+
+func (s *Service) listCostLedgerInternal(groupFilter, dateFilter, statusFilter string, excludeSeed bool) ([]*CostLedgerEntry, []*CostGroupBreakdown, *CostScanSummary) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -468,7 +476,7 @@ func (s *Service) ListCostLedger(groupFilter, dateFilter, statusFilter string) (
 	byGroup := make(map[string]*CostGroupBreakdown)
 
 	for _, it := range s.data.CostEntries {
-		if it == nil {
+		if it == nil || (excludeSeed && strings.HasPrefix(it.ID, "cost_seed_")) {
 			continue
 		}
 		if dateF != "" && it.GeneratedDate != dateF {
@@ -524,7 +532,7 @@ func (s *Service) ListCostLedger(groupFilter, dateFilter, statusFilter string) (
 	})
 
 	var scanCp *CostScanSummary
-	if s.data.CostScanState != nil {
+	if s.data.CostScanState != nil && (!excludeSeed || len(byGroup) > 0) {
 		cp := *s.data.CostScanState
 		scanCp = &cp
 	}

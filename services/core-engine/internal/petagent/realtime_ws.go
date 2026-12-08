@@ -49,7 +49,7 @@ func (s *Service) ServeRealtimeWS(w http.ResponseWriter, r *http.Request, actor 
 	}
 
 	s.mu.Lock()
-	cfg := *s.getOrCreateConfigLocked(actor.UserID)
+	cfg := s.effectiveRuntimeConfigLocked(actor.UserID)
 	s.mu.Unlock()
 
 	requestedEngine := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("engine")))

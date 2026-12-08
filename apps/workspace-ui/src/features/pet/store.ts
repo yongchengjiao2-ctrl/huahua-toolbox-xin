@@ -63,6 +63,25 @@ interface PetStore {
   update: (patch: PetPatch) => Promise<PetConfig | null>;
 }
 
+const EXPLICIT_HIDDEN_KEY = "huahua_pet_explicit_hidden_v1";
+
+function isExplicitlyHidden(): boolean {
+  try {
+    return localStorage.getItem(EXPLICIT_HIDDEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setExplicitlyHidden(hidden: boolean) {
+  try {
+    if (hidden) localStorage.setItem(EXPLICIT_HIDDEN_KEY, "1");
+    else localStorage.removeItem(EXPLICIT_HIDDEN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 export const usePetStore = create<PetStore>((set, get) => ({
   config: null,
 
@@ -74,11 +93,31 @@ export const usePetStore = create<PetStore>((set, get) => ({
 
   load: async () => {
     const res = await api<{ state?: PetConfig }>("/api/v1/ecosystem/pets/state");
-    if (res && res.state) get().apply(res.state);
-    return (res && res.state) || null;
+    const st = res && res.state;
+    if (st && !st.enabled && !isExplicitlyHidden()) {
+      try {
+        const enabledRes = await api<{ state?: PetConfig }>("/api/v1/ecosystem/pets/state", {
+          method: "POST",
+          body: { enabled: true },
+        });
+        if (enabledRes && enabledRes.state) {
+          get().apply(enabledRes.state);
+          return enabledRes.state;
+        }
+      } catch {
+        const fallback = { ...st, enabled: true };
+        get().apply(fallback);
+        return fallback;
+      }
+    }
+    if (st) get().apply(st);
+    return st || null;
   },
 
   update: async (patch) => {
+    if (typeof patch.enabled === "boolean") {
+      setExplicitlyHidden(!patch.enabled);
+    }
     const res = await api<{ state?: PetConfig }>("/api/v1/ecosystem/pets/state", { method: "POST", body: patch });
     if (res && res.state) get().apply(res.state);
     return (res && res.state) || null;

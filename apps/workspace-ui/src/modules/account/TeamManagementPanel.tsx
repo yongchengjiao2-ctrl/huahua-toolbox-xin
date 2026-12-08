@@ -170,11 +170,19 @@ export function TeamManagementPanel({ membership, onReload }: TeamManagementPane
   const handleUpdateBillingPref = async (nextTeamId: string, nextPref: BillingPreferenceMode) => {
     setSavingPref(true);
     try {
+      const effectiveTeamId = nextPref === "personal_only" ? "" : nextTeamId;
       await api.post("/api/v1/teams/billing-preference", {
-        activeTeamId: nextTeamId,
+        activeTeamId: effectiveTeamId,
         billingPreference: nextPref,
       });
-      toast.success("已同步算力扣费归属策略（工具箱与影策画布实时生效）");
+      const { useTeamStore } = await import("@/core/team");
+      if (nextPref === "personal_only") {
+        await useTeamStore.getState().switchToPersonalMode();
+        toast.success("已切回个人独立模式（仅扣个人账本，工具箱与影策画布实时生效）");
+      } else {
+        await useTeamStore.getState().switchToTeamMode();
+        toast.success("已同步团队算力扣费策略（工具箱与影策画布实时生效）");
+      }
       await onReload(true);
       if (nextTeamId) await loadTeamDetail(nextTeamId, true);
     } catch (e) {
@@ -186,7 +194,8 @@ export function TeamManagementPanel({ membership, onReload }: TeamManagementPane
 
   const handleSelectActiveTeam = async (tid: string) => {
     setSelectedTeamId(tid);
-    await handleUpdateBillingPref(tid, billingPref);
+    const nextPref = billingPref === "personal_only" ? "team_first" : billingPref;
+    await handleUpdateBillingPref(tid, nextPref);
   };
 
   const handleCreateTeam = async () => {

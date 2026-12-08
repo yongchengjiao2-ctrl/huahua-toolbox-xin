@@ -44,6 +44,7 @@ type Service struct {
 	cacheMu        sync.RWMutex
 	boundToOwner   map[string]string
 	recentOperator map[string]recentOperator // key: ownerUserID
+	personalPrefs  map[string]bool           // key: userID -> personal_mode
 }
 
 // NewService opens (or creates) the pure-Go SQLite database and initializes the Team Mode service.
@@ -77,8 +78,10 @@ func NewService(cfg Config) (*Service, error) {
 		now:            nowFn,
 		boundToOwner:   make(map[string]string),
 		recentOperator: make(map[string]recentOperator),
+		personalPrefs:  make(map[string]bool),
 	}
 	s.refreshOwnerCache()
+	s.loadPersonalPrefs()
 	return s, nil
 }
 
@@ -143,18 +146,167 @@ func (s *Service) refreshOwnerCache() {
 
 // ResolveWorkspaceOwner maps a bound teammate userID to the shared team owner's userID so
 // studio dramas, cloud audio, skills, canvas rooms, and membership credits resolve seamlessly.
+// When the user has switched to Personal Mode, their own personal userID is preserved.
 func (s *Service) ResolveWorkspaceOwner(userID string) string {
 	uid := strings.TrimSpace(userID)
 	if uid == "" || s == nil {
 		return uid
 	}
 	s.cacheMu.RLock()
+	if s.personalPrefs[uid] {
+		s.cacheMu.RUnlock()
+		return uid
+	}
 	owner, ok := s.boundToOwner[uid]
 	s.cacheMu.RUnlock()
 	if ok && owner != "" {
 		return owner
 	}
 	return uid
+}
+
+func (s *Service) loadPersonalPrefs() {
+	if s == nil || s.db == nil {
+		return
+	}
+	rows, err := s.db.Query(`SELECT user_id, personal_mode FROM team_user_prefs`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+
+	next := make(map[string]bool)
+	for rows.Next() {
+		var uid string
+		var pm int
+		if rows.Scan(&uid, &pm) == nil {
+			uid = strings.TrimSpace(uid)
+			if uid != "" {
+				next[uid] = intToBool(pm)
+			}
+		}
+	}
+	s.cacheMu.Lock()
+	s.personalPrefs = next
+	s.cacheMu.Unlock()
+}
+
+// SetPersonalMode persists a user's workspace mode preference ("personal" vs "team") in SQLite
+// and clears any cached recentOperator when switching into Personal Mode.
+func (s *Service) SetPersonalMode(userID string, personal bool) error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return errors.New("userId 不能为空")
+	}
+	nowStr := s.nowTS()
+	_, err := s.db.Exec(`
+		INSERT INTO team_user_prefs (user_id, personal_mode, updated_at)
+		VALUES (?, ?, ?)
+		ON CONFLICT(user_id) DO UPDATE SET
+			personal_mode = excluded.personal_mode,
+			updated_at = excluded.updated_at
+	`, uid, boolToInt(personal), nowStr)
+	if err != nil {
+		return fmt.Errorf("save team_user_prefs: %w", err)
+	}
+
+	var boundMemberIDs map[string]bool
+	if personal {
+		if mRows, qErr := s.db.Query(`SELECT id FROM team_members WHERE bound_user_id = ?`, uid); qErr == nil {
+			boundMemberIDs = make(map[string]bool)
+			for mRows.Next() {
+				var mid string
+				if mRows.Scan(&mid) == nil && mid != "" {
+					boundMemberIDs[mid] = true
+				}
+			}
+			_ = mRows.Close()
+		}
+	}
+
+	s.cacheMu.Lock()
+	if s.personalPrefs == nil {
+		s.personalPrefs = make(map[string]bool)
+	}
+	s.personalPrefs[uid] = personal
+	if personal {
+		delete(s.recentOperator, uid)
+		for k, rec := range s.recentOperator {
+			if rec.info.OwnerUserID == uid || (len(boundMemberIDs) > 0 && boundMemberIDs[rec.info.MemberID]) {
+				delete(s.recentOperator, k)
+			}
+		}
+	}
+	s.cacheMu.Unlock()
+	return nil
+}
+
+// IsPersonalMode returns true when userID has explicitly switched into Personal Mode.
+func (s *Service) IsPersonalMode(userID string) bool {
+	if s == nil {
+		return false
+	}
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return false
+	}
+	s.cacheMu.RLock()
+	pm := s.personalPrefs[uid]
+	s.cacheMu.RUnlock()
+	return pm
+}
+
+// LeaveTeam unbinds any non-owner teammate seat bound to userID (cleaning team_device_seats and
+// deleting zero-ledger auto-joined seats or disabling seats with historical ledger entries),
+// and switches the caller into Personal Mode. If the caller is the team owner, their team
+// configuration is preserved and they are switched cleanly into Personal Mode.
+func (s *Service) LeaveTeam(userID string) error {
+	uid := strings.TrimSpace(userID)
+	if uid == "" {
+		return errors.New("userId 不能为空")
+	}
+
+	type boundRow struct {
+		memberID string
+		teamID   string
+		role     string
+	}
+	var boundSeats []boundRow
+	rows, err := s.db.Query(`
+		SELECT id, team_id, role FROM team_members WHERE bound_user_id = ?
+	`, uid)
+	if err == nil {
+		for rows.Next() {
+			var r boundRow
+			if rows.Scan(&r.memberID, &r.teamID, &r.role) == nil {
+				boundSeats = append(boundSeats, r)
+			}
+		}
+		_ = rows.Close()
+	}
+
+	for _, seat := range boundSeats {
+		if seat.role == RoleOwner {
+			continue
+		}
+		_, _ = s.db.Exec(`DELETE FROM team_device_seats WHERE team_id = ? AND member_id = ?`, seat.teamID, seat.memberID)
+		var ledgerCount int
+		_ = s.db.QueryRow(`SELECT COUNT(*) FROM team_spend_ledger WHERE team_id = ? AND member_id = ?`, seat.teamID, seat.memberID).Scan(&ledgerCount)
+		if ledgerCount > 0 {
+			_, _ = s.db.Exec(`
+				UPDATE team_members SET bound_user_id = '', machine_id = '', status = 'disabled'
+				WHERE team_id = ? AND id = ?
+			`, seat.teamID, seat.memberID)
+		} else {
+			_, _ = s.db.Exec(`DELETE FROM team_members WHERE team_id = ? AND id = ?`, seat.teamID, seat.memberID)
+		}
+	}
+
+	s.refreshOwnerCache()
+	return s.SetPersonalMode(uid, true)
 }
 
 // TouchRequestOperator records the latest active seat for an owner account so non-context
@@ -1323,13 +1475,16 @@ func (s *Service) ObserveMembershipEvent(ev membership.SpendEvent) {
 	if s == nil || strings.TrimSpace(ev.UserID) == "" {
 		return
 	}
-	t, _, err := s.ResolveTeamForUser(ev.UserID)
-	if err != nil || t == nil || !t.Enabled {
-		return
-	}
 	ctx := ev.Context
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if _, hasOp := OperatorFromContext(ctx); !hasOp && s.IsPersonalMode(ev.UserID) {
+		return
+	}
+	t, _, err := s.ResolveTeamForUser(ev.UserID)
+	if err != nil || t == nil || !t.Enabled {
+		return
 	}
 	_, _, _ = s.RecordExpense(ctx, RecordExpenseInput{
 		TeamID:             t.ID,
@@ -1354,6 +1509,9 @@ func (s *Service) ObserveYingceUsage(r *http.Request, userID, action, model, tas
 	var ctx context.Context
 	var machineID string
 	if r != nil {
+		if strings.EqualFold(strings.TrimSpace(r.Header.Get(HeaderWorkspaceMode)), "personal") {
+			return
+		}
 		ctx = r.Context()
 		machineID = strings.TrimSpace(r.Header.Get(HeaderMachineID))
 	} else {
@@ -1363,6 +1521,8 @@ func (s *Service) ObserveYingceUsage(r *http.Request, userID, action, model, tas
 	var t *Team
 	if op, ok := OperatorFromContext(ctx); ok && op.TeamID != "" {
 		t, _ = s.GetTeamByID(op.TeamID)
+	} else if s.IsPersonalMode(userID) {
+		return
 	}
 	if t == nil && strings.TrimSpace(userID) != "" {
 		t, _, _ = s.ResolveTeamForUser(userID)

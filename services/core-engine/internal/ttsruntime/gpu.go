@@ -103,7 +103,7 @@ func ProbeGPU(ctx context.Context) GPUInfo {
 			continue
 		}
 		lowVRAM := totalMiB < LowVRAMThreshold
-		rec := "auto"
+		rec := "cuda"
 		reason := fmt.Sprintf("检测到 %s（%.1f GB 显存），支持 Index-TTS2 与 VoxCPM2 GPU 并行加速", name, float64(totalMiB)/1024.0)
 		if lowVRAM {
 			rec = "cpu"
@@ -155,7 +155,7 @@ func ResolveTTS2Device(gpu GPUInfo, tts1Running bool, policy string) (device str
 		if gpu.LowVRAM && gpu.FreeMiB > 0 && gpu.FreeMiB < 5500 {
 			return "cpu", false, fmt.Sprintf("显存协同策略：当前空闲显存仅 %d MiB，VoxCPM2 自动使用 CPU 避免 OOM", gpu.FreeMiB)
 		}
-		return "auto", false, fmt.Sprintf("显存充足（空闲 %.1f GB），VoxCPM2 自动启用加速推理", gpu.FreeGB)
+		return "cuda", false, fmt.Sprintf("显存充足（空闲 %.1f GB），VoxCPM2 自动启用 CUDA GPU 加速推理", gpu.FreeGB)
 	}
 }
 

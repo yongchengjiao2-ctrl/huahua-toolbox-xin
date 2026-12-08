@@ -2,18 +2,15 @@ import { memo, useMemo } from "react";
 import {
   ChevronDown,
   ChevronUp,
-  Copy,
   CornerUpLeft,
   Dices,
   Film,
-  MoreHorizontal,
   Pause,
   Play,
-  Undo2,
 } from "lucide-react";
 import { authMediaUrl, effectiveUserId } from "@/core/conn";
-import { clsx, copyText } from "@/core/format";
-import { Avatar, Badge, confirm, toast } from "@/ui";
+import { clsx } from "@/core/format";
+import { Avatar, Badge } from "@/ui";
 import { DiceFaceSvg } from "./DiceSvg";
 import { useChatStore } from "./store";
 import type { ChatMessage } from "./types";
@@ -22,8 +19,6 @@ import {
   clockLabel,
   durationLabel,
   mentionsMe,
-  messagePreviewText,
-  recallState,
   replyTargetId,
   tokenizeText,
 } from "./utils";
@@ -34,6 +29,11 @@ interface MessageItemProps {
   playingVoice: boolean;
   voiceProgress: number;
   transcriptExpanded: boolean;
+  multiSelectMode?: boolean;
+  selected?: boolean;
+  translatedText?: string;
+  onToggleSelect?: (id: string) => void;
+  onZoomRead?: (msg: ChatMessage) => void;
   onOpenContextMenu: (e: React.MouseEvent, msg: ChatMessage) => void;
   registerRowEl: (id: string, el: HTMLDivElement | null) => void;
 }
@@ -44,19 +44,21 @@ export const MessageItem = memo(function MessageItem({
   playingVoice,
   voiceProgress,
   transcriptExpanded,
+  multiSelectMode = false,
+  selected = false,
+  translatedText,
+  onToggleSelect,
+  onZoomRead,
   onOpenContextMenu,
   registerRowEl,
 }: MessageItemProps) {
   const openDialog = useChatStore((s) => s.openDialog);
-  const setReplyTo = useChatStore((s) => s.setReplyTo);
-  const recallMessage = useChatStore((s) => s.recallMessage);
   const requestJumpToMessage = useChatStore((s) => s.requestJumpToMessage);
   const toggleVoicePlay = useChatStore((s) => s.toggleVoicePlay);
   const toggleVoiceTranscript = useChatStore((s) => s.toggleVoiceTranscript);
 
   const myId = effectiveUserId();
   const mine = m.senderId === myId;
-  const rState = recallState(m);
   const tokens = useMemo(() => tokenizeText(m.text || ""), [m.text]);
 
   if (m.recalled) {
@@ -78,35 +80,6 @@ export const MessageItem = memo(function MessageItem({
   const mediaUrl = m.mediaUrl ? authMediaUrl(m.mediaUrl) : "";
   const quoteId = replyTargetId(m);
   const isMentionedMe = !mine && mentionsMe(m, myId);
-  const canCopy = m.mediaKind !== "dice" && Boolean(m.text);
-
-  const handleCopy = async () => {
-    if (!m.text) return;
-    const ok = await copyText(m.text);
-    if (ok) toast.success("已复制消息文本");
-    else toast.error("复制失败");
-  };
-
-  const handleReply = () => {
-    setReplyTo({
-      id: m.id,
-      displayName: m.displayName,
-      text: messagePreviewText(m).slice(0, 48),
-    });
-  };
-
-  const handleRecall = async () => {
-    if (rState.asAdmin && !mine) {
-      const ok = await confirm({
-        title: "强制撤回该成员消息？",
-        message: `将撤回 ${m.displayName} 发送的这条消息，撤回后群内所有成员均不可见。`,
-        confirmText: "确认撤回",
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    await recallMessage(m.id);
-  };
 
   const renderReplyQuote = () => {
     if (!m.replyPreview) return null;
@@ -317,7 +290,11 @@ export const MessageItem = memo(function MessageItem({
     }
 
     return (
-      <div className={clsx("hh-chat-bubble", mine && "hh-chat-bubble--mine")}>
+      <div
+        className={clsx("hh-chat-bubble", mine && "hh-chat-bubble--mine")}
+        onDoubleClick={() => onZoomRead?.(m)}
+        title="右键查看更多操作 · 双击放大阅读"
+      >
         {renderReplyQuote()}
         {renderTokenizedText()}
       </div>
@@ -327,18 +304,39 @@ export const MessageItem = memo(function MessageItem({
   return (
     <div
       ref={(el) => registerRowEl(m.id, el)}
-      className={clsx("hh-chat-row", mine && "hh-chat-row--mine", highlighted && "hh-chat-row--flash")}
+      className={clsx(
+        "hh-chat-row",
+        mine && "hh-chat-row--mine",
+        highlighted && "hh-chat-row--flash",
+        multiSelectMode && "hh-chat-row--selectable",
+        selected && "hh-chat-row--selected"
+      )}
+      onClick={() => {
+        if (multiSelectMode) onToggleSelect?.(m.id);
+      }}
       onContextMenu={(e) => onOpenContextMenu(e, m)}
     >
+      {multiSelectMode && (
+        <input
+          type="checkbox"
+          className="wx-msg-checkbox"
+          checked={selected}
+          onChange={() => onToggleSelect?.(m.id)}
+          onClick={(e) => e.stopPropagation()}
+          aria-label="选择此消息"
+        />
+      )}
+
       <button
         type="button"
         className="hh-chat-msg-avatar"
         title="点击查看成员资料卡"
-        onClick={() =>
-          mine
-            ? openDialog({ kind: "editProfile" })
-            : openDialog({ kind: "memberProfile", userId: m.senderId, fallbackName: m.displayName })
-        }
+        onClick={(e) => {
+          if (multiSelectMode) return;
+          e.stopPropagation();
+          if (mine) openDialog({ kind: "editProfile" });
+          else openDialog({ kind: "memberProfile", userId: m.senderId, fallbackName: m.displayName });
+        }}
       >
         <Avatar name={m.displayName || m.senderId} src={avatarSrc} size={36} square />
       </button>
@@ -361,43 +359,12 @@ export const MessageItem = memo(function MessageItem({
 
         {renderBody()}
 
-        <div className="hh-chat-msg-actions">
-          {canCopy && (
-            <button type="button" className="hh-chat-action-link" onClick={handleCopy}>
-              <Copy size={11} />
-              <span>复制</span>
-            </button>
-          )}
-          <button type="button" className="hh-chat-action-link" onClick={handleReply}>
-            <CornerUpLeft size={11} />
-            <span>引用回复</span>
-          </button>
-          {rState.allowed ? (
-            <button
-              type="button"
-              className="hh-chat-action-link hh-chat-action-link--danger"
-              onClick={handleRecall}
-            >
-              <Undo2 size={11} />
-              <span>{rState.asAdmin && !mine ? "撤回(管)" : "撤回"}</span>
-            </button>
-          ) : rState.expired ? (
-            <span className="hh-chat-action-expired" title="普通成员仅可撤回 3 分钟内发送的消息">
-              已超3分钟
-            </span>
-          ) : null}
-          <button
-            type="button"
-            className="hh-chat-action-link"
-            aria-label="更多操作"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpenContextMenu(e, m);
-            }}
-          >
-            <MoreHorizontal size={13} />
-          </button>
-        </div>
+        {translatedText && (
+          <div className="wx-msg-translation">
+            <div className="wx-msg-translation__text">{translatedText}</div>
+            <div className="wx-msg-translation__foot">花花翻译</div>
+          </div>
+        )}
       </div>
     </div>
   );

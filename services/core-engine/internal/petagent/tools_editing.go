@@ -248,6 +248,32 @@ func (s *Service) buildEditingTools() []AgentToolSpec {
 			Execute: s.execJianyingDraftLibrary,
 		},
 
+		// 9b. jianying-batch-migrate: 剪映草稿批量无损迁移腾空间
+		{
+			Name:           "jianying_batch_migrate",
+			Title:          "剪映草稿批量无损迁移腾空间",
+			Category:       "editing",
+			WorkflowGroup:  "jianying_draft",
+			Featured:       true,
+			CatalogToolIDs: []string{"jianying-draft-library"},
+			Description:    "将 C 盘或指定草稿目录下的剪映草稿批量无损迁移至大容量磁盘目录（如 D:/E: 盘），自动在原位置创建 NTFS 目录联接（mklink /J）并生成迁移索引，100% 释放 C 盘空间且剪映无缝继续编辑。",
+			ExamplePrompts: []string{
+				"把 C:\\Users\\Admin\\AppData\\Local\\JianyingPro\\User Data\\Projects\\com.lveditor.draft 里的草稿批量无损迁移到 D:\\JianyingMigratedDrafts 腾出C盘空间",
+			},
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"draftPaths":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "指定要迁移的剪映草稿目录路径列表"},
+					"sourceRoot":       map[string]any{"type": "string", "description": "可选：待扫描迁移的剪映草稿根目录（未传 draftPaths 时自动扫描该目录下未迁移的草稿）"},
+					"targetRoot":       map[string]any{"type": "string", "description": "迁移目标大容量磁盘目录，如 D:\\JianyingMigratedDrafts"},
+					"createJunction":   map[string]any{"type": "boolean", "description": "是否在原路径保留 NTFS 目录联接（默认 true）"},
+					"registerJianying": map[string]any{"type": "boolean", "description": "是否同时注册到剪映默认草稿目录（默认 false）"},
+				},
+				"required": []string{"targetRoot"},
+			},
+			Execute: s.execJianyingBatchMigrate,
+		},
+
 		// 10. first-frame: 首帧封面替换
 		{
 			Name:           "replace_video_first_frame",
@@ -1294,6 +1320,105 @@ func (s *Service) execSequenceRename(ctx context.Context, actor Actor, args map[
 		ClientCommands: []ClientCommand{
 			{Type: "store_sync", Target: "editing.renamePlan", Payload: plan},
 			{Type: "open_tool", ToolID: "video-sequence-rename"},
+		},
+	}, nil
+}
+
+func (s *Service) execJianyingBatchMigrate(ctx context.Context, actor Actor, args map[string]any) (*ToolExecutionOutput, error) {
+	if s.deps.Editing == nil {
+		return nil, errors.New("剪辑微内核服务未初始化")
+	}
+	uid := normalizeUserID(actor.UserID)
+	targetRoot := strArg(args, "targetRoot", "outputDir", "destDir")
+	if targetRoot == "" {
+		return nil, errors.New("请提供目标迁移磁盘目录 targetRoot（如 D:\\JianyingMigratedDrafts）")
+	}
+
+	var draftPaths []string
+	seen := map[string]bool{}
+	addDraft := func(p string) {
+		trimmed := strings.TrimSpace(p)
+		if trimmed != "" && !seen[trimmed] {
+			seen[trimmed] = true
+			draftPaths = append(draftPaths, trimmed)
+		}
+	}
+
+	switch raw := args["draftPaths"].(type) {
+	case []string:
+		for _, p := range raw {
+			addDraft(p)
+		}
+	case []any:
+		for _, v := range raw {
+			if sVal, ok := v.(string); ok {
+				addDraft(sVal)
+			}
+		}
+	}
+	if single := strArg(args, "draftDir", "draftPath"); single != "" {
+		addDraft(single)
+	}
+
+	if len(draftPaths) == 0 {
+		srcRoot := strArg(args, "sourceRoot", "draftsRoot", "path")
+		if srcRoot != "" {
+			scanned, err := s.ResolveAndScanPath(uid, srcRoot)
+			if err != nil {
+				return nil, err
+			}
+			for _, d := range scanned.DraftDirs {
+				if fi, lErr := os.Lstat(d); lErr == nil && fi.Mode()&os.ModeSymlink != 0 {
+					continue
+				}
+				addDraft(d)
+			}
+		} else if s.mode == "local" {
+			env := s.deps.Editing.DiscoverEditingTools()
+			for _, root := range env.JianyingDraftRoots {
+				scanned, err := s.ResolveAndScanPath(uid, root)
+				if err != nil || scanned == nil {
+					continue
+				}
+				for _, d := range scanned.DraftDirs {
+					if fi, lErr := os.Lstat(d); lErr == nil && fi.Mode()&os.ModeSymlink != 0 {
+						continue
+					}
+					addDraft(d)
+				}
+			}
+		}
+	}
+	if len(draftPaths) == 0 {
+		return nil, errors.New("未找到可迁移的剪映草稿目录，请提供 draftPaths 或 sourceRoot")
+	}
+
+	res, err := s.deps.Editing.BatchMigrateDrafts(uid, editing.BatchMigrateDraftsRequest{
+		DraftPaths:       draftPaths,
+		TargetRoot:       targetRoot,
+		CreateJunction:   boolArg(args, true, "createJunction"),
+		RegisterJianying: boolArg(args, false, "registerJianying"),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var outPaths []string
+	for _, it := range res.Items {
+		if it.TargetPath != "" {
+			outPaths = append(outPaths, it.TargetPath)
+		}
+	}
+	freedMB := float64(res.FreedBytes) / (1024.0 * 1024.0)
+	return &ToolExecutionOutput{
+		OK:            true,
+		CatalogToolID: "jianying-draft-library",
+		Summary:       fmt.Sprintf("已无损迁移 %d 个剪映草稿至 %s（释放原盘空间 %.2f MB，原路径目录联接已就绪）", res.MigratedCount, targetRoot, freedMB),
+		OutputPaths:   outPaths,
+		Data:          res,
+		ClientCommands: []ClientCommand{
+			{Type: "store_sync", Target: "editing.draftMigrate", Payload: res},
+			{Type: "open_tool", ToolID: "jianying-draft-library"},
 		},
 	}, nil
 }

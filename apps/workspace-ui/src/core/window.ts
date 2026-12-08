@@ -30,6 +30,10 @@ export interface DeskRect {
 interface WinStore {
   wins: WinState[];
   focusedId: string | null;
+  /** 苹果台前调度式多框同屏模式 */
+  multiFrame: boolean;
+  /** 当前参与多框同屏的工具 ID 列表（最多 4 个，点击任意框即放大聚焦为焦点框） */
+  frameIds: string[];
   zTop: number;
   desk: DeskRect;
   setDesk: (r: DeskRect) => void;
@@ -42,10 +46,14 @@ interface WinStore {
   setRect: (id: string, r: Partial<Pick<WinState, "x" | "y" | "w" | "h">>) => void;
   minimizeAll: () => void;
   closeAll: () => void;
+  toggleFrameTool: (id: string) => void;
+  removeFrameTool: (id: string) => void;
+  exitMultiFrame: () => void;
 }
 
 const MIN_W = 420;
 const MIN_H = 340;
+const MAX_MULTI_FRAMES = 4;
 export const WIN_MIN = { w: MIN_W, h: MIN_H };
 
 function nextActiveTab(wins: WinState[]): string | null {
@@ -58,6 +66,8 @@ function nextActiveTab(wins: WinState[]): string | null {
 export const useWindows = create<WinStore>((set, get) => ({
   wins: [],
   focusedId: null,
+  multiFrame: false,
+  frameIds: [],
   zTop: 10,
   desk: { width: 1280, height: 800 },
 
@@ -80,12 +90,17 @@ export const useWindows = create<WinStore>((set, get) => ({
     const z = s.zTop + 1;
     const { width, height } = s.desk;
     const ex = s.wins.find((w) => w.id === id);
+    const nextFrameIds =
+      s.multiFrame && !s.frameIds.includes(id)
+        ? [...s.frameIds.slice(-(MAX_MULTI_FRAMES - 1)), id]
+        : s.frameIds;
     if (ex) {
       set({
         wins: s.wins.map((w) =>
           w.id === id ? { ...w, x: 0, y: 0, w: width, h: height, z, mode: "max", prevMode: "max" } : w
         ),
         focusedId: id,
+        frameIds: nextFrameIds,
         zTop: z,
       });
       return;
@@ -106,6 +121,7 @@ export const useWindows = create<WinStore>((set, get) => ({
         },
       ],
       focusedId: id,
+      frameIds: nextFrameIds,
       zTop: z,
     });
   },
@@ -113,8 +129,13 @@ export const useWindows = create<WinStore>((set, get) => ({
   close: (id) => {
     const s = get();
     const wins = s.wins.filter((w) => w.id !== id);
-    const nextFocused = s.focusedId === id ? nextActiveTab(wins) : s.focusedId;
-    set({ wins, focusedId: nextFocused });
+    const frameIds = s.frameIds.filter((fid) => fid !== id);
+    const multiFrame = s.multiFrame && frameIds.length >= 2;
+    const nextFocused =
+      s.focusedId === id
+        ? (multiFrame ? frameIds[0] : null) || nextActiveTab(wins)
+        : s.focusedId;
+    set({ wins, focusedId: nextFocused, frameIds: multiFrame ? frameIds : [], multiFrame });
   },
 
   focus: (id) => {
@@ -142,11 +163,17 @@ export const useWindows = create<WinStore>((set, get) => ({
     const wins = s.wins.map((w) =>
       w.id === id ? { ...w, prevMode: "max" as const, mode: "min" as WinMode } : w
     );
-    set({ wins, focusedId: s.focusedId === id ? nextActiveTab(wins) : s.focusedId });
+    const frameIds = s.frameIds.filter((fid) => fid !== id);
+    const multiFrame = s.multiFrame && frameIds.length >= 2;
+    set({
+      wins,
+      focusedId: s.focusedId === id ? (multiFrame ? frameIds[0] : nextActiveTab(wins)) : s.focusedId,
+      frameIds: multiFrame ? frameIds : [],
+      multiFrame,
+    });
   },
 
   toggleMax: (id) => {
-    // 全铺直出模式下始终保持 100% 全铺，调用 toggleMax 直接聚焦该工具
     get().focus(id);
   },
 
@@ -158,9 +185,79 @@ export const useWindows = create<WinStore>((set, get) => ({
     set({
       wins: get().wins.map((w) => (w.mode === "min" ? w : { ...w, prevMode: "max", mode: "min" })),
       focusedId: null,
+      multiFrame: false,
+      frameIds: [],
     }),
 
-  closeAll: () => set({ wins: [], focusedId: null }),
+  closeAll: () => set({ wins: [], focusedId: null, multiFrame: false, frameIds: [] }),
+
+  toggleFrameTool: (id) => {
+    const s = get();
+    if (!id || id === "home") return;
+    const baseFrames = s.frameIds.length > 0 ? [...s.frameIds] : s.focusedId ? [s.focusedId] : [];
+    if (baseFrames.includes(id)) {
+      const nextFrames = baseFrames.filter((fid) => fid !== id);
+      if (nextFrames.length < 2) {
+        const remainFocus = nextFrames[0] || s.focusedId || id;
+        set({ multiFrame: false, frameIds: [] });
+        get().focus(remainFocus);
+      } else {
+        const nextFocus = s.focusedId === id ? nextFrames[0] : s.focusedId || nextFrames[0];
+        set({ multiFrame: true, frameIds: nextFrames, focusedId: nextFocus });
+      }
+      return;
+    }
+    // Ensure window is open in keep-alive pool without disturbing existing frames
+    const exists = s.wins.some((w) => w.id === id);
+    const z = s.zTop + 1;
+    const { width, height } = s.desk;
+    const nextWins = exists
+      ? s.wins.map((w) => (w.id === id ? { ...w, mode: "max" as WinMode, prevMode: "max" as const, z } : w))
+      : [
+          ...s.wins,
+          {
+            id,
+            x: 0,
+            y: 0,
+            w: width,
+            h: height,
+            z,
+            mode: "max" as WinMode,
+            prevMode: "max" as const,
+            openedAt: Date.now(),
+          },
+        ];
+    const nextFrames =
+      baseFrames.length >= MAX_MULTI_FRAMES
+        ? [...baseFrames.slice(0, MAX_MULTI_FRAMES - 1), id]
+        : [...baseFrames, id];
+    const nextFocus = s.focusedId && nextFrames.includes(s.focusedId) ? s.focusedId : nextFrames[0];
+    set({
+      wins: nextWins,
+      zTop: z,
+      frameIds: nextFrames,
+      multiFrame: nextFrames.length >= 2,
+      focusedId: nextFocus,
+    });
+  },
+
+  removeFrameTool: (id) => {
+    const s = get();
+    const nextFrames = s.frameIds.filter((fid) => fid !== id);
+    if (nextFrames.length < 2) {
+      const keep = nextFrames[0] || (s.focusedId !== id ? s.focusedId : null);
+      set({ multiFrame: false, frameIds: [] });
+      if (keep) get().focus(keep);
+    } else {
+      set({
+        multiFrame: true,
+        frameIds: nextFrames,
+        focusedId: s.focusedId === id ? nextFrames[0] : s.focusedId,
+      });
+    }
+  },
+
+  exitMultiFrame: () => set({ multiFrame: false, frameIds: [] }),
 }));
 
 /* ------------------------------------------------------------------ Context（工具页内部使用） */

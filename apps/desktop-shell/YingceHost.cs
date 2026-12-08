@@ -684,86 +684,50 @@ namespace HuahuaToolboxV6
 
         public async Task OpenAsync(string mode, Rectangle dockBounds)
         {
-            if (ownerShell.IsDisposed) return;
-            YingceWorkspacePanel p = EnsurePanel();
+            if (ownerShell == null || ownerShell.IsDisposed) return;
+            // Item 7: NEVER mount an embedded Win32 child WebView2 panel on top of StudioShellForm!
+            // Dock requests are ignored so the native React 花花画布 (#/tool/collab-canvas) renders unobstructed.
             bool openWindow = string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
-
-            if (openWindow)
+            if (!openWindow)
             {
-                AttachToStandaloneWindow(p);
+                HideDock();
+                NotifyOverlayState("dock", false);
+                return;
             }
-            else
-            {
-                AttachDocked(p, dockBounds);
-            }
+            YingceWorkspacePanel p = EnsurePanel();
+            AttachToStandaloneWindow(p);
             await p.EnsureStartedAsync(false);
         }
 
         public void UpdateDockBounds(Rectangle dockBounds)
         {
-            if (dockBounds.Width <= 0 || dockBounds.Height <= 0) return;
-            lastDockBounds = ClampToShellClient(dockBounds);
-            if (isDocked && panel != null && !panel.IsDisposed && ReferenceEquals(panel.Parent, ownerShell))
-            {
-                panel.Bounds = lastDockBounds;
-            }
+            // Intentionally disabled: docked native child panel is prohibited to prevent main shell occlusion.
+            HideDock();
         }
 
         public void HideDock()
         {
-            if (panel != null && !panel.IsDisposed && isDocked && ReferenceEquals(panel.Parent, ownerShell))
+            if (panel != null && !panel.IsDisposed && ownerShell != null && ReferenceEquals(panel.Parent, ownerShell))
             {
+                ownerShell.Controls.Remove(panel);
                 panel.Visible = false;
             }
+            isDocked = false;
         }
 
         private void ToggleDockWindowMode()
         {
-            if (panel == null || panel.IsDisposed) return;
-            if (isDocked)
-            {
-                AttachToStandaloneWindow(panel);
-                NotifyOverlayState("window", true);
-            }
-            else
-            {
-                Rectangle target = !lastDockBounds.IsEmpty
-                    ? lastDockBounds
-                    : new Rectangle(240, 56, Math.Max(400, ownerShell.ClientSize.Width - 240), Math.Max(300, ownerShell.ClientSize.Height - 56));
-                AttachDocked(panel, target);
-                NotifyOverlayState("dock", true);
-            }
-        }
-
-        private void AttachDocked(YingceWorkspacePanel p, Rectangle bounds)
-        {
-            if (standaloneForm != null && !standaloneForm.IsDisposed)
-            {
-                if (ReferenceEquals(p.Parent, standaloneForm))
-                {
-                    standaloneForm.Controls.Remove(p);
-                }
-                standaloneForm.Hide();
-            }
-
-            Rectangle rect = ClampToShellClient(bounds);
-            lastDockBounds = rect;
-            p.Dock = DockStyle.None;
-            p.Bounds = rect;
-            p.SetStandaloneMode(false);
-
-            if (!ReferenceEquals(p.Parent, ownerShell))
-            {
-                ownerShell.Controls.Add(p);
-            }
-            p.Visible = true;
-            p.BringToFront();
-            isDocked = true;
+            if (standaloneForm == null || standaloneForm.IsDisposed) return;
+            standaloneForm.WindowState = standaloneForm.WindowState == FormWindowState.Maximized
+                ? FormWindowState.Normal
+                : FormWindowState.Maximized;
+            standaloneForm.BringToFront();
+            standaloneForm.Activate();
         }
 
         private void AttachToStandaloneWindow(YingceWorkspacePanel p)
         {
-            if (ReferenceEquals(p.Parent, ownerShell))
+            if (ownerShell != null && ReferenceEquals(p.Parent, ownerShell))
             {
                 ownerShell.Controls.Remove(p);
             }
@@ -781,17 +745,17 @@ namespace HuahuaToolboxV6
 
                 standaloneForm = new Form
                 {
-                    Text = "✦ 影策个人版 · 无限画布（独立大窗）",
+                    Text = "✦ 花花画布（独立窗口）",
                     Size = new Size(formW, formH),
                     MinimumSize = new Size(Math.Min(960, formW), Math.Min(620, formH)),
                     StartPosition = FormStartPosition.CenterScreen,
                     ShowInTaskbar = true,
-                    BackColor = Color.FromArgb(16, 15, 20)
+                    BackColor = Color.FromArgb(250, 247, 242)
                 };
-                if (ownerShell.Icon != null) standaloneForm.Icon = ownerShell.Icon;
+                if (ownerShell != null && ownerShell.Icon != null) standaloneForm.Icon = ownerShell.Icon;
                 standaloneForm.FormClosing += delegate(object s, FormClosingEventArgs e)
                 {
-                    if (!ownerShell.IsShellClosing && e.CloseReason == CloseReason.UserClosing)
+                    if (ownerShell != null && !ownerShell.IsShellClosing && e.CloseReason == CloseReason.UserClosing)
                     {
                         e.Cancel = true;
                         standaloneForm.Hide();
@@ -812,21 +776,10 @@ namespace HuahuaToolboxV6
             if (standaloneForm.WindowState == FormWindowState.Minimized) standaloneForm.WindowState = FormWindowState.Normal;
             standaloneForm.BringToFront();
             standaloneForm.Activate();
-        }
-
-        private Rectangle ClampToShellClient(Rectangle raw)
-        {
-            int cw = Math.Max(320, ownerShell.ClientSize.Width);
-            int ch = Math.Max(240, ownerShell.ClientSize.Height);
-            if (raw.Width < 100 || raw.Height < 100)
+            if (!isDocked && lastDockBounds.IsEmpty)
             {
-                return new Rectangle(240, 56, Math.Max(320, cw - 240), Math.Max(240, ch - 56));
+                lastDockBounds = Rectangle.Empty;
             }
-            int x = Math.Max(0, Math.Min(cw - 120, raw.X));
-            int y = Math.Max(0, Math.Min(ch - 120, raw.Y));
-            int w = Math.Max(120, Math.Min(cw - x, raw.Width));
-            int h = Math.Max(120, Math.Min(ch - y, raw.Height));
-            return new Rectangle(x, y, w, h);
         }
 
         public void Dispose()

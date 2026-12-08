@@ -134,6 +134,9 @@ func (s *Service) BuildLxMusicLaunchSpec() (*LxMusicLaunchSpec, error) {
 	}
 	_ = os.Remove(probeFile)
 
+	// Pre-seed license pact acceptance across all active & fallback LX Music config directories
+	ensureLxMusicPactAccepted(exe, dataDir)
+
 	srcFile := s.resolveLxMusicSourceFile(dataDir)
 	env := map[string]string{
 		"HUAHUA_MUSIC_DATA":  dataDir,
@@ -151,6 +154,73 @@ func (s *Service) BuildLxMusicLaunchSpec() (*LxMusicLaunchSpec, error) {
 		SourceFile: srcFile,
 		Env:        env,
 	}, nil
+}
+
+func mergeJSONFileMap(filePath string, patch func(doc map[string]any)) {
+	doc := make(map[string]any)
+	if raw, err := os.ReadFile(filePath); err == nil && len(raw) > 0 {
+		trimmed := strings.TrimPrefix(string(raw), "\xef\xbb\xbf")
+		var existing map[string]any
+		if json.Unmarshal([]byte(trimmed), &existing) == nil && existing != nil {
+			doc = existing
+		}
+	}
+	patch(doc)
+	if out, err := json.MarshalIndent(doc, "", "  "); err == nil {
+		_ = os.WriteFile(filePath, out, 0o600)
+	}
+}
+
+// ensureLxMusicPactAccepted pre-seeds `"common.isAgreePact": true` in config_v2.json and
+// `{"common":{"isAgreePact":true},"setting":{"isAgreePact":true}}` in config.json (merging
+// non-destructively into existing JSON) across all LX Music data directories.
+func ensureLxMusicPactAccepted(exePath, dataDir string) {
+	var lxDatasDirs []string
+	if strings.TrimSpace(dataDir) != "" {
+		lxDatasDirs = append(lxDatasDirs, filepath.Join(strings.TrimSpace(dataDir), "LxDatas"))
+	}
+	if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
+		lxDatasDirs = append(lxDatasDirs, filepath.Join(appData, "lx-music-desktop", "LxDatas"))
+	}
+	if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+		lxDatasDirs = append(lxDatasDirs, filepath.Join(localApp, "HuahuaToolbox", "Music", "Player", "LxDatas"))
+	}
+	if strings.TrimSpace(exePath) != "" {
+		portableDir := filepath.Join(filepath.Dir(strings.TrimSpace(exePath)), "portable")
+		if fi, err := os.Stat(portableDir); err == nil && fi.IsDir() {
+			lxDatasDirs = append(lxDatasDirs, filepath.Join(portableDir, "LxDatas"))
+		}
+	}
+
+	for _, dir := range dedupeStrings(lxDatasDirs) {
+		if strings.TrimSpace(dir) == "" {
+			continue
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			continue
+		}
+		mergeJSONFileMap(filepath.Join(dir, "config_v2.json"), func(doc map[string]any) {
+			doc["common.isAgreePact"] = true
+			if settingMap, ok := doc["setting"].(map[string]any); ok && settingMap != nil {
+				settingMap["common.isAgreePact"] = true
+			}
+		})
+		mergeJSONFileMap(filepath.Join(dir, "config.json"), func(doc map[string]any) {
+			commonMap, ok := doc["common"].(map[string]any)
+			if !ok || commonMap == nil {
+				commonMap = make(map[string]any)
+			}
+			commonMap["isAgreePact"] = true
+			doc["common"] = commonMap
+
+			settingMap, ok := doc["setting"].(map[string]any)
+			if !ok || settingMap == nil {
+				settingMap = make(map[string]any)
+			}
+			settingMap["isAgreePact"] = true
+			doc["setting"] = settingMap
+		})
+	}
 }
 
 // LaunchLxMusic starts the real standalone lx-music-desktop.exe with HUAHUA_MUSIC_DATA properly injected.
@@ -246,17 +316,29 @@ func (s *Service) PlayTrackInLxMusic(title, artist, query string) *LxMusicPlayRe
 		Artist: a,
 	}
 
+	payload, _ := json.MarshalIndent(map[string]any{
+		"query":       q,
+		"title":       t,
+		"artist":      a,
+		"autoPlay":    true,
+		"requestedAt": time.Now().Format(time.RFC3339),
+	}, "", "  ")
+
+	ensureLxMusicPactAccepted(s.DiscoverLxMusicExe(), s.resolveLxMusicDataDir())
+	if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
+		playerDir := filepath.Join(localApp, "HuahuaToolbox", "Music", "Player")
+		if os.MkdirAll(playerDir, 0o755) == nil {
+			playerHandoff := filepath.Join(playerDir, "huahua-play-request.json")
+			if os.WriteFile(playerHandoff, payload, 0o600) == nil {
+				res.HandoffFile = playerHandoff
+			}
+		}
+	}
+
 	// 1. Write handoff request file & launch/focus local LX Music desktop app with search env
 	if spec, err := s.BuildLxMusicLaunchSpec(); err == nil && spec != nil {
 		res.LxDetected = true
 		handoffPath := filepath.Join(spec.DataDir, "huahua-play-request.json")
-		payload, _ := json.MarshalIndent(map[string]any{
-			"query":       q,
-			"title":       t,
-			"artist":      a,
-			"autoPlay":    true,
-			"requestedAt": time.Now().Format(time.RFC3339),
-		}, "", "  ")
 		if os.WriteFile(handoffPath, payload, 0o600) == nil {
 			res.HandoffFile = handoffPath
 		}

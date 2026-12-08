@@ -19,14 +19,17 @@ html {
   font-family: var(--font-sans);
   font-size: var(--fs-13);
   line-height: 1.5;
-  color: var(--text);
-  background: var(--bg);
+  color: var(--text, #1f1c18);
+  background: var(--bg, var(--surface-2));
+  color-scheme: light;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
 body {
   overflow: hidden;
+  background: var(--bg, var(--surface-2));
+  color: var(--text, #1f1c18);
 }
 
 ::selection {
