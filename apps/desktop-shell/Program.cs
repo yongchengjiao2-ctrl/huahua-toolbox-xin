@@ -473,7 +473,7 @@ namespace HuahuaToolboxV6
             launchArgs = args != null ? args : new string[0];
             yingceOnlyMode = IsYingceStandaloneLaunch(launchArgs);
             adminOnlyMode = !yingceOnlyMode && IsHuahuaAdminStandaloneLaunch(launchArgs);
-            baseWindowTitle = adminOnlyMode ? "花花后台" : (yingceOnlyMode ? "花花画布" : DefaultWindowTitle);
+            baseWindowTitle = adminOnlyMode ? "花花后台" : (yingceOnlyMode ? "花花画布 · AI 漫剧与影视无限画布" : DefaultWindowTitle);
             Text = baseWindowTitle;
 
             // Default startup: golden-ratio Medium Studio Window (1220 x 770 logical px scaled by DPI,
@@ -516,7 +516,7 @@ namespace HuahuaToolboxV6
                 Dock = DockStyle.Fill,
                 StatusText = adminOnlyMode
                     ? "正在唤醒花花后台…"
-                    : (yingceOnlyMode ? "正在唤醒花花画布…" : "正在唤醒本机微内核…")
+                    : (yingceOnlyMode ? "正在唤醒独立版《花花画布》与统一计费引擎…" : "正在唤醒本机微内核…")
             };
             Controls.Add(bootSplash);
 
@@ -696,7 +696,7 @@ namespace HuahuaToolboxV6
 
                 string targetUrl = adminOnlyMode
                     ? (uri.ToString().TrimEnd('/') + "/admin/")
-                    : (uri.ToString().TrimEnd('/') + "/");
+                    : (uri.ToString().TrimEnd('/') + (yingceOnlyMode ? "/canvas/" : "/"));
                 string remotePreset = ResolveRemoteUrlArg(launchArgs);
                 if (string.IsNullOrWhiteSpace(remotePreset))
                 {
@@ -708,10 +708,8 @@ namespace HuahuaToolboxV6
                 {
                     if (yingceOnlyMode)
                     {
-                        queryParts.Add("tool=yingce-collab-canvas");
-                        queryParts.Add("detached=1");
+                        queryParts.Add("standaloneCanvas=1");
                         queryParts.Add("yingceOnly=1");
-                        hashFragment = "#/tool/yingce-collab-canvas";
                     }
                     else
                     {
@@ -3299,14 +3297,31 @@ namespace HuahuaToolboxV6
         {
             if (IsDisposed || string.IsNullOrWhiteSpace(coreOrigin)) return;
             string safeTool = string.IsNullOrWhiteSpace(toolId) ? "home" : toolId.Trim();
-            string winTitle = string.IsNullOrWhiteSpace(title)
-                ? ("花花工具箱 · " + safeTool)
-                : ("花花工具箱 · " + title.Trim());
-            string url = string.Format(
-                CultureInfo.InvariantCulture,
-                "{0}/?tool={1}&detached=1",
-                coreOrigin,
-                Uri.EscapeDataString(safeTool));
+            bool isStandaloneCanvas =
+                string.Equals(safeTool, "yingce-collab-canvas", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(safeTool, "collab-canvas", StringComparison.OrdinalIgnoreCase);
+
+            string winTitle;
+            if (isStandaloneCanvas)
+            {
+                winTitle = string.IsNullOrWhiteSpace(title)
+                    ? "花花画布 · AI 漫剧与影视无限画布"
+                    : title.Trim();
+            }
+            else
+            {
+                winTitle = string.IsNullOrWhiteSpace(title)
+                    ? ("花花工具箱 · " + safeTool)
+                    : ("花花工具箱 · " + title.Trim());
+            }
+
+            string url = isStandaloneCanvas
+                ? string.Format(CultureInfo.InvariantCulture, "{0}/canvas/?standaloneCanvas=1", coreOrigin)
+                : string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0}/?tool={1}&detached=1",
+                    coreOrigin,
+                    Uri.EscapeDataString(safeTool));
             string cleanSub = (subQuery ?? "").Trim().TrimStart('?', '&');
             if (!string.IsNullOrEmpty(cleanSub))
             {
@@ -3333,11 +3348,12 @@ namespace HuahuaToolboxV6
                 return;
             }
 
+            Size initialSize = isStandaloneCanvas ? new Size(1440, 900) : new Size(1280, 840);
             var child = new StandaloneChildWebForm(
                 this,
                 sharedWebViewEnv,
                 winTitle,
-                new Size(1280, 840),
+                initialSize,
                 new Size(900, 620),
                 false,
                 Icon,
@@ -3587,11 +3603,18 @@ namespace HuahuaToolboxV6
 
         private static bool IsYingceStandaloneLaunch(string[] args)
         {
-            if (HasSwitchArg(args, "--yingce-only") || HasSwitchArg(args, "--yingce"))
+            if (HasSwitchArg(args, "--canvas") ||
+                HasSwitchArg(args, "--huahua-canvas") ||
+                HasSwitchArg(args, "--yingce-only") ||
+                HasSwitchArg(args, "--yingce"))
             {
                 return true;
             }
-            string envMode = Environment.GetEnvironmentVariable("HUAHUA_YINGCE_ONLY");
+            string envMode = Environment.GetEnvironmentVariable("HUAHUA_CANVAS_ONLY");
+            if (string.IsNullOrWhiteSpace(envMode))
+            {
+                envMode = Environment.GetEnvironmentVariable("HUAHUA_YINGCE_ONLY");
+            }
             if (string.Equals(envMode, "1", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(envMode, "true", StringComparison.OrdinalIgnoreCase))
             {
@@ -3600,7 +3623,8 @@ namespace HuahuaToolboxV6
             try
             {
                 string exeName = Path.GetFileNameWithoutExtension(Application.ExecutablePath) ?? "";
-                if (exeName.IndexOf("Yingce", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (exeName.IndexOf("Canvas", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    exeName.IndexOf("Yingce", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     return true;
                 }

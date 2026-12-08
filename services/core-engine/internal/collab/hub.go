@@ -90,6 +90,13 @@ type CanvasNode struct {
 	Prompt            string           `json:"prompt"`
 	SelectedModel     string           `json:"selectedModel"` // 选用模型 (strictly aligned with Yingce CONTEXT.md)
 	SelectedChannelID string           `json:"selectedChannelId,omitempty"`
+	GenMode           string           `json:"genMode,omitempty"`
+	Resolution        string           `json:"resolution,omitempty"`
+	Quality           string           `json:"quality,omitempty"`
+	AspectRatio       string           `json:"aspectRatio,omitempty"`
+	ImageCount        int              `json:"imageCount,omitempty"`
+	DurationSec       int              `json:"durationSec,omitempty"`
+	GenerateAudio     bool             `json:"generateAudio,omitempty"`
 	ProducedModel     string           `json:"producedModel"` // 产出模型 (strictly aligned with Yingce CONTEXT.md)
 	MediaURL          string           `json:"mediaUrl,omitempty"`
 	TextContent       string           `json:"textContent,omitempty"`
@@ -658,6 +665,74 @@ func (h *Hub) CreateRoomForUser(name, ownerUserID, ownerDisplayName string) Room
 		r.persisted = true
 	}
 	return cloneRoomState(&r.state)
+}
+
+func (h *Hub) RenameRoomForUser(roomID, newName, userID string, isAdmin bool) (*RoomSnapshot, error) {
+	if err := ValidateRoomID(roomID); err != nil {
+		return nil, err
+	}
+	role, err := h.ResolveMemberRole(roomID, userID, isAdmin)
+	if err != nil {
+		return nil, err
+	}
+	if role != RoleOwner && role != RoleEditor {
+		return nil, fmt.Errorf("%w：仅房主或编辑者可重命名画布", ErrPermissionDenied)
+	}
+	room, ok := h.findRoom(roomID)
+	if !ok {
+		return nil, ErrRoomNotFound
+	}
+	cleanName := strings.TrimSpace(newName)
+	if cleanName == "" {
+		return nil, errors.New("画布名称不能为空")
+	}
+	room.mu.Lock()
+	room.state.Name = cleanName
+	room.state.UpdatedAt = time.Now()
+	snap := cloneRoomState(&room.state)
+	room.mu.Unlock()
+	_ = h.saveRoomSnapshot(&snap)
+	sanitizeRoomSnapshotForRole(&snap, role, isAdmin)
+	return &snap, nil
+}
+
+func (h *Hub) DeleteRoomForUser(roomID, userID string, isAdmin bool) (string, error) {
+	if err := ValidateRoomID(roomID); err != nil {
+		return "", err
+	}
+	if roomID == "room-main-studio" {
+		return "", errors.New("默认主工作台画布不可彻底物理删除，可移入回收站隐藏")
+	}
+	role, err := h.ResolveMemberRole(roomID, userID, isAdmin)
+	if err != nil {
+		return "", err
+	}
+	if role != RoleOwner && !isAdmin {
+		return "", fmt.Errorf("%w：仅画布创建者或管理员可彻底删除画布", ErrPermissionDenied)
+	}
+	h.mu.Lock()
+	room, ok := h.rooms[roomID]
+	if !ok {
+		h.mu.Unlock()
+		return "", ErrRoomNotFound
+	}
+	delete(h.rooms, roomID)
+	h.mu.Unlock()
+
+	room.mu.Lock()
+	roomName := room.state.Name
+	for _, cs := range room.clients {
+		cs.stop()
+		if cs.conn != nil {
+			_ = cs.conn.Close()
+		}
+	}
+	room.clients = make(map[string]*clientSession)
+	room.mu.Unlock()
+
+	_ = os.Remove(filepath.Join(h.storageDir, roomID+".json"))
+	_ = os.Remove(filepath.Join(h.storageDir, roomID+".snapshots.json"))
+	return roomName, nil
 }
 
 func (h *Hub) GetRoomDetail(roomID, userID string, isAdmin bool) (*RoomSnapshot, RoomRole, int, string, error) {
@@ -2393,6 +2468,57 @@ func applyNodeFieldPatchWithGuardLocked(n *CanvasNode, fields map[string]any, ba
 				n.FieldClocks["textContent"] = clock
 				applied = append(applied, "textContent")
 			}
+		case "genMode":
+			if s, ok := v.(string); ok && canApply("genMode") {
+				n.GenMode = s
+				n.FieldClocks["genMode"] = clock
+				applied = append(applied, "genMode")
+			}
+		case "resolution":
+			if s, ok := v.(string); ok && canApply("resolution") {
+				n.Resolution = s
+				n.FieldClocks["resolution"] = clock
+				applied = append(applied, "resolution")
+			}
+		case "quality":
+			if s, ok := v.(string); ok && canApply("quality") {
+				n.Quality = s
+				n.FieldClocks["quality"] = clock
+				applied = append(applied, "quality")
+			}
+		case "aspectRatio":
+			if s, ok := v.(string); ok && canApply("aspectRatio") {
+				n.AspectRatio = s
+				n.FieldClocks["aspectRatio"] = clock
+				applied = append(applied, "aspectRatio")
+			}
+		case "imageCount":
+			if f, ok := v.(float64); ok && canApply("imageCount") {
+				n.ImageCount = int(f)
+				n.FieldClocks["imageCount"] = clock
+				applied = append(applied, "imageCount")
+			}
+		case "durationSec":
+			if f, ok := v.(float64); ok && canApply("durationSec") {
+				n.DurationSec = int(f)
+				n.FieldClocks["durationSec"] = clock
+				applied = append(applied, "durationSec")
+			}
+		case "generateAudio":
+			if b, ok := v.(bool); ok && canApply("generateAudio") {
+				n.GenerateAudio = b
+				n.FieldClocks["generateAudio"] = clock
+				applied = append(applied, "generateAudio")
+			}
+		case "mediaUrl":
+			if s, ok := v.(string); ok && canApply("mediaUrl") {
+				n.MediaURL = s
+				if s != "" && n.Status == "idle" {
+					n.Status = "ready"
+				}
+				n.FieldClocks["mediaUrl"] = clock
+				applied = append(applied, "mediaUrl")
+			}
 		case "x":
 			if f, ok := v.(float64); ok && canApply("x") {
 				n.X = f
@@ -2559,6 +2685,27 @@ func mergeIncomingNodeLocked(room *Room, existing, incoming *CanvasNode, newLamp
 		}
 		if incoming.SelectedChannelID != "" {
 			out.SelectedChannelID = incoming.SelectedChannelID
+		}
+		if incoming.GenMode != "" {
+			out.GenMode = incoming.GenMode
+		}
+		if incoming.Resolution != "" {
+			out.Resolution = incoming.Resolution
+		}
+		if incoming.Quality != "" {
+			out.Quality = incoming.Quality
+		}
+		if incoming.AspectRatio != "" {
+			out.AspectRatio = incoming.AspectRatio
+		}
+		if incoming.ImageCount > 0 {
+			out.ImageCount = incoming.ImageCount
+		}
+		if incoming.DurationSec > 0 {
+			out.DurationSec = incoming.DurationSec
+		}
+		if incoming.GenerateAudio {
+			out.GenerateAudio = true
 		}
 		if incoming.TextContent != "" {
 			out.TextContent = incoming.TextContent

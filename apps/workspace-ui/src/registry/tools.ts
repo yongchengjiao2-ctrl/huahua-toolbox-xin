@@ -293,8 +293,8 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "nas-files", space: "data", icon: HardDrive, short: "共享网盘", hidden: true, component: L(() => import("@/modules/workspace/NasFiles")) },
   { id: "cost-ledger", space: "data", icon: Wallet, short: "费用核算", hidden: true, component: L(() => import("@/modules/workspace/CostLedger")) },
 
-  // ---- 2. 花花画布（唯一主入口，零顶部子切换条；打戏提示词与 BGM 等已内嵌进画布工作台；AI 漫剧助手下线隐藏）
-  { id: "yingce-collab-canvas", space: "create", icon: Waypoints, short: "花花画布", featured: true, highlight: "无限画布", layout: "flush", component: L(() => import("@/modules/canvas/CollabCanvas")) },
+  // ---- 2. 花花画布（独立软件与工具箱一体双模主入口 · 1:1 影策工作台 · 多维一体积分计费）
+  { id: "yingce-collab-canvas", space: "create", icon: Waypoints, short: "花花画布", featured: true, highlight: "独立软件·一体计费", layout: "flush", component: L(() => import("@/modules/canvas/CollabCanvas")) },
   { id: "ai-manga-assistant", space: "create", icon: Palette, short: "AI 漫剧助手", hidden: true, layout: "flush", component: L(() => import("@/modules/create/AiMangaAssistant")) },
   { id: "combat-prompt", space: "create", icon: Swords, short: "打戏提示词", hidden: true, component: L(() => import("@/modules/create/CombatPrompt")) },
 

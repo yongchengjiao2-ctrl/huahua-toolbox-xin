@@ -134,7 +134,12 @@
     // Users & Licenses
     users: [],
     machines: [],
-    loginLogs: []
+    loginLogs: [],
+
+    // Huahua Canvas API Nodes & Multi-Rule Credit Pricing
+    canvasBoot: null,
+    canvasRulesDraft: [],
+    canvasEnabledKindsDraft: {}
   };
 
   function persistAuth(token, apiBase) {
@@ -198,6 +203,7 @@
     bugs: { title: 'Bug 反馈与修复回执管理', sub: '统一处理网页官网与桌面客户端提交的问题单、现场截图与修复回执通知' },
     contact: { title: '联系我们名片配置与留言工单', sub: '配置官方微信、QQ群、支持邮箱、在线时间及跟进商务合作与客服留言' },
     aigateway: { title: '影策接口 · 花花 AI 桌宠 API · 语音服务后台挂载', sub: '与影策接口统一配置大模型 API 链接、ASR/TTS 语音服务挂载及各操作积分消耗额度' },
+    canvas: { title: '花花画布 API 节点矩阵与多维积分计费', sub: '管理后台 API 连接前后的画布节点展示、上游密钥渠道、4种计费模式与多模型多参数积分规则' },
     entitlements: { title: '45 项工具收费策略与套餐赠金', sub: '权威管控每项工具收费档位、独立下载开关、会员定价、充值赠金与补贴发放' },
     payments: { title: '五大支付渠道与第三方快捷登录', sub: 'AES-256-GCM 加密配置微信/支付宝/易支付/虎皮椒/支付FM，热更新微信与 Google 登录' },
     users: { title: '用户账号、一机一码与风控审计', sub: '管理全站用户权限、秒级吊销令牌、签发激活码、冻结设备与排查登录轨迹' }
@@ -227,6 +233,7 @@
     else if (key === 'bugs') loadAdminBugs();
     else if (key === 'contact') loadContactAndTickets();
     else if (key === 'aigateway') loadAiGatewayAdmin();
+    else if (key === 'canvas') loadCanvasAdmin();
     else if (key === 'entitlements') loadEntitlementsAndBilling();
     else if (key === 'payments') loadPaymentsAndOAuth();
     else if (key === 'users') loadUsersLicensesAudit();
@@ -2002,6 +2009,145 @@
     }
 
     // Lightbox close
+    // Huahua Canvas API Nodes & Multi-Rule Pricing
+    $('#cvBillingMode')?.addEventListener('change', e => {
+      $('#cvFlatRatesBox')?.classList.toggle('hidden', e.target.value !== 'flat_per_node');
+    });
+    $('#canvasNodesMatrixBody')?.addEventListener('change', e => {
+      const chk = e.target.closest('[data-cv-kind]');
+      if (!chk) return;
+      state.canvasEnabledKindsDraft[chk.dataset.cvKind] = chk.checked;
+    });
+    $('#canvasPricingRulesBody')?.addEventListener('input', e => {
+      const baseIn = e.target.closest('[data-cv-base]');
+      if (baseIn) {
+        const mid = baseIn.dataset.cvBase;
+        const hit = state.canvasRulesDraft.find(r => r.modelId === mid);
+        if (hit) hit.basePoints = Math.max(0, Number(baseIn.value || 0));
+      }
+      const resIn = e.target.closest('[data-cv-res]');
+      if (resIn) {
+        const mid = resIn.dataset.cvRes;
+        const rk = resIn.dataset.cvResKey || '1080p';
+        const hit = state.canvasRulesDraft.find(r => r.modelId === mid);
+        if (hit) {
+          hit.resMultipliers = Object.assign({}, hit.resMultipliers || {}, { [rk]: Math.max(0.5, Number(resIn.value || 1)) });
+        }
+      }
+      const modeIn = e.target.closest('[data-cv-mode]');
+      if (modeIn) {
+        const mid = modeIn.dataset.cvMode;
+        const mk = modeIn.dataset.cvModeKey || 'flf_control';
+        const hit = state.canvasRulesDraft.find(r => r.modelId === mid);
+        if (hit) {
+          hit.modeSurcharges = Object.assign({}, hit.modeSurcharges || {}, { [mk]: Math.max(0, Number(modeIn.value || 0)) });
+        }
+      }
+      const audIn = e.target.closest('[data-cv-audio]');
+      if (audIn) {
+        const mid = audIn.dataset.cvAudio;
+        const hit = state.canvasRulesDraft.find(r => r.modelId === mid);
+        if (hit) hit.audioSyncPoints = Math.max(0, Number(audIn.value || 0));
+      }
+    });
+    $('#cvAddModelRuleBtn')?.addEventListener('click', () => {
+      const mid = ($('#cvNewModelId')?.value || '').trim();
+      const lbl = ($('#cvNewModelLabel')?.value || '').trim() || mid;
+      const cap = $('#cvNewModelCap')?.value || 'video';
+      const pts = Math.max(0, Number($('#cvNewModelPts')?.value || 10));
+      if (!mid) { toast('请填写模型 ID'); return; }
+      if (state.canvasRulesDraft.some(r => String(r.modelId).toLowerCase() === mid.toLowerCase())) {
+        toast('该模型已在规则表中，请直接修改对应行');
+        return;
+      }
+      state.canvasRulesDraft.unshift({
+        modelId: mid,
+        label: lbl,
+        capability: cap,
+        enabled: true,
+        basePoints: pts,
+        baseDurationSec: cap === 'video' ? 5 : 0,
+        unitLabel: cap === 'video' ? '5秒 / 720P' : cap === 'image' ? '张 / 1K' : cap === 'audio' ? '120字' : '次',
+        resMultipliers: cap === 'video' ? { '720p': 1, '1080p': 1.6, '2k': 2.2 } : cap === 'image' ? { '1k': 1, '2k': 1.5, '4k': 2.5 } : {},
+        modeSurcharges: cap === 'video' ? { t2v: 0, i2v_first: 2, flf_control: 4 } : cap === 'image' ? { txt2img: 0, character_sheet: 2 } : { standard: 0, storyboard_split: 2 },
+        audioSyncPoints: cap === 'video' ? 5 : 0
+      });
+      $('#cvNewModelId').value = '';
+      $('#cvNewModelLabel').value = '';
+      renderCanvasPricingTable();
+      toast('已添加模型规则，点击右上角「保存计费模式与全部积分规则」生效');
+    });
+    $('#cvSavePricingBtn')?.addEventListener('click', () => saveCanvasPricingAdmin(false));
+    $('#cvResetPricingBtn')?.addEventListener('click', () => {
+      if (!confirm('确认将画布计费模式与全部模型积分规则恢复为预设值吗？')) return;
+      saveCanvasPricingAdmin(true);
+    });
+    $('#cvAddChannelBtn')?.addEventListener('click', async () => {
+      const providerId = $('#cvChProvider')?.value || '';
+      const name = ($('#cvChName')?.value || '').trim();
+      const baseUrl = ($('#cvChBaseUrl')?.value || '').trim();
+      const apiKey = ($('#cvChApiKey')?.value || '').trim();
+      const modelsRaw = ($('#cvChModels')?.value || '').trim();
+      const rateMultiplier = Math.max(0.1, Number($('#cvChRate')?.value || 1));
+      if (!providerId || !baseUrl || !apiKey) {
+        toast('请选择协议插件并填写上游 BaseURL 与 API Key');
+        return;
+      }
+      const models = modelsRaw.split(/[,;\n，]+/).map(s => s.trim()).filter(Boolean);
+      try {
+        await api('/api/v1/portal/admin/yingce/channels', {
+          json: {
+            scope: 'system',
+            providerId,
+            name,
+            baseUrl,
+            defaultModel: models[0] || '',
+            models,
+            rateMultiplier,
+            executionMode: 'upstream',
+            enabled: true,
+            credentials: { apiKey }
+          }
+        });
+        $('#cvChName').value = '';
+        $('#cvChApiKey').value = '';
+        $('#cvChModels').value = '';
+        toast('✅ API 渠道已加密接入，对应画布节点已实时点亮！');
+        loadCanvasAdmin();
+      } catch (err) { toast(err.message); }
+    });
+    $('#canvasChannelsBody')?.addEventListener('click', async e => {
+      const probeBtn = e.target.closest('[data-cv-probe]');
+      if (probeBtn) {
+        try {
+          const res = await api('/api/v1/portal/admin/yingce/channels/probe', { json: { channelId: probeBtn.dataset.cvProbe } });
+          toast(res.connected ? `✅ API 连通正常 (${res.latencyMs || 0}ms)` : '⚠ 探测未通过，请检查 BaseURL 或密钥');
+          loadCanvasAdmin();
+        } catch (err) { toast(err.message); }
+        return;
+      }
+      const toggleBtn = e.target.closest('[data-cv-toggle]');
+      if (toggleBtn) {
+        const next = toggleBtn.dataset.cvNext === '1';
+        try {
+          await api('/api/v1/portal/admin/yingce/channels/toggle', { json: { channelId: toggleBtn.dataset.cvToggle, enabled: next } });
+          toast(next ? '已启用该 API 渠道' : '已停用该 API 渠道，对应节点已回退连接前状态');
+          loadCanvasAdmin();
+        } catch (err) { toast(err.message); }
+        return;
+      }
+      const delBtn = e.target.closest('[data-cv-del]');
+      if (delBtn) {
+        if (!confirm('确认删除该 API 渠道配置吗？')) return;
+        try {
+          await api('/api/v1/portal/admin/yingce/channels/delete', { json: { channelId: delBtn.dataset.cvDel } });
+          toast('已删除 API 渠道');
+          loadCanvasAdmin();
+        } catch (err) { toast(err.message); }
+      }
+    });
+
+    // Lightbox close
     $('#lightboxClose').addEventListener('click', () => $('#lightboxModal').classList.add('hidden'));
     $('#lightboxModal').addEventListener('click', e => {
       if (e.target === $('#lightboxModal')) $('#lightboxModal').classList.add('hidden');
@@ -2095,6 +2241,164 @@
         <td><input type="number" min="0" class="input input-sm" style="width:110px" data-sp-pts value="${Number(r.points != null ? r.points : (r.costPoints || 0))}" /></td>
         <td><input type="checkbox" data-sp-en ${r.enabled !== false ? 'checked' : ''} /></td>
       </tr>`).join('');
+    }
+  }
+
+  /* ═════════ 10. 花花画布 API 节点矩阵与多维积分规则 (canvas) ═════════ */
+  async function loadCanvasAdmin() {
+    try {
+      const res = await api('/api/v1/yingce/canvas-bootstrap');
+      state.canvasBoot = res;
+      const pricing = res.pricing || {};
+      state.canvasRulesDraft = JSON.parse(JSON.stringify(pricing.modelRules || []));
+      state.canvasEnabledKindsDraft = Object.assign({}, pricing.enabledNodeKinds || {});
+      renderCanvasAdmin();
+    } catch (err) {
+      toast('加载花花画布计费与节点状态失败：' + err.message);
+    }
+  }
+
+  function renderCanvasPricingTable() {
+    const tbody = $('#canvasPricingRulesBody');
+    if (!tbody) return;
+    tbody.innerHTML = (state.canvasRulesDraft || []).map(r => {
+      const cap = r.capability || 'video';
+      const rk = cap === 'video' ? '1080p' : '2k';
+      const rv = (r.resMultipliers && r.resMultipliers[rk]) != null ? r.resMultipliers[rk] : (cap === 'video' ? 1.6 : 1.5);
+      const mk = cap === 'video' ? 'flf_control' : cap === 'image' ? 'character_sheet' : cap === 'audio' ? 'voice_clone' : 'storyboard_split';
+      const ml = cap === 'video' ? '首尾帧+' : cap === 'image' ? '三视图+' : cap === 'audio' ? '克隆+' : '拆场+';
+      const mv = (r.modeSurcharges && r.modeSurcharges[mk]) != null ? r.modeSurcharges[mk] : 0;
+      return `<tr>
+        <td><strong>${esc(r.label)}</strong><div class="muted" style="font-size:11px"><code>${esc(r.modelId)}</code></div></td>
+        <td><span class="tag">${esc(cap)}</span></td>
+        <td>
+          <div style="display:flex;align-items:center;gap:6px">
+            <input type="number" min="0" step="0.5" class="input" style="max-width:86px" data-cv-base="${esc(r.modelId)}" value="${esc(r.basePoints)}" />
+            <span class="muted" style="font-size:11px">/ ${esc(r.unitLabel || '次')}</span>
+          </div>
+        </td>
+        <td>
+          ${cap === 'video' || cap === 'image'
+            ? `<div style="display:flex;align-items:center;gap:6px"><span class="muted" style="font-size:11px">${esc(rk.toUpperCase())} ×</span><input type="number" min="0.5" step="0.1" class="input" style="max-width:78px" data-cv-res="${esc(r.modelId)}" data-cv-res-key="${esc(rk)}" value="${esc(rv)}" /></div>`
+            : '<span class="muted" style="font-size:11px">按字数阶梯</span>'}
+        </td>
+        <td>
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="muted" style="font-size:11px">${esc(ml)}</span>
+            <input type="number" min="0" step="0.5" class="input" style="max-width:74px" data-cv-mode="${esc(r.modelId)}" data-cv-mode-key="${esc(mk)}" value="${esc(mv)}" />
+          </div>
+        </td>
+        <td>
+          ${cap === 'video'
+            ? `<input type="number" min="0" step="0.5" class="input" style="max-width:76px" data-cv-audio="${esc(r.modelId)}" value="${esc(r.audioSyncPoints || 0)}" />`
+            : '<span class="muted">-</span>'}
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  function renderCanvasAdmin() {
+    const boot = state.canvasBoot || {};
+    const matrix = boot.matrix || {};
+    const pricing = boot.pricing || {};
+    const nodes = matrix.nodes || [];
+    const connectedNodes = nodes.filter(n => n.apiConnected).length;
+
+    const kpiGrid = $('#canvasKpiGrid');
+    if (kpiGrid) {
+      const stageLabel = matrix.connectionStage === 'full_api'
+        ? '🟢 全模态 API 在线'
+        : matrix.connectionStage === 'partial_api'
+          ? '🟡 部分 API 在线'
+          : '⚪ 连接 API 前 · 沙盒态';
+      kpiGrid.innerHTML = [
+        { k: 'API 网关阶段', v: stageLabel, s: `在线上游渠道 ${matrix.upstreamChannelCount || 0} 个` },
+        { k: '已点亮画布节点', v: `${connectedNodes} / ${nodes.length || 7}`, s: `展示策略：${pricing.nodeDisplayPolicy === 'connected_only' ? '仅显示已接API节点' : '全部显示并区分状态'}` },
+        { k: '当前计费运营模式', v: pricing.billingMode || 'sandbox_free_prod_paid', s: '与工具箱个人/团队钱包一体结算' },
+        { k: '已配置计费模型数', v: `${(state.canvasRulesDraft || []).length} 款`, s: '支持时长/清晰度/首尾帧/音画阶梯' }
+      ].map(c => `<div class="kpi-card"><div class="kpi-lbl">${esc(c.k)}</div><div class="kpi-val" style="font-size:18px">${esc(c.v)}</div><div class="kpi-sub">${esc(c.s)}</div></div>`).join('');
+    }
+
+    if ($('#canvasStageSummary')) {
+      $('#canvasStageSummary').textContent = matrix.stageSummary || '';
+    }
+
+    const nodesBody = $('#canvasNodesMatrixBody');
+    if (nodesBody) {
+      nodesBody.innerHTML = nodes.map(n => `<tr>
+        <td><strong>${esc(n.label)}</strong> <code class="muted">${esc(n.kind)}</code></td>
+        <td><span class="tag">${esc(n.capability)}</span></td>
+        <td>${n.apiConnected ? `<span class="tag ok">🟢 API在线 (${esc((n.channelNames || []).join('、'))})</span>` : '<span class="tag">⚪ 待接入API · 沙盒预演</span>'}</td>
+        <td><code>${esc(n.recommendedModel)}</code> <span class="muted">(${esc(n.availableModelCount)} 款)</span></td>
+        <td><input type="checkbox" data-cv-kind="${esc(n.kind)}" ${state.canvasEnabledKindsDraft[n.kind] !== false ? 'checked' : ''} /></td>
+      </tr>`).join('');
+    }
+
+    const provSel = $('#cvChProvider');
+    if (provSel && Array.isArray(boot.providers)) {
+      const prev = provSel.value;
+      provSel.innerHTML = boot.providers.map(d => {
+        const p = d.provider || d;
+        return `<option value="${esc(p.id)}">${esc(p.label || p.id)} (${esc((p.capabilities || []).join('/'))})</option>`;
+      }).join('');
+      if (prev) provSel.value = prev;
+    }
+
+    const chBody = $('#canvasChannelsBody');
+    if (chBody) {
+      const chans = boot.channels || [];
+      chBody.innerHTML = chans.map(ch => {
+        const builtin = ch.id === 'sys-yingce-studio';
+        return `<tr>
+          <td><strong>${esc(ch.name)}</strong><div class="muted" style="font-size:11px"><code>${esc(ch.providerId)}</code> · ${esc(ch.baseUrl)}</div></td>
+          <td>${ch.executionMode === 'local_synth' ? '<span class="tag">沙盒兜底</span>' : (ch.enabled ? '<span class="tag ok">🟢 在线接管</span>' : '<span class="tag warn">已停用</span>')} ${ch.rateMultiplier && ch.rateMultiplier !== 1 ? `<span class="tag">×${esc(ch.rateMultiplier)}</span>` : ''}</td>
+          <td style="font-size:11.5px">${esc((ch.models && ch.models.length ? ch.models.join(', ') : ch.defaultModel) || '全量放行')}</td>
+          <td>${builtin ? '<span class="muted">系统内置</span>' : `
+            <button type="button" class="btn btn-ghost btn-sm" data-cv-probe="${esc(ch.id)}">测活</button>
+            <button type="button" class="btn btn-soft btn-sm" data-cv-toggle="${esc(ch.id)}" data-cv-next="${ch.enabled ? '0' : '1'}">${ch.enabled ? '停用' : '启用'}</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-cv-del="${esc(ch.id)}">删除</button>
+          `}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    if ($('#cvBillingMode')) {
+      $('#cvBillingMode').value = pricing.billingMode || 'sandbox_free_prod_paid';
+      $('#cvFlatRatesBox')?.classList.toggle('hidden', $('#cvBillingMode').value !== 'flat_per_node');
+    }
+    if ($('#cvDisplayPolicy')) {
+      $('#cvDisplayPolicy').value = pricing.nodeDisplayPolicy || 'show_all_with_badge';
+    }
+    const fr = pricing.flatRates || {};
+    if ($('#cvFlatText')) $('#cvFlatText').value = fr.textPoints != null ? fr.textPoints : 2;
+    if ($('#cvFlatImage')) $('#cvFlatImage').value = fr.imagePoints != null ? fr.imagePoints : 6;
+    if ($('#cvFlatVideo')) $('#cvFlatVideo').value = fr.videoPoints != null ? fr.videoPoints : 15;
+    if ($('#cvFlatAudio')) $('#cvFlatAudio').value = fr.audioPoints != null ? fr.audioPoints : 5;
+
+    renderCanvasPricingTable();
+  }
+
+  async function saveCanvasPricingAdmin(resetDefaults) {
+    try {
+      const payload = resetDefaults
+        ? { resetDefaults: true }
+        : {
+            billingMode: $('#cvBillingMode').value,
+            nodeDisplayPolicy: $('#cvDisplayPolicy').value,
+            enabledNodeKinds: state.canvasEnabledKindsDraft,
+            flatRates: {
+              textPoints: Math.max(0, Number($('#cvFlatText').value || 0)),
+              imagePoints: Math.max(0, Number($('#cvFlatImage').value || 0)),
+              videoPoints: Math.max(0, Number($('#cvFlatVideo').value || 0)),
+              audioPoints: Math.max(0, Number($('#cvFlatAudio').value || 0))
+            },
+            modelRules: state.canvasRulesDraft
+          };
+      await api('/api/v1/portal/admin/yingce/pricing', { method: 'PUT', json: payload });
+      toast(resetDefaults ? '已恢复默认画布积分规则' : '✅ 画布计费模式、节点显示策略与积分价格表已保存生效！');
+      loadCanvasAdmin();
+    } catch (err) {
+      toast('保存失败：' + err.message);
     }
   }
 

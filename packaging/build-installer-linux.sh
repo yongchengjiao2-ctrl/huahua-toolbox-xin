@@ -77,10 +77,12 @@ EOF
   cp -f "$proj_dir/bin/Release/net48/$name.exe" "$out_exe"
 }
 
-# 2c. HuahuaYingce.exe
-build_single_net48 "HuahuaYingce" \
+# 2c. HuahuaCanvas.exe + backward-compatible HuahuaYingce.exe + dist/HuahuaCanvas-x64.exe
+build_single_net48 "HuahuaCanvas" \
   "$ROOT/packaging/installer-src/YingceLauncherProgram.cs" \
-  "$STAGE_APP/HuahuaYingce.exe"
+  "$STAGE_APP/HuahuaCanvas.exe"
+cp -f "$STAGE_APP/HuahuaCanvas.exe" "$STAGE_APP/HuahuaYingce.exe"
+cp -f "$STAGE_APP/HuahuaCanvas.exe" "$DIST_DIR/HuahuaCanvas-x64.exe"
 
 # 2d. HuahuaEdit.exe
 build_single_net48 "HuahuaEdit" \

@@ -294,6 +294,30 @@ export function openStandaloneChat(channelId: string) {
   window.open(url, "HuahuaStandaloneChat", "width=1080,height=760,resizable=yes");
 }
 
+/** 打开独立版《花花画布》创作软件（不嵌入工具箱，独立任务栏窗口或独立 /canvas/ 页面） */
+export function openStandaloneCanvas(opts?: { roomId?: string; sub?: Record<string, string> }) {
+  const params: Record<string, string> = {
+    standaloneCanvas: "1",
+    ...(opts?.sub || {}),
+  };
+  if (opts?.roomId) params.roomId = opts.roomId;
+
+  if (isInDesktopShell()) {
+    openDetachedTool("yingce-collab-canvas", "花花画布 · AI 漫剧与影视无限画布", params);
+    return;
+  }
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v && k !== "standaloneCanvas") qs.set(k, v);
+  }
+  const qStr = qs.toString();
+  const url = `${location.origin}/canvas/${qStr ? `?${qStr}` : ""}`;
+  const win = window.open(url, "HuahuaStandaloneCanvas");
+  if (!win) {
+    location.href = url;
+  }
+}
+
 /**
  * 测量容器 DOM 矩形并换算为高 DPI 物理像素坐标。
  * 同时附带 unit="physical"、dpr 与 cssX/cssY/cssWidth/cssHeight，与桌面壳 ParseOverlayBounds 完全对齐。
