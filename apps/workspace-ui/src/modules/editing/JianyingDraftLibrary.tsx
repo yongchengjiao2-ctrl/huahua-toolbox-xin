@@ -22,6 +22,7 @@ import {
   Upload,
   WandSparkles,
 } from "lucide-react";
+import { useSessionState } from "@/modules/create/shared";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg } from "@/core/api";
 import { isInDesktopShell, openInExplorer } from "@/core/desktop";
@@ -131,8 +132,8 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
   const overview = useEditStore((st) => st.libraryOverview);
   const task = useEditTask();
 
-  const [draftsRoot, setDraftsRoot] = useState("drafts");
-  const [restoreTargetDir, setRestoreTargetDir] = useState("drafts");
+  const [draftsRoot, setDraftsRoot] = useSessionState("jylib:draftsRoot", "drafts");
+  const [restoreTargetDir, setRestoreTargetDir] = useSessionState("jylib:restoreTargetDir", "drafts");
   const [detectedRoots, setDetectedRoots] = useState<string[]>([]);
   const [tab, setTab] = useState<"local" | "reconnect" | "archived" | "recycled">("local");
   const [statusFilter, setStatusFilter] = useState("ALL");

@@ -338,25 +338,27 @@ export function AccountButton() {
               className="hh-account-card__points"
               role="button"
               tabIndex={0}
-              title="查看积分明细"
+              title="查看首月全功能免费开放权益说明"
               onClick={() => {
                 setOpen(false);
                 navigate("membership-center");
               }}
             >
-              <span className="hh-account-card__points-label">可用积分</span>
-              <strong className="hh-account-card__points-val">{membership ? availPoints : "--"}</strong>
+              <span className="hh-account-card__points-label">当前权益模式</span>
+              <strong className="hh-account-card__points-val" style={{ fontSize: 13 }}>
+                🎁 首月全功能免费（无积分制）
+              </strong>
             </div>
             <Button
               size="sm"
               variant="primary"
-              icon={<CreditCard size={13} />}
+              icon={<Sparkles size={13} />}
               onClick={() => {
                 setOpen(false);
-                navigate("recharge-center");
+                navigate("membership-center");
               }}
             >
-              充值
+              免费权益
             </Button>
           </div>
         </div>

@@ -1456,6 +1456,100 @@ func (s *Service) GetLatestSoftwareRelease(channel string) (*SoftwareRelease, bo
 	return &cp, true
 }
 
+// EnsureMinimumRelease ensures the active stable software release is at least minVersion.
+// When the running server binary is upgraded to a newer version (e.g. 6.9.0) while persistent
+// site_admin_state.json still points to an older release (e.g. 6.0.0), this automatically advances
+// the active stable release so both the official website and desktop updater stay in sync.
+func (s *Service) EnsureMinimumRelease(minVersion, localInstallerPath, cdnDownloadURL, sha256Hex string, sizeBytes int64, notes string) {
+	ver := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(minVersion, "v"), "V"))
+	if ver == "" {
+		return
+	}
+
+	managedName := ""
+	safeVer := sanitizeVersionForFileName(ver)
+	if safeVer != "" {
+		candManaged := filepath.Join(s.ManagedReleasesDir(), fmt.Sprintf("%s-HuahuaToolbox-Setup-x64.exe", safeVer))
+		if info, err := os.Stat(candManaged); err == nil && !info.IsDir() && info.Size() > 0 {
+			managedName = filepath.Base(candManaged)
+			if sizeBytes <= 0 {
+				sizeBytes = info.Size()
+			}
+			if strings.TrimSpace(sha256Hex) == "" {
+				if f, err := os.Open(candManaged); err == nil {
+					h := sha256.New()
+					if _, err := io.Copy(h, f); err == nil {
+						sha256Hex = hex.EncodeToString(h.Sum(nil))
+					}
+					_ = f.Close()
+				}
+			}
+		}
+	}
+
+	cur, found := s.GetLatestSoftwareRelease(ReleaseChannelStable)
+	if found && cur != nil && CompareSemver(cur.Version, ver) >= 0 {
+		if CompareSemver(cur.Version, ver) == 0 {
+			changed := false
+			if managedName != "" && (cur.ManagedFileName != managedName || cur.DownloadMode != DownloadModeLocalFile) {
+				cur.ManagedFileName = managedName
+				cur.DownloadMode = DownloadModeLocalFile
+				changed = true
+			}
+			if cur.SHA256 == "" && strings.TrimSpace(sha256Hex) != "" {
+				cur.SHA256 = strings.ToLower(strings.TrimSpace(sha256Hex))
+				changed = true
+			}
+			if sizeBytes > 0 && cur.SizeBytes <= 0 {
+				cur.SizeBytes = sizeBytes
+				changed = true
+			}
+			if cur.RequireLoginToDownload {
+				cur.RequireLoginToDownload = false
+				changed = true
+			}
+			if changed {
+				_, _ = s.UpsertSoftwareRelease(*cur)
+			}
+		}
+		return
+	}
+
+	mode := DownloadModeLocalFile
+	primaryURL := ""
+	hasLocal := managedName != ""
+	if !hasLocal && strings.TrimSpace(localInstallerPath) != "" {
+		if info, err := os.Stat(localInstallerPath); err == nil && !info.IsDir() {
+			hasLocal = true
+		}
+	}
+	if !hasLocal && strings.TrimSpace(cdnDownloadURL) != "" {
+		mode = DownloadModeCDNRedirect
+		primaryURL = strings.TrimSpace(cdnDownloadURL)
+	}
+
+	relNotes := strings.TrimSpace(notes)
+	if relNotes == "" {
+		relNotes = fmt.Sprintf("花花工具箱 v%s 正式版：官网与桌面端版本实时同步、首月全功能免费开放（无积分制）、接入 www.aiyou.love 生态站与多项体验升级。", ver)
+	}
+
+	_, _ = s.UpsertSoftwareRelease(SoftwareRelease{
+		Version:                ver,
+		Channel:                ReleaseChannelStable,
+		FileName:               "HuahuaToolbox-Setup-x64.exe",
+		ManagedFileName:        managedName,
+		SHA256:                 strings.ToLower(strings.TrimSpace(sha256Hex)),
+		SizeBytes:              sizeBytes,
+		ReleaseNotes:           relNotes,
+		DownloadMode:           mode,
+		PrimaryDownloadURL:     primaryURL,
+		FallbackDownloadURL:    strings.TrimSpace(cdnDownloadURL),
+		Mandatory:              false,
+		RequireLoginToDownload: false,
+		IsActive:               true,
+	})
+}
+
 // RecordDownload persists a download audit entry and atomically increments the release download counter.
 func (s *Service) RecordDownload(log DownloadLog) (*DownloadLog, error) {
 	now := s.now()

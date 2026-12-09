@@ -256,7 +256,7 @@ export const DEFAULT_TOOL_BY_SPACE: Partial<Record<SpaceId, string>> = {
   preselect: "tiktok-drama-downloader",
   data: "overseas-drama-ranking",
   create: "yingce-collab-canvas",
-  aiedit: "huahua-edit",
+  aiedit: "cover-generator",
   post: "series-workflow",
   skills: "skill-hub",
   lounge: "entertainment-suite",
@@ -275,11 +275,9 @@ const CREATIVE_SPACES = new Set<SpaceId>([
   "more",
 ]);
 
-/** 桌面客户端内请求独立大窗运行「花花剪辑 Pro」时，直接打开无中间页的花花剪辑 Pro 独立任务栏大窗 */
+/** 花花剪辑当前处于「敬请期待」打磨阶段，不再弹出独立任务栏窗口 */
 export function launchHuahuaEditIfDesktop(): boolean {
-  if (!isInDesktopShell()) return false;
-  openDetachedTool("huahua-edit", "花花剪辑 Pro · AI 多光标剪辑工作台");
-  return true;
+  return false;
 }
 
 function lastToolStorageKey() {
@@ -405,7 +403,7 @@ export const useDesk = create<DeskStore>((set, get) => ({
   rememberSpaceTool: (spaceId, toolId) => {
     if (!CREATIVE_SPACES.has(spaceId) || !toolId || toolId === "home") return;
     const def = TOOL_DEF_MAP.get(toolId);
-    if (def?.hidden) return;
+    if (def?.hidden || def?.comingSoon) return;
     if (get().lastToolBySpace[spaceId] === toolId) return;
     const next = { ...get().lastToolBySpace, [spaceId]: toolId };
     set({ lastToolBySpace: next });
@@ -421,7 +419,7 @@ export const useDesk = create<DeskStore>((set, get) => ({
     let targetFocus = seedToolId || winSt.focusedId || "";
     if (!targetFocus || targetFocus === "home") {
       const openVisible = winSt.wins.find((w) => w.id !== "home" && !TOOL_DEF_MAP.get(w.id)?.hidden);
-      targetFocus = openVisible?.id || "yingce-collab-canvas";
+      targetFocus = openVisible?.id || "cover-generator";
     }
     ensureWinOpenInPool(targetFocus, true);
     set((st) => ({

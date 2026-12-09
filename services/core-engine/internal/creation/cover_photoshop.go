@@ -376,11 +376,15 @@ func BuildSilentPhotoshopBatchJSX(req PhotoshopBatchRequest) string {
         doneFile.open("w");
         doneFile.writeln("DONE");
         doneFile.close();
+        try { app.displayDialogs = DialogModes.NO; executeAction(charIDToTypeID("quit"), undefined, DialogModes.NO); } catch (_q1) {}
+        try { app.quit(); } catch (_q2) {}
     } catch (e) {
         writeStatus("ERROR: " + e.message);
         if (work) { try { work.close(SaveOptions.DONOTSAVECHANGES); } catch (_) {} }
         if (doc) { try { doc.close(SaveOptions.DONOTSAVECHANGES); } catch (_) {} }
         if (temp.exists) { try { temp.remove(); } catch (_) {} }
+        try { app.displayDialogs = DialogModes.NO; executeAction(charIDToTypeID("quit"), undefined, DialogModes.NO); } catch (_q3) {}
+        try { app.quit(); } catch (_q4) {}
         throw e;
     }
 })();
@@ -397,8 +401,8 @@ func BuildSilentPhotoshopBatchJSX(req PhotoshopBatchRequest) string {
 	)
 }
 
-// StartPhotoshopCoverBatch either executes real Adobe Photoshop (`Photoshop.exe -r <script.jsx>`)
-// or transparently generates real high-quality JPG covers via built-in Go/FFmpeg renderer when requested / PS absent.
+// StartPhotoshopCoverBatch executes real Adobe Photoshop (`Photoshop.exe -r <script.jsx>`)
+// and automatically closes the spawned Photoshop process once export finishes.
 func (s *Service) StartPhotoshopCoverBatch(req PhotoshopBatchRequest) (*CoverBatchJob, error) {
 	if s.mode == "server" {
 		return nil, fmt.Errorf("%w: 云端多租户模式禁止直接操作宿主机 Photoshop 或磁盘目录", ErrCreationForbidden)
@@ -428,7 +432,6 @@ func (s *Service) StartPhotoshopCoverBatch(req PhotoshopBatchRequest) (*CoverBat
 	}
 
 	probe := s.DetectPhotoshop(req.PhotoshopExePath)
-	useFallback := req.UseBuiltinFallback || !probe.Detected
 
 	// Persist explicit valid Photoshop override to runtime-links.json
 	if probe.Detected && strings.TrimSpace(req.PhotoshopExePath) != "" {
@@ -437,8 +440,11 @@ func (s *Service) StartPhotoshopCoverBatch(req PhotoshopBatchRequest) (*CoverBat
 
 	jobID := "cov_" + randHex(6)
 
-	if useFallback {
+	if req.UseBuiltinFallback {
 		return s.runBuiltinJPGCoverBatch(jobID, req, outDir, total)
+	}
+	if !probe.Detected {
+		return nil, fmt.Errorf("%w: 未检测到本机 Adobe Photoshop.exe，请先选择本地 Photoshop.exe 路径后再执行批量出图", ErrCreationBadInput)
 	}
 
 	psdPath := strings.TrimSpace(strings.Trim(req.PSDPath, `"`))
@@ -469,11 +475,57 @@ func (s *Service) StartPhotoshopCoverBatch(req PhotoshopBatchRequest) (*CoverBat
 		return nil, fmt.Errorf("启动 Adobe Photoshop 失败: %w", err)
 	}
 
+	// Ensure spawned Photoshop process automatically exits once .meow_generation_done.txt or ERROR status appears.
+	go func(c *exec.Cmd, donePath, statPath string) {
+		exited := make(chan struct{})
+		go func() {
+			_ = c.Wait()
+			close(exited)
+		}()
+		ticker := time.NewTicker(600 * time.Millisecond)
+		defer ticker.Stop()
+		timeout := time.NewTimer(45 * time.Minute)
+		defer timeout.Stop()
+		for {
+			select {
+			case <-exited:
+				return
+			case <-timeout.C:
+				if c.Process != nil {
+					_ = c.Process.Kill()
+				}
+				return
+			case <-ticker.C:
+				finished := false
+				if _, err := os.Stat(donePath); err == nil {
+					finished = true
+				} else if raw, rErr := os.ReadFile(statPath); rErr == nil && strings.HasPrefix(strings.TrimSpace(string(raw)), "ERROR:") {
+					finished = true
+				}
+				if finished {
+					// Give app.quit() in ExtendScript up to 2.5s to exit cleanly, then force-close spawned process tree.
+					select {
+					case <-exited:
+						return
+					case <-time.After(2500 * time.Millisecond):
+						if c.Process != nil {
+							if runtime.GOOS == "windows" {
+								_ = exec.Command("taskkill", "/PID", fmt.Sprintf("%d", c.Process.Pid), "/T", "/F").Run()
+							}
+							_ = c.Process.Kill()
+						}
+						return
+					}
+				}
+			}
+		}
+	}(cmd, doneFile, statusFile)
+
 	job := &CoverBatchJob{
 		JobID:         jobID,
 		Status:        "running",
 		EngineUsed:    "adobe_photoshop",
-		StatusMessage: "已启动 " + probe.Version + " 执行静默批量套版…",
+		StatusMessage: "已启动 " + probe.Version + " 执行静默批量套版（完成后将自动关闭 PS 进程）…",
 		PSDPath:       psdPath,
 		OutputDir:     outDir,
 		JSXPath:       jsxPath,

@@ -958,12 +958,68 @@
   font-size: var(--fs-12);
 }
 
+/* ---------------------------------------------------------------- 剧集粗剪：全屏铺满拉伸工作区 */
+.roughCutFullViewport {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: calc(100vh - 76px);
+  height: 100%;
+  padding: 10px 14px 14px;
+  gap: 10px;
+  box-sizing: border-box;
+}
+
+.roughCutMainGrid {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 12px;
+  align-items: stretch;
+  min-height: 0;
+}
+
+.roughCutMainGrid > * {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.roughCutFormStretch {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-height: 0;
+}
+
+.roughCutScriptField {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 260px;
+}
+
+.roughCutScriptField textarea {
+  flex: 1 1 auto;
+  min-height: 240px !important;
+  height: 100%;
+}
+
+@media (max-width: 1080px) {
+  .roughCutMainGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---------------------------------------------------------------- Item 7b: 剧本原文 + 字幕无漏实时提取并排工作区 */
 .scriptExtractSplit {
+  flex: 1 1 auto;
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
   gap: 10px;
   align-items: stretch;
+  min-height: 260px;
 }
 
 .scriptExtractPanel {
@@ -975,6 +1031,7 @@
   border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
   background: linear-gradient(160deg, color-mix(in srgb, var(--accent-soft) 32%, var(--surface)) 0%, var(--surface) 60%);
   min-width: 0;
+  min-height: 260px;
 }
 
 .scriptExtractHead {
@@ -999,8 +1056,9 @@
 }
 
 .scriptExtractList {
-  max-height: 185px;
-  min-height: 120px;
+  flex: 1 1 auto;
+  max-height: 440px;
+  min-height: 180px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;

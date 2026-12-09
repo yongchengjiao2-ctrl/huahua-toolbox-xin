@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, FolderSearch, Layers, Library, Lock, LockOpen, Search, Sliders, Split, WandSparkles } from "lucide-react";
+import { useSessionState } from "@/modules/create/shared";
 import type { ToolPageProps } from "@/registry/tools";
 import { api } from "@/core/api";
 import { navigate } from "@/core/router";
@@ -41,7 +42,7 @@ export default function JianyingBatch({ tool }: ToolPageProps) {
   const patchStore = useEditStore((st) => st.patch);
   const task = useEditTask();
 
-  const [draftsRoot, setDraftsRoot] = useState("drafts");
+  const [draftsRoot, setDraftsRoot] = useSessionState("jybatch:draftsRoot", "drafts");
   const [detectedRoots, setDetectedRoots] = useState<string[]>([]);
   const [oldPrefix, setOldPrefix] = useState("");
   const [newMediaDir, setNewMediaDir] = useState("media");

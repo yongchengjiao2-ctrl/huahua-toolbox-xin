@@ -188,7 +188,7 @@ const NAV_ITEMS: Array<{
   { id: "profile", label: "个人资料", icon: User, desc: "头像、昵称、签名与登录密码" },
   { id: "general", label: "通用与外观", icon: Palette, desc: "主题强调色与工作台布局偏好" },
   { id: "wage", label: "每日时薪", icon: Coins, desc: "薪资核算与下班提醒" },
-  { id: "account", label: "账号与授权", icon: ShieldCheck, desc: "身份、积分钱包与设备绑定" },
+  { id: "account", label: "账号与授权", icon: ShieldCheck, desc: "身份、首月限免权益与设备绑定" },
   { id: "team", label: "团队与费用", icon: Users, desc: "团队席位、成员与费用明细" },
   { id: "runtime", label: "运行库", icon: Cpu, desc: "运行库与外置软件的安装状态" },
   { id: "lounge", label: "桌宠与休闲", icon: PawPrint, desc: "桌宠陪伴与休息小游戏" },
@@ -1098,7 +1098,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             <>
               <div className={s.secHead}>
                 <h2 className={s.secTitle}>账号与授权</h2>
-                <p className={s.secDesc}>管理当前身份、会员积分钱包与一机一码设备绑定状态。</p>
+                <p className={s.secDesc}>管理当前身份、首月全功能免费开放权益与一机一码设备绑定状态。</p>
               </div>
 
               <div className={s.groupBox}>
@@ -1112,9 +1112,9 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                     <div className={s.rowMain}>
                       <div className={s.rowTitle}>
                         {userName}
-                        <Badge tone="accent">{membership?.plan?.name || "免费体验版"}</Badge>
+                        <Badge tone="success">🎁 首月全功能免费开放</Badge>
                       </div>
-                      <div className={s.rowDesc}>当前可用积分：{points} · 机器码：{mid}</div>
+                      <div className={s.rowDesc}>当前无积分制 · 畅享全部已上线功能 · 机器码：{mid}</div>
                     </div>
                   </div>
                   <div className={s.rowControl}>
@@ -1141,8 +1141,8 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                     <Gem />
                   </span>
                   <span className={s.quickMain}>
-                    <div className={s.quickTitle}>会员与积分中心</div>
-                    <div className={s.quickDesc}>查看套餐权益、双账本流水与离线租约</div>
+                    <div className={s.quickTitle}>首月免费权益与授权中心</div>
+                    <div className={s.quickDesc}>当前首月全功能免费畅享，无积分门槛，支持离线租约</div>
                   </span>
                   <ChevronRight size={16} className="hh-subtle" />
                 </button>
@@ -1151,8 +1151,8 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                     <CreditCard />
                   </span>
                   <span className={s.quickMain}>
-                    <div className={s.quickTitle}>充值与卡密兑换</div>
-                    <div className={s.quickDesc}>五渠道扫码支付充值积分与兑换卡密</div>
+                    <div className={s.quickTitle}>授权卡密激活</div>
+                    <div className={s.quickDesc}>支持工作室激活卡密兑换与后续会员权益核验</div>
                   </span>
                   <ChevronRight size={16} className="hh-subtle" />
                 </button>

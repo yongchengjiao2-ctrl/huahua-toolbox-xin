@@ -78,13 +78,21 @@ export function AllToolsPage() {
                     key={t.id}
                     type="button"
                     className="hh-gx-card"
-                    style={{ ["--c1" as any]: space.color, ["--c2" as any]: space.color2 } as CSSProperties}
+                    style={
+                      {
+                        ["--c1" as any]: t.comingSoon ? "#94a3b8" : space.color,
+                        ["--c2" as any]: t.comingSoon ? "#cbd5e1" : space.color2,
+                        ...(t.comingSoon ? { opacity: 0.56, filter: "grayscale(0.88)" } : {}),
+                      } as CSSProperties
+                    }
                     onClick={() => navigate(t.id)}
-                    title={t.description || t.name}
+                    title={t.comingSoon ? `${t.name}（敬请期待）` : t.description || t.name}
                   >
-                    {(t.featured || runningSet.has(t.id)) && (
-                      <span className={clsx("hh-gx-card__tag", runningSet.has(t.id) && "hh-gx-card__tag--live")}>
-                        {runningSet.has(t.id) ? "运行中" : "热门"}
+                    {(t.comingSoon || t.featured || runningSet.has(t.id)) && (
+                      <span
+                        className={clsx("hh-gx-card__tag", !t.comingSoon && runningSet.has(t.id) && "hh-gx-card__tag--live")}
+                      >
+                        {t.comingSoon ? "敬请期待" : runningSet.has(t.id) ? "运行中" : "热门"}
                       </span>
                     )}
                     <span className="hh-glass-icon">

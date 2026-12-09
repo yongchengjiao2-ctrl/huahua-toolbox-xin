@@ -617,8 +617,8 @@ func registerEmbeddedYingceCanvasRoutes(
 ) {
 	mgr := newYingceSidecarManager(mode, dataDir, webDir, authSvc, memberEngine, yingceReg, yingceCh, yingcePrice)
 
-	// Pre-warm yingce-engine asynchronously in normal runtime so clicking 花花画布 opens in 0ms without cold-start lag!
-	if flag.Lookup("test.v") == nil && os.Getenv("HUAHUA_SKIP_YINGCE_PREWARM") != "1" {
+	// Only pre-warm yingce-engine on startup when explicitly opted in via HUAHUA_PREWARM_YINGCE=1
+	if flag.Lookup("test.v") == nil && os.Getenv("HUAHUA_PREWARM_YINGCE") == "1" {
 		go func() {
 			time.Sleep(350 * time.Millisecond)
 			_, _ = mgr.ensureRunning(nil)

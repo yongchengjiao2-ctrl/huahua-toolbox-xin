@@ -10,6 +10,7 @@ import {
   Search,
   Square,
 } from "lucide-react";
+import { useSessionState } from "@/modules/create/shared";
 import type { ToolPageProps } from "@/registry/tools";
 import { api } from "@/core/api";
 import { authMediaUrl } from "@/core/conn";
@@ -62,9 +63,9 @@ export default function FirstFrame({ tool }: ToolPageProps) {
   const addRecentPath = useEditStore((st) => st.addRecentPath);
   const task = useEditTask();
 
-  const [videoDir, setVideoDir] = useState("media");
-  const [coverDir, setCoverDir] = useState("covers");
-  const [outputDir, setOutputDir] = useState("first_frame_out");
+  const [videoDir, setVideoDir] = useSessionState("firstframe:videoDir", "media");
+  const [coverDir, setCoverDir] = useSessionState("firstframe:coverDir", "covers");
+  const [outputDir, setOutputDir] = useSessionState("firstframe:outputDir", "first_frame_out");
   const [mode, setMode] = useState("ffmpeg");
   const [ratio, setRatio] = useState("9:16");
   const [scaleMode, setScaleMode] = useState("fit");

@@ -10,6 +10,7 @@ import {
   Search,
   Zap,
 } from "lucide-react";
+import { useSessionState } from "@/modules/create/shared";
 import type { ToolPageProps } from "@/registry/tools";
 import { api } from "@/core/api";
 import { isInDesktopShell, openInExplorer } from "@/core/desktop";
@@ -55,7 +56,7 @@ export default function VideoSequenceRename({ tool }: ToolPageProps) {
   const [startNumber, setStartNumber] = useState("1");
   const [padding, setPadding] = useState("2");
   const [renameInPlace, setRenameInPlace] = useState(false);
-  const [outputFolder, setOutputFolder] = useState("renamed_out");
+  const [outputFolder, setOutputFolder] = useSessionState("rename:outputFolder", "renamed_out");
   const [manualNumbers, setManualNumbers] = useState<Record<string, number>>({});
   const [transactions, setTransactions] = useState<any[]>([]);
   const [resultTab, setResultTab] = useState<"preview" | "transactions">("preview");

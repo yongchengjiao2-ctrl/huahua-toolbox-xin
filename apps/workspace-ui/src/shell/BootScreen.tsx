@@ -14,7 +14,7 @@ import {
   windowToggleMaximize,
 } from "./mac/WindowControls";
 
-const SHOW_SPLASH_REPLAY = false;
+const SHOW_SPLASH_REPLAY = true;
 import { replaySplash, useSplashStore } from "./SplashIntro";
 
 function AppleWindowTrafficBar({ title }: { title: string }) {

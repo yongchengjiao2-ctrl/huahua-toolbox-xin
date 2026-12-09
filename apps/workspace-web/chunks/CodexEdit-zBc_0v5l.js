@@ -1,0 +1,1 @@
+import{t as e}from"./EditingStudioShell-DZA1GtPY.js";import{n as t}from"./vendor-Dj5NgUnT.js";var n=t();function r({tool:t}){return(0,n.jsx)(e,{tool:t,initialMode:`ai`})}export{r as default};

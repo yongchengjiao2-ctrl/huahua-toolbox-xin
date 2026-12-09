@@ -1,3 +1,4 @@
+import { useSessionState } from "@/modules/create/shared";
 import { useEffect, useMemo, useState } from "react";
 import {
   AudioLines,
@@ -133,12 +134,12 @@ export function FlexibleSplitStudio({
 
   // 数据源：剪映母草稿目录 / 直连视频文件 / 花花剪辑工程
   const [sourceType, setSourceType] = useState<"draft" | "video" | "project">(defaultSourceType);
-  const [draftDir, setDraftDir] = useState("drafts/风雪长歌_合集母稿");
+  const [draftDir, setDraftDir] = useSessionState("flexsplit:draftDir", "drafts/风雪长歌_合集母稿");
   const [videoPath, setVideoPath] = useState("media/第1章_初入宫门.mp4");
   const [selectedProjectId, setSelectedProjectId] = useState<string>(activeProject?.id || "");
   const [dramaTitle, setDramaTitle] = useState("风雪长歌");
   const [startEpisodeNumber, setStartEpisodeNumber] = useState("1");
-  const [outputDir, setOutputDir] = useState("drafts_flexible_split");
+  const [outputDir, setOutputDir] = useSessionState("flexsplit:outputDir", "drafts_flexible_split");
   const [allowOverwrite, setAllowOverwrite] = useState(true);
   const [enableVad, setEnableVad] = useState(true);
   const [exportVideos, setExportVideos] = useState(true);

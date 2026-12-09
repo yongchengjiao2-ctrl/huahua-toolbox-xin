@@ -2608,8 +2608,8 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                     <strong style={{ fontSize: "var(--fs-13)" }}>前置 AI 智能初审巡检</strong>
                   </div>
                   <span className={s.aiCreditBadge}>
-                    <Coins size={11} />
-                    充值积分专享 · 非会员免单项目
+                    <Sparkles size={11} />
+                    首月全功能免费开放 · 无积分门槛
                   </span>
                 </div>
 
@@ -2649,7 +2649,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                       loading={runningAiPrereview}
                       onClick={() => void handleRunAiPrereview()}
                     >
-                      AI 智能初审（消耗 20 积分）
+                      执行 AI 智能初审
                     </Button>
                   </div>
                 </div>
@@ -2714,7 +2714,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                   </div>
                 ) : (
                   <div className="hh-xs hh-subtle" style={{ lineHeight: 1.5 }}>
-                    提审给审片主管前，建议先运行一次「AI 智能初审（消耗 20 积分）」，系统将自动排查黑帧、静音、低清画幅与字幕越界问题，并直接标入左侧时间轴。
+                    提审给审片主管前，建议先运行一次「AI 智能初审」，系统将自动排查黑帧、静音、低清画幅与字幕越界问题，并直接标入左侧时间轴。
                   </div>
                 )}
               </div>
@@ -2742,7 +2742,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                       loading={runningAiPrereview}
                       onClick={() => void handleRunAiPrereview()}
                     >
-                      AI 初审(20积分)
+                      AI 智能初审
                     </Button>
                     <Button
                       size="sm"

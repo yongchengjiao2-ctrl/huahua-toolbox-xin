@@ -92,6 +92,7 @@ export function MacSidebar() {
           const isOpen = open.has(sp.id) && multi && !collapsed;
           const inSpace = current === sp.id;
           const live = list.some((t) => runningSet.has(t.id));
+          const allSoon = list.length > 0 && list.every((t) => Boolean(t.comingSoon));
           return (
             <div key={sp.id} className={clsx("hh-sb__group", isOpen && "hh-sb__group--open")}>
               <button
@@ -102,19 +103,35 @@ export function MacSidebar() {
                   inSpace && (!multi || collapsed) && "hh-sb__item--active",
                   inSpace && multi && !collapsed && "hh-sb__item--current"
                 )}
+                style={allSoon ? { opacity: 0.54, filter: "grayscale(0.9)" } : undefined}
                 onClick={() => {
                   if (multi && !collapsed) {
                     toggleGroup(sp.id);
                     if (!inSpace) goSpace(sp.id);
                   } else goSpace(sp.id);
                 }}
-                title={sp.name}
+                title={allSoon ? `${sp.name}（敬请期待）` : sp.name}
               >
                 <span className="hh-sb__item-icon">
                   <Icon />
                 </span>
                 {!collapsed && <span className="hh-sb__item-name">{sp.name}</span>}
-                {!collapsed && live && !isOpen && <span className="hh-sb__live" />}
+                {!collapsed && allSoon && (
+                  <span
+                    style={{
+                      fontSize: 10,
+                      padding: "1px 6px",
+                      borderRadius: 999,
+                      background: "rgba(148, 163, 184, 0.22)",
+                      color: "var(--text-muted, #64748b)",
+                      fontWeight: 600,
+                      flexShrink: 0,
+                    }}
+                  >
+                    敬请期待
+                  </span>
+                )}
+                {!collapsed && !allSoon && live && !isOpen && <span className="hh-sb__live" />}
                 {!collapsed && multi && <ChevronDown size={14} className="hh-sb__chev" />}
               </button>
               {isOpen && (
@@ -124,11 +141,28 @@ export function MacSidebar() {
                       key={t.id}
                       type="button"
                       className={clsx("hh-sb__sub", focusedId === t.id && "hh-sb__sub--active")}
+                      style={t.comingSoon ? { opacity: 0.54, filter: "grayscale(0.9)" } : undefined}
                       onClick={() => navigate(t.id)}
-                      title={t.description || t.name}
+                      title={t.comingSoon ? `${t.name}（敬请期待）` : t.description || t.name}
                     >
                       <span className="hh-ellipsis">{t.short || t.name}</span>
-                      {runningSet.has(t.id) && focusedId !== t.id && <span className="hh-sb__live" />}
+                      {t.comingSoon ? (
+                        <span
+                          style={{
+                            fontSize: 10,
+                            padding: "1px 5px",
+                            borderRadius: 999,
+                            background: "rgba(148, 163, 184, 0.2)",
+                            color: "var(--text-muted, #64748b)",
+                            marginLeft: "auto",
+                            flexShrink: 0,
+                          }}
+                        >
+                          敬请期待
+                        </span>
+                      ) : (
+                        runningSet.has(t.id) && focusedId !== t.id && <span className="hh-sb__live" />
+                      )}
                     </button>
                   ))}
                 </div>

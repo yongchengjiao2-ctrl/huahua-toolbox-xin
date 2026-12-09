@@ -11,21 +11,61 @@ import s from "./create.module.css";
  * 与旧版 m5State.*Draft / *Result 语义一致：关闭窗口再打开，草稿与上次结果仍在（仅当前会话内存）。
  */
 const memory = new Map<string, unknown>();
+const PERSIST_PREFIX = "hh_persist_v1:";
+
+function shouldPersistKey(key: string): boolean {
+  return !key.endsWith(":result");
+}
+
+function readPersistedValue<T>(key: string): { found: boolean; value?: T } {
+  if (memory.has(key)) {
+    return { found: true, value: memory.get(key) as T };
+  }
+  if (typeof window !== "undefined" && shouldPersistKey(key)) {
+    try {
+      const raw = window.localStorage.getItem(PERSIST_PREFIX + key);
+      if (raw !== null) {
+        const parsed = JSON.parse(raw) as T;
+        memory.set(key, parsed);
+        return { found: true, value: parsed };
+      }
+    } catch {
+      /* ignore corrupt or unavailable storage */
+    }
+  }
+  return { found: false };
+}
+
+function writePersistedValue(key: string, value: unknown) {
+  memory.set(key, value);
+  if (typeof window !== "undefined" && shouldPersistKey(key)) {
+    try {
+      if (value === undefined) {
+        window.localStorage.removeItem(PERSIST_PREFIX + key);
+      } else {
+        window.localStorage.setItem(PERSIST_PREFIX + key, JSON.stringify(value));
+      }
+    } catch {
+      /* ignore quota errors */
+    }
+  }
+}
 
 export function useSessionState<T>(key: string, initial: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
   const [v, setV] = useState<T>(() => {
-    if (memory.has(key)) return memory.get(key) as T;
+    const hit = readPersistedValue<T>(key);
+    if (hit.found) return hit.value as T;
     return typeof initial === "function" ? (initial as () => T)() : initial;
   });
   useEffect(() => {
-    memory.set(key, v);
+    writePersistedValue(key, v);
   }, [key, v]);
   return [v, setV];
 }
 
-/** 读写会话内存（组件外使用，例如生成在窗口关闭后才返回） */
+/** 读写会话与本地持久记忆（组件外使用，例如导出目录统一落盘一次即可） */
 export function setSessionMemory(key: string, v: unknown) {
-  memory.set(key, v);
+  writePersistedValue(key, v);
 }
 
 /* ================================================================ 生成任务状态 */
@@ -84,8 +124,7 @@ export function useGeneration<T>(key: string): Generation<T> {
   return { result, setResult, status, error, startedAt, running: status === "running", run };
 }
 
-/* ================================================================ 积分 */
-/** 生成成功后刷新积分余额（与旧版 refreshMembership 一致，静默失败） */
+/* ================================================================ 首月限免（无积分制） */
 export function refreshCredits() {
   useSession
     .getState()
@@ -93,24 +132,14 @@ export function refreshCredits() {
     .catch(() => null);
 }
 
-/** 根据返回的计费字段生成补充说明：「消耗 2 积分」/「自备凭据，未扣积分」 */
-export function chargeNote(res: any): string {
-  if (!res) return "";
-  if (res.billingMode && /byok/i.test(String(res.billingMode))) return "自备凭据，未扣积分";
-  const p = Number(res.chargedPoints || 0);
-  if (p > 0) return `消耗 ${p % 1 === 0 ? p : p.toFixed(2)} 积分`;
+/** 首月全功能免费开放期：不展示扣分提示 */
+export function chargeNote(_res: any): string {
   return "";
 }
 
-/** 主按钮旁的积分提示（仅在工具配置了积分场景时显示） */
-export function CreditHint({ scene, text }: { scene?: string; text?: string }) {
-  if (!scene) return null;
-  return (
-    <span className={s.creditHint} title={`积分场景：${scene}`}>
-      <Coins />
-      {text || "将消耗积分 · 失败自动退回"}
-    </span>
-  );
+/** 首月全功能免费开放期：隐藏积分消耗角标 */
+export function CreditHint(_props: { scene?: string; text?: string }) {
+  return null;
 }
 
 /* ================================================================ 布局 */

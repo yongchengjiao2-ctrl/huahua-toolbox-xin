@@ -110,6 +110,8 @@ type ManagerOptions struct {
 	CurrentVersion       string
 	Mode                 string // "local" | "server"
 	PublicURL            string
+	DefaultServerURL     string
+	EnableGitHubFallback bool
 	HTTPClient           *http.Client
 	Now                  func() time.Time
 	MinLocalPackageBytes int64 // Defaults to 1 MiB when <= 0

@@ -284,7 +284,7 @@ export default function CoverGenerator({ tool }: ToolPageProps) {
       })
     );
     if (res) {
-      toast.success(`已生成 ${res.posters?.length || 0} 张矢量预览及 ExtendScript 脚本（0 积分）`);
+      toast.success(`已生成 ${res.posters?.length || 0} 张矢量预览及 ExtendScript 脚本`);
     }
   };
 
@@ -296,10 +296,10 @@ export default function CoverGenerator({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="真实探测本机 Adobe Photoshop，生成静默 ExtendScript (.jsx) 自动替换 PSD 文字图层/智能对象并批量导出高画质 JPG；无 PS 时提供透明内置 JPG 合成备选"
+        description="真实探测本机 Adobe Photoshop，生成静默 ExtendScript (.jsx) 自动替换 PSD 文字图层/智能对象并批量导出高画质 JPG，全部出图完成后自动关闭 Photoshop 进程"
         badge={
           <Badge tone={psProbe?.detected ? "success" : "warning"} dot>
-            {probingPs ? "正在探测本机 Photoshop…" : psProbe?.detected ? `${psProbe.version} 已就绪` : "未检测到本机 Photoshop（可使用内置 JPG 备选）"}
+            {probingPs ? "正在探测本机 Photoshop…" : psProbe?.detected ? `${psProbe.version} 已就绪` : "请先安装或指定本机 Photoshop.exe"}
           </Badge>
         }
         actions={
@@ -328,6 +328,7 @@ export default function CoverGenerator({ tool }: ToolPageProps) {
                   <Badge tone={psProbe?.detected ? "success" : "warning"}>
                     {psProbe?.detected ? `已探测：${psProbe.version}` : "未安装 / 未指定"}
                   </Badge>
+                  <Badge tone="info">批量导出结束后自动退出 PS 进程</Badge>
                 </div>
                 {psProbe?.executablePath ? (
                   <div className="hh-xs hh-subtle hh-mono hh-ellipsis" title={psProbe.executablePath}>
@@ -335,7 +336,7 @@ export default function CoverGenerator({ tool }: ToolPageProps) {
                   </div>
                 ) : (
                   <div className="hh-small hh-muted">
-                    可在下方手动选择 Photoshop.exe，或直接点击「内置引擎快速导出 JPG」无需 PS 也能批量生成真实 JPG 封面。
+                    请在下方手动指定本机 Photoshop.exe 路径；输出目录保存一次即可永久记忆。
                   </div>
                 )}
               </div>
@@ -351,17 +352,10 @@ export default function CoverGenerator({ tool }: ToolPageProps) {
             wide
             input={
               <Panel
-                title="PSD 母版与批量出图参数（全部采用原生路径选择）"
+                title="PSD 母版与批量出图参数（输出目录选择一次永久保存）"
                 icon={<Brush />}
                 footer={
-                  <RunBar hint={<Badge tone="success">本机离线出图 · 0 积分</Badge>}>
-                    <Button
-                      icon={<ImageIcon size={14} />}
-                      loading={runningPs}
-                      onClick={() => void handleRunPhotoshopBatch(true)}
-                    >
-                      内置引擎导出 JPG（免 PS 备选）
-                    </Button>
+                  <RunBar hint={<Badge tone="success">Photoshop 静默出图 · 完成后自动关闭 PS 进程</Badge>}>
                     <Button
                       variant="primary"
                       icon={<Sparkles size={14} />}
@@ -369,7 +363,7 @@ export default function CoverGenerator({ tool }: ToolPageProps) {
                       disabled={!psProbe?.detected && !psDraft.photoshopExePath.trim()}
                       onClick={() => void handleRunPhotoshopBatch(false)}
                     >
-                      直调 Photoshop 静默批量出图
+                      直调 Photoshop 静默批量出图（结束自动关 PS）
                     </Button>
                   </RunBar>
                 }
@@ -539,7 +533,7 @@ export default function CoverGenerator({ tool }: ToolPageProps) {
                 title="矢量海报快速排版配置"
                 icon={<Brush />}
                 footer={
-                  <RunBar hint={<Badge tone="success">本地离线排版 · 0 积分</Badge>}>
+                  <RunBar hint={<Badge tone="success">本地离线矢量排版</Badge>}>
                     <Button variant="primary" icon={<Sparkles size={14} />} loading={gen.running} onClick={handleGenerateVectorPreview}>
                       生成预览海报与 .jsx
                     </Button>

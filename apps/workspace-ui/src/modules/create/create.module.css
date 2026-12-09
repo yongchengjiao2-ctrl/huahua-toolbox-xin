@@ -435,22 +435,23 @@
 .cropStage {
   position: relative;
   width: 100%;
-  aspect-ratio: 9 / 16;
-  max-height: 520px;
-  margin: 0 auto;
+  height: 470px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border-radius: var(--r-md);
   overflow: hidden;
   border: 1px solid var(--border-strong);
-  background: var(--surface-2);
+  background: #0b0d12;
   user-select: none;
   touch-action: none;
 }
 .cropVideo {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
-  pointer-events: none;
+  background: #0b0d12;
 }
 .cropEmpty {
   width: 100%;
@@ -466,36 +467,36 @@
 }
 .cropBox {
   position: absolute;
-  border: 2px dashed var(--accent);
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
   border-radius: 4px;
   cursor: move;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text);
-  font-size: var(--fs-11);
-  font-weight: 600;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.45);
+  z-index: 4;
 }
 .cropLabel {
-  padding: 2px 6px;
+  position: absolute;
+  left: 0;
+  top: -24px;
+  padding: 2px 7px;
   border-radius: var(--r-xs);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
   pointer-events: none;
   white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 .cropHandle {
   position: absolute;
-  right: -5px;
-  bottom: -5px;
   width: 12px;
   height: 12px;
   border-radius: 3px;
-  background: var(--accent);
-  border: 2px solid var(--surface);
-  cursor: nwse-resize;
+  background: #fff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  z-index: 5;
 }
 
 .rangeField {

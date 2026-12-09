@@ -15,6 +15,7 @@ import {
   Sliders,
   WandSparkles,
 } from "lucide-react";
+import { useSessionState } from "@/modules/create/shared";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg } from "@/core/api";
 import { isInDesktopShell, openInExplorer } from "@/core/desktop";
@@ -129,7 +130,7 @@ export default function JianyingVersionTool(_props: ToolPageProps) {
   const HeaderIcon = _props?.tool?.Icon || Sliders;
   const initScanRef = useRef(false);
 
-  const [draftsRoot, setDraftsRoot] = useState("drafts");
+  const [draftsRoot, setDraftsRoot] = useSessionState("jyver:draftsRoot", "drafts");
   const [detectedRoots, setDetectedRoots] = useState<string[]>([]);
   const [presetId, setPresetId] = useState<PresetId>("5.9.0");
   const [modernSubVer, setModernSubVer] = useState<"6.5.0" | "7.0.0">("6.5.0");

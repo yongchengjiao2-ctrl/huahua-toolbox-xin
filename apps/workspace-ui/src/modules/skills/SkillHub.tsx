@@ -91,9 +91,10 @@ import {
   type SkillViewMode,
   type YingceSyncStatus,
 } from "./types";
+import { AiyouLoveShowcase } from "./AiyouLoveShowcase";
 import s from "./SkillHub.module.css";
 
-type RailCollection = "all" | "image" | "voice" | "skill" | "workflow_sop" | "bgm";
+type RailCollection = "all" | "aiyou_eval" | "image" | "voice" | "skill" | "workflow_sop" | "bgm";
 
 type UnifiedFeedEntry =
   | { entryType: "asset"; id: string; sortTime: number; likes: number; downloads: number; imports: number; asset: MediaAsset }
@@ -324,7 +325,9 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
   // Instant 0ms client-side filtering for Image & Voice Media Assets
   const visibleAssets = useMemo(() => {
-    if (collection === "skill" || collection === "workflow_sop" || collection === "bgm") return [];
+    if (collection === "aiyou_eval" || collection === "skill" || collection === "workflow_sop" || collection === "bgm") {
+      return [];
+    }
     return allAssets.filter((a) => {
       if (collection === "image" && a.kind !== "image") return false;
       if (collection === "voice" && a.kind !== "voice") return false;
@@ -861,6 +864,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
   const activeScopeTitle = useMemo(() => {
     if (filterCategory) return filterCategory;
+    if (collection === "aiyou_eval") return "AIYOU.LOVE · SKILLS 测评 & 900+ 作品库";
     if (collection === "image") return "资产图共享库";
     if (collection === "voice") return "声音共享库";
     if (collection === "skill") return "Agent Skills";
@@ -959,6 +963,21 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 <span className="hh-ellipsis">全部资产与技能</span>
               </span>
               <span className={s.railCount}>{counts.total}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`${s.railItem} ${collection === "aiyou_eval" && !filterCategory ? s.railItemActive : ""}`}
+              onClick={() => {
+                setCollection("aiyou_eval");
+                setFilterCategory("");
+              }}
+            >
+              <span className={s.railItemLeft}>
+                <Globe2 size={15} style={{ color: "#e67e22" }} />
+                <span className="hh-ellipsis">AIYOU 测评 & 900+作品</span>
+              </span>
+              <span className={s.railCount}>900+</span>
             </button>
 
             <button
@@ -1316,6 +1335,17 @@ export default function SkillHub({ tool }: ToolPageProps) {
           </header>
 
           <div className={s.contentScroll}>
+            {/* www.aiyou.love 生态站 & SKILLS 测评呈现专区 */}
+            {(collection === "all" || collection === "aiyou_eval" || collection === "skill") && !debouncedQuery.trim() && (
+              <AiyouLoveShowcase
+                mode={collection === "aiyou_eval" ? "full" : "banner"}
+                onSelectEvalTab={() => {
+                  setCollection("aiyou_eval");
+                  setFilterCategory("");
+                }}
+              />
+            )}
+
             {/* BGM 配乐 Agent Skill 横幅（仅在 Skill/BGM 视图展示） */}
             {showBgmSpotlight && bgmSkill && (
               <div className={s.bgmSpotlight}>

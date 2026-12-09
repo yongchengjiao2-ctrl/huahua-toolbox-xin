@@ -52,24 +52,25 @@ import (
 )
 
 // buildVersion is injected at compile time via -ldflags "-X main.buildVersion=..."
-var buildVersion = "6.8.0"
+var buildVersion = "6.9.0"
 
 type ctxKey int
 
 const principalCtxKey ctxKey = 1
 
 type AppConfig struct {
-	Mode       string
-	DataDir    string
-	AnchorDir  string
-	MachineID  string
-	WebDir     string
-	WebsiteDir string
-	AdminDir   string
-	PluginsDir string
-	PublicURL  string
-	YingceOnly bool
-	HTTPClient *http.Client
+	Mode                   string
+	DataDir                string
+	AnchorDir              string
+	MachineID              string
+	WebDir                 string
+	WebsiteDir             string
+	AdminDir               string
+	PluginsDir             string
+	PublicURL              string
+	YingceOnly             bool
+	FirstMonthFreeNoPoints bool
+	HTTPClient             *http.Client
 }
 
 type AppComponents struct {
@@ -198,16 +199,19 @@ func main() {
 		adminDir = resolveAdminDir(webDir)
 	}
 
+	firstMonthFree := strings.ToLower(strings.TrimSpace(os.Getenv("HUAHUA_ENABLE_POINTS_BILLING"))) != "true"
+
 	app, err := BuildApp(AppConfig{
-		Mode:       mode,
-		DataDir:    dataDir,
-		MachineID:  *machineIDFlag,
-		WebDir:     webDir,
-		WebsiteDir: websiteDir,
-		AdminDir:   adminDir,
-		PluginsDir: *pluginsDirFlag,
-		PublicURL:  *publicURLFlag,
-		YingceOnly: *yingceOnlyFlag,
+		Mode:                   mode,
+		DataDir:                dataDir,
+		MachineID:              *machineIDFlag,
+		WebDir:                 webDir,
+		WebsiteDir:             websiteDir,
+		AdminDir:               adminDir,
+		PluginsDir:             *pluginsDirFlag,
+		PublicURL:              *publicURLFlag,
+		YingceOnly:             *yingceOnlyFlag,
+		FirstMonthFreeNoPoints: firstMonthFree,
 	})
 	if err != nil {
 		log.Fatalf("init core-engine (%s) failed: %v", mode, err)
@@ -579,6 +583,26 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init siteadmin service: %w", err)
 	}
+	if flag.Lookup("test.v") == nil {
+		cdnReleaseURL := strings.TrimSpace(os.Getenv("HUAHUA_SITE_DOWNLOAD_URL"))
+		if cdnReleaseURL == "" {
+			cdnReleaseURL = fmt.Sprintf("https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/releases/download/v%s/HuahuaToolbox-Setup-x64.exe", strings.TrimPrefix(buildVersion, "v"))
+		}
+		var envDlSize int64
+		if rawSz := strings.TrimSpace(os.Getenv("HUAHUA_SITE_DOWNLOAD_SIZE")); rawSz != "" {
+			if parsedSz, pErr := strconv.ParseInt(rawSz, 10, 64); pErr == nil && parsedSz > 0 {
+				envDlSize = parsedSz
+			}
+		}
+		siteAdminSvc.EnsureMinimumRelease(
+			buildVersion,
+			resolveLocalInstallerPath(),
+			cdnReleaseURL,
+			os.Getenv("HUAHUA_SITE_DOWNLOAD_SHA256"),
+			envDlSize,
+			os.Getenv("HUAHUA_SITE_RELEASE_NOTES"),
+		)
+	}
 	// M14: Skill & Workflow SOP Hub
 	skillSvc, err := skillhub.NewService(cfg.DataDir)
 	if err != nil {
@@ -596,13 +620,26 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init entitlement service: %w", err)
 	}
+	if cfg.FirstMonthFreeNoPoints {
+		memberEngine.SetFirstMonthFreeNoPoints(true)
+		licEng.SetFirstMonthFreeNoPoints(true)
+		entSvc.SetFirstMonthFreeNoPoints(true)
+	}
 	// U1: Real In-App Update Checker, Streaming Downloader & PE/SHA-256 Verifier
+	defaultUpdateServer := ""
+	enableGHFallback := false
+	if flag.Lookup("test.v") == nil {
+		defaultUpdateServer = "https://huahua-toolbox.duckdns.org"
+		enableGHFallback = true
+	}
 	updaterMgr, err := updater.NewManager(updater.ManagerOptions{
-		DataDir:        cfg.DataDir,
-		CurrentVersion: buildVersion,
-		Mode:           mode,
-		PublicURL:      cfg.PublicURL,
-		HTTPClient:     cfg.HTTPClient,
+		DataDir:              cfg.DataDir,
+		CurrentVersion:       buildVersion,
+		Mode:                 mode,
+		PublicURL:            cfg.PublicURL,
+		DefaultServerURL:     defaultUpdateServer,
+		EnableGitHubFallback: enableGHFallback,
+		HTTPClient:           cfg.HTTPClient,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init updater manager: %w", err)

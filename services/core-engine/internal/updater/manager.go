@@ -32,7 +32,12 @@ var (
 	ErrNotReadyToInstall = errors.New("当前尚未准备好已校验的安装包")
 )
 
-var versionInFilenameRe = regexp.MustCompile(`(?i)(\d+\.\d+\.\d+(?:\.\d+)?(?:-(?:alpha|beta|rc|pre|dev)[0-9A-Za-z.-]*)?)`)
+var (
+	versionInFilenameRe = regexp.MustCompile(`(?i)(\d+\.\d+\.\d+(?:\.\d+)?(?:-(?:alpha|beta|rc|pre|dev)[0-9A-Za-z.-]*)?)`)
+	sha256InBodyRe      = regexp.MustCompile(`(?i)\b([a-f0-9]{64})\b`)
+)
+
+const defaultGitHubLatestReleaseAPI = "https://api.github.com/repos/yongchengjiao2-ctrl/huahua-toolbox-xin/releases/latest"
 
 // Manager manages update configuration, remote version checking, streaming downloads,
 // PE/SHA-256 verification, and offline installer selection.
@@ -45,6 +50,8 @@ type Manager struct {
 	currentVersion       string
 	mode                 string
 	publicURL            string
+	defaultServerURL     string
+	enableGitHubFallback bool
 	httpClient           *http.Client
 	now                  func() time.Time
 	minLocalPackageBytes int64
@@ -94,6 +101,8 @@ func NewManager(opts ManagerOptions) (*Manager, error) {
 		currentVersion:       curVer,
 		mode:                 mode,
 		publicURL:            normalizeBaseURL(opts.PublicURL),
+		defaultServerURL:     normalizeBaseURL(opts.DefaultServerURL),
+		enableGitHubFallback: opts.EnableGitHubFallback,
 		httpClient:           opts.HTTPClient,
 		now:                  nowFn,
 		minLocalPackageBytes: minBytes,
@@ -209,7 +218,8 @@ func (m *Manager) Check(ctx context.Context, req CheckRequest) (UpdateStatus, er
 	}
 
 	baseURL := m.resolveServerURLLocked(rawExplicit)
-	if baseURL == "" {
+	useGitHubFallback := m.enableGitHubFallback && rawExplicit == ""
+	if baseURL == "" && !useGitHubFallback {
 		m.status.State = StateUnconfigured
 		m.status.HasUpdate = false
 		m.status.IsIgnored = false
@@ -229,15 +239,44 @@ func (m *Manager) Check(ctx context.Context, req CheckRequest) (UpdateStatus, er
 	m.syncStatusConfigFieldsLocked()
 	m.mu.Unlock()
 
-	rel, err := m.fetchRemoteRelease(ctx, baseURL, curVersion, channel, req.AuthHeader)
+	var (
+		rel *LatestReleaseInfo
+		err error
+	)
+	if baseURL != "" {
+		rel, err = m.fetchRemoteRelease(ctx, baseURL, curVersion, channel, req.AuthHeader)
+	}
+	if useGitHubFallback {
+		ghRel, ghErr := m.fetchGitHubLatestRelease(ctx, curVersion, channel)
+		if ghErr == nil && ghRel != nil {
+			if err != nil || rel == nil || siteadmin.CompareSemver(rel.Version, ghRel.Version) < 0 {
+				rel = ghRel
+				err = nil
+			} else if siteadmin.CompareSemver(rel.Version, ghRel.Version) == 0 && rel.SHA256 == "" && ghRel.SHA256 != "" {
+				rel.SHA256 = ghRel.SHA256
+				if rel.FileSizeBytes <= 0 && ghRel.FileSizeBytes > 0 {
+					rel.FileSizeBytes = ghRel.FileSizeBytes
+				}
+			}
+		} else if err != nil && baseURL == "" {
+			err = ghErr
+		}
+	}
 	checkedAt := m.now().UTC().Format(time.RFC3339)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.status.LastCheckedAt = checkedAt
-	m.status.EffectiveServerURL = baseURL
+	if baseURL != "" {
+		m.status.EffectiveServerURL = baseURL
+	} else if rel != nil && rel.Source == "github_release" {
+		m.status.EffectiveServerURL = "https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/releases"
+	}
 
-	if err != nil {
+	if err != nil || rel == nil {
+		if err == nil {
+			err = errors.New("未获取到可用软件更新信息")
+		}
 		m.status.State = StateError
 		m.status.ErrorMessage = err.Error()
 		m.syncStatusConfigFieldsLocked()
@@ -877,6 +916,124 @@ func (m *Manager) fetchRemoteReleaseFromPublicInfo(ctx context.Context, client *
 	}, nil
 }
 
+func (m *Manager) fetchGitHubLatestRelease(ctx context.Context, currentVersion, channel string) (*LatestReleaseInfo, error) {
+	apiURL := strings.TrimSpace(os.Getenv("HUAHUA_GITHUB_RELEASE_API_URL"))
+	if apiURL == "" {
+		apiURL = defaultGitHubLatestReleaseAPI
+	}
+	client := m.buildHTTPClient(12 * time.Second)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "HuahuaToolbox-Updater/"+currentVersion)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("无法连接 GitHub Releases 更新源: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GitHub Releases 更新源返回 HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, err
+	}
+
+	var gh struct {
+		TagName     string `json:"tag_name"`
+		Name        string `json:"name"`
+		Body        string `json:"body"`
+		Prerelease  bool   `json:"prerelease"`
+		Draft       bool   `json:"draft"`
+		PublishedAt string `json:"published_at"`
+		Assets      []struct {
+			Name               string `json:"name"`
+			Size               int64  `json:"size"`
+			Digest             string `json:"digest"`
+			BrowserDownloadURL string `json:"browser_download_url"`
+		} `json:"assets"`
+	}
+	if err := json.Unmarshal(body, &gh); err != nil {
+		return nil, err
+	}
+	if gh.Draft {
+		return nil, errors.New("GitHub Release 为草稿状态")
+	}
+	ver := strings.TrimSpace(gh.TagName)
+	ver = strings.TrimPrefix(strings.TrimPrefix(ver, "v"), "V")
+	if ver == "" {
+		return nil, errors.New("GitHub Release 缺少有效版本号")
+	}
+
+	var (
+		chosenName   string
+		chosenURL    string
+		chosenSize   int64
+		chosenSHA256 string
+	)
+	for _, a := range gh.Assets {
+		lowerName := strings.ToLower(strings.TrimSpace(a.Name))
+		if !strings.HasSuffix(lowerName, ".exe") {
+			continue
+		}
+		isPreferredSetup := strings.Contains(lowerName, "huahuatoolbox-setup")
+		if chosenURL == "" || isPreferredSetup {
+			chosenName = strings.TrimSpace(a.Name)
+			chosenURL = strings.TrimSpace(a.BrowserDownloadURL)
+			chosenSize = a.Size
+			rawDigest := strings.ToLower(strings.TrimSpace(a.Digest))
+			if strings.HasPrefix(rawDigest, "sha256:") && len(rawDigest) == 7+64 {
+				chosenSHA256 = rawDigest[7:]
+			}
+			if isPreferredSetup {
+				break
+			}
+		}
+	}
+	if chosenURL == "" {
+		return nil, errors.New("GitHub Release 未包含可用的 Windows 安装包 (.exe)")
+	}
+	if _, err := validateHTTPURL(chosenURL); err != nil {
+		return nil, err
+	}
+	if chosenSHA256 == "" && strings.TrimSpace(gh.Body) != "" {
+		for _, line := range strings.Split(gh.Body, "\n") {
+			lowerLine := strings.ToLower(line)
+			if strings.Contains(lowerLine, "huahuatoolbox-setup") || strings.Contains(lowerLine, "sha256") || strings.Contains(lowerLine, "sha-256") {
+				if match := sha256InBodyRe.FindStringSubmatch(line); len(match) >= 2 {
+					chosenSHA256 = strings.ToLower(match[1])
+					break
+				}
+			}
+		}
+	}
+
+	relChan := channel
+	if gh.Prerelease {
+		relChan = ChannelBeta
+	} else if relChan == "" {
+		relChan = ChannelStable
+	}
+
+	return &LatestReleaseInfo{
+		Version:                ver,
+		Channel:                relChan,
+		ReleaseNotes:           strings.TrimSpace(gh.Body),
+		PublishedAt:            strings.TrimSpace(gh.PublishedAt),
+		FileName:               defaultNonEmpty(chosenName, "HuahuaToolbox-Setup-x64.exe"),
+		FileSizeBytes:          chosenSize,
+		SHA256:                 chosenSHA256,
+		DownloadMode:           "cdn_redirect",
+		DownloadURL:            chosenURL,
+		RequireLoginToDownload: false,
+		Mandatory:              false,
+		Source:                 "github_release",
+	}, nil
+}
+
 func (m *Manager) buildHTTPClient(timeout time.Duration) *http.Client {
 	base := m.httpClient
 	if base == nil {
@@ -919,6 +1076,9 @@ func (m *Manager) resolveServerURLLocked(explicit string) string {
 	}
 	if m.mode == "server" && m.publicURL != "" {
 		candidates = append(candidates, m.publicURL)
+	}
+	if m.defaultServerURL != "" {
+		candidates = append(candidates, m.defaultServerURL)
 	}
 	for _, raw := range candidates {
 		norm := normalizeBaseURL(raw)

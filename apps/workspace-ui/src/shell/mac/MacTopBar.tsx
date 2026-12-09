@@ -49,7 +49,7 @@ export function MacTopBar() {
       for (const t of siblings) {
         const Icon = t.Icon;
         items.push({
-          label: t.short || t.name,
+          label: t.comingSoon ? `${t.short || t.name}（敬请期待）` : t.short || t.name,
           icon: <Icon />,
           active: t.id === focusedTool.id,
           hint: t.id === focusedTool.id ? <Check size={13} /> : undefined,
@@ -59,21 +59,23 @@ export function MacTopBar() {
       items.push({ separator: true });
     }
     const isPinned = pinned.includes(focusedTool.id);
-    items.push(
-      {
-        label: "在新窗口打开",
-        icon: <ExternalLink />,
-        onSelect: () => {
-          if (focusedTool.id === "huahua-edit" && isInDesktopShell()) launchHuahuaEditIfDesktop();
-          else openDetachedTool(focusedTool.id, focusedTool.name);
+    if (!focusedTool.comingSoon) {
+      items.push(
+        {
+          label: "在新窗口打开",
+          icon: <ExternalLink />,
+          onSelect: () => {
+            if (focusedTool.id === "huahua-edit" && isInDesktopShell()) launchHuahuaEditIfDesktop();
+            else openDetachedTool(focusedTool.id, focusedTool.name);
+          },
         },
-      },
-      {
-        label: isPinned ? "从我的常用移除" : "加入我的常用",
-        icon: <Star />,
-        onSelect: () => togglePinnedSync(focusedTool.id, { notify: true, toolName: focusedTool.short }),
-      }
-    );
+        {
+          label: isPinned ? "从我的常用移除" : "加入我的常用",
+          icon: <Star />,
+          onSelect: () => togglePinnedSync(focusedTool.id, { notify: true, toolName: focusedTool.short }),
+        }
+      );
+    }
     return items;
   }, [focusedTool, pinned, siblings, space]);
 
@@ -104,7 +106,10 @@ export function MacTopBar() {
                   trigger={
                     <button type="button" className="hh-topbar__tool" title={focusedTool.description || focusedTool.name}>
                       {ToolIcon && <ToolIcon size={15} />}
-                      <span className="hh-ellipsis">{focusedTool.name}</span>
+                      <span className="hh-ellipsis">
+                        {focusedTool.name}
+                        {focusedTool.comingSoon ? " · 敬请期待" : ""}
+                      </span>
                       <ChevronDown size={13} className="hh-topbar__caret" />
                     </button>
                   }
@@ -142,9 +147,14 @@ export function MacTopBar() {
             <span>登录</span>
           </button>
         )}
-        <button type="button" className="hh-topbar__upgrade" onClick={() => navigate("membership-center")}>
+        <button
+          type="button"
+          className="hh-topbar__upgrade"
+          title="首月全功能免费开放 · 畅享全部已上线工具（无积分制）"
+          onClick={() => navigate("membership-center")}
+        >
           <Crown size={13} />
-          <span>升级套餐</span>
+          <span>首月免费</span>
         </button>
         <AccountButton />
       </div>

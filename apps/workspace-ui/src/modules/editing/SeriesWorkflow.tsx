@@ -25,6 +25,7 @@ import {
   Subtitles,
   TrendingUp,
 } from "lucide-react";
+import { useSessionState } from "@/modules/create/shared";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg } from "@/core/api";
 import { authMediaUrl } from "@/core/conn";
@@ -198,9 +199,9 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
   // Step 1: Source media & drama metadata
   const [dramaTitle, setDramaTitle] = useState(wfFields.title || "风雪长歌");
   const [season, setSeason] = useState("第1季");
-  const [inputDir, setInputDir] = useState(wfFields.inputDir || "media");
+  const [inputDir, setInputDir] = useSessionState("serieswf:inputDir", wfFields.inputDir || "media");
   const [selectedVideos, setSelectedVideos] = useState<string[]>([]);
-  const [outputBaseDir, setOutputBaseDir] = useState("workflow_out");
+  const [outputBaseDir, setOutputBaseDir] = useSessionState("serieswf:outputBaseDir", "workflow_out");
   const [sandboxVideos, setSandboxVideos] = useState<SandboxMediaFile[]>([]);
   const [sandboxCovers, setSandboxCovers] = useState<SandboxMediaFile[]>([]);
   const [loadingSandbox, setLoadingSandbox] = useState(false);
@@ -224,11 +225,11 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
 
   // Step 4: Cover & first-frame strategy
   const [coverStrategy, setCoverStrategy] = useState<CoverStrategy>(wfFields.coverStrategy || "generate");
-  const [existingCoversDir, setExistingCoversDir] = useState(wfFields.existingCoversDir || "covers");
+  const [existingCoversDir, setExistingCoversDir] = useSessionState("serieswf:existingCoversDir", wfFields.existingCoversDir || "covers");
   const [customCoverFile, setCustomCoverFile] = useState("");
-  const [psdTemplatePath, setPsdTemplatePath] = useState("");
+  const [psdTemplatePath, setPsdTemplatePath] = useSessionState("serieswf:psdTemplatePath", "");
   const [psdLayerName, setPsdLayerName] = useState("集数");
-  const [photoshopPath, setPhotoshopPath] = useState("");
+  const [photoshopPath, setPhotoshopPath] = useSessionState("serieswf:photoshopPath", "");
   const [toolsEnv, setToolsEnv] = useState<any>(null);
 
   // Step 5: Trailer, promo & delivery channels

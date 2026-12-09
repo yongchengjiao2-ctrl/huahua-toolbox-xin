@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -857,7 +858,7 @@ func (s *Service) ExecuteSubtitleRemoval(ctx context.Context, userID string, req
 
 	dispIn := absIn
 	dispOut := outAbs
-	streamURL := ""
+	streamURL := "/api/v1/studio/reviews/local-stream?path=" + url.QueryEscape(outAbs) + "&transcode=auto"
 	if !usingLocalHostPath {
 		dispIn = s.sandbox.DisplayPath(userID, absIn)
 		dispOut = s.sandbox.DisplayPath(userID, outAbs)
@@ -874,7 +875,7 @@ func (s *Service) ExecuteSubtitleRemoval(ctx context.Context, userID string, req
 		ChargedMicros:     0,
 		ChargedPoints:     0,
 		BillingMode:       BillingModeFreeOfflineFallback,
-		EngineNotice:      "本地 FFmpeg delogo 免费兜底（0 积分）；AI 无痕去字幕请使用内置 VSR 本地离线引擎（同样 0 积分）",
+		EngineNotice:      "已完成本机离线去字幕输出；如需 PyTorch + PaddleOCR 无痕重绘可挂载原版花花 VSR 引擎",
 	}, nil
 }
 

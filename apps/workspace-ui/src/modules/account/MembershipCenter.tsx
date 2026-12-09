@@ -370,18 +370,19 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
             </span>
           ) : undefined
         }
-        description="查看会员等级权益、小组共享算力池与统一负责人管控、双账本积分及影策画布实时金额联动"
+        description="当前处于「首月全功能免费开放期」：无积分制门槛，免费畅享客户端内全部已上线创作工具"
         actions={
           <>
             <Button icon={<RefreshCw />} loading={refreshing} onClick={() => reload(true)}>
-              刷新
-            </Button>
-            <Button variant="primary" icon={<CreditCard />} onClick={() => navigate("recharge-center")}>
-              充值与兑换卡密
+              刷新状态
             </Button>
           </>
         }
       />
+
+      <Alert tone="success" icon={<Sparkles />} title="🎁 首月全功能免费开放 · 当前暂不启用积分制">
+        为回馈创作者支持，当前版本全部已上线工具（选片下载、热榜与 TK 数据分析、Photoshop 批量封面、FFmpeg+离线语音粗剪、双模型 TTS 配音、原版去字幕、智能分集混剪、审片与 831 工具箱等）均<strong>首月全功能免费畅享，无任何积分扣减或试用次数限制</strong>！积分系统将在后续版本打磨完善后再另行开放。
+      </Alert>
 
       {loading && !membership ? (
         <Panel>
@@ -391,36 +392,25 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
         <ErrorState error={error} onRetry={() => reload(false)} />
       ) : membership ? (
         <div className={s.container}>
-          {/* 顶部四大核心指标 */}
+          {/* 顶部核心权益指标 */}
           <div className="hh-grid-4">
             <StatCard
               icon={<Crown />}
-              label="当前订阅等级"
-              value={membership.plan.name}
-              hint={
-                <>
-                  并发 {membership.plan.maxConcurrentTasks} 任务 · 协作 {membership.plan.maxCollabEditors} 人
-                  {membership.user.tierExpiresAt ? ` · 至 ${fmtDate(membership.user.tierExpiresAt)}` : ""}
-                </>
-              }
+              label="当前开放权益"
+              value="首月全功能免费"
+              hint="畅享全部已上线专业工具 · 无次数限制"
             />
             <StatCard
               icon={<Sparkles />}
-              label="个人周期积分"
-              value={fmtPoints(membership.user.subAvailableMicros, scale)}
-              unit="积分"
-              hint="个人顺位 #1 · 优先消耗有期限赠送积分"
+              label="当前计费模式"
+              value="无积分制"
+              hint="所有功能免积分直接运行"
             />
             <StatCard
-              icon={<Coins />}
-              label="个人永久积分"
-              value={fmtPoints(membership.user.topupAvailableMicros, scale)}
-              unit="积分"
-              hint={
-                membership.user.reservedMicros
-                  ? `个人顺位 #2 · 当前冻结 ${fmtPoints(membership.user.reservedMicros, scale)} 积分`
-                  : "个人顺位 #2 · 永不过期"
-              }
+              icon={<ShieldCheck />}
+              label="并发与协同配额"
+              value={`${Math.max(12, membership.plan.maxConcurrentTasks)} 路并发`}
+              hint={`支持团队协同与多端账号同步`}
             />
             <Card className={s.byokCard}>
               <div className={s.byokHead}>

@@ -10,8 +10,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("花花画布独立桌面客户端（与花花工具箱统一账号、积分计费及 API 节点无缝联动）")]
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花画布")]
-[assembly: AssemblyVersion("6.8.0.0")]
-[assembly: AssemblyFileVersion("6.8.0.0")]
+[assembly: AssemblyVersion("6.9.0.0")]
+[assembly: AssemblyFileVersion("6.9.0.0")]
 
 namespace HuahuaYingceLauncher
 {

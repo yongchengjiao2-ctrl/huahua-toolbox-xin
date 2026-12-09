@@ -80,17 +80,24 @@ function ToolLoading() {
   );
 }
 
+import { PendingModule } from "./PendingModule";
+
 /** 渲染当前工具页：懒加载 + 骨架屏 + 错误边界 + 最近使用记录 */
 export function ToolHost({ tool }: { tool: ResolvedTool | undefined }) {
   const pushRecent = usePrefs((s) => s.pushRecent);
   const [retrySeq, setRetrySeq] = useState(0);
   useEffect(() => {
     if (!tool) return;
-    pushRecent(tool.id);
+    if (!tool.comingSoon) {
+      pushRecent(tool.id);
+    }
     document.title = tool.id === "home" ? "花花工具箱" : `${tool.name} · 花花工具箱`;
-  }, [tool?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tool?.id, tool?.comingSoon]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!tool) return <ToolLoading />;
+  if (tool.comingSoon) {
+    return <PendingModule tool={tool} />;
+  }
   const Comp = getToolComponent(tool);
   return (
     <ToolErrorBoundary toolId={tool.id} onRetry={() => setRetrySeq((n) => n + 1)}>

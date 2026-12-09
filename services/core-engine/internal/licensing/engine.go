@@ -59,11 +59,19 @@ type Engine struct {
 	explicitTestMachineID string
 	voucherKey            []byte
 	anchor                *highWaterAnchor
-	remote                *RemoteAdapter
-	membership            *membership.Engine
-	multiSeatChecker      func(userID, machineID string) bool
-	now                   func() time.Time
-	data                  persistedLicenseState
+	remote                 *RemoteAdapter
+	membership             *membership.Engine
+	multiSeatChecker       func(userID, machineID string) bool
+	firstMonthFreeNoPoints bool
+	now                    func() time.Time
+	data                   persistedLicenseState
+}
+
+// SetFirstMonthFreeNoPoints grants 30-day full access on every machine without trial exhaustion or points gates.
+func (e *Engine) SetFirstMonthFreeNoPoints(enabled bool) {
+	e.mu.Lock()
+	e.firstMonthFreeNoPoints = enabled
+	e.mu.Unlock()
 }
 
 // SetMultiSeatChecker registers a callback (used by Team Mode) that authorizes multiple
@@ -854,6 +862,26 @@ func (e *Engine) CheckAndConsumeAccess(ctx context.Context, in ConsumeInput, com
 		return res, nil
 	}
 
+	// 2e. First-Month All-Access Free & Zero-Points launch policy -> Allow without deducting trials!
+	if e.firstMonthFreeNoPoints {
+		rcptID := "rcpt_fmf_" + randomHex16()[:12]
+		res := &ConsumeResult{
+			OK:            true,
+			ReceiptID:     rcptID,
+			MachineID:     rec.MachineID,
+			FeatureID:     in.FeatureID,
+			AccessType:    "first_month_free",
+			Activated:     true,
+			FreeTotal:     rec.FreeTotal,
+			FreeUsed:      rec.FreeUsed,
+			FreeRemaining: rec.FreeRemaining,
+			Machine:       cloneMachine(rec),
+		}
+		e.storeIdempotencyAndLogLocked(in, res)
+		_ = e.saveLocked()
+		return res, nil
+	}
+
 	// 3. Per-Machine Free Trial Quota -> Atomic CAS-protected decrement!
 	recomputeMachineRemaining(rec)
 	if rec.FreeRemaining > 0 {
@@ -1024,7 +1052,10 @@ func (e *Engine) GetStatus(ctx context.Context, machineID, userID, clientIP stri
 	activated := activeLic != nil || e.hasValidHybridLeaseLocked(rec.MachineID, now)
 
 	label := fmt.Sprintf("免费试用剩余 %d/%d 次", rec.FreeRemaining, rec.FreeTotal)
-	if rec.Status == MachineStatusFrozen {
+	if e.firstMonthFreeNoPoints && rec.Status != MachineStatusFrozen {
+		activated = true
+		label = "首月全功能免费畅享中"
+	} else if rec.Status == MachineStatusFrozen {
 		label = "设备已冻结"
 	} else if activeLic != nil {
 		switch activeLic.PlanType {
@@ -1038,7 +1069,11 @@ func (e *Engine) GetStatus(ctx context.Context, machineID, userID, clientIP stri
 	} else if activated {
 		label = "已激活·云端授权租约"
 	} else if hasPaidMember {
-		label = fmt.Sprintf("会员畅享 (%s)", paidTier)
+		if paidTier == "first_month_free" {
+			label = "首月全功能免费畅享中"
+		} else {
+			label = fmt.Sprintf("会员畅享 (%s)", paidTier)
+		}
 	}
 
 	accBound := ""

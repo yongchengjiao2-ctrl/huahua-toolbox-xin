@@ -158,13 +158,46 @@ function syncStyleFromProject(p: EditProject | null, current: SubtitleStyleConfi
   return current;
 }
 
+const EDIT_WF_STORAGE_KEY = "hh_persist_v1:edit:workflowFields";
+const EDIT_RECENT_PATHS_KEY = "hh_persist_v1:edit:recentPaths";
+
+function loadPersistedWorkflowFields(): WorkflowFields {
+  if (typeof window === "undefined") return { ...DEFAULT_WORKFLOW_FIELDS };
+  try {
+    const raw = window.localStorage.getItem(EDIT_WF_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        return { ...DEFAULT_WORKFLOW_FIELDS, ...parsed };
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return { ...DEFAULT_WORKFLOW_FIELDS };
+}
+
+function loadPersistedRecentPaths(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(EDIT_RECENT_PATHS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.filter((x) => typeof x === "string");
+    }
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
 export const useEditStore = create<EditStore>((set, get) => ({
   runtime: null,
   projects: [],
   activeProject: null,
   selectedClipId: "",
   lastExportDraft: null,
-  recentPaths: [],
+  recentPaths: loadPersistedRecentPaths(),
 
   subtitleStyleConfig: createDefaultSubtitleStyleConfig("9:16"),
   subtitleAlignResult: null,
@@ -175,7 +208,7 @@ export const useEditStore = create<EditStore>((set, get) => ({
   codexStatus: null,
 
   roughCut: { mode: "domestic", scriptText: "", session: null },
-  workflowFields: { ...DEFAULT_WORKFLOW_FIELDS },
+  workflowFields: loadPersistedWorkflowFields(),
   workflowCheckpoint: null,
   smartMixResult: null,
   batchDrafts: null,
@@ -188,7 +221,21 @@ export const useEditStore = create<EditStore>((set, get) => ({
   borderResults: [],
   renamePlan: null,
 
-  patch: (p) => set(p),
+  patch: (p) => {
+    set(p);
+    if (typeof window !== "undefined") {
+      try {
+        if (p.workflowFields) {
+          window.localStorage.setItem(EDIT_WF_STORAGE_KEY, JSON.stringify(p.workflowFields));
+        }
+        if (p.recentPaths) {
+          window.localStorage.setItem(EDIT_RECENT_PATHS_KEY, JSON.stringify(p.recentPaths));
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  },
 
   setSubtitleStyleConfig: (cfg) => set({ subtitleStyleConfig: cfg }),
 

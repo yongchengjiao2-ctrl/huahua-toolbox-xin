@@ -7,12 +7,12 @@ export type Accent = "warm" | "green" | "slate" | "purple";
 export type StageSize = "medium" | "full";
 
 export const DEFAULT_PINNED_TOOLS: string[] = [
-  "codex-edit",
+  "tiktok-drama-downloader",
+  "cover-generator",
+  "drama-roughcut",
   "series-workflow",
   "831-episode-download",
-  "yingce-collab-canvas",
   "tts-studio",
-  "audio-library",
 ];
 
 export const ACCENTS: { id: Accent; name: string; swatch: string }[] = [

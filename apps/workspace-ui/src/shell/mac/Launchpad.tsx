@@ -155,19 +155,22 @@ function LaunchpadBody() {
                       className={clsx("hh-lp__app", q && i === 0 && pi === 0 && "hh-lp__app--first")}
                       style={
                         {
-                          ["--c1" as any]: sp?.color || "#8B8175",
-                          ["--c2" as any]: sp?.color2 || "#B3A89A",
+                          ["--c1" as any]: t.comingSoon ? "#94a3b8" : sp?.color || "#8B8175",
+                          ["--c2" as any]: t.comingSoon ? "#cbd5e1" : sp?.color2 || "#B3A89A",
                           animationDelay: `${Math.min(i, 20) * 12}ms`,
+                          ...(t.comingSoon ? { opacity: 0.56, filter: "grayscale(0.9)" } : {}),
                         } as CSSProperties
                       }
-                      title={t.description ? `${t.name} · ${t.description}` : t.name}
+                      title={t.comingSoon ? `${t.name} · 敬请期待` : t.description ? `${t.name} · ${t.description}` : t.name}
                       onClick={() => launch(t)}
                     >
                       <span className="hh-lp__icon">
                         <Icon />
-                        {runningSet.has(t.id) && <i className="hh-lp__live" />}
+                        {!t.comingSoon && runningSet.has(t.id) && <i className="hh-lp__live" />}
                       </span>
-                      <span className="hh-lp__name">{t.short || t.name}</span>
+                      <span className="hh-lp__name">
+                        {t.comingSoon ? `${t.short || t.name} (敬请期待)` : t.short || t.name}
+                      </span>
                     </button>
                   );
                 })

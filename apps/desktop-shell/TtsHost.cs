@@ -39,6 +39,16 @@ if(!input){var n=target;for(var k=0;n&&k<5;k++,n=n.parentElement){if(!isUploadSu
 if(!input)return;e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();document.querySelectorAll('[data-huahua-upload]').forEach(function(n){n.removeAttribute('data-huahua-upload');});input.setAttribute('data-huahua-upload','active');window.__huahuaUploadInput=input;
 chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||''});},true);})();";
 
+        internal const string TtsCompactLayoutScript = @"(function(){
+try{
+var id='huahua-tts-compact-style';
+if(!document.getElementById(id)){
+var s=document.createElement('style');s.id=id;
+s.textContent='gradio-app,.gradio-container,.contain,.wrap,main{max-width:100% !important;width:100% !important;padding:4px 10px !important;margin:0 !important;} footer{display:none !important;} .gap{gap:8px !important;} .padded{padding:8px !important;} h1{font-size:1.22rem !important;margin:2px 0 4px 0 !important;}';
+(document.head||document.documentElement).appendChild(s);
+}
+}catch(e){}})();";
+
         internal static string ResolveFFmpegExe(string appBaseDir)
         {
             string linked = RuntimeLinksStore.ReadLink("ffmpeg");
@@ -306,6 +316,7 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
                 CoreWebView2 core = webView.CoreWebView2;
                 core.Settings.AreHostObjectsAllowed = false;
                 core.Settings.IsWebMessageEnabled = true;
+                try { webView.ZoomFactor = 0.82; } catch { }
 
                 core.NavigationStarting += OnNavigationStarting;
                 core.NewWindowRequested += OnNewWindowRequested;
@@ -369,6 +380,7 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
             bridgeAttached = true;
 
             await core.AddScriptToExecuteOnDocumentCreatedAsync(TtsReferenceAudioBridge.TtsUploadBridgeScript);
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(TtsReferenceAudioBridge.TtsCompactLayoutScript);
             core.NavigationCompleted += async delegate
             {
                 try
@@ -376,6 +388,7 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
                     if (!IsDisposed && webView.CoreWebView2 != null)
                     {
                         await webView.CoreWebView2.ExecuteScriptAsync(TtsReferenceAudioBridge.TtsUploadBridgeScript);
+                        await webView.CoreWebView2.ExecuteScriptAsync(TtsReferenceAudioBridge.TtsCompactLayoutScript);
                     }
                 }
                 catch { }
@@ -557,6 +570,7 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
             {
                 Dock = DockStyle.Top,
                 Height = 38,
+                Visible = false,
                 BackColor = Color.FromArgb(255, 247, 232),
                 Padding = new Padding(10, 4, 10, 4)
             };
@@ -664,6 +678,7 @@ chrome.webview.postMessage({type:'huahua-tts-file-picker',accept:input.accept||'
         public void SetStandaloneMode(bool isStandalone)
         {
             standaloneMode = isStandalone;
+            topBar.Visible = isStandalone;
             btnPopout.Text = standaloneMode ? "⤵ 停靠回工作台" : "🗗 独立大窗";
         }
 

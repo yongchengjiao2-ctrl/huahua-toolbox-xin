@@ -54,8 +54,9 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
   const srvMode = st?.accountServer?.mode || "builtin";
 
   const isFrozen = st?.status === "frozen";
+  const isFirstMonthFree = st?.accessType === "first_month_free" || Boolean(st?.accessLabel && st.accessLabel.includes("首月"));
   const isActivated = Boolean(st?.activated);
-  const isMemberUnlimited = Boolean(st?.accessLabel && st.accessLabel.startsWith("会员畅享"));
+  const isMemberUnlimited = Boolean(st?.accessLabel && st.accessLabel.startsWith("会员畅享")) || isFirstMonthFree;
 
   const statusTone = isFrozen
     ? "danger"
@@ -69,7 +70,9 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
 
   const statusLabel = isFrozen
     ? "设备已冻结"
-    : st?.accessLabel || (isActivated ? "已激活 · 一机一码" : `免费试用剩余 ${rem}/${tot} 次`);
+    : isFirstMonthFree
+      ? "🎁 首月全功能免费 · 无积分制"
+      : st?.accessLabel || (isActivated ? "已激活 · 一机一码" : `免费试用剩余 ${rem}/${tot} 次`);
 
   const progressTone = isActivated || isMemberUnlimited ? "success" : rem <= 0 ? "danger" : rem <= 3 ? "warning" : undefined;
 
@@ -124,7 +127,7 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
           icon={<ShieldAlert />}
           title={
             <span className="hh-row-wrap hh-gap-1">
-              <span>设备授权与免费次数拦截</span>
+              <span>设备授权与免费额度提示</span>
               {alert.alertCode && <code>{alert.alertCode}</code>}
             </span>
           }
@@ -138,10 +141,12 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
         <div>
           <div className={s.licTitle}>
             <ShieldCheck />
-            <span>一机一码硬件绑定与免费额度</span>
+            <span>一机一码硬件绑定与免费权益</span>
           </div>
           <div className="hh-small hh-muted" style={{ marginTop: 3 }}>
-            遵循一机一码规则，换号或清理缓存不重置本机免费次数 · 接入模式 <code>{srvMode}</code>
+            {isFirstMonthFree
+              ? <>当前处于<strong>首月全功能免费开放期</strong>（无积分制、不限次数畅享全部已上线功能） · 接入模式 <code>{srvMode}</code></>
+              : <>遵循一机一码规则，换号或清理缓存不重置本机免费次数 · 接入模式 <code>{srvMode}</code></>}
           </div>
         </div>
         <Badge tone={statusTone} dot size="lg">
@@ -169,10 +174,10 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
               onClick={() => {
                 onCloseModal?.();
                 useUi.getState().closeLicense();
-                navigate("recharge-center");
+                navigate("membership-center");
               }}
             >
-              前往会员充值
+              查看首月免费权益
             </Button>
           ) : (
             <Button size="sm" icon={<ExternalLink />} onClick={() => useUi.getState().openLicense()}>
@@ -182,19 +187,25 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
         </div>
       </div>
 
-      {/* 每机免费使用次数进度 */}
-      <div className={s.stackSm} style={{ gap: 6 }}>
-        <div className="hh-between hh-small" style={{ flexWrap: "wrap" }}>
-          <span className="hh-muted">
-            <strong style={{ color: "var(--text)" }}>每机免费使用次数</strong>（同机切换账号共享额度）
-          </span>
-          <span className="hh-num">
-            已用 <strong>{used}</strong> / <strong>{tot}</strong> 次 · 剩余{" "}
-            <strong className={rem > 0 ? "hh-accent" : "hh-danger"}>{rem}</strong> 次
-          </span>
+      {/* 首月全功能免费开放提示 或 每机免费使用次数进度 */}
+      {isFirstMonthFree ? (
+        <Alert tone="success" icon={<CheckCircle2 />} title="🎁 首月全功能免费开放中（当前无积分制）">
+          当前已上线的所有短剧与漫剧制作功能均<strong>免费不限次开放使用</strong>，无积分门槛、无次数扣减；积分系统将在后续版本另行规划上线。
+        </Alert>
+      ) : (
+        <div className={s.stackSm} style={{ gap: 6 }}>
+          <div className="hh-between hh-small" style={{ flexWrap: "wrap" }}>
+            <span className="hh-muted">
+              <strong style={{ color: "var(--text)" }}>每机免费使用次数</strong>（同机切换账号共享额度）
+            </span>
+            <span className="hh-num">
+              已用 <strong>{used}</strong> / <strong>{tot}</strong> 次 · 剩余{" "}
+              <strong className={rem > 0 ? "hh-accent" : "hh-danger"}>{rem}</strong> 次
+            </span>
+          </div>
+          <Progress value={pct} tone={progressTone} />
         </div>
-        <Progress value={pct} tone={progressTone} />
-      </div>
+      )}
 
       {/* 已绑定授权详情 */}
       {lic && (

@@ -29,9 +29,10 @@ const LOADS: ReadonlyArray<readonly [string, number, number]> = [
 function readAutoPlayPref(): boolean {
   if (typeof window === "undefined") return false;
   try {
-    return window.localStorage.getItem(SPLASH_AUTOPLAY_KEY) === "1";
+    const raw = window.localStorage.getItem(SPLASH_AUTOPLAY_KEY);
+    return raw === null ? true : raw !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -48,13 +49,6 @@ function shouldPlayColdStart(form: string, autoPlayEnabled: boolean): boolean {
   if (!autoPlayEnabled) return false;
   try {
     if (window.sessionStorage.getItem(SPLASH_SESSION_KEY) === "1") return false;
-  } catch {
-    /* ignore */
-  }
-  try {
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      return false;
-    }
   } catch {
     /* ignore */
   }

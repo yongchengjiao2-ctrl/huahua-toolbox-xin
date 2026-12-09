@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark light" />
-  <title>花花工具箱 · 短剧与 AI 漫剧工业化生产工作台</title>
-  <meta name="description" content="花花工具箱 6.8：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台。涵盖前期选片（全能短剧内置直连下载）、数据汇总（TikTok 热榜与数据分析）、内置影策引擎花花画布、831 工具箱、多光标 AI 花花剪辑 Pro、后期成片、资产与 Skill、休闲生态八大工作流空间；网页与 Windows 客户端同一账号、同一份实时账单。" />
+  <title>花花工具箱 6.9 · 短剧与 AI 漫剧工业化生产工作台（首月全功能免费 · 接入 www.aiyou.love）</title>
+  <meta name="description" content="花花工具箱 6.9：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台。首月全功能免费开放（当前无积分制），正式接入 www.aiyou.love（2 大 Agent 拓展插件 AIYOUCODEX / AIYOUDSH、900+ 部解析作品 & AI 有戏采集、SKILLS 实战测评呈现）；网页与 Windows 客户端版本及账号实时同步。" />
   <style>
     [hidden] { display: none !important; }
     html, body { background-color: #100F14; color: #F6F1E7; }
@@ -21,9 +21,9 @@
       }
     })();
   </script>
-  <link rel="icon" type="image/png" sizes="64x64" href="assets/brand/huahua-icon-64.png?v=20261207c" />
-  <link rel="shortcut icon" href="assets/brand/huahua.ico?v=20261207c" />
-  <link rel="stylesheet" href="styles.css?v=20261207c" />
+  <link rel="icon" type="image/png" sizes="64x64" href="assets/brand/huahua-icon-64.png?v=20261209a" />
+  <link rel="shortcut icon" href="assets/brand/huahua.ico?v=20261209a" />
+  <link rel="stylesheet" href="styles.css?v=20261209a" />
 </head>
 <body>
   <canvas id="petals" aria-hidden="true"></canvas>
@@ -32,7 +32,7 @@
   <!-- ═════════ 顶部单行导航 ═════════ -->
   <header class="nav" id="nav">
     <a class="brand" href="#top" aria-label="花花工具箱首页">
-      <img class="brand-logo-img" src="assets/brand/huahua-logo-128.png?v=20261207c" width="36" height="36" alt="花花工具箱" draggable="false" />
+      <img class="brand-logo-img" src="assets/brand/huahua-logo-128.png?v=20261209a" width="36" height="36" alt="花花工具箱" draggable="false" />
       <span class="brand-lockup">
         <span class="brand-text">花花工具箱</span>
         <span class="brand-sub">短剧漫剧 · 工业化创作台</span>
@@ -41,10 +41,11 @@
 
     <nav class="nav-links" aria-label="主导航">
       <a href="#groups">工作流空间</a>
+      <a href="#aiyou-love">AIYOU.LOVE 生态</a>
       <a href="#store">功能模块</a>
       <a href="#machine-verify">一机一码注册</a>
       <a href="#modes">双模架构</a>
-      <a href="#pricing">会员</a>
+      <a href="#pricing">首月免费</a>
       <a href="#faq">常见问题</a>
       <a href="#contact">联系我们</a>
       <button type="button" class="nav-link-btn" data-open-bug="1">🐞 Bug反馈</button>
@@ -96,53 +97,53 @@
     <section class="hero">
       <div class="hero-copy">
         <div class="hero-pills reveal">
-          <a class="pill" href="#changelog"><span class="pill-dot"></span>花花工具箱 6.8 正式版 · 苹果圆角界面、实操点击引导与账号直通秒开画布 <b>查看更新 →</b></a>
+          <a class="pill" href="#changelog"><span class="pill-dot"></span>花花工具箱 6.9 正式版 · 首月全功能免费开放（无积分制）· 接入 www.aiyou.love <b>查看更新 →</b></a>
         </div>
         <h1 class="hero-title reveal">
           <span class="line">一部短剧的全部生产</span>
           <span class="line">在<span class="bloom">花花<svg viewBox="0 0 180 20" preserveAspectRatio="none"><path d="M4 15 C 46 3, 126 3, 176 12" /></svg></span>一次跑通</span>
         </h1>
         <p class="hero-sub reveal">
-          专为短剧与 AI 漫剧团队打造的一体化工业生产客户端。打通<b>数据汇总、影策多人无限画布、831 助手、花花剪辑、后期成片、资产与 Skill</b>，将 <b><span data-total>44</span> 项</b>专业模块收束于同一主程序；网页与 Windows 客户端共用<b>同一账号、同一套赠金余额与同一份实时账单</b>。
+          专为短剧与 AI 漫剧团队打造的一体化工业生产客户端。打通<b>前期选片、数据汇总、831 助手、原版 VSR 去字幕、FFmpeg+离线语音粗剪、后期成片与 www.aiyou.love 资产 Skill 生态</b>；<b>🎁 首月全功能免费开放（当前无积分制）</b>，「花花画布」与「花花剪辑」闭关深度打磨中（敬请期待），网页端与 Windows 客户端版本及账号实时同步。
         </p>
 
-        <!-- 实时付费策略分布条（仅展示主软件内置模块权益） -->
-        <div class="hero-tier-strip reveal" id="heroTierStrip" aria-label="实时策略分布">
-          <span class="ts-item">内置 <b><span data-total>44</span></b> 项功能模块</span>
+        <!-- 实时福利与上线状态条 -->
+        <div class="hero-tier-strip reveal" id="heroTierStrip" aria-label="首月福利与状态">
+          <span class="ts-item">内置 <b><span data-total>47</span></b> 项创作模块</span>
           <span class="ts-sep">·</span>
-          <span class="ts-item ts-free"><b><span id="heroFree">16</span></b> 永久免费</span>
+          <span class="ts-item ts-free">🎁 <b>首月全功能免费开放</b>（无积分制）</span>
           <span class="ts-sep">·</span>
-          <span class="ts-item ts-trial"><b><span id="heroTrial">12</span></b> 试后付费</span>
-          <span class="ts-sep">·</span>
-          <span class="ts-item ts-paid"><b><span id="heroPaid">16</span></b> 付费专享</span>
+          <span class="ts-item ts-trial"><b>www.aiyou.love</b> 900+ 作品直连</span>
+          <span class="ts-sep" hidden>·</span>
+          <span hidden><span id="heroFree">47</span><span id="heroTrial">0</span><span id="heroPaid">0</span></span>
         </div>
 
         <div class="hero-cta hero-cta-compact reveal">
           <button type="button" class="btn btn-accent btn-sm" data-action="download-main">
             <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16" /></svg>
-            下载 Windows 客户端
+            下载 Windows 客户端 (v6.9.0)
           </button>
           <button type="button" class="btn btn-soft btn-sm" data-open-auth="login">统一账号登录 / 注册</button>
-          <a class="btn btn-ghost btn-sm" href="#machine-verify">一机一码绑定</a>
+          <a class="btn btn-ghost btn-sm" href="https://www.aiyou.love" target="_blank" rel="noopener">访问 www.aiyou.love ↗</a>
         </div>
         <ul class="hero-meta reveal">
           <li><svg viewBox="0 0 24 24"><path d="M3 5l8-1v8H3zM13 3.7L21 3v9h-8zM3 13h8v7l-8-1zM13 13h8v8l-8-1z"/></svg><span>Windows 10 / 11 · x64 主程序 (<span id="heroPkgSize">16.4 MB</span>)</span></li>
-          <li><svg viewBox="0 0 24 24"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></svg>SHA-256 签名校验 · 卸载保留作品</li>
-          <li><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>Web 与客户端同一账号 · 同一份实时账单</li>
+          <li><svg viewBox="0 0 24 24"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></svg>客户端「检查花花版本」双通道一键更新 · 导出目录记忆</li>
+          <li><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>首月全功能免费 · 零积分消耗 · 双端账号互通</li>
         </ul>
       </div>
 
       <!-- 交互式产品窗口（浮卡独立轨道，绝不遮挡标题栏） -->
       <div class="hero-visual reveal">
         <div class="float-card fc-2">
-          <div class="fc-avatars"><i style="--c:#E2952C">花</i><i style="--c:#7C5CFF">影</i><i style="--c:#12A672">策</i></div>
-          <div><b>3 人正在协作</b><small>影策画布 · 第 3 场</small></div>
+          <div class="fc-avatars"><i style="--c:#E2952C">花</i><i style="--c:#7C5CFF">AI</i><i style="--c:#12A672">有</i></div>
+          <div><b>www.aiyou.love 已上线</b><small>900+ 解析作品 · SKILLS 测评</small></div>
         </div>
 
         <div class="app-window" id="appWindow">
           <div class="aw-bar">
             <span class="aw-dots"><i></i><i></i><i></i></span>
-            <span class="aw-title">花花工具箱</span>
+            <span class="aw-title">花花工具箱 6.9</span>
             <span class="aw-mode" id="awMode">🖥 本机微内核</span>
           </div>
           <div class="aw-body">
@@ -161,26 +162,27 @@
         </div>
 
         <div class="float-card fc-1">
-          <span class="fc-ico">✓</span>
-          <div><b>第 12 集已导出</b><small>剪映草稿 · 9:16 · 2K</small></div>
+          <span class="fc-ico">🎁</span>
+          <div><b>首月全功能免费</b><small>无积分制 · 目录保存一次即可</small></div>
         </div>
 
         <!-- 星尘金渐层小猫交互式桌宠（参考图四形象） -->
         <div class="hero-pet" id="heroPet" role="button" tabindex="0" aria-label="戳一戳金渐层小猫花花" title="戳一戳金渐层花花 🐾">
           <div class="cat-pet-stage">
-            <img class="stardust-cat-img" src="assets/brand/huahua-stardust-cat.png?v=20261207c" alt="花花金渐层小猫" width="110" height="110" draggable="false" />
+            <img class="stardust-cat-img" src="assets/brand/huahua-stardust-cat.png?v=20261209a" alt="花花金渐层小猫" width="110" height="110" draggable="false" />
           </div>
-          <div class="pet-bubble" id="petBubble">喵~ 今天剪几集？</div>
+          <div class="pet-bubble" id="petBubble">喵~ 首月全功能免费开放中！</div>
         </div>
       </div>
     </section>
 
     <!-- ═════════ 实时产品数据（仅保留主程序核心指标） ═════════ -->
     <section class="stats" aria-label="产品数据">
-      <div class="stat"><b data-count="44" id="statTotal">44</b><span>项主程序内置工具</span></div>
-      <div class="stat"><b data-count="16" id="statFree">16</b><span>项永久免费功能</span></div>
-      <div class="stat"><b data-count="108" id="statPlugins">108</b><span>个多模态模型插件</span></div>
+      <div class="stat"><b data-count="47" id="statTotal">47</b><span>项主程序内置工具</span></div>
+      <div class="stat"><b data-count="900">900+</b><span>部 AIYOU 深度解析作品</span></div>
+      <div class="stat"><b data-count="108" id="statPlugins">108</b><span>个多模态与 Agent 生态插件</span></div>
       <div class="stat"><b data-count="478" id="statPets">478</b><span>位陪伴桌宠角色</span></div>
+      <span hidden id="statFree">47</span>
     </section>
 
     <!-- 模型跑马灯 -->
@@ -188,37 +190,71 @@
       <div class="marquee-track" id="marquee"></div>
     </section>
 
-    <!-- ═════════ 七大真实工作流空间 Bento ═════════ -->
+    <!-- ═════════ 八大真实工作流空间 Bento ═════════ -->
     <section class="section" id="groups">
       <div class="section-head reveal">
-        <span class="eyebrow">真实客户端界面架构 · 七大创作空间</span>
+        <span class="eyebrow">真实客户端界面架构 · 八大创作空间</span>
         <h2>打开软件，即是你的全流程片场</h2>
-        <p>完全对应花花工具箱客户端左侧导航栏的七大工作流分类。无需拼凑散装软件，在一个主程序窗口内跑通从选品、剧本、画布、剪辑到成片审片交付的全部工序。</p>
+        <p>完全对应花花工具箱 6.9 客户端左侧导航栏的工作流分类。其中「花花画布」与「花花剪辑」保留灰态占位闭关深度打磨（敬请期待），其余全部功能均已正式上线并首月免费开放。</p>
       </div>
       <div class="bento" id="bento"></div>
+    </section>
+
+    <!-- ═════════ www.aiyou.love 生态站正式上线联动专区 ═════════ -->
+    <section class="section section-tint" id="aiyou-love">
+      <div class="section-head reveal">
+        <span class="eyebrow">生态联动 · www.aiyou.love 正式上线</span>
+        <h2>2 大 Agent 拓展插件 · 900+ 部解析作品 · SKILLS 实战测评</h2>
+        <p>花花工具箱「资产与 Skill」模块已全面打通 <b>www.aiyou.love</b>：除两大 Agent 拓展插件外，已汇入 900+ 部深度解析拉片作品与「AI 有戏」前沿采集；后续将持续针对 AI 开发做专属采集与优化，SKILLS 统一以实战测评方式直观呈现。</p>
+      </div>
+      <div class="reveal" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:16px;max-width:1180px;margin:0 auto">
+        <a href="https://www.aiyou.love/install/?client=codex" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;padding:20px;border-radius:18px;background:var(--surface);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:22px">⚡</span><span class="tag tag-new">2 大 Agent 拓展插件</span></div>
+          <h3 style="margin:4px 0 0;font-size:17px">AIYOUCODEX &amp; AIYOUDSH</h3>
+          <p style="margin:0;font-size:13.5px;opacity:.82;line-height:1.6">双端 Agent 拓展插件直达安装，赋能 AI 辅助开发、自动化工程与多模态创作流无缝衔接。</p>
+          <span style="margin-top:auto;padding-top:8px;font-size:13px;font-weight:700;color:var(--accent)">前往安装 Agent 插件 ↗</span>
+        </a>
+        <a href="https://www.aiyou.love/film/" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;padding:20px;border-radius:18px;background:var(--surface);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:22px">🎬</span><span class="tag tag-free">900+ 部解析作品</span></div>
+          <h3 style="margin:4px 0 0;font-size:17px">900+ 部作品深度拆解拉片库</h3>
+          <p style="margin:0;font-size:13.5px;opacity:.82;line-height:1.6">系统化收录 900+ 部爆款影视、短剧与 AI 短片叙事结构、镜头语言与视听钩子拆解。</p>
+          <span style="margin-top:auto;padding-top:8px;font-size:13px;font-weight:700;color:var(--accent)">浏览 900+ 解析作品库 ↗</span>
+        </a>
+        <a href="https://www.aiyou.love/articles/" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;padding:20px;border-radius:18px;background:var(--surface);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:22px">🎭</span><span class="tag tag-trial">专属采集持续更新</span></div>
+          <h3 style="margin:4px 0 0;font-size:17px">「AI 有戏」与 AI 开发专属采集</h3>
+          <p style="margin:0;font-size:13.5px;opacity:.82;line-height:1.6">精选「AI 有戏」一线实战案例，后续持续针对 AI 开发工作流做专属采集、提炼与深度优化。</p>
+          <span style="margin-top:auto;padding-top:8px;font-size:13px;font-weight:700;color:var(--accent)">探索 AI 有戏精选采集 ↗</span>
+        </a>
+        <a href="https://www.aiyou.love/skills/" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;padding:20px;border-radius:18px;background:var(--surface);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:22px">📊</span><span class="tag tag-new">测评方式呈现</span></div>
+          <h3 style="margin:4px 0 0;font-size:17px">SKILLS 多维实战测评中心</h3>
+          <p style="margin:0;font-size:13.5px;opacity:.82;line-height:1.6">告别盲目试错：所有 SKILLS 以真实场景横评、稳定度打分与产出对比的测评方式透明呈现。</p>
+          <span style="margin-top:auto;padding-top:8px;font-size:13px;font-weight:700;color:var(--accent)">查看 SKILLS 测评报告 ↗</span>
+        </a>
+      </div>
     </section>
 
     <!-- ═════════ 软件功能模块库 ═════════ -->
     <section class="section" id="store">
       <div class="section-head reveal">
-        <span class="eyebrow">主程序内置模块 · <span data-total>44</span> 项</span>
-        <h2>每项能力，清晰透明</h2>
-        <p>绿色为永久免费、琥珀为每机免费试用、紫红为付费专享。全部模块均内置于花花工具箱主程序中，一次安装开箱即用。</p>
+        <span class="eyebrow">主程序内置模块 · <span data-total>47</span> 项</span>
+        <h2>首月全功能免费开放 · 无积分制</h2>
+        <p>除「花花画布」与「花花剪辑」灰态占位闭关打磨（敬请期待）外，其余全部已上线模块在首月免费期内均零积分、不限次免费开放使用。</p>
         <div class="section-actions">
-          <span class="sync-badge" id="storeSyncBadge">✦ 全部内置模块已就绪</span>
+          <span class="sync-badge" id="storeSyncBadge">✦ 全部内置模块已与客户端 6.9 同步就绪</span>
         </div>
       </div>
 
       <div class="toolbar reveal">
         <label class="search">
           <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-          <input id="storeSearch" type="search" placeholder="搜索模块名称、影策画布、831、剪映、配音… 按 / 快速聚焦" autocomplete="off" />
+          <input id="storeSearch" type="search" placeholder="搜索模块名称、VSR 去字幕、粗剪、831、aiyou.love、配音… 按 / 快速聚焦" autocomplete="off" />
         </label>
         <div class="chips" id="filterChips" role="tablist">
           <button type="button" class="chip active" data-filter="all">全部模块</button>
-          <button type="button" class="chip" data-filter="free_forever">永久免费</button>
-          <button type="button" class="chip" data-filter="trial_then_paid">试后付费</button>
-          <button type="button" class="chip" data-filter="paid_only">付费专享</button>
+          <button type="button" class="chip" data-filter="free_forever">🎁 首月免费已上线</button>
+          <button type="button" class="chip" data-filter="coming_soon">⏳ 敬请期待（打磨中）</button>
         </div>
       </div>
       <div class="tabs reveal" id="groupTabs"></div>
@@ -302,26 +338,26 @@
       </div>
     </section>
 
-    <!-- ═════════ 会员与充值 ═════════ -->
+    <!-- ═════════ 首月免费权益与后续会员规划 ═════════ -->
     <section class="section" id="pricing">
       <div class="section-head reveal">
-        <span class="eyebrow">统一账号 · 充值加赠 · 全端同一份账单</span>
-        <h2>一次登录，双端实时同账</h2>
-        <p>支持账号密码、手机验证码、微信扫码及 Google 邮箱一键登录。充值赠送积分与赠送金额即时到账，网页端与 Windows 客户端共用同一份消费账单。</p>
+        <span class="eyebrow">🎁 首月全功能免费开放 · 当前暂不启用积分制</span>
+        <h2>首月免费畅用全部已上线功能</h2>
+        <p>当前 6.9 版本处于首月免费开放福利期：<b>不设积分门槛、不扣试用次数、无需充值购买积分</b>，登录统一账号即可在客户端免费使用全部已上线功能；积分与会员计费体系将在后续版本另行规划上线。</p>
       </div>
       <div class="plans" id="plans"></div>
-      <div class="packs reveal">
+      <div class="packs reveal" hidden>
         <div class="packs-head">
-          <b>积分加油包 · 充即享赠金</b><span>永久有效不随会员过期 · 赠送金额与积分在网页 / 桌面端同一份账单实时同步</span>
+          <b>积分体系后续版本开放</b><span>当前版本无积分制，首月全部已上线功能免费畅享</span>
         </div>
         <div class="packs-list" id="packs"></div>
         <div class="redeem">
-          <input id="redeemInput" placeholder="输入卡密，如 HH-XXXX-XXXX-XXXX" maxlength="24" />
+          <input id="redeemInput" placeholder="输入权益码，如 HH-XXXX-XXXX-XXXX" maxlength="24" />
           <button type="button" class="btn btn-ink btn-sm" id="redeemBtn">兑换</button>
         </div>
       </div>
       <div class="compare reveal">
-        <button type="button" class="compare-toggle" id="compareToggle">展开完整权益对比 <span>↓</span></button>
+        <button type="button" class="compare-toggle" id="compareToggle">展开完整权益说明 <span>↓</span></button>
         <div class="compare-body" id="compareBody"></div>
       </div>
     </section>
@@ -352,7 +388,7 @@
       <div class="section-head reveal">
         <span class="eyebrow">联系我们 · 在线支持 · 商务合作</span>
         <h2 id="contactSectionTitle">随时找到站长，问题实时响应</h2>
-        <p id="contactSectionDesc">无论是软件使用疑问、会员账单核对、Bug 反馈还是短剧团队批量采购合作，您都可以通过实时在线客服或官方渠道直接联系我们。</p>
+        <p id="contactSectionDesc">无论是软件使用疑问、一机一码绑定、Bug 反馈还是短剧团队部署合作，您都可以通过实时在线客服或官方渠道直接联系我们。</p>
       </div>
 
       <div class="contact-layout reveal">
@@ -380,14 +416,14 @@
             <div class="contact-kv-card">
               <small>📧 技术与售后支持邮箱</small>
               <b id="ctValEmail">support@huahua-toolbox.example</b>
-              <span class="contact-note">账号授权、账单与技术排查</span>
+              <span class="contact-note">账号授权、技术排查与建议</span>
               <button type="button" class="btn btn-ghost btn-sm" data-copy-target="ctValEmail">复制邮箱</button>
             </div>
             <div class="contact-kv-card">
-              <small>🤝 商务合作与团队采购</small>
-              <b id="ctValBizEmail">bd@huahua-toolbox.example</b>
-              <span class="contact-note" id="ctValHotline">工作室批量席位与定制合作</span>
-              <button type="button" class="btn btn-ghost btn-sm" data-copy-target="ctValBizEmail">复制商务邮箱</button>
+              <small>🌐 AIYOU.LOVE 生态官网</small>
+              <b id="ctValBizEmail">www.aiyou.love</b>
+              <span class="contact-note" id="ctValHotline">900+ 作品解析 · AI 有戏 · SKILLS 测评</span>
+              <a class="btn btn-ghost btn-sm" href="https://www.aiyou.love" target="_blank" rel="noopener">直达生态站 ↗</a>
             </div>
           </div>
 
@@ -419,7 +455,7 @@
                 <select id="ctFormCategory">
                   <option value="support">产品使用咨询</option>
                   <option value="business">团队采购 / 商务合作</option>
-                  <option value="billing">充值与账单问题</option>
+                  <option value="billing">账号与授权绑定问题</option>
                   <option value="custom">功能定制开发</option>
                   <option value="other">其他建议</option>
                 </select>
@@ -454,10 +490,10 @@
     <!-- ═════════ 精简低调底部主软件下载卡 ═════════ -->
     <section class="final final-compact reveal" id="download">
       <div class="final-compact-left">
-        <img class="final-cat-avatar" src="assets/brand/huahua-stardust-cat.png?v=20261207c" width="52" height="52" alt="花花小猫" draggable="false" />
+        <img class="final-cat-avatar" src="assets/brand/huahua-stardust-cat.png?v=20261209a" width="52" height="52" alt="花花小猫" draggable="false" />
         <div class="final-compact-copy">
-          <h2>花花工具箱 Windows 主程序下载</h2>
-          <p>单一主程序集成全部 <span data-total>44</span> 项创作工具 · Web 与客户端统一账号同账</p>
+          <h2>花花工具箱 6.9 Windows 主程序下载</h2>
+          <p>首月全功能免费开放（无积分制） · 接入 www.aiyou.love · 网页与桌面端同步更新</p>
           <div class="final-meta-row">
             <span class="final-meta" id="finalMeta"></span>
             <button type="button" class="sha-copy-btn" id="copyShaBtn" title="点击复制完整 SHA-256 校验码">SHA-256: <code id="finalShaShort">实时校验就绪</code> · 复制</button>
@@ -467,7 +503,7 @@
       <div class="final-compact-actions">
         <button type="button" class="btn btn-accent btn-sm" data-action="download-main">
           <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16" /></svg>
-          下载客户端安装包
+          下载客户端安装包 (v6.9.0)
         </button>
         <button type="button" class="btn btn-ghost btn-sm" data-open-auth="register">注册统一账号</button>
       </div>
@@ -477,20 +513,20 @@
   <footer class="footer">
     <div class="footer-brand">
       <div class="footer-brand-row">
-        <img class="brand-logo-img sm" src="assets/brand/huahua-logo-128.png?v=20261207c" width="34" height="34" alt="花花工具箱" draggable="false" />
+        <img class="brand-logo-img sm" src="assets/brand/huahua-logo-128.png?v=20261209a" width="34" height="34" alt="花花工具箱" draggable="false" />
         <span class="brand-lockup">
-          <span class="brand-text">花花工具箱</span>
+          <span class="brand-text">花花工具箱 6.9</span>
           <span class="brand-sub">短剧漫剧 · 工业化创作台</span>
         </span>
       </div>
-      <p>专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，打通剧本、画布、剪辑、配音与交付全链路。</p>
+      <p>专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，首月全功能免费开放（无积分制），联动 www.aiyou.love 900+ 作品与 SKILLS 测评生态。</p>
     </div>
     <div class="footer-cols">
-      <div><b>产品</b><a href="#groups">七大工作流空间</a><a href="#store">功能模块（<span data-total>44</span> 项）</a><a href="#pricing">会员与加赠</a></div>
+      <div><b>产品与生态</b><a href="#groups">八大工作流空间</a><a href="#store">功能模块（<span data-total>47</span> 项）</a><a href="https://www.aiyou.love" target="_blank" rel="noopener">AIYOU.LOVE 生态站 ↗</a></div>
       <div><b>账号与注册</b><a href="#machine-verify">一机一码绑定验证</a><a href="#login" data-open-auth="login">统一账号登录</a><a href="#register" data-open-auth="register">免费注册新账号</a></div>
       <div><b>帮助与支持</b><a href="#contact">联系我们</a><a href="#bug" data-open-bug="1">Bug 反馈与回执</a><a href="#support" data-open-support="1">实时在线客服</a></div>
     </div>
-    <p class="footer-copy">© 2026 花花工具箱 · Huahua Toolbox · Web 与 Windows 客户端统一账号与同一份实时账单</p>
+    <p class="footer-copy">© 2026 花花工具箱 · Huahua Toolbox 6.9 · 首月全功能免费开放（无积分制） · 联动 www.aiyou.love</p>
   </footer>
 
   <!-- ═════════ 浮层：详情抽屉 ═════════ -->
@@ -530,7 +566,7 @@
     <div class="palette-card">
       <label class="palette-input">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input id="paletteInput" placeholder="搜索全部 44 项内置模块…" autocomplete="off" />
+        <input id="paletteInput" placeholder="搜索全部 47 项内置模块…" autocomplete="off" />
         <kbd>Esc</kbd>
       </label>
       <ul class="palette-list" id="paletteList"></ul>
@@ -584,9 +620,9 @@
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
-  <script src="data.js?v=20261207c"></script>
-  <script src="sandbox.js?v=20261207c"></script>
-  <script src="app.js?v=20261207c"></script>
-  <script src="support-hub.js?v=20261207c"></script>
+  <script src="data.js?v=20261209a"></script>
+  <script src="sandbox.js?v=20261209a"></script>
+  <script src="app.js?v=20261209a"></script>
+  <script src="support-hub.js?v=20261209a"></script>
 </body>
 </html>

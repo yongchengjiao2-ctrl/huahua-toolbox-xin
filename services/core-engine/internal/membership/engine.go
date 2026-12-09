@@ -275,21 +275,30 @@ func defaultScenePricingPoints() map[string]int64 {
 }
 
 type Engine struct {
-	mu                  sync.Mutex
-	storageFile         string
-	plans               map[PlanTier]MembershipPlan
-	products            map[string]TopupProduct
-	scenePricing        map[string]int64 // base points per invocation in microcredits
-	leasePrivKey        ed25519.PrivateKey
-	leasePubKey         ed25519.PublicKey
-	trustedLeasePubKey  ed25519.PublicKey
-	trustedLeasePubKeys map[string]ed25519.PublicKey
-	envPinnedPubKey     bool
-	leaseSharedSecret   []byte
-	localMachineID      string
-	spendObserver       SpendObserver
-	now                 func() time.Time
-	data                persistentSnapshot
+	mu                     sync.Mutex
+	storageFile            string
+	plans                  map[PlanTier]MembershipPlan
+	products               map[string]TopupProduct
+	scenePricing           map[string]int64 // base points per invocation in microcredits
+	leasePrivKey           ed25519.PrivateKey
+	leasePubKey            ed25519.PublicKey
+	trustedLeasePubKey     ed25519.PublicKey
+	trustedLeasePubKeys    map[string]ed25519.PublicKey
+	envPinnedPubKey        bool
+	leaseSharedSecret      []byte
+	localMachineID         string
+	firstMonthFreeNoPoints bool
+	spendObserver          SpendObserver
+	now                    func() time.Time
+	data                   persistentSnapshot
+}
+
+// SetFirstMonthFreeNoPoints enables the "First-Month All-Access Free & Zero-Points" policy:
+// all tools waive credit charges (0 points deducted) and accounts within their 30-day launch window receive full access.
+func (e *Engine) SetFirstMonthFreeNoPoints(enabled bool) {
+	e.mu.Lock()
+	e.firstMonthFreeNoPoints = enabled
+	e.mu.Unlock()
 }
 
 func NewEngine(dataDir string) (*Engine, error) {
@@ -977,6 +986,10 @@ func (e *Engine) HasPaidEntitlement(userID string) (bool, string) {
 	u := e.getOrCreateUserLocked(userID)
 	e.purgeExpiredLotsLocked(u, now)
 
+	if e.firstMonthFreeNoPoints {
+		return true, "first_month_free"
+	}
+
 	if u.PaidTier != "" && u.PaidTier != TierFree {
 		return true, string(u.PaidTier)
 	}
@@ -1245,6 +1258,9 @@ func (e *Engine) UpdateScenePricing(updates map[string]int64) error {
 }
 
 func (e *Engine) calculateChargeLocked(u *UserMembershipState, now time.Time, scene string, customBaseMicros int64, byokChannel bool) (baseMicros int64, requiredMicros int64, discountBps int64) {
+	if e.firstMonthFreeNoPoints {
+		return 0, 0, 10000
+	}
 	base := customBaseMicros
 	if base <= 0 {
 		if configured, exists := e.scenePricing[scene]; exists {

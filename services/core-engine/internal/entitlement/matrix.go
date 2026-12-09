@@ -29,17 +29,25 @@ type persistedRulesStore struct {
 // Service is the unified server-authoritative feature entitlement matrix,
 // 3-level anti-AI-reverse-engineering controller, and encrypted CloudVault engine.
 type Service struct {
-	mu                  sync.RWMutex
-	dataDir             string
-	rulesFile           string
-	defaultMachineTrial int
-	now                 func() time.Time
-	masterKey           []byte
+	mu                     sync.RWMutex
+	dataDir                string
+	rulesFile              string
+	defaultMachineTrial    int
+	firstMonthFreeNoPoints bool
+	now                    func() time.Time
+	masterKey              []byte
 
 	order     []string
 	rules     map[string]*FeatureRule
 	antiCrack *antiCrackManager
 	vault     *CloudVault
+}
+
+// SetFirstMonthFreeNoPoints unlocks all active features during the first-month free launch period without points gates.
+func (s *Service) SetFirstMonthFreeNoPoints(enabled bool) {
+	s.mu.Lock()
+	s.firstMonthFreeNoPoints = enabled
+	s.mu.Unlock()
 }
 
 // NewService initializes the entitlement matrix, anti-crack controller, and AES-256-GCM CloudVault.
@@ -385,13 +393,23 @@ func (s *Service) evaluateRule(rule FeatureRule, user UserEntitlementState, acCf
 		return base
 	}
 
-	// Check paid entitlements in priority order: admin -> one-machine-one-code license -> paid membership -> paid topup credits.
+	// Check paid entitlements in priority order: admin -> first-month free launch -> one-machine-one-code license -> paid membership -> paid topup credits.
 	if isAdmin {
 		base.Allowed = true
 		base.StatusLabel = StatusLabelPaidUnlocked
 		base.ReasonCode = ReasonPaidUnlocked
 		base.AccessSource = "admin"
 		base.HTTPStatus = http.StatusOK
+		return base
+	}
+
+	if s.firstMonthFreeNoPoints {
+		base.Allowed = true
+		base.StatusLabel = "首月限免畅享"
+		base.ReasonCode = ReasonPaidUnlocked
+		base.AccessSource = "first_month_free"
+		base.HTTPStatus = http.StatusOK
+		base.RequiresTrialCharge = false
 		return base
 	}
 
@@ -478,6 +496,7 @@ func (s *Service) GetMatrixForUser(userState UserEntitlementState) UserEntitleme
 		}
 	}
 	defaultTrial := s.defaultMachineTrial
+	firstMonthFree := s.firstMonthFreeNoPoints
 	s.mu.RUnlock()
 
 	acCfg := s.GetAntiCrackConfig()
@@ -486,9 +505,19 @@ func (s *Service) GetMatrixForUser(userState UserEntitlementState) UserEntitleme
 
 	for _, rule := range orderedRules {
 		dec := s.evaluateRule(rule, userState, acCfg, defaultTrial)
+		effectiveTier := rule.UnlockTier
+		tierLabel := dec.TierLabel
+		priceNote := effectiveDisplayPriceNote(rule)
+		cloudProtected := rule.CloudCoreProtected
+		if firstMonthFree {
+			effectiveTier = TierFreeForever
+			tierLabel = "首月免费"
+			priceNote = "首月全功能免费开放 · 当前无积分制"
+			cloudProtected = false
+		}
 
 		summary.TotalFeatures++
-		switch rule.UnlockTier {
+		switch effectiveTier {
 		case TierFreeForever:
 			summary.FreeForeverCount++
 		case TierTrialThenPaid:
@@ -496,7 +525,7 @@ func (s *Service) GetMatrixForUser(userState UserEntitlementState) UserEntitleme
 		case TierPaidOnly:
 			summary.PaidOnlyCount++
 		}
-		if rule.CloudCoreProtected {
+		if cloudProtected {
 			summary.CloudCoreCount++
 		}
 		if rule.StandaloneDownloadable {
@@ -519,19 +548,19 @@ func (s *Service) GetMatrixForUser(userState UserEntitlementState) UserEntitleme
 			Badge:                  rule.Badge,
 			Description:            rule.Description,
 			CreditScene:            rule.CreditScene,
-			UnlockTier:             rule.UnlockTier,
-			TierLabel:              dec.TierLabel,
+			UnlockTier:             effectiveTier,
+			TierLabel:              tierLabel,
 			StatusLabel:            dec.StatusLabel,
 			Allowed:                dec.Allowed,
 			ReasonCode:             dec.ReasonCode,
 			AccessSource:           dec.AccessSource,
 			UpgradeHint:            dec.UpgradeHint,
-			CloudCoreProtected:     rule.CloudCoreProtected,
-			CloudOnly:              dec.CloudOnly,
-			LocalStorageAllowed:    dec.LocalStorageAllowed,
+			CloudCoreProtected:     cloudProtected,
+			CloudOnly:              dec.CloudOnly && !firstMonthFree,
+			LocalStorageAllowed:    dec.LocalStorageAllowed || firstMonthFree,
 			AllowTrialOverride:     rule.AllowTrialOverride,
 			StandaloneDownloadable: rule.StandaloneDownloadable,
-			DisplayPriceNote:       effectiveDisplayPriceNote(rule),
+			DisplayPriceNote:       priceNote,
 			Enabled:                rule.Enabled,
 			CoreAssetIDs:           rule.CoreAssetIDs,
 			TrialRemaining:         dec.FreeRemaining,
@@ -555,6 +584,7 @@ func (s *Service) GetMatrixForUser(userState UserEntitlementState) UserEntitleme
 // Zero user privacy fields, admin identities, CloudVault asset IDs, or anti-crack internals are exposed.
 func (s *Service) GetPublicCatalogPolicy() PublicCatalogPolicy {
 	s.mu.RLock()
+	firstMonthFree := s.firstMonthFreeNoPoints
 	items := make([]PublicCatalogFeature, 0, len(s.order))
 	var summary PublicCatalogSummary
 	for _, id := range s.order {
@@ -562,8 +592,16 @@ func (s *Service) GetPublicCatalogPolicy() PublicCatalogPolicy {
 		if !ok || rule == nil {
 			continue
 		}
+		effectiveTier := rule.UnlockTier
+		tierLabel := TierLabelZH(rule.UnlockTier)
+		priceNote := effectiveDisplayPriceNote(*rule)
+		if firstMonthFree {
+			effectiveTier = TierFreeForever
+			tierLabel = "首月免费"
+			priceNote = "首月全功能免费开放 · 当前无积分制"
+		}
 		summary.TotalFeatures++
-		switch rule.UnlockTier {
+		switch effectiveTier {
 		case TierFreeForever:
 			summary.FreeCount++
 		case TierTrialThenPaid:
@@ -581,10 +619,10 @@ func (s *Service) GetPublicCatalogPolicy() PublicCatalogPolicy {
 			Icon:                   rule.Icon,
 			Badge:                  rule.Badge,
 			Description:            rule.Description,
-			UnlockTier:             rule.UnlockTier,
-			TierLabel:              TierLabelZH(rule.UnlockTier),
+			UnlockTier:             effectiveTier,
+			TierLabel:              tierLabel,
 			StandaloneDownloadable: rule.StandaloneDownloadable,
-			DisplayPriceNote:       effectiveDisplayPriceNote(*rule),
+			DisplayPriceNote:       priceNote,
 			Enabled:                rule.Enabled,
 		})
 	}

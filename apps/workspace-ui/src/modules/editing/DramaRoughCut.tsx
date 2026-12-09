@@ -48,6 +48,7 @@ import {
   type EditProject,
   type SubtitleStyleConfig,
 } from "./editTypes";
+import { useSessionState } from "@/modules/create/shared";
 import { InlineMediaUploadButton, useEditingRuntime } from "./SandboxBar";
 import { SandboxPathInput, SCRIPT_FILE_FILTERS } from "./SandboxPathInput";
 import { SubtitleStyleStudio } from "./SubtitleStyleStudio";
@@ -55,18 +56,18 @@ import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
 import s from "./editing.module.css";
 
-// Item 7c: 通俗结果导向识别模式说明（零晦涩技术术语）
+// 纯本机 FFmpeg + 离线语音识别模型驱动（无云端大模型 AI 依赖）
 const ROUGHCUT_ENGINE_OPTIONS = [
-  { value: "auto", label: "智能均衡（推荐 · 速度快且识别准，适合绝大多数短剧）" },
-  { value: "python", label: "精修高准度（识别效果最好 · 耗时较慢，适合背景音复杂片段）" },
-  { value: "vad_fallback", label: "极速快剪（速度最快 · 秒级对齐，适合配音清晰干音）" },
+  { value: "auto", label: "离线语音识别 + FFmpeg 均衡模式（推荐 · 识别准且快，适合绝大多数短剧）" },
+  { value: "python", label: "离线语音识别精修模型（高准度 · 本地 ASR 模型逐句对齐，适合复杂背景音）" },
+  { value: "vad_fallback", label: "纯 FFmpeg 静音波形切分（速度最快 · 秒级对齐，适合清晰干音配音）" },
 ];
 
 const ENGINE_USED_LABELS: Record<string, string> = {
-  python_roughcut: "精修高准度语音对齐",
-  python_overseas: "海外双语高准度对齐",
-  silero_vad_align: "智能均衡语音对齐",
-  ffmpeg_silencedetect_align: "极速快剪静音切分对齐",
+  python_roughcut: "本地语音识别模型精修对齐",
+  python_overseas: "海外双语本地语音识别对齐",
+  silero_vad_align: "本地 VAD 语音活动检测对齐",
+  ffmpeg_silencedetect_align: "纯 FFmpeg 静音波形切分对齐",
   asr_cues_align: "外部字幕时间轴核验对齐",
   script_review: "纯字幕台词预检（未伪造时间轴）",
 };
@@ -681,14 +682,14 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
   const sess = roughCut.session;
 
   const [viewTab, setViewTab] = useState<"roughcut" | "subtitles">("roughcut");
-  // Item 7a & Item 13: 默认置空，不预置任何假剧名或假剧本
-  const [title, setTitle] = useState<string>("");
-  const [mediaDir, setMediaDir] = useState("media");
-  const [scriptPath, setScriptPath] = useState("");
-  const [chineseScriptPath, setChineseScriptPath] = useState("");
-  const [exportDraftDir, setExportDraftDir] = useState("drafts");
-  const [engine, setEngine] = useState("auto");
-  const [exportSrt, setExportSrt] = useState(true);
+  // 所有素材目录与导出目录保存一次永久记忆（基于 localStorage）
+  const [title, setTitle] = useSessionState<string>("roughcut:title", "");
+  const [mediaDir, setMediaDir] = useSessionState<string>("roughcut:mediaDir", "media");
+  const [scriptPath, setScriptPath] = useSessionState<string>("roughcut:scriptPath", "");
+  const [chineseScriptPath, setChineseScriptPath] = useSessionState<string>("roughcut:chineseScriptPath", "");
+  const [exportDraftDir, setExportDraftDir] = useSessionState<string>("roughcut:exportDraftDir", "drafts");
+  const [engine, setEngine] = useSessionState<string>("roughcut:engine", "auto");
+  const [exportSrt, setExportSrt] = useSessionState<boolean>("roughcut:exportSrt", true);
   // Item 8: 识别引擎就绪绿色通知提示 2.5 秒后自动隐藏 (display: none)
   const [showEngineReadyBanner, setShowEngineReadyBanner] = useState(false);
   const [lastRunMeta, setLastRunMeta] = useState<{
@@ -924,14 +925,13 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
       },
       {
         success: alsoExport
-          ? `已生成帧精确时间线工程及剪映专业版草稿（${styleConfig.aspectRatio} · ${styleConfig.canvasWidth}×${styleConfig.canvasHeight}），正在跳转花花剪辑`
-          : "已生成帧精确时间线工程并同步双行字幕样式，正在跳转花花剪辑",
+          ? `已导出剪映专业版工程草稿至目标目录（${styleConfig.aspectRatio} · ${styleConfig.canvasWidth}×${styleConfig.canvasHeight}）`
+          : "已生成帧精确时间线工程并同步双行字幕样式",
       }
     );
     if (res?.project) {
       setActiveProject(res.project);
       if (res.draftExport) patchStore({ lastExportDraft: res.draftExport });
-      navigate("huahua-edit");
     }
   };
 
@@ -950,7 +950,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
   const saveStyleToActiveProject = async (cfg: SubtitleStyleConfig) => {
     setStyleConfig(cfg);
     if (!activeProject) {
-      toast.success(`已保存画幅 ${cfg.aspectRatio} (${cfg.canvasWidth}×${cfg.canvasHeight}) 与双行独立样式，转入花花剪辑时自动生效`);
+      toast.success(`已保存画幅 ${cfg.aspectRatio} (${cfg.canvasWidth}×${cfg.canvasHeight}) 与双行独立样式，导出剪映草稿时自动生效`);
       return;
     }
     const res = await task.run(
@@ -978,11 +978,11 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
   const chapters: string[] = sess?.chapters || [];
 
   return (
-    <Page width="full">
+    <div className={s.roughCutFullViewport}>
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="按自然章节顺序扫描素材、无漏提取剧本纯对白字幕，自由配置画幅比例与双行独立高度字幕并导出剪映草稿"
+        description="纯本机 FFmpeg 静音切分 + 离线语音识别模型驱动（无云端 AI 依赖 · 首月全免费无积分）· 所有导出目录保存一次永久记忆"
         badge={
           <Badge tone="accent">
             {styleConfig.aspectRatio} · {styleConfig.canvasWidth}×{styleConfig.canvasHeight}
@@ -1012,7 +1012,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
 
       {/* Item 8: 识别对齐引擎就绪绿色通知横幅 —— 显示 2.5 秒后自动收起隐藏 (display: none) */}
       <div style={{ display: showEngineReadyBanner ? undefined : "none" }}>
-        <Alert tone="success" icon={<CheckCircle2 />} title="智能语音识别与剧本对齐引擎已就绪（支持离线快速粗剪）" />
+        <Alert tone="success" icon={<CheckCircle2 />} title="本机 FFmpeg 与离线语音识别对齐引擎已就绪（无云端 AI 依赖）" />
       </div>
 
       <TaskStatusPanel task={task} />
@@ -1021,7 +1021,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
         value={viewTab}
         onChange={setViewTab}
         items={[
-          { value: "roughcut", label: "章节粗剪与台词对齐", icon: <Film size={14} />, count: alignedItems.length || undefined },
+          { value: "roughcut", label: "章节粗剪与语音台词对齐", icon: <Film size={14} />, count: alignedItems.length || undefined },
           { value: "subtitles", label: "自由画幅与双行字幕精排工作室", icon: <Palette size={14} /> },
         ]}
         trailing={
@@ -1053,243 +1053,246 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
         />
       ) : (
         <>
-          <div className={s.splitHost}>
-            <div className={s.splitWide}>
-              {/* -------------------------------------------------- Left Config */}
-              <Panel
-                title={mode === "overseas" ? "海外漫剧双语粗剪配置" : "剧本原文智能粗剪配置"}
-                icon={mode === "overseas" ? <Globe /> : <Film />}
-                subtitle={mode === "overseas" ? "英音中字 / 中英双语对照稿对齐" : "章节自然排序 + 剧本原文台词无漏提取"}
-                footer={
-                  <div className="hh-row hh-row-wrap hh-between hh-gap-2">
-                    <div className="hh-row hh-row-wrap hh-gap-2">
-                      <Button size="sm" icon={<Search />} loading={task.isBusy("inspect")} onClick={() => void executeRoughCut(true, false)}>
-                        免费预检章节与台词
-                      </Button>
-                      <Tooltip content="模拟部分时间轴缺失或重叠以验证待核对复核队列">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          icon={<FlaskConical />}
-                          loading={task.isBusy("anomaly")}
-                          onClick={() => void executeRoughCut(false, true)}
-                        >
-                          模拟异常复核
-                        </Button>
-                      </Tooltip>
-                    </div>
-                    <Button
-                      variant="primary"
-                      icon={<Sparkles />}
-                      loading={task.isBusy("run")}
-                      onClick={() => void executeRoughCut(false, false)}
-                    >
-                      执行 AI 粗剪对齐 (15 积分)
+          <div className={s.roughCutMainGrid}>
+            {/* -------------------------------------------------- Left Config */}
+            <Panel
+              title={mode === "overseas" ? "海外漫剧双语粗剪配置（FFmpeg + 语音识别）" : "剧本原文粗剪配置（FFmpeg + 离线语音识别）"}
+              icon={mode === "overseas" ? <Globe /> : <Film />}
+              subtitle={
+                mode === "overseas"
+                  ? "英音中字 / 中英双语对照稿本地语音对齐 · 目录保存一次永久生效"
+                  : "章节自然排序 + 剧本纯对白无漏提取 + FFmpeg/语音识别精准对齐"
+              }
+              footer={
+                <div className="hh-row hh-row-wrap hh-between hh-gap-2">
+                  <div className="hh-row hh-row-wrap hh-gap-2">
+                    <Button size="sm" icon={<Search />} loading={task.isBusy("inspect")} onClick={() => void executeRoughCut(true, false)}>
+                      预检章节与纯对白
                     </Button>
+                    <Tooltip content="模拟部分时间轴缺失或重叠以验证待核对复核队列">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<FlaskConical />}
+                        loading={task.isBusy("anomaly")}
+                        onClick={() => void executeRoughCut(false, true)}
+                      >
+                        模拟异常复核
+                      </Button>
+                    </Tooltip>
                   </div>
-                }
-              >
-                <div className={s.formStack}>
-                  <FormGrid cols={3}>
-                    <Field label="剧集粗剪名称">
-                      <Input
-                        value={title}
-                        onChange={(e) => setTitle(e.target.value)}
-                        placeholder="如：星河战神_第01集粗剪"
-                      />
-                    </Field>
-                    <Field label="章节素材目录" hint="按自然章节顺序自动排序">
-                      <SandboxPathInput mode="folder" value={mediaDir} onChange={setMediaDir} title="选择章节素材目录" />
-                    </Field>
-                    <Field label="自由目标画幅" hint={`当前 ${styleConfig.canvasWidth}×${styleConfig.canvasHeight}`}>
-                      <Select value={ratio} onChange={(e) => handleRatioChange(e.target.value)} options={RATIO_OPTIONS} />
-                    </Field>
-                  </FormGrid>
+                  <Button
+                    variant="primary"
+                    icon={<Sparkles />}
+                    loading={task.isBusy("run")}
+                    onClick={() => void executeRoughCut(false, false)}
+                  >
+                    开始 FFmpeg + 语音识别粗剪对齐
+                  </Button>
+                </div>
+              }
+            >
+              <div className={s.roughCutFormStretch}>
+                <FormGrid cols={3}>
+                  <Field label="剧集粗剪名称">
+                    <Input
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="如：星河战神_第01集粗剪"
+                    />
+                  </Field>
+                  <Field label="章节素材目录（选一次自动记忆）" hint="按自然章节顺序自动排序">
+                    <SandboxPathInput mode="folder" value={mediaDir} onChange={setMediaDir} title="选择章节素材目录" />
+                  </Field>
+                  <Field label="自由目标画幅" hint={`当前 ${styleConfig.canvasWidth}×${styleConfig.canvasHeight}`}>
+                    <Select value={ratio} onChange={(e) => handleRatioChange(e.target.value)} options={RATIO_OPTIONS} />
+                  </Field>
+                </FormGrid>
 
+                <FormGrid cols={2}>
+                  <Field label="FFmpeg / 离线语音识别模式">
+                    <Select value={engine} onChange={(e) => setEngine(e.target.value)} options={ROUGHCUT_ENGINE_OPTIONS} />
+                  </Field>
+                  <Field label="草稿导出目标目录（选一次永久保存）" hint="直接生成剪映专业版工程草稿">
+                    <SandboxPathInput
+                      mode="folder"
+                      value={exportDraftDir}
+                      onChange={setExportDraftDir}
+                      title="选择剪映草稿导出目录"
+                    />
+                  </Field>
+                </FormGrid>
+
+                {mode === "overseas" && (
                   <FormGrid cols={2}>
-                    <Field label="粗剪识别模式">
-                      <Select value={engine} onChange={(e) => setEngine(e.target.value)} options={ROUGHCUT_ENGINE_OPTIONS} />
-                    </Field>
-                    <Field label="草稿导出目标目录" hint="用于导出剪映专业版工程草稿">
+                    <Field label="主剧本 / 英文对白文件（可选）" hint="支持 .txt / .docx / .srt 原生文件选择">
                       <SandboxPathInput
-                        mode="folder"
-                        value={exportDraftDir}
-                        onChange={setExportDraftDir}
-                        title="选择剪映草稿导出目录"
+                        mode="file"
+                        filters={SCRIPT_FILE_FILTERS}
+                        value={scriptPath}
+                        onChange={setScriptPath}
+                        title="选择剧本或字幕文件"
+                        placeholder="可留空直接粘贴下方剧本文本"
+                      />
+                    </Field>
+                    <Field label="中文对照台词文件（可选）" hint="海外双模英音中字对照稿">
+                      <SandboxPathInput
+                        mode="file"
+                        filters={SCRIPT_FILE_FILTERS}
+                        value={chineseScriptPath}
+                        onChange={setChineseScriptPath}
+                        title="选择中文对照剧本文件"
+                        placeholder="可选：选择中文翻译对照稿 (.txt/.docx/.srt)"
                       />
                     </Field>
                   </FormGrid>
+                )}
 
-                  {mode === "overseas" && (
-                    <FormGrid cols={2}>
-                      <Field label="主剧本 / 英文对白文件（可选）" hint="支持 .txt / .docx / .srt 原生文件选择">
-                        <SandboxPathInput
-                          mode="file"
-                          filters={SCRIPT_FILE_FILTERS}
-                          value={scriptPath}
-                          onChange={setScriptPath}
-                          title="选择剧本或字幕文件"
-                          placeholder="可留空直接粘贴下方剧本文本"
-                        />
-                      </Field>
-                      <Field label="中文对照台词文件（可选）" hint="海外双模英音中字对照稿">
-                        <SandboxPathInput
-                          mode="file"
-                          filters={SCRIPT_FILE_FILTERS}
-                          value={chineseScriptPath}
-                          onChange={setChineseScriptPath}
-                          title="选择中文对照剧本文件"
-                          placeholder="可选：选择中文翻译对照稿 (.txt/.docx/.srt)"
-                        />
-                      </Field>
-                    </FormGrid>
-                  )}
+                <Switch label="同步生成标准 .srt 字幕文件（基于真实语音时间轴）" checked={exportSrt} onChange={setExportSrt} />
 
-                  <Switch label="同步生成标准 .srt 字幕文件（基于真实语音时间轴）" checked={exportSrt} onChange={setExportSrt} />
-
-                  {/* Item 7a & 7b: 剧本原文 + 右侧并排「字幕无漏提取规则 & 实时提取预览」 */}
-                  <div className={s.scriptExtractSplit}>
+                {/* Item 7a & 7b: 剧本原文 + 右侧并排「字幕无漏提取规则 & 实时提取预览」自动铺满高度 */}
+                <div className={s.scriptExtractSplit}>
+                  <div className={s.roughCutScriptField}>
                     <Field
                       label={mode === "overseas" ? "中英双语对照稿" : "剧本原文"}
                       hint="粘贴后右侧即时预览提取出的纯对白字幕"
                     >
                       <Textarea
-                        rows={8}
+                        rows={12}
                         value={roughCut.scriptText}
                         onChange={(e) => setScriptText(e.target.value)}
                         placeholder={mode === "overseas" ? OVERSEAS_PLACEHOLDER : DOMESTIC_PLACEHOLDER}
                       />
                     </Field>
+                  </div>
 
-                    <div className={s.scriptExtractPanel}>
-                      <div className={s.scriptExtractHead}>
-                        <span className="hh-row hh-gap-1" style={{ alignItems: "center" }}>
-                          <Subtitles size={14} style={{ color: "var(--accent-text)" }} />
-                          <span>字幕无漏提取规则 & 实时提取预览</span>
-                        </span>
-                        <div className="hh-row-wrap hh-gap-1" style={{ alignItems: "center" }}>
-                          <Badge tone={liveExtraction.items.length > 0 ? "success" : "neutral"}>
-                            已提取 {liveExtraction.items.length} 句纯字幕
-                          </Badge>
-                          <Badge tone="info">已过滤 {liveExtraction.filteredCount} 处非台词标注</Badge>
-                          {liveExtraction.items.length > 0 && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              icon={<Copy size={11} />}
-                              onClick={() => void handleCopyCleanSubtitles()}
-                            >
-                              复制
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className={s.scriptExtractRules}>
-                        自动剔除集数/场次/镜号、△动作、音效/BGM、【屏幕字/花字/道具字/转场/卡黑】与行内动作括号；完整保留角色台词、（OS/内心/独白/画外音/旁白/系统音）与叙述句中“引号对白”，并按句智能断行（保护 3.14 等小数点与省略号）。
-                      </div>
-
-                      <div className={s.scriptExtractList}>
-                        {liveExtraction.items.length === 0 ? (
-                          <div className="hh-xs hh-subtle" style={{ padding: "18px 8px", textAlign: "center" }}>
-                            在左侧粘贴剧本原文后，这里将实时列出提取出的每一句纯字幕（0 漏提 · 0 动作音效污染）
-                          </div>
-                        ) : (
-                          liveExtraction.items.map((item) => (
-                            <div key={`${item.index}-${item.sourceLine}`} className={s.scriptExtractRow}>
-                              <span className={s.scriptExtractIdx}>#{item.index}</span>
-                              {item.speaker && (
-                                <span className={s.scriptExtractSpeaker}>
-                                  {item.speaker}
-                                  {item.voiceTag ? `·${item.voiceTag}` : ""}
-                                </span>
-                              )}
-                              <div style={{ minWidth: 0, flex: 1 }}>
-                                <div>{item.text}</div>
-                                {item.textEn && <div className="hh-xs hh-muted">{item.textEn}</div>}
-                              </div>
-                            </div>
-                          ))
+                  <div className={s.scriptExtractPanel}>
+                    <div className={s.scriptExtractHead}>
+                      <span className="hh-row hh-gap-1" style={{ alignItems: "center" }}>
+                        <Subtitles size={14} style={{ color: "var(--accent-text)" }} />
+                        <span>字幕无漏提取规则 & 实时提取预览</span>
+                      </span>
+                      <div className="hh-row-wrap hh-gap-1" style={{ alignItems: "center" }}>
+                        <Badge tone={liveExtraction.items.length > 0 ? "success" : "neutral"}>
+                          已提取 {liveExtraction.items.length} 句纯字幕
+                        </Badge>
+                        <Badge tone="info">已过滤 {liveExtraction.filteredCount} 处非台词标注</Badge>
+                        {liveExtraction.items.length > 0 && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon={<Copy size={11} />}
+                            onClick={() => void handleCopyCleanSubtitles()}
+                          >
+                            复制
+                          </Button>
                         )}
                       </div>
                     </div>
-                  </div>
-                </div>
-              </Panel>
 
-              {/* -------------------------------------------------- Right Chapters & Transfer */}
-              <Panel
-                title="扫描章节自然排序结果"
-                icon={<ListOrdered />}
-                subtitle={chapters.length ? `${chapters.length} 个章节` : undefined}
-                footer={
-                  sess ? (
-                    <div className="hh-col hh-gap-2">
-                      <Button
-                        variant="soft"
-                        block
-                        icon={<Scissors />}
-                        iconRight={<ArrowRight />}
-                        loading={task.isBusy("transfer-export")}
-                        onClick={() => void transferToTimeline(true)}
-                      >
-                        转入花花剪辑并导出剪映草稿
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        block
-                        loading={task.isBusy("transfer")}
-                        onClick={() => void transferToTimeline(false)}
-                      >
-                        仅转入花花剪辑时间线（携带当前画幅与双行字幕样式）
-                      </Button>
+                    <div className={s.scriptExtractRules}>
+                      自动剔除集数/场次/镜号、△动作、音效/BGM、【屏幕字/花字/道具字/转场/卡黑】与行内动作括号；完整保留角色台词、（OS/内心/独白/画外音/旁白/系统音）与叙述句中“引号对白”，并按句智能断行（保护 3.14 等小数点与省略号）。
                     </div>
-                  ) : undefined
-                }
-              >
-                <div className="hh-xs hh-muted" style={{ marginBottom: 10 }}>
-                  主章（如 <code className="hh-mono">第4章</code>）严格排在续章（<code className="hh-mono">4-1</code>、
-                  <code className="hh-mono">4-2</code>、<code className="hh-mono">4-10</code>）之前，
-                  <code className="hh-mono">-2</code> 排在 <code className="hh-mono">-10</code> 之前。
-                </div>
-                <div className="hh-xs hh-muted" style={{ marginBottom: 10 }}>
-                  当前双行字幕预设：第一行{" "}
-                  <code className="hh-mono">
-                    {styleConfig.line1.fontFamily} {styleConfig.line1.fontSize}pt (Y {styleConfig.line1.posY.toFixed(2)})
-                  </code>{" "}
-                  · 第二行{" "}
-                  <code className="hh-mono">
-                    {styleConfig.line2.fontFamily} {styleConfig.line2.fontSize}pt (Y {styleConfig.line2.posY.toFixed(2)})
-                  </code>
-                </div>
-                {lastRunMeta?.engineUsed && (
-                  <div className="hh-col hh-gap-1" style={{ marginBottom: 10 }}>
-                    <Badge tone="accent">{ENGINE_USED_LABELS[lastRunMeta.engineUsed] || lastRunMeta.engineUsed}</Badge>
-                    {lastRunMeta.exportedSrtPath && (
-                      <div className="hh-xs hh-muted">
-                        已导出 SRT：<code className="hh-mono">{lastRunMeta.exportedSrtPath}</code>
-                      </div>
-                    )}
+
+                    <div className={s.scriptExtractList}>
+                      {liveExtraction.items.length === 0 ? (
+                        <div className="hh-xs hh-subtle" style={{ padding: "24px 8px", textAlign: "center" }}>
+                          在左侧粘贴剧本原文后，这里将实时列出提取出的每一句纯字幕（0 漏提 · 0 动作音效污染）
+                        </div>
+                      ) : (
+                        liveExtraction.items.map((item) => (
+                          <div key={`${item.index}-${item.sourceLine}`} className={s.scriptExtractRow}>
+                            <span className={s.scriptExtractIdx}>#{item.index}</span>
+                            {item.speaker && (
+                              <span className={s.scriptExtractSpeaker}>
+                                {item.speaker}
+                                {item.voiceTag ? `·${item.voiceTag}` : ""}
+                              </span>
+                            )}
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div>{item.text}</div>
+                              {item.textEn && <div className="hh-xs hh-muted">{item.textEn}</div>}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
-                )}
-                {chapters.length > 0 ? (
-                  <ol style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6 }}>
-                    {chapters.map((c, idx) => (
-                      <li key={`${c}-${idx}`} className="hh-small hh-mono">
-                        {c}
-                      </li>
-                    ))}
-                  </ol>
-                ) : (
-                  <EmptyState
-                    compact
-                    title="尚未扫描章节"
-                    description="粘贴剧本后点击左侧「免费预检」或「执行 AI 粗剪」查看章节自然排序。"
-                  />
-                )}
-              </Panel>
-            </div>
+                </div>
+              </div>
+            </Panel>
+
+            {/* -------------------------------------------------- Right Chapters & Transfer */}
+            <Panel
+              title="扫描章节自然排序结果"
+              icon={<ListOrdered />}
+              subtitle={chapters.length ? `${chapters.length} 个章节` : undefined}
+              footer={
+                sess ? (
+                  <div className="hh-col hh-gap-2">
+                    <Button
+                      variant="primary"
+                      block
+                      icon={<Scissors />}
+                      iconRight={<ArrowRight />}
+                      loading={task.isBusy("transfer-export")}
+                      onClick={() => void transferToTimeline(true)}
+                    >
+                      一键导出剪映专业版草稿
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      block
+                      onClick={() => navigate("jianying-draft-library")}
+                    >
+                      前往剪映草稿库查看已导出工程
+                    </Button>
+                  </div>
+                ) : undefined
+              }
+            >
+              <div className="hh-xs hh-muted" style={{ marginBottom: 10 }}>
+                主章（如 <code className="hh-mono">第4章</code>）严格排在续章（<code className="hh-mono">4-1</code>、
+                <code className="hh-mono">4-2</code>、<code className="hh-mono">4-10</code>）之前，
+                <code className="hh-mono">-2</code> 排在 <code className="hh-mono">-10</code> 之前。
+              </div>
+              <div className="hh-xs hh-muted" style={{ marginBottom: 10 }}>
+                当前双行字幕预设：第一行{" "}
+                <code className="hh-mono">
+                  {styleConfig.line1.fontFamily} {styleConfig.line1.fontSize}pt (Y {styleConfig.line1.posY.toFixed(2)})
+                </code>{" "}
+                · 第二行{" "}
+                <code className="hh-mono">
+                  {styleConfig.line2.fontFamily} {styleConfig.line2.fontSize}pt (Y {styleConfig.line2.posY.toFixed(2)})
+                </code>
+              </div>
+              {lastRunMeta?.engineUsed && (
+                <div className="hh-col hh-gap-1" style={{ marginBottom: 10 }}>
+                  <Badge tone="accent">{ENGINE_USED_LABELS[lastRunMeta.engineUsed] || lastRunMeta.engineUsed}</Badge>
+                  {lastRunMeta.exportedSrtPath && (
+                    <div className="hh-xs hh-muted">
+                      已导出 SRT：<code className="hh-mono">{lastRunMeta.exportedSrtPath}</code>
+                    </div>
+                  )}
+                </div>
+              )}
+              {chapters.length > 0 ? (
+                <ol style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6 }}>
+                  {chapters.map((c, idx) => (
+                    <li key={`${c}-${idx}`} className="hh-small hh-mono">
+                      {c}
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <EmptyState
+                  compact
+                  title="尚未扫描章节"
+                  description="粘贴剧本后点击左侧「预检章节与纯对白」或「开始 FFmpeg + 语音识别粗剪对齐」查看章节自然排序。"
+                />
+              )}
+            </Panel>
           </div>
 
           {/* -------------------------------------------------- Aligned & Review Results */}
@@ -1441,6 +1444,6 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
           )}
         </>
       )}
-    </Page>
+    </div>
   );
 }

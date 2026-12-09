@@ -113,29 +113,35 @@ function SpaceToolBar({
               className={clsx(
                 "hh-space-bar__item",
                 isActive && "hh-space-bar__item--active",
-                isRunning && !isActive && "hh-space-bar__item--running"
+                isRunning && !isActive && !t.comingSoon && "hh-space-bar__item--running"
               )}
-              title={t.description ? `${t.name} · ${t.description}` : t.name}
+              style={t.comingSoon ? { opacity: 0.54, filter: "grayscale(0.9)" } : undefined}
+              title={t.comingSoon ? `${t.name} · 敬请期待` : t.description ? `${t.name} · ${t.description}` : t.name}
               aria-current={isActive ? "page" : undefined}
               onClick={() => navigate(t.id)}
               onContextMenu={(e) =>
-                ctx.open(e, [
-                  { label: `切换到「${t.short}」`, icon: <Icon />, onSelect: () => navigate(t.id) },
-                  { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openToolNewWindow(t) },
-                  { separator: true },
-                  {
-                    label: isPinned ? "从我的常用移除" : "添加到我的常用",
-                    icon: <Star />,
-                    onSelect: () => togglePinnedSync(t.id, { notify: true, toolName: t.short }),
-                  },
-                ])
+                ctx.open(
+                  e,
+                  t.comingSoon
+                    ? [{ label: `${t.short}（敬请期待）`, icon: <Icon />, onSelect: () => navigate(t.id) }]
+                    : [
+                        { label: `切换到「${t.short}」`, icon: <Icon />, onSelect: () => navigate(t.id) },
+                        { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openToolNewWindow(t) },
+                        { separator: true },
+                        {
+                          label: isPinned ? "从我的常用移除" : "添加到我的常用",
+                          icon: <Star />,
+                          onSelect: () => togglePinnedSync(t.id, { notify: true, toolName: t.short }),
+                        },
+                      ]
+                )
               }
             >
               <span className="hh-space-bar__icon">
                 <Icon />
               </span>
-              <span className="hh-space-bar__label">{t.short}</span>
-              {isRunning && !isActive && <span className="hh-space-bar__dot" title="后台保活运行中" />}
+              <span className="hh-space-bar__label">{t.comingSoon ? `${t.short} · 敬请期待` : t.short}</span>
+              {isRunning && !isActive && !t.comingSoon && <span className="hh-space-bar__dot" title="后台保活运行中" />}
             </button>
           );
         })}

@@ -12,6 +12,7 @@ import {
   Scissors,
   Sparkles,
 } from "lucide-react";
+import { useSessionState } from "@/modules/create/shared";
 import type { ToolPageProps } from "@/registry/tools";
 import { api } from "@/core/api";
 import { authMediaUrl } from "@/core/conn";
@@ -57,11 +58,11 @@ export default function SmartMix({ tool }: ToolPageProps) {
   const addRecentPath = useEditStore((st) => st.addRecentPath);
   const task = useEditTask();
 
-  const [mediaDir, setMediaDir] = useState("media");
+  const [mediaDir, setMediaDir] = useSessionState("smartmix:mediaDir", "media");
   const [mediaPaths, setMediaPaths] = useState<string[]>([]);
-  const [musicPath, setMusicPath] = useState("media/bgm_epic.wav");
-  const [outputDir, setOutputDir] = useState("smart_mix_out");
-  const [exportDraftDir, setExportDraftDir] = useState("drafts");
+  const [musicPath, setMusicPath] = useSessionState("smartmix:musicPath", "media/bgm_epic.wav");
+  const [outputDir, setOutputDir] = useSessionState("smartmix:outputDir", "smart_mix_out");
+  const [exportDraftDir, setExportDraftDir] = useSessionState("smartmix:exportDraftDir", "drafts");
   const [fileName, setFileName] = useState("智能混剪成片_01");
   const [mixMode, setMixMode] = useState("beat_sync");
   const [durMode, setDurMode] = useState("fixed");

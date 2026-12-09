@@ -23,8 +23,8 @@
   const RAW_FAQ_ANS = HH.faqs.map(f => f.a);
 
   const UNLOCK_META = {
-    free_forever: { label: '永久免费', short: '永久免费', cls: 'tag-free' },
-    trial_then_paid: { label: '试后付费', short: '试后付费', cls: 'tag-trial' },
+    free_forever: { label: '首月免费', short: '首月免费', cls: 'tag-free' },
+    trial_then_paid: { label: '首月免费', short: '首月免费', cls: 'tag-free' },
     paid_only: { label: '付费专享', short: '付费专享', cls: 'tag-paid' }
   };
 
@@ -431,6 +431,11 @@
       backend.serverRuleKeys.add(fid);
       const t = T[fid];
       if (!t) continue;
+      if (t.comingSoon) {
+        t.unlockTier = 'free_forever';
+        t.cloudCoreProtected = false;
+        continue;
+      }
       if (UNLOCK_META[item.unlockTier]) {
         t.unlockTier = item.unlockTier;
       }
@@ -495,16 +500,16 @@
     const byProdId = Object.fromEntries(products.map(p => [p.id, p]));
     const byPlanId = Object.fromEntries(plans.map(p => [p.id, p]));
 
-    // Sync membership plan cards (price, points, bonusFen, welcome benefits)
-    const welcomePts = typeof cat.welcomePoints === 'number' ? cat.welcomePoints : 100;
+    // Sync membership plan cards while preserving first-month-free zero-points messaging
+    const welcomePts = typeof cat.welcomePoints === 'number' ? cat.welcomePoints : 0;
     const welcomeBonusFen = typeof cat.welcomeBonusFen === 'number' ? cat.welcomeBonusFen : 0;
     backend.welcomePoints = welcomePts;
     backend.welcomeBonusFen = welcomeBonusFen;
 
     HH.plans.forEach(pl => {
       if (pl.id === 'free') {
-        pl.points = `${welcomePts.toLocaleString('zh-CN')} 注册体验积分`;
-        pl.bonusFen = welcomeBonusFen;
+        pl.points = '畅享全部已上线功能 · 无积分制';
+        pl.bonusFen = 0;
         return;
       }
       const sp = pl.productId ? byProdId[pl.productId] : null;
@@ -703,7 +708,7 @@
   let awIdx = 0, awTimer = null, awUser = false;
   awSide.innerHTML = HH.groups.map((g, i) =>
     `<button type="button" data-i="${i}" style="--gc:${g.color}" title="${esc(g.name)}"><span class="ico">${g.icon}</span><span class="lbl">${esc(g.name)}</span><i class="progress"></i></button>`
-  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png?v=20261207c" alt="" />花花工具箱 ${esc(HH.brand.version || '6.8')}</b>${HH.tools.length} 项内置短剧漫剧模块</div>`;
+  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png?v=20261209a" alt="" />花花工具箱 ${esc(HH.brand.version || '6.9')}</b>${HH.tools.length} 项内置短剧漫剧模块</div>`;
 
   function awShow(i) {
     awIdx = i;
@@ -719,7 +724,7 @@
     $('#awEn').textContent = g.en;
     awGrid.style.setProperty('--gc', g.color);
     awGrid.innerHTML = HH.tools.filter(t => t.g === g.id).slice(0, 6).map((t, k) =>
-      `<div class="aw-card" data-open="${esc(t.id)}" style="animation-delay:${k * 45}ms"><div class="i">${esc(t.icon)}</div><b>${esc(t.short || t.name)}</b><small>${esc(t.tagline)}</small></div>`
+      `<div class="aw-card" data-open="${esc(t.id)}" style="animation-delay:${k * 45}ms${t.comingSoon ? ';opacity:0.52;filter:grayscale(0.92)' : ''}"><div class="i">${esc(t.icon)}</div><b>${esc(t.short || t.name)}${t.comingSoon ? ' · 敬请期待' : ''}</b><small>${esc(t.tagline)}</small></div>`
     ).join('');
   }
   function awAuto() { clearInterval(awTimer); if (!awUser) awTimer = setInterval(() => awShow((awIdx + 1) % HH.groups.length), 4200); }
@@ -729,7 +734,7 @@
     const el = e.currentTarget;
     const local = el.textContent.includes('本机');
     el.textContent = local ? '☁ 云端服务器' : '🖥 本机微内核';
-    toast(local ? '已切换到云端协同预览：多人画布与五渠道支付已就绪' : `已切回本机微内核：${HH.tools.length} 项模块随时待命`, local ? '☁' : '🖥');
+    toast(local ? '已切换到云端同步预览：官网与客户端版本及权益实时互通' : `已切回本机微内核：${HH.tools.length} 项模块随时待命`, local ? '☁' : '🖥');
   });
   awShow(0); awAuto();
 
@@ -745,11 +750,11 @@
   /* ───────── 金渐层小猫交互式桌宠 ───────── */
   const pet = $('#heroPet'), bubble = $('#petBubble');
   const petLines = [
-    '第 12 集剪映草稿已就绪，点我看看工作台 🎬',
-    `${HH.tools.length} 项短剧漫剧工业模块，全装在这一个主程序里！`,
-    '网页端与 Windows 客户端共用同一份实时账单 💎',
+    '首月全功能免费开放中，没有积分限制哦 🎁',
+    'www.aiyou.love 已上线：900+ 作品与 SKILLS 测评直达 🧩',
+    '所有导出目录保存一次即可永久记忆 🎬',
     '默认深炭护眼界面，点顶栏 ☀️ 也可随时切换暖纸模式！',
-    '支持客户端一机一码安全注册绑定与统一账号登录 ✨',
+    '支持客户端一机一码安全注册绑定与检查版本一键更新 ✨',
     `桌宠库内置 ${HH.brand.petsCount} 位角色，在客户端永久免费陪伴！`
   ];
   let petIdx = 0;
@@ -810,7 +815,7 @@
 
     const metaDesc = document.querySelector('meta[name=description]');
     if (metaDesc) {
-      metaDesc.content = `花花工具箱 ${HH.brand.version || '6.8'}：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，主程序内置 ${m.total} 项专业模块（${m.free} 项永久免费、${m.trial} 项试后付费、${m.paid} 项付费专享），网页与客户端同一账号、同一份实时账单。`;
+      metaDesc.content = `花花工具箱 ${HH.brand.version || '6.9'}：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，首月全功能免费开放（当前无积分制），正式接入 www.aiyou.love（2 大 Agent 插件 + 900+ 部解析作品 + SKILLS 实战测评），网页与客户端实时同步。`;
     }
     const palIn = $('#paletteInput');
     if (palIn) palIn.placeholder = `搜索全部 ${m.total} 项内置模块…`;
@@ -819,15 +824,16 @@
   function renderBento() {
     $('#bento').innerHTML = HH.groups.map((g, i) => {
       const list = HH.tools.filter(t => t.g === g.id);
-      const freeN = list.filter(t => t.unlockTier === 'free_forever').length;
+      const comingN = list.filter(t => t.comingSoon).length;
+      const onlineN = list.length - comingN;
       const maxTags = (i === 2 || i === 3 || i === 4) ? 3 : 4;
       const shown = list.slice(0, maxTags);
       const extra = list.length - shown.length;
-      const countTxt = freeN > 0 ? `${freeN} 项永久免费` : '专业核心流程';
-      return `<button type="button" class="bento-card" data-group="${esc(g.id)}" style="--gc:${g.color}">
+      const countTxt = onlineN === 0 ? '敬请期待 · 闭关打磨' : (comingN > 0 ? `${onlineN} 项首月免费 · ${comingN} 项敬请期待` : '首月全功能免费');
+      return `<button type="button" class="bento-card" data-group="${esc(g.id)}" style="--gc:${g.color}${onlineN === 0 ? ';opacity:0.62;filter:grayscale(0.85)' : ''}">
         <div class="bento-top"><span class="bento-ico">${esc(g.icon)}</span><span class="bento-count"><b>${list.length}</b>项模块 · ${esc(countTxt)}</span></div>
         <h3>${esc(g.name)}<small>${esc(g.en)}</small></h3><p>${esc(g.desc)}</p>
-        <div class="bento-tags">${shown.map(t => `<span>${esc(t.icon)} ${esc(t.short || t.name)}</span>`).join('')}${extra > 0 ? `<span>+${extra} 项</span>` : ''}</div>
+        <div class="bento-tags">${shown.map(t => `<span${t.comingSoon ? ' style="opacity:0.6"' : ''}>${esc(t.icon)} ${esc(t.short || t.name)}${t.comingSoon ? ' (敬请期待)' : ''}</span>`).join('')}${extra > 0 ? `<span>+${extra} 项</span>` : ''}</div>
         <span class="bento-arrow">→</span></button>`;
     }).join('');
   }
@@ -852,7 +858,8 @@
   const storeState = { group: 'all', filter: 'all', q: '' };
   const matchFilter = (t, f) =>
     f === 'all' ||
-    (f === 'free_forever' && t.unlockTier === 'free_forever') ||
+    (f === 'free_forever' && !t.comingSoon) ||
+    (f === 'coming_soon' && !!t.comingSoon) ||
     (f === 'trial_then_paid' && t.unlockTier === 'trial_then_paid') ||
     (f === 'paid_only' && t.unlockTier === 'paid_only');
   const matchQ = (t, q) => !q || [t.id, t.name, t.short || '', t.tagline, t.desc, G[t.g]?.name || '', ...(t.feats || [])].join(' ').toLowerCase().includes(q.toLowerCase());
@@ -866,11 +873,15 @@
 
   function badges(t, max = 9) {
     const b = [];
+    if (t.comingSoon) {
+      b.push(`<span class="tag tag-soft">敬请期待</span>`);
+      b.push(`<span class="tag">深度打磨中</span>`);
+      return b.slice(0, max).join('');
+    }
     const um = UNLOCK_META[t.unlockTier] || UNLOCK_META.free_forever;
     if (t.badge) b.push(`<span class="tag tag-new">${esc(t.badge)}</span>`);
     b.push(`<span class="tag ${um.cls}">${esc(um.label)}</span>`);
     if (t.cloudCoreProtected) b.push(`<span class="tag tag-cloud">☁ 云端保护</span>`);
-    if (t.credit) b.push(`<span class="tag tag-soft">AI 积分</span>`);
     return b.slice(0, max).join('');
   }
 
@@ -887,11 +898,12 @@
 
     const list = base.filter(t => storeState.group === 'all' || t.g === storeState.group);
     $('#toolGrid').innerHTML = list.map((t, i) => {
-      const goText = (t.unlockTier === 'paid_only' && !isToolUnlocked(t)) ? '会员解锁' : '查看详情';
-      return `<article class="tool-card" tabindex="0" data-open="${esc(t.id)}" style="--gc:${G[t.g].color};animation-delay:${Math.min(i, 12) * 30}ms">
+      const goText = t.comingSoon ? '敬请期待' : ((t.unlockTier === 'paid_only' && !isToolUnlocked(t)) ? '会员解锁' : '查看详情');
+      const footLeft = t.comingSoon ? `${esc(G[t.g].name)} · 敬请期待（深度打磨中）` : `${esc(G[t.g].name)} · 首月免费内置`;
+      return `<article class="tool-card" tabindex="0" data-open="${esc(t.id)}" style="--gc:${G[t.g].color};animation-delay:${Math.min(i, 12) * 30}ms${t.comingSoon ? ';opacity:0.56;filter:grayscale(0.88)' : ''}">
         <div class="tc-head"><span class="tc-ico">${esc(t.icon)}</span><div class="tc-badges">${badges(t, 3)}</div></div>
         <h3>${hl(t.name, storeState.q)}</h3><p>${hl(t.tagline, storeState.q)}</p>
-        <div class="tc-foot"><span>${esc(G[t.g].name)} · 主程序内置</span><span class="go">${goText} →</span></div></article>`;
+        <div class="tc-foot"><span>${footLeft}</span><span class="go">${goText} →</span></div></article>`;
     }).join('');
 
     $('#emptyState').hidden = list.length > 0;
@@ -1386,23 +1398,24 @@
     const unlocked = isToolUnlocked(t);
 
     let price, ctas;
-    if (free) {
-      price = `<b class="free">永久免费 · 主程序内置</b>${t.credit ? 'AI 生成按积分计费 · 自备 Key 零扣分' : '不扣试用次数，安装客户端即用'}`;
+    if (t.comingSoon) {
+      price = `<b class="trial">敬请期待 · 闭关深度打磨中</b>源码已完整保留在 Git 持续打磨升级，其余已上线功能全部首月免费开放`;
+      ctas = `<button type="button" class="btn btn-accent btn-sm" data-action="download-main">下载客户端体验其他免费功能</button>`;
+    } else if (free) {
+      price = `<b class="free">🎁 首月全功能免费 · 无积分制</b>当前无积分门槛、不扣次数，安装客户端即刻畅享`;
       ctas = `<button type="button" class="btn btn-accent btn-sm" data-action="download-main">下载客户端主程序</button>`;
     } else if (trial) {
-      const rem = typeof t._trialRemaining === 'number' ? `（剩余试用 ${t._trialRemaining}/${t._trialTotal || 10} 次）` : '（每机可免费试用）';
-      price = `<b class="trial">试后付费 · 主程序内置</b>${esc('先试用满意再付费' + rem)}`;
-      ctas = `<button type="button" class="btn btn-ghost btn-sm" data-action="download-main">下载客户端试用</button><button type="button" class="btn btn-ink btn-sm" data-buy="pro_y" data-tool="${esc(t.id)}">开通会员解锁</button>`;
+      price = `<b class="free">🎁 首月全功能免费 · 无积分制</b>首月免费期内不限次数畅享`;
+      ctas = `<button type="button" class="btn btn-accent btn-sm" data-action="download-main">下载客户端免费使用</button>`;
     } else if (unlocked) {
-      price = `<b class="free">✓ 已解锁（付费专享）</b>您的会员权益已生效`;
+      price = `<b class="free">✓ 首月免费已解锁</b>您的免费畅享权益已生效`;
       ctas = `<button type="button" class="btn btn-accent btn-sm" data-action="download-main">下载客户端立即使用</button>`;
     } else {
-      const planLabel = t.tier === 'studio' ? '团队旗舰版 ¥999/年' : '专业会员 ¥39/月起';
-      price = `<b>${planLabel}</b>${t.cloudCoreProtected ? '核心商业模块受云端加密保护，开通即解锁' : '开通会员或一机一码后在客户端立即解锁'}`;
-      ctas = `<button type="button" class="btn btn-ghost btn-sm" data-action="download-main">下载客户端主程序</button><button type="button" class="btn btn-ink btn-sm" data-buy="${esc(t.tier === 'studio' ? 'studio' : 'pro_y')}" data-tool="${esc(t.id)}">立即开通解锁</button>`;
+      price = `<b class="free">🎁 首月全功能免费开放</b>安装客户端即刻免费畅享`;
+      ctas = `<button type="button" class="btn btn-accent btn-sm" data-action="download-main">下载客户端主程序</button>`;
     }
 
-    const hasSandbox = !!(window.HHSandbox && window.HHSandbox.hasDemo(t));
+    const hasSandbox = !t.comingSoon && !!(window.HHSandbox && window.HHSandbox.hasDemo(t));
     if (window.HHSandbox) window.HHSandbox.cleanup();
     const previewHTML = hasSandbox
       ? `<div class="aw-bar"><span class="aw-dots"><i></i><i></i><i></i></span><span class="aw-title">${esc(t.name)}</span><span class="sb-pill">✨ 可交互体验</span></div><div class="sb-host" id="drawerSandboxRoot"></div>`
@@ -1414,20 +1427,20 @@
         <div class="d-title"><span class="tc-ico">${esc(t.icon)}</span><h2 id="drawerTitle">${esc(t.name)}</h2></div>
         <p class="d-tagline">${esc(t.tagline)}</p>
         <div class="d-badges">${badges(t)}</div>
-        <div class="d-shot">${previewHTML}</div>
+        <div class="d-shot"${t.comingSoon ? ' style="opacity:0.58;filter:grayscale(0.9)"' : ''}>${previewHTML}</div>
       </div>
       <div class="d-body">
         <h4>模块介绍</h4><p class="d-desc">${esc(t.desc)}</p>
         <h4>功能亮点</h4><div class="d-feats">${t.feats.map((f, i) => `<div class="d-feat" style="animation-delay:${i * 55}ms"><span>${String(i + 1).padStart(2, '0')}</span>${esc(f)}</div>`).join('')}</div>
         <h4>版本与运行信息</h4><div class="d-specs">
           <div><small>当前版本</small><b>v${esc(t.ver)}</b></div>
-          <div><small>获取方式</small><b>主程序一体化内置</b></div>
-          <div><small>收费策略</small><b>${esc(um.label)}</b></div>
+          <div><small>当前状态</small><b>${t.comingSoon ? '敬请期待 · 深度打磨中' : '正式上线 · 主程序内置'}</b></div>
+          <div><small>收费策略</small><b>${t.comingSoon ? '打磨完成后上线' : '首月全免 · 无积分制'}</b></div>
           <div><small>系统要求</small><b>Win10 / 11 x64</b></div>
-          <div><small>安全保护</small><b>${t.cloudCoreProtected ? '☁ 云端加密保护' : '本机微内核运行'}</b></div>
-          <div><small>AI 算力</small><b>${t.credit ? '按积分计费' : '不消耗积分'}</b></div>
+          <div><small>目录记忆</small><b>导出目录保存一次永久生效</b></div>
+          <div><small>积分门槛</small><b>当前无积分制（0 积分）</b></div>
         </div>
-        ${related.length ? `<h4>同一工作流空间</h4><div class="d-related">${related.map(r => { const rm = UNLOCK_META[r.unlockTier] || UNLOCK_META.free_forever; return `<button type="button" data-open="${esc(r.id)}"><span>${esc(r.icon)}</span>${esc(r.short || r.name)}<span class="tag ${rm.cls}">${esc(rm.label)}</span></button>`; }).join('')}</div>` : ''}
+        ${related.length ? `<h4>同一工作流空间</h4><div class="d-related">${related.map(r => { const rm = UNLOCK_META[r.unlockTier] || UNLOCK_META.free_forever; return `<button type="button" data-open="${esc(r.id)}"><span>${esc(r.icon)}</span>${esc(r.short || r.name)}<span class="tag ${r.comingSoon ? 'tag-soft' : rm.cls}">${esc(r.comingSoon ? '敬请期待' : rm.label)}</span></button>`; }).join('')}</div>` : ''}
       </div>
       <div class="d-cta"><div class="price">${price}</div>${ctas}</div>`;
 

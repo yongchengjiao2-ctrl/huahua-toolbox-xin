@@ -1015,85 +1015,114 @@ export default function TtsStudio(_props: ToolPageProps) {
 
   return (
     <div className={s.wrap}>
-      {/* Prominent Top Dual Engine Switcher Cards + Live Telemetry Bar */}
+      {/* Ultra-compact single-row toolbar so the full TTS Gradio interface fits comfortably on screen */}
       <div className={s.headerCard}>
-        <div className={s.engineCardsGrid} role="tablist" aria-label="TTS 配音 1 / 2 引擎切换卡片">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeEngine === "tts1"}
-            className={`${s.engineCard} ${activeEngine === "tts1" ? s.engineCardActive : ""}`}
-            onClick={() => handleSelectEngine("tts1")}
-          >
-            <div className={s.engineCardTop}>
-              <span className={s.engineCardTitle}>
-                <span className={`${s.statusDot} ${st1Badge.dot}`} />
-                <Mic size={16} style={{ color: "var(--tts-amber)" }} />
-                <span>TTS 配音 1 (Index-TTS2 情感克隆)</span>
-              </span>
-              <div className="hh-row hh-gap-1">
-                <Badge tone={st1Badge.tone} dot>
-                  {st1Badge.text}
-                </Badge>
-                {activeEngine === "tts1" && <Badge tone="accent">当前选中</Badge>}
-              </div>
-            </div>
-            <div className={s.engineCardDesc}>
-              <span>情感音色克隆 · 剧情细腻表达 · 打开即自动启动</span>
-              <span className="hh-mono">
-                :{st1?.port || 7860}
-                {st1?.preflight?.totalSizeGb ? ` · ${st1.preflight.totalSizeGb.toFixed(1)} GB` : ""}
-              </span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeEngine === "tts2"}
-            className={`${s.engineCard} ${activeEngine === "tts2" ? s.engineCardActive : ""}`}
-            onClick={() => handleSelectEngine("tts2")}
-          >
-            <div className={s.engineCardTop}>
-              <span className={s.engineCardTitle}>
-                <span className={`${s.statusDot} ${st2Badge.dot}`} />
-                <Sparkles size={16} style={{ color: "var(--tts-amber)" }} />
-                <span>TTS 配音 2 (VoxCPM2 极速合成)</span>
-              </span>
-              <div className="hh-row hh-gap-1">
-                <Badge tone={st2Badge.tone} dot>
-                  {st2Badge.text}
-                </Badge>
-                {activeEngine === "tts2" && <Badge tone="accent">当前选中</Badge>}
-              </div>
-            </div>
-            <div className={s.engineCardDesc}>
-              <span>极速配音合成 · 智能显存协同（支持与 TTS 1 双开自动启动）</span>
-              <span className="hh-mono">
-                :{st2?.port || 8808}
-                {st2?.preflight?.totalSizeGb ? ` · ${st2.preflight.totalSizeGb.toFixed(1)} GB` : ""}
-              </span>
-            </div>
-          </button>
-        </div>
-
         <div className={s.topRow}>
           <div className={s.telemetryCluster}>
+            <div className={s.engineTabs} role="tablist" aria-label="TTS 配音 1 / 2 引擎切换">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeEngine === "tts1"}
+                className={`${s.engineTab} ${activeEngine === "tts1" ? s.engineTabActive : ""}`}
+                onClick={() => handleSelectEngine("tts1")}
+                title={`TTS 配音 1 (Index-TTS2 · :${st1?.port || 7860}) · ${st1Badge.text}`}
+              >
+                <span className={`${s.statusDot} ${st1Badge.dot}`} />
+                <Mic size={14} />
+                <span>配音 1 · Index-TTS2</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeEngine === "tts2"}
+                className={`${s.engineTab} ${activeEngine === "tts2" ? s.engineTabActive : ""}`}
+                onClick={() => handleSelectEngine("tts2")}
+                title={`TTS 配音 2 (VoxCPM2 · :${st2?.port || 8808}) · ${st2Badge.text}`}
+              >
+                <span className={`${s.statusDot} ${st2Badge.dot}`} />
+                <Sparkles size={14} />
+                <span>配音 2 · VoxCPM2</span>
+              </button>
+            </div>
+
             <Badge tone={curBadge.tone} dot>
-              当前引擎：{activeEngine === "tts1" ? "TTS 配音 1 (Index-TTS2)" : "TTS 配音 2 (VoxCPM2)"} · {curBadge.text}
+              {curBadge.text}
             </Badge>
-            {curStatus?.activeDevice && isRunning && (
-              <Badge tone={curStatus.activeDevice === "cpu" ? "info" : "accent"}>
-                设备: {curStatus.activeDevice.toUpperCase()}
-              </Badge>
-            )}
+
             {gpu && (
               <span className={s.vramPill} title={gpu.reason || ""}>
-                <Cpu size={13} />
+                <Cpu size={12} />
                 {gpu.available
-                  ? `${gpu.name?.replace(/^NVIDIA GeForce\s+/i, "") || "GPU"} · ${gpu.usedGb}/${gpu.totalGb} GB`
-                  : "纯 CPU 环境"}
+                  ? `${gpu.name?.replace(/^NVIDIA GeForce\s+/i, "") || "GPU"} ${gpu.usedGb}/${gpu.totalGb}G`
+                  : "CPU"}
               </span>
+            )}
+
+            {activeEngine === "tts1" ? (
+              editingOutDir ? (
+                <div className={s.inlineEditRow}>
+                  <Input
+                    size="sm"
+                    mono
+                    value={outDirDraft}
+                    onChange={(e) => setOutDirDraft(e.target.value)}
+                    placeholder="D:\花花TTS配音\我的配音"
+                  />
+                  <Button size="sm" variant="primary" loading={savingOutDir} onClick={() => void handleSaveOutputDir()}>
+                    保存
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEditingOutDir(false)}>
+                    取消
+                  </Button>
+                </div>
+              ) : (
+                <div className="hh-row hh-gap-1" style={{ minWidth: 0 }}>
+                  <span className={s.pathCode} title={`配音输出目录：${curStatus?.outputDir || "未设置"}`}>
+                    输出: {curStatus?.outputDir || "默认目录"}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setOutDirDraft(curStatus?.outputDir || "");
+                      setEditingOutDir(true);
+                    }}
+                  >
+                    改目录
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<FolderOpen size={12} />}
+                    onClick={() => void handleOpenFolder("output")}
+                    title="打开输出目录"
+                  >
+                    打开
+                  </Button>
+                </div>
+              )
+            ) : (
+              <div className="hh-row hh-gap-1">
+                <div className={s.policySelect}>
+                  <Select
+                    size="sm"
+                    value={tts2Policy}
+                    onChange={(e) => setTts2Policy(e.target.value as DevicePolicy)}
+                    options={TTS2_POLICY_OPTIONS}
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<FolderOpen size={12} />}
+                  disabled={!curStatus?.activePath}
+                  onClick={() => void handleOpenFolder("model")}
+                  title="打开 VoxCPM2 模型目录"
+                >
+                  目录
+                </Button>
+              </div>
             )}
           </div>
 
@@ -1107,10 +1136,31 @@ export default function TtsStudio(_props: ToolPageProps) {
                 disabled={!preflight?.complete && !isStarting}
                 onClick={() => void handleStart()}
               >
-                {isStarting ? "模型自动加载中…" : "一键启动"}
+                {isStarting ? "加载中…" : "一键启动"}
               </Button>
             ) : (
               <>
+                <Button size="sm" icon={<RefreshCw size={13} />} onClick={handleReloadView}>
+                  刷新
+                </Button>
+                {inShell && poppedOut ? (
+                  <Button size="sm" variant="soft" icon={<Layers size={13} />} onClick={handleReDock}>
+                    停靠回内嵌
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="soft" icon={<Maximize2 size={13} />} onClick={handlePopoutWindow}>
+                    独立大窗
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<RotateCcw size={13} />}
+                  loading={busyAction === "restart"}
+                  onClick={() => void handleRestart()}
+                >
+                  重启
+                </Button>
                 <Button
                   size="sm"
                   variant="danger-ghost"
@@ -1120,31 +1170,6 @@ export default function TtsStudio(_props: ToolPageProps) {
                 >
                   停止
                 </Button>
-                <Button
-                  size="sm"
-                  icon={<RotateCcw size={13} />}
-                  loading={busyAction === "restart"}
-                  onClick={() => void handleRestart()}
-                >
-                  重启
-                </Button>
-              </>
-            )}
-
-            {isRunning && (
-              <>
-                <Button size="sm" icon={<RefreshCw size={13} />} onClick={handleReloadView}>
-                  刷新界面
-                </Button>
-                {inShell && poppedOut ? (
-                  <Button size="sm" variant="soft" icon={<Layers size={13} />} onClick={handleReDock}>
-                    停靠回工作台
-                  </Button>
-                ) : (
-                  <Button size="sm" variant="soft" icon={<Maximize2 size={13} />} onClick={handlePopoutWindow}>
-                    独立大窗
-                  </Button>
-                )}
               </>
             )}
 
@@ -1154,113 +1179,10 @@ export default function TtsStudio(_props: ToolPageProps) {
               icon={<Terminal size={13} />}
               onClick={() => setLogsOpen((v) => !v)}
             >
-              {logsOpen ? "收起日志" : "启动日志"}
-            </Button>
-
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<RefreshCw size={13} />}
-              onClick={() => void fetchStatus({ silent: true })}
-              title="刷新体检与运行状态"
-            >
-              刷新
+              {logsOpen ? "收起日志" : "日志"}
             </Button>
           </div>
         </div>
-
-        {/* Engine-specific control strip */}
-        {activeEngine === "tts1" ? (
-          <div className={s.subRow}>
-            <div className={s.subLeft}>
-              <span className={s.pathLabel}>配音输出目录（改目录免重启）：</span>
-              {editingOutDir ? (
-                <div className={s.inlineEditRow}>
-                  <Input
-                    size="sm"
-                    mono
-                    value={outDirDraft}
-                    onChange={(e) => setOutDirDraft(e.target.value)}
-                    placeholder="例如：D:\花花TTS配音\我的配音"
-                  />
-                  <Button size="sm" variant="primary" loading={savingOutDir} onClick={() => void handleSaveOutputDir()}>
-                    热切换应用
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setEditingOutDir(false)}>
-                    取消
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <span className={s.pathCode} title={curStatus?.outputDir || ""}>
-                    {curStatus?.outputDir || "待设置输出目录"}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setOutDirDraft(curStatus?.outputDir || "");
-                      setEditingOutDir(true);
-                    }}
-                  >
-                    切换目录
-                  </Button>
-                </>
-              )}
-              {curStatus?.patchAvailable && (
-                <Badge tone="success" title={curStatus.patchPath}>
-                  官方热切补丁就绪
-                </Badge>
-              )}
-            </div>
-            <div className={s.subRight}>
-              <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} onClick={() => void handleOpenFolder("output")}>
-                打开输出目录
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<FolderOpen size={13} />}
-                disabled={!curStatus?.activePath}
-                onClick={() => void handleOpenFolder("model")}
-              >
-                打开模型目录
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className={s.subRow}>
-            <div className={s.subLeft}>
-              <span className={s.pathLabel}>显存协同策略：</span>
-              <div className={s.policySelect}>
-                <Select
-                  size="sm"
-                  value={tts2Policy}
-                  onChange={(e) => setTts2Policy(e.target.value as DevicePolicy)}
-                  options={TTS2_POLICY_OPTIONS}
-                />
-              </div>
-              {preflight?.integrityVerified ? (
-                <Badge tone="success">
-                  <ShieldCheck size={12} /> distlib SHA-256 校验通过
-                </Badge>
-              ) : preflight?.integrityError ? (
-                <Badge tone="danger">安全校验异常</Badge>
-              ) : null}
-            </div>
-            <div className={s.subRight}>
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<FolderOpen size={13} />}
-                disabled={!curStatus?.activePath}
-                onClick={() => void handleOpenFolder("model")}
-              >
-                打开 VoxCPM 目录
-              </Button>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Collapsible live stdout/stderr log drawer */}
