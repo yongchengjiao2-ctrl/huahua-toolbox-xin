@@ -83,7 +83,7 @@ async function updaterRequest<T = any>(
     "Content-Type": "application/json",
   };
   const tok = useConn.getState().token;
-  if (tok) headers["Authorization"] = `Bearer ${tok}`;
+  if (tok) headers["X-Huahua-Remote-Authorization"] = `Bearer ${tok}`;
   const mid = resolveClientMachineId();
   if (mid) headers["X-Huahua-Machine-Id"] = mid;
 
@@ -128,13 +128,15 @@ interface UpdaterStore {
   savingConfig: boolean;
   selectingLocal: boolean;
   applyingUpdate: boolean;
+  autoInstallAfterDownload: boolean;
   lastError: string;
 
   fetchStatus: () => Promise<UpdateStatus | null>;
   fetchConfig: () => Promise<UpdaterConfig | null>;
   saveConfig: (patch: Partial<UpdaterConfig>) => Promise<UpdaterConfig | null>;
   checkNow: (opts?: { serverUrl?: string; channel?: string; silent?: boolean }) => Promise<UpdateStatus | null>;
-  startDownload: (opts?: { downloadUrl?: string; expectedSha256?: string }) => Promise<UpdateStatus | null>;
+  startDownload: (opts?: { downloadUrl?: string; expectedSha256?: string; autoInstall?: boolean }) => Promise<UpdateStatus | null>;
+  downloadAndInstallNow: () => Promise<void>;
   cancelDownload: () => Promise<UpdateStatus | null>;
   selectLocalPackage: (filePath: string) => Promise<UpdateStatus | null>;
   ignoreVersion: (version: string) => Promise<void>;
@@ -159,6 +161,7 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => {
   const applyStatusSnapshot = (st: UpdateStatus | null | undefined, clearErr = false) => {
     if (!st) return;
     const prev = get().status;
+    const shouldAutoApply = get().autoInstallAfterDownload;
     const hasUpdate = Boolean(st.hasUpdate);
     const latestVersion = st.release?.version || "";
     set({
@@ -178,6 +181,17 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => {
       ensurePolling();
     } else {
       stopPollTimer();
+      if (st.state === "ready_to_install" && shouldAutoApply) {
+        set({ autoInstallAfterDownload: false });
+        if (isInDesktopShell()) {
+          toast.success("新版本下载并校验完成，正在关闭当前窗口并自动打开新版本…");
+          void get().applyUpdate();
+          return;
+        }
+      }
+      if (st.state === "error" && shouldAutoApply) {
+        set({ autoInstallAfterDownload: false });
+      }
       if (prev && isActiveTransferState(prev.state)) {
         if (st.state === "ready_to_install") {
           toast.success("新版安装包下载完成且 SHA-256 校验通过，可立即一键更新重启");
@@ -205,6 +219,7 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => {
     savingConfig: false,
     selectingLocal: false,
     applyingUpdate: false,
+    autoInstallAfterDownload: false,
     lastError: "",
 
     stopPolling: () => stopPollTimer(),
@@ -316,7 +331,7 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => {
     },
 
     startDownload: async (opts = {}) => {
-      set({ lastError: "" });
+      set({ lastError: "", autoInstallAfterDownload: Boolean(opts.autoInstall) });
       try {
         const body: Record<string, any> = {};
         if (opts.downloadUrl) body.downloadUrl = opts.downloadUrl;
@@ -328,11 +343,14 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => {
         });
         if (res?.status) {
           applyStatusSnapshot(res.status, true);
-          ensurePolling();
+          if (isActiveTransferState(res.status.state)) {
+            ensurePolling();
+          }
           return res.status;
         }
         return get().status;
       } catch (e: any) {
+        set({ autoInstallAfterDownload: false });
         const payloadStatus = e instanceof ApiError ? (e.payload?.status as UpdateStatus | undefined) : undefined;
         if (payloadStatus) applyStatusSnapshot(payloadStatus);
         const msg = errMsg(e);
@@ -342,8 +360,24 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => {
       }
     },
 
+    downloadAndInstallNow: async () => {
+      const cur = get().status;
+      if (cur && cur.state === "ready_to_install" && cur.localFilePath) {
+        await get().applyUpdate();
+        return;
+      }
+      if (cur && isActiveTransferState(cur.state)) {
+        set({ autoInstallAfterDownload: true });
+        ensurePolling();
+        toast.info("正在下载新版本，下载完成后将自动关闭当前窗口并打开新版本…");
+        return;
+      }
+      await get().startDownload({ autoInstall: isInDesktopShell() });
+    },
+
     cancelDownload: async () => {
       stopPollTimer();
+      set({ autoInstallAfterDownload: false });
       try {
         const res = await updaterRequest<{ ok?: boolean; status?: UpdateStatus }>("/api/v1/updater/download/cancel", {
           method: "POST",

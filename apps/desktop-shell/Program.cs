@@ -22,8 +22,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.0.0")]
-[assembly: AssemblyFileVersion("6.9.0.0")]
+[assembly: AssemblyVersion("6.9.1.0")]
+[assembly: AssemblyFileVersion("6.9.1.0")]
 
 namespace HuahuaToolboxV6
 {
@@ -752,6 +752,7 @@ namespace HuahuaToolboxV6
                 {
                     queryParts.Add("remoteServer=" + Uri.EscapeDataString(remotePreset.Trim()));
                 }
+                queryParts.Add("_hhv=6.9.1");
                 if (queryParts.Count > 0)
                 {
                     targetUrl = targetUrl + "?" + string.Join("&", queryParts.ToArray());
@@ -887,14 +888,37 @@ namespace HuahuaToolboxV6
                 sharedWebViewEnv = env;
                 await webView.EnsureCoreWebView2Async(env);
                 await ConfigureWebViewBridgeAsync(webView.CoreWebView2);
+                int navRetries = 0;
                 webView.CoreWebView2.NavigationCompleted += delegate(object sender, CoreWebView2NavigationCompletedEventArgs e)
                 {
-                    if (!IsDisposed && e.IsSuccess)
+                    if (IsDisposed) return;
+                    if (e.IsSuccess)
                     {
                         bootSplash.StopAnimation();
                         bootSplash.Visible = false;
                         webView.Visible = true;
                         webView.BringToFront();
+                    }
+                    else if (navRetries < 2)
+                    {
+                        navRetries++;
+                        var retryTimer = new Timer { Interval = 450 };
+                        retryTimer.Tick += delegate
+                        {
+                            retryTimer.Stop();
+                            retryTimer.Dispose();
+                            try
+                            {
+                                if (!IsDisposed && webView != null && webView.CoreWebView2 != null)
+                                    webView.CoreWebView2.Navigate(targetUrl);
+                            }
+                            catch { }
+                        };
+                        retryTimer.Start();
+                    }
+                    else
+                    {
+                        bootSplash.SetErrorState("工作台页面载入失败（" + e.WebErrorStatus + "），请重新覆盖安装最新版安装包修复。");
                     }
                 };
                 webView.CoreWebView2.Navigate(targetUrl);
@@ -1749,7 +1773,28 @@ namespace HuahuaToolboxV6
                                 installerPath,
                                 expectedSha256,
                                 showMiniUi,
-                                delegate { StopCoreProcess(); },
+                                delegate
+                                {
+                                    shellClosing = true;
+                                    try { CleanupRuntimeStateFile(); } catch { }
+                                    try { DisposeTrayIcon(); } catch { }
+                                    try { DismissChatToast(); } catch { }
+                                    try { DisposeNativeHosts(); } catch { }
+                                    try { DisposeChildWindows(); } catch { }
+                                    try { DisposeDesktopPet(); } catch { }
+                                    try
+                                    {
+                                        var wv = webView;
+                                        webView = null;
+                                        if (wv != null && !wv.IsDisposed)
+                                        {
+                                            Controls.Remove(wv);
+                                            wv.Dispose();
+                                        }
+                                    }
+                                    catch { }
+                                    try { StopCoreProcess(); } catch { }
+                                },
                                 delegate(bool ok, string msg)
                                 {
                                     var resp = new Dictionary<string, object>();

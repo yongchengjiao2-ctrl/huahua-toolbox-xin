@@ -52,7 +52,7 @@ import (
 )
 
 // buildVersion is injected at compile time via -ldflags "-X main.buildVersion=..."
-var buildVersion = "6.9.0"
+var buildVersion = "6.9.1"
 
 type ctxKey int
 
@@ -3542,7 +3542,16 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 
 	if cfg.WebDir != "" {
 		fs := http.FileServer(http.Dir(cfg.WebDir))
-		mux.Handle("/", fs)
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			upath := r.URL.Path
+			ext := strings.ToLower(filepath.Ext(upath))
+			if upath == "/" || ext == "" || ext == ".html" || ext == ".js" || ext == ".mjs" || ext == ".css" || ext == ".json" {
+				w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+				w.Header().Set("Pragma", "no-cache")
+				w.Header().Set("Expires", "0")
+			}
+			fs.ServeHTTP(w, r)
+		})
 	} else {
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")

@@ -9,7 +9,7 @@ window.HH = window.HH || {};
 
 HH.brand = {
   name: '花花工具箱',
-  version: '6.9',
+  version: '6.9.1',
   mascot: '金渐层小猫 · 花花',
   pluginsCount: 108,
   petsCount: 478
@@ -86,11 +86,11 @@ HH.mainPackage = {
   name: '花花工具箱 客户端安装包',
   file: 'HuahuaToolbox-Setup-x64.exe',
   url: '/api/v1/site/download/latest',
-  size: '62.0 MB',
-  ver: 'v6.9.0 正式版',
+  size: '180.9 MB',
+  ver: 'v6.9.1 正式版',
   date: '2026-12-09',
   sha256: '', // 实时优先从 /api/v1/site/public-info 动态同步服务端最新安装包 SHA-256 与精确体积
-  sha: 'SHA-256 增量校验 · 卸载保留个人数据 · 支持客户端一键检查更新',
+  sha: '自动弹窗检测更新 · 一键下载关闭并自动打开新版 · 零白屏无锁覆盖升级',
   os: 'Windows 10 1809+ / Windows 11 · x64'
 };
 
@@ -325,6 +325,11 @@ HH.accents = [
 ];
 
 HH.changelog = [
+  { ver: '6.9.1', date: '2026-12', title: '花花工具箱 6.9.1 正式版 · 启动自动弹窗提示更新、一键下载关闭重启与零白屏无锁覆盖修复', items: [
+    '启动自动检测并弹窗提示新版本：点击「立即一键更新」即可自动完成高速下载、自动关闭当前窗口并直接打开新版本',
+    '彻底修复云端账号登录态下软件内检查/下载更新 401 失败的问题',
+    '彻底根治覆盖更新失败与重开白屏：安装器全目录进程树无遗漏释放 + NTFS 占用文件智能改名替换 + 先完整写入新文件再清理旧分包 + 自动刷新 WebView2 缓存'
+  ] },
   { ver: '6.9', date: '2026-12', title: '花花工具箱 6.9 正式版 · 首月全功能免费无积分、接入 www.aiyou.love 与核心体验全面打磨', items: [
     '首月全功能免费开放 & 暂不启用积分制：所有已上线模块零积分、零试用次数门槛畅享；官网与桌面客户端版本信息及「检查花花版本」实时同步（支持官方源 + GitHub 双通道校验更新）',
     '正式接入 www.aiyou.love 生态站：集齐 AIYOUCODEX / AIYOUDSH 两大 Agent 拓展插件、900+ 部解析作品与「AI 有戏」专属采集，SKILLS 以多维实战测评方式直观呈现',

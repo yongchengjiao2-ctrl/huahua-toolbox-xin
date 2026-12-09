@@ -83,7 +83,10 @@ func (m *Manager) handleCheck(w http.ResponseWriter, r *http.Request) {
 		writeErrJSON(w, http.StatusBadRequest, "检查更新请求 JSON 格式无效")
 		return
 	}
-	req.AuthHeader = strings.TrimSpace(r.Header.Get("Authorization"))
+	req.AuthHeader = strings.TrimSpace(r.Header.Get("X-Huahua-Remote-Authorization"))
+	if req.AuthHeader == "" {
+		req.AuthHeader = strings.TrimSpace(r.Header.Get("Authorization"))
+	}
 
 	st, err := m.Check(r.Context(), req)
 	if err != nil {
@@ -114,7 +117,10 @@ func (m *Manager) handleDownload(w http.ResponseWriter, r *http.Request) {
 		writeErrJSON(w, http.StatusBadRequest, "下载更新请求 JSON 格式无效")
 		return
 	}
-	req.AuthHeader = strings.TrimSpace(r.Header.Get("Authorization"))
+	req.AuthHeader = strings.TrimSpace(r.Header.Get("X-Huahua-Remote-Authorization"))
+	if req.AuthHeader == "" {
+		req.AuthHeader = strings.TrimSpace(r.Header.Get("Authorization"))
+	}
 
 	st, err := m.StartDownload(r.Context(), req)
 	if err != nil {

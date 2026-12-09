@@ -186,17 +186,12 @@ namespace HuahuaToolboxV6
                         return;
                     }
 
-                    // If installer resides inside targetDir, copy to %TEMP% so the installer never overwrites itself.
-                    string launchInstallerPath = fullInstaller;
-                    string targetPrefix = fullTarget + Path.DirectorySeparatorChar;
-                    if (fullInstaller.StartsWith(targetPrefix, StringComparison.OrdinalIgnoreCase))
-                    {
-                        string tempCopy = Path.Combine(
-                            Path.GetTempPath(),
-                            "HuahuaToolbox-Update-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture) + ".exe");
-                        File.Copy(fullInstaller, tempCopy, true);
-                        launchInstallerPath = tempCopy;
-                    }
+                    // Always copy installer to %TEMP% so the running updater is completely decoupled from targetDir & dataDir.
+                    string tempCopy = Path.Combine(
+                        Path.GetTempPath(),
+                        "HuahuaToolbox-Update-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture) + ".exe");
+                    File.Copy(fullInstaller, tempCopy, true);
+                    string launchInstallerPath = tempCopy;
 
                     int currentPid = Process.GetCurrentProcess().Id;
                     string cliArgs = string.Format(
@@ -208,7 +203,7 @@ namespace HuahuaToolboxV6
 
                     var psi = new ProcessStartInfo(launchInstallerPath, cliArgs)
                     {
-                        WorkingDirectory = Path.GetDirectoryName(launchInstallerPath),
+                        WorkingDirectory = Path.GetTempPath(),
                         UseShellExecute = true
                     };
                     Process launched = Process.Start(psi);
@@ -219,20 +214,30 @@ namespace HuahuaToolboxV6
                     }
                     try { launched.Dispose(); } catch { }
 
-                    // Notify web UI, gracefully shut down core-engine, then exit main shell after 250ms.
+                    // Schedule a hard background exit failsafe so no lingering thread or modal can block --wait-pid.
+                    var hardExitThread = new System.Threading.Thread(delegate()
+                    {
+                        try { System.Threading.Thread.Sleep(950); } catch { }
+                        try { Environment.Exit(0); } catch { }
+                    });
+                    hardExitThread.IsBackground = true;
+                    hardExitThread.Start();
+
+                    // Notify web UI, immediately hide main window, tear down WebView2 & core-engine, and close cleanly.
                     if (ownerShell != null && !ownerShell.IsDisposed && ownerShell.IsHandleCreated)
                     {
                         ownerShell.BeginInvoke(new Action(delegate
                         {
                             if (notifyWebCallback != null)
                             {
-                                notifyWebCallback(true, "已启动更新程序，正在关闭主窗口并完成原地升级，完成后将自动重启花花工具箱…");
+                                try { notifyWebCallback(true, "已启动更新程序，正在关闭当前窗口并打开新版本…"); } catch { }
                             }
+                            try { ownerShell.Hide(); } catch { }
                             if (shutdownCoreCallback != null)
                             {
                                 try { shutdownCoreCallback(); } catch { }
                             }
-                            var exitTimer = new Timer { Interval = 250 };
+                            var exitTimer = new Timer { Interval = 120 };
                             exitTimer.Tick += delegate
                             {
                                 exitTimer.Stop();
@@ -261,6 +266,7 @@ namespace HuahuaToolboxV6
                         {
                             try { shutdownCoreCallback(); } catch { }
                         }
+                        try { Application.Exit(); } catch { }
                     }
                 }
                 catch (Exception ex)

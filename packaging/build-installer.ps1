@@ -1,5 +1,5 @@
 param(
-    [string]$AppVersion = "6.9.0"
+    [string]$AppVersion = "6.9.1"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot

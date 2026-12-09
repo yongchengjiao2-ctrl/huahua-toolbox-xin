@@ -68,13 +68,20 @@ function legacyContractPlugin(): Plugin {
             throw new Error(`[huahua] 构建产物缺少约定文件 ${required}（后端集成测试依赖）`);
           }
         }
+        const buildTag = `691_${Date.now().toString(36)}`;
         const tags = [
           `<link rel="modulepreload" href="/m8.js" />`,
           `<link rel="stylesheet" href="/m8.css" />`,
           `<link rel="modulepreload" href="/m10_overseas.js" />`,
           `<link rel="stylesheet" href="/m10_overseas.css" />`,
         ].filter((t) => !html.includes(t.match(/href="([^"]+)"/)![1] + '"'));
-        return html.replace("</head>", `    ${tags.join("\n    ")}\n  </head>`);
+        let out = html.replace("</head>", `    ${tags.join("\n    ")}\n  </head>`);
+        out = out.replace(
+          /(\b(?:src|href)="\/(?:app\.js|app\.css|m8\.js|m8\.css|m10_overseas\.js|m10_overseas\.css))"/g,
+          `$1?v=${buildTag}"`
+        );
+        const selfHealScript = `<script>(function(){var K="hh_chunk_recover_ts";function recover(){try{var last=Number(sessionStorage.getItem(K)||"0"),now=Date.now();if(now-last<15000)return;sessionStorage.setItem(K,String(now));var u=new URL(location.href);u.searchParams.set("_bust",String(now));location.replace(u.toString());}catch(e){}}window.addEventListener("vite:preloadError",function(ev){if(ev&&ev.preventDefault)ev.preventDefault();recover();});window.addEventListener("error",function(ev){var t=ev&&ev.target;if(t&&(t.tagName==="SCRIPT"||t.tagName==="LINK"))recover();},true);})();</script>`;
+        return out.replace("<head>", `<head>\n    ${selfHealScript}`);
       },
     },
   };

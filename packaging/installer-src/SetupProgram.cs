@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.0.0")]
-[assembly: AssemblyFileVersion("6.9.0.0")]
+[assembly: AssemblyVersion("6.9.1.0")]
+[assembly: AssemblyFileVersion("6.9.1.0")]
 
 namespace HuahuaSetup
 {
@@ -55,6 +55,7 @@ namespace HuahuaSetup
         public const int CS_DROPSHADOW = 0x00020000;
         public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         public const int DWMWCP_ROUND = 2;
+        public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
         [DllImport("user32.dll")]
         public static extern bool ReleaseCapture();
@@ -76,6 +77,41 @@ namespace HuahuaSetup
 
         [DllImport("user32.dll")]
         private static extern uint GetDpiForSystem();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
+
+        public static string TryGetProcessImagePath(int pid)
+        {
+            if (pid <= 0) return "";
+            IntPtr hProc = IntPtr.Zero;
+            try
+            {
+                hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+                if (hProc == IntPtr.Zero) return "";
+                var sb = new StringBuilder(1024);
+                int cap = sb.Capacity;
+                if (QueryFullProcessImageName(hProc, 0, sb, ref cap) && cap > 0)
+                {
+                    return sb.ToString(0, cap);
+                }
+            }
+            catch { }
+            finally
+            {
+                if (hProc != IntPtr.Zero)
+                {
+                    try { CloseHandle(hProc); } catch { }
+                }
+            }
+            return "";
+        }
 
         public static float GetSystemDpiScale()
         {
@@ -528,9 +564,11 @@ namespace HuahuaSetup
                     }
                 }
 
-                // Package is 100% verified intact! Now stop any running instance inside targetDir before updating files.
+                // Package is 100% verified intact! Stop ALL running processes inside targetDir before updating files.
                 StopProcessesInDirectory(targetDir);
                 Directory.CreateDirectory(targetDir);
+                PurgeStaleSetupTrashFiles(targetDir);
+                ClearStaleWebView2HttpCache();
 
                 var summary = new InstallSummary
                 {
@@ -539,50 +577,41 @@ namespace HuahuaSetup
                     EstimatedSizeKB = Math.Max(1L, totalBytes / 1024L)
                 };
 
-                // Handle existing installation upgrade: backup managed-files.sha256 -> previous-managed-files.sha256
-                // and remove ONLY unmodified obsolete managed files!
+                // Read existing managed-files.sha256 into memory WITHOUT deleting old files yet!
+                // Deleting old ui/chunks/* BEFORE writing new files would break the existing installation if any file is locked.
                 string currentManifestDiskPath = Path.Combine(targetDir, ManifestFileName);
+                string oldManifestText = null;
+                Dictionary<string, string> oldManifest = null;
                 if (File.Exists(currentManifestDiskPath))
                 {
                     summary.IsUpgrade = true;
-                    ReportProgress(onProgress, "检测到已有版本，正在平滑清理废弃受管文件…", 42);
-
-                    string oldManifestText = File.ReadAllText(currentManifestDiskPath, Encoding.UTF8);
-                    Dictionary<string, string> oldManifest = ParseManifestText(oldManifestText);
-
-                    string prevBackupPath = Path.Combine(targetDir, PreviousManifestFileName);
-                    File.Copy(currentManifestDiskPath, prevBackupPath, true);
-
-                    foreach (KeyValuePair<string, string> oldItem in oldManifest)
+                    try
                     {
-                        if (newManifest.ContainsKey(oldItem.Key))
-                            continue;
-
-                        string oldFullPath = ResolveSafeTargetPath(targetDir, oldItem.Key);
-                        if (!File.Exists(oldFullPath))
-                            continue;
-
-                        string diskHash = ComputeFileSha256(oldFullPath);
-                        if (string.Equals(diskHash, oldItem.Value, StringComparison.OrdinalIgnoreCase))
-                        {
-                            // Unmodified deprecated file from previous release -> safe to delete
-                            File.Delete(oldFullPath);
-                            PruneEmptyParentDirectories(Path.GetDirectoryName(oldFullPath), targetDir);
-                            summary.RemovedObsoleteFiles++;
-                        }
-                        else
-                        {
-                            // User customized/modified this file -> strictly preserve!
-                            summary.PreservedModifiedFiles++;
-                        }
+                        oldManifestText = File.ReadAllText(currentManifestDiskPath, Encoding.UTF8);
+                        oldManifest = ParseManifestText(oldManifestText);
+                    }
+                    catch
+                    {
+                        oldManifestText = null;
+                        oldManifest = null;
                     }
                 }
 
-                ReportProgress(onProgress, "正在展开程序核心与 108 项内置插件…", 45);
+                ReportProgress(onProgress, "正在展开程序核心与 108 项内置插件…", 44);
+
+                // Sort extraction order so ui/chunks/* and binaries land on disk BEFORE entrypoints (ui/app.css, ui/app.js, ui/index.html).
+                var orderedItems = new List<KeyValuePair<string, string>>(newManifest);
+                orderedItems.Sort(delegate(KeyValuePair<string, string> a, KeyValuePair<string, string> b)
+                {
+                    int pa = GetInstallOrderPriority(a.Key);
+                    int pb = GetInstallOrderPriority(b.Key);
+                    if (pa != pb) return pa.CompareTo(pb);
+                    return string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase);
+                });
 
                 // Extract new/changed files incrementally, skipping files whose on-disk SHA-256 already matches!
                 int processed = 0;
-                foreach (KeyValuePair<string, string> item in newManifest)
+                foreach (KeyValuePair<string, string> item in orderedItems)
                 {
                     string relPath = item.Key;
                     string expectedHash = item.Value;
@@ -590,17 +619,24 @@ namespace HuahuaSetup
 
                     if (File.Exists(fullDest))
                     {
-                        string existingDiskHash = ComputeFileSha256(fullDest);
-                        if (string.Equals(existingDiskHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                        try
                         {
-                            summary.SkippedUnchangedFiles++;
-                            processed++;
-                            if (processed % 12 == 0 || processed == newManifest.Count)
+                            string existingDiskHash = ComputeFileSha256(fullDest);
+                            if (string.Equals(existingDiskHash, expectedHash, StringComparison.OrdinalIgnoreCase))
                             {
-                                int pctSkip = 45 + (processed * 45 / Math.Max(1, newManifest.Count));
-                                ReportProgress(onProgress, "正在展开程序核心与内置插件 (" + processed + "/" + newManifest.Count + ")…", pctSkip);
+                                summary.SkippedUnchangedFiles++;
+                                processed++;
+                                if (processed % 12 == 0 || processed == newManifest.Count)
+                                {
+                                    int pctSkip = 44 + (processed * 44 / Math.Max(1, newManifest.Count));
+                                    ReportProgress(onProgress, "正在展开程序核心与内置插件 (" + processed + "/" + newManifest.Count + ")…", pctSkip);
+                                }
+                                continue;
                             }
-                            continue;
+                        }
+                        catch
+                        {
+                            // If existing file cannot be read right now, fall through to atomic replace with retry.
                         }
                     }
 
@@ -611,7 +647,7 @@ namespace HuahuaSetup
                     }
 
                     string tmpDest = fullDest + ".setup.tmp";
-                    if (File.Exists(tmpDest)) File.Delete(tmpDest);
+                    try { if (File.Exists(tmpDest)) File.Delete(tmpDest); } catch { }
                     archiveFiles[relPath].ExtractToFile(tmpDest, true);
 
                     string writtenHash = ComputeFileSha256(tmpDest);
@@ -621,22 +657,67 @@ namespace HuahuaSetup
                         throw new InvalidDataException("释放后磁盘文件 SHA-256 校验失败: " + relPath);
                     }
 
-                    ReplaceDiskFileWithRetry(tmpDest, fullDest);
+                    ReplaceDiskFileWithRetry(tmpDest, fullDest, targetDir);
                     summary.WrittenFiles++;
 
                     processed++;
                     if (processed % 6 == 0 || processed == newManifest.Count)
                     {
-                        int pct = 45 + (processed * 45 / Math.Max(1, newManifest.Count));
+                        int pct = 44 + (processed * 44 / Math.Max(1, newManifest.Count));
                         ReportProgress(onProgress, "正在展开程序核心与内置插件 (" + processed + "/" + newManifest.Count + ")…", pct);
                     }
                 }
 
-                // Atomically write authoritative managed-files.sha256
+                // Atomically write authoritative managed-files.sha256 AFTER 100% of new files are safely written!
+                if (!string.IsNullOrEmpty(oldManifestText))
+                {
+                    try
+                    {
+                        string prevBackupPath = Path.Combine(targetDir, PreviousManifestFileName);
+                        File.WriteAllText(prevBackupPath, oldManifestText, new UTF8Encoding(false));
+                    }
+                    catch { }
+                }
                 string tmpManifest = currentManifestDiskPath + ".setup.tmp";
                 File.WriteAllText(tmpManifest, manifestContent, new UTF8Encoding(false));
-                if (File.Exists(currentManifestDiskPath)) File.Delete(currentManifestDiskPath);
-                File.Move(tmpManifest, currentManifestDiskPath);
+                ReplaceDiskFileWithRetry(tmpManifest, currentManifestDiskPath, targetDir);
+
+                // Now safely remove unmodified obsolete files from the previous version (best-effort, never failing completed install).
+                if (oldManifest != null && oldManifest.Count > 0)
+                {
+                    ReportProgress(onProgress, "正在平滑清理旧版废弃缓存文件…", 91);
+                    foreach (KeyValuePair<string, string> oldItem in oldManifest)
+                    {
+                        if (newManifest.ContainsKey(oldItem.Key))
+                            continue;
+
+                        try
+                        {
+                            string oldFullPath = ResolveSafeTargetPath(targetDir, oldItem.Key);
+                            if (!File.Exists(oldFullPath))
+                                continue;
+
+                            string diskHash = ComputeFileSha256(oldFullPath);
+                            if (string.Equals(diskHash, oldItem.Value, StringComparison.OrdinalIgnoreCase))
+                            {
+                                File.SetAttributes(oldFullPath, FileAttributes.Normal);
+                                File.Delete(oldFullPath);
+                                PruneEmptyParentDirectories(Path.GetDirectoryName(oldFullPath), targetDir);
+                                summary.RemovedObsoleteFiles++;
+                            }
+                            else
+                            {
+                                summary.PreservedModifiedFiles++;
+                            }
+                        }
+                        catch
+                        {
+                            // Ignore stray read locks on deprecated files; new version is already 100% intact.
+                        }
+                    }
+                }
+
+                PurgeStaleSetupTrashFiles(targetDir);
 
                 ReportProgress(onProgress, "正在配置快捷方式与卸载登记…", 94);
                 WriteUninstallRegistry(targetDir, (int)Math.Min(int.MaxValue, summary.EstimatedSizeKB));
@@ -734,7 +815,7 @@ namespace HuahuaSetup
                 string uninstallExe = Path.Combine(targetDir, "Uninstall.exe");
 
                 key.SetValue("DisplayName", ShortcutDisplayName, RegistryValueKind.String);
-                key.SetValue("DisplayVersion", "6.9.0", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", "6.9.1", RegistryValueKind.String);
                 key.SetValue("Publisher", "Huahua Studio", RegistryValueKind.String);
                 key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", mainExe, RegistryValueKind.String);
@@ -898,10 +979,86 @@ namespace HuahuaSetup
             }
         }
 
-        private static void ReplaceDiskFileWithRetry(string tmpDest, string fullDest)
+        private static int GetInstallOrderPriority(string normRelPath)
+        {
+            if (string.IsNullOrEmpty(normRelPath)) return 0;
+            if (string.Equals(normRelPath, "ui/index.html", StringComparison.OrdinalIgnoreCase)) return 30;
+            if (string.Equals(normRelPath, "ui/app.js", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(normRelPath, "ui/app.css", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(normRelPath, "ui/m8.js", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(normRelPath, "ui/m10_overseas.js", StringComparison.OrdinalIgnoreCase))
+            {
+                return 20;
+            }
+            if (normRelPath.StartsWith("ui/chunks/", StringComparison.OrdinalIgnoreCase)) return 5;
+            return 10;
+        }
+
+        private static void PurgeStaleSetupTrashFiles(string targetDir)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(targetDir) || !Directory.Exists(targetDir)) return;
+                foreach (string oldTrash in Directory.GetFiles(targetDir, "*.setup.old.*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        File.SetAttributes(oldTrash, FileAttributes.Normal);
+                        File.Delete(oldTrash);
+                    }
+                    catch { }
+                }
+                foreach (string oldTmp in Directory.GetFiles(targetDir, "*.setup.tmp", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        File.SetAttributes(oldTmp, FileAttributes.Normal);
+                        File.Delete(oldTmp);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        private static void ClearStaleWebView2HttpCache()
+        {
+            // Wipe ONLY transient HTTP/JS Code Cache inside %LOCALAPPDATA%\HuahuaToolboxV6\webview-profile
+            // while strictly preserving Local Storage, Cookies, IndexedDB, and user preferences!
+            try
+            {
+                string profileRoot = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "HuahuaToolboxV6",
+                    "webview-profile",
+                    "EBWebView",
+                    "Default");
+                if (!Directory.Exists(profileRoot)) return;
+                string[] cacheFolders = new[]
+                {
+                    Path.Combine(profileRoot, "Cache"),
+                    Path.Combine(profileRoot, "Code Cache"),
+                    Path.Combine(profileRoot, "GPUCache")
+                };
+                foreach (string cf in cacheFolders)
+                {
+                    try
+                    {
+                        if (Directory.Exists(cf))
+                        {
+                            Directory.Delete(cf, true);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        private static void ReplaceDiskFileWithRetry(string tmpDest, string fullDest, string targetDir)
         {
             Exception lastErr = null;
-            for (int attempt = 0; attempt < 5; attempt++)
+            for (int attempt = 0; attempt < 12; attempt++)
             {
                 try
                 {
@@ -916,9 +1073,50 @@ namespace HuahuaSetup
                 catch (Exception ex)
                 {
                     lastErr = ex;
-                    if (attempt < 4)
+                    if (!string.IsNullOrWhiteSpace(targetDir) && (attempt == 1 || attempt == 4 || attempt == 8))
                     {
-                        Thread.Sleep(150 * (attempt + 1));
+                        try { StopProcessesInDirectory(targetDir); } catch { }
+                    }
+
+                    // Windows NTFS in-use executable/DLL rename fallback:
+                    // Even when Windows Defender or Explorer temporarily maps an .exe/.dll image section,
+                    // renaming the existing directory entry to .setup.old.<id> succeeds and frees fullDest immediately!
+                    if (attempt >= 1)
+                    {
+                        string trashPath = fullDest + ".setup.old." + Guid.NewGuid().ToString("N").Substring(0, 8);
+                        try
+                        {
+                            if (File.Exists(fullDest))
+                            {
+                                try { File.SetAttributes(fullDest, FileAttributes.Normal); } catch { }
+                                File.Move(fullDest, trashPath);
+                            }
+                            File.Move(tmpDest, fullDest);
+                            try { File.Delete(trashPath); } catch { }
+                            return;
+                        }
+                        catch
+                        {
+                            // If rename failed because fullDest wasn't moved yet, keep retrying after backoff.
+                            if (!File.Exists(fullDest) && File.Exists(trashPath) && File.Exists(tmpDest))
+                            {
+                                try
+                                {
+                                    File.Move(tmpDest, fullDest);
+                                    try { File.Delete(trashPath); } catch { }
+                                    return;
+                                }
+                                catch
+                                {
+                                    try { File.Move(trashPath, fullDest); } catch { }
+                                }
+                            }
+                        }
+                    }
+
+                    if (attempt < 11)
+                    {
+                        Thread.Sleep(150 * Math.Min(5, attempt + 1));
                     }
                 }
             }
@@ -928,32 +1126,56 @@ namespace HuahuaSetup
             }
         }
 
+        private static void ForceKillProcessTree(int pid)
+        {
+            if (pid <= 0 || pid == Process.GetCurrentProcess().Id) return;
+            try
+            {
+                var psi = new ProcessStartInfo("taskkill.exe", "/F /T /PID " + pid.ToString(CultureInfo.InvariantCulture))
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                using (Process tk = Process.Start(psi))
+                {
+                    if (tk != null) tk.WaitForExit(2500);
+                }
+            }
+            catch { }
+            try
+            {
+                using (Process p = Process.GetProcessById(pid))
+                {
+                    if (!p.HasExited)
+                    {
+                        p.Kill();
+                        p.WaitForExit(1500);
+                    }
+                }
+            }
+            catch { }
+        }
+
         internal static void WaitForTargetProcessExit(int waitPid, string targetDir, Action<string, int> onProgress)
         {
-            if (waitPid > 0)
+            if (waitPid > 0 && waitPid != Process.GetCurrentProcess().Id)
             {
-                ReportProgress(onProgress, "等待旧程序退出…", 4);
-                const int maxWaitMs = 20000;
+                ReportProgress(onProgress, "正在关闭旧版窗口…", 4);
+                const int gracefulWaitMs = 3600;
                 const int pollMs = 200;
                 int waitedMs = 0;
+                bool stillRunning = false;
 
-                while (waitedMs < maxWaitMs)
+                while (waitedMs < gracefulWaitMs)
                 {
-                    bool stillRunning = false;
+                    stillRunning = false;
                     try
                     {
                         using (Process targetProc = Process.GetProcessById(waitPid))
                         {
                             stillRunning = !targetProc.HasExited;
                         }
-                    }
-                    catch (ArgumentException)
-                    {
-                        stillRunning = false;
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        stillRunning = false;
                     }
                     catch
                     {
@@ -965,18 +1187,22 @@ namespace HuahuaSetup
 
                     Thread.Sleep(pollMs);
                     waitedMs += pollMs;
-                    int waitPct = 4 + Math.Min(8, (waitedMs * 8) / maxWaitMs);
-                    ReportProgress(onProgress, "等待旧程序退出…", waitPct);
+                    int waitPct = 4 + Math.Min(8, (waitedMs * 8) / gracefulWaitMs);
+                    ReportProgress(onProgress, "正在关闭旧版窗口…", waitPct);
                 }
 
-                // 300ms handle release buffer after target process exits.
-                Thread.Sleep(300);
+                if (stillRunning)
+                {
+                    ForceKillProcessTree(waitPid);
+                }
+
+                Thread.Sleep(250);
             }
 
-            // Gently wait for / terminate ONLY core-engine.exe instances belonging to targetDir.
             if (!string.IsNullOrWhiteSpace(targetDir))
             {
                 WaitOrStopCoreEngineInDirectory(targetDir, onProgress);
+                StopProcessesInDirectory(targetDir);
             }
         }
 
@@ -992,8 +1218,8 @@ namespace HuahuaSetup
                 return;
             }
 
-            // Give any core-engine.exe inside targetDir up to 2 seconds to finish graceful --watch-stdin exit.
-            for (int waitRound = 0; waitRound < 10; waitRound++)
+            int selfPid = Process.GetCurrentProcess().Id;
+            for (int waitRound = 0; waitRound < 8; waitRound++)
             {
                 bool anyInDir = false;
                 try
@@ -1004,8 +1230,12 @@ namespace HuahuaSetup
                         {
                             try
                             {
-                                if (p.HasExited) continue;
-                                string exePath = p.MainModule != null ? p.MainModule.FileName : "";
+                                if (p.Id == selfPid || p.HasExited) continue;
+                                string exePath = NativeWin32.TryGetProcessImagePath(p.Id);
+                                if (string.IsNullOrEmpty(exePath))
+                                {
+                                    try { exePath = p.MainModule != null ? p.MainModule.FileName : ""; } catch { }
+                                }
                                 if (!string.IsNullOrEmpty(exePath) &&
                                     Path.GetFullPath(exePath).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                                 {
@@ -1019,33 +1249,11 @@ namespace HuahuaSetup
                 catch { }
 
                 if (!anyInDir) return;
-                Thread.Sleep(200);
+                Thread.Sleep(180);
             }
 
-            ReportProgress(onProgress, "正在清理目标目录残留内核进程…", 13);
-            try
-            {
-                foreach (Process p in Process.GetProcessesByName("core-engine"))
-                {
-                    using (p)
-                    {
-                        try
-                        {
-                            if (p.HasExited) continue;
-                            string exePath = p.MainModule != null ? p.MainModule.FileName : "";
-                            if (!string.IsNullOrEmpty(exePath) &&
-                                Path.GetFullPath(exePath).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                            {
-                                p.Kill();
-                                p.WaitForExit(2000);
-                            }
-                        }
-                        catch { }
-                    }
-                }
-            }
-            catch { }
-            Thread.Sleep(150);
+            ReportProgress(onProgress, "正在释放后台服务与插件句柄…", 13);
+            StopProcessesInDirectory(targetDir);
         }
 
         internal static string GetRuntimeInstallQueuePath()
@@ -1163,33 +1371,54 @@ namespace HuahuaSetup
 
         private static void StopProcessesInDirectory(string targetDir)
         {
-            string prefix = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            string[] names = new[] { "HuahuaToolbox", "HuahuaFilm", "core-engine" };
-            foreach (string procName in names)
+            if (string.IsNullOrWhiteSpace(targetDir)) return;
+            string prefix;
+            try
             {
-                try
+                prefix = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            }
+            catch
+            {
+                return;
+            }
+
+            int selfPid = Process.GetCurrentProcess().Id;
+            var pidsToKill = new List<int>();
+            try
+            {
+                foreach (Process p in Process.GetProcesses())
                 {
-                    foreach (Process p in Process.GetProcessesByName(procName))
+                    using (p)
                     {
-                        using (p)
+                        try
                         {
-                            try
+                            int pid = p.Id;
+                            if (pid <= 4 || pid == selfPid) continue;
+                            string exePath = NativeWin32.TryGetProcessImagePath(pid);
+                            if (string.IsNullOrEmpty(exePath))
                             {
-                                string exePath = p.MainModule != null ? p.MainModule.FileName : "";
-                                if (!string.IsNullOrEmpty(exePath) &&
-                                    Path.GetFullPath(exePath).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                                {
-                                    p.Kill();
-                                    p.WaitForExit(2000);
-                                }
+                                try { exePath = p.MainModule != null ? p.MainModule.FileName : ""; } catch { }
                             }
-                            catch { }
+                            if (!string.IsNullOrEmpty(exePath) &&
+                                Path.GetFullPath(exePath).StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                            {
+                                pidsToKill.Add(pid);
+                            }
                         }
+                        catch { }
                     }
                 }
-                catch { }
             }
-            Thread.Sleep(80);
+            catch { }
+
+            foreach (int pid in pidsToKill)
+            {
+                ForceKillProcessTree(pid);
+            }
+            if (pidsToKill.Count > 0)
+            {
+                Thread.Sleep(250);
+            }
         }
 
         private static void ReportProgress(Action<string, int> cb, string msg, int pct)

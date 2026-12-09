@@ -195,8 +195,7 @@ async function runStartupAutoUpdateCheck() {
     if (!st) return;
     if (st.autoCheckOnStartup === false) return;
     const serverUrl = st.effectiveServerUrl || resolveSuggestedServerUrl();
-    if (!serverUrl) return;
-    const checked = await store.checkNow({ serverUrl, silent: true });
+    const checked = await store.checkNow({ serverUrl: serverUrl || undefined, silent: true });
     if (
       checked &&
       checked.hasUpdate &&
@@ -205,13 +204,10 @@ async function runStartupAutoUpdateCheck() {
       startupUpdateNotifiedVersion !== checked.release.version
     ) {
       startupUpdateNotifiedVersion = checked.release.version;
-      toast.info(`发现花花工具箱新版本 v${checked.release.version}，支持软件内下载并一键原地更新。`, {
-        title: "发现新版本",
-        duration: 8500,
-        action: {
-          label: "立即查看",
-          onClick: () => useUi.getState().openSheet("check-update"),
-        },
+      useUi.getState().openSheet("check-update");
+      toast.info(`发现花花工具箱新版本 v${checked.release.version}，点击「立即一键更新」即可自动下载并重启进入新版。`, {
+        title: `发现新版本 v${checked.release.version}`,
+        duration: 9000,
       });
     }
   } catch {
@@ -243,5 +239,5 @@ onWorkspaceReady(async () => {
 
   startupUpdateCheckTimer = window.setTimeout(() => {
     void runStartupAutoUpdateCheck();
-  }, 3000);
+  }, 1200);
 });

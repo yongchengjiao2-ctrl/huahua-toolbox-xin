@@ -942,7 +942,14 @@ func (s *Service) AuthenticateRequest(r *http.Request) (*UserAccount, error) {
 	token := ExtractTokenFromRequest(r)
 	if token != "" {
 		_, u, err := s.AuthenticateToken(token)
-		return u, err
+		if err == nil && u != nil {
+			return u, nil
+		}
+		if s.mode != "local" || errors.Is(err, ErrAccountRevoked) {
+			return nil, err
+		}
+		// In local desktop loopback mode, the UI may hold a unified cloud JWT signed by the remote official server;
+		// gracefully fall back to the local desktop principal instead of failing 401.
 	}
 	if s.mode == "local" {
 		s.mu.RLock()

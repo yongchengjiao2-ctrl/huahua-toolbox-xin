@@ -291,10 +291,12 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
   const savingConfig = useUpdaterStore((st) => st.savingConfig);
   const selectingLocal = useUpdaterStore((st) => st.selectingLocal);
   const applyingUpdate = useUpdaterStore((st) => st.applyingUpdate);
+  const autoInstallAfterDownload = useUpdaterStore((st) => st.autoInstallAfterDownload);
   const fetchStatus = useUpdaterStore((st) => st.fetchStatus);
   const saveConfig = useUpdaterStore((st) => st.saveConfig);
   const checkNow = useUpdaterStore((st) => st.checkNow);
   const startDownload = useUpdaterStore((st) => st.startDownload);
+  const downloadAndInstallNow = useUpdaterStore((st) => st.downloadAndInstallNow);
   const cancelDownload = useUpdaterStore((st) => st.cancelDownload);
   const selectLocalPackage = useUpdaterStore((st) => st.selectLocalPackage);
   const ignoreVersion = useUpdaterStore((st) => st.ignoreVersion);
@@ -329,12 +331,7 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
         setAutoCheckInput(st.autoCheckOnStartup !== false);
       }
       if (st.state === "idle") {
-        const hasSource = Boolean(st.effectiveServerUrl || suggestedRemoteUrl);
-        if (hasSource) {
-          void checkNow({ silent: true });
-        } else {
-          setConfigOpen(true);
-        }
+        void checkNow({ silent: true });
       } else if (st.state === "unconfigured") {
         setConfigOpen(true);
       }
@@ -381,7 +378,7 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
       case "ready_to_install":
         return { tone: "success" as const, text: "校验通过 · 可立即更新" };
       case "installing":
-        return { tone: "success" as const, text: "正在启动安装程序…" };
+        return { tone: "success" as const, text: "正在关闭窗口并启动新版本…" };
       case "up_to_date":
         return { tone: "success" as const, text: "当前已是最新版本" };
       case "unconfigured":
@@ -429,14 +426,14 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
     <Dialog
       open
       onClose={onClose}
-      title="软件更新与版本中心"
+      title={isAvailable && release?.version ? `发现新版本 v${release.version} · 软件内一键更新` : "软件更新与版本中心"}
       icon={<RefreshCw />}
       size="lg"
       footerBetween
       footer={
         <>
           <span className="hh-small hh-subtle">
-            已加载工具：{tools.length || 45} 项
+            已加载工具：{tools.length || 47} 项
             {status?.lastCheckedAt ? ` · 最近检查：${fmtDateTime(status.lastCheckedAt, true)}` : ""}
           </span>
           <div className="hh-row">
@@ -448,8 +445,18 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
             >
               立即检查更新
             </Button>
-            <Button variant="primary" onClick={onClose}>
-              关闭
+            {(isAvailable || isReady) && inShell && (
+              <Button
+                variant="primary"
+                icon={<Download />}
+                loading={applyingUpdate || state === "installing"}
+                onClick={() => void downloadAndInstallNow()}
+              >
+                {isReady ? "立即关闭并打开新版本" : "立即更新（下载完自动重启新版）"}
+              </Button>
+            )}
+            <Button variant={isAvailable || isReady ? "secondary" : "primary"} onClick={onClose}>
+              {isAvailable || isDownloading ? "稍后处理" : "关闭"}
             </Button>
           </div>
         </>
@@ -470,7 +477,7 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
             </Badge>
           </div>
           <div className="hh-small hh-muted">
-            支持软件内流式下载、PE 文件头与 SHA-256 防篡改校验，以及无锁覆盖自动重启升级（个人数据与草稿全程保留）。
+            发现更新后点击「立即更新」，将自动完成高速下载、关闭当前窗口、无锁升级并直接打开新版本（个人数据、导出目录记忆与草稿全程保留）。
           </div>
         </div>
       </div>
@@ -489,8 +496,8 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
           actions={
             <div className="hh-row hh-gap-2">
               {release?.downloadUrl && (
-                <Button size="sm" variant="primary" icon={<Download />} onClick={() => void startDownload()}>
-                  重试下载
+                <Button size="sm" variant="primary" icon={<Download />} onClick={() => void downloadAndInstallNow()}>
+                  重试一键更新
                 </Button>
               )}
               <Button size="sm" icon={<RefreshCw />} loading={checking} onClick={handleCheckClick}>
@@ -577,12 +584,14 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
               <div className={s.updProgressStats}>
                 <span>
                   {isVerifying
-                    ? "正在校验 PE 文件头与完整 SHA-256 防篡改指纹…"
+                    ? "正在校验 PE 文件头与完整 SHA-256 防篡改指纹（完成后自动关闭窗口并启动新版）…"
                     : isReady
                       ? `已就绪 · ${formatMegabytes(status?.totalBytes || release.fileSizeBytes)}`
                       : `已下载 ${formatMegabytes(status?.downloadedBytes || 0)} / ${
                           status?.totalBytes ? formatMegabytes(status.totalBytes) : "未知大小"
-                        } (${(status?.percent || 0).toFixed(1)}%)`}
+                        } (${(status?.percent || 0).toFixed(1)}%)${
+                          autoInstallAfterDownload ? " · 下载完将自动关闭窗口并重启新版" : ""
+                        }`}
                 </span>
                 {isDownloading && (
                   <span>
@@ -597,9 +606,15 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
           <div className="hh-row-wrap hh-gap-2" style={{ marginTop: 2 }}>
             {isAvailable && (
               <>
-                <Button variant="primary" icon={<Download />} onClick={() => void startDownload()}>
-                  软件内下载更新
-                </Button>
+                {inShell ? (
+                  <Button variant="primary" icon={<Download />} onClick={() => void downloadAndInstallNow()}>
+                    立即一键更新（下载完自动关闭并打开新版）
+                  </Button>
+                ) : (
+                  <Button variant="primary" icon={<Download />} onClick={() => void startDownload()}>
+                    下载新版安装包
+                  </Button>
+                )}
                 {release.version && !release.mandatory && (
                   <Button variant="ghost" onClick={() => void ignoreVersion(release.version)}>
                     暂忽略此版本
@@ -623,7 +638,7 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
                     loading={applyingUpdate || state === "installing"}
                     onClick={() => void applyUpdate()}
                   >
-                    立即更新并重启花花工具箱
+                    立即关闭当前窗口并打开新版本
                   </Button>
                 ) : (
                   release.downloadUrl && (
