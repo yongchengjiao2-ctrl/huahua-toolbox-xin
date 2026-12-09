@@ -1197,6 +1197,14 @@
   border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border-strong));
   box-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(12px);
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 650ms ease, transform 650ms ease;
+}
+.miniPlayerFading {
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
 }
 .miniPlayerLeft {
   display: flex;

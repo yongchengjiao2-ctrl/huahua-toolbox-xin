@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-DAXXjFlN.js";import{c as t,m as n}from"./vendor-react-CZ21c_UE.js";import{n as r,t as i}from"./drama-query-keys-BpVdJL83.js";import{T as a,h as o}from"./drama-DwACkiKY.js";function s(e){return n({queryKey:i.summary(e),queryFn:({signal:t})=>o(e,t),staleTime:3e3})}var c=e((()=>{t(),a(),r()}));export{c as n,s as t};

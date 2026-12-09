@@ -42,7 +42,10 @@ if (typeof window !== "undefined") {
   );
 }
 export function hasOpenLayer() {
-  return layerStack.length > 0;
+  return (
+    layerStack.length > 0 ||
+    (typeof document !== "undefined" && document.body?.dataset?.tourActive === "1")
+  );
 }
 
 function Portal({ children }: { children: ReactNode }) {

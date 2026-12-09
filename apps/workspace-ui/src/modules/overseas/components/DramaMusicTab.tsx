@@ -109,11 +109,10 @@ function fmtAudioTime(sec: number): string {
   return `${m}:${String(r).padStart(2, "0")}`;
 }
 
-function invokeLxDirect(query: string): boolean {
+function invokeLxDirect(query: string, title?: string, artist?: string): boolean {
   if (!isInDesktopShell()) return false;
   try {
-    const fn = openLxMusic as unknown as (q?: string) => boolean | void;
-    return Boolean(fn(query));
+    return Boolean(openLxMusic(query, title, artist));
   } catch {
     return false;
   }
@@ -131,9 +130,13 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // 一键即听播放器 + 洛雪音乐直连状态
+  // 一键即听播放器 + 洛雪音乐直连状态（底部音乐提示 5 秒自动渐隐消失）
   const [playingKey, setPlayingKey] = useState("");
   const [nowPlaying, setNowPlaying] = useState<NowPlayingState | null>(null);
+  const [promptVisible, setPromptVisible] = useState(false);
+  const [promptFading, setPromptFading] = useState(false);
+  const [promptSeq, setPromptSeq] = useState(0);
+  const [promptHovered, setPromptHovered] = useState(false);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioTime, setAudioTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
@@ -218,6 +221,32 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
       .catch(() => setAudioPlaying(false));
   }, [nowPlaying?.previewUrl, nowPlaying?.title]);
 
+  const showPromptBanner = useCallback((next: NowPlayingState) => {
+    setNowPlaying(next);
+    setPromptVisible(true);
+    setPromptFading(false);
+    setPromptSeq((n) => n + 1);
+  }, []);
+
+  // 底部音乐提示条 5 秒后自动平滑渐隐消失（鼠标悬停时暂缓渐隐，移开后自动渐隐）
+  useEffect(() => {
+    if (!promptVisible || !nowPlaying || promptHovered) {
+      if (promptHovered && promptFading) setPromptFading(false);
+      return;
+    }
+    const fadeTimer = window.setTimeout(() => {
+      setPromptFading(true);
+    }, 4350);
+    const hideTimer = window.setTimeout(() => {
+      setPromptVisible(false);
+      setPromptFading(false);
+    }, 5000);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(hideTimer);
+    };
+  }, [promptVisible, nowPlaying, promptSeq, promptHovered, promptFading]);
+
   const resolveMatchedStreamUrl = (itemId?: string): { url: string; label: string } => {
     if (!itemId) return { url: "", label: "" };
     const hit = libMatches[itemId];
@@ -235,7 +264,7 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
   /**
    * 单击歌曲行 / 「立即听歌」 / 「洛雪直播」：
    * 1. 若花花音乐库已收录（streamV2Url / cloud streamUrl），立即在底部播放器秒播全曲；
-   * 2. 同步调用 openLxMusic(query) 直接拉起洛雪音乐搜索并播放该曲目，无需复制粘贴多步跳转！
+   * 2. 同步调用 openLxMusic(query, cleanTitle, cleanArtist) 单实例拉起洛雪音乐搜索并播放该曲目，后端 skipLaunch 防多开！
    */
   const handleInstantListen = async (
     title: string,
@@ -251,11 +280,11 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
     }
 
     const matchedLib = resolveMatchedStreamUrl(opts?.itemId);
-    const desktopLaunched = invokeLxDirect(query);
+    const desktopLaunched = invokeLxDirect(query, cleanTitle, cleanArtist);
 
     // 若曲库命中真实音频流，零延迟直接开播！
     if (matchedLib.url) {
-      setNowPlaying({
+      showPromptBanner({
         title: cleanTitle,
         artist: cleanArtist || "短剧热门配乐",
         previewUrl: matchedLib.url,
@@ -274,6 +303,7 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
           title: cleanTitle,
           artist: cleanArtist,
           query,
+          skipLaunch: desktopLaunched,
         },
         { skipLicensePrompt: true }
       );
@@ -282,7 +312,7 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
       const finalStreamUrl = matchedLib.url || remotePreview;
       const launched = desktopLaunched || Boolean(r?.lxLaunched);
 
-      setNowPlaying({
+      showPromptBanner({
         title: r?.matchedTrack || r?.title || cleanTitle,
         artist: r?.matchedArtist || r?.artist || cleanArtist || "短剧热门配乐",
         artworkUrl: r?.artworkUrl || "",
@@ -344,7 +374,7 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
   const items = resp?.items || [];
 
   return (
-    <div className={clsx("hh-col hh-gap-3", nowPlaying && s.musicHasMiniPlayer)}>
+    <div className={clsx("hh-col hh-gap-3", nowPlaying && promptVisible && s.musicHasMiniPlayer)}>
       {/* 顶部一键搜歌直连洛雪直播条 */}
       <form className={s.musicSearchBar} onSubmit={handleSearchPlaySubmit}>
         <div className={s.musicSearchInput}>
@@ -529,8 +559,6 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
                             icon={<ExternalLink size={12} />}
                             onClick={(e) => {
                               e.stopPropagation();
-                              const q = `${m.title} ${m.artist || ""}`.trim();
-                              invokeLxDirect(q);
                               void handleInstantListen(m.title, m.artist || "", { itemId: m.id, forceLxToast: true });
                             }}
                           >
@@ -557,7 +585,7 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
         )}
       </Panel>
 
-      {/* 底部内置即时试听播放器 */}
+      {/* 底部内置即时试听播放器（提示条 5 秒自动平滑渐隐消失） */}
       <audio
         ref={audioRef}
         onTimeUpdate={(e) => setAudioTime(e.currentTarget.currentTime)}
@@ -567,8 +595,14 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
         onPlay={() => setAudioPlaying(true)}
       />
 
-      {nowPlaying && (
-        <div className={s.miniPlayer} role="region" aria-label="热门配乐即时试听播放器">
+      {nowPlaying && promptVisible && (
+        <div
+          className={clsx(s.miniPlayer, promptFading && s.miniPlayerFading)}
+          role="region"
+          aria-label="热门配乐即时试听提示"
+          onMouseEnter={() => setPromptHovered(true)}
+          onMouseLeave={() => setPromptHovered(false)}
+        >
           <div className={s.miniPlayerLeft}>
             {nowPlaying.artworkUrl ? (
               <img src={nowPlaying.artworkUrl} alt={nowPlaying.title} className={s.miniCover} referrerPolicy="no-referrer" />
@@ -625,6 +659,8 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
             aria-label="关闭播放器"
             onClick={() => {
               audioRef.current?.pause();
+              setPromptVisible(false);
+              setPromptFading(false);
               setNowPlaying(null);
             }}
           >

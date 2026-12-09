@@ -39,7 +39,16 @@ export type RuntimeComponentKey =
   | "huahua-edit"
   | "codex-edit";
 
-export type EmbeddedOverlayTarget = "yingce" | "browser831" | "codex" | "tts" | "vsr" | "manga" | "review" | "all";
+export type EmbeddedOverlayTarget =
+  | "yingce"
+  | "browser831"
+  | "codex"
+  | "tts"
+  | "vsr"
+  | "manga"
+  | "tiktok_downloader"
+  | "review"
+  | "all";
 
 export interface NativeOverlayBounds {
   x: number;
@@ -419,7 +428,7 @@ export function open831Browser(
 
 /** 实时同步已停靠原生嵌入层的屏幕物理矩形 */
 export function updateOverlayBounds(
-  target: "yingce" | "browser831" | "codex" | "tts" | "vsr" | "manga" | "review",
+  target: "yingce" | "browser831" | "codex" | "tts" | "vsr" | "manga" | "tiktok_downloader" | "review",
   el: HTMLElement | null
 ): boolean {
   if (!isInDesktopShell() || !el) return false;
@@ -452,15 +461,19 @@ export function openHuahuaFilm(): boolean {
   });
 }
 
-/** 独立窗口启动原版「洛雪音乐 (lx-music-desktop.exe)」，支持传入歌曲/关键词直接检索播放 */
-export function openLxMusic(query?: string): boolean {
+/** 独立窗口启动或聚焦「洛雪音乐 (lx-music-desktop.exe)」，支持传入歌曲/歌手直接检索并自动播放（单实例防多开） */
+export function openLxMusic(query?: string, title?: string, artist?: string): boolean {
   const cleanQuery = typeof query === "string" ? query.trim() : "";
+  const cleanTitle = typeof title === "string" ? title.trim() : "";
+  const cleanArtist = typeof artist === "string" ? artist.trim() : "";
   if (isInDesktopShell()) {
     return postDesktopShellMessage({
       type: "open_lx_music",
       action: "lxMusicOpen",
       query: cleanQuery,
-      title: cleanQuery,
+      title: cleanTitle || cleanQuery,
+      artist: cleanArtist,
+      autoPlay: true,
     });
   }
   if (cleanQuery && typeof window !== "undefined") {
@@ -942,6 +955,24 @@ export function applySelfUpdate(opts: SelfUpdateOptions): Promise<SelfUpdateResu
 export function openTiktokDownloader(pickIfMissing?: boolean): boolean {
   return postDesktopShellMessage({
     type: pickIfMissing ? "tiktokDownloaderPick" : "tiktokDownloaderOpen",
+  });
+}
+
+/** 原生停靠或弹出新版 TikTok 短剧下载器（自动优先读取 D:\花花工具箱重构\build\tiktok-drama-downloader\dist 最新版） */
+export function openTiktokDownloaderDock(
+  mode: "dock" | "window" = "dock",
+  el?: HTMLElement | null,
+  customPath?: string
+): boolean {
+  if (!isInDesktopShell()) return false;
+  const safeMode = mode === "window" ? "window" : "dock";
+  const bounds = safeMode === "dock" && el ? measureElementBounds(el) : null;
+  return postDesktopShellMessage({
+    type: "open_tiktok_downloader_dock",
+    action: "open_tiktok_downloader_dock",
+    mode: safeMode,
+    path: customPath || "",
+    bounds,
   });
 }
 

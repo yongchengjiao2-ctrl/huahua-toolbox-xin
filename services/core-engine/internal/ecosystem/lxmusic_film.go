@@ -50,9 +50,19 @@ func (s *Service) resolveLxMusicDataDir() string {
 		return envData
 	}
 	if localApp := localAppDataDir(); localApp != "" {
-		return filepath.Join(localApp, "HuahuaToolbox", "lx-music-data")
+		return filepath.Join(localApp, "HuahuaToolbox", "Music", "Player")
 	}
-	return filepath.Join(stateDir, "lx-music-data")
+	return filepath.Join(stateDir, "Music", "Player")
+}
+
+func resolveLxMusicDailyDir(dataDir string) string {
+	if envDaily := strings.TrimSpace(os.Getenv("HUAHUA_MUSIC_DAILY")); envDaily != "" {
+		return envDaily
+	}
+	if strings.EqualFold(filepath.Base(dataDir), "Player") {
+		return filepath.Join(filepath.Dir(dataDir), "HomeDaily")
+	}
+	return filepath.Join(dataDir, "daily")
 }
 
 func (s *Service) resolveLxMusicSourceFile(dataDir string) string {
@@ -77,7 +87,7 @@ func (s *Service) resolveLxMusicSourceFile(dataDir string) string {
 func (s *Service) GetLxMusicStatus() LxMusicStatus {
 	exe := s.DiscoverLxMusicExe()
 	dataDir := s.resolveLxMusicDataDir()
-	dailyDir := filepath.Join(dataDir, "daily")
+	dailyDir := resolveLxMusicDailyDir(dataDir)
 	srcFile := s.resolveLxMusicSourceFile(dataDir)
 
 	st := LxMusicStatus{
@@ -121,7 +131,7 @@ func (s *Service) BuildLxMusicLaunchSpec() (*LxMusicLaunchSpec, error) {
 		return nil, fmt.Errorf("%w: 无法确定可写的 HUAHUA_MUSIC_DATA 数据目录", ErrEcoBadInput)
 	}
 	// Create HUAHUA_MUSIC_DATA, LxDatas, and daily directories before launch
-	dailyDir := filepath.Join(dataDir, "daily")
+	dailyDir := resolveLxMusicDailyDir(dataDir)
 	for _, d := range []string{dataDir, filepath.Join(dataDir, "LxDatas"), dailyDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return nil, fmt.Errorf("创建洛雪音乐数据目录 %s 失败: %w", d, err)
@@ -301,6 +311,86 @@ type LxMusicPlayResult struct {
 // PlayTrackInLxMusic launches/signals local built-in LX Music with the target track query
 // AND looks up a real playable preview stream so clicking a hot song plays immediately.
 func (s *Service) PlayTrackInLxMusic(title, artist, query string) *LxMusicPlayResult {
+	return s.PlayTrackInLxMusicWithOptions(title, artist, query, false)
+}
+
+func cleanLxQueryTitle(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if idx := strings.Index(s, "·"); idx > 1 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	if idx := strings.IndexByte(s, '('); idx > 2 {
+		if head := strings.TrimSpace(s[:idx]); len([]rune(head)) >= 2 {
+			s = head
+		}
+	}
+	if idx := strings.Index(s, "（"); idx > 2 {
+		if head := strings.TrimSpace(s[:idx]); len([]rune(head)) >= 2 {
+			s = head
+		}
+	}
+	return s
+}
+
+func isSyntheticStudioArtist(artist string) bool {
+	a := strings.ToLower(strings.TrimSpace(artist))
+	if a == "" {
+		return true
+	}
+	for _, tag := range []string{
+		"工坊", "配乐", "短剧", "热歌", "音效", "工作室", "曲库", "原声", "纯音乐",
+		"tiktok", "bgm", "drift", "nocturne", "studio", "workshop", "sound",
+	} {
+		if strings.Contains(a, tag) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildLxMusicSchemeURL(title, artist, fallbackQuery string) string {
+	name := cleanLxQueryTitle(title)
+	if name == "" {
+		name = cleanLxQueryTitle(fallbackQuery)
+	}
+	if name == "" {
+		name = strings.TrimSpace(fallbackQuery)
+	}
+	data := map[string]any{
+		"name":      name,
+		"playLater": false,
+	}
+	if cleanArtist := cleanLxQueryTitle(artist); cleanArtist != "" && !isSyntheticStudioArtist(cleanArtist) {
+		data["singer"] = cleanArtist
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return ""
+	}
+	// Positional lxmusic://music/searchPlay?data=... URL understood by LX Music Desktop v2
+	return "lxmusic://music/searchPlay?data=" + strings.ReplaceAll(urlQueryEscapeRFC3986(string(raw)), "+", "%20")
+}
+
+func urlQueryEscapeRFC3986(raw string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&15])
+		}
+	}
+	return b.String()
+}
+
+func (s *Service) PlayTrackInLxMusicWithOptions(title, artist, query string, skipLaunch bool) *LxMusicPlayResult {
 	q := strings.TrimSpace(query)
 	t := strings.TrimSpace(title)
 	a := strings.TrimSpace(artist)
@@ -316,11 +406,22 @@ func (s *Service) PlayTrackInLxMusic(title, artist, query string) *LxMusicPlayRe
 		Artist: a,
 	}
 
+	cleanTitle := cleanLxQueryTitle(t)
+	if cleanTitle == "" {
+		cleanTitle = t
+	}
+	searchKeyword := cleanTitle
+	if cleanArtist := cleanLxQueryTitle(a); cleanArtist != "" && !isSyntheticStudioArtist(cleanArtist) && !strings.Contains(strings.ToLower(cleanTitle), strings.ToLower(cleanArtist)) {
+		searchKeyword = strings.TrimSpace(cleanTitle + " " + cleanArtist)
+	}
+	schemeURL := buildLxMusicSchemeURL(t, a, q)
 	payload, _ := json.MarshalIndent(map[string]any{
-		"query":       q,
-		"title":       t,
-		"artist":      a,
+		"query":       searchKeyword,
+		"rawQuery":    q,
+		"title":       cleanTitle,
+		"artist":      cleanLxQueryTitle(a),
 		"autoPlay":    true,
+		"schemeUrl":   schemeURL,
 		"requestedAt": time.Now().Format(time.RFC3339),
 	}, "", "  ")
 
@@ -335,45 +436,58 @@ func (s *Service) PlayTrackInLxMusic(title, artist, query string) *LxMusicPlayRe
 		}
 	}
 
-	// 1. Write handoff request file & launch/focus local LX Music desktop app with search env
+	// 1. Write handoff request file & (only if skipLaunch is false) launch/focus local LX Music desktop app
 	if spec, err := s.BuildLxMusicLaunchSpec(); err == nil && spec != nil {
 		res.LxDetected = true
 		handoffPath := filepath.Join(spec.DataDir, "huahua-play-request.json")
 		if os.WriteFile(handoffPath, payload, 0o600) == nil {
 			res.HandoffFile = handoffPath
 		}
-		env := map[string]string{}
-		for k, v := range spec.Env {
-			env[k] = v
-		}
-		env["HUAHUA_MUSIC_SEARCH"] = q
-		env["HUAHUA_MUSIC_AUTOPLAY"] = "1"
-		cmd := exec.Command(spec.ExePath)
-		cmd.Dir = spec.WorkDir
-		cmd.Env = mergeProcessEnv(os.Environ(), env)
-		if startErr := cmd.Start(); startErr == nil {
-			res.LxLaunched = true
-			pid := 0
-			if cmd.Process != nil {
-				pid = cmd.Process.Pid
+		if !skipLaunch {
+			env := map[string]string{}
+			for k, v := range spec.Env {
+				env[k] = v
 			}
-			s.procMu.Lock()
-			s.lxMusicPID = pid
-			s.procMu.Unlock()
-			go func(c *exec.Cmd, p int) {
-				_ = c.Wait()
-				s.procMu.Lock()
-				if s.lxMusicPID == p {
-					s.lxMusicPID = 0
+			env["HUAHUA_MUSIC_SEARCH"] = searchKeyword
+			env["HUAHUA_MUSIC_AUTOPLAY"] = "1"
+			var cmd *exec.Cmd
+			if schemeURL != "" && searchKeyword != "" {
+				cmd = exec.Command(spec.ExePath, "-search="+searchKeyword, schemeURL)
+			} else if schemeURL != "" {
+				cmd = exec.Command(spec.ExePath, schemeURL)
+			} else {
+				cmd = exec.Command(spec.ExePath)
+			}
+			cmd.Dir = spec.WorkDir
+			cmd.Env = mergeProcessEnv(os.Environ(), env)
+			if startErr := cmd.Start(); startErr == nil {
+				res.LxLaunched = true
+				pid := 0
+				if cmd.Process != nil {
+					pid = cmd.Process.Pid
 				}
+				s.procMu.Lock()
+				s.lxMusicPID = pid
 				s.procMu.Unlock()
-			}(cmd, pid)
+				go func(c *exec.Cmd, p int) {
+					_ = c.Wait()
+					s.procMu.Lock()
+					if s.lxMusicPID == p {
+						s.lxMusicPID = 0
+					}
+					s.procMu.Unlock()
+				}(cmd, pid)
+			}
 		}
 	}
 
-	// 2. Also resolve a real playable audio preview via public iTunes Search API (best-effort 5s timeout)
+	// 2. Also resolve a real playable audio preview via public iTunes Search API (with clean title fallback)
 	if q != "" {
-		if prevURL, artURL, mTrack, mArtist := lookupITunesAudioPreview(q); prevURL != "" {
+		prevURL, artURL, mTrack, mArtist := lookupITunesAudioPreview(q)
+		if prevURL == "" && cleanTitle != "" && cleanTitle != q {
+			prevURL, artURL, mTrack, mArtist = lookupITunesAudioPreview(cleanTitle)
+		}
+		if prevURL != "" {
 			res.PreviewURL = prevURL
 			res.ArtworkURL = artURL
 			res.MatchedTrack = mTrack
@@ -382,14 +496,14 @@ func (s *Service) PlayTrackInLxMusic(title, artist, query string) *LxMusicPlayRe
 	}
 
 	switch {
-	case res.LxLaunched && res.PreviewURL != "":
-		res.Message = "已唤起本机洛雪音乐搜索「" + q + "」并同步开启试听"
-	case res.LxLaunched:
-		res.Message = "已唤起本机洛雪音乐并传递搜索曲目「" + q + "」"
+	case (res.LxLaunched || skipLaunch) && res.PreviewURL != "":
+		res.Message = "已唤起本机洛雪音乐搜索「" + cleanTitle + "」并同步开启试听"
+	case res.LxLaunched || (skipLaunch && res.LxDetected):
+		res.Message = "已唤起本机洛雪音乐并自动搜索播放「" + cleanTitle + "」"
 	case res.PreviewURL != "":
-		res.Message = "已为您匹配到在线试听音源（本机未挂载洛雪音乐客户端，可在休闲娱乐或运行库中心一键安装）"
+		res.Message = "已为您匹配到在线试听音源"
 	default:
-		res.Message = "已复制曲目「" + q + "」，请先挂载或安装本机洛雪音乐客户端即可直接播放"
+		res.Message = "已复制曲目「" + cleanTitle + "」，正在联动洛雪音乐搜索播放"
 	}
 	return res
 }

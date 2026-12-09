@@ -1000,21 +1000,130 @@ namespace HuahuaToolboxV6
             return false;
         }
 
-        private static void TriggerLxMusicSchemeSearchPlay(string exePath, string searchQuery, string safeTitle, string safeArtist, bool autoPlay, int delayMs)
+        private static readonly object lxLaunchSync = new object();
+        private static int lxLaunchSeq;
+        private static DateTime lastLxProcessSpawnUtc = DateTime.MinValue;
+
+        private static string CleanLxSongName(string rawName)
+        {
+            string s = (rawName ?? "").Trim();
+            if (string.IsNullOrEmpty(s)) return "";
+            // Strip noisy mood/remix suffixes like "· 强节奏女频反杀" or "(Phonk Boss Edit)" only if core title remains non-empty
+            int dotIdx = s.IndexOf('·');
+            if (dotIdx > 1)
+            {
+                s = s.Substring(0, dotIdx).Trim();
+            }
+            int parenIdx = s.IndexOf('(');
+            if (parenIdx > 2)
+            {
+                string head = s.Substring(0, parenIdx).Trim();
+                if (head.Length >= 2) s = head;
+            }
+            int cnParenIdx = s.IndexOf('（');
+            if (cnParenIdx > 2)
+            {
+                string head = s.Substring(0, cnParenIdx).Trim();
+                if (head.Length >= 2) s = head;
+            }
+            return s;
+        }
+
+        private static bool IsSyntheticStudioArtist(string artist)
+        {
+            string a = (artist ?? "").Trim();
+            if (string.IsNullOrEmpty(a)) return true;
+            string lower = a.ToLowerInvariant();
+            string[] tags = new string[]
+            {
+                "工坊", "配乐", "短剧", "热歌", "音效", "工作室", "曲库", "原声", "纯音乐",
+                "tiktok", "bgm", "drift", "nocturne", "studio", "workshop", "sound"
+            };
+            for (int i = 0; i < tags.Length; i++)
+            {
+                if (lower.IndexOf(tags[i], StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
+        }
+
+        private static string BuildLxMusicSearchKeyword(string searchQuery, string safeTitle, string safeArtist)
+        {
+            string cleanName = CleanLxSongName(!string.IsNullOrEmpty(safeTitle) ? safeTitle : searchQuery);
+            if (string.IsNullOrEmpty(cleanName)) cleanName = CleanLxSongName(searchQuery);
+            if (string.IsNullOrEmpty(cleanName)) cleanName = (searchQuery ?? "").Trim();
+            string cleanArtist = CleanLxSongName(safeArtist);
+            if (!string.IsNullOrEmpty(cleanArtist) && !IsSyntheticStudioArtist(cleanArtist) &&
+                cleanName.IndexOf(cleanArtist, StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                return (cleanName + " " + cleanArtist).Trim();
+            }
+            return cleanName;
+        }
+
+        private static string BuildLxMusicSearchPlayUrl(string searchQuery, string safeTitle, string safeArtist, bool autoPlay)
+        {
+            string cleanName = CleanLxSongName(!string.IsNullOrEmpty(safeTitle) ? safeTitle : searchQuery);
+            if (string.IsNullOrEmpty(cleanName)) cleanName = CleanLxSongName(searchQuery);
+            if (string.IsNullOrEmpty(cleanName)) cleanName = (searchQuery ?? "").Trim();
+            var schemeData = new Dictionary<string, object>();
+            schemeData["name"] = cleanName;
+            string cleanArtist = CleanLxSongName(safeArtist);
+            if (!string.IsNullOrEmpty(cleanArtist) && !IsSyntheticStudioArtist(cleanArtist))
+            {
+                schemeData["singer"] = cleanArtist;
+            }
+            schemeData["playLater"] = !autoPlay;
+            return "lxmusic://music/searchPlay?data=" + Uri.EscapeDataString(JsonHelper.Serialize(schemeData));
+        }
+
+        private static string BuildLxMusicCliArgs(string searchKeyword, string deepLinkUrl)
+        {
+            string kw = (searchKeyword ?? "").Replace("\"", " ").Trim();
+            var parts = new List<string>();
+            if (!string.IsNullOrEmpty(kw))
+            {
+                parts.Add("-search=\"" + kw + "\"");
+            }
+            if (!string.IsNullOrEmpty(deepLinkUrl))
+            {
+                parts.Add("\"" + deepLinkUrl + "\"");
+            }
+            return string.Join(" ", parts.ToArray());
+        }
+
+        private static void ConfigureLxMusicEnv(ProcessStartInfo psi, string playerDir, string dailyDir, string sourceFile, string searchKeyword, bool autoPlay)
+        {
+            psi.EnvironmentVariables["HUAHUA_MUSIC_DATA"] = playerDir;
+            psi.EnvironmentVariables["HUAHUA_MUSIC_DAILY"] = dailyDir;
+            if (!string.IsNullOrEmpty(sourceFile) && File.Exists(sourceFile))
+            {
+                psi.EnvironmentVariables["HUAHUA_MUSIC_SOURCE"] = sourceFile;
+            }
+            if (!string.IsNullOrEmpty(searchKeyword))
+            {
+                psi.EnvironmentVariables["HUAHUA_MUSIC_SEARCH"] = searchKeyword;
+                psi.EnvironmentVariables["HUAHUA_MUSIC_AUTOPLAY"] = autoPlay ? "1" : "0";
+            }
+        }
+
+        private static void TriggerLxMusicSchemeSearchPlay(
+            int seq,
+            string exePath,
+            string playerDir,
+            string dailyDir,
+            string sourceFile,
+            string searchQuery,
+            string safeTitle,
+            string safeArtist,
+            bool autoPlay,
+            int delayMs)
         {
             if (string.IsNullOrWhiteSpace(searchQuery))
             {
                 return;
             }
-            string directSchemeUrl = "lxmusic://music/searchPlay/" + Uri.EscapeDataString(searchQuery);
-            var schemeData = new Dictionary<string, object>();
-            schemeData["name"] = string.IsNullOrEmpty(safeTitle) ? searchQuery : safeTitle;
-            if (!string.IsNullOrEmpty(safeArtist))
-            {
-                schemeData["singer"] = safeArtist;
-            }
-            schemeData["playLater"] = !autoPlay;
-            string jsonSchemeUrl = "lxmusic://music/searchPlay?data=" + Uri.EscapeDataString(JsonHelper.Serialize(schemeData));
+            string searchKeyword = BuildLxMusicSearchKeyword(searchQuery, safeTitle, safeArtist);
+            string jsonSchemeUrl = BuildLxMusicSearchPlayUrl(searchQuery, safeTitle, safeArtist, autoPlay);
             bool protocolRegistered = IsLxMusicProtocolRegistered();
 
             Task bgTask = Task.Run(async delegate
@@ -1025,39 +1134,56 @@ namespace HuahuaToolboxV6
                     {
                         await Task.Delay(delayMs);
                     }
+                    lock (lxLaunchSync)
+                    {
+                        if (seq != lxLaunchSeq) return;
+                    }
+                    // Only forward deep-link to an ALREADY-RUNNING single-instance LX Music with identical HUAHUA_MUSIC_DATA
+                    Process[] running = null;
+                    bool aliveWithWindow = false;
+                    try
+                    {
+                        running = Process.GetProcessesByName("lx-music-desktop");
+                        if (running != null)
+                        {
+                            for (int i = 0; i < running.Length; i++)
+                            {
+                                try
+                                {
+                                    if (running[i].MainWindowHandle != IntPtr.Zero)
+                                    {
+                                        aliveWithWindow = true;
+                                    }
+                                }
+                                catch { }
+                                try { running[i].Dispose(); } catch { }
+                            }
+                        }
+                    }
+                    catch { }
+
+                    if (!aliveWithWindow) return;
+
                     if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
                     {
                         var cliPsi = new ProcessStartInfo(exePath)
                         {
-                            Arguments = "--url=\"" + directSchemeUrl + "\"",
+                            Arguments = BuildLxMusicCliArgs(searchKeyword, jsonSchemeUrl),
                             WorkingDirectory = Path.GetDirectoryName(exePath),
                             UseShellExecute = false
                         };
+                        ConfigureLxMusicEnv(cliPsi, playerDir, dailyDir, sourceFile, searchKeyword, autoPlay);
                         using (Process.Start(cliPsi))
                         {
                         }
+                        return;
                     }
-                    else if (protocolRegistered)
+
+                    if (protocolRegistered)
                     {
                         try
-                        {
-                            using (Process.Start(new ProcessStartInfo(directSchemeUrl) { UseShellExecute = true }))
-                            {
-                            }
-                        }
-                        catch
                         {
                             using (Process.Start(new ProcessStartInfo(jsonSchemeUrl) { UseShellExecute = true }))
-                            {
-                            }
-                        }
-                    }
-                    if (protocolRegistered && !string.IsNullOrEmpty(exePath))
-                    {
-                        try
-                        {
-                            await Task.Delay(250);
-                            using (Process.Start(new ProcessStartInfo(directSchemeUrl) { UseShellExecute = true }))
                             {
                             }
                         }
@@ -1128,13 +1254,14 @@ namespace HuahuaToolboxV6
                 string deepLinkUrl = "";
                 if (!string.IsNullOrEmpty(searchQuery))
                 {
-                    deepLinkUrl = "lxmusic://music/searchPlay/" + Uri.EscapeDataString(searchQuery);
-                    try { Clipboard.SetText(searchQuery); } catch { }
+                    deepLinkUrl = BuildLxMusicSearchPlayUrl(searchQuery, safeTitle, safeArtist, autoPlay);
+                    try { Clipboard.SetText(CleanLxSongName(!string.IsNullOrEmpty(safeTitle) ? safeTitle : searchQuery)); } catch { }
 
                     var reqPayload = new Dictionary<string, object>();
-                    reqPayload["query"] = searchQuery;
-                    reqPayload["title"] = string.IsNullOrEmpty(safeTitle) ? searchQuery : safeTitle;
-                    reqPayload["artist"] = safeArtist;
+                    reqPayload["query"] = CleanLxSongName(!string.IsNullOrEmpty(safeTitle) ? safeTitle : searchQuery);
+                    reqPayload["rawQuery"] = searchQuery;
+                    reqPayload["title"] = string.IsNullOrEmpty(safeTitle) ? CleanLxSongName(searchQuery) : CleanLxSongName(safeTitle);
+                    reqPayload["artist"] = CleanLxSongName(safeArtist);
                     reqPayload["autoPlay"] = autoPlay;
                     reqPayload["schemeUrl"] = deepLinkUrl;
                     reqPayload["requestedAt"] = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
@@ -1168,39 +1295,49 @@ namespace HuahuaToolboxV6
                 }
                 catch { }
 
-                var psi = new ProcessStartInfo(exe)
+                int currentSeq;
+                bool skipColdDuplicateSpawn = false;
+                lock (lxLaunchSync)
                 {
-                    UseShellExecute = false,
-                    WorkingDirectory = Path.GetDirectoryName(exe)
-                };
-                if (!string.IsNullOrEmpty(deepLinkUrl))
-                {
-                    psi.Arguments = "--url=\"" + deepLinkUrl + "\"";
-                }
-                psi.EnvironmentVariables["HUAHUA_MUSIC_DATA"] = playerDir;
-                psi.EnvironmentVariables["HUAHUA_MUSIC_DAILY"] = dailyDir;
-                if (File.Exists(sourceFile))
-                {
-                    psi.EnvironmentVariables["HUAHUA_MUSIC_SOURCE"] = sourceFile;
-                }
-                if (!string.IsNullOrEmpty(searchQuery))
-                {
-                    psi.EnvironmentVariables["HUAHUA_MUSIC_SEARCH"] = searchQuery;
-                    psi.EnvironmentVariables["HUAHUA_MUSIC_AUTOPLAY"] = autoPlay ? "1" : "0";
-                }
-
-                // LX Music is Electron single-instance; re-invoking restores hidden/minimized windows and forwards --url deep link.
-                using (Process launched = Process.Start(psi))
-                {
-                    if (launched == null)
+                    currentSeq = ++lxLaunchSeq;
+                    DateTime nowUtc = DateTime.UtcNow;
+                    if (!wasRunning && (nowUtc - lastLxProcessSpawnUtc).TotalMilliseconds < 1800)
                     {
-                        return new NativeLaunchResult { Ok = false, Path = exe, Error = "无法拉起洛雪音乐进程" };
+                        skipColdDuplicateSpawn = true;
+                    }
+                    else
+                    {
+                        lastLxProcessSpawnUtc = nowUtc;
                     }
                 }
 
-                if (!string.IsNullOrEmpty(searchQuery))
+                if (!skipColdDuplicateSpawn)
                 {
-                    TriggerLxMusicSchemeSearchPlay(exe, searchQuery, safeTitle, safeArtist, autoPlay, wasRunning ? 280 : 2300);
+                    string searchKeyword = BuildLxMusicSearchKeyword(searchQuery, safeTitle, safeArtist);
+                    var psi = new ProcessStartInfo(exe)
+                    {
+                        UseShellExecute = false,
+                        WorkingDirectory = Path.GetDirectoryName(exe)
+                    };
+                    if (!string.IsNullOrEmpty(searchKeyword) || !string.IsNullOrEmpty(deepLinkUrl))
+                    {
+                        psi.Arguments = BuildLxMusicCliArgs(searchKeyword, deepLinkUrl);
+                    }
+                    ConfigureLxMusicEnv(psi, playerDir, dailyDir, sourceFile, searchKeyword, autoPlay);
+
+                    using (Process launched = Process.Start(psi))
+                    {
+                        if (launched == null)
+                        {
+                            return new NativeLaunchResult { Ok = false, Path = exe, Error = "无法拉起洛雪音乐进程" };
+                        }
+                    }
+                }
+
+                // Only if cold-starting (renderer wasn't ready yet when main process booted), re-deliver scheme URL once window is ready
+                if (!wasRunning && !string.IsNullOrEmpty(searchQuery))
+                {
+                    TriggerLxMusicSchemeSearchPlay(currentSeq, exe, playerDir, dailyDir, sourceFile, searchQuery, safeTitle, safeArtist, autoPlay, 2800);
                 }
 
                 return new NativeLaunchResult { Ok = true, Path = exe, Error = "" };
@@ -1775,6 +1912,166 @@ namespace HuahuaToolboxV6
             return bestLegacy;
         }
 
+        private static Version TryExtractExeVersion(string exePath)
+        {
+            if (string.IsNullOrWhiteSpace(exePath)) return new Version(0, 0, 0, 0);
+            try
+            {
+                if (File.Exists(exePath))
+                {
+                    FileVersionInfo fvi = FileVersionInfo.GetVersionInfo(exePath);
+                    if (fvi != null && !string.IsNullOrWhiteSpace(fvi.FileVersion))
+                    {
+                        string cleanVer = fvi.FileVersion.Trim().Split(' ')[0];
+                        Version parsed;
+                        if (Version.TryParse(cleanVer, out parsed))
+                        {
+                            return parsed;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            // Fallback: parse x.y.z from filename (e.g. 全能短剧视频下载器-Setup-3.2.0-x64.exe)
+            string fn = Path.GetFileNameWithoutExtension(exePath) ?? "";
+            string[] tokens = fn.Split(new[] { '-', '_', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                string tok = tokens[i].TrimStart('v', 'V');
+                Version v;
+                if (tok.IndexOf('.') > 0 && Version.TryParse(tok, out v))
+                {
+                    return v;
+                }
+            }
+            return new Version(0, 0, 0, 0);
+        }
+
+        private static bool IsCandidateNewerExe(string newerCandidate, string baselinePath)
+        {
+            if (string.IsNullOrEmpty(newerCandidate) || !File.Exists(newerCandidate)) return false;
+            if (string.IsNullOrEmpty(baselinePath) || !File.Exists(baselinePath)) return true;
+            if (string.Equals(Path.GetFullPath(newerCandidate), Path.GetFullPath(baselinePath), StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            Version vNew = TryExtractExeVersion(newerCandidate);
+            Version vOld = TryExtractExeVersion(baselinePath);
+            if (vNew > vOld && vNew.Major > 0) return true;
+            if (vOld > vNew && vOld.Major > 0) return false;
+            try
+            {
+                DateTime tNew = File.GetLastWriteTimeUtc(newerCandidate);
+                DateTime tOld = File.GetLastWriteTimeUtc(baselinePath);
+                return tNew > tOld.AddSeconds(5);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Scans D:\花花工具箱重构\build\tiktok-drama-downloader\dist, &lt;repo&gt;\build\tiktok-drama-downloader\dist,
+        /// and &lt;appDir&gt;\tools\tiktok-drama-downloader for the newest runnable or Setup .exe.
+        /// </summary>
+        private static string TryResolveNewestDistDownloaderExe(string baseDir, out string bestRunnableExe, out string bestSetupExe)
+        {
+            bestRunnableExe = "";
+            bestSetupExe = "";
+
+            var searchDirs = new List<string>
+            {
+                @"D:\花花工具箱重构\build\tiktok-drama-downloader\dist",
+                @"D:\花花工具箱重构\build\tiktok-drama-downloader",
+                Path.Combine(baseDir ?? "", "tools", "tiktok-drama-downloader")
+            };
+            string cur = baseDir;
+            for (int i = 0; i < 5 && !string.IsNullOrEmpty(cur); i++)
+            {
+                searchDirs.Add(Path.Combine(cur, "build", "tiktok-drama-downloader", "dist"));
+                searchDirs.Add(Path.Combine(cur, "tools", "tiktok-drama-downloader"));
+                cur = Path.GetDirectoryName(cur);
+            }
+
+            var candidateExes = new List<string>();
+            for (int d = 0; d < searchDirs.Count; d++)
+            {
+                string dir = searchDirs[d];
+                if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+
+                // 1. Check win-unpacked subfolder first (directly runnable Electron build)
+                string winUnpacked = Path.Combine(dir, "win-unpacked");
+                if (Directory.Exists(winUnpacked))
+                {
+                    string unpackedBest = PickBestExeFromDirectory(winUnpacked);
+                    if (!string.IsNullOrEmpty(unpackedBest))
+                    {
+                        candidateExes.Add(unpackedBest);
+                    }
+                }
+
+                // 2. Check top-level .exe files in dist (portable single-file exe OR Setup installer)
+                try
+                {
+                    string[] topExes = Directory.GetFiles(dir, "*.exe", SearchOption.TopDirectoryOnly);
+                    for (int i = 0; i < topExes.Length; i++)
+                    {
+                        string f = topExes[i];
+                        string fn = Path.GetFileName(f) ?? "";
+                        if (IsUninstallerOrHelperExeName(fn)) continue;
+                        candidateExes.Add(Path.GetFullPath(f));
+                    }
+                }
+                catch { }
+            }
+
+            for (int i = 0; i < candidateExes.Count; i++)
+            {
+                string cand = candidateExes[i];
+                if (string.IsNullOrEmpty(cand) || !File.Exists(cand)) continue;
+                string fn = Path.GetFileName(cand) ?? "";
+                bool isSetup = fn.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (isSetup)
+                {
+                    if (string.IsNullOrEmpty(bestSetupExe) || IsCandidateNewerExe(cand, bestSetupExe))
+                    {
+                        bestSetupExe = cand;
+                    }
+                }
+                else
+                {
+                    if (string.IsNullOrEmpty(bestRunnableExe) || IsCandidateNewerExe(cand, bestRunnableExe))
+                    {
+                        bestRunnableExe = cand;
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(bestRunnableExe))
+            {
+                if (!string.IsNullOrEmpty(bestSetupExe) && IsCandidateNewerExe(bestSetupExe, bestRunnableExe))
+                {
+                    return bestSetupExe;
+                }
+                return bestRunnableExe;
+            }
+            return bestSetupExe;
+        }
+
+        public static string ResolveInstalledTiktokDownloaderOnly(string appBaseDir = null)
+        {
+            string baseDir = string.IsNullOrWhiteSpace(appBaseDir)
+                ? AppDomain.CurrentDomain.BaseDirectory
+                : appBaseDir.Trim();
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string progFiles86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            bool v3;
+            return TryResolveInstalledDramaDownloaderExe(baseDir, localApp, progFiles, progFiles86, out v3);
+        }
+
         private static string TryResolveInstalledDramaDownloaderExe(
             string baseDir,
             string localApp,
@@ -1784,7 +2081,33 @@ namespace HuahuaToolboxV6
         {
             isV3Installed = false;
 
-            // 1. Primary v3.1+ installed app candidates (全能短剧视频下载器 / TikTokDramaDownloader)
+            // 1. Always check D:\花花工具箱重构\build\tiktok-drama-downloader\dist\win-unpacked and bundled tools\tiktok-drama-downloader FIRST
+            var priorityUnpacked = new List<string>
+            {
+                @"D:\花花工具箱重构\build\tiktok-drama-downloader\dist\win-unpacked\全能短剧视频下载器.exe",
+                @"D:\花花工具箱重构\build\tiktok-drama-downloader\dist\win-unpacked\TikTokDramaDownloader.exe",
+                @"D:\花花工具箱重构\build\tiktok-drama-downloader\win-unpacked\全能短剧视频下载器.exe",
+                @"D:\花花工具箱重构\build\tiktok-drama-downloader\win-unpacked\TikTokDramaDownloader.exe",
+                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "win-unpacked", "全能短剧视频下载器.exe"),
+                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "全能短剧视频下载器.exe"),
+                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "TikTokDramaDownloader.exe")
+            };
+            if (Directory.Exists(@"D:\花花工具箱重构\build\tiktok-drama-downloader\dist\win-unpacked"))
+            {
+                string bestInDistUnpacked = PickBestExeFromDirectory(@"D:\花花工具箱重构\build\tiktok-drama-downloader\dist\win-unpacked");
+                if (!string.IsNullOrEmpty(bestInDistUnpacked)) priorityUnpacked.Insert(0, bestInDistUnpacked);
+            }
+            for (int i = 0; i < priorityUnpacked.Count; i++)
+            {
+                string cand = priorityUnpacked[i];
+                if (!string.IsNullOrWhiteSpace(cand) && File.Exists(cand))
+                {
+                    isV3Installed = true;
+                    return Path.GetFullPath(cand);
+                }
+            }
+
+            // 2. Installed v3.1+ app candidates (%LOCALAPPDATA%\Programs, Program Files)
             var v3Candidates = new List<string>
             {
                 Path.Combine(localApp, "Programs", "全能短剧视频下载器", "全能短剧视频下载器.exe"),
@@ -1795,21 +2118,15 @@ namespace HuahuaToolboxV6
                 Path.Combine(progFiles, "全能短剧视频下载器", "全能短剧视频下载器.exe"),
                 Path.Combine(progFiles, "TikTokDramaDownloader", "TikTokDramaDownloader.exe"),
                 Path.Combine(progFiles86, "全能短剧视频下载器", "全能短剧视频下载器.exe"),
-                Path.Combine(progFiles86, "TikTokDramaDownloader", "TikTokDramaDownloader.exe"),
-                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "全能短剧视频下载器.exe"),
-                Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "TikTokDramaDownloader.exe"),
-                @"D:\花花工具箱重构\build\tiktok-drama-downloader\dist\win-unpacked\全能短剧视频下载器.exe",
-                @"D:\花花工具箱重构\build\tiktok-drama-downloader\dist\win-unpacked\TikTokDramaDownloader.exe",
-                @"D:\花花工具箱重构\build\tiktok-drama-downloader\win-unpacked\全能短剧视频下载器.exe",
-                @"D:\花花工具箱重构\build\tiktok-drama-downloader\win-unpacked\TikTokDramaDownloader.exe"
+                Path.Combine(progFiles86, "TikTokDramaDownloader", "TikTokDramaDownloader.exe")
             };
             string cur = baseDir;
             for (int i = 0; i < 5 && !string.IsNullOrEmpty(cur); i++)
             {
-                v3Candidates.Add(Path.Combine(cur, "tools", "tiktok-drama-downloader", "全能短剧视频下载器.exe"));
-                v3Candidates.Add(Path.Combine(cur, "tools", "tiktok-drama-downloader", "TikTokDramaDownloader.exe"));
                 v3Candidates.Add(Path.Combine(cur, "build", "tiktok-drama-downloader", "dist", "win-unpacked", "全能短剧视频下载器.exe"));
                 v3Candidates.Add(Path.Combine(cur, "build", "tiktok-drama-downloader", "dist", "win-unpacked", "TikTokDramaDownloader.exe"));
+                v3Candidates.Add(Path.Combine(cur, "tools", "tiktok-drama-downloader", "全能短剧视频下载器.exe"));
+                v3Candidates.Add(Path.Combine(cur, "tools", "tiktok-drama-downloader", "TikTokDramaDownloader.exe"));
                 cur = Path.GetDirectoryName(cur);
             }
             for (int i = 0; i < v3Candidates.Count; i++)
@@ -1829,7 +2146,7 @@ namespace HuahuaToolboxV6
                 }
             }
 
-            // 2. Windows Registry Uninstall keys (handles custom install drives such as D:\ / E:\)
+            // 3. Windows Registry Uninstall keys (handles custom install drives such as D:\ / E:\)
             bool regIsV3;
             string fromReg = TryResolveInstalledDramaDownloaderFromRegistry(out regIsV3);
             if (!string.IsNullOrEmpty(fromReg) && regIsV3)
@@ -1838,7 +2155,7 @@ namespace HuahuaToolboxV6
                 return fromReg;
             }
 
-            // 3. Scan %LOCALAPPDATA%\Programs and Program Files one level deep for v3 folder names
+            // 4. Scan %LOCALAPPDATA%\Programs and Program Files one level deep for v3 folder names
             string[] programRoots = new[] { Path.Combine(localApp, "Programs"), progFiles, progFiles86 };
             string legacyProgramMatch = "";
             for (int r = 0; r < programRoots.Length; r++)
@@ -1877,7 +2194,7 @@ namespace HuahuaToolboxV6
                 return legacyProgramMatch;
             }
 
-            // 4. Legacy v2 fallback locations
+            // 5. Legacy v2 fallback locations
             var legacyCandidates = new List<string>
             {
                 Path.Combine(localApp, "Programs", "tiktok-drama-downloader", "TikTok短剧下载器.exe"),
@@ -1888,12 +2205,6 @@ namespace HuahuaToolboxV6
                 Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "TikTok短剧下载器.exe"),
                 Path.Combine(baseDir, "tools", "tiktok-drama-downloader", "tiktok-drama-downloader.exe")
             };
-            string curLegacy = baseDir;
-            for (int i = 0; i < 5 && !string.IsNullOrEmpty(curLegacy); i++)
-            {
-                legacyCandidates.Add(Path.Combine(curLegacy, "tools", "tiktok-drama-downloader", "TikTok短剧下载器.exe"));
-                curLegacy = Path.GetDirectoryName(curLegacy);
-            }
             for (int i = 0; i < legacyCandidates.Count; i++)
             {
                 string cand = legacyCandidates[i];
@@ -1908,83 +2219,6 @@ namespace HuahuaToolboxV6
             }
 
             return "";
-        }
-
-        private static string TryResolveDramaDownloaderDistSetup(string baseDir, out bool isV3Setup)
-        {
-            isV3Setup = false;
-            var distDirs = new List<string>();
-            string cur = baseDir;
-            for (int i = 0; i < 5 && !string.IsNullOrEmpty(cur); i++)
-            {
-                distDirs.Add(Path.Combine(cur, "build", "tiktok-drama-downloader", "dist"));
-                cur = Path.GetDirectoryName(cur);
-            }
-            distDirs.Add(@"D:\花花工具箱重构\build\tiktok-drama-downloader\dist");
-
-            string legacySetup = "";
-            for (int d = 0; d < distDirs.Count; d++)
-            {
-                string distDir = distDirs[d];
-                if (string.IsNullOrWhiteSpace(distDir) || !Directory.Exists(distDir)) continue;
-                try
-                {
-                    string[] preferredV3Names = new[]
-                    {
-                        Path.Combine(distDir, "全能短剧视频下载器-Setup-3.1.0-x64.exe"),
-                        Path.Combine(distDir, "TikTokDramaDownloader-Setup-3.1.0-x64.exe")
-                    };
-                    for (int p = 0; p < preferredV3Names.Length; p++)
-                    {
-                        if (File.Exists(preferredV3Names[p]))
-                        {
-                            isV3Setup = true;
-                            return Path.GetFullPath(preferredV3Names[p]);
-                        }
-                    }
-
-                    string[] distExes = Directory.GetFiles(distDir, "*.exe", SearchOption.TopDirectoryOnly);
-                    Array.Sort(distExes, StringComparer.OrdinalIgnoreCase);
-
-                    // First pass: prefer Chinese 全能短剧视频下载器 v3+ Setup
-                    for (int i = distExes.Length - 1; i >= 0; i--)
-                    {
-                        string fn = Path.GetFileName(distExes[i]) ?? "";
-                        if (fn.IndexOf("全能短剧", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                            fn.IndexOf("短剧视频下载", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            isV3Setup = true;
-                            return Path.GetFullPath(distExes[i]);
-                        }
-                    }
-                    // Second pass: TikTokDramaDownloader v3+ Setup
-                    for (int i = distExes.Length - 1; i >= 0; i--)
-                    {
-                        string fn = Path.GetFileName(distExes[i]) ?? "";
-                        if (fn.IndexOf("TikTokDramaDownloader", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            isV3Setup = true;
-                            return Path.GetFullPath(distExes[i]);
-                        }
-                    }
-                    // Third pass: any matching legacy installer
-                    if (string.IsNullOrEmpty(legacySetup))
-                    {
-                        for (int i = distExes.Length - 1; i >= 0; i--)
-                        {
-                            string fn = Path.GetFileName(distExes[i]) ?? "";
-                            if (IsDramaDownloaderNameMatch(fn))
-                            {
-                                legacySetup = Path.GetFullPath(distExes[i]);
-                                break;
-                            }
-                        }
-                    }
-                }
-                catch { }
-            }
-
-            return legacySetup;
         }
 
         public static void SaveTiktokDownloaderPath(string exePath)
@@ -2018,7 +2252,7 @@ namespace HuahuaToolboxV6
 
         public static string ResolveTiktokDownloaderExe(string customExePath = null, string appBaseDir = null)
         {
-            // 1. customExePath (if provided and exists)
+            // 1. Explicit customExePath (if provided and exists)
             string fromCustom = TryNormalizeTiktokExeCandidate(customExePath);
             if (!string.IsNullOrEmpty(fromCustom)) return fromCustom;
 
@@ -2029,13 +2263,36 @@ namespace HuahuaToolboxV6
             string progFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
             string progFiles86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
 
+            // 2. Highest priority: check newest build in D:\花花工具箱重构\build\tiktok-drama-downloader\dist & bundled tools
+            string distRunnableExe;
+            string distSetupExe;
+            string newestDistExe = TryResolveNewestDistDownloaderExe(baseDir, out distRunnableExe, out distSetupExe);
+
             bool hasV3Installed;
             string installedExe = TryResolveInstalledDramaDownloaderExe(baseDir, localApp, progFiles, progFiles86, out hasV3Installed);
 
-            bool hasV3DistSetup;
-            string distSetupExe = TryResolveDramaDownloaderDistSetup(baseDir, out hasV3DistSetup);
+            // If dist has a directly runnable exe (win-unpacked or portable exe) that is newer than or equal to installedExe, use it directly!
+            if (!string.IsNullOrEmpty(distRunnableExe))
+            {
+                if (string.IsNullOrEmpty(installedExe) ||
+                    string.Equals(distRunnableExe, installedExe, StringComparison.OrdinalIgnoreCase) ||
+                    IsCandidateNewerExe(distRunnableExe, installedExe))
+                {
+                    SaveTiktokDownloaderPath(distRunnableExe);
+                    return distRunnableExe;
+                }
+            }
 
-            // 2. Saved path in %LOCALAPPDATA%\HuahuaToolboxV6\config\tiktok-downloader-path.txt or runtime-links.json
+            // If dist has a newer Setup installer than the installed version, return it so DramaDownloaderHost can auto-upgrade silently (/S)!
+            if (!string.IsNullOrEmpty(distSetupExe))
+            {
+                if (string.IsNullOrEmpty(installedExe) || IsCandidateNewerExe(distSetupExe, installedExe))
+                {
+                    return distSetupExe;
+                }
+            }
+
+            // 3. Saved path in %LOCALAPPDATA%\HuahuaToolboxV6\config\tiktok-downloader-path.txt or runtime-links.json
             string savedCandidate = "";
             string[] savedCfgFiles = new[]
             {
@@ -2070,18 +2327,8 @@ namespace HuahuaToolboxV6
                 bool savedIsSetup = savedCandidate.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool savedIsLegacyV2 = IsLegacyV2DownloaderPath(savedCandidate);
 
-                // Auto-upgrade saved legacy 2.x path or saved Setup installer once 3.1.0 app/installer is available
-                if ((savedIsSetup || savedIsLegacyV2) && hasV3Installed && !string.IsNullOrEmpty(installedExe))
-                {
-                    SaveTiktokDownloaderPath(installedExe);
-                    return installedExe;
-                }
-                if (savedIsLegacyV2 && hasV3DistSetup && !string.IsNullOrEmpty(distSetupExe))
-                {
-                    SaveTiktokDownloaderPath(distSetupExe);
-                    return distSetupExe;
-                }
-                if (savedIsSetup && !string.IsNullOrEmpty(installedExe) && !IsLegacyV2DownloaderPath(installedExe))
+                if (!string.IsNullOrEmpty(installedExe) &&
+                    ((savedIsSetup || savedIsLegacyV2) || IsCandidateNewerExe(installedExe, savedCandidate)))
                 {
                     SaveTiktokDownloaderPath(installedExe);
                     return installedExe;
@@ -2089,18 +2336,14 @@ namespace HuahuaToolboxV6
                 return savedCandidate;
             }
 
-            // 3. Installed app locations (v3.1.0 preferred, v2 fallback)
             if (!string.IsNullOrEmpty(installedExe))
             {
                 return installedExe;
             }
-
-            // 4. Build dist Setup installer (全能短剧视频下载器-Setup-3.1.0-x64.exe / TikTokDramaDownloader-Setup-3.1.0-x64.exe)
-            if (!string.IsNullOrEmpty(distSetupExe))
+            if (!string.IsNullOrEmpty(newestDistExe))
             {
-                return distSetupExe;
+                return newestDistExe;
             }
-
             return "";
         }
 
@@ -2452,7 +2695,7 @@ namespace HuahuaToolboxV6
             var caps = new Dictionary<string, object>();
             caps["type"] = "native_capabilities";
             if (!string.IsNullOrEmpty(requestId)) caps["requestId"] = requestId;
-            caps["shellVersion"] = "6.7.0";
+            caps["shellVersion"] = "6.8.0";
             caps["nativeFileDialogsSupported"] = true;
             caps["codexHostSupported"] = true;
             caps["ttsHostSupported"] = true;

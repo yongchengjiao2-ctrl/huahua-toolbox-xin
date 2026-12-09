@@ -155,6 +155,7 @@ export function Sidebar() {
 
   const renderItem = (opts: {
     key: string;
+    tourId?: string;
     label: string;
     tooltip?: string;
     icon: React.ReactNode;
@@ -180,6 +181,7 @@ export function Sidebar() {
       <button
         key={opts.key}
         type="button"
+        data-tour-id={opts.tourId}
         style={style}
         className={clsx(
           "hh-cat-nav",
@@ -418,6 +420,7 @@ export function Sidebar() {
         {/* 1. 首页入口 */}
         {renderItem({
           key: "home",
+          tourId: "tour-nav-home",
           label: "首页桌面",
           icon: <House />,
           active: !focusedId && deskView === "home",
@@ -572,6 +575,7 @@ export function Sidebar() {
 
           return renderItem({
             key: sp.id,
+            tourId: `tour-nav-${sp.id}`,
             label: sp.name,
             tooltip: preferred && hasMultiple ? `${sp.name} · 直出「${preferred.short}」` : sp.name,
             icon: <Icon />,

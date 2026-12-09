@@ -149,11 +149,12 @@ export function LxMusicTab({
         return;
       }
       const key = trackKey || q;
+      const desktopLaunched = inShell ? openLxMusic(q, title || q, artist) : false;
       setLoadingTrackKey(key);
       try {
         const res = await api<{ ok?: boolean; result?: LxMusicPlayResult }>("/api/v1/ecosystem/lx-music/play", {
           method: "POST",
-          body: { title: title || q, artist, query: q },
+          body: { title: title || q, artist, query: q, skipLaunch: desktopLaunched },
         });
         const r = res?.result;
         if (!r) {
@@ -161,7 +162,11 @@ export function LxMusicTab({
           return;
         }
         const safePreview = isSafeAudioPreviewUrl(r.previewUrl) ? r.previewUrl : "";
-        const normalized: LxMusicPlayResult = { ...r, previewUrl: safePreview };
+        const normalized: LxMusicPlayResult = {
+          ...r,
+          lxLaunched: Boolean(r.lxLaunched || desktopLaunched),
+          previewUrl: safePreview,
+        };
         setNowPlaying(normalized);
         setPlayingTrackKey(key);
 
@@ -184,7 +189,7 @@ export function LxMusicTab({
         setLoadingTrackKey("");
       }
     },
-    [muted, volume]
+    [inShell, muted, volume]
   );
 
   // 自动消费来自休闲娱乐入口柱状卡的快捷搜索词

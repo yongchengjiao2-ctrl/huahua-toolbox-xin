@@ -74,6 +74,7 @@ export function MacSidebar() {
         {!collapsed && <div className="hh-sb__label">导航</div>}
         <button
           type="button"
+          data-tour-id="tour-nav-home"
           className={clsx("hh-sb__item hh-sb__item--top", current === "home" && !focusedId && "hh-sb__item--active")}
           onClick={() => showDesk("home")}
           title="工作台"
@@ -95,6 +96,7 @@ export function MacSidebar() {
             <div key={sp.id} className={clsx("hh-sb__group", isOpen && "hh-sb__group--open")}>
               <button
                 type="button"
+                data-tour-id={`tour-nav-${sp.id}`}
                 className={clsx(
                   "hh-sb__item hh-sb__item--top",
                   inSpace && (!multi || collapsed) && "hh-sb__item--active",

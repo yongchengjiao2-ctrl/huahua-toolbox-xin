@@ -1335,11 +1335,10 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     }
   };
 
-  const invokeLxWithQuery = (query?: string): boolean => {
+  const invokeLxWithQuery = (query?: string, title?: string, artist?: string): boolean => {
     if (!inShell) return false;
     try {
-      const fn = openLxMusic as unknown as (q?: string) => boolean | void;
-      return Boolean(fn(query));
+      return Boolean(openLxMusic(query, title, artist));
     } catch {
       return false;
     }
@@ -1360,8 +1359,8 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       startPlayback(matchedPlayItem, matchedQueue && matchedQueue.length > 0 ? matchedQueue : [matchedPlayItem]);
     }
 
-    // 2. 桌面壳内立即带参数调用 openLxMusic(query)，直达洛雪搜索并播放该曲目！
-    const desktopLaunched = invokeLxWithQuery(query);
+    // 2. 桌面壳内立即带参数调用 openLxMusic(query, title, artist)，单实例直达洛雪搜索并播放该曲目！
+    const desktopLaunched = invokeLxWithQuery(query, title, artist || "");
 
     setPlayingLxId(key);
     try {
@@ -1371,6 +1370,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
           title,
           artist: artist || "",
           query,
+          skipLaunch: desktopLaunched,
         },
         { skipLicensePrompt: true }
       );

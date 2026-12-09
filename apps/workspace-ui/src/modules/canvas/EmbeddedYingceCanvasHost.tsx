@@ -9,7 +9,7 @@ export interface EmbeddedYingceCanvasHostProps {
 }
 
 /**
- * 真实内置影策画布引擎宿主（无中间页直达画布 + 用户端常用模型选择 + 独立大窗联动）
+ * 真实内置影策画布引擎宿主（直接复用花花工具箱已登录账号 · 零登录框 · 无中间页直达画布 · 独立大窗联动）
  */
 export function EmbeddedYingceCanvasHost({
   mode,
@@ -17,6 +17,11 @@ export function EmbeddedYingceCanvasHost({
   importedBannerText,
 }: EmbeddedYingceCanvasHostProps) {
   const token = useConn((st) => st.token);
+  const user = useConn((st) => st.user);
+  const uid = user?.id || "";
+  const uname = user?.username || "";
+  const disp = user?.displayName || user?.username || "";
+  const role = user?.role || "";
 
   const iframeSrc = useMemo(() => {
     const qs = new URLSearchParams();
@@ -34,9 +39,21 @@ export function EmbeddedYingceCanvasHost({
     if (token) {
       qs.set("hh_token", token);
     }
+    if (uid) {
+      qs.set("hh_uid", uid);
+    }
+    if (uname) {
+      qs.set("hh_uname", uname);
+    }
+    if (disp) {
+      qs.set("hh_disp", disp);
+    }
+    if (role) {
+      qs.set("hh_role", role);
+    }
     const qStr = qs.toString();
     return `/yingce-canvas/canvas${qStr ? `?${qStr}` : ""}`;
-  }, [initialRoomId, mode, token]);
+  }, [disp, initialRoomId, mode, role, token, uid, uname]);
 
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
@@ -62,6 +79,7 @@ export function EmbeddedYingceCanvasHost({
         borderRadius: mode === "standalone" ? 0 : 16,
         border: mode === "standalone" ? "none" : "1px solid var(--border-subtle)",
         background: "var(--surface-0)",
+        contain: "strict",
       }}
     >
       {importedBannerText ? (
@@ -87,7 +105,7 @@ export function EmbeddedYingceCanvasHost({
       ) : null}
 
       <iframe
-        key={mode}
+        key={`${mode}:${uid || "local"}`}
         src={iframeSrc}
         title="花花画布 · 内置影策无限画布引擎"
         allow="clipboard-read; clipboard-write; fullscreen"

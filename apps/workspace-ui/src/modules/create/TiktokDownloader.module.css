@@ -655,3 +655,55 @@
     padding: 7px 9px;
   }
 }
+
+/* ---------------------------------------------------------------- 原生内嵌新版下载器舞台 (D:\...\tiktok-drama-downloader\dist) */
+.nativeStageCard {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border-radius: 15px;
+  background: #ffffff;
+  border: 1px solid rgba(17, 24, 39, 0.11);
+  box-shadow: 0 2px 10px -4px rgba(17, 24, 39, 0.06);
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.nativeStageCanvas {
+  flex: 1;
+  min-height: 360px;
+  width: 100%;
+  position: relative;
+  background: #faf6ef;
+  display: grid;
+  place-items: center;
+}
+
+.nativeStagePlaceholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  color: #7c6e5d;
+  font-size: 12.5px;
+  max-width: 460px;
+  padding: 20px;
+}
+
+.nativePathChip {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: #7c6e5d;
+  background: #faf4e8;
+  border: 1px solid rgba(217, 130, 43, 0.22);
+  border-radius: 7px;
+  padding: 2px 8px;
+}
+

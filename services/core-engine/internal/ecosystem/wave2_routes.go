@@ -202,15 +202,16 @@ func (s *Service) RegisterWave2EcosystemRoutes(mux *http.ServeMux, authWrap func
 			return
 		}
 		var req struct {
-			Title  string `json:"title"`
-			Artist string `json:"artist"`
-			Query  string `json:"query"`
+			Title      string `json:"title"`
+			Artist     string `json:"artist"`
+			Query      string `json:"query"`
+			SkipLaunch bool   `json:"skipLaunch"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&req); err != nil {
 			writeWave2Err(w, fmt.Errorf("%w: 播放请求参数无效", ErrEcoBadInput))
 			return
 		}
-		res := s.PlayTrackInLxMusic(req.Title, req.Artist, req.Query)
+		res := s.PlayTrackInLxMusicWithOptions(req.Title, req.Artist, req.Query, req.SkipLaunch)
 		writeWave2JSON(w, http.StatusOK, map[string]any{
 			"ok":     true,
 			"result": res,

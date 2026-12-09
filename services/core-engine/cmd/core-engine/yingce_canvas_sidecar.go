@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -262,6 +263,7 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		"GIN_MODE=release",
 	)
 	cmd.Env = env
+	configureYingceSidecarProcess(cmd)
 	if err := cmd.Start(); err != nil {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("start yingce-engine failed: %w", err)
@@ -319,12 +321,14 @@ func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.Reverse
 		return nil, fmt.Errorf("yingce-engine readiness timeout on %s", addr)
 	}
 
+	if m.doSyncOfficialConfig("http://"+addr, coreOrigin) {
+		m.lastSyncAt = time.Now()
+	}
 	m.cmd = cmd
 	m.targetURL = target
 	m.proxy = proxy
 	m.mu.Unlock()
 
-	m.syncOfficialConfig("http://"+addr, coreOrigin)
 	return proxy, nil
 }
 
@@ -411,7 +415,7 @@ func (m *yingceSidecarManager) buildSyncedModels() []map[string]any {
 	return models
 }
 
-func (m *yingceSidecarManager) syncOfficialConfig(sidecarBase, coreOrigin string) {
+func (m *yingceSidecarManager) doSyncOfficialConfig(sidecarBase, coreOrigin string) bool {
 	payload := map[string]any{
 		"channelName":    "花花官方统一算力网关",
 		"gatewayBaseUrl": strings.TrimRight(coreOrigin, "/") + "/api/v1/yingce/official-gateway/v1",
@@ -423,7 +427,7 @@ func (m *yingceSidecarManager) syncOfficialConfig(sidecarBase, coreOrigin string
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(sidecarBase, "/")+"/api/internal/huahua-sync", bytes.NewReader(body))
 	if err != nil {
-		return
+		return false
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Huahua-SSO-Secret", m.ssoSecret)
@@ -432,12 +436,35 @@ func (m *yingceSidecarManager) syncOfficialConfig(sidecarBase, coreOrigin string
 	if err == nil {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			m.mu.Lock()
-			m.lastSyncAt = time.Now()
-			m.mu.Unlock()
-		}
+		return resp.StatusCode >= 200 && resp.StatusCode < 300
 	}
+	return false
+}
+
+func (m *yingceSidecarManager) syncOfficialConfig(sidecarBase, coreOrigin string) {
+	if m.doSyncOfficialConfig(sidecarBase, coreOrigin) {
+		m.mu.Lock()
+		m.lastSyncAt = time.Now()
+		m.mu.Unlock()
+	}
+}
+
+func decodeCookieVal(r *http.Request, name string) string {
+	if r == nil {
+		return ""
+	}
+	c, err := r.Cookie(name)
+	if err != nil || c == nil {
+		return ""
+	}
+	val := strings.TrimSpace(c.Value)
+	if val == "" {
+		return ""
+	}
+	if unesc, uErr := url.QueryUnescape(val); uErr == nil && strings.TrimSpace(unesc) != "" {
+		return strings.TrimSpace(unesc)
+	}
+	return val
 }
 
 func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, disp, role string, isAdmin bool) {
@@ -449,20 +476,51 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 		}
 		return p.ID, p.Username, p.DisplayName, rStr, isAdmin
 	}
-	if m.authSvc != nil {
-		// Also accept ?hh_token= or Cookie huahua_sso_token set by iframe host
-		if u, err := m.authSvc.AuthenticateRequest(r); err == nil && u != nil {
-			isAdmin = u.Role == auth.RoleAdmin && (m.mode == "server" || (auth.ExtractTokenFromRequest(r) != "" && u.ID != "local-admin"))
+
+	// In local desktop mode, if the user signed into Huahua Toolbox against the official cloud server,
+	// EmbeddedYingceCanvasHost forwards their real Huahua account (hh_uid / hh_uname / hh_disp / hh_role) via query/cookies.
+	if m.mode != "server" && r != nil {
+		cUID := strings.TrimSpace(r.URL.Query().Get("hh_uid"))
+		if cUID == "" {
+			cUID = decodeCookieVal(r, "huahua_canvas_uid")
+		}
+		cUname := strings.TrimSpace(r.URL.Query().Get("hh_uname"))
+		if cUname == "" {
+			cUname = decodeCookieVal(r, "huahua_canvas_uname")
+		}
+		cDisp := strings.TrimSpace(r.URL.Query().Get("hh_disp"))
+		if cDisp == "" {
+			cDisp = decodeCookieVal(r, "huahua_canvas_disp")
+		}
+		cRole := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("hh_role")))
+		if cRole == "" {
+			cRole = strings.ToLower(decodeCookieVal(r, "huahua_canvas_role"))
+		}
+		if cUID != "" || cUname != "" {
+			if cUID == "" {
+				cUID = "hh_" + cUname
+			}
+			if cUname == "" {
+				cUname = cUID
+			}
+			if cDisp == "" {
+				cDisp = cUname
+			}
+			adm := cRole == "admin"
 			rStr := "user"
-			if isAdmin {
+			if adm {
 				rStr = "admin"
 			}
-			return u.ID, u.Username, u.DisplayName, rStr, isAdmin
+			return cUID, cUname, cDisp, rStr, adm
 		}
+	}
+
+	if m.authSvc != nil {
+		// Also accept ?hh_token= or Cookie huahua_canvas_token set by iframe host
 		if c, err := r.Cookie("huahua_canvas_token"); err == nil && strings.TrimSpace(c.Value) != "" {
 			clone := r.Clone(r.Context())
 			clone.Header.Set("Authorization", "Bearer "+strings.TrimSpace(c.Value))
-			if u, aErr := m.authSvc.AuthenticateRequest(clone); aErr == nil && u != nil {
+			if u, aErr := m.authSvc.AuthenticateRequest(clone); aErr == nil && u != nil && u.ID != "local-admin" {
 				isAdmin = u.Role == auth.RoleAdmin
 				rStr := "user"
 				if isAdmin {
@@ -470,6 +528,14 @@ func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, 
 				}
 				return u.ID, u.Username, u.DisplayName, rStr, isAdmin
 			}
+		}
+		if u, err := m.authSvc.AuthenticateRequest(r); err == nil && u != nil {
+			isAdmin = u.Role == auth.RoleAdmin && (m.mode == "server" || (auth.ExtractTokenFromRequest(r) != "" && u.ID != "local-admin"))
+			rStr := "user"
+			if isAdmin {
+				rStr = "admin"
+			}
+			return u.ID, u.Username, u.DisplayName, rStr, isAdmin
 		}
 	}
 	if m.mode != "server" {
@@ -551,6 +617,14 @@ func registerEmbeddedYingceCanvasRoutes(
 ) {
 	mgr := newYingceSidecarManager(mode, dataDir, webDir, authSvc, memberEngine, yingceReg, yingceCh, yingcePrice)
 
+	// Pre-warm yingce-engine asynchronously in normal runtime so clicking 花花画布 opens in 0ms without cold-start lag!
+	if flag.Lookup("test.v") == nil && os.Getenv("HUAHUA_SKIP_YINGCE_PREWARM") != "1" {
+		go func() {
+			time.Sleep(350 * time.Millisecond)
+			_, _ = mgr.ensureRunning(nil)
+		}()
+	}
+
 	mux.HandleFunc("/yingce-canvas", func(w http.ResponseWriter, r *http.Request) {
 		target := "/yingce-canvas/"
 		if r.URL.RawQuery != "" {
@@ -560,8 +634,9 @@ func registerEmbeddedYingceCanvasRoutes(
 	})
 
 	mux.HandleFunc("/yingce-canvas/", func(w http.ResponseWriter, r *http.Request) {
-		// 0. Optional token handoff cookie so iframe fetch requests authenticate seamlessly
-		if hhTok := strings.TrimSpace(r.URL.Query().Get("hh_token")); hhTok != "" {
+		// 0. Handoff cookies so all iframe fetch requests authenticate seamlessly with the user's Huahua Toolbox account
+		q := r.URL.Query()
+		if hhTok := strings.TrimSpace(q.Get("hh_token")); hhTok != "" {
 			http.SetCookie(w, &http.Cookie{
 				Name:     "huahua_canvas_token",
 				Value:    hhTok,
@@ -569,6 +644,22 @@ func registerEmbeddedYingceCanvasRoutes(
 				HttpOnly: true,
 				SameSite: http.SameSiteLaxMode,
 			})
+		}
+		for _, pair := range [][2]string{
+			{"hh_uid", "huahua_canvas_uid"},
+			{"hh_uname", "huahua_canvas_uname"},
+			{"hh_disp", "huahua_canvas_disp"},
+			{"hh_role", "huahua_canvas_role"},
+		} {
+			if v := strings.TrimSpace(q.Get(pair[0])); v != "" {
+				http.SetCookie(w, &http.Cookie{
+					Name:     pair[1],
+					Value:    url.QueryEscape(v),
+					Path:     "/yingce-canvas",
+					HttpOnly: true,
+					SameSite: http.SameSiteLaxMode,
+				})
+			}
 		}
 
 		// 1. Reverse proxy /yingce-canvas/api/* -> Yingce backend /api/*

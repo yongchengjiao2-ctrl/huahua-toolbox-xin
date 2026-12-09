@@ -22,8 +22,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.7.0.0")]
-[assembly: AssemblyFileVersion("6.7.0.0")]
+[assembly: AssemblyVersion("6.8.0.0")]
+[assembly: AssemblyFileVersion("6.8.0.0")]
 
 namespace HuahuaToolboxV6
 {
@@ -346,10 +346,19 @@ namespace HuahuaToolboxV6
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateRoundRectRgn(int nLeftRect, int nTopRect, int nRightRect, int nBottomRect, int nWidthEllipse, int nHeightEllipse);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr hObject);
+
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         private const int DWMWA_BORDER_COLOR = 34;
         private const int DWMWA_CAPTION_COLOR = 35;
         private const int DWMWA_TEXT_COLOR = 36;
+        private const int DWMWCP_DEFAULT = 0;
+        private const int DWMWCP_ROUND = 2;
 
         // ---- 自绘窗口外框（v8）：前端工作台发送 window_use_custom_chrome 后隐藏系统标题栏，
         //      由网页顶栏的红黄绿按钮负责关闭 / 最小化 / 最大化，四周保留 2px 边缘用于拖拽缩放。
@@ -406,6 +415,7 @@ namespace HuahuaToolboxV6
         private CodexEditHostController codexEditHost;
         private VsrHostController vsrHost;
         private MangaAssistantHostController mangaHost;
+        private DramaDownloaderHostController dramaDownloaderHost;
         private ReviewNativePlayerHostController reviewPlayerHost;
         private NasRemoteHostController nasRemoteHost;
         private LeaveReminderHostController leaveReminderHost;
@@ -1753,6 +1763,18 @@ namespace HuahuaToolboxV6
                         }));
                         break;
                     }
+                    case "open_tiktok_downloader_dock":
+                    case "tiktokDownloaderDock":
+                    {
+                        string mode = JsonHelper.GetString(root, "mode", "dock");
+                        string customPath = JsonHelper.GetString(root, "path", JsonHelper.GetString(root, "customExePath", ""));
+                        Rectangle bounds = ParseOverlayBounds(root);
+                        BeginInvoke(new Action(delegate
+                        {
+                            ObserveTask(HandleOpenTiktokDownloaderDockAsync(mode, bounds, customPath));
+                        }));
+                        break;
+                    }
                     case "tiktokDownloaderOpen":
                     case "openTiktokDownloader":
                     case "open_tiktok_downloader":
@@ -2056,6 +2078,15 @@ namespace HuahuaToolboxV6
             return leaveReminderHost;
         }
 
+        private DramaDownloaderHostController EnsureDramaDownloaderHost()
+        {
+            if (dramaDownloaderHost == null)
+            {
+                dramaDownloaderHost = new DramaDownloaderHostController(this, AppDomain.CurrentDomain.BaseDirectory);
+            }
+            return dramaDownloaderHost;
+        }
+
         private void HideOtherDockHosts(string keepTarget)
         {
             if (!string.Equals(keepTarget, "yingce", StringComparison.OrdinalIgnoreCase) && yingceHost != null)
@@ -2081,6 +2112,10 @@ namespace HuahuaToolboxV6
             if (!string.Equals(keepTarget, "manga", StringComparison.OrdinalIgnoreCase) && mangaHost != null)
             {
                 mangaHost.HideDock();
+            }
+            if (!string.Equals(keepTarget, "tiktok_downloader", StringComparison.OrdinalIgnoreCase) && dramaDownloaderHost != null)
+            {
+                dramaDownloaderHost.HideDock();
             }
             if (!string.Equals(keepTarget, "review", StringComparison.OrdinalIgnoreCase) && reviewPlayerHost != null)
             {
@@ -2245,6 +2280,27 @@ namespace HuahuaToolboxV6
             PostMessageToMainWebView(msg);
         }
 
+        private async Task HandleOpenTiktokDownloaderDockAsync(string mode, Rectangle bounds, string customPath)
+        {
+            if (IsDisposed) return;
+            bool isDock = !string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
+            if (isDock)
+            {
+                HideOtherDockHosts("tiktok_downloader");
+            }
+            DramaDownloaderHostController host = EnsureDramaDownloaderHost();
+            bool ok = await host.OpenAsync(mode, bounds, customPath);
+
+            var state = new Dictionary<string, object>();
+            state["type"] = "native_overlay_state";
+            state["target"] = "tiktok_downloader";
+            state["mode"] = isDock ? "dock" : "window";
+            state["visible"] = ok && isDock;
+            state["detected"] = ok;
+            state["path"] = host.ActiveExePath ?? "";
+            PostMessageToMainWebView(state);
+        }
+
         private void HandleUpdateOverlayBounds(string target, Rectangle bounds)
         {
             if (IsDisposed || bounds.IsEmpty) return;
@@ -2273,6 +2329,10 @@ namespace HuahuaToolboxV6
             {
                 mangaHost.UpdateDockBounds(bounds);
             }
+            else if ((t == "tiktok_downloader" || t == "tiktokdownloader") && dramaDownloaderHost != null)
+            {
+                dramaDownloaderHost.UpdateDockBounds(bounds);
+            }
             else if (t == "review" && reviewPlayerHost != null)
             {
                 reviewPlayerHost.UpdateDockedBounds(bounds);
@@ -2284,6 +2344,7 @@ namespace HuahuaToolboxV6
             string t = string.IsNullOrWhiteSpace(target) ? "all" : target.Trim().ToLowerInvariant();
             if (t == "831") t = "browser831";
             if (t == "codex-edit") t = "codex";
+            if (t == "tiktokdownloader") t = "tiktok_downloader";
 
             if (t == "yingce")
             {
@@ -2309,6 +2370,10 @@ namespace HuahuaToolboxV6
             {
                 if (mangaHost != null) mangaHost.HideDock();
             }
+            else if (t == "tiktok_downloader")
+            {
+                if (dramaDownloaderHost != null) dramaDownloaderHost.HideDock();
+            }
             else if (t == "review")
             {
                 if (reviewPlayerHost != null) reviewPlayerHost.HideDocked();
@@ -2322,6 +2387,7 @@ namespace HuahuaToolboxV6
                 if (codexEditHost != null) codexEditHost.HideDock();
                 if (vsrHost != null) vsrHost.HideDock();
                 if (mangaHost != null) mangaHost.HideDock();
+                if (dramaDownloaderHost != null) dramaDownloaderHost.HideDock();
                 if (reviewPlayerHost != null) reviewPlayerHost.HideDocked();
             }
 
@@ -2666,6 +2732,42 @@ namespace HuahuaToolboxV6
             base.WndProc(ref m);
         }
 
+        private void ApplyNativeWindowCornerRounding()
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            bool shouldRound = WindowState == FormWindowState.Normal;
+            try
+            {
+                int cornerPref = shouldRound ? DWMWCP_ROUND : DWMWCP_DEFAULT;
+                DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPref, sizeof(int));
+            }
+            catch { }
+
+            try
+            {
+                bool isWin11OrNewer = Environment.OSVersion.Version.Major > 10 ||
+                                      (Environment.OSVersion.Version.Major == 10 && Environment.OSVersion.Version.Build >= 22000);
+                if (!isWin11OrNewer && customChromeActive && shouldRound && Width > 40 && Height > 40)
+                {
+                    IntPtr hrgn = CreateRoundRectRgn(0, 0, Width + 1, Height + 1, 24, 24);
+                    if (hrgn != IntPtr.Zero)
+                    {
+                        Region prev = Region;
+                        Region = Region.FromHrgn(hrgn);
+                        DeleteObject(hrgn);
+                        if (prev != null) prev.Dispose();
+                    }
+                }
+                else if (Region != null)
+                {
+                    Region prev = Region;
+                    Region = null;
+                    prev.Dispose();
+                }
+            }
+            catch { }
+        }
+
         private void ApplyDwmWindowAppearance(bool isDark)
         {
             if (IsDisposed) return;
@@ -2677,8 +2779,6 @@ namespace HuahuaToolboxV6
                 int darkFlag = isDark ? 1 : 0;
                 DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkFlag, sizeof(int));
                 // COLORREF format: 0x00BBGGRR
-                // Light caption: warm cream-gold #F7F0E3 (R=0xF7, G=0xF0, B=0xE3 -> 0x00E3F0F7), text #2B2117 (0x0017212B), border #EADAC2 (0x00C2DAEA)
-                // Dark caption: obsidian night #11131B (R=0x11, G=0x13, B=0x1B -> 0x001B1311), text #F5F2EB (0x00EBF2F5), border #262B38 (0x00382B26)
                 int captionColor = isDark ? 0x001B1311 : 0x00E3F0F7;
                 int textColor = isDark ? 0x00EBF2F5 : 0x0017212B;
                 int borderColor = isDark ? 0x00382B26 : 0x00C2DAEA;
@@ -2687,6 +2787,7 @@ namespace HuahuaToolboxV6
                 DwmSetWindowAttribute(Handle, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
             }
             catch { }
+            ApplyNativeWindowCornerRounding();
         }
 
         private void SetCustomWindowChrome(bool enable)
@@ -2705,6 +2806,7 @@ namespace HuahuaToolboxV6
         private void UpdateCustomChromeLayout()
         {
             if (IsDisposed) return;
+            ApplyNativeWindowCornerRounding();
             if (!customChromeActive)
             {
                 if (Padding != Padding.Empty) Padding = Padding.Empty;
@@ -3003,6 +3105,13 @@ namespace HuahuaToolboxV6
             if (mh != null)
             {
                 try { mh.Dispose(); } catch { }
+            }
+
+            DramaDownloaderHostController dh = dramaDownloaderHost;
+            dramaDownloaderHost = null;
+            if (dh != null)
+            {
+                try { dh.Dispose(); } catch { }
             }
 
             ReviewNativePlayerHostController rh = reviewPlayerHost;
@@ -4327,30 +4436,30 @@ namespace HuahuaToolboxV6
             }
 
             float phase = tickCount * 0.06f;
-            float bobY = isError ? 0f : (float)(Math.Sin(phase) * 4.0);
-            float ringSize = 164f;
-            RectangleF ringRect = new RectangleF(cx - ringSize * 0.5f, cy - 36f - ringSize * 0.5f + bobY, ringSize, ringSize);
-            using (var ringBgPen = new Pen(Color.FromArgb(38, 255, 191, 102), 1.6f))
-            {
-                g.DrawEllipse(ringBgPen, ringRect);
-            }
-            if (!isError)
-            {
-                float startDeg = (tickCount * 3.2f) % 360f;
-                using (var arcPen = new Pen(Color.FromArgb(196, 255, 191, 102), 2.4f))
-                {
-                    arcPen.StartCap = LineCap.Round;
-                    arcPen.EndCap = LineCap.Round;
-                    g.DrawArc(arcPen, ringRect, startDeg, 78f);
-                }
-            }
+            float bobY = isError ? 0f : (float)(Math.Sin(phase) * 3.5);
+            double pulse = isError ? 0.4 : (0.5 + 0.5 * Math.Sin(phase * 1.4));
 
-            // Rounded-square black Huahua kitten emblem (full ears visible, zero circular clipping)
+            // Unified concentric Apple squircle emblem + soft breathing rounded-square aura (no clashing circle + square!)
             float catSize = 144f;
             RectangleF catRect = new RectangleF(cx - catSize * 0.5f, cy - 36f - catSize * 0.5f + bobY, catSize, catSize);
+
+            // Outer concentric rounded-square breathing halo
+            float haloExpand = 8f + (float)(pulse * 4.0);
+            RectangleF haloRect = new RectangleF(
+                catRect.X - haloExpand,
+                catRect.Y - haloExpand,
+                catRect.Width + haloExpand * 2f,
+                catRect.Height + haloExpand * 2f);
+            int haloAlpha = isError ? 28 : (int)(26 + pulse * 46);
+            using (var outerHaloPath = CreateRoundedRectPath(haloRect.X, haloRect.Y, haloRect.Width, haloRect.Height, 34f + haloExpand * 0.72f))
+            using (var outerHaloPen = new Pen(Color.FromArgb(haloAlpha, 255, 196, 110), 1.4f))
+            {
+                g.DrawPath(outerHaloPen, outerHaloPath);
+            }
+
             using (var badgePath = CreateRoundedRectPath(catRect.X, catRect.Y, catRect.Width, catRect.Height, 34f))
             {
-                using (var badgeBg = new SolidBrush(Color.FromArgb(235, 18, 10, 18)))
+                using (var badgeBg = new SolidBrush(Color.FromArgb(245, 16, 11, 18)))
                 {
                     g.FillPath(badgeBg, badgePath);
                 }
@@ -4373,7 +4482,8 @@ namespace HuahuaToolboxV6
                     g.DrawImage(catImage, fitRect);
                     g.ResetClip();
                 }
-                using (var borderPen = new Pen(Color.FromArgb(110, 255, 196, 110), 1.5f))
+                int borderAlpha = isError ? 90 : (int)(92 + pulse * 68);
+                using (var borderPen = new Pen(Color.FromArgb(borderAlpha, 255, 198, 116), 1.6f))
                 {
                     g.DrawPath(borderPen, badgePath);
                 }

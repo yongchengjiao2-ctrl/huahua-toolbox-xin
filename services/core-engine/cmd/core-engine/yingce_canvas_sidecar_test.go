@@ -2,12 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -42,11 +44,12 @@ func TestEmbeddedYingceCanvasSPAAndSidecarSSO(t *testing.T) {
 	}()
 
 	// 1. Direct SPA entry /yingce-canvas/canvas must serve 花花画布 HTML without intermediate redirect
-	resHTML, err := http.Get(srv.URL + "/yingce-canvas/canvas?embedded=1")
+	resHTML, err := http.Get(srv.URL + "/yingce-canvas/canvas?embedded=1&hh_uid=u_test88&hh_uname=huahua_pro&hh_disp=花花会员&hh_role=member")
 	if err != nil {
 		t.Fatalf("GET /yingce-canvas/canvas failed: %v", err)
 	}
 	htmlBytes, _ := io.ReadAll(resHTML.Body)
+	cookies := resHTML.Cookies()
 	_ = resHTML.Body.Close()
 	if resHTML.StatusCode != http.StatusOK || !strings.Contains(string(htmlBytes), "<title>花花画布</title>") {
 		t.Fatalf("unexpected /yingce-canvas/canvas response: status=%d len=%d", resHTML.StatusCode, len(htmlBytes))
@@ -64,33 +67,55 @@ func TestEmbeddedYingceCanvasSPAAndSidecarSSO(t *testing.T) {
 		t.Fatalf("expected 403 for user channel mutation, got %d", resBlock.StatusCode)
 	}
 
-	// 3. SSO session & admin-synced official model catalog (runs against real sidecar when binary is present, or fallback)
-	resSess, err := http.Get(srv.URL + "/yingce-canvas/api/auth/session")
-	if err != nil {
-		t.Fatalf("GET /yingce-canvas/api/auth/session failed: %v", err)
+	// 3. Concurrent 12-goroutine burst against /yingce-canvas/api/auth/session must NEVER return user=null or SQLITE_BUSY
+	var wg sync.WaitGroup
+	errs := make(chan error, 12)
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			req, _ := http.NewRequest(http.MethodGet, srv.URL+"/yingce-canvas/api/auth/session", nil)
+			for _, ck := range cookies {
+				req.AddCookie(ck)
+			}
+			resp, reqErr := http.DefaultClient.Do(req)
+			if reqErr != nil {
+				errs <- fmt.Errorf("goroutine %d request error: %w", idx, reqErr)
+				return
+			}
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				errs <- fmt.Errorf("goroutine %d status=%d body=%s", idx, resp.StatusCode, string(body))
+				return
+			}
+			var sessPayload struct {
+				Data struct {
+					User     map[string]any `json:"user"`
+					Features struct {
+						WelcomeEnabled        bool `json:"welcomeEnabled"`
+						CustomChannelsEnabled bool `json:"customChannelsEnabled"`
+					} `json:"features"`
+				} `json:"data"`
+			}
+			if uErr := json.Unmarshal(body, &sessPayload); uErr != nil {
+				errs <- fmt.Errorf("goroutine %d unmarshal: %w (%s)", idx, uErr, string(body))
+				return
+			}
+			if sessPayload.Data.User == nil || sessPayload.Data.User["id"] == nil {
+				errs <- fmt.Errorf("goroutine %d returned null user (would pop login dialog!): %s", idx, string(body))
+				return
+			}
+			if sessPayload.Data.Features.WelcomeEnabled || sessPayload.Data.Features.CustomChannelsEnabled {
+				errs <- fmt.Errorf("goroutine %d unexpected features: %s", idx, string(body))
+				return
+			}
+		}(i)
 	}
-	sessBody, _ := io.ReadAll(resSess.Body)
-	_ = resSess.Body.Close()
-	if resSess.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 from /yingce-canvas/api/auth/session, got %d: %s", resSess.StatusCode, string(sessBody))
-	}
-	var sessPayload struct {
-		Data struct {
-			User     map[string]any `json:"user"`
-			Features struct {
-				WelcomeEnabled        bool `json:"welcomeEnabled"`
-				CustomChannelsEnabled bool `json:"customChannelsEnabled"`
-			} `json:"features"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(sessBody, &sessPayload); err != nil {
-		t.Fatalf("unmarshal session response: %v (%s)", err, string(sessBody))
-	}
-	if sessPayload.Data.User == nil || sessPayload.Data.User["id"] == nil {
-		t.Fatalf("expected auto-authenticated SSO user, got: %s", string(sessBody))
-	}
-	if sessPayload.Data.Features.WelcomeEnabled || sessPayload.Data.Features.CustomChannelsEnabled {
-		t.Fatalf("expected welcomeEnabled=false and customChannelsEnabled=false, got: %s", string(sessBody))
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Fatal(e)
 	}
 
 	if resolveYingceEngineBinary() != "" {

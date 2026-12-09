@@ -1,5 +1,5 @@
 param(
-    [string]$AppVersion = "6.7.0"
+    [string]$AppVersion = "6.8.0"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -295,6 +295,32 @@ if (Test-Path $yingceEngineExe) {
     $stageYingceEngineDir = Join-Path $stageToolsDir "yingce-engine"
     New-Item -ItemType Directory -Force -Path $stageYingceEngineDir | Out-Null
     Copy-Item $yingceEngineExe (Join-Path $stageYingceEngineDir "yingce-engine.exe") -Force
+}
+
+# Automatically bundle newest 全能短剧视频下载器 build from build\tiktok-drama-downloader\dist (or D:\花花工具箱重构\build\tiktok-drama-downloader\dist) when available
+$dramaDistCandidates = @(
+    (Join-Path $root "build\tiktok-drama-downloader\dist"),
+    "D:\花花工具箱重构\build\tiktok-drama-downloader\dist",
+    (Join-Path $root "tools\tiktok-drama-downloader")
+)
+foreach ($dCand in $dramaDistCandidates) {
+    if (Test-Path $dCand) {
+        $unpackedCand = Join-Path $dCand "win-unpacked"
+        $stageDramaDir = Join-Path $stageToolsDir "tiktok-drama-downloader"
+        if (Test-Path $unpackedCand) {
+            New-Item -ItemType Directory -Force -Path $stageDramaDir | Out-Null
+            Copy-Item (Join-Path $unpackedCand "*") $stageDramaDir -Recurse -Force
+            Write-Host "  [已打包最新短剧下载器] $unpackedCand -> tools\tiktok-drama-downloader" -ForegroundColor Green
+            break
+        }
+        $latestExe = Get-ChildItem -Path $dCand -Filter "*.exe" -File | Where-Object { $_.Name -notmatch "^(unins|Uninstall|elevate)" } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        if ($null -ne $latestExe) {
+            New-Item -ItemType Directory -Force -Path $stageDramaDir | Out-Null
+            Copy-Item $latestExe.FullName (Join-Path $stageDramaDir $latestExe.Name) -Force
+            Write-Host "  [已打包最新短剧下载器] $($latestExe.FullName) -> tools\tiktok-drama-downloader\$($latestExe.Name)" -ForegroundColor Green
+            break
+        }
+    }
 }
 
 # Hard guard: strictly forbid multi-GB external runtime directories from leaking into the installer

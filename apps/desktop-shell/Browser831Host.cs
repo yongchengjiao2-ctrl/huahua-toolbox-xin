@@ -2820,7 +2820,7 @@ namespace HuahuaToolboxV6
     /// </summary>
     internal sealed class Browser831HostController : IDisposable
     {
-        private const int MinDockedSidebarWidth = 228;
+        private const int MinDockedSidebarWidth = 56;
         private readonly StudioShellForm ownerShell;
         private readonly string baseDir;
         private Browser831WorkspacePanel panel;
@@ -3059,13 +3059,12 @@ namespace HuahuaToolboxV6
         {
             int cw = Math.Max(320, ownerShell.ClientSize.Width);
             int ch = Math.Max(240, ownerShell.ClientSize.Height);
-            int minLeft = cw >= 520 ? MinDockedSidebarWidth : 0;
             if (raw.Width < 100 || raw.Height < 100)
             {
-                int defLeft = Math.Max(minLeft, 228);
+                int defLeft = cw >= 520 ? MinDockedSidebarWidth : 0;
                 return new Rectangle(defLeft, 56, Math.Max(200, cw - defLeft), Math.Max(200, ch - 56));
             }
-            int x = Math.Max(minLeft, Math.Min(cw - 120, raw.X));
+            int x = Math.Max(0, Math.Min(cw - 120, raw.X));
             int y = Math.Max(0, Math.Min(ch - 120, raw.Y));
             int w = Math.Max(120, Math.Min(cw - x, raw.Width));
             int h = Math.Max(120, Math.Min(ch - y, raw.Height));

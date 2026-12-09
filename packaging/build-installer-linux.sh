@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_VERSION="${1:-6.7.0}"
+APP_VERSION="${1:-6.8.0}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 STAGE_ROOT="$ROOT/build/stage"
@@ -137,6 +137,12 @@ done
 if [[ -f "$ROOT/tools/yingce-engine/yingce-engine.exe" ]]; then
   mkdir -p "$STAGE_APP/tools/yingce-engine"
   cp -f "$ROOT/tools/yingce-engine/yingce-engine.exe" "$STAGE_APP/tools/yingce-engine/yingce-engine.exe"
+fi
+if [[ -d "$ROOT/build/tiktok-drama-downloader/dist/win-unpacked" ]]; then
+  mkdir -p "$STAGE_APP/tools/tiktok-drama-downloader"
+  cp -a "$ROOT/build/tiktok-drama-downloader/dist/win-unpacked/." "$STAGE_APP/tools/tiktok-drama-downloader/"
+elif [[ -d "$ROOT/tools/tiktok-drama-downloader" ]]; then
+  cp -a "$ROOT/tools/tiktok-drama-downloader" "$STAGE_APP/tools/tiktok-drama-downloader"
 fi
 
 # Validate staged assets, generate managed-files.sha256, payload.zip, and HuahuaToolbox-Green-Win64.zip

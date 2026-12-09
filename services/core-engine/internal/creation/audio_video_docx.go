@@ -900,12 +900,12 @@ func (s *Service) LaunchLXMusic() (map[string]any, error) {
 			dataDir := strings.TrimSpace(os.Getenv("HUAHUA_MUSIC_DATA"))
 			if dataDir == "" {
 				if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
-					dataDir = filepath.Join(localApp, "HuahuaToolbox", "lx-music-data")
+					dataDir = filepath.Join(localApp, "HuahuaToolbox", "Music", "Player")
 				} else {
-					dataDir = filepath.Join(s.stateDir, "lx-music-data")
+					dataDir = filepath.Join(s.stateDir, "Music", "Player")
 				}
 			}
-			dailyDir := filepath.Join(dataDir, "daily")
+			dailyDir := filepath.Join(filepath.Dir(dataDir), "HomeDaily")
 			_ = os.MkdirAll(filepath.Join(dataDir, "LxDatas"), 0o755)
 			_ = os.MkdirAll(dailyDir, 0o755)
 			cmd := exec.Command(p)
