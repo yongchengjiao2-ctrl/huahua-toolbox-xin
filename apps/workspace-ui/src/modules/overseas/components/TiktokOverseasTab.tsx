@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  BarChart3,
   Copy,
   Download,
   Flame,
@@ -25,6 +26,7 @@ import {
   TIKTOK_REGIONS,
   buildTiktokOverseasList,
   resolveOverseasDramaUrl,
+  resolveTiktokHashtagUrl,
   type TiktokHotDrama,
   type TiktokRegion,
 } from "../tiktokHotData";
@@ -34,9 +36,10 @@ import st from "../intel.module.css";
 interface Props {
   refreshToken: number;
   initialSearch?: string;
+  onOpenAnalytics?: () => void;
 }
 
-export function TiktokOverseasTab({ refreshToken, initialSearch = "" }: Props) {
+export function TiktokOverseasTab({ refreshToken, initialSearch = "", onOpenAnalytics }: Props) {
   const [period, setPeriod] = useState<IntelPeriod>("daily");
   const [region, setRegion] = useState<TiktokRegion>("全部");
   const [search, setSearch] = useState(initialSearch);
@@ -255,8 +258,13 @@ export function TiktokOverseasTab({ refreshToken, initialSearch = "" }: Props) {
             value={search}
             onChange={setSearch}
             placeholder="搜剧名 / 英文名 / 题材 / 3秒钩子…"
-            style={{ width: 240 }}
+            style={{ width: 220 }}
           />
+          {onOpenAnalytics && (
+            <Button size="sm" variant="primary" icon={<BarChart3 size={13} />} onClick={onOpenAnalytics}>
+              TK 数据分析
+            </Button>
+          )}
           <Button size="sm" icon={<RefreshCw size={13} />} loading={loading} onClick={() => void loadData()}>
             刷新榜单
           </Button>
@@ -333,7 +341,16 @@ export function TiktokOverseasTab({ refreshToken, initialSearch = "" }: Props) {
                           {d.originalTitle}
                         </div>
                         <div className={s.subTags}>
-                          <span className={s.hashtagPill}>{d.hashtag}</span>
+                          <a
+                            href={resolveTiktokHashtagUrl(d.hashtag, d.originalTitle || d.title)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={s.hashtagPill}
+                            title={`在 TikTok 打开话题 ${d.hashtag}`}
+                            style={{ textDecoration: "none", cursor: "pointer" }}
+                          >
+                            {d.hashtag}
+                          </a>
                         </div>
                       </td>
                       <td>
@@ -382,7 +399,7 @@ export function TiktokOverseasTab({ refreshToken, initialSearch = "" }: Props) {
                           <Button
                             size="sm"
                             variant="primary"
-                            title={`一键直达观看《${d.originalTitle || d.title}》`}
+                            title={`在 TikTok 直达观看《${d.originalTitle || d.title}》`}
                             onClick={() => window.open(directUrl, "_blank", "noopener,noreferrer")}
                           >
                             直达原剧 ↗

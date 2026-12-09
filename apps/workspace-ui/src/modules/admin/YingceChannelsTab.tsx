@@ -23,6 +23,7 @@ import {
   toast,
   type Column,
 } from "@/ui";
+import { YingceDocDeployPanel } from "@/modules/canvas/YingceDocDeployPanel";
 import type {
   YingceChannelItem,
   YingcePluginItem,
@@ -1111,33 +1112,46 @@ export function YingceChannelsTab() {
       )}
 
       {subTab === "plugins" && (
-        <Panel
-          title={`已加载 yingce.plugin/v2 协议插件（${filteredPlugins.length}）`}
-          subtitle={`扫描源条目 ${stats.rawEntriesScanned || 0} · 独立插件 ${stats.totalPlugins || plugins.length} · Provider 数 ${stats.totalProviders || providers.length}`}
-          flush
-          actions={
-            <div className="hh-row-wrap">
-              <Segmented value={capFilter} onChange={setCapFilter} items={CAP_OPTIONS} />
-              <SearchInput
-                size="sm"
-                value={pluginSearch}
-                onChange={setPluginSearch}
-                placeholder="搜索插件 / Provider…"
-                style={{ width: 190 }}
-              />
-            </div>
-          }
-        >
-          <Table
-            flush
-            compact
-            columns={pluginCols}
-            data={filteredPlugins.slice(0, 150)}
-            rowKey={(p) => p.id}
-            maxHeight={460}
-            empty="没有匹配的协议插件"
+        <div className="hh-col hh-gap-4">
+          <YingceDocDeployPanel
+            yingceMeta={{
+              plugins,
+              providers,
+              models: [],
+              stats,
+              channels,
+              discoveredModels: [],
+            }}
+            onReloadMeta={loadData}
           />
-        </Panel>
+          <Panel
+            title={`已加载 yingce.plugin/v2 协议插件（${filteredPlugins.length}）`}
+            subtitle={`扫描源条目 ${stats.rawEntriesScanned || 0} · 独立插件 ${stats.totalPlugins || plugins.length} · Provider 数 ${stats.totalProviders || providers.length}`}
+            flush
+            actions={
+              <div className="hh-row-wrap">
+                <Segmented value={capFilter} onChange={setCapFilter} items={CAP_OPTIONS} />
+                <SearchInput
+                  size="sm"
+                  value={pluginSearch}
+                  onChange={setPluginSearch}
+                  placeholder="搜索插件 / Provider…"
+                  style={{ width: 190 }}
+                />
+              </div>
+            }
+          >
+            <Table
+              flush
+              compact
+              columns={pluginCols}
+              data={filteredPlugins.slice(0, 150)}
+              rowKey={(p) => p.id}
+              maxHeight={460}
+              empty="没有匹配的协议插件"
+            />
+          </Panel>
+        </div>
       )}
     </div>
   );

@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-DAXXjFlN.js";var t,n=e((()=>{t=`Search1API`}));export{n,t};

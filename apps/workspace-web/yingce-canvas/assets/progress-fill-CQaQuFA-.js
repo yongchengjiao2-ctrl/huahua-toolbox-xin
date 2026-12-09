@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-DAXXjFlN.js";function t(e,t){let n=Number.isFinite(e)?Math.min(100,Math.max(0,e)):0;return{...t,width:`100%`,transform:`translateX(${n-100}%)`}}var n=e((()=>{}));export{t as n,n as t};

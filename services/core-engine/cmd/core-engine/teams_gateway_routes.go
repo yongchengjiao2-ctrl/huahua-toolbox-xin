@@ -640,12 +640,30 @@ func registerTeamAndOfficialGatewayRoutes(
 			return
 		}
 
+		if sidecarUID, sidecarActor, ok := authenticateYingceInternalGateway(r, mode); ok {
+			officialGw.ServeSubpath(w, r, subpath, sidecarUID, sidecarActor, teamID)
+			return
+		}
+
 		p := currentPrincipal(r)
+		if p == nil && authSvc != nil {
+			if u, aErr := authSvc.AuthenticateRequest(r); aErr == nil && u != nil {
+				p = u
+			} else if mode == "server" || auth.ExtractTokenFromRequest(r) != "" {
+				writeErr(w, http.StatusUnauthorized, aErr.Error())
+				return
+			}
+		}
 		if mode == "server" && p == nil {
 			writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
 			return
 		}
-		userID := resolveUserID(r, "", mode)
+		userID := ""
+		if p != nil && p.ID != "" {
+			userID = p.ID
+		} else {
+			userID = resolveUserID(r, "", mode)
+		}
 		actorName := "本机创作者"
 		if p != nil && p.DisplayName != "" {
 			actorName = p.DisplayName

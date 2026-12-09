@@ -21,9 +21,16 @@ function CatFacePaths({ stroke = "currentColor", fill = "none", sw = 3 }: { stro
   );
 }
 
-/** 品牌标：玻璃渐变圆角方块 + 白色线条小猫 */
+/** 品牌标：黑色底圆角方块 + 金渐层花花头像 */
 export function HuahuaLogo({ size = 32, className }: { size?: number; className?: string }) {
-  const src = size <= 40 ? "/brand/huahua-face-64.png" : size <= 96 ? "/brand/huahua-face-128.png" : "/brand/huahua-face-256.png";
+  const src =
+    size <= 40
+      ? "/brand/huahua-face-64.png"
+      : size <= 96
+        ? "/brand/huahua-face-128.png"
+        : size <= 200
+          ? "/brand/huahua-face-256.png"
+          : "/brand/huahua-face-512.png";
   return (
     <span
       className={clsx("hh-logo", className)}
@@ -32,6 +39,7 @@ export function HuahuaLogo({ size = 32, className }: { size?: number; className?
       style={{
         width: size,
         height: size,
+        borderRadius: Math.round(size * 0.24),
         flexShrink: 0,
         display: "inline-block",
       }}
@@ -42,7 +50,13 @@ export function HuahuaLogo({ size = 32, className }: { size?: number; className?
         width={size}
         height={size}
         draggable={false}
-        style={{ display: "block", width: "100%", height: "100%", filter: "drop-shadow(0 4px 10px rgba(120, 60, 10, 0.35))" }}
+        style={{
+          display: "block",
+          width: "100%",
+          height: "100%",
+          borderRadius: Math.round(size * 0.24),
+          filter: "drop-shadow(0 4px 10px rgba(0, 0, 0, 0.28))",
+        }}
       />
     </span>
   );
@@ -53,20 +67,30 @@ export function HuahuaAppIcon({ size = 64, className }: { size?: number; classNa
   return <HuahuaLogo size={size} className={className} />;
 }
 
-/** 探头小猫：趴在输入框 / 卡片上沿，露出脑袋和两只爪子 */
+/** 探头小猫：趴在输入框 / 卡片上沿，完整露出双耳、脑袋和两只爪子 */
 export function CatPeek({ width = 96, className }: { width?: number; className?: string }) {
-  const h = Math.round(width * 0.54);
+  const h = Math.round(width * 0.58);
   const face = Math.round(width * 0.74);
   return (
     <span className={clsx("hh-cat-peek", className)} aria-hidden="true" style={{ display: "block", width, height: h }}>
-      <span style={{ position: "absolute", left: (width - face) / 2, top: 0, width: face, height: h, overflow: "hidden" }}>
+      <span
+        style={{
+          position: "absolute",
+          left: (width - face) / 2,
+          top: -4,
+          width: face,
+          height: h + 4,
+          paddingTop: 4,
+          overflow: "hidden",
+        }}
+      >
         <img
           src="/brand/huahua-face-cut-128.png"
           alt=""
           width={face}
           height={face}
           draggable={false}
-          style={{ display: "block", width: face, height: face, filter: "drop-shadow(0 4px 8px rgba(140, 70, 0, 0.25))" }}
+          style={{ display: "block", width: face, height: face, filter: "drop-shadow(0 3px 7px rgba(140, 70, 0, 0.22))" }}
         />
       </span>
       <svg viewBox="0 0 120 20" width={width} height={(width * 20) / 120} style={{ position: "absolute", left: 0, bottom: -2 }}>

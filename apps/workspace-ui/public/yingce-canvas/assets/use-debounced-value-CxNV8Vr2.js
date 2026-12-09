@@ -1,0 +1,1 @@
+import{n as e,o as t}from"./rolldown-runtime-DAXXjFlN.js";import{st as n}from"./vendor-react-CZ21c_UE.js";function r(e,t=300){let[n,r]=(0,i.useState)(e);return(0,i.useEffect)(()=>{let n=window.setTimeout(()=>r(e),t);return()=>window.clearTimeout(n)},[t,e]),n}var i,a=e((()=>{i=t(n(),1)}));export{r as n,a as t};

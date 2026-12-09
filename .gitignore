@@ -27,6 +27,8 @@ packaging/*/obj/
 # Go binaries & test outputs
 services/core-engine/core-engine
 services/core-engine/core-engine.exe
+tools/yingce-engine/yingce-engine
+tools/yingce-engine/yingce-engine.exe
 *.test
 *.out
 coverage.html

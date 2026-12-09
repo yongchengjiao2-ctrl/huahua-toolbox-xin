@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CheckCircle2,
   ClipboardPaste,
@@ -6,11 +6,9 @@ import {
   Eraser,
   Film,
   FolderOpen,
-  FolderSearch,
   ListVideo,
   Loader2,
   Play,
-  Rocket,
   Scissors,
   Sparkles,
   Trash2,
@@ -20,14 +18,8 @@ import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg } from "@/core/api";
 import { authMediaUrl } from "@/core/conn";
 import {
-  getCachedNativeCapabilities,
-  getNativeCapabilities,
   isInDesktopShell,
-  onDesktopMessage,
-  onNativeCapabilities,
-  openCodexEditStandalone,
   openInExplorer,
-  openTiktokDownloader,
 } from "@/core/desktop";
 import { clsx, copyText, fmtBytes } from "@/core/format";
 import { navigate } from "@/core/router";
@@ -76,37 +68,6 @@ function sanitizeFolderName(raw: string): string {
 
 export default function TiktokDownloader(_props: ToolPageProps) {
   const inShell = isInDesktopShell();
-  const [detectedExePath, setDetectedExePath] = useState<string>(
-    () => getCachedNativeCapabilities()?.tiktokDownloaderPath || ""
-  );
-
-  useEffect(() => {
-    if (!inShell) return;
-    const unsubCaps = onNativeCapabilities((caps) => {
-      setDetectedExePath(caps.tiktokDownloaderPath || "");
-    });
-    void getNativeCapabilities().then((caps) => {
-      if (caps) setDetectedExePath(caps.tiktokDownloaderPath || "");
-    });
-    const unsubRes = onDesktopMessage("tiktokDownloaderResult", (payload: any) => {
-      if (!payload) return;
-      if (payload.path) setDetectedExePath(String(payload.path));
-      if (payload.cancelled) return;
-      if (payload.ok && payload.launched) {
-        if (payload.isSetup) {
-          toast.success("已为您拉起本机「全能短剧视频下载器 3.1.0」安装向导，安装完成后下次点击将直接启动客户端");
-        } else {
-          toast.success("已启动本机「全能短剧视频下载器 3.1.0」独立客户端");
-        }
-      } else if (payload.error) {
-        toast.warning(String(payload.error));
-      }
-    });
-    return () => {
-      unsubCaps();
-      unsubRes();
-    };
-  }, [inShell]);
 
   // 左栏输入状态：零预填假链接，保持干净占位提示
   const [urlsText, setUrlsText] = useState("");
@@ -151,24 +112,6 @@ export default function TiktokDownloader(_props: ToolPageProps) {
     }
     return cleanDrama ? `${cleanDrama}/${p1}_${cleanDrama}.${ext}, ${p2}_...` : `${p1}.${ext}, ${p2}.${ext}, 03...`;
   }, [autoNumbering, dramaName, quality, startEp]);
-
-  // 唤起本机「全能短剧视频下载器 3.1.0」（兼容 TikTokDramaDownloader 3.1.0）独立客户端
-  const handleLaunchStandalone = (pickIfMissing = false) => {
-    if (inShell) {
-      const sent = openTiktokDownloader(pickIfMissing);
-      if (sent) {
-        if (pickIfMissing) {
-          toast.info("请在弹出的文件选择框中定位「全能短剧视频下载器 3.1.0」（或 TikTokDramaDownloader）可执行文件");
-        }
-        return;
-      }
-    }
-    toast.info(
-      pickIfMissing
-        ? "当前为网页预览模式，请在花花桌面客户端中指定本地下载器 .exe 路径，或直接使用下方内置直连批量下载。"
-        : "当前为网页预览模式，桌面端将直接唤起本机「全能短剧视频下载器 3.1.0」独立窗口；您也可直接使用下方花花内置批量下载。"
-    );
-  };
 
   const handlePasteClipboard = async () => {
     try {
@@ -290,7 +233,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
       if (okCount > 0) {
         toast.success(`已完成 ${okCount}/${updatedQueue.length} 集无水印选片下载`);
       } else {
-        toast.warning("部分链接未能直接下载，可点击顶部按钮唤起「全能短剧视频下载器 3.1.0」独立客户端处理");
+        toast.warning("部分链接暂未解析成功，请检查 TikTok 分享链接是否有效后重试");
       }
     } catch (e) {
       const msg = errMsg(e);
@@ -301,7 +244,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
           errorMsg: msg,
         }))
       );
-      toast.warning(`直连解析提示：${msg}（您也可点击顶部启动本机「全能短剧视频下载器 3.1.0」）`);
+      toast.warning(`直连解析提示：${msg}`);
     } finally {
       setDownloading(false);
     }
@@ -356,10 +299,6 @@ export default function TiktokDownloader(_props: ToolPageProps) {
 
   const handleSendToHuahuaEdit = () => {
     const targetDir = effectiveFolder || saveDir.trim();
-    if (inShell && openCodexEditStandalone({ workDir: targetDir })) {
-      toast.success("已唤起独立「花花剪辑」软件窗口并载入选片目录");
-      return;
-    }
     navigate("huahua-edit", {
       sub: targetDir ? { workDir: targetDir } : undefined,
     });
@@ -375,7 +314,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
   return (
     <Page width="flush">
       <div className={s.root}>
-        {/* 1. 顶栏：本机 3.1.0 独立客户端唤起 + 花花内置直连双引擎 */}
+        {/* 1. 简洁直连客户端顶栏（无需外置独立客户端唤起按钮） */}
         <header className={s.topBar}>
           <div className={s.topIdentity}>
             <div className={s.topIconBox}>
@@ -383,38 +322,16 @@ export default function TiktokDownloader(_props: ToolPageProps) {
             </div>
             <div className={s.topTitles}>
               <div className={s.topTitleRow}>
-                <h1 className={s.topTitle}>前期选片 · 全能短剧视频下载 3.1.0</h1>
+                <h1 className={s.topTitle}>前期选片 · TikTok 短剧无水印直连下载</h1>
                 <span className={s.directBadge}>
                   <Sparkles size={11} />
-                  <span>{detectedExePath ? "已识别本机 3.1.0 客户端 + 内置直连双引擎" : "全能短剧 3.1.0 + 花花无水印直连双引擎"}</span>
+                  <span>内置花花无水印高清直连批量引擎</span>
                 </span>
               </div>
               <p className={s.topSub}>
-                支持一键启动本机「全能短剧视频下载器 3.1.0」（兼容 TikTokDramaDownloader 3.1.0），或在当前页批量解析无水印高清剧集并自动按 01, 02, 03 归档编号
+                直接粘贴 TikTok 或海外短剧链接即可批量解析下载无水印高清剧集，自动按 01, 02, 03 归档编号并一键送入剪辑
               </p>
             </div>
-          </div>
-
-          <div className={s.topLaunchers}>
-            <button
-              type="button"
-              className={s.launcherPrimaryBtn}
-              onClick={() => handleLaunchStandalone(false)}
-              title={detectedExePath ? `当前识别路径：${detectedExePath}` : "自动识别并启动本机全能短剧视频下载器 3.1.0 或安装包"}
-            >
-              <Rocket size={14} />
-              <span>启动本机「全能短剧视频下载器 3.1.0」独立客户端</span>
-            </button>
-
-            <button
-              type="button"
-              className={s.launcherPathBtn}
-              onClick={() => handleLaunchStandalone(true)}
-              title="手动定位或更换本机全能短剧视频下载器 3.1.0（或 TikTokDramaDownloader）可执行程序路径"
-            >
-              <FolderSearch size={14} />
-              <span>指定本地程序路径</span>
-            </button>
           </div>
         </header>
 
@@ -454,7 +371,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
                 value={urlsText}
                 onChange={(e) => setUrlsText(e.target.value)}
                 placeholder={
-                  "每行粘贴一条短剧或 TikTok 视频分享链接（零预填示例，直接粘贴真实选片链接即可）\n例如：https://www.tiktok.com/@channel/video/...\n支持一次性粘贴整部短剧多集链接自动按顺序编号下载，或点击顶部唤起 3.1.0 全能独立客户端"
+                  "每行粘贴一条 TikTok 视频或短剧单集分享链接（零预填示例，直接粘贴真实选片链接即可）\n例如：https://www.tiktok.com/@channel/video/...\n支持一次性粘贴整部短剧多集链接自动按 01, 02, 03 顺序编号下载"
                 }
               />
             </div>

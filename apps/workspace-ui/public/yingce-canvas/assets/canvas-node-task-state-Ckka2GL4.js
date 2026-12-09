@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-DAXXjFlN.js";function t(e,t){if(!e)return!1;if(t===e.id)return!0;let n=e.metadata;return n?.taskId&&(n.taskStatus===`queued`||n.taskStatus===`running`)?!0:[`succeeded`,`failed`,`cancelled`].includes(n?.taskStatus||``)?!1:n?.status===`loading`||!!(n?.taskId&&n.status!==`success`&&n.status!==`error`)}var n=e((()=>{}));export{t as n,n as t};

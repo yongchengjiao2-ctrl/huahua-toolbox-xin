@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import type { ToolPageProps } from "@/registry/tools";
 import { useRoute } from "@/core/router";
 import { Page } from "@/ui";
-import { HuahuaCanvasStudio } from "./workbench/HuahuaCanvasStudio";
+import { EmbeddedYingceCanvasHost } from "./EmbeddedYingceCanvasHost";
 
 /**
- * 花花画布（工具箱内一体直用 + 一键独立窗口运行双模）
- * - 在花花工具箱内点击「漫剧创作 -> 花花画布」即可直接使用完整 1:1 影策架构工作台（创作 / 短剧制作7大工序 / 自由画布 / 关联画布 / 资产 / 技能 / 创作历史 / 内置设置计费）；
- * - 顶栏右侧同时提供「独立窗口打开」，一键在 /canvas/ 或 HuahuaCanvas.exe 独立进程全屏运行，账本、API节点与项目资产 100% 实时互通。
+ * 花花画布（内置真实影策无限画布引擎 + 无中间页直达画布 + 一键独立大窗）
+ * - 打开「花花画布」直接进入无限画布，无欢迎/目录中间页；
+ * - 模型通道由花花后台统一配置，用户端仅需在顶栏「常用模型」一键选用偏好模型；
+ * - 顶栏右侧提供「独立大窗」，一键在独立任务栏窗口或 /canvas/ 全屏运行。
  */
 export default function CollabCanvas(_props: ToolPageProps) {
   const routeSub = useRoute((st) => st.sub);
@@ -37,7 +38,7 @@ export default function CollabCanvas(_props: ToolPageProps) {
 
   return (
     <Page width="flush">
-      <HuahuaCanvasStudio
+      <EmbeddedYingceCanvasHost
         mode="embedded"
         initialRoomId={targetRoomId}
         importedBannerText={importedText}

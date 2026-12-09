@@ -2452,7 +2452,7 @@ namespace HuahuaToolboxV6
             var caps = new Dictionary<string, object>();
             caps["type"] = "native_capabilities";
             if (!string.IsNullOrEmpty(requestId)) caps["requestId"] = requestId;
-            caps["shellVersion"] = "6.6.0";
+            caps["shellVersion"] = "6.7.0";
             caps["nativeFileDialogsSupported"] = true;
             caps["codexHostSupported"] = true;
             caps["ttsHostSupported"] = true;

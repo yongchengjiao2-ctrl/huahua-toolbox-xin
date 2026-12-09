@@ -52,7 +52,7 @@ import (
 )
 
 // buildVersion is injected at compile time via -ldflags "-X main.buildVersion=..."
-var buildVersion = "6.6.0"
+var buildVersion = "6.7.0"
 
 type ctxKey int
 
@@ -1501,6 +1501,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	}
 	registerTeamAndOfficialGatewayRoutes(mux, mode, authSvc, memberEngine, licEng, yingceReg, yingceChannels, yingceTasks, cfg.HTTPClient)
 	registerHuahuaCanvasRoutes(mux, mode, authSvc, memberEngine, yingceReg, yingceChannels, yingceTasks, yingcePricing, cfg.WebDir)
+	registerEmbeddedYingceCanvasRoutes(mux, mode, cfg.DataDir, cfg.WebDir, authSvc, memberEngine, yingceReg, yingceChannels, yingcePricing)
 	if _, err := registerYingceDramaStudioRoutes(mux, mode, cfg.DataDir, authSvc, collabHub, skillSvc, yingceTasks); err != nil {
 		return nil, fmt.Errorf("init yingce drama studio store: %w", err)
 	}
@@ -3711,7 +3712,8 @@ func isPublicRoute(path string) bool {
 		strings.HasPrefix(path, "/api/v1/payment/go/") ||
 		strings.HasPrefix(path, "/api/v1/auth/avatar/") ||
 		strings.HasPrefix(path, "/api/v1/site/bug-reports/media/") ||
-		strings.HasPrefix(path, "/api/v1/site/support/media/") {
+		strings.HasPrefix(path, "/api/v1/site/support/media/") ||
+		strings.HasPrefix(path, "/api/v1/yingce/official-gateway/") {
 		return true
 	}
 	if path == "/website" || strings.HasPrefix(path, "/website/") ||

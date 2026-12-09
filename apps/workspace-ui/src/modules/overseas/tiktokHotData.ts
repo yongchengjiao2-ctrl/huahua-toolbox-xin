@@ -29,16 +29,35 @@ export interface TiktokHotDrama {
 export function resolveOverseasDramaUrl(item: {
   title: string;
   originalTitle?: string;
+  hashtag?: string;
   sourceUrl?: string;
   videoUrl?: string;
   shareLink?: string;
 }): string {
-  for (const cand of [item.sourceUrl, item.videoUrl, item.shareLink]) {
+  for (const cand of [item.videoUrl, item.shareLink, item.sourceUrl]) {
     const u = String(cand || "").trim();
-    if (/^https?:\/\//i.test(u)) return u;
+    // 仅当链接本身是真实的 TikTok 视频/话题/搜索链接时才直接采用，避免跳去 ReelShort/DramaBox/DataEye 等非 TikTok 首页
+    if (/^https?:\/\/([a-z0-9-]+\.)?tiktok\.com\/.+/i.test(u)) {
+      return u;
+    }
   }
   const dramaTitle = (item.originalTitle || item.title || "").trim();
-  return `https://www.tiktok.com/search/video?q=${encodeURIComponent(dramaTitle)}`;
+  if (dramaTitle) {
+    return `https://www.tiktok.com/search/video?q=${encodeURIComponent(dramaTitle)}`;
+  }
+  const cleanTag = String(item.hashtag || "").replace(/^#+/, "").trim();
+  if (cleanTag) {
+    return `https://www.tiktok.com/tag/${encodeURIComponent(cleanTag)}`;
+  }
+  return "https://www.tiktok.com";
+}
+
+export function resolveTiktokHashtagUrl(hashtag?: string, fallbackTitle?: string): string {
+  const cleanTag = String(hashtag || "").replace(/^#+/, "").trim();
+  if (cleanTag) {
+    return `https://www.tiktok.com/tag/${encodeURIComponent(cleanTag)}`;
+  }
+  return resolveOverseasDramaUrl({ title: fallbackTitle || "" });
 }
 
 export function resolveDomesticDramaUrl(item: {

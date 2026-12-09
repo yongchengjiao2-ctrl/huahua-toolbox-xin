@@ -1,7 +1,7 @@
-import { HuahuaCanvasStudio } from "./workbench/HuahuaCanvasStudio";
+import { EmbeddedYingceCanvasHost } from "./EmbeddedYingceCanvasHost";
 
 export function StandaloneCanvasApp() {
-  return <HuahuaCanvasStudio mode="standalone" />;
+  return <EmbeddedYingceCanvasHost mode="standalone" />;
 }
 
 export default StandaloneCanvasApp;

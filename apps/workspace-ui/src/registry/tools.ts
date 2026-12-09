@@ -272,14 +272,14 @@ export const TOOL_DEFS: ToolDef[] = [
   // ---- 0. 前期选片（置顶工作流分类）
   {
     id: "tiktok-drama-downloader",
-    name: "全能短剧视频下载 3.1.0",
-    shortName: "全能短剧下载",
-    short: "全能短剧下载",
-    description: "一键启动本机「全能短剧视频下载器 3.1.0」独立客户端（兼容 TikTokDramaDownloader 3.1.0），或花花直连批量解析下载无水印高清短剧并自动集数编号。",
+    name: "TikTok 短剧视频下载",
+    shortName: "TikTok 视频下载",
+    short: "TikTok 视频下载",
+    description: "内置花花无水印直连批量下载引擎，粘贴 TikTok 或海外短剧链接即可自动解析高清剧集并按 01, 02, 03 集数归档编号。",
     space: "preselect",
     icon: Download,
     featured: true,
-    highlight: "3.1.0 选片",
+    highlight: "无水印直连",
     layout: "flush",
     component: L(() => import("@/modules/create/TiktokDownloader")),
   },
@@ -293,13 +293,13 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "nas-files", space: "data", icon: HardDrive, short: "共享网盘", hidden: true, component: L(() => import("@/modules/workspace/NasFiles")) },
   { id: "cost-ledger", space: "data", icon: Wallet, short: "费用核算", hidden: true, component: L(() => import("@/modules/workspace/CostLedger")) },
 
-  // ---- 2. 花花画布（独立软件与工具箱一体双模主入口 · 1:1 影策工作台 · 多维一体积分计费）
-  { id: "yingce-collab-canvas", space: "create", icon: Waypoints, short: "花花画布", featured: true, highlight: "独立软件·一体计费", layout: "flush", component: L(() => import("@/modules/canvas/CollabCanvas")) },
+  // ---- 2. 花花画布（内置真实影策画布引擎 · 无中间页直达画布 · 独立大窗双模）
+  { id: "yingce-collab-canvas", space: "create", icon: Waypoints, short: "花花画布", featured: true, highlight: "内置影策·直达画布", layout: "flush", component: L(() => import("@/modules/canvas/CollabCanvas")) },
   { id: "ai-manga-assistant", space: "create", icon: Palette, short: "AI 漫剧助手", hidden: true, layout: "flush", component: L(() => import("@/modules/create/AiMangaAssistant")) },
   { id: "combat-prompt", space: "create", icon: Swords, short: "打戏提示词", hidden: true, component: L(() => import("@/modules/create/CombatPrompt")) },
 
-  // ---- 3. 花花剪辑（独立任务栏剪辑软件 + 封面生成 + 文案处理 + 粗剪 + 双模型 TTS + 音效库 + 去字幕）
-  { id: "huahua-edit", space: "aiedit", icon: Scissors, short: "花花剪辑", featured: true, highlight: "独立软件窗口", layout: "flush", component: L(() => import("@/modules/editing/HuahuaEdit")) },
+  // ---- 3. 花花剪辑（直达比例封面 + 多光标 AI 酷炫 NLE + 内置 4 大开源剪辑 Skills + 算力计费）
+  { id: "huahua-edit", space: "aiedit", icon: Scissors, short: "花花剪辑", featured: true, highlight: "多光标AI·4大Skills", layout: "flush", component: L(() => import("@/modules/editing/HuahuaEdit")) },
   { id: "cover-generator", space: "aiedit", icon: Brush, short: "封面生成", featured: true, highlight: "批量出图", component: L(() => import("@/modules/create/CoverGenerator")) },
   { id: "copywriting", space: "aiedit", icon: PenLine, short: "文案处理", featured: true, highlight: "台词清洗", component: L(() => import("@/modules/create/Copywriting")) },
   { id: "drama-roughcut", space: "aiedit", icon: Film, short: "剧集粗剪", featured: true, highlight: "双语漫剧", layout: "flush", component: L(() => import("@/modules/editing/DramaRoughCut")) },

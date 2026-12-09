@@ -3,22 +3,28 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
     <title>花花工具箱</title>
     <style>
-      html, body { background-color: #FAF8F4; color: #1F1C18; color-scheme: light; }
-      html[data-appearance="light"], html[data-appearance="light"] body,
+      html, body { background-color: #FFFCF6; color: #2B2117; color-scheme: light; }
+      html[data-appearance="light"], html[data-appearance="light"] body {
+        background-color: #FFFCF6;
+        color: #2B2117;
+        color-scheme: light;
+      }
       html[data-appearance="dark"], html[data-appearance="dark"] body {
-        background-color: #FAF8F4;
-        color: #1F1C18;
+        background-color: #0D0E13;
+        color: #F5F2EB;
+        color-scheme: dark;
       }
     </style>
     <link rel="icon" type="image/png" href="/brand/huahua-face-64.png" />
     <script>
-      /* 首帧主题：统一锁定护眼暖白工作室界面，迁移历史深色缓存 */
+      /* 首帧主题同步：支持花花金浅色、曜石黑深色与跟随系统，零闪屏 */
       (function () {
         try {
           var accent = "warm";
+          var appearance = "light";
           var foundPrefs = false;
           for (var i = 0; i < localStorage.length; i++) {
             var k = localStorage.key(i);
@@ -27,19 +33,21 @@
               var raw = localStorage.getItem(k);
               var p = raw ? JSON.parse(raw) : {};
               if (p.accent) accent = p.accent;
-              if (p.appearance !== "light") {
-                p.appearance = "light";
-                localStorage.setItem(k, JSON.stringify(p));
+              if (p.appearance === "dark" || p.appearance === "light" || p.appearance === "system") {
+                appearance = p.appearance;
               }
             }
           }
           if (!foundPrefs) {
             localStorage.setItem("huahua_v7_prefs_local-admin", JSON.stringify({ appearance: "light", accent: "warm" }));
           }
-          localStorage.setItem("huahua_theme_v64", "light");
-          document.documentElement.setAttribute("data-appearance", "light");
+          var resolved = appearance;
+          if (appearance === "system") {
+            resolved = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          }
+          document.documentElement.setAttribute("data-appearance", resolved);
           document.documentElement.setAttribute("data-accent", accent);
-          document.documentElement.setAttribute("data-theme", accent);
+          document.documentElement.setAttribute("data-theme", resolved === "dark" ? "dark" : accent);
         } catch (e) {
           document.documentElement.setAttribute("data-appearance", "light");
           document.documentElement.setAttribute("data-accent", "warm");

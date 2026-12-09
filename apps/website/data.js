@@ -9,7 +9,7 @@ window.HH = window.HH || {};
 
 HH.brand = {
   name: '花花工具箱',
-  version: '6.6',
+  version: '6.7',
   mascot: '金渐层小猫 · 花花',
   pluginsCount: 108,
   petsCount: 478
@@ -22,7 +22,7 @@ HH.groups = [
     en: 'PRE-SELECTION',
     icon: '⬇',
     color: '#FFB020',
-    desc: '全能短剧视频下载 3.1.0 独立客户端联动与花花无水印直连批量下载，自动集数编号并一键送入去字幕或花花剪辑。'
+    desc: '内置全能短剧无水印直连批量下载引擎，自动集数编号并一键送入去字幕或花花剪辑 Pro。'
   },
   {
     id: 'data',
@@ -30,7 +30,7 @@ HH.groups = [
     en: 'DATA HUB',
     icon: '📊',
     color: '#F4B04A',
-    desc: '红果与海外短剧热榜、剧集数据日报、在制协作台账、今日排期任务与个人备忘提醒，一屏掌控全剧进度。'
+    desc: '红果与海外 TikTok 热榜直达、TK 商业数据分析、剧集数据日报、在制协作台账与今日排期任务。'
   },
   {
     id: 'create',
@@ -38,7 +38,7 @@ HH.groups = [
     en: 'HUAHUA CANVAS',
     icon: '🎨',
     color: '#A78BFA',
-    desc: '自研原生花花画布、AI 短剧漫剧分镜、Seedance 2.0 打戏提示词、108+ 技能插件与多人无限节点自由画布。'
+    desc: '内置完整影策画布引擎、秒开无中间页、独立大窗模式、站长统管通道与用户一键常用模型选择。'
   },
   {
     id: 'script',
@@ -54,7 +54,7 @@ HH.groups = [
     en: 'HUAHUA EDIT',
     icon: '✂',
     color: '#FF5E8A',
-    desc: '独立任务栏花花剪辑软件、AI 粗剪、封面生成、文案处理、VoxCPM 音色克隆配音、全网云端音效库与去字幕。'
+    desc: '全新多光标 AI 导演剪辑台（内置 4 大开源剪辑 Skills）、比例直建封面、VoxCPM 配音、云端音效库与去字幕。'
   },
   {
     id: 'post',
@@ -86,9 +86,9 @@ HH.mainPackage = {
   name: '花花工具箱 客户端安装包',
   file: 'HuahuaToolbox-Setup-x64.exe',
   url: '../../build/dist/HuahuaToolbox-Setup-x64.exe',
-  size: '19.8 MB',
-  ver: 'v6.6.0 正式版',
-  date: '2026-12-08',
+  size: '62.0 MB',
+  ver: 'v6.7.0 正式版',
+  date: '2026-12-09',
   sha256: '', // 实时优先从 /api/v1/site/public-info 动态同步服务端最新安装包 SHA-256 与精确体积
   sha: 'SHA-256 增量校验 · 卸载保留个人数据',
   os: 'Windows 10 1809+ / Windows 11 · x64'
@@ -96,13 +96,13 @@ HH.mainPackage = {
 
 HH.tools = [
   /* ───────────── 0. 前期选片 · PRE-SELECTION ───────────── */
-  { id: 'tiktok-drama-downloader', g: 'preselect', name: '全能短剧视频下载 3.1.0', short: '全能短剧下载', icon: '⬇', badge: '3.1.0 选片', unlockTier: 'free_forever', tier: 'free', standalone: false, cloudCoreProtected: false, ver: '3.1.0', size: '内置+联动', mock: 'video',
-    tagline: '一键唤起本机「全能短剧视频下载器 3.1.0」客户端，或内置直连批量解析无水印高清短剧并自动集数编号。',
-    desc: '兼容自动识别本机全能短剧视频下载器 3.1.0 / TikTokDramaDownloader 3.1.0 安装目录与安装包，同时内置花花无水印直连批量下载引擎，下载完一键送入去字幕或花花剪辑。',
-    feats: ['自动识别并唤起全能短剧视频下载器 3.1.0', '内置无水印高清短剧批量直连下载', '01 / 02 / 03 自动剧集归档编号', '一键流转至视频去字幕与花花剪辑'] },
+  { id: 'tiktok-drama-downloader', g: 'preselect', name: '全能短剧视频下载 3.1.0', short: '全能短剧下载', icon: '⬇', badge: '内置直连', unlockTier: 'free_forever', tier: 'free', standalone: false, cloudCoreProtected: false, ver: '3.1.0', size: '内置直连', mock: 'video',
+    tagline: '打开即内置客户端：直连批量解析无水印高清短剧并自动集数编号，无需额外启动外部软件。',
+    desc: '内置花花无水印直连批量下载客户端引擎，支持单集或剧集主页批量解析、01/02/03 自动编号归档，下载完一键送入去字幕或花花剪辑。',
+    feats: ['内置客户端直连免外部启动器', '无水印高清短剧批量直连下载', '01 / 02 / 03 自动剧集归档编号', '一键流转至视频去字幕与花花剪辑'] },
 
   /* ───────────── 1. 数据汇总 · DATA HUB (8 项) ───────────── */
-  { id: 'home', g: 'data', name: '工作台首页', short: '工作台首页', icon: '⌂', unlockTier: 'free_forever', tier: 'free', standalone: false, cloudCoreProtected: false, ver: '6.6.0', size: '内置', mock: 'dash',
+  { id: 'home', g: 'data', name: '工作台首页', short: '工作台首页', icon: '⌂', unlockTier: 'free_forever', tier: 'free', standalone: false, cloudCoreProtected: false, ver: '6.7.0', size: '内置', mock: 'dash',
     tagline: '今日工作概览、薪资计时、常用固定工具与运行库状态一屏掌握。',
     desc: '打开客户端即可查看今日排期、上下班薪资计时卡、自定义固定的常用创作工具与本机 FFmpeg / WebView2 运行库体检状态。',
     feats: ['上下班计时与当日薪资估算卡', '常用工具自由固定与拖拽排序', 'FFmpeg / WebView2 运行库实时体检', '深炭护眼与暖纸浅色双主题切换'] },
@@ -327,6 +327,7 @@ HH.accents = [
 ];
 
 HH.changelog = [
+  { ver: '6.7', date: '2026-12', title: '花花工具箱 6.7 正式版 · 内置影策画布引擎与多光标 AI 花花剪辑 Pro', items: ['内置完整影策画布引擎（秒开无中间页、独立大窗模式、站长统管通道与用户一键常用模型选择）', '全新多光标 AI 导演级「花花剪辑 Pro」（直达比例新建封面、内置 4 大开源剪辑 Skills 与会员积分联动）', '恢复 Claude 玻璃质感工作台与黑色花花 Logo，新增深邃曜石黑外观、修复开机小猫耳朵遮挡与顶栏配色融合', '海外 TikTok 热榜原剧直达修复并新增「TK 数据分析」看板，全能短剧下载升级为纯内置直连客户端'] },
   { ver: '6.6', date: '2026-12', title: '花花工具箱 6.6 正式版 · 花花金玻璃工作台与全能短剧视频下载 3.1.0', items: ['全新「花花金」玻璃质感工作台、新版金渐层花花头像、Mac 风格侧边栏与全功能一览页', '前期选片全面升级「全能短剧视频下载 3.1.0」，自动识别本机全能短剧视频下载器 / TikTokDramaDownloader 3.1.0 并内置无水印批量直连', '自研原生「花花画布」、独立「花花剪辑」、剪映草稿版本降级与外部盘零空间回连、全网云端音效库镜像', '站长专用「花花后台」桌面直登单文件工具 (HuahuaAdmin-x64.exe) 同步上线'] },
   { ver: '6.2', date: '2026-12', title: '花花工具箱 6.2 正式版 · 七大创作工作流空间焕新', items: ['重构为数据汇总、漫剧创作、831 助手、花花剪辑、后期成片、资产与 Skill、休闲生态七大清晰工作流空间', '官网与 Windows 客户端一机一码安全注册绑定、统一账号登录与同一份实时账单全面打通', '原版嵌入影策多人无限画布、内置 831 采集续点插件与双引擎 VoxCPM 配音工作室', '默认深炭护眼视觉 + 星尘金渐层花花形象与悬浮实时在线客服体验升级'] },
   { ver: '6.0', date: '2026-11', title: '花花工具箱 6.0 架构升级 · 双模微内核与双桶账本', items: ['Go 本机微内核与 WebView2 桌面壳融合，卸载完整保留个人作品数据', '会员积分 + 永久积分双桶账本与 Ed25519 防篡改离线权益租约', '五大真实支付通道与充值加赠机制上线'] },

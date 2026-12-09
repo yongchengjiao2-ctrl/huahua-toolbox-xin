@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-DAXXjFlN.js";import{a as t,o as n,t as r}from"./workspace-routes-DGuIsbxz.js";function i(e={}){if(n){window.location.assign(t(`/wallet`));return}window.dispatchEvent(new CustomEvent(a,{detail:e}))}var a,o=e((()=>{r(),a=`wallet:open`}));export{o as n,i as r,a as t};

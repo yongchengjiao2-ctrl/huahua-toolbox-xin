@@ -308,3 +308,32 @@
 
 .emptyCat { width: 64px; height: 64px; filter: drop-shadow(0 6px 10px rgba(140, 70, 0, 0.22)); animation: hhCatBob 3.2s ease-in-out infinite; }
 @keyframes hhCatBob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-3px) rotate(2deg); } }
+
+/* ---------- 曜石黑深色适配 ---------- */
+:global([data-appearance="dark"]) .helloTag {
+  background: rgba(255, 255, 255, 0.06);
+}
+:global([data-appearance="dark"]) .suggest {
+  background: rgba(22, 25, 34, 0.96);
+}
+:global([data-appearance="dark"]) .prompt {
+  background: rgba(255, 255, 255, 0.06);
+}
+:global([data-appearance="dark"]) .prompt:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+:global([data-appearance="dark"]) .feature {
+  border-color: rgba(255, 232, 195, 0.12);
+  background:
+    radial-gradient(140px 100px at 90% 0%, color-mix(in srgb, var(--c1) 28%, transparent), transparent 72%),
+    linear-gradient(160deg, color-mix(in srgb, var(--c1) 15%, #191c26) 0%, color-mix(in srgb, var(--c2) 8%, #151821) 100%);
+  box-shadow: 0 1px 0 rgba(255, 245, 220, 0.08) inset, 0 14px 30px -16px rgba(0, 0, 0, 0.8);
+}
+:global([data-appearance="dark"]) .featureIconFront {
+  background: rgba(20, 23, 32, 0.72);
+  border-color: rgba(255, 232, 195, 0.18);
+}
+:global([data-appearance="dark"]) .tabAction:hover,
+:global([data-appearance="dark"]) .row:hover {
+  background: rgba(255, 255, 255, 0.07);
+}

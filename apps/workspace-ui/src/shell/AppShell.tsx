@@ -25,22 +25,23 @@ import { MacShell } from "./mac/MacShell";
 import { useMac } from "./mac/macStore";
 import "./shell.css";
 
+import { postDesktopShellMessage } from "@/core/desktop";
+
 export function useWarmWhiteLock() {
-  const appearance = usePrefs((s) => s.appearance);
   const resolvedAppearance = usePrefs((s) => s.resolvedAppearance);
+  const accent = usePrefs((s) => s.accent);
   const pinned = usePrefs((s) => s.pinned);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem("huahua_theme_v64", "light");
-    } catch {
-      /* ignore */
-    }
-    if (appearance !== "light" || resolvedAppearance !== "light") {
-      usePrefs.getState().setAppearance("light");
-    }
-    document.documentElement.setAttribute("data-appearance", "light");
-  }, [appearance, resolvedAppearance]);
+    document.documentElement.setAttribute("data-appearance", resolvedAppearance);
+    document.documentElement.setAttribute("data-accent", accent);
+    document.documentElement.setAttribute("data-theme", resolvedAppearance === "dark" ? "dark" : accent);
+    postDesktopShellMessage({
+      type: "appearance_changed",
+      appearance: resolvedAppearance,
+      accent,
+    });
+  }, [resolvedAppearance, accent]);
 
   useEffect(() => {
     migrateLegacyPinnedTools();

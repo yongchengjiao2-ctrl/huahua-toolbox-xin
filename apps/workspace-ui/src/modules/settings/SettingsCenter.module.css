@@ -21,10 +21,10 @@
 .pageDesc { margin: 0; font-size: 13px; color: var(--text-3); }
 
 .tileCard {
-  background: #fff;
+  background: var(--surface);
   border-radius: 16px;
   padding: 18px 20px 20px;
-  box-shadow: 0 1px 2px rgba(170, 105, 25, 0.05), 0 0 0 1px rgba(200, 140, 60, 0.08);
+  box-shadow: var(--shadow-1), 0 0 0 1px var(--border);
 }
 .tileCardHead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
 .tileCardTitle { font-size: 15px; font-weight: 650; color: var(--text); }
@@ -40,35 +40,35 @@
   height: 96px;
   padding: 10px 8px;
   border-radius: 14px;
-  background: #fffaf2;
-  border: 1px solid #f6e8d4;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   color: var(--text);
   font-size: 13px;
   transition: background 140ms, transform 140ms, box-shadow 140ms;
 }
-.tile:hover { background: #fff; box-shadow: 0 8px 18px -10px rgba(170, 105, 25, 0.35); transform: translateY(-1px); }
+.tile:hover { background: var(--surface-hover); box-shadow: var(--shadow-2); transform: translateY(-1px); }
 .tileIcon {
   width: 36px;
   height: 36px;
   border-radius: 11px;
   display: grid;
   place-items: center;
-  background: #fff;
+  background: var(--surface);
   color: #b78a55;
-  box-shadow: 0 0 0 1px #f6e8d4;
+  box-shadow: 0 0 0 1px var(--border);
 }
 .tileIcon svg { width: 18px; height: 18px; }
 .tileLabel { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .tileActive,
-.tileActive:hover { background: #2b2117; border-color: #2b2117; color: #fff; box-shadow: 0 12px 24px -12px rgba(60, 35, 5, 0.6); }
+.tileActive:hover { background: #2b2117; border-color: rgba(255, 196, 102, 0.38); color: #fff; box-shadow: 0 12px 24px -12px rgba(0, 0, 0, 0.6); }
 .tileActive .tileIcon { background: linear-gradient(140deg, #ffc84a, #ff9a2e 60%, #ff7b3d); color: #fff; box-shadow: 0 4px 10px -4px rgba(255, 150, 30, 0.8); }
 .tileDot { position: absolute; top: 10px; right: 10px; width: 7px; height: 7px; border-radius: 99px; background: #fa9a1f; box-shadow: 0 0 0 3px rgba(250, 154, 31, 0.25); }
 
 .content {
-  background: #fff;
+  background: var(--surface);
   border-radius: 16px;
   padding: 24px 28px 32px;
-  box-shadow: 0 1px 2px rgba(170, 105, 25, 0.05), 0 0 0 1px rgba(200, 140, 60, 0.08);
+  box-shadow: var(--shadow-1), 0 0 0 1px var(--border);
   min-width: 0;
 }
 .inner { display: flex; flex-direction: column; gap: 24px; }
@@ -102,8 +102,8 @@
   padding-left: 2px;
 }
 .groupBox {
-  background: #fff;
-  border: 1px solid #f3e6d3;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
   overflow: hidden;
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_VERSION="${1:-6.6.0}"
+APP_VERSION="${1:-6.7.0}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 STAGE_ROOT="$ROOT/build/stage"
@@ -130,9 +130,14 @@ for tool_sub in \
   jianying-draft-library \
   seedance-combat-prompt \
   bgm-recommender \
-  ai-manga-assistant; do
+  ai-manga-assistant \
+  video-editing-skills; do
   cp -a "$ROOT/tools/$tool_sub" "$STAGE_APP/tools/$tool_sub"
 done
+if [[ -f "$ROOT/tools/yingce-engine/yingce-engine.exe" ]]; then
+  mkdir -p "$STAGE_APP/tools/yingce-engine"
+  cp -f "$ROOT/tools/yingce-engine/yingce-engine.exe" "$STAGE_APP/tools/yingce-engine/yingce-engine.exe"
+fi
 
 # Validate staged assets, generate managed-files.sha256, payload.zip, and HuahuaToolbox-Green-Win64.zip
 python3 - "$STAGE_APP" "$STAGE_ROOT/payload.zip" "$DIST_DIR/HuahuaToolbox-Green-Win64.zip" <<'PY'

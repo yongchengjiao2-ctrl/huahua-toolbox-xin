@@ -245,16 +245,23 @@
 .hh-mac__main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .hh-mac--dock .hh-mac__main { padding-bottom: 80px; }
 
-/* 单行顶栏（透明，可拖动窗口） */
+/* 单行顶栏（与侧栏、主画布卡片层次协调的悬浮磨砂胶囊顶框，可拖动窗口） */
 .hh-mac .hh-header.hh-topbar {
-  height: var(--topbar-h);
+  height: 48px;
+  margin: 12px 12px 10px 12px;
+  border-radius: 18px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 18px 0 22px;
-  background: transparent;
-  border-bottom: 0;
+  padding: 0 14px 0 16px;
+  background: linear-gradient(180deg, rgba(255, 252, 246, 0.84) 0%, rgba(255, 247, 234, 0.72) 100%);
+  backdrop-filter: blur(24px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 8px 22px -14px rgba(170, 105, 25, 0.26),
+    0 0 0 1px rgba(204, 148, 68, 0.1);
   z-index: 5;
   user-select: none;
   min-width: 0;
@@ -946,3 +953,141 @@ button.hh-topbar__space:hover { background: rgba(255, 255, 255, 0.75); color: va
 .hh-topbar .hh-icon-btn__dot { transform: translate(30%, -20%); border-color: var(--surface); }
 /* 登录 / 启动页去掉暖色光晕 */
 .hh-boot--warm-studio { background: var(--bg) !important; }
+
+/* ==========================================================================
+   曜石黑深色基调（[data-appearance="dark"]）— 专业影视与漫剧暗夜玻璃工作台
+   ========================================================================== */
+[data-appearance="dark"] .hh-app.hh-mac {
+  background:
+    radial-gradient(880px 560px at 8% -12%, rgba(255, 176, 56, 0.11), transparent 62%),
+    radial-gradient(760px 520px at 100% -6%, rgba(255, 126, 66, 0.08), transparent 60%),
+    radial-gradient(900px 620px at 72% 112%, rgba(86, 155, 255, 0.06), transparent 60%),
+    #0d0e13;
+}
+[data-appearance="dark"] .hh-app.hh-mac::before {
+  opacity: 0.14;
+}
+[data-appearance="dark"] .hh-sb {
+  background: linear-gradient(180deg, rgba(24, 27, 37, 0.88) 0%, rgba(17, 19, 27, 0.78) 100%);
+  border-color: rgba(255, 232, 195, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 220, 0.06),
+    0 20px 44px -20px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+[data-appearance="dark"] .hh-sb::before {
+  background:
+    radial-gradient(260px 160px at 0% 0%, rgba(255, 180, 70, 0.1), transparent 70%),
+    radial-gradient(240px 180px at 100% 100%, rgba(255, 130, 60, 0.06), transparent 70%);
+}
+[data-appearance="dark"] .hh-sb__brand {
+  border-bottom-color: rgba(255, 225, 175, 0.09);
+}
+[data-appearance="dark"] .hh-sb__brand-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+[data-appearance="dark"] .hh-sb__brand-text strong {
+  background: linear-gradient(95deg, #ffe299 0%, #ffb74d 55%, #ff8a3d 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+[data-appearance="dark"] .hh-sb__label {
+  color: var(--text-3);
+}
+[data-appearance="dark"] .hh-sb__item:hover,
+[data-appearance="dark"] .hh-sb__sub:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+[data-appearance="dark"] .hh-sb__item-icon {
+  color: #d6b482;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 235, 200, 0.08);
+}
+[data-appearance="dark"] .hh-sb__item--current .hh-sb__item-icon {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+[data-appearance="dark"] .hh-sb__item--active,
+[data-appearance="dark"] .hh-sb__item--active:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 220, 0.1),
+    0 8px 20px -10px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(255, 196, 110, 0.22);
+}
+[data-appearance="dark"] .hh-sb__children {
+  border-left-color: rgba(255, 200, 120, 0.16);
+}
+[data-appearance="dark"] .hh-sb__sub--active,
+[data-appearance="dark"] .hh-sb__sub--active:hover {
+  background: linear-gradient(90deg, rgba(255, 176, 56, 0.18), rgba(255, 176, 56, 0.04));
+  color: var(--accent-text);
+}
+[data-appearance="dark"] .hh-sb__foot {
+  border-top-color: rgba(255, 225, 175, 0.09);
+}
+[data-appearance="dark"] .hh-sb__collapse {
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 235, 200, 0.08);
+}
+[data-appearance="dark"] .hh-sb__collapse:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text);
+}
+
+/* 顶栏框：曜石黑协调层次 */
+[data-appearance="dark"] .hh-mac .hh-header.hh-topbar {
+  background: linear-gradient(180deg, rgba(26, 29, 40, 0.88) 0%, rgba(19, 22, 31, 0.8) 100%);
+  border-color: rgba(255, 232, 195, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 220, 0.06),
+    0 10px 26px -14px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+[data-appearance="dark"] button.hh-topbar__space:hover,
+[data-appearance="dark"] .hh-topbar__tool:hover,
+[data-appearance="dark"] .hh-topbar .hh-icon-btn:hover,
+[data-appearance="dark"] .hh-menubar__icon-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 1px rgba(255, 232, 195, 0.12);
+}
+[data-appearance="dark"] .hh-topbar .hh-icon-btn.hh-icon-btn--active,
+[data-appearance="dark"] .hh-menubar__icon-btn--on {
+  background: rgba(255, 176, 56, 0.16);
+  color: var(--accent-text);
+}
+[data-appearance="dark"] .hh-topbar .hh-avatar-btn {
+  box-shadow: 0 0 0 2px #1a1d28, 0 0 0 3.5px rgba(255, 176, 56, 0.5);
+}
+
+/* 主视图卡片 & 更多功能页 & 浮层：曜石黑 */
+[data-appearance="dark"] .hh-mac .hh-mac-view {
+  background: rgba(19, 22, 30, 0.78);
+  border-color: rgba(255, 232, 195, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 220, 0.05),
+    0 22px 46px -22px rgba(0, 0, 0, 0.82);
+}
+[data-appearance="dark"] .hh-gx-search,
+[data-appearance="dark"] .hh-gx-chip,
+[data-appearance="dark"] .hh-gx-card {
+  background: rgba(27, 31, 42, 0.85);
+  border-color: rgba(255, 232, 195, 0.1);
+}
+[data-appearance="dark"] .hh-gx-chip:hover,
+[data-appearance="dark"] .hh-gx-card:hover {
+  background: rgba(35, 40, 54, 0.95);
+}
+[data-appearance="dark"] .hh-dock__bar,
+[data-appearance="dark"] .hh-cc,
+[data-appearance="dark"] .hh-mc__card {
+  background: rgba(23, 26, 36, 0.92);
+  border-color: rgba(255, 232, 195, 0.12);
+}
+[data-appearance="dark"] .hh-mc__chrome {
+  background: rgba(16, 18, 25, 0.94);
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}

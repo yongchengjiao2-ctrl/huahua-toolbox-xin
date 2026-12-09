@@ -29,6 +29,7 @@ import {
   Megaphone,
   Minimize2,
   Monitor,
+  Moon,
   Palette,
   PawPrint,
   RefreshCw,
@@ -799,6 +800,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [salaryOpen, setSalaryOpen] = useState(false);
   const [lazyRetrySeq, setLazyRetrySeq] = useState(0);
+  const appearance = usePrefs((p) => p.appearance);
   const accent = usePrefs((p) => p.accent);
   const compactSidebar = usePrefs((p) => p.compactSidebar);
   const stageSize = usePrefs((p) => p.stageSize);
@@ -893,40 +895,93 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             <>
               <div className={s.secHead}>
                 <h2 className={s.secTitle}>通用与外观</h2>
-                <p className={s.secDesc}>默认使用花花金浅色界面，可自由搭配主题强调色与工作台布局偏好。</p>
+                <p className={s.secDesc}>支持「花花金浅色」与「曜石黑深色」双视觉基调，可自由搭配主题强调色与工作台布局偏好。</p>
               </div>
 
               <div className={s.group}>
                 <div className={s.groupLabel}>工作台视觉基调</div>
                 <div className={s.groupBox}>
-                  <div className={s.row}>
-                    <div className="hh-row hh-gap-3" style={{ flex: 1, minWidth: 0 }}>
-                      <div className={clsx(s.modePreview, s.modePreviewLight)} style={{ width: 108, height: 62, flexShrink: 0 }}>
+                  <div className={s.modeGrid}>
+                    <button
+                      type="button"
+                      className={clsx(s.modeCard, appearance === "light" && s.modeCardActive)}
+                      onClick={() => setAppearance("light")}
+                    >
+                      <div className={clsx(s.modePreview, s.modePreviewLight)}>
                         <div className={s.mpSide}>
                           <div className={s.mpDot} />
                           <div className={s.mpBar} />
                           <div className={s.mpBar} style={{ width: "55%" }} />
                         </div>
                         <div className={s.mpBody}>
-                          <div className={s.mpBar} style={{ width: "50%" }} />
-                          <div className={s.mpBar} style={{ height: 18, width: "100%" }} />
+                          <div className={s.mpBar} style={{ width: "52%" }} />
+                          <div className={s.mpBar} style={{ height: 22, width: "100%" }} />
                           <div className={s.mpDot} style={{ width: "36%" }} />
                         </div>
                       </div>
-                      <div className={s.rowMain}>
-                        <div className={s.rowTitle}>
-                          <Sun size={15} style={{ color: "var(--accent)" }} />
-                          <span>花花金工作室（默认）</span>
-                          <Badge tone="accent">柔光浅色</Badge>
+                      <div className={s.modeFoot}>
+                        <span className="hh-row hh-gap-2">
+                          <Sun size={14} style={{ color: "var(--accent)" }} />
+                          <span>花花金浅色</span>
+                        </span>
+                        {appearance === "light" && <Check size={14} style={{ color: "var(--accent)" }} />}
+                      </div>
+                      <div className={s.rowDesc}>奶油暖金柔光 + 磨砂白玻璃，清新通透护眼</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={clsx(s.modeCard, appearance === "dark" && s.modeCardActive)}
+                      onClick={() => setAppearance("dark")}
+                    >
+                      <div className={clsx(s.modePreview, s.modePreviewDark)}>
+                        <div className={s.mpSide}>
+                          <div className={s.mpDot} />
+                          <div className={s.mpBar} />
+                          <div className={s.mpBar} style={{ width: "55%" }} />
                         </div>
-                        <div className={s.rowDesc}>
-                          白色为主、奶油浅黄与蜜橙柔光底色，搭配白色磨砂玻璃卡片，层次清晰、长时间创作不易视觉疲劳。
+                        <div className={s.mpBody}>
+                          <div className={s.mpBar} style={{ width: "52%" }} />
+                          <div className={s.mpBar} style={{ height: 22, width: "100%" }} />
+                          <div className={s.mpDot} style={{ width: "36%" }} />
                         </div>
                       </div>
-                    </div>
-                    <div className={s.rowControl}>
-                      <Check size={16} style={{ color: "var(--accent)" }} />
-                    </div>
+                      <div className={s.modeFoot}>
+                        <span className="hh-row hh-gap-2">
+                          <Moon size={14} style={{ color: "var(--accent)" }} />
+                          <span>曜石黑深色</span>
+                        </span>
+                        {appearance === "dark" && <Check size={14} style={{ color: "var(--accent)" }} />}
+                      </div>
+                      <div className={s.rowDesc}>专业暗夜工作室 + 黑曜磨砂玻璃，沉浸盯片剪辑</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={clsx(s.modeCard, appearance === "system" && s.modeCardActive)}
+                      onClick={() => setAppearance("system")}
+                    >
+                      <div className={clsx(s.modePreview, s.modePreviewAuto)}>
+                        <div className={s.mpSide}>
+                          <div className={s.mpDot} />
+                          <div className={s.mpBar} />
+                          <div className={s.mpBar} style={{ width: "55%" }} />
+                        </div>
+                        <div className={s.mpBody}>
+                          <div className={s.mpBar} style={{ width: "52%" }} />
+                          <div className={s.mpBar} style={{ height: 22, width: "100%" }} />
+                          <div className={s.mpDot} style={{ width: "36%" }} />
+                        </div>
+                      </div>
+                      <div className={s.modeFoot}>
+                        <span className="hh-row hh-gap-2">
+                          <Monitor size={14} style={{ color: "var(--accent)" }} />
+                          <span>跟随系统</span>
+                        </span>
+                        {appearance === "system" && <Check size={14} style={{ color: "var(--accent)" }} />}
+                      </div>
+                      <div className={s.rowDesc}>根据操作系统日夜深浅色设置自动无缝切换</div>
+                    </button>
                   </div>
                 </div>
               </div>

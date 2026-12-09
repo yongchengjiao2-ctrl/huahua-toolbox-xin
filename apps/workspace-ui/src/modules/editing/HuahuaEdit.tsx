@@ -1,12 +1,51 @@
+import { useState } from "react";
 import type { ToolPageProps } from "@/registry/tools";
+import { AiyouMovieStudio } from "./AiyouMovieStudio";
 import { EditingStudioShell } from "./EditingStudioShell";
 
 /**
- * 花花剪辑（完整多轨精剪与独立桌面软件启动中枢）：
- * 桌面端自动拉起底部任务栏独立运行的「花花剪辑」软件窗口并提供全流程快捷入口；
- * 网页端内置真 HTML5 <video> HTTP 206 流播放 + 多轨时间线 + M27 自由画幅与双行独立高度字幕 +
- * 真实 FFmpeg MP4 烧录导出 + 剪映 6.0.1 真登记 + 花花剪辑 AI 直连流。
+ * 花花剪辑 Pro（无中间跳板直达比例封面 + AIYOUMOVIE 酷炫多光标暗黑 NLE + 内置 4 大 GitHub 开源剪辑 Skills + 官方算力计费）
+ * 同时支持一键切换回传统分轨烧录面板或弹出独立任务栏大窗运行。
  */
 export default function HuahuaEdit({ tool }: ToolPageProps) {
-  return <EditingStudioShell tool={tool} initialMode="edit" />;
+  const [classicMode, setClassicMode] = useState(false);
+
+  if (classicMode) {
+    return (
+      <div style={{ position: "relative" }}>
+        <div
+          style={{
+            position: "sticky",
+            top: 0,
+            zIndex: 40,
+            padding: "6px 14px",
+            display: "flex",
+            justifyContent: "flex-end",
+            background: "var(--surface-1)",
+            borderBottom: "1px solid var(--border-subtle)",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setClassicMode(false)}
+            style={{
+              padding: "4px 12px",
+              borderRadius: 8,
+              border: "1px solid rgba(245, 184, 65, 0.45)",
+              background: "linear-gradient(135deg, #f5b841, #df8b17)",
+              color: "#171105",
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            ✦ 返回花花剪辑 Pro（多光标 AI 酷炫版）
+          </button>
+        </div>
+        <EditingStudioShell tool={tool} initialMode="edit" />
+      </div>
+    );
+  }
+
+  return <AiyouMovieStudio onSwitchClassic={() => setClassicMode(true)} />;
 }

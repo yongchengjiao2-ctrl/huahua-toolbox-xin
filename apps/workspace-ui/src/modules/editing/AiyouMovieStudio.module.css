@@ -1,0 +1,1155 @@
+.studioRoot {
+  position: relative;
+  width: 100%;
+  height: calc(100dvh - 58px);
+  min-height: 660px;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(circle at 18% 0%, rgba(245, 184, 65, 0.08), transparent 42%),
+    radial-gradient(circle at 85% 8%, rgba(59, 130, 246, 0.09), transparent 40%),
+    #090a0f;
+  color: #f3f4f8;
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+  user-select: none;
+}
+
+.studioRootDetached {
+  height: 100dvh;
+  border-radius: 0;
+  border: none;
+}
+
+/* ======================== Top Studio Header ======================== */
+.topbar {
+  height: 48px;
+  min-height: 48px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(14, 16, 23, 0.94);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px);
+  z-index: 25;
+}
+
+.brandCluster {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brandLogo {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  object-fit: cover;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(245, 184, 65, 0.32);
+  flex-shrink: 0;
+}
+
+.brandTitle {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #f9fafb;
+  white-space: nowrap;
+}
+
+.proBadge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: linear-gradient(135deg, #f5b841, #e08e1b);
+  color: #161108;
+}
+
+.topTabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  max-width: 38vw;
+  scrollbar-width: none;
+}
+
+.topTabs::-webkit-scrollbar {
+  display: none;
+}
+
+.projTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: #a4acb9;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.projTab:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #f3f4f8;
+}
+
+.projTabActive {
+  background: rgba(245, 184, 65, 0.14);
+  border-color: rgba(245, 184, 65, 0.42);
+  color: #fbd38d;
+  font-weight: 600;
+}
+
+.topActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.toolBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.045);
+  color: #e6e9f0;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.toolBtn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.toolBtn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.toolBtnGold {
+  background: linear-gradient(135deg, #f5b841, #df8b17);
+  border-color: rgba(255, 214, 128, 0.55);
+  color: #171105;
+  font-weight: 700;
+}
+
+.toolBtnGold:hover:not(:disabled) {
+  background: linear-gradient(135deg, #ffc453, #eb9820);
+  border-color: #ffd984;
+}
+
+.toolBtnBlue {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(59, 130, 246, 0.45);
+  color: #93c5fd;
+  font-weight: 600;
+}
+
+.toolBtnBlue:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.26);
+}
+
+.walletPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(245, 184, 65, 0.11);
+  border: 1px solid rgba(245, 184, 65, 0.34);
+  color: #f6c667;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ======================== View 1: Pro Cover Hub ======================== */
+.coverScroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 26px 32px 36px;
+}
+
+.coverContainer {
+  max-width: 1320px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+.coverHero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 24px 28px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(22, 25, 36, 0.95), rgba(13, 15, 22, 0.96));
+  border: 1px solid rgba(245, 184, 65, 0.22);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+.coverHeroLeft {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.coverHeroLogo {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  object-fit: cover;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(245, 184, 65, 0.38);
+}
+
+.coverHeroTitle {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.coverHeroSub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #9ca3af;
+  line-height: 1.55;
+}
+
+.sectionHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #f3f4f6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sectionHint {
+  font-size: 12px;
+  color: #8b93a5;
+}
+
+.ratioGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 14px;
+}
+
+.ratioCard {
+  position: relative;
+  padding: 18px 16px;
+  border-radius: 16px;
+  background: rgba(20, 23, 33, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  color: #f3f4f6;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.ratioCard:hover {
+  transform: translateY(-2px);
+  background: rgba(28, 32, 46, 0.96);
+  border-color: rgba(245, 184, 65, 0.5);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
+}
+
+.ratioCardPrimary {
+  background: linear-gradient(155deg, rgba(245, 184, 65, 0.16), rgba(20, 23, 33, 0.92));
+  border-color: rgba(245, 184, 65, 0.36);
+}
+
+.ratioPreviewBox {
+  width: 100%;
+  height: 76px;
+  border-radius: 11px;
+  background: rgba(9, 10, 15, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ratioFrameGlyph {
+  border: 2px solid #f5b841;
+  border-radius: 4px;
+  background: rgba(245, 184, 65, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fcd34d;
+}
+
+.ratioName {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f9fafb;
+}
+
+.ratioMeta {
+  font-size: 11.5px;
+  color: #94a3b8;
+  line-height: 1.45;
+}
+
+.skillsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(275px, 1fr));
+  gap: 12px;
+}
+
+.skillCoverCard {
+  padding: 15px 16px;
+  border-radius: 14px;
+  background: rgba(17, 20, 29, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skillCoverHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.skillSlashTag {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.projectGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.projectCard {
+  border-radius: 15px;
+  background: rgba(18, 21, 31, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.projectCard:hover {
+  border-color: rgba(96, 165, 250, 0.5);
+  transform: translateY(-2px);
+}
+
+.projectThumb {
+  height: 132px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #161b29, #0d1018);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.projectRatioBadge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(9, 10, 15, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 11px;
+  font-weight: 700;
+  color: #f5b841;
+}
+
+.projectDurBadge {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(9, 10, 15, 0.85);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  color: #e5e7eb;
+}
+
+.projectBody {
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* ======================== View 2: AIYOUMOVIE Pro NLE ======================== */
+.editorMain {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.nleColumn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.upperDeck {
+  flex: 1;
+  min-height: 270px;
+  display: grid;
+  grid-template-columns: 276px minmax(0, 1fr) 256px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+/* Left Media / Audio Bin */
+.libraryPane {
+  display: flex;
+  flex-direction: column;
+  background: rgba(13, 15, 22, 0.94);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.paneTabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.tabGroup {
+  display: flex;
+  gap: 4px;
+}
+
+.miniTab {
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.miniTabActive {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+}
+
+.assetScroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.assetGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.assetCard {
+  border-radius: 10px;
+  background: rgba(23, 26, 38, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.14s ease;
+}
+
+.assetCard:hover {
+  border-color: rgba(245, 184, 65, 0.55);
+  transform: translateY(-1px);
+}
+
+.assetCardThumb {
+  height: 68px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.assetCardMeta {
+  padding: 6px 8px;
+  font-size: 11px;
+  color: #d1d5db;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.audioRow {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(22, 25, 36, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Center Program Monitor */
+.monitorPane {
+  display: flex;
+  flex-direction: column;
+  background: #07080c;
+  overflow: hidden;
+}
+
+.monitorHead {
+  height: 36px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.monitorStageWrap {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.monitorFrame {
+  position: relative;
+  background: #0f121b;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.monitorCaptionOverlay {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 11%;
+  text-align: center;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.monitorCaptionPill {
+  display: inline-block;
+  padding: 5px 13px;
+  border-radius: 8px;
+  background: rgba(8, 9, 14, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+  letter-spacing: 0.02em;
+}
+
+.monitorTitleOverlay {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 12%;
+  text-align: center;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.transportBar {
+  height: 40px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(13, 15, 22, 0.95);
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.timecodeText {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f5b841;
+  letter-spacing: 0.04em;
+}
+
+.transportBtns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Inspector Pane */
+.inspectorPane {
+  display: flex;
+  flex-direction: column;
+  background: rgba(13, 15, 22, 0.94);
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.inspectorBody {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.fieldRow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.fieldLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  display: flex;
+  justify-content: space-between;
+}
+
+.darkSelect,
+.darkInput {
+  width: 100%;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f3f4f6;
+  font-size: 12px;
+  outline: none;
+}
+
+.darkSelect option {
+  background: #141722;
+  color: #f3f4f6;
+}
+
+/* ======================== Bottom Multi-Track Timeline ======================== */
+.timelineSection {
+  height: 272px;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  background: #0b0d14;
+  position: relative;
+}
+
+.timelineToolbar {
+  height: 38px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(17, 20, 29, 0.96);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.tlBtnGroup {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+}
+
+.tlBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+  color: #d1d5db;
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tlBtn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+  color: #ffffff;
+}
+
+.tlBtn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.timelineViewport {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+}
+
+.timelineWorld {
+  position: relative;
+  min-height: 100%;
+}
+
+.rulerRow {
+  height: 24px;
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  background: rgba(14, 16, 24, 0.96);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.trackHeaderStub {
+  width: 96px;
+  min-width: 96px;
+  position: sticky;
+  left: 0;
+  z-index: 10;
+  background: #10131d;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #8b93a5;
+}
+
+.rulerTicks {
+  position: relative;
+  flex: 1;
+  cursor: pointer;
+}
+
+.rulerTick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.13);
+  padding-left: 4px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10px;
+  line-height: 22px;
+  color: #7c8599;
+}
+
+.laneRow {
+  height: 36px;
+  display: flex;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.laneHeader {
+  width: 96px;
+  min-width: 96px;
+  position: sticky;
+  left: 0;
+  z-index: 9;
+  background: #10131d;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.laneCanvas {
+  position: relative;
+  flex: 1;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.015) 0px,
+    rgba(255, 255, 255, 0.015) 1px,
+    transparent 1px,
+    transparent 60px
+  );
+}
+
+.clipBlock {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  border-radius: 6px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  overflow: hidden;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: box-shadow 0.12s ease, filter 0.12s ease;
+}
+
+.clipBlock:hover {
+  filter: brightness(1.1);
+}
+
+.clipSelected {
+  box-shadow: 0 0 0 2px #ffffff, 0 4px 14px rgba(0, 0, 0, 0.5);
+  z-index: 4;
+}
+
+.playheadLine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #f43f5e;
+  pointer-events: none;
+  z-index: 14;
+  box-shadow: 0 0 10px rgba(244, 63, 94, 0.7);
+}
+
+.playheadCap {
+  position: absolute;
+  top: 0;
+  left: -5px;
+  width: 12px;
+  height: 10px;
+  background: #f43f5e;
+  clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+}
+
+/* ======================== Right AI Agent & Skills Drawer ======================== */
+.agentDrawer {
+  width: 362px;
+  min-width: 330px;
+  display: flex;
+  flex-direction: column;
+  background: rgba(13, 15, 23, 0.97);
+  border-left: 1px solid rgba(255, 255, 255, 0.09);
+  z-index: 18;
+}
+
+.agentHeader {
+  padding: 10px 13px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.paidBanner {
+  margin: 10px 12px 0;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(245, 184, 65, 0.14), rgba(59, 130, 246, 0.1));
+  border: 1px solid rgba(245, 184, 65, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.skillBar {
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.skillChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #9ca3af;
+  cursor: pointer;
+}
+
+.skillChipActive {
+  background: rgba(59, 130, 246, 0.18);
+  border-color: rgba(96, 165, 250, 0.55);
+  color: #dbeafe;
+}
+
+.chatStream {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.msgBubbleUser {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 9px 12px;
+  border-radius: 12px 12px 3px 12px;
+  background: rgba(59, 130, 246, 0.24);
+  border: 1px solid rgba(96, 165, 250, 0.4);
+  color: #eff6ff;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.msgBubbleAgent {
+  align-self: flex-start;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: rgba(23, 26, 38, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #e5e7eb;
+  font-size: 12.5px;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.planCard {
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: rgba(11, 13, 20, 0.9);
+  border: 1px solid rgba(245, 184, 65, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.planStepItem {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  padding: 3px 0;
+}
+
+.agentComposer {
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+}
+
+.promptTextarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 64px;
+  max-height: 120px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f9fafb;
+  font-size: 12.5px;
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+}
+
+.promptTextarea:focus {
+  border-color: rgba(245, 184, 65, 0.6);
+}
+
+.slashMenu {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 118px;
+  border-radius: 11px;
+  background: #151926;
+  border: 1px solid rgba(245, 184, 65, 0.42);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+  padding: 6px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.slashItem {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: transparent;
+  border: none;
+  color: #e5e7eb;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.slashItem:hover {
+  background: rgba(245, 184, 65, 0.15);
+}
+
+/* ======================== #crew Multi-Cursor Flight Layer ======================== */
+.crewOverlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  overflow: hidden;
+}
+
+.flyingCursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  will-change: transform;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.65));
+}
+
+.cursorLabel {
+  margin-top: 12px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #090a0f;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.cursorPulse {
+  position: absolute;
+  left: -8px;
+  top: -8px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  animation: hhCursorRipple 0.85s ease-out infinite;
+}
+
+@keyframes hhCursorRipple {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+/* Skill Modal */
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 6, 10, 0.74);
+  backdrop-filter: blur(6px);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modalCard {
+  width: min(680px, 94vw);
+  max-height: 82vh;
+  overflow-y: auto;
+  border-radius: 16px;
+  background: #121520;
+  border: 1px solid rgba(245, 184, 65, 0.35);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  padding: 20px 22px;
+  color: #f3f4f6;
+}

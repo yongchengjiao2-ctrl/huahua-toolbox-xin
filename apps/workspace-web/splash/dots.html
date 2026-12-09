@@ -294,7 +294,7 @@ function cpuDots(H,sz,alphaFor,reK){
   const c=document.createElement('canvas');c.width=CW;c.height=CH;const x=c.getContext('2d');x.drawImage(im,0,0);
   const d=x.getImageData(0,0,CW,CH).data;
   const m=document.createElement('canvas');m.width=CW;m.height=CH;const mx=m.getContext('2d');mx.drawImage(im,0,0);
-  mx.globalCompositeOperation='destination-in';const g=mx.createRadialGradient(OX,OY,250,OX,OY,470);g.addColorStop(0,'#000');g.addColorStop(1,'rgba(0,0,0,0)');mx.fillStyle=g;mx.fillRect(0,0,CW,CH);
+  mx.globalCompositeOperation='destination-in';const g=mx.createRadialGradient(OX,OY,340,OX,OY,620);g.addColorStop(0,'#000');g.addColorStop(1,'rgba(0,0,0,0)');mx.fillStyle=g;mx.fillRect(0,0,CW,CH);
   IMG=m;
   const r=rng(2007);let tries=0;
   while(P.length<V.n&&tries<900000){tries++;
@@ -331,7 +331,7 @@ function headT(t){
   let x=640,y=352,s=.52;
   s=lerp(s,.56,E.io(seg(t,3200,5200)));
   const a=E.io(seg(t,5200,6000));y=lerp(y,205,a);s=lerp(s,.34,a);
-  const b=E.io(seg(t,7600,8150));y=lerp(y,118,b);s=lerp(s,.185,b);
+  const b=E.io(seg(t,7600,8150));y=lerp(y,142,b);s=lerp(s,.185,b);
   const e=E.out(seg(t,B+350,B+900));y=lerp(y,330,e);s=lerp(s,.42,e);
   return{x,y:y+Math.sin(t/900)*2,s:s*(1+Math.sin(t/700)*.006)};
 }

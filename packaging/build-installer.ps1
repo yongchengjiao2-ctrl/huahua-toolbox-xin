@@ -1,5 +1,5 @@
 param(
-    [string]$AppVersion = "6.6.0"
+    [string]$AppVersion = "6.7.0"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -248,7 +248,7 @@ foreach ($splashRel in @("splash\dots.html", "splash\assets\dots2.jpg")) {
         throw "打包熔断：花花星点开屏动画资源缺失 ui\$splashRel ！"
     }
 }
-$uiJsFiles = @(Get-ChildItem -Path $stagedUiDir -Filter "*.js" -Recurse -File | Where-Object { $_.FullName -notlike "*\assets\*" })
+$uiJsFiles = @(Get-ChildItem -Path $stagedUiDir -Filter "*.js" -Recurse -File | Where-Object { $_.FullName -notlike "*\assets\*" -and $_.FullName -notlike "*\yingce-canvas\*" })
 if ($uiJsFiles.Count -lt 3) {
     throw "打包熔断：ui\ 中 JS 产物数量异常 ($($uiJsFiles.Count))"
 }
@@ -281,13 +281,20 @@ foreach ($toolSub in @(
     "jianying-draft-library",
     "seedance-combat-prompt",
     "bgm-recommender",
-    "ai-manga-assistant"
+    "ai-manga-assistant",
+    "video-editing-skills"
 )) {
     $srcSub = Join-Path (Join-Path $root "tools") $toolSub
     if (-not (Test-Path $srcSub)) {
         throw "缺少原版轻量插件或补丁目录: $srcSub"
     }
     Copy-Item $srcSub (Join-Path $stageToolsDir $toolSub) -Recurse -Force
+}
+$yingceEngineExe = Join-Path $root "tools\yingce-engine\yingce-engine.exe"
+if (Test-Path $yingceEngineExe) {
+    $stageYingceEngineDir = Join-Path $stageToolsDir "yingce-engine"
+    New-Item -ItemType Directory -Force -Path $stageYingceEngineDir | Out-Null
+    Copy-Item $yingceEngineExe (Join-Path $stageYingceEngineDir "yingce-engine.exe") -Force
 }
 
 # Hard guard: strictly forbid multi-GB external runtime directories from leaking into the installer

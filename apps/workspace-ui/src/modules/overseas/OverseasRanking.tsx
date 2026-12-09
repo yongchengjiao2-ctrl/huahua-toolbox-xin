@@ -1,6 +1,6 @@
 import "./overseas.css";
 import { useCallback, useEffect, useState } from "react";
-import { Flame, Globe, Music, RefreshCw, Upload } from "lucide-react";
+import { BarChart3, Flame, Globe, Music, RefreshCw, Upload } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { useRoute } from "@/core/router";
 import { useIsActiveWindow } from "@/core/window";
@@ -13,25 +13,29 @@ import {
   type IntelTabId,
 } from "./intelLib";
 import { TiktokOverseasTab } from "./components/TiktokOverseasTab";
+import { TiktokAnalyticsTab } from "./components/TiktokAnalyticsTab";
 import { DomesticRankingTab } from "./components/DomesticRankingTab";
 import { DramaMusicTab } from "./components/DramaMusicTab";
 import { DramaImportDialog } from "./components/DramaImportDialog";
 
-type RadarTabId = "tiktok" | "domestic" | "music";
+type RadarTabId = "tiktok" | "analytics" | "domestic" | "music";
 
 const RADAR_TABS: TabItem<RadarTabId>[] = [
   { value: "tiktok", label: "海外 TikTok 短剧热榜", icon: <Globe /> },
+  { value: "analytics", label: "TikTok 数据分析", icon: <BarChart3 /> },
   { value: "domestic", label: "国内短剧排行榜 & 爆火题材拆解", icon: <Flame /> },
   { value: "music", label: "热门配乐（点击即听 · 洛雪直播）", icon: <Music /> },
 ];
 
 function normalizeTab(raw: string | null | undefined): RadarTabId | null {
   if (!raw) return null;
-  if (raw === "tiktok" || raw === "overseas") return "tiktok";
-  if (raw === "domestic" || raw === "dashboard") return "domestic";
+  if (raw === "tiktok" || raw === "overseas" || raw === "charts") return "tiktok";
+  if (raw === "analytics" || raw === "tk-analytics" || raw === "dashboard" || raw === "bi" || raw === "legacy-bi") {
+    return "analytics";
+  }
+  if (raw === "domestic") return "domestic";
   if (raw === "music") return "music";
-  if (raw === "charts") return "tiktok";
-  if (isValidIntelTab(raw)) return "domestic";
+  if (isValidIntelTab(raw)) return "analytics";
   return null;
 }
 
@@ -134,13 +138,13 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
     <Page width="full" className="hh-overseas-root">
       <PageHeader
         icon={<tool.Icon />}
-        title="短剧风向与热歌雷达"
+        title="短剧风向 · TikTok 数据分析与热歌雷达"
         badge={
           <Badge tone="accent" dot>
-            TikTok 60+ 热剧 · 爆火题材拆解 · 洛雪直连
+            TikTok 热榜 & 数据分析 · 爆火题材拆解 · 洛雪直连
           </Badge>
         }
-        description="海外聚焦 TikTok 短剧投流热榜与黄金 3 秒钩子拆解；国内常驻爆火题材底层原因与剪辑建议；热门配乐单击即听并直连洛雪播放"
+        description="海外聚焦 TikTok 短剧投流热榜、五大出海赛区数据分析与黄金 3 秒钩子拆解；国内常驻爆火题材底层原因与剪辑建议；热门配乐单击即听"
         actions={
           <>
             <IconButton label="刷新当前榜单" onClick={handleDataMutated}>
@@ -160,7 +164,21 @@ export default function OverseasRanking({ tool }: ToolPageProps) {
       <Tabs items={RADAR_TABS} value={activeTab} onChange={handleTabChange} />
 
       {activeTab === "tiktok" && (
-        <TiktokOverseasTab refreshToken={refreshToken} initialSearch={drillSearch} />
+        <TiktokOverseasTab
+          refreshToken={refreshToken}
+          initialSearch={drillSearch}
+          onOpenAnalytics={() => handleTabChange("analytics")}
+        />
+      )}
+
+      {activeTab === "analytics" && (
+        <TiktokAnalyticsTab
+          refreshToken={refreshToken}
+          onDrillRegionOrTheme={(q) => {
+            setDrillSearch(q);
+            handleTabChange("tiktok");
+          }}
+        />
       )}
 
       {activeTab === "domestic" && (

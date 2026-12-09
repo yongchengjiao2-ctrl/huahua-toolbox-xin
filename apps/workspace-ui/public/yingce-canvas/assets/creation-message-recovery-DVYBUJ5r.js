@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-DAXXjFlN.js";function t(e){return/声明式协议已完成但没有返回(?:结果|媒体地址)|任务成功但(?:没有|未)返回视频 URL/i.test(e||``)}function n(e){return e.mode===`video`&&e.status===`error`&&e.errorKind===`task`&&t(e.error)}var r=e((()=>{}));export{r as n,t as r,n as t};

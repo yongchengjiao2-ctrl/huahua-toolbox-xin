@@ -1,0 +1,649 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"huahua-toolbox/core-engine/internal/auth"
+	"huahua-toolbox/core-engine/internal/membership"
+	"huahua-toolbox/core-engine/internal/yingce"
+)
+
+type yingceSidecarManager struct {
+	mu           sync.Mutex
+	mode         string
+	dataDir      string
+	webDir       string
+	authSvc      *auth.Service
+	memberEngine *membership.Engine
+	yingceReg    *yingce.Registry
+	yingceCh     *yingce.ChannelStore
+	yingcePrice  *yingce.PricingStore
+
+	ssoSecret     string
+	gatewaySecret string
+	lastActiveUID string
+
+	cmd        *exec.Cmd
+	targetURL  *url.URL
+	proxy      *httputil.ReverseProxy
+	lastSyncAt time.Time
+	binMissing bool
+}
+
+var (
+	globalYingceSidecarMu sync.RWMutex
+	globalYingceSidecar   *yingceSidecarManager
+)
+
+func randomHexSecret(numBytes int) string {
+	buf := make([]byte, numBytes)
+	if _, err := rand.Read(buf); err != nil {
+		return fmt.Sprintf("hh_fallback_%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(buf)
+}
+
+func newYingceSidecarManager(
+	mode, dataDir, webDir string,
+	authSvc *auth.Service,
+	memberEngine *membership.Engine,
+	yingceReg *yingce.Registry,
+	yingceCh *yingce.ChannelStore,
+	yingcePrice *yingce.PricingStore,
+) *yingceSidecarManager {
+	mgr := &yingceSidecarManager{
+		mode:          mode,
+		dataDir:       dataDir,
+		webDir:        webDir,
+		authSvc:       authSvc,
+		memberEngine:  memberEngine,
+		yingceReg:     yingceReg,
+		yingceCh:      yingceCh,
+		yingcePrice:   yingcePrice,
+		ssoSecret:     "hhsso_" + randomHexSecret(24),
+		gatewaySecret: "hhgw_" + randomHexSecret(24),
+	}
+	globalYingceSidecarMu.Lock()
+	globalYingceSidecar = mgr
+	globalYingceSidecarMu.Unlock()
+	return mgr
+}
+
+// authenticateYingceInternalGateway checks if an incoming /api/v1/yingce/official-gateway/* call
+// carries the cryptographic in-memory gateway token issued to the local Yingce sidecar.
+func authenticateYingceInternalGateway(r *http.Request, mode string) (string, string, bool) {
+	globalYingceSidecarMu.RLock()
+	mgr := globalYingceSidecar
+	globalYingceSidecarMu.RUnlock()
+	if mgr == nil || mgr.gatewaySecret == "" {
+		return "", "", false
+	}
+	tok := strings.TrimSpace(auth.ExtractTokenFromRequest(r))
+	if tok == "" {
+		return "", "", false
+	}
+	if subtle.ConstantTimeCompare([]byte(tok), []byte(mgr.gatewaySecret)) != 1 {
+		return "", "", false
+	}
+	uid := strings.TrimSpace(r.Header.Get("X-Huahua-Acting-User"))
+	if uid == "" {
+		mgr.mu.Lock()
+		uid = mgr.lastActiveUID
+		mgr.mu.Unlock()
+	}
+	if uid == "" && mode != "server" {
+		uid = "local-admin"
+	}
+	if uid == "" {
+		return "", "", false
+	}
+	disp := "花花画布创作者"
+	if mgr.authSvc != nil {
+		if u, ok := mgr.authSvc.FindUser(uid); ok && u != nil && u.DisplayName != "" {
+			disp = u.DisplayName
+		}
+	}
+	return uid, disp, true
+}
+
+func resolveYingceEngineBinary() string {
+	if envBin := strings.TrimSpace(os.Getenv("HUAHUA_YINGCE_ENGINE_BIN")); envBin != "" {
+		if info, err := os.Stat(envBin); err == nil && !info.IsDir() {
+			return envBin
+		}
+	}
+	binName := "yingce-engine"
+	if runtime.GOOS == "windows" {
+		binName = "yingce-engine.exe"
+	}
+	var candidates []string
+	if exePath, err := os.Executable(); err == nil {
+		exeDir := filepath.Dir(exePath)
+		candidates = append(candidates,
+			filepath.Join(exeDir, binName),
+			filepath.Join(exeDir, "tools", "yingce-engine", binName),
+			filepath.Join(exeDir, "..", "..", "tools", "yingce-engine", binName),
+		)
+	}
+	candidates = append(candidates,
+		filepath.Join(".", "tools", "yingce-engine", binName),
+		filepath.Join("..", "..", "tools", "yingce-engine", binName),
+		filepath.Join("..", "..", "..", "tools", "yingce-engine", binName),
+		filepath.Join("..", "..", "..", "..", "tools", "yingce-engine", binName),
+	)
+	for _, c := range candidates {
+		if info, err := os.Stat(c); err == nil && !info.IsDir() {
+			abs, err := filepath.Abs(c)
+			if err == nil {
+				return abs
+			}
+			return c
+		}
+	}
+	return ""
+}
+
+func pickFreeLoopbackPort() (int, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer ln.Close()
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok || addr.Port <= 0 {
+		return 0, fmt.Errorf("failed to allocate loopback port")
+	}
+	return addr.Port, nil
+}
+
+func resolveCoreLoopbackOrigin(r *http.Request) string {
+	if r != nil {
+		if srvAddr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && srvAddr != nil {
+			if tcpAddr, ok := srvAddr.(*net.TCPAddr); ok && tcpAddr.Port > 0 {
+				return fmt.Sprintf("http://127.0.0.1:%d", tcpAddr.Port)
+			}
+		}
+		host := strings.TrimSpace(r.Host)
+		if host != "" {
+			if _, port, err := net.SplitHostPort(host); err == nil && port != "" {
+				return "http://127.0.0.1:" + port
+			}
+		}
+	}
+	return "http://127.0.0.1:18321"
+}
+
+func (m *yingceSidecarManager) ensureRunning(r *http.Request) (*httputil.ReverseProxy, error) {
+	m.mu.Lock()
+	if m.proxy != nil && m.cmd != nil && (m.cmd.ProcessState == nil || !m.cmd.ProcessState.Exited()) {
+		needResync := time.Since(m.lastSyncAt) > 20*time.Second
+		target := m.targetURL
+		proxy := m.proxy
+		m.mu.Unlock()
+		if needResync && target != nil {
+			go m.syncOfficialConfig(target.String(), resolveCoreLoopbackOrigin(r))
+		}
+		return proxy, nil
+	}
+
+	if m.binMissing {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("yingce-engine binary not installed")
+	}
+
+	binPath := resolveYingceEngineBinary()
+	if binPath == "" {
+		m.binMissing = true
+		m.mu.Unlock()
+		return nil, fmt.Errorf("yingce-engine binary not found")
+	}
+
+	port, err := pickFreeLoopbackPort()
+	if err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
+
+	sidecarDataDir := filepath.Join(m.dataDir, "yingce-canvas-engine")
+	if strings.TrimSpace(m.dataDir) == "" {
+		sidecarDataDir = filepath.Join(os.TempDir(), "huahua-yingce-canvas-engine")
+	}
+	_ = os.MkdirAll(sidecarDataDir, 0o755)
+
+	officialPluginDir := filepath.Join(sidecarDataDir, "plugin-packages")
+	for _, cand := range []string{
+		filepath.Join(filepath.Dir(binPath), "..", "..", "plugins", "yingce-core"),
+		filepath.Join(".", "plugins", "yingce-core"),
+		filepath.Join("..", "..", "plugins", "yingce-core"),
+		filepath.Join("..", "..", "..", "..", "plugins", "yingce-core"),
+	} {
+		if info, sErr := os.Stat(cand); sErr == nil && info.IsDir() {
+			if abs, aErr := filepath.Abs(cand); aErr == nil {
+				officialPluginDir = abs
+				break
+			}
+		}
+	}
+	_ = os.MkdirAll(officialPluginDir, 0o755)
+
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	cmd := exec.Command(binPath)
+	cmd.Dir = sidecarDataDir
+	env := os.Environ()
+	env = append(env,
+		"CANVAS_BACKEND_ADDR="+addr,
+		"CANVAS_BACKEND_DATA_DIR="+sidecarDataDir,
+		"CANVAS_OFFICIAL_PLUGIN_DIR="+officialPluginDir,
+		"CANVAS_DATABASE_DRIVER=sqlite",
+		"CANVAS_AUTO_MIGRATE=true",
+		"CANVAS_ALLOW_PRIVATE_UPSTREAMS=true",
+		"CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS=127.0.0.1,localhost",
+		"HUAHUA_YINGCE_SSO_SECRET="+m.ssoSecret,
+		"HUAHUA_YINGCE_FAST_BOOT=1",
+		"GIN_MODE=release",
+	)
+	cmd.Env = env
+	if err := cmd.Start(); err != nil {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("start yingce-engine failed: %w", err)
+	}
+	exitedCh := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exitedCh)
+	}()
+
+	target, _ := url.Parse("http://" + addr)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	origDirector := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		origDirector(req)
+		req.Host = target.Host
+	}
+	proxy.FlushInterval = 50 * time.Millisecond
+	proxy.ErrorHandler = func(w http.ResponseWriter, req *http.Request, proxyErr error) {
+		log.Printf("[yingce-canvas] proxy error (%s): %v", req.URL.Path, proxyErr)
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"code": http.StatusBadGateway,
+			"data": nil,
+			"msg":  "花花画布引擎正在初始化或连接中断，请稍后刷新重试",
+		})
+	}
+
+	coreOrigin := resolveCoreLoopbackOrigin(r)
+	// Keep m.mu held during initial startup so concurrent first-frame requests wait for readiness cleanly
+	client := &http.Client{Timeout: 1200 * time.Millisecond}
+	deadline := time.Now().Add(30 * time.Second)
+	ready := false
+	for time.Now().Before(deadline) {
+		select {
+		case <-exitedCh:
+			m.mu.Unlock()
+			return nil, fmt.Errorf("yingce-engine exited prematurely on %s", addr)
+		default:
+		}
+		resp, pingErr := client.Get("http://" + addr + "/api/features")
+		if pingErr == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode > 0 && resp.StatusCode < 500 {
+				ready = true
+				break
+			}
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	if !ready {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		m.mu.Unlock()
+		return nil, fmt.Errorf("yingce-engine readiness timeout on %s", addr)
+	}
+
+	m.cmd = cmd
+	m.targetURL = target
+	m.proxy = proxy
+	m.mu.Unlock()
+
+	m.syncOfficialConfig("http://"+addr, coreOrigin)
+	return proxy, nil
+}
+
+func (m *yingceSidecarManager) buildSyncedModels() []map[string]any {
+	var models []map[string]any
+	seen := make(map[string]bool)
+
+	addModel := func(key, label, capName string, basePoints int64) {
+		key = strings.TrimSpace(key)
+		if key == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		capClean := strings.ToLower(strings.TrimSpace(capName))
+		if capClean != "image" && capClean != "video" && capClean != "audio" && capClean != "text" {
+			switch {
+			case strings.Contains(strings.ToLower(key), "image") || strings.Contains(strings.ToLower(key), "flux"):
+				capClean = "image"
+			case strings.Contains(strings.ToLower(key), "video") || strings.Contains(strings.ToLower(key), "seedance") || strings.Contains(strings.ToLower(key), "veo") || strings.Contains(strings.ToLower(key), "kling"):
+				capClean = "video"
+			case strings.Contains(strings.ToLower(key), "tts") || strings.Contains(strings.ToLower(key), "audio") || strings.Contains(strings.ToLower(key), "speech"):
+				capClean = "audio"
+			default:
+				capClean = "text"
+			}
+		}
+		if label == "" {
+			label = key
+		}
+		micros := basePoints * membership.MicrocreditScale
+		if micros <= 0 {
+			micros = 2 * membership.MicrocreditScale
+		}
+		billingMode := "fixed_request"
+		var unitMicros, inMicros, outMicros int64
+		switch capClean {
+		case "text":
+			billingMode = "token"
+			inMicros = micros
+			outMicros = micros * 2
+		case "video":
+			billingMode = "per_second"
+			unitMicros = micros
+		default:
+			billingMode = "fixed_request"
+			unitMicros = micros
+		}
+		models = append(models, map[string]any{
+			"modelKey":                     key,
+			"displayName":                  label,
+			"capability":                   capClean,
+			"billingMode":                  billingMode,
+			"unitPriceMicrocredits":        unitMicros,
+			"inputTokenPriceMicrocredits":  inMicros,
+			"outputTokenPriceMicrocredits": outMicros,
+		})
+	}
+
+	if m.yingceCh != nil {
+		for _, ch := range m.yingceCh.ListVisibleChannels("admin", true) {
+			if !ch.Enabled {
+				continue
+			}
+			if ch.DefaultModel != "" {
+				addModel(ch.DefaultModel, ch.Name+" · "+ch.DefaultModel, "", 3)
+			}
+		}
+	}
+	if m.yingceReg != nil {
+		for _, rec := range m.yingceReg.RecommendedModels() {
+			addModel(rec.ModelID, rec.Label, string(rec.Capability), rec.BasePoints)
+		}
+	}
+
+	// Ensure all 4 capabilities always have clean selectable models for the user
+	addModel("gpt-4.1", "GPT-4.1 官方旗舰文本", "text", 2)
+	addModel("deepseek-v3", "DeepSeek-V3 剧本与分镜推理", "text", 1)
+	addModel("gemini-2.5-pro", "Gemini 2.5 Pro 多模态导演", "text", 2)
+	addModel("claude-sonnet-4-20250514", "Claude Sonnet 4 创作精修", "text", 3)
+	addModel("gpt-image-1", "GPT-Image-1 影视分镜生图", "image", 4)
+	addModel("doubao-seedance-2.0", "即梦 Seedance 2.0 动态视频", "video", 5)
+	addModel("gpt-4o-mini-tts", "花花官方多情感配音 TTS", "audio", 2)
+
+	return models
+}
+
+func (m *yingceSidecarManager) syncOfficialConfig(sidecarBase, coreOrigin string) {
+	payload := map[string]any{
+		"channelName":    "花花官方统一算力网关",
+		"gatewayBaseUrl": strings.TrimRight(coreOrigin, "/") + "/api/v1/yingce/official-gateway/v1",
+		"gatewayApiKey":  m.gatewaySecret,
+		"models":         m.buildSyncedModels(),
+	}
+	body, _ := json.Marshal(payload)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(sidecarBase, "/")+"/api/internal/huahua-sync", bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Huahua-SSO-Secret", m.ssoSecret)
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Do(req)
+	if err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			m.mu.Lock()
+			m.lastSyncAt = time.Now()
+			m.mu.Unlock()
+		}
+	}
+}
+
+func (m *yingceSidecarManager) resolveHuahuaActor(r *http.Request) (uid, uname, disp, role string, isAdmin bool) {
+	if p := currentPrincipal(r); p != nil {
+		isAdmin = p.Role == auth.RoleAdmin && (m.mode == "server" || (auth.ExtractTokenFromRequest(r) != "" && p.ID != "local-admin"))
+		rStr := "user"
+		if isAdmin {
+			rStr = "admin"
+		}
+		return p.ID, p.Username, p.DisplayName, rStr, isAdmin
+	}
+	if m.authSvc != nil {
+		// Also accept ?hh_token= or Cookie huahua_sso_token set by iframe host
+		if u, err := m.authSvc.AuthenticateRequest(r); err == nil && u != nil {
+			isAdmin = u.Role == auth.RoleAdmin && (m.mode == "server" || (auth.ExtractTokenFromRequest(r) != "" && u.ID != "local-admin"))
+			rStr := "user"
+			if isAdmin {
+				rStr = "admin"
+			}
+			return u.ID, u.Username, u.DisplayName, rStr, isAdmin
+		}
+		if c, err := r.Cookie("huahua_canvas_token"); err == nil && strings.TrimSpace(c.Value) != "" {
+			clone := r.Clone(r.Context())
+			clone.Header.Set("Authorization", "Bearer "+strings.TrimSpace(c.Value))
+			if u, aErr := m.authSvc.AuthenticateRequest(clone); aErr == nil && u != nil {
+				isAdmin = u.Role == auth.RoleAdmin
+				rStr := "user"
+				if isAdmin {
+					rStr = "admin"
+				}
+				return u.ID, u.Username, u.DisplayName, rStr, isAdmin
+			}
+		}
+	}
+	if m.mode != "server" {
+		return "local-admin", "huahua_creator", "花花创作者", "user", false
+	}
+	return "guest-creator", "huahua_guest", "访客创作者", "user", false
+}
+
+func (m *yingceSidecarManager) serveFallbackAPI(w http.ResponseWriter, r *http.Request, apiSubpath string) {
+	uid, uname, disp, role, _ := m.resolveHuahuaActor(r)
+	switch {
+	case apiSubpath == "/features":
+		writeJSON(w, http.StatusOK, map[string]any{
+			"code": 0,
+			"msg":  "ok",
+			"data": map[string]any{
+				"welcomeEnabled":              false,
+				"shortDramaEnabled":           true,
+				"taskCenterEnabled":           true,
+				"creditsEnabled":              false,
+				"customChannelsEnabled":       false,
+				"frontendModelsEnabled":       false,
+				"pluginCenterEnabled":         true,
+				"systemPluginsVisibleToUsers": true,
+			},
+		})
+	case apiSubpath == "/auth/session":
+		writeJSON(w, http.StatusOK, map[string]any{
+			"code": 0,
+			"msg":  "ok",
+			"data": map[string]any{
+				"user": map[string]any{
+					"id":          uid,
+					"username":    uname,
+					"displayName": disp,
+					"role":        role,
+					"status":      "active",
+				},
+				"features": map[string]any{
+					"welcomeEnabled":        false,
+					"shortDramaEnabled":     true,
+					"taskCenterEnabled":     true,
+					"creditsEnabled":        false,
+					"customChannelsEnabled": false,
+					"frontendModelsEnabled": false,
+				},
+			},
+		})
+	case apiSubpath == "/public/appearance" || apiSubpath == "/appearance":
+		writeJSON(w, http.StatusOK, map[string]any{
+			"code": 0,
+			"msg":  "ok",
+			"data": map[string]any{
+				"brandName":   "花花画布",
+				"brandSlug":   "huahua-canvas",
+				"logoUrl":     "/brand/huahua-face-128.png",
+				"darkLogoUrl": "/brand/huahua-face-128.png",
+				"seoTitle":    "花花画布",
+				"configured":  false,
+			},
+		})
+	default:
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"code": http.StatusServiceUnavailable,
+			"data": nil,
+			"msg":  "花花画布本地引擎组件 (yingce-engine) 未就绪",
+		})
+	}
+}
+
+func registerEmbeddedYingceCanvasRoutes(
+	mux *http.ServeMux,
+	mode, dataDir, webDir string,
+	authSvc *auth.Service,
+	memberEngine *membership.Engine,
+	yingceReg *yingce.Registry,
+	yingceCh *yingce.ChannelStore,
+	yingcePrice *yingce.PricingStore,
+) {
+	mgr := newYingceSidecarManager(mode, dataDir, webDir, authSvc, memberEngine, yingceReg, yingceCh, yingcePrice)
+
+	mux.HandleFunc("/yingce-canvas", func(w http.ResponseWriter, r *http.Request) {
+		target := "/yingce-canvas/"
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusFound)
+	})
+
+	mux.HandleFunc("/yingce-canvas/", func(w http.ResponseWriter, r *http.Request) {
+		// 0. Optional token handoff cookie so iframe fetch requests authenticate seamlessly
+		if hhTok := strings.TrimSpace(r.URL.Query().Get("hh_token")); hhTok != "" {
+			http.SetCookie(w, &http.Cookie{
+				Name:     "huahua_canvas_token",
+				Value:    hhTok,
+				Path:     "/yingce-canvas",
+				HttpOnly: true,
+				SameSite: http.SameSiteLaxMode,
+			})
+		}
+
+		// 1. Reverse proxy /yingce-canvas/api/* -> Yingce backend /api/*
+		if strings.HasPrefix(r.URL.Path, "/yingce-canvas/api/") || r.URL.Path == "/yingce-canvas/api" {
+			apiSub := strings.TrimPrefix(r.URL.Path, "/yingce-canvas/api")
+			if apiSub == "" {
+				apiSub = "/"
+			}
+			uid, uname, disp, role, isAdmin := mgr.resolveHuahuaActor(r)
+
+			// Enforce admin-only channel management: users select preferred models, never raw API channels
+			if !isAdmin {
+				if strings.HasPrefix(apiSub, "/admin/") ||
+					(strings.HasPrefix(apiSub, "/channels") && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions) {
+					writeJSON(w, http.StatusForbidden, map[string]any{
+						"code": http.StatusForbidden,
+						"data": nil,
+						"msg":  "模型通道与密钥由花花总控后台统一配置，用户端仅需选择常用模型",
+					})
+					return
+				}
+			}
+
+			mgr.mu.Lock()
+			mgr.lastActiveUID = uid
+			mgr.mu.Unlock()
+
+			proxy, err := mgr.ensureRunning(r)
+			if err != nil || proxy == nil {
+				mgr.serveFallbackAPI(w, r, apiSub)
+				return
+			}
+
+			outReq := r.Clone(r.Context())
+			outReq.URL.Path = "/api" + apiSub
+			outReq.URL.RawPath = ""
+			outReq.RequestURI = ""
+			outReq.Header.Set("X-Huahua-SSO-Secret", mgr.ssoSecret)
+			outReq.Header.Set("X-Huahua-User-ID", uid)
+			outReq.Header.Set("X-Huahua-Username", url.QueryEscape(uname))
+			outReq.Header.Set("X-Huahua-Display-Name", url.QueryEscape(disp))
+			outReq.Header.Set("X-Huahua-Role", role)
+			// Prevent stale guest expected-user header from tripping account switch check
+			if exp := strings.TrimSpace(outReq.Header.Get("X-Canvas-Expected-User")); exp == "guest" || exp != uid {
+				outReq.Header.Del("X-Canvas-Expected-User")
+			}
+			proxy.ServeHTTP(w, outReq)
+			return
+		}
+
+		// 2. Serve static files or SPA index.html from <webDir>/yingce-canvas/
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if strings.TrimSpace(webDir) == "" {
+			http.NotFound(w, r)
+			return
+		}
+		canvasRoot := filepath.Join(webDir, "yingce-canvas")
+		rel := strings.TrimPrefix(r.URL.Path, "/yingce-canvas/")
+		rel = filepath.FromSlash(strings.TrimLeft(rel, "/"))
+		if rel != "" && !strings.Contains(rel, "..") {
+			candidate := filepath.Join(canvasRoot, rel)
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				if strings.HasPrefix(r.URL.Path, "/yingce-canvas/assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
+				http.ServeFile(w, r, candidate)
+				return
+			}
+		}
+		indexFile := filepath.Join(canvasRoot, "index.html")
+		if info, err := os.Stat(indexFile); err != nil || info.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFile(w, r, indexFile)
+	})
+}

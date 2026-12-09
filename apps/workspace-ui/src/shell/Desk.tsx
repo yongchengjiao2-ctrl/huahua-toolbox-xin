@@ -172,7 +172,6 @@ function MacStageManagerStrip({
     const q = searchQ.trim().toLowerCase();
     return visibleTools.filter((t) => {
       if (t.id === "home" || t.hidden) return false;
-      if (t.id === "huahua-edit" && isInDesktopShell()) return false;
       if (!q) return true;
       return `${t.name} ${t.short} ${t.description || ""}`.toLowerCase().includes(q);
     });
@@ -419,7 +418,6 @@ function EmptySplitSlotCard({
     return visibleTools
       .filter((t) => {
         if (t.id === "home" || t.hidden) return false;
-        if (t.id === "huahua-edit" && isInDesktopShell()) return false;
         if (!query) return true;
         const spName = spaceById.get(t.space)?.name || "";
         return `${t.name} ${t.short} ${spName} ${t.description || ""}`.toLowerCase().includes(query);

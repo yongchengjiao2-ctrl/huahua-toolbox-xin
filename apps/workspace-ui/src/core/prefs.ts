@@ -53,7 +53,7 @@ interface PrefsStore extends PrefsState {
 }
 
 const DEFAULTS: PrefsState = {
-  appearance: "dark",
+  appearance: "light",
   accent: "warm",
   compactSidebar: false,
   stageSize: "full",

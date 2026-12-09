@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { effectiveUserId, useConn } from "@/core/conn";
-import { isInDesktopShell, openCodexEditStandalone, setDesktopWindowPreset } from "@/core/desktop";
+import { isInDesktopShell, openDetachedTool, setDesktopWindowPreset } from "@/core/desktop";
 import { usePrefs } from "@/core/prefs";
 import { setActiveTool, setMainNavHandler, syncUrl, useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
@@ -275,11 +275,10 @@ const CREATIVE_SPACES = new Set<SpaceId>([
   "more",
 ]);
 
-/** 桌面客户端内点击「花花剪辑」直接弹出独立任务栏窗口，不内置遮挡主工作台 */
+/** 桌面客户端内请求独立大窗运行「花花剪辑 Pro」时，直接打开无中间页的花花剪辑 Pro 独立任务栏大窗 */
 export function launchHuahuaEditIfDesktop(): boolean {
   if (!isInDesktopShell()) return false;
-  openCodexEditStandalone();
-  toast.success("已打开独立「花花剪辑」软件窗口（可在底部任务栏切换）");
+  openDetachedTool("huahua-edit", "花花剪辑 Pro · AI 多光标剪辑工作台");
   return true;
 }
 
@@ -511,10 +510,6 @@ export const useDesk = create<DeskStore>((set, get) => ({
 
   setSplitSlotTool: (slotIndex, toolId) => {
     if (slotIndex < 0 || slotIndex > 3) return;
-    if (toolId === "huahua-edit" && isInDesktopShell()) {
-      launchHuahuaEditIfDesktop();
-      return;
-    }
     const nextSlots = [...get().splitSlots];
     if (!toolId || toolId === "home") {
       const removed = nextSlots[slotIndex];
@@ -770,19 +765,9 @@ export function openSpaceDirect(spaceId: SpaceId) {
     showDesk(spaceId);
     return;
   }
-  if ((target.id === "huahua-edit" || target.id === "codex-edit") && isInDesktopShell()) {
-    launchHuahuaEditIfDesktop();
-    const companion = tools.find((t) => t.space === "aiedit" && !t.hidden && t.id !== "huahua-edit");
-    if (companion) {
-      useDesk.getState().setView("aiedit");
-      routeToolOpenRespectingLayout(companion.id);
-    } else {
-      showDesk("aiedit");
-    }
-    return;
-  }
+  const resolvedId = target.id === "codex-edit" ? "huahua-edit" : target.id;
   useDesk.getState().setView(spaceId);
-  routeToolOpenRespectingLayout(target.id);
+  routeToolOpenRespectingLayout(resolvedId);
 }
 
 /** 直接打开主流设置界面并定位到指定分组 */
@@ -817,9 +802,6 @@ export function installWindowNavigation() {
     if (normalizedId === "admin-settings") {
       useRoute.setState({ sub: opts.sub || {} });
       showSettings("admin");
-      return;
-    }
-    if (normalizedId === "huahua-edit" && launchHuahuaEditIfDesktop()) {
       return;
     }
     routeToolOpenRespectingLayout(normalizedId);
@@ -861,7 +843,6 @@ export function installWindowNavigation() {
     useRoute.setState({ toolId: "home" });
     queueMicrotask(() => {
       if (initialTool === "admin-settings") showSettings("admin");
-      else if (initialTool === "huahua-edit" && launchHuahuaEditIfDesktop()) return;
       else useWindows.getState().open(initialTool);
     });
   }

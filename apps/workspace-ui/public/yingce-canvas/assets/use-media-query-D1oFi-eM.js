@@ -1,0 +1,1 @@
+import{n as e,o as t}from"./rolldown-runtime-DAXXjFlN.js";import{st as n}from"./vendor-react-CZ21c_UE.js";function r(e){return(0,i.useSyncExternalStore)((0,i.useCallback)(t=>{let n=window.matchMedia(e);return n.addEventListener(`change`,t),()=>n.removeEventListener(`change`,t)},[e]),()=>window.matchMedia(e).matches,()=>!1)}var i,a=e((()=>{i=t(n(),1)}));export{r as n,a as t};

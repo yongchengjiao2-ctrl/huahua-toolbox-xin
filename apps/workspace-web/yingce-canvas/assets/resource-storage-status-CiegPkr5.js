@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-DAXXjFlN.js";function t(e){return e?e.startsWith(`resource:`)?`oss`:`local`:`none`}function n(e){let n=t(e);return n===`oss`?`已上传`:n===`local`?`本地`:`未同步`}function r(e){let n=t(e);return n===`oss`?`已上传到对象存储，并以账号资源同步`:n===`local`?`保存在当前浏览器本地，通常是对象存储未启用或上传失败后的降级`:`还没有可同步的资源标识`}var i=e((()=>{}));export{r as i,n,t as r,i as t};

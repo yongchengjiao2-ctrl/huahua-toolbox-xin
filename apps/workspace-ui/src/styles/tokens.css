@@ -1,11 +1,10 @@
 /* ==========================================================================
-   花花工具箱 · 暖焦 Warm Focus — Design Tokens（v2：深色优先 · 金渐层花花金）
-   外观：data-appearance="dark|light"   强调色：data-accent="warm|green|slate|purple"
+   花花工具箱 · 暖焦 Warm Focus — Design Tokens（双基调：花花金浅色 · 曜石黑深色）
+   外观：data-appearance="light|dark"   强调色：data-accent="warm|green|slate|purple"
    ========================================================================== */
 
 :root {
   /* ---- Typography ---- */
-  /* 内置字体包（OFL）：Inter 负责数字与英文，思源黑体 Noto Sans SC 负责中文正文，得意黑负责品牌与大标题 */
   --font-sans: "Inter Variable", "Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
     system-ui, sans-serif;
   --font-display: "Smiley Sans", "Inter Variable", "Noto Sans SC Variable", "PingFang SC", sans-serif;
@@ -38,7 +37,7 @@
   --h-md: 34px;
   --h-lg: 40px;
 
-  /* ---- Radius（更圆润，呼应小猫的柔软感） ---- */
+  /* ---- Radius ---- */
   --r-xs: 5px;
   --r-sm: 9px;
   --r-md: 14px;
@@ -70,12 +69,11 @@
   --chart-8: #a38b6d;
 }
 
-/* ---------------------------------------------------------------- 花花金（v8 默认）：白色为主 · 浅黄奶油柔光 · 金橙强调（取自金渐层花花的毛色） */
+/* ---------------------------------------------------------------- 花花金浅色（默认）：奶油柔光 · 白磨砂玻璃 · 金橙强调 */
 :root,
-[data-appearance="light"],
-[data-appearance="dark"] {
+[data-appearance="light"] {
   --bg: #fffcf7;
-  --bg-sidebar: rgba(255, 255, 255, 0.7);
+  --bg-sidebar: rgba(255, 255, 255, 0.72);
   --desk: #fffcf7;
   --surface: #ffffff;
   --surface-2: #fffaf2;
@@ -84,14 +82,14 @@
   --surface-active: #ffefd9;
   --overlay: rgba(60, 40, 15, 0.28);
 
-  --glass: rgba(255, 255, 255, 0.62);
-  --glass-strong: rgba(255, 255, 255, 0.84);
-  --glass-border: rgba(255, 255, 255, 0.9);
-  --glass-shadow: 0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 12px 32px -14px rgba(176, 112, 30, 0.25),
-    0 0 0 1px rgba(196, 140, 60, 0.08);
+  --glass: rgba(255, 255, 255, 0.66);
+  --glass-strong: rgba(255, 255, 255, 0.86);
+  --glass-border: rgba(255, 255, 255, 0.92);
+  --glass-shadow: 0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 12px 32px -14px rgba(176, 112, 30, 0.24),
+    0 0 0 1px rgba(196, 140, 60, 0.1);
 
-  --border: rgba(150, 100, 40, 0.1);
-  --border-strong: rgba(150, 100, 40, 0.18);
+  --border: rgba(150, 100, 40, 0.11);
+  --border-strong: rgba(150, 100, 40, 0.2);
   --border-focus: var(--accent);
 
   --text: #2b2117;
@@ -126,12 +124,64 @@
   color-scheme: light;
 }
 
-/* ---------------------------------------------------------------- Accents
-   warm = 花花金（金渐层小猫暖琥珀毛色），默认 */
+/* ---------------------------------------------------------------- 曜石黑深色：专业影视剪辑暗夜工作室 · 曜黑磨砂玻璃 · 暖金高光 */
+[data-appearance="dark"] {
+  --bg: #0d0e13;
+  --bg-sidebar: rgba(20, 22, 30, 0.82);
+  --desk: #101218;
+  --surface: #171a22;
+  --surface-2: #1e222d;
+  --surface-3: #262b38;
+  --surface-hover: #242936;
+  --surface-active: #2d3344;
+  --overlay: rgba(4, 5, 10, 0.68);
+
+  --glass: rgba(23, 26, 35, 0.74);
+  --glass-strong: rgba(28, 31, 42, 0.9);
+  --glass-border: rgba(255, 232, 195, 0.1);
+  --glass-shadow: 0 1px 0 rgba(255, 244, 220, 0.06) inset, 0 16px 38px -16px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 220, 165, 0.08);
+
+  --border: rgba(255, 235, 200, 0.09);
+  --border-strong: rgba(255, 235, 200, 0.16);
+  --border-focus: var(--accent);
+
+  --text: #f5f2eb;
+  --text-2: #b5b9c7;
+  --text-3: #7d8396;
+  --text-inverse: #141210;
+
+  --success: #34c78a;
+  --warning: #f5ae38;
+  --danger: #f26b6b;
+  --info: #569bff;
+  --success-soft: rgba(52, 199, 138, 0.15);
+  --warning-soft: rgba(245, 174, 56, 0.16);
+  --danger-soft: rgba(242, 107, 107, 0.16);
+  --info-soft: rgba(86, 155, 255, 0.16);
+  --success-text: #65e0ab;
+  --warning-text: #ffc96b;
+  --danger-text: #ff9494;
+  --info-text: #8abaff;
+
+  --shadow-1: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --shadow-2: 0 12px 32px -10px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-3: 0 30px 68px -18px rgba(0, 0, 0, 0.82), 0 8px 20px rgba(0, 0, 0, 0.45);
+  --shadow-win: 0 20px 52px -16px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 225, 175, 0.09);
+
+  --grad-brand: linear-gradient(120deg, #ffc84a 0%, #ffa12e 52%, #ff7b3d 100%);
+  --grad-text: linear-gradient(92deg, #ffd46a 0%, #ffa940 50%, #ff7a45 100%);
+
+  --scrollbar: rgba(255, 232, 195, 0.18);
+  --selection: color-mix(in srgb, var(--accent) 30%, transparent);
+  --glow: radial-gradient(640px 360px at 18% 0%, rgba(250, 154, 31, 0.08), transparent 70%);
+  color-scheme: dark;
+}
+
+/* ---------------------------------------------------------------- Accents (Light) */
 :root,
 [data-accent="warm"],
-[data-appearance="light"][data-accent="warm"],
-[data-appearance="dark"][data-accent="warm"] {
+[data-appearance="light"][data-accent="warm"] {
   --accent: #fa9a1f;
   --accent-2: #ff7b3d;
   --accent-hover: #ef8c10;
@@ -142,8 +192,7 @@
   --on-accent: #ffffff;
 }
 [data-accent="green"],
-[data-appearance="light"][data-accent="green"],
-[data-appearance="dark"][data-accent="green"] {
+[data-appearance="light"][data-accent="green"] {
   --accent: #119d6a;
   --accent-2: #0ea5e9;
   --accent-hover: #0e8a5d;
@@ -154,8 +203,7 @@
   --on-accent: #ffffff;
 }
 [data-accent="slate"],
-[data-appearance="light"][data-accent="slate"],
-[data-appearance="dark"][data-accent="slate"] {
+[data-appearance="light"][data-accent="slate"] {
   --accent: #4e6a96;
   --accent-2: #c88346;
   --accent-hover: #435d85;
@@ -166,8 +214,7 @@
   --on-accent: #ffffff;
 }
 [data-accent="purple"],
-[data-appearance="light"][data-accent="purple"],
-[data-appearance="dark"][data-accent="purple"] {
+[data-appearance="light"][data-accent="purple"] {
   --accent: #6d55c7;
   --accent-2: #c858b8;
   --accent-hover: #5e47b5;
@@ -176,6 +223,48 @@
   --accent-soft: #ebe6fb;
   --accent-soft-2: #dad0f8;
   --on-accent: #ffffff;
+}
+
+/* ---------------------------------------------------------------- Accents (Dark / Obsidian Black) */
+[data-appearance="dark"][data-accent="warm"] {
+  --accent: #ffb038;
+  --accent-2: #ff7e42;
+  --accent-hover: #ffc059;
+  --accent-active: #f29d1f;
+  --accent-text: #ffc566;
+  --accent-soft: rgba(255, 176, 56, 0.16);
+  --accent-soft-2: rgba(255, 176, 56, 0.25);
+  --on-accent: #1a1206;
+}
+[data-appearance="dark"][data-accent="green"] {
+  --accent: #2ad092;
+  --accent-2: #38bdf8;
+  --accent-hover: #46dca3;
+  --accent-active: #1fb87e;
+  --accent-text: #5ce6b0;
+  --accent-soft: rgba(42, 208, 146, 0.16);
+  --accent-soft-2: rgba(42, 208, 146, 0.25);
+  --on-accent: #071b13;
+}
+[data-appearance="dark"][data-accent="slate"] {
+  --accent: #7aa2e3;
+  --accent-2: #e09b5c;
+  --accent-hover: #92b4ec;
+  --accent-active: #648ed4;
+  --accent-text: #a5c4f7;
+  --accent-soft: rgba(122, 162, 227, 0.17);
+  --accent-soft-2: rgba(122, 162, 227, 0.26);
+  --on-accent: #0b1322;
+}
+[data-appearance="dark"][data-accent="purple"] {
+  --accent: #9b84ff;
+  --accent-2: #e278d2;
+  --accent-hover: #b09dff;
+  --accent-active: #866cf5;
+  --accent-text: #c2b3ff;
+  --accent-soft: rgba(155, 132, 255, 0.18);
+  --accent-soft-2: rgba(155, 132, 255, 0.28);
+  --on-accent: #130d26;
 }
 
 /* ---------------------------------------------------------------- Legacy aliases */

@@ -795,7 +795,7 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
       if (mx) {
         mx.drawImage(im, 0, 0);
         mx.globalCompositeOperation = "destination-in";
-        const g = mx.createRadialGradient(OX, OY, 250, OX, OY, 470);
+        const g = mx.createRadialGradient(OX, OY, 340, OX, OY, 620);
         g.addColorStop(0, "#000");
         g.addColorStop(1, "rgba(0,0,0,0)");
         mx.fillStyle = g;
@@ -950,10 +950,10 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
       let s = 0.52;
       s = lerp(s, 0.56, E.io(seg(tNow, 3200, 5200)));
       const a = E.io(seg(tNow, 5200, 6000));
-      y = lerp(y, 205, a);
+      y = lerp(y, 216, a);
       s = lerp(s, 0.34, a);
       const b = E.io(seg(tNow, 7600, 8150));
-      y = lerp(y, 118, b);
+      y = lerp(y, 142, b);
       s = lerp(s, 0.185, b);
       const e = E.out(seg(tNow, BURST_B + 350, BURST_B + 900));
       y = lerp(y, 330, e);

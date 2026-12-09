@@ -3,15 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
     <title>花花工具箱</title>
-    <style>html,body{color:#1f1c18;--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;background-color:#faf8f4}html[data-appearance=light],html[data-appearance=light] body,html[data-appearance=dark],html[data-appearance=dark] body{color:#1f1c18;background-color:#faf8f4}</style>
+    <style>html,body,html[data-appearance=light],html[data-appearance=light] body{color:#2b2117;--lightningcss-light:initial;--lightningcss-dark: ;color-scheme:light;background-color:#fffcf6}html[data-appearance=dark],html[data-appearance=dark] body{color:#f5f2eb;--lightningcss-light: ;--lightningcss-dark:initial;color-scheme:dark;background-color:#0d0e13}</style>
     <link rel="icon" type="image/png" href="/brand/huahua-face-64.png" />
     <script>
-      /* 首帧主题：统一锁定护眼暖白工作室界面，迁移历史深色缓存 */
+      /* 首帧主题同步：支持花花金浅色、曜石黑深色与跟随系统，零闪屏 */
       (function () {
         try {
           var accent = "warm";
+          var appearance = "light";
           var foundPrefs = false;
           for (var i = 0; i < localStorage.length; i++) {
             var k = localStorage.key(i);
@@ -20,19 +21,21 @@
               var raw = localStorage.getItem(k);
               var p = raw ? JSON.parse(raw) : {};
               if (p.accent) accent = p.accent;
-              if (p.appearance !== "light") {
-                p.appearance = "light";
-                localStorage.setItem(k, JSON.stringify(p));
+              if (p.appearance === "dark" || p.appearance === "light" || p.appearance === "system") {
+                appearance = p.appearance;
               }
             }
           }
           if (!foundPrefs) {
             localStorage.setItem("huahua_v7_prefs_local-admin", JSON.stringify({ appearance: "light", accent: "warm" }));
           }
-          localStorage.setItem("huahua_theme_v64", "light");
-          document.documentElement.setAttribute("data-appearance", "light");
+          var resolved = appearance;
+          if (appearance === "system") {
+            resolved = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          }
+          document.documentElement.setAttribute("data-appearance", resolved);
           document.documentElement.setAttribute("data-accent", accent);
-          document.documentElement.setAttribute("data-theme", accent);
+          document.documentElement.setAttribute("data-theme", resolved === "dark" ? "dark" : accent);
         } catch (e) {
           document.documentElement.setAttribute("data-appearance", "light");
           document.documentElement.setAttribute("data-accent", "warm");
@@ -41,9 +44,9 @@
     </script>
     <script type="module" crossorigin src="/app.js"></script>
     <link rel="modulepreload" crossorigin href="/chunks/rolldown-runtime-BLXQ4ufn.js">
-    <link rel="modulepreload" crossorigin href="/chunks/vendor-HGifR64x.js">
-    <link rel="modulepreload" crossorigin href="/chunks/core-BCUnR4FI.js">
-    <link rel="modulepreload" crossorigin href="/chunks/ui-BTJp3fKW.js">
+    <link rel="modulepreload" crossorigin href="/chunks/vendor-ygy2C8xJ.js">
+    <link rel="modulepreload" crossorigin href="/chunks/core-8zJbq802.js">
+    <link rel="modulepreload" crossorigin href="/chunks/ui-BF7RYxQo.js">
     <link rel="modulepreload" crossorigin href="/m8.js">
     <link rel="modulepreload" crossorigin href="/chunks/preload-helper-DdBB-4Xk.js">
     <link rel="stylesheet" crossorigin href="/chunks/vendor-BTIAqy5J.css">

@@ -9,7 +9,7 @@ import { useTools } from "../useTools";
 /** 外壳风格：mac = 苹果式菜单栏 + 程序坞 + 调度中心；classic = 旧版左侧栏 */
 export type ShellStyle = "mac" | "classic";
 
-const LS_STYLE = "huahua_shell_style_v1";
+const LS_STYLE = "huahua_shell_style_v2";
 const LS_DOCK_AUTOHIDE = "huahua_dock_autohide_v1";
 const LS_SHOW_DOCK = "huahua_show_dock_v1";
 

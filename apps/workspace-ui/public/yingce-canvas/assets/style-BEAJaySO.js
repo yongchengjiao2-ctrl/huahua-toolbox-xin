@@ -1,0 +1,1 @@
+import{n as e}from"./rolldown-runtime-DAXXjFlN.js";var t,n,r=e((()=>{t=`WorkersAI`,n=`#F38020`}));export{t as n,r,n as t};

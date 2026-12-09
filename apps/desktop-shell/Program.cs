@@ -22,8 +22,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.6.0.0")]
-[assembly: AssemblyFileVersion("6.6.0.0")]
+[assembly: AssemblyVersion("6.7.0.0")]
+[assembly: AssemblyFileVersion("6.7.0.0")]
 
 namespace HuahuaToolboxV6
 {
@@ -289,10 +289,17 @@ namespace HuahuaToolboxV6
 
             if (huahuaEditOnly)
             {
-                using (var editHost = new CodexEditHostController(null, AppDomain.CurrentDomain.BaseDirectory, true))
+                var editArgs = new List<string>();
+                if (args != null)
                 {
-                    Form editMainForm = editHost.CreateStandaloneMainForm();
-                    Application.Run(editMainForm);
+                    editArgs.AddRange(args);
+                }
+                editArgs.Add("--tool");
+                editArgs.Add("huahua-edit");
+                using (var editShell = new StudioShellForm(editArgs.ToArray()))
+                {
+                    editShell.Text = "花花剪辑 Pro · AI 多光标剪辑工作台";
+                    Application.Run(editShell);
                 }
                 return;
             }
@@ -336,8 +343,16 @@ namespace HuahuaToolboxV6
         [DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
+        [DllImport("dwmapi.dll", PreserveSig = true)]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        private const int DWMWA_BORDER_COLOR = 34;
+        private const int DWMWA_CAPTION_COLOR = 35;
+        private const int DWMWA_TEXT_COLOR = 36;
+
         // ---- 自绘窗口外框（v8）：前端工作台发送 window_use_custom_chrome 后隐藏系统标题栏，
-        //      由网页顶栏的红黄绿按钮负责关闭 / 最小化 / 最大化，四周保留 6px 透明边用于拖拽缩放。
+        //      由网页顶栏的红黄绿按钮负责关闭 / 最小化 / 最大化，四周保留 2px 边缘用于拖拽缩放。
         private const int WS_CAPTION = 0x00C00000;
         private const int WS_THICKFRAME = 0x00040000;
         private const int WM_NCHITTEST = 0x0084;
@@ -349,8 +364,9 @@ namespace HuahuaToolboxV6
         private const int HTBOTTOM = 15;
         private const int HTBOTTOMLEFT = 16;
         private const int HTBOTTOMRIGHT = 17;
-        private const int CustomChromeResizeGrip = 6;
+        private const int CustomChromeResizeGrip = 2;
         private bool customChromeActive;
+        private bool darkAppearanceActive;
 
         private WebView2 webView;
         private Panel fallbackPanel;
@@ -503,7 +519,8 @@ namespace HuahuaToolboxV6
             WindowState = forceMax ? FormWindowState.Maximized : FormWindowState.Normal;
             currentWindowPreset = forceMax ? "maximized" : "medium";
             lastNormalWindowPreset = "medium";
-            BackColor = Color.FromArgb(255, 255, 252, 247);
+            BackColor = Color.FromArgb(255, 255, 252, 246);
+            HandleCreated += delegate { ApplyDwmWindowAppearance(darkAppearanceActive); };
             try
             {
                 Icon appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -1442,8 +1459,7 @@ namespace HuahuaToolboxV6
                             }
                             break;
                         }
-                        Rectangle bounds = ParseOverlayBounds(root);
-                        ObserveTask(HandleOpenCodexEditAsync("window", bounds));
+                        ObserveTask(OpenDetachedToolAsync("huahua-edit", "花花剪辑 Pro · AI 多光标剪辑工作台", ""));
                         break;
                     }
                     case "float_codex_edit":
@@ -1775,6 +1791,13 @@ namespace HuahuaToolboxV6
                         {
                             ObserveTask(HandleOpenHuahuaAdminAsync(sourceCore, adminUrl, requestId));
                         }));
+                        break;
+                    }
+                    case "appearance_changed":
+                    {
+                        string appMode = JsonHelper.GetString(root, "appearance", "light");
+                        bool isDark = string.Equals(appMode, "dark", StringComparison.OrdinalIgnoreCase);
+                        BeginInvoke(new Action(delegate { ApplyDwmWindowAppearance(isDark); }));
                         break;
                     }
                     case "window_use_custom_chrome":
@@ -2643,6 +2666,29 @@ namespace HuahuaToolboxV6
             base.WndProc(ref m);
         }
 
+        private void ApplyDwmWindowAppearance(bool isDark)
+        {
+            if (IsDisposed) return;
+            darkAppearanceActive = isDark;
+            BackColor = isDark ? Color.FromArgb(255, 13, 14, 19) : Color.FromArgb(255, 255, 252, 246);
+            if (!IsHandleCreated) return;
+            try
+            {
+                int darkFlag = isDark ? 1 : 0;
+                DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkFlag, sizeof(int));
+                // COLORREF format: 0x00BBGGRR
+                // Light caption: warm cream-gold #F7F0E3 (R=0xF7, G=0xF0, B=0xE3 -> 0x00E3F0F7), text #2B2117 (0x0017212B), border #EADAC2 (0x00C2DAEA)
+                // Dark caption: obsidian night #11131B (R=0x11, G=0x13, B=0x1B -> 0x001B1311), text #F5F2EB (0x00EBF2F5), border #262B38 (0x00382B26)
+                int captionColor = isDark ? 0x001B1311 : 0x00E3F0F7;
+                int textColor = isDark ? 0x00EBF2F5 : 0x0017212B;
+                int borderColor = isDark ? 0x00382B26 : 0x00C2DAEA;
+                DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
+                DwmSetWindowAttribute(Handle, DWMWA_TEXT_COLOR, ref textColor, sizeof(int));
+                DwmSetWindowAttribute(Handle, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
+            }
+            catch { }
+        }
+
         private void SetCustomWindowChrome(bool enable)
         {
             if (IsDisposed || !IsHandleCreated || customChromeActive == enable) return;
@@ -2652,6 +2698,7 @@ namespace HuahuaToolboxV6
                 UpdateStyles();
             }
             catch { }
+            ApplyDwmWindowAppearance(darkAppearanceActive);
             UpdateCustomChromeLayout();
         }
 
@@ -4298,29 +4345,37 @@ namespace HuahuaToolboxV6
                 }
             }
 
-            // Circular stardust Huahua kitten emblem
-            float catSize = 140f;
+            // Rounded-square black Huahua kitten emblem (full ears visible, zero circular clipping)
+            float catSize = 144f;
             RectangleF catRect = new RectangleF(cx - catSize * 0.5f, cy - 36f - catSize * 0.5f + bobY, catSize, catSize);
-            if (catImage != null)
+            using (var badgePath = CreateRoundedRectPath(catRect.X, catRect.Y, catRect.Width, catRect.Height, 34f))
             {
-                using (var clipPath = new GraphicsPath())
+                using (var badgeBg = new SolidBrush(Color.FromArgb(235, 18, 10, 18)))
                 {
-                    clipPath.AddEllipse(catRect);
-                    g.SetClip(clipPath);
-                    RectangleF zoomRect = new RectangleF(
-                        catRect.X - catRect.Width * 0.07f,
-                        catRect.Y - catRect.Height * 0.07f,
-                        catRect.Width * 1.14f,
-                        catRect.Height * 1.14f);
-                    g.DrawImage(catImage, zoomRect);
+                    g.FillPath(badgeBg, badgePath);
+                }
+                if (catImage != null)
+                {
+                    g.SetClip(badgePath);
+                    float pad = 8f;
+                    float availW = catRect.Width - pad * 2f;
+                    float availH = catRect.Height - pad * 2f;
+                    float imgW = Math.Max(1f, catImage.Width);
+                    float imgH = Math.Max(1f, catImage.Height);
+                    float scale = Math.Min(availW / imgW, availH / imgH);
+                    float drawW = imgW * scale;
+                    float drawH = imgH * scale;
+                    RectangleF fitRect = new RectangleF(
+                        catRect.X + (catRect.Width - drawW) * 0.5f,
+                        catRect.Y + (catRect.Height - drawH) * 0.5f,
+                        drawW,
+                        drawH);
+                    g.DrawImage(catImage, fitRect);
                     g.ResetClip();
                 }
-            }
-            else
-            {
-                using (var fallbackBrush = new SolidBrush(Color.FromArgb(48, 255, 191, 102)))
+                using (var borderPen = new Pen(Color.FromArgb(110, 255, 196, 110), 1.5f))
                 {
-                    g.FillEllipse(fallbackBrush, catRect);
+                    g.DrawPath(borderPen, badgePath);
                 }
             }
 
@@ -4383,6 +4438,18 @@ namespace HuahuaToolboxV6
                     g.ResetClip();
                 }
             }
+        }
+
+        private static GraphicsPath CreateRoundedRectPath(float x, float y, float w, float h, float radius)
+        {
+            var path = new GraphicsPath();
+            float d = Math.Min(Math.Min(w, h), radius * 2f);
+            path.AddArc(x, y, d, d, 180, 90);
+            path.AddArc(x + w - d, y, d, d, 270, 90);
+            path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+            path.AddArc(x, y + h - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
         }
 
         private static GraphicsPath CreateCapsulePath(float x, float y, float w, float h)

@@ -52,17 +52,17 @@ interface FeatureDef {
 }
 
 const FEATURES: FeatureDef[] = [
-  { title: "花花画布", desc: "AI 分镜，生图生视频", icon: Waypoints, c1: "#ff8a4c", c2: "#ffbe8f", tag: "NEW", onOpen: () => navigate("yingce-collab-canvas") },
-  { title: "花花剪辑", desc: "独立剪辑，一键成片", icon: Scissors, c1: "#ffad1f", c2: "#ffd875", onOpen: () => navigate("huahua-edit") },
+  { title: "花花画布", desc: "影策内核，直出无限画布", icon: Waypoints, c1: "#ff8a4c", c2: "#ffbe8f", tag: "NEW", onOpen: () => navigate("yingce-collab-canvas") },
+  { title: "花花剪辑", desc: "多光标 AI 剪辑工作台", icon: Scissors, c1: "#ffad1f", c2: "#ffd875", tag: "PRO", onOpen: () => navigate("huahua-edit") },
   { title: "智能分集", desc: "严格步骤，分集混剪", icon: Clapperboard, c1: "#f6913a", c2: "#ffc98f", onOpen: () => navigate("series-workflow") },
-  { title: "剧查查热榜", desc: "TikTok 与国内热榜", icon: Globe, c1: "#ff7f8e", c2: "#ffb8b0", tag: "热门", onOpen: () => navigate("overseas-drama-ranking") },
+  { title: "剧查查热榜", desc: "TikTok 热榜与数据分析", icon: Globe, c1: "#ff7f8e", c2: "#ffb8b0", tag: "热门", onOpen: () => navigate("overseas-drama-ranking") },
   { title: "更多功能", desc: "探索全部创作工具", icon: LayoutGrid, c1: "#e0a24a", c2: "#f5d39a", onOpen: () => showDesk("all") },
 ];
 
 const QUICK_PROMPTS: Array<{ label: string; toolId: string }> = [
-  { label: "用全能短剧视频下载 3.1.0 批量下载热门短剧做选片", toolId: "tiktok-drama-downloader" },
-  { label: "把整季素材一键智能分集", toolId: "series-workflow" },
-  { label: "用画布做第 1 集分镜", toolId: "yingce-collab-canvas" },
+  { label: "下载今日 TikTok 热门短剧无水印选片", toolId: "tiktok-drama-downloader" },
+  { label: "查看 TikTok 出海短剧投流数据分析", toolId: "overseas-drama-ranking" },
+  { label: "直接打开花花无限画布做分镜", toolId: "yingce-collab-canvas" },
 ];
 
 const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
