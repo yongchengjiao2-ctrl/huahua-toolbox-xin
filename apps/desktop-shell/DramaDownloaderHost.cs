@@ -106,6 +106,7 @@ namespace HuahuaToolboxV6
         private bool isDocked;
         private bool launching;
         private Rectangle lastDockBounds = Rectangle.Empty;
+        private int skinDebugPort;
 
         public string ActiveExePath
         {
@@ -115,6 +116,13 @@ namespace HuahuaToolboxV6
         public bool IsEmbeddedReady
         {
             get { return embeddedHwnd != IntPtr.Zero && IsWindow(embeddedHwnd); }
+        }
+
+        /// <summary>按花花工具箱当前外观给下载器换肤（浅色 = 暖白，深色 = 原样）。</summary>
+        public void ApplySkin(bool dark)
+        {
+            if (skinDebugPort <= 0) return;
+            ElectronSkinInjector.ApplyAsync(skinDebugPort, dark);
         }
 
         public DramaDownloaderHostController(StudioShellForm shell, string appBaseDir)
@@ -326,10 +334,12 @@ namespace HuahuaToolboxV6
                         statusLabel.Text = "正在启动最新版全能短剧视频下载客户端…";
                         statusLabel.Visible = true;
                     }
+                    try { skinDebugPort = ElectronSkinInjector.PickFreePort(); } catch { skinDebugPort = 0; }
                     var psi = new ProcessStartInfo(exePath)
                     {
                         UseShellExecute = false,
-                        WorkingDirectory = Path.GetDirectoryName(exePath) ?? ""
+                        WorkingDirectory = Path.GetDirectoryName(exePath) ?? "",
+                        Arguments = skinDebugPort > 0 ? ElectronSkinInjector.DebugArguments(skinDebugPort) : ""
                     };
                     appProcess = Process.Start(psi);
                 }
@@ -470,6 +480,7 @@ namespace HuahuaToolboxV6
                 SetWindowLongPtr64(hwnd, GWL_STYLE, new IntPtr(childStyle));
                 SetWindowPos(hwnd, IntPtr.Zero, 0, 0, dockPanel.ClientSize.Width, dockPanel.ClientSize.Height,
                     SWP_FRAMECHANGED | SWP_NOZORDER | SWP_SHOWWINDOW);
+                ApplySkin(ownerShell.IsDarkAppearance);
                 if (statusLabel != null && !statusLabel.IsDisposed)
                 {
                     statusLabel.Visible = false;

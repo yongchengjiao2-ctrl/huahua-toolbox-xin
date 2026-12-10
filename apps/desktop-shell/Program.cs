@@ -385,6 +385,11 @@ namespace HuahuaToolboxV6
         private const int CustomChromeResizeGrip = 2;
         private bool customChromeActive;
         private bool darkAppearanceActive;
+
+        internal bool IsDarkAppearance
+        {
+            get { return darkAppearanceActive; }
+        }
         private bool webNavigationSucceeded;
         private bool webFirstPaintReady;
 
@@ -1917,7 +1922,11 @@ namespace HuahuaToolboxV6
                     {
                         string appMode = JsonHelper.GetString(root, "appearance", "light");
                         bool isDark = string.Equals(appMode, "dark", StringComparison.OrdinalIgnoreCase);
-                        BeginInvoke(new Action(delegate { ApplyDwmWindowAppearance(isDark); }));
+                        BeginInvoke(new Action(delegate
+                        {
+                            ApplyDwmWindowAppearance(isDark);
+                            if (dramaDownloaderHost != null) dramaDownloaderHost.ApplySkin(isDark);
+                        }));
                         break;
                     }
                     case "window_use_custom_chrome":
