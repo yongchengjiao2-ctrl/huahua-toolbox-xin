@@ -2700,3 +2700,34 @@
 .wx-info-card__text b {
   color: var(--text);
 }
+
+/* ==========================================================================
+   6.9.6：花花聊天统一为花花暖色风格（替换微信式深灰侧条 + 绿色强调）
+   ========================================================================== */
+.wx-shell,
+[data-appearance="light"] .wx-shell {
+  --wx-green: var(--accent);
+  --wx-green-hover: var(--accent-hover);
+  --wx-mine-bg: var(--accent-soft);
+  --wx-mine-text: var(--text);
+  --wx-other-bg: var(--surface);
+  --wx-rail-bg: var(--surface-2);
+  --wx-list-bg: var(--surface);
+  --wx-stage-bg: var(--bg);
+}
+.wx-rail { border-right: 1px solid var(--border); }
+.wx-rail__btn { color: var(--text-3); }
+.wx-rail__btn:hover { color: var(--text); background: var(--surface-hover); }
+.wx-rail__btn--active { color: var(--accent-text) !important; background: var(--accent-soft); }
+[data-appearance="light"] .wx-search-box { background: var(--surface-2); border-color: var(--border); }
+[data-appearance="light"] .wx-conv--active,
+.wx-conv--active { background: var(--accent-soft) !important; }
+.wx-group-av { background: linear-gradient(135deg, var(--accent), var(--accent-hover)); }
+.wx-group-av--all { background: linear-gradient(135deg, var(--accent-hover), var(--accent)); }
+.wx-av-online { background: var(--success); }
+.wx-send-btn--ready,
+[data-appearance="dark"] .wx-send-btn--ready { background: var(--accent); color: var(--text-inverse); }
+.wx-send-btn--ready:hover,
+[data-appearance="dark"] .wx-send-btn--ready:hover { background: var(--accent-hover); }
+.wx-shell input[type="checkbox"], .wx-shell input[type="radio"] { accent-color: var(--accent); }
+.wx-msg-checkbox { accent-color: var(--accent); }

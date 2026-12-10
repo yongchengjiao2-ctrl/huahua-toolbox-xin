@@ -163,7 +163,8 @@ export function BootScreen() {
       data-accent="warm"
     >
       <div className="hh-apple-win-shell">
-        <AppleWindowTrafficBar title="花花工具箱" />
+        {/* 独立窗口（聊天/画布等）已有系统标题栏，不再重复画一条假的红黄绿标题栏 */}
+        {form === "main" && <AppleWindowTrafficBar title="花花工具箱" />}
         <div className="hh-apple-win-body" onMouseDown={startWindowDrag}>
           <div className="hh-boot__card hh-boot__card--warm hh-no-drag">
             <div className="hh-boot__cat-wrap">

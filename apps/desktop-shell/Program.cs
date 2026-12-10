@@ -1940,6 +1940,11 @@ namespace HuahuaToolboxV6
                         {
                             ApplyDwmWindowAppearance(isDark);
                             if (dramaDownloaderHost != null) dramaDownloaderHost.ApplySkin(isDark);
+                            foreach (Form openForm in Application.OpenForms)
+                            {
+                                StandaloneChildWebForm childForm = openForm as StandaloneChildWebForm;
+                                if (childForm != null) childForm.ApplyCaptionAppearance(isDark);
+                            }
                         }));
                         break;
                     }
@@ -4122,6 +4127,9 @@ namespace HuahuaToolboxV6
             };
         }
 
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
@@ -4129,6 +4137,25 @@ namespace HuahuaToolboxV6
             {
                 Win32AppUserModelId.TrySetWindowAppUserModelId(Handle, appUserModelId);
             }
+            ApplyCaptionAppearance(ownerShell != null && ownerShell.IsDarkAppearance);
+        }
+
+        /// <summary>6.9.6：独立窗口系统标题栏跟随花花外观（浅色暖白 / 深色），不再是刺眼的默认白边。</summary>
+        public void ApplyCaptionAppearance(bool isDark)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                int darkFlag = isDark ? 1 : 0;
+                DwmSetWindowAttribute(Handle, 20, ref darkFlag, sizeof(int));
+                int captionColor = isDark ? 0x001B1311 : 0x00F2F8FD;
+                int textColor = isDark ? 0x00EBF2F5 : 0x0017212B;
+                int borderColor = isDark ? 0x00382B26 : 0x00D6E6F2;
+                DwmSetWindowAttribute(Handle, 35, ref captionColor, sizeof(int));
+                DwmSetWindowAttribute(Handle, 36, ref textColor, sizeof(int));
+                DwmSetWindowAttribute(Handle, 34, ref borderColor, sizeof(int));
+            }
+            catch { }
         }
 
         public bool OwnsCoreWebView(CoreWebView2 core)
