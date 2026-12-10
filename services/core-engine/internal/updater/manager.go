@@ -37,6 +37,14 @@ var (
 	sha256InBodyRe      = regexp.MustCompile(`(?i)\b([a-f0-9]{64})\b`)
 )
 
+// maxDownloadAttempts 为安装包下载（含断点续传）的最大尝试次数。
+const maxDownloadAttempts = 4
+
+// downloadRetryDelay 返回第 attempt 次尝试前的等待时间（测试中可被覆盖）。
+var downloadRetryDelay = func(attempt int) time.Duration {
+	return time.Duration(attempt-1) * 2 * time.Second
+}
+
 const defaultGitHubLatestReleaseAPI = "https://api.github.com/repos/yongchengjiao2-ctrl/huahua-toolbox-xin/releases/latest"
 
 // Manager manages update configuration, remote version checking, streaming downloads,
@@ -218,7 +226,10 @@ func (m *Manager) Check(ctx context.Context, req CheckRequest) (UpdateStatus, er
 	}
 
 	baseURL := m.resolveServerURLLocked(rawExplicit)
-	useGitHubFallback := m.enableGitHubFallback && rawExplicit == ""
+	// v6.9.5: 客户端启动自检会把官方服务器地址作为 serverUrl 显式传入；此前这会关闭 GitHub Releases 兜底，
+	// 导致官方服务器未同步新安装包（或暂时无法访问）时永远检测不到新版本。显式地址为官方默认地址时同样启用兜底并择新。
+	useGitHubFallback := m.enableGitHubFallback &&
+		(rawExplicit == "" || (m.defaultServerURL != "" && normalizeBaseURL(rawExplicit) == m.defaultServerURL))
 	if baseURL == "" && !useGitHubFallback {
 		m.status.State = StateUnconfigured
 		m.status.HasUpdate = false
@@ -572,54 +583,18 @@ func (m *Manager) runDownloadWorker(
 	_ = os.Remove(partPath)
 
 	client := m.buildHTTPClient(0)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		fail("构造下载请求失败: " + err.Error())
-		return
-	}
-	req.Header.Set("User-Agent", "HuahuaToolbox-Updater/"+m.currentVersion)
-	if tok := strings.TrimSpace(authHeader); tok != "" {
-		req.Header.Set("Authorization", tok)
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
-			_ = os.Remove(partPath)
-			return
-		}
-		fail("连接更新服务器下载失败: " + err.Error())
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusUnauthorized {
-		fail("更新服务器要求登录统一账号后方可下载，请先登录账号再重试")
-		return
-	}
-	if resp.StatusCode == http.StatusForbidden {
-		fail("下载被服务器安全策略拦截，请检查账号状态或稍后重试")
-		return
-	}
-	if resp.StatusCode != http.StatusOK {
-		fail(fmt.Sprintf("下载安装包失败，服务器返回 HTTP %d", resp.StatusCode))
-		return
-	}
-
-	headerSha := strings.ToLower(strings.TrimSpace(resp.Header.Get("X-Huahua-SHA256")))
-	totalBytes := resp.ContentLength
-	if totalBytes <= 0 && expectedSize > 0 {
-		totalBytes = expectedSize
-	}
-
 	outFile, err := os.OpenFile(partPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
 		fail("创建本地临时安装包文件失败: " + err.Error())
 		return
 	}
 
+	var (
+		headerSha  string
+		totalBytes int64
+		downloaded int64
+	)
 	buf := make([]byte, 256*1024)
-	var downloaded int64
 	startedAt := time.Now()
 	lastUpdate := startedAt
 
@@ -656,34 +631,151 @@ func (m *Manager) runDownloadWorker(
 		m.mu.Unlock()
 	}
 
-	for {
+	abortCanceled := func() {
+		_ = outFile.Close()
+		_ = os.Remove(partPath)
+	}
+
+	// v6.9.5: 网络抖动时自动断点续传重试（最多 maxDownloadAttempts 次），避免 190MB 安装包中途断开即整体失败。
+	var lastErr string
+	completed := false
+	for attempt := 1; attempt <= maxDownloadAttempts && !completed; attempt++ {
 		if ctx.Err() != nil {
-			_ = outFile.Close()
-			_ = os.Remove(partPath)
+			abortCanceled()
 			return
 		}
-		n, readErr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, wErr := outFile.Write(buf[:n]); wErr != nil {
+		if attempt > 1 {
+			select {
+			case <-ctx.Done():
+				abortCanceled()
+				return
+			case <-time.After(downloadRetryDelay(attempt)):
+			}
+		}
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+		if err != nil {
+			_ = outFile.Close()
+			fail("构造下载请求失败: " + err.Error())
+			return
+		}
+		req.Header.Set("User-Agent", "HuahuaToolbox-Updater/"+m.currentVersion)
+		if tok := strings.TrimSpace(authHeader); tok != "" {
+			req.Header.Set("Authorization", tok)
+		}
+		if downloaded > 0 {
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", downloaded))
+		}
+
+		resp, err := client.Do(req)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+				abortCanceled()
+				return
+			}
+			lastErr = "连接更新服务器下载失败: " + err.Error()
+			continue
+		}
+
+		switch {
+		case resp.StatusCode == http.StatusUnauthorized:
+			resp.Body.Close()
+			_ = outFile.Close()
+			fail("更新服务器要求登录统一账号后方可下载，请先登录账号再重试")
+			return
+		case resp.StatusCode == http.StatusForbidden:
+			resp.Body.Close()
+			_ = outFile.Close()
+			fail("下载被服务器安全策略拦截，请检查账号状态或稍后重试")
+			return
+		case resp.StatusCode == http.StatusPartialContent && downloaded > 0:
+			// 服务器支持断点续传：在已下载字节后继续追加。
+		case resp.StatusCode == http.StatusOK:
+			if downloaded > 0 {
+				// 服务器不支持 Range：从头重新下载。
+				if _, err := outFile.Seek(0, io.SeekStart); err != nil {
+					resp.Body.Close()
+					_ = outFile.Close()
+					fail("重置本地临时安装包失败: " + err.Error())
+					return
+				}
+				if err := outFile.Truncate(0); err != nil {
+					resp.Body.Close()
+					_ = outFile.Close()
+					fail("重置本地临时安装包失败: " + err.Error())
+					return
+				}
+				downloaded = 0
+			}
+			if cl := resp.ContentLength; cl > 0 {
+				totalBytes = cl
+			}
+			if hs := strings.ToLower(strings.TrimSpace(resp.Header.Get("X-Huahua-SHA256"))); hs != "" {
+				headerSha = hs
+			}
+		default:
+			resp.Body.Close()
+			lastErr = fmt.Sprintf("下载安装包失败，服务器返回 HTTP %d", resp.StatusCode)
+			if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests {
 				_ = outFile.Close()
-				fail("写入本地安装包失败（请检查磁盘剩余空间）: " + wErr.Error())
+				fail(lastErr)
 				return
 			}
-			downloaded += int64(n)
-			updateProgress(false)
+			continue
 		}
-		if readErr == io.EOF {
-			break
+		if totalBytes <= 0 && expectedSize > 0 {
+			totalBytes = expectedSize
 		}
-		if readErr != nil {
-			_ = outFile.Close()
-			if errors.Is(readErr, context.Canceled) || ctx.Err() != nil {
-				_ = os.Remove(partPath)
+
+		streamErr := ""
+		for {
+			if ctx.Err() != nil {
+				resp.Body.Close()
+				abortCanceled()
 				return
 			}
-			fail("下载传输中断: " + readErr.Error())
-			return
+			n, readErr := resp.Body.Read(buf)
+			if n > 0 {
+				if _, wErr := outFile.Write(buf[:n]); wErr != nil {
+					resp.Body.Close()
+					_ = outFile.Close()
+					fail("写入本地安装包失败（请检查磁盘剩余空间）: " + wErr.Error())
+					return
+				}
+				downloaded += int64(n)
+				updateProgress(false)
+			}
+			if readErr == io.EOF {
+				break
+			}
+			if readErr != nil {
+				if errors.Is(readErr, context.Canceled) || ctx.Err() != nil {
+					resp.Body.Close()
+					abortCanceled()
+					return
+				}
+				streamErr = "下载传输中断: " + readErr.Error()
+				break
+			}
 		}
+		resp.Body.Close()
+		if streamErr != "" {
+			lastErr = streamErr
+			continue
+		}
+		if totalBytes > 0 && downloaded < totalBytes {
+			lastErr = fmt.Sprintf("下载传输中断：仅收到 %d / %d 字节", downloaded, totalBytes)
+			continue
+		}
+		completed = true
+	}
+	if !completed {
+		_ = outFile.Close()
+		if lastErr == "" {
+			lastErr = "下载安装包失败"
+		}
+		fail(fmt.Sprintf("%s（已自动重试 %d 次，可稍后再试，或在「检查更新」中选择本地安装包离线更新）", lastErr, maxDownloadAttempts))
+		return
 	}
 
 	if err := outFile.Close(); err != nil {

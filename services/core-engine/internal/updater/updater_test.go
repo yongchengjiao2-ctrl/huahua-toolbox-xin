@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -508,3 +509,122 @@ func TestUpdaterHTTPRoutes(t *testing.T) {
 		t.Fatalf("POST mark-installing failed: %d %s", recMark.Code, recMark.Body.String())
 	}
 }
+
+// =============================================================================
+// v6.9.5: 官方地址被显式传入时仍启用 GitHub Releases 兜底择新
+// =============================================================================
+
+func TestExplicitOfficialServerStillUsesGitHubFallback(t *testing.T) {
+	t.Setenv("HUAHUA_UPDATE_SERVER_URL", "")
+	official := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 官方服务器尚未同步新版：只报告旧版本
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok": true, "latestVersion": "6.9.0",
+			"channel":     "stable",
+			"downloadUrl": "/api/v1/site/download/latest",
+		})
+	}))
+	defer official.Close()
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tag_name":"v6.9.5","assets":[{"name":"HuahuaToolbox-Setup-x64.exe","size":123,"digest":"sha256:` +
+			strings.Repeat("a", 64) + `","browser_download_url":"https://example.com/HuahuaToolbox-Setup-x64.exe"}]}`))
+	}))
+	defer gh.Close()
+	t.Setenv("HUAHUA_GITHUB_RELEASE_API_URL", gh.URL)
+
+	mgr, err := NewManager(ManagerOptions{
+		DataDir:              t.TempDir(),
+		CurrentVersion:       "6.9.4",
+		Mode:                 "local",
+		DefaultServerURL:     official.URL,
+		EnableGitHubFallback: true,
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	st, err := mgr.Check(context.Background(), CheckRequest{ServerURL: official.URL + "/"})
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if !st.HasUpdate || st.Release == nil || st.Release.Version != "6.9.5" {
+		t.Fatalf("expected GitHub v6.9.5 to win over stale official server, got state=%q release=%+v", st.State, st.Release)
+	}
+
+	// 显式指定其它（内网）服务器时不应查询 GitHub
+	intranet := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "latestVersion": "6.9.4", "channel": "stable", "downloadUrl": "/x.exe"})
+	}))
+	defer intranet.Close()
+	st, err = mgr.Check(context.Background(), CheckRequest{ServerURL: intranet.URL})
+	if err != nil {
+		t.Fatalf("Check intranet: %v", err)
+	}
+	if st.HasUpdate {
+		t.Fatalf("expected intranet server to be authoritative (no update), got release=%+v", st.Release)
+	}
+}
+
+// =============================================================================
+// v6.9.5: 下载中途断开后自动断点续传
+// =============================================================================
+
+func TestDownloadResumesAfterMidStreamDisconnect(t *testing.T) {
+	prevDelay := downloadRetryDelay
+	downloadRetryDelay = func(int) time.Duration { return 0 }
+	defer func() { downloadRetryDelay = prevDelay }()
+
+	payload, sum := makeFakePE("HUAHUA-RESUME-", 40000)
+	var hits int32
+	var sawRange atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := atomic.AddInt32(&hits, 1)
+		if n == 1 {
+			// 第一次：声明完整长度但只写一半后断开
+			w.Header().Set("Content-Length", strings.TrimSpace(strconvItoa(len(payload))))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(payload[:len(payload)/2])
+			if hj, ok := w.(http.Hijacker); ok {
+				conn, _, _ := hj.Hijack()
+				_ = conn.Close()
+			}
+			return
+		}
+		rng := r.Header.Get("Range")
+		sawRange.Store(rng)
+		var start int
+		if _, err := fmtSscanf(rng, "bytes=%d-", &start); err != nil || start <= 0 || start > len(payload) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(payload)
+			return
+		}
+		w.Header().Set("Content-Range", "bytes "+strconvItoa(start)+"-"+strconvItoa(len(payload)-1)+"/"+strconvItoa(len(payload)))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(payload[start:])
+	}))
+	defer srv.Close()
+
+	mgr, err := NewManager(ManagerOptions{DataDir: t.TempDir(), CurrentVersion: "6.9.4", Mode: "local"})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if _, err := mgr.StartDownload(context.Background(), DownloadRequest{DownloadURL: srv.URL + "/HuahuaToolbox-Setup-x64.exe", ExpectedSHA256: sum}); err != nil {
+		t.Fatalf("StartDownload: %v", err)
+	}
+	st := waitUntilTerminalState(t, mgr, 10*time.Second)
+	if st.State != StateReadyToInstall {
+		t.Fatalf("expected ready_to_install after resume, got %q (%s)", st.State, st.ErrorMessage)
+	}
+	if !strings.EqualFold(st.VerifiedSHA256, sum) {
+		t.Fatalf("sha mismatch after resume: %s", st.VerifiedSHA256)
+	}
+	if v, _ := sawRange.Load().(string); !strings.HasPrefix(v, "bytes=") {
+		t.Fatalf("expected a Range resume request, got %q", v)
+	}
+}
+
+func strconvItoa(n int) string { return fmt.Sprintf("%d", n) }
+
+func fmtSscanf(s, format string, a ...any) (int, error) { return fmt.Sscanf(s, format, a...) }

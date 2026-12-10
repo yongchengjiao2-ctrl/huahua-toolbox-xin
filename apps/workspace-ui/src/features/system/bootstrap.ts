@@ -1,5 +1,5 @@
 import { api } from "@/core/api";
-import { effectiveUserId } from "@/core/conn";
+import { effectiveUserId, useConn } from "@/core/conn";
 import { isInDesktopShell, postDesktopShellMessage } from "@/core/desktop";
 import { usePrefs } from "@/core/prefs";
 import { useRoute } from "@/core/router";
@@ -194,7 +194,9 @@ async function runStartupAutoUpdateCheck() {
     const st = await store.fetchStatus();
     if (!st) return;
     if (st.autoCheckOnStartup === false) return;
-    const serverUrl = st.effectiveServerUrl || resolveSuggestedServerUrl();
+    // v6.9.5：本机模式不再显式传入官方地址，由内核统一解析「官方服务器 + GitHub Releases」双源择新；
+    // 仅在连接团队云端服务器时使用该服务器作为更新源。
+    const serverUrl = useConn.getState().mode === "remote" ? resolveSuggestedServerUrl() : "";
     const checked = await store.checkNow({ serverUrl: serverUrl || undefined, silent: true });
     if (
       checked &&
