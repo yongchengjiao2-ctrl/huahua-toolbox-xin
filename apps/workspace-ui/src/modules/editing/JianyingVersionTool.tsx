@@ -585,14 +585,6 @@ export default function JianyingVersionTool(_props: ToolPageProps) {
           >
             草稿库与外部盘回连
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<WandSparkles size={13} />}
-            onClick={() => navigate("jianying-batch")}
-          >
-            剪映批量体检
-          </Button>
         </div>
       </div>
 
@@ -721,62 +713,6 @@ export default function JianyingVersionTool(_props: ToolPageProps) {
               <Switch checked={createBackup} onChange={setCreateBackup} />
             </div>
 
-            {/* 底部辅助盒：自动检索内网共享盘原版版本修改小工具 */}
-            <div className={s.lanToolBox}>
-              <div className="hh-row-wrap hh-between hh-gap-1" style={{ alignItems: "center" }}>
-                <span className="hh-xs hh-strong">内网共享盘原版版本小工具</span>
-                <Button
-                  size="sm"
-                  variant="soft"
-                  icon={<FolderSearch size={12} />}
-                  loading={searchingLan}
-                  onClick={() => void handleFindLanTool()}
-                >
-                  🔍 自动检索内网共享盘原版版本修改小工具
-                </Button>
-              </div>
-
-              {lanSearched && lanTools.length === 0 && (
-                <span className="hh-xs hh-muted">
-                  当前未检索到挂载的内网小工具文件（.exe/.py/.bat），上方内置转换引擎可直接离线完成版本降级与解密。
-                </span>
-              )}
-
-              {lanTools.map((lt) => (
-                <div key={lt.path} className={s.lanToolItem}>
-                  <div style={{ minWidth: 0, flex: "1 1 160px" }}>
-                    <div className="hh-row hh-gap-1" style={{ alignItems: "center" }}>
-                      <Badge tone="info">{lt.ext}</Badge>
-                      <strong className="hh-ellipsis" title={lt.name}>
-                        {lt.name}
-                      </strong>
-                    </div>
-                    <div className="hh-xs hh-mono hh-muted hh-ellipsis" title={lt.path}>
-                      {lt.path}
-                    </div>
-                  </div>
-                  <div className="hh-row hh-gap-1">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<FolderOpen size={11} />}
-                      onClick={() => void handleOpenToolFolder(lt)}
-                    >
-                      打开所在文件夹
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon={<Play size={11} />}
-                      loading={launchingToolPath === lt.path}
-                      onClick={() => void handleLaunchLanTool(lt)}
-                    >
-                      直接启动该工具
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
           </div>
 
           {/* 左栏底部固定主行动条 */}

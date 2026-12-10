@@ -124,7 +124,6 @@ const PIPELINE_STEPS: PipelineCardDef[] = [
       { label: "智能分集", toolId: "series-workflow" },
       { label: "智能混剪", toolId: "smart-mix" },
       { label: "版本修改", toolId: "jianying-version-tool" },
-      { label: "剪映批处理", toolId: "jianying-batch" },
     ],
   },
   {

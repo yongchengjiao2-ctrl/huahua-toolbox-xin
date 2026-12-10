@@ -932,9 +932,6 @@ export default function JianyingDraftLibrary({ tool }: ToolPageProps) {
           </span>
         </div>
         <div className="hh-row hh-gap-2">
-          <Button size="sm" variant="soft" icon={<WandSparkles size={13} />} onClick={() => navigate("jianying-batch")}>
-            批量体检与改写
-          </Button>
           <Button size="sm" variant="ghost" icon={<Split size={13} />} onClick={() => navigate("series-workflow")}>
             草稿直接分集
           </Button>

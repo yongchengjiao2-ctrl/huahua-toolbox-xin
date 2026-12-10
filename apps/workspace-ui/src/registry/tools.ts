@@ -331,7 +331,7 @@ export const TOOL_DEFS: ToolDef[] = [
     layout: "flush",
     component: L(() => import("@/modules/editing/JianyingVersionTool")),
   },
-  { id: "jianying-batch", space: "post", icon: WandSparkles, short: "剪映批处理", layout: "flush", component: L(() => import("@/modules/editing/JianyingBatch")) },
+  { id: "jianying-batch", space: "post", icon: WandSparkles, short: "剪映批处理", hidden: true, layout: "flush", component: L(() => import("@/modules/editing/JianyingBatch")) },
   { id: "jianying-draft-library", space: "post", icon: Library, short: "剪映草稿库", layout: "flush", component: L(() => import("@/modules/editing/JianyingDraftLibrary")) },
   { id: "jianying-draft-split", space: "post", icon: Split, short: "剪映草稿分集", layout: "flush", hidden: true, component: L(() => import("@/modules/editing/JianyingDraftSplit")) },
 
