@@ -675,7 +675,7 @@
   }
 
   function miniGoldenCatSVG() {
-    return `<img src="assets/brand/huahua-stardust-cat.png?v=20261207c" alt="花花金渐层小猫" style="width:100%;height:100%;object-fit:contain;display:block;filter:drop-shadow(0 8px 18px rgba(244,176,74,.32))" draggable="false" />`;
+    return `<img src="assets/brand/huahua-stardust-cat-still.png?v=20261210" alt="花花金渐层小猫" style="width:100%;height:100%;object-fit:contain;display:block;filter:drop-shadow(0 8px 18px rgba(244,176,74,.32))" draggable="false" />`;
   }
 
   function mock(type, small) {
@@ -730,7 +730,7 @@
   function awAuto() { clearInterval(awTimer); if (!awUser) awTimer = setInterval(() => awShow((awIdx + 1) % HH.groups.length), 4200); }
   awSide.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; awUser = true; clearInterval(awTimer); awShow(+b.dataset.i); });
   $('#awSearchBtn').addEventListener('click', () => openPalette());
-  $('#awMode').addEventListener('click', e => {
+  $('#awMode') && $('#awMode').addEventListener('click', e => {
     const el = e.currentTarget;
     const local = el.textContent.includes('本机');
     el.textContent = local ? '☁ 云端服务器' : '🖥 本机微内核';
@@ -743,7 +743,7 @@
   hv.addEventListener('pointermove', e => {
     const r = hv.getBoundingClientRect();
     const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
-    aw.style.transform = `rotateY(${x * 6}deg) rotateX(${-y * 4.5}deg)`;
+    aw.style.transform = `translate(${(x * 8).toFixed(1)}px, ${(y * 6).toFixed(1)}px)`;
   });
   hv.addEventListener('pointerleave', () => { aw.style.transform = ''; });
 
@@ -1220,6 +1220,14 @@
 
   async function downloadMain(humanPassToken = '') {
     const p = HH.mainPackage;
+
+    // 下载客户端前必须登录统一账号（登录成功后自动继续下载）
+    if (!auth.token) {
+      pendingDownloads.afterLogin = true;
+      toast('请先登录或注册花花统一账号，登录后自动开始下载', '🔑', 3600);
+      openAuthModal('login');
+      return;
+    }
 
     // 实时后端模式：走真实 /api/v1/site/download/latest（遵守登录门控 & 反机器人保护）
     if (backend.connected) {
@@ -1781,7 +1789,6 @@
     let bodyHTML = '';
     if (authUI.tab === 'login') {
       bodyHTML = `
-        <div class="auth-hint">网页与 <b>Windows 花花工具箱客户端</b>同一账号登录，会员权益、赠送金额与消费账单实时同步。</div>
         ${msgHTML}
         ${renderQuickOAuthButtons()}
         <div style="display:flex;gap:10px;margin-bottom:12px;font-size:12.5px">
@@ -1790,8 +1797,8 @@
           <button type="button" class="link" data-login-sub="sms" style="${authUI.loginSub === 'sms' ? 'text-decoration:underline' : 'opacity:.65'}">手机验证码登录</button>
         </div>
         ${authUI.loginSub === 'password' ? `
-          <div class="field"><label>用户名或手机号</label><input id="loginAccount" placeholder="输入用户名或手机号" autocomplete="username" /></div>
-          <div class="field"><label>登录密码</label><input id="loginPassword" type="password" placeholder="输入登录密码" autocomplete="current-password" /></div>
+          <div class="field"><label>用户名 / 手机号 <i class="req">*</i></label><input id="loginAccount" placeholder="请输入用户名、手机号或管理员账号" autocomplete="username" /></div>
+          <div class="field"><label>登录密码 <i class="req">*</i></label><input id="loginPassword" type="password" placeholder="请输入登录密码" autocomplete="current-password" /></div>
         ` : `
           ${!smsReady && backend.connected ? `<div class="auth-hint" style="margin-bottom:10px">短信验证码通道尚未开通，建议切换「账号密码登录」或使用 Google 邮箱一键登录。</div>` : ''}
           <div class="field"><label>手机号</label><input id="loginPhone" placeholder="输入 11 位手机号或 +国际区号" /></div>
@@ -1862,13 +1869,19 @@
     }
 
     authCard.innerHTML = `<button type="button" class="icon-btn drawer-close" data-auth-close aria-label="关闭">✕</button>
-      <div class="co-head"><h3>🐾 花花统一账号</h3><p>网页与 Windows 客户端同一账号、同一份实时账单。</p></div>
-      <div class="auth-tabs" role="tablist">
-        <button type="button" class="${authUI.tab === 'login' ? 'active' : ''}" data-auth-tab="login">账号登录</button>
-        <button type="button" class="${authUI.tab === 'register' ? 'active' : ''}" data-auth-tab="register">免费注册</button>
-        <button type="button" class="${authUI.tab === 'wechat' ? 'active' : ''}" data-auth-tab="wechat">微信扫码</button>
+      <div class="auth-brand">
+        <span class="auth-brand-icon"><img src="assets/brand/huahua-logo-128.png?v=20261209b" width="56" height="56" alt="" draggable="false" /></span>
+        <h3>花花工具箱</h3>
+        <p>短剧与 AI 漫剧创作工作台</p>
       </div>
-      ${bodyHTML}`;
+      <div class="auth-panel">
+      <div class="auth-tabs auth-tabs-line" role="tablist">
+        <button type="button" class="${authUI.tab === 'login' ? 'active' : ''}" data-auth-tab="login"><svg viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3m-4 4 3 3m-6-1 2 2"/></svg>账号登录</button>
+        <button type="button" class="${authUI.tab === 'register' ? 'active' : ''}" data-auth-tab="register"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6m-3-3h6"/></svg>注册绑定</button>
+        <button type="button" class="${authUI.tab === 'wechat' ? 'active' : ''}" data-auth-tab="wechat"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg>微信登录</button>
+      </div>
+      ${bodyHTML}
+      </div>`;
   }
 
   function startSmsCooldown(sec) {

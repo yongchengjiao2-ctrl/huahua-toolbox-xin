@@ -306,7 +306,7 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius
   box-shadow: 0 0 0 1px var(--line), 0 42px 86px -34px rgba(var(--shadow), .42), 0 16px 32px -22px rgba(var(--shadow), .28);
   transform: rotateY(-5deg) rotateX(2.5deg); transform-style: preserve-3d; transition: transform .7s var(--ease);
 }
-.hero-visual:hover .app-window { transform: rotateY(-1deg) rotateX(.5deg); }
+.hero-visual:hover .app-window { transform: none; }
 .aw-bar { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 14px; background: var(--bg2); border-bottom: 1px solid var(--line); font-size: 12px; }
 .aw-dots { display: flex; gap: 6px; flex-shrink: 0; }
 .aw-dots i { width: 11px; height: 11px; border-radius: 50%; background: #FF5F57; }
@@ -1523,3 +1523,30 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius
 .mv-fold-body { max-width: 560px; margin: 0 auto; padding: 4px 22px 20px; }
 .hero-meta li { white-space: nowrap; }
 @media (max-width: 1360px) { .kbd-btn kbd { display: none; } .dn-lbl { display: none; } }
+
+/* ═════ 6.9.6：桌宠小猫（静态完整图，窗口不再 3D 倾斜） ═════ */
+.hero-visual { perspective: none; }
+.hero-pet { right: -14px; bottom: 8px; z-index: 8; }
+.hero-pet .cat-pet-stage { width: 120px; height: 120px; }
+
+/* ═════ 6.9.6：统一账号登录与客户端登录界面一致 ═════ */
+#authModal .modal-auth {
+  width: min(460px, 100%); padding: 30px 26px 24px;
+  background:
+    radial-gradient(120% 70% at 50% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 62%),
+    var(--bg);
+}
+.auth-brand { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; margin-bottom: 16px; }
+.auth-brand-icon { width: 68px; height: 68px; border-radius: 20px; display: grid; place-items: center; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 14px 30px -14px rgba(var(--shadow), .45); margin-bottom: 8px; }
+.auth-brand-icon img { width: 56px; height: 56px; border-radius: 15px; display: block; }
+.auth-brand h3 { font-size: 26px; font-weight: 900; font-style: italic; letter-spacing: .06em; color: var(--ink); }
+.auth-brand p { font-size: 12.5px; letter-spacing: .18em; color: var(--muted); }
+.auth-panel { background: var(--surface); border-radius: 20px; padding: 6px 20px 18px; box-shadow: 0 0 0 1px var(--line), 0 18px 40px -22px rgba(var(--shadow), .4); }
+.auth-tabs.auth-tabs-line { display: flex; gap: 22px; padding: 0; margin: 8px 0 16px; background: none; border-radius: 0; border-bottom: 1px solid var(--line); }
+.auth-tabs-line button { height: 40px; padding: 0 2px; border-radius: 0; background: none !important; box-shadow: none !important; display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.auth-tabs-line button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.auth-tabs-line button.active { color: var(--ink); border-bottom-color: var(--accent); }
+.auth-panel .field label { color: var(--ink); font-weight: 700; }
+.auth-panel .field label .req { color: var(--danger); font-style: normal; margin-left: 2px; }
+.auth-panel .auth-hint { font-size: 12px; }
+.auth-panel #doLoginBtn, .auth-panel .btn-accent { border-radius: 10px; height: 42px; }

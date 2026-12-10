@@ -505,7 +505,7 @@
   /* ── 沙盒 7：金渐层花花交互桌宠（摸头 / 喂小鱼干 / 导出报喜 / 自由缩放） ── */
   function mountPet(root) {
     let scale = 100, mood = 'idle', msg = '喵~ 摸摸我的头或喂小鱼干呀 🐾';
-    const catSVG = `<img src="assets/brand/huahua-stardust-cat.png?v=20261207c" alt="花花金渐层小猫" style="width:100%;height:100%;object-fit:contain;display:block;filter:drop-shadow(0 8px 18px rgba(244,176,74,.32))" draggable="false" />`;
+    const catSVG = `<img src="assets/brand/huahua-stardust-cat-still.png?v=20261210" alt="花花金渐层小猫" style="width:100%;height:100%;object-fit:contain;display:block;filter:drop-shadow(0 8px 18px rgba(244,176,74,.32))" draggable="false" />`;
     function render() {
       root.innerHTML = `<div class="sb-wrap sb-pet-wrap">
         <div class="sb-bar" style="position:relative;z-index:3">
