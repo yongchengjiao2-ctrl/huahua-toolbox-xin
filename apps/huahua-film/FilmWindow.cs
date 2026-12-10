@@ -17,8 +17,8 @@ internal sealed class FilmWindow : Form
     private readonly string sharedPath;
     private readonly Func<bool> isAdmin;
     private readonly Action settings;
-    private readonly WebView2 browser = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(17, 18, 26) };
-    private readonly Label pageCover = new Label { Dock = DockStyle.Fill, BackColor = Color.FromArgb(17, 18, 26), ForeColor = Color.FromArgb(214, 217, 225), Text = "正在准备影视页面…", TextAlign = ContentAlignment.MiddleCenter };
+    private readonly WebView2 browser = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(15, 15, 15) };
+    private readonly Label pageCover = new Label { Dock = DockStyle.Fill, BackColor = Color.FromArgb(15, 15, 15), ForeColor = Color.FromArgb(214, 217, 225), Text = "正在准备影视页面…", TextAlign = ContentAlignment.MiddleCenter };
     private readonly FilmLibraryService service = new FilmLibraryService();
     private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 24 * 1024 * 1024 };
     private List<FilmSource> sources = new List<FilmSource>();
@@ -34,6 +34,23 @@ internal sealed class FilmWindow : Form
     private readonly SemaphoreSlim posterGate = new SemaphoreSlim(5);
     private string FilmDirectory => FilmRuntimePaths.ResolveFilmAssetsDirectory();
     private string CachePath => profileCache ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HuahuaToolbox", "Film", "sources-v114.json");
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    // 6.9.6：系统标题栏改为与页面一致的深色（去掉顶部白边）
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        try
+        {
+            int dark = 1; DwmSetWindowAttribute(Handle, 20, ref dark, sizeof(int));
+            int caption = 0x000F0F0F; DwmSetWindowAttribute(Handle, 35, ref caption, sizeof(int));
+            int text = 0x00F1F1F1; DwmSetWindowAttribute(Handle, 36, ref text, sizeof(int));
+            int border = 0x000F0F0F; DwmSetWindowAttribute(Handle, 34, ref border, sizeof(int));
+        }
+        catch { }
+    }
+
     internal FilmWindow(string shared, Func<bool> admin, Action configure)
         : this(shared, admin, configure, null) { }
     internal FilmWindow(string shared, Func<bool> admin, Action configure, string profileDirectory)
@@ -42,7 +59,7 @@ internal sealed class FilmWindow : Form
         if(profileDirectory!=null)profileCache=Path.Combine(profileDirectory,"sources-cache.json");
         history = new FilmHistoryStore(Path.Combine(Path.GetDirectoryName(CachePath), "watch-history.json"));
         Text = "花花影视"; Size = new Size(1380, 900); MinimumSize = new Size(1000, 660); StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(17, 18, 26); BrandAssets.ApplyWindowIcon(this); Controls.Add(browser); Controls.Add(pageCover); pageCover.BringToFront();
+        BackColor = Color.FromArgb(15, 15, 15); BrandAssets.ApplyWindowIcon(this); Controls.Add(browser); Controls.Add(pageCover); pageCover.BringToFront();
         new TaskbarWindowRecovery(this, () => browser.Refresh());
         Shown += async delegate {
             if (initialized) return; initialized = true;

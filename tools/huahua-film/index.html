@@ -1,5 +1,50 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'"><title>花花影视</title><link rel="stylesheet" href="film.css?v=5.5.9"></head>
-<body><aside><div class="brand"><span class="brand-icon">✿</span><div>花花影视<small>HUAHUA CINEMA</small></div></div><div class="nav-label">发现你的下一部好片</div><nav id="nav"><button class="active" data-mode="home"><span>⌂</span>精选首页</button><button data-mode="hot"><span>♨</span>最近热门</button><button data-mode="电影"><span>▣</span>电影</button><button data-mode="电视剧"><span>▤</span>电视剧</button><button data-mode="动漫"><span>✧</span>动漫</button><button data-mode="综艺"><span>◉</span>综艺</button><button data-mode="短剧"><span>▷</span>短剧</button><div class="nav-divider"></div><button data-mode="history"><span>◷</span>观看记录</button></nav><div class="sidebar-bottom"><div class="online-dot"></div> 花花，陪你看好故事<p>好故事，值得慢慢看。</p><button id="wexSubscription">王二小 · TVBox 订阅</button><button id="manage" hidden>管理员 · 影视源管理</button></div></aside>
-<main><header><div id="breadcrumb">探索 / <b>精选首页</b></div><form id="searchForm"><span>⌕</span><input id="search" placeholder="搜索影片名称，发现想看的故事" maxlength="100" autocomplete="off"><button>搜索</button></form><button id="sync" title="同步管理员发布的片源">↻</button></header><section class="content"><div class="source-bar"><span id="sourceStatus">正在连接影视库…</span><label>浏览片源 <select id="source" aria-label="浏览片源"></select></label><button id="openSource">打开接口</button><button id="copySource">复制接口</button></div><div id="notice" role="status" hidden></div><div id="home"><section class="hero"><div class="hero-glow"></div><div class="hero-posters" id="heroPosters"></div><div class="hero-copy"><div class="eyebrow">HUAHUA PICKS <span>每一次打开，都有新故事</span></div><h1 id="heroTitle">把好故事，<br>留给此刻。</h1><p id="heroDescription">电影、剧集与动漫，<br>让今天多一点值得期待的时光。</p><button id="heroAction" class="primary">探索最近热门 <span>↗</span></button></div><div class="hero-bottom"><span>精选推荐 · 持续更新</span><span>✦ 为热爱故事的你</span></div></section><div class="section-head"><h2>最近热门 <span class="tag">HOT</span></h2><span class="muted">豆瓣热门推荐 · 点击查找片源</span><button id="allHot">查看全部 →</button></div><div id="hotGrid" class="grid"></div><div class="section-head"><h2>新鲜上线 <span class="subtle">LATEST</span></h2><span class="muted">跟随片源实时更新</span></div><div id="latestGrid" class="grid"></div></div><div id="listing" hidden><div class="section-head"><div><div class="eyebrow">EXPLORE MORE</div><h1 id="listingTitle">发现好片</h1></div><span id="count" class="muted"></span></div><div id="filters" class="chips"></div><div id="results" class="grid"></div><div id="pager"><button id="prev">← 上一页</button><span id="pageNumber"></span><button id="next">下一页 →</button></div></div><footer>花花影视 <span>·</span> 让每一次停留，都有好故事。<small>影片与播放服务来自当前片源；热门推荐不代表当前片源一定可播放。</small></footer></section></main>
-<dialog id="detail"><button id="closeDetail" class="close" aria-label="关闭详情">×</button><div id="detailBody"></div></dialog><dialog id="subscriptionDialog"><button id="closeSubscription" class="close" aria-label="关闭订阅">×</button><div class="eyebrow">BUILT-IN SUBSCRIPTION</div><h1>王二小</h1><p>已内置你常用的影视仓订阅地址</p><code>https://9280.kstore.space/newwex.json</code><p id="subscriptionStatus" role="status">正在检查兼容性…</p><p class="muted">花花影视可读取 TVBox 配置中的 CMS 接口。影视仓使用的 Android / csp 插件暂不支持在此播放；读取订阅不等于支持其中的全部插件。</p><div class="subscription-actions"><button id="copyWex">复制到影视仓</button><button id="refreshWex">重新检查</button></div></dialog><script src="film.js?v=5.5.32"></script></body></html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'"><title>花花影视</title><link rel="stylesheet" href="film.css?v=6.9.6"></head>
+<body>
+<header class="masthead">
+ <div class="mast-left"><button id="menuToggle" class="icon-btn" aria-label="展开/收起导航" title="导航">☰</button><div class="brand"><span class="brand-icon">▶</span><span class="brand-name">花花影视</span></div></div>
+ <form id="searchForm" class="search"><input id="search" placeholder="搜索" maxlength="100" autocomplete="off"><button class="search-btn" aria-label="搜索" title="搜索">⌕</button></form>
+ <div class="mast-right"><button id="sync" class="icon-btn" title="刷新" aria-label="刷新">↻</button></div>
+</header>
+<aside id="guide">
+ <nav id="nav">
+  <button class="active" data-mode="home"><span>⌂</span><em>首页</em></button>
+  <button data-mode="hot"><span>♨</span><em>热门</em></button>
+  <div class="nav-divider"></div>
+  <button data-mode="电影"><span>▣</span><em>电影</em></button>
+  <button data-mode="电视剧"><span>▤</span><em>电视剧</em></button>
+  <button data-mode="动漫"><span>✧</span><em>动漫</em></button>
+  <button data-mode="综艺"><span>◉</span><em>综艺</em></button>
+  <button data-mode="短剧"><span>▷</span><em>短剧</em></button>
+  <div class="nav-divider"></div>
+  <button data-mode="history"><span>◷</span><em>观看记录</em></button>
+ </nav>
+ <div class="guide-foot">花花影视 · 好故事值得慢慢看</div>
+ <div class="backstage" aria-hidden="true"><button id="wexSubscription" tabindex="-1"></button><button id="manage" hidden tabindex="-1"></button></div>
+</aside>
+<main>
+ <div id="chips" class="chips-bar" role="tablist" aria-label="分类">
+  <button data-mode="home" class="active">全部</button><button data-mode="hot">热门</button><button data-mode="电影">电影</button><button data-mode="电视剧">电视剧</button><button data-mode="动漫">动漫</button><button data-mode="综艺">综艺</button><button data-mode="短剧">短剧</button><button data-mode="history">观看记录</button>
+ </div>
+ <section class="content">
+  <div class="backstage" aria-hidden="true"><div id="breadcrumb"></div><span id="sourceStatus"></span><select id="source" tabindex="-1"></select><button id="openSource" tabindex="-1"></button><button id="copySource" tabindex="-1"></button></div>
+  <div id="notice" role="status" hidden></div>
+  <div id="home">
+   <section class="hero backstage" aria-hidden="true"><div id="heroPosters"></div><button id="heroAction" tabindex="-1"></button></section>
+   <div class="shelf-head"><h2>🔥 最近热门</h2><button id="allHot" class="link-btn">查看全部</button></div>
+   <div id="hotGrid" class="grid"></div>
+   <div class="shelf-head"><h2>新鲜上线</h2></div>
+   <div id="latestGrid" class="grid"></div>
+  </div>
+  <div id="listing" hidden>
+   <div class="shelf-head"><h2 id="listingTitle">发现好片</h2><span id="count" class="muted"></span></div>
+   <div id="filters" class="chips"></div>
+   <div id="results" class="grid"></div>
+   <div id="pager"><button id="prev">上一页</button><span id="pageNumber"></span><button id="next">下一页</button></div>
+  </div>
+ </section>
+</main>
+<dialog id="detail"><button id="closeDetail" class="close" aria-label="关闭详情">×</button><div id="detailBody"></div></dialog>
+<dialog id="subscriptionDialog" class="backstage"><button id="closeSubscription" class="close">×</button><p id="subscriptionStatus"></p><button id="copyWex"></button><button id="refreshWex"></button></dialog>
+<script src="film.js?v=6.9.6"></script><script src="film-ui.js?v=6.9.6"></script>
+</body></html>
