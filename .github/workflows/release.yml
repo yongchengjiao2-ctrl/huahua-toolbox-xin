@@ -1,16 +1,22 @@
-# 自动发版：推送 v* 版本标签（如 v6.9.7）或在 Actions 页面手动运行，
-# GitHub 会自动打包安装版 / 绿色版 / 后台管理，并创建（或更新）同名 Release 上传三个文件。
+# 自动发版：以下任一情况都会触发，GitHub 自动打包安装版 / 绿色版 / 后台管理，并创建 Release 上传三个文件：
+#   1. main 分支上的版本号变化（packaging/build-installer-linux.sh 里的 APP_VERSION）——该版本还没有 Release 时才发布；
+#   2. 推送 v* 版本标签（如 v6.9.7）；
+#   3. 在 Actions 页面手动运行（可填版本号，留空则用脚本里的版本号）。
 name: Release
 
 on:
   push:
+    branches:
+      - main
+    paths:
+      - packaging/build-installer-linux.sh
     tags:
       - "v*"
   workflow_dispatch:
     inputs:
       version:
-        description: "版本号（不带 v，例如 6.9.7）"
-        required: true
+        description: "版本号（不带 v，例如 6.9.7；留空则用打包脚本里的版本号）"
+        required: false
 
 permissions:
   contents: write
@@ -30,10 +36,12 @@ jobs:
         id: ver
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            v="${{ github.event.inputs.version }}"
-          else
+          v="${{ github.event.inputs.version }}"
+          if [ -z "$v" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             v="${GITHUB_REF_NAME#v}"
+          fi
+          if [ -z "$v" ]; then
+            v="$(sed -nE 's/^APP_VERSION="\$\{1:-([0-9.]+)\}"$/\1/p' packaging/build-installer-linux.sh)"
           fi
           v="${v#v}"
           if ! echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -42,20 +50,34 @@ jobs:
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          # main 分支自动触发时：该版本已发布过就跳过，避免重复打包
+          skip=false
+          if [ "${{ github.event_name }}" = "push" ] && [ "${GITHUB_REF_TYPE}" = "branch" ]; then
+            if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "v$v 已有 Release，跳过"; skip=true
+            fi
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - uses: actions/setup-go@v5
+        if: steps.ver.outputs.skip != 'true'
         with:
           go-version-file: services/core-engine/go.mod
           cache-dependency-path: services/core-engine/go.sum
 
       - uses: actions/setup-dotnet@v4
+        if: steps.ver.outputs.skip != 'true'
         with:
           dotnet-version: "8.0.x"
 
       - name: 打包安装包
+        if: steps.ver.outputs.skip != 'true'
         run: bash packaging/build-installer-linux.sh "${{ steps.ver.outputs.version }}"
 
       - name: 创建或更新 Release 并上传安装包
+        if: steps.ver.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.ver.outputs.tag }}
