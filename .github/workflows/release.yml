@@ -72,6 +72,31 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
+      - name: 补齐影策画布引擎（仓库不含该二进制，从最近一个包含它的正式版安装包中取出）
+        if: steps.ver.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        shell: bash
+        run: |
+          dest=tools/yingce-engine/yingce-engine.exe
+          if [ -f "$dest" ]; then echo "已存在 $dest"; exit 0; fi
+          member=HuahuaToolbox/tools/yingce-engine/yingce-engine.exe
+          work="$RUNNER_TEMP/yingce"; mkdir -p "$work"
+          for t in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '.[] | select(.draft == false) | .tag_name'); do
+            [ "$t" = "$TAG" ] && continue
+            rm -f "$work/green.zip"
+            gh release download "$t" --repo "$GITHUB_REPOSITORY" --pattern HuahuaToolbox-Green-Win64.zip --dir "$work" --output "$work/green.zip" 2>/dev/null || continue
+            if unzip -l "$work/green.zip" "$member" >/dev/null 2>&1; then
+              unzip -o -j "$work/green.zip" "$member" -d tools/yingce-engine/
+              echo "已从 $t 取得影策画布引擎：$(sha256sum "$dest")"
+              rm -f "$work/green.zip"
+              exit 0
+            fi
+          done
+          echo "::error::没有找到包含影策画布引擎的历史安装包，停止发布以免安装包缺少影策画布" >&2
+          exit 1
+
       - name: 打包安装包
         if: steps.ver.outputs.skip != 'true'
         run: bash packaging/build-installer-linux.sh "${{ steps.ver.outputs.version }}"
