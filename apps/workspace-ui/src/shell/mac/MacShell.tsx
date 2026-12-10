@@ -12,6 +12,7 @@ import { CommandPalette } from "../CommandPalette";
 import { Desk } from "../Desk";
 import { OnboardingTour } from "../OnboardingTour";
 import { Dock } from "./Dock";
+import { useNativeOverlayGuard } from "../useNativeOverlayGuard";
 import { MacSidebar } from "./MacSidebar";
 import { MacTopBar } from "./MacTopBar";
 import { usePrefs } from "@/core/prefs";
@@ -87,6 +88,7 @@ export function MacShell() {
   const focusedId = useWindows((s) => s.focusedId);
   const showDock = useMac((s) => s.showDock);
   const dockAutoHide = useMac((s) => s.dockAutoHide);
+  useNativeOverlayGuard();
   const collapsed = usePrefs((s) => s.compactSidebar);
   const current = useCurrentSpaceId();
   const viewRef = useSlideTransition(current);

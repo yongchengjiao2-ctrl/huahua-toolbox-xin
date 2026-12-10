@@ -22,6 +22,7 @@ import { BackgroundTaskFloater } from "./BackgroundTaskFloater";
 import { migrateLegacyPinnedTools } from "./PinnedPicker";
 import { useActiveTool } from "./useTools";
 import { MacShell } from "./mac/MacShell";
+import { useNativeOverlayGuard } from "./useNativeOverlayGuard";
 import { useMac } from "./mac/macStore";
 import "./shell.css";
 
@@ -88,6 +89,7 @@ function ClassicShell() {
   const focusedId = useWindows((s) => s.focusedId);
   useWarmWhiteLock();
   useGlobalHotkeys();
+  useNativeOverlayGuard();
 
   // 当聊天页聚焦时收起聊天抽屉
   useEffect(() => {

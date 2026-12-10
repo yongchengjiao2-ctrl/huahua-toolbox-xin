@@ -1159,3 +1159,5 @@ button.hh-topbar__space:hover { background: rgba(255, 255, 255, 0.75); color: va
   background: rgba(23, 26, 36, 0.9);
   box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.6);
 }
+.hh-page-actions__slot { display: contents; }
+.hh-topbar__right .hh-page-actions:not(:has(.hh-page-actions__slot > *)) + .hh-topbar__divider { display: none; }

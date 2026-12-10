@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   ArrowLeftRight,
   ChevronDown,
@@ -112,26 +112,48 @@ export const WindowFrame = memo(function WindowFrame({
     };
   }, [inSplit, slotCell]);
 
-  const [headerActionsEl, setHeaderActionsEl] = useState<HTMLElement | null>(() =>
-    typeof document !== "undefined" ? document.getElementById("hh-page-actions") : null
-  );
+  // 6.9.6：每个窗口独占一个稳定的操作按钮插槽，仅在前台时挂到顶栏；
+  // 之前所有窗口直接 portal 到同一个顶栏节点，切换窗口后会残留出重复按钮。
+  const [actionsSlot] = useState<HTMLElement | null>(() => {
+    if (typeof document === "undefined") return null;
+    const el = document.createElement("div");
+    el.className = "hh-page-actions__slot";
+    el.dataset.win = win.id;
+    return el;
+  });
 
   const isForeground = focused && win.mode !== "min";
 
-  useEffect(() => {
-    if (!isForeground) return;
-    const host = document.getElementById("hh-page-actions");
-    if (host && host !== headerActionsEl) {
-      setHeaderActionsEl(host);
+  useLayoutEffect(() => {
+    if (!actionsSlot) return;
+    if (!isForeground) {
+      actionsSlot.remove();
+      return;
     }
-  }, [isForeground, headerActionsEl]);
+    const attach = () => {
+      const host = document.getElementById("hh-page-actions");
+      if (!host) return;
+      // 顶栏只属于前台窗口：清掉其它（含残留的）插槽
+      host.querySelectorAll(".hh-page-actions__slot").forEach((el) => {
+        if (el !== actionsSlot) el.remove();
+      });
+      if (actionsSlot.parentElement !== host) host.appendChild(actionsSlot);
+    };
+    attach();
+    // 顶栏可能稍后才渲染出插槽宿主
+    const t = window.setTimeout(attach, 60);
+    return () => {
+      window.clearTimeout(t);
+      actionsSlot.remove();
+    };
+  }, [actionsSlot, isForeground]);
 
   const ctx = useMemo(
     () => ({
       id: win.id,
-      actionsHost: isForeground ? headerActionsEl : null,
+      actionsHost: isForeground ? actionsSlot : null,
     }),
-    [win.id, isForeground, headerActionsEl]
+    [win.id, isForeground, actionsSlot]
   );
 
   const groupedTools = useMemo(() => {
