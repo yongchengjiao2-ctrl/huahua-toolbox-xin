@@ -389,10 +389,10 @@ export function FlexibleSplitStudio({
     <BatchLayout
       paramsWidth={390}
       params={
-        <Panel title="全模式自由分集配置" icon={<Split />} subtitle="Silero VAD 防切嘴 · 无损草稿 + 真实 MP4">
+        <Panel title="分集配置" icon={<Split />} subtitle="VAD 防切嘴 · 草稿 + MP4">
           <div className={s.formStack}>
             <StepLabel n={1}>选择分集模式</StepLabel>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 6 }}>
+            <div className={s.splitModeGrid} role="radiogroup" aria-label="分集模式">
               {SPLIT_MODES.map((m) => {
                 const Icon = m.Icon;
                 const active = mode === m.value;
@@ -400,30 +400,27 @@ export function FlexibleSplitStudio({
                   <button
                     key={m.value}
                     type="button"
+                    role="radio"
+                    aria-checked={active}
+                    title={m.shortDesc}
                     onClick={() => setMode(m.value)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
-                      padding: "8px 10px",
-                      borderRadius: "var(--r-md)",
-                      border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
-                      background: active ? "var(--accent-soft)" : "var(--surface-2)",
-                      color: active ? "var(--accent-text)" : "var(--text)",
-                      textAlign: "left",
-                      cursor: "pointer",
-                    }}
+                    className={clsx(s.splitModeTile, active && s.splitModeTileActive)}
                   >
-                    <Icon size={16} style={{ flexShrink: 0 }} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: "var(--fs-12)", fontWeight: 600 }}>{m.label}</div>
-                      <div style={{ fontSize: 11, opacity: 0.78 }}>{m.shortDesc}</div>
-                    </div>
-                    <Badge tone={active ? "accent" : "neutral"}>{m.value}</Badge>
+                    <Icon size={15} />
+                    <span>{m.label.replace(/^按/, "")}</span>
                   </button>
                 );
               })}
             </div>
+            {(() => {
+              const cur = SPLIT_MODES.find((m) => m.value === mode);
+              return cur ? (
+                <div className={s.splitModeNote}>
+                  <strong>{cur.label}</strong>
+                  <span>{cur.shortDesc}</span>
+                </div>
+              ) : null;
+            })()}
 
             <StepLabel n={2}>分集来源与输出</StepLabel>
             <Segmented

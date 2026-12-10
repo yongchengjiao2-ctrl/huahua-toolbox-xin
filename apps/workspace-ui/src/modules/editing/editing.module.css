@@ -1153,3 +1153,215 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------------------------------------------------------------- v6.9.5 智能分集重设计：模式卡片条 · 连线步骤条 · 分集模式网格 */
+.modeBar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: var(--sp-1);
+}
+@media (max-width: 860px) {
+  .modeBar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.modeCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
+}
+.modeCard:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-1);
+}
+.modeCardActive,
+.modeCardActive:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface) 70%);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent), var(--shadow-1);
+}
+.modeCardIcon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+.modeCardActive .modeCardIcon {
+  background: var(--grad-brand);
+  color: #fff;
+  box-shadow: 0 8px 18px -10px rgba(255, 123, 61, 0.7);
+}
+.modeCardText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.modeCardTitle {
+  font-size: var(--fs-14);
+  font-weight: 700;
+}
+.modeCardDesc {
+  font-size: var(--fs-12);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.modeCardActive .modeCardDesc {
+  color: var(--text-2);
+}
+
+/* 连线式步骤条（覆盖旧的六宫格胶囊） */
+.wizardStepper {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  padding: 8px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  overflow-x: auto;
+}
+.wizardStepper .wizardStepPill {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 118px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  padding: 8px 12px;
+  box-shadow: none;
+  opacity: 1;
+}
+.wizardStepper .wizardStepPill + .wizardStepPill::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 50%;
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+.wizardStepper .wizardStepDone + .wizardStepPill::before {
+  background: var(--success);
+}
+.wizardStepper .wizardStepPill:hover {
+  background: var(--surface-2);
+}
+.wizardStepper .wizardStepActive,
+.wizardStepper .wizardStepActive:hover {
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+.wizardStepper .wizardStepActive .wizardStepBadge {
+  background: var(--grad-brand);
+  color: #fff;
+  box-shadow: 0 6px 14px -8px rgba(255, 123, 61, 0.8);
+}
+.wizardStepper .wizardStepDone .wizardStepBadge {
+  background: var(--success);
+  color: #fff;
+}
+.wizardStepper .wizardStepLocked,
+.wizardStepper .wizardStepLocked:hover {
+  background: transparent;
+  border-style: none;
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+.wizardStepper .wizardStepLocked .wizardStepBadge {
+  background: transparent;
+  border: 1.5px dashed var(--border-strong);
+  color: var(--text-3);
+}
+.wizardStepper .wizardStepLabel {
+  font-size: var(--fs-13);
+}
+.wizardStepper .wizardStepActive .wizardStepIdx {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.wizardStepper .wizardStepDone .wizardStepIdx {
+  color: var(--success-text);
+}
+
+/* 自由分集：分集模式两列网格 */
+.splitModeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.splitModeTile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: all var(--t-fast) var(--ease);
+}
+.splitModeTile span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.splitModeTile svg {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+.splitModeTile:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+.splitModeTileActive,
+.splitModeTileActive:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.splitModeTileActive svg {
+  color: var(--accent-text);
+}
+.splitModeNote {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border-left: 3px solid var(--accent);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.splitModeNote strong {
+  color: var(--text);
+  font-size: var(--fs-12);
+}

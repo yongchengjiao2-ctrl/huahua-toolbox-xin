@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -379,6 +379,7 @@ export default function TtsStudio(_props: ToolPageProps) {
 
   // Live log drawer
   const [logsOpen, setLogsOpen] = useState(false);
+  const [fixTab, setFixTab] = useState<"link" | "sync">("link");
   const [logLines, setLogLines] = useState<string[]>([]);
   const [logFilePath, setLogFilePath] = useState("");
   const logPreRef = useRef<HTMLPreElement | null>(null);
@@ -1013,186 +1014,261 @@ export default function TtsStudio(_props: ToolPageProps) {
   const gpu = snapshot?.gpu;
   const drives = snapshot?.dataDrives || [];
 
+  const engineMeta: Record<EngineKey, { label: string; model: string; port: number; Icon: typeof Mic; badge: typeof st1Badge }> = {
+    tts1: { label: "配音 1", model: "Index-TTS2", port: st1?.port || 7860, Icon: Mic, badge: st1Badge },
+    tts2: { label: "配音 2", model: "VoxCPM2", port: st2?.port || 8808, Icon: Sparkles, badge: st2Badge },
+  };
+  const curMeta = engineMeta[activeEngine];
+  const pythonOk = Boolean(preflight?.pythonPath && preflight?.integrityVerified);
+  const weightsOk = Boolean(preflight?.complete || (preflight?.items?.length && !preflight?.missingItems?.length));
+  const checks: Array<{
+    key: string;
+    Icon: typeof HardDrive;
+    title: string;
+    state: "ok" | "warn" | "info";
+    badge: string;
+    lines: Array<{ ok: boolean | "info"; text: ReactNode }>;
+  }> = [
+    {
+      key: "disk",
+      Icon: HardDrive,
+      title: "非系统盘空间",
+      state: curStatus?.diskSpaceOk ? "ok" : "warn",
+      badge: curStatus?.diskSpaceOk ? "空间充足" : `需 ≥ ${curStatus?.requiredDiskGb || 25} GB`,
+      lines:
+        drives.length === 0
+          ? [{ ok: false, text: "未检测到 D / E / F 等非系统数据盘（大模型请勿放在 C 盘）" }]
+          : drives.map((d) => ({
+              ok: d.freeGb >= (curStatus?.requiredDiskGb || 20),
+              text: (
+                <>
+                  <strong>{d.drive}</strong> 可用 {d.freeGb} GB / 共 {d.totalGb} GB
+                </>
+              ),
+            })),
+    },
+    {
+      key: "gpu",
+      Icon: Cpu,
+      title: "显卡与显存",
+      state: gpu?.available ? "ok" : "info",
+      badge: gpu?.available ? `${gpu.totalGb} GB 显存` : "CPU 兼容",
+      lines: [
+        {
+          ok: gpu?.available ? true : "info",
+          text: gpu?.available
+            ? `${gpu.name}（空闲 ${gpu.freeGb} GB / 共 ${gpu.totalGb} GB）`
+            : "未检测到 NVIDIA 显卡，将自动使用 CPU 推理",
+        },
+      ],
+    },
+    {
+      key: "python",
+      Icon: ShieldCheck,
+      title: "Python 运行时与校验",
+      state: pythonOk ? "ok" : "warn",
+      badge: pythonOk ? "已通过" : "待补齐",
+      lines: [
+        { ok: Boolean(preflight?.pythonPath), text: preflight?.pythonPath || "未检测到独立便携 Python / venv 虚拟环境" },
+        ...(activeEngine === "tts2"
+          ? [
+              {
+                ok: Boolean(preflight?.integrityVerified),
+                text: preflight?.integrityError || "依赖完整性 SHA-256 校验",
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      key: "weights",
+      Icon: Layers,
+      title: "核心模型权重",
+      state: weightsOk ? "ok" : "warn",
+      badge: preflight?.missingItems?.length ? `缺 ${preflight.missingItems.length} 项` : weightsOk ? "全部齐全" : "未发现",
+      lines:
+        preflight?.items && preflight.items.length > 0
+          ? preflight.items.map((item) => ({ ok: item.ok, text: item.label }))
+          : [{ ok: false, text: "尚未发现模型权重目录，请在右侧挂载已有目录或同步离线包" }],
+    },
+  ];
+  const passedCount = checks.filter((c) => c.state !== "warn").length;
+
   return (
     <div className={s.wrap}>
-      {/* Ultra-compact single-row toolbar so the full TTS Gradio interface fits comfortably on screen */}
-      <div className={s.headerCard}>
-        <div className={s.topRow}>
-          <div className={s.telemetryCluster}>
-            <div className={s.engineTabs} role="tablist" aria-label="TTS 配音 1 / 2 引擎切换">
+      {/* ───────── 顶部工具条：引擎切换 · 运行状态 · 输出目录 · 操作 ───────── */}
+      <div className={s.toolbar}>
+        <div className={s.engineSeg} role="tablist" aria-label="TTS 配音 1 / 2 引擎切换">
+          {(["tts1", "tts2"] as EngineKey[]).map((key) => {
+            const meta = engineMeta[key];
+            const Icon = meta.Icon;
+            const active = activeEngine === key;
+            return (
               <button
+                key={key}
                 type="button"
                 role="tab"
-                aria-selected={activeEngine === "tts1"}
-                className={`${s.engineTab} ${activeEngine === "tts1" ? s.engineTabActive : ""}`}
-                onClick={() => handleSelectEngine("tts1")}
-                title={`TTS 配音 1 (Index-TTS2 · :${st1?.port || 7860}) · ${st1Badge.text}`}
+                aria-selected={active}
+                className={`${s.engineBtn} ${active ? s.engineBtnActive : ""}`}
+                onClick={() => handleSelectEngine(key)}
+                title={`TTS ${meta.label}（${meta.model} · :${meta.port}）· ${meta.badge.text}`}
               >
-                <span className={`${s.statusDot} ${st1Badge.dot}`} />
-                <Mic size={14} />
-                <span>配音 1 · Index-TTS2</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeEngine === "tts2"}
-                className={`${s.engineTab} ${activeEngine === "tts2" ? s.engineTabActive : ""}`}
-                onClick={() => handleSelectEngine("tts2")}
-                title={`TTS 配音 2 (VoxCPM2 · :${st2?.port || 8808}) · ${st2Badge.text}`}
-              >
-                <span className={`${s.statusDot} ${st2Badge.dot}`} />
-                <Sparkles size={14} />
-                <span>配音 2 · VoxCPM2</span>
-              </button>
-            </div>
-
-            <Badge tone={curBadge.tone} dot>
-              {curBadge.text}
-            </Badge>
-
-            {gpu && (
-              <span className={s.vramPill} title={gpu.reason || ""}>
-                <Cpu size={12} />
-                {gpu.available
-                  ? `${gpu.name?.replace(/^NVIDIA GeForce\s+/i, "") || "GPU"} ${gpu.usedGb}/${gpu.totalGb}G`
-                  : "CPU"}
-              </span>
-            )}
-
-            {activeEngine === "tts1" ? (
-              editingOutDir ? (
-                <div className={s.inlineEditRow}>
-                  <Input
-                    size="sm"
-                    mono
-                    value={outDirDraft}
-                    onChange={(e) => setOutDirDraft(e.target.value)}
-                    placeholder="D:\花花TTS配音\我的配音"
-                  />
-                  <Button size="sm" variant="primary" loading={savingOutDir} onClick={() => void handleSaveOutputDir()}>
-                    保存
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setEditingOutDir(false)}>
-                    取消
-                  </Button>
-                </div>
-              ) : (
-                <div className="hh-row hh-gap-1" style={{ minWidth: 0 }}>
-                  <span className={s.pathCode} title={`配音输出目录：${curStatus?.outputDir || "未设置"}`}>
-                    输出: {curStatus?.outputDir || "默认目录"}
+                <span className={s.engineIcon}>
+                  <Icon size={14} />
+                </span>
+                <span className={s.engineText}>
+                  <span className={s.engineName}>{meta.label}</span>
+                  <span className={s.engineSub}>
+                    {meta.model} · :{meta.port}
                   </span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setOutDirDraft(curStatus?.outputDir || "");
-                      setEditingOutDir(true);
-                    }}
-                  >
-                    改目录
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon={<FolderOpen size={12} />}
-                    onClick={() => void handleOpenFolder("output")}
-                    title="打开输出目录"
-                  >
-                    打开
-                  </Button>
-                </div>
-              )
-            ) : (
-              <div className="hh-row hh-gap-1">
-                <div className={s.policySelect}>
-                  <Select
-                    size="sm"
-                    value={tts2Policy}
-                    onChange={(e) => setTts2Policy(e.target.value as DevicePolicy)}
-                    options={TTS2_POLICY_OPTIONS}
-                  />
-                </div>
-                <Button
+                </span>
+                <span className={`${s.statusDot} ${meta.badge.dot}`} />
+              </button>
+            );
+          })}
+        </div>
+
+        <span className={s.toolbarSep} />
+
+        <div className={s.metaCluster}>
+          <Badge tone={curBadge.tone} dot>
+            {curBadge.text}
+          </Badge>
+          {gpu && (
+            <span className={s.chip} title={gpu.reason || ""}>
+              <Cpu size={12} />
+              {gpu.available
+                ? `${gpu.name?.replace(/^NVIDIA GeForce\s+/i, "") || "GPU"} · ${gpu.usedGb}/${gpu.totalGb} GB`
+                : "CPU 推理"}
+            </span>
+          )}
+
+          {activeEngine === "tts1" ? (
+            editingOutDir ? (
+              <div className={s.inlineEditRow}>
+                <Input
                   size="sm"
-                  variant="ghost"
-                  icon={<FolderOpen size={12} />}
-                  disabled={!curStatus?.activePath}
-                  onClick={() => void handleOpenFolder("model")}
-                  title="打开 VoxCPM2 模型目录"
-                >
-                  目录
+                  mono
+                  value={outDirDraft}
+                  onChange={(e) => setOutDirDraft(e.target.value)}
+                  placeholder="D:\花花TTS配音\我的配音"
+                />
+                <Button size="sm" variant="primary" loading={savingOutDir} onClick={() => void handleSaveOutputDir()}>
+                  保存
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setEditingOutDir(false)}>
+                  取消
                 </Button>
               </div>
-            )}
-          </div>
-
-          <div className={s.actionsRow}>
-            {!isRunning ? (
+            ) : (
+              <span className={s.dirChip} title={`配音输出目录：${curStatus?.outputDir || "未设置"}`}>
+                <FolderOpen size={12} />
+                <span className={s.dirChipLabel}>输出</span>
+                <span className={s.dirChipPath}>{curStatus?.outputDir || "默认目录"}</span>
+                <button
+                  type="button"
+                  className={s.dirChipBtn}
+                  onClick={() => {
+                    setOutDirDraft(curStatus?.outputDir || "");
+                    setEditingOutDir(true);
+                  }}
+                >
+                  修改
+                </button>
+                <button type="button" className={s.dirChipBtn} onClick={() => void handleOpenFolder("output")}>
+                  打开
+                </button>
+              </span>
+            )
+          ) : (
+            <div className={s.policySelect}>
+              <Select
+                size="sm"
+                value={tts2Policy}
+                onChange={(e) => setTts2Policy(e.target.value as DevicePolicy)}
+                options={TTS2_POLICY_OPTIONS}
+              />
               <Button
                 size="sm"
-                variant="primary"
-                icon={<Play size={13} />}
-                loading={busyAction === "start" || isStarting}
-                disabled={!preflight?.complete && !isStarting}
-                onClick={() => void handleStart()}
+                variant="ghost"
+                icon={<FolderOpen size={12} />}
+                disabled={!curStatus?.activePath}
+                onClick={() => void handleOpenFolder("model")}
+                title="打开 VoxCPM2 模型目录"
               >
-                {isStarting ? "加载中…" : "一键启动"}
+                模型目录
               </Button>
-            ) : (
-              <>
-                <Button size="sm" icon={<RefreshCw size={13} />} onClick={handleReloadView}>
-                  刷新
-                </Button>
-                {inShell && poppedOut ? (
-                  <Button size="sm" variant="soft" icon={<Layers size={13} />} onClick={handleReDock}>
-                    停靠回内嵌
-                  </Button>
-                ) : (
-                  <Button size="sm" variant="soft" icon={<Maximize2 size={13} />} onClick={handlePopoutWindow}>
-                    独立大窗
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={<RotateCcw size={13} />}
-                  loading={busyAction === "restart"}
-                  onClick={() => void handleRestart()}
-                >
-                  重启
-                </Button>
-                <Button
-                  size="sm"
-                  variant="danger-ghost"
-                  icon={<Square size={12} />}
-                  loading={busyAction === "stop"}
-                  onClick={() => void handleStop()}
-                >
-                  停止
-                </Button>
-              </>
-            )}
+            </div>
+          )}
+        </div>
 
+        <div className={s.actionsRow}>
+          <Button
+            size="sm"
+            variant={logsOpen ? "soft" : "ghost"}
+            icon={<Terminal size={13} />}
+            onClick={() => setLogsOpen((v) => !v)}
+          >
+            {logsOpen ? "收起日志" : "日志"}
+          </Button>
+          {!isRunning ? (
             <Button
               size="sm"
-              variant={logsOpen ? "soft" : "ghost"}
-              icon={<Terminal size={13} />}
-              onClick={() => setLogsOpen((v) => !v)}
+              variant="primary"
+              icon={<Play size={13} />}
+              loading={busyAction === "start" || isStarting}
+              disabled={!preflight?.complete && !isStarting}
+              onClick={() => void handleStart()}
             >
-              {logsOpen ? "收起日志" : "日志"}
+              {isStarting ? "加载中…" : "一键启动"}
             </Button>
-          </div>
+          ) : (
+            <>
+              <Button size="sm" variant="ghost" icon={<RefreshCw size={13} />} onClick={handleReloadView}>
+                刷新
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<RotateCcw size={13} />}
+                loading={busyAction === "restart"}
+                onClick={() => void handleRestart()}
+              >
+                重启
+              </Button>
+              <Button
+                size="sm"
+                variant="danger-ghost"
+                icon={<Square size={12} />}
+                loading={busyAction === "stop"}
+                onClick={() => void handleStop()}
+              >
+                停止
+              </Button>
+              {inShell && poppedOut ? (
+                <Button size="sm" variant="soft" icon={<Layers size={13} />} onClick={handleReDock}>
+                  停靠回内嵌
+                </Button>
+              ) : (
+                <Button size="sm" variant="soft" icon={<Maximize2 size={13} />} onClick={handlePopoutWindow}>
+                  独立大窗
+                </Button>
+              )}
+            </>
+          )}
         </div>
       </div>
 
-      {/* Collapsible live stdout/stderr log drawer */}
+      {/* ───────── 运行日志抽屉 ───────── */}
       {logsOpen && (
         <div className={s.logDrawer}>
           <div className={s.logHead}>
-            <div className="hh-row hh-gap-2">
+            <div className="hh-row hh-gap-2" style={{ minWidth: 0 }}>
               <Terminal size={13} />
-              <strong>{activeEngine === "tts1" ? "Index-TTS2 (7860)" : "VoxCPM2 (8808)"} 实时运行日志</strong>
-              {logFilePath && <code style={{ opacity: 0.72, fontSize: 11 }}>{logFilePath}</code>}
+              <strong>
+                {curMeta.model} (:{curMeta.port}) 实时运行日志
+              </strong>
+              {logFilePath && <code className={s.logPath}>{logFilePath}</code>}
             </div>
             <div className="hh-row hh-gap-2">
               <Button
@@ -1214,22 +1290,22 @@ export default function TtsStudio(_props: ToolPageProps) {
           <pre ref={logPreRef} className={s.logPre}>
             {logLines.length > 0
               ? logLines.join("\n")
-              : "暂无本窗口捕获日志（若为复用的外部已启动模型服务，可直接正常使用原生界面）。"}
+              : "暂无本窗口捕获日志（若为复用的外部已启动模型服务，可直接正常使用配音界面）。"}
           </pre>
         </div>
       )}
 
-      {/* Main Stage: Running WebUI | Auto-Starting / Ready-to-Start | 4-Item Preflight Onboarding */}
+      {/* ───────── 主舞台：运行中配音界面 | 启动中 / 待启动 | 环境体检 ───────── */}
       <div ref={stageRef} className={s.stage}>
         {isRunning && curStatus ? (
           inShell && nativeConfirmed ? (
             poppedOut ? (
               <div className={s.nativeHintStage}>
-                <ExternalLink size={28} style={{ color: "var(--tts-amber)" }} />
-                <strong>{curStatus.displayName} 已在原生独立大窗中运行</strong>
-                <span className="hh-xs hh-muted">
-                  原生双 WebView2 保活容器已挂载 FFmpeg 24kHz 单声道参考音自动转码桥，切窗不丢台词与参考音。
+                <span className={s.hintIcon}>
+                  <ExternalLink size={22} />
                 </span>
+                <strong>{curStatus.displayName} 已在独立大窗中运行</strong>
+                <span className="hh-xs hh-muted">切换窗口不会丢失已填写的台词与参考音频。</span>
                 <div className="hh-row hh-gap-2">
                   <Button variant="primary" icon={<Layers size={14} />} onClick={handleReDock}>
                     停靠回当前工作台
@@ -1241,14 +1317,16 @@ export default function TtsStudio(_props: ToolPageProps) {
               </div>
             ) : blocked ? (
               <div className={s.nativeHintStage}>
-                <Layers size={26} style={{ color: "var(--tts-amber)" }} />
-                <strong>原生配音视口已暂时让位给前景弹层 / 日志抽屉</strong>
-                <span className="hh-xs hh-muted">收起弹层或日志后将瞬间恢复，页面内已填台词与上传参考音频全程保活。</span>
+                <span className={s.hintIcon}>
+                  <Layers size={22} />
+                </span>
+                <strong>配音界面已暂时让位给弹层 / 日志</strong>
+                <span className="hh-xs hh-muted">收起弹层或日志后立即恢复，已填台词与参考音频全程保留。</span>
               </div>
             ) : (
               <div className={s.nativeHintStage}>
-                <CheckCircle2 size={22} style={{ color: "#16a34a" }} />
-                <span>原生 WebView2 配音引擎（{resolvedWebUiUrl}）已无缝停靠，支持原生参考音频自动转码上传…</span>
+                <CheckCircle2 size={22} style={{ color: "var(--success)" }} />
+                <span className="hh-sm hh-muted">配音界面（{resolvedWebUiUrl}）已停靠，参考音频上传会自动转码…</span>
               </div>
             )
           ) : (
@@ -1260,7 +1338,7 @@ export default function TtsStudio(_props: ToolPageProps) {
                 className={s.floatingOpenBtn}
                 onClick={() => window.open(resolvedWebUiUrl, "_blank", "noopener,noreferrer")}
               >
-                新标签打开原生界面
+                新标签打开
               </Button>
               <iframe
                 key={`${activeEngine}-${resolvedWebUiUrl}-${frameNonce}`}
@@ -1272,42 +1350,41 @@ export default function TtsStudio(_props: ToolPageProps) {
             </div>
           )
         ) : isStarting || preflight?.complete ? (
-          /* State 2: Auto-starting in background or ready to start */
           <div className={s.centerScroll}>
-            <div className={s.launchHero}>
-              <div className={s.heroTop}>
-                <div>
-                  <h2 className={s.heroTitle}>
-                    {activeEngine === "tts1" ? <Mic size={20} style={{ color: "var(--tts-amber)" }} /> : <Sparkles size={20} style={{ color: "var(--tts-amber)" }} />}
-                    {isStarting
-                      ? activeEngine === "tts1"
-                        ? "正在为您自动启动 TTS 配音 1 (Index-TTS2 · 7860)…"
-                        : "正在为您自动启动 TTS 配音 2 (VoxCPM2 · 8808)…"
-                      : activeEngine === "tts1"
-                        ? "Index-TTS2 本地真模型已就绪"
-                        : "VoxCPM2 极速合成真模型已就绪"}
-                  </h2>
-                  <p className={s.heroDesc}>
-                    {isStarting ? (
-                      <>
-                        正在后台加载本地推理权重并等待服务端口 <strong>{resolvedWebUiUrl}</strong> 就绪。端口就绪后将<strong>自动嵌入并刷新配音工作台</strong>，无需手动操作！
-                      </>
-                    ) : (
-                      <>
-                        已通过全部文件级完整性体检（本地纯离线推理，<strong>无云端扣费、无正弦波假配音</strong>）。点击右侧按钮即可拉起配音界面。
-                      </>
-                    )}
-                  </p>
+            <div className={s.launchCard}>
+              <div className={s.launchIcon}>
+                <curMeta.Icon size={26} />
+              </div>
+              <div className={s.launchEyebrow}>
+                TTS {curMeta.label} · {curMeta.model} · 127.0.0.1:{curStatus?.port || curMeta.port}
+              </div>
+              <h2 className={s.launchTitle}>
+                {isStarting ? "正在启动配音模型…" : "本机模型已就绪，可以开始配音"}
+              </h2>
+              <p className={s.launchDesc}>
+                {isStarting
+                  ? "正在后台加载模型权重并等待服务端口就绪，完成后自动切入配音界面，无需手动操作。"
+                  : "已通过全部本机环境体检，纯离线推理、不扣费。点击下方按钮拉起配音界面。"}
+              </p>
+
+              {isStarting ? (
+                <div className={s.launchProgress}>
+                  <Progress indeterminate />
+                  <span className="hh-xs hh-subtle">首次冷启动通常需要 15~60 秒</span>
+                  {logLines.length > 0 && <pre className={s.logTail}>{logLines.slice(-5).join("\n")}</pre>}
                 </div>
+              ) : (
                 <Button
+                  variant="primary"
+                  size="lg"
                   className={s.bigLaunchBtn}
                   icon={<Play size={16} />}
-                  loading={busyAction === "start" || isStarting}
+                  loading={busyAction === "start"}
                   onClick={() => void handleStart()}
                 >
-                  {isStarting ? "模型自动加载中，请稍候…" : "一键启动真模型服务"}
+                  一键启动配音
                 </Button>
-              </div>
+              )}
 
               {curStatus?.lastError && !isStarting && (
                 <Alert tone="danger" title="上次启动遇到异常">
@@ -1315,288 +1392,201 @@ export default function TtsStudio(_props: ToolPageProps) {
                 </Alert>
               )}
 
-              {isStarting && (
-                <div className="hh-col hh-gap-2">
-                  <div className="hh-between hh-xs">
-                    <span className="hh-strong">正在后台加载模型权重并拉起 {resolvedWebUiUrl} …</span>
-                    <span className="hh-subtle">首次冷启动通常需要 15~60 秒，就绪后自动切入配音界面</span>
-                  </div>
-                  <Progress indeterminate />
-                  {logLines.length > 0 && (
-                    <pre
-                      className={s.logPre}
-                      style={{ maxHeight: 110, marginTop: 4, fontSize: 11 }}
-                    >
-                      {logLines.slice(-6).join("\n")}
-                    </pre>
-                  )}
-                </div>
-              )}
-
               <div className={s.metaGrid}>
                 <div className={s.metaBox}>
-                  <span className={s.metaKey}>已命中本机模型环境目录</span>
+                  <span className={s.metaKey}>模型目录</span>
                   <span className={s.metaVal}>{preflight?.rootDir || curStatus?.activePath || "本机内置目录"}</span>
                 </div>
                 <div className={s.metaBox}>
-                  <span className={s.metaKey}>模型环境实测占用</span>
+                  <span className={s.metaKey}>模型占用</span>
                   <span className={s.metaVal}>
-                    {preflight?.totalSizeGb ? `${preflight.totalSizeGb.toFixed(2)} GB · 校验全部通过` : "校验通过"}
+                    {preflight?.totalSizeGb ? `${preflight.totalSizeGb.toFixed(2)} GB · 校验通过` : "校验通过"}
                   </span>
                 </div>
                 <div className={s.metaBox}>
-                  <span className={s.metaKey}>Python 虚拟环境</span>
+                  <span className={s.metaKey}>Python 环境</span>
                   <span className={s.metaVal}>{preflight?.pythonPath || "已就绪"}</span>
                 </div>
                 <div className={s.metaBox}>
-                  <span className={s.metaKey}>本地服务端口 / 显存策略</span>
+                  <span className={s.metaKey}>推理设备</span>
                   <span className={s.metaVal}>
-                    127.0.0.1:{curStatus?.port || (activeEngine === "tts2" ? 8808 : 7860)} ·{" "}
                     {activeEngine === "tts2"
                       ? TTS2_POLICY_OPTIONS.find((o) => o.value === tts2Policy)?.label || tts2Policy
                       : gpu?.available
-                      ? `GPU FP16 (${gpu.name})`
-                      : "CPU 推理"}
+                        ? `GPU FP16 · ${gpu.name}`
+                        : "CPU 推理"}
                   </span>
                 </div>
               </div>
             </div>
           </div>
         ) : (
-          /* State 3: New workstation / incomplete environment -> 4-item visual preflight wizard */
           <div className={s.centerScroll}>
-            <Alert
-              tone="warning"
-              icon={<AlertTriangle size={16} />}
-              title={`${activeEngine === "tts1" ? "Index-TTS2 (7860)" : "VoxCPM2 (8808)"} 尚未就绪 — 请完成以下 4 项本机环境体检`}
-            >
-              {preflight?.summary || "本机未检测到完整模型包。支持免重装挂载已有模型目录，或一键从局域网共享/离线包同步到非系统数据盘。"}
-            </Alert>
-
-            <div className={s.wizardGrid}>
-              {/* Check 1: Non-system disk space */}
-              <div className={`${s.checkCard} ${curStatus?.diskSpaceOk ? s.checkCardOk : s.checkCardWarn}`}>
-                <div className={s.checkHead}>
-                  <span className={s.checkTitle}>
-                    <HardDrive size={15} /> 1. 非系统盘空间体检
+            <div className={s.setupHead}>
+              <span className={s.setupHeadIcon}>
+                <AlertTriangle size={18} />
+              </span>
+              <div className={s.setupHeadText}>
+                <h2>
+                  {curMeta.model} 尚未就绪
+                  <span className={s.setupScore}>
+                    环境体检 {passedCount}/{checks.length}
                   </span>
-                  <Badge tone={curStatus?.diskSpaceOk ? "success" : "warning"}>
-                    {curStatus?.diskSpaceOk ? "空间充足" : `需 >= ${curStatus?.requiredDiskGb || 25} GB`}
-                  </Badge>
-                </div>
-                <div className={s.checkList}>
-                  {drives.length === 0 ? (
-                    <div className={s.checkRow}>
-                      <XCircle size={14} style={{ color: "#ef4444", flexShrink: 0 }} />
-                      <span>未检测到除系统盘外的 D/E/F 固定数据盘（严禁将 15GB+ 大模型塞进 C 盘）</span>
-                    </div>
-                  ) : (
-                    drives.map((d) => (
-                      <div key={d.drive} className={s.checkRow}>
-                        <CheckCircle2
-                          size={14}
-                          style={{ color: d.freeGb >= (curStatus?.requiredDiskGb || 20) ? "#16a34a" : "#d97706", flexShrink: 0 }}
-                        />
-                        <span>
-                          <strong>{d.drive}</strong> 可用 <strong>{d.freeGb} GB</strong> / 共 {d.totalGb} GB
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
+                </h2>
+                <p>
+                  {preflight?.summary ||
+                    "本机未检测到完整模型包。可直接挂载已有模型目录，或从局域网共享 / 离线硬盘一键同步到非系统数据盘。"}
+                </p>
               </div>
-
-              {/* Check 2: GPU VRAM */}
-              <div className={`${s.checkCard} ${gpu?.available ? s.checkCardOk : s.checkCardWarn}`}>
-                <div className={s.checkHead}>
-                  <span className={s.checkTitle}>
-                    <Cpu size={15} /> 2. GPU 显卡与显存体检
-                  </span>
-                  <Badge tone={gpu?.available ? "success" : "info"}>
-                    {gpu?.available ? `${gpu.totalGb} GB VRAM` : "CPU 兼容"}
-                  </Badge>
-                </div>
-                <div className={s.checkList}>
-                  <div className={s.checkRow}>
-                    <CheckCircle2 size={14} style={{ color: gpu?.available ? "#16a34a" : "#2563eb", flexShrink: 0 }} />
-                    <span>{gpu?.available ? `${gpu.name}（空闲 ${gpu.freeGb} GB / 总 ${gpu.totalGb} GB）` : "未检测到 NVIDIA 显卡，将自动回退 CPU 模式"}</span>
-                  </div>
-                  {gpu?.reason && <div className="hh-xs hh-subtle">{gpu.reason}</div>}
-                </div>
-              </div>
-
-              {/* Check 3: Python Runtime & Integrity */}
-              <div
-                className={`${s.checkCard} ${
-                  preflight?.pythonPath && preflight?.integrityVerified ? s.checkCardOk : s.checkCardWarn
-                }`}
-              >
-                <div className={s.checkHead}>
-                  <span className={s.checkTitle}>
-                    <ShieldCheck size={15} /> 3. Python 运行时与安全校验
-                  </span>
-                  <Badge tone={preflight?.pythonPath && preflight?.integrityVerified ? "success" : "warning"}>
-                    {preflight?.pythonPath && preflight?.integrityVerified ? "已通过" : "待补齐"}
-                  </Badge>
-                </div>
-                <div className={s.checkList}>
-                  <div className={s.checkRow}>
-                    {preflight?.pythonPath ? (
-                      <CheckCircle2 size={14} style={{ color: "#16a34a", flexShrink: 0 }} />
-                    ) : (
-                      <XCircle size={14} style={{ color: "#ef4444", flexShrink: 0 }} />
-                    )}
-                    <span>{preflight?.pythonPath || "未检测到独立便携 Python / venv 虚拟环境"}</span>
-                  </div>
-                  {activeEngine === "tts2" && (
-                    <div className={s.checkRow}>
-                      {preflight?.integrityVerified ? (
-                        <CheckCircle2 size={14} style={{ color: "#16a34a", flexShrink: 0 }} />
-                      ) : (
-                        <XCircle size={14} style={{ color: "#ef4444", flexShrink: 0 }} />
-                      )}
-                      <span>
-                        {preflight?.integrityError || "按当前目录绑定校验 distlib 0.4.0 官方 SHA-256（绝不被其他盘历史故障锁死）"}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Check 4: File-level model weights */}
-              <div className={`${s.checkCard} ${preflight?.complete ? s.checkCardOk : s.checkCardWarn}`}>
-                <div className={s.checkHead}>
-                  <span className={s.checkTitle}>
-                    <Sparkles size={15} /> 4. 核心模型权重明细
-                  </span>
-                  <Badge tone={preflight?.missingItems?.length ? "danger" : "success"}>
-                    {preflight?.missingItems?.length ? `缺 ${preflight.missingItems.length} 项` : "全部齐全"}
-                  </Badge>
-                </div>
-                <div className={s.checkList}>
-                  {(preflight?.items || []).map((item) => (
-                    <div key={item.key} className={s.checkRow}>
-                      {item.ok ? (
-                        <CheckCircle2 size={14} style={{ color: "#16a34a", flexShrink: 0, marginTop: 1 }} />
-                      ) : (
-                        <XCircle size={14} style={{ color: "#ef4444", flexShrink: 0, marginTop: 1 }} />
-                      )}
-                      <span>{item.label}</span>
-                    </div>
-                  ))}
-                  {(!preflight?.items || preflight.items.length === 0) && (
-                    <div className={s.checkRow}>
-                      <XCircle size={14} style={{ color: "#ef4444", flexShrink: 0 }} />
-                      <span>尚未发现模型权重目录，请在下方挂载已有目录或一键同步离线包</span>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <Button size="sm" variant="soft" icon={<RefreshCw size={13} />} onClick={() => void fetchStatus()}>
+                重新体检
+              </Button>
             </div>
 
-            {/* Action cards: Link existing directory | Sync from LAN share or offline drive */}
-            <div className={s.actionPanels}>
-              <div className={s.actionBox}>
-                <h3 className={s.actionTitle}>
-                  <Link2 size={15} /> 方式一：挂载本机已有模型目录（免重复复制）
-                </h3>
-                <p className="hh-xs hh-muted" style={{ margin: 0 }}>
-                  如果电脑数据盘已有 {activeEngine === "tts1" ? "Index-TTS2（如 D:\\HuahuaToolboxCache\\<用户>\\tts）" : "VoxCPM2（如 D:\\HuahuaToolboxCache\\<用户>\\tts2-runtime）"}，直接选择即可秒接入并复核完整性。
-                </p>
-                <div className="hh-row hh-gap-2">
-                  <Input
-                    size="sm"
-                    mono
-                    className="hh-grow"
-                    value={linkDrafts[activeEngine]}
-                    onChange={(e) => setLinkDrafts((prev) => ({ ...prev, [activeEngine]: e.target.value }))}
-                    placeholder={
-                      activeEngine === "tts1"
-                        ? "例如：D:\\HuahuaToolboxCache\\你的用户名\\tts"
-                        : "例如：D:\\HuahuaToolboxCache\\你的用户名\\tts2-runtime"
-                    }
-                  />
-                  {inShell && (
-                    <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void handlePickNativeLinkDir()}>
-                      选目录
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    icon={<Link2 size={13} />}
-                    loading={busyAction === "link"}
-                    onClick={() => void handleLinkDir()}
-                  >
-                    验证并挂载
-                  </Button>
-                </div>
-              </div>
+            <div className={s.setupGrid}>
+              <section className={s.checkPanel} aria-label="本机环境体检">
+                {checks.map((c, idx) => {
+                  const Icon = c.Icon;
+                  return (
+                    <div
+                      key={c.key}
+                      className={`${s.checkItem} ${c.state === "ok" ? s.checkItemOk : c.state === "warn" ? s.checkItemWarn : s.checkItemInfo}`}
+                    >
+                      <span className={s.checkIdx}>
+                        {c.state === "ok" ? <CheckCircle2 size={15} /> : c.state === "warn" ? <XCircle size={15} /> : <Icon size={15} />}
+                      </span>
+                      <div className={s.checkBody}>
+                        <div className={s.checkTitleRow}>
+                          <span className={s.checkTitle}>
+                            {idx + 1}. {c.title}
+                          </span>
+                          <Badge tone={c.state === "ok" ? "success" : c.state === "warn" ? "warning" : "info"}>{c.badge}</Badge>
+                        </div>
+                        <ul className={s.checkLines}>
+                          {c.lines.map((line, i) => (
+                            <li key={i} data-state={line.ok === "info" ? "info" : line.ok ? "ok" : "bad"}>
+                              {line.text}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
 
-              <div className={s.actionBox}>
-                <h3 className={s.actionTitle}>
-                  <FolderSync size={15} /> 方式二：从局域网共享 / 离线硬盘一键同步到数据盘
-                </h3>
-                <p className="hh-xs hh-muted" style={{ margin: 0 }}>
-                  自动增量复制模型与独立 Python 环境到非系统数据盘（绝不写入 C 盘），同步完毕自动校验并挂载。
-                </p>
-                <Input
-                  size="sm"
-                  mono
-                  value={syncSourceDrafts[activeEngine]}
-                  onChange={(e) => setSyncSourceDrafts((prev) => ({ ...prev, [activeEngine]: e.target.value }))}
-                  placeholder="粘贴局域网共享路径（如 \\192.168.x.x\...）或移动硬盘模型目录"
-                />
-                <div className="hh-row hh-gap-2">
-                  <div className="hh-grow">
+              <section className={s.fixPanel} aria-label="补齐模型环境">
+                <div className={s.fixTabs} role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={fixTab === "link"}
+                    className={`${s.fixTab} ${fixTab === "link" ? s.fixTabActive : ""}`}
+                    onClick={() => setFixTab("link")}
+                  >
+                    <Link2 size={14} /> 挂载已有目录
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={fixTab === "sync"}
+                    className={`${s.fixTab} ${fixTab === "sync" ? s.fixTabActive : ""}`}
+                    onClick={() => setFixTab("sync")}
+                  >
+                    <FolderSync size={14} /> 局域网 / 硬盘同步
+                  </button>
+                </div>
+
+                {fixTab === "link" ? (
+                  <div className={s.fixBody}>
+                    <p className={s.fixDesc}>
+                      电脑数据盘上已有 {curMeta.model} 整合包时，直接选择该目录即可秒接入，并自动复核完整性，免重复复制。
+                    </p>
+                    <Input
+                      size="sm"
+                      mono
+                      value={linkDrafts[activeEngine]}
+                      onChange={(e) => setLinkDrafts((prev) => ({ ...prev, [activeEngine]: e.target.value }))}
+                      placeholder={
+                        activeEngine === "tts1"
+                          ? "例如：D:\\HuahuaToolboxCache\\你的用户名\\tts"
+                          : "例如：D:\\HuahuaToolboxCache\\你的用户名\\tts2-runtime"
+                      }
+                    />
+                    <div className={s.fixActions}>
+                      {inShell && (
+                        <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void handlePickNativeLinkDir()}>
+                          选择目录
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        icon={<Link2 size={13} />}
+                        loading={busyAction === "link"}
+                        onClick={() => void handleLinkDir()}
+                      >
+                        验证并挂载
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className={s.fixBody}>
+                    <p className={s.fixDesc}>
+                      自动增量复制模型与独立 Python 环境到非系统数据盘（不写入 C 盘），同步完成后自动校验并挂载。
+                    </p>
+                    <Input
+                      size="sm"
+                      mono
+                      value={syncSourceDrafts[activeEngine]}
+                      onChange={(e) => setSyncSourceDrafts((prev) => ({ ...prev, [activeEngine]: e.target.value }))}
+                      placeholder="局域网共享路径（如 \\192.168.x.x\...）或移动硬盘模型目录"
+                    />
                     <Select
                       size="sm"
                       value={syncDriveDrafts[activeEngine]}
                       onChange={(e) => setSyncDriveDrafts((prev) => ({ ...prev, [activeEngine]: e.target.value }))}
                       options={driveOptions}
                     />
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    icon={<FolderSync size={13} />}
-                    loading={busyAction === "sync" || syncJob?.status === "running"}
-                    onClick={() => void handleStartSync()}
-                  >
-                    开始同步
-                  </Button>
-                </div>
-                {syncJob && syncJob.status !== "idle" && (
-                  <div className="hh-col hh-gap-1">
-                    <div className="hh-between hh-xs">
-                      <span>{syncJob.message}</span>
-                      <span>{Math.round(syncJob.percent || 0)}%</span>
+                    <div className={s.fixActions}>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        icon={<FolderSync size={13} />}
+                        loading={busyAction === "sync" || syncJob?.status === "running"}
+                        onClick={() => void handleStartSync()}
+                      >
+                        开始同步
+                      </Button>
                     </div>
-                    <Progress
-                      value={syncJob.percent || 0}
-                      tone={syncJob.status === "completed" ? "success" : syncJob.status === "failed" ? "danger" : undefined}
-                    />
-                    {syncJob.errorMessage && <span className="hh-xs hh-danger">{syncJob.errorMessage}</span>}
+                    {syncJob && syncJob.status !== "idle" && (
+                      <div className="hh-col hh-gap-1">
+                        <div className="hh-between hh-xs">
+                          <span>{syncJob.message}</span>
+                          <span>{Math.round(syncJob.percent || 0)}%</span>
+                        </div>
+                        <Progress
+                          value={syncJob.percent || 0}
+                          tone={syncJob.status === "completed" ? "success" : syncJob.status === "failed" ? "danger" : undefined}
+                        />
+                        {syncJob.errorMessage && <span className="hh-xs hh-danger">{syncJob.errorMessage}</span>}
+                      </div>
+                    )}
                   </div>
                 )}
-              </div>
-            </div>
 
-            <details className={s.guideDetails}>
-              <summary>新电脑 3 分钟零配置安装指引（点击展开）</summary>
-              <ol style={{ margin: "8px 0 0", paddingLeft: 20 }}>
-                <li>
-                  准备至少 25 GB（Index-TTS2）或 20 GB（VoxCPM2）空闲空间的非系统盘（D / E / F 盘），无需自行安装 Python 或 CUDA 工具包。
-                </li>
-                <li>
-                  将团队离线整合包解压到 <code>D:\HuahuaToolboxCache\&lt;你的用户名&gt;\tts</code>（Index-TTS2）或{" "}
-                  <code>D:\HuahuaToolboxCache\&lt;你的用户名&gt;\tts2-runtime</code>（VoxCPM2），或直接使用上方「方式二」一键同步。
-                </li>
-                <li>
-                  点击右上角「刷新」，4 项体检全部变绿后即可点击「一键启动真模型服务」，打开原生 Gradio 配音界面（参考音上传自动经 FFmpeg 转为 24kHz 单声道 WAV）。
-                </li>
-              </ol>
-            </details>
+                <div className={s.guideBox}>
+                  <div className={s.guideTitle}>新电脑 3 分钟安装指引</div>
+                  <ol className={s.guideList}>
+                    <li>准备一块空闲 ≥ {activeEngine === "tts1" ? 25 : 20} GB 的非系统盘（D / E / F），无需自行安装 Python 或 CUDA。</li>
+                    <li>
+                      将团队离线整合包解压到 <code>D:\HuahuaToolboxCache\&lt;用户名&gt;\{activeEngine === "tts1" ? "tts" : "tts2-runtime"}</code>，或使用上方「局域网 / 硬盘同步」。
+                    </li>
+                    <li>点击「重新体检」，全部通过后点击「一键启动配音」。</li>
+                  </ol>
+                </div>
+              </section>
+            </div>
           </div>
         )}
       </div>

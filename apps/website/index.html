@@ -1,23 +1,23 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-mode="night" data-accent="golden">
+<html lang="zh-CN" data-mode="day" data-accent="golden">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="dark light" />
-  <title>花花工具箱 6.9.4 · 短剧与 AI 漫剧工业化生产工作台（首月全功能免费 · 内置千部拉片与实战 Skills）</title>
-  <meta name="description" content="花花工具箱 6.9.4：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台。首月全功能免费开放（当前无积分制），本地内置 25 项实战创作 Skills、四路短剧 Skills 78 镜成片横评、1,019 部爆款拉片拆解与 333 种动画视觉提示词；网页与 Windows 客户端版本及账号实时同步。" />
+  <meta name="color-scheme" content="light dark" />
+  <title>花花工具箱 6.9.5 · 短剧与 AI 漫剧工业化生产工作台（首月全功能免费 · 内置千部拉片与实战 Skills）</title>
+  <meta name="description" content="花花工具箱 6.9.5：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台。首月全功能免费开放（当前无积分制），本地内置 25 项实战创作 Skills、四路短剧 Skills 78 镜成片横评、1,019 部爆款拉片拆解与 333 种动画视觉提示词；网页与 Windows 客户端版本及账号实时同步。" />
   <style>
     [hidden] { display: none !important; }
-    html, body { background-color: #100F14; color: #F6F1E7; }
-    html[data-mode="day"], html[data-mode="day"] body { background-color: #FCF8F1; color: #221B13; }
+    html, body { background-color: #FFFCF7; color: #2B2117; }
+    html[data-mode="night"], html[data-mode="night"] body { background-color: #100F14; color: #F6F1E7; }
   </style>
   <script>
     (function () {
       try {
-        var m = localStorage.getItem('hh-theme-mode-v3');
-        document.documentElement.setAttribute('data-mode', m === 'day' ? 'day' : 'night');
+        var m = localStorage.getItem('hh-theme-mode-v4');
+        document.documentElement.setAttribute('data-mode', m === 'night' ? 'night' : 'day');
       } catch (e) {
-        document.documentElement.setAttribute('data-mode', 'night');
+        document.documentElement.setAttribute('data-mode', 'day');
       }
     })();
   </script>
@@ -62,8 +62,8 @@
       <!-- 白天 / 黑夜一键切换胶囊 + 色调微调 -->
       <div class="mode-switch-wrap">
         <div class="daynight-switch" id="dayNightSwitch" role="group" aria-label="白天黑夜外观切换">
-          <button type="button" data-color-mode="day" aria-pressed="false" title="切换为白天暖纸模式">☀️<span class="dn-lbl"> 白天</span></button>
-          <button type="button" class="active" data-color-mode="night" aria-pressed="true" title="切换为黑夜深炭金猫模式">🌙<span class="dn-lbl"> 黑夜</span></button>
+          <button type="button" class="active" data-color-mode="day" aria-pressed="true" title="切换为白天暖纸模式">☀️<span class="dn-lbl"> 白天</span></button>
+          <button type="button" data-color-mode="night" aria-pressed="false" title="切换为黑夜深炭金猫模式">🌙<span class="dn-lbl"> 黑夜</span></button>
         </div>
         <div class="accent-menu-wrap">
           <button type="button" class="accent-trigger" id="accentTrigger" title="微调配色色调" aria-label="微调配色色调" aria-expanded="false">
@@ -97,7 +97,7 @@
     <section class="hero">
       <div class="hero-copy">
         <div class="hero-pills reveal">
-          <a class="pill" href="#changelog"><span class="pill-dot"></span>花花工具箱 6.9.4 正式版 · 首月全功能免费开放（无积分制）· 内置千部拉片与实战 Skills <b>查看更新 →</b></a>
+          <a class="pill" href="#changelog"><span class="pill-dot"></span>花花工具箱 6.9.5 正式版 · 首月全功能免费开放（无积分制）· 内置千部拉片与实战 Skills <b>查看更新 →</b></a>
         </div>
         <h1 class="hero-title reveal">
           <span class="line">一部短剧的全部生产</span>
@@ -121,7 +121,7 @@
         <div class="hero-cta hero-cta-compact reveal">
           <button type="button" class="btn btn-accent btn-sm" data-action="download-main">
             <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16" /></svg>
-            下载 Windows 客户端 (v6.9.4)
+            下载 Windows 客户端 (v6.9.5)
           </button>
           <button type="button" class="btn btn-soft btn-sm" data-open-auth="login">统一账号登录 / 注册</button>
           <a class="btn btn-ghost btn-sm" href="#curated-vault">浏览内置资产与 Skills 库 ↓</a>
@@ -143,7 +143,7 @@
         <div class="app-window" id="appWindow">
           <div class="aw-bar">
             <span class="aw-dots"><i></i><i></i><i></i></span>
-            <span class="aw-title">花花工具箱 6.9.4</span>
+            <span class="aw-title">花花工具箱 6.9.5</span>
             <span class="aw-mode" id="awMode">🖥 本机微内核</span>
           </div>
           <div class="aw-body">
@@ -192,6 +192,27 @@
     </section>
 
     <!-- ═════════ 八大真实工作流空间 Bento ═════════ -->
+    <!-- ═════════ 真实客户端界面 · 与桌面端 6.9.5 同步截图 ═════════ -->
+    <section class="section" id="real-ui">
+      <div class="section-head reveal">
+        <span class="eyebrow">真实客户端界面 · v6.9.5 同步</span>
+        <h2>所见即所得，打开就是这样</h2>
+        <p>以下均为 Windows 客户端实际界面截图：暖白工作台首页、重新设计的 TTS 配音与智能分集。官网展示与桌面端保持一致，客户端更新后同步刷新。</p>
+      </div>
+      <div class="realui reveal">
+        <div class="realui-tabs" role="tablist" aria-label="客户端界面截图">
+          <button type="button" class="active" role="tab" aria-selected="true" data-shot="home"><b>工作台首页</b><small>暖白首屏 · 八大创作空间</small></button>
+          <button type="button" role="tab" aria-selected="false" data-shot="tts-native"><b>TTS 配音</b><small>音色 → 情感 → 台词 → 结果</small></button>
+          <button type="button" role="tab" aria-selected="false" data-shot="tts-setup"><b>配音环境体检</b><small>体检清单 + 一键补齐</small></button>
+          <button type="button" role="tab" aria-selected="false" data-shot="series"><b>智能分集</b><small>全套成片 · 自由分集 · 草稿分集</small></button>
+        </div>
+        <figure class="realui-frame">
+          <div class="realui-bar"><i></i><i></i><i></i><span id="realUiCaption">花花工具箱 · 工作台首页</span></div>
+          <img id="realUiImg" src="assets/screens/home.jpg?v=20261210" width="1680" height="1050" alt="花花工具箱客户端工作台首页截图" loading="lazy" decoding="async" />
+        </figure>
+      </div>
+    </section>
+
     <section class="section" id="groups">
       <div class="section-head reveal">
         <span class="eyebrow">真实客户端界面架构 · 八大创作空间</span>
@@ -243,7 +264,7 @@
         <h2>首月全功能免费开放 · 无积分制</h2>
         <p>除「花花画布」与「花花剪辑」灰态占位专项开发（敬请期待）外，其余全部已上线模块在首月免费期内均零积分、不限次免费开放使用。</p>
         <div class="section-actions">
-          <span class="sync-badge" id="storeSyncBadge">✦ 全部内置模块已与客户端 6.9.4 同步就绪</span>
+          <span class="sync-badge" id="storeSyncBadge">✦ 全部内置模块已与客户端 6.9.5 同步就绪</span>
         </div>
       </div>
 
@@ -493,7 +514,7 @@
       <div class="final-compact-left">
         <img class="final-cat-avatar" src="assets/brand/huahua-stardust-cat.png?v=20261209b" width="52" height="52" alt="花花小猫" draggable="false" />
         <div class="final-compact-copy">
-          <h2>花花工具箱 6.9.4 Windows 主程序下载</h2>
+          <h2>花花工具箱 6.9.5 Windows 主程序下载</h2>
           <p>首月全功能免费开放（无积分制） · 内置 1,019 部拉片与 333 动画提示词 · 网页与桌面端同步更新</p>
           <div class="final-meta-row">
             <span class="final-meta" id="finalMeta"></span>
@@ -504,7 +525,7 @@
       <div class="final-compact-actions">
         <button type="button" class="btn btn-accent btn-sm" data-action="download-main">
           <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16" /></svg>
-          下载客户端安装包 (v6.9.4)
+          下载客户端安装包 (v6.9.5)
         </button>
         <button type="button" class="btn btn-ghost btn-sm" data-open-auth="register">注册统一账号</button>
       </div>
@@ -516,7 +537,7 @@
       <div class="footer-brand-row">
         <img class="brand-logo-img sm" src="assets/brand/huahua-logo-128.png?v=20261209b" width="34" height="34" alt="花花工具箱" draggable="false" />
         <span class="brand-lockup">
-          <span class="brand-text">花花工具箱 6.9.4</span>
+          <span class="brand-text">花花工具箱 6.9.5</span>
           <span class="brand-sub">短剧漫剧 · 工业化创作台</span>
         </span>
       </div>
@@ -527,7 +548,7 @@
       <div><b>账号与注册</b><a href="#machine-verify">一机一码绑定验证</a><a href="#login" data-open-auth="login">统一账号登录</a><a href="#register" data-open-auth="register">免费注册新账号</a></div>
       <div><b>帮助与支持</b><a href="#contact">联系我们</a><a href="#bug" data-open-bug="1">Bug 反馈与回执</a><a href="#support" data-open-support="1">实时在线客服</a></div>
     </div>
-    <p class="footer-copy">© 2026 花花工具箱 · Huahua Toolbox 6.9.4 · 首月全功能免费开放（无积分制）</p>
+    <p class="footer-copy">© 2026 花花工具箱 · Huahua Toolbox 6.9.5 · 首月全功能免费开放（无积分制）</p>
   </footer>
 
   <!-- ═════════ 浮层：详情抽屉 ═════════ -->

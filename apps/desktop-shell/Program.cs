@@ -22,8 +22,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.4.0")]
-[assembly: AssemblyFileVersion("6.9.4.0")]
+[assembly: AssemblyVersion("6.9.5.0")]
+[assembly: AssemblyFileVersion("6.9.5.0")]
 
 namespace HuahuaToolboxV6
 {
@@ -535,7 +535,7 @@ namespace HuahuaToolboxV6
             currentWindowPreset = forceMax ? "maximized" : "medium";
             lastNormalWindowPreset = "medium";
             customChromeActive = !adminOnlyMode && !yingceOnlyMode && string.IsNullOrWhiteSpace(ResolveToolArg(launchArgs));
-            BackColor = Color.FromArgb(255, 20, 9, 22);
+            BackColor = WarmBootSplashPanel.WarmCream;
             HandleCreated += delegate
             {
                 ApplyDwmWindowAppearance(darkAppearanceActive);
@@ -762,7 +762,7 @@ namespace HuahuaToolboxV6
                 {
                     queryParts.Add("remoteServer=" + Uri.EscapeDataString(remotePreset.Trim()));
                 }
-                queryParts.Add("_hhv=6.9.4");
+                queryParts.Add("_hhv=6.9.5");
                 if (queryParts.Count > 0)
                 {
                     targetUrl = targetUrl + "?" + string.Join("&", queryParts.ToArray());
@@ -905,7 +905,7 @@ namespace HuahuaToolboxV6
                     {
                         Dock = DockStyle.Fill,
                         Visible = true,
-                        DefaultBackgroundColor = Color.FromArgb(255, 20, 9, 22)
+                        DefaultBackgroundColor = WarmBootSplashPanel.WarmCream
                     };
                     Controls.Add(webView);
                 }
@@ -2873,7 +2873,7 @@ namespace HuahuaToolboxV6
             darkAppearanceActive = isDark;
             bool splashStillVisible = bootSplash != null && !bootSplash.IsDisposed && bootSplash.Visible;
             BackColor = splashStillVisible
-                ? Color.FromArgb(255, 20, 9, 22)
+                ? WarmBootSplashPanel.WarmCream
                 : (isDark ? Color.FromArgb(255, 13, 14, 19) : Color.FromArgb(255, 255, 252, 246));
             if (!splashStillVisible && webView != null && !webView.IsDisposed)
             {
@@ -2888,7 +2888,7 @@ namespace HuahuaToolboxV6
             if (!IsHandleCreated) return;
             try
             {
-                int darkFlag = (isDark || splashStillVisible) ? 1 : 0;
+                int darkFlag = isDark ? 1 : 0;
                 DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkFlag, sizeof(int));
                 // COLORREF format: 0x00BBGGRR
                 int captionColor = isDark ? 0x001B1311 : 0x00E3F0F7;
@@ -4441,7 +4441,7 @@ namespace HuahuaToolboxV6
                 ControlStyles.OptimizedDoubleBuffer |
                 ControlStyles.ResizeRedraw,
                 true);
-            BackColor = Color.FromArgb(20, 9, 22);
+            BackColor = WarmCream;
             catImage = TryLoadStardustCatImage(baseDir);
 
             animTimer = new Timer { Interval = 28 };
@@ -4483,6 +4483,10 @@ namespace HuahuaToolboxV6
             string root = baseDir ?? "";
             string[] candidates = new[]
             {
+                Path.Combine(root, "ui", "brand", "huahua-logo-256.png"),
+                Path.Combine(root, "brand", "huahua-logo-256.png"),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "workspace-web", "brand", "huahua-logo-256.png")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "..", "..", "workspace-web", "brand", "huahua-logo-256.png")),
                 Path.Combine(root, "ui", "splash", "assets", "dots2.jpg"),
                 Path.Combine(root, "splash", "assets", "dots2.jpg"),
                 Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "workspace-web", "splash", "assets", "dots2.jpg")),
@@ -4508,6 +4512,9 @@ namespace HuahuaToolboxV6
             return null;
         }
 
+        // 暖白首屏（v6.9.5）：奶油暖白底 + 柔和金橙光晕 + 花花品牌徽标 + 金色进度条，与工作台浅色外观完全一致，首次打开不再出现深色闪屏。
+        internal static readonly Color WarmCream = Color.FromArgb(255, 255, 252, 246);
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -4517,164 +4524,130 @@ namespace HuahuaToolboxV6
 
             int w = ClientSize.Width;
             int h = ClientSize.Height;
-            g.Clear(Color.FromArgb(20, 9, 22));
+            g.Clear(WarmCream);
             if (w <= 0 || h <= 0) return;
 
             float cx = w * 0.5f;
-            float cy = h * 0.5f - 24f;
+            float cy = h * 0.5f - 28f;
 
-            // Night plum ambient radial vignette matching Shot 01 (星尘汇聚)
-            float glowR = Math.Max(w, h) * 0.52f;
-            if (glowR < 240f) glowR = 240f;
-            using (var glowPath = new GraphicsPath())
-            {
-                glowPath.AddEllipse(cx - glowR, cy - glowR, glowR * 2f, glowR * 2f);
-                using (var pgb = new PathGradientBrush(glowPath))
-                {
-                    pgb.CenterColor = Color.FromArgb(72, 60, 24, 40);
-                    pgb.SurroundColors = new Color[] { Color.FromArgb(0, 15, 7, 16) };
-                    g.FillEllipse(pgb, cx - glowR, cy - glowR, glowR * 2f, glowR * 2f);
-                }
-            }
-
-            // Drifting golden stardust motes (#FFC47A)
-            for (int i = 0; i < 42; i++)
-            {
-                uint seed = (uint)(i * 2654435761u + 17u);
-                float rx = ((seed & 0xFFFFu) / 65535f) * w;
-                float ryBase = (((seed >> 8) & 0xFFFFu) / 65535f) * h;
-                float speed = 0.35f + ((seed >> 16) & 0xFFu) / 255f * 0.85f;
-                float ry = ryBase - (tickCount * speed) % h;
-                if (ry < 0f) ry += h;
-                float sway = (float)Math.Sin(tickCount * 0.03f + i * 0.9f) * 8f;
-                double tw = 0.45 + 0.55 * Math.Sin(tickCount * 0.08 + i * 1.3);
-                int alpha = (int)(26 + tw * 78);
-                if (alpha < 10) alpha = 10;
-                if (alpha > 140) alpha = 140;
-                float dotSize = 1.4f + (i % 3) * 0.7f;
-                using (var dustBrush = new SolidBrush(Color.FromArgb(alpha, 255, 196, 122)))
-                {
-                    g.FillEllipse(dustBrush, rx + sway, ry, dotSize, dotSize);
-                }
-            }
-
-            // During sub-second normal handoff (< 24 ticks), keep pure starry night sky so WebView2 Shot 01 enters seamlessly
-            if (!isError && tickCount < 24)
-            {
-                return;
-            }
+            // 柔和暖金环境光（左上 + 右下两团，呼应工作台背景）
+            DrawSoftGlow(g, w * 0.32f, h * 0.18f, Math.Max(w, h) * 0.46f, Color.FromArgb(70, 255, 214, 150));
+            DrawSoftGlow(g, w * 0.86f, h * 0.92f, Math.Max(w, h) * 0.34f, Color.FromArgb(46, 255, 190, 140));
 
             float phase = tickCount * 0.06f;
-            float bobY = isError ? 0f : (float)(Math.Sin(phase) * 3.5);
-            double pulse = isError ? 0.4 : (0.5 + 0.5 * Math.Sin(phase * 1.4));
+            float bobY = isError ? 0f : (float)(Math.Sin(phase) * 3f);
+            double pulse = isError ? 0.4 : (0.5 + 0.5 * Math.Sin(phase * 1.3));
 
-            // Unified concentric Apple squircle emblem + soft breathing rounded-square aura (no clashing circle + square!)
-            float catSize = 144f;
-            RectangleF catRect = new RectangleF(cx - catSize * 0.5f, cy - 36f - catSize * 0.5f + bobY, catSize, catSize);
+            float iconSize = 112f;
+            RectangleF iconRect = new RectangleF(cx - iconSize * 0.5f, cy - 40f - iconSize * 0.5f + bobY, iconSize, iconSize);
 
-            // Outer concentric rounded-square breathing halo
-            float haloExpand = 8f + (float)(pulse * 4.0);
-            RectangleF haloRect = new RectangleF(
-                catRect.X - haloExpand,
-                catRect.Y - haloExpand,
-                catRect.Width + haloExpand * 2f,
-                catRect.Height + haloExpand * 2f);
-            int haloAlpha = isError ? 28 : (int)(26 + pulse * 46);
-            using (var outerHaloPath = CreateRoundedRectPath(haloRect.X, haloRect.Y, haloRect.Width, haloRect.Height, 34f + haloExpand * 0.72f))
-            using (var outerHaloPen = new Pen(Color.FromArgb(haloAlpha, 255, 196, 110), 1.4f))
+            // 白色磨砂卡托底 + 柔和投影
+            for (int i = 6; i >= 1; i--)
             {
-                g.DrawPath(outerHaloPen, outerHaloPath);
+                float spread = i * 3.2f;
+                using (var shadowPath = CreateRoundedRectPath(iconRect.X - spread * 0.5f, iconRect.Y + spread, iconRect.Width + spread, iconRect.Height + spread * 0.6f, 30f + spread * 0.5f))
+                using (var shadowBrush = new SolidBrush(Color.FromArgb(7, 176, 112, 30)))
+                {
+                    g.FillPath(shadowBrush, shadowPath);
+                }
             }
-
-            using (var badgePath = CreateRoundedRectPath(catRect.X, catRect.Y, catRect.Width, catRect.Height, 34f))
+            float haloExpand = 7f + (float)(pulse * 4.0);
+            using (var haloPath = CreateRoundedRectPath(iconRect.X - haloExpand, iconRect.Y - haloExpand, iconRect.Width + haloExpand * 2f, iconRect.Height + haloExpand * 2f, 30f + haloExpand * 0.7f))
+            using (var haloPen = new Pen(Color.FromArgb(isError ? 40 : (int)(40 + pulse * 60), 250, 154, 31), 1.4f))
             {
-                using (var badgeBg = new SolidBrush(Color.FromArgb(245, 16, 11, 18)))
+                g.DrawPath(haloPen, haloPath);
+            }
+            using (var badgePath = CreateRoundedRectPath(iconRect.X, iconRect.Y, iconRect.Width, iconRect.Height, 28f))
+            {
+                using (var badgeBg = new SolidBrush(Color.White))
                 {
                     g.FillPath(badgeBg, badgePath);
                 }
                 if (catImage != null)
                 {
                     g.SetClip(badgePath);
-                    float pad = 8f;
-                    float availW = catRect.Width - pad * 2f;
-                    float availH = catRect.Height - pad * 2f;
+                    float pad = 6f;
+                    float avail = iconRect.Width - pad * 2f;
                     float imgW = Math.Max(1f, catImage.Width);
                     float imgH = Math.Max(1f, catImage.Height);
-                    float scale = Math.Min(availW / imgW, availH / imgH);
+                    float scale = Math.Min(avail / imgW, avail / imgH);
                     float drawW = imgW * scale;
                     float drawH = imgH * scale;
-                    RectangleF fitRect = new RectangleF(
-                        catRect.X + (catRect.Width - drawW) * 0.5f,
-                        catRect.Y + (catRect.Height - drawH) * 0.5f,
-                        drawW,
-                        drawH);
-                    g.DrawImage(catImage, fitRect);
+                    g.DrawImage(catImage, new RectangleF(iconRect.X + (iconRect.Width - drawW) * 0.5f, iconRect.Y + (iconRect.Height - drawH) * 0.5f, drawW, drawH));
                     g.ResetClip();
                 }
-                int borderAlpha = isError ? 90 : (int)(92 + pulse * 68);
-                using (var borderPen = new Pen(Color.FromArgb(borderAlpha, 255, 198, 116), 1.6f))
+                using (var borderPen = new Pen(Color.FromArgb(60, 196, 140, 60), 1.2f))
                 {
                     g.DrawPath(borderPen, badgePath);
                 }
             }
 
-            // Brand title
             using (var titleFont = new Font("Microsoft YaHei UI", 19f, FontStyle.Bold))
-            using (var titleBrush = new SolidBrush(Color.FromArgb(251, 239, 224)))
+            using (var titleBrush = new SolidBrush(Color.FromArgb(43, 33, 23)))
             using (var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
-                RectangleF titleRect = new RectangleF(24f, cy + 66f, w - 48f, 34f);
-                g.DrawString("花花工具箱", titleFont, titleBrush, titleRect, sfCenter);
+                g.DrawString("花花工具箱", titleFont, titleBrush, new RectangleF(24f, cy + 38f, w - 48f, 34f), sfCenter);
+            }
+            using (var tagFont = new Font("Microsoft YaHei UI", 9f, FontStyle.Regular))
+            using (var tagBrush = new SolidBrush(Color.FromArgb(163, 146, 126)))
+            using (var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                g.DrawString("短剧与 AI 漫剧创作工作台", tagFont, tagBrush, new RectangleF(24f, cy + 70f, w - 48f, 22f), sfCenter);
             }
 
-            // Status / Error text
-            using (var subFont = new Font("Microsoft YaHei UI", 10f, FontStyle.Regular))
-            using (var subBrush = new SolidBrush(isError ? Color.FromArgb(255, 141, 155) : Color.FromArgb(168, 148, 159)))
+            using (var subFont = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Regular))
+            using (var subBrush = new SolidBrush(isError ? Color.FromArgb(193, 61, 61) : Color.FromArgb(106, 90, 72)))
             using (var sfSub = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
             {
-                RectangleF subRect = new RectangleF(Math.Max(24f, cx - 320f), cy + 106f, Math.Min(w - 48f, 640f), 64f);
-                g.DrawString(statusText, subFont, subBrush, subRect, sfSub);
+                g.DrawString(statusText, subFont, subBrush, new RectangleF(Math.Max(24f, cx - 320f), cy + 134f, Math.Min(w - 48f, 640f), 64f), sfSub);
             }
 
-            // Warm gold shimmer progress bar (hidden in error state)
             if (!isError)
             {
-                float barW = 228f;
+                float barW = 200f;
                 float barH = 4f;
                 float barX = cx - barW * 0.5f;
-                float barY = cy + 144f;
-
+                float barY = cy + 114f;
                 using (var trackPath = CreateCapsulePath(barX, barY, barW, barH))
-                using (var trackBrush = new SolidBrush(Color.FromArgb(32, 251, 239, 224)))
+                using (var trackBrush = new SolidBrush(Color.FromArgb(255, 255, 239, 217)))
                 {
                     g.FillPath(trackBrush, trackPath);
                     g.SetClip(trackPath);
-
-                    float segW = 86f;
+                    float segW = 80f;
                     float travel = barW + segW;
-                    float progress = ((tickCount * 4.2f) % travel) - segW;
+                    float progress = ((tickCount * 4f) % travel) - segW;
                     RectangleF segRect = new RectangleF(barX + progress, barY, segW, barH);
-                    using (var grad = new LinearGradientBrush(
-                        segRect,
-                        Color.FromArgb(20, 238, 154, 62),
-                        Color.FromArgb(255, 255, 224, 160),
-                        LinearGradientMode.Horizontal))
+                    using (var grad = new LinearGradientBrush(segRect, Color.FromArgb(0, 250, 154, 31), Color.FromArgb(255, 255, 123, 61), LinearGradientMode.Horizontal))
                     {
-                        var blend = new ColorBlend
+                        grad.InterpolationColors = new ColorBlend
                         {
                             Colors = new Color[]
                             {
-                                Color.FromArgb(0, 238, 154, 62),
-                                Color.FromArgb(255, 238, 154, 62),
-                                Color.FromArgb(255, 255, 224, 160),
-                                Color.FromArgb(0, 255, 224, 160)
+                                Color.FromArgb(0, 255, 200, 74),
+                                Color.FromArgb(255, 255, 176, 56),
+                                Color.FromArgb(255, 255, 123, 61),
+                                Color.FromArgb(0, 255, 123, 61)
                             },
                             Positions = new float[] { 0f, 0.35f, 0.72f, 1f }
                         };
-                        grad.InterpolationColors = blend;
                         g.FillRectangle(grad, segRect);
                     }
                     g.ResetClip();
+                }
+            }
+        }
+
+        private static void DrawSoftGlow(Graphics g, float x, float y, float r, Color center)
+        {
+            if (r < 40f) r = 40f;
+            using (var path = new GraphicsPath())
+            {
+                path.AddEllipse(x - r, y - r, r * 2f, r * 2f);
+                using (var brush = new PathGradientBrush(path))
+                {
+                    brush.CenterColor = center;
+                    brush.SurroundColors = new Color[] { Color.FromArgb(0, center.R, center.G, center.B) };
+                    g.FillEllipse(brush, x - r, y - r, r * 2f, r * 2f);
                 }
             }
         }

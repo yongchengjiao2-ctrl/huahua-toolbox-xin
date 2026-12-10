@@ -21,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.4.0")]
-[assembly: AssemblyFileVersion("6.9.4.0")]
+[assembly: AssemblyVersion("6.9.5.0")]
+[assembly: AssemblyFileVersion("6.9.5.0")]
 
 namespace HuahuaUninstall
 {

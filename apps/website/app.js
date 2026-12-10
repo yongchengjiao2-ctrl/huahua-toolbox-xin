@@ -151,7 +151,7 @@
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', String(on));
     });
-    if (announce) storeSet('hh-theme-mode-v3', m);
+    if (announce) storeSet('hh-theme-mode-v4', m);
     AmbientCanvas.recolor();
     if (announce) toast(m === 'night' ? '已切换为黑夜深炭金猫模式' : '已切换为白天暖纸护眼模式', m === 'night' ? '🌙' : '☀️', 1900);
   }
@@ -2621,12 +2621,29 @@
     b.addEventListener('pointerleave', () => { b.style.transform = ''; });
   });
 
+  /* ───────── 真实客户端界面截图切换 ───────── */
+  (function initRealUi() {
+    const tabs = document.querySelectorAll('.realui-tabs button');
+    const img = document.getElementById('realUiImg');
+    const cap = document.getElementById('realUiCaption');
+    if (!tabs.length || !img) return;
+    tabs.forEach(btn => btn.addEventListener('click', () => {
+      tabs.forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-selected', b === btn ? 'true' : 'false'); });
+      const title = btn.querySelector('b') ? btn.querySelector('b').textContent : '';
+      img.style.opacity = '0.35';
+      img.onload = () => { img.style.opacity = '1'; };
+      img.src = 'assets/screens/' + btn.dataset.shot + '.jpg?v=20261210';
+      img.alt = '花花工具箱客户端「' + title + '」界面截图';
+      if (cap) cap.textContent = '花花工具箱 · ' + title;
+    }));
+  })();
+
   /* ───────── 初始化启动 ───────── */
   AmbientCanvas.init();
 
-  // 初始化深色/浅色模式（首次打开无条件默认深色黑夜模式，仅当用户主动切过白天时读取记忆）
-  const savedMode = storeGet('hh-theme-mode-v3', '');
-  const initialMode = savedMode === 'day' ? 'day' : 'night';
+  // 初始化外观（v6.9.5：首次打开默认暖白白天模式，与桌面客户端首屏一致；仅当用户主动切到黑夜时读取记忆）
+  const savedMode = storeGet('hh-theme-mode-v4', '');
+  const initialMode = savedMode === 'night' ? 'night' : 'day';
   const savedAccent = storeGet('hh-accent', 'golden');
   setAccent(savedAccent, false);
   setColorMode(initialMode, false);

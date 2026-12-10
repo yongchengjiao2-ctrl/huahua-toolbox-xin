@@ -29,10 +29,11 @@ const LOADS: ReadonlyArray<readonly [string, number, number]> = [
 function readAutoPlayPref(): boolean {
   if (typeof window === "undefined") return false;
   try {
+    // v6.9.5：首次打开桌面端 / 网页版统一直接进入暖白工作台，深色星点开屏动画改为手动开启或点击「欣赏开屏动画」重播
     const raw = window.localStorage.getItem(SPLASH_AUTOPLAY_KEY);
-    return raw === null ? true : raw !== "0";
+    return raw === "1";
   } catch {
-    return true;
+    return false;
   }
 }
 

@@ -89,6 +89,12 @@ interface WizardOutputEpisode {
   completed: boolean;
 }
 
+const HUB_MODES: Array<{ value: HubMode; title: string; desc: string; Icon: typeof Clock }> = [
+  { value: "wizard", title: "全套成片", desc: "6 步引导：分集 → 画幅字幕 → 封面 → 预告 → 一键输出", Icon: Sparkles },
+  { value: "flexible", title: "自由分集", desc: "8 种切分方式 · Silero VAD 防切嘴 · 实时预览切点", Icon: Split },
+  { value: "draft_split", title: "草稿分集", desc: "剪映长合集母草稿无损拆分，保留特效与关键帧", Icon: Scissors },
+];
+
 const WIZARD_STEPS: Array<{ step: WizardStep; title: string; short: string }> = [
   { step: 1, title: "导入素材与剧集信息", short: "导入素材" },
   { step: 2, title: "分集策略自由选择", short: "分集策略" },
@@ -747,41 +753,32 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                 : "剪映母草稿 · 100% 无损拆分"}
           </Badge>
         }
-        actions={
-          <div className={s.modePills} role="tablist" aria-label="智能分集模式切换">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={hubMode === "wizard"}
-              className={clsx(s.modePill, hubMode === "wizard" && s.modePillActive)}
-              onClick={() => setHubMode("wizard")}
-            >
-              <Sparkles size={15} />
-              <span>全套成片</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={hubMode === "flexible"}
-              className={clsx(s.modePill, hubMode === "flexible" && s.modePillActive)}
-              onClick={() => setHubMode("flexible")}
-            >
-              <Split size={15} />
-              <span>自由分集</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={hubMode === "draft_split"}
-              className={clsx(s.modePill, hubMode === "draft_split" && s.modePillActive)}
-              onClick={() => setHubMode("draft_split")}
-            >
-              <Scissors size={15} />
-              <span>草稿分集</span>
-            </button>
-          </div>
-        }
       />
+
+      <div className={s.modeBar} role="tablist" aria-label="智能分集模式切换">
+        {HUB_MODES.map((m) => {
+          const Icon = m.Icon;
+          const active = hubMode === m.value;
+          return (
+            <button
+              key={m.value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={clsx(s.modeCard, active && s.modeCardActive)}
+              onClick={() => setHubMode(m.value)}
+            >
+              <span className={s.modeCardIcon}>
+                <Icon size={18} />
+              </span>
+              <span className={s.modeCardText}>
+                <span className={s.modeCardTitle}>{m.title}</span>
+                <span className={s.modeCardDesc}>{m.desc}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
       {/* ====================================================================
           MODE 1: 全套成片 (6 步可视化向导)
@@ -820,10 +817,10 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                     {isLocked ? <Lock size={12} /> : isDone ? <Check size={13} /> : st.step}
                   </span>
                   <span className={s.wizardStepText}>
-                    <span className={s.wizardStepIdx}>
-                      第 {st.step} 步{isLocked ? " · 待解锁" : isDone ? " · 已完成" : ""}
-                    </span>
                     <span className={s.wizardStepLabel}>{st.short}</span>
+                    <span className={s.wizardStepIdx}>
+                      {isActive ? "进行中" : isDone ? "已完成" : isLocked ? "待解锁" : `第 ${st.step} 步`}
+                    </span>
                   </span>
                 </button>
               );
@@ -1903,16 +1900,6 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
          ==================================================================== */}
       {hubMode === "draft_split" && (
         <div className="hh-col hh-gap-3">
-          <div className={s.suiteStrip}>
-            <div className="hh-row hh-gap-2" style={{ alignItems: "center" }}>
-              <Layers size={16} style={{ color: "var(--accent-text)" }} />
-              <span className="hh-strong hh-small">剪映草稿直接分集</span>
-              <Badge tone="accent">100% 无损 Raw JSON + Silero VAD 防切嘴</Badge>
-            </div>
-            <span className="hh-xs hh-muted">
-              无需离开智能分集：直接选择长合集剪映草稿目录，保留全部特效/滤镜/动画/关键帧并拆分出独立分集草稿与 MP4
-            </span>
-          </div>
           <JianyingDraftSplit tool={tool} embedded />
         </div>
       )}

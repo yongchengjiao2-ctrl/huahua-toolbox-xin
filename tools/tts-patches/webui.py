@@ -292,34 +292,298 @@ def create_warning_message(warning_text):
 def create_experimental_warning_message():
     return create_warning_message(i18n('提示：此功能为实验版，结果尚不稳定，我们正在持续优化中。'))
 
-with gr.Blocks(title="IndexTTS Demo") as demo:
+HUAHUA_GRADIO_SKIN_CSS = r"""
+/* 花花工具箱 · TTS 配音原生界面暖白皮肤（Index-TTS2 / VoxCPM2 通用，Gradio 4/5/6）
+   同一份样式由 tools/tts-patches/webui.py 内联加载，并由桌面壳 TtsHost 注入到 VoxCPM2 原生视口。 */
+:root,
+.dark,
+.gradio-container,
+.dark .gradio-container {
+  --hh-bg: #fffcf7;
+  --hh-surface: #ffffff;
+  --hh-surface-2: #fffaf2;
+  --hh-line: rgba(150, 100, 40, 0.13);
+  --hh-line-strong: rgba(150, 100, 40, 0.24);
+  --hh-text: #2b2117;
+  --hh-text-2: #6a5a48;
+  --hh-text-3: #a3927e;
+  --hh-accent: #fa9a1f;
+  --hh-accent-2: #ff7b3d;
+  --hh-accent-soft: #fff3df;
+
+  --body-background-fill: var(--hh-bg) !important;
+  --background-fill-primary: var(--hh-surface) !important;
+  --background-fill-secondary: var(--hh-surface-2) !important;
+  --block-background-fill: var(--hh-surface) !important;
+  --block-border-color: var(--hh-line) !important;
+  --block-border-width: 1px !important;
+  --block-radius: 14px !important;
+  --block-shadow: 0 1px 2px rgba(140, 90, 30, 0.06) !important;
+  --block-padding: 12px 14px !important;
+  --block-label-background-fill: var(--hh-accent-soft) !important;
+  --block-label-text-color: #c46a00 !important;
+  --block-label-border-color: transparent !important;
+  --block-label-radius: 8px !important;
+  --block-title-text-color: var(--hh-text) !important;
+  --block-info-text-color: var(--hh-text-3) !important;
+  --body-text-color: var(--hh-text) !important;
+  --body-text-color-subdued: var(--hh-text-2) !important;
+  --border-color-primary: var(--hh-line) !important;
+  --border-color-accent: var(--hh-accent) !important;
+  --panel-background-fill: var(--hh-surface-2) !important;
+  --panel-border-color: var(--hh-line) !important;
+  --input-background-fill: #fffdf9 !important;
+  --input-background-fill-focus: #ffffff !important;
+  --input-border-color: var(--hh-line-strong) !important;
+  --input-border-color-focus: var(--hh-accent) !important;
+  --input-shadow-focus: 0 0 0 3px rgba(250, 154, 31, 0.18) !important;
+  --input-radius: 10px !important;
+  --color-accent: var(--hh-accent) !important;
+  --color-accent-soft: var(--hh-accent-soft) !important;
+  --slider-color: var(--hh-accent) !important;
+  --checkbox-background-color-selected: var(--hh-accent) !important;
+  --checkbox-border-color-selected: var(--hh-accent) !important;
+  --checkbox-label-background-fill-selected: var(--hh-accent-soft) !important;
+  --checkbox-label-border-color-selected: var(--hh-accent) !important;
+  --checkbox-label-text-color-selected: #8a4a00 !important;
+  --checkbox-label-background-fill: #fffdf9 !important;
+  --checkbox-label-border-color: var(--hh-line) !important;
+  --button-primary-background-fill: linear-gradient(120deg, #ffc84a 0%, #ffa12e 52%, #ff7b3d 100%) !important;
+  --button-primary-background-fill-hover: linear-gradient(120deg, #ffbf33 0%, #ff9419 52%, #f56a2a 100%) !important;
+  --button-primary-text-color: #ffffff !important;
+  --button-primary-border-color: transparent !important;
+  --button-secondary-background-fill: #ffffff !important;
+  --button-secondary-background-fill-hover: var(--hh-surface-2) !important;
+  --button-secondary-text-color: var(--hh-text) !important;
+  --button-secondary-border-color: var(--hh-line-strong) !important;
+  --button-large-radius: 12px !important;
+  --button-small-radius: 9px !important;
+  --link-text-color: #c46a00 !important;
+  --table-even-background-fill: #ffffff !important;
+  --table-odd-background-fill: var(--hh-surface-2) !important;
+  --table-border-color: var(--hh-line) !important;
+  --font: "Inter", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif !important;
+  color-scheme: light;
+}
+
+html,
+body,
+gradio-app {
+  background: var(--hh-bg) !important;
+  color: var(--hh-text) !important;
+}
+
+gradio-app,
+.gradio-container,
+.gradio-container > .main,
+.gradio-container .contain {
+  max-width: 100% !important;
+  width: 100% !important;
+  margin: 0 !important;
+}
+
+.gradio-container {
+  padding: 10px 14px 18px !important;
+  background:
+    radial-gradient(900px 420px at 12% -8%, rgba(255, 214, 150, 0.32), transparent 70%),
+    var(--hh-bg) !important;
+}
+
+footer,
+.show-api,
+.built-with {
+  display: none !important;
+}
+
+/* 顶部品牌条 */
+.hh-brandbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--hh-line);
+  box-shadow: 0 10px 28px -18px rgba(170, 110, 30, 0.35);
+}
+.hh-brandbar .hh-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(120deg, #ffc84a, #ff7b3d);
+  color: #fff;
+  font-weight: 800;
+  font-size: 15px;
+}
+.hh-brandbar b {
+  font-size: 15px;
+  color: var(--hh-text);
+}
+.hh-brandbar small {
+  color: var(--hh-text-3);
+  font-size: 12px;
+}
+.hh-brandbar .hh-chip {
+  margin-left: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--hh-accent-soft);
+  color: #c46a00;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 分步卡片标题 */
+.hh-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--hh-text);
+}
+.hh-step i {
+  font-style: normal;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  color: #fff;
+  background: linear-gradient(120deg, #ffc84a, #ff7b3d);
+}
+.hh-step span {
+  font-weight: 400;
+  color: var(--hh-text-3);
+  font-size: 12px;
+}
+
+.hh-card {
+  background: var(--hh-surface) !important;
+  border: 1px solid var(--hh-line) !important;
+  border-radius: 16px !important;
+  padding: 12px !important;
+  box-shadow: 0 12px 30px -22px rgba(170, 110, 30, 0.4) !important;
+  gap: 10px !important;
+}
+
+/* Tab 栏 */
+.tab-nav,
+[role="tablist"] {
+  border-bottom: 1px solid var(--hh-line) !important;
+  gap: 4px !important;
+}
+.tab-nav button,
+[role="tablist"] > button {
+  border-radius: 10px 10px 0 0 !important;
+  color: var(--hh-text-2) !important;
+  font-weight: 600 !important;
+}
+.tab-nav button.selected,
+[role="tablist"] > button.selected,
+[role="tablist"] > button[aria-selected="true"] {
+  color: #c46a00 !important;
+  border-color: var(--hh-accent) !important;
+  background: transparent !important;
+}
+
+/* 生成按钮 */
+button.primary,
+.primary.lg,
+button.lg.primary {
+  min-height: 46px !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.04em;
+  box-shadow: 0 10px 24px -12px rgba(255, 123, 61, 0.65) !important;
+}
+
+textarea {
+  line-height: 1.7 !important;
+  font-size: 14px !important;
+}
+
+h1,
+h2 {
+  color: var(--hh-text) !important;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(150, 100, 40, 0.22);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+"""
+
+
+def huahua_blocks_kwargs():
+    """暖白花花主题：按当前 Gradio 版本的签名注入 theme / css（Gradio 6 起改由 launch() 接收）。"""
+    import inspect
+    kwargs = {"title": "花花 TTS 配音 1 · Index-TTS2"}
+    try:
+        params = inspect.signature(gr.Blocks.__init__).parameters
+    except Exception:
+        params = {}
+    if "css" in params:
+        kwargs["css"] = HUAHUA_GRADIO_SKIN_CSS
+    if "theme" in params:
+        try:
+            kwargs["theme"] = gr.themes.Soft(primary_hue="orange", secondary_hue="amber", neutral_hue="stone", radius_size="lg")
+        except Exception:
+            pass
+    return kwargs
+
+
+def huahua_launch_kwargs():
+    import inspect
+    extra = {}
+    try:
+        params = inspect.signature(demo.launch).parameters
+    except Exception:
+        params = {}
+    if "css" in params and "css" not in huahua_blocks_kwargs():
+        extra["css"] = HUAHUA_GRADIO_SKIN_CSS
+    return extra
+
+
+def huahua_step(index, title, hint=""):
+    hint_html = f"<span>{html.escape(hint)}</span>" if hint else ""
+    return gr.HTML(f'<div class="hh-step"><i>{index}</i>{html.escape(title)}{hint_html}</div>')
+
+
+with gr.Blocks(**huahua_blocks_kwargs()) as demo:
     mutex = threading.Lock()
-    gr.HTML('''
-    <h2><center>IndexTTS2: 字字动画整合包 </h2>
-<p align="center">
-<a href='https://arxiv.org/abs/2506.21619'><img src='https://img.shields.io/badge/ArXiv-2506.21619-red'></a>
-</p>
+    gr.HTML(f'''
+    <div class="hh-brandbar">
+      <span class="hh-dot">花</span>
+      <div><b>TTS 配音 1 · Index-TTS2</b><br/><small>本机离线推理 · 参考音色克隆 · 情感可控</small></div>
+      <span class="hh-chip">模型 {html.escape(str(tts.model_version or '1.0'))}</span>
+    </div>
     ''')
 
     with gr.Tab(i18n("音频生成")):
-        with gr.Row():
-            os.makedirs("prompts",exist_ok=True)
-            prompt_audio = gr.Audio(label=i18n("音色参考音频"),key="prompt_audio",
-                                    sources=["upload","microphone"],type="filepath")
-            prompt_list = os.listdir("prompts")
-            default = ''
-            if prompt_list:
-                default = prompt_list[0]
-            with gr.Column():
-                input_text_single = gr.TextArea(label=i18n("文本"),key="input_text_single", placeholder=i18n("请输入目标文本"), info=f"{i18n('当前模型版本')}{tts.model_version or '1.0'}")
-                gen_button = gr.Button(i18n("生成语音"), key="gen_button",interactive=True)
-            output_audio = gr.Audio(label=i18n("生成结果"), visible=True,key="output_audio")
-
-        experimental_checkbox = gr.Checkbox(label=i18n("显示实验功能"), value=False)
-
-        with gr.Accordion(i18n("功能设置")):
-            # 情感控制选项部分
-            with gr.Row():
+        os.makedirs("prompts",exist_ok=True)
+        prompt_list = os.listdir("prompts")
+        default = ''
+        if prompt_list:
+            default = prompt_list[0]
+        with gr.Row(equal_height=False):
+            # 左栏：音色参考 + 情感控制
+            with gr.Column(scale=5, min_width=320, elem_classes=["hh-card"]):
+                huahua_step(1, "音色参考", "上传或录制 3~10 秒干净人声")
+                prompt_audio = gr.Audio(label=i18n("音色参考音频"),key="prompt_audio",
+                                        sources=["upload","microphone"],type="filepath")
+                huahua_step(2, "情感控制", "默认与音色参考一致")
                 emo_control_method = gr.Radio(
                     choices=EMO_CHOICES_OFFICIAL,
                     type="index",
@@ -332,39 +596,47 @@ with gr.Blocks(title="IndexTTS Demo") as demo:
                     type="index",
                     value=EMO_CHOICES_ALL[0], label=i18n("情感控制方式"),
                     visible=False)  # do not render
-        # 情感参考音频部分
-        with gr.Group(visible=False) as emotion_reference_group:
-            with gr.Row():
-                emo_upload = gr.Audio(label=i18n("上传情感参考音频"), type="filepath")
+                # 情感参考音频部分
+                with gr.Group(visible=False) as emotion_reference_group:
+                    emo_upload = gr.Audio(label=i18n("上传情感参考音频"), type="filepath")
 
-        # 情感随机采样
-        with gr.Row(visible=False) as emotion_randomize_group:
-            emo_random = gr.Checkbox(label=i18n("情感随机采样"), value=False)
+                # 情感随机采样
+                with gr.Row(visible=False) as emotion_randomize_group:
+                    emo_random = gr.Checkbox(label=i18n("情感随机采样"), value=False)
 
-        # 情感向量控制部分
-        with gr.Group(visible=False) as emotion_vector_group:
-            with gr.Row():
-                with gr.Column():
-                    vec1 = gr.Slider(label=i18n("喜"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
-                    vec2 = gr.Slider(label=i18n("怒"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
-                    vec3 = gr.Slider(label=i18n("哀"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
-                    vec4 = gr.Slider(label=i18n("惧"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
-                with gr.Column():
-                    vec5 = gr.Slider(label=i18n("厌恶"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
-                    vec6 = gr.Slider(label=i18n("低落"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
-                    vec7 = gr.Slider(label=i18n("惊喜"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
-                    vec8 = gr.Slider(label=i18n("平静"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
+                # 情感向量控制部分
+                with gr.Group(visible=False) as emotion_vector_group:
+                    with gr.Row():
+                        with gr.Column(min_width=140):
+                            vec1 = gr.Slider(label=i18n("喜"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
+                            vec2 = gr.Slider(label=i18n("怒"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
+                            vec3 = gr.Slider(label=i18n("哀"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
+                            vec4 = gr.Slider(label=i18n("惧"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
+                        with gr.Column(min_width=140):
+                            vec5 = gr.Slider(label=i18n("厌恶"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
+                            vec6 = gr.Slider(label=i18n("低落"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
+                            vec7 = gr.Slider(label=i18n("惊喜"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
+                            vec8 = gr.Slider(label=i18n("平静"), minimum=0.0, maximum=1.0, value=0.0, step=0.05)
 
-        with gr.Group(visible=False) as emo_text_group:
-            create_experimental_warning_message()
-            with gr.Row():
-                emo_text = gr.Textbox(label=i18n("情感描述文本"),
-                                      placeholder=i18n("请输入情绪描述（或留空以自动使用目标文本作为情绪描述）"),
-                                      value="",
-                                      info=i18n("例如：委屈巴巴、危险在悄悄逼近"))
+                with gr.Group(visible=False) as emo_text_group:
+                    create_experimental_warning_message()
+                    emo_text = gr.Textbox(label=i18n("情感描述文本"),
+                                          placeholder=i18n("请输入情绪描述（或留空以自动使用目标文本作为情绪描述）"),
+                                          value="",
+                                          info=i18n("例如：委屈巴巴、危险在悄悄逼近"))
 
-        with gr.Row(visible=False) as emo_weight_group:
-            emo_weight = gr.Slider(label=i18n("情感权重"), minimum=0.0, maximum=1.0, value=0.65, step=0.01)
+                with gr.Row(visible=False) as emo_weight_group:
+                    emo_weight = gr.Slider(label=i18n("情感权重"), minimum=0.0, maximum=1.0, value=0.65, step=0.01)
+
+                experimental_checkbox = gr.Checkbox(label=i18n("显示实验功能"), value=False)
+
+            # 右栏：台词文本 + 生成 + 结果
+            with gr.Column(scale=7, min_width=380, elem_classes=["hh-card"]):
+                huahua_step(3, "台词文本", "支持整段粘贴，自动按 Token 分句")
+                input_text_single = gr.TextArea(label=i18n("文本"),key="input_text_single", lines=9, placeholder=i18n("请输入目标文本"), info=f"{i18n('当前模型版本')}{tts.model_version or '1.0'}")
+                gen_button = gr.Button(i18n("生成语音"), key="gen_button", interactive=True, variant="primary", size="lg")
+                huahua_step(4, "生成结果", "可直接试听、下载")
+                output_audio = gr.Audio(label=i18n("生成结果"), visible=True,key="output_audio")
 
         with gr.Accordion(i18n("高级生成参数设置"), open=False, visible=True) as advanced_settings_group:
             with gr.Row():
@@ -407,7 +679,7 @@ with gr.Blocks(title="IndexTTS Demo") as demo:
         # we must use `gr.Dataset` to support dynamic UI rewrites, since `gr.Examples`
         # binds tightly to UI and always restores the initial state of all components,
         # such as the list of available choices in emo_control_method.
-        example_table = gr.Dataset(label="Examples",
+        example_table = gr.Dataset(label=i18n("示例（点击一键填入）"),
             samples_per_page=20,
             samples=get_example_cases(include_experimental=False),
             type="values",
@@ -564,4 +836,4 @@ if __name__ == "__main__":
     print(f"[huahua] Gradio allowed paths: {huahua_gradio_allowed_paths()}", flush=True)
     # 单个显卡模型必须串行生成。并行请求会抢占显存，容易表现为长时间 processing。
     demo.queue(default_concurrency_limit=1, max_size=20)
-    demo.launch(server_name=cmd_args.host, server_port=cmd_args.port, allowed_paths=huahua_gradio_allowed_paths())
+    demo.launch(server_name=cmd_args.host, server_port=cmd_args.port, allowed_paths=huahua_gradio_allowed_paths(), **huahua_launch_kwargs())
