@@ -86,11 +86,11 @@ HH.mainPackage = {
   name: '花花工具箱 客户端安装包',
   file: 'HuahuaToolbox-Setup-x64.exe',
   url: '/api/v1/site/download/latest',
-  size: '181.8 MB',
+  size: '182.0 MB',
   ver: 'v6.9.5 正式版',
   date: '2026-12-10',
   sha256: '', // 实时优先从 /api/v1/site/public-info 动态同步服务端最新安装包 SHA-256 与精确体积
-  sha: '修复启动白屏 + 重制 6 步顺序实操引导 · 内置 25 项实战 Skills 与千部拉片',
+  sha: '暖白首屏 · TTS 配音 1/2 与智能分集重设计 · 断点续传双源一键更新',
   os: 'Windows 10 1809+ / Windows 11 · x64'
 };
 
