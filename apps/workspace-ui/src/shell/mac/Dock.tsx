@@ -1,204 +1,180 @@
-import { useMemo, useRef, useState, type CSSProperties, type ReactNode, type WheelEvent } from "react";
-import { LayoutGrid, Rows3, Settings } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { House, LayoutGrid, Settings } from "lucide-react";
 import { clsx } from "@/core/format";
 import { navigate } from "@/core/router";
 import { useWindows } from "@/core/window";
-import type { SpaceId } from "@/registry/tools";
-import { showSettings } from "../deskStore";
+import { showDesk, showSettings } from "../deskStore";
 import { useTools } from "../useTools";
-import { goSpace, MAC_SPACES, stepSpace, useCurrentSpaceId, useMac, useRunningIds } from "./macStore";
-
-const BASE = 46; // 图标基础尺寸
-const MAX_SCALE = 1.55; // 悬停放大倍率（苹果程序坞放大效果）
-const RANGE = 130; // 放大影响半径 px
+import { MAC_SPACES, useCurrentSpaceId, useMac, useRunningIds } from "./macStore";
 
 interface DockItemDef {
   key: string;
   label: string;
   icon: ReactNode;
-  c1: string;
-  c2: string;
+  color: string;
   active?: boolean;
   running?: boolean;
-  badge?: number;
   onClick: () => void;
+  onRemove?: () => void;
 }
 
-function DockItem({ item, scale }: { item: DockItemDef; scale: number }) {
-  const size = Math.round(BASE * scale);
+function DockItem({ item }: { item: DockItemDef }) {
   return (
     <button
       type="button"
-      data-dock-item
-      className={clsx("hh-dock__item", item.active && "hh-dock__item--active")}
-      style={{ width: size, height: size, ["--c1" as any]: item.c1, ["--c2" as any]: item.c2 } as CSSProperties}
+      className={clsx("hh-dock2__item", item.active && "is-active", item.running && "is-running")}
+      style={{ ["--c" as any]: item.color } as CSSProperties}
       onClick={item.onClick}
+      onContextMenu={(e) => {
+        if (!item.onRemove) return;
+        e.preventDefault();
+        item.onRemove();
+      }}
       aria-label={item.label}
       aria-current={item.active ? "page" : undefined}
+      title={item.onRemove ? `${item.label}（右键移出程序坞）` : item.label}
     >
-      <span className="hh-dock__tip">{item.label}</span>
-      <span className="hh-dock__icon">{item.icon}</span>
-      {item.badge ? <span className="hh-dock__badge">{item.badge > 9 ? "9+" : item.badge}</span> : null}
-      {(item.running || item.active) && <span className={clsx("hh-dock__dot", item.active && "hh-dock__dot--on")} />}
+      <span className="hh-dock2__tile">{item.icon}</span>
+      <span className="hh-dock2__label">{item.label}</span>
+      <span className="hh-dock2__dot" aria-hidden="true" />
     </button>
   );
 }
 
-/** 苹果式底部程序坞：启动台 / 调度中心 / 各空间 / 运行中窗口 / 设置 */
+/**
+ * 6.9.6 程序坞：打开软件即常驻底部；用过的功能自动加入（可直接再次打开），
+ * 当前所在功能高亮 + 名称常显；不用时自动向下隐藏，鼠标移到屏幕底部即弹出。
+ */
 export function Dock() {
   const tools = useTools();
   const current = useCurrentSpaceId();
   const running = useRunningIds();
   const focusedId = useWindows((s) => s.focusedId);
   const autoHide = useMac((s) => s.dockAutoHide);
-  const missionOpen = useMac((s) => s.missionOpen);
+  const recent = useMac((s) => s.dockRecent);
   const launchpadOpen = useMac((s) => s.launchpadOpen);
-  const barRef = useRef<HTMLDivElement>(null);
-  const [mouseX, setMouseX] = useState<number | null>(null);
-  const [centers, setCenters] = useState<number[]>([]);
-  const wheelLock = useRef(0);
+  const [revealed, setRevealed] = useState(true);
+  const hideTimer = useRef<number | null>(null);
+
+  // 每使用一个功能就加入程序坞
+  useEffect(() => {
+    if (focusedId) useMac.getState().touchDockRecent(focusedId);
+  }, [focusedId]);
+
+  const scheduleHide = (ms: number) => {
+    if (hideTimer.current) window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setRevealed(false), ms);
+  };
+  const reveal = () => {
+    if (hideTimer.current) window.clearTimeout(hideTimer.current);
+    setRevealed(true);
+  };
+
+  // 启动时和切换功能时短暂露出，让用户知道程序坞在哪，然后自动收起
+  useEffect(() => {
+    if (!autoHide) {
+      setRevealed(true);
+      return;
+    }
+    reveal();
+    scheduleHide(2200);
+    return () => {
+      if (hideTimer.current) window.clearTimeout(hideTimer.current);
+    };
+  }, [autoHide, focusedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const byId = useMemo(() => new Map(tools.map((t) => [t.id, t])), [tools]);
-  const runningBySpace = useMemo(() => {
-    const m = new Map<SpaceId, number>();
-    for (const id of running) {
-      const t = byId.get(id);
-      if (t) m.set(t.space, (m.get(t.space) || 0) + 1);
-    }
-    return m;
-  }, [running, byId]);
+  const spaceColor = (space: string) => MAC_SPACES.find((s) => s.id === space)?.color || "#E58A2E";
 
-  const groups: DockItemDef[][] = useMemo(() => {
-    const sys: DockItemDef[] = [
-      {
-        key: "launchpad",
-        label: "启动台 · 全部工具",
-        icon: <LayoutGrid />,
-        c1: "#5b6cf0",
-        c2: "#9a5cf2",
-        active: launchpadOpen,
-        onClick: () => useMac.getState().openLaunchpad(),
-      },
-      {
-        key: "mission",
-        label: "调度中心 · 滑动选择空间",
-        icon: <Rows3 />,
-        c1: "#2c3e57",
-        c2: "#4a6386",
-        active: missionOpen,
-        onClick: () => useMac.getState().openMission(),
-      },
-    ];
-    const spaces: DockItemDef[] = MAC_SPACES.map((sp) => {
-      const Icon = sp.icon;
-      return {
-        key: `space-${sp.id}`,
-        label: sp.name,
-        icon: <Icon />,
-        c1: sp.color,
-        c2: sp.color2,
-        active: current === sp.id && !missionOpen && !launchpadOpen,
-        running: (runningBySpace.get(sp.id) || 0) > 0,
-        onClick: () => {
-          useMac.setState({ missionOpen: false, launchpadOpen: false });
-          goSpace(sp.id);
-        },
-      };
-    });
-    // 运行中的独立工具（不是该空间默认主力工具）单独列出，方便来回切换
-    const spaceIds = new Set(MAC_SPACES.map((s) => s.id));
-    const extra: DockItemDef[] = running
+  const appItems: DockItemDef[] = useMemo(() => {
+    // 运行中的优先保留，其余按最近使用顺序
+    const ids = [...recent];
+    for (const id of running) if (!ids.includes(id)) ids.push(id);
+    return ids
       .map((id) => byId.get(id))
       .filter((t): t is NonNullable<typeof t> => Boolean(t))
-      .filter((t) => !spaceIds.has(t.space) || (runningBySpace.get(t.space) || 0) > 1)
-      .slice(-6)
+      .slice(0, 12)
       .map((t) => {
-        const sp = MAC_SPACES.find((s) => s.id === t.space);
         const Icon = t.Icon;
+        const isRunning = running.includes(t.id);
         return {
-          key: `win-${t.id}`,
-          label: `${t.short || t.name}（运行中）`,
+          key: `app-${t.id}`,
+          label: t.short || t.name,
           icon: <Icon />,
-          c1: sp?.color || "#8B8175",
-          c2: sp?.color2 || "#B3A89A",
-          active: focusedId === t.id,
-          running: true,
+          color: spaceColor(t.space),
+          active: focusedId === t.id && !launchpadOpen,
+          running: isRunning,
           onClick: () => {
             useMac.setState({ missionOpen: false, launchpadOpen: false });
             navigate(t.id);
           },
+          onRemove: isRunning ? undefined : () => useMac.getState().removeDockRecent(t.id),
         };
       });
-    const tail: DockItemDef[] = [
-      {
-        key: "settings",
-        label: "系统设置",
-        icon: <Settings />,
-        c1: "#7d8590",
-        c2: "#a4abb4",
-        active: current === "settings",
-        onClick: () => {
-          useMac.setState({ missionOpen: false, launchpadOpen: false });
-          showSettings("general");
-        },
+  }, [recent, running, byId, focusedId, launchpadOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const lead: DockItemDef[] = [
+    {
+      key: "launchpad",
+      label: "全部工具",
+      icon: <LayoutGrid />,
+      color: "#8B6CF0",
+      active: launchpadOpen,
+      onClick: () => useMac.getState().openLaunchpad(),
+    },
+    {
+      key: "home",
+      label: "工作台",
+      icon: <House />,
+      color: "#F08A24",
+      active: !focusedId && current === "home" && !launchpadOpen,
+      onClick: () => {
+        useMac.setState({ missionOpen: false, launchpadOpen: false });
+        showDesk("home");
       },
-    ];
-    return [sys, spaces, extra, tail].filter((g) => g.length > 0);
-  }, [byId, current, focusedId, launchpadOpen, missionOpen, running, runningBySpace]);
+    },
+  ];
+  const tail: DockItemDef[] = [
+    {
+      key: "settings",
+      label: "设置",
+      icon: <Settings />,
+      color: "#7D8590",
+      active: current === "settings",
+      onClick: () => {
+        useMac.setState({ missionOpen: false, launchpadOpen: false });
+        showSettings("general");
+      },
+    },
+  ];
 
-  const measure = () => {
-    const bar = barRef.current;
-    if (!bar) return;
-    // 鼠标刚进入时所有图标均未放大：记录此刻的真实中心点，放大过程中保持不变，避免抖动
-    const items = Array.from(bar.querySelectorAll<HTMLElement>("[data-dock-item]"));
-    setCenters(
-      items.map((el) => {
-        const r = el.getBoundingClientRect();
-        return r.left + r.width / 2;
-      })
-    );
-  };
-
-  const scaleAt = (i: number) => {
-    if (mouseX == null || centers[i] == null) return 1;
-    const d = Math.abs(mouseX - centers[i]);
-    if (d > RANGE) return 1;
-    const t = Math.cos((d / RANGE) * (Math.PI / 2));
-    return 1 + (MAX_SCALE - 1) * t * t;
-  };
-
-  // 在程序坞上滚动 / 触控板横扫 = 左右切换空间
-  const onWheel = (e: WheelEvent) => {
-    const now = Date.now();
-    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    if (Math.abs(delta) < 8 || now < wheelLock.current) return;
-    wheelLock.current = now + 420;
-    stepSpace(current, delta > 0 ? 1 : -1);
-  };
-
-  let idx = -1;
+  const shown = !autoHide || revealed;
   return (
-    <div className={clsx("hh-dock-zone", autoHide && "hh-dock-zone--autohide")}>
-      <div
-        ref={barRef}
-        className="hh-dock"
-        role="toolbar"
-        aria-label="程序坞"
-        onMouseEnter={measure}
-        onMouseMove={(e) => setMouseX(e.clientX)}
-        onMouseLeave={() => setMouseX(null)}
-        onWheel={onWheel}
-      >
-        {groups.map((g, gi) => (
-          <div className="hh-dock__group" key={gi}>
-            {gi > 0 && <span className="hh-dock__sep" aria-hidden="true" />}
-            {g.map((item) => {
-              idx += 1;
-              return <DockItem key={item.key} item={item} scale={scaleAt(idx)} />;
-            })}
-          </div>
-        ))}
+    <>
+      {autoHide && <div className="hh-dock2-trigger" onMouseEnter={reveal} aria-hidden="true" />}
+      <div className={clsx("hh-dock2-zone", !shown && "is-hidden")}>
+        <div
+          className="hh-dock2"
+          role="toolbar"
+          aria-label="程序坞"
+          onMouseEnter={reveal}
+          onMouseLeave={() => autoHide && scheduleHide(700)}
+        >
+          {lead.map((it) => (
+            <DockItem key={it.key} item={it} />
+          ))}
+          <span className="hh-dock2__sep" aria-hidden="true" />
+          {appItems.length === 0 ? (
+            <span className="hh-dock2__empty">打开的功能会出现在这里</span>
+          ) : (
+            appItems.map((it) => <DockItem key={it.key} item={it} />)
+          )}
+          <span className="hh-dock2__sep" aria-hidden="true" />
+          {tail.map((it) => (
+            <DockItem key={it.key} item={it} />
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

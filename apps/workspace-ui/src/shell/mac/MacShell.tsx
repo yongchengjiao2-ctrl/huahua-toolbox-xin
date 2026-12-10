@@ -86,6 +86,7 @@ export function MacShell() {
   const phase = useSession((s) => s.phase);
   const focusedId = useWindows((s) => s.focusedId);
   const showDock = useMac((s) => s.showDock);
+  const dockAutoHide = useMac((s) => s.dockAutoHide);
   const collapsed = usePrefs((s) => s.compactSidebar);
   const current = useCurrentSpaceId();
   const viewRef = useSlideTransition(current);
@@ -126,7 +127,7 @@ export function MacShell() {
   if (phase !== "ready") return <BootScreen />;
 
   return (
-    <div className={clsx("hh-app hh-mac", collapsed && "hh-mac--sb-collapsed", showDock && "hh-mac--dock", customChrome && "hh-mac--frameless")}>
+    <div className={clsx("hh-app hh-mac", collapsed && "hh-mac--sb-collapsed", showDock && !dockAutoHide && "hh-mac--dock", customChrome && "hh-mac--frameless")}>
       <MacSidebar />
       <div className="hh-mac__main">
         <MacTopBar />

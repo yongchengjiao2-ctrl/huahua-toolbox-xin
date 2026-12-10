@@ -1091,3 +1091,71 @@ button.hh-topbar__space:hover { background: rgba(255, 255, 255, 0.75); color: va
   background: rgba(16, 18, 25, 0.94);
   border-bottom-color: rgba(255, 255, 255, 0.06);
 }
+
+/* ---------------------------------------------------------------- 6.9.6 程序坞（重做） */
+.hh-mac--dock .hh-mac__main { padding-bottom: 76px; }
+.hh-dock2-trigger {
+  position: fixed; left: 20%; right: 20%; bottom: 0; height: 8px; z-index: 31;
+}
+.hh-dock2-zone {
+  position: fixed; left: 0; right: 0; bottom: 10px; z-index: 32;
+  display: flex; justify-content: center; pointer-events: none;
+  transition: transform 260ms var(--mac-ease, cubic-bezier(.2,.8,.2,1)), opacity 200ms;
+}
+.hh-dock2-zone.is-hidden { transform: translateY(calc(100% + 18px)); opacity: 0; }
+.hh-dock2 {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: 4px;
+  max-width: calc(100vw - 40px); overflow-x: auto; scrollbar-width: none;
+  padding: 6px 8px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter: saturate(170%) blur(24px);
+  border: 1px solid var(--border);
+  box-shadow: 0 14px 36px -14px rgba(60, 36, 10, 0.32), 0 1px 0 rgba(255, 255, 255, 0.6) inset;
+}
+.hh-dock2::-webkit-scrollbar { display: none; }
+.hh-dock2__sep { width: 1px; height: 30px; margin: 0 4px; background: var(--border-strong, var(--border)); flex-shrink: 0; }
+.hh-dock2__empty { font-size: 12px; color: var(--text-3); padding: 0 10px; white-space: nowrap; }
+.hh-dock2__item {
+  position: relative; flex-shrink: 0;
+  display: flex; align-items: center; gap: 0;
+  height: 44px; padding: 0 4px; border: none; border-radius: 13px;
+  background: transparent; color: var(--text); cursor: pointer;
+  transition: background 150ms, transform 150ms;
+}
+.hh-dock2__item:hover { background: var(--surface-hover, var(--surface-2)); transform: translateY(-2px); }
+.hh-dock2__tile {
+  width: 36px; height: 36px; border-radius: 11px; flex-shrink: 0;
+  display: grid; place-items: center;
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--c) 26%, transparent);
+  transition: background 150ms, color 150ms;
+}
+.hh-dock2__tile svg { width: 18px; height: 18px; stroke-width: 2; }
+.hh-dock2__label {
+  max-width: 0; overflow: hidden; white-space: nowrap;
+  font-size: 12.5px; font-weight: 600;
+  transition: max-width 220ms var(--mac-ease, ease), margin 220ms;
+}
+.hh-dock2__item:hover .hh-dock2__label { max-width: 120px; margin: 0 6px 0 8px; }
+/* 当前所在功能：实色图标 + 名称常显 + 底部高亮条，一眼看出选中的是哪个 */
+.hh-dock2__item.is-active { background: var(--accent-soft); }
+.hh-dock2__item.is-active .hh-dock2__tile {
+  color: #fff;
+  background: linear-gradient(145deg, var(--c), color-mix(in srgb, var(--c) 70%, #000 0%));
+  border-color: transparent;
+  box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--c) 70%, transparent);
+}
+.hh-dock2__item.is-active .hh-dock2__label { max-width: 120px; margin: 0 8px 0 8px; color: var(--accent-text); }
+.hh-dock2__dot {
+  position: absolute; left: 50%; bottom: -3px; width: 4px; height: 4px; margin-left: -2px;
+  border-radius: 99px; background: transparent;
+}
+.hh-dock2__item.is-running .hh-dock2__dot { background: var(--text-3); }
+.hh-dock2__item.is-active .hh-dock2__dot { width: 16px; margin-left: -8px; background: var(--accent); }
+[data-appearance="dark"] .hh-dock2 {
+  background: rgba(23, 26, 36, 0.9);
+  box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.6);
+}

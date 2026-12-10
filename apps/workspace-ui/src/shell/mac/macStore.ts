@@ -10,8 +10,20 @@ import { useTools } from "../useTools";
 export type ShellStyle = "mac" | "classic";
 
 const LS_STYLE = "huahua_shell_style_v2";
-const LS_DOCK_AUTOHIDE = "huahua_dock_autohide_v1";
-const LS_SHOW_DOCK = "huahua_show_dock_v1";
+// 6.9.6：程序坞默认常驻（自动向下隐藏），键名升级让老用户也默认开启
+const LS_DOCK_AUTOHIDE = "huahua_dock_autohide_v2";
+const LS_SHOW_DOCK = "huahua_show_dock_v2";
+const LS_DOCK_RECENT = "huahua_dock_recent_v1";
+const DOCK_RECENT_MAX = 12;
+
+function readRecent(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_DOCK_RECENT) || "[]");
+    return Array.isArray(raw) ? raw.filter((x) => typeof x === "string").slice(0, DOCK_RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
 
 function readLs(key: string, fallback: string) {
   try {
@@ -33,6 +45,10 @@ interface MacStore {
   dockAutoHide: boolean;
   showDock: boolean;
   setShowDock: (v: boolean) => void;
+  /** 用过的工具（最近使用在前），程序坞据此展示，可随时再次打开 */
+  dockRecent: string[];
+  touchDockRecent: (id: string) => void;
+  removeDockRecent: (id: string) => void;
   missionOpen: boolean;
   launchpadOpen: boolean;
   setShellStyle: (s: ShellStyle) => void;
@@ -52,8 +68,22 @@ applyShellAttr(readLs(LS_STYLE, "mac") === "classic" ? "classic" : "mac");
 
 export const useMac = create<MacStore>((set, get) => ({
   shellStyle: readLs(LS_STYLE, "mac") === "classic" ? "classic" : "mac",
-  dockAutoHide: readLs(LS_DOCK_AUTOHIDE, "0") === "1",
-  showDock: readLs(LS_SHOW_DOCK, "0") === "1",
+  dockAutoHide: readLs(LS_DOCK_AUTOHIDE, "1") === "1",
+  showDock: readLs(LS_SHOW_DOCK, "1") === "1",
+  dockRecent: readRecent(),
+  touchDockRecent: (id) => {
+    if (!id || id === "home") return;
+    const cur = get().dockRecent;
+    if (cur[0] === id) return;
+    const next = [id, ...cur.filter((x) => x !== id)].slice(0, DOCK_RECENT_MAX);
+    writeLs(LS_DOCK_RECENT, JSON.stringify(next));
+    set({ dockRecent: next });
+  },
+  removeDockRecent: (id) => {
+    const next = get().dockRecent.filter((x) => x !== id);
+    writeLs(LS_DOCK_RECENT, JSON.stringify(next));
+    set({ dockRecent: next });
+  },
   setShowDock: (v) => {
     writeLs(LS_SHOW_DOCK, v ? "1" : "0");
     set({ showDock: v });
