@@ -40,15 +40,11 @@
     </a>
 
     <nav class="nav-links" aria-label="主导航">
-      <a href="#groups">工作流空间</a>
-      <a href="#curated-vault">资产与 Skills 库</a>
+      <a href="#real-ui">界面一览</a>
       <a href="#store">功能模块</a>
-      <a href="#machine-verify">一机一码注册</a>
-      <a href="#modes">双模架构</a>
       <a href="#pricing">首月免费</a>
-      <a href="#faq">常见问题</a>
-      <a href="#contact">联系我们</a>
-      <button type="button" class="nav-link-btn" data-open-bug="1">🐞 Bug反馈</button>
+      <a href="#changelog">更新日志</a>
+      <a href="#faq">帮助</a>
       <button type="button" class="nav-mobile-only" data-open-auth="login">🔑 统一账号登录 / 注册</button>
       <button type="button" class="nav-mobile-only nav-mobile-cta" data-action="download-main">⬇ 下载客户端</button>
     </nav>
@@ -97,48 +93,36 @@
     <section class="hero">
       <div class="hero-copy">
         <div class="hero-pills reveal">
-          <a class="pill" href="#changelog"><span class="pill-dot"></span>花花工具箱 6.9.5 正式版 · 首月全功能免费开放（无积分制）· 内置千部拉片与实战 Skills <b>查看更新 →</b></a>
+          <a class="pill" href="#changelog"><span class="pill-dot"></span>6.9.5 正式版 · 暖白新界面 · 支持一键更新 <b>查看更新 →</b></a>
         </div>
         <h1 class="hero-title reveal">
           <span class="line">一部短剧的全部生产</span>
           <span class="line">在<span class="bloom">花花<svg viewBox="0 0 180 20" preserveAspectRatio="none"><path d="M4 15 C 46 3, 126 3, 176 12" /></svg></span>一次跑通</span>
         </h1>
         <p class="hero-sub reveal">
-          专为短剧与 AI 漫剧团队打造的一体化工业生产客户端。打通<b>前期选片、数据汇总、831 助手、原版 VSR 去字幕、FFmpeg+离线语音粗剪、后期成片与内置精选资产 Skill 库（1,019 部爆款拉片 + 333 种动画提示词 + 25 项实战 Skills）</b>；<b>🎁 首月全功能免费开放（当前无积分制）</b>，「花花画布」与「花花剪辑」专项开发中（敬请期待），网页端与 Windows 客户端版本及账号实时同步。
+          面向短剧与 AI 漫剧团队的 Windows 一体化创作台：选片、数据、去字幕、配音、分集、粗剪到成片，<b>一个客户端全部搞定</b>。首月全功能免费，无积分制。
         </p>
 
         <!-- 实时福利与上线状态条 -->
-        <div class="hero-tier-strip reveal" id="heroTierStrip" aria-label="首月福利与状态">
-          <span class="ts-item">内置 <b><span data-total>47</span></b> 项创作模块</span>
-          <span class="ts-sep">·</span>
-          <span class="ts-item ts-free">🎁 <b>首月全功能免费开放</b>（无积分制）</span>
-          <span class="ts-sep">·</span>
-          <span class="ts-item ts-trial"><b>1,019 部</b>爆款拉片 &amp; <b>333</b> 动画提示词</span>
-          <span class="ts-sep" hidden>·</span>
-          <span hidden><span id="heroFree">47</span><span id="heroTrial">0</span><span id="heroPaid">0</span></span>
-        </div>
+        <span hidden><span id="heroFree">47</span><span id="heroTrial">0</span><span id="heroPaid">0</span></span>
 
         <div class="hero-cta hero-cta-compact reveal">
           <button type="button" class="btn btn-accent btn-sm" data-action="download-main">
             <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16" /></svg>
             下载 Windows 客户端 (v6.9.5)
           </button>
-          <button type="button" class="btn btn-soft btn-sm" data-open-auth="login">统一账号登录 / 注册</button>
-          <a class="btn btn-ghost btn-sm" href="#curated-vault">浏览内置资产与 Skills 库 ↓</a>
+                    <a class="btn btn-ghost btn-sm" href="#real-ui">看看真实界面 ↓</a>
         </div>
         <ul class="hero-meta reveal">
           <li><svg viewBox="0 0 24 24"><path d="M3 5l8-1v8H3zM13 3.7L21 3v9h-8zM3 13h8v7l-8-1zM13 13h8v8l-8-1z"/></svg><span>Windows 10 / 11 · x64 唯一主客户端 (<span id="heroPkgSize">180.5 MB</span>)</span></li>
-          <li><svg viewBox="0 0 24 24"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></svg>启动自动检测更新 · 一键下载关窗重启新版</li>
-          <li><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>首月全功能免费 · 零积分消耗 · 双端账号互通</li>
+          <li><svg viewBox="0 0 24 24"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></svg>启动自动检查更新 · 断点续传一键升级</li>
+          <li><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>首月全功能免费 · 官网与客户端账号互通</li>
         </ul>
       </div>
 
       <!-- 交互式产品窗口（浮卡独立轨道，绝不遮挡标题栏） -->
       <div class="hero-visual reveal">
-        <div class="float-card fc-2">
-          <div class="fc-avatars"><i style="--c:#E2952C">花</i><i style="--c:#7C5CFF">剧</i><i style="--c:#12A672">漫</i></div>
-          <div><b>精选资产与 Skills 已内置</b><small>1,019 部拉片 · 333 提示词 · 四路横评</small></div>
-        </div>
+        
 
         <div class="app-window" id="appWindow">
           <div class="aw-bar">
@@ -161,10 +145,7 @@
           </div>
         </div>
 
-        <div class="float-card fc-1">
-          <span class="fc-ico">🎁</span>
-          <div><b>首月全功能免费</b><small>无积分制 · 目录保存一次即可</small></div>
-        </div>
+        
 
         <!-- 星尘金渐层小猫交互式桌宠（参考图四形象） -->
         <div class="hero-pet" id="heroPet" role="button" tabindex="0" aria-label="戳一戳金渐层小猫花花" title="戳一戳金渐层花花 🐾">
@@ -178,21 +159,18 @@
 
     <!-- ═════════ 实时产品数据（仅保留主程序核心指标） ═════════ -->
     <section class="stats" aria-label="产品数据">
-      <div class="stat"><b data-count="47" id="statTotal">47</b><span>项主程序内置工具</span></div>
-      <div class="stat"><b data-count="1019">1,019</b><span>部短剧与漫剧深度拉片解析</span></div>
-      <div class="stat"><b data-count="333">333</b><span>种可复用动画与视觉提示词</span></div>
-      <div class="stat"><b data-count="478" id="statPets">478</b><span>位陪伴桌宠角色</span></div>
+      <div class="stat"><b data-count="47" id="statTotal">47</b><span>项内置创作模块</span></div>
+      <div class="stat"><b data-count="1019">1,019</b><span>部爆款拉片解析</span></div>
+      <div class="stat"><b data-count="333">333</b><span>种动画视觉提示词</span></div>
+      <div class="stat"><b data-count="25">25</b><span>项实战创作 Skills</span></div>
+      <span hidden id="statPets">478</span>
       <span hidden id="statFree">47</span>
       <span hidden id="statPlugins">108</span>
     </section>
 
-    <!-- 模型跑马灯 -->
-    <section class="marquee" aria-label="支持的模型">
-      <div class="marquee-track" id="marquee"></div>
-    </section>
+    
 
-    <!-- ═════════ 八大真实工作流空间 Bento ═════════ -->
-    <!-- ═════════ 真实客户端界面 · 与桌面端 6.9.5 同步截图 ═════════ -->
+        <!-- ═════════ 真实客户端界面 · 与桌面端 6.9.5 同步截图 ═════════ -->
     <section class="section" id="real-ui">
       <div class="section-head reveal">
         <span class="eyebrow">真实客户端界面 · v6.9.5 同步</span>
@@ -213,56 +191,16 @@
       </div>
     </section>
 
-    <section class="section" id="groups">
-      <div class="section-head reveal">
-        <span class="eyebrow">真实客户端界面架构 · 八大创作空间</span>
-        <h2>打开软件，即是你的全流程片场</h2>
-        <p>完全对应花花工具箱客户端左侧导航栏的工作流分类。其中「花花画布」与「花花剪辑」正在专项开发中（敬请期待，后续在工具箱内点击直接弹出独立窗口），其余全部功能均已正式上线并首月免费开放。</p>
-      </div>
-      <div class="bento" id="bento"></div>
-    </section>
+    
 
-    <!-- ═════════ 花花内置精选资产与实战 Skills 库 ═════════ -->
-    <section class="section section-tint" id="curated-vault">
-      <div class="section-head reveal">
-        <span class="eyebrow">客户端本地内置 · 资产与 Skill 干货库</span>
-        <h2>25 项实战 Skills · 四路成片横评 · 1,019 部拉片 · 333 动画提示词</h2>
-        <p>所有核心创作 Skills、提示词词库与爆款拉片拆解报告均已离线内置到花花工具箱「资产与 Skill」模块中，打开客户端即可检索、复制或一键导入本地 AI 工具。</p>
-      </div>
-      <div class="reveal" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:16px;max-width:1180px;margin:0 auto">
-        <div style="padding:20px;border-radius:18px;background:var(--surface);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px">
-          <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:22px">🧩</span><span class="tag tag-new">25 项完整 Skills</span></div>
-          <h3 style="margin:4px 0 0;font-size:17px">短剧全流程 11 阶与兵器视觉 Skills</h3>
-          <p style="margin:0;font-size:13.5px;opacity:.82;line-height:1.6">内置小说拆书、15大题材钩子、去AI腔编剧、分镜调度、Seedance/Kling视频词、兵器视觉导演与肖像合规筛查 Skills。</p>
-          <span style="margin-top:auto;padding-top:8px;font-size:13px;font-weight:700;color:var(--accent)">支持一键导入本地 AI 工具</span>
-        </div>
-        <div style="padding:20px;border-radius:18px;background:var(--surface);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px">
-          <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:22px">📊</span><span class="tag tag-new">78 镜实证横评</span></div>
-          <h3 style="margin:4px 0 0;font-size:17px">四路短剧 Skills 真实成片测评</h3>
-          <p style="margin:0;font-size:13.5px;opacity:.82;line-height:1.6">同一剧本四套主流短剧 Skills 实测对比，完整收录 78 条生视频提示词、80 项角色场景提示词与防穿帮铁律。</p>
-          <span style="margin-top:auto;padding-top:8px;font-size:13px;font-weight:700;color:var(--accent)">客户端内置全量提示词对照</span>
-        </div>
-        <div style="padding:20px;border-radius:18px;background:var(--surface);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px">
-          <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:22px">🎬</span><span class="tag tag-free">1,019 部作品</span></div>
-          <h3 style="margin:4px 0 0;font-size:17px">1,019 部短剧与 AI 漫剧深度拉片</h3>
-          <p style="margin:0;font-size:13.5px;opacity:.82;line-height:1.6">涵盖红果 AI 漫剧 510 部、仿真人短剧 480 部与抖音超创 29 部，含万字逐集拆解报告与一键对标仿写指令。</p>
-          <span style="margin-top:auto;padding-top:8px;font-size:13px;font-weight:700;color:var(--accent)">离线检索与一键生成对标大纲</span>
-        </div>
-        <div style="padding:20px;border-radius:18px;background:var(--surface);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px">
-          <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:22px">✨</span><span class="tag tag-trial">333 + 480 词库</span></div>
-          <h3 style="margin:4px 0 0;font-size:17px">333 种动画运镜与 480 交互词典</h3>
-          <p style="margin:0;font-size:13.5px;opacity:.82;line-height:1.6">内置东方水墨、动态漫、代码动效与奥斯卡 98 部经典电影视觉提示词，以及 480 项 MIT 交互动效规范。</p>
-          <span style="margin-top:auto;padding-top:8px;font-size:13px;font-weight:700;color:var(--accent)">在「资产与 Skill」一键复制即用</span>
-        </div>
-      </div>
-    </section>
+    
 
     <!-- ═════════ 软件功能模块库 ═════════ -->
     <section class="section" id="store">
       <div class="section-head reveal">
         <span class="eyebrow">主程序内置模块 · <span data-total>47</span> 项</span>
-        <h2>首月全功能免费开放 · 无积分制</h2>
-        <p>除「花花画布」与「花花剪辑」灰态占位专项开发（敬请期待）外，其余全部已上线模块在首月免费期内均零积分、不限次免费开放使用。</p>
+        <h2>全部功能，一个客户端</h2>
+        <p>按创作阶段分组，点开任意模块查看说明。「花花画布」「花花剪辑」开发中，其余模块已全部上线。</p>
         <div class="section-actions">
           <span class="sync-badge" id="storeSyncBadge">✦ 全部内置模块已与客户端 6.9.5 同步就绪</span>
         </div>
@@ -289,76 +227,9 @@
       </div>
     </section>
 
-    <!-- ═════════ 双模架构 ═════════ -->
-    <section class="section" id="modes">
-      <div class="modes reveal">
-        <div class="modes-copy">
-          <span class="eyebrow">本机优先 · 团队云端协同</span>
-          <h2>单兵离线高速出片，<br/>剧组云端实时协同</h2>
-          <p class="modes-desc" id="modeDesc"></p>
-          <div class="mode-toggle" id="modeToggle" role="tablist">
-            <button type="button" class="active" data-mode="local">🖥 本机微内核</button>
-            <button type="button" data-mode="server">☁ 云端服务器</button>
-            <i></i>
-          </div>
-          <ul class="mode-points" id="modePoints"></ul>
-        </div>
-        <div class="modes-diagram" id="modeDiagram">
-          <svg viewBox="0 0 520 380" class="diagram-lines" aria-hidden="true">
-            <path id="ln1" d="M260 190 L110 80" /><path id="ln2" d="M260 190 L410 80" />
-            <path id="ln3" d="M260 190 L110 300" /><path id="ln4" d="M260 190 L410 300" />
-          </svg>
-          <div class="node node-center"><b>core-engine</b><small id="nodeMode">--mode local</small></div>
-          <div class="node n1"><b id="n1t">桌面壳</b><small id="n1s">WebView2</small></div>
-          <div class="node n2"><b id="n2t">本机数据</b><small id="n2s">%LOCALAPPDATA%</small></div>
-          <div class="node n3"><b id="n3t">离线租约</b><small id="n3s">Ed25519 验签</small></div>
-          <div class="node n4"><b id="n4t"><span data-total>44</span> 项模块</b><small id="n4s">主程序一体化内置</small></div>
-        </div>
-      </div>
-    </section>
+    
 
-    <!-- ═════════ 一机一码 · 注册绑定验证码生成 ═════════ -->
-    <section class="section section-tint" id="machine-verify">
-      <div class="section-head reveal">
-        <span class="eyebrow">一机一码安全注册</span>
-        <h2>获取客户端注册绑定验证码</h2>
-        <p>在花花工具箱客户端注册页复制您的本机设备码（<code>HHM-...</code>），粘贴至下方即可生成 15 分钟有效的专属绑定验证码（<code>HHV-...</code>），返回客户端输入即刻完成注册与绑定。</p>
-      </div>
-      <div
-        class="reveal"
-        style="max-width:560px;margin:0 auto;padding:22px 24px;border-radius:18px;background:var(--surface);border:1px solid var(--line);box-shadow:0 14px 34px -16px rgba(0,0,0,0.32)"
-      >
-        <form id="mvForm" style="display:flex;flex-direction:column;gap:12px">
-          <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">
-            <span>客户端本机码（Machine ID）</span>
-            <input
-              id="mvMachineInput"
-              type="text"
-              autocomplete="off"
-              placeholder="例如：HHM-XXXX-XXXX-XXXX-XXXX"
-              style="width:100%;box-sizing:border-box;padding:11px 13px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px;letter-spacing:0.04em"
-            />
-          </label>
-          <button type="submit" class="btn btn-accent btn-sm" id="mvIssueBtn" style="width:100%;justify-content:center;height:40px">
-            匹配本机码并生成注册验证码
-          </button>
-        </form>
-
-        <div
-          id="mvResultBox"
-          hidden
-          style="margin-top:14px;padding:14px 16px;border-radius:12px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.42)"
-        >
-          <div style="font-size:12px;opacity:0.8;margin-bottom:6px">您的专属注册绑定验证码（15 分钟内有效）：</div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-            <code id="mvCodeOut" style="font-size:20px;font-weight:800;letter-spacing:0.1em;font-family:ui-monospace,SFMono-Regular,Consolas,monospace"></code>
-            <button type="button" class="btn btn-ink btn-xs" id="mvCopyBtn">复制验证码</button>
-          </div>
-        </div>
-
-        <p id="mvMsg" style="margin:10px 0 0;font-size:12.5px;min-height:18px;opacity:0.86"></p>
-      </div>
-    </section>
+    
 
     <!-- ═════════ 首月免费权益与后续会员规划 ═════════ -->
     <section class="section" id="pricing">
@@ -391,6 +262,7 @@
         <h2>一路迭代进化</h2>
       </div>
       <ol class="timeline" id="timeline"></ol>
+      <div class="tl-more-wrap"><button type="button" class="btn btn-ghost btn-sm" id="timelineMore">查看全部历史版本 ↓</button></div>
     </section>
 
     <!-- ═════════ FAQ ═════════ -->
@@ -412,6 +284,41 @@
         <h2 id="contactSectionTitle">随时找到站长，问题实时响应</h2>
         <p id="contactSectionDesc">无论是软件使用疑问、一机一码绑定、Bug 反馈还是短剧团队部署合作，您都可以通过实时在线客服或官方渠道直接联系我们。</p>
       </div>
+
+      <details class="mv-fold reveal" id="machine-verify">
+        <summary><span>🔐 一机一码：获取客户端注册绑定验证码</span><small>在客户端注册页复制本机码（HHM-...），粘贴到这里生成 15 分钟有效的验证码（HHV-...）</small></summary>
+        <div class="mv-fold-body">
+        <form id="mvForm" style="display:flex;flex-direction:column;gap:12px">
+          <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">
+            <span>客户端本机码（Machine ID）</span>
+            <input
+              id="mvMachineInput"
+              type="text"
+              autocomplete="off"
+              placeholder="例如：HHM-XXXX-XXXX-XXXX-XXXX"
+              style="width:100%;box-sizing:border-box;padding:11px 13px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px;letter-spacing:0.04em"
+            />
+          </label>
+          <button type="submit" class="btn btn-accent btn-sm" id="mvIssueBtn" style="width:100%;justify-content:center;height:40px">
+            匹配本机码并生成注册验证码
+          </button>
+        </form>
+
+        <div
+          id="mvResultBox"
+          hidden
+          style="margin-top:14px;padding:14px 16px;border-radius:12px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.42)"
+        >
+          <div style="font-size:12px;opacity:0.8;margin-bottom:6px">您的专属注册绑定验证码（15 分钟内有效）：</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <code id="mvCodeOut" style="font-size:20px;font-weight:800;letter-spacing:0.1em;font-family:ui-monospace,SFMono-Regular,Consolas,monospace"></code>
+            <button type="button" class="btn btn-ink btn-xs" id="mvCopyBtn">复制验证码</button>
+          </div>
+        </div>
+
+        <p id="mvMsg" style="margin:10px 0 0;font-size:12.5px;min-height:18px;opacity:0.86"></p>
+        </div>
+      </details>
 
       <div class="contact-layout reveal">
         <!-- 左：官方联系渠道卡 -->
@@ -515,7 +422,7 @@
         <img class="final-cat-avatar" src="assets/brand/huahua-stardust-cat.png?v=20261209b" width="52" height="52" alt="花花小猫" draggable="false" />
         <div class="final-compact-copy">
           <h2>花花工具箱 6.9.5 Windows 主程序下载</h2>
-          <p>首月全功能免费开放（无积分制） · 内置 1,019 部拉片与 333 动画提示词 · 网页与桌面端同步更新</p>
+          <p>Windows 10 / 11 x64 · 已安装用户在客户端内即可一键更新</p>
           <div class="final-meta-row">
             <span class="final-meta" id="finalMeta"></span>
             <button type="button" class="sha-copy-btn" id="copyShaBtn" title="点击复制完整 SHA-256 校验码">SHA-256: <code id="finalShaShort">实时校验就绪</code> · 复制</button>
@@ -541,10 +448,10 @@
           <span class="brand-sub">短剧漫剧 · 工业化创作台</span>
         </span>
       </div>
-      <p>专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，首月全功能免费开放（无积分制），本地内置 25 项实战 Skills、1,019 部拉片解析与 333 种动画提示词库。</p>
+      <p>短剧与 AI 漫剧团队的一体化创作台。首月全功能免费，无积分制。</p>
     </div>
     <div class="footer-cols">
-      <div><b>产品与生态</b><a href="#groups">八大工作流空间</a><a href="#store">功能模块（<span data-total>47</span> 项）</a><a href="#curated-vault">内置资产与 Skills 库</a></div>
+      <div><b>产品</b><a href="#real-ui">真实界面</a><a href="#store">功能模块（<span data-total>47</span> 项）</a><a href="#changelog">更新日志</a></div>
       <div><b>账号与注册</b><a href="#machine-verify">一机一码绑定验证</a><a href="#login" data-open-auth="login">统一账号登录</a><a href="#register" data-open-auth="register">免费注册新账号</a></div>
       <div><b>帮助与支持</b><a href="#contact">联系我们</a><a href="#bug" data-open-bug="1">Bug 反馈与回执</a><a href="#support" data-open-support="1">实时在线客服</a></div>
     </div>

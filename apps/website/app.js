@@ -786,7 +786,7 @@
 
   /* ───────── 模型跑马灯 ───────── */
   const mq = HH.models.map(m => `<span>${esc(m)}</span>`).join('');
-  $('#marquee').innerHTML = mq + mq;
+  if ($('#marquee')) $('#marquee').innerHTML = mq + mq;
 
   /* ───────── 动态视图同步刷新（核心） ───────── */
   function fillTemplate(str, m) {
@@ -822,6 +822,7 @@
   }
 
   function renderBento() {
+    if (!$('#bento')) return;
     $('#bento').innerHTML = HH.groups.map((g, i) => {
       const list = HH.tools.filter(t => t.g === g.id);
       const comingN = list.filter(t => t.comingSoon).length;
@@ -837,7 +838,7 @@
         <span class="bento-arrow">→</span></button>`;
     }).join('');
   }
-  $('#bento').addEventListener('click', e => {
+  $('#bento') && $('#bento').addEventListener('click', e => {
     const c = e.target.closest('.bento-card');
     if (!c) return;
     storeState.group = c.dataset.group;
@@ -897,7 +898,20 @@
     $$('#filterChips .chip').forEach(c => c.classList.toggle('active', c.dataset.filter === storeState.filter));
 
     const list = base.filter(t => storeState.group === 'all' || t.g === storeState.group);
-    $('#toolGrid').innerHTML = list.map((t, i) => {
+    const STORE_PREVIEW = 12;
+    const collapsed = !storeState.showAll && !storeState.q && storeState.group === 'all' && list.length > STORE_PREVIEW;
+    const shownList = collapsed ? list.slice(0, STORE_PREVIEW) : list;
+    let moreWrap = $('#storeMoreWrap');
+    if (!moreWrap) {
+      moreWrap = document.createElement('div');
+      moreWrap.id = 'storeMoreWrap'; moreWrap.className = 'tl-more-wrap';
+      moreWrap.innerHTML = '<button type="button" class="btn btn-ghost btn-sm" id="storeMoreBtn"></button>';
+      $('#toolGrid').after(moreWrap);
+      $('#storeMoreBtn').addEventListener('click', () => { storeState.showAll = !storeState.showAll; renderStore(); if (!storeState.showAll) $('#store').scrollIntoView({ behavior: 'smooth' }); });
+    }
+    moreWrap.hidden = !(collapsed || (storeState.showAll && !storeState.q && storeState.group === 'all' && list.length > STORE_PREVIEW));
+    $('#storeMoreBtn').textContent = collapsed ? `展开全部 ${list.length} 个模块 ↓` : '收起 ↑';
+    $('#toolGrid').innerHTML = shownList.map((t, i) => {
       const goText = t.comingSoon ? '敬请期待' : ((t.unlockTier === 'paid_only' && !isToolUnlocked(t)) ? '会员解锁' : '查看详情');
       const footLeft = t.comingSoon ? `${esc(G[t.g].name)} · 敬请期待（深度打磨中）` : `${esc(G[t.g].name)} · 首月免费内置`;
       return `<article class="tool-card" tabindex="0" data-open="${esc(t.id)}" style="--gc:${G[t.g].color};animation-delay:${Math.min(i, 12) * 30}ms${t.comingSoon ? ';opacity:0.56;filter:grayscale(0.88)' : ''}">
@@ -1032,9 +1046,18 @@
     if (open) { it.classList.add('open'); q.setAttribute('aria-expanded', 'true'); }
   });
 
-  $('#timeline').innerHTML = HH.changelog.map(c =>
-    `<li class="tl-item reveal"><div class="tl-date"><b>v${esc(c.ver)}</b><small>${esc(c.date)}</small></div><div class="tl-card"><h4>${esc(c.title)}</h4><ul>${c.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div></li>`
+  const tlEl = $('#timeline'), tlMore = $('#timelineMore');
+  tlEl.innerHTML = HH.changelog.map((c, idx) =>
+    `<li class="tl-item reveal${idx >= 3 ? ' tl-old' : ''}"><div class="tl-date"><b>v${esc(c.ver)}</b><small>${esc(c.date)}</small></div><div class="tl-card"><h4>${esc(c.title)}</h4><ul>${c.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div></li>`
   ).join('');
+  if (tlMore) {
+    if (HH.changelog.length <= 3) tlMore.parentElement.hidden = true;
+    tlMore.addEventListener('click', () => {
+      const open = tlEl.classList.toggle('tl-all');
+      tlMore.textContent = open ? '收起历史版本 ↑' : '查看全部历史版本 ↓';
+      if (open) $$('.tl-old', tlEl).forEach(el => el.classList.add('in'));
+    });
+  }
 
   /* ───────── 统一刷新入口 ───────── */
   let currentDrawerToolId = null;
@@ -1049,7 +1072,7 @@
     renderDL();
     renderPlansAndFaq();
     updateMainPackageMeta();
-    setMode($('.modes').dataset.mode || 'local');
+    if ($('.modes')) setMode($('.modes').dataset.mode || 'local');
     if (drawer.classList.contains('show') && currentDrawerToolId) {
       const sig = toolDrawerSig(T[currentDrawerToolId]);
       if (sig !== currentDrawerSig) openTool(currentDrawerToolId, false);
@@ -2517,8 +2540,10 @@
     });
     $('#modePoints').innerHTML = d.points.map((p, i) => `<li style="animation-delay:${i * 65}ms">${esc(p)}</li>`).join('');
   }
-  $('#modeToggle').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
-  addEventListener('resize', () => setMode($('.modes').dataset.mode || 'local'));
+  if ($('#modeToggle')) {
+    $('#modeToggle').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
+    addEventListener('resize', () => setMode($('.modes').dataset.mode || 'local'));
+  }
 
   /* ───────── 命令面板 (Ctrl + K) ───────── */
   const palette = $('#palette'), pIn = $('#paletteInput'), pList = $('#paletteList');
@@ -2590,7 +2615,7 @@
   const secObs = new IntersectionObserver(es => es.forEach(en => {
     if (en.isIntersecting) $$('.nav-links a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + en.target.id));
   }), { rootMargin: '-45% 0px -50% 0px' });
-  ['groups', 'store', 'machine-verify', 'modes', 'pricing', 'changelog', 'faq', 'contact'].forEach(id => {
+  ['real-ui', 'store', 'pricing', 'changelog', 'faq'].forEach(id => {
     const el = document.getElementById(id);
     if (el) secObs.observe(el);
   });
@@ -2673,6 +2698,7 @@
     if (location.hash === '#machine-verify' || qMid) {
       const sec = document.getElementById('machine-verify');
       if (sec) {
+        if (sec.tagName === 'DETAILS') sec.open = true;
         $$('.reveal', sec).forEach(el => el.classList.add('in'));
         setTimeout(() => sec.scrollIntoView({ behavior: 'smooth', block: 'center' }), 220);
       }
