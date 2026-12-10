@@ -1,5 +1,5 @@
 param(
-    [string]$AppVersion = "6.9.1"
+    [string]$AppVersion = "6.9.2"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -136,30 +136,7 @@ $shellExe = Join-Path $stageApp "HuahuaToolbox.exe"
     @shellSrcFiles
 if ($LASTEXITCODE -ne 0) { throw "Desktop Shell (.NET Framework 4.8 / C# 5.0 /warn:4 /warnaserror+) 编译失败" }
 
-# Build standalone HuahuaCanvas.exe (+ backward-compatible HuahuaYingce.exe alias & dist\HuahuaCanvas-x64.exe)
-$yingceLauncherSrc = Join-Path $root "packaging\installer-src\YingceLauncherProgram.cs"
-$canvasLauncherExe = Join-Path $stageApp "HuahuaCanvas.exe"
-$yingceLauncherExe = Join-Path $stageApp "HuahuaYingce.exe"
-& $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
-    /win32icon:"$iconPath" `
-    /out:"$canvasLauncherExe" `
-    /r:System.dll /r:System.Windows.Forms.dll `
-    "$yingceLauncherSrc"
-if ($LASTEXITCODE -ne 0) { throw "独立花花画布启动器 HuahuaCanvas.exe 编译失败" }
-Copy-Item $canvasLauncherExe $yingceLauncherExe -Force
-Copy-Item $canvasLauncherExe (Join-Path $distDir "HuahuaCanvas-x64.exe") -Force
-
-# Build standalone HuahuaEdit.exe (independent taskbar AI editing studio launcher)
-$editLauncherSrc = Join-Path $root "packaging\installer-src\HuahuaEditLauncherProgram.cs"
-if (Test-Path $editLauncherSrc) {
-    $editLauncherExe = Join-Path $stageApp "HuahuaEdit.exe"
-    & $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
-        /win32icon:"$iconPath" `
-        /out:"$editLauncherExe" `
-        /r:System.dll /r:System.Windows.Forms.dll `
-        "$editLauncherSrc"
-    if ($LASTEXITCODE -ne 0) { throw "独立花花剪辑启动器 HuahuaEdit.exe 编译失败" }
-}
+# Single unified desktop client (HuahuaToolbox.exe): do not package standalone HuahuaCanvas.exe / HuahuaEdit.exe launchers
 
 # Build standalone HuahuaAdmin.exe (+ dist\HuahuaAdmin-x64.exe) webmaster desktop direct-login console
 $adminConsoleSrc = Join-Path $root "packaging\installer-src\AdminConsoleProgram.cs"

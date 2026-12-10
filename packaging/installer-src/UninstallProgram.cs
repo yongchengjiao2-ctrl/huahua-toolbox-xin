@@ -21,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.1.0")]
-[assembly: AssemblyFileVersion("6.9.1.0")]
+[assembly: AssemblyVersion("6.9.2.0")]
+[assembly: AssemblyFileVersion("6.9.2.0")]
 
 namespace HuahuaUninstall
 {
@@ -363,6 +363,10 @@ namespace HuahuaUninstall
             {
                 TryDeleteShortcutIfTargetUnder(Path.Combine(desktop, ShortcutDisplayName + ".lnk"), prefix);
                 TryDeleteShortcutIfTargetUnder(Path.Combine(desktop, LegacyShortcutDisplayName + ".lnk"), prefix);
+                TryDeleteShortcutIfTargetUnder(Path.Combine(desktop, "花花画布.lnk"), prefix);
+                TryDeleteShortcutIfTargetUnder(Path.Combine(desktop, "花花剪辑.lnk"), prefix);
+                TryDeleteShortcutIfTargetUnder(Path.Combine(desktop, "花花影策.lnk"), prefix);
+                TryDeleteShortcutIfTargetUnder(Path.Combine(desktop, "影策画布.lnk"), prefix);
             }
 
             string programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
@@ -374,6 +378,10 @@ namespace HuahuaUninstall
                     if (Directory.Exists(groupDir))
                     {
                         TryDeleteShortcutIfTargetUnder(Path.Combine(groupDir, grpName + ".lnk"), prefix);
+                        TryDeleteShortcutIfTargetUnder(Path.Combine(groupDir, "花花画布.lnk"), prefix);
+                        TryDeleteShortcutIfTargetUnder(Path.Combine(groupDir, "花花剪辑.lnk"), prefix);
+                        TryDeleteShortcutIfTargetUnder(Path.Combine(groupDir, "花花影策.lnk"), prefix);
+                        TryDeleteShortcutIfTargetUnder(Path.Combine(groupDir, "影策画布.lnk"), prefix);
                         TryDeleteShortcutIfTargetUnder(Path.Combine(groupDir, "卸载 " + grpName + ".lnk"), prefix);
                         TryRemoveEmptyRoot(groupDir);
                     }

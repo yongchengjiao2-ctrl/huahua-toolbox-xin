@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_VERSION="${1:-6.9.1}"
+APP_VERSION="${1:-6.9.2}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 STAGE_ROOT="$ROOT/build/stage"
@@ -25,7 +25,7 @@ for req_asset in "$ICON_PATH" "$BRAND_ABOUT_PNG" "$BRAND_LOGO_PNG" "$BRAND_WAVE_
   fi
 done
 
-rm -rf "$STAGE_ROOT" "$CS_BUILD_TMP"
+rm -rf "$STAGE_ROOT" "$CS_BUILD_TMP" "$DIST_DIR"
 mkdir -p "$STAGE_APP" "$STAGE_X64" "$DIST_DIR" "$CS_BUILD_TMP"
 
 echo "=== [1/5] Cross-compiling Go core-engine ($APP_VERSION) for Windows x64 + Linux amd64 ==="
@@ -38,7 +38,7 @@ echo "=== [1/5] Cross-compiling Go core-engine ($APP_VERSION) for Windows x64 + 
 )
 
 echo "=== [2/5] Cross-compiling .NET Framework 4.8 Windows x64 executables ==="
-# 2a. HuahuaToolbox.exe
+# 2a. HuahuaToolbox.exe (Single unified desktop client; 花花画布 & 花花剪辑 open as independent child windows inside HuahuaToolbox.exe)
 dotnet build "$ROOT/apps/desktop-shell/HuahuaToolboxV6.csproj" -c Release -p:TreatWarningsAsErrors=true --nologo
 cp -f "$ROOT/apps/desktop-shell/bin/Release/net48/HuahuaToolbox.exe" "$STAGE_APP/HuahuaToolbox.exe"
 
@@ -77,19 +77,7 @@ EOF
   cp -f "$proj_dir/bin/Release/net48/$name.exe" "$out_exe"
 }
 
-# 2c. HuahuaCanvas.exe + backward-compatible HuahuaYingce.exe + dist/HuahuaCanvas-x64.exe
-build_single_net48 "HuahuaCanvas" \
-  "$ROOT/packaging/installer-src/YingceLauncherProgram.cs" \
-  "$STAGE_APP/HuahuaCanvas.exe"
-cp -f "$STAGE_APP/HuahuaCanvas.exe" "$STAGE_APP/HuahuaYingce.exe"
-cp -f "$STAGE_APP/HuahuaCanvas.exe" "$DIST_DIR/HuahuaCanvas-x64.exe"
-
-# 2d. HuahuaEdit.exe
-build_single_net48 "HuahuaEdit" \
-  "$ROOT/packaging/installer-src/HuahuaEditLauncherProgram.cs" \
-  "$STAGE_APP/HuahuaEdit.exe"
-
-# 2e. HuahuaAdmin.exe + dist/HuahuaAdmin-x64.exe
+# 2c. HuahuaAdmin.exe + dist/HuahuaAdmin-x64.exe (Webmaster console, no user desktop shortcut)
 build_single_net48 "HuahuaAdmin" \
   "$ROOT/packaging/installer-src/AdminConsoleProgram.cs" \
   "$STAGE_APP/HuahuaAdmin.exe" \
@@ -165,8 +153,6 @@ required_rels = [
     "core-engine.exe",
     "HuahuaToolbox.exe",
     "HuahuaFilm.exe",
-    "HuahuaYingce.exe",
-    "HuahuaEdit.exe",
     "HuahuaAdmin.exe",
     "LibVLCSharp.dll",
     "LibVLCSharp.WinForms.dll",

@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.1.0")]
-[assembly: AssemblyFileVersion("6.9.1.0")]
+[assembly: AssemblyVersion("6.9.2.0")]
+[assembly: AssemblyFileVersion("6.9.2.0")]
 
 namespace HuahuaSetup
 {
@@ -725,6 +725,10 @@ namespace HuahuaSetup
                 string mainExePath = Path.Combine(targetDir, "HuahuaToolbox.exe");
                 string uninstExePath = Path.Combine(targetDir, "Uninstall.exe");
 
+                // Single desktop app architecture: always clean up obsolete standalone shortcuts & launchers
+                // (花花画布 / 花花剪辑 open as child windows inside 花花工具箱 once development completes)
+                CleanupObsoleteStandaloneShortcutsAndLaunchers(targetDir);
+
                 if (createDesktopShortcut)
                 {
                     string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
@@ -736,26 +740,6 @@ namespace HuahuaSetup
                             targetDir,
                             mainExePath,
                             "启动 花花工具箱（本机与云端双模创作工作台）");
-                        string canvasExePath = Path.Combine(targetDir, "HuahuaCanvas.exe");
-                        if (File.Exists(canvasExePath))
-                        {
-                            CreateShortcut(
-                                Path.Combine(desktopDir, "花花画布.lnk"),
-                                canvasExePath,
-                                targetDir,
-                                canvasExePath,
-                                "启动 花花画布（独立任务栏 AI 漫剧与影视无限画布）");
-                        }
-                        string editExePath = Path.Combine(targetDir, "HuahuaEdit.exe");
-                        if (File.Exists(editExePath))
-                        {
-                            CreateShortcut(
-                                Path.Combine(desktopDir, "花花剪辑.lnk"),
-                                editExePath,
-                                targetDir,
-                                editExePath,
-                                "启动 花花剪辑（独立任务栏 AI 剪辑工作台）");
-                        }
                     }
                 }
 
@@ -772,26 +756,6 @@ namespace HuahuaSetup
                             targetDir,
                             mainExePath,
                             "启动 花花工具箱");
-                        string canvasExePath = Path.Combine(targetDir, "HuahuaCanvas.exe");
-                        if (File.Exists(canvasExePath))
-                        {
-                            CreateShortcut(
-                                Path.Combine(groupDir, "花花画布.lnk"),
-                                canvasExePath,
-                                targetDir,
-                                canvasExePath,
-                                "启动 花花画布");
-                        }
-                        string editExePath = Path.Combine(targetDir, "HuahuaEdit.exe");
-                        if (File.Exists(editExePath))
-                        {
-                            CreateShortcut(
-                                Path.Combine(groupDir, "花花剪辑.lnk"),
-                                editExePath,
-                                targetDir,
-                                editExePath,
-                                "启动 花花剪辑");
-                        }
                         CreateShortcut(
                             Path.Combine(groupDir, "卸载 " + ShortcutDisplayName + ".lnk"),
                             uninstExePath,
@@ -806,6 +770,56 @@ namespace HuahuaSetup
             }
         }
 
+        private static void CleanupObsoleteStandaloneShortcutsAndLaunchers(string targetDir)
+        {
+            string[] obsoleteLaunchers = new string[] { "HuahuaCanvas.exe", "HuahuaYingce.exe", "HuahuaEdit.exe" };
+            if (!string.IsNullOrEmpty(targetDir))
+            {
+                for (int i = 0; i < obsoleteLaunchers.Length; i++)
+                {
+                    string p = Path.Combine(targetDir, obsoleteLaunchers[i]);
+                    try
+                    {
+                        if (File.Exists(p))
+                        {
+                            File.SetAttributes(p, FileAttributes.Normal);
+                            File.Delete(p);
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            string[] obsoleteShortcuts = new string[] { "花花画布.lnk", "花花剪辑.lnk", "花花影策.lnk", "影策画布.lnk" };
+            string[] shortcutFolders = new string[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+                string.IsNullOrEmpty(Environment.GetFolderPath(Environment.SpecialFolder.Programs))
+                    ? ""
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), ShortcutDisplayName)
+            };
+
+            for (int d = 0; d < shortcutFolders.Length; d++)
+            {
+                string dir = shortcutFolders[d];
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                for (int s = 0; s < obsoleteShortcuts.Length; s++)
+                {
+                    string lnk = Path.Combine(dir, obsoleteShortcuts[s]);
+                    try
+                    {
+                        if (File.Exists(lnk))
+                        {
+                            File.SetAttributes(lnk, FileAttributes.Normal);
+                            File.Delete(lnk);
+                        }
+                    }
+                    catch { }
+                }
+            }
+        }
+
         private static void WriteUninstallRegistry(string targetDir, int estimatedSizeKB)
         {
             using (RegistryKey key = Registry.CurrentUser.CreateSubKey(UninstallRegSubKey))
@@ -815,7 +829,7 @@ namespace HuahuaSetup
                 string uninstallExe = Path.Combine(targetDir, "Uninstall.exe");
 
                 key.SetValue("DisplayName", ShortcutDisplayName, RegistryValueKind.String);
-                key.SetValue("DisplayVersion", "6.9.1", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", "6.9.2", RegistryValueKind.String);
                 key.SetValue("Publisher", "Huahua Studio", RegistryValueKind.String);
                 key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", mainExe, RegistryValueKind.String);
@@ -2865,8 +2879,6 @@ namespace HuahuaSetup
             new CompanionOptionDef(new string[] { "ffmpeg" }, "FFmpeg 音视频核心", true),
             new CompanionOptionDef(new string[] { "tts1" }, "TTS配音1 (Index-TTS2)", true),
             new CompanionOptionDef(new string[] { "tts2" }, "TTS配音2 (VoxCPM2)", true),
-            new CompanionOptionDef(new string[] { "huahua-edit" }, "花花剪辑增强包", true),
-            new CompanionOptionDef(new string[] { "yingce" }, "影策无限画布", true),
             new CompanionOptionDef(new string[] { "lx-music" }, "洛雪音乐桌面端", true),
             new CompanionOptionDef(new string[] { "libvlc" }, "花花影视 (LibVLC)", true),
             new CompanionOptionDef(new string[] { "pet-library", "arcade" }, "桌宠与单机游戏扩展包", true)

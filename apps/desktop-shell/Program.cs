@@ -22,8 +22,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.1.0")]
-[assembly: AssemblyFileVersion("6.9.1.0")]
+[assembly: AssemblyVersion("6.9.2.0")]
+[assembly: AssemblyFileVersion("6.9.2.0")]
 
 namespace HuahuaToolboxV6
 {
@@ -450,13 +450,7 @@ namespace HuahuaToolboxV6
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            if (keyData == (Keys.Control | Keys.Shift | Keys.E))
-            {
-                if (EnsureCodexEditHost().HandleGlobalShortcutKey(keyData))
-                {
-                    return true;
-                }
-            }
+            // 花花剪辑当前处于专项开发中（敬请期待），暂不响应全局 Ctrl+Shift+E 唤起独立窗口
             if (keyData == (Keys.Control | Keys.Shift | Keys.A))
             {
                 if (EnsurePetAgentHost().HandleShortcutKey(keyData))
@@ -752,7 +746,7 @@ namespace HuahuaToolboxV6
                 {
                     queryParts.Add("remoteServer=" + Uri.EscapeDataString(remotePreset.Trim()));
                 }
-                queryParts.Add("_hhv=6.9.1");
+                queryParts.Add("_hhv=6.9.2");
                 if (queryParts.Count > 0)
                 {
                     targetUrl = targetUrl + "?" + string.Join("&", queryParts.ToArray());
