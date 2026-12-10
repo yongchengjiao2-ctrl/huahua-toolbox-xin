@@ -1,0 +1,78 @@
+# 自动发版：推送 v* 版本标签（如 v6.9.7）或在 Actions 页面手动运行，
+# GitHub 会自动打包安装版 / 绿色版 / 后台管理，并创建（或更新）同名 Release 上传三个文件。
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（不带 v，例如 6.9.7）"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 解析版本号
+        id: ver
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            v="${{ github.event.inputs.version }}"
+          else
+            v="${GITHUB_REF_NAME#v}"
+          fi
+          v="${v#v}"
+          if ! echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "版本号格式不正确：$v（应为 6.9.7 这种格式）" >&2
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/core-engine/go.mod
+          cache-dependency-path: services/core-engine/go.sum
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: 打包安装包
+        run: bash packaging/build-installer-linux.sh "${{ steps.ver.outputs.version }}"
+
+      - name: 创建或更新 Release 并上传安装包
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        shell: bash
+        run: |
+          cd build/dist
+          files="HuahuaToolbox-Setup-x64.exe HuahuaToolbox-Green-Win64.zip HuahuaAdmin-x64.exe"
+          {
+            echo "## 花花工具箱 v$VERSION 正式版"
+            echo
+            echo "### 安装包校验信息 (SHA-256)"
+            for f in $files; do echo "- \`$f\`: \`$(sha256sum "$f" | cut -d' ' -f1)\`"; done
+          } > notes.md
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" $files --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" $files --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "花花工具箱 v$VERSION 正式版" --notes-file notes.md --latest
+          fi
