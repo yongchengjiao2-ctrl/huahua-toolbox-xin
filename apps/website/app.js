@@ -2670,7 +2670,8 @@
       const title = btn.querySelector('b') ? btn.querySelector('b').textContent : '';
       img.style.opacity = '0.35';
       img.onload = () => { img.style.opacity = '1'; };
-      img.src = 'assets/screens/' + btn.dataset.shot + '.jpg?v=20261210';
+      img.onerror = () => { img.style.opacity = '1'; };
+      img.src = 'assets/screens/' + btn.dataset.shot + '.jpg?v=6.9.5';
       img.alt = '花花工具箱客户端「' + title + '」界面截图';
       if (cap) cap.textContent = '花花工具箱 · ' + title;
     }));
