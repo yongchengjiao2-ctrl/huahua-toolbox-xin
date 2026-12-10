@@ -1530,7 +1530,7 @@ func (s *Service) EnsureMinimumRelease(minVersion, localInstallerPath, cdnDownlo
 
 	relNotes := strings.TrimSpace(notes)
 	if relNotes == "" {
-		relNotes = fmt.Sprintf("花花工具箱 v%s 正式版：官网与桌面端版本实时同步、首月全功能免费开放（无积分制）、接入 www.aiyou.love 生态站与多项体验升级。", ver)
+		relNotes = fmt.Sprintf("花花工具箱 v%s 正式版：官网与桌面端版本实时同步、首月全功能免费开放（无积分制）、内置 1019+ 爆款拉片与 333 动画视觉提示词及实战 Skills 库。", ver)
 	}
 
 	_, _ = s.UpsertSoftwareRelease(SoftwareRelease{

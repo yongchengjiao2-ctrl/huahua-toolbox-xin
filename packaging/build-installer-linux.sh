@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_VERSION="${1:-6.9.2}"
+APP_VERSION="${1:-6.9.3}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 STAGE_ROOT="$ROOT/build/stage"
@@ -119,7 +119,8 @@ for tool_sub in \
   seedance-combat-prompt \
   bgm-recommender \
   ai-manga-assistant \
-  video-editing-skills; do
+  video-editing-skills \
+  curated-skills; do
   cp -a "$ROOT/tools/$tool_sub" "$STAGE_APP/tools/$tool_sub"
 done
 if [[ -f "$ROOT/tools/yingce-engine/yingce-engine.exe" ]]; then

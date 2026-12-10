@@ -81,17 +81,17 @@ const TOUR_STEPS: InteractiveTourStep[] = [
   },
   {
     num: "03",
-    tag: "STEP 3 · AIYOU.LOVE 生态与测评",
+    tag: "STEP 3 · 精选资产与实战 Skills",
     targetSelector: '[data-tour-id="tour-nav-skills"]',
     spaceId: "skills",
     targetName: "资产与 Skill",
-    clickPrompt: "请直接点击左侧高亮的「资产与 Skill」按钮，体验已上线的 www.aiyou.love 作品库与 Skills 测评",
+    clickPrompt: "请直接点击左侧高亮的「资产与 Skill」按钮，体验内置的 1,019 部爆款拉片库、333 种动画提示词与实战 Skills",
     title: "第三步：点击打开「资产与 Skill」",
     summary:
-      "正式接入 www.aiyou.love 线上生态站：汇集 900+ 部解析作品与 AI 有戏采集库、2 大 Agent 拓展插件，并以实战测评方式呈现全部核心 Skills。",
+      "内置 16+ 项短剧/漫剧实战创作 Skills、四路 Skills 78 镜真实成片横评、1,019 部爆款短剧与 AI 漫剧深度拉片解析库，以及 333 种可一键复用的动画视觉提示词。",
     highlights: [
-      "一键浏览 www.aiyou.love 900+ 部影视作品拆解与 AI 有戏采集合集",
-      "双 Agent 拓展插件（CODEX / DSH）与 Skills 实战测评维度一目了然",
+      "离线内置 1,019 部短剧/漫剧深度拉片拆解与 333 种动画运镜提示词一键复制",
+      "全流程短剧编剧/分镜/多模型视频提示词/兵器视觉导演 Skills 与四路成片测评",
     ],
     icon: Waypoints,
     accent: "#C96A2B",

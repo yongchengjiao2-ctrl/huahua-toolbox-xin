@@ -71,6 +71,7 @@ func NewService(dataDir string) (*Service, error) {
 		}
 	}
 	s.ensureBGMRecommenderSeeded()
+	s.ensureCuratedSkillsSeeded()
 
 	return s, nil
 }

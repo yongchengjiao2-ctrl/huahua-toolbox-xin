@@ -144,7 +144,7 @@ export const SPACES: SpaceDef[] = [
     name: "资产与 Skill",
     eyebrow: "SKILLS",
     enLabel: "SKILLS",
-    desc: "接入 www.aiyou.love 生态站（2 大 Agent 插件、900+ 部解析作品 & AI 有戏、SKILLS 实战测评）与 BGM 推荐库。",
+    desc: "内置 16+ 项短剧/漫剧全链路实战 Skills、四路成片横评、1,019 部爆款拉片解析、333 种动画视觉提示词与 BGM 推荐库。",
     color: "#D98A3A",
     color2: "#EDB574",
     icon: Puzzle,

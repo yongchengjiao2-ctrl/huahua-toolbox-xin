@@ -63,7 +63,7 @@ const FEATURES: FeatureDef[] = [
 const QUICK_PROMPTS: Array<{ label: string; toolId: string }> = [
   { label: "下载今日 TikTok 热门短剧无水印选片", toolId: "tiktok-drama-downloader" },
   { label: "查看 TikTok 出海短剧投流数据分析", toolId: "overseas-drama-ranking" },
-  { label: "探索 AIYOU.LOVE 900+ 解析作品与 Skills 测评", toolId: "skill-hub" },
+  { label: "探索内置 1,019 部爆款拉片、333 动画提示词与实战 Skills", toolId: "skill-hub" },
 ];
 
 const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];

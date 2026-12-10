@@ -751,7 +751,7 @@
   const pet = $('#heroPet'), bubble = $('#petBubble');
   const petLines = [
     '首月全功能免费开放中，没有积分限制哦 🎁',
-    'www.aiyou.love 已上线：900+ 作品与 SKILLS 测评直达 🧩',
+    '内置 1,019 部短剧/漫剧拉片、333 种动画提示词与实战 Skills 🧩',
     '所有导出目录保存一次即可永久记忆 🎬',
     '默认深炭护眼界面，点顶栏 ☀️ 也可随时切换暖纸模式！',
     '支持客户端一机一码安全注册绑定与检查版本一键更新 ✨',
@@ -815,7 +815,7 @@
 
     const metaDesc = document.querySelector('meta[name=description]');
     if (metaDesc) {
-      metaDesc.content = `花花工具箱 ${HH.brand.version || '6.9'}：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，首月全功能免费开放（当前无积分制），正式接入 www.aiyou.love（2 大 Agent 插件 + 900+ 部解析作品 + SKILLS 实战测评），网页与客户端实时同步。`;
+      metaDesc.content = `花花工具箱 ${HH.brand.version || '6.9'}：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，首月全功能免费开放（当前无积分制），内置 1,019 部爆款拉片解析、333 种动画视觉提示词与全链路实战 Skills 测评库，网页与客户端实时同步。`;
     }
     const palIn = $('#paletteInput');
     if (palIn) palIn.placeholder = `搜索全部 ${m.total} 项内置模块…`;

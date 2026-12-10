@@ -238,6 +238,11 @@ func (s *Service) InstallSkillToAITools(actor Actor, req AIToolInstallRequest) (
 
 	slug := safeSlug(item.Slug, item.ID)
 	skillMD := renderStandardSkillMD(item)
+	if item.BuiltIn {
+		if rawCurated := resolveRawCuratedSkillFile(slug); rawCurated != "" {
+			skillMD = rawCurated
+		}
+	}
 	bgmSrcDir := ""
 	if item.ID == "builtin_skill_bgm_recommender" || strings.Contains(slug, "bgm") {
 		bgmSrcDir = discoverBGMRecommenderDir()

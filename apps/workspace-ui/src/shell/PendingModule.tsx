@@ -146,7 +146,7 @@ export function PendingModule({ tool }: { tool: ResolvedTool }) {
                   前期选片下载
                 </Button>
                 <Button size="sm" icon={<Puzzle />} onClick={() => navigate("skill-hub")}>
-                  AIYOU.LOVE 资产与测评 <ArrowRight size={13} />
+                  精选资产与 Skills 库 <ArrowRight size={13} />
                 </Button>
               </div>
             </div>

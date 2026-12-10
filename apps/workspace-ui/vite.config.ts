@@ -68,7 +68,7 @@ function legacyContractPlugin(): Plugin {
             throw new Error(`[huahua] 构建产物缺少约定文件 ${required}（后端集成测试依赖）`);
           }
         }
-        const buildTag = `692_${Date.now().toString(36)}`;
+        const buildTag = `693_${Date.now().toString(36)}`;
         const tags = [
           `<link rel="modulepreload" href="/m8.js" />`,
           `<link rel="stylesheet" href="/m8.css" />`,

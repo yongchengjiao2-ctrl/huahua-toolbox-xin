@@ -1,5 +1,5 @@
 param(
-    [string]$AppVersion = "6.9.2"
+    [string]$AppVersion = "6.9.3"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -259,7 +259,8 @@ foreach ($toolSub in @(
     "seedance-combat-prompt",
     "bgm-recommender",
     "ai-manga-assistant",
-    "video-editing-skills"
+    "video-editing-skills",
+    "curated-skills"
 )) {
     $srcSub = Join-Path (Join-Path $root "tools") $toolSub
     if (-not (Test-Path $srcSub)) {

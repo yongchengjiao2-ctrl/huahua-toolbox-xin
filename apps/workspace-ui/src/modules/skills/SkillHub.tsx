@@ -91,10 +91,10 @@ import {
   type SkillViewMode,
   type YingceSyncStatus,
 } from "./types";
-import { AiyouLoveShowcase } from "./AiyouLoveShowcase";
+import { CuratedCreativeVault, type VaultTabId } from "./CuratedCreativeVault";
 import s from "./SkillHub.module.css";
 
-type RailCollection = "all" | "aiyou_eval" | "image" | "voice" | "skill" | "workflow_sop" | "bgm";
+type RailCollection = "all" | "curated_vault" | "image" | "voice" | "skill" | "workflow_sop" | "bgm";
 
 type UnifiedFeedEntry =
   | { entryType: "asset"; id: string; sortTime: number; likes: number; downloads: number; imports: number; asset: MediaAsset }
@@ -163,6 +163,7 @@ function isSkillFile(f: File): boolean {
 
 export default function SkillHub({ tool }: ToolPageProps) {
   const [collection, setCollection] = useState<RailCollection>("all");
+  const [vaultTab, setVaultTab] = useState<VaultTabId>("benchmark");
   const [scopeFilter, setScopeFilter] = useState<AssetScopeFilter>("all");
   const [filterCategory, setFilterCategory] = useState("");
   const [filterTag, setFilterTag] = useState("");
@@ -325,7 +326,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
   // Instant 0ms client-side filtering for Image & Voice Media Assets
   const visibleAssets = useMemo(() => {
-    if (collection === "aiyou_eval" || collection === "skill" || collection === "workflow_sop" || collection === "bgm") {
+    if (collection === "curated_vault" || collection === "skill" || collection === "workflow_sop" || collection === "bgm") {
       return [];
     }
     return allAssets.filter((a) => {
@@ -864,7 +865,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
   const activeScopeTitle = useMemo(() => {
     if (filterCategory) return filterCategory;
-    if (collection === "aiyou_eval") return "AIYOU.LOVE · SKILLS 测评 & 900+ 作品库";
+    if (collection === "curated_vault") return "精选拉片 · 333动画提示词 · 四路 Skills 实测";
     if (collection === "image") return "资产图共享库";
     if (collection === "voice") return "声音共享库";
     if (collection === "skill") return "Agent Skills";
@@ -967,17 +968,17 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
             <button
               type="button"
-              className={`${s.railItem} ${collection === "aiyou_eval" && !filterCategory ? s.railItemActive : ""}`}
+              className={`${s.railItem} ${collection === "curated_vault" && !filterCategory ? s.railItemActive : ""}`}
               onClick={() => {
-                setCollection("aiyou_eval");
+                setCollection("curated_vault");
                 setFilterCategory("");
               }}
             >
               <span className={s.railItemLeft}>
-                <Globe2 size={15} style={{ color: "#e67e22" }} />
-                <span className="hh-ellipsis">AIYOU 测评 & 900+作品</span>
+                <Sparkles size={15} style={{ color: "#e67e22" }} />
+                <span className="hh-ellipsis">精选拉片 · 提示词 · 测评</span>
               </span>
-              <span className={s.railCount}>900+</span>
+              <span className={s.railCount}>1800+</span>
             </button>
 
             <button
@@ -1335,12 +1336,14 @@ export default function SkillHub({ tool }: ToolPageProps) {
           </header>
 
           <div className={s.contentScroll}>
-            {/* www.aiyou.love 生态站 & SKILLS 测评呈现专区 */}
-            {(collection === "all" || collection === "aiyou_eval" || collection === "skill") && !debouncedQuery.trim() && (
-              <AiyouLoveShowcase
-                mode={collection === "aiyou_eval" ? "full" : "banner"}
-                onSelectEvalTab={() => {
-                  setCollection("aiyou_eval");
+            {/* 花花内置精选拉片 · 333动画提示词 · 四路 Skills 实测专区 */}
+            {(collection === "all" || collection === "curated_vault" || collection === "skill") && !debouncedQuery.trim() && (
+              <CuratedCreativeVault
+                mode={collection === "curated_vault" ? "full" : "banner"}
+                initialTab={vaultTab}
+                onOpenVaultTab={(tab) => {
+                  setVaultTab(tab);
+                  setCollection("curated_vault");
                   setFilterCategory("");
                 }}
               />
