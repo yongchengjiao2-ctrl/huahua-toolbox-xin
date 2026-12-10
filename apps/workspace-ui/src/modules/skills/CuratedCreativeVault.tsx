@@ -27,6 +27,14 @@ interface BenchmarkRoute {
   pitfalls: string[];
 }
 
+// 6.9.6：四套 Skill 一句话说明「这是什么、适合谁」
+const ROUTE_PLAIN_DESC: Record<string, string> = {
+  李先生: "是什么：每段视频用上一段成片的最后一帧截图作参考继续生成，画面最连贯。适合：追求真人质感、能接受多花时间。",
+  漫剧老李: "是什么：一集只拆 9 个长镜头，每个镜头写长提示词并强绑定角色/场景图。适合：漫剧、镜头少、想省生成次数。",
+  DramaSkills: "是什么：把剧本拆到 40 个细镜头的工业化流程，前期文档最完整。适合：团队协作、需要标准化交付。",
+  yyyskills: "是什么：14 段视频直接带原声生成，流程最短、出片最快。适合：快速试稿、验证剧本。",
+};
+
 interface BenchmarkClip {
   id: string;
   branch: string;
@@ -478,8 +486,8 @@ export function CuratedCreativeVault({
                       marginTop: 6,
                       padding: "10px 12px",
                       borderRadius: "var(--r-sm)",
-                      background: "color-mix(in srgb, #10b981 9%, var(--surface-2))",
-                      border: "1px solid color-mix(in srgb, #10b981 28%, var(--border))",
+                      background: "var(--surface-2)",
+                      border: "1px solid var(--border)",
                       display: "flex",
                       flexDirection: "column",
                       gap: 6,
@@ -527,6 +535,11 @@ export function CuratedCreativeVault({
                         {rt.clipsCount} 段成片
                       </Badge>
                     </div>
+                    {ROUTE_PLAIN_DESC[rt.branch] && (
+                      <div className="hh-xs" style={{ color: "var(--text)", lineHeight: 1.55, fontWeight: 500 }}>
+                        {ROUTE_PLAIN_DESC[rt.branch]}
+                      </div>
+                    )}
                     <div className="hh-xs hh-strong" style={{ color: "var(--accent-text)", lineHeight: 1.5 }}>
                       结论：{rt.verdict}
                     </div>

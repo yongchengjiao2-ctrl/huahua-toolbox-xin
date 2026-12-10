@@ -173,7 +173,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
   const [viewMode, setViewMode] = useState<SkillViewMode>("grid");
 
   const [selectedRoomId, setSelectedRoomId] = useState("room-main-studio");
-  const [targetCanvasMode, setTargetCanvasMode] = useState<"native" | "collab">("native");
+  const [targetCanvasMode, setTargetCanvasMode] = useState<"native" | "collab">("collab");
 
   // Skill dialogs
   const [editorOpen, setEditorOpen] = useState(false);
@@ -475,6 +475,17 @@ export default function SkillHub({ tool }: ToolPageProps) {
       count: counts.byCat.get(name) || 0,
     }));
   }, [collection, allAssets, allSkills, counts.byCat]);
+
+  // 6.9.6：分类只显示有内容的（当前选中的始终保留），按数量排序，默认最多 6 个，其余折叠
+  const [showAllCats, setShowAllCats] = useState(false);
+  const nonEmptyRailCategories = useMemo(
+    () =>
+      railCategories
+        .filter((c) => c.count > 0 || c.name === filterCategory)
+        .sort((a, b) => b.count - a.count),
+    [railCategories, filterCategory]
+  );
+  const visibleRailCategories = showAllCats ? nonEmptyRailCategories : nonEmptyRailCategories.slice(0, 6);
 
   const topTags = useMemo(() => {
     const freq = new Map<string, number>();
@@ -948,7 +959,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
           {/* 资产集合 */}
           <div className={s.railSection}>
             <div className={s.railSectionLabel}>
-              <span>资产集合</span>
+              <span>素材库</span>
             </div>
 
             <button
@@ -975,38 +986,38 @@ export default function SkillHub({ tool }: ToolPageProps) {
               }}
             >
               <span className={s.railItemLeft}>
-                <Sparkles size={15} style={{ color: "#e67e22" }} />
-                <span className="hh-ellipsis">精选拉片 · 提示词 · 测评</span>
+                <Sparkles size={15} />
+                <span className="hh-ellipsis">精选拉片与提示词</span>
               </span>
               <span className={s.railCount}>1800+</span>
             </button>
 
             <button
               type="button"
-              className={`${s.railItem} ${s.railItemImage} ${collection === "image" && !filterCategory ? s.railItemActive : ""}`}
+              className={`${s.railItem} ${collection === "image" && !filterCategory ? s.railItemActive : ""}`}
               onClick={() => {
                 setCollection("image");
                 setFilterCategory("");
               }}
             >
               <span className={s.railItemLeft}>
-                <ImageIcon size={15} style={{ color: "#2d8cf0" }} />
-                <span className="hh-ellipsis">资产图库</span>
+                <ImageIcon size={15} />
+                <span className="hh-ellipsis">角色 / 场景图</span>
               </span>
               <span className={s.railCount}>{counts.images}</span>
             </button>
 
             <button
               type="button"
-              className={`${s.railItem} ${s.railItemVoice} ${collection === "voice" && !filterCategory ? s.railItemActive : ""}`}
+              className={`${s.railItem} ${collection === "voice" && !filterCategory ? s.railItemActive : ""}`}
               onClick={() => {
                 setCollection("voice");
                 setFilterCategory("");
               }}
             >
               <span className={s.railItemLeft}>
-                <Mic size={15} style={{ color: "#a855f7" }} />
-                <span className="hh-ellipsis">声音库</span>
+                <Mic size={15} />
+                <span className="hh-ellipsis">声音音色</span>
               </span>
               <span className={s.railCount}>{counts.voices}</span>
             </button>
@@ -1021,7 +1032,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
             >
               <span className={s.railItemLeft}>
                 <Bot size={15} />
-                <span className="hh-ellipsis">Agent Skills</span>
+                <span className="hh-ellipsis">技能 Skills</span>
               </span>
               <span className={s.railCount}>{counts.skills}</span>
             </button>
@@ -1043,15 +1054,15 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
             <button
               type="button"
-              className={`${s.railItem} ${s.railItemBgm} ${collection === "bgm" ? s.railItemActive : ""}`}
+              className={`${s.railItem} ${collection === "bgm" ? s.railItemActive : ""}`}
               onClick={() => {
                 setCollection("bgm");
                 setFilterCategory("");
               }}
             >
               <span className={s.railItemLeft}>
-                <Music2 size={15} style={{ color: "var(--success)" }} />
-                <span className="hh-ellipsis">BGM 音乐技能</span>
+                <Music2 size={15} />
+                <span className="hh-ellipsis">BGM 配乐</span>
               </span>
               <span className={s.railCount}>{counts.bgm}</span>
             </button>
@@ -1065,7 +1076,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                   ? "资产图分类"
                   : collection === "voice"
                     ? "声音分类"
-                    : "资产与工艺分类"}
+                    : "分类"}
               </span>
               {filterCategory && (
                 <button
@@ -1083,7 +1094,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 </button>
               )}
             </div>
-            {railCategories.map((cat) => {
+            {visibleRailCategories.map((cat) => {
               const vis = getCategoryVisual(cat.name, false);
               const active = filterCategory === cat.name;
               return (
@@ -1096,13 +1107,19 @@ export default function SkillHub({ tool }: ToolPageProps) {
                   }}
                 >
                   <span className={s.railItemLeft}>
-                    <span style={{ color: vis.color, display: "inline-flex" }}>{vis.icon}</span>
+                    <span style={{ color: active ? "var(--accent-text)" : "var(--text-3)", display: "inline-flex" }}>{vis.icon}</span>
                     <span className="hh-ellipsis">{cat.name}</span>
                   </span>
                   <span className={s.railCount}>{cat.count}</span>
                 </button>
               );
             })}
+            {nonEmptyRailCategories.length > 6 && (
+              <button type="button" className={s.railMore} onClick={() => setShowAllCats((v) => !v)}>
+                {showAllCats ? "收起" : `更多分类（${nonEmptyRailCategories.length - 6}）`}
+              </button>
+            )}
+            {nonEmptyRailCategories.length === 0 && <span className={s.railEmpty}>暂无分类内容</span>}
           </div>
 
           {/* 热门标签 */}
@@ -1293,8 +1310,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
                   size="sm"
                   value={targetCanvasMode}
                   options={[
-                    { value: "native", label: "影策无限画布 (同步资产图/声音/技能目录)" },
-                    { value: "collab", label: "云端多人协作画布 (直插图片/音频/流程节点)" },
+                    { value: "native", label: "影策无限画布（即将开放）", disabled: true },
+                    { value: "collab", label: "云端多人协作画布" },
                   ]}
                   onChange={(e) => setTargetCanvasMode(e.target.value === "collab" ? "collab" : "native")}
                   style={{ minWidth: 240 }}
@@ -1313,24 +1330,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
               </div>
               <span className="hh-xs hh-subtle">
                 资产图 / 声音 / Skill 均可「共享给所有人」或「仅自己私密保存」，并随时一键连接画布
-              </span>
-            </div>
-            <div
-              className="hh-row-wrap hh-gap-2 hh-xs hh-subtle"
-              style={{
-                padding: "4px 10px",
-                borderRadius: "var(--r-sm)",
-                background: "var(--surface-2)",
-                border: "1px dashed var(--border)",
-              }}
-            >
-              <span className="hh-row hh-gap-1">
-                <HardDrive size={12} />
-                技能存储位置：本机 DataDir/skillhub/skills_store.json · 共享技能同步至服务器共享库
-              </span>
-              <span>｜</span>
-              <span>
-                图像/音频资产存储：本机 local-assets/{"{images,voices}"} 与 assethub/media · 共享资产存于服务器 /data/assethub/media
               </span>
             </div>
           </header>
@@ -1787,10 +1786,11 @@ export default function SkillHub({ tool }: ToolPageProps) {
                             variant="soft"
                             block
                             icon={<Zap size={13} />}
-                            loading={importingId === item.id}
+                            disabled
+                            title="导入影策画布即将开放"
                             onClick={() => handleImportSkillCanvas(item)}
                           >
-                            入影策画布
+                            入影策画布（即将开放）
                           </Button>
                         </div>
 
@@ -1931,7 +1931,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
                           size="sm"
                           variant="soft"
                           icon={<Zap size={12} />}
-                          loading={importingId === item.id}
+                          disabled
+                          title="导入影策画布即将开放"
                           onClick={() => handleImportSkillCanvas(item)}
                         >
                           入画布
