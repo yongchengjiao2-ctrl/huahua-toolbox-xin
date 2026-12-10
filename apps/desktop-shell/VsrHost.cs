@@ -225,6 +225,75 @@ namespace HuahuaToolboxV6
 
         private const uint WM_CLOSE = 0x0010;
 
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out VsrRect lpRect);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
+        private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
+        private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool Process32FirstW(IntPtr hSnapshot, ref VsrProcessEntry lppe);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool Process32NextW(IntPtr hSnapshot, ref VsrProcessEntry lppe);
+
+        [DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct VsrRect
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct VsrProcessEntry
+        {
+            public uint dwSize;
+            public uint cntUsage;
+            public uint th32ProcessID;
+            public IntPtr th32DefaultHeapID;
+            public uint th32ModuleID;
+            public uint cntThreads;
+            public uint th32ParentProcessID;
+            public int pcPriClassBase;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+            public string szExeFile;
+        }
+
+        private const uint TH32CS_SNAPPROCESS = 0x00000002;
+        private const int GWL_STYLE = -16;
+        private const long WS_CAPTION = 0x00C00000L;
+        private const long WS_THICKFRAME = 0x00040000L;
+        private const long WS_MINIMIZEBOX = 0x00020000L;
+        private const long WS_MAXIMIZEBOX = 0x00010000L;
+        private const long WS_POPUP = 0x80000000L;
+        private const long WS_CHILD = 0x40000000L;
+        private const long WS_VISIBLE = 0x10000000L;
+        private const int SW_SHOW = 5;
+
         private readonly string baseDir;
         private readonly Action onToggleWindowMode;
         private readonly Action<bool, string> onEngineState;
@@ -566,7 +635,18 @@ namespace HuahuaToolboxV6
                     }
                     if (embeddedWindow == IntPtr.Zero)
                     {
-                        embeddedWindow = FindChildWindowForPid(embedHostPanel.Handle, vsrProcess.Id);
+                        // PyInstaller 打包的 VSR 真正的界面在子进程里：按整棵进程树查找
+                        HashSet<uint> treePids = GetProcessTreeIds((uint)vsrProcess.Id);
+                        embeddedWindow = FindChildWindowForPids(embedHostPanel.Handle, treePids);
+                        if (embeddedWindow == IntPtr.Zero && i >= 4)
+                        {
+                            // VSR 没有自己停靠进来：把它的顶层窗口收编进花花面板
+                            IntPtr top = FindTopLevelWindowForPids(treePids);
+                            if (top != IntPtr.Zero && AdoptTopLevelWindow(top))
+                            {
+                                embeddedWindow = top;
+                            }
+                        }
                     }
                     if (embeddedWindow != IntPtr.Zero) break;
                     await Task.Delay(500, token);
@@ -670,6 +750,108 @@ namespace HuahuaToolboxV6
                 MoveWindow(embeddedWindow, 0, 0, embedHostPanel.ClientSize.Width, embedHostPanel.ClientSize.Height, true);
             }
             catch { }
+        }
+
+        private static HashSet<uint> GetProcessTreeIds(uint rootPid)
+        {
+            var result = new HashSet<uint>();
+            result.Add(rootPid);
+            var parentOf = new Dictionary<uint, uint>();
+            IntPtr snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return result;
+            try
+            {
+                var entry = new VsrProcessEntry();
+                entry.dwSize = (uint)Marshal.SizeOf(typeof(VsrProcessEntry));
+                if (Process32FirstW(snap, ref entry))
+                {
+                    do
+                    {
+                        parentOf[entry.th32ProcessID] = entry.th32ParentProcessID;
+                    } while (Process32NextW(snap, ref entry));
+                }
+            }
+            finally
+            {
+                CloseHandle(snap);
+            }
+            bool grew = true;
+            while (grew)
+            {
+                grew = false;
+                foreach (KeyValuePair<uint, uint> kv in parentOf)
+                {
+                    if (!result.Contains(kv.Key) && result.Contains(kv.Value) && kv.Key != kv.Value)
+                    {
+                        result.Add(kv.Key);
+                        grew = true;
+                    }
+                }
+            }
+            return result;
+        }
+
+        private static IntPtr FindChildWindowForPids(IntPtr hostHandle, HashSet<uint> pids)
+        {
+            IntPtr found = IntPtr.Zero;
+            EnumChildWindows(hostHandle, delegate(IntPtr child, IntPtr unused)
+            {
+                uint owner;
+                GetWindowThreadProcessId(child, out owner);
+                if (pids.Contains(owner) && GetParent(child) == hostHandle)
+                {
+                    found = child;
+                    return false;
+                }
+                return true;
+            }, IntPtr.Zero);
+            return found;
+        }
+
+        private static IntPtr FindTopLevelWindowForPids(HashSet<uint> pids)
+        {
+            IntPtr best = IntPtr.Zero;
+            long bestArea = 0;
+            EnumWindows(delegate(IntPtr hWnd, IntPtr unused)
+            {
+                uint owner;
+                GetWindowThreadProcessId(hWnd, out owner);
+                if (!pids.Contains(owner)) return true;
+                if (GetWindow(hWnd, 4) != IntPtr.Zero) return true; // 有所属窗口（对话框 / 提示）跳过
+                var cls = new StringBuilder(128);
+                GetClassName(hWnd, cls, cls.Capacity);
+                string c = cls.ToString();
+                if (c == "ConsoleWindowClass" || c == "IME" || c.StartsWith("MSCTFIME", StringComparison.Ordinal)) return true;
+                VsrRect r;
+                if (!GetWindowRect(hWnd, out r)) return true;
+                long area = (long)Math.Max(0, r.Right - r.Left) * Math.Max(0, r.Bottom - r.Top);
+                if (area > bestArea && (r.Right - r.Left) >= 320 && (r.Bottom - r.Top) >= 240)
+                {
+                    best = hWnd;
+                    bestArea = area;
+                }
+                return true;
+            }, IntPtr.Zero);
+            return best;
+        }
+
+        private bool AdoptTopLevelWindow(IntPtr hwnd)
+        {
+            if (embedHostPanel.IsDisposed || !embedHostPanel.IsHandleCreated) return false;
+            try
+            {
+                long cur = GetWindowLongPtr64(hwnd, GWL_STYLE).ToInt64();
+                long child = (cur & ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_POPUP)) | WS_CHILD | WS_VISIBLE;
+                SetParent(hwnd, embedHostPanel.Handle);
+                SetWindowLongPtr64(hwnd, GWL_STYLE, new IntPtr(child));
+                ShowWindow(hwnd, SW_SHOW);
+                MoveWindow(hwnd, 0, 0, embedHostPanel.ClientSize.Width, embedHostPanel.ClientSize.Height, true);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static IntPtr FindChildWindowForPid(IntPtr hostHandle, int pid)

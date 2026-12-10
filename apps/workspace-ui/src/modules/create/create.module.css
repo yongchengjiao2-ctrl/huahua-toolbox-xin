@@ -717,3 +717,50 @@
   font-weight: 600;
   box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.35);
 }
+
+/* 6.9.6 去字幕方式卡片 */
+.srMethodBar {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.srMethodCards {
+  flex: 1 1 560px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.srMethodCard {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.srMethodCard:hover:not(:disabled) { border-color: var(--accent); }
+.srMethodCard:disabled { opacity: .5; cursor: not-allowed; }
+.srMethodCardActive {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.srMethodHead { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.srMethodHead strong { font-size: 13px; font-weight: 650; }
+.srMethodHead em {
+  font-style: normal; font-size: 10.5px; padding: 1px 6px; border-radius: 999px;
+  background: var(--surface-2); color: var(--text-3);
+}
+.srMethodCardActive .srMethodHead em { background: var(--accent); color: var(--text-inverse); }
+.srMethodDesc { font-size: 11.5px; color: var(--text-3); line-height: 1.4; }
+.srMethodActions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+@container (max-width: 760px) {
+  .srMethodCards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

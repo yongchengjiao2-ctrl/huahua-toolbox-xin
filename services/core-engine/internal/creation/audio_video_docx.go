@@ -707,6 +707,35 @@ type SubtitleRemovalRequest struct {
 	BYOK           bool    `json:"byok"`
 	ChannelID      string  `json:"channelId,omitempty"`
 	SimulateFail   bool    `json:"simulateFail,omitempty"`
+	// Method 去字幕方式：erase（无痕擦除，默认）| blur（柔化模糊）| cover（底色遮挡条，便于重新压字幕）
+	Method string `json:"method,omitempty"`
+	// Strength 画质：fine（高画质）| standard（均衡，默认）| fast（极速）
+	Strength string `json:"strength,omitempty"`
+}
+
+// subtitleRemovalFilter 按去字幕方式生成 FFmpeg 滤镜；返回 (是否 filter_complex, 滤镜串)。
+func subtitleRemovalFilter(method string, x, y, w, h int) (bool, string) {
+	switch strings.ToLower(strings.TrimSpace(method)) {
+	case "blur":
+		r := clampInt(h/3, 4, 40)
+		return true, fmt.Sprintf("[0:v]split[base][src];[src]crop=%d:%d:%d:%d,boxblur=%d:3[blur];[base][blur]overlay=%d:%d[v]", w, h, x, y, r, x, y)
+	case "cover":
+		r := clampInt(h/2, 6, 60)
+		return true, fmt.Sprintf("[0:v]split[base][src];[src]crop=%d:%d:%d:%d,boxblur=%d:4,eq=brightness=-0.18:saturation=0.6[bar];[base][bar]overlay=%d:%d[v]", w, h, x, y, r, x, y)
+	default:
+		return false, fmt.Sprintf("delogo=x=%d:y=%d:w=%d:h=%d:show=0", x, y, w, h)
+	}
+}
+
+func subtitleRemovalEncodeArgs(strength string) []string {
+	switch strings.ToLower(strings.TrimSpace(strength)) {
+	case "fine":
+		return []string{"-c:v", "libx264", "-preset", "medium", "-crf", "17"}
+	case "fast":
+		return []string{"-c:v", "libx264", "-preset", "ultrafast", "-crf", "22"}
+	default:
+		return []string{"-c:v", "libx264", "-preset", "veryfast", "-crf", "19"}
+	}
 }
 
 type SubtitleRemovalResult struct {
@@ -832,23 +861,33 @@ func (s *Service) ExecuteSubtitleRemoval(ctx context.Context, userID string, req
 	outAbs := filepath.Join(absOutDir, outName)
 	tmpAbs := outAbs + ".tmp.mp4"
 
-	filter := fmt.Sprintf("delogo=x=%d:y=%d:w=%d:h=%d:show=0", pxX, pxY, pxW, pxH)
-	fCtx, cancel := context.WithTimeout(ctx, 180*time.Second)
+	isComplex, filter := subtitleRemovalFilter(req.Method, pxX, pxY, pxW, pxH)
+	// 超时按片长放宽：长视频 / 高画质不再被 3 分钟硬性截断
+	timeout := 180 * time.Second
+	if probed.DurationSec > 0 {
+		timeout = time.Duration(probed.DurationSec*4+180) * time.Second
+	}
+	fCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(fCtx, tc.FFmpegPath,
-		"-hide_banner", "-nostdin", "-y",
-		"-i", absIn,
-		"-vf", filter,
-		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "20",
-		"-c:a", "copy",
-		tmpAbs,
-	)
+	args := []string{"-hide_banner", "-nostdin", "-y", "-i", absIn}
+	if isComplex {
+		args = append(args, "-filter_complex", filter, "-map", "[v]", "-map", "0:a?")
+	} else {
+		args = append(args, "-vf", filter)
+	}
+	args = append(args, subtitleRemovalEncodeArgs(req.Strength)...)
+	args = append(args, "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", tmpAbs)
+	cmd := exec.CommandContext(fCtx, tc.FFmpegPath, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if runErr := cmd.Run(); runErr != nil {
 		_ = os.Remove(tmpAbs)
-		return nil, fmt.Errorf("FFmpeg delogo 擦除失败: %v", runErr)
+		tail := strings.TrimSpace(stderr.String())
+		if len(tail) > 400 {
+			tail = tail[len(tail)-400:]
+		}
+		return nil, fmt.Errorf("FFmpeg 去字幕失败: %v %s", runErr, tail)
 	}
 	_ = os.Remove(outAbs)
 	if renErr := os.Rename(tmpAbs, outAbs); renErr != nil {

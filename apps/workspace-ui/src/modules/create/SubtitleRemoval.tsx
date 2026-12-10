@@ -68,6 +68,7 @@ interface CropBox {
 
 type RepairStrength = "standard" | "fine" | "fast";
 type EngineMode = "vsr_native" | "builtin_fast";
+type RemovalMethod = "erase" | "blur" | "cover";
 type DragMode = "move" | "draw" | "n" | "s" | "e" | "w" | "nw" | "ne" | "sw" | "se";
 
 interface SubtitleRemovalResult {
@@ -166,9 +167,17 @@ const BOX_PRESETS: Array<{ label: string; box: CropBox }> = [
 ];
 
 const STRENGTH_ITEMS: Array<{ value: RepairStrength; label: string; desc: string }> = [
-  { value: "fine", label: "精细重绘", desc: "多遍边缘平滑与纹理融合，适合复杂动态背景与双行大字幕" },
-  { value: "standard", label: "标准无痕", desc: "画质与速度均衡，适合绝大多数短剧硬字幕与台标擦除" },
-  { value: "fast", label: "极速处理", desc: "高吞吐快速成片，适合大批量剧集快速导出" },
+  { value: "fine", label: "高画质", desc: "慢速高质量编码，适合成片交付" },
+  { value: "standard", label: "均衡", desc: "画质与速度均衡，适合绝大多数短剧" },
+  { value: "fast", label: "极速", desc: "最快出片，适合大批量预览" },
+];
+
+type MethodCard = { key: RemovalMethod | "ai"; title: string; desc: string; tag: string };
+const METHOD_CARDS: MethodCard[] = [
+  { key: "erase", title: "无痕擦除", desc: "用周围像素填补字幕区，静态背景最干净", tag: "推荐" },
+  { key: "blur", title: "柔化模糊", desc: "仅模糊字幕区，动态背景不出拖影", tag: "稳" },
+  { key: "cover", title: "压暗遮挡条", desc: "生成柔和暗条，方便重新压新字幕", tag: "换字幕" },
+  { key: "ai", title: "AI 深度重绘", desc: "原版 VSR · STTN / LaMa / ProPainter", tag: "桌面端" },
 ];
 
 const RESIZE_HANDLES: Array<{ dir: Exclude<DragMode, "move" | "draw">; style: CSSProperties }> = [
@@ -187,10 +196,8 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
   const isActiveWin = useIsActiveWindow();
 
   // 桌面端默认采用原版花花工具箱 VSR 去字幕系统（STTN / LaMa / ProPainter），同时支持一键切到内置视频框选快擦
-  const [engineMode, setEngineMode] = useSessionState<EngineMode>(
-    "sub:engineMode_v69",
-    inShell ? "vsr_native" : "builtin_fast"
-  );
+  const [engineMode, setEngineMode] = useSessionState<EngineMode>("sub:engineMode_v696", "builtin_fast");
+  const [method, setMethod] = useSessionState<RemovalMethod>("sub:method_v696", "erase");
   const effectiveEngineMode: EngineMode = inShell ? engineMode : "builtin_fast";
 
   const [vsrOverlayState, setVsrOverlayState] = useState<{
@@ -212,7 +219,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
   const [localPathDraft, setLocalPathDraft] = useState<string>("");
   const [stageDragOver, setStageDragOver] = useState(false);
 
-  const [strength, setStrength] = useSessionState<RepairStrength>("sub:strength", "fine");
+  const [strength, setStrength] = useSessionState<RepairStrength>("sub:strength_v696", "standard");
   const [outputDir, setOutputDir] = useSessionState<string>("sub:outDir", "");
   const [box, setBox] = useSessionState<CropBox>("sub:box", { x: 8, y: 78, width: 84, height: 12 });
 
@@ -701,7 +708,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
           );
         }
 
-        setBatchStepLabel(`正在无痕去字幕 (${i + 1}/${runList.length})：${cur.name}`);
+        setBatchStepLabel(`正在去字幕 (${i + 1}/${runList.length})：${cur.name}`);
         setQueue((prev) =>
           prev.map((x) => (x.id === cur.id ? { ...x, status: "processing", errorText: undefined } : x))
         );
@@ -723,7 +730,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
             width: box.width,
             height: box.height,
             strength,
-            mode: strength,
+            method,
           });
 
           window.clearInterval(ticker);
@@ -801,66 +808,78 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description={
-          effectiveEngineMode === "vsr_native"
-            ? "采用原版花花工具箱 VSR 深度去字幕系统（PaddleOCR + STTN / ProPainter / LaMa 时空无痕重绘），同时提供内置快速框选引擎随时切换"
-            : "精准 1:1 画幅选框（支持八向拖拽拉伸、画面直接框选与流畅视频播放预览），输出目录保存一次永久记忆"
-        }
-        badge={
-          <Badge tone="success">
-            {effectiveEngineMode === "vsr_native" ? "原版花花 VSR 去字幕系统" : "内置 1:1 精准框选引擎"}
-          </Badge>
-        }
-        actions={
-          <div className="hh-row hh-row-wrap hh-gap-2" style={{ alignItems: "center" }}>
-            {inShell && (
-              <Segmented<EngineMode>
-                value={effectiveEngineMode}
-                onChange={setEngineMode}
-                items={[
-                  { value: "vsr_native", label: "原版花花去字幕系统（推荐）" },
-                  { value: "builtin_fast", label: "内置快速框选擦除" },
-                ]}
-              />
-            )}
-            {effectiveEngineMode === "vsr_native" && inShell ? (
-              <>
-                <Button size="sm" icon={<FolderOpen size={13} />} onClick={handlePickVsrRuntimeFolder}>
-                  关联原版 VSR 目录
-                </Button>
-                {vsrOverlayState.poppedOut ? (
-                  <Button size="sm" variant="soft" icon={<Layers size={13} />} onClick={handleRedockVsr}>
-                    停靠回内嵌
-                  </Button>
-                ) : (
-                  <Button size="sm" variant="soft" icon={<Maximize2 size={13} />} onClick={handlePopoutVsrWindow}>
-                    独立大窗
-                  </Button>
-                )}
-              </>
-            ) : (
-              <>
-                <Button variant="soft" icon={<Plus size={14} />} onClick={pickVideos} disabled={runningBatch}>
-                  添加本地视频
-                </Button>
-                {(outputDir.trim() || doneCount > 0) && (
-                  <Button icon={<FolderOpen size={14} />} onClick={() => void handleOpenOutputFolder()}>
-                    打开输出目录
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
-        }
+        description="框选字幕区域 → 选择去除方式 → 批量导出成片"
       />
+
+      <div className={s.srMethodBar}>
+        <div className={s.srMethodCards}>
+          {METHOD_CARDS.map((m) => {
+            const isAi = m.key === "ai";
+            const active = isAi ? effectiveEngineMode === "vsr_native" : effectiveEngineMode === "builtin_fast" && method === m.key;
+            const disabled = isAi && !inShell;
+            return (
+              <button
+                key={m.key}
+                type="button"
+                className={`${s.srMethodCard} ${active ? s.srMethodCardActive : ""}`}
+                disabled={disabled || runningBatch}
+                title={disabled ? "AI 深度重绘需在花花工具箱桌面端使用" : m.desc}
+                onClick={() => {
+                  if (isAi) {
+                    setEngineMode("vsr_native");
+                  } else {
+                    setEngineMode("builtin_fast");
+                    setMethod(m.key as RemovalMethod);
+                  }
+                }}
+              >
+                <span className={s.srMethodHead}>
+                  <strong>{m.title}</strong>
+                  <em>{m.tag}</em>
+                </span>
+                <span className={s.srMethodDesc}>{m.desc}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className={s.srMethodActions}>
+          {effectiveEngineMode === "vsr_native" && inShell ? (
+            <>
+              <Button size="sm" icon={<FolderOpen size={13} />} onClick={handlePickVsrRuntimeFolder}>
+                关联 VSR 目录
+              </Button>
+              {vsrOverlayState.poppedOut ? (
+                <Button size="sm" variant="soft" icon={<Layers size={13} />} onClick={handleRedockVsr}>
+                  停靠回内嵌
+                </Button>
+              ) : (
+                <Button size="sm" variant="soft" icon={<Maximize2 size={13} />} onClick={handlePopoutVsrWindow}>
+                  独立大窗
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={pickVideos} disabled={runningBatch}>
+                添加视频
+              </Button>
+              {(outputDir.trim() || doneCount > 0) && (
+                <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void handleOpenOutputFolder()}>
+                  输出目录
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
 
       {effectiveEngineMode === "vsr_native" && inShell ? (
         <div
           ref={vsrDockRef}
           style={{
             width: "100%",
-            minHeight: "calc(100vh - 150px)",
-            height: "calc(100vh - 150px)",
+            minHeight: "calc(100vh - 210px)",
+            height: "calc(100vh - 210px)",
             borderRadius: "var(--r-md)",
             border: "1px solid var(--border)",
             background: "var(--surface)",
@@ -896,7 +915,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
               <strong>正在嵌入原版花花智能视频去字幕系统（VSR）…</strong>
               <span className="hh-small hh-muted" style={{ maxWidth: 560 }}>
                 {vsrOverlayState.summary ||
-                  "自动探测本机 vsr-embedded 与 STTN / ProPainter / LaMa 模型组件；若存放在其他盘符，可点击右上角「关联原版 VSR 目录」一键挂载，或切换到「内置快速框选擦除」。"}
+                  "正在启动本机 vsr-embedded（STTN / ProPainter / LaMa）。若未安装或放在其他盘符，点「关联 VSR 目录」挂载；也可直接改用无需模型的无痕擦除。"}
               </span>
               <div className="hh-row hh-gap-2">
                 <Button size="sm" variant="primary" icon={<RefreshCw size={13} />} onClick={() => syncVsrDock(true)}>
@@ -906,7 +925,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
                   关联原版 VSR 组件目录
                 </Button>
                 <Button size="sm" variant="soft" onClick={() => setEngineMode("builtin_fast")}>
-                  切换到内置快速框选模式
+                  改用无痕擦除（无需模型）
                 </Button>
               </div>
             </>
@@ -916,9 +935,9 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
         <Workbench
           input={
             <Panel
-              title="视频 1:1 画面播放与八向自由框选定位"
+              title="框选字幕区域"
               icon={<Film />}
-              subtitle="支持流畅播放试看、八向手柄缩放，或直接在视频画面上按住左键拖拽画出新选框（单击空白画面播放/暂停）"
+              subtitle="拖动手柄调整，或在画面上直接拖出新选框"
               actions={
                 activeResultStream ? (
                   <Segmented<"source" | "result">
@@ -1201,7 +1220,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
           output={
             <div className={s.benchOutput}>
               <Panel
-                title="无痕去字幕设置与批量队列"
+                title="去字幕设置与批量队列"
                 icon={<Sparkles />}
                 actions={
                   <Button size="sm" variant="soft" icon={<Upload size={13} />} onClick={pickVideos} disabled={runningBatch}>
@@ -1210,7 +1229,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
                 }
               >
                 <div className="hh-col hh-gap-4">
-                  <Field label="修复强度" hint={activeStrengthInfo.desc}>
+                  <Field label="输出画质" hint={activeStrengthInfo.desc}>
                     <Segmented<RepairStrength>
                       value={strength}
                       onChange={setStrength}
@@ -1399,8 +1418,8 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
                       {runningBatch
                         ? "正在执行无痕去字幕…"
                         : pendingCount > 1
-                          ? `开始无痕去字幕（批量 ${pendingCount} 条视频）`
-                          : "开始无痕去字幕"}
+                          ? `开始去字幕（批量 ${pendingCount} 条视频）`
+                          : "开始去字幕"}
                     </Button>
 
                     {doneCount > 0 && (
