@@ -610,10 +610,11 @@ namespace HuahuaToolboxV6
                 if (dpi <= 0.1) dpi = 1.0;
                 if (fitToWindow)
                 {
-                    pageZoom = Math.Max(0.1, Math.Min(1.0, (Width - SystemInformation.VerticalScrollBarWidth - 1) / (DesktopWidth * dpi)));
+                    pageZoom = Math.Max(0.1, Math.Min(1.0, (ClientSize.Width - 1) / (DesktopWidth * dpi)));
                 }
                 int minWidth = (int)Math.Ceiling(DesktopWidth * dpi * pageZoom);
-                int minHeight = (int)Math.Ceiling(DesktopHeight * dpi * pageZoom);
+                // 6.9.6：高度始终等于可见区域，不再强制 900px 桌面高度；否则窗口缩放后 831 网页底部固定输入框会被挤出可见区或上下跳动
+                int minHeight = 0;
                 bool horizontal = minWidth > Width;
                 bool vertical = minHeight > Height;
                 for (int pass = 0; pass < 2; pass++)
