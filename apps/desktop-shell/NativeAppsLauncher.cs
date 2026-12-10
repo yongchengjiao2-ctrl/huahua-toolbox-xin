@@ -656,8 +656,21 @@ namespace HuahuaToolboxV6
     /// </summary>
     internal static class NativeAppsLauncher
     {
+        private const int SW_HIDE = 0;
         private const int SW_SHOW = 5;
         private const int SW_RESTORE = 9;
+
+        /// <summary>洛雪音乐跟随花花工具箱外观：浅色用暖橙主题，深色用黑色主题（下次启动洛雪时生效）。</summary>
+        public static bool LxPreferDark;
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern int GetWindowTextLength(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
 
         private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -814,6 +827,101 @@ namespace HuahuaToolboxV6
             return LaunchHuahuaFilm(owner, baseDir);
         }
 
+        private static void ApplyLxThemeKeys(Dictionary<string, object> dictV2)
+        {
+            string themeId = LxPreferDark ? "black" : "orange";
+            dictV2["theme.id"] = themeId;
+            dictV2["theme.lightId"] = "orange";
+            dictV2["theme.darkId"] = "black";
+            // 托盘常驻：窗口隐藏到后台后仍可从托盘唤回
+            dictV2["tray.enable"] = true;
+        }
+
+        /// <summary>把洛雪音乐窗口隐藏到后台，并把花花工具箱留在最前面。</summary>
+        private static void HideLxWindowsInBackground(IntPtr ownerHandle, int durationMs)
+        {
+            Task bg = Task.Run(async delegate
+            {
+                DateTime until = DateTime.UtcNow.AddMilliseconds(durationMs);
+                while (DateTime.UtcNow < until)
+                {
+                    bool hidAny = false;
+                    try
+                    {
+                        var pids = new HashSet<uint>();
+                        Process[] running = Process.GetProcessesByName("lx-music-desktop");
+                        foreach (Process p in running)
+                        {
+                            try { pids.Add((uint)p.Id); } catch { }
+                            try { p.Dispose(); } catch { }
+                        }
+                        if (pids.Count > 0)
+                        {
+                            EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+                            {
+                                uint pid;
+                                GetWindowThreadProcessId(hWnd, out pid);
+                                if (pids.Contains(pid) && IsWindowVisible(hWnd) && GetWindow(hWnd, 4) == IntPtr.Zero && GetWindowTextLength(hWnd) > 0)
+                                {
+                                    ShowWindow(hWnd, SW_HIDE);
+                                    hidAny = true;
+                                }
+                                return true;
+                            }, IntPtr.Zero);
+                        }
+                    }
+                    catch { }
+                    if (hidAny && ownerHandle != IntPtr.Zero)
+                    {
+                        try { SetForegroundWindow(ownerHandle); } catch { }
+                    }
+                    await Task.Delay(250);
+                }
+            });
+            bg.ContinueWith(delegate(Task t) { Exception ignored = t.Exception; if (ignored != null) { } }, TaskContinuationOptions.OnlyOnFaulted);
+        }
+
+        /// <summary>控制正在后台运行的洛雪：togglePlay / play / pause / skipNext / skipPrev。</summary>
+        public static bool ControlLxMusic(string baseDir, string action)
+        {
+            string act = (action ?? "").Trim();
+            if (act != "togglePlay" && act != "play" && act != "pause" && act != "skipNext" && act != "skipPrev") return false;
+            bool running = false;
+            try
+            {
+                Process[] ps = Process.GetProcessesByName("lx-music-desktop");
+                running = ps.Length > 0;
+                foreach (Process p in ps) { try { p.Dispose(); } catch { } }
+            }
+            catch { }
+            if (!running) return false;
+            string url = "lxmusic://player/" + act;
+            string exe = RuntimeLinksStore.ResolveLxMusicExe(baseDir);
+            try
+            {
+                if (!string.IsNullOrEmpty(exe) && File.Exists(exe))
+                {
+                    string musicRoot = GetMusicDataRoot();
+                    var psi = new ProcessStartInfo(exe)
+                    {
+                        UseShellExecute = false,
+                        WorkingDirectory = Path.GetDirectoryName(exe),
+                        Arguments = "\"" + url + "\""
+                    };
+                    ConfigureLxMusicEnv(psi, Path.Combine(musicRoot, "Player"), Path.Combine(musicRoot, "HomeDaily"), GetMusicSourceFile(), "", true);
+                    using (Process.Start(psi)) { }
+                    return true;
+                }
+                if (IsLxMusicProtocolRegistered())
+                {
+                    using (Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })) { }
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
         private static void EnsureLxMusicLicenseAccepted(string exePath, IEnumerable<string> dataDirs)
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -906,6 +1014,7 @@ namespace HuahuaToolboxV6
                                 dictV2 = new Dictionary<string, object>();
                             }
                             dictV2["common.isAgreePact"] = true;
+                            ApplyLxThemeKeys(dictV2);
                             object nestedCommonObj;
                             if (dictV2.TryGetValue("common", out nestedCommonObj))
                             {
@@ -919,7 +1028,10 @@ namespace HuahuaToolboxV6
                         }
                         else
                         {
-                            File.WriteAllText(cfgV2Path, "{\"common.isAgreePact\":true}", utf8NoBom);
+                            var freshV2 = new Dictionary<string, object>();
+                            freshV2["common.isAgreePact"] = true;
+                            ApplyLxThemeKeys(freshV2);
+                            File.WriteAllText(cfgV2Path, serializer.Serialize(freshV2), utf8NoBom);
                         }
                     }
                     catch { }
@@ -1150,7 +1262,8 @@ namespace HuahuaToolboxV6
                             {
                                 try
                                 {
-                                    if (running[i].MainWindowHandle != IntPtr.Zero)
+                                    // 洛雪隐藏在后台时 MainWindowHandle 为 0，只要进程在就继续投递播放请求
+                                    if (!running[i].HasExited)
                                     {
                                         aliveWithWindow = true;
                                     }
@@ -1338,6 +1451,13 @@ namespace HuahuaToolboxV6
                 if (!wasRunning && !string.IsNullOrEmpty(searchQuery))
                 {
                     TriggerLxMusicSchemeSearchPlay(currentSeq, exe, playerDir, dailyDir, sourceFile, searchQuery, safeTitle, safeArtist, autoPlay, 2800);
+                }
+
+                // 一键播放：洛雪只在后台播放，界面保持在花花工具箱
+                if (!string.IsNullOrEmpty(searchQuery))
+                {
+                    IntPtr ownerHandle = owner != null ? owner.Handle : IntPtr.Zero;
+                    HideLxWindowsInBackground(ownerHandle, wasRunning ? 4000 : 15000);
                 }
 
                 return new NativeLaunchResult { Ok = true, Path = exe, Error = "" };

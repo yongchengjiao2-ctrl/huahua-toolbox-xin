@@ -991,3 +991,9 @@ export function openHuahuaAdminDesktop(): boolean {
   });
 }
 
+
+/** 控制后台运行的洛雪音乐（不弹出洛雪窗口）：togglePlay / play / pause / skipNext / skipPrev */
+export function lxMusicControl(action: "togglePlay" | "play" | "pause" | "skipNext" | "skipPrev" = "togglePlay"): boolean {
+  if (!isInDesktopShell()) return false;
+  return postDesktopShellMessage({ type: "lx_music_control", action });
+}

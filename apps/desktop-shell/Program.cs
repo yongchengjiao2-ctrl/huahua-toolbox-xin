@@ -1761,6 +1761,20 @@ namespace HuahuaToolboxV6
                         BeginInvoke(new Action(delegate { HandleOpenLxMusic(query, title, artist, autoPlay); }));
                         break;
                     }
+                    case "lx_music_control":
+                    {
+                        string lxAction = JsonHelper.GetString(root, "action", "togglePlay");
+                        BeginInvoke(new Action(delegate
+                        {
+                            bool okCtl = NativeAppsLauncher.ControlLxMusic(AppDomain.CurrentDomain.BaseDirectory, lxAction);
+                            var ack = new Dictionary<string, object>();
+                            ack["type"] = "lx_music_control_result";
+                            ack["action"] = lxAction;
+                            ack["ok"] = okCtl;
+                            PostMessageToMainWebView(ack);
+                        }));
+                        break;
+                    }
                     case "open_lx_music_sources":
                     {
                         BeginInvoke(new Action(delegate { HandleOpenLxMusicSources(); }));
@@ -2880,6 +2894,7 @@ namespace HuahuaToolboxV6
         {
             if (IsDisposed) return;
             darkAppearanceActive = isDark;
+            NativeAppsLauncher.LxPreferDark = isDark;
             bool splashStillVisible = bootSplash != null && !bootSplash.IsDisposed && bootSplash.Visible;
             BackColor = splashStillVisible
                 ? WarmBootSplashPanel.WarmCream

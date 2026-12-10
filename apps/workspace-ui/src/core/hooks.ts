@@ -218,3 +218,28 @@ export function createSocket(pathWithQuery: string, opts: SocketOptions) {
     socket: () => ws,
   };
 }
+
+/**
+ * 空格 = 播放 / 暂停。仅当 scopeRef 指向的页面正在显示、且焦点不在输入框 / 按钮 / 滑块上时生效，
+ * 避免与审片、剪辑等其他页面的空格快捷键冲突。
+ */
+export function useSpacePlayPause(scopeRef: { current: HTMLElement | null }, handler: () => void) {
+  const ref = useRef(handler);
+  ref.current = handler;
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => {
+      if (e.key !== " " && e.code !== "Space") return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON" || el?.isContentEditable) return;
+      if (el?.closest?.('[role="slider"],[role="button"],[role="textbox"]')) return;
+      const scope = scopeRef.current;
+      if (!scope || scope.getClientRects().length === 0) return;
+      e.preventDefault();
+      ref.current();
+    };
+    window.addEventListener("keydown", fn);
+    return () => window.removeEventListener("keydown", fn);
+  }, [scopeRef]);
+}

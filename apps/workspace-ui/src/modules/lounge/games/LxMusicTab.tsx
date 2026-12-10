@@ -21,13 +21,14 @@ import { api, errMsg, qs } from "@/core/api";
 import {
   isInDesktopShell,
   openInExplorer,
+  lxMusicControl,
   openLxMusic,
   openLxMusicSources,
   pickRuntimeFolder,
   type NativeCapabilities,
 } from "@/core/desktop";
 import { clsx, fmtBytes, fmtDuration } from "@/core/format";
-import { useAsync } from "@/core/hooks";
+import { useAsync, useSpacePlayPause } from "@/core/hooks";
 import { Alert, Badge, Button, KeyValue, toast } from "@/ui";
 import type { DramaMusicItem, DramaMusicResponse, LxMusicPlayResult, LxMusicStatus } from "./types";
 import s from "../EntertainmentSuite.module.css";
@@ -64,6 +65,7 @@ export function LxMusicTab({
   const inShell = isInDesktopShell();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const consumedQueryRef = useRef<string>("");
+  const scopeRef = useRef<HTMLDivElement | null>(null);
 
   const [launching, setLaunching] = useState(false);
   const [mounting, setMounting] = useState(false);
@@ -220,6 +222,19 @@ export function LxMusicTab({
     }
   };
 
+  // 空格 = 播放 / 暂停：有试听音频时控制试听，否则控制后台运行的洛雪
+  useSpacePlayPause(scopeRef, () => {
+    if (nowPlaying?.previewUrl && audioRef.current) {
+      toggleAudioPlayback();
+      return;
+    }
+    if (inShell && lxMusicControl("togglePlay")) {
+      setIsPlaying((v) => !v);
+      return;
+    }
+    toast.info("先点一首歌开始播放，之后可按空格暂停 / 继续");
+  });
+
   const handleLaunch = async () => {
     setLaunching(true);
     try {
@@ -278,7 +293,7 @@ export function LxMusicTab({
   };
 
   return (
-    <div className={s.musicStudioWrap}>
+    <div className={s.musicStudioWrap} ref={scopeRef}>
       {/* 隐藏原生 audio 引擎 */}
       <audio
         ref={audioRef}

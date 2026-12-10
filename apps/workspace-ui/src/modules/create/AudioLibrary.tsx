@@ -46,13 +46,14 @@ import {
   onNativeAppLaunched,
   onNativeCapabilities,
   openInExplorer,
+  lxMusicControl,
   openLxMusic,
   openLxMusicSources,
   pickRuntimeFolder,
   type NativeCapabilities,
 } from "@/core/desktop";
 import { copyText, fmtBytes, fmtDuration, fmtRelative } from "@/core/format";
-import { useDebounced } from "@/core/hooks";
+import { useDebounced, useSpacePlayPause } from "@/core/hooks";
 import {
   Alert,
   Badge,
@@ -562,6 +563,11 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
   const [pendingDropFiles, setPendingDropFiles] = useState<File[]>([]);
   const [pendingPushItem, setPendingPushItem] = useState<AudioLibraryItem | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const audioScopeRef = useRef<HTMLDivElement | null>(null);
+  // 空格 = 洛雪后台播放 / 暂停（不弹出洛雪窗口）
+  useSpacePlayPause(audioScopeRef, () => {
+    if (!inShell || !lxMusicControl("togglePlay")) toast.info("先点一首歌在洛雪中播放，之后可按空格暂停 / 继续");
+  });
 
   // Active Audition Dock State
   const [activePlay, setActivePlay] = useState<ActivePlayItem | null>(null);
@@ -1591,7 +1597,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
 
   return (
     <Page width="flush">
-      <div className={al.audioWorkspace}>
+      <div className={al.audioWorkspace} ref={audioScopeRef}>
         {/* ====================================================================
             1. 顶部固定区（flex: 0 0 auto）：精简标题 + 剪映直连条 + 搜索上传 + 4 大 Tab
            ==================================================================== */}
