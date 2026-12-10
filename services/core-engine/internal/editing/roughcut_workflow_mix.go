@@ -978,6 +978,8 @@ type ProductionWorkflowRequest struct {
 	SubtitleStyle       *timeline.SubtitleStyleConfig `json:"styleConfig,omitempty"`  // M27 dual-line subtitle style
 	Quality2K           bool                          `json:"quality2k"`
 	ExportMP4           *bool                         `json:"exportMp4,omitempty"` // default true whenever real source videos & FFmpeg are present
+	// ExportDraft=false：只要成片 MP4，不再为每集额外生成剪映草稿文件夹（仅在 MP4 已成功渲染时生效）
+	ExportDraft *bool `json:"exportDraft,omitempty"`
 	PSDTemplatePath     string                        `json:"psdTemplatePath,omitempty"`
 	PSDLayerName        string                        `json:"psdLayerName,omitempty"`
 	PhotoshopPath       string                        `json:"photoshopPath,omitempty"`
@@ -1312,8 +1314,12 @@ func (s *Service) runProductionWorkflowInternal(
 			req.PromoteCount = 1
 		}
 	}
-	if err := timeline.ValidateRatio(req.SplitRatio); err != nil {
-		return nil, err
+	// "original"：保持源视频原始画幅，待探测源视频后再解析为具体尺寸
+	splitKeepOriginal := strings.EqualFold(strings.TrimSpace(req.SplitRatio), "original")
+	if !splitKeepOriginal {
+		if err := timeline.ValidateRatio(req.SplitRatio); err != nil {
+			return nil, err
+		}
 	}
 
 	if req.MakeSplit {
@@ -1330,9 +1336,8 @@ func (s *Service) runProductionWorkflowInternal(
 			return nil, errors.New("第2至10集最短时长档位仅支持 120 秒（2分钟以上）或 150 秒（2分半以上）")
 		}
 	}
-	if req.EpisodeCount <= 0 {
-		req.EpisodeCount = 3
-	}
+	// EpisodeCount<=0 表示「自动探测」，在探测源视频后再决定
+	autoEpisodeCount := req.EpisodeCount <= 0
 	if req.EpisodeCount > 200 {
 		req.EpisodeCount = 200
 	}
@@ -1435,6 +1440,18 @@ func (s *Service) runProductionWorkflowInternal(
 				}
 			}
 		}
+	}
+
+	if splitKeepOriginal {
+		req.SplitRatio = "9:16"
+		if len(sourceVideos) > 0 && sourceVideos[0].Width >= 240 && sourceVideos[0].Height >= 240 {
+			req.SplitRatio = "custom"
+			req.CanvasWidth = sourceVideos[0].Width
+			req.CanvasHeight = sourceVideos[0].Height
+		}
+	}
+	if autoEpisodeCount {
+		req.EpisodeCount = autoDetectEpisodeCount(sourceVideos, totalSourceSec)
 	}
 
 	shouldExportMP4 := len(sourceVideos) > 0 && tc.Available
@@ -1751,11 +1768,14 @@ func (s *Service) runProductionWorkflowInternal(
 				st.EngineUsed = "jianying_draft"
 			}
 
+			skipDraft := req.ExportDraft != nil && !*req.ExportDraft && st.VerifyMethod == "ffprobe"
 			dispFold := ""
 			if s.sandbox.IsServerMode() {
 				dispFold = s.sandbox.DisplayPath(userID, st.OutputPath)
 			}
-			if _, err := timeline.ExportJianyingDraftAtomic(tl, metaMap, timeline.JianyingExportOptions{
+			if skipDraft {
+				// 只要成片：不生成剪映草稿文件夹
+			} else if _, err := timeline.ExportJianyingDraftAtomic(tl, metaMap, timeline.JianyingExportOptions{
 				DraftName:          filepath.Base(st.OutputPath),
 				TargetDir:          st.OutputPath,
 				DisplayDraftDir:    dispFold,
@@ -2770,4 +2790,25 @@ func renderSmartMixMP4(
 	}
 	_ = os.Remove(outMP4)
 	return os.Rename(stage, outMP4)
+}
+
+// autoDetectEpisodeCount 未填写集数时自动探测：多个源视频按一集一个；单个长视频按约 90 秒一集估算。
+func autoDetectEpisodeCount(sources []ProbedMedia, totalSec float64) int {
+	if len(sources) > 1 {
+		if len(sources) > 200 {
+			return 200
+		}
+		return len(sources)
+	}
+	if totalSec <= 0 {
+		return 1
+	}
+	n := int(math.Round(totalSec / 90.0))
+	if n < 1 {
+		n = 1
+	}
+	if n > 200 {
+		n = 200
+	}
+	return n
 }

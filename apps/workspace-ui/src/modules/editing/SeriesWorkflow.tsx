@@ -216,7 +216,8 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
   const [splitStrategy, setSplitStrategy] = useState<WizardSplitStrategy>("firstTen");
   const [targetSecPerEp, setTargetSecPerEp] = useState("90");
   const [minTailSec, setMinTailSec] = useState("15");
-  const [episodeCount, setEpisodeCount] = useState(String(wfFields.episodeCount || 6));
+  // 集数留空 = 自动探测（多个源视频一集一个，单个长视频约 90 秒一集）
+  const [episodeCount, setEpisodeCount] = useState("");
   const [firstTenMinSec, setFirstTenMinSec] = useState(String(wfFields.firstTenMin || 150));
   const [sceneThreshold, setSceneThreshold] = useState("0.32");
   const [enableVad, setEnableVad] = useState(true);
@@ -247,7 +248,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
   const [promoteCount, setPromoteCount] = useState(String(wfFields.promoteCount || 1));
   const [promoteMinSec, setPromoteMinSec] = useState(String(wfFields.promoteMinSec || 20));
   const [promoteRatio, setPromoteRatio] = useState(wfFields.promoteRatio || "4:5");
-  const [exportJianyingDraft, setExportJianyingDraft] = useState(true);
+  const [exportJianyingDraft, setExportJianyingDraft] = useState(false);
   const [exportMp4, setExportMp4] = useState(true);
   const [namingPattern, setNamingPattern] = useState<NamingPattern>("cn_ep");
 
@@ -304,8 +305,8 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
     }
     if (target === 2) {
       const epNum = Number(episodeCount || 0);
-      if (!Number.isFinite(epNum) || epNum < 1) {
-        toast.warning("请设置有效的目标集数（至少 1 集）");
+      if (episodeCount.trim() && (!Number.isFinite(epNum) || epNum < 1)) {
+        toast.warning("集数请填写 1~200，或留空自动探测");
         return false;
       }
       if (splitStrategy === "by_duration" && Number(targetSecPerEp || 0) < 5) {
@@ -440,8 +441,13 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
     if (splitStrategy === "by_duration") {
       body.targetDurationSec = Math.max(5, Number(targetSecPerEp || 90));
       body.minTailSec = Math.max(0, Number(minTailSec || 15));
+    } else if (splitStrategy === "by_count" && !episodeCount.trim()) {
+      // 集数留空：按约 90 秒一集自动探测
+      body.mode = "by_duration";
+      body.targetDurationSec = 90;
+      body.minTailSec = 15;
     } else if (splitStrategy === "by_count") {
-      body.targetCount = Math.max(1, Math.min(200, Number(episodeCount || 6)));
+      body.targetCount = Math.max(1, Math.min(200, Number(episodeCount)));
     } else if (splitStrategy === "by_scene") {
       body.sceneThreshold = Math.max(0.08, Math.min(0.9, Number(sceneThreshold || 0.32)));
       body.targetDurationSec = Math.max(10, Number(targetSecPerEp || 60));
@@ -487,9 +493,10 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
     setLiveLogs([]);
     setExtraSplitOutputs([]);
 
-    const resolvedRatio = aspectChoice === "original" ? "9:16" : aspectChoice;
+    // 保持原比例：交给后端按源视频真实宽高输出（之前误传 9:16 导致横版变竖版）
+    const resolvedRatio = aspectChoice;
     const is2k = bitratePreset === "2k_ultra";
-    const epCountNum = Math.max(1, Math.min(200, Number(episodeCount || 6)));
+    const epCountNum = episodeCount.trim() ? Math.max(1, Math.min(200, Number(episodeCount))) : 0;
     const effectiveInputDir = inputDir.trim() || "media";
 
     const wfPayload = {
@@ -498,12 +505,13 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
       manualFirstEp: selectedVideos[0] || undefined,
       episodeCount: epCountNum,
       splitRatio: resolvedRatio,
-      aspectRatio: aspectChoice === "original" ? styleConfig.aspectRatio || "9:16" : resolvedRatio,
+      aspectRatio: resolvedRatio,
       canvasWidth: styleConfig.canvasWidth,
       canvasHeight: styleConfig.canvasHeight,
       styleConfig: subtitleMode === "burn" ? styleConfig : undefined,
       quality2k: is2k,
       exportMp4,
+      exportDraft: exportJianyingDraft,
       psdTemplatePath: psdTemplatePath.trim() || undefined,
       psdLayerName: psdLayerName.trim() || undefined,
       photoshopPath: photoshopPath.trim() || undefined,
@@ -564,7 +572,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
       },
     });
 
-    appendLog(`准备启动全套成片输出：剧名「${resolvedTitle}」，策略 ${splitStrategy}，目标 ${epCountNum} 集，画幅 ${aspectChoice}`);
+    appendLog(`准备启动全套成片输出：剧名「${resolvedTitle}」，策略 ${splitStrategy}，目标 ${epCountNum || "自动探测"} 集，画幅 ${aspectChoice}`);
     if (cropBlackBorders) appendLog("已启用黑边自动裁切核验标记");
     if (watermarkText.trim()) appendLog(`已记录水印标识：「${watermarkText.trim()}」`);
     if (customCoverFile) appendLog(`已指定自定义首帧图：${customCoverFile}`);
@@ -572,7 +580,8 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
     // If user selected a single specific video with duration/scene/count strategy and wants exact VAD cuts, run flexible-split alongside
     const primarySingleVideo = selectedVideos.length === 1 ? selectedVideos[0] : "";
     const runExtraFlexibleSplitIfNeeded = async () => {
-      if (!primarySingleVideo || splitStrategy === "firstTen") return;
+      // 主通道已导出成片时不再额外生成 vad_split 文件夹，避免重复文件
+      if (!primarySingleVideo || splitStrategy === "firstTen" || exportMp4) return;
       try {
         appendLog(`同步调用自由分集 VAD 引擎对单视频 ${basenameOf(primarySingleVideo)} 执行精确分集切出…`);
         const splitRes = await api<{ ok?: boolean; result?: any }>("/api/v1/editing/flexible-split/execute", {
@@ -1002,13 +1011,14 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                         onChange={(e) => setMinTailSec(e.target.value)}
                       />
                     </Field>
-                    <Field label="预计产出集数上限" hint="工作流渲染集数参考值">
+                    <Field label="集数（可留空）" hint="留空自动探测">
                       <Input
                         type="number"
                         min={1}
                         max={200}
                         mono
                         value={episodeCount}
+                        placeholder="留空自动探测"
                         onChange={(e) => setEpisodeCount(e.target.value)}
                       />
                     </Field>
@@ -1017,19 +1027,24 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
 
                 {splitStrategy === "by_count" && (
                   <FormGrid cols={2}>
-                    <Field label="固定总集数 (1~200 集)" hint="系统按全片总时长均衡切分并自动吸附安全气口">
+                    <Field label="总集数（可留空）" hint="留空自动探测；填写则按全片时长均衡切分">
                       <Input
                         type="number"
                         min={1}
                         max={200}
                         mono
                         value={episodeCount}
+                        placeholder="留空自动探测"
                         onChange={(e) => setEpisodeCount(e.target.value)}
                       />
                     </Field>
                     <Field label="参考单集时长提示">
                       <div className="hh-xs hh-muted" style={{ paddingTop: 8 }}>
-                        将根据源视频实际时长均分为 <strong>{Math.max(1, Number(episodeCount || 1))}</strong> 集，并避开人声说话中间点。
+                        {episodeCount.trim() ? (
+                          <>将根据源视频实际时长均分为 <strong>{Math.max(1, Number(episodeCount))}</strong> 集，并避开人声说话中间点。</>
+                        ) : (
+                          <>未填写集数：将按源视频自动探测（多个视频一集一个，单个长视频约 90 秒一集）。</>
+                        )}
                       </div>
                     </Field>
                   </FormGrid>
@@ -1058,13 +1073,14 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                         onChange={(e) => setTargetSecPerEp(e.target.value)}
                       />
                     </Field>
-                    <Field label="目标集数参考">
+                    <Field label="集数（可留空）" hint="留空自动探测">
                       <Input
                         type="number"
                         min={1}
                         max={200}
                         mono
                         value={episodeCount}
+                        placeholder="留空自动探测"
                         onChange={(e) => setEpisodeCount(e.target.value)}
                       />
                     </Field>
@@ -1096,13 +1112,14 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                         </div>
                       </div>
                     </Field>
-                    <Field label="总制作集数 (1~200 集)">
+                    <Field label="总集数（可留空）" hint="留空自动探测">
                       <Input
                         type="number"
                         min={1}
                         max={200}
                         mono
                         value={episodeCount}
+                        placeholder="留空自动探测"
                         onChange={(e) => setEpisodeCount(e.target.value)}
                       />
                     </Field>
@@ -1522,7 +1539,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                   <Field label="交付通道开关">
                     <div className="hh-col hh-gap-3" style={{ paddingTop: 4 }}>
                       <Switch
-                        label="自动导出每集独立剪映 6.0.1 工程草稿（可二次精修）"
+                        label="额外导出每集剪映草稿文件夹（默认关闭，只要成片可不开）"
                         checked={exportJianyingDraft}
                         onChange={setExportJianyingDraft}
                       />
@@ -1590,9 +1607,9 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                         <strong>{strategyTitle}</strong>
                         <div className="hh-xs hh-muted" style={{ marginTop: 4 }}>
                           {splitStrategy === "by_duration" && `每集 ${targetSecPerEp}s · 尾集保护 ${minTailSec}s`}
-                          {splitStrategy === "by_count" && `固定切分为 ${episodeCount} 集`}
+                          {splitStrategy === "by_count" && `固定切分为 ${episodeCount || "自动探测"} 集`}
                           {splitStrategy === "by_scene" && `转场阈值 ${sceneThreshold} · 最短 ${targetSecPerEp}s`}
-                          {splitStrategy === "firstTen" && `前10集 ≥ ${firstTenMinSec}s · 共 ${episodeCount} 集`}
+                          {splitStrategy === "firstTen" && `前10集 ≥ ${firstTenMinSec}s · 共 ${episodeCount || "自动探测"} 集`}
                           {enableVad ? " · VAD 防切嘴开启" : ""}
                         </div>
                       </div>
