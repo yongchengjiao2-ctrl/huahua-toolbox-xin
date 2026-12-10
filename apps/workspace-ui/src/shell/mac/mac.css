@@ -85,31 +85,28 @@
 
 /* 窗口按钮（自绘标题栏，仅桌面客户端） */
 .hh-sb__chrome { display: flex; align-items: center; min-height: 0; padding: 2px 4px 0; }
-.hh-mac--frameless .hh-sb__chrome { min-height: 22px; padding-bottom: 6px; }
-.hh-wc { display: inline-flex; align-items: center; gap: 8px; }
+.hh-mac--frameless .hh-sb__chrome { min-height: 12px; padding-bottom: 2px; }
+.hh-wc { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--border); }
 .hh-wc__btn {
-  width: 13px;
-  height: 13px;
-  border-radius: 99px;
+  width: 34px;
+  height: 28px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   padding: 0;
-  color: transparent;
-  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.18), inset 0 1px 1px rgba(255, 255, 255, 0.45);
-  transition: filter 120ms;
+  color: var(--text-2, var(--text));
+  background: transparent;
+  transition: background 120ms, color 120ms;
 }
-.hh-wc__btn svg { width: 8px; height: 8px; }
-.hh-wc__btn--close { background: #ff5f57; }
-.hh-wc__btn--min { background: #febc2e; }
-.hh-wc__btn--max { background: #28c840; }
-.hh-wc:hover .hh-wc__btn { color: rgba(60, 20, 0, 0.6); }
-.hh-wc__btn:active { filter: brightness(0.86); }
-.hh-mac--sb-collapsed .hh-wc { gap: 5px; }
-.hh-mac--sb-collapsed .hh-wc__btn { width: 11px; height: 11px; }
+.hh-wc__btn svg { width: 15px; height: 15px; }
+.hh-wc__btn--close svg { width: 16px; height: 16px; }
+.hh-wc__btn:hover { background: var(--surface-2, rgba(0,0,0,0.06)); color: var(--text); }
+.hh-wc__btn--close:hover { background: #e81123; color: #fff; }
+.hh-wc__btn:active { filter: brightness(0.9); }
 .hh-mac--sb-collapsed .hh-sb__chrome { justify-content: center; padding: 2px 0 6px; }
 
 /* 品牌：花花头像 + 得意黑字标 */
-.hh-sb__brand { padding: 4px 4px 12px; margin-bottom: 4px; border-bottom: 1px solid rgba(200, 140, 60, 0.12); }
+.hh-sb__brand { padding: 2px 4px 10px; margin-bottom: 4px; border-bottom: 1px solid rgba(200, 140, 60, 0.12); }
 .hh-sb__brand-btn { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 4px; border-radius: 14px; text-align: left; }
 .hh-sb__brand-btn:hover { background: rgba(255, 255, 255, 0.6); }
 .hh-sb__brand-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -126,7 +123,7 @@
 }
 .hh-sb__brand-text em { font-style: normal; font-size: 11px; letter-spacing: 0.08em; color: var(--text-3); white-space: nowrap; }
 
-.hh-sb__label { padding: 6px 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.12em; color: #c0ab92; }
+.hh-sb__label { padding: 6px 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.12em; color: var(--text-3); }
 .hh-sb__scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 3px; margin: 0 -4px; padding: 0 4px; scrollbar-width: none; }
 .hh-sb__scroll::-webkit-scrollbar { display: none; }
 
@@ -134,9 +131,9 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   width: 100%;
-  height: 42px;
+  height: 36px;
   padding: 0 10px 0 6px;
   border-radius: 14px;
   color: var(--text-2);
@@ -409,7 +406,7 @@ button.hh-topbar__space:hover { background: rgba(255, 255, 255, 0.75); color: va
   font-size: 13px;
   color: var(--text-2);
 }
-.hh-gx-chip:hover { background: #fff; }
+.hh-gx-chip:hover { background: var(--surface); }
 .hh-gx-chip--on,
 .hh-gx-chip--on:hover { background: var(--accent-soft); color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 25%, transparent); font-weight: 600; }
 .hh-gx-group { display: flex; flex-direction: column; gap: 12px; }
@@ -587,7 +584,7 @@ button.hh-topbar__space:hover { background: rgba(255, 255, 255, 0.75); color: va
   min-width: 0;
 }
 .hh-cc__tile--wide { grid-column: 1 / -1; }
-.hh-cc__tile:hover { background: #fff; }
+.hh-cc__tile:hover { background: var(--surface); }
 .hh-cc__tile-icon {
   width: 30px;
   height: 30px;

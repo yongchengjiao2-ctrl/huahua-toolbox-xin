@@ -9,7 +9,7 @@ import { HuahuaLogo } from "@/ui";
 import { showDesk } from "../deskStore";
 import { useVisibleTools } from "../useTools";
 import { goSpace, MAC_SPACES, useCurrentSpaceId, useRunningIds } from "./macStore";
-import { startWindowDrag, WindowControls } from "./WindowControls";
+import { startWindowDrag } from "./WindowControls";
 
 /**
  * 玻璃侧边栏（v8 花花金）：
@@ -73,7 +73,6 @@ export function MacSidebar() {
   return (
     <aside className={clsx("hh-sb", collapsed && "hh-sb--collapsed")} aria-label="侧边栏">
       <div className="hh-sb__chrome" onMouseDown={startWindowDrag}>
-        <WindowControls />
       </div>
       <div className="hh-sb__brand">
         <button type="button" className="hh-sb__brand-btn" onClick={() => goSpace("home")} title="回到工作台">

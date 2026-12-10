@@ -191,7 +191,7 @@
   padding: 3px;
   border-radius: var(--r-xs);
   border: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--surface);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -229,7 +229,7 @@
   padding: 8px;
   border-radius: var(--r-sm);
   border: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--surface);
   flex: none;
 }
 

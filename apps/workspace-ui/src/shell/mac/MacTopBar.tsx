@@ -16,7 +16,7 @@ import { togglePinnedSync } from "../PinnedPicker";
 import { useTools, useVisibleTools } from "../useTools";
 import { ControlCenterButton } from "./ControlCenter";
 import { goSpace, MAC_SPACES } from "./macStore";
-import { startWindowDrag } from "./WindowControls";
+import { startWindowDrag, WindowControls } from "./WindowControls";
 
 /**
  * 单行顶栏：左侧「空间 › 当前工具 ▾」（同空间工具用下拉框切换），右侧页面操作 + 少量图标。
@@ -157,6 +157,7 @@ export function MacTopBar() {
           <span>首月免费</span>
         </button>
         <AccountButton />
+        <WindowControls />
       </div>
     </header>
   );

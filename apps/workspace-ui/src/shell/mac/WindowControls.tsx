@@ -1,5 +1,5 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
-import { Minus, Plus, X } from "lucide-react";
+import { Minus, Square, X } from "lucide-react";
 import { isInDesktopShell, postDesktopShellMessage } from "@/core/desktop";
 
 /**
@@ -28,18 +28,19 @@ export function startWindowDrag(e: ReactMouseEvent) {
   send("window_drag");
 }
 
+/** Windows 风格窗口按钮：放在顶栏最右侧（最小化 / 最大化 / 关闭） */
 export function WindowControls() {
   if (!hasCustomWindowChrome()) return null;
   return (
     <div className="hh-wc" role="group" aria-label="窗口">
+      <button type="button" className="hh-wc__btn" onClick={windowMinimize} title="最小化" aria-label="最小化">
+        <Minus strokeWidth={1.6} />
+      </button>
+      <button type="button" className="hh-wc__btn" onClick={windowToggleMaximize} title="最大化 / 还原" aria-label="最大化">
+        <Square strokeWidth={1.6} />
+      </button>
       <button type="button" className="hh-wc__btn hh-wc__btn--close" onClick={windowClose} title="关闭" aria-label="关闭">
-        <X strokeWidth={3} />
-      </button>
-      <button type="button" className="hh-wc__btn hh-wc__btn--min" onClick={windowMinimize} title="最小化" aria-label="最小化">
-        <Minus strokeWidth={3} />
-      </button>
-      <button type="button" className="hh-wc__btn hh-wc__btn--max" onClick={windowToggleMaximize} title="最大化 / 还原" aria-label="最大化">
-        <Plus strokeWidth={3} />
+        <X strokeWidth={1.6} />
       </button>
     </div>
   );

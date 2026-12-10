@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Minus, Plus, RotateCcw, Sparkles, X } from "lucide-react";
+import { Minus, RotateCcw, Sparkles, Square, X } from "lucide-react";
 import { postDesktopShellMessage } from "@/core/desktop";
 import { clsx } from "@/core/format";
 import { useRoute } from "@/core/router";
@@ -61,37 +61,19 @@ function AppleWindowTrafficBar({ title }: { title: string }) {
       role="banner"
       aria-label="窗口控制栏"
     >
+      <div className="hh-apple-win-bar__spacer" aria-hidden="true" />
+      <div className="hh-apple-win-bar__title">{title}</div>
       <div className="hh-wc hh-apple-win-bar__lights" role="group" aria-label="窗口按钮">
-        <button
-          type="button"
-          className="hh-wc__btn hh-wc__btn--close"
-          onClick={handleClose}
-          title="关闭窗口"
-          aria-label="关闭窗口"
-        >
-          <X strokeWidth={3} />
+        <button type="button" className="hh-wc__btn" onClick={handleMinimize} title="最小化窗口" aria-label="最小化窗口">
+          <Minus strokeWidth={1.6} />
         </button>
-        <button
-          type="button"
-          className="hh-wc__btn hh-wc__btn--min"
-          onClick={handleMinimize}
-          title="最小化窗口"
-          aria-label="最小化窗口"
-        >
-          <Minus strokeWidth={3} />
+        <button type="button" className="hh-wc__btn" onClick={handleMaximize} title="最大化 / 还原" aria-label="最大化或还原窗口">
+          <Square strokeWidth={1.6} />
         </button>
-        <button
-          type="button"
-          className="hh-wc__btn hh-wc__btn--max"
-          onClick={handleMaximize}
-          title="全屏 / 缩放窗口"
-          aria-label="全屏或还原窗口"
-        >
-          <Plus strokeWidth={3} />
+        <button type="button" className="hh-wc__btn hh-wc__btn--close" onClick={handleClose} title="关闭窗口" aria-label="关闭窗口">
+          <X strokeWidth={1.6} />
         </button>
       </div>
-      <div className="hh-apple-win-bar__title">{title}</div>
-      <div className="hh-apple-win-bar__spacer" aria-hidden="true" />
     </header>
   );
 }

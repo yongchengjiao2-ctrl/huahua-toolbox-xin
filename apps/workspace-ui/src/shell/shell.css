@@ -2928,8 +2928,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   color: #1f1c18;
 }
 .hh-boot__card--warm {
-  background: #ffffff;
-  border: 1px solid rgba(17, 24, 39, 0.1);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 24px;
   padding: 32px 36px;
   box-shadow: 0 18px 46px -14px rgba(17, 24, 39, 0.14);
@@ -2975,8 +2975,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   background: rgba(17, 24, 39, 0.08);
 }
 .hh-boot--warm-studio .hh-boot-replay-btn {
-  background: #ffffff;
-  border-color: rgba(17, 24, 39, 0.14);
+  background: var(--surface);
+  border-color: var(--border-strong);
   color: #63584b;
 }
 .hh-boot--warm-studio .hh-boot-replay-btn:hover {
@@ -2992,8 +2992,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
 }
 .hh-tour-modal {
   width: min(680px, 100%);
-  background: #ffffff;
-  border: 1px solid rgba(17, 24, 39, 0.12);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 22px;
   box-shadow: 0 28px 72px -16px rgba(17, 24, 39, 0.24), 0 6px 18px rgba(17, 24, 39, 0.07);
   overflow: hidden;
@@ -3019,7 +3019,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   width: 58px;
   height: 58px;
   border-radius: 16px;
-  background: #ffffff;
+  background: var(--surface);
   border: 1px solid color-mix(in srgb, var(--accent) calc(0.22 * 100%), transparent);
   display: grid;
   place-items: center;
@@ -3053,7 +3053,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   padding: 0 11px;
   border-radius: var(--r-full);
   border: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--surface);
   color: var(--text-2);
   font-size: 12px;
   font-weight: 550;
@@ -3202,8 +3202,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   z-index: 860;
   width: 324px;
   max-width: calc(100vw - 24px);
-  background: #ffffff;
-  border: 1px solid rgba(17, 24, 39, 0.15);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: 15px;
   box-shadow: 0 16px 40px -10px rgba(17, 24, 39, 0.2), 0 3px 10px rgba(17, 24, 39, 0.06);
   overflow: hidden;
@@ -3635,7 +3635,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
 }
 
 .hh-win-preset-seg__btn--active {
-  background: #ffffff;
+  background: var(--surface);
   color: var(--accent-text);
   font-weight: 700;
   box-shadow: 0 1px 3px rgba(17, 24, 39, 0.1);
@@ -3718,7 +3718,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
 .hh-mac-strip__empty {
   padding: 14px 11px;
   border-radius: 12px;
-  border: 1px dashed rgba(17, 24, 39, 0.16);
+  border: 1px dashed var(--border-strong);
   background: rgba(255, 255, 255, 0.66);
   color: #7c7062;
   font-size: 11.5px;
@@ -3729,8 +3729,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
 .hh-mac-card {
   position: relative;
   border-radius: 13px;
-  background: #ffffff;
-  border: 1px solid rgba(17, 24, 39, 0.12);
+  background: var(--surface);
+  border: 1px solid var(--border);
   box-shadow:
     0 12px 26px -10px rgba(17, 24, 39, 0.18),
     0 2px 6px rgba(17, 24, 39, 0.05);
@@ -3760,7 +3760,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
 
 .hh-mac-card:hover {
   transform: perspective(1000px) rotateY(4deg) scale(1) translateX(2px);
-  border-color: color-mix(in srgb, var(--mc-c1, var(--accent)) 52%, rgba(17, 24, 39, 0.16));
+  border-color: color-mix(in srgb, var(--mc-c1, var(--accent)) 52%, var(--border-strong));
   box-shadow:
     0 16px 34px -10px rgba(17, 24, 39, 0.24),
     0 4px 10px rgba(17, 24, 39, 0.07);
@@ -3774,7 +3774,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   justify-content: space-between;
   gap: 5px;
   background: var(--surface-2);
-  border-bottom: 1px solid rgba(17, 24, 39, 0.08);
+  border-bottom: 1px solid var(--border);
 }
 
 .hh-mac-card__dots {
@@ -3880,7 +3880,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   flex-shrink: 0;
   height: 32px;
   border-radius: 999px;
-  border: 1px dashed rgba(17, 24, 39, 0.22);
+  border: 1px dashed var(--border-strong);
   background: rgba(255, 255, 255, 0.85);
   color: #5c5042;
   font-size: 12px;
@@ -3988,8 +3988,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
 
 .hh-stage-pane--mac-main {
   border-radius: 16px !important;
-  border: 1px solid rgba(17, 24, 39, 0.12) !important;
-  background: #ffffff;
+  border: 1px solid var(--border) !important;
+  background: var(--surface);
   box-shadow:
     0 24px 60px -16px rgba(17, 24, 39, 0.22),
     0 6px 18px rgba(17, 24, 39, 0.06),
@@ -4022,7 +4022,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   justify-content: space-between;
   gap: 10px;
   background: linear-gradient(180deg, #fdfbf7 0%, #f5efe4 100%);
-  border-bottom: 1px solid rgba(17, 24, 39, 0.09);
+  border-bottom: 1px solid var(--border);
   user-select: none;
 }
 
@@ -4123,8 +4123,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   height: 27px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid rgba(17, 24, 39, 0.1);
-  background: #ffffff;
+  border: 1px solid var(--border);
+  background: var(--surface);
   color: #5c5042;
   font-size: 11.5px;
   font-weight: 620;
@@ -4178,8 +4178,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   height: 26px;
   padding: 0 9px;
   border-radius: 7px;
-  border: 1px solid rgba(17, 24, 39, 0.13);
-  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
   color: #5c5042;
   font-size: 11.5px;
   font-weight: 630;
@@ -4217,14 +4217,14 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
 
 .hh-stage-pane--split-slot {
   border-radius: 13px !important;
-  border: 1.5px solid rgba(17, 24, 39, 0.13) !important;
+  border: 1.5px solid var(--border-strong) !important;
   box-shadow: 0 4px 14px -4px rgba(17, 24, 39, 0.08) !important;
-  background: #ffffff;
+  background: var(--surface);
   transition: border-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
 }
 
 .hh-stage-pane--split-active {
-  border-color: color-mix(in srgb, var(--accent) 62%, rgba(17, 24, 39, 0.16)) !important;
+  border-color: color-mix(in srgb, var(--accent) 62%, var(--border-strong)) !important;
   box-shadow:
     0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent),
     0 10px 26px -8px rgba(17, 24, 39, 0.14) !important;
@@ -4249,7 +4249,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   justify-content: space-between;
   gap: 6px;
   background: #f9f5ec;
-  border-bottom: 1px solid rgba(17, 24, 39, 0.09);
+  border-bottom: 1px solid var(--border);
   cursor: grab;
   user-select: none;
   min-width: 0;
@@ -4296,8 +4296,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   height: 24px;
   padding: 0 6px 0 7px;
   border-radius: 6px;
-  border: 1px solid rgba(17, 24, 39, 0.12);
-  background: #ffffff;
+  border: 1px solid var(--border);
+  background: var(--surface);
   min-width: 0;
   max-width: 185px;
 }
@@ -4331,8 +4331,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   height: 23px;
   padding: 0 7px;
   border-radius: 6px;
-  border: 1px solid rgba(17, 24, 39, 0.12);
-  background: #ffffff;
+  border: 1px solid var(--border);
+  background: var(--surface);
   color: #5c5042;
   font-size: 11px;
   font-weight: 640;
@@ -4346,7 +4346,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
 
 .hh-frame-chrome__text-btn:hover {
   background: #f3ece0;
-  border-color: rgba(17, 24, 39, 0.22);
+  border-color: var(--border-strong);
   color: #1f1c18;
 }
 
@@ -4365,7 +4365,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
 /* 空槽位工具选择卡 */
 .hh-split-empty {
   border-radius: 13px;
-  border: 1.5px dashed rgba(17, 24, 39, 0.18);
+  border: 1.5px dashed var(--border-strong);
   background: rgba(255, 255, 255, 0.84);
   padding: 12px 14px;
   display: flex;
@@ -4379,7 +4379,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
 
 .hh-split-empty--active {
   border-color: color-mix(in srgb, var(--accent) calc(0.5 * 100%), transparent);
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .hh-split-empty--dropover {
@@ -4413,7 +4413,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   gap: 8px;
   padding: 8px 9px;
   border-radius: 9px;
-  border: 1px solid rgba(17, 24, 39, 0.09);
+  border: 1px solid var(--border);
   background: var(--surface-2);
   text-align: left;
   cursor: pointer;
@@ -4422,8 +4422,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
 }
 
 .hh-split-pick-card:hover {
-  background: #ffffff;
-  border-color: color-mix(in srgb, var(--spc, var(--accent)) 48%, rgba(17, 24, 39, 0.15));
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--spc, var(--accent)) 48%, var(--border-strong));
   transform: translateY(-1px);
   box-shadow: 0 4px 10px -4px rgba(17, 24, 39, 0.1);
 }
@@ -4615,7 +4615,7 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   height: 42px;
   padding: 0 16px;
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) 92px;
+  grid-template-columns: 100px minmax(0, 1fr) 100px;
   align-items: center;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(252, 246, 236, 0.78) 100%);
   backdrop-filter: blur(20px) saturate(160%);
@@ -4626,44 +4626,30 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
 .hh-apple-win-bar__lights {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .hh-apple-win-bar .hh-wc__btn {
-  width: 13px;
-  height: 13px;
-  border-radius: 999px;
+  width: 30px;
+  height: 26px;
+  border-radius: 7px;
   border: 0;
-  margin: 0;
   padding: 0;
   display: grid;
   place-items: center;
   cursor: pointer;
-  color: transparent;
-  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2), inset 0 1px 1px rgba(255, 255, 255, 0.45);
-  transition: transform 120ms ease, filter 120ms ease, color 120ms ease;
+  background: transparent;
+  color: #5c4b37;
+  transition: background 120ms ease, color 120ms ease;
 }
 
-.hh-apple-win-bar .hh-wc__btn svg {
-  width: 8px;
-  height: 8px;
-}
-
-.hh-apple-win-bar .hh-wc__btn--close { background: #ff5f57; }
-.hh-apple-win-bar .hh-wc__btn--min { background: #febc2e; }
-.hh-apple-win-bar .hh-wc__btn--max { background: #28c840; }
-
-.hh-apple-win-bar__lights:hover .hh-wc__btn {
-  color: rgba(60, 20, 0, 0.68);
-}
-
-.hh-apple-win-bar .hh-wc__btn:hover {
-  transform: scale(1.08);
-}
-
-.hh-apple-win-bar .hh-wc__btn:active {
-  filter: brightness(0.86);
-}
+.hh-apple-win-bar .hh-wc__btn svg { width: 14px; height: 14px; }
+.hh-apple-win-bar .hh-wc__btn:hover { background: rgba(92, 75, 55, 0.08); }
+.hh-apple-win-bar .hh-wc__btn--close:hover { background: #e81123; color: #fff; }
 
 .hh-apple-win-bar__title {
   text-align: center;
