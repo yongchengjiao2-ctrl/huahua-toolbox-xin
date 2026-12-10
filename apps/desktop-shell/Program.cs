@@ -22,8 +22,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.3.0")]
-[assembly: AssemblyFileVersion("6.9.3.0")]
+[assembly: AssemblyVersion("6.9.4.0")]
+[assembly: AssemblyFileVersion("6.9.4.0")]
 
 namespace HuahuaToolboxV6
 {
@@ -352,6 +352,9 @@ namespace HuahuaToolboxV6
         [DllImport("gdi32.dll")]
         private static extern bool DeleteObject(IntPtr hObject);
 
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         private const int DWMWA_BORDER_COLOR = 34;
@@ -360,10 +363,16 @@ namespace HuahuaToolboxV6
         private const int DWMWCP_DEFAULT = 0;
         private const int DWMWCP_ROUND = 2;
 
-        // ---- 自绘窗口外框（v8）：前端工作台发送 window_use_custom_chrome 后隐藏系统标题栏，
-        //      由网页顶栏的红黄绿按钮负责关闭 / 最小化 / 最大化，四周保留 2px 边缘用于拖拽缩放。
+        // ---- 自绘窗口外框（v8）：主工作台在窗口句柄创建前即预启用无边框圆角外框，避免中途切换 WS_CAPTION 导致 WebView2 白屏
         private const int WS_CAPTION = 0x00C00000;
+        private const int WS_SYSMENU = 0x00080000;
         private const int WS_THICKFRAME = 0x00040000;
+        private const int WS_MINIMIZEBOX = 0x00020000;
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOZORDER = 0x0004;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_FRAMECHANGED = 0x0020;
         private const int WM_NCHITTEST = 0x0084;
         private const int HTLEFT = 10;
         private const int HTRIGHT = 11;
@@ -376,6 +385,8 @@ namespace HuahuaToolboxV6
         private const int CustomChromeResizeGrip = 2;
         private bool customChromeActive;
         private bool darkAppearanceActive;
+        private bool webNavigationSucceeded;
+        private bool webFirstPaintReady;
 
         private WebView2 webView;
         private Panel fallbackPanel;
@@ -523,8 +534,13 @@ namespace HuahuaToolboxV6
             WindowState = forceMax ? FormWindowState.Maximized : FormWindowState.Normal;
             currentWindowPreset = forceMax ? "maximized" : "medium";
             lastNormalWindowPreset = "medium";
-            BackColor = Color.FromArgb(255, 255, 252, 246);
-            HandleCreated += delegate { ApplyDwmWindowAppearance(darkAppearanceActive); };
+            customChromeActive = !adminOnlyMode && !yingceOnlyMode && string.IsNullOrWhiteSpace(ResolveToolArg(launchArgs));
+            BackColor = Color.FromArgb(255, 20, 9, 22);
+            HandleCreated += delegate
+            {
+                ApplyDwmWindowAppearance(darkAppearanceActive);
+                if (customChromeActive) UpdateCustomChromeLayout();
+            };
             try
             {
                 Icon appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -746,7 +762,7 @@ namespace HuahuaToolboxV6
                 {
                     queryParts.Add("remoteServer=" + Uri.EscapeDataString(remotePreset.Trim()));
                 }
-                queryParts.Add("_hhv=6.9.3");
+                queryParts.Add("_hhv=6.9.4");
                 if (queryParts.Count > 0)
                 {
                     targetUrl = targetUrl + "?" + string.Join("&", queryParts.ToArray());
@@ -850,6 +866,23 @@ namespace HuahuaToolboxV6
             return "";
         }
 
+        private void RevealEmbeddedWebViewIfReady()
+        {
+            if (IsDisposed || webView == null || webView.IsDisposed) return;
+            if (!bootSplash.Visible) return;
+            webView.Visible = true;
+            bootSplash.StopAnimation();
+            bootSplash.Visible = false;
+            webView.BringToFront();
+            try
+            {
+                webView.DefaultBackgroundColor = darkAppearanceActive
+                    ? Color.FromArgb(255, 13, 14, 19)
+                    : Color.FromArgb(255, 250, 247, 242);
+            }
+            catch { }
+        }
+
         private async Task MountEmbeddedWebViewAsync(string targetUrl, string dataRoot, string baseDir)
         {
             try
@@ -861,16 +894,20 @@ namespace HuahuaToolboxV6
                     fallbackPanel = null;
                 }
 
+                webNavigationSucceeded = false;
+                webFirstPaintReady = false;
+
                 if (webView == null)
                 {
+                    // Keep Visible = true behind bootSplash so Chromium's GPU compositor and requestAnimationFrame
+                    // render the first React/WebGL frame in the background with zero white DefaultBackgroundColor flash!
                     webView = new WebView2
                     {
                         Dock = DockStyle.Fill,
-                        Visible = false,
-                        DefaultBackgroundColor = Color.FromArgb(255, 250, 247, 242)
+                        Visible = true,
+                        DefaultBackgroundColor = Color.FromArgb(255, 20, 9, 22)
                     };
                     Controls.Add(webView);
-                    webView.BringToFront();
                 }
 
                 bootSplash.Visible = true;
@@ -888,10 +925,22 @@ namespace HuahuaToolboxV6
                     if (IsDisposed) return;
                     if (e.IsSuccess)
                     {
-                        bootSplash.StopAnimation();
-                        bootSplash.Visible = false;
-                        webView.Visible = true;
-                        webView.BringToFront();
+                        webNavigationSucceeded = true;
+                        if (webFirstPaintReady)
+                        {
+                            RevealEmbeddedWebViewIfReady();
+                        }
+                        else
+                        {
+                            var handoffTimer = new Timer { Interval = 520 };
+                            handoffTimer.Tick += delegate
+                            {
+                                handoffTimer.Stop();
+                                handoffTimer.Dispose();
+                                RevealEmbeddedWebViewIfReady();
+                            };
+                            handoffTimer.Start();
+                        }
                     }
                     else if (navRetries < 2)
                     {
@@ -1854,6 +1903,16 @@ namespace HuahuaToolboxV6
                         }));
                         break;
                     }
+                    case "huahua_first_paint_ready":
+                        BeginInvoke(new Action(delegate
+                        {
+                            webFirstPaintReady = true;
+                            if (webNavigationSucceeded)
+                            {
+                                RevealEmbeddedWebViewIfReady();
+                            }
+                        }));
+                        break;
                     case "appearance_changed":
                     {
                         string appMode = JsonHelper.GetString(root, "appearance", "light");
@@ -2739,6 +2798,7 @@ namespace HuahuaToolboxV6
                 if (customChromeActive)
                 {
                     cp.Style &= ~(WS_CAPTION | WS_THICKFRAME);
+                    cp.Style |= (WS_MINIMIZEBOX | WS_SYSMENU);
                 }
                 return cp;
             }
@@ -2811,11 +2871,24 @@ namespace HuahuaToolboxV6
         {
             if (IsDisposed) return;
             darkAppearanceActive = isDark;
-            BackColor = isDark ? Color.FromArgb(255, 13, 14, 19) : Color.FromArgb(255, 255, 252, 246);
+            bool splashStillVisible = bootSplash != null && !bootSplash.IsDisposed && bootSplash.Visible;
+            BackColor = splashStillVisible
+                ? Color.FromArgb(255, 20, 9, 22)
+                : (isDark ? Color.FromArgb(255, 13, 14, 19) : Color.FromArgb(255, 255, 252, 246));
+            if (!splashStillVisible && webView != null && !webView.IsDisposed)
+            {
+                try
+                {
+                    webView.DefaultBackgroundColor = isDark
+                        ? Color.FromArgb(255, 13, 14, 19)
+                        : Color.FromArgb(255, 250, 247, 242);
+                }
+                catch { }
+            }
             if (!IsHandleCreated) return;
             try
             {
-                int darkFlag = isDark ? 1 : 0;
+                int darkFlag = (isDark || splashStillVisible) ? 1 : 0;
                 DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkFlag, sizeof(int));
                 // COLORREF format: 0x00BBGGRR
                 int captionColor = isDark ? 0x001B1311 : 0x00E3F0F7;
@@ -2836,10 +2909,27 @@ namespace HuahuaToolboxV6
             try
             {
                 UpdateStyles();
+                SetWindowPos(
+                    Handle,
+                    IntPtr.Zero,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
             }
             catch { }
             ApplyDwmWindowAppearance(darkAppearanceActive);
             UpdateCustomChromeLayout();
+            if (webView != null && !webView.IsDisposed)
+            {
+                try
+                {
+                    webView.PerformLayout();
+                    webView.Invalidate(true);
+                }
+                catch { }
+            }
         }
 
         private void UpdateCustomChromeLayout()

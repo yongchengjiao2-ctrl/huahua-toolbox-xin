@@ -106,32 +106,25 @@ export function replaySplash() {
   useSplashStore.getState().replaySplash();
 }
 
-let fontsInjected = false;
 function ensureSplashFonts(onLoaded?: () => void) {
   if (typeof document === "undefined") return;
-  if (!fontsInjected) {
-    fontsInjected = true;
-    if (!document.getElementById("hh-stardust-fonts")) {
-      const link = document.createElement("link");
-      link.id = "hh-stardust-fonts";
-      link.rel = "stylesheet";
-      link.media = "print";
-      link.href =
-        "https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@900&family=ZCOOL+XiaoWei&family=JetBrains+Mono:wght@400;500&display=swap";
-      link.onload = () => {
-        link.media = "all";
-        onLoaded?.();
-      };
-      document.head.appendChild(link);
-    }
-  }
-  if (document.fonts) {
-    document.fonts
-      .load('92px "ZCOOL XiaoWei"')
-      .catch(() => {})
-      .then(() => document.fonts.ready)
-      .then(() => onLoaded?.())
-      .catch(() => {});
+  let fired = false;
+  const done = () => {
+    if (fired) return;
+    fired = true;
+    onLoaded?.();
+  };
+  const fallbackTimer = window.setTimeout(done, 220);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready
+      .then(() => {
+        window.clearTimeout(fallbackTimer);
+        done();
+      })
+      .catch(() => {
+        window.clearTimeout(fallbackTimer);
+        done();
+      });
   }
 }
 
@@ -770,15 +763,61 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
     });
     const textTimer = window.setTimeout(buildText, 40);
 
-    // 5. 加载花花星点原图并采样 11,500 颗粒子
+    // 5. 加载花花星点原图并采样 11,500 颗粒子（附带 1.5s 离线程序化粒子兜底，杜绝任何资源异常导致卡屏）
+    const initProceduralFallbackParticles = () => {
+      if (disposed || ready) return;
+      const r = rng(2026);
+      while (P.length < 7200) {
+        const ang = r() * 6.2831853;
+        const radNorm = Math.pow(r(), 0.62);
+        const hx = Math.cos(ang) * radNorm * 310;
+        const hy = Math.sin(ang) * radNorm * 290;
+        const rh = Math.hypot(hx, hy);
+        const ah = Math.atan2(hy, hx);
+        const warm = 0.65 + 0.35 * r();
+        const col: [number, number, number] = [
+          Math.min(255, Math.round(255 * warm)),
+          Math.min(255, Math.round(188 * warm)),
+          Math.min(255, Math.round(98 * warm)),
+        ];
+        P.push({
+          hx,
+          hy,
+          rh,
+          ah,
+          col,
+          rad: 0.6 + 1.2 * r(),
+          R0: 700 + r() * 900,
+          spin: 2 + r() * 2.6,
+          dl: r() * 900 * (rh / 520) + r() * 250,
+          pg: P.length % 4,
+          bang: r() * 6.283,
+          bd: 300 + r() * 800,
+          bdl: r() * 200,
+        });
+      }
+      if (useGL) uploadGL();
+      ready = true;
+      drawFrame(timelineRef.current.t, 0);
+    };
+
+    const imgFallbackTimer = window.setTimeout(initProceduralFallbackParticles, 1500);
     const im = new Image();
+    im.onerror = () => {
+      window.clearTimeout(imgFallbackTimer);
+      initProceduralFallbackParticles();
+    };
     im.onload = () => {
-      if (disposed) return;
+      window.clearTimeout(imgFallbackTimer);
+      if (disposed || ready) return;
       const c = document.createElement("canvas");
       c.width = CW;
       c.height = CH;
       const x = c.getContext("2d");
-      if (!x) return;
+      if (!x) {
+        initProceduralFallbackParticles();
+        return;
+      }
       x.drawImage(im, 0, 0);
       const d = x.getImageData(0, 0, CW, CH).data;
 
@@ -834,6 +873,10 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
           bd: 300 + r() * 800,
           bdl: r() * 200,
         });
+      }
+      if (P.length === 0) {
+        initProceduralFallbackParticles();
+        return;
       }
       if (useGL) uploadGL();
       ready = true;
@@ -1375,6 +1418,7 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
       disposed = true;
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(textTimer);
+      window.clearTimeout(imgFallbackTimer);
       ro.disconnect();
       try {
         if (gl) {

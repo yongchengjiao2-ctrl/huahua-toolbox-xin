@@ -294,7 +294,7 @@ function loadLastToolBySpace(): Partial<Record<SpaceId, string>> {
       for (const [k, v] of Object.entries(parsed)) {
         if (CREATIVE_SPACES.has(k as SpaceId) && typeof v === "string" && v && v !== "home") {
           const def = TOOL_DEF_MAP.get(v);
-          if (!def?.hidden) {
+          if (!def?.hidden && !def?.comingSoon) {
             out[k as SpaceId] = v;
           }
         }
@@ -660,19 +660,22 @@ export function getPreferredToolForSpace(
     if (hub) return hub;
   }
 
+  const activeTools = spaceTools.filter((t) => !t.comingSoon);
+  const candidates = activeTools.length > 0 ? activeTools : spaceTools;
+
   const rememberedId = lastToolBySpace[spaceId];
   if (rememberedId) {
-    const remembered = spaceTools.find((t) => t.id === rememberedId);
+    const remembered = candidates.find((t) => t.id === rememberedId);
     if (remembered) return remembered;
   }
 
   const defaultId = DEFAULT_TOOL_BY_SPACE[spaceId];
   if (defaultId) {
-    const defTool = spaceTools.find((t) => t.id === defaultId);
+    const defTool = candidates.find((t) => t.id === defaultId);
     if (defTool) return defTool;
   }
 
-  return spaceTools.find((t) => t.id !== "team-chat") || spaceTools[0];
+  return candidates.find((t) => t.id !== "team-chat") || candidates[0];
 }
 
 function routeToolOpenRespectingLayout(toolId: string) {

@@ -3057,6 +3057,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   color: var(--text-2);
   font-size: 12px;
   font-weight: 550;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
@@ -4767,9 +4769,10 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   position: fixed;
   z-index: 1453;
   pointer-events: auto;
-  width: min(396px, calc(100vw - 32px));
+  width: min(392px, calc(100vw - 32px));
   border-radius: 20px;
   background: rgba(255, 253, 248, 0.98);
+  color: #2b2117;
   backdrop-filter: blur(24px) saturate(160%);
   border: 1px solid rgba(217, 130, 43, 0.28);
   box-shadow:
@@ -4858,4 +4861,58 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   gap: 8px;
 }
 
+/* 曜石黑深色模式适配：防止浅底白字导致引导卡看不清 */
+html[data-appearance="dark"] .hh-spot-card {
+  background: rgba(24, 24, 30, 0.96);
+  color: #f5f2eb;
+  border-color: rgba(255, 190, 110, 0.28);
+  box-shadow:
+    0 28px 68px -14px rgba(0, 0, 0, 0.72),
+    0 6px 20px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 236, 200, 0.08);
+}
 
+html[data-appearance="dark"] .hh-spot-card__head {
+  background: linear-gradient(155deg, rgba(36, 33, 40, 0.95) 0%, rgba(28, 25, 32, 0.95) 100%);
+  border-bottom-color: rgba(255, 190, 110, 0.14);
+}
+
+html[data-appearance="dark"] .hh-spot-card .hh-tour-mascot-ring {
+  background: rgba(42, 38, 46, 0.95);
+  border-color: rgba(255, 190, 110, 0.22);
+}
+
+html[data-appearance="dark"] .hh-spot-card .hh-tour-close {
+  background: rgba(44, 41, 50, 0.9);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #e2dcd3;
+}
+
+html[data-appearance="dark"] .hh-spot-card .hh-tour-step-icon {
+  background: color-mix(in srgb, var(--spot-accent, #f59e0b) 22%, rgba(36, 33, 42, 0.95));
+  color: color-mix(in srgb, var(--spot-accent, #f59e0b) 82%, #ffffff);
+}
+
+html[data-appearance="dark"] .hh-spot-action-hint {
+  background: color-mix(in srgb, var(--spot-accent, #f59e0b) 18%, rgba(34, 28, 22, 0.9));
+  border-color: color-mix(in srgb, var(--spot-accent, #f59e0b) 55%, transparent);
+  color: #ffd596;
+}
+
+html[data-appearance="dark"] .hh-spot-card .hh-tour-list {
+  background: rgba(16, 16, 22, 0.72);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+html[data-appearance="dark"] .hh-spot-step-pill {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+html[data-appearance="dark"] .hh-spot-step-pill--done {
+  background: color-mix(in srgb, var(--spot-accent, #f59e0b) 62%, rgba(255, 255, 255, 0.18));
+}
+
+html[data-appearance="dark"] .hh-spot-card__foot {
+  background: rgba(20, 20, 26, 0.96);
+  border-top-color: rgba(255, 255, 255, 0.09);
+}

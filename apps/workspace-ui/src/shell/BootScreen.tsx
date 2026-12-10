@@ -111,7 +111,13 @@ export function BootScreen() {
   }, []);
 
   if (form === "main" && splashActive && phase !== "error") {
-    return <div className="hh-boot hh-boot--warm-studio" aria-hidden="true" />;
+    return (
+      <div
+        className="hh-boot hh-boot--stardust-bg"
+        style={{ background: "#140916" }}
+        aria-hidden="true"
+      />
+    );
   }
 
   if (phase === "needs-login") {

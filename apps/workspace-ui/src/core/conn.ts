@@ -29,6 +29,24 @@ export interface ConnState {
 
 function loadSavedConn(): ConnState {
   try {
+    if (typeof window !== "undefined" && (location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
+      const hash = String(location.hash || "");
+      const m = hash.match(/(?:^|[#&])hh_local_token=([^&]+)/);
+      if (m && m[1]) {
+        const hashTok = decodeURIComponent(m[1]).trim();
+        const cleanedHash = hash
+          .replace(/^#/, "")
+          .split("&")
+          .filter((part) => part && !part.startsWith("hh_local_token="))
+          .join("&");
+        history.replaceState(null, "", location.pathname + location.search + (cleanedHash ? "#" + cleanedHash : ""));
+        if (hashTok) {
+          const seeded: ConnState = { mode: "local", remoteUrl: "", token: hashTok, user: null };
+          localStorage.setItem(STORAGE_CONN_KEY, JSON.stringify(seeded));
+          return seeded;
+        }
+      }
+    }
     const raw = localStorage.getItem(STORAGE_CONN_KEY);
     if (raw) {
       const p = JSON.parse(raw);

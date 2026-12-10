@@ -24,11 +24,28 @@ export function MacSidebar() {
   const running = useRunningIds();
   const runningSet = useMemo(() => new Set(running), [running]);
   const [open, setOpen] = useState<Set<string>>(() => new Set([String(current)]));
+  const [tourActive, setTourActive] = useState<boolean>(
+    () => typeof document !== "undefined" && document.body?.dataset?.tourActive === "1"
+  );
 
-  // 进入某个空间时自动展开它
   useEffect(() => {
-    setOpen((prev) => (prev.has(String(current)) ? prev : new Set(prev).add(String(current))));
-  }, [current]);
+    const syncTour = () => {
+      const active = typeof document !== "undefined" && document.body?.dataset?.tourActive === "1";
+      setTourActive(active);
+      if (active) {
+        setOpen(new Set());
+      }
+    };
+    syncTour();
+    window.addEventListener("huahua:tour-state", syncTour);
+    return () => window.removeEventListener("huahua:tour-state", syncTour);
+  }, []);
+
+  // 进入某个空间时自动展开当前空间（实操引导期间保持顶层分类紧凑对齐，不挤出可视区）
+  useEffect(() => {
+    if (tourActive) return;
+    setOpen(new Set([String(current)]));
+  }, [current, tourActive]);
 
   const toolsBySpace = useMemo(() => {
     const m = new Map<SpaceId, typeof tools>();
@@ -89,7 +106,7 @@ export function MacSidebar() {
           const Icon = sp.icon;
           const list = toolsBySpace.get(sp.id) || [];
           const multi = list.length > 1;
-          const isOpen = open.has(sp.id) && multi && !collapsed;
+          const isOpen = !tourActive && open.has(sp.id) && multi && !collapsed;
           const inSpace = current === sp.id;
           const live = list.some((t) => runningSet.has(t.id));
           const allSoon = list.length > 0 && list.every((t) => Boolean(t.comingSoon));
@@ -100,11 +117,15 @@ export function MacSidebar() {
                 data-tour-id={`tour-nav-${sp.id}`}
                 className={clsx(
                   "hh-sb__item hh-sb__item--top",
-                  inSpace && (!multi || collapsed) && "hh-sb__item--active",
-                  inSpace && multi && !collapsed && "hh-sb__item--current"
+                  inSpace && (!multi || collapsed || tourActive) && "hh-sb__item--active",
+                  inSpace && multi && !collapsed && !tourActive && "hh-sb__item--current"
                 )}
                 style={allSoon ? { opacity: 0.54, filter: "grayscale(0.9)" } : undefined}
                 onClick={() => {
+                  if (tourActive) {
+                    goSpace(sp.id);
+                    return;
+                  }
                   if (multi && !collapsed) {
                     toggleGroup(sp.id);
                     if (!inSpace) goSpace(sp.id);

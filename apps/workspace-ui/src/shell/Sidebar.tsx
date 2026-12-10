@@ -771,7 +771,7 @@ export function Sidebar() {
                   { label: "通用与外观设置", icon: <Settings />, onSelect: () => showSettings("general") },
                   { label: "每日时薪计算器", icon: <Coins />, onSelect: () => showSettings("wage") },
                   {
-                    label: "新手五步引导",
+                    label: "新手实操引导",
                     icon: <Compass />,
                     onSelect: () => window.dispatchEvent(new CustomEvent("huahua:open-onboarding")),
                   },

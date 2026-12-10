@@ -336,7 +336,7 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "jianying-draft-split", space: "post", icon: Split, short: "剪映草稿分集", layout: "flush", hidden: true, component: L(() => import("@/modules/editing/JianyingDraftSplit")) },
 
   // ---- 5. 资产与 Skill
-  { id: "skill-hub", space: "skills", icon: Puzzle, short: "资产与 Skill 库", featured: true, highlight: "AIYOU·测评·900+作品", layout: "flush", component: L(() => import("@/modules/skills/SkillHub")) },
+  { id: "skill-hub", space: "skills", icon: Puzzle, short: "资产与 Skill 库", featured: true, highlight: "25项Skills·1019拉片", layout: "flush", component: L(() => import("@/modules/skills/SkillHub")) },
   { id: "bgm-recommender", space: "skills", icon: Music, short: "BGM 推荐", hidden: true, component: L(() => import("@/modules/create/BgmRecommender")) },
 
   // ---- 6. 休闲娱乐

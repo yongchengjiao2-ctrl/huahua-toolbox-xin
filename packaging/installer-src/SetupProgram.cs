@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.3.0")]
-[assembly: AssemblyFileVersion("6.9.3.0")]
+[assembly: AssemblyVersion("6.9.4.0")]
+[assembly: AssemblyFileVersion("6.9.4.0")]
 
 namespace HuahuaSetup
 {
@@ -829,7 +829,7 @@ namespace HuahuaSetup
                 string uninstallExe = Path.Combine(targetDir, "Uninstall.exe");
 
                 key.SetValue("DisplayName", ShortcutDisplayName, RegistryValueKind.String);
-                key.SetValue("DisplayVersion", "6.9.3", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", "6.9.4", RegistryValueKind.String);
                 key.SetValue("Publisher", "Huahua Studio", RegistryValueKind.String);
                 key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", mainExe, RegistryValueKind.String);
@@ -1037,33 +1037,44 @@ namespace HuahuaSetup
 
         private static void ClearStaleWebView2HttpCache()
         {
-            // Wipe ONLY transient HTTP/JS Code Cache inside %LOCALAPPDATA%\HuahuaToolboxV6\webview-profile
-            // while strictly preserving Local Storage, Cookies, IndexedDB, and user preferences!
+            // Wipe ONLY transient HTTP/JS Code Cache & Service Worker script caches inside
+            // %LOCALAPPDATA%\HuahuaToolboxV6\webview-profile while strictly preserving
+            // Local Storage, Cookies, IndexedDB, and user preferences!
             try
             {
-                string profileRoot = Path.Combine(
+                string wvBase = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "HuahuaToolboxV6",
-                    "webview-profile",
-                    "EBWebView",
-                    "Default");
-                if (!Directory.Exists(profileRoot)) return;
-                string[] cacheFolders = new[]
+                    "webview-profile");
+                string[] profileRoots = new[]
                 {
-                    Path.Combine(profileRoot, "Cache"),
-                    Path.Combine(profileRoot, "Code Cache"),
-                    Path.Combine(profileRoot, "GPUCache")
+                    Path.Combine(wvBase, "EBWebView", "Default"),
+                    Path.Combine(wvBase, "Default")
                 };
-                foreach (string cf in cacheFolders)
+                foreach (string profileRoot in profileRoots)
                 {
-                    try
+                    if (!Directory.Exists(profileRoot)) continue;
+                    string[] cacheFolders = new[]
                     {
-                        if (Directory.Exists(cf))
+                        Path.Combine(profileRoot, "Cache"),
+                        Path.Combine(profileRoot, "Code Cache"),
+                        Path.Combine(profileRoot, "GPUCache"),
+                        Path.Combine(profileRoot, "DawnCache"),
+                        Path.Combine(profileRoot, "Network", "Cache"),
+                        Path.Combine(profileRoot, "Service Worker", "CacheStorage"),
+                        Path.Combine(profileRoot, "Service Worker", "ScriptCache")
+                    };
+                    foreach (string cf in cacheFolders)
+                    {
+                        try
                         {
-                            Directory.Delete(cf, true);
+                            if (Directory.Exists(cf))
+                            {
+                                Directory.Delete(cf, true);
+                            }
                         }
+                        catch { }
                     }
-                    catch { }
                 }
             }
             catch { }
