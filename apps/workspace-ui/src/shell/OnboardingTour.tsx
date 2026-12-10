@@ -14,6 +14,8 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
+import { api } from "@/core/api";
+import { effectiveUserId } from "@/core/conn";
 import { clsx } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
 import { useSession } from "@/core/session";
@@ -25,6 +27,42 @@ import type { SpaceId } from "@/registry/tools";
 
 export const ONBOARDING_SEEN_KEY = "huahua_onboarding_v694_interactive";
 export const OPEN_ONBOARDING_EVENT = "huahua:open-onboarding";
+
+/** 引导按账号只出现一次：本机按账号记一份，同时写入账号偏好（换电脑 / 重装后也不再弹出） */
+function seenKeyForUser() {
+  return `${ONBOARDING_SEEN_KEY}:${effectiveUserId()}`;
+}
+
+function hasSeenLocally() {
+  try {
+    return window.localStorage.getItem(seenKeyForUser()) === "1" || window.localStorage.getItem(ONBOARDING_SEEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+async function hasSeenOnAccount(): Promise<boolean> {
+  try {
+    const res = await api("/api/v1/studio/user-preferences", { skipAuthPrompt: true, skipLicensePrompt: true });
+    return Boolean(res && res.preferences && res.preferences.onboardingDone);
+  } catch {
+    return false;
+  }
+}
+
+function rememberSeen() {
+  try {
+    window.localStorage.setItem(seenKeyForUser(), "1");
+  } catch {
+    /* ignore */
+  }
+  api("/api/v1/studio/user-preferences", {
+    method: "POST",
+    skipAuthPrompt: true,
+    skipLicensePrompt: true,
+    body: { onboardingDone: true },
+  }).catch(() => undefined);
+}
 
 interface SpotlightRect {
   top: number;
@@ -204,11 +242,7 @@ export function OnboardingTour() {
   }, []);
 
   const markSeenAndClose = useCallback((completed = false) => {
-    try {
-      window.localStorage.setItem(ONBOARDING_SEEN_KEY, "1");
-    } catch {
-      /* ignore */
-    }
+    rememberSeen();
     setBodyTourActive(false);
     setOpen(false);
     if (completed) {
@@ -227,17 +261,22 @@ export function OnboardingTour() {
   useEffect(() => {
     if (phase !== "ready" || splashActive) return;
     let timer = 0;
-    try {
-      if (!open && window.localStorage.getItem(ONBOARDING_SEEN_KEY) !== "1") {
+    let cancelled = false;
+    if (!open && !hasSeenLocally()) {
+      void hasSeenOnAccount().then((seenOnAccount) => {
+        if (cancelled) return;
+        if (seenOnAccount) {
+          rememberSeen();
+          return;
+        }
         timer = window.setTimeout(() => {
           if (useSplashStore.getState().active || useSession.getState().phase !== "ready") return;
           prepareWorkspaceForTour();
         }, 380);
-      }
-    } catch {
-      /* ignore */
+      });
     }
     return () => {
+      cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
   }, [phase, splashActive, open, prepareWorkspaceForTour]);

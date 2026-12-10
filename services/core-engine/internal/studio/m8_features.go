@@ -64,6 +64,7 @@ type UserPreferences struct {
 	CompactSidebar              bool      `json:"compactSidebar"`
 	OffWorkReminderEnabled      bool      `json:"offWorkReminderEnabled"`
 	LastReadAnnouncementVersion int       `json:"lastReadAnnouncementVersion"`
+	OnboardingDone              bool      `json:"onboardingDone"`
 	UpdatedAt                   time.Time `json:"updatedAt"`
 }
 
@@ -72,6 +73,7 @@ type UpdateUserPreferencesInput struct {
 	Theme                  *string `json:"theme,omitempty"` // accepts themeId or Chinese themeName
 	CompactSidebar         *bool   `json:"compactSidebar,omitempty"`
 	OffWorkReminderEnabled *bool   `json:"offWorkReminderEnabled,omitempty"`
+	OnboardingDone         *bool   `json:"onboardingDone,omitempty"`
 }
 
 func defaultUserPreferences(userID string) *UserPreferences {
@@ -131,6 +133,9 @@ func (s *Service) UpdateUserPreferences(actor Actor, in UpdateUserPreferencesInp
 		if sal := s.data.SalaryConfigs[uid]; sal != nil {
 			sal.ReminderEnabled = *in.OffWorkReminderEnabled
 		}
+	}
+	if in.OnboardingDone != nil {
+		pref.OnboardingDone = *in.OnboardingDone
 	}
 	pref.UpdatedAt = time.Now()
 	_ = s.saveLocked()
