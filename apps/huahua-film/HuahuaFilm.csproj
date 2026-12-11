@@ -7,9 +7,9 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>HuahuaFilm</AssemblyName>
     <RootNamespace>MeowToolbox</RootNamespace>
-    <Version>6.8.0</Version>
-    <AssemblyVersion>6.8.0.0</AssemblyVersion>
-    <FileVersion>6.8.0.0</FileVersion>
+    <Version>6.9.8</Version>
+    <AssemblyVersion>6.9.8.0</AssemblyVersion>
+    <FileVersion>6.9.8.0</FileVersion>
     <Product>花花影视</Product>
     <Company>Huahua Studio</Company>
     <Description>花花影视独立客户端（原版架构 · .NET Framework 4.8 免依赖版）</Description>
