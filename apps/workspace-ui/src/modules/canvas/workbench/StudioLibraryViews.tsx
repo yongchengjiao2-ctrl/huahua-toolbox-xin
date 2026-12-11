@@ -94,8 +94,9 @@ export function GlobalAssetsView({
 
   const handleImportToCanvas = async (asset: MediaAsset) => {
     try {
-      await api.post(`/api/v1/assets/${encodeURIComponent(asset.id)}/import-to-canvas`, {
-        roomId: activeRoomId || "room-main-studio",
+      await api.post("/api/v1/assets/import-canvas", {
+        assetId: asset.id,
+        targetRoomId: activeRoomId || "room-main-studio",
       });
       toast.success(`已将「${asset.name}」连入画布`);
       onImportedToCanvas(activeRoomId || "room-main-studio");
@@ -264,8 +265,9 @@ export function CanvasSkillsView({
 
   const handleImportSkillNodes = async (sk: SkillItem) => {
     try {
-      await api.post(`/api/v1/skills/${encodeURIComponent(sk.id)}/import-to-canvas`, {
-        roomId: activeRoomId || "room-main-studio",
+      await api.post("/api/v1/skills/import-canvas", {
+        skillId: sk.id,
+        targetRoomId: activeRoomId || "room-main-studio",
       });
       toast.success(`已将技能《${sk.name}》节点工作流载入画布`);
       onImportedToCanvas(activeRoomId || "room-main-studio");

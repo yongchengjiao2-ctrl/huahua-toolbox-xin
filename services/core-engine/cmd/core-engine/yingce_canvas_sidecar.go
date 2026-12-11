@@ -737,4 +737,26 @@ func registerEmbeddedYingceCanvasRoutes(
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFile(w, r, indexFile)
 	})
+
+	// 花花画布前端包里看板娘素材写死为根路径 /doll/*（avatar.json、mascot-*.webp/mp4），
+	// 实际文件在 <webDir>/yingce-canvas/doll/，这里做别名，避免画布右下角小人 404。
+	mux.HandleFunc("/doll/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimSpace(webDir) == "" {
+			http.NotFound(w, r)
+			return
+		}
+		name := strings.TrimPrefix(r.URL.Path, "/doll/")
+		if name == "" || strings.ContainsAny(name, "/\\") || strings.Contains(name, "..") {
+			http.NotFound(w, r)
+			return
+		}
+		candidate := filepath.Join(webDir, "yingce-canvas", "doll", name)
+		if info, err := os.Stat(candidate); err != nil || info.IsDir() {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		http.ServeFile(w, r, candidate)
+	})
 }
