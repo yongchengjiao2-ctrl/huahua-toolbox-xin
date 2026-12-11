@@ -445,14 +445,6 @@ export function Browser831NativePanel({
                 </span>
               </span>
               <div className={s.webFallbackActions}>
-                <button
-                  type="button"
-                  className={s.miniBarBtnAccent}
-                  onClick={() => window.open(canonicalUrl, "_blank", "noopener,noreferrer")}
-                >
-                  <ExternalLink size={12} />
-                  在浏览器直接打开 w2.831xz.com
-                </button>
                 {onOpenToken && (
                   <button type="button" className={s.miniBarBtn} onClick={onOpenToken}>
                     <KeyRound size={12} />
@@ -491,9 +483,6 @@ export function Browser831NativePanel({
             <div className={s.nativePlaceholderBtns}>
               <Button variant="primary" icon={<Layers size={14} />} onClick={handleReDock}>
                 停靠回当前页面
-              </Button>
-              <Button icon={<Maximize2 size={14} />} onClick={handlePopoutWindow}>
-                置顶独立窗口
               </Button>
             </div>
           </Card>

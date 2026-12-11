@@ -768,24 +768,6 @@ export function Header({ variant }: { variant?: "mac" } = {}) {
         <div className="hh-header__tool-ctrls">
           {!mac && <MultiWindowControls focusedToolId={focusedTool?.id} />}
 
-          {focusedTool && focusedTool.id !== "team-chat" && (
-            <Tooltip content={`把「${focusedTool.name}」单独拎出为独立窗口使用`} side="bottom">
-              <button
-                type="button"
-                className="hh-detach-btn hh-detach-btn--popout"
-                onClick={() => {
-                  if (focusedTool.id === "huahua-edit" && isInDesktopShell()) {
-                    launchHuahuaEditIfDesktop();
-                  } else {
-                    openDetachedTool(focusedTool.id, focusedTool.name);
-                  }
-                }}
-              >
-                <ExternalLink size={12} />
-                <span className="hh-popout-text">拎出</span>
-              </button>
-            </Tooltip>
-          )}
         </div>
 
         {!mac && <WindowPresetButton />}

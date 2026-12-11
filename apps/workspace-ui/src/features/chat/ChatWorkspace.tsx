@@ -203,18 +203,6 @@ export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
 
           <div style={{ flex: 1 }} />
 
-          {surface === "page" && (
-            <Tooltip content="在独立窗口运行" side="right">
-              <button
-                type="button"
-                className="wx-rail__btn"
-                onClick={() => openStandaloneChat(activeChannelId)}
-                aria-label="独立窗口打开聊天"
-              >
-                <ExternalLink size={18} />
-              </button>
-            </Tooltip>
-          )}
         </nav>
       )}
 

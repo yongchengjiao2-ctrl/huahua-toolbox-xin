@@ -361,13 +361,9 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
           >
             小组与额度
           </Button>
-          {inShell && poppedOut ? (
+          {inShell && poppedOut && (
             <Button size="sm" variant="primary" icon={<Layers size={13} />} onClick={handleReDock}>
               停靠回工作台
-            </Button>
-          ) : (
-            <Button size="sm" variant="primary" icon={<Maximize2 size={13} />} onClick={handlePopoutWindow}>
-              独立大窗
             </Button>
           )}
           <Button size="sm" icon={<FolderOpen size={13} />} loading={picking} onClick={handlePickFolder}>
@@ -417,9 +413,6 @@ export function YingceNativePanel({ suppressed = false, onSwitchMode }: YingceNa
             <div className={s.nativePlaceholderBtns}>
               <Button variant="primary" icon={<Layers size={14} />} onClick={handleReDock}>
                 停靠回工作台画布
-              </Button>
-              <Button icon={<Maximize2 size={14} />} onClick={handlePopoutWindow}>
-                置顶独立大窗
               </Button>
             </div>
           </Card>

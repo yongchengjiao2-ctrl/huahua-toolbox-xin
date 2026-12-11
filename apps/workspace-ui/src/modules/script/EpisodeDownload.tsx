@@ -691,24 +691,6 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
                 <span>831 工具箱</span>
                 {hasRunningTask && <span className={s.toolboxRunDot} title="有后台任务正在运行" />}
               </button>
-              <button
-                type="button"
-                className={s.slimBtn831}
-                onClick={() => window.open(DEFAULT_831_HOME_URL, "huahua_831_standalone", "noopener,noreferrer,width=1440,height=900")}
-                title="独立窗口打开 w2.831xz.com"
-              >
-                <Layers size={13} />
-                <span>独立窗口</span>
-              </button>
-              <button
-                type="button"
-                className={s.slimBtn831}
-                onClick={handlePopoutOrRedock}
-                title="在系统默认浏览器直接打开 w2.831xz.com"
-              >
-                <ExternalLink size={13} />
-                <span>浏览器打开</span>
-              </button>
             </div>
           </header>
         )}

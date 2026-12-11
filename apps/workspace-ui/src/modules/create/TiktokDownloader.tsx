@@ -555,19 +555,6 @@ export default function TiktokDownloader(_props: ToolPageProps) {
                     type="button"
                     className={s.launcherPathBtn}
                     onClick={() => {
-                      setPoppedOut(true);
-                      mountedDockRef.current = false;
-                      openTiktokDownloaderDock("window");
-                    }}
-                    title="弹出为独立任务栏窗口运行"
-                  >
-                    <Maximize2 size={12} />
-                    <span>独立窗口</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={s.launcherPathBtn}
-                    onClick={() => {
                       openTiktokDownloader(true);
                       window.setTimeout(() => void refreshCaps(), 1200);
                     }}

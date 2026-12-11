@@ -187,13 +187,6 @@ function PaletteInner({ close }: { close: () => void }) {
           icon: <Star />,
           keywords: "收藏 常用 置顶 pin",
           run: () => togglePinnedSync(active.id),
-        },
-        {
-          id: "act:detach",
-          title: `在独立窗口打开「${active.short}」`,
-          icon: <ExternalLink />,
-          keywords: "独立窗口 弹出 detach",
-          run: () => openDetachedTool(active.id, active.name),
         }
       );
     }
@@ -238,7 +231,8 @@ function PaletteInner({ close }: { close: () => void }) {
   const run = (c: Cmd | undefined, detached = false) => {
     if (!c) return;
     close();
-    c.run({ detached });
+    c.run({ detached: false });
+    void detached;
   };
 
   let counter = -1;
@@ -310,10 +304,6 @@ function PaletteInner({ close }: { close: () => void }) {
           </span>
           <span>
             <Kbd>Enter</Kbd> 打开
-          </span>
-          <span>
-            <Kbd>Ctrl</Kbd>
-            <Kbd>Enter</Kbd> 独立窗口打开
           </span>
         </div>
       </div>

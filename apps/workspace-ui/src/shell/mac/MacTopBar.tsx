@@ -64,14 +64,6 @@ export function MacTopBar() {
     if (!focusedTool.comingSoon) {
       items.push(
         {
-          label: "在新窗口打开",
-          icon: <ExternalLink />,
-          onSelect: () => {
-            if (focusedTool.id === "huahua-edit" && isInDesktopShell()) launchHuahuaEditIfDesktop();
-            else openDetachedTool(focusedTool.id, focusedTool.name);
-          },
-        },
-        {
           label: isPinned ? "从我的常用移除" : "加入我的常用",
           icon: <Star />,
           onSelect: () => togglePinnedSync(focusedTool.id, { notify: true, toolName: focusedTool.short }),

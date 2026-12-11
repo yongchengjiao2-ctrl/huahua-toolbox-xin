@@ -249,11 +249,6 @@ export function RetroRa2Stage({ onScoreSubmitted }: Props) {
             <Button size="sm" variant="ghost" onClick={() => setShowRomCatalog((v) => !v)}>
               {showRomCatalog ? "收起 517 卡带索引" : `查看卡带索引 (${romsData?.totalCount || 0})`}
             </Button>
-            {inShell && (
-              <Button size="sm" variant="primary" icon={<ExternalLink size={13} />} onClick={() => handleOpenFcWindow(fcMode === "2")}>
-                独立大窗运行
-              </Button>
-            )}
           </div>
         }
       >
@@ -354,11 +349,6 @@ export function RetroRa2Stage({ onScoreSubmitted }: Props) {
         icon={<Joystick size={15} />}
         actions={
           <div className="hh-row-wrap hh-gap-2">
-            {inShell && (
-              <Button size="sm" variant="soft" icon={<ExternalLink size={13} />} onClick={() => handleOpenArcadeLobbyWindow("index.html")}>
-                独立大窗游戏大厅
-              </Button>
-            )}
             <Button size="sm" variant="ghost" icon={<RefreshCw size={13} />} loading={catalogLoading} onClick={() => reloadCatalog()}>
               刷新
             </Button>
@@ -473,15 +463,6 @@ export function RetroRa2Stage({ onScoreSubmitted }: Props) {
                   >
                     {activeMiniGame?.id === g.id ? "运行中" : "立即畅玩"}
                   </Button>
-                  {inShell && g.available && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<ExternalLink size={12} />}
-                      title="独立大窗打开"
-                      onClick={() => handleOpenArcadeLobbyWindow(g.relPath + "?arcade=1")}
-                    />
-                  )}
                 </div>
               </div>
             ))}

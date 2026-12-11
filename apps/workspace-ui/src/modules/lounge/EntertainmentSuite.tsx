@@ -886,41 +886,6 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                               重载
                             </Button>
                           )}
-                          {inShell && activeStage.kind === "fc" && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              icon={<ExternalLink size={13} />}
-                              onClick={() => {
-                                postDesktopShellMessage({
-                                  type: "open_fc_window",
-                                  action: "open_fc_window",
-                                  mode: activeStage.mode,
-                                  twoPlayers: activeStage.mode === "2",
-                                });
-                                toast.success("正在打开 FC 独立大窗");
-                              }}
-                            >
-                              独立大窗
-                            </Button>
-                          )}
-                          {inShell && activeStage.kind === "arcade" && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              icon={<ExternalLink size={13} />}
-                              onClick={() => {
-                                postDesktopShellMessage({
-                                  type: "open_arcade_window",
-                                  action: "open_arcade_window",
-                                  entry: `${activeStage.game.relPath}?arcade=1`,
-                                });
-                                toast.success("正在打开独立游戏窗口");
-                              }}
-                            >
-                              独立大窗
-                            </Button>
-                          )}
                           <Button
                             size="sm"
                             variant={leaderboardOpen ? "primary" : "secondary"}
@@ -1139,21 +1104,6 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                                         >
                                           全屏畅玩
                                         </Button>
-                                        {inShell && g.available && (
-                                          <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            icon={<ExternalLink size={12} />}
-                                            title="独立大窗运行"
-                                            onClick={() =>
-                                              postDesktopShellMessage({
-                                                type: "open_arcade_window",
-                                                action: "open_arcade_window",
-                                                entry: `${g.relPath}?arcade=1`,
-                                              })
-                                            }
-                                          />
-                                        )}
                                       </div>
                                     </div>
                                   ))}

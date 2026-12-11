@@ -126,7 +126,6 @@ function SpaceToolBar({
                     ? [{ label: `${t.short}（敬请期待）`, icon: <Icon />, onSelect: () => navigate(t.id) }]
                     : [
                         { label: `切换到「${t.short}」`, icon: <Icon />, onSelect: () => navigate(t.id) },
-                        { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openToolNewWindow(t) },
                         { separator: true },
                         {
                           label: isPinned ? "从我的常用移除" : "添加到我的常用",
@@ -521,7 +520,6 @@ function ToolCard({ tool, spotlight = false }: { tool: ResolvedTool; spotlight?:
         onContextMenu={(e) =>
           ctx.open(e, [
             { label: "打开工具", icon: <Icon />, onSelect: () => navigate(tool.id) },
-            { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openToolNewWindow(tool) },
             { separator: true },
             {
               label: pinned ? "从我的常用移除" : "添加到我的常用",

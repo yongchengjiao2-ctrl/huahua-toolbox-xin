@@ -1800,17 +1800,6 @@ export function AiyouMovieStudio({ onSwitchClassic }: AiyouMovieStudioProps) {
             </button>
           ) : null}
 
-          {!isDetached ? (
-            <button
-              type="button"
-              className={styles.toolBtn}
-              onClick={handlePopoutStandalone}
-              title={isInDesktopShell() ? "在独立任务栏大窗口打开花花剪辑 Pro" : "在新窗口打开花花剪辑 Pro"}
-            >
-              <ExternalLink size={13} />
-              <span>独立大窗</span>
-            </button>
-          ) : null}
         </div>
       </header>
 

@@ -87,14 +87,6 @@ export function ChatDrawer() {
             >
               {wide ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </IconButton>
-            <Button
-              size="sm"
-              variant="soft"
-              icon={<ExternalLink size={13} />}
-              onClick={handleOpenStandalone}
-            >
-              在独立窗口运行
-            </Button>
           </>
         }
       >

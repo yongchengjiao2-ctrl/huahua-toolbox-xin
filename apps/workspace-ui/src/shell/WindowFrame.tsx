@@ -295,15 +295,6 @@ export const WindowFrame = memo(function WindowFrame({
           <div className="hh-mac-main-chrome__ops">
             <button
               type="button"
-              className="hh-frame-chrome__text-btn"
-              title="拎出为独立窗口"
-              onClick={handleDetach}
-            >
-              <ExternalLink size={11} />
-              <span>拎出</span>
-            </button>
-            <button
-              type="button"
               className="hh-frame-chrome__text-btn hh-frame-chrome__text-btn--primary"
               onClick={() => exitMultiMode(win.id)}
             >
@@ -420,14 +411,6 @@ export const WindowFrame = memo(function WindowFrame({
               <span>放大为主窗口</span>
             </button>
 
-            <button
-              type="button"
-              className="hh-frame-chrome__btn"
-              title="拎出为独立窗口"
-              onClick={handleDetach}
-            >
-              <ExternalLink size={12} />
-            </button>
 
             <button
               type="button"

@@ -328,7 +328,6 @@ export default function AiMangaAssistant({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="原版双栏 WebView2 AI 漫剧宿主 + 23 文件 Chrome MV3 扩展（含豆包/即梦/可灵无水印下载器与本机 DPAPI 加密账号），支持批量角色一致性发图提示词一键精准注入"
         badge={
           <Badge tone={extStatus?.available ? "success" : "warning"}>
             {extStatus?.available
@@ -338,12 +337,9 @@ export default function AiMangaAssistant({ tool }: ToolPageProps) {
         }
         actions={
           <>
-            <Button variant="primary" icon={<ExternalLink size={14} />} onClick={() => openNativeMangaHost("window")}>
-              独立大窗打开双栏漫剧宿主
-            </Button>
             {inShell && (
-              <Button icon={<Layers size={14} />} onClick={() => openNativeMangaHost("dock")}>
-                停靠嵌入双栏工作区
+              <Button variant="primary" icon={<Layers size={14} />} onClick={() => openNativeMangaHost("dock")}>
+                打开漫剧工作区
               </Button>
             )}
             <Button icon={<KeyRound size={14} />} onClick={openCredentialDialog}>

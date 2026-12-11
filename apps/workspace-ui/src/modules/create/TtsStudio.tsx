@@ -1245,13 +1245,9 @@ export default function TtsStudio(_props: ToolPageProps) {
               >
                 停止
               </Button>
-              {inShell && poppedOut ? (
+              {inShell && poppedOut && (
                 <Button size="sm" variant="soft" icon={<Layers size={13} />} onClick={handleReDock}>
                   停靠回内嵌
-                </Button>
-              ) : (
-                <Button size="sm" variant="soft" icon={<Maximize2 size={13} />} onClick={handlePopoutWindow}>
-                  独立大窗
                 </Button>
               )}
             </>
@@ -1309,9 +1305,6 @@ export default function TtsStudio(_props: ToolPageProps) {
                 <div className="hh-row hh-gap-2">
                   <Button variant="primary" icon={<Layers size={14} />} onClick={handleReDock}>
                     停靠回当前工作台
-                  </Button>
-                  <Button icon={<Maximize2 size={14} />} onClick={handlePopoutWindow}>
-                    置顶独立大窗
                   </Button>
                 </div>
               </div>

@@ -436,14 +436,6 @@ export default function Home(_props: ToolPageProps) {
                         onContextMenu={(e) =>
                           ctx.open(e, [
                             { label: `打开「${t.short}」`, icon: <Icon />, onSelect: () => handleLaunchTool(t.id) },
-                            {
-                              label: "在新窗口打开",
-                              icon: <ExternalLink />,
-                              onSelect: () => {
-                                if (t.id === "huahua-edit" && isInDesktopShell()) launchHuahuaEditIfDesktop();
-                                else openDetachedTool(t.id, t.name);
-                              },
-                            },
                             { separator: true },
                             {
                               label: "从我的常用移除",

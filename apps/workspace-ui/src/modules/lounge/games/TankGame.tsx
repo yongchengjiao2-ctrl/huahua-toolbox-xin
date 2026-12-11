@@ -171,22 +171,6 @@ export function TankGame({ onScoreSubmitted }: Props) {
             {bridgeConnected ? `实时得分 ${liveScore} · 本局最高 ${sessionBest}` : "等待 bridge.js 同步…"}
           </Badge>
           {gameOver && sessionBest > 0 && <Badge tone="accent">本局已结算</Badge>}
-          {inShell && (
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<ExternalLink size={13} />}
-              onClick={() =>
-                postDesktopShellMessage({
-                  type: "open_arcade_window",
-                  action: "open_arcade_window",
-                  entry: "tank.html?arcade=1",
-                })
-              }
-            >
-              独立大窗
-            </Button>
-          )}
           <Button size="sm" icon={<RotateCcw />} onClick={handleReload}>
             重载街机
           </Button>

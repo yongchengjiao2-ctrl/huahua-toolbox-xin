@@ -379,21 +379,7 @@ export function HuahuaCanvasStudio({
             画布设置
           </Button>
 
-          {mode === "embedded" && (
-            <Button
-              size="sm"
-              variant="soft"
-              icon={<ExternalLink size={13} />}
-              onClick={() =>
-                openStandaloneCanvas({
-                  roomId: railTab === "canvas-editor" ? ctrl.activeRoomId : undefined,
-                })
-              }
-              title="在独立全屏窗口 / HuahuaCanvas 独立进程中打开当前花花画布"
-            >
-              独立窗口打开
-            </Button>
-          )}
+
 
           <button
             type="button"

@@ -320,14 +320,6 @@ export function Sidebar() {
                         navigate(t.id);
                       },
                     },
-                    {
-                      label: "在新窗口打开",
-                      icon: <ExternalLink />,
-                      onSelect: () => {
-                        closeFlyoutNow();
-                        openToolNewWindow(t);
-                      },
-                    },
                     { separator: true },
                     {
                       label: isPinned ? "从我的常用移除" : "添加到我的常用",
@@ -456,7 +448,6 @@ export function Sidebar() {
                       onContextMenu={(e) =>
                         ctx.open(e, [
                           { label: `切换到「${t.short}」`, icon: <Icon />, onSelect: () => navigate(t.id) },
-                          { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openToolNewWindow(t) },
                           { separator: true },
                           {
                             label: "从我的常用移除",
@@ -515,7 +506,6 @@ export function Sidebar() {
                       onContextMenu={(e) =>
                         ctx.open(e, [
                           { label: `切换到「${t.short}」`, icon: <Icon />, onSelect: () => navigate(t.id) },
-                          { label: "在新窗口打开", icon: <ExternalLink />, onSelect: () => openToolNewWindow(t) },
                           { separator: true },
                           {
                             label: "从我的常用移除",
@@ -623,11 +613,6 @@ export function Sidebar() {
                       },
                       ...(preferred
                         ? [
-                            {
-                              label: "在新窗口打开",
-                              icon: <ExternalLink />,
-                              onSelect: () => openToolNewWindow(preferred),
-                            },
                             { separator: true as const },
                             {
                               label: isPreferredPinned ? "从我的常用移除" : "添加到我的常用",
@@ -698,11 +683,6 @@ export function Sidebar() {
                               icon: <Icon />,
                               disabled: isActive,
                               onSelect: () => useWindows.getState().focus(w.id),
-                            },
-                            {
-                              label: "在新窗口打开",
-                              icon: <ExternalLink />,
-                              onSelect: () => openToolNewWindow(t),
                             },
                             {
                               label: isPinned ? "从我的常用移除" : "添加到我的常用",
