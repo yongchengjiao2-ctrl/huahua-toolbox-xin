@@ -86,12 +86,11 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
     setLaunching(true);
     try {
       if (inShell && openHuahuaFilm()) {
-        toast.success("已唤起原生独立版花花影视 (HuahuaFilm.exe)");
         window.setTimeout(() => setLaunching(false), 1100);
         return;
       }
       await api("/api/v1/ecosystem/film/launch", { method: "POST", body: {} });
-      toast.success("已拉起独立版花花影视窗口 (HuahuaFilm.exe)");
+      toast.success("已打开花花影视");
       reload({ silent: true });
     } catch (e) {
       toast.error(errMsg(e));

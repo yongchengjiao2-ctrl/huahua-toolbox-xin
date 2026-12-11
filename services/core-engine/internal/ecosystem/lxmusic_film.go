@@ -390,6 +390,39 @@ func urlQueryEscapeRFC3986(raw string) string {
 	return b.String()
 }
 
+// PreviewTrack only resolves an in-app preview stream. It never launches LX Music
+// and never writes a play-request handoff file, so a background LX instance stays silent.
+func (s *Service) PreviewTrack(title, artist, query string) *LxMusicPlayResult {
+	q := strings.TrimSpace(query)
+	t := strings.TrimSpace(title)
+	a := strings.TrimSpace(artist)
+	if q == "" {
+		q = strings.TrimSpace(t + " " + a)
+	}
+	if t == "" {
+		t = q
+	}
+	res := &LxMusicPlayResult{Query: q, Title: t, Artist: a}
+	if q == "" {
+		return res
+	}
+	cleanTitle := cleanLxQueryTitle(t)
+	prevURL, artURL, mTrack, mArtist := lookupITunesAudioPreview(q)
+	if prevURL == "" && cleanTitle != "" && cleanTitle != q {
+		prevURL, artURL, mTrack, mArtist = lookupITunesAudioPreview(cleanTitle)
+	}
+	res.PreviewURL = prevURL
+	res.ArtworkURL = artURL
+	res.MatchedTrack = mTrack
+	res.MatchedArtist = mArtist
+	if prevURL != "" {
+		res.Message = "在线试听"
+	} else {
+		res.Message = "未找到试听音源"
+	}
+	return res
+}
+
 func (s *Service) PlayTrackInLxMusicWithOptions(title, artist, query string, skipLaunch bool) *LxMusicPlayResult {
 	q := strings.TrimSpace(query)
 	t := strings.TrimSpace(title)

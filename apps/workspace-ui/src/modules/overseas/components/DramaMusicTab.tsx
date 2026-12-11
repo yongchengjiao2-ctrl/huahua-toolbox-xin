@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { api, errMsg, qs } from "@/core/api";
 import { authMediaUrl } from "@/core/conn";
-import { isInDesktopShell, openLxMusic } from "@/core/desktop";
+import { isInDesktopShell, openLxMusic, postDesktopShellMessage } from "@/core/desktop";
 import { clsx } from "@/core/format";
 import {
   Badge,
@@ -130,13 +130,10 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // 一键即听播放器 + 洛雪音乐直连状态（底部音乐提示 5 秒自动渐隐消失）
+  // 底部播放条：只在页面内播放；洛雪仅在点「洛雪播放」时使用
   const [playingKey, setPlayingKey] = useState("");
   const [nowPlaying, setNowPlaying] = useState<NowPlayingState | null>(null);
-  const [promptVisible, setPromptVisible] = useState(false);
-  const [promptFading, setPromptFading] = useState(false);
-  const [promptSeq, setPromptSeq] = useState(0);
-  const [promptHovered, setPromptHovered] = useState(false);
+  const promptVisible = Boolean(nowPlaying);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioTime, setAudioTime] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
@@ -222,30 +219,36 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
   }, [nowPlaying?.previewUrl, nowPlaying?.title]);
 
   const showPromptBanner = useCallback((next: NowPlayingState) => {
+    // 页面内开始播放时先暂停后台洛雪，保证只有一路声音
+    if (isInDesktopShell()) {
+      postDesktopShellMessage({ type: "lx_music_control", action: "pause" });
+    }
     setNowPlaying(next);
-    setPromptVisible(true);
-    setPromptFading(false);
-    setPromptSeq((n) => n + 1);
   }, []);
 
-  // 底部音乐提示条 5 秒后自动平滑渐隐消失（鼠标悬停时暂缓渐隐，移开后自动渐隐）
+  // 播放中用 rAF 刷新进度，避免 timeupdate 每 250ms 一跳导致进度条跟不上
   useEffect(() => {
-    if (!promptVisible || !nowPlaying || promptHovered) {
-      if (promptHovered && promptFading) setPromptFading(false);
-      return;
-    }
-    const fadeTimer = window.setTimeout(() => {
-      setPromptFading(true);
-    }, 4350);
-    const hideTimer = window.setTimeout(() => {
-      setPromptVisible(false);
-      setPromptFading(false);
-    }, 5000);
-    return () => {
-      window.clearTimeout(fadeTimer);
-      window.clearTimeout(hideTimer);
+    if (!audioPlaying) return;
+    let raf = 0;
+    const tick = () => {
+      const el = audioRef.current;
+      if (el) {
+        setAudioTime(el.currentTime);
+        if (Number.isFinite(el.duration) && el.duration > 0) setAudioDuration(el.duration);
+      }
+      raf = window.requestAnimationFrame(tick);
     };
-  }, [promptVisible, nowPlaying, promptSeq, promptHovered, promptFading]);
+    raf = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(raf);
+  }, [audioPlaying]);
+
+  // 离开页面时停止试听
+  useEffect(
+    () => () => {
+      audioRef.current?.pause();
+    },
+    []
+  );
 
   const resolveMatchedStreamUrl = (itemId?: string): { url: string; label: string } => {
     if (!itemId) return { url: "", label: "" };
@@ -262,36 +265,40 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
   };
 
   /**
-   * 单击歌曲行 / 「立即听歌」 / 「洛雪直播」：
-   * 1. 若花花音乐库已收录（streamV2Url / cloud streamUrl），立即在底部播放器秒播全曲；
-   * 2. 同步调用 openLxMusic(query, cleanTitle, cleanArtist) 单实例拉起洛雪音乐搜索并播放该曲目，后端 skipLaunch 防多开！
+   * 「立即听歌」：只在页面底部播放（花花曲库命中 → 全曲；否则在线试听），绝不唤起洛雪。
+   * 「洛雪播放」（toLx）：只交给洛雪音乐播放，页面内试听同时停止，避免两路声音。
    */
   const handleInstantListen = async (
     title: string,
     artist = "",
-    opts?: { itemId?: string; forceLxToast?: boolean; customQuery?: string }
+    opts?: { itemId?: string; toLx?: boolean; customQuery?: string }
   ) => {
     const cleanTitle = title.trim() || (opts?.customQuery || "").trim();
     const cleanArtist = artist.trim();
     const query = (opts?.customQuery || `${cleanTitle} ${cleanArtist}`).trim();
-    if (!query) {
-      toast.warning("请输入要搜索播放的曲名或歌手");
+    if (!query) return;
+
+    if (opts?.toLx) {
+      audioRef.current?.pause();
+      setNowPlaying(null);
+      if (!invokeLxDirect(query, cleanTitle, cleanArtist)) {
+        await copyTextToClipboard(query);
+        toast.info(`已复制「${query}」`);
+      }
       return;
     }
 
     const matchedLib = resolveMatchedStreamUrl(opts?.itemId);
-    const desktopLaunched = invokeLxDirect(query, cleanTitle, cleanArtist);
-
-    // 若曲库命中真实音频流，零延迟直接开播！
     if (matchedLib.url) {
       showPromptBanner({
         title: cleanTitle,
         artist: cleanArtist || "短剧热门配乐",
         previewUrl: matchedLib.url,
-        lxLaunched: desktopLaunched,
+        lxLaunched: false,
         sourceLabel: matchedLib.label,
-        message: desktopLaunched ? `${matchedLib.label} · 已同步直连洛雪音乐` : matchedLib.label,
+        message: matchedLib.label,
       });
+      return;
     }
 
     const key = `${cleanTitle}|${cleanArtist}`;
@@ -299,43 +306,26 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
     try {
       const data = await api.post<{ ok?: boolean; result?: LxPlayResult }>(
         "/api/v1/ecosystem/lx-music/play",
-        {
-          title: cleanTitle,
-          artist: cleanArtist,
-          query,
-          skipLaunch: desktopLaunched,
-        },
+        { title: cleanTitle, artist: cleanArtist, query, previewOnly: true },
         { skipLicensePrompt: true }
       );
       const r = data?.result;
       const remotePreview = isPlayableUrl(r?.previewUrl) ? r!.previewUrl! : "";
-      const finalStreamUrl = matchedLib.url || remotePreview;
-      const launched = desktopLaunched || Boolean(r?.lxLaunched);
-
+      if (!remotePreview) {
+        toast.info("暂无试听，可点「洛雪播放」");
+        return;
+      }
       showPromptBanner({
         title: r?.matchedTrack || r?.title || cleanTitle,
         artist: r?.matchedArtist || r?.artist || cleanArtist || "短剧热门配乐",
         artworkUrl: r?.artworkUrl || "",
-        previewUrl: finalStreamUrl,
-        lxLaunched: launched,
-        sourceLabel: matchedLib.label || (remotePreview ? "在线高清试听" : ""),
-        message: r?.message || (launched ? "已在洛雪音乐中直连搜索播放" : "正在试听该热门曲目"),
+        previewUrl: remotePreview,
+        lxLaunched: false,
+        sourceLabel: "在线试听",
+        message: "在线试听",
       });
-
-      if (finalStreamUrl || launched) {
-        toast.success(
-          matchedLib.url && launched
-            ? `正在内置播放器试听「${cleanTitle}」，并已同步在洛雪音乐直连播放`
-            : r?.message || `正在播放「${cleanTitle}」`
-        );
-      } else if (opts?.forceLxToast) {
-        await copyTextToClipboard(query);
-        toast.info(`已发送播放请求「${query}」，桌面客户端挂载洛雪音乐后可一键直播`);
-      }
     } catch (err) {
-      if (!matchedLib.url && !desktopLaunched) {
-        toast.error(errMsg(err), { title: "播放请求失败" });
-      }
+      toast.error(errMsg(err));
     } finally {
       setPlayingKey("");
     }
@@ -344,7 +334,7 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
   const handleSearchPlaySubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!searchDraft.trim()) return;
-    void handleInstantListen(searchDraft.trim(), "", { customQuery: searchDraft.trim(), forceLxToast: true });
+    void handleInstantListen(searchDraft.trim(), "", { customQuery: searchDraft.trim() });
   };
 
   const handleToggleAudio = () => {
@@ -382,7 +372,7 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
             size="sm"
             value={searchDraft}
             onChange={(e) => setSearchDraft(e.target.value)}
-            placeholder="输入任意歌名 / 歌手 / 情绪卡点，回车即刻内置试听并一键打开洛雪音乐直连播放…"
+            placeholder="歌名 / 歌手"
             icon={<Search size={14} />}
           />
         </div>
@@ -394,7 +384,7 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
           disabled={!searchDraft.trim()}
           loading={playingKey === `${searchDraft.trim()}|`}
         >
-          立即听歌 · 洛雪直播
+          听歌
         </Button>
       </form>
 
@@ -559,10 +549,10 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
                             icon={<ExternalLink size={12} />}
                             onClick={(e) => {
                               e.stopPropagation();
-                              void handleInstantListen(m.title, m.artist || "", { itemId: m.id, forceLxToast: true });
+                              void handleInstantListen(m.title, m.artist || "", { itemId: m.id, toLx: true });
                             }}
                           >
-                            洛雪直播
+                            洛雪播放
                           </Button>
                           <Button
                             size="sm"
@@ -590,6 +580,7 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
         ref={audioRef}
         onTimeUpdate={(e) => setAudioTime(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => setAudioDuration(e.currentTarget.duration || 0)}
+        onDurationChange={(e) => setAudioDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)}
         onEnded={() => setAudioPlaying(false)}
         onPause={() => setAudioPlaying(false)}
         onPlay={() => setAudioPlaying(true)}
@@ -597,11 +588,9 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
 
       {nowPlaying && promptVisible && (
         <div
-          className={clsx(s.miniPlayer, promptFading && s.miniPlayerFading)}
+          className={s.miniPlayer}
           role="region"
-          aria-label="热门配乐即时试听提示"
-          onMouseEnter={() => setPromptHovered(true)}
-          onMouseLeave={() => setPromptHovered(false)}
+          aria-label="播放器"
         >
           <div className={s.miniPlayerLeft}>
             {nowPlaying.artworkUrl ? (
@@ -616,7 +605,6 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
               <div className={s.miniSub}>
                 {nowPlaying.artist}
                 {nowPlaying.sourceLabel ? ` · ${nowPlaying.sourceLabel}` : ""}
-                {nowPlaying.lxLaunched ? " · 已联动洛雪音乐" : ""}
               </div>
             </div>
           </div>
@@ -636,14 +624,15 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
                 <input
                   type="range"
                   min={0}
-                  max={audioDuration || 30}
-                  step={0.1}
-                  value={Math.min(audioTime, audioDuration || 30)}
+                  max={audioDuration || 1}
+                  step={0.05}
+                  value={audioDuration ? Math.min(audioTime, audioDuration) : 0}
+                  style={{ ["--seek-pct" as string]: `${audioDuration ? (Math.min(audioTime, audioDuration) / audioDuration) * 100 : 0}%` }}
                   onChange={(e) => handleSeekAudio(Number(e.target.value))}
                   className={s.miniSeek}
                   aria-label="播放进度"
                 />
-                <span className={s.miniTime}>{fmtAudioTime(audioDuration || 30)}</span>
+                <span className={s.miniTime}>{fmtAudioTime(audioDuration)}</span>
               </>
             ) : (
               <div className={s.miniStatusText}>
@@ -659,8 +648,6 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
             aria-label="关闭播放器"
             onClick={() => {
               audioRef.current?.pause();
-              setPromptVisible(false);
-              setPromptFading(false);
               setNowPlaying(null);
             }}
           >

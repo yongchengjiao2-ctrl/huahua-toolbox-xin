@@ -486,10 +486,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
       }
     });
     const unsubApp = onDesktopMessage("native_app_launched", (msg) => {
-      if (msg?.app === "weftcut") {
-        if (msg.ok) toast.success("已启动专业桌面版花花剪辑 (WeftCut)");
-        else toast.warning(msg.error || "未能启动专业桌面版花花剪辑 (WeftCut)");
-      }
+      void msg; // 启动提示由全局 launchToasts 统一显示
     });
     return () => {
       alive = false;

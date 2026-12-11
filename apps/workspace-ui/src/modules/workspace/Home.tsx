@@ -276,7 +276,6 @@ export default function Home(_props: ToolPageProps) {
 
   const handleDirectLxMusic = async () => {
     if (isInDesktopShell() && openLxMusic()) {
-      toast.success("已唤起洛雪音乐");
       return;
     }
     try {
@@ -289,7 +288,6 @@ export default function Home(_props: ToolPageProps) {
 
   const handleDirectHuahuaFilm = async () => {
     if (isInDesktopShell() && openHuahuaFilm()) {
-      toast.success("已唤起花花影视");
       return;
     }
     try {

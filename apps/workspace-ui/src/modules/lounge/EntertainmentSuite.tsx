@@ -48,6 +48,7 @@ import { navigate, useRoute } from "@/core/router";
 import { useIsActiveWindow } from "@/core/window";
 import { PET_DEFAULT_NAME, usePetAgentStore, usePetStore } from "@/features/pet";
 import { Badge, Button, HuahuaLogo, Page, toast } from "@/ui";
+import { notifyAppLaunch } from "@/features/system/launchToasts";
 import { DoudizhuGame } from "./games/DoudizhuGame";
 import { Game2048 } from "./games/Game2048";
 import { LeaderboardPanel } from "./games/LeaderboardPanel";
@@ -238,11 +239,6 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
     const unsubLaunch = onNativeAppLaunched((ev) => {
       if (ev.app === "huahua-film") {
         setLaunchingFilm(false);
-        if (ev.ok) toast.success("已启动独立版花花影视");
-        else toast.error(ev.error || "启动花花影视失败");
-      } else if (ev.app === "lx-music") {
-        if (ev.ok) toast.success("已启动洛雪音乐独立客户端");
-        else toast.error(ev.error || "启动洛雪音乐失败");
       }
     });
     return () => {
@@ -397,7 +393,7 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
         return;
       }
       await api("/api/v1/ecosystem/lx-music/launch", { method: "POST", body: {} });
-      toast.success("已直接打开洛雪音乐客户端");
+      notifyAppLaunch("lx-music", true);
     } catch (err) {
       toast.warning(errMsg(err) || "请在桌面端运行以直接打开洛雪音乐客户端");
     } finally {
@@ -415,7 +411,7 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
         return;
       }
       await api("/api/v1/ecosystem/film/launch", { method: "POST", body: {} });
-      toast.success("已直接打开花花影视 (HuahuaFilm.exe)");
+      notifyAppLaunch("huahua-film", true);
     } catch (err) {
       toast.warning(errMsg(err) || "请在桌面端运行以直接打开花花影视客户端");
     } finally {

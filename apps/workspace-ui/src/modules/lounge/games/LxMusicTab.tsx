@@ -239,7 +239,6 @@ export function LxMusicTab({
     setLaunching(true);
     try {
       if (inShell && nativeCaps?.lxMusicDetected && openLxMusic()) {
-        toast.success("正在启动独立版洛雪音乐（已注入 HUAHUA_MUSIC_DATA）");
         window.setTimeout(() => setLaunching(false), 1100);
         return;
       }
@@ -247,7 +246,7 @@ export function LxMusicTab({
         method: "POST",
         body: {},
       });
-      toast.success(`已启动内置洛雪音乐${res?.status?.pid ? `（PID ${res.status.pid}）` : ""}`);
+      toast.success("已打开洛雪音乐");
       reload({ silent: true });
     } catch (e) {
       toast.error("启动洛雪音乐失败：" + errMsg(e));

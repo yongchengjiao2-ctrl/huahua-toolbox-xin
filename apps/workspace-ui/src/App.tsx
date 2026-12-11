@@ -1,5 +1,6 @@
 import { Component, useEffect, type ErrorInfo, type ReactNode } from "react";
 import { startSingleDeviceWatch } from "@/features/account/singleDevice";
+import { installLaunchToasts } from "@/features/system/launchToasts";
 import { useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
 import { usePrefs } from "@/core/prefs";
@@ -120,6 +121,7 @@ function AppContent() {
     installWindowNavigation();
     bootstrap();
     startSingleDeviceWatch();
+    installLaunchToasts();
     let raf2 = 0;
     const raf1 = window.requestAnimationFrame(() => {
       raf2 = window.requestAnimationFrame(() => {

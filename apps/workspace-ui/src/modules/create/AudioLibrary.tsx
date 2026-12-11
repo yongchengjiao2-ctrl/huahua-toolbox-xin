@@ -862,11 +862,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     const unsubLaunch = onNativeAppLaunched((ev) => {
       if (ev.app !== "lx-music") return;
       setLaunchingLx(false);
-      if (ev.ok) toast.success("已独立启动原版洛雪音乐桌面端");
-      else if (ev.error) toast.warning(ev.error);
     });
     const unsubSources = onDesktopMessage("lx_music_sources_closed", () => {
-      toast.info("洛雪 10 音源管理窗口已关闭");
+      /* 音源窗口关闭：无需提示 */
     });
     return () => {
       unsubCaps();
