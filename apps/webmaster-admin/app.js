@@ -206,7 +206,7 @@
     canvas: { title: '花花画布 API 节点矩阵与多维积分计费', sub: '管理后台 API 连接前后的画布节点展示、上游密钥渠道、4种计费模式与多模型多参数积分规则' },
     entitlements: { title: '45 项工具收费策略与套餐赠金', sub: '权威管控每项工具收费档位、独立下载开关、会员定价、充值赠金与补贴发放' },
     payments: { title: '五大支付渠道与第三方快捷登录', sub: 'AES-256-GCM 加密配置微信/支付宝/易支付/虎皮椒/支付FM，热更新微信与 Google 登录' },
-    users: { title: '用户账号、一机一码与风控审计', sub: '管理全站用户权限、秒级吊销令牌、签发激活码、冻结设备与排查登录轨迹' }
+    users: { title: '用户账号、登录设备与风控审计', sub: '管理全站用户权限、秒级吊销令牌、签发激活码、冻结设备与排查登录轨迹' }
   };
 
   function applyTheme(theme) {
@@ -357,7 +357,7 @@
         goto: k.waitingSupportSessions > 0 ? 'support' : 'bugs'
       },
       {
-        label: '硬件设备与一机一码',
+        label: '登录设备',
         val: `${k.totalMachines} 台`,
         accent: false,
         foot: `已激活卡密 ${k.activatedLicenses}/${k.totalLicenses} · 冻结设备 ${k.frozenMachines} 台`,
@@ -722,9 +722,13 @@
       toast('请先选择要上传的安装包文件');
       return;
     }
+    if (!$('#relVersion').value.trim()) {
+      toast('请填写发布版本号');
+      return;
+    }
     const fd = new FormData();
     fd.append('file', f, f.name);
-    fd.append('version', $('#relVersion').value.trim() || '6.0.0');
+    fd.append('version', $('#relVersion').value.trim());
     fd.append('channel', $('#relChannel').value);
     fd.append('releaseNotes', $('#relNotes').value.trim());
     fd.append('mandatory', String($('#relMandatory').checked));
@@ -1375,7 +1379,7 @@
     }).join('');
   }
 
-  /* ═════════ 11. 用户、一机一码与风控审计 (users) ═════════ */
+  /* ═════════ 11. 用户、登录设备与风控审计 (users) ═════════ */
   async function loadUsersLicensesAudit() {
     try {
       const [uRes, licRes, lgRes] = await Promise.all([
