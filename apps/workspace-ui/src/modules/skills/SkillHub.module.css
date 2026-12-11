@@ -84,10 +84,10 @@
 }
 
 .railSectionLabel {
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 800;
   letter-spacing: 0.04em;
-  color: var(--text-3);
+  color: var(--text-2);
   padding: 2px 8px 4px;
   display: flex;
   align-items: center;
@@ -118,10 +118,16 @@
 }
 
 .railItemActive {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
-  color: var(--accent-text);
-  font-weight: 600;
+  background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+  border-color: transparent;
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--accent) 80%, transparent);
+}
+
+.railItemActive span,
+.railItemActive svg {
+  color: #fff !important;
 }
 
 .railItemBgm {
@@ -148,12 +154,12 @@
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--surface-2);
-  color: var(--text-3);
+  color: var(--text-2);
   flex-shrink: 0;
 }
 
 .railItemActive .railCount {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  background: rgba(255, 255, 255, 0.25);
   color: var(--accent-text);
 }
 
@@ -185,11 +191,38 @@
 .topBar {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 18px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  gap: 12px;
+  padding: 16px 20px 14px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent) 16%, transparent) 0%, transparent 55%),
+    linear-gradient(180deg, color-mix(in srgb, var(--accent) 6%, var(--surface)) 0%, var(--surface) 100%);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
   flex-shrink: 0;
+}
+
+.topIcon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2, var(--accent-hover)));
+  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.topCount {
+  min-width: 28px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 12px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .topRow {
@@ -210,8 +243,9 @@
 
 .topTitle {
   margin: 0;
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
   color: var(--text);
 }
 
@@ -390,8 +424,8 @@
 }
 
 .cardTitle {
-  font-size: var(--fs-14);
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 800;
   color: var(--text);
   background: none;
   border: none;
@@ -408,8 +442,8 @@
 
 .cardPurpose {
   margin: 0;
-  font-size: var(--fs-12);
-  color: var(--text-2);
+  font-size: 13px;
+  color: color-mix(in srgb, var(--text) 82%, var(--text-2));
   line-height: 1.58;
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -1106,3 +1140,21 @@
   padding: 4px 10px; font-size: 12px; color: var(--accent-text); font-weight: 600;
 }
 .railEmpty { padding: 4px 10px; font-size: 12px; color: var(--text-3); }
+
+/* 6.9.8：资产与 Skill 库可读性 */
+.railItem {
+  font-size: 14px;
+}
+.railTitle {
+  font-size: 16px;
+  font-weight: 800;
+}
+.filterRow > :first-child {
+  flex: 1 1 260px !important;
+  width: auto !important;
+  min-width: 0;
+}
+.filterRow > :nth-child(2) {
+  flex: 0 0 140px !important;
+  width: 140px !important;
+}

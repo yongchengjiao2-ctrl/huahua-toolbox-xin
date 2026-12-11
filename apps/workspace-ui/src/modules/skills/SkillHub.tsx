@@ -38,6 +38,7 @@ import {
   Users,
   Volume2,
   Waypoints,
+  Puzzle,
   X,
   Zap,
 } from "lucide-react";
@@ -1202,8 +1203,11 @@ export default function SkillHub({ tool }: ToolPageProps) {
           <header className={s.topBar}>
             <div className={s.topRow}>
               <div className={s.topHeading}>
+                <span className={s.topIcon} aria-hidden="true">
+                  <Puzzle size={20} />
+                </span>
                 <h2 className={s.topTitle}>{activeScopeTitle}</h2>
-                <Badge tone="accent">显示 {feedEntries.length} 项</Badge>
+                <span className={s.topCount}>{feedEntries.length}</span>
                 {scopeFilter !== "all" && (
                   <Badge tone={scopeFilter === "local" ? "success" : "info"}>
                     {scopeFilter === "local" ? "仅看本地私存 / 已留存" : "仅看共享库"}
@@ -1267,7 +1271,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 size="sm"
                 value={query}
                 onChange={setQuery}
-                placeholder="搜索角色资产图、声音音色、参考台词、Skill 提示词或标签…"
+                placeholder="搜索 Skill、资产、声音"
                 style={{ flex: 1, minWidth: 220 }}
               />
               <Select
@@ -1300,38 +1304,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
               </Button>
             </div>
 
-            <div className={s.roomBar}>
-              <div className="hh-row-wrap hh-gap-2">
-                <span className="hh-xs hh-muted hh-row hh-gap-1">
-                  <Waypoints size={13} />
-                  画布直连目标：
-                </span>
-                <Select
-                  size="sm"
-                  value={targetCanvasMode}
-                  options={[
-                    { value: "native", label: "影策无限画布（即将开放）", disabled: true },
-                    { value: "collab", label: "云端多人协作画布" },
-                  ]}
-                  onChange={(e) => setTargetCanvasMode(e.target.value === "collab" ? "collab" : "native")}
-                  style={{ minWidth: 240 }}
-                  aria-label="选择导入后直达的画布模式"
-                />
-                {targetCanvasMode === "collab" && (
-                  <Select
-                    size="sm"
-                    value={selectedRoomId}
-                    options={roomOptions}
-                    onChange={(e) => setSelectedRoomId(e.target.value || "room-main-studio")}
-                    style={{ minWidth: 190 }}
-                    aria-label="选择目标协作画布房间"
-                  />
-                )}
-              </div>
-              <span className="hh-xs hh-subtle">
-                资产图 / 声音 / Skill 均可「共享给所有人」或「仅自己私密保存」，并随时一键连接画布
-              </span>
-            </div>
           </header>
 
           <div className={s.contentScroll}>

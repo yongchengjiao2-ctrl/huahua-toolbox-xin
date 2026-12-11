@@ -358,33 +358,13 @@ export function CuratedCreativeVault({
       >
         <div className="hh-between hh-row-wrap hh-gap-3">
           <div className="hh-col hh-gap-1" style={{ flex: "1 1 460px", minWidth: 0 }}>
-            <div className="hh-row-wrap hh-gap-2" style={{ alignItems: "center" }}>
-              <Badge tone="accent" icon={<Sparkles size={11} />}>
-                花花工具箱 · 本地内置精选干货库
-              </Badge>
-              <Badge tone="success" icon={<Flame size={11} />}>
-                1,019 部爆款拉片解析
-              </Badge>
-              <Badge tone="info" icon={<Wand2 size={11} />}>
-                333 种动画视觉提示词
-              </Badge>
-              <Badge tone="warning" icon={<Award size={11} />}>
-                16+ 实战 Skills & 四路成片横评
-              </Badge>
-            </div>
-            <strong style={{ fontSize: 16 }}>
-              短剧与 AI 漫剧全链路实战 Skills、四路成片测评、1,019 部拉片拆解与 333 动画运镜词库
-            </strong>
-            <p className="hh-xs hh-muted" style={{ margin: 0, lineHeight: 1.6 }}>
-              全部精选内容均已<strong>本地化内置到花花工具箱</strong>（无需跳转任何外部网站）：下方技能列表已预置{" "}
-              <strong>25 项完整 Agent Skills &amp; SOP</strong>（支持一键复制或导入本地 AI 工具），同时提供四套短剧 Skills 78 镜真实成片横评、1,019 部短剧/漫剧钩子拆解与 333 种动画视觉提示词一键复制。
-            </p>
+            <strong style={{ fontSize: 18, fontWeight: 800 }}>精选干货库</strong>
           </div>
 
           {mode === "banner" && onOpenVaultTab && (
             <div className="hh-row-wrap hh-gap-2" style={{ alignItems: "center", flexShrink: 0 }}>
               <Button size="sm" variant="primary" icon={<Award size={13} />} onClick={() => handleBannerJump("benchmark")}>
-                打开精选拉片·提示词·测评库
+                打开
               </Button>
             </div>
           )}
