@@ -20,6 +20,8 @@ namespace HuahuaToolboxV6
         public string LauncherExePath;
         public string ComponentDir;
         public string WorkingExePath;
+        public string PythonExePath;
+        public string AppRootDir;
         public bool HasPyTorch;
         public bool HasPaddleOCR;
         public bool HasInpaintModels;
@@ -30,6 +32,8 @@ namespace HuahuaToolboxV6
             LauncherExePath = "";
             ComponentDir = "";
             WorkingExePath = "";
+            PythonExePath = "";
+            AppRootDir = "";
             Summary = "";
         }
     }
@@ -111,7 +115,20 @@ namespace HuahuaToolboxV6
             }
             compDirCandidates.Add(Path.Combine(RuntimeLinksStore.GetDataRoot(), "runtimes", "vsr"));
 
-            for (int i = 0; i < compDirCandidates.Count; i++)
+            // 2a. Upstream YaoFANGUK/video-subtitle-remover Windows package (gui.py + embedded Python)
+            for (int i = 0; i < compDirCandidates.Count && string.IsNullOrEmpty(info.PythonExePath); i++)
+            {
+                string root = FindQptRoot(compDirCandidates[i], 0);
+                if (string.IsNullOrEmpty(root)) continue;
+                string py = FindEmbeddedPython(root);
+                if (string.IsNullOrEmpty(py)) continue;
+                info.AppRootDir = root;
+                info.PythonExePath = py;
+                info.ComponentDir = root;
+                info.HasInpaintModels = Directory.Exists(Path.Combine(root, "backend", "models"));
+            }
+
+            for (int i = 0; i < compDirCandidates.Count && string.IsNullOrEmpty(info.PythonExePath); i++)
             {
                 string dir = compDirCandidates[i];
                 if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
@@ -143,18 +160,53 @@ namespace HuahuaToolboxV6
                 }
             }
 
-            info.Available = !string.IsNullOrEmpty(info.WorkingExePath) &&
-                             (File.Exists(info.WorkingExePath) || File.Exists(info.LauncherExePath));
+            info.Available = (!string.IsNullOrEmpty(info.WorkingExePath) &&
+                             (File.Exists(info.WorkingExePath) || File.Exists(info.LauncherExePath))) ||
+                             !string.IsNullOrEmpty(info.PythonExePath);
 
             if (info.Available)
             {
-                info.Summary = "已就绪 · 原生智能视频去字幕引擎（0 积分）";
+                info.Summary = "VSR 已就绪";
             }
             else
             {
-                info.Summary = "未检测到内置去字幕服务组件，可点击关联本地组件目录";
+                info.Summary = "VSR 未安装";
             }
             return info;
+        }
+
+        private static string FindQptRoot(string dir, int depth)
+        {
+            if (string.IsNullOrWhiteSpace(dir) || depth > 3) return "";
+            try
+            {
+                if (!Directory.Exists(dir)) return "";
+                if (File.Exists(Path.Combine(dir, "gui.py"))) return Path.GetFullPath(dir);
+                foreach (string sub in Directory.GetDirectories(dir))
+                {
+                    string name = Path.GetFileName(sub).ToLowerInvariant();
+                    if (name == "python" || name == "backend" || name == "_downloads" || name.EndsWith(".partial")) continue;
+                    string found = FindQptRoot(sub, depth + 1);
+                    if (!string.IsNullOrEmpty(found)) return found;
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static string FindEmbeddedPython(string root)
+        {
+            string[] names = new string[] { "python.exe", "pythonw.exe" };
+            string[] dirs = new string[] { "Python", "python", "" };
+            for (int d = 0; d < dirs.Length; d++)
+            {
+                for (int n = 0; n < names.Length; n++)
+                {
+                    string p = Path.Combine(Path.Combine(root, dirs[d]), names[n]);
+                    if (File.Exists(p)) return Path.GetFullPath(p);
+                }
+            }
+            return "";
         }
 
         private static void AddExeCandidates(List<string> list, string raw)
@@ -394,7 +446,7 @@ namespace HuahuaToolboxV6
 
             var card = new Panel
             {
-                Size = new Size(620, 300),
+                Size = new Size(620, 200),
                 BackColor = Color.White,
                 BorderStyle = BorderStyle.FixedSingle
             };
@@ -414,15 +466,15 @@ namespace HuahuaToolboxV6
                 Font = new Font("Microsoft YaHei UI", 9.5f),
                 ForeColor = Color.FromArgb(72, 92, 84),
                 Location = new Point(26, 62),
-                Size = new Size(568, 150)
+                Size = new Size(568, 50)
             };
 
-            missingMountBtn = CreateBtn("选择本地去字幕组件目录", 220, true);
-            missingMountBtn.Location = new Point(26, 228);
+            missingMountBtn = CreateBtn("关联已有 VSR 目录", 220, true);
+            missingMountBtn.Location = new Point(26, 128);
             missingMountBtn.Height = 38;
 
             missingOpenCompBtn = CreateBtn("打开默认组件目录", 160, false);
-            missingOpenCompBtn.Location = new Point(260, 228);
+            missingOpenCompBtn.Location = new Point(260, 128);
             missingOpenCompBtn.Height = 38;
 
             card.Controls.Add(missingTitle);
@@ -582,9 +634,11 @@ namespace HuahuaToolboxV6
                 launchCts = new CancellationTokenSource();
                 CancellationToken token = launchCts.Token;
 
-                string workDir = Path.GetDirectoryName(exeToLaunch) ?? baseDir;
+                bool qpt = !string.IsNullOrEmpty(probe.PythonExePath) && string.Equals(exeToLaunch, probe.PythonExePath, StringComparison.OrdinalIgnoreCase);
+                string workDir = qpt ? probe.AppRootDir : (Path.GetDirectoryName(exeToLaunch) ?? baseDir);
                 var startInfo = new ProcessStartInfo(exeToLaunch)
                 {
+                    Arguments = qpt ? "gui.py" : "",
                     WorkingDirectory = workDir,
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -592,6 +646,11 @@ namespace HuahuaToolboxV6
                     RedirectStandardOutput = true,
                     RedirectStandardError = true
                 };
+                if (qpt)
+                {
+                    startInfo.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+                    startInfo.EnvironmentVariables["PYTHONUTF8"] = "1";
+                }
                 startInfo.EnvironmentVariables["HUAHUA_VSR_HOST"] = embedHostPanel.Handle.ToInt64().ToString();
 
                 string logDir = Path.Combine(workDir, "log");
@@ -687,6 +746,10 @@ namespace HuahuaToolboxV6
 
         private static string PrepareLaunchExecutable(VsrProbeInfo probe)
         {
+            if (!string.IsNullOrEmpty(probe.PythonExePath) && File.Exists(probe.PythonExePath))
+            {
+                return probe.PythonExePath;
+            }
             if (!string.IsNullOrEmpty(probe.WorkingExePath) && File.Exists(probe.WorkingExePath))
             {
                 return probe.WorkingExePath;
@@ -709,15 +772,8 @@ namespace HuahuaToolboxV6
 
         private void ShowMissingDiagnostics(VsrProbeInfo probe)
         {
-            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            missingTitle.Text = "尚未检测到内置智能视频去字幕组件";
-            missingDesc.Text =
-                "自动扫描路径：\r\n" +
-                "• 内置服务程序：<应用目录>\\tools\\vsr-host 或 %LOCALAPPDATA%\\花花的工具箱\\tools\\vsr-host\r\n" +
-                "• 本地去字幕组件：" + Path.Combine(localApp, "HuahuaToolbox", "Components") + "\r\n\r\n" +
-                "状态：服务程序 " + (string.IsNullOrEmpty(probe.LauncherExePath) ? "未找到" : "已找到") +
-                " · 组件目录 " + (string.IsNullOrEmpty(probe.ComponentDir) ? "未找到" : "已找到") + "\r\n" +
-                "您可点击下方按钮关联已有本地去字幕组件目录，或直接使用页面内置快速去字幕功能（0 积分）。";
+            missingTitle.Text = "VSR 未安装";
+            missingDesc.Text = "在页面上点击「一键安装」，或关联已有 VSR 目录。";
             missingOverlay.Visible = true;
             missingOverlay.BringToFront();
             SetStatus(probe.Summary);
@@ -972,7 +1028,7 @@ namespace HuahuaToolboxV6
             return panel;
         }
 
-        public async Task OpenAsync(string mode, Rectangle dockBounds)
+        public async Task OpenAsync(string mode, Rectangle dockBounds, bool restart)
         {
             if (ownerShell.IsDisposed) return;
             VsrWorkspacePanel p = EnsurePanel();
@@ -986,7 +1042,7 @@ namespace HuahuaToolboxV6
             {
                 AttachDocked(p, dockBounds);
             }
-            await p.EnsureStartedAsync(false);
+            await p.EnsureStartedAsync(restart);
             NotifyState(openWindow ? "window" : "dock", true, p.IsRunning, p.ActiveExePath);
         }
 

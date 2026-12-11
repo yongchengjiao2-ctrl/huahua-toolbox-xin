@@ -30,6 +30,9 @@ type VSRProbeResult struct {
 	LauncherSizeMB  float64            `json:"launcherSizeMb"`
 	ComponentDir    string             `json:"componentDir"`
 	WorkingExePath  string             `json:"workingExePath"`
+	PythonPath      string             `json:"pythonPath"`
+	GuiScript       string             `json:"guiScript"`
+	Version         string             `json:"version"`
 	ConfigPath      string             `json:"configPath"`
 	ReadyMarker     bool               `json:"readyMarker"`
 	Components      VSRModelComponents `json:"components"`
@@ -274,6 +277,23 @@ func (s *Service) ProbeVSRRuntime() VSRProbeResult {
 			continue
 		}
 		checked = append(checked, dir)
+		if root := findVSRAppRoot(dir); root != "" {
+			if py := findVSRPython(root); py != "" {
+				res.ComponentDir = filepath.Clean(root)
+				res.PythonPath = py
+				res.GuiScript = filepath.Join(root, "gui.py")
+				res.Components = inspectVSRComponentDir(root)
+				if raw, err := os.ReadFile(filepath.Join(root, ".ready")); err == nil {
+					res.ReadyMarker = true
+					res.Version = strings.TrimSpace(string(raw))
+				}
+				cfgPath := filepath.Join(root, "config", "config.json")
+				if _, err := os.Stat(cfgPath); err == nil {
+					res.ConfigPath = cfgPath
+				}
+				break
+			}
+		}
 		comps := inspectVSRComponentDir(dir)
 		workExe := findVSRWorkingExe(dir)
 		if comps.PyTorchCUDA || comps.PaddleOCR || comps.STTN || comps.ProPainter || comps.LaMa || workExe != "" {
@@ -294,7 +314,7 @@ func (s *Service) ProbeVSRRuntime() VSRProbeResult {
 	if res.WorkingExePath == "" && res.LauncherPath != "" {
 		res.WorkingExePath = res.LauncherPath
 	}
-	res.Available = res.WorkingExePath != "" || res.LauncherPath != ""
+	res.Available = res.WorkingExePath != "" || res.LauncherPath != "" || res.PythonPath != ""
 	res.CheckedPaths = checked
 	return res
 }
@@ -385,14 +405,21 @@ func (s *Service) LaunchVSRStandalone() (map[string]any, error) {
 	}
 	probe := s.ProbeVSRRuntime()
 	if !probe.Available {
-		return nil, fmt.Errorf("%w: 未检测到本机 vsr-embedded.exe，请先挂载 VSR 组件目录", ErrCreationNotFound)
+		return nil, fmt.Errorf("%w: 未检测到本机 VSR，请先一键安装", ErrCreationNotFound)
 	}
+	var cmd *exec.Cmd
 	exe := probe.WorkingExePath
 	if exe == "" {
 		exe = probe.LauncherPath
 	}
-	cmd := exec.Command(exe)
-	cmd.Dir = filepath.Dir(exe)
+	if exe != "" {
+		cmd = exec.Command(exe)
+		cmd.Dir = filepath.Dir(exe)
+	} else {
+		exe = probe.PythonPath
+		cmd = exec.Command(exe, "gui.py")
+		cmd.Dir = probe.ComponentDir
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("启动 VSR 失败: %w", err)
 	}

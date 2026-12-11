@@ -1561,8 +1561,9 @@ namespace HuahuaToolboxV6
                     case "open_vsr_host":
                     {
                         string mode = JsonHelper.GetString(root, "mode", "dock");
+                        bool restartVsr = JsonHelper.GetBool(root, "restart", false);
                         Rectangle bounds = ParseOverlayBounds(root);
-                        BeginInvoke(new Action(delegate { ObserveTask(HandleOpenVsrHostAsync(mode, bounds)); }));
+                        BeginInvoke(new Action(delegate { ObserveTask(HandleOpenVsrHostAsync(mode, bounds, restartVsr)); }));
                         break;
                     }
                     case "open_manga_assistant":
@@ -2365,7 +2366,7 @@ namespace HuahuaToolboxV6
             await host.ShowFloatingCommandWindowAsync();
         }
 
-        private async Task HandleOpenVsrHostAsync(string mode, Rectangle bounds)
+        private async Task HandleOpenVsrHostAsync(string mode, Rectangle bounds, bool restart)
         {
             if (IsDisposed) return;
             bool isDock = !string.Equals(mode, "window", StringComparison.OrdinalIgnoreCase);
@@ -2374,7 +2375,7 @@ namespace HuahuaToolboxV6
                 HideOtherDockHosts("vsr");
             }
             VsrHostController host = EnsureVsrHost();
-            await host.OpenAsync(mode, bounds);
+            await host.OpenAsync(mode, bounds, restart);
         }
 
         private async Task HandleOpenMangaAssistantAsync(string mode, string site, string prompt, Rectangle bounds)

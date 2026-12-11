@@ -122,6 +122,56 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 		writeJSONResp(w, http.StatusOK, res)
 	}))
 
+	mux.HandleFunc("/api/v1/creation/vsr/install", wrap(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSONResp(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+			return
+		}
+		var req struct {
+			Variant string `json:"variant"`
+			Cancel  bool   `json:"cancel"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req)
+		if req.Cancel {
+			writeJSONResp(w, http.StatusOK, s.CancelVSRInstall())
+			return
+		}
+		st, err := s.StartVSRInstall(req.Variant)
+		if err != nil {
+			writeCreationErr(w, err)
+			return
+		}
+		writeJSONResp(w, http.StatusOK, st)
+	}))
+
+	mux.HandleFunc("/api/v1/creation/vsr/install/status", wrap(func(w http.ResponseWriter, r *http.Request) {
+		writeJSONResp(w, http.StatusOK, s.VSRInstallState())
+	}))
+
+	mux.HandleFunc("/api/v1/creation/vsr/presets", wrap(func(w http.ResponseWriter, r *http.Request) {
+		writeJSONResp(w, http.StatusOK, map[string]any{"presets": VSRPresets, "current": s.CurrentVSRPreset()})
+	}))
+
+	mux.HandleFunc("/api/v1/creation/vsr/preset", wrap(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSONResp(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+			return
+		}
+		var req struct {
+			PresetID string `json:"presetId"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req); err != nil {
+			writeJSONResp(w, http.StatusBadRequest, map[string]any{"error": "请求格式无效"})
+			return
+		}
+		res, err := s.ApplyVSRPreset(req.PresetID)
+		if err != nil {
+			writeCreationErr(w, err)
+			return
+		}
+		writeJSONResp(w, http.StatusOK, res)
+	}))
+
 	// =========================================================================
 	// 2. Real 26,942+ Audio Library, HTTP 206 Range Stream, Scan & Cues
 	// =========================================================================
