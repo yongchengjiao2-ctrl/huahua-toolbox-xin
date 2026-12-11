@@ -97,6 +97,10 @@ func TestPerMachineFreeQuota_Concurrency_Idempotency_AccountSwitch_And_AnchorAnt
 	ctx := context.Background()
 	machID := "HHM-QUOT-TEST-0001-AAAA"
 
+	// 首月免费期内不消耗本机试用次数；这里测试的是试用期结束后的按次试用。
+	memEng.EndTrialNow("usr_alice")
+	memEng.EndTrialNow("usr_bob")
+
 	// 1. Idempotency test: 5 calls with the same idempotencyKey must only consume 1 free trial!
 	for i := 0; i < 5; i++ {
 		res, err := eng1.CheckAndConsumeAccess(ctx, ConsumeInput{
@@ -411,19 +415,9 @@ func TestEnforceSingleMachinePerAccountAndFrozenDevice(t *testing.T) {
 		t.Fatalf("repeat login on mach1 failed: %v", err)
 	}
 
-	// Login on mach2 MUST be blocked with 403 ACCOUNT_MACHINE_BOUND!
-	errMach2 := eng.ValidateAndBindAccountMachine("usr_director", "director", mach2, false, "10.0.0.2")
-	le, ok := errMach2.(*LicenseError)
-	if !ok || le.HTTPStatus != http.StatusForbidden || le.ErrorCode != ErrCodeAccountMachineBound {
-		t.Fatalf("expected 403 ACCOUNT_MACHINE_BOUND on second machine login, got %#v", errMach2)
-	}
-
-	// Admin unbinds usr_director -> login on mach2 now succeeds and binds mach2!
-	if _, _, err := eng.Unbind(UnbindInput{UserID: "usr_director", Reason: "换机解绑"}); err != nil {
-		t.Fatalf("unbind account: %v", err)
-	}
+	// v6.9.8：取消一机一码换机限制——在 mach2 登录直接改绑到 mach2（旧主机的登录态由账号服务作废）
 	if err := eng.ValidateAndBindAccountMachine("usr_director", "director", mach2, false, "10.0.0.2"); err != nil {
-		t.Fatalf("login on mach2 after unbind failed: %v", err)
+		t.Fatalf("login on mach2 should rebind, got %v", err)
 	}
 
 	// Freeze mach2 -> both login and consume must return 403 MACHINE_FROZEN!
@@ -870,6 +864,7 @@ func TestAdversarial_LicenseAttachedBenefits_Unbind_Revoke_And_UsesPackExhaustio
 	if _, err := eng.Activate(ctx, ActivateInput{Code: code, MachineID: machA, UserID: "usr_pro"}); err != nil {
 		t.Fatalf("Activate machA: %v", err)
 	}
+	memEng.EndTrialNow("usr_pro")
 	// HasPaidEntitlement MUST be false because points/tier came from a machine-bound HHCODE, NOT independent paid order!
 	if hasPaid, _ := memEng.HasPaidEntitlement("usr_pro"); hasPaid {
 		t.Fatalf("SECURITY FAILURE: HHCODE attached benefits leaked into multi-machine HasPaidEntitlement=true!")

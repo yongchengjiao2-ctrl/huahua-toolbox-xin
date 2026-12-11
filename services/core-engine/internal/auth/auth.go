@@ -52,6 +52,8 @@ var (
 	ErrAccountRevoked       = errors.New("账号已被撤销或令牌已失效")
 	ErrForbidden            = errors.New("需要管理员权限")
 	ErrTooManyLoginAttempts = errors.New("登录失败次数过多，已触发安全限流保护，请稍后再试")
+	// ErrSessionReplaced：同一账号已在另一台电脑登录，本机令牌随之失效（一次只允许一台主机在线）。
+	ErrSessionReplaced = errors.New("该账号已在另一台电脑登录，本机已自动退出")
 )
 
 // RateLimitError carries HTTP 429 metadata and retry-after duration for login brute-force protection.
@@ -77,7 +79,7 @@ func HTTPStatusFromError(err error) int {
 	if errors.Is(err, ErrForbidden) || errors.Is(err, ErrAccountRevoked) {
 		return http.StatusForbidden
 	}
-	if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrTokenExpired) {
+	if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrTokenExpired) || errors.Is(err, ErrSessionReplaced) {
 		return http.StatusUnauthorized
 	}
 	return http.StatusBadRequest
@@ -100,8 +102,12 @@ type UserAccount struct {
 	RevokeReason string        `json:"revokeReason,omitempty"`
 	RevokedAt    *time.Time    `json:"revokedAt,omitempty"`
 	LastLoginAt  *time.Time    `json:"lastLoginAt,omitempty"`
-	CreatedAt    time.Time     `json:"createdAt"`
-	UpdatedAt    time.Time     `json:"updatedAt"`
+	// 单机在线：最近一次登录的主机机器码，以及因换机登录而作废旧令牌时的令牌版本。
+	ActiveMachineID       string     `json:"activeMachineId,omitempty"`
+	SessionReplacedAt     *time.Time `json:"sessionReplacedAt,omitempty"`
+	SessionReplaceVersion int64      `json:"sessionReplaceVersion,omitempty"`
+	CreatedAt             time.Time  `json:"createdAt"`
+	UpdatedAt             time.Time  `json:"updatedAt"`
 }
 
 // User is an alias for UserAccount for concise personal-account callers.
@@ -929,6 +935,11 @@ func (s *Service) AuthenticateToken(rawToken string) (*TokenClaims, *UserAccount
 		s.mu.RUnlock()
 		return nil, nil, ErrUnauthorized
 	}
+	if u.Status == StatusActive && u.TokenVersion != claims.TokenVersion &&
+		u.SessionReplaceVersion > 0 && u.SessionReplaceVersion == u.TokenVersion && claims.TokenVersion < u.TokenVersion {
+		s.mu.RUnlock()
+		return nil, nil, ErrSessionReplaced
+	}
 	if u.Status != StatusActive || u.TokenVersion != claims.TokenVersion {
 		s.mu.RUnlock()
 		return nil, nil, ErrAccountRevoked
@@ -936,6 +947,40 @@ func (s *Service) AuthenticateToken(rawToken string) (*TokenClaims, *UserAccount
 	pub := u.PublicView()
 	s.mu.RUnlock()
 	return claims, &pub, nil
+}
+
+// ClaimSingleDeviceSession 在用户于某台主机登录成功后调用：一次只允许一台主机在线。
+// 若该账号上一次登录的是另一台主机，则作废此前签发的全部令牌（旧主机下次校验时收到 ErrSessionReplaced），
+// 并为当前主机重新签发令牌。machineID 为空（如官网网页登录）时不改变在线主机，直接返回 currentToken。
+func (s *Service) ClaimSingleDeviceSession(userID, machineID, currentToken string) (string, bool, error) {
+	mid := strings.TrimSpace(machineID)
+	if mid == "" || strings.TrimSpace(userID) == "" {
+		return currentToken, false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.users[userID]
+	if u == nil || u.Status != StatusActive {
+		return currentToken, false, nil
+	}
+	now := s.now()
+	if u.ActiveMachineID == "" || strings.EqualFold(u.ActiveMachineID, mid) {
+		u.ActiveMachineID = mid
+		u.UpdatedAt = now
+		_ = s.saveLocked()
+		return currentToken, false, nil
+	}
+	u.ActiveMachineID = mid
+	u.TokenVersion++
+	u.SessionReplaceVersion = u.TokenVersion
+	u.SessionReplacedAt = &now
+	u.UpdatedAt = now
+	_ = s.saveLocked()
+	token, err := s.issueTokenLocked(u, now)
+	if err != nil {
+		return currentToken, true, err
+	}
+	return token, true, nil
 }
 
 func (s *Service) AuthenticateRequest(r *http.Request) (*UserAccount, error) {

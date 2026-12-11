@@ -500,9 +500,13 @@ func (e *Engine) ValidateAndBindAccountMachine(userID, username, machineID strin
 					return nil
 				}
 			}
-			_ = e.saveLocked()
-			return newLicenseError(http.StatusForbidden, ErrCodeAccountMachineBound,
-				fmt.Sprintf("该账号已绑定设备 %s，当前已开启单机登录保护，请联系管理员解绑换机", b.BoundMachineID), rec)
+			// v6.9.8：取消一机一码换机限制——换电脑登录直接改绑到新主机，旧主机的登录态由账号服务作废（一次只允许一台主机在线）。
+			b.BoundMachineID = normID
+			b.BoundAt = now
+			b.LastLoginIP = clientIP
+			if username != "" {
+				b.Username = username
+			}
 		} else {
 			b.LastLoginIP = clientIP
 			if username != "" {
@@ -862,25 +866,7 @@ func (e *Engine) CheckAndConsumeAccess(ctx context.Context, in ConsumeInput, com
 		return res, nil
 	}
 
-	// 2e. First-Month All-Access Free & Zero-Points launch policy -> Allow without deducting trials!
-	if e.firstMonthFreeNoPoints {
-		rcptID := "rcpt_fmf_" + randomHex16()[:12]
-		res := &ConsumeResult{
-			OK:            true,
-			ReceiptID:     rcptID,
-			MachineID:     rec.MachineID,
-			FeatureID:     in.FeatureID,
-			AccessType:    "first_month_free",
-			Activated:     true,
-			FreeTotal:     rec.FreeTotal,
-			FreeUsed:      rec.FreeUsed,
-			FreeRemaining: rec.FreeRemaining,
-			Machine:       cloneMachine(rec),
-		}
-		e.storeIdempotencyAndLogLocked(in, res)
-		_ = e.saveLocked()
-		return res, nil
-	}
+	// 2e. v6.9.8：首月免费改为按账号计时（membership.HasPaidEntitlement 已包含首月试用期），不再对所有机器全局放行。
 
 	// 3. Per-Machine Free Trial Quota -> Atomic CAS-protected decrement!
 	recomputeMachineRemaining(rec)
@@ -1052,7 +1038,7 @@ func (e *Engine) GetStatus(ctx context.Context, machineID, userID, clientIP stri
 	activated := activeLic != nil || e.hasValidHybridLeaseLocked(rec.MachineID, now)
 
 	label := fmt.Sprintf("免费试用剩余 %d/%d 次", rec.FreeRemaining, rec.FreeTotal)
-	if e.firstMonthFreeNoPoints && rec.Status != MachineStatusFrozen {
+	if hasPaidMember && paidTier == "first_month_trial" && rec.Status != MachineStatusFrozen {
 		activated = true
 		label = "首月全功能免费畅享中"
 	} else if rec.Status == MachineStatusFrozen {
@@ -1069,7 +1055,7 @@ func (e *Engine) GetStatus(ctx context.Context, machineID, userID, clientIP stri
 	} else if activated {
 		label = "已激活·云端授权租约"
 	} else if hasPaidMember {
-		if paidTier == "first_month_free" {
+		if paidTier == "first_month_trial" {
 			label = "首月全功能免费畅享中"
 		} else {
 			label = fmt.Sprintf("会员畅享 (%s)", paidTier)

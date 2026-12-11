@@ -17,12 +17,14 @@ import { useTools, useVisibleTools } from "../useTools";
 import { ControlCenterButton } from "./ControlCenter";
 import { goSpace, MAC_SPACES } from "./macStore";
 import { startWindowDrag, WindowControls } from "./WindowControls";
+import { useTrialInfo } from "@/features/account/trial";
 
 /**
  * 单行顶栏：左侧「空间 › 当前工具 ▾」（同空间工具用下拉框切换），右侧页面操作 + 少量图标。
  * 原先的板块切换条、页面大标题与描述、今日已赚、台前调度等按钮都收进下拉框或控制中心。
  */
 export function MacTopBar() {
+  const trial = useTrialInfo();
   const deskView = useDesk((s) => s.view);
   const focusedId = useWindows((s) => s.focusedId);
   const tools = useTools();
@@ -150,11 +152,11 @@ export function MacTopBar() {
         <button
           type="button"
           className="hh-topbar__upgrade"
-          title="首月全功能免费开放 · 畅享全部已上线工具（无积分制）"
+          title={trial.paid ? "会员中心" : trial.active ? `首月免费剩余 ${trial.daysLeft} 天` : "包月 ¥30 · 单月 ¥39"}
           onClick={() => navigate("membership-center")}
         >
           <Crown size={13} />
-          <span>首月免费</span>
+          <span>{trial.paid ? "会员" : trial.active ? `首月免费 · 剩${trial.daysLeft}天` : "开通会员"}</span>
         </button>
         <AccountButton />
         <WindowControls />

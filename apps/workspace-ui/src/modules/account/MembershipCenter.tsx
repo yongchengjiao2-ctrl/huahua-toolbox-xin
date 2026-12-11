@@ -50,7 +50,6 @@ import {
   toast,
   type Column,
 } from "@/ui";
-import { LicenseCard } from "@/features/account";
 import {
   discountLabel,
   fen,
@@ -59,6 +58,7 @@ import {
   type MembershipState,
   type SignedOfflineLease,
 } from "@/features/account/commerce";
+import { computeTrialInfo, PRICE_MONTH_AUTO_FEN, PRICE_MONTH_SINGLE_FEN, PRODUCT_MONTH_AUTO, PRODUCT_MONTH_SINGLE } from "@/features/account/trial";
 import { TeamManagementPanel } from "./TeamManagementPanel";
 import s from "./accountPages.module.css";
 
@@ -88,6 +88,7 @@ function readCachedCloudLeaseJson(): string {
 
 export default function MembershipCenter({ tool }: ToolPageProps) {
   const membership = useSession((st) => st.membership) as MembershipState | null;
+  const trial = computeTrialInfo(membership);
   const health = useSession((st) => st.health);
   const isServer = health?.mode === "server";
 
@@ -370,7 +371,13 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
             </span>
           ) : undefined
         }
-        description="当前处于「首月全功能免费开放期」：无积分制门槛，免费畅享客户端内全部已上线创作工具"
+        description={
+          trial.paid
+            ? "会员有效期内全部非 AI 工具不限次使用"
+            : trial.active
+              ? `首月免费剩余 ${trial.daysLeft} 天`
+              : "首月免费已结束，开通会员后继续使用"
+        }
         actions={
           <>
             <Button icon={<RefreshCw />} loading={refreshing} onClick={() => reload(true)}>
@@ -380,9 +387,41 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
         }
       />
 
-      <Alert tone="success" icon={<Sparkles />} title="🎁 首月全功能免费开放 · 当前暂不启用积分制">
-        为回馈创作者支持，当前版本全部已上线工具（选片下载、热榜与 TK 数据分析、Photoshop 批量封面、FFmpeg+离线语音粗剪、双模型 TTS 配音、原版去字幕、智能分集混剪、审片与 831 工具箱等）均<strong>首月全功能免费畅享，无任何积分扣减或试用次数限制</strong>！积分系统将在后续版本打磨完善后再另行开放。
-      </Alert>
+      <div className={s.priceRow}>
+        <div className={clsx(s.priceCard, s.priceCardTrial)}>
+          <span className={s.priceLabel}>首月免费</span>
+          <strong className={s.priceValue}>
+            {trial.paid ? "已开通" : trial.active ? `剩 ${trial.daysLeft} 天` : "已结束"}
+          </strong>
+          <span className={s.priceHint}>
+            {trial.endsAt ? `${trial.endsAt.toLocaleDateString()} 到期` : "首次使用开始计时 30 天"}
+          </span>
+        </div>
+        <button
+          type="button"
+          className={clsx(s.priceCard, s.priceCardHot)}
+          onClick={() => navigate("recharge-center", { sub: { productId: PRODUCT_MONTH_AUTO } })}
+        >
+          <span className={s.priceLabel}>连续包月</span>
+          <strong className={s.priceValue}>
+            ¥{fen(PRICE_MONTH_AUTO_FEN)}
+            <small>/月</small>
+          </strong>
+          <span className={s.priceHint}>全部非 AI 工具不限次</span>
+        </button>
+        <button
+          type="button"
+          className={s.priceCard}
+          onClick={() => navigate("recharge-center", { sub: { productId: PRODUCT_MONTH_SINGLE } })}
+        >
+          <span className={s.priceLabel}>单月</span>
+          <strong className={s.priceValue}>
+            ¥{fen(PRICE_MONTH_SINGLE_FEN)}
+            <small>/30天</small>
+          </strong>
+          <span className={s.priceHint}>全部非 AI 工具不限次</span>
+        </button>
+      </div>
 
       {loading && !membership ? (
         <Panel>
@@ -396,15 +435,15 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
           <div className="hh-grid-4">
             <StatCard
               icon={<Crown />}
-              label="当前开放权益"
-              value="首月全功能免费"
-              hint="畅享全部已上线专业工具 · 无次数限制"
+              label="当前权益"
+              value={trial.paid ? membership.plan.name : trial.active ? "首月免费" : "未开通"}
+              hint={trial.active && !trial.paid ? `剩 ${trial.daysLeft} 天` : "AI 服务按积分另计"}
             />
             <StatCard
               icon={<Sparkles />}
-              label="当前计费模式"
-              value="无积分制"
-              hint="所有功能免积分直接运行"
+              label="AI 服务"
+              value="按积分计费"
+              hint="配音、AI 生成等调用官方算力"
             />
             <StatCard
               icon={<ShieldCheck />}
@@ -473,7 +512,6 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
           {/* ==================== Tab 1: 总览与授权 ==================== */}
           {tab === "overview" && (
             <div className={s.stack}>
-              <LicenseCard onActivated={() => reload(true)} />
 
               {membership.plans && membership.plans.length > 0 && (
                 <Panel

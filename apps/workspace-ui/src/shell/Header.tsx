@@ -1,3 +1,4 @@
+import { useTrialInfo } from "@/features/account/trial";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
@@ -119,6 +120,7 @@ export function HourlyWageHeaderCapsule() {
 
 /* ------------------------------------------------------------------ Avatar Hover/Click Profile & Credits Card */
 export function AccountButton() {
+  const trial = useTrialInfo();
   const conn = useConn();
   const membership = useSession((s) => s.membership);
   const openLogin = useUi((s) => s.openLogin);
@@ -338,15 +340,15 @@ export function AccountButton() {
               className="hh-account-card__points"
               role="button"
               tabIndex={0}
-              title="查看首月全功能免费开放权益说明"
+              title="会员与价格"
               onClick={() => {
                 setOpen(false);
                 navigate("membership-center");
               }}
             >
-              <span className="hh-account-card__points-label">当前权益模式</span>
+              <span className="hh-account-card__points-label">当前权益</span>
               <strong className="hh-account-card__points-val" style={{ fontSize: 13 }}>
-                🎁 首月全功能免费（无积分制）
+                {trial.paid ? "会员" : trial.active ? `首月免费 · 剩${trial.daysLeft}天` : "包月 ¥30 · 单月 ¥39"}
               </strong>
             </div>
             <Button

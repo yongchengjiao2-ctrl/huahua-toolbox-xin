@@ -61,8 +61,9 @@ func TestWebsiteStandaloneToolDownload_LiveEntitlementAndZipIntegrity(t *testing
 	reqMem, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/site/download/tool?id=huahua-edit", nil)
 	reqMem.Header.Set("Authorization", "Bearer "+memberTok)
 	resMemPaid, _ := http.DefaultClient.Do(reqMem)
-	if resMemPaid.StatusCode != http.StatusPaymentRequired {
-		t.Fatalf("expected 402 for unpaid member huahua-edit, got %d", resMemPaid.StatusCode)
+	// v6.9.8：新注册账号处于首月免费期（按账号计时 30 天），期内可下载全部工具
+	if resMemPaid.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for first-month trial member huahua-edit, got %d", resMemPaid.StatusCode)
 	}
 	_ = resMemPaid.Body.Close()
 

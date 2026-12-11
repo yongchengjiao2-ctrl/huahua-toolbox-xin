@@ -13,6 +13,7 @@ import (
 )
 
 func TestM7_HTTP_FreeTrials_AccountSwitchNoReset_ToolGates_And_OneMachineOneCode(t *testing.T) {
+	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0") // 本用例验证首月免费期之外的付费门槛
 	srvApp, err := BuildApp(AppConfig{
 		Mode:      "server",
 		DataDir:   t.TempDir(),
@@ -220,6 +221,7 @@ func TestM7_HTTP_FreeTrials_AccountSwitchNoReset_ToolGates_And_OneMachineOneCode
 }
 
 func TestM7_ReferenceAccountServer_S2S_BidirectionalHMAC_SecretMasking_And_SingleMachineLogin(t *testing.T) {
+	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0") // 本用例验证首月免费期之外的付费门槛
 	const (
 		s2sAppID     = "hh_s2s_cluster_01"
 		s2sAppSecret = "s2s_top_secret_hmac_key_2026_dont_leak"
@@ -350,7 +352,7 @@ func TestM7_ReferenceAccountServer_S2S_BidirectionalHMAC_SecretMasking_And_Singl
 	}
 	_ = resLogin1.Body.Close()
 
-	// Switch simulated local hardware to Machine-2 -> logging in as vip_editor MUST return 403 ACCOUNT_MACHINE_BOUND!
+	// Switch simulated local hardware to Machine-2 -> login succeeds and rebinds to Machine-2
 	t.Setenv("HUAHUA_TEST_MACHINE_ID", "HHM-CLNT-WORK-0002-BBBB")
 	resLogin2, err := http.Post(localSrv.URL+"/api/v1/auth/external-login", "application/json",
 		strings.NewReader(`{"username":"vip_editor","password":"VipPass#2026"}`))
@@ -360,12 +362,14 @@ func TestM7_ReferenceAccountServer_S2S_BidirectionalHMAC_SecretMasking_And_Singl
 	var login2Out map[string]any
 	_ = json.NewDecoder(resLogin2.Body).Decode(&login2Out)
 	_ = resLogin2.Body.Close()
-	if resLogin2.StatusCode != http.StatusForbidden || login2Out["errorCode"] != licensing.ErrCodeAccountMachineBound {
-		t.Fatalf("expected 403 ACCOUNT_MACHINE_BOUND on Machine-2 login, got %d %v", resLogin2.StatusCode, login2Out)
+	// v6.9.8：取消一机一码换机限制——换电脑登录直接成功（同一时间只保留最新登录的电脑在线）
+	if resLogin2.StatusCode != http.StatusOK {
+		t.Fatalf("expected Machine-2 login to succeed and rebind, got %d %v", resLogin2.StatusCode, login2Out)
 	}
 }
 
 func TestM7_Adversarial_HTTP_IdempotencyHeaderBlockedOnTools_And_BonusCodeUnbindIsolation(t *testing.T) {
+	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0") // 本用例验证首月免费期之外的付费门槛
 	srvApp, err := BuildApp(AppConfig{
 		Mode:      "server",
 		DataDir:   t.TempDir(),

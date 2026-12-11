@@ -123,7 +123,11 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
 
   if (res.status === 401 && !skipAuthPrompt) {
     useConn.getState().clearAuth();
-    useUi.getState().openLogin("当前未登录，或登录令牌已过期 / 已被管理员撤销，请重新登录");
+    useUi.getState().openLogin(
+      data.errorCode === "SESSION_REPLACED"
+        ? "该账号已在另一台电脑登录，本机已自动退出。如需继续使用请重新登录。"
+        : "当前未登录，或登录令牌已过期 / 已被管理员撤销，请重新登录"
+    );
     throw new ApiError(data.error || "未登录或访问令牌已失效", 401, data.errorCode || "", data);
   }
 

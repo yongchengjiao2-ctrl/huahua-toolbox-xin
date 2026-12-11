@@ -347,3 +347,48 @@ func TestP0_09_PasswordChangeImmediatelyRevokesHistoricalTokens(t *testing.T) {
 		t.Fatalf("expected OnRevoke hooks to fire for password changes (got %v)", revokedIDs)
 	}
 }
+
+func TestSingleDeviceSession_SecondMachineLoginReplacesFirst(t *testing.T) {
+	svc, err := NewService(t.TempDir(), "server")
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	u, _, err := svc.Register("solo_user", "SoloPass#2026", "Solo")
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	// 主机 A 登录
+	_, tokA, _ := svc.Login("solo_user", "SoloPass#2026")
+	tokA, replaced, err := svc.ClaimSingleDeviceSession(u.ID, "HHM-AAAA-0001", tokA)
+	if err != nil || replaced {
+		t.Fatalf("first machine claim: replaced=%v err=%v", replaced, err)
+	}
+	// 同一台主机再次登录不影响已有令牌
+	_, tokA2, _ := svc.Login("solo_user", "SoloPass#2026")
+	if _, replaced, _ = svc.ClaimSingleDeviceSession(u.ID, "HHM-AAAA-0001", tokA2); replaced {
+		t.Fatalf("same machine must not replace session")
+	}
+	if _, _, err := svc.AuthenticateToken(tokA); err != nil {
+		t.Fatalf("token A should still be valid: %v", err)
+	}
+	// 主机 B 登录 -> 主机 A 的令牌失效并返回 ErrSessionReplaced
+	_, tokB, _ := svc.Login("solo_user", "SoloPass#2026")
+	tokB, replaced, err = svc.ClaimSingleDeviceSession(u.ID, "HHM-BBBB-0002", tokB)
+	if err != nil || !replaced {
+		t.Fatalf("second machine claim: replaced=%v err=%v", replaced, err)
+	}
+	if _, _, err := svc.AuthenticateToken(tokA); !errors.Is(err, ErrSessionReplaced) {
+		t.Fatalf("token A expected ErrSessionReplaced, got %v", err)
+	}
+	if _, _, err := svc.AuthenticateToken(tokB); err != nil {
+		t.Fatalf("token B should be valid: %v", err)
+	}
+	// 网页登录（无机器码）不改变在线主机
+	_, tokWeb, _ := svc.Login("solo_user", "SoloPass#2026")
+	if tok, replaced, _ := svc.ClaimSingleDeviceSession(u.ID, "", tokWeb); replaced || tok != tokWeb {
+		t.Fatalf("web login without machine must not replace")
+	}
+	if _, _, err := svc.AuthenticateToken(tokB); err != nil {
+		t.Fatalf("token B should survive web login: %v", err)
+	}
+}

@@ -352,6 +352,12 @@ func registerM7Routes(
 				Success:       true,
 			})
 		}
+		if mode == "server" {
+			// 一次只允许一台主机在线：在新主机登录会让旧主机的登录态失效
+			if fresh, _, cErr := authSvc.ClaimSingleDeviceSession(user.ID, machineID, token); cErr == nil {
+				token = fresh
+			}
+		}
 		memberEngine.EnsureUserAccount(user.ID, user.DisplayName)
 		st, _ := licEng.GetStatus(r.Context(), machineID, user.ID, req.ClientIP)
 		writeJSON(w, http.StatusOK, map[string]any{

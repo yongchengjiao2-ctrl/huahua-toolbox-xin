@@ -174,9 +174,9 @@ func TestPINVerificationSeatTokenAndMultiDeviceLicensing(t *testing.T) {
 	if err := licEng.ValidateAndBindAccountMachine("shared_acc", "studio", m2, false, "10.0.0.2"); err != nil {
 		t.Fatalf("m2 login should be authorized by Team Mode: %v", err)
 	}
-	// Third device m3 MUST be rejected because maxSeats=2 is full!
-	if err := licEng.ValidateAndBindAccountMachine("shared_acc", "studio", m3, false, "10.0.0.3"); err == nil {
-		t.Fatalf("m3 login should be rejected when maxSeats=2 is full")
+	// v6.9.8：取消一机一码换机限制——第三台设备登录改绑成功，同一时间只保留最新登录的主机在线（由账号服务作废旧令牌）
+	if err := licEng.ValidateAndBindAccountMachine("shared_acc", "studio", m3, false, "10.0.0.3"); err != nil {
+		t.Fatalf("m3 login should rebind: %v", err)
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 )
 
 func TestM21_UnifiedIntegration_AllNewEnginesAndSecurityGates(t *testing.T) {
+	t.Setenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS", "0") // 本用例验证首月免费期之外的付费门槛
 	// Prepare a fake local installer file to verify siteadmin download center end-to-end
 	fakeInstallerPath := filepath.Join(t.TempDir(), "HuahuaToolbox-Setup-6.0.0-x64.exe")
 	fakeInstallerBytes := []byte("MZ\x90\x00HUAHUA_V6_INSTALLER_PAYLOAD_SENTINEL_2026")

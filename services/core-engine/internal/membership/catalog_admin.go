@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-var defaultProductKeys = []string{"sub_pro_m", "sub_pro_y", "sub_studio", "pack_30", "pack_98", "pack_298"}
+var defaultProductKeys = []string{"sub_pro_m_auto", "sub_pro_m", "sub_pro_y", "sub_studio", "pack_30", "pack_98", "pack_298"}
 
 func (e *Engine) hydrateCatalogFromDataLocked() {
 	if len(e.data.CustomPlans) > 0 {
@@ -25,6 +25,10 @@ func (e *Engine) hydrateCatalogFromDataLocked() {
 				pr.ID = id
 			}
 			merged[id] = pr
+		}
+		// v6.9.8 新增「连续包月 ¥30」：旧的自定义商品目录里没有时自动补上
+		if _, ok := merged["sub_pro_m_auto"]; !ok {
+			merged["sub_pro_m_auto"] = defaultProducts()["sub_pro_m_auto"]
 		}
 		e.products = merged
 	}
@@ -98,11 +102,11 @@ func (e *Engine) CatalogSettingsSnapshot() CatalogSettings {
 
 // CatalogUpdateInput carries admin edits for membership plans, topup products, and welcome bonuses.
 type CatalogUpdateInput struct {
-	ResetDefaults   bool              `json:"resetDefaults,omitempty"`
-	WelcomePoints   *int64            `json:"welcomePoints,omitempty"`
-	WelcomeBonusFen *int64            `json:"welcomeBonusFen,omitempty"`
-	Plans           []MembershipPlan  `json:"plans,omitempty"`
-	Products        []TopupProduct    `json:"products,omitempty"`
+	ResetDefaults   bool             `json:"resetDefaults,omitempty"`
+	WelcomePoints   *int64           `json:"welcomePoints,omitempty"`
+	WelcomeBonusFen *int64           `json:"welcomeBonusFen,omitempty"`
+	Plans           []MembershipPlan `json:"plans,omitempty"`
+	Products        []TopupProduct   `json:"products,omitempty"`
 }
 
 // CatalogConfigPayload is returned by admin catalog GET/PUT APIs.

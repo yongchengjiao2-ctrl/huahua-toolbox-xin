@@ -911,6 +911,12 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			writeLicenseErr(w, bErr)
 			return
 		}
+		if mode == "server" && surface == siteadmin.SurfaceDesktopApp {
+			// 一次只允许一台主机在线：在新主机登录会让旧主机的登录态失效
+			if fresh, _, cErr := authSvc.ClaimSingleDeviceSession(user.ID, machineID, token); cErr == nil {
+				token = fresh
+			}
+		}
 		memberEngine.EnsureUserAccount(user.ID, user.DisplayName)
 		syncUserToChatAndLAN(user, mode == "local")
 		_, _ = siteAdminSvc.RecordLoginEvent(siteadmin.LoginAuditEvent{
@@ -929,6 +935,20 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			"mode":      mode,
 			"machineId": machineID,
 		})
+	})
+
+	// GET /api/v1/auth/session-check：客户端定时自检登录态；账号在另一台电脑登录后返回 401 + SESSION_REPLACED
+	mux.HandleFunc("/api/v1/auth/session-check", func(w http.ResponseWriter, r *http.Request) {
+		_, u, aErr := authSvc.AuthenticateToken(auth.ExtractTokenFromRequest(r))
+		if errors.Is(aErr, auth.ErrSessionReplaced) {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": aErr.Error(), "errorCode": "SESSION_REPLACED"})
+			return
+		}
+		if aErr != nil || u == nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": auth.ErrUnauthorized.Error(), "errorCode": "UNAUTHORIZED"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "userId": u.ID, "activeMachineId": u.ActiveMachineID})
 	})
 
 	// Public asynchronous payment gateway callback endpoint: /api/v1/payment/notify/{provider}
@@ -1113,6 +1133,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	// =========================================================================
 	mux.HandleFunc("/api/v1/membership/state", func(w http.ResponseWriter, r *http.Request) {
 		userID := resolveUserID(r, r.URL.Query().Get("userId"), mode)
+		_, _, trialActive := memberEngine.TrialStatus(userID) // 首次查询即开始首月免费计时
 		state, plan, ledgers, orders := memberEngine.GetState(userID)
 		teams, activeTeam, teamLedgers := memberEngine.ListUserTeams(userID)
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -1128,6 +1149,8 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			"activeTeam":            activeTeam,
 			"teamLedgers":           teamLedgers,
 			"officialApiOnly":       true,
+			"trialActive":           trialActive,
+			"trialDays":             membership.FirstMonthTrialDays,
 			"scale":                 membership.MicrocreditScale,
 			"offlineLease":          state.ActiveOfflineLease,
 			"trustedLeasePublicKey": memberEngine.TrustedLeasePublicKeyHex(),
@@ -2485,6 +2508,10 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		if p == nil {
 			var aErr error
 			p, aErr = authSvc.AuthenticateRequest(r)
+			if errors.Is(aErr, auth.ErrSessionReplaced) {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": aErr.Error(), "errorCode": "SESSION_REPLACED"})
+				return "", "", "", false
+			}
 			if aErr != nil || p == nil {
 				writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
 				return "", "", "", false
@@ -2777,6 +2804,9 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 				}
 			}
 			hasPaid, _ := memberEngine.HasPaidEntitlement(uid)
+			if _, _, trialActive := memberEngine.TrialStatus(uid); trialActive {
+				state.FirstMonthTrialActive = true
+			}
 			memState, effPlan, _, _ := memberEngine.GetState(uid)
 			state.MembershipTier = string(effPlan.ID)
 			state.HasPaidMember = hasPaid

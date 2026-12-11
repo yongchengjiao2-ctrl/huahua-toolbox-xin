@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -104,13 +105,15 @@ type UserMembershipState struct {
 	TierSourceLicenseCode string              `json:"tierSourceLicenseCode,omitempty"`
 	PaidTier              PlanTier            `json:"paidTier,omitempty"`
 	PaidTierExpiresAt     *time.Time          `json:"paidTierExpiresAt,omitempty"`
+	TrialStartedAt        *time.Time          `json:"trialStartedAt,omitempty"` // 首月免费：账号首次使用时开始计时
+	TrialEndsAt           *time.Time          `json:"trialEndsAt,omitempty"`
 	ActiveOfflineLease    *SignedOfflineLease `json:"activeOfflineLease,omitempty"`
 	SubAvailableMicros    int64               `json:"subAvailableMicros"`
 	TopupAvailableMicros  int64               `json:"topupAvailableMicros"`
 	ReservedMicros        int64               `json:"reservedMicros"`
-	GiftBalanceFen        int64               `json:"giftBalanceFen"`            // 累计/当前可用赠送金额（分）
-	BYOKModeEnabled       bool                `json:"byokModeEnabled"`           // Locked false under Official-API-Only policy
-	ActiveTeamID          string              `json:"activeTeamId,omitempty"`    // 当前默认扣费/协作关联的小组 ID
+	GiftBalanceFen        int64               `json:"giftBalanceFen"`              // 累计/当前可用赠送金额（分）
+	BYOKModeEnabled       bool                `json:"byokModeEnabled"`             // Locked false under Official-API-Only policy
+	ActiveTeamID          string              `json:"activeTeamId,omitempty"`      // 当前默认扣费/协作关联的小组 ID
 	BillingPreference     string              `json:"billingPreference,omitempty"` // "team_first" | "team_only" | "personal_only"
 	Version               int64               `json:"version"`
 	Lots                  []*CreditLot        `json:"lots"`
@@ -394,9 +397,9 @@ func defaultPlans() map[PlanTier]MembershipPlan {
 			Features: []string{"本机32项基础工具全开放", "局域网双人画布协作", "注册赠送100体验积分", "接入花花官方统一算力网关"},
 		},
 		TierProMonth: {
-			ID: TierProMonth, Name: "个人专业月卡会员", PriceFen: 3900, DurationDays: 30,
+			ID: TierProMonth, Name: "月度会员", PriceFen: 3900, DurationDays: 30,
 			GrantPoints: 1000, DiscountBps: 9000, MaxConcurrentTasks: 6, MaxCollabEditors: 8,
-			Features: []string{"每月自动发放1,000会员积分", "全平台AI算力享 9.0 折", "8人实时画布协作房间", "解锁831批量续点与海外漫剧双模粗剪"},
+			Features: []string{"全部非 AI 工具不限次使用", "连续包月 ¥30 / 单月 ¥39", "每月发放 1,000 积分用于 AI 服务", "AI 算力享 9.0 折"},
 		},
 		TierProYear: {
 			ID: TierProYear, Name: "个人专业年卡会员", PriceFen: 32900, DurationDays: 365,
@@ -413,12 +416,13 @@ func defaultPlans() map[PlanTier]MembershipPlan {
 
 func defaultProducts() map[string]TopupProduct {
 	return map[string]TopupProduct{
-		"pack_30":    {ID: "pack_30", Name: "300 永久积分加油包", Kind: "points_pack", AmountFen: 3000, BonusFen: 300, Points: 300, BonusPoints: 30, Badge: "加赠¥3/30分", Enabled: true},
-		"pack_98":    {ID: "pack_98", Name: "1,000 永久积分加油包", Kind: "points_pack", AmountFen: 9800, BonusFen: 1800, Points: 1000, BonusPoints: 180, Badge: "热门·赠¥18", Enabled: true},
-		"pack_298":   {ID: "pack_298", Name: "3,200 永久积分加油包", Kind: "points_pack", AmountFen: 29800, BonusFen: 8000, Points: 3200, BonusPoints: 800, Badge: "超值·赠¥80", Enabled: true},
-		"sub_pro_m":  {ID: "sub_pro_m", Name: "开通个人专业月卡 (含1000积分)", Kind: "membership", PlanID: string(TierProMonth), AmountFen: 3900, BonusFen: 0, Points: 1000, BonusPoints: 0, Badge: "9折算力", Enabled: true},
-		"sub_pro_y":  {ID: "sub_pro_y", Name: "开通个人专业年卡 (含15000积分)", Kind: "membership", PlanID: string(TierProYear), AmountFen: 32900, BonusFen: 3000, Points: 15000, BonusPoints: 0, Badge: "8折·赠¥30", Enabled: true},
-		"sub_studio": {ID: "sub_studio", Name: "开通团队旗舰版 (含60000积分)", Kind: "membership", PlanID: string(TierStudioPro), AmountFen: 99900, BonusFen: 10000, Points: 60000, BonusPoints: 0, Badge: "7.5折·赠¥100", Enabled: true},
+		"pack_30":        {ID: "pack_30", Name: "300 永久积分加油包", Kind: "points_pack", AmountFen: 3000, BonusFen: 300, Points: 300, BonusPoints: 30, Badge: "加赠¥3/30分", Enabled: true},
+		"pack_98":        {ID: "pack_98", Name: "1,000 永久积分加油包", Kind: "points_pack", AmountFen: 9800, BonusFen: 1800, Points: 1000, BonusPoints: 180, Badge: "热门·赠¥18", Enabled: true},
+		"pack_298":       {ID: "pack_298", Name: "3,200 永久积分加油包", Kind: "points_pack", AmountFen: 29800, BonusFen: 8000, Points: 3200, BonusPoints: 800, Badge: "超值·赠¥80", Enabled: true},
+		"sub_pro_m_auto": {ID: "sub_pro_m_auto", Name: "连续包月会员", Kind: "membership", PlanID: string(TierProMonth), AmountFen: 3000, BonusFen: 0, Points: 1000, BonusPoints: 0, Badge: "包月 ¥30", Enabled: true},
+		"sub_pro_m":      {ID: "sub_pro_m", Name: "单月会员", Kind: "membership", PlanID: string(TierProMonth), AmountFen: 3900, BonusFen: 0, Points: 1000, BonusPoints: 0, Badge: "单月 ¥39", Enabled: true},
+		"sub_pro_y":      {ID: "sub_pro_y", Name: "开通个人专业年卡 (含15000积分)", Kind: "membership", PlanID: string(TierProYear), AmountFen: 32900, BonusFen: 3000, Points: 15000, BonusPoints: 0, Badge: "8折·赠¥30", Enabled: true},
+		"sub_studio":     {ID: "sub_studio", Name: "开通团队旗舰版 (含60000积分)", Kind: "membership", PlanID: string(TierStudioPro), AmountFen: 99900, BonusFen: 10000, Points: 60000, BonusPoints: 0, Badge: "7.5折·赠¥100", Enabled: true},
 	}
 }
 
@@ -611,12 +615,81 @@ func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clien
 }
 
 // EnsureUserAccount initializes a newly registered account with welcome experience credits & bonus amount if not yet present.
+// FirstMonthTrialDays 是每个账号首次使用后的默认免费期天数（可用环境变量 HUAHUA_FIRST_MONTH_TRIAL_DAYS 调整，0 表示关闭）。
+const FirstMonthTrialDays = 30
+
+func trialDays() int {
+	if v := strings.TrimSpace(os.Getenv("HUAHUA_FIRST_MONTH_TRIAL_DAYS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			return n
+		}
+	}
+	return FirstMonthTrialDays
+}
+
+func trialActiveAt(u *UserMembershipState, now time.Time) bool {
+	return u != nil && u.TrialEndsAt != nil && now.Before(*u.TrialEndsAt)
+}
+
+// startTrialIfNeededLocked 在账号第一次使用时开始首月免费计时（只开始一次，之后不会重置）。
+func (e *Engine) startTrialIfNeededLocked(u *UserMembershipState, now time.Time) bool {
+	if u == nil || u.TrialStartedAt != nil || strings.TrimSpace(u.UserID) == "" {
+		return false
+	}
+	days := trialDays()
+	if days <= 0 {
+		return false
+	}
+	start := now
+	end := now.Add(time.Duration(days) * 24 * time.Hour)
+	u.TrialStartedAt = &start
+	u.TrialEndsAt = &end
+	u.UpdatedAt = now
+	return true
+}
+
+// TrialStatus 返回账号首月免费期的开始/结束时间与是否仍在有效期内（首次调用即开始计时）。
+func (e *Engine) TrialStatus(userID string) (start, end *time.Time, active bool) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, nil, false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	u := e.getOrCreateUserLocked(userID)
+	if e.startTrialIfNeededLocked(u, now) {
+		_ = e.saveLocked()
+	}
+	return u.TrialStartedAt, u.TrialEndsAt, trialActiveAt(u, now)
+}
+
+// EndTrialNow 立即结束账号的首月免费期（管理员手动结束试用，或测试使用）。
+func (e *Engine) EndTrialNow(userID string) {
+	if strings.TrimSpace(userID) == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	u := e.getOrCreateUserLocked(userID)
+	if u.TrialStartedAt == nil {
+		u.TrialStartedAt = &now
+	}
+	u.TrialEndsAt = &now
+	u.UpdatedAt = now
+	_ = e.saveLocked()
+}
+
 func (e *Engine) EnsureUserAccount(userID, displayName string) *UserMembershipState {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if u, ok := e.data.Users[userID]; ok {
+		changed := e.startTrialIfNeededLocked(u, e.now())
 		if displayName != "" && u.DisplayName != displayName {
 			u.DisplayName = displayName
+			changed = true
+		}
+		if changed {
 			_ = e.saveLocked()
 		}
 		return cloneUser(u)
@@ -650,6 +723,7 @@ func (e *Engine) EnsureUserAccount(userID, displayName string) *UserMembershipSt
 			},
 		}
 	}
+	e.startTrialIfNeededLocked(u, now)
 	e.data.Users[userID] = u
 	note := fmt.Sprintf("注册账号赠送 %d 体验积分", welcomePts)
 	if welcomeBonusFen > 0 {
@@ -986,8 +1060,8 @@ func (e *Engine) HasPaidEntitlement(userID string) (bool, string) {
 	u := e.getOrCreateUserLocked(userID)
 	e.purgeExpiredLotsLocked(u, now)
 
-	if e.firstMonthFreeNoPoints {
-		return true, "first_month_free"
+	if trialActiveAt(u, now) {
+		return true, "first_month_trial"
 	}
 
 	if u.PaidTier != "" && u.PaidTier != TierFree {

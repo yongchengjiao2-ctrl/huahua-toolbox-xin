@@ -508,7 +508,7 @@
 
     HH.plans.forEach(pl => {
       if (pl.id === 'free') {
-        pl.points = '畅享全部已上线功能 · 无积分制';
+        pl.points = '全部非 AI 工具不限次';
         pl.bonusFen = 0;
         return;
       }
@@ -523,8 +523,7 @@
             ? `每月 ${totalPts.toLocaleString('zh-CN')} 积分`
             : `${totalPts.toLocaleString('zh-CN')} 积分池`;
         }
-        if (sp.name) pl.name = sp.name;
-        if (sp.badge) pl.badge = sp.badge;
+        // 卡片名称与角标以官网文案为准（价格、积分实时取自服务端）
       }
       if (tierMeta) {
         if (tierMeta.maxCollabEditors) pl.editors = tierMeta.maxCollabEditors;
@@ -973,12 +972,12 @@
       ['核心付费专享模块（当前 ' + m.paid + ' 项）', 'n', 'y', 'y', 'y'],
       ['Windows 主程序一体化内置', '完整内置', '完整内置', '完整内置', '完整内置'],
       ['Web + 客户端统一账号与同一份账单', 'y', 'y', 'y', 'y'],
-      ['AI 算力折扣', '原价', '9.0 折', '8.0 折', '7.5 折'],
+      ['AI 算力折扣', '原价', '9.0 折', '9.0 折', '8.0 折'],
       ['赠送金额', HH.plans[0].bonusFen > 0 ? `¥${fmtYuan(HH.plans[0].bonusFen)}` : '—', HH.plans[1].bonusFen > 0 ? `¥${fmtYuan(HH.plans[1].bonusFen)}` : '—', HH.plans[2].bonusFen > 0 ? `¥${fmtYuan(HH.plans[2].bonusFen)}` : '—', HH.plans[3].bonusFen > 0 ? `¥${fmtYuan(HH.plans[3].bonusFen)}` : '—'],
       ['包含积分', HH.plans[0].points, HH.plans[1].points, HH.plans[2].points, HH.plans[3].points],
       ['画布协作人数', String(HH.plans[0].editors), String(HH.plans[1].editors), String(HH.plans[2].editors), String(HH.plans[3].editors)],
       ['离线租约', '7 天', '30 天', '30 天', '30 天'],
-      ['团队共享草稿库与多席位管理', 'n', 'n', 'n', 'y']
+      ['同时在线电脑', '1 台', '1 台', '1 台', '1 台']
     ];
     const cell = v => v === 'y' ? '<span class="y">✓</span>' : v === 'n' ? '<span class="n">—</span>' : esc(v);
     $('#compareBody').innerHTML = `<div><table><thead><tr><th>权益</th>${HH.plans.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r[0])}</td>${r.slice(1).map(v => `<td>${cell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;

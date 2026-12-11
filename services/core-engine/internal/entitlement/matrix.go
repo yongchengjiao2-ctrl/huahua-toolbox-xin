@@ -403,9 +403,9 @@ func (s *Service) evaluateRule(rule FeatureRule, user UserEntitlementState, acCf
 		return base
 	}
 
-	if s.firstMonthFreeNoPoints {
+	if user.FirstMonthTrialActive {
 		base.Allowed = true
-		base.StatusLabel = "首月限免畅享"
+		base.StatusLabel = "首月免费"
 		base.ReasonCode = ReasonPaidUnlocked
 		base.AccessSource = "first_month_free"
 		base.HTTPStatus = http.StatusOK
@@ -496,7 +496,7 @@ func (s *Service) GetMatrixForUser(userState UserEntitlementState) UserEntitleme
 		}
 	}
 	defaultTrial := s.defaultMachineTrial
-	firstMonthFree := s.firstMonthFreeNoPoints
+	firstMonthFree := userState.FirstMonthTrialActive
 	s.mu.RUnlock()
 
 	acCfg := s.GetAntiCrackConfig()
@@ -512,7 +512,7 @@ func (s *Service) GetMatrixForUser(userState UserEntitlementState) UserEntitleme
 		if firstMonthFree {
 			effectiveTier = TierFreeForever
 			tierLabel = "首月免费"
-			priceNote = "首月全功能免费开放 · 当前无积分制"
+			priceNote = "新用户首月免费 · 会员包月 ¥30 / 单月 ¥39"
 			cloudProtected = false
 		}
 
@@ -598,7 +598,7 @@ func (s *Service) GetPublicCatalogPolicy() PublicCatalogPolicy {
 		if firstMonthFree {
 			effectiveTier = TierFreeForever
 			tierLabel = "首月免费"
-			priceNote = "首月全功能免费开放 · 当前无积分制"
+			priceNote = "新用户首月免费 · 会员包月 ¥30 / 单月 ¥39"
 		}
 		summary.TotalFeatures++
 		switch effectiveTier {

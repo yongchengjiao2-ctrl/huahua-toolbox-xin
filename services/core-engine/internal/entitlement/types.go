@@ -253,6 +253,8 @@ type UserEntitlementState struct {
 	FreeTotal       int    `json:"freeTotal"`
 	FreeUsed        int    `json:"freeUsed"`
 	FreeRemaining   int    `json:"freeRemaining"`
+	// FirstMonthTrialActive：该账号仍在首月免费期内（按账号首次使用开始计时 30 天）
+	FirstMonthTrialActive bool `json:"firstMonthTrialActive,omitempty"`
 }
 
 // AccessEvalRequest is the input to EvaluateAccess.

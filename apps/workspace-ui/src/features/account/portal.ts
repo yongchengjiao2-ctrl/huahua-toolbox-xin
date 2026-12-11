@@ -1,5 +1,6 @@
 import { ApiError } from "@/core/api";
 import { apiBase, resolveClientMachineId, useConn, STORAGE_CLOUD_LEASE_KEY, type AuthUser } from "@/core/conn";
+import { clearCloudSession } from "./singleDevice";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
 import { toast } from "@/ui";
@@ -146,6 +147,7 @@ export async function switchToLocalMode() {
 /** 退出当前账号 */
 export function logoutRemote() {
   const mode = useConn.getState().mode;
+  clearCloudSession();
   useConn.getState().clearAuth();
   toast("已退出当前账号");
   if (mode === "local") {

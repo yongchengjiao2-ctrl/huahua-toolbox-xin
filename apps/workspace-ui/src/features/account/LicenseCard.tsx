@@ -71,7 +71,7 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
   const statusLabel = isFrozen
     ? "设备已冻结"
     : isFirstMonthFree
-      ? "🎁 首月全功能免费 · 无积分制"
+      ? "首月免费"
       : st?.accessLabel || (isActivated ? "已激活 · 一机一码" : `免费试用剩余 ${rem}/${tot} 次`);
 
   const progressTone = isActivated || isMemberUnlimited ? "success" : rem <= 0 ? "danger" : rem <= 3 ? "warning" : undefined;
@@ -141,12 +141,12 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
         <div>
           <div className={s.licTitle}>
             <ShieldCheck />
-            <span>一机一码硬件绑定与免费权益</span>
+            <span>本机设备</span>
           </div>
           <div className="hh-small hh-muted" style={{ marginTop: 3 }}>
             {isFirstMonthFree
-              ? <>当前处于<strong>首月全功能免费开放期</strong>（无积分制、不限次数畅享全部已上线功能） · 接入模式 <code>{srvMode}</code></>
-              : <>遵循一机一码规则，换号或清理缓存不重置本机免费次数 · 接入模式 <code>{srvMode}</code></>}
+              ? <>首月免费中 · 同一账号同时只能在一台电脑登录</>
+              : <>同一账号同时只能在一台电脑登录</>}
           </div>
         </div>
         <Badge tone={statusTone} dot size="lg">
@@ -157,7 +157,7 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
       {/* 本机硬件机器码展示 */}
       <div className={s.machineBox}>
         <div style={{ minWidth: 0 }}>
-          <div className="hh-xs hh-subtle">本机唯一硬件机器码（注册表 MachineGuid + 磁盘卷 + 主板/CPU 指纹）</div>
+          <div className="hh-xs hh-subtle">本机机器码</div>
           <div className={s.machineCode}>{mid}</div>
           <div className="hh-xs hh-subtle" style={{ marginTop: 2 }}>
             硬件指纹摘要：<code>{fp}</code>
@@ -177,7 +177,7 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
                 navigate("membership-center");
               }}
             >
-              查看首月免费权益
+              会员与价格
             </Button>
           ) : (
             <Button size="sm" icon={<ExternalLink />} onClick={() => useUi.getState().openLicense()}>
@@ -189,9 +189,7 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
 
       {/* 首月全功能免费开放提示 或 每机免费使用次数进度 */}
       {isFirstMonthFree ? (
-        <Alert tone="success" icon={<CheckCircle2 />} title="🎁 首月全功能免费开放中（当前无积分制）">
-          当前已上线的所有短剧与漫剧制作功能均<strong>免费不限次开放使用</strong>，无积分门槛、无次数扣减；积分系统将在后续版本另行规划上线。
-        </Alert>
+        <Alert tone="success" icon={<CheckCircle2 />} title="首月免费中" />
       ) : (
         <div className={s.stackSm} style={{ gap: 6 }}>
           <div className="hh-between hh-small" style={{ flexWrap: "wrap" }}>
