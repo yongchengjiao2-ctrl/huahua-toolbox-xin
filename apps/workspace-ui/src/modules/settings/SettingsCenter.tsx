@@ -1098,7 +1098,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             <>
               <div className={s.secHead}>
                 <h2 className={s.secTitle}>账号与授权</h2>
-                <p className={s.secDesc}>管理当前身份、首月全功能免费开放权益与一机一码设备绑定状态。</p>
+                <p className={s.secDesc}>管理当前身份、首月全功能免费开放权益状态。</p>
               </div>
 
               <div className={s.groupBox}>
@@ -1301,7 +1301,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   </span>
                   <span className={s.quickMain}>
                     <div className={s.quickTitle}>新电脑使用教程</div>
-                    <div className={s.quickDesc}>离线完整图文手册：一机一码、831、剪映与自检清单</div>
+                    <div className={s.quickDesc}>离线完整图文手册：831、剪映与自检清单</div>
                   </span>
                   <ChevronRight size={16} className="hh-subtle" />
                 </button>

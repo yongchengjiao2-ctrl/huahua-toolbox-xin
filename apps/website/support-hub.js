@@ -433,7 +433,7 @@
     if (!strip) return;
     const qs = (hubState.contact && hubState.contact.quickQuestions) || [
       '网页充值后桌面端同步吗？',
-      '如何绑定一机一码？',
+      '如何注册账号？',
       '咨询团队版批量采购'
     ];
     strip.innerHTML = qs.map((q, idx) =>

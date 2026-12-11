@@ -150,7 +150,7 @@ function PaletteInner({ close }: { close: () => void }) {
           toast.success("已复制本机机器码");
         },
       },
-      { id: "act:license", title: "设备授权（一机一码）", icon: <ShieldCheck />, keywords: "授权 激活 一机一码 license", run: () => ui.openLicense() },
+      { id: "act:license", title: "设备授权", icon: <ShieldCheck />, keywords: "授权 激活 license", run: () => ui.openLicense() },
       { id: "act:conn", title: "切换账号 / 账号登录", icon: <Cloud />, keywords: "登录 注册 微信 切换账号 login", run: () => ui.openLogin() },
       { id: "act:profile", title: "个人资料设置（头像 / 好友号 / 改密）", icon: <ShieldCheck />, keywords: "个人资料 头像 昵称 好友号 密码 profile settings", run: () => showSettings("profile") },
       { id: "act:desk", title: "返回首页桌面", icon: <PanelLeft />, meta: "Ctrl D", keywords: "桌面 首页 返回 desk home", run: () => useWindows.getState().minimizeAll() },

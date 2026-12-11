@@ -356,7 +356,7 @@ export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
       <div className={s.formFooter}>
         {onSwitchToRegister ? (
           <button type="button" className={s.subtleLink} onClick={onSwitchToRegister}>
-            还没有账号？去一机一码注册
+            还没有账号？去注册
           </button>
         ) : (
           <span />
@@ -379,7 +379,7 @@ export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
   );
 }
 
-/* ================================================================== 2. 官网一机一码注册绑定 */
+/* ================================================================== 2. 注册 */
 export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
   const health = useSession((st) => st.health);
   const [machineId, setMachineId] = useState(() => health?.machineId || resolveClientMachineId());
@@ -457,7 +457,7 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
           verifyCode: cleanCode,
         },
         machine: true,
-        fallbackError: "一机一码绑定注册失败",
+        fallbackError: "注册失败",
       });
       let finalMode = mode;
       let finalBase = base;
@@ -491,7 +491,7 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
       {/* 本机码展示与一键跳转官网获取绑定码 */}
       <div className={s.machineBindCard}>
         <div className={s.machineBindHead}>
-          <span className={s.machineBindLabel}>当前设备本机码（一机一码）</span>
+          <span className={s.machineBindLabel}>当前设备本机码</span>
           <div className={s.machineBindActions}>
             <Button type="button" size="sm" variant="ghost" icon={<Copy size={12} />} onClick={handleCopyMachineId}>
               复制本机码
@@ -560,7 +560,7 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
 
       <div className={s.mutedNotice}>
         <Info size={13} />
-        <span>短信验证码业务暂未开通，请使用官网一机一码绑定注册</span>
+        <span>短信验证码业务暂未开通，请使用官网注册</span>
       </div>
     </form>
   );
@@ -682,7 +682,7 @@ export function WechatLoginPanel({ onSuccess }: AuthFormProps) {
     return (
       <div className={s.stackSm}>
         <Alert tone="accent" title={`微信「${wx.nickname || "微信用户"}」已扫码`}>
-          微信登录需同步绑定手机号。当前短信验证码通道暂未开通，请先使用「注册绑定」通过官网一机一码完成账号注册，或在短信网关开通后绑定。
+          微信登录需同步绑定手机号。当前短信验证码通道暂未开通，请先使用「注册绑定」完成账号注册，或在短信网关开通后绑定。
         </Alert>
         <div className={s.formFooter}>
           <Button type="button" variant="ghost" size="sm" icon={<QrCode />} onClick={() => void generate()}>

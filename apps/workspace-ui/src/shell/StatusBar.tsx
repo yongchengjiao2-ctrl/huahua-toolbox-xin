@@ -15,7 +15,7 @@ function Clock() {
 function licenseSummary(st: any): { text: string; tone: "ok" | "warn" | "err" } {
   if (!st) return { text: "授权待核验", tone: "warn" };
   if (st.machine && st.machine.status === "frozen") return { text: "设备已冻结", tone: "err" };
-  if (st.activated) return { text: st.accessLabel || "已激活 · 一机一码", tone: "ok" };
+  if (st.activated) return { text: st.accessLabel || "已激活", tone: "ok" };
   if (st.accessLabel && String(st.accessLabel).startsWith("会员畅享")) return { text: st.accessLabel, tone: "ok" };
   const rem = Number(st.freeRemaining ?? 0);
   const tot = Number(st.freeTotal ?? 10);

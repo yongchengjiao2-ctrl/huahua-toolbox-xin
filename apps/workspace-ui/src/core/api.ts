@@ -139,7 +139,7 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
     ) {
       useUi.getState().openLicense({
         alertCode: errCode,
-        alertMessage: data.error || "当前设备需要完成一机一码授权核验",
+        alertMessage: data.error || "当前设备需要完成授权核验",
         quotaData: data,
       });
     }

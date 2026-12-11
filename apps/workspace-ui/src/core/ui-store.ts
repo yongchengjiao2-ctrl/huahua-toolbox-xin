@@ -14,7 +14,7 @@ interface UiStore {
   openLogin: (notice?: string) => void;
   closeLogin: () => void;
 
-  /** 设备授权（一机一码）对话框 */
+  /** 设备授权对话框 */
   license: { open: boolean; alert: LicenseAlert | null };
   openLicense: (alert?: LicenseAlert) => void;
   closeLicense: () => void;

@@ -17,7 +17,7 @@ export interface AuthCardProps {
   showCurrentUser?: boolean;
 }
 
-/** 紧凑统一登录 / 一机一码绑定注册卡片（最大宽度 420px，可供 BootScreen 与 LoginDialog 复用） */
+/** 紧凑统一登录 / 注册卡片（最大宽度 420px，可供 BootScreen 与 LoginDialog 复用） */
 export function AuthCard({ notice, onSuccess, showCurrentUser = false }: AuthCardProps) {
   const conn = useConn();
   const closeLogin = useUi((st) => st.closeLogin);
@@ -106,7 +106,7 @@ export function LoginDialog() {
       open={login.open}
       onClose={closeLogin}
       title="账号与登录"
-      description="支持账号密码登录、官网一机一码注册绑定与微信扫码"
+      description="支持账号密码登录、注册与微信扫码"
       icon={<KeyRound />}
       size="sm"
       className={s.compactDialog}

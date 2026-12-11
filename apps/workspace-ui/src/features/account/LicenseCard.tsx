@@ -72,7 +72,7 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
     ? "设备已冻结"
     : isFirstMonthFree
       ? "首月免费"
-      : st?.accessLabel || (isActivated ? "已激活 · 一机一码" : `免费试用剩余 ${rem}/${tot} 次`);
+      : st?.accessLabel || (isActivated ? "已激活" : `免费试用剩余 ${rem}/${tot} 次`);
 
   const progressTone = isActivated || isMemberUnlimited ? "success" : rem <= 0 ? "danger" : rem <= 3 ? "warning" : undefined;
 
@@ -91,7 +91,7 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
     e?.preventDefault();
     const rawCode = code.trim();
     if (!rawCode) {
-      toast.warning("请输入 HHCODE- 开头的一机一码激活码");
+      toast.warning("请输入 HHCODE- 开头的激活码");
       return;
     }
     setActivating(true);
@@ -106,7 +106,7 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
         },
       });
       setCode("");
-      toast.success(res.recovered ? "同机一机一码授权状态已恢复" : "一机一码硬件绑定激活成功");
+      toast.success(res.recovered ? "授权状态已恢复" : "激活成功");
       await Promise.all([
         useSession.getState().refreshLicense({ silent: true }),
         useSession.getState().refreshMembership().catch(() => null),
@@ -244,8 +244,8 @@ export function LicenseCard({ inModal = false, alert, onActivated, onCloseModal 
           mono
           value={code}
           onChange={(e) => setCode(e.target.value)}
-          placeholder="请输入管理员发放的一机一码（如 HHCODE-XXXX-XXXX-XXXX）"
-          aria-label="一机一码激活码"
+          placeholder="请输入激活码（如 HHCODE-XXXX-XXXX-XXXX）"
+          aria-label="激活码"
         />
         <Button type="submit" variant={inModal ? "primary" : "soft"} loading={activating} icon={<KeyRound />}>
           立即绑定验证
@@ -273,7 +273,7 @@ export function LicenseDialog() {
     <Dialog
       open={license.open}
       onClose={closeLicense}
-      title="设备授权（一机一码）"
+      title="设备授权"
       description="绑定硬件机器码激活设备，或查看当前每机免费试用额度"
       icon={<ShieldCheck />}
       size="lg"

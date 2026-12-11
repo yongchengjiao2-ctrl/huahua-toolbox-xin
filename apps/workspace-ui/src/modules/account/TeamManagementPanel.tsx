@@ -808,7 +808,7 @@ export function TeamManagementPanel({ membership, onReload }: TeamManagementPane
                         </Button>
                       </div>
                       <div className="hh-xs hh-subtle">
-                        注：仅独立充值/卡密兑换的永久积分支持划入团队池；一机一码机器绑定附赠积分不可跨账号划转。
+                        注：仅独立充值/卡密兑换的永久积分支持划入团队池；设备附赠积分不可跨账号划转。
                       </div>
                     </div>
                   </Card>

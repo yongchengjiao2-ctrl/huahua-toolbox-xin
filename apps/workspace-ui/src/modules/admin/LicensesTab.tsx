@@ -138,7 +138,7 @@ export function LicensesTab({ data, onRefresh }: Props) {
       });
       const codes = res?.codes || [];
       setGeneratedCodes(codes);
-      toast.success(`已成功生成 ${codes.length} 张一机一码激活卡密`);
+      toast.success(`已成功生成 ${codes.length} 张激活卡密`);
       await onRefresh();
     } catch (e) {
       toast.error(errMsg(e));
@@ -586,7 +586,7 @@ export function LicensesTab({ data, onRefresh }: Props) {
       </Panel>
 
       <Panel
-        title="一键批量生成一机一码激活卡密"
+        title="一键批量生成激活卡密"
         subtitle="支持永久授权、月卡/年卡与按次包，激活时可自动附赠积分与会员等级"
         icon={<KeyRound />}
       >
@@ -642,7 +642,7 @@ export function LicensesTab({ data, onRefresh }: Props) {
           <div className={s.generatedBox}>
             <div className="hh-between" style={{ marginBottom: 8 }}>
               <span className="hh-small hh-muted">
-                刚生成的 <strong>{generatedCodes.length}</strong> 张一机一码卡密：
+                刚生成的 <strong>{generatedCodes.length}</strong> 张激活卡密：
               </span>
               <Button
                 size="sm"

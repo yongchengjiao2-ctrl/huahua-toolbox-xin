@@ -165,7 +165,7 @@ export default function AdminSettings({ tool }: ToolPageProps) {
     { value: "support", label: "实时与用户沟通", icon: <Headset />, count: kpis?.waitingSupportSessions || undefined },
     { value: "contact", label: "联系我们与工单", icon: <Mail />, count: kpis?.openContactTickets || undefined },
     { value: "payment", label: "支付渠道与审计", icon: <CreditCard />, count: configuredProviders },
-    { value: "licenses", label: "一机一码与设备", icon: <KeyRound />, count: data?.licensesData.licenses.length },
+    { value: "licenses", label: "激活码与设备", icon: <KeyRound />, count: data?.licensesData.licenses.length },
     { value: "users", label: "账号与权限", icon: <Users />, count: data?.users.length },
     { value: "teams", label: "小组与负责人总控", icon: <ShieldCheck /> },
     { value: "cloud", label: "云端双模与账号服", icon: <Globe /> },
