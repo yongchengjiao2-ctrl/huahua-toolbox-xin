@@ -430,7 +430,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
   const handleOpenSaveFolder = async () => {
     const target = activeItem?.savedPath || effectiveFolder;
     if (!target) {
-      toast.warning("请先在左侧选择目标保存目录或完成一集下载");
+      toast.warning("请先在左侧选择保存目录或完成一集下载");
       return;
     }
     if (inShell) {
@@ -487,26 +487,13 @@ export default function TiktokDownloader(_props: ToolPageProps) {
             </div>
             <div className={s.topTitles}>
               <div className={s.topTitleRow}>
-                <h1 className={s.topTitle}>前期选片 · TikTok 短剧无水印下载</h1>
-                <span className={s.directBadge}>
-                  <Sparkles size={11} />
-                  <span>
-                    {showNativeStage
-                      ? "已原生内嵌最新本地下载器"
-                      : "内置花花无水印高清直连批量引擎"}
-                  </span>
-                </span>
+                <h1 className={s.topTitle}>前期选片</h1>
                 {showNativeStage && activeExePath && (
                   <span className={s.nativePathChip} title={activeExePath}>
                     {activeExePath}
                   </span>
                 )}
               </div>
-              {!showNativeStage && (
-                <p className={s.topSub}>
-                  直接粘贴 TikTok 或海外短剧链接即可批量解析下载无水印高清剧集，自动按 01, 02, 03 归档编号并一键送入剪辑
-                </p>
-              )}
             </div>
           </div>
 
@@ -642,7 +629,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
               <div className={s.panelHeader}>
                 <div className={s.panelTitleGroup}>
                   <Video size={15} style={{ color: "#D95D39" }} />
-                  <h2 className={s.panelTitle}>批量链接与选片归档设置</h2>
+                  <h2 className={s.panelTitle}>链接</h2>
                   <Badge tone={parsedUrls.length > 0 ? "accent" : "neutral"}>
                     已识别 {parsedUrls.length} 条链接
                   </Badge>
@@ -671,7 +658,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
                   value={urlsText}
                   onChange={(e) => setUrlsText(e.target.value)}
                   placeholder={
-                    "每行粘贴一条 TikTok 视频或短剧单集分享链接（零预填示例，直接粘贴真实选片链接即可）\n例如：https://www.tiktok.com/@channel/video/...\n支持一次性粘贴整部短剧多集链接自动按 01, 02, 03 顺序编号下载"
+                    "粘贴链接，每行一条"
                   }
                 />
               </div>
@@ -680,21 +667,19 @@ export default function TiktokDownloader(_props: ToolPageProps) {
                 <div className={s.twoCols}>
                   <div className={s.fieldBlock}>
                     <label className={s.fieldLabel}>
-                      <span>剧集归档文件夹名</span>
-                      <span className={s.fieldHint}>自动建子目录</span>
+                      <span>剧名</span>
                     </label>
                     <Input
                       size="sm"
                       value={dramaName}
                       onChange={(e) => setDramaName(e.target.value)}
-                      placeholder="输入选片剧名（选填，如：豪门夜归_S01）"
+                      placeholder="剧名（选填）"
                     />
                   </div>
 
                   <div className={s.fieldBlock}>
                     <label className={s.fieldLabel}>
                       <span>集数自动编号</span>
-                      <span className={s.fieldHint}>01, 02, 03...</span>
                     </label>
                     <div className={s.numberingRow}>
                       <label className={s.numberingCheck}>
@@ -722,10 +707,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
 
                 <div className={s.fieldBlock}>
                   <div className={s.fieldLabel}>
-                    <span>无水印高清流偏好</span>
-                    <span className={s.fieldHint} title={namingPreview}>
-                      命名：{namingPreview}
-                    </span>
+                    <span>画质</span>
                   </div>
                   <div className={s.streamPills} role="radiogroup" aria-label="画质流偏好">
                     <button
@@ -754,7 +736,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
 
                 <div className={s.fieldBlock}>
                   <label className={s.fieldLabel}>
-                    <span>目标保存目录</span>
+                    <span>保存目录</span>
                   </label>
                   <PathPicker
                     mode="folder"
@@ -762,7 +744,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
                     value={saveDir}
                     onChange={setSaveDir}
                     title="选择全能短剧选片保存目录"
-                    placeholder="选择或粘贴本地选片保存目录，留空默认保存至花花工作区选片库"
+                    placeholder="保存目录（默认选片库）"
                   />
                 </div>
               </div>
@@ -787,7 +769,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
               <div className={s.panelHeader}>
                 <div className={s.panelTitleGroup}>
                   <ListVideo size={15} style={{ color: "#149B6E" }} />
-                  <h2 className={s.panelTitle}>剧集下载队列与选片预览</h2>
+                  <h2 className={s.panelTitle}>下载队列</h2>
                   {stats.total > 0 && (
                     <Badge tone={stats.failed > 0 ? "warning" : stats.done === stats.total ? "success" : "accent"}>
                       完成 {stats.done} / {stats.total}
@@ -826,7 +808,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
                   ) : (
                     <div className={s.videoPlaceholder}>
                       <Film size={22} />
-                      <span>{activeItem ? `EP ${activeItem.epNum} 选片就绪` : "选片画面预览窗"}</span>
+                      <span>{activeItem ? `EP ${activeItem.epNum} 选片就绪` : "预览"}</span>
                     </div>
                   )}
                 </div>
@@ -834,7 +816,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
                 <div className={s.previewMetaCol}>
                   <div>
                     <div className={s.previewTitle}>
-                      {activeItem ? `${activeItem.epNum} · ${activeItem.title}` : "等待解析下载任务"}
+                      {activeItem ? `${activeItem.epNum} · ${activeItem.title}` : "待下载"}
                     </div>
                     <div className={s.previewSub}>
                       {activeItem
@@ -843,7 +825,7 @@ export default function TiktokDownloader(_props: ToolPageProps) {
                           : activeItem.savedPath
                             ? `保存位置：${activeItem.savedPath}`
                             : activeItem.url
-                        : "下载完成后可在此直接预览成片，或一键打开目录、送入去字幕擦除硬字幕、直达花花剪辑二创。"}
+                        : "暂无预览"}
                     </div>
                   </div>
 
@@ -884,9 +866,6 @@ export default function TiktokDownloader(_props: ToolPageProps) {
                   <div className={s.queueEmpty}>
                     <Video size={24} style={{ color: "#C98A4B", opacity: 0.8 }} />
                     <strong>下载队列为空</strong>
-                    <span>
-                      在左侧粘贴短剧或 TikTok 单集 / 合集链接并点击「一键解析并批量下载」，各集无水印下载进度将实时显示在此处
-                    </span>
                   </div>
                 ) : (
                   queue.map((item) => {
