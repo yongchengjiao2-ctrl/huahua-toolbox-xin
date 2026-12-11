@@ -439,9 +439,7 @@ export function Browser831NativePanel({
               <span className={s.webFallbackHint}>
                 <Globe size={13} />
                 <span>
-                  {iframeLoaded
-                    ? "如页面因浏览器跨域策略空白，可直接新标签页打开 w2.831xz.com"
-                    : "正在直连 w2.831xz.com… 若目标站限制 iframe 嵌入，可点击右侧按钮新标签页打开"}
+                  {iframeLoaded ? "w2.831xz.com" : "连接中…"}
                 </span>
               </span>
               <div className={s.webFallbackActions}>
@@ -476,13 +474,10 @@ export function Browser831NativePanel({
             <div className={s.nativePlaceholderIcon}>
               <ExternalLink size={24} />
             </div>
-            <h3 className={s.nativePlaceholderTitle}>831 内置浏览器已在独立窗口运行</h3>
-            <p className={s.nativePlaceholderDesc}>
-              登录态、网页进度与扩展插件持续保持，可随时停靠回当前全屏工作台。
-            </p>
+            <h3 className={s.nativePlaceholderTitle}>831 已在独立窗口</h3>
             <div className={s.nativePlaceholderBtns}>
               <Button variant="primary" icon={<Layers size={14} />} onClick={handleReDock}>
-                停靠回当前页面
+                停靠回来
               </Button>
             </div>
           </Card>
@@ -493,10 +488,7 @@ export function Browser831NativePanel({
             <div className={s.nativePlaceholderIcon}>
               <Layers size={24} />
             </div>
-            <h3 className={s.nativePlaceholderTitle}>831 视口已临时让位给前景弹窗</h3>
-            <p className={s.nativePlaceholderDesc}>
-              关闭当前弹层或回到本窗口后，831 内置网页会自动无缝恢复，页面内容不会刷新丢失。
-            </p>
+            <h3 className={s.nativePlaceholderTitle}>831 已暂时隐藏</h3>
           </Card>
         </div>
       ) : caps && !caps.ext831Detected ? (
@@ -505,10 +497,7 @@ export function Browser831NativePanel({
             <div className={s.nativePlaceholderIcon}>
               <Puzzle size={24} />
             </div>
-            <h3 className={s.nativePlaceholderTitle}>未检测到本机 831 扩展包</h3>
-            <Alert tone="warning" style={{ textAlign: "left", width: "100%" }}>
-              未找到 <code>tools\831-extension\manifest.json</code>。请确认桌面端安装目录完整，或点击右侧「831 工具箱」直接使用网页版助手功能。
-            </Alert>
+            <h3 className={s.nativePlaceholderTitle}>未检测到 831 扩展</h3>
             <div className={s.nativePlaceholderBtns}>
               <Button
                 variant="primary"
@@ -531,8 +520,8 @@ export function Browser831NativePanel({
           <div className={s.nativeHostingHint}>
             <CheckCircle2 size={16} />
             <span>
-              正在全屏承载 831 官网（w2.831xz.com）
-              {overlayState?.extDetected ? " · 扩展已就绪" : ""}
+              831 已就绪
+              {overlayState?.extDetected ? " · 扩展已加载" : ""}
             </span>
           </div>
         </div>

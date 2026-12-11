@@ -114,7 +114,7 @@ export function Remote831Bar({ extraActions, onWorkChange, onOpenEmbeddedLogin }
             </Badge>
           ) : (
             <Badge tone="neutral" dot icon={<Unplug size={12} />}>
-              尚未登录 831 官网（点右侧打开网页登录或手贴 Token）
+              未登录 831
             </Badge>
           )}
 
@@ -133,7 +133,7 @@ export function Remote831Bar({ extraActions, onWorkChange, onOpenEmbeddedLogin }
               style={{ minWidth: 230, maxWidth: 340 }}
             />
           ) : connected ? (
-            <span className="hh-xs hh-subtle">暂未获取到作品，点击右侧「刷新同步」重试</span>
+            <span className="hh-xs hh-subtle">暂无作品</span>
           ) : null}
         </div>
 

@@ -96,12 +96,12 @@ const ACTIVE_GEN_STATES = new Set(["scheduled", "running", "checking"]);
 const RATIOS = ["9:16", "16:9", "1:1", "3:4", "4:3", "21:9"];
 
 const DRAWER_TOOLS: Array<{ id: DrawerToolId; label: string; shortLabel: string; icon: ReactNode }> = [
-  { id: "download-gen", label: "选集下载与定时生视频", shortLabel: "选集与生视频", icon: <FolderDown size={13} /> },
-  { id: "analysis", label: "批量分析", shortLabel: "批量分析", icon: <ChartPie size={13} /> },
-  { id: "add-script", label: "添加剧本", shortLabel: "添加剧本", icon: <FilePlus2 size={13} /> },
-  { id: "asset-upload", label: "资产上传", shortLabel: "资产上传", icon: <ImageUp size={13} /> },
-  { id: "script-download", label: "剧本下载", shortLabel: "剧本下载", icon: <FileDown size={13} /> },
-  { id: "script-viewer", label: "剧本查看", shortLabel: "剧本查看", icon: <BookOpenText size={13} /> },
+  { id: "download-gen", label: "选集下载与定时生视频", shortLabel: "下载生成", icon: <FolderDown size={16} /> },
+  { id: "analysis", label: "批量分析", shortLabel: "批量分析", icon: <ChartPie size={16} /> },
+  { id: "add-script", label: "添加剧本", shortLabel: "添加剧本", icon: <FilePlus2 size={16} /> },
+  { id: "asset-upload", label: "资产上传", shortLabel: "资产上传", icon: <ImageUp size={16} /> },
+  { id: "script-download", label: "剧本下载", shortLabel: "剧本下载", icon: <FileDown size={16} /> },
+  { id: "script-viewer", label: "剧本查看", shortLabel: "剧本查看", icon: <BookOpenText size={16} /> },
 ];
 
 function formatEpisodeLabel(rawName: string, fallbackIndex: number): string {
@@ -720,12 +720,20 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
             <div className={s.toolboxDrawerInner}>
               {/* 抽屉头部：精简账号状态 + 诊断/Token/关闭图标按钮 */}
               <div className={s.toolboxDrawerHead}>
-                <div className={s.toolboxAccountPill}>
-                  <span className={`${s.toolboxStatusDot} ${isLoggedIn ? s.toolboxStatusDotOn : ""}`} />
-                  <span className={s.toolboxAccountText} title={session?.accountName || "尚未登录 831"}>
-                    {isLoggedIn ? session?.accountName || session?.accountId || "831 已连通" : "831 待登录"}
-                    {isLoggedIn && session?.balance ? ` · ¥${session.balance}` : ""}
+                <div className={s.toolboxBrand}>
+                  <span className={s.toolboxBrandIcon}>
+                    <Wrench size={15} />
                   </span>
+                  <div className={s.toolboxBrandText}>
+                    <strong>831 工具箱</strong>
+                    <span className={s.toolboxAccountPill} title={session?.accountName || "未登录"}>
+                      <span className={`${s.toolboxStatusDot} ${isLoggedIn ? s.toolboxStatusDotOn : ""}`} />
+                      <span className={s.toolboxAccountText}>
+                        {isLoggedIn ? session?.accountName || session?.accountId || "已连接" : "未登录"}
+                        {isLoggedIn && session?.balance ? ` · ¥${session.balance}` : ""}
+                      </span>
+                    </span>
+                  </div>
                 </div>
                 <div className={s.toolboxHeadActions}>
                   <button
@@ -804,10 +812,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
                     <div className={s.drawerCard}>
                       {!isLoggedIn ? (
                         <div className={s.drawerStackSm}>
-                          <div className={s.drawerCardTitle}>连接 831 账号</div>
-                          <p className={s.drawerMutedText}>
-                            直接在左侧 831 页面登录后会自动同步账号；浏览器模式也可点下方粘贴 Token 立即拉取作品。
-                          </p>
+                          <div className={s.drawerCardTitle}>831 账号</div>
                           <div className={s.drawerBtnRow}>
                             <Button
                               size="sm"
@@ -891,7 +896,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
                           </div>
 
                           {!isLoggedIn || !creationId ? (
-                            <p className={s.drawerMutedText}>先在上方选定短剧作品，自动列出全部可下载集数。</p>
+                            <p className={s.drawerMutedText}>先选作品</p>
                           ) : scanningChapters ? (
                             <LoadingBlock rows={3} label="扫描可下载集数…" />
                           ) : scanError ? (
@@ -904,7 +909,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
                               </div>
                             </Alert>
                           ) : chapterSummaries.length === 0 ? (
-                            <p className={s.drawerMutedText}>暂无章节，确认作品已生视频后点右上角「扫描」。</p>
+                            <p className={s.drawerMutedText}>暂无集数</p>
                           ) : (
                             <div className={s.drawerStackSm}>
                               <div className={s.drawerBtnRow}>
@@ -982,7 +987,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
 
                         <div className={s.drawerCard}>
                           <div className={s.drawerStackSm}>
-                            <Field label="保存文件夹（留空存默认下载目录）">
+                            <Field label="保存位置">
                               <PathPicker
                                 mode="folder"
                                 value={dlDestDir}
@@ -991,7 +996,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
                                 title="选择剧集保存目录"
                               />
                             </Field>
-                            <Field label="并发下载路数">
+                            <Field label="并发">
                               <Select
                                 value={dlConc}
                                 onChange={(e) => setDlConc(e.target.value)}
@@ -1169,7 +1174,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
                                     options={RATIOS.map((r) => ({ value: r, label: r }))}
                                   />
                                 </Field>
-                                <Field label="并发路数">
+                                <Field label="并发">
                                   <Input
                                     type="number"
                                     min={1}
@@ -1211,7 +1216,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
                                   )}
                                 </Field>
                               </div>
-                              <Field label="定时启动（留空立即开跑）">
+                              <Field label="定时启动">
                                 <Input
                                   type="datetime-local"
                                   value={scheduledAt}
@@ -1219,7 +1224,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
                                 />
                               </Field>
                               <Checkbox
-                                label="限流/失败时持续自动续点重试"
+                                label="失败自动重试"
                                 checked={continuousRetry}
                                 onChange={setContinuousRetry}
                               />

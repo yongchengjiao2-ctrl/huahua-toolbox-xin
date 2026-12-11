@@ -111,7 +111,7 @@ export default function ScriptDownload({ tool }: ToolPageProps) {
 
       <div className="hh-col hh-gap-4">
         <Panel
-          title="选择导出章节范围"
+          title="导出范围"
           subtitle={
             chapters.length > 0
               ? `已扫描 ${chapters.length} 章 · 合计约 ${totalWords} 字 · 自然排序 ${firstCode} ~ ${lastCode}`
@@ -120,14 +120,14 @@ export default function ScriptDownload({ tool }: ToolPageProps) {
         >
           <div className="hh-col hh-gap-3">
             <div className={s.formGrid}>
-              <Field label="起始章节" hint="留空表示从首章导出">
+              <Field label="起始章节">
                 <Input
                   value={startChapter}
                   onChange={(e) => setStartChapter(e.target.value)}
                   placeholder={firstCode ? `例如 ${firstCode}` : "例如 1-1"}
                 />
               </Field>
-              <Field label="结束章节" hint="留空表示导出至末章">
+              <Field label="结束章节">
                 <Input
                   value={endChapter}
                   onChange={(e) => setEndChapter(e.target.value)}
@@ -173,7 +173,7 @@ export default function ScriptDownload({ tool }: ToolPageProps) {
           </div>
         </Panel>
 
-        <Panel title="一键真抓导出格式（推荐标准排版 Word .docx）">
+        <Panel title="导出格式">
           <div className={s.exportGrid}>
             <div className={s.exportCard}>
               <div className={s.exportTitle}>
@@ -181,9 +181,7 @@ export default function ScriptDownload({ tool }: ToolPageProps) {
                 <span>标准排版 Word 文档</span>
                 <Badge tone="success">默认 .docx</Badge>
               </div>
-              <p className="hh-small hh-muted hh-grow">
-                原生 OpenXML 打包：Heading1 黑体章题 + 12pt 黑体正文 + 标准 A4 页边距，Word / WPS / 飞书直开带目录大纲。
-              </p>
+              <div className="hh-grow" />
               <Button
                 variant="primary"
                 icon={<Download />}
@@ -201,9 +199,7 @@ export default function ScriptDownload({ tool }: ToolPageProps) {
                 <span>纯文本归档</span>
                 <Badge>.txt</Badge>
               </div>
-              <p className="hh-small hh-muted hh-grow">
-                标准分章纯文本，兼容任意文本编辑器、二次上传与离线备份。
-              </p>
+              <div className="hh-grow" />
               <Button icon={<Download />} loading={downloading === "txt"} onClick={() => triggerDownload("txt")} block>
                 导出纯文本 (.txt)
               </Button>
@@ -215,9 +211,7 @@ export default function ScriptDownload({ tool }: ToolPageProps) {
                 <span>Markdown 排版稿</span>
                 <Badge>.md</Badge>
               </div>
-              <p className="hh-small hh-muted hh-grow">
-                保留标题层级与分章分隔线，适合飞书文档与团队协作审阅。
-              </p>
+              <div className="hh-grow" />
               <Button icon={<Download />} loading={downloading === "md"} onClick={() => triggerDownload("md")} block>
                 导出 Markdown (.md)
               </Button>
@@ -229,9 +223,7 @@ export default function ScriptDownload({ tool }: ToolPageProps) {
                 <span>结构化数据包</span>
                 <Badge>.json</Badge>
               </div>
-              <p className="hh-small hh-muted hh-grow">
-                完整保留章节 ID、自然顺序与正文，适合脚本批处理归档。
-              </p>
+              <div className="hh-grow" />
               <Button icon={<Download />} loading={downloading === "json"} onClick={() => triggerDownload("json")} block>
                 导出 JSON (.json)
               </Button>
@@ -242,7 +234,7 @@ export default function ScriptDownload({ tool }: ToolPageProps) {
         <Panel title={`已扫描 831 在线章节预览（${chapters.length} 章）`} flush>
           {scanning ? (
             <div style={{ padding: 16 }}>
-              <LoadingBlock rows={4} label="正在从 w2.831xz.com 扫描自然排序章节…" />
+              <LoadingBlock rows={4} label="扫描中…" />
             </div>
           ) : chapters.length > 0 ? (
             <Table<RemoteChapter>
@@ -257,7 +249,7 @@ export default function ScriptDownload({ tool }: ToolPageProps) {
               ]}
             />
           ) : (
-            <EmptyState cat title="等待扫描 831 章节" description="在上方连接 w2.831xz.com 并选择作品后自动展示章节列表" />
+            <EmptyState cat title="暂无章节" description="在上方连接 w2.831xz.com 并选择作品后自动展示章节列表" />
           )}
         </Panel>
       </div>

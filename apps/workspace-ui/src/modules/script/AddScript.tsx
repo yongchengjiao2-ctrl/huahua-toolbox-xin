@@ -174,13 +174,13 @@ export default function AddScript({ tool }: ToolPageProps) {
 
       <div className="hh-col hh-gap-4">
         <Panel
-          title="剧本导入与 831 拆章配置"
+          title="导入剧本"
           subtitle={fileName ? `已加载文件：${fileName}` : "支持直接拖拽 .docx / .txt / .md / .rtf / .html 文件到下方"}
           footer={
             <div className={s.actionRow} style={{ width: "100%" }}>
               <div className={s.checkRow}>
                 <Checkbox
-                  label="保留原章不拆分（仅标注 >2000 字）"
+                  label="保留原章不拆分"
                   checked={preserveChapters}
                   onChange={(v) => {
                     setPreserveChapters(v);
@@ -188,7 +188,7 @@ export default function AddScript({ tool }: ToolPageProps) {
                   }}
                 />
                 <Checkbox
-                  label="继续添加模式（自动跳过网页已有最大场次）"
+                  label="继续添加模式"
                   checked={continueMode}
                   onChange={setContinueMode}
                 />
@@ -224,13 +224,13 @@ export default function AddScript({ tool }: ToolPageProps) {
           >
             <Alert tone={continueMode ? "info" : "warning"}>
               {continueMode
-                ? "继续添加模式：将自动扫描 831 网页已有最大场次，跳过之前已上传章节，仅追加后续新场次，每 10 章回读核验。"
-                : "全新作品上传模式：上传前将严格审计 831 作品必须仅有“第1章”，防止误把剧本叠加到已有作品上！"}
+                ? "继续添加：只追加新场次"
+                : "全新上传：作品须仅有第 1 章"}
             </Alert>
-            <Field label="剧本备注名（可选）">
+            <Field label="剧本名（选填）">
               <Input value={title} onChange={(e) => setAddDraft({ title: e.target.value })} placeholder="例如：风雪断魂刀" />
             </Field>
-            <Field label="剧本正文（必须含 场次：1-01 格式）" required>
+            <Field label="剧本正文" required>
               <Textarea
                 rows={10}
                 value={body}
@@ -244,7 +244,7 @@ export default function AddScript({ tool }: ToolPageProps) {
 
         {uploadRes && (
           <Panel
-            title="w2.831xz.com 真实上传与回读核验结果"
+            title="上传结果"
             subtitle={uploadRes.message}
             icon={<CheckCircle2 />}
             flush
@@ -280,7 +280,7 @@ export default function AddScript({ tool }: ToolPageProps) {
         )}
 
         <Panel
-          title="831 拆章预览（精确字数公式 + 标点均衡分段）"
+          title="拆章预览"
           icon={<Sparkles />}
           subtitle={
             parsed
@@ -319,7 +319,7 @@ export default function AddScript({ tool }: ToolPageProps) {
           ) : (
             <EmptyState
               cat
-              title="尚未解析剧本"
+              title="暂无剧本"
               description="导入 .docx / .txt 文件或粘贴剧本后点击「精确解析与 1500 字拆章预览」检查场次编号与字数"
             />
           )}

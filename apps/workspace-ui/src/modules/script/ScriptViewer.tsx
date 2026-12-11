@@ -249,20 +249,20 @@ export default function ScriptViewer({ tool }: ToolPageProps) {
 
         {chaptersLoading && remoteChapters.length === 0 ? (
           <Panel>
-            <LoadingBlock rows={5} label="正在从 w2.831xz.com 拉取真实在线章节…" />
+            <LoadingBlock rows={5} label="加载中…" />
           </Panel>
         ) : remoteChapters.length === 0 ? (
           <Panel>
             <EmptyState
               cat
-              title="尚未连接 831 在线剧本"
+              title="未连接 831"
               description="在顶部登录 w2.831xz.com 并选择作品后，即可实时浏览真实章节、角色着色台词与关联分镜；也可点击右上角弹出飞书悬浮提词窗"
             />
           </Panel>
         ) : (
           <div className={s.splitViewer}>
             <Panel
-              title="831 在线章节目录"
+              title="章节"
               icon={<BookOpen />}
               subtitle={`${remoteChapters.length} 章`}
               flush
@@ -311,9 +311,9 @@ export default function ScriptViewer({ tool }: ToolPageProps) {
               }
             >
               {detailLoading ? (
-                <LoadingBlock rows={6} label="正在拉取本章正文与关联分镜…" />
+                <LoadingBlock rows={6} label="加载中…" />
               ) : !chapterView ? (
-                <EmptyState compact title="请选择左侧章节" description="点击左侧章节目录加载真实在线正文" />
+                <EmptyState compact title="选择章节" description="点击左侧章节目录加载真实在线正文" />
               ) : (
                 <div className="hh-col hh-gap-4">
                   <div className={s.readerBody} style={{ fontSize: viewerFontSize }}>

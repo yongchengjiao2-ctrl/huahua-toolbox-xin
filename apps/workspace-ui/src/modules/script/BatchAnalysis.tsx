@@ -312,9 +312,9 @@ export default function BatchAnalysis({ tool }: ToolPageProps) {
           value={mainTab}
           onChange={setMainTab}
           items={[
-            { value: "duration", label: "真实时长统计与分组", icon: <Clock size={14} /> },
-            { value: "segment", label: "片段管理一键分镜分析", icon: <Layers size={14} /> },
-            { value: "material", label: "每批 5 章批量提人设", icon: <Sparkles size={14} /> },
+            { value: "duration", label: "时长分组", icon: <Clock size={14} /> },
+            { value: "segment", label: "分镜分析", icon: <Layers size={14} /> },
+            { value: "material", label: "批量提人设", icon: <Sparkles size={14} /> },
           ]}
         />
 
@@ -322,18 +322,18 @@ export default function BatchAnalysis({ tool }: ToolPageProps) {
         {mainTab === "duration" && (
           <div className="hh-col hh-gap-4">
             <Panel
-              title="6 路并发拉取真实 831 分镜并统计总长"
+              title="统计总时长"
               subtitle="自动补拉 /api/ai/chapter/shotRecordList 恢复被截断的末秒，仅放行 831-general-7.2 模板"
               footer={
                 <div className={s.actionRow} style={{ width: "100%" }}>
                   <div className={s.chips}>
-                    <span className="hh-small hh-subtle" style={{ alignSelf: "center" }}>常用每人时长：</span>
+                    <span className="hh-small hh-subtle" style={{ alignSelf: "center" }}>常用：</span>
                     {MPP_PRESETS.map((m) => (
                       <Tag key={m} active={analysisMpp === m} onClick={() => setAnalysisMpp(m)}>{m} 分钟</Tag>
                     ))}
                   </div>
                   <Button variant="primary" icon={<Play />} loading={runningDuration} onClick={runDurationAnalysis}>
-                    从 w2.831xz.com 实时统计总长与分组
+                    开始统计
                   </Button>
                 </div>
               }
@@ -364,7 +364,7 @@ export default function BatchAnalysis({ tool }: ToolPageProps) {
                 </div>
 
                 {(sum.pendingReviewNotes || []).length > 0 && (
-                  <Alert tone="warning" title="待人工核对清单（绝不捏造缺失时长）" icon={<AlertTriangle />}>
+                  <Alert tone="warning" title="待核对" icon={<AlertTriangle />}>
                     <ul className={s.reviewList}>
                       {sum.pendingReviewNotes.map((note, idx) => <li key={idx}>{note}</li>)}
                     </ul>
@@ -375,7 +375,7 @@ export default function BatchAnalysis({ tool }: ToolPageProps) {
                   value={durationSubTab}
                   onChange={setDurationSubTab}
                   items={[
-                    { value: "groups", label: "120/150/180 里程碑与人员分组", count: (sum.groups || []).length },
+                    { value: "groups", label: "人员分组", count: (sum.groups || []).length },
                     { value: "chapters", label: "分章时长明细", count: (sum.chapters || []).length },
                   ]}
                 />
@@ -413,7 +413,7 @@ export default function BatchAnalysis({ tool }: ToolPageProps) {
                     </Panel>
                   </div>
                 ) : (
-                  <Panel title="分章时长与累计明细" flush>
+                  <Panel title="分章明细" flush>
                     <Table<ChapterAnalysisRow>
                       flush
                       compact
@@ -432,7 +432,7 @@ export default function BatchAnalysis({ tool }: ToolPageProps) {
               </>
             ) : (
               <Panel>
-                <EmptyState cat title="等待从 831 实时统计时长" description="连接 w2.831xz.com 选择作品后点击上方按钮，自动 6 路并发拉取真实分镜计算总长与分组" />
+                <EmptyState cat title="暂无数据" description="连接 w2.831xz.com 选择作品后点击上方按钮，自动 6 路并发拉取真实分镜计算总长与分组" />
               </Panel>
             )}
           </div>
@@ -442,7 +442,7 @@ export default function BatchAnalysis({ tool }: ToolPageProps) {
         {mainTab === "segment" && (
           <div className="hh-col hh-gap-4">
             <Panel
-              title="片段管理一键分镜分析（/api/ai/chapter/shotRecord）"
+              title="分镜分析"
               subtitle="读取 /api/modelDetail/getAll?type=3 与动态提示词参数，逐章轮询 shotAnalysisStatus 绝不并发重复扣费"
               actions={
                 <Button size="sm" icon={<RefreshCw />} loading={segLoading} onClick={() => creationId && loadSegmentOptions(creationId)}>
@@ -556,7 +556,7 @@ export default function BatchAnalysis({ tool }: ToolPageProps) {
         {mainTab === "material" && (
           <div className="hh-col hh-gap-4">
             <Panel
-              title="剧本信息批量提取人设（每批严格 ≤5 章 · /api/ai/chapter/batchExtractMaterial）"
+              title="批量提人设"
               subtitle="自动跳过已分析完成章节；存在排队/分析中章节时自动等待其完成后再提交下一批"
               actions={
                 <Button size="sm" icon={<RefreshCw />} loading={matLoading} onClick={() => creationId && loadMaterialOptions(creationId)}>
@@ -565,7 +565,7 @@ export default function BatchAnalysis({ tool }: ToolPageProps) {
               }
               footer={
                 <div className={s.actionRow} style={{ width: "100%" }}>
-                  <span className="hh-small hh-subtle">遵循 831 官网接口限制：每批最多提交 5 章</span>
+                  <span className="hh-small hh-subtle">每批最多 5 章</span>
                   <div className={s.actionGroup}>
                     {matJob?.state === "running" && (
                       <Button variant="danger" icon={<Square />} onClick={stopMaterialJob}>当前批完成后停止</Button>

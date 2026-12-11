@@ -315,8 +315,8 @@ export default function AssetUpload({ tool }: ToolPageProps) {
           value={activeTab}
           onChange={setActiveTab}
           items={[
-            { value: "upload", label: "批量上传资产图（保留历史原图）", icon: <Upload size={14} />, count: cards.length || undefined },
-            { value: "process", label: "资产处理清单导出", icon: <ClipboardList size={14} /> },
+            { value: "upload", label: "上传资产图", icon: <Upload size={14} />, count: cards.length || undefined },
+            { value: "process", label: "资产清单", icon: <ClipboardList size={14} /> },
           ]}
         />
 
@@ -344,14 +344,11 @@ export default function AssetUpload({ tool }: ToolPageProps) {
                   </Button>
                 </div>
               </div>
-              <div className="hh-xs hh-subtle" style={{ marginTop: 8 }}>
-                上传前自动查询 <code>/api/chapterMaterial/getDetail</code> 获取全部已有原图，提交 <code>[...oldImgs, newImg]</code> 追加保存并回读核验，绝不覆盖清空原图！
-              </div>
             </Panel>
 
             {loading && cards.length === 0 ? (
               <Panel>
-                <LoadingBlock rows={5} label="正在从 w2.831xz.com 扫描远端资产与子造型…" />
+                <LoadingBlock rows={5} label="扫描中…" />
               </Panel>
             ) : (
               <div className={s.splitAsset}>
@@ -367,7 +364,7 @@ export default function AssetUpload({ tool }: ToolPageProps) {
                   {filteredCards.length === 0 ? (
                     <EmptyState
                       compact
-                      title="暂无远端资产卡片"
+                      title="暂无资产"
                       description="请先在顶部连接 w2.831xz.com 并选择作品，然后点击「扫描 831 远端资产」"
                     />
                   ) : (
@@ -405,7 +402,7 @@ export default function AssetUpload({ tool }: ToolPageProps) {
                 </Panel>
 
                 <Panel
-                  title="本地文件匹配与追加上传队列"
+                  title="上传队列"
                   subtitle={stagedFiles.length ? `已选 ${stagedFiles.length} 张 · 即将上传 ${selectedUploadCount} 项` : "支持选择整文件夹或拖拽图片"}
                   actions={
                     stagedFiles.length > 0 ? (
@@ -425,7 +422,7 @@ export default function AssetUpload({ tool }: ToolPageProps) {
                   }
                   footer={
                     <div className={s.actionRow} style={{ width: "100%" }}>
-                      <Checkbox label="跳过已有图片的资产卡" checked={skipExisting} onChange={setSkipExisting} />
+                      <Checkbox label="跳过已有图片" checked={skipExisting} onChange={setSkipExisting} />
                       <Button
                         variant="primary"
                         icon={<Upload />}
@@ -443,14 +440,14 @@ export default function AssetUpload({ tool }: ToolPageProps) {
                       accept={IMAGE_ACCEPT}
                       multiple
                       onFiles={handleFilesSelected}
-                      title="拖拽多张图片到这里，或点击上方「选择整个资产文件夹」"
-                      hint="支持 角色管理/场景管理/道具管理/生物管理 子目录自动分流，单张 ≤10MB"
+                      title="拖入图片"
+                      hint="单张 ≤10MB"
                     />
 
                     {lastResults && lastResults.length > 0 && (
                       <Alert
                         tone={lastResults.some((r) => r.state === "failed") ? "warning" : "success"}
-                        title="831 真实追加上传回读结果"
+                        title="上传结果"
                         icon={<CheckCircle2 />}
                       >
                         <div className="hh-col hh-gap-1" style={{ marginTop: 4 }}>
@@ -475,7 +472,7 @@ export default function AssetUpload({ tool }: ToolPageProps) {
                     )}
 
                     {matching ? (
-                      <LoadingBlock rows={4} label="正在按 831 命名规则计算相似度…" />
+                      <LoadingBlock rows={4} label="匹配中…" />
                     ) : matchPreview.length > 0 ? (
                       <Table<AssetMatchRow>
                         compact
@@ -532,11 +529,11 @@ export default function AssetUpload({ tool }: ToolPageProps) {
           /* ==================== Tab 2: 资产处理清单导出 ==================== */
           <div className="hh-col hh-gap-4">
             <Panel
-              title="831 资产处理清单读取（/api/chapterMaterial/queryByCreationId）"
+              title="资产清单"
               subtitle="只读统计当前作品全部人物/场景主体与附加造型，精准区分【已生图片】【生成中】【待生图片】"
               footer={
                 <div className={s.actionRow} style={{ width: "100%" }}>
-                  <Checkbox label="附加 AI 出图提示词指令前缀（仅要求为待生图片编提示词）" checked={procWithPrompt} onChange={setProcWithPrompt} />
+                  <Checkbox label="附加出图提示词" checked={procWithPrompt} onChange={setProcWithPrompt} />
                   <Button variant="primary" icon={<ClipboardList />} loading={procLoading} onClick={handleLoadProcessSummary}>
                     读取 831 资产状态并生成清单
                   </Button>
@@ -544,10 +541,10 @@ export default function AssetUpload({ tool }: ToolPageProps) {
               }
             >
               <div className={s.formGrid}>
-                <Field label="画面风格说明（可选）">
+                <Field label="画面风格（选填）">
                   <Textarea rows={3} value={procStyle} onChange={(e) => setProcStyle(e.target.value)} placeholder="例如：国漫厚涂电影级、冷色调武侠光影…" />
                 </Field>
-                <Field label="剧本参考摘要（可选）">
+                <Field label="剧本摘要（选填）">
                   <Textarea rows={3} value={procScriptRef} onChange={(e) => setProcScriptRef(e.target.value)} placeholder="可选：粘贴供 AI 写生图提示词参考的剧情梗概" />
                 </Field>
               </div>
@@ -563,7 +560,7 @@ export default function AssetUpload({ tool }: ToolPageProps) {
                 </div>
 
                 <Panel
-                  title="资产处理清单正文"
+                  title="清单"
                   actions={
                     <div className={s.actionGroup}>
                       <Button
@@ -587,7 +584,7 @@ export default function AssetUpload({ tool }: ToolPageProps) {
               </>
             ) : (
               <Panel>
-                <EmptyState cat title="等待读取 831 资产处理状态" description="点击上方「读取 831 资产状态并生成清单」，不会触发任何生成或扣费任务" />
+                <EmptyState cat title="暂无清单" description="点击上方「读取 831 资产状态并生成清单」，不会触发任何生成或扣费任务" />
               </Panel>
             )}
           </div>

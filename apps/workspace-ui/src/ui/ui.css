@@ -634,3 +634,8 @@
 }
 
 :where(.hh-cat-peek) { position: relative; }
+
+/* v6.9.8：界面只保留一键操作，说明性副标题统一隐藏（文字仍可通过 title 悬停查看） */
+.hh-panel__sub,
+.hh-page-header__desc,
+.hh-empty__desc { display: none !important; }
