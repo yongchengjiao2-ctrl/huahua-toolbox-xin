@@ -1,6 +1,7 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'"><title>花花影视</title><link rel="stylesheet" href="film.css?v=6.9.6"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'"><title>花花影视</title><link rel="stylesheet" href="film.css?v=6.9.8"></head>
 <body>
+<div id="ambient" aria-hidden="true"></div>
 <header class="masthead">
  <div class="mast-left"><button id="menuToggle" class="icon-btn" aria-label="展开/收起导航" title="导航">☰</button><div class="brand"><span class="brand-icon">▶</span><span class="brand-name">花花影视</span></div></div>
  <form id="searchForm" class="search"><input id="search" placeholder="搜索" maxlength="100" autocomplete="off"><button class="search-btn" aria-label="搜索" title="搜索">⌕</button></form>
@@ -19,7 +20,7 @@
   <div class="nav-divider"></div>
   <button data-mode="history"><span>◷</span><em>观看记录</em></button>
  </nav>
- <div class="guide-foot">花花影视 · 好故事值得慢慢看</div>
+ <div class="guide-foot"></div>
  <div class="backstage" aria-hidden="true"><button id="wexSubscription" tabindex="-1"></button><button id="manage" hidden tabindex="-1"></button></div>
 </aside>
 <main>
@@ -31,7 +32,21 @@
   <div id="notice" role="status" hidden></div>
   <div id="home">
    <section class="hero backstage" aria-hidden="true"><div id="heroPosters"></div><button id="heroAction" tabindex="-1"></button></section>
-   <div class="shelf-head"><h2>🔥 最近热门</h2><button id="allHot" class="link-btn">查看全部</button></div>
+   <section id="heroStage" class="hero-stage" hidden>
+    <div class="hero-bg"><img id="heroBg" alt="" referrerpolicy="no-referrer"></div>
+    <div class="hero-shade"></div>
+    <div class="hero-body">
+     <img id="heroPoster" class="hero-poster" alt="" referrerpolicy="no-referrer">
+     <div class="hero-text">
+      <div class="hero-eyebrow">今日推荐</div>
+      <h1 id="heroTitle"></h1>
+      <p id="heroMeta"></p>
+      <div class="hero-actions"><button id="heroPlay" class="btn-primary">▶ 立即观看</button><button id="heroMore" class="btn-glass">更多热门</button></div>
+     </div>
+    </div>
+    <div id="heroDots" class="hero-dots"></div>
+   </section>
+   <div class="shelf-head"><h2>最近热门</h2><button id="allHot" class="link-btn">全部</button></div>
    <div id="hotGrid" class="grid"></div>
    <div class="shelf-head"><h2>新鲜上线</h2></div>
    <div id="latestGrid" class="grid"></div>
@@ -46,5 +61,5 @@
 </main>
 <dialog id="detail"><button id="closeDetail" class="close" aria-label="关闭详情">×</button><div id="detailBody"></div></dialog>
 <dialog id="subscriptionDialog" class="backstage"><button id="closeSubscription" class="close">×</button><p id="subscriptionStatus"></p><button id="copyWex"></button><button id="refreshWex"></button></dialog>
-<script src="film.js?v=6.9.6"></script><script src="film-ui.js?v=6.9.6"></script>
+<script src="film.js?v=6.9.8"></script><script src="film-ui.js?v=6.9.8"></script>
 </body></html>
