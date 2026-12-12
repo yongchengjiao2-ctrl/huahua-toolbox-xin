@@ -38,9 +38,7 @@ namespace TikTokDramaDownloader
             {
                 Path.Combine(baseDir, "runtime", "ffmpeg", "ffmpeg.exe"),
                 Path.Combine(baseDir, "ffmpeg.exe"),
-                @"D:\字字动画_8_0_139\AsrTools-v1.1.0文案提取(1) (1)\AsrTools-v1.1.0文案提取\ffmpeg.exe",
-                @"D:\YingceCanvas\versions\1.3.23\runtime\ffmpeg\ffmpeg.exe",
-                @"D:\ffmpeg\bin\ffmpeg.exe"
+                Path.Combine(Path.GetDirectoryName(baseDir.TrimEnd('\\', '/')) ?? baseDir, "runtime", "ffmpeg", "ffmpeg.exe")
             };
             foreach (string c in candidates)
             {
