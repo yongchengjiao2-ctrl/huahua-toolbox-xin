@@ -20,7 +20,7 @@
         <img class="logo" src="icons/cat-128.png" alt="花花 Logo">
         <div class="assistant-title-wrap">
           <h1>831 助手 <small id="assistantVersion"></small></h1>
-          <p>剧集下载 · 剧本分析 · 资产图上传</p>
+          
         </div>
       </div>
     </header>
@@ -29,22 +29,22 @@
     <div id="status" class="status">请在 831 动画助手的管理页面使用。</div>
 
     <div class="tabs" role="tablist" aria-label="831 扩展功能切换">
-      <button id="tabEpisode" class="is-active" type="button" role="tab">剧集下载</button>
-      <button id="tabDuration" type="button" role="tab">时长统计</button>
-      <button id="tabGeneration" type="button" role="tab">定时生视频</button>
-      <button id="tabScript" type="button" role="tab">添加剧本</button>
-      <button id="tabAnalysis" type="button" role="tab">批量分析</button>
-      <button id="tabAssetUpload" type="button" role="tab">资产上传</button>
-      <button id="tabAssetProcess" type="button" role="tab">资产处理</button>
+      <button id="tabEpisode" class="is-active" type="button" role="tab"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5"/><path d="M5 19h14"/></svg><span>剧集下载</span></button>
+      <button id="tabDuration" type="button" role="tab"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M10 2.5h4"/></svg><span>时长统计</span></button>
+      <button id="tabGeneration" type="button" role="tab"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="13" height="13" rx="2.5"/><path d="m16 10.5 5-3v9l-5-3"/></svg><span>定时生视频</span></button>
+      <button id="tabScript" type="button" role="tab"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5z"/><path d="M14 3.5v5h5M12 12v5M9.5 14.5h5"/></svg><span>添加剧本</span></button>
+      <button id="tabAnalysis" type="button" role="tab"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg><span>批量分析</span></button>
+      <button id="tabAssetUpload" type="button" role="tab"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="m20.5 16-4.5-4.5-8 8"/></svg><span>资产上传</span></button>
+      <button id="tabAssetProcess" type="button" role="tab"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 20 8l-8 4.5L4 8z"/><path d="m4 12 8 4.5 8-4.5M4 16l8 4.5 8-4.5"/></svg><span>资产处理</span></button>
     </div>
 
     <section id="generationSection" class="duration-tool generation-tool" style="display:none" aria-label="定时生成视频">
       <h2>定时批量生成视频</h2>
-      <p>按提示词最终秒数生成，保留原提示词和参考图片。已成功与生成中镜头不重复提交。</p>
+      <p>按提示词秒数生成，已成功或生成中的镜头不会重复提交。</p>
       <label for="generationTemplate">分镜模板</label><select id="generationTemplate" aria-describedby="generationTemplateHint"></select>
       <p id="generationTemplateHint" role="status" aria-live="polite"></p>
       <button id="generationRead" class="primary" type="button">读取左侧作品 / 恢复任务</button>
-      <p id="generationStatus" role="status" aria-live="polite">请在左侧打开作品片段管理页。定时运行时保持花花开启、电脑唤醒且该作品页面不切换。</p>
+      <p id="generationStatus" role="status" aria-live="polite">请在左侧打开作品的片段管理页。定时期间保持花花开启、电脑不休眠。</p>
       <section id="generationSettings" aria-label="章节区间、模型与定时设置">
         <h3>章节区间、模型与定时设置</h3>
         <div class="generation-pair">
@@ -52,7 +52,7 @@
           <div><label for="generationTo">结束章节（含）</label><input id="generationTo" type="text" list="generationChapters" placeholder="例如32或32-3" autocomplete="off"></div>
         </div>
         <datalist id="generationChapters"></datalist>
-        <p>输入30包含第30集全部片段；输入30-1只定位该片段。例如30至32，包含第30至32集的全部内容。</p>
+        <p>填 30 表示整集，填 30-1 表示单个片段。</p>
         <label for="generationModel">AI模型</label><select id="generationModel"></select>
         <label for="generationSupplier">供应商</label><select id="generationSupplier"></select>
         <div class="generation-pair">
@@ -75,7 +75,7 @@
         <button id="generationResume" class="secondary" type="button">继续任务</button>
       </div>
       <button id="generationReport" class="secondary" hidden type="button">导出核验网页报告到桌面</button>
-      <p>记录自动保存到本机。持续模式直到成功或手动停止；不修改提示词与图片。</p>
+      
     </section>
 
     <section id="sectionDuration" class="duration-tool" style="display:none" aria-label="时长统计">
@@ -96,7 +96,7 @@
     <div id="sectionAssetProcess" style="display:none">
       <section class="asset-upload-card">
         <strong>人物与场景名称导出</strong>
-        <small>主体与附加造型分别统计，保留甲乙、内外景及具体造型。逐项标注已生图片、生成中或待生图片；已有图片及正在生成的素材不再重复生成。</small>
+        <small>逐项标注已生成、生成中、待生成，已有的不会重复生成。</small>
         <button id="assetProcessScan" class="primary" type="button">读取全部人物与场景</button>
         <label>人物主体总数（左侧，不含附加造型）<input id="assetProcessCharacterCount" class="script-input" type="number" min="0" step="1" placeholder="打开角色管理查看"></label>
         <label>场景主体总数（左侧，不含附加造型）<input id="assetProcessSceneCount" class="script-input" type="number" min="0" step="1" placeholder="打开场景管理查看"></label>
@@ -121,9 +121,9 @@
         <label>本地图片文件夹</label>
         <button id="assetUploadChoose" class="secondary" type="button">选择图片文件夹</button>
         <input id="assetUploadFolder" type="file" webkitdirectory multiple hidden>
-        <div id="assetUploadFolderName" class="asset-upload-note">例如 D:\素材\11\场景管理。支持子文件夹；图片按文件名匹配。</div>
+        <div id="assetUploadFolderName" class="asset-upload-note">支持子文件夹，按文件名匹配。</div>
         <label class="asset-upload-option"><input id="assetUploadSkip" type="checkbox" checked>跳过已有图片的资产</label>
-        <small>取消勾选会追加图片并设为主图，保留原有图片。相似度达到70%自动选中最相似图片，可直接上传后统一核对。</small>
+        <small>取消勾选则追加为主图；相似度 70% 以上自动匹配。</small>
         <button id="assetUploadScan" class="secondary" type="button">扫描网站并匹配图片</button>
         <div id="assetUploadSummary" class="asset-upload-note">选择文件夹后自动扫描并匹配。</div>
         <div id="assetUploadList" class="asset-upload-list"></div>
@@ -138,7 +138,7 @@
       <section id="segmentOneClickCard" class="segment-card">
         <div class="segment-title">片段管理一键分析</div>
         <div id="segmentOneClickBody" class="segment-body">
-          <div class="segment-note">打开目标作品的片段管理页后识别全部章节，在下方确认提示词、文本模型和供应商。按章依次分析，已完成自动跳过。</div>
+          <div class="segment-note">在左侧打开片段管理页后识别章节，按章依次分析，已完成的自动跳过。</div>
           <label class="script-label" for="segmentPrompt">分镜分析提示词</label><select id="segmentPrompt" class="script-input"></select>
           <label class="script-label" for="segmentModel">文本模型</label><select id="segmentModel" class="script-input"></select>
           <label class="script-label" for="segmentSupplier">文本供应商（分镜）</label><select id="segmentSupplier" class="script-input"></select>
@@ -161,7 +161,7 @@
           <button id="startSegments" class="primary" type="button" disabled>片段管理一键分析</button>
           <button id="restartAllSegments" class="danger" type="button" disabled>重新分析所选章节</button>
           <button id="stopSegments" class="secondary" type="button" hidden>完成当前章后停止</button>
-          <div id="segmentStatus" class="segment-status">按接口读取全部章节，不受网页筛选、滚动和虚拟列表限制；失败章节保留明细，不重复自动扣费重试。</div>
+          <div id="segmentStatus" class="segment-status">失败章节会保留明细，不会自动重复扣费。</div>
         </div>
       </section>
     </div>
@@ -173,7 +173,7 @@
         <button id="chooseFolder" class="folder-button" type="button">选择位置</button>
         <button id="testFolder" class="folder-test" type="button">测试写入</button>
       </div>
-      <small>首次需授权。文件将按页面名称自动建文件夹归档。</small>
+      <small>首次需授权，按作品名自动建文件夹。</small>
     </section>
 
     <!-- 剧集下载部分 -->
@@ -217,7 +217,7 @@
       <section class="script-card">
         <label class="script-label" for="scriptTargetUrl">目标章节页</label>
         <input id="scriptTargetUrl" class="script-input" type="url" value="" placeholder="请先在左侧打开目标章节页" spellcheck="false" readonly>
-        <small>地址自动与上方当前网页同步。普通添加要求作品为空白；勾选“继续添加模式”后可保留现有章节。</small>
+        <small>自动同步左侧当前网页。</small>
 
         <label class="script-file-button" for="scriptFile">选择剧本文件</label>
         <input id="scriptFile" type="file" accept=".doc,.docx,.txt,.md,.rtf,.html,.htm" hidden>
@@ -225,12 +225,12 @@
 
         <label class="script-check-option">
           <input id="scriptPreserveChapters" type="checkbox">
-          <span><strong>按原章节直接上传（不拆分）</strong><br><small>保留原场次标题和完整正文，不拆集、不重新分章。2000 字以内直接上传；仅标注超过 2000 字的章节，超长章节也不自动拆分。</small></span>
+          <span><strong>按原章节直接上传（不拆分）</strong><br><small>保留原场次与正文，超过 2000 字的章节只做标注。</small></span>
         </label>
 
         <label class="script-check-option">
           <input id="scriptContinueMode" type="checkbox">
-          <span><strong>继续添加模式</strong><br><small>自动跳过网页已有最大场次及之前内容。例如已有“33-3”，只上传其后场次，无需删除旧文件。</small></span>
+          <span><strong>继续添加模式</strong><br><small>跳过网页已有的场次，只上传之后的内容。</small></span>
         </label>
 
         <div id="scriptSummary" class="script-summary" hidden></div>
