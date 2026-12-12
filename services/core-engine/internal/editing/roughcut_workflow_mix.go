@@ -1479,8 +1479,57 @@ func (s *Service) runProductionWorkflowInternal(
 			req.CanvasHeight = sourceVideos[0].Height
 		}
 	}
+	// 第 1 集已手动剪好：第 1 集直接用这个文件，其余集从原片里第 1 集之后接着分，不再重复切第 1 集。
+	var manualFirst *ProbedMedia
+	splitSources := sourceVideos
+	splitSkipSec := 0.0
+	if req.MakeSplit && strings.TrimSpace(req.ManualFirstEp) != "" {
+		absFirst, fErr := s.sandbox.ResolvePath(userID, req.ManualFirstEp, "")
+		if fErr != nil {
+			return nil, fErr
+		}
+		pm, pErr := ProbeMediaFile(ctx, tc, absFirst)
+		if pErr != nil || pm.DurationSec <= 0.1 {
+			return nil, fmt.Errorf("读取不到手动剪好的第 1 集视频，请重新选择")
+		}
+		manualFirst = pm
+		var rest []ProbedMedia
+		inFolder := false
+		for _, sv := range sourceVideos {
+			if strings.EqualFold(filepath.Clean(sv.Path), filepath.Clean(absFirst)) {
+				inFolder = true
+				continue
+			}
+			rest = append(rest, sv)
+		}
+		switch {
+		case len(rest) == 1:
+			// 只有一条完整原片：跳过第 1 集的长度，从后面接着分
+			splitSkipSec = math.Min(pm.DurationSec, math.Max(0, rest[0].DurationSec-1))
+		case len(rest) > 1 && !inFolder:
+			// 多个分段原片：第一个分段就是第 1 集的原素材，跳过它
+			rest = rest[1:]
+		}
+		// 剪好的第 1 集放在素材文件夹里且还有多个分段：其余文件依次是第 2 集起的素材
+		splitSources = rest
+		if len(splitSources) == 0 {
+			return nil, errors.New("除了第 1 集之外没有可分的原片，请检查素材文件夹")
+		}
+	}
+
 	if autoEpisodeCount {
-		req.EpisodeCount = autoDetectEpisodeCount(sourceVideos, totalSourceSec)
+		if manualFirst != nil {
+			restSec := -splitSkipSec
+			for _, sv := range splitSources {
+				restSec += sv.DurationSec
+			}
+			req.EpisodeCount = 1 + autoDetectEpisodeCount(splitSources, restSec)
+		} else {
+			req.EpisodeCount = autoDetectEpisodeCount(sourceVideos, totalSourceSec)
+		}
+	}
+	if manualFirst != nil && req.EpisodeCount < 2 {
+		req.EpisodeCount = 2
 	}
 
 	shouldExportMP4 := len(sourceVideos) > 0 && tc.Available
@@ -1752,7 +1801,21 @@ func (s *Service) runProductionWorkflowInternal(
 				srcVid := sourceVideos[(epNum-1)%len(sourceVideos)]
 				clipStart := 0.0
 				clipDur := math.Min(targetSec, srcVid.DurationSec)
-				if st.Lane == "split" && len(sourceVideos) == 1 && req.EpisodeCount > 1 {
+				if st.Lane == "split" && manualFirst != nil {
+					if epNum == 1 {
+						srcVid = *manualFirst
+						clipDur = srcVid.DurationSec
+					} else if len(splitSources) == 1 {
+						srcVid = splitSources[0]
+						usable := srcVid.DurationSec - splitSkipSec
+						sliceDur := usable / float64(maxInt(1, req.EpisodeCount-1))
+						clipStart = splitSkipSec + sliceDur*float64(epNum-2)
+						clipDur = math.Min(sliceDur, srcVid.DurationSec-clipStart)
+					} else {
+						srcVid = splitSources[(epNum-2)%len(splitSources)]
+						clipDur = math.Min(targetSec, srcVid.DurationSec)
+					}
+				} else if st.Lane == "split" && len(sourceVideos) == 1 && req.EpisodeCount > 1 {
 					sliceDur := srcVid.DurationSec / float64(req.EpisodeCount)
 					clipStart = sliceDur * float64(epNum-1)
 					clipDur = math.Min(sliceDur, srcVid.DurationSec-clipStart)

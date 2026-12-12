@@ -54,6 +54,7 @@ import JianyingDraftSplit from "./JianyingDraftSplit";
 import { InlineMediaUploadButton, useEditingRuntime } from "./SandboxBar";
 import {
   EXE_FILE_FILTERS,
+  VIDEO_FILE_FILTERS,
   PSD_FILE_FILTERS,
   SandboxPathInput,
 } from "./SandboxPathInput";
@@ -91,8 +92,8 @@ interface WizardOutputEpisode {
 
 const HUB_MODES: Array<{ value: HubMode; title: string; desc: string; Icon: typeof Clock }> = [
   { value: "wizard", title: "全套成片", desc: "6 步引导：分集 → 画幅字幕 → 封面 → 预告 → 一键输出", Icon: Sparkles },
-  { value: "flexible", title: "自由分集", desc: "8 种切分方式 · Silero VAD 防切嘴 · 实时预览切点", Icon: Split },
-  { value: "draft_split", title: "草稿分集", desc: "剪映长合集母草稿无损拆分，保留特效与关键帧", Icon: Scissors },
+  { value: "flexible", title: "自由分集", desc: "多种切法，切前可预览切点", Icon: Split },
+  { value: "draft_split", title: "草稿分集", desc: "把剪映长草稿拆成每集草稿", Icon: Scissors },
 ];
 
 const WIZARD_STEPS: Array<{ step: WizardStep; title: string; short: string }> = [
@@ -115,28 +116,28 @@ const STRATEGY_CARDS: Array<{
     value: "by_duration",
     title: "按目标时长自动分集",
     badge: "智能气口",
-    desc: "设定每集目标秒数（如 60s / 90s / 120s），自动吸附静音与对白气口不切嘴。",
+    desc: "每集多长就按多长切，不会切在说话中间。",
     Icon: Clock,
   },
   {
     value: "by_count",
     title: "按固定总集数分集",
     badge: "精准均分",
-    desc: "指定目标总集数，系统按时长均衡切分并自动保护完整台词与镜头接缝。",
+    desc: "填总集数，平均切开。",
     Icon: Hash,
   },
   {
     value: "by_scene",
     title: "场景智能切分",
     badge: "转场感知",
-    desc: "结合 FFmpeg 画面转场检测 gt(scene) 与 VAD 语音间隙，在剧情切换处自然分集。",
+    desc: "在换场景的地方切。",
     Icon: Clapperboard,
   },
   {
     value: "firstTen",
     title: "前10集加长留存策略",
     badge: "爆款推荐",
-    desc: "短剧投放常用策略：前 10 集加长拉高完播率（120s / 150s+），后续保持快节奏。",
+    desc: "前 10 集每集更长，后面正常节奏。",
     Icon: TrendingUp,
   },
 ];
@@ -221,6 +222,9 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
   const [firstTenMinSec, setFirstTenMinSec] = useState(String(wfFields.firstTenMin || 150));
   const [sceneThreshold, setSceneThreshold] = useState("0.32");
   const [enableVad, setEnableVad] = useState(true);
+  // 第 1 集已手动剪好：第 1 集直接用这个文件，不再重复切
+  const [firstEpManual, setFirstEpManual] = useSessionState<boolean>("serieswf:firstEpManual", false);
+  const [firstEpPath, setFirstEpPath] = useSessionState<string>("serieswf:firstEpPath", "");
   const [planPreview, setPlanPreview] = useState<any | null>(null);
 
   // Step 3: Aspect ratio, black-border crop, subtitle & bitrate/watermark
@@ -307,6 +311,10 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
       const epNum = Number(episodeCount || 0);
       if (episodeCount.trim() && (!Number.isFinite(epNum) || epNum < 1)) {
         toast.warning("集数请填写 1~200，或留空自动探测");
+        return false;
+      }
+      if (firstEpManual && !firstEpPath.trim()) {
+        toast.warning("请选择手动剪好的第 1 集视频");
         return false;
       }
       if (splitStrategy === "by_duration" && Number(targetSecPerEp || 0) < 5) {
@@ -502,7 +510,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
     const wfPayload = {
       title: resolvedTitle,
       inputDir: effectiveInputDir,
-      manualFirstEp: selectedVideos[0] || undefined,
+      manualFirstEp: firstEpManual && firstEpPath.trim() ? firstEpPath.trim() : undefined,
       episodeCount: epCountNum,
       splitRatio: resolvedRatio,
       aspectRatio: resolvedRatio,
@@ -581,7 +589,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
     const primarySingleVideo = selectedVideos.length === 1 ? selectedVideos[0] : "";
     const runExtraFlexibleSplitIfNeeded = async () => {
       // 主通道已导出成片时不再额外生成 vad_split 文件夹，避免重复文件
-      if (!primarySingleVideo || splitStrategy === "firstTen" || exportMp4) return;
+      if (!primarySingleVideo || splitStrategy === "firstTen" || exportMp4 || firstEpManual) return;
       try {
         appendLog(`同步调用自由分集 VAD 引擎对单视频 ${basenameOf(primarySingleVideo)} 执行精确分集切出…`);
         const splitRes = await api<{ ok?: boolean; result?: any }>("/api/v1/editing/flexible-split/execute", {
@@ -619,7 +627,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
       });
       if (started?.job?.id) {
         setActiveJob(started.job);
-        appendLog(`已创建异步成片任务 #${started.job.id}，正在实时拉取进度与 ffprobe 核验日志…`);
+        appendLog(`已创建异步成片任务 #${started.job.id}，正在处理…`);
         const jobId = started.job.id;
         let lastLogCount = 0;
 
@@ -758,8 +766,8 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
             {hubMode === "wizard"
               ? `全套成片 · 第 ${step}/6 步`
               : hubMode === "flexible"
-                ? "Silero VAD 防切嘴 · 自由分集"
-                : "剪映母草稿 · 100% 无损拆分"}
+                ? "自由分集"
+                : "草稿分集"}
           </Badge>
         }
       />
@@ -944,7 +952,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
             <Panel
               title="第 2 步 · 分集策略自由选择"
               icon={<Split />}
-              subtitle="按投放平台与剧情节奏自由选择分集算法，全程支持 Silero VAD 语音防切嘴"
+
               actions={
                 <Button size="sm" variant="soft" icon={<Play />} loading={task.isBusy("wizard-plan")} onClick={() => void previewSplitPlan()}>
                   预演分集切点
@@ -1126,11 +1134,25 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                   </FormGrid>
                 )}
 
+                <Switch label="切点避开说话中间" checked={enableVad} onChange={setEnableVad} />
+
                 <Switch
-                  label="启用 Silero v5.1.2 VAD 智能防切嘴保护（自动避让说话中间点，无模型时自动 FFmpeg 静音探测）"
-                  checked={enableVad}
-                  onChange={setEnableVad}
+                  label="第 1 集已经手动剪好（不再切第 1 集）"
+                  checked={firstEpManual}
+                  onChange={setFirstEpManual}
                 />
+                {firstEpManual && (
+                  <Field label="手动剪好的第 1 集" hint="第 1 集直接用这个文件，其余集从原片第 1 集之后接着分">
+                    <SandboxPathInput
+                      mode="file"
+                      filters={VIDEO_FILE_FILTERS}
+                      value={firstEpPath}
+                      onChange={setFirstEpPath}
+                      title="选择第 1 集视频"
+                      placeholder="选择第 1 集视频文件"
+                    />
+                  </Field>
+                )}
 
                 {planPreview && (
                   <Alert
@@ -1295,7 +1317,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                       <Badge tone={coverStrategy === "generate" ? "accent" : "neutral"}>推荐</Badge>
                     </div>
                     <div className={s.choiceDesc}>
-                      支持 Photoshop PSD/JSX 批量出编号封面；未装 PS 时自动使用 FFmpeg 真实视频抽帧生成每集封面。
+                      从视频里截一帧做每集封面，也可以用 PSD 模板。
                     </div>
                   </button>
 
@@ -1335,8 +1357,8 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                         tone={toolsEnv.photoshop?.available ? "success" : "info"}
                         title={
                           toolsEnv.photoshop?.available
-                            ? "已检测到本机 Adobe Photoshop，支持 PSD/JSX 编号封面生成"
-                            : "将自动采用 FFmpeg 高清抽帧生成每集编号封面（如需 PSD 模板可下方指定 Photoshop.exe）"
+                            ? "已找到 Photoshop，可以用 PSD 模板出封面"
+                            : "没有 Photoshop 时会自动从视频截图做封面"
                         }
                       />
                     )}
@@ -1348,7 +1370,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                           value={psdTemplatePath}
                           onChange={setPsdTemplatePath}
                           title="选择 Photoshop 封面模板 (*.psd)"
-                          placeholder="可选：留空则 FFmpeg 自动抽帧"
+                          placeholder="可选：留空则自动截图"
                         />
                       </Field>
                       <Field label="PSD 集数文字图层名">
@@ -1544,7 +1566,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                         onChange={setExportJianyingDraft}
                       />
                       <Switch
-                        label="同步调用本机 FFmpeg 渲染可播放 MP4 成片并 ffprobe 校验"
+                        label="导出 MP4 成片"
                         checked={exportMp4}
                         onChange={setExportMp4}
                       />
@@ -1645,7 +1667,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                           {coverStrategy === "existing"
                             ? customCoverFile || existingCoversDir
                             : coverStrategy === "generate"
-                              ? psdTemplatePath || "自动 FFmpeg 视频抽帧"
+                              ? psdTemplatePath || "自动截图"
                               : "不生成封面"}
                         </div>
                       </div>
@@ -1685,7 +1707,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                         label={
                           cp?.canResume
                             ? `断点续作（检测到未完成存档 ${cpDone}/${cpTotal}，自动跳过已核验剧集）`
-                            : "断点续作（自动跳过目录内已通过 ffprobe 核验的成片）"
+                            : "继续上次（已做好的集会跳过）"
                         }
                         checked={resumeCheckpoint}
                         onChange={setResumeCheckpoint}
@@ -1723,7 +1745,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                       <div className="hh-row hh-between hh-xs">
                         <span className="hh-strong">
                           {isJobRunning
-                            ? activeJob?.stage || "正在执行成片渲染与 ffprobe 核验…"
+                            ? activeJob?.stage || "正在输出成片…"
                             : cpTotal > 0
                               ? `最近一次产出进度：${cpDone} / ${cpTotal} 项已完成核验`
                               : "执行日志"}
