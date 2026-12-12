@@ -2474,6 +2474,8 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 
 	registerEditingRoutes(mux, editSvc, licEng, mode)
 	registerM5Routes(mux, mode, editSvc, studioSvc, a831Svc, createSvc, ecoSvc, collabHub, licEng)
+	registerDramaDailyRoutes(mux)
+	startDramaDailyCollector(context.Background(), cfg.DataDir, studioSvc)
 	registerM7Routes(mux, mode, authSvc, memberEngine, licEng, siteAdminSvc)
 	registerM8Routes(mux, mode, chatSvc, studioSvc, a831Svc, ecoSvc, licEng)
 	registerM28Routes(mux, mode, authSvc, chatSvc, syncUserToChatAndLAN)

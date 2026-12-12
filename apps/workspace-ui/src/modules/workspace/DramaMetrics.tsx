@@ -8,13 +8,15 @@ import {
   ExternalLink,
   Flame,
   Link2,
+  MoreHorizontal,
   Plus,
   Radar,
   RefreshCw,
-  ShieldCheck,
+  Trash2,
   TrendingUp,
   Upload,
 } from "lucide-react";
+import { openExternalUrl } from "@/core/desktop";
 import { api, downloadFile, errMsg, qs } from "@/core/api";
 import { clsx } from "@/core/format";
 import { useAsync } from "@/core/hooks";
@@ -28,6 +30,10 @@ import {
   ErrorState,
   Field,
   FormGrid,
+  IconButton,
+  Menu,
+  Sheet,
+  confirm,
   Input,
   LoadingBlock,
   Page,
@@ -100,6 +106,11 @@ interface EnrichedSnapshotRow extends DramaSnapshot {
   prevFavorites?: number | null;
   prevPlayCount?: number | null;
   hasPrev: boolean;
+}
+
+interface DailyStatus {
+  hour?: number;
+  status?: { lastRunDate?: string; lastRunAt?: string; total?: number; matched?: number; running?: boolean; nextRunAt?: string };
 }
 
 type MetricSeries = "heat" | "favorites" | "playCount" | "reservations";
@@ -309,10 +320,8 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
   const [series, setSeries] = useState<MetricSeries>("heat");
   const [exporting, setExporting] = useState(false);
 
-  // 顶部快捷实采栏状态（无链接全网实采 + 粘贴红果分享链接/口令精准检测）
-  const [quickTitle, setQuickTitle] = useState("");
-  const [quickSeason, setQuickSeason] = useState("1");
-  const [quickGroup, setQuickGroup] = useState("连载主力剧");
+  // 顶部：粘贴红果分享链接/口令
+  const quickGroup = "连载主力剧";
   const [quickCommand, setQuickCommand] = useState("");
   const [collectingAll, setCollectingAll] = useState(false);
   const [detectingDramaId, setDetectingDramaId] = useState("");
@@ -322,15 +331,7 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
   const [importOpen, setImportOpen] = useState(false);
   const [hongguoOpen, setHongguoOpen] = useState(false);
   const [hongguoTargetDrama, setHongguoTargetDrama] = useState<DramaEntry | null>(null);
-  const [searchCollectOpen, setSearchCollectOpen] = useState(false);
   const [metaOpen, setMetaOpen] = useState(false);
-
-  // 无链接全网实采表单
-  const [scTitle, setScTitle] = useState("");
-  const [scSeason, setScSeason] = useState("1");
-  const [scGroup, setScGroup] = useState("连载主力剧");
-  const [scShareUrl, setScShareUrl] = useState("");
-  const [searchingLive, setSearchingLive] = useState(false);
 
   // 红果自动采集表单
   const [hgShareUrl, setHgShareUrl] = useState("");
@@ -368,14 +369,17 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
       api<{ dramas: DramaEntry[] }>(`/api/v1/studio/drama-metrics${qs({ group })}`),
       api<{ alerts: RenewalAlert[] }>("/api/v1/studio/drama-metrics/v2/renewal-alerts?days=30").catch(() => ({ alerts: [] })),
     ]);
+    const daily = await api<DailyStatus>("/api/v1/studio/drama-metrics/v2/daily-status").catch(() => null);
     return {
       dramas: res.dramas || [],
       alerts: alertRes.alerts || [],
+      daily,
     };
   }, [group]);
 
   const dramas = req.data?.dramas || [];
   const alerts = req.data?.alerts || [];
+  const daily = req.data?.daily || null;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -383,17 +387,7 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
     return dramas.filter((d) => `${d.title} 第${d.season}季 ${d.group} ${d.sourcePlatform || ""}`.toLowerCase().includes(q));
   }, [dramas, search]);
 
-  useEffect(() => {
-    if (!filtered.length) {
-      setSelectedId("");
-      return;
-    }
-    if (!selectedId || !filtered.some((d) => d.id === selectedId)) {
-      setSelectedId(filtered[0].id);
-    }
-  }, [filtered, selectedId]);
-
-  const activeDrama = useMemo(() => filtered.find((d) => d.id === selectedId) || null, [filtered, selectedId]);
+  const activeDrama = useMemo(() => dramas.find((d) => d.id === selectedId) || null, [dramas, selectedId]);
 
   useEffect(() => {
     if (activeDrama) {
@@ -452,106 +446,53 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
     setMetaOpen(true);
   }
 
-  function openSearchCollectModal(preset?: DramaEntry) {
-    setScTitle(preset?.title || "");
-    setScSeason(String(preset?.season || 1));
-    setScGroup(preset?.group || (group !== "all" ? group : "连载主力剧"));
-    setScShareUrl(preset?.shareLink || "");
-    setSearchCollectOpen(true);
-  }
-
-  async function runSearchCollectPayload(payload: {
-    dramaId?: string;
-    group: string;
-    title: string;
-    season: number;
-    shareUrl?: string;
-  }): Promise<boolean> {
-    const cleanTitle = payload.title.trim();
-    if (!cleanTitle) {
-      toast.warning("请输入剧集名称（无需链接即可全网实采公开热度）");
-      return false;
+  async function handleCollectOne(d: DramaEntry) {
+    if (!d.shareLink && !d.reservationUrl) {
+      openHongguoModal(d);
+      return;
     }
-    setSearchingLive(true);
-    if (payload.dramaId) setDetectingDramaId(payload.dramaId);
+    setDetectingDramaId(d.id);
     try {
       const res = await api<{
-        fetched?: {
-          found?: boolean;
-          title?: string;
-          heat?: number | null;
-          heatText?: string;
-          favorites?: number | null;
-          playCount?: number | null;
-          rankLabel?: string;
-          sourcePlatform?: string;
-          notes?: string;
-        };
-        drama?: DramaEntry;
-      }>("/api/v1/studio/drama-metrics/v2/search-collect", {
+        fetched?: { title?: string; heat?: number; favorites?: number; reservations?: number };
+      }>("/api/v1/studio/drama-metrics/v2/fetch-hongguo", {
         method: "POST",
         body: {
-          dramaId: payload.dramaId || "",
-          group: payload.group.trim() || "连载主力剧",
-          title: cleanTitle,
-          season: Math.max(1, payload.season || 1),
-          shareUrl: extractShareUrl(payload.shareUrl || ""),
+          dramaId: d.id,
+          group: d.group || "连载主力剧",
+          title: d.title,
+          season: d.season || 0,
+          shareUrl: extractShareUrl(d.shareLink || ""),
+          reservationUrl: extractShareUrl(d.reservationUrl || ""),
           date: todayStr(),
           saveSnapshot: true,
         },
       });
       await req.reload({ silent: true });
-      if (res.drama?.id) setSelectedId(res.drama.id);
-      const f = res.fetched;
-      if (f?.found) {
-        toast.success(
-          `真实数据采集完成：《${f.title || cleanTitle}》${f.sourcePlatform ? `（${f.sourcePlatform}）` : ""} 今日热度 ${
-            f.heatText || fmtMetricNum(f.heat)
-          }${f.favorites ? ` · 收藏 ${fmtMetricNum(f.favorites)}` : ""}${
-            f.playCount ? ` · 播放 ${fmtMetricNum(f.playCount)}` : ""
-          }${f.rankLabel ? ` · ${f.rankLabel}` : ""}`
-        );
-      } else {
-        toast.info(f?.notes || `《${cleanTitle}》已完成多源公开检索，当前暂未检索到公开上架热度，可绑定红果分享链接精准检测`);
-      }
-      return true;
+      const f = res.fetched || {};
+      toast.success(`《${d.title}》已采集：热度 ${fmtMetricNum(f.heat)} · 累计收藏 ${fmtMetricNum(f.favorites)}`);
     } catch (e) {
       toast.error(errMsg(e));
-      return false;
     } finally {
-      setSearchingLive(false);
       setDetectingDramaId("");
     }
   }
 
-  async function handleSearchCollect(direct?: DramaEntry) {
-    if (direct) {
-      await runSearchCollectPayload({
-        dramaId: direct.id,
-        group: direct.group || "连载主力剧",
-        title: direct.title,
-        season: direct.season || 1,
-        shareUrl: direct.shareLink || "",
-      });
-      return;
-    }
-    const ok = await runSearchCollectPayload({
-      group: scGroup,
-      title: scTitle,
-      season: Number(scSeason || 1),
-      shareUrl: scShareUrl,
+  async function handleDelete(d: DramaEntry) {
+    const ok = await confirm({
+      title: `删除《${d.title}》第 ${d.season} 季？`,
+      message: "这部剧的全部每日记录会一起删除，无法恢复。",
+      confirmText: "删除",
+      danger: true,
     });
-    if (ok) setSearchCollectOpen(false);
-  }
-
-  async function handleQuickNoLinkCollect() {
-    const ok = await runSearchCollectPayload({
-      group: quickGroup || (group !== "all" ? group : "连载主力剧"),
-      title: quickTitle,
-      season: Number(quickSeason || 1),
-    });
-    if (ok) {
-      setQuickTitle("");
+    if (!ok) return;
+    try {
+      await api(`/api/v1/studio/drama-metrics${qs({ id: d.id })}`, { method: "DELETE" });
+      if (selectedId === d.id) setSelectedId("");
+      await req.reload({ silent: true });
+      toast.success(`已删除《${d.title}》`);
+    } catch (e) {
+      toast.error(errMsg(e));
     }
   }
 
@@ -580,16 +521,7 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
     const extractedUrl = extractShareUrl(raw);
     const parsedTitle = extractTitleFromCommand(raw);
     if (!/^https?:\/\//i.test(extractedUrl)) {
-      if (parsedTitle || raw.length <= 36) {
-        await runSearchCollectPayload({
-          group: quickGroup || (group !== "all" ? group : "连载主力剧"),
-          title: parsedTitle || raw,
-          season: 1,
-        });
-        setQuickCommand("");
-        return;
-      }
-      toast.warning("未在口令中识别到 http/https 红果分享链接，请确认粘贴完整分享口令或链接");
+      toast.warning("没有识别到红果链接，请在红果 App 里点「分享 → 复制链接」后整段粘贴");
       return;
     }
     setFetchingHg(true);
@@ -613,7 +545,6 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
       });
       setQuickCommand("");
       await req.reload({ silent: true });
-      if (res.drama?.id) setSelectedId(res.drama.id);
       const f = res.fetched || {};
       toast.success(
         `红果链接精准实采成功：《${f.title || res.drama?.title || parsedTitle || "剧集"}》热度 ${fmtMetricNum(f.heat)} · 收藏 ${fmtMetricNum(
@@ -656,7 +587,6 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
       setHongguoOpen(false);
       setHongguoTargetDrama(null);
       await req.reload({ silent: true });
-      if (res.drama?.id) setSelectedId(res.drama.id);
       const f = res.fetched || {};
       toast.success(
         `红果页面精准实采成功：《${f.title || res.drama?.title || "剧集"}》热度 ${fmtMetricNum(f.heat)} · 收藏 ${fmtMetricNum(
@@ -739,7 +669,6 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
       }
       setAddOpen(false);
       await req.reload({ silent: true });
-      if (res.drama?.id) setSelectedId(res.drama.id);
       toast.success(res.createdNew ? "新剧已入队并记录真实快照" : "已同日去重合并更新快照");
     } catch (e) {
       toast.error(errMsg(e));
@@ -886,22 +815,28 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
     [activeDrama?.sourcePlatform]
   );
 
+  const dailyText = (() => {
+    const st = daily?.status;
+    const hour = String(daily?.hour ?? 6).padStart(2, "0");
+    if (!daily) return "";
+    if (st?.running) return `每天 ${hour}:00 自动核算 · 正在核算…`;
+    if (st?.lastRunAt) {
+      return `每天 ${hour}:00 自动核算 · 上次 ${formatFetchTimestamp(st.lastRunAt)}（${st.matched ?? 0}/${st.total ?? 0} 部成功）`;
+    }
+    return `每天 ${hour}:00 自动核算累计收藏与增长`;
+  })();
+
   return (
     <Page className={ws.cq}>
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="实时多源公开数据检测（红果短剧 / 抖音公开热度 / 官方分享页 _ROUTER_DATA 精准直采），严禁伪造数据，网络未披露如实标注"
-        badge={
-          <Badge tone="success" icon={<ShieldCheck size={12} />}>
-            真数据多源实采 · 零假数据伪造
-          </Badge>
-        }
+        description="绑定红果分享链接，每天早上自动核算今日热度、累计收藏量与较昨日增长"
         actions={
           <>
-            <Button icon={<RefreshCw />} onClick={() => req.reload()}>
-              刷新列表
-            </Button>
+            <IconButton label="刷新" variant="outline" onClick={() => req.reload()}>
+              <RefreshCw size={15} />
+            </IconButton>
             <Button
               variant="soft"
               icon={<Radar />}
@@ -909,128 +844,73 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
               disabled={dramas.length === 0}
               onClick={() => void handleCollectAllDramas()}
             >
-              全量重测真实数据
+              全部立即采集
             </Button>
-            <Button icon={<Upload />} onClick={() => setImportOpen(true)}>
-              批量导入日报
-            </Button>
-            <Button icon={<Download />} loading={exporting} onClick={handleExportCsv}>
-              导出 CSV
-            </Button>
-            <Button icon={<Plus />} onClick={() => openAddModal()}>
-              手动补录快照
-            </Button>
+            <Menu
+              trigger={
+                <Button icon={<MoreHorizontal />}>更多</Button>
+              }
+              items={[
+                { key: "add", label: "手动补录", icon: <Plus size={14} />, onSelect: () => openAddModal() },
+                { key: "import", label: "批量导入日报", icon: <Upload size={14} />, onSelect: () => setImportOpen(true) },
+                { key: "export", label: "导出 CSV", icon: <Download size={14} />, disabled: exporting, onSelect: () => void handleExportCsv() },
+              ]}
+            />
           </>
         }
       />
 
       <div className={ws.sectionGap}>
-        {/* 顶部置顶双通道真实数据快速检测栏 */}
-        <div className={s.quickCollectGrid}>
-          <div className={s.quickCollectCard}>
-            <div className={s.quickCollectHeader}>
-              <span className={s.quickCollectTitle}>
-                <Radar size={15} />
-                无链接全网实采（红果/抖音公开热度）
-              </span>
-              <Badge tone="accent">免链接输入剧名即测</Badge>
-            </div>
-            <div className={s.quickCollectHint}>
-              直接输入剧名即可检索红果热榜、抖音话题与全网公开披露的今日热度、累计收藏量与播放量，并自动计算较昨日涨跌。
-            </div>
-            <div className={s.quickInputRow}>
-              <div className={s.quickTitleInput}>
-                <Input
-                  size="sm"
-                  value={quickTitle}
-                  onChange={(e) => setQuickTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void handleQuickNoLinkCollect();
-                  }}
-                  placeholder="输入在播短剧名称，回车一键实采…"
-                />
-              </div>
-              <div className={s.quickSeasonInput}>
-                <Input
-                  size="sm"
-                  type="number"
-                  min={1}
-                  value={quickSeason}
-                  onChange={(e) => setQuickSeason(e.target.value)}
-                  title="季数"
-                  placeholder="第1季"
-                />
-              </div>
-              <div className={s.quickGroupInput}>
-                <Input
-                  size="sm"
-                  value={quickGroup}
-                  onChange={(e) => setQuickGroup(e.target.value)}
-                  placeholder="归属分组"
-                />
-              </div>
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<Radar size={13} />}
-                loading={searchingLive && !detectingDramaId}
-                onClick={() => void handleQuickNoLinkCollect()}
-              >
-                立即检测真实数据
-              </Button>
-            </div>
+        {/* 添加剧：粘贴红果分享链接/口令 */}
+        <div className={s.quickCollectCard}>
+          <div className={s.quickCollectHeader}>
+            <span className={s.quickCollectTitle}>
+              <CloudDownload size={15} />
+              粘贴红果分享链接 / 口令，添加并采集
+            </span>
+            {dailyText && (
+              <Badge tone="neutral" icon={<CalendarClock size={12} />}>
+                {dailyText}
+              </Badge>
+            )}
           </div>
-
-          <div className={clsx(s.quickCollectCard, s.quickCollectCardAlt)}>
-            <div className={s.quickCollectHeader}>
-              <span className={s.quickCollectTitle}>
-                <CloudDownload size={15} />
-                粘贴红果分享链接/口令精准检测
-              </span>
-              <Badge tone="success">官方页 _ROUTER_DATA 直采</Badge>
-            </div>
-            <div className={s.quickCollectHint}>
-              支持直接粘贴红果 App 复制出来的整段分享口令或 `novelquickapp.com / hongguoduanju.com` 链接，自动提取真实热度、收藏与预约数。
-            </div>
-            <div className={s.quickInputRow}>
-              <div className={s.quickTitleInput}>
-                <Input
-                  size="sm"
-                  value={quickCommand}
-                  onChange={(e) => setQuickCommand(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void handleQuickHongguoDetect();
-                  }}
-                  placeholder="粘贴红果分享链接或整段分享口令文本…"
-                />
-              </div>
-              <Button
+          <div className={s.quickInputRow}>
+            <div className={s.quickTitleInput}>
+              <Input
                 size="sm"
-                variant="primary"
-                icon={<CloudDownload size={13} />}
-                loading={fetchingHg && !hongguoOpen}
-                onClick={() => void handleQuickHongguoDetect()}
-              >
-                精准抓取真实数据
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => openHongguoModal(activeDrama || undefined)}>
-                高级绑定
-              </Button>
+                value={quickCommand}
+                onChange={(e) => setQuickCommand(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void handleQuickHongguoDetect();
+                }}
+                placeholder="红果 App → 分享 → 复制链接，整段粘贴到这里…"
+              />
             </div>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<CloudDownload size={13} />}
+              loading={fetchingHg && !hongguoOpen}
+              onClick={() => void handleQuickHongguoDetect()}
+            >
+              添加并采集
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => openHongguoModal()}>
+              更多选项
+            </Button>
           </div>
         </div>
 
         {/* 汇总指标 */}
         <div className={ws.statGrid}>
-          <StatCard label="在测剧目总数" value={summary.count} unit="部" icon={<TrendingUp />} />
+          <StatCard label="在测剧目" value={summary.count} unit="部" icon={<TrendingUp />} />
           <StatCard label="最高今日热度" value={fmtMetricNum(summary.heatMax)} icon={<Flame />} />
-          <StatCard label="最新累计收藏合计" value={fmtMetricNum(summary.favSum)} icon={<Bookmark />} />
-          <StatCard label="30天续期/监测预警" value={alerts.length} unit="项" icon={<AlertTriangle />} />
+          <StatCard label="累计收藏合计" value={fmtMetricNum(summary.favSum)} icon={<Bookmark />} />
+          <StatCard label="30 天内到期" value={alerts.length} unit="项" icon={<AlertTriangle />} />
         </div>
 
-        {/* 30 天版权/投放续期预警列表 */}
         {alerts.length > 0 && (
-          <Panel title={`30 天版权/投放续期与监测预警（${alerts.length} 项）`} icon={<CalendarClock />}>
+          <Panel title={`续期提醒（${alerts.length} 项）`} icon={<CalendarClock />}>
             <div className="hh-col hh-gap-2">
               {alerts.map((al) => (
                 <div
@@ -1053,7 +933,6 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
           </Panel>
         )}
 
-        {/* 过滤条 */}
         <Toolbar>
           <Segmented
             value={group}
@@ -1061,10 +940,9 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
             items={DEFAULT_GROUPS.map((g) => ({ value: g, label: g === "all" ? "全部分组" : g }))}
           />
           <Toolbar.Spacer />
-          <SearchInput size="sm" style={{ width: 240 }} value={search} onChange={setSearch} placeholder="按剧名、季数或数据来源筛选…" />
+          <SearchInput size="sm" style={{ width: 220 }} value={search} onChange={setSearch} placeholder="搜索剧名…" />
         </Toolbar>
 
-        {/* 剧目卡片 */}
         {req.loading && !req.data ? (
           <Panel>
             <LoadingBlock rows={4} />
@@ -1075,254 +953,167 @@ export default function DramaMetrics({ tool }: ToolPageProps) {
           <Panel>
             <EmptyState
               cat
-              title="当前还没有在测剧集数据"
-              description="在上方直接输入剧名执行「无链接全网实采」，或粘贴红果分享链接/口令一键采集真实公开数据"
-              action={
-                <div className="hh-row hh-gap-2">
-                  <Button variant="primary" icon={<Radar />} onClick={() => openSearchCollectModal()}>
-                    无链接全网实采
-                  </Button>
-                  <Button variant="soft" icon={<CloudDownload />} onClick={() => openHongguoModal()}>
-                    粘贴红果分享链接
-                  </Button>
-                </div>
-              }
+              title="还没有在测的剧"
+              description="在上方粘贴红果分享链接，添加后每天早上自动核算"
             />
           </Panel>
         ) : (
-          <>
-            <div className={s.dramaGrid}>
-              {filtered.map((d) => {
-                const snaps = d.snapshots || [];
-                const last = snaps[snaps.length - 1] || null;
-                const prev = snaps.length >= 2 ? snaps[snaps.length - 2] : null;
-                const hasPrev = Boolean(prev);
-                const hasMetrics = hasAnyPublicMetric(last);
-                const selected = d.id === selectedId;
-                const rankText = d.rankLabel || last?.rankLabel;
-                const srcText = last?.sourcePlatform || d.sourcePlatform || (d.shareLink ? "红果绑定页" : "");
-                const fetchTimeText = formatFetchTimestamp(last?.fetchedAt || last?.updatedAt || d.fetchedAt || d.updatedAt, last?.date);
-                const isDetectingThis = detectingDramaId === d.id;
+          <div className={s.dramaGrid}>
+            {filtered.map((d) => {
+              const snaps = d.snapshots || [];
+              const last = snaps[snaps.length - 1] || null;
+              const prev = snaps.length >= 2 ? snaps[snaps.length - 2] : null;
+              const hasPrev = Boolean(prev);
+              const hasMetrics = hasAnyPublicMetric(last);
+              const rankText = d.rankLabel || last?.rankLabel;
+              const fetchTimeText = formatFetchTimestamp(last?.fetchedAt || last?.updatedAt || d.fetchedAt || d.updatedAt, last?.date);
+              const linked = Boolean(d.shareLink || d.reservationUrl);
+              const favGain =
+                hasPrev && last?.favorites != null && prev?.favorites != null
+                  ? Number(last.favorites) - Number(prev.favorites)
+                  : null;
 
-                return (
-                  <div
-                    key={d.id}
-                    className={clsx(s.dramaCard, selected && s.dramaCardActive)}
-                    onClick={() => setSelectedId(d.id)}
-                  >
-                    <div className="hh-between hh-row hh-gap-2">
-                      <span className="hh-strong hh-ellipsis" title={`《${d.title}》第 ${d.season} 季`}>
-                        《{d.title}》第 {d.season} 季
-                      </span>
-                      <div className="hh-row hh-gap-1">
-                        {rankText && <Badge tone="accent">{rankText}</Badge>}
-                        <Badge tone={selected ? "accent" : "neutral"}>{d.group}</Badge>
+              return (
+                <div key={d.id} className={s.dramaCard} onClick={() => setSelectedId(d.id)}>
+                  <div className="hh-between hh-row hh-gap-2">
+                    <span className="hh-strong hh-ellipsis" title={`《${d.title}》第 ${d.season} 季`}>
+                      《{d.title}》第 {d.season} 季
+                    </span>
+                    <div className="hh-row hh-gap-1" onClick={(e) => e.stopPropagation()}>
+                      {rankText && <Badge tone="accent">{rankText}</Badge>}
+                      <Badge tone="neutral">{d.group}</Badge>
+                      <IconButton size="sm" label="删除这部剧" onClick={() => void handleDelete(d)}>
+                        <Trash2 size={14} />
+                      </IconButton>
+                    </div>
+                  </div>
+
+                  {hasMetrics && last ? (
+                    <div className={s.metricStrip}>
+                      <div className={s.metricCell}>
+                        <div className={s.metricLabel}>今日热度</div>
+                        <div className={s.metricVal}>{fmtMetricNum(last.heat)}</div>
+                        {renderDelta(last.heat, prev?.heat, hasPrev)}
+                      </div>
+                      <div className={s.metricCell}>
+                        <div className={s.metricLabel}>累计收藏</div>
+                        <div className={s.metricVal}>{fmtMetricNum(last.favorites)}</div>
+                        {renderDelta(last.favorites, prev?.favorites, hasPrev)}
+                      </div>
+                      <div className={s.metricCell}>
+                        <div className={s.metricLabel}>今日新增收藏</div>
+                        <div className={s.metricVal}>
+                          {favGain == null ? "—" : `${favGain >= 0 ? "+" : "-"}${fmtMetricNum(Math.abs(favGain))}`}
+                        </div>
+                        <span className={clsx(s.metricDelta, s.deltaFlat)}>{hasPrev ? "对比昨日" : "明天起计算"}</span>
                       </div>
                     </div>
-
-                    {hasMetrics && last ? (
-                      <div className={s.metricStrip}>
-                        <div className={s.metricCell}>
-                          <div className={s.metricLabel}>今日热度</div>
-                          <div className={s.metricVal}>{fmtMetricNum(last.heat)}</div>
-                          {renderDelta(last.heat, prev?.heat, hasPrev)}
-                        </div>
-                        <div className={s.metricCell}>
-                          <div className={s.metricLabel}>累计收藏量</div>
-                          <div className={s.metricVal}>{fmtMetricNum(last.favorites)}</div>
-                          {renderDelta(last.favorites, prev?.favorites, hasPrev)}
-                        </div>
-                        <div className={s.metricCell}>
-                          <div className={s.metricLabel}>播放量</div>
-                          <div className={s.metricVal}>{fmtMetricNum(last.playCount)}</div>
-                          {renderDelta(last.playCount, prev?.playCount, hasPrev)}
-                        </div>
+                  ) : (
+                    <div className={s.emptyCollectBox}>
+                      <div className={s.emptyCollectHint}>
+                        {linked ? "还没有采集到数据，点「立即采集」试一次。" : "还没有绑定红果链接，绑定后才能每天自动采集。"}
                       </div>
-                    ) : (
-                      <div className={s.emptyCollectBox} onClick={(e) => e.stopPropagation()}>
-                        <div className={s.emptyCollectHint}>
-                          {snaps.length === 0
-                            ? "刚登记入库，尚未执行全网实采检测。"
-                            : "暂未检索到红果/抖音公开榜单披露数据，可一键重测或绑定红果分享链接精准直采。"}
-                        </div>
-                        <div className="hh-row hh-gap-2 hh-row-wrap">
-                          <Button
-                            size="sm"
-                            variant="soft"
-                            icon={<ExternalLink size={12} />}
-                            onClick={() => window.open(resolveMetricsDramaUrl(d), "_blank", "noopener,noreferrer")}
-                            title={d.shareLink ? `打开绑定原剧：${d.shareLink}` : `一键检索并直达《${d.title}》原剧视频`}
-                          >
-                            直达短剧 ↗
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            icon={<Radar size={12} />}
-                            loading={isDetectingThis}
-                            onClick={() => void handleSearchCollect(d)}
-                          >
-                            立即检测真实数据
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="soft"
-                            icon={<Link2 size={12} />}
-                            onClick={() => openHongguoModal(d)}
-                          >
-                            粘贴红果分享链接绑定
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className={s.cardSourceBar}>
-                      <span>来源：{srcText || "待实采核验"}</span>
-                      <span>采集时间：{fetchTimeText}</span>
                     </div>
-
-                    {hasMetrics && (
-                      <div className={s.cardQuickActions} onClick={(e) => e.stopPropagation()}>
-                        <Button
-                          size="sm"
-                          variant="soft"
-                          icon={<ExternalLink size={12} />}
-                          onClick={() => window.open(resolveMetricsDramaUrl(d), "_blank", "noopener,noreferrer")}
-                          title={d.shareLink ? `打开绑定原剧：${d.shareLink}` : `一键检索并直达《${d.title}》原剧视频`}
-                        >
-                          直达短剧 ↗
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          icon={<Radar size={12} />}
-                          loading={isDetectingThis}
-                          onClick={() => void handleSearchCollect(d)}
-                        >
-                          立即检测真实数据
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          icon={<Link2 size={12} />}
-                          onClick={() => openHongguoModal(d)}
-                        >
-                          {d.shareLink ? "更新短剧链接" : "粘贴红果分享链接绑定"}
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* 选中剧集趋势图与台账 */}
-            {activeDrama && (
-              <Panel
-                title={`《${activeDrama.title}》第 ${activeDrama.season} 季 · 历史趋势与真数据快照明细`}
-                icon={<TrendingUp />}
-                subtitle={`${activeDrama.group} · 来源：${activeDrama.sourcePlatform || "多源公开实采"}${
-                  activeDrama.rankLabel ? ` · ${activeDrama.rankLabel}` : ""
-                } · 累计 ${activeDrama.snapshots.length} 天实采记录`}
-                actions={
-                  <div className="hh-row hh-gap-2 hh-row-wrap">
-                    <Segmented<MetricSeries>
-                      value={series}
-                      onChange={setSeries}
-                      items={[
-                        { value: "heat", label: "今日热度" },
-                        { value: "favorites", label: "累计收藏" },
-                        { value: "playCount", label: "播放量" },
-                        { value: "reservations", label: "预约数" },
-                      ]}
-                    />
-                    <Button
-                      size="sm"
-                      variant="soft"
-                      icon={<ExternalLink size={13} />}
-                      onClick={() => window.open(resolveMetricsDramaUrl(activeDrama), "_blank", "noopener,noreferrer")}
-                    >
-                      直达短剧 ↗
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon={<Radar />}
-                      loading={detectingDramaId === activeDrama.id}
-                      onClick={() => void handleSearchCollect(activeDrama)}
-                    >
-                      立即检测真实数据
-                    </Button>
-                    <Button size="sm" variant="soft" icon={<CloudDownload />} onClick={() => openHongguoModal(activeDrama)}>
-                      粘贴红果分享链接绑定
-                    </Button>
-                    <Button size="sm" icon={<CalendarClock />} onClick={() => openMetaModal(activeDrama)}>
-                      续期与链接设置
-                    </Button>
-                    <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => openAddModal(activeDrama)}>
-                      补录快照
-                    </Button>
-                  </div>
-                }
-              >
-                <div className={ws.sectionGap}>
-                  {activeDrama.lastFetchError && (
-                    <Badge tone="warning">上次实采网络提示：{activeDrama.lastFetchError}</Badge>
                   )}
-                  <DramaTrendChart snaps={activeDrama.snapshots || []} series={series} />
-                  <Table
-                    columns={columns}
-                    data={snapRows}
-                    rowKey={(r) => r.date}
-                    compact
-                    maxHeight={340}
-                  />
+
+                  <div className={s.cardSourceBar}>
+                    <span>{linked ? "已绑定红果链接" : "未绑定链接"}</span>
+                    <span>采集时间：{fetchTimeText}</span>
+                  </div>
+
+                  <div className={s.cardQuickActions} onClick={(e) => e.stopPropagation()}>
+                    {linked ? (
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        icon={<Radar size={12} />}
+                        loading={detectingDramaId === d.id}
+                        onClick={() => void handleCollectOne(d)}
+                      >
+                        立即采集
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="primary" icon={<Link2 size={12} />} onClick={() => openHongguoModal(d)}>
+                        绑定红果链接
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={<ExternalLink size={12} />}
+                      onClick={() => openExternalUrl(resolveMetricsDramaUrl(d))}
+                    >
+                      打开原剧
+                    </Button>
+                  </div>
                 </div>
-              </Panel>
-            )}
-          </>
+              );
+            })}
+          </div>
         )}
       </div>
 
-      {/* 无链接全网实采弹窗 */}
-      <Dialog
-        open={searchCollectOpen}
-        onClose={() => setSearchCollectOpen(false)}
-        title="无链接全网实采（红果/抖音公开热度）"
-        description="输入剧名自动多平台检索公开披露的今日热度、累计收藏量、播放量与榜单排名并写入快照"
-        icon={<Radar />}
-        size="md"
+      {/* 单部剧的数据详情 */}
+      <Sheet
+        open={Boolean(activeDrama)}
+        onClose={() => setSelectedId("")}
+        width={720}
+        title={activeDrama ? `《${activeDrama.title}》第 ${activeDrama.season} 季` : ""}
         footer={
-          <>
-            <Button onClick={() => setSearchCollectOpen(false)}>取消</Button>
-            <Button variant="primary" loading={searchingLive} onClick={() => void handleSearchCollect()}>
-              立即检测真实数据
-            </Button>
-          </>
+          activeDrama ? (
+            <div className="hh-between hh-row hh-gap-2" style={{ width: "100%" }}>
+              <Button variant="danger" icon={<Trash2 size={14} />} onClick={() => void handleDelete(activeDrama)}>
+                删除
+              </Button>
+              <div className="hh-row hh-gap-2 hh-row-wrap">
+                <Button icon={<CalendarClock size={14} />} onClick={() => openMetaModal(activeDrama)}>
+                  链接与续期
+                </Button>
+                <Button icon={<Plus size={14} />} onClick={() => openAddModal(activeDrama)}>
+                  手动补录
+                </Button>
+                {activeDrama.shareLink || activeDrama.reservationUrl ? (
+                  <Button
+                    variant="primary"
+                    icon={<Radar size={14} />}
+                    loading={detectingDramaId === activeDrama.id}
+                    onClick={() => void handleCollectOne(activeDrama)}
+                  >
+                    立即采集
+                  </Button>
+                ) : (
+                  <Button variant="primary" icon={<Link2 size={14} />} onClick={() => openHongguoModal(activeDrama)}>
+                    绑定红果链接
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : null
         }
       >
-        <div className="hh-col hh-gap-3">
-          <FormGrid cols={3}>
-            <Field label="剧集名称" required className="hh-span-all">
-              <Input
-                autoFocus
-                value={scTitle}
-                onChange={(e) => setScTitle(e.target.value)}
-                placeholder="输入在播短剧完整剧名"
-              />
-            </Field>
-            <Field label="季数">
-              <Input type="number" min={1} value={scSeason} onChange={(e) => setScSeason(e.target.value)} />
-            </Field>
-            <Field label="归属分组">
-              <Input value={scGroup} onChange={(e) => setScGroup(e.target.value)} placeholder="连载主力剧" />
-            </Field>
-            <Field label="短剧直达链接（可选）">
-              <Input value={scShareUrl} onChange={(e) => setScShareUrl(e.target.value)} placeholder="红果/抖音链接，无链接可留空" />
-            </Field>
-          </FormGrid>
-        </div>
-      </Dialog>
+        {activeDrama && (
+          <div className={ws.sectionGap}>
+            <div className="hh-row hh-gap-2 hh-row-wrap">
+              <Badge tone="neutral">{activeDrama.group}</Badge>
+              {activeDrama.rankLabel && <Badge tone="accent">{activeDrama.rankLabel}</Badge>}
+              <span className="hh-small hh-muted">共 {activeDrama.snapshots.length} 天记录</span>
+            </div>
+            {activeDrama.lastFetchError && <Badge tone="warning">上次采集失败：{activeDrama.lastFetchError}</Badge>}
+            <Segmented<MetricSeries>
+              value={series}
+              onChange={setSeries}
+              items={[
+                { value: "heat", label: "今日热度" },
+                { value: "favorites", label: "累计收藏" },
+                { value: "playCount", label: "播放量" },
+                { value: "reservations", label: "预约数" },
+              ]}
+            />
+            <DramaTrendChart snaps={activeDrama.snapshots || []} series={series} />
+            <Table columns={columns} data={snapRows} rowKey={(r) => r.date} compact maxHeight={360} />
+          </div>
+        )}
+      </Sheet>
 
       {/* 红果公开页面 _ROUTER_DATA 真实采集弹窗 */}
       <Dialog

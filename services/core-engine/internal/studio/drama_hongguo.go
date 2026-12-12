@@ -556,6 +556,18 @@ func (s *Service) FetchHongguoMetrics(ctx context.Context, req HongguoFetchReque
 		}
 	}
 
+	// 分享页只带今日热度；累计收藏在红果详情页（按 series_id 读取）
+	if merged.SeriesID != "" && reDigitsOnly.MatchString(merged.SeriesID) && merged.Favorites == nil {
+		if det, dErr := FetchHongguoDetailBySeriesID(ctx, merged.SeriesID); dErr == nil && det != nil {
+			if det.Favorites != nil {
+				merged.Favorites = det.Favorites
+			}
+			if merged.Heat == nil && det.Heat != nil {
+				merged.Heat = det.Heat
+			}
+		}
+	}
+
 	if resvURL != "" {
 		resvPage, err := fetchHongguoPage(ctx, resvURL)
 		if err != nil {

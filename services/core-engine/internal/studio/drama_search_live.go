@@ -741,7 +741,8 @@ func (s *Service) SearchAndCollectDramaMetrics(ctx context.Context, req LiveDram
 					mergeLiveResult(res, det)
 				}
 			} else if _, vErr := ValidateHongguoURL(shareURL); vErr == nil {
-				if hg, hErr := fetchHongguoPage(ctx, shareURL); hErr == nil && hg != nil {
+				hg, hErr := fetchHongguoPage(ctx, shareURL)
+				if hErr == nil && hg != nil {
 					res.Found = true
 					res.SourcePlatform = "红果短剧"
 					res.MatchedURL = defaultStr(hg.ResolvedURL, shareURL)
@@ -759,6 +760,9 @@ func (s *Service) SearchAndCollectDramaMetrics(ctx context.Context, req LiveDram
 						res.Title = hg.Title
 						res.Season = hg.Season
 					}
+				}
+				if hg != nil && hg.SeriesID != "" {
+					sid = defaultStr(sid, hg.SeriesID)
 				}
 				if sid != "" && reDigitsOnly.MatchString(sid) && (res.Heat == nil || res.Favorites == nil) {
 					if det, dErr := FetchHongguoDetailBySeriesID(ctx, sid); dErr == nil && det != nil {
