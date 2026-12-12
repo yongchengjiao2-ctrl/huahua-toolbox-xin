@@ -316,7 +316,7 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "series-workflow", space: "post", icon: ListOrdered, short: "智能分集", featured: true, highlight: "严格步骤分集", layout: "flush", component: L(() => import("@/modules/editing/SeriesWorkflow")) },
   { id: "cover-generator", space: "post", icon: Brush, short: "封面生成", featured: true, highlight: "批量出图", component: L(() => import("@/modules/create/CoverGenerator")) },
   { id: "smart-mix", space: "post", icon: Shuffle, short: "智能混剪", featured: true, highlight: "一屏混剪", layout: "flush", component: L(() => import("@/modules/editing/SmartMix")) },
-  { id: "review-workspace", space: "post", icon: MonitorPlay, short: "审片交付", featured: true, highlight: "AI初审·联动", layout: "flush", component: L(() => import("@/modules/workspace/ReviewWorkspace")) },
+  { id: "review-workspace", space: "post", icon: MonitorPlay, short: "审片交付", featured: true, layout: "flush", component: L(() => import("@/modules/workspace/ReviewWorkspace")) },
   { id: "first-frame", space: "post", icon: ImagePlus, short: "首帧替换", layout: "flush", component: L(() => import("@/modules/editing/FirstFrame")) },
   { id: "video-sequence-rename", space: "post", icon: Replace, short: "视频重命名", layout: "flush", component: L(() => import("@/modules/editing/VideoSequenceRename")) },
   {

@@ -384,7 +384,7 @@
 
 .annotateForm {
   display: grid;
-  grid-template-columns: 88px 106px 96px minmax(0, 1fr) auto;
+  grid-template-columns: 106px 96px minmax(0, 1fr) auto;
   gap: 6px;
   align-items: center;
 }
@@ -636,7 +636,7 @@
     gap: 6px;
   }
   .annotateForm {
-    grid-template-columns: 76px 94px 86px minmax(0, 1fr) auto;
+    grid-template-columns: 94px 86px minmax(0, 1fr) auto;
     gap: 5px;
   }
   .workflowBar {
