@@ -68,7 +68,8 @@ internal sealed class FilmWindow : Form
                 if (IsDisposed) return;
                 var core = browser.CoreWebView2;
                 // Preserve cookies and viewing history; discard only stale HTTP page assets.
-                await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
+                try { await core.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); } // Older WebView2 versions may not support this optional step.
                 if(IsDisposed)return;
                 core.Settings.AreDevToolsEnabled = false; core.Settings.AreHostObjectsAllowed = false; core.Settings.AreDefaultContextMenusEnabled = false;
                 core.SetVirtualHostNameToFolderMapping("film.huahua.local", FilmDirectory, CoreWebView2HostResourceAccessKind.DenyCors);
@@ -86,7 +87,11 @@ internal sealed class FilmWindow : Form
                 core.AddWebResourceRequestedFilter("https://posters.huahua.local/poster?*", CoreWebView2WebResourceContext.Image);
                 core.WebResourceRequested += LoadPoster;
                 core.Navigate("https://film.huahua.local/index.html?v="+FilmVersion);
-            } catch (Exception ex) { if (!IsDisposed) MessageBox.Show(this, ex.Message, "影视页加载失败"); }
+            } catch (WebView2RuntimeNotFoundException) {
+                if (!IsDisposed) pageCover.Text = "未检测到 Microsoft Edge WebView2 运行时，请安装后重新打开花花影视。";
+            } catch (Exception ex) {
+                if (!IsDisposed) pageCover.Text = "影视页加载失败：" + ex.GetBaseException().Message;
+            }
         };
         FormClosing += delegate { closing=true; searchCancellation?.Cancel(); };
         FormClosed += delegate { player?.Close(); service.Dispose(); posterHttp.Dispose(); };

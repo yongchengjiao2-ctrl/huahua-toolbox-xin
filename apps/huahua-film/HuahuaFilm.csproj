@@ -44,4 +44,8 @@
     <None Include="..\..\vendor\libvlc\System.Runtime.CompilerServices.Unsafe.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\vendor\webview2\x64\WebView2Loader.dll" Link="x64\WebView2Loader.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\..\tools\huahua-film\*.js;..\..\tools\huahua-film\film.css;..\..\tools\huahua-film\index.html;..\..\tools\huahua-film\sources.json"
+             Link="tools\huahua-film\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

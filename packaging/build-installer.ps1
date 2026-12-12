@@ -161,9 +161,10 @@ if (-not (Test-Path $filmExeSrc)) {
     throw "未找到编译后的独立花花影视程序: $filmExeSrc"
 }
 Copy-Item $filmExeSrc (Join-Path $stageApp "HuahuaFilm.exe") -Force
+Copy-Item "$filmExeSrc.config" (Join-Path $stageApp "HuahuaFilm.exe.config") -Force
 
 # Copy LibVLCSharp managed bindings ONLY (strictly NEVER copy 279MB native libvlc/ binaries!)
-foreach ($vlcDll in @("LibVLCSharp.dll", "LibVLCSharp.WinForms.dll")) {
+foreach ($vlcDll in @("LibVLCSharp.dll", "LibVLCSharp.WinForms.dll", "System.Memory.dll", "System.Buffers.dll", "System.Numerics.Vectors.dll", "System.Runtime.CompilerServices.Unsafe.dll")) {
     $srcDll = Join-Path $vlcVendorDir $vlcDll
     if (-not (Test-Path $srcDll)) { throw "缺少 LibVLCSharp 托管绑定: $srcDll" }
     Copy-Item $srcDll (Join-Path $stageApp $vlcDll) -Force
@@ -313,11 +314,20 @@ foreach ($reqRel in @(
     "core-engine.exe",
     "HuahuaToolbox.exe",
     "HuahuaFilm.exe",
+    "HuahuaFilm.exe.config",
     "LibVLCSharp.dll",
     "LibVLCSharp.WinForms.dll",
+    "System.Memory.dll",
+    "System.Buffers.dll",
+    "System.Numerics.Vectors.dll",
+    "System.Runtime.CompilerServices.Unsafe.dll",
     "Uninstall.exe",
     "tools\831-extension\manifest.json",
     "tools\huahua-film\sources.json",
+    "tools\huahua-film\index.html",
+    "tools\huahua-film\film.js",
+    "tools\huahua-film\film-ui.js",
+    "tools\huahua-film\film.css",
     "tools\yingce-host\host-v3.cjs",
     "tools\yingce-host\huahua-yingce-bridge.js",
     "tools\yingce-host\yingce-v1.3.23\release.json",

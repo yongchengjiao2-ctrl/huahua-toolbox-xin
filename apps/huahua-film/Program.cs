@@ -44,6 +44,20 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        // Keep the entry point free of player/WebView types so a missing
+        // assembly during JIT compilation of Run can still be reported.
+        try { Run(args); }
+        catch (Exception ex)
+        {
+            Environment.ExitCode = 1;
+            MessageBox.Show("花花影视启动失败。请检查客户端文件是否完整。\n" +
+                ex.GetBaseException().Message, "花花影视", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void Run(string[] args)
+    {
         try
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
@@ -85,6 +99,11 @@ internal static class Program
         Directory.CreateDirectory(profileDir);
 
         string filmDir = FilmRuntimePaths.ResolveFilmAssetsDirectory();
+        foreach (string asset in new[] { "index.html", "film.js", "film-ui.js", "film.css" })
+        {
+            string path = Path.Combine(filmDir, asset);
+            if (!File.Exists(path)) throw new FileNotFoundException("缺少影视页面文件 " + path);
+        }
         string bundledSources = Path.Combine(filmDir, "sources.json");
         string userSourcesPath = Path.Combine(profileDir, "user-sources.json");
         if (!File.Exists(userSourcesPath) && File.Exists(bundledSources))

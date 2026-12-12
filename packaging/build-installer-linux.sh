@@ -45,6 +45,7 @@ cp -f "$ROOT/apps/desktop-shell/bin/Release/net48/HuahuaToolbox.exe" "$STAGE_APP
 # 2b. HuahuaFilm.exe
 dotnet build "$ROOT/apps/huahua-film/HuahuaFilm.csproj" -c Release --nologo
 cp -f "$ROOT/apps/huahua-film/bin/Release/net48/HuahuaFilm.exe" "$STAGE_APP/HuahuaFilm.exe"
+cp -f "$ROOT/apps/huahua-film/bin/Release/net48/HuahuaFilm.exe.config" "$STAGE_APP/HuahuaFilm.exe.config"
 
 # Helper function to compile standalone single-file C# 5.0 net48 executables via MSBuild
 build_single_net48() {
@@ -159,6 +160,7 @@ required_rels = [
     "core-engine.exe",
     "HuahuaToolbox.exe",
     "HuahuaFilm.exe",
+    "HuahuaFilm.exe.config",
     "HuahuaAdmin.exe",
     "LibVLCSharp.dll",
     "LibVLCSharp.WinForms.dll",
@@ -169,6 +171,10 @@ required_rels = [
     "Uninstall.exe",
     "tools/831-extension/manifest.json",
     "tools/huahua-film/sources.json",
+    "tools/huahua-film/index.html",
+    "tools/huahua-film/film.js",
+    "tools/huahua-film/film-ui.js",
+    "tools/huahua-film/film.css",
     "tools/yingce-host/host-v3.cjs",
     "tools/yingce-host/huahua-yingce-bridge.js",
     "tools/yingce-host/yingce-v1.3.23/release.json",

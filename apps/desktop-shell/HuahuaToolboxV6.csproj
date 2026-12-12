@@ -24,4 +24,15 @@
     <None Include="..\..\vendor\webview2\WebView2Loader.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\vendor\webview2\x64\WebView2Loader.dll" Link="x64\WebView2Loader.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- A shell-only build must also produce a launchable standalone film client. -->
+  <ItemGroup>
+    <ProjectReference Include="..\huahua-film\HuahuaFilm.csproj" ReferenceOutputAssembly="false" OutputItemType="FilmExecutable" />
+  </ItemGroup>
+  <Target Name="CopyFilmClient" AfterTargets="Build">
+    <ItemGroup>
+      <FilmClient Include="@(FilmExecutable);@(FilmExecutable->'%(FullPath).config')" />
+      <FilmClient Include="$(MSBuildProjectDirectory)\..\..\vendor\libvlc\LibVLCSharp*.dll;$(MSBuildProjectDirectory)\..\..\vendor\libvlc\System.*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(FilmClient)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>
