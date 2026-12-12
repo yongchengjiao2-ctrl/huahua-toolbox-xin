@@ -462,7 +462,7 @@ export function openHuahuaFilm(): boolean {
 }
 
 /** 独立窗口启动或聚焦「洛雪音乐 (lx-music-desktop.exe)」，支持传入歌曲/歌手直接检索并自动播放（单实例防多开） */
-export function openLxMusic(query?: string, title?: string, artist?: string): boolean {
+export function openLxMusic(query?: string, title?: string, artist?: string, opts?: { foreground?: boolean }): boolean {
   const cleanQuery = typeof query === "string" ? query.trim() : "";
   const cleanTitle = typeof title === "string" ? title.trim() : "";
   const cleanArtist = typeof artist === "string" ? artist.trim() : "";
@@ -474,6 +474,7 @@ export function openLxMusic(query?: string, title?: string, artist?: string): bo
       title: cleanTitle || cleanQuery,
       artist: cleanArtist,
       autoPlay: true,
+      foreground: Boolean(opts?.foreground),
     });
   }
   if (cleanQuery && typeof window !== "undefined") {

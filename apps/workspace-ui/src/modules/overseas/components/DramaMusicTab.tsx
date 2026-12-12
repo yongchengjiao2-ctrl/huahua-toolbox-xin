@@ -112,7 +112,8 @@ function fmtAudioTime(sec: number): string {
 function invokeLxDirect(query: string, title?: string, artist?: string): boolean {
   if (!isInDesktopShell()) return false;
   try {
-    return Boolean(openLxMusic(query, title, artist));
+    // 用户点「洛雪播放」：洛雪窗口显示到前台并开始播放
+    return Boolean(openLxMusic(query, title, artist, { foreground: true }));
   } catch {
     return false;
   }
@@ -312,7 +313,11 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
       const r = data?.result;
       const remotePreview = isPlayableUrl(r?.previewUrl) ? r!.previewUrl! : "";
       if (!remotePreview) {
-        toast.info("暂无试听，可点「洛雪播放」");
+        // 没有在线试听：直接交给洛雪全网搜歌播放
+        if (!invokeLxDirect(query, cleanTitle, cleanArtist)) {
+          await copyTextToClipboard(query);
+          toast.info(`暂无试听，已复制「${query}」`);
+        }
         return;
       }
       showPromptBanner({
@@ -582,6 +587,15 @@ export function DramaMusicTab({ refreshToken, onDrillDrama }: Props) {
         onLoadedMetadata={(e) => setAudioDuration(e.currentTarget.duration || 0)}
         onDurationChange={(e) => setAudioDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)}
         onEnded={() => setAudioPlaying(false)}
+        onError={() => {
+          // 试听地址失效（过期 / 被拦截）：改用洛雪全网搜歌播放
+          const np = nowPlaying;
+          if (!np?.previewUrl) return;
+          setAudioPlaying(false);
+          setNowPlaying(null);
+          const artist = np.artist === "短剧热门配乐" ? "" : np.artist || "";
+          if (!invokeLxDirect(`${np.title} ${artist}`.trim(), np.title, artist)) toast.warning("这首歌暂时放不了");
+        }}
         onPause={() => setAudioPlaying(false)}
         onPlay={() => setAudioPlaying(true)}
       />

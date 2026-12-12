@@ -47,12 +47,31 @@ function inferVariant(msg: string): ToastVariant {
   return "default";
 }
 
+/** 同一条提示 3 秒内只弹一次（多个页面/窗口同时响应同一事件时不再重复） */
+const recentToasts = new Map<string, { at: number; id: number }>();
+
 function pushToast(message: ReactNode, variant?: ToastVariant, opts: ToastOptions = {}) {
   let v = variant;
   let m = message;
   if (typeof message === "string") {
     if (!v) v = inferVariant(message);
     m = stripLeadingEmoji(message);
+  }
+  if (typeof m === "string") {
+    const key = `${v || "default"}|${typeof opts.title === "string" ? opts.title : ""}|${m}`;
+    const now = Date.now();
+    const prev = recentToasts.get(key);
+    if (prev && now - prev.at < 3000 && useToasts.getState().items.some((x) => x.id === prev.id)) return prev.id;
+    for (const [k, r] of recentToasts) if (now - r.at > 10000) recentToasts.delete(k);
+    const id = useToasts.getState().push({
+      message: m,
+      title: opts.title,
+      variant: v || "default",
+      duration: opts.duration ?? (v === "error" ? 5200 : 3500),
+      action: opts.action,
+    });
+    recentToasts.set(key, { at: now, id });
+    return id;
   }
   return useToasts.getState().push({
     message: m,

@@ -1373,6 +1373,12 @@ namespace HuahuaToolboxV6
 
         public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon, string query, string title, string artist, bool autoPlay)
         {
+            return LaunchLxMusic(owner, baseDir, appIcon, query, title, artist, autoPlay, false);
+        }
+
+        /// <param name="foreground">用户点「洛雪播放」时为 true：洛雪窗口显示到前台，而不是藏在后台。</param>
+        public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon, string query, string title, string artist, bool autoPlay, bool foreground)
+        {
             string exe = RuntimeLinksStore.ResolveLxMusicExe(baseDir);
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
             {
@@ -1514,8 +1520,22 @@ namespace HuahuaToolboxV6
                     TriggerLxMusicSchemeSearchPlay(currentSeq, exe, playerDir, dailyDir, sourceFile, searchQuery, safeTitle, safeArtist, autoPlay, 2800);
                 }
 
+                if (foreground)
+                {
+                    // 已在运行：立刻前台显示；冷启动：窗口出来后再前台显示一次
+                    ShowLxWindowsForeground();
+                    Task showTask = Task.Run(async delegate
+                    {
+                        for (int i = 0; i < 12; i++)
+                        {
+                            await Task.Delay(500);
+                            if (ShowLxWindowsForeground()) break;
+                        }
+                    });
+                    showTask.ContinueWith(delegate(Task t) { Exception ignored = t.Exception; if (ignored != null) { } }, TaskContinuationOptions.OnlyOnFaulted);
+                }
                 // 一键播放：洛雪只在后台播放，界面保持在花花工具箱
-                if (!string.IsNullOrEmpty(searchQuery))
+                else if (!string.IsNullOrEmpty(searchQuery))
                 {
                     IntPtr ownerHandle = owner != null ? owner.Handle : IntPtr.Zero;
                     HideLxWindowsInBackground(ownerHandle, wasRunning ? 4000 : 15000);

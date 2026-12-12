@@ -1818,7 +1818,8 @@ namespace HuahuaToolboxV6
                         string title = JsonHelper.GetString(root, "title", JsonHelper.GetString(root, "name", ""));
                         string artist = JsonHelper.GetString(root, "artist", JsonHelper.GetString(root, "singer", ""));
                         bool autoPlay = !root.ContainsKey("play") || JsonHelper.GetBool(root, "play", true);
-                        BeginInvoke(new Action(delegate { HandleOpenLxMusic(query, title, artist, autoPlay); }));
+                        bool foreground = JsonHelper.GetBool(root, "foreground", false);
+                        BeginInvoke(new Action(delegate { HandleOpenLxMusic(query, title, artist, autoPlay, foreground); }));
                         break;
                     }
                     case "lx_music_control":
@@ -3261,9 +3262,9 @@ namespace HuahuaToolboxV6
             PostNativeAppLaunch("huahua-film", res);
         }
 
-        private void HandleOpenLxMusic(string query, string title, string artist, bool autoPlay)
+        private void HandleOpenLxMusic(string query, string title, string artist, bool autoPlay, bool foreground = false)
         {
-            NativeLaunchResult res = NativeAppsLauncher.LaunchLxMusic(this, AppDomain.CurrentDomain.BaseDirectory, Icon, query, title, artist, autoPlay);
+            NativeLaunchResult res = NativeAppsLauncher.LaunchLxMusic(this, AppDomain.CurrentDomain.BaseDirectory, Icon, query, title, artist, autoPlay, foreground);
             var msg = new Dictionary<string, object>();
             msg["type"] = "native_app_launched";
             msg["app"] = "lx-music";
@@ -3816,10 +3817,23 @@ namespace HuahuaToolboxV6
             child.Show();
         }
 
+        private string lastChatToastKey = "";
+        private DateTime lastChatToastAtUtc = DateTime.MinValue;
+
         private void ShowNonActivatingChatToast(string title, string preview, string channelId, string themeId)
         {
             if (IsDisposed || !IsHandleCreated) return;
             if (IsStandaloneChatForeground()) return;
+
+            // 主窗口与独立聊天窗口会同时上报同一条消息：5 秒内相同内容只弹一次
+            string toastKey = (title ?? "") + "\n" + (preview ?? "");
+            DateTime nowUtc = DateTime.UtcNow;
+            if (string.Equals(toastKey, lastChatToastKey, StringComparison.Ordinal) && (nowUtc - lastChatToastAtUtc).TotalSeconds < 5)
+            {
+                return;
+            }
+            lastChatToastKey = toastKey;
+            lastChatToastAtUtc = nowUtc;
 
             DismissChatToast();
             var toast = new ChatToastForm(
