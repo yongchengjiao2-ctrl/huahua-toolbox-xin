@@ -1,6 +1,7 @@
 package main
 
 import (
+	"huahua-toolbox/core-engine/internal/usportal"
 	"net/http"
 	"sort"
 	"strings"
@@ -23,6 +24,7 @@ type userBoardFailure struct {
 
 // userBoardRow 是站长后台「用户」页的一行数据：注册、版本、登录、设备、失败原因与续费信息。
 type userBoardRow struct {
+	Email       string `json:"email,omitempty"`
 	ID          string `json:"id"`
 	Username    string `json:"username"`
 	DisplayName string `json:"displayName"`
@@ -264,7 +266,7 @@ func buildUserBoard(authSvc *auth.Service, memberEngine *membership.Engine, site
 	return rows
 }
 
-func registerWebmasterUserBoard(mux *http.ServeMux, requireAdmin func(w http.ResponseWriter, r *http.Request) (string, string, bool), authSvc *auth.Service, memberEngine *membership.Engine, siteAdminSvc *siteadmin.Service, wm *webmaster.Service) {
+func registerWebmasterUserBoard(mux *http.ServeMux, requireAdmin func(w http.ResponseWriter, r *http.Request) (string, string, bool), authSvc *auth.Service, memberEngine *membership.Engine, siteAdminSvc *siteadmin.Service, wm *webmaster.Service, store usportal.Store) {
 	mux.HandleFunc("/api/v1/webmaster/users/board", func(w http.ResponseWriter, r *http.Request) {
 		if _, _, ok := requireAdmin(w, r); !ok {
 			return
@@ -274,6 +276,18 @@ func registerWebmasterUserBoard(mux *http.ServeMux, requireAdmin func(w http.Res
 			return
 		}
 		rows := buildUserBoard(authSvc, memberEngine, siteAdminSvc, wm)
+		profiles, _, err := store.ListUsers(r.Context(), 0, len(rows)+100)
+		if err == nil {
+			emails := map[string]string{}
+			for _, p := range profiles {
+				if p.EmailVerified {
+					emails[p.ID] = p.Email
+				}
+			}
+			for i := range rows {
+				rows[i].Email = emails[rows[i].ID]
+			}
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, map[string]any{
 			"users":       rows,

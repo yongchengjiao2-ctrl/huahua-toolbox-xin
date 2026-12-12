@@ -48,7 +48,7 @@ import {
   openInExplorer,
   lxMusicControl,
   openLxMusic,
-  openLxMusicSources,
+
   pickRuntimeFolder,
   type NativeCapabilities,
 } from "@/core/desktop";
@@ -2867,13 +2867,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                   <Button size="sm" variant="primary" icon={<ExternalLink size={13} />} loading={launchingLx} onClick={() => void handleLaunchLx()}>
                     启动洛雪
                   </Button>
-                  <Button
-                    size="sm"
-                    icon={<SlidersHorizontal size={13} />}
-                    onClick={() => (inShell ? openLxMusicSources() : toast.info("请在桌面端打开洛雪 10 音源管理"))}
-                  >
-                    10 音源
-                  </Button>
+
                   <Button size="sm" icon={<FolderOpen size={13} />} loading={pickingLx} onClick={() => void handlePickLxFolder()}>
                     挂载目录
                   </Button>

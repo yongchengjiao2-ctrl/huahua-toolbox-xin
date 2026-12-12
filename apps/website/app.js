@@ -3,7 +3,7 @@
    - 金渐层小猫视觉与星尘爪印氛围画布
    - 白天 / 黑夜一键切换与强调色微调
    - BackendBridge 实时后端融合连接层（离线静态预览自动平滑回退）
-   - 统一账号体系（Google 邮箱一键登录 / 微信扫码绑手机 / 账号密码 / 手机验证码）
+   - 统一账号体系（Google 邮箱一键登录 / 邮箱验证 / 账号密码）
    - 45 项工具收费等级与独立下载由后端管理后台统一配置并实时同步
    - 真实安装包下载（登录门控 + 反机器人校验）与真实网页收银台
    ═══════════════════════════════════════════════════════════════════ */
@@ -1508,7 +1508,7 @@
   /* ───────── 统一账号弹窗（登录 / 免费注册 / 微信扫码 / Web+App 统一账单） ───────── */
   const authModal = $('#authModal'), authCard = $('#authCard');
   const authUI = {
-    tab: 'login',       // 'login' | 'register' | 'wechat'
+    tab: 'login',
     accountTab: 'overview', // 'overview' | 'orders' | 'lease' | 'downloads'
     billFilter: 'all',  // 'all' | 'web' | 'desktop_app' | 'ledgers'
     orders: null,
@@ -1518,43 +1518,11 @@
     leaseData: null,
     leaseLoading: false,
     leaseErr: '',
-    loginSub: 'password', // 'password' | 'sms'
-    regSub: 'password',   // 'password' (免短信立即可用) | 'sms' (手机号短信验证)
-    smsCooldown: 0,
-    smsTimer: null,
-    wxPollTimer: null,
-    wxState: '',
-    wxMode: '',
-    wxAuthorizeUrl: '',
-    wxQrImg: '',
-    wxMockAvailable: false,
-    wxNeedBind: false,
-    wxBindToken: '',
-    wxNickname: '',
     err: '',
     okMsg: ''
   };
 
   const GOOGLE_G_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.94H1.28v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.28 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.28a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.6l4 3.1c.95-2.83 3.6-4.94 6.72-4.94z"/></svg>`;
-  const WECHAT_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.69 3C4.44 3 1 5.93 1 9.54c0 2.04 1.12 3.86 2.86 5.05l-.72 2.15 2.47-1.24c.96.28 2 .43 3.08.43.29 0 .58-.02.86-.04-.19-.6-.29-1.22-.29-1.88 0-3.36 3.11-6.08 6.95-6.08.28 0 .56.02.83.05C16.29 5.08 12.83 3 8.69 3zm-2.55 4.2a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm5.1 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm4.97 2.23c-3.2 0-5.8 2.2-5.8 4.92s2.6 4.92 5.8 4.92c.79 0 1.54-.14 2.23-.39l2.03 1.02-.58-1.74C21.18 17.16 22 15.83 22 14.35c0-2.72-2.6-4.92-5.79-4.92zm-2 3.22a.82.82 0 1 1 0 1.64.82.82 0 0 1 0-1.64zm4 0a.82.82 0 1 1 0 1.64.82.82 0 0 1 0-1.64z"/></svg>`;
-
-  function renderQuickOAuthButtons() {
-    const gReady = !!(backend.connected && backend.portalInfo && backend.portalInfo.googleEnabled);
-    const wxReady = !!(backend.connected && backend.portalInfo && (backend.portalInfo.wechatEnabled || backend.portalInfo.wechatOfficialMode));
-    const wxMock = !!(backend.connected && backend.portalInfo && backend.portalInfo.wechatDevMock);
-    const gTag = gReady ? '<span class="oauth-badge on">一键</span>' : (backend.connected ? '<span class="oauth-badge">待配置</span>' : '');
-    const wxTag = wxReady ? '<span class="oauth-badge on">扫码</span>' : (wxMock ? '<span class="oauth-badge on">测试</span>' : (backend.connected ? '<span class="oauth-badge">待配置</span>' : ''));
-    return `<div class="oauth-quick-grid">
-      <button type="button" class="oauth-btn oauth-btn-google" id="quickGoogleLoginBtn">${GOOGLE_G_SVG}<span>Google 邮箱</span>${gTag}</button>
-      <button type="button" class="oauth-btn oauth-btn-wechat" data-auth-tab="wechat">${WECHAT_SVG}<span>微信扫码</span>${wxTag}</button>
-    </div>
-    <div class="oauth-divider"><span>或使用花花统一账号</span></div>`;
-  }
-
-  function clearWxPolling() {
-    if (authUI.wxPollTimer) { clearInterval(authUI.wxPollTimer); authUI.wxPollTimer = null; }
-  }
-
   function renderAuthButton() {
     const btn = $('#authBtn');
     if (!btn) return;
@@ -1575,21 +1543,18 @@
   }
 
   function openAuthModal(tab = 'login') {
-    authUI.tab = tab;
-    if (tab === 'register' && backend.portalInfo?.smsConfigured) authUI.regSub = 'sms';
+    if(tab==='register'){location.assign('register.html');return;}
+    authUI.tab = 'login';
     authUI.err = '';
     authUI.okMsg = '';
-    clearWxPolling();
+
     renderAuthModal();
     authModal.classList.add('show');
     syncBodyLock();
-    if (!auth.user && tab === 'wechat' && backend.connected) {
-      startWeChatQR();
-    }
   }
 
   function closeAuthModal() {
-    clearWxPolling();
+
     authModal.classList.remove('show');
     syncBodyLock();
   }
@@ -1661,9 +1626,7 @@
           <div class="account-card">
             <div class="account-row"><span>账号 / 昵称</span><b>${esc(u.displayName || u.username)}（@${esc(u.username)}）</b></div>
             <div class="account-row"><span>账户类型</span><b>统一通行证</b></div>
-            <div class="account-row"><span>绑定手机</span><b>${esc(u.phoneMasked || (u.phone ? u.phone : '未绑定'))}</b></div>
-            <div class="account-row"><span>绑定邮箱</span><b>${u.googleBound ? esc(u.googleEmail || u.email || '已绑定') : (u.email ? esc(u.email) : '未绑定')}</b></div>
-            <div class="account-row"><span>微信账号</span><b>${u.wechatBound ? esc(u.wechatNickname || '已绑定') : '未绑定'}</b></div>
+            <div class="account-row"><span>绑定邮箱</span><b>${u.emailVerified ? esc(u.email) : '<a href="register.html?bind=1">去绑定</a>'}</b></div>
           </div>
           <div style="display:grid;gap:8px">
             <div style="display:flex;gap:8px">
@@ -1779,95 +1742,13 @@
 
     const msgHTML = (authUI.err ? `<div class="auth-err">${esc(authUI.err)}</div>` : '') +
       (authUI.okMsg ? `<div class="auth-ok">${esc(authUI.okMsg)}</div>` : '');
-    const welcomePts = typeof backend.welcomePoints === 'number' ? backend.welcomePoints : 100;
-    const welcomeBonusFen = typeof backend.welcomeBonusFen === 'number' ? backend.welcomeBonusFen : 0;
-    const welcomeGiftStr = welcomeBonusFen > 0
-      ? `<b>${welcomePts} 体验积分 + ¥${esc(fmtYuan(welcomeBonusFen))} 赠送金额</b>`
-      : `<b>${welcomePts} 体验积分</b>`;
-    const smsReady = !!(backend.portalInfo && (backend.portalInfo.smsConfigured || backend.portalInfo.smsDevMode));
-
-    let bodyHTML = '';
-    if (authUI.tab === 'login') {
-      bodyHTML = `
+    const bodyHTML = `
         ${msgHTML}
-        ${renderQuickOAuthButtons()}
-        <div style="display:flex;gap:10px;margin-bottom:12px;font-size:12.5px">
-          <button type="button" class="link" data-login-sub="password" style="${authUI.loginSub === 'password' ? 'text-decoration:underline' : 'opacity:.65'}">账号密码登录</button>
-          <span style="opacity:.3">|</span>
-          <button type="button" class="link" data-login-sub="sms" style="${authUI.loginSub === 'sms' ? 'text-decoration:underline' : 'opacity:.65'}">手机验证码登录</button>
-        </div>
-        ${authUI.loginSub === 'password' ? `
-          <div class="field"><label>用户名 / 手机号 <i class="req">*</i></label><input id="loginAccount" placeholder="请输入用户名、手机号或管理员账号" autocomplete="username" /></div>
-          <div class="field"><label>登录密码 <i class="req">*</i></label><input id="loginPassword" type="password" placeholder="请输入登录密码" autocomplete="current-password" /></div>
-        ` : `
-          ${!smsReady && backend.connected ? `<div class="auth-hint" style="margin-bottom:10px">短信验证码通道尚未开通，建议切换「账号密码登录」或使用 Google 邮箱一键登录。</div>` : ''}
-          <div class="field"><label>手机号</label><input id="loginPhone" placeholder="输入 11 位手机号或 +国际区号" /></div>
-          <div class="field"><label>短信验证码</label><div class="field-row"><input id="loginSmsCode" placeholder="6 位验证码" maxlength="6" /><button type="button" class="btn btn-soft btn-sm" data-send-sms="login" ${authUI.smsCooldown > 0 ? 'disabled' : ''}>${authUI.smsCooldown > 0 ? authUI.smsCooldown + 's' : '获取验证码'}</button></div></div>
-        `}
-        <button type="button" class="btn btn-accent" style="width:100%;margin-top:4px" id="doLoginBtn">立即登录</button>
-        <button type="button" class="btn btn-ghost" style="width:100%;margin-top:9px" data-auth-tab="register">还没有账号？立即免费注册 →</button>`;
-    } else if (authUI.tab === 'register') {
-      bodyHTML = `
-        <div class="auth-hint">免费注册统一账号，立即同步至 <b>Windows 客户端</b>，注册即享 ${welcomeGiftStr}。</div>
-        ${msgHTML}
-        ${renderQuickOAuthButtons()}
-        <div style="display:flex;gap:10px;margin-bottom:12px;font-size:12.5px">
-          <button type="button" class="link" data-reg-sub="password" style="${authUI.regSub === 'password' ? 'text-decoration:underline' : 'opacity:.65'}">账号密码快速注册</button>
-          <span style="opacity:.3">|</span>
-          <button type="button" class="link" data-reg-sub="sms" style="${authUI.regSub === 'sms' ? 'text-decoration:underline' : 'opacity:.65'}">手机短信注册</button>
-        </div>
-        ${authUI.regSub === 'password' ? `
-          <div class="field"><label>用户名（3~48 位字母、数字或 _ . -）</label><input id="regUser" placeholder="例如 huahua_creator" autocomplete="username" /></div>
-          <div class="field"><label>登录密码（不少于 6 位）</label><input id="regPass" type="password" placeholder="请设置 6 位以上登录密码" autocomplete="new-password" /></div>
-          <div class="field"><label>确认密码</label><input id="regPass2" type="password" placeholder="再次输入登录密码" autocomplete="new-password" /></div>
-          <div class="field"><label>常用邮箱或昵称（选填）</label><div class="field-row"><input id="regNick" placeholder="展示昵称" /><input id="regEmail" type="email" placeholder="邮箱（选填）" /></div></div>
-          <button type="button" class="btn btn-accent" style="width:100%" id="doRegisterBtn">立即免费注册并登录</button>
-        ` : `
-          ${!smsReady && backend.connected ? `<div class="auth-hint" style="margin-bottom:10px">短信通道尚未开通，建议直接切换「账号密码快速注册」，无需验证码即可立即注册。</div>` : ''}
-          <div class="field"><label>用户名（3~48 位字母、数字或 _ . -）</label><input id="regUser" placeholder="例如 huahua_creator" autocomplete="username" /></div>
-          <div class="field"><label>登录密码（不少于 6 位）</label><input id="regPass" type="password" placeholder="设置登录密码" autocomplete="new-password" /></div>
-          <div class="field"><label>手机号</label><input id="regPhone" placeholder="中国大陆 11 位手机号或 +国际区号" /></div>
-          <div class="field"><label>短信验证码</label><div class="field-row"><input id="regSms" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位验证码" maxlength="6" /><button type="button" class="btn btn-soft btn-sm" data-send-sms="register" ${authUI.smsCooldown > 0 ? 'disabled' : ''}>${authUI.smsCooldown > 0 ? authUI.smsCooldown + 's' : '获取验证码'}</button></div></div>
-          <div class="field"><label>昵称（选填）</label><input id="regNick" placeholder="展示在协作画布与聊天室的昵称" /></div>
-          <button type="button" class="btn btn-accent" style="width:100%" id="doRegisterBtn">注册并立即登录</button>
-        `}
-        <button type="button" class="btn btn-ghost" style="width:100%;margin-top:9px" data-auth-tab="login">已有账号？返回登录</button>`;
-    } else {
-      // 微信扫码 + 强制绑手机
-      if (!backend.connected) {
-        bodyHTML = `<div class="auth-hint">微信扫码服务暂未就绪，请先使用账号密码或稍后再试。</div>${msgHTML}<button type="button" class="btn btn-ghost" style="width:100%" data-auth-tab="register">使用账号密码免费注册 →</button>`;
-      } else if (authUI.wxNeedBind) {
-        bodyHTML = `
-          <div class="auth-hint">✓ 微信授权成功（<b>${esc(authUI.wxNickname || '微信用户')}</b>）！请完成手机号绑定以同步桌面客户端与统一账单。</div>
-          ${msgHTML}
-          <div class="field"><label>手机号</label><input id="wxBindPhone" placeholder="输入 11 位手机号或 +国际区号" /></div>
-          <div class="field"><label>短信验证码</label><div class="field-row"><input id="wxBindSms" placeholder="6 位验证码" maxlength="6" /><button type="button" class="btn btn-soft btn-sm" data-send-sms="bind_phone" ${authUI.smsCooldown > 0 ? 'disabled' : ''}>${authUI.smsCooldown > 0 ? authUI.smsCooldown + 's' : '获取验证码'}</button></div></div>
-          <div class="field"><label>设置登录密码（选填，便于后续密码登录）</label><input id="wxBindPass" type="password" placeholder="可选，6 位以上" /></div>
-          <button type="button" class="btn btn-accent" style="width:100%" id="doWxBindBtn">完成绑定并登录</button>`;
-      } else {
-        const wxHint = authUI.wxMode === 'official'
-          ? '请使用微信「扫一扫」扫描下方二维码，授权后自动同步账号'
-          : (authUI.wxMockAvailable
-            ? '微信扫码联调演示模式已开启，可点击下方按钮体验扫码流程'
-            : '微信扫码登录通道正在配置中，请先使用「账号密码快速注册」或 Google 邮箱一键登录。');
-        const safeWxHref = authUI.wxMode === 'official' ? safeHttpUrl(authUI.wxAuthorizeUrl) : '';
-        bodyHTML = `
-          <div class="auth-hint">使用微信扫描二维码快速登录，官网与 Windows 客户端账号权益实时合一。</div>
-          ${msgHTML}
-          <div class="wx-box">
-            ${authUI.wxMode === 'official' || authUI.wxMockAvailable
-              ? `<div class="wx-qr-frame">${authUI.wxQrImg ? `<img src="${authUI.wxQrImg}" alt="微信登录二维码" />` : '<span style="color:#666;font-size:12px">正在生成二维码…</span>'}</div>`
-              : `<div style="font-size:34px;margin-bottom:8px">💬</div>`}
-            <p style="font-size:12.5px;color:var(--muted);margin-bottom:12px;line-height:1.55">${wxHint}</p>
-            <div style="display:flex;justify-content:center;flex-wrap:wrap;gap:8px">
-              ${authUI.wxMode === 'official' || authUI.wxMockAvailable ? `<button type="button" class="btn btn-ghost btn-sm" id="refreshWxQrBtn">刷新二维码</button>` : `<button type="button" class="btn btn-accent btn-sm" data-auth-tab="register">账号密码免费注册</button><button type="button" class="btn btn-ghost btn-sm" data-auth-tab="login">返回账号登录</button>`}
-              ${safeWxHref ? `<a class="btn btn-accent btn-sm" href="${esc(safeWxHref)}" target="_blank" rel="noopener noreferrer">新窗口微信扫码</a>` : ''}
-              ${authUI.wxMockAvailable ? `<button type="button" class="btn btn-accent btn-sm" id="mockWxScanBtn">体验模拟扫码</button>` : ''}
-            </div>
-          </div>`;
-      }
-    }
-
+        <div class="field"><label for="loginAccount">邮箱或用户名</label><input id="loginAccount" placeholder="请输入邮箱或用户名" autocomplete="username" /></div>
+        <div class="field"><label for="loginPassword">登录密码</label><input id="loginPassword" type="password" placeholder="请输入密码" autocomplete="current-password" /></div>
+        <button type="button" id="doLoginBtn" class="btn btn-accent" style="width:100%">登录</button>
+        ${backend.portalInfo?.googleEnabled ? '<button class="oauth-btn oauth-btn-google" style="width:100%;margin-top:12px" id="quickGoogleLoginBtn">'+GOOGLE_G_SVG+'使用 Google 登录</button>' : ''}
+        <div style="display:flex;justify-content:space-between;margin-top:18px"><a class="link" href="register.html?bind=1">老账号绑定邮箱</a><a class="link" href="register.html">注册新账号</a></div>`;
     authCard.innerHTML = `<button type="button" class="icon-btn drawer-close" data-auth-close aria-label="关闭">✕</button>
       <div class="auth-brand">
         <span class="auth-brand-icon"><img src="assets/brand/huahua-logo-128.png?v=20261209b" width="56" height="56" alt="" draggable="false" /></span>
@@ -1875,88 +1756,8 @@
         <p>短剧与 AI 漫剧创作工作台</p>
       </div>
       <div class="auth-panel">
-      <div class="auth-tabs auth-tabs-line" role="tablist">
-        <button type="button" class="${authUI.tab === 'login' ? 'active' : ''}" data-auth-tab="login"><svg viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3m-4 4 3 3m-6-1 2 2"/></svg>账号登录</button>
-        <button type="button" class="${authUI.tab === 'register' ? 'active' : ''}" data-auth-tab="register"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6m-3-3h6"/></svg>注册绑定</button>
-        <button type="button" class="${authUI.tab === 'wechat' ? 'active' : ''}" data-auth-tab="wechat"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg>微信登录</button>
-      </div>
       ${bodyHTML}
       </div>`;
-  }
-
-  function startSmsCooldown(sec) {
-    clearInterval(authUI.smsTimer);
-    authUI.smsCooldown = sec || 60;
-    authUI.smsTimer = setInterval(() => {
-      authUI.smsCooldown--;
-      if (authUI.smsCooldown <= 0) {
-        clearInterval(authUI.smsTimer);
-        authUI.smsCooldown = 0;
-      }
-      if (authModal.classList.contains('show') && !auth.user) {
-        $$('[data-send-sms]', authCard).forEach(b => {
-          b.disabled = authUI.smsCooldown > 0;
-          b.textContent = authUI.smsCooldown > 0 ? authUI.smsCooldown + 's' : '获取验证码';
-        });
-      }
-    }, 1000);
-  }
-
-  async function pollWeChatStateOnce(st) {
-    if (!st) return false;
-    const pr = await apiFetch('/api/v1/portal/auth/wechat/poll?state=' + encodeURIComponent(st));
-    if (!pr.ok || !pr.data) return true;
-    const status = pr.data.status;
-    if (status === 'need_bind_phone' && pr.data.bindToken) {
-      clearWxPolling();
-      authUI.tab = 'wechat';
-      authUI.wxNeedBind = true;
-      authUI.wxBindToken = pr.data.bindToken;
-      authUI.wxNickname = pr.data.wechatProfile?.nickname || '微信创作者';
-      renderAuthModal();
-      return false;
-    } else if (status === 'authenticated' && (pr.data.accessToken || pr.data.token)) {
-      clearWxPolling();
-      await finishAuthLogin(pr.data.accessToken || pr.data.token, pr.data.user);
-      return false;
-    } else if (status === 'expired') {
-      clearWxPolling();
-      authUI.err = '二维码已过期，请点击刷新二维码重试';
-      renderAuthModal();
-      return false;
-    }
-    return true;
-  }
-
-  async function startWeChatQR() {
-    clearWxPolling();
-    authUI.wxNeedBind = false;
-    authUI.wxQrImg = '';
-    authUI.wxAuthorizeUrl = '';
-    authUI.err = '';
-    renderAuthModal();
-    const res = await apiFetch('/api/v1/portal/auth/wechat/qr', {
-      json: { clientChannel: 'web', returnTo: '/website/' }
-    });
-    if (!res.ok || !res.data || !res.data.state) {
-      authUI.err = res.error || '生成微信二维码失败';
-      renderAuthModal();
-      return;
-    }
-    authUI.wxState = res.data.state;
-    authUI.wxMode = res.data.mode || 'dev_mock';
-    authUI.wxAuthorizeUrl = res.data.authorizeUrl || '';
-    authUI.wxMockAvailable = !!res.data.mockAvailable;
-    authUI.wxQrImg = svgToSafeImgSrc(res.data.qrSvg);
-    renderAuthModal();
-
-    authUI.wxPollTimer = setInterval(async () => {
-      if (!authModal.classList.contains('show') || authUI.tab !== 'wechat' || !authUI.wxState) {
-        clearWxPolling();
-        return;
-      }
-      await pollWeChatStateOnce(authUI.wxState);
-    }, 2000);
   }
 
   function expectedBackendOrigin() {
@@ -2010,8 +1811,7 @@
     const params = new URLSearchParams(location.search);
     const oauthCode = (params.get('oauth_code') || '').trim();
     const oauthError = (params.get('oauth_error') || '').trim();
-    const wechatState = (params.get('wechat_state') || '').trim();
-    if (!oauthCode && !oauthError && !wechatState) return;
+    if (!oauthCode && !oauthError) return;
     handledIncomingOAuth = true;
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* ignore */ }
     if (oauthCode) {
@@ -2021,19 +1821,8 @@
       openAuthModal('login');
       authUI.err = oauthError;
       renderAuthModal();
-    } else if (wechatState) {
-      openAuthModal('wechat');
-      authUI.wxState = wechatState;
-      authUI.okMsg = '正在确认微信授权状态…';
-      renderAuthModal();
-      const cont = await pollWeChatStateOnce(wechatState);
-      if (cont && authUI.wxState) {
-        clearWxPolling();
-        authUI.wxPollTimer = setInterval(() => pollWeChatStateOnce(authUI.wxState), 2000);
-      }
     }
   }
-
   window.addEventListener('message', async e => {
     if (e.origin !== expectedBackendOrigin()) return;
     const data = e.data;
@@ -2047,12 +1836,8 @@
         if (authModal.classList.contains('show')) renderAuthModal();
         else toast(data.error, '⚠', 3800);
       }
-    } else if (data.type === 'huahua:wechat:state' && data.state) {
-      authUI.wxState = data.state;
-      await pollWeChatStateOnce(data.state);
     }
   });
-
   async function finishAuthLogin(token, user) {
     auth.token = token;
     auth.user = user;
@@ -2076,22 +1861,7 @@
     if (e.target.closest('[data-auth-close]')) return closeAuthModal();
 
     const tabBtn = e.target.closest('[data-auth-tab]');
-    if (tabBtn) {
-      authUI.tab = tabBtn.dataset.authTab;
-      if (authUI.tab === 'register' && backend.portalInfo?.smsConfigured) authUI.regSub = 'sms';
-      authUI.err = ''; authUI.okMsg = '';
-      clearWxPolling();
-      renderAuthModal();
-      if (authUI.tab === 'wechat' && backend.connected) startWeChatQR();
-      return;
-    }
-
-    const subBtn = e.target.closest('[data-login-sub]');
-    if (subBtn) { authUI.loginSub = subBtn.dataset.loginSub; authUI.err = ''; renderAuthModal(); return; }
-
-    const regSubBtn = e.target.closest('[data-reg-sub]');
-    if (regSubBtn) { authUI.regSub = regSubBtn.dataset.regSub; authUI.err = ''; authUI.okMsg = ''; renderAuthModal(); return; }
-
+    if(tabBtn){openAuthModal(tabBtn.dataset.authTab);return;}
     const billFilterBtn = e.target.closest('[data-bill-filter]');
     if (billFilterBtn) { authUI.billFilter = billFilterBtn.dataset.billFilter; renderAuthModal(); return; }
 
@@ -2138,46 +1908,11 @@
       return;
     }
 
-    const smsBtn = e.target.closest('[data-send-sms]');
-    if (smsBtn) {
-      if (!backend.connected) { authUI.err = '当前无法发送短信验证码，请稍后再试'; renderAuthModal(); return; }
-      const scene = smsBtn.dataset.sendSms;
-      const phoneInput = scene === 'register' ? $('#regPhone') : scene === 'bind_phone' ? $('#wxBindPhone') : $('#loginPhone');
-      const phone = (phoneInput?.value || '').trim();
-      if (!phone) { authUI.err = '请先输入手机号'; renderAuthModal(); return; }
-      smsBtn.disabled = true;
-      const form = phoneInput.closest('.field') || phoneInput.parentElement;
-      const res = await apiFetch('/api/v1/portal/sms/send', { json: { phone, scene } });
-      if (!smsBtn.isConnected) return;
-      smsBtn.disabled = false;
-      if (res.ok && res.data) {
-        authUI.err = '';
-        authUI.okMsg = res.data.devHint || `验证码已发送至 ${res.data.phoneMasked || phone}（5 分钟有效）`;
-        startSmsCooldown(res.data.cooldownSec || 60);
-
-      } else {
-        authUI.err = res.error || '验证码发送失败';
-
-      }
-      let notice = form.querySelector('[role=status]');
-      if (!notice) {
-        notice = document.createElement('div');
-        notice.setAttribute('role','status');
-        notice.className = 'auth-hint';
-        form.appendChild(notice);
-      }
-      notice.textContent = authUI.err || authUI.okMsg;
-      if (res.ok) $('#regSms, #loginSmsCode, #wxBindSms')?.focus();
-      return;
-    }
-
     if (e.target.closest('#doLoginBtn')) {
       if (!backend.connected) { authUI.err = '登录服务暂时不可用，请稍后刷新页面重试'; renderAuthModal(); return; }
-      const payload = authUI.loginSub === 'sms'
-        ? { loginType: 'sms', phone: ($('#loginPhone')?.value || '').trim(), smsCode: ($('#loginSmsCode')?.value || '').trim() }
-        : { loginType: 'password', account: ($('#loginAccount')?.value || '').trim(), password: $('#loginPassword')?.value || '' };
+      const payload = { loginType: 'password', account: ($('#loginAccount')?.value || '').trim(), password: $('#loginPassword')?.value || '' };
       let res = await apiFetch('/api/v1/portal/auth/login', { json: payload });
-      if (!res.ok && res.status === 404 && authUI.loginSub === 'password') {
+      if (!res.ok && res.status === 404) {
         res = await apiFetch('/api/v1/auth/login', { json: { username: payload.account, password: payload.password } });
       }
       if (res.ok && res.data && (res.data.accessToken || res.data.token)) {
@@ -2189,87 +1924,9 @@
       return;
     }
 
-    if (e.target.closest('#doRegisterBtn')) {
-      if (!backend.connected) { authUI.err = '注册服务暂时不可用，请稍后刷新页面重试'; renderAuthModal(); return; }
-      if (authUI.regSub === 'password') {
-        const username = ($('#regUser')?.value || '').trim();
-        const password = $('#regPass')?.value || '';
-        const password2 = $('#regPass2')?.value || '';
-        const displayName = ($('#regNick')?.value || '').trim();
-        const email = ($('#regEmail')?.value || '').trim();
-        if (!username) { authUI.err = '请输入用户名（3~48 位字母、数字或 _ . -）'; renderAuthModal(); return; }
-        if (password.length < 6) { authUI.err = '登录密码长度不能少于 6 位'; renderAuthModal(); return; }
-        if (password !== password2) { authUI.err = '两次输入的密码不一致，请重新核对'; renderAuthModal(); return; }
-        const res = await apiFetch('/api/v1/portal/auth/quick-register', {
-          json: { username, password, displayName, email }
-        });
-        if (res.ok && res.data && (res.data.accessToken || res.data.token)) {
-          await finishAuthLogin(res.data.accessToken || res.data.token, res.data.user);
-        } else {
-          authUI.err = res.error || '注册失败，请检查填写内容';
-          renderAuthModal();
-        }
-        return;
-      }
-      const payload = {
-        username: ($('#regUser')?.value || '').trim(),
-        password: $('#regPass')?.value || '',
-        phone: ($('#regPhone')?.value || '').trim(),
-        smsCode: ($('#regSms')?.value || '').trim(),
-        displayName: ($('#regNick')?.value || '').trim()
-      };
-      const res = await apiFetch('/api/v1/portal/auth/register', { json: payload });
-      if (res.ok && res.data && (res.data.accessToken || res.data.token)) {
-        await finishAuthLogin(res.data.accessToken || res.data.token, res.data.user);
-      } else {
-        authUI.err = res.error || '注册失败，请检查填写内容';
-        renderAuthModal();
-      }
-      return;
-    }
-
-    if (e.target.closest('#refreshWxQrBtn')) { startWeChatQR(); return; }
-    if (e.target.closest('#mockWxScanBtn') && authUI.wxState) {
-      const res = await apiFetch('/api/v1/portal/auth/wechat/mock-scan', { json: { state: authUI.wxState, action: 'confirm', nickname: '金渐层微信测试号' } });
-      if (res.ok && res.data) {
-        if (res.data.status === 'need_bind_phone' && res.data.bindToken) {
-          clearWxPolling();
-          authUI.wxNeedBind = true;
-          authUI.wxBindToken = res.data.bindToken;
-          authUI.wxNickname = res.data.wechatProfile?.nickname || '金渐层微信测试号';
-          renderAuthModal();
-        } else if (res.data.status === 'authenticated' && (res.data.accessToken || res.data.token)) {
-          clearWxPolling();
-          await finishAuthLogin(res.data.accessToken || res.data.token, res.data.user);
-        }
-      } else {
-        authUI.err = res.error || '模拟扫码未启用';
-        renderAuthModal();
-      }
-      return;
-    }
-
-    if (e.target.closest('#doWxBindBtn')) {
-      const payload = {
-        bindToken: authUI.wxBindToken,
-        phone: ($('#wxBindPhone')?.value || '').trim(),
-        smsCode: ($('#wxBindSms')?.value || '').trim(),
-        password: $('#wxBindPass')?.value || ''
-      };
-      const res = await apiFetch('/api/v1/portal/auth/wechat/bind-phone', { json: payload });
-      if (res.ok && res.data && (res.data.accessToken || res.data.token)) {
-        await finishAuthLogin(res.data.accessToken || res.data.token, res.data.user);
-      } else {
-        authUI.err = res.error || '绑定手机号失败';
-        renderAuthModal();
-      }
-    }
   });
   authModal.addEventListener('keydown', e => {
-    if (e.key !== 'Enter') return;
-    if (e.target.id === 'loginAccount' || e.target.id === 'loginPassword' || e.target.id === 'loginSmsCode') { e.preventDefault(); $('#doLoginBtn')?.click(); }
-    else if (e.target.id === 'regUser' || e.target.id === 'regPass' || e.target.id === 'regPass2' || e.target.id === 'regEmail' || e.target.id === 'regSms' || e.target.id === 'regNick') { e.preventDefault(); $('#doRegisterBtn')?.click(); }
-    else if (e.target.id === 'wxBindSms' || e.target.id === 'wxBindPass') { e.preventDefault(); $('#doWxBindBtn')?.click(); }
+    if (e.key === 'Enter' && ['loginAccount','loginPassword'].includes(e.target.id)) {e.preventDefault();$('#doLoginBtn')?.click();}
   });
 
   /* ───────── 网页收银台（对接真实 /api/v1/portal/pay/create + /api/v1/payment/qr） ───────── */
@@ -2707,94 +2364,8 @@
   refreshAllViews();
   probeAndSync(false);
 
-  /* ───────── 本机码 · 官网获取注册绑定验证码 ───────── */
-  (function initMachineVerifyWidget() {
-    const form = $('#mvForm');
-    const input = $('#mvMachineInput');
-    const issueBtn = $('#mvIssueBtn');
-    const resultBox = $('#mvResultBox');
-    const codeOut = $('#mvCodeOut');
-    const copyBtn = $('#mvCopyBtn');
-    const msgEl = $('#mvMsg');
-    if (!form || !input) return;
-
-    const params = new URLSearchParams(location.search);
-    const qMid = (params.get('machineId') || '').trim();
-    if (qMid) {
-      input.value = qMid.toUpperCase();
-    }
-    if (location.hash === '#machine-verify' || qMid) {
-      const sec = document.getElementById('machine-verify');
-      if (sec) {
-        if (sec.tagName === 'DETAILS') sec.open = true;
-        $$('.reveal', sec).forEach(el => el.classList.add('in'));
-        setTimeout(() => sec.scrollIntoView({ behavior: 'smooth', block: 'center' }), 220);
-      }
-    }
-
-    const setMsg = (text, isErr) => {
-      if (!msgEl) return;
-      msgEl.textContent = text || '';
-      msgEl.style.color = isErr ? '#dc2626' : '#059669';
-    };
-
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const mid = (input.value || '').trim().toUpperCase();
-      if (!mid) {
-        setMsg('请先粘贴客户端显示的本机设备码（如 HHM-...）', true);
-        input.focus();
-        return;
-      }
-      input.value = mid;
-      if (issueBtn) {
-        issueBtn.disabled = true;
-        issueBtn.textContent = '正在匹配生成验证码…';
-      }
-      setMsg('', false);
-      try {
-        const res = await apiFetch('/api/v1/portal/machine-code/issue', {
-          method: 'POST',
-          json: { machineId: mid }
-        });
-        if (!res.ok || !res.data || !res.data.verifyCode) {
-          setMsg(res.error || '生成绑定验证码失败，请确认本机码格式或后端服务已连通', true);
-          return;
-        }
-        const code = String(res.data.verifyCode).trim();
-        if (codeOut) codeOut.textContent = code;
-        if (resultBox) resultBox.hidden = false;
-        setMsg(res.data.message || '注册验证码已生成，请返回客户端输入完成注册（15 分钟内有效）', false);
-        toast('绑定验证码已生成：' + code, '🔐');
-      } finally {
-        if (issueBtn) {
-          issueBtn.disabled = false;
-          issueBtn.textContent = '匹配本机码并生成注册验证码';
-        }
-      }
-    });
-
-    if (copyBtn && codeOut) {
-      copyBtn.addEventListener('click', async () => {
-        const code = (codeOut.textContent || '').trim();
-        if (!code) return;
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(code);
-          }
-          setMsg('已复制验证码：' + code + '，请粘贴到客户端注册页', false);
-          toast('已复制验证码 ' + code, '📋');
-        } catch (err) {
-          setMsg('请手动选中复制验证码：' + code, false);
-        }
-      });
-    }
-  })();
-
-  if (location.hash === '#register-sms') {
-    authUI.regSub = 'sms';
-    openAuthModal('register');
-  }
+  if (['#register','#register-sms','#machine-verify'].includes(location.hash)) location.replace('register.html');
+  if (location.hash === '#login') openAuthModal('login');
   const hashMatch = /^#tool\/(.+)$/.exec(location.hash);
   if (hashMatch) setTimeout(() => openTool(hashMatch[1], false), 300);
 

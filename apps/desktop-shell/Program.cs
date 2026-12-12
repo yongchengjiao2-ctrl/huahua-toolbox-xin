@@ -1776,9 +1776,10 @@ namespace HuahuaToolboxV6
                         }));
                         break;
                     }
-                    case "open_lx_music_sources":
+                    case "sync_music_plugin":
                     {
-                        BeginInvoke(new Action(delegate { HandleOpenLxMusicSources(); }));
+                        string session=JsonHelper.GetString(root,"session","");
+                        BeginInvoke(new Action(delegate {NativeAppsLauncher.SyncManagedMusic(this,session);}));
                         break;
                     }
                     case "pick_runtime_folder":
@@ -3140,15 +3141,6 @@ namespace HuahuaToolboxV6
             msg["play"] = autoPlay;
             PostMessageToMainWebView(msg);
             PushNativeCapabilities("", null);
-        }
-
-        private void HandleOpenLxMusicSources()
-        {
-            NativeAppsLauncher.ShowLxMusicSourceSettingsDialog(this, Icon);
-            var msg = new Dictionary<string, object>();
-            msg["type"] = "lx_music_sources_closed";
-            msg["ok"] = true;
-            PostMessageToMainWebView(msg);
         }
 
         private void HandlePickRuntimeFolder(CoreWebView2 sourceCore, string component, string requestId)

@@ -33,7 +33,7 @@ import {
   openHuahuaFilm,
   openHuahuaWeftcut,
   openLxMusic,
-  openLxMusicSources,
+
   openRealYingce,
   pickRuntimeFolder,
   postDesktopShellMessage,
@@ -254,7 +254,7 @@ const RUNTIME_COMPONENTS: ComponentMetaDef[] = [
   {
     key: "lx-music",
     title: "洛雪音乐桌面端",
-    subtitle: "原版 lx-music-desktop.exe 独立播放器与 10 路音源智能切换管理（联动热歌试听）",
+    subtitle: "原版 lx-music-desktop.exe 独立播放器与 智能播放（联动热歌试听）",
     icon: <Music size={16} />,
     pathPlaceholder: "例如：D:\\Apps\\lx-music 目录（含 lx-music-desktop.exe）",
     mirrorPlaceholder: "粘贴洛雪音乐便携版 ZIP 镜像地址",
@@ -1160,9 +1160,7 @@ export function RuntimeHubPanel() {
                         <Button size="sm" icon={<ExternalLink size={13} />} onClick={() => openLxMusic()}>
                           启动洛雪
                         </Button>
-                        <Button size="sm" variant="ghost" icon={<SlidersHorizontal size={13} />} onClick={() => openLxMusicSources()}>
-                          10 音源
-                        </Button>
+
                       </>
                     )}
                     {inShell && def.key === "libvlc" && (

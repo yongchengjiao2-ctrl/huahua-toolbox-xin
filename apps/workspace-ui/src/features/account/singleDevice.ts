@@ -20,6 +20,7 @@ export function saveCloudSession(base: string, token: string) {
   if (!b || !token) return;
   try {
     localStorage.setItem(KEY, JSON.stringify({ base: b, token }));
+    syncPlayer(b,token);
   } catch {
     /* ignore */
   }
@@ -61,6 +62,12 @@ export function handleSessionReplaced() {
 }
 
 let checking = false;
+let lastPluginCheck=0;
+function syncPlayer(base:string,token:string){
+  if(base!==DEFAULT_OFFICIAL_CLOUD_URL || !token || Date.now()-lastPluginCheck<60000)return;
+  const host=(window as any).chrome?.webview;
+  if(host){lastPluginCheck=Date.now();host.postMessage(JSON.stringify({type:"sync_music_plugin",session:token}));}
+}
 export async function checkSingleDeviceSession(): Promise<void> {
   if (checking) return;
   if (!useConn.getState().token) return;
@@ -72,6 +79,7 @@ export async function checkSingleDeviceSession(): Promise<void> {
       headers: { Authorization: `Bearer ${s.token}` },
       cache: "no-store",
     });
+    if(res.ok)syncPlayer(s.base,s.token);
     if (res.status === 401) {
       let code = "";
       try {

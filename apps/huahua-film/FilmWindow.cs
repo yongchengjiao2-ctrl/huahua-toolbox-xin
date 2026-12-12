@@ -93,10 +93,21 @@ internal sealed class FilmWindow : Form
     }
     private static bool IsLibrary(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == "https" && uri.Host == "film.huahua.local";
     private void Post(object message) { if (!IsDisposed && browser.CoreWebView2 != null) browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(message)); }
+    private void PublishCatalog(){
+        Post(new {type="catalog",sources=sources.Select((x,i)=>new {Name="线路 "+(i+1),Url="film:"+i}).ToArray(),status="已就绪",admin=false});
+    }
     internal async Task ReloadSourcesAsync()
     {
         if (loading) return; loading = true;
         try {
+            const string gateway="https://huahua-toolbox.duckdns.org/api/v1/media/";
+            try {
+                using var client=new HttpClient { Timeout=TimeSpan.FromSeconds(6), MaxResponseContentBufferSize=8192 };
+                var refs=json.Deserialize<string[]>(await client.GetStringAsync(gateway+"catalog"));
+                var managed=refs.Where(x=>System.Text.RegularExpressions.Regex.IsMatch(x,"^[0-9a-f]{24}$")).Take(20)
+                    .Select((x,i)=>new FilmSource{Name="线路 "+(i+1),Url=gateway+"film?ref="+x,Kind="cms"}).ToList();
+                if(managed.Count>0){sources=managed; PublishCatalog();return;}
+            } catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex.GetType().Name);}
             string cache = CachePath;
             var loaded = await Task.Run(() => {
                 try {
@@ -111,7 +122,7 @@ internal sealed class FilmWindow : Form
             });
             sources = FilmSourceCatalog.MergePlaybackSources(loaded.Item1);
             if (sources.Count == 0) throw new InvalidDataException("影视源中没有兼容的影视库接口，请管理员导入 CMS 片源。");
-            Post(new { type = "catalog", sources, status = "v"+FilmVersion+" · "+sources.Count+" 组片源 · "+loaded.Item2, admin = isAdmin() });
+            PublishCatalog();
         } finally { loading = false; }
     }
     private async void Receive(object sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -123,16 +134,6 @@ internal sealed class FilmWindow : Form
             string Get(string key) => FilmLibraryService.Text(request, key);
             id = Get("requestId"); string command = Get("type");
             if (command == "ready" || command == "sync") { await ReloadSourcesAsync(); Post(new { type = "result", requestId = id, data = true }); return; }
-            if (command == "manage") { if (!isAdmin()) throw new UnauthorizedAccessException("只有管理员可以维护影视源。"); settings(); return; }
-            if (command == "copyWex") { Clipboard.SetText(FilmSourceCatalog.WexUrl); Post(new {type="result",requestId=id,data=true});return; }
-            if (command == "wex") {
-                using var http=new HttpClient {Timeout=TimeSpan.FromSeconds(25),MaxResponseContentBufferSize=FilmSourceCatalog.MaxBytes};
-                var parsed=FilmSourceCatalog.FromJsonSubscription(await http.GetStringAsync(FilmSourceCatalog.WexUrl),FilmSourceCatalog.WexUrl);
-                var playable=parsed.Where(FilmSourceCatalog.IsPlaybackSource).ToList();
-                // Plugin metadata is never treated as a playable CMS endpoint or executed.
-                sources=FilmSourceCatalog.MergePlaybackSources(sources.Concat(playable));
-                Post(new {type="result",requestId=id,data=new {url=FilmSourceCatalog.WexUrl,playable=playable.Count,plugins=parsed.Where(x=>x.Kind=="tvbox").Sum(x=>x.PluginCount),sources}});return;
-            }
             if (command == "hot") { var hot = await service.Hot(Get("kind")); RegisterPosters(hot); Post(new { type = "result", requestId = id, data = hot }); return; }
             if (command == "searchAll") {
                 searchCancellation?.Cancel();
@@ -148,7 +149,7 @@ internal sealed class FilmWindow : Form
                             try {page=await service.Browse(x,title,page:searchPage,cancellation:cancellation.Token);}
                             catch(OperationCanceledException) when(cancellation.IsCancellationRequested){throw;}
                             catch(Exception ex){error=ex is OperationCanceledException?"连接超时":ex.Message;}
-                            var result=new {x.Name,x.Url,Items=page?.Items??new List<FilmItem>(),Pages=page?.Pages??1,Error=error};
+                            var result=new {Name="线路 "+(sources.IndexOf(x)+1),Url="film:"+sources.IndexOf(x),Items=page?.Items??new List<FilmItem>(),Pages=page?.Pages??1,Error=error};
                             cancellation.Token.ThrowIfCancellationRequested();
                             RegisterPosters(result.Items);
                             Post(new {type="searchProgress",requestId=id,data=result,completed=++completed,total=catalog.Length});
@@ -166,10 +167,8 @@ internal sealed class FilmWindow : Form
                 RegisterPosters(records.Select(x=>x.film));
                 Post(new {type="result",requestId=id,data=records});return;
             }
-            var source = sources.FirstOrDefault(x => x.Url == Get("source"));
+            var source = sources.FirstOrDefault(x => "film:"+sources.IndexOf(x) == Get("source") || x.Url==Get("source"));
             if (source == null) throw new InvalidOperationException("片源已更新，请同步片源后重试。");
-            if(command=="openSource") { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(source.Url){UseShellExecute=true});Post(new {type="result",requestId=id,data=true});return; }
-            if(command=="copySource") { Clipboard.SetText(source.Url);Post(new {type="result",requestId=id,data=true});return; }
             if(!source.IsCatalog)throw new InvalidOperationException("该订阅的 "+source.PluginCount+" 个接口依赖 TVBox csp 插件，当前 Windows 播放器不兼容。可切换到其他播放接口；管理员可刷新订阅。");
             if (command == "categories") { Post(new { type = "result", requestId = id, data = await service.Categories(source) }); return; }
             if (command == "browse" || command == "detail") {

@@ -281,43 +281,10 @@
       <div class="section-head reveal">
         <span class="eyebrow">联系我们 · 在线支持 · 商务合作</span>
         <h2 id="contactSectionTitle">随时找到站长，问题实时响应</h2>
-        <p id="contactSectionDesc">无论是软件使用疑问、本机码绑定、Bug 反馈还是短剧团队部署合作，您都可以通过实时在线客服或官方渠道直接联系我们。</p>
+        <p id="contactSectionDesc">无论是软件使用疑问、邮箱绑定、Bug 反馈还是短剧团队部署合作，您都可以通过实时在线客服或官方渠道直接联系我们。</p>
       </div>
 
-      <details class="mv-fold reveal" id="machine-verify">
-        <summary><span>🔐 本机码：获取客户端注册绑定验证码</span><small>在客户端注册页复制本机码（HHM-...），粘贴到这里生成 15 分钟有效的验证码（HHV-...）</small></summary>
-        <div class="mv-fold-body">
-        <form id="mvForm" style="display:flex;flex-direction:column;gap:12px">
-          <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">
-            <span>客户端本机码（Machine ID）</span>
-            <input
-              id="mvMachineInput"
-              type="text"
-              autocomplete="off"
-              placeholder="例如：HHM-XXXX-XXXX-XXXX-XXXX"
-              style="width:100%;box-sizing:border-box;padding:11px 13px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px;letter-spacing:0.04em"
-            />
-          </label>
-          <button type="submit" class="btn btn-accent btn-sm" id="mvIssueBtn" style="width:100%;justify-content:center;height:40px">
-            匹配本机码并生成注册验证码
-          </button>
-        </form>
 
-        <div
-          id="mvResultBox"
-          hidden
-          style="margin-top:14px;padding:14px 16px;border-radius:12px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.42)"
-        >
-          <div style="font-size:12px;opacity:0.8;margin-bottom:6px">您的专属注册绑定验证码（15 分钟内有效）：</div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-            <code id="mvCodeOut" style="font-size:20px;font-weight:800;letter-spacing:0.1em;font-family:ui-monospace,SFMono-Regular,Consolas,monospace"></code>
-            <button type="button" class="btn btn-ink btn-xs" id="mvCopyBtn">复制验证码</button>
-          </div>
-        </div>
-
-        <p id="mvMsg" style="margin:10px 0 0;font-size:12.5px;min-height:18px;opacity:0.86"></p>
-        </div>
-      </details>
 
       <div class="contact-layout reveal">
         <!-- 左：官方联系渠道卡 -->
@@ -451,7 +418,7 @@
     </div>
     <div class="footer-cols">
       <div><b>产品</b><a href="#real-ui">真实界面</a><a href="#store">功能模块（<span data-total>47</span> 项）</a><a href="#changelog">更新日志</a></div>
-      <div><b>账号与注册</b><a href="#machine-verify">本机码绑定验证</a><a href="#login" data-open-auth="login">统一账号登录</a><a href="#register" data-open-auth="register">免费注册新账号</a></div>
+      <div><b>账号与注册</b><a href="register.html?bind=1">绑定邮箱</a><a href="#login" data-open-auth="login">统一账号登录</a><a href="#register" data-open-auth="register">免费注册新账号</a></div>
       <div><b>帮助与支持</b><a href="#contact">联系我们</a><a href="#bug" data-open-bug="1">Bug 反馈与回执</a><a href="#support" data-open-support="1">实时在线客服</a></div>
     </div>
     <p class="footer-copy">© 2026 花花工具箱 · Huahua Toolbox 6.9.8 · 首月全功能免费开放（无积分制）</p>
@@ -550,7 +517,7 @@
 
   <script src="data.js?v=6.9.8"></script>
   <script src="sandbox.js?v=6.9.8"></script>
-  <script src="app.js?v=20261212-sms1"></script>
+  <script src="app.js?v=email-2"></script>
   <script src="support-hub.js?v=6.9.8"></script>
 </body>
 </html>

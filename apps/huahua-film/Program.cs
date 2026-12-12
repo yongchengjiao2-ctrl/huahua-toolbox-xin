@@ -95,8 +95,8 @@ internal static class Program
         FilmWindow mainWindow = null;
         mainWindow = new FilmWindow(
             File.Exists(userSourcesPath) ? userSourcesPath : bundledSources,
-            () => true,
-            () => ShowFilmSourceSettings(mainWindow, userSourcesPath, bundledSources),
+            () => false,
+            () => {},
             profileDir);
 
         Application.Run(mainWindow);

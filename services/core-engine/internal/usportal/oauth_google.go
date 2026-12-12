@@ -333,7 +333,7 @@ func (s *Service) buildAdminOAuthView(publicOrigin string) map[string]any {
 	if origin == "" {
 		origin = strings.TrimRight(strings.TrimSpace(s.cfg.PublicURL), "/")
 	}
-	wx := s.effectiveWeChatConfig(origin)
+
 	gg := s.effectiveGoogleConfig(origin)
 
 	var updatedBy string
@@ -353,18 +353,6 @@ func (s *Service) buildAdminOAuthView(publicOrigin string) map[string]any {
 		"publicOrigin": origin,
 		"updatedBy":    updatedBy,
 		"updatedAt":    updatedAt,
-		"wechat": map[string]any{
-			"enabled":              wx.Enabled,
-			"appId":                wx.AppID,
-			"hasSecret":            wx.AppSecret != "",
-			"secretMasked":         payment.MaskSecretValue(wx.AppSecret),
-			"redirectUri":          wx.RedirectURI,
-			"effectiveRedirectUri": wx.EffectiveRedirectURI,
-			"devMock":              wx.DevMock,
-			"configured":           wx.Configured,
-			"officialReady":        wx.Enabled && wx.Configured,
-			"source":               wx.Source,
-		},
 		"google": map[string]any{
 			"enabled":              gg.Enabled,
 			"clientId":             gg.ClientID,
@@ -403,11 +391,9 @@ func (s *Service) handleAdminOAuthConfig(w http.ResponseWriter, r *http.Request)
 			writePortalErr(w, newPortalError(http.StatusInternalServerError, ErrCodeInvalidRequest, "OAuth 加密配置存储未初始化", nil))
 			return
 		}
-		if req.WeChat != nil && req.WeChat.RedirectURI != nil {
-			if err := validateSafeOAuthRedirectURI(*req.WeChat.RedirectURI); err != nil {
-				writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "微信回调地址 "+err.Error(), nil))
-				return
-			}
+		if req.WeChat != nil {
+			mailError(w, 410, "已停用该登录方式")
+			return
 		}
 		if req.Google != nil && req.Google.RedirectURI != nil {
 			if err := validateSafeOAuthRedirectURI(*req.Google.RedirectURI); err != nil {
@@ -417,30 +403,6 @@ func (s *Service) handleAdminOAuthConfig(w http.ResponseWriter, r *http.Request)
 		}
 
 		s.oauthCfg.mu.Lock()
-		if req.WeChat != nil {
-			if req.WeChat.AppID != nil {
-				s.oauthCfg.values.WeChatAppID = strings.TrimSpace(*req.WeChat.AppID)
-			}
-			if req.WeChat.ClearSecret {
-				s.oauthCfg.values.WeChatAppSecret = ""
-			} else if req.WeChat.AppSecret != nil {
-				sec := strings.TrimSpace(*req.WeChat.AppSecret)
-				if sec != "" && sec != payment.KeepExistingSecretToken {
-					s.oauthCfg.values.WeChatAppSecret = sec
-				}
-			}
-			if req.WeChat.RedirectURI != nil {
-				s.oauthCfg.values.WeChatRedirectURI = strings.TrimSpace(*req.WeChat.RedirectURI)
-			}
-			if req.WeChat.Enabled != nil {
-				s.oauthCfg.values.WeChatEnabled = *req.WeChat.Enabled
-				s.oauthCfg.values.WeChatEnabledSet = true
-			}
-			if req.WeChat.DevMock != nil {
-				s.oauthCfg.values.WeChatDevMock = *req.WeChat.DevMock
-				s.oauthCfg.values.WeChatDevMockSet = true
-			}
-		}
 		if req.Google != nil {
 			if req.Google.ClientID != nil {
 				s.oauthCfg.values.GoogleClientID = strings.TrimSpace(*req.Google.ClientID)
@@ -1016,6 +978,11 @@ func parseGoogleProfileMap(raw map[string]any) (*GoogleUserProfile, error) {
 }
 
 func (s *Service) completeGoogleLogin(ctx context.Context, profile *GoogleUserProfile, rawMachineID, clientIP string) (*AuthSuccessResponse, error) {
+	if profile == nil || !profile.EmailVerified || normalizedEmail(profile.Email) == "" {
+		return nil, newPortalError(403, ErrCodeGoogleOAuthFailed, "需要 Google 已验证的邮箱", nil)
+	}
+	s.mail.accounts.Lock()
+	defer s.mail.accounts.Unlock()
 	now := s.now()
 	machineID := strings.TrimSpace(rawMachineID)
 	if machineID != "" && s.cfg.Licensing != nil {
@@ -1084,6 +1051,9 @@ func (s *Service) completeGoogleLogin(ctx context.Context, profile *GoogleUserPr
 	if existingUser, found, err := s.store.GetUserByEmail(ctx, profile.Email); err != nil {
 		return nil, err
 	} else if found && existingUser != nil {
+		if !existingUser.EmailVerified {
+			return nil, newPortalError(409, ErrCodeGoogleAlreadyBound, "请先使用原账号补绑邮箱", nil)
+		}
 		if existingUser.Status != "active" {
 			return nil, newPortalError(http.StatusForbidden, ErrCodeAccountDisabled, "该邮箱对应的账号已被禁用，请联系管理员", nil)
 		}

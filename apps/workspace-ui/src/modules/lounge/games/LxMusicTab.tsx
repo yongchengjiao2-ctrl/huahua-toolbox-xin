@@ -23,7 +23,7 @@ import {
   openInExplorer,
   lxMusicControl,
   openLxMusic,
-  openLxMusicSources,
+
   pickRuntimeFolder,
   type NativeCapabilities,
 } from "@/core/desktop";
@@ -316,11 +316,6 @@ export function LxMusicTab({
                 <Badge tone={detected ? "success" : "info"} dot>
                   {detected ? (st?.running ? `洛雪运行中 · PID ${st.pid}` : "内置洛雪已就绪") : "在线试听模式"}
                 </Badge>
-                {st?.bootstrapDetected && (
-                  <Badge tone="accent" icon={<ShieldCheck size={12} />}>
-                    10 音源自动聚合
-                  </Badge>
-                )}
               </div>
               <p className={s.musicHeroSub}>
                 直接搜歌或点击下方爆款短剧 BGM，即刻联动本机内置洛雪音乐搜索播放，并同步开启内置音频试听。
@@ -332,18 +327,6 @@ export function LxMusicTab({
             <Button variant="primary" icon={<ExternalLink size={14} />} loading={launching} onClick={handleLaunch}>
               一键启动洛雪音乐
             </Button>
-            {inShell && (
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={<Settings2 size={14} />}
-                onClick={() => {
-                  if (!openLxMusicSources()) toast.warning("请在桌面客户端中打开 10 音源管理对话框");
-                }}
-              >
-                音源管理
-              </Button>
-            )}
             <Button size="sm" variant="secondary" icon={<FolderOpen size={14} />} loading={mounting} onClick={handleMount}>
               挂载目录
             </Button>
@@ -609,14 +592,14 @@ export function LxMusicTab({
               ["数据目录 (HUAHUA_MUSIC_DATA)", dataDir],
               [
                 "花花集成引导 (huahua-bootstrap.cjs)",
-                st?.bootstrapDetected ? "已检测 · 自动挂载 10 源聚合与本地下载" : "标准版 / 未检测",
+                st?.bootstrapDetected ? "已检测" : "标准版 / 未检测",
               ],
               ["程序体积", st?.exeSizeBytes ? fmtBytes(st.exeSizeBytes) : detected ? "已就绪" : "—"],
             ]}
           />
           {!detected && (
             <Alert tone="warning" style={{ marginTop: 10 }} title="未在默认目录检测到 lx-music-desktop.exe">
-              在线试听功能可直接使用；如需完整无损下载与 10 音源聚合，点击上方「挂载目录」选择本机 <code>tools\lx-music</code> 即可。
+              在线试听功能可直接使用；如需完整无损下载，点击上方「挂载目录」选择本机 <code>tools\lx-music</code> 即可。
             </Alert>
           )}
         </div>

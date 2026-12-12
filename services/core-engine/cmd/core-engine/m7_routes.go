@@ -181,7 +181,7 @@ func registerM7Routes(
 	authSvc *auth.Service,
 	memberEngine *membership.Engine,
 	licEng *licensing.Engine,
-	siteAdminSvc *siteadmin.Service,
+	siteAdminSvc *siteadmin.Service, needsEmail func(string) bool,
 ) {
 	// 1. POST /api/v1/license/handshake
 	mux.HandleFunc("/api/v1/license/handshake", func(w http.ResponseWriter, r *http.Request) {
@@ -321,6 +321,10 @@ func registerM7Routes(
 				})
 			}
 			writeErr(w, auth.HTTPStatusFromError(lErr), lErr.Error())
+			return
+		}
+		if user.Role != auth.RoleAdmin && needsEmail(user.ID) {
+			writeErr(w, 403, "请先在官网使用原账号补绑邮箱")
 			return
 		}
 		if bErr := licEng.ValidateAndBindAccountMachine(user.ID, user.Username, machineID, user.Role == auth.RoleAdmin, req.ClientIP); bErr != nil {

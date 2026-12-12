@@ -1,15 +1,16 @@
 import { useState } from "react";
-import { Copy, KeyRound, LogOut, QrCode, UserPlus } from "lucide-react";
+import { Copy, KeyRound, LogOut, UserPlus } from "lucide-react";
 import { authMediaUrl, useConn } from "@/core/conn";
 import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
 import { Alert, Avatar, Badge, Button, Dialog, Tabs, toast } from "@/ui";
-import { MachineRegisterForm, PasswordForm, WechatLoginPanel } from "./AuthForms";
-import { logoutRemote } from "./portal";
+import { PasswordForm } from "./AuthForms";
+import { DEFAULT_OFFICIAL_CLOUD_URL,apiBase } from "@/core/conn";
+import { openWebPortalEntry, logoutRemote } from "./portal";
 import s from "./account.module.css";
 
-type AuthTab = "password" | "register" | "wechat";
+type AuthTab = "password" | "register";
 
 export interface AuthCardProps {
   notice?: string;
@@ -79,16 +80,18 @@ export function AuthCard({ notice, onSuccess, showCurrentUser = false }: AuthCar
         className={s.compactTabs}
         items={[
           { value: "password", label: "账号登录", icon: <KeyRound /> },
-          { value: "register", label: "注册绑定", icon: <UserPlus /> },
-          { value: "wechat", label: "微信登录", icon: <QrCode /> },
+          { value: "register", label: "邮箱注册", icon: <UserPlus /> },
         ]}
       />
 
       {authTab === "password" && (
         <PasswordForm onSwitchToRegister={() => setAuthTab("register")} onSuccess={onSuccess} />
       )}
-      {authTab === "register" && <MachineRegisterForm onSuccess={onSuccess} />}
-      {authTab === "wechat" && <WechatLoginPanel onSuccess={onSuccess} />}
+      {authTab === "register" && <div className={s.stackSm}>
+        <Button onClick={()=>openWebPortalEntry("/website/register.html",apiBase()||DEFAULT_OFFICIAL_CLOUD_URL)}>打开官网邮箱注册</Button>
+        <Button variant="soft" onClick={()=>openWebPortalEntry("/website/register.html?bind=1",apiBase()||DEFAULT_OFFICIAL_CLOUD_URL)}>已有账号，补绑邮箱</Button>
+        <p>在浏览器完成验证后，返回这里用用户名和密码登录。</p>
+      </div>}
     </div>
   );
 }
@@ -106,7 +109,7 @@ export function LoginDialog() {
       open={login.open}
       onClose={closeLogin}
       title="账号与登录"
-      description="支持账号密码登录、注册与微信扫码"
+      description="邮箱或用户名登录"
       icon={<KeyRound />}
       size="sm"
       className={s.compactDialog}

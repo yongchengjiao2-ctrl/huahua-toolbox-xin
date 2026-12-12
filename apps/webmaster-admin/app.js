@@ -146,6 +146,7 @@
 
   function persistAuth(token, apiBase) {
     state.token = token || '';
+    if(!state.token){$('#filmURLs').value='';$('#musicFile').value='';}
     if (typeof apiBase === 'string') {
       state.apiBase = apiBase.trim().replace(/\/+$/, '');
     }
@@ -206,6 +207,7 @@
     contact: { title: '联系我们' },
     announcements: { title: '公告' },
     website: { title: '网站与版本' },
+    media: { title: '音乐与影视' },
     payments: { title: '支付与登录' }
   };
   const TAB_ALIAS = { entitlements: 'plans' };
@@ -217,6 +219,45 @@
     const btn = $('#themeToggleBtn');
     if (btn) btn.textContent = state.theme === 'night' ? '☀️' : '🌙';
   }
+
+  async function loadMedia() {
+    $('#filmSave').disabled=true;
+    try {
+      const data=await api('/api/v1/portal/admin/media');
+      showMusic(data);
+      $('#filmURLs').value=(data.films||[]).join('\n');
+      $('#filmInfo').textContent=(data.films||[]).length+' 个自定义接口';
+      $('#filmSave').disabled=false;
+    } catch(e){toast(e.message);}
+  }
+  function showMusic(data){
+    $('#musicInfo').textContent=data.bytes ? Math.ceil(data.bytes/1024)+' KB · SHA-256 '+data.musicHash.slice(0,12) : '使用默认配置';
+  }
+  async function saveMedia(kind){
+    const btn=$('#'+kind);
+    btn.disabled=true;
+    try{
+      const json={};
+      if(kind==='filmSave') {
+        json.films=$('#filmURLs').value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
+        if(!json.films.length&&!confirm('恢复本机默认影视接口？'))return;
+      } else if(kind==='musicClear'){
+        if(!confirm('停止分发当前脚本并恢复默认？'))return;
+        json.music='';
+      } else {
+        const file=$('#musicFile').files[0];
+        if(!file||!file.size||file.size>4194304||!file.name.toLowerCase().endsWith('.js'))throw Error('请选择不超过 4 MB 的 .js 文件');
+        if(!confirm('脚本将由用户的洛雪播放器运行，确认已审核并信任此文件？'))return;
+        json.music=await file.text();
+      }
+      const data=await api('/api/v1/portal/admin/media',{method:'PUT',json});
+      showMusic(data);
+      $('#filmInfo').textContent=(data.films||[]).length+' 个自定义接口';
+      if(kind!=='filmSave')$('#musicFile').value='';
+      toast('配置已保存');
+    }catch(e){toast(e.message);}finally{btn.disabled=false;}
+  }
+  for(const id of ['musicClear','musicSave','filmSave'])$('#'+id).onclick=()=>saveMedia(id);
 
   function switchTab(tabKey) {
     tabKey = TAB_ALIAS[tabKey] || tabKey;
@@ -237,6 +278,7 @@
     else if (key === 'bugs') loadAdminBugs();
     else if (key === 'contact') loadContactAndTickets();
     else if (key === 'payments') loadPaymentsAndOAuth();
+    else if(key==='media') loadMedia();
   }
 
   /* ═════════ 3. 登录门控与全量实时大盘 (overview) ═════════ */
@@ -471,7 +513,7 @@
       ['数据存储', w.dbFallbackActive || !w.dbDriver || w.dbDriver === 'local_store' ? '本地存储 · 正常' : w.dbDriver],
       ['开放注册', w.allowFreeRegister ? '开' : '关'],
       ['收款', pays],
-      ['快捷登录', `微信 ${w.wechatOAuthReady ? '✓' : '✗'} · Google ${w.googleOAuthReady ? '✓' : '✗'}`],
+      ['快捷登录', `Google ${w.googleOAuthReady ? '✓' : '✗'}`],
       ['客服微信', w.supportWeChat || '-']
     ];
     $('#websiteSummaryKv').innerHTML = rows.map(([k, v]) =>
@@ -714,7 +756,6 @@
         $('#siteCfgWinUrl').value = sc.downloadWinUrl || '';
         $('#siteCfgMacUrl').value = sc.downloadMacUrl || '';
         $('#siteCfgAllowReg').checked = Boolean(sc.allowFreeRegister);
-        $('#siteCfgWxBind').checked = Boolean(sc.requireWeChatPhoneBind);
       }
       const releases = relRes.items || relRes.releases || [];
       $('#releaseTableBody').innerHTML = releases.length
@@ -737,7 +778,6 @@
         $('#abEnabled').checked = Boolean(ab.enabled);
         $('#abReg').checked = Boolean(ab.requireOnRegister);
         $('#abLogin').checked = Boolean(ab.requireOnLogin);
-        $('#abSms').checked = Boolean(ab.requireOnSms);
         $('#abDownload').checked = Boolean(ab.requireOnDownload);
         $('#abBlockBots').checked = Boolean(ab.blockFlaggedBots);
         $('#abWhitelist').value = (ab.ipWhitelist || []).join('\n');
@@ -759,7 +799,6 @@
           downloadWinUrl: $('#siteCfgWinUrl').value.trim(),
           downloadMacUrl: $('#siteCfgMacUrl').value.trim(),
           allowFreeRegister: $('#siteCfgAllowReg').checked,
-          requireWeChatPhoneBind: $('#siteCfgWxBind').checked
         }
       });
       toast('已保存');
@@ -814,7 +853,6 @@
           autoFlagBotThreshold: Math.max(2, Number($('#abThreshold').value || 5)),
           requireOnRegister: $('#abReg').checked,
           requireOnLogin: $('#abLogin').checked,
-          requireOnSms: $('#abSms').checked,
           requireOnDownload: $('#abDownload').checked,
           blockFlaggedBots: $('#abBlockBots').checked,
           ipWhitelist: splitIps($('#abWhitelist').value),
@@ -1419,14 +1457,14 @@
 
   async function loadPaymentsAndOAuth() {
     try {
-      const [payRes, oauthRes, sms] = await Promise.all([
+      const [payRes, oauthRes, mail] = await Promise.all([
         api('/api/v1/admin/payment/providers'),
         api('/api/v1/portal/admin/oauth-config').catch(() => ({})),
-        api('/api/v1/portal/admin/sms-config')
+        api('/api/v1/portal/admin/email-config')
       ]);
       state.payProviders = payRes.providers || [];
       state.payNotifyBase = payRes.notifyBaseUrl || (location.origin + '/api/v1/payment/notify/');
-      state.sms = sms;
+      state.mail = mail;
       state.oauth = oauthRes || {};
       $('#sandboxSwitch').checked = Boolean(payRes.sandboxEnabled);
       renderPaymentProviders();
@@ -1461,11 +1499,8 @@
   }
 
   function renderOauthCards() {
-    const wx = state.oauth.wechat || {};
-    const gg = state.oauth.google || {};
-    const wxSt = wx.devMock ? 'mock' : wx.configured ? (wx.enabled ? 'on' : 'off') : 'none';
-    const ggSt = gg.configured ? (gg.enabled ? 'on' : 'off') : 'none';
-    $('#oauthCards').innerHTML = cfgCard('oauth:wechat', '💬', '微信扫码登录', wxSt) + cfgCard('oauth:google', '📧', 'Google 登录', ggSt) + cfgCard('sms', '📱', '短信验证码', state.sms.configured ? 'on' : 'none');
+    const g=state.oauth.google||{};
+    $('#oauthCards').innerHTML=cfgCard('mail','✉','邮箱验证码',state.mail.configured?'on':'none')+cfgCard('oauth:google','G','Google 登录',g.configured?(g.enabled?'on':'off'):'none');
   }
 
   function modalField(id, label, value, opts = {}) {
@@ -1482,14 +1517,14 @@
     const body = $('#cfgModalBody');
     let title = '配置';
     let hint = '';
-    if (key === 'sms') {
-      const sms = state.sms;
-      title = '短信验证码发送服务';
-      hint = '网页与客户端共用 · 当前渠道 ' + sms.provider + ' · 仅支持 HTTPS Webhook';
-      body.innerHTML = modalField('smsURL','网关地址',sms.url,{placeholder:'https://sms.example.com/send'}) +
-        modalField('smsKey','HMAC-SHA256 签名密钥','',{secret:true,placeholder:sms.hasToken?'地址不变时留空保留原密钥':'填写网关约定的密钥'}) +
-        modalField('smsSign','短信签名',sms.signName) + modalField('smsTemplate','验证码模板 ID',sms.templateCode) +
-        '<label class="check-pill"><input type="checkbox" id="smsReset"> 清除后台配置，恢复服务器默认渠道</label>';
+    if (key === 'mail') {
+      const mail=state.mail;
+      title='邮箱验证码';
+      hint='请先在发件邮箱开通 SMTP。连接使用 SSL 465 端口。';
+      body.innerHTML='<div class="field"><label for="smtpHost">发件服务</label><select id="smtpHost" class="input"><option value="smtp.qq.com">QQ 邮箱</option><option value="smtp.exmail.qq.com">腾讯企业邮箱</option></select></div>'+
+        modalField('smtpSender','发件邮箱',mail.sender,{placeholder:'name@qq.com'})+
+        modalField('smtpPassword','SMTP 授权码','',{secret:true,placeholder:mail.configured?'同一邮箱留空保留原授权码':'请勿填写邮箱登录密码'});
+      $('#smtpHost').value=mail.host||'smtp.qq.com';
     } else if (key.startsWith('pay:')) {
       const p = state.payProviders.find(x => 'pay:' + x.id === key);
       if (!p) return;
@@ -1505,15 +1540,6 @@
             placeholder: f.secret && has ? '已保存，留空不修改' : (f.placeholder || '')
           });
         }).join('')}`;
-    } else if (key === 'oauth:wechat') {
-      const wx = state.oauth.wechat || {};
-      title = '微信扫码登录';
-      body.innerHTML = `
-        <label class="check-pill" style="margin-bottom:12px"><input type="checkbox" id="cfgEnabled" ${wx.enabled || !wx.configured ? 'checked' : ''} /> 启用</label>
-        ${modalField('cfgWxAppId', 'AppID', wx.appId, { placeholder: 'wx...' })}
-        ${modalField('cfgWxSecret', 'AppSecret', '', { secret: true, placeholder: wx.hasSecret ? '已保存，留空不修改' : '' })}
-        ${modalField('cfgWxRedirect', '回调地址（可空）', wx.redirectUri, { placeholder: wx.effectiveRedirectUri || '' })}
-        <label class="check-pill"><input type="checkbox" id="cfgWxMock" ${wx.devMock ? 'checked' : ''} /> 测试模拟（正式运营请关闭）</label>`;
     } else if (key === 'oauth:google') {
       const gg = state.oauth.google || {};
       title = 'Google 登录';
@@ -1542,13 +1568,8 @@
     btn.disabled = true;
     try {
       const enabled = Boolean($('#cfgEnabled')?.checked);
-      if (key === 'sms') {
-        const reset = $('#smsReset').checked;
-        if (reset && !confirm('确认清除短信网关设置并恢复服务器默认渠道？')) return;
-        await api('/api/v1/portal/admin/sms-config', {method:'PUT',json:reset ? {reset} : {
-          url: $('#smsURL').value.trim(), token: $('#smsKey').value.trim(),
-          signName: $('#smsSign').value.trim(), templateCode: $('#smsTemplate').value.trim()
-        }});
+      if (key === 'mail') {
+        await api('/api/v1/portal/admin/email-config',{method:'PUT',json:{host:$('#smtpHost').value,sender:$('#smtpSender').value.trim(),password:$('#smtpPassword').value}});
       } else if (key.startsWith('pay:')) {
         const config = {};
         $$('[data-cfg-key]', $('#cfgModalBody')).forEach(inp => {
@@ -1556,16 +1577,6 @@
           if (val !== '') config[inp.dataset.cfgKey] = val;
         });
         await api('/api/v1/admin/payment/providers/save', { json: { providerId: key.slice(4), enabled, config } });
-      } else if (key === 'oauth:wechat') {
-        const wechat = {
-          enabled,
-          appId: $('#cfgWxAppId').value.trim(),
-          redirectUri: $('#cfgWxRedirect').value.trim(),
-          devMock: $('#cfgWxMock').checked
-        };
-        const sec = $('#cfgWxSecret').value.trim();
-        if (sec) wechat.appSecret = sec;
-        await api('/api/v1/portal/admin/oauth-config', { method: 'PUT', json: { wechat } });
       } else if (key === 'oauth:google') {
         const google = {
           enabled,
@@ -1607,7 +1618,7 @@
     const vf = $('#userVersionSelect').value;
     const sort = $('#userSortSelect').value;
     const list = (state.userBoard || []).filter(u => {
-      if (kw && !`${u.username} ${u.displayName || ''} ${u.id} ${u.phone || ''} ${u.lastIp || ''}`.toLowerCase().includes(kw)) return false;
+      if (kw && !`${u.username} ${u.displayName || ''} ${u.id} ${u.email || ''} ${u.lastIp || ''}`.toLowerCase().includes(kw)) return false;
       if (f === 'trial' && u.tier !== 'trial') return false;
       if (f === 'paid' && !isPaidTier(u.tier)) return false;
       if (f === 'soon' && !(u.tier !== 'admin' && u.daysLeft >= 0 && u.daysLeft <= 7)) return false;
@@ -1641,7 +1652,7 @@
         <div class="user-detail-grid">
           <div class="kv-list">
             ${kv('用户 ID', `<code>${esc(u.id)}</code>`)}
-            ${kv('手机', esc(u.phone || '-'))}
+            ${kv('邮箱', esc(u.email || '待绑定'))}
             ${kv('注册时间', esc(fmtTime(u.createdAt)))}
             ${kv('档位', tierPill(u))}
             ${kv('到期 / 续费', renewCell(u))}

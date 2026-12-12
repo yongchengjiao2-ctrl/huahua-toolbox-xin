@@ -2,11 +2,9 @@ package usportal
 
 import (
 	"bytes"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
+
 	"encoding/json"
-	"io"
+
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -140,407 +138,35 @@ func (h *testHarness) doJSON(method, path string, body any, token string) (*http
 	return rec, out
 }
 
-func (h *testHarness) sendSMS(phone, scene string) string {
+func (h *testHarness) emailCode(email string) string {
 	h.t.Helper()
-	rec, out := h.doJSON(http.MethodPost, "/api/v1/portal/sms/send", map[string]string{
-		"phone": phone,
-		"scene": scene,
-	}, "")
-	if rec.Code != http.StatusOK {
-		h.t.Fatalf("sendSMS(%s, %s) failed: HTTP %d body=%s", phone, scene, rec.Code, rec.Body.String())
-	}
-	code, _ := out["devCode"].(string)
-	if len(code) != 6 {
-		h.t.Fatalf("expected 6-digit devCode, got %q", code)
+	var code string
+	h.portalSvc.mail.config = payment.Config{"password": "test"}
+	h.portalSvc.mail.deliver = func(_ payment.Config, to, c string) error { code = c; return nil }
+	rec, _ := h.doJSON("POST", "/api/v1/portal/email/send", map[string]string{"email": email}, "")
+	if rec.Code != 200 || len(code) != 6 || strings.Contains(rec.Body.String(), code) {
+		h.t.Fatal("send failed", rec.Code)
 	}
 	return code
-}
-
-func TestFreeRegisterSMSProtectionAndLogin(t *testing.T) {
-	h := newTestHarness(t, nil)
-
-	// 1. Invalid phone rejected
-	rec, out := h.doJSON(http.MethodPost, "/api/v1/portal/sms/send", map[string]string{
-		"phone": "12345",
-		"scene": "register",
-	}, "")
-	if rec.Code != http.StatusBadRequest || out["code"] != ErrCodePhoneInvalid {
-		t.Fatalf("expected 400 PHONE_INVALID, got %d %v", rec.Code, out)
-	}
-
-	// 2. Send valid SMS + verify 60s cooldown rate limiting
-	code1 := h.sendSMS("13800138001", "register")
-	h.advance(15 * time.Second)
-	rec, out = h.doJSON(http.MethodPost, "/api/v1/portal/sms/send", map[string]string{
-		"phone": "13800138001",
-		"scene": "register",
-	}, "")
-	if rec.Code != http.StatusTooManyRequests || out["code"] != ErrCodeSMSCooldown {
-		t.Fatalf("expected 429 SMS_COOLDOWN within 60s, got %d %v", rec.Code, out)
-	}
-
-	// 3. Brute-force protection: 5 wrong attempts invalidate the SMS code permanently
-	wrongCode := "000000"
-	if code1 == wrongCode {
-		wrongCode = "999999"
-	}
-	for i := 1; i <= 5; i++ {
-		rec, out = h.doJSON(http.MethodPost, "/api/v1/portal/auth/register", map[string]string{
-			"username": "alice_creator",
-			"password": "Password123!",
-			"phone":    "13800138001",
-			"smsCode":  wrongCode,
-		}, "")
-		if rec.Code != http.StatusBadRequest {
-			t.Fatalf("attempt %d: expected 400, got %d %v", i, rec.Code, out)
-		}
-		if i < 5 && out["code"] != ErrCodeSMSInvalid {
-			t.Fatalf("attempt %d: expected SMS_CODE_INVALID, got %v", i, out["code"])
-		}
-		if i == 5 && out["code"] != ErrCodeSMSLocked {
-			t.Fatalf("attempt 5: expected SMS_CODE_LOCKED, got %v", out["code"])
-		}
-	}
-	// Even submitting the real original code1 after 5 failures must be rejected!
-	rec, out = h.doJSON(http.MethodPost, "/api/v1/portal/auth/register", map[string]string{
-		"username": "alice_creator",
-		"password": "Password123!",
-		"phone":    "13800138001",
-		"smsCode":  code1,
-	}, "")
-	if rec.Code != http.StatusBadRequest || out["code"] != ErrCodeSMSLocked {
-		t.Fatalf("expected locked code to stay invalid even with correct digits, got %d %v", rec.Code, out)
-	}
-
-	// 4. Advance past 60s cooldown, resend code, and register successfully
-	h.advance(50 * time.Second)
-	code2 := h.sendSMS("13800138001", "register")
-	rec, out = h.doJSON(http.MethodPost, "/api/v1/portal/auth/register", map[string]string{
-		"username":    "alice_creator",
-		"password":    "Password123!",
-		"phone":       "+86 138-0013-8001",
-		"smsCode":     code2,
-		"displayName": "爱丽丝创作者",
-		"machineId":   "HHM-1111-2222-3333-4444",
-	}, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 register, got %d %s", rec.Code, rec.Body.String())
-	}
-	token, _ := out["accessToken"].(string)
-	if token == "" {
-		t.Fatalf("expected non-empty accessToken")
-	}
-
-	// Verify account synced to core auth.Service so Windows desktop client can login directly!
-	if authUser, _, err := h.authSvc.Login("alice_creator", "Password123!"); err != nil || authUser == nil {
-		t.Fatalf("expected desktop authSvc.Login to succeed for portal-registered user: %v", err)
-	}
-
-	// 5. Duplicate phone blocked (even with +86 normalization)
-	h.advance(65 * time.Second)
-	dupCode := h.sendSMS("13800138001", "register")
-	rec, out = h.doJSON(http.MethodPost, "/api/v1/portal/auth/register", map[string]string{
-		"username": "alice_clone",
-		"password": "Password123!",
-		"phone":    "13800138001",
-		"smsCode":  dupCode,
-	}, "")
-	if rec.Code != http.StatusConflict || out["code"] != ErrCodePhoneDuplicate {
-		t.Fatalf("expected 409 PHONE_ALREADY_REGISTERED, got %d %v", rec.Code, out)
-	}
-
-	// 6. Duplicate username blocked (case-insensitive)
-	otherCode := h.sendSMS("13800138002", "register")
-	rec, out = h.doJSON(http.MethodPost, "/api/v1/portal/auth/register", map[string]string{
-		"username": "ALICE_CREATOR",
-		"password": "Password123!",
-		"phone":    "13800138002",
-		"smsCode":  otherCode,
-	}, "")
-	if rec.Code != http.StatusConflict || out["code"] != ErrCodeUsernameDuplicate {
-		t.Fatalf("expected 409 USERNAME_ALREADY_EXISTS, got %d %v", rec.Code, out)
-	}
-
-	// 7. Login via phone + password AND via phone + SMS code
-	rec, out = h.doJSON(http.MethodPost, "/api/v1/portal/auth/login", map[string]string{
-		"account":  "13800138001",
-		"password": "Password123!",
-	}, "")
-	if rec.Code != http.StatusOK || out["accessToken"] == "" {
-		t.Fatalf("expected phone+password login OK, got %d %v", rec.Code, out)
-	}
-	h.advance(65 * time.Second)
-	loginSMS := h.sendSMS("13800138001", "login")
-	rec, out = h.doJSON(http.MethodPost, "/api/v1/portal/auth/login", map[string]string{
-		"loginType": "sms",
-		"phone":     "13800138001",
-		"smsCode":   loginSMS,
-	}, "")
-	if rec.Code != http.StatusOK || out["accessToken"] == "" {
-		t.Fatalf("expected phone+sms login OK, got %d %v", rec.Code, out)
-	}
-}
-
-func TestSMSProductionDoesNotEchoPlainCode(t *testing.T) {
-	h := newTestHarness(t, func(c *Config) {
-		c.SMSDevEcho = false
-	})
-	rec, out := h.doJSON(http.MethodPost, "/api/v1/portal/sms/send", map[string]string{
-		"phone": "13900139999",
-		"scene": "register",
-	}, "")
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503, got %d %s", rec.Code, rec.Body.String())
-	}
-	if _, hasCode := out["devCode"]; hasCode {
-		t.Fatalf("production SMS response MUST NOT echo devCode: %v", out)
-	}
-	if _, hasHint := out["devHint"]; hasHint {
-		t.Fatalf("production SMS response MUST NOT echo devHint: %v", out)
-	}
-}
-
-func TestWeChatQRScanMandatoryPhoneBindAndRelogin(t *testing.T) {
-	h := newTestHarness(t, nil)
-
-	// 1. Generate QR session
-	rec, qrOut := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/qr", map[string]string{
-		"clientChannel": "web",
-	}, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("qr create failed: %d %s", rec.Code, rec.Body.String())
-	}
-	state, _ := qrOut["state"].(string)
-	qrSvg, _ := qrOut["qrSvg"].(string)
-	if len(state) != 64 || !strings.Contains(qrSvg, "<svg") || !strings.Contains(qrSvg, "<path") {
-		t.Fatalf("invalid QR response: stateLen=%d svgPrefix=%q", len(state), qrSvg[:minInt(40, len(qrSvg))])
-	}
-
-	// 2. Initial poll -> pending
-	rec, pollOut := h.doJSON(http.MethodGet, "/api/v1/portal/auth/wechat/poll?state="+state, nil, "")
-	if rec.Code != http.StatusOK || pollOut["status"] != WeChatStatusPending {
-		t.Fatalf("expected pending, got %d %v", rec.Code, pollOut)
-	}
-
-	// 3. Mock scan (scanned -> confirm -> need_bind_phone)
-	rec, scanOut := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/mock-scan", map[string]string{
-		"state":  state,
-		"action": "scan",
-	}, "")
-	if rec.Code != http.StatusOK || scanOut["status"] != WeChatStatusScanned {
-		t.Fatalf("expected scanned, got %d %v", rec.Code, scanOut)
-	}
-	rec, _ = h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/mock-scan", map[string]string{
-		"state":     state,
-		"action":    "confirm",
-		"openId":    "wx_open_new_001",
-		"unionId":   "wx_union_new_001",
-		"nickname":  "花花导演",
-		"avatarUrl": "https://cdn.example.com/avatar.png",
-	}, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("mock confirm failed: %d %s", rec.Code, rec.Body.String())
-	}
-
-	// 4. Poll -> MUST require phone binding with one-time bindToken and NO accessToken yet!
-	rec, pollOut = h.doJSON(http.MethodGet, "/api/v1/portal/auth/wechat/poll?state="+state, nil, "")
-	if rec.Code != http.StatusOK || pollOut["status"] != WeChatStatusNeedBindPhone {
-		t.Fatalf("expected need_bind_phone, got %d %v", rec.Code, pollOut)
-	}
-	bindToken, _ := pollOut["bindToken"].(string)
-	if bindToken == "" {
-		t.Fatalf("expected non-empty bindToken")
-	}
-	if tok, _ := pollOut["accessToken"].(string); tok != "" {
-		t.Fatalf("MUST NOT issue accessToken before phone binding!")
-	}
-
-	// 5. Complete mandatory phone binding for new phone -> creates official account + issues JWT
-	smsCode := h.sendSMS("13700137001", "bind_phone")
-	rec, bindOut := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/bind-phone", map[string]string{
-		"bindToken": bindToken,
-		"phone":     "13700137001",
-		"smsCode":   smsCode,
-		"password":  "WeChatPass#123",
-	}, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("bind-phone failed: %d %s", rec.Code, rec.Body.String())
-	}
-	jwtTok, _ := bindOut["accessToken"].(string)
-	if jwtTok == "" {
-		t.Fatalf("expected valid JWT after bind-phone")
-	}
-	if _, authU, err := h.authSvc.AuthenticateToken(jwtTok); err != nil || authU == nil {
-		t.Fatalf("issued JWT failed core authSvc verification: %v", err)
-	}
-
-	// 6. One-time bindToken replay MUST be rejected
-	h.advance(65 * time.Second)
-	smsCodeReplay := h.sendSMS("13700137009", "bind_phone")
-	rec, replayOut := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/bind-phone", map[string]string{
-		"bindToken": bindToken,
-		"phone":     "13700137009",
-		"smsCode":   smsCodeReplay,
-	}, "")
-	if rec.Code != http.StatusBadRequest || replayOut["code"] != ErrCodeBindTokenInvalid {
-		t.Fatalf("expected bindToken replay rejected with 400, got %d %v", rec.Code, replayOut)
-	}
-
-	// 7. Second login with SAME WeChat identity -> directly authenticated without re-binding phone!
-	rec, qr2 := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/qr", nil, "")
-	state2, _ := qr2["state"].(string)
-	rec, login2 := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/mock-scan", map[string]string{
-		"state":   state2,
-		"action":  "confirm",
-		"openId":  "wx_open_new_001",
-		"unionId": "wx_union_new_001",
-	}, "")
-	if rec.Code != http.StatusOK || login2["status"] != WeChatStatusAuthenticated || login2["accessToken"] == "" {
-		t.Fatalf("expected instant authenticated on second scan for bound WeChat, got %d %v", rec.Code, login2)
-	}
-}
-
-func TestWeChatSmartMergeHijackBlockAndProdMockGuard(t *testing.T) {
-	h := newTestHarness(t, nil)
-
-	// 1. Register an existing user with phone 13600136001
-	regCode := h.sendSMS("13600136001", "register")
-	rec, regOut := h.doJSON(http.MethodPost, "/api/v1/portal/auth/register", map[string]string{
-		"username": "bob_existing",
-		"password": "BobPassword#1",
-		"phone":    "13600136001",
-		"smsCode":  regCode,
-	}, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("register bob failed: %d %s", rec.Code, rec.Body.String())
-	}
-	existingUserMap := regOut["user"].(map[string]any)
-	existingUserID := existingUserMap["id"].(string)
-
-	// 2. WeChat A scans and binds existing phone 13600136001 -> Smart Merge into SAME userId!
-	_, qrA := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/qr", nil, "")
-	_, scanA := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/mock-scan", map[string]string{
-		"state":    qrA["state"].(string),
-		"openId":   "wx_open_A",
-		"unionId":  "wx_union_A",
-		"nickname": "微信A",
-	}, "")
-	h.advance(65 * time.Second)
-	bindSmsA := h.sendSMS("13600136001", "bind_phone")
-	rec, mergeOut := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/bind-phone", map[string]string{
-		"bindToken": scanA["bindToken"].(string),
-		"phone":     "13600136001",
-		"smsCode":   bindSmsA,
-	}, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected smart merge 200, got %d %s", rec.Code, rec.Body.String())
-	}
-	if merged, _ := mergeOut["merged"].(bool); !merged {
-		t.Fatalf("expected merged=true, got %v", mergeOut)
-	}
-	mergedUser := mergeOut["user"].(map[string]any)
-	if mergedUser["id"].(string) != existingUserID {
-		t.Fatalf("smart merge must keep original userId %s, got %s", existingUserID, mergedUser["id"])
-	}
-
-	// 3. WeChat B scans and tries to hijack phone 13600136001 (already bound to WeChat A) -> MUST return 409 PHONE_ALREADY_BOUND_WECHAT!
-	_, qrB := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/qr", nil, "")
-	_, scanB := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/mock-scan", map[string]string{
-		"state":    qrB["state"].(string),
-		"openId":   "wx_open_B_attacker",
-		"unionId":  "wx_union_B_attacker",
-		"nickname": "盗绑微信B",
-	}, "")
-	h.advance(65 * time.Second)
-	bindSmsB := h.sendSMS("13600136001", "bind_phone")
-	rec, hijackOut := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/bind-phone", map[string]string{
-		"bindToken": scanB["bindToken"].(string),
-		"phone":     "13600136001",
-		"smsCode":   bindSmsB,
-	}, "")
-	if rec.Code != http.StatusConflict || hijackOut["code"] != ErrCodePhoneAlreadyBoundWeChat {
-		t.Fatalf("expected 409 PHONE_ALREADY_BOUND_WECHAT, got %d %v", rec.Code, hijackOut)
-	}
-
-	// 4. Production mode with WeChatDevMock=false MUST reject mock-scan with 403!
-	prodH := newTestHarness(t, func(c *Config) {
-		c.WeChatDevMock = false
-	})
-	_, qrProd := prodH.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/qr", nil, "")
-	rec, prodOut := prodH.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/mock-scan", map[string]string{
-		"state":  qrProd["state"].(string),
-		"openId": "attacker",
-	}, "")
-	if rec.Code != http.StatusForbidden || prodOut["code"] != ErrCodeWeChatMockDisabled {
-		t.Fatalf("expected 403 WECHAT_MOCK_DISABLED in prod mode, got %d %v", rec.Code, prodOut)
-	}
-}
-
-func TestWeChatOfficialOAuthCallbackFlow(t *testing.T) {
-	wxServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/sns/oauth2/access_token":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"access_token": "wx_at_live_123",
-				"openid":       "wx_official_oid_888",
-				"unionid":      "wx_official_uid_888",
-			})
-		case "/sns/userinfo":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"nickname":   "微信官方授权用户",
-				"headimgurl": "https://wx.qlogo.cn/head.png",
-				"unionid":    "wx_official_uid_888",
-			})
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer wxServer.Close()
-
-	h := newTestHarness(t, func(c *Config) {
-		c.WeChatAppID = "wx_app_real_001"
-		c.WeChatAppSecret = "wx_secret_real_001"
-		c.WeChatRedirectURI = "https://us-test.huahua.example/api/v1/portal/auth/wechat/callback"
-		c.WeChatAPIBase = wxServer.URL
-		c.WeChatDevMock = false
-	})
-
-	rec, qrOut := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/qr", nil, "")
-	if rec.Code != http.StatusOK || qrOut["mode"] != "official" {
-		t.Fatalf("expected official QR mode, got %d %v", rec.Code, qrOut)
-	}
-	authURL, _ := qrOut["authorizeUrl"].(string)
-	if !strings.HasPrefix(authURL, "https://open.weixin.qq.com/connect/qrconnect?") {
-		t.Fatalf("unexpected official authorizeUrl: %s", authURL)
-	}
-
-	state := qrOut["state"].(string)
-	rec, cbOut := h.doJSON(http.MethodGet, "/api/v1/portal/auth/wechat/callback?code=oauth_code_xyz&state="+state+"&format=json", nil, "")
-	if rec.Code != http.StatusOK || cbOut["status"] != WeChatStatusNeedBindPhone || cbOut["bindToken"] == "" {
-		t.Fatalf("expected need_bind_phone from official callback, got %d %v", rec.Code, cbOut)
-	}
 }
 
 func TestDualEndCheckoutAndOrderIDORDefense(t *testing.T) {
 	h := newTestHarness(t, nil)
 
 	// Register User A and User B
-	codeA := h.sendSMS("13500135001", "register")
+	codeA := h.emailCode("13500135001@example.org")
 	_, regA := h.doJSON(http.MethodPost, "/api/v1/portal/auth/register", map[string]string{
 		"username": "payer_alice",
 		"password": "Password#A",
-		"phone":    "13500135001",
-		"smsCode":  codeA,
+		"email":    "13500135001@example.org", "emailCode": codeA,
 	}, "")
 	tokA := regA["accessToken"].(string)
 
-	codeB := h.sendSMS("13500135002", "register")
+	codeB := h.emailCode("13500135002@example.org")
 	_, regB := h.doJSON(http.MethodPost, "/api/v1/portal/auth/register", map[string]string{
 		"username": "snoop_bob",
 		"password": "Password#B",
-		"phone":    "13500135002",
-		"smsCode":  codeB,
+		"email":    "13500135002@example.org", "emailCode": codeB,
 	}, "")
 	tokB := regB["accessToken"].(string)
 
@@ -617,46 +243,21 @@ func TestDualEndCheckoutAndOrderIDORDefense(t *testing.T) {
 func TestPortalPagesAndAdminAccessControl(t *testing.T) {
 	h := newTestHarness(t, nil)
 
-	// 1. /portal storefront is publicly accessible (200 OK)
-	req := httptest.NewRequest(http.MethodGet, "/portal", nil)
-	rec := httptest.NewRecorder()
-	h.mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected /portal 200 OK, got %d", rec.Code)
-	}
-	htmlBody := rec.Body.String()
-	for _, kw := range []string{"开放自由注册", "微信扫码登录", "网页端统一收银台"} {
-		if !strings.Contains(htmlBody, kw) {
-			t.Fatalf("/portal HTML missing expected section %q", kw)
+	for path, want := range map[string]string{"/portal": "/website/", "/portal/admin": "/admin/"} {
+		rec, _ := h.doJSON("GET", path, nil, "")
+		if rec.Code != 302 || rec.Header().Get("Location") != want {
+			t.Fatal(path)
 		}
 	}
-
-	// 2. /portal/admin without token -> 401 Unauthorized
-	req = httptest.NewRequest(http.MethodGet, "/portal/admin", nil)
-	rec = httptest.NewRecorder()
-	h.mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected /portal/admin unauthenticated 401, got %d", rec.Code)
-	}
-
-	// 3. /portal/admin and /api/v1/portal/admin/overview with normal member token -> 403 Forbidden
-	codeM := h.sendSMS("13400134001", "register")
+	codeM := h.emailCode("13400134001@example.org")
 	_, regM := h.doJSON(http.MethodPost, "/api/v1/portal/auth/register", map[string]string{
 		"username": "regular_member",
 		"password": "MemberPass#1",
-		"phone":    "13400134001",
-		"smsCode":  codeM,
+		"email":    "13400134001@example.org", "emailCode": codeM,
 	}, "")
 	memberTok := regM["accessToken"].(string)
 
-	req = httptest.NewRequest(http.MethodGet, "/portal/admin", nil)
-	req.Header.Set("Authorization", "Bearer "+memberTok)
-	rec = httptest.NewRecorder()
-	h.mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("expected /portal/admin non-admin 403, got %d", rec.Code)
-	}
-	rec, _ = h.doJSON(http.MethodGet, "/api/v1/portal/admin/overview", nil, memberTok)
+	rec, _ := h.doJSON(http.MethodGet, "/api/v1/portal/admin/overview", nil, memberTok)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected admin overview non-admin 403, got %d", rec.Code)
 	}
@@ -669,14 +270,6 @@ func TestPortalPagesAndAdminAccessControl(t *testing.T) {
 	adminTok, _ := adminLogin["accessToken"].(string)
 	if adminTok == "" {
 		t.Fatalf("admin login failed: %v", adminLogin)
-	}
-
-	req = httptest.NewRequest(http.MethodGet, "/portal/admin", nil)
-	req.Header.Set("Authorization", "Bearer "+adminTok)
-	rec = httptest.NewRecorder()
-	h.mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "美服建站管理后台") {
-		t.Fatalf("expected /portal/admin 200 for admin, got %d", rec.Code)
 	}
 
 	rec, overview := h.doJSON(http.MethodGet, "/api/v1/portal/admin/overview", nil, adminTok)
@@ -803,99 +396,6 @@ func TestUSServerDeploySuiteIntegrity(t *testing.T) {
 	}
 }
 
-func TestSMSDailyLimitInternationalPhoneAndWebhookSignature(t *testing.T) {
-	var receivedSig string
-	var receivedBody []byte
-	webhookSecret := "sms-webhook-hmac-secret-2026"
-	hookSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		receivedSig = r.Header.Get("X-Huahua-SMS-Signature")
-		receivedBody, _ = io.ReadAll(r.Body)
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
-	defer hookSrv.Close()
-
-	h := newTestHarness(t, func(c *Config) {
-		c.SMSProvider = "webhook"
-		c.SMSWebhookURL = hookSrv.URL
-		c.SMSWebhookToken = webhookSecret
-		c.SMSDevEcho = false
-	})
-
-	// Send to US E.164 international phone number + verify real HMAC-SHA256 webhook signature
-	rec, out := h.doJSON(http.MethodPost, "/api/v1/portal/sms/send", map[string]string{
-		"phone": "+14155552671",
-		"scene": "register",
-	}, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("E.164 SMS webhook send failed: %d %v", rec.Code, out)
-	}
-	mac := hmac.New(sha256.New, []byte(webhookSecret))
-	_, _ = mac.Write(receivedBody)
-	expectedSig := hex.EncodeToString(mac.Sum(nil))
-	if receivedSig == "" || receivedSig != expectedSig {
-		t.Fatalf("webhook HMAC signature mismatch: got=%q want=%q", receivedSig, expectedSig)
-	}
-
-	// Verify daily phone limit (10/day) blocks 11th request even after 60s cooldowns
-	for i := 1; i < smsDailyPhoneLimit; i++ {
-		h.advance(65 * time.Second)
-		r, o := h.doJSON(http.MethodPost, "/api/v1/portal/sms/send", map[string]string{
-			"phone": "+14155552671",
-			"scene": "register",
-		}, "")
-		if r.Code != http.StatusOK {
-			t.Fatalf("send #%d should succeed, got %d %v", i+1, r.Code, o)
-		}
-	}
-	h.advance(65 * time.Second)
-	rec, out = h.doJSON(http.MethodPost, "/api/v1/portal/sms/send", map[string]string{
-		"phone": "+14155552671",
-		"scene": "register",
-	}, "")
-	if rec.Code != http.StatusTooManyRequests || out["code"] != ErrCodeSMSDailyLimit {
-		t.Fatalf("expected 429 SMS_DAILY_LIMIT_EXCEEDED on 11th send, got %d %v", rec.Code, out)
-	}
-}
-
-func TestWeChatSessionAndBindTokenExpiration(t *testing.T) {
-	h := newTestHarness(t, nil)
-
-	// 1. QR session expires after 180s
-	_, qr1 := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/qr", nil, "")
-	st1 := qr1["state"].(string)
-	h.advance(181 * time.Second)
-	rec, poll1 := h.doJSON(http.MethodGet, "/api/v1/portal/auth/wechat/poll?state="+st1, nil, "")
-	if rec.Code != http.StatusOK || poll1["status"] != WeChatStatusExpired {
-		t.Fatalf("expected expired QR after 181s, got %d %v", rec.Code, poll1)
-	}
-	rec, scanExp := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/mock-scan", map[string]string{
-		"state":  st1,
-		"openId": "wx_late",
-	}, "")
-	if rec.Code != http.StatusGone || scanExp["code"] != ErrCodeWeChatSessionExpired {
-		t.Fatalf("expected 410 WECHAT_SESSION_EXPIRED, got %d %v", rec.Code, scanExp)
-	}
-
-	// 2. bindToken expires after 10 minutes
-	_, qr2 := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/qr", nil, "")
-	_, scan2 := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/mock-scan", map[string]string{
-		"state":  qr2["state"].(string),
-		"openId": "wx_bind_timeout",
-	}, "")
-	bindTok := scan2["bindToken"].(string)
-	h.advance(11 * time.Minute)
-	sms := h.sendSMS("13300133001", "bind_phone")
-	rec, bindExp := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/bind-phone", map[string]string{
-		"bindToken": bindTok,
-		"phone":     "13300133001",
-		"smsCode":   sms,
-	}, "")
-	if rec.Code != http.StatusBadRequest || bindExp["code"] != ErrCodeBindTokenExpired {
-		t.Fatalf("expected 400 BIND_TOKEN_EXPIRED after 11m, got %d %v", rec.Code, bindExp)
-	}
-}
-
 func TestDeviceStatusAndConcurrentUniqueStoreSafety(t *testing.T) {
 	h := newTestHarness(t, nil)
 
@@ -906,12 +406,11 @@ func TestDeviceStatusAndConcurrentUniqueStoreSafety(t *testing.T) {
 	}
 
 	// Authenticated device status -> 200 OK with free quota info
-	code := h.sendSMS("13200132001", "register")
+	code := h.emailCode("13200132001@example.org")
 	_, reg := h.doJSON(http.MethodPost, "/api/v1/portal/auth/register", map[string]string{
-		"username":  "dev_user",
-		"password":  "DevicePass#1",
-		"phone":     "13200132001",
-		"smsCode":   code,
+		"username": "dev_user",
+		"password": "DevicePass#1",
+		"email":    "13200132001@example.org", "emailCode": code,
 		"machineId": "HHM-5555-6666-7777-8888",
 	}, "")
 	tok := reg["accessToken"].(string)
@@ -1108,29 +607,12 @@ func TestPortalSiteConfigURLValidationAndXSSDefenses(t *testing.T) {
 		t.Fatalf("expected 200 for valid URLs, got %d %v", rec.Code, out)
 	}
 
-	// 3. Inspect /portal and /portal/admin HTML for escHtml, safeHref, sandboxed QR <img>, OAuth redirect takeover, and timer cleanup
-	req := httptest.NewRequest(http.MethodGet, "/portal", nil)
-	rRec := httptest.NewRecorder()
-	h.mux.ServeHTTP(rRec, req)
-	frontHTML := rRec.Body.String()
-	for _, mustHave := range []string{"function escHtml", "function safeHref", "function renderQrImg", "data:image/svg+xml;charset=utf-8,", "params.get('wechat_state')", "stopWxPoll()", "stopPayPoll()"} {
-		if !strings.Contains(frontHTML, mustHave) {
-			t.Errorf("/portal HTML missing security/reliability guard %q", mustHave)
+	for _, path := range []string{"/portal", "/portal/admin"} {
+		r, _ := h.doJSON("GET", path+"?redirect=https://example.org", nil, "")
+		if r.Code != 302 || !strings.HasPrefix(r.Header().Get("Location"), "/") || strings.Contains(r.Header().Get("Location"), "example.org") {
+			t.Fatal("unsafe redirect")
 		}
 	}
-	if strings.Contains(frontHTML, ".innerHTML = data.qrSvg") {
-		t.Errorf("/portal HTML must never inject raw qrSvg into innerHTML")
-	}
-
-	reqAdm := httptest.NewRequest(http.MethodGet, "/portal/admin", nil)
-	reqAdm.Header.Set("Authorization", "Bearer "+adminTok)
-	aRec := httptest.NewRecorder()
-	h.mux.ServeHTTP(aRec, reqAdm)
-	adminHTML := aRec.Body.String()
-	if !strings.Contains(adminHTML, "function escHtml") || !strings.Contains(adminHTML, "escHtml(u.wechatNickname") {
-		t.Errorf("/portal/admin HTML missing escHtml XSS protection on user rows")
-	}
-
 	// 4. Verify deploy-us.sh S2S weak secret guard & MySQL 8 strict-mode schema compatibility
 	repoRoot := filepath.Clean(filepath.Join("..", "..", "..", ".."))
 	usDir := filepath.Join(repoRoot, "deploy", "us-server")
@@ -1156,42 +638,4 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
-}
-
-func TestSMSAdminGateway(t *testing.T) {
-	h := newTestHarness(t, nil)
-	const path = "/api/v1/portal/admin/sms-config"
-	if r, _ := h.doJSON("GET", path, nil, ""); r.Code != 401 {
-		t.Fatal(r.Code)
-	}
-	_, login := h.doJSON("POST", "/api/v1/portal/auth/login", map[string]string{"account": "rootadmin", "password": "AdminPass#2026"}, "")
-	tok, _ := login["accessToken"].(string)
-	req := map[string]string{"url": "http://example.org", "token": "private-test-token"}
-	if r, _ := h.doJSON("PUT", path, req, tok); r.Code != 400 {
-		t.Fatal(r.Code)
-	}
-	req["url"] = "https://sms.example.org/send"
-	r, out := h.doJSON("PUT", path, req, tok)
-	if r.Code != 200 || out["configured"] != true || strings.Contains(r.Body.String(), req["token"]) {
-		t.Fatal(r.Code)
-	}
-	raw, err := os.ReadFile(h.portalSvc.smsPath())
-	if err != nil || bytes.Contains(raw, []byte(req["token"])) {
-		t.Fatal("storage")
-	}
-	req["token"] = ""
-	if r, _ := h.doJSON("PUT", path, req, tok); r.Code != 200 {
-		t.Fatal(r.Code)
-	}
-	reloaded := &Service{cfg: h.portalSvc.cfg, oauthCfg: h.portalSvc.oauthCfg}
-	if reloaded.loadSMS() != nil || reloaded.smsConfig().SMSWebhookToken != "private-test-token" || shouldEchoSMSDevCode(reloaded.smsConfig()) {
-		t.Fatal("reload")
-	}
-	req["url"] = "https://new.example.org/send"
-	if r, _ := h.doJSON("PUT", path, req, tok); r.Code != 400 {
-		t.Fatal(r.Code)
-	}
-	if r, out := h.doJSON("PUT", path, map[string]bool{"reset": true}, tok); r.Code != 200 || out["configured"] != false {
-		t.Fatal("reset")
-	}
 }

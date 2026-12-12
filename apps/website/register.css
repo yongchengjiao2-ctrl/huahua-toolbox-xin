@@ -1,0 +1,37 @@
+*{box-sizing:border-box}
+body{margin:0;background:#fcf8f0;color:#322018;font:15px/1.55 "Microsoft YaHei",system-ui,sans-serif}
+header,main{width:min(1060px,92%);margin:auto;display:flex}
+header{align-items:center;justify-content:space-between;padding:24px 0}
+a{color:inherit;text-decoration:none}
+header a:first-child{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:800}
+header a:last-child{font-size:14px;color:#634f42}
+b,#switch{color:#924016}
+main{background:white;box-shadow:0 20px 50px #52230010;overflow:hidden;border-radius:30px;margin:3vh auto 5vh}
+aside{width:48%;background:#ffac52;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:5% 2% 9%}
+.poster{position:relative;width:96%}
+.poster img{position:absolute;top:23%;left:31%;width:35%;transform:rotate(-9deg);clip-path:polygon(0 0,100% 0,100% 67%,50% 91%,0 70%)}
+h2,h1,p{margin:0}
+h2{font-size:34px;margin:16px 0 6px}
+aside p{font-weight:500}
+section{width:52%;padding:44px clamp(28px,5vw,78px) 36px}
+h1{font-size:30px}
+#sub{color:#716153;margin:5px 0 24px}
+label{display:block;font-size:14px;font-weight:600;margin:15px 0 6px}
+button,input,#google{border:1px solid #ded6cd;background:#fff;color:inherit;border-radius:11px;height:46px;width:100%;font:inherit;padding:0 14px;min-width:0}
+input::placeholder{color:#796d63}
+button,#google{cursor:pointer;font-weight:600}
+button:disabled{opacity:.6;cursor:wait}
+button:hover:not(:disabled),#google:hover{filter:brightness(.94)}
+a:hover{text-decoration:underline}
+:focus-visible{outline:3px solid #bd550e;outline-offset:2px}
+.row{display:flex;gap:10px}
+#send{background:#fff1da;color:#843403;border-color:#f6d1a2;width:132px;flex:none;font-size:14px}
+.pass{position:relative}
+#password{padding-right:68px}
+#reveal{position:absolute;right:3px;top:3px;width:62px;height:40px;background:transparent;border:none;color:#76543c;font-size:13px}
+#notice{color:#a5271e;font-size:14px;margin:12px 0;min-height:21px}
+#notice.ok{color:#146040}
+#submit{color:white;background:#3b251a;border:none;height:50px;font-size:16px}
+#google:not([hidden]){display:grid;place-items:center;margin:12px 0}
+#switch{display:block;text-align:center;margin-top:18px;font-size:14px}
+@media(max-width:740px){aside{display:none}header{padding:16px 0}header a:first-child{font-size:16px;gap:5px}header img{width:32px;height:32px}header a:last-child{font-size:13px}main{margin-top:1vh;border-radius:20px;max-width:480px}section{width:100%;padding:26px 6%}h1{font-size:26px}input{font-size:16px}#send{width:112px;padding:0 5px}}

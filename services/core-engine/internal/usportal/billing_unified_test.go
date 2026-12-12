@@ -104,23 +104,11 @@ func TestUnifiedBillingStatementAndBonusAdmin(t *testing.T) {
 	}
 
 	// 4. Register a regular member via SMS -> receives welcome points + ¥5 welcome gift
-	smsRec := doJSONReq(t, h.mux, http.MethodPost, "/api/v1/portal/sms/send", "", map[string]any{
-		"phone": "13800138999",
-		"scene": "register",
-	})
-	if smsRec.Code != http.StatusOK {
-		t.Fatalf("send sms failed: %d %s", smsRec.Code, smsRec.Body.String())
-	}
-	var smsResp struct {
-		DevCode string `json:"devCode"`
-	}
-	_ = json.Unmarshal(smsRec.Body.Bytes(), &smsResp)
-
 	regRec := doJSONReq(t, h.mux, http.MethodPost, "/api/v1/portal/auth/register", "", map[string]any{
 		"username":    "creator_bill_01",
 		"password":    "CreatorPass#123",
-		"phone":       "13800138999",
-		"smsCode":     smsResp.DevCode,
+		"email":       "bill@example.org",
+		"emailCode":   h.emailCode("bill@example.org"),
 		"displayName": "账单测试导演",
 	})
 	if regRec.Code != http.StatusOK {
@@ -245,11 +233,11 @@ func TestUnifiedBillingStatementAndBonusAdmin(t *testing.T) {
 	}
 
 	// 8. Quick password registration works with ZERO external SMS gateway & immediately receives welcome gift!
-	qRec := doJSONReq(t, h.mux, http.MethodPost, "/api/v1/portal/auth/quick-register", "", map[string]any{
+	qRec := doJSONReq(t, h.mux, http.MethodPost, "/api/v1/portal/auth/register", "", map[string]any{
 		"username":    "nosms_director",
 		"password":    "QuickPass#2026",
 		"displayName": "免短信导演",
-		"email":       "director@example.com",
+		"email":       "director@example.com", "emailCode": h.emailCode("director@example.com"),
 	})
 	if qRec.Code != http.StatusOK {
 		t.Fatalf("quick register failed: %d %s", qRec.Code, qRec.Body.String())

@@ -800,7 +800,7 @@ export function Header({ variant }: { variant?: "mac" } = {}) {
             type="button"
             className="hh-login-pill-btn"
             onClick={() => openLogin()}
-            title="账号登录、注册或微信扫码"
+            title="账号登录或邮箱注册"
           >
             <LogIn size={13} />
             <span>登录</span>

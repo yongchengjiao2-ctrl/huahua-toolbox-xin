@@ -629,7 +629,7 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                     <span />
                   </div>
                   <span className={s.pillarMetricText}>
-                    {hotBgmCount > 0 ? `免内置页 · 多音源无损直连` : "点击即刻拉起洛雪音乐界面"}
+                    {hotBgmCount > 0 ? `免内置页 · 在线听歌` : "点击即刻拉起洛雪音乐界面"}
                   </span>
                 </div>
 
@@ -681,7 +681,7 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                 <span className={s.pillarEyebrow}>HUAHUA FILM · NATIVE CINEMA</span>
                 <h2 className={s.pillarTitle}>花花影视</h2>
                 <p className={s.pillarDesc}>
-                  点击直接启动原生独立版花花影视（LibVLC 全格式硬解 + 多片源站聚合 + 老板键瞬隐恢复），告别繁琐中转页。
+                  点击直接启动原生独立版花花影视（LibVLC 全格式硬解 + 老板键瞬隐恢复），告别繁琐中转页。
                 </p>
 
                 <div className={s.pillarStatChips}>
@@ -689,7 +689,7 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                     {libvlcReady ? "LibVLC 硬解已就绪" : "支持 MP4 / MKV / WebM"}
                   </span>
                   <span className={s.pillarChip}>
-                    {filmSt?.sourceCount ? `${filmSt.sourceCount} 个内置片源站` : "老板键一键恢复"}
+                    老板键一键恢复
                   </span>
                 </div>
 

@@ -69,6 +69,7 @@
         <div class="nav-caption">设置</div>
         <button type="button" class="nav-item" data-tab="announcements"><span class="nav-ico">📢</span><span class="nav-lbl">公告</span></button>
         <button type="button" class="nav-item" data-tab="website"><span class="nav-ico">🌐</span><span class="nav-lbl">网站与版本</span></button>
+        <button type="button" class="nav-item" data-tab="media"><span class="nav-ico">♫</span><span class="nav-lbl">音乐与影视</span></button>
         <button type="button" class="nav-item" data-tab="payments"><span class="nav-ico">💳</span><span class="nav-lbl">支付与登录</span></button>
       </nav>
 
@@ -145,7 +146,7 @@
         <section class="tab-pane" data-pane="users">
           <div class="panel">
             <div class="toolbar-row">
-              <input id="userSearchInput" class="input input-sm" style="width:220px" placeholder="搜索用户名 / 昵称 / 手机 / IP" />
+              <input id="userSearchInput" class="input input-sm" style="width:220px" placeholder="搜索用户名 / 昵称 / 邮箱 / IP" />
               <div class="seg" id="userFilterSeg">
                 <button type="button" class="active" data-uf="all">全部</button>
                 <button type="button" data-uf="trial">首月免费</button>
@@ -440,7 +441,6 @@
               </div>
               <div class="switch-strip">
                 <label class="check-pill"><input type="checkbox" id="siteCfgAllowReg" /> 开放注册</label>
-                <label class="check-pill"><input type="checkbox" id="siteCfgWxBind" /> 微信登录需绑手机</label>
               </div>
             </div>
 
@@ -493,7 +493,6 @@
               <label class="check-pill"><input type="checkbox" id="abEnabled" /> 启用</label>
               <label class="check-pill"><input type="checkbox" id="abReg" /> 注册</label>
               <label class="check-pill"><input type="checkbox" id="abLogin" /> 登录</label>
-              <label class="check-pill"><input type="checkbox" id="abSms" /> 短信</label>
               <label class="check-pill"><input type="checkbox" id="abDownload" /> 下载</label>
               <label class="check-pill"><input type="checkbox" id="abBlockBots" /> 拦截可疑账号</label>
             </div>
@@ -506,6 +505,23 @@
         </section>
 
         <!-- 支付与登录 -->
+        <section class="tab-pane" data-pane="media">
+          <div class="panel">
+            <div class="panel-head"><h2>洛雪音乐</h2><span class="muted" id="musicInfo"></span></div>
+            <p>上传可信的洛雪 .js 音源脚本，最大 4 MB。新版客户端登录后同步，重启洛雪生效。请勿在脚本中包含私密凭证。</p>
+            <div class="field"><label for="musicFile">替换脚本</label><input class="input" type="file" id="musicFile" accept=".js"></div>
+            <button class="btn btn-primary" id="musicSave">发布脚本</button>
+            <button class="btn btn-ghost" id="musicClear">恢复默认</button>
+          </div>
+          <div class="panel" style="margin-top:18px">
+            <div class="panel-head"><h2>花花影视</h2><span class="muted" id="filmInfo"></span></div>
+            <div class="field"><label for="filmURLs">CMS 视频接口（JSON 格式）</label>
+              <textarea class="input" id="filmURLs" rows="6" style="height:auto;line-height:1.8" placeholder="https://example.com/api.php/provide/vod/" spellcheck="false"></textarea>
+            </div>
+            <p>每行一个 HTTPS 地址，最多 20 个。按顺序使用，留空恢复本机默认。接口地址仅管理员可见。</p>
+            <button class="btn btn-primary" id="filmSave" disabled>保存影视接口</button>
+          </div>
+        </section>
         <section class="tab-pane" data-pane="payments">
           <div class="panel">
             <div class="panel-head">
@@ -515,7 +531,7 @@
             <div class="config-grid" id="paymentProvidersCards"></div>
           </div>
           <div class="panel" style="margin-top:16px">
-            <div class="panel-head"><h2>快捷登录</h2></div>
+            <div class="panel-head"><h2>邮箱注册与登录</h2></div>
             <div class="config-grid" id="oauthCards"></div>
           </div>
         </section>
@@ -546,6 +562,6 @@
 
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <script src="app.js?v=20261212-sms1"></script>
+  <script src="app.js?v=email-3"></script>
 </body>
 </html>

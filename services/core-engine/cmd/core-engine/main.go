@@ -21,8 +21,8 @@ import (
 	"syscall"
 	"time"
 
-	"huahua-toolbox/core-engine/internal/assistant831"
 	"huahua-toolbox/core-engine/internal/assethub"
+	"huahua-toolbox/core-engine/internal/assistant831"
 	"huahua-toolbox/core-engine/internal/auth"
 	"huahua-toolbox/core-engine/internal/catalog"
 	"huahua-toolbox/core-engine/internal/chat"
@@ -726,6 +726,10 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	})
 
 	mux.HandleFunc("/api/v1/auth/register", func(w http.ResponseWriter, r *http.Request) {
+		if mode == "server" {
+			writeErr(w, 410, "请前往官网完成邮箱验证注册")
+			return
+		}
 		if r.Method != http.MethodPost {
 			writeErr(w, http.StatusMethodNotAllowed, "POST required")
 			return
@@ -797,6 +801,11 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			return
 		}
 
+		if strings.Contains(req.Username, "@") {
+			if u, ok, err := portalSvc.Store().GetUserByEmail(r.Context(), strings.ToLower(strings.TrimSpace(req.Username))); err == nil && ok && u.EmailVerified {
+				req.Username = u.Username
+			}
+		}
 		clientIP := licensing.ExtractClientIP(r)
 		surface := siteadmin.SurfaceWebsite
 		if mode == "local" || strings.TrimSpace(req.MachineID) != "" || strings.TrimSpace(r.Header.Get(licensing.HeaderMachineID)) != "" {
@@ -894,6 +903,10 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 				FailureReason: err.Error(),
 			})
 			writeErr(w, auth.HTTPStatusFromError(err), err.Error())
+			return
+		}
+		if user.Role != auth.RoleAdmin && portalSvc.NeedsEmail(user.ID) {
+			writeErr(w, 403, "请先在官网使用原账号补绑邮箱")
 			return
 		}
 		if bErr := licEng.ValidateAndBindAccountMachine(user.ID, user.Username, machineID, user.Role == auth.RoleAdmin, clientIP); bErr != nil {
@@ -2474,7 +2487,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 
 	registerEditingRoutes(mux, editSvc, licEng, mode)
 	registerM5Routes(mux, mode, editSvc, studioSvc, a831Svc, createSvc, ecoSvc, collabHub, licEng)
-	registerM7Routes(mux, mode, authSvc, memberEngine, licEng, siteAdminSvc)
+	registerM7Routes(mux, mode, authSvc, memberEngine, licEng, siteAdminSvc, portalSvc.NeedsEmail)
 	registerM8Routes(mux, mode, chatSvc, studioSvc, a831Svc, ecoSvc, licEng)
 	registerM28Routes(mux, mode, authSvc, chatSvc, syncUserToChatAndLAN)
 	registerV64Routes(mux, mode, editSvc, studioSvc, memberEngine)
@@ -3067,7 +3080,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		return nil, fmt.Errorf("init webmaster service: %w", err)
 	}
 	clientVersionSink = webmasterSvc
-	registerWebmasterUserBoard(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, webmasterSvc)
+	registerWebmasterUserBoard(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, webmasterSvc, portalSvc.Store())
 	webmasterSvc.RegisterRoutes(mux, webmaster.RouteOptions{
 		Mode:         mode,
 		RequireAdmin: requireAdminIdentity,
@@ -3746,6 +3759,8 @@ func isPublicRoute(path string) bool {
 		// M11 usportal endpoints: public auth/QR/SMS/catalog/site-info routes remain open,
 		// while protected endpoints (/me, /pay/create, /pay/order*, /device/status, /admin/*)
 		// enforce strict Bearer/Cookie JWT & admin role checks directly inside usportal.
+		"/api/v1/media/catalog", "/api/v1/media/film", "/api/v1/portal/admin/media",
+		"/api/v1/portal/email/send", "/api/v1/portal/admin/email-config",
 		"/api/v1/portal/sms/send",
 		"/api/v1/portal/auth/register",
 		"/api/v1/portal/auth/quick-register",
