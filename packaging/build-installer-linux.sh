@@ -85,7 +85,7 @@ build_single_net48 "HuahuaAdmin" \
 cp -f "$STAGE_APP/HuahuaAdmin.exe" "$DIST_DIR/HuahuaAdmin-x64.exe"
 
 # Copy managed LibVLCSharp + WebView2 bindings and native WebView2Loader
-for vlc_dll in LibVLCSharp.dll LibVLCSharp.WinForms.dll; do
+for vlc_dll in LibVLCSharp.dll LibVLCSharp.WinForms.dll System.Memory.dll System.Buffers.dll System.Numerics.Vectors.dll System.Runtime.CompilerServices.Unsafe.dll; do
   cp -f "$VLC_VENDOR_DIR/$vlc_dll" "$STAGE_APP/$vlc_dll"
 done
 cp -f "$WV_VENDOR_DIR/Microsoft.Web.WebView2.Core.dll" "$STAGE_APP/Microsoft.Web.WebView2.Core.dll"
@@ -157,6 +157,10 @@ required_rels = [
     "HuahuaAdmin.exe",
     "LibVLCSharp.dll",
     "LibVLCSharp.WinForms.dll",
+    "System.Memory.dll",
+    "System.Buffers.dll",
+    "System.Numerics.Vectors.dll",
+    "System.Runtime.CompilerServices.Unsafe.dll",
     "Uninstall.exe",
     "tools/831-extension/manifest.json",
     "tools/huahua-film/sources.json",

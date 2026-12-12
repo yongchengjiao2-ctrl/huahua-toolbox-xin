@@ -37,6 +37,11 @@
 
   <ItemGroup>
     <None Include="..\..\vendor\webview2\WebView2Loader.dll" CopyToOutputDirectory="PreserveNewest" />
+    <!-- LibVLCSharp 3.10 needs these on .NET Framework 4.8; without them the player cannot start -->
+    <None Include="..\..\vendor\libvlc\System.Memory.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\vendor\libvlc\System.Buffers.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\vendor\libvlc\System.Numerics.Vectors.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\vendor\libvlc\System.Runtime.CompilerServices.Unsafe.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\vendor\webview2\x64\WebView2Loader.dll" Link="x64\WebView2Loader.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
