@@ -89,7 +89,7 @@ export const SPACES: SpaceDef[] = [
     name: "前期选片",
     eyebrow: "PRE-SELECTION",
     enLabel: "PRE-SELECTION",
-    desc: "全能短剧视频下载 3.1.0 无水印批量选片下载、本地客户端联动与一键送入去字幕或花花剪辑。",
+    desc: "抖音、快手、TikTok、B站等主流平台视频下载，按集勾选。",
     color: "#FFB020",
     color2: "#FFD36B",
     icon: Download,
@@ -275,15 +275,15 @@ export const TOOL_DEFS: ToolDef[] = [
   // ---- 0. 前期选片（置顶工作流分类）
   {
     id: "tiktok-drama-downloader",
-    name: "TikTok 短剧视频下载",
-    shortName: "TikTok 视频下载",
-    short: "TikTok 视频下载",
-    description: "粘贴短剧链接批量下载，自动按集编号。",
+    name: "主流视频下载",
+    shortName: "主流视频下载",
+    short: "主流视频下载",
+    description: "选平台、贴链接、选集数，一键下载。",
     space: "preselect",
     icon: Download,
     featured: true,
     layout: "flush",
-    component: L(() => import("@/modules/create/TiktokDownloader")),
+    component: L(() => import("@/modules/create/VideoDownloader")),
   },
 
   // ---- 1. 数据汇总

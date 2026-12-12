@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"huahua-toolbox/core-engine/internal/editing"
+	"huahua-toolbox/core-engine/internal/runtimehub"
 )
 
 type tiktokDownloadItemResult struct {
@@ -301,6 +302,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			AudioOnly     bool     `json:"audioOnly"`
 			Quality       string   `json:"quality"`
 			ResolveOnly   bool     `json:"resolveOnly"`
+			Titles        []string `json:"titles"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "下载参数格式无效")
@@ -364,8 +366,17 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 				if audioOnly {
 					ext = ".mp3"
 				}
-				outPattern := filepath.Join(outRoot, prefix+"_"+fmt.Sprintf("%d%s", time.Now().Unix()%100000, ext))
+				nameTail := fmt.Sprintf("%d", time.Now().Unix()%100000)
+				if idx < len(req.Titles) {
+					if t := sanitizeTikTokFileToken(req.Titles[idx]); t != "" {
+						nameTail = t
+					}
+				}
+				outPattern := filepath.Join(outRoot, prefix+"_"+nameTail+ext)
 				args := []string{"--no-playlist"}
+				if ff, _, ok := runtimehub.ResolveFFmpegPath(); ok && ff != "" {
+					args = append(args, "--ffmpeg-location", ff)
+				}
 				if audioOnly {
 					args = append(args, "-x", "--audio-format", "mp3", "-o", outPattern, videoURL)
 				} else {
@@ -435,14 +446,33 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 	}
 	mux.HandleFunc("/api/v1/creation/tiktok/download", handleDramaBatchDownload)
 	mux.HandleFunc("/api/v1/creation/drama-downloader/download", handleDramaBatchDownload)
+	mux.HandleFunc("/api/v1/creation/video/download", handleDramaBatchDownload)
+	registerVideoScanRoutes(mux, mode)
 }
 
 func resolveDramaDownloaderYtDlp() string {
+	if p := strings.TrimSpace(os.Getenv("HUAHUA_YTDLP")); p != "" {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return p
+		}
+	}
 	if p, err := exec.LookPath("yt-dlp"); err == nil && p != "" {
 		return p
 	}
 	if p, err := exec.LookPath("yt-dlp.exe"); err == nil && p != "" {
 		return p
+	}
+	// 安装包自带：<安装目录>/tools/yt-dlp/yt-dlp.exe（与 core-engine.exe 同级的 tools 目录）
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		for _, c := range []string{
+			filepath.Join(dir, "tools", "yt-dlp", "yt-dlp.exe"),
+			filepath.Join(dir, "..", "tools", "yt-dlp", "yt-dlp.exe"),
+		} {
+			if fi, err := os.Stat(c); err == nil && !fi.IsDir() {
+				return c
+			}
+		}
 	}
 	localApp := os.Getenv("LOCALAPPDATA")
 	if localApp == "" {

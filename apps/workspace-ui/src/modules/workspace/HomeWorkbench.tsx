@@ -61,7 +61,7 @@ const FEATURES: FeatureDef[] = [
 ];
 
 const QUICK_PROMPTS: Array<{ label: string; toolId: string }> = [
-  { label: "下载今日 TikTok 热门短剧无水印选片", toolId: "tiktok-drama-downloader" },
+  { label: "主流视频下载：选平台、选集数下载", toolId: "tiktok-drama-downloader" },
   { label: "查看 TikTok 出海短剧投流数据分析", toolId: "overseas-drama-ranking" },
   { label: "探索内置 1,019 部爆款拉片、333 动画提示词与实战 Skills", toolId: "skill-hub" },
 ];

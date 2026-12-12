@@ -99,6 +99,21 @@ jobs:
           echo "::error::没有找到包含影策画布引擎的历史安装包，停止发布以免安装包缺少影策画布" >&2
           exit 1
 
+      - name: 下载视频下载组件（官方 yt-dlp.exe，供「主流视频下载」使用）
+        if: steps.ver.outputs.skip != 'true'
+        shell: bash
+        run: |
+          mkdir -p tools/yt-dlp
+          curl -fsSL --retry 3 -o tools/yt-dlp/yt-dlp.exe https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/SHA2-256SUMS" https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS
+          want=$(grep ' yt-dlp.exe$' "$RUNNER_TEMP/SHA2-256SUMS" | awk '{print $1}')
+          got=$(sha256sum tools/yt-dlp/yt-dlp.exe | awk '{print $1}')
+          if [ -z "$want" ] || [ "$want" != "$got" ]; then
+            echo "::error::yt-dlp.exe 校验不一致（期望 $want，实际 $got）" >&2
+            exit 1
+          fi
+          echo "yt-dlp.exe 校验通过：$got"
+
       - name: 打包安装包
         if: steps.ver.outputs.skip != 'true'
         run: bash packaging/build-installer-linux.sh "${{ steps.ver.outputs.version }}"

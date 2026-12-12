@@ -127,6 +127,11 @@ if [[ -f "$ROOT/tools/yingce-engine/yingce-engine.exe" ]]; then
   mkdir -p "$STAGE_APP/tools/yingce-engine"
   cp -f "$ROOT/tools/yingce-engine/yingce-engine.exe" "$STAGE_APP/tools/yingce-engine/yingce-engine.exe"
 fi
+# 主流视频下载用的下载组件（官方 yt-dlp.exe，由发布流程放到 tools/yt-dlp/）
+if [[ -f "$ROOT/tools/yt-dlp/yt-dlp.exe" ]]; then
+  mkdir -p "$STAGE_APP/tools/yt-dlp"
+  cp -f "$ROOT/tools/yt-dlp/yt-dlp.exe" "$STAGE_APP/tools/yt-dlp/yt-dlp.exe"
+fi
 if [[ -d "$ROOT/build/tiktok-drama-downloader/dist/win-unpacked" ]]; then
   mkdir -p "$STAGE_APP/tools/tiktok-drama-downloader"
   cp -a "$ROOT/build/tiktok-drama-downloader/dist/win-unpacked/." "$STAGE_APP/tools/tiktok-drama-downloader/"

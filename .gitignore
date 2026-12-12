@@ -59,3 +59,4 @@ deploy/**/.env.*
 Thumbs.db
 desktop.ini
 .idea/
+tools/yt-dlp/

@@ -1,0 +1,505 @@
+import { useMemo, useRef, useState } from "react";
+import {
+  CheckCircle2,
+  ClipboardPaste,
+  Download,
+  Eraser,
+  FolderOpen,
+  Globe,
+  Loader2,
+  ScanSearch,
+  Scissors,
+  Sparkles,
+  Trash2,
+  XCircle,
+} from "lucide-react";
+import type { ToolPageProps } from "@/registry/tools";
+import { api, errMsg } from "@/core/api";
+import { authMediaUrl } from "@/core/conn";
+import { isInDesktopShell, openInChrome, openInExplorer } from "@/core/desktop";
+import { clsx, copyText } from "@/core/format";
+import { navigate } from "@/core/router";
+import { Input, Page, PathPicker, toast } from "@/ui";
+import { useSessionState } from "./shared";
+import s from "./VideoDownloader.module.css";
+
+/* ------------------------------------------------------------------ 平台 */
+type PlatformKey =
+  | "auto"
+  | "douyin"
+  | "kuaishou"
+  | "tiktok"
+  | "bilibili"
+  | "youtube"
+  | "xiaohongshu"
+  | "ixigua"
+  | "other";
+
+interface PlatformDef {
+  key: PlatformKey;
+  label: string;
+  mark: string;
+  color: string;
+  home?: string;
+  hosts: string[];
+}
+
+const PLATFORMS: PlatformDef[] = [
+  { key: "auto", label: "智能识别", mark: "AI", color: "linear-gradient(135deg,#ffb020,#ff7b3d)", hosts: [] },
+  { key: "douyin", label: "抖音", mark: "抖", color: "#161823", home: "https://www.douyin.com/", hosts: ["douyin.com", "iesdouyin.com"] },
+  { key: "kuaishou", label: "快手", mark: "快", color: "#ff5000", home: "https://www.kuaishou.com/", hosts: ["kuaishou.com", "kuaishouapp.com", "gifshow.com", "chenzhongtech.com"] },
+  { key: "tiktok", label: "TikTok", mark: "T", color: "#111111", home: "https://www.tiktok.com/", hosts: ["tiktok.com"] },
+  { key: "bilibili", label: "哔哩哔哩", mark: "B", color: "#fb7299", home: "https://www.bilibili.com/", hosts: ["bilibili.com", "b23.tv"] },
+  { key: "youtube", label: "YouTube", mark: "▶", color: "#ff0033", home: "https://www.youtube.com/", hosts: ["youtube.com", "youtu.be"] },
+  { key: "xiaohongshu", label: "小红书", mark: "书", color: "#ff2442", home: "https://www.xiaohongshu.com/", hosts: ["xiaohongshu.com", "xhslink.com"] },
+  { key: "ixigua", label: "西瓜视频", mark: "瓜", color: "#fe2c55", home: "https://www.ixigua.com/", hosts: ["ixigua.com"] },
+  { key: "other", label: "其他网站", mark: "…", color: "#8c8071", hosts: [] },
+];
+
+const PLATFORM_BY_KEY = Object.fromEntries(PLATFORMS.map((p) => [p.key, p])) as Record<PlatformKey, PlatformDef>;
+
+function detectPlatform(link: string): PlatformKey {
+  try {
+    const host = new URL(link).hostname.toLowerCase();
+    for (const p of PLATFORMS) {
+      if (p.hosts.some((h) => host === h || host.endsWith("." + h))) return p.key;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "other";
+}
+
+function parseLinks(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const m of raw.matchAll(/https?:\/\/[^\s"'<>，。]+/gi)) {
+    const u = m[0].trim();
+    if (!seen.has(u)) {
+      seen.add(u);
+      out.push(u);
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ 剧集 */
+interface Episode {
+  index: number;
+  title: string;
+  url: string;
+  durationSec?: number;
+}
+
+type DlStatus = "waiting" | "downloading" | "done" | "failed";
+interface DlItem {
+  index: number;
+  title: string;
+  status: DlStatus;
+  savedPath?: string;
+  error?: string;
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const fmtDur = (sec?: number) => {
+  if (!sec || sec <= 0) return "";
+  const m = Math.floor(sec / 60);
+  const ss = Math.round(sec % 60);
+  return `${m}:${String(ss).padStart(2, "0")}`;
+};
+const safeName = (raw: string) => raw.replace(/[<>:"/\\|?*]+/g, "_").trim();
+
+/** 解析「1-10, 15, 20-22」这样的集数范围 */
+function parseRange(text: string, max: number): Set<number> {
+  const out = new Set<number>();
+  for (const part of text.split(/[,，\s]+/)) {
+    const m = part.match(/^(\d+)(?:\s*[-~到]\s*(\d+))?$/);
+    if (!m) continue;
+    const a = Number(m[1]);
+    const b = m[2] ? Number(m[2]) : a;
+    for (let i = Math.min(a, b); i <= Math.max(a, b) && i <= max; i++) if (i >= 1) out.add(i);
+  }
+  return out;
+}
+
+export default function VideoDownloader(_props: ToolPageProps) {
+  const inShell = isInDesktopShell();
+  const [platform, setPlatform] = useSessionState<PlatformKey>("vdl:platform", "auto");
+  const [linksText, setLinksText] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [episodes, setEpisodes] = useState<Episode[]>([]);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [rangeText, setRangeText] = useState("");
+  const [scanPlatform, setScanPlatform] = useState<string>("");
+  const [dramaName, setDramaName] = useState("");
+  const [saveDir, setSaveDir] = useSessionState<string>("vdl:saveDir", "");
+  const [audioOnly, setAudioOnly] = useSessionState<boolean>("vdl:audioOnly", false);
+  const [items, setItems] = useState<DlItem[]>([]);
+  const [downloading, setDownloading] = useState(false);
+  const [outDir, setOutDir] = useState("");
+  const [previewIdx, setPreviewIdx] = useState<number | null>(null);
+  const stopRef = useRef(false);
+
+  const links = useMemo(() => parseLinks(linksText), [linksText]);
+  const detected = useMemo(() => {
+    const keys = Array.from(new Set(links.map(detectPlatform)));
+    if (keys.length === 0) return null;
+    if (keys.length > 1) return { key: "mixed" as const, label: "多个平台" };
+    return { key: keys[0], label: PLATFORM_BY_KEY[keys[0]].label };
+  }, [links]);
+  const activePlat = PLATFORM_BY_KEY[platform];
+  const findSite = platform === "auto" ? (detected && detected.key !== "mixed" ? PLATFORM_BY_KEY[detected.key] : null) : activePlat;
+
+  const choosePlatform = (key: PlatformKey) => {
+    setPlatform(key);
+  };
+
+  const pasteClipboard = async () => {
+    try {
+      const clip = (await navigator.clipboard.readText()).trim();
+      if (!clip) return toast.info("剪贴板里没有链接");
+      setLinksText((prev) => (prev.trim() ? `${prev.trim()}\n${clip}` : clip));
+    } catch {
+      toast.warning("请在输入框里按 Ctrl+V 粘贴");
+    }
+  };
+
+  const scan = async () => {
+    if (!links.length) return toast.warning("先粘贴视频或剧集链接");
+    if (platform !== "auto" && platform !== "other") {
+      const wrong = links.find((l) => detectPlatform(l) !== platform);
+      if (wrong) {
+        const real = PLATFORM_BY_KEY[detectPlatform(wrong)];
+        toast.info(`链接是「${real.label}」的，已切换成智能识别`);
+        setPlatform("auto");
+      }
+    }
+    setScanning(true);
+    setEpisodes([]);
+    setPicked(new Set());
+    setItems([]);
+    try {
+      const res = await api.post<any>("/api/v1/creation/video/scan", { urls: links });
+      const eps: Episode[] = Array.isArray(res?.episodes) ? res.episodes : [];
+      setEpisodes(eps);
+      setPicked(new Set(eps.map((e) => e.index)));
+      setScanPlatform(String(res?.platform?.label || ""));
+      if (res?.seriesTitle && !dramaName) setDramaName(String(res.seriesTitle));
+      const failed = (Array.isArray(res?.links) ? res.links : []).filter((l: any) => l?.error);
+      if (failed.length) toast.warning(failed[0].error);
+      if (eps.length) toast.success(`扫描到 ${eps.length} 集`);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const toggle = (idx: number) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
+  const pickAll = () => setPicked(new Set(episodes.map((e) => e.index)));
+  const pickNone = () => setPicked(new Set());
+  const applyRange = () => {
+    const r = parseRange(rangeText, episodes.length);
+    if (!r.size) return toast.warning("范围写法如：1-10, 15, 20-22");
+    setPicked(r);
+  };
+
+  const download = async () => {
+    const chosen = episodes.filter((e) => picked.has(e.index));
+    if (!chosen.length) return toast.warning("先勾选要下载的集数");
+    const queue: DlItem[] = chosen.map((e) => ({ index: e.index, title: e.title, status: "waiting" }));
+    setItems(queue);
+    setDownloading(true);
+    stopRef.current = false;
+    const name = safeName(dramaName);
+    for (let i = 0; i < chosen.length; i++) {
+      if (stopRef.current) break;
+      const ep = chosen[i];
+      setItems((prev) => prev.map((it) => (it.index === ep.index ? { ...it, status: "downloading" } : it)));
+      try {
+        const res = await api.post<any>("/api/v1/creation/video/download", {
+          urls: [ep.url],
+          titles: [ep.title || ""],
+          dramaName: name,
+          outputDir: saveDir.trim(),
+          startEpisode: ep.index,
+          autoNumbering: true,
+          audioOnly,
+        });
+        if (res?.outputDir) setOutDir(String(res.outputDir));
+        const r = Array.isArray(res?.items) ? res.items[0] : null;
+        const ok = r && r.status === "downloaded";
+        setItems((prev) =>
+          prev.map((it) =>
+            it.index === ep.index
+              ? ok
+                ? { ...it, status: "done", savedPath: r.savedPath, title: it.title || r.title }
+                : { ...it, status: "failed", error: (r && r.error) || "下载失败" }
+              : it,
+          ),
+        );
+        if (ok && previewIdx === null) setPreviewIdx(ep.index);
+      } catch (e) {
+        setItems((prev) => prev.map((it) => (it.index === ep.index ? { ...it, status: "failed", error: errMsg(e) } : it)));
+      }
+    }
+    setDownloading(false);
+  };
+
+  const stats = useMemo(() => {
+    const done = items.filter((i) => i.status === "done").length;
+    const failed = items.filter((i) => i.status === "failed").length;
+    return { done, failed, total: items.length };
+  }, [items]);
+
+  const preview = items.find((i) => i.index === previewIdx && i.savedPath);
+  const previewSrc = preview?.savedPath
+    ? authMediaUrl(`/api/v1/studio/reviews/local-stream?path=${encodeURIComponent(preview.savedPath)}&transcode=auto`)
+    : "";
+
+  const openFolder = async () => {
+    const target = preview?.savedPath || outDir || saveDir;
+    if (!target) return toast.info("下载完成后可以打开文件夹");
+    if (inShell) {
+      const res = await openInExplorer(target, Boolean(preview?.savedPath));
+      if (!res.ok && res.error) toast.warning(res.error);
+    } else {
+      await copyText(target);
+      toast.info(`已复制路径：${target}`);
+    }
+  };
+
+  const sendToSubtitle = () => {
+    const p = preview?.savedPath || outDir;
+    navigate("subtitle-removal", { sub: p ? { inputPath: p, sourceDir: outDir } : undefined });
+  };
+  const sendToEdit = () => {
+    navigate("huahua-edit", { sub: outDir ? { workDir: outDir } : undefined });
+  };
+
+  const step = episodes.length ? (items.length ? 4 : 3) : links.length ? 2 : 1;
+
+  return (
+    <Page width="flush">
+      <div className={s.root}>
+        <header className={s.top}>
+          <div className={s.brand}>
+            <span className={s.brandIcon}>
+              <Download size={19} />
+            </span>
+            <div>
+              <h1 className={s.title}>主流视频下载</h1>
+              <div className={s.steps}>
+                {["选平台", "贴链接", "选集数", "下载"].map((t, i) => (
+                  <span key={t} className={clsx(s.stepDot, step >= i + 1 && s.stepOn)}>
+                    <b>{i + 1}</b>
+                    {t}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+          {findSite?.home && (
+            <button type="button" className={s.siteBtn} onClick={() => openInChrome(findSite.home!)}>
+              <Globe size={14} />
+              去{findSite.label}找剧
+            </button>
+          )}
+        </header>
+
+        {/* 1. 平台 */}
+        <section className={s.platRow} aria-label="选择平台">
+          {PLATFORMS.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              className={clsx(s.plat, platform === p.key && s.platOn)}
+              onClick={() => choosePlatform(p.key)}
+            >
+              <span className={s.platMark} style={{ background: p.color }}>
+                {p.key === "auto" ? <Sparkles size={14} /> : p.mark}
+              </span>
+              <span className={s.platName}>{p.label}</span>
+            </button>
+          ))}
+        </section>
+
+        <div className={s.body}>
+          {/* 2. 链接 + 3. 集数 */}
+          <section className={s.card}>
+            <div className={s.cardHead}>
+              <h2>粘贴链接</h2>
+              {detected && (
+                <span className={s.detect}>
+                  识别为：<b>{detected.label}</b> · {links.length} 条
+                </span>
+              )}
+              <div className={s.headTools}>
+                <button type="button" className={s.mini} onClick={() => void pasteClipboard()}>
+                  <ClipboardPaste size={12} />
+                  粘贴
+                </button>
+                <button type="button" className={s.mini} disabled={!linksText} onClick={() => setLinksText("")}>
+                  <Trash2 size={12} />
+                  清空
+                </button>
+              </div>
+            </div>
+            <textarea
+              className={s.links}
+              value={linksText}
+              onChange={(e) => setLinksText(e.target.value)}
+              placeholder={
+                platform === "auto"
+                  ? "粘贴任意平台的剧集或视频链接，可以一次贴多条"
+                  : `粘贴${activePlat.label}的剧集 / 合集 / 视频链接，可以一次贴多条`
+              }
+            />
+            <button type="button" className={s.scanBtn} disabled={scanning || !links.length} onClick={() => void scan()}>
+              {scanning ? <Loader2 size={16} className="hh-spin" /> : <ScanSearch size={16} />}
+              {scanning ? "正在扫描剧集…" : "扫描剧集"}
+            </button>
+
+            {episodes.length > 0 && (
+              <>
+                <div className={s.cardHead} style={{ marginTop: 14 }}>
+                  <h2>选择集数</h2>
+                  <span className={s.detect}>
+                    {scanPlatform && <>{scanPlatform} · </>}共 {episodes.length} 集，已选 <b>{picked.size}</b> 集
+                  </span>
+                  <div className={s.headTools}>
+                    <button type="button" className={s.mini} onClick={pickAll}>
+                      全选
+                    </button>
+                    <button type="button" className={s.mini} onClick={pickNone}>
+                      全不选
+                    </button>
+                  </div>
+                </div>
+                <div className={s.rangeRow}>
+                  <Input
+                    size="sm"
+                    value={rangeText}
+                    onChange={(e) => setRangeText(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && applyRange()}
+                    placeholder="按范围选，如 1-20, 25, 30-35"
+                  />
+                  <button type="button" className={s.mini} onClick={applyRange}>
+                    按范围选
+                  </button>
+                </div>
+                <div className={s.epGrid}>
+                  {episodes.map((ep) => (
+                    <button
+                      key={ep.index}
+                      type="button"
+                      className={clsx(s.ep, picked.has(ep.index) && s.epOn)}
+                      onClick={() => toggle(ep.index)}
+                      title={ep.title || ep.url}
+                    >
+                      <span className={s.epNo}>第 {pad2(ep.index)} 集</span>
+                      <span className={s.epTitle}>{ep.title || "未命名"}</span>
+                      {fmtDur(ep.durationSec) && <span className={s.epDur}>{fmtDur(ep.durationSec)}</span>}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
+
+          {/* 4. 下载 */}
+          <section className={s.card}>
+            <div className={s.cardHead}>
+              <h2>下载</h2>
+              {stats.total > 0 && (
+                <span className={s.detect}>
+                  完成 <b>{stats.done}</b> / {stats.total}
+                  {stats.failed > 0 && <>，失败 {stats.failed}</>}
+                </span>
+              )}
+            </div>
+            <div className={s.form}>
+              <label className={s.lbl}>剧名（作为文件夹名）</label>
+              <Input size="sm" value={dramaName} onChange={(e) => setDramaName(e.target.value)} placeholder="选填" />
+              <label className={s.lbl}>保存到</label>
+              <PathPicker mode="folder" size="sm" value={saveDir} onChange={setSaveDir} title="选择保存文件夹" placeholder="默认：下载 / HuahuaShortDramas" />
+              <div className={s.seg}>
+                <button type="button" className={clsx(!audioOnly && s.segOn)} onClick={() => setAudioOnly(false)}>
+                  高清视频
+                </button>
+                <button type="button" className={clsx(audioOnly && s.segOn)} onClick={() => setAudioOnly(true)}>
+                  只要音频
+                </button>
+              </div>
+            </div>
+
+            {downloading ? (
+              <button type="button" className={clsx(s.dlBtn, s.dlStop)} onClick={() => (stopRef.current = true)}>
+                <Loader2 size={16} className="hh-spin" />
+                正在下载 {stats.done}/{stats.total}，点击停止
+              </button>
+            ) : (
+              <button type="button" className={s.dlBtn} disabled={!picked.size} onClick={() => void download()}>
+                <Download size={16} />
+                {picked.size ? `下载选中的 ${picked.size} 集` : "先扫描并勾选集数"}
+              </button>
+            )}
+
+            {items.length > 0 && (
+              <div className={s.queue}>
+                {items.map((it) => (
+                  <button
+                    key={it.index}
+                    type="button"
+                    className={clsx(s.qItem, previewIdx === it.index && s.qOn)}
+                    onClick={() => it.savedPath && setPreviewIdx(it.index)}
+                  >
+                    <span className={s.qNo}>{pad2(it.index)}</span>
+                    <span className={s.qTitle}>{it.title || `第 ${it.index} 集`}</span>
+                    {it.status === "done" && <CheckCircle2 size={15} className={s.qDone} />}
+                    {it.status === "failed" && (
+                      <span className={s.qFail} title={it.error}>
+                        <XCircle size={15} />
+                      </span>
+                    )}
+                    {it.status === "downloading" && <Loader2 size={15} className="hh-spin" />}
+                    {it.status === "waiting" && <span className={s.qWait}>等待</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {previewSrc && (
+              <div className={s.preview}>
+                {audioOnly ? <audio src={previewSrc} controls /> : <video src={previewSrc} controls preload="metadata" />}
+              </div>
+            )}
+
+            {stats.done > 0 && (
+              <div className={s.actions}>
+                <button type="button" className={s.mini} onClick={() => void openFolder()}>
+                  <FolderOpen size={12} />
+                  打开文件夹
+                </button>
+                <button type="button" className={s.mini} onClick={sendToSubtitle}>
+                  <Eraser size={12} />
+                  去字幕
+                </button>
+                <button type="button" className={s.mini} onClick={sendToEdit}>
+                  <Scissors size={12} />
+                  花花剪辑
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </Page>
+  );
+}
