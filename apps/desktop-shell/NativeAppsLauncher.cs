@@ -734,11 +734,8 @@ namespace HuahuaToolboxV6
             string exe = RuntimeLinksStore.ResolveHuahuaFilmExe(baseDir);
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
             {
-                string msg = "未找到独立版花花影视程序（HuahuaFilm.exe）。请确认已完整安装花花工具箱。";
-                if (owner != null)
-                {
-                    MessageBox.Show(owner, msg, "花花影视启动提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
+                // 不再弹系统对话框：结果回传网页，由页面用统一样式提示
+                string msg = "安装目录里缺少花花影视程序（HuahuaFilm.exe），可能被杀毒软件隔离。请在杀毒软件里恢复该文件，或到「设置 → 更新」重新安装当前版本。";
                 return new NativeLaunchResult { Ok = false, Path = "", Error = msg };
             }
 

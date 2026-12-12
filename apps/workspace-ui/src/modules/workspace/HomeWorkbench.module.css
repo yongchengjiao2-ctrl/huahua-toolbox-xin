@@ -306,7 +306,7 @@
   .memoGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-.emptyCat { width: 64px; height: 64px; filter: drop-shadow(0 6px 10px rgba(140, 70, 0, 0.22)); animation: hhCatBob 3.2s ease-in-out infinite; }
+.emptyCat { width: 64px; height: 64px; border-radius: 22%; box-shadow: 0 8px 18px -8px rgba(140, 70, 0, 0.35); }
 @keyframes hhCatBob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-3px) rotate(2deg); } }
 
 /* ---------- 曜石黑深色适配 ---------- */

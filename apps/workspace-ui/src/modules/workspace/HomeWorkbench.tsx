@@ -363,7 +363,7 @@ export default function HomeWorkbench(_props: ToolPageProps) {
 function Empty({ text, action, onAction }: { text: string; action: string; onAction: () => void }) {
   return (
     <div className={s.empty}>
-      <img className={s.emptyCat} src="/brand/huahua-face-cut-128.png" alt="" width={64} height={64} draggable={false} />
+      <img className={s.emptyCat} src="/brand/huahua-face-128.png" alt="" width={64} height={64} draggable={false} />
       <span>{text}</span>
       <button type="button" className={s.emptyBtn} onClick={onAction}>
         {action}

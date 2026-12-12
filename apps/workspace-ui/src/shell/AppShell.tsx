@@ -22,6 +22,7 @@ import { BackgroundTaskFloater } from "./BackgroundTaskFloater";
 import { migrateLegacyPinnedTools } from "./PinnedPicker";
 import { useActiveTool } from "./useTools";
 import { MacShell } from "./mac/MacShell";
+import { hasCustomWindowChrome } from "./mac/WindowControls";
 import { useNativeOverlayGuard } from "./useNativeOverlayGuard";
 import { useMac } from "./mac/macStore";
 import "./shell.css";
@@ -95,6 +96,11 @@ function ClassicShell() {
   useEffect(() => {
     if (focusedId === "team-chat") useUi.getState().setChatDrawerOpen(false);
   }, [focusedId]);
+
+  // 经典界面没有自绘窗口按钮，进入后使用系统标题栏
+  useEffect(() => {
+    if (phase === "ready" && hasCustomWindowChrome()) postDesktopShellMessage({ type: "window_use_native_chrome" });
+  }, [phase]);
 
   if (phase !== "ready") {
     return <BootScreen />;

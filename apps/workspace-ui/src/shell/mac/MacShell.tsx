@@ -102,10 +102,11 @@ export function MacShell() {
   const customChrome = hasCustomWindowChrome();
   useEffect(() => {
     if (!customChrome) return;
-    postDesktopShellMessage({ type: "window_use_custom_chrome" });
-    return () => {
-      postDesktopShellMessage({ type: "window_use_native_chrome" });
-    };
+    // 主窗口始终使用自绘标题栏；离开界面时不再切回系统标题栏（否则会出现上下两排窗口按钮）
+    const ensure = () => postDesktopShellMessage({ type: "window_use_custom_chrome" });
+    ensure();
+    window.addEventListener("focus", ensure);
+    return () => window.removeEventListener("focus", ensure);
   }, [customChrome]);
 
   useEffect(() => {
