@@ -452,16 +452,10 @@ namespace HuahuaToolboxV6
             {
                 Color color = !Enabled
                     ? themeDisabledFg
-                    : (selected && greenHighlight)
-                        ? (themeDark ? Color.FromArgb(98, 224, 152) : Color.FromArgb(18, 122, 68))
-                        : selected ? themeAccent : themeFg;
+                    : selected ? themeAccent : themeFg;
                 if (Enabled && (hovered || pressed || selected))
                 {
-                    Color bg = pressed
-                        ? (greenHighlight ? Color.FromArgb(themeDark ? 36 : 196, themeDark ? 76 : 238, themeDark ? 52 : 212) : themeSelectedBg)
-                        : selected
-                            ? (greenHighlight ? Color.FromArgb(themeDark ? 28 : 220, themeDark ? 64 : 246, themeDark ? 44 : 230) : themeSelectedBg)
-                            : themeHoverBg;
+                    Color bg = (pressed || selected) ? themeSelectedBg : themeHoverBg;
                     using (var fill = new SolidBrush(bg))
                     {
                         g.FillPath(fill, shape);
@@ -1113,11 +1107,11 @@ namespace HuahuaToolboxV6
                 Cursor = Cursors.Hand,
                 Margin = new Padding(6, 0, 0, 0),
                 Font = new Font("Microsoft YaHei UI", 8.6f, primary ? FontStyle.Bold : FontStyle.Regular),
-                BackColor = primary ? Color.FromArgb(24, 128, 80) : Color.White,
-                ForeColor = primary ? Color.White : Color.FromArgb(30, 76, 52)
+                BackColor = primary ? Color.FromArgb(240, 138, 18) : Color.White,
+                ForeColor = primary ? Color.White : Color.FromArgb(43, 33, 23)
             };
             btn.FlatAppearance.BorderSize = primary ? 0 : 1;
-            btn.FlatAppearance.BorderColor = Color.FromArgb(174, 206, 186);
+            btn.FlatAppearance.BorderColor = Color.FromArgb(232, 214, 190);
             return btn;
         }
 
@@ -1152,12 +1146,12 @@ namespace HuahuaToolboxV6
                 try { vars = JsonHelper.ParseObject(themeCssVarsJson); } catch { vars = null; }
             }
 
-            Color barBg = isDark ? Color.FromArgb(26, 24, 33) : Color.FromArgb(250, 247, 242);
-            Color inputBg = isDark ? Color.FromArgb(18, 17, 24) : Color.White;
-            Color fg = isDark ? Color.FromArgb(242, 236, 226) : Color.FromArgb(46, 42, 38);
-            Color mutedFg = isDark ? Color.FromArgb(136, 130, 146) : Color.FromArgb(146, 140, 132);
-            Color bdr = isDark ? Color.FromArgb(56, 52, 68) : Color.FromArgb(224, 218, 208);
-            Color acc = isDark ? Color.FromArgb(244, 176, 74) : Color.FromArgb(217, 130, 32);
+            Color barBg = isDark ? Color.FromArgb(23, 26, 34) : Color.FromArgb(255, 252, 247);
+            Color inputBg = isDark ? Color.FromArgb(13, 14, 19) : Color.White;
+            Color fg = isDark ? Color.FromArgb(245, 242, 235) : Color.FromArgb(43, 33, 23);
+            Color mutedFg = isDark ? Color.FromArgb(125, 131, 150) : Color.FromArgb(163, 146, 126);
+            Color bdr = isDark ? Color.FromArgb(52, 54, 64) : Color.FromArgb(236, 224, 206);
+            Color acc = isDark ? Color.FromArgb(255, 176, 74) : Color.FromArgb(240, 138, 18);
 
             Color parsed;
             if (vars != null)
