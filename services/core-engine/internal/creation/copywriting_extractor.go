@@ -66,6 +66,7 @@ type CopywritingExtractItem struct {
 	Note             string   `json:"note"`
 	sourceText       string
 	sourceRuneOffset []int
+	paired           bool
 }
 
 type CopywritingExtractResult struct {
@@ -852,17 +853,145 @@ func stripInternalTokenPunct(text string) string {
 	return string(out)
 }
 
+// splitSubtitleSpeech 按「整句」输出台词：
+//   - 中文：一句一行（句号/问号/叹号/省略号/分号结尾才断句），句内逗号变空格，不再按逗号或字数切碎；
+//   - 英文：同样按整句输出，保留单词间空格与缩写撇号，不会把单词拆开；
+//   - 同一句台词里既有中文又有英文：中文句与英文句按顺序一一对应，输出「中文\n英文」；
+//   - 纯中文台词保持纯中文。
 func splitSubtitleSpeech(text string) []string {
-	var output []string
-	val := stripInternalTokenPunct(text)
-	for _, phrase := range rePhraseSplit.Split(val, -1) {
-		plain := subtitleLetters(phrase)
-		if plain == "" {
+	segs, _ := splitSubtitleSpeechPaired(text)
+	return segs
+}
+
+func splitSubtitleSpeechPaired(text string) (segments []string, paired bool) {
+	var zh, en []string
+	var order []string
+	for _, raw := range splitSentences(text) {
+		sent, isEN := cleanSentence(raw)
+		if sent == "" || subtitleLetters(sent) == "" {
 			continue
 		}
-		output = append(output, splitLongDialogue18(plain)...)
+		order = append(order, sent)
+		if isEN {
+			en = append(en, sent)
+		} else {
+			zh = append(zh, sent)
+		}
 	}
-	return output
+	if len(zh) > 0 && len(en) > 0 {
+		n := len(zh)
+		if len(en) > n {
+			n = len(en)
+		}
+		for i := 0; i < n; i++ {
+			switch {
+			case i < len(zh) && i < len(en):
+				segments = append(segments, zh[i]+"\n"+en[i])
+			case i < len(zh):
+				segments = append(segments, zh[i])
+			default:
+				segments = append(segments, en[i])
+			}
+		}
+		return segments, true
+	}
+	return order, false
+}
+
+func isCJKRune(r rune) bool {
+	return unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r)
+}
+
+func isLatinLetter(r rune) bool {
+	return (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z')
+}
+
+// splitSentences 只在句末标点处断句；英文句点要求后面是空白/结尾/中文，避免 3.5、Mr. 被切开。
+func splitSentences(text string) []string {
+	runes := []rune(strings.ReplaceAll(text, "\r", ""))
+	var out []string
+	start := 0
+	flush := func(end int) {
+		if end > start {
+			if s := strings.TrimSpace(string(runes[start:end])); s != "" {
+				out = append(out, s)
+			}
+		}
+		start = end
+	}
+	for i := 0; i < len(runes); i++ {
+		r := runes[i]
+		end := false
+		switch r {
+		case '。', '！', '？', '!', '?', '；', ';', '…', '\n':
+			end = true
+		case '.':
+			next := rune(0)
+			if i+1 < len(runes) {
+				next = runes[i+1]
+			}
+			prevWord := ""
+			for j := i - 1; j >= 0 && isLatinLetter(runes[j]); j-- {
+				prevWord = string(runes[j]) + prevWord
+			}
+			abbr := map[string]bool{"Mr": true, "Mrs": true, "Ms": true, "Dr": true, "St": true, "Jr": true, "Sr": true, "vs": true, "No": true}
+			if (next == 0 || unicode.IsSpace(next) || isCJKRune(next) || next == '"' || next == '”' || next == '\'') && !abbr[prevWord] {
+				end = true
+			}
+		}
+		if !end {
+			continue
+		}
+		// 连续的句末标点与收尾引号归入同一句
+		j := i + 1
+		for j < len(runes) && strings.ContainsRune("。！？!?；;….\"”’」』)）", runes[j]) {
+			j++
+		}
+		flush(j)
+		i = j - 1
+	}
+	flush(len(runes))
+	return out
+}
+
+var reMultiSpace = regexp.MustCompile(`\s+`)
+
+// cleanSentence 整理一句台词；返回是否为英文句（不含中日韩文字且含拉丁字母）。
+func cleanSentence(raw string) (string, bool) {
+	hasCJK, hasLatin := false, false
+	for _, r := range raw {
+		if isCJKRune(r) {
+			hasCJK = true
+		} else if isLatinLetter(r) {
+			hasLatin = true
+		}
+	}
+	if !hasCJK && hasLatin {
+		// 英文：保留单词、撇号与问号/叹号，去掉包裹引号和句末句点
+		s := strings.NewReplacer("？", "?", "！", "!", "，", ", ", "：", ": ").Replace(raw)
+		s = strings.Trim(reMultiSpace.ReplaceAllString(s, " "), " \"“”‘’「」『』")
+		s = strings.TrimRight(s, ".;；。…, ")
+		s = strings.Trim(s, " \"“”")
+		return s, true
+	}
+	// 中文（含夹杂的英文单词）：标点变为空格，保留英文单词之间的空格
+	var b strings.Builder
+	for _, r := range raw {
+		switch {
+		case unicode.IsSpace(r):
+			b.WriteRune(' ')
+		case r == '\'' || r == '’':
+			b.WriteRune(r)
+		case unicode.IsPunct(r) || unicode.IsSymbol(r):
+			b.WriteRune(' ')
+		case unicode.In(r, unicode.Cf) || (r >= 0xFE00 && r <= 0xFE0F) || unicode.IsControl(r):
+		default:
+			b.WriteRune(r)
+		}
+	}
+	s := strings.TrimSpace(reMultiSpace.ReplaceAllString(b.String(), " "))
+	// 中文字之间的多余空格去掉，只在逗号停顿处保留一个空格
+	return s, false
 }
 
 // --- 18-Character Natural Semantic Line Breaking (1:1 port of MainForm.Copywriting.cs) ---
@@ -1299,15 +1428,15 @@ func ExtractCopywritingFull(title, rawScript string) (*CopywritingExtractResult,
 			if speechText == "" || isSubtitleSoundOnly(speechText) {
 				continue
 			}
-			segments := splitSubtitleSpeech(speechText)
+			segments, paired := splitSubtitleSpeechPaired(speechText)
 			if len(segments) == 0 {
 				continue
 			}
 
 			expectedLetters := subtitleLetters(speechText)
-			actualLetters := strings.Join(segments, "")
+			actualLetters := subtitleLetters(strings.Join(segments, ""))
 			missing, extra := computeCharDiff(expectedLetters, actualLetters)
-			complete := expectedLetters == actualLetters
+			complete := missing == "" && extra == ""
 			note := "原台词字符及顺序核对通过"
 			if !complete {
 				note = fmt.Sprintf("核对差异：缺字[%s] 多字[%s]", missing, extra)
@@ -1336,6 +1465,7 @@ func ExtractCopywritingFull(title, rawScript string) (*CopywritingExtractResult,
 				Note:             note,
 				sourceText:       sourceSpanText,
 				sourceRuneOffset: letterOffsets,
+				paired:           paired,
 			})
 
 			if labelledContinuation || (cand.speaker != "发声内容" && !reEndSentence.MatchString(speechText)) {
@@ -1408,6 +1538,7 @@ func ExtractCopywritingFull(title, rawScript string) (*CopywritingExtractResult,
 			for _, seg := range it.Segments {
 				segRunes := []rune(seg)
 				segLen := len(segRunes)
+				letterLen := len([]rune(subtitleLetters(seg)))
 				if segLen > maxSegLen {
 					maxSegLen = segLen
 				}
@@ -1422,9 +1553,9 @@ func ExtractCopywritingFull(title, rawScript string) (*CopywritingExtractResult,
 				u16End := -1
 				excerpt := ""
 
-				if segLen > 0 && len(it.sourceRuneOffset) >= segLetterCursor+segLen {
+				if !it.paired && letterLen > 0 && len(it.sourceRuneOffset) >= segLetterCursor+letterLen {
 					lineOff = it.sourceRuneOffset[segLetterCursor]
-					endOffInSpan := it.sourceRuneOffset[segLetterCursor+segLen-1] + 1
+					endOffInSpan := it.sourceRuneOffset[segLetterCursor+letterLen-1] + 1
 					docStart = lineStartRune + lineOff
 					docEnd = lineStartRune + endOffInSpan
 					if docStart >= 0 && docEnd >= docStart && docEnd <= len(normRunes) {
@@ -1454,7 +1585,7 @@ func ExtractCopywritingFull(title, rawScript string) (*CopywritingExtractResult,
 					ExtraChars:       it.ExtraChars,
 					VerificationNote: it.Note,
 				})
-				segLetterCursor += segLen
+				segLetterCursor += letterLen
 			}
 		}
 		blockLines = append(blockLines, "```")

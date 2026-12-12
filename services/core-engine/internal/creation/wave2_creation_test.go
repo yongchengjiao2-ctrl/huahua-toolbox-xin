@@ -218,8 +218,9 @@ func TestWave2Copywriting55KBStateMachine18CharBreakAndOffsets(t *testing.T) {
 	if !res.AllVerified || res.FailedCount != 0 {
 		t.Fatalf("character-level reverse verification MUST pass 100%%, failed=%d", res.FailedCount)
 	}
-	if res.MaxSegmentLen > 18 {
-		t.Fatalf("18-char natural semantic break violated! maxSegmentLen=%d", res.MaxSegmentLen)
+	// 一句话一行：整句不再按 18 字切碎
+	if !strings.Contains(res.PlainText, "你以为凭你们这几个空架子就能吓唬人但是我告诉你现在走还来得及") {
+		t.Fatalf("whole sentence should stay on one line:\n%s", res.PlainText)
 	}
 	// Ensure scene cards, cast descriptions, stage directions, and pure sound-only text were stripped!
 	for _, forbidden := range []string{"破庙庭院", "身穿玄色劲装", "暴风雪呼啸", "抬手挥出幽冥掌", "猛地转身拔刀"} {
@@ -243,11 +244,11 @@ func TestWave2Copywriting55KBStateMachine18CharBreakAndOffsets(t *testing.T) {
 			t.Fatalf("invalid UTF-16 offset on link %+v", lnk)
 		}
 		sliced := string(normRunes[lnk.SourceStart:lnk.SourceEnd])
-		if sliced != lnk.SourceExcerpt || subtitleLetters(sliced) != lnk.Segment {
+		if sliced != lnk.SourceExcerpt || subtitleLetters(sliced) != subtitleLetters(lnk.Segment) {
 			t.Fatalf("offset mismatch on %q: sliced=%q excerpt=%q", lnk.Segment, sliced, lnk.SourceExcerpt)
 		}
-		if !lnk.Within18Limit || !lnk.Verified {
-			t.Fatalf("link failed 18-char or verification check: %+v", lnk)
+		if !lnk.Verified {
+			t.Fatalf("link failed verification check: %+v", lnk)
 		}
 	}
 
