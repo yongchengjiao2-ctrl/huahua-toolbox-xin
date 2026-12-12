@@ -1359,11 +1359,13 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     const query = `${title} ${artist || ""}`.trim();
 
     // 1. 若花花曲库已收录该曲目（streamV2Url / cloud streamUrl），零延迟立即在内置播放器开播！
+    // 曲库已收录：只在内置播放器播放，不再同时让洛雪后台播放（避免两路声音）
     if (matchedPlayItem) {
       startPlayback(matchedPlayItem, matchedQueue && matchedQueue.length > 0 ? matchedQueue : [matchedPlayItem]);
+      return;
     }
 
-    // 2. 桌面壳内立即带参数调用 openLxMusic(query, title, artist)，单实例直达洛雪搜索并播放该曲目！
+    // 未收录：桌面端交给洛雪在后台播放
     const desktopLaunched = invokeLxWithQuery(query, title, artist || "");
 
     setPlayingLxId(key);
@@ -1385,7 +1387,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         toast.success(`正在播放「${title}」${desktopLaunched ? " · 已同步直连洛雪音乐" : ""}`);
       }
       // 仅当曲库未命中完整音轨时，使用在线 previewUrl 放入内置播放器试听
-      if (!matchedPlayItem && r?.previewUrl) {
+      if (!desktopLaunched && r?.previewUrl) {
         const previewItem: ActivePlayItem = {
           sourceType: "local",
           id: `lx_preview_${key}`,
@@ -1476,12 +1478,13 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     }
     if (inShell) {
       setLaunchingLx(true);
-      if (!invokeLxWithQuery(query || undefined)) {
+      // 「打开洛雪」只显示洛雪窗口，不自动播放；搜索词已复制，可直接粘贴
+      if (!invokeLxWithQuery(undefined)) {
         setLaunchingLx(false);
-        toast.warning("未能与桌面壳通信");
+        toast.warning("洛雪音乐打开失败");
         return;
       }
-      toast.success(query ? `已直连洛雪音乐搜索播放「${query}」` : "已唤起洛雪音乐");
+      toast.success(query ? `已打开洛雪音乐，「${query}」已复制可直接粘贴搜索` : "已打开洛雪音乐");
       window.setTimeout(() => setLaunchingLx(false), 1800);
       return;
     }

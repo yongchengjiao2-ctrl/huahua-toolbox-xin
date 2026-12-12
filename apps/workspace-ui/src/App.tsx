@@ -1,3 +1,4 @@
+import { ChatNotifierHost } from "@/features/chat/ChatNotifier";
 import { Component, useEffect, type ErrorInfo, type ReactNode } from "react";
 import { startSingleDeviceWatch } from "@/features/account/singleDevice";
 import { installLaunchToasts } from "@/features/system/launchToasts";
@@ -167,6 +168,7 @@ function AppContent() {
       <SystemDialogs />
       <ConfirmHost />
       <Toaster />
+      {(form === "main" || form === "detached") && <ChatNotifierHost />}
     </>
   );
 }

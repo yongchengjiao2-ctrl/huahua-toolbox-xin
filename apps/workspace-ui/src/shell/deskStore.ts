@@ -256,7 +256,7 @@ export const DEFAULT_TOOL_BY_SPACE: Partial<Record<SpaceId, string>> = {
   preselect: "tiktok-drama-downloader",
   data: "overseas-drama-ranking",
   create: "yingce-collab-canvas",
-  aiedit: "cover-generator",
+  aiedit: "copywriting",
   post: "series-workflow",
   skills: "skill-hub",
   lounge: "entertainment-suite",

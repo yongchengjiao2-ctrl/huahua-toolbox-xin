@@ -9,6 +9,7 @@ import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
 import { useWindows } from "@/core/window";
 import { toast } from "@/ui";
+import { setChatBannerOpenHandler, useChatNotifier } from "./ChatNotifier";
 import type {
   ChatChannel,
   ChatDialog,
@@ -279,49 +280,52 @@ async function focusAndSwitchToChannel(channelId: string) {
   }
 }
 
-/** 处理 @我 / @所有人 / 私聊 的强提醒（站内 Toast + 桌面壳通知） */
+/** 新消息提醒：任何人发来的消息都在右上角横幅显示发送人与内容；@我 / 私聊额外推送桌面通知 */
 function notifyStrongChatAlert(msg: ChatMessage, forceMention = false) {
   const myId = effectiveUserId();
   if (msg.senderId === myId) return;
   const isMentioned = forceMention || mentionsMe(msg, myId);
   const isDM = String(msg.channelId || "").startsWith("dm:");
-  if (!isMentioned && !isDM) return;
   if (!markNotifiedOnce(msg.id)) return;
 
   const activelyReading = isActivelyReadingChannel(msg.channelId);
   const preview = messagePreviewText(msg);
-  const alertTitle = isMentioned ? `${msg.displayName} 在群里 @了你` : `${msg.displayName} 发来私聊消息`;
+  const sender = msg.displayName || "好友";
+  const ch = useChatStore.getState().channels.find((c) => c.id === msg.channelId);
+  const where = isDM ? "私聊" : ch?.name || "群聊";
 
   if (!activelyReading) {
-    const push = isMentioned ? toast.warning : toast.info;
-    push(preview.slice(0, 48), {
-      title: alertTitle,
-      duration: 6000,
-      action: {
-        label: "查看",
-        onClick: () => {
-          void focusAndSwitchToChannel(msg.channelId);
-        },
-      },
+    useChatNotifier.getState().push({
+      channelId: msg.channelId,
+      sender,
+      where,
+      preview: preview.slice(0, 80),
+      mention: isMentioned,
     });
   }
 
+  if (!isMentioned && !isDM) return;
+  const alertTitle = isMentioned ? `${sender} 在「${where}」@了你` : `${sender} 发来私聊消息`;
   const unfocused = typeof document !== "undefined" && (document.hidden || !document.hasFocus());
   if (!activelyReading || unfocused) {
     postDesktopShellMessage({
       type: "chat_attention",
       reason: isMentioned ? "mention" : "dm",
-      badge: isMentioned ? `${msg.displayName} @了你` : `${msg.displayName} 私聊你`,
+      badge: isMentioned ? `${sender} @了你` : `${sender} 私聊你`,
     });
     postDesktopShellMessage({
       type: "chat_toast",
       title: alertTitle,
-      preview: `${msg.displayName}：${preview.slice(0, 64)}`,
+      preview: `${sender}：${preview.slice(0, 64)}`,
       channelId: msg.channelId,
       themeId: usePrefs.getState().legacyThemeId(),
     });
   }
 }
+
+setChatBannerOpenHandler((channelId) => {
+  void focusAndSwitchToChannel(channelId);
+});
 
 function extractExplicitMentionIds(text: string): string[] {
   const ids: string[] = [];

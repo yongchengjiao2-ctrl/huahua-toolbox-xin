@@ -838,12 +838,15 @@ namespace HuahuaToolboxV6
         }
 
         /// <summary>把洛雪音乐窗口隐藏到后台，并把花花工具箱留在最前面。</summary>
+        private static int lxHideGeneration;
+
         private static void HideLxWindowsInBackground(IntPtr ownerHandle, int durationMs)
         {
+            int myGen = System.Threading.Interlocked.Increment(ref lxHideGeneration);
             Task bg = Task.Run(async delegate
             {
                 DateTime until = DateTime.UtcNow.AddMilliseconds(durationMs);
-                while (DateTime.UtcNow < until)
+                while (DateTime.UtcNow < until && myGen == System.Threading.Volatile.Read(ref lxHideGeneration))
                 {
                     bool hidAny = false;
                     try
@@ -879,6 +882,54 @@ namespace HuahuaToolboxV6
                 }
             });
             bg.ContinueWith(delegate(Task t) { Exception ignored = t.Exception; if (ignored != null) { } }, TaskContinuationOptions.OnlyOnFaulted);
+        }
+
+        /// <summary>用户主动打开洛雪：停止后台隐藏，并把已在运行的洛雪窗口显示到前台。</summary>
+        private static bool ShowLxWindowsForeground()
+        {
+            System.Threading.Interlocked.Increment(ref lxHideGeneration);
+            bool shown = false;
+            try
+            {
+                var pids = new HashSet<uint>();
+                Process[] running = Process.GetProcessesByName("lx-music-desktop");
+                foreach (Process p in running)
+                {
+                    try { pids.Add((uint)p.Id); } catch { }
+                    try { p.Dispose(); } catch { }
+                }
+                if (pids.Count == 0) return false;
+                EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+                {
+                    uint pid;
+                    GetWindowThreadProcessId(hWnd, out pid);
+                    if (pids.Contains(pid) && GetWindow(hWnd, 4) == IntPtr.Zero && GetWindowTextLength(hWnd) > 0)
+                    {
+                        ShowWindow(hWnd, SW_SHOW);
+                        ShowWindow(hWnd, SW_RESTORE);
+                        SetForegroundWindow(hWnd);
+                        shown = true;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+            return shown;
+        }
+
+        /// <summary>删除上一次留下的播放请求，避免洛雪启动时自动续播旧歌曲。</summary>
+        private static void ClearStaleLxPlayRequests(params string[] dirs)
+        {
+            foreach (string d in dirs)
+            {
+                if (string.IsNullOrEmpty(d)) continue;
+                try
+                {
+                    string f = Path.Combine(d, "huahua-play-request.json");
+                    if (File.Exists(f)) File.Delete(f);
+                }
+                catch { }
+            }
         }
 
         /// <summary>控制正在后台运行的洛雪：togglePlay / play / pause / skipNext / skipPrev。</summary>
@@ -1362,6 +1413,16 @@ namespace HuahuaToolboxV6
                     searchQuery = string.IsNullOrEmpty(safeArtist)
                         ? safeTitle
                         : (safeTitle + " " + safeArtist).Trim();
+                }
+
+                if (string.IsNullOrEmpty(searchQuery))
+                {
+                    // 只是打开洛雪：清掉旧的播放请求（防止自动续播），已运行则直接显示窗口
+                    ClearStaleLxPlayRequests(playerDir, altDataDir);
+                    if (ShowLxWindowsForeground())
+                    {
+                        return new NativeLaunchResult { Ok = true, Path = exe, Error = "" };
+                    }
                 }
 
                 string deepLinkUrl = "";

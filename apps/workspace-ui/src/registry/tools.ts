@@ -303,7 +303,6 @@ export const TOOL_DEFS: ToolDef[] = [
 
   // ---- 3. 花花剪辑（花花剪辑主引擎保留源码深度打磨中显示「敬请期待」；其余 7 款工具全部直接可用）
   { id: "huahua-edit", space: "aiedit", icon: Scissors, short: "花花剪辑", featured: false, highlight: "敬请期待", comingSoon: true, layout: "flush", component: L(() => import("@/modules/editing/HuahuaEdit")) },
-  { id: "cover-generator", space: "aiedit", icon: Brush, short: "封面生成", featured: true, highlight: "批量出图", component: L(() => import("@/modules/create/CoverGenerator")) },
   { id: "copywriting", space: "aiedit", icon: PenLine, short: "文案处理", featured: true, highlight: "台词清洗", component: L(() => import("@/modules/create/Copywriting")) },
   { id: "drama-roughcut", space: "aiedit", icon: Film, short: "剧集粗剪", featured: true, highlight: "FFmpeg·语音粗剪", layout: "flush", component: L(() => import("@/modules/editing/DramaRoughCut")) },
   { id: "tts-studio", space: "aiedit", icon: Mic, short: "TTS 配音 1/2", featured: true, highlight: "双模型配音", layout: "flush", component: L(() => import("@/modules/create/TtsStudio")) },
@@ -315,6 +314,7 @@ export const TOOL_DEFS: ToolDef[] = [
 
   // ---- 4. 后期成片（剪映版本修改置于剪映批处理与剪映草稿库之前，保持剪映批处理与剪映草稿库在最末尾）
   { id: "series-workflow", space: "post", icon: ListOrdered, short: "智能分集", featured: true, highlight: "严格步骤分集", layout: "flush", component: L(() => import("@/modules/editing/SeriesWorkflow")) },
+  { id: "cover-generator", space: "post", icon: Brush, short: "封面生成", featured: true, highlight: "批量出图", component: L(() => import("@/modules/create/CoverGenerator")) },
   { id: "smart-mix", space: "post", icon: Shuffle, short: "智能混剪", featured: true, highlight: "一屏混剪", layout: "flush", component: L(() => import("@/modules/editing/SmartMix")) },
   { id: "review-workspace", space: "post", icon: MonitorPlay, short: "审片交付", featured: true, highlight: "AI初审·联动", layout: "flush", component: L(() => import("@/modules/workspace/ReviewWorkspace")) },
   { id: "first-frame", space: "post", icon: ImagePlus, short: "首帧替换", layout: "flush", component: L(() => import("@/modules/editing/FirstFrame")) },

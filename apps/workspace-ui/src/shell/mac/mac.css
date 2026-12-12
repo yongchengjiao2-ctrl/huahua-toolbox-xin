@@ -1092,10 +1092,10 @@ button.hh-topbar__space:hover { background: rgba(255, 255, 255, 0.75); color: va
 /* ---------------------------------------------------------------- 6.9.6 程序坞（重做） */
 .hh-mac--dock .hh-mac__main { padding-bottom: 76px; }
 .hh-dock2-trigger {
-  position: fixed; left: 20%; right: 20%; bottom: 0; height: 8px; z-index: 31;
+  position: fixed; left: 20%; right: 20%; bottom: 0; height: 8px; z-index: 871;
 }
 .hh-dock2-zone {
-  position: fixed; left: 0; right: 0; bottom: 10px; z-index: 32;
+  position: fixed; left: 0; right: 0; bottom: 10px; z-index: 872;
   display: flex; justify-content: center; pointer-events: none;
   transition: transform 260ms var(--mac-ease, cubic-bezier(.2,.8,.2,1)), opacity 200ms;
 }
