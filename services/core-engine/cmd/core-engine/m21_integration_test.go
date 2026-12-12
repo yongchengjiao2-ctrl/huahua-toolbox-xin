@@ -36,6 +36,7 @@ func TestM21_UnifiedIntegration_AllNewEnginesAndSecurityGates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp(server): %v", err)
 	}
+	defer app.Shutdown()
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 
@@ -134,8 +135,8 @@ func TestM21_UnifiedIntegration_AllNewEnginesAndSecurityGates(t *testing.T) {
 	// 3. Bootstrap Admin & Register Members + P0-09 Login Rate Limit (429)
 	// =========================================================================
 	adminTok, _ := bootstrapAdminHelper(t, app, srv.URL, "m21_admin", "AdminPass#2026!")
-	aliceTok, aliceID := registerHelper(t, srv.URL, "m21_alice", "AlicePass#2026!", "编剧Alice")
-	bobTok, bobID := registerHelper(t, srv.URL, "m21_bob", "BobPass#2026!", "剪辑Bob")
+	aliceTok, aliceID := seedSiteMember(t, app, "m21_alice", "AlicePass#2026!", "编剧Alice")
+	bobTok, bobID := seedSiteMember(t, app, "m21_bob", "BobPass#2026!", "剪辑Bob")
 
 	// Trigger P0-09 login brute-force protection via LoginWithIP -> HTTP 429
 	got429 := false
@@ -172,6 +173,11 @@ func TestM21_UnifiedIntegration_AllNewEnginesAndSecurityGates(t *testing.T) {
 	if rDlPub.StatusCode != http.StatusOK || !bytes.Equal(dlPubBytes, fakeInstallerBytes) {
 		t.Fatalf("M13B default public download/latest failed: status=%d len=%d", rDlPub.StatusCode, len(dlPubBytes))
 	}
+	// 官网入口（surface=website）无论开关如何都必须登录
+	rDlWebUnauth, _ := doReq(http.MethodGet, "/api/v1/site/download/latest?surface=website", "", "", nil, nil)
+	if rDlWebUnauth.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on website-surface download without login, got %d", rDlWebUnauth.StatusCode)
+	}
 
 	rRelLock, relLockRaw := doReq(http.MethodPost, "/api/v1/site-admin/releases", adminTok, "", nil, map[string]any{
 		"version":                "6.0.0",
@@ -188,7 +194,7 @@ func TestM21_UnifiedIntegration_AllNewEnginesAndSecurityGates(t *testing.T) {
 	if rDlUnauth.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("M13B expected 401 on download/latest when requireLoginToDownload=true and unauthenticated, got %d", rDlUnauth.StatusCode)
 	}
-	rDlAuth, dlBytes := doReq(http.MethodGet, "/api/v1/site/download/latest", aliceTok, "", nil, nil)
+	rDlAuth, dlBytes := doReq(http.MethodGet, "/api/v1/site/download/latest?surface=website", aliceTok, "", nil, nil)
 	if rDlAuth.StatusCode != http.StatusOK || !bytes.Equal(dlBytes, fakeInstallerBytes) {
 		t.Fatalf("M13B authenticated download/latest failed: status=%d len=%d", rDlAuth.StatusCode, len(dlBytes))
 	}
@@ -595,7 +601,7 @@ func TestM21_UnifiedIntegration_AllNewEnginesAndSecurityGates(t *testing.T) {
 	}
 
 	// Register another team member Carol to stream Alice's review video cross-member!
-	carolTok, _ := registerHelper(t, srv.URL, "m21_carol", "CarolPass#2026!", "审片Carol")
+	carolTok, _ := seedSiteMember(t, app, "m21_carol", "CarolPass#2026!", "审片Carol")
 	rStream, streamBytes := doReq(http.MethodGet, revWrap.Session.MediaURL, carolTok, "", nil, nil)
 	if rStream.StatusCode != http.StatusOK || !bytes.Equal(streamBytes, mp4Bytes) {
 		t.Fatalf("P1-19 cross-member GET %s failed: status=%d len=%d", revWrap.Session.MediaURL, rStream.StatusCode, len(streamBytes))
@@ -603,4 +609,14 @@ func TestM21_UnifiedIntegration_AllNewEnginesAndSecurityGates(t *testing.T) {
 	if rStream.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("P1-19 expected nosniff header on review media stream")
 	}
+}
+
+func seedSiteMember(t *testing.T, app *AppComponents, username, password, displayName string) (string, string) {
+	t.Helper()
+	u, token, err := app.Auth.Register(username, password, displayName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Membership.EnsureUserAccount(u.ID, u.DisplayName)
+	return token, u.ID
 }

@@ -506,24 +506,14 @@
     backend.welcomePoints = welcomePts;
     backend.welcomeBonusFen = welcomeBonusFen;
 
+    // 仅同步价格与协作上限；卡片文案（权益说明）以官网为准，不展示积分/算力
     HH.plans.forEach(pl => {
-      if (pl.id === 'free') {
-        pl.points = '全部非 AI 工具不限次';
-        pl.bonusFen = 0;
-        return;
-      }
+      if (pl.id === 'free') { pl.bonusFen = 0; return; }
       const sp = pl.productId ? byProdId[pl.productId] : null;
       const tierMeta = pl.planTier ? byPlanId[pl.planTier] : null;
-      if (sp) {
-        pl.price = Number((Number(sp.amountFen || 0) / 100).toFixed(2));
-        pl.bonusFen = Number(sp.bonusFen || 0);
-        const totalPts = Number(sp.points || 0) + Number(sp.bonusPoints || 0);
-        if (totalPts > 0) {
-          pl.points = pl.id === 'pro_m'
-            ? `每月 ${totalPts.toLocaleString('zh-CN')} 积分`
-            : `${totalPts.toLocaleString('zh-CN')} 积分池`;
-        }
-        // 卡片名称与角标以官网文案为准（价格、积分实时取自服务端）
+      if (sp && Number(sp.amountFen) > 0) {
+        pl.price = Number((Number(sp.amountFen) / 100).toFixed(2));
+        pl.bonusFen = 0;
       }
       if (tierMeta) {
         if (tierMeta.maxCollabEditors) pl.editors = tierMeta.maxCollabEditors;
@@ -709,6 +699,17 @@
     `<button type="button" data-i="${i}" style="--gc:${g.color}" title="${esc(g.name)}"><span class="ico">${g.icon}</span><span class="lbl">${esc(g.name)}</span><i class="progress"></i></button>`
   ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png?v=20261209a" alt="" />花花工具箱 ${esc(HH.brand.version || '6.9')}</b>${HH.tools.length} 项内置短剧漫剧模块</div>`;
 
+  const heroTrack = $('#heroTrack');
+  if (heroTrack) {
+    heroTrack.innerHTML = HH.groups.map((g, i) =>
+      `<li style="--gc:${g.color}" data-i="${i}" title="${esc(g.name)}"><i></i><span>${esc(g.name)}</span></li>`
+    ).join('');
+    heroTrack.addEventListener('click', e => {
+      const li = e.target.closest('li'); if (!li) return;
+      awUser = true; clearInterval(awTimer); awShow(+li.dataset.i);
+    });
+  }
+
   function awShow(i) {
     awIdx = i;
     const g = HH.groups[i];
@@ -721,6 +722,20 @@
     });
     $('#awGroup').textContent = g.name;
     $('#awEn').textContent = g.en;
+    // Hero 文案与演示窗联动：标题下方的「正在演示」字幕 + 流程轨道同步点亮
+    const hw = $('#heroLiveWord'), hd = $('#heroLiveDesc'), track = $('#heroTrack');
+    if (hw) {
+      hw.classList.remove('swap'); void hw.offsetWidth;
+      hw.textContent = g.name; hw.style.setProperty('--gc', g.color); hw.classList.add('swap');
+    }
+    if (hd) { hd.classList.remove('swap'); void hd.offsetWidth; hd.textContent = g.desc || ''; hd.classList.add('swap'); }
+    if (track) {
+      $$('li', track).forEach((li, j) => {
+        li.classList.toggle('done', j < i);
+        li.classList.toggle('on', j === i);
+      });
+      track.style.setProperty('--hp', HH.groups.length > 1 ? (i / (HH.groups.length - 1)) : 0);
+    }
     awGrid.style.setProperty('--gc', g.color);
     awGrid.innerHTML = HH.tools.filter(t => t.g === g.id).slice(0, 6).map((t, k) =>
       `<div class="aw-card" data-open="${esc(t.id)}" style="animation-delay:${k * 45}ms${t.comingSoon ? ';opacity:0.52;filter:grayscale(0.92)' : ''}"><div class="i">${esc(t.icon)}</div><b>${esc(t.short || t.name)}${t.comingSoon ? ' · 敬请期待' : ''}</b><small>${esc(t.tagline)}</small></div>`
@@ -749,7 +764,7 @@
   /* ───────── 金渐层小猫交互式桌宠 ───────── */
   const pet = $('#heroPet'), bubble = $('#petBubble');
   const petLines = [
-    '首月全功能免费开放中，没有积分限制哦 🎁',
+    '新用户首月全部功能免费 🎁',
     '内置 1,019 部短剧/漫剧拉片、333 种动画提示词与实战 Skills 🧩',
     '所有导出目录保存一次即可永久记忆 🎬',
     '默认深炭护眼界面，点顶栏 ☀️ 也可随时切换暖纸模式！',
@@ -956,7 +971,6 @@
         <h3>${esc(p.name)}</h3><p class="plan-sub">${esc(p.points)}</p>
         <div class="plan-price"><span class="cur">¥</span><b>${p.price}</b><span>${esc(p.unit)}</span></div>
         ${giftTag}
-        <div class="plan-kpis"><div><b>${esc(p.discount)}</b><small>算力</small></div><div><b>${p.editors}人</b><small>协作</small></div><div><b>${p.tasks}</b><small>并发</small></div></div>
         <ul>${feats.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
         ${p.price ? `<button type="button" class="btn ${p.hot ? 'btn-ink' : 'btn-ghost'}" data-buy="${esc(p.id)}">立即开通</button>` : `<button type="button" class="btn btn-ghost" data-open-auth="register">免费注册体验</button>`}
       </div>`;
@@ -968,16 +982,12 @@
     }).join('');
 
     const rows = [
-      ['永久免费 + 试后付费模块', `${m.free} 永久免费 + ${m.trial} 试用`, `全部 ${m.total} 项`, `全部 ${m.total} 项`, `全部 ${m.total} 项`],
-      ['核心付费专享模块（当前 ' + m.paid + ' 项）', 'n', 'y', 'y', 'y'],
-      ['Windows 主程序一体化内置', '完整内置', '完整内置', '完整内置', '完整内置'],
-      ['Web + 客户端统一账号与同一份账单', 'y', 'y', 'y', 'y'],
-      ['AI 算力折扣', '原价', '9.0 折', '9.0 折', '8.0 折'],
-      ['赠送金额', HH.plans[0].bonusFen > 0 ? `¥${fmtYuan(HH.plans[0].bonusFen)}` : '—', HH.plans[1].bonusFen > 0 ? `¥${fmtYuan(HH.plans[1].bonusFen)}` : '—', HH.plans[2].bonusFen > 0 ? `¥${fmtYuan(HH.plans[2].bonusFen)}` : '—', HH.plans[3].bonusFen > 0 ? `¥${fmtYuan(HH.plans[3].bonusFen)}` : '—'],
-      ['包含积分', HH.plans[0].points, HH.plans[1].points, HH.plans[2].points, HH.plans[3].points],
-      ['画布协作人数', String(HH.plans[0].editors), String(HH.plans[1].editors), String(HH.plans[2].editors), String(HH.plans[3].editors)],
-      ['离线租约', '7 天', '30 天', '30 天', '30 天'],
-      ['同时在线电脑', '1 台', '1 台', '1 台', '1 台']
+      ['全部已上线功能', 'y', 'y', 'y'],
+      ['使用期限', '首次使用起 30 天', '按月续订', '30 天'],
+      ['自动扣费', 'n', '每月自动扣费 · 可随时取消', '不自动续费'],
+      ['价格', '¥0', `¥${HH.plans[1].price} / 月`, `¥${HH.plans[2].price} / 30 天`],
+      ['网页 + Windows 客户端统一账号', 'y', 'y', 'y'],
+      ['同时在线电脑', '1 台', '1 台', '1 台']
     ];
     const cell = v => v === 'y' ? '<span class="y">✓</span>' : v === 'n' ? '<span class="n">—</span>' : esc(v);
     $('#compareBody').innerHTML = `<div><table><thead><tr><th>权益</th>${HH.plans.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r[0])}</td>${r.slice(1).map(v => `<td>${cell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -1131,7 +1141,7 @@
   async function startDownload(t) {
     if (!t) return;
     if (tasks.some(k => k.id === t.id && !k.done)) { toast('该软件正在下载中…', '⏳'); return; }
-    if (isToolStrictPaid(t)) { openCheckout(t.tier === 'studio' ? 'studio' : 'pro_y', t); return; }
+    if (isToolStrictPaid(t)) { openCheckout(t.tier === 'studio' ? 'studio' : 'pro_m_auto', t); return; }
     const pkgSize = t.size && t.size !== '内置' ? t.size : '12.0 MB';
 
     // 1. 显式 CDN 地址直链
@@ -1162,7 +1172,7 @@
           updateBtns(t.id, 0, true);
           const errJson = await res.json().catch(() => null);
           toast((errJson && errJson.error) || '该独立软件需开通会员后下载', '🔒', 3800);
-          openCheckout(t.tier === 'studio' ? 'studio' : 'pro_y', t);
+          openCheckout(t.tier === 'studio' ? 'studio' : 'pro_m_auto', t);
           return;
         }
         if (!res.ok) {
@@ -1221,7 +1231,11 @@
     const p = HH.mainPackage;
 
     // 下载客户端前必须登录统一账号（登录成功后自动继续下载）
-    if (!auth.token) {
+    // 仅凭本地残留 token 不算登录：需服务端确认过的账号（auth.user）才放行
+    if (auth.token && !auth.user && backend.connected) {
+      await refreshSession().catch(() => false);
+    }
+    if (!auth.token || !auth.user) {
       pendingDownloads.afterLogin = true;
       toast('请先登录或注册花花统一账号，登录后自动开始下载', '🔑', 3600);
       openAuthModal('login');
@@ -1892,7 +1906,7 @@
     }
 
     if (e.target.closest('#quickGoogleLoginBtn')) { startGoogleLogin(); return; }
-    if (e.target.closest('#authGoPay')) { closeAuthModal(); openCheckout('pro_y', null); return; }
+    if (e.target.closest('#authGoPay')) { closeAuthModal(); openCheckout('pro_m_auto', null); return; }
 
     if (e.target.closest('#authLogoutBtn')) {
       auth.token = ''; auth.user = null; auth.wallet = null; auth.demoMember = '';
@@ -1932,7 +1946,7 @@
   /* ───────── 网页收银台（对接真实 /api/v1/portal/pay/create + /api/v1/payment/qr） ───────── */
   const checkout = $('#checkout'), card = $('#checkoutCard');
   const co = {
-    itemKey: 'pro_y',
+    itemKey: 'pro_m_auto',
     pay: 'wechat_native',
     tool: null,
     timer: null,
@@ -1947,7 +1961,7 @@
       key: p.id,
       productId: p.productId,
       name: p.name,
-      sub: `${p.points}${p.bonusFen > 0 ? ` · 额外赠金 ¥${fmtYuan(p.bonusFen)}` : ''} · 算力 ${p.discount}`,
+      sub: p.points,
       price: p.price,
       bonusFen: Number(p.bonusFen || 0),
       hot: !!p.hot,
@@ -2141,7 +2155,7 @@
     clearCheckoutTimers();
     const allItems = getCheckoutItems();
     const found = allItems.find(x => x.key === keyOrTier);
-    co.itemKey = found ? found.key : (keyOrTier === 'studio' ? 'studio' : 'pro_y');
+    co.itemKey = found ? found.key : (keyOrTier === 'studio' ? 'studio' : 'pro_m_auto');
     co.tool = tool || null;
     co.liveOrder = null;
     co.creating = false;
