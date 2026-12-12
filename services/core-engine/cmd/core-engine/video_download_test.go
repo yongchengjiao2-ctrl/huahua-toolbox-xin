@@ -82,6 +82,19 @@ func TestVideoLocalDownload(t *testing.T) {
 		fmt.Fprint(w, `<html><title>测试</title><video src="/clip.mp4"></video></html>`)
 	}))
 	defer srv.Close()
+	// This host cannot resolve directly. Only the local proxy can serve it.
+	proxy, err := parseVideoProxy(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(context.Background(), videoProxyKey{}, proxy)
+	_, proxied, err := scanWithYtDlp(ctx, exe, "http://video.invalid/watch")
+	if err != nil || len(proxied) != 1 {
+		t.Fatalf("proxy scan: %v %+v", err, proxied)
+	}
+	if _, size, err := saveWithYtDlp(ctx, exe, proxied[0].URL, filepath.Join(dir, "proxy"), false); err != nil || size == 0 {
+		t.Fatalf("proxy download: %v", err)
+	}
 	_, eps, err := scanVideoLink(context.Background(), exe, srv.URL+"/watch")
 	if err != nil || len(eps) != 1 {
 		t.Fatalf("scan: %v %+v", err, eps)

@@ -28,6 +28,20 @@
   <ItemGroup>
     <ProjectReference Include="..\huahua-film\HuahuaFilm.csproj" ReferenceOutputAssembly="false" OutputItemType="FilmExecutable" />
   </ItemGroup>
+  <!-- Keep a full recovery copy even if an updater deploys only the shell. -->
+  <Target Name="EmbedFilmClient" BeforeTargets="SplitResourcesByCulture" DependsOnTargets="ResolveProjectReferences">
+    <PropertyGroup>
+      <FilmDir>@(FilmExecutable->'%(RootDir)%(Directory)')</FilmDir>
+    </PropertyGroup>
+    <Error Condition="'$(FilmDir)' == ''" Text="Missing HuahuaFilm build output" />
+    <ItemGroup>
+      <FilmBinary Include="$(FilmDir)HuahuaFilm.exe;$(FilmDir)HuahuaFilm.exe.config;$(FilmDir)LibVLCSharp*.dll;$(FilmDir)System.*.dll;$(FilmDir)Microsoft.Web.WebView2.*.dll;$(FilmDir)WebView2Loader.dll" />
+      <EmbeddedResource Include="@(FilmBinary)" LogicalName="FilmBundle/%(FilmBinary.Filename)%(FilmBinary.Extension)" WithCulture="false" />
+      <EmbeddedResource Include="$(FilmDir)x64/WebView2Loader.dll" LogicalName="FilmBundle/x64/WebView2Loader.dll" WithCulture="false" />
+      <FilmPage Include="$(FilmDir)tools/huahua-film/*" />
+      <EmbeddedResource Include="@(FilmPage)" LogicalName="FilmBundle/tools/huahua-film/%(FilmPage.Filename)%(FilmPage.Extension)" WithCulture="false" />
+    </ItemGroup>
+  </Target>
   <Target Name="CopyFilmClient" AfterTargets="Build">
     <ItemGroup>
       <FilmClient Include="@(FilmExecutable);@(FilmExecutable->'%(FullPath).config')" />

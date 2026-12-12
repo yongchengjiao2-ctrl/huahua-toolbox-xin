@@ -732,15 +732,9 @@ namespace HuahuaToolboxV6
             catch { }
 
             string exe = RuntimeLinksStore.ResolveHuahuaFilmExe(baseDir);
-            if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
-            {
-                // 不再弹系统对话框：结果回传网页，由页面用统一样式提示
-                string msg = "未找到 HuahuaFilm.exe。请将完整的花花影视客户端解压到工具箱安装目录，或重新安装完整客户端。";
-                return new NativeLaunchResult { Ok = false, Path = "", Error = msg };
-            }
-
             try
             {
+                exe = FilmBundle.EnsureClient(exe);
                 var psi = new ProcessStartInfo(exe)
                 {
                     UseShellExecute = false,
@@ -2914,7 +2908,7 @@ namespace HuahuaToolboxV6
             caps["yingceHostDetected"] = !string.IsNullOrEmpty(yingceHostPath);
             caps["ext831Detected"] = !string.IsNullOrEmpty(ext831Path);
             caps["ext831Path"] = ext831Path;
-            caps["filmExeDetected"] = !string.IsNullOrEmpty(filmExePath);
+            caps["filmExeDetected"] = !string.IsNullOrEmpty(filmExePath) || FilmBundle.IsAvailable;
             caps["filmExePath"] = filmExePath;
             caps["lxMusicDetected"] = !string.IsNullOrEmpty(lxMusicPath);
             caps["lxMusicPath"] = lxMusicPath;

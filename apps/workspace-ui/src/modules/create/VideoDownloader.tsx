@@ -24,6 +24,7 @@ import { navigate } from "@/core/router";
 import { Input, Page, PathPicker, toast } from "@/ui";
 import { useSessionState } from "./shared";
 import { parseLinks } from "./videoLinks";
+import { TikTokProxy } from "./TikTokProxy";
 import s from "./VideoDownloader.module.css";
 
 /* ------------------------------------------------------------------ 平台 */
@@ -446,6 +447,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
                 </button>
               </div>
             </div>
+            {(platform === "auto" || platform === "tiktok" || links.some(link => detectPlatform(link) === "tiktok")) && <TikTokProxy disabled={scanning || downloading} />}
             <textarea
               className={s.links}
               disabled={scanning || downloading}

@@ -316,6 +316,12 @@ func fetchVideoPage(ctx context.Context, client *http.Client, platform, rawURL s
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		if platform == "tiktok" {
+			if len(proxyArgs(ctx)) > 0 {
+				return "", nil, 0, fmt.Errorf("代理无法连接 TikTok，请在代理设置中测试出口和连接")
+			}
+			return "", nil, 0, fmt.Errorf("无法连接 TikTok，请点击「TikTok 代理」导入系统代理或填写代理地址")
+		}
 		return "", nil, 0, fmt.Errorf("打不开这个链接，请检查网络是否能访问该平台")
 	}
 	defer resp.Body.Close()
@@ -355,7 +361,7 @@ func jsonUnquote(s string) string {
 // scanTikTok resolves a TikTok link to the series (playlist / collection) it belongs to.
 // ok=false means the link is a plain video or profile: let the generic downloader handle it.
 func scanTikTok(ctx context.Context, link string) (title string, eps []scannedEpisode, ok bool, err error) {
-	client := videoHTTPClient("tiktok")
+	client := proxyClient(ctx, videoHTTPClient("tiktok"))
 	hasLogin := len(loadVideoCookies("tiktok")) > 0
 	target := link
 	low := strings.ToLower(link)

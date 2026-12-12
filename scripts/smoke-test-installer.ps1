@@ -271,6 +271,12 @@ try {
             throw "安装目录缺少关键文件: $reqFile"
         }
     }
+    # Load from bytes so the installer smoke test does not lock the executable.
+    $shellAssembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $installDir "HuahuaToolbox.exe")))
+    $embedded = $shellAssembly.GetManifestResourceNames()
+    foreach ($entry in @("HuahuaFilm.exe", "System.Memory.dll", "LibVLCSharp.dll", "WebView2Loader.dll", "tools/huahua-film/index.html", "tools/huahua-film/film.js")) {
+        if ($embedded -notcontains "FilmBundle/$entry") { throw "桌面主程序缺少内置影视资源 $entry" }
+    }
     $installedChunksDir = Join-Path $installDir "ui\chunks"
     if (-not (Test-Path $installedChunksDir) -or @(Get-ChildItem -Path $installedChunksDir -Filter "*.js" -File).Count -lt 10) {
         throw "安装目录缺少官方暖焦前端分包目录 ui\chunks\"

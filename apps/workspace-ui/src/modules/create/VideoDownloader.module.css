@@ -489,3 +489,17 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+
+.proxy { margin-bottom: 10px; font-size: 12px; color: var(--text-2); }
+.proxy fieldset {
+  margin: 8px 0 0; padding: 12px; min-width: 0;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2);
+}
+.proxy fieldset div, .proxy label { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.proxy input[type="text"] {
+  flex: 1 1 250px; min-width: 0; height: 32px; padding: 0 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; color: var(--text);
+}
+.proxy label { margin-top: 10px; font-weight: 600; }
+.proxy p { line-height: 1.6; margin: 6px 0 10px; }
+.proxy span:not(:empty) { display: block; margin-top: 8px; color: var(--accent-text); }

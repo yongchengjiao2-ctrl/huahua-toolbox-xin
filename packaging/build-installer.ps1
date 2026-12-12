@@ -123,18 +123,10 @@ if ($shellSrcFiles.Count -lt 20) {
 }
 $shellExe = Join-Path $stageApp "HuahuaToolbox.exe"
 
-& $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
-    /win32icon:"$iconPath" `
-    /out:"$shellExe" `
-    /r:System.dll `
-    /r:System.Core.dll `
-    /r:System.Drawing.dll `
-    /r:System.Windows.Forms.dll `
-    /r:"$(Join-Path $fwDir 'System.Web.Extensions.dll')" `
-    /r:"$(Join-Path $wvVendorDir 'Microsoft.Web.WebView2.Core.dll')" `
-    /r:"$(Join-Path $wvVendorDir 'Microsoft.Web.WebView2.WinForms.dll')" `
-    @shellSrcFiles
-if ($LASTEXITCODE -ne 0) { throw "Desktop Shell (.NET Framework 4.8 / C# 5.0 /warn:4 /warnaserror+) 编译失败" }
+# Use the same project target as Linux packaging to embed the complete film client.
+& $dotnetExe build (Join-Path $shellDir "HuahuaToolboxV6.csproj") -c Release -p:TreatWarningsAsErrors=true --nologo
+if ($LASTEXITCODE -ne 0) { throw "桌面客户端编译失败" }
+Copy-Item (Join-Path $shellDir "bin\Release\net48\HuahuaToolbox.exe") $shellExe -Force
 
 # Single unified desktop client (HuahuaToolbox.exe): do not package standalone HuahuaCanvas.exe / HuahuaEdit.exe launchers
 

@@ -37,7 +37,7 @@ func resolveTikTokDirectViaPublicAPI(ctx context.Context, rawVideoURL string) (d
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36")
 	client := &http.Client{Timeout: 25 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := proxyClient(ctx, client).Do(req)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -88,7 +88,7 @@ func downloadURLToFile(ctx context.Context, streamURL, dstPath string, drama boo
 			return nil
 		}
 	}
-	resp, err := client.Do(req)
+	resp, err := proxyClient(ctx, client).Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -393,6 +393,12 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			}
 
 			plat := detectVideoPlatform(videoURL).Key
+			ctx, proxyErr := videoContext(r.Context(), mode, plat)
+			if proxyErr != nil {
+				item.Status, item.Error = "error", proxyErr.Error()
+				results = append(results, item)
+				continue
+			}
 			base := filepath.Join(outRoot, prefix)
 			if idx < len(req.Titles) {
 				if title := sanitizeTikTokFileToken(req.Titles[idx]); title != "" {
@@ -411,10 +417,10 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 						media = req.PlayURLs[idx]
 					}
 					dst = availableMediaPath(base + ".mp4")
-					size, saveErr = downloadURLToFile(r.Context(), media, dst, drama)
+					size, saveErr = downloadURLToFile(ctx, media, dst, drama)
 				}
 				if !direct && (!drama || saveErr != nil) {
-					dst, size, saveErr = saveWithYtDlp(r.Context(), ytDlpExe, videoURL, base, audioOnly)
+					dst, size, saveErr = saveWithYtDlp(ctx, ytDlpExe, videoURL, base, audioOnly)
 				}
 				if saveErr == nil {
 					item.Title, item.SavedPath, item.SizeBytes, item.Status = filepath.Base(dst), dst, size, "downloaded"
@@ -434,7 +440,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			}
 
 			// Strategy B: Built-in HD no-watermark stream resolver
-			directMP4, title, cover, rErr := resolveTikTokDirectViaPublicAPI(r.Context(), videoURL)
+			directMP4, title, cover, rErr := resolveTikTokDirectViaPublicAPI(ctx, videoURL)
 			if rErr != nil {
 				item.Status = "error"
 				item.Error = rErr.Error()
@@ -457,7 +463,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 				fileName = fmt.Sprintf("%s_%s.mp4", prefix, safeTitle)
 			}
 			dstFile := availableMediaPath(filepath.Join(outRoot, fileName))
-			sz, dErr := downloadURLToFile(r.Context(), directMP4, dstFile, false)
+			sz, dErr := downloadURLToFile(ctx, directMP4, dstFile, false)
 			if dErr != nil {
 				item.Status = "error"
 				item.Error = dErr.Error()
@@ -482,6 +488,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 	mux.HandleFunc("/api/v1/creation/drama-downloader/download", handleDramaBatchDownload)
 	mux.HandleFunc("/api/v1/creation/video/download", handleDramaBatchDownload)
 	registerVideoScanRoutes(mux, mode)
+	registerVideoProxy(mux, mode)
 	registerVideoAccountRoutes(mux, mode)
 	registerDramaProfileRoutes(mux)
 }

@@ -116,6 +116,7 @@ func scanWithYtDlp(ctx context.Context, ytDlp, link string) (title string, eps [
 	cookieArgs, cleanup := ytdlpCookieArgs(plat)
 	defer cleanup()
 	args := append([]string{"--ignore-config", "--encoding", "utf-8", "--flat-playlist", "-J", "--no-warnings"}, cookieArgs...)
+	args = append(args, proxyArgs(ctx)...)
 	args = append(args, link)
 	cmd := exec.CommandContext(cctx, ytDlp, args...)
 	var stderr strings.Builder
@@ -210,7 +211,12 @@ func registerVideoScanRoutes(mux *http.ServeMux, mode string) {
 		seenEpisode := map[string]bool{}
 		for _, link := range links {
 			plat := detectVideoPlatform(link)
-			title, eps, err := scanVideoLink(r.Context(), ytDlp, link)
+			ctx, err := videoContext(r.Context(), mode, plat.Key)
+			var title string
+			var eps []scannedEpisode
+			if err == nil {
+				title, eps, err = scanVideoLink(ctx, ytDlp, link)
+			}
 			lr := linkResult{URL: link, Platform: plat, Title: title, Count: len(eps)}
 			if err != nil {
 				lr.Error = err.Error()
