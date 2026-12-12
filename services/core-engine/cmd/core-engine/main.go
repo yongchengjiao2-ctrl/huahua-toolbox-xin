@@ -2559,11 +2559,23 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	portalSvc.RegisterRoutes(mux)
 
 	// M13B Unified Site Management, Login Audit, Payment Destinations, Anti-Bot & Download Center
+	// 客户端检查更新时上报的版本，交给站长后台「用户」页展示（webmasterSvc 在后面创建）。
+	var clientVersionSink *webmaster.Service
 	siteAdminSvc.RegisterRoutes(mux, siteadmin.RouteOptions{
 		RequireAuth:        requireUserIdentity,
 		RequireAdmin:       requireAdminIdentity,
 		OptionalAuth:       optionalIdentity,
 		LocalInstallerPath: resolveLocalInstallerPath(),
+		OnUpdateCheck: func(r *http.Request, currentVersion string) {
+			if clientVersionSink == nil {
+				return
+			}
+			uid, uname, _, loggedIn := optionalIdentity(r)
+			if !loggedIn || uid == "" {
+				return
+			}
+			clientVersionSink.RecordClientVersion(uid, uname, currentVersion, r.Header.Get(licensing.HeaderMachineID), licensing.ExtractClientIP(r))
+		},
 		OnUserAction: func(userID, action, reason string) error {
 			switch action {
 			case siteadmin.ActionRevokeSessions:
@@ -3054,6 +3066,8 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init webmaster service: %w", err)
 	}
+	clientVersionSink = webmasterSvc
+	registerWebmasterUserBoard(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, webmasterSvc)
 	webmasterSvc.RegisterRoutes(mux, webmaster.RouteOptions{
 		Mode:         mode,
 		RequireAdmin: requireAdminIdentity,

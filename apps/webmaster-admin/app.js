@@ -96,7 +96,14 @@
     tab: (params.get('tab') || location.hash.replace(/^#/, '') || 'overview').trim() || 'overview',
     adminUser: null,
     dashboard: null,
-    maintFilter: 'all',
+    userBoard: null,
+    userBoardAt: 0,
+    userFilter: 'all',
+    openUserId: '',
+    tierSel: 'trial',
+    catalogPlans: [],
+    oauth: {},
+    cfgKey: '',
 
     // Announcements
     announcements: [],
@@ -134,12 +141,7 @@
     // Users & Licenses
     users: [],
     machines: [],
-    loginLogs: [],
-
-    // Huahua Canvas API Nodes & Multi-Rule Credit Pricing
-    canvasBoot: null,
-    canvasRulesDraft: [],
-    canvasEnabledKindsDraft: {}
+    loginLogs: []
   };
 
   function persistAuth(token, apiBase) {
@@ -196,47 +198,45 @@
 
   /* ═════════ 2. 主题切换与页面路由 ═════════ */
   const TAB_META = {
-    overview: { title: '实时数据大盘与待维护巡检', sub: '网页端与桌面客户端同源实时数据，自动巡检全站需要维护的配置与用户待办' },
-    announcements: { title: '全端公告撰写与发布中心', sub: '书写版本更新、维护通知与福利活动，一键同步官网顶部横幅与客户端启动弹窗' },
-    website: { title: '网站信息、安装包分发与安全门控', sub: '维护站点名称、注册策略、上传新版 Setup.exe 自动生成 SHA-256 及反机器人保护' },
-    support: { title: '实时与用户沟通工作台', sub: '基于 WebSocket 的零延迟双向在线客服，实时响应官网访客与桌面端用户咨询' },
-    bugs: { title: 'Bug 反馈与修复回执管理', sub: '统一处理网页官网与桌面客户端提交的问题单、现场截图与修复回执通知' },
-    contact: { title: '联系我们名片配置与留言工单', sub: '配置官方微信、QQ群、支持邮箱、在线时间及跟进商务合作与客服留言' },
-    aigateway: { title: '影策接口 · 花花 AI 桌宠 API · 语音服务后台挂载', sub: '与影策接口统一配置大模型 API 链接、ASR/TTS 语音服务挂载及各操作积分消耗额度' },
-    canvas: { title: '花花画布 API 节点矩阵与多维积分计费', sub: '管理后台 API 连接前后的画布节点展示、上游密钥渠道、4种计费模式与多模型多参数积分规则' },
-    entitlements: { title: '45 项工具收费策略与套餐赠金', sub: '权威管控每项工具收费档位、独立下载开关、会员定价、充值赠金与补贴发放' },
-    payments: { title: '五大支付渠道与第三方快捷登录', sub: 'AES-256-GCM 加密配置微信/支付宝/易支付/虎皮椒/支付FM，热更新微信与 Google 登录' },
-    users: { title: '用户账号、登录设备与风控审计', sub: '管理全站用户权限、秒级吊销令牌、签发激活码、冻结设备与排查登录轨迹' }
+    overview: { title: '总览' },
+    users: { title: '用户' },
+    plans: { title: '会员档位' },
+    support: { title: '用户沟通' },
+    bugs: { title: 'Bug 反馈' },
+    contact: { title: '联系我们' },
+    announcements: { title: '公告' },
+    website: { title: '网站与版本' },
+    payments: { title: '支付与登录' }
   };
+  const TAB_ALIAS = { entitlements: 'plans' };
 
   function applyTheme(theme) {
     state.theme = theme === 'day' ? 'day' : 'night';
     document.documentElement.setAttribute('data-theme', state.theme);
     localStorage.setItem('hh-admin-theme', state.theme);
     const btn = $('#themeToggleBtn');
-    if (btn) btn.textContent = state.theme === 'night' ? '☀️ 浅色' : '🌙 深色';
+    if (btn) btn.textContent = state.theme === 'night' ? '☀️' : '🌙';
   }
 
   function switchTab(tabKey) {
+    tabKey = TAB_ALIAS[tabKey] || tabKey;
     const key = TAB_META[tabKey] ? tabKey : 'overview';
     state.tab = key;
     $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === key));
     $$('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === key));
     $('#pageTitle').textContent = TAB_META[key].title;
-    $('#pageSub').textContent = TAB_META[key].sub;
     $('#sidebar').classList.remove('open');
     try { history.replaceState({}, document.title, '#' + key); } catch (_) {}
 
-    if (key === 'announcements') loadAnnouncements();
+    if (key === 'overview') loadUserBoard().then(renderOverviewUsers).catch(() => {});
+    else if (key === 'users') loadUserBoard().then(renderUsersTable).catch(e => toast(e.message));
+    else if (key === 'plans') loadPlans();
+    else if (key === 'announcements') loadAnnouncements();
     else if (key === 'website') loadWebsiteAndSecurity();
     else if (key === 'support') loadSupportSessions();
     else if (key === 'bugs') loadAdminBugs();
     else if (key === 'contact') loadContactAndTickets();
-    else if (key === 'aigateway') loadAiGatewayAdmin();
-    else if (key === 'canvas') loadCanvasAdmin();
-    else if (key === 'entitlements') loadEntitlementsAndBilling();
     else if (key === 'payments') loadPaymentsAndOAuth();
-    else if (key === 'users') loadUsersLicensesAudit();
   }
 
   /* ═════════ 3. 登录门控与全量实时大盘 (overview) ═════════ */
@@ -291,7 +291,7 @@
         showAuthGate('该账号不是站长管理员，无权查看后台');
         return;
       }
-      toast('欢迎进入花花站长独立后台');
+      toast('已登录');
     } catch (e) {
       showAuthGate(e.message || '登录失败，请确认管理员账号与密码');
     } finally {
@@ -331,57 +331,104 @@
     renderActivityFeed(d.recentActivities || []);
   }
 
+  /* ─── 通用小工具 ─── */
+  function fmtDate(raw) {
+    if (!raw) return '-';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return '-';
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+
+  function fmtShort(raw) {
+    if (!raw) return '-';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return '-';
+    const p = n => String(n).padStart(2, '0');
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  function relTime(raw) {
+    if (!raw) return '从未';
+    const t = new Date(raw).getTime();
+    if (Number.isNaN(t)) return '-';
+    const diff = (Date.now() - t) / 1000;
+    if (diff < 60) return '刚刚';
+    if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
+    if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前';
+    if (diff < 86400 * 30) return Math.floor(diff / 86400) + ' 天前';
+    return fmtDate(raw);
+  }
+
+  function surfaceShort(sf) {
+    const k = String(sf || '').toLowerCase();
+    if (k === 'desktop_app' || k === 'desktop' || k === 'app') return '桌面端';
+    if (k === 'download_center') return '下载页';
+    if (k === 'website' || k === 'web' || k === 'workspace_web') return '网页端';
+    return '';
+  }
+
+  function isPaidTier(t) {
+    return t === 'pro_monthly' || t === 'pro_yearly' || t === 'studio_flagship';
+  }
+
+  function renewCell(u) {
+    if (u.tier === 'admin') return '<span class="muted">—</span>';
+    if (!u.renewAt) return '<span class="muted">-</span>';
+    const d = Number(u.daysLeft || 0);
+    let cls = 'ok';
+    let txt = `剩 ${d} 天`;
+    if (d < 0) { cls = 'err'; txt = `已过期 ${-d} 天`; }
+    else if (d <= 7) { cls = 'warn'; }
+    return `<span class="pill ${cls}">${esc(txt)}</span> <span class="muted">${esc(fmtDate(u.renewAt))}</span>`;
+  }
+
+  function tierPill(u) {
+    const cls = u.tier === 'admin' ? 'info' : isPaidTier(u.tier) ? 'ok' : u.tier === 'trial' ? '' : 'err';
+    return `<span class="pill ${cls}">${esc(u.tierName || '-')}</span>`;
+  }
+
+  function versionCell(u, latest) {
+    if (!u.clientVersion) return '<span class="muted">未上报</span>';
+    const old = latest && u.clientVersion !== latest;
+    return `<span class="pill ${old ? 'warn' : ''}" title="${old ? '不是最新版' : ''}">v${esc(u.clientVersion)}</span>`;
+  }
+
+  /* ─── 用户数据（用户页 / 总览 / 会员档位共用） ─── */
+  async function loadUserBoard(force) {
+    if (!force && state.userBoard && Date.now() - (state.userBoardAt || 0) < 5000) return state.userBoard;
+    const res = await api('/api/v1/webmaster/users/board');
+    state.userBoard = res.users || [];
+    state.userBoardAt = Date.now();
+    refreshVersionOptions();
+    return state.userBoard;
+  }
+
+  function latestVersion() {
+    const d = state.dashboard;
+    return d && d.kpis ? String(d.kpis.latestReleaseVersion || '').replace(/^v/, '') : '';
+  }
+
+  /* ─── 总览 ─── */
   function renderOverviewKpis(d) {
     const k = d.kpis;
-    const r = d.runtime;
+    const board = (state.userBoard || []).filter(u => u.tier !== 'admin');
+    const todayKey = fmtDate(new Date());
+    const newToday = board.filter(u => fmtDate(u.createdAt) === todayKey).length;
+    const paid = board.filter(u => isPaidTier(u.tier)).length;
+    const trial = board.filter(u => u.tier === 'trial').length;
+    const expired = board.filter(u => u.tier === 'expired').length;
+    const todo = (k.waitingSupportSessions || 0) + (k.openBugs || 0) + (k.inProgressBugs || 0) + (k.openContactTickets || 0);
     const cards = [
-      {
-        label: '注册与活跃用户',
-        val: `${k.activeUsers} / ${k.totalUsers}`,
-        accent: false,
-        foot: `今日登录 ${k.todayLogins} 次 · 微信绑 ${k.wechatBoundUsers} · Google绑 ${k.googleBoundUsers}`,
-        goto: 'users'
-      },
-      {
-        label: '累计实付营收',
-        val: `¥${Number(k.totalRevenueYuan || 0).toFixed(2)}`,
-        accent: true,
-        foot: `今日 ¥${Number(k.todayRevenueYuan || 0).toFixed(2)} · 已付 ${k.paidOrders}/${k.totalOrders} 单 · 赠金余额 ¥${Number(k.totalGrantedBonusYuan || 0).toFixed(0)}`,
-        goto: 'entitlements'
-      },
-      {
-        label: '用户互动待办队列',
-        val: `${(k.waitingSupportSessions || 0) + (k.openBugs || 0) + (k.openContactTickets || 0)} 项`,
-        accent: (k.waitingSupportSessions + k.openBugs) > 0,
-        foot: `实时待回 ${k.waitingSupportSessions} · 待修Bug ${k.openBugs} · 留言工单 ${k.openContactTickets}`,
-        goto: k.waitingSupportSessions > 0 ? 'support' : 'bugs'
-      },
-      {
-        label: '登录设备',
-        val: `${k.totalMachines} 台`,
-        accent: false,
-        foot: `已激活卡密 ${k.activatedLicenses}/${k.totalLicenses} · 冻结设备 ${k.frozenMachines} 台`,
-        goto: 'users'
-      },
-      {
-        label: '安装包分发与工具策略',
-        val: `${k.totalDownloads} 次下载`,
-        accent: false,
-        foot: `当前 v${esc(k.latestReleaseVersion)} · 免费${k.freeForeverTools}/试用${k.trialTools}/专享${k.paidOnlyTools}`,
-        goto: 'website'
-      },
-      {
-        label: '引擎运行健康与生态',
-        val: `${r.memoryAllocMb} MB`,
-        accent: false,
-        foot: `协程 ${r.goroutines} · 运行 ${fmtUptime(r.uptimeSeconds)} · 模型插件 ${k.yingceTotalPlugins}`,
-        goto: 'overview'
-      }
+      { label: '用户', val: String(state.userBoard ? board.length : Math.max(0, (k.totalUsers || 0) - 1)), foot: `今日新增 ${newToday} · 今日登录 ${k.todayLogins || 0}`, goto: 'users' },
+      { label: '付费会员', val: String(paid), foot: `首月免费 ${trial} · 已到期 ${expired}`, goto: 'plans' },
+      { label: '收入', val: `¥${Number(k.totalRevenueYuan || 0).toFixed(2)}`, foot: `今日 ¥${Number(k.todayRevenueYuan || 0).toFixed(2)} · 已付 ${k.paidOrders || 0} 单`, goto: 'plans', accent: true },
+      { label: '待回复', val: String(todo), foot: `沟通 ${k.waitingSupportSessions || 0} · Bug ${(k.openBugs || 0) + (k.inProgressBugs || 0)} · 留言 ${k.openContactTickets || 0}`, goto: (k.waitingSupportSessions || 0) > 0 ? 'support' : 'bugs', accent: todo > 0 },
+      { label: '下载', val: String(k.totalDownloads || 0), foot: `最新 v${esc(k.latestReleaseVersion || '-')}`, goto: 'website' }
     ];
-
     $('#overviewKpiGrid').innerHTML = cards.map(c => `
-      <div class="kpi-card" data-clickable="1" data-goto="${esc(c.goto)}">
-        <div class="kpi-head"><span>${esc(c.label)}</span><span>→</span></div>
+      <div class="kpi-card" data-goto="${esc(c.goto)}">
+        <div class="kpi-head"><span>${esc(c.label)}</span></div>
         <div class="kpi-val ${c.accent ? 'accent' : ''}">${esc(c.val)}</div>
         <div class="kpi-foot">${esc(c.foot)}</div>
       </div>
@@ -391,49 +438,41 @@
   function renderMaintenanceList() {
     const d = state.dashboard;
     if (!d) return;
-    const list = (d.maintenanceItems || []).filter(item =>
-      state.maintFilter === 'all' ? true : item.severity === state.maintFilter
-    );
+    const items = d.maintenanceItems || [];
+    const todo = items.filter(m => m.severity === 'urgent' || m.severity === 'warning');
+    const ok = items.filter(m => m.severity !== 'urgent' && m.severity !== 'warning');
     const box = $('#maintList');
-    if (!list.length) {
-      box.innerHTML = `<div class="empty-box">🎉 当前筛选条件下没有待维护项，系统运行状态良好！</div>`;
-      return;
-    }
-    const sevBadge = sev => {
-      if (sev === 'urgent') return '<span class="pill err">🚨 紧急待处理</span>';
-      if (sev === 'warning') return '<span class="pill warn">⚠ 建议维护</span>';
-      return '<span class="pill ok">✓ 运行健康</span>';
-    };
-    box.innerHTML = list.map(m => `
-      <div class="maint-item ${esc(m.severity)}">
-        <div class="maint-main">
-          <div class="maint-title-row">
-            ${sevBadge(m.severity)}
-            <span class="maint-title">${esc(m.title)}</span>
-            ${m.metricBadge ? `<span class="pill info">${esc(m.metricBadge)}</span>` : ''}
+    box.innerHTML = todo.length
+      ? todo.map(m => `
+        <div class="maint-item ${esc(m.severity)}">
+          <div class="maint-main">
+            <div class="maint-title-row">
+              <span class="pill ${m.severity === 'urgent' ? 'err' : 'warn'}">${m.severity === 'urgent' ? '紧急' : '建议'}</span>
+              <span class="maint-title">${esc(m.title)}</span>
+            </div>
+            ${m.detail ? `<div class="maint-desc">${esc(m.detail)}</div>` : ''}
           </div>
-          <div class="maint-desc">${esc(m.detail)}</div>
-        </div>
-        <button type="button" class="btn ${m.severity === 'urgent' ? 'btn-primary' : 'btn-ghost'} btn-sm" data-goto="${esc(m.targetTab)}">
-          ${esc(m.actionLabel || '前往处理')} →
-        </button>
-      </div>
+          <button type="button" class="btn ${m.severity === 'urgent' ? 'btn-primary' : 'btn-ghost'} btn-sm" data-goto="${esc(m.targetTab)}">${esc(m.actionLabel || '处理')} →</button>
+        </div>`).join('')
+      : `<div class="empty-box">✓ 没有需要处理的事</div>`;
+    $('#healthySummary').textContent = `运行正常（${ok.length}）`;
+    $('#healthyList').innerHTML = ok.map(m => `
+      <div class="healthy-row" data-goto="${esc(m.targetTab)}"><span class="ok-dot"></span>${esc(m.title)}</div>
     `).join('');
   }
 
   function renderWebsiteSummary(d) {
     const w = d.website || {};
+    const r = d.runtime || {};
+    const pays = (w.configuredPayProviders && w.configuredPayProviders.length) ? w.configuredPayProviders.join('、') : '未配置';
     const rows = [
-      ['站点名称', w.siteName || '-'],
-      ['节点区域标签', w.regionTag || '-'],
-      ['对外访问地址', w.publicUrl || location.origin],
-      ['当前生效公告', w.announcement || '暂无'],
-      ['开放自由注册', w.allowFreeRegister ? '已开启' : '已关闭'],
-      ['下载登录门控', w.requireLoginToDownload ? '需登录下载' : '免登录开放下载'],
-      ['已启用收款渠道', (w.configuredPayProviders && w.configuredPayProviders.length) ? w.configuredPayProviders.join('、') : `未启用 (共 ${w.totalPayProviders || 5} 渠道)`],
-      ['第三方快捷登录', `微信:${w.wechatOAuthReady ? '就绪' : '未配'} / Google:${w.googleOAuthReady ? '就绪' : '未配'}`],
-      ['对外客服微信 / QQ群', `${w.supportWeChat || '-'} / ${w.officialQqGroup || '-'}`],
-      ['数据存储引擎', `${w.dbDriver || 'local_store'}${w.dbFallbackActive ? ' (降级保护中)' : ''}`]
+      ['服务端版本', `v${r.version || '-'}`],
+      ['已运行', fmtUptime(r.uptimeSeconds)],
+      ['数据存储', w.dbFallbackActive || !w.dbDriver || w.dbDriver === 'local_store' ? '本地存储 · 正常' : w.dbDriver],
+      ['开放注册', w.allowFreeRegister ? '开' : '关'],
+      ['收款', pays],
+      ['快捷登录', `微信 ${w.wechatOAuthReady ? '✓' : '✗'} · Google ${w.googleOAuthReady ? '✓' : '✗'}`],
+      ['客服微信', w.supportWeChat || '-']
     ];
     $('#websiteSummaryKv').innerHTML = rows.map(([k, v]) =>
       `<div class="kv-row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`
@@ -442,19 +481,34 @@
 
   function renderActivityFeed(items) {
     const box = $('#activityFeedList');
-    if (!items.length) {
-      box.innerHTML = `<div class="empty-box">暂无近期全站动态</div>`;
+    const list = (items || []).slice(0, 12);
+    if (!list.length) {
+      box.innerHTML = `<div class="empty-box">暂无动态</div>`;
       return;
     }
-    box.innerHTML = items.map(it => `
+    box.innerHTML = list.map(it => `
       <div class="feed-item">
-        <div class="feed-top">
-          <span>${esc(it.title)}</span>
-          <span class="pill">${esc(surfaceLabel(it.surface))}</span>
-        </div>
-        <div class="feed-sub">${esc(it.subtitle || '')} · ${esc(fmtTime(it.createdAt))}</div>
+        <div class="feed-top"><span>${esc(it.title)}</span><span class="muted">${esc(relTime(it.createdAt))}</span></div>
+        ${it.subtitle ? `<div class="feed-sub">${esc(it.subtitle)}</div>` : ''}
       </div>
     `).join('');
+  }
+
+  function renderOverviewUsers() {
+    const board = state.userBoard || [];
+    if (state.dashboard) renderOverviewKpis(state.dashboard);
+    const latest = latestVersion();
+    const rows = board.filter(u => u.tier !== 'admin').slice(0, 6);
+    $('#recentUsersBody').innerHTML = rows.length
+      ? rows.map(u => `
+        <tr class="clickable" data-open-user="${esc(u.id)}">
+          <td><b>${esc(u.displayName || u.username)}</b> <span class="muted">@${esc(u.username)}</span></td>
+          <td>${esc(fmtShort(u.createdAt))}</td>
+          <td>${versionCell(u, latest)}</td>
+          <td>${tierPill(u)}</td>
+          <td>${renewCell(u)}</td>
+        </tr>`).join('')
+      : `<tr><td colspan="5" class="muted">暂无用户</td></tr>`;
   }
 
   /* ═════════ 4. 公告撰写与全端发布中心 (announcements) ═════════ */
@@ -610,7 +664,7 @@
     const title = $('#annTitle').value.trim();
     const content = $('#annContent').value.trim();
     if (!title || !content) {
-      toast('请填写公告标题与正文详情');
+      toast('请填写标题和正文');
       return;
     }
     const btn = $('#annPublishBtn');
@@ -635,7 +689,7 @@
       state.announcements = res.announcements || [];
       if (res.announcement) loadAnnIntoEditor(res.announcement);
       renderAnnHistory();
-      toast(`🎉 公告 v${res.announcement?.version || ''} 已全端发布生效！`);
+      toast('公告已发布');
       loadDashboard().catch(() => {});
     } catch (e) {
       toast(e.message);
@@ -668,12 +722,12 @@
             <tr>
               <td><b>v${esc(r.version)}</b> <span class="pill">${esc(r.channel)}</span></td>
               <td>${esc(r.fileName)} <span class="muted">(${esc(fmtBytes(r.sizeBytes))})</span></td>
-              <td><code style="font-size:11px">${esc((r.sha256 || '').slice(0, 18))}…</code></td>
+              <td>${r.sha256 ? `<code style="font-size:11px" title="${esc(r.sha256)}">${esc(r.sha256.slice(0, 16))}…</code>` : '<span class="muted">-</span>'}</td>
               <td>${esc(r.downloadCount || 0)}</td>
               <td>${r.isActive ? '<span class="pill ok">线上生效</span>' : '<span class="pill">历史归档</span>'}</td>
             </tr>
           `).join('')
-        : `<tr><td colspan="5" class="muted">暂未上传托管安装包（当前自动探测本机 build/dist 安装包）</td></tr>`;
+        : `<tr><td colspan="5" class="muted">还没有上传安装包</td></tr>`;
 
       const ab = abRes.config;
       if (ab) {
@@ -708,7 +762,7 @@
           requireWeChatPhoneBind: $('#siteCfgWxBind').checked
         }
       });
-      toast('网站基础配置已保存生效');
+      toast('已保存');
       loadDashboard().catch(() => {});
     } catch (e) {
       toast(e.message);
@@ -719,11 +773,11 @@
     const fileInput = $('#relFile');
     const f = fileInput.files && fileInput.files[0];
     if (!f) {
-      toast('请先选择要上传的安装包文件');
+      toast('请选择安装包');
       return;
     }
     if (!$('#relVersion').value.trim()) {
-      toast('请填写发布版本号');
+      toast('请填写版本号');
       return;
     }
     const fd = new FormData();
@@ -739,7 +793,7 @@
     try {
       await api('/api/v1/site-admin/releases/upload', { method: 'POST', body: fd });
       fileInput.value = '';
-      toast('✅ 新版本安装包上传成功，SHA-256 指纹已生成并对外生效！');
+      toast('上传成功，新版本已生效');
       await Promise.all([loadWebsiteAndSecurity(), loadDashboard()]);
     } catch (e) {
       toast(e.message);
@@ -767,7 +821,7 @@
           ipBlacklist: splitIps($('#abBlacklist').value)
         }
       });
-      toast('反机器人安全策略已保存');
+      toast('已保存');
     } catch (e) {
       toast(e.message);
     }
@@ -794,7 +848,7 @@
 
       sock.onopen = () => {
         $('#wsDot').classList.add('online');
-        $('#wsStatusLabel').textContent = '实时沟通通道在线';
+        $('#wsStatusLabel').textContent = '实时通道在线';
       };
 
       sock.onmessage = ev => {
@@ -814,7 +868,7 @@
               api('/api/v1/webmaster/support/messages?sessionId=' + encodeURIComponent(state.activeSessionId)).catch(() => {});
             }
           } else if (data.message && data.message.senderRole === 'user') {
-            toast(`💬 新用户消息（${data.message.senderName}）：${data.message.content || '[图片]'}`);
+            toast(`新消息 · ${data.message.senderName}：${data.message.content || '[图片]'}`);
           }
           loadDashboard().catch(() => {});
         } else if (data.type === 'support.session_updated' && data.session) {
@@ -830,11 +884,11 @@
             }
           }
         } else if (data.type === 'bug.created') {
-          toast(`🐞 收到新 Bug 反馈：${data.report?.title || ''}`);
+          toast(`新 Bug 反馈：${data.report?.title || ''}`);
           loadDashboard().catch(() => {});
           if (state.tab === 'bugs') loadAdminBugs();
         } else if (data.type === 'contact.ticket_created') {
-          toast(`📮 收到新「联系我们」留言：${data.ticket?.subject || ''}`);
+          toast(`新留言：${data.ticket?.subject || ''}`);
           loadDashboard().catch(() => {});
           if (state.tab === 'contact') loadContactAndTickets();
         }
@@ -842,7 +896,7 @@
 
       sock.onclose = () => {
         $('#wsDot').classList.remove('online');
-        $('#wsStatusLabel').textContent = '实时通道重连中…';
+        $('#wsStatusLabel').textContent = '重连中…';
         state.wsReconnectTimer = setTimeout(connectSupportWebSocket, 3500);
       };
     } catch (_) {}
@@ -882,7 +936,7 @@
   function renderSupportSessions() {
     const box = $('#supSessionList');
     if (!state.sessions.length) {
-      box.innerHTML = `<div class="empty-box">当前暂无用户沟通会话</div>`;
+      box.innerHTML = `<div class="empty-box">暂无会话</div>`;
       return;
     }
     box.innerHTML = state.sessions.map(s => `
@@ -940,7 +994,7 @@
     $('#supResolveBtn').textContent = sess.status === 'resolved' ? '↺ 重新开启会话' : '✓ 标记已完结';
 
     if (!state.activeMessages.length) {
-      stream.innerHTML = `<div class="empty-box">暂无消息记录，可以直接向用户发送问候</div>`;
+      stream.innerHTML = `<div class="empty-box">暂无消息</div>`;
       return;
     }
     stream.innerHTML = state.activeMessages.map(m => {
@@ -962,29 +1016,27 @@
     const s = state.activeSession;
     const box = $('#supProfileBody');
     if (!s) {
-      box.innerHTML = '选中会话后查看用户详情';
+      box.innerHTML = '—';
       return;
     }
     box.innerHTML = `
       <div class="kv-list">
-        <div class="kv-row"><span>用户昵称</span><b>${esc(s.displayName)}</b></div>
-        <div class="kv-row"><span>在线状态</span><b>${s.userOnline ? '🟢 实时在线' : '⚪ 离线（回复后上线可见）'}</b></div>
-        <div class="kv-row"><span>账号 ID</span><b>${esc(s.userId || '未登录访客')}</b></div>
-        <div class="kv-row"><span>用户名</span><b>${esc(s.username || '-')}</b></div>
-        <div class="kv-row"><span>会员等级</span><b>${esc(s.membershipTier || '免费体验版')}</b></div>
-        <div class="kv-row"><span>访问终端</span><b>${esc(surfaceLabel(s.clientSurface))}</b></div>
-        <div class="kv-row"><span>预留联系</span><b>${esc(s.contactHint || '-')}</b></div>
-        <div class="kv-row"><span>设备机器码</span><b><code>${esc(s.machineId || '-')}</code></b></div>
-        <div class="kv-row"><span>来源 IP</span><b>${esc(s.lastIp || '-')}</b></div>
-        <div class="kv-row"><span>发起时间</span><b>${esc(fmtTime(s.createdAt))}</b></div>
+        <div class="kv-row"><span>昵称</span><b>${esc(s.displayName)}</b></div>
+        <div class="kv-row"><span>状态</span><b>${s.userOnline ? '🟢 在线' : '⚪ 离线'}</b></div>
+        <div class="kv-row"><span>账号</span><b>${esc(s.username || s.userId || '访客')}</b></div>
+        <div class="kv-row"><span>档位</span><b>${esc(s.membershipTier || '-')}</b></div>
+        <div class="kv-row"><span>来源</span><b>${esc(surfaceLabel(s.clientSurface))}</b></div>
+        <div class="kv-row"><span>联系方式</span><b>${esc(s.contactHint || '-')}</b></div>
+        <div class="kv-row"><span>IP</span><b>${esc(s.lastIp || '-')}</b></div>
+        <div class="kv-row"><span>开始于</span><b>${esc(fmtTime(s.createdAt))}</b></div>
       </div>
-      ${s.userId ? `<button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top:14px" data-quick-grant="${esc(s.username || s.userId)}">🎁 为该用户发放积分补贴</button>` : ''}
+      ${s.userId ? `<button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top:14px" data-quick-grant="${esc(s.username || s.userId)}">发放积分</button>` : ''}
     `;
   }
 
   async function sendAdminSupportReply(imageUrl = '') {
     if (!state.activeSessionId) {
-      toast('请先在左侧选择一个用户会话');
+      toast('请先选择会话');
       return;
     }
     const input = $('#supInput');
@@ -1058,11 +1110,11 @@
 
     const box = $('#adminBugList');
     if (!list.length) {
-      box.innerHTML = `<div class="empty-box">当前筛选条件下没有 Bug 反馈记录</div>`;
+      box.innerHTML = `<div class="empty-box">没有反馈</div>`;
       return;
     }
 
-    const sevLabel = s => ({ critical: '🚨 紧急阻断', high: '🔥 重要异常', low: '💡 功能建议', normal: '🐞 一般问题' }[s] || '🐞 一般问题');
+    const sevLabel = s => ({ critical: '严重', high: '重要', low: '建议', normal: '一般' }[s] || '一般');
     box.innerHTML = list.map(b => {
       const stPill = b.status === 'fixed' ? 'ok' : b.status === 'in_progress' ? 'warn' : 'err';
       const shots = (b.screenshots || []).map(sh => {
@@ -1078,7 +1130,7 @@
               <span class="pill info">${esc(b.module || '综合')}</span>
               <strong>${esc(b.title)}</strong>
             </div>
-            <span class="muted">提交人：${esc(b.authorName || b.authorUsername || '用户')} ${b.contactWay ? `(${esc(b.contactWay)})` : ''} · ${esc(surfaceLabel(b.clientSurface))} · ${esc(fmtTime(b.createdAt))}</span>
+            <span class="muted">${esc(b.authorName || b.authorUsername || '用户')} ${b.contactWay ? `(${esc(b.contactWay)})` : ''} · ${esc(surfaceLabel(b.clientSurface))} · ${esc(fmtTime(b.createdAt))}</span>
           </div>
           <div class="item-body">${esc(b.steps || '')}</div>
           ${b.diagSummary ? `<div class="diag-bar">${esc(b.diagSummary)}</div>` : ''}
@@ -1089,8 +1141,8 @@
               <option value="fixed" ${b.status !== 'in_progress' ? 'selected' : ''}>已修复</option>
               <option value="closed" ${b.status === 'closed' ? 'selected' : ''}>已归档</option>
             </select>
-            <input class="input input-sm" id="bugRp_${esc(b.id)}" value="${esc(b.adminReply || '')}" placeholder="填写修复说明或处理进度，发送后用户客户端与网页将收到回执提醒…" />
-            <button type="button" class="btn btn-primary btn-sm" data-bug-reply="${esc(b.id)}">发送修复回执</button>
+            <input class="input input-sm" id="bugRp_${esc(b.id)}" value="${esc(b.adminReply || '')}" placeholder="回复用户（会通知到用户）" />
+            <button type="button" class="btn btn-primary btn-sm" data-bug-reply="${esc(b.id)}">回复</button>
           </div>
         </div>
       `;
@@ -1152,7 +1204,7 @@
       });
       state.contactProfile = res.config;
       state.cannedReplies = res.config?.cannedReplies || [];
-      toast('✅ 「联系我们」对外名片与在线客服话术已全端同步！');
+      toast('已保存');
       loadDashboard().catch(() => {});
     } catch (e) {
       toast(e.message);
@@ -1162,7 +1214,7 @@
   function renderContactTickets() {
     const box = $('#contactTicketList');
     if (!state.tickets.length) {
-      box.innerHTML = `<div class="empty-box">暂无「联系我们」留言工单</div>`;
+      box.innerHTML = `<div class="empty-box">暂无留言</div>`;
       return;
     }
     const catMap = { support: '产品咨询', business: '商务合作', billing: '充值账单', custom: '定制开发', other: '其他留言' };
@@ -1182,32 +1234,83 @@
             <option value="in_progress" ${t.status === 'in_progress' ? 'selected' : ''}>跟进中</option>
             <option value="resolved" ${t.status !== 'in_progress' ? 'selected' : ''}>已办结</option>
           </select>
-          <input class="input input-sm" id="tktRp_${esc(t.id)}" value="${esc(t.adminReply || '')}" placeholder="填写跟进结果或回复，用户可在联系我们页面查看…" />
-          <button type="button" class="btn btn-primary btn-sm" data-tkt-reply="${esc(t.id)}">保存回复</button>
+          <input class="input input-sm" id="tktRp_${esc(t.id)}" value="${esc(t.adminReply || '')}" placeholder="回复" />
+          <button type="button" class="btn btn-primary btn-sm" data-tkt-reply="${esc(t.id)}">保存</button>
         </div>
       </div>
     `).join('');
   }
 
-  /* ═════════ 9. 工具策略与套餐赠金 (entitlements) ═════════ */
-  async function loadEntitlementsAndBilling() {
+  /* ═════════ 9. 会员档位 (plans) ═════════ */
+  const TIERS = [
+    { id: 'trial', name: '首月免费' },
+    { id: 'pro_monthly', name: '月度会员' },
+    { id: 'pro_yearly', name: '年度会员' },
+    { id: 'studio_flagship', name: '团队旗舰' },
+    { id: 'expired', name: '已到期' }
+  ];
+
+  async function loadPlans() {
     try {
-      const [entRes, catRes] = await Promise.all([
-        api('/api/v1/admin/entitlement/rules'),
-        api('/api/v1/portal/admin/membership/catalog')
+      const [, catRes, entRes] = await Promise.all([
+        loadUserBoard(true),
+        api('/api/v1/portal/admin/membership/catalog'),
+        api('/api/v1/admin/entitlement/rules').catch(() => ({ rules: [] }))
       ]);
+      const settings = catRes.settings || {};
+      state.catalogPlans = catRes.plans || [];
+      $('#welcomePoints').value = settings.welcomePoints ?? catRes.welcomePoints ?? 0;
+      $('#welcomeBonusYuan').value = ((settings.welcomeBonusFen ?? catRes.welcomeBonusFen ?? 0) / 100);
+      state.billingProducts = catRes.products || [];
+      renderBillingCatalog();
+      renderTierBoard();
+
       state.entRules = entRes.rules || [];
       state.entDraft = {};
       renderEntitlementRules();
-
-      const cat = catRes.catalog || catRes;
-      $('#welcomePoints').value = cat.welcomePoints ?? 100;
-      $('#welcomeBonusYuan').value = ((cat.welcomeBonusFen || 0) / 100);
-      state.billingProducts = cat.products || [];
-      renderBillingCatalog();
     } catch (e) {
       toast(e.message);
     }
+  }
+
+  function renderTierBoard() {
+    const board = (state.userBoard || []).filter(u => u.tier !== 'admin');
+    if (!state.tierSel) state.tierSel = 'trial';
+    const planOf = id => (state.catalogPlans || []).find(p => p.id === id);
+    $('#tierGrid').innerHTML = TIERS.map(t => {
+      const members = board.filter(u => u.tier === t.id);
+      const soon = members.filter(u => u.daysLeft >= 0 && u.daysLeft <= 7).length;
+      const plan = planOf(t.id);
+      let sub = '';
+      if (plan && plan.priceFen) sub = `¥${(plan.priceFen / 100).toFixed(0)} / ${plan.durationDays >= 365 ? '年' : plan.durationDays + ' 天'}`;
+      else if (t.id === 'trial') sub = '注册后 30 天';
+      else if (t.id === 'expired') sub = '需续费';
+      return `
+        <button type="button" class="tier-card ${state.tierSel === t.id ? 'active' : ''} tier-${esc(t.id)}" data-tier-sel="${esc(t.id)}">
+          <div class="tier-name">${esc(t.name)}</div>
+          <div class="tier-count">${members.length}<small> 人</small></div>
+          <div class="tier-sub">${esc(sub)}${t.id !== 'expired' && soon ? ` · <b>${soon} 人 7 天内到期</b>` : ''}</div>
+        </button>`;
+    }).join('');
+    renderTierMembers();
+  }
+
+  function renderTierMembers() {
+    const t = TIERS.find(x => x.id === state.tierSel) || TIERS[0];
+    const list = (state.userBoard || []).filter(u => u.tier === t.id)
+      .sort((a, b) => (a.daysLeft || 0) - (b.daysLeft || 0));
+    $('#tierMembersTitle').textContent = `${t.name} · ${list.length} 人`;
+    $('#tierMembersHint').textContent = state.userBoardAt ? `更新于 ${fmtShort(new Date(state.userBoardAt))}` : '';
+    $('#tierMembersBody').innerHTML = list.length
+      ? list.map(u => `
+        <tr class="clickable" data-open-user="${esc(u.id)}">
+          <td><b>${esc(u.displayName || u.username)}</b> <span class="muted">@${esc(u.username)}</span></td>
+          <td>${esc(fmtDate(u.createdAt))}</td>
+          <td>${esc(relTime(u.lastLoginAt))}</td>
+          <td>${renewCell(u)}</td>
+          <td>¥${Number(u.paidTotalYuan || 0).toFixed(2)}</td>
+        </tr>`).join('')
+      : `<tr><td colspan="5" class="muted">该档位暂无用户</td></tr>`;
   }
 
   function getFilteredEntRules() {
@@ -1225,22 +1328,21 @@
   function renderEntitlementRules() {
     const rows = getFilteredEntRules();
     const dirtyCount = Object.keys(state.entDraft).length;
-    $('#entDirtySummary').textContent = dirtyCount > 0 ? `已修改 ${dirtyCount} 项（请点击保存）` : `共 ${rows.length} 项`;
+    $('#entDirtySummary').textContent = dirtyCount > 0 ? `已改 ${dirtyCount} 项，记得保存` : `${rows.length} 项`;
     $('#entRulesBody').innerHTML = rows.map(r => {
       const cur = Object.assign({}, r, state.entDraft[r.featureId] || {});
       return `
         <tr>
-          <td><b>${esc(cur.featureName || cur.featureId)}</b><div class="muted"><code>${esc(cur.featureId)}</code></div></td>
-          <td>${esc(cur.groupName || '-')}</td>
+          <td><b>${esc(cur.featureName || cur.featureId)}</b></td>
+          <td class="muted">${esc(cur.groupName || '-')}</td>
           <td>
             <select class="input input-sm" data-ent-tier="${esc(r.featureId)}">
-              <option value="free_forever" ${cur.unlockTier === 'free_forever' ? 'selected' : ''}>🟢 永久免费</option>
-              <option value="trial_then_paid" ${cur.unlockTier === 'trial_then_paid' ? 'selected' : ''}>🟡 试后付费</option>
-              <option value="paid_only" ${cur.unlockTier === 'paid_only' ? 'selected' : ''}>🔴 付费专享</option>
+              <option value="free_forever" ${cur.unlockTier === 'free_forever' ? 'selected' : ''}>免费</option>
+              <option value="trial_then_paid" ${cur.unlockTier === 'trial_then_paid' ? 'selected' : ''}>试用后付费</option>
+              <option value="paid_only" ${cur.unlockTier === 'paid_only' ? 'selected' : ''}>仅会员</option>
             </select>
           </td>
-          <td><input type="checkbox" data-ent-dl="${esc(r.featureId)}" ${cur.standaloneDownloadEnabled ? 'checked' : ''} /> 允许单品下载</td>
-          <td><input type="checkbox" data-ent-cloud="${esc(r.featureId)}" ${cur.cloudCoreProtected ? 'checked' : ''} /> 核心云验签</td>
+          <td><input type="checkbox" data-ent-dl="${esc(r.featureId)}" ${cur.standaloneDownloadEnabled ? 'checked' : ''} /></td>
         </tr>
       `;
     }).join('');
@@ -1257,13 +1359,13 @@
       };
     });
     if (!updates.length) {
-      toast('当前没有未保存的工具策略变更');
+      toast('没有改动');
       return;
     }
     try {
       await api('/api/v1/admin/entitlement/rules/batch', { method: 'PUT', json: { rules: updates } });
-      toast(`✅ 已同步更新 ${updates.length} 项工具收费策略！`);
-      await loadEntitlementsAndBilling();
+      toast(`已保存 ${updates.length} 项`);
+      await loadPlans();
     } catch (e) {
       toast(e.message);
     }
@@ -1272,12 +1374,12 @@
   function renderBillingCatalog() {
     $('#billingCatalogBody').innerHTML = state.billingProducts.map((p, idx) => `
       <tr>
-        <td><b>${esc(p.name)}</b><div class="muted"><code>${esc(p.id)}</code></div></td>
-        <td><input class="input input-sm" type="number" min="0.01" step="0.01" data-bp-idx="${idx}" data-bp-f="price" value="${esc(((p.amountFen || 0) / 100).toFixed(2))}" style="width:92px" /></td>
-        <td><input class="input input-sm" type="number" min="0" data-bp-idx="${idx}" data-bp-f="pts" value="${esc(p.basePoints ?? p.points ?? 0)}" style="width:88px" /></td>
-        <td><input class="input input-sm" type="number" min="0" data-bp-idx="${idx}" data-bp-f="bpts" value="${esc(p.bonusPoints || 0)}" style="width:88px" /></td>
-        <td><input class="input input-sm" type="number" min="0" step="1" data-bp-idx="${idx}" data-bp-f="byuan" value="${esc(((p.bonusFen || 0) / 100))}" style="width:88px" /></td>
-        <td><input class="input input-sm" data-bp-idx="${idx}" data-bp-f="badge" value="${esc(p.badge || '')}" style="width:105px" /></td>
+        <td><b>${esc(p.name)}</b></td>
+        <td><input class="input input-sm" type="number" min="0.01" step="0.01" data-bp-idx="${idx}" data-bp-f="price" value="${esc(((p.amountFen || 0) / 100).toFixed(2))}" style="width:84px" /></td>
+        <td><input class="input input-sm" type="number" min="0" data-bp-idx="${idx}" data-bp-f="pts" value="${esc(p.points || 0)}" style="width:84px" /></td>
+        <td><input class="input input-sm" type="number" min="0" data-bp-idx="${idx}" data-bp-f="bpts" value="${esc(p.bonusPoints || 0)}" style="width:76px" /></td>
+        <td><input class="input input-sm" type="number" min="0" step="1" data-bp-idx="${idx}" data-bp-f="byuan" value="${esc(((p.bonusFen || 0) / 100))}" style="width:70px" /></td>
+        <td><input class="input input-sm" data-bp-idx="${idx}" data-bp-f="badge" value="${esc(p.badge || '')}" style="width:96px" /></td>
         <td><input type="checkbox" data-bp-idx="${idx}" data-bp-f="enabled" ${p.enabled !== false ? 'checked' : ''} /></td>
       </tr>
     `).join('');
@@ -1286,13 +1388,11 @@
   async function saveBillingCatalog() {
     const products = state.billingProducts.map((orig, idx) => {
       const getVal = f => $(`[data-bp-idx="${idx}"][data-bp-f="${f}"]`);
-      const priceYuan = Number(getVal('price')?.value || 0);
-      const byuan = Number(getVal('byuan')?.value || 0);
       return Object.assign({}, orig, {
-        amountFen: Math.round(priceYuan * 100),
-        basePoints: Math.round(Number(getVal('pts')?.value || 0)),
+        amountFen: Math.round(Number(getVal('price')?.value || 0) * 100),
+        points: Math.round(Number(getVal('pts')?.value || 0)),
         bonusPoints: Math.round(Number(getVal('bpts')?.value || 0)),
-        bonusFen: Math.round(byuan * 100),
+        bonusFen: Math.round(Number(getVal('byuan')?.value || 0) * 100),
         badge: (getVal('badge')?.value || '').trim(),
         enabled: Boolean(getVal('enabled')?.checked)
       });
@@ -1306,151 +1406,280 @@
           products
         }
       });
-      toast('✅ 会员套餐定价与充值赠金已全端同步生效！');
-      await loadEntitlementsAndBilling();
+      toast('价格已保存');
+      await loadPlans();
     } catch (e) {
       toast(e.message);
     }
   }
 
-  /* ═════════ 10. 支付渠道与第三方快捷登录 (payments) ═════════ */
+  /* ═════════ 10. 支付与登录 (payments) ═════════ */
+  const PAY_ICONS = { wechat_native: '💚', wechat: '💚', alipay: '🔵', epay: '💠', xunhupay: '🐯', zhifufm: '📻' };
+  const PAY_NAMES = { wechat_native: '微信支付', wechat: '微信支付', alipay: '支付宝', epay: '易支付', xunhupay: '虎皮椒', zhifufm: '支付FM' };
+
   async function loadPaymentsAndOAuth() {
     try {
       const [payRes, oauthRes] = await Promise.all([
         api('/api/v1/admin/payment/providers'),
-        api('/api/v1/portal/admin/oauth-config')
+        api('/api/v1/portal/admin/oauth-config').catch(() => ({}))
       ]);
       state.payProviders = payRes.providers || [];
+      state.payNotifyBase = payRes.notifyBaseUrl || (location.origin + '/api/v1/payment/notify/');
+      state.oauth = oauthRes || {};
       $('#sandboxSwitch').checked = Boolean(payRes.sandboxEnabled);
-      $('#payNotifyPrefix').textContent = (payRes.notifyBaseUrl || (location.origin + '/api/v1/payment/notify')) + '/{provider}';
       renderPaymentProviders();
-
-      const wx = oauthRes.wechat || {};
-      $('#wxEnableChk').checked = Boolean(wx.enabled);
-      $('#wxAppIdInput').value = wx.appId || '';
-      $('#wxSecretInput').value = '';
-      $('#wxRedirectInput').value = wx.redirectUri || '';
-      $('#wxEffRedirect').textContent = wx.effectiveRedirectUri || '-';
-      $('#wxMockChk').checked = Boolean(wx.devMock);
-      $('#wxReadyBadge').textContent = wx.ready ? '已就绪' : '待配置';
-      $('#wxReadyBadge').className = 'pill ' + (wx.ready ? 'ok' : 'warn');
-
-      const gg = oauthRes.google || {};
-      $('#ggEnableChk').checked = Boolean(gg.enabled);
-      $('#ggClientIdInput').value = gg.clientId || '';
-      $('#ggSecretInput').value = '';
-      $('#ggRedirectInput').value = gg.redirectUri || '';
-      $('#ggEffRedirect').textContent = gg.effectiveRedirectUri || '-';
-      $('#ggReadyBadge').textContent = gg.ready ? '已就绪' : '待配置';
-      $('#ggReadyBadge').className = 'pill ' + (gg.ready ? 'ok' : 'warn');
+      renderOauthCards();
     } catch (e) {
       toast(e.message);
     }
+  }
+
+  function cfgCard(key, icon, name, status) {
+    const map = {
+      on: ['ok', '已启用'],
+      off: ['warn', '已配置 · 未启用'],
+      none: ['', '未配置'],
+      mock: ['err', '测试模拟中']
+    };
+    const [cls, txt] = map[status] || map.none;
+    return `
+      <div class="cfg-card ${status === 'on' ? 'is-on' : ''}">
+        <div class="cfg-ico">${icon}</div>
+        <div class="cfg-name">${esc(name)}</div>
+        <span class="pill ${cls}">${txt}</span>
+        <button type="button" class="btn ${status === 'none' ? 'btn-primary' : 'btn-ghost'} btn-xs" data-cfg-open="${esc(key)}">${status === 'none' ? '去配置' : '修改'}</button>
+      </div>`;
   }
 
   function renderPaymentProviders() {
     $('#paymentProvidersCards').innerHTML = state.payProviders.map(p => {
-      const fieldsHtml = (p.fields || []).map(f => {
-        const masked = (p.maskedValues && p.maskedValues[f.key]) || '';
-        const hasSec = p.hasSecrets && p.hasSecrets[f.key];
-        return `
-          <div class="field">
-            <label>${esc(f.label)} ${hasSec ? '<span class="pill ok">已加密保存</span>' : ''}</label>
-            <input class="input input-sm" type="${f.secret ? 'password' : 'text'}"
-              data-prov="${esc(p.id)}" data-pkey="${esc(f.key)}"
-              value="${f.secret ? '' : esc(masked)}"
-              placeholder="${esc(f.secret && hasSec ? '留空保留已加密密钥，输入新值则覆盖' : (f.placeholder || ''))}" />
-          </div>
-        `;
-      }).join('');
-      return `
-        <div class="item-card">
-          <div class="item-head">
-            <strong>${esc(p.name)}</strong>
-            <span class="pill ${p.configured && p.enabled ? 'ok' : ''}">${p.configured && p.enabled ? '已启用收款' : '未启用'}</span>
-          </div>
-          <label class="check-pill" style="margin-bottom:10px">
-            <input type="checkbox" id="provEn_${esc(p.id)}" ${p.enabled ? 'checked' : ''} /> 在收银台启用该支付渠道
-          </label>
-          ${fieldsHtml}
-          <button type="button" class="btn btn-primary btn-sm" data-save-prov="${esc(p.id)}">AES-256 加密保存 ${esc(p.name)}</button>
-        </div>
-      `;
-    }).join('');
+      const st = p.configured ? (p.enabled ? 'on' : 'off') : 'none';
+      return cfgCard('pay:' + p.id, PAY_ICONS[p.id] || '💳', PAY_NAMES[p.id] || p.name, st);
+    }).join('') || '<div class="empty-box">没有可用的收款渠道</div>';
   }
 
-  /* ═════════ 11. 用户、登录设备与风控审计 (users) ═════════ */
-  async function loadUsersLicensesAudit() {
+  function renderOauthCards() {
+    const wx = state.oauth.wechat || {};
+    const gg = state.oauth.google || {};
+    const wxSt = wx.devMock ? 'mock' : wx.configured ? (wx.enabled ? 'on' : 'off') : 'none';
+    const ggSt = gg.configured ? (gg.enabled ? 'on' : 'off') : 'none';
+    $('#oauthCards').innerHTML = cfgCard('oauth:wechat', '💬', '微信扫码登录', wxSt) + cfgCard('oauth:google', '📧', 'Google 登录', ggSt);
+  }
+
+  function modalField(id, label, value, opts = {}) {
+    return `
+      <div class="field">
+        <label for="${esc(id)}">${esc(label)}</label>
+        <input id="${esc(id)}" class="input" type="${opts.secret ? 'password' : 'text'}" value="${esc(value || '')}"
+          placeholder="${esc(opts.placeholder || '')}" autocomplete="new-password" ${opts.key ? `data-cfg-key="${esc(opts.key)}"` : ''} />
+      </div>`;
+  }
+
+  function openCfgModal(key) {
+    state.cfgKey = key;
+    const body = $('#cfgModalBody');
+    let title = '配置';
+    let hint = '';
+    if (key.startsWith('pay:')) {
+      const p = state.payProviders.find(x => 'pay:' + x.id === key);
+      if (!p) return;
+      title = PAY_NAMES[p.id] || p.name;
+      hint = '回调地址：' + state.payNotifyBase + p.id;
+      body.innerHTML = `
+        <label class="check-pill" style="margin-bottom:12px"><input type="checkbox" id="cfgEnabled" ${p.enabled || !p.configured ? 'checked' : ''} /> 启用</label>
+        ${(p.fields || []).map(f => {
+          const has = p.hasSecrets && p.hasSecrets[f.key];
+          const masked = (p.maskedValues && p.maskedValues[f.key]) || '';
+          return modalField('cfgF_' + f.key, f.label, f.secret ? '' : masked, {
+            secret: f.secret, key: f.key,
+            placeholder: f.secret && has ? '已保存，留空不修改' : (f.placeholder || '')
+          });
+        }).join('')}`;
+    } else if (key === 'oauth:wechat') {
+      const wx = state.oauth.wechat || {};
+      title = '微信扫码登录';
+      body.innerHTML = `
+        <label class="check-pill" style="margin-bottom:12px"><input type="checkbox" id="cfgEnabled" ${wx.enabled || !wx.configured ? 'checked' : ''} /> 启用</label>
+        ${modalField('cfgWxAppId', 'AppID', wx.appId, { placeholder: 'wx...' })}
+        ${modalField('cfgWxSecret', 'AppSecret', '', { secret: true, placeholder: wx.hasSecret ? '已保存，留空不修改' : '' })}
+        ${modalField('cfgWxRedirect', '回调地址（可空）', wx.redirectUri, { placeholder: wx.effectiveRedirectUri || '' })}
+        <label class="check-pill"><input type="checkbox" id="cfgWxMock" ${wx.devMock ? 'checked' : ''} /> 测试模拟（正式运营请关闭）</label>`;
+    } else if (key === 'oauth:google') {
+      const gg = state.oauth.google || {};
+      title = 'Google 登录';
+      body.innerHTML = `
+        <label class="check-pill" style="margin-bottom:12px"><input type="checkbox" id="cfgEnabled" ${gg.enabled || !gg.configured ? 'checked' : ''} /> 启用</label>
+        ${modalField('cfgGgClientId', 'Client ID', gg.clientId, { placeholder: 'xxx.apps.googleusercontent.com' })}
+        ${modalField('cfgGgSecret', 'Client Secret', '', { secret: true, placeholder: gg.hasSecret ? '已保存，留空不修改' : '' })}
+        ${modalField('cfgGgRedirect', '回调地址（可空）', gg.redirectUri, { placeholder: gg.effectiveRedirectUri || '' })}`;
+    } else {
+      return;
+    }
+    $('#cfgModalTitle').textContent = title;
+    $('#cfgModalHint').textContent = hint;
+    $('#cfgModal').classList.remove('hidden');
+  }
+
+  function closeCfgModal() {
+    $('#cfgModal').classList.add('hidden');
+    $('#cfgModalBody').innerHTML = '';
+    state.cfgKey = '';
+  }
+
+  async function saveCfgModal() {
+    const key = state.cfgKey || '';
+    const btn = $('#cfgModalSave');
+    btn.disabled = true;
     try {
-      const [uRes, licRes, lgRes] = await Promise.all([
-        api('/api/v1/admin/users'),
-        api('/api/v1/admin/licenses/list'),
-        api('/api/v1/site-admin/login-logs?page=1&pageSize=25')
-      ]);
-      state.users = uRes.users || [];
-      state.machines = licRes.machines || [];
-      state.loginLogs = lgRes.items || [];
-      renderUsersTable();
-      renderMachinesTable();
-      renderLoginLogsTable();
+      const enabled = Boolean($('#cfgEnabled')?.checked);
+      if (key.startsWith('pay:')) {
+        const config = {};
+        $$('[data-cfg-key]', $('#cfgModalBody')).forEach(inp => {
+          const val = inp.value.trim();
+          if (val !== '') config[inp.dataset.cfgKey] = val;
+        });
+        await api('/api/v1/admin/payment/providers/save', { json: { providerId: key.slice(4), enabled, config } });
+      } else if (key === 'oauth:wechat') {
+        const wechat = {
+          enabled,
+          appId: $('#cfgWxAppId').value.trim(),
+          redirectUri: $('#cfgWxRedirect').value.trim(),
+          devMock: $('#cfgWxMock').checked
+        };
+        const sec = $('#cfgWxSecret').value.trim();
+        if (sec) wechat.appSecret = sec;
+        await api('/api/v1/portal/admin/oauth-config', { method: 'PUT', json: { wechat } });
+      } else if (key === 'oauth:google') {
+        const google = {
+          enabled,
+          clientId: $('#cfgGgClientId').value.trim(),
+          redirectUri: $('#cfgGgRedirect').value.trim()
+        };
+        const sec = $('#cfgGgSecret').value.trim();
+        if (sec) google.clientSecret = sec;
+        await api('/api/v1/portal/admin/oauth-config', { method: 'PUT', json: { google } });
+      }
+      toast('已保存');
+      closeCfgModal();
+      loadPaymentsAndOAuth();
+      loadDashboard().catch(() => {});
     } catch (e) {
       toast(e.message);
+    } finally {
+      btn.disabled = false;
     }
   }
 
-  function renderUsersTable() {
-    const kw = $('#userSearchInput').value.trim().toLowerCase();
-    const list = state.users.filter(u => !kw || `${u.username} ${u.displayName || ''} ${u.id}`.toLowerCase().includes(kw));
-    $('#adminUsersBody').innerHTML = list.map(u => `
-      <tr>
-        <td><b>${esc(u.displayName || u.username)}</b><div class="muted">@${esc(u.username)} · <code>${esc(u.id)}</code></div></td>
-        <td><span class="pill ${u.role === 'admin' ? 'info' : ''}">${esc(u.role)}</span></td>
-        <td><span class="pill ${u.status === 'active' ? 'ok' : 'err'}">${esc(u.status)}</span></td>
-        <td>
-          <div class="row-inline">
-            <button type="button" class="btn btn-ghost btn-xs" data-u-role="${esc(u.id)}" data-cur-role="${esc(u.role)}">${u.role === 'admin' ? '设为成员' : '设为站长'}</button>
-            <button type="button" class="btn btn-soft btn-xs" data-u-act="revoke" data-uid="${esc(u.id)}">踢下线</button>
-            ${u.status === 'active'
-              ? `<button type="button" class="btn btn-danger btn-xs" data-u-act="disable" data-uid="${esc(u.id)}">封禁</button>`
-              : `<button type="button" class="btn btn-primary btn-xs" data-u-act="restore" data-uid="${esc(u.id)}">解封</button>`}
-          </div>
-        </td>
-      </tr>
-    `).join('');
+  /* ═════════ 11. 用户 (users) ═════════ */
+  function refreshVersionOptions() {
+    const sel = $('#userVersionSelect');
+    if (!sel) return;
+    const cur = sel.value;
+    const vers = Array.from(new Set((state.userBoard || []).map(u => u.clientVersion).filter(Boolean)))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    sel.innerHTML = '<option value="">全部版本</option>' +
+      vers.map(v => `<option value="${esc(v)}">v${esc(v)}</option>`).join('') +
+      '<option value="__none">未上报</option>';
+    sel.value = Array.from(sel.options).some(o => o.value === cur) ? cur : '';
   }
 
-  function renderMachinesTable() {
-    $('#machinesBody').innerHTML = state.machines.length
-      ? state.machines.map(m => `
-          <tr>
-            <td><code>${esc(m.machineId)}</code><div class="muted">${esc(m.osInfo || '')}</div></td>
-            <td><span class="pill ${m.status === 'frozen' ? 'err' : 'ok'}">${esc(m.status)}</span> · 剩余试用 ${esc(m.freeRemaining)}/${esc(m.freeTotal)}</td>
-            <td>${esc(m.boundLicenseCode || '未绑卡密')}<div class="muted">IP: ${esc(m.lastIp || '-')}</div></td>
+  function filteredUsers() {
+    const kw = $('#userSearchInput').value.trim().toLowerCase();
+    const f = state.userFilter || 'all';
+    const sf = $('#userSurfaceSelect').value;
+    const vf = $('#userVersionSelect').value;
+    const sort = $('#userSortSelect').value;
+    const list = (state.userBoard || []).filter(u => {
+      if (kw && !`${u.username} ${u.displayName || ''} ${u.id} ${u.phone || ''} ${u.lastIp || ''}`.toLowerCase().includes(kw)) return false;
+      if (f === 'trial' && u.tier !== 'trial') return false;
+      if (f === 'paid' && !isPaidTier(u.tier)) return false;
+      if (f === 'soon' && !(u.tier !== 'admin' && u.daysLeft >= 0 && u.daysLeft <= 7)) return false;
+      if (f === 'expired' && u.tier !== 'expired') return false;
+      if (f === 'failed' && !(u.failCount > 0)) return false;
+      if (f === 'disabled' && u.status === 'active') return false;
+      if (sf === 'none' && u.lastLoginAt) return false;
+      if (sf && sf !== 'none' && u.lastSurface !== sf) return false;
+      if (vf === '__none' && u.clientVersion) return false;
+      if (vf && vf !== '__none' && u.clientVersion !== vf) return false;
+      return true;
+    });
+    const ts = v => (v ? new Date(v).getTime() : 0);
+    if (sort === 'login') list.sort((a, b) => ts(b.lastLoginAt) - ts(a.lastLoginAt));
+    else if (sort === 'renew') list.sort((a, b) => ts(a.renewAt) - ts(b.renewAt));
+    else list.sort((a, b) => ts(b.createdAt) - ts(a.createdAt));
+    return list;
+  }
+
+  function userDetailHtml(u) {
+    const kv = (k, v) => `<div class="kv-row"><span>${esc(k)}</span><b>${v}</b></div>`;
+    const fails = (u.failures || []).map(f => `
+      <tr>
+        <td>${esc(fmtShort(f.at))}</td>
+        <td title="${esc(f.raw || '')}"><b>${esc(f.reason)}</b></td>
+        <td>${esc(surfaceShort(f.surface) || '-')}</td>
+        <td class="muted">${esc(f.ip || '-')}</td>
+      </tr>`).join('');
+    return `
+      <div class="user-detail">
+        <div class="user-detail-grid">
+          <div class="kv-list">
+            ${kv('用户 ID', `<code>${esc(u.id)}</code>`)}
+            ${kv('手机', esc(u.phone || '-'))}
+            ${kv('注册时间', esc(fmtTime(u.createdAt)))}
+            ${kv('档位', tierPill(u))}
+            ${kv('到期 / 续费', renewCell(u))}
+            ${kv('累计付费', '¥' + Number(u.paidTotalYuan || 0).toFixed(2))}
+          </div>
+          <div class="kv-list">
+            ${kv('客户端版本', u.clientVersion ? `v${esc(u.clientVersion)} <span class="muted">${esc(relTime(u.clientVersionAt))}</span>` : '<span class="muted">未上报（客户端检查更新时自动记录）</span>')}
+            ${kv('最近登录', esc(u.lastLoginAt ? fmtTime(u.lastLoginAt) : '从未登录'))}
+            ${kv('登录端', esc(surfaceShort(u.lastSurface) || '-'))}
+            ${kv('登录 IP', esc(u.lastIp || '-'))}
+            ${kv('机器', u.lastMachineId ? `<code>${esc(u.lastMachineId)}</code>` : '-')}
+            ${kv('登录次数', `成功 ${u.loginCount || 0} · 失败 ${u.failCount || 0}${u.machines > 1 ? ` · ${u.machines} 台电脑` : ''}`)}
+          </div>
+        </div>
+        ${u.failures && u.failures.length ? `
+          <div class="sub-title">登录失败记录</div>
+          <div class="table-wrap"><table class="tbl-compact">
+            <thead><tr><th>时间</th><th>原因</th><th>端</th><th>IP</th></tr></thead>
+            <tbody>${fails}</tbody>
+          </table></div>` : ''}
+        ${u.tier === 'admin' ? '' : `
+        <div class="row-inline" style="margin-top:12px">
+          <button type="button" class="btn btn-soft btn-xs" data-u-act="revoke" data-uid="${esc(u.id)}">强制下线</button>
+          ${u.status === 'active'
+            ? `<button type="button" class="btn btn-danger btn-xs" data-u-act="disable" data-uid="${esc(u.id)}">禁用账号</button>`
+            : `<button type="button" class="btn btn-primary btn-xs" data-u-act="restore" data-uid="${esc(u.id)}">恢复账号</button>`}
+          <button type="button" class="btn btn-ghost btn-xs" data-quick-grant="${esc(u.username)}">发放积分</button>
+        </div>`}
+      </div>`;
+  }
+
+  function renderUsersTable() {
+    const list = filteredUsers();
+    const latest = latestVersion();
+    $('#userCountTxt').textContent = `${list.length} / ${(state.userBoard || []).length} 人`;
+    $('#adminUsersBody').innerHTML = list.length
+      ? list.map(u => {
+        const open = state.openUserId === u.id;
+        const dev = [surfaceShort(u.lastSurface), u.lastMachineId ? u.lastMachineId.slice(0, 10) : ''].filter(Boolean).join(' · ');
+        return `
+          <tr class="clickable ${open ? 'row-open' : ''}" data-user-row="${esc(u.id)}">
+            <td><b>${esc(u.displayName || u.username)}</b><div class="muted">@${esc(u.username)}</div></td>
+            <td>${esc(fmtShort(u.createdAt))}</td>
+            <td>${versionCell(u, latest)}</td>
+            <td title="${esc(fmtTime(u.lastLoginAt))}">${esc(relTime(u.lastLoginAt))}</td>
+            <td class="muted">${esc(dev || '-')}</td>
+            <td>${tierPill(u)} ${u.tier === 'admin' ? '' : renewCell(u)}</td>
             <td>
-              <div class="row-inline">
-                ${m.status === 'frozen'
-                  ? `<button type="button" class="btn btn-primary btn-xs" data-m-act="unfreeze" data-mid="${esc(m.machineId)}">解冻</button>`
-                  : `<button type="button" class="btn btn-danger btn-xs" data-m-act="freeze" data-mid="${esc(m.machineId)}">冻结</button>`}
-                ${m.boundLicenseCode ? `<button type="button" class="btn btn-ghost btn-xs" data-m-act="unbind" data-mid="${esc(m.machineId)}">解绑换机</button>` : ''}
-              </div>
+              <span class="pill ${u.status === 'active' ? 'ok' : 'err'}">${u.status === 'active' ? '正常' : '已禁用'}</span>
+              ${u.failCount > 0 ? `<span class="pill warn" title="${esc(u.lastFailure || '')}">失败 ${u.failCount}</span>` : ''}
             </td>
           </tr>
-        `).join('')
-      : `<tr><td colspan="4" class="muted">暂无已上报的硬件设备</td></tr>`;
-  }
-
-  function renderLoginLogsTable() {
-    $('#loginLogsBody').innerHTML = state.loginLogs.length
-      ? state.loginLogs.map(l => `
-          <tr>
-            <td class="muted">${esc(fmtTime(l.createdAt))}</td>
-            <td><b>${esc(l.username || l.userId || '-')}</b></td>
-            <td>${esc(surfaceLabel(l.clientSurface))} · ${esc(l.method)}</td>
-            <td>${esc(l.ip)}<div class="muted"><code>${esc(l.machineId || '')}</code></div></td>
-            <td>${l.success ? '<span class="pill ok">成功</span>' : `<span class="pill err" title="${esc(l.failureReason || '')}">失败</span>`}</td>
-          </tr>
-        `).join('')
-      : `<tr><td colspan="5" class="muted">暂无登录审计记录</td></tr>`;
+          ${open ? `<tr class="detail-row"><td colspan="7">${userDetailHtml(u)}</td></tr>` : ''}`;
+      }).join('')
+      : `<tr><td colspan="7" class="muted">没有符合条件的用户</td></tr>`;
   }
 
   /* ═════════ 12. 全局事件绑定与初始化 ═════════ */
@@ -1464,13 +1693,16 @@
     });
 
     $('#mobileMenuBtn').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
-    $('#quickWriteAnnBtn').addEventListener('click', () => switchTab('announcements'));
     $('#themeToggleBtn').addEventListener('click', () => applyTheme(state.theme === 'night' ? 'day' : 'night'));
     $('#refreshAllBtn').addEventListener('click', () => {
       loadDashboard().then(() => toast('实时数据已刷新')).catch(e => toast(e.message));
       switchTab(state.tab);
     });
-    $('#switchServerBtn').addEventListener('click', () => showAuthGate('可切换远程云服务器地址或切换管理员账号'));
+    $('#switchServerBtn').addEventListener('click', () => {
+      persistAuth('', state.apiBase);
+      if (state.ws) { try { state.ws.close(); } catch (_) {} }
+      showAuthGate('');
+    });
 
     document.addEventListener('click', async e => {
       const gotoEl = e.target.closest('[data-goto]');
@@ -1548,7 +1780,7 @@
       const grantJump = e.target.closest('[data-quick-grant]');
       if (grantJump) {
         const u = grantJump.dataset.quickGrant;
-        switchTab('entitlements');
+        switchTab('plans');
         setTimeout(() => {
           $('#grantTargetUser').value = u;
           $('#grantTargetUser').focus();
@@ -1562,10 +1794,10 @@
         const id = bugReplyBtn.dataset.bugReply;
         const st = $(`#bugSt_${CSS.escape(id)}`)?.value || 'fixed';
         const reply = $(`#bugRp_${CSS.escape(id)}`)?.value.trim() || '';
-        if (!reply) { toast('请填写修复回执说明'); return; }
+        if (!reply) { toast('请写一句回复'); return; }
         try {
           await api('/api/v1/webmaster/bugs', { json: { reportId: id, status: st, reply } });
-          toast('✅ 已发送管理员修复回执，提交人将自动收到提醒！');
+          toast('已回复，用户会收到通知');
           await Promise.all([loadAdminBugs(), loadDashboard()]);
         } catch (err) { toast(err.message); }
         return;
@@ -1577,10 +1809,10 @@
         const id = tktReplyBtn.dataset.tktReply;
         const st = $(`#tktSt_${CSS.escape(id)}`)?.value || 'resolved';
         const reply = $(`#tktRp_${CSS.escape(id)}`)?.value.trim() || '';
-        if (!reply) { toast('请填写跟进回复内容'); return; }
+        if (!reply) { toast('请写一句回复'); return; }
         try {
           await api('/api/v1/webmaster/contact/tickets', { json: { ticketId: id, status: st, reply } });
-          toast('✅ 留言工单回复已保存');
+          toast('已保存');
           await Promise.all([loadContactAndTickets(), loadDashboard()]);
         } catch (err) { toast(err.message); }
         return;
@@ -1597,74 +1829,20 @@
         return;
       }
 
-      // Save payment provider
-      const saveProvBtn = e.target.closest('[data-save-prov]');
-      if (saveProvBtn) {
-        const pid = saveProvBtn.dataset.saveProv;
-        const enabled = Boolean($(`#provEn_${CSS.escape(pid)}`)?.checked);
-        const config = {};
-        $$(`[data-prov="${CSS.escape(pid)}"]`).forEach(inp => {
-          const val = inp.value.trim();
-          if (val !== '') config[inp.dataset.pkey] = val;
-        });
-        try {
-          await api('/api/v1/admin/payment/providers/save', { json: { providerId: pid, enabled, config } });
-          toast(`✅ 支付渠道 ${pid} 配置已加密保存`);
-          loadPaymentsAndOAuth();
-          loadDashboard().catch(() => {});
-        } catch (err) { toast(err.message); }
-        return;
-      }
-
-      // User role & revoke/ban
-      const uRoleBtn = e.target.closest('[data-u-role]');
-      if (uRoleBtn) {
-        const uid = uRoleBtn.dataset.uRole;
-        const nextRole = uRoleBtn.dataset.curRole === 'admin' ? 'member' : 'admin';
-        try {
-          await api('/api/v1/admin/users/role', { json: { userId: uid, role: nextRole } });
-          toast('角色权限已更新');
-          loadUsersLicensesAudit();
-        } catch (err) { toast(err.message); }
-        return;
-      }
-
+      // User revoke/ban
       const uActBtn = e.target.closest('[data-u-act]');
       if (uActBtn) {
         const uid = uActBtn.dataset.uid;
         const action = uActBtn.dataset.uAct;
         try {
           await api('/api/v1/admin/users/revoke', { json: { userId: uid, action, reason: '站长后台管控操作' } });
-          toast('账号管控操作已生效');
-          loadUsersLicensesAudit();
+          toast('已生效');
+          state.userBoardAt = 0;
+          loadUserBoard().then(renderUsersTable).catch(() => {});
         } catch (err) { toast(err.message); }
         return;
       }
 
-      // Machine freeze/unbind
-      const mActBtn = e.target.closest('[data-m-act]');
-      if (mActBtn) {
-        const mid = mActBtn.dataset.mid;
-        const act = mActBtn.dataset.mAct;
-        try {
-          if (act === 'unbind') {
-            await api('/api/v1/admin/licenses/unbind', { json: { machineId: mid } });
-          } else {
-            await api('/api/v1/admin/machines/quota', { json: { machineId: mid, action: act } });
-          }
-          toast('设备操作已生效');
-          loadUsersLicensesAudit();
-        } catch (err) { toast(err.message); }
-      }
-    });
-
-    // Maintenance filter seg
-    $('#maintFilterSeg').addEventListener('click', e => {
-      const b = e.target.closest('[data-mf]');
-      if (!b) return;
-      state.maintFilter = b.dataset.mf;
-      $$('#maintFilterSeg button').forEach(x => x.classList.toggle('active', x === b));
-      renderMaintenanceList();
     });
 
     // Announcement live preview inputs
@@ -1769,385 +1947,83 @@
     });
     $('#saveEntBtn').addEventListener('click', saveEntitlementRules);
     $('#resetEntBtn').addEventListener('click', async () => {
-      if (!confirm('确认将全部 45 项工具收费策略恢复为官方默认配置吗？')) return;
+      if (!confirm('恢复全部工具的默认收费设置？')) return;
       try {
         await api('/api/v1/admin/entitlement/rules/reset', { method: 'POST', json: {} });
         toast('已恢复默认策略');
-        loadEntitlementsAndBilling();
+        loadPlans();
       } catch (err) { toast(err.message); }
     });
     $('#saveBillingBtn').addEventListener('click', saveBillingCatalog);
     $('#submitGrantBtn').addEventListener('click', async () => {
       const target = $('#grantTargetUser').value.trim();
-      if (!target) { toast('请填写目标用户 ID 或用户名'); return; }
+      if (!target) { toast('请填写用户名'); return; }
       try {
         await api('/api/v1/portal/admin/membership/grant', {
           json: {
-            targetUser: target,
+            userId: target,
+            username: target,
             points: Math.round(Number($('#grantPoints').value || 0)),
             bonusFen: Math.round(Number($('#grantBonus').value || 0) * 100),
             note: $('#grantNote').value.trim() || '站长后台发放补贴'
           }
         });
-        toast('✅ 积分与赠金已实时充入用户统一账单！');
+        toast('已发放');
       } catch (err) { toast(err.message); }
     });
 
     // Payments & OAuth
     $('#sandboxSwitch').addEventListener('change', async e => {
       try {
-        await api('/api/v1/admin/payment/sandbox', { json: { sandboxEnabled: e.target.checked } });
-        toast('沙盒支付开关已更新');
+        const res = await api('/api/v1/admin/payment/sandbox', { json: { enabled: e.target.checked } });
+        e.target.checked = Boolean(res.sandboxEnabled);
+        toast(res.sandboxEnabled ? '测试支付已开启' : '测试支付已关闭');
         loadDashboard().catch(() => {});
-      } catch (err) { toast(err.message); }
+      } catch (err) {
+        e.target.checked = !e.target.checked;
+        toast(err.message);
+      }
     });
-    $('#saveWxOAuthBtn').addEventListener('click', async () => {
-      const payload = {
-        wechatEnabled: $('#wxEnableChk').checked,
-        wechatAppId: $('#wxAppIdInput').value.trim(),
-        wechatRedirectUri: $('#wxRedirectInput').value.trim(),
-        wechatDevMock: $('#wxMockChk').checked
-      };
-      const sec = $('#wxSecretInput').value.trim();
-      if (sec) payload.wechatAppSecret = sec;
-      try {
-        await api('/api/v1/portal/admin/oauth-config', { method: 'PUT', json: payload });
-        toast('✅ 微信扫码登录配置已加密保存');
-        loadPaymentsAndOAuth();
-      } catch (err) { toast(err.message); }
-    });
-    $('#saveGgOAuthBtn').addEventListener('click', async () => {
-      const payload = {
-        googleEnabled: $('#ggEnableChk').checked,
-        googleClientId: $('#ggClientIdInput').value.trim(),
-        googleRedirectUri: $('#ggRedirectInput').value.trim()
-      };
-      const sec = $('#ggSecretInput').value.trim();
-      if (sec) payload.googleClientSecret = sec;
-      try {
-        await api('/api/v1/portal/admin/oauth-config', { method: 'PUT', json: payload });
-        toast('✅ Google 邮箱一键登录配置已加密保存');
-        loadPaymentsAndOAuth();
-      } catch (err) { toast(err.message); }
-    });
+    $('#cfgModalClose').addEventListener('click', closeCfgModal);
+    $('#cfgModalCancel').addEventListener('click', closeCfgModal);
+    $('#cfgModalSave').addEventListener('click', saveCfgModal);
+    $('#cfgModal').addEventListener('click', e => { if (e.target === $('#cfgModal')) closeCfgModal(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#cfgModal').classList.contains('hidden')) closeCfgModal(); });
 
-    // Users & Licenses
+    // Users
     $('#userSearchInput').addEventListener('input', renderUsersTable);
-    $('#genLicensesBtn').addEventListener('click', async () => {
-      try {
-        const res = await api('/api/v1/admin/licenses/generate', {
-          json: {
-            planType: $('#licPlanSelect').value,
-            count: Math.max(1, Number($('#licCountInput').value || 5)),
-            grantPoints: Math.max(0, Number($('#licPointsInput').value || 0)),
-            note: $('#licNoteInput').value.trim()
-          }
-        });
-        const codes = (res.licenses || []).map(x => x.code || x).join('\n');
-        const out = $('#genLicensesOutput');
-        out.textContent = codes || '生成成功';
-        out.classList.remove('hidden');
-        toast('已生成新激活码');
-        loadUsersLicensesAudit();
-      } catch (err) { toast(err.message); }
+    ['userSurfaceSelect', 'userVersionSelect', 'userSortSelect'].forEach(id => $('#' + id).addEventListener('change', renderUsersTable));
+    $('#userFilterSeg').addEventListener('click', e => {
+      const b = e.target.closest('[data-uf]');
+      if (!b) return;
+      state.userFilter = b.dataset.uf;
+      $$('#userFilterSeg button').forEach(x => x.classList.toggle('active', x === b));
+      renderUsersTable();
     });
-
-    // AI Gateway & Yingce & Voice Service & Scene Pricing
-    const probeYcBtn = $('#probeYcChannelBtn');
-    if (probeYcBtn) {
-      probeYcBtn.addEventListener('click', async () => {
-        try {
-          const providerId = $('#ycProviderSelect').value;
-          const baseUrl = $('#ycBaseUrl').value.trim();
-          const apiKey = $('#ycApiKey').value.trim();
-          const secretKey = $('#ycSecretKey').value.trim();
-          const model = $('#ycDefaultModel').value.trim();
-          const res = await api('/api/v1/yingce/channels/probe', {
-            json: { providerId, baseUrl, apiKey, secretKey, credentials: { apiKey, secretKey }, model }
-          });
-          const p = (res && (res.result || res.probe)) || res || {};
-          toast(p.connected ? '✅ 影策算力渠道连通验证通过' : '⚠️ 测连未通过：' + ((p.diagnostic && p.diagnostic.actionableHint) || '请检查地址与密钥'));
-        } catch (err) { toast('测连失败：' + err.message); }
-      });
-    }
-    const saveYcBtn = $('#saveYcChannelBtn');
-    if (saveYcBtn) {
-      saveYcBtn.addEventListener('click', async () => {
-        try {
-          const providerId = $('#ycProviderSelect').value;
-          if (!providerId) { toast('请选择协议插件 Provider'); return; }
-          const apiKey = $('#ycApiKey').value.trim();
-          const secretKey = $('#ycSecretKey').value.trim();
-          await api('/api/v1/yingce/channels', {
-            json: {
-              scope: 'system',
-              providerId,
-              name: $('#ycChannelName').value.trim() || providerId,
-              baseUrl: $('#ycBaseUrl').value.trim(),
-              defaultModel: $('#ycDefaultModel').value.trim(),
-              executionMode: 'upstream',
-              enabled: true,
-              credentials: secretKey ? { apiKey, secretKey } : { apiKey }
-            }
-          });
-          $('#ycChannelName').value = '';
-          $('#ycApiKey').value = '';
-          $('#ycSecretKey').value = '';
-          toast('✅ 影策官方算力渠道已加密保存');
-          loadAiGatewayAdmin();
-        } catch (err) { toast(err.message); }
-      });
-    }
-    const ycBody = $('#ycChannelsBody');
-    if (ycBody) {
-      ycBody.addEventListener('click', async e => {
-        const delBtn = e.target.closest('[data-yc-del]');
-        if (delBtn) {
-          const cid = delBtn.dataset.ycDel;
-          if (!confirm('确认删除该影策算力渠道吗？')) return;
-          try {
-            await api('/api/v1/yingce/channels/delete', { json: { channelId: cid } });
-            toast('已删除算力渠道');
-            loadAiGatewayAdmin();
-          } catch (err) { toast(err.message); }
-        }
-        const prbBtn = e.target.closest('[data-yc-probe]');
-        if (prbBtn) {
-          try {
-            const res = await api('/api/v1/yingce/channels/probe', { json: { channelId: prbBtn.dataset.ycProbe } });
-            const p = (res && (res.result || res.probe)) || res || {};
-            toast(p.connected ? '✅ 渠道连通正常' : '⚠️ 渠道探测未通过');
-          } catch (err) { toast(err.message); }
-        }
-      });
-    }
-    const probeAiBtn = $('#probeAiGwBtn');
-    if (probeAiBtn) {
-      probeAiBtn.addEventListener('click', async () => {
-        const box = $('#gwProbeNotice');
-        try {
-          const payload = {
-            brainMode: $('#gwBrainMode').value,
-            provider: $('#gwLlmProvider').value,
-            baseUrl: $('#gwLlmBaseUrl').value.trim(),
-            model: $('#gwLlmModel').value.trim(),
-            apiKey: $('#gwLlmApiKey').value.trim() || undefined
-          };
-          let res;
-          try {
-            res = await api('/api/v1/admin/ai-gateway/probe', { json: payload });
-          } catch (_) {
-            res = await api('/api/v1/pet-agent/config/test-llm', { json: payload });
-          }
-          const ok = Boolean(res && (res.ok || res.connected));
-          if (box) {
-            box.textContent = ok
-              ? `✅ 连通成功：${res.provider || payload.provider} · ${res.model || payload.model} (${res.latencyMs || 0}ms)`
-              : `⚠️ 测连未通过：${res.error || res.replyPreview || '请检查链接与密钥'}`;
-            box.classList.remove('hidden');
-          }
-          toast(ok ? '✅ AI 接口测连通过' : '⚠️ AI 接口测连未通过');
-        } catch (err) {
-          if (box) { box.textContent = '❌ ' + err.message; box.classList.remove('hidden'); }
-          toast(err.message);
-        }
-      });
-    }
-    const saveAiBtn = $('#saveAiGwBtn');
-    if (saveAiBtn) {
-      saveAiBtn.addEventListener('click', async () => {
-        const payload = {
-          brainMode: $('#gwBrainMode').value,
-          llmProvider: $('#gwLlmProvider').value,
-          llmBaseUrl: $('#gwLlmBaseUrl').value.trim(),
-          llmModel: $('#gwLlmModel').value.trim(),
-          asrEngine: $('#gwAsrEngine').value,
-          asrBaseUrl: $('#gwAsrBaseUrl').value.trim(),
-          asrModel: $('#gwAsrModel').value.trim(),
-          ttsEngine: $('#gwTtsEngine').value,
-          ttsBaseUrl: $('#gwTtsBaseUrl').value.trim(),
-          ttsModel: $('#gwTtsModel').value.trim(),
-          ttsVoice: $('#gwTtsVoice').value.trim()
-        };
-        if ($('#gwLlmApiKey').value.trim()) payload.llmApiKey = $('#gwLlmApiKey').value.trim();
-        if ($('#gwAsrApiKey').value.trim()) payload.asrApiKey = $('#gwAsrApiKey').value.trim();
-        if ($('#gwTtsApiKey').value.trim()) payload.ttsApiKey = $('#gwTtsApiKey').value.trim();
-        try {
-          try {
-            await api('/api/v1/admin/ai-gateway/config', { method: 'PUT', json: payload });
-          } catch (_) {
-            await api('/api/v1/pet-agent/config', { method: 'POST', json: payload });
-          }
-          $('#gwLlmApiKey').value = '';
-          $('#gwAsrApiKey').value = '';
-          $('#gwTtsApiKey').value = '';
-          toast('✅ 花花 AI 桌宠接口与语音服务挂载配置已加密保存');
-          loadAiGatewayAdmin();
-        } catch (err) { toast(err.message); }
-      });
-    }
-    const saveSpBtn = $('#saveScenePricingBtn');
-    if (saveSpBtn) {
-      saveSpBtn.addEventListener('click', async () => {
-        const rows = $$('#scenePricingBody tr[data-scene]');
-        const pricing = {};
-        const items = rows.map(tr => {
-          const enabled = Boolean($('[data-sp-en]', tr).checked);
-          const rawPts = Math.max(0, Math.round(Number($('[data-sp-pts]', tr).value || 0)));
-          const points = enabled ? rawPts : 0;
-          pricing[tr.dataset.scene] = points;
-          return {
-            scene: tr.dataset.scene,
-            label: tr.dataset.label,
-            unit: tr.dataset.unit || '每次操作',
-            points,
-            enabled
-          };
-        });
-        try {
-          await api('/api/v1/admin/membership/scene-pricing', { method: 'PUT', json: { items, pricing } });
-          toast('✅ 各操作消耗积分额度已保存并全站实时生效');
-          loadAiGatewayAdmin();
-        } catch (err) { toast(err.message); }
-      });
-    }
-
-    // Lightbox close
-    // Huahua Canvas API Nodes & Multi-Rule Pricing
-    $('#cvBillingMode')?.addEventListener('change', e => {
-      $('#cvFlatRatesBox')?.classList.toggle('hidden', e.target.value !== 'flat_per_node');
+    $('#adminUsersBody').addEventListener('click', e => {
+      if (e.target.closest('button, a, input, select, .user-detail')) return;
+      const row = e.target.closest('[data-user-row]');
+      if (!row) return;
+      state.openUserId = state.openUserId === row.dataset.userRow ? '' : row.dataset.userRow;
+      renderUsersTable();
     });
-    $('#canvasNodesMatrixBody')?.addEventListener('change', e => {
-      const chk = e.target.closest('[data-cv-kind]');
-      if (!chk) return;
-      state.canvasEnabledKindsDraft[chk.dataset.cvKind] = chk.checked;
-    });
-    $('#canvasPricingRulesBody')?.addEventListener('input', e => {
-      const baseIn = e.target.closest('[data-cv-base]');
-      if (baseIn) {
-        const mid = baseIn.dataset.cvBase;
-        const hit = state.canvasRulesDraft.find(r => r.modelId === mid);
-        if (hit) hit.basePoints = Math.max(0, Number(baseIn.value || 0));
-      }
-      const resIn = e.target.closest('[data-cv-res]');
-      if (resIn) {
-        const mid = resIn.dataset.cvRes;
-        const rk = resIn.dataset.cvResKey || '1080p';
-        const hit = state.canvasRulesDraft.find(r => r.modelId === mid);
-        if (hit) {
-          hit.resMultipliers = Object.assign({}, hit.resMultipliers || {}, { [rk]: Math.max(0.5, Number(resIn.value || 1)) });
-        }
-      }
-      const modeIn = e.target.closest('[data-cv-mode]');
-      if (modeIn) {
-        const mid = modeIn.dataset.cvMode;
-        const mk = modeIn.dataset.cvModeKey || 'flf_control';
-        const hit = state.canvasRulesDraft.find(r => r.modelId === mid);
-        if (hit) {
-          hit.modeSurcharges = Object.assign({}, hit.modeSurcharges || {}, { [mk]: Math.max(0, Number(modeIn.value || 0)) });
-        }
-      }
-      const audIn = e.target.closest('[data-cv-audio]');
-      if (audIn) {
-        const mid = audIn.dataset.cvAudio;
-        const hit = state.canvasRulesDraft.find(r => r.modelId === mid);
-        if (hit) hit.audioSyncPoints = Math.max(0, Number(audIn.value || 0));
-      }
-    });
-    $('#cvAddModelRuleBtn')?.addEventListener('click', () => {
-      const mid = ($('#cvNewModelId')?.value || '').trim();
-      const lbl = ($('#cvNewModelLabel')?.value || '').trim() || mid;
-      const cap = $('#cvNewModelCap')?.value || 'video';
-      const pts = Math.max(0, Number($('#cvNewModelPts')?.value || 10));
-      if (!mid) { toast('请填写模型 ID'); return; }
-      if (state.canvasRulesDraft.some(r => String(r.modelId).toLowerCase() === mid.toLowerCase())) {
-        toast('该模型已在规则表中，请直接修改对应行');
+    document.addEventListener('click', e => {
+      const cfgBtn = e.target.closest('[data-cfg-open]');
+      if (cfgBtn) { openCfgModal(cfgBtn.dataset.cfgOpen); return; }
+      const tierBtn = e.target.closest('[data-tier-sel]');
+      if (tierBtn) {
+        state.tierSel = tierBtn.dataset.tierSel;
+        $$('.tier-card').forEach(c => c.classList.toggle('active', c === tierBtn));
+        renderTierMembers();
         return;
       }
-      state.canvasRulesDraft.unshift({
-        modelId: mid,
-        label: lbl,
-        capability: cap,
-        enabled: true,
-        basePoints: pts,
-        baseDurationSec: cap === 'video' ? 5 : 0,
-        unitLabel: cap === 'video' ? '5秒 / 720P' : cap === 'image' ? '张 / 1K' : cap === 'audio' ? '120字' : '次',
-        resMultipliers: cap === 'video' ? { '720p': 1, '1080p': 1.6, '2k': 2.2 } : cap === 'image' ? { '1k': 1, '2k': 1.5, '4k': 2.5 } : {},
-        modeSurcharges: cap === 'video' ? { t2v: 0, i2v_first: 2, flf_control: 4 } : cap === 'image' ? { txt2img: 0, character_sheet: 2 } : { standard: 0, storyboard_split: 2 },
-        audioSyncPoints: cap === 'video' ? 5 : 0
-      });
-      $('#cvNewModelId').value = '';
-      $('#cvNewModelLabel').value = '';
-      renderCanvasPricingTable();
-      toast('已添加模型规则，点击右上角「保存计费模式与全部积分规则」生效');
-    });
-    $('#cvSavePricingBtn')?.addEventListener('click', () => saveCanvasPricingAdmin(false));
-    $('#cvResetPricingBtn')?.addEventListener('click', () => {
-      if (!confirm('确认将画布计费模式与全部模型积分规则恢复为预设值吗？')) return;
-      saveCanvasPricingAdmin(true);
-    });
-    $('#cvAddChannelBtn')?.addEventListener('click', async () => {
-      const providerId = $('#cvChProvider')?.value || '';
-      const name = ($('#cvChName')?.value || '').trim();
-      const baseUrl = ($('#cvChBaseUrl')?.value || '').trim();
-      const apiKey = ($('#cvChApiKey')?.value || '').trim();
-      const modelsRaw = ($('#cvChModels')?.value || '').trim();
-      const rateMultiplier = Math.max(0.1, Number($('#cvChRate')?.value || 1));
-      if (!providerId || !baseUrl || !apiKey) {
-        toast('请选择协议插件并填写上游 BaseURL 与 API Key');
-        return;
-      }
-      const models = modelsRaw.split(/[,;\n，]+/).map(s => s.trim()).filter(Boolean);
-      try {
-        await api('/api/v1/portal/admin/yingce/channels', {
-          json: {
-            scope: 'system',
-            providerId,
-            name,
-            baseUrl,
-            defaultModel: models[0] || '',
-            models,
-            rateMultiplier,
-            executionMode: 'upstream',
-            enabled: true,
-            credentials: { apiKey }
-          }
-        });
-        $('#cvChName').value = '';
-        $('#cvChApiKey').value = '';
-        $('#cvChModels').value = '';
-        toast('✅ API 渠道已加密接入，对应画布节点已实时点亮！');
-        loadCanvasAdmin();
-      } catch (err) { toast(err.message); }
-    });
-    $('#canvasChannelsBody')?.addEventListener('click', async e => {
-      const probeBtn = e.target.closest('[data-cv-probe]');
-      if (probeBtn) {
-        try {
-          const res = await api('/api/v1/portal/admin/yingce/channels/probe', { json: { channelId: probeBtn.dataset.cvProbe } });
-          toast(res.connected ? `✅ API 连通正常 (${res.latencyMs || 0}ms)` : '⚠ 探测未通过，请检查 BaseURL 或密钥');
-          loadCanvasAdmin();
-        } catch (err) { toast(err.message); }
-        return;
-      }
-      const toggleBtn = e.target.closest('[data-cv-toggle]');
-      if (toggleBtn) {
-        const next = toggleBtn.dataset.cvNext === '1';
-        try {
-          await api('/api/v1/portal/admin/yingce/channels/toggle', { json: { channelId: toggleBtn.dataset.cvToggle, enabled: next } });
-          toast(next ? '已启用该 API 渠道' : '已停用该 API 渠道，对应节点已回退连接前状态');
-          loadCanvasAdmin();
-        } catch (err) { toast(err.message); }
-        return;
-      }
-      const delBtn = e.target.closest('[data-cv-del]');
-      if (delBtn) {
-        if (!confirm('确认删除该 API 渠道配置吗？')) return;
-        try {
-          await api('/api/v1/portal/admin/yingce/channels/delete', { json: { channelId: delBtn.dataset.cvDel } });
-          toast('已删除 API 渠道');
-          loadCanvasAdmin();
-        } catch (err) { toast(err.message); }
+      const openUser = e.target.closest('[data-open-user]');
+      if (openUser) {
+        state.openUserId = openUser.dataset.openUser;
+        state.userFilter = 'all';
+        $$('#userFilterSeg button').forEach(x => x.classList.toggle('active', x.dataset.uf === 'all'));
+        $('#userSearchInput').value = '';
+        switchTab('users');
       }
     });
 
@@ -2156,254 +2032,6 @@
     $('#lightboxModal').addEventListener('click', e => {
       if (e.target === $('#lightboxModal')) $('#lightboxModal').classList.add('hidden');
     });
-  }
-
-  const DEFAULT_SCENE_RULES = [
-    { scene: 'pet_llm_chat', label: '花花桌宠 AI 大模型对话与派活', unit: '每次对话', points: 0, enabled: true },
-    { scene: 'pet_voice_asr', label: '花花语音识别转写 (ASR)', unit: '每次识别', points: 0, enabled: true },
-    { scene: 'pet_voice_tts', label: '花花语音合成播报 (TTS)', unit: '每次播报', points: 0, enabled: true },
-    { scene: 'canvas_ai_gen', label: '影策协同画布 AI 多模态生成', unit: '每次生成', points: 10, enabled: true },
-    { scene: '831_video_gen', label: '831 批量剧本 AI 视频生成', unit: '每条视频', points: 25, enabled: true },
-    { scene: 'ai_roughcut', label: '短剧自动对齐粗剪导草稿', unit: '每次粗剪', points: 15, enabled: true },
-    { scene: 'codex_mcp_edit', label: '智能剪辑指令调度', unit: '每次指令', points: 8, enabled: true },
-    { scene: 'tts_synth', label: '云端 AI 情感配音合成', unit: '每次合成', points: 5, enabled: true },
-    { scene: 'video_inpaint', label: '视频无痕去字幕画面重绘', unit: '每次处理', points: 20, enabled: true },
-    { scene: 'llm_prompt', label: '剧本拆解 / 打戏分镜提示词生成', unit: '每次调用', points: 2, enabled: true },
-    { scene: 'image_gen', label: '剧集竖屏海报封面生成', unit: '每张图片', points: 6, enabled: true },
-    { scene: 'manga_gen', label: 'AI 漫剧锁脸分镜生成', unit: '每次生成', points: 12, enabled: true }
-  ];
-
-  async function loadAiGatewayAdmin() {
-    try {
-      const [plugRes, chRes] = await Promise.all([
-        api('/api/v1/yingce/plugins').catch(() => ({ providers: [] })),
-        api('/api/v1/yingce/channels').catch(() => ({ channels: [] }))
-      ]);
-      const provSel = $('#ycProviderSelect');
-      if (provSel) {
-        const cur = provSel.value;
-        const providers = (plugRes && plugRes.providers) || [];
-        provSel.innerHTML = providers.map(d => {
-          const p = d.provider || {};
-          return `<option value="${esc(p.id)}">${esc(p.label || p.id)} (${esc(d.pluginId)})</option>`;
-        }).join('');
-        if (cur) provSel.value = cur;
-      }
-      const chBody = $('#ycChannelsBody');
-      if (chBody) {
-        const channels = (chRes && chRes.channels) || [];
-        chBody.innerHTML = channels.length
-          ? channels.map(c => `<tr>
-              <td><strong>${esc(c.name)}</strong>${c.defaultModel ? `<br><small class="muted">${esc(c.defaultModel)}</small>` : ''}</td>
-              <td><code>${esc(c.providerId)}</code></td>
-              <td><small class="muted">${esc(c.baseUrl || '默认')}</small></td>
-              <td><code>${esc((c.maskedSecrets && c.maskedSecrets.apiKey) || '已加密')}</code></td>
-              <td>
-                <button type="button" class="btn btn-ghost btn-xs" data-yc-probe="${esc(c.id)}">测连</button>
-                ${c.id === 'sys-yingce-studio' ? '' : `<button type="button" class="btn btn-ghost btn-xs" data-yc-del="${esc(c.id)}">删除</button>`}
-              </td>
-            </tr>`).join('')
-          : '<tr><td colspan="5" class="muted">暂无已配置影策算力渠道</td></tr>';
-      }
-    } catch (_) {}
-
-    try {
-      let gwRes;
-      try {
-        gwRes = await api('/api/v1/admin/ai-gateway/config');
-      } catch (_) {
-        gwRes = await api('/api/v1/pet-agent/config');
-      }
-      const cfg = (gwRes && gwRes.config) || gwRes || {};
-      if (cfg.brainMode) $('#gwBrainMode').value = cfg.brainMode;
-      if (cfg.llmProvider) $('#gwLlmProvider').value = cfg.llmProvider;
-      if (cfg.llmBaseUrl) $('#gwLlmBaseUrl').value = cfg.llmBaseUrl;
-      if (cfg.llmModel) $('#gwLlmModel').value = cfg.llmModel;
-      $('#gwMaskedLlmHint').textContent = cfg.maskedLlmKey ? `（已加密保存 ${cfg.maskedLlmKey}）` : '';
-      const v = cfg.voice || cfg;
-      if (v.asrEngine) $('#gwAsrEngine').value = v.asrEngine;
-      if (v.asrBaseUrl) $('#gwAsrBaseUrl').value = v.asrBaseUrl;
-      if (v.asrModel) $('#gwAsrModel').value = v.asrModel;
-      if (v.ttsEngine) $('#gwTtsEngine').value = v.ttsEngine;
-      if (v.ttsBaseUrl) $('#gwTtsBaseUrl').value = v.ttsBaseUrl;
-      if (v.ttsModel) $('#gwTtsModel').value = v.ttsModel;
-      if (v.ttsVoice) $('#gwTtsVoice').value = v.ttsVoice;
-    } catch (_) {}
-
-    let rules = DEFAULT_SCENE_RULES;
-    try {
-      const spRes = await api('/api/v1/admin/membership/scene-pricing');
-      const raw = (spRes && (spRes.rules || spRes.items || spRes.scenes)) || [];
-      if (Array.isArray(raw) && raw.length > 0) rules = raw;
-    } catch (_) {}
-    const spBody = $('#scenePricingBody');
-    if (spBody) {
-      spBody.innerHTML = rules.map(r => `<tr data-scene="${esc(r.scene || r.id)}" data-label="${esc(r.label || r.name)}" data-unit="${esc(r.unit || '每次操作')}">
-        <td><strong>${esc(r.label || r.name)}</strong></td>
-        <td><code>${esc(r.scene || r.id)}</code></td>
-        <td class="muted">${esc(r.unit || '每次操作')}</td>
-        <td><input type="number" min="0" class="input input-sm" style="width:110px" data-sp-pts value="${Number(r.points != null ? r.points : (r.costPoints || 0))}" /></td>
-        <td><input type="checkbox" data-sp-en ${r.enabled !== false ? 'checked' : ''} /></td>
-      </tr>`).join('');
-    }
-  }
-
-  /* ═════════ 10. 花花画布 API 节点矩阵与多维积分规则 (canvas) ═════════ */
-  async function loadCanvasAdmin() {
-    try {
-      const res = await api('/api/v1/yingce/canvas-bootstrap');
-      state.canvasBoot = res;
-      const pricing = res.pricing || {};
-      state.canvasRulesDraft = JSON.parse(JSON.stringify(pricing.modelRules || []));
-      state.canvasEnabledKindsDraft = Object.assign({}, pricing.enabledNodeKinds || {});
-      renderCanvasAdmin();
-    } catch (err) {
-      toast('加载花花画布计费与节点状态失败：' + err.message);
-    }
-  }
-
-  function renderCanvasPricingTable() {
-    const tbody = $('#canvasPricingRulesBody');
-    if (!tbody) return;
-    tbody.innerHTML = (state.canvasRulesDraft || []).map(r => {
-      const cap = r.capability || 'video';
-      const rk = cap === 'video' ? '1080p' : '2k';
-      const rv = (r.resMultipliers && r.resMultipliers[rk]) != null ? r.resMultipliers[rk] : (cap === 'video' ? 1.6 : 1.5);
-      const mk = cap === 'video' ? 'flf_control' : cap === 'image' ? 'character_sheet' : cap === 'audio' ? 'voice_clone' : 'storyboard_split';
-      const ml = cap === 'video' ? '首尾帧+' : cap === 'image' ? '三视图+' : cap === 'audio' ? '克隆+' : '拆场+';
-      const mv = (r.modeSurcharges && r.modeSurcharges[mk]) != null ? r.modeSurcharges[mk] : 0;
-      return `<tr>
-        <td><strong>${esc(r.label)}</strong><div class="muted" style="font-size:11px"><code>${esc(r.modelId)}</code></div></td>
-        <td><span class="tag">${esc(cap)}</span></td>
-        <td>
-          <div style="display:flex;align-items:center;gap:6px">
-            <input type="number" min="0" step="0.5" class="input" style="max-width:86px" data-cv-base="${esc(r.modelId)}" value="${esc(r.basePoints)}" />
-            <span class="muted" style="font-size:11px">/ ${esc(r.unitLabel || '次')}</span>
-          </div>
-        </td>
-        <td>
-          ${cap === 'video' || cap === 'image'
-            ? `<div style="display:flex;align-items:center;gap:6px"><span class="muted" style="font-size:11px">${esc(rk.toUpperCase())} ×</span><input type="number" min="0.5" step="0.1" class="input" style="max-width:78px" data-cv-res="${esc(r.modelId)}" data-cv-res-key="${esc(rk)}" value="${esc(rv)}" /></div>`
-            : '<span class="muted" style="font-size:11px">按字数阶梯</span>'}
-        </td>
-        <td>
-          <div style="display:flex;align-items:center;gap:6px">
-            <span class="muted" style="font-size:11px">${esc(ml)}</span>
-            <input type="number" min="0" step="0.5" class="input" style="max-width:74px" data-cv-mode="${esc(r.modelId)}" data-cv-mode-key="${esc(mk)}" value="${esc(mv)}" />
-          </div>
-        </td>
-        <td>
-          ${cap === 'video'
-            ? `<input type="number" min="0" step="0.5" class="input" style="max-width:76px" data-cv-audio="${esc(r.modelId)}" value="${esc(r.audioSyncPoints || 0)}" />`
-            : '<span class="muted">-</span>'}
-        </td>
-      </tr>`;
-    }).join('');
-  }
-
-  function renderCanvasAdmin() {
-    const boot = state.canvasBoot || {};
-    const matrix = boot.matrix || {};
-    const pricing = boot.pricing || {};
-    const nodes = matrix.nodes || [];
-    const connectedNodes = nodes.filter(n => n.apiConnected).length;
-
-    const kpiGrid = $('#canvasKpiGrid');
-    if (kpiGrid) {
-      const stageLabel = matrix.connectionStage === 'full_api'
-        ? '🟢 全模态 API 在线'
-        : matrix.connectionStage === 'partial_api'
-          ? '🟡 部分 API 在线'
-          : '⚪ 连接 API 前 · 沙盒态';
-      kpiGrid.innerHTML = [
-        { k: 'API 网关阶段', v: stageLabel, s: `在线上游渠道 ${matrix.upstreamChannelCount || 0} 个` },
-        { k: '已点亮画布节点', v: `${connectedNodes} / ${nodes.length || 7}`, s: `展示策略：${pricing.nodeDisplayPolicy === 'connected_only' ? '仅显示已接API节点' : '全部显示并区分状态'}` },
-        { k: '当前计费运营模式', v: pricing.billingMode || 'sandbox_free_prod_paid', s: '与工具箱个人/团队钱包一体结算' },
-        { k: '已配置计费模型数', v: `${(state.canvasRulesDraft || []).length} 款`, s: '支持时长/清晰度/首尾帧/音画阶梯' }
-      ].map(c => `<div class="kpi-card"><div class="kpi-lbl">${esc(c.k)}</div><div class="kpi-val" style="font-size:18px">${esc(c.v)}</div><div class="kpi-sub">${esc(c.s)}</div></div>`).join('');
-    }
-
-    if ($('#canvasStageSummary')) {
-      $('#canvasStageSummary').textContent = matrix.stageSummary || '';
-    }
-
-    const nodesBody = $('#canvasNodesMatrixBody');
-    if (nodesBody) {
-      nodesBody.innerHTML = nodes.map(n => `<tr>
-        <td><strong>${esc(n.label)}</strong> <code class="muted">${esc(n.kind)}</code></td>
-        <td><span class="tag">${esc(n.capability)}</span></td>
-        <td>${n.apiConnected ? `<span class="tag ok">🟢 API在线 (${esc((n.channelNames || []).join('、'))})</span>` : '<span class="tag">⚪ 待接入API · 沙盒预演</span>'}</td>
-        <td><code>${esc(n.recommendedModel)}</code> <span class="muted">(${esc(n.availableModelCount)} 款)</span></td>
-        <td><input type="checkbox" data-cv-kind="${esc(n.kind)}" ${state.canvasEnabledKindsDraft[n.kind] !== false ? 'checked' : ''} /></td>
-      </tr>`).join('');
-    }
-
-    const provSel = $('#cvChProvider');
-    if (provSel && Array.isArray(boot.providers)) {
-      const prev = provSel.value;
-      provSel.innerHTML = boot.providers.map(d => {
-        const p = d.provider || d;
-        return `<option value="${esc(p.id)}">${esc(p.label || p.id)} (${esc((p.capabilities || []).join('/'))})</option>`;
-      }).join('');
-      if (prev) provSel.value = prev;
-    }
-
-    const chBody = $('#canvasChannelsBody');
-    if (chBody) {
-      const chans = boot.channels || [];
-      chBody.innerHTML = chans.map(ch => {
-        const builtin = ch.id === 'sys-yingce-studio';
-        return `<tr>
-          <td><strong>${esc(ch.name)}</strong><div class="muted" style="font-size:11px"><code>${esc(ch.providerId)}</code> · ${esc(ch.baseUrl)}</div></td>
-          <td>${ch.executionMode === 'local_synth' ? '<span class="tag">沙盒兜底</span>' : (ch.enabled ? '<span class="tag ok">🟢 在线接管</span>' : '<span class="tag warn">已停用</span>')} ${ch.rateMultiplier && ch.rateMultiplier !== 1 ? `<span class="tag">×${esc(ch.rateMultiplier)}</span>` : ''}</td>
-          <td style="font-size:11.5px">${esc((ch.models && ch.models.length ? ch.models.join(', ') : ch.defaultModel) || '全量放行')}</td>
-          <td>${builtin ? '<span class="muted">系统内置</span>' : `
-            <button type="button" class="btn btn-ghost btn-sm" data-cv-probe="${esc(ch.id)}">测活</button>
-            <button type="button" class="btn btn-soft btn-sm" data-cv-toggle="${esc(ch.id)}" data-cv-next="${ch.enabled ? '0' : '1'}">${ch.enabled ? '停用' : '启用'}</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-cv-del="${esc(ch.id)}">删除</button>
-          `}</td>
-        </tr>`;
-      }).join('');
-    }
-
-    if ($('#cvBillingMode')) {
-      $('#cvBillingMode').value = pricing.billingMode || 'sandbox_free_prod_paid';
-      $('#cvFlatRatesBox')?.classList.toggle('hidden', $('#cvBillingMode').value !== 'flat_per_node');
-    }
-    if ($('#cvDisplayPolicy')) {
-      $('#cvDisplayPolicy').value = pricing.nodeDisplayPolicy || 'show_all_with_badge';
-    }
-    const fr = pricing.flatRates || {};
-    if ($('#cvFlatText')) $('#cvFlatText').value = fr.textPoints != null ? fr.textPoints : 2;
-    if ($('#cvFlatImage')) $('#cvFlatImage').value = fr.imagePoints != null ? fr.imagePoints : 6;
-    if ($('#cvFlatVideo')) $('#cvFlatVideo').value = fr.videoPoints != null ? fr.videoPoints : 15;
-    if ($('#cvFlatAudio')) $('#cvFlatAudio').value = fr.audioPoints != null ? fr.audioPoints : 5;
-
-    renderCanvasPricingTable();
-  }
-
-  async function saveCanvasPricingAdmin(resetDefaults) {
-    try {
-      const payload = resetDefaults
-        ? { resetDefaults: true }
-        : {
-            billingMode: $('#cvBillingMode').value,
-            nodeDisplayPolicy: $('#cvDisplayPolicy').value,
-            enabledNodeKinds: state.canvasEnabledKindsDraft,
-            flatRates: {
-              textPoints: Math.max(0, Number($('#cvFlatText').value || 0)),
-              imagePoints: Math.max(0, Number($('#cvFlatImage').value || 0)),
-              videoPoints: Math.max(0, Number($('#cvFlatVideo').value || 0)),
-              audioPoints: Math.max(0, Number($('#cvFlatAudio').value || 0))
-            },
-            modelRules: state.canvasRulesDraft
-          };
-      await api('/api/v1/portal/admin/yingce/pricing', { method: 'PUT', json: payload });
-      toast(resetDefaults ? '已恢复默认画布积分规则' : '✅ 画布计费模式、节点显示策略与积分价格表已保存生效！');
-      loadCanvasAdmin();
-    } catch (err) {
-      toast('保存失败：' + err.message);
-    }
   }
 
   async function bootstrapAdmin() {

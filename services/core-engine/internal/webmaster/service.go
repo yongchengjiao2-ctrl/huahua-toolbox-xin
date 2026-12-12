@@ -38,6 +38,7 @@ type persistedState struct {
 	SupportSessions map[string]*SupportSession    `json:"supportSessions"`
 	SupportMessages map[string][]*SupportMessage  `json:"supportMessages"`
 	SupportMedia    map[string]*SupportMediaMeta  `json:"supportMedia"`
+	ClientVersions  map[string]*ClientVersionSeen `json:"clientVersions,omitempty"`
 }
 
 type Config struct {
@@ -191,6 +192,9 @@ func (s *Service) loadFromDisk() error {
 	}
 	if loaded.SupportMedia != nil {
 		s.state.SupportMedia = loaded.SupportMedia
+	}
+	if loaded.ClientVersions != nil {
+		s.state.ClientVersions = loaded.ClientVersions
 	}
 	return nil
 }
@@ -1298,252 +1302,89 @@ func (s *Service) BuildDashboard(ext ExternalTelemetry) WebmasterDashboard {
 		})
 	}
 
-	// Build prioritized Maintenance Radar across ALL subsystems!
+	// 待办巡检：只列站长需要动手处理的事，每条写清楚「怎么处理」。
 	var maint []MaintenanceItem
-
-	// Check 1: Waiting Real-Time Support Messages
-	if waitingSupport > 0 {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_support_waiting",
-			Category:    "user_inbox",
-			Severity:    SeverityUrgent,
-			Title:       fmt.Sprintf("有 %d 位用户正在「实时沟通台」等待站长回复", waitingSupport),
-			Detail:      "来自官网或桌面客户端的实时咨询消息尚未回复，及时响应可显著提升付费转化与留存。",
-			MetricBadge: fmt.Sprintf("%d 会话待回", waitingSupport),
-			TargetTab:   "support",
-			ActionLabel: "立即前往回复",
-		})
-	} else {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_support_ok",
-			Category:    "user_inbox",
-			Severity:    SeverityHealthy,
-			Title:       "实时用户沟通台零积压",
-			Detail:      fmt.Sprintf("当前活跃会话 %d 个，在线用户 %d 人，全部咨询已及时响应。", activeSupport, len(onlineSessions)),
-			MetricBadge: "0 待办",
-			TargetTab:   "support",
-			ActionLabel: "进入沟通台",
-		})
+	add := func(id, cat, sev, title, detail, badge, tab, action string) {
+		maint = append(maint, MaintenanceItem{ID: id, Category: cat, Severity: sev, Title: title, Detail: detail, MetricBadge: badge, TargetTab: tab, ActionLabel: action})
 	}
 
-	// Check 2: Open Bug Reports
+	if waitingSupport > 0 {
+		add("maint_support_waiting", "user_inbox", SeverityUrgent,
+			fmt.Sprintf("%d 位用户在等你回复", waitingSupport),
+			"打开「用户沟通」，点开会话直接回复。", fmt.Sprintf("%d 待回", waitingSupport), "support", "去回复")
+	} else {
+		add("maint_support_ok", "user_inbox", SeverityHealthy, "用户沟通：没有待回复", "", "", "support", "查看")
+	}
+
 	if openBugs > 0 || inProgressBugs > 0 {
 		sev := SeverityWarning
 		if openBugs > 0 {
 			sev = SeverityUrgent
 		}
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_bugs_pending",
-			Category:    "user_inbox",
-			Severity:    sev,
-			Title:       fmt.Sprintf("有 %d 条待处理、%d 条处理中的 Bug 反馈需跟进", openBugs, inProgressBugs),
-			Detail:      "用户已上传复现步骤与现场诊断摘要，处理后发送回执将自动推送通知至用户客户端与网页。",
-			MetricBadge: fmt.Sprintf("%d 待修复", openBugs+inProgressBugs),
-			TargetTab:   "bugs",
-			ActionLabel: "处理 Bug 反馈",
-		})
+		add("maint_bugs_pending", "user_inbox", sev,
+			fmt.Sprintf("%d 条 Bug 反馈未处理", openBugs+inProgressBugs),
+			"打开「Bug 反馈」，改状态并写一句回执，用户会收到通知。", fmt.Sprintf("%d 条", openBugs+inProgressBugs), "bugs", "去处理")
 	} else {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_bugs_ok",
-			Category:    "user_inbox",
-			Severity:    SeverityHealthy,
-			Title:       "Bug 反馈工单已全部清零",
-			Detail:      fmt.Sprintf("累计已修复归档 %d 条问题反馈。", fixedBugs),
-			MetricBadge: "全部已办结",
-			TargetTab:   "bugs",
-			ActionLabel: "查看历史反馈",
-		})
+		add("maint_bugs_ok", "user_inbox", SeverityHealthy, "Bug 反馈：已全部处理", "", "", "bugs", "查看")
 	}
 
-	// Check 3: Pending Contact Us Inquiries
 	if openTickets > 0 {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_contact_pending",
-			Category:    "user_inbox",
-			Severity:    SeverityWarning,
-			Title:       fmt.Sprintf("收到 %d 条「联系我们 / 商务合作」新留言待跟进", openTickets),
-			Detail:      "请查看用户留下的微信号、手机号或邮箱并填写处理回复。",
-			MetricBadge: fmt.Sprintf("%d 条未结", openTickets),
-			TargetTab:   "contact",
-			ActionLabel: "查看留言工单",
-		})
+		add("maint_contact_pending", "user_inbox", SeverityWarning,
+			fmt.Sprintf("%d 条留言待跟进", openTickets),
+			"打开「联系我们」，按留言里的联系方式回复后点「已办结」。", fmt.Sprintf("%d 条", openTickets), "contact", "去跟进")
 	}
 
-	// Check 4: Payment Sandbox & Channel Readiness
 	if ext.RuntimeMode == "server" && ext.PaymentSandboxEnabled {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_pay_sandbox_on",
-			Category:    "payment_billing",
-			Severity:    SeverityUrgent,
-			Title:       "云端服务模式当前开启了「沙盒测试支付」，正式运营请立即关闭",
-			Detail:      "开启沙盒测试时允许模拟回调入账，正式对外收费前请务必在支付渠道配置页关闭沙盒开关。",
-			MetricBadge: "高危开关开启",
-			TargetTab:   "payments",
-			ActionLabel: "关闭支付沙盒",
-		})
+		add("maint_pay_sandbox_on", "payment_billing", SeverityUrgent,
+			"测试支付（沙盒）还开着",
+			"打开「支付与登录」，关掉顶部的「测试支付」开关，否则可能被模拟付款。", "需关闭", "payments", "去关闭")
 	}
 	if len(ext.ConfiguredPayProviders) == 0 {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_pay_unconfigured",
-			Category:    "payment_billing",
-			Severity:    SeverityWarning,
-			Title:       "尚未启用任何真实收款渠道（微信 / 支付宝 / 易支付 / 虎皮椒 / 支付FM）",
-			Detail:      "配置至少 1 个商户收款密钥后，官网与客户端收银台将自动开放扫码充值。",
-			MetricBadge: fmt.Sprintf("0 / %d 已启用", ext.TotalPayProviders),
-			TargetTab:   "payments",
-			ActionLabel: "配置收款渠道",
-		})
+		add("maint_pay_unconfigured", "payment_billing", SeverityWarning,
+			"还没有可用的收款方式",
+			"打开「支付与登录」，任选一个收款渠道填入商户信息并启用，用户才能付款。", fmt.Sprintf("0/%d", ext.TotalPayProviders), "payments", "去配置")
 	} else {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_pay_ready",
-			Category:    "payment_billing",
-			Severity:    SeverityHealthy,
-			Title:       fmt.Sprintf("已启用 %d 个真实支付收款渠道", len(ext.ConfiguredPayProviders)),
-			Detail:      "已就绪渠道：" + strings.Join(ext.ConfiguredPayProviders, "、"),
-			MetricBadge: "收银台正常",
-			TargetTab:   "payments",
-			ActionLabel: "对账与管理",
-		})
+		add("maint_pay_ready", "payment_billing", SeverityHealthy,
+			"收款：已启用 "+strings.Join(ext.ConfiguredPayProviders, "、"), "", "", "payments", "查看")
 	}
 
-	// Check 5: Contact Profile Default Placeholder Check
 	if strings.Contains(contactProf.SupportEmail, ".example") || strings.TrimSpace(contactProf.SupportWeChat) == "" {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_contact_placeholder",
-			Category:    "website_auth",
-			Severity:    SeverityWarning,
-			Title:       "「联系我们」对外客服邮箱或微信号仍为示例值，建议替换为真实联系方式",
-			Detail:      "修改后将实时同步至官网「联系我们」板块与桌面客户端客服名片。",
-			MetricBadge: "待完善名片",
-			TargetTab:   "contact",
-			ActionLabel: "修改联系信息",
-		})
+		add("maint_contact_placeholder", "website_auth", SeverityWarning,
+			"客服邮箱/微信还是示例值",
+			"打开「联系我们」，填上你真实的客服微信和邮箱后保存。", "", "contact", "去修改")
 	}
 
-	// Check 6: OAuth Readiness & DevMock Check
 	if ext.RuntimeMode == "server" && ext.WeChatDevMock {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_wx_devmock",
-			Category:    "website_auth",
-			Severity:    SeverityUrgent,
-			Title:       "微信扫码登录仍开启「测试模拟扫码 (DevMock)」，生产环境请关闭",
-			Detail:      "请在第三方登录页填入真实微信开放平台 AppID/AppSecret 并关闭测试模拟。",
-			MetricBadge: "模拟扫码开启",
-			TargetTab:   "payments",
-			ActionLabel: "检查登录配置",
-		})
-	} else if !ext.WeChatOAuthReady && !ext.GoogleOAuthReady {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_oauth_optional",
-			Category:    "website_auth",
-			Severity:    SeverityWarning,
-			Title:       "微信扫码与 Google 邮箱一键登录尚未配置密钥",
-			Detail:      "账号密码注册登录正常可用；配置微信或 Google OAuth 后可进一步降低新用户注册门槛。",
-			MetricBadge: "可选增强",
-			TargetTab:   "payments",
-			ActionLabel: "配置快捷登录",
-		})
+		add("maint_wx_devmock", "website_auth", SeverityUrgent,
+			"微信登录还是「测试模拟」模式",
+			"打开「支付与登录」→ 微信登录，关闭「测试模拟」并填真实 AppID。", "需关闭", "payments", "去修改")
+	} else if ext.WeChatOAuthReady || ext.GoogleOAuthReady {
+		add("maint_oauth_ok", "website_auth", SeverityHealthy, "快捷登录：已开启", "", "", "payments", "查看")
 	}
 
-	// Check 7: Software Installer Release & SHA-256 Check
 	if strings.TrimSpace(ext.LatestReleaseSHA256) == "" {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_release_missing",
-			Category:    "release_ops",
-			Severity:    SeverityWarning,
-			Title:       "尚未上传托管正式版安装包（Setup.exe），桌面端自更新源待挂载",
-			Detail:      "上传新版安装包后将自动计算 SHA-256 防篡改指纹，供官网下载与客户端一键自更新使用。",
-			MetricBadge: "未托管安装包",
-			TargetTab:   "website",
-			ActionLabel: "上传安装包",
-		})
+		add("maint_release_missing", "release_ops", SeverityWarning,
+			"还没上传安装包",
+			"打开「网站与版本」，上传新版 Setup.exe，官网下载和客户端更新才会生效。", "", "website", "去上传")
 	} else {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_release_ok",
-			Category:    "release_ops",
-			Severity:    SeverityHealthy,
-			Title:       fmt.Sprintf("正式版安装包 v%s 在线分发与 SHA-256 校验正常", ext.LatestReleaseVersion),
-			Detail:      fmt.Sprintf("文件：%s · 累计下载 %d 次（今日 %d 次）", ext.LatestReleaseFileName, ext.TotalDownloads, ext.TodayDownloads),
-			MetricBadge: "v" + ext.LatestReleaseVersion,
-			TargetTab:   "website",
-			ActionLabel: "版本与下载管理",
-		})
+		add("maint_release_ok", "release_ops", SeverityHealthy,
+			fmt.Sprintf("安装包 v%s 正常分发 · 下载 %d 次", ext.LatestReleaseVersion, ext.TotalDownloads), "", "", "website", "查看")
 	}
 
-	// Check 8: Announcement Freshness
 	if latestAnn == nil {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_ann_empty",
-			Category:    "website_auth",
-			Severity:    SeverityWarning,
-			Title:       "当前没有已发布的全端系统公告",
-			Detail:      "前往「公告撰写与发布」书写版本动态、维护通知或充值活动，一键同步官网与客户端。",
-			MetricBadge: "暂无公告",
-			TargetTab:   "announcements",
-			ActionLabel: "去写公告",
-		})
+		add("maint_ann_empty", "website_auth", SeverityWarning,
+			"还没有发布公告", "打开「公告」，写一条发布即可（可不做）。", "", "announcements", "去写")
 	} else if now.Sub(latestAnn.UpdatedAt) > 30*24*time.Hour {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_ann_stale",
-			Category:    "website_auth",
-			Severity:    SeverityWarning,
-			Title:       "距离上一次发布全端公告已超过 30 天，建议更新近期产品动态",
-			Detail:      fmt.Sprintf("当前公告：「%s」（v%d）", latestAnn.Title, latestAnn.Version),
-			MetricBadge: fmt.Sprintf("v%d", latestAnn.Version),
-			TargetTab:   "announcements",
-			ActionLabel: "撰写新公告",
-		})
+		add("maint_ann_stale", "website_auth", SeverityWarning,
+			"公告超过 30 天没更新", fmt.Sprintf("当前公告：「%s」。可以写一条新的（可不做）。", latestAnn.Title), "", "announcements", "去写")
 	} else {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_ann_ok",
-			Category:    "website_auth",
-			Severity:    SeverityHealthy,
-			Title:       fmt.Sprintf("全端系统公告已生效：「%s」", latestAnn.Title),
-			Detail:      fmt.Sprintf("版本 v%d · 官网横幅：%v · 客户端弹窗：%v", latestAnn.Version, latestAnn.ShowOnWebsite, latestAnn.PopupOnBoot),
-			MetricBadge: fmt.Sprintf("v%d 生效中", latestAnn.Version),
-			TargetTab:   "announcements",
-			ActionLabel: "编辑或发新公告",
-		})
+		add("maint_ann_ok", "website_auth", SeverityHealthy, "公告：「"+latestAnn.Title+"」生效中", "", "", "announcements", "查看")
 	}
 
-	// Check 9: Risk Control, Frozen Devices & Bot Suspects
-	if ext.FlaggedBotIPs > 0 || ext.FlaggedBotUsers > 0 || ext.FrozenMachines > 0 {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_security_flags",
-			Category:    "security_risk",
-			Severity:    SeverityWarning,
-			Title:       fmt.Sprintf("安全风控巡检：%d 个风险 IP、%d 个疑似机器人账号、%d 台冻结设备", ext.FlaggedBotIPs, ext.FlaggedBotUsers, ext.FrozenMachines),
-			Detail:      "建议定期复核异常登录审计日志、反机器人黑名单与一机一码设备状态。",
-			MetricBadge: "需安全复核",
-			TargetTab:   "users",
-			ActionLabel: "查看风控与设备",
-		})
-	}
-
-	// Check 10: AI Yingce Channels & Database Fallback
-	if ext.DBFallbackActive {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_db_fallback",
-			Category:    "ai_infra",
-			Severity:    SeverityUrgent,
-			Title:       "外部 SQL 数据库连接异常，当前已自动降级为本地安全文件存储",
-			Detail:      cleanStr(ext.DBFallbackReason, "请检查 HUAHUA_DB_DSN 数据库连接串与网络连通性。"),
-			MetricBadge: "存储降级保护",
-			TargetTab:   "website",
-			ActionLabel: "检查基础设施",
-		})
-	}
-	if ext.YingceEnabledChannels == 0 {
-		maint = append(maint, MaintenanceItem{
-			ID:          "maint_yingce_channels",
-			Category:    "ai_infra",
-			Severity:    SeverityWarning,
-			Title:       fmt.Sprintf("已加载 %d 个多模态模型插件，尚未配置系统公共算力 API 渠道", ext.YingceTotalPlugins),
-			Detail:      "如需为团队或会员提供开箱即用的云端生图/生视频算力，可在模型渠道中配置系统密钥。",
-			MetricBadge: fmt.Sprintf("%d 插件就绪", ext.YingceTotalPlugins),
-			TargetTab:   "entitlements",
-			ActionLabel: "查看能力矩阵",
-		})
+	if ext.FlaggedBotIPs > 0 || ext.FlaggedBotUsers > 0 {
+		add("maint_security_flags", "security_risk", SeverityWarning,
+			fmt.Sprintf("%d 个可疑 IP、%d 个可疑账号", ext.FlaggedBotIPs, ext.FlaggedBotUsers),
+			"打开「用户」，筛选「登录失败」查看原因，确认是恶意的就禁用。", "", "users", "去查看")
 	}
 
 	severityRank := map[string]int{
