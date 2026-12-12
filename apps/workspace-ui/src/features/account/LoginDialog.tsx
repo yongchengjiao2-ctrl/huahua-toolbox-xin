@@ -1,15 +1,16 @@
-import { useState } from "react";
-import { Copy, KeyRound, LogOut, QrCode, UserPlus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Copy, ExternalLink, KeyRound, LogOut, QrCode } from "lucide-react";
 import { authMediaUrl, useConn } from "@/core/conn";
 import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
 import { Alert, Avatar, Badge, Button, Dialog, Tabs, toast } from "@/ui";
-import { MachineRegisterForm, PasswordForm, WechatLoginPanel } from "./AuthForms";
-import { logoutRemote } from "./portal";
+import { PasswordForm, WechatLoginPanel } from "./AuthForms";
+import { loadSavedLogin } from "@/core/desktop";
+import { logoutRemote, openRegisterPage } from "./portal";
 import s from "./account.module.css";
 
-type AuthTab = "password" | "register" | "wechat";
+type AuthTab = "wechat" | "password";
 
 export interface AuthCardProps {
   notice?: string;
@@ -21,7 +22,17 @@ export interface AuthCardProps {
 export function AuthCard({ notice, onSuccess, showCurrentUser = false }: AuthCardProps) {
   const conn = useConn();
   const closeLogin = useUi((st) => st.closeLogin);
-  const [authTab, setAuthTab] = useState<AuthTab>("password");
+  // 第一次打开默认微信扫码；记住过账号的直接显示账号登录
+  const [authTab, setAuthTab] = useState<AuthTab>("wechat");
+  useEffect(() => {
+    let alive = true;
+    void loadSavedLogin().then((saved) => {
+      if (alive && saved.account) setAuthTab("password");
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const isLoggedIn = Boolean(conn.token && conn.user);
 
@@ -78,17 +89,21 @@ export function AuthCard({ notice, onSuccess, showCurrentUser = false }: AuthCar
         onChange={setAuthTab}
         className={s.compactTabs}
         items={[
+          { value: "wechat", label: "微信扫码", icon: <QrCode /> },
           { value: "password", label: "账号登录", icon: <KeyRound /> },
-          { value: "register", label: "注册绑定", icon: <UserPlus /> },
-          { value: "wechat", label: "微信登录", icon: <QrCode /> },
         ]}
       />
 
-      {authTab === "password" && (
-        <PasswordForm onSwitchToRegister={() => setAuthTab("register")} onSuccess={onSuccess} />
-      )}
-      {authTab === "register" && <MachineRegisterForm onSuccess={onSuccess} />}
+      {authTab === "password" && <PasswordForm onSuccess={onSuccess} />}
       {authTab === "wechat" && <WechatLoginPanel onSuccess={onSuccess} />}
+
+      <div className={s.registerRow}>
+        <span>还没有账号？</span>
+        <button type="button" className={s.registerLink} onClick={openRegisterPage}>
+          去注册
+          <ExternalLink size={12} />
+        </button>
+      </div>
     </div>
   );
 }
@@ -106,7 +121,7 @@ export function LoginDialog() {
       open={login.open}
       onClose={closeLogin}
       title="账号与登录"
-      description="支持账号密码登录、注册与微信扫码"
+      description="微信扫码或账号密码登录"
       icon={<KeyRound />}
       size="sm"
       className={s.compactDialog}

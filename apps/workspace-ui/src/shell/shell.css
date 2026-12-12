@@ -2109,7 +2109,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   z-index: 1280;
   overflow: hidden;
   background:
-    radial-gradient(circle at 50% 47%, rgba(60, 24, 40, 0.34) 0%, #140916 58%, #0f0710 100%);
+    radial-gradient(ellipse 70% 75% at 50% 47%, rgba(60, 24, 40, 0.42) 0%, rgba(20, 9, 22, 0) 70%),
+    #140916;
   color: var(--sd-ink);
   font-family: var(--sd-f-body);
   user-select: none;
@@ -2118,6 +2119,44 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   will-change: opacity, transform;
   transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1), transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+/* 整屏星尘：动画舞台之外的区域也有闪烁的星点，任何屏幕比例都铺满 */
+.hh-sd-splash::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(1.2px 1.2px at 12% 18%, rgba(255, 200, 130, 0.7), transparent 60%),
+    radial-gradient(1px 1px at 27% 72%, rgba(255, 210, 150, 0.55), transparent 60%),
+    radial-gradient(1.4px 1.4px at 41% 9%, rgba(255, 196, 122, 0.6), transparent 60%),
+    radial-gradient(1px 1px at 63% 88%, rgba(255, 214, 160, 0.5), transparent 60%),
+    radial-gradient(1.3px 1.3px at 78% 26%, rgba(255, 196, 122, 0.65), transparent 60%),
+    radial-gradient(1px 1px at 91% 64%, rgba(255, 214, 160, 0.55), transparent 60%),
+    radial-gradient(1.1px 1.1px at 6% 52%, rgba(255, 200, 130, 0.5), transparent 60%),
+    radial-gradient(1.2px 1.2px at 52% 96%, rgba(255, 200, 130, 0.5), transparent 60%),
+    radial-gradient(1px 1px at 97% 8%, rgba(255, 214, 160, 0.55), transparent 60%),
+    radial-gradient(1.1px 1.1px at 35% 40%, rgba(255, 214, 160, 0.35), transparent 60%);
+  background-size: 420px 300px;
+  opacity: 0.8;
+  animation: hh-sd-twinkle 4.8s ease-in-out infinite alternate;
+}
+@keyframes hh-sd-twinkle {
+  from { opacity: 0.45; }
+  to { opacity: 0.9; }
+}
+
+.hh-sd-pill--icon {
+  width: 30px;
+  padding: 0 !important;
+  display: inline-grid;
+  place-items: center;
+}
+.hh-sd-pill--close:hover {
+  background: rgba(232, 72, 72, 0.85) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+}
+
 .hh-sd-splash--leaving {
   opacity: 0;
   transform: scale(1.02);

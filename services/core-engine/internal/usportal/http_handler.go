@@ -254,6 +254,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/portal/auth/wechat/callback", s.handleWeChatCallback)
 	mux.HandleFunc("/api/v1/portal/auth/wechat/mock-scan", s.handleWeChatMockScan)
 	mux.HandleFunc("/api/v1/portal/auth/wechat/bind-phone", s.handleWeChatBindPhone)
+	mux.HandleFunc("/api/v1/portal/account/secure", s.handleSecureAccount)
 
 	// Google Email One-Click OAuth 2.0 + Google One-Tap + Safe Code Exchange
 	mux.HandleFunc("/api/v1/portal/auth/google/start", s.handleGoogleStart)

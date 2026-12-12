@@ -959,6 +959,13 @@ export function openInChrome(url: string): void {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
+/** 用系统默认浏览器打开网页（桌面端）；网页端新标签打开。 */
+export function openExternalUrl(url: string): void {
+  if (!/^https?:\/\//i.test(url)) return;
+  if (postDesktopShellMessage({ type: "open_external_url", url })) return;
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
 export function openTiktokDownloader(pickIfMissing?: boolean): boolean {
   return postDesktopShellMessage({
     type: pickIfMissing ? "tiktokDownloaderPick" : "tiktokDownloaderOpen",

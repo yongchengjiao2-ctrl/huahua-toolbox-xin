@@ -1574,6 +1574,8 @@
   }
 
   function openAuthModal(tab = 'login') {
+    // 注册统一走独立注册页（网页端与客户端共用一套）
+    if (tab === 'register') { location.href = 'register.html'; return; }
     authUI.tab = tab;
     authUI.err = '';
     authUI.okMsg = '';
@@ -1874,7 +1876,7 @@
       <div class="auth-panel">
       <div class="auth-tabs auth-tabs-line" role="tablist">
         <button type="button" class="${authUI.tab === 'login' ? 'active' : ''}" data-auth-tab="login"><svg viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3m-4 4 3 3m-6-1 2 2"/></svg>账号登录</button>
-        <button type="button" class="${authUI.tab === 'register' ? 'active' : ''}" data-auth-tab="register"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6m-3-3h6"/></svg>注册绑定</button>
+        <button type="button" class="${authUI.tab === 'register' ? 'active' : ''}" data-auth-tab="register"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6m-3-3h6"/></svg>注册账号</button>
         <button type="button" class="${authUI.tab === 'wechat' ? 'active' : ''}" data-auth-tab="wechat"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg>微信登录</button>
       </div>
       ${bodyHTML}
@@ -2073,6 +2075,7 @@
     if (e.target.closest('[data-auth-close]')) return closeAuthModal();
 
     const tabBtn = e.target.closest('[data-auth-tab]');
+    if (tabBtn && tabBtn.dataset.authTab === 'register') { location.href = 'register.html'; return; }
     if (tabBtn) {
       authUI.tab = tabBtn.dataset.authTab;
       authUI.err = ''; authUI.okMsg = '';

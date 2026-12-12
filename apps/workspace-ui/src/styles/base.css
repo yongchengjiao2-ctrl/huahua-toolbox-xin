@@ -191,3 +191,9 @@ table { border-collapse: collapse; }
   0% { background-position: -400px 0; }
   100% { background-position: 400px 0; }
 }
+
+/* WebView2 / Edge 会给密码框自带一个“小眼睛”，和我们自己的显示密码按钮重复，统一隐藏 */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}

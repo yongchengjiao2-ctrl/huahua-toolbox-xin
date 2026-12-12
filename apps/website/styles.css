@@ -1550,3 +1550,9 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius
 .auth-panel .field label .req { color: var(--danger); font-style: normal; margin-left: 2px; }
 .auth-panel .auth-hint { font-size: 12px; }
 .auth-panel #doLoginBtn, .auth-panel .btn-accent { border-radius: 10px; height: 42px; }
+
+/* Edge 自带的密码“小眼睛”与页面自己的显示密码按钮重复，统一隐藏 */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}

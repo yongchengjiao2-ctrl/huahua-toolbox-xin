@@ -4,7 +4,10 @@ import { authMediaUrl, useConn } from "@/core/conn";
 import { clsx } from "@/core/format";
 import { useRoute } from "@/core/router";
 import { useSession } from "@/core/session";
+import { postDesktopShellMessage } from "@/core/desktop";
 import { AuthCard } from "@/features/account/LoginDialog";
+import { Minus, X } from "lucide-react";
+import { hasCustomWindowChrome, windowClose, windowMinimize } from "./mac/WindowControls";
 
 export type SplashPhase = "booting" | "needs-login" | "ready" | "error";
 
@@ -17,6 +20,7 @@ const TOTAL_D = 15400;
 const BURST_B = 14000;
 const EXIT_FADE_AT = 15060;
 const SKIP_FADE_MS = 240;
+const LOGIN_SHOT_AT = 8200;
 
 const LOADS: ReadonlyArray<readonly [string, number, number]> = [
   ["同步团队数据", 11400, 12100],
@@ -29,11 +33,11 @@ const LOADS: ReadonlyArray<readonly [string, number, number]> = [
 function readAutoPlayPref(): boolean {
   if (typeof window === "undefined") return false;
   try {
-    // v6.9.5：首次打开桌面端 / 网页版统一直接进入暖白工作台，深色星点开屏动画改为手动开启或点击「欣赏开屏动画」重播
+    // 每次打开都播放花花星点开屏动画（可在设置里关闭）
     const raw = window.localStorage.getItem(SPLASH_AUTOPLAY_KEY);
-    return raw === "1";
+    return raw !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -68,6 +72,9 @@ interface SplashStoreState {
   active: boolean;
   replayMode: boolean;
   runId: number;
+  /** 从哪个时间点开始播放（退出登录后直接回到星空登录镜头） */
+  startAt: number;
+  showLogin: () => void;
   autoPlayEnabled: boolean;
   setAutoPlayEnabled: (enabled: boolean) => void;
   replaySplash: () => void;
@@ -83,6 +90,9 @@ export const useSplashStore = create<SplashStoreState>((set) => {
     active: coldOk,
     replayMode: false,
     runId: coldOk ? 1 : 0,
+    startAt: 0,
+    showLogin: () =>
+      set((st) => (st.active ? st : { active: true, replayMode: false, startAt: LOGIN_SHOT_AT, runId: st.runId + 1 })),
     autoPlayEnabled,
     setAutoPlayEnabled: (enabled: boolean) => {
       try {
@@ -96,6 +106,7 @@ export const useSplashStore = create<SplashStoreState>((set) => {
       set((st) => ({
         active: true,
         replayMode: true,
+        startAt: 0,
         runId: st.runId + 1,
       })),
     closeSplash: () => set({ active: false, replayMode: false }),
@@ -213,6 +224,9 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
   const replayMode = useSplashStore((s) => s.replayMode);
   const runId = useSplashStore((s) => s.runId);
   const closeSplash = useSplashStore((s) => s.closeSplash);
+  const startAt = useSplashStore((s) => s.startAt);
+  const startAtRef = useRef(startAt);
+  startAtRef.current = startAt;
 
   const connUser = useConn((s) => s.user);
   const membership = useSession((s) => s.membership);
@@ -395,7 +409,8 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
     leavingRef.current = false;
     setLeaving(false);
     setInteractiveLogin(false);
-    timelineRef.current = { t: 0, holdClock: 0, wasWaitingLogin: false };
+    const t0 = !replayModeRef.current && phaseRef.current === "needs-login" ? startAtRef.current : 0;
+    timelineRef.current = { t: t0, holdClock: 0, wasWaitingLogin: t0 > 0 };
 
     const wrapEl = wrapRef.current;
     const stageEl = stageRef.current;
@@ -445,22 +460,6 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
     const OX = 460;
     const OY = 410;
     const PASS_LEN = 10;
-
-    const BGC = document.createElement("canvas");
-    BGC.width = 1280;
-    BGC.height = 720;
-    {
-      const c = BGC.getContext("2d");
-      if (c) {
-        c.fillStyle = `rgb(${V.bg[0]},${V.bg[1]},${V.bg[2]})`;
-        c.fillRect(0, 0, 1280, 720);
-        const vg = c.createRadialGradient(640, 340, 80, 640, 340, 760);
-        vg.addColorStop(0, "rgba(60,24,40,.32)");
-        vg.addColorStop(1, "rgba(0,0,0,.45)");
-        c.fillStyle = vg;
-        c.fillRect(0, 0, 1280, 720);
-      }
-    }
 
     const DUST = Array.from({ length: 120 }, (_, i) => {
       const r = rng(i * 17 + 3);
@@ -1040,7 +1039,8 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
       const ambientT = tNow + holdClock;
       ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = 1;
-      ctx.drawImage(BGC, 0, 0);
+      // 底色交给整屏背景（铺满任意屏幕比例，不再出现上下/左右的暗边）
+      ctx.clearRect(0, 0, 1280, 720);
 
       ctx.globalCompositeOperation = "lighter";
       ctx.fillStyle = "#ffc47a";
@@ -1456,6 +1456,13 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
     }
   };
 
+  // 开屏动画、登录、验证全程铺满整屏；进入工作台后还原窗口
+  const wantImmersive = form === "main" && (active || phase === "booting" || phase === "needs-login");
+  useEffect(() => {
+    if (form !== "main") return;
+    postDesktopShellMessage({ type: "window_immersive", on: wantImmersive });
+  }, [form, wantImmersive]);
+
   if (!active || form !== "main") return null;
 
   const skipLabel =
@@ -1727,6 +1734,16 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
               {skipLabel}
             </button>
           )}
+          {hasCustomWindowChrome() && (
+            <>
+              <button type="button" className="hh-sd-pill hh-sd-pill--icon" onClick={windowMinimize} title="最小化" aria-label="最小化">
+                <Minus size={14} strokeWidth={1.8} />
+              </button>
+              <button type="button" className="hh-sd-pill hh-sd-pill--icon hh-sd-pill--close" onClick={windowClose} title="关闭" aria-label="关闭">
+                <X size={14} strokeWidth={1.8} />
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -1736,7 +1753,7 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
           <div className="hh-sd-auth-card">
             <div className="hh-sd-auth-head">
               <div className="hh-sd-auth-title">登录花花工具箱</div>
-              <div className="hh-sd-auth-sub">身份核验通过后将自动为你载入创作工作台</div>
+              <div className="hh-sd-auth-sub">微信扫码或账号密码，登录后自动进入工作台</div>
             </div>
             <AuthCard />
           </div>

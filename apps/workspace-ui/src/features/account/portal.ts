@@ -1,5 +1,6 @@
 import { ApiError } from "@/core/api";
-import { apiBase, resolveClientMachineId, useConn, STORAGE_CLOUD_LEASE_KEY, type AuthUser } from "@/core/conn";
+import { apiBase, DEFAULT_OFFICIAL_CLOUD_URL, resolveClientMachineId, useConn, STORAGE_CLOUD_LEASE_KEY, type AuthUser } from "@/core/conn";
+import { openExternalUrl } from "@/core/desktop";
 import { clearCloudSession } from "./singleDevice";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
@@ -60,6 +61,18 @@ export function resolvePortalBaseUrl(overrideUrl = ""): string {
   const base = apiBase();
   if (base) return base;
   return normalizeUrl(location.origin);
+}
+
+/** 注册统一走网页注册页（网页端与桌面端共用一套账号）：本机内核时用官方云端地址 */
+export function registerPageUrl(): string {
+  const host = typeof location !== "undefined" ? location.hostname.toLowerCase() : "";
+  const loopback = host === "127.0.0.1" || host === "localhost" || host === "::1";
+  const base = apiBase() || (loopback && DEFAULT_OFFICIAL_CLOUD_URL ? DEFAULT_OFFICIAL_CLOUD_URL : location.origin);
+  return normalizeUrl(base) + "/website/register.html?from=app";
+}
+
+export function openRegisterPage() {
+  openExternalUrl(registerPageUrl());
 }
 
 /** 在浏览器新窗口打开网页门户 */

@@ -556,6 +556,7 @@ namespace HuahuaToolboxV6
             bootSplash = new WarmBootSplashPanel(AppDomain.CurrentDomain.BaseDirectory)
             {
                 Dock = DockStyle.Fill,
+                Stardust = customChromeActive,
                 StatusText = adminOnlyMode
                     ? "正在唤醒花花后台…"
                     : (yingceOnlyMode ? "正在启动…" : "正在启动…")
@@ -610,6 +611,8 @@ namespace HuahuaToolboxV6
                 {
                     EnsureLeaveReminderHost();
                 }
+                // 主窗口一打开就铺满整屏播放星点开屏动画；网页进入工作台后会通知还原窗口。
+                if (customChromeActive) SetImmersiveFullscreen(true);
                 await BootLocalCoreAndWebViewAsync();
             };
             FormClosing += delegate
@@ -1997,6 +2000,12 @@ namespace HuahuaToolboxV6
                     case "window_close":
                         BeginInvoke(new Action(delegate { if (!IsDisposed) Close(); }));
                         break;
+                    case "window_immersive":
+                    {
+                        bool on = JsonHelper.GetBool(root, "on", true);
+                        BeginInvoke(new Action(delegate { SetImmersiveFullscreen(on); }));
+                        break;
+                    }
                     case "window_drag":
                         BeginCustomChromeDrag();
                         break;
@@ -2039,6 +2048,16 @@ namespace HuahuaToolboxV6
                         string requestId = JsonHelper.GetString(root, "requestId", "");
                         CoreWebView2 sourceCore = sender as CoreWebView2;
                         PushNativeCapabilities(requestId, sourceCore);
+                        break;
+                    }
+                    case "open_external_url":
+                    {
+                        string extUrl = JsonHelper.GetString(root, "url", "");
+                        if (extUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                            extUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                        {
+                            OpenUrlInDefaultBrowser(extUrl);
+                        }
                         break;
                     }
                     case "open_in_chrome":
@@ -2959,7 +2978,7 @@ namespace HuahuaToolboxV6
             NativeAppsLauncher.LxPreferDark = isDark;
             bool splashStillVisible = bootSplash != null && !bootSplash.IsDisposed && bootSplash.Visible;
             BackColor = splashStillVisible
-                ? WarmBootSplashPanel.WarmCream
+                ? bootSplash.BackColor
                 : (isDark ? Color.FromArgb(255, 13, 14, 19) : Color.FromArgb(255, 255, 252, 246));
             if (!splashStillVisible && webView != null && !webView.IsDisposed)
             {
@@ -3032,15 +3051,46 @@ namespace HuahuaToolboxV6
                 Screen scr = Screen.FromHandle(Handle);
                 Rectangle wa = scr.WorkingArea;
                 Rectangle sb = scr.Bounds;
-                MaximizedBounds = new Rectangle(wa.X - sb.X, wa.Y - sb.Y, wa.Width, wa.Height);
+                MaximizedBounds = immersiveActive
+                    ? new Rectangle(0, 0, sb.Width, sb.Height)
+                    : new Rectangle(wa.X - sb.X, wa.Y - sb.Y, wa.Width, wa.Height);
             }
             catch { }
             Padding want = WindowState == FormWindowState.Normal ? new Padding(CustomChromeResizeGrip) : Padding.Empty;
             if (Padding != want) Padding = want;
         }
 
+        private bool immersiveActive;
+        private bool immersiveWasMaximized;
+
+        /// <summary>
+        /// 开屏动画 / 登录 / 验证阶段铺满整块屏幕（盖住任务栏）；进入工作台后还原成之前的窗口大小。
+        /// </summary>
+        private void SetImmersiveFullscreen(bool on)
+        {
+            if (IsDisposed || !customChromeActive) return;
+            if (on == immersiveActive) return;
+            if (on)
+            {
+                immersiveWasMaximized = WindowState == FormWindowState.Maximized;
+                immersiveActive = true;
+                if (WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
+                UpdateCustomChromeLayout();
+                WindowState = FormWindowState.Maximized;
+            }
+            else
+            {
+                immersiveActive = false;
+                WindowState = FormWindowState.Normal;
+                UpdateCustomChromeLayout();
+                if (immersiveWasMaximized) WindowState = FormWindowState.Maximized;
+            }
+            UpdateCustomChromeLayout();
+        }
+
         private void ToggleCustomChromeMaximize()
         {
+            if (immersiveActive) return;
             if (IsDisposed) return;
             if (WindowState == FormWindowState.Maximized)
             {
@@ -4647,6 +4697,68 @@ namespace HuahuaToolboxV6
         // 暖白首屏（v6.9.5）：奶油暖白底 + 柔和金橙光晕 + 花花品牌徽标 + 金色进度条，与工作台浅色外观完全一致，首次打开不再出现深色闪屏。
         internal static readonly Color WarmCream = Color.FromArgb(255, 255, 252, 246);
 
+        // 星点夜空底色：与网页里的花花星点开屏动画同色，网页接管时不闪屏。
+        internal static readonly Color StardustNight = Color.FromArgb(255, 20, 9, 22);
+        private bool stardust;
+        private float[] starX, starY, starR, starPhase;
+
+        /// <summary>主窗口用星点夜空启动页（随后无缝衔接网页里的星点开屏动画）。</summary>
+        public bool Stardust
+        {
+            get { return stardust; }
+            set
+            {
+                stardust = value;
+                BackColor = value ? StardustNight : WarmCream;
+                Invalidate();
+            }
+        }
+
+        private void EnsureStars()
+        {
+            if (starX != null) return;
+            var rnd = new Random(20260512);
+            int n = 320;
+            starX = new float[n]; starY = new float[n]; starR = new float[n]; starPhase = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                starX[i] = (float)rnd.NextDouble();
+                starY[i] = (float)rnd.NextDouble();
+                starR[i] = 0.6f + (float)(rnd.NextDouble() * rnd.NextDouble()) * 2.2f;
+                starPhase[i] = (float)(rnd.NextDouble() * Math.PI * 2);
+            }
+        }
+
+        private void PaintStardust(Graphics g, int w, int h)
+        {
+            g.Clear(StardustNight);
+            if (w <= 0 || h <= 0) return;
+            EnsureStars();
+            DrawSoftGlow(g, w * 0.5f, h * 0.46f, Math.Max(w, h) * 0.42f, Color.FromArgb(40, 255, 170, 90));
+            float t = tickCount * 0.028f;
+            float fadeIn = (float)Math.Min(1.0, t / 0.8);
+            for (int i = 0; i < starX.Length; i++)
+            {
+                double tw = 0.55 + 0.45 * Math.Sin(t * 2.2 + starPhase[i]);
+                int a = (int)(235 * tw * fadeIn);
+                if (a <= 4) continue;
+                float r = starR[i];
+                using (var b = new SolidBrush(Color.FromArgb(a, 255, 214, 160)))
+                {
+                    g.FillEllipse(b, starX[i] * w - r, starY[i] * h - r, r * 2f, r * 2f);
+                }
+            }
+            if (isError || !string.IsNullOrEmpty(statusText))
+            {
+                using (var f = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Regular))
+                using (var br = new SolidBrush(isError ? Color.FromArgb(255, 255, 150, 140) : Color.FromArgb(150, 255, 226, 190)))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.DrawString(statusText, f, br, new RectangleF(24f, h - 70f, w - 48f, 24f), sf);
+                }
+            }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -4656,6 +4768,11 @@ namespace HuahuaToolboxV6
 
             int w = ClientSize.Width;
             int h = ClientSize.Height;
+            if (stardust)
+            {
+                PaintStardust(g, w, h);
+                return;
+            }
             g.Clear(WarmCream);
             if (w <= 0 || h <= 0) return;
 

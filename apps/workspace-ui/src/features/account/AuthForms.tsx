@@ -19,7 +19,7 @@ import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
 import { Alert, Button, Checkbox, Field, FormGrid, Input, PasswordInput, Spinner, toast } from "@/ui";
 import { loadSavedLogin, saveLogin } from "@/core/desktop";
-import { completeAuthLogin, extractAuthToken, openWebPortalEntry, remoteJson } from "./portal";
+import { completeAuthLogin, extractAuthToken, openRegisterPage, openWebPortalEntry, remoteJson } from "./portal";
 import { saveCloudSession } from "./singleDevice";
 import s from "./account.module.css";
 
@@ -156,7 +156,7 @@ function handlePostLoginAdminHint(_forceOpenAdmin = false) {
 }
 
 /* ================================================================== 1. 账号登录 */
-export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
+export function PasswordForm({ onSuccess }: AuthFormProps) {
   const canSetupAdmin = false;
 
   const [setupAdminMode, setSetupAdminMode] = useState(false);
@@ -353,7 +353,7 @@ export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
           autoFocus
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          placeholder="请输入用户名、手机号或管理员账号"
+          placeholder="用户名或手机号"
           icon={<User />}
           autoComplete="username"
         />
@@ -362,7 +362,7 @@ export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
         <PasswordInput
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="请输入登录密码"
+          placeholder="登录密码"
           autoComplete="current-password"
         />
       </Field>
@@ -372,15 +372,9 @@ export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
         立即登录
       </Button>
 
-      <div className={s.formFooter}>
-        {onSwitchToRegister ? (
-          <button type="button" className={s.subtleLink} onClick={onSwitchToRegister}>
-            还没有账号？去注册
-          </button>
-        ) : (
+      {canSetupAdmin && (
+        <div className={s.formFooter}>
           <span />
-        )}
-        {canSetupAdmin && (
           <button
             type="button"
             className={s.subtleLinkAccent}
@@ -392,8 +386,8 @@ export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
             <KeyRound size={12} />
             首次设置管理员账号密码
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </form>
   );
 }
@@ -700,12 +694,15 @@ export function WechatLoginPanel({ onSuccess }: AuthFormProps) {
   if (wx && wx.status === "need_bind_phone") {
     return (
       <div className={s.stackSm}>
-        <Alert tone="accent" title={`微信「${wx.nickname || "微信用户"}」已扫码`}>
-          微信登录需同步绑定手机号。当前短信验证码通道暂未开通，请先使用「注册绑定」完成账号注册，或在短信网关开通后绑定。
+        <Alert tone="accent" title={`微信「${wx.nickname || "微信用户"}」还没有注册花花账号`}>
+          先用这个微信注册一下（会绑定手机号），注册完回来扫码就能登录。
         </Alert>
         <div className={s.formFooter}>
           <Button type="button" variant="ghost" size="sm" icon={<QrCode />} onClick={() => void generate()}>
             重新扫码
+          </Button>
+          <Button type="button" variant="primary" size="sm" icon={<ExternalLink />} onClick={openRegisterPage}>
+            去注册
           </Button>
         </div>
       </div>
@@ -732,7 +729,7 @@ export function WechatLoginPanel({ onSuccess }: AuthFormProps) {
         )}
         {polling && (
           <div className="hh-row hh-xs hh-muted">
-            <Spinner /> 请使用手机微信扫一扫确认登录…
+            <Spinner /> 打开手机微信扫一扫
           </div>
         )}
         <Button
@@ -745,10 +742,6 @@ export function WechatLoginPanel({ onSuccess }: AuthFormProps) {
         >
           {wx ? "刷新二维码" : "生成微信登录码"}
         </Button>
-      </div>
-      <div className={s.mutedNotice}>
-        <Info size={13} />
-        <span>微信登录需同步绑定手机号（短信验证码核验待短信通道开通后自动生效）</span>
       </div>
     </div>
   );
