@@ -37,6 +37,7 @@ export type RuntimeComponentKey =
   | "tts1"
   | "tts2"
   | "huahua-edit"
+  | "drama-roughcut"
   | "codex-edit";
 
 export type EmbeddedOverlayTarget =

@@ -191,7 +191,7 @@ interface RuntimeStatusSnapshot {
   activeTasks?: DownloadTask[];
 }
 
-type HubComponentKey = RuntimeComponentKey | "tts1" | "tts2" | "huahua-edit" | "pet-library" | "arcade";
+type HubComponentKey = RuntimeComponentKey | "tts1" | "tts2" | "huahua-edit" | "drama-roughcut" | "pet-library" | "arcade";
 
 interface ComponentMetaDef {
   key: HubComponentKey;
@@ -242,6 +242,14 @@ const RUNTIME_COMPONENTS: ComponentMetaDef[] = [
     icon: <Scissors size={16} />,
     pathPlaceholder: "例如：D:\\Apps\\huahua-edit 或 tools\\huahua-edit 目录",
     mirrorPlaceholder: "粘贴花花剪辑增强运行包 ZIP 镜像地址",
+  },
+  {
+    key: "drama-roughcut",
+    title: "语音识别粗剪包",
+    subtitle: "剧集粗剪用的本地语音识别：FunASR 中文 + Whisper 英文（含 runtime、models、roughcut.py）",
+    icon: <Scissors size={16} />,
+    pathPlaceholder: "例如：D:\\Apps\\drama-roughcut（含 roughcut.py）",
+    mirrorPlaceholder: "粘贴语音识别粗剪包 ZIP 下载地址",
   },
   {
     key: "yingce",

@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"huahua-toolbox/core-engine/internal/runtimehub"
 	"huahua-toolbox/core-engine/internal/timeline"
 )
 
@@ -251,7 +252,12 @@ func (s *Service) DiscoverEditingTools() EditingToolsEnvironment {
 	env.JianyingExe = timeline.DiscoverJianyingProExe()
 
 	// 1. drama-roughcut & overseas-roughcut
-	rcDir := findDirInRoots(roots, filepath.Join("tools", "drama-roughcut"), "drama-roughcut")
+	rcDir := ""
+	if hubDir, ok := runtimehub.ResolveRoughcutDir(); ok && isRegularFile(filepath.Join(hubDir, "roughcut.py")) {
+		rcDir = hubDir
+	} else {
+		rcDir = findDirInRoots(roots, filepath.Join("tools", "drama-roughcut"), "drama-roughcut")
+	}
 	if rcDir != "" {
 		pyExe := filepath.Join(rcDir, "runtime", "python.exe")
 		rcPy := filepath.Join(rcDir, "roughcut.py")

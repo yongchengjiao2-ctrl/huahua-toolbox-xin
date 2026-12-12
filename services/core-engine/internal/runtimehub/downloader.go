@@ -611,7 +611,7 @@ func (m *Manager) installFromStaging(comp, root, stagingDir, targetDir string) e
 		}
 		return nil
 
-	case ComponentHuahuaEdit, ComponentPetPack, ComponentArcade:
+	case ComponentHuahuaEdit, ComponentPetPack, ComponentArcade, ComponentRoughcut:
 		srcDir := unwrapSingleTopDir(stagingDir)
 		if err := os.MkdirAll(targetDir, 0o755); err != nil {
 			return fmt.Errorf("创建组件目标目录失败: %w", err)

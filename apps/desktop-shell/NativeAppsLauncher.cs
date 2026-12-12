@@ -2746,6 +2746,9 @@ namespace HuahuaToolboxV6
                 case "arcade":
                     description = "请选择单机怀旧游戏扩展包目录";
                     break;
+                case "drama-roughcut":
+                    description = "请选择语音识别粗剪包目录（需包含 roughcut.py、runtime、models）";
+                    break;
                 default:
                     return new FolderPickResult
                     {

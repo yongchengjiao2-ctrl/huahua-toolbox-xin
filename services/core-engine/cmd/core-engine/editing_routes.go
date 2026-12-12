@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -330,6 +331,41 @@ func registerEditingRoutes(mux *http.ServeMux, editSvc *editing.Service, licEng 
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
+	})
+
+	// Same as /roughcut/run (same access gate and billing), but runs in the background and
+	// reports progress through /api/v1/editing/jobs/detail so the UI can show a real progress bar.
+	mux.HandleFunc("/api/v1/editing/roughcut/start", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		var req editing.RoughCutRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "请求参数格式无效")
+			return
+		}
+		uid, ok := requireEditingActor(w, r, mode, "")
+		if !ok {
+			return
+		}
+		licReceipt, okGate := enforceFeatureAccessGate(w, r, licEng, uid, "editing.roughcut_run")
+		if !okGate {
+			return
+		}
+		job, err := editSvc.StartAsyncJob(uid, "roughcut", "正在准备粗剪…", func(ctx context.Context, update func(int, string, string, int, int, string)) (any, error) {
+			res, runErr := editSvc.RunDramaRoughCutWithProgress(ctx, uid, req, func(pct int, stage, logLine string) {
+				update(pct, stage, "", -1, 0, logLine)
+			})
+			finishFeatureAccessGate(licEng, licReceipt, runErr)
+			return res, runErr
+		})
+		if err != nil {
+			finishFeatureAccessGate(licEng, licReceipt, err)
+			writeEditingErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": job})
 	})
 
 	mux.HandleFunc("/api/v1/editing/roughcut/review-fix", func(w http.ResponseWriter, r *http.Request) {

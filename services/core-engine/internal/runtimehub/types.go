@@ -17,6 +17,8 @@ const (
 	ComponentLibVLC     = "libvlc"
 	ComponentPetPack    = "pet-library"
 	ComponentArcade     = "arcade"
+	// ComponentRoughcut is the local speech-recognition rough-cut pack (runtime\python.exe + roughcut.py + models/).
+	ComponentRoughcut = "drama-roughcut"
 )
 
 const (
@@ -57,7 +59,7 @@ const (
 )
 
 var (
-	ErrInvalidComponent   = errors.New("不支持的运行库组件（仅支持 ffmpeg / tts / tts1 / tts2 / yingce / lx-music / libvlc）")
+	ErrInvalidComponent   = errors.New("不支持的运行库组件（仅支持 ffmpeg / tts / tts1 / tts2 / yingce / lx-music / libvlc / drama-roughcut）")
 	ErrInvalidPath        = errors.New("运行库路径无效或不存在")
 	ErrInvalidURL         = errors.New("下载地址或服务端点 URL 非法")
 	ErrValidationFailed   = errors.New("运行库校验未通过")
@@ -152,6 +154,7 @@ type RuntimeStatusSnapshot struct {
 	LxMusic          *ComponentStatus            `json:"lxMusic,omitempty"`
 	LibVLC           *ComponentStatus            `json:"libvlc,omitempty"`
 	PetPack          *ComponentStatus            `json:"petPack,omitempty"`
+	Roughcut         *ComponentStatus            `json:"roughcut,omitempty"`
 	Arcade           *ComponentStatus            `json:"arcade,omitempty"`
 	Components       map[string]*ComponentStatus `json:"components"`
 	ActiveTasks      []*DownloadTask             `json:"activeTasks"`

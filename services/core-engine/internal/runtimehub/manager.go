@@ -132,6 +132,21 @@ func ResolveTTSRuntime() TTSRuntimeInfo {
 	return m.ResolveTTSRuntime()
 }
 
+// ResolveRoughcutDir returns the active speech-recognition rough-cut pack directory (contains roughcut.py).
+func ResolveRoughcutDir() (string, bool) {
+	m := DefaultManager()
+	if m == nil {
+		return "", false
+	}
+	m.mu.RLock()
+	st := m.components[ComponentRoughcut]
+	m.mu.RUnlock()
+	if st == nil || strings.TrimSpace(st.ActivePath) == "" {
+		return "", false
+	}
+	return st.ActivePath, true
+}
+
 // ResolveYingceDir returns the active Yingce Canvas directory from the global Manager.
 func ResolveYingceDir() (string, bool) {
 	m := DefaultManager()
@@ -206,6 +221,7 @@ func NewManager(opts ManagerOptions) (*Manager, error) {
 		ComponentYingce:  DefaultYingceMirrorURL,
 		ComponentLxMusic: "",
 		ComponentLibVLC:  "",
+		ComponentRoughcut: strings.TrimSpace(os.Getenv("HUAHUA_ROUGHCUT_PACK_URL")),
 	}
 	for k, v := range opts.DefaultMirrors {
 		if norm, ok := normalizeComponent(k); ok && strings.TrimSpace(v) != "" {
@@ -428,6 +444,7 @@ func (m *Manager) ScanAndDetect() *RuntimeStatusSnapshot {
 	lxMusicStatus := m.detectLxMusic(root, linkedCopy[ComponentLxMusic], activeCopy[ComponentLxMusic])
 	libvlcStatus := m.detectLibVLC(root, linkedCopy[ComponentLibVLC], activeCopy[ComponentLibVLC])
 	petPackStatus := m.detectPackDir(ComponentPetPack, "花花桌宠图集扩展包 (469 角色)", "pet-library", "catalog.json", root, linkedCopy[ComponentPetPack], activeCopy[ComponentPetPack])
+	roughcutStatus := m.detectPackDir(ComponentRoughcut, "语音识别粗剪包（FunASR 中文 + Whisper 英文）", "drama-roughcut", "roughcut.py", root, linkedCopy[ComponentRoughcut], activeCopy[ComponentRoughcut])
 	arcadeStatus := m.detectPackDir(ComponentArcade, "单机怀旧游戏库 (FC/街机扩展包)", "arcade", "", root, linkedCopy[ComponentArcade], activeCopy[ComponentArcade])
 
 	now := time.Now()
@@ -441,6 +458,7 @@ func (m *Manager) ScanAndDetect() *RuntimeStatusSnapshot {
 	libvlcStatus.UpdatedAt = now
 	petPackStatus.UpdatedAt = now
 	arcadeStatus.UpdatedAt = now
+	roughcutStatus.UpdatedAt = now
 
 	m.mu.Lock()
 	m.components[ComponentFFmpeg] = ffStatus
@@ -453,6 +471,7 @@ func (m *Manager) ScanAndDetect() *RuntimeStatusSnapshot {
 	m.components[ComponentLibVLC] = libvlcStatus
 	m.components[ComponentPetPack] = petPackStatus
 	m.components[ComponentArcade] = arcadeStatus
+	m.components[ComponentRoughcut] = roughcutStatus
 	m.ttsInfo = ttsInfo
 	m.lastScannedAt = now
 	snap := m.buildSnapshotLocked()
@@ -566,7 +585,7 @@ func (m *Manager) LinkExistingRuntimeWithEndpoint(component, targetPath, endpoin
 			LinkedAt: time.Now(),
 		}
 
-	case ComponentHuahuaEdit, ComponentPetPack, ComponentArcade:
+	case ComponentHuahuaEdit, ComponentPetPack, ComponentArcade, ComponentRoughcut:
 		if rawPath == "" {
 			return nil, fmt.Errorf("%w: 请提供本机组件目录路径", ErrInvalidPath)
 		}
@@ -577,6 +596,11 @@ func (m *Manager) LinkExistingRuntimeWithEndpoint(component, targetPath, endpoin
 		fi, sErr := os.Stat(cleanDir)
 		if sErr != nil || !fi.IsDir() {
 			return nil, fmt.Errorf("%w: 组件目录不存在或不是文件夹: %s", ErrInvalidPath, cleanDir)
+		}
+		if comp == ComponentRoughcut {
+			if _, mErr := os.Stat(filepath.Join(cleanDir, "roughcut.py")); mErr != nil {
+				return nil, fmt.Errorf("%w: 所选文件夹里没有 roughcut.py，请选择粗剪包根目录（含 runtime、models、roughcut.py）", ErrInvalidPath)
+			}
 		}
 		rec = linkedRecord{
 			Path:     cleanDir,
@@ -1166,6 +1190,7 @@ func (m *Manager) buildSnapshotLocked() *RuntimeStatusSnapshot {
 		LibVLC:           comps[ComponentLibVLC],
 		PetPack:          comps[ComponentPetPack],
 		Arcade:           comps[ComponentArcade],
+		Roughcut:         comps[ComponentRoughcut],
 		Components:       comps,
 		ActiveTasks:      tasks,
 	}
@@ -2222,6 +2247,8 @@ func normalizeComponent(raw string) (string, bool) {
 		return ComponentPetPack, true
 	case "arcade", "games", "arcade-pack":
 		return ComponentArcade, true
+	case "drama-roughcut", "roughcut", "asr", "roughcut-asr":
+		return ComponentRoughcut, true
 	default:
 		return "", false
 	}

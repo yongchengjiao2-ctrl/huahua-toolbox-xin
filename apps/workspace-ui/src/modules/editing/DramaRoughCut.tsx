@@ -16,7 +16,7 @@ import {
   Subtitles,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
-import { api } from "@/core/api";
+import { api, errMsg } from "@/core/api";
 import { copyText } from "@/core/format";
 import { navigate } from "@/core/router";
 import { useSession } from "@/core/session";
@@ -29,6 +29,7 @@ import {
   Input,
   PageHeader,
   Panel,
+  Progress,
   Select,
   Switch,
   Table,
@@ -53,6 +54,7 @@ import { openInExplorer } from "@/core/desktop";
 import { SandboxPathInput, SCRIPT_FILE_FILTERS } from "./SandboxPathInput";
 import { buildSubtitlePreviewCss } from "./SubtitleStyleStudio";
 import { TaskStatusPanel } from "./TaskStatusPanel";
+import { RoughCutEnvCard, type RoughCutEnvState } from "./RoughCutEnvCard";
 import { useEditTask } from "./useEditTask";
 import s from "./editing.module.css";
 import w from "./DramaRoughCut.module.css";
@@ -737,6 +739,15 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
   const refreshMembership = useSession((st) => st.refreshMembership);
 
   const task = useEditTask();
+  const [envState, setEnvState] = useState<RoughCutEnvState>({ loaded: false, ffmpegReady: true, zhReady: false, enReady: false });
+  const [runJob, setRunJob] = useState<{ id: string; status: string; progress: number; stage: string; logs?: string[]; startedAt: number } | null>(null);
+  const [runNow, setRunNow] = useState(Date.now());
+  useEffect(() => {
+    if (!runJob?.id) return;
+    setRunNow(Date.now());
+    const t = window.setInterval(() => setRunNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [runJob?.id]);
 
   const mode = roughCut.mode || "domestic";
   const sess = roughCut.session;
@@ -892,12 +903,32 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
       key,
       label,
       async () => {
-        const r = await api<any>("/api/v1/editing/roughcut/run", {
-          method: "POST",
-          body: payload,
-        });
-        if (!inspectOnly) refreshMembership().catch(() => undefined);
-        return r;
+        if (inspectOnly) {
+          return api<any>("/api/v1/editing/roughcut/run", { method: "POST", body: payload });
+        }
+        // 正式粗剪走后台任务，实时显示进度
+        const started = await api<{ job: any }>("/api/v1/editing/roughcut/start", { method: "POST", body: payload });
+        const id = started?.job?.id;
+        if (!id) throw new Error("粗剪任务没有启动");
+        const begin = Date.now();
+        setRunJob({ id, status: "running", progress: 0, stage: started.job.stage || "正在准备粗剪…", startedAt: begin });
+        let job = started.job;
+        try {
+          while (job && (job.status === "queued" || job.status === "running")) {
+            await new Promise((r) => window.setTimeout(r, 800));
+            const d = await api<{ job: any }>(`/api/v1/editing/jobs/detail?jobId=${encodeURIComponent(id)}`).catch(() => null);
+            if (d?.job) {
+              job = d.job;
+              setRunJob({ id, status: "running", progress: job.progress || 0, stage: job.stage || "", logs: job.logs, startedAt: begin });
+            }
+          }
+        } finally {
+          refreshMembership().catch(() => undefined);
+        }
+        setRunJob(null);
+        if (job?.status === "cancelled") throw new Error("已取消粗剪");
+        if (job?.status !== "completed") throw new Error(job?.error || "粗剪失败");
+        return job.result;
       },
       {
         success: (r) => {
@@ -1214,7 +1245,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
         })}
       </nav>
 
-      <TaskStatusPanel task={task} />
+      {!runJob && <TaskStatusPanel task={task} />}
 
       <section className={w.body}>
         {step === 1 && (
@@ -1513,7 +1544,34 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
               </div>
             </div>
 
+            <RoughCutEnvCard bilingual={bilingual} onState={setEnvState} />
+
+            {runJob && (
+              <div className={w.runCard}>
+                <div className={w.runTop}>
+                  <Sparkles size={16} />
+                  <b>{runJob.stage || "正在粗剪…"}</b>
+                  <span className={w.runPct}>{Math.round(runJob.progress)}%</span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      void api("/api/v1/editing/jobs/cancel", { method: "POST", body: { jobId: runJob.id } }).catch((e) => toast.error(errMsg(e)))
+                    }
+                  >
+                    取消
+                  </Button>
+                </div>
+                <Progress value={runJob.progress} indeterminate={runJob.progress <= 0} />
+                <div className={w.runMeta}>
+                  <span>{(runJob.logs || []).filter((l) => !/^[A-Z_]+=/.test(l)).slice(-1)[0] || ""}</span>
+                  <span>已用时 {Math.max(0, Math.floor((runNow - runJob.startedAt) / 1000))} 秒</span>
+                </div>
+              </div>
+            )}
+
             <div className={w.runBar}>
+              {envState.loaded && !envState.ffmpegReady && <span className="hh-xs hh-muted">先安装 FFmpeg 才能开始粗剪</span>}
               <Button
                 icon={<Search />}
                 loading={task.isBusy("inspect")}
@@ -1526,6 +1584,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
                 size="lg"
                 icon={<Sparkles />}
                 loading={task.isBusy("run")}
+                disabled={envState.loaded && !envState.ffmpegReady}
                 onClick={() => void executeRoughCut(false)}
               >
                 {sess ? "重新粗剪" : "开始粗剪"}

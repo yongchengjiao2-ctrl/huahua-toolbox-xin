@@ -67,6 +67,11 @@ func (s *Service) RunDramaRoughCut(ctx context.Context, userID string, req Rough
 	return s.runDramaRoughCutInternal(ctx, userID, req, nil)
 }
 
+// RunDramaRoughCutWithProgress is RunDramaRoughCut with stage/percent callbacks for background jobs.
+func (s *Service) RunDramaRoughCutWithProgress(ctx context.Context, userID string, req RoughCutRequest, onProgress func(pct int, stage, logLine string)) (*RoughCutResponse, error) {
+	return s.runDramaRoughCutInternal(ctx, userID, req, onProgress)
+}
+
 func (s *Service) runDramaRoughCutInternal(
 	ctx context.Context,
 	userID string,
@@ -345,6 +350,9 @@ func (s *Service) runDramaRoughCutInternal(
 		}
 		aligned, review = AlignRoughCutDialogues(extracted, cues, totalMediaMs, false)
 	}
+	if onProgress != nil {
+		onProgress(80, "台词对齐完成，正在生成字幕…", fmt.Sprintf("已对齐 %d 条，待核对 %d 条", len(aligned), len(review)))
+	}
 
 	now := time.Now()
 	sess := &RoughCutSession{
@@ -386,6 +394,9 @@ func (s *Service) runDramaRoughCutInternal(
 	var builtProj *EditProject
 	var draftRes *timeline.JianyingExportResult
 	if req.CreateEditProject || absExportParent != "" {
+		if onProgress != nil {
+			onProgress(90, "正在写入剪映草稿…", "")
+		}
 		builtProj, draftRes, err = s.buildTimelineFromRoughCut(userID, sess, probedChapters, req.CreateEditProject, req.ExportDraftDir, req.CanvasWidth, req.CanvasHeight, req.SubtitleStyle)
 		if err != nil {
 			// Defer will automatically refund 100% of reserved credits!
