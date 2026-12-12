@@ -104,9 +104,8 @@ export function CatPeek({ width = 96, className }: { width?: number; className?:
   );
 }
 
-/** 小猫插画（空状态 / 加载 / 引导）：坐着的线条小猫，sleepy 时眯眼 */
+/** 空状态 / 引导插画：统一使用品牌 logo（mood 参数保留以兼容旧调用） */
 export function HuahuaCat({
-  mood = "happy",
   className,
   size = 72,
 }: {
@@ -114,28 +113,18 @@ export function HuahuaCat({
   className?: string;
   size?: number;
 }) {
+  const src = size <= 40 ? "/brand/huahua-face-64.png" : size <= 96 ? "/brand/huahua-face-128.png" : "/brand/huahua-face-256.png";
   return (
-    <svg className={clsx("hh-cat-art", className)} viewBox="0 0 80 84" width={size} height={size} aria-hidden="true">
-      <g fill="none" stroke="var(--accent)" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round">
-        <path d="M24 46 Q15 64 22 78 L58 78 Q65 64 56 46" fill="var(--accent-soft, #eef1ff)" />
-        <path d="M57 74 Q76 76 71 60 Q69 54 64 56" />
-        <path d="M33 78 v-7 M47 78 v-7" opacity={0.6} />
-      </g>
-      <g transform="translate(8 0) scale(1)">
-        {mood === "sleepy" ? (
-          <g fill="none" stroke="var(--accent)" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
-            <path
-              d="M15 27 L13 11 L25 19 Q32 16.5 39 19 L51 11 L49 27 Q53 34 50 42 Q45 52 32 52 Q19 52 14 42 Q11 34 15 27 Z"
-              fill="#fff"
-            />
-            <path d="M21.5 35 q3 2.5 6 0 M36.5 35 q3 2.5 6 0" />
-            <path d="M30 40 h4 l-2 2.2 z" fill="var(--accent)" strokeWidth={1.6} />
-          </g>
-        ) : (
-          <CatFacePaths stroke="var(--accent)" fill="#fff" sw={2.6} />
-        )}
-      </g>
-    </svg>
+    <img
+      className={clsx("hh-cat-art", className)}
+      src={src}
+      alt=""
+      aria-hidden="true"
+      width={size}
+      height={size}
+      draggable={false}
+      style={{ display: "block", objectFit: "contain", borderRadius: "24%" }}
+    />
   );
 }
 

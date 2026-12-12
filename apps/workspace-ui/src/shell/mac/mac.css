@@ -1158,3 +1158,14 @@ button.hh-topbar__space:hover { background: rgba(255, 255, 255, 0.75); color: va
 }
 .hh-page-actions__slot { display: contents; }
 .hh-topbar__right .hh-page-actions:not(:has(.hh-page-actions__slot > *)) + .hh-topbar__divider { display: none; }
+
+/* 顶栏中屏适配：元素不换行、不被挤压；放不下时由 useTopbarFit 逐级收紧 */
+.hh-topbar__right > * { flex-shrink: 0; }
+.hh-topbar__upgrade,
+.hh-topbar__login,
+.hh-topbar__right .hh-page-actions .hh-btn { white-space: nowrap; flex-shrink: 0; }
+.hh-topbar--fit1 .hh-page-actions .hh-btn:has(> svg) > span:not(.hh-btn__spinner) { display: none; }
+.hh-topbar--fit1 .hh-page-actions .hh-btn:has(> svg) { padding-left: 9px; padding-right: 9px; }
+.hh-topbar--fit2 .hh-topbar__upgrade > span { display: none; }
+.hh-topbar--fit2 .hh-topbar__upgrade { padding: 0 10px; }
+.hh-topbar--fit2 .hh-topbar__divider { margin: 0 3px; }

@@ -128,15 +128,16 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 			return
 		}
 		var req struct {
-			Variant string `json:"variant"`
-			Cancel  bool   `json:"cancel"`
+			Variant   string `json:"variant"`
+			TargetDir string `json:"targetDir"`
+			Cancel    bool   `json:"cancel"`
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req)
 		if req.Cancel {
 			writeJSONResp(w, http.StatusOK, s.CancelVSRInstall())
 			return
 		}
-		st, err := s.StartVSRInstall(req.Variant)
+		st, err := s.StartVSRInstall(req.Variant, req.TargetDir)
 		if err != nil {
 			writeCreationErr(w, err)
 			return

@@ -38,7 +38,10 @@ type VSRInstallStatus struct {
 	Progress   float64 `json:"progress"` // 0..100
 	Message    string  `json:"message"`
 	Dir        string  `json:"dir"`
-	StartedAt  string  `json:"startedAt,omitempty"`
+	// TargetDir 本次安装用户选择的位置；DefaultDir 未选择时的默认位置（界面里展示给用户）。
+	TargetDir  string `json:"targetDir,omitempty"`
+	DefaultDir string `json:"defaultDir,omitempty"`
+	StartedAt  string `json:"startedAt,omitempty"`
 }
 
 var (
@@ -63,8 +66,27 @@ func vsrSetStatus(fn func(st *VSRInstallStatus)) {
 // VSRInstallState returns a snapshot of the install job.
 func (s *Service) VSRInstallState() VSRInstallStatus {
 	vsrJobMu.Lock()
-	defer vsrJobMu.Unlock()
-	return vsrJob
+	st := vsrJob
+	vsrJobMu.Unlock()
+	st.DefaultDir = vsrComponentsBase(s)
+	return st
+}
+
+// vsrInstallBase 把用户选择的目录变成实际安装根目录：始终放进单独的 HuahuaComponents 子目录，
+// 避免直接把几 GB 文件散落在盘符根目录。
+func vsrInstallBase(s *Service, targetDir string) (string, error) {
+	targetDir = strings.TrimSpace(targetDir)
+	if targetDir == "" {
+		return vsrComponentsBase(s), nil
+	}
+	if !filepath.IsAbs(targetDir) {
+		return "", fmt.Errorf("%w: 安装位置必须是完整路径", ErrCreationBadInput)
+	}
+	clean := filepath.Clean(targetDir)
+	if !strings.EqualFold(filepath.Base(clean), "HuahuaComponents") {
+		clean = filepath.Join(clean, "HuahuaComponents")
+	}
+	return clean, nil
 }
 
 var vsrVariants = []string{"nvidia-cuda-12.8", "nvidia-cuda-12.6", "nvidia-cuda-11.8", "directml", "cpu"}
@@ -145,7 +167,7 @@ func vsrMirror(u string) string {
 }
 
 // StartVSRInstall launches the background download + extract job (local mode only).
-func (s *Service) StartVSRInstall(variant string) (VSRInstallStatus, error) {
+func (s *Service) StartVSRInstall(variant, targetDir string) (VSRInstallStatus, error) {
 	if s.mode == "server" {
 		return VSRInstallStatus{}, fmt.Errorf("%w: 云端模式不安装本机 VSR", ErrCreationForbidden)
 	}
@@ -162,6 +184,13 @@ func (s *Service) StartVSRInstall(variant string) (VSRInstallStatus, error) {
 	if !ok {
 		return VSRInstallStatus{}, fmt.Errorf("%w: 不支持的 VSR 版本 %s", ErrCreationBadInput, variant)
 	}
+	base, err := vsrInstallBase(s, targetDir)
+	if err != nil {
+		return VSRInstallStatus{}, err
+	}
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return VSRInstallStatus{}, fmt.Errorf("%w: 无法在所选位置创建目录：%v", ErrCreationBadInput, err)
+	}
 	vsrJobMu.Lock()
 	switch vsrJob.State {
 	case "resolving", "downloading", "extracting":
@@ -171,12 +200,12 @@ func (s *Service) StartVSRInstall(variant string) (VSRInstallStatus, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	vsrCancel = cancel
-	vsrJob = VSRInstallStatus{State: "resolving", Variant: variant, Message: "正在查找安装包", StartedAt: time.Now().Format(time.RFC3339)}
+	vsrJob = VSRInstallStatus{State: "resolving", Variant: variant, TargetDir: base, Message: "正在查找安装包", StartedAt: time.Now().Format(time.RFC3339)}
 	st := vsrJob
 	vsrJobMu.Unlock()
 
 	go func() {
-		dir, err := s.runVSRInstall(ctx, variant)
+		dir, err := s.runVSRInstall(ctx, variant, base)
 		vsrSetStatus(func(st *VSRInstallStatus) {
 			if err != nil {
 				st.State = "error"
@@ -203,7 +232,7 @@ func (s *Service) CancelVSRInstall() VSRInstallStatus {
 	return s.VSRInstallState()
 }
 
-func (s *Service) runVSRInstall(ctx context.Context, variant string) (string, error) {
+func (s *Service) runVSRInstall(ctx context.Context, variant, base string) (string, error) {
 	client := &http.Client{Timeout: 0}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/"+vsrUpstreamRepo+"/releases?per_page=15", nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -238,7 +267,6 @@ func (s *Service) runVSRInstall(ctx context.Context, variant string) (string, er
 		st.Message = "正在下载"
 	})
 
-	base := vsrComponentsBase(s)
 	dlDir := filepath.Join(base, "_downloads")
 	if err := os.MkdirAll(dlDir, 0o755); err != nil {
 		return "", err

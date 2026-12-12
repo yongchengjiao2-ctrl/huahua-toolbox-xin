@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Check, ChevronDown, Crown, ChevronRight, ExternalLink, LayoutGrid, LogIn, MessageCircle, Settings, Star } from "lucide-react";
 import { useConn } from "@/core/conn";
 import { isInDesktopShell, openDetachedTool } from "@/core/desktop";
@@ -23,7 +23,58 @@ import { useTrialInfo } from "@/features/account/trial";
  * 单行顶栏：左侧「空间 › 当前工具 ▾」（同空间工具用下拉框切换），右侧页面操作 + 少量图标。
  * 原先的板块切换条、页面大标题与描述、今日已赚、台前调度等按钮都收进下拉框或控制中心。
  */
+/**
+ * 顶栏放不下时逐级收紧：先把页面操作按钮收成图标（保留悬停提示），再把会员胶囊收成图标。
+ * 按实际宽度测量，宽屏保持完整文字。
+ */
+function useTopbarFit() {
+  const ref = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const levels = ["hh-topbar--fit1", "hh-topbar--fit2"];
+    let raf = 0;
+    const fits = () => {
+      const right = el.querySelector<HTMLElement>(".hh-topbar__right");
+      const crumbs = el.querySelector<HTMLElement>(".hh-topbar__crumbs");
+      if (!right || !crumbs) return true;
+      const cs = getComputedStyle(el);
+      const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const actions = el.querySelector<HTMLElement>(".hh-page-actions");
+      if (actions && actions.scrollWidth > actions.clientWidth + 1) return false;
+      return right.scrollWidth + Math.min(crumbs.scrollWidth, 200) + 16 <= avail;
+    };
+    const fit = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        // 给页面操作按钮补上悬停提示（收成图标后仍能看到名称）
+        el.querySelectorAll<HTMLButtonElement>(".hh-page-actions .hh-btn").forEach((b) => {
+          if (!b.title && b.textContent?.trim()) b.title = b.textContent.trim();
+        });
+        levels.forEach((c) => el.classList.remove(c));
+        for (const c of levels) {
+          if (fits()) break;
+          el.classList.add(c);
+        }
+      });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    const actions = el.querySelector(".hh-page-actions");
+    const mo = new MutationObserver(fit);
+    if (actions) mo.observe(actions, { childList: true, subtree: true, characterData: true });
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, []);
+  return ref;
+}
+
 export function MacTopBar() {
+  const topbarRef = useTopbarFit();
   const trial = useTrialInfo();
   const deskView = useDesk((s) => s.view);
   const focusedId = useWindows((s) => s.focusedId);
@@ -76,7 +127,7 @@ export function MacTopBar() {
   const ToolIcon = focusedTool?.Icon;
 
   return (
-    <header className="hh-header hh-topbar" onMouseDown={startWindowDrag}>
+    <header ref={topbarRef} className="hh-header hh-topbar" onMouseDown={startWindowDrag}>
       <div className="hh-topbar__crumbs">
         {deskView === "settings" && !focusedTool ? (
           <span className="hh-topbar__title">后台设置</span>

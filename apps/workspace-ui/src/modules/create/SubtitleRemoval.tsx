@@ -34,6 +34,9 @@ interface InstallStatus {
   bytesTotal: number;
   progress: number;
   message: string;
+  dir?: string;
+  targetDir?: string;
+  defaultDir?: string;
 }
 
 interface JobItem {
@@ -97,6 +100,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
   const [starting, setStarting] = useState(false);
   const [previewPath, setPreviewPath] = useState("");
   const [previewErr, setPreviewErr] = useState(false);
+  const [installDir, setInstallDir] = useSessionState<string>("sub:vsrInstallDir", "");
 
   const ready = Boolean(probe?.available && probe?.pythonPath);
   const installing = Boolean(install && ACTIVE_INSTALL.has(install.state));
@@ -178,10 +182,23 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
 
   const startInstall = async () => {
     try {
-      setInstall(await api.post<InstallStatus>("/api/v1/creation/vsr/install", { variant }));
+      let dir = installDir;
+      if (!dir) {
+        // 安装前先让用户选择放在哪个盘 / 哪个文件夹
+        const res = await pickFolder({ title: "选择去字幕组件安装到哪里（建议 D 盘等空间充足的盘）" });
+        if (!res.ok || !res.path) return;
+        dir = res.path;
+        setInstallDir(dir);
+      }
+      setInstall(await api.post<InstallStatus>("/api/v1/creation/vsr/install", { variant, targetDir: dir }));
     } catch (e) {
       toast.error(errMsg(e));
     }
+  };
+
+  const chooseInstallDir = async () => {
+    const res = await pickFolder({ title: "选择去字幕组件的安装位置" });
+    if (res.ok && res.path) setInstallDir(res.path);
   };
 
   const cancelInstall = async () => {
@@ -265,6 +282,11 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
                   {install.message}
                   {install.bytesTotal > 0 && ` · ${fmtBytes(install.bytesDone)} / ${fmtBytes(install.bytesTotal)}`}
                 </div>
+                {install.targetDir && (
+                  <div className={v.installPath} title={install.targetDir}>
+                    安装到：{install.targetDir}
+                  </div>
+                )}
                 <Button size="sm" variant="ghost" icon={<Square size={12} />} onClick={() => void cancelInstall()}>
                   取消
                 </Button>
@@ -273,6 +295,18 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
               <>
                 {install?.state === "error" && <div className={v.err}>{install.message}</div>}
                 {probe.available && !probe.pythonPath && <div className={v.err}>当前组件版本过旧，请重新安装</div>}
+                <div className={v.installBox}>
+                  <div className={v.installLabel}>安装位置</div>
+                  <div className={v.installRow}>
+                    <span className={v.installPath} title={installDir || install?.defaultDir || ""}>
+                      {installDir ? `${installDir}\\HuahuaComponents` : install?.defaultDir || "默认位置"}
+                    </span>
+                    <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void chooseInstallDir()}>
+                      更换
+                    </Button>
+                  </div>
+                  <div className={v.installHint}>组件和模型有几个 GB，建议选 D 盘等空间充足的盘</div>
+                </div>
                 <div className={v.row}>
                   <Select value={variant} onChange={(e) => setVariant(e.target.value)} options={VARIANTS} />
                   <Button variant="primary" icon={<Download size={14} />} onClick={() => void startInstall()}>
@@ -296,8 +330,14 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
         icon={<tool.Icon />}
         title={tool.name}
         actions={
-          <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} onClick={linkFolder}>
-            组件目录
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<FolderOpen size={13} />}
+            onClick={() => (probe?.componentDir ? openInExplorer(probe.componentDir) : linkFolder())}
+            title={probe?.componentDir ? `组件安装在：${probe.componentDir}` : "选择组件所在文件夹"}
+          >
+            {probe?.componentDir ? "打开组件位置" : "组件目录"}
           </Button>
         }
       />
