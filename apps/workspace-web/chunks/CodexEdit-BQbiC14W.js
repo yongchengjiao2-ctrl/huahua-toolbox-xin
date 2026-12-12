@@ -1,1 +1,0 @@
-import{t as e}from"./EditingStudioShell-BmnFAje9.js";import{n as t}from"./vendor-CK0wnjIA.js";var n=t();function r({tool:t}){return(0,n.jsx)(e,{tool:t,initialMode:`ai`})}export{r as default};
