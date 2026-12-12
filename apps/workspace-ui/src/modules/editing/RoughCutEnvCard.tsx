@@ -67,7 +67,18 @@ function host(url?: string) {
 }
 
 /** 粗剪运行环境：FFmpeg + 本地语音识别模型。检测、一键下载（带进度）或关联本机已有目录。 */
-export function RoughCutEnvCard({ bilingual, onState }: { bilingual: boolean; onState?: (s: RoughCutEnvState) => void }) {
+export function RoughCutEnvCard({
+  bilingual,
+  onState,
+  title = "运行环境",
+  downloadAll = false,
+}: {
+  bilingual: boolean;
+  onState?: (s: RoughCutEnvState) => void;
+  title?: string;
+  /** 标题栏显示「全部下载」：一次下载所有缺失且有下载地址的必备组件 */
+  downloadAll?: boolean;
+}) {
   const [env, setEnv] = useState<EditingEnv | null>(null);
   const [comps, setComps] = useState<Record<string, ComponentStatus>>({});
   const [tasks, setTasks] = useState<Record<string, DownloadTask>>({});
@@ -150,6 +161,31 @@ export function RoughCutEnvCard({ bilingual, onState }: { bilingual: boolean; on
     try {
       const res = await api.post<{ task?: DownloadTask }>("/api/v1/runtimes/download", { component, mirrorUrl }, { skipLicensePrompt: true });
       if (res?.task) setTasks((prev) => ({ ...prev, [component]: res.task! }));
+    } catch (e) {
+      toast.error(`下载未开始：${errMsg(e)}`);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const missingWithSource = [
+    !ffmpegReady && !tasks[COMP_FFMPEG] && comps[COMP_FFMPEG]?.defaultMirrorUrl ? COMP_FFMPEG : "",
+    !(zhReady && enReady) && !tasks[COMP_ASR] && comps[COMP_ASR]?.defaultMirrorUrl ? COMP_ASR : "",
+  ].filter(Boolean);
+
+  const downloadAllMissing = async () => {
+    setBusy("all");
+    try {
+      const items = missingWithSource.map((component) => ({ component, mirrorUrl: comps[component]?.defaultMirrorUrl }));
+      const res = await api.post<{ started?: DownloadTask[]; errors?: Array<{ component: string; error: string }> }>(
+        "/api/v1/runtimes/batch-download",
+        { items },
+        { skipLicensePrompt: true },
+      );
+      const next: Record<string, DownloadTask> = {};
+      for (const t of res?.started || []) next[t.component] = t;
+      setTasks((prev) => ({ ...prev, ...next }));
+      for (const e of res?.errors || []) toast.error(e.error);
     } catch (e) {
       toast.error(`下载未开始：${errMsg(e)}`);
     } finally {
@@ -257,7 +293,13 @@ export function RoughCutEnvCard({ bilingual, onState }: { bilingual: boolean; on
   return (
     <div className={w.envCard}>
       <div className={w.envHead}>
-        <b>运行环境</b>
+        <b>{title}</b>
+        <span className="hh-grow" />
+        {downloadAll && env !== null && missingWithSource.length > 0 && (
+          <Button size="sm" variant="primary" icon={<Download />} loading={busy === "all"} onClick={() => void downloadAllMissing()}>
+            全部下载
+          </Button>
+        )}
         <Button size="sm" variant="ghost" icon={checking ? <Loader2 style={{ animation: "hh-spin .8s linear infinite" }} /> : <RefreshCw />} onClick={() => void load(true)} disabled={checking}>
           重新检测
         </Button>

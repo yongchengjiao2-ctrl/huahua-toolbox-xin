@@ -1,3 +1,4 @@
+import { RoughCutEnvCard } from "@/modules/editing/RoughCutEnvCard";
 import { Component, Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -1174,6 +1175,9 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
           {/* ===================== 3. 运行库与外置软件 ===================== */}
           {tab === "runtime" && (
             <SettingsSectionBoundary sectionKey="runtime" onRetry={() => setLazyRetrySeq((n) => n + 1)}>
+              <div style={{ marginBottom: 12 }}>
+                <RoughCutEnvCard bilingual title="必备组件" downloadAll />
+              </div>
               <Suspense fallback={<LoadingBlock rows={6} label="正在加载运行库与外置软件中心" />}>
                 <RuntimeHubPanelLazy key={`runtime:${lazyRetrySeq}`} />
               </Suspense>

@@ -2887,7 +2887,7 @@ namespace HuahuaSetup
 
         private static readonly CompanionOptionDef[] CompanionOptions = new CompanionOptionDef[]
         {
-            new CompanionOptionDef(new string[] { "ffmpeg" }, "FFmpeg 音视频核心", true),
+            new CompanionOptionDef(new string[] { "ffmpeg", "drama-roughcut" }, "FFmpeg 与语音识别", true),
             new CompanionOptionDef(new string[] { "tts1" }, "TTS配音1 (Index-TTS2)", true),
             new CompanionOptionDef(new string[] { "tts2" }, "TTS配音2 (VoxCPM2)", true),
             new CompanionOptionDef(new string[] { "lx-music" }, "洛雪音乐桌面端", true),

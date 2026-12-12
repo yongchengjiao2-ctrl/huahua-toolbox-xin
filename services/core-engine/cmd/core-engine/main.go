@@ -413,6 +413,10 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		return nil, fmt.Errorf("init runtimehub manager: %w", err)
 	}
 	runtimehub.SetDefaultManager(rtMgr)
+	// 安装向导勾选的配套组件（数据目录下 runtime-install-queue.json）：首次启动时自动开始下载
+	if mode == "local" && flag.Lookup("test.v") == nil {
+		go rtMgr.ConsumeInstallerQueue(filepath.Join(cfg.DataDir, runtimehub.InstallerQueueFile))
+	}
 
 	// R3: Real Local TTS Runtime Manager (Index-TTS2 7860 + VoxCPM2 8808 + GPU VRAM cooperation + Gradio bridge)
 	ttsMgr := ttsruntime.NewManager(ttsruntime.Options{
