@@ -1,0 +1,552 @@
+/* 剧集粗剪：五步流程 */
+
+.stepper {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.stepItem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+
+.stepItem:hover {
+  background: var(--surface-2);
+}
+
+.stepItem[data-state="on"] {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.stepNum {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--surface-3);
+  color: var(--text-3);
+}
+
+.stepItem[data-state="on"] .stepNum {
+  background: var(--grad-brand, var(--accent));
+  color: #fff;
+}
+
+.stepItem[data-state="done"] .stepNum {
+  background: var(--success-soft);
+  color: var(--success-text);
+}
+
+.stepText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stepText b {
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stepText small {
+  font-size: 11.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.body {
+  flex: 1 0 auto;
+  min-height: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.stepPane {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.paneTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.subHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-2);
+}
+
+/* 第 1 步 */
+.choiceGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 340px));
+  gap: 16px;
+}
+
+.choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 20px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.choice:hover {
+  border-color: var(--border-strong);
+}
+
+.choice[data-on="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.choiceIcon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--accent-text);
+}
+
+.choiceTitle {
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.choiceDesc {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.choiceDemo {
+  align-self: stretch;
+  margin-top: 10px;
+  min-height: 74px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: linear-gradient(180deg, #2a2f3a 0%, #12151b 100%);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  text-shadow: 0 1px 2px #000;
+}
+
+.choiceDemoEn {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #ffe45e;
+}
+
+.choiceTick {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+}
+
+/* 第 2 步 */
+.formNarrow {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 620px;
+}
+
+.pathHint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  color: var(--text);
+  word-break: break-all;
+}
+
+/* 第 3 步 */
+.engineGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 220px));
+  gap: 10px;
+}
+
+.engine {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.engine b {
+  font-size: 13px;
+}
+
+.engine small {
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.engine[data-on="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* 第 4 步 */
+.styleGrid {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.stageWrap {
+  display: grid;
+  place-items: center;
+  min-height: 470px;
+  padding: 14px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+
+.stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(255, 170, 90, 0.22), transparent 60%),
+    linear-gradient(180deg, #2b3140 0%, #0f1218 100%);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.stageTag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+}
+
+.stageLine {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 92%;
+  padding: 1px 6px;
+  border-radius: 4px;
+  text-align: center;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.styleSide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ratioGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  gap: 8px;
+}
+
+.ratio {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ratio b {
+  font-size: 13px;
+}
+
+.ratio small {
+  grid-column: 2;
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ratio[data-on="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ratioShape {
+  grid-row: span 2;
+  justify-self: center;
+  border: 2px solid currentColor;
+  border-radius: 3px;
+  opacity: 0.55;
+}
+
+.ratio[data-on="true"] .ratioShape {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.lineGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.lineCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.lineCardHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.lineDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.lineDot[data-line="line2"] {
+  background: #e8b400;
+}
+
+.ctrlRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ctrlRow > :global(*):nth-child(2):not(input) {
+  flex: 1;
+}
+
+.ctrlLabel {
+  flex-shrink: 0;
+  width: 56px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.ctrlValue {
+  flex-shrink: 0;
+  width: 42px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.color {
+  width: 34px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+/* 第 5 步 */
+.outGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.outCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.outIcon {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.outText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.outText b {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.outText .path {
+  display: block;
+  margin-top: 2px;
+}
+
+.runBar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* 底部导航 */
+.navBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-1);
+}
+
+.navCount {
+  font-size: 12.5px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+}
+
+@media (max-width: 1100px) {
+  .stepText small {
+    display: none;
+  }
+  .styleGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 820px) {
+  .stepText {
+    display: none;
+  }
+  .stepItem {
+    justify-content: center;
+  }
+  .choiceGrid,
+  .engineGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

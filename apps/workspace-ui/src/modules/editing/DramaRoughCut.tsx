@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -9,7 +10,6 @@ import {
   FolderOpen,
   Globe,
   ListOrdered,
-  Palette,
   Scissors,
   Search,
   Sparkles,
@@ -29,36 +29,49 @@ import {
   Input,
   PageHeader,
   Panel,
-  Segmented,
   Select,
   Switch,
   Table,
-  Tabs,
   Textarea,
   toast,
 } from "@/ui";
 import { useEditStore } from "./editStore";
 import {
-  RATIO_OPTIONS,
+  ASPECT_RATIO_PRESETS,
+  DEFAULT_LINE1_STYLE,
+  DEFAULT_LINE2_STYLE,
+  SUBTITLE_FONT_PRESETS,
   fmtMsToSrtTime,
   resolveCanvasDimensions,
   type EditProject,
-  type SubtitleStyleConfig,
+  type SubtitleLineStyle,
 } from "./editTypes";
 import { useSessionState } from "@/modules/create/shared";
 import { useEditingRuntime } from "./SandboxBar";
 import { RoughCutPreview } from "./RoughCutPreview";
 import { openInExplorer } from "@/core/desktop";
 import { SandboxPathInput, SCRIPT_FILE_FILTERS } from "./SandboxPathInput";
-import { SubtitleStyleStudio } from "./SubtitleStyleStudio";
+import { buildSubtitlePreviewCss } from "./SubtitleStyleStudio";
 import { TaskStatusPanel } from "./TaskStatusPanel";
 import { useEditTask } from "./useEditTask";
 import s from "./editing.module.css";
+import w from "./DramaRoughCut.module.css";
 
 const ROUGHCUT_ENGINE_OPTIONS = [
-  { value: "auto", label: "自动（推荐）" },
-  { value: "python", label: "精细（背景音复杂时用）" },
-  { value: "vad_fallback", label: "快速（干净配音时用）" },
+  { value: "auto", label: "自动（推荐）", desc: "按素材自动选择" },
+  { value: "python", label: "精细", desc: "背景音复杂、台词密集时用" },
+  { value: "vad_fallback", label: "快速", desc: "配音干净时用" },
+];
+
+const STEPS: Array<{ title: string; sub: (mode: string) => string }> = [
+  {
+    title: "字幕语言",
+    sub: (m) => (m === "overseas" ? "中英双语" : "只要中文"),
+  },
+  { title: "剧名与位置", sub: () => "素材 · 草稿" },
+  { title: "剧本与匹配", sub: () => "台词 · 匹配程度" },
+  { title: "画幅与字幕", sub: () => "比例 · 字号 · 高度" },
+  { title: "输出", sub: () => "粗剪 · 导出草稿" },
 ];
 
 const DOMESTIC_PLACEHOLDER = `粘贴整集或整部短剧剧本原文（自动过滤场次/镜号/动作△/音效/屏幕字，零遗漏提取全部对白）：
@@ -719,7 +732,6 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
   const roughCut = useEditStore((st) => st.roughCut);
   const styleConfig = useEditStore((st) => st.subtitleStyleConfig);
   const setStyleConfig = useEditStore((st) => st.setSubtitleStyleConfig);
-  const activeProject = useEditStore((st) => st.activeProject);
   const patchStore = useEditStore((st) => st.patch);
   const setActiveProject = useEditStore((st) => st.setActiveProject);
   const refreshMembership = useSession((st) => st.refreshMembership);
@@ -729,7 +741,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
   const mode = roughCut.mode || "domestic";
   const sess = roughCut.session;
 
-  const [viewTab, setViewTab] = useState<"roughcut" | "subtitles">("roughcut");
+  const [step, setStep] = useSessionState<number>("roughcut:step", 1);
   // 所有素材目录与导出目录保存一次永久记忆（基于 localStorage）
   const [title, setTitle] = useSessionState<string>("roughcut:title", "");
   const [mediaDir, setMediaDir] = useSessionState<string>(
@@ -769,12 +781,6 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
   const [reviewEdits, setReviewEdits] = useState<
     Record<string, { startMs: string; endMs: string }>
   >({});
-  const [injectedZhSrt, setInjectedZhSrt] = useState<string | undefined>(
-    undefined,
-  );
-  const [injectedEnSrt, setInjectedEnSrt] = useState<string | undefined>(
-    undefined,
-  );
 
   useEffect(() => {
     if (styleConfig.aspectRatio && styleConfig.aspectRatio !== ratio) {
@@ -1020,583 +1026,723 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
     }
   };
 
-  const openAlignedInSubtitleStudio = () => {
-    const items = sess?.alignedItems || [];
-    if (items.length > 0) {
-      const zhSrt = buildSrtFromAlignedItems(items, "textZh");
-      const enSrt = buildSrtFromAlignedItems(items, "textEn");
-      if (zhSrt) setInjectedZhSrt(zhSrt);
-      if (enSrt) setInjectedEnSrt(enSrt);
-      toast.success(`已载入 ${items.length} 句台词`);
-    }
-    setViewTab("subtitles");
-  };
-
-  const saveStyleToActiveProject = async (cfg: SubtitleStyleConfig) => {
-    setStyleConfig(cfg);
-    if (!activeProject) {
-      toast.success("字幕样式已保存，导出草稿时生效");
-      return;
-    }
-    const res = await task.run(
-      "sync-style",
-      "同步样式到当前工程",
-      () =>
-        api<{ project: EditProject }>("/api/v1/editing/projects/op", {
-          method: "POST",
-          body: {
-            projectId: activeProject.id,
-            op: "set_settings",
-            ratio: cfg.aspectRatio,
-            aspectRatio: cfg.aspectRatio,
-            canvasWidth: cfg.canvasWidth,
-            canvasHeight: cfg.canvasHeight,
-            styleConfig: cfg,
-          },
-        }),
-      { success: "字幕样式已同步" },
-    );
-    if (res?.project) setActiveProject(res.project);
-  };
-
   const alignedItems = sess?.alignedItems || [];
   const chapters: string[] = sess?.chapters || [];
+  const bilingual = mode === "overseas";
+  const ratioPreset =
+    ASPECT_RATIO_PRESETS.find((p) => p.value === styleConfig.aspectRatio) ||
+    ASPECT_RATIO_PRESETS[0];
+  const draftNamePreview =
+    title.trim() || (bilingual ? "海外漫剧双语粗剪" : "短剧粗剪工程");
+  const draftDirPreview = `${(exportDraftDir.trim() || "drafts").replace(/[\\/]+$/, "")}/${draftNamePreview}`;
+  const hasScript =
+    !!(roughCut.scriptText || "").trim() || (bilingual && !!scriptPath.trim());
+
+  const updateLine = (
+    which: "line1" | "line2",
+    patch: Partial<SubtitleLineStyle>,
+  ) => {
+    setStyleConfig({
+      ...styleConfig,
+      [which]: { ...styleConfig[which], ...patch },
+    });
+  };
+
+  const resetLines = () => {
+    setStyleConfig({
+      ...styleConfig,
+      line1: { ...DEFAULT_LINE1_STYLE },
+      line2: { ...DEFAULT_LINE2_STYLE },
+    });
+  };
+
+  const goStep = (next: number) => {
+    setStep(Math.min(STEPS.length, Math.max(1, next)));
+  };
+
+  const nextStep = () => {
+    if (step === 3 && !hasScript) {
+      toast.warning("先粘贴剧本，或选择剧本文件");
+      return;
+    }
+    goStep(step + 1);
+  };
+
+  // 预览舞台：按画幅等比缩放
+  const stageMaxW = 300;
+  const stageMaxH = 440;
+  const ar =
+    Math.max(1, styleConfig.canvasWidth) /
+    Math.max(1, styleConfig.canvasHeight);
+  let stageW = stageMaxW;
+  let stageH = stageW / ar;
+  if (stageH > stageMaxH) {
+    stageH = stageMaxH;
+    stageW = stageH * ar;
+  }
+  const hasCjk = (v?: string) => !!v && /[\u4e00-\u9fff]/.test(v);
+  const sampleZh =
+    [alignedItems[0]?.textZh, liveExtraction.items[0]?.text].find(hasCjk) ||
+    "是谁在门外装神弄鬼？";
+  const sampleEn =
+    alignedItems[0]?.textEn ||
+    liveExtraction.items[0]?.textEn ||
+    "Who dares lurk outside the gate?";
+
+  const heightPct = (posY: number) => Math.round(((posY + 1) / 2) * 100);
+
+  const lineControls = (which: "line1" | "line2", label: string) => {
+    const line = styleConfig[which];
+    return (
+      <div className={w.lineCard}>
+        <div className={w.lineCardHead}>
+          <span className={w.lineDot} data-line={which} />
+          <span className="hh-strong">{label}</span>
+        </div>
+        <div className={w.ctrlRow}>
+          <span className={w.ctrlLabel}>字体</span>
+          <Select
+            size="sm"
+            value={line.fontFamily}
+            onChange={(e) => updateLine(which, { fontFamily: e.target.value })}
+            options={SUBTITLE_FONT_PRESETS.map((f) => ({ value: f, label: f }))}
+          />
+        </div>
+        <div className={w.ctrlRow}>
+          <span className={w.ctrlLabel}>字号</span>
+          <input
+            className={w.range}
+            type="range"
+            min={4}
+            max={36}
+            step={0.5}
+            value={line.fontSize}
+            onChange={(e) =>
+              updateLine(which, { fontSize: Number(e.target.value) })
+            }
+          />
+          <span className={w.ctrlValue}>{line.fontSize}</span>
+        </div>
+        <div className={w.ctrlRow}>
+          <span className={w.ctrlLabel}>离底高度</span>
+          <input
+            className={w.range}
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={heightPct(line.posY)}
+            onChange={(e) =>
+              updateLine(which, {
+                posY:
+                  Math.round((Number(e.target.value) / 50 - 1) * 100) / 100,
+              })
+            }
+          />
+          <span className={w.ctrlValue}>{heightPct(line.posY)}%</span>
+        </div>
+        <div className={w.ctrlRow}>
+          <span className={w.ctrlLabel}>颜色</span>
+          <input
+            className={w.color}
+            type="color"
+            value={line.textColor}
+            onChange={(e) => updateLine(which, { textColor: e.target.value })}
+          />
+          <Button
+            size="sm"
+            variant={line.bold ? "soft" : "ghost"}
+            onClick={() => updateLine(which, { bold: !line.bold })}
+          >
+            粗体
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
+  const outputs: Array<{ icon: React.ReactNode; title: string; detail: React.ReactNode }> = [
+    {
+      icon: <Scissors size={16} />,
+      title: "剪映草稿",
+      detail: (
+        <>
+          视频按章节顺序排好，字幕已对上时间
+          <code className={w.path}>{draftDirPreview}</code>
+        </>
+      ),
+    },
+    {
+      icon: <Subtitles size={16} />,
+      title: bilingual ? "字幕轨 × 2" : "字幕轨 × 1",
+      detail: bilingual
+        ? `中文 ${styleConfig.line1.fontSize} 号 · 离底 ${heightPct(styleConfig.line1.posY)}%；英文 ${styleConfig.line2.fontSize} 号 · 离底 ${heightPct(styleConfig.line2.posY)}%`
+        : `中文 ${styleConfig.line1.fontSize} 号 · 离底 ${heightPct(styleConfig.line1.posY)}%`,
+    },
+    {
+      icon: <Film size={16} />,
+      title: "画幅",
+      detail: `${ratioPreset.shortLabel} · ${styleConfig.canvasWidth}×${styleConfig.canvasHeight}`,
+    },
+  ];
 
   return (
     <div className={s.roughCutFullViewport}>
-      <PageHeader
-        icon={<tool.Icon />}
-        title={tool.name}
-        actions={
-          <Segmented
-            value={mode}
-            onChange={switchMode}
-            items={[
-              {
-                value: "domestic",
-                label: "国内短剧",
-                icon: <Film size={14} />,
-              },
-              {
-                value: "overseas",
-                label: "海外双语",
-                icon: <Globe size={14} />,
-              },
-            ]}
-          />
-        }
-      />
+      <PageHeader icon={<tool.Icon />} title={tool.name} />
+
+      <nav className={w.stepper} aria-label="粗剪步骤">
+        {STEPS.map((it, idx) => {
+          const n = idx + 1;
+          const state = n === step ? "on" : n < step ? "done" : "todo";
+          return (
+            <button
+              key={it.title}
+              type="button"
+              className={w.stepItem}
+              data-state={state}
+              onClick={() => goStep(n)}
+            >
+              <span className={w.stepNum}>
+                {state === "done" ? <Check size={13} /> : n}
+              </span>
+              <span className={w.stepText}>
+                <b>{it.title}</b>
+                <small>{it.sub(mode)}</small>
+              </span>
+            </button>
+          );
+        })}
+      </nav>
 
       <TaskStatusPanel task={task} />
 
-      <Tabs
-        value={viewTab}
-        onChange={setViewTab}
-        items={[
-          {
-            value: "roughcut",
-            label: "粗剪",
-            icon: <Film size={14} />,
-            count: alignedItems.length || undefined,
-          },
-          {
-            value: "subtitles",
-            label: "字幕样式",
-            icon: <Palette size={14} />,
-          },
-        ]}
-      />
-
-      {viewTab === "subtitles" ? (
-        <SubtitleStyleStudio
-          styleConfig={styleConfig}
-          onStyleConfigChange={(next) => {
-            setStyleConfig(next);
-            setRatio(next.aspectRatio);
-          }}
-          projectId={activeProject?.id}
-          onSaveToProject={saveStyleToActiveProject}
-          onProjectApplied={(proj) => {
-            if (proj) setActiveProject(proj);
-          }}
-          initialZhSrt={injectedZhSrt}
-          initialEnSrt={injectedEnSrt}
-          previewLine1Text={alignedItems[0]?.textZh || undefined}
-          previewLine2Text={alignedItems[0]?.textEn || undefined}
-          defaultMode={mode === "overseas" ? "bilingual" : "zh_only"}
-        />
-      ) : (
-        <>
-          <div className={s.roughCutMainGrid}>
-            <Panel
-              title="素材与剧本"
-              icon={mode === "overseas" ? <Globe /> : <Film />}
-              footer={
-                <div className="hh-row hh-row-wrap hh-between hh-gap-2">
-                  <Button
-                    size="sm"
-                    icon={<Search />}
-                    loading={task.isBusy("inspect")}
-                    onClick={() => void executeRoughCut(true)}
-                  >
-                    预检台词
-                  </Button>
-                  <Button
-                    variant="primary"
-                    icon={<Sparkles />}
-                    loading={task.isBusy("run")}
-                    onClick={() => void executeRoughCut(false)}
-                  >
-                    开始粗剪
-                  </Button>
-                </div>
-              }
-            >
-              <div className={s.roughCutFormStretch}>
-                <FormGrid cols={3}>
-                  <Field label="剧名">
-                    <Input
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      placeholder="如：星河战神-第1集"
-                    />
-                  </Field>
-                  <Field label="素材文件夹">
-                    <SandboxPathInput
-                      mode="folder"
-                      value={mediaDir}
-                      onChange={setMediaDir}
-                      title="选择素材文件夹"
-                    />
-                  </Field>
-                  <Field label="画幅">
-                    <Select
-                      value={ratio}
-                      onChange={(e) => handleRatioChange(e.target.value)}
-                      options={RATIO_OPTIONS}
-                    />
-                  </Field>
-                </FormGrid>
-
-                <FormGrid cols={2}>
-                  <Field label="对齐方式">
-                    <Select
-                      value={engine}
-                      onChange={(e) => setEngine(e.target.value)}
-                      options={ROUGHCUT_ENGINE_OPTIONS}
-                    />
-                  </Field>
-                  <Field label="剪映草稿保存到">
-                    <SandboxPathInput
-                      mode="folder"
-                      value={exportDraftDir}
-                      onChange={setExportDraftDir}
-                      title="选择剪映草稿文件夹"
-                    />
-                  </Field>
-                </FormGrid>
-
-                {mode === "overseas" && (
-                  <FormGrid cols={2}>
-                    <Field label="英文剧本（可选）">
-                      <SandboxPathInput
-                        mode="file"
-                        filters={SCRIPT_FILE_FILTERS}
-                        value={scriptPath}
-                        onChange={setScriptPath}
-                        title="选择剧本或字幕文件"
-                        placeholder="也可以直接粘贴到下方"
-                      />
-                    </Field>
-                    <Field label="中文对照（可选）">
-                      <SandboxPathInput
-                        mode="file"
-                        filters={SCRIPT_FILE_FILTERS}
-                        value={chineseScriptPath}
-                        onChange={setChineseScriptPath}
-                        title="选择中文对照剧本"
-                        placeholder="可选"
-                      />
-                    </Field>
-                  </FormGrid>
-                )}
-
-                <Switch
-                  label="同时导出 SRT 字幕"
-                  checked={exportSrt}
-                  onChange={setExportSrt}
-                />
-
-                <div className={s.scriptExtractSplit}>
-                  <div className={s.roughCutScriptField}>
-                    <Field label={mode === "overseas" ? "中英剧本" : "剧本"}>
-                      <Textarea
-                        rows={12}
-                        value={roughCut.scriptText}
-                        onChange={(e) => setScriptText(e.target.value)}
-                        placeholder={
-                          mode === "overseas"
-                            ? OVERSEAS_PLACEHOLDER
-                            : DOMESTIC_PLACEHOLDER
-                        }
-                      />
-                    </Field>
-                  </div>
-
-                  <div className={s.scriptExtractPanel}>
-                    <div className={s.scriptExtractHead}>
-                      <span
-                        className="hh-row hh-gap-1"
-                        style={{ alignItems: "center" }}
-                      >
-                        <Subtitles
-                          size={14}
-                          style={{ color: "var(--accent-text)" }}
-                        />
-                        <span>提取出的台词</span>
-                      </span>
-                      <div
-                        className="hh-row-wrap hh-gap-1"
-                        style={{ alignItems: "center" }}
-                      >
-                        <Badge
-                          tone={
-                            liveExtraction.items.length > 0
-                              ? "success"
-                              : "neutral"
-                          }
-                        >
-                          {liveExtraction.items.length} 句
-                        </Badge>
-                        {liveExtraction.items.length > 0 && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            icon={<Copy size={11} />}
-                            onClick={() => void handleCopyCleanSubtitles()}
-                          >
-                            复制
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className={s.scriptExtractList}>
-                      {liveExtraction.items.length === 0 ? (
-                        <div
-                          className="hh-xs hh-subtle"
-                          style={{ padding: "24px 8px", textAlign: "center" }}
-                        >
-                          粘贴剧本后这里显示台词
-                        </div>
-                      ) : (
-                        liveExtraction.items.map((item) => (
-                          <div
-                            key={`${item.index}-${item.sourceLine}`}
-                            className={s.scriptExtractRow}
-                          >
-                            <span className={s.scriptExtractIdx}>
-                              #{item.index}
-                            </span>
-                            {item.speaker && (
-                              <span className={s.scriptExtractSpeaker}>
-                                {item.speaker}
-                                {item.voiceTag ? `·${item.voiceTag}` : ""}
-                              </span>
-                            )}
-                            <div style={{ minWidth: 0, flex: 1 }}>
-                              <div>{item.text}</div>
-                              {item.textEn && (
-                                <div className="hh-xs hh-muted">
-                                  {item.textEn}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </Panel>
-
-            <Panel
-              title="章节顺序"
-              icon={<ListOrdered />}
-              subtitle={chapters.length ? `${chapters.length} 段` : undefined}
-            >
-              {chapters.length > 0 ? (
-                <ol
-                  style={{
-                    margin: 0,
-                    paddingLeft: 20,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 6,
-                  }}
+      <section className={w.body}>
+        {step === 1 && (
+          <div className={w.stepPane}>
+            <h3 className={w.paneTitle}>要不要中英双语字幕？</h3>
+            <div className={w.choiceGrid}>
+              {[
+                {
+                  value: "domestic" as const,
+                  icon: <Film size={22} />,
+                  title: "只要中文字幕",
+                  desc: "国内短剧 · 一行中文",
+                  zh: "是谁在门外装神弄鬼？",
+                  en: "",
+                },
+                {
+                  value: "overseas" as const,
+                  icon: <Globe size={22} />,
+                  title: "中英双语字幕",
+                  desc: "海外剧 · 中文 + 英文两行",
+                  zh: "是谁在门外装神弄鬼？",
+                  en: "Who dares lurk outside the gate?",
+                },
+              ].map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  className={w.choice}
+                  data-on={mode === c.value}
+                  onClick={() => switchMode(c.value)}
                 >
-                  {chapters.map((c, idx) => (
-                    <li
-                      key={`${c}-${idx}`}
-                      className="hh-small hh-mono"
-                      title={c}
-                    >
-                      {c.split(/[\\/]/).pop()}
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <EmptyState
-                  compact
-                  title="还没有章节"
-                  description="选好素材文件夹后点「预检台词」或「开始粗剪」"
-                />
-              )}
-            </Panel>
-          </div>
-
-          {sess && alignedItems.length > 0 && (
-            <div id="hh-rc-result">
-              <Panel
-                title="粗剪结果"
-                icon={<Film />}
-                subtitle={`${chapters.length} 段 · ${alignedItems.length} 句字幕`}
-                actions={
-                  <div className="hh-row hh-row-wrap hh-gap-2">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<Palette />}
-                      onClick={openAlignedInSubtitleStudio}
-                    >
-                      调字幕样式
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon={<Scissors />}
-                      iconRight={<ArrowRight />}
-                      loading={task.isBusy("transfer-export")}
-                      onClick={() => void transferToTimeline(true)}
-                    >
-                      导出剪映草稿
-                    </Button>
-                  </div>
-                }
-              >
-                <RoughCutPreview chapters={chapters} cues={alignedItems} />
-                {draftResult?.draftDir && (
-                  <div className={s.rcDraftDone}>
-                    <CheckCircle2 size={15} />
-                    <span className="hh-grow">
-                      草稿已保存：
-                      <code className="hh-mono">{draftResult.draftDir}</code>
+                  <span className={w.choiceIcon}>{c.icon}</span>
+                  <span className={w.choiceTitle}>{c.title}</span>
+                  <span className={w.choiceDesc}>{c.desc}</span>
+                  <span className={w.choiceDemo}>
+                    <span>{c.zh}</span>
+                    {c.en && <span className={w.choiceDemoEn}>{c.en}</span>}
+                  </span>
+                  {mode === c.value && (
+                    <span className={w.choiceTick}>
+                      <Check size={14} />
                     </span>
-                    <Button
-                      size="sm"
-                      variant="soft"
-                      icon={<FolderOpen />}
-                      onClick={() =>
-                        void openInExplorer(draftResult.draftDir!, false)
-                      }
-                    >
-                      打开文件夹
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => navigate("jianying-draft-library")}
-                    >
-                      草稿库
-                    </Button>
-                  </div>
-                )}
-                {lastRunMeta?.exportedSrtPath && (
-                  <div className="hh-xs hh-muted" style={{ marginTop: 6 }}>
-                    SRT：
-                    <code className="hh-mono">
-                      {lastRunMeta.exportedSrtPath}
-                    </code>
-                  </div>
-                )}
-              </Panel>
+                  )}
+                </button>
+              ))}
             </div>
-          )}
+          </div>
+        )}
 
-          {sess && (
-            <div className={s.splitHost}>
-              <div className={s.splitHalf}>
-                <Panel
-                  title="字幕时间轴"
-                  icon={<CheckCircle2 />}
-                  subtitle={`${alignedItems.length} 句`}
-                  flush
-                >
-                  <Table
-                    flush
-                    compact
-                    data={alignedItems}
-                    rowKey={(a: any, i) => a.id || `${a.lineIndex}-${i}`}
-                    empty="还没有对上的台词"
-                    columns={[
-                      {
-                        key: "line",
-                        title: "#",
-                        width: 52,
-                        numeric: true,
-                        render: (a: any) => (
-                          <span className="hh-mono">{a.lineIndex}</span>
-                        ),
-                      },
-                      {
-                        key: "speaker",
-                        title: "角色",
-                        width: 80,
-                        render: (a: any) => a.speaker || "—",
-                      },
-                      {
-                        key: "text",
-                        title: "台词",
-                        render: (a: any) => (
-                          <div>
-                            <div className="hh-strong">{a.textZh || ""}</div>
-                            {a.textEn && (
-                              <div className="hh-xs hh-muted">{a.textEn}</div>
-                            )}
-                          </div>
-                        ),
-                      },
-                      {
-                        key: "range",
-                        title: "时间",
-                        width: 130,
-                        numeric: true,
-                        render: (a: any) => (
-                          <span className="hh-mono">
-                            {fmtClock(a.startMs)} – {fmtClock(a.endMs)}
-                          </span>
-                        ),
-                      },
-                    ]}
+        {step === 2 && (
+          <div className={w.stepPane}>
+            <h3 className={w.paneTitle}>剧名和存放位置</h3>
+            <div className={w.formNarrow}>
+              <Field label="剧名">
+                <Input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="如：星河战神-第1集"
+                />
+              </Field>
+              <Field label="素材文件夹" hint="每集视频放在这个文件夹里">
+                <SandboxPathInput
+                  mode="folder"
+                  value={mediaDir}
+                  onChange={setMediaDir}
+                  title="选择素材文件夹"
+                />
+              </Field>
+              <Field label="剪映草稿保存到">
+                <SandboxPathInput
+                  mode="folder"
+                  value={exportDraftDir}
+                  onChange={setExportDraftDir}
+                  title="选择剪映草稿文件夹"
+                />
+              </Field>
+              <div className={w.pathHint}>
+                <FolderOpen size={14} />
+                <span>草稿会保存为</span>
+                <code className={w.path}>{draftDirPreview}</code>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div className={w.stepPane}>
+            <h3 className={w.paneTitle}>剧本和字幕匹配</h3>
+            {bilingual && (
+              <FormGrid cols={2}>
+                <Field label="英文剧本文件（可选）">
+                  <SandboxPathInput
+                    mode="file"
+                    filters={SCRIPT_FILE_FILTERS}
+                    value={scriptPath}
+                    onChange={setScriptPath}
+                    title="选择剧本或字幕文件"
+                    placeholder="也可以直接粘贴到下方"
                   />
-                </Panel>
+                </Field>
+                <Field label="中文对照文件（可选）">
+                  <SandboxPathInput
+                    mode="file"
+                    filters={SCRIPT_FILE_FILTERS}
+                    value={chineseScriptPath}
+                    onChange={setChineseScriptPath}
+                    title="选择中文对照剧本"
+                    placeholder="可选"
+                  />
+                </Field>
+              </FormGrid>
+            )}
 
-                <Panel
-                  title="待核对"
-                  icon={<AlertTriangle />}
-                  actions={
-                    <Badge
-                      tone={
-                        unresolvedReviews.length > 0 ? "warning" : "success"
-                      }
-                    >
-                      {unresolvedReviews.length > 0
-                        ? `${unresolvedReviews.length} 句`
-                        : "没有"}
+            <div className={s.scriptExtractSplit}>
+              <div className={s.roughCutScriptField}>
+                <Field label={bilingual ? "中英剧本" : "剧本"}>
+                  <Textarea
+                    rows={12}
+                    value={roughCut.scriptText}
+                    onChange={(e) => setScriptText(e.target.value)}
+                    placeholder={
+                      bilingual ? OVERSEAS_PLACEHOLDER : DOMESTIC_PLACEHOLDER
+                    }
+                  />
+                </Field>
+              </div>
+
+              <div className={s.scriptExtractPanel}>
+                <div className={s.scriptExtractHead}>
+                  <span className="hh-row hh-gap-1" style={{ alignItems: "center" }}>
+                    <Subtitles size={14} style={{ color: "var(--accent-text)" }} />
+                    <span>提取出的台词</span>
+                  </span>
+                  <div className="hh-row-wrap hh-gap-1" style={{ alignItems: "center" }}>
+                    <Badge tone={liveExtraction.items.length > 0 ? "success" : "neutral"}>
+                      {liveExtraction.items.length} 句
                     </Badge>
-                  }
-                  flush
-                >
-                  {unresolvedReviews.length === 0 ? (
-                    <div className="hh-xs hh-subtle" style={{ padding: 16 }}>
-                      全部台词都已对上
+                    {liveExtraction.items.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<Copy size={11} />}
+                        onClick={() => void handleCopyCleanSubtitles()}
+                      >
+                        复制
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                <div className={s.scriptExtractList}>
+                  {liveExtraction.items.length === 0 ? (
+                    <div className="hh-xs hh-subtle" style={{ padding: "24px 8px", textAlign: "center" }}>
+                      粘贴剧本后这里显示台词
                     </div>
                   ) : (
+                    liveExtraction.items.map((item) => (
+                      <div key={`${item.index}-${item.sourceLine}`} className={s.scriptExtractRow}>
+                        <span className={s.scriptExtractIdx}>#{item.index}</span>
+                        {item.speaker && (
+                          <span className={s.scriptExtractSpeaker}>
+                            {item.speaker}
+                            {item.voiceTag ? `·${item.voiceTag}` : ""}
+                          </span>
+                        )}
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div>{item.text}</div>
+                          {item.textEn && <div className="hh-xs hh-muted">{item.textEn}</div>}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className={w.subHead}>字幕匹配程度</div>
+            <div className={w.engineGrid}>
+              {ROUGHCUT_ENGINE_OPTIONS.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  className={w.engine}
+                  data-on={engine === o.value}
+                  onClick={() => setEngine(o.value)}
+                >
+                  <b>{o.label}</b>
+                  <small>{o.desc}</small>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {step === 4 && (
+          <div className={w.stepPane}>
+            <h3 className={w.paneTitle}>画幅和字幕样式</h3>
+            <div className={w.styleGrid}>
+              <div className={w.stageWrap}>
+                <div
+                  className={w.stage}
+                  style={{ width: Math.round(stageW), height: Math.round(stageH) }}
+                >
+                  <span className={w.stageTag}>
+                    {ratioPreset.shortLabel} · {styleConfig.canvasWidth}×{styleConfig.canvasHeight}
+                  </span>
+                  <div
+                    className={w.stageLine}
+                    style={buildSubtitlePreviewCss(
+                      styleConfig.line1,
+                      stageW,
+                      stageH,
+                      styleConfig.canvasWidth,
+                      styleConfig.canvasHeight,
+                    )}
+                  >
+                    {sampleZh}
+                  </div>
+                  {bilingual && (
+                    <div
+                      className={w.stageLine}
+                      style={buildSubtitlePreviewCss(
+                        styleConfig.line2,
+                        stageW,
+                        stageH,
+                        styleConfig.canvasWidth,
+                        styleConfig.canvasHeight,
+                      )}
+                    >
+                      {sampleEn}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className={w.styleSide}>
+                <div className={w.subHead}>画幅比例</div>
+                <div className={w.ratioGrid}>
+                  {ASPECT_RATIO_PRESETS.filter((p) => p.value !== "custom").map((p) => (
+                    <button
+                      key={p.value}
+                      type="button"
+                      className={w.ratio}
+                      data-on={styleConfig.aspectRatio === p.value}
+                      onClick={() => handleRatioChange(p.value)}
+                    >
+                      <span
+                        className={w.ratioShape}
+                        style={{
+                          aspectRatio: `${p.width} / ${p.height}`,
+                          [p.width >= p.height ? "width" : "height"]: 20,
+                        }}
+                      />
+                      <b>{p.value}</b>
+                      <small>{p.desc}</small>
+                    </button>
+                  ))}
+                </div>
+
+                <div className={w.subHead}>
+                  字幕
+                  <Button size="sm" variant="ghost" onClick={resetLines}>
+                    恢复默认
+                  </Button>
+                </div>
+                <div className={w.lineGrid}>
+                  {lineControls("line1", bilingual ? "中文（上行）" : "中文字幕")}
+                  {bilingual && lineControls("line2", "英文（下行）")}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {step === 5 && (
+          <div className={w.stepPane}>
+            <h3 className={w.paneTitle}>最终输出</h3>
+            <div className={w.outGrid}>
+              {outputs.map((o) => (
+                <div key={o.title} className={w.outCard}>
+                  <span className={w.outIcon}>{o.icon}</span>
+                  <div className={w.outText}>
+                    <b>{o.title}</b>
+                    <span>{o.detail}</span>
+                  </div>
+                </div>
+              ))}
+              <div className={w.outCard}>
+                <span className={w.outIcon}>
+                  <Copy size={16} />
+                </span>
+                <div className={w.outText}>
+                  <b>SRT 字幕文件</b>
+                  <span>{bilingual ? "中英字幕各一份" : "中文字幕一份"}</span>
+                </div>
+                <Switch checked={exportSrt} onChange={setExportSrt} />
+              </div>
+            </div>
+
+            <div className={w.runBar}>
+              <Button
+                icon={<Search />}
+                loading={task.isBusy("inspect")}
+                onClick={() => void executeRoughCut(true)}
+              >
+                预检台词
+              </Button>
+              <Button
+                variant="primary"
+                size="lg"
+                icon={<Sparkles />}
+                loading={task.isBusy("run")}
+                onClick={() => void executeRoughCut(false)}
+              >
+                {sess ? "重新粗剪" : "开始粗剪"}
+              </Button>
+              {sess && alignedItems.length > 0 && (
+                <Button
+                  variant="primary"
+                  size="lg"
+                  icon={<Scissors />}
+                  iconRight={<ArrowRight />}
+                  loading={task.isBusy("transfer-export")}
+                  onClick={() => void transferToTimeline(true)}
+                >
+                  导出剪映草稿
+                </Button>
+              )}
+            </div>
+
+            {draftResult?.draftDir && (
+              <div className={s.rcDraftDone}>
+                <CheckCircle2 size={15} />
+                <span className="hh-grow">
+                  草稿已保存：<code className="hh-mono">{draftResult.draftDir}</code>
+                </span>
+                <Button
+                  size="sm"
+                  variant="soft"
+                  icon={<FolderOpen />}
+                  onClick={() => void openInExplorer(draftResult.draftDir!, false)}
+                >
+                  打开文件夹
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => navigate("jianying-draft-library")}>
+                  草稿库
+                </Button>
+              </div>
+            )}
+            {lastRunMeta?.exportedSrtPath && (
+              <div className="hh-xs hh-muted">
+                SRT：<code className="hh-mono">{lastRunMeta.exportedSrtPath}</code>
+              </div>
+            )}
+
+            {sess && chapters.length > 0 && (
+              <div id="hh-rc-result">
+                <Panel
+                  title="粗剪结果"
+                  icon={<ListOrdered />}
+                  subtitle={`${chapters.length} 段 · ${alignedItems.length} 句字幕`}
+                >
+                  <RoughCutPreview chapters={chapters} cues={alignedItems} />
+                </Panel>
+              </div>
+            )}
+
+            {sess && (
+              <div className={s.splitHost}>
+                <div className={s.splitHalf}>
+                  <Panel title="字幕时间轴" icon={<CheckCircle2 />} subtitle={`${alignedItems.length} 句`} flush>
                     <Table
                       flush
                       compact
-                      data={unresolvedReviews}
-                      rowKey={(r: any) => r.id}
+                      data={alignedItems}
+                      rowKey={(a: any, i) => a.id || `${a.lineIndex}-${i}`}
+                      empty="还没有对上的台词"
                       columns={[
                         {
                           key: "line",
                           title: "#",
                           width: 52,
                           numeric: true,
-                          render: (r: any) => (
-                            <span className="hh-mono">{r.lineIndex}</span>
-                          ),
+                          render: (a: any) => <span className="hh-mono">{a.lineIndex}</span>,
                         },
+                        { key: "speaker", title: "角色", width: 80, render: (a: any) => a.speaker || "—" },
                         {
-                          key: "detail",
+                          key: "text",
                           title: "台词",
-                          render: (r: any) => (
+                          render: (a: any) => (
                             <div>
-                              <div className="hh-strong">
-                                {r.textZh || r.textEn}
-                              </div>
-                              <div
-                                className="hh-xs hh-warning"
-                                style={{ marginTop: 2 }}
-                              >
-                                {r.reasonDetail}
-                              </div>
+                              <div className="hh-strong">{a.textZh || ""}</div>
+                              {a.textEn && <div className="hh-xs hh-muted">{a.textEn}</div>}
                             </div>
                           ),
                         },
                         {
-                          key: "fix",
-                          title: "手动填时间（毫秒）",
-                          width: 220,
-                          render: (r: any) => {
-                            const ed = reviewEdits[r.id] || {
-                              startMs: String(r.suggestedMs || 2200),
-                              endMs: String(
-                                Number(r.suggestedMs || 2200) + 1200,
-                              ),
-                            };
-                            return (
-                              <div className="hh-row hh-gap-1">
-                                <Input
-                                  size="sm"
-                                  type="number"
-                                  style={{ width: 72 }}
-                                  value={ed.startMs}
-                                  onChange={(e) =>
-                                    setReviewEdits((prev) => ({
-                                      ...prev,
-                                      [r.id]: {
-                                        ...ed,
-                                        startMs: e.target.value,
-                                      },
-                                    }))
-                                  }
-                                />
-                                <Input
-                                  size="sm"
-                                  type="number"
-                                  style={{ width: 72 }}
-                                  value={ed.endMs}
-                                  onChange={(e) =>
-                                    setReviewEdits((prev) => ({
-                                      ...prev,
-                                      [r.id]: { ...ed, endMs: e.target.value },
-                                    }))
-                                  }
-                                />
-                                <Button
-                                  size="sm"
-                                  variant="soft"
-                                  icon={<Check />}
-                                  loading={task.isBusy(`fix:${r.id}`)}
-                                  onClick={() => void confirmReview(r.id)}
-                                >
-                                  确认
-                                </Button>
-                              </div>
-                            );
-                          },
+                          key: "range",
+                          title: "时间",
+                          width: 130,
+                          numeric: true,
+                          render: (a: any) => (
+                            <span className="hh-mono">
+                              {fmtClock(a.startMs)} – {fmtClock(a.endMs)}
+                            </span>
+                          ),
                         },
                       ]}
                     />
-                  )}
-                </Panel>
+                  </Panel>
+
+                  <Panel
+                    title="待核对"
+                    icon={<AlertTriangle />}
+                    actions={
+                      <Badge tone={unresolvedReviews.length > 0 ? "warning" : "success"}>
+                        {unresolvedReviews.length > 0 ? `${unresolvedReviews.length} 句` : "没有"}
+                      </Badge>
+                    }
+                    flush
+                  >
+                    {unresolvedReviews.length === 0 ? (
+                      <div className="hh-xs hh-subtle" style={{ padding: 16 }}>
+                        全部台词都已对上
+                      </div>
+                    ) : (
+                      <Table
+                        flush
+                        compact
+                        data={unresolvedReviews}
+                        rowKey={(r: any) => r.id}
+                        columns={[
+                          {
+                            key: "line",
+                            title: "#",
+                            width: 52,
+                            numeric: true,
+                            render: (r: any) => <span className="hh-mono">{r.lineIndex}</span>,
+                          },
+                          {
+                            key: "detail",
+                            title: "台词",
+                            render: (r: any) => (
+                              <div>
+                                <div className="hh-strong">{r.textZh || r.textEn}</div>
+                                <div className="hh-xs hh-warning" style={{ marginTop: 2 }}>
+                                  {r.reasonDetail}
+                                </div>
+                              </div>
+                            ),
+                          },
+                          {
+                            key: "fix",
+                            title: "手动填时间（毫秒）",
+                            width: 220,
+                            render: (r: any) => {
+                              const ed = reviewEdits[r.id] || {
+                                startMs: String(r.suggestedMs || 2200),
+                                endMs: String(Number(r.suggestedMs || 2200) + 1200),
+                              };
+                              return (
+                                <div className="hh-row hh-gap-1">
+                                  <Input
+                                    size="sm"
+                                    type="number"
+                                    style={{ width: 72 }}
+                                    value={ed.startMs}
+                                    onChange={(e) =>
+                                      setReviewEdits((prev) => ({
+                                        ...prev,
+                                        [r.id]: { ...ed, startMs: e.target.value },
+                                      }))
+                                    }
+                                  />
+                                  <Input
+                                    size="sm"
+                                    type="number"
+                                    style={{ width: 72 }}
+                                    value={ed.endMs}
+                                    onChange={(e) =>
+                                      setReviewEdits((prev) => ({
+                                        ...prev,
+                                        [r.id]: { ...ed, endMs: e.target.value },
+                                      }))
+                                    }
+                                  />
+                                  <Button
+                                    size="sm"
+                                    variant="soft"
+                                    icon={<Check />}
+                                    loading={task.isBusy(`fix:${r.id}`)}
+                                    onClick={() => void confirmReview(r.id)}
+                                  >
+                                    确认
+                                  </Button>
+                                </div>
+                              );
+                            },
+                          },
+                        ]}
+                      />
+                    )}
+                  </Panel>
+                </div>
               </div>
-            </div>
-          )}
-        </>
-      )}
+            )}
+          </div>
+        )}
+      </section>
+
+      <footer className={w.navBar}>
+        <Button
+          icon={<ArrowLeft />}
+          disabled={step === 1}
+          onClick={() => goStep(step - 1)}
+        >
+          上一步
+        </Button>
+        <span className={w.navCount}>
+          {step} / {STEPS.length}
+        </span>
+        {step < STEPS.length ? (
+          <Button variant="primary" iconRight={<ArrowRight />} onClick={nextStep}>
+            下一步：{STEPS[step].title}
+          </Button>
+        ) : (
+          <span />
+        )}
+      </footer>
     </div>
   );
 }
