@@ -27,6 +27,8 @@ type persistedStore struct {
 	UpdatedAt     time.Time                  `json:"updatedAt"`
 	Skills        []*SkillItem               `json:"skills"`
 	LikesBySkill  map[string]map[string]bool `json:"likesBySkill,omitempty"`
+	// CountsReset 已把旧版本内置技能的虚构下载/导入/点赞数清掉（只保留真实操作产生的数）
+	CountsReset bool `json:"countsReset,omitempty"`
 }
 
 // Service manages the Skill & Workflow SOP Hub, persistence, upload parsing,
@@ -38,6 +40,7 @@ type Service struct {
 	skills          map[string]*SkillItem
 	likesBySkill    map[string]map[string]bool
 	initialized     bool
+	countsReset     bool
 	onImportToRoom  OnImportToRoomFunc
 	now             func() time.Time
 }
@@ -72,6 +75,7 @@ func NewService(dataDir string) (*Service, error) {
 	}
 	s.ensureBGMRecommenderSeeded()
 	s.ensureCuratedSkillsSeeded()
+	s.resetLegacySeedCounts()
 
 	return s, nil
 }
@@ -1429,6 +1433,7 @@ func (s *Service) loadFromDisk() error {
 		return fmt.Errorf("decode skillhub store: %w", err)
 	}
 	s.initialized = snap.Initialized
+	s.countsReset = snap.CountsReset
 	for _, item := range snap.Skills {
 		if item == nil || strings.TrimSpace(item.ID) == "" {
 			continue
@@ -1457,6 +1462,7 @@ func (s *Service) persistLocked() error {
 		UpdatedAt:     s.now(),
 		Skills:        skillsList,
 		LikesBySkill:  s.likesBySkill,
+		CountsReset:   s.countsReset,
 	}
 	raw, err := json.MarshalIndent(snap, "", "  ")
 	if err != nil {
@@ -1530,9 +1536,9 @@ func (s *Service) seedBuiltInSkills() {
 			AuthorName:   "花花官方教研团队",
 			Visibility:   VisibilityPublic,
 			BuiltIn:      true,
-			Downloads:    386,
-			ImportsCount: 512,
-			Likes:        198,
+			Downloads:    0,
+			ImportsCount: 0,
+			Likes:        0,
 			CreatedAt:    baseTime,
 			UpdatedAt:    baseTime.Add(7 * 24 * time.Hour),
 		},
@@ -1577,9 +1583,9 @@ func (s *Service) seedBuiltInSkills() {
 			AuthorName:   "花花官方教研团队",
 			Visibility:   VisibilityPublic,
 			BuiltIn:      true,
-			Downloads:    310,
-			ImportsCount: 445,
-			Likes:        164,
+			Downloads:    0,
+			ImportsCount: 0,
+			Likes:        0,
 			CreatedAt:    baseTime.Add(1 * 24 * time.Hour),
 			UpdatedAt:    baseTime.Add(6 * 24 * time.Hour),
 		},
@@ -1627,9 +1633,9 @@ func (s *Service) seedBuiltInSkills() {
 			AuthorName:   "花花官方教研团队",
 			Visibility:   VisibilityPublic,
 			BuiltIn:      true,
-			Downloads:    428,
-			ImportsCount: 389,
-			Likes:        215,
+			Downloads:    0,
+			ImportsCount: 0,
+			Likes:        0,
 			CreatedAt:    baseTime.Add(2 * 24 * time.Hour),
 			UpdatedAt:    baseTime.Add(8 * 24 * time.Hour),
 		},
@@ -1678,9 +1684,9 @@ func (s *Service) seedBuiltInSkills() {
 			AuthorName:   "花花官方教研团队",
 			Visibility:   VisibilityPublic,
 			BuiltIn:      true,
-			Downloads:    502,
-			ImportsCount: 620,
-			Likes:        243,
+			Downloads:    0,
+			ImportsCount: 0,
+			Likes:        0,
 			CreatedAt:    baseTime.Add(3 * 24 * time.Hour),
 			UpdatedAt:    baseTime.Add(9 * 24 * time.Hour),
 		},
@@ -1725,9 +1731,9 @@ func (s *Service) seedBuiltInSkills() {
 			AuthorName:   "花花官方教研团队",
 			Visibility:   VisibilityPublic,
 			BuiltIn:      true,
-			Downloads:    274,
-			ImportsCount: 318,
-			Likes:        142,
+			Downloads:    0,
+			ImportsCount: 0,
+			Likes:        0,
 			CreatedAt:    baseTime.Add(4 * 24 * time.Hour),
 			UpdatedAt:    baseTime.Add(7 * 24 * time.Hour),
 		},
@@ -1774,9 +1780,9 @@ func (s *Service) seedBuiltInSkills() {
 			AuthorName:   "花花官方教研团队",
 			Visibility:   VisibilityPublic,
 			BuiltIn:      true,
-			Downloads:    219,
-			ImportsCount: 287,
-			Likes:        128,
+			Downloads:    0,
+			ImportsCount: 0,
+			Likes:        0,
 			CreatedAt:    baseTime.Add(5 * 24 * time.Hour),
 			UpdatedAt:    baseTime.Add(6 * 24 * time.Hour),
 		},
@@ -1822,9 +1828,9 @@ func (s *Service) seedBuiltInSkills() {
 			AuthorName:   "花花官方教研团队",
 			Visibility:   VisibilityPublic,
 			BuiltIn:      true,
-			Downloads:    245,
-			ImportsCount: 264,
-			Likes:        137,
+			Downloads:    0,
+			ImportsCount: 0,
+			Likes:        0,
 			CreatedAt:    baseTime.Add(6 * 24 * time.Hour),
 			UpdatedAt:    baseTime.Add(8 * 24 * time.Hour),
 		},
@@ -1880,9 +1886,9 @@ func (s *Service) seedBuiltInSkills() {
 			AuthorName:   "花花官方教研团队",
 			Visibility:   VisibilityPublic,
 			BuiltIn:      true,
-			Downloads:    339,
-			ImportsCount: 478,
-			Likes:        185,
+			Downloads:    0,
+			ImportsCount: 0,
+			Likes:        0,
 			CreatedAt:    baseTime.Add(7 * 24 * time.Hour),
 			UpdatedAt:    baseTime.Add(10 * 24 * time.Hour),
 		},

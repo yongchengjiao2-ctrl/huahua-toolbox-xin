@@ -368,9 +368,9 @@ func (s *Service) ensureCuratedSkillsSeeded() {
 			AuthorName:     "花花精选技能库",
 			Visibility:     VisibilityPublic,
 			BuiltIn:        true,
-			Downloads:      180 + idx*17,
-			ImportsCount:   240 + idx*23,
-			Likes:          95 + idx*11,
+			Downloads:      0,
+			ImportsCount:   0,
+			Likes:          0,
 			CreatedAt:      ts,
 			UpdatedAt:      ts,
 		}

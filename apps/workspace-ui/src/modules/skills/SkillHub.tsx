@@ -164,33 +164,6 @@ function isSkillFile(f: File): boolean {
 
 
 /** 分类简介：仅描述真实可用的导入方式 */
-function collectionIntro(collection: string, category: string): { title: string; intro: string; canImport: string[]; cannot: string[] } | null {
-  const AI = "一键导入本机 AI 工具（Claude Code / Codex / Cursor / Windsurf 等，需已安装）";
-  if (category) {
-    return {
-      title: category,
-      intro: `「${category}」分类下的全部内容。技能卡片可导入 AI 工具，素材可下载或留存本地。`,
-      canImport: ["技能：" + AI, "素材：下载 / 留存本地"],
-      cannot: ["导入花花画布（即将开放）"],
-    };
-  }
-  switch (collection) {
-    case "curated_vault":
-      return { title: "精选拉片与提示词", intro: "整理好的爆款拉片、动画运镜提示词和实测技能，可直接复制使用。", canImport: ["复制提示词，粘贴到任意 AI 使用"], cannot: ["导入花花画布（即将开放）"] };
-    case "image":
-      return { title: "角色 / 场景图", intro: "团队共享的角色设定图、场景参考图。", canImport: ["下载原图", "留存到本地素材目录"], cannot: ["导入 AI 工具（图片不是技能）", "导入花花画布（即将开放）"] };
-    case "voice":
-      return { title: "声音音色", intro: "角色配音样本与音效，可试听后下载。", canImport: ["试听 / 下载", "留存到本地素材目录"], cannot: ["导入 AI 工具（音频不是技能）", "导入花花画布（即将开放）"] };
-    case "skill":
-      return { title: "技能 Skills", intro: "写好的 AI 技能说明（SKILL.md），导入后 AI 工具会按这份说明工作。", canImport: [AI, "复制提示词给网页版 AI"], cannot: ["导入花花画布（即将开放）"] };
-    case "workflow_sop":
-      return { title: "流程 SOP", intro: "团队的制作流程规范，按步骤列出每一环的要求。", canImport: [AI, "复制全文"], cannot: ["导入花花画布（即将开放）"] };
-    case "bgm":
-      return { title: "BGM 配乐", intro: "根据剧本情绪推荐配乐与音效的技能。", canImport: [AI], cannot: ["自动下载音乐文件"] };
-    default:
-      return null;
-  }
-}
 
 export default function SkillHub({ tool }: ToolPageProps) {
   const [collection, setCollection] = useState<RailCollection>("all");
@@ -1338,26 +1311,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
           <div className={s.contentScroll}>
             {/* 花花内置精选拉片 · 333动画提示词 · 四路 Skills 实测专区 */}
-            {/* 点击分类时的简介：说明是什么、能导入到哪里（只写真实可用的） */}
-            {!debouncedQuery.trim() && (collection !== "all" || filterCategory) && (() => {
-              const info = collectionIntro(collection, filterCategory);
-              return info ? (
-                <div className={s.introCard}>
-                  <div className={s.introText}>
-                    <strong>{info.title}</strong>
-                    <span>{info.intro}</span>
-                  </div>
-                  <div className={s.introImport}>
-                    {info.canImport.map((x) => (
-                      <span key={x} className={s.introYes}>✓ {x}</span>
-                    ))}
-                    {info.cannot.map((x) => (
-                      <span key={x} className={s.introNo}>✕ {x}</span>
-                    ))}
-                  </div>
-                </div>
-              ) : null;
-            })()}
 
             {collection === "curated_vault" && !debouncedQuery.trim() && (
               <CuratedCreativeVault
