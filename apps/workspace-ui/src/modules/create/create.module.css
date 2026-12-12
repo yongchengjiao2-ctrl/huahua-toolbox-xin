@@ -679,6 +679,7 @@
   line-height: 1.5;
   color: var(--text);
   word-break: break-word;
+  white-space: pre-line;
 }
 .copySourceView {
   max-height: 560px;
@@ -763,4 +764,40 @@
 .srMethodActions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 @container (max-width: 760px) {
   .srMethodCards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* 文案处理：选项行与右下角操作栏 */
+.copyOptions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-3) var(--sp-4);
+  margin-top: 12px;
+}
+.copyOption {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.copyOptionLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.copyActionBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-lg, 14px);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-2);
 }

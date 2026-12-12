@@ -894,6 +894,8 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 			Title     string `json:"title"`
 			InputText string `json:"inputText"`
 			FilePath  string `json:"filePath,omitempty"`
+			Lang      string `json:"lang,omitempty"`
+			MaxLen    int    `json:"maxLen,omitempty"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&req); err != nil {
 			writeJSONResp(w, http.StatusBadRequest, map[string]any{"error": "剧本提取请求格式无效"})
@@ -918,7 +920,7 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 				title = ft
 			}
 		}
-		res, err := ExtractCopywritingFull(title, text)
+		res, err := ExtractCopywritingWithOptions(title, text, CopywritingOptions{Lang: req.Lang, MaxLen: req.MaxLen})
 		if err != nil {
 			writeCreationErr(w, err)
 			return

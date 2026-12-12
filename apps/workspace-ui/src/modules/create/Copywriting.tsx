@@ -104,6 +104,8 @@ export default function Copywriting({ tool }: ToolPageProps) {
   const [activeLinkIdx, setActiveLinkIdx] = useState<number>(-1);
   const [readingFile, setReadingFile] = useState(false);
   const [exporting, setExporting] = useState<string>("");
+  const [lang, setLang] = useSessionState<"bi" | "zh" | "en">("copy55:lang", "bi");
+  const [maxLen, setMaxLen] = useSessionState<number>("copy55:maxLen", 18);
 
   const gen = useGeneration<CopywritingExtractResult>("copy55");
   const sourceRowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -158,7 +160,7 @@ export default function Copywriting({ tool }: ToolPageProps) {
     }
   };
 
-  const runExtract = async (customTitle?: string, customText?: string) => {
+  const runExtract = async (customTitle?: string, customText?: string, opts?: { lang?: string; maxLen?: number }) => {
     const textToRun = customText ?? sourceText;
     if (!textToRun.trim()) {
       toast.warning("请先选择剧本文件或粘贴完整剧本文本");
@@ -168,20 +170,33 @@ export default function Copywriting({ tool }: ToolPageProps) {
       api.post<CopywritingExtractResult>("/api/v1/creation/copywriting/extract", {
         title: (customTitle ?? title).trim(),
         inputText: textToRun,
+        lang: opts?.lang ?? lang,
+        maxLen: opts?.maxLen ?? maxLen,
       })
     );
     if (res) {
       setActiveLinkIdx(res.links.length > 0 ? 0 : -1);
       setRightMode("linked");
+      if (res.links.length === 0 && (opts?.lang ?? lang) === "en") {
+        toast.warning("剧本里没有找到英文台词");
+        return;
+      }
       toast.success(
-        `提取完成：${res.chapterCount} 章 · ${res.dialogueCount} 条对白 · ${res.segmentCount} 行（最长 ${res.maxSegmentLen} 字 · 字符核对${
-          res.allVerified ? "100% 通过" : `发现 ${res.failedCount} 处差异`
-        }）`
+        `提取完成：${res.dialogueCount} 条对白 · ${res.segmentCount} 行${res.allVerified ? "" : ` · ${res.failedCount} 处核对差异`}`
       );
     }
   };
 
   const r = gen.result;
+
+  const changeLang = (v: "bi" | "zh" | "en") => {
+    setLang(v);
+    if (r && sourceText.trim()) void runExtract(undefined, undefined, { lang: v });
+  };
+  const changeMaxLen = (v: number) => {
+    setMaxLen(v);
+    if (r && sourceText.trim()) void runExtract(undefined, undefined, { maxLen: v });
+  };
   const activeLink: CopywritingLink | null = r && activeLinkIdx >= 0 && activeLinkIdx < r.links.length ? r.links[activeLinkIdx] : null;
 
   // Scroll highlighted source line/excerpt cleanly into center of the right pane!
@@ -281,20 +296,12 @@ export default function Copywriting({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="原版 55KB 文案精准提取状态机 1:1 移植：自动解码 .docx/.txt (GBK/UTF-8/UTF-16)，剥离场次头与动作描写，18 字自然语义断行 + 字符级回溯校验 + 左右双栏高亮联动"
         badge={
           r ? (
             <Badge tone={r.allVerified ? "success" : "warning"} icon={r.allVerified ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}>
-              {r.segmentCount} 行 · 最长 {r.maxSegmentLen} 字 · {r.allVerified ? "字符回溯 100% 通过" : `${r.failedCount} 处核对差异`}
+              {r.segmentCount} 行 · 最长 {r.maxSegmentLen} 字{r.allVerified ? " · 核对通过" : ` · ${r.failedCount} 处差异`}
             </Badge>
-          ) : (
-            <Badge tone="accent">18 字自然语义断行 · 字符级回溯校验</Badge>
-          )
-        }
-        actions={
-          <Button variant="primary" icon={<Sparkles size={14} />} loading={gen.running} onClick={() => void runExtract()}>
-            执行精准提取与核对
-          </Button>
+          ) : undefined
         }
       />
 
@@ -341,53 +348,55 @@ export default function Copywriting({ tool }: ToolPageProps) {
             </Field>
           </div>
 
-          <div className="hh-row-wrap hh-gap-2" style={{ marginTop: 12, alignItems: "center" }}>
-            <div style={{ width: 240 }}>
+          <div className={s.copyOptions}>
+            <div className={s.copyOption}>
+              <span className={s.copyOptionLabel}>字幕语言</span>
+              <Segmented
+                value={lang}
+                onChange={(v) => changeLang(v as "bi" | "zh" | "en")}
+                items={[
+                  { value: "bi", label: "中英双语" },
+                  { value: "zh", label: "只要中文" },
+                  { value: "en", label: "只要英文" },
+                ]}
+              />
+            </div>
+            <div className={s.copyOption}>
+              <span className={s.copyOptionLabel}>每行长度</span>
+              <Segmented
+                value={String(maxLen)}
+                onChange={(v) => changeMaxLen(Number(v))}
+                items={[
+                  { value: "12", label: "短（12 字）" },
+                  { value: "18", label: "标准（18 字）" },
+                  { value: "24", label: "长（24 字）" },
+                ]}
+              />
+            </div>
+            <div className={s.copyOption} style={{ flex: "1 1 200px" }}>
+              <span className={s.copyOptionLabel}>文档标题</span>
               <Input size="sm" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="导出文档主标题…" />
             </div>
-            <Button size="sm" variant="primary" icon={<Sparkles size={13} />} loading={gen.running} onClick={() => void runExtract()}>
-              开始提取
-            </Button>
-            <Button size="sm" icon={<Copy size={13} />} disabled={!r} onClick={() => r && void copyWithToast(r.plainText, "已复制全部纯对白")}>
-              复制纯对白
-            </Button>
-            <Button size="sm" icon={<Download size={13} />} disabled={!r} loading={exporting === "txt"} onClick={() => void handleExport("txt")}>
-              导出 .txt
-            </Button>
-            <Button size="sm" variant="soft" icon={<FileText size={13} />} disabled={!r} loading={exporting === "docx"} onClick={() => void handleExport("docx")}>
-              导出 Word (.docx)
-            </Button>
-            <Button size="sm" icon={<Download size={13} />} disabled={!r} loading={exporting === "srt"} onClick={() => void handleExport("srt")}>
-              导出字幕 (.srt)
-            </Button>
           </div>
         </Panel>
 
-        {activeLink && (
-          <Alert
-            tone={activeLink.verified ? "info" : "warning"}
-            title={`当前联动定位：原文第 ${activeLink.sourceLine} 行 · ${activeLink.chapter} · ${activeLink.speaker}`}
-          >
-            <strong>{activeLink.segment}</strong>（{activeLink.charCount} 字 · 偏移 {activeLink.sourceStart}..{activeLink.sourceEnd} · {activeLink.verificationNote}）
-          </Alert>
-        )}
 
         {/* 左右双栏联动主舞台：左侧提取台词（点击高亮定位右侧原文），右侧原剧本视图/编辑 */}
         <div className={s.copySplit}>
           <Panel
-            title="左侧 · 提取纯台词（点击任意行高亮定位右侧原文）"
+            title="提取结果"
             icon={<FileText />}
             subtitle={
               r
                 ? `${r.chapterCount} 章 · ${r.dialogueCount} 条对白 · ${r.segmentCount} 行 · ${r.totalChars} 字`
-                : "点击「执行精准提取与核对」生成纯对白列表"
+                : "粘贴剧本后点右下角「开始提取」"
             }
           >
             {!r || r.links.length === 0 ? (
               <EmptyState
                 compact
                 title="提取结果会显示在这里"
-                description="右侧粘贴整集剧本或上方选择 .docx/.txt 文件后点击「开始提取」，点击左侧任意提取行即可自动高亮并居中滚动定位右侧原文"
+                description="在右侧粘贴剧本，点右下角「开始提取」"
               />
             ) : (
               <div className={s.copyScrollBox}>
@@ -408,7 +417,7 @@ export default function Copywriting({ tool }: ToolPageProps) {
                         <Badge tone="neutral">{lnk.chapter}</Badge>
                         <Badge tone="accent">{lnk.speaker}</Badge>
                         <span className="hh-mono">L{lnk.sourceLine}</span>
-                        <span className="hh-mono">{lnk.charCount}/18字</span>
+                        {!/[A-Za-z]/.test(lnk.segment) && <span className="hh-mono">{lnk.charCount} 字</span>}
                         <span style={{ marginLeft: "auto" }}>
                           {lnk.verified ? (
                             <Badge tone="success">✓ 字符完整</Badge>
@@ -426,7 +435,7 @@ export default function Copywriting({ tool }: ToolPageProps) {
           </Panel>
 
           <Panel
-            title="右侧 · 原始完整剧本（联动高亮定位 / 自由粘贴编辑）"
+            title="剧本原文"
             icon={rightMode === "linked" ? <Eye /> : <Edit3 />}
             subtitle={`共 ${sourceLines.length} 行${r?.declaredSpeakers?.length ? ` · 识别角色：${r.declaredSpeakers.join("、")}` : ""}`}
             actions={
@@ -471,6 +480,25 @@ export default function Copywriting({ tool }: ToolPageProps) {
               </div>
             )}
           </Panel>
+        </div>
+
+        {/* 操作区放在右下：粘贴剧本 → 开始提取 → 导出 */}
+        <div className={s.copyActionBar}>
+          <Button size="sm" icon={<Copy size={13} />} disabled={!r} onClick={() => r && void copyWithToast(r.plainText, "已复制全部台词")}>
+            复制台词
+          </Button>
+          <Button size="sm" icon={<Download size={13} />} disabled={!r} loading={exporting === "txt"} onClick={() => void handleExport("txt")}>
+            导出 .txt
+          </Button>
+          <Button size="sm" icon={<FileText size={13} />} disabled={!r} loading={exporting === "docx"} onClick={() => void handleExport("docx")}>
+            导出 Word
+          </Button>
+          <Button size="sm" icon={<Download size={13} />} disabled={!r} loading={exporting === "srt"} onClick={() => void handleExport("srt")}>
+            导出字幕 .srt
+          </Button>
+          <Button variant="primary" icon={<Sparkles size={14} />} loading={gen.running} onClick={() => void runExtract()}>
+            开始提取
+          </Button>
         </div>
       </div>
     </Page>

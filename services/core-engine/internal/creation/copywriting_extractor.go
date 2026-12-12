@@ -858,27 +858,80 @@ func stripInternalTokenPunct(text string) string {
 //   - 英文：同样按整句输出，保留单词间空格与缩写撇号，不会把单词拆开；
 //   - 同一句台词里既有中文又有英文：中文句与英文句按顺序一一对应，输出「中文\n英文」；
 //   - 纯中文台词保持纯中文。
+// CopywritingOptions 控制输出哪种语言的台词，以及每行最长多少字。
+type CopywritingOptions struct {
+	// Lang: "bi"（默认，中英都有时上下两行对照）| "zh"（只要中文）| "en"（只要英文）
+	Lang string
+	// MaxLen 中文每行最多字数（默认 18）；英文每行上限按约 2.3 倍字符数换算。
+	MaxLen int
+}
+
+func (o CopywritingOptions) normalized() CopywritingOptions {
+	switch o.Lang {
+	case "zh", "en", "bi":
+	default:
+		o.Lang = "bi"
+	}
+	if o.MaxLen <= 0 {
+		o.MaxLen = 18
+	}
+	if o.MaxLen < 8 {
+		o.MaxLen = 8
+	}
+	if o.MaxLen > 40 {
+		o.MaxLen = 40
+	}
+	return o
+}
+
+func (o CopywritingOptions) enMax() int { return int(float64(o.MaxLen)*2.3 + 0.5) }
+
 func splitSubtitleSpeech(text string) []string {
-	segs, _ := splitSubtitleSpeechPaired(text)
+	segs, _, _ := splitSubtitleSpeechPaired(text, CopywritingOptions{})
 	return segs
 }
 
-func splitSubtitleSpeechPaired(text string) (segments []string, paired bool) {
+// splitSubtitleSpeechPaired 返回输出行、是否无法逐字映射回原文（双语或筛掉了另一种语言），
+// 以及参与输出的原句（用于字符核对）。
+func splitSubtitleSpeechPaired(text string, opt CopywritingOptions) (segments []string, noMap bool, kept string) {
+	opt = opt.normalized()
 	var zh, en []string
-	var order []string
+	type sent struct {
+		s    string
+		isEN bool
+	}
+	var order []sent
 	for _, raw := range splitSentences(text) {
-		sent, isEN := cleanSentence(raw)
-		if sent == "" || subtitleLetters(sent) == "" {
+		s, isEN := cleanSentence(raw)
+		if s == "" || subtitleLetters(s) == "" {
 			continue
 		}
-		order = append(order, sent)
+		order = append(order, sent{s, isEN})
 		if isEN {
-			en = append(en, sent)
+			en = append(en, s)
 		} else {
-			zh = append(zh, sent)
+			zh = append(zh, s)
 		}
 	}
-	if len(zh) > 0 && len(en) > 0 {
+	bilingual := len(zh) > 0 && len(en) > 0
+	var keptParts []string
+	switch {
+	case opt.Lang == "zh" && bilingual:
+		for _, s := range zh {
+			segments = append(segments, splitLongSentence(s, false, opt)...)
+		}
+		return segments, true, strings.Join(zh, "")
+	case opt.Lang == "en" && bilingual:
+		for _, s := range en {
+			segments = append(segments, splitLongSentence(s, true, opt)...)
+		}
+		return segments, true, strings.Join(en, "")
+	case opt.Lang == "en" && len(en) == 0:
+		// 只要英文，但这句台词没有英文
+		return nil, true, ""
+	case opt.Lang == "zh" && len(zh) == 0:
+		return nil, true, ""
+	case bilingual:
 		n := len(zh)
 		if len(en) > n {
 			n = len(en)
@@ -886,16 +939,171 @@ func splitSubtitleSpeechPaired(text string) (segments []string, paired bool) {
 		for i := 0; i < n; i++ {
 			switch {
 			case i < len(zh) && i < len(en):
-				segments = append(segments, zh[i]+"\n"+en[i])
+				segments = append(segments, pairBilingual(splitLongSentence(zh[i], false, opt), splitLongSentence(en[i], true, opt))...)
 			case i < len(zh):
-				segments = append(segments, zh[i])
+				segments = append(segments, splitLongSentence(zh[i], false, opt)...)
 			default:
-				segments = append(segments, en[i])
+				segments = append(segments, splitLongSentence(en[i], true, opt)...)
 			}
 		}
-		return segments, true
+		return segments, true, strings.Join(zh, "") + strings.Join(en, "")
 	}
-	return order, false
+	for _, s := range order {
+		segments = append(segments, splitLongSentence(s.s, s.isEN, opt)...)
+		keptParts = append(keptParts, s.s)
+	}
+	return segments, false, strings.Join(keptParts, "")
+}
+
+// pairBilingual 把中文分行与英文分行按比例对齐成「中文\n英文」：每条字幕每种语言最多一行，
+// 多出来的行单独成条，不丢任何一个词。
+func pairBilingual(zh, en []string) []string {
+	n := len(zh)
+	if len(en) > n {
+		n = len(en)
+	}
+	span := func(parts []string, i int) string {
+		from := (i*len(parts) + n - 1) / n
+		to := ((i+1)*len(parts) + n - 1) / n
+		return strings.Join(parts[from:to], " ")
+	}
+	out := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		z, e := span(zh, i), span(en, i)
+		switch {
+		case z != "" && e != "":
+			out = append(out, z+"\n"+e)
+		case z != "":
+			out = append(out, z)
+		case e != "":
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// splitLongSentence 整句优先：不超过上限就整句一行；超过时先在逗号停顿处断开，
+// 仍然过长的部分中文按自然语义断开、英文按单词断开（不会把单词拆开）。
+func splitLongSentence(s string, isEN bool, opt CopywritingOptions) []string {
+	if isEN {
+		limit := opt.enMax()
+		if len([]rune(s)) <= limit {
+			return []string{s}
+		}
+		var clauses []string
+		for _, c := range strings.SplitAfter(s, ",") {
+			if c = strings.TrimSpace(c); c != "" {
+				clauses = append(clauses, c)
+			}
+		}
+		var out []string
+		for _, chunk := range packPieces(clauses, " ", limit) {
+			if len([]rune(chunk)) <= limit {
+				out = append(out, chunk)
+				continue
+			}
+			out = append(out, balancedWords(strings.Fields(chunk), limit)...)
+		}
+		return out
+	}
+	limit := opt.MaxLen
+	if len([]rune(s)) <= limit {
+		return []string{s}
+	}
+	var out []string
+	for _, chunk := range packPieces(strings.Fields(s), " ", limit) {
+		if len([]rune(chunk)) <= limit {
+			out = append(out, chunk)
+			continue
+		}
+		out = append(out, splitAtConjunctions(chunk, limit)...)
+	}
+	return out
+}
+
+// splitAtConjunctions 优先在「但是 / 所以 / 然后…」这类转折词前断开（尽量让前一行写满），
+// 找不到合适位置再用自然语义断行，最后兜底均匀切分。
+func splitAtConjunctions(s string, limit int) []string {
+	r := []rune(s)
+	if len(r) <= limit {
+		return []string{s}
+	}
+	best := -1
+	for _, w := range breakStrongStarts {
+		wr := []rune(w)
+		for i := 4; i <= limit && i+len(wr) <= len(r); i++ {
+			if string(r[i:i+len(wr)]) == w && i > best {
+				best = i
+			}
+		}
+	}
+	if best > 0 {
+		return append([]string{string(r[:best])}, splitAtConjunctions(string(r[best:]), limit)...)
+	}
+	var out []string
+	for _, p := range splitLongDialogue18(s) {
+		out = append(out, splitEvenly(p, limit)...)
+	}
+	return out
+}
+
+// packPieces 依次把小段拼成不超过 limit 的行（单个小段本身超长时原样成行，由调用方继续拆）。
+func packPieces(pieces []string, sep string, limit int) []string {
+	var out []string
+	cur := ""
+	for _, p := range pieces {
+		switch {
+		case cur == "":
+			cur = p
+		case len([]rune(cur))+len([]rune(sep))+len([]rune(p)) <= limit:
+			cur += sep + p
+		default:
+			out = append(out, cur)
+			cur = p
+		}
+	}
+	if cur != "" {
+		out = append(out, cur)
+	}
+	return out
+}
+
+// balancedWords 把英文单词分成长度尽量均匀的几行（每行不超过 limit），避免最后一行只剩一个词。
+func balancedWords(words []string, limit int) []string {
+	total := len([]rune(strings.Join(words, " ")))
+	for k := (total + limit - 1) / limit; k <= len(words); k++ {
+		if k < 1 {
+			k = 1
+		}
+		cap := (total+k-1)/k + 6
+		if cap > limit {
+			cap = limit
+		}
+		lines := packPieces(words, " ", cap)
+		if len(lines) <= k {
+			return lines
+		}
+	}
+	return packPieces(words, " ", limit)
+}
+
+// splitEvenly 兜底：把仍超长的中文按尽量均匀的长度切开。
+func splitEvenly(s string, limit int) []string {
+	r := []rune(s)
+	if len(r) <= limit {
+		return []string{s}
+	}
+	k := (len(r) + limit - 1) / limit
+	size := (len(r) + k - 1) / k
+	var out []string
+	for i := 0; i < len(r); i += size {
+		end := i + size
+		if end > len(r) {
+			end = len(r)
+		}
+		out = append(out, string(r[i:end]))
+	}
+	return out
 }
 
 func isCJKRune(r rune) bool {
@@ -1217,6 +1425,12 @@ func guessScriptTitle(lines []string) string {
 // ExtractCopywritingFull executes the complete 1:1 55KB original state machine with 18-char natural semantic breaks,
 // strict character-level reverse verification, and exact source offsets for left-right linked highlighting!
 func ExtractCopywritingFull(title, rawScript string) (*CopywritingExtractResult, error) {
+	return ExtractCopywritingWithOptions(title, rawScript, CopywritingOptions{})
+}
+
+// ExtractCopywritingWithOptions 同 ExtractCopywritingFull，可选输出语言与每行最长字数。
+func ExtractCopywritingWithOptions(title, rawScript string, opt CopywritingOptions) (*CopywritingExtractResult, error) {
+	opt = opt.normalized()
 	norm := normalizeNewlines(rawScript)
 	if strings.TrimSpace(norm) == "" {
 		return nil, fmt.Errorf("%w: 输入剧本内容不能为空", ErrCreationBadInput)
@@ -1428,12 +1642,12 @@ func ExtractCopywritingFull(title, rawScript string) (*CopywritingExtractResult,
 			if speechText == "" || isSubtitleSoundOnly(speechText) {
 				continue
 			}
-			segments, paired := splitSubtitleSpeechPaired(speechText)
+			segments, paired, keptText := splitSubtitleSpeechPaired(speechText, opt)
 			if len(segments) == 0 {
 				continue
 			}
 
-			expectedLetters := subtitleLetters(speechText)
+			expectedLetters := subtitleLetters(keptText)
 			actualLetters := subtitleLetters(strings.Join(segments, ""))
 			missing, extra := computeCharDiff(expectedLetters, actualLetters)
 			complete := missing == "" && extra == ""
@@ -1572,7 +1786,7 @@ func ExtractCopywritingFull(title, rawScript string) (*CopywritingExtractResult,
 					Speaker:          it.Speaker,
 					Segment:          seg,
 					CharCount:        segLen,
-					Within18Limit:    segLen <= 18,
+					Within18Limit:    segLen <= opt.MaxLen,
 					SourceLine:       it.SourceLine,
 					LineOffset:       lineOff,
 					SourceStart:      docStart,

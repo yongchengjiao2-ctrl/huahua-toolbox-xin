@@ -218,9 +218,17 @@ func TestWave2Copywriting55KBStateMachine18CharBreakAndOffsets(t *testing.T) {
 	if !res.AllVerified || res.FailedCount != 0 {
 		t.Fatalf("character-level reverse verification MUST pass 100%%, failed=%d", res.FailedCount)
 	}
-	// 一句话一行：整句不再按 18 字切碎
-	if !strings.Contains(res.PlainText, "你以为凭你们这几个空架子就能吓唬人但是我告诉你现在走还来得及") {
-		t.Fatalf("whole sentence should stay on one line:\n%s", res.PlainText)
+	// 整句优先；超过 18 字的长句在转折词前断开，不切碎短句
+	if !strings.Contains(res.PlainText, "你以为凭你们这几个空架子就能吓唬人\n但是我告诉你现在走还来得及") {
+		t.Fatalf("long sentence should break before 但是:\n%s", res.PlainText)
+	}
+	if !strings.Contains(res.PlainText, "凭你也配染指师门信物") {
+		t.Fatalf("short sentence should stay whole:\n%s", res.PlainText)
+	}
+	for _, ln := range res.Links {
+		if ln.CharCount > 18 {
+			t.Fatalf("line longer than 18: %q", ln.Segment)
+		}
 	}
 	// Ensure scene cards, cast descriptions, stage directions, and pure sound-only text were stripped!
 	for _, forbidden := range []string{"破庙庭院", "身穿玄色劲装", "暴风雪呼啸", "抬手挥出幽冥掌", "猛地转身拔刀"} {
