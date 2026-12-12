@@ -38,7 +38,7 @@ func (e *videoLoginError) Error() string { return e.msg }
 func (e *videoLoginError) Unwrap() error { return errVideoNeedLogin }
 
 func needLoginErr(platform string) error {
-	label := map[string]string{"tiktok": "TikTok", "douyin": "抖音", "hongguo": "红果短剧"}[platform]
+	label := map[string]string{"tiktok": "TikTok", "douyin": "抖音", "hongguo": "红果短剧", "bilibili": "哔哩哔哩", "xiaohongshu": "小红书"}[platform]
 	if label == "" {
 		label = platform
 	}
@@ -48,9 +48,11 @@ func needLoginErr(platform string) error {
 // ---------------------------------------------------------------- 账号（cookies）
 
 var loginPlatforms = map[string][]string{
-	"tiktok":  {"tiktok.com"},
-	"douyin":  {"douyin.com", "iesdouyin.com"},
-	"hongguo": {"novelquickapp.com", "hongguoduanju.com"},
+	"tiktok":      {"tiktok.com"},
+	"bilibili":    {"bilibili.com", "b23.tv"},
+	"xiaohongshu": {"xiaohongshu.com", "xhslink.com"},
+	"douyin":      {"douyin.com", "iesdouyin.com"},
+	"hongguo":     {"novelquickapp.com", "hongguoduanju.com"},
 }
 
 var videoCookieMu sync.Mutex
@@ -270,7 +272,12 @@ var videoHTTPClient = func(platform string) *http.Client {
 		Timeout: 25 * time.Second,
 		Jar:     jar,
 		Transport: &http.Transport{
-			Proxy: http.ProxyFromEnvironment,
+			Proxy: func(r *http.Request) (*url.URL, error) {
+				if domesticReferer(platform) != "" {
+					return nil, nil
+				}
+				return http.ProxyFromEnvironment(r)
+			},
 		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 8 {
@@ -285,9 +292,11 @@ var videoHTTPClient = func(platform string) *http.Client {
 }
 
 var videoScanHosts = map[string][]string{
-	"douyin":  {"douyin.com", "iesdouyin.com"},
-	"tiktok":  {"tiktok.com"},
-	"hongguo": {"novelquickapp.com", "hongguoduanju.com", "fanqienovel.com", "snssdk.com", "toutiao.com"},
+	"douyin":      {"douyin.com", "iesdouyin.com"},
+	"tiktok":      {"tiktok.com"},
+	"bilibili":    {"bilibili.com", "b23.tv"},
+	"xiaohongshu": {"xiaohongshu.com", "xhslink.com"},
+	"hongguo":     {"novelquickapp.com", "hongguoduanju.com", "fanqienovel.com", "snssdk.com", "toutiao.com"},
 }
 
 func hostAllowedForPlatform(platform, host string) bool {
@@ -472,7 +481,7 @@ func scanTikTok(ctx context.Context, link string) (title string, eps []scannedEp
 // ---------------------------------------------------------------- 红果短剧
 
 var (
-	reVideoRouterData = regexp.MustCompile(`(?:window\s*\.\s*)?_ROUTER_DATA\s*=\s*\{`)
+	reVideoRouterData = regexp.MustCompile(`(?:window\s*\.\s*)?(?:_ROUTER_DATA|__INITIAL_STATE__|__DATA__)\s*=\s*\{`)
 	reVideoFnArgs     = regexp.MustCompile(`(?is)\bdata-fn-args\s*=\s*"([^"]*)"`)
 )
 
@@ -507,19 +516,28 @@ func balancedJSON(src string, start int) string {
 
 func pageJSONBlobs(page string) []any {
 	var out []any
-	if loc := reVideoRouterData.FindStringIndex(page); loc != nil {
+	add := func(raw string) {
+		dec := json.NewDecoder(strings.NewReader(raw))
+		dec.UseNumber()
+		var v any
+		if dec.Decode(&v) == nil {
+			out = append(out, v)
+		}
+	}
+	for _, loc := range reVideoRouterData.FindAllStringIndex(page, 16) {
 		if s := balancedJSON(page, loc[1]-1); s != "" {
-			var v any
-			if json.Unmarshal([]byte(s), &v) == nil {
-				out = append(out, v)
-			}
+			add(s)
 		}
 	}
 	for _, m := range reVideoFnArgs.FindAllStringSubmatch(page, -1) {
-		var v any
-		if json.Unmarshal([]byte(html.UnescapeString(m[1])), &v) == nil {
-			out = append(out, v)
+		add(html.UnescapeString(m[1]))
+	}
+	for _, m := range scriptData.FindAllStringSubmatch(page, 32) {
+		raw := strings.TrimSpace(m[1])
+		if strings.HasPrefix(raw, "%") {
+			raw, _ = url.PathUnescape(raw)
 		}
+		add(raw)
 	}
 	return out
 }
@@ -532,6 +550,8 @@ func mapStr(m map[string]any, keys ...string) string {
 				if strings.TrimSpace(t) != "" {
 					return strings.TrimSpace(t)
 				}
+			case json.Number:
+				return t.String()
 			case float64:
 				return strconv.FormatFloat(t, 'f', -1, 64)
 			}
@@ -553,42 +573,41 @@ type hongguoEpisode struct {
 func collectHongguoEpisodes(v any, best *[]hongguoEpisode, seriesTitle *string) {
 	switch t := v.(type) {
 	case map[string]any:
-		if *seriesTitle == "" {
-			if sd, ok := t["series_data"].(map[string]any); ok {
-				*seriesTitle = mapStr(sd, "title", "series_name")
-			} else if sd, ok := t["seriesDetail"].(map[string]any); ok {
-				*seriesTitle = mapStr(sd, "series_name", "series_title", "title")
+		for _, key := range []string{"series_data", "seriesDetail", "seriesData", "series_info"} {
+			if sd, ok := t[key].(map[string]any); ok && *seriesTitle == "" {
+				*seriesTitle = mapStr(sd, "series_name", "seriesName", "series_title", "title")
 			}
 		}
 		for _, child := range t {
 			collectHongguoEpisodes(child, best, seriesTitle)
+		}
+		if len(*best) == 0 {
+			if vid := mapStr(t, "vid", "videoId", "itemId", "item_id", "video_id"); vid != "" {
+				if play := publicMedia(t, 0); play != "" {
+					*best = []hongguoEpisode{{order: 1, title: mapStr(t, "title", "name"), vid: vid, playURL: play}}
+				}
+			}
 		}
 	case []any:
 		var eps []hongguoEpisode
 		for i, el := range t {
 			m, ok := el.(map[string]any)
 			if !ok {
-				eps = nil
-				break
+				continue
 			}
-			vid := mapStr(m, "vid", "video_id", "item_id")
-			if vid == "" {
-				eps = nil
-				break
+			vid := mapStr(m, "vid", "video_id", "item_id", "videoId", "itemId", "episodeId", "episode_id")
+			play := publicMedia(m, 0)
+			if vid != "" && play == "" {
+				play = mediaAddress(mapStr(m, "url"))
 			}
-			ep := hongguoEpisode{order: i + 1, vid: vid, title: mapStr(m, "title", "name", "episode_title"), cover: mapStr(m, "cover", "cover_url", "thumb_url")}
-			if n, err := strconv.Atoi(mapStr(m, "vid_index", "episode", "index", "order")); err == nil && n > 0 {
+			if play == "" {
+				continue
+			}
+			ep := hongguoEpisode{order: i + 1, vid: vid, playURL: play, title: mapStr(m, "title", "name", "episode_title", "episodeTitle"), cover: mapStr(m, "cover", "cover_url", "thumb_url")}
+			if n, err := strconv.Atoi(mapStr(m, "vid_index", "vidIndex", "episode", "episodeNumber", "episode_index", "index", "order")); err == nil && n > 0 && n <= 9999 {
 				ep.order = n
 			}
-			for _, k := range []string{"play_url", "main_url", "video_url", "url"} {
-				if s := mapStr(m, k); isHTTPURL(s) {
-					ep.playURL = s
-					break
-				}
-			}
-			if d, err := strconv.ParseFloat(mapStr(m, "duration"), 64); err == nil {
-				ep.duration = d
-			}
+			ep.duration, _ = strconv.ParseFloat(mapStr(m, "duration"), 64)
 			eps = append(eps, ep)
 		}
 		if len(eps) > len(*best) {
@@ -602,9 +621,16 @@ func collectHongguoEpisodes(v any, best *[]hongguoEpisode, seriesTitle *string) 
 
 func scanHongguo(ctx context.Context, link string) (string, []scannedEpisode, error) {
 	client := videoHTTPClient("hongguo")
-	page, _, status, err := fetchVideoPage(ctx, client, "hongguo", link, nil)
+	headers := map[string]string{}
+	if u, e := url.Parse(link); e == nil && strings.HasSuffix(u.Hostname(), "novelquickapp.com") {
+		headers["User-Agent"] = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+	}
+	page, _, status, err := fetchVideoPage(ctx, client, "hongguo", link, headers)
 	if err != nil {
 		return "", nil, err
+	}
+	if status == 401 || status == 403 {
+		return "", nil, needLoginErr("hongguo")
 	}
 	if status != http.StatusOK {
 		return "", nil, fmt.Errorf("红果页面打不开（%d），请重新复制分享链接", status)
@@ -615,24 +641,28 @@ func scanHongguo(ctx context.Context, link string) (string, []scannedEpisode, er
 		collectHongguoEpisodes(blob, &best, &title)
 	}
 	if len(best) == 0 {
-		return title, nil, fmt.Errorf("没有在红果分享页里找到剧集，请在剧集播放页重新复制分享链接")
+		if m := videoTag.FindStringSubmatch(page); m != nil {
+			if media := mediaAddress(m[1]); media != "" {
+				best = []hongguoEpisode{{order: 1, playURL: media}}
+			}
+		}
+	}
+	if len(best) == 0 {
+		return title, nil, fmt.Errorf("红果分享页没有提供可下载的视频地址，请用「网页识别」打开并播放一集")
 	}
 	sort.SliceStable(best, func(i, j int) bool { return best[i].order < best[j].order })
 	var eps []scannedEpisode
-	playable := 0
+	seen := map[int]bool{}
 	for _, e := range best {
 		t := e.title
 		if t == "" {
 			t = fmt.Sprintf("第%d集", e.order)
 		}
-		if e.playURL == "" {
+		if seen[e.order] {
 			continue
 		}
-		playable++
-		eps = append(eps, scannedEpisode{Title: t, URL: e.playURL, Direct: true, Thumbnail: e.cover, DurationSec: e.duration})
-	}
-	if playable == 0 {
-		return title, nil, fmt.Errorf("红果只公开了剧集目录，没有公开视频地址，这部剧暂时不能直接下载")
+		seen[e.order] = true
+		eps = append(eps, scannedEpisode{Index: e.order, Title: t, URL: e.playURL, Direct: true, Thumbnail: e.cover, DurationSec: e.duration})
 	}
 	return title, eps, nil
 }

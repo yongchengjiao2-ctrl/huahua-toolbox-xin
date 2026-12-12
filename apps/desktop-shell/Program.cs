@@ -1047,13 +1047,14 @@ namespace HuahuaToolboxV6
             return string.Equals(ExtractNormalizedOrigin(parsed), coreOrigin, StringComparison.Ordinal);
         }
 
-        private void OpenPlatformLogin(CoreWebView2 sourceCore, string platform, string requestId)
+        private void OpenPlatformLogin(CoreWebView2 sourceCore, string platform, string requestId, string pageUrl)
         {
-            Action<bool, List<Dictionary<string, object>>> reply = delegate(bool ok, List<Dictionary<string, object>> cookies)
+            Action<bool, List<Dictionary<string, object>>, string> reply = delegate(bool ok, List<Dictionary<string, object>> cookies, string media)
             {
                 var resp = new Dictionary<string, object>
                 {
                     { "type", "platform_login_result" },
+                    { "media", media },
                     { "requestId", requestId ?? "" },
                     { "platform", platform ?? "" },
                     { "ok", ok },
@@ -1063,10 +1064,10 @@ namespace HuahuaToolboxV6
             };
             if (sharedWebViewEnv == null || !PlatformLoginForm.IsSupported(platform))
             {
-                reply(false, null);
+                reply(false, null, "");
                 return;
             }
-            var form = new PlatformLoginForm(sharedWebViewEnv, platform, Icon, IsDarkAppearance, reply);
+            var form = new PlatformLoginForm(sharedWebViewEnv, platform, Icon, IsDarkAppearance, pageUrl, reply);
             form.Show(this);
         }
 
@@ -2079,7 +2080,8 @@ namespace HuahuaToolboxV6
                         string platform = JsonHelper.GetString(root, "platform", "");
                         string requestId = JsonHelper.GetString(root, "requestId", "");
                         CoreWebView2 sourceCore = sender as CoreWebView2;
-                        BeginInvoke(new Action(delegate { OpenPlatformLogin(sourceCore, platform, requestId); }));
+                        string pageUrl = JsonHelper.GetString(root, "pageUrl", "");
+                        BeginInvoke(new Action(delegate { OpenPlatformLogin(sourceCore, platform, requestId, pageUrl); }));
                         break;
                     }
                     case "open_external_url":

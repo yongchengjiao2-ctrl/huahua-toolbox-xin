@@ -967,19 +967,19 @@ export function openExternalUrl(url: string): void {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-export type PlatformLoginResult = { ok: boolean; cookies: unknown[] };
+export type PlatformLoginResult = { ok: boolean; cookies: unknown[]; media?: string };
 
 /** 在客户端弹出 TikTok / 抖音 登录窗口；登录完成（或关窗）后返回该平台的登录信息。网页端不可用。 */
-export function openPlatformLogin(platform: "tiktok" | "douyin"): Promise<PlatformLoginResult | null> {
+export function openPlatformLogin(platform: "tiktok" | "douyin" | "bilibili" | "hongguo" | "xiaohongshu", pageUrl?: string): Promise<PlatformLoginResult | null> {
   if (!isInDesktopShell()) return Promise.resolve(null);
   return new Promise((resolve) => {
     const requestId = nextRequestId("plogin");
     const unsub = onDesktopMessage("platform_login_result", (msg) => {
       if (String(msg?.requestId || "") !== requestId) return;
       unsub();
-      resolve({ ok: Boolean(msg?.ok), cookies: Array.isArray(msg?.cookies) ? msg.cookies : [] });
+      resolve({ ok: Boolean(msg?.ok), cookies: Array.isArray(msg?.cookies) ? msg.cookies : [], media: String(msg?.media || "") });
     });
-    if (!postDesktopShellMessage({ type: "open_platform_login", platform, requestId })) {
+    if (!postDesktopShellMessage({ type: "open_platform_login", platform, requestId, pageUrl })) {
       unsub();
       resolve(null);
     }

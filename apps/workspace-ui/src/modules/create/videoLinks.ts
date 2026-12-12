@@ -3,9 +3,15 @@ const linkStart = /https?:\/\/|(?<![\w.@-])(?:[\w-]+\.)*(?:douyin\.com|iesdouyin
 
 export function parseLinks(raw: string): string[] {
   const links = new Set<string>();
-  const text = raw.replace(/[\u200b\ufeff]/g, "").replace(/&amp;/gi, "&");
+  const text = raw
+    .replace(/\[[^\]\r\n]*\]\((https?:\/\/[^\s)]+)\)/gi, " $1 ")
+    .replace(/[\u200b\ufeff]/g, "").replace(/&amp;/gi, "&");
   for (const token of text.split(/[\s"'<>，。！？；、：（）【】《》“”‘’]+/u)) {
     for (const part of token.split(/[,;|](?=https?:\/\/)/i)) {
+      if (/^BV[0-9A-Za-z]{10}$/.test(part)) {
+        links.add(`https://www.bilibili.com/video/${part}/`);
+        continue;
+      }
       const start = part.search(linkStart);
       if (start < 0) continue;
       let value = part.slice(start).replace(/[.,;!\]}]+$/, "");

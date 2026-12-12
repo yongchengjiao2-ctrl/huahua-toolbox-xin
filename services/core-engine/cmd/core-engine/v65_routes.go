@@ -75,6 +75,11 @@ func downloadURLToFile(ctx context.Context, streamURL, dstPath string, drama boo
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36")
 	client := &http.Client{Timeout: 120 * time.Second}
+	if ref := domesticReferer(mediaPlatform(ctx, streamURL)); ref != "" {
+		client.Transport = &http.Transport{DisableKeepAlives: true}
+		req.Header.Set("Referer", ref)
+		req.Header.Set("User-Agent", videoBrowserUA)
+	}
 	if drama {
 		if !validDramaMedia(streamURL) {
 			return 0, fmt.Errorf("无效的短剧媒体地址")
@@ -321,17 +326,18 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			return
 		}
 		var req struct {
-			URLs          []string `json:"urls"`
-			DramaName     string   `json:"dramaName"`
-			OutputDir     string   `json:"outputDir"`
-			StartEpisode  int      `json:"startEpisode"`
-			AutoNumbering bool     `json:"autoNumbering"`
-			AudioOnly     bool     `json:"audioOnly"`
-			Quality       string   `json:"quality"`
-			ResolveOnly   bool     `json:"resolveOnly"`
-			Titles        []string `json:"titles"`
-			PlayURLs      []string `json:"playUrls"`
-			Directs       []bool   `json:"directs"`
+			URLs           []string `json:"urls"`
+			DramaName      string   `json:"dramaName"`
+			OutputDir      string   `json:"outputDir"`
+			StartEpisode   int      `json:"startEpisode"`
+			AutoNumbering  bool     `json:"autoNumbering"`
+			AudioOnly      bool     `json:"audioOnly"`
+			Quality        string   `json:"quality"`
+			ResolveOnly    bool     `json:"resolveOnly"`
+			Titles         []string `json:"titles"`
+			MediaPlatforms []string `json:"mediaPlatforms"`
+			PlayURLs       []string `json:"playUrls"`
+			Directs        []bool   `json:"directs"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "下载参数格式无效")
@@ -411,16 +417,33 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 				var saveErr error
 				direct := mode != "server" && idx < len(req.Directs) && req.Directs[idx] && !audioOnly
 				drama := mode != "server" && plat == "tiktok" && idx < len(req.PlayURLs) && validDramaMedia(req.PlayURLs[idx]) && !audioOnly
-				if direct || drama {
-					media := videoURL
-					if drama {
-						media = req.PlayURLs[idx]
-					}
+				media := videoURL
+				if mode != "server" && idx < len(req.MediaPlatforms) && idx < len(req.Directs) && req.Directs[idx] && domesticReferer(req.MediaPlatforms[idx]) != "" {
+					plat = req.MediaPlatforms[idx]
+				}
+				source := mode != "server" && idx < len(req.PlayURLs) && domesticReferer(plat) != "" && isHTTPURL(req.PlayURLs[idx])
+				if source || drama {
+					media = req.PlayURLs[idx]
+				}
+				if domesticReferer(plat) != "" {
+					ctx = context.WithValue(ctx, mediaPlatformKey{}, plat)
+				}
+				if (direct || drama || source) && !audioOnly && !strings.Contains(strings.ToLower(media), ".m3u8") {
 					dst = availableMediaPath(base + ".mp4")
 					size, saveErr = downloadURLToFile(ctx, media, dst, drama)
 				}
-				if !direct && (!drama || saveErr != nil) {
-					dst, size, saveErr = saveWithYtDlp(ctx, ytDlpExe, videoURL, base, audioOnly)
+				if size == 0 || saveErr != nil {
+					target := videoURL
+					if source && (audioOnly || strings.Contains(strings.ToLower(media), ".m3u8")) {
+						target = media
+					}
+					dst, size, saveErr = saveWithYtDlp(ctx, ytDlpExe, target, base, audioOnly)
+					if saveErr != nil && plat == "bilibili" && !audioOnly && !direct {
+						if mp4, err := biliProgressive(ctx, videoURL); err == nil {
+							dst = availableMediaPath(base + ".mp4")
+							size, saveErr = downloadURLToFile(ctx, mp4, dst, false)
+						}
+					}
 				}
 				if saveErr == nil {
 					item.Title, item.SavedPath, item.SizeBytes, item.Status = filepath.Base(dst), dst, size, "downloaded"

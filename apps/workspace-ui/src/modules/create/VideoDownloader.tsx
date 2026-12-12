@@ -80,11 +80,12 @@ interface Episode {
   durationSec?: number;
   direct?: boolean;
   playUrl?: string;
+  mediaPlatform?: string;
 }
 
 /** 需要登录账号才能稳定识别的平台 */
-type LoginPlatform = "tiktok" | "douyin";
-const LOGIN_PLATFORMS: LoginPlatform[] = ["tiktok", "douyin"];
+type LoginPlatform = "tiktok" | "douyin" | "bilibili" | "hongguo" | "xiaohongshu";
+const LOGIN_PLATFORMS: LoginPlatform[] = ["tiktok", "douyin", "bilibili", "hongguo", "xiaohongshu"];
 const isLoginPlatform = (k: string): k is LoginPlatform => (LOGIN_PLATFORMS as string[]).includes(k);
 type AccountState = Partial<Record<string, { loggedIn: boolean; updatedAt?: string }>>;
 
@@ -263,7 +264,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
       setScanPlatform(String(res?.platform?.label || ""));
       if (res?.seriesTitle && !dramaName) setDramaName(String(res.seriesTitle));
       const failed = (Array.isArray(res?.links) ? res.links : []).filter((l: any) => l?.error);
-      if (failed.length) setScanError(failed.map((l: any) => l.error).join("；"));
+      if (failed.length) setScanError(failed.map((l: any) => `${l.platform?.label || "链接"} · ${l.error}`).join("；"));
       else if (!eps.length) setScanError("没有找到可下载的视频，请检查分享链接。");
       if (res?.needLogin && isLoginPlatform(String(res.needLogin))) {
         setLoginFor(res.needLogin as LoginPlatform);
@@ -271,6 +272,31 @@ export default function VideoDownloader(_props: ToolPageProps) {
       if (eps.length) toast.success(`扫描到 ${eps.length} 集`);
     } catch (e) {
       setScanError(errMsg(e));
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const webPlatform = links.length === 1 ? detectPlatform(links[0]) : null;
+  const scanInBrowser = async (plat: LoginPlatform) => {
+    setScanning(true);
+    setScanError("");
+    try {
+      const result = await openPlatformLogin(plat, links[0]);
+      if (!result?.ok) return;
+      if (result.cookies.length) await saveLogin(plat, { cookies: result.cookies });
+      setLoginFor(null);
+      if (!result.media) {
+        toast.info("未发现完整视频直链，正在用网页登录状态重新扫描");
+        await scan();
+        return;
+      }
+      setScanPlatform(PLATFORM_BY_KEY[plat].label);
+      setEpisodes([{ index: 1, title: "网页当前视频", url: result.media, mediaPlatform: plat, direct: true }]);
+      setPicked(new Set([1]));
+      setItems([]);
+    } catch (err) {
+      setScanError(errMsg(err));
     } finally {
       setScanning(false);
     }
@@ -310,6 +336,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
           titles: [ep.title || ""],
           directs: [Boolean(ep.direct)],
           playUrls: [ep.playUrl || ""],
+          mediaPlatforms: [ep.mediaPlatform || ""],
           dramaName: name,
           outputDir: saveDir.trim(),
           startEpisode: ep.index,
@@ -425,6 +452,11 @@ export default function VideoDownloader(_props: ToolPageProps) {
                 </span>
               )}
               <div className={s.headTools}>
+                {inShell && webPlatform && webPlatform !== "tiktok" && isLoginPlatform(webPlatform) && (
+                  <button type="button" className={s.mini} disabled={scanning || downloading || loggingIn} onClick={() => void scanInBrowser(webPlatform)}>
+                    <Globe size={12} /> 网页识别
+                  </button>
+                )}
                 {accountPlat &&
                   (accounts[accountPlat]?.loggedIn ? (
                     <button type="button" className={clsx(s.mini, s.acctOn)} onClick={() => void logout(accountPlat)} title="退出登录">

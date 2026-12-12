@@ -6,31 +6,40 @@ namespace HuahuaToolboxV6
 {
     internal static class FilmBundle
     {
-        private const string Prefix = "FilmBundle/";
+        // Use flat resource identifiers. Windows build tools may rewrite path separators.
+        private static string RelativePath(string name)
+        {
+            if (name.StartsWith("FilmBundle_Root_", StringComparison.Ordinal)) return name.Substring("FilmBundle_Root_".Length);
+            if (name.StartsWith("FilmBundle_Page_", StringComparison.Ordinal)) return "tools/huahua-film/" + name.Substring("FilmBundle_Page_".Length);
+            if (name.StartsWith("FilmBundle_X64_", StringComparison.Ordinal)) return "x64/" + name.Substring("FilmBundle_X64_".Length);
+            string normalized = name.Replace('\\', '/');
+            return normalized.StartsWith("FilmBundle/", StringComparison.Ordinal) ? normalized.Substring("FilmBundle/".Length) : null;
+        }
 
         internal static bool IsAvailable
         {
-            get { return typeof(FilmBundle).Assembly.GetManifestResourceInfo(Prefix + "HuahuaFilm.exe") != null; }
+            get { return typeof(FilmBundle).Assembly.GetManifestResourceNames().Any(n => RelativePath(n) == "HuahuaFilm.exe"); }
         }
 
-        // Installed clients remain usable in read-only installation directories.
-        // Only extract the embedded client when the original layout is incomplete.
         internal static string EnsureClient(string installed)
         {
             var assembly = typeof(FilmBundle).Assembly;
-            var names = assembly.GetManifestResourceNames()
-                .Where(n => n.StartsWith(Prefix, StringComparison.Ordinal)).ToArray();
-            if (names.Length == 0 && File.Exists(installed)) return installed;
-            if (!names.Contains(Prefix + "HuahuaFilm.exe") || !names.Contains(Prefix + "tools/huahua-film/index.html"))
-                throw new InvalidDataException("当前工具箱缺少内置花花影视，请更新完整客户端。");
-            if (File.Exists(installed) && names.All(n => File.Exists(Path.Combine(Path.GetDirectoryName(installed), n.Substring(Prefix.Length)))))
+            var names = assembly.GetManifestResourceNames().Where(n => RelativePath(n) != null).ToArray();
+            // A valid standalone client must not be blocked by an incomplete embedded copy.
+            bool hasClient = File.Exists(installed) && new FileInfo(installed).Length > 0;
+            if (hasClient && names.All(n => File.Exists(Path.Combine(Path.GetDirectoryName(installed), RelativePath(n)))))
                 return installed;
+            if (!names.Any(n => RelativePath(n) == "HuahuaFilm.exe") || !names.Any(n => RelativePath(n) == "tools/huahua-film/index.html"))
+            {
+                if (hasClient) return installed;
+                throw new InvalidDataException("未找到影视客户端。请将修复包解压至 " + AppDomain.CurrentDomain.BaseDirectory);
+            }
 
             string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "HuahuaToolboxV6", "FilmClient", assembly.ManifestModule.ModuleVersionId.ToString("N"));
             foreach (string name in names)
             {
-                string target = Path.Combine(root, name.Substring(Prefix.Length));
+                string target = Path.Combine(root, RelativePath(name));
                 Directory.CreateDirectory(Path.GetDirectoryName(target));
                 using (Stream source = assembly.GetManifestResourceStream(name))
                 {

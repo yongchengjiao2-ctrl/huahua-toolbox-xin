@@ -56,8 +56,9 @@ type scannedEpisode struct {
 	DurationSec float64 `json:"durationSec,omitempty"`
 	Thumbnail   string  `json:"thumbnail,omitempty"`
 	// Direct marks a plain media address that is saved as-is instead of going through the downloader.
-	PlayURL string `json:"playUrl,omitempty"`
-	Direct  bool   `json:"direct,omitempty"`
+	PlayURL       string `json:"playUrl,omitempty"`
+	MediaPlatform string `json:"mediaPlatform,omitempty"`
+	Direct        bool   `json:"direct,omitempty"`
 }
 
 type ytdlpFlat struct {
@@ -85,8 +86,19 @@ func scanVideoLink(ctx context.Context, ytDlp, link string) (title string, eps [
 		if handled && (tErr == nil || errors.Is(tErr, errVideoNeedLogin) || !reTikTokVideo.MatchString(link)) {
 			return t, e, tErr
 		}
+	case "bilibili":
+		canonical, id, part := biliVideo(ctx, link)
+		link = canonical
+		if id != "" {
+			if title, eps, err := biliParts(ctx, id, part); err == nil {
+				return title, eps, nil
+			}
+		}
 	case "douyin":
 		link = douyinPlaybackLink(ctx, link)
+		if title, eps, _ := douyinShare(ctx, link); len(eps) > 0 {
+			return title, eps, nil
+		}
 	case "hongguo":
 		return scanHongguo(ctx, link)
 	}
@@ -117,6 +129,7 @@ func scanWithYtDlp(ctx context.Context, ytDlp, link string) (title string, eps [
 	defer cleanup()
 	args := append([]string{"--ignore-config", "--encoding", "utf-8", "--flat-playlist", "-J", "--no-warnings"}, cookieArgs...)
 	args = append(args, proxyArgs(ctx)...)
+	args = append(args, domesticArgs(plat)...)
 	args = append(args, link)
 	cmd := exec.CommandContext(cctx, ytDlp, args...)
 	var stderr strings.Builder
@@ -232,6 +245,9 @@ func registerVideoScanRoutes(mux *http.ServeMux, mode string) {
 				seriesTi = title
 			}
 			for _, ep := range eps {
+				if ep.Direct && domesticReferer(plat.Key) != "" {
+					ep.MediaPlatform = plat.Key
+				}
 				if !seenEpisode[ep.URL] {
 					seenEpisode[ep.URL] = true
 					all = append(all, ep)

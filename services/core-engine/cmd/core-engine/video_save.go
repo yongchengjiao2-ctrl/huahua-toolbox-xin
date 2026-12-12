@@ -28,6 +28,7 @@ func saveWithYtDlp(ctx context.Context, exe, link, base string, audio bool) (str
 	args := []string{"--ignore-config", "--encoding", "utf-8", "--no-playlist", "--no-progress", "--no-warnings", "--no-simulate", "--print", "after_move:filepath", "-o", strings.ReplaceAll(dir, "%", "%%") + string(os.PathSeparator) + "media.%(ext)s"}
 	args = append(args, cookies...)
 	args = append(args, proxyArgs(ctx)...)
+	args = append(args, domesticArgs(mediaPlatform(ctx, link))...)
 	if ff, _, ok := runtimehub.ResolveFFmpegPath(); ok && ff != "" {
 		args = append(args, "--ffmpeg-location", ff)
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -151,6 +152,9 @@ func fetchPublicPage(ctx context.Context, raw string) (string, error) {
 
 func anyInt64(v any) (int64, bool) {
 	switch t := v.(type) {
+	case json.Number:
+		n, err := t.Int64()
+		return n, err == nil && n > 0
 	case float64:
 		return int64(t), t > 0
 	case string:
@@ -205,7 +209,7 @@ func fillFromHongguoPage(p *dramaProfile, page string) {
 				if n, ok := anyInt64(so["series_like_count"]); ok {
 					p.Likes = &n
 				}
-				if r, ok := so["rating"].(float64); ok && r > 0 {
+				if r, err := strconv.ParseFloat(mapStr(so, "rating"), 64); err == nil && r > 0 {
 					p.Rating = float64(int(r*10+0.5)) / 10
 				}
 				p.RankLabel = firstNonEmpty(p.RankLabel, mapStr(so, "rank_label"))
