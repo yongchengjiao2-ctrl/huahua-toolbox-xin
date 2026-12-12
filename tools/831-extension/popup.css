@@ -284,9 +284,7 @@ main.panel-collapsed .collapsed-hint { display: none !important; }
   border-radius: 999px;
 }
 
-.tabs button,
-#tabAssetUpload,
-#tabAssetProcess {
+.tabs button {
   width: auto !important;
   flex: 0 0 auto !important;
   margin: 0 !important;
@@ -984,7 +982,7 @@ main.panel-collapsed .logo { display: none; }
 /* ---- 功能导航：分段网格，一眼看全不横向滚动 ---- */
 .tabs {
   display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   border-radius: 13px;
@@ -992,9 +990,7 @@ main.panel-collapsed .logo { display: none; }
   border: 1px solid var(--hh-border);
   overflow: visible;
 }
-.tabs button,
-#tabAssetUpload,
-#tabAssetProcess {
+.tabs button {
   width: 100% !important;
   min-height: 30px !important;
   padding: 5px 4px !important;
@@ -1214,6 +1210,26 @@ textarea:focus,
   .tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
+/* Shared compact controls for the embedded assistant. */
+.tabs > button:active:not(:disabled) { transform: translateY(1px); }
+#episodeControls .range-input-row { gap: 4px; margin: 6px 0; flex-wrap: wrap; }
+#episodeControls .range-num {
+  box-sizing: border-box; flex: 0 0 40px; width: 40px; min-width: 0;
+  height: 25px; min-height: 0; padding: 2px; margin: 0; text-align: center;
+  appearance: textfield; font-size: 12px;
+}
+#episodeControls .range-num::-webkit-inner-spin-button { appearance: none; }
+#episodeControls .range-apply-btn { min-height: 26px !important; padding: 3px 6px !important; min-width: 68px; }
+.asset-upload-card { display: grid; grid-template-columns: minmax(0,1fr); gap: 9px; color: var(--hh-text); }
+.asset-upload-card > * { min-width: 0; max-width: 100%; margin: 0; overflow-wrap: anywhere; }
+.asset-upload-card .script-input { width: 100%; box-sizing: border-box; margin: 4px 0 0; }
+.asset-upload-card input[type=file]::file-selector-button {
+  background: var(--hh-card); color: var(--hh-accent); border: 1px solid var(--hh-border);
+  border-radius: 8px; padding: 7px 10px; cursor: pointer;
+}
+.asset-upload-card input[type=checkbox] { accent-color: var(--hh-accent); }
+.asset-upload-card [hidden] { display: none !important; }
+
 /* ==========================================================================
    v3 · 与花花工具箱同一套界面语言（暖白卡片 / 单一暖橙 / 线条图标页签）
    只改外观：所有 id、class、按钮与脚本逻辑保持不变
@@ -1288,7 +1304,7 @@ h1 small { font-size: 10.5px; padding: 1px 7px; border-radius: 6px; background: 
 /* 页签：图标 + 文字，4 列 */
 .tabs {
   display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px; padding: 4px; border-radius: 12px;
   background: var(--hh-surface) !important; border: 1px solid var(--hh-border);
 }

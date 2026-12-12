@@ -105,7 +105,7 @@
 }
 
 .duration-tool select,
-.generation-tool input {
+.duration-tool input {
   width: 100%;
   min-width: 0;
   padding: 7px 9px;
