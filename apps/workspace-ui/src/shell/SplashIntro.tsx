@@ -21,6 +21,8 @@ const BURST_B = 14000;
 const EXIT_FADE_AT = 15060;
 const SKIP_FADE_MS = 240;
 const LOGIN_SHOT_AT = 8200;
+/** 登录成功后的「确认身份 → 验证并载入工具箱」镜头起点 */
+const VERIFY_SHOT_AT = 9800;
 
 const LOADS: ReadonlyArray<readonly [string, number, number]> = [
   ["同步团队数据", 11400, 12100],
@@ -75,6 +77,8 @@ interface SplashStoreState {
   /** 从哪个时间点开始播放（退出登录后直接回到星空登录镜头） */
   startAt: number;
   showLogin: () => void;
+  /** 登录成功但开屏未在播放时，补播「验证并载入工具箱」段落 */
+  playVerify: () => void;
   autoPlayEnabled: boolean;
   setAutoPlayEnabled: (enabled: boolean) => void;
   replaySplash: () => void;
@@ -93,6 +97,8 @@ export const useSplashStore = create<SplashStoreState>((set) => {
     startAt: 0,
     showLogin: () =>
       set((st) => (st.active ? st : { active: true, replayMode: false, startAt: LOGIN_SHOT_AT, runId: st.runId + 1 })),
+    playVerify: () =>
+      set((st) => (st.active ? st : { active: true, replayMode: false, startAt: VERIFY_SHOT_AT, runId: st.runId + 1 })),
     autoPlayEnabled,
     setAutoPlayEnabled: (enabled: boolean) => {
       try {
@@ -112,6 +118,15 @@ export const useSplashStore = create<SplashStoreState>((set) => {
     closeSplash: () => set({ active: false, replayMode: false }),
   };
 });
+
+// 主窗口：从「需要登录」变成「已登录」时，无论用的是哪个登录入口，都播放验证并载入工具箱的动画
+if (typeof window !== "undefined") {
+  useSession.subscribe((st, prev) => {
+    if (prev.phase !== "needs-login" || st.phase !== "ready") return;
+    if (useRoute.getState().form !== "main") return;
+    useSplashStore.getState().playVerify();
+  });
+}
 
 /** 从工作台任意位置手动重播完整的 15.4 秒花花星点开屏动画 */
 export function replaySplash() {
@@ -409,8 +424,15 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
     leavingRef.current = false;
     setLeaving(false);
     setInteractiveLogin(false);
-    const t0 = !replayModeRef.current && phaseRef.current === "needs-login" ? startAtRef.current : 0;
-    timelineRef.current = { t: t0, holdClock: 0, wasWaitingLogin: t0 > 0 };
+    // 星空登录镜头（未登录时）或登录成功后的验证镜头，都从指定时间点开始
+    const t0 = replayModeRef.current
+      ? 0
+      : phaseRef.current === "needs-login"
+        ? startAtRef.current
+        : startAtRef.current >= VERIFY_SHOT_AT
+          ? startAtRef.current
+          : 0;
+    timelineRef.current = { t: t0, holdClock: 0, wasWaitingLogin: phaseRef.current === "needs-login" && t0 > 0 };
 
     const wrapEl = wrapRef.current;
     const stageEl = stageRef.current;
@@ -1671,8 +1693,8 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
           </div>
 
           <div ref={vLoadRef} className="hh-sd-view">
-            <div className="hh-sd-vtitle">正在加载工作台</div>
-            <div className="hh-sd-vsub">同步你的团队和项目内容，请稍候</div>
+            <div className="hh-sd-vtitle">正在验证并载入工具箱</div>
+            <div className="hh-sd-vsub">核对账号权限，逐项载入各项功能，请稍候</div>
             <div className="hh-sd-loads">
               {LOADS.map(([label], i) => (
                 <div key={label} className="hh-sd-ld">
