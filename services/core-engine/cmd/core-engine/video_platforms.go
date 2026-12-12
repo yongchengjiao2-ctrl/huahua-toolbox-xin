@@ -285,6 +285,7 @@ var videoHTTPClient = func(platform string) *http.Client {
 }
 
 var videoScanHosts = map[string][]string{
+	"douyin":  {"douyin.com", "iesdouyin.com"},
 	"tiktok":  {"tiktok.com"},
 	"hongguo": {"novelquickapp.com", "hongguoduanju.com", "fanqienovel.com", "snssdk.com", "toutiao.com"},
 }
@@ -364,6 +365,13 @@ func scanTikTok(ctx context.Context, link string) (title string, eps []scannedEp
 			return "", nil, true, fErr
 		}
 		target = final.String()
+	}
+
+	if u, err := url.Parse(target); err == nil {
+		if m := dramaPath.FindStringSubmatch(u.Path); m != nil {
+			title, eps, err = scanDramaCatalog(ctx, client, m[1], m[2])
+			return title, eps, true, err
+		}
 	}
 
 	listKind, listID, user := "", "", ""

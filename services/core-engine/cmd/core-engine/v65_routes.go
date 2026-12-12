@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,19 +15,18 @@ import (
 	"time"
 
 	"huahua-toolbox/core-engine/internal/editing"
-	"huahua-toolbox/core-engine/internal/runtimehub"
 )
 
 type tiktokDownloadItemResult struct {
-	Index      int    `json:"index"`
-	SourceURL  string `json:"sourceUrl"`
-	Title      string `json:"title"`
-	SavedPath  string `json:"savedPath,omitempty"`
-	SizeBytes  int64  `json:"sizeBytes,omitempty"`
-	Status     string `json:"status"` // "downloaded" | "resolved" | "error"
-	DirectURL  string `json:"directUrl,omitempty"`
-	CoverURL   string `json:"coverUrl,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Index     int    `json:"index"`
+	SourceURL string `json:"sourceUrl"`
+	Title     string `json:"title"`
+	SavedPath string `json:"savedPath,omitempty"`
+	SizeBytes int64  `json:"sizeBytes,omitempty"`
+	Status    string `json:"status"` // "downloaded" | "resolved" | "error"
+	DirectURL string `json:"directUrl,omitempty"`
+	CoverURL  string `json:"coverUrl,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 func resolveTikTokDirectViaPublicAPI(ctx context.Context, rawVideoURL string) (directMP4, title, cover string, err error) {
@@ -68,13 +68,26 @@ func resolveTikTokDirectViaPublicAPI(ctx context.Context, rawVideoURL string) (d
 	return videoStream, strings.TrimSpace(parsed.Data.Title), strings.TrimSpace(parsed.Data.Cover), nil
 }
 
-func downloadURLToFile(ctx context.Context, streamURL, dstPath string) (int64, error) {
+func downloadURLToFile(ctx context.Context, streamURL, dstPath string, drama bool) (int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, streamURL, nil)
 	if err != nil {
 		return 0, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36")
 	client := &http.Client{Timeout: 120 * time.Second}
+	if drama {
+		if !validDramaMedia(streamURL) {
+			return 0, fmt.Errorf("无效的短剧媒体地址")
+		}
+		req.Header.Set("Referer", "https://www.tiktok.com/")
+		req.Header.Set("User-Agent", videoBrowserUA)
+		client.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+			if len(via) >= 5 || !validDramaMedia(r.URL.String()) {
+				return fmt.Errorf("短剧媒体跳转无效")
+			}
+			return nil
+		}
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, err
@@ -83,15 +96,29 @@ func downloadURLToFile(ctx context.Context, streamURL, dstPath string) (int64, e
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return 0, fmt.Errorf("视频流下载返回 HTTP %d", resp.StatusCode)
 	}
+	if resp.StatusCode == 206 {
+		var end, total int64
+		if _, err := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes 0-%d/%d", &end, &total); err != nil || end+1 != total || resp.ContentLength != total {
+			return 0, fmt.Errorf("视频流分段不完整")
+		}
+	}
+	reader := bufio.NewReader(resp.Body)
+	header, _ := reader.Peek(512)
+	if len(header) < 12 || (string(header[4:8]) != "ftyp" && !strings.HasPrefix(http.DetectContentType(header), "video/")) {
+		return 0, fmt.Errorf("返回内容不是有效视频，请检查链接和访问权限")
+	}
 	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
 		return 0, err
 	}
-	tmp := dstPath + ".part"
-	out, err := os.Create(tmp)
+	out, err := os.CreateTemp(filepath.Dir(dstPath), ".video-*.part")
 	if err != nil {
 		return 0, err
 	}
-	n, copyErr := io.Copy(out, io.LimitReader(resp.Body, 800<<20))
+	tmp := out.Name()
+	n, copyErr := io.Copy(out, io.LimitReader(reader, (800<<20)+1))
+	if n > 800<<20 {
+		copyErr = fmt.Errorf("视频超过 800 MB 限制")
+	}
 	closeErr := out.Close()
 	if copyErr != nil || closeErr != nil || n == 0 {
 		_ = os.Remove(tmp)
@@ -303,6 +330,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			Quality       string   `json:"quality"`
 			ResolveOnly   bool     `json:"resolveOnly"`
 			Titles        []string `json:"titles"`
+			PlayURLs      []string `json:"playUrls"`
 			Directs       []bool   `json:"directs"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
@@ -312,8 +340,11 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 		var cleanURLs []string
 		for _, u := range req.URLs {
 			u = strings.TrimSpace(u)
-			if u != "" && (strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")) {
+			if isHTTPURL(u) {
 				cleanURLs = append(cleanURLs, u)
+			} else {
+				writeErr(w, http.StatusBadRequest, "无效的视频链接")
+				return
 			}
 		}
 		if len(cleanURLs) == 0 {
@@ -361,66 +392,45 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 				prefix = "Drama"
 			}
 
-			// 红果等平台扫描出的直链：直接保存，不经过下载组件
-			if mode != "server" && idx < len(req.Directs) && req.Directs[idx] && !req.ResolveOnly {
-				name := prefix + ".mp4"
-				if idx < len(req.Titles) {
-					if t := sanitizeTikTokFileToken(req.Titles[idx]); t != "" {
-						name = prefix + "_" + t + ".mp4"
+			plat := detectVideoPlatform(videoURL).Key
+			base := filepath.Join(outRoot, prefix)
+			if idx < len(req.Titles) {
+				if title := sanitizeTikTokFileToken(req.Titles[idx]); title != "" {
+					base += "_" + title
+				}
+			}
+			if !req.ResolveOnly {
+				var dst string
+				var size int64
+				var saveErr error
+				direct := mode != "server" && idx < len(req.Directs) && req.Directs[idx] && !audioOnly
+				drama := mode != "server" && plat == "tiktok" && idx < len(req.PlayURLs) && validDramaMedia(req.PlayURLs[idx]) && !audioOnly
+				if direct || drama {
+					media := videoURL
+					if drama {
+						media = req.PlayURLs[idx]
 					}
+					dst = availableMediaPath(base + ".mp4")
+					size, saveErr = downloadURLToFile(r.Context(), media, dst, drama)
 				}
-				dst := filepath.Join(outRoot, name)
-				if sz, dErr := downloadURLToFile(r.Context(), videoURL, dst); dErr != nil {
-					item.Status = "error"
-					item.Error = "下载失败：" + dErr.Error()
-				} else {
-					item.Title, item.SavedPath, item.SizeBytes, item.Status = name, dst, sz, "downloaded"
+				if !direct && (!drama || saveErr != nil) {
+					dst, size, saveErr = saveWithYtDlp(r.Context(), ytDlpExe, videoURL, base, audioOnly)
+				}
+				if saveErr == nil {
+					item.Title, item.SavedPath, item.SizeBytes, item.Status = filepath.Base(dst), dst, size, "downloaded"
 					downloadedCount++
+					results = append(results, item)
+					continue
 				}
+				if plat != "tiktok" || audioOnly || direct {
+					item.Status, item.Error = "error", saveErr.Error()
+					results = append(results, item)
+					continue
+				}
+			} else if plat != "tiktok" {
+				item.Status, item.Error = "error", "仅 TikTok 支持单独解析直链"
 				results = append(results, item)
 				continue
-			}
-
-			// Strategy A: Use local or 全能短剧视频下载器 3.1.0 bundled yt-dlp (supports multi-platform short dramas & TikTok)
-			if ytDlpExe != "" && !req.ResolveOnly {
-				ext := ".mp4"
-				if audioOnly {
-					ext = ".mp3"
-				}
-				nameTail := fmt.Sprintf("%d", time.Now().Unix()%100000)
-				if idx < len(req.Titles) {
-					if t := sanitizeTikTokFileToken(req.Titles[idx]); t != "" {
-						nameTail = t
-					}
-				}
-				outPattern := filepath.Join(outRoot, prefix+"_"+nameTail+ext)
-				args := []string{"--no-playlist"}
-				cookieArgs, cleanupCookies := ytdlpCookieArgs(detectVideoPlatform(videoURL).Key)
-				args = append(args, cookieArgs...)
-				if ff, _, ok := runtimehub.ResolveFFmpegPath(); ok && ff != "" {
-					args = append(args, "--ffmpeg-location", ff)
-				}
-				if audioOnly {
-					args = append(args, "-x", "--audio-format", "mp3", "-o", outPattern, videoURL)
-				} else {
-					args = append(args, "--merge-output-format", "mp4", "-o", outPattern, videoURL)
-				}
-				cmdCtx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
-				cmd := exec.CommandContext(cmdCtx, ytDlpExe, args...)
-				_, yErr := cmd.CombinedOutput()
-				cancel()
-				cleanupCookies()
-				if yErr == nil {
-					if fi, stErr := os.Stat(outPattern); stErr == nil && fi.Size() > 0 {
-						item.Title = filepath.Base(outPattern)
-						item.SavedPath = outPattern
-						item.SizeBytes = fi.Size()
-						item.Status = "downloaded"
-						downloadedCount++
-						results = append(results, item)
-						continue
-					}
-				}
 			}
 
 			// Strategy B: Built-in HD no-watermark stream resolver
@@ -446,8 +456,8 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			if safeTitle != "" {
 				fileName = fmt.Sprintf("%s_%s.mp4", prefix, safeTitle)
 			}
-			dstFile := filepath.Join(outRoot, fileName)
-			sz, dErr := downloadURLToFile(r.Context(), directMP4, dstFile)
+			dstFile := availableMediaPath(filepath.Join(outRoot, fileName))
+			sz, dErr := downloadURLToFile(r.Context(), directMP4, dstFile, false)
 			if dErr != nil {
 				item.Status = "error"
 				item.Error = dErr.Error()
@@ -482,12 +492,6 @@ func resolveDramaDownloaderYtDlp() string {
 			return p
 		}
 	}
-	if p, err := exec.LookPath("yt-dlp"); err == nil && p != "" {
-		return p
-	}
-	if p, err := exec.LookPath("yt-dlp.exe"); err == nil && p != "" {
-		return p
-	}
 	// 安装包自带：<安装目录>/tools/yt-dlp/yt-dlp.exe（与 core-engine.exe 同级的 tools 目录）
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
@@ -498,6 +502,11 @@ func resolveDramaDownloaderYtDlp() string {
 			if fi, err := os.Stat(c); err == nil && !fi.IsDir() {
 				return c
 			}
+		}
+	}
+	for _, exe := range []string{"yt-dlp", "yt-dlp.exe"} {
+		if p, err := exec.LookPath(exe); err == nil {
+			return p
 		}
 	}
 	localApp := os.Getenv("LOCALAPPDATA")
@@ -541,4 +550,3 @@ func resolveDramaDownloaderYtDlp() string {
 	}
 	return ""
 }
-

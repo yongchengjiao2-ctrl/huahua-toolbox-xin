@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -55,7 +56,8 @@ type scannedEpisode struct {
 	DurationSec float64 `json:"durationSec,omitempty"`
 	Thumbnail   string  `json:"thumbnail,omitempty"`
 	// Direct marks a plain media address that is saved as-is instead of going through the downloader.
-	Direct bool `json:"direct,omitempty"`
+	PlayURL string `json:"playUrl,omitempty"`
+	Direct  bool   `json:"direct,omitempty"`
 }
 
 type ytdlpFlat struct {
@@ -70,37 +72,50 @@ type ytdlpFlat struct {
 
 func isHTTPURL(s string) bool {
 	s = strings.ToLower(strings.TrimSpace(s))
-	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
+	u, err := url.Parse(s)
+	return err == nil && u.Hostname() != "" && u.User == nil && (u.Scheme == "http" || u.Scheme == "https")
 }
 
 // scanVideoLink lists the episodes behind one link (a collection / playlist / multi-part video
-// yields many; a single video yields one). Without the downloader component, the link itself is
-// returned as one episode so downloading still works.
+// yields many; a single video yields one). TikTok can also use the legacy single-video resolver.
 func scanVideoLink(ctx context.Context, ytDlp, link string) (title string, eps []scannedEpisode, err error) {
 	switch detectVideoPlatform(link).Key {
 	case "tiktok":
 		t, e, handled, tErr := scanTikTok(ctx, link)
-		if handled {
+		if handled && (tErr == nil || errors.Is(tErr, errVideoNeedLogin) || !reTikTokVideo.MatchString(link)) {
 			return t, e, tErr
 		}
+	case "douyin":
+		link = douyinPlaybackLink(ctx, link)
 	case "hongguo":
 		return scanHongguo(ctx, link)
 	}
-	return scanWithYtDlp(ctx, ytDlp, link)
+	if u, err := url.Parse(link); err == nil && strings.HasSuffix(strings.ToLower(u.Path), ".mp4") {
+		return "", []scannedEpisode{{URL: link, Direct: true}}, nil
+	}
+	title, eps, err = scanWithYtDlp(ctx, ytDlp, link)
+	// A metadata failure must not block the legacy single-video resolver.
+	if err != nil && detectVideoPlatform(link).Key == "tiktok" && reTikTokVideo.MatchString(link) && !errors.Is(err, errVideoNeedLogin) {
+		return "", []scannedEpisode{{URL: link}}, nil
+	}
+	return title, eps, err
 }
 
 var ytdlpLoginHints = []string{"log in", "login", "cookies", "sign in", "private", "verify you", "captcha"}
 
 func scanWithYtDlp(ctx context.Context, ytDlp, link string) (title string, eps []scannedEpisode, err error) {
 	if ytDlp == "" {
-		return "", []scannedEpisode{{Title: "", URL: link}}, nil
+		if detectVideoPlatform(link).Key == "tiktok" {
+			return "", []scannedEpisode{{URL: link}}, nil
+		}
+		return "", nil, fmt.Errorf("未找到 yt-dlp 下载组件，请安装完整客户端")
 	}
 	plat := detectVideoPlatform(link).Key
 	cctx, cancel := context.WithTimeout(ctx, 75*time.Second)
 	defer cancel()
 	cookieArgs, cleanup := ytdlpCookieArgs(plat)
 	defer cleanup()
-	args := append([]string{"--flat-playlist", "-J", "--no-warnings"}, cookieArgs...)
+	args := append([]string{"--ignore-config", "--encoding", "utf-8", "--flat-playlist", "-J", "--no-warnings"}, cookieArgs...)
 	args = append(args, link)
 	cmd := exec.CommandContext(cctx, ytDlp, args...)
 	var stderr strings.Builder
@@ -121,7 +136,7 @@ func scanWithYtDlp(ctx context.Context, ytDlp, link string) (title string, eps [
 	if err := json.Unmarshal(out, &info); err != nil {
 		return "", nil, fmt.Errorf("识别结果解析失败")
 	}
-	if len(info.Entries) == 0 {
+	if len(info.Entries) == 0 && info.Type != "playlist" && info.Type != "multi_video" {
 		u := info.WebpageURL
 		if !isHTTPURL(u) {
 			u = link
@@ -129,9 +144,9 @@ func scanWithYtDlp(ctx context.Context, ytDlp, link string) (title string, eps [
 		return info.Title, []scannedEpisode{{Title: info.Title, URL: u, DurationSec: info.Duration, Thumbnail: info.Thumbnail}}, nil
 	}
 	for _, e := range info.Entries {
-		u := e.URL
+		u := e.WebpageURL
 		if !isHTTPURL(u) {
-			u = e.WebpageURL
+			u = e.URL
 		}
 		if !isHTTPURL(u) {
 			continue
@@ -139,7 +154,7 @@ func scanWithYtDlp(ctx context.Context, ytDlp, link string) (title string, eps [
 		eps = append(eps, scannedEpisode{Title: e.Title, URL: u, DurationSec: e.Duration, Thumbnail: e.Thumbnail})
 	}
 	if len(eps) == 0 {
-		return info.Title, []scannedEpisode{{Title: info.Title, URL: link}}, nil
+		return info.Title, nil, fmt.Errorf("没有找到可下载的分集，请检查播放列表和访问权限")
 	}
 	return info.Title, eps, nil
 }
@@ -192,6 +207,7 @@ func registerVideoScanRoutes(mux *http.ServeMux, mode string) {
 			seriesTi  string
 			needLogin string
 		)
+		seenEpisode := map[string]bool{}
 		for _, link := range links {
 			plat := detectVideoPlatform(link)
 			title, eps, err := scanVideoLink(r.Context(), ytDlp, link)
@@ -206,14 +222,21 @@ func registerVideoScanRoutes(mux *http.ServeMux, mode string) {
 					}
 				}
 			}
-			if seriesTi == "" && len(eps) > 1 {
+			if seriesTi == "" && (len(eps) > 1 || (len(eps) == 1 && eps[0].Index > 0)) {
 				seriesTi = title
 			}
-			all = append(all, eps...)
+			for _, ep := range eps {
+				if !seenEpisode[ep.URL] {
+					seenEpisode[ep.URL] = true
+					all = append(all, ep)
+				}
+			}
 			perLink = append(perLink, lr)
 		}
 		for i := range all {
-			all[i].Index = i + 1
+			if len(links) > 1 || all[i].Index == 0 {
+				all[i].Index = i + 1
+			}
 		}
 		platform := videoPlatform{Key: "other", Label: "其他网站"}
 		if len(perLink) > 0 {
@@ -235,4 +258,32 @@ func registerVideoScanRoutes(mux *http.ServeMux, mode string) {
 			"needLogin":   needLogin,
 		})
 	})
+}
+
+var douyinVideoPath = regexp.MustCompile(`^/(?:share/)?video/([0-9]+)/?$`)
+var douyinVideoID = regexp.MustCompile(`^[0-9]+$`)
+
+// The Douyin extractor accepts /video/ID, while mobile shares redirect to
+// iesdouyin.com/share/video/ID or open a video modal on the user's profile.
+func douyinPlaybackLink(ctx context.Context, link string) string {
+	u, err := url.Parse(link)
+	if err != nil {
+		return link
+	}
+	if strings.EqualFold(u.Hostname(), "v.douyin.com") {
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		_, final, _, err := fetchVideoPage(cctx, videoHTTPClient("douyin"), "douyin", link, nil)
+		if err != nil {
+			return link
+		}
+		u = final
+	}
+	if m := douyinVideoPath.FindStringSubmatch(u.Path); m != nil {
+		return "https://www.douyin.com/video/" + m[1]
+	}
+	if id := u.Query().Get("modal_id"); douyinVideoID.MatchString(id) {
+		return "https://www.douyin.com/video/" + id
+	}
+	return link
 }

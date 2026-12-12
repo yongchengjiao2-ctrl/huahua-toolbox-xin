@@ -23,6 +23,7 @@ import { clsx, copyText } from "@/core/format";
 import { navigate } from "@/core/router";
 import { Input, Page, PathPicker, toast } from "@/ui";
 import { useSessionState } from "./shared";
+import { parseLinks } from "./videoLinks";
 import s from "./VideoDownloader.module.css";
 
 /* ------------------------------------------------------------------ 平台 */
@@ -70,19 +71,6 @@ function detectPlatform(link: string): PlatformKey {
   return "other";
 }
 
-function parseLinks(raw: string): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const m of raw.matchAll(/https?:\/\/[^\s"'<>，。]+/gi)) {
-    const u = m[0].trim();
-    if (!seen.has(u)) {
-      seen.add(u);
-      out.push(u);
-    }
-  }
-  return out;
-}
-
 /* ------------------------------------------------------------------ 剧集 */
 interface Episode {
   index: number;
@@ -90,6 +78,7 @@ interface Episode {
   url: string;
   durationSec?: number;
   direct?: boolean;
+  playUrl?: string;
 }
 
 /** 需要登录账号才能稳定识别的平台 */
@@ -133,6 +122,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
   const inShell = isInDesktopShell();
   const [platform, setPlatform] = useSessionState<PlatformKey>("vdl:platform", "auto");
   const [linksText, setLinksText] = useState("");
+  const [scanError, setScanError] = useState("");
   const [scanning, setScanning] = useState(false);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [picked, setPicked] = useState<Set<number>>(new Set());
@@ -231,11 +221,19 @@ export default function VideoDownloader(_props: ToolPageProps) {
     }
   };
 
+  const editLinks = (text: string) => {
+    setLinksText(text);
+    setScanError("");
+    setEpisodes([]);
+    setPicked(new Set());
+    setLoginFor(null);
+  };
+
   const pasteClipboard = async () => {
     try {
       const clip = (await navigator.clipboard.readText()).trim();
       if (!clip) return toast.info("剪贴板里没有链接");
-      setLinksText((prev) => (prev.trim() ? `${prev.trim()}\n${clip}` : clip));
+      editLinks(linksText.trim() ? `${linksText.trim()}\n${clip}` : clip);
     } catch {
       toast.warning("请在输入框里按 Ctrl+V 粘贴");
     }
@@ -251,6 +249,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
         setPlatform("auto");
       }
     }
+    setScanError("");
     setScanning(true);
     setEpisodes([]);
     setPicked(new Set());
@@ -263,12 +262,14 @@ export default function VideoDownloader(_props: ToolPageProps) {
       setScanPlatform(String(res?.platform?.label || ""));
       if (res?.seriesTitle && !dramaName) setDramaName(String(res.seriesTitle));
       const failed = (Array.isArray(res?.links) ? res.links : []).filter((l: any) => l?.error);
+      if (failed.length) setScanError(failed.map((l: any) => l.error).join("；"));
+      else if (!eps.length) setScanError("没有找到可下载的视频，请检查分享链接。");
       if (res?.needLogin && isLoginPlatform(String(res.needLogin))) {
         setLoginFor(res.needLogin as LoginPlatform);
       } else if (failed.length) toast.warning(failed[0].error);
       if (eps.length) toast.success(`扫描到 ${eps.length} 集`);
     } catch (e) {
-      toast.error(errMsg(e));
+      setScanError(errMsg(e));
     } finally {
       setScanning(false);
     }
@@ -284,7 +285,8 @@ export default function VideoDownloader(_props: ToolPageProps) {
   const pickAll = () => setPicked(new Set(episodes.map((e) => e.index)));
   const pickNone = () => setPicked(new Set());
   const applyRange = () => {
-    const r = parseRange(rangeText, episodes.length);
+    const range = parseRange(rangeText, Math.max(...episodes.map((ep) => ep.index)));
+    const r = new Set(episodes.map((ep) => ep.index).filter((i) => range.has(i)));
     if (!r.size) return toast.warning("范围写法如：1-10, 15, 20-22");
     setPicked(r);
   };
@@ -306,6 +308,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
           urls: [ep.url],
           titles: [ep.title || ""],
           directs: [Boolean(ep.direct)],
+          playUrls: [ep.playUrl || ""],
           dramaName: name,
           outputDir: saveDir.trim(),
           startEpisode: ep.index,
@@ -433,11 +436,11 @@ export default function VideoDownloader(_props: ToolPageProps) {
                       登录 {PLATFORM_BY_KEY[accountPlat].label}
                     </button>
                   ))}
-                <button type="button" className={s.mini} onClick={() => void pasteClipboard()}>
+                <button type="button" className={s.mini} disabled={scanning || downloading} onClick={() => void pasteClipboard()}>
                   <ClipboardPaste size={12} />
                   粘贴
                 </button>
-                <button type="button" className={s.mini} disabled={!linksText} onClick={() => setLinksText("")}>
+                <button type="button" className={s.mini} disabled={!linksText || scanning || downloading} onClick={() => editLinks("")}>
                   <Trash2 size={12} />
                   清空
                 </button>
@@ -445,19 +448,21 @@ export default function VideoDownloader(_props: ToolPageProps) {
             </div>
             <textarea
               className={s.links}
+              disabled={scanning || downloading}
               value={linksText}
-              onChange={(e) => setLinksText(e.target.value)}
+              onChange={(e) => editLinks(e.target.value)}
               placeholder={
                 platform === "auto"
                   ? "粘贴任意平台的剧集或视频链接，可以一次贴多条"
                   : `粘贴${activePlat.label}的剧集 / 合集 / 视频链接，可以一次贴多条`
               }
             />
-            <button type="button" className={s.scanBtn} disabled={scanning || !links.length} onClick={() => void scan()}>
+            <button type="button" className={s.scanBtn} disabled={scanning || downloading || !links.length} onClick={() => void scan()}>
               {scanning ? <Loader2 size={16} className="hh-spin" /> : <ScanSearch size={16} />}
               {scanning ? "正在扫描剧集…" : "扫描剧集"}
             </button>
 
+            {scanError && <p role="alert" className={s.scanError}>{scanError}</p>}
             {loginFor && (
               <div className={s.login}>
                 <div className={s.loginHead}>

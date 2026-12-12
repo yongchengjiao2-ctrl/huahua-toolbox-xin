@@ -482,3 +482,10 @@
   color: var(--text-1);
   font: 12px/1.5 var(--font-mono, monospace);
 }
+
+.scanError {
+  margin: 10px 0 0;
+  color: #aa431a;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

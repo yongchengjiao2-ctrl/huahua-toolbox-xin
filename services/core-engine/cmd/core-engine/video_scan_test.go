@@ -75,7 +75,7 @@ JSON
 		t.Fatalf("episodes: %+v", out.Episodes)
 	}
 
-	// 没有下载组件时：链接本身就是一集
+	// 没有下载组件时，仅 TikTok 有独立的备用下载方式
 	t.Setenv("HUAHUA_YTDLP", "")
 	t.Setenv("PATH", dir+"/none")
 	t.Setenv("LOCALAPPDATA", "")
@@ -83,7 +83,7 @@ JSON
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/creation/video/scan", bytes.NewReader(body)))
 	_ = json.Unmarshal(rec.Body.Bytes(), &out)
-	if len(out.Episodes) != 2 || out.Platform.Key != "mixed" {
+	if len(out.Episodes) != 1 || out.Platform.Key != "mixed" || !bytes.Contains(rec.Body.Bytes(), []byte("未找到 yt-dlp")) {
 		t.Fatalf("fallback: %s", rec.Body.String())
 	}
 }
