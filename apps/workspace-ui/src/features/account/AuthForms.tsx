@@ -20,6 +20,7 @@ import { useSession } from "@/core/session";
 import { Alert, Button, Field, FormGrid, Input, PasswordInput, Spinner, toast } from "@/ui";
 import { completeAuthLogin, extractAuthToken, openWebPortalEntry, remoteJson } from "./portal";
 import { saveCloudSession } from "./singleDevice";
+import { useCooldown } from "./hooks";
 import s from "./account.module.css";
 
 export interface AuthFormProps {
@@ -383,6 +384,10 @@ export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
 export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
   const health = useSession((st) => st.health);
   const [machineId, setMachineId] = useState(() => health?.machineId || resolveClientMachineId());
+  const [smsMode, setSmsMode] = useState(false);
+  const [smsCode, setSmsCode] = useState("");
+  const [sending, setSending] = useState(false);
+  const [remaining, startCooldown] = useCooldown();
   const [verifyCode, setVerifyCode] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -410,6 +415,23 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
     };
   }, [health?.machineId]);
 
+  const sendCode = async () => {
+    if (sending || remaining || !phone.trim()) return;
+    const { base } = resolveCurrentTarget();
+    const cloud = base || (isLoopbackOrigin() ? DEFAULT_OFFICIAL_CLOUD_URL : "");
+    setSending(true);
+    setMsg(null);
+    try {
+      const result = await remoteJson<{cooldownSec?:number;devHint?:string}>(cloud, "/api/v1/portal/sms/send", {
+        body: {phone:phone.trim(), scene:"register"}, fallbackError:"验证码发送失败"
+      });
+      startCooldown(result.cooldownSec || 60);
+      toast.success(result.devHint || "验证码已发送，5 分钟内有效");
+    } catch (err) {
+      setMsg({tone:"danger", text:errMsg(err)});
+    } finally { setSending(false); }
+  };
+
   const handleCopyMachineId = async () => {
     const mid = machineId.trim() || resolveClientMachineId();
     await copyText(mid);
@@ -430,7 +452,11 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
     const cleanUser = username.trim();
     const mid = machineId.trim() || resolveClientMachineId();
 
-    if (!cleanCode) {
+    if (smsMode && (!phone.trim() || !/^[0-9]{6}$/.test(smsCode))) {
+      setMsg({tone:"danger",text:"请输入手机号和六位短信验证码"});
+      return;
+    }
+    if (!smsMode && !cleanCode) {
       setMsg({ tone: "danger", text: "请先前往官网匹配本机码并输入绑定验证码（HHV-...）" });
       return;
     }
@@ -447,14 +473,13 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
     setMsg(null);
     try {
       const targetCloud = base || (isLoopbackOrigin() ? DEFAULT_OFFICIAL_CLOUD_URL : "");
-      const data = await remoteJson(targetCloud, "/api/v1/portal/auth/register-machine", {
+      const data = await remoteJson(targetCloud, smsMode ? "/api/v1/portal/auth/register" : "/api/v1/portal/auth/register-machine", {
         body: {
           username: cleanUser,
           password,
           displayName: displayName.trim(),
           phone: phone.trim(),
-          machineId: mid,
-          verifyCode: cleanCode,
+          ...(smsMode ? {smsCode} : {machineId: mid, verifyCode: cleanCode}),
         },
         machine: true,
         fallbackError: "注册失败",
@@ -488,7 +513,20 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
     <form className={s.stackSm} onSubmit={submit}>
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
 
-      {/* 本机码展示与一键跳转官网获取绑定码 */}
+      <Button type="button" variant="soft" disabled={busy || sending} onClick={() => {setSmsMode(!smsMode);setMsg(null);}}>
+        {smsMode ? "改用官网绑定码注册" : "使用手机短信验证码注册"}
+      </Button>
+      {smsMode ? <>
+        <Field label="手机号" required>
+          <Input value={phone} onChange={e=>{setPhone(e.target.value);setSmsCode("");}} inputMode="tel" autoComplete="tel" disabled={sending} />
+        </Field>
+        <Field label="短信验证码" required>
+          <Input value={smsCode} onChange={e=>setSmsCode(e.target.value.replace(/[^0-9]/g,"").slice(0,6))} autoComplete="one-time-code" inputMode="numeric" placeholder="6 位验证码" />
+        </Field>
+        <Button type="button" variant="soft" onClick={sendCode} loading={sending} disabled={!phone.trim() || !!remaining || busy}>
+          {remaining ? remaining + " 秒后重发" : "获取验证码"}
+        </Button>
+      </> : <>
       <div className={s.machineBindCard}>
         <div className={s.machineBindHead}>
           <span className={s.machineBindLabel}>当前设备本机码</span>
@@ -515,6 +553,7 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
         />
       </Field>
 
+      </>}
       <FormGrid cols={2}>
         <Field label="用户名" required>
           <Input
@@ -543,7 +582,7 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
             placeholder="默认同用户名"
           />
         </Field>
-        <Field label="手机号（可选）">
+        {!smsMode && <Field label="手机号（可选）">
           <Input
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
@@ -551,16 +590,16 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
             icon={<Smartphone />}
             inputMode="tel"
           />
-        </Field>
+        </Field>}
       </FormGrid>
 
       <Button type="submit" variant="primary" loading={busy} icon={<UserPlus />} style={{ width: "100%", marginTop: 2 }}>
-        绑定本机并注册登录
+        {smsMode ? "短信验证并注册登录" : "绑定本机并注册登录"}
       </Button>
 
       <div className={s.mutedNotice}>
         <Info size={13} />
-        <span>短信验证码业务暂未开通，请使用官网注册</span>
+        <span>官网与客户端使用同一账号</span>
       </div>
     </form>
   );
@@ -682,7 +721,7 @@ export function WechatLoginPanel({ onSuccess }: AuthFormProps) {
     return (
       <div className={s.stackSm}>
         <Alert tone="accent" title={`微信「${wx.nickname || "微信用户"}」已扫码`}>
-          微信登录需同步绑定手机号。当前短信验证码通道暂未开通，请先使用「注册绑定」完成账号注册，或在短信网关开通后绑定。
+          微信登录需绑定手机号，可先使用「注册绑定」完成注册。
         </Alert>
         <div className={s.formFooter}>
           <Button type="button" variant="ghost" size="sm" icon={<QrCode />} onClick={() => void generate()}>

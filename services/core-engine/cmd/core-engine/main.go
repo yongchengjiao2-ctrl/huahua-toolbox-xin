@@ -3781,6 +3781,7 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/admin/overview",
 		"/api/v1/portal/admin/site-config",
 		"/api/v1/portal/admin/oauth-config",
+		"/api/v1/portal/admin/sms-config",
 		"/api/v1/portal/admin/membership/catalog",
 		"/api/v1/portal/admin/membership/grant",
 		// Unified self-gated admin routes (strictly enforce authSvc RoleAdmin OR usportal admin session inside requireUnifiedAdmin)

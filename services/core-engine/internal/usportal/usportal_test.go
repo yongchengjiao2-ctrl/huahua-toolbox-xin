@@ -23,16 +23,16 @@ import (
 )
 
 type testHarness struct {
-	t          *testing.T
-	dir        string
-	mu         sync.Mutex
-	curTime    time.Time
-	authSvc    *auth.Service
-	memberEng  *membership.Engine
-	payGw      *payment.Gateway
-	licEng     *licensing.Engine
-	portalSvc  *Service
-	mux        *http.ServeMux
+	t         *testing.T
+	dir       string
+	mu        sync.Mutex
+	curTime   time.Time
+	authSvc   *auth.Service
+	memberEng *membership.Engine
+	payGw     *payment.Gateway
+	licEng    *licensing.Engine
+	portalSvc *Service
+	mux       *http.ServeMux
 }
 
 func newTestHarness(t *testing.T, customize func(*Config)) *testHarness {
@@ -289,8 +289,8 @@ func TestSMSProductionDoesNotEchoPlainCode(t *testing.T) {
 		"phone": "13900139999",
 		"scene": "register",
 	}, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503, got %d %s", rec.Code, rec.Body.String())
 	}
 	if _, hasCode := out["devCode"]; hasCode {
 		t.Fatalf("production SMS response MUST NOT echo devCode: %v", out)
@@ -1156,4 +1156,42 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+func TestSMSAdminGateway(t *testing.T) {
+	h := newTestHarness(t, nil)
+	const path = "/api/v1/portal/admin/sms-config"
+	if r, _ := h.doJSON("GET", path, nil, ""); r.Code != 401 {
+		t.Fatal(r.Code)
+	}
+	_, login := h.doJSON("POST", "/api/v1/portal/auth/login", map[string]string{"account": "rootadmin", "password": "AdminPass#2026"}, "")
+	tok, _ := login["accessToken"].(string)
+	req := map[string]string{"url": "http://example.org", "token": "private-test-token"}
+	if r, _ := h.doJSON("PUT", path, req, tok); r.Code != 400 {
+		t.Fatal(r.Code)
+	}
+	req["url"] = "https://sms.example.org/send"
+	r, out := h.doJSON("PUT", path, req, tok)
+	if r.Code != 200 || out["configured"] != true || strings.Contains(r.Body.String(), req["token"]) {
+		t.Fatal(r.Code)
+	}
+	raw, err := os.ReadFile(h.portalSvc.smsPath())
+	if err != nil || bytes.Contains(raw, []byte(req["token"])) {
+		t.Fatal("storage")
+	}
+	req["token"] = ""
+	if r, _ := h.doJSON("PUT", path, req, tok); r.Code != 200 {
+		t.Fatal(r.Code)
+	}
+	reloaded := &Service{cfg: h.portalSvc.cfg, oauthCfg: h.portalSvc.oauthCfg}
+	if reloaded.loadSMS() != nil || reloaded.smsConfig().SMSWebhookToken != "private-test-token" || shouldEchoSMSDevCode(reloaded.smsConfig()) {
+		t.Fatal("reload")
+	}
+	req["url"] = "https://new.example.org/send"
+	if r, _ := h.doJSON("PUT", path, req, tok); r.Code != 400 {
+		t.Fatal(r.Code)
+	}
+	if r, out := h.doJSON("PUT", path, map[string]bool{"reset": true}, tok); r.Code != 200 || out["configured"] != false {
+		t.Fatal("reset")
+	}
 }

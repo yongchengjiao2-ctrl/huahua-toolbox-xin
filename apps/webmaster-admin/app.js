@@ -1419,12 +1419,14 @@
 
   async function loadPaymentsAndOAuth() {
     try {
-      const [payRes, oauthRes] = await Promise.all([
+      const [payRes, oauthRes, sms] = await Promise.all([
         api('/api/v1/admin/payment/providers'),
-        api('/api/v1/portal/admin/oauth-config').catch(() => ({}))
+        api('/api/v1/portal/admin/oauth-config').catch(() => ({})),
+        api('/api/v1/portal/admin/sms-config')
       ]);
       state.payProviders = payRes.providers || [];
       state.payNotifyBase = payRes.notifyBaseUrl || (location.origin + '/api/v1/payment/notify/');
+      state.sms = sms;
       state.oauth = oauthRes || {};
       $('#sandboxSwitch').checked = Boolean(payRes.sandboxEnabled);
       renderPaymentProviders();
@@ -1463,7 +1465,7 @@
     const gg = state.oauth.google || {};
     const wxSt = wx.devMock ? 'mock' : wx.configured ? (wx.enabled ? 'on' : 'off') : 'none';
     const ggSt = gg.configured ? (gg.enabled ? 'on' : 'off') : 'none';
-    $('#oauthCards').innerHTML = cfgCard('oauth:wechat', '💬', '微信扫码登录', wxSt) + cfgCard('oauth:google', '📧', 'Google 登录', ggSt);
+    $('#oauthCards').innerHTML = cfgCard('oauth:wechat', '💬', '微信扫码登录', wxSt) + cfgCard('oauth:google', '📧', 'Google 登录', ggSt) + cfgCard('sms', '📱', '短信验证码', state.sms.configured ? 'on' : 'none');
   }
 
   function modalField(id, label, value, opts = {}) {
@@ -1480,7 +1482,15 @@
     const body = $('#cfgModalBody');
     let title = '配置';
     let hint = '';
-    if (key.startsWith('pay:')) {
+    if (key === 'sms') {
+      const sms = state.sms;
+      title = '短信验证码发送服务';
+      hint = '网页与客户端共用 · 当前渠道 ' + sms.provider + ' · 仅支持 HTTPS Webhook';
+      body.innerHTML = modalField('smsURL','网关地址',sms.url,{placeholder:'https://sms.example.com/send'}) +
+        modalField('smsKey','HMAC-SHA256 签名密钥','',{secret:true,placeholder:sms.hasToken?'地址不变时留空保留原密钥':'填写网关约定的密钥'}) +
+        modalField('smsSign','短信签名',sms.signName) + modalField('smsTemplate','验证码模板 ID',sms.templateCode) +
+        '<label class="check-pill"><input type="checkbox" id="smsReset"> 清除后台配置，恢复服务器默认渠道</label>';
+    } else if (key.startsWith('pay:')) {
       const p = state.payProviders.find(x => 'pay:' + x.id === key);
       if (!p) return;
       title = PAY_NAMES[p.id] || p.name;
@@ -1532,7 +1542,14 @@
     btn.disabled = true;
     try {
       const enabled = Boolean($('#cfgEnabled')?.checked);
-      if (key.startsWith('pay:')) {
+      if (key === 'sms') {
+        const reset = $('#smsReset').checked;
+        if (reset && !confirm('确认清除短信网关设置并恢复服务器默认渠道？')) return;
+        await api('/api/v1/portal/admin/sms-config', {method:'PUT',json:reset ? {reset} : {
+          url: $('#smsURL').value.trim(), token: $('#smsKey').value.trim(),
+          signName: $('#smsSign').value.trim(), templateCode: $('#smsTemplate').value.trim()
+        }});
+      } else if (key.startsWith('pay:')) {
         const config = {};
         $$('[data-cfg-key]', $('#cfgModalBody')).forEach(inp => {
           const val = inp.value.trim();

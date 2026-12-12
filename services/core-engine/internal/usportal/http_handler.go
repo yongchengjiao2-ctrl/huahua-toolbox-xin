@@ -29,6 +29,8 @@ import (
 // mandatory phone binding, Web+App unified checkout, and US-server test portal pages.
 type Service struct {
 	cfg               Config
+	smsMu             sync.RWMutex
+	sms               Config
 	store             Store
 	oauthCfg          *oauthConfigStore
 	httpClient        *http.Client
@@ -75,7 +77,7 @@ func NewService(cfg Config) (*Service, error) {
 	}
 
 	fk := sha256.Sum256([]byte("huahua-usportal-fallback-" + randHex(16)))
-	return &Service{
+	svc := &Service{
 		cfg:          cfg,
 		store:        store,
 		oauthCfg:     oauthStore,
@@ -85,7 +87,12 @@ func NewService(cfg Config) (*Service, error) {
 		fallbackTTL:  7 * 24 * time.Hour,
 		googleStates: make(map[string]*googleOAuthState),
 		oauthTickets: make(map[string]*oauthExchangeTicket),
-	}, nil
+	}
+	if err := svc.loadSMS(); err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("load SMS gateway: %w", err)
+	}
+	return svc, nil
 }
 
 func (s *Service) Store() Store { return s.store }
@@ -275,6 +282,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	// Admin Portal APIs (strict admin JWT required)
 	mux.HandleFunc("/api/v1/portal/admin/overview", s.handleAdminOverview)
 	mux.HandleFunc("/api/v1/portal/admin/site-config", s.handleAdminSiteConfig)
+	mux.HandleFunc("/api/v1/portal/admin/sms-config", s.handleSMSConfig)
 	mux.HandleFunc("/api/v1/portal/admin/oauth-config", s.handleAdminOAuthConfig)
 	mux.HandleFunc("/api/v1/portal/admin/membership/catalog", s.handleAdminMembershipCatalog)
 	mux.HandleFunc("/api/v1/portal/admin/membership/grant", s.handleAdminMembershipGrant)
@@ -1691,30 +1699,30 @@ func (s *Service) handlePublicSiteInfo(w http.ResponseWriter, r *http.Request) {
 	if gg.Enabled && gg.Configured {
 		googleClientID = gg.ClientID
 	}
-	smsProv := strings.ToLower(strings.TrimSpace(s.cfg.SMSProvider))
-	smsConfigured := (smsProv == "twilio" && s.cfg.TwilioSID != "" && s.cfg.TwilioAuthToken != "" && s.cfg.TwilioFrom != "") ||
-		((smsProv == "webhook" || smsProv == "aliyun" || smsProv == "tencent") && strings.TrimSpace(s.cfg.SMSWebhookURL) != "")
+	sms := s.smsConfig()
+	smsConfigured := smsReady(sms)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                 true,
-		"siteConfig":         cfg,
-		"mode":               s.cfg.Mode,
-		"wechatEnabled":      wx.Enabled && wx.Configured,
-		"wechatOfficialMode": wx.Enabled && wx.AppID != "",
-		"wechatDevMock":      wx.DevMock,
-		"wechatRedirectUri":  wx.EffectiveRedirectURI,
-		"googleEnabled":      gg.Enabled && gg.Configured,
-		"googleClientId":     googleClientID,
-		"googleRedirectUri":  gg.EffectiveRedirectURI,
-		"smsProvider":          s.cfg.SMSProvider,
+		"ok":                   true,
+		"siteConfig":           cfg,
+		"mode":                 s.cfg.Mode,
+		"wechatEnabled":        wx.Enabled && wx.Configured,
+		"wechatOfficialMode":   wx.Enabled && wx.AppID != "",
+		"wechatDevMock":        wx.DevMock,
+		"wechatRedirectUri":    wx.EffectiveRedirectURI,
+		"googleEnabled":        gg.Enabled && gg.Configured,
+		"googleClientId":       googleClientID,
+		"googleRedirectUri":    gg.EffectiveRedirectURI,
+		"smsProvider":          sms.SMSProvider,
 		"smsConfigured":        smsConfigured,
 		"smsEnabled":           smsConfigured,
 		"machineVerifyEnabled": true,
-		"smsDevEcho":           s.cfg.SMSDevEcho,
-		"smsDevMode":           s.shouldEchoSMSDevCode(),
+		"smsDevEcho":           sms.SMSDevEcho,
+		"smsDevMode":           shouldEchoSMSDevCode(sms),
 	})
 }
 
 func (s *Service) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
+	sms := s.smsConfig()
 	if r.Method != http.MethodGet {
 		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
 		return
@@ -1757,9 +1765,9 @@ func (s *Service) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"database":   map[string]any{"healthy": dbPingOK, "stats": stats},
 		"siteConfig": siteCfg,
 		"integrations": map[string]any{
-			"smsProvider":       s.cfg.SMSProvider,
-			"smsWebhookSet":     strings.TrimSpace(s.cfg.SMSWebhookURL) != "",
-			"smsDevEcho":        s.cfg.SMSDevEcho,
+			"smsProvider":       sms.SMSProvider,
+			"smsWebhookSet":     strings.TrimSpace(sms.SMSWebhookURL) != "",
+			"smsDevEcho":        sms.SMSDevEcho,
 			"wechatEnabled":     wx.Enabled && wx.Configured,
 			"wechatAppIdSet":    wx.AppID != "",
 			"wechatSecretSet":   wx.AppSecret != "",
@@ -2249,14 +2257,14 @@ func writeAnyErr(w http.ResponseWriter, err error) {
 
 // WebmasterPortalSnapshot exposes safe portal configuration, OAuth readiness, and user binding counts for the unified Webmaster Dashboard.
 type WebmasterPortalSnapshot struct {
-	SiteConfig        SiteConfig
-	Stats             StoreStats
-	WeChatOAuthReady  bool
-	WeChatDevMock     bool
-	GoogleOAuthReady  bool
-	WeChatBoundUsers  int
-	GoogleBoundUsers  int
-	PhoneVerified     int
+	SiteConfig       SiteConfig
+	Stats            StoreStats
+	WeChatOAuthReady bool
+	WeChatDevMock    bool
+	GoogleOAuthReady bool
+	WeChatBoundUsers int
+	GoogleBoundUsers int
+	PhoneVerified    int
 }
 
 func (s *Service) SnapshotForWebmaster(ctx context.Context) WebmasterPortalSnapshot {
@@ -2315,4 +2323,3 @@ func (s *Service) SyncSiteAnnouncement(ctx context.Context, text string) {
 	cur.UpdatedAt = s.now()
 	_ = s.store.SaveSiteConfig(ctx, cur)
 }
-

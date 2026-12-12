@@ -1576,6 +1576,7 @@
 
   function openAuthModal(tab = 'login') {
     authUI.tab = tab;
+    if (tab === 'register' && backend.portalInfo?.smsConfigured) authUI.regSub = 'sms';
     authUI.err = '';
     authUI.okMsg = '';
     clearWxPolling();
@@ -1826,7 +1827,7 @@
           <div class="field"><label>用户名（3~48 位字母、数字或 _ . -）</label><input id="regUser" placeholder="例如 huahua_creator" autocomplete="username" /></div>
           <div class="field"><label>登录密码（不少于 6 位）</label><input id="regPass" type="password" placeholder="设置登录密码" autocomplete="new-password" /></div>
           <div class="field"><label>手机号</label><input id="regPhone" placeholder="中国大陆 11 位手机号或 +国际区号" /></div>
-          <div class="field"><label>短信验证码</label><div class="field-row"><input id="regSms" placeholder="6 位验证码" maxlength="6" /><button type="button" class="btn btn-soft btn-sm" data-send-sms="register" ${authUI.smsCooldown > 0 ? 'disabled' : ''}>${authUI.smsCooldown > 0 ? authUI.smsCooldown + 's' : '获取验证码'}</button></div></div>
+          <div class="field"><label>短信验证码</label><div class="field-row"><input id="regSms" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位验证码" maxlength="6" /><button type="button" class="btn btn-soft btn-sm" data-send-sms="register" ${authUI.smsCooldown > 0 ? 'disabled' : ''}>${authUI.smsCooldown > 0 ? authUI.smsCooldown + 's' : '获取验证码'}</button></div></div>
           <div class="field"><label>昵称（选填）</label><input id="regNick" placeholder="展示在协作画布与聊天室的昵称" /></div>
           <button type="button" class="btn btn-accent" style="width:100%" id="doRegisterBtn">注册并立即登录</button>
         `}
@@ -2077,6 +2078,7 @@
     const tabBtn = e.target.closest('[data-auth-tab]');
     if (tabBtn) {
       authUI.tab = tabBtn.dataset.authTab;
+      if (authUI.tab === 'register' && backend.portalInfo?.smsConfigured) authUI.regSub = 'sms';
       authUI.err = ''; authUI.okMsg = '';
       clearWxPolling();
       renderAuthModal();
@@ -2143,16 +2145,29 @@
       const phoneInput = scene === 'register' ? $('#regPhone') : scene === 'bind_phone' ? $('#wxBindPhone') : $('#loginPhone');
       const phone = (phoneInput?.value || '').trim();
       if (!phone) { authUI.err = '请先输入手机号'; renderAuthModal(); return; }
+      smsBtn.disabled = true;
+      const form = phoneInput.closest('.field') || phoneInput.parentElement;
       const res = await apiFetch('/api/v1/portal/sms/send', { json: { phone, scene } });
+      if (!smsBtn.isConnected) return;
+      smsBtn.disabled = false;
       if (res.ok && res.data) {
         authUI.err = '';
         authUI.okMsg = res.data.devHint || `验证码已发送至 ${res.data.phoneMasked || phone}（5 分钟有效）`;
         startSmsCooldown(res.data.cooldownSec || 60);
-        renderAuthModal();
+
       } else {
         authUI.err = res.error || '验证码发送失败';
-        renderAuthModal();
+
       }
+      let notice = form.querySelector('[role=status]');
+      if (!notice) {
+        notice = document.createElement('div');
+        notice.setAttribute('role','status');
+        notice.className = 'auth-hint';
+        form.appendChild(notice);
+      }
+      notice.textContent = authUI.err || authUI.okMsg;
+      if (res.ok) $('#regSms, #loginSmsCode, #wxBindSms')?.focus();
       return;
     }
 
@@ -2776,6 +2791,10 @@
     }
   })();
 
+  if (location.hash === '#register-sms') {
+    authUI.regSub = 'sms';
+    openAuthModal('register');
+  }
   const hashMatch = /^#tool\/(.+)$/.exec(location.hash);
   if (hashMatch) setTimeout(() => openTool(hashMatch[1], false), 300);
 
