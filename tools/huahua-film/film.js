@@ -8,7 +8,7 @@ chrome.webview.addEventListener("message",e=>{const m=e.data;if(m.type==="histor
 function notice(text){$("notice").textContent=text;$("notice").hidden=!text;}
 function skeleton(node,count=6){node.innerHTML=Array.from({length:count},()=>'<div class="film-card skeleton"><div class="poster"></div><h3></h3></div>').join("");}
 function empty(node,text,retry){node.innerHTML='<div class="empty">'+esc(text)+(retry?'<button>重试</button>':'')+'</div>';if(retry)node.querySelector("button").onclick=retry;}
-function cards(node,items,origin=source,onSelect=null){node.replaceChildren();if(!items.length){empty(node,"暂时没有找到影片，可以换个名称或切换片源试试。");return;}for(const f of items){const b=document.createElement("button");b.className="film-card";b.title=f.Name;b.innerHTML=`<div class="poster"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(imageUrl(f.Poster))}" alt="${esc(f.Name)}"><span class="remark">${esc(f.Remark||f.Category||"精选影片")}</span>${Number(f.Score)>0?`<span class="score">${esc(f.Score)}</span>`:""}<span class="play-hover">▷</span></div><h3>${esc(f.Name)}</h3><p>${esc([f.Year,f.Area,f.Category].filter(Boolean).join(" · ")||"点击查看详情")}</p>`;b.querySelector("img").onerror=function(){this.style.opacity="0";};b.onclick=()=>onSelect?onSelect(f,b):f.Id?detail(f,origin):search(f.Name);node.append(b);}}
+function cards(node,items,origin=source,onSelect=null){node.replaceChildren();if(!items.length){empty(node,"暂时没有找到影片，可以换个名称或切换片源试试。");return;}for(const f of items){const b=document.createElement("button");b.className="film-card";b.title=f.Name;b.innerHTML=`<div class="poster"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(imageUrl(f.Poster))}" alt="${esc(f.Name)}"><span class="remark">${esc(f.Remark||f.Category||"精选影片")}</span>${Number(f.Score)>0?`<span class="score">${esc(f.Score)}</span>`:""}<span class="play-hover">▷</span></div><h3>${esc(f.Name)}</h3><p>${esc([f.Year,f.Area,f.Category].filter(Boolean).join(" · ")||"点击查看详情")}</p>`;b.querySelector("img").onerror=function(){this.style.opacity="0";};b.onclick=()=>onSelect?onSelect(f,b):f.Id?quickPlay(f,origin):search(f.Name);node.append(b);}}
 async function loadCategories(){const origin=source;try{const data=await request("categories");if(source!==origin)return;categories=Array.isArray(data)?data:[];renderFilters();}catch{categories=[];}}
 function renderFilters(){const node=$("filters");node.replaceChildren();if(["home","hot","history","search"].includes(mode))return;const matches=categories.filter(c=>mode==="电视剧"?/剧/.test(c.type_name)&&!/短剧/.test(c.type_name):mode==="电影"?/片/.test(c.type_name)&&!/综艺|动漫|解说|预告|伦理/.test(c.type_name):mode==="动漫"?/动漫|动画/.test(c.type_name):mode==="综艺"?/综艺/.test(c.type_name):/短剧/.test(c.type_name));for(const c of matches){const b=document.createElement("button");b.textContent=c.type_name;b.classList.toggle("active",String(c.type_id)===category);b.onclick=()=>{category=String(c.type_id);page=1;renderFilters();loadListing();};node.append(b);}}
 function defaultCategory(){const names={电影:["电影片","电影"],电视剧:["连续剧","电视剧"],动漫:["动漫片","动漫"],综艺:["综艺片","综艺"],短剧:["短剧"]};const match=categories.find(c=>(names[mode]||[]).includes(c.type_name));return match?String(match.type_id):"";}
@@ -75,6 +75,29 @@ async function resumeHistory(entry,button){
  try{const data=await request("detail",{source:entry.source,id:entry.film.Id});const film=data.Items.find(x=>x.Id===entry.film.Id);
  if(!film)throw new Error("影片已下架，请重新搜索。");
  const destination=historyDestination(film,entry);await request("play",{source:entry.source,id:film.Id,...destination});notice("");}
- catch(e){notice(e.message);await detail(entry.film,entry.source);}
+ catch(e){await quickPlay(entry.film,entry.source,{fresh:true});}
  finally{button.disabled=false;}
+}
+
+// 点影片直接播放：不再弹详情窗。等待时显示小猫转圈；有观看记录则从上次的集数和位置续播
+let opening=0;
+function showOpening(name,text){$("openingTitle").textContent=name?"正在打开《"+name+"》":"正在打开影片";$("openingText").textContent=text||"正在寻找可播放的线路…";$("opening").hidden=false;}
+function hideOpening(){$("opening").hidden=true;}
+$("openingCancel").onclick=()=>{opening++;hideOpening();};
+async function quickPlay(item,origin,options={}){
+ const ticket=++opening;notice("");showOpening(item.Name);
+ try{
+  const data=await request("detail",{source:origin,id:item.Id});if(ticket!==opening)return;
+  const film=data.Items.find(x=>x.Id===item.Id)||data.Items[0];
+  if(!film)throw new Error("《"+(item.Name||"影片")+"》已下架，可以搜索片名换个片源。");
+  let target=null;
+  if(!options.fresh){try{const records=await request("history",{entries:history()});const record=(records||[]).find(r=>r.film&&r.film.Id===film.Id&&r.source===origin);if(record)target=historyDestination(film,record);}catch{}}
+  if(ticket!==opening)return;
+  if(!target){const lineIndex=film.Lines.findIndex(l=>(l.Episodes||[]).length>0);if(lineIndex<0)throw new Error("《"+film.Name+"》暂时没有可播放的线路，可以搜索片名换个片源。");target={line:lineIndex,episode:0,position:0};}
+  $("openingText").textContent=target.position>0?"正在从上次看到的位置继续…":"正在启动播放器…";
+  await request("play",{source:origin,id:film.Id,...target});
+  const ep=film.Lines[target.line].Episodes[target.episode];
+  try{const compact={...film,Lines:[],Remark:ep.Name};localStorage.setItem("huahua-film-history",JSON.stringify([{film:compact,source:origin,line:target.line,episode:target.episode,lineName:film.Lines[target.line].Name,episodeName:ep.Name,position:target.position},...history().filter(x=>x.film.Id!==compact.Id||x.source!==origin)].slice(0,60)));}catch{}
+ }catch(e){if(ticket===opening)notice(e.message);}
+ finally{if(ticket===opening)hideOpening();}
 }

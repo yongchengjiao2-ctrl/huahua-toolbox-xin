@@ -5,7 +5,7 @@ using System.Windows.Forms;
 namespace MeowToolbox;
 internal sealed class FilmMenuRenderer : ToolStripProfessionalRenderer
 {
-    private static readonly Color Panel=Color.FromArgb(25,28,33),Accent=Color.FromArgb(0,223,112);
+    private static readonly Color Panel=Color.FromArgb(22,22,26),Accent=Color.FromArgb(255,138,61);
     internal FilmMenuRenderer(){RoundedEdges=false;}
     protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){e.Graphics.Clear(Panel);}
     protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){using var pen=new Pen(Color.FromArgb(62,68,77));e.Graphics.DrawRectangle(pen,0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1);}

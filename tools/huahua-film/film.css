@@ -23,7 +23,7 @@ body.scrolled .masthead{background:var(--glass-strong);border-bottom-color:var(-
 .icon-btn{width:40px;height:40px;border-radius:50%;font-size:18px;display:grid;place-items:center;color:var(--text);transition:background .15s}
 .icon-btn:hover{background:var(--hover)}
 .brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:18px;letter-spacing:.2px;user-select:none}
-.brand-icon{display:grid;place-items:center;width:30px;height:22px;border-radius:7px;background:var(--grad);color:#fff;font-size:11px;box-shadow:0 4px 14px rgba(255,90,110,.45)}
+.brand-logo{width:30px;height:30px;border-radius:9px;box-shadow:0 4px 14px rgba(255,138,61,.35);user-select:none;-webkit-user-drag:none}
 .search{flex:0 1 600px;display:flex;height:42px;border-radius:21px;background:var(--glass);border:1px solid var(--glass-line);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);overflow:hidden;transition:border-color .2s,box-shadow .2s}
 .search:focus-within{border-color:rgba(255,138,61,.6);box-shadow:0 0 0 4px rgba(255,138,61,.14)}
 .search input{flex:1;min-width:0;padding:0 18px;background:transparent;border:0;color:var(--text);outline:0;font-size:15px}
@@ -136,3 +136,21 @@ dialog::backdrop{background:rgba(0,0,0,.6);backdrop-filter:blur(6px)}
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
 @media (max-width:900px){.search{flex-basis:360px}.mast-left,.mast-right{min-width:0}.brand-name{display:none}.grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.detail-top{grid-template-columns:1fr}.detail-poster{width:160px}.hero-poster{display:none}.hero-body{padding:0 28px}}
+
+/* 打开影片：小猫沿圆环转圈 */
+#opening{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(6,6,8,.62);backdrop-filter:blur(14px) saturate(140%);-webkit-backdrop-filter:blur(14px) saturate(140%);animation:openFade .2s ease-out}
+.opening-card{display:flex;flex-direction:column;align-items:center;gap:10px;padding:34px 44px 26px;border-radius:24px;background:rgba(24,24,28,.78);border:1px solid var(--glass-line);box-shadow:0 30px 80px -20px rgba(0,0,0,.7);min-width:320px;max-width:min(460px,90vw);text-align:center}
+.opening-card b{font-size:17px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opening-card span{color:var(--muted);font-size:13px}
+.opening-card .btn-glass{margin-top:10px;height:34px;padding:0 20px;font-size:13px}
+.cat-spin{position:relative;width:132px;height:132px;margin-bottom:8px}
+.cat-track{position:absolute;inset:8px;border-radius:50%;border:2px dashed rgba(255,154,77,.28)}
+.cat-track::after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid transparent;border-top-color:#ff9a4d;border-right-color:#ff4f7b;animation:catSpin 1.6s linear infinite}
+.cat-runner{position:absolute;inset:0;animation:catSpin 1.6s linear infinite}
+.cat-runner img{position:absolute;top:-6px;left:50%;width:30px;height:30px;margin-left:-15px;border-radius:9px;box-shadow:0 4px 12px rgba(255,138,61,.45);animation:catHop .4s ease-in-out infinite alternate}
+.cat-center{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:17px;box-shadow:0 10px 26px -6px rgba(255,138,61,.55);animation:catBreath 1.6s ease-in-out infinite}
+@keyframes catSpin{to{transform:rotate(360deg)}}
+@keyframes catHop{from{transform:translateY(0) rotate(-8deg)}to{transform:translateY(-4px) rotate(8deg)}}
+@keyframes catBreath{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@keyframes openFade{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.cat-runner,.cat-track::after,.cat-runner img,.cat-center{animation:none}}

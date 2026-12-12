@@ -12,7 +12,7 @@ using LibVLCSharp.WinForms;
 namespace MeowToolbox;
 internal sealed class FilmPlayerWindow : Form
 {
-    private static readonly Color Ink = Color.FromArgb(15, 15, 15), Surface = Color.FromArgb(33, 33, 33), Accent = Color.FromArgb(255, 0, 51), Muted = Color.FromArgb(170, 170, 170);
+    private static readonly Color Ink = FilmTheme.Ink, Surface = FilmTheme.Surface, Accent = FilmTheme.Accent, Muted = FilmTheme.Muted;
     private readonly FilmItem film;
     private readonly FilmLine line;
     private int episode;
@@ -93,8 +93,11 @@ internal sealed class FilmPlayerWindow : Form
         Text = "花花影视"; FormBorderStyle = FormBorderStyle.None; Size = new Size(1220, 770); MinimumSize = new Size(960, 600);
         StartPosition = FormStartPosition.CenterScreen; BackColor = Ink; ForeColor = Color.White; Font = new Font("Microsoft YaHei UI", 9f); KeyPreview = true;
         BrandAssets.ApplyWindowIcon(this); Controls.AddRange(new Control[] { view, sidebar, controls, header, compactBar });
-        var brand = MakeLabel("▶  花花影视", 15, Color.White, true); brand.SetBounds(24, 18, 160, 32); header.Controls.Add(brand);
-        var caption = MakeLabel("", 8, Muted); caption.SetBounds(186, 23, 270, 23); header.Controls.Add(caption);
+        var logo = new PictureBox { Image = FilmTheme.Logo, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Ink }; logo.SetBounds(22, 17, 34, 34); header.Controls.Add(logo);
+        var brand = MakeLabel("花花影视", 14, Color.White, true); brand.SetBounds(64, 15, 120, 24); header.Controls.Add(brand);
+        var caption = MakeLabel(film.Name, 8.5f, Muted); caption.AutoEllipsis = true; caption.SetBounds(65, 39, 360, 18); header.Controls.Add(caption);
+        header.Paint += (s, e) => { using var line = new Pen(FilmTheme.Line); e.Graphics.DrawLine(line, 0, header.Height - 1, header.Width, header.Height - 1); };
+        logo.MouseDown += Drag;
         boss = MakeButton("◈  防老板模式", () => SetBossMode(!bossMode)); boss.Size = new Size(130, 34); header.Controls.Add(boss);
         mini = MakeButton("▣  小窗播放", () => SetMiniMode()); header.Controls.Add(mini);
         minimize = MakeButton("—", () => WindowState = FormWindowState.Minimized); close = MakeButton("×", Close); header.Controls.Add(minimize); header.Controls.Add(close);
@@ -106,9 +109,9 @@ internal sealed class FilmPlayerWindow : Form
         compactBar.Size = new Size(600, 30); compactBar.Controls.AddRange(new Control[] { switchMode, back, dismiss });
         title.Text = film.Name; sidebar.Controls.Add(title);
         var meta = MakeLabel(string.Join(" · ", new[] { film.Year, film.Area, film.Category }), 9, Muted); meta.SetBounds(24, 80, 245, 28); meta.AutoEllipsis = true; sidebar.Controls.Add(meta);
-        var badge = MakeLabel(line.Name, 9, Muted); badge.SetBounds(24, 119, 245, 25); sidebar.Controls.Add(badge);
+        var badge = MakeLabel("线路 · " + line.Name, 8.5f, FilmTheme.AccentText); badge.SetBounds(24, 119, 245, 22); sidebar.Controls.Add(badge);
         var summary = MakeLabel(film.Description ?? "", 9, Muted); summary.SetBounds(24, 158, 245, 66); summary.AutoEllipsis = true; sidebar.Controls.Add(summary);
-        var section = MakeLabel("选集", 13, Color.White, true); section.SetBounds(24, 248, 140, 30); sidebar.Controls.Add(section);
+        var section = MakeLabel("选集", 12, Color.White, true); section.SetBounds(24, 248, 140, 30); sidebar.Controls.Add(section);
         var count = MakeLabel(line.Episodes.Count + " 集", 9, Muted); count.SetBounds(200, 253, 72, 24); sidebar.Controls.Add(count); sidebar.Controls.Add(episodes);
         for (int n = 0; n < line.Episodes.Count; n++) { int index = n; var b = MakeButton(line.Episodes[n].Name, () => { episode = index; Play(); }); b.Size = new Size(113, 40); b.Margin = new Padding(0, 0, 9, 9); b.Tag = n; episodes.Controls.Add(b); }
         episodePrevious = MakeButton("‹", () => { episodePage--; RefreshEpisodePage(); }); episodeNext = MakeButton("›", () => { episodePage++; RefreshEpisodePage(); }); sidebar.Controls.AddRange(new Control[] { episodePrevious, episodePageLabel, episodeNext });
@@ -223,7 +226,7 @@ internal sealed class FilmPlayerWindow : Form
     }
     private static Label MakeLabel(string text, float size, Color color, bool bold = false) => new Label { Text = text, ForeColor = color, Font = new Font("Microsoft YaHei UI", size, bold ? FontStyle.Bold : FontStyle.Regular) };
     private static Button MakeTransportButton(string icon,string name,Action action){var b=new FilmTransportButton(icon){AccessibleName=name,Text=name,BackColor=Ink,ForeColor=Color.FromArgb(241,241,241)};b.Click+=delegate{action();};return b;}
-    private static Button MakeButton(string text, Action action) { var b = new RoundedButton { Text = text, BackColor = Surface, ForeColor = Color.FromArgb(241, 241, 241), Radius = 18, Cursor = Cursors.Hand, Size = new Size(88, 34) }; b.FlatAppearance.MouseOverBackColor = Color.FromArgb(63, 63, 63); b.Click += delegate { action(); }; return b; }
+    private static Button MakeButton(string text, Action action) { var b = new RoundedButton { Text = text, BackColor = FilmTheme.Raised, ForeColor = Color.FromArgb(236, 236, 240), Radius = 12, Cursor = Cursors.Hand, Size = new Size(88, 34) }; b.FlatAppearance.MouseOverBackColor = FilmTheme.RaisedHover; b.Click += delegate { action(); }; return b; }
     private void LayoutPlayer()
     {
         if (header == null) return;
@@ -390,7 +393,7 @@ internal sealed class FilmPlayerWindow : Form
         DismissPreview();pendingSeek=-1;seekIssued=false;++seekRevision;mediaLoaded = false;snapshotSeekable=false;snapshotTime=snapshotLength=0;seek.SetTimeline(0,0,false); playbackFailed=false; firstFrame=false;bufferPercent=0;receivedBytes=0;bytesPerSecond=0;sampledAt=DateTime.UtcNow;nativeError=""; playbackStarted=DateTime.UtcNow; if (resetManual) manuallyPaused = false; pause.Text = manuallyPaused ? "▶ 继续" : "Ⅱ 暂停"; seek.Value = 0;
         status.Text = film.Name + "  /  " + line.Episodes[episode].Name; UpdateLoadingOverlay();
         episodePage = episode / episodePageSize; RefreshEpisodePage();
-        foreach (Control b in episodes.Controls) { bool selected = (int)b.Tag == episode; b.BackColor = selected ? Accent : Color.FromArgb(33, 38, 43); b.ForeColor = selected ? Ink : Color.FromArgb(190, 199, 206); }
+        foreach (Control b in episodes.Controls) { bool selected = (int)b.Tag == episode; b.BackColor = selected ? Accent : FilmTheme.Raised; b.ForeColor = selected ? Color.White : Color.FromArgb(200, 200, 208); if (b is RoundedButton rb) rb.FlatAppearance.MouseOverBackColor = selected ? FilmTheme.AccentHover : FilmTheme.RaisedHover; }
         string url = activeUrl; int generation = ++playGeneration;
         try { await Task.Run(async () => {
             await playbackGate.WaitAsync();
@@ -591,7 +594,7 @@ internal sealed class FilmSlider : Control
     internal event Action Changed;
     internal event Action<long,Point> PreviewRequested;
     internal event Action PreviewEnded;
-    internal FilmSlider(){DoubleBuffered=true;Cursor=Cursors.Hand;BackColor=Color.FromArgb(15,15,15);TabStop=true;SetStyle(ControlStyles.Selectable,true);AccessibleName="播放进度";}
+    internal FilmSlider(){DoubleBuffered=true;Cursor=Cursors.Hand;BackColor=FilmTheme.Ink;TabStop=true;SetStyle(ControlStyles.Selectable,true);AccessibleName="播放进度";}
     internal void SetTimeline(long position,long length,bool seekable)
     {
         duration=Math.Max(0,length);Enabled=seekable&&duration>0;
@@ -601,10 +604,10 @@ internal sealed class FilmSlider : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;float y=Height/2f,left=8,right=Math.Max(left,Width-8),x=left+(right-left)*Value;float thickness=hovered||Dragging?5:Timeline?2:3;
-        using var track=new Pen(Color.FromArgb(70,70,70),thickness){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round};
-        using var played=new Pen(Enabled?Color.FromArgb(255,0,51):Color.FromArgb(110,110,110),thickness){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round};
+        using var track=new Pen(Color.FromArgb(62,62,70),thickness){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round};
+        using var played=new Pen(Enabled?FilmTheme.Accent:Color.FromArgb(110,110,110),thickness){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round};
         g.DrawLine(track,left,y,right,y);if(Value>0)g.DrawLine(played,left,y,x,y);
-        if(hovered||Dragging||!Timeline){float radius=Dragging?6:5;using var halo=new SolidBrush(Color.FromArgb(48,255,0,51));using var dot=new SolidBrush(Color.FromArgb(255,0,51));g.FillEllipse(halo,x-radius-3,y-radius-3,(radius+3)*2,(radius+3)*2);g.FillEllipse(dot,x-radius,y-radius,radius*2,radius*2);}
+        if(hovered||Dragging||!Timeline){float radius=Dragging?6:5;using var halo=new SolidBrush(Color.FromArgb(56,FilmTheme.Accent));using var dot=new SolidBrush(Color.White);g.FillEllipse(halo,x-radius-3,y-radius-3,(radius+3)*2,(radius+3)*2);g.FillEllipse(dot,x-radius,y-radius,radius*2,radius*2);}
         if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(ClientRectangle,-1,-1));
     }
     private void Preview(int x){if(Timeline&&Enabled)PreviewRequested?.Invoke(TimeAt(x),PointToScreen(new Point(Math.Max(8,Math.Min(Width-8,x)),0)));}
@@ -626,16 +629,16 @@ internal sealed class FilmHoverControls : Form
     private readonly FilmSlider progress=new FilmSlider{CommitOnRelease=true,Timeline=true,Enabled=false}, sound=new FilmSlider(), transparency=new FilmSlider();
     private readonly Label clock=new Label{ForeColor=Color.Gainsboro,AutoSize=false};
     private readonly Button select=new RoundedButton{Radius=6},rate=new RoundedButton{Radius=6},pause=new FilmTransportButton("pause");
-    private readonly ListBox list=new ListBox{Visible=false,BackColor=Color.FromArgb(28,32,38),ForeColor=Color.White,BorderStyle=BorderStyle.None,DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=32};
+    private readonly ListBox list=new ListBox{Visible=false,BackColor=FilmTheme.Surface,ForeColor=Color.White,BorderStyle=BorderStyle.None,DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=32};
     private readonly Action<int> choose;
     private int currentEpisode;
     internal FilmHoverControls(FilmLine line,Action<int> choose,Action<long> seek,Action<float> volume,Action speed,Action togglePause,Action<float> opacity)
     {
-        this.choose=choose;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;StartPosition=FormStartPosition.Manual;BackColor=Color.FromArgb(15,15,15);Opacity=.93;Height=104;Width=600;Font=new Font("Microsoft YaHei UI",9);
+        this.choose=choose;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;StartPosition=FormStartPosition.Manual;BackColor=FilmTheme.Ink;Opacity=.94;Height=104;Width=600;Font=new Font("Microsoft YaHei UI",9);
         foreach(var e in line.Episodes)list.Items.Add(e.Name);
         select.Text="选集 ▴";rate.Text="1×";pause.Text="Ⅱ";
-        list.DrawItem+=(sender,e)=>{if(e.Index<0)return;bool active=(e.State&DrawItemState.Selected)!=0;using var fill=new SolidBrush(active?Color.FromArgb(60,20,26):Color.FromArgb(33,33,33));e.Graphics.FillRectangle(fill,e.Bounds);TextRenderer.DrawText(e.Graphics,Convert.ToString(list.Items[e.Index]),Font,Rectangle.Inflate(e.Bounds,-12,0),active?Color.FromArgb(255,80,100):Color.Gainsboro,TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);};
-        foreach(var b in new[]{select,rate,pause}){b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;b.BackColor=Color.FromArgb(15,15,15);b.ForeColor=Color.FromArgb(241,241,241);b.FlatAppearance.MouseOverBackColor=Color.FromArgb(63,63,63);b.Cursor=Cursors.Hand;}
+        list.DrawItem+=(sender,e)=>{if(e.Index<0)return;bool active=(e.State&DrawItemState.Selected)!=0;using var fill=new SolidBrush(active?Color.FromArgb(70,40,22):FilmTheme.Surface);e.Graphics.FillRectangle(fill,e.Bounds);TextRenderer.DrawText(e.Graphics,Convert.ToString(list.Items[e.Index]),Font,Rectangle.Inflate(e.Bounds,-12,0),active?FilmTheme.AccentText:Color.Gainsboro,TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);};
+        foreach(var b in new[]{select,rate,pause}){b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;b.BackColor=FilmTheme.Ink;b.ForeColor=Color.FromArgb(241,241,241);b.FlatAppearance.MouseOverBackColor=FilmTheme.RaisedHover;b.Cursor=Cursors.Hand;}
         Controls.AddRange(new Control[]{progress,sound,transparency,clock,select,rate,pause,list});
         var volumeLabel=new Label{Text="音量",ForeColor=Color.Silver,AutoSize=true};var opacityLabel=new Label{Text="透明度",ForeColor=Color.Silver,AutoSize=true};Controls.Add(volumeLabel);Controls.Add(opacityLabel);
         void LayoutBar(){int y=Height-104;progress.SetBounds(24,y+4,Width-48,18);pause.SetBounds(20,y+30,30,34);clock.SetBounds(54,y+38,120,24);select.SetBounds(176,y+30,80,34);rate.SetBounds(260,y+30,48,34);volumeLabel.SetBounds(220,y+78,32,22);sound.SetBounds(258,y+79,Math.Max(60,Width-286),18);opacityLabel.SetBounds(14,y+78,55,22);transparency.SetBounds(76,y+79,120,18);list.SetBounds(14,8,Width-28,Math.Max(1,y-16));}
@@ -665,24 +668,25 @@ internal sealed class FilmHoverControls : Form
 
 internal sealed class FilmLoadingOverlay : Form
 {
-    private static readonly Color Green=Color.FromArgb(255,0,51),Background=Color.FromArgb(10,10,10);
     private readonly Button retry,changeSource;
-    private readonly System.Windows.Forms.Timer animation=new System.Windows.Forms.Timer{Interval=40};
+    private readonly System.Windows.Forms.Timer animation=new System.Windows.Forms.Timer{Interval=30};
     private string heading="正在连接片源",detail="";
-    private float progress,angle;
+    private float progress,angle,tick;
     private bool failed;
     internal FilmLoadingOverlay(Action reload,Action change)
     {
-        FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;BackColor=Background;DoubleBuffered=true;
-        retry=new RoundedButton{Text="重新加载",Size=new Size(116,36),BackColor=Color.White,ForeColor=Color.FromArgb(15,15,15),Radius=18,Font=new Font("Microsoft YaHei UI",10,FontStyle.Bold)};
-        changeSource=new RoundedButton{Text="更换片源",Size=new Size(116,36),BackColor=Color.FromArgb(31,35,40),ForeColor=Color.FromArgb(220,224,230),Radius=18,Font=new Font("Microsoft YaHei UI",10)};
+        FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;BackColor=FilmTheme.Stage;DoubleBuffered=true;
+        retry=new RoundedButton{Text="重新加载",Size=new Size(120,38),BackColor=FilmTheme.Accent,ForeColor=Color.White,Radius=19,Font=new Font("Microsoft YaHei UI",10,FontStyle.Bold),Cursor=Cursors.Hand};
+        retry.FlatAppearance.MouseOverBackColor=FilmTheme.AccentHover;
+        changeSource=new RoundedButton{Text="返回换片",Size=new Size(120,38),BackColor=FilmTheme.Raised,ForeColor=Color.FromArgb(226,226,232),Radius=19,Font=new Font("Microsoft YaHei UI",10),Cursor=Cursors.Hand};
+        changeSource.FlatAppearance.MouseOverBackColor=FilmTheme.RaisedHover;
         retry.Click+=delegate{reload();};changeSource.Click+=delegate{change();};Controls.AddRange(new Control[]{retry,changeSource});
-        animation.Tick+=delegate{angle=(angle+8)%360;Invalidate();};VisibleChanged+=delegate{if(Visible&&!failed)animation.Start();else animation.Stop();};
+        animation.Tick+=delegate{angle=(angle+4.5f)%360;tick+=1;Invalidate();};VisibleChanged+=delegate{if(Visible&&!failed)animation.Start();else animation.Stop();};
         Resize+=delegate{LayoutActions();Invalidate();};FormClosed+=delegate{animation.Dispose();};
     }
     protected override bool ShowWithoutActivation=>true;
     protected override CreateParams CreateParams {get{var p=base.CreateParams;p.ExStyle|=0x08000000;return p;}}
-    private void LayoutActions(){int y=Height/2+74;retry.Location=new Point(Width/2-123,y);changeSource.Location=new Point(Width/2+7,y);}
+    private void LayoutActions(){int y=Height/2+128;retry.Location=new Point(Width/2-128,y);changeSource.Location=new Point(Width/2+8,y);}
     internal void Present(string title,string text,float percent,bool error)
     {
         heading=title;detail=text;progress=Math.Max(0,Math.Min(100,percent));failed=error;retry.Visible=changeSource.Visible=error;
@@ -690,17 +694,66 @@ internal sealed class FilmLoadingOverlay : Form
     }
     protected override void OnPaint(PaintEventArgs e)
     {
-        base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        int cx=Width/2,cy=Height/2-(failed?74:52);var ring=new Rectangle(cx-31,cy-31,62,62);
-        using var track=new Pen(Color.FromArgb(31,43,38),3);g.DrawEllipse(track,ring);
-        using var active=new Pen(failed?Color.FromArgb(242,185,93):Green,3){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round};
-        g.DrawArc(active,ring,failed?-90:angle,failed?360:progress<=0?88:Math.Max(12,progress*3.6f));
-        using var valueFont=new Font("Segoe UI",failed?23:13,FontStyle.Regular);
-        TextRenderer.DrawText(g,failed?"!":progress.ToString("F0")+"%",valueFont,new Rectangle(cx-35,cy-20,70,40),failed?Color.FromArgb(242,185,93):Green,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
-        using var titleFont=new Font("Microsoft YaHei UI",14,FontStyle.Regular);
-        TextRenderer.DrawText(g,heading,titleFont,new Rectangle(20,cy+48,Math.Max(1,Width-40),32),Color.FromArgb(235,239,243),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
+        base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+        int cx=Width/2,cy=Height/2-40;const int R=58;
+        // 柔和光晕
+        using(var glowPath=new System.Drawing.Drawing2D.GraphicsPath()){glowPath.AddEllipse(cx-150,cy-150,300,300);using var glow=new System.Drawing.Drawing2D.PathGradientBrush(glowPath){CenterColor=Color.FromArgb(failed?26:40,FilmTheme.Accent),SurroundColors=new[]{Color.FromArgb(0,FilmTheme.Accent)}};g.FillEllipse(glow,cx-150,cy-150,300,300);}
+        var ring=new RectangleF(cx-R,cy-R,R*2,R*2);
+        using(var track=new Pen(Color.FromArgb(48,255,255,255),2f){DashStyle=System.Drawing.Drawing2D.DashStyle.Dot})g.DrawEllipse(track,ring);
+        if(failed){
+            using var warn=new Pen(Color.FromArgb(242,185,93),3f);g.DrawEllipse(warn,ring);
+            DrawLogo(g,cx,cy,64,0,true);
+            using var badge=new SolidBrush(Color.FromArgb(242,185,93));g.FillEllipse(badge,cx+20,cy+16,26,26);
+            using var bang=new Font("Segoe UI",12,FontStyle.Bold);TextRenderer.DrawText(g,"!",bang,new Rectangle(cx+20,cy+16,26,26),FilmTheme.Ink,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+        } else {
+            // 缓冲进度（渐变弧）+ 小猫沿圆环转圈
+            float sweep=progress<=0?70:Math.Max(14,progress*3.6f);
+            using(var arcBrush=new System.Drawing.Drawing2D.LinearGradientBrush(ring,FilmTheme.Accent,FilmTheme.AccentEnd,45f))
+            using(var arc=new Pen(arcBrush,4f){StartCap=System.Drawing.Drawing2D.LineCap.Round,EndCap=System.Drawing.Drawing2D.LineCap.Round})
+                g.DrawArc(arc,ring,progress<=0?angle-90:-90,sweep);
+            float breathe=1+0.05f*(float)Math.Sin(tick/9.0);
+            DrawLogo(g,cx,cy,(int)(60*breathe),0,false);
+            double rad=(angle-90)*Math.PI/180;float rx=cx+(float)(Math.Cos(rad)*R),ry=cy+(float)(Math.Sin(rad)*R);
+            float hop=(float)Math.Sin(tick/2.5)*8f;
+            DrawLogo(g,rx,ry,30,angle+hop,false);
+            string value=progress>0?progress.ToString("F0")+"%":"";
+            if(value.Length>0){using var valueFont=new Font("Segoe UI",9.5f,FontStyle.Bold);TextRenderer.DrawText(g,value,valueFont,new Rectangle(cx-40,cy+R+8,80,20),FilmTheme.AccentText,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);}
+        }
+        using var titleFont=new Font("Microsoft YaHei UI",13.5f,FontStyle.Bold);
+        TextRenderer.DrawText(g,heading,titleFont,new Rectangle(20,cy+R+32,Math.Max(1,Width-40),30),Color.FromArgb(240,240,244),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
         using var detailFont=new Font("Microsoft YaHei UI",9);
-        TextRenderer.DrawText(g,detail,detailFont,new Rectangle(32,cy+86,Math.Max(1,Width-64),46),Color.FromArgb(142,151,162),TextFormatFlags.HorizontalCenter|TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g,detail,detailFont,new Rectangle(40,cy+R+64,Math.Max(1,Width-80),36),Color.FromArgb(150,150,160),TextFormatFlags.HorizontalCenter|TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
+    }
+    private static void DrawLogo(Graphics g,float x,float y,int size,float rotation,bool dim)
+    {
+        var logo=FilmTheme.Logo;if(logo==null)return;
+        var state=g.Save();g.TranslateTransform(x,y);if(rotation!=0)g.RotateTransform(rotation);
+        var rect=new RectangleF(-size/2f,-size/2f,size,size);
+        using(var clip=FilmTheme.RoundRect(rect,size*0.28f)){
+            using(var shadow=new SolidBrush(Color.FromArgb(70,0,0,0)))using(var shadowPath=FilmTheme.RoundRect(new RectangleF(rect.X+1,rect.Y+3,rect.Width,rect.Height),size*0.28f))g.FillPath(shadow,shadowPath);
+            g.SetClip(clip);
+            if(dim){using var attrs=new System.Drawing.Imaging.ImageAttributes();var m=new System.Drawing.Imaging.ColorMatrix{Matrix33=0.55f};attrs.SetColorMatrix(m);g.DrawImage(logo,Rectangle.Round(rect),0,0,logo.Width,logo.Height,GraphicsUnit.Pixel,attrs);}
+            else g.DrawImage(logo,rect);
+            g.ResetClip();
+        }
+        g.Restore(state);
+    }
+}
+
+/// <summary>花花影视播放器配色与 logo（与片库页面一致：暖橙 → 玫红）</summary>
+internal static class FilmTheme
+{
+    internal static readonly Color Ink=Color.FromArgb(14,14,17), Stage=Color.FromArgb(10,10,12), Surface=Color.FromArgb(22,22,26), Raised=Color.FromArgb(36,36,42), RaisedHover=Color.FromArgb(52,52,60),
+        Line=Color.FromArgb(34,34,40), Muted=Color.FromArgb(160,160,170), Accent=Color.FromArgb(255,138,61), AccentHover=Color.FromArgb(255,156,88), AccentEnd=Color.FromArgb(255,79,123), AccentText=Color.FromArgb(255,170,110);
+    private static Image logo;private static bool loaded;
+    internal static Image Logo{get{
+        if(loaded)return logo;loaded=true;
+        try{using var stream=typeof(FilmTheme).Assembly.GetManifestResourceStream("HuahuaFilm.Logo.png");if(stream!=null){using var raw=Image.FromStream(stream);logo=new Bitmap(raw);}}catch{logo=null;}
+        return logo;}}
+    internal static System.Drawing.Drawing2D.GraphicsPath RoundRect(RectangleF r,float radius)
+    {
+        var path=new System.Drawing.Drawing2D.GraphicsPath();float d=Math.Max(1,Math.Min(radius*2,Math.Min(r.Width,r.Height)));
+        path.AddArc(r.X,r.Y,d,d,180,90);path.AddArc(r.Right-d,r.Y,d,d,270,90);path.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);path.AddArc(r.X,r.Bottom-d,d,d,90,90);path.CloseFigure();return path;
     }
 }
 

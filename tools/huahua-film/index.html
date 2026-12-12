@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'"><title>花花影视</title><link rel="stylesheet" href="film.css?v=6.9.8"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'"><title>花花影视</title><link rel="stylesheet" href="film.css?v=6.9.9"></head>
 <body>
 <div id="ambient" aria-hidden="true"></div>
 <header class="masthead">
- <div class="mast-left"><button id="menuToggle" class="icon-btn" aria-label="展开/收起导航" title="导航">☰</button><div class="brand"><span class="brand-icon">▶</span><span class="brand-name">花花影视</span></div></div>
+ <div class="mast-left"><button id="menuToggle" class="icon-btn" aria-label="展开/收起导航" title="导航">☰</button><div class="brand"><img class="brand-logo" src="logo.png" alt=""><span class="brand-name">花花影视</span></div></div>
  <form id="searchForm" class="search"><input id="search" placeholder="搜索" maxlength="100" autocomplete="off"><button class="search-btn" aria-label="搜索" title="搜索">⌕</button></form>
  <div class="mast-right"><button id="sync" class="icon-btn" title="刷新" aria-label="刷新">↻</button></div>
 </header>
@@ -59,7 +59,15 @@
   </div>
  </section>
 </main>
+<div id="opening" role="status" aria-live="polite" hidden>
+ <div class="opening-card">
+  <div class="cat-spin" aria-hidden="true"><span class="cat-track"></span><span class="cat-runner"><img src="logo.png" alt=""></span><img class="cat-center" src="logo.png" alt=""></div>
+  <b id="openingTitle">正在打开影片</b>
+  <span id="openingText">正在寻找可播放的线路…</span>
+  <button id="openingCancel" class="btn-glass">取消</button>
+ </div>
+</div>
 <dialog id="detail"><button id="closeDetail" class="close" aria-label="关闭详情">×</button><div id="detailBody"></div></dialog>
 <dialog id="subscriptionDialog" class="backstage"><button id="closeSubscription" class="close">×</button><p id="subscriptionStatus"></p><button id="copyWex"></button><button id="refreshWex"></button></dialog>
-<script src="film.js?v=6.9.8"></script><script src="film-ui.js?v=6.9.8"></script>
+<script src="film.js?v=6.9.9"></script><script src="film-ui.js?v=6.9.9"></script>
 </body></html>
