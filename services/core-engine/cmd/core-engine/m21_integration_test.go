@@ -172,6 +172,11 @@ func TestM21_UnifiedIntegration_AllNewEnginesAndSecurityGates(t *testing.T) {
 	if rDlPub.StatusCode != http.StatusOK || !bytes.Equal(dlPubBytes, fakeInstallerBytes) {
 		t.Fatalf("M13B default public download/latest failed: status=%d len=%d", rDlPub.StatusCode, len(dlPubBytes))
 	}
+	// 官网入口（surface=website）无论开关如何都必须登录
+	rDlWebUnauth, _ := doReq(http.MethodGet, "/api/v1/site/download/latest?surface=website", "", "", nil, nil)
+	if rDlWebUnauth.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 on website-surface download without login, got %d", rDlWebUnauth.StatusCode)
+	}
 
 	rRelLock, relLockRaw := doReq(http.MethodPost, "/api/v1/site-admin/releases", adminTok, "", nil, map[string]any{
 		"version":                "6.0.0",

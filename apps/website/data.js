@@ -293,14 +293,12 @@ HH.tools = [
 ];
 
 HH.plans = [
-  { id: 'free', productId: '', planTier: 'free', name: '首月免费', badge: '新用户', price: 0, bonusFen: 0, unit: '首次使用起 30 天', points: '全部非 AI 工具不限次', discount: '—', editors: 16, tasks: 12,
-    feats: ['注册登录即开始计时 30 天', '全部非 AI 工具不限次使用', 'AI 服务按积分另计', '同一账号同时只能在一台电脑登录'] },
-  { id: 'pro_m_auto', productId: 'sub_pro_m_auto', planTier: 'pro_monthly', name: '连续包月', badge: '最划算', price: 30, bonusFen: 0, unit: '/ 月', points: '全部非 AI 工具不限次', discount: '9折', editors: 16, tasks: 12, hot: true,
-    feats: ['全部非 AI 工具不限次使用', '每月发放 1,000 积分用于 AI 服务', 'AI 算力享 9 折', '同一账号同时只能在一台电脑登录'] },
-  { id: 'pro_m', productId: 'sub_pro_m', planTier: 'pro_monthly', name: '单月', badge: '', price: 39, bonusFen: 0, unit: '/ 30 天', points: '全部非 AI 工具不限次', discount: '9折', editors: 16, tasks: 12,
-    feats: ['全部非 AI 工具不限次使用', '每月发放 1,000 积分用于 AI 服务', 'AI 算力享 9 折', '到期不自动续费'] },
-  { id: 'pro_y', productId: 'sub_pro_y', planTier: 'pro_yearly', name: '年卡', badge: '', price: 329, bonusFen: 3000, unit: '/ 年', points: '全部非 AI 工具不限次', discount: '8折', editors: 16, tasks: 12,
-    feats: ['全部非 AI 工具不限次使用', '15,000 积分用于 AI 服务', 'AI 算力享 8 折', '离线 30 天权益租约'] }
+  { id: 'free', productId: '', planTier: 'free', name: '首月免费', badge: '新用户', price: 0, bonusFen: 0, unit: '/ 首 30 天', points: '注册即享 · 全部功能免费', editors: 16, tasks: 12,
+    feats: ['注册登录即开始计时 30 天', '全部已上线功能免费使用', '选片下载、去字幕、配音、分集、粗剪全流程', '同一账号同时只能在一台电脑登录'] },
+  { id: 'pro_m_auto', productId: 'sub_pro_m_auto', planTier: 'pro_monthly', name: '连续包月', badge: '最划算', price: 30, bonusFen: 0, unit: '/ 月', points: '每月自动续费 · 可随时取消', editors: 16, tasks: 12, hot: true,
+    feats: ['全部已上线功能不限次使用', '每月到期自动扣费 ¥30 续订，可随时取消', '比单月购买每月省 ¥9', '同一账号同时只能在一台电脑登录'] },
+  { id: 'pro_m', productId: 'sub_pro_m', planTier: 'pro_monthly', name: '单月', badge: '', price: 39, bonusFen: 0, unit: '/ 30 天', points: '一次购买 · 到期不自动续费', editors: 16, tasks: 12,
+    feats: ['全部已上线功能不限次使用', '短剧下载、数据汇总、VSR 去字幕、TTS 配音', '智能分集、粗剪、剪映草稿与审片交付', '到期不自动续费，需要时再买'] }
 ];
 
 HH.packs = [
@@ -326,7 +324,7 @@ HH.accents = [
 
 HH.changelog = [
   { ver: '6.9.8', date: '2026-12', title: '花花工具箱 6.9.8 正式版 · 首月优惠、单机登录、去字幕 VSR、花花影视新播放器', items: [
-    '首次使用自动开始首月计时；会员价格：连续包月 ¥30 / 单月 ¥39；除 AI 服务外全部功能可用',
+    '首次使用自动开始首月计时，首月全部功能免费；会员价格：连续包月 ¥30（自动续费）/ 单月 ¥39',
     '同一账号同时只允许一台电脑登录，取消一机一码限制',
     '去字幕只保留 VSR，内置 2D / 3D × 快速 / 均衡 / 精细预设，一键安装',
     '花花影视：YouTube 风格播放器、玻璃质感主界面，首次播放自动补齐播放组件',
@@ -384,7 +382,7 @@ HH.changelog = [
 ];
 
 HH.faqs = [
-  { q: '怎么收费？', a: '新用户首次使用起 30 天免费，期间全部非 AI 工具不限次使用。之后开通会员即可继续使用：连续包月 ¥30/月，单月 ¥39。AI 服务（如 AI 配音、AI 生成）按积分另计。同一账号同时只能在一台电脑登录。' },
+  { q: '怎么收费？', a: '新用户首次使用起 30 天内全部功能免费。之后开通会员即可继续使用：连续包月 ¥30/月（每月到期自动扣费续订，可随时取消），或单月 ¥39（30 天，到期不自动续费）。同一账号同时只能在一台电脑登录。' },
   { q: '为什么「花花画布」和「花花剪辑」显示灰色「开发中 · 敬请期待」？', a: '为了追求极致体验，「花花画布」与「花花剪辑」当前正在专项开发中（不单独生成多个桌面端，开发完成后直接在「花花工具箱」内点击即可弹出独立大窗工作台），其余全部功能已率先正式上线供大家免费使用。' },
   { q: '「资产与 Skill」模块里内置了哪些核心干货？', a: '花花工具箱已在客户端本地离线内置了 25 项短剧漫剧全流程实战 Skills（涵盖小说拆书、15大题材钩子、分镜、多模型视频提示词、兵器视觉导演等，支持一键导入本地 AI 工具）、四套短剧 Skills 78 镜真实成片横评、1,019 部爆款短剧/AI漫剧深度拉片解析以及 333 种可一键复制的动画运镜提示词。' },
   { q: '软件有新版本时如何升级？', a: '打开花花工具箱时会自动检测官网与云端最新版本并弹出提示框；点击「立即一键更新」，软件会自动下载校验安装包、自动关闭当前窗口完成无锁升级并重新打开新版本，您的所有导出目录记忆、草稿与账号数据均 100% 保留。' },

@@ -79,28 +79,30 @@
   </header>
 
   <main id="top">
-    <!-- ═════════ 站长实时全站公告横幅 ═════════ -->
-    <div class="site-ann-bar" id="siteAnnBanner" hidden role="region" aria-label="官方公告">
-      <div class="site-ann-inner">
-        <span class="site-ann-tag" id="siteAnnTag">官方公告</span>
-        <strong class="site-ann-title" id="siteAnnTitle"></strong>
-        <span class="site-ann-marquee" id="siteAnnMarquee"></span>
-        <button type="button" class="site-ann-more" id="siteAnnMoreBtn">查看全文 →</button>
-      </div>
-    </div>
-
-    <!-- ═════════ HERO ═════════ -->
-    <section class="hero">
+    <!-- ═════════ HERO（文字与动效联动：标题逐字入场 · 流程轨道与右侧演示窗同步） ═════════ -->
+    <section class="hero hero-v2">
+      <div class="hero-aura" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="hero-copy">
         <div class="hero-pills reveal">
           <a class="pill" href="#changelog"><span class="pill-dot"></span>6.9.8 正式版 · 程序坞与影视新界面 <b>查看更新 →</b></a>
         </div>
-        <h1 class="hero-title reveal">
-          <span class="line">一部短剧的全部生产</span>
-          <span class="line">在<span class="bloom">花花<svg viewBox="0 0 180 20" preserveAspectRatio="none"><path d="M4 15 C 46 3, 126 3, 176 12" /></svg></span>一次跑通</span>
+        <h1 class="hero-title hero-title-anim" aria-label="一部短剧的全部生产，在花花一次跑通">
+          <span class="line" aria-hidden="true"><span class="ch">一</span><span class="ch">部</span><span class="ch">短</span><span class="ch">剧</span><span class="ch">的</span><span class="ch">全</span><span class="ch">部</span><span class="ch">生</span><span class="ch">产</span></span>
+          <span class="line" aria-hidden="true"><span class="ch">在</span><span class="bloom"><span class="ch">花</span><span class="ch">花</span><svg viewBox="0 0 180 20" preserveAspectRatio="none"><path d="M4 15 C 46 3, 126 3, 176 12" /></svg></span><span class="ch">一</span><span class="ch">次</span><span class="ch">跑</span><span class="ch">通</span></span>
         </h1>
+
+        <!-- 实时演示字幕：与右侧窗口当前空间同步切换 -->
+        <div class="hero-live reveal" aria-live="polite">
+          <span class="hl-tag"><i></i>正在演示</span>
+          <span class="hl-word-wrap"><span class="hl-word" id="heroLiveWord">前期选片</span></span>
+          <span class="hl-desc" id="heroLiveDesc">内置全能短剧直连批量下载，自动集数编号。</span>
+        </div>
+
+        <!-- 生产流程轨道：点亮顺序与演示窗同步 -->
+        <ol class="hero-track reveal" id="heroTrack" aria-label="短剧生产流程"></ol>
+
         <p class="hero-sub reveal">
-          面向短剧与 AI 漫剧团队的 Windows 一体化创作台：选片、数据、去字幕、配音、分集、粗剪到成片，<b>一个客户端全部搞定</b>。首月免费，之后包月 ¥30。
+          面向短剧与 AI 漫剧团队的 Windows 一体化创作台，<b>一个客户端全部搞定</b>。新用户<b>首月全部功能免费</b>，之后连续包月 ¥30。
         </p>
 
         <!-- 实时福利与上线状态条 -->
@@ -109,20 +111,26 @@
         <div class="hero-cta hero-cta-compact reveal">
           <button type="button" class="btn btn-accent btn-sm" data-action="download-main">
             <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16" /></svg>
-            下载 Windows 客户端 (v6.9.8)
+            登录后下载 Windows 客户端 (v6.9.8)
           </button>
-                    <a class="btn btn-ghost btn-sm" href="#real-ui">看看真实界面 ↓</a>
+          <a class="btn btn-ghost btn-sm" href="#real-ui">看看真实界面 ↓</a>
         </div>
         <ul class="hero-meta reveal">
-          <li><svg viewBox="0 0 24 24"><path d="M3 5l8-1v8H3zM13 3.7L21 3v9h-8zM3 13h8v7l-8-1zM13 13h8v8l-8-1z"/></svg><span>Windows 10 / 11 · x64 唯一主客户端 (<span id="heroPkgSize">180.5 MB</span>)</span></li>
-          <li><svg viewBox="0 0 24 24"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></svg>启动自动检查更新 · 断点续传一键升级</li>
-          <li><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>首月免费 · 包月 ¥30 / 单月 ¥39</li>
+          <li><svg viewBox="0 0 24 24"><path d="M3 5l8-1v8H3zM13 3.7L21 3v9h-8zM3 13h8v7l-8-1zM13 13h8v8l-8-1z"/></svg><span>Windows 10 / 11 · x64 (<span id="heroPkgSize">180.5 MB</span>)</span></li>
+          <li><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>首月全部免费 · 连续包月 ¥30 · 单月 ¥39</li>
         </ul>
       </div>
 
-      <!-- 交互式产品窗口（浮卡独立轨道，绝不遮挡标题栏） -->
+      <!-- 交互式产品窗口 -->
       <div class="hero-visual reveal">
-        
+        <!-- 花花（Logo 同款小猫）趴在窗口顶上探头 -->
+        <div class="hero-pet hero-pet-peek" id="heroPet" role="button" tabindex="0" aria-label="戳一戳花花" title="戳一戳花花 🐾">
+          <div class="cat-pet-stage">
+            <img class="stardust-cat-img" src="assets/brand/huahua-face-cut-256.png?v=20261212" alt="花花" width="96" height="96" draggable="false" />
+            <span class="cat-paw l" aria-hidden="true"></span><span class="cat-paw r" aria-hidden="true"></span>
+          </div>
+          <div class="pet-bubble" id="petBubble">喵~ 首月全部功能免费！</div>
+        </div>
 
         <div class="app-window" id="appWindow">
           <div class="aw-bar">
@@ -142,16 +150,6 @@
               <div class="aw-grid" id="awGrid"></div>
             </div>
           </div>
-        </div>
-
-        
-
-        <!-- 星尘金渐层小猫交互式桌宠（参考图四形象） -->
-        <div class="hero-pet" id="heroPet" role="button" tabindex="0" aria-label="戳一戳金渐层小猫花花" title="戳一戳金渐层花花 🐾">
-          <div class="cat-pet-stage">
-            <img class="stardust-cat-img" src="assets/brand/huahua-stardust-cat-still.png?v=20261210" alt="花花金渐层小猫" width="110" height="110" draggable="false" />
-          </div>
-          <div class="pet-bubble" id="petBubble">喵~ 首月全功能免费开放中！</div>
         </div>
       </div>
     </section>
@@ -234,13 +232,13 @@
     <section class="section" id="pricing">
       <div class="section-head reveal">
         <span class="eyebrow">价格</span>
-        <h2>首月免费，之后包月 ¥30</h2>
-        <p>新用户首次使用起 30 天免费；会员连续包月 ¥30、单月 ¥39，全部非 AI 工具不限次使用，AI 服务按积分另计。</p>
+        <h2>首月全部免费，之后包月 ¥30</h2>
+        <p>新用户首次使用起 30 天，全部已上线功能免费使用；之后连续包月 ¥30/月（每月自动扣费，可随时取消），或单月 ¥39（到期不自动续费）。</p>
       </div>
       <div class="plans" id="plans"></div>
       <div class="packs reveal" hidden>
         <div class="packs-head">
-          <b>积分体系后续版本开放</b><span>当前版本无积分制，首月全部已上线功能免费畅享</span>
+          <b>权益码兑换</b><span>首月全部已上线功能免费使用</span>
         </div>
         <div class="packs-list" id="packs"></div>
         <div class="redeem">
@@ -454,7 +452,7 @@
       <div><b>账号与注册</b><a href="#machine-verify">本机码绑定验证</a><a href="#login" data-open-auth="login">统一账号登录</a><a href="#register" data-open-auth="register">免费注册新账号</a></div>
       <div><b>帮助与支持</b><a href="#contact">联系我们</a><a href="#bug" data-open-bug="1">Bug 反馈与回执</a><a href="#support" data-open-support="1">实时在线客服</a></div>
     </div>
-    <p class="footer-copy">© 2026 花花工具箱 · Huahua Toolbox 6.9.8 · 首月全功能免费开放（无积分制）</p>
+    <p class="footer-copy">© 2026 花花工具箱 · Huahua Toolbox 6.9.8 · 新用户首月全部功能免费</p>
   </footer>
 
   <!-- ═════════ 浮层：详情抽屉 ═════════ -->

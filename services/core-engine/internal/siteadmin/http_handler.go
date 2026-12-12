@@ -644,7 +644,10 @@ func (s *Service) handleDownloadLatest(w http.ResponseWriter, r *http.Request, o
 	}
 
 	var userID, username string
-	if rel.RequireLoginToDownload {
+	// 官网下载客户端（surface=website）始终要求登录统一账号，
+	// 不受发布记录 requireLoginToDownload 开关影响（启动同步会把该开关重置为 false）。
+	websiteSurface := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("surface")), "website")
+	if rel.RequireLoginToDownload || websiteSurface {
 		uid, uname, _, ok := enforceAuth(w, r, opts)
 		if !ok {
 			return

@@ -362,32 +362,80 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius
 .fc-avatars i:first-child { margin-left: 0; }
 @keyframes bob { 50% { transform: translateY(-6px); } }
 
-/* 星尘金渐层小猫交互桌宠（参考图四形象） */
-.hero-pet { position: absolute; right: 2px; bottom: -8px; cursor: pointer; z-index: 6; outline: none; }
+/* 花花（Logo 同款小猫）趴在演示窗顶上探头 */
+.hero-pet { position: absolute; z-index: 6; cursor: pointer; outline: none; }
+.hero-pet-peek { top: 6px; right: 44px; }
 .cat-pet-stage {
-  width: 110px; height: 110px; display: grid; place-items: center;
-  animation: petIdle 3.4s ease-in-out infinite; transform-origin: bottom center;
-  filter: drop-shadow(0 10px 22px rgba(244, 176, 74, .28));
+  position: relative; width: 96px; height: 96px;
+  animation: petPeek 4.6s var(--ease) infinite; transform-origin: 50% 100%;
+  filter: drop-shadow(0 10px 18px rgba(232, 150, 36, .32));
   transition: filter .28s var(--ease);
 }
 .stardust-cat-img {
   width: 100%; height: 100%; object-fit: contain; display: block;
-  user-select: none; -webkit-user-drag: none;
-  transition: transform .3s var(--spring);
+  user-select: none; -webkit-user-drag: none; transition: transform .3s var(--spring);
 }
-.hero-pet:hover .stardust-cat-img { transform: scale(1.07) rotate(-3deg); }
-.hero-pet:hover .cat-pet-stage { filter: drop-shadow(0 12px 26px rgba(244, 176, 74, .45)); }
-.hero-pet.jump .cat-pet-stage { animation: petJump .62s var(--spring); }
-@keyframes petIdle { 50% { transform: translateY(-4px) scale(1.01, 1.02); } }
-@keyframes petJump { 30% { transform: translateY(-22px) scale(1.05, .96); } 65% { transform: translateY(0) scale(1.07, .93); } }
+.cat-paw { position: absolute; bottom: -4px; width: 22px; height: 14px; border-radius: 12px 12px 8px 8px; background: linear-gradient(#FBD9A6, #F6C27E); box-shadow: inset 0 -2px 0 rgba(170, 100, 30, .18), 0 2px 4px rgba(120, 70, 20, .2); }
+.cat-paw.l { left: 18px; } .cat-paw.r { right: 18px; }
+.hero-pet:hover .stardust-cat-img { transform: translateY(-6px) rotate(-6deg); }
+.hero-pet:hover .cat-pet-stage { filter: drop-shadow(0 14px 26px rgba(244, 176, 74, .5)); }
+.hero-pet.jump .stardust-cat-img { animation: petJump .62s var(--spring); }
+@keyframes petPeek { 0%, 100% { transform: translateY(0) rotate(0); } 18% { transform: translateY(-5px) rotate(-4deg); } 36% { transform: translateY(0) rotate(0); } 62% { transform: translateY(-3px) rotate(4deg); } 80% { transform: translateY(0) rotate(0); } }
+@keyframes petJump { 30% { transform: translateY(-24px) scale(1.05, .95); } 65% { transform: translateY(0) scale(1.06, .94); } }
 .pet-bubble {
-  position: absolute; bottom: 110px; right: 6px; white-space: nowrap; padding: 8px 13px;
+  position: absolute; bottom: 104px; right: 0; white-space: nowrap; padding: 8px 13px;
   border-radius: 14px 14px 4px 14px; background: var(--ink); color: var(--bg);
   font-size: 12.5px; font-weight: 600; box-shadow: 0 12px 24px -10px rgba(0, 0, 0, .4);
   opacity: 0; transform: translateY(6px) scale(.92); transform-origin: bottom right;
   transition: .3s var(--spring); pointer-events: none;
 }
 .hero-pet:hover .pet-bubble, .hero-pet.talk .pet-bubble, .hero-pet:focus-visible .pet-bubble { opacity: 1; transform: none; }
+
+/* ───── Hero v2：文字与动效联动 ───── */
+.hero-v2 { position: relative; isolation: isolate; }
+.hero-v2 .hero-visual { padding-top: 92px; }
+.hero-aura { position: absolute; inset: -40px -10vw 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.hero-aura i { position: absolute; width: 520px; height: 520px; border-radius: 50%; filter: blur(80px); opacity: .38; animation: auraDrift 18s ease-in-out infinite alternate; }
+.hero-aura i:nth-child(1) { left: 2%; top: 4%; background: radial-gradient(circle, #FFC46B, transparent 70%); }
+.hero-aura i:nth-child(2) { right: 4%; top: 18%; background: radial-gradient(circle, #FF8A65, transparent 70%); animation-delay: -6s; opacity: .26; }
+.hero-aura i:nth-child(3) { left: 36%; bottom: -20%; background: radial-gradient(circle, #FFE1A8, transparent 70%); animation-delay: -12s; }
+[data-mode="night"] .hero-aura i { opacity: .16; }
+@keyframes auraDrift { to { transform: translate(60px, -40px) scale(1.12); } }
+
+.hero-title-anim .ch { display: inline-block; opacity: 0; transform: translateY(.55em) rotate(4deg); filter: blur(6px); animation: chIn .7s var(--ease) forwards; }
+.hero-title-anim .line:nth-child(1) .ch:nth-child(1) { animation-delay: .05s } .hero-title-anim .line:nth-child(1) .ch:nth-child(2) { animation-delay: .09s }
+.hero-title-anim .line:nth-child(1) .ch:nth-child(3) { animation-delay: .13s } .hero-title-anim .line:nth-child(1) .ch:nth-child(4) { animation-delay: .17s }
+.hero-title-anim .line:nth-child(1) .ch:nth-child(5) { animation-delay: .21s } .hero-title-anim .line:nth-child(1) .ch:nth-child(6) { animation-delay: .25s }
+.hero-title-anim .line:nth-child(1) .ch:nth-child(7) { animation-delay: .29s } .hero-title-anim .line:nth-child(1) .ch:nth-child(8) { animation-delay: .33s }
+.hero-title-anim .line:nth-child(1) .ch:nth-child(9) { animation-delay: .37s }
+.hero-title-anim .line:nth-child(2) > .ch:nth-child(1) { animation-delay: .46s }
+.hero-title-anim .bloom .ch:nth-child(1) { animation-delay: .54s } .hero-title-anim .bloom .ch:nth-child(2) { animation-delay: .6s }
+.hero-title-anim .line:nth-child(2) > .ch:nth-child(3) { animation-delay: .7s } .hero-title-anim .line:nth-child(2) > .ch:nth-child(4) { animation-delay: .74s }
+.hero-title-anim .line:nth-child(2) > .ch:nth-child(5) { animation-delay: .78s } .hero-title-anim .line:nth-child(2) > .ch:nth-child(6) { animation-delay: .82s }
+.hero-title-anim .bloom .ch { background: inherit; -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero-title-anim .bloom path { animation-delay: 1.05s; }
+@keyframes chIn { to { opacity: 1; transform: none; filter: none; } }
+
+.hero-live { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; min-height: 30px; font-size: 14px; color: var(--muted); min-width: 0; }
+.hl-tag { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; }
+.hl-tag i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulse 1.6s infinite; }
+.hl-word-wrap { display: inline-block; overflow: hidden; flex-shrink: 0; line-height: 1.4; }
+.hl-word { display: inline-block; font-weight: 800; font-size: 17px; color: var(--gc, var(--ink)); }
+.hl-word.swap { animation: wordUp .55s var(--spring); }
+.hl-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.hl-desc.swap { animation: descIn .6s var(--ease); }
+@keyframes wordUp { from { transform: translateY(110%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes descIn { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+
+.hero-track { --hp: 0; position: relative; list-style: none; display: flex; justify-content: space-between; gap: 4px; margin: 0 0 22px; padding: 0; max-width: 560px; }
+.hero-track::before, .hero-track::after { content: ''; position: absolute; left: 7px; right: 7px; top: 6px; height: 2px; border-radius: 2px; background: var(--line); }
+.hero-track::after { right: auto; width: calc((100% - 14px) * var(--hp)); background: linear-gradient(90deg, #FFB020, var(--accent)); transition: width .8s var(--ease); }
+.hero-track li { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; font-size: 11.5px; color: var(--muted); white-space: nowrap; transition: color .3s; }
+.hero-track li i { width: 14px; height: 14px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 2px var(--line); transition: .35s var(--spring); }
+.hero-track li.done i { background: var(--gc); box-shadow: 0 0 0 2px var(--gc); }
+.hero-track li.on { color: var(--ink); font-weight: 700; }
+.hero-track li.on i { background: var(--gc); box-shadow: 0 0 0 4px color-mix(in srgb, var(--gc) 30%, transparent); transform: scale(1.25); }
+.hero-track li:hover { color: var(--ink); }
 
 /* ───── 数字统计（4 项主程序核心数据） ───── */
 .stats {
@@ -588,7 +636,7 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius
 @keyframes flip { 40% { transform: translate(-50%, -50%) rotateX(90deg); } }
 
 /* ───── 会员与积分 ───── */
-.plans { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; align-items: stretch; }
+.plans { display: grid; grid-template-columns: repeat(3, 1fr); max-width: 1040px; margin: 0 auto; gap: 16px; align-items: stretch; }
 .plan { position: relative; display: flex; flex-direction: column; padding: 26px 22px; border-radius: var(--r-lg); background: var(--surface); box-shadow: 0 0 0 1px var(--line); transition: transform .4s var(--ease), box-shadow .4s; }
 .plan:hover { transform: translateY(-5px); box-shadow: 0 0 0 1px var(--line), 0 28px 56px -32px rgba(var(--shadow), .48); }
 .plan.hot { background: #1F1914; color: #FBF5EA; box-shadow: 0 28px 56px -26px rgba(var(--shadow), .6); }
@@ -1289,11 +1337,18 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius
   .pill { max-width: 100%; flex-wrap: wrap; white-space: normal; font-size: 12px; gap: 6px; padding: 5px 10px; border-radius: 14px; }
   .hero-title { font-size: 32px; }
   .hero-title .line { white-space: normal; }
+  .hero-track li span { display: none; }
+  .hero-live { flex-wrap: wrap; }
+  .hero-pet-peek { right: 22px; top: 0; }
+  .hero-pet-peek .cat-pet-stage { width: 72px; height: 72px; }
+  .hero-pet-peek .pet-bubble { bottom: 80px; }
+  .hero-v2 .hero-visual { padding-top: 64px; }
   .kbd-btn, .accent-menu-wrap { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .reveal { opacity: 1; transform: none; }
+  .hero-title-anim .ch { opacity: 1; transform: none; filter: none; }
 }
 
 /* ═════════ 全端公告横幅、联系我们、Bug 反馈与实时在线沟通样式 ═════════ */
@@ -1556,3 +1611,6 @@ input::-ms-reveal,
 input::-ms-clear {
   display: none;
 }
+
+/* 价格卡：去掉算力/协作指标后，价格与权益列表留出呼吸 */
+.plan .plan-price + ul, .plan .plan-gift-pill + ul { margin-top: 18px; }
