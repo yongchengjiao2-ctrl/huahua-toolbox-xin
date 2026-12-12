@@ -952,6 +952,13 @@ export function applySelfUpdate(opts: SelfUpdateOptions): Promise<SelfUpdateResu
 }
 
 /** 启动本机「全能短剧视频下载器 3.1.0」（兼容 TikTokDramaDownloader 3.1.0）独立客户端，或手动指定本地程序路径 */
+/** 用本机 Chrome 打开网页（桌面端）；网页端直接新标签打开。 */
+export function openInChrome(url: string): void {
+  if (!/^https?:\/\//i.test(url)) return;
+  if (postDesktopShellMessage({ type: "open_in_chrome", url })) return;
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
 export function openTiktokDownloader(pickIfMissing?: boolean): boolean {
   return postDesktopShellMessage({
     type: pickIfMissing ? "tiktokDownloaderPick" : "tiktokDownloaderOpen",

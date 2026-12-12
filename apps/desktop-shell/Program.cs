@@ -1061,6 +1061,39 @@ namespace HuahuaToolboxV6
             catch { }
         }
 
+        /// <summary>用本机 Chrome 打开链接；未安装 Chrome 时回退系统默认浏览器。只接受 http/https。</summary>
+        private static void OpenUrlInChrome(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return;
+            Uri safeUri;
+            if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out safeUri)) return;
+            if (!string.Equals(safeUri.Scheme, "http", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(safeUri.Scheme, "https", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            string[] roots =
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            };
+            foreach (string root in roots)
+            {
+                if (string.IsNullOrEmpty(root)) continue;
+                string exe = Path.Combine(root, "Google", "Chrome", "Application", "chrome.exe");
+                if (!File.Exists(exe)) continue;
+                try
+                {
+                    // AbsoluteUri 已转义空格与引号，可安全放进一对引号里
+                    Process.Start(new ProcessStartInfo(exe, "\"" + safeUri.AbsoluteUri + "\"") { UseShellExecute = false });
+                    return;
+                }
+                catch { }
+            }
+            OpenUrlInDefaultBrowser(safeUri.AbsoluteUri);
+        }
+
         private void ShowWebView2FallbackWizard(string targetUrl, string dataRoot, string baseDir, string initDiagnostic)
         {
             if (IsDisposed) return;
@@ -2006,6 +2039,11 @@ namespace HuahuaToolboxV6
                         string requestId = JsonHelper.GetString(root, "requestId", "");
                         CoreWebView2 sourceCore = sender as CoreWebView2;
                         PushNativeCapabilities(requestId, sourceCore);
+                        break;
+                    }
+                    case "open_in_chrome":
+                    {
+                        OpenUrlInChrome(JsonHelper.GetString(root, "url", ""));
                         break;
                     }
                     case "hh_login_store_load":
