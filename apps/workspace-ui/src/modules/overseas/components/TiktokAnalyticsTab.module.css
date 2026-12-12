@@ -1,0 +1,247 @@
+.scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.scopeLabel {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.scopeChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+  color: var(--accent-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.scopeChip button {
+  display: inline-flex;
+  border: none;
+  background: none;
+  padding: 0;
+  margin-left: 2px;
+  color: inherit;
+  cursor: pointer;
+}
+.scopeArrow {
+  color: var(--text-3);
+}
+.scopeHint {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.6fr);
+  gap: 10px;
+}
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.kpi span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.kpi b {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.kpi em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--success, #2fa36b);
+  font-weight: 700;
+}
+.kpiWide {
+  cursor: pointer;
+}
+.kpiWide b {
+  font-size: 15px;
+}
+.kpiWide:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.step i {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.table {
+  width: 100%;
+  table-layout: auto;
+}
+.table td {
+  vertical-align: middle;
+}
+.num {
+  text-align: right !important;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.row {
+  cursor: pointer;
+}
+.row:hover td {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.rowOn td {
+  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+}
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border-radius: 50%;
+}
+.dramaCell {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub {
+  font-size: 11px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.link {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.flame {
+  margin-right: 3px;
+  vertical-align: -1px;
+  color: var(--accent);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bar span {
+  flex-shrink: 0;
+  min-width: 92px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.barTrack {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.barFill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #ffb020, #ff7b3d);
+}
+
+.specRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.spec {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.specItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.specHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.specVal {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.bestTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--success, #2fa36b) 15%, transparent);
+  color: var(--success, #2fa36b);
+  font-size: 11px;
+  font-weight: 700;
+}
+.specBest .barFill {
+  background: linear-gradient(90deg, #39c27f, #2fa36b);
+}
+
+@media (max-width: 1100px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .specRow {
+    grid-template-columns: 1fr;
+  }
+}
+.specItem .barTrack {
+  flex: none;
+  width: 100%;
+}
