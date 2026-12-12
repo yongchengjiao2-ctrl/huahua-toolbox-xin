@@ -26,7 +26,7 @@ func TestBGMSeedAndOneClickInstallToAllAITools(t *testing.T) {
 	// Verify one-click install into Antigravity, Codex, Claude, DeepSeek, Cursor, Windsurf, OpenClaw
 	res, err := svc.InstallSkillToAITools(Actor{UserID: "u1", Username: "tester", LoggedIn: true}, AIToolInstallRequest{
 		SkillID: "builtin_skill_bgm_recommender",
-		Targets: []string{"antigravity", "codex", "claude", "deepseek", "cursor", "windsurf", "openclaw"},
+		Targets: []string{"antigravity", "codex", "claude", "cursor", "windsurf", "openclaw", "agents"},
 	})
 	if err != nil {
 		t.Fatalf("InstallSkillToAITools failed: %v", err)
@@ -39,10 +39,10 @@ func TestBGMSeedAndOneClickInstallToAllAITools(t *testing.T) {
 	}
 
 	for _, rel := range []string{
-		".gemini/antigravity/skills/script-bgm-recommender/SKILL.md",
+		".gemini/config/skills/script-bgm-recommender/SKILL.md",
 		".codex/skills/script-bgm-recommender/SKILL.md",
 		".claude/skills/script-bgm-recommender/SKILL.md",
-		".deepseek/skills/script-bgm-recommender/SKILL.md",
+		".agents/skills/script-bgm-recommender/SKILL.md",
 		".cursor/skills/script-bgm-recommender/SKILL.md",
 		".codeium/windsurf/skills/script-bgm-recommender/SKILL.md",
 		".openclaw/skills/script-bgm-recommender/SKILL.md",
