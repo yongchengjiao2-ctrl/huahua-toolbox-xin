@@ -688,7 +688,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
                 aria-expanded={toolboxOpen}
               >
                 {toolboxOpen ? <PanelRightClose size={14} /> : <Wrench size={14} />}
-                <span>831 工具箱</span>
+                <span>831 助手</span>
                 {hasRunningTask && <span className={s.toolboxRunDot} title="有后台任务正在运行" />}
               </button>
             </div>
@@ -721,17 +721,17 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
               {/* 抽屉头部：精简账号状态 + 诊断/Token/关闭图标按钮 */}
               <div className={s.toolboxDrawerHead}>
                 <div className={s.toolboxBrand}>
-                  <span className={s.toolboxBrandIcon}>
-                    <Wrench size={15} />
+                  <span className={s.toolboxAvatar}>
+                    <img src="/brand/huahua-logo-64.png" alt="" draggable={false} />
+                    <span className={`${s.toolboxStatusDot} ${isLoggedIn ? s.toolboxStatusDotOn : ""}`} />
                   </span>
                   <div className={s.toolboxBrandText}>
-                    <strong>831 工具箱</strong>
+                    <strong>831 助手</strong>
                     <span className={s.toolboxAccountPill} title={session?.accountName || "未登录"}>
-                      <span className={`${s.toolboxStatusDot} ${isLoggedIn ? s.toolboxStatusDotOn : ""}`} />
                       <span className={s.toolboxAccountText}>
-                        {isLoggedIn ? session?.accountName || session?.accountId || "已连接" : "未登录"}
-                        {isLoggedIn && session?.balance ? ` · ¥${session.balance}` : ""}
+                        {isLoggedIn ? session?.accountName || session?.accountId || "已登录" : "未登录 831 账号"}
                       </span>
+                      {isLoggedIn && session?.balance ? <em className={s.toolboxBalance}>¥{session.balance}</em> : null}
                     </span>
                   </div>
                 </div>
@@ -755,7 +755,7 @@ export default function EpisodeDownload({ tool }: ToolPageProps) {
                   <button
                     type="button"
                     className={s.miniIconBtn}
-                    title="收起 831 工具箱"
+                    title="收起"
                     onClick={handleCloseToolbox}
                   >
                     <X size={14} />
