@@ -392,9 +392,9 @@ func NewEngine(dataDir string) (*Engine, error) {
 func defaultPlans() map[PlanTier]MembershipPlan {
 	return map[PlanTier]MembershipPlan{
 		TierFree: {
-			ID: TierFree, Name: "免费体验版", PriceFen: 0, DurationDays: 3650,
+			ID: TierFree, Name: "首月免费", PriceFen: 0, DurationDays: 3650,
 			GrantPoints: 100, DiscountBps: 10000, MaxConcurrentTasks: 2, MaxCollabEditors: 2,
-			Features: []string{"本机32项基础工具全开放", "局域网双人画布协作", "注册赠送100体验积分", "接入花花官方统一算力网关"},
+			Features: []string{"首次使用起 30 天内全部非 AI 工具免费使用", "注册赠送 100 体验积分（用于 AI 服务）", "到期后开通包月或单月会员继续使用"},
 		},
 		TierProMonth: {
 			ID: TierProMonth, Name: "月度会员", PriceFen: 3900, DurationDays: 30,
@@ -421,8 +421,8 @@ func defaultProducts() map[string]TopupProduct {
 		"pack_298":       {ID: "pack_298", Name: "3,200 永久积分加油包", Kind: "points_pack", AmountFen: 29800, BonusFen: 8000, Points: 3200, BonusPoints: 800, Badge: "超值·赠¥80", Enabled: true},
 		"sub_pro_m_auto": {ID: "sub_pro_m_auto", Name: "连续包月会员", Kind: "membership", PlanID: string(TierProMonth), AmountFen: 3000, BonusFen: 0, Points: 1000, BonusPoints: 0, Badge: "包月 ¥30", Enabled: true},
 		"sub_pro_m":      {ID: "sub_pro_m", Name: "单月会员", Kind: "membership", PlanID: string(TierProMonth), AmountFen: 3900, BonusFen: 0, Points: 1000, BonusPoints: 0, Badge: "单月 ¥39", Enabled: true},
-		"sub_pro_y":      {ID: "sub_pro_y", Name: "开通个人专业年卡 (含15000积分)", Kind: "membership", PlanID: string(TierProYear), AmountFen: 32900, BonusFen: 3000, Points: 15000, BonusPoints: 0, Badge: "8折·赠¥30", Enabled: true},
-		"sub_studio":     {ID: "sub_studio", Name: "开通团队旗舰版 (含60000积分)", Kind: "membership", PlanID: string(TierStudioPro), AmountFen: 99900, BonusFen: 10000, Points: 60000, BonusPoints: 0, Badge: "7.5折·赠¥100", Enabled: true},
+		"sub_pro_y":      {ID: "sub_pro_y", Name: "开通个人专业年卡 (含15000积分)", Kind: "membership", PlanID: string(TierProYear), AmountFen: 32900, BonusFen: 3000, Points: 15000, BonusPoints: 0, Badge: "8折·赠¥30", Enabled: false},
+		"sub_studio":     {ID: "sub_studio", Name: "开通团队旗舰版 (含60000积分)", Kind: "membership", PlanID: string(TierStudioPro), AmountFen: 99900, BonusFen: 10000, Points: 60000, BonusPoints: 0, Badge: "7.5折·赠¥100", Enabled: false},
 	}
 }
 
@@ -476,16 +476,15 @@ func (e *Engine) ensureDefaultLocalUser() {
 	}
 }
 
+// Plans lists the plans currently on sale: 首月免费 + 月度会员 (连续包月 ¥30 / 单月 ¥39).
+// 年卡与团队旗舰仍保留定义，供已开通的老用户、管理员赠送与离线租约使用，但不再对外展示。
 func (e *Engine) Plans() []MembershipPlan {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	out := []MembershipPlan{
+	return []MembershipPlan{
 		e.plans[TierFree],
 		e.plans[TierProMonth],
-		e.plans[TierProYear],
-		e.plans[TierStudioPro],
 	}
-	return out
 }
 
 func (e *Engine) Products() []TopupProduct {

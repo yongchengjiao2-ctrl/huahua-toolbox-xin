@@ -1652,7 +1652,7 @@
     if (auth.user) {
       const u = auth.user;
       const adm = isAdminUser();
-      const tierMap = { free: '免费体验版', pro_monthly: '个人专业 · 月卡', pro_yearly: '个人专业 · 年卡', studio_flagship: '团队旗舰工作室', pro: '专业会员', studio: '团队旗舰' };
+      const tierMap = { free: '首月免费', pro_monthly: '月度会员', pro_yearly: '个人专业 · 年卡', studio_flagship: '团队旗舰工作室', pro: '专业会员', studio: '团队旗舰' };
       const curTier = auth.wallet?.currentTier || auth.demoMember || 'free';
       const subPts = auth.wallet && typeof auth.wallet.subPoints === 'number' ? auth.wallet.subPoints : 100;
       const topPts = auth.wallet && typeof auth.wallet.topupPoints === 'number' ? auth.wallet.topupPoints : 0;

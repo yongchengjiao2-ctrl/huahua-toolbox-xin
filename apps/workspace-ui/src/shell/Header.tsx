@@ -135,7 +135,7 @@ export function AccountButton() {
   // 用户在「个人资料」里上传的头像优先；未设置时用花花头像
   const src = "/brand/huahua-logo-64.png";
   const friendCode = user?.friendCode || "";
-  const tier = membership?.plan?.name || "免费体验版";
+  const tier = membership?.plan?.name || "首月免费";
   const availPoints = Math.floor(effectiveAvailablePoints(membership));
 
   const btnRef = useRef<HTMLButtonElement>(null);
