@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -558,7 +558,7 @@ namespace HuahuaToolboxV6
                 Dock = DockStyle.Fill,
                 StatusText = adminOnlyMode
                     ? "正在唤醒花花后台…"
-                    : (yingceOnlyMode ? "正在唤醒独立版《花花画布》与统一计费引擎…" : "正在唤醒本机微内核…")
+                    : (yingceOnlyMode ? "正在启动…" : "正在启动…")
             };
             Controls.Add(bootSplash);
 
@@ -707,7 +707,7 @@ namespace HuahuaToolboxV6
                 Task<string> lineTask = handshakeTcs.Task;
                 Task finished = await Task.WhenAny(lineTask, Task.Delay(15000));
                 if (finished != lineTask)
-                    throw new TimeoutException("本机微内核启动超时。");
+                    throw new TimeoutException("启动超时，请重新打开花花工具箱。");
 
                 string handshakeLine = await lineTask;
                 if (string.IsNullOrWhiteSpace(handshakeLine))
@@ -717,7 +717,7 @@ namespace HuahuaToolboxV6
                     {
                         errText = errBuf.ToString();
                     }
-                    throw new InvalidOperationException("本机微内核未返回握手信息：" + errText);
+                    throw new InvalidOperationException("启动失败：" + errText);
                 }
 
                 Dictionary<string, object> hs = JsonHelper.ParseObject(handshakeLine);
@@ -730,7 +730,7 @@ namespace HuahuaToolboxV6
                     !string.Equals(uri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
                     uri.IsDefaultPort || uri.Port <= 0)
                 {
-                    throw new InvalidOperationException("微内核地址异常（未满足 127.0.0.1 本机环回安全约束）：" + origin);
+                    throw new InvalidOperationException("启动失败（地址异常）：" + origin);
                 }
 
                 coreOrigin = ExtractNormalizedOrigin(uri);
@@ -995,7 +995,7 @@ namespace HuahuaToolboxV6
 
                 trayIcon = new NotifyIcon
                 {
-                    Text = "花花工具箱 · 本机微内核运行中",
+                    Text = "花花工具箱运行中",
                     Icon = Icon != null ? Icon : SystemIcons.Application,
                     ContextMenuStrip = menu,
                     Visible = true
@@ -1101,7 +1101,7 @@ namespace HuahuaToolboxV6
 
             var titleLbl = new Label
             {
-                Text = "❀ 花花工具箱本机微内核已成功启动！",
+                Text = "花花工具箱已启动",
                 Font = new Font("Microsoft YaHei UI", 16f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(24, 108, 70),
                 Location = new Point(36, 30),
@@ -1115,7 +1115,7 @@ namespace HuahuaToolboxV6
             {
                 Text = "本机服务地址：" + targetUrl + machineNote +
                        "\n\n检测到当前系统尚未安装微软 Edge WebView2 内嵌窗口组件（常见于部分精简版系统）。\n" +
-                       "微内核与全套 43 项工具、最新三栏聊天、影策 100+ 插件及一机一码授权均已就绪，请任选以下方式：",
+                       "请选择打开方式：",
                 Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(52, 74, 62),
                 Location = new Point(36, 78),
@@ -1125,7 +1125,7 @@ namespace HuahuaToolboxV6
             var actionFeedbackLbl = new Label
             {
                 Text = string.IsNullOrWhiteSpace(initDiagnostic)
-                    ? "💡 提示：使用浏览器模式时请保持本窗口最小化（不要关闭），以便持续守护本机微内核服务。"
+                    ? "使用浏览器打开时请不要关闭本窗口。"
                     : ("💡 内嵌组件自检说明：" + initDiagnostic),
                 Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(30, 110, 74),
@@ -2006,6 +2006,24 @@ namespace HuahuaToolboxV6
                         string requestId = JsonHelper.GetString(root, "requestId", "");
                         CoreWebView2 sourceCore = sender as CoreWebView2;
                         PushNativeCapabilities(requestId, sourceCore);
+                        break;
+                    }
+                    case "hh_login_store_load":
+                    {
+                        string requestId = JsonHelper.GetString(root, "requestId", "");
+                        CoreWebView2 sourceCore = sender as CoreWebView2;
+                        Dictionary<string, object> saved = HuahuaLoginStore.Load();
+                        saved["type"] = "hh_login_store";
+                        saved["requestId"] = requestId;
+                        PostMessageToWebView(sourceCore, saved);
+                        break;
+                    }
+                    case "hh_login_store_save":
+                    {
+                        HuahuaLoginStore.Save(
+                            JsonHelper.GetString(root, "account", ""),
+                            JsonHelper.GetString(root, "password", ""),
+                            JsonHelper.GetBool(root, "rememberPassword", false));
                         break;
                     }
                 }
@@ -4470,7 +4488,8 @@ namespace HuahuaToolboxV6
     {
         private readonly Timer animTimer;
         private Image catImage;
-        private string statusText = "正在唤醒本机微内核…";
+        private Color lidColor = Color.FromArgb(255, 240, 178, 104);
+        private string statusText = "正在启动…";
         private bool isError;
         private int tickCount;
 
@@ -4495,6 +4514,7 @@ namespace HuahuaToolboxV6
                 true);
             BackColor = WarmCream;
             catImage = TryLoadStardustCatImage(baseDir);
+            lidColor = SampleLidColor(catImage);
 
             animTimer = new Timer { Interval = 28 };
             animTimer.Tick += delegate
@@ -4530,11 +4550,33 @@ namespace HuahuaToolboxV6
             animTimer.Stop();
         }
 
+        private static Color SampleLidColor(Image img)
+        {
+            var bmp = img as Bitmap;
+            if (bmp == null || bmp.Width < 64 || bmp.Height < 64) return Color.FromArgb(255, 240, 178, 104);
+            try
+            {
+                float sx = bmp.Width / 256f;
+                float sy = bmp.Height / 256f;
+                Color c = bmp.GetPixel((int)(82 * sx), (int)(100 * sy));
+                if (c.A < 200) return Color.FromArgb(255, 240, 178, 104);
+                return Color.FromArgb(255, c.R, c.G, c.B);
+            }
+            catch
+            {
+                return Color.FromArgb(255, 240, 178, 104);
+            }
+        }
+
         private static Image TryLoadStardustCatImage(string baseDir)
         {
             string root = baseDir ?? "";
             string[] candidates = new[]
             {
+                Path.Combine(root, "ui", "brand", "huahua-face-cut-256.png"),
+                Path.Combine(root, "brand", "huahua-face-cut-256.png"),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "workspace-web", "brand", "huahua-face-cut-256.png")),
+                Path.GetFullPath(Path.Combine(root, "..", "..", "..", "..", "workspace-web", "brand", "huahua-face-cut-256.png")),
                 Path.Combine(root, "ui", "brand", "huahua-logo-256.png"),
                 Path.Combine(root, "brand", "huahua-logo-256.png"),
                 Path.GetFullPath(Path.Combine(root, "..", "..", "apps", "workspace-web", "brand", "huahua-logo-256.png")),
@@ -4586,72 +4628,125 @@ namespace HuahuaToolboxV6
             DrawSoftGlow(g, w * 0.32f, h * 0.18f, Math.Max(w, h) * 0.46f, Color.FromArgb(70, 255, 214, 150));
             DrawSoftGlow(g, w * 0.86f, h * 0.92f, Math.Max(w, h) * 0.34f, Color.FromArgb(46, 255, 190, 140));
 
-            float phase = tickCount * 0.06f;
-            float bobY = isError ? 0f : (float)(Math.Sin(phase) * 3f);
-            double pulse = isError ? 0.4 : (0.5 + 0.5 * Math.Sin(phase * 1.3));
+            // 小猫头开机动画：弹入 → 周期小跳（挤压拉伸）→ 歪头 → 眨眼
+            float t = tickCount * 0.028f; // 秒
+            float headSize = 150f;
+            float baseY = cy - 34f;
 
-            float iconSize = 112f;
-            RectangleF iconRect = new RectangleF(cx - iconSize * 0.5f, cy - 40f - iconSize * 0.5f + bobY, iconSize, iconSize);
-
-            // 白色磨砂卡托底 + 柔和投影
-            for (int i = 6; i >= 1; i--)
+            float popIn = isError ? 1f : (float)Math.Min(1.0, t / 0.55);
+            float popScale = isError ? 1f : (float)EaseOutBack(popIn);
+            float hopY = 0f, squashX = 1f, squashY = 1f;
+            if (!isError && t > 0.6f)
             {
-                float spread = i * 3.2f;
-                using (var shadowPath = CreateRoundedRectPath(iconRect.X - spread * 0.5f, iconRect.Y + spread, iconRect.Width + spread, iconRect.Height + spread * 0.6f, 30f + spread * 0.5f))
-                using (var shadowBrush = new SolidBrush(Color.FromArgb(7, 176, 112, 30)))
+                float cycle = (t - 0.6f) % 1.6f;
+                if (cycle < 0.12f)
                 {
-                    g.FillPath(shadowBrush, shadowPath);
+                    float k = cycle / 0.12f; // 起跳前蹲
+                    squashX = 1f + 0.08f * (float)Math.Sin(k * Math.PI);
+                    squashY = 1f - 0.08f * (float)Math.Sin(k * Math.PI);
+                }
+                else if (cycle < 0.56f)
+                {
+                    float k = (cycle - 0.12f) / 0.44f; // 腾空
+                    hopY = -22f * (float)Math.Sin(k * Math.PI);
+                    squashX = 1f - 0.04f * (float)Math.Sin(k * Math.PI);
+                    squashY = 1f + 0.05f * (float)Math.Sin(k * Math.PI);
+                }
+                else if (cycle < 0.68f)
+                {
+                    float k = (cycle - 0.56f) / 0.12f; // 落地回弹
+                    squashX = 1f + 0.06f * (float)Math.Sin(k * Math.PI);
+                    squashY = 1f - 0.06f * (float)Math.Sin(k * Math.PI);
                 }
             }
-            float haloExpand = 7f + (float)(pulse * 4.0);
-            using (var haloPath = CreateRoundedRectPath(iconRect.X - haloExpand, iconRect.Y - haloExpand, iconRect.Width + haloExpand * 2f, iconRect.Height + haloExpand * 2f, 30f + haloExpand * 0.7f))
-            using (var haloPen = new Pen(Color.FromArgb(isError ? 40 : (int)(40 + pulse * 60), 250, 154, 31), 1.4f))
+            float tilt = isError ? 0f : (float)(Math.Sin(t * 1.9) * 5.0);
+
+            // 地面阴影：跳得越高越小越淡
+            float shadowK = 1f + hopY / 60f;
+            float shW = headSize * 0.62f * shadowK * popScale;
+            float shH = 12f * shadowK * popScale;
+            using (var shBrush = new SolidBrush(Color.FromArgb((int)(46 * shadowK), 150, 96, 30)))
             {
-                g.DrawPath(haloPen, haloPath);
+                g.FillEllipse(shBrush, cx - shW * 0.5f, baseY + headSize * 0.5f + 6f - shH * 0.5f, shW, shH);
             }
-            using (var badgePath = CreateRoundedRectPath(iconRect.X, iconRect.Y, iconRect.Width, iconRect.Height, 28f))
+
+            if (catImage != null)
             {
-                using (var badgeBg = new SolidBrush(Color.White))
+                float drawW = headSize * squashX * popScale;
+                float drawH = headSize * squashY * popScale;
+                var state = g.Save();
+                // 以下巴为支点做挤压与歪头，像小猫在原地蹦
+                g.TranslateTransform(cx, baseY + headSize * 0.5f + hopY);
+                g.RotateTransform(tilt);
+                RectangleF headRect = new RectangleF(-drawW * 0.5f, -drawH, drawW, drawH);
+                g.DrawImage(catImage, headRect);
+
+                // 眨眼：每 3.2 秒眨一次，用眼睛上方的毛色画眼皮
+                if (!isError && t > 0.8f)
                 {
-                    g.FillPath(badgeBg, badgePath);
+                    float blinkCycle = (t - 0.8f) % 3.2f;
+                    float lid = 0f;
+                    if (blinkCycle < 0.09f) lid = blinkCycle / 0.09f;
+                    else if (blinkCycle < 0.18f) lid = 1f - (blinkCycle - 0.09f) / 0.09f;
+                    if (lid > 0.02f)
+                    {
+                        float sx = drawW / 256f;
+                        float sy = drawH / 256f;
+                        using (var lidBrush = new SolidBrush(lidColor))
+                        using (var lashPen = new Pen(Color.FromArgb(200, 92, 58, 28), Math.Max(1.2f, 2.2f * sx)))
+                        {
+                            foreach (float ex in new float[] { 82f, 173f })
+                            {
+                                float eyeW = 46f * sx;
+                                float eyeH = 34f * sy;
+                                float ecx = -drawW * 0.5f + ex * sx;
+                                float ecy = -drawH + 121f * sy;
+                                float lidH = eyeH * lid;
+                                g.FillEllipse(lidBrush, ecx - eyeW * 0.5f, ecy - eyeH * 0.5f - 2f * sy, eyeW, lidH + 4f * sy);
+                                if (lid > 0.85f)
+                                {
+                                    g.DrawArc(lashPen, ecx - eyeW * 0.42f, ecy - eyeH * 0.2f, eyeW * 0.84f, eyeH * 0.5f, 20f, 140f);
+                                }
+                            }
+                        }
+                    }
                 }
-                if (catImage != null)
+                g.Restore(state);
+            }
+
+            // 跳起时头顶冒出的小爱心
+            if (!isError && t > 0.6f)
+            {
+                float cycle = (t - 0.6f) % 3.2f;
+                if (cycle > 0.2f && cycle < 1.4f)
                 {
-                    g.SetClip(badgePath);
-                    float pad = 6f;
-                    float avail = iconRect.Width - pad * 2f;
-                    float imgW = Math.Max(1f, catImage.Width);
-                    float imgH = Math.Max(1f, catImage.Height);
-                    float scale = Math.Min(avail / imgW, avail / imgH);
-                    float drawW = imgW * scale;
-                    float drawH = imgH * scale;
-                    g.DrawImage(catImage, new RectangleF(iconRect.X + (iconRect.Width - drawW) * 0.5f, iconRect.Y + (iconRect.Height - drawH) * 0.5f, drawW, drawH));
-                    g.ResetClip();
-                }
-                using (var borderPen = new Pen(Color.FromArgb(60, 196, 140, 60), 1.2f))
-                {
-                    g.DrawPath(borderPen, badgePath);
+                    float k = (cycle - 0.2f) / 1.2f;
+                    int a = (int)(220 * (1f - k));
+                    float hx = cx + headSize * 0.42f;
+                    float hy = baseY - headSize * 0.5f - 6f - k * 26f;
+                    DrawHeart(g, hx, hy, 9f + k * 3f, Color.FromArgb(Math.Max(0, a), 255, 128, 96));
                 }
             }
 
+            float cyText = cy + 10f;
             using (var titleFont = new Font("Microsoft YaHei UI", 19f, FontStyle.Bold))
             using (var titleBrush = new SolidBrush(Color.FromArgb(43, 33, 23)))
             using (var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
-                g.DrawString("花花工具箱", titleFont, titleBrush, new RectangleF(24f, cy + 38f, w - 48f, 34f), sfCenter);
+                g.DrawString("花花工具箱", titleFont, titleBrush, new RectangleF(24f, cyText + 38f, w - 48f, 34f), sfCenter);
             }
             using (var tagFont = new Font("Microsoft YaHei UI", 9f, FontStyle.Regular))
             using (var tagBrush = new SolidBrush(Color.FromArgb(163, 146, 126)))
             using (var sfCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
             {
-                g.DrawString("短剧与 AI 漫剧创作工作台", tagFont, tagBrush, new RectangleF(24f, cy + 70f, w - 48f, 22f), sfCenter);
+                g.DrawString("短剧与 AI 漫剧创作工作台", tagFont, tagBrush, new RectangleF(24f, cyText + 70f, w - 48f, 22f), sfCenter);
             }
 
             using (var subFont = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Regular))
             using (var subBrush = new SolidBrush(isError ? Color.FromArgb(193, 61, 61) : Color.FromArgb(106, 90, 72)))
             using (var sfSub = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
             {
-                g.DrawString(statusText, subFont, subBrush, new RectangleF(Math.Max(24f, cx - 320f), cy + 134f, Math.Min(w - 48f, 640f), 64f), sfSub);
+                g.DrawString(statusText, subFont, subBrush, new RectangleF(Math.Max(24f, cx - 320f), cyText + 134f, Math.Min(w - 48f, 640f), 64f), sfSub);
             }
 
             if (!isError)
@@ -4659,7 +4754,7 @@ namespace HuahuaToolboxV6
                 float barW = 200f;
                 float barH = 4f;
                 float barX = cx - barW * 0.5f;
-                float barY = cy + 114f;
+                float barY = cyText + 114f;
                 using (var trackPath = CreateCapsulePath(barX, barY, barW, barH))
                 using (var trackBrush = new SolidBrush(Color.FromArgb(255, 255, 239, 217)))
                 {
@@ -4685,6 +4780,29 @@ namespace HuahuaToolboxV6
                         g.FillRectangle(grad, segRect);
                     }
                     g.ResetClip();
+                }
+            }
+        }
+
+        private static double EaseOutBack(double x)
+        {
+            const double c1 = 1.70158;
+            const double c3 = c1 + 1;
+            return 1 + c3 * Math.Pow(x - 1, 3) + c1 * Math.Pow(x - 1, 2);
+        }
+
+        private static void DrawHeart(Graphics g, float cx, float cy, float size, Color color)
+        {
+            using (var path = new GraphicsPath())
+            {
+                float r = size * 0.5f;
+                path.AddArc(cx - size, cy - r, size, size, 135f, 225f);
+                path.AddArc(cx, cy - r, size, size, 180f, 225f);
+                path.AddLine(cx + size * 0.85f, cy + r * 0.6f, cx, cy + size * 1.25f);
+                path.CloseFigure();
+                using (var b = new SolidBrush(color))
+                {
+                    g.FillPath(b, path);
                 }
             }
         }

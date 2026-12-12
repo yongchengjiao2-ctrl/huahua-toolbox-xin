@@ -2269,9 +2269,9 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                         </div>
                         <Badge tone={codexAuthState === "ready" ? "success" : codexAuthState === "signed_out" ? "warning" : "info"}>
                           {codexAuthState === "ready"
-                            ? "本机引擎已就绪"
+                            ? "剪辑引擎已就绪"
                             : codexAuthState === "signed_out"
-                              ? "本机引擎未登录"
+                              ? "剪辑引擎未登录"
                               : codexStatus
                                 ? DRIVER_LABEL[codexStatus.activeDriver] || codexStatus.activeDriver
                                 : "探测中…"}

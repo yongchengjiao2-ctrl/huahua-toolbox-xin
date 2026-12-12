@@ -42,7 +42,7 @@ import {
   Users,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
-import { authMediaUrl, useConn } from "@/core/conn";
+import { useConn } from "@/core/conn";
 import { isInDesktopShell, openDetachedTool, openHuahuaFilm, openLxMusic } from "@/core/desktop";
 import { clsx, copyText, fmtRelative } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
@@ -133,7 +133,7 @@ export function AccountButton() {
   const isLoggedIn = Boolean(conn.token && user);
   const name = user ? user.displayName || user.username : "未登录创作者";
   // 用户在「个人资料」里上传的头像优先；未设置时用花花头像
-  const src = user?.avatarUrl ? authMediaUrl(user.avatarUrl) : "/brand/huahua-face-64.png";
+  const src = "/brand/huahua-logo-64.png";
   const friendCode = user?.friendCode || "";
   const tier = membership?.plan?.name || "免费体验版";
   const availPoints = Math.floor(effectiveAvailablePoints(membership));
@@ -762,6 +762,18 @@ export function Header({ variant }: { variant?: "mac" } = {}) {
           className="hh-page-actions"
           style={focusedId === "team-chat" ? { display: "none" } : undefined}
         />
+
+        {hasNewUpdate && (
+          <button
+            type="button"
+            className="hh-update-pill"
+            onClick={() => openSheet("check-update")}
+            title="有新版本，点击更新"
+          >
+            <span className="hh-update-pill__dot" />
+            <span>新版本{latestUpdateVersion ? ` v${latestUpdateVersion}` : ""}</span>
+          </button>
+        )}
 
         <HourlyWageHeaderCapsule />
 

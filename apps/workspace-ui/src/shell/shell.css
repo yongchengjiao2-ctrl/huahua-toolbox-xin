@@ -4902,3 +4902,34 @@ html[data-appearance="dark"] .hh-spot-card__foot {
   background: rgba(20, 20, 26, 0.96);
   border-top-color: rgba(255, 255, 255, 0.09);
 }
+
+/* 顶部「有新版本」提示 */
+.hh-update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hh-update-pill:hover {
+  background: color-mix(in srgb, var(--accent) 22%, var(--accent-soft));
+}
+.hh-update-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  animation: hh-update-pulse 1.6s ease-in-out infinite;
+}
+@keyframes hh-update-pulse {
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 0%, transparent); }
+}

@@ -665,7 +665,7 @@ export function CanvasSettingsModal({
               <div className="hh-col hh-gap-1">
                 <div className="hh-row-wrap hh-gap-2">
                   <Badge tone={conn.mode === "remote" ? "accent" : "success"} icon={conn.mode === "remote" ? <Cloud size={12} /> : <Monitor size={12} />}>
-                    {conn.mode === "remote" ? `已直连云服务器 (${conn.remoteUrl || "官方云"})` : "本机微内核直连"}
+                    {conn.mode === "remote" ? `已直连云服务器 (${conn.remoteUrl || "官方云"})` : "本机"}
                   </Badge>
                   <Badge tone="info">工具箱 × 花花画布统一账本</Badge>
                   {membership?.plan?.name && <Badge tone="accent">{membership.plan.name}</Badge>}

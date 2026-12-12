@@ -392,7 +392,7 @@ export function PaymentChannelsTab({ provData, notifications, onRefresh }: Props
             </Button>
           ) : (
             <Badge tone="success" dot>
-              本机离线模式（默认允许沙盒演练）
+              本机模式（允许沙盒演练）
             </Badge>
           )
         }

@@ -732,8 +732,8 @@
   $('#awMode') && $('#awMode').addEventListener('click', e => {
     const el = e.currentTarget;
     const local = el.textContent.includes('本机');
-    el.textContent = local ? '☁ 云端服务器' : '🖥 本机微内核';
-    toast(local ? '已切换到云端同步预览：官网与客户端版本及权益实时互通' : `已切回本机微内核：${HH.tools.length} 项模块随时待命`, local ? '☁' : '🖥');
+    el.textContent = local ? '☁ 云端服务器' : '🖥 桌面客户端';
+    toast(local ? '已切换到云端同步预览：官网与客户端版本及权益实时互通' : `已切回桌面客户端：${HH.tools.length} 项工具随时可用`, local ? '☁' : '🖥');
   });
   awShow(0); awAuto();
 
@@ -976,7 +976,6 @@
       ['赠送金额', HH.plans[0].bonusFen > 0 ? `¥${fmtYuan(HH.plans[0].bonusFen)}` : '—', HH.plans[1].bonusFen > 0 ? `¥${fmtYuan(HH.plans[1].bonusFen)}` : '—', HH.plans[2].bonusFen > 0 ? `¥${fmtYuan(HH.plans[2].bonusFen)}` : '—', HH.plans[3].bonusFen > 0 ? `¥${fmtYuan(HH.plans[3].bonusFen)}` : '—'],
       ['包含积分', HH.plans[0].points, HH.plans[1].points, HH.plans[2].points, HH.plans[3].points],
       ['画布协作人数', String(HH.plans[0].editors), String(HH.plans[1].editors), String(HH.plans[2].editors), String(HH.plans[3].editors)],
-      ['离线租约', '7 天', '30 天', '30 天', '30 天'],
       ['同时在线电脑', '1 台', '1 台', '1 台', '1 台']
     ];
     const cell = v => v === 'y' ? '<span class="y">✓</span>' : v === 'n' ? '<span class="n">—</span>' : esc(v);
@@ -1769,7 +1768,6 @@
         <div class="auth-tabs" role="tablist" style="grid-template-columns:repeat(4,1fr)">
           <button type="button" class="${atab === 'overview' ? 'active' : ''}" data-acc-tab="overview">账户概览</button>
           <button type="button" class="${atab === 'orders' ? 'active' : ''}" data-acc-tab="orders">统一账单</button>
-          <button type="button" class="${atab === 'lease' ? 'active' : ''}" data-acc-tab="lease">离线租约</button>
           <button type="button" class="${atab === 'downloads' ? 'active' : ''}" data-acc-tab="downloads">下载记录</button>
         </div>
         ${tabBody}`;
@@ -2520,9 +2518,9 @@
     const total = HH.tools.length;
     return {
       local: {
-        desc: `安装客户端主程序后自动拉起本机微内核：${total} 项内置模块开箱即用，所有影策画布、聊天、剪映草稿与台账数据保存在你自己的电脑里。`,
+        desc: `安装客户端后 ${total} 项工具开箱即用，作品与数据保存在你自己的电脑里。`,
         node: '--mode local',
-        n: [['桌面壳', 'WebView2 · .NET 10'], ['本机数据', '%LOCALAPPDATA%'], ['离线租约', 'Ed25519 验签'], [total + ' 项模块', '主程序一体化内置']],
+        n: [['桌面壳', 'WebView2 · .NET 10'], ['本机数据', '%LOCALAPPDATA%'], [total + ' 项模块', '主程序一体化内置']],
         points: ['单一主程序安装，无需散装插件', '--watch-stdin 守护，主窗口退出后台自动清理', 'SHA-256 增量升级，同哈希文件秒级跳过', '卸载 100% 保留你的个人作品与数据']
       },
       server: {

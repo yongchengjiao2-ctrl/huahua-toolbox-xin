@@ -748,7 +748,7 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
                   <div className={s.stack}>
                     <p className="hh-muted hh-small" style={{ lineHeight: 1.6 }}>
                       为当前登录账号签发防篡改离线出差凭证（免费版有效期 7 天，月卡 / 年卡 / 团队旗舰版有效期 30
-                      天）。断网时本机微内核仍可通过公钥验签，继续享有会员算力折扣与协作席位。
+                      天）。断网时会员权益仍然有效。
                     </p>
 
                     <Field label="服务端验签公钥（Ed25519）">
@@ -806,7 +806,7 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
                 </Panel>
               ) : (
                 <Panel
-                  title="本机离线会员权益租约"
+                  title="会员权益"
                   subtitle="OfflineLease 验签缓存"
                   icon={<FileKey2 />}
                   actions={

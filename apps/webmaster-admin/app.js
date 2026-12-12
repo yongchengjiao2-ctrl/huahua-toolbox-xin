@@ -316,7 +316,7 @@
       state.cannedReplies = res.contactProfile.cannedReplies || [];
     }
 
-    const modeTxt = d.runtime.mode === 'server' ? '☁ 云端生产服务模式' : '🖥 本机离线微内核';
+    const modeTxt = d.runtime.mode === 'server' ? '☁ 云端生产服务模式' : '🖥 本机';
     $('#runtimeBadgeText').textContent = `${modeTxt} · v${d.runtime.version}`;
 
     const k = d.kpis;
@@ -474,8 +474,8 @@
       title: '云端节点例行升级维护预告',
       category: 'maintenance',
       level: 'urgent',
-      marquee: '今晚 02:00 - 02:30 进行云端服务平滑升级，桌面本机微内核离线创作不受影响。',
-      content: '各位团队伙伴请注意：\n我们将于今日凌晨 02:00 - 02:30 进行云服务器性能优化与安全加固。\n• 维护期间云端充值与多人画布可能出现短暂闪断；\n• Windows 客户端「本机离线微内核」及已缓存的离线会员租约 100% 正常可用，请放心剪辑出片！',
+      marquee: '今晚 02:00 - 02:30 进行云端服务平滑升级，期间桌面端创作不受影响。',
+      content: '各位团队伙伴请注意：\n我们将于今日凌晨 02:00 - 02:30 进行云服务器性能优化与安全加固。\n• 维护期间云端充值与多人画布可能出现短暂闪断；\n• 期间客户端创作不受影响。',
       actionLabel: '了解双模架构',
       actionUrl: '#modes',
       showWeb: true,

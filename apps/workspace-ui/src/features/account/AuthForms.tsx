@@ -17,7 +17,8 @@ import { ApiError, errMsg } from "@/core/api";
 import { apiBase, DEFAULT_OFFICIAL_CLOUD_URL, resolveClientMachineId, STORAGE_CLOUD_LEASE_KEY, useConn } from "@/core/conn";
 import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
-import { Alert, Button, Field, FormGrid, Input, PasswordInput, Spinner, toast } from "@/ui";
+import { Alert, Button, Checkbox, Field, FormGrid, Input, PasswordInput, Spinner, toast } from "@/ui";
+import { loadSavedLogin, saveLogin } from "@/core/desktop";
 import { completeAuthLogin, extractAuthToken, openWebPortalEntry, remoteJson } from "./portal";
 import { saveCloudSession } from "./singleDevice";
 import s from "./account.module.css";
@@ -164,6 +165,22 @@ export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [rememberPassword, setRememberPassword] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void loadSavedLogin().then((saved) => {
+      if (!alive) return;
+      if (saved.account) setUsername((cur) => cur || saved.account);
+      if (saved.rememberPassword && saved.password) {
+        setPassword((cur) => cur || saved.password);
+        setRememberPassword(true);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!canSetupAdmin && setupAdminMode) {
@@ -220,6 +237,7 @@ export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
         }
       }
 
+      saveLogin(account, password, rememberPassword);
       await completeAuthLogin(finalMode, finalBase, data);
       if (!cloudClaimed && finalMode === "local" && isLoopbackOrigin() && DEFAULT_OFFICIAL_CLOUD_URL) {
         // 本机账号登录后同步在官网登记本机为在线主机（一次只允许一台主机在线）；官网不可达时不影响本机使用
@@ -348,6 +366,7 @@ export function PasswordForm({ onSwitchToRegister, onSuccess }: AuthFormProps) {
           autoComplete="current-password"
         />
       </Field>
+      <Checkbox label="记住密码" checked={rememberPassword} onChange={setRememberPassword} />
 
       <Button type="submit" variant="primary" loading={busy} icon={<LogIn />} style={{ width: "100%", marginTop: 2 }}>
         立即登录

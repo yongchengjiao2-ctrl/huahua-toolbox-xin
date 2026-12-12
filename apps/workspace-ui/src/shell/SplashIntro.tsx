@@ -304,8 +304,10 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
   const resolvedWhoTeam = (qTeam || `${resolvedAccount} · ${resolvedTeamName}`).trim();
   const customAvatarUrl =
     !avatarFallback && (qAvatar || (connUser?.avatarUrl ? authMediaUrl(connUser.avatarUrl) : "") || savedLocalAvatar);
-  const resolvedAvatarSrc = customAvatarUrl || DEFAULT_DOTS_ART;
-  const isOwnAvatar = Boolean(customAvatarUrl);
+  // 全站头像统一为花花 logo
+  void customAvatarUrl;
+  const resolvedAvatarSrc = avatarFallback ? DEFAULT_DOTS_ART : "/brand/huahua-logo-128.png";
+  const isOwnAvatar = !avatarFallback;
 
   const userAccountRef = useRef<string>(resolvedAccount);
   userAccountRef.current = resolvedAccount;

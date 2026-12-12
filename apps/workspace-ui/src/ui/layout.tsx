@@ -310,19 +310,15 @@ export function StatCard(props: React.ComponentProps<typeof Stat> & { onClick?: 
 }
 
 /* ================================================================ Avatar / Kbd */
-const AVATAR_COLORS = ["#d9661f", "#2f855a", "#3e6fa8", "#7655c9", "#c2410c", "#0f766e", "#b45309", "#be123c"];
-export function Avatar({ name, src, size = 28, square, className }: { name?: string; src?: string; size?: number; square?: boolean; className?: string }) {
-  const n = (name || "?").trim();
-  let h = 0;
-  for (let i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) >>> 0;
-  const bg = AVATAR_COLORS[h % AVATAR_COLORS.length];
+/** 全站统一使用花花 logo 作为头像（不再显示用户上传图或首字母）。 */
+export function Avatar({ name, size = 28, square, className }: { name?: string; src?: string; size?: number; square?: boolean; className?: string }) {
   return (
     <span
-      className={clsx("hh-avatar", square && "hh-avatar--sq", className)}
-      style={{ ["--av" as any]: `${size}px`, background: src ? "var(--surface-3)" : bg }}
+      className={clsx("hh-avatar", "hh-avatar--logo", square && "hh-avatar--sq", className)}
+      style={{ ["--av" as any]: `${size}px`, background: "var(--surface-3)" }}
       title={name}
     >
-      {src ? <img src={src} alt={name || ""} /> : n.slice(0, 1).toUpperCase()}
+      <img src={size > 48 ? "/brand/huahua-logo-128.png" : "/brand/huahua-logo-64.png"} alt={name || ""} draggable={false} />
     </span>
   );
 }

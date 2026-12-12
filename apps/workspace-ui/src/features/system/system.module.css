@@ -307,3 +307,73 @@
   display: inline-block;
   vertical-align: middle;
 }
+
+/* ───── 软件更新（v6.9.9 精简版） ───── */
+.updHero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 2px 14px;
+}
+.updHeroText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.updHeadline {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text);
+}
+.updVersionRow {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.updVersionRow b {
+  color: var(--text);
+}
+.updArrow {
+  margin: 0 6px;
+  color: var(--text-3);
+}
+.updNew {
+  color: var(--accent-text) !important;
+}
+.updProgress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.updProgressMeta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.updNotes {
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: 12px 14px;
+}
+.updNotesTitle {
+  font-weight: 800;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.updNotes ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text);
+}
+.updError {
+  font-size: 13px;
+  color: var(--danger);
+}

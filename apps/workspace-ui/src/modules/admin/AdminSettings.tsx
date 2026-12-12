@@ -181,7 +181,7 @@ export default function AdminSettings({ tool }: ToolPageProps) {
         badge={
           data ? (
             <Badge tone={data.provData.mode === "server" ? "info" : "success"} dot>
-              {data.provData.mode === "server" ? "云端服务器" : "本机微内核"}
+              {data.provData.mode === "server" ? "云端服务器" : "本机"}
             </Badge>
           ) : undefined
         }

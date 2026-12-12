@@ -997,3 +997,64 @@ export function lxMusicControl(action: "togglePlay" | "play" | "pause" | "skipNe
   if (!isInDesktopShell()) return false;
   return postDesktopShellMessage({ type: "lx_music_control", action });
 }
+
+/* ───────── 花花登录：记住账号 / 保存密码（桌面端 DPAPI 加密，网页端只记账号） ───────── */
+export interface SavedLogin {
+  account: string;
+  password: string;
+  rememberPassword: boolean;
+}
+
+const SAVED_ACCOUNT_KEY = "hh_saved_login_account_v1";
+
+export function loadSavedLogin(): Promise<SavedLogin> {
+  const fallback: SavedLogin = {
+    account: (() => {
+      try {
+        return window.localStorage.getItem(SAVED_ACCOUNT_KEY) || "";
+      } catch {
+        return "";
+      }
+    })(),
+    password: "",
+    rememberPassword: false,
+  };
+  if (!isInDesktopShell()) return Promise.resolve(fallback);
+  return new Promise<SavedLogin>((resolve) => {
+    const requestId = nextRequestId("login");
+    let done = false;
+    const finish = (v: SavedLogin) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      unsub();
+      resolve(v);
+    };
+    const unsub = onDesktopMessage("hh_login_store", (msg) => {
+      if (String(msg?.requestId || "") !== requestId) return;
+      finish({
+        account: String(msg?.account || fallback.account || ""),
+        password: String(msg?.password || ""),
+        rememberPassword: Boolean(msg?.rememberPassword),
+      });
+    });
+    const timer = window.setTimeout(() => finish(fallback), 1500);
+    if (!postDesktopShellMessage({ type: "hh_login_store_load", requestId })) finish(fallback);
+  });
+}
+
+export function saveLogin(account: string, password: string, rememberPassword: boolean): void {
+  try {
+    if (account) window.localStorage.setItem(SAVED_ACCOUNT_KEY, account);
+  } catch {
+    /* ignore */
+  }
+  if (isInDesktopShell()) {
+    postDesktopShellMessage({
+      type: "hh_login_store_save",
+      account,
+      password: rememberPassword ? password : "",
+      rememberPassword,
+    });
+  }
+}

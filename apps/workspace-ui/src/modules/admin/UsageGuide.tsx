@@ -70,8 +70,7 @@ export default function UsageGuide({ tool }: ToolPageProps) {
         <PageHeader
           icon={<tool.Icon />}
           title={tool.name}
-          description="离线内置的新电脑安装与开箱上手指南：账号激活、云端联机、剪辑草稿、NAS 交接与排障"
-          badge={<Badge tone="success">100% 离线内置</Badge>}
+          description="新电脑安装与上手指南"
           actions={
             <>
               {tab === "embedded" && (
@@ -93,7 +92,7 @@ export default function UsageGuide({ tool }: ToolPageProps) {
           value={tab}
           onChange={setTab}
           items={[
-            { value: "embedded", label: "完整离线图文手册", icon: <BookOpen /> },
+            { value: "embedded", label: "图文手册", icon: <BookOpen /> },
             { value: "quickstart", label: "快速上手双步图解", icon: <Sparkles /> },
           ]}
         />
@@ -137,7 +136,7 @@ export default function UsageGuide({ tool }: ToolPageProps) {
                   在「登录 / 切换连接」中填入团队云端服务器地址并登录账号，自动同步外观偏好、离线租约与群聊通讯录。
                 </li>
                 <li>
-                  在无内网环境或在家办公时，可使用本机离线微内核模式继续完成剪辑、混剪、文案与个人备忘。
+                  在家办公时同样可以完成剪辑、混剪、文案与个人备忘。
                 </li>
               </ol>
               <img

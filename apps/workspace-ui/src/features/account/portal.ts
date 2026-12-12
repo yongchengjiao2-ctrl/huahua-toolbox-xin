@@ -140,7 +140,7 @@ export async function switchToLocalMode() {
     /* 租约导入失败不影响切换 */
   }
   useUi.getState().closeLogin();
-  toast.success("已切换到本机离线模式");
+  toast.success("已切换到本机模式");
   await useSession.getState().bootstrap();
 }
 

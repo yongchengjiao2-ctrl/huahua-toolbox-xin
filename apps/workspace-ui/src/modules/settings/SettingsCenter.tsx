@@ -384,7 +384,7 @@ function ProfileSettingsPanel() {
               {currentUser?.role === "admin" ? "管理员" : isLoggedIn ? "个人账号" : "本机访客"}
             </Badge>
             <Badge tone={isRemote ? "info" : "success"} icon={isRemote ? <Cloud /> : <HardDrive />}>
-              {isRemote ? "云端服务" : "本机微内核"}
+              {isRemote ? "云端服务" : "本机"}
             </Badge>
           </div>
 
@@ -1142,7 +1142,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   </span>
                   <span className={s.quickMain}>
                     <div className={s.quickTitle}>首月免费权益与授权中心</div>
-                    <div className={s.quickDesc}>当前首月全功能免费畅享，无积分门槛，支持离线租约</div>
+                    <div className={s.quickDesc}>首月优惠中</div>
                   </span>
                   <ChevronRight size={16} className="hh-subtle" />
                 </button>
@@ -1252,7 +1252,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             <>
               <div className={s.secHead}>
                 <h2 className={s.secTitle}>在线客服、联系我们与问题反馈</h2>
-                <p className={s.secDesc}>与站长实时在线沟通、查询官方联系方式与商务留言、提交 Bug 接收修复回执，或查阅离线使用手册。</p>
+                <p className={s.secDesc}>与站长实时在线沟通、查询官方联系方式与商务留言、提交 Bug 接收修复回执。</p>
               </div>
               <div className={s.quickGrid}>
                 <button type="button" className={s.quickCard} onClick={() => openSheet("live-support")}>
@@ -1301,7 +1301,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   </span>
                   <span className={s.quickMain}>
                     <div className={s.quickTitle}>新电脑使用教程</div>
-                    <div className={s.quickDesc}>离线完整图文手册：831、剪映与自检清单</div>
+                    <div className={s.quickDesc}>使用手册</div>
                   </span>
                   <ChevronRight size={16} className="hh-subtle" />
                 </button>
@@ -1372,7 +1372,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   <div className={s.rowMain}>
                     <div className={s.rowTitle}>运行内核</div>
                   </div>
-                  <div className="hh-mono hh-muted">{health?.mode === "server" ? "云端服务" : "本机微内核"}</div>
+                  <div className="hh-mono hh-muted">{health?.mode === "server" ? "云端服务" : "本机"}</div>
                 </div>
                 {health?.dataDir && (
                   <div className={s.row}>

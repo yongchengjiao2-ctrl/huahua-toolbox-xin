@@ -116,6 +116,17 @@ jobs:
           {
             echo "## 花花工具箱 v$VERSION 正式版"
             echo
+            echo "### 更新内容"
+            VERSION="$VERSION" node -e '
+              const fs = require("fs"); const vm = require("vm");
+              const ctx = { window: {} }; ctx.HH = undefined;
+              const src = fs.readFileSync(process.argv[1], "utf8").replace("window.HH = window.HH || {};", "var HH = window.HH = window.HH || {};");
+              vm.runInNewContext(src, ctx);
+              const hh = ctx.window.HH || {};
+              const e = (hh.changelog || []).find((x) => x.ver === process.env.VERSION);
+              (e ? e.items : ["性能与稳定性改进"]).forEach((i) => console.log("- " + i));
+            ' ../../apps/website/data.js || echo "- 性能与稳定性改进"
+            echo
             echo "### 安装包校验信息 (SHA-256)"
             for f in $files; do echo "- \`$f\`: \`$(sha256sum "$f" | cut -d' ' -f1)\`"; done
           } > notes.md
