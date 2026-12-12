@@ -144,7 +144,7 @@ export default function SmartMix({ tool }: ToolPageProps) {
         <div className="hh-row-wrap hh-gap-2" style={{ alignItems: "center" }}>
           <tool.Icon size={17} />
           <strong style={{ fontSize: "var(--fs-14)" }}>{tool.name}</strong>
-          <Badge tone="accent">FFmpeg 镜头切点 + 16kHz 节拍卡点</Badge>
+          <Badge tone="accent">自动卡点</Badge>
           <span className="hh-xs hh-muted">
             左栏配置素材池与混剪开关 · 右栏设定输出数量并一键生成预览，全流程一屏直达
           </span>
@@ -344,7 +344,7 @@ export default function SmartMix({ tool }: ToolPageProps) {
               </Button>
             </div>
 
-            <TaskStatusPanel task={task} runningHint="正在调用 FFmpeg 分析镜头切换点 + 16kHz PCM 节拍并渲染成片…" />
+            <TaskStatusPanel task={task} runningHint="正在混剪…" />
           </div>
 
           {/* 内部滚动区：混剪统计 + 在线成片预览 + 方案明细列表 */}

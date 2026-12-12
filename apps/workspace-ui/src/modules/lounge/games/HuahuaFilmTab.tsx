@@ -121,7 +121,7 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
 
   const handlePickLibVlc = async () => {
     if (!inShell) {
-      toast.info("请在花花桌面端选择本地 LibVLC / VLC 目录。");
+      toast.info("请在花花桌面端使用。");
       return;
     }
     setPickingVlc(true);
@@ -141,7 +141,7 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
           )
           .catch(() => null);
       }
-      toast.success(`已挂载 LibVLC 运行库：${res.path || ""}`);
+      toast.success("播放组件已就绪");
       if (onRefreshNative) await onRefreshNative();
     } finally {
       setPickingVlc(false);
@@ -188,12 +188,12 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
                   {exeDetected ? "HuahuaFilm.exe 已就绪" : toolsDetected ? "片源资产已就绪" : "网页影院模式"}
                 </Badge>
                 <Badge tone={libvlcDetected ? "success" : "neutral"} dot>
-                  {libvlcDetected ? "LibVLC 硬解就绪" : "LibVLC 未挂载"}
+                  {libvlcDetected ? "播放组件已就绪" : "播放组件未就绪"}
                 </Badge>
                 {st?.sourceCount ? <Badge tone="accent">{st.sourceCount} 个内置片源站</Badge> : null}
               </div>
               <p className={s.cinemaHeroSub}>
-                支持一键拉起原生独立版 <code>HuahuaFilm.exe</code>（LibVLC 全格式硬解 + 老板键瞬隐一键恢复），也可直接在下方全屏放映厅播放本地影片或直达各大影视源。
+                打开花花影视看片，也可以直接在下方播放本地影片。
               </p>
             </div>
           </div>
@@ -207,7 +207,7 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
             </Button>
             {inShell && (
               <Button size="sm" variant="secondary" icon={<FolderOpen size={14} />} loading={pickingVlc} onClick={handlePickLibVlc}>
-                挂载 LibVLC
+                修复播放组件
               </Button>
             )}
             {(exePath || toolsDir) && inShell && (
@@ -335,7 +335,7 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
                   </div>
                   <h3>影院放映厅待命</h3>
                   <p>
-                    点击上方「启动独立版花花影视」使用内置聚合片源 + LibVLC 全格式硬解观影，或直接载入本地电影文件 / 视频直链在此大屏观看。
+                    点上方按钮打开花花影视，或载入本地影片在这里看。
                   </p>
                   <div className="hh-row-wrap hh-gap-2">
                     <Button variant="primary" icon={<ExternalLink size={14} />} loading={launching} onClick={handleLaunch}>
@@ -420,7 +420,7 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
           <details className={s.runtimeDetails}>
             <summary>
               <Monitor size={14} />
-              <span>独立版花花影视路径与 LibVLC 诊断</span>
+              <span>花花影视状态</span>
             </summary>
             <div className={s.runtimeDetailsBody}>
               <KeyValue
@@ -428,7 +428,7 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
                   ["独立程序", exePath || "未检测到"],
                   ["片源目录", toolsDir || "未检测到"],
                   ["片源站点", st?.sourceCount ? `${st.sourceCount} 个接口` : "随独立版同步"],
-                  ["LibVLC 硬解", nativeCaps?.libvlcPath || (libvlcDetected ? "已就绪" : "未挂载")],
+                  ["播放组件", nativeCaps?.libvlcPath || (libvlcDetected ? "已就绪" : "未挂载")],
                   ["最近恢复", st?.lastRestoreAt || "—"],
                 ]}
               />

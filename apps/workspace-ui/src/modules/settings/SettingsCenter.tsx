@@ -1238,7 +1238,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                     </span>
                     <span className={s.quickMain}>
                       <div className={s.quickTitle}>花花影视全屏影院</div>
-                      <div className={s.quickDesc}>本地成片倍速播放器与独立 LibVLC 影院客户端</div>
+                      <div className={s.quickDesc}>看片与本地视频播放</div>
                     </span>
                     <ChevronRight size={16} className="hh-subtle" />
                   </button>

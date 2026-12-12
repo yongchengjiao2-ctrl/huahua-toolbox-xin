@@ -591,7 +591,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
       // 主通道已导出成片时不再额外生成 vad_split 文件夹，避免重复文件
       if (!primarySingleVideo || splitStrategy === "firstTen" || exportMp4 || firstEpManual) return;
       try {
-        appendLog(`同步调用自由分集 VAD 引擎对单视频 ${basenameOf(primarySingleVideo)} 执行精确分集切出…`);
+        appendLog(`正在切分 ${basenameOf(primarySingleVideo)}…`);
         const splitRes = await api<{ ok?: boolean; result?: any }>("/api/v1/editing/flexible-split/execute", {
           method: "POST",
           body: {
@@ -612,7 +612,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
         const vids: string[] = splitRes?.result?.videoOutputs || [];
         if (vids.length > 0) {
           setExtraSplitOutputs(vids);
-          appendLog(`VAD 精确分集完成：额外输出 ${vids.length} 个独立 MP4 分集成片`);
+          appendLog(`切分完成：${vids.length} 个 MP4`);
         }
       } catch {
         /* 生产工作流主通道已保证输出，不阻断 */
@@ -1632,7 +1632,7 @@ export default function SeriesWorkflow({ tool }: ToolPageProps) {
                           {splitStrategy === "by_count" && `固定切分为 ${episodeCount || "自动探测"} 集`}
                           {splitStrategy === "by_scene" && `转场阈值 ${sceneThreshold} · 最短 ${targetSecPerEp}s`}
                           {splitStrategy === "firstTen" && `前10集 ≥ ${firstTenMinSec}s · 共 ${episodeCount || "自动探测"} 集`}
-                          {enableVad ? " · VAD 防切嘴开启" : ""}
+                          {enableVad ? " · 避开说话中间" : ""}
                         </div>
                       </div>
                     </div>

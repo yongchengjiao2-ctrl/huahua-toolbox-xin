@@ -1160,7 +1160,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
     if (!activeProject || !tl) return;
     const res = await task.run(
       "render-mp4",
-      "FFmpeg 渲染真实 MP4 成片（含 M27 双行字幕）",
+      "导出 MP4 成片（含字幕）",
       () =>
         api<{ ok: boolean; render: RenderMp4Info }>(
           `/api/v1/editing/projects/${encodeURIComponent(activeProject.id)}/render-mp4`,

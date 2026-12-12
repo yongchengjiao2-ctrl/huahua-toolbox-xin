@@ -681,12 +681,12 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                 <span className={s.pillarEyebrow}>HUAHUA FILM · NATIVE CINEMA</span>
                 <h2 className={s.pillarTitle}>花花影视</h2>
                 <p className={s.pillarDesc}>
-                  点击直接启动原生独立版花花影视（LibVLC 全格式硬解 + 多片源站聚合 + 老板键瞬隐恢复），告别繁琐中转页。
+                  点击打开花花影视。
                 </p>
 
                 <div className={s.pillarStatChips}>
                   <span className={s.pillarChip}>
-                    {libvlcReady ? "LibVLC 硬解已就绪" : "支持 MP4 / MKV / WebM"}
+                    {libvlcReady ? "可以播放" : "支持 MP4 / MKV / WebM"}
                   </span>
                   <span className={s.pillarChip}>
                     {filmSt?.sourceCount ? `${filmSt.sourceCount} 个内置片源站` : "老板键一键恢复"}

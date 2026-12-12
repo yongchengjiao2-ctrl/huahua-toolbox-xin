@@ -130,12 +130,12 @@ const TOUR_STEPS: InteractiveTourStep[] = [
     targetSelector: '[data-tour-id="tour-nav-aiedit"]',
     spaceId: "aiedit",
     targetName: "花花剪辑",
-    clickPrompt: "请直接点击左侧高亮的「花花剪辑」分类按钮，进入封面出图、FFmpeg 语音粗剪、配音与去字幕",
+    clickPrompt: "请直接点击左侧高亮的「花花剪辑」分类按钮，进入粗剪、配音与去字幕",
     title: "第三步：点击打开「花花剪辑」工具组",
     summary:
-      "内置 Photoshop 封面批量出图（完成后自动关闭 PS 进程）、文案清洗、FFmpeg+离线语音识别全屏粗剪、双模型 TTS 配音与原版花花去字幕（花花剪辑主引擎专项打磨中，敬请期待）。",
+      "文案处理、剧集粗剪、TTS 配音和去字幕都在这里。",
     highlights: [
-      "原版花花视频去字幕 + FFmpeg 离线语音粗剪全屏铺满即开即用",
+      "去字幕、粗剪，点开就能用",
       "首月全功能免费开放，无任何积分制扣费门槛",
     ],
     icon: Scissors,

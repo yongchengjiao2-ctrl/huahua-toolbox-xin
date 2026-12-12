@@ -134,7 +134,7 @@ export function PendingModule({ tool }: { tool: ResolvedTool }) {
                   封面批量生成
                 </Button>
                 <Button size="sm" icon={<Film />} onClick={() => navigate("drama-roughcut")}>
-                  剧集粗剪（FFmpeg+语音）
+                  剧集粗剪
                 </Button>
                 <Button size="sm" icon={<Mic />} onClick={() => navigate("tts-studio")}>
                   TTS 配音 1/2
