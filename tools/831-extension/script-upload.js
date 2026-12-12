@@ -72,7 +72,6 @@
   tabScriptBtn.addEventListener("click", async () => {
 
     sectionEpisodeEl.style.display = "none";
-    document.getElementById("sectionAnalysis").style.display = "none";
     sectionScriptEl.style.display = "block";
     pathCardEl.style.display = "none";
     setTabVisual(tabScriptBtn);

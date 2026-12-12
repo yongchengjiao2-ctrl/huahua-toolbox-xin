@@ -886,6 +886,8 @@ namespace HuahuaToolboxV6
         private string lastRequested831Url = Default831Url;
         private bool assistantCollapsed = true;
         private int expandedAssistantWidth = 420;
+        private bool selectingOutputFolder;
+        private string lastOutputFolder;
         private string themeAppearance = "light";
         private string themeAccent = "";
         private string themeCssVarsJson = "";
@@ -1401,6 +1403,8 @@ namespace HuahuaToolboxV6
                 assistantWebView.CoreWebView2.NavigationCompleted += delegate
                 {
                     InjectThemeIntoAssistant();
+                    if (IsAssistantPopup(assistantWebView.CoreWebView2.Source))
+                        assistantWebView.CoreWebView2.ExecuteScriptAsync("window.__huahuaFolderPicker=true");
                 };
                 siteWebView.CoreWebView2.WebMessageReceived += OnSiteWebMessageReceived;
 
@@ -1866,6 +1870,42 @@ namespace HuahuaToolboxV6
             }
         }
 
+        private bool IsAssistantPopup(string url)
+        {
+            Uri uri;
+            return !string.IsNullOrEmpty(loadedExtensionId) && Uri.TryCreate(url, UriKind.Absolute, out uri)
+                && uri.Scheme == "chrome-extension" && uri.Host == loadedExtensionId && uri.AbsolutePath == "/popup.html";
+        }
+
+        private void PickOutputFolder(CoreWebView2 source, string id)
+        {
+            if (IsDisposed || source == null || !IsAssistantPopup(source.Source)) return;
+            var reply = new Dictionary<string, object> { { "type", "HUHUA_OUTPUT_FOLDER_RESULT" }, { "id", id } };
+            try
+            {
+                using (var picker = new FolderBrowserDialog())
+                {
+                    picker.Description = "选择 831 剧集下载位置。确认后，831 助手可在该文件夹中读写文件。";
+                    picker.ShowNewFolderButton = true;
+                    if (Directory.Exists(lastOutputFolder)) picker.SelectedPath = lastOutputFolder;
+                    if (picker.ShowDialog(FindForm()) == DialogResult.OK)
+                    {
+                        // Send only the folder explicitly selected in native UI, never a path supplied by JS.
+                        if (IsDisposed || source != assistantWebView.CoreWebView2 || !IsAssistantPopup(source.Source)) return;
+                        var directory = source.Environment.CreateWebFileSystemDirectoryHandle(
+                            picker.SelectedPath, CoreWebView2FileSystemHandlePermission.ReadWrite);
+                        source.PostWebMessageAsJson(JsonHelper.Serialize(reply), new List<object> { directory });
+                        lastOutputFolder = picker.SelectedPath;
+                        return;
+                    }
+                    reply["cancelled"] = true;
+                }
+            }
+            catch (Exception ex) { reply["error"] = ex.Message; }
+            if (!IsDisposed && source == assistantWebView.CoreWebView2 && IsAssistantPopup(source.Source))
+                PostJsonToWebView(assistantWebView, reply);
+        }
+
         private void OnAssistantWebMessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             if (e == null || IsDisposed) return;
@@ -1876,6 +1916,19 @@ namespace HuahuaToolboxV6
 
             switch (type)
             {
+                case "HUHUA_PICK_OUTPUT_FOLDER":
+                    if (!selectingOutputFolder && IsAssistantPopup(e.Source) && IsHandleCreated)
+                    {
+                        selectingOutputFolder = true;
+                        var source = assistantWebView.CoreWebView2;
+                        string id = JsonHelper.GetString(msg, "id", "");
+                        BeginInvoke(new Action(delegate
+                        {
+                            try { PickOutputFolder(source, id); }
+                            finally { selectingOutputFolder = false; }
+                        }));
+                    }
+                    break;
                 case "HUHUA_EPISODE_WORKER_OPEN":
                 {
                     string requestId = JsonHelper.GetString(msg, "requestId", "");

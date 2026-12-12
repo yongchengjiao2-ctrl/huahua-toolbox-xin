@@ -16,7 +16,7 @@
     const active=button.id==='tabAssetProcess';
     document.getElementById('sectionAssetProcess').style.display=active?'block':'none';
     if(active){
-      for(const id of ['sectionEpisode','sectionScript','sectionAnalysis','sectionAssetUpload'])document.getElementById(id).style.display='none';
+      for(const id of ['sectionEpisode','sectionScript','sectionAssetUpload'])document.getElementById(id).style.display='none';
       document.querySelector('.path-card').style.display='none';
     }
   });

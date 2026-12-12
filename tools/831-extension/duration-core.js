@@ -1,20 +1,5 @@
 (function(root){
   'use strict';
-  const templateId='831-general-7.2';
-  const templates=[{id:templateId,name:'通用831专用分镜7.2版',supported:true},
-    {id:'sep-19.937',name:'9月2号最新分镜19.937版'},
-    {id:'3d-ss7.9',name:'10月31号3D古代SS7.9版'},
-    {id:'3d-fantasy-ss7.9',name:'10月31号3D玄幻分镜SS7.9版'},
-    {id:'3d-city-ss8.0',name:'10月31号3D都市分镜SS8.0版'},
-    {id:'831-no-music-7.2',name:'通用831没有音乐7.2版'},
-    {id:'other',name:'其他 / 新分镜模板'}];
-  function templateMessage(id){return id===templateId?'仅适用于通用831专用分镜7.2版，按提示词最终末秒识别时长；缺少明确秒数仍需人工核对。其他模板暂不支持，新增模板后由管理员增加对应时长规则。':id?'该分镜模板暂不支持时长识别，不能统计或定时批量生成。请联系管理员增加对应的时长规则。':'请先选择实际使用的分镜模板。仅通用831专用分镜7.2版已适配；其他模板请联系管理员。';}
-  function requireTemplate(id){if(id!==templateId)throw Error(templateMessage(id));return id;}
-  function mountTemplate(select,hint,onchange){
-    select.add(new Option('请选择分镜模板',''));
-    for(const t of templates)select.add(new Option(t.name+(t.supported?'（已适配）':'（暂不支持）'),t.id));
-    const update=()=>{hint.textContent=templateMessage(select.value);if(onchange)onchange();};select.onchange=update;update();
-  }
   // Each prompt describes one generated clip; timeline subshots are not added twice.
   function parsePrompt(value){
     const text=String(value||'').normalize('NFKC').replace(/[‐‑‒―﹘﹣−]/g,'-').replace(/<[^>]*>/g,' ').replace(/[０-９．]/g,c=>c==='．'?'.':String(c.charCodeAt(0)-65296));
@@ -53,19 +38,39 @@
       }
       return {minutes,status:'short',reliable:complete,last,seconds:sum,shortfall:limit-sum};
     });
-    const groups=[];let group=null;
-    for(const chapter of chapters){
-      // Choose the closer full-chapter boundary. Each chapter belongs to one group.
-      if(!chapter.shots.length)continue;
-      if(chapter.seconds>0&&group&&group.seconds>0&&Math.abs(group.seconds-1800)<=Math.abs(group.seconds+chapter.seconds-1800)){
-        groups.push(group);group=null;
-      }
-      if(!group)group={start:chapter.title,end:chapter.title,seconds:0,count:0,uncertain:false};
-      group.end=chapter.title;group.seconds+=chapter.seconds;group.count++;group.uncertain=group.uncertain||!!chapter.missing||!!chapter.error;
-    }
-    if(group&&group.seconds>0)groups.push(group);
     const empty=chapters.filter(c=>!c.shots.length&&!c.error).map(c=>c.title);
-    return {chapters,total,known,complete,targets,groups,empty,shotCount:chapters.reduce((n,c)=>n+c.shots.length,0)};
+    return {chapters,total,known,complete,targets,empty,shotCount:chapters.reduce((n,c)=>n+c.shots.length,0)};
+  }
+  // Keep consecutive parts (4, 4-1, 4-2) with one operator.
+  function allocate(chapters,people,mode){
+    if(!Number.isSafeInteger(people)||people<1)throw Error('人数需为正整数');
+    const episodes=[];
+    for(const c of chapters){
+      const key=String(c.title).trim().match(/^(?:第\s*)?(\d+)(?=\s*(?:[章集\-－–]|$))/)?.[1];
+      let ep=episodes.at(-1);
+      if(!key||!ep||ep.key!==key){
+        ep={key,start:c.title,end:c.title,seconds:0,uncertain:false};
+        episodes.push(ep);
+      }
+      ep.end=c.title;ep.seconds+=c.seconds;
+      ep.uncertain ||= !!(c.error||c.missing||!c.shots.length);
+    }
+    const groups=[];
+    let left=episodes.reduce((n,e)=>n+e.seconds,0),i=0;
+    for(let slots=Math.min(people,episodes.length);slots>0;slots--){
+      const first=i,goal=left/slots,count=Math.ceil((episodes.length-i)/slots);
+      let seconds=0,uncertain=false;
+      while(i<=episodes.length-slots){
+        const next=episodes[i];
+        if(i>first&&slots>1&&(mode==='episodes'||!left
+          ? i-first>=count
+          : Math.abs(seconds-goal)<Math.abs(seconds+next.seconds-goal)))break;
+        seconds+=next.seconds;uncertain ||= next.uncertain;i++;
+      }
+      groups.push({start:episodes[first].start,end:episodes[i-1].end,count:i-first,seconds,uncertain});
+      left-=seconds;
+    }
+    return groups;
   }
   function promptOf(d){
       if(typeof d.content==='string'&&d.content.trim())return d.content;
@@ -73,34 +78,14 @@
       return Array.isArray(a)&&a.length===1?String(a[0].video_prompt||''):'';
   }
   function parseShot(shot){return parsePrompt(promptOf(shot));}
-  function recoverRecordDuration(shot,records,chapterId){
-    let a=shot.analysisJson;try{if(typeof a==='string')a=JSON.parse(a);}catch{return null;}
-    if(!Array.isArray(a)||a.length!==1)return null;
-    const seq=String(a[0]._seqId||'');if(!/^\d+$/.test(seq))return null;
-    const normalize=s=>String(s||'').replace(/[^\p{L}\p{N}]/gu,'');
-    const fingerprint=normalize(promptOf(shot)).slice(-600);if(fingerprint.length<120)return null;
-    const candidates=[];
-    for(const record of records){
-      if(record.acceptedFlag!==true||String(record.chapterId)!==String(chapterId))continue;
-      const text=String(record.content||''),headers=[...text.matchAll(/【seq_(\d+)】[^\r\n]*/gi)];
-      const matching=headers.filter(h=>Number(h[1])===Number(seq));if(matching.length!==1)continue;
-      const h=matching[0],index=headers.indexOf(h),block=text.slice(h.index,index+1<headers.length?headers[index+1].index:text.length);
-      if(!normalize(block).includes(fingerprint))continue;
-      const time=h[0].match(/独立时间轴\s*[:：]\s*0(?:\.0+)?\s*[-—–~～至到]\s*(\d+(?:\.\d+)?)\s*秒/);
-      if(time&&Number(time[1])>0)candidates.push(Number(time[1]));
-      else{const declared=parsePrompt(h[0]);if(declared.seconds>0)candidates.push(declared.seconds);}
-    }
-    return candidates.length&&new Set(candidates).size===1?{seconds:candidates[0],reason:'已采纳原始分镜独立时间轴（章节、序号与正文核对一致）'}:null;
-  }
-  async function collectRows(chapters,read,concurrency=6,selectedTemplate){
-    requireTemplate(selectedTemplate);
+  async function collectRows(chapters,read,concurrency=6){
     const list=v=>{if(Array.isArray(v))return v;if(Array.isArray(v?.list))return v.list;throw Error('831列表格式变化，请重试');};
     const rows=new Array(chapters.length);let next=0;
     await Promise.all(Array.from({length:Math.min(concurrency,chapters.length)},async()=>{
       while(next<chapters.length){
         const i=next++,c=chapters[i],row={title:c.name||String(c.id),shots:[]};rows[i]=row;
         try{
-          const shots=list(await read('shots',{chapterId:c.id})),seen=new Set();let history;
+          const shots=list(await read('shots',{chapterId:c.id})),seen=new Set();
           for(let j=0;j<shots.length;j++){
             let d=shots[j];
             if(d.id==null||seen.has(String(d.id))||(d.chapterId!=null&&String(d.chapterId)!==String(c.id)))throw Error('分镜编号或归属异常');
@@ -115,10 +100,6 @@
                   d=await read('detail',{shotId:d.id});
                   if(String(d.id)!==String(shots[j].id)||String(d.chapterId)!==String(c.id))throw Error('分镜归属异常');
                   parsed=parseShot(d);
-                  if(parsed.seconds==null){
-                    if(!history)history=list(await read('history',{chapterId:c.id}));
-                    parsed=recoverRecordDuration(d,history,c.id)||parsed;
-                  }
                 }catch(e){/* Unresolved source data remains visible; never invent seconds. */}
               }
               row.shots.push({title:'镜头'+(j+1),...parsed});
@@ -150,5 +131,16 @@
       finally{clearTimeout(timer);}
     }
   }
-  const api={templateId,templates,templateMessage,requireTemplate,mountTemplate,parsePrompt,promptOf,parseShot,summarize,recoverRecordDuration,collectRows,pageAction};root.HuahuaDuration=api;if(typeof module!=='undefined')module.exports=api;
+  async function currentWork(){
+    const id=Number(new URLSearchParams(location.search).get('sourceTab'));
+    const tabs=(await chrome.tabs.query({})).filter(t=>{
+      try{const u=new URL(t.url);return u.protocol==='https:'&&/(^|\.)831xz\.com$/.test(u.hostname);}catch{return false;}
+    });
+    const active=tabs.filter(t=>t.active);
+    const tab=id?tabs.find(t=>t.id===id):active.length===1?active[0]:tabs.length===1?tabs[0]:null;
+    if(!tab||!/^\/video-generation\/\d+\/clip-manage\/?$/.test(new URL(tab.url).pathname))
+      throw Error('请在左侧打开目标作品的片段管理页，确保只有一个活动的 831 作品。');
+    return tab;
+  }
+  const api={currentWork,allocate,parsePrompt,promptOf,parseShot,summarize,collectRows,pageAction};root.HuahuaDuration=api;if(typeof module!=='undefined')module.exports=api;
 })(globalThis);

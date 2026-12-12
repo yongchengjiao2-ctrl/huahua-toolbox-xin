@@ -81,7 +81,9 @@ function legacyContractPlugin(): Plugin {
           `$1?v=${buildTag}"`
         );
         const selfHealScript = `<script>(function(){var K="hh_chunk_recover_v698";function recover(){try{if(sessionStorage.getItem(K)==="1")return;sessionStorage.setItem(K,"1");var u=new URL(location.href);u.searchParams.delete("splash");u.searchParams.set("_bust",String(Date.now()));location.replace(u.toString());}catch(e){}}window.addEventListener("vite:preloadError",function(ev){if(ev&&ev.preventDefault)ev.preventDefault();recover();});window.addEventListener("error",function(ev){var t=ev&&ev.target;if(t&&t.tagName==="SCRIPT"){var s=String(t.src||"");if(s&&s.indexOf(location.origin)===0&&(/\\/(app|m8|m10_overseas)\\.js/.test(s)||s.indexOf("/chunks/")!==-1))recover();}},true);})();</script>`;
-        return out.replace("<head>", `<head>\n    ${selfHealScript}`);
+        // 懒加载模块会回引 ../app.js。与带版本号的入口共用同一个模块实例，避免登录后重复挂载。
+        const entryMap = `<script type="importmap">{"imports":{"/app.js":"/app.js?v=${buildTag}"}}</script>`;
+        return out.replace("<head>", `<head>\n    ${entryMap}\n    ${selfHealScript}`);
       },
     },
   };

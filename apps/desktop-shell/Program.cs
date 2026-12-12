@@ -882,14 +882,10 @@ namespace HuahuaToolboxV6
             webView.Visible = true;
             bootSplash.StopAnimation();
             bootSplash.Visible = false;
+            // The two-pixel resize margin belongs to the form. The theme message
+            // can arrive while the splash is still covering the WebView.
+            ApplyDwmWindowAppearance(darkAppearanceActive);
             webView.BringToFront();
-            try
-            {
-                webView.DefaultBackgroundColor = darkAppearanceActive
-                    ? Color.FromArgb(255, 13, 14, 19)
-                    : Color.FromArgb(255, 250, 247, 242);
-            }
-            catch { }
         }
 
         private async Task MountEmbeddedWebViewAsync(string targetUrl, string dataRoot, string baseDir)
@@ -1127,6 +1123,7 @@ namespace HuahuaToolboxV6
             if (IsDisposed) return;
             bootSplash.StopAnimation();
             bootSplash.Visible = false;
+            ApplyDwmWindowAppearance(darkAppearanceActive);
             EnsureTrayGuardian(targetUrl);
 
             if (fallbackPanel != null)
@@ -2937,6 +2934,7 @@ namespace HuahuaToolboxV6
                 if (customChromeActive)
                 {
                     cp.Style &= ~(WS_CAPTION | WS_THICKFRAME);
+                    cp.ExStyle &= ~(0x00000200 | 0x00000100 | 0x00020000); // client, window and static edge
                     cp.Style |= (WS_MINIMIZEBOX | WS_SYSMENU);
                 }
                 return cp;
@@ -3033,7 +3031,8 @@ namespace HuahuaToolboxV6
                 // COLORREF format: 0x00BBGGRR
                 int captionColor = isDark ? 0x001B1311 : 0x00E3F0F7;
                 int textColor = isDark ? 0x00EBF2F5 : 0x0017212B;
-                int borderColor = isDark ? 0x00382B26 : 0x00C2DAEA;
+                // DWMWA_COLOR_NONE suppresses the extra DWM outline on our custom frame.
+                int borderColor = customChromeActive ? -2 : (isDark ? 0x00382B26 : 0x00C2DAEA);
                 DwmSetWindowAttribute(Handle, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
                 DwmSetWindowAttribute(Handle, DWMWA_TEXT_COLOR, ref textColor, sizeof(int));
                 DwmSetWindowAttribute(Handle, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
