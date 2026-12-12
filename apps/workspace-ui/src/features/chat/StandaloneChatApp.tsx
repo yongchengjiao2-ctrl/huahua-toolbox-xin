@@ -4,6 +4,7 @@ import { ChatDialogHost } from "./ChatDialogs";
 import { ChatWorkspace } from "./ChatWorkspace";
 import { useChatStore } from "./store";
 import "./chat.css";
+import "./messenger.css";
 
 /** 独立聊天窗口（/?standaloneChat=1&channelId=...，全屏渲染完整聊天工作台） */
 export function StandaloneChatApp() {

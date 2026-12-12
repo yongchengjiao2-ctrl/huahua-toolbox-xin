@@ -1,25 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ExternalLink,
-  HelpCircle,
   MessageCircle,
   MoreHorizontal,
   PanelLeft,
   Search,
-  Smile,
   UploadCloud,
   UserPlus,
   Users,
-  Wifi,
   WifiOff,
   X,
-  Zap,
 } from "lucide-react";
-import { authMediaUrl, isAdmin, useConn } from "@/core/conn";
-import { openStandaloneChat } from "@/core/desktop";
+import { authMediaUrl, useConn } from "@/core/conn";
 import { clsx } from "@/core/format";
-import { useSession } from "@/core/session";
-import { Avatar, Badge, IconButton, Popover, Tooltip } from "@/ui";
+import { Avatar, Badge, IconButton, Tooltip } from "@/ui";
 import { ChannelSidebar } from "./ChannelSidebar";
 import { Composer } from "./Composer";
 import { DiceStageBanner } from "./DiceSvg";
@@ -29,6 +22,7 @@ import { useChatStore } from "./store";
 import type { ChatPaneTab, SurfaceKind } from "./types";
 import { isDirectChannel } from "./utils";
 import "./chat.css";
+import "./messenger.css";
 
 /** 微信 PC 端经典排版：最左功能图标条 + 中间会话/通讯录列 + 右侧消息舞台与底部输入区 + 按需滑出群详情栏 */
 export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
@@ -45,7 +39,6 @@ export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
   const diceStage = useChatStore((s) => s.diceStage);
   const membersOpen = useChatStore((s) => s.membersOpen);
   const connUser = useConn((s) => s.user);
-  const dataDir = useSession((s) => s.health?.dataDir || "");
 
   const connectRealtime = useChatStore((s) => s.connectRealtime);
   const bootstrap = useChatStore((s) => s.bootstrap);
@@ -53,17 +46,14 @@ export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
   const setChannelQuery = useChatStore((s) => s.setChannelQuery);
   const markActiveChannelReadIfVisible = useChatStore((s) => s.markActiveChannelReadIfVisible);
   const stageAttachment = useChatStore((s) => s.stageAttachment);
-  const triggerBurstTest = useChatStore((s) => s.triggerBurstTest);
   const setMembersOpen = useChatStore((s) => s.setMembersOpen);
   const openDialog = useChatStore((s) => s.openDialog);
 
   const shellRef = useRef<HTMLDivElement | null>(null);
-  const infoBtnRef = useRef<HTMLButtonElement | null>(null);
   const [paneTab, setPaneTab] = useState<ChatPaneTab>("chats");
   const [narrowNav, setNarrowNav] = useState(false);
   const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [infoOpen, setInfoOpen] = useState(false);
   const [inChSearch, setInChSearch] = useState(channelQuery);
   const [dragOver, setDragOver] = useState(false);
   const dragDepthRef = useRef(0);
@@ -110,7 +100,6 @@ export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
     kind: isDirectChannel(activeChannelId, channels) ? "direct" : "group",
   };
   const isDM = isDirectChannel(activeChannelId, channels);
-  const admin = isAdmin();
   const showRail = surface !== "drawer" && !narrowNav;
 
   const memberCount = isDM
@@ -165,17 +154,6 @@ export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
             </button>
           </Tooltip>
 
-          <Tooltip content="局域网发现" side="right">
-            <button
-              type="button"
-              className={clsx("wx-rail__btn", paneTab === "lan" && "wx-rail__btn--active")}
-              onClick={() => setPaneTab("lan")}
-              aria-label="局域网发现"
-            >
-              <Wifi size={19} />
-            </button>
-          </Tooltip>
-
           <Tooltip content="好友申请" side="right">
             <button
               type="button"
@@ -187,17 +165,6 @@ export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
               {pendingReqCount > 0 && (
                 <span className="wx-rail__badge">{pendingReqCount > 99 ? "99+" : pendingReqCount}</span>
               )}
-            </button>
-          </Tooltip>
-
-          <Tooltip content="表情包管理" side="right">
-            <button
-              type="button"
-              className="wx-rail__btn"
-              onClick={() => openDialog({ kind: "stickers", tab: "custom" })}
-              aria-label="我的表情包"
-            >
-              <Smile size={20} />
             </button>
           </Tooltip>
 
@@ -311,59 +278,6 @@ export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
               </IconButton>
             )}
 
-            <IconButton
-              ref={infoBtnRef}
-              size="sm"
-              label="存储与加好友说明"
-              active={infoOpen}
-              onClick={() => setInfoOpen((v) => !v)}
-            >
-              <HelpCircle size={16} />
-            </IconButton>
-            <Popover
-              open={infoOpen}
-              anchorEl={infoBtnRef.current}
-              onClose={() => setInfoOpen(false)}
-              side="bottom"
-              align="end"
-              width={340}
-            >
-              <div className="wx-info-card">
-                <div className="wx-info-card__title">聊天存储与加好友说明</div>
-                <div className="wx-info-card__sec">
-                  <div className="wx-info-card__label">消息存储路径与保留策略</div>
-                  <p className="wx-info-card__text">
-                    聊天记录持久化保存在 <code>{dataDir || "<dataDir>"}</code> 下的{" "}
-                    <code>chat_state_v6.json</code>、<code>chat_journal_v6.jsonl</code> 与{" "}
-                    <code>chat_media/</code> 目录中。
-                  </p>
-                  <p className="wx-info-card__text">
-                    默认<b>永久保存，无自动定时删除</b>；单频道日志压缩保留最近 <b>25,000 条</b>，消息发送后 <b>3 分钟内</b>支持撤回。
-                  </p>
-                </div>
-                <div className="wx-info-card__sec">
-                  <div className="wx-info-card__label">3 种添加好友方式</div>
-                  <ol className="wx-info-card__list">
-                    <li>
-                      <b>好友码 / 手机号搜索</b>：切至「好友」页签输入对方好友码（<code>HH-XXXXXX</code>）或手机号搜索添加。
-                    </li>
-                    <li>
-                      <b>局域网自动发现</b>：切至「局域网」页签，同一局域网在线伙伴自动出现，一键发起好友申请。
-                    </li>
-                    <li>
-                      <b>群成员头像直加</b>：在群聊或右侧群成员列表点击对方头像，即可快速添加好友或发起私聊。
-                    </li>
-                  </ol>
-                </div>
-              </div>
-            </Popover>
-
-            {surface !== "drawer" && admin && (
-              <IconButton size="sm" label="压测：注入 2,000 条消息" onClick={() => void triggerBurstTest()}>
-                <Zap size={15} />
-              </IconButton>
-            )}
-
             {!isDM && (
               <IconButton
                 size="sm"
@@ -390,8 +304,8 @@ export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
         {dragOver && (
           <div className="hh-chat-drop-overlay">
             <UploadCloud size={32} />
-            <div className="hh-strong">松开鼠标发送文件</div>
-            <div className="hh-small hh-muted">支持图片、视频、音频，单文件最大 32MB</div>
+            <div className="hh-strong">松开发送</div>
+            <div className="hh-small hh-muted">图片、视频、语音都可以，最大 32MB</div>
           </div>
         )}
       </section>

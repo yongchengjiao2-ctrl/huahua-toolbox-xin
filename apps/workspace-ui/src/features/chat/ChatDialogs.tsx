@@ -168,7 +168,7 @@ function CreateGroupDialog({ onClose }: { onClose: () => void }) {
             ) : (
               <div className="hh-small hh-subtle" style={{ padding: 8 }}>
                 {friends.length === 0
-                  ? "您暂未添加好友，可先去「好友」或「局域网」页签加好友，也可直接创建空群稍后邀请"
+                  ? "您暂未添加好友，可先去「好友」页签加好友，也可直接创建空群稍后邀请"
                   : "无匹配好友"}
               </div>
             )}

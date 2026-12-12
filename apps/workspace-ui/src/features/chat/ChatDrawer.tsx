@@ -13,6 +13,7 @@ import { ChatDialogHost } from "./ChatDialogs";
 import { ChatWorkspace } from "./ChatWorkspace";
 import { useChatStore } from "./store";
 import "./chat.css";
+import "./messenger.css";
 
 /** 全局右侧双栏聊天抽屉（弹出独立窗口时自动关闭此小窗，不保留重复的内置页） */
 export function ChatDrawer() {

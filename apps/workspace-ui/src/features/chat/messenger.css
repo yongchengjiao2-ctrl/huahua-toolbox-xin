@@ -1,0 +1,494 @@
+/* ==========================================================================
+   花花聊天 · 独立聊天窗口外观（v6.9.9）
+   跟随主程序主题色与深浅外观：悬浮侧条、渐变气泡、胶囊输入框、圆形发送键。
+   全部限定在 .hh-chat-root 内，不影响其他页面。
+   ========================================================================== */
+
+.hh-chat-root .wx-shell {
+  --msgr-radius: 18px;
+  --msgr-glow: color-mix(in srgb, var(--accent) 34%, transparent);
+  --msgr-mine: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+  --msgr-glass: color-mix(in srgb, var(--surface) 78%, transparent);
+  background:
+    radial-gradient(900px 520px at 105% -10%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 62%),
+    radial-gradient(700px 480px at -10% 110%, color-mix(in srgb, var(--accent-2) 10%, transparent), transparent 60%),
+    var(--bg);
+  gap: 0;
+}
+
+/* ---------------------------------------------------------------- 悬浮侧条 */
+.hh-chat-root .wx-rail {
+  width: 60px;
+  margin: 10px 0 10px 10px;
+  padding: 12px 0;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--msgr-glass);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: var(--shadow-2);
+}
+.hh-chat-root .wx-rail__avatar {
+  margin-bottom: 8px;
+  border-radius: 14px;
+  box-shadow: 0 6px 16px -6px var(--msgr-glow);
+}
+.hh-chat-root .wx-rail__avatar .hh-avatar {
+  border-radius: 14px !important;
+}
+.hh-chat-root .wx-rail__btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  color: var(--text-3);
+  transition: color var(--t-fast) var(--ease), background var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.hh-chat-root .wx-rail__btn:hover {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}
+.hh-chat-root .wx-rail__btn--active,
+.hh-chat-root .wx-rail__btn--active:hover {
+  color: #fff !important;
+  background: var(--msgr-mine);
+  box-shadow: 0 8px 18px -6px var(--msgr-glow);
+}
+.hh-chat-root .wx-rail__badge {
+  top: -3px;
+  right: -3px;
+  background: linear-gradient(135deg, #ff5f6d, #ff3b5c);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+/* ---------------------------------------------------------------- 会话列表 */
+.hh-chat-root .wx-list-slot {
+  border-right: none !important;
+  background: transparent;
+}
+.hh-chat-root .wx-list-col {
+  background: transparent;
+}
+.hh-chat-root .wx-list-head {
+  height: 62px;
+  padding: 0 12px 0 14px;
+  border-bottom: none;
+}
+.hh-chat-root .wx-search-box,
+[data-appearance="light"] .hh-chat-root .wx-search-box {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--msgr-glass);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-1);
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.hh-chat-root .wx-search-box:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.hh-chat-root .wx-plus-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  border: none;
+  background: var(--msgr-mine);
+  color: #fff;
+  box-shadow: 0 6px 14px -6px var(--msgr-glow);
+}
+.hh-chat-root .wx-plus-btn:hover {
+  filter: brightness(1.06);
+}
+.hh-chat-root .wx-pane-tabs {
+  margin: 0 12px 6px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-2) 80%, transparent);
+}
+.hh-chat-root .wx-pane-tab {
+  border-radius: 999px;
+  height: 28px;
+}
+.hh-chat-root .wx-pane-tab--active {
+  background: var(--surface);
+  color: var(--accent-text);
+  box-shadow: var(--shadow-1);
+}
+.hh-chat-root .wx-list-scroll {
+  padding: 4px 8px 12px;
+}
+.hh-chat-root .wx-conv {
+  position: relative;
+  height: 68px;
+  margin-bottom: 2px;
+  padding: 0 12px;
+  border-radius: 16px;
+  transition: background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+.hh-chat-root .wx-conv--pin {
+  background: transparent;
+}
+.hh-chat-root .wx-conv:hover {
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+.hh-chat-root .wx-conv--active,
+[data-appearance="light"] .hh-chat-root .wx-conv--active {
+  background: var(--surface) !important;
+  box-shadow: var(--shadow-2);
+}
+.hh-chat-root .wx-conv--active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 18px;
+  bottom: 18px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--msgr-mine);
+}
+.hh-chat-root .wx-conv__av .hh-avatar,
+.hh-chat-root .wx-group-av {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 15px !important;
+}
+.hh-chat-root .wx-group-av,
+.hh-chat-root .wx-group-av--all {
+  background: var(--msgr-mine);
+  box-shadow: 0 6px 14px -6px var(--msgr-glow);
+}
+.hh-chat-root .wx-conv__name {
+  font-weight: 650;
+}
+.hh-chat-root .wx-av-online {
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+/* ---------------------------------------------------------------- 会话舞台（右侧卡片） */
+.hh-chat-root .wx-stage {
+  margin: 10px 10px 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--surface) 55%, var(--bg));
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+.hh-chat-root .wx-header {
+  height: 64px;
+  padding: 0 20px 0 22px;
+  background: var(--msgr-glass);
+  backdrop-filter: blur(16px) saturate(1.3);
+  border-bottom: 1px solid var(--border);
+}
+.hh-chat-root .wx-header__title {
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: 0.01em;
+}
+.hh-chat-root .wx-header__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.hh-chat-root .wx-header__status--on {
+  color: var(--success-text, var(--success));
+  background: var(--success-soft);
+  border-color: transparent;
+}
+.hh-chat-root .wx-header__right button {
+  border-radius: 12px;
+}
+
+/* 消息区：淡淡的点阵底纹 */
+.hh-chat-root .wx-shell .hh-chat-stream {
+  background-color: transparent;
+  background-image: radial-gradient(color-mix(in srgb, var(--text) 7%, transparent) 1px, transparent 1.4px);
+  background-size: 22px 22px;
+  padding: 18px 24px;
+}
+.hh-chat-root .hh-chat-day-sep span {
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--msgr-glass);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-1);
+}
+.hh-chat-root .hh-chat-msg-avatar .hh-avatar,
+.hh-chat-root .wx-shell .hh-chat-msg-avatar .hh-avatar {
+  border-radius: 14px !important;
+  box-shadow: var(--shadow-1);
+}
+.hh-chat-root .hh-chat-msg-author {
+  font-weight: 650;
+}
+
+/* ---------------------------------------------------------------- 气泡 */
+.hh-chat-root .wx-shell .hh-chat-bubble {
+  padding: 10px 15px;
+  border-radius: 6px var(--msgr-radius) var(--msgr-radius) var(--msgr-radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 14px;
+  line-height: 1.6;
+  box-shadow: 0 6px 18px -12px rgba(0, 0, 0, 0.35), var(--shadow-1);
+  animation: hh-msgr-pop 220ms var(--ease) both;
+}
+.hh-chat-root .wx-shell .hh-chat-bubble::before {
+  display: none;
+}
+.hh-chat-root .wx-shell .hh-chat-bubble--mine {
+  border-radius: var(--msgr-radius) 6px var(--msgr-radius) var(--msgr-radius);
+  background: var(--msgr-mine);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 10px 22px -12px var(--msgr-glow), 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.hh-chat-root .wx-shell .hh-chat-bubble--mine .hh-chat-quote,
+[data-appearance="light"] .hh-chat-root .wx-shell .hh-chat-bubble--mine .hh-chat-quote {
+  background: rgba(255, 255, 255, 0.18);
+  border-left-color: rgba(255, 255, 255, 0.7);
+  color: #fff;
+}
+.hh-chat-root .wx-shell .hh-chat-bubble--mine .hh-chat-mention-chip {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+.hh-chat-root .wx-shell .hh-chat-bubble--mine .hh-chat-caption {
+  color: #fff;
+}
+.hh-chat-root .hh-chat-media-img,
+.hh-chat-root .hh-chat-video-tile {
+  border-radius: 14px !important;
+}
+.hh-chat-root .hh-chat-voice-card {
+  border-radius: 6px var(--msgr-radius) var(--msgr-radius) var(--msgr-radius);
+  box-shadow: 0 6px 18px -12px rgba(0, 0, 0, 0.35), var(--shadow-1);
+}
+.hh-chat-root .hh-chat-voice-card--mine {
+  border-radius: var(--msgr-radius) 6px var(--msgr-radius) var(--msgr-radius);
+  background: var(--msgr-mine);
+  border-color: transparent;
+  color: #fff;
+}
+.hh-chat-root .hh-chat-voice-card--mine .hh-subtle,
+.hh-chat-root .hh-chat-voice-card--mine .hh-chat-voice-sec {
+  color: rgba(255, 255, 255, 0.85);
+}
+.hh-chat-root .hh-chat-voice-card--mine .hh-chat-voice-track {
+  background: rgba(255, 255, 255, 0.3);
+}
+.hh-chat-root .hh-chat-voice-card--mine .hh-chat-voice-fill {
+  background: #fff;
+}
+.hh-chat-root .hh-chat-voice-card--mine .hh-chat-voice-play {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+
+/* 图片 / 视频消息：去掉气泡外框，直接以圆角卡片呈现 */
+.hh-chat-root .wx-shell .hh-chat-bubble:has(.hh-chat-media-img),
+.hh-chat-root .wx-shell .hh-chat-bubble:has(.hh-chat-video-tile) {
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.hh-chat-root .wx-shell .hh-chat-bubble:has(.hh-chat-media-img) .hh-chat-caption,
+.hh-chat-root .wx-shell .hh-chat-bubble:has(.hh-chat-video-tile) .hh-chat-caption {
+  color: var(--text);
+  margin-bottom: 6px;
+}
+.hh-chat-root .hh-chat-media-img {
+  display: block;
+  box-shadow: 0 12px 28px -14px rgba(0, 0, 0, 0.45);
+}
+.hh-chat-root .hh-chat-video-tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 28px -14px rgba(0, 0, 0, 0.45);
+}
+.hh-chat-root .hh-chat-video-tile__play {
+  background: var(--msgr-mine) !important;
+  color: #fff !important;
+  box-shadow: 0 8px 16px -8px var(--msgr-glow);
+}
+.hh-chat-root .hh-chat-voice-card--mine .hh-chat-voice-trans-btn {
+  color: rgba(255, 255, 255, 0.92);
+}
+.hh-chat-root .hh-chat-voice-foot {
+  justify-content: flex-end;
+}
+
+@keyframes hh-msgr-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------------------------------------------------------------- 胶囊输入框 */
+.hh-chat-root .hh-msgr-composer {
+  position: relative;
+  min-height: 0;
+  margin: 0 16px 16px;
+  padding: 6px 6px 6px 4px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: 0 14px 34px -18px rgba(0, 0, 0, 0.4), var(--shadow-1);
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+.hh-chat-root .hh-msgr-composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 13%, transparent),
+    0 14px 34px -18px rgba(0, 0, 0, 0.4);
+}
+.hh-chat-root .hh-msgr-composer .hh-chat-bar {
+  margin: 2px 6px 4px 8px;
+  border-radius: 12px;
+}
+.hh-chat-root .hh-msgr-composer .wx-composer__tools {
+  padding: 2px 8px 0;
+}
+.hh-chat-root .hh-msgr-composer .wx-tool-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  color: var(--text-3);
+}
+.hh-chat-root .hh-msgr-composer .wx-tool-icon:hover {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}
+.hh-chat-root .hh-msgr-composer .wx-tool-icon--active {
+  color: #fff;
+  background: var(--msgr-mine);
+}
+.hh-chat-root .hh-msgr-composer .wx-composer__editor {
+  padding-right: 58px;
+}
+.hh-chat-root .hh-msgr-composer .wx-textarea {
+  min-height: 46px;
+  max-height: 160px;
+  padding: 6px 14px 8px;
+  font-size: 14.5px;
+}
+.hh-chat-root .hh-msgr-composer .wx-textarea::placeholder {
+  color: var(--text-3);
+}
+.hh-chat-root .hh-msgr-composer .wx-composer__foot {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 0;
+}
+
+/* 圆形渐变发送键 */
+.hh-chat-root .hh-msgr-send,
+[data-appearance="dark"] .hh-chat-root .hh-msgr-send {
+  width: 44px;
+  height: 44px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  color: var(--text-3);
+  box-shadow: none;
+  transition: transform var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease),
+    background var(--t-fast) var(--ease);
+}
+.hh-chat-root .hh-msgr-send.wx-send-btn--ready,
+[data-appearance="dark"] .hh-chat-root .hh-msgr-send.wx-send-btn--ready {
+  background: var(--msgr-mine);
+  color: #fff;
+  box-shadow: 0 10px 20px -8px var(--msgr-glow);
+}
+.hh-chat-root .hh-msgr-send.wx-send-btn--ready:hover {
+  background: var(--msgr-mine);
+  transform: translateY(-1px) scale(1.05);
+  box-shadow: 0 14px 26px -8px var(--msgr-glow);
+}
+.hh-chat-root .hh-msgr-send.wx-send-btn--ready:active {
+  transform: scale(0.94);
+}
+
+/* 录音提示：红点呼吸 + 声波 */
+.hh-chat-root .wx-rec-pill {
+  gap: 8px;
+  padding: 4px 12px;
+  box-shadow: 0 6px 16px -10px rgba(220, 40, 60, 0.6);
+}
+.hh-msgr-rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f0384f;
+  box-shadow: 0 0 0 0 rgba(240, 56, 79, 0.55);
+  animation: hh-msgr-pulse 1.2s ease-out infinite;
+}
+.hh-msgr-rec-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+.hh-msgr-rec-wave i {
+  display: block;
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: center;
+  animation: hh-msgr-wave 0.9s ease-in-out infinite;
+}
+.hh-msgr-rec-wave i:nth-child(2) { animation-delay: -0.75s; }
+.hh-msgr-rec-wave i:nth-child(3) { animation-delay: -0.5s; }
+.hh-msgr-rec-wave i:nth-child(4) { animation-delay: -0.3s; }
+.hh-msgr-rec-wave i:nth-child(5) { animation-delay: -0.1s; }
+
+@keyframes hh-msgr-pulse {
+  70% { box-shadow: 0 0 0 7px rgba(240, 56, 79, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(240, 56, 79, 0); }
+}
+@keyframes hh-msgr-wave {
+  0%, 100% { transform: scaleY(0.3); }
+  50% { transform: scaleY(1); }
+}
+
+/* ---------------------------------------------------------------- 窄窗口 */
+@container (max-width: 640px) {
+  .hh-chat-root .wx-rail {
+    margin: 8px 0 8px 8px;
+    width: 52px;
+  }
+  .hh-chat-root .wx-stage {
+    margin: 8px 8px 8px 0;
+    border-radius: 20px;
+  }
+  .hh-chat-root .hh-msgr-composer {
+    margin: 0 10px 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hh-chat-root .wx-shell .hh-chat-bubble,
+  .hh-msgr-rec-dot,
+  .hh-msgr-rec-wave i {
+    animation: none;
+  }
+}

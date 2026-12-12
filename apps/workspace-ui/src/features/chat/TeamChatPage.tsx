@@ -9,6 +9,7 @@ import { ChatDialogHost } from "./ChatDialogs";
 import { ChatWorkspace } from "./ChatWorkspace";
 import { useChatStore } from "./store";
 import "./chat.css";
+import "./messenger.css";
 
 /** 即时聊天工作台（flush 布局：会话列表 + 消息区 + 成员侧栏） */
 export default function TeamChatPage({ tool: _tool }: ToolPageProps) {

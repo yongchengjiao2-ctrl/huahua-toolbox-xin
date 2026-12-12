@@ -351,7 +351,7 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "831-script-download", space: "script", icon: FileDown, short: "章节归档导出", hidden: true, layout: "flush", component: L(() => import("@/modules/script/ScriptDownload")) },
 
   // ---- 生态与系统（非侧栏分类）
-  { id: "team-chat", space: "eco", icon: MessagesSquare, short: "好友聊天", featured: true, highlight: "好友·局域网·建群", layout: "flush", component: L(() => import("@/features/chat/TeamChatPage")) },
+  { id: "team-chat", space: "eco", icon: MessagesSquare, short: "好友聊天", featured: true, highlight: "文字·图片·视频·语音", layout: "flush", component: L(() => import("@/features/chat/TeamChatPage")) },
   { id: "membership-center", space: "eco", icon: Gem, short: "首月免费权益", component: L(() => import("@/modules/account/MembershipCenter")) },
   { id: "recharge-center", space: "eco", icon: CreditCard, short: "授权与激活", component: L(() => import("@/modules/account/RechargeCenter")) },
   { id: "bug-feedback", space: "eco", icon: Bug, short: "Bug 反馈", component: L(() => import("@/modules/admin/BugFeedback")) },

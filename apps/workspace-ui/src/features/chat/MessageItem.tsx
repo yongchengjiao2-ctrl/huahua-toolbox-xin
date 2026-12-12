@@ -272,14 +272,13 @@ export const MessageItem = memo(function MessageItem({
             <span className="hh-chat-voice-sec hh-num">{secs}″</span>
           </div>
           <div className="hh-chat-voice-foot">
-            <span className="hh-xs hh-subtle">按需加载音频流</span>
             <button
               type="button"
               className="hh-chat-voice-trans-btn"
               onClick={() => toggleVoiceTranscript(m.id)}
             >
               {transcriptExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-              <span>{transcriptExpanded ? "收起语音转文字" : "展开语音转文字"}</span>
+              <span>{transcriptExpanded ? "收起文字" : "转文字"}</span>
             </button>
           </div>
           {transcriptExpanded && (

@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { api, errMsg, qs } from "@/core/api";
 import { apiBase, authMediaUrl, effectiveUserId, useConn } from "@/core/conn";
-import { postDesktopShellMessage } from "@/core/desktop";
+import { isInDesktopShell, openStandaloneChat, postDesktopShellMessage } from "@/core/desktop";
 import { createSocket } from "@/core/hooks";
 import { usePrefs } from "@/core/prefs";
 import { navigate, useRoute } from "@/core/router";
@@ -269,7 +269,16 @@ function appendUniqueMessage(list: ChatMessage[] | undefined, msg: ChatMessage):
 }
 
 /** 跳转到对应频道并聚焦聊天界面 */
+/** 桌面端主窗口：聊天统一在独立的任务栏窗口里打开 */
+export function prefersStandaloneChatWindow(): boolean {
+  return isInDesktopShell() && useRoute.getState().form === "main";
+}
+
 async function focusAndSwitchToChannel(channelId: string) {
+  if (prefersStandaloneChatWindow()) {
+    openStandaloneChat(channelId);
+    return;
+  }
   await useChatStore.getState().switchChannel(channelId);
   const route = useRoute.getState();
   if (route.form === "main") {

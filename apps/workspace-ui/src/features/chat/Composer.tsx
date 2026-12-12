@@ -4,13 +4,12 @@ import {
   AtSign,
   CornerUpLeft,
   Dices,
-  FolderOpen,
+  Clapperboard,
   Image as ImageIcon,
-  MessageSquareText,
   Mic,
-  Music,
   Paperclip,
   RotateCcw,
+  SendHorizontal,
   SlidersHorizontal,
   Smile,
   Square,
@@ -18,8 +17,7 @@ import {
 } from "lucide-react";
 import { effectiveUserId, isAdmin } from "@/core/conn";
 import { clsx, fmtBytes } from "@/core/format";
-import { Button, IconButton, Popover, Tooltip, toast, useFilePicker } from "@/ui";
-import { focusTopChatSearch } from "./ChannelSidebar";
+import { Button, IconButton, Popover, Tooltip, useFilePicker } from "@/ui";
 import { useChatStore } from "./store";
 import {
   canMentionAll,
@@ -49,7 +47,6 @@ export function Composer() {
   const clearAttachment = useChatStore((s) => s.clearAttachment);
   const submitComposer = useChatStore((s) => s.submitComposer);
   const retryFailedSend = useChatStore((s) => s.retryFailedSend);
-  const uploadAndSendFile = useChatStore((s) => s.uploadAndSendFile);
   const rollDice = useChatStore((s) => s.rollDice);
   const toggleVoiceRecording = useChatStore((s) => s.toggleVoiceRecording);
   const cancelVoiceRecording = useChatStore((s) => s.cancelVoiceRecording);
@@ -58,7 +55,6 @@ export function Composer() {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const mentionBtnRef = useRef<HTMLButtonElement | null>(null);
   const [mentionOpen, setMentionOpen] = useState(false);
-  const [panelHeight, setPanelHeight] = useState(168);
 
   const activeCh = channels.find((c) => c.id === activeChannelId);
   const isDM = isDirectChannel(activeChannelId, channels);
@@ -90,24 +86,11 @@ export function Composer() {
     { accept: ".png,.jpg,.jpeg,.gif,.webp,.bmp" }
   );
 
-  const [pickMedia, mediaInputNode] = useFilePicker(
+  const [pickVideo, videoInputNode] = useFilePicker(
     (files) => {
       if (files[0]) stageAttachment(files[0]);
     },
-    { accept: ".png,.jpg,.jpeg,.gif,.webp,.bmp,.mp4,.m4v,.mov,.webm" }
-  );
-
-  const [pickAudio, audioInputNode] = useFilePicker(
-    async (files) => {
-      const f = files[0];
-      if (!f) return;
-      try {
-        await uploadAndSendFile(f, "voice");
-      } catch (e: any) {
-        toast.error(e?.message || "音频上传失败");
-      }
-    },
-    { accept: ".wav,.mp3,.m4a,.aac,.ogg,.webm" }
+    { accept: ".mp4,.m4v,.mov,.webm" }
   );
 
   const insertMention = (token: string) => {
@@ -116,31 +99,10 @@ export function Composer() {
     textareaRef.current?.focus();
   };
 
-  const handleStartResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startH = panelHeight;
-    const onMove = (ev: PointerEvent) => {
-      const next = Math.max(138, Math.min(320, startH + (startY - ev.clientY)));
-      setPanelHeight(next);
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
-
   const canSend = Boolean(draft.trim() || pendingAttachment);
 
   return (
-    <div className="wx-composer" style={{ height: panelHeight }}>
-      <div
-        className="wx-composer__resizer"
-        onPointerDown={handleStartResize}
-        title="上下拖动调节输入框高度"
-      />
+    <div className="wx-composer hh-msgr-composer">
 
       {replyTo && (
         <div className="hh-chat-bar hh-chat-bar--reply">
@@ -158,7 +120,7 @@ export function Composer() {
         <div className="hh-chat-bar hh-chat-bar--attach">
           <Paperclip size={13} />
           <span className="hh-ellipsis hh-grow">
-            待发附件：<strong>{pendingAttachment.name}</strong> ({fmtBytes(pendingAttachment.size)})
+            <strong>{pendingAttachment.name}</strong> · {fmtBytes(pendingAttachment.size)}
           </span>
           <IconButton size="sm" label="移除文件" onClick={clearAttachment}>
             <X size={13} />
@@ -189,34 +151,14 @@ export function Composer() {
               <Smile size={19} strokeWidth={1.75} />
             </button>
           </Tooltip>
-          <Tooltip content="发送文件 / 视频" side="top">
-            <button
-              type="button"
-              className="wx-tool-icon"
-              aria-label="发送文件"
-              onClick={pickMedia}
-            >
-              <FolderOpen size={19} strokeWidth={1.75} />
-            </button>
-          </Tooltip>
-          <Tooltip content="发送图片（亦支持直接 Ctrl+V 粘贴截图）" side="top">
-            <button
-              type="button"
-              className="wx-tool-icon"
-              aria-label="发送图片"
-              onClick={pickImage}
-            >
+          <Tooltip content="图片（也可以 Ctrl+V 粘贴截图）" side="top">
+            <button type="button" className="wx-tool-icon" aria-label="发送图片" onClick={pickImage}>
               <ImageIcon size={19} strokeWidth={1.75} />
             </button>
           </Tooltip>
-          <Tooltip content="发送音频配乐" side="top">
-            <button
-              type="button"
-              className="wx-tool-icon"
-              aria-label="发送音频"
-              onClick={pickAudio}
-            >
-              <Music size={18} strokeWidth={1.75} />
+          <Tooltip content="视频" side="top">
+            <button type="button" className="wx-tool-icon" aria-label="发送视频" onClick={pickVideo}>
+              <Clapperboard size={19} strokeWidth={1.75} />
             </button>
           </Tooltip>
           <Tooltip content={recording.active ? "停止并发送语音" : "语音消息"} side="top">
@@ -232,7 +174,15 @@ export function Composer() {
 
           {recording.active && (
             <div className="wx-rec-pill">
-              <span>录音中 {durationLabel(recording.elapsedSec)}</span>
+              <span className="hh-msgr-rec-dot" />
+              <span>{durationLabel(recording.elapsedSec)}</span>
+              <span className="hh-msgr-rec-wave" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
               <button type="button" onClick={cancelVoiceRecording}>
                 取消
               </button>
@@ -279,18 +229,6 @@ export function Composer() {
           )}
         </div>
 
-        <div className="wx-composer__tools-right">
-          <Tooltip content="跨会话聊天记录检索" side="top">
-            <button
-              type="button"
-              className="wx-tool-icon"
-              aria-label="聊天记录"
-              onClick={() => focusTopChatSearch("")}
-            >
-              <MessageSquareText size={18} strokeWidth={1.75} />
-            </button>
-          </Tooltip>
-        </div>
       </div>
 
       {/* 纯净无边框微信输入区 */}
@@ -300,7 +238,7 @@ export function Composer() {
           className="wx-textarea"
           value={draft}
           onChange={(e) => setDraft(activeChannelId, e.target.value)}
-          placeholder=""
+          placeholder="说点什么… Enter 发送，Shift+Enter 换行"
           aria-label="聊天消息输入框"
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -329,12 +267,13 @@ export function Composer() {
       <div className="wx-composer__foot">
         <button
           type="button"
-          className={clsx("wx-send-btn", canSend && "wx-send-btn--ready")}
+          className={clsx("wx-send-btn", "hh-msgr-send", canSend && "wx-send-btn--ready")}
           disabled={!canSend || sending}
-          title="按 Enter 发送，Shift + Enter 换行"
+          title="发送 (Enter)"
+          aria-label="发送"
           onClick={() => void submitComposer()}
         >
-          {sending ? "发送中…" : "发送(S)"}
+          <SendHorizontal size={17} />
         </button>
       </div>
 
@@ -366,8 +305,7 @@ export function Composer() {
       </Popover>
 
       {imageInputNode}
-      {mediaInputNode}
-      {audioInputNode}
+      {videoInputNode}
     </div>
   );
 }

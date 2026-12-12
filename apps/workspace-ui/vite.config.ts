@@ -98,6 +98,7 @@ export default defineConfig({
     strictPort: false,
     proxy: {
       "/api": { target: ENGINE, changeOrigin: true, ws: true },
+      "/ws": { target: ENGINE, changeOrigin: true, ws: true },
       "/portal": { target: ENGINE, changeOrigin: true },
       "/media": { target: ENGINE, changeOrigin: true },
       "/files": { target: ENGINE, changeOrigin: true },

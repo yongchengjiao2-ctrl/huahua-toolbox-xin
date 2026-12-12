@@ -1,9 +1,9 @@
-import { onDesktopMessage } from "@/core/desktop";
+import { onDesktopMessage, openStandaloneChat } from "@/core/desktop";
 import { navigate, useRoute } from "@/core/router";
 import { onWorkspaceReady } from "@/core/session";
-import { useUi } from "@/core/ui-store";
+import { setChatOpenInterceptor, useUi } from "@/core/ui-store";
 import { useWindows } from "@/core/window";
-import { useChatStore } from "./store";
+import { prefersStandaloneChatWindow, useChatStore } from "./store";
 
 let listenersBound = false;
 
@@ -15,6 +15,10 @@ function bindGlobalChatListeners() {
   onDesktopMessage("switch_chat_channel", (msg) => {
     const chId = msg && msg.channelId;
     if (!chId) return;
+    if (prefersStandaloneChatWindow()) {
+      openStandaloneChat(String(chId));
+      return;
+    }
     void useChatStore.getState().switchChannel(String(chId), { focusSurface: true });
     if (useRoute.getState().form === "main") {
       const focused = useWindows.getState().focusedId;
@@ -38,8 +42,21 @@ function bindGlobalChatListeners() {
     });
   }
 
+  // 桌面端：顶栏聊天按钮 / 快捷键 / 程序坞都改为打开独立的聊天窗口（任务栏单独一项）
+  setChatOpenInterceptor(() => {
+    if (!prefersStandaloneChatWindow()) return false;
+    openStandaloneChat(useChatStore.getState().activeChannelId);
+    return true;
+  });
+
   // 当 team-chat 窗口被聚焦时自动标记当前频道已读
   useWindows.subscribe((state, prev) => {
+    if (state.focusedId === "team-chat" && prev.focusedId !== "team-chat" && prefersStandaloneChatWindow()) {
+      // 桌面端不在主窗口里开聊天页，转去独立聊天窗口
+      useWindows.getState().close("team-chat");
+      openStandaloneChat(useChatStore.getState().activeChannelId);
+      return;
+    }
     if (state.focusedId === "team-chat" && prev.focusedId !== "team-chat") {
       useChatStore.getState().markActiveChannelReadIfVisible();
     }

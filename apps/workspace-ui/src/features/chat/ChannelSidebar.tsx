@@ -11,7 +11,6 @@ import {
   UserCheck,
   UserPlus,
   Users,
-  Wifi,
   X,
 } from "lucide-react";
 import { api, errMsg, qs } from "@/core/api";
@@ -30,7 +29,7 @@ interface ChannelSidebarProps {
 }
 
 function sourceLabel(src?: string): string {
-  if (src === "lan") return "局域网发现";
+  if (src === "lan") return "附近的人";
   if (src === "friend_code") return "好友号";
   return "账号搜索";
 }
@@ -66,8 +65,6 @@ export function ChannelSidebar({
   const friends = useChatStore((s) => s.friends);
   const incomingRequests = useChatStore((s) => s.incomingRequests);
   const outgoingRequests = useChatStore((s) => s.outgoingRequests);
-  const lanPeers = useChatStore((s) => s.lanPeers);
-  const lanStatus = useChatStore((s) => s.lanStatus);
   const loadingLan = useChatStore((s) => s.loadingLan);
   const activeChannelId = useChatStore((s) => s.activeChannelId);
 
@@ -77,7 +74,6 @@ export function ChannelSidebar({
   const openDialog = useChatStore((s) => s.openDialog);
   const refreshFriends = useChatStore((s) => s.refreshFriends);
   const refreshFriendRequests = useChatStore((s) => s.refreshFriendRequests);
-  const refreshLanPeers = useChatStore((s) => s.refreshLanPeers);
   const searchUsers = useChatStore((s) => s.searchUsers);
   const sendFriendRequest = useChatStore((s) => s.sendFriendRequest);
   const respondFriendRequest = useChatStore((s) => s.respondFriendRequest);
@@ -149,9 +145,8 @@ export function ChannelSidebar({
   // 切换页签时按需刷新最新数据
   useEffect(() => {
     if (paneTab === "friends") void refreshFriends();
-    else if (paneTab === "lan") void refreshLanPeers();
     else if (paneTab === "requests") void refreshFriendRequests();
-  }, [paneTab, refreshFriends, refreshLanPeers, refreshFriendRequests]);
+  }, [paneTab, refreshFriends, refreshFriendRequests]);
 
   const channelNameById = useMemo(() => {
     const m = new Map<string, string>();
@@ -271,7 +266,6 @@ export function ChannelSidebar({
   const tabs: Array<{ id: ChatPaneTab; label: string; badge?: number }> = [
     { id: "chats", label: "消息" },
     { id: "friends", label: "好友", badge: friends.length > 0 ? friends.length : undefined },
-    { id: "lan", label: "局域网", badge: lanPeers.length > 0 ? lanPeers.length : undefined },
     { id: "requests", label: "申请", badge: pendingIncomingCount > 0 ? pendingIncomingCount : undefined },
   ];
 
@@ -384,7 +378,7 @@ export function ChannelSidebar({
         )}
       </div>
 
-      {/* 4 页签导航：消息 | 好友 | 局域网 | 申请 */}
+      {/* 页签：消息 | 好友 | 申请 */}
       {onChangePaneTab && (
         <div className="wx-pane-tabs" role="tablist" aria-label="聊天通讯栏">
           {tabs.map((t) => {
@@ -418,7 +412,7 @@ export function ChannelSidebar({
             <div className="wx-list-empty">
               <div>暂无聊天会话</div>
               <div className="hh-xs hh-subtle" style={{ marginTop: 6 }}>
-                去「好友」或「局域网」添加好友，或点击右上角「＋」发起群聊
+                去「好友」里搜索添加，或点「＋」建群
               </div>
             </div>
           ) : (
@@ -600,7 +594,7 @@ export function ChannelSidebar({
                 <div className="wx-list-empty">
                   <div>还没有添加好友</div>
                   <div className="hh-xs hh-subtle" style={{ marginTop: 6 }}>
-                    在上方搜索账号/好友号，或去「局域网」页签发现身边的花花用户
+                    在上方输入好友号或账号搜索添加
                   </div>
                 </div>
               ) : (
@@ -646,85 +640,6 @@ export function ChannelSidebar({
           </div>
         )}
 
-        {/* ==================== 3. 局域网发现 ==================== */}
-        {paneTab === "lan" && (
-          <div className="wx-friend-pane">
-            <div className="wx-lan-head">
-              <div className="hh-row hh-gap-1" style={{ minWidth: 0 }}>
-                <Wifi size={14} style={{ color: lanStatus?.running ? "var(--wx-green)" : "var(--text-3)", flexShrink: 0 }} />
-                <span className="hh-xs hh-strong hh-ellipsis">
-                  {lanStatus?.running ? `局域网在线发现 (UDP :${lanStatus.port})` : "局域网用户发现"}
-                </span>
-              </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<RefreshCw size={12} />}
-                loading={loadingLan}
-                onClick={() => void refreshLanPeers()}
-              >
-                刷新
-              </Button>
-            </div>
-
-            {lanStatus?.notice && (
-              <div className={clsx("wx-lan-notice", lanStatus.degraded && "wx-lan-notice--warn")}>
-                {lanStatus.notice}
-              </div>
-            )}
-
-            {loadingLan && lanPeers.length === 0 ? (
-              <div className="wx-list-empty">
-                <Spinner /> 正在扫描局域网在线的花花用户…
-              </div>
-            ) : lanPeers.length === 0 ? (
-              <div className="wx-list-empty">
-                <div>暂未发现同一局域网下的其他在线用户</div>
-                <div className="hh-xs hh-subtle" style={{ marginTop: 6 }}>
-                  请确认对方也已打开花花工具箱并接入同一 Wi‑Fi / 局域网，点击右上角「刷新」重试
-                </div>
-              </div>
-            ) : (
-              lanPeers.map((p) => {
-                const name = p.displayName || p.username || p.userId;
-                return (
-                  <div key={p.userId} className="wx-peer-card">
-                    <span className="wx-conv__av">
-                      <Avatar name={name} src={p.avatarUrl ? authMediaUrl(p.avatarUrl) : undefined} size={36} square />
-                      <span className="wx-av-online" />
-                    </span>
-                    <div className="wx-conv__body">
-                      <div className="wx-conv__name hh-ellipsis">{name}</div>
-                      <div className="wx-conv__row2 hh-ellipsis">
-                        {p.lanIp}
-                        {p.friendCode ? ` · ${p.friendCode}` : ""}
-                      </div>
-                    </div>
-                    {p.isFriend ? (
-                      <Button size="sm" variant="soft" onClick={() => handleOpenDM(p.userId)}>
-                        私聊
-                      </Button>
-                    ) : p.requestPending || p.requestStatus === "pending_outgoing" ? (
-                      <Badge tone="neutral">已申请</Badge>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        icon={<UserPlus size={12} />}
-                        loading={sendingToId === p.userId}
-                        onClick={() => void handleAddFriend({ targetUserId: p.userId, source: "lan" })}
-                      >
-                        加好友
-                      </Button>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        )}
-
-        {/* ==================== 4. 好友申请（收到 & 发出） ==================== */}
         {paneTab === "requests" && (
           <div className="wx-friend-pane">
             <div className="wx-subsec">
