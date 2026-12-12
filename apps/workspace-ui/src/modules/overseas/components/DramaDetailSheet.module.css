@@ -1,0 +1,132 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.head {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.cover {
+  width: 84px;
+  height: 112px;
+  flex-shrink: 0;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+.headText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.title {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.orig {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.section h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+.section h3 svg {
+  color: var(--accent-text);
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.stat span {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.stat b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.synopsis {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--text-1);
+}
+.src,
+.muted {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.muted {
+  margin: 0;
+}
+.hook3 {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  font-size: 13px;
+  line-height: 1.6;
+}
+.hook3 span {
+  margin-right: 8px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.hooks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hooks li {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+.hooks b {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--accent-text);
+}
+.hooks span {
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.6;
+}

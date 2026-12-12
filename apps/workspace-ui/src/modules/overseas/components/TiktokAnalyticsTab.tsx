@@ -1,3 +1,4 @@
+import { openExternalUrl } from "@/core/desktop";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
@@ -478,7 +479,7 @@ export function TiktokAnalyticsTab({ refreshToken, onDrillRegionOrTheme }: Props
                                 size="sm"
                                 variant="soft"
                                 icon={<ExternalLink size={11} />}
-                                onClick={() => window.open(resolveOverseasDramaUrl(t.sample), "_blank", "noopener,noreferrer")}
+                                onClick={() => openExternalUrl(resolveOverseasDramaUrl(t.sample))}
                               >
                                 TikTok
                               </Button>

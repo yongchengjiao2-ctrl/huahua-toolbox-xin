@@ -473,6 +473,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 	mux.HandleFunc("/api/v1/creation/video/download", handleDramaBatchDownload)
 	registerVideoScanRoutes(mux, mode)
 	registerVideoAccountRoutes(mux, mode)
+	registerDramaProfileRoutes(mux)
 }
 
 func resolveDramaDownloaderYtDlp() string {

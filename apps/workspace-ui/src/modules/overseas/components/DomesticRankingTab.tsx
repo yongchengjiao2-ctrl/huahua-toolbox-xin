@@ -1,3 +1,4 @@
+import { openExternalUrl } from "@/core/desktop";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Copy,
@@ -41,6 +42,7 @@ import {
   formatGenreBreakdownForMemo,
   resolveDomesticDramaUrl,
 } from "../tiktokHotData";
+import { DramaDetailSheet, type DramaDetailInput } from "./DramaDetailSheet";
 import s from "../overseas.module.css";
 import st from "../intel.module.css";
 
@@ -107,6 +109,7 @@ export function DomesticRankingTab({ refreshToken, initialSearch = "" }: Props) 
   const [board, setBoard] = useState<DomesticBoard>("rising");
   const [period, setPeriod] = useState<IntelPeriod>("daily");
   const [search, setSearch] = useState(initialSearch);
+  const [detail, setDetail] = useState<DramaDetailInput | null>(null);
 
   const [selectedGenreId, setSelectedGenreId] = useState<string>(DOMESTIC_HOT_GENRES[0].id);
   const [savingMemo, setSavingMemo] = useState(false);
@@ -536,7 +539,27 @@ export function DomesticRankingTab({ refreshToken, initialSearch = "" }: Props) 
                   const g = formatGrowthText(row.growthPct);
                   const directUrl = resolveDomesticDramaUrl(row);
                   return (
-                    <tr key={row.id}>
+                    <tr
+                      key={row.id}
+                      className={s.clickRow}
+                      title="点击查看这部剧的数据、故事和爆点"
+                      onClick={() =>
+                        setDetail({
+                          title: row.title,
+                          market: "domestic",
+                          theme: row.theme,
+                          tags: row.subThemes,
+                          platform: row.platform,
+                          episodes: row.episodes,
+                          avgEpisodeSec: row.avgEpisodeSec,
+                          heatText: row.heatText,
+                          coverUrl: row.coverUrl,
+                          detailUrl: row.detailUrl,
+                          sourceUrl: row.sourceUrl,
+                          directUrl,
+                        })
+                      }
+                    >
                       <td>
                         <div className={st.rankCell}>
                           <span className={clsx(st.rankNum, topCls)}>{row.rank}</span>
@@ -589,13 +612,13 @@ export function DomesticRankingTab({ refreshToken, initialSearch = "" }: Props) 
                         </span>
                         <div className={s.subMeta}>单集约 {row.avgEpisodeSec}s</div>
                       </td>
-                      <td style={{ textAlign: "right" }}>
+                      <td style={{ textAlign: "right" }} onClick={(e) => e.stopPropagation()}>
                         <div className={s.rowActions} style={{ justifyContent: "flex-end" }}>
                           <Button
                             size="sm"
                             variant="primary"
                             title={`一键直达观看《${row.title}》`}
-                            onClick={() => window.open(directUrl, "_blank", "noopener,noreferrer")}
+                            onClick={() => openExternalUrl(directUrl)}
                           >
                             直达原剧 ↗
                           </Button>
@@ -618,6 +641,7 @@ export function DomesticRankingTab({ refreshToken, initialSearch = "" }: Props) 
           </div>
         )}
       </Panel>
+      <DramaDetailSheet drama={detail} onClose={() => setDetail(null)} />
     </div>
   );
 }
