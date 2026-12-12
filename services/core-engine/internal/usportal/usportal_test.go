@@ -688,9 +688,22 @@ func TestPortalPagesAndAdminAccessControl(t *testing.T) {
 	rec, upd := h.doJSON(http.MethodPut, "/api/v1/portal/admin/site-config", map[string]any{
 		"siteName":     "花花工具箱 6.0 · 美西洛杉矶节点",
 		"announcement": "已完成数据库与 HTTPS 联调",
+		"filmSources":  `[{"Name":"测试","Url":"https://example.org/vod"}]`,
+		"musicSources": "flower,lx,flower",
 	}, adminTok)
 	if rec.Code != http.StatusOK || upd["siteConfig"].(map[string]any)["siteName"] != "花花工具箱 6.0 · 美西洛杉矶节点" {
 		t.Fatalf("admin site-config update failed: %d %v", rec.Code, upd)
+	}
+	_, public := h.doJSON(http.MethodGet, "/api/v1/portal/site-info", nil, "")
+	sources := public["siteConfig"].(map[string]any)
+	if sources["musicSources"] != "flower,lx" || !strings.Contains(sources["filmSources"].(string), "example.org") {
+		t.Fatal(sources)
+	}
+	for _, invalid := range []map[string]any{{"musicSources": "evil.js"}, {"filmSources": `[{"Name":"测试","Url":"file:///bad"}]`}} {
+		rec, _ = h.doJSON(http.MethodPut, "/api/v1/portal/admin/site-config", invalid, adminTok)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatal(rec.Code)
+		}
 	}
 }
 

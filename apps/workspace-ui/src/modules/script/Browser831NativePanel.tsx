@@ -15,7 +15,7 @@ import {
   getCachedNativeCapabilities,
   getNativeCapabilities,
   isInDesktopShell,
-  measureElementBounds,
+  measure831Bounds,
   onNativeCapabilities,
   onNativeOverlayState,
   open831Browser,
@@ -270,8 +270,8 @@ export function Browser831NativePanel({
 
     const syncBounds = (forceOpen: boolean) => {
       if (disposed || !stageRef.current) return;
-      const b = measureElementBounds(stageRef.current);
-      if (b.width < 40 || b.height < 40) {
+      const b = measure831Bounds(stageRef.current);
+      if (b.width < 120 || b.height < 120) {
         if (mountedDockRef.current) {
           hideBrowser831Overlay();
           mountedDockRef.current = false;

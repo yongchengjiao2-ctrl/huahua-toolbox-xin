@@ -104,6 +104,13 @@ internal sealed class FilmWindow : Form
         try {
             string cache = CachePath;
             var loaded = await Task.Run(() => {
+                string managed = Path.Combine(FilmRuntimePaths.DataRoot,"MediaSources","film.json");
+                if(File.Exists(managed)) {
+                    try {
+                        var configured = FilmSourceCatalog.Parse(File.ReadAllText(managed)).Where(FilmSourceCatalog.IsPlaybackSource).ToList();
+                        if(configured.Count>0) return Tuple.Create(configured,"管理员片源");
+                    } catch(Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+                }
                 try {
                     var result = FilmSourceCatalog.Parse(File.ReadAllText(sharedPath));
                     try { Directory.CreateDirectory(Path.GetDirectoryName(cache)); File.WriteAllText(cache, FilmSourceCatalog.Serialize(result)); } catch (IOException) { }
@@ -114,7 +121,7 @@ internal sealed class FilmWindow : Form
                     catch { return Tuple.Create(FilmSourceCatalog.BuiltInPlaybackSources(), "内置精选片源"); }
                 }
             });
-            sources = FilmSourceCatalog.MergePlaybackSources(loaded.Item1);
+            sources = loaded.Item2=="管理员片源" ? loaded.Item1 : FilmSourceCatalog.MergePlaybackSources(loaded.Item1);
             if (sources.Count == 0) throw new InvalidDataException("影视源中没有兼容的影视库接口，请管理员导入 CMS 片源。");
             Post(new { type = "catalog", sources, status = "v"+FilmVersion+" · "+sources.Count+" 组片源 · "+loaded.Item2, admin = isAdmin() });
         } finally { loading = false; }
@@ -189,6 +196,7 @@ internal sealed class FilmWindow : Form
                 int.TryParse(Get("line"), out int line); int.TryParse(Get("episode"), out int episode);
                 if (line < 0 || line >= film.Lines.Count || episode < 0 || episode >= film.Lines[line].Episodes.Count) throw new InvalidOperationException("剧集不存在，请刷新影片详情。");
                 player?.Close(); player = new FilmPlayerWindow(film, line, episode);
+                player.FindAlternative = (index, failed) => FindAlternativeAsync(source, film, line, index, failed);
                 long.TryParse(Get("position"), out long resume); player.ResumePosition = Math.Max(0,resume);
                 player.WatchProgress += (index, position, duration) => {
                     try { history.Record(film, source.Url, line, index, position, duration); }
@@ -204,6 +212,43 @@ internal sealed class FilmWindow : Form
                 player.Show(); Post(new { type = "result", requestId = id, data = true }); return;
             }
         } catch (Exception ex) { Post(new { type = "result", requestId = id, error = ex.Message }); }
+    }
+
+    private async Task<string> FindAlternativeAsync(FilmSource original, FilmItem film, int lineIndex, int index, HashSet<string> failed)
+    {
+        var selected = film.Lines[lineIndex].Episodes;
+        string Match(FilmItem item)
+        {
+            foreach (var group in item.Lines) {
+                var candidates = group.Episodes;
+                if (candidates.Count != selected.Count || index >= candidates.Count) continue;
+                if (selected.Count > 1 && candidates[index].Name.Trim() != selected[index].Name.Trim()) continue;
+                if (!failed.Contains(candidates[index].Url)) return candidates[index].Url;
+            }
+            return null;
+        }
+        var sameSite = Match(film);
+        if (sameSite != null || string.IsNullOrWhiteSpace(film.Year) || string.IsNullOrWhiteSpace(film.Name)) return sameSite;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var tasks = sources.Where(site => site.Url != original.Url && site.IsCatalog).Take(6).Select(async site => {
+            try {
+                var page = await service.Browse(site,film.Name,cancellation:timeout.Token);
+                var item = page.Items.FirstOrDefault(entry => entry.Name == film.Name && entry.Year == film.Year);
+                if (item != null && item.Lines.Count == 0 && !string.IsNullOrEmpty(item.Id)) {
+                    var details = await service.Browse(site,id:item.Id,cancellation:timeout.Token);
+                    item = details.Items.FirstOrDefault(entry => entry.Name == film.Name && entry.Year == film.Year);
+                }
+                var url = item == null ? null : Match(item);
+                return url != null && await service.CanOpenPlaylist(url,timeout.Token) ? url : null;
+            } catch (Exception) { return null; }
+        }).ToList();
+        while (tasks.Count > 0) {
+            var task = await Task.WhenAny(tasks);
+            tasks.Remove(task);
+            string url = await task;
+            if (url != null) { timeout.Cancel(); return url; }
+        }
+        return null;
     }
     private void RegisterPosters(IEnumerable<FilmItem> films) { foreach (var film in films) if (FilmSourceCatalog.IsWebUrl(film.Poster)) posterUrls.Add(film.Poster); }
     internal bool RestoreConcealedPlayer() { if (player == null || player.IsDisposed || !player.IsConcealed) return false; player.Reveal(); return true; }

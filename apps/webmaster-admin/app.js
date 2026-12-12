@@ -659,6 +659,8 @@
         $('#siteCfgSubtitle').value = sc.subtitle || '';
         $('#siteCfgWinUrl').value = sc.downloadWinUrl || '';
         $('#siteCfgMacUrl').value = sc.downloadMacUrl || '';
+        $('#siteFilmSources').value = sc.filmSources || '';
+        $('#siteMusicSources').value = sc.musicSources || '';
         $('#siteCfgAllowReg').checked = Boolean(sc.allowFreeRegister);
         $('#siteCfgWxBind').checked = Boolean(sc.requireWeChatPhoneBind);
       }
@@ -704,6 +706,8 @@
           subtitle: $('#siteCfgSubtitle').value.trim(),
           downloadWinUrl: $('#siteCfgWinUrl').value.trim(),
           downloadMacUrl: $('#siteCfgMacUrl').value.trim(),
+          filmSources: $('#siteFilmSources').value.trim(),
+          musicSources: $('#siteMusicSources').value.trim(),
           allowFreeRegister: $('#siteCfgAllowReg').checked,
           requireWeChatPhoneBind: $('#siteCfgWxBind').checked
         }

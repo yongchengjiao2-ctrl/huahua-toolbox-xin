@@ -228,7 +228,7 @@ func registerVideoScanRoutes(mux *http.ServeMux, mode string) {
 			var title string
 			var eps []scannedEpisode
 			if err == nil {
-				title, eps, err = scanVideoLink(ctx, ytDlp, link)
+				title, eps, err = scanWithWorker(ctx, mode, ytDlp, link)
 			}
 			lr := linkResult{URL: link, Platform: plat, Title: title, Count: len(eps)}
 			if err != nil {
@@ -248,8 +248,12 @@ func registerVideoScanRoutes(mux *http.ServeMux, mode string) {
 				if ep.Direct && domesticReferer(plat.Key) != "" {
 					ep.MediaPlatform = plat.Key
 				}
-				if !seenEpisode[ep.URL] {
-					seenEpisode[ep.URL] = true
+				key := ep.URL
+				if strings.HasPrefix(ep.PlayURL, workerEpisode) {
+					key += "\x00" + ep.PlayURL
+				}
+				if !seenEpisode[key] {
+					seenEpisode[key] = true
 					all = append(all, ep)
 				}
 			}

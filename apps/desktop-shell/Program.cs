@@ -747,6 +747,7 @@ namespace HuahuaToolboxV6
                 {
                     remotePreset = Environment.GetEnvironmentVariable("HUAHUA_REMOTE_URL");
                 }
+                MediaSources.Initialize(coreOrigin,remotePreset);
                 var queryParts = new List<string>();
                 string hashFragment = "";
                 if (!adminOnlyMode)
@@ -3252,8 +3253,10 @@ namespace HuahuaToolboxV6
             }
         }
 
-        private void HandleOpenHuahuaFilm()
+        private async void HandleOpenHuahuaFilm()
         {
+            await Task.WhenAny(Task.Run((Action)MediaSources.Refresh), Task.Delay(1500));
+            if (IsDisposed || shellClosing) return;
             NativeLaunchResult res = NativeAppsLauncher.LaunchHuahuaFilm(this, AppDomain.CurrentDomain.BaseDirectory);
             PostNativeAppLaunch("huahua-film", res);
         }
@@ -3264,9 +3267,26 @@ namespace HuahuaToolboxV6
             PostNativeAppLaunch("huahua-film", res);
         }
 
-        private void HandleOpenLxMusic(string query, string title, string artist, bool autoPlay, bool foreground = false)
+        private async void HandleOpenLxMusic(string query, string title, string artist, bool autoPlay, bool foreground = false)
         {
+            if (foreground) await Task.WhenAny(Task.Run((Action)MediaSources.Refresh), Task.Delay(1500));
+            if (IsDisposed || shellClosing) return;
             NativeLaunchResult res = NativeAppsLauncher.LaunchLxMusic(this, AppDomain.CurrentDomain.BaseDirectory, Icon, query, title, artist, autoPlay, foreground);
+            if (foreground && res.Ok)
+            {
+                for (int attempt = 0; attempt < 40; ++attempt)
+                {
+                    if (IsDisposed || shellClosing) return;
+                    if (NativeAppsLauncher.ShowLxWindowsForeground()) break;
+                    if (attempt == 39)
+                    {
+                        res.Ok = false;
+                        res.Error = "洛雪音乐主窗口未能显示，请检查播放器安装位置或退出洛雪后重试";
+                        break;
+                    }
+                    await Task.Delay(250);
+                }
+            }
             var msg = new Dictionary<string, object>();
             msg["type"] = "native_app_launched";
             msg["app"] = "lx-music";

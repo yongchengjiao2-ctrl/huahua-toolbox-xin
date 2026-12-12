@@ -667,7 +667,18 @@ namespace HuahuaToolboxV6
         private static extern bool IsWindowVisible(IntPtr hWnd);
 
         [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
         private static extern int GetWindowTextLength(IntPtr hWnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hWnd, StringBuilder title, int capacity);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out LxWindowRect bounds);
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LxWindowRect { public int Left, Top, Right, Bottom; }
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
@@ -876,10 +887,12 @@ namespace HuahuaToolboxV6
         }
 
         /// <summary>用户主动打开洛雪：停止后台隐藏，并把已在运行的洛雪窗口显示到前台。</summary>
-        private static bool ShowLxWindowsForeground()
+        internal static bool ShowLxWindowsForeground()
         {
             System.Threading.Interlocked.Increment(ref lxHideGeneration);
             bool shown = false;
+            IntPtr main = IntPtr.Zero;
+            long best = 0;
             try
             {
                 var pids = new HashSet<uint>();
@@ -896,15 +909,32 @@ namespace HuahuaToolboxV6
                     GetWindowThreadProcessId(hWnd, out pid);
                     if (pids.Contains(pid) && GetWindow(hWnd, 4) == IntPtr.Zero && GetWindowTextLength(hWnd) > 0)
                     {
-                        ShowWindow(hWnd, SW_SHOW);
-                        ShowWindow(hWnd, SW_RESTORE);
-                        SetForegroundWindow(hWnd);
-                        shown = true;
+                        var caption = new StringBuilder(512);
+                        GetWindowText(hWnd, caption, caption.Capacity);
+                        string title = caption.ToString().Trim();
+                        if (title.StartsWith("User api", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (IsWindowVisible(hWnd)) ShowWindow(hWnd, SW_HIDE);
+                            return true;
+                        }
+                        if (title.IndexOf("DevTools",StringComparison.OrdinalIgnoreCase)>=0 || title.StartsWith("Lyric -",StringComparison.OrdinalIgnoreCase) || title == "桌面歌词") return true;
+                        LxWindowRect rect;
+                        if (!GetWindowRect(hWnd, out rect)) return true;
+                        long area = (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top);
+                        if (area < 180000 && !IsIconic(hWnd)) return true;
+                        if (IsWindowVisible(hWnd)) area += 100000000;
+                        if (area > best) { best = area; main = hWnd; }
                     }
                     return true;
                 }, IntPtr.Zero);
             }
             catch { }
+            if (main != IntPtr.Zero)
+            {
+                ShowWindow(main, SW_RESTORE);
+                SetForegroundWindow(main);
+                shown = IsWindowVisible(main) && !IsIconic(main);
+            }
             return shown;
         }
 
@@ -950,7 +980,7 @@ namespace HuahuaToolboxV6
                         WorkingDirectory = Path.GetDirectoryName(exe),
                         Arguments = "\"" + url + "\""
                     };
-                    ConfigureLxMusicEnv(psi, Path.Combine(musicRoot, "Player"), Path.Combine(musicRoot, "HomeDaily"), GetMusicSourceFile(), "", true);
+                    ConfigureLxMusicEnv(psi, Path.Combine(musicRoot, "Player"), Path.Combine(musicRoot, "HomeDaily"), MediaSources.MusicFile(exe, GetMusicSourceFile()), "", true);
                     using (Process.Start(psi)) { }
                     return true;
                 }
@@ -1395,7 +1425,7 @@ namespace HuahuaToolboxV6
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "HuahuaToolbox",
                     "lx-music-data");
-                string sourceFile = GetMusicSourceFile();
+                string sourceFile = MediaSources.MusicFile(exe,GetMusicSourceFile());
                 Directory.CreateDirectory(playerDir);
                 Directory.CreateDirectory(dailyDir);
                 try { Directory.CreateDirectory(altDataDir); } catch { }
@@ -1511,22 +1541,7 @@ namespace HuahuaToolboxV6
                     TriggerLxMusicSchemeSearchPlay(currentSeq, exe, playerDir, dailyDir, sourceFile, searchQuery, safeTitle, safeArtist, autoPlay, 2800);
                 }
 
-                if (foreground)
-                {
-                    // 已在运行：立刻前台显示；冷启动：窗口出来后再前台显示一次
-                    ShowLxWindowsForeground();
-                    Task showTask = Task.Run(async delegate
-                    {
-                        for (int i = 0; i < 12; i++)
-                        {
-                            await Task.Delay(500);
-                            if (ShowLxWindowsForeground()) break;
-                        }
-                    });
-                    showTask.ContinueWith(delegate(Task t) { Exception ignored = t.Exception; if (ignored != null) { } }, TaskContinuationOptions.OnlyOnFaulted);
-                }
-                // 一键播放：洛雪只在后台播放，界面保持在花花工具箱
-                else if (!string.IsNullOrEmpty(searchQuery))
+                if (!foreground && !string.IsNullOrEmpty(searchQuery))
                 {
                     IntPtr ownerHandle = owner != null ? owner.Handle : IntPtr.Zero;
                     HideLxWindowsInBackground(ownerHandle, wasRunning ? 4000 : 15000);

@@ -445,12 +445,12 @@ func (s *Service) resolvePrimaryAudioIndexPaths() []string {
 	if strings.TrimSpace(s.audioIndexPath) != "" {
 		add(s.audioIndexPath)
 	}
+	add(filepath.Join(s.stateDir, "audio-index.json"))
 	if s.mode == "local" {
 		if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
 			add(filepath.Join(localApp, "HuahuaToolbox", "音乐音效索引只读缓存.json"))
 		}
 	}
-	add(filepath.Join(s.stateDir, "audio-index.json"))
 	add(filepath.Join(s.audioLibraryDataDir(), "audio-index.json"))
 	add(filepath.Join(s.audioLibraryDataDir(), "音乐音效索引只读缓存.json"))
 	return paths

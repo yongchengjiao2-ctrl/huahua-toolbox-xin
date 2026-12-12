@@ -809,6 +809,11 @@ func TestCloudSharedAudioUploadDedupStreamDownloadDeleteAndPushLocal(t *testing.
 		t.Fatalf("expected trending match to hit cloud track, got %+v", matches["m1"])
 	}
 
+	wrong := svc.MatchTrendingTracks([]TrendingMatchInput{{ID: "partial", Title: "反击"}, {ID: "other", Title: "破晓反击战鼓", Artist: "不同歌手"}})
+	if wrong["partial"].Matched || wrong["other"].Matched {
+		t.Fatal("unrelated track matched", wrong)
+	}
+
 	// 9. Server-mode DELETE permission check: non-uploader non-admin gets 403, uploader succeeds!
 	srvSvc, _ := NewService(Config{DataDir: dir, Mode: "server"})
 	srvMux := http.NewServeMux()

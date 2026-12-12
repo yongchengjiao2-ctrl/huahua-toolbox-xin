@@ -203,23 +203,6 @@ interface DailyCuratedSyncResp {
   };
 }
 
-interface LxMusicPlayResp {
-  ok?: boolean;
-  result?: {
-    query?: string;
-    title?: string;
-    artist?: string;
-    lxDetected?: boolean;
-    lxLaunched?: boolean;
-    handoffFile?: string;
-    previewUrl?: string;
-    artworkUrl?: string;
-    matchedTrack?: string;
-    matchedArtist?: string;
-    message?: string;
-  };
-}
-
 interface TrendingMusicItem {
   id: string;
   rank: number;
@@ -536,7 +519,8 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
   const [syncingDaily, setSyncingDaily] = useState(false);
   const [cloudZoneDragActive, setCloudZoneDragActive] = useState(false);
   const [batchDropUploading, setBatchDropUploading] = useState(false);
-  const [playingLxId, setPlayingLxId] = useState<string>("");
+  const requests = useRef({ cloud: 0, local: 0, trends: 0, match: 0 });
+  const launchTimer = useRef<number | undefined>(undefined);
   const cloudDragDepthRef = useRef(0);
 
   // Local / 26,942+ Library State
@@ -611,6 +595,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
 
   const loadCloudLibrary = useCallback(
     async (opts?: { page?: number }) => {
+      const seq = ++requests.current.cloud;
       const targetPage = opts?.page ?? cloudPage;
       setCloudLoading(true);
       setCloudError(null);
@@ -626,6 +611,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             pageSize: 40,
           })}`
         );
+        if (seq !== requests.current.cloud) return;
         setCloudItems(res.items || []);
         setCloudTotal(res.total ?? (res.items || []).length);
         setCloudTotalPages(Math.max(1, res.totalPages || 1));
@@ -634,9 +620,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
           setCloudDir(res.meta.cloudDir);
         }
       } catch (e) {
-        setCloudError(e);
+        if (seq === requests.current.cloud) setCloudError(e);
       } finally {
-        setCloudLoading(false);
+        if (seq === requests.current.cloud) setCloudLoading(false);
       }
     },
     [cloudCategory, cloudKind, cloudMarket, cloudPage, cloudSort, debouncedQuery]
@@ -644,6 +630,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
 
   const loadLocalLibrary = useCallback(
     async (opts?: { page?: number }) => {
+      const seq = ++requests.current.local;
       const targetPage = opts?.page ?? localPage;
       setLocalLoading(true);
       setLocalError(null);
@@ -667,6 +654,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             pageSize: 50,
           })}`
         );
+        if (seq !== requests.current.local) return -1;
         const count = Number(res.meta?.totalCount ?? res.meta?.mountedIndexCount ?? res.total ?? (res.items || []).length);
         setLocalMeta(res.meta || {});
         setLocalItems(res.items || []);
@@ -677,16 +665,17 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         }
         return count;
       } catch (e) {
-        setLocalError(e);
+        if (seq === requests.current.local) setLocalError(e);
         return -1;
       } finally {
-        setLocalLoading(false);
+        if (seq === requests.current.local) setLocalLoading(false);
       }
     },
     [debouncedQuery, localCategory, localDurFilter, localKind, localMinBpm, localPage]
   );
 
   const refreshTrendingMatches = useCallback(async (items: TrendingMusicItem[]) => {
+    const seq = ++requests.current.match;
     if (!items.length) {
       setTrendMatches({});
       return;
@@ -704,30 +693,29 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         },
         { skipAuthPrompt: true, skipLicensePrompt: true }
       );
-      setTrendMatches(res.matches || {});
+      if (seq === requests.current.match) setTrendMatches(res.matches || {});
     } catch {
       /* non-fatal */
     }
   }, []);
 
   const loadTrendingMusic = useCallback(async () => {
+    const seq = ++requests.current.trends;
     setTrendLoading(true);
     setTrendError(null);
     try {
       const queryStr = qs({
+        realOnly: true,
         period: trendPeriod,
         market: trendMarket,
         mood: trendMood,
         q: debouncedQuery.trim(),
         limit: 100,
       });
-      let res: TrendingMusicResp;
-      try {
-        res = await api.get<TrendingMusicResp>(`/api/v1/drama-intel/music${queryStr}`);
-      } catch {
-        res = await api.get<TrendingMusicResp>(`/api/v1/drama-intel/bgm${queryStr}`);
-      }
-      const list = res.items || [];
+      const res = await api.get<TrendingMusicResp>(`/api/v1/drama-intel/music${queryStr}`);
+      if (seq !== requests.current.trends) return;
+      const list = (res.items || []).filter(m => !m.sourceName?.includes("日更基线") && !m.previewUrl?.includes(".invalid/"));
+      setTrendMatches({});
       setTrendItems(list);
       setTrendMeta({
         periodLabel: res.periodLabel,
@@ -736,9 +724,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       });
       void refreshTrendingMatches(list);
     } catch (e) {
-      setTrendError(e);
+      if (seq === requests.current.trends) setTrendError(e);
     } finally {
-      setTrendLoading(false);
+      if (seq === requests.current.trends) setTrendLoading(false);
     }
   }, [debouncedQuery, refreshTrendingMatches, trendMarket, trendMood, trendPeriod]);
 
@@ -783,7 +771,6 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
   // Initial mount: load Jianying drafts + bind cloud audio mirror + counts cleanly
   useEffect(() => {
     void loadJianyingDrafts();
-    void loadCloudLibrary({ page: 1 });
     void api
       .put(
         "/api/v1/creation/audio-library/mirror-config",
@@ -791,12 +778,6 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
         { skipAuthPrompt: true, skipLicensePrompt: true }
       )
       .catch(() => {});
-    void loadLocalLibrary({ page: 1 }).then((cnt) => {
-      if (!autoCloudSyncTriedRef.current && cnt === 0) {
-        autoCloudSyncTriedRef.current = true;
-        void handleSyncCatalogFromCloud(true);
-      }
-    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -818,22 +799,27 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
   }, [localKind, localCategory, localDurFilter, localMinBpm, debouncedQuery]);
 
   useEffect(() => {
-    void loadLocalLibrary();
+    void loadLocalLibrary().then(count => {
+      if (!autoCloudSyncTriedRef.current && count === 0) {
+        autoCloudSyncTriedRef.current = true;
+        void handleSyncCatalogFromCloud(true);
+      }
+    });
   }, [loadLocalLibrary]);
 
   // Load cue points when active track changes
   useEffect(() => {
-    if (!activePlay?.id) {
-      setCuePoints([]);
-      return;
-    }
+    let stale = false;
+    setCuePoints([]);
+    if (!activePlay?.id || activePlay.id.startsWith("lx_preview_")) return;
     api
       .get<{ points?: number[] }>(`/api/v1/creation/audio-library/cues${qs({ trackId: activePlay.id })}`, {
         skipAuthPrompt: true,
         skipLicensePrompt: true,
       })
-      .then((res) => setCuePoints(res.points || []))
-      .catch(() => setCuePoints([]));
+      .then((res) => { if (!stale) setCuePoints(res.points || []); })
+      .catch(() => {});
+    return () => { stale = true; };
   }, [activePlay?.id]);
 
   // Native desktop capabilities listener (LX Music)
@@ -861,12 +847,14 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     const unsubCaps = onNativeCapabilities((next) => setNativeCaps(next));
     const unsubLaunch = onNativeAppLaunched((ev) => {
       if (ev.app !== "lx-music") return;
+      window.clearTimeout(launchTimer.current);
       setLaunchingLx(false);
     });
     const unsubSources = onDesktopMessage("lx_music_sources_closed", () => {
       /* 音源窗口关闭：无需提示 */
     });
     return () => {
+      window.clearTimeout(launchTimer.current);
       unsubCaps();
       unsubLaunch();
       unsubSources();
@@ -1339,79 +1327,6 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     }
   };
 
-  const invokeLxWithQuery = (query?: string, title?: string, artist?: string): boolean => {
-    if (!inShell) return false;
-    try {
-      return Boolean(openLxMusic(query, title, artist));
-    } catch {
-      return false;
-    }
-  };
-
-  const handlePlayInLxMusic = async (
-    title: string,
-    artist?: string,
-    trackKey?: string,
-    matchedPlayItem?: ActivePlayItem | null,
-    matchedQueue?: ActivePlayItem[]
-  ) => {
-    const key = trackKey || title;
-    const query = `${title} ${artist || ""}`.trim();
-
-    // 1. 若花花曲库已收录该曲目（streamV2Url / cloud streamUrl），零延迟立即在内置播放器开播！
-    // 曲库已收录：只在内置播放器播放，不再同时让洛雪后台播放（避免两路声音）
-    if (matchedPlayItem) {
-      startPlayback(matchedPlayItem, matchedQueue && matchedQueue.length > 0 ? matchedQueue : [matchedPlayItem]);
-      return;
-    }
-
-    // 未收录：桌面端交给洛雪在后台播放
-    const desktopLaunched = invokeLxWithQuery(query, title, artist || "");
-
-    setPlayingLxId(key);
-    try {
-      const res = await api.post<LxMusicPlayResp>(
-        "/api/v1/ecosystem/lx-music/play",
-        {
-          title,
-          artist: artist || "",
-          query,
-          skipLaunch: desktopLaunched,
-        },
-        { skipLicensePrompt: true }
-      );
-      const r = res?.result;
-      if (r?.message) {
-        toast.success(r.message);
-      } else {
-        toast.success(`正在播放「${title}」${desktopLaunched ? " · 已同步直连洛雪音乐" : ""}`);
-      }
-      // 仅当曲库未命中完整音轨时，使用在线 previewUrl 放入内置播放器试听
-      if (!desktopLaunched && r?.previewUrl) {
-        const previewItem: ActivePlayItem = {
-          sourceType: "local",
-          id: `lx_preview_${key}`,
-          title: r.matchedTrack || title,
-          subtitle: `${r.matchedArtist || artist || "洛雪/在线试听"} · 在线预览`,
-          sourceLabel: "🎵 洛雪联动试听",
-          streamUrl: r.previewUrl,
-          downloadName: `${safeName(r.matchedTrack || title, "lx_preview")}.m4a`,
-        };
-        startPlayback(previewItem, [previewItem]);
-      }
-    } catch (e) {
-      if (!matchedPlayItem && !desktopLaunched) {
-        toast.error(errMsg(e));
-      }
-    } finally {
-      setPlayingLxId("");
-    }
-  };
-
-  /* ==========================================================================
-     Trending Collect & Local Folder Scan & LX Music
-     ========================================================================== */
-
   const handleTriggerTrendCollect = async () => {
     setCollectingTrend(true);
     try {
@@ -1420,7 +1335,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
       } catch {
         await api.post("/api/v1/drama-intel/collect", {});
       }
-      toast.success("已刷新最新海内/海外短剧热门音乐榜单");
+      toast.info("已请求更新音乐榜单");
       await loadTrendingMusic();
     } catch (e) {
       toast.error(errMsg(e));
@@ -1471,23 +1386,26 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     await copyWithToast(it.fullPath, "浏览器模式已复制音频完整路径");
   };
 
-  const handleLaunchLx = async (searchHint?: string) => {
-    const query = (searchHint || globalQuery || "").trim();
-    if (query) {
-      await copyText(query);
-    }
+  const handleLaunchLx = async (title = "", artist = "") => {
+    if (launchingLx) return;
+    const query = [title, artist].filter(Boolean).join(" ").trim();
     if (inShell) {
-      setLaunchingLx(true);
-      // 「打开洛雪」只显示洛雪窗口，不自动播放；搜索词已复制，可直接粘贴
-      if (!invokeLxWithQuery(undefined)) {
-        setLaunchingLx(false);
-        toast.warning("洛雪音乐打开失败");
+      if (!openLxMusic(query, title, artist, { foreground: true })) {
+        toast.error("无法连接桌面端，请重新打开工具箱");
         return;
       }
-      toast.success(query ? `已打开洛雪音乐，「${query}」已复制可直接粘贴搜索` : "已打开洛雪音乐");
-      window.setTimeout(() => setLaunchingLx(false), 1800);
+      if (query) {
+        setActivePlay(null);
+        setPlaylist([]);
+      }
+      setLaunchingLx(true);
+      launchTimer.current = window.setTimeout(() => {
+        setLaunchingLx(false);
+        toast.warning("洛雪音乐未响应，请检查播放器安装位置");
+      }, 16000);
       return;
     }
+    if (query) await copyText(query);
     if (localMeta.localMode) {
       setLaunchingLx(true);
       try {
@@ -1546,10 +1464,12 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
      Derived View Models
      ========================================================================== */
 
+  const isPreview = !!activePlay?.id.startsWith("lx_preview_");
   const activeWaveformTrack: WaveformTrack | null = useMemo(() => {
     if (!activePlay) return null;
     return {
-      id: activePlay.id,
+      id: activePlay.sourceType + ":" + activePlay.id,
+      preview: isPreview,
       title: activePlay.title,
       subtitle: activePlay.subtitle,
       sourceLabel: activePlay.sourceLabel,
@@ -1582,12 +1502,22 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
     });
   }, [jyResp.drafts, jyResp.localMode]);
 
+  const previewItem = (m: TrendingMusicItem): ActivePlayItem | null =>
+    m.previewUrl?.startsWith("/api/v1/drama-intel/music/preview?") ? {
+      sourceType: "local", id: "lx_preview_" + m.id, title: m.title, subtitle: m.artist,
+      sourceLabel: "Apple Music 试听", streamUrl: m.previewUrl, downloadName: "",
+    } : null;
+
   const matchedTrendingQueue = useMemo(() => {
     const q: ActivePlayItem[] = [];
     for (const m of trendItems) {
       const hit = trendMatches[m.id];
       if (hit?.matched && hit.cloudTrack) q.push(cloudTrackToPlayItem(hit.cloudTrack));
       else if (hit?.matched && hit.localTrack) q.push(localTrackToPlayItem(hit.localTrack));
+      else {
+        const preview = previewItem(m);
+        if (preview) q.push(preview);
+      }
     }
     return q;
   }, [trendItems, trendMatches]);
@@ -1613,7 +1543,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                   <h1 className={al.headerTitle}>{tool.name}</h1>
                 </div>
                 <div className={al.headerSub}>
-                  云端全员共享曲库 + 海内/海外爆款短剧热曲汇总 + 无损直连剪映草稿音轨 + HTTP 206 极速试听
+                  国内外音乐榜单 · 云端共享曲库 · 本地音效 · 剪映草稿直连
                 </div>
               </div>
             </div>
@@ -1789,8 +1719,8 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                 onChange={setTrendMarket}
                 items={[
                   { value: "all", label: "全部热门" },
-                  { value: "domestic", label: "🇨🇳 国内短剧热曲" },
-                  { value: "overseas", label: "🌍 海外短剧爆款音乐" },
+                  { value: "domestic", label: "🇨🇳 国内热歌" },
+                  { value: "overseas", label: "🌍 海外热歌" },
                 ]}
               />
               <Segmented<TrendingPeriod>
@@ -1834,7 +1764,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             </div>
             <span className={al.spacer} />
             <span className="hh-xs hh-subtle">
-              共汇总 {trendItems.length} 首爆款剧集音乐 · 单击任意卡片即刻试听并直连洛雪播放
+              共 {trendItems.length} 首 · 单击试听，洛雪音乐在独立窗口打开
             </span>
           </div>
 
@@ -1866,8 +1796,13 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                   : isLocalHit && match?.localTrack
                     ? localTrackToPlayItem(match.localTrack)
                     : null;
+                const playTrend = () => {
+                  const item = matchedPlayItem || previewItem(m);
+                  if (item) startPlayback(item, matchedTrendingQueue);
+                  else toast.info("该歌曲暂无试听，请打开洛雪搜索");
+                };
                 const isCardActive = Boolean(
-                  (matchedPlayItem && activePlay?.id === matchedPlayItem.id) ||
+                  (matchedPlayItem && activePlay?.sourceType === matchedPlayItem.sourceType && activePlay.id === matchedPlayItem.id) ||
                     activePlay?.id === `lx_preview_${m.id}`
                 );
                 const rankCls =
@@ -1878,7 +1813,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                     key={m.id}
                     draggable={Boolean(matchedPlayItem)}
                     onClick={() =>
-                      void handlePlayInLxMusic(m.title, m.artist, m.id, matchedPlayItem, matchedTrendingQueue)
+                      playTrend()
                     }
                     onDragStart={(e) => {
                       if (!matchedPlayItem) return;
@@ -1897,7 +1832,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                       });
                     }}
                     style={{ cursor: "pointer" }}
-                    title="单击立即试听并直连洛雪播放；已收录曲目可按住直接拖入剪映或桌面"
+                    title="单击试听；已收录曲目可按住直接拖入剪映或桌面"
                     className={`${al.trendCard} ${isCardActive ? al.trendCardActive : ""} ${matchedPlayItem ? al.dragRow : ""}`}
                   >
                     <div className={al.trendHead}>
@@ -1940,12 +1875,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                         </div>
                       </div>
 
-                      <div className={al.heatBox}>
-                        <span className={al.heatNum}>{m.heatDisplay || `${m.heatScore.toFixed(1)}W`}</span>
-                        <span className={m.growthPct >= 0 ? al.growthUp : al.growthDown}>
-                          {m.growthPct >= 0 ? `+${m.growthPct.toFixed(1)}%` : `${m.growthPct.toFixed(1)}%`}
-                        </span>
-                      </div>
+                      <span className="hh-xs hh-subtle">{m.sourceName}</span>
                     </div>
 
                     {/* Linked Hot Dramas */}
@@ -1963,7 +1893,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                     )}
 
                     {/* Beat Drop & BPM Callout */}
-                    <div className={al.dropCallout}>
+                    {(m.dropHookHint || m.bpm || m.durationSec || m.plotScenes?.length) ? <div className={al.dropCallout}>
                       <span className={al.dropHintText}>
                         <Zap size={13} />
                         <span>{m.dropHookHint || (m.plotScenes || []).join(" / ") || "适合高潮卡点与情绪转场"}</span>
@@ -1973,7 +1903,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                         {m.bpm > 0 && m.durationSec > 0 ? " · " : ""}
                         {m.durationSec > 0 ? fmtDuration(m.durationSec) : ""}
                       </span>
-                    </div>
+                    </div> : null}
 
                     {/* Smart Linked Footer */}
                     <div className={al.trendFoot} onClick={(e) => e.stopPropagation()}>
@@ -1982,7 +1912,7 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                           {isCloudHit ? "曲库已收录 · 秒播可拖拽" : "本地库已收录 · 秒播可拖拽"}
                         </Badge>
                       ) : (
-                        <span className="hh-xs hh-subtle">单击即听 · 一键拉起洛雪直播全曲</span>
+                        <span className="hh-xs hh-subtle">{previewItem(m) ? "单击试听 · 完整曲目可在洛雪搜索" : "暂无试听 · 可在洛雪搜索"}</span>
                       )}
 
                       <div className={al.trendActions}>
@@ -1990,9 +1920,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                           size="sm"
                           variant="primary"
                           icon={<Play size={12} />}
-                          loading={playingLxId === m.id}
+                          disabled={!matchedPlayItem && !previewItem(m)}
                           onClick={() =>
-                            void handlePlayInLxMusic(m.title, m.artist, m.id, matchedPlayItem, matchedTrendingQueue)
+                            playTrend()
                           }
                         >
                           立即听歌
@@ -2001,12 +1931,10 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                           size="sm"
                           variant="soft"
                           icon={<Music size={12} />}
-                          loading={playingLxId === m.id}
-                          onClick={() =>
-                            void handlePlayInLxMusic(m.title, m.artist, m.id, matchedPlayItem, matchedTrendingQueue)
-                          }
+                          loading={launchingLx}
+                          onClick={() => void handleLaunchLx(m.title, m.artist)}
                         >
-                          洛雪直播
+                          洛雪音乐
                         </Button>
                         {matchedPlayItem ? (
                           <>
@@ -2365,17 +2293,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                                 </IconButton>
                                 <IconButton
                                   size="sm"
-                                  label="洛雪直播"
-                                  disabled={playingLxId === it.id}
-                                  onClick={() =>
-                                    void handlePlayInLxMusic(
-                                      it.title,
-                                      it.artist,
-                                      it.id,
-                                      cloudTrackToPlayItem(it),
-                                      cloudItems.map(cloudTrackToPlayItem)
-                                    )
-                                  }
+                                  label="洛雪音乐"
+                                  disabled={launchingLx}
+                                  onClick={() => void handleLaunchLx(it.title, it.artist)}
                                 >
                                   <Music size={13} />
                                 </IconButton>
@@ -2679,17 +2599,9 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
                                 </a>
                                 <IconButton
                                   size="sm"
-                                  label="洛雪直播"
-                                  disabled={playingLxId === it.id}
-                                  onClick={() =>
-                                    void handlePlayInLxMusic(
-                                      it.name,
-                                      "",
-                                      it.id,
-                                      localTrackToPlayItem(it),
-                                      localItems.map(localTrackToPlayItem)
-                                    )
-                                  }
+                                  label="洛雪音乐"
+                                  disabled={launchingLx}
+                                  onClick={() => void handleLaunchLx(it.name)}
                                 >
                                   <Music size={13} />
                                 </IconButton>
@@ -2904,17 +2816,17 @@ export default function AudioLibrary({ tool }: ToolPageProps) {
             playToken={playToken}
             height={72}
             cuePoints={cuePoints}
-            onAddCue={handleAddCue}
+            onAddCue={isPreview ? undefined : handleAddCue}
             onRemoveCue={handleRemoveCue}
             onPlayingChange={setIsPlaying}
             hasPrev={currentIdx > 0}
             hasNext={currentIdx >= 0 && currentIdx < playlist.length - 1}
             onPrev={handlePrevTrack}
             onNext={handleNextTrack}
-            onDownload={activePlay ? () => void handleDownloadActive() : undefined}
-            emptyLabel="点击上方任意热门短剧配乐、云端曲库或音效即可 100ms 边下边播"
+            onDownload={activePlay && !isPreview ? () => void handleDownloadActive() : undefined}
+            emptyLabel="选择歌曲或音效开始试听"
             extraActions={
-              activePlay ? (
+              activePlay && !isPreview ? (
                 <Button
                   size="sm"
                   variant="primary"

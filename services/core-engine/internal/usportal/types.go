@@ -375,6 +375,8 @@ type PortalOrderMeta struct {
 
 // SiteConfig stores editable US-server portal configuration.
 type SiteConfig struct {
+	FilmSources            string    `json:"filmSources"`
+	MusicSources           string    `json:"musicSources"`
 	SiteName               string    `json:"siteName"`
 	Subtitle               string    `json:"subtitle"`
 	Announcement           string    `json:"announcement"`

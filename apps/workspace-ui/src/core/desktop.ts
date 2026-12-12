@@ -362,6 +362,26 @@ export function measureElementBounds(el: HTMLElement): NativeOverlayBounds {
   };
 }
 
+export function measure831Bounds(el: HTMLElement): NativeOverlayBounds {
+  const bounds = measureElementBounds(el);
+  const dock = document.querySelector<HTMLElement>(".hh-dock2-zone");
+  if (!dock || !dock.offsetHeight) return bounds;
+  const rect = dock.getBoundingClientRect();
+  const stage = el.getBoundingClientRect();
+  if (rect.right <= stage.left || rect.left >= stage.right) return bounds;
+  const bottom = Number.parseFloat(getComputedStyle(dock).bottom) || 0;
+  const dockTop = dock.classList.contains("is-hidden")
+    ? rect.top
+    : Math.min(rect.top, window.innerHeight - bottom - rect.height);
+  const trigger = document.querySelector(".hh-dock2-trigger");
+  const limit = Math.min(dockTop - 6, trigger?.getBoundingClientRect().top ?? window.innerHeight);
+  if (stage.bottom > limit) {
+    bounds.height = Math.max(0, Math.floor(limit * bounds.dpr) - bounds.y);
+    bounds.cssHeight = Math.max(0, Math.floor(limit) - bounds.cssY);
+  }
+  return bounds;
+}
+
 export interface YingceSessionBridgeContext {
   token?: string;
   userId?: string;
@@ -416,7 +436,7 @@ export function open831Browser(
   if (!isInDesktopShell()) return false;
   const safeMode = mode === "window" ? "window" : "dock";
   const safeUrl = String(url || DEFAULT_831_URL).trim() || DEFAULT_831_URL;
-  const bounds = safeMode === "dock" && el ? measureElementBounds(el) : null;
+  const bounds = safeMode === "dock" && el ? measure831Bounds(el) : null;
   return postDesktopShellMessage({
     type: "open_831_browser",
     action: "open_831_browser",
@@ -432,7 +452,7 @@ export function updateOverlayBounds(
   el: HTMLElement | null
 ): boolean {
   if (!isInDesktopShell() || !el) return false;
-  const bounds = measureElementBounds(el);
+  const bounds = target === "browser831" ? measure831Bounds(el) : measureElementBounds(el);
   if (bounds.width < 20 || bounds.height < 20) return false;
   return postDesktopShellMessage({
     type: "update_overlay_bounds",
@@ -473,8 +493,9 @@ export function openLxMusic(query?: string, title?: string, artist?: string, opt
       query: cleanQuery,
       title: cleanTitle || cleanQuery,
       artist: cleanArtist,
-      autoPlay: true,
-      foreground: Boolean(opts?.foreground),
+      play: !!cleanQuery,
+      autoPlay: !!cleanQuery,
+      foreground: opts?.foreground ?? !cleanQuery,
     });
   }
   if (cleanQuery && typeof window !== "undefined") {

@@ -320,6 +320,8 @@
               <div class="form-row-2">
                 <div class="field"><label for="siteCfgWinUrl">Windows 安装包默认下载路径</label><input id="siteCfgWinUrl" class="input" /></div>
                 <div class="field"><label for="siteCfgMacUrl">macOS 安装包下载路径</label><input id="siteCfgMacUrl" class="input" /></div>
+                <div class="field" style="grid-column:1/-1"><label for="siteFilmSources">花花影视 · CMS 片源（公开 JSON，按优先顺序填写，留空恢复本机片源）</label><textarea class="input" id="siteFilmSources" rows="5" style="height:auto" placeholder='[{"Name":"站点名","Url":"https://example.com/api.php/provide/vod/","Kind":"cms"}]'></textarea></div>
+                <div class="field" style="grid-column:1/-1"><label for="siteMusicSources">洛雪音乐 · 已安装音源 ID（逗号分隔，留空恢复默认，重启播放器生效）</label><input class="input" id="siteMusicSources" placeholder="changqing,flower,grass,huanyin,huibq,ikun,juhe,lx,qdy,sixyin" /></div>
               </div>
               <div class="switch-strip">
                 <label class="check-pill"><input type="checkbox" id="siteCfgAllowReg" /> 开放新用户自由注册（账号/手机/Google）</label>

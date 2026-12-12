@@ -266,6 +266,10 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
   }
 
   if (!ready) {
+    const selectedDir = installDir.replace(/[\\/]+$/, "");
+    const displayDir = selectedDir
+      ? /[\\/]HuahuaComponents$/i.test(selectedDir) ? selectedDir : `${selectedDir}\\HuahuaComponents`
+      : install?.defaultDir || "默认位置";
     return (
       <Page width="full" className={v.page}>
         <PageHeader icon={<tool.Icon />} title={tool.name} />
@@ -294,12 +298,12 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
             ) : probe !== null ? (
               <>
                 {install?.state === "error" && <div className={v.err}>{install.message}</div>}
-                {probe.available && !probe.pythonPath && <div className={v.err}>当前组件版本过旧，请重新安装</div>}
+                {probe.available && !probe.pythonPath && <div className={v.err}>现有组件缺少内置 Python，请安装兼容版本</div>}
                 <div className={v.installBox}>
                   <div className={v.installLabel}>安装位置</div>
                   <div className={v.installRow}>
-                    <span className={v.installPath} title={installDir || install?.defaultDir || ""}>
-                      {installDir ? `${installDir}\\HuahuaComponents` : install?.defaultDir || "默认位置"}
+                    <span className={v.installPath} title={displayDir}>
+                      {displayDir}
                     </span>
                     <Button size="sm" icon={<FolderOpen size={13} />} onClick={() => void chooseInstallDir()}>
                       更换
@@ -503,6 +507,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
             })}
           </ul>
         )}
+        {job?.state === "running" && job.message && <div className={v.muted}>{job.message}</div>}
         {job?.state === "error" && job.message && <div className={v.err}>{job.message}</div>}
         {job && job.state !== "running" && job.items.some((x) => x.state === "done") && (
           <div className={v.listFoot}>

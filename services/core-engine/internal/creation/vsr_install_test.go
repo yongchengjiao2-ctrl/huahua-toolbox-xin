@@ -7,22 +7,41 @@ import (
 	"testing"
 )
 
-func TestPickVSRAssets_VolumesAndSingle(t *testing.T) {
-	rels := []ghRelease{{TagName: "1.4.0", Assets: []ghAsset{
-		{Name: "vsr-v1.4.0-windows-nvidia-cuda-11.8.7z.002"},
-		{Name: "vsr-v1.4.0-windows-nvidia-cuda-11.8.7z.001"},
-		{Name: "vsr-v1.4.0-windows-cpu.7z"},
-		{Name: "vsr-v1.4.0-windows-directml.7z.sha256"},
-	}}}
-	tag, parts := pickVSRAssets(rels, "nvidia-cuda-11.8")
-	if tag != "1.4.0" || len(parts) != 2 || parts[0].Name != "vsr-v1.4.0-windows-nvidia-cuda-11.8.7z.001" {
-		t.Fatalf("volumes: %s %+v", tag, parts)
+func TestVSRPinnedAssets(t *testing.T) {
+	for _, variant := range vsrVariants {
+		parts := vsrAssets(variant)
+		if len(parts) == 0 {
+			t.Fatal(variant)
+		}
+		for _, asset := range parts {
+			if len(asset.SHA256) != 64 || asset.Size <= 0 || asset.Name == "" {
+				t.Fatal(asset)
+			}
+		}
 	}
-	if _, parts := pickVSRAssets(rels, "cpu"); len(parts) != 1 {
-		t.Fatalf("single: %+v", parts)
+	parts := vsrAssets("nvidia-cuda-11.8")
+	if len(parts) != 3 || parts[0].Name != "vsr-v1.1.1-windows-nvidia-cuda-11.8.7z.001" || parts[2].Name != "vsr-v1.1.1-windows-nvidia-cuda-11.8.7z.003" {
+		t.Fatal(parts)
 	}
-	if _, parts := pickVSRAssets(rels, "directml"); len(parts) != 0 {
-		t.Fatalf("sha256 must not match: %+v", parts)
+	if parts := vsrAssets("directml"); len(parts) != 1 || parts[0].Name != "vsr-v1.1.1-windows-directml.7z" {
+		t.Fatal(parts)
+	}
+}
+
+func TestVSRResourcesLayout(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "resources")
+	py := filepath.Join(base, "Python", "python.exe")
+	for _, path := range []string{filepath.Join(root, "gui.py"), py} {
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if found := findVSRAppRoot(base); found != root || findVSRPython(found) != py {
+		t.Fatalf("root=%s python=%s", found, findVSRPython(found))
 	}
 }
 

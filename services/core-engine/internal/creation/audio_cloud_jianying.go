@@ -1205,15 +1205,16 @@ type TrendingMatchResult struct {
 	LocalTrack *AudioLibraryItem `json:"localTrack,omitempty"`
 }
 
+var bpmSuffix = regexp.MustCompile("(?i)[ _-]+[0-9]{2,3} *bpm$")
+var matchReplacer = strings.NewReplacer(
+	" ", "", "\t", "", "-", "", "_", "", "—", "", "·", "",
+	"(", "", ")", "", "（", "", "）", "", "《", "", "》", "",
+	"[", "", "]", "", "【", "", "】", "", "：", "", ":", "",
+	"！", "", "!", "", "？", "", "?", "", ",", "", "，", "",
+)
+
 func normalizeMatchNeedle(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
-	replacer := strings.NewReplacer(
-		" ", "", "\t", "", "-", "", "_", "", "—", "", "·", "",
-		"(", "", ")", "", "（", "", "）", "", "《", "", "》", "",
-		"[", "", "]", "", "【", "", "】", "", "：", "", ":", "",
-		"！", "", "!", "", "？", "", "?", "", ",", "", "，", "",
-	)
-	return replacer.Replace(s)
+	return matchReplacer.Replace(strings.ToLower(strings.TrimSpace(s)))
 }
 
 // MatchTrendingTracks quickly cross-matches trending domestic/overseas drama BGM titles
@@ -1243,68 +1244,54 @@ func (s *Service) MatchTrendingTracksForActor(inputs []TrendingMatchInput, calle
 		}
 	}
 
-	type normCloud struct {
-		idx   int
-		title string
-		blob  string
+	type trackKey struct{ title, artist string }
+	requested := make(map[trackKey][]string)
+	for _, inp := range inputs {
+		name := normalizeMatchNeedle(inp.Title)
+		id := strings.TrimSpace(inp.ID)
+		if id == "" {
+			id = strings.TrimSpace(inp.Title)
+		}
+		if name == "" || id == "" {
+			continue
+		}
+		key := trackKey{name, normalizeMatchNeedle(inp.Artist)}
+		requested[key] = append(requested[key], id)
 	}
-	normClouds := make([]normCloud, len(cloudItems))
-	for i, c := range cloudItems {
-		normClouds[i] = normCloud{
-			idx:   i,
-			title: normalizeMatchNeedle(c.Title),
-			blob:  normalizeMatchNeedle(c.Title + " " + c.Artist + " " + c.DramaRef + " " + strings.Join(c.Tags, " ")),
+	match := func(key trackKey, result TrendingMatchResult) {
+		for _, id := range requested[key] {
+			out[id] = result
+		}
+		delete(requested, key)
+	}
+	for i := range cloudItems {
+		tr := &cloudItems[i]
+		name := normalizeMatchNeedle(bpmSuffix.ReplaceAllString(tr.Title, ""))
+		result := TrendingMatchResult{Matched: true, SourceType: "cloud", CloudTrack: tr}
+		match(trackKey{name, normalizeMatchNeedle(tr.Artist)}, result)
+		match(trackKey{name, ""}, result)
+	}
+	if len(requested) == 0 {
+		return out
+	}
+	names := make(map[string]trackKey)
+	for key := range requested {
+		if key.artist == "" {
+			names[key.title] = key
+		} else {
+			names[key.artist+key.title] = key
+			names[key.title+key.artist] = key
 		}
 	}
-
 	s.ensureLocalAudioIndexLoaded()
 	s.audioMu.RLock()
-	localItems := s.indexedItems
-	for _, inp := range inputs {
-		key := strings.TrimSpace(inp.ID)
-		if key == "" {
-			key = strings.TrimSpace(inp.Title)
-		}
-		if key == "" {
-			continue
-		}
-		needle := normalizeMatchNeedle(inp.Title)
-		if len([]rune(needle)) < 2 {
-			continue
-		}
-
-		// 1. Prioritize Cloud Shared Library (always online & downloadable for all users)
-		var matchedCloud *CloudAudioTrack
-		for _, nc := range normClouds {
-			if nc.title == "" {
-				continue
-			}
-			if nc.title == needle || strings.Contains(nc.title, needle) || (len([]rune(nc.title)) >= 2 && strings.Contains(needle, nc.title)) || strings.Contains(nc.blob, needle) {
-				cp := cloudItems[nc.idx]
-				matchedCloud = &cp
-				break
-			}
-		}
-		if matchedCloud != nil {
-			out[key] = TrendingMatchResult{
-				Matched:    true,
-				SourceType: "cloud",
-				CloudTrack: matchedCloud,
-			}
-			continue
-		}
-
-		// 2. Fallback to Local 26,942+ Audio Index
-		lowTitle := strings.ToLower(strings.TrimSpace(inp.Title))
-		for i := range localItems {
-			it := &localItems[i]
-			if strings.Contains(it.searchBlob, lowTitle) || strings.Contains(normalizeMatchNeedle(it.Name), needle) {
-				cp := *it
-				out[key] = TrendingMatchResult{
-					Matched:    true,
-					SourceType: "local",
-					LocalTrack: &cp,
-				}
+	for i := range s.indexedItems {
+		it := &s.indexedItems[i]
+		name := normalizeMatchNeedle(bpmSuffix.ReplaceAllString(it.Name, ""))
+		if key, ok := names[name]; ok {
+			cp := *it
+			match(key, TrendingMatchResult{Matched: true, SourceType: "local", LocalTrack: &cp})
+			if len(requested) == 0 {
 				break
 			}
 		}

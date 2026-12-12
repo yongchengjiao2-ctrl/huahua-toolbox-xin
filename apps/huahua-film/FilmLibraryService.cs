@@ -43,6 +43,24 @@ internal sealed class FilmLibraryService : IDisposable
         if (Regex.IsMatch(id ?? "", @"^\d+$")) url += "&ids=" + id;
         return ParsePage(await Json(url,cancellation));
     }
+    internal async Task<bool> CanOpenPlaylist(string url, System.Threading.CancellationToken token)
+    {
+        if (!new Uri(url).AbsolutePath.EndsWith(".m3u8",StringComparison.OrdinalIgnoreCase)) return true;
+        using var request = new HttpRequestMessage(HttpMethod.Get,url);
+        request.Headers.UserAgent.ParseAdd("Mozilla/5.0");
+        using var response = await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token);
+        if (!response.IsSuccessStatusCode) return false;
+        using var stream = await response.Content.ReadAsStreamAsync();
+        using var registration = token.Register(stream.Dispose);
+        var prefix = new byte[16];
+        int count = 0;
+        while (count < prefix.Length) {
+            int n = await stream.ReadAsync(prefix,count,prefix.Length-count,token);
+            if (n == 0) break;
+            count += n;
+        }
+        return System.Text.Encoding.UTF8.GetString(prefix,0,count).TrimStart('\uFEFF',' ','\r','\n').StartsWith("#EXTM3U",StringComparison.Ordinal);
+    }
     internal static FilmPage ParsePage(Dictionary<string, object> data)
     {
         var result = new FilmPage();

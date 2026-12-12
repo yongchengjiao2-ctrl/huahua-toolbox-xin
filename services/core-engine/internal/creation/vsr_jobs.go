@@ -3,6 +3,7 @@ package creation
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -60,8 +61,10 @@ var (
 	vsrBatchCancel context.CancelFunc
 )
 
-// vsrRunnerScript is written next to VSR's gui.py and drives backend.main.SubtitleRemover.
-const vsrRunnerScript = `# -*- coding: utf-8 -*-
+//go:embed vsr_legacy.py
+var vsrLegacy string
+
+var vsrRunnerScript = vsrLegacy + `
 # 花花工具箱 · VSR 批处理入口（自动生成，请勿修改）
 import os, sys, json, multiprocessing
 
@@ -75,7 +78,13 @@ def main():
     root = os.path.dirname(os.path.abspath(__file__))
     os.chdir(root)
     sys.path.insert(0, root)
+    sys.argv = sys.argv[:1]
     from backend import main as bm
+    detector = None
+    lama = None
+    if hasattr(bm, "VideoInpaint") and not hasattr(bm.SubtitleRemover, "add_progress_listener"):
+        bm.VideoInpaint = bounded_painter(bm.VideoInpaint)
+        bm.LamaInpaint = bounded_painter(bm.LamaInpaint, single=True)
     for i, item in enumerate(job.get("items", [])):
         emit(event="start", index=i)
         try:
@@ -99,11 +108,67 @@ def main():
                 if v != last[0]:
                     last[0] = v
                     emit(event="progress", index=i, progress=v)
-            sr.add_progress_listener(on_progress)
-            sr.run()
+            if hasattr(sr, "add_progress_listener"):
+                sr.add_progress_listener(on_progress)
+            else:
+                sr.video_out_name = sr.video_out_path
+                if areas:
+                    sr.sub_area = sr.sub_detector.sub_area = (min(a[0] for a in areas), max(a[1] for a in areas), min(a[2] for a in areas), max(a[3] for a in areas))
+                cfg = job.get("settings") or {}
+                mode = cfg.get("Main.InpaintMode", "sttn-auto").replace("-auto","")
+                import torch
+                if not torch.cuda.is_available():
+                    torch.set_flush_denormal(True)
+                    torch.set_num_threads(min(4, os.cpu_count() or 1))
+                cpu_fine = mode == "propainter" and not (torch.cuda.is_available() and torch.backends.cudnn.is_available())
+                if cpu_fine:
+                    mode = "lama"
+                    emit(event="notice", index=i, message="当前设备无法使用 CUDA 精细模式，已切换到 CPU 逐帧修补，耗时会更长")
+                bm.config.MODE = bm.config.InpaintMode(mode)
+                bm.config.STTN_SKIP_DETECTION = bool(areas)
+                bm.config.SUBTITLE_AREA_DEVIATION_PIXEL = cfg.get("Main.SubtitleAreaDeviationPixel", 10)
+                bm.config.STTN_MAX_LOAD_NUM = cfg.get("Sttn.MaxLoadNum", 50)
+                bm.config.STTN_NEIGHBOR_STRIDE = cfg.get("Sttn.NeighborStride", 5)
+                bm.config.STTN_REFERENCE_LENGTH = cfg.get("Sttn.ReferenceLength", 10)
+                bm.config.PROPAINTER_MAX_LOAD_NUM = min(8, cfg.get("ProPainter.MaxLoadNum", 50))
+                if mode == "propainter":
+                    sr.sub_detector.split_range_by_scene = bounded_ranges(sr.sub_detector.split_range_by_scene)
+                if mode in ("propainter", "lama"):
+                    if lama is None:
+                        lama = load_lama(bm.LamaInpaint, bm.config, cpu=cpu_fine or mode == "propainter")
+                    sr.lama_inpaint = lama
+                if mode == "lama":
+                    sr.video_writer = ProgressWriter(sr.video_writer, sr.frame_count, on_progress)
+                if mode != "sttn" or not areas:
+                    if detector is None:
+                        detector = prepare_detector(bm.config)
+                    sr.sub_detector.text_detector = detector
+                    detect = sr.sub_detector.detect_subtitle
+                    count = [0]
+                    def track(frame):
+                        count[0] += 1
+                        on_progress(50 * count[0] / max(1, sr.frame_count), False)
+                        if sr.sub_area and getattr(detector, "hh_cpu", False):
+                            return detect_region(detect, frame, sr.sub_area)
+                        return detect(frame)
+                    sr.sub_detector.detect_subtitle = track
+                original = sr.update_progress
+                def progress(*args, **kwargs):
+                    original(*args, **kwargs)
+                    on_progress(sr.progress_total, False)
+                sr.update_progress = progress
+            try:
+                sr.run()
+            finally:
+                if hasattr(sr, "video_cap"):
+                    sr.video_cap.release()
+                if hasattr(sr, "video_writer"):
+                    sr.video_writer.release()
+            if not os.path.isfile(sr.video_out_path) or not os.path.getsize(sr.video_out_path):
+                raise RuntimeError("去字幕未生成有效文件")
             emit(event="done", index=i, output=sr.video_out_path)
         except Exception as e:
-            emit(event="error", index=i, message=str(e)[:300])
+            emit(event="error", index=i, message=(str(e).strip() or type(e).__name__)[-400:])
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
@@ -241,6 +306,11 @@ func (s *Service) StartVSRJob(req VSRRunRequest) (*VSRJob, error) {
 	}
 	jobFile := filepath.Join(os.TempDir(), fmt.Sprintf("huahua-vsr-job-%d.json", time.Now().UnixNano()))
 	payload := map[string]any{"items": items, "areas": areas}
+	for _, preset := range VSRPresets {
+		if preset.ID == req.PresetID {
+			payload["settings"] = preset.Values
+		}
+	}
 	raw, _ := json.Marshal(payload)
 	if err := os.WriteFile(jobFile, raw, 0o600); err != nil {
 		return nil, fmt.Errorf("写入任务文件失败：%v", err)
@@ -299,7 +369,7 @@ func (s *Service) runVSRJob(ctx context.Context, cancel context.CancelFunc, py, 
 
 	cmd := exec.CommandContext(ctx, py, "-X", "utf8", script, jobFile)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUNBUFFERED=1")
+	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUNBUFFERED=1", "QPT_MODE=Running", "NO_ALBUMENTATIONS_UPDATE=1")
 	applyVSRHiddenAttrs(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -336,9 +406,11 @@ func (s *Service) runVSRJob(ctx context.Context, cancel context.CancelFunc, py, 
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	for sc.Scan() {
 		line := sc.Text()
-		if !strings.HasPrefix(line, "HHVSR ") {
+		pos := strings.Index(line, "HHVSR ")
+		if pos < 0 {
 			continue
 		}
+		line = line[pos:]
 		var ev struct {
 			Event    string `json:"event"`
 			Index    int    `json:"index"`
@@ -358,6 +430,9 @@ func (s *Service) runVSRJob(ctx context.Context, cancel context.CancelFunc, py, 
 			case "start":
 				it.State = "running"
 				it.Progress = 0
+				j.Message = ""
+			case "notice":
+				j.Message = ev.Message
 			case "progress":
 				it.State = "running"
 				if ev.Progress >= 0 && ev.Progress <= 100 {
@@ -398,6 +473,10 @@ func (s *Service) runVSRJob(ctx context.Context, cancel context.CancelFunc, py, 
 	if snap != nil {
 		for _, it := range snap.Items {
 			if it.State != "done" {
+				if it.Message != "" {
+					finish("error", filepath.Base(it.Input)+"："+it.Message)
+					return
+				}
 				state = "error"
 				break
 			}

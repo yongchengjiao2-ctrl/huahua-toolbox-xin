@@ -10,9 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -122,41 +120,10 @@ func vsrComponentsBase(s *Service) string {
 }
 
 type ghAsset struct {
-	Name string `json:"name"`
-	URL  string `json:"browser_download_url"`
-	Size int64  `json:"size"`
-}
-
-type ghRelease struct {
-	TagName string    `json:"tag_name"`
-	Assets  []ghAsset `json:"assets"`
-}
-
-var vsrPartRe = regexp.MustCompile(`\.7z(\.(\d{3}))?$`)
-
-// pickVSRAssets returns the asset (or ordered volume list) for a variant.
-func pickVSRAssets(rels []ghRelease, variant string) (string, []ghAsset) {
-	needle := "-windows-" + variant + ".7z"
-	for _, rel := range rels {
-		var parts []ghAsset
-		for _, a := range rel.Assets {
-			if strings.Contains(a.Name, needle) && vsrPartRe.MatchString(a.Name) {
-				parts = append(parts, a)
-			}
-		}
-		if len(parts) == 0 {
-			continue
-		}
-		// Prefer a single .7z when present, otherwise ordered .7z.001/.002...
-		for _, p := range parts {
-			if strings.HasSuffix(p.Name, ".7z") {
-				return rel.TagName, []ghAsset{p}
-			}
-		}
-		sort.Slice(parts, func(i, j int) bool { return parts[i].Name < parts[j].Name })
-		return rel.TagName, parts
-	}
-	return "", nil
+	SHA256 string
+	Name   string `json:"name"`
+	URL    string `json:"browser_download_url"`
+	Size   int64  `json:"size"`
 }
 
 func vsrMirror(u string) string {
@@ -233,27 +200,10 @@ func (s *Service) CancelVSRInstall() VSRInstallStatus {
 }
 
 func (s *Service) runVSRInstall(ctx context.Context, variant, base string) (string, error) {
-	client := &http.Client{Timeout: 0}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/"+vsrUpstreamRepo+"/releases?per_page=15", nil)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "huahua-toolbox")
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("无法连接 GitHub：%v", err)
-	}
-	var rels []ghRelease
-	err = json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&rels)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || err != nil {
-		return "", fmt.Errorf("读取 VSR 版本列表失败（HTTP %d）", resp.StatusCode)
-	}
-	tag, parts := pickVSRAssets(rels, variant)
-	if len(parts) == 0 && variant != "cpu" {
-		variant = "cpu"
-		tag, parts = pickVSRAssets(rels, variant)
-	}
+	client := &http.Client{}
+	tag, parts := vsrTag, vsrAssets(variant)
 	if len(parts) == 0 {
-		return "", errors.New("未找到可用的 VSR Windows 安装包")
+		return "", errors.New("未找到兼容的去字幕组件")
 	}
 	var total int64
 	for _, p := range parts {
@@ -275,7 +225,14 @@ func (s *Service) runVSRInstall(ctx context.Context, variant, base string) (stri
 	var files []string
 	for _, p := range parts {
 		dst := filepath.Join(dlDir, p.Name)
-		if err := downloadResumable(ctx, client, vsrMirror(p.URL), dst, p.Size, func(n int64) {
+		vsrSetStatus(func(st *VSRInstallStatus) { st.Message = "正在下载并校验 " + p.Name })
+		cache := filepath.Join(vsrComponentsBase(s), "_downloads", p.Name)
+		if !strings.EqualFold(cache, dst) {
+			if err := reuseVSRCache(ctx, cache, dst, p); err != nil {
+				return "", err
+			}
+		}
+		if err := downloadVSR(ctx, client, p, dst, vsrSources(p), func(n int64) {
 			vsrSetStatus(func(st *VSRInstallStatus) { st.BytesDone = done + n })
 		}); err != nil {
 			return "", fmt.Errorf("下载 %s 失败：%v", p.Name, err)
@@ -288,6 +245,7 @@ func (s *Service) runVSRInstall(ctx context.Context, variant, base string) (stri
 		st.State = "extracting"
 		st.Message = "正在解压"
 		st.BytesDone = 0
+		st.Progress = 0
 	})
 	target := filepath.Join(base, "vsr-"+strings.TrimPrefix(tag, "v")+"-"+variant)
 	tmp := target + ".partial"
@@ -297,7 +255,19 @@ func (s *Service) runVSRInstall(ctx context.Context, variant, base string) (stri
 	}); err != nil {
 		return "", fmt.Errorf("解压失败：%v", err)
 	}
-	_ = os.RemoveAll(target)
+	app := findVSRAppRoot(tmp)
+	if app == "" || findVSRPython(app) == "" {
+		return "", errors.New("安装包缺少 gui.py 或 Python，已保留原组件")
+	}
+	if err := prepareVSR(ctx, app, variant); err != nil {
+		return "", err
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if _, err := os.Stat(target); err == nil {
+		target += "-" + randHex(4)
+	}
 	if err := os.Rename(tmp, target); err != nil {
 		return "", err
 	}
@@ -315,84 +285,84 @@ func (s *Service) runVSRInstall(ctx context.Context, variant, base string) (stri
 	return root, nil
 }
 
-func downloadResumable(ctx context.Context, client *http.Client, url, dst string, size int64, onProgress func(int64)) error {
-	if fi, err := os.Stat(dst); err == nil && size > 0 && fi.Size() == size {
-		onProgress(size)
+func prepareVSR(ctx context.Context, root, variant string) error {
+	py := vsrConsolePython(findVSRPython(root))
+	if py == "" {
+		return errors.New("未找到组件解释器")
+	}
+	opt := filepath.Join(filepath.Dir(py), "..", "opt")
+	packages := filepath.Join(opt, "packages")
+	run := func(args ...string) error {
+		cmd := exec.CommandContext(ctx, py, args...)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "QPT_MODE=Running", "PYTHONIOENCODING=utf-8", "PIP_CONFIG_FILE="+os.DevNull, "NO_ALBUMENTATIONS_UPDATE=1")
+		applyVSRHiddenAttrs(cmd)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if len(out) > 800 {
+				out = out[len(out)-800:]
+			}
+			return fmt.Errorf("组件初始化失败：%w %s", err, strings.TrimSpace(string(out)))
+		}
 		return nil
 	}
-	part := dst + ".part"
-	var have int64
-	if fi, err := os.Stat(part); err == nil {
-		have = fi.Size()
+	vsrSetStatus(func(st *VSRInstallStatus) { st.Message = "正在离线安装模型依赖，请稍候" })
+	args := []string{"-m", "pip", "--isolated", "install", "--disable-pip-version-check", "--no-index", "--no-cache-dir", "--no-build-isolation", "--no-deps", "--no-compile", "--find-links", packages, "-r", filepath.Join(opt, "requirements_dev.txt"), "torch", "torchvision", "paddlepaddle==3.0.0", "paddleocr", "jinja2", "MarkupSafe", "filelock", "fsspec"}
+	if variant == "directml" {
+		args = append(args, "torch-directml")
 	}
-	for attempt := 0; attempt < 5; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return errors.New("已取消")
-		}
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		req.Header.Set("User-Agent", "huahua-toolbox")
-		if have > 0 {
-			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			time.Sleep(time.Duration(attempt+1) * 2 * time.Second)
+	if err := run(args...); err != nil {
+		return err
+	}
+	vsrSetStatus(func(st *VSRInstallStatus) { st.Message = "正在合并并检查模型文件" })
+	return run("-c", vsrLegacy+`
+from backend import main
+import paddle, paddleocr, pathlib
+for name in ("big-lama/big-lama.pt","sttn/infer_model.pth","video/ProPainter.pth","V4/ch_det/inference.pdiparams"):
+    if (pathlib.Path("backend/models") / name).stat().st_size < 1024:
+        raise RuntimeError(name + " incomplete")
+load_lama(main.LamaInpaint, main.config, cpu=True)
+prepare_detector(main.config)`)
+}
+
+func reuseVSRCache(ctx context.Context, cache, dst string, asset ghAsset) error {
+	if _, err := os.Stat(dst); err == nil {
+		return nil
+	}
+	if _, err := os.Stat(dst + ".part"); err == nil {
+		return nil
+	}
+	for _, path := range []string{cache, cache + ".part"} {
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > asset.Size {
 			continue
 		}
-		flag := os.O_CREATE | os.O_WRONLY
-		switch resp.StatusCode {
-		case http.StatusPartialContent:
-			flag |= os.O_APPEND
-		case http.StatusOK:
-			have = 0
-			flag |= os.O_TRUNC
-		case http.StatusRequestedRangeNotSatisfiable:
-			resp.Body.Close()
-			if size > 0 && have >= size {
-				return os.Rename(part, dst)
-			}
-			have = 0
-			_ = os.Remove(part)
-			continue
-		default:
-			resp.Body.Close()
-			return fmt.Errorf("HTTP %d", resp.StatusCode)
-		}
-		f, err := os.OpenFile(part, flag, 0o644)
+		src, err := os.Open(path)
 		if err != nil {
-			resp.Body.Close()
+			continue
+		}
+		defer src.Close()
+		out, err := os.OpenFile(dst+".part", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		if err != nil {
 			return err
 		}
-		buf := make([]byte, 256<<10)
-		var copyErr error
-		for {
-			n, rerr := resp.Body.Read(buf)
-			if n > 0 {
-				if _, werr := f.Write(buf[:n]); werr != nil {
-					copyErr = werr
-					break
-				}
-				have += int64(n)
-				onProgress(have)
+		defer out.Close()
+		for left := info.Size(); left > 0; {
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
-			if rerr == io.EOF {
-				break
+			n, err := io.CopyN(out, src, min(left, 8<<20))
+			if err != nil {
+				return err
 			}
-			if rerr != nil {
-				copyErr = rerr
-				break
-			}
+			left -= n
 		}
-		f.Close()
-		resp.Body.Close()
-		if copyErr == nil && (size <= 0 || have == size) {
-			return os.Rename(part, dst)
-		}
-		if ctx.Err() != nil {
-			return errors.New("已取消")
-		}
+		return nil
 	}
-	return errors.New("多次重试后仍未完成")
+	return nil
 }
 
 func extract7z(ctx context.Context, archive, dest string, onProgress func(done, total int64)) error {
@@ -434,14 +404,29 @@ func extract7z(ctx context.Context, archive, dest string, onProgress func(done, 
 			rc.Close()
 			return err
 		}
-		n, err := io.Copy(w, rc)
-		w.Close()
+		for {
+			var n int64
+			n, err = io.CopyN(w, rc, 4<<20)
+			done += n
+			onProgress(done, total)
+			if err == io.EOF {
+				err = nil
+				break
+			}
+			if err != nil {
+				break
+			}
+			if err = ctx.Err(); err != nil {
+				break
+			}
+		}
+		if closeErr := w.Close(); err == nil {
+			err = closeErr
+		}
 		rc.Close()
 		if err != nil {
 			return err
 		}
-		done += n
-		onProgress(done, total)
 	}
 	return nil
 }
@@ -474,6 +459,9 @@ func findVSRAppRoot(dir string) string {
 
 // findVSRPython returns the embedded interpreter of an upstream QPT package.
 func findVSRPython(dir string) string {
+	if strings.EqualFold(filepath.Base(filepath.Clean(dir)), "resources") {
+		dir = filepath.Dir(dir)
+	}
 	for _, name := range []string{
 		filepath.Join("Python", "pythonw.exe"),
 		filepath.Join("Python", "python.exe"),

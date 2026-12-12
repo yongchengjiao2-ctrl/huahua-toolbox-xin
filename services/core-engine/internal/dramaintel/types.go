@@ -286,6 +286,7 @@ type DramaQuery struct {
 
 // MusicQuery defines filters for domestic & overseas viral short drama music.
 type MusicQuery struct {
+	RealOnly       bool
 	Period         Period
 	Market         string
 	Date           string

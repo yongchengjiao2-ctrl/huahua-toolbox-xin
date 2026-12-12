@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Drawing;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -199,9 +200,23 @@ internal sealed class FilmPlayerWindow : Form
         LayoutPlayer();
     }
     private static string Clock(long ms) => TimeSpan.FromMilliseconds(Math.Max(0, ms)).ToString(ms >= 3600000 ? @"hh\:mm\:ss" : @"mm\:ss");
-    private void PlaybackError(string message)
+    internal Func<int,HashSet<string>,Task<string>> FindAlternative;
+    private readonly HashSet<string> failedUrls = new HashSet<string>();
+    private string activeUrl;
+    private async void PlaybackError(string message)
     {
-        if(playbackFailed)return;
+        if(playbackFailed || closing)return;
+        if (FindAlternative != null && !firstFrame && activeUrl != null && failedUrls.Count < 3 && failedUrls.Add(activeUrl)) {
+            playbackFailed = true;
+            int generation = playGeneration;
+            status.Text = "当前线路不可用，正在查找同一集的其他片源…";
+            UpdateLoadingOverlay();
+            string alternate = null;
+            try { alternate = await FindAlternative(episode, new HashSet<string>(failedUrls)); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+            if (closing || IsDisposed || generation != playGeneration) return;
+            if (alternate != null) { Play(true, alternate); return; }
+        }
         playbackFailed=true; status.Text=message+" · 可重新加载或更换片源";
         pause.Text="播放失败"; UpdateLoadingOverlay();
         if((bossMode || miniMode) && Visible) { SetBossMode(false); Reveal(); }
@@ -360,20 +375,23 @@ internal sealed class FilmPlayerWindow : Form
         try { await Task.Run(async () => { await playbackGate.WaitAsync(); try { if (!closing && player != null && mediaLoaded) { player.Mute = !pointerInside; player.SetPause(!pointerInside || manuallyPaused); } } finally { playbackGate.Release(); } }); }
         catch (Exception ex) { if (!closing) status.Text = "播放状态切换失败：" + ex.Message; }
     }
-    private async void Play(bool resetManual = true)
+    private async void Play(bool resetManual = true, string alternate = null)
     {
         if (player == null) return;
+        if (!resetManual && playingEpisode == episode) alternate = activeUrl;
+        if (alternate == null) failedUrls.Clear();
+        activeUrl = alternate ?? line.Episodes[episode].Url;
         playbackEnded=false;
         SaveWatchProgress(true);
         if (playingEpisode >= 0 && playingEpisode != episode) ResumePosition=0;
         playingEpisode=episode; historySavedAt=DateTime.MinValue;
         previewWarm?.Cancel();previewWarm?.Dispose();previewWarm=new CancellationTokenSource();
-        _ = FilmPreviewInput.WarmManifest(line.Episodes[episode].Url,previewWarm.Token);
+        _ = FilmPreviewInput.WarmManifest(activeUrl,previewWarm.Token);
         DismissPreview();pendingSeek=-1;seekIssued=false;++seekRevision;mediaLoaded = false;snapshotSeekable=false;snapshotTime=snapshotLength=0;seek.SetTimeline(0,0,false); playbackFailed=false; firstFrame=false;bufferPercent=0;receivedBytes=0;bytesPerSecond=0;sampledAt=DateTime.UtcNow;nativeError=""; playbackStarted=DateTime.UtcNow; if (resetManual) manuallyPaused = false; pause.Text = manuallyPaused ? "▶ 继续" : "Ⅱ 暂停"; seek.Value = 0;
         status.Text = film.Name + "  /  " + line.Episodes[episode].Name; UpdateLoadingOverlay();
         episodePage = episode / episodePageSize; RefreshEpisodePage();
         foreach (Control b in episodes.Controls) { bool selected = (int)b.Tag == episode; b.BackColor = selected ? Accent : Color.FromArgb(33, 38, 43); b.ForeColor = selected ? Ink : Color.FromArgb(190, 199, 206); }
-        string url = line.Episodes[episode].Url; int generation = ++playGeneration;
+        string url = activeUrl; int generation = ++playGeneration;
         try { await Task.Run(async () => {
             await playbackGate.WaitAsync();
             try {
@@ -406,7 +424,7 @@ internal sealed class FilmPlayerWindow : Form
     {
         if(closing||!Visible||concealed||!snapshotSeekable)return;
         if(timelinePreview==null)timelinePreview=new FilmTimelinePreview();
-        timelinePreview.Present(this,line.Episodes[episode].Url,milliseconds,anchor,view.RectangleToScreen(view.ClientRectangle));
+        timelinePreview.Present(this,activeUrl,milliseconds,anchor,view.RectangleToScreen(view.ClientRectangle));
         time.Text=Clock(milliseconds)+" / "+Clock(snapshotLength);
     }
     private void DismissPreview(){timelinePreview?.Dismiss();}
@@ -421,7 +439,7 @@ internal sealed class FilmPlayerWindow : Form
             bool issued=await Task.Run(async()=>{await playbackGate.WaitAsync();try{
                 if(closing||generation!=playGeneration||request!=seekRevision||!mediaLoaded)return false;
                 if(playbackEnded||player.State==VLCState.Ended||player.State==VLCState.Stopped){
-                    player.Stop();using var restart=new Media(vlc,new Uri(line.Episodes[episode].Url));
+                    player.Stop();using var restart=new Media(vlc,new Uri(activeUrl));
                     restart.AddOption(":start-time="+(target/1000d).ToString("0.###",System.Globalization.CultureInfo.InvariantCulture));restart.AddOption(":network-caching=1000");restart.AddOption(":file-caching=300");
                     playbackEnded=false;manuallyPaused=false;mediaLoaded=player.Play(restart);if(mediaLoaded){ApplyAudioSettings(player);player.SetPause(!pointerInside);}return mediaLoaded;
                 }

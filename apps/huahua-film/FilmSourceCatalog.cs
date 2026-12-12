@@ -35,7 +35,7 @@ internal static class FilmSourceCatalog
     internal static List<FilmSource> MergePlaybackSources(IEnumerable<FilmSource> configured) =>
         (configured ?? Enumerable.Empty<FilmSource>()).Where(IsPlaybackSource)
         .Concat(BuiltInPlaybackSources()).GroupBy(x=>x.Url.TrimEnd('/'),StringComparer.OrdinalIgnoreCase)
-        .Select(x=>x.First()).OrderByDescending(x=>x.Url.Contains("ffzy")).ToList();
+        .Select(x=>x.First()).OrderByDescending(x=>x.Url.TrimEnd('/').Equals("https://360zy.com/api.php/provide/vod",StringComparison.OrdinalIgnoreCase)).ToList();
     internal static bool IsPlaybackSource(FilmSource source)
     {
         if(source==null || !source.IsCatalog || source.Kind=="tvbox" || !Uri.TryCreate(source.Url,UriKind.Absolute,out var uri))return false;

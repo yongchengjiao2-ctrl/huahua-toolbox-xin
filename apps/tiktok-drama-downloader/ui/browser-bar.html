@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browser Toolbar</title>
+  <style>
+    :root {
+      --bg-bar-top: #141928;
+      --bg-bar-bot: #0e121d;
+      --bg-pill: #080b12;
+      --bg-btn: rgba(255, 255, 255, 0.055);
+      --bg-btn-hover: rgba(255, 255, 255, 0.12);
+      --border-subtle: rgba(255, 255, 255, 0.085);
+      --border-focus: rgba(8, 217, 214, 0.55);
+      --text-main: #eef2fb;
+      --text-muted: #93a0bc;
+      --accent-cyan: #08d9d6;
+      --accent-rose: #ff2e63;
+      --accent-emerald: #10b981;
+      --accent-amber: #f59e0b;
+    }
+
+    [hidden] { display: none !important; }
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background: linear-gradient(180deg, var(--bg-bar-top) 0%, var(--bg-bar-bot) 100%);
+      color: var(--text-main);
+      font: 12.5px/1 "Microsoft YaHei UI", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .browser-bar {
+      height: 100%;
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      border-bottom: 1px solid var(--border-subtle);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    .nav-cluster {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      border-radius: 10px;
+      background: rgba(8, 11, 18, 0.65);
+      border: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      width: 27px;
+      height: 27px;
+      border: 0;
+      outline: none;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.14s ease, color 0.14s ease, transform 0.1s ease;
+      padding: 0;
+    }
+    .icon-btn:hover:not(:disabled) {
+      background: var(--bg-btn-hover);
+      color: #fff;
+    }
+    .icon-btn:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+    .icon-btn:disabled {
+      opacity: 0.32;
+      cursor: default;
+    }
+    .icon-btn svg {
+      width: 14.5px;
+      height: 14.5px;
+      stroke: currentColor;
+      stroke-width: 2;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    @keyframes spin360 {
+      to { transform: rotate(360deg); }
+    }
+    .icon-btn.is-loading svg {
+      animation: spin360 0.85s linear infinite;
+      color: var(--accent-cyan);
+    }
+
+    .omnibox {
+      flex: 1;
+      min-width: 80px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 99px;
+      background: var(--bg-pill);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .omnibox:focus-within {
+      border-color: var(--border-focus);
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45), 0 0 0 2px rgba(8, 217, 214, 0.14);
+    }
+
+    .route-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 99px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: #6ee7b7;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .route-tag.is-overseas {
+      background: rgba(8, 217, 214, 0.14);
+      border-color: rgba(8, 217, 214, 0.35);
+      color: #67e8f9;
+    }
+
+    .omnibox input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: #dbe3f4;
+      font: 11.8px/1 Consolas, "Segoe UI", monospace;
+      user-select: text;
+    }
+    .go-btn {
+      height: 22px;
+      padding: 0 9px;
+      border-radius: 99px;
+      border: 1px solid rgba(8, 217, 214, 0.42);
+      background: rgba(8, 217, 214, 0.16);
+      color: #a5f3fc;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+      transition: 0.14s ease;
+    }
+    .go-btn:hover {
+      background: rgba(8, 217, 214, 0.3);
+      color: #fff;
+    }
+
+    @media (max-width: 460px) {
+      .grab-txt-long { display: none; }
+      .collapse-txt { display: none; }
+    }
+
+    .right-cluster {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .grab-pill {
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 99px;
+      border: 1px solid rgba(8, 217, 214, 0.5);
+      background: linear-gradient(135deg, rgba(8, 217, 214, 0.22), rgba(16, 185, 129, 0.2));
+      color: #ccfbf1;
+      font-size: 11.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: 0.15s ease;
+    }
+    .grab-pill:hover {
+      filter: brightness(1.15);
+      border-color: var(--accent-cyan);
+      color: #fff;
+    }
+
+    .login-pill {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 99px;
+      border: 1px solid rgba(255, 46, 99, 0.42);
+      background: linear-gradient(135deg, rgba(255, 46, 99, 0.2), rgba(255, 84, 120, 0.14));
+      color: #ffb3c6;
+      font-size: 11.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: 0.15s ease;
+    }
+    .login-pill:hover {
+      filter: brightness(1.14);
+      border-color: rgba(255, 46, 99, 0.7);
+      color: #fff;
+    }
+    .login-pill.is-logged-in {
+      background: rgba(16, 185, 129, 0.13);
+      border-color: rgba(16, 185, 129, 0.36);
+      color: #6ee7b7;
+    }
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent-rose);
+      box-shadow: 0 0 7px var(--accent-rose);
+    }
+    .login-pill.is-logged-in .status-dot {
+      background: var(--accent-emerald);
+      box-shadow: 0 0 7px var(--accent-emerald);
+    }
+
+    .mute-btn {
+      width: 29px;
+      height: 29px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-btn);
+      color: var(--accent-emerald);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: 0.14s ease;
+      padding: 0;
+    }
+    .mute-btn:hover {
+      background: var(--bg-btn-hover);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+    .mute-btn.is-unmuted {
+      color: var(--accent-amber);
+      border-color: rgba(245, 158, 11, 0.35);
+      background: rgba(245, 158, 11, 0.1);
+    }
+    .mute-btn svg {
+      width: 14.5px;
+      height: 14.5px;
+      stroke: currentColor;
+      stroke-width: 2;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .collapse-btn {
+      height: 29px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-btn);
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: 0.14s ease;
+    }
+    .collapse-btn:hover {
+      background: rgba(255, 46, 99, 0.16);
+      border-color: rgba(255, 46, 99, 0.42);
+      color: #fff;
+    }
+    .collapse-btn svg {
+      width: 12.5px;
+      height: 12.5px;
+      stroke: currentColor;
+      stroke-width: 2.1;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+  </style>
+</head>
+<body>
+  <div class="browser-bar">
+    <div class="nav-cluster">
+      <button type="button" class="icon-btn" id="btnBack" title="后退">
+        <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+      </button>
+      <button type="button" class="icon-btn" id="btnReload" title="刷新当前页面">
+        <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+      </button>
+      <button type="button" class="icon-btn" id="btnHome" title="前往当前平台首页">
+        <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+      </button>
+    </div>
+
+    <div class="omnibox">
+      <span class="route-tag" id="routeTag" title="当前浏览器网络通道">🇺🇸 US</span>
+      <input id="urlInput" type="text" spellcheck="false" autocomplete="off" value="https://www.tiktok.com/" placeholder="输入网址、分享口令或剧名按回车/点前往…">
+      <button type="button" class="go-btn" id="btnGo" title="打开输入的链接、分享口令或直接搜索剧名">前往</button>
+    </div>
+
+    <div class="right-cluster">
+      <button type="button" class="grab-pill" id="btnGrabCurrent" title="一键提取当前页面正在查看的视频到左侧下载列表（抖音 / 小红书 / B站 / 红果 / YouTube / TikTok 通用）">
+        <span>⬇ 提取<span class="grab-txt-long">当前视频</span></span>
+      </button>
+
+      <button type="button" class="login-pill" id="btnLogin" title="点击打开美区 TikTok 登录界面">
+        <span class="status-dot"></span>
+        <span id="loginText">美区登录</span>
+      </button>
+
+      <button type="button" class="mute-btn" id="btnMute" title="切换内置播放器静音（默认静音取片不打扰）">
+        <svg id="iconMuted" viewBox="0 0 24 24">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+        <svg id="iconUnmuted" viewBox="0 0 24 24" style="display:none">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+        </svg>
+      </button>
+
+      <button type="button" class="collapse-btn" id="btnCollapse" title="收起右侧内置浏览器侧栏">
+        <span class="collapse-txt">收起</span>
+        <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const $ = id => document.getElementById(id);
+      const post = (type, payload = {}) => {
+        if (window.chrome && window.chrome.webview) {
+          window.chrome.webview.postMessage(JSON.stringify({ type, ...payload }));
+        }
+      };
+
+      function setMuteUI(muted) {
+        const btn = $('btnMute');
+        btn.classList.toggle('is-unmuted', !muted);
+        $('iconMuted').style.display = muted ? '' : 'none';
+        $('iconUnmuted').style.display = muted ? 'none' : '';
+        btn.title = muted ? '当前已静音（取片不打扰）· 点击开启声音' : '当前已开声 · 点击切换为静音';
+      }
+
+      function setLoginUI(loggedIn) {
+        const btn = $('btnLogin');
+        btn.classList.toggle('is-logged-in', !!loggedIn);
+        $('loginText').textContent = loggedIn ? '美区已登录' : '美区登录';
+        btn.title = loggedIn ? '美区 TikTok 已登录 · 点击前往账号页' : '点击打开美区 TikTok 登录页';
+      }
+
+      function setChannelUI(mode) {
+        const tag = $('routeTag');
+        const loginBtn = $('btnLogin');
+        if (mode === 'domestic') {
+          tag.textContent = '🇨🇳 直连';
+          tag.classList.remove('is-overseas');
+          tag.title = '已启用国内宽带直连通道（自动绕开海外梯子，抖音/小红书/B站/红果满速访问）';
+          $('urlInput').placeholder = '输入抖音 / 小红书 / B站 / 红果网址回车直连访问…';
+          loginBtn.hidden = true;
+        } else if (mode === 'overseas') {
+          tag.textContent = '🌐 海外';
+          tag.classList.add('is-overseas');
+          tag.title = '已启用海外代理加速通道（YouTube 高清浏览）';
+          $('urlInput').placeholder = '输入 YouTube 网址并按回车访问…';
+          loginBtn.hidden = true;
+        } else {
+          tag.textContent = '🇺🇸 US';
+          tag.classList.remove('is-overseas');
+          tag.title = '已开启美国 (US) 专线路由保护';
+          $('urlInput').placeholder = '输入 TikTok 网址并按回车访问…';
+          loginBtn.hidden = false;
+        }
+      }
+
+      $('btnBack').addEventListener('click', () => post('bar_back'));
+      $('btnReload').addEventListener('click', () => {
+        $('btnReload').classList.add('is-loading');
+        setTimeout(() => $('btnReload').classList.remove('is-loading'), 900);
+        post('bar_reload', { url: $('urlInput').value.trim() });
+      });
+      $('btnHome').addEventListener('click', () => post('bar_home'));
+      $('btnGrabCurrent').addEventListener('click', () => post('bar_grab_current'));
+      $('btnLogin').addEventListener('click', () => post('bar_login'));
+      $('btnMute').addEventListener('click', () => post('bar_toggle_mute'));
+      $('btnCollapse').addEventListener('click', () => post('bar_collapse'));
+
+      const triggerNavigate = () => {
+        const u = $('urlInput').value.trim();
+        if (u) {
+          $('btnReload').classList.add('is-loading');
+          setTimeout(() => $('btnReload').classList.remove('is-loading'), 1100);
+          post('bar_navigate', { url: u });
+        }
+      };
+
+      $('btnGo').addEventListener('click', triggerNavigate);
+      $('urlInput').addEventListener('focus', () => $('urlInput').select());
+      $('urlInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          triggerNavigate();
+        }
+      });
+
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.addEventListener('message', (event) => {
+          const msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+          if (!msg || !msg.type) return;
+          if (msg.type === 'sync_bar') {
+            if (typeof msg.channelMode === 'string') {
+              setChannelUI(msg.channelMode);
+            }
+            if (typeof msg.url === 'string' && document.activeElement !== $('urlInput')) {
+              $('urlInput').value = msg.url;
+            }
+            if (typeof msg.canGoBack === 'boolean') {
+              $('btnBack').disabled = !msg.canGoBack;
+            }
+            if (typeof msg.muted === 'boolean') {
+              setMuteUI(msg.muted);
+            }
+            if (typeof msg.loggedIn === 'boolean') {
+              setLoginUI(msg.loggedIn);
+            }
+            if (typeof msg.loading === 'boolean') {
+              $('btnReload').classList.toggle('is-loading', msg.loading);
+            }
+          }
+        });
+      }
+
+      post('bar_ready');
+    })();
+  </script>
+</body>
+</html>

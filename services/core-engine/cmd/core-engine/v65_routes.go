@@ -411,6 +411,17 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 					base += "_" + title
 				}
 			}
+			if !req.ResolveOnly && mode != "server" && idx < len(req.PlayURLs) && strings.HasPrefix(req.PlayURLs[idx], workerEpisode) {
+				dst, size, err := saveWorkerEpisode(ctx, videoURL, req.PlayURLs[idx], base, audioOnly)
+				if err != nil {
+					item.Status, item.Error = "error", err.Error()
+				} else {
+					item.Title, item.SavedPath, item.SizeBytes, item.Status = filepath.Base(dst), dst, size, "downloaded"
+					downloadedCount++
+				}
+				results = append(results, item)
+				continue
+			}
 			if !req.ResolveOnly {
 				var dst string
 				var size int64
@@ -526,6 +537,7 @@ func resolveDramaDownloaderYtDlp() string {
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
 		for _, c := range []string{
+			filepath.Join(dir, "tools", "tiktok-drama-downloader", "runtime", "yt-dlp", "yt-dlp.exe"),
 			filepath.Join(dir, "tools", "yt-dlp", "yt-dlp.exe"),
 			filepath.Join(dir, "..", "tools", "yt-dlp", "yt-dlp.exe"),
 		} {
