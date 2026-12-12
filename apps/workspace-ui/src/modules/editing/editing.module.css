@@ -138,6 +138,28 @@
   flex-shrink: 0;
 }
 
+.taskClose {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+.taskClose:hover {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.taskClose svg {
+  width: 14px !important;
+  height: 14px !important;
+}
+
 .diagHint {
   font-size: var(--fs-13);
   line-height: 1.65;
@@ -964,14 +986,13 @@
   flex-direction: column;
   width: 100%;
   min-height: calc(100vh - 76px);
-  height: 100%;
   padding: 10px 14px 14px;
   gap: 10px;
   box-sizing: border-box;
 }
 
 .roughCutMainGrid {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;
   gap: 12px;
@@ -1364,4 +1385,99 @@
 .splitModeNote strong {
   color: var(--text);
   font-size: var(--fs-12);
+}
+
+/* 剧集粗剪 · 成片预览 */
+.rcPreview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rcStage {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-height: 52vh;
+  background: #000;
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.rcVideo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  cursor: pointer;
+}
+.rcCaption {
+  position: absolute;
+  left: 50%;
+  bottom: 8%;
+  transform: translateX(-50%);
+  max-width: 86%;
+  text-align: center;
+  color: #fff;
+  font-size: clamp(14px, 2.4vw, 22px);
+  font-weight: 600;
+  line-height: 1.35;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+}
+.rcCaptionEn {
+  font-size: 0.78em;
+  font-weight: 500;
+}
+.rcFailed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 13px;
+  background: rgba(0, 0, 0, 0.6);
+}
+.rcBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rcBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.rcBtn:hover {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.rcBtn svg {
+  width: 15px;
+  height: 15px;
+}
+.rcRange {
+  flex: 1;
+  min-width: 80px;
+  accent-color: var(--accent);
+  height: 18px;
+  cursor: pointer;
+}
+.rcDraftDone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--success-soft);
+  color: var(--success-text);
+  font-size: var(--fs-13);
+}
+.rcDraftDone code {
+  word-break: break-all;
 }

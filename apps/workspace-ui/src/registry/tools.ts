@@ -304,7 +304,7 @@ export const TOOL_DEFS: ToolDef[] = [
   // ---- 3. 花花剪辑（花花剪辑主引擎保留源码深度打磨中显示「敬请期待」；其余 7 款工具全部直接可用）
   { id: "huahua-edit", space: "aiedit", icon: Scissors, short: "花花剪辑", featured: false, highlight: "敬请期待", comingSoon: true, layout: "flush", component: L(() => import("@/modules/editing/HuahuaEdit")) },
   { id: "copywriting", space: "aiedit", icon: PenLine, short: "文案处理", featured: true, highlight: "台词清洗", component: L(() => import("@/modules/create/Copywriting")) },
-  { id: "drama-roughcut", space: "aiedit", icon: Film, short: "剧集粗剪", featured: true, highlight: "FFmpeg·语音粗剪", layout: "flush", component: L(() => import("@/modules/editing/DramaRoughCut")) },
+  { id: "drama-roughcut", space: "aiedit", icon: Film, short: "剧集粗剪", featured: true, layout: "flush", component: L(() => import("@/modules/editing/DramaRoughCut")) },
   { id: "tts-studio", space: "aiedit", icon: Mic, short: "TTS 配音 1/2", featured: true, highlight: "双模型配音", layout: "flush", component: L(() => import("@/modules/create/TtsStudio")) },
   { id: "audio-library", space: "aiedit", icon: Headphones, short: "音乐音效库", layout: "flush", component: L(() => import("@/modules/create/AudioLibrary")) },
   { id: "subtitle-removal", space: "aiedit", icon: Eraser, short: "去字幕", layout: "flush", component: L(() => import("@/modules/create/SubtitleRemoval")) },

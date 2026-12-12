@@ -787,7 +787,22 @@ func (s *Service) TransferRoughCutSession(userID, sessionID, exportDraftDir stri
 	sessCopy := *sess
 	s.mu.Unlock()
 
-	return s.buildTimelineFromRoughCut(userID, &sessCopy, nil, true, exportDraftDir, 0, 0, nil)
+	// 重新探测本次粗剪用到的章节原片，确保时间线与剪映草稿引用真实视频（之前传 nil 会导出空路径草稿）。
+	var probed []ProbedMedia
+	for _, ch := range sessCopy.Chapters {
+		abs, err := s.sandbox.ResolvePath(userID, ch, "")
+		if err != nil {
+			continue
+		}
+		if pm, pErr := ProbeMediaFile(context.Background(), s.Toolchain(), abs); pErr == nil {
+			pm.DisplayPath = s.sandbox.DisplayPath(userID, abs)
+			probed = append(probed, *pm)
+		}
+	}
+	if len(sessCopy.Chapters) > 0 && len(probed) == 0 {
+		return nil, nil, fmt.Errorf("找不到章节原片，请确认素材文件夹没有移动或改名后重新粗剪")
+	}
+	return s.buildTimelineFromRoughCut(userID, &sessCopy, probed, true, exportDraftDir, 0, 0, nil)
 }
 
 func (s *Service) buildTimelineFromRoughCut(
@@ -822,6 +837,9 @@ func (s *Service) buildTimelineFromRoughCut(
 
 	assets := make(map[string]ProbedMedia)
 	if len(probed) > 0 {
+		// 剧集粗剪固定标准：画面 103%，原声 +8dB，章节之间闪黑转场。
+		tl.FramingZoom = 103
+		tl.VoiceGainDB = 8
 		for idx, pm := range probed {
 			assets[pm.ID] = pm
 			frames := int64(math.Max(1, math.Round(pm.DurationSec*30.0)))
@@ -832,6 +850,17 @@ func (s *Service) buildTimelineFromRoughCut(
 					tl.Clips[i].AssetID = pm.ID
 				}
 			}
+		}
+		firstVideo := true
+		for _, c := range tl.Clips {
+			if c.Track != timeline.TrackVideo {
+				continue
+			}
+			if firstVideo {
+				firstVideo = false
+				continue
+			}
+			_ = tl.SetClipTransition(c.ID, "闪黑", 300)
 		}
 		for _, item := range sess.AlignedItems {
 			stFrames := (item.StartMs * 30) / 1000

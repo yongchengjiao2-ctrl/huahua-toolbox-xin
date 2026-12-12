@@ -1,4 +1,4 @@
-import { CheckCircle2, AlertTriangle } from "lucide-react";
+import { CheckCircle2, AlertTriangle, X } from "lucide-react";
 import { fmtTime } from "@/core/format";
 import { Progress } from "@/ui";
 import { DiagnosticAlert } from "./DiagnosticAlert";
@@ -32,6 +32,9 @@ export function TaskStatusPanel({ task, runningHint }: { task: EditTask; running
       {warn ? <AlertTriangle /> : <CheckCircle2 />}
       <span className="hh-grow">{task.message}</span>
       <span className="hh-xs hh-subtle">{fmtTime(task.at)}</span>
+      <button type="button" className={s.taskClose} aria-label="关闭" title="关闭" onClick={task.reset}>
+        <X />
+      </button>
     </div>
   );
 }
