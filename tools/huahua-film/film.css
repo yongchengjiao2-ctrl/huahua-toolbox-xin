@@ -154,3 +154,65 @@ dialog::backdrop{background:rgba(0,0,0,.6);backdrop-filter:blur(6px)}
 @keyframes catBreath{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
 @keyframes openFade{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.cat-runner,.cat-track::after,.cat-runner img,.cat-center{animation:none}}
+
+/* ======================= v2 深色影院风格（与播放器一致：纯黑灰 + 单一暖橙点缀） ======================= */
+:root{--bg:#0b0b0d;--surface:#111114;--raised:#1b1b20;--raised-2:#232329;--hover:#2c2c33;--line:#202026;--glass-line:#202026;--text:#f0f0f3;--muted:#8e8e99;--faint:#62626c;--accent:#ff8a3d;--accent-soft:rgba(255,138,61,.14);--grad:#ff8a3d}
+body{background:var(--bg)}
+#ambient{opacity:.35}
+.masthead{background:rgba(11,11,13,.86);border-bottom:1px solid var(--line)}
+body.scrolled .masthead{background:rgba(11,11,13,.94)}
+.icon-btn{border-radius:10px;color:#c4c4cc}
+.icon-btn:hover{background:var(--raised-2);color:#fff}
+.brand{font-size:16px;font-weight:700;gap:10px}
+.brand-logo{width:28px;height:28px;border-radius:8px;box-shadow:none}
+.search{height:40px;border-radius:10px;background:var(--surface);border:1px solid var(--line);backdrop-filter:none}
+.search:focus-within{border-color:rgba(255,138,61,.55);box-shadow:0 0 0 3px rgba(255,138,61,.12)}
+.search input{font-size:14px;padding:0 14px}
+.search-btn{width:48px;display:grid;place-items:center;color:#c4c4cc;border-left:1px solid var(--line)}
+#guide{background:var(--bg);border-right:1px solid var(--line);backdrop-filter:none;padding:12px 10px}
+#nav button{gap:14px;height:40px;border-radius:10px;color:#b4b4be;font-size:13.5px;position:relative}
+#nav button span{display:grid;place-items:center;width:22px;height:22px}
+#nav button:hover{background:var(--raised);color:#fff}
+#nav button.active{background:var(--raised);box-shadow:none;color:#fff;font-weight:600}
+#nav button.active::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:2px;background:var(--accent)}
+#nav button.active span{color:var(--accent)}
+.nav-divider{background:var(--line);margin:10px 8px}
+.chips-bar{display:none}
+.content{padding:6px 32px 56px}
+.shelf-head{margin:30px 0 14px}
+.shelf-head h2{font-size:18px;font-weight:700;letter-spacing:0}
+.shelf-head h2::before{content:"";display:inline-block;width:4px;height:16px;margin-right:10px;border-radius:2px;background:var(--accent);vertical-align:-2px}
+.link-btn{height:30px;padding:0 14px;border-radius:8px;background:transparent;border:1px solid var(--line);color:#c4c4cc;font-weight:500}
+.link-btn:hover{background:var(--raised);color:#fff}
+.chips button{height:30px;border-radius:8px;background:var(--surface);border:1px solid var(--line);font-size:13px;color:#c4c4cc}
+.chips button.active{background:var(--accent-soft);border-color:rgba(255,138,61,.5);color:#ffac70}
+#notice{border-radius:10px;background:var(--surface);border:1px solid var(--line);backdrop-filter:none}
+/* 首页推荐大图 */
+.hero-stage{border-radius:16px;border:1px solid var(--line);margin-top:20px}
+.hero-eyebrow{border-radius:6px;background:var(--accent-soft);border:0;color:#ffac70;letter-spacing:.5px}
+.btn-primary{display:inline-flex;align-items:center;gap:8px;height:44px;border-radius:10px;background:var(--accent);box-shadow:none;font-weight:700}
+.btn-primary:hover{background:#ff9c58;box-shadow:0 10px 28px -10px rgba(255,138,61,.7)}
+.btn-glass{height:44px;border-radius:10px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.14);font-weight:600}
+/* 最近热门：一行横向滑动，不再留孤零零的一张 */
+#hotGrid{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(168px,calc((100% - 4*18px)/5));overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;padding-bottom:8px;scrollbar-width:thin}
+#hotGrid .film-card{scroll-snap-align:start}
+/* 海报卡片 */
+.grid{gap:26px 18px}
+.poster{border-radius:10px;background:var(--surface) url("logo.png") center/36% no-repeat;box-shadow:0 0 0 1px var(--line)}
+.poster img{position:relative;background:var(--surface)}
+.film-card:hover .poster{transform:translateY(-3px);box-shadow:0 0 0 1px rgba(255,138,61,.55),0 18px 36px -18px rgba(0,0,0,.9)}
+.film-card h3{font-weight:600}
+.remark{border-radius:6px!important;background:rgba(0,0,0,.72)!important;backdrop-filter:blur(6px);font-weight:600!important}
+.play-hover{display:grid!important;place-items:center}
+/* 详情与选集 */
+dialog{border-radius:16px}
+.close{border-radius:10px;background:var(--raised);border:1px solid var(--line)}
+.description{border-radius:10px;background:var(--surface);border:1px solid var(--line)}
+#findAlternatives,#lineSelect{border-radius:8px;background:var(--raised);border:1px solid var(--line)}
+.episodes button{border-radius:8px;background:var(--raised);border:1px solid var(--line);color:#c4c4cc}
+.episodes button:hover{background:var(--hover);color:#fff;transform:none}
+.episodes button.playing{background:var(--accent-soft);border-color:var(--accent);color:#ffac70;font-weight:700}
+/* 打开影片 */
+.opening-card{border-radius:16px;background:rgba(17,17,20,.92);border:1px solid var(--line)}
+.cat-track::after{border-top-color:var(--accent);border-right-color:rgba(255,138,61,.35)}
+.opening-card .btn-glass{border-radius:8px}

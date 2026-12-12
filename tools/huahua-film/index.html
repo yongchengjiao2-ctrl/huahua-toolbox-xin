@@ -1,24 +1,24 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'"><title>花花影视</title><link rel="stylesheet" href="film.css?v=6.9.9"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data:; style-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'"><title>花花影视</title><link rel="stylesheet" href="film.css?v=6.9.9b"></head>
 <body>
 <div id="ambient" aria-hidden="true"></div>
 <header class="masthead">
- <div class="mast-left"><button id="menuToggle" class="icon-btn" aria-label="展开/收起导航" title="导航">☰</button><div class="brand"><img class="brand-logo" src="logo.png" alt=""><span class="brand-name">花花影视</span></div></div>
- <form id="searchForm" class="search"><input id="search" placeholder="搜索" maxlength="100" autocomplete="off"><button class="search-btn" aria-label="搜索" title="搜索">⌕</button></form>
- <div class="mast-right"><button id="sync" class="icon-btn" title="刷新" aria-label="刷新">↻</button></div>
+ <div class="mast-left"><button id="menuToggle" class="icon-btn" aria-label="展开/收起导航" title="导航"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><div class="brand"><img class="brand-logo" src="logo.png" alt=""><span class="brand-name">花花影视</span></div></div>
+ <form id="searchForm" class="search"><input id="search" placeholder="搜索" maxlength="100" autocomplete="off"><button class="search-btn" aria-label="搜索" title="搜索"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg></button></form>
+ <div class="mast-right"><button id="sync" class="icon-btn" title="刷新" aria-label="刷新"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button></div>
 </header>
 <aside id="guide">
  <nav id="nav">
-  <button class="active" data-mode="home"><span>⌂</span><em>首页</em></button>
-  <button data-mode="hot"><span>♨</span><em>热门</em></button>
+  <button class="active" data-mode="home"><span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg></span><em>首页</em></button>
+  <button data-mode="hot"><span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21c3.9 0 6.5-2.6 6.5-6.2 0-3.4-2.4-5.3-3.6-8.3-.4 2.1-1.5 3.3-2.8 3.9C12.6 7 11 4.6 8.6 3c.3 3.4-3.1 6.2-3.1 11.2C5.5 18.1 8.1 21 12 21z"/></svg></span><em>热门</em></button>
   <div class="nav-divider"></div>
-  <button data-mode="电影"><span>▣</span><em>电影</em></button>
-  <button data-mode="电视剧"><span>▤</span><em>电视剧</em></button>
-  <button data-mode="动漫"><span>✧</span><em>动漫</em></button>
-  <button data-mode="综艺"><span>◉</span><em>综艺</em></button>
-  <button data-mode="短剧"><span>▷</span><em>短剧</em></button>
+  <button data-mode="电影"><span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg></span><em>电影</em></button>
+  <button data-mode="电视剧"><span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M8 21h8M12 17v4"/></svg></span><em>电视剧</em></button>
+  <button data-mode="动漫"><span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l2.4 5.2 5.6.6-4.2 3.8 1.2 5.5L12 15.8l-5 2.8 1.2-5.5L4 9.3l5.6-.6z"/></svg></span><em>动漫</em></button>
+  <button data-mode="综艺"><span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></span><em>综艺</em></button>
+  <button data-mode="短剧"><span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="m10.5 9.5 4 2.5-4 2.5z"/></svg></span><em>短剧</em></button>
   <div class="nav-divider"></div>
-  <button data-mode="history"><span>◷</span><em>观看记录</em></button>
+  <button data-mode="history"><span><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><em>观看记录</em></button>
  </nav>
  <div class="guide-foot"></div>
  <div class="backstage" aria-hidden="true"><button id="wexSubscription" tabindex="-1"></button><button id="manage" hidden tabindex="-1"></button></div>
@@ -41,7 +41,7 @@
       <div class="hero-eyebrow">今日推荐</div>
       <h1 id="heroTitle"></h1>
       <p id="heroMeta"></p>
-      <div class="hero-actions"><button id="heroPlay" class="btn-primary">▶ 立即观看</button><button id="heroMore" class="btn-glass">更多热门</button></div>
+      <div class="hero-actions"><button id="heroPlay" class="btn-primary"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor" stroke="none"/></svg>立即观看</button><button id="heroMore" class="btn-glass">更多热门</button></div>
      </div>
     </div>
     <div id="heroDots" class="hero-dots"></div>
@@ -69,5 +69,5 @@
 </div>
 <dialog id="detail"><button id="closeDetail" class="close" aria-label="关闭详情">×</button><div id="detailBody"></div></dialog>
 <dialog id="subscriptionDialog" class="backstage"><button id="closeSubscription" class="close">×</button><p id="subscriptionStatus"></p><button id="copyWex"></button><button id="refreshWex"></button></dialog>
-<script src="film.js?v=6.9.9"></script><script src="film-ui.js?v=6.9.9"></script>
+<script src="film.js?v=6.9.9b"></script><script src="film-ui.js?v=6.9.9b"></script>
 </body></html>
