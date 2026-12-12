@@ -2478,6 +2478,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	registerM8Routes(mux, mode, chatSvc, studioSvc, a831Svc, ecoSvc, licEng)
 	registerM28Routes(mux, mode, authSvc, chatSvc, syncUserToChatAndLAN)
 	registerV64Routes(mux, mode, editSvc, studioSvc, memberEngine)
+	videoDataDir = cfg.DataDir
 	registerV65Routes(mux, mode, editSvc)
 
 	// Shared dual-mode auth helpers for modular sub-engines (M10 / M13B / M14 / M17 / M18)

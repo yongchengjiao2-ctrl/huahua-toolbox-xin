@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   ClipboardPaste,
@@ -7,6 +7,8 @@ import {
   FolderOpen,
   Globe,
   Loader2,
+  LogIn,
+  LogOut,
   ScanSearch,
   Scissors,
   Sparkles,
@@ -16,7 +18,7 @@ import {
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg } from "@/core/api";
 import { authMediaUrl } from "@/core/conn";
-import { isInDesktopShell, openInChrome, openInExplorer } from "@/core/desktop";
+import { isInDesktopShell, openExternalUrl, openInExplorer, openPlatformLogin } from "@/core/desktop";
 import { clsx, copyText } from "@/core/format";
 import { navigate } from "@/core/router";
 import { Input, Page, PathPicker, toast } from "@/ui";
@@ -27,12 +29,11 @@ import s from "./VideoDownloader.module.css";
 type PlatformKey =
   | "auto"
   | "douyin"
-  | "kuaishou"
+  | "hongguo"
   | "tiktok"
   | "bilibili"
   | "youtube"
   | "xiaohongshu"
-  | "ixigua"
   | "other";
 
 interface PlatformDef {
@@ -47,12 +48,11 @@ interface PlatformDef {
 const PLATFORMS: PlatformDef[] = [
   { key: "auto", label: "智能识别", mark: "AI", color: "linear-gradient(135deg,#ffb020,#ff7b3d)", hosts: [] },
   { key: "douyin", label: "抖音", mark: "抖", color: "#161823", home: "https://www.douyin.com/", hosts: ["douyin.com", "iesdouyin.com"] },
-  { key: "kuaishou", label: "快手", mark: "快", color: "#ff5000", home: "https://www.kuaishou.com/", hosts: ["kuaishou.com", "kuaishouapp.com", "gifshow.com", "chenzhongtech.com"] },
+  { key: "hongguo", label: "红果短剧", mark: "红", color: "#e8262d", home: "https://www.hongguoduanju.com/", hosts: ["novelquickapp.com", "hongguoduanju.com"] },
   { key: "tiktok", label: "TikTok", mark: "T", color: "#111111", home: "https://www.tiktok.com/", hosts: ["tiktok.com"] },
   { key: "bilibili", label: "哔哩哔哩", mark: "B", color: "#fb7299", home: "https://www.bilibili.com/", hosts: ["bilibili.com", "b23.tv"] },
   { key: "youtube", label: "YouTube", mark: "▶", color: "#ff0033", home: "https://www.youtube.com/", hosts: ["youtube.com", "youtu.be"] },
   { key: "xiaohongshu", label: "小红书", mark: "书", color: "#ff2442", home: "https://www.xiaohongshu.com/", hosts: ["xiaohongshu.com", "xhslink.com"] },
-  { key: "ixigua", label: "西瓜视频", mark: "瓜", color: "#fe2c55", home: "https://www.ixigua.com/", hosts: ["ixigua.com"] },
   { key: "other", label: "其他网站", mark: "…", color: "#8c8071", hosts: [] },
 ];
 
@@ -89,7 +89,14 @@ interface Episode {
   title: string;
   url: string;
   durationSec?: number;
+  direct?: boolean;
 }
+
+/** 需要登录账号才能稳定识别的平台 */
+type LoginPlatform = "tiktok" | "douyin";
+const LOGIN_PLATFORMS: LoginPlatform[] = ["tiktok", "douyin"];
+const isLoginPlatform = (k: string): k is LoginPlatform => (LOGIN_PLATFORMS as string[]).includes(k);
+type AccountState = Partial<Record<string, { loggedIn: boolean; updatedAt?: string }>>;
 
 type DlStatus = "waiting" | "downloading" | "done" | "failed";
 interface DlItem {
@@ -139,6 +146,22 @@ export default function VideoDownloader(_props: ToolPageProps) {
   const [outDir, setOutDir] = useState("");
   const [previewIdx, setPreviewIdx] = useState<number | null>(null);
   const stopRef = useRef(false);
+  const [accounts, setAccounts] = useState<AccountState>({});
+  const [loginFor, setLoginFor] = useState<LoginPlatform | null>(null);
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [cookiesText, setCookiesText] = useState("");
+
+  const loadAccounts = useCallback(async () => {
+    try {
+      const res = await api.get<any>("/api/v1/creation/video/accounts");
+      setAccounts(res?.accounts || {});
+    } catch {
+      /* 云端网页版没有本机账号 */
+    }
+  }, []);
+  useEffect(() => {
+    void loadAccounts();
+  }, [loadAccounts]);
 
   const links = useMemo(() => parseLinks(linksText), [linksText]);
   const detected = useMemo(() => {
@@ -152,6 +175,60 @@ export default function VideoDownloader(_props: ToolPageProps) {
 
   const choosePlatform = (key: PlatformKey) => {
     setPlatform(key);
+  };
+
+  const accountPlat: LoginPlatform | null = isLoginPlatform(platform)
+    ? platform
+    : detected && isLoginPlatform(detected.key)
+      ? detected.key
+      : null;
+
+  const saveLogin = async (plat: LoginPlatform, payload: { cookies?: unknown[]; cookiesTxt?: string }) => {
+    const res = await api.post<any>("/api/v1/creation/video/accounts", { platform: plat, ...payload });
+    setAccounts(res?.accounts || {});
+  };
+
+  const loginInApp = async (plat: LoginPlatform) => {
+    setLoggingIn(true);
+    try {
+      const res = await openPlatformLogin(plat);
+      if (!res) return;
+      if (!res.ok) return toast.warning("还没有登录成功，可以再试一次");
+      await saveLogin(plat, { cookies: res.cookies });
+      setLoginFor(null);
+      toast.success(`${PLATFORM_BY_KEY[plat].label} 已登录`);
+      if (links.length) void scan();
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const importCookies = async (plat: LoginPlatform) => {
+    if (!cookiesText.trim()) return toast.warning("先粘贴登录信息文件的内容");
+    setLoggingIn(true);
+    try {
+      await saveLogin(plat, { cookiesTxt: cookiesText });
+      setCookiesText("");
+      setLoginFor(null);
+      toast.success(`${PLATFORM_BY_KEY[plat].label} 已登录`);
+      if (links.length) void scan();
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const logout = async (plat: LoginPlatform) => {
+    try {
+      const res = await api<any>(`/api/v1/creation/video/accounts?platform=${plat}`, { method: "DELETE" });
+      setAccounts(res?.accounts || {});
+      toast.info(`已退出 ${PLATFORM_BY_KEY[plat].label}`);
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
   };
 
   const pasteClipboard = async () => {
@@ -186,7 +263,9 @@ export default function VideoDownloader(_props: ToolPageProps) {
       setScanPlatform(String(res?.platform?.label || ""));
       if (res?.seriesTitle && !dramaName) setDramaName(String(res.seriesTitle));
       const failed = (Array.isArray(res?.links) ? res.links : []).filter((l: any) => l?.error);
-      if (failed.length) toast.warning(failed[0].error);
+      if (res?.needLogin && isLoginPlatform(String(res.needLogin))) {
+        setLoginFor(res.needLogin as LoginPlatform);
+      } else if (failed.length) toast.warning(failed[0].error);
       if (eps.length) toast.success(`扫描到 ${eps.length} 集`);
     } catch (e) {
       toast.error(errMsg(e));
@@ -226,6 +305,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
         const res = await api.post<any>("/api/v1/creation/video/download", {
           urls: [ep.url],
           titles: [ep.title || ""],
+          directs: [Boolean(ep.direct)],
           dramaName: name,
           outputDir: saveDir.trim(),
           startEpisode: ep.index,
@@ -306,7 +386,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
             </div>
           </div>
           {findSite?.home && (
-            <button type="button" className={s.siteBtn} onClick={() => openInChrome(findSite.home!)}>
+            <button type="button" className={s.siteBtn} onClick={() => openExternalUrl(findSite.home!)}>
               <Globe size={14} />
               去{findSite.label}找剧
             </button>
@@ -341,6 +421,18 @@ export default function VideoDownloader(_props: ToolPageProps) {
                 </span>
               )}
               <div className={s.headTools}>
+                {accountPlat &&
+                  (accounts[accountPlat]?.loggedIn ? (
+                    <button type="button" className={clsx(s.mini, s.acctOn)} onClick={() => void logout(accountPlat)} title="退出登录">
+                      <LogOut size={12} />
+                      {PLATFORM_BY_KEY[accountPlat].label} 已登录
+                    </button>
+                  ) : (
+                    <button type="button" className={s.mini} onClick={() => setLoginFor(accountPlat)}>
+                      <LogIn size={12} />
+                      登录 {PLATFORM_BY_KEY[accountPlat].label}
+                    </button>
+                  ))}
                 <button type="button" className={s.mini} onClick={() => void pasteClipboard()}>
                   <ClipboardPaste size={12} />
                   粘贴
@@ -365,6 +457,42 @@ export default function VideoDownloader(_props: ToolPageProps) {
               {scanning ? <Loader2 size={16} className="hh-spin" /> : <ScanSearch size={16} />}
               {scanning ? "正在扫描剧集…" : "扫描剧集"}
             </button>
+
+            {loginFor && (
+              <div className={s.login}>
+                <div className={s.loginHead}>
+                  <span className={s.platMark} style={{ background: PLATFORM_BY_KEY[loginFor].color }}>
+                    {PLATFORM_BY_KEY[loginFor].mark}
+                  </span>
+                  <div>
+                    <b>登录 {PLATFORM_BY_KEY[loginFor].label}</b>
+                    <p>登录后才能识别整部剧的集数，账号只保存在这台电脑上</p>
+                  </div>
+                  <button type="button" className={s.loginClose} onClick={() => setLoginFor(null)} aria-label="关闭">
+                    <XCircle size={16} />
+                  </button>
+                </div>
+                {inShell ? (
+                  <button type="button" className={s.loginBtn} disabled={loggingIn} onClick={() => void loginInApp(loginFor)}>
+                    {loggingIn ? <Loader2 size={15} className="hh-spin" /> : <LogIn size={15} />}
+                    {loggingIn ? "请在弹出的窗口里完成登录…" : `打开 ${PLATFORM_BY_KEY[loginFor].label} 登录窗口`}
+                  </button>
+                ) : (
+                  <>
+                    <textarea
+                      className={s.cookieBox}
+                      value={cookiesText}
+                      onChange={(e) => setCookiesText(e.target.value)}
+                      placeholder="粘贴浏览器导出的 cookies.txt 内容"
+                    />
+                    <button type="button" className={s.loginBtn} disabled={loggingIn} onClick={() => void importCookies(loginFor)}>
+                      {loggingIn ? <Loader2 size={15} className="hh-spin" /> : <LogIn size={15} />}
+                      保存登录
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
 
             {episodes.length > 0 && (
               <>

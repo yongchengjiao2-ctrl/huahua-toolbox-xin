@@ -98,7 +98,7 @@
 .platRow {
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 8px;
 }
 .plat {
@@ -407,7 +407,7 @@
 
 @container (max-width: 900px) {
   .platRow {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 @media (max-width: 980px) {
@@ -415,6 +415,70 @@
     grid-template-columns: 1fr;
   }
   .platRow {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+}
+
+/* 平台账号 */
+.acctOn {
+  color: var(--success, #2fa36b);
+  border-color: color-mix(in srgb, var(--success, #2fa36b) 40%, transparent);
+}
+.login {
+  flex-shrink: 0;
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-2));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.loginHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.loginHead b {
+  font-size: 14px;
+}
+.loginHead p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.loginClose {
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.loginBtn {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: none;
+  border-radius: 11px;
+  background: var(--text-1, #222);
+  color: var(--surface, #fff);
+  font-weight: 700;
+  cursor: pointer;
+}
+.loginBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.cookieBox {
+  height: 70px;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-1);
+  font: 12px/1.5 var(--font-mono, monospace);
 }

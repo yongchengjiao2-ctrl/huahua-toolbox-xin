@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,13 +25,11 @@ var videoPlatformHosts = []struct {
 	hosts      []string
 }{
 	{"douyin", "抖音", []string{"douyin.com", "iesdouyin.com"}},
-	{"kuaishou", "快手", []string{"kuaishou.com", "kuaishouapp.com", "gifshow.com", "chenzhongtech.com"}},
+	{"hongguo", "红果短剧", []string{"novelquickapp.com", "hongguoduanju.com"}},
 	{"tiktok", "TikTok", []string{"tiktok.com"}},
 	{"bilibili", "哔哩哔哩", []string{"bilibili.com", "b23.tv"}},
 	{"youtube", "YouTube", []string{"youtube.com", "youtu.be"}},
 	{"xiaohongshu", "小红书", []string{"xiaohongshu.com", "xhslink.com"}},
-	{"ixigua", "西瓜视频", []string{"ixigua.com"}},
-	{"weibo", "微博", []string{"weibo.com", "weibo.cn"}},
 }
 
 func detectVideoPlatform(raw string) videoPlatform {
@@ -55,6 +54,8 @@ type scannedEpisode struct {
 	URL         string  `json:"url"`
 	DurationSec float64 `json:"durationSec,omitempty"`
 	Thumbnail   string  `json:"thumbnail,omitempty"`
+	// Direct marks a plain media address that is saved as-is instead of going through the downloader.
+	Direct bool `json:"direct,omitempty"`
 }
 
 type ytdlpFlat struct {
@@ -76,13 +77,44 @@ func isHTTPURL(s string) bool {
 // yields many; a single video yields one). Without the downloader component, the link itself is
 // returned as one episode so downloading still works.
 func scanVideoLink(ctx context.Context, ytDlp, link string) (title string, eps []scannedEpisode, err error) {
+	switch detectVideoPlatform(link).Key {
+	case "tiktok":
+		t, e, handled, tErr := scanTikTok(ctx, link)
+		if handled {
+			return t, e, tErr
+		}
+	case "hongguo":
+		return scanHongguo(ctx, link)
+	}
+	return scanWithYtDlp(ctx, ytDlp, link)
+}
+
+var ytdlpLoginHints = []string{"log in", "login", "cookies", "sign in", "private", "verify you", "captcha"}
+
+func scanWithYtDlp(ctx context.Context, ytDlp, link string) (title string, eps []scannedEpisode, err error) {
 	if ytDlp == "" {
 		return "", []scannedEpisode{{Title: "", URL: link}}, nil
 	}
+	plat := detectVideoPlatform(link).Key
 	cctx, cancel := context.WithTimeout(ctx, 75*time.Second)
 	defer cancel()
-	out, runErr := exec.CommandContext(cctx, ytDlp, "--flat-playlist", "-J", "--no-warnings", link).Output()
+	cookieArgs, cleanup := ytdlpCookieArgs(plat)
+	defer cleanup()
+	args := append([]string{"--flat-playlist", "-J", "--no-warnings"}, cookieArgs...)
+	args = append(args, link)
+	cmd := exec.CommandContext(cctx, ytDlp, args...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, runErr := cmd.Output()
 	if runErr != nil {
+		msg := strings.ToLower(stderr.String())
+		if _, canLogin := loginPlatforms[plat]; canLogin {
+			for _, h := range ytdlpLoginHints {
+				if strings.Contains(msg, h) {
+					return "", nil, needLoginErr(plat)
+				}
+			}
+		}
 		return "", nil, fmt.Errorf("这个链接暂时识别不了，请确认链接能在浏览器里正常打开")
 	}
 	var info ytdlpFlat
@@ -147,16 +179,18 @@ func registerVideoScanRoutes(mux *http.ServeMux, mode string) {
 		}
 		ytDlp := resolveDramaDownloaderYtDlp()
 		type linkResult struct {
-			URL      string        `json:"url"`
-			Platform videoPlatform `json:"platform"`
-			Title    string        `json:"title,omitempty"`
-			Count    int           `json:"count"`
-			Error    string        `json:"error,omitempty"`
+			URL       string        `json:"url"`
+			Platform  videoPlatform `json:"platform"`
+			Title     string        `json:"title,omitempty"`
+			Count     int           `json:"count"`
+			Error     string        `json:"error,omitempty"`
+			NeedLogin string        `json:"needLogin,omitempty"`
 		}
 		var (
-			all      []scannedEpisode
-			perLink  []linkResult
-			seriesTi string
+			all       []scannedEpisode
+			perLink   []linkResult
+			seriesTi  string
+			needLogin string
 		)
 		for _, link := range links {
 			plat := detectVideoPlatform(link)
@@ -164,6 +198,13 @@ func registerVideoScanRoutes(mux *http.ServeMux, mode string) {
 			lr := linkResult{URL: link, Platform: plat, Title: title, Count: len(eps)}
 			if err != nil {
 				lr.Error = err.Error()
+				var le *videoLoginError
+				if errors.As(err, &le) {
+					lr.NeedLogin = le.platform
+					if needLogin == "" {
+						needLogin = le.platform
+					}
+				}
 			}
 			if seriesTi == "" && len(eps) > 1 {
 				seriesTi = title
@@ -191,6 +232,7 @@ func registerVideoScanRoutes(mux *http.ServeMux, mode string) {
 			"episodes":    all,
 			"links":       perLink,
 			"deepScan":    ytDlp != "",
+			"needLogin":   needLogin,
 		})
 	})
 }

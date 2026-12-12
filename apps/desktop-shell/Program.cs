@@ -1047,6 +1047,29 @@ namespace HuahuaToolboxV6
             return string.Equals(ExtractNormalizedOrigin(parsed), coreOrigin, StringComparison.Ordinal);
         }
 
+        private void OpenPlatformLogin(CoreWebView2 sourceCore, string platform, string requestId)
+        {
+            Action<bool, List<Dictionary<string, object>>> reply = delegate(bool ok, List<Dictionary<string, object>> cookies)
+            {
+                var resp = new Dictionary<string, object>
+                {
+                    { "type", "platform_login_result" },
+                    { "requestId", requestId ?? "" },
+                    { "platform", platform ?? "" },
+                    { "ok", ok },
+                    { "cookies", cookies ?? new List<Dictionary<string, object>>() },
+                };
+                PostMessageToWebView(sourceCore, resp);
+            };
+            if (sharedWebViewEnv == null || !PlatformLoginForm.IsSupported(platform))
+            {
+                reply(false, null);
+                return;
+            }
+            var form = new PlatformLoginForm(sharedWebViewEnv, platform, Icon, IsDarkAppearance, reply);
+            form.Show(this);
+        }
+
         private static void OpenUrlInDefaultBrowser(string url)
         {
             if (string.IsNullOrWhiteSpace(url)) return;
@@ -2048,6 +2071,14 @@ namespace HuahuaToolboxV6
                         string requestId = JsonHelper.GetString(root, "requestId", "");
                         CoreWebView2 sourceCore = sender as CoreWebView2;
                         PushNativeCapabilities(requestId, sourceCore);
+                        break;
+                    }
+                    case "open_platform_login":
+                    {
+                        string platform = JsonHelper.GetString(root, "platform", "");
+                        string requestId = JsonHelper.GetString(root, "requestId", "");
+                        CoreWebView2 sourceCore = sender as CoreWebView2;
+                        BeginInvoke(new Action(delegate { OpenPlatformLogin(sourceCore, platform, requestId); }));
                         break;
                     }
                     case "open_external_url":

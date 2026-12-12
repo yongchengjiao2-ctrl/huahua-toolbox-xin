@@ -14,13 +14,14 @@ import (
 func TestDetectVideoPlatform(t *testing.T) {
 	cases := map[string]string{
 		"https://v.douyin.com/abc/":                     "douyin",
-		"https://www.kuaishou.com/short-video/1":        "kuaishou",
+		"https://www.kuaishou.com/short-video/1":        "other",
+		"https://novelquickapp.com/s/abc":               "hongguo",
 		"https://www.tiktok.com/@a/video/1":             "tiktok",
 		"https://b23.tv/xyz":                            "bilibili",
 		"https://www.bilibili.com/video/BV1?p=2":        "bilibili",
 		"https://youtu.be/x":                            "youtube",
 		"http://xhslink.com/a":                          "xiaohongshu",
-		"https://www.ixigua.com/123":                    "ixigua",
+		"https://www.ixigua.com/123":                    "other",
 		"https://example.com/v.mp4":                     "other",
 		"https://notdouyin.com.evil.example/douyin.com": "other",
 	}

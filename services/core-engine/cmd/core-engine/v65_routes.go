@@ -303,6 +303,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 			Quality       string   `json:"quality"`
 			ResolveOnly   bool     `json:"resolveOnly"`
 			Titles        []string `json:"titles"`
+			Directs       []bool   `json:"directs"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "下载参数格式无效")
@@ -360,6 +361,26 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 				prefix = "Drama"
 			}
 
+			// 红果等平台扫描出的直链：直接保存，不经过下载组件
+			if mode != "server" && idx < len(req.Directs) && req.Directs[idx] && !req.ResolveOnly {
+				name := prefix + ".mp4"
+				if idx < len(req.Titles) {
+					if t := sanitizeTikTokFileToken(req.Titles[idx]); t != "" {
+						name = prefix + "_" + t + ".mp4"
+					}
+				}
+				dst := filepath.Join(outRoot, name)
+				if sz, dErr := downloadURLToFile(r.Context(), videoURL, dst); dErr != nil {
+					item.Status = "error"
+					item.Error = "下载失败：" + dErr.Error()
+				} else {
+					item.Title, item.SavedPath, item.SizeBytes, item.Status = name, dst, sz, "downloaded"
+					downloadedCount++
+				}
+				results = append(results, item)
+				continue
+			}
+
 			// Strategy A: Use local or 全能短剧视频下载器 3.1.0 bundled yt-dlp (supports multi-platform short dramas & TikTok)
 			if ytDlpExe != "" && !req.ResolveOnly {
 				ext := ".mp4"
@@ -374,6 +395,8 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 				}
 				outPattern := filepath.Join(outRoot, prefix+"_"+nameTail+ext)
 				args := []string{"--no-playlist"}
+				cookieArgs, cleanupCookies := ytdlpCookieArgs(detectVideoPlatform(videoURL).Key)
+				args = append(args, cookieArgs...)
 				if ff, _, ok := runtimehub.ResolveFFmpegPath(); ok && ff != "" {
 					args = append(args, "--ffmpeg-location", ff)
 				}
@@ -386,6 +409,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 				cmd := exec.CommandContext(cmdCtx, ytDlpExe, args...)
 				_, yErr := cmd.CombinedOutput()
 				cancel()
+				cleanupCookies()
 				if yErr == nil {
 					if fi, stErr := os.Stat(outPattern); stErr == nil && fi.Size() > 0 {
 						item.Title = filepath.Base(outPattern)
@@ -448,6 +472,7 @@ func registerV65Routes(mux *http.ServeMux, mode string, editSvc *editing.Service
 	mux.HandleFunc("/api/v1/creation/drama-downloader/download", handleDramaBatchDownload)
 	mux.HandleFunc("/api/v1/creation/video/download", handleDramaBatchDownload)
 	registerVideoScanRoutes(mux, mode)
+	registerVideoAccountRoutes(mux, mode)
 }
 
 func resolveDramaDownloaderYtDlp() string {
