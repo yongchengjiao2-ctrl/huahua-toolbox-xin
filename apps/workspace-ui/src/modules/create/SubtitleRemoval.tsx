@@ -1,55 +1,55 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, FolderOpen, RefreshCw, Square, Wand2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
+import { CheckCircle2, Download, FolderOpen, Play, Plus, Square, Trash2, XCircle } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, errMsg } from "@/core/api";
-import { isInDesktopShell, measureElementBounds, onDesktopMessage, postDesktopShellMessage } from "@/core/desktop";
-import { useIsActiveWindow } from "@/core/window";
-import { Button, EmptyState, Page, PageHeader, Progress, Segmented, Select, hasOpenLayer, toast } from "@/ui";
+import { authMediaUrl } from "@/core/conn";
+import { isInDesktopShell, onDesktopMessage, openInExplorer, pickFiles, pickFolder, postDesktopShellMessage } from "@/core/desktop";
+import { Button, EmptyState, Page, PageHeader, Progress, Segmented, Select, toast } from "@/ui";
 import { useSessionState } from "./shared";
 import v from "./vsr.module.css";
 
-/**
- * 去字幕：只保留 VSR（YaoFANGUK/video-subtitle-remover）。
- * 未安装 → 一键安装；已安装 → 预设（2D/3D × 快速/均衡/精细）+ 内嵌 VSR 原生界面。
- */
+/** 去字幕：添加视频 → 框选字幕位置 → 选择模式 → 开始。处理在后台进行，不弹出其他窗口。 */
 
 type Scene = "2d" | "3d";
 type Speed = "fast" | "balanced" | "fine";
+type AreaMode = "bottom" | "full" | "custom";
 
-interface VsrPreset {
-  id: string;
-  scene: Scene;
-  speed: Speed;
-  name: string;
-  algorithm: string;
-  detect: string;
-  vram: string;
+interface Area {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
 }
 
 interface VsrProbe {
   available: boolean;
   componentDir: string;
-  version?: string;
+  pythonPath?: string;
 }
 
 interface InstallStatus {
   state: "idle" | "resolving" | "downloading" | "extracting" | "done" | "error";
-  variant: string;
-  version: string;
   bytesDone: number;
   bytesTotal: number;
   progress: number;
   message: string;
 }
 
-const FALLBACK_PRESETS: VsrPreset[] = [
-  { id: "2d-fast", scene: "2d", speed: "fast", name: "2D 动画 · 快速", algorithm: "LAMA", detect: "轻量 OCR", vram: "≥2GB" },
-  { id: "2d-balanced", scene: "2d", speed: "balanced", name: "2D 动画 · 均衡", algorithm: "LAMA", detect: "高精 OCR", vram: "≥4GB" },
-  { id: "2d-fine", scene: "2d", speed: "fine", name: "2D 动画 · 精细", algorithm: "LAMA", detect: "高精 OCR", vram: "≥4GB" },
-  { id: "3d-fast", scene: "3d", speed: "fast", name: "3D / 真人 · 快速", algorithm: "STTN 智能", detect: "轻量 OCR", vram: "≥2GB" },
-  { id: "3d-balanced", scene: "3d", speed: "balanced", name: "3D / 真人 · 均衡", algorithm: "STTN 智能", detect: "高精 OCR", vram: "≥4GB" },
-  { id: "3d-fine", scene: "3d", speed: "fine", name: "3D / 真人 · 精细", algorithm: "ProPainter", detect: "高精 OCR", vram: "≥8GB" },
-];
+interface JobItem {
+  input: string;
+  output: string;
+  state: "queued" | "running" | "done" | "error" | "cancelled";
+  progress: number;
+  message?: string;
+}
+
+interface Job {
+  id: string;
+  state: "running" | "done" | "error" | "cancelled";
+  items: JobItem[];
+  message?: string;
+}
 
 const VARIANTS = [
   { value: "auto", label: "自动匹配显卡" },
@@ -59,7 +59,9 @@ const VARIANTS = [
   { value: "cpu", label: "仅 CPU" },
 ];
 
-const ACTIVE_STATES = new Set(["resolving", "downloading", "extracting"]);
+const BOTTOM_AREA: Area = { x0: 0.04, y0: 0.7, x1: 0.96, y1: 0.97 };
+const ACTIVE_INSTALL = new Set(["resolving", "downloading", "extracting"]);
+const VIDEO_EXT = ["mp4", "mov", "mkv", "avi", "flv", "wmv", "webm", "m4v", "ts"];
 
 function fmtBytes(n: number): string {
   if (!n || n < 0) return "0 MB";
@@ -67,59 +69,58 @@ function fmtBytes(n: number): string {
   return `${Math.round(n / (1 << 20))} MB`;
 }
 
+function baseName(p: string): string {
+  return p.split(/[\\/]/).pop() || p;
+}
+
+function parentDir(p: string): string {
+  const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/"));
+  return i > 0 ? p.slice(0, i) : p;
+}
+
+const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
+
 export default function SubtitleRemoval({ tool }: ToolPageProps) {
   const inShell = isInDesktopShell();
-  const isActiveWin = useIsActiveWindow();
 
   const [scene, setScene] = useSessionState<Scene>("sub:vsrScene", "3d");
   const [speed, setSpeed] = useSessionState<Speed>("sub:vsrSpeed", "balanced");
   const [variant, setVariant] = useSessionState<string>("sub:vsrVariant", "auto");
+  const [areaMode, setAreaMode] = useSessionState<AreaMode>("sub:areaMode", "bottom");
+  const [customArea, setCustomArea] = useSessionState<Area>("sub:customArea", BOTTOM_AREA);
+  const [files, setFiles] = useSessionState<string[]>("sub:files", []);
+  const [outputDir, setOutputDir] = useSessionState<string>("sub:outDir", "");
 
   const [probe, setProbe] = useState<VsrProbe | null>(null);
-  const [presets, setPresets] = useState<VsrPreset[]>(FALLBACK_PRESETS);
-  const [currentPreset, setCurrentPreset] = useState("");
   const [install, setInstall] = useState<InstallStatus | null>(null);
-  const [applying, setApplying] = useState(false);
-  const [uiBlocked, setUiBlocked] = useState(false);
-  const dockRef = useRef<HTMLDivElement | null>(null);
+  const [job, setJob] = useState<Job | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [previewPath, setPreviewPath] = useState("");
+  const [previewErr, setPreviewErr] = useState(false);
 
-  const ready = Boolean(probe?.available);
-  const installing = Boolean(install && ACTIVE_STATES.has(install.state));
-  const selected = presets.find((p) => p.scene === scene && p.speed === speed) || presets[0];
-  const showDock = inShell && ready && !installing;
+  const ready = Boolean(probe?.available && probe?.pythonPath);
+  const installing = Boolean(install && ACTIVE_INSTALL.has(install.state));
+  const running = job?.state === "running";
+  const presetId = `${scene}-${speed}`;
+  const area: Area | null = areaMode === "full" ? null : areaMode === "bottom" ? BOTTOM_AREA : customArea;
 
   const refresh = useCallback(async () => {
     try {
-      const [p, ps] = await Promise.all([
-        api.get<VsrProbe>("/api/v1/creation/vsr/probe", { skipAuthPrompt: true }),
-        api.get<{ presets: VsrPreset[]; current: string }>("/api/v1/creation/vsr/presets", { skipAuthPrompt: true }),
-      ]);
+      const p = await api.get<VsrProbe>("/api/v1/creation/vsr/probe", { skipAuthPrompt: true });
       setProbe(p);
-      if (ps?.presets?.length) setPresets(ps.presets);
-      setCurrentPreset(ps?.current || "");
-      if (ps?.current) {
-        const cur = (ps.presets || []).find((x) => x.id === ps.current);
-        if (cur) {
-          setScene(cur.scene);
-          setSpeed(cur.speed);
-        }
-      }
     } catch {
       setProbe({ available: false, componentDir: "" });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (!inShell) return;
     void refresh();
-    api
-      .get<InstallStatus>("/api/v1/creation/vsr/install/status", { skipAuthPrompt: true })
-      .then((st) => setInstall(st))
-      .catch(() => {});
+    api.get<InstallStatus>("/api/v1/creation/vsr/install/status", { skipAuthPrompt: true }).then(setInstall).catch(() => {});
+    api.get<{ job: Job | null }>("/api/v1/creation/vsr/job", { skipAuthPrompt: true }).then((r) => setJob(r.job)).catch(() => {});
   }, [inShell, refresh]);
 
-  // 安装进度轮询
+  // 安装进度
   useEffect(() => {
     if (!installing) return;
     const t = window.setInterval(async () => {
@@ -127,7 +128,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
         const st = await api.get<InstallStatus>("/api/v1/creation/vsr/install/status", { skipAuthPrompt: true });
         setInstall(st);
         if (st.state === "done") {
-          toast.success("VSR 已安装");
+          toast.success("安装完成");
           void refresh();
         } else if (st.state === "error") {
           toast.error(st.message || "安装失败");
@@ -139,57 +140,45 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
     return () => window.clearInterval(t);
   }, [installing, refresh]);
 
-  // 弹窗打开时让出原生窗口
+  // 处理进度
   useEffect(() => {
-    if (!showDock) return;
-    const t = window.setInterval(() => setUiBlocked(hasOpenLayer()), 220);
+    if (!running) return;
+    const t = window.setInterval(async () => {
+      try {
+        const r = await api.get<{ job: Job | null }>("/api/v1/creation/vsr/job", { skipAuthPrompt: true });
+        setJob(r.job);
+        if (r.job && r.job.state !== "running") {
+          const ok = r.job.items.filter((x) => x.state === "done").length;
+          if (r.job.state === "done") toast.success(`全部完成：${ok} 个视频`);
+          else if (r.job.state === "cancelled") toast.info("已停止");
+          else toast.warning(r.job.message || `完成 ${ok} / ${r.job.items.length}`);
+        }
+      } catch {
+        /* keep polling */
+      }
+    }, 1000);
     return () => window.clearInterval(t);
-  }, [showDock]);
-
-  const dock = useCallback(
-    (open: boolean, restart = false) => {
-      const el = dockRef.current;
-      if (!el) return;
-      const bounds = measureElementBounds(el);
-      if (bounds.width < 120 || bounds.height < 120) return;
-      postDesktopShellMessage(
-        open
-          ? { type: "open_vsr_host", action: "open_vsr_host", mode: "dock", bounds, restart }
-          : { type: "update_overlay_bounds", action: "update_overlay_bounds", target: "vsr", bounds }
-      );
-    },
-    []
-  );
+  }, [running]);
 
   useEffect(() => {
-    if (!inShell) return;
-    if (!showDock || !isActiveWin || uiBlocked) {
-      postDesktopShellMessage({ type: "hide_embedded_overlays", action: "hide_embedded_overlays", target: "vsr" });
-      return;
-    }
-    const t = window.setTimeout(() => dock(true), 60);
-    const onResize = () => dock(false);
-    window.addEventListener("resize", onResize);
-    const ro = typeof ResizeObserver !== "undefined" && dockRef.current ? new ResizeObserver(onResize) : null;
-    if (ro && dockRef.current) ro.observe(dockRef.current);
-    return () => {
-      window.clearTimeout(t);
-      window.removeEventListener("resize", onResize);
-      ro?.disconnect();
-    };
-  }, [inShell, showDock, isActiveWin, uiBlocked, dock]);
+    if (!previewPath || !files.includes(previewPath)) setPreviewPath(files[0] || "");
+  }, [files, previewPath]);
 
-  useEffect(
-    () => () => {
-      if (inShell) postDesktopShellMessage({ type: "hide_embedded_overlays", action: "hide_embedded_overlays", target: "vsr" });
-    },
-    [inShell]
-  );
+  const addFiles = async () => {
+    const res = await pickFiles({ title: "选择要去字幕的视频", filters: [{ name: "视频", extensions: VIDEO_EXT }] });
+    if (!res.ok || !res.paths.length) return;
+    setFiles((cur) => Array.from(new Set([...cur, ...res.paths])));
+    setPreviewPath((cur) => cur || res.paths[0]);
+  };
+
+  const chooseOutput = async () => {
+    const res = await pickFolder({ title: "选择保存位置" });
+    if (res.ok && res.path) setOutputDir(res.path);
+  };
 
   const startInstall = async () => {
     try {
-      const st = await api.post<InstallStatus>("/api/v1/creation/vsr/install", { variant });
-      setInstall(st);
+      setInstall(await api.post<InstallStatus>("/api/v1/creation/vsr/install", { variant }));
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -203,18 +192,33 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
     }
   };
 
-  const applyPreset = async () => {
-    if (!selected) return;
-    setApplying(true);
+  const start = async () => {
+    if (!files.length) {
+      toast.info("先添加视频");
+      return;
+    }
+    setStarting(true);
     try {
-      await api.post("/api/v1/creation/vsr/preset", { presetId: selected.id });
-      setCurrentPreset(selected.id);
-      dock(true, true);
-      toast.success(`已切换：${selected.name}`);
+      const r = await api.post<{ job: Job }>("/api/v1/creation/vsr/run", {
+        inputs: files,
+        outputDir,
+        presetId,
+        areas: area ? [area] : [],
+      });
+      setJob(r.job);
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
-      setApplying(false);
+      setStarting(false);
+    }
+  };
+
+  const stop = async () => {
+    try {
+      const r = await api.post<{ job: Job | null }>("/api/v1/creation/vsr/job?cancel=1", {});
+      setJob(r.job);
+    } catch (e) {
+      toast.error(errMsg(e));
     }
   };
 
@@ -223,14 +227,17 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
     const unsub = onDesktopMessage("runtime_folder_picked", (msg) => {
       if (msg?.requestId && msg.requestId !== requestId) return;
       unsub();
-      if (msg?.ok && msg?.path) {
-        void refresh();
-      } else if (!msg?.cancelled && msg?.error) {
-        toast.warning(String(msg.error));
-      }
+      if (msg?.ok && msg?.path) void refresh();
+      else if (!msg?.cancelled && msg?.error) toast.warning(String(msg.error));
     });
     postDesktopShellMessage({ type: "pick_runtime_folder", action: "pick_runtime_folder", component: "vsr", requestId });
   };
+
+  const itemState = useMemo(() => {
+    const m = new Map<string, JobItem>();
+    for (const it of job?.items || []) m.set(it.input, it);
+    return m;
+  }, [job]);
 
   if (!inShell) {
     return (
@@ -241,76 +248,16 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
     );
   }
 
-  return (
-    <Page width="full" className={v.page}>
-      <PageHeader
-        icon={<tool.Icon />}
-        title={tool.name}
-        actions={
-          ready ? (
-            <>
-              <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} onClick={linkFolder}>
-                更换目录
-              </Button>
-              <Button size="sm" variant="ghost" icon={<RefreshCw size={13} />} onClick={() => dock(true, true)}>
-                重启
-              </Button>
-            </>
-          ) : undefined
-        }
-      />
-
-      {ready && !installing ? (
-        <div className={v.bar}>
-          <Segmented<Scene>
-            value={scene}
-            onChange={setScene}
-            items={[
-              { value: "2d", label: "2D 动画" },
-              { value: "3d", label: "3D / 真人" },
-            ]}
-          />
-          <Segmented<Speed>
-            value={speed}
-            onChange={setSpeed}
-            items={[
-              { value: "fast", label: "快速" },
-              { value: "balanced", label: "均衡" },
-              { value: "fine", label: "精细" },
-            ]}
-          />
-          {selected && (
-            <div className={v.meta}>
-              <span className={v.algo}>{selected.algorithm}</span>
-              <span>{selected.detect}</span>
-              <span>显存 {selected.vram}</span>
-            </div>
-          )}
-          <div className={v.grow} />
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Wand2 size={13} />}
-            loading={applying}
-            disabled={!selected || selected.id === currentPreset}
-            onClick={() => void applyPreset()}
-          >
-            {selected && selected.id === currentPreset ? "已应用" : "应用"}
-          </Button>
-        </div>
-      ) : null}
-
-      {showDock ? (
-        <div ref={dockRef} className={v.dock}>
-          <RefreshCw size={20} className={v.spin} />
-        </div>
-      ) : (
+  if (!ready) {
+    return (
+      <Page width="full" className={v.page}>
+        <PageHeader icon={<tool.Icon />} title={tool.name} />
         <div className={v.center}>
           <div className={v.card}>
             <div className={v.cardIcon}>
               <tool.Icon />
             </div>
-            <h2 className={v.cardTitle}>{installing ? "正在安装 VSR" : probe === null ? "检测中…" : "安装 VSR"}</h2>
+            <h2 className={v.cardTitle}>{installing ? "正在安装去字幕组件" : probe === null ? "检测中…" : "首次使用需要安装组件"}</h2>
             {installing && install ? (
               <>
                 <Progress value={install.progress} indeterminate={install.state === "resolving"} />
@@ -325,24 +272,333 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
             ) : probe !== null ? (
               <>
                 {install?.state === "error" && <div className={v.err}>{install.message}</div>}
+                {probe.available && !probe.pythonPath && <div className={v.err}>当前组件版本过旧，请重新安装</div>}
                 <div className={v.row}>
-                  <Select
-                    value={variant}
-                    onChange={(e) => setVariant(e.target.value)}
-                    options={VARIANTS}
-                  />
+                  <Select value={variant} onChange={(e) => setVariant(e.target.value)} options={VARIANTS} />
                   <Button variant="primary" icon={<Download size={14} />} onClick={() => void startInstall()}>
                     一键安装
                   </Button>
                 </div>
                 <Button size="sm" variant="link" onClick={linkFolder}>
-                  已有 VSR？选择目录
+                  已下载过？选择所在文件夹
                 </Button>
               </>
             ) : null}
           </div>
         </div>
-      )}
+      </Page>
+    );
+  }
+
+  return (
+    <Page width="full" className={v.page}>
+      <PageHeader
+        icon={<tool.Icon />}
+        title={tool.name}
+        actions={
+          <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} onClick={linkFolder}>
+            组件目录
+          </Button>
+        }
+      />
+
+      <div className={v.layout}>
+        {/* 左：预览与字幕区域 */}
+        <section className={v.stageCol}>
+          <AreaStage
+            src={previewPath && !previewErr ? authMediaUrl(`/api/v1/studio/reviews/local-stream?path=${encodeURIComponent(previewPath)}&transcode=auto`) : ""}
+            area={area}
+            editable={areaMode === "custom" && !running}
+            onChange={(a) => setCustomArea(a)}
+            onError={() => setPreviewErr(true)}
+            onEmptyClick={() => void addFiles()}
+          />
+          <div className={v.areaBar}>
+            <span className={v.label}>字幕位置</span>
+            <Segmented<AreaMode>
+              value={areaMode}
+              onChange={(m) => {
+                setAreaMode(m);
+                if (m === "custom" && areaMode !== "custom") setCustomArea(area || BOTTOM_AREA);
+              }}
+              items={[
+                { value: "bottom", label: "底部字幕" },
+                { value: "custom", label: "手动框选" },
+                { value: "full", label: "全画面" },
+              ]}
+            />
+            {areaMode === "custom" && <span className={v.hint}>在画面上拖动框选字幕所在区域</span>}
+          </div>
+        </section>
+
+        {/* 右：设置与开始 */}
+        <aside className={v.side}>
+          <div className={v.group}>
+            <span className={v.label}>画面类型</span>
+            <Segmented<Scene>
+              value={scene}
+              onChange={setScene}
+              items={[
+                { value: "3d", label: "真人 / 3D" },
+                { value: "2d", label: "2D 动画" },
+              ]}
+            />
+          </div>
+          <div className={v.group}>
+            <span className={v.label}>效果</span>
+            <Segmented<Speed>
+              value={speed}
+              onChange={setSpeed}
+              items={[
+                { value: "fast", label: "快速" },
+                { value: "balanced", label: "均衡" },
+                { value: "fine", label: "精细" },
+              ]}
+            />
+          </div>
+          <div className={v.group}>
+            <span className={v.label}>保存到</span>
+            <div className={v.outRow}>
+              <span className={v.outPath} title={outputDir || "原视频所在文件夹"}>
+                {outputDir ? baseName(outputDir) : "原视频旁边"}
+              </span>
+              <Button size="sm" variant="ghost" onClick={() => void chooseOutput()}>
+                更改
+              </Button>
+              {outputDir && (
+                <Button size="sm" variant="ghost" onClick={() => setOutputDir("")}>
+                  默认
+                </Button>
+              )}
+            </div>
+          </div>
+          <div className={v.grow} />
+          {running ? (
+            <Button variant="danger" block icon={<Square size={14} />} onClick={() => void stop()}>
+              停止
+            </Button>
+          ) : (
+            <Button variant="primary" block icon={<Play size={14} />} loading={starting} disabled={!files.length} onClick={() => void start()}>
+              开始去字幕{files.length > 1 ? `（${files.length} 个）` : ""}
+            </Button>
+          )}
+        </aside>
+      </div>
+
+      {/* 视频列表 */}
+      <section className={v.list}>
+        <div className={v.listHead}>
+          <strong>视频</strong>
+          <span className={v.muted}>{files.length} 个</span>
+          <div className={v.grow} />
+          <Button size="sm" icon={<Plus size={13} />} disabled={running} onClick={() => void addFiles()}>
+            添加视频
+          </Button>
+          {files.length > 0 && !running && (
+            <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} onClick={() => setFiles([])}>
+              清空
+            </Button>
+          )}
+        </div>
+        {files.length === 0 ? (
+          <div className={v.listEmpty}>还没有视频，点「添加视频」开始</div>
+        ) : (
+          <ul className={v.items}>
+            {files.map((f) => {
+              const st = itemState.get(f);
+              return (
+                <li
+                  key={f}
+                  className={v.item + (f === previewPath ? ` ${v.itemActive}` : "")}
+                  onClick={() => {
+                    setPreviewErr(false);
+                    setPreviewPath(f);
+                  }}
+                >
+                  <span className={v.itemName} title={f}>
+                    {baseName(f)}
+                  </span>
+                  <span className={v.itemState}>
+                    {!st || st.state === "queued" ? (
+                      st ? <span className={v.muted}>等待中</span> : null
+                    ) : st.state === "running" ? (
+                      <>
+                        <Progress value={st.progress} className={v.itemProg} />
+                        <span className={v.pct}>{st.progress}%</span>
+                      </>
+                    ) : st.state === "done" ? (
+                      <button
+                        type="button"
+                        className={v.done}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void openInExplorer(st.output, true);
+                        }}
+                      >
+                        <CheckCircle2 size={14} /> 完成 · 打开
+                      </button>
+                    ) : st.state === "error" ? (
+                      <span className={v.fail} title={st.message}>
+                        <XCircle size={14} /> 失败
+                      </span>
+                    ) : (
+                      <span className={v.muted}>已停止</span>
+                    )}
+                  </span>
+                  {!running && (
+                    <button
+                      type="button"
+                      className={v.remove}
+                      aria-label="移除"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setFiles((cur) => cur.filter((x) => x !== f));
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {job?.state === "error" && job.message && <div className={v.err}>{job.message}</div>}
+        {job && job.state !== "running" && job.items.some((x) => x.state === "done") && (
+          <div className={v.listFoot}>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<FolderOpen size={13} />}
+              onClick={() => {
+                const first = job.items.find((x) => x.state === "done");
+                if (first) void openInExplorer(parentDir(first.output), false);
+              }}
+            >
+              打开输出文件夹
+            </Button>
+          </div>
+        )}
+      </section>
     </Page>
+  );
+}
+
+/* ---------------------------------------------------------------- 预览 + 字幕框 */
+
+function AreaStage({
+  src,
+  area,
+  editable,
+  onChange,
+  onError,
+  onEmptyClick,
+}: {
+  src: string;
+  area: Area | null;
+  editable: boolean;
+  onChange: (a: Area) => void;
+  onError: () => void;
+  onEmptyClick: () => void;
+}) {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [ratio, setRatio] = useState(16 / 9);
+  const [dur, setDur] = useState(0);
+  const [t, setT] = useState(0);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+
+  const pos = (e: ReactPointerEvent) => {
+    const r = boxRef.current!.getBoundingClientRect();
+    return { x: clamp01((e.clientX - r.left) / r.width), y: clamp01((e.clientY - r.top) / r.height) };
+  };
+
+  const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!editable || !boxRef.current) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = pos(e);
+  };
+  const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    const p = pos(e);
+    const s = drag.current;
+    onChange({ x0: Math.min(s.x, p.x), y0: Math.min(s.y, p.y), x1: Math.max(s.x, p.x), y1: Math.max(s.y, p.y) });
+  };
+  const onUp = () => {
+    drag.current = null;
+  };
+
+  if (!src) {
+    return (
+      <button type="button" className={v.stageEmpty} onClick={onEmptyClick}>
+        <Plus size={22} />
+        <span>添加视频</span>
+      </button>
+    );
+  }
+
+  return (
+    <div className={v.stageWrap}>
+      <div className={v.stage} style={{ ["--r" as any]: String(ratio) }}>
+        <div
+          ref={boxRef}
+          className={v.stageInner + (editable ? ` ${v.editable}` : "")}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+        >
+          <video
+            ref={videoRef}
+            key={src}
+            src={src}
+            muted
+            preload="metadata"
+            className={v.video}
+            onLoadedMetadata={(e) => {
+              const el = e.currentTarget;
+              if (el.videoWidth && el.videoHeight) setRatio(el.videoWidth / el.videoHeight);
+              setDur(el.duration || 0);
+              el.currentTime = Math.min(3, (el.duration || 0) / 3);
+            }}
+            onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
+            onError={onError}
+          />
+          {area ? (
+            <div
+              className={v.area}
+              style={{
+                left: `${area.x0 * 100}%`,
+                top: `${area.y0 * 100}%`,
+                width: `${(area.x1 - area.x0) * 100}%`,
+                height: `${(area.y1 - area.y0) * 100}%`,
+              }}
+            >
+              <span>字幕区域</span>
+            </div>
+          ) : (
+            <div className={v.areaFull}>
+              <span>全画面识别</span>
+            </div>
+          )}
+        </div>
+      </div>
+      {dur > 0 && (
+        <input
+          className={v.scrub}
+          type="range"
+          min={0}
+          max={dur}
+          step={0.04}
+          value={t}
+          aria-label="预览位置"
+          onChange={(e) => {
+            const n = Number(e.target.value);
+            setT(n);
+            if (videoRef.current) videoRef.current.currentTime = n;
+          }}
+        />
+      )}
+    </div>
   );
 }
