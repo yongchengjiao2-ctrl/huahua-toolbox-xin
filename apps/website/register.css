@@ -32,6 +32,8 @@ a:hover{text-decoration:underline}
 #notice{color:#a5271e;font-size:14px;margin:12px 0;min-height:21px}
 #notice.ok{color:#146040}
 #submit{color:white;background:#3b251a;border:none;height:50px;font-size:16px}
-#google:not([hidden]){display:grid;place-items:center;margin:12px 0}
+#google:not([hidden]){display:flex;align-items:center;justify-content:center;gap:9px;margin:14px 0 20px;text-decoration:none;color:#242424;border-color:#c5c7ca}
 #switch{display:block;text-align:center;margin-top:18px;font-size:14px}
 @media(max-width:740px){aside{display:none}header{padding:16px 0}header a:first-child{font-size:16px;gap:5px}header img{width:32px;height:32px}header a:last-child{font-size:13px}main{margin-top:1vh;border-radius:20px;max-width:480px}section{width:100%;padding:26px 6%}h1{font-size:26px}input{font-size:16px}#send{width:112px;padding:0 5px}}
+
+#google svg{width:19px;height:19px}

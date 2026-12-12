@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>邮箱注册 · 花花工具箱</title>
 <link rel="icon" href="assets/brand/huahua-icon-64.png">
-<link rel="stylesheet" href="register.css?v=1">
-<script defer src="register.js?v=1"></script>
+<link rel="stylesheet" href="register.css?v=google-3">
+<script defer src="register.js?v=google-3"></script>
 </head>
 <body>
 <header><a href="./"><img src="assets/brand/huahua-logo-128.png" width="40" height="40" alt="">花花工具箱</a><a href="./#login">已有账号？<b>去登录 ↗</b></a></header>
@@ -32,7 +32,8 @@
 </aside>
 <section>
 <h1 id="title">创建花花账号</h1>
-<p id="sub">用常用邮箱注册，接收 6 位验证码。</p>
+<p id="sub">使用 Google 免注册登录，或通过邮箱注册。</p>
+<a id="google" href="/api/v1/portal/auth/google/start?mode=redirect&amp;returnTo=%2Fwebsite%2F"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.94H1.28v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.28 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.28a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.6l4 3.1c.95-2.83 3.6-4.94 6.72-4.94z"/></svg>使用 Google 登录</a>
 <form id="form">
 <label for="email">邮箱地址</label>
 <input id="email" name="email" type="email" autocomplete="email" required maxlength="254" placeholder="name@example.com">
@@ -45,7 +46,6 @@
 <p role="status" id="notice"></p>
 <button id="submit">验证并注册</button>
 </form>
-<a id="google" hidden href="/api/v1/portal/auth/google/start?mode=redirect&amp;returnTo=%2Fwebsite%2F">使用 Google 账号继续</a>
 <a id="switch" href="?bind=1">已有旧账号？绑定邮箱</a>
 </section>
 </main>

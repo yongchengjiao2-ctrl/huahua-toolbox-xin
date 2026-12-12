@@ -2,6 +2,7 @@
 const el = id => document.getElementById(id);
 const bind = new URLSearchParams(location.search).get('bind') === '1';
 if (bind) {
+  el('google').hidden = true;
   el('title').textContent = document.title = '为原账号绑定邮箱';
   el('sub').textContent = '输入原账号和密码，验证你的常用邮箱。';
   el('userLabel').textContent = '原用户名';
@@ -70,6 +71,7 @@ el('form').onsubmit = async event => {
   } catch(e) {notice(e.message);el('submit').disabled=false;}
 };
 fetch('/api/v1/portal/site-info').then(r=>r.json()).then(info=>{
-  el('google').hidden = bind || !info.googleEnabled;
+  el('google').hidden = bind || info.googleEnabled === false;
+  if (!bind && info.googleEnabled === false) el('sub').textContent = '用常用邮箱注册，接收 6 位验证码。';
   if (!info.emailConfigured) notice('验证邮件尚未开通，请联系站长。');
 }).catch(()=>notice('暂时无法连接服务，请稍后重试。'));

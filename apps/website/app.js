@@ -538,7 +538,7 @@
 
     renderPlansAndFaq();
     if (checkout.classList.contains('show')) renderCheckout();
-    if (authModal.classList.contains('show')) renderAuthModal();
+    if (auth.user && authModal.classList.contains('show')) renderAuthModal();
   }
 
   async function fetchPayCatalog() {
@@ -553,14 +553,14 @@
   }
 
   async function fetchPortalSiteInfo() {
-    if (!backend.connected) return null;
     const res = await apiFetch('/api/v1/portal/site-info', { timeoutMs: 4500 });
     if (res.ok && res.data && res.data.ok) {
       backend.portalInfo = res.data;
       if (res.data.googleEnabled && res.data.googleClientId && !auth.user) {
         initGoogleOneTapIfAvailable(res.data.googleClientId);
       }
-      if (authModal.classList.contains('show')) renderAuthModal();
+      const choice = $('#googleChoice');
+      if (choice) choice.hidden = res.data.googleEnabled === false;
       return res.data;
     }
     return null;
@@ -626,6 +626,7 @@
       return false;
     }
 
+    void fetchPortalSiteInfo();
     const res = await apiFetch('/api/v1/site/public-info', { timeoutMs: 2600 });
     if (res.ok && res.data && res.data.ok && res.data.site) {
       backend.probing = false;
@@ -634,9 +635,7 @@
       await refreshSession();
       await syncMatrixFromServer();
       await fetchPayCatalog();
-      await fetchPortalSiteInfo();
       updateConnectionUI();
-      await handleIncomingOAuthCallback();
       if (showToast) toast('已同步最新工具与套餐配置', '✦');
       return true;
     }
@@ -1758,10 +1757,13 @@
       (authUI.okMsg ? `<div class="auth-ok">${esc(authUI.okMsg)}</div>` : '');
     const bodyHTML = `
         ${msgHTML}
+        <div id="googleChoice" ${backend.portalInfo?.googleEnabled === false ? 'hidden' : ''}>
+          <button type="button" class="oauth-btn oauth-btn-google" id="quickGoogleLoginBtn">${GOOGLE_G_SVG}使用 Google 登录</button>
+          <div class="google-note">首次登录自动创建账号，无需单独注册</div>
+        </div>
         <div class="field"><label for="loginAccount">邮箱或用户名</label><input id="loginAccount" placeholder="请输入邮箱或用户名" autocomplete="username" /></div>
         <div class="field"><label for="loginPassword">登录密码</label><input id="loginPassword" type="password" placeholder="请输入密码" autocomplete="current-password" /></div>
         <button type="button" id="doLoginBtn" class="btn btn-accent" style="width:100%">登录</button>
-        ${backend.portalInfo?.googleEnabled ? '<button class="oauth-btn oauth-btn-google" style="width:100%;margin-top:12px" id="quickGoogleLoginBtn">'+GOOGLE_G_SVG+'使用 Google 登录</button>' : ''}
         <div style="display:flex;justify-content:space-between;margin-top:18px"><a class="link" href="register.html?bind=1">老账号绑定邮箱</a><a class="link" href="register.html">注册新账号</a></div>`;
     authCard.innerHTML = `<button type="button" class="icon-btn drawer-close" data-auth-close aria-label="关闭">✕</button>
       <div class="auth-brand">
@@ -1783,19 +1785,12 @@
   }
 
   function startGoogleLogin() {
-    if (!backend.connected) {
-      authUI.err = 'Google 登录服务暂未就绪，请稍后再试或使用账号密码登录。';
-      renderAuthModal();
-      return;
-    }
-    if (!backend.portalInfo || !backend.portalInfo.googleEnabled) {
-      authUI.err = 'Google 邮箱一键登录通道正在配置中，建议先使用「账号密码快速注册」或账号密码登录。';
-      renderAuthModal();
+    if (backend.portalInfo?.googleEnabled === false || (location.protocol === 'file:' && !backend.apiBase)) {
+      toast('Google 登录暂未开放，请使用邮箱登录。', '⚠');
       return;
     }
     authUI.err = '';
-    authUI.okMsg = '正在拉起 Google 邮箱安全授权窗口…';
-    renderAuthModal();
+    authUI.okMsg = '';
     const base = backend.apiBase || '';
     const popupUrl = base + '/api/v1/portal/auth/google/start?returnTo=' + encodeURIComponent('/website/') + '&mode=popup';
     const w = 500, h = 640;
@@ -2376,7 +2371,7 @@
   renderTasks();
   renderAuthButton();
   refreshAllViews();
-  probeAndSync(false);
+  handleIncomingOAuthCallback().finally(() => probeAndSync(false));
 
   if (['#register','#register-sms','#machine-verify'].includes(location.hash)) location.replace('register.html');
   if (location.hash === '#login') openAuthModal('login');
