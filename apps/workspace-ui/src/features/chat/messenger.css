@@ -492,3 +492,21 @@
     animation: none;
   }
 }
+
+/* 桌面端缺少官网登录时的聊天提示 */
+.hh-chat-login-gate {
+  height: 100%;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px;
+  text-align: center;
+  color: var(--text-2);
+}
+.hh-chat-login-gate h3 { margin: 8px 0 0; font-size: 17px; color: var(--text); }
+.hh-chat-login-gate p { margin: 0; font-size: 13px; max-width: 320px; line-height: 1.7; }
+.hh-chat-login-gate .hh-chat-login-gate__hint { color: var(--text-3); }
+.hh-chat-login-gate button { margin-top: 8px; }

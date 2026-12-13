@@ -10,9 +10,10 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { chatMediaUrl, chatUser, useConn } from "@/core/conn";
+import { CLOUD_SESSION_EVENT, chatMediaUrl, chatNeedsCloudLogin, chatUser, dropCloudChatSession, useConn } from "@/core/conn";
+import { useSession } from "@/core/session";
 import { clsx } from "@/core/format";
-import { Avatar, Badge, IconButton, Tooltip } from "@/ui";
+import { Avatar, Badge, Button, HuahuaLogo, IconButton, Tooltip } from "@/ui";
 import { ChannelSidebar } from "./ChannelSidebar";
 import { Composer } from "./Composer";
 import { DiceStageBanner } from "./DiceSvg";
@@ -24,8 +25,56 @@ import { isDirectChannel } from "./utils";
 import "./chat.css";
 import "./messenger.css";
 
-/** 微信 PC 端经典排版：最左功能图标条 + 中间会话/通讯录列 + 右侧消息舞台与底部输入区 + 按需滑出群详情栏 */
+/** 桌面端没有官网登录时（老版本沿用的登录、离线登录），聊天只显示重新登录提示，不再读本机旧数据。 */
+function useChatNeedsCloudLogin(): boolean {
+  useConn((s) => s.token);
+  useConn((s) => s.mode);
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const refresh = () => bump((n) => n + 1);
+    window.addEventListener(CLOUD_SESSION_EVENT, refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener(CLOUD_SESSION_EVENT, refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, []);
+  return chatNeedsCloudLogin();
+}
+
+function ChatLoginGate({ surface }: { surface: SurfaceKind }) {
+  return (
+    <div className="hh-chat-login-gate">
+      <HuahuaLogo size={56} />
+      <h3>好友聊天需要重新登录</h3>
+      <p>登录花花账号后，才能搜索、添加其他电脑上的好友并聊天。</p>
+      {surface === "standalone" ? (
+        <p className="hh-chat-login-gate__hint">请回到花花工具箱主窗口，退出后重新登录。</p>
+      ) : (
+        <Button
+          variant="primary"
+          onClick={() => {
+            // 退出当前登录，回到登录页重新登录（会同时登录官网）
+            dropCloudChatSession();
+            useConn.getState().clearAuth();
+            void useSession.getState().bootstrap();
+          }}
+        >
+          重新登录
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
+  const needsLogin = useChatNeedsCloudLogin();
+  if (needsLogin) return <ChatLoginGate surface={surface} />;
+  return <ChatWorkspaceInner surface={surface} />;
+}
+
+/** 微信 PC 端经典排版：最左功能图标条 + 中间会话/通讯录列 + 右侧消息舞台与底部输入区 + 按需滑出群详情栏 */
+function ChatWorkspaceInner({ surface }: { surface: SurfaceKind }) {
   const channels = useChatStore((s) => s.channels);
   const contacts = useChatStore((s) => s.contacts);
   const selfProfile = useChatStore((s) => s.selfProfile);

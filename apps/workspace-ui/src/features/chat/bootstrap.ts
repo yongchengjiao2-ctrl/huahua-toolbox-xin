@@ -1,4 +1,4 @@
-import { CLOUD_SESSION_EVENT, cloudChatRoute, saveCloudChatUser } from "@/core/conn";
+import { CLOUD_SESSION_EVENT, chatNeedsCloudLogin, cloudChatRoute, saveCloudChatUser } from "@/core/conn";
 import { onDesktopMessage, openStandaloneChat } from "@/core/desktop";
 import { navigate, useRoute } from "@/core/router";
 import { onWorkspaceReady } from "@/core/session";
@@ -18,13 +18,31 @@ async function ensureCloudChatUser() {
     const data = await res.json();
     if (data && data.user && data.user.id) saveCloudChatUser(data.user);
   } catch {
-    /* 官网不可达时聊天退回本机 */
+    /* 官网暂时不可达：下次打开聊天再补 */
   }
 }
 
 async function startChat(preferredChannelId?: string) {
   await ensureCloudChatUser();
   const store = useChatStore.getState();
+  if (chatNeedsCloudLogin()) {
+    // 不再显示本机里的旧聊天数据，界面提示重新登录
+    store.disconnectRealtime();
+    useChatStore.setState({
+      channels: [],
+      contacts: [],
+      selfProfile: null,
+      friends: [],
+      incomingRequests: [],
+      outgoingRequests: [],
+      lanPeers: [],
+      messagesByChannel: {},
+      unread: 0,
+      hasMention: false,
+      bootstrapped: false,
+    });
+    return;
+  }
   store.connectRealtime();
   await store.bootstrap({ preferredChannelId });
 }

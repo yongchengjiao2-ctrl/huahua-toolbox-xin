@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, errMsg, qs } from "@/core/api";
-import { chatMediaUrl, chatEndpoint, chatUser, chatUserId, useConn } from "@/core/conn";
+import { chatMediaUrl, chatEndpoint, chatNeedsCloudLogin, chatUser, chatUserId, useConn } from "@/core/conn";
 import { archiveMessages, archiveQuery, archiveRecall, mergeMessages } from "./chatArchive";
 import { isInDesktopShell, openStandaloneChat, postDesktopShellMessage } from "@/core/desktop";
 import { createSocket } from "@/core/hooks";
@@ -433,6 +433,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   connectRealtime: () => {
+    if (chatNeedsCloudLogin()) return;
     const health = useSession.getState().health;
     const tok = useConn.getState().token;
     if (health && health.authRequired && !tok) return;
