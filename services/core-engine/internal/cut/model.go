@@ -87,10 +87,20 @@ type Transition struct {
 	DurationUs int64  `json:"durationUs"`
 }
 
+// SpeedRamp 曲线变速：Points 为 (t 0..1 片段时间线位置, speed 该处速度)，相邻点之间速度线性变化。
+// Preset 为内置曲线名；只给三点时可用 StartSpeed / MidSpeed / EndSpeed。
+// 设了曲线时 Clip.Speed 等于曲线的平均速度，所以「时长 × Speed = 素材长度」依然成立。
 type SpeedRamp struct {
-	StartSpeed float64 `json:"startSpeed"`
-	MidSpeed   float64 `json:"midSpeed"`
-	EndSpeed   float64 `json:"endSpeed"`
+	Preset     string      `json:"preset,omitempty"`
+	Points     []RampPoint `json:"points,omitempty"`
+	StartSpeed float64     `json:"startSpeed,omitempty"`
+	MidSpeed   float64     `json:"midSpeed,omitempty"`
+	EndSpeed   float64     `json:"endSpeed,omitempty"`
+}
+
+type RampPoint struct {
+	T     float64 `json:"t"`
+	Speed float64 `json:"speed"`
 }
 
 type TextStyle struct {
@@ -106,8 +116,10 @@ type TextStyle struct {
 	Highlight  string  `json:"highlight,omitempty"` // 逐字高亮色
 }
 
+// Keyframe 关键帧：AtUs 相对片段起点（时间线时间）。Ease 作用于从本帧到下一帧的这一段：
+// linear | in | out | inout | hold。Property：x | y | scale | rotation | opacity | volume。
 type Keyframe struct {
-	AtUs     int64   `json:"atUs"` // 相对片段起点
+	AtUs     int64   `json:"atUs"`
 	Property string  `json:"property"`
 	Value    float64 `json:"value"`
 	Ease     string  `json:"ease,omitempty"`

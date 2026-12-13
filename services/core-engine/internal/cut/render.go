@@ -448,7 +448,7 @@ func buildLayers(p *Project, vis map[string]*visClip, sprites map[string]*Sprite
 
 type segment struct{ a, b int64 } // 帧序号 [a,b)
 
-const maxClipsPerSegment = 12
+var maxClipsPerSegment = 12 // 测试中可调小，以覆盖片段被分段切开的情况
 
 // planSegments 在片段边界处切段，每段相交的画面片段不超过上限；段边界不落在转场窗口内。
 func planSegments(layers []*layer, totalFrames int64, fps int) []segment {
@@ -596,34 +596,48 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			chain = append(chain, rotateFilters(v.info.Rotate)...)
 		default: // video
 			srcW, srcH = v.info.W, v.info.H
-			inSec := float64(v.inUs)/1e6 + localFrom*speed + v.info.Start
-			srcSpan := span * speed
+			// 素材区间：倒放片段读的是预处理后的倒放文件（入点 0），映射公式相同
+			o0 := srcOffset(c, localFrom*1e6) / 1e6
+			o1 := srcOffset(c, (localFrom+span)*1e6) / 1e6
+			inSec := float64(v.inUs)/1e6 + o0 + v.info.Start
+			srcSpan := o1 - o0
 			seek := ""
 			if inSec > 1.5 {
 				seek = ":sp=" + ff(inSec-1)
 			}
 			chain = append(chain, fmt.Sprintf("movie=filename=%s%s", fq(v.path), seek),
 				fmt.Sprintf("trim=start=%s:duration=%s", ff(inSec), ff(srcSpan)), "setpts=PTS-STARTPTS")
-			if math.Abs(speed-1) > 1e-6 {
+			if pts := clipRamp(c); pts != nil {
+				// 曲线变速：素材时间 → 时间线时间（逐帧精确反解）
+				inv := rampInverseExpr(pts, float64(c.DurationUs)/1e6, fmt.Sprintf("(T+%s)", ff(o0)))
+				chain = append(chain, fmt.Sprintf("setpts=%s", fe(fmt.Sprintf("(%s-%s)/TB", inv, ff(localFrom)))))
+			} else if math.Abs(speed-1) > 1e-6 {
 				chain = append(chain, fmt.Sprintf("setpts=PTS/%s", ff(speed)))
 			}
-			chain = append(chain, fmt.Sprintf("fps=%d", fps))
+			// fps 在流结束时会丢掉最后一两帧（慢速/曲线末段尤甚），补帧后再按片段长度截齐
+			chain = append(chain, fmt.Sprintf("fps=%d", fps), "tpad=stop_mode=clone:stop_duration=0.5",
+				fmt.Sprintf("trim=end=%s", ff(span)))
 			chain = append(chain, rotateFilters(v.info.Rotate)...)
 		}
 		if srcW <= 0 || srcH <= 0 {
 			srcW, srcH = W, H
 		}
 		tr := c.Transform
-		if tr.Scale <= 0 || tr.Opacity <= 0 { // 预览中同样不可见
+		geoKF := hasKeys(c, "x", "y", "scale", "rotation")
+		opKF := hasKeys(c, "opacity")
+		if (!geoKF && tr.Scale <= 0) || (!opKF && tr.Opacity <= 0) { // 预览中同样不可见
 			continue
 		}
-		// 适配 + 缩放（与预览 fit * scale 一致）
+		// 适配 + 缩放（与预览 fit * scale 一致）；有几何关键帧时先按适配尺寸，缩放放到后面逐帧做
 		var cw, ch int
 		if c.Kind == "solid" {
 			cw, ch = W, H
 		} else {
 			fit := math.Min(float64(W)/float64(srcW), float64(H)/float64(srcH))
 			k := fit * tr.Scale
+			if geoKF {
+				k = fit
+			}
 			cw, ch = even(float64(srcW)*k), even(float64(srcH)*k)
 			for cw > 4*W || ch > 4*H { // 极端放大时限制中间画面尺寸
 				cw, ch = even(float64(cw)/1.5), even(float64(ch)/1.5)
@@ -661,7 +675,31 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		if fx["vignette"] {
 			chain = append(chain, "vignette=angle=PI/4")
 		}
-		if math.Abs(tr.Rotation) > 0.01 {
+		// 片段内时间（秒）：fps 之后帧号连续，perspective 的 in 从 1 开始
+		localT := fmt.Sprintf("((in-1)/%d+%s)", fps, ff(localFrom))
+		if geoKF {
+			// 放到整幅透明画布中央，再用 perspective 把画布四角按「平移·旋转·缩放」逐帧映射，效果等同预览的 canvas 变换
+			// 画布四周留 2px 透明边：perspective 对画外取样会重复边缘像素，内容贴边时会被拉成长条
+			const m = 2
+			chain = append(chain, fmt.Sprintf("pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=black@0", W+2*m, H+2*m))
+			sx := propExpr(c, "scale", localT, 1, 0)
+			th := propExpr(c, "rotation", localT, math.Pi/180, 0)
+			txe := propExpr(c, "x", localT, float64(W)/2, float64(W)/2+2)
+			tye := propExpr(c, "y", localT, -float64(H)/2, float64(H)/2+2)
+			corner := func(dx, dy float64) (string, string) {
+				x := fmt.Sprintf("%s+%s*(cos(%s)*%s-sin(%s)*%s)", txe, sx, th, ff(dx), th, ff(dy))
+				y := fmt.Sprintf("%s+%s*(sin(%s)*%s+cos(%s)*%s)", tye, sx, th, ff(dx), th, ff(dy))
+				return fe(x), fe(y)
+			}
+			hw, hh := float64(W)/2+m, float64(H)/2+m
+			x0, y0 := corner(-hw, -hh)
+			x1, y1 := corner(hw, -hh)
+			x2, y2 := corner(-hw, hh)
+			x3, y3 := corner(hw, hh)
+			chain = append(chain, fmt.Sprintf("perspective=x0=%s:y0=%s:x1=%s:y1=%s:x2=%s:y2=%s:x3=%s:y3=%s:sense=destination:eval=frame:interpolation=linear",
+				x0, y0, x1, y1, x2, y2, x3, y3), "format=rgba", fmt.Sprintf("crop=%d:%d:%d:%d", W, H, m, m))
+			cw, ch = W, H
+		} else if math.Abs(tr.Rotation) > 0.01 {
 			rad := tr.Rotation * math.Pi / 180
 			rw := even(math.Abs(float64(cw)*math.Cos(rad)) + math.Abs(float64(ch)*math.Sin(rad)))
 			rh := even(math.Abs(float64(cw)*math.Sin(rad)) + math.Abs(float64(ch)*math.Cos(rad)))
@@ -674,7 +712,16 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		if tin != nil && tin.DurationUs > 0 && !useXfade && localFrom < 1e-6 {
 			chain = append(chain, fmt.Sprintf("fade=t=in:st=0:d=%s:alpha=1", ff(float64(tin.DurationUs)/1e6)))
 		}
-		if op < 0.999 {
+		if opKF {
+			// 透明度关键帧：逐帧下发 aa 命令（值变化时才写）
+			name := fmt.Sprintf("op%d", g.n)
+			g.n++
+			cmd, first := opacityCommands(c, "colorchannelmixer@"+name, localFrom, span, fps)
+			if path := writeAux(spec.WorkDir, fmt.Sprintf("op-%s-%d.cmd", c.ID, seg.a), cmd); path != "" {
+				chain = append(chain, fmt.Sprintf("sendcmd=f=%s", fq(path)))
+			}
+			chain = append(chain, fmt.Sprintf("colorchannelmixer@%s=aa=%s", name, ff(first)))
+		} else if op < 0.999 {
 			chain = append(chain, fmt.Sprintf("colorchannelmixer=aa=%s", ff(op)))
 		}
 		if fx["glow"] {
@@ -685,9 +732,12 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		} else {
 			g.add(fmt.Sprintf("%s,setpts=PTS+%s/TB[%s]", strings.Join(chain, ","), ff(off), src))
 		}
-		// 位置（中心偏移，与预览一致：x 向右，y 向上）
+		// 位置（中心偏移，与预览一致：x 向右，y 向上）；几何关键帧已在 perspective 里定位
 		dx := tr.X * float64(W) / 2
 		dy := -tr.Y * float64(H) / 2
+		if geoKF {
+			dx, dy = 0, 0
+		}
 		xExpr := fmt.Sprintf("(W-w)/2+%s", ff(dx))
 		yExpr := fmt.Sprintf("(H-h)/2+%s", ff(dy))
 		eval := ""
@@ -822,16 +872,51 @@ func audioGraph(clips []*audClip, totalSec float64) string {
 		if inSec > 1.5 {
 			seek = ":sp=" + ff(inSec-1)
 		}
+		srcLen := float64(sourceSpan(c)) / 1e6
 		chain := []string{fmt.Sprintf("amovie=filename=%s%s", fq(a.path), seek),
-			fmt.Sprintf("atrim=start=%s:duration=%s", ff(inSec), ff(dur*speed)), "asetpts=PTS-STARTPTS"}
-		chain = append(chain, atempoChain(speed)...)
-		chain = append(chain, "aresample=48000", "aformat=sample_fmts=fltp:channel_layouts=stereo")
-		vol := c.Volume
-		if vol < 0 {
-			vol = 0
+			fmt.Sprintf("atrim=start=%s:duration=%s", ff(inSec), ff(srcLen)), "asetpts=PTS-STARTPTS"}
+		if pts := clipRamp(c); pts != nil {
+			// 曲线变速：按时间线切成小块，每块用该段平均速度变速后首尾相接
+			k := int(math.Ceil(dur / 0.2))
+			k = max(4, min(48, k))
+			parts := make([]string, k)
+			for i := range parts {
+				parts[i] = g.lbl("ap")
+			}
+			head := g.lbl("ah")
+			g.add(strings.Join(chain, ",") + fmt.Sprintf(",asplit=%d", k) + func() string {
+				var b strings.Builder
+				for _, l := range parts {
+					b.WriteString("[" + l + "]")
+				}
+				return b.String()
+			}())
+			var joined strings.Builder
+			for i, l := range parts {
+				ta, tb := dur*float64(i)/float64(k), dur*float64(i+1)/float64(k)
+				sa, sb := srcOffset(c, ta*1e6)/1e6, srcOffset(c, tb*1e6)/1e6
+				pc := []string{fmt.Sprintf("atrim=start=%s:end=%s", ff(sa), ff(sb)), "asetpts=PTS-STARTPTS"}
+				pc = append(pc, atempoChain((sb-sa)/(tb-ta))...)
+				o := g.lbl("aq")
+				g.add(fmt.Sprintf("[%s]%s[%s]", l, strings.Join(pc, ","), o))
+				joined.WriteString("[" + o + "]")
+			}
+			g.add(fmt.Sprintf("%sconcat=n=%d:v=0:a=1[%s]", joined.String(), k, head))
+			chain = []string{fmt.Sprintf("[%s]apad", head), fmt.Sprintf("atrim=duration=%s", ff(dur))}
+		} else {
+			chain = append(chain, atempoChain(speed)...)
 		}
-		if math.Abs(vol-1) > 1e-6 {
-			chain = append(chain, "volume="+ff(vol))
+		chain = append(chain, "aresample=48000", "aformat=sample_fmts=fltp:channel_layouts=stereo")
+		if hasKeys(c, "volume") {
+			chain = append(chain, fmt.Sprintf("volume=volume=%s:eval=frame", fe(propExpr(c, "volume", "t", 1, 0))))
+		} else {
+			vol := c.Volume
+			if vol < 0 {
+				vol = 0
+			}
+			if math.Abs(vol-1) > 1e-6 {
+				chain = append(chain, "volume="+ff(vol))
+			}
 		}
 		if c.FadeInUs > 0 {
 			chain = append(chain, fmt.Sprintf("afade=t=in:st=0:d=%s", ff(float64(c.FadeInUs)/1e6)))
@@ -917,7 +1002,7 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 				if speed <= 0 {
 					speed = 1
 				}
-				rp, err := e.reverseSegment(ctx, m.Path, info, float64(c.InUs)/1e6, float64(c.DurationUs)/1e6*speed, revDir)
+				rp, err := e.reverseSegment(ctx, m.Path, info, float64(c.InUs)/1e6, float64(sourceSpan(c))/1e6, revDir)
 				if err != nil {
 					return nil, fmt.Errorf("倒放处理失败：%w", err)
 				}
@@ -931,7 +1016,7 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 			if isVisual {
 				out.vis[c.ID] = &visClip{clip: c, media: m, info: info, path: path, inUs: inUs, rev: rev}
 			}
-			hearable := !t.Muted && info.HasAudio && c.Kind != "freeze" && c.Kind != "image" && c.Volume > 0 &&
+			hearable := !t.Muted && info.HasAudio && c.Kind != "freeze" && c.Kind != "image" && (c.Volume > 0 || hasKeys(c, "volume")) &&
 				(t.Kind == TrackAudio || (t.Kind == TrackVideo && !t.Hidden && c.Kind == "video"))
 			if hearable {
 				out.auds = append(out.auds, &audClip{clip: c, path: path, inUs: inUs, start: info.Start})
@@ -1012,4 +1097,37 @@ func lastLine(s string) string {
 		s = s[len(s)-300:]
 	}
 	return s
+}
+
+// opacityCommands 生成 sendcmd 内容：片段这一段（自 localFrom 起 span 秒）每帧的不透明度，只在变化时下发。
+func opacityCommands(c *Clip, target string, localFrom, span float64, fps int) (string, float64) {
+	var b strings.Builder
+	n := int(math.Ceil(span*float64(fps))) + 1
+	last := -1.0
+	first := 1.0
+	for i := 0; i <= n; i++ {
+		ts := float64(i) / float64(fps)
+		v := clampProp("opacity", AnimValue(c, "opacity", int64(math.Round((localFrom+ts)*1e6))))
+		if i == 0 {
+			first = v
+		}
+		if math.Abs(v-last) < 0.002 {
+			continue
+		}
+		last = v
+		fmt.Fprintf(&b, "%s %s aa %s;\n", ff(ts), target, ff(v))
+	}
+	return b.String(), first
+}
+
+// writeAux 把辅助文件写进工作目录，返回路径（失败返回空）。
+func writeAux(dir, name, content string) string {
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return ""
+	}
+	return path
 }

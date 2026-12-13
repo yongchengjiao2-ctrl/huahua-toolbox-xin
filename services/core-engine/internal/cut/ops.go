@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 )
@@ -29,7 +30,7 @@ var ErrUnknownOp = errors.New("未知操作")
 var OpTypes = []string{
 	"add_track", "set_track", "add_clip", "add_text", "add_solid", "set_captions",
 	"move_clip", "trim_clip", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
-	"set_clip", "set_project", "add_marker", "delete_markers",
+	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes",
 }
 
 func decode[T any](raw json.RawMessage) (T, error) {
@@ -76,6 +77,10 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return opSetProject(p, op.Args)
 	case "add_marker":
 		return opAddMarker(p, op.Args)
+	case "add_keyframe":
+		return opAddKeyframe(p, op.Args)
+	case "delete_keyframes":
+		return opDeleteKeyframes(p, op.Args)
 	case "delete_markers":
 		return opDeleteMarkers(p, op.Args)
 	}
@@ -500,44 +505,43 @@ func opTrimClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if t.Locked {
 		return nil, errors.New("轨道已锁定")
 	}
-	sp := c.Speed
-	if sp <= 0 {
-		sp = 1
-	}
 	m := p.FindMedia(c.MediaID)
 	minDur := Second / 30
+	bounded := m != nil && m.Kind != "image" && c.MediaID != ""
+	span := float64(sourceSpan(c))
+	in := float64(c.InUs)
+	// 新范围 [l0,l1]（原片段内时间）对应的素材区间不能超出素材本身
+	okRange := func(l0, l1 int64) bool {
+		if !bounded {
+			return true
+		}
+		o0, o1 := srcOffset(c, float64(l0)), srcOffset(c, float64(l1))
+		lo, hi := in+o0, in+o1
+		if c.Reversed {
+			lo, hi = in+span-o1, in+span-o0
+		}
+		return lo >= -0.5 && hi <= float64(m.DurationUs)+0.5
+	}
 	switch a.Side {
 	case "left":
 		delta := a.ToUs - c.StartUs // 正数 = 向右收
 		if c.DurationUs-delta < minDur {
 			delta = c.DurationUs - minDur
 		}
-		newIn := c.InUs + int64(float64(delta)*sp)
-		if m != nil && m.Kind != "image" && newIn < 0 {
-			delta = -int64(float64(c.InUs) / sp)
-			newIn = 0
-		}
 		if c.StartUs+delta < 0 {
 			delta = -c.StartUs
-			newIn = c.InUs + int64(float64(delta)*sp)
 		}
-		if c.MediaID != "" {
-			c.InUs = newIn
-		}
+		delta = clampToward(0, delta, func(d int64) bool { return okRange(d, c.DurationUs) })
+		dur := c.DurationUs
+		retime(c, delta, dur)
 		c.StartUs += delta
-		c.DurationUs -= delta
 	case "right":
 		nd := a.ToUs - c.StartUs
 		if nd < minDur {
 			nd = minDur
 		}
-		if m != nil && m.Kind != "image" {
-			maxDur := int64(float64(m.DurationUs-c.InUs) / sp)
-			if nd > maxDur {
-				nd = maxDur
-			}
-		}
-		c.DurationUs = nd
+		nd = clampToward(c.DurationUs, nd, func(d int64) bool { return okRange(0, d) })
+		retime(c, 0, nd)
 	default:
 		return nil, errors.New("side 只能是 left 或 right")
 	}
@@ -555,21 +559,35 @@ func cloneClip(c *Clip) *Clip {
 	return &n
 }
 
-func splitAt(t *Track, idx int, c *Clip, at int64) *Clip {
-	sp := c.Speed
-	if sp <= 0 {
-		sp = 1
+// clampToward 从 safe（满足 ok）向 target 移动，返回最接近 target 且满足 ok 的值。
+func clampToward(safe, target int64, ok func(int64) bool) int64 {
+	if ok(target) {
+		return target
 	}
+	lo, hi := safe, target // ok(lo) 成立，ok(hi) 不成立
+	for i := 0; i < 48 && lo != hi; i++ {
+		mid := lo + (hi-lo)/2
+		if mid == lo {
+			break
+		}
+		if ok(mid) {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
+func splitAt(t *Track, idx int, c *Clip, at int64) *Clip {
 	left := at - c.StartUs
+	dur := c.DurationUs
 	right := cloneClip(c)
 	right.StartUs = at
-	right.DurationUs = c.DurationUs - left
-	if c.MediaID != "" {
-		right.InUs = c.InUs + int64(float64(left)*sp)
-	}
+	retime(right, left, dur)
 	right.Transition = nil
 	right.FadeInUs = 0
-	c.DurationUs = left
+	retime(c, 0, left)
 	c.FadeOutUs = 0
 	t.Clips = append(t.Clips[:idx+1], append([]*Clip{right}, t.Clips[idx+1:]...)...)
 	return right
@@ -693,15 +711,15 @@ func opFreezeFrame(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if a.AtUs <= c.StartUs || a.AtUs >= c.EndUs() {
 		a.AtUs = c.StartUs + c.DurationUs/2
 	}
-	right := splitAt(t, idx, c, a.AtUs)
-	sp := c.Speed
-	if sp <= 0 {
-		sp = 1
-	}
+	frameAt := int64(math.Round(srcAt(c, float64(a.AtUs-c.StartUs))))
+	splitAt(t, idx, c, a.AtUs)
 	fr := cloneClip(c)
 	fr.Kind = "freeze"
 	fr.Name = "定格"
-	fr.InUs = right.InUs
+	fr.InUs = frameAt
+	fr.Ramp = nil
+	fr.Reversed = false
+	fr.Keyframes = nil
 	fr.StartUs = a.AtUs
 	fr.DurationUs = a.DurationUs
 	fr.Speed = 0
@@ -748,21 +766,57 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	}
 	oldSpan := sourceSpan(c)
 	oldSpeed := c.Speed
+	oldDur := c.DurationUs
+	_, hasRamp := probe["ramp"]
+	_, hasSpeed := probe["speed"]
+	if hasRamp {
+		c.Ramp = nil // 整体替换，不与旧曲线合并
+	}
 	cleaned, _ := json.Marshal(probe)
 	if err := json.Unmarshal(cleaned, c); err != nil {
 		return nil, fmt.Errorf("patch 字段错误: %w", err)
 	}
-	if c.Speed != oldSpeed {
+	if hasSpeed && !hasRamp {
+		c.Ramp = nil // 改常规变速即取消曲线
+	}
+	retimed := false
+	if c.Ramp != nil {
+		if c.Kind != "video" && c.Kind != "audio" {
+			c.Ramp = nil
+		} else if pts := normRampPoints(c.Ramp); pts == nil {
+			c.Ramp = nil
+			c.Speed = 1
+			retimed = true
+		} else {
+			c.Ramp = &SpeedRamp{Preset: c.Ramp.Preset, Points: pts}
+			c.Speed = rampArea(pts)
+			retimed = true
+		}
+	}
+	if c.Speed != oldSpeed || retimed {
 		if c.Speed < 0.1 {
 			c.Speed = 0.1
 		}
 		if c.Speed > 100 {
 			c.Speed = 100
 		}
-		c.DurationUs = int64(float64(oldSpan) / c.Speed)
+		c.DurationUs = int64(math.Round(float64(oldSpan) / c.Speed))
+		if c.DurationUs < 1 {
+			c.DurationUs = 1
+		}
+		// 关键帧跟随画面内容一起伸缩
+		if oldDur > 0 && c.DurationUs != oldDur {
+			k := float64(c.DurationUs) / float64(oldDur)
+			for i := range c.Keyframes {
+				c.Keyframes[i].AtUs = int64(math.Round(float64(c.Keyframes[i].AtUs) * k))
+			}
+		}
 		if t.Main {
 			packMain(t, "")
 		}
+	}
+	if _, ok := probe["keyframes"]; ok {
+		c.Keyframes = cleanKeys(c.Keyframes)
 	}
 	if c.Volume < 0 {
 		c.Volume = 0
@@ -826,4 +880,106 @@ func opDeleteMarkers(p *Project, raw json.RawMessage) (*OpResult, error) {
 	}
 	p.Markers = kept
 	return &OpResult{}, nil
+}
+
+// cleanKeys 校验关键帧：只保留支持的属性，规整缓动与取值，按属性、时间排序，同一时刻只留一个。
+func cleanKeys(keys []Keyframe) []Keyframe {
+	var out []Keyframe
+	seen := map[string]int{}
+	for _, k := range keys {
+		if !isKeyframeProp(k.Property) || math.IsNaN(k.Value) || math.IsInf(k.Value, 0) {
+			continue
+		}
+		k.Ease = normEase(k.Ease)
+		if k.Ease == "linear" {
+			k.Ease = ""
+		}
+		k.Value = clampProp(k.Property, k.Value)
+		key := fmt.Sprintf("%s@%d", k.Property, k.AtUs)
+		if i, ok := seen[key]; ok {
+			out[i] = k
+			continue
+		}
+		seen[key] = len(out)
+		out = append(out, k)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Property != out[j].Property {
+			return out[i].Property < out[j].Property
+		}
+		return out[i].AtUs < out[j].AtUs
+	})
+	if len(out) > 600 {
+		out = out[:600]
+	}
+	return out
+}
+
+func opAddKeyframe(p *Project, raw json.RawMessage) (*OpResult, error) {
+	a, err := decode[struct {
+		ClipID   string   `json:"clipId"`
+		Property string   `json:"property"`
+		AtUs     int64    `json:"atUs"` // 相对片段起点
+		Value    *float64 `json:"value"`
+		Ease     string   `json:"ease"`
+	}](raw)
+	if err != nil {
+		return nil, err
+	}
+	t, _, c := p.FindClip(a.ClipID)
+	if c == nil {
+		return nil, errors.New("片段不存在")
+	}
+	if t.Locked {
+		return nil, errors.New("轨道已锁定")
+	}
+	if !isKeyframeProp(a.Property) {
+		return nil, fmt.Errorf("不支持的关键帧属性：%s（可用 %s）", a.Property, strings.Join(KeyframeProps, " / "))
+	}
+	if a.Property == "volume" && (c.Kind == "image" || c.Kind == "solid" || c.Kind == "text" || c.Kind == "caption" || c.Kind == "freeze") {
+		return nil, errors.New("这个片段没有声音")
+	}
+	if a.AtUs < 0 || a.AtUs > c.DurationUs {
+		return nil, errors.New("关键帧时间要在片段范围内（相对片段起点，微秒）")
+	}
+	v := AnimValue(c, a.Property, a.AtUs) // 不给值 = 记录当前值
+	if a.Value != nil {
+		v = *a.Value
+	}
+	c.Keyframes = cleanKeys(append(c.Keyframes, Keyframe{AtUs: a.AtUs, Property: a.Property, Value: v, Ease: a.Ease}))
+	return &OpResult{ClipIDs: []string{c.ID}, TrackID: t.ID, AtUs: c.StartUs + a.AtUs}, nil
+}
+
+func opDeleteKeyframes(p *Project, raw json.RawMessage) (*OpResult, error) {
+	a, err := decode[struct {
+		ClipID   string `json:"clipId"`
+		Property string `json:"property"` // 空 = 所有属性
+		AtUs     *int64 `json:"atUs"`     // 空 = 该属性全部；否则删除这一时刻（±半帧）
+	}](raw)
+	if err != nil {
+		return nil, err
+	}
+	t, _, c := p.FindClip(a.ClipID)
+	if c == nil {
+		return nil, errors.New("片段不存在")
+	}
+	if t.Locked {
+		return nil, errors.New("轨道已锁定")
+	}
+	var keep []Keyframe
+	for _, k := range c.Keyframes {
+		match := (a.Property == "" || k.Property == a.Property) && (a.AtUs == nil || abs64(k.AtUs-*a.AtUs) <= Second/60)
+		if !match {
+			keep = append(keep, k)
+		}
+	}
+	c.Keyframes = keep
+	return &OpResult{ClipIDs: []string{c.ID}, TrackID: t.ID, AtUs: c.StartUs}, nil
+}
+
+func abs64(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
