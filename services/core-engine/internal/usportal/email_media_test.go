@@ -107,3 +107,29 @@ func TestPrivateConfigAndMedia(t *testing.T) {
 		t.Fatal("reload")
 	}
 }
+
+func TestChannelSettingsPrivate(t *testing.T) {
+	h := newTestHarness(t, nil)
+	_, a := h.doJSON("POST", "/api/v1/portal/auth/login", map[string]string{"account": "rootadmin", "password": "AdminPass#2026"}, "")
+	token := a["accessToken"].(string)
+	const path = "/api/v1/portal/admin/site-config"
+	_, ov := h.doJSON("GET", "/api/v1/portal/admin/overview", nil, token)
+	if ov["siteConfig"].(map[string]any)["musicSources"] != "flower,lx" {
+		t.Fatal("defaults")
+	}
+	req := map[string]string{"musicSources": "lx,flower,lx", "filmSources": `[{"Name":"Test","Url":"https://example.org/vod"}]`}
+	if r, _ := h.doJSON("PUT", path, req, token); r.Code != 200 {
+		t.Fatal(r.Code)
+	}
+	_, ov = h.doJSON("GET", "/api/v1/portal/admin/overview", nil, token)
+	if ov["siteConfig"].(map[string]any)["musicSources"] != "lx,flower" {
+		t.Fatal("persist")
+	}
+	if r, _ := h.doJSON("GET", "/api/v1/portal/site-info", nil, ""); strings.Contains(r.Body.String(), "example.org/vod") || strings.Contains(r.Body.String(), "lx,flower") {
+		t.Fatal("public leak")
+	}
+	req["musicSources"] = "unknown"
+	if r, _ := h.doJSON("PUT", path, req, token); r.Code != 400 {
+		t.Fatal(r.Code)
+	}
+}

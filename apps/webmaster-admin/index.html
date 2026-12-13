@@ -440,6 +440,7 @@
                 <div class="field"><label for="siteCfgMacUrl">macOS 下载地址</label><input id="siteCfgMacUrl" class="input" /></div>
               </div>
               <div class="switch-strip">
+                <button type="button" class="btn btn-ghost" id="openChannels">配置音乐与影视渠道</button>
                 <label class="check-pill"><input type="checkbox" id="siteCfgAllowReg" /> 开放注册</label>
               </div>
             </div>
@@ -506,6 +507,15 @@
 
         <!-- 支付与登录 -->
         <section class="tab-pane" data-pane="media">
+          <div class="panel" style="margin-bottom:18px">
+            <div class="panel-head"><h2>音乐与影视渠道</h2><span class="muted" id="channelSummary">加载中…</span></div>
+            <p>仅管理员可见。按顺序填写，留空恢复默认。下方的脚本发布和影视代理独立配置。</p>
+            <div class="field"><label for="siteMusicSources">洛雪音乐 · 已安装音源 ID（逗号分隔）</label>
+            <input class="input" id="siteMusicSources" placeholder="flower,lx" spellcheck="false"></div>
+            <div class="field"><label for="siteFilmSources">花花影视 · CMS 片源（JSON，按优先顺序）</label>
+            <textarea id="siteFilmSources" class="input" rows="10" style="height:auto;line-height:1.6" spellcheck="false"></textarea></div>
+            <button type="button" id="saveChannels" class="btn btn-primary" disabled>保存渠道</button>
+          </div>
           <div class="panel">
             <div class="panel-head"><h2>洛雪音乐</h2><span class="muted" id="musicInfo"></span></div>
             <p>上传可信的洛雪 .js 音源脚本，最大 4 MB。新版客户端登录后同步，重启洛雪生效。请勿在脚本中包含私密凭证。</p>
@@ -562,6 +572,6 @@
 
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <script src="app.js?v=email-3"></script>
+  <script src="app.js?v=channels-1"></script>
 </body>
 </html>

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestWebmasterUserBoardShowsVersionFailuresAndRenewal(t *testing.T) {
@@ -24,11 +25,12 @@ func TestWebmasterUserBoardShowsVersionFailuresAndRenewal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp: %v", err)
 	}
+	defer app.Shutdown()
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 
 	adminTok, _ := bootstrapAdminHelper(t, app, srv.URL, "board_admin", "Admin#2026!")
-	memberTok, memberID := registerHelper(t, srv.URL, "board_member", "Member#2026!", "测试用户")
+	memberTok, memberID := seedSiteMember(t, app, "board_member", "Member#2026!", "测试用户")
 
 	do := func(method, path, tok string, body any) (int, []byte) {
 		t.Helper()
@@ -91,7 +93,7 @@ func TestWebmasterUserBoardShowsVersionFailuresAndRenewal(t *testing.T) {
 	if row.FailCount != 1 || len(row.Failures) != 1 || row.Failures[0].Reason != "密码错误或账号不存在" {
 		t.Fatalf("unexpected failures: count=%d %+v", row.FailCount, row.Failures)
 	}
-	if row.Tier != "trial" || row.RenewAt == nil || row.DaysLeft < 29 || row.DaysLeft > 31 {
+	if row.Tier != "trial" || row.RenewAt == nil || !row.RenewAt.Equal(row.CreatedAt.Add(30*24*time.Hour)) || row.DaysLeft < 29 || row.DaysLeft > 31 {
 		t.Fatalf("unexpected renewal: tier=%s renewAt=%v daysLeft=%d", row.Tier, row.RenewAt, row.DaysLeft)
 	}
 	if row.CreatedAt.IsZero() {

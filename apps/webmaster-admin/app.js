@@ -146,7 +146,7 @@
 
   function persistAuth(token, apiBase) {
     state.token = token || '';
-    if(!state.token){$('#filmURLs').value='';$('#musicFile').value='';}
+    if(!state.token){$('#siteMusicSources').value='';$('#siteFilmSources').value='';$('#filmURLs').value='';$('#musicFile').value='';}
     if (typeof apiBase === 'string') {
       state.apiBase = apiBase.trim().replace(/\/+$/, '');
     }
@@ -220,7 +220,31 @@
     if (btn) btn.textContent = state.theme === 'night' ? '☀️' : '🌙';
   }
 
+  $('#openChannels').onclick=()=>document.querySelector('[data-tab="media"]').click();
+  async function loadChannels(save=false) {
+    const btn=$('#saveChannels'), music=$('#siteMusicSources'), film=$('#siteFilmSources'), info=$('#channelSummary');
+    btn.disabled=true;
+    try {
+      if(save) {
+        const json={musicSources:music.value.trim(),filmSources:film.value.trim()};
+        await api('/api/v1/portal/admin/site-config',{method:'PUT',json});
+        toast('渠道已保存');
+      }
+      const {siteConfig:sc}=await api('/api/v1/portal/admin/overview');
+      const rows=JSON.parse(sc.filmSources||'[]');
+      music.value=sc.musicSources||'';
+      film.value=JSON.stringify(rows,null,2);
+      info.textContent=music.value.split(',').filter(Boolean).length+' 个音源 · '+rows.length+' 个片源';
+      btn.disabled=false;
+    } catch(e) {
+      info.textContent='请检查配置或刷新重试';
+      if(save) btn.disabled=false;
+      toast(e.message);
+    }
+  }
+  $('#saveChannels').onclick=()=>loadChannels(true);
   async function loadMedia() {
+    loadChannels();
     $('#filmSave').disabled=true;
     try {
       const data=await api('/api/v1/portal/admin/media');
@@ -422,7 +446,7 @@
     let txt = `剩 ${d} 天`;
     if (d < 0) { cls = 'err'; txt = `已过期 ${-d} 天`; }
     else if (d <= 7) { cls = 'warn'; }
-    return `<span class="pill ${cls}">${esc(txt)}</span> <span class="muted">${esc(fmtDate(u.renewAt))}</span>`;
+    return `<span class="pill ${cls}">${esc(txt)}</span> <span class="muted" title="${esc(new Date(u.renewAt).toLocaleString())}">${esc(fmtDate(u.renewAt))}</span>`;
   }
 
   function tierPill(u) {

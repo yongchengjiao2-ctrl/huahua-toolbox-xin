@@ -223,8 +223,20 @@ func buildUserBoard(authSvc *auth.Service, memberEngine *membership.Engine, site
 				renew = st.PaidTierExpiresAt
 			}
 		}
-		if renew == nil {
-			// 尚未开始首月免费计时：按注册时间 + 30 天估算
+		// 首月免费期按真实注册时间计算。旧逻辑在首次使用时才开始计时，
+		// 会让不同注册日期的用户显示同一个到期日。
+		if st != nil && st.PaidTierExpiresAt == nil && (st.PaidTier == "" || st.PaidTier == membership.TierFree) &&
+			(st.CurrentTier == "" || st.CurrentTier == membership.TierFree) && !u.CreatedAt.IsZero() {
+			est := u.CreatedAt.Add(30 * 24 * time.Hour)
+			renew = &est
+			if now.Before(est) {
+				tier = "trial"
+			} else if tier == "trial" {
+				tier = "expired"
+			}
+		}
+		if renew == nil && !u.CreatedAt.IsZero() {
+			// 兼容缺少注册时间的历史账号。
 			est := u.CreatedAt.Add(30 * 24 * time.Hour)
 			renew = &est
 			if now.Before(est) {

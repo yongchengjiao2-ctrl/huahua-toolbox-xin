@@ -1611,7 +1611,7 @@ func (s *Service) handlePublicSiteInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                true,
-		"siteConfig":        cfg,
+		"siteConfig":        cfg.PublicView(),
 		"mode":              s.cfg.Mode,
 		"emailConfigured":   s.EmailReady(),
 		"googleEnabled":     gg.Enabled && gg.Configured,
@@ -1638,6 +1638,17 @@ func (s *Service) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	bindings, _ := s.store.ListOAuthBindings(r.Context())
 	siteCfg, _ := s.store.GetSiteConfig(r.Context())
+	defaults := DefaultSiteConfig(s.now())
+	if siteCfg == nil {
+		siteCfg = defaults
+	}
+	view := *siteCfg
+	if view.FilmSources == "" {
+		view.FilmSources = defaults.FilmSources
+	}
+	if view.MusicSources == "" {
+		view.MusicSources = defaults.MusicSources
+	}
 	stats := s.store.Stats(r.Context())
 	dbPingOK := s.store.Ping(r.Context()) == nil
 
@@ -1660,7 +1671,7 @@ func (s *Service) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"ok":         true,
 		"operator":   adminUser.PublicView(false),
 		"database":   map[string]any{"healthy": dbPingOK, "stats": stats},
-		"siteConfig": siteCfg,
+		"siteConfig": view,
 		"integrations": map[string]any{
 			"googleEnabled":     gg.Enabled && gg.Configured,
 			"googleClientIdSet": gg.ClientID != "",
@@ -1692,6 +1703,8 @@ func (s *Service) handleAdminSiteConfig(w http.ResponseWriter, r *http.Request) 
 		cur = DefaultSiteConfig(s.now())
 	}
 	var req struct {
+		FilmSources            *string `json:"filmSources"`
+		MusicSources           *string `json:"musicSources"`
 		SiteName               *string `json:"siteName"`
 		Subtitle               *string `json:"subtitle"`
 		Announcement           *string `json:"announcement"`
@@ -1705,6 +1718,45 @@ func (s *Service) handleAdminSiteConfig(w http.ResponseWriter, r *http.Request) 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "配置格式无效", nil))
 		return
+	}
+	if req.FilmSources != nil {
+		raw := strings.TrimSpace(*req.FilmSources)
+		if raw != "" {
+			var rows []struct{ Name, Url, Kind string }
+			if len(raw) > 65536 || json.Unmarshal([]byte(raw), &rows) != nil || len(rows) == 0 || len(rows) > 100 {
+				writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "影视源需要 1–100 条 JSON 记录", nil))
+				return
+			}
+			for index := range rows {
+				row := &rows[index]
+				if row.Kind == "" {
+					row.Kind = "cms"
+				}
+				address, err := url.Parse(row.Url)
+				if err != nil || address.Hostname() == "" || address.User != nil || (address.Scheme != "https" && address.Scheme != "http") || strings.TrimSpace(row.Name) == "" || (row.Kind != "cms" && row.Kind != "cms-xml") {
+					writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "影视源名称、地址或类型不正确", nil))
+					return
+				}
+			}
+			data, _ := json.Marshal(rows)
+			raw = string(data)
+		}
+		cur.FilmSources = raw
+	}
+	if req.MusicSources != nil {
+		var selected []string
+		seen := map[string]bool{}
+		for _, id := range strings.Fields(strings.NewReplacer(",", " ", "，", " ").Replace(strings.ToLower(*req.MusicSources))) {
+			if !strings.Contains(",changqing,flower,grass,huanyin,huibq,ikun,juhe,lx,qdy,sixyin,", ","+id+",") {
+				writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "不支持的洛雪音源："+id, nil))
+				return
+			}
+			if !seen[id] {
+				selected = append(selected, id)
+				seen[id] = true
+			}
+		}
+		cur.MusicSources = strings.Join(selected, ",")
 	}
 	if req.SiteName != nil && strings.TrimSpace(*req.SiteName) != "" {
 		cur.SiteName = strings.TrimSpace(*req.SiteName)
@@ -2187,7 +2239,7 @@ func (s *Service) SnapshotForWebmaster(ctx context.Context) WebmasterPortalSnaps
 	}
 
 	return WebmasterPortalSnapshot{
-		SiteConfig: *cfg,
+		SiteConfig: *cfg.PublicView(),
 		Stats:      stats,
 
 		GoogleOAuthReady: gg.Enabled && gg.Configured,
