@@ -9,7 +9,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
-import { apiBase, authMediaUrl, buildWsUrl, resolveClientMachineId, useConn } from "@/core/conn";
+import { DEFAULT_OFFICIAL_CLOUD_URL, authMediaUrl, buildWsUrl, resolveClientMachineId, useConn } from "@/core/conn";
 import { isInDesktopShell } from "@/core/desktop";
 import { copyText, fmtDateTime } from "@/core/format";
 import {
@@ -111,6 +111,57 @@ export function ContactSupportDialog({
 
   const [tab, setTab] = useState<"live" | "contact">(initialTab);
   const [contact, setContact] = useState<PublicContactInfo | null>(null);
+  const contactBase = conn.mode === "remote" && conn.remoteUrl
+    ? conn.remoteUrl.replace(/\/+$/, "")
+    : inShell || ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
+      ? DEFAULT_OFFICIAL_CLOUD_URL : location.origin;
+  const [contactError, setContactError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let pending = false;
+    const controller = new AbortController();
+    setContact(null);
+    setContactError(false);
+    async function refreshContact() {
+      if (pending || document.hidden) return;
+      pending = true;
+      const request = new AbortController();
+      const cancel = () => request.abort();
+      controller.signal.addEventListener("abort", cancel);
+      const timeout = window.setTimeout(cancel, 10000);
+      try {
+        const response = await fetch(contactBase + "/api/v1/site/contact", {
+          credentials: "omit", cache: "no-store", signal: request.signal
+        });
+        if (!response.ok) throw new Error("contact unavailable");
+        const data = await response.json();
+        if (!data.contact || typeof data.contact !== "object") throw new Error("invalid contact");
+        if (active) {
+          setContact(data.contact);
+          setContactError(false);
+          setAdminOnline(Boolean(data.contact.adminOnline));
+        }
+      } catch {
+        if (active) setContactError(true);
+      } finally {
+        pending = false;
+        window.clearTimeout(timeout);
+        controller.signal.removeEventListener("abort", cancel);
+      }
+    }
+    void refreshContact();
+    const timer = window.setInterval(refreshContact, 15000);
+    window.addEventListener("focus", refreshContact);
+    document.addEventListener("visibilitychange", refreshContact);
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshContact);
+      document.removeEventListener("visibilitychange", refreshContact);
+    };
+  }, [contactBase]);
+  const emptyContact = contact ? "无" : contactError ? "暂时无法加载" : "同步中…";
   const [adminOnline, setAdminOnline] = useState(true);
 
   // Live Chat State
@@ -148,7 +199,6 @@ export function ContactSupportDialog({
       const res = await api<{
         session?: SupportSessionData;
         messages?: SupportMsgItem[];
-        contact?: PublicContactInfo;
       }>("/api/v1/site/support/session", {
         method: "POST",
         body: {
@@ -160,10 +210,6 @@ export function ContactSupportDialog({
         skipAuthPrompt: true,
         skipLicensePrompt: true,
       });
-      if (res?.contact) {
-        setContact(res.contact);
-        setAdminOnline(Boolean(res.contact.adminOnline));
-      }
       if (res?.session) {
         setSession(res.session);
         setMessages(res.messages || []);
@@ -350,7 +396,7 @@ export function ContactSupportDialog({
       footer={
         <>
           <span className="hh-xs hh-subtle">
-            {contact?.workingHours || "在线服务时间：周一至周日 09:30 - 22:30"}
+            {contactError ? "联系方式同步失败，正在重试" : contact?.workingHours || ""}
           </span>
           <Button onClick={onClose}>关闭窗口</Button>
         </>
@@ -488,13 +534,14 @@ export function ContactSupportDialog({
               <Card variant="inset">
                 <div className="hh-xs hh-subtle">官方客服微信号</div>
                 <div className="hh-between hh-row-wrap" style={{ marginTop: 4 }}>
-                  <strong>{contact?.supportWeChat || "huahua_studio_vip"}</strong>
+                  <strong>{contact?.supportWeChat || emptyContact}</strong>
                   <Button
+                    disabled={!contact?.supportWeChat || contact.supportWeChat === "无"}
                     size="sm"
                     variant="ghost"
                     icon={<Copy />}
                     onClick={async () => {
-                      const v = contact?.supportWeChat || "huahua_studio_vip";
+                      const v = contact?.supportWeChat || emptyContact;
                       await copyText(v);
                       toast.success(`已复制客服微信号：${v}`);
                     }}
@@ -503,20 +550,21 @@ export function ContactSupportDialog({
                   </Button>
                 </div>
                 <div className="hh-xs hh-subtle" style={{ marginTop: 4 }}>
-                  {contact?.supportWeChatNote || "添加请备注「花花工具箱」"}
+                  {contact?.supportWeChatNote}
                 </div>
               </Card>
 
               <Card variant="inset">
                 <div className="hh-xs hh-subtle">官方交流 QQ 群</div>
                 <div className="hh-between hh-row-wrap" style={{ marginTop: 4 }}>
-                  <strong>{contact?.officialQqGroup || "831668899"}</strong>
+                  <strong>{contact?.officialQqGroup || emptyContact}</strong>
                   <Button
+                    disabled={!contact?.officialQqGroup || contact.officialQqGroup === "无"}
                     size="sm"
                     variant="ghost"
                     icon={<Copy />}
                     onClick={async () => {
-                      const v = contact?.officialQqGroup || "831668899";
+                      const v = contact?.officialQqGroup || emptyContact;
                       await copyText(v);
                       toast.success(`已复制官方 QQ 群：${v}`);
                     }}
@@ -525,20 +573,21 @@ export function ContactSupportDialog({
                   </Button>
                 </div>
                 <div className="hh-xs hh-subtle" style={{ marginTop: 4 }}>
-                  短剧漫剧剪辑与协作交流群
+                  {contact?.officialQqGroup && contact.officialQqGroup !== "无" ? "短剧漫剧剪辑与协作交流群" : ""}
                 </div>
               </Card>
 
               <Card variant="inset">
                 <div className="hh-xs hh-subtle">技术与售后邮箱</div>
                 <div className="hh-between hh-row-wrap" style={{ marginTop: 4 }}>
-                  <strong>{contact?.supportEmail || "support@huahua-toolbox.example"}</strong>
+                  <strong>{contact?.supportEmail || emptyContact}</strong>
                   <Button
+                    disabled={!contact?.supportEmail || contact.supportEmail === "无"}
                     size="sm"
                     variant="ghost"
                     icon={<Copy />}
                     onClick={async () => {
-                      const v = contact?.supportEmail || "support@huahua-toolbox.example";
+                      const v = contact?.supportEmail || emptyContact;
                       await copyText(v);
                       toast.success(`已复制邮箱：${v}`);
                     }}
@@ -551,13 +600,14 @@ export function ContactSupportDialog({
               <Card variant="inset">
                 <div className="hh-xs hh-subtle">商务与团队采购邮箱</div>
                 <div className="hh-between hh-row-wrap" style={{ marginTop: 4 }}>
-                  <strong>{contact?.businessEmail || "bd@huahua-toolbox.example"}</strong>
+                  <strong>{contact?.businessEmail || emptyContact}</strong>
                   <Button
+                    disabled={!contact?.businessEmail || contact.businessEmail === "无"}
                     size="sm"
                     variant="ghost"
                     icon={<Copy />}
                     onClick={async () => {
-                      const v = contact?.businessEmail || "bd@huahua-toolbox.example";
+                      const v = contact?.businessEmail || emptyContact;
                       await copyText(v);
                       toast.success(`已复制商务邮箱：${v}`);
                     }}
@@ -572,7 +622,7 @@ export function ContactSupportDialog({
               <Card variant="inset">
                 <div className="hh-row hh-gap-3">
                   <img
-                    src={/^https?:\/\//i.test(contact.wechatQrUrl) ? contact.wechatQrUrl : (apiBase() || "") + contact.wechatQrUrl}
+                    src={/^https?:\/\//i.test(contact.wechatQrUrl) ? contact.wechatQrUrl : contactBase + contact.wechatQrUrl}
                     alt="客服微信二维码"
                     style={{ width: 84, height: 84, borderRadius: 8, objectFit: "cover" }}
                   />

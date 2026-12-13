@@ -150,16 +150,30 @@
   }
 
   /* ═════════ 2. 联系我们实时同步与在线留言工单 ═════════ */
+  let contactBusy = false;
   async function loadPublicContact() {
+    if (contactBusy || document.hidden) return;
+    contactBusy = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await hubApi('/api/v1/site/contact');
-      if (res.contact) {
-        hubState.contact = res.contact;
-        hubState.adminOnline = Boolean(res.contact.adminOnline);
-        renderContactSection();
-        renderSupportQuickChips();
-      }
-    } catch (_) {}
+      const response = await fetch((siteCtx().apiBase || '') + '/api/v1/site/contact', {
+        credentials:'omit', cache:'no-store', signal:controller.signal
+      });
+      if (!response.ok) throw new Error('contact unavailable');
+      const {contact} = await response.json();
+      if (!contact) throw new Error('invalid contact');
+      hubState.contact = contact;
+      hubState.adminOnline = Boolean(contact.adminOnline);
+      renderContactSection();
+      renderSupportQuickChips();
+    } catch (_) {
+      $('#contactAdminOnlineTxt').textContent = '联系方式同步失败，正在重试';
+      if (!hubState.contact) $$('[data-copy-target]').forEach(btn => {
+        const el = document.getElementById(btn.dataset.copyTarget);
+        if (el) el.textContent = '暂时无法加载';
+      });
+    } finally { clearTimeout(timer); contactBusy = false; }
   }
 
   function renderContactSection() {
@@ -167,13 +181,20 @@
     if (!c) return;
     if (c.brandTitle) $('#contactSectionTitle').textContent = c.brandTitle;
     if (c.welcomeText) $('#contactSectionDesc').textContent = c.welcomeText;
-    if (c.workingHours) $('#contactWorkHours').textContent = c.workingHours;
-    if (c.supportWeChat) $('#ctValWeChat').textContent = c.supportWeChat;
-    if (c.supportWeChatNote) $('#ctValWeChatNote').textContent = c.supportWeChatNote;
-    if (c.officialQqGroup) $('#ctValQq').textContent = c.officialQqGroup;
-    if (c.supportEmail) $('#ctValEmail').textContent = c.supportEmail;
-    if (c.businessEmail) $('#ctValBizEmail').textContent = c.businessEmail;
-    if (c.hotline) $('#ctValHotline').textContent = c.hotline;
+    $('#contactWorkHours').textContent = c.workingHours || '';
+    $('#ctValWeChatNote').textContent = c.supportWeChatNote || '';
+    $('#ctValHotline').textContent = c.hotline || '';
+    for (const [id, value] of Object.entries({
+      ctValWeChat:c.supportWeChat, ctValQq:c.officialQqGroup,
+      ctValEmail:c.supportEmail, ctValBizEmail:c.businessEmail
+    })) {
+      const el = document.getElementById(id);
+      el.textContent = value || '无';
+      const disabled = !value || value === '无';
+      el.parentElement.querySelector('button').disabled = disabled;
+      const note = el.parentElement.querySelector('.contact-note');
+      if (note) note.hidden = disabled;
+    }
 
     $('#contactAdminOnlineTxt').textContent = hubState.adminOnline ? '站长当前实时在线 · 点击下方按钮秒级沟通' : '在线客服全天接收留言 · 站长上线后第一时间回复';
     const qrWrap = $('#contactQrWrap');
@@ -452,7 +473,7 @@
     });
     hubState.session = res.session;
     hubState.messages = res.messages || [];
-    if (res.contact) {
+    if (res.contact && !hubState.contact) {
       hubState.contact = res.contact;
       hubState.adminOnline = Boolean(res.contact.adminOnline);
       renderContactSection();
@@ -742,6 +763,9 @@
     if (imgs.length) uploadBugFiles(imgs);
   });
 
+  setInterval(loadPublicContact, 15000);
+  window.addEventListener('focus', loadPublicContact);
+  document.addEventListener('visibilitychange', loadPublicContact);
   // 启动后自动同步官网公告与联系我们名片
   renderSupportQuickChips();
   setTimeout(() => {
