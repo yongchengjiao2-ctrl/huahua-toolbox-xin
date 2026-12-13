@@ -35,7 +35,18 @@ echo "=== [1/5] Cross-compiling Go core-engine ($APP_VERSION) for Windows x64 + 
   GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.buildVersion=$APP_VERSION" -o "$STAGE_APP/core-engine.exe" ./cmd/core-engine
   cp -f "$STAGE_APP/core-engine.exe" "$DIST_DIR/core-engine-windows-amd64.exe"
   GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.buildVersion=$APP_VERSION" -o "$DIST_DIR/core-engine-linux-amd64" ./cmd/core-engine
+  # 花花剪辑引擎（独立进程，由 HuahuaCut.exe 拉起）
+  GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$STAGE_APP/cut-engine.exe" ./cmd/cut-engine
 )
+
+echo "=== [1b/5] Building 花花剪辑 UI (apps/huahua-cut-ui) ==="
+(
+  cd "$ROOT/apps/huahua-cut-ui"
+  if [[ ! -d node_modules ]]; then npm ci --no-audit --no-fund; fi
+  npm run build
+)
+rm -rf "$STAGE_APP/cut-ui"
+cp -a "$ROOT/apps/huahua-cut-ui/dist" "$STAGE_APP/cut-ui"
 
 echo "=== [2/5] Cross-compiling .NET Framework 4.8 Windows x64 executables ==="
 # 2a. HuahuaToolbox.exe (Single unified desktop client; 花花画布 & 花花剪辑 open as independent child windows inside HuahuaToolbox.exe)
@@ -45,6 +56,10 @@ cp -f "$ROOT/apps/desktop-shell/bin/Release/net48/HuahuaToolbox.exe" "$STAGE_APP
 # 2b. HuahuaFilm.exe
 dotnet build "$ROOT/apps/huahua-film/HuahuaFilm.csproj" -c Release --nologo
 cp -f "$ROOT/apps/huahua-film/bin/Release/net48/HuahuaFilm.exe" "$STAGE_APP/HuahuaFilm.exe"
+
+# 2b'. HuahuaCut.exe（花花剪辑 独立软件，独立任务栏）
+dotnet build "$ROOT/apps/huahua-cut/HuahuaCut.csproj" -c Release -p:TreatWarningsAsErrors=true --nologo
+cp -f "$ROOT/apps/huahua-cut/bin/Release/net48/HuahuaCut.exe" "$STAGE_APP/HuahuaCut.exe"
 
 # Helper function to compile standalone single-file C# 5.0 net48 executables via MSBuild
 build_single_net48() {
@@ -154,6 +169,10 @@ required_rels = [
     "core-engine.exe",
     "HuahuaToolbox.exe",
     "HuahuaFilm.exe",
+    "HuahuaCut.exe",
+    "cut-engine.exe",
+    "cut-ui/index.html",
+    "cut-ui/splash.html",
     "HuahuaAdmin.exe",
     "LibVLCSharp.dll",
     "LibVLCSharp.WinForms.dll",

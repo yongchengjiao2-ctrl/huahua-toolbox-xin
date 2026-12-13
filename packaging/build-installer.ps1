@@ -81,6 +81,12 @@ try {
     $distLinuxEngine = Join-Path $distDir "core-engine-linux-amd64"
     & $goExe build -trimpath -ldflags="-s -w -X main.buildVersion=$AppVersion" -o $distLinuxEngine .\cmd\core-engine
     if ($LASTEXITCODE -ne 0) { throw "core-engine (linux/amd64) 交叉编译失败" }
+
+    # 花花剪辑引擎 cut-engine.exe（由独立软件 HuahuaCut.exe 拉起）
+    $env:GOOS = "windows"
+    $env:GOARCH = "amd64"
+    & $goExe build -trimpath -ldflags="-s -w" -o (Join-Path $stageApp "cut-engine.exe") .\cmd\cut-engine
+    if ($LASTEXITCODE -ne 0) { throw "花花剪辑引擎 cut-engine 编译失败" }
 } finally {
     $env:GOOS = $savedGoOS
     $env:GOARCH = $savedGoArch
@@ -161,6 +167,36 @@ if (-not (Test-Path $filmExeSrc)) {
     throw "未找到编译后的独立花花影视程序: $filmExeSrc"
 }
 Copy-Item $filmExeSrc (Join-Path $stageApp "HuahuaFilm.exe") -Force
+
+# 花花剪辑 独立软件 HuahuaCut.exe（独立任务栏 + 开屏动画）
+$cutProj = Join-Path $root "apps\huahua-cut\HuahuaCut.csproj"
+& $dotnetExe build "$cutProj" -c Release -p:TreatWarningsAsErrors=true --nologo
+if ($LASTEXITCODE -ne 0) { throw "花花剪辑 HuahuaCut.csproj 编译失败" }
+$cutExeSrc = Join-Path $root "apps\huahua-cut\bin\Release\net48\HuahuaCut.exe"
+if (-not (Test-Path $cutExeSrc)) { throw "未找到编译后的花花剪辑程序: $cutExeSrc" }
+Copy-Item $cutExeSrc (Join-Path $stageApp "HuahuaCut.exe") -Force
+
+# 花花剪辑 界面（apps\huahua-cut-ui → cut-ui）
+$cutUiDir = Join-Path $root "apps\huahua-cut-ui"
+$npmCmd = Get-Command npm -ErrorAction SilentlyContinue
+if ($npmCmd) {
+    Push-Location $cutUiDir
+    try {
+        if (-not (Test-Path (Join-Path $cutUiDir "node_modules"))) {
+            & npm ci --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw "花花剪辑界面依赖安装失败" }
+        }
+        & npm run build
+        if ($LASTEXITCODE -ne 0) { throw "花花剪辑界面编译失败" }
+    } finally { Pop-Location }
+}
+$cutUiDist = Join-Path $cutUiDir "dist"
+if (-not (Test-Path (Join-Path $cutUiDist "index.html"))) {
+    throw "花花剪辑界面缺失: $cutUiDist，请先在 apps\huahua-cut-ui 执行 npm run build"
+}
+$stageCutUi = Join-Path $stageApp "cut-ui"
+if (Test-Path $stageCutUi) { Remove-Item $stageCutUi -Recurse -Force }
+Copy-Item $cutUiDist $stageCutUi -Recurse -Force
 
 # Copy LibVLCSharp managed bindings ONLY (strictly NEVER copy 279MB native libvlc/ binaries!)
 foreach ($vlcDll in @("LibVLCSharp.dll", "LibVLCSharp.WinForms.dll")) {
@@ -313,6 +349,10 @@ foreach ($reqRel in @(
     "core-engine.exe",
     "HuahuaToolbox.exe",
     "HuahuaFilm.exe",
+    "HuahuaCut.exe",
+    "cut-engine.exe",
+    "cut-ui\index.html",
+    "cut-ui\splash.html",
     "LibVLCSharp.dll",
     "LibVLCSharp.WinForms.dll",
     "Uninstall.exe",

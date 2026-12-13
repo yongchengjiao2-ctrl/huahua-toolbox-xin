@@ -729,6 +729,9 @@ namespace HuahuaSetup
                 // (花花画布 / 花花剪辑 open as child windows inside 花花工具箱 once development completes)
                 CleanupObsoleteStandaloneShortcutsAndLaunchers(targetDir);
 
+                string cutExePath = Path.Combine(targetDir, "HuahuaCut.exe");
+                bool hasCut = File.Exists(cutExePath);
+
                 if (createDesktopShortcut)
                 {
                     string desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
@@ -740,6 +743,15 @@ namespace HuahuaSetup
                             targetDir,
                             mainExePath,
                             "启动 花花工具箱（本机与云端双模创作工作台）");
+                        if (hasCut)
+                        {
+                            CreateShortcut(
+                                Path.Combine(desktopDir, "花花剪辑.lnk"),
+                                cutExePath,
+                                targetDir,
+                                cutExePath,
+                                "花花剪辑");
+                        }
                     }
                 }
 
@@ -756,6 +768,15 @@ namespace HuahuaSetup
                             targetDir,
                             mainExePath,
                             "启动 花花工具箱");
+                        if (hasCut)
+                        {
+                            CreateShortcut(
+                                Path.Combine(groupDir, "花花剪辑.lnk"),
+                                cutExePath,
+                                targetDir,
+                                cutExePath,
+                                "花花剪辑");
+                        }
                         CreateShortcut(
                             Path.Combine(groupDir, "卸载 " + ShortcutDisplayName + ".lnk"),
                             uninstExePath,
@@ -790,6 +811,7 @@ namespace HuahuaSetup
                 }
             }
 
+            // 花花剪辑 已是独立软件（HuahuaCut.exe），快捷方式在清理后按需重建。
             string[] obsoleteShortcuts = new string[] { "花花画布.lnk", "花花剪辑.lnk", "花花影策.lnk", "影策画布.lnk" };
             string[] shortcutFolders = new string[]
             {
@@ -1249,7 +1271,8 @@ namespace HuahuaSetup
                 bool anyInDir = false;
                 try
                 {
-                    foreach (Process p in Process.GetProcessesByName("core-engine"))
+                    foreach (string engineName in new[] { "core-engine", "cut-engine", "HuahuaCut" })
+                    foreach (Process p in Process.GetProcessesByName(engineName))
                     {
                         using (p)
                         {
