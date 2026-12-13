@@ -1,25 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
-  Copy,
-  ExternalLink,
-  Info,
   KeyRound,
   LogIn,
-  QrCode,
-  RefreshCw,
-  ScanLine,
   ShieldCheck,
-  Smartphone,
   User,
-  UserPlus,
 } from "lucide-react";
 import { ApiError, errMsg } from "@/core/api";
 import { apiBase, DEFAULT_OFFICIAL_CLOUD_URL, resolveClientMachineId, STORAGE_CLOUD_LEASE_KEY, useConn } from "@/core/conn";
-import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
-import { Alert, Button, Checkbox, Field, FormGrid, Input, PasswordInput, Spinner, toast } from "@/ui";
+import { Alert, Button, Checkbox, Field, Input, PasswordInput, toast } from "@/ui";
 import { loadSavedLogin, saveLogin } from "@/core/desktop";
-import { completeAuthLogin, extractAuthToken, openRegisterPage, openWebPortalEntry, remoteJson } from "./portal";
+import { completeAuthLogin, extractAuthToken, remoteJson } from "./portal";
 import { saveCloudSession } from "./singleDevice";
 import s from "./account.module.css";
 
@@ -28,12 +19,6 @@ export interface AuthFormProps {
   onSwitchToRegister?: () => void;
   /** 登录成功回调（如用于关闭弹窗） */
   onSuccess?: () => void;
-}
-
-type MsgTone = "info" | "success" | "danger";
-interface Msg {
-  tone: MsgTone;
-  text: string;
 }
 
 function isLoopbackOrigin(): boolean {
@@ -193,7 +178,7 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
     const { mode, base } = resolveCurrentTarget();
     const account = username.trim();
     if (!account || !password) {
-      setError("请填写用户名或手机号以及密码");
+      setError("请填写用户名或邮箱以及密码");
       return;
     }
     setBusy(true);
@@ -348,12 +333,12 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
 
   return (
     <form className={s.stackSm} onSubmit={submitLogin}>
-      <Field label="用户名 / 手机号" required>
+      <Field label="用户名 / 邮箱" required>
         <Input
           autoFocus
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          placeholder="用户名或手机号"
+          placeholder="用户名或邮箱"
           icon={<User />}
           autoComplete="username"
         />
@@ -389,360 +374,5 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
         </div>
       )}
     </form>
-  );
-}
-
-/* ================================================================== 2. 注册 */
-export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
-  const health = useSession((st) => st.health);
-  const [machineId, setMachineId] = useState(() => health?.machineId || resolveClientMachineId());
-  const [verifyCode, setVerifyCode] = useState("");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<Msg | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    const { base } = resolveCurrentTarget();
-    remoteJson<{ machineId?: string }>(base, "/api/v1/portal/machine-code/local", { method: "GET" })
-      .then((res) => {
-        if (alive && res?.machineId) {
-          setMachineId(String(res.machineId).trim().toUpperCase());
-        }
-      })
-      .catch(() => {
-        if (alive) {
-          setMachineId((cur) => cur || health?.machineId || resolveClientMachineId());
-        }
-      });
-    return () => {
-      alive = false;
-    };
-  }, [health?.machineId]);
-
-  const handleCopyMachineId = async () => {
-    const mid = machineId.trim() || resolveClientMachineId();
-    await copyText(mid);
-    toast.success("已复制本机码，请前往官网粘贴生成绑定码");
-  };
-
-  const handleOpenPortalVerify = () => {
-    const mid = machineId.trim() || resolveClientMachineId();
-    const { base } = resolveCurrentTarget();
-    const portalBase = base || (isLoopbackOrigin() ? DEFAULT_OFFICIAL_CLOUD_URL : "");
-    openWebPortalEntry(`/website/?machineId=${encodeURIComponent(mid)}#machine-verify`, portalBase);
-  };
-
-  const submit = async (e?: FormEvent) => {
-    e?.preventDefault();
-    const { mode, base } = resolveCurrentTarget();
-    const cleanCode = verifyCode.trim().toUpperCase();
-    const cleanUser = username.trim();
-    const mid = machineId.trim() || resolveClientMachineId();
-
-    if (!cleanCode) {
-      setMsg({ tone: "danger", text: "请先前往官网匹配本机码并输入绑定验证码（HHV-...）" });
-      return;
-    }
-    if (!cleanUser || !password) {
-      setMsg({ tone: "danger", text: "请完整填写用户名与登录密码" });
-      return;
-    }
-    if (password.length < 6) {
-      setMsg({ tone: "danger", text: "登录密码长度不能少于 6 位" });
-      return;
-    }
-
-    setBusy(true);
-    setMsg(null);
-    try {
-      const targetCloud = base || (isLoopbackOrigin() ? DEFAULT_OFFICIAL_CLOUD_URL : "");
-      const data = await remoteJson(targetCloud, "/api/v1/portal/auth/register-machine", {
-        body: {
-          username: cleanUser,
-          password,
-          displayName: displayName.trim(),
-          phone: phone.trim(),
-          machineId: mid,
-          verifyCode: cleanCode,
-        },
-        machine: true,
-        fallbackError: "注册失败",
-      });
-      let finalMode = mode;
-      let finalBase = base;
-      let finalData = data;
-      if (mode === "local" && !base && targetCloud) {
-        const provisioned = await provisionLocalFromCloudAuth(targetCloud, cleanUser, password, mid, data);
-        if (provisioned) {
-          finalData = provisioned;
-          finalMode = "local";
-          finalBase = "";
-        } else {
-          finalMode = "remote";
-          finalBase = targetCloud;
-        }
-      }
-      if (targetCloud) saveCloudSession(targetCloud, extractAuthToken(data), data?.user);
-      await completeAuthLogin(finalMode, finalBase, finalData);
-      onSuccess?.();
-      handlePostLoginAdminHint(false);
-    } catch (err) {
-      setMsg({ tone: "danger", text: errMsg(err) });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <form className={s.stackSm} onSubmit={submit}>
-      {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
-
-      {/* 本机码展示与一键跳转官网获取绑定码 */}
-      <div className={s.machineBindCard}>
-        <div className={s.machineBindHead}>
-          <span className={s.machineBindLabel}>当前设备本机码</span>
-          <div className={s.machineBindActions}>
-            <Button type="button" size="sm" variant="ghost" icon={<Copy size={12} />} onClick={handleCopyMachineId}>
-              复制本机码
-            </Button>
-            <Button type="button" size="sm" variant="soft" icon={<ExternalLink size={12} />} onClick={handleOpenPortalVerify}>
-              去官网获取绑定码
-            </Button>
-          </div>
-        </div>
-        <div className={s.machineBindCode}>{machineId}</div>
-      </div>
-
-      <Field label="官网绑定验证码" required>
-        <Input
-          autoFocus
-          value={verifyCode}
-          onChange={(e) => setVerifyCode(e.target.value.toUpperCase())}
-          placeholder="输入官网生成的 HHV-XXXX-XXXX"
-          icon={<ShieldCheck />}
-          mono
-        />
-      </Field>
-
-      <FormGrid cols={2}>
-        <Field label="用户名" required>
-          <Input
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="3~48 位字母/数字"
-            icon={<User />}
-            autoComplete="username"
-          />
-        </Field>
-        <Field label="登录密码" required>
-          <PasswordInput
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="至少 6 位"
-            autoComplete="new-password"
-          />
-        </Field>
-      </FormGrid>
-
-      <FormGrid cols={2}>
-        <Field label="昵称（可选）">
-          <Input
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            placeholder="默认同用户名"
-          />
-        </Field>
-        <Field label="手机号（可选）">
-          <Input
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="选填，便于找回"
-            icon={<Smartphone />}
-            inputMode="tel"
-          />
-        </Field>
-      </FormGrid>
-
-      <Button type="submit" variant="primary" loading={busy} icon={<UserPlus />} style={{ width: "100%", marginTop: 2 }}>
-        绑定本机并注册登录
-      </Button>
-
-      <div className={s.mutedNotice}>
-        <Info size={13} />
-        <span>短信验证码业务暂未开通，请使用官网注册</span>
-      </div>
-    </form>
-  );
-}
-
-/* ================================================================== 3. 微信扫码登录（需同步绑定手机号） */
-interface WxSession {
-  modeTarget: "local" | "remote";
-  base: string;
-  state: string;
-  mode: string;
-  qrSvg: string;
-  qrUrl: string;
-  status: string;
-  bindToken: string;
-  nickname: string;
-}
-const WX_TERMINAL = new Set(["need_bind_phone", "expired", "authenticated", "error"]);
-
-export function WechatLoginPanel({ onSuccess }: AuthFormProps) {
-  const [wx, setWx] = useState<WxSession | null>(null);
-  const [msg, setMsg] = useState<Msg | null>(null);
-  const [generating, setGenerating] = useState(false);
-  const wxRef = useRef<WxSession | null>(null);
-  wxRef.current = wx;
-  const finishing = useRef(false);
-
-  const pollOnce = useCallback(async () => {
-    const cur = wxRef.current;
-    if (!cur || !cur.state || finishing.current) return;
-    try {
-      const data = await remoteJson(
-        cur.base,
-        `/api/v1/portal/auth/wechat/poll?state=${encodeURIComponent(cur.state)}`,
-        { fallbackError: "查询扫码状态失败" }
-      );
-      if (wxRef.current?.state !== cur.state) return;
-      if (data.status === "authenticated" && extractAuthToken(data)) {
-        finishing.current = true;
-        setWx({ ...cur, status: "authenticated" });
-        try {
-          await completeAuthLogin(cur.modeTarget, cur.base, data);
-          onSuccess?.();
-          handlePostLoginAdminHint(false);
-        } catch (e) {
-          finishing.current = false;
-          setMsg({ tone: "danger", text: errMsg(e) });
-          setWx({ ...cur, status: "error" });
-        }
-        return;
-      }
-      if (data.status === "need_bind_phone") {
-        setWx({
-          ...cur,
-          status: "need_bind_phone",
-          bindToken: data.bindToken || "",
-          nickname: (data.wechatProfile && data.wechatProfile.nickname) || data.nickname || "微信用户",
-        });
-        setMsg({ tone: "info", text: "扫码成功，需同步绑定手机号完成登录" });
-        return;
-      }
-      if (data.status === "expired") {
-        setWx({ ...cur, status: "expired" });
-        setMsg({ tone: "danger", text: "二维码已过期，请点击「刷新二维码」" });
-        return;
-      }
-      if (data.status && data.status !== cur.status) setWx({ ...cur, status: data.status });
-    } catch (e) {
-      setWx((w) => (w ? { ...w, status: "error" } : w));
-      setMsg({ tone: "danger", text: "扫码状态查询异常：" + errMsg(e) });
-    }
-  }, [onSuccess]);
-
-  const polling = Boolean(wx && wx.state && !WX_TERMINAL.has(wx.status));
-  useEffect(() => {
-    if (!polling) return;
-    const id = window.setInterval(() => {
-      void pollOnce();
-    }, 2000);
-    return () => window.clearInterval(id);
-  }, [polling, wx?.state, pollOnce]);
-
-  const generate = useCallback(async () => {
-    const { mode, base } = resolveCurrentTarget();
-    setGenerating(true);
-    setWx(null);
-    setMsg(null);
-    finishing.current = false;
-    try {
-      const mid = resolveClientMachineId();
-      const data = await remoteJson(base, "/api/v1/portal/auth/wechat/qr", {
-        body: { clientChannel: "desktop_app", machineId: mid },
-        machine: true,
-        fallbackError: "生成微信二维码失败",
-      });
-      setWx({
-        modeTarget: mode,
-        base,
-        state: data.state || "",
-        mode: data.mode || "",
-        qrSvg: data.qrSvg || "",
-        qrUrl: data.qrUrl || "",
-        status: data.status || "pending",
-        bindToken: "",
-        nickname: "",
-      });
-    } catch (e) {
-      setMsg({ tone: "danger", text: errMsg(e) });
-    } finally {
-      setGenerating(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void generate();
-  }, [generate]);
-
-  if (wx && wx.status === "need_bind_phone") {
-    return (
-      <div className={s.stackSm}>
-        <Alert tone="accent" title={`微信「${wx.nickname || "微信用户"}」还没有注册花花账号`}>
-          先用这个微信注册一下（会绑定手机号），注册完回来扫码就能登录。
-        </Alert>
-        <div className={s.formFooter}>
-          <Button type="button" variant="ghost" size="sm" icon={<QrCode />} onClick={() => void generate()}>
-            重新扫码
-          </Button>
-          <Button type="button" variant="primary" size="sm" icon={<ExternalLink />} onClick={openRegisterPage}>
-            去注册
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className={s.stackSm}>
-      {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
-      <div className={s.qrWrap}>
-        {wx && wx.qrSvg ? (
-          <div className={s.qrBoxCompact}>
-            <img alt="微信登录二维码" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(wx.qrSvg)}`} />
-          </div>
-        ) : wx && wx.qrUrl ? (
-          <div className={s.qrBoxCompact}>
-            <img alt="微信登录二维码" src={wx.qrUrl} />
-          </div>
-        ) : (
-          <div className={s.qrEmptyCompact}>
-            {generating ? <Spinner size="lg" /> : <QrCode />}
-            <span>{generating ? "正在生成微信二维码…" : "点击刷新微信登录码"}</span>
-          </div>
-        )}
-        {polling && (
-          <div className="hh-row hh-xs hh-muted">
-            <Spinner /> 打开手机微信扫一扫
-          </div>
-        )}
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          icon={wx ? <RefreshCw /> : <ScanLine />}
-          loading={generating}
-          onClick={() => void generate()}
-        >
-          {wx ? "刷新二维码" : "生成微信登录码"}
-        </Button>
-      </div>
-    </div>
   );
 }

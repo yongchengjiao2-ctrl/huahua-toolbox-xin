@@ -1,16 +1,13 @@
-import { useEffect, useState } from "react";
-import { Copy, ExternalLink, KeyRound, LogOut, QrCode } from "lucide-react";
+import { Copy, ExternalLink, KeyRound, LogOut } from "lucide-react";
 import { authMediaUrl, useConn } from "@/core/conn";
 import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
-import { Alert, Avatar, Badge, Button, Dialog, Tabs, toast } from "@/ui";
-import { PasswordForm, WechatLoginPanel } from "./AuthForms";
-import { loadSavedLogin } from "@/core/desktop";
+import { Alert, Avatar, Badge, Button, Dialog, toast } from "@/ui";
+import { PasswordForm } from "./AuthForms";
 import { logoutRemote, openRegisterPage } from "./portal";
 import s from "./account.module.css";
 
-type AuthTab = "wechat" | "password";
 
 export interface AuthCardProps {
   notice?: string;
@@ -22,18 +19,6 @@ export interface AuthCardProps {
 export function AuthCard({ notice, onSuccess, showCurrentUser = false }: AuthCardProps) {
   const conn = useConn();
   const closeLogin = useUi((st) => st.closeLogin);
-  // 第一次打开默认微信扫码；记住过账号的直接显示账号登录
-  const [authTab, setAuthTab] = useState<AuthTab>("wechat");
-  useEffect(() => {
-    let alive = true;
-    void loadSavedLogin().then((saved) => {
-      if (alive && saved.account) setAuthTab("password");
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
   const isLoggedIn = Boolean(conn.token && conn.user);
 
   const handleLogout = () => {
@@ -84,23 +69,12 @@ export function AuthCard({ notice, onSuccess, showCurrentUser = false }: AuthCar
         </div>
       )}
 
-      <Tabs<AuthTab>
-        value={authTab}
-        onChange={setAuthTab}
-        className={s.compactTabs}
-        items={[
-          { value: "wechat", label: "微信扫码", icon: <QrCode /> },
-          { value: "password", label: "账号登录", icon: <KeyRound /> },
-        ]}
-      />
-
-      {authTab === "password" && <PasswordForm onSuccess={onSuccess} />}
-      {authTab === "wechat" && <WechatLoginPanel onSuccess={onSuccess} />}
+      <PasswordForm onSuccess={onSuccess} />
 
       <div className={s.registerRow}>
         <span>还没有账号？</span>
         <button type="button" className={s.registerLink} onClick={openRegisterPage}>
-          去注册
+          官网邮箱注册 / Google 登录
           <ExternalLink size={12} />
         </button>
       </div>
@@ -121,7 +95,7 @@ export function LoginDialog() {
       open={login.open}
       onClose={closeLogin}
       title="账号与登录"
-      description="微信扫码或账号密码登录"
+      description="使用用户名或邮箱登录"
       icon={<KeyRound />}
       size="sm"
       className={s.compactDialog}
