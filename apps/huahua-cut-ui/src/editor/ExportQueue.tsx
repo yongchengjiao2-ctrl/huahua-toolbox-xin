@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleAlert, FolderOpen, ListVideo, Play, RotateCcw, Square, Trash2, X } from "lucide-react";
+import { CheckCircle2, CircleAlert, Clapperboard, FolderOpen, ListVideo, Play, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { api } from "@/lib/api";
 import { native } from "@/lib/native";
@@ -18,6 +18,7 @@ function eta(s?: number) {
 function spec(j: ExportJob) {
   const o = j.options;
   if (o.format === "mp3" || o.format === "wav") return `${o.format.toUpperCase()} · ${shortDur(j.durationUs)}`;
+  if (o.format === "jianying") return `剪映草稿 · ${j.width}×${j.height} · ${shortDur(j.durationUs)}`;
   return `${j.width}×${j.height} · ${j.fps}fps · ${o.format.toUpperCase()} · ${shortDur(j.durationUs)}`;
 }
 
@@ -53,8 +54,12 @@ function Row({ j }: { j: ExportJob }) {
       <div className="xq-act">
         {j.status === "done" && (
           <>
-            <button className="btn ghost icon" title="播放" onClick={() => native.openPath(j.output)}><Play /></button>
-            <button className="btn ghost icon" title="打开文件夹" onClick={() => native.revealPath(j.output)}><FolderOpen /></button>
+            {j.options.format === "jianying" ? (
+              <button className="btn ghost icon" title="打开剪映" onClick={() => act(() => api.launchJianying())}><Clapperboard /></button>
+            ) : (
+              <button className="btn ghost icon" title="播放" onClick={() => native.openPath(j.output)}><Play /></button>
+            )}
+            <button className="btn ghost icon" title="打开文件夹" onClick={() => (j.options.format === "jianying" ? native.openPath(j.output) : native.revealPath(j.output))}><FolderOpen /></button>
           </>
         )}
         {(j.status === "failed" || j.status === "canceled") && <button className="btn ghost icon" title="重试" onClick={() => act(() => api.exportRetry(j.id))}><RotateCcw /></button>}

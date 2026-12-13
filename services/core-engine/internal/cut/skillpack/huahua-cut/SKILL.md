@@ -106,6 +106,7 @@ python huahua/align.py --words words.json --script script.txt --offset-us <start
 4. `node modules/render-qc/scripts/proof-sheet.mjs --inputs "<output>" --frames 6 --out proof.png`（需要 sharp：在 `dir` 目录执行一次 `npm install`）。把样张给用户看。
 5. 检查不过：开头黑屏回模块一去开头；响度 / 峰值回模块三；改完重新导出。
 6. 只有用户亲口说「可以 / 通过 / 发吧」才算通过；不要自己替用户批准。
+7. 用户要「在剪映里继续改」：`export_video {format:"jianying", copyMedia?}`，`output` 是剪映草稿文件夹（默认写进剪映草稿目录）。把结果里的 `warnings`（剪映没有对应的特效、文字动画等）原样告诉用户。
 
 ## 规则
 

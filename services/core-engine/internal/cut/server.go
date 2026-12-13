@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"huahua-toolbox/core-engine/internal/timeline"
 )
 
 // Server 是花花剪辑引擎的 HTTP 入口：界面 REST、SSE 事件、MCP、素材文件、静态界面。
@@ -253,7 +255,15 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/exports", func(w http.ResponseWriter, r *http.Request) {
 		c := s.E.caps(r.Context(), r.URL.Query().Get("hw") == "1")
 		writeJSON(w, 200, map[string]any{"jobs": s.E.Export.List(), "defaultDir": s.E.exportDir(),
-			"hwEncoders": c.HWEncoders, "hevc": c.Encoders["libx265"] || len(c.HWEncoders) > 0, "mp3": c.Encoders["libmp3lame"]})
+			"hwEncoders": c.HWEncoders, "hevc": c.Encoders["libx265"] || len(c.HWEncoders) > 0, "mp3": c.Encoders["libmp3lame"],
+			"jianyingDir": s.E.JianyingRoot(), "jianyingApp": timeline.DiscoverJianyingProExe() != ""})
+	})
+	api("POST /api/cut/jianying/launch", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := timeline.LaunchJianyingPro(); err != nil {
+			fail(w, 400, err)
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	api("POST /api/cut/exports", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {

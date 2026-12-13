@@ -50,6 +50,7 @@ export const api = {
   exportRetry: (id: string) => req<ExportJob>("POST", `/api/cut/exports/${id}/retry`),
   exportRemove: (id: string) => req("DELETE", `/api/cut/exports/${id}`),
   exportClear: () => req("POST", "/api/cut/exports/clear"),
+  launchJianying: () => req("POST", "/api/cut/jianying/launch"),
 };
 
 const q = (extra = "") => `token=${encodeURIComponent(token)}${extra}`;

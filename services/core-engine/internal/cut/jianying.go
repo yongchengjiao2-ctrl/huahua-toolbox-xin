@@ -1,0 +1,954 @@
+package cut
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"huahua-toolbox/core-engine/internal/timeline"
+)
+
+// ---------- 导出剪映草稿 ----------
+//
+// 把花花剪辑草稿转换成剪映专业版草稿文件夹（明文 draft_content.json + draft_meta_info.json），
+// 剪映 5.9 – 10.x 都能直接打开。字段结构参照开源项目 pyJianYingDraft（Apache-2.0，GuanYixuan/pyJianYingDraft）
+// 整理；转场、滤镜的资源 ID 取自其元数据（均为剪映免费素材）。
+// 剪映没有对应物的内容会尽量换成等价素材：色块 / 定格生成 PNG，倒放预先渲染成正放文件；实在没有的列入提醒。
+
+type jyTransition struct {
+	name, resourceID, effectID string
+	overlap                    bool
+}
+
+var jyTransitions = map[string]jyTransition{
+	"dissolve":   {"叠化", "6724845717472416269", "322577", true},
+	"fade_black": {"闪黑", "6724239388189921806", "321493", false},
+	"wipe_left":  {"向左擦除", "6724849999336706573", "2917283", true},
+	"wipe_right": {"向右擦除", "6724849898857959950", "2917284", true},
+	"zoom":       {"推近", "6724226861666144779", "359359", false},
+	"flash":      {"闪白", "6724845376098013708", "322575", false},
+	"glitch":     {"故障", "6725771847444468236", "2918080", false},
+}
+
+// 内置滤镜 → 风格最接近的剪映免费滤镜
+var jyFilters = map[string]struct{ name, id string }{
+	"clear":  {"清透自然", "7482047649831570726"},
+	"film":   {"1980", "7127828208690433311"},
+	"cyber":  {"赛博朋克", "7127657979838516494"},
+	"warm":   {"暖食", "7127653100269210916"},
+	"cool":   {"冷蓝", "7127618237117877518"},
+	"mono":   {"默片", "7127655037026848031"},
+	"retro":  {"港风", "7127830945243090184"},
+	"sakura": {"粉瓷", "7127667757998411044"},
+	"noir":   {"暗调氛围", "7463118934061993242"},
+}
+
+var jyRampNames = map[string]string{"montage": "蒙太奇", "hero": "英雄时刻", "bullet": "子弹时间", "jump": "跳接", "flash_in": "闪进", "flash_out": "闪出"}
+
+var jyKeyProps = map[string]string{"x": "KFTypePositionX", "y": "KFTypePositionY", "rotation": "KFTypeRotation", "scale": "KFTypeScaleX", "opacity": "KFTypeAlpha", "volume": "KFTypeVolume"}
+
+var jyEffectNames = map[string]string{"shake": "抖动", "blur": "模糊", "glow": "光晕", "glitch": "故障", "vignette": "暗角", "pulse": "心跳", "rgb": "RGB 分离", "grain": "颗粒"}
+
+var jyTextAnims = map[string]string{"pop": "弹出", "bounce": "弹跳", "fade": "渐显", "typewriter": "打字", "karaoke": "卡拉OK"}
+
+// JianyingResult 描述生成的草稿。
+type JianyingResult struct {
+	DraftDir string   `json:"draftDir"`
+	Segments int      `json:"segments"`
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+type jyWriter struct {
+	e         *Engine
+	ctx       context.Context
+	p         *Project
+	stage     string // 暂存目录（写完整体改名为 final）
+	final     string // 草稿最终目录
+	copyMedia bool
+	work      string // 倒放等中间文件
+	progress  func(string, float64)
+
+	mats    map[string][]any
+	tracks  []any
+	matByFP map[string]map[string]any // 素材路径 → 素材条目
+	local   []any                     // draft_meta_info 的素材箱
+	copied  map[string]string
+	warn    map[string]bool
+	warns   []string
+	segs    int
+	done    int
+	total   int
+}
+
+func jyUUID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	h := strings.ToUpper(hex.EncodeToString(b))
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+}
+
+func jyHexID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func (w *jyWriter) note(s string) {
+	if !w.warn[s] {
+		w.warn[s] = true
+		w.warns = append(w.warns, s)
+	}
+}
+
+func (w *jyWriter) addMat(kind string, m map[string]any) {
+	w.mats[kind] = append(w.mats[kind], m)
+}
+
+// finalPath：暂存目录里的文件在草稿最终位置的路径（剪映用正斜杠）。
+func (w *jyWriter) finalPath(stagePath string) string {
+	rel, _ := filepath.Rel(w.stage, stagePath)
+	return filepath.ToSlash(filepath.Join(w.final, rel))
+}
+
+func (w *jyWriter) resource(name string) string {
+	p := filepath.Join(w.stage, "Resources", "huahua", name)
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	return p
+}
+
+// mediaPath：素材在草稿里引用的路径（选择「复制素材」时拷进草稿目录）。
+func (w *jyWriter) mediaPath(src string) (string, error) {
+	if !w.copyMedia {
+		abs, err := filepath.Abs(src)
+		if err != nil {
+			abs = src
+		}
+		return filepath.ToSlash(abs), nil
+	}
+	if p, ok := w.copied[src]; ok {
+		return p, nil
+	}
+	dst := filepath.Join(w.stage, "Resources", "media", fmt.Sprintf("%02d_%s", len(w.copied)+1, filepath.Base(src)))
+	if err := copyFile(src, dst); err != nil {
+		return "", fmt.Errorf("复制素材失败：%w", err)
+	}
+	w.copied[src] = w.finalPath(dst)
+	return w.copied[src], nil
+}
+
+// videoMat 返回（必要时创建）视频 / 图片素材，path 为草稿中引用的路径。
+func (w *jyWriter) videoMat(path, name, typ string, width, height int, dur int64) map[string]any {
+	key := "v|" + path
+	if m, ok := w.matByFP[key]; ok {
+		if d, _ := m["duration"].(int64); d < dur {
+			m["duration"] = dur
+		}
+		return m
+	}
+	id := jyHexID()
+	m := map[string]any{
+		"audio_fade": nil, "category_id": "", "category_name": "local", "check_flag": 63487,
+		"crop": map[string]any{"upper_left_x": 0.0, "upper_left_y": 0.0, "upper_right_x": 1.0, "upper_right_y": 0.0,
+			"lower_left_x": 0.0, "lower_left_y": 1.0, "lower_right_x": 1.0, "lower_right_y": 1.0},
+		"crop_ratio": "free", "crop_scale": 1.0, "duration": dur, "height": height, "id": id,
+		"local_material_id": id, "material_id": id, "material_name": name, "media_path": "", "path": path,
+		"type": typ, "width": width,
+	}
+	w.matByFP[key] = m
+	w.addMat("videos", m)
+	w.addLocal(id, path, name, typ, width, height, dur)
+	return m
+}
+
+func (w *jyWriter) audioMat(path, name string, dur int64) map[string]any {
+	key := "a|" + path
+	if m, ok := w.matByFP[key]; ok {
+		if d, _ := m["duration"].(int64); d < dur {
+			m["duration"] = dur
+		}
+		return m
+	}
+	id := jyHexID()
+	m := map[string]any{
+		"app_id": 0, "category_id": "", "category_name": "local", "check_flag": 3, "copyright_limit_type": "none",
+		"duration": dur, "effect_id": "", "formula_id": "", "id": id, "local_material_id": id, "music_id": id,
+		"name": name, "path": path, "source_platform": 0, "type": "extract_music", "wave_points": []any{},
+	}
+	w.matByFP[key] = m
+	w.addMat("audios", m)
+	w.addLocal(id, path, name, "music", 0, 0, dur)
+	return m
+}
+
+// addLocal 记入剪映「素材」面板（draft_meta_info.draft_materials 的 type 0）。
+func (w *jyWriter) addLocal(id, path, name, typ string, width, height int, dur int64) {
+	now := time.Now().Unix()
+	w.local = append(w.local, map[string]any{
+		"id": id, "file_Path": path, "extra_info": name, "metetype": typ, "type": 0, "item_source": 1,
+		"width": width, "height": height, "duration": dur, "create_time": now, "import_time": now,
+		"import_time_ms": now * 1_000_000, "md5": "", "ai_group_type": "", "enter_from": 0,
+		"roughcut_time_range": map[string]any{"start": 0, "duration": dur},
+		"sub_time_range":      map[string]any{"start": -1, "duration": -1},
+	})
+}
+
+func jyRange(start, dur int64) map[string]any {
+	return map[string]any{"start": start, "duration": dur}
+}
+
+// speedMat：每个音视频 / 文字片段都带一个变速素材；有曲线时写入曲线（mode 1）。
+func (w *jyWriter) speedMat(c *Clip) string {
+	id := jyHexID()
+	m := map[string]any{"curve_speed": nil, "id": id, "mode": 0, "speed": 1.0, "type": "speed"}
+	if c != nil {
+		m["speed"] = constSpeed(c)
+		if pts := clipRamp(c); pts != nil && !flatRamp(pts) {
+			sp := make([]any, len(pts))
+			for i, p := range pts {
+				sp[i] = map[string]any{"x": p.T, "y": p.Speed}
+			}
+			name := jyRampNames[c.Ramp.Preset]
+			if name == "" {
+				name = "自定义"
+			}
+			m["mode"] = 1
+			m["curve_speed"] = map[string]any{"id": jyHexID(), "name": name, "speed_points": sp}
+		}
+	}
+	w.addMat("speeds", m)
+	return id
+}
+
+func flatRamp(pts []RampPoint) bool {
+	for _, p := range pts {
+		if math.Abs(p.Speed-pts[0].Speed) > 1e-6 {
+			return false
+		}
+	}
+	return true
+}
+
+// keyframes：关键帧换成剪映的折线关键帧（缓动段按采样点展开，定格用前一刻的点表示跳变）。
+func (w *jyWriter) keyframes(c *Clip, props []string, fps int) []any {
+	out := []any{}
+	frame := Second / int64(max(1, fps))
+	for _, prop := range props {
+		keys := propKeys(c, prop)
+		if len(keys) == 0 {
+			continue
+		}
+		var list []any
+		var lastT int64 = math.MinInt64
+		// 截到片段范围内（分割后两侧会保留相邻关键帧），两端补上精确插值
+		var bps []bp
+		dur := float64(c.DurationUs) / 1e6
+		all := keyBreakpoints(keys)
+		if all[0].t < 0 {
+			bps = append(bps, bp{0, AnimValue(c, prop, 0)})
+		}
+		for _, b := range all {
+			if b.t >= 0 && b.t <= dur {
+				bps = append(bps, b)
+			}
+		}
+		if all[len(all)-1].t > dur {
+			bps = append(bps, bp{dur, AnimValue(c, prop, c.DurationUs)})
+		}
+		if len(bps) == 0 {
+			bps = []bp{{0, AnimValue(c, prop, 0)}}
+		}
+		for i, b := range bps {
+			t := int64(math.Round(b.t * 1e6))
+			if i+1 < len(bps) && math.Abs(bps[i+1].t-b.t) < 1e-9 {
+				t = max(0, t-frame) // 定格跳变：前一帧保持旧值
+			}
+			if t <= lastT {
+				t = lastT + 1
+			}
+			if t > c.DurationUs {
+				continue
+			}
+			lastT = t
+			list = append(list, map[string]any{
+				"curveType": "Line", "graphID": "", "left_control": map[string]any{"x": 0.0, "y": 0.0},
+				"right_control": map[string]any{"x": 0.0, "y": 0.0}, "id": jyHexID(), "time_offset": t,
+				"values": []float64{clampProp(prop, b.v)},
+			})
+		}
+		out = append(out, map[string]any{"id": jyHexID(), "keyframe_list": list, "material_id": "", "property_type": jyKeyProps[prop]})
+	}
+	return out
+}
+
+// constKF：单个关键帧 = 整段固定值（用于亮度 / 对比度 / 饱和度）。
+func constKF(prop string, v float64) map[string]any {
+	return map[string]any{"id": jyHexID(), "material_id": "", "property_type": prop, "keyframe_list": []any{map[string]any{
+		"curveType": "Line", "graphID": "", "left_control": map[string]any{"x": 0.0, "y": 0.0},
+		"right_control": map[string]any{"x": 0.0, "y": 0.0}, "id": jyHexID(), "time_offset": int64(0), "values": []float64{v}}}}
+}
+
+func baseSegment(matID string, start, dur int64, visible bool) map[string]any {
+	return map[string]any{
+		"enable_adjust": true, "enable_color_correct_adjust": false, "enable_color_curves": true,
+		"enable_color_match_adjust": false, "enable_color_wheels": true, "enable_lut": true,
+		"enable_smart_color_adjust": false, "last_nonzero_volume": 1.0, "reverse": false, "track_attribute": 0,
+		"track_render_index": 0, "visible": visible, "id": jyHexID(), "material_id": matID,
+		"target_timerange": jyRange(start, dur), "common_keyframes": []any{}, "keyframe_refs": []any{},
+		"source_timerange": nil, "speed": 1.0, "volume": 1.0, "extra_material_refs": []string{}, "is_tone_modify": false,
+	}
+}
+
+func clipSettings(c *Clip) map[string]any {
+	t := c.Transform
+	sc := t.Scale
+	if sc <= 0 {
+		sc = 1
+	}
+	return map[string]any{
+		"alpha": clampProp("opacity", t.Opacity), "flip": map[string]any{"horizontal": t.FlipX, "vertical": false},
+		"rotation": t.Rotation, "scale": map[string]any{"x": sc, "y": sc}, "transform": map[string]any{"x": t.X, "y": t.Y},
+	}
+}
+
+func refs(seg map[string]any, id string) {
+	seg["extra_material_refs"] = append(seg["extra_material_refs"].([]string), id)
+}
+
+func (w *jyWriter) fades(seg map[string]any, c *Clip) {
+	if c.FadeInUs <= 0 && c.FadeOutUs <= 0 {
+		return
+	}
+	id := jyHexID()
+	w.addMat("audio_fades", map[string]any{"id": id, "fade_in_duration": c.FadeInUs, "fade_out_duration": c.FadeOutUs, "fade_type": 0, "type": "audio_fade"})
+	refs(seg, id)
+}
+
+// ---------- 素材准备：倒放 / 定格 / 色块 ----------
+
+func (w *jyWriter) ffmpeg(args ...string) error {
+	full := append([]string{"-hide_banner", "-loglevel", "error", "-y"}, args...)
+	if out, err := ffOut(w.ctx, w.e, full...); err != nil {
+		return fmt.Errorf("%v %s", err, lastLine(out))
+	}
+	return nil
+}
+
+// reversedFile 把倒放片段用到的素材区间预先倒放成正放文件（剪映草稿里的倒放需要剪映自己重新生成）。
+func (w *jyWriter) reversedFile(m *Media, c *Clip, info *srcInfo) (string, error) {
+	span := float64(sourceSpan(c)) / 1e6
+	rev, err := w.e.reverseSegment(w.ctx, m.Path, info, float64(c.InUs)/1e6, span, filepath.Join(w.work, "rev"))
+	if err != nil {
+		return "", err
+	}
+	ext, codec := ".mp4", []string{"-c:v", "copy", "-c:a", "aac", "-b:a", "192k"}
+	if !info.HasVideo {
+		ext, codec = ".m4a", []string{"-c:a", "aac", "-b:a", "192k"}
+	}
+	dst := w.resource(fmt.Sprintf("reverse_%s%s", c.ID, ext))
+	args := append([]string{"-i", rev}, codec...)
+	if info.HasVideo && !info.HasAudio {
+		args = []string{"-i", rev, "-c:v", "copy", "-an"}
+	}
+	if err := w.ffmpeg(append(args, "-movflags", "+faststart", dst)...); err != nil {
+		return "", fmt.Errorf("倒放素材转换失败：%w", err)
+	}
+	return dst, nil
+}
+
+func (w *jyWriter) freezeFile(m *Media, c *Clip, info *srcInfo) (string, error) {
+	dst := w.resource(fmt.Sprintf("freeze_%s.png", c.ID))
+	at := float64(c.InUs) / 1e6
+	if err := w.ffmpeg("-ss", ff(at), "-i", m.Path, "-frames:v", "1", dst); err != nil {
+		return "", fmt.Errorf("定格画面提取失败：%w", err)
+	}
+	return dst, nil
+}
+
+func (w *jyWriter) solidFile(c *Clip) (string, error) {
+	col, _ := parseColor(c.Color)
+	dst := w.resource(fmt.Sprintf("solid_%s.png", strings.TrimPrefix(col.hex(), "#")))
+	if _, err := os.Stat(dst); err == nil {
+		return dst, nil
+	}
+	if err := w.ffmpeg("-f", "lavfi", "-i", fmt.Sprintf("color=c=0x%s:s=%dx%d", strings.TrimPrefix(col.hex(), "#"), w.p.Width, w.p.Height), "-frames:v", "1", dst); err != nil {
+		return "", fmt.Errorf("色块生成失败：%w", err)
+	}
+	return dst, nil
+}
+
+// ---------- 颜色 ----------
+
+type rgba struct{ r, g, b, a float64 }
+
+func (c rgba) hex() string {
+	f := func(v float64) int { return int(math.Round(math.Max(0, math.Min(1, v)) * 255)) }
+	return fmt.Sprintf("#%02x%02x%02x", f(c.r), f(c.g), f(c.b))
+}
+
+func (c rgba) rgb() []float64 {
+	r := func(v float64) float64 { return math.Round(v*1e4) / 1e4 }
+	return []float64{r(c.r), r(c.g), r(c.b)}
+}
+
+var rgbaRe = regexp.MustCompile(`^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$`)
+
+// parseColor 支持 #RGB / #RRGGBB / #RRGGBBAA / rgb() / rgba()。
+func parseColor(s string) (rgba, bool) {
+	s = strings.TrimSpace(strings.ToLower(s))
+	if m := rgbaRe.FindStringSubmatch(s); m != nil {
+		v := func(i int, def float64) float64 {
+			if m[i] == "" {
+				return def
+			}
+			f, _ := strconv.ParseFloat(m[i], 64)
+			return f
+		}
+		return rgba{v(1, 0) / 255, v(2, 0) / 255, v(3, 0) / 255, math.Max(0, math.Min(1, v(4, 1)))}, true
+	}
+	h := strings.TrimPrefix(s, "#")
+	if len(h) == 3 {
+		h = string([]byte{h[0], h[0], h[1], h[1], h[2], h[2]})
+	}
+	if len(h) != 6 && len(h) != 8 {
+		return rgba{0, 0, 0, 1}, false
+	}
+	n, err := strconv.ParseUint(h, 16, 64)
+	if err != nil {
+		return rgba{0, 0, 0, 1}, false
+	}
+	a := 1.0
+	if len(h) == 8 {
+		a = float64(n&0xff) / 255
+		n >>= 8
+	}
+	return rgba{float64(n>>16&0xff) / 255, float64(n>>8&0xff) / 255, float64(n&0xff) / 255, a}, true
+}
+
+// ---------- 片段转换 ----------
+
+type jyTrackState struct {
+	segs []map[string]any
+	clip []*Clip
+}
+
+// visualSegment：视频轨上的视频 / 图片 / 定格 / 色块片段。
+func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo, error)) (map[string]any, error) {
+	var mat map[string]any
+	var src map[string]any
+	speedClip := c
+	hasSound := false
+	switch c.Kind {
+	case "solid":
+		f, err := w.solidFile(c)
+		if err != nil {
+			return nil, err
+		}
+		mat = w.videoMat(w.finalPath(f), "色块", "photo", w.p.Width, w.p.Height, 10800*Second)
+		src = jyRange(0, c.DurationUs)
+		speedClip = nil
+	case "image", "freeze", "video":
+		m := w.p.FindMedia(c.MediaID)
+		if m == nil {
+			w.note("有片段引用的素材已不在草稿里，已跳过")
+			return nil, nil
+		}
+		if _, err := os.Stat(m.Path); err != nil {
+			return nil, fmt.Errorf("素材丢失：%s（%s）", m.Name, m.Path)
+		}
+		info, err := infos(m.Path)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case c.Kind == "image" || m.Kind == "image":
+			p, err := w.mediaPath(m.Path)
+			if err != nil {
+				return nil, err
+			}
+			mat = w.videoMat(p, m.Name, "photo", info.W, info.H, 10800*Second)
+			src = jyRange(0, c.DurationUs)
+			speedClip = nil
+		case c.Kind == "freeze":
+			f, err := w.freezeFile(m, c, info)
+			if err != nil {
+				return nil, err
+			}
+			mat = w.videoMat(w.finalPath(f), m.Name+" 定格", "photo", info.W, info.H, 10800*Second)
+			src = jyRange(0, c.DurationUs)
+			speedClip = nil
+		default:
+			span := sourceSpan(c)
+			path, in := "", c.InUs
+			name := m.Name
+			if c.Reversed {
+				w.step("倒放预处理")
+				f, err := w.reversedFile(m, c, info)
+				if err != nil {
+					return nil, err
+				}
+				path, in, name = w.finalPath(f), 0, m.Name+" 倒放"
+			} else if path, err = w.mediaPath(m.Path); err != nil {
+				return nil, err
+			}
+			dur := max(m.DurationUs, in+span)
+			if c.Reversed {
+				dur = span
+			}
+			mat = w.videoMat(path, name, "video", info.W, info.H, dur)
+			src = jyRange(in, span)
+			hasSound = info.HasAudio
+		}
+	default:
+		return nil, nil
+	}
+	seg := baseSegment(mat["id"].(string), c.StartUs, c.DurationUs, !t.Hidden)
+	seg["source_timerange"] = src
+	seg["clip"] = clipSettings(c)
+	seg["uniform_scale"] = map[string]any{"on": true, "value": 1.0}
+	seg["hdr_settings"] = map[string]any{"intensity": 1.0, "mode": 1, "nits": 1000}
+	refs(seg, w.speedMat(speedClip))
+	if speedClip != nil {
+		seg["speed"] = constSpeed(c)
+	}
+	vol := 0.0
+	if hasSound && !t.Muted {
+		vol = math.Max(0, c.Volume)
+	}
+	seg["volume"] = vol
+	if vol > 0 {
+		seg["last_nonzero_volume"] = vol
+	}
+	props := []string{"x", "y", "scale", "rotation", "opacity"}
+	if hasSound {
+		props = append(props, "volume")
+		w.fades(seg, c)
+	}
+	kfs := w.keyframes(c, props, w.p.FPS)
+	if g := c.Grade; g != nil {
+		if g.Exposure != 0 {
+			kfs = append(kfs, constKF("KFTypeBrightness", g.Exposure))
+		}
+		if g.Contrast != 0 {
+			kfs = append(kfs, constKF("KFTypeContrast", g.Contrast))
+		}
+		if g.Saturation != 0 {
+			kfs = append(kfs, constKF("KFTypeSaturation", g.Saturation))
+		}
+		if g.Temperature != 0 || g.Tint != 0 || g.Highlights != 0 || g.Shadows != 0 {
+			w.note("色温 / 色调 / 高光 / 阴影调节没有写入剪映草稿（亮度、对比度、饱和度已写入）")
+		}
+		if g.Look != "" {
+			if f, ok := jyFilters[g.Look]; ok {
+				id := jyHexID()
+				inten := g.Intensity
+				if inten <= 0 {
+					inten = 1
+				}
+				w.addMat("effects", map[string]any{
+					"adjust_params": []any{}, "algorithm_artifact_path": "", "apply_target_type": 0, "bloom_params": nil,
+					"category_id": "", "category_name": "", "color_match_info": map[string]any{"source_feature_path": "", "target_feature_path": "", "target_image_path": ""},
+					"effect_id": f.id, "enable_skin_tone_correction": false, "exclusion_group": []any{}, "face_adjust_params": []any{},
+					"formula_id": "", "id": id, "intensity_key": "", "multi_language_current": "", "name": f.name, "panel_id": "",
+					"platform": "all", "resource_id": f.id, "source_platform": 1, "sub_type": "none", "time_range": nil,
+					"type": "filter", "value": inten, "version": "",
+				})
+				refs(seg, id)
+				w.note("滤镜已换成剪映里风格相近的免费滤镜（如「" + f.name + "」），效果会有差别")
+			} else {
+				w.note("滤镜「" + g.Look + "」在剪映里没有对应，已略过")
+			}
+		}
+	}
+	seg["common_keyframes"] = kfs
+	for _, fx := range c.Effects {
+		w.note("特效「" + firstNonEmpty(jyEffectNames[fx], fx) + "」没有写入剪映草稿，可在剪映里重新添加")
+	}
+	return seg, nil
+}
+
+func (w *jyWriter) audioSegment(t *Track, c *Clip, infos func(string) (*srcInfo, error)) (map[string]any, error) {
+	m := w.p.FindMedia(c.MediaID)
+	if m == nil {
+		w.note("有片段引用的素材已不在草稿里，已跳过")
+		return nil, nil
+	}
+	if _, err := os.Stat(m.Path); err != nil {
+		return nil, fmt.Errorf("素材丢失：%s（%s）", m.Name, m.Path)
+	}
+	info, err := infos(m.Path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.HasAudio {
+		return nil, nil
+	}
+	span := sourceSpan(c)
+	path, in, name := "", c.InUs, m.Name
+	if c.Reversed {
+		w.step("倒放预处理")
+		audioOnly := *info
+		audioOnly.HasVideo = false
+		f, err := w.reversedFile(m, c, &audioOnly)
+		if err != nil {
+			return nil, err
+		}
+		path, in, name = w.finalPath(f), 0, m.Name+" 倒放"
+	} else if path, err = w.mediaPath(m.Path); err != nil {
+		return nil, err
+	}
+	dur := max(m.DurationUs, in+span)
+	if c.Reversed {
+		dur = span
+	}
+	mat := w.audioMat(path, name, dur)
+	seg := baseSegment(mat["id"].(string), c.StartUs, c.DurationUs, true)
+	seg["source_timerange"] = jyRange(in, span)
+	seg["clip"] = nil
+	seg["hdr_settings"] = nil
+	seg["speed"] = constSpeed(c)
+	vol := math.Max(0, c.Volume)
+	if t.Muted {
+		vol = 0
+	}
+	seg["volume"] = vol
+	if vol > 0 {
+		seg["last_nonzero_volume"] = vol
+	}
+	refs(seg, w.speedMat(c))
+	w.fades(seg, c)
+	seg["common_keyframes"] = w.keyframes(c, []string{"volume"}, w.p.FPS)
+	return seg, nil
+}
+
+func (w *jyWriter) textSegment(t *Track, c *Clip) map[string]any {
+	text := c.Text
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	st := c.Style
+	if st == nil {
+		st = &TextStyle{Size: 0.055, Color: "#FFFFFF"}
+	}
+	col, _ := parseColor(firstNonEmpty(st.Color, "#FFFFFF"))
+	size := st.Size
+	if size <= 0 {
+		size = 0.055
+	}
+	style := map[string]any{
+		"fill": map[string]any{"alpha": 1.0, "content": map[string]any{"render_type": "solid",
+			"solid": map[string]any{"alpha": col.a, "color": col.rgb()}}},
+		"range": []int{0, len([]rune(text))}, "size": math.Round(size*145*10) / 10, // 0.055（常规）≈ 剪映默认字号 8
+		"bold": st.Bold, "italic": false, "underline": false, "strokes": []any{},
+	}
+	check := 7
+	if st.Stroke != "" && st.StrokeW > 0 {
+		sc, _ := parseColor(st.Stroke)
+		style["strokes"] = []any{map[string]any{"content": map[string]any{"solid": map[string]any{"alpha": sc.a, "color": sc.rgb()}},
+			"width": math.Min(0.2, math.Round(st.StrokeW*0.67*1e4)/1e4)}}
+		check |= 8
+	}
+	content, _ := json.Marshal(map[string]any{"styles": []any{style}, "text": text})
+	align := 1
+	switch st.Align {
+	case "left":
+		align = 0
+	case "right":
+		align = 2
+	}
+	typ := "text"
+	if c.Kind == "caption" {
+		typ = "subtitle"
+	}
+	id := jyHexID()
+	mat := map[string]any{
+		"id": id, "content": string(content), "typesetting": 0, "alignment": align, "letter_spacing": 0.0,
+		"line_spacing": 0.02, "line_feed": 1, "line_max_width": 0.82, "force_apply_line_max_width": false,
+		"check_flag": check, "type": typ, "global_alpha": 1.0,
+	}
+	if st.Background != "" {
+		bg, _ := parseColor(st.Background)
+		mat["background_style"] = 1
+		mat["background_color"] = bg.hex()
+		mat["background_alpha"] = bg.a
+		mat["background_round_radius"] = 0.0
+		mat["background_height"] = 0.14
+		mat["background_width"] = 0.14
+		mat["background_horizontal_offset"] = 0.0
+		mat["background_vertical_offset"] = 0.0
+		mat["check_flag"] = check | 16
+	}
+	w.addMat("texts", mat)
+	if st.Animation != "" {
+		w.note("文字动画「" + firstNonEmpty(jyTextAnims[st.Animation], st.Animation) + "」没有写入剪映草稿，可在剪映里重新添加")
+	}
+	seg := baseSegment(id, c.StartUs, c.DurationUs, !t.Hidden)
+	seg["clip"] = clipSettings(c)
+	seg["uniform_scale"] = map[string]any{"on": true, "value": 1.0}
+	refs(seg, w.speedMat(nil))
+	seg["common_keyframes"] = w.keyframes(c, []string{"x", "y", "scale", "rotation", "opacity"}, w.p.FPS)
+	return seg
+}
+
+// transition：花花剪辑的转场挂在后一个片段上（transitionIn），剪映挂在前一个片段上。
+func (w *jyWriter) transition(st *jyTrackState, c *Clip) {
+	tr := c.Transition
+	if tr == nil || tr.DurationUs <= 0 {
+		return
+	}
+	meta, ok := jyTransitions[tr.Kind]
+	if !ok {
+		meta = jyTransitions["dissolve"]
+		w.note("转场「" + tr.Kind + "」在剪映里没有对应，已换成叠化")
+	}
+	tol := Second / int64(max(1, w.p.FPS))
+	for i := len(st.clip) - 1; i >= 0; i-- {
+		prev := st.clip[i]
+		if abs64(prev.EndUs()-c.StartUs) > tol {
+			continue
+		}
+		dur := min(tr.DurationUs, prev.DurationUs, c.DurationUs)
+		id := jyHexID()
+		w.addMat("transitions", map[string]any{"category_id": "", "category_name": "", "duration": dur, "effect_id": meta.effectID,
+			"id": id, "is_overlap": meta.overlap, "name": meta.name, "platform": "all", "resource_id": meta.resourceID, "type": "transition"})
+		refs(st.segs[i], id)
+		return
+	}
+	w.note("片段开头的转场需要前面紧挨着另一个片段，独立的转场已略过")
+}
+
+func (w *jyWriter) step(stage string) {
+	w.done++
+	if w.progress != nil && w.total > 0 {
+		w.progress(stage, math.Min(0.95, float64(w.done)/float64(w.total)))
+	}
+}
+
+func (w *jyWriter) build() error {
+	infoCache := map[string]*srcInfo{}
+	infos := func(path string) (*srcInfo, error) {
+		if i, ok := infoCache[path]; ok {
+			return i, nil
+		}
+		i, err := w.e.probeSrc(w.ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		infoCache[path] = i
+		return i, nil
+	}
+	for _, t := range w.p.Tracks {
+		w.total += len(t.Clips)
+	}
+	// 轨道顺序：剪映里越靠后越在上层；主轨须是第一条视频轨
+	var order []*Track
+	for i := len(w.p.Tracks) - 1; i >= 0; i-- {
+		if t := w.p.Tracks[i]; t.Kind == TrackVideo && t.Main {
+			order = append(order, t)
+		}
+	}
+	for _, kind := range []TrackKind{TrackVideo, TrackText, TrackAudio} {
+		for i := len(w.p.Tracks) - 1; i >= 0; i-- {
+			if t := w.p.Tracks[i]; t.Kind == kind && !(kind == TrackVideo && t.Main) {
+				order = append(order, t)
+			}
+		}
+	}
+	for _, t := range order {
+		if w.ctx.Err() != nil {
+			return w.ctx.Err()
+		}
+		clips := append([]*Clip(nil), t.Clips...)
+		sort.SliceStable(clips, func(i, j int) bool { return clips[i].StartUs < clips[j].StartUs })
+		st := &jyTrackState{}
+		typ := map[TrackKind]string{TrackVideo: "video", TrackAudio: "audio", TrackText: "text"}[t.Kind]
+		for _, c := range clips {
+			if w.ctx.Err() != nil {
+				return w.ctx.Err()
+			}
+			var seg map[string]any
+			var err error
+			switch {
+			case c.Kind == "text" || c.Kind == "caption":
+				if t.Kind != TrackText {
+					continue
+				}
+				seg = w.textSegment(t, c)
+			case t.Kind == TrackAudio:
+				seg, err = w.audioSegment(t, c, infos)
+			case t.Kind == TrackVideo:
+				seg, err = w.visualSegment(t, c, infos)
+			}
+			w.step("生成剪映草稿")
+			if err != nil {
+				return err
+			}
+			if seg == nil {
+				continue
+			}
+			if t.Kind == TrackVideo {
+				w.transition(st, c)
+			}
+			st.segs = append(st.segs, seg)
+			st.clip = append(st.clip, c)
+		}
+		if len(st.segs) == 0 {
+			continue
+		}
+		attr := 0
+		if t.Muted && t.Kind != TrackText {
+			attr = 1
+		}
+		segs := make([]any, len(st.segs))
+		for i, s := range st.segs {
+			s["render_index"] = len(w.tracks)
+			segs[i] = s
+		}
+		w.segs += len(segs)
+		w.tracks = append(w.tracks, map[string]any{"attribute": attr, "flag": 0, "id": jyUUID(), "is_default_name": false,
+			"name": t.Name, "segments": segs, "type": typ})
+	}
+	return nil
+}
+
+func (w *jyWriter) content(draftID string) map[string]any {
+	materials := map[string]any{}
+	for _, k := range []string{"ai_translates", "audio_balances", "audio_effects", "audio_fades", "audio_track_indexes", "audios",
+		"beats", "canvases", "chromas", "color_curves", "digital_humans", "drafts", "effects", "flowers", "green_screens",
+		"handwrites", "hsl", "images", "log_color_wheels", "loudnesses", "manual_deformations", "masks", "material_animations",
+		"material_colors", "multi_language_refs", "placeholders", "plugin_effects", "primary_color_wheels", "realtime_denoises",
+		"shapes", "smart_crops", "smart_relights", "sound_channel_mappings", "speeds", "stickers", "tail_leaders", "text_templates",
+		"texts", "time_marks", "transitions", "video_effects", "video_trackings", "videos", "vocal_beautifys", "vocal_separations"} {
+		if v := w.mats[k]; len(v) > 0 {
+			materials[k] = v
+		} else {
+			materials[k] = []any{}
+		}
+	}
+	plat := map[string]any{"app_id": 3704, "app_source": "lv", "app_version": "5.9.0", "os": jyOS()}
+	return map[string]any{
+		"canvas_config": map[string]any{"width": w.p.Width, "height": w.p.Height, "ratio": "original"},
+		"color_space":   0,
+		"config": map[string]any{"adjust_max_index": 1, "attachment_info": []any{}, "combination_max_index": 1, "export_range": nil,
+			"extract_audio_last_index": 1, "lyrics_recognition_id": "", "lyrics_sync": true, "lyrics_taskinfo": []any{},
+			"maintrack_adsorb": true, "material_save_mode": 0, "multi_language_current": "none", "multi_language_list": []any{},
+			"multi_language_main": "none", "multi_language_mode": "none", "original_sound_last_index": 1, "record_audio_last_index": 1,
+			"sticker_max_index": 1, "subtitle_keywords_config": nil, "subtitle_recognition_id": "", "subtitle_sync": true,
+			"subtitle_taskinfo": []any{}, "system_font_list": []any{}, "video_mute": false, "zoom_info_params": nil},
+		"cover": nil, "create_time": 0, "duration": w.p.DurationUs(), "extra_info": nil, "fps": float64(max(1, w.p.FPS)),
+		"free_render_index_mode_on": false, "group_container": nil, "id": draftID, "keyframe_graph_list": []any{},
+		"keyframes": map[string]any{"adjusts": []any{}, "audios": []any{}, "effects": []any{}, "filters": []any{},
+			"handwrites": []any{}, "stickers": []any{}, "texts": []any{}, "videos": []any{}},
+		"last_modified_platform": plat, "platform": plat, "materials": materials, "mutable_config": nil,
+		"name": "", "new_version": "110.0.0", "relationships": []any{}, "render_index_track_mode_on": false,
+		"retouch_cover": nil, "source": "default", "static_cover_image_path": "", "time_marks": nil,
+		"tracks": w.tracks, "update_time": 0, "version": 360000,
+	}
+}
+
+func jyOS() string {
+	if runtime.GOOS == "darwin" {
+		return "mac"
+	}
+	return "windows"
+}
+
+func (w *jyWriter) meta(draftID, name string) map[string]any {
+	now := time.Now().UnixMicro()
+	local := w.local
+	if local == nil {
+		local = []any{}
+	}
+	return map[string]any{
+		"cloud_package_completed_time": "", "draft_cloud_capcut_purchase_info": "", "draft_cloud_last_action_download": false,
+		"draft_cloud_materials": []any{}, "draft_cloud_purchase_info": "", "draft_cloud_template_id": "",
+		"draft_cloud_tutorial_info": "", "draft_cloud_videocut_purchase_info": "", "draft_cover": "", "draft_deeplink_url": "",
+		"draft_enterprise_info": map[string]any{"draft_enterprise_extra": "", "draft_enterprise_id": "", "draft_enterprise_name": "", "enterprise_material": []any{}},
+		"draft_fold_path":       filepath.ToSlash(w.final), "draft_id": draftID, "draft_is_ai_packaging_used": false,
+		"draft_is_ai_shorts": false, "draft_is_ai_translate": false, "draft_is_article_video_draft": false,
+		"draft_is_from_deeplink": "false", "draft_is_invisible": false,
+		"draft_materials": []any{
+			map[string]any{"type": 0, "value": local}, map[string]any{"type": 1, "value": []any{}}, map[string]any{"type": 2, "value": []any{}},
+			map[string]any{"type": 3, "value": []any{}}, map[string]any{"type": 6, "value": []any{}}, map[string]any{"type": 7, "value": []any{}},
+			map[string]any{"type": 8, "value": []any{}},
+		},
+		"draft_materials_copied_info": []any{}, "draft_name": name, "draft_new_version": "", "draft_removable_storage_device": "",
+		"draft_root_path": filepath.ToSlash(filepath.Dir(w.final)), "draft_segment_extra_info": []any{}, "draft_timeline_materials_size_": 0,
+		"tm_draft_cloud_completed": "", "tm_draft_cloud_modified": 0, "tm_draft_create": now, "tm_draft_modified": now,
+		"tm_draft_removed": 0, "tm_duration": w.p.DurationUs(),
+	}
+}
+
+// JianyingRoot：剪映草稿目录（设置 > 自动发现 > 导出目录下的「剪映草稿」）。
+func (e *Engine) JianyingRoot() string {
+	if d := strings.TrimSpace(e.GetSettings().JianyingDir); d != "" {
+		return d
+	}
+	if d := timeline.DiscoverJianyingDraftRoot(); d != "" {
+		return d
+	}
+	return filepath.Join(e.exportDir(), "剪映草稿")
+}
+
+// WriteJianyingDraft 生成草稿到 finalDir（已存在则报错）。先写到同级暂存目录，写完整体改名，避免剪映读到半个草稿。
+func (e *Engine) WriteJianyingDraft(ctx context.Context, p *Project, finalDir, workDir string, copyMedia bool, progress func(string, float64)) (*JianyingResult, error) {
+	if p.DurationUs() <= 0 {
+		return nil, errors.New("时间线是空的")
+	}
+	if _, err := os.Stat(finalDir); err == nil {
+		return nil, fmt.Errorf("草稿已存在：%s", finalDir)
+	}
+	parent := filepath.Dir(finalDir)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return nil, fmt.Errorf("无法创建草稿目录：%w", err)
+	}
+	stage := filepath.Join(parent, ".huahua-jy-"+jyHexID()[:10])
+	if err := os.MkdirAll(stage, 0o755); err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(stage)
+	if workDir == "" {
+		workDir = filepath.Join(stage, ".work")
+	}
+	w := &jyWriter{e: e, ctx: ctx, p: p, stage: stage, final: finalDir, copyMedia: copyMedia, work: workDir, progress: progress,
+		mats: map[string][]any{}, matByFP: map[string]map[string]any{}, copied: map[string]string{}, warn: map[string]bool{}}
+	if err := w.build(); err != nil {
+		return nil, err
+	}
+	if w.segs == 0 {
+		return nil, errors.New("没有可以写入剪映的片段")
+	}
+	_ = os.RemoveAll(filepath.Join(stage, ".work"))
+	draftID := jyUUID()
+	name := filepath.Base(finalDir)
+	for file, v := range map[string]any{"draft_content.json": w.content(draftID), "draft_meta_info.json": w.meta(draftID, name)} {
+		b, err := json.MarshalIndent(v, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(stage, file), b, 0o644); err != nil {
+			return nil, err
+		}
+	}
+	if err := os.Rename(stage, finalDir); err != nil {
+		return nil, fmt.Errorf("写入草稿目录失败：%w", err)
+	}
+	// 已有剪映索引（root_meta_info.json）的目录里顺便登记，剪映首页立刻能看到
+	if _, err := os.Stat(filepath.Join(parent, "root_meta_info.json")); err == nil {
+		if err := timeline.UpsertDraftInRootMetaInfo(finalDir, parent); err != nil {
+			w.note("草稿已生成，但登记到剪映草稿列表失败；重启剪映后即可看到")
+		}
+	}
+	return &JianyingResult{DraftDir: finalDir, Segments: w.segs, Warnings: w.warns}, nil
+}

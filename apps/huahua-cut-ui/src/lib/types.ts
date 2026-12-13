@@ -47,7 +47,7 @@ export interface EditPlan {
   id: string; projectId: string; title: string; summary?: string; source: string;
   status: "pending" | "running" | "done" | "failed" | "discarded"; steps: PlanStep[]; cursors: number; pace: number; error?: string; createdAt: string;
 }
-export interface Settings { requirePlanApproval: boolean; cursors: number; pace: number; exportDir?: string }
+export interface Settings { requirePlanApproval: boolean; cursors: number; pace: number; exportDir?: string; jianyingDir?: string }
 
 export interface ExportOptions {
   name?: string;
@@ -55,9 +55,11 @@ export interface ExportOptions {
   resolution: "source" | "480" | "720" | "1080" | "1440" | "2160";
   fps: number;
   quality: "low" | "standard" | "high" | "max";
-  format: "mp4" | "mov" | "mp3" | "wav";
+  format: "mp4" | "mov" | "mp3" | "wav" | "jianying";
   codec: "h264" | "hevc";
   hw: boolean;
+  /** 剪映草稿：把素材复制进草稿文件夹 */
+  copyMedia?: boolean;
 }
 
 export interface ExportJob {
@@ -85,7 +87,7 @@ export interface ExportJob {
   finishedAt?: string;
 }
 
-export interface ExportInfo { jobs: ExportJob[]; defaultDir: string; hwEncoders?: string[] | null; hevc: boolean; mp3: boolean }
+export interface ExportInfo { jobs: ExportJob[]; defaultDir: string; hwEncoders?: string[] | null; hevc: boolean; mp3: boolean; jianyingDir?: string; jianyingApp?: boolean }
 
 export interface SpriteRequest {
   jobId: string;

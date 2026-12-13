@@ -1,4 +1,4 @@
-import { Cpu, Download, Film, FolderOpen, Music2, X } from "lucide-react";
+import { Clapperboard, Cpu, Download, Film, FolderOpen, Music2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { burst } from "@/fx/fx";
 import { thumbUrl } from "@/lib/api";
@@ -55,6 +55,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
     format: saved.format || "mp4",
     codec: saved.codec || "h264",
     hw: saved.hw ?? true,
+    copyMedia: saved.copyMedia ?? false,
   });
   const [name, setName] = useState(p.name);
   const [probing, setProbing] = useState(true);
@@ -65,7 +66,8 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
     loadExports(true).finally(() => setProbing(false));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const dir = settings.exportDir || info?.defaultDir || "";
+  const draft = o.format === "jianying";
+  const dir = draft ? settings.jianyingDir || info?.jianyingDir || "" : settings.exportDir || info?.defaultDir || "";
   const audioOnly = o.format === "mp3" || o.format === "wav";
   const hwList = info?.hwEncoders || [];
   const hwOk = hwList.some((e) => e.startsWith(o.codec === "hevc" ? "hevc" : "h264"));
@@ -99,8 +101,8 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
             {p.cover ? <img src={thumbUrl(p.id, p.cover, 0, 360)} alt="" /> : <div className="ph"><Film size={30} /></div>}
             <div className="ex-meta">
               <b>{shortDur(dur)}</b>
-              <span>{audioOnly ? o.format.toUpperCase() : `${w}×${h}`}</span>
-              <span>约 {fmtBytes(est)}</span>
+              <span>{draft ? `${p.width}×${p.height} · ${p.fps}fps` : audioOnly ? o.format.toUpperCase() : `${w}×${h}`}</span>
+              <span>{draft ? "剪映草稿" : `约 ${fmtBytes(est)}`}</span>
             </div>
           </div>
           <div className="ex-form">
@@ -113,7 +115,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
                   className="btn"
                   onClick={async () => {
                     const d = await native.pickFolder(dir);
-                    if (d) saveSettings({ exportDir: d });
+                    if (d) saveSettings(draft ? { jianyingDir: d } : { exportDir: d });
                   }}
                 >
                   <FolderOpen /> 更改
@@ -127,9 +129,25 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
                 {(["mp3", "wav"] as const).map((f) => (
                   <button key={f} className={o.format === f ? "on" : ""} disabled={f === "mp3" && info?.mp3 === false} onClick={() => set({ format: f })}><Music2 size={12} /> {f.toUpperCase()}</button>
                 ))}
+                <button className={draft ? "on" : ""} onClick={() => set({ format: "jianying" })} title="生成剪映专业版草稿，在剪映里继续精修"><Clapperboard size={12} /> 剪映草稿</button>
               </div>
             </div>
-            {!audioOnly && (
+            {draft && (
+              <>
+                <div className="field ex-row">
+                  <label>素材</label>
+                  <div className="seg">
+                    <button className={!o.copyMedia ? "on" : ""} onClick={() => set({ copyMedia: false })}>引用原文件</button>
+                    <button className={o.copyMedia ? "on" : ""} onClick={() => set({ copyMedia: true })}>复制进草稿</button>
+                  </div>
+                </div>
+                <div className="ex-note">
+                  时间线、变速与曲线变速、倒放、关键帧、转场、文字与字幕、音量与淡入淡出都会写入草稿；滤镜换成剪映里风格相近的免费滤镜。
+                  剪映没有对应的特效和文字动画会在导出记录里列出。{info?.jianyingApp === false && "本机没有检测到剪映专业版，可以把草稿文件夹拷到装了剪映的电脑。"}
+                </div>
+              </>
+            )}
+            {!audioOnly && !draft && (
               <>
                 <div className="field"><label>分辨率</label><div className="seg">{RES.map((r) => <button key={r.id} className={o.resolution === r.id ? "on" : ""} onClick={() => set({ resolution: r.id })}>{r.name}</button>)}</div></div>
                 <div className="field"><label>帧率</label><div className="seg">{FPS.map((f) => <button key={f} className={o.fps === f ? "on" : ""} onClick={() => set({ fps: f })}>{f}</button>)}</div></div>

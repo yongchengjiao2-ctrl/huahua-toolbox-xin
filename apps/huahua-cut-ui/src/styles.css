@@ -432,3 +432,4 @@ textarea.txt:focus { border-color: var(--pink); box-shadow: 0 0 0 3px rgba(255, 
 .ramp-glyph path { fill: none; stroke: #ff5fa2; stroke-width: 1.6; stroke-linejoin: round; }
 .ramp-card.on .ramp-glyph path { stroke: #ffd1e6; }
 .ramp-glyph .base { stroke: rgba(255, 255, 255, 0.15); stroke-dasharray: 2 2; }
+.ex-note { font-size: 11.5px; line-height: 1.6; color: var(--text-3); padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); border: 1px dashed var(--line); }

@@ -16,7 +16,7 @@
 | `submit_edit_plan {title, summary, steps:[{label, group, ref, op:{type,args}, dependsOn}]}` | 用户确认后多光标执行；`"$ref"` 引用前一步产生的片段 ID，`"$ref.track"` 引用轨道 |
 | `get_edit_plan_status` / `discard_edit_plan` | 计划状态 / 放弃 |
 | `undo` / `redo` | 撤销 / 重做 |
-| `export_video {format, resolution, fps, quality, codec, hw, name, dir}` | 加入导出队列 |
+| `export_video {format, resolution, fps, quality, codec, hw, name, dir, copyMedia}` | 加入导出队列；`format: "jianying"` 生成剪映草稿文件夹 |
 | `get_export_status {exportId, waitMs}` | 等导出完成，`output` 为成片路径 |
 | `list_exports` / `cancel_export` | 导出队列 |
 | `list_ai_services` / `run_ai_task` / `get_ai_task` | 花花剪辑内置 AI 服务（去静音、镜头分割等） |

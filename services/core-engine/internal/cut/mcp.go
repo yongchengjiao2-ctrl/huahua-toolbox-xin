@@ -339,10 +339,10 @@ func mcpTools() []mcpTool {
 
 		// ---------- 导出 ----------
 		{Name: "export_video", Title: "导出成片", Description: "把草稿当前时间线加入导出队列（之后继续剪辑不影响这次导出）。返回导出任务，用 get_export_status 等待完成，结果里 output 是成片路径。" +
-			"format: mp4 | mov | mp3 | wav；resolution 为短边：source | 480 | 720 | 1080 | 1440 | 2160；quality: low | standard | high | max；codec: h264 | hevc。",
+			"format: mp4 | mov | mp3 | wav | jianying（剪映草稿：output 是草稿文件夹，默认写进剪映草稿目录，剪映重启后在首页可见；不支持的内容列在 warnings）；resolution 为短边：source | 480 | 720 | 1080 | 1440 | 2160；quality: low | standard | high | max；codec: h264 | hevc。",
 			InputSchema: obj(map[string]any{
 				"projectId": projectIDProp, "name": str("文件名（不含扩展名），默认草稿名"), "dir": str("输出目录（绝对路径），默认「视频/花花剪辑」"),
-				"format": str("mp4 | mov | mp3 | wav"), "resolution": str("source | 480 | 720 | 1080 | 1440 | 2160"), "fps": intg("24 | 25 | 30 | 50 | 60，默认跟随草稿"),
+				"format": str("mp4 | mov | mp3 | wav | jianying"), "copyMedia": boo("剪映草稿：把素材复制进草稿文件夹（便于拷到别的电脑）"), "resolution": str("source | 480 | 720 | 1080 | 1440 | 2160"), "fps": intg("24 | 25 | 30 | 50 | 60，默认跟随草稿"),
 				"quality": str("low | standard | high | max，默认 high"), "codec": str("h264 | hevc"), "hw": boo("优先使用显卡硬件编码"),
 			}),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
@@ -380,7 +380,7 @@ func mcpTools() []mcpTool {
 			}},
 		{Name: "list_exports", Title: "导出队列", Description: "列出导出队列与历史（新的在前）。", InputSchema: obj(map[string]any{}),
 			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
-				return map[string]any{"exports": e.Export.List(), "defaultDir": e.exportDir()}, nil
+				return map[string]any{"exports": e.Export.List(), "defaultDir": e.exportDir(), "jianyingDir": e.JianyingRoot()}, nil
 			}},
 		{Name: "cancel_export", Title: "取消导出", Description: "取消排队中或正在进行的导出。", InputSchema: obj(map[string]any{"exportId": str("导出任务 ID")}, "exportId"),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {

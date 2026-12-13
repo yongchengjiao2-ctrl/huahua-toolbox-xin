@@ -51,10 +51,11 @@ type Engine struct {
 }
 
 type Settings struct {
-	RequirePlanApproval bool    `json:"requirePlanApproval"` // MCP 提交的剪辑计划需要在界面上点「执行」
-	Cursors             int     `json:"cursors"`             // 1-16
-	Pace                float64 `json:"pace"`                // 1 | 1.5 | 2 | 5
-	ExportDir           string  `json:"exportDir,omitempty"` // 导出目录，空 = 视频/花花剪辑
+	RequirePlanApproval bool    `json:"requirePlanApproval"`   // MCP 提交的剪辑计划需要在界面上点「执行」
+	Cursors             int     `json:"cursors"`               // 1-16
+	Pace                float64 `json:"pace"`                  // 1 | 1.5 | 2 | 5
+	ExportDir           string  `json:"exportDir,omitempty"`   // 导出目录，空 = 视频/花花剪辑
+	JianyingDir         string  `json:"jianyingDir,omitempty"` // 剪映草稿目录，空 = 自动发现
 }
 
 func NewEngine(dataDir, version string) (*Engine, error) {

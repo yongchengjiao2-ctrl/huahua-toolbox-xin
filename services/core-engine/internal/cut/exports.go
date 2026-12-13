@@ -23,14 +23,15 @@ import (
 // ---------- 导出队列 ----------
 
 type ExportOptions struct {
-	Name       string `json:"name"`       // 文件名（不含扩展名），默认草稿名
-	Dir        string `json:"dir"`        // 输出目录，默认「视频/花花剪辑」
-	Resolution string `json:"resolution"` // source | 480 | 720 | 1080 | 1440 | 2160（短边）
-	FPS        int    `json:"fps"`        // 0 = 跟随草稿
-	Quality    string `json:"quality"`    // low | standard | high | max
-	Format     string `json:"format"`     // mp4 | mov | mp3 | wav
-	Codec      string `json:"codec"`      // h264 | hevc
-	HW         bool   `json:"hw"`         // 优先硬件编码
+	Name       string `json:"name"`                // 文件名（不含扩展名），默认草稿名
+	Dir        string `json:"dir"`                 // 输出目录，默认「视频/花花剪辑」
+	Resolution string `json:"resolution"`          // source | 480 | 720 | 1080 | 1440 | 2160（短边）
+	FPS        int    `json:"fps"`                 // 0 = 跟随草稿
+	Quality    string `json:"quality"`             // low | standard | high | max
+	Format     string `json:"format"`              // mp4 | mov | mp3 | wav | jianying（剪映草稿）
+	Codec      string `json:"codec"`               // h264 | hevc
+	HW         bool   `json:"hw"`                  // 优先硬件编码
+	CopyMedia  bool   `json:"copyMedia,omitempty"` // 剪映草稿：把素材复制进草稿目录
 }
 
 type ExportJob struct {
@@ -220,7 +221,7 @@ func outputDims(p *Project, res string) (int, int) {
 
 func normalizeOptions(o *ExportOptions, p *Project) {
 	switch o.Format {
-	case "mp4", "mov", "mp3", "wav":
+	case "mp4", "mov", "mp3", "wav", "jianying":
 	default:
 		o.Format = "mp4"
 	}
@@ -277,6 +278,9 @@ func (x *Exporter) enqueueSnapshot(p *Project, by string, o ExportOptions) (*Exp
 	dir := strings.TrimSpace(o.Dir)
 	if dir == "" {
 		dir = x.e.exportDir()
+		if o.Format == "jianying" {
+			dir = x.e.JianyingRoot()
+		}
 	}
 	if !filepath.IsAbs(dir) {
 		return nil, errors.New("输出目录需要是绝对路径")
@@ -289,6 +293,9 @@ func (x *Exporter) enqueueSnapshot(p *Project, by string, o ExportOptions) (*Exp
 		FPS: o.FPS, DurationUs: p.DurationUs(), Status: "queued", By: by, CreatedAt: time.Now()}
 	if o.Format == "mp3" || o.Format == "wav" {
 		j.Width, j.Height = 0, 0
+	} else if o.Format == "jianying" {
+		j.Width, j.Height = p.Width, p.Height
+		j.FPS = p.FPS
 	} else {
 		j.Width, j.Height = outputDims(p, o.Resolution)
 	}
@@ -299,7 +306,11 @@ func (x *Exporter) enqueueSnapshot(p *Project, by string, o ExportOptions) (*Exp
 		return nil, err
 	}
 	x.mu.Lock()
-	j.Output = uniquePath(dir, o.Name, "."+o.Format, x.takenLocked)
+	ext := "." + o.Format
+	if o.Format == "jianying" {
+		ext = "" // 剪映草稿是一个文件夹
+	}
+	j.Output = uniquePath(dir, o.Name, ext, x.takenLocked)
 	x.jobs = append([]*ExportJob{j}, x.jobs...)
 	x.saveLocked()
 	x.mu.Unlock()
@@ -446,7 +457,7 @@ func (x *Exporter) run(j *ExportJob) {
 		j.Status, j.Error = "failed", err.Error()
 	default:
 		j.Status, j.Progress = "done", 1
-		if st, e2 := os.Stat(j.Output); e2 == nil {
+		if st, e2 := os.Stat(j.Output); e2 == nil && !st.IsDir() {
 			j.SizeBytes = st.Size()
 		}
 	}
@@ -467,6 +478,9 @@ func (x *Exporter) render(ctx context.Context, j *ExportJob) error {
 	}
 	p := restore(b)
 	o := j.Options
+	if o.Format == "jianying" {
+		return x.renderJianying(ctx, j, p)
+	}
 	audioOnly := o.Format == "mp3" || o.Format == "wav"
 	caps := e.caps(ctx, o.HW && !audioOnly)
 	work := filepath.Join(x.jobDir(j.ID), "work")
@@ -1016,4 +1030,17 @@ func (e *Engine) ExtractAudio(ctx context.Context, projectID, mediaID string, st
 		return "", 0, fmt.Errorf("提取失败：%s", lastLine(o))
 	}
 	return out, endUs - startUs, nil
+}
+
+// renderJianying：导出剪映草稿（不渲染，只转换时间线；倒放 / 定格 / 色块会生成少量素材文件）。
+func (x *Exporter) renderJianying(ctx context.Context, j *ExportJob, p *Project) error {
+	x.update(j, true, func(j *ExportJob) { j.Stage = "生成剪映草稿" })
+	res, err := x.e.WriteJianyingDraft(ctx, p, j.Output, filepath.Join(x.jobDir(j.ID), "work"), j.Options.CopyMedia, func(stage string, f float64) {
+		x.update(j, false, func(j *ExportJob) { j.Stage, j.Progress = stage, f })
+	})
+	if err != nil {
+		return err
+	}
+	x.update(j, true, func(j *ExportJob) { j.Warnings = append(j.Warnings, res.Warnings...) })
+	return nil
 }
