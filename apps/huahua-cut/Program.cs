@@ -49,7 +49,9 @@ internal static class Program
     {
         get
         {
-            string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HuahuaCut");
+            // HUAHUA_CUT_DATA_DIR：测试时用单独的数据目录（例如连本地模拟云端），不碰正式数据
+            string d = Environment.GetEnvironmentVariable("HUAHUA_CUT_DATA_DIR");
+            if (string.IsNullOrWhiteSpace(d)) d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HuahuaCut");
             Directory.CreateDirectory(d);
             return d;
         }

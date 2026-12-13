@@ -99,10 +99,13 @@ func TestExportJianyingDraft(t *testing.T) {
 	if filepath.Dir(jb.Output) != root || filepath.Base(jb.Output) != "剪映 导出" {
 		t.Fatalf("草稿目录 %s", jb.Output)
 	}
-	for _, w := range []string{"特效「抖动」", "文字动画「弹出」", "色温", "赛博朋克"} {
+	for _, w := range []string{"色温", "赛博朋克"} {
 		if !strings.Contains(strings.Join(jb.Warnings, "\n"), w) {
 			t.Errorf("提醒里缺少 %s：%v", w, jb.Warnings)
 		}
+	}
+	if strings.Contains(strings.Join(jb.Warnings, "\n"), "文字动画") {
+		t.Errorf("文字动画「弹出」已写成剪映「弹入」，不该再提醒：%v", jb.Warnings)
 	}
 
 	var doc struct {
@@ -119,6 +122,9 @@ func TestExportJianyingDraft(t *testing.T) {
 	loadJSON(t, filepath.Join(jb.Output, "draft_content.json"), &doc)
 	if doc.Duration != p.DurationUs() || doc.Canvas["width"].(float64) != 1080 || doc.Canvas["height"].(float64) != 1920 {
 		t.Fatalf("时长 / 画布不对：%d %v", doc.Duration, doc.Canvas)
+	}
+	if fx := doc.Materials["video_effects"]; len(fx) == 0 || fx[0]["name"] != "抖动" || fx[0]["resource_id"] != "6706773500796867084" {
+		t.Fatalf("特效「抖动」应写成剪映特效：%v", fx)
 	}
 	ids := map[string]string{} // 素材 id → 分类
 	for kind, list := range doc.Materials {
@@ -360,9 +366,11 @@ func TestJianyingR2Params(t *testing.T) {
 		"-shortest", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac")
 	pic := filepath.Join(dir, "pic.png")
 	synth(t, e, pic, "-f", "lavfi", "-i", "color=c=blue:s=200x100", "-frames:v", "1")
+	tone := filepath.Join(dir, "voice.wav")
+	synth(t, e, tone, "-f", "lavfi", "-i", "sine=f=220:d=3")
 	p, _ := e.CreateProject("参数", "9:16")
-	p, added, _, err := e.ImportPaths(context.Background(), p.ID, Actor{Kind: "ui"}, []string{vid, pic})
-	if err != nil || len(added) != 2 {
+	p, added, _, err := e.ImportPaths(context.Background(), p.ID, Actor{Kind: "ui"}, []string{vid, pic, tone})
+	if err != nil || len(added) != 3 {
 		t.Fatal(err)
 	}
 	j := func(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
@@ -370,18 +378,20 @@ func TestJianyingR2Params(t *testing.T) {
 		{Type: "add_clip", Args: j(map[string]any{"mediaId": added[0].ID, "durationUs": 2 * Second})},
 		{Type: "add_clip", Args: j(map[string]any{"mediaId": added[0].ID, "inUs": 2 * Second, "durationUs": 2 * Second})},
 		{Type: "add_clip", Args: j(map[string]any{"mediaId": added[1].ID, "durationUs": 2 * Second})},
+		{Type: "add_clip", Args: j(map[string]any{"mediaId": added[2].ID, "startUs": 0, "durationUs": 2 * Second})},
 		{Type: "add_text", Args: j(map[string]any{"text": "斜体字", "startUs": 0, "durationUs": Second,
-			"style": map[string]any{"size": 0.06, "color": "#FFFFFF", "italic": true, "letterSpacing": 0.1, "lineHeight": 1.5, "shadow": "#000000"}})},
+			"style": map[string]any{"size": 0.06, "color": "#FFFFFF", "italic": true, "letterSpacing": 0.1, "lineHeight": 1.5, "shadow": "#000000", "animation": "typewriter"}})},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, b, c := r[0].ClipIDs[0], r[1].ClipIDs[0], r[2].ClipIDs[0]
+	a, b, c, au := r[0].ClipIDs[0], r[1].ClipIDs[0], r[2].ClipIDs[0], r[3].ClipIDs[0]
 	if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{
 		{Type: "set_clip", Args: j(map[string]any{"clipId": a, "patch": map[string]any{"crop": map[string]any{"l": 0.1, "t": 0.2, "r": 0.1, "b": 0}, "transform": map[string]any{"flipY": true, "scale": 1, "opacity": 1},
 			"background": map[string]any{"kind": "blur", "blur": 0.4}, "blend": "multiply", "anim": map[string]any{"in": "fade_in", "inUs": Second / 2}, "denoise": true, "voice": "robot"}})},
 		{Type: "set_clip", Args: j(map[string]any{"clipId": b, "patch": map[string]any{"anim": map[string]any{"combo": "zoom_slow"}}})},
 		{Type: "set_clip", Args: j(map[string]any{"clipId": c, "patch": map[string]any{"background": map[string]any{"kind": "color", "color": "#FF5FA2"}}})},
+		{Type: "set_clip", Args: j(map[string]any{"clipId": au, "patch": map[string]any{"voice": "echo"}})},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -396,9 +406,14 @@ func TestJianyingR2Params(t *testing.T) {
 		t.Fatalf("导出失败: %s", jb.Error)
 	}
 	warn := strings.Join(jb.Warnings, "\n")
-	for _, w := range []string{"混合模式「正片叠底」", "降噪", "变声", "文字阴影"} {
+	for _, w := range []string{"降噪", "视频片段的变声"} {
 		if !strings.Contains(warn, w) {
 			t.Errorf("提醒里缺少 %s：%v", w, jb.Warnings)
+		}
+	}
+	for _, w := range []string{"混合模式", "文字阴影"} {
+		if strings.Contains(warn, w) {
+			t.Errorf("%s 已经写进草稿，不该再提醒：%v", w, jb.Warnings)
 		}
 	}
 	var doc struct {
@@ -432,7 +447,7 @@ func TestJianyingR2Params(t *testing.T) {
 	if bl, ok := kinds["canvas_blur"].(map[string]any); !ok || bl["blur"] != 0.375 {
 		t.Fatalf("模糊背景: %v", kinds)
 	}
-	if co, ok := kinds["canvas_color"].(map[string]any); !ok || co["color"] != "#ff5fa2FF" {
+	if co, ok := kinds["canvas_color"].(map[string]any); !ok || co["color"] != "#ff5fa2ff" {
 		t.Fatalf("纯色背景: %v", kinds)
 	}
 	// 主轨片段：垂直翻转、背景引用、入场动画 / 组合动画变成关键帧
@@ -474,5 +489,55 @@ func TestJianyingR2Params(t *testing.T) {
 	}
 	if txt == nil || txt["letter_spacing"] != 0.1 || txt["line_spacing"] != 0.27 || !strings.Contains(txt["content"].(string), `"italic":true`) {
 		t.Fatalf("文字参数: %v", txt)
+	}
+	// 文字阴影：写在样式的 shadows 里，check_flag 带上 32
+	if !strings.Contains(txt["content"].(string), `"shadows":[{`) || int(txt["check_flag"].(float64))&32 == 0 {
+		t.Fatalf("文字阴影: %v", txt)
+	}
+	// 文字入场动画：打字 → 剪映「打字机 I」，不超过片段长度
+	var anim map[string]any
+	for _, m := range doc.Materials["material_animations"] {
+		if as := m["animations"].([]any); len(as) == 1 && as[0].(map[string]any)["name"] == "打字机 I" {
+			anim = as[0].(map[string]any)
+		}
+	}
+	if anim == nil || anim["type"] != "in" || anim["duration"].(float64) != float64(Second) {
+		t.Fatalf("文字动画: %v", doc.Materials["material_animations"])
+	}
+	// 混合模式：effects 里的 mix_mode，被主轨第一段引用
+	hasRef := func(seg map[string]any, id any) bool {
+		for _, r := range seg["extra_material_refs"].([]any) {
+			if r == id {
+				return true
+			}
+		}
+		return false
+	}
+	var mix map[string]any
+	for _, m := range doc.Materials["effects"] {
+		if m["type"] == "mix_mode" {
+			mix = m
+		}
+	}
+	if mix == nil || mix["name"] != "正片叠底" || mix["resource_id"] != "6758325895519277582" || !hasRef(main[0], mix["id"]) {
+		t.Fatalf("混合模式: %v", mix)
+	}
+	// 变声：纯音频片段写成音频特效（回音属于场景音）
+	if len(doc.Materials["audio_effects"]) != 1 {
+		t.Fatalf("音频特效: %v", doc.Materials["audio_effects"])
+	}
+	fx := doc.Materials["audio_effects"][0]
+	var auSeg map[string]any
+	for _, tr := range doc.Tracks {
+		if tr.Type == "audio" {
+			for _, sg := range tr.Segments {
+				if hasRef(sg, fx["id"]) {
+					auSeg = sg
+				}
+			}
+		}
+	}
+	if fx["name"] != "回音" || fx["category_id"] != "sound_effect" || len(fx["audio_adjust_params"].([]any)) != 2 || auSeg == nil {
+		t.Fatalf("回音: %v", fx)
 	}
 }

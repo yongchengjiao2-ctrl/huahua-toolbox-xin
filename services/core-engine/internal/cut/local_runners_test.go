@@ -211,3 +211,22 @@ func absF(v float64) float64 {
 	}
 	return v
 }
+
+// 配音轨排在配乐轨上面时，卡点也要找配乐：分析出节拍的优先，其次是更长的片段。
+func TestMusicClipPrefersMusic(t *testing.T) {
+	e := testEngine(t)
+	p := NewProject("配乐", "9:16")
+	p.ID = "p_music_pick"
+	p.Media = append(p.Media, &Media{ID: "m_vo", Kind: "audio", Name: "旁白"}, &Media{ID: "m_bgm", Kind: "audio", Name: "配乐"})
+	vo := addTrack(p, TrackAudio, "AI 配音")
+	bgm := addTrack(p, TrackAudio, "配乐")
+	vo.Clips = append(vo.Clips, &Clip{ID: "c_vo", MediaID: "m_vo", Kind: "audio", DurationUs: 2 * Second})
+	bgm.Clips = append(bgm.Clips, &Clip{ID: "c_bgm", MediaID: "m_bgm", Kind: "audio", DurationUs: 12 * Second})
+	if c, _ := musicClip(e, p, nil); c == nil || c.ID != "c_bgm" {
+		t.Fatalf("应选更长的配乐: %+v", c)
+	}
+	// 选中的音频优先
+	if c, _ := musicClip(e, p, []string{"c_vo"}); c == nil || c.ID != "c_vo" {
+		t.Fatalf("应尊重选中的片段: %+v", c)
+	}
+}

@@ -307,3 +307,89 @@ func TestProjectBriefAndOpReference(t *testing.T) {
 		}
 	}
 }
+
+// 同一草稿的两轮计划依次执行：后一轮排队，各自的撤销快照互不覆盖；执行中不能手动撤销。
+func TestPlansQueuePerProject(t *testing.T) {
+	e := testEngine(t)
+	p, _ := e.CreateProject("排队", "9:16")
+	mk := func(text string, n int) *EditPlan {
+		var steps []*PlanStep
+		for i := 0; i < n; i++ {
+			steps = append(steps, &PlanStep{Label: text, Op: mustOp("add_text", map[string]any{"text": text, "startUs": int64(i) * Second})})
+		}
+		pl, err := e.submitPlan(p.ID, "test", text, "", steps, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pl
+	}
+	slow, fast := mk("慢", 6), mk("快", 1)
+	if err := e.ApprovePlan(slow.ID, 1, 3); err != nil { // 每步约 0.3 秒
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if err := e.ApprovePlan(fast.ID, 1, 20); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.GetPlan(fast.ID); got.Status != "queued" {
+		t.Fatalf("后一轮应排队，实际 %s", got.Status)
+	}
+	if _, _, err := e.Undo(p.ID, Actor{Kind: "ui"}); err == nil || !strings.Contains(err.Error(), "正在执行") {
+		t.Fatalf("执行中撤销应被拒绝: %v", err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		a, _ := e.GetPlan(slow.ID)
+		b, _ := e.GetPlan(fast.ID)
+		if a.Status == "done" && b.Status == "done" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("超时: %s %s", a.Status, b.Status)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	count := func(text string) int {
+		cur, _ := e.GetProject(p.ID)
+		n := 0
+		for _, tr := range cur.Tracks {
+			for _, c := range tr.Clips {
+				if c.Text == text {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	if count("慢") != 6 || count("快") != 1 {
+		t.Fatalf("两轮都应生效: 慢 %d 快 %d", count("慢"), count("快"))
+	}
+	// 快的一轮在后面完成，在栈顶；撤销它只去掉「快」，「慢」保留
+	if info := e.HistoryInfo(p.ID); info["undoPlanId"] != fast.ID {
+		t.Fatalf("栈顶应是后一轮: %v", info)
+	}
+	if err := e.UndoPlan(fast.ID, Actor{Kind: "ui"}); err != nil {
+		t.Fatal(err)
+	}
+	if count("慢") != 6 || count("快") != 0 {
+		t.Fatalf("撤销后一轮: 慢 %d 快 %d", count("慢"), count("快"))
+	}
+	// 排队中的计划可以取消
+	q1, q2 := mk("甲", 4), mk("乙", 2)
+	_ = e.ApprovePlan(q1.ID, 1, 3)
+	time.Sleep(30 * time.Millisecond)
+	_ = e.ApprovePlan(q2.ID, 1, 20)
+	if err := e.StopPlan(q2.ID); err != nil {
+		t.Fatalf("取消排队: %v", err)
+	}
+	for i := 0; i < 300; i++ {
+		if b, _ := e.GetPlan(q2.ID); b.Status == "stopped" {
+			if count("乙") != 0 {
+				t.Fatal("取消的计划不该执行")
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("取消的排队计划没有结束")
+}

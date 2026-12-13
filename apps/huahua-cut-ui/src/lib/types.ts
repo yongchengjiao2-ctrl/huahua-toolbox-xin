@@ -49,7 +49,7 @@ export interface Project {
   media: Media[]; tracks: Track[]; markers: Marker[]; updatedAt: string;
 }
 export interface ProjectSummary { id: string; name: string; ratio: string; cover?: string; durationUs: number; clipCount: number; updatedAt: string }
-export interface HistoryInfo { canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string }
+export interface HistoryInfo { canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string; undoPlanId?: string }
 export interface Op { type: string; args?: Record<string, unknown> }
 export interface OpResult { clipIds?: string[]; trackId?: string; atUs: number; info?: string }
 export interface Actor { kind: "ui" | "mcp" | "agent"; name?: string; cursor?: number; color?: string }
@@ -62,7 +62,7 @@ export interface PlanStep {
 export interface PlanMark { kind: "change" | "delete" | "add" | "shift"; clipId?: string; trackId?: string; startUs: number; endUs: number; label?: string }
 export interface EditPlan {
   id: string; projectId: string; title: string; summary?: string; source: string;
-  status: "pending" | "running" | "paused" | "done" | "failed" | "stopped" | "discarded"; steps: PlanStep[]; cursors: number; pace: number; error?: string; createdAt: string;
+  status: "pending" | "queued" | "running" | "paused" | "done" | "failed" | "stopped" | "discarded"; steps: PlanStep[]; cursors: number; pace: number; error?: string; createdAt: string;
   /** 必须点「应用」才执行（对话改片的计划） */
   manual?: boolean;
   /** 已整组撤销 */

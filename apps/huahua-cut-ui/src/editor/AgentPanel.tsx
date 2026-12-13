@@ -78,20 +78,21 @@ export function SkillsCard() {
 const PACES = [1, 1.5, 2, 5];
 
 const PLAN_STATUS: Record<EditPlan["status"], [string, string]> = {
-  pending: ["待应用", "hot"], running: ["执行中", ""], paused: ["已暂停", ""], done: ["已应用", "ok"],
+  pending: ["待应用", "hot"], queued: ["排队中", ""], running: ["执行中", ""], paused: ["已暂停", ""], done: ["已应用", "ok"],
   failed: ["部分失败", ""], stopped: ["已停止", ""], discarded: ["已放弃", ""],
 };
 
 /** 计划卡：待应用时可调光标数与节奏；执行中可暂停 / 停止；完成后可「撤销这一轮」。悬停时在时间线上高亮改动 */
 export function PlanCard({ plan, compact }: { plan: EditPlan; compact?: boolean }) {
   const settings = useCut((s) => s.settings);
+  const onTop = useCut((s) => s.history.undoPlanId === plan.id);
   const { planAction, setHoverPlan, select, seek, project } = useCut.getState();
   const [cursors, setCursors] = useState(settings.cursors);
   const [pace, setPace] = useState(settings.pace);
   const [open, setOpen] = useState(!compact);
   const done = plan.steps.filter((s) => s.status === "done").length;
   const groups = Array.from(new Set(plan.steps.map((s) => s.group).filter(Boolean)));
-  const live = plan.status === "running" || plan.status === "paused";
+  const live = plan.status === "running" || plan.status === "paused" || plan.status === "queued";
   const marks = plan.marks || [];
   const cnt = (k: string) => marks.filter((m) => m.kind === k).length;
   const [label, tone] = plan.undone ? ["已撤销", ""] : PLAN_STATUS[plan.status] || [plan.status, ""];
@@ -150,17 +151,17 @@ export function PlanCard({ plan, compact }: { plan: EditPlan; compact?: boolean 
       {live && (
         <div className="ft">
           <div className="grow" />
-          {plan.status === "running"
-            ? <button className="btn" onClick={() => planAction(plan.id, "pause")}><Pause size={13} /> 暂停</button>
-            : <button className="btn btn-glow" onClick={() => planAction(plan.id, "resume")}><Play size={13} /> 继续</button>}
-          <button className="btn" title="停在这里，已完成的步骤保留" onClick={() => planAction(plan.id, "stop")}><Square size={12} /> 停止</button>
+          {plan.status === "queued" && <span className="src" style={{ padding: 0 }}>等上一轮完成后开始</span>}
+          {plan.status === "running" && <button className="btn" onClick={() => planAction(plan.id, "pause")}><Pause size={13} /> 暂停</button>}
+          {plan.status === "paused" && <button className="btn btn-glow" onClick={() => planAction(plan.id, "resume")}><Play size={13} /> 继续</button>}
+          <button className="btn" title={plan.status === "queued" ? "不执行这一轮" : "停在这里，已完成的步骤保留"} onClick={() => planAction(plan.id, "stop")}><Square size={12} /> {plan.status === "queued" ? "取消" : "停止"}</button>
         </div>
       )}
-      {(plan.status === "done" || plan.status === "failed" || plan.status === "stopped") && !plan.undone && (
+      {(plan.status === "done" || plan.status === "failed" || plan.status === "stopped") && !plan.undone && (onTop || plan.error) && (
         <div className="ft">
           {plan.error && <span className="src" style={{ color: "#ff8b8f", padding: 0 }}>{plan.error}</span>}
           <div className="grow" />
-          <button className="btn" title="把这一轮的修改整组撤销" onClick={() => planAction(plan.id, "undo")}><Undo2 size={13} /> 撤销这一轮</button>
+          {onTop && <button className="btn" title="把这一轮的修改整组撤销" onClick={() => planAction(plan.id, "undo")}><Undo2 size={13} /> 撤销这一轮</button>}
         </div>
       )}
     </div>

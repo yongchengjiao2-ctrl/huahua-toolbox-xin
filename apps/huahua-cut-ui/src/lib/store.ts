@@ -542,6 +542,9 @@ export const useCut = create<State>((set, get) => ({
           st.toast(`「${plan.title}」完成`, "ok");
           window.setTimeout(() => set({ cursors: {} }), 1400);
         }
+        // 计划结束时撤销栈多了一项（或撤销 / 重做改了它的状态）：刷新历史，「撤销这一轮」按钮才对得上
+        const ended = ["done", "failed", "stopped"].includes(plan.status);
+        if (ended && (before?.status !== plan.status || before?.undone !== plan.undone)) get().reloadProject();
         return;
       }
       case "plan.step": {

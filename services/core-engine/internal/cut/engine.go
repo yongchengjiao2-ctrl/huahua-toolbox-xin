@@ -67,6 +67,8 @@ type Engine struct {
 	projects map[string]*Project
 	hist     map[string]*history
 	plans    map[string]*EditPlan
+	planRun  map[string]*sync.Mutex // 每个草稿同一时间只执行一个计划，后来的排队
+	planBusy map[string]string      // 草稿 → 正在执行的计划 ID
 	active   string
 	Settings Settings
 	Export   *Exporter
@@ -103,6 +105,8 @@ func NewEngine(dataDir, version string) (*Engine, error) {
 		projects: map[string]*Project{},
 		hist:     map[string]*history{},
 		plans:    map[string]*EditPlan{},
+		planRun:  map[string]*sync.Mutex{},
+		planBusy: map[string]string{},
 		Settings: Settings{RequirePlanApproval: true, Cursors: 4, Pace: 1},
 	}
 	e.AI = NewAIHub(e)
@@ -409,6 +413,13 @@ func (e *Engine) stepHistory(projectID string, actor Actor, undo bool) (*Project
 	if !ok {
 		return nil, "", errors.New("草稿不存在")
 	}
+	if busy := e.planBusy[projectID]; busy != "" {
+		title := ""
+		if bp := e.plans[busy]; bp != nil {
+			title = "「" + bp.Title + "」"
+		}
+		return nil, "", fmt.Errorf("AI 正在执行%s，先暂停或停止它再撤销 / 重做", title)
+	}
 	h := e.histFor(projectID)
 	var target []byte
 	var label string
@@ -471,7 +482,8 @@ func (e *Engine) HistoryInfo(projectID string) map[string]any {
 		}
 		return s[len(s)-1]
 	}
-	return map[string]any{"canUndo": len(h.undo) > 0, "canRedo": len(h.redo) > 0, "undoLabel": last(h.labels), "redoLabel": last(h.redoL)}
+	// undoPlanId：撤销栈顶是哪个计划（整轮撤销只能撤它）
+	return map[string]any{"canUndo": len(h.undo) > 0, "canRedo": len(h.redo) > 0, "undoLabel": last(h.labels), "redoLabel": last(h.redoL), "undoPlanId": last(h.ids)}
 }
 
 // AddMedia 把已探测好的素材登记到草稿（不进时间线）。

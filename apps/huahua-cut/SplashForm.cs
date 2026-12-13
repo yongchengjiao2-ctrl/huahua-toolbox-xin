@@ -58,6 +58,11 @@ internal sealed class SplashForm : Form
             core.Settings.IsZoomControlEnabled = false;
             core.SetVirtualHostNameToFolderMapping("cut.huahua.local", Program.ResolveUiDir(), CoreWebView2HostResourceAccessKind.Allow);
             core.WebMessageReceived += OnMessage;
+            // 开屏页加载失败，或一直没收到「播完」（约 15.4 秒），都不能把人卡在开屏：失败立刻进，最多等 25 秒
+            core.NavigationCompleted += (_, a) => { if (!a.IsSuccess) { pageDone = true; TryEnter(); } };
+            var safety = new Timer { Interval = 25000 };
+            safety.Tick += (_, _) => { safety.Stop(); safety.Dispose(); pageDone = true; TryEnter(); };
+            safety.Start();
             string account = CloudAccount();
             core.Navigate("https://cut.huahua.local/splash/dots.html?mode=app" + (account == "" ? "" : "&account=" + Uri.EscapeDataString(account)));
             _ = WarmUpAsync();

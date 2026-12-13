@@ -235,8 +235,9 @@ func fmtTC(us int64) string {
 
 // ---- 音乐卡点：在配乐的节拍上打标记，并把主轨切点收到最近的节拍上 ----
 
-// musicClip 找配乐：指定的音频片段，或第一条非主轨上的音乐片段。
-func musicClip(p *Project, ids []string) (*Clip, *Media) {
+// musicClip 找配乐：指定的音频片段；否则在非主轨的音频里挑——分析出过节拍的优先，再按片段长短。
+// （配音轨和配乐轨都是音频轨，不能只看轨道顺序）
+func musicClip(e *Engine, p *Project, ids []string) (*Clip, *Media) {
 	for _, id := range ids {
 		if _, _, c := p.FindClip(id); c != nil {
 			if m := p.FindMedia(c.MediaID); m != nil && (m.Kind == "audio" || c.Kind == "audio") {
@@ -244,17 +245,28 @@ func musicClip(p *Project, ids []string) (*Clip, *Media) {
 			}
 		}
 	}
+	var best *Clip
+	var bestM *Media
+	bestScore := int64(-1)
 	for _, t := range p.Tracks {
 		if t.Main || t.Muted {
 			continue
 		}
 		for _, c := range t.Clips {
-			if m := p.FindMedia(c.MediaID); m != nil && m.Kind == "audio" {
-				return c, m
+			m := p.FindMedia(c.MediaID)
+			if m == nil || m.Kind != "audio" {
+				continue
+			}
+			score := c.DurationUs
+			if a := e.analysisOf(p.ID, m.ID); a != nil && a.BPM > 0 {
+				score += 1 << 50
+			}
+			if score > bestScore {
+				best, bestM, bestScore = c, m, score
 			}
 		}
 	}
-	return nil, nil
+	return best, bestM
 }
 
 func runBeat(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, error) {
@@ -263,7 +275,7 @@ func runBeat(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, err
 	if err != nil {
 		return nil, err
 	}
-	mc, m := musicClip(p, in.ClipIDs)
+	mc, m := musicClip(e, p, in.ClipIDs)
 	if mc == nil {
 		return nil, errors.New("没有找到配乐：先在音频轨放一段音乐")
 	}

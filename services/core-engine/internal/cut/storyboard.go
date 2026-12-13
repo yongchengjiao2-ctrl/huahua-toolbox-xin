@@ -875,7 +875,11 @@ func (e *Engine) GenerateRoughCut(ctx context.Context, pid string, o GenerateOpt
 		if music.DurationUs > total {
 			args["durationUs"] = total
 		}
-		steps = append(steps, &PlanStep{Label: "新建配乐轨", Group: "配乐", Ref: "sbbgm", Op: mustOp("add_track", map[string]any{"kind": TrackAudio, "name": "配乐"})})
+		var after []int
+		if voiceTrackStep >= 0 {
+			after = []int{voiceTrackStep} // 轨道顺序固定：先配音轨，再配乐轨（多光标并行时也不乱）
+		}
+		steps = append(steps, &PlanStep{Label: "新建配乐轨", Group: "配乐", Ref: "sbbgm", DependsOn: after, Op: mustOp("add_track", map[string]any{"kind": TrackAudio, "name": "配乐"})})
 		steps = append(steps, &PlanStep{Label: "配乐 · " + music.Name, Group: "配乐", Ref: "sbmus", Op: mustOp("add_clip", args)})
 		vol := 0.8
 		if hasVoice || hasTalk(sb.Rows) {

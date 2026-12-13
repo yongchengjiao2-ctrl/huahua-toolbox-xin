@@ -59,9 +59,53 @@ var jyRampNames = map[string]string{"montage": "蒙太奇", "hero": "英雄时�
 
 var jyKeyProps = map[string]string{"x": "KFTypePositionX", "y": "KFTypePositionY", "rotation": "KFTypeRotation", "scale": "KFTypeScaleX", "opacity": "KFTypeAlpha", "volume": "KFTypeVolume"}
 
+// 画面特效 → 剪映同名特效（作用于片段）。参数为剪映默认值。
+var jyVideoEffects = map[string]jyEffectMeta{
+	"shake":    {name: "抖动", resourceID: "6706773500796867084", effectID: "634759", params: []jyParam{{"effects_adjust_speed", 0.33, 0, 1}, {"effects_adjust_horizontal_chromatic", 0.75, 0, 1}, {"effects_adjust_vertical_chromatic", 0.75, 0, 1}}},
+	"blur":     {name: "模糊", resourceID: "6739752823140913675", effectID: "634025", params: []jyParam{{"effects_adjust_blur", 0.5, 0, 1}}},
+	"glow":     {name: "光晕", resourceID: "6714239617916211716", effectID: "634095", params: []jyParam{{"effects_adjust_speed", 0.33, 0, 1}, {"effects_adjust_background_animation", 1, 0, 1}}},
+	"glitch":   {name: "故障", resourceID: "6707050322696606222", effectID: "634797", params: []jyParam{{"effects_adjust_speed", 0.33, 0, 1}, {"effects_adjust_filter", 1, 0, 1}, {"effects_adjust_range", 1, 0, 1}}},
+	"vignette": {name: "暗角", resourceID: "6723086142658318860", effectID: "634057", params: []jyParam{{"effects_adjust_texture", 1, 0, 1}}},
+	"pulse":    {name: "心跳", resourceID: "6723068356821258764", effectID: "634753", params: []jyParam{{"effects_adjust_speed", 0.33, 0, 1}}},
+	"rgb":      {name: "色差", resourceID: "6706773498561303044", effectID: "634059", params: []jyParam{{"effects_adjust_horizontal_chromatic", 0.6, 0, 1}, {"effects_adjust_vertical_chromatic", 0.5, 0, 1}}},
+}
+
+// videoEffect 写一个作用于片段的剪映特效，返回素材 ID；first >= 0 时覆盖第一个参数。
+func (w *jyWriter) videoEffect(fx string, first float64) string {
+	v, ok := jyVideoEffects[fx]
+	if !ok {
+		return ""
+	}
+	var ps []any
+	for i, p := range v.params {
+		val := p.def
+		if i == 0 && first >= 0 {
+			val = math.Max(p.min, math.Min(p.max_, first))
+		}
+		ps = append(ps, map[string]any{"default_value": p.def, "max_value": p.max_, "min_value": p.min, "name": p.name,
+			"parameterIndex": i, "portIndex": 0, "value": val})
+	}
+	id := jyHexID()
+	w.addMat("video_effects", map[string]any{"adjust_params": ps, "apply_target_type": 0, "apply_time_range": nil, "category_id": "",
+		"category_name": "", "common_keyframes": []any{}, "disable_effect_faces": []any{}, "effect_id": v.effectID, "formula_id": "",
+		"id": id, "name": v.name, "platform": "all", "render_index": 11000, "resource_id": v.resourceID, "source_platform": 0,
+		"time_range": nil, "track_render_index": 0, "type": "video_effect", "value": 1.0, "version": ""})
+	return id
+}
+
 var jyEffectNames = map[string]string{"shake": "抖动", "blur": "模糊", "glow": "光晕", "glitch": "故障", "vignette": "暗角", "pulse": "心跳", "rgb": "RGB 分离", "grain": "颗粒"}
 
-var jyTextAnims = map[string]string{"pop": "弹出", "bounce": "弹跳", "fade": "渐显", "typewriter": "打字", "karaoke": "卡拉OK"}
+// 文字入场动画 → 剪映同类入场动画
+var jyTextIntros = map[string]struct {
+	name, resourceID, effectID string
+	durUs                      int64
+}{
+	"pop":        {"弹入", "6887482184844710413", "1644313", 500_000},
+	"bounce":     {"弹簧", "6884154692398486023", "1644312", 500_000},
+	"fade":       {"渐显", "6724916044072227332", "1644304", 500_000},
+	"typewriter": {"打字机 I", "6724920249654710791", "1644275", 1_000_000},
+	"karaoke":    {"卡拉OK", "6771294855785091588", "1558840", 500_000},
+}
 
 // JianyingResult 描述生成的草稿。
 type JianyingResult struct {
@@ -587,22 +631,43 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 			"image_id": "", "image_name": "", "source_platform": 0, "team_id": ""}
 		if bg.Kind == "color" {
 			col, _ := parseColor(firstNonEmpty(bg.Color, "#000000"))
-			canvas["type"], canvas["blur"], canvas["color"] = "canvas_color", 0.0, col.hex()+"FF"
+			canvas["type"], canvas["blur"], canvas["color"] = "canvas_color", 0.0, strings.ToLower(col.hex())+"ff"
 		}
 		w.addMat("canvases", canvas)
 		refs(seg, id)
 	}
 	if c.Blend != "" && c.Blend != "normal" {
-		w.note("混合模式「" + jyBlendNames[c.Blend] + "」没有写入剪映草稿，可在剪映「画面 → 混合」里重新选")
+		if mm, ok := jyMixModes[c.Blend]; ok {
+			id := jyHexID()
+			w.addMat("effects", map[string]any{"type": "mix_mode", "name": mm.name, "effect_id": mm.effectID, "resource_id": mm.resourceID,
+				"value": 1.0, "apply_target_type": 0, "platform": "all", "source_platform": 0, "category_id": "", "category_name": "",
+				"sub_type": "none", "time_range": nil, "id": id})
+			refs(seg, id)
+		} else {
+			w.note("混合模式「" + firstNonEmpty(jyBlendNames[c.Blend], c.Blend) + "」在剪映里没有对应，可在剪映「画面 → 混合」里重新选")
+		}
 	}
 	if hasSound {
-		w.audioNotes(c)
+		w.audioNotes(c, false)
 	}
-	if g := c.Grade; g != nil && (g.Sharpen > 0 || g.Vignette > 0) {
-		w.note("锐化 / 暗角没有写入剪映草稿，可在剪映「调节」里重新设置")
-	}
+	vignette := false
 	for _, fx := range c.Effects {
-		w.note("特效「" + firstNonEmpty(jyEffectNames[fx], fx) + "」没有写入剪映草稿，可在剪映里重新添加")
+		if fx == "vignette" {
+			vignette = true
+		}
+		if id := w.videoEffect(fx, -1); id != "" {
+			refs(seg, id)
+		} else {
+			w.note("特效「" + firstNonEmpty(jyEffectNames[fx], fx) + "」在剪映里没有对应，可在剪映里重新添加")
+		}
+	}
+	if g := c.Grade; g != nil {
+		if g.Vignette > 0 && !vignette {
+			refs(seg, w.videoEffect("vignette", g.Vignette)) // 调节里的暗角 → 剪映「暗角」特效，强度跟着走
+		}
+		if g.Sharpen > 0 {
+			w.note("锐化没有写入剪映草稿，可在剪映「调节」里重新设置")
+		}
 	}
 	return seg, nil
 }
@@ -657,7 +722,10 @@ func (w *jyWriter) audioSegment(t *Track, c *Clip, infos func(string) (*srcInfo,
 	}
 	refs(seg, w.speedMat(c))
 	w.fades(seg, c)
-	w.audioNotes(c)
+	w.audioNotes(c, true)
+	if id := w.voiceEffect(c); id != "" {
+		refs(seg, id)
+	}
 	seg["common_keyframes"] = w.keyframes(c, []string{"volume"}, w.p.FPS)
 	return seg, nil
 }
@@ -688,6 +756,17 @@ func (w *jyWriter) textSegment(t *Track, c *Clip) map[string]any {
 		style["strokes"] = []any{map[string]any{"content": map[string]any{"solid": map[string]any{"alpha": sc.a, "color": sc.rgb()}},
 			"width": math.Min(0.2, math.Round(st.StrokeW*0.67*1e4)/1e4)}}
 		check |= 8
+	}
+	if st.Shadow != "" {
+		sh, _ := parseColor(st.Shadow)
+		blur := st.ShadowBlur
+		if blur <= 0 {
+			blur = 0.15
+		}
+		// 剪映面板的「模糊」0–100，写进草稿要再 /100/6；距离与角度用剪映默认值
+		style["shadows"] = []any{map[string]any{"diffuse": math.Round(math.Min(1, blur)*100/6) / 100, "alpha": sh.a, "distance": 5.0,
+			"content": map[string]any{"solid": map[string]any{"color": sh.rgb()}}, "angle": -45.0}}
+		check |= 32
 	}
 	content, _ := json.Marshal(map[string]any{"styles": []any{style}, "text": text})
 	align := 1
@@ -720,16 +799,25 @@ func (w *jyWriter) textSegment(t *Track, c *Clip) map[string]any {
 		mat["check_flag"] = check | 16
 	}
 	w.addMat("texts", mat)
-	if st.Shadow != "" {
-		w.note("文字阴影没有写入剪映草稿，可在剪映「文本 → 阴影」里重新打开")
-	}
-	if st.Animation != "" {
-		w.note("文字动画「" + firstNonEmpty(jyTextAnims[st.Animation], st.Animation) + "」没有写入剪映草稿，可在剪映里重新添加")
-	}
 	seg := baseSegment(id, c.StartUs, c.DurationUs, !t.Hidden)
 	seg["clip"] = clipSettings(c)
 	seg["uniform_scale"] = map[string]any{"on": true, "value": 1.0}
 	refs(seg, w.speedMat(nil))
+	if st.Animation != "" {
+		if a, ok := jyTextIntros[st.Animation]; ok {
+			dur := min(c.DurationUs, a.durUs)
+			if st.Animation == "karaoke" {
+				dur = c.DurationUs // 卡拉OK 跟着整段走
+			}
+			aid := jyHexID()
+			w.addMat("material_animations", map[string]any{"id": aid, "type": "sticker_animation", "multi_language_current": "none",
+				"animations": []any{map[string]any{"anim_adjust_params": nil, "platform": "all", "panel": "", "material_type": "sticker",
+					"name": a.name, "id": a.effectID, "type": "in", "resource_id": a.resourceID, "start": 0, "duration": dur}}})
+			refs(seg, aid)
+		} else {
+			w.note("文字动画「" + st.Animation + "」在剪映里没有对应，可在剪映里重新添加")
+		}
+	}
 	seg["common_keyframes"] = w.keyframes(c, []string{"x", "y", "scale", "rotation", "opacity"}, w.p.FPS)
 	return seg
 }
@@ -856,6 +944,9 @@ func (w *jyWriter) build() error {
 }
 
 func (w *jyWriter) content(draftID string) map[string]any {
+	if len(w.p.Markers) > 0 {
+		w.note("时间线标记没有写入剪映草稿")
+	}
 	materials := map[string]any{}
 	for _, k := range []string{"ai_translates", "audio_balances", "audio_effects", "audio_fades", "audio_track_indexes", "audios",
 		"beats", "canvases", "chromas", "color_curves", "digital_humans", "drafts", "effects", "flowers", "green_screens",
@@ -1016,11 +1107,64 @@ func jyLineSpacing(lh float64) float64 {
 	return math.Round((0.02+(lh-1.25))*1e4) / 1e4
 }
 
-func (w *jyWriter) audioNotes(c *Clip) {
+// audioNotes：剪映草稿里写不进去的音频设置。voiceOK 表示变声已写成音频特效（纯音频片段）。
+func (w *jyWriter) audioNotes(c *Clip, voiceOK bool) {
 	if c.Denoise || c.Enhance {
 		w.note("降噪 / 人声增强没有写入剪映草稿，可在剪映「音频」里重新打开")
 	}
-	if c.Voice != "" {
-		w.note("变声没有写入剪映草稿，可在剪映「音频 → 变声」里重新选")
+	if c.Voice != "" && (!voiceOK || jyVoices[c.Voice].name == "") {
+		w.note("视频片段的变声没有写入剪映草稿，可在剪映「音频 → 变声」里重新选")
 	}
+}
+
+type jyEffectMeta struct {
+	name, resourceID, effectID string
+	tone                       bool // 音色类（变声）；否则是场景音
+	params                     []jyParam
+}
+
+type jyParam struct {
+	name           string
+	def, min, max_ float64
+}
+
+// 剪映内置资源 ID（与剪映素材库一致，来自公开的剪映草稿格式资料）。
+var jyMixModes = map[string]jyEffectMeta{
+	"multiply": {name: "正片叠底", resourceID: "6758325895519277582", effectID: "871333"},
+	"screen":   {name: "滤色", resourceID: "6758325170760323597", effectID: "871339"},
+	"overlay":  {name: "叠加", resourceID: "6758324989931295240", effectID: "871340"},
+	"lighten":  {name: "变亮", resourceID: "6758324919789949453", effectID: "871341"},
+	"darken":   {name: "变暗", resourceID: "6758324839670354445", effectID: "871342"},
+}
+
+var jyVoices = map[string]jyEffectMeta{
+	"chipmunk": {name: "花栗鼠", resourceID: "7018011553081332231", effectID: "2672752", tone: true,
+		params: []jyParam{{"音调", 0.5, 0, 1}, {"音色", 0.5, 0, 1}}},
+	"deep": {name: "大叔", resourceID: "7020344898033291790", effectID: "2672760", tone: true,
+		params: []jyParam{{"音调", 0.834, 0, 1}, {"音色", 1, 0, 1}}},
+	"robot": {name: "机器人", resourceID: "7018011705414259213", effectID: "2672750", tone: true,
+		params: []jyParam{{"强弱", 1, 0, 1}}},
+	"echo": {name: "回音", resourceID: "7018011608408396325", effectID: "5723901",
+		params: []jyParam{{"change_voice_param_quantity", 0.8, 0, 1}, {"change_voice_param_strength", 0.762, 0, 1}}},
+}
+
+// voiceEffect 把变声写成剪映的音频特效，返回素材 ID（没有变声或没有对应时返回空）。
+func (w *jyWriter) voiceEffect(c *Clip) string {
+	v, ok := jyVoices[c.Voice]
+	if !ok {
+		return ""
+	}
+	var ps []any
+	for i, p := range v.params {
+		ps = append(ps, map[string]any{"default_value": p.def, "max_value": p.max_, "min_value": p.min, "name": p.name,
+			"parameterIndex": i, "portIndex": 0, "value": p.def})
+	}
+	id := jyUUID()
+	m := map[string]any{"audio_adjust_params": ps, "id": id, "name": v.name, "resource_id": v.resourceID, "type": "audio_effect"}
+	if !v.tone {
+		m["category_id"], m["category_name"], m["is_ugc"], m["production_path"] = "sound_effect", "场景音", false, ""
+		m["speaker_id"], m["sub_type"], m["time_range"] = "", 1, map[string]any{"duration": 0, "start": 0}
+	}
+	w.addMat("audio_effects", m)
+	return id
 }

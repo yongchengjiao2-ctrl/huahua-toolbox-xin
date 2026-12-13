@@ -20,7 +20,7 @@ type EditPlan struct {
 	Title     string      `json:"title"`
 	Summary   string      `json:"summary,omitempty"`
 	Source    string      `json:"source"` // 提交者，如 Claude Code / Codex / 花花 Agent
-	Status    string      `json:"status"` // pending | running | paused | done | failed | stopped | discarded
+	Status    string      `json:"status"` // pending | queued | running | paused | done | failed | stopped | discarded
 	Steps     []*PlanStep `json:"steps"`
 	// Manual：必须用户点「应用」才执行（对话改片的计划），不受「自动执行」设置影响
 	Manual bool `json:"manual,omitempty"`
@@ -222,17 +222,47 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 		pace = e.Settings.Pace
 	}
 	p.Status, p.Cursors, p.Pace = "running", cursors, pace
-	proj, ok := e.projects[p.ProjectID]
-	if !ok {
+	if _, ok := e.projects[p.ProjectID]; !ok {
 		p.Status, p.Error = "failed", "草稿已删除"
 		e.mu.Unlock()
 		e.publishPlan(id, p.ProjectID)
 		return errors.New(p.Error)
 	}
-	before := snapshot(proj)
+	if e.planBusy[p.ProjectID] != "" {
+		p.Status = "queued" // 前一个计划还在执行，等它完成再开始
+	}
+	run := e.planRun[p.ProjectID]
+	if run == nil {
+		run = &sync.Mutex{}
+		e.planRun[p.ProjectID] = run
+	}
 	e.mu.Unlock()
 	e.publishPlan(id, p.ProjectID)
-	go e.runPlan(id, before)
+	go func() {
+		run.Lock() // 同一草稿的计划依次执行：撤销快照才不会互相覆盖
+		defer run.Unlock()
+		e.mu.Lock()
+		proj, ok := e.projects[p.ProjectID]
+		if !ok {
+			p.Status, p.Error = "failed", "草稿已删除"
+			e.mu.Unlock()
+			e.publishPlan(id, p.ProjectID)
+			return
+		}
+		if p.Status == "queued" {
+			p.Status = "running"
+		}
+		e.planBusy[p.ProjectID] = id
+		before := snapshot(proj)
+		e.mu.Unlock()
+		e.publishPlan(id, p.ProjectID)
+		e.runPlan(id, before)
+		e.mu.Lock()
+		if e.planBusy[p.ProjectID] == id {
+			delete(e.planBusy, p.ProjectID)
+		}
+		e.mu.Unlock()
+	}()
 	return nil
 }
 
@@ -425,7 +455,7 @@ func (e *Engine) ResumePlan(id string) error {
 
 func (e *Engine) StopPlan(id string) error {
 	return e.planCtl(id, func(p *EditPlan) error {
-		if p.Status != "running" && p.Status != "paused" {
+		if p.Status != "running" && p.Status != "paused" && p.Status != "queued" {
 			return errors.New("计划不在执行中")
 		}
 		p.stopped = true
