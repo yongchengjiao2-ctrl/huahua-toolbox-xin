@@ -734,7 +734,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	})
 
 	mux.HandleFunc("/api/v1/auth/register", func(w http.ResponseWriter, r *http.Request) {
-		if mode == "server" {
+		if mode == "server" && !serverDirectRegisterForTests {
 			writeErr(w, 410, "请前往官网完成邮箱验证注册")
 			return
 		}

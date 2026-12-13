@@ -199,32 +199,18 @@ func TestM10M11LocalModeIntegrationAndAssets(t *testing.T) {
 	if rPortal.StatusCode != http.StatusOK {
 		t.Fatalf("GET /portal status=%d, want 200", rPortal.StatusCode)
 	}
-	if !strings.Contains(string(portalRaw), "/api/v1/portal/auth/wechat/qr") {
-		t.Fatalf("GET /portal did not render usportal storefront HTML (possibly shadowed by static index.html)")
-	}
-
-	rAdmin, err := http.Get(srv.URL + "/portal/admin")
-	if err != nil {
-		t.Fatalf("GET /portal/admin: %v", err)
-	}
-	_ = rAdmin.Body.Close()
-	if rAdmin.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("GET /portal/admin without login status=%d, want 401", rAdmin.StatusCode)
+	// The old storefront moved to the official website: /portal now lands on /website/.
+	if rPortal.Request.URL.Path != "/website/" || !strings.Contains(string(portalRaw), "花花工具箱") {
+		t.Fatalf("GET /portal should land on /website/, got path=%q", rPortal.Request.URL.Path)
 	}
 
 	rQR, err := http.Post(srv.URL+"/api/v1/portal/auth/wechat/qr", "application/json", strings.NewReader(`{"clientChannel":"web"}`))
 	if err != nil {
 		t.Fatalf("POST /api/v1/portal/auth/wechat/qr: %v", err)
 	}
-	var qrResp map[string]any
-	_ = json.NewDecoder(rQR.Body).Decode(&qrResp)
 	_ = rQR.Body.Close()
-	if rQR.StatusCode != http.StatusOK {
-		t.Fatalf("POST /api/v1/portal/auth/wechat/qr status=%d, want 200", rQR.StatusCode)
-	}
-	qrSvg, _ := qrResp["qrSvg"].(string)
-	if !strings.Contains(qrSvg, "<svg") {
-		t.Fatalf("expected qrSvg to contain <svg, got %q", qrSvg)
+	if rQR.StatusCode != http.StatusGone {
+		t.Fatalf("retired WeChat QR login expected 410, got %d", rQR.StatusCode)
 	}
 }
 
@@ -278,8 +264,8 @@ func TestM10M11ServerModeAuthAndPortalEndToEnd(t *testing.T) {
 
 	// 2. Public M11 portal routes MUST NOT be blocked by outer authGuardMiddleware in server mode
 	rPortal, portalBody := doReq(http.MethodGet, "/portal", "", nil)
-	if rPortal.StatusCode != http.StatusOK || !strings.Contains(string(portalBody), "huahua_portal_token") {
-		t.Fatalf("GET /portal in server mode failed: status=%d", rPortal.StatusCode)
+	if rPortal.StatusCode != http.StatusOK || rPortal.Request.URL.Path != "/website/" || !strings.Contains(string(portalBody), "花花工具箱") {
+		t.Fatalf("GET /portal in server mode should land on /website/: status=%d path=%q", rPortal.StatusCode, rPortal.Request.URL.Path)
 	}
 	rSite, _ := doReq(http.MethodGet, "/api/v1/portal/site-info", "", nil)
 	if rSite.StatusCode != http.StatusOK {
@@ -289,17 +275,13 @@ func TestM10M11ServerModeAuthAndPortalEndToEnd(t *testing.T) {
 	if rCat.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/v1/portal/pay/catalog in server mode status=%d, want 200", rCat.StatusCode)
 	}
-	rQR, qrRaw := doReq(http.MethodPost, "/api/v1/portal/auth/wechat/qr", "", map[string]any{"clientChannel": "desktop_app"})
-	var qrParsed struct {
-		QRSVG string `json:"qrSvg"`
-	}
-	_ = json.Unmarshal(qrRaw, &qrParsed)
-	if rQR.StatusCode != http.StatusOK || !strings.Contains(qrParsed.QRSVG, "<svg") {
-		t.Fatalf("POST /api/v1/portal/auth/wechat/qr in server mode failed: status=%d qrSvg=%q", rQR.StatusCode, qrParsed.QRSVG)
+	rQR, _ := doReq(http.MethodPost, "/api/v1/portal/auth/wechat/qr", "", map[string]any{"clientChannel": "desktop_app"})
+	if rQR.StatusCode != http.StatusGone {
+		t.Fatalf("retired WeChat QR login in server mode expected 410, got %d", rQR.StatusCode)
 	}
 
 	// 3. Protected M11 admin/account endpoints MUST enforce strict JWT & role check
-	for _, p := range []string{"/portal/admin", "/api/v1/portal/admin/overview", "/api/v1/portal/auth/me"} {
+	for _, p := range []string{"/api/v1/portal/admin/overview", "/api/v1/portal/auth/me"} {
 		r, _ := doReq(http.MethodGet, p, "", nil)
 		if r.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("unauthenticated GET %s status=%d, want 401", p, r.StatusCode)
@@ -310,17 +292,9 @@ func TestM10M11ServerModeAuthAndPortalEndToEnd(t *testing.T) {
 	adminTok, _ := bootstrapAdminHelper(t, app, srv.URL, "m11_srv_admin", "Admin#2026!")
 	memberTok, _ := registerHelper(t, srv.URL, "m11_srv_member", "Member#2026!", "美服成员")
 
-	rMemAdminPage, _ := doReq(http.MethodGet, "/portal/admin", memberTok, nil)
-	if rMemAdminPage.StatusCode != http.StatusForbidden {
-		t.Fatalf("member GET /portal/admin status=%d, want 403", rMemAdminPage.StatusCode)
-	}
 	rMemAdminAPI, _ := doReq(http.MethodGet, "/api/v1/portal/admin/overview", memberTok, nil)
 	if rMemAdminAPI.StatusCode != http.StatusForbidden {
 		t.Fatalf("member GET /api/v1/portal/admin/overview status=%d, want 403", rMemAdminAPI.StatusCode)
-	}
-	rAdmPage, _ := doReq(http.MethodGet, "/portal/admin", adminTok, nil)
-	if rAdmPage.StatusCode != http.StatusOK {
-		t.Fatalf("admin GET /portal/admin status=%d, want 200", rAdmPage.StatusCode)
 	}
 	rAdmAPI, _ := doReq(http.MethodGet, "/api/v1/portal/admin/overview", adminTok, nil)
 	if rAdmAPI.StatusCode != http.StatusOK {
@@ -333,38 +307,26 @@ func TestM10M11ServerModeAuthAndPortalEndToEnd(t *testing.T) {
 		t.Fatalf("member GET /api/v1/overseas-ranking/analytics status=%d, want 200", rM10Auth.StatusCode)
 	}
 
-	// 5. Portal free registration (SMS -> register) issues core-compatible JWT usable across core-engine APIs
-	rSMS, smsRaw := doReq(http.MethodPost, "/api/v1/portal/sms/send", "", map[string]any{
-		"phone": "13800138999",
-		"scene": "register",
-	})
-	if rSMS.StatusCode != http.StatusOK {
-		t.Fatalf("POST /api/v1/portal/sms/send status=%d body=%s", rSMS.StatusCode, string(smsRaw))
+	// 5. SMS sign-up was retired (410); an existing account logging in through the portal
+	// gets a core-compatible JWT usable across core-engine APIs.
+	rSMS, _ := doReq(http.MethodPost, "/api/v1/portal/sms/send", "", map[string]any{"phone": "13800138999", "scene": "register"})
+	if rSMS.StatusCode != http.StatusGone {
+		t.Fatalf("retired POST /api/v1/portal/sms/send expected 410, got %d", rSMS.StatusCode)
 	}
-	var smsRes struct {
-		DevCode string `json:"devCode"`
-	}
-	_ = json.Unmarshal(smsRaw, &smsRes)
-	if smsRes.DevCode == "" {
-		t.Fatalf("expected devCode with HUAHUA_SMS_DEV_ECHO=true, got %s", string(smsRaw))
-	}
-
-	rReg, regRaw := doReq(http.MethodPost, "/api/v1/portal/auth/register", "", map[string]any{
-		"username":    "portal_creator",
-		"password":    "Creator#2026!",
-		"phone":       "13800138999",
-		"smsCode":     smsRes.DevCode,
-		"displayName": "美服门户创作者",
+	rReg, regRaw := doReq(http.MethodPost, "/api/v1/portal/auth/login", "", map[string]any{
+		"account":  "m11_srv_member",
+		"username": "m11_srv_member",
+		"password": "Member#2026!",
 	})
 	if rReg.StatusCode != http.StatusOK {
-		t.Fatalf("POST /api/v1/portal/auth/register status=%d body=%s", rReg.StatusCode, string(regRaw))
+		t.Fatalf("POST /api/v1/portal/auth/login status=%d body=%s", rReg.StatusCode, string(regRaw))
 	}
 	var regRes struct {
 		AccessToken string `json:"accessToken"`
 	}
 	_ = json.Unmarshal(regRaw, &regRes)
 	if regRes.AccessToken == "" {
-		t.Fatalf("expected accessToken from portal register, got %s", string(regRaw))
+		t.Fatalf("expected accessToken from portal login, got %s", string(regRaw))
 	}
 
 	// Token issued by portal works seamlessly on both /api/v1/portal/auth/me AND /api/v1/overseas-ranking/analytics
