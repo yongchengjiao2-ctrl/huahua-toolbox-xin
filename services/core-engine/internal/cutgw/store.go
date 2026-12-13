@@ -1,0 +1,275 @@
+package cutgw
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// 接口种类，对应 OpenAI 的四个端点。
+const (
+	KindChat          = "chat"          // /v1/chat/completions
+	KindImage         = "image"         // /v1/images/generations
+	KindSpeech        = "speech"        // /v1/audio/speech
+	KindTranscription = "transcription" // /v1/audio/transcriptions
+)
+
+// 计价单位。
+const (
+	UnitCall   = "次"
+	UnitKChars = "千字"
+	UnitMinute = "分钟"
+	UnitImage  = "张"
+)
+
+// Route 是一条第三方按次付费 API：后台录入，前端只看到 ID、名称、价格。
+type Route struct {
+	ID         string   `json:"id"`         // 也是调用时的 model 名，如 tts.std
+	Name       string   `json:"name"`       // 前端显示名
+	Capability string   `json:"capability"` // 花花剪辑能力：copywrite / title / translate / tts / asr / cover
+	Kind       string   `json:"kind"`
+	BaseURL    string   `json:"baseUrl"` // 第三方 OpenAI 兼容地址，如 https://api.example.com/v1
+	APIKey     string   `json:"apiKey,omitempty"`
+	HasKey     bool     `json:"hasKey,omitempty"`
+	Model      string   `json:"model"` // 上游真实模型名
+	Voice      string   `json:"voice,omitempty"`
+	Price      float64  `json:"price"` // 积分 / 单位
+	Unit       string   `json:"unit"`
+	Tags       []string `json:"tags,omitempty"`
+	Enabled    bool     `json:"enabled"`
+	Default    bool     `json:"default,omitempty"`
+	Sort       int      `json:"sort,omitempty"`
+}
+
+func (r Route) priceMicros() int64 { return int64(r.Price*float64(Scale) + 0.5) }
+
+// Store 把路由存在 dataDir/cut-gateway/routes.json，Key 用 AES-GCM 加密保存，不会再返回给任何人。
+type Store struct {
+	mu     sync.RWMutex
+	path   string
+	aead   cipher.AEAD
+	routes []Route
+}
+
+// NewStore：masterKey 为空时在同目录生成一个只属于本机的密钥文件。
+func NewStore(dataDir, masterKey string) (*Store, error) {
+	dir := filepath.Join(dataDir, "cut-gateway")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	key, err := loadKey(dir, masterKey)
+	if err != nil {
+		return nil, err
+	}
+	blk, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	aead, _ := cipher.NewGCM(blk)
+	s := &Store{path: filepath.Join(dir, "routes.json"), aead: aead}
+	if b, err := os.ReadFile(s.path); err == nil {
+		if err := json.Unmarshal(b, &s.routes); err != nil {
+			return nil, fmt.Errorf("读取 %s: %w", s.path, err)
+		}
+	}
+	return s, nil
+}
+
+func loadKey(dir, master string) ([]byte, error) {
+	if m := strings.TrimSpace(master); m != "" {
+		if b, err := hex.DecodeString(m); err == nil && len(b) >= 32 {
+			return b[:32], nil
+		}
+		h := sha256.Sum256([]byte("huahua-cut-gateway:" + m))
+		return h[:], nil
+	}
+	p := filepath.Join(dir, "secret.key")
+	if b, err := os.ReadFile(p); err == nil && len(b) == 64 {
+		return hex.DecodeString(string(b))
+	}
+	k := make([]byte, 32)
+	if _, err := rand.Read(k); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(p, []byte(hex.EncodeToString(k)), 0o600); err != nil {
+		return nil, err
+	}
+	return k, nil
+}
+
+func (s *Store) seal(plain string) string {
+	if plain == "" {
+		return ""
+	}
+	nonce := make([]byte, s.aead.NonceSize())
+	_, _ = rand.Read(nonce)
+	return "enc:" + base64.StdEncoding.EncodeToString(s.aead.Seal(nonce, nonce, []byte(plain), nil))
+}
+
+func (s *Store) open(sealed string) (string, error) {
+	if !strings.HasPrefix(sealed, "enc:") {
+		return sealed, nil
+	}
+	raw, err := base64.StdEncoding.DecodeString(sealed[4:])
+	n := s.aead.NonceSize()
+	if err != nil || len(raw) < n {
+		return "", errors.New("密钥数据损坏")
+	}
+	out, err := s.aead.Open(nil, raw[:n], raw[n:], nil)
+	if err != nil {
+		return "", errors.New("密钥无法解密（主密钥变了？请在后台重新填写 Key）")
+	}
+	return string(out), nil
+}
+
+// Routes 返回副本，不含 Key。
+func (s *Store) Routes() []Route {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Route, len(s.routes))
+	for i, r := range s.routes {
+		r.HasKey = r.APIKey != ""
+		r.APIKey = ""
+		out[i] = r
+	}
+	return out
+}
+
+// Resolve 找到可用路由并解密 Key：先按 ID / 上游模型名找，再取该种类的默认路由。
+func (s *Store) Resolve(kind, model string) (Route, string, error) {
+	s.mu.RLock()
+	var hit *Route
+	model = strings.TrimSpace(model)
+	for i := range s.routes {
+		r := &s.routes[i]
+		if r.Kind != kind || !r.Enabled {
+			continue
+		}
+		if model != "" && (r.ID == model || r.Model == model) {
+			hit = r
+			break
+		}
+	}
+	if hit == nil && model == "" {
+		for i := range s.routes {
+			r := &s.routes[i]
+			if r.Kind == kind && r.Enabled && (hit == nil || r.Default) {
+				hit = r
+				if r.Default {
+					break
+				}
+			}
+		}
+	}
+	if hit == nil {
+		s.mu.RUnlock()
+		if model != "" {
+			return Route{}, "", fmt.Errorf("没有可用的服务：%s", model)
+		}
+		return Route{}, "", fmt.Errorf("后台还没有开通「%s」类服务", kind)
+	}
+	r := *hit
+	s.mu.RUnlock()
+	key, err := s.open(r.APIKey)
+	r.APIKey = ""
+	return r, key, err
+}
+
+func validKind(k string) bool {
+	return k == KindChat || k == KindImage || k == KindSpeech || k == KindTranscription
+}
+
+// Upsert 新增或修改一条；APIKey 留空表示保留原来的 Key。
+func (s *Store) Upsert(in Route) (Route, error) {
+	in.ID = strings.TrimSpace(in.ID)
+	if in.ID == "" || strings.ContainsAny(in.ID, " /\\?#") {
+		return Route{}, errors.New("ID 只能是字母数字和 . - _")
+	}
+	if !validKind(in.Kind) {
+		return Route{}, errors.New("kind 必须是 chat / image / speech / transcription")
+	}
+	u, err := url.Parse(strings.TrimSpace(in.BaseURL))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return Route{}, errors.New("baseUrl 必须是 http(s) 地址")
+	}
+	in.BaseURL = strings.TrimRight(u.String(), "/")
+	if in.Price < 0 {
+		return Route{}, errors.New("价格不能为负")
+	}
+	if in.Unit == "" {
+		in.Unit = UnitCall
+	}
+	switch in.Unit {
+	case UnitCall, UnitKChars, UnitMinute, UnitImage:
+	default:
+		return Route{}, errors.New("unit 只能是 次 / 千字 / 分钟 / 张")
+	}
+	if in.Name == "" {
+		in.Name = in.ID
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := -1
+	for i, r := range s.routes {
+		if r.ID == in.ID {
+			idx = i
+		}
+	}
+	if in.APIKey == "" && idx >= 0 {
+		in.APIKey = s.routes[idx].APIKey
+	} else {
+		in.APIKey = s.seal(strings.TrimSpace(in.APIKey))
+	}
+	in.HasKey = false
+	if in.Default {
+		for i := range s.routes {
+			if s.routes[i].Capability == in.Capability {
+				s.routes[i].Default = false
+			}
+		}
+	}
+	if idx >= 0 {
+		s.routes[idx] = in
+	} else {
+		s.routes = append(s.routes, in)
+	}
+	sort.SliceStable(s.routes, func(i, j int) bool { return s.routes[i].Sort < s.routes[j].Sort })
+	if err := s.saveLocked(); err != nil {
+		return Route{}, err
+	}
+	in.HasKey, in.APIKey = in.APIKey != "", ""
+	return in, nil
+}
+
+func (s *Store) Delete(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, r := range s.routes {
+		if r.ID == id {
+			s.routes = append(s.routes[:i], s.routes[i+1:]...)
+			return s.saveLocked()
+		}
+	}
+	return errors.New("没有这条服务")
+}
+
+func (s *Store) saveLocked() error {
+	b, _ := json.MarshalIndent(s.routes, "", "  ")
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}

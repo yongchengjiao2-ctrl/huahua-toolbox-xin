@@ -1,0 +1,676 @@
+// Package cutgw 是花花剪辑的 AI 网关：OpenAI 兼容接口，背后接第三方按次付费 API，
+// 每次调用按后台设定的单价从用户积分里扣（先冻结，成功结算，失败或取消全额退回）。
+//
+// 端点（前缀 /api/v1/cut）：
+//
+//	GET  /v1/models                   已开通的服务与单价
+//	POST /v1/chat/completions         文案、标题、翻译（支持 stream）
+//	POST /v1/images/generations       AI 图片 / 封面
+//	POST /v1/audio/speech             配音
+//	POST /v1/audio/transcriptions     识别字幕（multipart）
+//	GET  /v1/balance                  积分余额
+//	GET  /ai/catalog                  花花剪辑的服务目录（卡片上的「x 积分 / 次」）
+//	GET|PUT /admin/routes, DELETE /admin/routes/{id}   后台录入第三方 API（仅管理员）
+//
+// 调用时 model 填服务 ID（如 tts.std）；不填则用该类的默认服务。上游地址、Key、真实模型名不会返回给客户端。
+package cutgw
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"mime/multipart"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const Prefix = "/api/v1/cut"
+
+type RouteOptions struct {
+	// ResolveUser 从请求里认出登录用户（JWT）；admin 决定能否改后台路由。
+	ResolveUser func(r *http.Request) (userID string, admin bool, ok bool)
+	Billing     Billing
+	Client      *http.Client
+}
+
+type Gateway struct {
+	store  *Store
+	opt    RouteOptions
+	client *http.Client
+}
+
+func New(store *Store, opt RouteOptions) *Gateway {
+	c := opt.Client
+	if c == nil {
+		c = &http.Client{Timeout: 10 * time.Minute}
+	}
+	return &Gateway{store: store, opt: opt, client: c}
+}
+
+func (g *Gateway) Store() *Store { return g.store }
+
+// RegisterRoutes 挂到 core-engine 的 mux 上。
+func (g *Gateway) RegisterRoutes(mux *http.ServeMux) { mux.Handle(Prefix+"/", g) }
+
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	p := strings.TrimPrefix(r.URL.Path, Prefix)
+	if p == "/ai/catalog" && r.Method == http.MethodGet {
+		writeJSON(w, 200, g.Catalog())
+		return
+	}
+	if strings.HasPrefix(p, "/admin/") {
+		g.serveAdmin(w, r, strings.TrimPrefix(p, "/admin"))
+		return
+	}
+	if !strings.HasPrefix(p, "/v1/") {
+		apiError(w, 404, "not_found", "没有这个接口")
+		return
+	}
+	uid, _, ok := g.user(r)
+	if !ok {
+		apiError(w, 401, "unauthorized", "请先登录花花账号")
+		return
+	}
+	team := strings.TrimSpace(r.Header.Get("X-Huahua-Team-Id"))
+	switch p = strings.TrimPrefix(p, "/v1"); {
+	case p == "/models" && r.Method == http.MethodGet:
+		g.models(w)
+	case p == "/balance" && r.Method == http.MethodGet:
+		m, err := g.opt.Billing.Balance(uid)
+		if err != nil {
+			apiError(w, 500, "balance_error", err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"points": points(m), "micros": m})
+	case p == "/chat/completions" && r.Method == http.MethodPost:
+		g.chat(w, r, uid, team)
+	case p == "/images/generations" && r.Method == http.MethodPost:
+		g.images(w, r, uid, team)
+	case p == "/audio/speech" && r.Method == http.MethodPost:
+		g.speech(w, r, uid, team)
+	case p == "/audio/transcriptions" && r.Method == http.MethodPost:
+		g.transcribe(w, r, uid, team)
+	default:
+		apiError(w, 404, "unsupported_endpoint", "暂不支持："+p)
+	}
+}
+
+func (g *Gateway) user(r *http.Request) (string, bool, bool) {
+	if g.opt.ResolveUser == nil {
+		return "", false, false
+	}
+	uid, admin, ok := g.opt.ResolveUser(r)
+	return uid, admin, ok && uid != ""
+}
+
+// ---------- 计费 ----------
+
+type charge struct {
+	g        *Gateway
+	uid      string
+	team     string
+	scene    string
+	id       string
+	base     int64 // 未打折
+	reserved int64 // 实际冻结（已打折）
+	done     bool
+}
+
+// reserve 冻结 price × units；失败时已写好 402。
+func (g *Gateway) reserve(w http.ResponseWriter, uid, team string, rt Route, units float64) (*charge, bool) {
+	base := int64(math.Round(float64(rt.priceMicros()) * units))
+	c := &charge{g: g, uid: uid, team: team, scene: "cut_" + rt.Kind, base: base}
+	if base <= 0 {
+		return c, true
+	}
+	id, reserved, err := g.opt.Billing.Reserve(uid, team, c.scene, base)
+	if err != nil {
+		apiError(w, http.StatusPaymentRequired, "insufficient_quota", "积分不足或无法扣费："+err.Error())
+		return nil, false
+	}
+	c.id, c.reserved = id, reserved
+	w.Header().Set("X-Huahua-Charged", fmtPoints(reserved))
+	return c, true
+}
+
+// settle 按实际用量结算：ratio=实际单位/冻结单位（>1 时补扣差额，补扣失败不影响已出的结果）。
+func (c *charge) settle(ratio float64) {
+	if c == nil || c.done {
+		return
+	}
+	c.done = true
+	if c.id == "" {
+		return
+	}
+	if ratio <= 0 || ratio > 1 {
+		_ = c.g.opt.Billing.Settle(c.id, c.reserved)
+		if ratio > 1 {
+			extra := int64(math.Round(float64(c.base) * (ratio - 1)))
+			if id, got, err := c.g.opt.Billing.Reserve(c.uid, c.team, c.scene, extra); err == nil {
+				_ = c.g.opt.Billing.Settle(id, got)
+			}
+		}
+		return
+	}
+	_ = c.g.opt.Billing.Settle(c.id, int64(math.Round(float64(c.reserved)*ratio)))
+}
+
+func (c *charge) refund(reason string) {
+	if c == nil || c.done {
+		return
+	}
+	c.done = true
+	if c.id != "" {
+		_ = c.g.opt.Billing.Refund(c.id, reason)
+	}
+}
+
+func (g *Gateway) setBalance(w http.ResponseWriter, uid string) {
+	if m, err := g.opt.Billing.Balance(uid); err == nil {
+		w.Header().Set("X-Huahua-Balance", fmtPoints(m))
+	}
+}
+
+// ---------- 上游 ----------
+
+func (g *Gateway) upstream(ctx context.Context, rt Route, key, path, ctype string, body []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rt.BaseURL+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", ctype)
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	return g.client.Do(req)
+}
+
+// upstreamFailed 退款并把上游错误转成不泄露地址 / Key 的提示。
+func upstreamFailed(w http.ResponseWriter, c *charge, resp *http.Response, err error, key string) {
+	if err != nil {
+		c.refund("上游连接失败")
+		if errors.Is(err, context.Canceled) {
+			apiError(w, 499, "cancelled", "已取消，积分已退回")
+			return
+		}
+		apiError(w, 502, "upstream_network_error", "服务暂时连不上，积分已退回")
+		return
+	}
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+	c.refund(fmt.Sprintf("上游 HTTP %d", resp.StatusCode))
+	msg := ""
+	var e struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(b, &e) == nil {
+		msg = e.Error.Message
+	}
+	low := strings.ToLower(msg)
+	if msg == "" || strings.Contains(low, "http") || strings.Contains(low, "sk-") || (key != "" && strings.Contains(msg, key)) || strings.Contains(low, "api key") || strings.Contains(low, "apikey") {
+		msg = "服务返回错误"
+	}
+	status := resp.StatusCode
+	if status == 401 || status == 403 || status == 402 || status == 429 || status >= 500 {
+		if status == 429 {
+			msg = "服务繁忙，请稍后再试"
+		}
+		status = 502
+	}
+	apiError(w, status, "upstream_error", fmt.Sprintf("%s（HTTP %d），积分已退回", msg, resp.StatusCode))
+}
+
+func (g *Gateway) resolve(w http.ResponseWriter, kind, model string) (Route, string, bool) {
+	rt, key, err := g.store.Resolve(kind, model)
+	if err != nil {
+		apiError(w, 404, "model_not_found", err.Error())
+		return rt, "", false
+	}
+	return rt, key, true
+}
+
+func unitsByChars(rt Route, n int) float64 {
+	if rt.Unit == UnitKChars {
+		return math.Max(1, math.Ceil(float64(n)/1000))
+	}
+	return 1
+}
+
+// ---------- chat ----------
+
+func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string) {
+	var body map[string]any
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&body); err != nil || body == nil {
+		apiError(w, 400, "invalid_json", "请求 JSON 无效")
+		return
+	}
+	model, _ := body["model"].(string)
+	rt, key, ok := g.resolve(w, KindChat, model)
+	if !ok {
+		return
+	}
+	msgs, _ := body["messages"].([]any)
+	text := messagesText(msgs)
+	if strings.TrimSpace(text) == "" {
+		apiError(w, 400, "empty_messages", "messages 不能为空")
+		return
+	}
+	body["model"] = rt.Model
+	stream, _ := body["stream"].(bool)
+	c, ok := g.reserve(w, uid, team, rt, unitsByChars(rt, utf8.RuneCountInString(text)))
+	if !ok {
+		return
+	}
+	payload, _ := json.Marshal(body)
+	resp, err := g.upstream(r.Context(), rt, key, "/chat/completions", "application/json", payload)
+	if err != nil || resp.StatusCode/100 != 2 {
+		if resp != nil {
+			defer resp.Body.Close()
+		}
+		upstreamFailed(w, c, resp, err, key)
+		return
+	}
+	defer resp.Body.Close()
+	if stream {
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("X-Accel-Buffering", "no")
+		w.WriteHeader(200)
+		fl, _ := w.(http.Flusher)
+		buf := make([]byte, 8192)
+		wrote := 0
+		for {
+			n, rerr := resp.Body.Read(buf)
+			if n > 0 {
+				wrote += n
+				_, _ = w.Write(bytes.ReplaceAll(buf[:n], []byte(`"model":"`+rt.Model+`"`), []byte(`"model":"`+rt.ID+`"`)))
+				if fl != nil {
+					fl.Flush()
+				}
+			}
+			if rerr != nil {
+				if wrote > 0 {
+					c.settle(1)
+				} else {
+					c.refund("流式响应没有内容")
+				}
+				return
+			}
+		}
+	}
+	out, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		upstreamFailed(w, c, nil, err, key)
+		return
+	}
+	c.settle(1)
+	g.setBalance(w, uid)
+	writeRaw(w, "application/json; charset=utf-8", renameModel(out, rt.ID))
+}
+
+func messagesText(msgs []any) string {
+	var sb strings.Builder
+	for _, it := range msgs {
+		m, _ := it.(map[string]any)
+		switch c := m["content"].(type) {
+		case string:
+			sb.WriteString(c)
+		case []any:
+			for _, b := range c {
+				if bm, ok := b.(map[string]any); ok {
+					if t, ok := bm["text"].(string); ok {
+						sb.WriteString(t)
+					}
+				}
+			}
+		}
+	}
+	return sb.String()
+}
+
+func renameModel(b []byte, id string) []byte {
+	var m map[string]any
+	if json.Unmarshal(b, &m) != nil {
+		return b
+	}
+	if _, ok := m["model"]; ok {
+		m["model"] = id
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return b
+	}
+	return out
+}
+
+// ---------- images ----------
+
+func (g *Gateway) images(w http.ResponseWriter, r *http.Request, uid, team string) {
+	var body map[string]any
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&body); err != nil || body == nil {
+		apiError(w, 400, "invalid_json", "请求 JSON 无效")
+		return
+	}
+	model, _ := body["model"].(string)
+	rt, key, ok := g.resolve(w, KindImage, model)
+	if !ok {
+		return
+	}
+	if p, _ := body["prompt"].(string); strings.TrimSpace(p) == "" {
+		apiError(w, 400, "empty_prompt", "prompt 不能为空")
+		return
+	}
+	n := 1
+	if f, ok := body["n"].(float64); ok && f >= 1 {
+		n = int(math.Min(f, 4))
+	}
+	body["n"] = n
+	body["model"] = rt.Model
+	units := 1.0
+	if rt.Unit == UnitImage {
+		units = float64(n)
+	}
+	c, ok := g.reserve(w, uid, team, rt, units)
+	if !ok {
+		return
+	}
+	payload, _ := json.Marshal(body)
+	resp, err := g.upstream(r.Context(), rt, key, "/images/generations", "application/json", payload)
+	if err != nil || resp.StatusCode/100 != 2 {
+		if resp != nil {
+			defer resp.Body.Close()
+		}
+		upstreamFailed(w, c, resp, err, key)
+		return
+	}
+	defer resp.Body.Close()
+	out, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if err != nil {
+		upstreamFailed(w, c, nil, err, key)
+		return
+	}
+	c.settle(1)
+	g.setBalance(w, uid)
+	writeRaw(w, "application/json; charset=utf-8", out)
+}
+
+// ---------- speech ----------
+
+func (g *Gateway) speech(w http.ResponseWriter, r *http.Request, uid, team string) {
+	var body map[string]any
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&body); err != nil || body == nil {
+		apiError(w, 400, "invalid_json", "请求 JSON 无效")
+		return
+	}
+	model, _ := body["model"].(string)
+	rt, key, ok := g.resolve(w, KindSpeech, model)
+	if !ok {
+		return
+	}
+	input, _ := body["input"].(string)
+	if strings.TrimSpace(input) == "" {
+		apiError(w, 400, "empty_input", "input 不能为空")
+		return
+	}
+	body["model"] = rt.Model
+	if v, _ := body["voice"].(string); v == "" && rt.Voice != "" {
+		body["voice"] = rt.Voice
+	}
+	c, ok := g.reserve(w, uid, team, rt, unitsByChars(rt, utf8.RuneCountInString(input)))
+	if !ok {
+		return
+	}
+	payload, _ := json.Marshal(body)
+	resp, err := g.upstream(r.Context(), rt, key, "/audio/speech", "application/json", payload)
+	if err != nil || resp.StatusCode/100 != 2 {
+		if resp != nil {
+			defer resp.Body.Close()
+		}
+		upstreamFailed(w, c, resp, err, key)
+		return
+	}
+	defer resp.Body.Close()
+	out, err := io.ReadAll(io.LimitReader(resp.Body, 128<<20))
+	if err != nil || len(out) == 0 {
+		upstreamFailed(w, c, nil, errors.New("空音频"), key)
+		return
+	}
+	c.settle(1)
+	g.setBalance(w, uid)
+	writeRaw(w, defaultStr(resp.Header.Get("Content-Type"), "audio/mpeg"), out)
+}
+
+// ---------- transcriptions ----------
+
+func (g *Gateway) transcribe(w http.ResponseWriter, r *http.Request, uid, team string) {
+	r.Body = http.MaxBytesReader(w, r.Body, 200<<20)
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		apiError(w, 400, "invalid_form", "需要 multipart/form-data，且文件不超过 200MB")
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	file, hdr, err := r.FormFile("file")
+	if err != nil {
+		apiError(w, 400, "missing_file", "缺少 file")
+		return
+	}
+	defer file.Close()
+	rt, key, ok := g.resolve(w, KindTranscription, r.FormValue("model"))
+	if !ok {
+		return
+	}
+	want := strings.ToLower(defaultStr(r.FormValue("response_format"), "json"))
+	upFmt := want
+	units := 1.0
+	if rt.Unit == UnitMinute {
+		// 按时长计费：先按客户端给的时长冻结，再按上游返回的实际时长结算。
+		if s, err := strconv.ParseFloat(r.FormValue("duration"), 64); err == nil && s > 0 {
+			units = math.Ceil(s / 60)
+		}
+		if want == "json" || want == "text" {
+			upFmt = "verbose_json"
+		}
+	}
+
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("file", defaultStr(hdr.Filename, "audio.wav"))
+	if _, err := io.Copy(fw, file); err != nil {
+		apiError(w, 400, "read_file", "读取文件失败")
+		return
+	}
+	_ = mw.WriteField("model", rt.Model)
+	_ = mw.WriteField("response_format", upFmt)
+	for _, k := range []string{"language", "prompt", "temperature"} {
+		if v := r.FormValue(k); v != "" {
+			_ = mw.WriteField(k, v)
+		}
+	}
+	for _, v := range r.MultipartForm.Value["timestamp_granularities[]"] {
+		_ = mw.WriteField("timestamp_granularities[]", v)
+	}
+	_ = mw.Close()
+
+	c, ok := g.reserve(w, uid, team, rt, units)
+	if !ok {
+		return
+	}
+	resp, err := g.upstream(r.Context(), rt, key, "/audio/transcriptions", mw.FormDataContentType(), buf.Bytes())
+	if err != nil || resp.StatusCode/100 != 2 {
+		if resp != nil {
+			defer resp.Body.Close()
+		}
+		upstreamFailed(w, c, resp, err, key)
+		return
+	}
+	defer resp.Body.Close()
+	out, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		upstreamFailed(w, c, nil, err, key)
+		return
+	}
+	ratio := 1.0
+	ctype := defaultStr(resp.Header.Get("Content-Type"), "application/json")
+	if upFmt == "verbose_json" {
+		var v struct {
+			Text     string  `json:"text"`
+			Duration float64 `json:"duration"`
+		}
+		if json.Unmarshal(out, &v) == nil {
+			if rt.Unit == UnitMinute && v.Duration > 0 {
+				ratio = math.Max(1, math.Ceil(v.Duration/60)) / units
+			}
+			switch want {
+			case "json":
+				out, _ = json.Marshal(map[string]string{"text": v.Text})
+				ctype = "application/json"
+			case "text":
+				out, ctype = []byte(v.Text), "text/plain; charset=utf-8"
+			}
+		}
+	}
+	c.settle(ratio)
+	g.setBalance(w, uid)
+	writeRaw(w, ctype, out)
+}
+
+// ---------- 目录与模型 ----------
+
+func (g *Gateway) models(w http.ResponseWriter) {
+	data := []map[string]any{}
+	for _, rt := range g.store.Routes() {
+		if !rt.Enabled {
+			continue
+		}
+		data = append(data, map[string]any{"id": rt.ID, "object": "model", "owned_by": "huahua", "name": rt.Name,
+			"kind": rt.Kind, "capability": rt.Capability, "price": rt.Price, "unit": rt.Unit})
+	}
+	writeJSON(w, 200, map[string]any{"object": "list", "data": data})
+}
+
+type capMeta struct{ ID, Name, Icon, Group, Kind string }
+
+// 能力表与花花剪辑内置目录一致（ID / 图标 / 分组），云端只补「服务」。
+var capMetas = []capMeta{
+	{"copywrite", "文案", "pen-line", "agent", KindChat},
+	{"title", "标题", "heading", "agent", KindChat},
+	{"tts", "配音", "mic", "voice", KindSpeech},
+	{"asr", "识别字幕", "captions", "caption", KindTranscription},
+	{"translate", "字幕翻译", "languages", "caption", KindChat},
+	{"cover", "AI 图片", "image", "visual", KindImage},
+}
+
+func defaultCap(kind string) string {
+	switch kind {
+	case KindSpeech:
+		return "tts"
+	case KindTranscription:
+		return "asr"
+	case KindImage:
+		return "cover"
+	}
+	return "copywrite"
+}
+
+// Catalog 的 JSON 结构与花花剪辑引擎的 AICatalog 相同。
+func (g *Gateway) Catalog() map[string]any {
+	routes := g.store.Routes()
+	h := sha1.New()
+	caps := []map[string]any{}
+	byCap := map[string][]map[string]any{}
+	for _, rt := range routes {
+		if !rt.Enabled {
+			continue
+		}
+		cp := defaultStr(rt.Capability, defaultCap(rt.Kind))
+		fmt.Fprintf(h, "%s|%s|%v|%s|%v;", rt.ID, rt.Name, rt.Price, rt.Unit, rt.Default)
+		byCap[cp] = append(byCap[cp], map[string]any{"id": rt.ID, "name": rt.Name, "tags": rt.Tags, "price": rt.Price,
+			"unit": rt.Unit, "available": true, "default": rt.Default, "kind": rt.Kind})
+	}
+	seen := map[string]bool{}
+	for _, m := range capMetas {
+		seen[m.ID] = true
+		if s := byCap[m.ID]; len(s) > 0 {
+			caps = append(caps, map[string]any{"id": m.ID, "name": m.Name, "icon": m.Icon, "group": m.Group, "kind": m.Kind, "services": s})
+		}
+	}
+	for id, s := range byCap {
+		if !seen[id] {
+			caps = append(caps, map[string]any{"id": id, "name": id, "icon": "sparkles", "group": "agent", "services": s})
+		}
+	}
+	return map[string]any{"version": "cloud-" + hex.EncodeToString(h.Sum(nil))[:10], "source": "cloud",
+		"groups":       []map[string]string{{"id": "agent", "name": "Agent"}, {"id": "voice", "name": "声音"}, {"id": "caption", "name": "字幕"}, {"id": "edit", "name": "剪辑"}, {"id": "visual", "name": "画面"}},
+		"capabilities": caps}
+}
+
+// ---------- 后台 ----------
+
+func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
+	if _, admin, ok := g.user(r); !ok || !admin {
+		apiError(w, 403, "forbidden", "仅管理员可操作")
+		return
+	}
+	switch {
+	case p == "/routes" && r.Method == http.MethodGet:
+		writeJSON(w, 200, map[string]any{"routes": g.store.Routes()})
+	case p == "/routes" && (r.Method == http.MethodPut || r.Method == http.MethodPost):
+		var in Route
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
+			apiError(w, 400, "invalid_json", "请求 JSON 无效")
+			return
+		}
+		out, err := g.store.Upsert(in)
+		if err != nil {
+			apiError(w, 400, "invalid_route", err.Error())
+			return
+		}
+		writeJSON(w, 200, out)
+	case strings.HasPrefix(p, "/routes/") && r.Method == http.MethodDelete:
+		if err := g.store.Delete(strings.TrimPrefix(p, "/routes/")); err != nil {
+			apiError(w, 404, "not_found", err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	default:
+		apiError(w, 404, "not_found", "没有这个接口")
+	}
+}
+
+// ---------- 工具 ----------
+
+func points(m int64) float64   { return float64(m) / float64(Scale) }
+func fmtPoints(m int64) string { return strconv.FormatFloat(points(m), 'f', -1, 64) }
+func defaultStr(s, d string) string {
+	if strings.TrimSpace(s) == "" {
+		return d
+	}
+	return s
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeRaw(w http.ResponseWriter, ctype string, b []byte) {
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+	w.WriteHeader(200)
+	_, _ = w.Write(b)
+}
+
+func apiError(w http.ResponseWriter, code int, typ, msg string) {
+	writeJSON(w, code, map[string]any{"error": map[string]any{"message": msg, "type": "huahua_cut_gateway_error", "code": typ}})
+}

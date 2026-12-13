@@ -28,6 +28,7 @@ import (
 	"huahua-toolbox/core-engine/internal/chat"
 	"huahua-toolbox/core-engine/internal/collab"
 	"huahua-toolbox/core-engine/internal/creation"
+	"huahua-toolbox/core-engine/internal/cutgw"
 	"huahua-toolbox/core-engine/internal/dramaintel"
 	"huahua-toolbox/core-engine/internal/ecosystem"
 	"huahua-toolbox/core-engine/internal/editing"
@@ -1581,6 +1582,12 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		yingceTasks.SetPricingStore(yingcePricing)
 	}
 	registerTeamAndOfficialGatewayRoutes(mux, mode, authSvc, memberEngine, licEng, yingceReg, yingceChannels, yingceTasks, cfg.HTTPClient)
+	// 花花剪辑 AI 网关：OpenAI 兼容、第三方按次付费 API、每次调用扣积分（/api/v1/cut/*）
+	if mode == "server" {
+		if _, err := cutgw.Mount(mux, cfg.DataDir, authSvc, memberEngine); err != nil {
+			log.Printf("花花剪辑 AI 网关未启用: %v", err)
+		}
+	}
 	registerHuahuaCanvasRoutes(mux, mode, authSvc, memberEngine, yingceReg, yingceChannels, yingceTasks, yingcePricing, cfg.WebDir)
 	registerEmbeddedYingceCanvasRoutes(mux, mode, cfg.DataDir, cfg.WebDir, authSvc, memberEngine, yingceReg, yingceChannels, yingcePricing)
 	if _, err := registerYingceDramaStudioRoutes(mux, mode, cfg.DataDir, authSvc, collabHub, skillSvc, yingceTasks); err != nil {
@@ -3772,7 +3779,7 @@ func resolveLocalInstallerPath() string {
 
 func isPublicRoute(path string) bool {
 	switch path {
-	case "/api/v1/health", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/admin-setup", "/api/v1/auth/external-login",
+	case "/api/v1/health", "/api/v1/cut/ai/catalog", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/admin-setup", "/api/v1/auth/external-login",
 		"/api/v1/payment/qr",
 		// M25 read-only sanitized public catalog pricing & standalone-download policy (never opens /api/v1/admin/entitlement/*)
 		"/api/v1/entitlement/public-matrix",
