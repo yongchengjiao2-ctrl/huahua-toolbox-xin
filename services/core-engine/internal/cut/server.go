@@ -219,6 +219,14 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "private, max-age=3600")
 		http.ServeFile(w, r, m.Path)
 	})
+	api("GET /api/cut/projects/{id}/media/{mid}/info", func(w http.ResponseWriter, r *http.Request) {
+		d, err := s.E.MediaDetail(r.Context(), r.PathValue("id"), r.PathValue("mid"))
+		if err != nil {
+			fail(w, 404, errors.New("素材不存在"))
+			return
+		}
+		writeJSON(w, 200, d)
+	})
 	api("GET /api/cut/projects/{id}/media/{mid}/thumb", func(w http.ResponseWriter, r *http.Request) {
 		at, _ := strconv.ParseInt(r.URL.Query().Get("t"), 10, 64)
 		hgt, _ := strconv.Atoi(r.URL.Query().Get("h"))

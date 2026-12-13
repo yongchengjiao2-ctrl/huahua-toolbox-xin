@@ -5,6 +5,7 @@ import { timelineEnd, useCut } from "@/lib/store";
 import type { Clip, Project, Track } from "@/lib/types";
 import { tc, US } from "@/lib/util";
 import { animClamped, speedAt, srcAt } from "./anim";
+import { withAnim } from "./clipanim";
 import { gradeCss } from "./looks";
 import { drawText } from "./textdraw";
 
@@ -76,10 +77,65 @@ function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean) {
 }
 
 
-function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null, sw: number, sh: number, c: Clip, t: number, W: number, H: number, color?: string) {
+const BLEND: Record<string, GlobalCompositeOperation> = { multiply: "multiply", screen: "screen", overlay: "overlay", lighten: "lighten", darken: "darken", add: "lighter" };
+
+/** 锐化：canvas 没有原生锐化，用文档里的 SVG 卷积滤镜（强度分 10 档），与导出的 unsharp 接近 */
+function sharpenFilter(v: number): string {
+  const lvl = Math.max(1, Math.min(10, Math.round(v * 10)));
+  const id = `hh-sharpen-${lvl}`;
+  if (!document.getElementById(id)) {
+    let svg = document.getElementById("hh-fx-svg") as SVGSVGElement | null;
+    if (!svg) {
+      svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.id = "hh-fx-svg";
+      svg.setAttribute("width", "0");
+      svg.setAttribute("height", "0");
+      svg.style.position = "absolute";
+      document.body.appendChild(svg);
+    }
+    const a = (lvl / 10) * 0.6;
+    svg.insertAdjacentHTML("beforeend", `<filter id="${id}"><feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 ${-a} 0 ${-a} ${1 + 4 * a} ${-a} 0 ${-a} 0"/></filter>`);
+  }
+  return `url(#${id})`;
+}
+
+/** 暗角：与 FFmpeg vignette 同一条曲线（角度 = 0.2 + 0.9 × 强度，亮度 × cos⁴），按半对角线归一化 */
+function drawVignette(ctx: CanvasRenderingContext2D, w: number, h: number, v: number) {
+  const ang = 0.2 + v * 0.9;
+  const R = Math.hypot(w, h) / 2;
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
+  for (let i = 0; i <= 8; i++) {
+    const d = i / 8;
+    const f = Math.pow(Math.cos(Math.min(Math.PI / 2, ang * d)), 4);
+    g.addColorStop(d, `rgba(0,0,0,${(1 - f).toFixed(3)})`);
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+}
+
+function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null, sw0: number, sh0: number, c0: Clip, t: number, W: number, H: number, color?: string) {
+  const c = withAnim(c0); // 入场 / 出场 / 组合动画按关键帧求值，与导出一致
   const local = t - c.startUs;
   const kv = (p: string) => animClamped(c, p, local); // 关键帧
   const tr = { ...c.transform, x: kv("x"), y: kv("y"), scale: kv("scale"), rotation: kv("rotation"), opacity: kv("opacity") };
+  // 裁剪：源矩形
+  const cr = src && c.crop ? c.crop : null;
+  const sx = cr ? sw0 * cr.l : 0, sy = cr ? sh0 * cr.t : 0;
+  const sw = cr ? sw0 * (1 - cr.l - cr.r) : sw0, sh = cr ? sh0 * (1 - cr.t - cr.b) : sh0;
+  // 背景填充：铺在片段下面，盖满画布
+  const bg = c.background;
+  if (bg && c.kind !== "solid") {
+    ctx.save();
+    if (bg.kind === "color") {
+      ctx.fillStyle = bg.color || "#000";
+      ctx.fillRect(0, 0, W, H);
+    } else if (src && sw && sh) {
+      const k = Math.max(W / sw, H / sh);
+      ctx.filter = `blur(${((bg.blur ?? 0.5) * H) / 20}px)`;
+      ctx.drawImage(src, sx, sy, sw, sh, (W - sw * k) / 2, (H - sh * k) / 2, sw * k, sh * k);
+    }
+    ctx.restore();
+  }
   ctx.save();
   let alpha = tr.opacity;
   let extraScale = 1;
@@ -99,7 +155,9 @@ function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null
   if (fx.has("pulse")) extraScale *= 1 + 0.04 * Math.abs(Math.sin((t / US) * Math.PI * 2));
   if (fx.has("shake")) jitter = Math.max(jitter, 0.012);
   ctx.globalAlpha = alpha;
+  if (c.blend && BLEND[c.blend]) ctx.globalCompositeOperation = BLEND[c.blend];
   const filters = [gradeCss(c.grade)];
+  if (c.grade?.sharpen) filters.push(sharpenFilter(c.grade.sharpen));
   if (fx.has("blur")) filters.push("blur(6px)");
   ctx.filter = filters.filter(Boolean).join(" ") || "none";
   if (wipe !== null) {
@@ -114,22 +172,33 @@ function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null
   ctx.rotate((tr.rotation * Math.PI) / 180);
   const fit = src && sw && sh ? Math.min(W / sw, H / sh) : 1;
   const s = fit * tr.scale * extraScale;
-  ctx.scale(tr.flipX ? -s : s, s);
+  ctx.scale(tr.flipX ? -s : s, tr.flipY ? -s : s);
   if (fx.has("glow")) {
     ctx.shadowColor = "rgba(255,95,162,0.9)";
     ctx.shadowBlur = 40;
   }
   if (src && sw) {
-    ctx.drawImage(src, -sw / 2, -sh / 2, sw, sh);
+    ctx.drawImage(src, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
     if (fx.has("rgb")) {
       ctx.globalCompositeOperation = "lighter";
       ctx.globalAlpha = alpha * 0.35;
-      ctx.drawImage(src, -sw / 2 + 6 / s, -sh / 2, sw, sh);
+      ctx.drawImage(src, sx, sy, sw, sh, -sw / 2 + 6 / s, -sh / 2, sw, sh);
       ctx.globalCompositeOperation = "source-over";
+    }
+    if (c.grade?.vignette) {
+      ctx.filter = "none";
+      ctx.shadowColor = "transparent";
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = alpha;
+      drawVignette(ctx, sw, sh, c.grade.vignette);
     }
   } else if (color) {
     ctx.fillStyle = color;
     ctx.fillRect(-W / 2 / s, -H / 2 / s, W / s, H / s);
+    if (c.grade?.vignette) {
+      ctx.filter = "none";
+      drawVignette(ctx, W / s, H / s, c.grade.vignette);
+    }
   }
   ctx.restore();
   if (black) {

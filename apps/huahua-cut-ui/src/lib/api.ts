@@ -1,4 +1,4 @@
-import type { AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
+import type { AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, MediaDetail, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
 
 // 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
 const url = new URL(window.location.href);
@@ -36,6 +36,8 @@ export const api = {
   aiWrite: (prompt: string, template: string) => req<{ text: string; cost: number }>("POST", "/api/cut/ai/write", { prompt, template }),
   storage: () => req<StorageInfo>("GET", "/api/cut/storage"),
   clearCache: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-cache"),
+  /** 素材详细信息（ffprobe：编码、帧率、码率、大小、被引用次数） */
+  mediaInfo: (pid: string, mid: string) => req<MediaDetail>("GET", `/api/cut/projects/${pid}/media/${mid}/info`),
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
   deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
   open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),

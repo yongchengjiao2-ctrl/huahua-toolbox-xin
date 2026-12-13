@@ -639,6 +639,13 @@ func splitAt(t *Track, idx int, c *Clip, at int64) *Clip {
 	right.FadeInUs = 0
 	retime(c, 0, left)
 	c.FadeOutUs = 0
+	// 动画：入场留在左半，出场留在右半；组合动画两半各自保留
+	if c.Anim != nil && c.Anim.Combo == "" {
+		c.Anim.Out, c.Anim.OutUs = "", 0
+		right.Anim.In, right.Anim.InUs = "", 0
+		normalizeClipLook(c)
+		normalizeClipLook(right)
+	}
 	t.Clips = append(t.Clips[:idx+1], append([]*Clip{right}, t.Clips[idx+1:]...)...)
 	return right
 }
@@ -874,6 +881,7 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if c.Transition != nil && c.Transition.DurationUs <= 0 {
 		c.Transition.DurationUs = defaultTransitionDur.Load()
 	}
+	normalizeClipLook(c)
 	return &OpResult{ClipIDs: []string{c.ID}, TrackID: t.ID, AtUs: c.StartUs}, nil
 }
 
@@ -1050,4 +1058,87 @@ func abs64(v int64) int64 {
 		return -v
 	}
 	return v
+}
+
+var blendModes = map[string]bool{"": true, "normal": true, "multiply": true, "screen": true, "overlay": true, "lighten": true, "darken": true, "add": true}
+var voiceKinds = map[string]bool{"": true, "chipmunk": true, "deep": true, "robot": true, "echo": true}
+
+// normalizeClipLook 把画面 / 音频 / 动画的新参数收进合法范围，空值清成 nil，避免存一堆默认值。
+func normalizeClipLook(c *Clip) {
+	if c.Crop != nil {
+		cl := func(v float64) float64 { return math.Max(0, math.Min(0.9, v)) }
+		c.Crop.L, c.Crop.T, c.Crop.R, c.Crop.B = cl(c.Crop.L), cl(c.Crop.T), cl(c.Crop.R), cl(c.Crop.B)
+		if c.Crop.L+c.Crop.R > 0.9 {
+			c.Crop.R = 0.9 - c.Crop.L
+		}
+		if c.Crop.T+c.Crop.B > 0.9 {
+			c.Crop.B = 0.9 - c.Crop.T
+		}
+		if c.Crop.L == 0 && c.Crop.T == 0 && c.Crop.R == 0 && c.Crop.B == 0 {
+			c.Crop = nil
+		}
+	}
+	if !blendModes[c.Blend] {
+		c.Blend = ""
+	}
+	if c.Blend == "normal" {
+		c.Blend = ""
+	}
+	if b := c.Background; b != nil {
+		switch b.Kind {
+		case "blur":
+			if b.Blur <= 0 {
+				b.Blur = 0.5
+			}
+			b.Blur = math.Min(1, b.Blur)
+		case "color":
+			if b.Color == "" {
+				b.Color = "#000000"
+			}
+		default:
+			c.Background = nil
+		}
+	}
+	if g := c.Grade; g != nil {
+		g.Sharpen = math.Max(0, math.Min(1, g.Sharpen))
+		g.Vignette = math.Max(0, math.Min(1, g.Vignette))
+	}
+	if !voiceKinds[c.Voice] {
+		c.Voice = ""
+	}
+	if a := c.Anim; a != nil {
+		if _, ok := clipAnimIn[a.In]; !ok {
+			a.In = ""
+		}
+		if _, ok := clipAnimOut[a.Out]; !ok {
+			a.Out = ""
+		}
+		if _, ok := clipAnimCombo[a.Combo]; !ok {
+			a.Combo = ""
+		}
+		if a.Combo != "" { // 组合动画占满整段，与入场 / 出场互斥
+			a.In, a.Out = "", ""
+		}
+		if a.In == "" {
+			a.InUs = 0
+		} else if a.InUs <= 0 {
+			a.InUs = Second / 2
+		}
+		if a.Out == "" {
+			a.OutUs = 0
+		} else if a.OutUs <= 0 {
+			a.OutUs = Second / 2
+		}
+		if a.In == "" && a.Out == "" && a.Combo == "" {
+			c.Anim = nil
+		}
+	}
+	if c.Style != nil {
+		st := c.Style
+		st.ShadowBlur = math.Max(0, math.Min(1, st.ShadowBlur))
+		if st.LineHeight != 0 {
+			st.LineHeight = math.Max(0.8, math.Min(3, st.LineHeight))
+		}
+		st.Spacing = math.Max(-0.2, math.Min(1, st.Spacing))
+	}
 }

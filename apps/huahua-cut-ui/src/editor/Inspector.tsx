@@ -1,58 +1,89 @@
-import { Diamond, FlipHorizontal, MousePointerClick, RotateCcw } from "lucide-react";
+import {
+  AlignCenter, AlignLeft, AlignRight, Bold, Diamond, FlipHorizontal, FlipVertical, FolderOpen, Italic, Mic, MousePointerClick, Pause, RotateCcw, Snowflake, Trash2,
+} from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { api } from "@/lib/api";
+import { native } from "@/lib/native";
 import { findClip, useCut } from "@/lib/store";
-import type { Clip, RampPoint } from "@/lib/types";
+import type { Clip, ClipAnim, Grade, MediaDetail, RampPoint } from "@/lib/types";
 import { tc, US } from "@/lib/util";
 import { animClamped, EASES, normEase, normRampPoints, propKeys, RAMP_NAMES, RAMP_PRESETS } from "./anim";
-import { DEFAULT_GRADE, TEXT_PRESETS } from "./looks";
+import { ANIM_COMBO, ANIM_IN, ANIM_OUT } from "./clipanim";
+import { DEFAULT_GRADE, LOOKS, TEXT_PRESETS } from "./looks";
 
 function useSetClip(clip: Clip) {
   const apply = useCut((s) => s.apply);
   return (patch: Record<string, unknown>, label: string) => apply([{ type: "set_clip", args: { clipId: clip.id, patch } }], label);
 }
 
-/** 拖动时只改本地显示，松手才提交（一次拖动 = 一步撤销） */
-function Slider({ label, value, min, max, step = 0.01, fmt, onCommit, extra }: { label: string; value: number; min: number; max: number; step?: number; fmt?: (v: number) => string; onCommit: (v: number) => void; extra?: ReactNode }) {
+/** 拖动时只改本地显示，松手才提交（一次拖动 = 一步撤销）；双击数值复位 */
+function Slider({ label, value, min, max, step = 0.01, fmt, onCommit, extra, reset }: {
+  label: string; value: number; min: number; max: number; step?: number; fmt?: (v: number) => string; onCommit: (v: number) => void; extra?: ReactNode; reset?: number;
+}) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
   const commit = () => v !== value && onCommit(v);
+  const def = reset ?? (min < 0 ? 0 : min);
+  const fill = ((v - min) / (max - min)) * 100;
   return (
     <div className="field">
       <label>
         {label}
         {extra}
-        <em onDoubleClick={() => onCommit(min < 0 ? 0 : value)}>{fmt ? fmt(v) : v.toFixed(2)}</em>
+        <em title="双击复位" onDoubleClick={() => def !== value && onCommit(def)}>{fmt ? fmt(v) : v.toFixed(2)}</em>
       </label>
-      <input type="range" min={min} max={max} step={step} value={v} onChange={(e) => setV(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} />
+      <input type="range" min={min} max={max} step={step} value={v} style={{ "--fill": `${fill}%` } as React.CSSProperties}
+        onChange={(e) => setV(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} />
     </div>
+  );
+}
+
+function Toggle({ label, on, onChange, hint }: { label: string; on: boolean; onChange: (v: boolean) => void; hint?: string }) {
+  return (
+    <div className="field toggle-row">
+      <label>{label}{hint && <small>{hint}</small>}</label>
+      <button className={`switch ${on ? "on" : ""}`} role="switch" aria-checked={on} onClick={() => onChange(!on)}><i /></button>
+    </div>
+  );
+}
+
+function Section({ title, children, right }: { title: string; children: ReactNode; right?: ReactNode }) {
+  return (
+    <section className="insp-sec">
+      <div className="insp-sec-h"><span>{title}</span>{right}</div>
+      {children}
+    </section>
   );
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const signed = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 100)}`;
+const secs = (v: number) => `${v.toFixed(1)}s`;
 
-export function AdjustFields({ clip }: { clip: Clip }) {
-  const set = useSetClip(clip);
-  const g = { ...DEFAULT_GRADE, ...(clip.grade || {}) };
-  const keys: [keyof typeof g, string][] = [
-    ["exposure", "亮度"], ["contrast", "对比度"], ["saturation", "饱和度"], ["temperature", "色温"], ["tint", "色调"], ["highlights", "高光"], ["shadows", "阴影"],
-  ];
+const COLORS = ["#FFFFFF", "#000000", "#FF5FA2", "#A35BFF", "#22D3EE", "#FFB020", "#FFF04D", "#34D399", "#FB7185", "#60A5FA"];
+
+/** 色块 + 自定义取色；allowNone 时第一个是「无」 */
+function Swatches({ value, onPick, allowNone }: { value: string; onPick: (c: string) => void; allowNone?: boolean }) {
+  const v = (value || "").toUpperCase();
+  const hex = /^#[0-9A-F]{6}$/.test(v) ? v : "#FFFFFF";
   return (
-    <>
-      {g.look && <Slider label="滤镜强度" value={g.intensity} min={0} max={1} fmt={pct} onCommit={(v) => set({ grade: { ...g, intensity: v } }, "滤镜强度")} />}
-      {keys.map(([k, name]) => (
-        <Slider key={k} label={name} value={g[k] as number} min={-1} max={1} fmt={signed} onCommit={(v) => set({ grade: { ...g, [k]: v } }, name)} />
-      ))}
-      <button className="btn" onClick={() => set({ grade: DEFAULT_GRADE }, "重置调节")}><RotateCcw /> 重置</button>
-    </>
+    <div className="swatches">
+      {allowNone && <i className={`none ${!v ? "on" : ""}`} title="无" onClick={() => onPick("")} />}
+      {COLORS.map((c) => <i key={c} className={v === c ? "on" : ""} style={{ background: c }} onClick={() => onPick(c)} />)}
+      <label className={`pick ${v && !COLORS.includes(v) ? "on" : ""}`} title="自定义颜色" style={{ background: v && !COLORS.includes(v) ? v : undefined }}>
+        <input type="color" value={hex.toLowerCase()} onChange={(e) => onPick(e.target.value.toUpperCase())} />
+      </label>
+    </div>
   );
 }
+
+/* ───────────── 画面 ───────────── */
 
 /**
  * 可打关键帧的属性：显示播放头处的值；◆ 在播放头处添加 / 删除关键帧。
  * 属性已有关键帧时，拖动滑块 = 在播放头处写关键帧（已有则改值），否则改静态值。
  */
-function KeyedSlider({ clip, prop, label, min, max, step, fmt, onStatic }: { clip: Clip; prop: string; label: string; min: number; max: number; step?: number; fmt?: (v: number) => string; onStatic: (v: number) => void }) {
+function KeyedSlider({ clip, prop, label, min, max, step, fmt, onStatic, reset }: { clip: Clip; prop: string; label: string; min: number; max: number; step?: number; fmt?: (v: number) => string; onStatic: (v: number) => void; reset?: number }) {
   const apply = useCut((s) => s.apply);
   const playhead = useCut((s) => s.playheadUs);
   const fps = useCut((s) => s.project?.fps || 30);
@@ -82,52 +113,148 @@ function KeyedSlider({ clip, prop, label, min, max, step, fmt, onStatic }: { cli
     </span>
   );
   return (
-    <Slider label={label} value={value} min={min} max={max} step={step} fmt={fmt} extra={extra}
+    <Slider label={label} value={value} min={min} max={max} step={step} fmt={fmt} extra={extra} reset={reset}
       onCommit={(v) => (keys.length ? inRange && put(v) : onStatic(v))} />
   );
 }
 
 const VIS_PROPS = ["x", "y", "scale", "rotation", "opacity"];
+const BLENDS: [string, string][] = [["", "正常"], ["multiply", "正片叠底"], ["screen", "滤色"], ["overlay", "叠加"], ["lighten", "变亮"], ["darken", "变暗"], ["add", "线性减淡"]];
+const hasPicture = (c: Clip) => c.kind === "video" || c.kind === "image" || c.kind === "freeze";
 
 function PictureFields({ clip }: { clip: Clip }) {
   const set = useSetClip(clip);
   const t = clip.transform;
   const put = (k: string, v: unknown, label: string) => set({ transform: { ...t, [k]: v } }, label);
   const keyed = (clip.keyframes || []).some((k) => VIS_PROPS.includes(k.property));
+  const crop = clip.crop || { l: 0, t: 0, r: 0, b: 0 };
+  const putCrop = (k: keyof typeof crop, v: number) => set({ crop: { ...crop, [k]: v } }, "裁剪");
+  const bg = clip.background;
   return (
     <>
-      <KeyedSlider clip={clip} prop="scale" label="缩放" min={0.1} max={4} fmt={pct} onStatic={(v) => put("scale", v, "缩放")} />
-      <div className="row2">
-        <KeyedSlider clip={clip} prop="x" label="X" min={-1} max={1} fmt={signed} onStatic={(v) => put("x", v, "位置")} />
-        <KeyedSlider clip={clip} prop="y" label="Y" min={-1} max={1} fmt={signed} onStatic={(v) => put("y", v, "位置")} />
-      </div>
-      <KeyedSlider clip={clip} prop="rotation" label="旋转" min={-180} max={180} step={1} fmt={(v) => `${Math.round(v)}°`} onStatic={(v) => put("rotation", v, "旋转")} />
-      <KeyedSlider clip={clip} prop="opacity" label="不透明度" min={0} max={1} fmt={pct} onStatic={(v) => put("opacity", v, "不透明度")} />
-      <div style={{ display: "flex", gap: 8 }}>
-        <button className={`btn ${t.flipX ? "on" : ""}`} onClick={() => put("flipX", !t.flipX, "镜像")}><FlipHorizontal /> 镜像</button>
-        <button className="btn" onClick={() => set({ transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }, keyframes: (clip.keyframes || []).filter((k) => !VIS_PROPS.includes(k.property)) }, "重置画面")}><RotateCcw /> 重置</button>
-        {keyed && <button className="btn" title="清除画面关键帧" onClick={() => set({ keyframes: (clip.keyframes || []).filter((k) => !VIS_PROPS.includes(k.property)) }, "清除关键帧")}><Diamond /> 清除</button>}
-      </div>
-      {clip.kind === "solid" && (
-        <div className="field" style={{ marginTop: 14 }}>
-          <label>颜色</label>
-          <Swatches value={clip.color || "#000000"} onPick={(c) => set({ color: c }, "颜色")} />
+      <Section title="位置大小" right={keyed && <button className="link" title="清除画面关键帧" onClick={() => set({ keyframes: (clip.keyframes || []).filter((k) => !VIS_PROPS.includes(k.property)) }, "清除关键帧")}>清除关键帧</button>}>
+        <KeyedSlider clip={clip} prop="scale" label="缩放" min={0.1} max={4} fmt={pct} reset={1} onStatic={(v) => put("scale", v, "缩放")} />
+        <div className="row2">
+          <KeyedSlider clip={clip} prop="x" label="X" min={-1} max={1} fmt={signed} onStatic={(v) => put("x", v, "位置")} />
+          <KeyedSlider clip={clip} prop="y" label="Y" min={-1} max={1} fmt={signed} onStatic={(v) => put("y", v, "位置")} />
         </div>
+        <KeyedSlider clip={clip} prop="rotation" label="旋转" min={-180} max={180} step={1} fmt={(v) => `${Math.round(v)}°`} onStatic={(v) => put("rotation", v, "旋转")} />
+        <div className="btn-row">
+          <button className={`btn ${t.flipX ? "on" : ""}`} onClick={() => put("flipX", !t.flipX, "水平镜像")}><FlipHorizontal /> 水平</button>
+          <button className={`btn ${t.flipY ? "on" : ""}`} onClick={() => put("flipY", !t.flipY, "垂直翻转")}><FlipVertical /> 垂直</button>
+          <button className="btn" onClick={() => set({ transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: t.opacity }, keyframes: (clip.keyframes || []).filter((k) => !["x", "y", "scale", "rotation"].includes(k.property)) }, "重置位置")}><RotateCcw /> 重置</button>
+        </div>
+      </Section>
+      <Section title="混合">
+        <KeyedSlider clip={clip} prop="opacity" label="不透明度" min={0} max={1} fmt={pct} reset={1} onStatic={(v) => put("opacity", v, "不透明度")} />
+        <div className="field">
+          <label>混合模式</label>
+          <select className="sel" value={clip.blend || ""} onChange={(e) => set({ blend: e.target.value }, "混合模式")}>
+            {BLENDS.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+          </select>
+        </div>
+      </Section>
+      {hasPicture(clip) && (
+        <Section title="裁剪" right={clip.crop && <button className="link" onClick={() => set({ crop: null }, "取消裁剪")}>还原</button>}>
+          <div className="row2">
+            <Slider label="左" value={crop.l} min={0} max={0.9} fmt={pct} onCommit={(v) => putCrop("l", v)} />
+            <Slider label="右" value={crop.r} min={0} max={0.9} fmt={pct} onCommit={(v) => putCrop("r", v)} />
+            <Slider label="上" value={crop.t} min={0} max={0.9} fmt={pct} onCommit={(v) => putCrop("t", v)} />
+            <Slider label="下" value={crop.b} min={0} max={0.9} fmt={pct} onCommit={(v) => putCrop("b", v)} />
+          </div>
+        </Section>
+      )}
+      {hasPicture(clip) && (
+        <Section title="背景填充">
+          <div className="seg full">
+            {[["", "无"], ["blur", "模糊"], ["color", "颜色"]].map(([k, n]) => (
+              <button key={k} className={(bg?.kind || "") === k ? "on" : ""} onClick={() => set({ background: k ? { kind: k, ...(k === "blur" ? { blur: bg?.blur || 0.5 } : { color: bg?.color || "#000000" }) } : null }, "背景填充")}>{n}</button>
+            ))}
+          </div>
+          {bg?.kind === "blur" && <Slider label="模糊程度" value={bg.blur || 0.5} min={0.1} max={1} fmt={pct} onCommit={(v) => set({ background: { ...bg, blur: v } }, "背景模糊")} />}
+          {bg?.kind === "color" && <div className="field" style={{ marginTop: 10 }}><Swatches value={bg.color || "#000000"} onPick={(c) => set({ background: { ...bg, color: c || "#000000" } }, "背景颜色")} /></div>}
+          <p className="hint">画面没有铺满画布时，空出来的地方用模糊画面或纯色填满。</p>
+        </Section>
+      )}
+      {clip.kind === "solid" && (
+        <Section title="颜色">
+          <Swatches value={clip.color || "#000000"} onPick={(c) => set({ color: c || "#000000" }, "颜色")} />
+        </Section>
       )}
     </>
   );
 }
 
-function AudioFields({ clip }: { clip: Clip }) {
+/* ───────────── 调色 ───────────── */
+
+export function AdjustFields({ clip }: { clip: Clip }) {
   const set = useSetClip(clip);
+  const g: Grade = { ...DEFAULT_GRADE, ...(clip.grade || {}) };
+  const put = (patch: Partial<Grade>, label: string) => set({ grade: { ...g, ...patch } }, label);
+  const basic: [keyof Grade, string][] = [["exposure", "亮度"], ["contrast", "对比度"], ["saturation", "饱和度"]];
+  const color: [keyof Grade, string][] = [["temperature", "色温"], ["tint", "色调"]];
+  const tone: [keyof Grade, string][] = [["highlights", "高光"], ["shadows", "阴影"]];
+  const row = ([k, name]: [keyof Grade, string]) => <Slider key={k} label={name} value={(g[k] as number) || 0} min={-1} max={1} fmt={signed} onCommit={(v) => put({ [k]: v }, name)} />;
   return (
     <>
-      <KeyedSlider clip={clip} prop="volume" label="音量" min={0} max={2} fmt={(v) => `${Math.round(v * 100)}%`} onStatic={(v) => set({ volume: v }, "音量")} />
-      <Slider label="淡入" value={(clip.fadeInUs || 0) / US} min={0} max={5} step={0.1} fmt={(v) => `${v.toFixed(1)}s`} onCommit={(v) => set({ fadeInUs: Math.round(v * US) }, "淡入")} />
-      <Slider label="淡出" value={(clip.fadeOutUs || 0) / US} min={0} max={5} step={0.1} fmt={(v) => `${v.toFixed(1)}s`} onCommit={(v) => set({ fadeOutUs: Math.round(v * US) }, "淡出")} />
+      <Section title="滤镜">
+        <div className="look-grid">
+          <button className={`look ${!g.look ? "on" : ""}`} onClick={() => put({ look: "" }, "取消滤镜")}><i /><span>原图</span></button>
+          {LOOKS.map((l) => (
+            <button key={l.id} className={`look ${g.look === l.id ? "on" : ""}`} onClick={() => put({ look: l.id, intensity: g.look ? g.intensity : 1 }, `滤镜·${l.name}`)}>
+              <i style={{ filter: l.css }} /><span>{l.name}</span>
+            </button>
+          ))}
+        </div>
+        {g.look && <Slider label="滤镜强度" value={g.intensity} min={0} max={1} fmt={pct} reset={1} onCommit={(v) => put({ intensity: v }, "滤镜强度")} />}
+      </Section>
+      <Section title="基础">{basic.map(row)}</Section>
+      <Section title="色彩">{color.map(row)}</Section>
+      <Section title="明暗">{tone.map(row)}</Section>
+      <Section title="效果">
+        <Slider label="锐化" value={g.sharpen || 0} min={0} max={1} fmt={pct} onCommit={(v) => put({ sharpen: v }, "锐化")} />
+        <Slider label="暗角" value={g.vignette || 0} min={0} max={1} fmt={pct} onCommit={(v) => put({ vignette: v }, "暗角")} />
+      </Section>
+      <button className="btn" onClick={() => set({ grade: DEFAULT_GRADE }, "重置调色")}><RotateCcw /> 重置调色</button>
     </>
   );
 }
+
+/* ───────────── 音频 ───────────── */
+
+const VOICES: [string, string][] = [["", "原声"], ["chipmunk", "花栗鼠"], ["deep", "大叔"], ["robot", "机器人"], ["echo", "回声"]];
+
+function AudioFields({ clip }: { clip: Clip }) {
+  const set = useSetClip(clip);
+  const maxFade = Math.min(10, clip.durationUs / US / 2);
+  return (
+    <>
+      <Section title="音量">
+        <KeyedSlider clip={clip} prop="volume" label="音量" min={0} max={2} reset={1} fmt={(v) => `${Math.round(v * 100)}%`} onStatic={(v) => set({ volume: v }, "音量")} />
+        <div className="btn-row">
+          <button className={`btn ${clip.volume === 0 ? "on" : ""}`} onClick={() => set({ volume: clip.volume === 0 ? 1 : 0 }, clip.volume === 0 ? "取消静音" : "静音")}>{clip.volume === 0 ? "取消静音" : "静音"}</button>
+        </div>
+      </Section>
+      <Section title="淡入淡出">
+        <Slider label="淡入" value={(clip.fadeInUs || 0) / US} min={0} max={maxFade} step={0.1} fmt={secs} onCommit={(v) => set({ fadeInUs: Math.round(v * US) }, "淡入")} />
+        <Slider label="淡出" value={(clip.fadeOutUs || 0) / US} min={0} max={maxFade} step={0.1} fmt={secs} onCommit={(v) => set({ fadeOutUs: Math.round(v * US) }, "淡出")} />
+      </Section>
+      <Section title="声音处理" right={<span className="tag">导出生效</span>}>
+        <Toggle label="降噪" hint="去掉底噪、电流声" on={!!clip.denoise} onChange={(v) => set({ denoise: v }, "降噪")} />
+        <Toggle label="人声增强" hint="人声更清晰、更饱满" on={!!clip.enhance} onChange={(v) => set({ enhance: v }, "人声增强")} />
+        <div className="field">
+          <label>变声</label>
+          <div className="chip-grid">
+            {VOICES.map(([id, n]) => <button key={id} className={(clip.voice || "") === id ? "on" : ""} onClick={() => set({ voice: id }, `变声·${n}`)}>{n}</button>)}
+          </div>
+        </div>
+        <p className="hint">降噪、人声增强和变声在导出时处理，预览里听到的还是原声。</p>
+      </Section>
+    </>
+  );
+}
+
+/* ───────────── 变速 ───────────── */
 
 /** 曲线缩略图：横轴片段进度，纵轴速度（对数刻度，0.1x–10x） */
 function RampGlyph({ pts, w = 64, h = 26 }: { pts: RampPoint[]; w?: number; h?: number }) {
@@ -144,19 +271,22 @@ const SPEEDS = [0.5, 1, 1.5, 2, 3, 5];
 
 function SpeedFields({ clip }: { clip: Clip }) {
   const set = useSetClip(clip);
+  const apply = useCut((s) => s.apply);
+  const playhead = useCut((s) => s.playheadUs);
   const pts = normRampPoints(clip.ramp);
   const preset = pts ? clip.ramp?.preset || "custom" : "";
+  const canFreeze = clip.kind === "video";
+  const inside = playhead > clip.startUs && playhead < clip.startUs + clip.durationUs;
   return (
     <>
-      <div className="field">
-        <label>常规变速<em>{pts ? "曲线中" : `${clip.speed.toFixed(2)}x`}</em></label>
-        <div className="seg" style={{ width: "100%", justifyContent: "space-between" }}>
+      <Section title="常规变速">
+        <div className="seg full">
           {SPEEDS.map((s) => <button key={s} className={!pts && Math.abs(clip.speed - s) < 0.001 ? "on" : ""} onClick={() => set({ speed: s }, "变速")}>{s}x</button>)}
         </div>
-      </div>
-      <Slider label="倍速" value={clip.speed} min={0.1} max={10} step={0.05} fmt={(v) => `${v.toFixed(2)}x`} onCommit={(v) => set({ speed: v }, "变速")} />
-      <div className="field">
-        <label>曲线变速{pts && <em>平均 {clip.speed.toFixed(2)}x</em>}</label>
+        <Slider label="倍速" value={clip.speed} min={0.1} max={10} step={0.05} reset={1} fmt={(v) => `${v.toFixed(2)}x`} onCommit={(v) => set({ speed: v }, "变速")} />
+        <div className="kv"><span>变速后时长</span><b>{tc(clip.durationUs)}</b></div>
+      </Section>
+      <Section title="曲线变速" right={pts && <em className="note">平均 {clip.speed.toFixed(2)}x</em>}>
         <div className="ramp-grid">
           <button className={`ramp-card ${!pts ? "on" : ""}`} onClick={() => pts && set({ ramp: null, speed: 1 }, "取消曲线变速")}>
             <RampGlyph pts={[{ t: 0, speed: 1 }, { t: 1, speed: 1 }]} />
@@ -168,86 +298,313 @@ function SpeedFields({ clip }: { clip: Clip }) {
               <span>{r.name}</span>
             </button>
           ))}
-          {preset === "custom" && pts && (
-            <button className="ramp-card on"><RampGlyph pts={pts} /><span>自定义</span></button>
+          {preset === "custom" && pts && <button className="ramp-card on"><RampGlyph pts={pts} /><span>自定义</span></button>}
+        </div>
+      </Section>
+      <Section title="更多">
+        <div className="btn-row">
+          <button className={`btn ${clip.reversed ? "on" : ""}`} onClick={() => set({ reversed: !clip.reversed }, "倒放")}><RotateCcw /> 倒放</button>
+          {canFreeze && (
+            <button className="btn" disabled={!inside} title={inside ? "在播放头处插入 3 秒定格画面" : "把播放头移到片段内"}
+              onClick={() => apply([{ type: "freeze_frame", args: { clipId: clip.id, atUs: Math.round(playhead), durationUs: 3 * US } }], "定格")}>
+              <Snowflake /> 定格
+            </button>
           )}
         </div>
-      </div>
-      <div className="field">
-        <label>时长<em>{tc(clip.durationUs)}</em></label>
-      </div>
-      <button className={`btn ${clip.reversed ? "on" : ""}`} onClick={() => set({ reversed: !clip.reversed }, "倒放")}>倒放</button>
+      </Section>
     </>
   );
 }
 
-const COLORS = ["#FFFFFF", "#000000", "#FF5FA2", "#A35BFF", "#22D3EE", "#FFB020", "#FFF04D", "#34D399", "#FB7185", "#60A5FA"];
+/* ───────────── 动画 ───────────── */
 
-function Swatches({ value, onPick }: { value: string; onPick: (c: string) => void }) {
+function AnimGrid({ items, value, kind, onPick }: { items: { id: string; name: string }[]; value: string; kind: string; onPick: (id: string) => void }) {
   return (
-    <div className="swatches">
-      {COLORS.map((c) => <i key={c} className={value.toUpperCase() === c ? "on" : ""} style={{ background: c }} onClick={() => onPick(c)} />)}
+    <div className="anim-grid">
+      <button className={`anim-card ${!value ? "on" : ""}`} onClick={() => onPick("")}><i className="demo none" /><span>无</span></button>
+      {items.map((a) => (
+        <button key={a.id} className={`anim-card ${value === a.id ? "on" : ""}`} onClick={() => onPick(a.id)}>
+          <i className={`demo ${kind}-${a.id}`} /><span>{a.name}</span>
+        </button>
+      ))}
     </div>
   );
 }
 
+function AnimFields({ clip }: { clip: Clip }) {
+  const set = useSetClip(clip);
+  const a: ClipAnim = clip.anim || {};
+  const [tab, setTab] = useState<"in" | "out" | "combo">(a.combo ? "combo" : a.out && !a.in ? "out" : "in");
+  const durS = clip.durationUs / US;
+  const put = (patch: Partial<ClipAnim>, label: string) => set({ anim: { ...a, ...patch } }, label);
+  const pickIn = (id: string) => put({ in: id, combo: "", inUs: id ? a.inUs || Math.min(US / 2, clip.durationUs / 2) : 0 }, id ? "入场动画" : "取消入场动画");
+  const pickOut = (id: string) => put({ out: id, combo: "", outUs: id ? a.outUs || Math.min(US / 2, clip.durationUs / 2) : 0 }, id ? "出场动画" : "取消出场动画");
+  const pickCombo = (id: string) => put({ combo: id, in: "", out: "" }, id ? "组合动画" : "取消组合动画");
+  const maxIn = Math.max(0.1, Math.min(5, durS - (a.outUs || 0) / US));
+  const maxOut = Math.max(0.1, Math.min(5, durS - (a.inUs || 0) / US));
+  return (
+    <>
+      <div className="seg full">
+        {([["in", "入场", a.in], ["out", "出场", a.out], ["combo", "组合", a.combo]] as const).map(([k, n, v]) => (
+          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{n}{v ? " •" : ""}</button>
+        ))}
+      </div>
+      {tab === "in" && (
+        <>
+          <AnimGrid items={ANIM_IN} value={a.in || ""} kind="in" onPick={pickIn} />
+          {a.in && <Slider label="入场时长" value={(a.inUs || 0) / US} min={0.1} max={maxIn} step={0.1} fmt={secs} reset={0.5} onCommit={(v) => put({ inUs: Math.round(v * US) }, "入场时长")} />}
+        </>
+      )}
+      {tab === "out" && (
+        <>
+          <AnimGrid items={ANIM_OUT} value={a.out || ""} kind="out" onPick={pickOut} />
+          {a.out && <Slider label="出场时长" value={(a.outUs || 0) / US} min={0.1} max={maxOut} step={0.1} fmt={secs} reset={0.5} onCommit={(v) => put({ outUs: Math.round(v * US) }, "出场时长")} />}
+        </>
+      )}
+      {tab === "combo" && <AnimGrid items={ANIM_COMBO} value={a.combo || ""} kind="combo" onPick={pickCombo} />}
+      <p className="hint">{tab === "combo" ? "组合动画贯穿整个片段，会替换入场和出场动画。" : "同一属性上打了关键帧时，动画不再改动这个属性。"}</p>
+    </>
+  );
+}
+
+/* ───────────── 关键帧 ───────────── */
+
+const PROP_NAMES: Record<string, string> = { x: "位置 X", y: "位置 Y", scale: "缩放", rotation: "旋转", opacity: "不透明度", volume: "音量" };
+const fmtProp = (p: string, v: number) => (p === "rotation" ? `${Math.round(v)}°` : p === "x" || p === "y" ? signed(v) : pct(v));
+
+function KeyframeFields({ clip }: { clip: Clip }) {
+  const apply = useCut((s) => s.apply);
+  const seek = useCut((s) => s.seek);
+  const playhead = useCut((s) => s.playheadUs);
+  const fps = useCut((s) => s.project?.fps || 30);
+  const keys = clip.keyframes || [];
+  const props = [...new Set(keys.map((k) => k.property))].sort((a, b) => Object.keys(PROP_NAMES).indexOf(a) - Object.keys(PROP_NAMES).indexOf(b));
+  if (!keys.length) {
+    return (
+      <div className="empty-note">
+        <Diamond />
+        <p>这个片段还没有关键帧</p>
+        <small>在「画面」或「音频」里点参数旁边的 ◆，就会在播放头位置打一个关键帧。</small>
+      </div>
+    );
+  }
+  const local = playhead - clip.startUs;
+  return (
+    <>
+      {props.map((p) => {
+        const ks = keys.filter((k) => k.property === p).sort((a, b) => a.atUs - b.atUs);
+        return (
+          <Section key={p} title={`${PROP_NAMES[p] || p} · ${ks.length}`}
+            right={<button className="link" onClick={() => apply([{ type: "delete_keyframes", args: { clipId: clip.id, property: p } }], `清除${PROP_NAMES[p] || p}关键帧`)}>全部删除</button>}>
+            <div className="kf-list">
+              {ks.map((k) => (
+                <div key={k.atUs} className={`kf-item ${Math.abs(k.atUs - local) <= US / fps / 2 ? "on" : ""}`} onClick={() => seek(clip.startUs + k.atUs)}>
+                  <Diamond />
+                  <span className="t">{tc(k.atUs, fps)}</span>
+                  <b>{fmtProp(p, k.value)}</b>
+                  <span className="e">{EASES.find((e) => e.id === normEase(k.ease))?.name}</span>
+                  <button className="kf-btn" title="删除" onClick={(e) => { e.stopPropagation(); apply([{ type: "delete_keyframes", args: { clipId: clip.id, property: p, atUs: k.atUs } }], "删除关键帧"); }}><Trash2 /></button>
+                </div>
+              ))}
+            </div>
+          </Section>
+        );
+      })}
+      {clip.anim && <p className="hint">入场 / 出场 / 组合动画生成的运动不算在这里，去「动画」页修改。</p>}
+    </>
+  );
+}
+
+/* ───────────── 素材信息 ───────────── */
+
+const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
+const KIND_NAMES: Record<string, string> = { video: "视频", audio: "音频", image: "图片", freeze: "定格", solid: "色块", text: "文字", caption: "字幕" };
+
+function MediaFields({ clip }: { clip: Clip }) {
+  const pid = useCut((s) => s.project?.id);
+  const [d, setD] = useState<MediaDetail | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!pid || !clip.mediaId) return;
+    let live = true;
+    setD(null); setErr("");
+    api.mediaInfo(pid, clip.mediaId).then((x) => live && setD(x)).catch((e) => live && setErr(e.message));
+    return () => { live = false; };
+  }, [pid, clip.mediaId]);
+  if (!clip.mediaId) return <div className="empty-note"><p>这个片段没有引用素材文件</p></div>;
+  if (err) return <div className="empty-note"><p>{err}</p></div>;
+  if (!d) return <div className="empty-note"><p>读取中…</p></div>;
+  const rows: [string, ReactNode][] = [
+    ["类型", KIND_NAMES[d.kind] || d.kind],
+    ["分辨率", d.width ? `${d.width} × ${d.height}${d.rotate ? `（旋转 ${d.rotate}°）` : ""}` : ""],
+    ["帧率", d.fps ? `${+d.fps.toFixed(3)} fps` : ""],
+    ["时长", d.durationUs ? tc(d.durationUs) : ""],
+    ["视频编码", d.vcodec ? `${d.vcodec}${d.pixFmt ? ` · ${d.pixFmt}` : ""}` : ""],
+    ["音频编码", d.acodec ? `${d.acodec}${d.sampleRate ? ` · ${(d.sampleRate / 1000).toFixed(1)} kHz` : ""}${d.channels ? ` · ${d.channels === 1 ? "单声道" : d.channels === 2 ? "立体声" : `${d.channels} 声道`}` : ""}` : ""],
+    ["码率", d.bitRate ? `${(d.bitRate / 1e6).toFixed(2)} Mbps` : ""],
+    ["容器", d.container || ""],
+    ["文件大小", d.exists ? fmtBytes(d.sizeBytes) : <span className="bad">文件丢失</span>],
+    ["修改时间", d.modTime ? new Date(d.modTime).toLocaleString() : ""],
+    ["使用次数", `时间线上 ${d.uses} 处`],
+    ["来源", d.source === "ai" ? "AI 生成" : d.source || ""],
+  ];
+  return (
+    <>
+      <div className="media-head">
+        <b title={d.name}>{d.name}</b>
+        <small title={d.path}>{d.path}</small>
+        <div className="btn-row">
+          <button className="btn" disabled={!d.exists} onClick={() => native.revealPath(d.path)}><FolderOpen /> 打开所在位置</button>
+          <button className="btn" onClick={() => native.copy(d.path)}>复制路径</button>
+        </div>
+      </div>
+      <div className="kv-list">
+        {rows.filter(([, v]) => v !== "").map(([k, v]) => <div className="kv" key={k}><span>{k}</span><b>{v}</b></div>)}
+      </div>
+    </>
+  );
+}
+
+/* ───────────── 文字 ───────────── */
+
+const FONTS: [string, string][] = [["", "默认"], ["Microsoft YaHei UI", "微软雅黑"], ["SimHei", "黑体"], ["SimSun", "宋体"], ["KaiTi", "楷体"], ["FangSong", "仿宋"], ["STXingkai", "行楷"], ["Arial", "Arial"], ["Georgia", "Georgia"], ["Impact", "Impact"]];
+const TTS_VOICES: [string, string][] = [["", "默认"], ["nova", "温柔女声"], ["shimmer", "活力女声"], ["alloy", "中性"], ["onyx", "沉稳男声"], ["echo", "清亮男声"], ["fable", "讲故事"]];
+
+/** 用 8 向阴影模拟描边：小字号下 -webkit-text-stroke 会把字吃掉 */
+const ring = (c: string) => [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1.4], [0, 1.4], [-1.4, 0], [1.4, 0]].map(([x, y]) => `${x}px ${y}px 0 ${c}`).join(",");
+
 function TextFields({ clip }: { clip: Clip }) {
   const set = useSetClip(clip);
+  const catalog = useCut((s) => s.catalog);
+  const runAI = useCut((s) => s.runAI);
+  const loggedIn = useCut((s) => s.cloud.loggedIn);
   const [text, setText] = useState(clip.text || "");
+  const [voice, setVoice] = useState("");
+  const [busy, setBusy] = useState(false);
   useEffect(() => setText(clip.text || ""), [clip.id, clip.text]);
   const st = clip.style || { size: 0.055, color: "#FFFFFF" };
   const put = (k: string, v: unknown, label: string) => set({ style: { ...st, [k]: v } }, label);
+  const tts = catalog?.capabilities.find((c) => c.id === "tts");
+  const svc = tts?.services.find((s) => s.available && s.default) || tts?.services.find((s) => s.available);
+  const speak = async () => {
+    const s = useCut.getState();
+    if (!svc) { s.toast("配音服务不可用", "err"); return; }
+    if (svc.cloud && !loggedIn) { s.setLoginOpen(true); return; }
+    setBusy(true);
+    await runAI("tts", svc.id, { text: clip.text || text, voice: voice || undefined, atUs: clip.startUs });
+    setBusy(false);
+  };
+  const align = st.align || "center";
   return (
     <>
       <div className="field">
         <textarea className="txt" value={text} onChange={(e) => setText(e.target.value)} onBlur={() => text !== clip.text && set({ text }, "改文字")} />
       </div>
-      <div className="field">
-        <label>预设</label>
-        <div className="preset-grid" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
+      <Section title="预设样式">
+        <div className="tpreset-grid">
           {TEXT_PRESETS.map((p) => (
-            <div key={p.name} className="preset" style={{ aspectRatio: "auto", height: 40, fontSize: 11 }} onClick={() => set({ style: { ...st, ...p.style } }, "花字")}>{p.name}</div>
+            <div key={p.name} className="tpreset" onClick={() => set({ style: { ...st, ...p.style } }, "花字")}
+              style={{ color: p.style.color, textShadow: p.style.stroke ? ring(p.style.stroke) : undefined, background: (p.style as any).background, fontWeight: p.style.bold ? 800 : 500 }}>
+              {p.name}
+            </div>
           ))}
         </div>
-      </div>
-      <Slider label="字号" value={st.size} min={0.02} max={0.2} step={0.002} fmt={(v) => `${Math.round(v * 1000)}`} onCommit={(v) => put("size", v, "字号")} />
-      <div className="field"><label>颜色</label><Swatches value={st.color} onPick={(c) => put("color", c, "颜色")} /></div>
-      <div className="field"><label>描边</label><Swatches value={st.stroke || ""} onPick={(c) => put("stroke", c, "描边")} /></div>
-      <div className="field">
-        <label>动画</label>
-        <div className="seg" style={{ flexWrap: "wrap" }}>
+      </Section>
+      <Section title="字体">
+        <div className="row2" style={{ gridTemplateColumns: "1fr auto", marginBottom: 12 }}>
+          <select className="sel" value={st.font || ""} onChange={(e) => put("font", e.target.value, "字体")}>
+            {FONTS.map(([f, n]) => <option key={f} value={f} style={{ fontFamily: f || undefined }}>{n}</option>)}
+          </select>
+          <div className="btn-row tight">
+            <button className={`btn icon ${st.bold ? "on" : ""}`} title="加粗" onClick={() => put("bold", !st.bold, "加粗")}><Bold /></button>
+            <button className={`btn icon ${st.italic ? "on" : ""}`} title="斜体" onClick={() => put("italic", !st.italic, "斜体")}><Italic /></button>
+            {([["left", AlignLeft], ["center", AlignCenter], ["right", AlignRight]] as const).map(([k, Icon]) => (
+              <button key={k} className={`btn icon ${align === k ? "on" : ""}`} title={k === "left" ? "左对齐" : k === "right" ? "右对齐" : "居中"} onClick={() => put("align", k, "对齐")}><Icon /></button>
+            ))}
+          </div>
+        </div>
+        <Slider label="字号" value={st.size} min={0.02} max={0.2} step={0.002} reset={0.055} fmt={(v) => `${Math.round(v * 1000)}`} onCommit={(v) => put("size", v, "字号")} />
+        <div className="row2">
+          <Slider label="字间距" value={st.letterSpacing || 0} min={-0.2} max={1} step={0.01} fmt={signed} onCommit={(v) => put("letterSpacing", v, "字间距")} />
+          <Slider label="行间距" value={st.lineHeight || 1.25} min={0.8} max={3} step={0.05} reset={1.25} fmt={(v) => `${v.toFixed(2)}`} onCommit={(v) => put("lineHeight", v, "行间距")} />
+        </div>
+      </Section>
+      <Section title="颜色"><Swatches value={st.color} onPick={(c) => put("color", c || "#FFFFFF", "颜色")} /></Section>
+      <Section title="描边">
+        <Swatches allowNone value={st.stroke || ""} onPick={(c) => set({ style: { ...st, stroke: c, strokeWidth: c ? st.strokeWidth || 0.12 : st.strokeWidth } }, "描边")} />
+        {st.stroke && <Slider label="粗细" value={st.strokeWidth || 0.12} min={0.02} max={0.4} reset={0.12} fmt={pct} onCommit={(v) => put("strokeWidth", v, "描边粗细")} />}
+      </Section>
+      <Section title="阴影">
+        <Swatches allowNone value={st.shadow || ""} onPick={(c) => put("shadow", c, "阴影")} />
+        {st.shadow && <Slider label="模糊" value={st.shadowBlur ?? 0.3} min={0} max={1} reset={0.3} fmt={pct} onCommit={(v) => put("shadowBlur", v, "阴影模糊")} />}
+      </Section>
+      <Section title="背景"><Swatches allowNone value={st.background && st.background.startsWith("#") ? st.background : st.background ? "#000000" : ""} onPick={(c) => put("background", c, "文字背景")} /></Section>
+      <Section title="文字动画">
+        <div className="chip-grid">
           {[["", "无"], ["pop", "弹出"], ["bounce", "弹跳"], ["fade", "渐显"], ["typewriter", "打字"], ["karaoke", "卡拉OK"]].map(([k, n]) => (
             <button key={k} className={(st.animation || "") === k ? "on" : ""} onClick={() => put("animation", k, "文字动画")}>{n}</button>
           ))}
         </div>
-      </div>
-      <button className={`btn ${st.bold ? "on" : ""}`} onClick={() => put("bold", !st.bold, "加粗")}>B 加粗</button>
+        {st.animation === "karaoke" && <div className="field" style={{ marginTop: 10 }}><label>高亮色</label><Swatches value={st.highlight || "#FF5FA2"} onPick={(c) => put("highlight", c || "#FF5FA2", "高亮色")} /></div>}
+      </Section>
+      <Section title="朗读" right={svc && <span className="tag">{svc.name}</span>}>
+        <div className="row2">
+          <select className="sel" value={voice} onChange={(e) => setVoice(e.target.value)}>
+            {TTS_VOICES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+          </select>
+          <button className="btn btn-glow" disabled={busy || !(clip.text || text).trim() || !svc} onClick={speak}>{busy ? <Pause /> : <Mic />} 文本朗读</button>
+        </div>
+        <p className="hint">生成的配音放在这段文字的起点，在音频轨上。</p>
+      </Section>
     </>
   );
 }
 
+/* ───────────── 外框 ───────────── */
+
 const TAB_SETS: Record<string, string[]> = {
-  video: ["画面", "音频", "变速", "调节"],
-  image: ["画面", "调节"],
-  freeze: ["画面", "调节"],
-  solid: ["画面"],
-  audio: ["音频", "变速"],
-  text: ["文本", "画面"],
-  caption: ["文本", "画面"],
+  video: ["画面", "调色", "音频", "变速", "动画", "关键帧", "素材"],
+  image: ["画面", "调色", "动画", "关键帧", "素材"],
+  freeze: ["画面", "调色", "动画", "关键帧", "素材"],
+  solid: ["画面", "调色", "动画", "关键帧"],
+  audio: ["音频", "变速", "关键帧", "素材"],
+  text: ["文字", "画面", "动画", "关键帧"],
+  caption: ["文字", "画面", "动画", "关键帧"],
 };
+
+function ClipHead({ clip }: { clip: Clip }) {
+  const fps = useCut((s) => s.project?.fps || 30);
+  const media = useCut((s) => (clip.mediaId ? s.project?.media.find((m) => m.id === clip.mediaId) : undefined));
+  const name = clip.name || media?.name || (clip.kind === "text" || clip.kind === "caption" ? (clip.text || "").slice(0, 16) : "") || KIND_NAMES[clip.kind] || clip.kind;
+  return (
+    <div className="insp-head">
+      <span className={`kind k-${clip.kind}`}>{KIND_NAMES[clip.kind] || clip.kind}</span>
+      <b title={name}>{name}</b>
+      <small>{tc(clip.startUs, fps)} · {tc(clip.durationUs, fps)}</small>
+    </div>
+  );
+}
 
 function ProjectInfo() {
   const p = useCut((s) => s.project)!;
   const keys: [string, string][] = [["Space", "播放"], ["Ctrl+B", "分割"], ["Q / W", "裁到播放头"], ["Delete", "删除"], ["Ctrl+Z", "撤销"], ["← →", "逐帧"], ["Ctrl+滚轮", "缩放"], ["Ctrl+E", "导出"]];
+  const clips = p.tracks.reduce((n, t) => n + t.clips.length, 0);
   return (
     <div className="panel-body">
-      <div className="placeholder" style={{ height: 120 }}><MousePointerClick /> 选中片段</div>
-      <div className="field"><label>画幅<em>{p.ratio} · {p.width}×{p.height}</em></label></div>
-      <div className="field"><label>帧率<em>{p.fps} fps</em></label></div>
-      <div className="subhead">快捷键</div>
-      {keys.map(([k, n]) => (
-        <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", color: "var(--text-2)" }}><span>{n}</span><span className="kbd">{k}</span></div>
-      ))}
+      <div className="placeholder" style={{ height: 110 }}><MousePointerClick /> 选中片段查看和修改参数</div>
+      <Section title="草稿">
+        <div className="kv-list">
+          <div className="kv"><span>名称</span><b>{p.name}</b></div>
+          <div className="kv"><span>画幅</span><b>{p.ratio} · {p.width}×{p.height}</b></div>
+          <div className="kv"><span>帧率</span><b>{p.fps} fps</b></div>
+          <div className="kv"><span>素材 / 片段</span><b>{p.media.length} / {clips}</b></div>
+        </div>
+      </Section>
+      <Section title="快捷键">
+        {keys.map(([k, n]) => (
+          <div key={k} className="kv"><span>{n}</span><span className="kbd">{k}</span></div>
+        ))}
+      </Section>
     </div>
   );
 }
@@ -259,24 +616,32 @@ export function Inspector() {
   const tabs = hit ? TAB_SETS[hit.clip.kind] || ["画面"] : [];
   const [tab, setTab] = useState("画面");
   const cur = tabs.includes(tab) ? tab : tabs[0];
+  const c = hit?.clip;
+  const dot = (t: string) =>
+    !!c && ((t === "动画" && !!c.anim) || (t === "关键帧" && !!c.keyframes?.length) || (t === "变速" && (c.speed !== 1 || !!c.ramp || !!c.reversed)) ||
+      (t === "调色" && !!c.grade && JSON.stringify({ ...DEFAULT_GRADE, ...c.grade }) !== JSON.stringify(DEFAULT_GRADE)) || (t === "音频" && (!!c.denoise || !!c.enhance || !!c.voice)));
   return (
-    <div className="panel">
-      {hit ? (
+    <div className="panel insp">
+      {c ? (
         <>
+          <ClipHead clip={c} />
           <div className="insp-tabs">
-            {tabs.map((t) => <button key={t} className={t === cur ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
+            {tabs.map((t) => <button key={t} className={t === cur ? "on" : ""} onClick={() => setTab(t)}>{t}{dot(t) && <i className="dot" />}</button>)}
           </div>
-          <div className="panel-body" key={hit.clip.id}>
-            {cur === "画面" && <PictureFields clip={hit.clip} />}
-            {cur === "音频" && <AudioFields clip={hit.clip} />}
-            {cur === "变速" && <SpeedFields clip={hit.clip} />}
-            {cur === "调节" && <AdjustFields clip={hit.clip} />}
-            {cur === "文本" && <TextFields clip={hit.clip} />}
+          <div className="panel-body" key={c.id + cur}>
+            {cur === "画面" && <PictureFields clip={c} />}
+            {cur === "调色" && <AdjustFields clip={c} />}
+            {cur === "音频" && <AudioFields clip={c} />}
+            {cur === "变速" && <SpeedFields clip={c} />}
+            {cur === "动画" && <AnimFields clip={c} />}
+            {cur === "关键帧" && <KeyframeFields clip={c} />}
+            {cur === "素材" && <MediaFields clip={c} />}
+            {cur === "文字" && <TextFields clip={c} />}
           </div>
         </>
       ) : (
         <>
-          <div className="panel-head"><b>{selection.length > 1 ? `已选 ${selection.length}` : "草稿"}</b></div>
+          <div className="panel-head"><b>{selection.length > 1 ? `已选 ${selection.length} 个片段` : "草稿"}</b></div>
           <ProjectInfo />
         </>
       )}

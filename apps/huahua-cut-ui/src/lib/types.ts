@@ -4,15 +4,27 @@ export interface Media {
   id: string; name: string; path: string; kind: "video" | "audio" | "image";
   durationUs: number; width?: number; height?: number; hasAudio: boolean; source?: string;
 }
-export interface Transform { x: number; y: number; scale: number; rotation: number; opacity: number; flipX?: boolean }
+/** 检查器「素材信息」 */
+export interface MediaDetail {
+  id: string; name: string; path: string; kind: string; exists: boolean; sizeBytes: number; modTime?: string; durationUs: number;
+  width?: number; height?: number; fps?: number; container?: string; vcodec?: string; pixFmt?: string; rotate?: number;
+  acodec?: string; sampleRate?: number; channels?: number; bitRate?: number; source?: string; uses: number;
+}
+export interface Transform { x: number; y: number; scale: number; rotation: number; opacity: number; flipX?: boolean; flipY?: boolean }
+/** 裁剪：四边各裁掉的比例 0..0.9 */
+export interface Crop { l: number; t: number; r: number; b: number }
+export interface Background { kind: "blur" | "color"; color?: string; blur?: number }
+/** 片段动画：入场 / 出场，或整段组合动画（互斥） */
+export interface ClipAnim { in?: string; inUs?: number; out?: string; outUs?: number; combo?: string }
 export interface Grade {
   look?: string; intensity: number; exposure: number; contrast: number; saturation: number;
-  temperature: number; tint: number; highlights: number; shadows: number;
+  temperature: number; tint: number; highlights: number; shadows: number; sharpen?: number; vignette?: number;
 }
 export interface Transition { kind: string; durationUs: number }
 export interface TextStyle {
   font?: string; size: number; color: string; stroke?: string; strokeWidth?: number; background?: string;
   bold?: boolean; align?: string; animation?: string; highlight?: string;
+  italic?: boolean; shadow?: string; shadowBlur?: number; lineHeight?: number; letterSpacing?: number;
 }
 export type KeyProp = "x" | "y" | "scale" | "rotation" | "opacity" | "volume";
 /** 关键帧：atUs 相对片段起点（时间线时间）；ease 作用于本帧到下一帧 */
@@ -26,6 +38,8 @@ export interface Clip {
   fadeInUs?: number; fadeOutUs?: number; transform: Transform; grade?: Grade; effects?: string[];
   transitionIn?: Transition; text?: string; style?: TextStyle; color?: string; linkedTo?: string;
   ramp?: SpeedRamp; keyframes?: Keyframe[];
+  crop?: Crop | null; blend?: string; background?: Background | null; anim?: ClipAnim | null;
+  denoise?: boolean; enhance?: boolean; voice?: string;
 }
 export interface Track { id: string; kind: TrackKind; name: string; main?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; clips: Clip[] }
 export interface Marker { id: string; atUs: number; label?: string; color?: string }

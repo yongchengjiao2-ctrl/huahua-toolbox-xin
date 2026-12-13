@@ -70,6 +70,32 @@ type Transform struct {
 	Rotation float64 `json:"rotation"` // 角度
 	Opacity  float64 `json:"opacity"`  // 0..1
 	FlipX    bool    `json:"flipX,omitempty"`
+	FlipY    bool    `json:"flipY,omitempty"`
+}
+
+// Crop 裁剪：四边各裁掉素材宽 / 高的比例（0..0.9），裁剪后再适配画布。
+type Crop struct {
+	L float64 `json:"l"`
+	T float64 `json:"t"`
+	R float64 `json:"r"`
+	B float64 `json:"b"`
+}
+
+// Background 背景填充：画面没铺满画布时，空出来的地方用模糊的自身画面或纯色填。
+type Background struct {
+	Kind  string  `json:"kind"`            // blur | color
+	Color string  `json:"color,omitempty"` // kind=color
+	Blur  float64 `json:"blur,omitempty"`  // kind=blur，0..1，默认 0.5
+}
+
+// ClipAnim 片段动画：入场 / 出场，或整段的组合动画（与入场出场互斥）。
+// 求值时展开成关键帧（见 anim.go animKeys），所以预览和导出与关键帧完全一致。
+type ClipAnim struct {
+	In    string `json:"in,omitempty"`
+	InUs  int64  `json:"inUs,omitempty"`
+	Out   string `json:"out,omitempty"`
+	OutUs int64  `json:"outUs,omitempty"`
+	Combo string `json:"combo,omitempty"`
 }
 
 type Grade struct {
@@ -82,6 +108,8 @@ type Grade struct {
 	Tint        float64 `json:"tint"`
 	Highlights  float64 `json:"highlights"`
 	Shadows     float64 `json:"shadows"`
+	Sharpen     float64 `json:"sharpen,omitempty"`  // 0..1
+	Vignette    float64 `json:"vignette,omitempty"` // 0..1
 }
 
 type Transition struct {
@@ -116,6 +144,11 @@ type TextStyle struct {
 	Align      string  `json:"align,omitempty"`     // left | center | right
 	Animation  string  `json:"animation,omitempty"` // pop | typewriter | fade | bounce | karaoke
 	Highlight  string  `json:"highlight,omitempty"` // 逐字高亮色
+	Italic     bool    `json:"italic,omitempty"`
+	Shadow     string  `json:"shadow,omitempty"`        // 阴影颜色
+	ShadowBlur float64 `json:"shadowBlur,omitempty"`    // 相对字号，0..1
+	LineHeight float64 `json:"lineHeight,omitempty"`    // 行距倍数，默认 1.25
+	Spacing    float64 `json:"letterSpacing,omitempty"` // 字距，相对字号，-0.2..1
 }
 
 // Keyframe 关键帧：AtUs 相对片段起点（时间线时间）。Ease 作用于从本帧到下一帧的这一段：
@@ -151,6 +184,13 @@ type Clip struct {
 	Color      string      `json:"color,omitempty"` // solid 色块
 	Keyframes  []Keyframe  `json:"keyframes,omitempty"`
 	LinkedTo   string      `json:"linkedTo,omitempty"` // 字幕 ↔ 对白片段
+	Crop       *Crop       `json:"crop,omitempty"`
+	Blend      string      `json:"blend,omitempty"` // normal | multiply | screen | overlay | lighten | darken | add
+	Background *Background `json:"background,omitempty"`
+	Anim       *ClipAnim   `json:"anim,omitempty"`
+	Denoise    bool        `json:"denoise,omitempty"` // 音频降噪
+	Enhance    bool        `json:"enhance,omitempty"` // 人声增强
+	Voice      string      `json:"voice,omitempty"`   // 变声：chipmunk | deep | robot | echo
 }
 
 func (c *Clip) EndUs() int64 { return c.StartUs + c.DurationUs }

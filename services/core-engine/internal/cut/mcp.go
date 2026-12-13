@@ -208,7 +208,11 @@ func mcpTools() []mcpTool {
 		opTool("freeze_frame", "定格", "在片段某点插入定格画面。",
 			map[string]any{"clipId": str("片段 ID"), "atUs": us("定格点（时间线时间）"), "durationUs": us("定格时长，默认 3 秒")}, "clipId"),
 		opTool("set_clip", "片段属性", "修改片段属性。patch 可含：speed(0.1-100)、reversed、volume(1=原声)、fadeInUs、fadeOutUs、"+
-			"transform{x,y,scale,rotation,opacity,flipX}、grade{look,intensity,exposure,contrast,saturation,temperature,tint,highlights,shadows}、"+
+			"transform{x,y,scale,rotation,opacity,flipX,flipY}、grade{look,intensity,exposure,contrast,saturation,temperature,tint,highlights,shadows,sharpen 0..1,vignette 0..1}、"+
+			"crop{l,t,r,b 各边裁掉的比例 0..0.9}、blend: normal|multiply|screen|overlay|lighten|darken|add、background{kind: blur|color, blur 0..1, color}（画面没铺满时的背景）、"+
+			"anim{in: fade_in|zoom_in|zoom_out|slide_left|slide_right|slide_up|slide_down|rotate_in|pop, inUs, out: fade_out|zoom_in|zoom_out|slide_left|slide_right|slide_up|slide_down|rotate_out, outUs, "+
+			"combo: zoom_slow|zoom_slow_out|pan_left|pan_right|swing|float（组合动画占满整段，与入场出场互斥）}、denoise、enhance（人声增强）、voice: chipmunk|deep|robot|echo（变声）、"+
+			"style 另含 italic、shadow、shadowBlur、lineHeight、letterSpacing、"+
 			"effects[]、transitionIn{kind: dissolve|fade_black|wipe_left|wipe_right|zoom|flash|glitch, durationUs}、text、style、color、name。"+
 			"曲线变速 ramp：{preset: montage(蒙太奇)|hero(英雄时刻)|bullet(子弹时间)|jump(跳接)|flash_in(闪进)|flash_out(闪出)} 或 {points:[{t:0..1,speed:0.1..10}]}（速度在点之间线性变化），"+
 			"设置后 speed 自动变为曲线平均速度、时长随之改变；ramp:null 或只改 speed 即取消曲线（仅视频 / 音频片段）。"+

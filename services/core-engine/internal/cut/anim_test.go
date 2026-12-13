@@ -168,7 +168,15 @@ func vectorClips() []*Clip {
 	rv := rampClip("montage", 3*Second)
 	rv.Reversed = true
 	cs := &Clip{ID: "s", Kind: "video", MediaID: "m", InUs: Second, DurationUs: 2 * Second, Speed: 2.5, Volume: 1, Transform: defaultTransform()}
-	return []*Clip{kf, r, rv, cs}
+	// 片段动画：入场 + 出场（透明度有用户关键帧，动画不改它），以及组合动画
+	an := &Clip{ID: "a", Kind: "video", MediaID: "m", DurationUs: 3 * Second, Speed: 1, Volume: 1, Transform: Transform{X: 0.2, Y: -0.1, Scale: 0.8, Rotation: 10, Opacity: 0.9},
+		Anim:      &ClipAnim{In: "rotate_in", InUs: 700000, Out: "slide_left", OutUs: 800000},
+		Keyframes: []Keyframe{{AtUs: Second, Property: "opacity", Value: 0.5}}}
+	pop := &Clip{ID: "p", Kind: "image", MediaID: "m", DurationUs: 2 * Second, Speed: 1, Volume: 1, Transform: defaultTransform(),
+		Anim: &ClipAnim{In: "pop", InUs: 600000, Out: "zoom_out", OutUs: 1900000}}
+	sw := &Clip{ID: "w", Kind: "image", MediaID: "m", DurationUs: 2300000, Speed: 1, Volume: 1, Transform: defaultTransform(), Anim: &ClipAnim{Combo: "swing"}}
+	pan := &Clip{ID: "n", Kind: "video", MediaID: "m", DurationUs: 4 * Second, Speed: 1, Volume: 1, Transform: defaultTransform(), Anim: &ClipAnim{Combo: "pan_right"}}
+	return []*Clip{kf, r, rv, cs, an, pop, sw, pan}
 }
 
 func TestAnimVectors(t *testing.T) {
@@ -178,7 +186,7 @@ func TestAnimVectors(t *testing.T) {
 		for k := int64(0); k <= 24; k++ {
 			local := c.DurationUs * k / 24
 			for _, prop := range KeyframeProps {
-				v.Samples = append(v.Samples, animSample{i, prop, local, AnimValue(c, prop, local)})
+				v.Samples = append(v.Samples, animSample{i, prop, local, AnimValue(withAnim(c), prop, local)})
 			}
 			v.Samples = append(v.Samples, animSample{i, "src", local, srcAt(c, float64(local))}, animSample{i, "speed", local, speedAt(c, float64(local))})
 		}

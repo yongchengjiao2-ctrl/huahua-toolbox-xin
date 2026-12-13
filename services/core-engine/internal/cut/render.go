@@ -622,6 +622,29 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		if srcW <= 0 || srcH <= 0 {
 			srcW, srcH = W, H
 		}
+		// 裁剪：按素材比例裁四边（预览用同样的源矩形）
+		if cr := c.Crop; cr != nil && c.Kind != "solid" {
+			cw0 := even(float64(srcW) * (1 - cr.L - cr.R))
+			ch0 := even(float64(srcH) * (1 - cr.T - cr.B))
+			chain = append(chain, fmt.Sprintf("crop=%d:%d:%d:%d", cw0, ch0, int(math.Round(float64(srcW)*cr.L)), int(math.Round(float64(srcH)*cr.T))))
+			srcW, srcH = cw0, ch0
+		}
+		// 背景填充：在片段下面先铺一层（模糊的自身画面 / 纯色），覆盖片段所在的时间
+		if bg := c.Background; bg != nil && c.Kind != "solid" {
+			bl := g.lbl("bg")
+			if bg.Kind == "color" {
+				g.add(fmt.Sprintf("color=c=0x%s:s=%dx%d:r=%d:d=%s,format=rgba,setpts=PTS+%s/TB[%s]", hexColor(bg.Color), W, H, fps, ff(span), ff(off), bl))
+			} else {
+				s1, s2 := g.lbl("s"), g.lbl("s")
+				g.add(strings.Join(chain, ",") + fmt.Sprintf(",split[%s][%s]", s1, s2))
+				g.add(fmt.Sprintf("[%s]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,gblur=sigma=%s,format=rgba,setpts=PTS+%s/TB[%s]",
+					s2, W, H, W, H, ff(bg.Blur*float64(H)/20), ff(off), bl))
+				chain = []string{fmt.Sprintf("[%s]null", s1)}
+			}
+			nx := g.lbl("c")
+			g.add(fmt.Sprintf("[%s][%s]overlay=0:0:format=rgb:eof_action=pass[%s]", cur, bl, nx))
+			cur = nx
+		}
 		tr := c.Transform
 		geoKF := hasKeys(c, "x", "y", "scale", "rotation")
 		opKF := hasKeys(c, "opacity")
@@ -648,7 +671,18 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 		if tr.FlipX {
 			chain = append(chain, "hflip")
 		}
+		if tr.FlipY {
+			chain = append(chain, "vflip")
+		}
 		chain = append(chain, gradeFilters(c.Grade)...)
+		if gr := c.Grade; gr != nil {
+			if gr.Sharpen > 0 && caps.Filters["unsharp"] {
+				chain = append(chain, fmt.Sprintf("unsharp=5:5:%s", ff(gr.Sharpen*1.5)), "format=rgba")
+			}
+			if gr.Vignette > 0 && caps.Filters["vignette"] {
+				chain = append(chain, fmt.Sprintf("vignette=angle=%s", ff(vignetteAngle(gr.Vignette))), "format=rgba")
+			}
+		}
 		fx := map[string]bool{}
 		for _, f := range c.Effects {
 			fx[f] = true
@@ -751,7 +785,7 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			d := math.Min(float64(tin.DurationUs)/1e6, span)
 			p1, p2, comp := g.lbl("p"), g.lbl("q"), g.lbl("o")
 			g.add(fmt.Sprintf("[%s]split[%s][%s]", cur, p1, p2))
-			g.add(fmt.Sprintf("[%s][%s]%s[%s]", p2, src, ovl, comp))
+			comp = composite(g, p2, src, ovl, c.Blend, caps)
 			pp, cc, nx := g.lbl("pp"), g.lbl("cc"), g.lbl("c")
 			g.add(fmt.Sprintf("[%s]trim=end=%s[%s]", p1, ff(off+d), pp))
 			g.add(fmt.Sprintf("[%s]trim=start=%s,setpts=PTS-STARTPTS[%s]", comp, ff(off), cc))
@@ -762,13 +796,46 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			g.add(fmt.Sprintf("[%s][%s]xfade=transition=%s:duration=%s:offset=%s[%s]", pp, cc, kind, ff(d), ff(off), nx))
 			cur = nx
 		} else {
-			nx := g.lbl("c")
-			g.add(fmt.Sprintf("[%s][%s]%s[%s]", cur, src, ovl, nx))
-			cur = nx
+			cur = composite(g, cur, src, ovl, c.Blend, caps)
 		}
 	}
 	g.add(fmt.Sprintf("[%s]trim=end_frame=%d,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[vout]", cur, seg.b-seg.a))
 	return g.String()
+}
+
+var blendFFmpeg = map[string]string{"multiply": "multiply", "screen": "screen", "overlay": "overlay", "lighten": "lighten", "darken": "darken", "add": "addition"}
+
+// composite 把片段画面叠到 base 上。普通模式直接 overlay；混合模式先把片段放到整幅透明画布上，
+// 与底图 blend，再用片段自身的透明度当遮罩叠回去（与预览 canvas 的 globalCompositeOperation 一致）。
+func composite(g *graph, base, src, ovl, blend string, caps *ffCaps) string {
+	mode := blendFFmpeg[blend]
+	nx := g.lbl("c")
+	if mode == "" || !caps.Filters["blend"] || !caps.Filters["alphamerge"] || !caps.Filters["alphaextract"] {
+		g.add(fmt.Sprintf("[%s][%s]%s[%s]", base, src, ovl, nx))
+		return nx
+	}
+	b0, b1, b2 := g.lbl("b"), g.lbl("b"), g.lbl("b")
+	clr, full, f1, f2, mask, bl, blm := g.lbl("z"), g.lbl("f"), g.lbl("f"), g.lbl("f"), g.lbl("m"), g.lbl("bl"), g.lbl("bm")
+	g.add(fmt.Sprintf("[%s]format=rgba,split=3[%s][%s][%s]", base, b0, b1, b2))
+	g.add(fmt.Sprintf("[%s]colorchannelmixer=aa=0[%s]", b1, clr))
+	g.add(fmt.Sprintf("[%s][%s]%s[%s]", clr, src, ovl, full))
+	g.add(fmt.Sprintf("[%s]format=rgba,split[%s][%s]", full, f1, f2))
+	g.add(fmt.Sprintf("[%s]alphaextract[%s]", f2, mask))
+	g.add(fmt.Sprintf("[%s][%s]blend=all_mode=%s,format=rgba[%s]", b0, f1, mode, bl))
+	g.add(fmt.Sprintf("[%s][%s]alphamerge[%s]", bl, mask, blm))
+	g.add(fmt.Sprintf("[%s][%s]overlay=0:0:format=rgb[%s]", b2, blm, nx))
+	return nx
+}
+
+// vignetteAngle 暗角强度 0..1 → FFmpeg vignette 的角度（越大越暗）。预览按同一强度画径向渐变。
+func vignetteAngle(v float64) float64 { return 0.2 + v*0.9 }
+
+func hexColor(c string) string {
+	col := strings.TrimPrefix(strings.TrimSpace(c), "#")
+	if len(col) != 6 {
+		return "000000"
+	}
+	return col
 }
 
 func rotateFilters(rot int) []string {
@@ -907,6 +974,7 @@ func audioGraph(clips []*audClip, totalSec float64) string {
 			chain = append(chain, atempoChain(speed)...)
 		}
 		chain = append(chain, "aresample=48000", "aformat=sample_fmts=fltp:channel_layouts=stereo")
+		chain = append(chain, voiceFilters(c)...)
 		if hasKeys(c, "volume") {
 			chain = append(chain, fmt.Sprintf("volume=volume=%s:eval=frame", fe(propExpr(c, "volume", "t", 1, 0))))
 		} else {
@@ -939,6 +1007,31 @@ func audioGraph(clips []*audClip, totalSec float64) string {
 	}
 	g.add(fmt.Sprintf("%samix=inputs=%d:duration=first:dropout_transition=0:normalize=0,atrim=duration=%s[aout]", b.String(), len(ins), ff(totalSec)))
 	return g.String()
+}
+
+// voiceFilters 降噪、人声增强、变声（输入已是 48k 立体声）。
+func voiceFilters(c *Clip) []string {
+	var out []string
+	if c.Denoise {
+		out = append(out, "afftdn=nf=-25")
+	}
+	if c.Enhance {
+		out = append(out, "highpass=f=80", "equalizer=f=3000:t=q:w=1:g=4", "acompressor=threshold=0.125:ratio=3:attack=5:release=80:makeup=1.5")
+	}
+	pitch := func(k float64) []string {
+		return []string{fmt.Sprintf("asetrate=%d", int(math.Round(48000*k))), "aresample=48000", "atempo=" + ff(1/k)}
+	}
+	switch c.Voice {
+	case "chipmunk":
+		out = append(out, pitch(1.4)...)
+	case "deep":
+		out = append(out, pitch(0.75)...)
+	case "robot":
+		out = append(out, "afftfilt=real='hypot(re,im)*sin(0)':imag='hypot(re,im)*cos(0)':win_size=512:overlap=0.75")
+	case "echo":
+		out = append(out, "aecho=0.8:0.88:60:0.4")
+	}
+	return out
 }
 
 // ---------- 准备：探测素材、预处理倒放 ----------
@@ -979,7 +1072,7 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 		for _, c := range t.Clips {
 			if c.Kind == "text" || c.Kind == "caption" || c.Kind == "solid" {
 				if c.Kind == "solid" && t.Kind == TrackVideo && !t.Hidden {
-					out.vis[c.ID] = &visClip{clip: c, info: &srcInfo{}}
+					out.vis[c.ID] = &visClip{clip: withAnim(c), info: &srcInfo{}}
 				}
 				continue
 			}
@@ -1014,7 +1107,7 @@ func (e *Engine) prepareRender(ctx context.Context, spec *RenderSpec, progress f
 			}
 			isVisual := t.Kind == TrackVideo && !t.Hidden && (c.Kind == "video" || c.Kind == "image" || c.Kind == "freeze") && (info.HasVideo || c.Kind == "image")
 			if isVisual {
-				out.vis[c.ID] = &visClip{clip: c, media: m, info: info, path: path, inUs: inUs, rev: rev}
+				out.vis[c.ID] = &visClip{clip: withAnim(c), media: m, info: info, path: path, inUs: inUs, rev: rev}
 			}
 			hearable := !t.Muted && info.HasAudio && c.Kind != "freeze" && c.Kind != "image" && (c.Volume > 0 || hasKeys(c, "volume")) &&
 				(t.Kind == TrackAudio || (t.Kind == TrackVideo && !t.Hidden && c.Kind == "video"))
