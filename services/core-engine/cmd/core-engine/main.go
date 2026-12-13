@@ -432,6 +432,8 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	}
 
 	editSvc, err := editing.NewService(editing.Config{
+		ExtractDialogue:    creation.RoughCutDialogues,
+		DecodeScript:       creation.DecodeScriptBytes,
 		DataDir:            cfg.DataDir,
 		Mode:               mode,
 		WorkspaceConfigDir: configDir,

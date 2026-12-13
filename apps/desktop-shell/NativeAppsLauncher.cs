@@ -696,6 +696,8 @@ namespace HuahuaToolboxV6
 
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
 
         public static string GetMusicDataRoot()
         {
@@ -907,7 +909,7 @@ namespace HuahuaToolboxV6
                 {
                     uint pid;
                     GetWindowThreadProcessId(hWnd, out pid);
-                    if (pids.Contains(pid) && GetWindow(hWnd, 4) == IntPtr.Zero && GetWindowTextLength(hWnd) > 0)
+                    if (pids.Contains(pid) && GetWindow(hWnd, 4) == IntPtr.Zero)
                     {
                         var caption = new StringBuilder(512);
                         GetWindowText(hWnd, caption, caption.Capacity);
@@ -917,7 +919,7 @@ namespace HuahuaToolboxV6
                             if (IsWindowVisible(hWnd)) ShowWindow(hWnd, SW_HIDE);
                             return true;
                         }
-                        if (title.IndexOf("DevTools",StringComparison.OrdinalIgnoreCase)>=0 || title.StartsWith("Lyric -",StringComparison.OrdinalIgnoreCase) || title == "桌面歌词") return true;
+                        if (title.Length == 0 || title.IndexOf("DevTools",StringComparison.OrdinalIgnoreCase)>=0 || title.StartsWith("Lyric -",StringComparison.OrdinalIgnoreCase) || title == "桌面歌词") return true;
                         LxWindowRect rect;
                         if (!GetWindowRect(hWnd, out rect)) return true;
                         long area = (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top);
@@ -932,6 +934,14 @@ namespace HuahuaToolboxV6
             if (main != IntPtr.Zero)
             {
                 ShowWindow(main, SW_RESTORE);
+                LxWindowRect bounds;
+                if (GetWindowRect(main, out bounds)) {
+                    var rect = Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+                    if (!Array.Exists(Screen.AllScreens, screen => screen.WorkingArea.IntersectsWith(rect))) {
+                        var area = Screen.PrimaryScreen.WorkingArea;
+                        SetWindowPos(main, IntPtr.Zero, area.Left + 24, area.Top + 24, 0, 0, 0x0001 | 0x0004);
+                    }
+                }
                 SetForegroundWindow(main);
                 shown = IsWindowVisible(main) && !IsIconic(main);
             }
@@ -1524,6 +1534,7 @@ namespace HuahuaToolboxV6
                     {
                         psi.Arguments = BuildLxMusicCliArgs(searchKeyword, deepLinkUrl);
                     }
+                    psi.CreateNoWindow = true;
                     ConfigureLxMusicEnv(psi, playerDir, dailyDir, sourceFile, searchKeyword, autoPlay);
 
                     using (Process launched = Process.Start(psi))

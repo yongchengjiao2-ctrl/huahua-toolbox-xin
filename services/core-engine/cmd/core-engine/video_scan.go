@@ -50,11 +50,12 @@ func detectVideoPlatform(raw string) videoPlatform {
 }
 
 type scannedEpisode struct {
-	Index       int     `json:"index"`
-	Title       string  `json:"title"`
-	URL         string  `json:"url"`
-	DurationSec float64 `json:"durationSec,omitempty"`
-	Thumbnail   string  `json:"thumbnail,omitempty"`
+	UnavailableReason string  `json:"unavailableReason,omitempty"`
+	Index             int     `json:"index"`
+	Title             string  `json:"title"`
+	URL               string  `json:"url"`
+	DurationSec       float64 `json:"durationSec,omitempty"`
+	Thumbnail         string  `json:"thumbnail,omitempty"`
 	// Direct marks a plain media address that is saved as-is instead of going through the downloader.
 	PlayURL       string `json:"playUrl,omitempty"`
 	MediaPlatform string `json:"mediaPlatform,omitempty"`

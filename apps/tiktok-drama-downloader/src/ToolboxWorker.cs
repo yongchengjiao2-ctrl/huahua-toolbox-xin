@@ -82,7 +82,9 @@ namespace TikTokDramaDownloader
                 }
             }
             _workerFile = _workerError = "";
-            if (!_catalogs.TryGetValue(link, out var catalog) || JsonUtil.GetInt(request, "episode") == 0)
+            int number = JsonUtil.GetInt(request, "episode");
+            if (!_catalogs.TryGetValue(link, out var catalog) || number == 0 ||
+                (platform == PlatformNames.Hongguo && (!catalog.Episodes.TryGetValue(number, out var cached) || cached.IsLocked)))
             {
                 catalog = await ReadCatalogFlowAsync(link, platform);
                 if (catalog == null || catalog.Episodes.Count == 0)
@@ -91,10 +93,9 @@ namespace TikTokDramaDownloader
                 _catalogs[link] = catalog;
                 while (_catalogOrder.Count > 200) _catalogs.Remove(_catalogOrder.Dequeue());
             }
-            int number = JsonUtil.GetInt(request, "episode");
             if (number == 0)
                 return new { title = catalog.Title, episodes = catalog.Episodes.Select(pair => new {
-                    index = pair.Key, title = pair.Value.Title, durationSec = pair.Value.Duration, thumbnail = pair.Value.CoverUrl
+                    index = pair.Key, title = pair.Value.Title, unavailableReason = pair.Value.IsLocked ? pair.Value.LockReason : "", durationSec = pair.Value.Duration, thumbnail = pair.Value.CoverUrl
                 }).ToArray() };
             if (!catalog.Episodes.TryGetValue(number, out var episode) || episode.IsLocked)
                 throw new InvalidOperationException(episode?.LockReason ?? "分集不可用，请重新扫描");

@@ -2674,9 +2674,28 @@ namespace TikTokDramaDownloader
                     }
                     else if (targetPlatform == PlatformNames.Hongguo)
                     {
+                        var session = new CookieContainer();
+                        var manager = _domesticWebView?.CoreWebView2?.CookieManager;
+                        if (manager != null)
+                        {
+                            foreach (var cookie in await manager.GetCookiesAsync(null))
+                            {
+                                var host = cookie.Domain.TrimStart('.');
+                                if (!new[] { "hongguoduanju.com", "novelquickapp.com" }.Any(domain =>
+                                    host.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
+                                    host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase))) continue;
+                                try
+                                {
+                                    var origin = new Uri("https://" + host + "/");
+                                    var value = new Cookie(cookie.Name, cookie.Value, cookie.Path) { Secure = true };
+                                    if (cookie.Domain.StartsWith(".")) value.Domain = cookie.Domain;
+                                    session.Add(origin, value);
+                                }
+                                catch (CookieException) { /* Skip malformed browser cookies. */ }
+                            }
+                        }
                         catalog = await Task.Run(() => HongguoEngine.ReadCatalogAsync(
-                            rawLink,
-                            cts.Token), cts.Token);
+                            rawLink, cts.Token, session), cts.Token);
                     }
                     else
                     {

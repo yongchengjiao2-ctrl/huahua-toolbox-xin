@@ -37,6 +37,7 @@ export function RoughCutPreview({
   );
   const [idx, setIdx] = useState(0);
   const [local, setLocal] = useState(0);
+  const [ratio,setRatio] = useState(9/16);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
   const pendingSeek = useRef<number | null>(null);
@@ -132,6 +133,8 @@ export function RoughCutPreview({
           playsInline
           onClick={toggle}
           onLoadedMetadata={(e) => {
+            const v = e.currentTarget;
+            if (v.videoHeight) setRatio(v.videoWidth/v.videoHeight);
             if (pendingSeek.current != null) {
               e.currentTarget.currentTime = pendingSeek.current;
               pendingSeek.current = null;
@@ -156,7 +159,7 @@ export function RoughCutPreview({
           }}
         />
         {cue && (
-          <div className={s.rcCaption}>
+          <div className={s.rcCaption} style={{width: `min(92%, ${92*ratio}cqh)`,fontSize:`min(22px, 7cqw, ${6.6*ratio}cqh)`}}>
             {cue.textZh && <div>{cue.textZh}</div>}
             {cue.textEn && <div className={s.rcCaptionEn}>{cue.textEn}</div>}
           </div>

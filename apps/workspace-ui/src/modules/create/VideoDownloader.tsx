@@ -74,6 +74,7 @@ function detectPlatform(link: string): PlatformKey {
 
 /* ------------------------------------------------------------------ 剧集 */
 interface Episode {
+  unavailableReason?: string;
   index: number;
   title: string;
   url: string;
@@ -260,7 +261,9 @@ export default function VideoDownloader(_props: ToolPageProps) {
       const res = await api.post<any>("/api/v1/creation/video/scan", { urls: links });
       const eps: Episode[] = Array.isArray(res?.episodes) ? res.episodes : [];
       setEpisodes(eps);
-      setPicked(new Set(eps.map((e) => e.index)));
+      const mismatch = eps.find(e => e.unavailableReason?.startsWith("分享指向"));
+      setPicked(new Set(mismatch ? [] : eps.filter(e => !e.unavailableReason).map(e => e.index)));
+      if (mismatch) setScanError(mismatch.unavailableReason || "");
       setScanPlatform(String(res?.platform?.label || ""));
       if (res?.seriesTitle && !dramaName) setDramaName(String(res.seriesTitle));
       const failed = (Array.isArray(res?.links) ? res.links : []).filter((l: any) => l?.error);
@@ -309,7 +312,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
       else next.add(idx);
       return next;
     });
-  const pickAll = () => setPicked(new Set(episodes.map((e) => e.index)));
+  const pickAll = () => setPicked(new Set(episodes.filter(e => !e.unavailableReason).map((e) => e.index)));
   const pickNone = () => setPicked(new Set());
   const applyRange = () => {
     const range = parseRange(rangeText, Math.max(...episodes.map((ep) => ep.index)));
@@ -542,7 +545,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
                   </span>
                   <div className={s.headTools}>
                     <button type="button" className={s.mini} onClick={pickAll}>
-                      全选
+                      {episodes.some(e => e.unavailableReason) ? "全选可用" : "全选"}
                     </button>
                     <button type="button" className={s.mini} onClick={pickNone}>
                       全不选
@@ -568,7 +571,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
                       type="button"
                       className={clsx(s.ep, picked.has(ep.index) && s.epOn)}
                       onClick={() => toggle(ep.index)}
-                      title={ep.title || ep.url}
+                      title={ep.unavailableReason || ep.title || ep.url}
                     >
                       <span className={s.epNo}>第 {pad2(ep.index)} 集</span>
                       <span className={s.epTitle}>{ep.title || "未命名"}</span>
@@ -628,7 +631,7 @@ export default function VideoDownloader(_props: ToolPageProps) {
                     onClick={() => it.savedPath && setPreviewIdx(it.index)}
                   >
                     <span className={s.qNo}>{pad2(it.index)}</span>
-                    <span className={s.qTitle}>{it.title || `第 ${it.index} 集`}</span>
+                    <span className={s.qTitle}>{it.title || `第 ${it.index} 集`}{it.status === "failed" && it.error && <span className={s.qReason}>{it.error}</span>}</span>
                     {it.status === "done" && <CheckCircle2 size={15} className={s.qDone} />}
                     {it.status === "failed" && (
                       <span className={s.qFail} title={it.error}>

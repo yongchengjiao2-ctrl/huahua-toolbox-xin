@@ -238,3 +238,51 @@ func TestVSRBatchRunner(t *testing.T) {
 		t.Fatalf("missing failure detail: %q", job.Message)
 	}
 }
+
+func TestVSREdgeExpansion(t *testing.T) {
+	n := 28
+	for _, p := range VSRPresets {
+		const key = "Main.SubtitleAreaDeviationPixel"
+		initial := p.Values[key]
+		if p.settings(&n)[key] != 28 || p.settings(nil)[key] != initial {
+			t.Fatal(p.ID)
+		}
+	}
+}
+
+func TestVSRRestoreErase(t *testing.T) {
+	if _, e := exec.LookPath("ffmpeg"); e != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	mem, _ := membership.NewEngine(dir)
+	svc, err := NewService(Config{DataDir: dir, Mode: "local", Membership: mem})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := filepath.Join(dir, "测试.mp4")
+	if b, e := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x180:d=1", "-f", "lavfi", "-i", "anullsrc=d=1", "-vf", "drawbox=x=100:y=132:w=120:h=10:color=white:t=fill", "-c:v", "libx264", "-c:a", "aac", input).CombinedOutput(); e != nil {
+		t.Fatalf("%v %s", e, b)
+	}
+	for _, method := range []string{"erase", "blur", "cover"} {
+		req := VSRRunRequest{Inputs: []string{input}, Method: method, Strength: "fine", Areas: []VSRArea{{X0: .25, Y0: .67, X1: .75, Y1: .86}}}
+		job, e := svc.StartVSRJob(req)
+		if e != nil {
+			t.Fatal(e)
+		}
+		deadline := time.Now().Add(30 * time.Second)
+		for job.State == "running" && time.Now().Before(deadline) {
+			time.Sleep(50 * time.Millisecond)
+			job = svc.VSRJobState()
+		}
+		if job.State != "done" {
+			t.Fatalf("%s: %+v", method, job)
+		}
+		if method == "erase" {
+			b, e := exec.Command("ffmpeg", "-v", "error", "-i", job.Items[0].Output, "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "-").Output()
+			if e != nil || len(b) != 320*180 || b[136*320+150] > 15 {
+				t.Fatal("subtitle still visible", e)
+			}
+		}
+	}
+}

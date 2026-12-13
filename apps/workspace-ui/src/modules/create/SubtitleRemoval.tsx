@@ -12,6 +12,7 @@ import v from "./vsr.module.css";
 /** 去字幕：添加视频 → 框选字幕位置 → 选择模式 → 开始。处理在后台进行，不弹出其他窗口。 */
 
 type Scene = "2d" | "3d";
+type Method = "ai" | "erase" | "blur" | "cover";
 type Speed = "fast" | "balanced" | "fine";
 type AreaMode = "bottom" | "full" | "custom";
 
@@ -87,6 +88,9 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
   const inShell = isInDesktopShell();
 
   const [scene, setScene] = useSessionState<Scene>("sub:vsrScene", "3d");
+  const [method, setMethod] = useSessionState<Method>("sub:methodV2", "ai");
+  const [expand, setExpand] = useSessionState<number>("sub:expand", -1);
+  const [quality, setQuality] = useSessionState<Speed>("sub:quality", "fine");
   const [speed, setSpeed] = useSessionState<Speed>("sub:vsrSpeed", "balanced");
   const [variant, setVariant] = useSessionState<string>("sub:vsrVariant", "auto");
   const [areaMode, setAreaMode] = useSessionState<AreaMode>("sub:areaMode", "bottom");
@@ -106,6 +110,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
   const installing = Boolean(install && ACTIVE_INSTALL.has(install.state));
   const running = job?.state === "running";
   const presetId = `${scene}-${speed}`;
+  const defaultExpand = speed === "fine" ? (scene === "2d" ? 20 : 15) : scene === "2d" && speed === "balanced" ? 15 : 10;
   const area: Area | null = areaMode === "full" ? null : areaMode === "bottom" ? BOTTOM_AREA : customArea;
 
   const refresh = useCallback(async () => {
@@ -214,12 +219,19 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
       toast.info("先添加视频");
       return;
     }
+    if (method !== "ai" && !area) {
+      toast.info("请先手动框选字幕区域");
+      return;
+    }
     setStarting(true);
     try {
       const r = await api.post<{ job: Job }>("/api/v1/creation/vsr/run", {
         inputs: files,
         outputDir,
-        presetId,
+        method,
+        strength: quality === "balanced" ? "standard" : quality,
+        presetId: method === "ai" ? presetId : undefined,
+        expandPixel: method === "ai" && expand >= 0 ? expand : undefined,
         areas: area ? [area] : [],
       });
       setJob(r.job);
@@ -265,7 +277,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
     );
   }
 
-  if (!ready) {
+  if (!ready && method === "ai") {
     const selectedDir = installDir.replace(/[\\/]+$/, "");
     const displayDir = selectedDir
       ? /[\\/]HuahuaComponents$/i.test(selectedDir) ? selectedDir : `${selectedDir}\\HuahuaComponents`
@@ -320,6 +332,9 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
                 <Button size="sm" variant="link" onClick={linkFolder}>
                   已下载过？选择所在文件夹
                 </Button>
+                <Button size="sm" variant="ghost" onClick={() => { setAreaMode("custom"); setMethod("erase"); }}>
+                  先用无痕擦除（仅需 FFmpeg）
+                </Button>
               </>
             ) : null}
           </div>
@@ -368,7 +383,7 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
               items={[
                 { value: "bottom", label: "底部字幕" },
                 { value: "custom", label: "手动框选" },
-                { value: "full", label: "全画面" },
+                ...(method === "ai" ? [{ value: "full" as const, label: "全画面" }] : []),
               ]}
             />
             {areaMode === "custom" && <span className={v.hint}>在画面上拖动框选字幕所在区域</span>}
@@ -377,6 +392,20 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
 
         {/* 右：设置与开始 */}
         <aside className={v.side}>
+          <div className={v.group}>
+            <span className={v.label}>修复方式</span>
+            <Select value={method} disabled={running} onChange={(event) => {
+              const value = event.target.value;
+              setMethod(value as Method);
+              if (value !== "ai" && areaMode !== "custom") setAreaMode("custom");
+            }} options={[
+              { value: "ai", label: "AI 修复" },
+              { value: "erase", label: "无痕擦除" },
+              { value: "blur", label: "柔化模糊" },
+              { value: "cover", label: "压暗遮挡" },
+            ]} />
+          </div>
+          {method === "ai" ? <>
           <div className={v.group}>
             <span className={v.label}>画面类型</span>
             <Segmented<Scene>
@@ -400,6 +429,23 @@ export default function SubtitleRemoval({ tool }: ToolPageProps) {
               ]}
             />
           </div>
+          <div className={v.group}>
+            <span className={v.label}>字幕边缘扩展</span>
+            <Segmented<string> value={String(expand)} onChange={x => setExpand(Number(x))}
+              items={[{ value: "-1", label: "自动" }, { value: "5", label: "5" },
+                { value: "20", label: "20" }, { value: "28", label: "28" }]} />
+            <span className={v.hint}>向外扩展 {expand < 0 ? defaultExpand : expand} 像素。描边有残留可调大，背景变糊可调小。</span>
+          </div>
+          </> : <>
+          <div className={v.group}>
+            <span className={v.label}>输出画质</span>
+            <Segmented<Speed> value={quality} onChange={setQuality} items={[
+              { value: "fast", label: "快速" }, { value: "balanced", label: "均衡" },
+              { value: "fine", label: "高画质" },
+            ]} />
+            <span className={v.hint}>{method === "erase" ? "适合静态或纯色背景。紧贴字幕和描边框选，选区会逐帧填补。" : "全程处理框选区域，建议紧贴字幕框选。"}</span>
+          </div>
+          </>}
           <div className={v.group}>
             <span className={v.label}>保存到</span>
             <div className={v.outRow}>

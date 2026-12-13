@@ -212,6 +212,12 @@ namespace TikTokDramaDownloader
                 if (PlatformRouter.DetectPlatform("看短剧《荒岛》 https://novelquickapp.com/s/CjmIWyUZWHw/") != PlatformNames.Hongguo ||
                     PlatformRouter.DetectPlatform("https://hongguoduanju.com/player/7693116491788454974") != PlatformNames.Hongguo)
                     throw new InvalidOperationException("Hongguo router detection failed");
+                var chapterIds = new System.Collections.Generic.List<string> { "first", "second", "third" };
+                if (HongguoEngine.ResolveShareEpisode(chapterIds, "second", 2) != 2 ||
+                    HongguoEngine.ResolveShareEpisode(chapterIds, "first", 2) != 0 ||
+                    HongguoEngine.ResolveShareEpisode(chapterIds, "unknown", 1) != 0 ||
+                    HongguoEngine.ResolveShareEpisode(chapterIds, "", 0) != 0)
+                    throw new InvalidOperationException("Hongguo shared episode identity check failed");
                 if (PlatformRouter.DetectPlatform("https://www.tiktok.com/shortdrama/episode/7693688345075635221/1") != PlatformNames.TikTok)
                     throw new InvalidOperationException("TikTok router detection failed");
                 if (XiaohongshuEngine.SanitizeJsUndefinedToNull("{\"a\":undefined,\"b\":\"undefined\"}") != "{\"a\":null,\"b\":\"undefined\"}")

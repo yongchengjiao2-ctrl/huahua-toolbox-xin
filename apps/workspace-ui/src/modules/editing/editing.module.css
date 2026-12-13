@@ -1394,6 +1394,8 @@
   gap: 8px;
 }
 .rcStage {
+  container-type: size;
+  width: 100%;
   position: relative;
   aspect-ratio: 16 / 9;
   max-height: 52vh;
@@ -1423,7 +1425,7 @@
   pointer-events: none;
 }
 .rcCaptionEn {
-  font-size: 0.78em;
+  font-size: 0.72em;
   font-weight: 500;
 }
 .rcFailed {

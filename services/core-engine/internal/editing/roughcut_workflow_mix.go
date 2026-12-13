@@ -27,7 +27,7 @@ import (
 // ============================================================================
 
 type RoughCutRequest struct {
-	Mode              string                        `json:"mode"`  // "domestic" | "overseas"
+	Mode              string                        `json:"mode"` // "domestic" | "overseas"
 	Title             string                        `json:"title"`
 	Ratio             string                        `json:"ratio"` // 9:16 | 16:9 | 4:5 | 1:1 | 4:3 | ...
 	AspectRatio       string                        `json:"aspectRatio,omitempty"`
@@ -168,6 +168,8 @@ func (s *Service) runDramaRoughCutInternal(
 					pm.DisplayPath = s.sandbox.DisplayPath(userID, full)
 					probedChapters = append(probedChapters, *pm)
 					totalMediaMs += pm.DurationUs / 1000
+				} else {
+					return nil, fmt.Errorf("无法读取原片 %s：%w", nm, pErr)
 				}
 			}
 		}
@@ -181,22 +183,50 @@ func (s *Service) runDramaRoughCutInternal(
 			return nil, fmt.Errorf("无法读取剧本文件: %w", err)
 		}
 		rawScript = string(b)
-	}
-	if mode == "overseas" && absChinesePath != "" {
-		if bZh, rErr := os.ReadFile(absChinesePath); rErr == nil && strings.TrimSpace(string(bZh)) != "" {
-			rawScript = rawScript + "\n" + string(bZh)
+		if s.decodeScript != nil {
+			rawScript, _, err = s.decodeScript(absScriptPath, b)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	if rawScript == "" && strings.ToLower(strings.TrimSpace(req.Engine)) != "python" {
 		return nil, errors.New("请提供 7.2 分镜剧本内容或选择中英双语稿文件")
 	}
 
-	extracted := Extract72Dialogues(rawScript, mode)
-	if len(extracted) == 0 && strings.ToLower(strings.TrimSpace(req.Engine)) != "python" {
+	extract := s.extractDialogue
+	if extract == nil {
+		extract = Extract72Dialogues
+	}
+	extracted := extract(rawScript, mode)
+	if mode == "overseas" && absChinesePath != "" {
+		b, e := os.ReadFile(absChinesePath)
+		if e != nil {
+			return nil, e
+		}
+		zh := string(b)
+		if s.decodeScript != nil {
+			zh, _, e = s.decodeScript(absChinesePath, b)
+			if e != nil {
+				return nil, e
+			}
+		}
+		translations := extract(zh, "domestic")
+		if len(translations) != len(extracted) {
+			return nil, fmt.Errorf("英文对白 %d 句，中文对照 %d 句，请先核对两份剧本", len(extracted), len(translations))
+		}
+		for i := range extracted {
+			extracted[i].TextZh = translations[i].TextZh
+		}
+	}
+	if len(extracted) == 0 && strings.ToLower(strings.TrimSpace(req.Engine)) != "python" && !req.InspectOnly {
 		return nil, errors.New("未从剧本中提取到有效角色对白（屏幕道具字与纯音效行已按规则排除）")
 	}
 
-	envTools := s.DiscoverEditingTools()
+	var envTools EditingToolsEnvironment
+	if !req.InspectOnly {
+		envTools = s.DiscoverEditingTools()
+	}
 	rcEnv := envTools.RoughCut
 
 	// InspectOnly: return real detected chapters, script extraction, and real audio VAD/ASR alignment (NEVER fake uniform timestamps!)
@@ -204,14 +234,9 @@ func (s *Service) runDramaRoughCutInternal(
 		cues := req.ASRCues
 		engineUsed := "asr_cues_align"
 		var logs []string
-		if len(cues) == 0 && len(probedChapters) > 0 {
-			vadCues, vadEng, vadLogs := s.buildRealSpeechCuesForChapters(ctx, probedChapters, envTools.SpeechVAD)
-			cues = vadCues
-			engineUsed = vadEng
-			logs = append(logs, vadLogs...)
-		} else if len(cues) == 0 {
+		if len(cues) == 0 {
 			engineUsed = "script_review"
-			logs = append(logs, "无音频素材可供语音定位，已将未定位对白放入待核对队列（绝不伪造均分时间轴）")
+			logs = append(logs, "预检仅提取对白，正式粗剪时逐词识别音频")
 		}
 		aligned, review := AlignRoughCutDialogues(extracted, cues, totalMediaMs, false)
 		sess := &RoughCutSession{
@@ -272,8 +297,29 @@ func (s *Service) runDramaRoughCutInternal(
 	}
 
 	// Priority 1: Real local Python FunASR Paraformer-ZH / Whisper engine (roughcut.py / overseas.py)
+	wordAligned := false
+	var wordTimes []ASRCue
+	var wordErr error
+	if !s.sandbox.IsServerMode() && len(req.ASRCues) == 0 && len(probedChapters) > 0 && len(extracted) > 0 {
+		if onProgress != nil {
+			onProgress(22, "逐词识别音频并核对剧本", "按原片顺序匹配台词，跨片段保留完整句子")
+		}
+		var cues []ASRCue
+		cues, wordErr = localWordCues(ctx, rcEnv, probedChapters, extracted, reqEngine)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if wordErr == nil {
+			aligned, review = AlignRoughCutDialogues(extracted, cues, totalMediaMs, false)
+			wordAligned = true
+			wordTimes = cues
+			engineUsed = "whisper_word_alignment"
+		} else {
+			logs = append(logs, wordErr.Error())
+		}
+	}
 	shouldTryPython := false
-	if !s.sandbox.IsServerMode() && len(req.ASRCues) == 0 && absMediaDir != "" && len(probedChapters) > 0 {
+	if !wordAligned && !s.sandbox.IsServerMode() && len(req.ASRCues) == 0 && absMediaDir != "" && len(probedChapters) > 0 {
 		if reqEngine == "python" {
 			if !rcEnv.Available {
 				return nil, fmt.Errorf("未检测到本机 Python 粗剪引擎 (%s)，请安装 tools/drama-roughcut 或切换到 FFmpeg 语音切分模式", rcEnv.Hint)
@@ -331,24 +377,25 @@ func (s *Service) runDramaRoughCutInternal(
 		}
 	}
 
-	// Priority 2: Explicit ASRCues OR Real Silero VAD / FFmpeg silencedetect audio speech segmentation (ZERO fake uniform timestamps!)
-	if !pythonSucceeded {
+	// Never assign voice-activity spans to script lines by ordinal position.
+	if !wordAligned && !pythonSucceeded {
 		cues := req.ASRCues
 		if len(cues) > 0 {
 			engineUsed = "asr_cues_align"
 		} else if len(probedChapters) > 0 {
-			if onProgress != nil {
-				onProgress(30, "执行真实音频语音分段定位…", "正在运行 Silero VAD / FFmpeg silencedetect 探测语音活动区间")
+			if wordErr != nil {
+				return nil, wordErr
 			}
-			vadCues, vadEng, vadLogs := s.buildRealSpeechCuesForChapters(ctx, probedChapters, envTools.SpeechVAD)
-			cues = vadCues
-			engineUsed = vadEng
-			logs = append(logs, vadLogs...)
+			return nil, errors.New("未取得可验证的语音识别结果，请检查识别组件")
 		} else {
 			engineUsed = "script_review"
 			logs = append(logs, "当前无视频音轨素材，未定位台词已保留在待核对列表（绝不按字数伪造时间轴）")
 		}
 		aligned, review = AlignRoughCutDialogues(extracted, cues, totalMediaMs, false)
+	}
+	aligned = shortCaptions(aligned, wordTimes)
+	if len(probedChapters) > 0 && len(aligned) == 0 && len(req.ASRCues) == 0 {
+		return nil, errors.New("未能匹配任何对白，请检查剧本语言、章节和语音模型，未生成空字幕草稿")
 	}
 	if onProgress != nil {
 		onProgress(80, "台词对齐完成，正在生成字幕…", fmt.Sprintf("已对齐 %d 条，待核对 %d 条", len(aligned), len(review)))
@@ -643,8 +690,8 @@ func (s *Service) runLocalPythonRoughCut(
 		// Run roughcut.py export stage for domestic mode so real Jianying drafts are produced!
 		if mode == "domestic" && resultDir == "" {
 			expJob := map[string]any{
-				"plan":            planFile,
-				"output":          outputDir,
+				"plan":             planFile,
+				"output":           outputDir,
 				"allow_unverified": true,
 			}
 			expJobFile := filepath.Join(workDir, "export_job.json")
@@ -762,7 +809,7 @@ func (s *Service) ResolveRoughCutReviewItem(userID string, req ResolveRoughCutRe
 	}
 
 	target.Resolved = true
-	sess.AlignedItems = append(sess.AlignedItems, AlignedDialogueItem{
+	sess.AlignedItems = append(sess.AlignedItems, shortCaptions([]AlignedDialogueItem{{
 		ID:         "aln_rev_" + strconv.Itoa(target.LineIndex),
 		LineIndex:  target.LineIndex,
 		ShotCode:   target.ShotCode,
@@ -772,7 +819,7 @@ func (s *Service) ResolveRoughCutReviewItem(userID string, req ResolveRoughCutRe
 		StartMs:    req.StartMs,
 		EndMs:      req.EndMs,
 		Confidence: 1.0,
-	})
+	}}, nil)...)
 	sort.Slice(sess.AlignedItems, func(i, j int) bool {
 		return sess.AlignedItems[i].StartMs < sess.AlignedItems[j].StartMs
 	})
@@ -810,7 +857,7 @@ func (s *Service) TransferRoughCutSession(userID, sessionID, exportDraftDir stri
 			probed = append(probed, *pm)
 		}
 	}
-	if len(sessCopy.Chapters) > 0 && len(probed) == 0 {
+	if len(probed) != len(sessCopy.Chapters) {
 		return nil, nil, fmt.Errorf("找不到章节原片，请确认素材文件夹没有移动或改名后重新粗剪")
 	}
 	return s.buildTimelineFromRoughCut(userID, &sessCopy, probed, true, exportDraftDir, 0, 0, nil)
@@ -873,13 +920,15 @@ func (s *Service) buildTimelineFromRoughCut(
 			}
 			_ = tl.SetClipTransition(c.ID, "闪黑", 300)
 		}
-		for _, item := range sess.AlignedItems {
+		for idx, item := range sess.AlignedItems {
 			stFrames := (item.StartMs * 30) / 1000
-			durFrames := ((item.EndMs - item.StartMs) * 30) / 1000
-			if durFrames < 5 {
-				durFrames = 15
+			durFrames := (item.EndMs*30)/1000 - stFrames
+			if durFrames < 1 {
+				durFrames = 1
 			}
-			_, _ = tl.UpsertCaption("cap_"+strconv.Itoa(item.LineIndex), stFrames, durFrames, item.TextZh, item.TextEn, "")
+			if _, err := tl.UpsertCaption("cap_"+strconv.Itoa(idx+1), stFrames, durFrames, item.TextZh, item.TextEn, ""); err != nil {
+				return nil, nil, err
+			}
 		}
 	} else if len(sess.AlignedItems) > 0 {
 		for idx, item := range sess.AlignedItems {
@@ -984,48 +1033,48 @@ func (s *Service) buildTimelineFromRoughCut(
 const WorkflowCheckpointFilename = "花花制作续作.json"
 
 type ProductionWorkflowRequest struct {
-	Title               string                        `json:"title"`
-	InputDir            string                        `json:"inputDir"`
-	ManualFirstEp       string                        `json:"manualFirstEp,omitempty"`
-	MakeSplit           bool                          `json:"makeSplit"`
-	SplitMode           string                        `json:"splitMode"`   // "firstTen" | "legacy"
-	FirstTenMin         int                           `json:"firstTenMin"` // 120 | 150
-	EpisodeCount        int                           `json:"episodeCount"`
-	SkipEpisodeCover    bool                          `json:"skipEpisodeCover"`
-	MakeCovers          bool                          `json:"makeCovers"`
-	UseExistingCovers   bool                          `json:"useExistingCovers"`
-	ExistingCoversDir   string                        `json:"existingCoversDir,omitempty"`
-	CoversOutputDir     string                        `json:"coversOutputDir,omitempty"`
-	SplitOutputDir      string                        `json:"splitOutputDir,omitempty"`
-	Trailer             bool                          `json:"trailer"`
-	TrailerMode         string                        `json:"trailerMode"` // "fixed" | "range"
-	TrailerMinSec       int                           `json:"trailerMinSec"`
-	TrailerMaxSec       int                           `json:"trailerMaxSec"`
-	TrailerCount        int                           `json:"trailerCount"`
-	TrailerRatio        string                        `json:"trailerRatio"` // BugFix #4: MUST preserve 16:9 | 9:16 | 4:5 | 1:1 | 3:4 | 4:3 | 21:9 | custom!
-	TrailerOutputDir    string                        `json:"trailerOutputDir,omitempty"`
-	Promote             bool                          `json:"promote"`
-	PromoteMode         string                        `json:"promoteMode"` // "fixed" | "range"
-	PromoteMinSec       int                           `json:"promoteMinSec"`
-	PromoteMaxSec       int                           `json:"promoteMaxSec"`
-	PromoteCount        int                           `json:"promoteCount"`
-	PromoteRatio        string                        `json:"promoteRatio"` // BugFix #4: MUST preserve all supported ratios!
-	PromoteOutputDir    string                        `json:"promoteOutputDir,omitempty"`
-	SplitRatio          string                        `json:"splitRatio"`
-	AspectRatio         string                        `json:"aspectRatio,omitempty"`  // M27 alias
-	CanvasWidth         int                           `json:"canvasWidth,omitempty"`  // M27 custom width
-	CanvasHeight        int                           `json:"canvasHeight,omitempty"` // M27 custom height
-	SubtitleStyle       *timeline.SubtitleStyleConfig `json:"styleConfig,omitempty"`  // M27 dual-line subtitle style
-	Quality2K           bool                          `json:"quality2k"`
-	ExportMP4           *bool                         `json:"exportMp4,omitempty"` // default true whenever real source videos & FFmpeg are present
+	Title             string                        `json:"title"`
+	InputDir          string                        `json:"inputDir"`
+	ManualFirstEp     string                        `json:"manualFirstEp,omitempty"`
+	MakeSplit         bool                          `json:"makeSplit"`
+	SplitMode         string                        `json:"splitMode"`   // "firstTen" | "legacy"
+	FirstTenMin       int                           `json:"firstTenMin"` // 120 | 150
+	EpisodeCount      int                           `json:"episodeCount"`
+	SkipEpisodeCover  bool                          `json:"skipEpisodeCover"`
+	MakeCovers        bool                          `json:"makeCovers"`
+	UseExistingCovers bool                          `json:"useExistingCovers"`
+	ExistingCoversDir string                        `json:"existingCoversDir,omitempty"`
+	CoversOutputDir   string                        `json:"coversOutputDir,omitempty"`
+	SplitOutputDir    string                        `json:"splitOutputDir,omitempty"`
+	Trailer           bool                          `json:"trailer"`
+	TrailerMode       string                        `json:"trailerMode"` // "fixed" | "range"
+	TrailerMinSec     int                           `json:"trailerMinSec"`
+	TrailerMaxSec     int                           `json:"trailerMaxSec"`
+	TrailerCount      int                           `json:"trailerCount"`
+	TrailerRatio      string                        `json:"trailerRatio"` // BugFix #4: MUST preserve 16:9 | 9:16 | 4:5 | 1:1 | 3:4 | 4:3 | 21:9 | custom!
+	TrailerOutputDir  string                        `json:"trailerOutputDir,omitempty"`
+	Promote           bool                          `json:"promote"`
+	PromoteMode       string                        `json:"promoteMode"` // "fixed" | "range"
+	PromoteMinSec     int                           `json:"promoteMinSec"`
+	PromoteMaxSec     int                           `json:"promoteMaxSec"`
+	PromoteCount      int                           `json:"promoteCount"`
+	PromoteRatio      string                        `json:"promoteRatio"` // BugFix #4: MUST preserve all supported ratios!
+	PromoteOutputDir  string                        `json:"promoteOutputDir,omitempty"`
+	SplitRatio        string                        `json:"splitRatio"`
+	AspectRatio       string                        `json:"aspectRatio,omitempty"`  // M27 alias
+	CanvasWidth       int                           `json:"canvasWidth,omitempty"`  // M27 custom width
+	CanvasHeight      int                           `json:"canvasHeight,omitempty"` // M27 custom height
+	SubtitleStyle     *timeline.SubtitleStyleConfig `json:"styleConfig,omitempty"`  // M27 dual-line subtitle style
+	Quality2K         bool                          `json:"quality2k"`
+	ExportMP4         *bool                         `json:"exportMp4,omitempty"` // default true whenever real source videos & FFmpeg are present
 	// ExportDraft=false：只要成片 MP4，不再为每集额外生成剪映草稿文件夹（仅在 MP4 已成功渲染时生效）
-	ExportDraft *bool `json:"exportDraft,omitempty"`
-	PSDTemplatePath     string                        `json:"psdTemplatePath,omitempty"`
-	PSDLayerName        string                        `json:"psdLayerName,omitempty"`
-	PhotoshopPath       string                        `json:"photoshopPath,omitempty"`
-	CoverDigits         int                           `json:"coverDigits,omitempty"`
-	Resume              bool                          `json:"resume"`
-	InterruptAfterSteps int                           `json:"interruptAfterSteps,omitempty"`
+	ExportDraft         *bool  `json:"exportDraft,omitempty"`
+	PSDTemplatePath     string `json:"psdTemplatePath,omitempty"`
+	PSDLayerName        string `json:"psdLayerName,omitempty"`
+	PhotoshopPath       string `json:"photoshopPath,omitempty"`
+	CoverDigits         int    `json:"coverDigits,omitempty"`
+	Resume              bool   `json:"resume"`
+	InterruptAfterSteps int    `json:"interruptAfterSteps,omitempty"`
 }
 
 type WorkflowStepItem struct {

@@ -88,3 +88,37 @@ test("changed channel pauses before any submission",async()=>{
   assert.equal((await e.call("status")).state,"paused");
   assert.equal(e.posts.length,0);
 });
+
+test("831 retries transient details and delivery once per missing material, keeps permanent errors", async () => {
+  const source = fs.readFileSync(require.resolve("../tools/831-extension/episode-content"),"utf8");
+  const faults = new Set([9,10,11]);
+  const saved = new Set();
+  let firstDelivery = true, permanent = false;
+  const env = {
+    URL, location:{pathname:"/video-storyboarding/683/storyboard/57556"},
+    getProjectId:()=>683, throwIfEpisodeDownloadCancelled(){}, setTimeout(fn){fn();},
+    async apiFetch(path,{id}) {
+      if (!id) return Array.from({length:26},(_,i)=>({id:i+1}));
+      if (faults.delete(id) || (permanent && id===11)) throw Error("timeout");
+      const length = id===5 ? 0 : id%3===0 ? 2 : 1;
+      return {id,videoUrls:Array.from({length},(_,j)=>({
+        type:1,status:2,videoUrl:"https://example.invalid/"+id+"/"+j
+      }))};
+    }
+  };
+  vm.runInNewContext(source.slice(source.indexOf("async function collectVideosByCurrentApi"),
+    source.indexOf("async function collectVideosByShotMaterialPanel")),env);
+  const result=await env.collectVideosByCurrentApi("test",async row=>{
+    if (row.sceneOrder===10 && firstDelivery) {firstDelivery=false;return {ok:false,error:"disk"};}
+    assert.ok(!saved.has(row.videoUrl));
+    saved.add(row.videoUrl);
+  },{});
+  assert.equal(result.complete,true);
+  assert.equal(result.videos.length,33);
+  assert.equal(saved.size,33);
+  permanent=true;
+  const failed=await env.collectVideosByCurrentApi("test",null,{});
+  assert.equal(failed.complete,false);
+  assert.deepEqual([...failed.failedShots],[11]);
+  assert.match(failed.failureReason,/timeout/);
+});

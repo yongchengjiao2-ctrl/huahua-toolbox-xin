@@ -1883,19 +1883,17 @@ namespace HuahuaToolboxV6
             var reply = new Dictionary<string, object> { { "type", "HUHUA_OUTPUT_FOLDER_RESULT" }, { "id", id } };
             try
             {
-                using (var picker = new FolderBrowserDialog())
                 {
-                    picker.Description = "选择 831 剧集下载位置。确认后，831 助手可在该文件夹中读写文件。";
-                    picker.ShowNewFolderButton = true;
-                    if (Directory.Exists(lastOutputFolder)) picker.SelectedPath = lastOutputFolder;
-                    if (picker.ShowDialog(FindForm()) == DialogResult.OK)
+                    var picker = NativeFileDialogs.PickFolder(FindForm(), "选择 831 剧集下载位置", lastOutputFolder);
+                    if (!picker.Ok && !picker.Cancelled) throw new IOException(picker.Error ?? "选择目录失败");
+                    if (picker.Ok && Directory.Exists(picker.Path))
                     {
                         // Send only the folder explicitly selected in native UI, never a path supplied by JS.
                         if (IsDisposed || source != assistantWebView.CoreWebView2 || !IsAssistantPopup(source.Source)) return;
                         var directory = source.Environment.CreateWebFileSystemDirectoryHandle(
-                            picker.SelectedPath, CoreWebView2FileSystemHandlePermission.ReadWrite);
+                            picker.Path, CoreWebView2FileSystemHandlePermission.ReadWrite);
                         source.PostWebMessageAsJson(JsonHelper.Serialize(reply), new List<object> { directory });
-                        lastOutputFolder = picker.SelectedPath;
+                        lastOutputFolder = picker.Path;
                         return;
                     }
                     reply["cancelled"] = true;

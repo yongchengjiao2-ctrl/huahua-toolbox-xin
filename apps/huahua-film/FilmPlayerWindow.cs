@@ -44,7 +44,7 @@ internal sealed class FilmPlayerWindow : Form
     private int episodePage, episodePageSize = 12, speedIndex = 1;
     private volatile int desiredVolume = 80;
     private readonly FilmSlider seek = new FilmSlider {CommitOnRelease=true,Timeline=true,Enabled=false}, volume = new FilmSlider { Value = .8f };
-    private readonly Button pause, boss, mini, full, close, minimize, previous, next, retry, mute;
+    private readonly Button maximize, pause, boss, mini, full, close, minimize, previous, next, retry, mute;
     private float volumeBeforeMute = .8f;
     private readonly Label compactHint = new Label { ForeColor = Muted, Font = new Font("Microsoft YaHei UI", 8) };
     private readonly Button speed;
@@ -68,13 +68,16 @@ internal sealed class FilmPlayerWindow : Form
     private Point lastCursorPosition;
     private DateTime cursorMovedAt = DateTime.UtcNow;
     private bool cursorHidden;
-    private readonly ContextMenuStrip videoMenu = new ContextMenuStrip { BackColor = Surface, ForeColor = Color.White, ShowImageMargin = false, Renderer=new FilmMenuRenderer(),Padding=new Padding(3),Font=new Font("Microsoft YaHei UI",9) };
+    private readonly ContextMenuStrip videoMenu = new ContextMenuStrip { BackColor = Surface, ForeColor = Color.White, ShowImageMargin = false, Renderer=new FilmMenuRenderer(),Padding=new Padding(6),Font=new Font("Microsoft YaHei UI",10) };
     private bool initialized, clickHeld, clickDragged;
     private Point clickOrigin, windowOrigin;
     private MouseButtons clickButton;
     private bool dismissClick;
     private FilmResizeGrip[] resizeGrips;
     private volatile bool closing, pointerInside = true, manuallyPaused, mediaLoaded;
+    private Point fullPointer;
+    private DateTime fullLastMove;
+    private bool restoreMaximized, fillScreen = true;
     private bool bossMode, miniMode, concealed, changingMode, fullScreen, hoverSuspended;
     private Rectangle normalBounds, standardBounds;
     private int playGeneration, ticks;
@@ -105,6 +108,8 @@ internal sealed class FilmPlayerWindow : Form
         logo.MouseDown += Drag; header.MouseDown += Drag; brand.MouseDown += Drag;
         mini = MakeIconButton("pip", "小窗播放", () => SetMiniMode()); header.Controls.Add(mini);
         boss = MakeIconButton("boss", "防老板模式：鼠标移出即隐藏", () => SetBossMode(!bossMode)); header.Controls.Add(boss);
+        maximize = MakeIconButton("fullscreen", "最大化 / 还原", () => WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized);
+        header.Controls.Add(maximize);
         minimize = MakeIconButton("minimize", "最小化", () => WindowState = FormWindowState.Minimized); close = MakeIconButton("close", "关闭", Close); ((FilmTransportButton)close).Danger = true; header.Controls.Add(minimize); header.Controls.Add(close);
         compactHint.SetBounds(12, 5, 325, 20); compactBar.Controls.Add(compactHint); compactHint.MouseDown += Drag; compactBar.MouseDown += Drag;
         var switchMode = MakeButton("切换模式", () => { if(bossMode) SetMiniMode(); else SetBossMode(true); }); switchMode.SetBounds(384, 1, 86, 28); switchMode.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -148,10 +153,14 @@ internal sealed class FilmPlayerWindow : Form
         WirePreview(seek);
         controls.Controls.AddRange(new Control[] { status, seek, pause, previous, next, time, mute, volume, speed, retry, theater, full });
         status.BackColor = time.BackColor = FilmTheme.Bar; seek.BackColor = volume.BackColor = FilmTheme.Bar;
-        var exitFull = MakeButton("退出全屏", () => { if(fullScreen) ToggleFullScreen(); }); exitFull.SetBounds(8, 7, 104, 34);
-        var fullMin = MakeButton("最小化", () => { if(fullScreen) ToggleFullScreen(); WindowState=FormWindowState.Minimized; }); fullMin.SetBounds(120,7,80,34);
-        var fullClose = MakeButton("关闭", Close); fullClose.SetBounds(208,7,70,34);
-        fullscreenActions.Controls.AddRange(new Control[]{exitFull,fullMin,fullClose}); Controls.Add(fullscreenActions);
+        var fit = MakeIconButton("theater", "完整画面 / 铺满", () => { fillScreen = !fillScreen; ApplyFullCrop(); });
+        var exitFull = MakeIconButton("fullscreen", "退出全屏", ToggleFullScreen);
+        var fullMin = MakeIconButton("minimize", "最小化", () => { if(fullScreen) ToggleFullScreen(); WindowState=FormWindowState.Minimized; });
+        var fullClose = MakeIconButton("close", "关闭", Close);
+        ((FilmTransportButton)fullClose).Danger = true;
+        int left=6;
+        foreach(var action in new[]{fit,exitFull,fullMin,fullClose}) { action.SetBounds(left,5,36,36); left+=40; }
+        fullscreenActions.Controls.AddRange(new Control[]{fit,exitFull,fullMin,fullClose}); Controls.Add(fullscreenActions);
         videoMenu.Items.Add("还原正常模式", null, (s,e) => SetBossMode(false));
         videoMenu.Items.Add("无边框小窗播放", null, (s,e) => SetMiniMode());
         videoMenu.Items.Add("防老板模式", null, (s,e) => SetBossMode(true));
@@ -162,9 +171,9 @@ internal sealed class FilmPlayerWindow : Form
         videoMenu.Items.Add("暂停 / 继续", null, (s,e)=>{manuallyPaused=!manuallyPaused;pause.Text=manuallyPaused?"▶ 继续":"Ⅱ 暂停";ApplyPlaybackState();});
         videoMenu.Items.Add("关闭播放器", null, (s,e)=>Close());
         videoMenu.Items.Add("返回选片 / 换源", null, (s,e)=>Close());
-        foreach(ToolStripItem menuEntry in videoMenu.Items)if(!(menuEntry is ToolStripSeparator))menuEntry.Padding=new Padding(4,2,8,2);
+        foreach(ToolStripItem menuEntry in videoMenu.Items)if(!(menuEntry is ToolStripSeparator))menuEntry.Padding=new Padding(12,7,22,7);
         opacityMenu.DropDown.Renderer=videoMenu.Renderer;opacityMenu.DropDown.BackColor=Surface;opacityMenu.DropDown.ForeColor=Color.White;
-        foreach(ToolStripItem menuEntry in opacityMenu.DropDownItems){menuEntry.Padding=new Padding(4,2,8,2);menuEntry.ForeColor=Color.White;}
+        foreach(ToolStripItem menuEntry in opacityMenu.DropDownItems){menuEntry.Padding=new Padding(12,7,22,7);menuEntry.ForeColor=Color.White;}
         videoMenu.Closed+=(sender,e)=>{if(e.CloseReason==ToolStripDropDownCloseReason.AppClicked){dismissClick=true;clickHeld=false;}};
         videoMenu.Opening+=delegate{DismissPreview();videoMenu.Items[0].Enabled=bossMode||miniMode;videoMenu.Items[5].Text=manuallyPaused?"继续播放":"暂停播放";};
         Resize += delegate { DismissPreview();LayoutPlayer(); if (bossMode && WindowState == FormWindowState.Minimized) { hoverSuspended = true; Conceal(); } };
@@ -190,7 +199,7 @@ internal sealed class FilmPlayerWindow : Form
                 await initialization;if(closing)return;VlcViewBinding.Attach(view,player);
                 vlc.Log += (sender,e) => { if(e.Level==LogLevel.Error)nativeError=e.Message; };
                 player.Buffering += (sender,e) => { int generation=playGeneration;float value=e.Cache;Ui(()=>{if(generation==playGeneration&&!playbackFailed)bufferPercent=Math.Max(0,Math.Min(100,value));}); };
-                player.Playing += delegate { Ui(()=>{QueuePlayer(ApplyAudioSettings);if (!pointerInside || manuallyPaused) ApplyPlaybackState();}); };
+                player.Playing += delegate { Ui(()=>{QueuePlayer(ApplyAudioSettings);ApplyFullCrop();if (!pointerInside || manuallyPaused) ApplyPlaybackState();}); };
                 player.EncounteredError += delegate { Ui(() => PlaybackError(ConnectionFailure(nativeError))); };
                 player.EndReached += delegate { Ui(() => { if(pendingSeek>=0)return; if (episode + 1 < line.Episodes.Count) { episode++; Play(); } else { playbackEnded=true;snapshotTime=snapshotLength;snapshotSeekable=snapshotLength>0;pause.Text="▶ 重播";status.Text = "本片已播放完毕，可拖动时间线重新观看"; } }); };
                 Play();
@@ -198,6 +207,11 @@ internal sealed class FilmPlayerWindow : Form
         };
         timer.Tick += delegate {
             PollPlayerKeys();
+            if(fullScreen) {
+                var position = Cursor.Position;
+                if(position != fullPointer) { fullPointer = position; fullLastMove = DateTime.UtcNow; }
+                fullscreenActions.Visible = (DateTime.UtcNow - fullLastMove).TotalSeconds < 10;
+            }
             UpdateBossControls(Cursor.Position,DateTime.UtcNow);
             if (Visible) PollVideoClick();
             UpdateResizeGrips();
@@ -273,10 +287,10 @@ internal sealed class FilmPlayerWindow : Form
         foreach (Control c in Controls) if (c is FilmPill) c.Visible = normal;
         bool side = normal && !theaterMode && w >= 1000; sidebar.Visible = side; episodesPill.Visible = normal && !side;
         if (compact) { view.Bounds = ClientRectangle; SetRounded(view, 0, false, false); }
-        else if (fullScreen) { view.SetBounds(0,48,w,Math.Max(1,h-48)); SetRounded(view, 0, false, false); }
+        else if (fullScreen) { view.Bounds = ClientRectangle; SetRounded(view, 0, false, false); }
         else {
             const int headerH = 52, pad = 24, gap = 24, barH = 58;
-            header.SetBounds(0, 0, w, headerH); mini?.SetBounds(w - 176, 8, 36, 36); boss?.SetBounds(w - 136, 8, 36, 36); minimize?.SetBounds(w - 86, 8, 36, 36); close?.SetBounds(w - 46, 8, 36, 36); header.Invalidate();
+            header.SetBounds(0, 0, w, headerH); mini?.SetBounds(w - 216, 8, 36, 36); boss?.SetBounds(w - 176, 8, 36, 36); minimize?.SetBounds(w - 126, 8, 36, 36); maximize?.SetBounds(w - 86, 8, 36, 36); close?.SetBounds(w - 46, 8, 36, 36); header.Invalidate();
             int sideW = side ? (w >= 1500 ? 400 : 340) : 0, col = w - pad * 2 - (side ? sideW + gap : 0), top = headerH + 4;
             int infoH = descExpanded ? 220 : 150; int vh = Math.Max(180, Math.Min(col * 9 / 16, h - top - barH - infoH));
             view.SetBounds(pad, top, col, vh); controls.SetBounds(pad, top + vh, col, barH); SetRounded(view, 14, true, false); SetRounded(controls, 14, false, true);
@@ -309,7 +323,7 @@ internal sealed class FilmPlayerWindow : Form
             }
             descCard.Invalidate();
         }
-        fullscreenActions.Visible = fullScreen; fullscreenActions.SetBounds(0,0,w,48); if(fullScreen)fullscreenActions.BringToFront();
+        fullscreenActions.Visible = fullScreen; fullscreenActions.SetBounds(w-182,12,170,46); if(fullScreen)fullscreenActions.BringToFront();
         ResumeLayout(); PositionLoadingOverlay();
     }
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
@@ -438,7 +452,7 @@ internal sealed class FilmPlayerWindow : Form
     private void Ui(Action action) { try { if (!closing && IsHandleCreated) BeginInvoke(new Action(() => { if (!closing) action(); })); } catch (InvalidOperationException) { } }
     private async void ApplyPlaybackState()
     {
-        try { await Task.Run(async () => { await playbackGate.WaitAsync(); try { if (!closing && player != null && mediaLoaded) { player.Mute = !pointerInside; player.SetPause(!pointerInside || manuallyPaused); } } finally { playbackGate.Release(); } }); }
+        try { await Task.Run(async () => { await playbackGate.WaitAsync(); try { if (!closing && player != null && mediaLoaded) { player.Mute = !pointerInside || desiredVolume == 0; player.SetPause(!pointerInside || manuallyPaused); } } finally { playbackGate.Release(); } }); }
         catch (Exception ex) { if (!closing) status.Text = "播放状态切换失败：" + ex.Message; }
     }
     private async void Play(bool resetManual = true, string alternate = null)
@@ -463,8 +477,10 @@ internal sealed class FilmPlayerWindow : Form
             await playbackGate.WaitAsync();
             try {
                 if (closing || !pointerInside || generation != playGeneration) return;
+                player.Stop();
+                if (closing || generation != playGeneration) return;
                 using var media = new Media(vlc, new Uri(url)); media.AddOption(":network-caching=4000"); media.AddOption(":http-user-agent=Mozilla/5.0"); media.AddOption(":http-connect-timeout=10000"); media.AddOption(":avcodec-hw=any"); media.AddOption(":avcodec-skip-frame=0");
-                player.Mute = !pointerInside; mediaLoaded = player.Play(media); if(mediaLoaded)ApplyAudioSettings(player); player.Mute = !pointerInside; player.SetPause(!pointerInside || manuallyPaused);
+                player.Mute = !pointerInside || desiredVolume == 0; mediaLoaded = player.Play(media); if(mediaLoaded){ApplyAudioSettings(player);} player.Mute = !pointerInside || desiredVolume == 0; player.SetPause(!pointerInside || manuallyPaused);
             } finally { playbackGate.Release(); }
         }); if(!closing&&generation==playGeneration&&!mediaLoaded&&pointerInside)PlaybackError("播放器未能打开该视频地址"); } catch (Exception ex) { if (!closing&&generation==playGeneration) PlaybackError("播放失败：" + ex.Message); }
     }
@@ -573,11 +589,31 @@ internal sealed class FilmPlayerWindow : Form
         loadingOverlay.Present(stage,detail,bufferPercent,playbackFailed);
         PositionLoadingOverlay();if(!loadingOverlay.Visible)loadingOverlay.Show(this);
     }
+    private void ApplyFullCrop()
+    {
+        if (player == null || closing) return;
+        string crop = fullScreen && fillScreen ? ClientSize.Width + ":" + ClientSize.Height : "";
+        QueuePlayer(target => target.CropGeometry = crop);
+    }
     private void ToggleFullScreen()
     {
         if (bossMode || miniMode) return;
-        if (!fullScreen) { normalBounds = Bounds; Bounds = Screen.FromControl(this).Bounds; } else Bounds = normalBounds;
-        fullScreen = !fullScreen; LayoutPlayer();
+        if (!fullScreen) {
+            var screen = Screen.FromControl(this).Bounds;
+            restoreMaximized = WindowState == FormWindowState.Maximized;
+            if (restoreMaximized) WindowState = FormWindowState.Normal;
+            normalBounds = Bounds;
+            fullScreen = true;
+            fullPointer = Cursor.Position;
+            fullLastMove = DateTime.UtcNow;
+            Bounds = screen;
+        } else {
+            fullScreen = false;
+            Bounds = normalBounds;
+            if (restoreMaximized) WindowState = FormWindowState.Maximized;
+        }
+        LayoutPlayer();
+        ApplyFullCrop();
     }
     private void UpdateBossControls(Point point,DateTime now)
     {
@@ -611,6 +647,7 @@ internal sealed class FilmPlayerWindow : Form
     private void SetVolume(float value)
     {
         desiredVolume=Math.Max(0,Math.Min(100,(int)(value*100)));
+        if(Math.Abs(volume.Value-value)>.001f) volume.Value=value;
         if(mute!=null){mute.Text=value<=0.01f?"已静音":"静音 / 恢复";mute.Invalidate();}
         QueuePlayer(ApplyAudioSettings);
     }
@@ -622,6 +659,8 @@ internal sealed class FilmPlayerWindow : Form
         if(Math.Abs(target.Rate-rate)>.001f && target.SetRate(rate)!=0)
             throw new InvalidOperationException("当前片源不支持所选倍速");
         if(target.Volume!=desiredVolume)target.Volume=desiredVolume;
+        bool silent = !pointerInside || desiredVolume==0;
+        if(target.Mute!=silent)target.Mute=silent;
     }
     private void ChangeSpeed(){speedIndex=(speedIndex+1)%FilmAudioProfile.Rates.Length;speed.Text=FilmAudioProfile.Rates[speedIndex]+"×";QueuePlayer(ApplyAudioSettings);}
     private void RestoreCursor(){if(!cursorHidden)return;Cursor.Show();cursorHidden=false;}

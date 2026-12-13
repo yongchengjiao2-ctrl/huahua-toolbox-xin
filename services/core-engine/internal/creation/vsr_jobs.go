@@ -49,10 +49,13 @@ type VSRJob struct {
 
 // VSRRunRequest starts a batch.
 type VSRRunRequest struct {
-	Inputs    []string  `json:"inputs"`
-	OutputDir string    `json:"outputDir"`
-	PresetID  string    `json:"presetId"`
-	Areas     []VSRArea `json:"areas"`
+	Method      string    `json:"method,omitempty"`
+	Strength    string    `json:"strength,omitempty"`
+	ExpandPixel *int      `json:"expandPixel,omitempty"`
+	Inputs      []string  `json:"inputs"`
+	OutputDir   string    `json:"outputDir"`
+	PresetID    string    `json:"presetId"`
+	Areas       []VSRArea `json:"areas"`
 }
 
 var (
@@ -240,16 +243,9 @@ func (s *Service) StartVSRJob(req VSRRunRequest) (*VSRJob, error) {
 	if s.mode == "server" {
 		return nil, fmt.Errorf("%w: 去字幕只能在桌面客户端中使用", ErrCreationBadInput)
 	}
-	probe := s.ProbeVSRRuntime()
-	py := vsrConsolePython(probe.PythonPath)
-	root := probe.ComponentDir
-	if py == "" || root == "" {
-		return nil, fmt.Errorf("%w: 去字幕组件未安装或版本过旧，请先一键安装", ErrCreationBadInput)
+	if req.ExpandPixel != nil && (*req.ExpandPixel < 0 || *req.ExpandPixel > 32) {
+		return nil, fmt.Errorf("%w: 边缘扩展须在 0 到 32 像素之间", ErrCreationBadInput)
 	}
-	if _, err := os.Stat(filepath.Join(root, "backend", "main.py")); err != nil {
-		return nil, fmt.Errorf("%w: 去字幕组件不完整，请重新安装", ErrCreationBadInput)
-	}
-
 	var items []VSRJobItem
 	seen := map[string]bool{}
 	for _, raw := range req.Inputs {
@@ -288,14 +284,37 @@ func (s *Service) StartVSRJob(req VSRRunRequest) (*VSRJob, error) {
 	}
 
 	vsrBatchMu.Lock()
+	defer vsrBatchMu.Unlock()
 	if vsrBatch != nil && vsrBatch.State == "running" {
-		vsrBatchMu.Unlock()
 		return nil, fmt.Errorf("%w: 已有去字幕任务在进行中", ErrCreationBadInput)
 	}
-	vsrBatchMu.Unlock()
+	switch req.Method {
+	case "erase", "blur", "cover":
+		if len(areas) != 1 || areas[0].X1-areas[0].X0 > .99 && areas[0].Y1-areas[0].Y0 > .99 {
+			return nil, fmt.Errorf("%w: 请框选字幕区域，不能擦除整个画面", ErrCreationBadInput)
+		}
+		for _, it := range items {
+			if !filepath.IsAbs(it.Input) {
+				return nil, fmt.Errorf("%w: 请使用本机视频绝对路径", ErrCreationBadInput)
+			}
+		}
+		return s.startLocalErase(req, items, areas[0]), nil
+	case "", "ai":
+	default:
+		return nil, fmt.Errorf("%w: 未知修复方式", ErrCreationBadInput)
+	}
+	probe := s.ProbeVSRRuntime()
+	py := vsrConsolePython(probe.PythonPath)
+	root := probe.ComponentDir
+	if py == "" || root == "" {
+		return nil, fmt.Errorf("%w: 去字幕组件未安装或版本过旧，请先一键安装", ErrCreationBadInput)
+	}
+	if _, err := os.Stat(filepath.Join(root, "backend", "main.py")); err != nil {
+		return nil, fmt.Errorf("%w: 去字幕组件不完整，请重新安装", ErrCreationBadInput)
+	}
 
 	if req.PresetID != "" {
-		if _, err := s.ApplyVSRPreset(req.PresetID); err != nil {
+		if _, err := s.applyVSRPreset(req.PresetID, req.ExpandPixel); err != nil {
 			return nil, err
 		}
 	}
@@ -308,7 +327,7 @@ func (s *Service) StartVSRJob(req VSRRunRequest) (*VSRJob, error) {
 	payload := map[string]any{"items": items, "areas": areas}
 	for _, preset := range VSRPresets {
 		if preset.ID == req.PresetID {
-			payload["settings"] = preset.Values
+			payload["settings"] = preset.settings(req.ExpandPixel)
 		}
 	}
 	raw, _ := json.Marshal(payload)
@@ -324,13 +343,11 @@ func (s *Service) StartVSRJob(req VSRRunRequest) (*VSRJob, error) {
 		Items:     items,
 		StartedAt: time.Now().Format(time.RFC3339),
 	}
-	vsrBatchMu.Lock()
 	vsrBatch = job
 	vsrBatchCancel = cancel
-	vsrBatchMu.Unlock()
 
 	go s.runVSRJob(ctx, cancel, py, root, script, jobFile)
-	return s.VSRJobState(), nil
+	return cloneVSRJob(job), nil
 }
 
 func (s *Service) runVSRJob(ctx context.Context, cancel context.CancelFunc, py, root, script, jobFile string) {
@@ -363,7 +380,9 @@ func (s *Service) runVSRJob(ctx context.Context, cancel context.CancelFunc, py, 
 			}
 		})
 		vsrBatchMu.Lock()
-		vsrBatchCancel = nil
+		if vsrBatch != nil && vsrBatch.State != "running" {
+			vsrBatchCancel = nil
+		}
 		vsrBatchMu.Unlock()
 	}
 
@@ -487,4 +506,55 @@ func (s *Service) runVSRJob(ctx context.Context, cancel context.CancelFunc, py, 
 	} else {
 		finish("error", "部分视频处理失败")
 	}
+}
+
+// Called under vsrBatchMu. The original offline filters share the AI batch controls.
+func (s *Service) startLocalErase(req VSRRunRequest, items []VSRJobItem, area VSRArea) *VSRJob {
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &VSRJob{ID: fmt.Sprintf("erase_%d", time.Now().UnixNano()), State: "running", PresetID: req.Method, Items: items, StartedAt: time.Now().Format(time.RFC3339)}
+	vsrBatch, vsrBatchCancel = job, cancel
+	go func() {
+		defer cancel()
+		state, msg := "done", "处理完成"
+		for i := range items {
+			vsrBatchMu.Lock()
+			if ctx.Err() != nil {
+				vsrBatchMu.Unlock()
+				break
+			}
+			it := &items[i]
+			it.State = "running"
+			job.Message = fmt.Sprintf("正在处理 %d / %d", i+1, len(items))
+			vsrBatchMu.Unlock()
+			res, err := s.ExecuteSubtitleRemoval(ctx, "", SubtitleRemovalRequest{
+				InputVideoPath: it.Input, OutputDir: filepath.Dir(it.Output), Method: req.Method, Strength: req.Strength,
+				Unit: "percent", X: area.X0 * 100, Y: area.Y0 * 100, Width: (area.X1 - area.X0) * 100, Height: (area.Y1 - area.Y0) * 100,
+			})
+			vsrBatchMu.Lock()
+			if err == nil {
+				it.Output = res.OutputDisplayPath
+				it.Progress = 100
+				it.State = "done"
+			} else if ctx.Err() == nil {
+				it.State = "error"
+				it.Message = err.Error()
+				state = "error"
+				msg = it.Message
+			}
+			vsrBatchMu.Unlock()
+		}
+		vsrBatchMu.Lock()
+		defer vsrBatchMu.Unlock()
+		if ctx.Err() != nil {
+			state, msg = "cancelled", "已取消"
+			for i := range items {
+				if items[i].State == "running" || items[i].State == "queued" {
+					items[i].State = "cancelled"
+				}
+			}
+		}
+		job.State, job.Message, job.FinishedAt = state, msg, time.Now().Format(time.RFC3339)
+		vsrBatchCancel = nil
+	}()
+	return cloneVSRJob(job)
 }

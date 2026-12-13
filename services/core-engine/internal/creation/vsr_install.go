@@ -556,7 +556,18 @@ func (s *Service) CurrentVSRPreset() string {
 }
 
 // ApplyVSRPreset merges a preset into VSR's config/config.json.
-func (s *Service) ApplyVSRPreset(id string) (map[string]any, error) {
+func (s *Service) ApplyVSRPreset(id string) (map[string]any, error) { return s.applyVSRPreset(id, nil) }
+func (p VSRPreset) settings(expand *int) map[string]any {
+	cfg := make(map[string]any, len(p.Values))
+	for k, v := range p.Values {
+		cfg[k] = v
+	}
+	if expand != nil {
+		cfg["Main.SubtitleAreaDeviationPixel"] = *expand
+	}
+	return cfg
+}
+func (s *Service) applyVSRPreset(id string, expand *int) (map[string]any, error) {
 	if s.mode == "server" {
 		return nil, fmt.Errorf("%w: 云端模式不支持", ErrCreationForbidden)
 	}
@@ -578,7 +589,7 @@ func (s *Service) ApplyVSRPreset(id string) (map[string]any, error) {
 	if raw, err := os.ReadFile(cfg); err == nil {
 		_ = json.Unmarshal(raw, &doc)
 	}
-	for k, v := range preset.Values {
+	for k, v := range preset.settings(expand) {
 		sec, key, _ := strings.Cut(k, ".")
 		m, _ := doc[sec].(map[string]any)
 		if m == nil {

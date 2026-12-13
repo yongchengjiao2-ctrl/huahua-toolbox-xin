@@ -3268,10 +3268,12 @@ namespace HuahuaToolboxV6
 
         private async void HandleOpenLxMusic(string query, string title, string artist, bool autoPlay, bool foreground = false)
         {
-            if (foreground) await Task.WhenAny(Task.Run((Action)MediaSources.Refresh), Task.Delay(1500));
+            bool restored = foreground && !autoPlay && string.IsNullOrWhiteSpace(query)
+                && string.IsNullOrWhiteSpace(title) && NativeAppsLauncher.ShowLxWindowsForeground();
+            if (foreground && !restored) await Task.WhenAny(Task.Run((Action)MediaSources.Refresh), Task.Delay(1500));
             if (IsDisposed || shellClosing) return;
-            NativeLaunchResult res = NativeAppsLauncher.LaunchLxMusic(this, AppDomain.CurrentDomain.BaseDirectory, Icon, query, title, artist, autoPlay, foreground);
-            if (foreground && res.Ok)
+            NativeLaunchResult res = restored ? new NativeLaunchResult { Ok = true } : NativeAppsLauncher.LaunchLxMusic(this, AppDomain.CurrentDomain.BaseDirectory, Icon, query, title, artist, autoPlay, foreground);
+            if (foreground && !restored && res.Ok)
             {
                 for (int attempt = 0; attempt < 40; ++attempt)
                 {

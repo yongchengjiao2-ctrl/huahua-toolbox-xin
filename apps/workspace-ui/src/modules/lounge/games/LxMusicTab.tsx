@@ -151,7 +151,7 @@ export function LxMusicTab({
         return;
       }
       const key = trackKey || q;
-      const desktopLaunched = inShell ? openLxMusic(q, title || q, artist) : false;
+      const desktopLaunched = inShell ? openLxMusic(q, title || q, artist, { foreground: true }) : false;
       setLoadingTrackKey(key);
       try {
         const res = await api<{ ok?: boolean; result?: LxMusicPlayResult }>("/api/v1/ecosystem/lx-music/play", {

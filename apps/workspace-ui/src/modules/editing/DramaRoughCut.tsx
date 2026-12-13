@@ -62,7 +62,7 @@ import w from "./DramaRoughCut.module.css";
 const ROUGHCUT_ENGINE_OPTIONS = [
   { value: "auto", label: "自动（推荐）", desc: "按素材自动选择" },
   { value: "python", label: "精细", desc: "背景音复杂、台词密集时用" },
-  { value: "vad_fallback", label: "快速", desc: "配音干净时用" },
+  { value: "vad_fallback", label: "快速", desc: "快速逐词识别，适合清晰对白" },
 ];
 
 const STEPS: Array<{ title: string; sub: (mode: string) => string }> = [
@@ -800,10 +800,12 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
   }, [styleConfig.aspectRatio]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Item 7b: 实时无漏提取预览（随用户输入即时更新）
-  const liveExtraction = useMemo(
-    () => extractCleanDialoguesFromRawScript(roughCut.scriptText || "", mode),
-    [roughCut.scriptText, mode],
-  );
+  const [liveExtraction, setLiveExtraction] = useState<{items: ExtractedScriptDialogueItem[]; plainSubtitlesText: string}>({items: [], plainSubtitlesText: ""});
+  const [previewNote, setPreviewNote] = useState("");
+  useEffect(() => {
+    setLiveExtraction({items: [], plainSubtitlesText: ""});
+    setPreviewNote("");
+  }, [roughCut.scriptText, mode, scriptPath, chineseScriptPath]);
 
   const unresolvedReviews = useMemo(
     () => (sess?.reviewItems || []).filter((r: any) => !r.resolved),
@@ -866,12 +868,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
 
   const executeRoughCut = async (inspectOnly: boolean) => {
     const rawInput = (roughCut.scriptText || "").trim();
-    const cleanedScript =
-      liveExtraction.items.length > 0
-        ? liveExtraction.cleanedScriptForApi
-        : rawInput;
-
-    if (!cleanedScript && !(mode === "overseas" && scriptPath.trim())) {
+    if (!rawInput && !(mode === "overseas" && scriptPath.trim())) {
       toast.warning("请先在「剧本原文」框中粘贴剧本文本");
       return;
     }
@@ -881,9 +878,9 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
     const payload: Record<string, any> = {
       mode,
       title: title.trim() || fallbackTitle,
-      mediaDir: mediaDir.trim() || "media",
+      mediaDir: inspectOnly ? undefined : mediaDir.trim() || "media",
       scriptPath:
-        mode === "overseas" ? scriptPath.trim() || undefined : undefined,
+        mode === "overseas" && !rawInput ? scriptPath.trim() || undefined : undefined,
       chineseScriptPath:
         mode === "overseas" ? chineseScriptPath.trim() || undefined : undefined,
       engine,
@@ -893,7 +890,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
       canvasWidth: styleConfig.canvasWidth,
       canvasHeight: styleConfig.canvasHeight,
       styleConfig,
-      scriptText: cleanedScript,
+      scriptText: rawInput,
       inspectOnly,
     };
     const key = inspectOnly ? "inspect" : "run";
@@ -939,6 +936,13 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
     );
 
     if (res?.session) {
+      const items: ExtractedScriptDialogueItem[] = (res.session.extractedLines || []).map((line: any) => ({
+        index: line.index, sourceLine: line.index, speaker: line.speaker || "",
+        text: line.textZh || line.textEn || "", textEn: line.textZh ? line.textEn : undefined,
+      }));
+      setLiveExtraction({items, plainSubtitlesText: items.map(it => [it.text,it.textEn].filter(Boolean).join("\n")).join("\n")});
+      setPreviewNote(items.length ? "" : "没有提取到角色对白，请检查剧本格式");
+      if (inspectOnly) return;
       setReviewEdits({});
       setDraftResult(null);
       setLastRunMeta({
@@ -981,6 +985,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
 
   const transferToTimeline = async (alsoExport: boolean) => {
     if (!sess) return;
+    if (alsoExport && unresolvedReviews.length && !window.confirm("还有 " + unresolvedReviews.length + " 句未定位，继续只导出已对齐的字幕？")) return;
     const fallbackTitle =
       mode === "overseas" ? "海外漫剧双语粗剪" : "短剧粗剪工程";
     const res = await task.run(
@@ -995,6 +1000,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
           body: { sessionId: sess.id, exportDraftDir: "" },
         });
         let finalProj = transferred.project;
+        if (!finalProj?.id) throw new Error("粗剪时间线未创建，请检查章节原片");
         let finalExport = transferred.draftExport;
         if (finalProj) {
           try {
@@ -1018,8 +1024,8 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
             /* 保留已转入的工程 */
           }
           if (alsoExport) {
-            const exported = await api<{ export: any }>(
-              "/api/v1/editing/projects/export-jianying",
+            const exported = await api<{ export: any; registeredDir: string }>(
+              "/api/v1/editing/projects/register-jianying",
               {
                 method: "POST",
                 body: {
@@ -1036,13 +1042,14 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
                 },
               },
             );
-            if (exported?.export) finalExport = exported.export;
+            if (!exported.registeredDir) throw new Error("剪映未返回已登记的草稿路径");
+            finalExport = { ...exported.export, draftDir: exported.registeredDir };
           }
         }
         return { project: finalProj, draftExport: finalExport };
       },
       {
-        success: alsoExport ? "剪映草稿已导出" : "已转入时间线",
+        success: alsoExport ? "已写入剪映草稿列表" : "已转入时间线",
       },
     );
     if (res?.project) {
@@ -1374,12 +1381,15 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
               </div>
 
               <div className={s.scriptExtractPanel}>
+                {previewNote && <div role="status">{previewNote}</div>}
                 <div className={s.scriptExtractHead}>
                   <span className="hh-row hh-gap-1" style={{ alignItems: "center" }}>
                     <Subtitles size={14} style={{ color: "var(--accent-text)" }} />
                     <span>提取出的台词</span>
                   </span>
                   <div className="hh-row-wrap hh-gap-1" style={{ alignItems: "center" }}>
+                    <Button size="sm" icon={<Search size={12} />} loading={task.isBusy("inspect")}
+                      onClick={() => void executeRoughCut(true)}>预检台词</Button>
                     <Badge tone={liveExtraction.items.length > 0 ? "success" : "neutral"}>
                       {liveExtraction.items.length} 句
                     </Badge>
@@ -1398,7 +1408,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
                 <div className={s.scriptExtractList}>
                   {liveExtraction.items.length === 0 ? (
                     <div className="hh-xs hh-subtle" style={{ padding: "24px 8px", textAlign: "center" }}>
-                      粘贴剧本后这里显示台词
+                      粘贴剧本或选好文件后，点击「预检台词」查看对白
                     </div>
                   ) : (
                     liveExtraction.items.map((item) => (
@@ -1572,13 +1582,7 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
 
             <div className={w.runBar}>
               {envState.loaded && !envState.ffmpegReady && <span className="hh-xs hh-muted">先安装 FFmpeg 才能开始粗剪</span>}
-              <Button
-                icon={<Search />}
-                loading={task.isBusy("inspect")}
-                onClick={() => void executeRoughCut(true)}
-              >
-                预检台词
-              </Button>
+
               <Button
                 variant="primary"
                 size="lg"
@@ -1799,7 +1803,12 @@ export default function DramaRoughCut({ tool }: ToolPageProps) {
             下一步：{STEPS[step].title}
           </Button>
         ) : (
-          <span />
+          <Button variant="primary" icon={<Scissors />}
+            disabled={!sess || !alignedItems.length || task.isBusy("run")}
+            loading={task.isBusy("transfer-export")}
+            onClick={() => void transferToTimeline(true)}>
+            导出到剪映
+          </Button>
         )}
       </footer>
     </div>

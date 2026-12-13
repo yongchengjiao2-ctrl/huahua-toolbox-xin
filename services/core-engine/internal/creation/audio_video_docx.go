@@ -717,10 +717,10 @@ type SubtitleRemovalRequest struct {
 func subtitleRemovalFilter(method string, x, y, w, h int) (bool, string) {
 	switch strings.ToLower(strings.TrimSpace(method)) {
 	case "blur":
-		r := clampInt(h/3, 4, 40)
+		r := min(clampInt(h/3, 4, 40), min(w, h)/4)
 		return true, fmt.Sprintf("[0:v]split[base][src];[src]crop=%d:%d:%d:%d,boxblur=%d:3[blur];[base][blur]overlay=%d:%d[v]", w, h, x, y, r, x, y)
 	case "cover":
-		r := clampInt(h/2, 6, 60)
+		r := min(clampInt(h/2, 6, 60), min(w, h)/4)
 		return true, fmt.Sprintf("[0:v]split[base][src];[src]crop=%d:%d:%d:%d,boxblur=%d:4,eq=brightness=-0.18:saturation=0.6[bar];[base][bar]overlay=%d:%d[v]", w, h, x, y, r, x, y)
 	default:
 		return false, fmt.Sprintf("delogo=x=%d:y=%d:w=%d:h=%d:show=0", x, y, w, h)
@@ -879,6 +879,7 @@ func (s *Service) ExecuteSubtitleRemoval(ctx context.Context, userID string, req
 	args = append(args, subtitleRemovalEncodeArgs(req.Strength)...)
 	args = append(args, "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", tmpAbs)
 	cmd := exec.CommandContext(fCtx, tc.FFmpegPath, args...)
+	applyVSRHiddenAttrs(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if runErr := cmd.Run(); runErr != nil {

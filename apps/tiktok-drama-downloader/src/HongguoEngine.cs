@@ -23,8 +23,6 @@ namespace TikTokDramaDownloader
     {
         private const string DesktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
         private const string MobileUa = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
-        private static readonly Regex RxToutiaoVideoDur = new Regex(@"(?:""|%22)videoDuration(?:""|%22)\s*(?::|%3A)\s*(\d{1,5}(?:\.\d+)?)", RegexOptions.Compiled);
-
         private static readonly Regex RxAnyUrl = new Regex(
             @"https?://[^\s""'<>，。！？）】\]]+",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -77,13 +75,14 @@ namespace TikTokDramaDownloader
             return false;
         }
 
-        private static HttpClient CreateDirectClient(int timeoutSec = 25, bool useMobileUa = false, bool allowRedirect = true)
+        private static HttpClient CreateDirectClient(int timeoutSec = 25, bool useMobileUa = false, bool allowRedirect = true, CookieContainer session = null)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             if (ServicePointManager.DefaultConnectionLimit < 64)
                 ServicePointManager.DefaultConnectionLimit = 64;
             var handler = new HttpClientHandler
             {
+                CookieContainer = session ?? new CookieContainer(),
                 UseProxy = false,
                 Proxy = null,
                 AllowAutoRedirect = allowRedirect,
@@ -175,7 +174,30 @@ namespace TikTokDramaDownloader
             throw new ArgumentException("未识别到有效的红果短剧链接（支持红果 App 分享链接 novelquickapp.com/s/... 或官网 hongguoduanju.com/player/...）。");
         }
 
-        public static async Task<DramaCatalog> ReadCatalogAsync(string rawInput, CancellationToken ct)
+        internal static int ResolveShareEpisode(List<string> chapters, string usedId, int order)
+        {
+            if (string.IsNullOrEmpty(usedId))
+                return order > 0 && (chapters.Count == 0 || order <= chapters.Count) ? order : 0;
+            int actual = chapters.IndexOf(usedId) + 1;
+            return order > 0 && order != actual ? 0 : actual;
+        }
+
+        private static async Task<HttpResponseMessage> GetCatalogPageAsync(HttpClient client, string link, CancellationToken ct)
+        {
+            for (int attempt = 0; ; ++attempt)
+            {
+                try
+                {
+                    var response = await client.GetAsync(link, ct).ConfigureAwait(false);
+                    if (attempt >= 2 || (int)response.StatusCode < 500) return response;
+                    response.Dispose();
+                }
+                catch (HttpRequestException) when (attempt < 2 && !ct.IsCancellationRequested) { }
+                await Task.Delay(500 * (attempt + 1), ct).ConfigureAwait(false);
+            }
+        }
+
+        public static async Task<DramaCatalog> ReadCatalogAsync(string rawInput, CancellationToken ct, CookieContainer session = null)
         {
             string entryUrl = ExtractTargetUrl(rawInput);
 
@@ -186,21 +208,23 @@ namespace TikTokDramaDownloader
             string category = "";
             int totalSeriesEpisodes = 0;
             string sharePlayUrl = "";
+            int shareEpisode = 0;
+            string requestedChapter = "";
             Uri resolvedUri = null;
 
             var chapterIds = new List<string>();
             double seoEp1Duration = 0;
+            string seoItemId = "";
 
             bool isShareLink = entryUrl.IndexOf("novelquickapp.com", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                entryUrl.IndexOf("changdunovel.com", StringComparison.OrdinalIgnoreCase) >= 0;
 
-            using (var client = CreateDirectClient(22, useMobileUa: isShareLink))
-            using (var desktopClient = CreateDirectClient(22, useMobileUa: false))
+            using (var client = CreateDirectClient(22, useMobileUa: isShareLink, session: session))
+            using (var desktopClient = CreateDirectClient(22, useMobileUa: false, session: session))
             {
                 // 1. Fetch user's entry URL (Mobile UA for novelquickapp share links so it never redirects away to homepage!)
                 string html;
-                using (var req = new HttpRequestMessage(HttpMethod.Get, entryUrl))
-                using (var resp = await client.SendAsync(req, ct).ConfigureAwait(false))
+                using (var resp = await GetCatalogPageAsync(client, entryUrl, ct).ConfigureAwait(false))
                 {
                     if (!resp.IsSuccessStatusCode)
                         throw new InvalidOperationException("红果短剧页面访问失败：HTTP " + (int)resp.StatusCode);
@@ -212,6 +236,7 @@ namespace TikTokDramaDownloader
                 if (resolvedUri != null)
                 {
                     var q = HttpUtility.ParseQueryString(resolvedUri.Query ?? "");
+                    requestedChapter = q["vid"] ?? "";
                     string qSid = FirstNonEmpty(q["video_series_id"], q["series_id"], q["video_id"]);
                     if (!string.IsNullOrEmpty(qSid) && RxDigitsId.IsMatch(qSid))
                         seriesId = qSid;
@@ -255,6 +280,13 @@ namespace TikTokDramaDownloader
                     }
                 }
 
+                if (sharePageData != null)
+                {
+                    shareEpisode = ResolveShareEpisode(chapterIds, JsonUtil.GetString(sharePageData, "used_chapter_id"),
+                        JsonUtil.GetInt(sharePageData, "chapter_order", 0));
+                    if (shareEpisode <= 0) sharePlayUrl = "";
+                }
+
                 // 2. Fetch official hongguoduanju.com/player/{seriesId} with Desktop UA for full metadata & public vid_list
                 Dictionary<string, object> playerRoute = FindPlayerRouteData(routerRoot);
                 if (playerRoute == null && !string.IsNullOrEmpty(seriesId))
@@ -262,8 +294,7 @@ namespace TikTokDramaDownloader
                     try
                     {
                         string webPlayerUrl = "https://hongguoduanju.com/player/" + seriesId;
-                        using (var req2 = new HttpRequestMessage(HttpMethod.Get, webPlayerUrl))
-                        using (var resp2 = await desktopClient.SendAsync(req2, ct).ConfigureAwait(false))
+                        using (var resp2 = await GetCatalogPageAsync(desktopClient, webPlayerUrl, ct).ConfigureAwait(false))
                         {
                             if (resp2.IsSuccessStatusCode)
                             {
@@ -286,6 +317,7 @@ namespace TikTokDramaDownloader
 
                     if (playerRoute.TryGetValue("publicVideoSeo", out object seoObj) && seoObj is Dictionary<string, object> seo)
                     {
+                        seoItemId = JsonUtil.GetString(seo, "itemId");
                         double dSec = JsonUtil.GetDouble(seo, "durationSeconds", 0);
                         if (dSec > 0) seoEp1Duration = dSec;
                     }
@@ -299,25 +331,22 @@ namespace TikTokDramaDownloader
                         int epCnt = JsonUtil.GetInt(det, "episode_cnt", 0);
                         if (epCnt > totalSeriesEpisodes) totalSeriesEpisodes = epCnt;
 
-                        int accessibleCnt = JsonUtil.GetInt(det, "accessible_episode_cnt", 10);
+                        int accessibleCnt = JsonUtil.GetInt(det, "accessible_episode_cnt", -1);
                         if (det.TryGetValue("vid_list", out object vlObj) && vlObj is IEnumerable vlEnum)
                         {
                             foreach (object vItem in vlEnum)
                             {
+                                if (accessibleCnt >= 0 && publicVids.Count >= accessibleCnt) break;
                                 string v = Convert.ToString(vItem ?? "").Trim();
-                                if (!string.IsNullOrEmpty(v))
-                                {
-                                    publicVids.Add(v);
-                                    if (accessibleCnt > 0 && publicVids.Count >= accessibleCnt)
-                                        break;
-                                }
+                                // A missing ID must not shift the episode number of later videos.
+                                publicVids.Add(Regex.IsMatch(v, @"^[A-Za-z0-9_-]+$") ? v : "");
                             }
                         }
                     }
                 }
 
-                // 3. Query Fanqie directory API for full 1..N chapter itemIds whenever chapterIds is missing or incomplete
-                if ((chapterIds.Count == 0 || (totalSeriesEpisodes > 0 && chapterIds.Count < totalSeriesEpisodes)) &&
+                // Only use the fallback directory if the official response lacks a count and chapter list.
+                if (chapterIds.Count == 0 && totalSeriesEpisodes == 0 &&
                     !string.IsNullOrEmpty(seriesId) && RxDigitsId.IsMatch(seriesId))
                 {
                     try
@@ -358,18 +387,11 @@ namespace TikTokDramaDownloader
                 if (string.IsNullOrEmpty(seriesId))
                     seriesId = "HG" + Math.Abs(title.GetHashCode());
 
-                // 4. Fetch TRUE exact per-episode videoDuration (in seconds) from ByteDance mobile metadata in parallel!
-                var realDurations = new Dictionary<int, double>();
-                if (seoEp1Duration > 0) realDurations[1] = seoEp1Duration;
-                if (chapterIds.Count > 0)
-                {
-                    await PopulateTrueEpisodeDurationsAsync(chapterIds, realDurations, ct).ConfigureAwait(false);
-                }
-
-                int maxPublicCount = Math.Max(publicVids.Count, !string.IsNullOrEmpty(sharePlayUrl) ? 1 : 0);
+                // Never copy the first episode duration to the rest of the series.
+                int maxPublicCount = Math.Max(publicVids.Count, !string.IsNullOrEmpty(sharePlayUrl) ? shareEpisode : 0);
                 if (maxPublicCount == 0 && totalSeriesEpisodes == 0)
                 {
-                    throw new InvalidOperationException("该红果剧集暂未开放网页免登录公开流（仅限红果短剧 App 内加密播放）。");
+                    throw new InvalidOperationException("未取得红果剧集目录或视频地址，请检查登录状态或更新分享链接。");
                 }
 
                 int fullTotalCount = Math.Max(totalSeriesEpisodes, Math.Max(chapterIds.Count, maxPublicCount));
@@ -391,7 +413,7 @@ namespace TikTokDramaDownloader
                     TotalEpisodes = fullTotalCount
                 };
 
-                double fallbackAvgDur = seoEp1Duration > 15 ? seoEp1Duration : 95.0;
+
                 double sumDur = 0;
 
                 for (int i = 0; i < fullTotalCount; i++)
@@ -401,16 +423,14 @@ namespace TikTokDramaDownloader
                     string publicVid = i < publicVids.Count ? publicVids[i] : "";
                     string itemId = !string.IsNullOrEmpty(publicVid) ? publicVid : (!string.IsNullOrEmpty(chapterItemId) ? chapterItemId : ("ep_" + epNum));
 
-                    double realDur = realDurations.TryGetValue(epNum, out double fetchedDur) && fetchedDur > 0
-                        ? fetchedDur
-                        : fallbackAvgDur;
-                    if (realDur > 15) fallbackAvgDur = realDur;
+                    double realDur = publicVid != "" && publicVid == seoItemId ? seoEp1Duration : 0;
+
 
                     var candidates = new List<MediaCandidate>();
-                    bool isPublicUnlocked = epNum <= maxPublicCount;
+                    bool isShared = epNum == shareEpisode && !string.IsNullOrEmpty(sharePlayUrl);
                     string epLabel;
 
-                    if (epNum == 1 && !string.IsNullOrEmpty(sharePlayUrl))
+                    if (epNum == shareEpisode && !string.IsNullOrEmpty(sharePlayUrl))
                     {
                         candidates.Add(new MediaCandidate { VideoUrl = sharePlayUrl, Width = 720, Height = 1280, CodecLabel = "H.264" });
                     }
@@ -420,14 +440,14 @@ namespace TikTokDramaDownloader
                         candidates.Add(new MediaCandidate { VideoUrl = pubMp4, Width = 360, Height = 640, CodecLabel = "H.264" });
                     }
 
-                    if (candidates.Count > 0 && isPublicUnlocked)
+                    if (candidates.Count > 0)
                     {
                         catalog.DefaultSelectedEpisodes.Add(epNum);
-                        epLabel = string.Format("第{0}集 (公开试看流)", epNum);
+                        epLabel = isShared ? $"第{epNum}集 (分享试看)" : $"第{epNum}集 (公开试看)";
                     }
                     else
                     {
-                        epLabel = string.Format("第{0}集 (官方DRM加密)", epNum);
+                        epLabel = string.Format("第{0}集 (网页未提供地址)", epNum);
                     }
 
                     sumDur += realDur;
@@ -441,21 +461,23 @@ namespace TikTokDramaDownloader
                             : ("https://hongguoduanju.com/player/" + seriesId),
                         Duration = realDur,
                         Author = "红果短剧",
-                        IsPreview = isPublicUnlocked,
+                        IsPreview = candidates.Count > 0,
                         IsLocked = candidates.Count == 0,
-                        LockReason = candidates.Count == 0 ? "红果官方网页与App对该集启用了 spade_a / DRM 视频帧加密保护，仅可在右侧内置浏览器在线观看，或切换 YouTube / B站 / 抖音搜索同名无加密全集下载" : "",
+                        LockReason = candidates.Count == 0 && chapterItemId != "" && requestedChapter == chapterItemId && shareEpisode > 0 && epNum != shareEpisode
+                            ? $"分享指向第{epNum}集，红果实际返回第{shareEpisode}集，已停止以免保存错集。"
+                            : candidates.Count == 0 ? $"红果网页未提供第{epNum}集的视频地址，请使用该集的官方分享链接或在红果内查看下载权限。" : "",
                         CoverUrl = cover,
-                        ResolutionText = epNum == 1 && !string.IsNullOrEmpty(sharePlayUrl) ? "720×1280" : (candidates.Count > 0 ? "360×640" : "720×1280(DRM)"),
+                        ResolutionText = epNum == shareEpisode && !string.IsNullOrEmpty(sharePlayUrl) ? "分享视频" : (candidates.Count > 0 ? "360p" : "未知"),
                         DirectCandidates = candidates
                     };
                 }
 
-                catalog.TotalDurationSec = (int)Math.Round(sumDur);
+                catalog.TotalDurationSec = fullTotalCount == 1 ? (int)Math.Round(sumDur) : 0;
 
-                if (fullTotalCount > maxPublicCount)
+                if (fullTotalCount > catalog.DefaultSelectedEpisodes.Count)
                 {
-                    catalog.PlatformBadge = string.Format("🍎 红果短剧 · 全剧共 {0} 集 (公开免密 {1} 集)", fullTotalCount, maxPublicCount);
-                    catalog.NoticeMessage = string.Format("已核对全剧共 {0} 集及每集真实时长！红果官方对完整正片启用了 DRM 视频帧加密保护（仅前 {1} 集开放未加密试看流）；右侧内置浏览器已为您同步打开红果官方网页播放器可在线看全集，如需下载无加密高清全集可切换到 YouTube / B站 / 抖音搜索《{2}》合集。", fullTotalCount, maxPublicCount, title);
+                    catalog.PlatformBadge = string.Format("🍎 红果短剧 · 全剧共 {0} 集 (公开免密 {1} 集)", fullTotalCount, catalog.DefaultSelectedEpisodes.Count);
+                    catalog.NoticeMessage = $"红果共 {fullTotalCount} 集，本次网页提供 {catalog.DefaultSelectedEpisodes.Count} 集地址。";
                 }
                 else
                 {
@@ -463,60 +485,6 @@ namespace TikTokDramaDownloader
                 }
 
                 return catalog;
-            }
-        }
-
-        private static async Task PopulateTrueEpisodeDurationsAsync(
-            List<string> chapterIds,
-            Dictionary<int, double> targetDurations,
-            CancellationToken outerCt)
-        {
-            using (var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(outerCt))
-            {
-                timeoutCts.CancelAfter(12000);
-                CancellationToken token = timeoutCts.Token;
-                using (var mobileClient = CreateDirectClient(6, useMobileUa: true, allowRedirect: true))
-                using (var sem = new SemaphoreSlim(24, 24))
-                {
-                    object dictLock = new object();
-                    var tasks = new List<Task>(chapterIds.Count);
-                    for (int i = 0; i < chapterIds.Count; i++)
-                    {
-                        int epNum = i + 1;
-                        string cid = chapterIds[i];
-                        if (string.IsNullOrEmpty(cid) || !RxDigitsId.IsMatch(cid)) continue;
-
-                        tasks.Add(Task.Run(async () =>
-                        {
-                            try
-                            {
-                                await sem.WaitAsync(token).ConfigureAwait(false);
-                                try
-                                {
-                                    string url = "https://m.toutiao.com/video/" + cid + "/";
-                                    using (var req = new HttpRequestMessage(HttpMethod.Get, url))
-                                    using (var resp = await mobileClient.SendAsync(req, token).ConfigureAwait(false))
-                                    {
-                                        if (!resp.IsSuccessStatusCode) return;
-                                        string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                                        Match m = RxToutiaoVideoDur.Match(body);
-                                        if (m.Success && double.TryParse(m.Groups[1].Value, out double durSec) && durSec > 1)
-                                        {
-                                            lock (dictLock) { targetDurations[epNum] = durSec; }
-                                        }
-                                    }
-                                }
-                                finally
-                                {
-                                    sem.Release();
-                                }
-                            }
-                            catch { }
-                        }));
-                    }
-
-                    try { await Task.WhenAll(tasks).ConfigureAwait(false); } catch { }
-                }
             }
         }
 
@@ -531,7 +499,7 @@ namespace TikTokDramaDownloader
             CancellationToken ct)
         {
             if (episode.DirectCandidates == null || episode.DirectCandidates.Count == 0)
-                throw new InvalidOperationException("本集受红果 App 专享 DRM 加密保护，无公开免登录直链。");
+                throw new InvalidOperationException("红果未返回本集下载地址，请确认该集是否提供下载。");
 
             Directory.CreateDirectory(targetFolder);
             string finalMp4 = Path.Combine(targetFolder, outputFileName);

@@ -308,15 +308,16 @@ func ParseEpisodeNumber(nameOrPath string) (int, bool) {
 // ============================================================================
 
 type ExtractedDialogueLine struct {
-	Index      int    `json:"index"`
-	ShotCode   string `json:"shotCode,omitempty"`
-	Speaker    string `json:"speaker,omitempty"`
-	TextZh     string `json:"textZh"`
-	TextEn     string `json:"textEn,omitempty"`
-	RawSource  string `json:"rawSource"`
+	Index     int    `json:"index"`
+	ShotCode  string `json:"shotCode,omitempty"`
+	Speaker   string `json:"speaker,omitempty"`
+	TextZh    string `json:"textZh"`
+	TextEn    string `json:"textEn,omitempty"`
+	RawSource string `json:"rawSource"`
 }
 
 type ASRCue struct {
+	WordStarts []int64 `json:"wordStarts,omitempty"`
 	Index      int     `json:"index"`
 	StartMs    int64   `json:"startMs"`
 	EndMs      int64   `json:"endMs"`
@@ -325,28 +326,28 @@ type ASRCue struct {
 }
 
 type AlignedDialogueItem struct {
-	ID         string `json:"id"`
-	LineIndex  int    `json:"lineIndex"`
-	ShotCode   string `json:"shotCode,omitempty"`
-	Speaker    string `json:"speaker,omitempty"`
-	TextZh     string `json:"textZh"`
-	TextEn     string `json:"textEn,omitempty"`
-	StartMs    int64  `json:"startMs"`
-	EndMs      int64  `json:"endMs"`
+	ID         string  `json:"id"`
+	LineIndex  int     `json:"lineIndex"`
+	ShotCode   string  `json:"shotCode,omitempty"`
+	Speaker    string  `json:"speaker,omitempty"`
+	TextZh     string  `json:"textZh"`
+	TextEn     string  `json:"textEn,omitempty"`
+	StartMs    int64   `json:"startMs"`
+	EndMs      int64   `json:"endMs"`
 	Confidence float64 `json:"confidence"`
 }
 
 type RoughCutReviewItem struct {
-	ID            string `json:"id"`
-	LineIndex     int    `json:"lineIndex"`
-	ShotCode      string `json:"shotCode,omitempty"`
-	Speaker       string `json:"speaker,omitempty"`
-	TextZh        string `json:"textZh"`
-	TextEn        string `json:"textEn,omitempty"`
-	ReasonCode    string `json:"reasonCode"` // missing_asr_timestamp | invalid_timestamp | timestamp_overlap | out_of_bounds | low_confidence
-	ReasonDetail  string `json:"reasonDetail"`
-	SuggestedMs   int64  `json:"suggestedMs,omitempty"`
-	Resolved      bool   `json:"resolved"`
+	ID           string `json:"id"`
+	LineIndex    int    `json:"lineIndex"`
+	ShotCode     string `json:"shotCode,omitempty"`
+	Speaker      string `json:"speaker,omitempty"`
+	TextZh       string `json:"textZh"`
+	TextEn       string `json:"textEn,omitempty"`
+	ReasonCode   string `json:"reasonCode"` // missing_asr_timestamp | invalid_timestamp | timestamp_overlap | out_of_bounds | low_confidence
+	ReasonDetail string `json:"reasonDetail"`
+	SuggestedMs  int64  `json:"suggestedMs,omitempty"`
+	Resolved     bool   `json:"resolved"`
 }
 
 var (
