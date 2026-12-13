@@ -3802,6 +3802,7 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/auth/google/callback",
 		"/api/v1/portal/auth/google/onetap",
 		"/api/v1/portal/auth/oauth/exchange",
+		"/api/v1/portal/auth/oauth/poll", // 桌面端 Google 登录：客户端还没有令牌，靠一次性随机键取回结果
 		"/api/v1/portal/pay/catalog",
 		"/api/v1/portal/pay/create",
 		"/api/v1/portal/pay/order",

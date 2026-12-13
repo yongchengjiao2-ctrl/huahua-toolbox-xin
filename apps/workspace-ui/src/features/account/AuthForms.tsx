@@ -793,6 +793,13 @@ export function GoogleLoginButton({ onSuccess, onError }: AuthFormProps & { onEr
     cancelled.current = false;
     setWaiting(true);
     onError?.("");
+    // 先确认官网服务器支持桌面端 Google 登录，旧版服务器会把登录留在网页里，桌面端永远等不到
+    const support = await probeDesktopGoogle(cloud);
+    if (support !== "ok") {
+      setWaiting(false);
+      onError?.(support === "offline" ? "连接不上官网服务器，请检查网络后重试" : DESKTOP_GOOGLE_UNSUPPORTED);
+      return;
+    }
     openExternalUrl(url);
 
     const deadline = Date.now() + GOOGLE_TIMEOUT_MS;
@@ -802,10 +809,14 @@ export function GoogleLoginButton({ onSuccess, onError }: AuthFormProps & { onEr
         if (cancelled.current) return;
         let poll: any;
         try {
-          poll = await remoteJson(cloud, `/api/v1/portal/auth/oauth/poll?key=${key}`, { fallbackError: "" });
-        } catch {
+          const res = await fetch(`${cloud}/api/v1/portal/auth/oauth/poll?key=${key}`, { cache: "no-store" });
+          if (res.status === 404) throw new Error(DESKTOP_GOOGLE_UNSUPPORTED);
+          poll = await res.json();
+        } catch (e) {
+          if (e instanceof Error && e.message === DESKTOP_GOOGLE_UNSUPPORTED) throw e;
           continue; // 网络抖动时继续等
         }
+        if (!poll || typeof poll.status !== "string") throw new Error(DESKTOP_GOOGLE_UNSUPPORTED);
         if (poll.status === "pending") continue;
         // 浏览器里登录完了：把花花工具箱窗口带回最前
         postDesktopShellMessage({ type: "activate_main_window" });
@@ -861,6 +872,20 @@ export function GoogleLoginButton({ onSuccess, onError }: AuthFormProps & { onEr
       )}
     </div>
   );
+}
+
+const DESKTOP_GOOGLE_UNSUPPORTED = "官网服务器还不支持桌面端 Google 登录（需要更新到 6.9.9），请先用账号密码登录";
+
+/** 用一个随机键问一次登录结果：新版服务器回 pending，旧版服务器没有这个接口。 */
+async function probeDesktopGoogle(cloud: string): Promise<"ok" | "unsupported" | "offline"> {
+  try {
+    const res = await fetch(`${cloud}/api/v1/portal/auth/oauth/poll?key=${randomHex(24)}`, { cache: "no-store" });
+    if (!res.ok) return "unsupported";
+    const data = await res.json().catch(() => null);
+    return data && data.status === "pending" ? "ok" : "unsupported";
+  } catch {
+    return "offline";
+  }
 }
 
 function GoogleG() {
