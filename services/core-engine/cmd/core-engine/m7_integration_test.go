@@ -23,6 +23,7 @@ func TestM7_HTTP_FreeTrials_AccountSwitchNoReset_ToolGates_And_OneMachineOneCode
 	if err != nil {
 		t.Fatalf("BuildApp(server): %v", err)
 	}
+	defer srvApp.Shutdown()
 	srv := httptest.NewServer(srvApp.Handler)
 	defer srv.Close()
 
@@ -62,15 +63,8 @@ func TestM7_HTTP_FreeTrials_AccountSwitchNoReset_ToolGates_And_OneMachineOneCode
 	// 1. Bootstrap official Admin, then register userA on machA
 	adminTok, _ := bootstrapAdminHelper(t, srvApp, srv.URL, "m7_root_admin", "Admin#2026!")
 
-	resRegA, dataRegA := doJSON(http.MethodPost, "/api/v1/auth/register", "", machA, map[string]any{
-		"username":    "m7_user_a",
-		"password":    "UserA#2026!",
-		"displayName": "创作者A",
-	})
-	if resRegA.StatusCode != http.StatusOK {
-		t.Fatalf("register userA failed (%d): %v", resRegA.StatusCode, dataRegA)
-	}
-	tokA := dataRegA["token"].(string)
+	tokA, uidA := seedSiteMember(t, srvApp, "m7_user_a", "UserA#2026!", "创作者A")
+	srvApp.Membership.EndTrialNow(uidA)
 
 	// Invalid machineId header in --mode server must return 400 INVALID_MACHINE_ID
 	resBadMach, dataBadMach := doJSON(http.MethodGet, "/api/v1/license/status", tokA, "BAD-MACHINE-FORMAT", nil)
@@ -125,15 +119,8 @@ func TestM7_HTTP_FreeTrials_AccountSwitchNoReset_ToolGates_And_OneMachineOneCode
 	}
 
 	// 4. Register a brand-new second account userB on the SAME machA -> free uses MUST NOT reset!
-	resRegB, dataRegB := doJSON(http.MethodPost, "/api/v1/auth/register", "", machA, map[string]any{
-		"username":    "m7_user_b",
-		"password":    "UserB#2026!",
-		"displayName": "同机新号B",
-	})
-	if resRegB.StatusCode != http.StatusOK {
-		t.Fatalf("register userB failed: %d", resRegB.StatusCode)
-	}
-	tokB := dataRegB["token"].(string)
+	tokB, uidB := seedSiteMember(t, srvApp, "m7_user_b", "UserB#2026!", "同机新号B")
+	srvApp.Membership.EndTrialNow(uidB)
 
 	resBobTry, dataBobTry := doJSON(http.MethodPost, "/api/v1/creation/combat-prompt", tokB, machA, map[string]any{
 		"storyText":      "同机切换新账号尝试白嫖免费次数",

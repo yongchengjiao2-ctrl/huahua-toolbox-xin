@@ -1775,12 +1775,12 @@ func (e *Engine) returnToLotsLocked(u *UserMembershipState, allocs []LotAllocati
 
 func (e *Engine) purgeExpiredLotsLocked(u *UserMembershipState, now time.Time) {
 	changed := false
-	if u.PaidTier != "" && u.PaidTier != TierFree && u.PaidTierExpiresAt != nil && now.After(*u.PaidTierExpiresAt) {
+	if u.PaidTier != "" && u.PaidTier != TierFree && u.PaidTierExpiresAt != nil && !now.Before(*u.PaidTierExpiresAt) {
 		u.PaidTier = TierFree
 		u.PaidTierExpiresAt = nil
 		changed = true
 	}
-	if u.CurrentTier != TierFree && u.TierExpiresAt != nil && now.After(*u.TierExpiresAt) {
+	if u.CurrentTier != TierFree && u.TierExpiresAt != nil && !now.Before(*u.TierExpiresAt) {
 		u.TierSourceLicenseCode = ""
 		if u.PaidTier != "" && u.PaidTier != TierFree {
 			u.CurrentTier = u.PaidTier

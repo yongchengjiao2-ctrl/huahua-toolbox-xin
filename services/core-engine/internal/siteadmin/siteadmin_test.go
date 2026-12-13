@@ -1433,16 +1433,16 @@ func TestStorePersistenceSnapshotAndExternalSQLSyncHook(t *testing.T) {
 	}
 
 	dest, err := svc1.UpsertPaymentDestination(PaymentDestination{
-		Channel:          ChannelEpay,
-		Label:            "美测易支付聚合账户",
+		Channel:          ChannelAlipay,
+		Label:            "支付宝测试账户",
 		BeneficiaryName:  "花花实验室",
-		AccountMasked:    "epay***99",
+		AccountMasked:    "alipay***99",
 		SettlementTarget: "银行卡尾号1122",
 		MerchantID:       "10086",
 		Environment:      EnvSandbox,
 		IsDefault:        true,
 		Enabled:          true,
-		SecretConfig:     map[string]string{"md5Key": "EPAY-SECRET-9988"},
+		SecretConfig:     map[string]string{"privateKey": "ALIPAY-SECRET-9988"},
 	})
 	if err != nil {
 		t.Fatalf("UpsertPaymentDestination: %v", err)
@@ -1469,7 +1469,7 @@ func TestStorePersistenceSnapshotAndExternalSQLSyncHook(t *testing.T) {
 	// Verify StoreSnapshot contains encrypted ciphertext, NEVER plaintext
 	snap := svc1.ExportStoreSnapshot()
 	snapBytes, _ := json.Marshal(snap)
-	if strings.Contains(string(snapBytes), "EPAY-SECRET-9988") {
+	if strings.Contains(string(snapBytes), "ALIPAY-SECRET-9988") {
 		t.Fatalf("SECURITY VIOLATION: StoreSnapshot leaked plaintext secret!")
 	}
 	if snap.SchemaVersion != stateSchemaVersion || len(snap.PaymentDestinations) != 1 || len(snap.LoginAuditLogs) != 12 {
@@ -1491,11 +1491,11 @@ func TestStorePersistenceSnapshotAndExternalSQLSyncHook(t *testing.T) {
 		t.Fatalf("NewService #2 reload: %v", err)
 	}
 	reloadedDests := svc2.ListPaymentDestinations("")
-	if len(reloadedDests) != 1 || reloadedDests[0].ID != dest.ID || reloadedDests[0].SecretConfig["md5Key"] != SecretMask {
+	if len(reloadedDests) != 1 || reloadedDests[0].ID != dest.ID || reloadedDests[0].SecretConfig["privateKey"] != SecretMask {
 		t.Fatalf("unexpected reloaded destinations: %+v", reloadedDests)
 	}
 	dec, err := svc2.DecryptPaymentDestinationSecrets(dest.ID)
-	if err != nil || dec["md5Key"] != "EPAY-SECRET-9988" {
+	if err != nil || dec["privateKey"] != "ALIPAY-SECRET-9988" {
 		t.Fatalf("failed to decrypt persisted secret after restart: dec=%+v err=%v", dec, err)
 	}
 	if svc2.ListLoginLogs(LoginLogFilter{Page: 1, PageSize: 50}).Total != 12 {

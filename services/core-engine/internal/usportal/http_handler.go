@@ -105,15 +105,15 @@ func NewService(cfg Config) (*Service, error) {
 		if err != nil {
 			return nil, err
 		}
-		if current != nil && current.ChannelVersion == 0 {
+		if current != nil && current.ChannelVersion < 2 {
 			defaults := DefaultSiteConfig(svc.now())
-			if current.MusicSources == "flower,lx" {
+			if current.ChannelVersion == 0 && current.MusicSources == "flower,lx" {
 				current.MusicSources = defaults.MusicSources
 			}
-			if current.FilmSources == `[{"Name":"[采] 电影天堂","Url":"http://dyttzyw.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"暴风资源","Url":"https://bfzyapi.com/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"}]` {
+			if current.FilmSources == `[{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"红牛资源","Url":"https://www.hongniuzy2.com/api.php/provide/vod/","Kind":"cms"}]` || current.ChannelVersion == 0 && current.FilmSources == `[{"Name":"[采] 电影天堂","Url":"http://dyttzyw.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"暴风资源","Url":"https://bfzyapi.com/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"}]` {
 				current.FilmSources = defaults.FilmSources
 			}
-			current.ChannelVersion = 1
+			current.ChannelVersion = 2
 			if err := svc.store.SaveSiteConfig(ctx, current); err != nil {
 				return nil, err
 			}

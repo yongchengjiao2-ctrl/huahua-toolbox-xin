@@ -333,7 +333,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		memberEngine.EnsureUserAccount(u.ID, u.DisplayName)
 	}
 
-	paymentGw, err := payment.NewGateway(cfg.DataDir, mode, memberEngine, cfg.HTTPClient)
+	paymentGw, err := payment.NewToolboxGateway(cfg.DataDir, mode, memberEngine, cfg.HTTPClient)
 	if err != nil {
 		return nil, fmt.Errorf("init payment gateway: %w", err)
 	}
@@ -2828,13 +2828,13 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 					}
 				}
 			}
-			hasPaid, _ := memberEngine.HasPaidEntitlement(uid)
+			hasPaid, paidSource := memberEngine.HasPaidEntitlement(uid)
 			if _, _, trialActive := memberEngine.TrialStatus(uid); trialActive {
 				state.FirstMonthTrialActive = true
 			}
 			memState, effPlan, _, _ := memberEngine.GetState(uid)
 			state.MembershipTier = string(effPlan.ID)
-			state.HasPaidMember = hasPaid
+			state.HasPaidMember = hasPaid && paidSource != "topup_credits"
 			if memState != nil {
 				var paidTopup int64
 				for _, lot := range memState.Lots {

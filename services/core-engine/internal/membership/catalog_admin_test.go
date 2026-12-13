@@ -102,3 +102,27 @@ func TestGiftMonth(t *testing.T) {
 		t.Fatal("persistence")
 	}
 }
+
+func TestGiftExpirationBoundary(t *testing.T) {
+	e, err := NewEngine(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	e.now = func() time.Time { return now }
+	e.EnsureUserAccount("expired", "expired")
+	e.EndTrialNow("expired")
+	u, err := e.AdminGiftMonth("expired", "", "admin", now.Add(-90*24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := *u.PaidTierExpiresAt
+	for _, delta := range []time.Duration{-time.Second, 0, time.Second, 24 * time.Hour} {
+		now = end.Add(delta)
+		paid, _ := e.HasPaidEntitlement("expired")
+		_, plan, _, _ := e.GetState("expired")
+		if paid != (delta < 0) || (plan.ID != TierFree) != paid {
+			t.Fatalf("offset %s paid %v plan %s", delta, paid, plan.ID)
+		}
+	}
+}

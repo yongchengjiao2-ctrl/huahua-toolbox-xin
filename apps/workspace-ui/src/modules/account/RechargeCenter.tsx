@@ -342,7 +342,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
             </span>
           ) : undefined
         }
-        description="支持五大支付渠道直购会员套餐与永久积分包，或兑换卡密实时到账"
+        description="支持微信支付与支付宝直购会员套餐与永久积分包，或兑换卡密实时到账"
         actions={
           <>
             <Button icon={<Globe />} onClick={() => openWebPortalEntry("/portal")}>

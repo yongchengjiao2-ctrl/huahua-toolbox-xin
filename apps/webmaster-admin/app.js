@@ -1342,6 +1342,66 @@
     { id: 'expired', name: '已到期' }
   ];
 
+  // Short labels from workspace-ui/src/registry/tools.ts. Keep the full server catalog name searchable.
+  const toolLabels = {
+  "home": "工作台",
+  "tiktok-drama-downloader": "TikTok 视频下载",
+  "overseas-drama-ranking": "剧查查热榜",
+  "drama-metrics": "剧集数据日报",
+  "drama-registry": "剧集台账",
+  "daily-work": "今日任务",
+  "personal-memo": "个人备忘录",
+  "nas-files": "共享网盘",
+  "cost-ledger": "费用核算",
+  "yingce-collab-canvas": "花花画布",
+  "ai-manga-assistant": "AI 漫剧助手",
+  "combat-prompt": "打戏提示词",
+  "huahua-edit": "花花剪辑",
+  "cover-generator": "封面生成",
+  "copywriting": "文案处理",
+  "drama-roughcut": "剧集粗剪",
+  "tts-studio": "TTS 配音 1/2",
+  "audio-library": "音乐音效库",
+  "subtitle-removal": "去字幕",
+  "video-border-detector": "黑边检测",
+  "codex-edit": "花花剪辑",
+  "production-workflow": "制作工作流",
+  "series-workflow": "智能分集",
+  "smart-mix": "智能混剪",
+  "review-workspace": "审片交付",
+  "first-frame": "首帧替换",
+  "video-sequence-rename": "视频重命名",
+  "jianying-version-tool": "版本修改",
+  "jianying-batch": "剪映批处理",
+  "jianying-draft-library": "剪映草稿库",
+  "jianying-draft-split": "剪映草稿分集",
+  "skill-hub": "资产与 Skill 库",
+  "bgm-recommender": "BGM 推荐",
+  "entertainment-suite": "影音与单机游戏",
+  "desktop-pet": "花花桌宠",
+  "831-episode-download": "831 工具箱",
+  "831-batch-analysis": "批量分析",
+  "script-viewer": "章节查看",
+  "831-add-script": "分场上传",
+  "831-asset-upload": "批量上传资产图",
+  "831-script-download": "章节归档导出",
+  "team-chat": "好友聊天",
+  "membership-center": "首月免费权益",
+  "recharge-center": "授权与激活",
+  "bug-feedback": "Bug 反馈",
+  "usage-guide": "使用教程",
+  "admin-settings": "管理后台"
+};
+  const toolPane = $('[data-pane="entitlements"]');
+  function expandTools(expanded) {
+    toolPane.classList.toggle('expanded',expanded);
+    $('#toolExpand').textContent=expanded?'退出全屏':'全屏显示';
+    $('#toolExpand').setAttribute('aria-pressed',String(expanded));
+  }
+  $('#toolExpand').onclick=()=>expandTools(!toolPane.classList.contains('expanded'));
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')expandTools(false);});
+  window.addEventListener('hashchange',()=>expandTools(false));
+
   async function loadTools(){
     try{
       const entRes=await api('/api/v1/admin/entitlement/rules');
@@ -1428,10 +1488,10 @@
     const tf = $('#entTierSelect').value;
     return state.entRules.filter(r => {
       const cur = Object.assign({}, r, state.entDraft[r.featureId] || {});
-      if (tf === 'standalone' && !cur.standaloneDownloadEnabled) return false;
+      if (tf === 'standalone' && !cur.standaloneDownloadable) return false;
       if (tf !== 'all' && tf !== 'standalone' && cur.unlockTier !== tf) return false;
       if (!kw) return true;
-      return `${cur.featureName || ''} ${cur.featureId} ${cur.groupName || ''}`.toLowerCase().includes(kw);
+      return `${toolLabels[cur.featureId] || ''} ${cur.name || ''} ${cur.featureId} ${cur.group || ''} ${cur.description || ''}`.toLowerCase().includes(kw);
     });
   }
 
@@ -1443,8 +1503,9 @@
       const cur = Object.assign({}, r, state.entDraft[r.featureId] || {});
       return `
         <tr>
-          <td><b>${esc(cur.featureName || cur.featureId)}</b></td>
-          <td class="muted">${esc(cur.groupName || '-')}</td>
+          <td><b>${esc(toolLabels[cur.featureId] || cur.name || cur.featureId)}</b>
+            ${toolLabels[cur.featureId] && cur.name && cur.name!==toolLabels[cur.featureId]?'<span class="muted"> · '+esc(cur.name)+'</span>':''}<div class="tool-desc muted">${esc(cur.description || '')}</div></td>
+          <td class="muted">${esc(cur.group || '其他')}</td>
           <td>
             <select class="input input-sm" data-ent-tier="${esc(r.featureId)}">
               <option value="free_forever" ${cur.unlockTier === 'free_forever' ? 'selected' : ''}>免费</option>
@@ -1452,7 +1513,7 @@
               <option value="paid_only" ${cur.unlockTier === 'paid_only' ? 'selected' : ''}>仅会员</option>
             </select>
           </td>
-          <td><input type="checkbox" data-ent-dl="${esc(r.featureId)}" ${cur.standaloneDownloadEnabled ? 'checked' : ''} /></td>
+          <td><input type="checkbox" data-ent-dl="${esc(r.featureId)}" ${cur.standaloneDownloadable ? 'checked' : ''} /></td>
         </tr>
       `;
     }).join('');
@@ -1464,7 +1525,7 @@
       return {
         featureId,
         unlockTier: patch.unlockTier || orig.unlockTier,
-        standaloneDownloadEnabled: patch.standaloneDownloadEnabled !== undefined ? patch.standaloneDownloadEnabled : Boolean(orig.standaloneDownloadEnabled),
+        standaloneDownloadable: patch.standaloneDownloadable !== undefined ? patch.standaloneDownloadable : Boolean(orig.standaloneDownloadable),
         cloudCoreProtected: patch.cloudCoreProtected !== undefined ? patch.cloudCoreProtected : Boolean(orig.cloudCoreProtected)
       };
     });
@@ -1524,8 +1585,8 @@
   }
 
   /* ═════════ 10. 支付与登录 (payments) ═════════ */
-  const PAY_ICONS = { wechat_native: '💚', wechat: '💚', alipay: '🔵', epay: '💠', xunhupay: '🐯', zhifufm: '📻' };
-  const PAY_NAMES = { wechat_native: '微信支付', wechat: '微信支付', alipay: '支付宝', epay: '易支付', xunhupay: '虎皮椒', zhifufm: '支付FM' };
+  const PAY_ICONS = { wechat_native: '💚', wechat: '💚', alipay: '🔵' };
+  const PAY_NAMES = { wechat_native: '微信支付', wechat: '微信支付', alipay: '支付宝' };
 
   async function loadPaymentsAndOAuth() {
     try {
@@ -1534,7 +1595,7 @@
         api('/api/v1/portal/admin/oauth-config').catch(() => ({})),
         api('/api/v1/portal/admin/email-config')
       ]);
-      state.payProviders = payRes.providers || [];
+      state.payProviders = (payRes.providers || []).filter(p=>['wechat_native','alipay'].includes(p.id));
       state.payNotifyBase = payRes.notifyBaseUrl || (location.origin + '/api/v1/payment/notify/');
       state.mail = mail;
       state.oauth = oauthRes || {};
@@ -2035,7 +2096,7 @@
       const dlChk = e.target.closest('[data-ent-dl]');
       if (dlChk) {
         const fid = dlChk.dataset.entDl;
-        state.entDraft[fid] = Object.assign({}, state.entDraft[fid] || {}, { standaloneDownloadEnabled: dlChk.checked });
+        state.entDraft[fid] = Object.assign({}, state.entDraft[fid] || {}, { standaloneDownloadable: dlChk.checked });
         renderEntitlementRules();
       }
       const clChk = e.target.closest('[data-ent-cloud]');
@@ -2049,7 +2110,7 @@
     $('#resetEntBtn').addEventListener('click', async () => {
       if (!confirm('恢复全部工具的默认收费设置？')) return;
       try {
-        await api('/api/v1/admin/entitlement/rules/reset', { method: 'POST', json: {} });
+        await api('/api/v1/admin/entitlement/rules', { method: 'POST', json: {resetDefaults:true} });
         toast('已恢复默认策略');
         loadTools();
       } catch (err) { toast(err.message); }

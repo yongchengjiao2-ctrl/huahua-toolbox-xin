@@ -11,7 +11,7 @@
     .hidden { display: none !important; }
   </style>
   <link rel="icon" type="image/png" sizes="64x64" href="/website/assets/brand/huahua-icon-64.png" />
-  <link rel="stylesheet" href="styles.css?v=rows-3" />
+  <link rel="stylesheet" href="styles.css?v=tools-4" />
 </head>
 <body>
   <!-- 管理员登录 -->
@@ -234,9 +234,9 @@
         </section>
         <section class="tab-pane" data-pane="entitlements">
           <div class="panel">
-            <div class="panel-head"><h2>工具收费设置</h2></div>
+            <div class="panel-head"><h2>工具使用权限</h2><button class="btn btn-ghost btn-sm" id="toolExpand" type="button" aria-pressed="false">全屏显示</button></div>
             <div class="toolbar-row" style="margin-top:12px">
-              <input id="entSearchInput" class="input input-sm" style="width:200px" placeholder="搜索工具" />
+              <input id="entSearchInput" class="input input-sm" style="width:200px" placeholder="搜索工具、分类或介绍" />
               <select id="entTierSelect" class="input input-sm" style="width:130px">
                 <option value="all">全部</option>
                 <option value="free_forever">免费</option>
@@ -253,7 +253,7 @@
             </div>
             <div class="table-wrap table-scroll">
               <table class="tbl-compact">
-                <thead><tr><th>工具</th><th>分类</th><th>收费</th><th>单独下载</th></tr></thead>
+                <thead><tr><th>工具与功能介绍</th><th>分类</th><th>收费方式</th><th>单独下载</th></tr></thead>
                 <tbody id="entRulesBody"></tbody>
               </table>
             </div>
@@ -577,6 +577,6 @@
 
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <script src="app.js?v=rows-3"></script>
+  <script src="app.js?v=tools-4"></script>
 </body>
 </html>

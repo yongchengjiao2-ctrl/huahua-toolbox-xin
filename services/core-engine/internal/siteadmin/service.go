@@ -476,7 +476,7 @@ func (s *Service) IsUserBlockedOrBot(userID, clientIP string) UserBlockCheckResu
 
 func isValidPaymentChannel(ch string) bool {
 	switch ch {
-	case ChannelAlipay, ChannelWeChatNative, ChannelEpay, ChannelXunHuPay, ChannelZhiFuFM:
+	case ChannelAlipay, ChannelWeChatNative:
 		return true
 	default:
 		return false
@@ -516,7 +516,7 @@ func (s *Service) UpsertPaymentDestination(in PaymentDestination) (*PaymentDesti
 	ch := strings.ToLower(strings.TrimSpace(in.Channel))
 	if !isValidPaymentChannel(ch) {
 		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest,
-			"不支持的支付渠道（仅支持 alipay/wechat_native/epay/xunhupay/zhifufm）", nil)
+			"不支持的支付渠道（仅支持 微信支付和支付宝）", nil)
 	}
 	label := strings.TrimSpace(in.Label)
 	if label == "" {

@@ -422,8 +422,8 @@ func (c *SiteConfig) PublicView() *SiteConfig {
 
 func DefaultSiteConfig(now time.Time) *SiteConfig {
 	return &SiteConfig{
-		ChannelVersion: 1,
-		FilmSources:    `[{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"红牛资源","Url":"https://www.hongniuzy2.com/api.php/provide/vod/","Kind":"cms"}]`,
+		ChannelVersion: 2,
+		FilmSources:    `[{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"红牛资源","Url":"https://www.hongniuzy2.com/api.php/provide/vod/","Kind":"cms"},{"Name":"金鹰资源","Url":"https://jyzyapi.com/api.php/provide/vod/","Kind":"cms"},{"Name":"魔都资源","Url":"https://www.moduzy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"爱坤资源","Url":"https://ikunzyapi.com/api.php/provide/vod/","Kind":"cms"},{"Name":"茅台资源","Url":"https://caiji.maotaizy.cc/api.php/provide/vod/","Kind":"cms"}]`,
 		MusicSources:   "flower,grass",
 
 		SiteName:               "花花工具箱 · 云端创作者门户",
