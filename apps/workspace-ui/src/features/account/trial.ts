@@ -15,16 +15,21 @@ export interface TrialInfo {
   endsAt: Date | null;
   /** 是否为付费会员（非免费档） */
   paid: boolean;
+  label: string;
 }
 
 export function computeTrialInfo(membership: any, now = Date.now()): TrialInfo {
   const u = membership?.user || {};
-  const endsAt = u.trialEndsAt ? new Date(u.trialEndsAt) : null;
-  const validEnd = endsAt && !Number.isNaN(endsAt.getTime()) ? endsAt : null;
-  const active = Boolean(validEnd && validEnd.getTime() > now);
-  const daysLeft = validEnd ? Math.max(0, Math.ceil((validEnd.getTime() - now) / 86_400_000)) : 0;
   const tier = String(membership?.plan?.id || u.currentTier || "free");
-  return { started: Boolean(u.trialStartedAt), active, daysLeft, endsAt: validEnd, paid: tier !== "free" && tier !== "" };
+  const paidEnd = u.tierExpiresAt || (u.paidTier === tier ? u.paidTierExpiresAt : null);
+  const paid = tier !== "free" && (!paidEnd || Date.parse(paidEnd) > now);
+  const end = paid ? paidEnd : u.trialEndsAt;
+  const endsAt = end && Number.isFinite(Date.parse(end)) ? new Date(end) : null;
+  const daysLeft = endsAt ? Math.max(0, Math.ceil((endsAt.getTime() - now) / 86_400_000)) : 0;
+  const active = daysLeft > 0;
+  const name = tier === "pro_monthly" ? "月度会员" : membership?.plan?.name || "会员";
+  const label = (paid ? name : "首月免费") + (active ? " · 剩" + daysLeft + "天" : "");
+  return { started: Boolean(u.trialStartedAt), active, daysLeft, endsAt, paid, label };
 }
 
 export function useTrialInfo(): TrialInfo {

@@ -348,7 +348,7 @@ export function AccountButton() {
             >
               <span className="hh-account-card__points-label">当前权益</span>
               <strong className="hh-account-card__points-val" style={{ fontSize: 13 }}>
-                {trial.paid ? "会员" : trial.active ? `首月免费 · 剩${trial.daysLeft}天` : "包月 ¥30 · 单月 ¥39"}
+                {trial.paid || trial.active ? trial.label : "包月 ¥30 · 单月 ¥39"}
               </strong>
             </div>
             <Button

@@ -351,7 +351,7 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
 
   let headline = "正在检查更新…";
   if (!isChecking) {
-    if (hasUpdate) headline = `发现新版本 v${release?.version}`;
+    if (hasUpdate) headline = `${release?.mandatory ? "需要更新到" : "发现新版本"} v${release?.version}`;
     else if (state === "error") headline = "暂时无法检查更新";
     else headline = "已是最新版本";
   }
@@ -361,7 +361,7 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog
       open
-      onClose={hasUpdate && !isDownloading && !isInstalling ? () => void handleLater() : onClose}
+      onClose={hasUpdate && release?.mandatory ? () => {} : hasUpdate && !isDownloading && !isInstalling ? () => void handleLater() : onClose}
       title="软件更新"
       icon={<RefreshCw />}
       size="sm"
@@ -371,7 +371,7 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
             <Button onClick={() => void cancelDownload()}>取消下载</Button>
           ) : (
             <>
-              <Button onClick={() => void handleLater()}>暂不更新</Button>
+              {!release?.mandatory && <Button onClick={() => void handleLater()}>暂不更新</Button>}
               <Button variant="primary" icon={<Download />} onClick={() => void downloadAndInstallNow()}>
                 立即更新
               </Button>

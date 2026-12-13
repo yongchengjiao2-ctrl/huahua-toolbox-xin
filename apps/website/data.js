@@ -9,7 +9,7 @@ window.HH = window.HH || {};
 
 HH.brand = {
   name: '花花工具箱',
-  version: '6.9.10',
+  version: '6.9.11',
   mascot: '金渐层小猫 · 花花',
   pluginsCount: 108,
   petsCount: 478
@@ -87,7 +87,7 @@ HH.mainPackage = {
   file: 'HuahuaToolbox-Setup-x64.exe',
   url: '/api/v1/site/download/latest',
   size: '以下载页为准',
-  ver: 'v6.9.10 正式版',
+  ver: 'v6.9.11 正式版',
   date: '2026-12-13',
   sha256: '', // 实时优先从 /api/v1/site/public-info 动态同步服务端最新安装包 SHA-256 与精确体积
   sha: '日报按账号隔离 · 安装时选择模型与运行库',
@@ -320,6 +320,10 @@ HH.accents = [
 ];
 
 HH.changelog = [
+  { ver: '6.9.11', date: '2026-12-13', title: '花花工具箱 6.9.11 · 全员更新', items: [
+    '新装、旧版升级和绿色版首次启动统一核对所选组件，支持分卷重试。全部资源下载约 25 GB。',
+    '会员显示按登录账号同步套餐名称和剩余天数，剧集日报按账号隔离。'
+  ] },
   { ver: '6.9.10', date: '2026-12-13', title: '花花工具箱 6.9.10 正式版 · 私人日报与组件安装', items: [
     '剧集日报、台账、导出及每日采集按账号隔离。无法确认归属的旧记录保留在原存储中，不会公开显示。',
     '安装时可选择两套 TTS、语音识别与粗剪、AI 剪辑、洛雪音乐和影视播放库。所选组件校验通过后才能启动。',

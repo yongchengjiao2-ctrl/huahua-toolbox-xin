@@ -22,8 +22,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.10.0")]
-[assembly: AssemblyFileVersion("6.9.10.0")]
+[assembly: AssemblyVersion("6.9.11.0")]
+[assembly: AssemblyFileVersion("6.9.11.0")]
 
 namespace HuahuaToolboxV6
 {
@@ -285,12 +285,6 @@ namespace HuahuaToolboxV6
             string installDataRoot = Environment.GetEnvironmentVariable("HUAHUA_DATA_DIR");
             if (string.IsNullOrWhiteSpace(installDataRoot))
                 installDataRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HuahuaToolboxV6");
-            if (File.Exists(Path.Combine(installDataRoot.Trim(), "data", "runtime-install-queue.json.pending")))
-            {
-                MessageBox.Show("配套组件尚未完成安装。请等待安装完成，或重新运行安装程序继续下载。", "花花工具箱");
-                return;
-            }
-
             bool huahuaEditOnly = StudioShellForm.IsHuahuaEditStandaloneLaunch(args);
             bool huahuaAdminOnly = !huahuaEditOnly && StudioShellForm.IsHuahuaAdminStandaloneLaunch(args);
 
@@ -301,6 +295,7 @@ namespace HuahuaToolboxV6
             EnablePerMonitorDpiAwareness();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            if (!huahuaAdminOnly && !ComponentSetup.Ensure(installDataRoot.Trim())) return;
 
             if (huahuaEditOnly)
             {
@@ -788,7 +783,7 @@ namespace HuahuaToolboxV6
                 {
                     queryParts.Add("remoteServer=" + Uri.EscapeDataString(remotePreset.Trim()));
                 }
-                queryParts.Add("_hhv=6.9.10");
+                queryParts.Add("_hhv=6.9.11");
                 if (queryParts.Count > 0)
                 {
                     targetUrl = targetUrl + "?" + string.Join("&", queryParts.ToArray());
