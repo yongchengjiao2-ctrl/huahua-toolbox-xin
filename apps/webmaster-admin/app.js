@@ -146,6 +146,7 @@
 
   function persistAuth(token, apiBase) {
     state.token = token || '';
+    if(!state.token) clearChannels();
     if (typeof apiBase === 'string') {
       state.apiBase = apiBase.trim().replace(/\/+$/, '');
     }
@@ -201,14 +202,16 @@
     overview: { title: '总览' },
     users: { title: '用户' },
     plans: { title: '会员档位' },
+    entitlements:{title:'工具收费设置'},
     support: { title: '用户沟通' },
     bugs: { title: 'Bug 反馈' },
     contact: { title: '联系我们' },
     announcements: { title: '公告' },
     website: { title: '网站与版本' },
+    media: { title: '音乐与影视' },
     payments: { title: '支付与登录' }
   };
-  const TAB_ALIAS = { entitlements: 'plans' };
+  const TAB_ALIAS = {};
 
   function applyTheme(theme) {
     state.theme = theme === 'day' ? 'day' : 'night';
@@ -217,6 +220,97 @@
     const btn = $('#themeToggleBtn');
     if (btn) btn.textContent = state.theme === 'night' ? '☀️' : '🌙';
   }
+
+  $('#openChannels').onclick=()=>document.querySelector('[data-tab="media"]').click();
+  const channelIds = 'flower lx changqing grass huanyin huibq ikun juhe qdy sixyin'.split(' ');
+  const form = $('#channelsForm'), summary = $('#channelSummary');
+  let generation=0, loaded=false, dirty=false;
+  function clearChannels(){
+    generation++; loaded=dirty=false;
+    $('#musicRows').replaceChildren(); $('#filmRows').replaceChildren();
+    $('#saveChannels').disabled=true;
+  }
+  function updateRows(changed=true){
+    dirty=changed;
+    for(const type of ['music','film']){
+      const rows=[...$('#'+type+'Rows').children];
+      $('#'+type+'Count').textContent=rows.length+' 条';
+      rows.forEach((row,i)=>{
+        row.querySelector('b').textContent=String(i+1).padStart(2,'0');
+        row.querySelector('[data-op=up]').disabled=i===0;
+        row.querySelector('[data-op=down]').disabled=i===rows.length-1;
+        row.querySelector('[data-op=remove]').disabled=rows.length===1;
+      });
+      $('#add'+(type==='music'?'Music':'Film')).disabled=!loaded||rows.length>=(type==='music'?channelIds.length:100);
+    }
+    $('#saveChannels').disabled=!loaded||!dirty;
+    $('#resetChannels').disabled=!dirty;
+    summary.textContent=dirty?'有未保存的修改':'';
+  }
+  function addRow(type,item){
+    const row=document.createElement('div');
+    row.className='channel-row';
+    row.innerHTML='<b></b>'+(type==='music'
+      ? '<select class="input" aria-label="音源">'+channelIds.map(id=>'<option>'+id+'</option>').join('')+'</select>'
+      : '<input class="input" required maxlength="160" placeholder="片源名称" aria-label="片源名称"><input class="input" required type="url" placeholder="https://…" aria-label="接口地址"><select class="input" aria-label="接口格式"><option value="cms">JSON</option><option value="cms-xml">XML</option></select>')+
+      '<div class="channel-tools"><button type="button" data-op="up" aria-label="上移">↑</button><button type="button" data-op="down" aria-label="下移">↓</button><button type="button" data-op="remove">删除</button></div>';
+    if(type==='music') row.querySelector('select').value=item;
+    else {
+      const [name,url,kind]=row.querySelectorAll('input,select');
+      name.value=item.Name||'';url.value=item.Url||'';kind.value=item.Kind||'cms';
+    }
+    $('#'+type+'Rows').append(row);
+    return row;
+  }
+  const ids=()=>[...form.querySelectorAll('#musicRows select')].map(s=>s.value);
+  $('#addMusic').onclick=()=>{
+    const id=channelIds.find(i=>!ids().includes(i));
+    if(id){addRow('music',id).querySelector('select').focus();updateRows();}
+  };
+  $('#addFilm').onclick=()=>{addRow('film',{}).querySelector('input').focus();updateRows();};
+  form.oninput=()=>updateRows();
+  form.onclick=e=>{
+    const op=e.target.dataset.op,row=e.target.closest('.channel-row');
+    if(!row||!op)return;
+    if(op==='remove')row.remove();
+    if(op==='up')row.previousElementSibling.before(row);
+    if(op==='down')row.nextElementSibling.after(row);
+    updateRows();
+  };
+  function renderChannels(cfg){
+    const music=cfg.musicSources.split(',').filter(Boolean), films=JSON.parse(cfg.filmSources);
+    $('#musicRows').replaceChildren();$('#filmRows').replaceChildren();
+    music.forEach(id=>addRow('music',id));films.forEach(item=>addRow('film',item));
+    loaded=true;updateRows(false);
+  }
+  async function loadMedia(force=false){
+    if(dirty&&!force)return;
+    clearChannels();updateRows(false);summary.textContent='加载中…';
+    const ticket=generation;
+    try{
+      const data=await api('/api/v1/portal/admin/overview');
+      if(ticket===generation){renderChannels(data.siteConfig);summary.textContent='已加载云端配置';}
+    }catch(e){if(ticket===generation){summary.textContent='加载失败，请刷新重试';toast(e.message);}}
+  }
+  $('#resetChannels').onclick=()=>loadMedia(true);
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(!loaded||!dirty)return;
+    const music=ids();
+    const films=[...$('#filmRows').children].map(row=>{
+      const [name,url,kind]=row.querySelectorAll('input,select');
+      return {Name:name.value.trim(),Url:url.value.trim(),Kind:kind.value};
+    });
+    if(new Set(music).size!==music.length)return toast('音源重复，请重新选择');
+    if(new Set(films.map(f=>f.Url)).size!==films.length)return toast('片源接口重复');
+    const ticket=generation;
+    form.inert=true;summary.textContent='正在保存…';
+    try{
+      const data=await api('/api/v1/portal/admin/site-config',{method:'PUT',json:{musicSources:music.join(','),filmSources:JSON.stringify(films)}});
+      if(ticket===generation){renderChannels(data.siteConfig);summary.textContent='已保存到云端';toast('渠道已保存');}
+    }catch(e){summary.textContent='保存失败，请检查后重试';toast(e.message);}
+    finally{form.inert=false;}
+  };
 
   function switchTab(tabKey) {
     tabKey = TAB_ALIAS[tabKey] || tabKey;
@@ -231,12 +325,14 @@
     if (key === 'overview') loadUserBoard().then(renderOverviewUsers).catch(() => {});
     else if (key === 'users') loadUserBoard().then(renderUsersTable).catch(e => toast(e.message));
     else if (key === 'plans') loadPlans();
+    else if(key==='entitlements') loadTools();
     else if (key === 'announcements') loadAnnouncements();
     else if (key === 'website') loadWebsiteAndSecurity();
     else if (key === 'support') loadSupportSessions();
     else if (key === 'bugs') loadAdminBugs();
     else if (key === 'contact') loadContactAndTickets();
     else if (key === 'payments') loadPaymentsAndOAuth();
+    else if(key==='media') loadMedia();
   }
 
   /* ═════════ 3. 登录门控与全量实时大盘 (overview) ═════════ */
@@ -316,7 +412,7 @@
       state.cannedReplies = res.contactProfile.cannedReplies || [];
     }
 
-    const modeTxt = d.runtime.mode === 'server' ? '☁ 云端生产服务模式' : '🖥 本机';
+    const modeTxt = d.runtime.mode === 'server' ? '☁ 云端生产服务模式' : '🖥 本机离线微内核';
     $('#runtimeBadgeText').textContent = `${modeTxt} · v${d.runtime.version}`;
 
     const k = d.kpis;
@@ -380,7 +476,7 @@
     let txt = `剩 ${d} 天`;
     if (d < 0) { cls = 'err'; txt = `已过期 ${-d} 天`; }
     else if (d <= 7) { cls = 'warn'; }
-    return `<span class="pill ${cls}">${esc(txt)}</span> <span class="muted">${esc(fmtDate(u.renewAt))}</span>`;
+    return `<span class="pill ${cls}">${esc(txt)}</span> <span class="muted" title="${esc(new Date(u.renewAt).toLocaleString())}">${esc(fmtDate(u.renewAt))}</span>`;
   }
 
   function tierPill(u) {
@@ -471,7 +567,7 @@
       ['数据存储', w.dbFallbackActive || !w.dbDriver || w.dbDriver === 'local_store' ? '本地存储 · 正常' : w.dbDriver],
       ['开放注册', w.allowFreeRegister ? '开' : '关'],
       ['收款', pays],
-      ['快捷登录', `微信 ${w.wechatOAuthReady ? '✓' : '✗'} · Google ${w.googleOAuthReady ? '✓' : '✗'}`],
+      ['快捷登录', `Google ${w.googleOAuthReady ? '✓' : '✗'}`],
       ['客服微信', w.supportWeChat || '-']
     ];
     $('#websiteSummaryKv').innerHTML = rows.map(([k, v]) =>
@@ -528,8 +624,8 @@
       title: '云端节点例行升级维护预告',
       category: 'maintenance',
       level: 'urgent',
-      marquee: '今晚 02:00 - 02:30 进行云端服务平滑升级，期间桌面端创作不受影响。',
-      content: '各位团队伙伴请注意：\n我们将于今日凌晨 02:00 - 02:30 进行云服务器性能优化与安全加固。\n• 维护期间云端充值与多人画布可能出现短暂闪断；\n• 期间客户端创作不受影响。',
+      marquee: '今晚 02:00 - 02:30 进行云端服务平滑升级，桌面本机微内核离线创作不受影响。',
+      content: '各位团队伙伴请注意：\n我们将于今日凌晨 02:00 - 02:30 进行云服务器性能优化与安全加固。\n• 维护期间云端充值与多人画布可能出现短暂闪断；\n• Windows 客户端「本机离线微内核」及已缓存的离线会员租约 100% 正常可用，请放心剪辑出片！',
       actionLabel: '了解双模架构',
       actionUrl: '#modes',
       showWeb: true,
@@ -713,10 +809,7 @@
         $('#siteCfgSubtitle').value = sc.subtitle || '';
         $('#siteCfgWinUrl').value = sc.downloadWinUrl || '';
         $('#siteCfgMacUrl').value = sc.downloadMacUrl || '';
-        $('#siteFilmSources').value = sc.filmSources || '';
-        $('#siteMusicSources').value = sc.musicSources || '';
         $('#siteCfgAllowReg').checked = Boolean(sc.allowFreeRegister);
-        $('#siteCfgWxBind').checked = Boolean(sc.requireWeChatPhoneBind);
       }
       const releases = relRes.items || relRes.releases || [];
       $('#releaseTableBody').innerHTML = releases.length
@@ -739,7 +832,6 @@
         $('#abEnabled').checked = Boolean(ab.enabled);
         $('#abReg').checked = Boolean(ab.requireOnRegister);
         $('#abLogin').checked = Boolean(ab.requireOnLogin);
-        $('#abSms').checked = Boolean(ab.requireOnSms);
         $('#abDownload').checked = Boolean(ab.requireOnDownload);
         $('#abBlockBots').checked = Boolean(ab.blockFlaggedBots);
         $('#abWhitelist').value = (ab.ipWhitelist || []).join('\n');
@@ -760,10 +852,7 @@
           subtitle: $('#siteCfgSubtitle').value.trim(),
           downloadWinUrl: $('#siteCfgWinUrl').value.trim(),
           downloadMacUrl: $('#siteCfgMacUrl').value.trim(),
-          filmSources: $('#siteFilmSources').value.trim(),
-          musicSources: $('#siteMusicSources').value.trim(),
           allowFreeRegister: $('#siteCfgAllowReg').checked,
-          requireWeChatPhoneBind: $('#siteCfgWxBind').checked
         }
       });
       toast('已保存');
@@ -818,7 +907,6 @@
           autoFlagBotThreshold: Math.max(2, Number($('#abThreshold').value || 5)),
           requireOnRegister: $('#abReg').checked,
           requireOnLogin: $('#abLogin').checked,
-          requireOnSms: $('#abSms').checked,
           requireOnDownload: $('#abDownload').checked,
           blockFlaggedBots: $('#abBlockBots').checked,
           ipWhitelist: splitIps($('#abWhitelist').value),
@@ -1034,7 +1122,7 @@
         <div class="kv-row"><span>IP</span><b>${esc(s.lastIp || '-')}</b></div>
         <div class="kv-row"><span>开始于</span><b>${esc(fmtTime(s.createdAt))}</b></div>
       </div>
-      ${s.userId ? `<button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top:14px" data-quick-grant="${esc(s.username || s.userId)}">发放积分</button>` : ''}
+      ${s.userId ? `<button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top:14px" data-quick-grant="${esc(s.username || s.userId)}">手动发放</button>` : ''}
     `;
   }
 
@@ -1254,12 +1342,80 @@
     { id: 'expired', name: '已到期' }
   ];
 
+  // Short labels from workspace-ui/src/registry/tools.ts. Keep the full server catalog name searchable.
+  const toolLabels = {
+  "home": "工作台",
+  "tiktok-drama-downloader": "TikTok 视频下载",
+  "overseas-drama-ranking": "剧查查热榜",
+  "drama-metrics": "剧集数据日报",
+  "drama-registry": "剧集台账",
+  "daily-work": "今日任务",
+  "personal-memo": "个人备忘录",
+  "nas-files": "共享网盘",
+  "cost-ledger": "费用核算",
+  "yingce-collab-canvas": "花花画布",
+  "ai-manga-assistant": "AI 漫剧助手",
+  "combat-prompt": "打戏提示词",
+  "huahua-edit": "花花剪辑",
+  "cover-generator": "封面生成",
+  "copywriting": "文案处理",
+  "drama-roughcut": "剧集粗剪",
+  "tts-studio": "TTS 配音 1/2",
+  "audio-library": "音乐音效库",
+  "subtitle-removal": "去字幕",
+  "video-border-detector": "黑边检测",
+  "codex-edit": "花花剪辑",
+  "production-workflow": "制作工作流",
+  "series-workflow": "智能分集",
+  "smart-mix": "智能混剪",
+  "review-workspace": "审片交付",
+  "first-frame": "首帧替换",
+  "video-sequence-rename": "视频重命名",
+  "jianying-version-tool": "版本修改",
+  "jianying-batch": "剪映批处理",
+  "jianying-draft-library": "剪映草稿库",
+  "jianying-draft-split": "剪映草稿分集",
+  "skill-hub": "资产与 Skill 库",
+  "bgm-recommender": "BGM 推荐",
+  "entertainment-suite": "影音与单机游戏",
+  "desktop-pet": "花花桌宠",
+  "831-episode-download": "831 工具箱",
+  "831-batch-analysis": "批量分析",
+  "script-viewer": "章节查看",
+  "831-add-script": "分场上传",
+  "831-asset-upload": "批量上传资产图",
+  "831-script-download": "章节归档导出",
+  "team-chat": "好友聊天",
+  "membership-center": "首月免费权益",
+  "recharge-center": "授权与激活",
+  "bug-feedback": "Bug 反馈",
+  "usage-guide": "使用教程",
+  "admin-settings": "管理后台"
+};
+  const toolPane = $('[data-pane="entitlements"]');
+  function expandTools(expanded) {
+    toolPane.classList.toggle('expanded',expanded);
+    $('#toolExpand').textContent=expanded?'退出全屏':'全屏显示';
+    $('#toolExpand').setAttribute('aria-pressed',String(expanded));
+  }
+  $('#toolExpand').onclick=()=>expandTools(!toolPane.classList.contains('expanded'));
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')expandTools(false);});
+  window.addEventListener('hashchange',()=>expandTools(false));
+
+  async function loadTools(){
+    try{
+      const entRes=await api('/api/v1/admin/entitlement/rules');
+      state.entRules=entRes.rules||[];
+      state.entDraft={};
+      renderEntitlementRules();
+    }catch(e){toast(e.message);}
+  }
   async function loadPlans() {
     try {
-      const [, catRes, entRes] = await Promise.all([
+      const [, catRes] = await Promise.all([
         loadUserBoard(true),
         api('/api/v1/portal/admin/membership/catalog'),
-        api('/api/v1/admin/entitlement/rules').catch(() => ({ rules: [] }))
+
       ]);
       const settings = catRes.settings || {};
       state.catalogPlans = catRes.plans || [];
@@ -1269,9 +1425,7 @@
       renderBillingCatalog();
       renderTierBoard();
 
-      state.entRules = entRes.rules || [];
-      state.entDraft = {};
-      renderEntitlementRules();
+
     } catch (e) {
       toast(e.message);
     }
@@ -1299,11 +1453,23 @@
     renderTierMembers();
   }
 
+  $('#memberSearch').onsubmit=e=>{e.preventDefault();renderTierMembers();};
+  $('#memberRange').onchange=renderTierMembers;
+  $('#memberQuery').oninput=renderTierMembers;
+  $('#memberReset').onclick=()=>{$('#memberSearch').reset();renderTierMembers();};
   function renderTierMembers() {
     const t = TIERS.find(x => x.id === state.tierSel) || TIERS[0];
-    const list = (state.userBoard || []).filter(u => u.tier === t.id)
+    const range=$('#memberRange').value, query=$('#memberQuery').value.trim().toLowerCase();
+    const users=(state.userBoard||[]).filter(u=>u.tier!=='admin');
+    $('#grantUsers').innerHTML=users.map(u=>`<option value="${esc(u.username)}">${esc(u.displayName)}</option>`).join('');
+    const list = users.filter(u=>{
+      if(query&&![u.username,u.email,u.displayName,u.id].some(v=>String(v||'').toLowerCase().includes(query)))return false;
+      if(range==='soon')return u.renewAt&&u.daysLeft>=0&&u.daysLeft<=7;
+      if(range==='paid')return isPaidTier(u.tier);
+      return range==='all'||u.tier===(range==='tier'?t.id:range);
+    })
       .sort((a, b) => (a.daysLeft || 0) - (b.daysLeft || 0));
-    $('#tierMembersTitle').textContent = `${t.name} · ${list.length} 人`;
+    $('#tierMembersTitle').textContent = `${range==='tier'?t.name:$('#memberRange').selectedOptions[0].textContent} · ${list.length} 人`;
     $('#tierMembersHint').textContent = state.userBoardAt ? `更新于 ${fmtShort(new Date(state.userBoardAt))}` : '';
     $('#tierMembersBody').innerHTML = list.length
       ? list.map(u => `
@@ -1322,10 +1488,10 @@
     const tf = $('#entTierSelect').value;
     return state.entRules.filter(r => {
       const cur = Object.assign({}, r, state.entDraft[r.featureId] || {});
-      if (tf === 'standalone' && !cur.standaloneDownloadEnabled) return false;
+      if (tf === 'standalone' && !cur.standaloneDownloadable) return false;
       if (tf !== 'all' && tf !== 'standalone' && cur.unlockTier !== tf) return false;
       if (!kw) return true;
-      return `${cur.featureName || ''} ${cur.featureId} ${cur.groupName || ''}`.toLowerCase().includes(kw);
+      return `${toolLabels[cur.featureId] || ''} ${cur.name || ''} ${cur.featureId} ${cur.group || ''} ${cur.description || ''}`.toLowerCase().includes(kw);
     });
   }
 
@@ -1337,8 +1503,9 @@
       const cur = Object.assign({}, r, state.entDraft[r.featureId] || {});
       return `
         <tr>
-          <td><b>${esc(cur.featureName || cur.featureId)}</b></td>
-          <td class="muted">${esc(cur.groupName || '-')}</td>
+          <td><b>${esc(toolLabels[cur.featureId] || cur.name || cur.featureId)}</b>
+            ${toolLabels[cur.featureId] && cur.name && cur.name!==toolLabels[cur.featureId]?'<span class="muted"> · '+esc(cur.name)+'</span>':''}<div class="tool-desc muted">${esc(cur.description || '')}</div></td>
+          <td class="muted">${esc(cur.group || '其他')}</td>
           <td>
             <select class="input input-sm" data-ent-tier="${esc(r.featureId)}">
               <option value="free_forever" ${cur.unlockTier === 'free_forever' ? 'selected' : ''}>免费</option>
@@ -1346,7 +1513,7 @@
               <option value="paid_only" ${cur.unlockTier === 'paid_only' ? 'selected' : ''}>仅会员</option>
             </select>
           </td>
-          <td><input type="checkbox" data-ent-dl="${esc(r.featureId)}" ${cur.standaloneDownloadEnabled ? 'checked' : ''} /></td>
+          <td><input type="checkbox" data-ent-dl="${esc(r.featureId)}" ${cur.standaloneDownloadable ? 'checked' : ''} /></td>
         </tr>
       `;
     }).join('');
@@ -1358,7 +1525,7 @@
       return {
         featureId,
         unlockTier: patch.unlockTier || orig.unlockTier,
-        standaloneDownloadEnabled: patch.standaloneDownloadEnabled !== undefined ? patch.standaloneDownloadEnabled : Boolean(orig.standaloneDownloadEnabled),
+        standaloneDownloadable: patch.standaloneDownloadable !== undefined ? patch.standaloneDownloadable : Boolean(orig.standaloneDownloadable),
         cloudCoreProtected: patch.cloudCoreProtected !== undefined ? patch.cloudCoreProtected : Boolean(orig.cloudCoreProtected)
       };
     });
@@ -1369,7 +1536,7 @@
     try {
       await api('/api/v1/admin/entitlement/rules/batch', { method: 'PUT', json: { rules: updates } });
       toast(`已保存 ${updates.length} 项`);
-      await loadPlans();
+      await loadTools();
     } catch (e) {
       toast(e.message);
     }
@@ -1418,19 +1585,19 @@
   }
 
   /* ═════════ 10. 支付与登录 (payments) ═════════ */
-  const PAY_ICONS = { wechat_native: '💚', wechat: '💚', alipay: '🔵', epay: '💠', xunhupay: '🐯', zhifufm: '📻' };
-  const PAY_NAMES = { wechat_native: '微信支付', wechat: '微信支付', alipay: '支付宝', epay: '易支付', xunhupay: '虎皮椒', zhifufm: '支付FM' };
+  const PAY_ICONS = { wechat_native: '💚', wechat: '💚', alipay: '🔵' };
+  const PAY_NAMES = { wechat_native: '微信支付', wechat: '微信支付', alipay: '支付宝' };
 
   async function loadPaymentsAndOAuth() {
     try {
-      const [payRes, oauthRes, sms] = await Promise.all([
+      const [payRes, oauthRes, mail] = await Promise.all([
         api('/api/v1/admin/payment/providers'),
         api('/api/v1/portal/admin/oauth-config').catch(() => ({})),
-        api('/api/v1/portal/admin/sms-config')
+        api('/api/v1/portal/admin/email-config')
       ]);
-      state.payProviders = payRes.providers || [];
+      state.payProviders = (payRes.providers || []).filter(p=>['wechat_native','alipay'].includes(p.id));
       state.payNotifyBase = payRes.notifyBaseUrl || (location.origin + '/api/v1/payment/notify/');
-      state.sms = sms;
+      state.mail = mail;
       state.oauth = oauthRes || {};
       $('#sandboxSwitch').checked = Boolean(payRes.sandboxEnabled);
       renderPaymentProviders();
@@ -1465,11 +1632,8 @@
   }
 
   function renderOauthCards() {
-    const wx = state.oauth.wechat || {};
-    const gg = state.oauth.google || {};
-    const wxSt = wx.devMock ? 'mock' : wx.configured ? (wx.enabled ? 'on' : 'off') : 'none';
-    const ggSt = gg.configured ? (gg.enabled ? 'on' : 'off') : 'none';
-    $('#oauthCards').innerHTML = cfgCard('oauth:wechat', '💬', '微信扫码登录', wxSt) + cfgCard('oauth:google', '📧', 'Google 登录', ggSt) + cfgCard('sms', '📱', '短信验证码', state.sms.configured ? 'on' : 'none');
+    const g=state.oauth.google||{};
+    $('#oauthCards').innerHTML=cfgCard('mail','✉','邮箱验证码',state.mail.configured?'on':'none')+cfgCard('oauth:google','G','Google 登录',g.configured?(g.enabled?'on':'off'):'none');
   }
 
   function modalField(id, label, value, opts = {}) {
@@ -1486,14 +1650,14 @@
     const body = $('#cfgModalBody');
     let title = '配置';
     let hint = '';
-    if (key === 'sms') {
-      const sms = state.sms;
-      title = '短信验证码发送服务';
-      hint = '网页与客户端共用 · 当前渠道 ' + sms.provider + ' · 仅支持 HTTPS Webhook';
-      body.innerHTML = modalField('smsURL','网关地址',sms.url,{placeholder:'https://sms.example.com/send'}) +
-        modalField('smsKey','HMAC-SHA256 签名密钥','',{secret:true,placeholder:sms.hasToken?'地址不变时留空保留原密钥':'填写网关约定的密钥'}) +
-        modalField('smsSign','短信签名',sms.signName) + modalField('smsTemplate','验证码模板 ID',sms.templateCode) +
-        '<label class="check-pill"><input type="checkbox" id="smsReset"> 清除后台配置，恢复服务器默认渠道</label>';
+    if (key === 'mail') {
+      const mail=state.mail;
+      title='邮箱验证码';
+      hint='请先在发件邮箱开通 SMTP。连接使用 SSL 465 端口。';
+      body.innerHTML='<div class="field"><label for="smtpHost">发件服务</label><select id="smtpHost" class="input"><option value="smtp.qq.com">QQ 邮箱</option><option value="smtp.exmail.qq.com">腾讯企业邮箱</option></select></div>'+
+        modalField('smtpSender','发件邮箱',mail.sender,{placeholder:'name@qq.com'})+
+        modalField('smtpPassword','SMTP 授权码','',{secret:true,placeholder:mail.configured?'同一邮箱留空保留原授权码':'请勿填写邮箱登录密码'});
+      $('#smtpHost').value=mail.host||'smtp.qq.com';
     } else if (key.startsWith('pay:')) {
       const p = state.payProviders.find(x => 'pay:' + x.id === key);
       if (!p) return;
@@ -1509,15 +1673,6 @@
             placeholder: f.secret && has ? '已保存，留空不修改' : (f.placeholder || '')
           });
         }).join('')}`;
-    } else if (key === 'oauth:wechat') {
-      const wx = state.oauth.wechat || {};
-      title = '微信扫码登录';
-      body.innerHTML = `
-        <label class="check-pill" style="margin-bottom:12px"><input type="checkbox" id="cfgEnabled" ${wx.enabled || !wx.configured ? 'checked' : ''} /> 启用</label>
-        ${modalField('cfgWxAppId', 'AppID', wx.appId, { placeholder: 'wx...' })}
-        ${modalField('cfgWxSecret', 'AppSecret', '', { secret: true, placeholder: wx.hasSecret ? '已保存，留空不修改' : '' })}
-        ${modalField('cfgWxRedirect', '回调地址（可空）', wx.redirectUri, { placeholder: wx.effectiveRedirectUri || '' })}
-        <label class="check-pill"><input type="checkbox" id="cfgWxMock" ${wx.devMock ? 'checked' : ''} /> 测试模拟（正式运营请关闭）</label>`;
     } else if (key === 'oauth:google') {
       const gg = state.oauth.google || {};
       title = 'Google 登录';
@@ -1546,13 +1701,8 @@
     btn.disabled = true;
     try {
       const enabled = Boolean($('#cfgEnabled')?.checked);
-      if (key === 'sms') {
-        const reset = $('#smsReset').checked;
-        if (reset && !confirm('确认清除短信网关设置并恢复服务器默认渠道？')) return;
-        await api('/api/v1/portal/admin/sms-config', {method:'PUT',json:reset ? {reset} : {
-          url: $('#smsURL').value.trim(), token: $('#smsKey').value.trim(),
-          signName: $('#smsSign').value.trim(), templateCode: $('#smsTemplate').value.trim()
-        }});
+      if (key === 'mail') {
+        await api('/api/v1/portal/admin/email-config',{method:'PUT',json:{host:$('#smtpHost').value,sender:$('#smtpSender').value.trim(),password:$('#smtpPassword').value}});
       } else if (key.startsWith('pay:')) {
         const config = {};
         $$('[data-cfg-key]', $('#cfgModalBody')).forEach(inp => {
@@ -1560,16 +1710,6 @@
           if (val !== '') config[inp.dataset.cfgKey] = val;
         });
         await api('/api/v1/admin/payment/providers/save', { json: { providerId: key.slice(4), enabled, config } });
-      } else if (key === 'oauth:wechat') {
-        const wechat = {
-          enabled,
-          appId: $('#cfgWxAppId').value.trim(),
-          redirectUri: $('#cfgWxRedirect').value.trim(),
-          devMock: $('#cfgWxMock').checked
-        };
-        const sec = $('#cfgWxSecret').value.trim();
-        if (sec) wechat.appSecret = sec;
-        await api('/api/v1/portal/admin/oauth-config', { method: 'PUT', json: { wechat } });
       } else if (key === 'oauth:google') {
         const google = {
           enabled,
@@ -1611,7 +1751,7 @@
     const vf = $('#userVersionSelect').value;
     const sort = $('#userSortSelect').value;
     const list = (state.userBoard || []).filter(u => {
-      if (kw && !`${u.username} ${u.displayName || ''} ${u.id} ${u.phone || ''} ${u.lastIp || ''}`.toLowerCase().includes(kw)) return false;
+      if (kw && !`${u.username} ${u.displayName || ''} ${u.id} ${u.email || ''} ${u.lastIp || ''}`.toLowerCase().includes(kw)) return false;
       if (f === 'trial' && u.tier !== 'trial') return false;
       if (f === 'paid' && !isPaidTier(u.tier)) return false;
       if (f === 'soon' && !(u.tier !== 'admin' && u.daysLeft >= 0 && u.daysLeft <= 7)) return false;
@@ -1645,7 +1785,7 @@
         <div class="user-detail-grid">
           <div class="kv-list">
             ${kv('用户 ID', `<code>${esc(u.id)}</code>`)}
-            ${kv('手机', esc(u.phone || '-'))}
+            ${kv('邮箱', esc(u.email || '待绑定'))}
             ${kv('注册时间', esc(fmtTime(u.createdAt)))}
             ${kv('档位', tierPill(u))}
             ${kv('到期 / 续费', renewCell(u))}
@@ -1672,7 +1812,7 @@
           ${u.status === 'active'
             ? `<button type="button" class="btn btn-danger btn-xs" data-u-act="disable" data-uid="${esc(u.id)}">禁用账号</button>`
             : `<button type="button" class="btn btn-primary btn-xs" data-u-act="restore" data-uid="${esc(u.id)}">恢复账号</button>`}
-          <button type="button" class="btn btn-ghost btn-xs" data-quick-grant="${esc(u.username)}">发放积分</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-quick-grant="${esc(u.username)}">手动发放</button>
         </div>`}
       </div>`;
   }
@@ -1956,7 +2096,7 @@
       const dlChk = e.target.closest('[data-ent-dl]');
       if (dlChk) {
         const fid = dlChk.dataset.entDl;
-        state.entDraft[fid] = Object.assign({}, state.entDraft[fid] || {}, { standaloneDownloadEnabled: dlChk.checked });
+        state.entDraft[fid] = Object.assign({}, state.entDraft[fid] || {}, { standaloneDownloadable: dlChk.checked });
         renderEntitlementRules();
       }
       const clChk = e.target.closest('[data-ent-cloud]');
@@ -1970,28 +2110,33 @@
     $('#resetEntBtn').addEventListener('click', async () => {
       if (!confirm('恢复全部工具的默认收费设置？')) return;
       try {
-        await api('/api/v1/admin/entitlement/rules/reset', { method: 'POST', json: {} });
+        await api('/api/v1/admin/entitlement/rules', { method: 'POST', json: {resetDefaults:true} });
         toast('已恢复默认策略');
-        loadPlans();
+        loadTools();
       } catch (err) { toast(err.message); }
     });
     $('#saveBillingBtn').addEventListener('click', saveBillingCatalog);
-    $('#submitGrantBtn').addEventListener('click', async () => {
-      const target = $('#grantTargetUser').value.trim();
-      if (!target) { toast('请填写用户名'); return; }
-      try {
-        await api('/api/v1/portal/admin/membership/grant', {
-          json: {
-            userId: target,
-            username: target,
-            points: Math.round(Number($('#grantPoints').value || 0)),
-            bonusFen: Math.round(Number($('#grantBonus').value || 0) * 100),
-            note: $('#grantNote').value.trim() || '站长后台发放补贴'
-          }
-        });
-        toast('已发放');
-      } catch (err) { toast(err.message); }
-    });
+    $('#grantKind').onchange=()=>{
+      const month=$('#grantKind').value==='month';
+      $('#pointsField').style.display=month?'none':'';
+      $('#monthHint').hidden=!month;
+    };
+    $('#submitGrantBtn').onclick=async()=>{
+      const target=$('#grantTargetUser').value.trim().toLowerCase();
+      const user=(state.userBoard||[]).find(u=>u.id.toLowerCase()===target||u.username.toLowerCase()===target);
+      if(!target||!user||user.tier==='admin')return toast('请填写有效的会员用户名或 ID');
+      const kind=$('#grantKind').value,points=kind==='month'?0:Number($('#grantPoints').value);
+      if(kind==='points'&&(!Number.isSafeInteger(points)||points<1||points>100000000))return toast('请填写有效的正整数积分');
+      const what=kind==='month'?'30 天会员':points+' 积分';
+      if(!confirm('确认向 @'+user.username+' 赠送 '+what+'？'))return;
+      const btn=$('#submitGrantBtn');btn.disabled=true;
+      try{
+        await api('/api/v1/portal/admin/membership/grant',{method:'POST',json:{userId:user.id,kind,points,note:$('#grantNote').value.trim()}});
+        toast('已向 @'+user.username+' 发放 '+what);
+        $('#grantTargetUser').value='';$('#grantNote').value='';
+        await loadUserBoard(true);renderTierBoard();
+      }catch(e){toast(e.message);}finally{btn.disabled=false;}
+    };
 
     // Payments & OAuth
     $('#sandboxSwitch').addEventListener('change', async e => {
@@ -2034,6 +2179,7 @@
       const tierBtn = e.target.closest('[data-tier-sel]');
       if (tierBtn) {
         state.tierSel = tierBtn.dataset.tierSel;
+        $('#memberRange').value='tier';
         $$('.tier-card').forEach(c => c.classList.toggle('active', c === tierBtn));
         renderTierMembers();
         return;

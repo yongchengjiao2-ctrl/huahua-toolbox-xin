@@ -123,13 +123,13 @@ func TestThreeTierAccessDecisions(t *testing.T) {
 	svc := newTestService(t, nil)
 
 	freeUserWithTrial := UserEntitlementState{
-		UserID:        "usr_free_1",
-		Role:          "member",
-		MachineID:     "HW-FREE-001",
+		UserID:         "usr_free_1",
+		Role:           "member",
+		MachineID:      "HW-FREE-001",
 		MembershipTier: "free",
-		FreeTotal:     10,
-		FreeUsed:      4,
-		FreeRemaining: 6,
+		FreeTotal:      10,
+		FreeUsed:       4,
+		FreeRemaining:  6,
 	}
 
 	// 1. free_forever is always allowed with zero trial charge.
@@ -214,11 +214,11 @@ func TestAdminHotUpdateAndPersistence(t *testing.T) {
 	}
 
 	freeUser := UserEntitlementState{
-		UserID:        "usr_hot_1",
-		MachineID:     "HW-HOT-001",
+		UserID:         "usr_hot_1",
+		MachineID:      "HW-HOT-001",
 		MembershipTier: "free",
-		FreeTotal:     10,
-		FreeRemaining: 5,
+		FreeTotal:      10,
+		FreeRemaining:  5,
 	}
 
 	// Initially overseas-drama-ranking is paid_only -> blocked.
@@ -339,15 +339,15 @@ func TestCloudVaultEncryptionZeroLeakAndNoStoreHeaders(t *testing.T) {
 		ResolveUserState: func(r *http.Request, userID, username, role string) UserEntitlementState {
 			paid := r.Header.Get("X-Test-Paid") == "1"
 			return UserEntitlementState{
-				UserID:          userID,
-				Username:        username,
-				Role:            role,
-				IsAdmin:         role == "admin",
-				MachineID:       r.Header.Get(HeaderMachineID),
-				HasPaidMember:   paid,
-				MembershipTier:  map[bool]string{true: "pro_yearly", false: "free"}[paid],
-				FreeTotal:       10,
-				FreeRemaining:   8,
+				UserID:         userID,
+				Username:       username,
+				Role:           role,
+				IsAdmin:        role == "admin",
+				MachineID:      r.Header.Get(HeaderMachineID),
+				HasPaidMember:  paid,
+				MembershipTier: map[bool]string{true: "pro_yearly", false: "free"}[paid],
+				FreeTotal:      10,
+				FreeRemaining:  8,
 			}
 		},
 	}
@@ -795,13 +795,13 @@ func TestUserMatrixAndCheckHTTPHandlers(t *testing.T) {
 		},
 		ResolveUserState: func(r *http.Request, userID, username, role string) UserEntitlementState {
 			return UserEntitlementState{
-				UserID:        userID,
-				Username:      username,
-				Role:          role,
-				MachineID:     "HW-PROBE-1",
+				UserID:         userID,
+				Username:       username,
+				Role:           role,
+				MachineID:      "HW-PROBE-1",
 				MembershipTier: "free",
-				FreeTotal:     10,
-				FreeRemaining: 4,
+				FreeTotal:      10,
+				FreeRemaining:  4,
 			}
 		},
 	}
@@ -1230,3 +1230,32 @@ func TestStandaloneDownloadableHotUpdateBatchRestartAndPublicMatrixZeroLeak(t *t
 	}
 }
 
+func TestExpiredAccountAllTools(t *testing.T) {
+	svc := newTestService(t, nil)
+	allowed := map[UnlockTier]int{}
+	total := map[UnlockTier]int{}
+	for _, rule := range svc.ListFeatureRules() {
+		total[rule.UnlockTier]++
+		user := UserEntitlementState{UserID: "expired", Role: "member", MembershipTier: "free", FreeTotal: 10, FreeUsed: 10}
+		check := func() AccessDecision {
+			return svc.EvaluateAccess(AccessEvalRequest{FeatureID: rule.FeatureID, User: user})
+		}
+		decision := check()
+		if decision.Allowed {
+			allowed[rule.UnlockTier]++
+		}
+		if decision.Allowed != (rule.UnlockTier == TierFreeForever) {
+			t.Errorf("%s: %s", rule.FeatureID, decision.ReasonCode)
+		}
+		user.PaidTopupMicros = 1000000
+		if rule.UnlockTier == TierPaidOnly && !rule.AllowCreditUnlock && check().Allowed {
+			t.Errorf("topup unlocked %s", rule.FeatureID)
+		}
+		user.PaidTopupMicros = 0
+		user.FreeRemaining = 1
+		if rule.UnlockTier == TierTrialThenPaid && !check().Allowed {
+			t.Errorf("trial denied %s", rule.FeatureID)
+		}
+	}
+	t.Logf("total %v allowed %v", total, allowed)
+}

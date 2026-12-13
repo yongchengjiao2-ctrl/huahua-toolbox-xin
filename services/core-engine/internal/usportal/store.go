@@ -238,9 +238,9 @@ func NewLocalTransactionalStore(dataDir, configuredDriver, rawDSN string, fallba
 	return s, nil
 }
 
-func (s *LocalTransactionalStore) DriverName() string { return DBDriverLocalStore }
+func (s *LocalTransactionalStore) DriverName() string         { return DBDriverLocalStore }
 func (s *LocalTransactionalStore) Ping(context.Context) error { return nil }
-func (s *LocalTransactionalStore) Close() error { return nil }
+func (s *LocalTransactionalStore) Close() error               { return nil }
 
 func (s *LocalTransactionalStore) Stats(context.Context) StoreStats {
 	s.mu.RLock()
@@ -1211,9 +1211,9 @@ func (s *SQLStoreAdapter) rebind(query string) string {
 	return b.String()
 }
 
-func (s *SQLStoreAdapter) DriverName() string            { return s.logicalDriver }
+func (s *SQLStoreAdapter) DriverName() string             { return s.logicalDriver }
 func (s *SQLStoreAdapter) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
-func (s *SQLStoreAdapter) Close() error                  { return s.db.Close() }
+func (s *SQLStoreAdapter) Close() error                   { return s.db.Close() }
 
 func (s *SQLStoreAdapter) Stats(ctx context.Context) StoreStats {
 	st := StoreStats{
@@ -1230,11 +1230,11 @@ func (s *SQLStoreAdapter) Stats(ctx context.Context) StoreStats {
 }
 
 func (s *SQLStoreAdapter) CreateUser(ctx context.Context, u *PortalUser) error {
-	q := s.rebind(`INSERT INTO users (id, username, display_name, phone, phone_verified, avatar_url, password_hash, password_salt, password_iterations, role, status, registered_via, wechat_bound, wechat_nickname, last_machine_id, last_login_ip, last_login_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	q := s.rebind(`INSERT INTO users (id, username, display_name, phone, phone_verified, avatar_url, password_hash, password_salt, password_iterations, role, status, registered_via, wechat_bound, wechat_nickname, last_machine_id, last_login_ip, last_login_at, created_at, updated_at,email,email_verified) VALUES (?,?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	_, err := s.db.ExecContext(ctx, q,
 		u.ID, strings.ToLower(u.Username), u.DisplayName, nullIfEmpty(u.Phone), u.PhoneVerified, u.AvatarURL,
 		u.PasswordHash, u.PasswordSalt, u.PasswordIterations, u.Role, u.Status, u.RegisteredVia,
-		u.WeChatBound, u.WeChatNickname, u.LastMachineID, u.LastLoginIP, u.LastLoginAt, u.CreatedAt, u.UpdatedAt,
+		u.WeChatBound, u.WeChatNickname, u.LastMachineID, u.LastLoginIP, u.LastLoginAt, u.CreatedAt, u.UpdatedAt, nullIfEmpty(u.Email), u.EmailVerified,
 	)
 	if err != nil {
 		msg := strings.ToLower(err.Error())
@@ -1250,10 +1250,10 @@ func (s *SQLStoreAdapter) CreateUser(ctx context.Context, u *PortalUser) error {
 }
 
 func (s *SQLStoreAdapter) UpdateUser(ctx context.Context, u *PortalUser) error {
-	q := s.rebind(`UPDATE users SET display_name=?, phone=?, phone_verified=?, avatar_url=?, role=?, status=?, wechat_bound=?, wechat_nickname=?, last_machine_id=?, last_login_ip=?, last_login_at=?, updated_at=? WHERE id=?`)
+	q := s.rebind(`UPDATE users SET display_name=?, phone=?, phone_verified=?, avatar_url=?, role=?, status=?, wechat_bound=?, wechat_nickname=?, last_machine_id=?, last_login_ip=?, last_login_at=?, updated_at=?,email=?,email_verified=? WHERE id=?`)
 	_, err := s.db.ExecContext(ctx, q,
 		u.DisplayName, nullIfEmpty(u.Phone), u.PhoneVerified, u.AvatarURL, u.Role, u.Status,
-		u.WeChatBound, u.WeChatNickname, u.LastMachineID, u.LastLoginIP, u.LastLoginAt, u.UpdatedAt, u.ID,
+		u.WeChatBound, u.WeChatNickname, u.LastMachineID, u.LastLoginIP, u.LastLoginAt, u.UpdatedAt, nullIfEmpty(u.Email), u.EmailVerified, u.ID,
 	)
 	return err
 }
@@ -1265,7 +1265,7 @@ func (s *SQLStoreAdapter) scanUser(row *sql.Row) (*PortalUser, bool, error) {
 	err := row.Scan(
 		&u.ID, &u.Username, &u.DisplayName, &phone, &u.PhoneVerified, &u.AvatarURL,
 		&u.PasswordHash, &u.PasswordSalt, &u.PasswordIterations, &u.Role, &u.Status, &u.RegisteredVia,
-		&u.WeChatBound, &u.WeChatNickname, &u.LastMachineID, &u.LastLoginIP, &lastLogin, &u.CreatedAt, &u.UpdatedAt,
+		&u.WeChatBound, &u.WeChatNickname, &u.LastMachineID, &u.LastLoginIP, &lastLogin, &u.CreatedAt, &u.UpdatedAt, &u.Email, &u.EmailVerified,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
@@ -1281,7 +1281,7 @@ func (s *SQLStoreAdapter) scanUser(row *sql.Row) (*PortalUser, bool, error) {
 	return &u, true, nil
 }
 
-const sqlUserColumns = `id, username, display_name, phone, phone_verified, avatar_url, password_hash, password_salt, password_iterations, role, status, registered_via, wechat_bound, wechat_nickname, last_machine_id, last_login_ip, last_login_at, created_at, updated_at`
+const sqlUserColumns = `id, username, display_name, phone, phone_verified, avatar_url, password_hash, password_salt, password_iterations, role, status, registered_via, wechat_bound, wechat_nickname, last_machine_id, last_login_ip, last_login_at, created_at, updated_at,COALESCE(email,''),COALESCE(email_verified,false)`
 
 func (s *SQLStoreAdapter) GetUserByID(ctx context.Context, id string) (*PortalUser, bool, error) {
 	return s.scanUser(s.db.QueryRowContext(ctx, s.rebind("SELECT "+sqlUserColumns+" FROM users WHERE id=?"), id))
@@ -1332,7 +1332,7 @@ func (s *SQLStoreAdapter) ListUsers(ctx context.Context, offset, limit int) ([]*
 		if err := rows.Scan(
 			&u.ID, &u.Username, &u.DisplayName, &phone, &u.PhoneVerified, &u.AvatarURL,
 			&u.PasswordHash, &u.PasswordSalt, &u.PasswordIterations, &u.Role, &u.Status, &u.RegisteredVia,
-			&u.WeChatBound, &u.WeChatNickname, &u.LastMachineID, &u.LastLoginIP, &lastLogin, &u.CreatedAt, &u.UpdatedAt,
+			&u.WeChatBound, &u.WeChatNickname, &u.LastMachineID, &u.LastLoginIP, &lastLogin, &u.CreatedAt, &u.UpdatedAt, &u.Email, &u.EmailVerified,
 		); err != nil {
 			return nil, 0, err
 		}

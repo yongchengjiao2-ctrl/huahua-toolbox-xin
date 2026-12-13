@@ -1,6 +1,9 @@
 package membership
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestCatalogAdminPricingBonusFenAndPersistence(t *testing.T) {
 	dir := t.TempDir()
@@ -72,5 +75,54 @@ func TestCatalogAdminPricingBonusFenAndPersistence(t *testing.T) {
 	resetCfg, err := eng2.UpdateCatalogConfig(CatalogUpdateInput{ResetDefaults: true}, "admin")
 	if err != nil || resetCfg.WelcomePoints != 100 || resetCfg.WelcomeBonusFen != 0 {
 		t.Fatalf("ResetDefaults failed: err=%v cfg=%+v", err, resetCfg)
+	}
+}
+
+func TestGiftMonth(t *testing.T) {
+	dir := t.TempDir()
+	e, err := NewEngine(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.EnsureUserAccount("test", "test")
+	registered := time.Now().UTC().Add(-5 * 24 * time.Hour)
+	before, _, _, _ := e.GetState("test")
+	for i := 1; i <= 2; i++ {
+		u, err := e.AdminGiftMonth("test", "", "admin", registered)
+		if err != nil || u.PaidTier != TierProMonth || !u.PaidTierExpiresAt.Equal(registered.Add(time.Duration(30+i*30)*24*time.Hour)) || before.GiftBalanceFen != u.GiftBalanceFen {
+			t.Fatal("gift", err)
+		}
+	}
+	reload, err := NewEngine(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _, _, orders := reload.GetState("test")
+	if len(orders) != 0 || u.PaidTier != TierProMonth {
+		t.Fatal("persistence")
+	}
+}
+
+func TestGiftExpirationBoundary(t *testing.T) {
+	e, err := NewEngine(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	e.now = func() time.Time { return now }
+	e.EnsureUserAccount("expired", "expired")
+	e.EndTrialNow("expired")
+	u, err := e.AdminGiftMonth("expired", "", "admin", now.Add(-90*24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := *u.PaidTierExpiresAt
+	for _, delta := range []time.Duration{-time.Second, 0, time.Second, 24 * time.Hour} {
+		now = end.Add(delta)
+		paid, _ := e.HasPaidEntitlement("expired")
+		_, plan, _, _ := e.GetState("expired")
+		if paid != (delta < 0) || (plan.ID != TierFree) != paid {
+			t.Fatalf("offset %s paid %v plan %s", delta, paid, plan.ID)
+		}
 	}
 }

@@ -589,7 +589,7 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
                     去字幕任务报错（预扣 20 分 → 100% 秒退）
                   </Button>
                   <Button size="sm" variant="ghost" icon={<CreditCard />} onClick={() => navigate("recharge-center")}>
-                    前往五渠道充值 / 卡密兑换
+                    前往双渠道充值 / 卡密兑换
                   </Button>
                 </div>
               </Panel>

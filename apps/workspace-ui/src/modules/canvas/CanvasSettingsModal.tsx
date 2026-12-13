@@ -746,7 +746,7 @@ export function CanvasSettingsModal({
             <div className={s.settingsGroupCard}>
               <div className={s.settingsGroupTitle}>
                 <CreditCard size={15} />
-                <span>画布内快捷购买积分包 / 升级会员折扣（五渠道扫码秒到账）</span>
+                <span>画布内快捷购买积分包 / 升级会员折扣（双渠道扫码秒到账）</span>
               </div>
               {products.length > 0 ? (
                 <div className={s.quickPackGrid}>

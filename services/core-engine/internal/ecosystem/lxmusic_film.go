@@ -68,10 +68,12 @@ func resolveLxMusicDailyDir(dataDir string) string {
 func (s *Service) resolveLxMusicSourceFile(dataDir string) string {
 	candidates := []string{
 		strings.TrimSpace(os.Getenv("HUAHUA_MUSIC_SOURCE")),
+		filepath.Join(dataDir, "managed-source.js"),
 		filepath.Join(dataDir, "team-source.js"),
 	}
 	if localApp := localAppDataDir(); localApp != "" {
 		candidates = append(candidates,
+			filepath.Join(localApp, "HuahuaToolbox", "Music", "managed-source.js"),
 			filepath.Join(localApp, "HuahuaToolbox", "Music", "team-source.js"),
 		)
 	}

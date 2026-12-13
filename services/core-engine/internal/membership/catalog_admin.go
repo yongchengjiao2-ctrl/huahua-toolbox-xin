@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 var defaultProductKeys = []string{"sub_pro_m_auto", "sub_pro_m", "sub_pro_y", "sub_studio", "pack_30", "pack_98", "pack_298"}
@@ -383,6 +384,43 @@ func (e *Engine) AdminGrantUserCredits(userID string, points int64, bonusFen int
 	}
 	e.appendLedgerFullLocked(u, "admin_grant", grantMicros, bonusFen, "system", "admin_gift", "admin:"+strings.TrimSpace(actor), cleanNote)
 	if err := e.saveLocked(); err != nil {
+		return nil, err
+	}
+	return cloneUser(u), nil
+}
+
+// AdminGiftMonth adds 30 days without a payment order or a wallet credit.
+func (e *Engine) AdminGiftMonth(userID, note, actor string, registered time.Time) (*UserMembershipState, error) {
+	if userID == "" {
+		return nil, errors.New("请选择用户")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	u := e.getOrCreateUserLocked(userID)
+	base, tier := now, TierProMonth
+	if u.PaidTierExpiresAt != nil && u.PaidTierExpiresAt.After(now) && u.PaidTier != "" && u.PaidTier != TierFree {
+		base, tier = *u.PaidTierExpiresAt, u.PaidTier
+	} else if u.CurrentTier != "" && u.CurrentTier != TierFree && u.TierExpiresAt != nil && u.TierExpiresAt.After(now) {
+		if u.TierSourceLicenseCode != "" {
+			return nil, errors.New("存在有效授权码，请在授权到期后赠送")
+		}
+		base, tier = *u.TierExpiresAt, u.CurrentTier
+	} else if end := registered.Add(FirstMonthTrialDays * 24 * time.Hour); end.After(now) && u.PaidTierExpiresAt == nil {
+		base = end
+	}
+	end := base.Add(30 * 24 * time.Hour)
+	before := *u
+	count := len(e.data.Ledgers)
+	u.PaidTier, u.CurrentTier = tier, tier
+	u.PaidTierExpiresAt, u.TierExpiresAt = &end, &end
+	u.TierSourceLicenseCode = ""
+	u.Version++
+	u.UpdatedAt = now
+	e.appendLedgerFullLocked(u, "admin_grant", 0, 0, "system", "admin_gift_month", "admin:"+actor, fmt.Sprintf("赠送30天会员，到期 %s %s", end.Format(time.RFC3339), strings.TrimSpace(note)))
+	if err := e.saveLocked(); err != nil {
+		*u = before
+		e.data.Ledgers = e.data.Ledgers[:count]
 		return nil, err
 	}
 	return cloneUser(u), nil

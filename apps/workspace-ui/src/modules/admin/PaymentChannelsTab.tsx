@@ -71,7 +71,7 @@ function svgDataUrl(svg: string | undefined): string {
 }
 
 export function PaymentChannelsTab({ provData, notifications, onRefresh }: Props) {
-  const providers = provData.providers || [];
+  const providers = (provData.providers || []).filter(p=>["wechat_native","alipay"].includes(p.id));
   const [activeId, setActiveId] = useState<string>(() => providers[0]?.id || "wechat_native");
   const activeProv: PaymentProviderAdmin | undefined =
     providers.find((p) => p.id === activeId) || providers[0];
@@ -179,7 +179,7 @@ export function PaymentChannelsTab({ provData, notifications, onRefresh }: Props
         setPreviewChannel(res.results[0]);
       }
       if (res.ok) {
-        toast.success(`5 大支付渠道扫码全链路演练全部通过 (${res.passedCount}/${res.totalChannels} · ${res.durationMs}ms)`);
+        toast.success(`支付渠道扫码全链路演练全部通过 (${res.passedCount}/${res.totalChannels} · ${res.durationMs}ms)`);
       } else {
         toast.warning(`演练完成：通过 ${res.passedCount}/${res.totalChannels} 个渠道，请查看失败步骤`);
       }
@@ -410,10 +410,10 @@ export function PaymentChannelsTab({ provData, notifications, onRefresh }: Props
         </div>
       </Alert>
 
-      {/* 5 大支付渠道扫码链路一键全检 / 协议演练 */}
+      {/* 支付渠道扫码链路一键全检 / 协议演练 */}
       <Panel
-        title="5 大支付渠道扫码链路一键全检 / 协议演练"
-        subtitle="在完全隔离的沙盒环境中并发验证 微信 Native v3 / 支付宝 RSA2 / 易支付 / 虎皮椒 / ZhiFuFM 全 5 步真实签名与二维码链路（不改动线上配置与余额）"
+        title="支付渠道扫码链路一键全检 / 协议演练"
+        subtitle="在完全隔离的沙盒环境中并发验证 微信 Native v3 / 支付宝 RSA2 全 5 步真实签名与二维码链路（不改动线上配置与余额）"
         icon={<FlaskConical />}
         actions={
           <div className="hh-row-wrap hh-gap-1">
@@ -543,13 +543,13 @@ export function PaymentChannelsTab({ provData, notifications, onRefresh }: Props
             compact
             icon={<QrCode />}
             title="点击右上角「一键全检 5 渠道扫码链路」运行协议级加密自测"
-            description="将自动在隔离沙盒内完整演练 5 大渠道的 RSA2/AES-GCM/MD5 密钥签名、扫码下单、ISO/IEC 18004 二维码生成、主动查单与异步回调幂等入账。"
+            description="将自动在隔离沙盒内完整演练 微信与支付宝的 RSA2/AES-GCM 密钥签名、扫码下单、ISO/IEC 18004 二维码生成、主动查单与异步回调幂等入账。"
           />
         )}
       </Panel>
 
       <Panel
-        title="五大支付渠道加密配置"
+        title="微信支付与支付宝加密配置"
         subtitle="AES-256-GCM 加密落盘 · 不可变版本锁定"
         icon={<CreditCard />}
       >

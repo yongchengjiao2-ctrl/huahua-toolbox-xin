@@ -11,7 +11,7 @@
     .hidden { display: none !important; }
   </style>
   <link rel="icon" type="image/png" sizes="64x64" href="/website/assets/brand/huahua-icon-64.png" />
-  <link rel="stylesheet" href="styles.css?v=20261212a" />
+  <link rel="stylesheet" href="styles.css?v=tools-4" />
 </head>
 <body>
   <!-- 管理员登录 -->
@@ -60,6 +60,7 @@
         <button type="button" class="nav-item active" data-tab="overview"><span class="nav-ico">📊</span><span class="nav-lbl">总览</span><span class="nav-pill warn hidden" id="badge-maint">0</span></button>
         <button type="button" class="nav-item" data-tab="users"><span class="nav-ico">👥</span><span class="nav-lbl">用户</span></button>
         <button type="button" class="nav-item" data-tab="plans"><span class="nav-ico">💎</span><span class="nav-lbl">会员档位</span></button>
+        <button type="button" class="nav-item" data-tab="entitlements"><span class="nav-ico">⚙</span><span class="nav-lbl">工具收费设置</span></button>
 
         <div class="nav-caption">服务</div>
         <button type="button" class="nav-item" data-tab="support"><span class="nav-ico">💬</span><span class="nav-lbl">用户沟通</span><span class="nav-pill urgent hidden" id="badge-support">0</span></button>
@@ -69,6 +70,7 @@
         <div class="nav-caption">设置</div>
         <button type="button" class="nav-item" data-tab="announcements"><span class="nav-ico">📢</span><span class="nav-lbl">公告</span></button>
         <button type="button" class="nav-item" data-tab="website"><span class="nav-ico">🌐</span><span class="nav-lbl">网站与版本</span></button>
+        <button type="button" class="nav-item" data-tab="media"><span class="nav-ico">♫</span><span class="nav-lbl">音乐与影视</span></button>
         <button type="button" class="nav-item" data-tab="payments"><span class="nav-ico">💳</span><span class="nav-lbl">支付与登录</span></button>
       </nav>
 
@@ -145,7 +147,7 @@
         <section class="tab-pane" data-pane="users">
           <div class="panel">
             <div class="toolbar-row">
-              <input id="userSearchInput" class="input input-sm" style="width:220px" placeholder="搜索用户名 / 昵称 / 手机 / IP" />
+              <input id="userSearchInput" class="input input-sm" style="width:220px" placeholder="搜索用户名 / 昵称 / 邮箱 / IP" />
               <div class="seg" id="userFilterSeg">
                 <button type="button" class="active" data-uf="all">全部</button>
                 <button type="button" data-uf="trial">首月免费</button>
@@ -186,6 +188,12 @@
               <h2 id="tierMembersTitle">档位成员</h2>
               <span class="muted" id="tierMembersHint"></span>
             </div>
+            <form class="toolbar-row" id="memberSearch" style="margin:12px 0">
+              <input id="memberQuery" class="input input-sm" type="search" placeholder="昵称、用户名、邮箱或 ID" style="width:230px" aria-label="搜索会员">
+              <select class="input input-sm" id="memberRange" style="width:152px" aria-label="筛选会员"><option value="tier">当前档位</option><option value="all">全部档位</option><option value="soon">7 天内到期</option><option value="paid">有效付费档位</option><option value="expired">已到期</option></select>
+              <button class="btn btn-primary btn-sm" type="submit">搜索</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="memberReset">重置</button>
+            </form>
             <div class="table-wrap">
               <table class="tbl-compact">
                 <thead><tr><th>用户</th><th>注册时间</th><th>最近登录</th><th>到期</th><th>累计付费</th></tr></thead>
@@ -213,20 +221,22 @@
             </div>
             <div class="panel">
               <div class="panel-head"><h2>手动发放</h2></div>
-              <div class="field"><label for="grantTargetUser">用户名或 ID</label><input id="grantTargetUser" class="input" /></div>
-              <div class="form-row-2">
-                <div class="field"><label for="grantPoints">积分</label><input id="grantPoints" type="number" min="0" value="200" class="input" /></div>
-                <div class="field"><label for="grantBonus">金额（元）</label><input id="grantBonus" type="number" min="0" value="0" class="input" /></div>
-              </div>
+              <div class="field"><label for="grantTargetUser">用户名或 ID</label><input id="grantTargetUser" class="input" list="grantUsers" /></div>
+              <datalist id="grantUsers"></datalist><div class="field"><label for="grantKind">发放内容</label>
+                <select class="input" id="grantKind"><option value="points">赠送积分</option><option value="month">赠送一个月会员（30 天）</option></select></div>
+              <div class="field" id="pointsField"><label for="grantPoints">积分</label><input id="grantPoints" type="number" min="1" max="100000000" value="200" class="input"></div>
+              <p id="monthHint" class="muted" hidden>有效期顺延 30 天，已到期从今天起算。不会产生付款或自动续费。</p>
               <div class="field"><label for="grantNote">备注</label><input id="grantNote" class="input" /></div>
               <button type="button" class="btn btn-primary btn-block" id="submitGrantBtn">发放</button>
             </div>
           </div>
 
-          <details class="panel panel-details" style="margin-top:16px">
-            <summary><h2>工具收费设置</h2></summary>
+        </section>
+        <section class="tab-pane" data-pane="entitlements">
+          <div class="panel">
+            <div class="panel-head"><h2>工具使用权限</h2><button class="btn btn-ghost btn-sm" id="toolExpand" type="button" aria-pressed="false">全屏显示</button></div>
             <div class="toolbar-row" style="margin-top:12px">
-              <input id="entSearchInput" class="input input-sm" style="width:200px" placeholder="搜索工具" />
+              <input id="entSearchInput" class="input input-sm" style="width:200px" placeholder="搜索工具、分类或介绍" />
               <select id="entTierSelect" class="input input-sm" style="width:130px">
                 <option value="all">全部</option>
                 <option value="free_forever">免费</option>
@@ -243,11 +253,11 @@
             </div>
             <div class="table-wrap table-scroll">
               <table class="tbl-compact">
-                <thead><tr><th>工具</th><th>分类</th><th>收费</th><th>单独下载</th></tr></thead>
+                <thead><tr><th>工具与功能介绍</th><th>分类</th><th>收费方式</th><th>单独下载</th></tr></thead>
                 <tbody id="entRulesBody"></tbody>
               </table>
             </div>
-          </details>
+          </div>
         </section>
 
         <!-- 用户沟通 -->
@@ -437,12 +447,10 @@
               <div class="form-row-2">
                 <div class="field"><label for="siteCfgWinUrl">Windows 下载地址</label><input id="siteCfgWinUrl" class="input" /></div>
                 <div class="field"><label for="siteCfgMacUrl">macOS 下载地址</label><input id="siteCfgMacUrl" class="input" /></div>
-                <div class="field" style="grid-column:1/-1"><label for="siteFilmSources">花花影视 · CMS 片源（公开 JSON，按优先顺序填写，留空恢复本机片源）</label><textarea class="input" id="siteFilmSources" rows="5" style="height:auto" placeholder='[{"Name":"站点名","Url":"https://example.com/api.php/provide/vod/","Kind":"cms"}]'></textarea></div>
-                <div class="field" style="grid-column:1/-1"><label for="siteMusicSources">洛雪音乐 · 已安装音源 ID（逗号分隔，留空恢复默认，重启播放器生效）</label><input class="input" id="siteMusicSources" placeholder="changqing,flower,grass,huanyin,huibq,ikun,juhe,lx,qdy,sixyin" /></div>
               </div>
               <div class="switch-strip">
+                <button type="button" class="btn btn-ghost" id="openChannels">配置音乐与影视渠道</button>
                 <label class="check-pill"><input type="checkbox" id="siteCfgAllowReg" /> 开放注册</label>
-                <label class="check-pill"><input type="checkbox" id="siteCfgWxBind" /> 微信登录需绑手机</label>
               </div>
             </div>
 
@@ -495,7 +503,6 @@
               <label class="check-pill"><input type="checkbox" id="abEnabled" /> 启用</label>
               <label class="check-pill"><input type="checkbox" id="abReg" /> 注册</label>
               <label class="check-pill"><input type="checkbox" id="abLogin" /> 登录</label>
-              <label class="check-pill"><input type="checkbox" id="abSms" /> 短信</label>
               <label class="check-pill"><input type="checkbox" id="abDownload" /> 下载</label>
               <label class="check-pill"><input type="checkbox" id="abBlockBots" /> 拦截可疑账号</label>
             </div>
@@ -508,6 +515,28 @@
         </section>
 
         <!-- 支付与登录 -->
+        <section class="tab-pane" data-pane="media">
+          <form id="channelsForm" autocomplete="off">
+            <div class="panel channel-panel">
+              <div class="panel-head"><h2>洛雪音乐 <small id="musicCount"></small></h2>
+                <button type="button" class="btn btn-ghost" id="addMusic">＋ 新增音源</button>
+              </div>
+              <p class="muted">从播放器已安装的音源中选择。保存后，退出并重新打开洛雪即可应用。</p>
+              <div id="musicRows"></div>
+            </div>
+            <div class="panel channel-panel">
+              <div class="panel-head"><h2>花花影视 <small id="filmCount"></small></h2>
+                <button type="button" class="btn btn-ghost" id="addFilm">＋ 新增片源</button>
+              </div>
+              <p class="muted">按优先顺序填写 CMS 接口，客户端只显示线路编号。</p>
+              <div id="filmRows"></div>
+            </div>
+            <div class="channel-actions"><span class="muted" id="channelSummary" role="status">加载中…</span>
+              <button type="button" class="btn btn-ghost" id="resetChannels">撤销修改</button>
+              <button type="submit" class="btn btn-primary" id="saveChannels" disabled>保存渠道</button>
+            </div>
+          </form>
+        </section>
         <section class="tab-pane" data-pane="payments">
           <div class="panel">
             <div class="panel-head">
@@ -517,7 +546,7 @@
             <div class="config-grid" id="paymentProvidersCards"></div>
           </div>
           <div class="panel" style="margin-top:16px">
-            <div class="panel-head"><h2>快捷登录</h2></div>
+            <div class="panel-head"><h2>邮箱注册与登录</h2></div>
             <div class="config-grid" id="oauthCards"></div>
           </div>
         </section>
@@ -548,6 +577,6 @@
 
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <script src="app.js?v=20261212-sms1"></script>
+  <script src="app.js?v=tools-4"></script>
 </body>
 </html>
