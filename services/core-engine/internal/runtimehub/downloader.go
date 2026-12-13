@@ -47,6 +47,14 @@ func (m *Manager) StartDownloadAndInstallWithOpts(req DownloadRequest) (*Downloa
 	}
 
 	expSHA := strings.ToLower(strings.TrimSpace(req.ExpectedSHA256))
+	if mirror == packBase+comp+".json" {
+		if pinned := officialPackSHA[comp]; pinned != "" {
+			if expSHA != "" && expSHA != pinned {
+				return nil, ErrSHA256Mismatch
+			}
+			expSHA = pinned
+		}
+	}
 	if expSHA != "" {
 		if len(expSHA) != 64 {
 			return nil, fmt.Errorf("%w: expectedSha256 必须是 64 位十六进制字符串", ErrValidationFailed)
@@ -161,9 +169,14 @@ func (m *Manager) runDownloadTask(ctx context.Context, taskID, comp, root, targe
 	downloadsDir := filepath.Join(root, ".downloads")
 	stagingDir := filepath.Join(root, ".staging", taskID)
 	partFile := filepath.Join(downloadsDir, taskID+".zip.part")
+	if isPackManifestURL(mirrorURL) {
+		partFile = filepath.Join(downloadsDir, comp+".zip.part")
+	}
 
 	defer func() {
-		_ = os.Remove(partFile)
+		if !isPackManifestURL(mirrorURL) {
+			_ = os.Remove(partFile)
+		}
 		_ = os.RemoveAll(stagingDir)
 		m.mu.Lock()
 		if m.activeCompTasks[comp] == taskID {
@@ -180,7 +193,7 @@ func (m *Manager) runDownloadTask(ctx context.Context, taskID, comp, root, targe
 			delete(m.activeCompTasks, comp)
 		}
 		if tr := m.tasks[taskID]; tr != nil && tr.task != nil {
-			if tr.task.Stage == StageCancelled || errors.Is(err, context.Canceled) {
+			if tr.task.Stage == StageCancelled || errors.Is(ctx.Err(), context.Canceled) {
 				tr.task.Stage = StageCancelled
 				if tr.task.ErrorMessage == "" {
 					tr.task.ErrorMessage = "任务已被用户取消"
@@ -250,6 +263,15 @@ func (m *Manager) runDownloadTask(ctx context.Context, taskID, comp, root, targe
 		return
 	}
 
+	if isPackManifestURL(mirrorURL) {
+		_ = os.Remove(partFile)
+	}
+	if strings.HasPrefix(mirrorURL, packBase) {
+		if err := checkPackFiles(stagingDir, comp); err != nil {
+			failTask(err)
+			return
+		}
+	}
 	// Stage 4: Component verification & atomic promotion into unified runtimeRoot.
 	if err := m.installFromStaging(comp, root, stagingDir, targetDir); err != nil {
 		failTask(err)
@@ -260,12 +282,19 @@ func (m *Manager) runDownloadTask(ctx context.Context, taskID, comp, root, targe
 	// so callers observing StageReady immediately get hot-updated ResolveFFmpegPath / ResolveTTSRuntime.
 	m.mu.Lock()
 	delete(m.linkedPaths, comp)
-	_ = m.saveConfigLocked()
+	if comp == ComponentLibVLC || comp == ComponentLxMusic || comp == ComponentHuahuaEdit {
+		m.linkedPaths[comp] = linkedRecord{Path: targetDir, LinkedAt: time.Now()}
+	}
+	saveErr := m.saveConfigLocked()
 	if m.activeCompTasks[comp] == taskID {
 		delete(m.activeCompTasks, comp)
 	}
 	m.mu.Unlock()
 
+	if saveErr != nil {
+		failTask(saveErr)
+		return
+	}
 	m.ScanAndDetect()
 
 	m.mu.Lock()
@@ -553,6 +582,14 @@ func (m *Manager) installFromStaging(comp, root, stagingDir, targetDir string) e
 				return fmt.Errorf("创建 TTS 统一目录失败: %w", err)
 			}
 		}
+		if comp == ComponentTTS1 || comp == ComponentTTS2 {
+			if entries, e := os.ReadDir(targetDir); e == nil && len(entries) == 0 {
+				if os.Remove(targetDir) == nil && os.Rename(srcRoot, targetDir) == nil {
+					InvalidateDirSizeCache(targetDir)
+					return nil
+				}
+			}
+		}
 		if err := copyDirRecursive(srcRoot, targetDir); err != nil {
 			return fmt.Errorf("安装 TTS 运行库文件失败: %w", err)
 		}
@@ -619,6 +656,9 @@ func (m *Manager) installFromStaging(comp, root, stagingDir, targetDir string) e
 
 	case ComponentHuahuaEdit, ComponentPetPack, ComponentArcade, ComponentRoughcut:
 		srcDir := unwrapSingleTopDir(stagingDir)
+		if _, err := os.Stat(targetDir); os.IsNotExist(err) && os.Rename(srcDir, targetDir) == nil {
+			return nil
+		}
 		if err := os.MkdirAll(targetDir, 0o755); err != nil {
 			return fmt.Errorf("创建组件目标目录失败: %w", err)
 		}

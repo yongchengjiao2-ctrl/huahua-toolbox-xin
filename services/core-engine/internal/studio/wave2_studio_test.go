@@ -128,7 +128,7 @@ func TestWave2MemoDebounceImageProtectionPDFNoSandboxTrashAndExports(t *testing.
 		ID:          memo.ID,
 		Title:       "分镜知识库笔记",
 		Content:     "初始正文第一行 + 刚刚又打了几个字", // missing att.URL!
-		ExpectedRev: 1,                  // stale rev!
+		ExpectedRev: 1,                    // stale rev!
 	})
 	if err != nil {
 		t.Fatalf("SaveMemo stale merge failed: %v", err)
@@ -343,7 +343,7 @@ func TestWave2DramaMetricsHongguoParserSSRF30DayAlertsAndCSVFormula(t *testing.T
 
 	// 1. SSRF defense MUST reject non-whitelisted / private hosts
 	for _, bad := range []string{"http://127.0.0.1:8080/admin", "http://169.254.169.254/latest/meta-data", "https://evil.example.com/hongguo"} {
-		if _, _, err := svc.FetchHongguoMetrics(context.Background(), HongguoFetchRequest{ShareURL: bad}); !errors.Is(err, ErrStudioForbidden) {
+		if _, _, err := svc.Reports("local-admin").FetchHongguoMetrics(context.Background(), HongguoFetchRequest{ShareURL: bad}); !errors.Is(err, ErrStudioForbidden) {
 			t.Fatalf("SSRF bypass on %q: expected ErrStudioForbidden, got %v", bad, err)
 		}
 	}
@@ -367,7 +367,7 @@ func TestWave2DramaMetricsHongguoParserSSRF30DayAlertsAndCSVFormula(t *testing.T
 		hongguoAllowTestLocalIP = origAllow
 	}()
 
-	fetched, saved, err := svc.FetchHongguoMetrics(context.Background(), HongguoFetchRequest{
+	fetched, saved, err := svc.Reports("local-admin").FetchHongguoMetrics(context.Background(), HongguoFetchRequest{
 		ShareURL:     ts.URL + "/hongguo/ug/pages/video-animation-share?video_id=7680134884&vid=9911",
 		Group:        "连载主力剧",
 		SaveSnapshot: true,
@@ -381,14 +381,14 @@ func TestWave2DramaMetricsHongguoParserSSRF30DayAlertsAndCSVFormula(t *testing.T
 
 	// 3. 30-day renewal alert list
 	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.Local)
-	if _, err := svc.UpdateDramaMeta(UpdateDramaMetaInput{
+	if _, err := svc.Reports("local-admin").UpdateDramaMeta(UpdateDramaMetaInput{
 		DramaID:     saved.ID,
 		ReleaseDate: "2026-11-20",
 		RenewalDate: "2026-12-10", // 5 days left -> urgent!
 	}); err != nil {
 		t.Fatalf("UpdateDramaMeta: %v", err)
 	}
-	alerts := svc.ListDramaRenewalAlerts(now, 30)
+	alerts := svc.Reports("local-admin").ListDramaRenewalAlerts(now, 30)
 	foundUrgent := false
 	for _, a := range alerts {
 		if a.DramaID == saved.ID && a.Severity == "urgent" && a.DaysUntilRenew == 5 {
@@ -400,7 +400,7 @@ func TestWave2DramaMetricsHongguoParserSSRF30DayAlertsAndCSVFormula(t *testing.T
 	}
 
 	// 4. CSV formula neutralization on DramaMetrics export
-	_, _, err = svc.RecordDramaSnapshot(RecordDramaSnapshotInput{
+	_, _, err = svc.Reports("local-admin").RecordDramaSnapshot(RecordDramaSnapshotInput{
 		Group:  "=SUM(1,2)",
 		Title:  "@EVIL剧集",
 		Season: 1,
@@ -409,7 +409,7 @@ func TestWave2DramaMetricsHongguoParserSSRF30DayAlertsAndCSVFormula(t *testing.T
 	if err != nil {
 		t.Fatalf("RecordDramaSnapshot: %v", err)
 	}
-	csvRaw, err := svc.ExportDramaMetricsCSV()
+	csvRaw, err := svc.Reports("local-admin").ExportDramaMetricsCSV()
 	if err != nil {
 		t.Fatalf("ExportDramaMetricsCSV: %v", err)
 	}

@@ -557,23 +557,24 @@ func (s *Service) ServeMemoAttachment(w http.ResponseWriter, r *http.Request, ac
 // ============================================================================
 
 type DramaSnapshot struct {
-	Date                  string    `json:"date"` // YYYY-MM-DD
-	Favorites             *int64    `json:"favorites,omitempty"`
-	Heat                  *int64    `json:"heat,omitempty"`
-	Likes                 *int64    `json:"likes,omitempty"`
-	Reservations          *int64    `json:"reservations,omitempty"`
-	ReservationUnverified bool      `json:"reservationUnverified,omitempty"`
+	Date                  string `json:"date"` // YYYY-MM-DD
+	Favorites             *int64 `json:"favorites,omitempty"`
+	Heat                  *int64 `json:"heat,omitempty"`
+	Likes                 *int64 `json:"likes,omitempty"`
+	Reservations          *int64 `json:"reservations,omitempty"`
+	ReservationUnverified bool   `json:"reservationUnverified,omitempty"`
 	// PlayCount is preserved on disk for historical data integrity,
 	// but omitted from standard client views & exports per V4.1 rule unless verified!
-	PlayCount             *int64    `json:"playCount,omitempty"`
-	PlayCountVerified     bool      `json:"playCountVerified,omitempty"`
-	RankLabel             string    `json:"rankLabel,omitempty"`
-	SourcePlatform        string    `json:"sourcePlatform,omitempty"`
-	MatchedURL            string    `json:"matchedUrl,omitempty"`
-	UpdatedAt             time.Time `json:"updatedAt"`
+	PlayCount         *int64    `json:"playCount,omitempty"`
+	PlayCountVerified bool      `json:"playCountVerified,omitempty"`
+	RankLabel         string    `json:"rankLabel,omitempty"`
+	SourcePlatform    string    `json:"sourcePlatform,omitempty"`
+	MatchedURL        string    `json:"matchedUrl,omitempty"`
+	UpdatedAt         time.Time `json:"updatedAt"`
 }
 
 type DramaEntry struct {
+	OwnerUserID    string           `json:"ownerUserId,omitempty"`
 	ID             string           `json:"id"`
 	Key            string           `json:"key"` // Canonical: <Title>#S<Season>
 	Group          string           `json:"group"`
@@ -619,12 +620,15 @@ func sanitizeDramaForView(d *DramaEntry, showUnverifiedPlayCount bool) *DramaEnt
 	return cp
 }
 
-func (s *Service) ListDramaMetrics(groupFilter string, showUnverifiedPlayCount bool) []*DramaEntry {
+func (s *DramaScope) ListDramaMetrics(groupFilter string, showUnverifiedPlayCount bool) []*DramaEntry {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	gf := strings.TrimSpace(groupFilter)
 	var out []*DramaEntry
 	for _, d := range s.data.Dramas {
+		if d == nil || !s.owns(d.OwnerUserID) {
+			continue
+		}
 		if gf != "" && gf != "all" && d.Group != gf {
 			continue
 		}
@@ -654,7 +658,10 @@ type RecordDramaSnapshotInput struct {
 	MissingReservationZero bool   `json:"missingReservationZero"` // V4.2/V4.3: record 0 + mark "未核验" when reservation is absent
 }
 
-func (s *Service) RecordDramaSnapshot(in RecordDramaSnapshotInput) (*DramaEntry, bool, error) {
+func (s *DramaScope) RecordDramaSnapshot(in RecordDramaSnapshotInput) (*DramaEntry, bool, error) {
+	if s.owner == "" {
+		return nil, false, ErrStudioNotFound
+	}
 	title, explicitSeason := normalizeDramaTitleAndSeason(in.Title, in.Season)
 	if title == "" {
 		return nil, false, fmt.Errorf("%w: 完整剧名不能为空", ErrStudioBadInput)
@@ -674,11 +681,14 @@ func (s *Service) RecordDramaSnapshot(in RecordDramaSnapshotInput) (*DramaEntry,
 	return sanitizeDramaForView(entry, false), createdNew, nil
 }
 
-func (s *Service) upsertDramaSnapshotLocked(group, title string, season int, shareLink, dateStr string, fav, heat, resv *int64, missingResvZero bool) (*DramaEntry, bool) {
+func (s *DramaScope) upsertDramaSnapshotLocked(group, title string, season int, shareLink, dateStr string, fav, heat, resv *int64, missingResvZero bool) (*DramaEntry, bool) {
 	key := canonicalDramaKey(title, season)
 	now := time.Now()
 	var target *DramaEntry
 	for _, d := range s.data.Dramas {
+		if d == nil || !s.owns(d.OwnerUserID) {
+			continue
+		}
 		if d.Key == key {
 			target = d
 			break
@@ -687,7 +697,7 @@ func (s *Service) upsertDramaSnapshotLocked(group, title string, season int, sha
 	createdNew := false
 	if target == nil {
 		createdNew = true
-		target = &DramaEntry{
+		target = &DramaEntry{OwnerUserID: s.owner,
 			ID:        "drm_" + randHex(8),
 			Key:       key,
 			Group:     defaultStr(group, "连载主力剧"),
@@ -836,7 +846,10 @@ type BatchImportResult struct {
 	Dramas        []*DramaEntry `json:"dramas"`
 }
 
-func (s *Service) ImportDramaMetricsBatch(rawText, defaultDate, defaultGroup string, missingResvZero bool) (*BatchImportResult, error) {
+func (s *DramaScope) ImportDramaMetricsBatch(rawText, defaultDate, defaultGroup string, missingResvZero bool) (*BatchImportResult, error) {
+	if s.owner == "" {
+		return nil, ErrStudioNotFound
+	}
 	if strings.TrimSpace(rawText) == "" {
 		return nil, fmt.Errorf("%w: 导入内容不能为空", ErrStudioBadInput)
 	}
@@ -938,6 +951,9 @@ func (s *Service) ImportDramaMetricsBatch(rawText, defaultDate, defaultGroup str
 
 	var all []*DramaEntry
 	for _, d := range s.data.Dramas {
+		if d == nil || !s.owns(d.OwnerUserID) {
+			continue
+		}
 		all = append(all, sanitizeDramaForView(d, false))
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].Key < all[j].Key })
@@ -945,7 +961,7 @@ func (s *Service) ImportDramaMetricsBatch(rawText, defaultDate, defaultGroup str
 	return res, nil
 }
 
-func (s *Service) ExportDramaMetricsCSV() ([]byte, error) {
+func (s *DramaScope) ExportDramaMetricsCSV() ([]byte, error) {
 	dramas := s.ListDramaMetrics("", false)
 	var buf bytes.Buffer
 	// Write UTF-8 BOM so Excel opens Chinese characters cleanly
@@ -1002,24 +1018,24 @@ func (s *Service) seedDefaultsIfEmpty() {
 	if len(s.data.Dramas) == 0 {
 		i64 := func(v int64) *int64 { return &v }
 		legacyPlay := int64(98500000)
-		dA, _ := s.upsertDramaSnapshotLocked("连载主力剧", "绝色生娇", 1, "https://hongguo.demo/jueshengjiao-s1", d1, i64(540), i64(13200000), nil, true)
+		dA, _ := s.Reports("__seed__").upsertDramaSnapshotLocked("连载主力剧", "绝色生娇", 1, "https://hongguo.demo/jueshengjiao-s1", d1, i64(540), i64(13200000), nil, true)
 		// Seed a historical unverified playCount on disk to prove V4.1 hides it while preserving it!
 		if len(dA.Snapshots) > 0 {
 			dA.Snapshots[0].PlayCount = &legacyPlay
 			dA.Snapshots[0].PlayCountVerified = false
 		}
-		s.upsertDramaSnapshotLocked("连载主力剧", "绝色生娇", 1, "", d2, i64(585), i64(13900000), nil, true)
-		s.upsertDramaSnapshotLocked("连载主力剧", "绝色生娇", 1, "", today, i64(612), i64(14530000), nil, true)
+		s.Reports("__seed__").upsertDramaSnapshotLocked("连载主力剧", "绝色生娇", 1, "", d2, i64(585), i64(13900000), nil, true)
+		s.Reports("__seed__").upsertDramaSnapshotLocked("连载主力剧", "绝色生娇", 1, "", today, i64(612), i64(14530000), nil, true)
 
-		s.upsertDramaSnapshotLocked("连载主力剧", "杀手", 5, "https://hongguo.demo/killer-s5", d1, i64(52000), i64(36100000), nil, true)
-		s.upsertDramaSnapshotLocked("连载主力剧", "杀手", 5, "", d2, i64(54800), i64(37450000), nil, true)
-		s.upsertDramaSnapshotLocked("连载主力剧", "杀手", 5, "", today, i64(57000), i64(38840000), nil, true)
+		s.Reports("__seed__").upsertDramaSnapshotLocked("连载主力剧", "杀手", 5, "https://hongguo.demo/killer-s5", d1, i64(52000), i64(36100000), nil, true)
+		s.Reports("__seed__").upsertDramaSnapshotLocked("连载主力剧", "杀手", 5, "", d2, i64(54800), i64(37450000), nil, true)
+		s.Reports("__seed__").upsertDramaSnapshotLocked("连载主力剧", "杀手", 5, "", today, i64(57000), i64(38840000), nil, true)
 
-		s.upsertDramaSnapshotLocked("待播预约季", "杀手", 6, "https://hongguo.demo/killer-s6", d2, nil, nil, i64(168000), false)
-		s.upsertDramaSnapshotLocked("待播预约季", "杀手", 6, "", today, nil, nil, i64(176000), false)
+		s.Reports("__seed__").upsertDramaSnapshotLocked("待播预约季", "杀手", 6, "https://hongguo.demo/killer-s6", d2, nil, nil, i64(168000), false)
+		s.Reports("__seed__").upsertDramaSnapshotLocked("待播预约季", "杀手", 6, "", today, nil, nil, i64(176000), false)
 
-		s.upsertDramaSnapshotLocked("新剧追踪", "开局捡了把噬魂刀", 1, "", d2, i64(1620), i64(15800000), nil, true)
-		s.upsertDramaSnapshotLocked("新剧追踪", "开局捡了把噬魂刀", 1, "", today, i64(1971), i64(17080000), nil, true)
+		s.Reports("__seed__").upsertDramaSnapshotLocked("新剧追踪", "开局捡了把噬魂刀", 1, "", d2, i64(1620), i64(15800000), nil, true)
+		s.Reports("__seed__").upsertDramaSnapshotLocked("新剧追踪", "开局捡了把噬魂刀", 1, "", today, i64(1971), i64(17080000), nil, true)
 		changed = true
 	}
 

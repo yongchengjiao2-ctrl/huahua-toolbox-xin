@@ -52,7 +52,7 @@ import (
 )
 
 // buildVersion is injected at compile time via -ldflags "-X main.buildVersion=..."
-var buildVersion = "6.9.9"
+var buildVersion = "6.9.10"
 
 type ctxKey int
 
@@ -127,6 +127,13 @@ func (a *AppComponents) Shutdown() {
 }
 
 func main() {
+	if len(os.Args) == 4 && os.Args[1] == "--prepare-components" {
+		if err := runtimehub.PrepareSelected(os.Args[2], os.Args[3]); err != nil {
+			fmt.Println("ERROR|" + err.Error())
+			os.Exit(1)
+		}
+		return
+	}
 	defaultMode := strings.ToLower(strings.TrimSpace(os.Getenv("HUAHUA_MODE")))
 	if defaultMode != "server" {
 		defaultMode = "local"
@@ -2517,7 +2524,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 
 	registerEditingRoutes(mux, editSvc, licEng, mode)
 	registerM5Routes(mux, mode, editSvc, studioSvc, a831Svc, createSvc, ecoSvc, collabHub, licEng)
-	registerDramaDailyRoutes(mux)
+	registerDramaDailyRoutes(mux, mode)
 	startDramaDailyCollector(context.Background(), cfg.DataDir, studioSvc)
 	registerM7Routes(mux, mode, authSvc, memberEngine, licEng, siteAdminSvc, portalSvc.NeedsEmail)
 	registerM8Routes(mux, mode, chatSvc, studioSvc, a831Svc, ecoSvc, licEng)

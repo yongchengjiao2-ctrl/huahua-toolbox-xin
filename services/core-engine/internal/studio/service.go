@@ -79,10 +79,10 @@ func defaultSalaryConfig(userID string) *SalaryTimerConfig {
 		MonthlySalary:    8800,
 		WorkDays:         22,
 		DailyHours:       8,
-		StartMinute:      9 * 60,       // 09:00
-		EndMinute:        18*60 + 30,   // 18:30
-		LunchStartMinute: 12*60 + 30,   // 12:30
-		LunchEndMinute:   14 * 60,      // 14:00
+		StartMinute:      9 * 60,     // 09:00
+		EndMinute:        18*60 + 30, // 18:30
+		LunchStartMinute: 12*60 + 30, // 12:30
+		LunchEndMinute:   14 * 60,    // 14:00
 		Day:              time.Now().Format("2006-01-02"),
 		ReminderEnabled:  true,
 		UpdatedAt:        time.Now(),
@@ -247,7 +247,7 @@ type DailyWorkTask struct {
 	Title               string     `json:"title"`
 	Detail              string     `json:"detail"`
 	DramaName           string     `json:"dramaName,omitempty"`
-	Priority            string     `json:"priority"` // normal | high | urgent
+	Priority            string     `json:"priority"`               // normal | high | urgent
 	Phase               string     `json:"phase,omitempty"`        // morning | afternoon | asset
 	ScheduleTime        string     `json:"scheduleTime,omitempty"` // e.g. 09:00-12:00
 	ResultText          string     `json:"resultText,omitempty"`
@@ -277,26 +277,26 @@ type DailyWorkTemplateItem struct {
 }
 
 type DailyWorkReceipt struct {
-	ID           string     `json:"id"`
-	Date         string     `json:"date"`
-	UserID       string     `json:"userId"`
-	UserName     string     `json:"userName"`
-	Phase        string     `json:"phase"` // morning | afternoon | asset
-	ResultText   string     `json:"resultText"`
-	Episodes     string     `json:"episodes,omitempty"`
-	SubmittedAt  time.Time  `json:"submittedAt"`
-	ReadByAdmin  bool       `json:"readByAdmin"`
-	ReadByID     string     `json:"readById,omitempty"`
-	ReadByName   string     `json:"readByName,omitempty"`
-	ReadAt       *time.Time `json:"readAt,omitempty"`
+	ID          string     `json:"id"`
+	Date        string     `json:"date"`
+	UserID      string     `json:"userId"`
+	UserName    string     `json:"userName"`
+	Phase       string     `json:"phase"` // morning | afternoon | asset
+	ResultText  string     `json:"resultText"`
+	Episodes    string     `json:"episodes,omitempty"`
+	SubmittedAt time.Time  `json:"submittedAt"`
+	ReadByAdmin bool       `json:"readByAdmin"`
+	ReadByID    string     `json:"readById,omitempty"`
+	ReadByName  string     `json:"readByName,omitempty"`
+	ReadAt      *time.Time `json:"readAt,omitempty"`
 }
 
 type LeaveReminderConfig struct {
 	UserID        string    `json:"userId"`
 	Enabled       bool      `json:"enabled"`
-	EndMinute     int       `json:"endMinute"`     // e.g. 1110 = 18:30
-	LeadMinutes   int       `json:"leadMinutes"`   // default 5
-	AutoShutdown  bool      `json:"autoShutdown"`  // MUST default false until user explicitly enables
+	EndMinute     int       `json:"endMinute"`    // e.g. 1110 = 18:30
+	LeadMinutes   int       `json:"leadMinutes"`  // default 5
+	AutoShutdown  bool      `json:"autoShutdown"` // MUST default false until user explicitly enables
 	FollowSalary  bool      `json:"followSalary"`
 	SoundEnabled  bool      `json:"soundEnabled"`
 	SnoozeMinutes int       `json:"snoozeMinutes"` // default 10
@@ -327,6 +327,7 @@ func (t *DailyWorkTask) recomputeStatus() {
 // ============================================================================
 
 type DramaRegistryItem struct {
+	OwnerUserID       string    `json:"ownerUserId,omitempty"`
 	ID                string    `json:"id"`
 	Title             string    `json:"title"`
 	Season            int       `json:"season"`
@@ -483,26 +484,26 @@ type Config struct {
 }
 
 type persistentStudioState struct {
-	SalaryConfigs        map[string]*SalaryTimerConfig     `json:"salaryConfigs"`
-	Favorites            map[string][]string               `json:"favorites"`
-	Memos                map[string]*MemoItem              `json:"memos"`
-	MemoMedia            map[string]*MemoAttachment        `json:"memoMedia"`
-	Dramas               map[string]*DramaEntry            `json:"dramas"`
-	DailyTasks           map[string]*DailyWorkTask         `json:"dailyTasks"`
+	SalaryConfigs        map[string]*SalaryTimerConfig      `json:"salaryConfigs"`
+	Favorites            map[string][]string                `json:"favorites"`
+	Memos                map[string]*MemoItem               `json:"memos"`
+	MemoMedia            map[string]*MemoAttachment         `json:"memoMedia"`
+	Dramas               map[string]*DramaEntry             `json:"dramas"`
+	DailyTasks           map[string]*DailyWorkTask          `json:"dailyTasks"`
 	DailyTemplates       map[string][]DailyWorkTemplateItem `json:"dailyTemplates,omitempty"`
-	DailyReceipts        map[string]*DailyWorkReceipt      `json:"dailyReceipts,omitempty"`
-	RegistryItems        map[string]*DramaRegistryItem     `json:"registryItems"`
-	ReviewSessions       map[string]*ReviewSession         `json:"reviewSessions"`
-	UserPreferences      map[string]*UserPreferences       `json:"userPreferences,omitempty"`
-	Announcement         *SystemAnnouncement               `json:"announcement,omitempty"`
-	CostEntries          map[string]*CostLedgerEntry       `json:"costEntries,omitempty"`
-	CostScanState        *CostScanSummary                  `json:"costScanState,omitempty"`
-	BugReports           map[string]*BugReport             `json:"bugReports,omitempty"`
-	BugMedia             map[string]*BugScreenshot         `json:"bugMedia,omitempty"`
-	NASConfig            *NASRemoteConfig                  `json:"nasConfig,omitempty"`
-	NASMounts            []*NASMountRoot                   `json:"nasMounts,omitempty"`
-	LeaveReminderConfigs map[string]*LeaveReminderConfig   `json:"leaveReminderConfigs,omitempty"`
-	V65SeedsPurged       bool                              `json:"v65SeedsPurged,omitempty"`
+	DailyReceipts        map[string]*DailyWorkReceipt       `json:"dailyReceipts,omitempty"`
+	RegistryItems        map[string]*DramaRegistryItem      `json:"registryItems"`
+	ReviewSessions       map[string]*ReviewSession          `json:"reviewSessions"`
+	UserPreferences      map[string]*UserPreferences        `json:"userPreferences,omitempty"`
+	Announcement         *SystemAnnouncement                `json:"announcement,omitempty"`
+	CostEntries          map[string]*CostLedgerEntry        `json:"costEntries,omitempty"`
+	CostScanState        *CostScanSummary                   `json:"costScanState,omitempty"`
+	BugReports           map[string]*BugReport              `json:"bugReports,omitempty"`
+	BugMedia             map[string]*BugScreenshot          `json:"bugMedia,omitempty"`
+	NASConfig            *NASRemoteConfig                   `json:"nasConfig,omitempty"`
+	NASMounts            []*NASMountRoot                    `json:"nasMounts,omitempty"`
+	LeaveReminderConfigs map[string]*LeaveReminderConfig    `json:"leaveReminderConfigs,omitempty"`
+	V65SeedsPurged       bool                               `json:"v65SeedsPurged,omitempty"`
 }
 
 type Service struct {
@@ -642,13 +643,13 @@ func (s *Service) GetHomeState(actor Actor, targetUserID string) (SalaryTimerVie
 }
 
 type UpdateSalaryRequest struct {
-	TargetUserID     string  `json:"userId,omitempty"`
-	MonthlySalary    float64 `json:"monthlySalary"`
-	WorkDays         float64 `json:"workDays"`
-	DailyHours       float64 `json:"dailyHours"`
-	StartMinute      int     `json:"startMinute"`
-	EndMinute        int     `json:"endMinute"`
-	ReminderEnabled  bool    `json:"reminderEnabled"`
+	TargetUserID    string  `json:"userId,omitempty"`
+	MonthlySalary   float64 `json:"monthlySalary"`
+	WorkDays        float64 `json:"workDays"`
+	DailyHours      float64 `json:"dailyHours"`
+	StartMinute     int     `json:"startMinute"`
+	EndMinute       int     `json:"endMinute"`
+	ReminderEnabled bool    `json:"reminderEnabled"`
 }
 
 func (s *Service) UpdateSalaryConfig(actor Actor, req UpdateSalaryRequest) (SalaryTimerView, error) {
@@ -928,12 +929,15 @@ func (s *Service) RecordDailyStage(actor Actor, taskID, stage, note string) (*Da
 
 // --- Drama Registry (剧集协作台账) ---
 
-func (s *Service) ListDramaRegistry(stageFilter string, overdueOnly bool) []*DramaRegistryItem {
+func (s *DramaScope) ListDramaRegistry(stageFilter string, overdueOnly bool) []*DramaRegistryItem {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	today := time.Now().Format("2006-01-02")
 	var out []*DramaRegistryItem
 	for _, item := range s.data.RegistryItems {
+		if item == nil || !s.owns(item.OwnerUserID) {
+			continue
+		}
 		cp := cloneJSON(item)
 		cp.Stage = normalizeStage(cp.Stage)
 		cp.StageLabel = stageLabelOf(cp.Stage)
@@ -956,6 +960,9 @@ func (s *Service) ListDramaRegistry(stageFilter string, overdueOnly bool) []*Dra
 }
 
 func (s *Service) UpsertDramaRegistry(actor Actor, req DramaRegistryItem) (*DramaRegistryItem, error) {
+	if strings.TrimSpace(actor.UserID) == "" {
+		return nil, ErrStudioNotFound
+	}
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
 		return nil, fmt.Errorf("%w: 剧集名称不能为空", ErrStudioBadInput)
@@ -981,12 +988,12 @@ func (s *Service) UpsertDramaRegistry(actor Actor, req DramaRegistryItem) (*Dram
 	var item *DramaRegistryItem
 	if strings.TrimSpace(req.ID) != "" {
 		existing, ok := s.data.RegistryItems[req.ID]
-		if !ok {
+		if !ok || existing == nil || !s.Reports(actor.UserID).owns(existing.OwnerUserID) {
 			return nil, ErrStudioNotFound
 		}
 		item = existing
 	} else {
-		item = &DramaRegistryItem{
+		item = &DramaRegistryItem{OwnerUserID: strings.TrimSpace(actor.UserID),
 			ID:        "reg_" + randHex(8),
 			CreatedBy: defaultStr(actor.DisplayName, actor.UserID),
 		}
@@ -1034,7 +1041,7 @@ func isSyntheticDemoDramaEntry(d *DramaEntry) bool {
 	return false
 }
 
-func (s *Service) ListDramaMetricsExcludingDemo(groupFilter string, showUnverifiedPlayCount bool) []*DramaEntry {
+func (s *DramaScope) ListDramaMetricsExcludingDemo(groupFilter string, showUnverifiedPlayCount bool) []*DramaEntry {
 	all := s.ListDramaMetrics(groupFilter, showUnverifiedPlayCount)
 	out := make([]*DramaEntry, 0, len(all))
 	for _, d := range all {
@@ -1046,7 +1053,7 @@ func (s *Service) ListDramaMetricsExcludingDemo(groupFilter string, showUnverifi
 	return out
 }
 
-func (s *Service) DeleteDramaMetrics(id, title string, season int) (int, error) {
+func (s *DramaScope) DeleteDramaMetrics(id, title string, season int) (int, error) {
 	cleanID := strings.TrimSpace(id)
 	cleanTitle := strings.TrimSpace(title)
 	if cleanID == "" && cleanTitle == "" {
@@ -1056,6 +1063,9 @@ func (s *Service) DeleteDramaMetrics(id, title string, season int) (int, error) 
 	defer s.mu.Unlock()
 	deleted := 0
 	for k, d := range s.data.Dramas {
+		if d == nil || !s.owns(d.OwnerUserID) {
+			continue
+		}
 		if d == nil {
 			continue
 		}
@@ -1072,7 +1082,7 @@ func (s *Service) DeleteDramaMetrics(id, title string, season int) (int, error) 
 	return deleted, nil
 }
 
-func (s *Service) DeleteDramaRegistry(id, title string, season int, deleteMetrics bool) (int, int, error) {
+func (s *DramaScope) DeleteDramaRegistry(id, title string, season int, deleteMetrics bool) (int, int, error) {
 	cleanID := strings.TrimSpace(id)
 	cleanTitle := strings.TrimSpace(title)
 	if cleanID == "" && cleanTitle == "" {
@@ -1094,6 +1104,9 @@ func (s *Service) DeleteDramaRegistry(id, title string, season int, deleteMetric
 	}
 
 	for k, item := range s.data.RegistryItems {
+		if item == nil || !s.owns(item.OwnerUserID) {
+			continue
+		}
 		if item == nil {
 			continue
 		}
@@ -1112,6 +1125,9 @@ func (s *Service) DeleteDramaRegistry(id, title string, season int, deleteMetric
 	deletedMetrics := 0
 	if deleteMetrics && len(matchedTitles) > 0 {
 		for mk, md := range s.data.Dramas {
+			if md == nil || !s.owns(md.OwnerUserID) {
+				continue
+			}
 			if md == nil {
 				continue
 			}
@@ -1875,4 +1891,55 @@ func maxInt64(a, b int64) int64 {
 		return a
 	}
 	return b
+}
+
+// DramaScope shares the service lock and persistence. Missing ownership never grants access.
+type DramaScope struct {
+	*Service
+	owner string
+}
+
+func (s *Service) Reports(userID string) *DramaScope {
+	return &DramaScope{s, strings.TrimSpace(userID)}
+}
+func (s *DramaScope) owns(id string) bool { return s.owner != "" && s.owner == id }
+func (s *DramaScope) canCollect(dramaID, registryID string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if id := strings.TrimSpace(dramaID); id != "" {
+		d := s.data.Dramas[id]
+		if d == nil || !s.owns(d.OwnerUserID) {
+			return false
+		}
+	}
+	if id := strings.TrimSpace(registryID); id != "" {
+		r := s.data.RegistryItems[id]
+		if r == nil || !s.owns(r.OwnerUserID) {
+			return false
+		}
+	}
+	return s.owner != ""
+}
+func (s *Service) DramaOwnerIDs() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	seen := map[string]bool{}
+	for _, d := range s.data.Dramas {
+		if d != nil {
+			seen[d.OwnerUserID] = true
+		}
+	}
+	for _, r := range s.data.RegistryItems {
+		if r != nil {
+			seen[r.OwnerUserID] = true
+		}
+	}
+	var ids []string
+	for id := range seen {
+		if id != "" && id != "__seed__" {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
 }

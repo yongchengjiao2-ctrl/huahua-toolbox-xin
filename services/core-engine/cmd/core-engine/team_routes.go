@@ -112,7 +112,7 @@ func initAndRegisterTeam(
 
 			dramasCount, tasksCount, memosCount := 0, 0, 0
 			if studioSvc != nil {
-				dramasCount = len(studioSvc.ListDramaRegistry("", false))
+				dramasCount = len(studioSvc.Reports(ownerUserID).ListDramaRegistry("", false))
 				ownerActor := studio.Actor{UserID: ownerUserID, Username: ownerUserID, IsAdmin: true}
 				if tasks, err := studioSvc.ListDailyWork(ownerActor, "", ""); err == nil {
 					tasksCount = len(tasks)

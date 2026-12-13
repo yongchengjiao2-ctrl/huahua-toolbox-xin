@@ -15,16 +15,16 @@ import (
 var (
 	toolWorkflowGroupMap = map[string]string{
 		// Stage 1: script_preprod
-		"assistant831_add_script":      "script_preprod",
-		"assistant831_script_download": "script_preprod",
-		"assistant831_batch_analysis":  "script_preprod",
-		"assistant831_asset_upload":    "script_preprod",
+		"assistant831_add_script":       "script_preprod",
+		"assistant831_script_download":  "script_preprod",
+		"assistant831_batch_analysis":   "script_preprod",
+		"assistant831_asset_upload":     "script_preprod",
 		"assistant831_episode_download": "script_preprod",
-		"script_viewer_open":           "script_preprod",
-		"process_copywriting":          "script_preprod",
-		"generate_combat_prompt":       "script_preprod",
-		"manga_assistant_generate":     "script_preprod",
-		"collab_canvas_manage":         "script_preprod",
+		"script_viewer_open":            "script_preprod",
+		"process_copywriting":           "script_preprod",
+		"generate_combat_prompt":        "script_preprod",
+		"manga_assistant_generate":      "script_preprod",
+		"collab_canvas_manage":          "script_preprod",
 
 		// Stage 2: core_roughcut
 		"drama_roughcut_run":      "core_roughcut",
@@ -1014,7 +1014,7 @@ func (s *Service) execDramaMetrics(ctx context.Context, actor Actor, args map[st
 	act := strings.ToLower(strArg(args, "action"))
 	shareURL := strArg(args, "shareUrl", "url")
 	if act == "fetch_hongguo" || shareURL != "" {
-		res, entry, err := s.deps.Studio.FetchHongguoMetrics(ctx, studio.HongguoFetchRequest{
+		res, entry, err := s.deps.Studio.Reports(actor.UserID).FetchHongguoMetrics(ctx, studio.HongguoFetchRequest{
 			Title:        strArg(args, "title"),
 			ShareURL:     shareURL,
 			SaveSnapshot: true,
@@ -1035,7 +1035,7 @@ func (s *Service) execDramaMetrics(ctx context.Context, actor Actor, args map[st
 	if act == "record_snapshot" || (strArg(args, "title") != "" && (args["favorites"] != nil || args["heat"] != nil)) {
 		fav := int64(intArg(args, 0, "favorites"))
 		heat := int64(intArg(args, 0, "heat"))
-		entry, _, err := s.deps.Studio.RecordDramaSnapshot(studio.RecordDramaSnapshotInput{
+		entry, _, err := s.deps.Studio.Reports(actor.UserID).RecordDramaSnapshot(studio.RecordDramaSnapshotInput{
 			Title:                  strArg(args, "title"),
 			Season:                 1,
 			Date:                   time.Now().Format("2006-01-02"),
@@ -1057,8 +1057,8 @@ func (s *Service) execDramaMetrics(ctx context.Context, actor Actor, args map[st
 		}, nil
 	}
 
-	items := s.deps.Studio.ListDramaMetrics("", true)
-	alerts := s.deps.Studio.ListDramaRenewalAlerts(time.Now(), 30)
+	items := s.deps.Studio.Reports(actor.UserID).ListDramaMetrics("", true)
+	alerts := s.deps.Studio.Reports(actor.UserID).ListDramaRenewalAlerts(time.Now(), 30)
 	return &ToolExecutionOutput{
 		OK:            true,
 		CatalogToolID: "drama-metrics",
@@ -1189,7 +1189,7 @@ func (s *Service) execDramaRegistry(ctx context.Context, actor Actor, args map[s
 			},
 		}, nil
 	}
-	items := s.deps.Studio.ListDramaRegistry(strArg(args, "stage"), boolArg(args, false, "overdueOnly"))
+	items := s.deps.Studio.Reports(actor.UserID).ListDramaRegistry(strArg(args, "stage"), boolArg(args, false, "overdueOnly"))
 	return &ToolExecutionOutput{
 		OK:            true,
 		CatalogToolID: "drama-registry",

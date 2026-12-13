@@ -132,7 +132,7 @@ func TestDramaMetricsV4RulesDedupAndPlayCountHidden(t *testing.T) {
 		"2026-12-02 镇北王第三季 预约8.6万", // Different season -> distinct drama entry!
 	}, "\n")
 
-	res, err := svc.ImportDramaMetricsBatch(batchRaw, "2026-12-02", "连载主力剧", true)
+	res, err := svc.Reports("local-admin").ImportDramaMetricsBatch(batchRaw, "2026-12-02", "连载主力剧", true)
 	if err != nil {
 		t.Fatalf("ImportDramaMetricsBatch: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestDramaMetricsV4RulesDedupAndPlayCountHidden(t *testing.T) {
 		t.Fatalf("expected 4 imported lines, got %d", res.ImportedLines)
 	}
 
-	list := svc.ListDramaMetrics("", false)
+	list := svc.Reports("local-admin").ListDramaMetrics("", false)
 	var s2, s3 *DramaEntry
 	for _, d := range list {
 		if d.Title == "镇北王" && d.Season == 2 {
@@ -175,7 +175,7 @@ func TestDramaMetricsV4RulesDedupAndPlayCountHidden(t *testing.T) {
 		t.Fatalf("expected historical playCount to remain intact on disk without deletion")
 	}
 
-	csvBytes, err := svc.ExportDramaMetricsCSV()
+	csvBytes, err := svc.Reports("local-admin").ExportDramaMetricsCSV()
 	if err != nil || strings.Contains(string(csvBytes), "98500000") || !strings.Contains(string(csvBytes), "未核验(缺失记0)") {
 		t.Fatalf("unexpected CSV content: %s", string(csvBytes))
 	}

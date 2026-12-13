@@ -822,7 +822,7 @@ func (s *Service) RegisterWave2StudioRoutes(mux *http.ServeMux, authWrap func(ht
 			writeStudioJSON(w, http.StatusBadRequest, map[string]any{"error": "红果采集参数无效"})
 			return
 		}
-		res, saved, err := s.FetchHongguoMetrics(r.Context(), req)
+		res, saved, err := s.Reports(reportUser(r)).FetchHongguoMetrics(r.Context(), req)
 		if err != nil {
 			writeStudioHTTPErr(w, err)
 			return
@@ -835,7 +835,7 @@ func (s *Service) RegisterWave2StudioRoutes(mux *http.ServeMux, authWrap func(ht
 		if days <= 0 {
 			days = 30
 		}
-		alerts := s.ListDramaRenewalAlerts(time.Now(), days)
+		alerts := s.Reports(reportUser(r)).ListDramaRenewalAlerts(time.Now(), days)
 		writeStudioJSON(w, http.StatusOK, map[string]any{
 			"windowDays": days,
 			"alerts":     alerts,
@@ -853,7 +853,7 @@ func (s *Service) RegisterWave2StudioRoutes(mux *http.ServeMux, authWrap func(ht
 			writeStudioJSON(w, http.StatusBadRequest, map[string]any{"error": "剧目元数据参数无效"})
 			return
 		}
-		d, err := s.UpdateDramaMeta(req)
+		d, err := s.Reports(reportUser(r)).UpdateDramaMeta(req)
 		if err != nil {
 			writeStudioHTTPErr(w, err)
 			return
@@ -872,7 +872,7 @@ func (s *Service) RegisterWave2StudioRoutes(mux *http.ServeMux, authWrap func(ht
 			writeStudioJSON(w, http.StatusBadRequest, map[string]any{"error": "剧集全网采集参数无效"})
 			return
 		}
-		res, saved, err := s.SearchAndCollectDramaMetrics(r.Context(), req)
+		res, saved, err := s.Reports(reportUser(r)).SearchAndCollectDramaMetrics(r.Context(), req)
 		if err != nil {
 			writeStudioHTTPErr(w, err)
 			return
@@ -889,13 +889,13 @@ func (s *Service) RegisterWave2StudioRoutes(mux *http.ServeMux, authWrap func(ht
 			writeStudioJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
 			return
 		}
-		results, matched := s.CollectAllRegisteredDramas(r.Context())
+		results, matched := s.Reports(reportUser(r)).CollectAllRegisteredDramas(r.Context())
 		writeStudioJSON(w, http.StatusOK, map[string]any{
 			"ok":       true,
 			"total":    len(results),
 			"matched":  matched,
 			"results":  results,
-			"myDramas": s.ListUnifiedMyDramas(),
+			"myDramas": s.Reports(reportUser(r)).ListUnifiedMyDramas(),
 		})
 	}))
 
@@ -1084,4 +1084,9 @@ func (s *Service) RegisterWave2StudioRoutes(mux *http.ServeMux, authWrap func(ht
 		}
 		writeStudioJSON(w, http.StatusOK, map[string]any{"config": cfg})
 	}))
+}
+
+func reportUser(r *http.Request) string {
+	a, _ := r.Context().Value(actorContextKey{}).(Actor)
+	return a.UserID
 }

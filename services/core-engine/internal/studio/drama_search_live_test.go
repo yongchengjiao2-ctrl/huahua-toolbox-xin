@@ -64,7 +64,7 @@ func TestParseHongguoDetailPageHTMLAndLiveSearchCollect(t *testing.T) {
 		Stage:         "released",
 	})
 
-	results, matched := svc.CollectAllRegisteredDramas(ctx)
+	results, matched := svc.Reports("local-admin").CollectAllRegisteredDramas(ctx)
 	t.Logf("CollectAllRegisteredDramas: total=%d matched=%d", len(results), matched)
 	for _, r := range results {
 		var h, p, f int64

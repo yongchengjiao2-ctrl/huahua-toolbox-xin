@@ -422,7 +422,7 @@ func registerM5Routes(
 					}
 				}
 			}
-			deleted, err := studioSvc.DeleteDramaMetrics(id, title, season)
+			deleted, err := studioSvc.Reports(studioActor(r, mode).UserID).DeleteDramaMetrics(id, title, season)
 			if err != nil {
 				writeM5Err(w, err)
 				return
@@ -436,7 +436,7 @@ func registerM5Routes(
 				writeErr(w, http.StatusBadRequest, "日报参数格式无效")
 				return
 			}
-			entry, createdNew, err := studioSvc.RecordDramaSnapshot(req)
+			entry, createdNew, err := studioSvc.Reports(studioActor(r, mode).UserID).RecordDramaSnapshot(req)
 			if err != nil {
 				writeM5Err(w, err)
 				return
@@ -447,9 +447,9 @@ func registerM5Routes(
 		q := r.URL.Query()
 		var list []*studio.DramaEntry
 		if q.Get("includeDemo") == "1" || q.Get("includeDemo") == "true" {
-			list = studioSvc.ListDramaMetrics(q.Get("group"), false)
+			list = studioSvc.Reports(studioActor(r, mode).UserID).ListDramaMetrics(q.Get("group"), false)
 		} else {
-			list = studioSvc.ListDramaMetricsExcludingDemo(q.Get("group"), false)
+			list = studioSvc.Reports(studioActor(r, mode).UserID).ListDramaMetricsExcludingDemo(q.Get("group"), false)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"dramas":            list,
@@ -472,7 +472,7 @@ func registerM5Routes(
 			writeErr(w, http.StatusBadRequest, "批量导入参数无效")
 			return
 		}
-		res, err := studioSvc.ImportDramaMetricsBatch(req.RawText, req.DefaultDate, req.DefaultGroup, req.MissingReservationZero)
+		res, err := studioSvc.Reports(studioActor(r, mode).UserID).ImportDramaMetricsBatch(req.RawText, req.DefaultDate, req.DefaultGroup, req.MissingReservationZero)
 		if err != nil {
 			writeM5Err(w, err)
 			return
@@ -481,7 +481,7 @@ func registerM5Routes(
 	})
 
 	mux.HandleFunc("/api/v1/studio/drama-metrics/export.csv", func(w http.ResponseWriter, r *http.Request) {
-		raw, err := studioSvc.ExportDramaMetricsCSV()
+		raw, err := studioSvc.Reports(studioActor(r, mode).UserID).ExportDramaMetricsCSV()
 		if err != nil {
 			writeM5Err(w, err)
 			return
@@ -570,7 +570,7 @@ func registerM5Routes(
 					}
 				}
 			}
-			delReg, delMet, err := studioSvc.DeleteDramaRegistry(id, title, season, deleteMetrics)
+			delReg, delMet, err := studioSvc.Reports(studioActor(r, mode).UserID).DeleteDramaRegistry(id, title, season, deleteMetrics)
 			if err != nil {
 				writeM5Err(w, err)
 				return
@@ -594,7 +594,7 @@ func registerM5Routes(
 		}
 		q := r.URL.Query()
 		overdueOnly := q.Get("overdue") == "true" || q.Get("overdue") == "1"
-		items := studioSvc.ListDramaRegistry(q.Get("stage"), overdueOnly)
+		items := studioSvc.Reports(studioActor(r, mode).UserID).ListDramaRegistry(q.Get("stage"), overdueOnly)
 		writeJSON(w, http.StatusOK, map[string]any{"items": items})
 	})
 

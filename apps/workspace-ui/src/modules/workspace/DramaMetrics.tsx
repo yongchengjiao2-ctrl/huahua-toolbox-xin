@@ -1,3 +1,4 @@
+import { useConn as useReportConn } from "@/core/conn";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -313,7 +314,12 @@ function DramaTrendChart({ snaps, series }: { snaps: DramaSnapshot[]; series: Me
   );
 }
 
-export default function DramaMetrics({ tool }: ToolPageProps) {
+export default function DramaMetrics(props: ToolPageProps) {
+  const account = useReportConn((s) => s.user?.id || s.token);
+  return <PersonalReport key={account} {...props} />;
+}
+
+function PersonalReport({ tool }: ToolPageProps) {
   const [group, setGroup] = useState("all");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState("");
