@@ -488,7 +488,7 @@ export class PetRealtimeClient {
 
     ws.onerror = () => {
       if (!this.closed) {
-        this.cb.onError("实时语音连接异常，请检查微内核状态");
+        this.cb.onError("实时语音连接异常，请稍后重试");
       }
     };
 

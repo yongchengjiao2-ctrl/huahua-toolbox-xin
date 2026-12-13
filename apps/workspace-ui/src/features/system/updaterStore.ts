@@ -140,6 +140,9 @@ interface UpdaterStore {
   cancelDownload: () => Promise<UpdateStatus | null>;
   selectLocalPackage: (filePath: string) => Promise<UpdateStatus | null>;
   ignoreVersion: (version: string) => Promise<void>;
+  /** 用户确认「暂不更新」：本次运行不再弹窗，但顶部仍显示“有新版本”提示 */
+  snoozedVersion: string;
+  snoozeVersion: (version: string) => void;
   applyUpdate: () => Promise<boolean>;
   stopPolling: () => void;
 }
@@ -421,6 +424,9 @@ export const useUpdaterStore = create<UpdaterStore>((set, get) => {
         set({ selectingLocal: false });
       }
     },
+
+    snoozedVersion: "",
+    snoozeVersion: (version) => set({ snoozedVersion: version.trim() }),
 
     ignoreVersion: async (version) => {
       const clean = version.trim();

@@ -44,6 +44,7 @@ type Service struct {
 	oauthFlowMu       sync.Mutex
 	googleStates      map[string]*googleOAuthState
 	oauthTickets      map[string]*oauthExchangeTicket
+	desktopOAuth      map[string]*desktopOAuthResult
 }
 
 // NewService initializes the usportal module. In production main.go it takes references
@@ -284,11 +285,13 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	for _, path := range []string{"sms/send", "auth/sms-login", "auth/wechat/", "admin/sms-config", "auth/quick-register", "auth/register-machine", "machine-code/issue"} {
 		mux.HandleFunc("/api/v1/portal/"+path, gone)
 	}
+	mux.HandleFunc("/api/v1/portal/account/secure", gone)
 	// Google Email One-Click OAuth 2.0 + Google One-Tap + Safe Code Exchange
 	mux.HandleFunc("/api/v1/portal/auth/google/start", s.handleGoogleStart)
 	mux.HandleFunc("/api/v1/portal/auth/google/callback", s.handleGoogleCallback)
 	mux.HandleFunc("/api/v1/portal/auth/google/onetap", s.handleGoogleOneTap)
 	mux.HandleFunc("/api/v1/portal/auth/oauth/exchange", s.handleOAuthExchange)
+	mux.HandleFunc("/api/v1/portal/auth/oauth/poll", s.handleOAuthDesktopPoll)
 
 	// Dual-End (Web + Desktop App) Unified Checkout & Unified Billing Statement
 	mux.HandleFunc("/api/v1/portal/pay/catalog", s.handlePayCatalog)
@@ -523,7 +526,8 @@ func (s *Service) LoginUser(ctx context.Context, req LoginRequest, clientIP stri
 				return nil, newPortalError(http.StatusForbidden, ErrCodeAccountDisabled, "账号已被撤销授权", nil)
 			}
 		}
-		if !verified {
+		// A previous portal hash must never authenticate a user after a core password change.
+		if !verified && (s.cfg.Auth == nil || !s.cfg.Auth.HasLoginPassword(portalUser.Username)) {
 			if verifyPasswordPBKDF2(req.Password, portalUser.PasswordSalt, portalUser.PasswordHash, portalUser.PasswordIterations) {
 				verified = true
 			}

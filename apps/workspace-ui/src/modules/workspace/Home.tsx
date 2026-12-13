@@ -100,13 +100,12 @@ const PIPELINE_STEPS: PipelineCardDef[] = [
   {
     num: "02",
     title: "花花剪辑",
-    subtitle: "独立任务栏剪辑软件 + 封面生成 + 文案处理 + 双模型配音",
+    subtitle: "文案处理 + 双模型配音 + 剧集粗剪",
     primaryToolId: "huahua-edit",
     primaryCta: "启动花花剪辑",
     accent: "#E05263",
     icon: Scissors,
     subSteps: [
-      { label: "封面生成", toolId: "cover-generator" },
       { label: "文案处理", toolId: "copywriting" },
       { label: "双模型配音", toolId: "tts-studio" },
       { label: "剧集粗剪", toolId: "drama-roughcut" },
@@ -115,13 +114,14 @@ const PIPELINE_STEPS: PipelineCardDef[] = [
   {
     num: "03",
     title: "后期与审片",
-    subtitle: "AI 积分初审 + 审片主管组内联动 + 智能分集/混剪/版本修改",
+    subtitle: "审片交付 + 智能分集 + 封面生成 + 混剪",
     primaryToolId: "review-workspace",
     primaryCta: "进入审片交付",
     accent: "#149B6E",
     icon: Clapperboard,
     subSteps: [
       { label: "智能分集", toolId: "series-workflow" },
+      { label: "封面生成", toolId: "cover-generator" },
       { label: "智能混剪", toolId: "smart-mix" },
       { label: "版本修改", toolId: "jianying-version-tool" },
     ],
@@ -129,13 +129,13 @@ const PIPELINE_STEPS: PipelineCardDef[] = [
   {
     num: "04",
     title: "选片与热榜",
-    subtitle: "全能短剧视频下载 3.1.0 + 海外热榜 + 国内飙升拆解 + 数据日报",
+    subtitle: "主流视频下载 + 海外热榜 + 国内飙升拆解 + 数据日报",
     primaryToolId: "overseas-drama-ranking",
     primaryCta: "查看短剧热榜",
     accent: "#2F7CC0",
     icon: Globe,
     subSteps: [
-      { label: "全能短剧下载", toolId: "tiktok-drama-downloader" },
+      { label: "主流视频下载", toolId: "tiktok-drama-downloader" },
       { label: "数据日报", toolId: "drama-metrics" },
       { label: "剧集台账", toolId: "drama-registry" },
     ],

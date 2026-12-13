@@ -1,3 +1,4 @@
+import { openExternalUrl } from "@/core/desktop";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
@@ -30,6 +31,7 @@ import {
   type TiktokHotDrama,
   type TiktokRegion,
 } from "../tiktokHotData";
+import { DramaDetailSheet, type DramaDetailInput } from "./DramaDetailSheet";
 import s from "../overseas.module.css";
 import st from "../intel.module.css";
 
@@ -48,6 +50,7 @@ export function TiktokOverseasTab({ refreshToken, initialSearch = "", onOpenAnal
   const [biItems, setBiItems] = useState<DramaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingMemoId, setSavingMemoId] = useState("");
+  const [detail, setDetail] = useState<DramaDetailInput | null>(null);
 
   useEffect(() => {
     if (initialSearch) setSearch(initialSearch);
@@ -324,7 +327,27 @@ export function TiktokOverseasTab({ refreshToken, initialSearch = "", onOpenAnal
                           : "";
                   const directUrl = resolveOverseasDramaUrl(d);
                   return (
-                    <tr key={d.id}>
+                    <tr
+                      key={d.id}
+                      className={s.clickRow}
+                      title="点击查看这部剧的数据、故事和爆点"
+                      onClick={() =>
+                        setDetail({
+                          title: d.title,
+                          originalTitle: d.originalTitle,
+                          market: "overseas",
+                          theme: d.theme,
+                          region: d.region,
+                          episodes: d.episodes,
+                          avgEpisodeSec: d.avgEpisodeSec,
+                          viewsText: d.tiktokViewsText,
+                          engagementRate: d.engagementRate,
+                          sourceUrl: d.sourceUrl,
+                          hook3s: d.hook3s,
+                          directUrl,
+                        })
+                      }
+                    >
                       <td>
                         <div className={st.rankCell}>
                           <span className={clsx(st.rankNum, topCls)}>{displayRank}</span>
@@ -343,8 +366,11 @@ export function TiktokOverseasTab({ refreshToken, initialSearch = "", onOpenAnal
                         <div className={s.subTags}>
                           <a
                             href={resolveTiktokHashtagUrl(d.hashtag, d.originalTitle || d.title)}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              openExternalUrl(resolveTiktokHashtagUrl(d.hashtag, d.originalTitle || d.title));
+                            }}
                             className={s.hashtagPill}
                             title={`在 TikTok 打开话题 ${d.hashtag}`}
                             style={{ textDecoration: "none", cursor: "pointer" }}
@@ -394,13 +420,13 @@ export function TiktokOverseasTab({ refreshToken, initialSearch = "", onOpenAnal
                           <span>{d.hook3s}</span>
                         </div>
                       </td>
-                      <td style={{ textAlign: "right" }}>
+                      <td style={{ textAlign: "right" }} onClick={(e) => e.stopPropagation()}>
                         <div className={s.rowActions} style={{ justifyContent: "flex-end" }}>
                           <Button
                             size="sm"
                             variant="primary"
                             title={`在 TikTok 直达观看《${d.originalTitle || d.title}》`}
-                            onClick={() => window.open(directUrl, "_blank", "noopener,noreferrer")}
+                            onClick={() => openExternalUrl(directUrl)}
                           >
                             直达原剧 ↗
                           </Button>
@@ -431,6 +457,7 @@ export function TiktokOverseasTab({ refreshToken, initialSearch = "", onOpenAnal
           </div>
         )}
       </Panel>
+      <DramaDetailSheet drama={detail} onClose={() => setDetail(null)} />
     </div>
   );
 }

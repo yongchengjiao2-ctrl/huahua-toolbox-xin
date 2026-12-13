@@ -3,9 +3,14 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"encoding/pem"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net"
@@ -197,40 +202,53 @@ func TestServerModeAuthGuardWebSocketRevocationAndPublicWebhook(t *testing.T) {
 		t.Fatalf("expected active WebSocket to be disconnected immediately upon account revocation")
 	}
 
-	// 6. Configure Epay via Admin API (encrypted save), create order, and test public /api/v1/payment/notify/epay without JWT!
+	// 6. Configure Alipay via Admin API (encrypted save), create order, and test public /api/v1/payment/notify/alipay without JWT!
+	platKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("rsa.GenerateKey: %v", err)
+	}
+	mchKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("rsa.GenerateKey: %v", err)
+	}
+	mchDER, _ := x509.MarshalPKCS8PrivateKey(mchKey)
+	platPubDER, _ := x509.MarshalPKIXPublicKey(&platKey.PublicKey)
 	cfgPayload, _ := json.Marshal(map[string]any{
 		"enabled": true,
 		"config": map[string]string{
-			"gateway": "https://epay.example.com",
-			"pid":     "8801",
-			"key":     "epay_live_key_2026_secret",
-			"apiMode": "submit",
+			"appId":              "20210099887766",
+			"sellerId":           "2088102146225135",
+			"merchantPrivateKey": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: mchDER})),
+			"alipayPublicKey":    string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: platPubDER})),
+			"productMode":        "page",
+			"gateway":            "https://openapi.alipay.com/gateway.do",
 		},
 	})
-	reqSaveCfg, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/admin/payment/providers/epay", bytes.NewReader(cfgPayload))
+	reqSaveCfg, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/admin/payment/providers/alipay", bytes.NewReader(cfgPayload))
 	reqSaveCfg.Header.Set("Authorization", "Bearer "+adminTok)
 	reqSaveCfg.Header.Set("Content-Type", "application/json")
 	resSaveCfg, err := http.DefaultClient.Do(reqSaveCfg)
 	if err != nil || resSaveCfg.StatusCode != http.StatusOK {
-		t.Fatalf("save epay config failed: status=%v err=%v", resSaveCfg.StatusCode, err)
+		t.Fatalf("save alipay config failed: status=%v err=%v", resSaveCfg.StatusCode, err)
 	}
 	_ = resSaveCfg.Body.Close()
 
 	ordReqBody, _ := json.Marshal(map[string]string{
 		"productId": "pack_30",
-		"provider":  "epay",
+		"provider":  "alipay",
 	})
 	reqCreateOrd, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/membership/order/create", bytes.NewReader(ordReqBody))
 	reqCreateOrd.Header.Set("Authorization", "Bearer "+adminTok)
 	reqCreateOrd.Header.Set("Content-Type", "application/json")
 	resCreateOrd, err := http.DefaultClient.Do(reqCreateOrd)
 	if err != nil || resCreateOrd.StatusCode != http.StatusOK {
-		t.Fatalf("create epay order failed: status=%v err=%v", resCreateOrd.StatusCode, err)
+		t.Fatalf("create alipay order failed: status=%v err=%v", resCreateOrd.StatusCode, err)
 	}
 	var ordResp struct {
 		Order struct {
 			ID              string `json:"id"`
 			MerchantOrderNo string `json:"merchantOrderNo"`
+			AmountFen       int64  `json:"amountFen"`
 		} `json:"order"`
 	}
 	_ = json.NewDecoder(resCreateOrd.Body).Decode(&ordResp)
@@ -247,28 +265,30 @@ func TestServerModeAuthGuardWebSocketRevocationAndPublicWebhook(t *testing.T) {
 	}
 
 	// Public payment notify webhook works WITHOUT JWT when validly signed!
-	cbMap := map[string]string{
-		"pid":          "8801",
-		"trade_no":     "EP_WEBHOOK_999",
-		"out_trade_no": ordResp.Order.MerchantOrderNo,
-		"money":        "30.00",
-		"trade_status": "TRADE_SUCCESS",
+	cbValues := url.Values{
+		"notify_id":    {"ali_webhook_999"},
+		"app_id":       {"20210099887766"},
+		"seller_id":    {"2088102146225135"},
+		"out_trade_no": {ordResp.Order.MerchantOrderNo},
+		"trade_no":     {"202612130000999"},
+		"trade_status": {"TRADE_SUCCESS"},
+		"total_amount": {fmt.Sprintf("%d.%02d", ordResp.Order.AmountFen/100, ordResp.Order.AmountFen%100)},
 	}
-	cbValues := url.Values{}
-	for k, v := range cbMap {
-		cbValues.Set(k, v)
+	sig, err := payment.RSASHA256Sign(platKey, []byte(payment.CanonicalAlipayParams(cbValues)))
+	if err != nil {
+		t.Fatalf("sign alipay callback: %v", err)
 	}
-	cbValues.Set("sign", payment.EpayMD5Sign(cbMap, "epay_live_key_2026_secret"))
-	cbValues.Set("sign_type", "MD5")
+	cbValues.Set("sign", sig)
+	cbValues.Set("sign_type", "RSA2")
 
-	resWebhook, err := http.Post(srv.URL+"/api/v1/payment/notify/epay", "application/x-www-form-urlencoded", strings.NewReader(cbValues.Encode()))
+	resWebhook, err := http.Post(srv.URL+"/api/v1/payment/notify/alipay", "application/x-www-form-urlencoded", strings.NewReader(cbValues.Encode()))
 	if err != nil {
 		t.Fatalf("POST webhook failed: %v", err)
 	}
 	wbBytes, _ := io.ReadAll(resWebhook.Body)
 	_ = resWebhook.Body.Close()
 	if resWebhook.StatusCode != http.StatusOK || string(wbBytes) != "success" {
-		t.Fatalf("expected 200 'success' from epay webhook, got %d %q", resWebhook.StatusCode, string(wbBytes))
+		t.Fatalf("expected 200 'success' from alipay webhook, got %d %q", resWebhook.StatusCode, string(wbBytes))
 	}
 }
 
@@ -758,6 +778,7 @@ func TestServerModeM3ChatIsolationWebSocketMediaDiceAndReadCursors(t *testing.T)
 	if err != nil {
 		t.Fatalf("BuildApp(server) failed: %v", err)
 	}
+	defer app.Shutdown()
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 

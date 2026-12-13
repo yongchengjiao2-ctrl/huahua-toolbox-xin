@@ -38,7 +38,7 @@ import { useEditTask } from "./useEditTask";
 import s from "./editing.module.css";
 
 const MODE_OPTIONS = [
-  { value: "ffmpeg", label: "FFmpeg 精确首帧成片 (.mp4)" },
+  { value: "ffmpeg", label: "直接出成片 (.mp4)" },
   { value: "jianying_draft", label: "无损剪映首帧贴片草稿" },
 ];
 
@@ -222,7 +222,7 @@ export default function FirstFrame({ tool }: ToolPageProps) {
           <tool.Icon size={17} />
           <strong style={{ fontSize: "var(--fs-14)" }}>{tool.name}</strong>
           <Badge tone={toolsEnv?.nvencAvailable ? "success" : "accent"}>
-            {toolsEnv?.nvencAvailable ? "NVENC GPU 加速 + Smart GOP" : "精确 eq(n,0) + Smart GOP 无损"}
+            {toolsEnv?.nvencAvailable ? "显卡加速" : "无损"}
           </Badge>
           <span className="hh-xs hh-muted">
             左栏选目录与首帧模式 · 右栏实时核对集数配对并一键导出，全程一屏零翻页
@@ -311,7 +311,7 @@ export default function FirstFrame({ tool }: ToolPageProps) {
                 <Switch checked={smartGop} onChange={setSmartGop} />
               </div>
               <div className={s.smartMixSwitchPill}>
-                <span>NVENC GPU 加速</span>
+                <span>显卡加速</span>
                 <Switch checked={useNvenc} onChange={setUseNvenc} />
               </div>
             </div>

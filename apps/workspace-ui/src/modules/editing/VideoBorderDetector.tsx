@@ -183,7 +183,7 @@ export default function VideoBorderDetector({ tool }: ToolPageProps) {
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="6 点位 split=6 纯黑边核验（避开暗场误报），超时或 FFmpeg 异常严格 Fail-Closed 拦截绝不假放行，支持抽帧对比图与可下载 HTML 报告"
+        description="检查视频四边有没有黑边，可导出报告"
         badge={<Badge tone="accent">split=6 纯黑检测 · Fail-Closed</Badge>}
         actions={
           <div className="hh-row hh-gap-2">
@@ -246,7 +246,7 @@ export default function VideoBorderDetector({ tool }: ToolPageProps) {
         }
         results={
           <>
-            <TaskStatusPanel task={task} runningHint="正在调用 FFmpeg split=6 四边纯黑检测 + 抽帧对比分析…" />
+            <TaskStatusPanel task={task} runningHint="正在检查黑边…" />
 
             {results.length > 0 ? (
               <>

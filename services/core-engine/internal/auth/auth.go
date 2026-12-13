@@ -575,13 +575,18 @@ func (s *Service) ChangePassword(userIDOrUsername, oldPassword, newPassword stri
 		s.mu.Unlock()
 		return nil, "", errors.New("密码已被并发修改，请重试")
 	}
+	before := *live
 	now := s.now()
 	live.PasswordSalt = newSalt
 	live.PasswordHash = newHash
 	live.Iterations = defaultPBKDF2Iterations
 	live.TokenVersion++
 	live.UpdatedAt = now
-	_ = s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		*live = before
+		s.mu.Unlock()
+		return nil, "", errors.New("密码保存失败，请检查存储目录写入权限和磁盘空间")
+	}
 	freshToken, tokErr := s.issueTokenLocked(live, now)
 	pub := live.PublicView()
 	hooks := make([]func(string), len(s.revokeHooks))
@@ -1240,4 +1245,13 @@ func randHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// HasLoginPassword distinguishes externally provisioned identities from accounts
+// whose password is managed by the core authentication service.
+func (s *Service) HasLoginPassword(username string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	u := s.findByUsernameLocked(normalizeUsername(username))
+	return u != nil && u.PasswordHash != ""
 }

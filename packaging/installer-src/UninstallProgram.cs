@@ -21,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.8.0")]
-[assembly: AssemblyFileVersion("6.9.8.0")]
+[assembly: AssemblyVersion("6.9.9.0")]
+[assembly: AssemblyFileVersion("6.9.9.0")]
 
 namespace HuahuaUninstall
 {
@@ -450,6 +450,8 @@ namespace HuahuaUninstall
                     }
                 }
                 Registry.CurrentUser.DeleteSubKeyTree(UninstallRegSubKey, false);
+                // 浏览器回到花花工具箱的 huahua-toolbox:// 链接
+                Registry.CurrentUser.DeleteSubKeyTree("Software\\Classes\\huahua-toolbox", false);
             }
             catch { }
         }

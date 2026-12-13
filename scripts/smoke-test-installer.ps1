@@ -238,10 +238,19 @@ try {
         "WebView2Loader.dll",
         "x64\WebView2Loader.dll",
         "HuahuaFilm.exe",
+        "HuahuaFilm.exe.config",
         "LibVLCSharp.dll",
         "LibVLCSharp.WinForms.dll",
+        "System.Memory.dll",
+        "System.Buffers.dll",
+        "System.Numerics.Vectors.dll",
+        "System.Runtime.CompilerServices.Unsafe.dll",
         "tools\831-extension\manifest.json",
         "tools\huahua-film\sources.json",
+        "tools\huahua-film\index.html",
+        "tools\huahua-film\film.js",
+        "tools\huahua-film\film-ui.js",
+        "tools\huahua-film\film.css",
         "tools\yingce-host\host-v3.cjs",
         "tools\tts-patches\webui.py",
         "tools\jianying-draft-library\library.py",
@@ -261,6 +270,12 @@ try {
         if (-not (Test-Path (Join-Path $installDir $reqFile))) {
             throw "安装目录缺少关键文件: $reqFile"
         }
+    }
+    # Load from bytes so the installer smoke test does not lock the executable.
+    $shellAssembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $installDir "HuahuaToolbox.exe")))
+    $embedded = $shellAssembly.GetManifestResourceNames()
+    foreach ($entry in @("Root_HuahuaFilm.exe", "Root_System.Memory.dll", "Root_LibVLCSharp.dll", "Root_WebView2Loader.dll", "Page_index.html", "Page_film.js")) {
+        if ($embedded -notcontains "FilmBundle_$entry") { throw "桌面主程序缺少内置影视资源 $entry" }
     }
     $installedChunksDir = Join-Path $installDir "ui\chunks"
     if (-not (Test-Path $installedChunksDir) -or @(Get-ChildItem -Path $installedChunksDir -Filter "*.js" -File).Count -lt 10) {

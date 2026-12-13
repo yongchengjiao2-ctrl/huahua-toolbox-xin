@@ -676,7 +676,7 @@ function syncActiveTabPill(activeBtn) {
 const tabEpisodeBtn = document.querySelector("#tabEpisode");
 const sectionEpisode = document.querySelector("#sectionEpisode");
 function switchTab() {
-  for (const id of ["sectionScript", "sectionAnalysis", "sectionAssetUpload", "sectionAssetProcess", "sectionDuration", "generationSection"]) {
+  for (const id of ["sectionScript", "sectionAssetUpload", "sectionAssetProcess", "sectionDuration", "generationSection"]) {
     const section = document.getElementById(id); if (section) section.style.display = "none";
   }
   sectionEpisode.style.display = "block";
@@ -722,28 +722,52 @@ cancelTaskBtn.addEventListener("click", () => {
   cancelTaskBtn.disabled = true;
 });
 
+let folderSelection = null;
+function selectOutputFolder() {
+  const host = window.chrome?.webview;
+  if (!window.__huahuaFolderPicker || !host) {
+    return window.showDirectoryPicker({mode:'readwrite', startIn:'downloads'});
+  }
+  if (folderSelection) return folderSelection;
+  folderSelection = new Promise((resolve, reject) => {
+    const id = crypto.randomUUID();
+    const onResult = event => {
+      const result = event.data;
+      if (result?.type !== 'HUHUA_OUTPUT_FOLDER_RESULT' || result.id !== id) return;
+      host.removeEventListener('message', onResult);
+      if (result.cancelled) return reject(new DOMException('已取消选择', 'AbortError'));
+      const directory = event.additionalObjects?.[0];
+      if (result.error || directory?.kind !== 'directory') {
+        return reject(new Error(result.error || '未收到文件夹权限，请重新选择'));
+      }
+      resolve(directory);
+    };
+    host.addEventListener('message', onResult);
+    try { host.postMessage({type:'HUHUA_PICK_OUTPUT_FOLDER', id}); }
+    catch (e) { host.removeEventListener('message', onResult); reject(e); }
+  }).finally(() => { folderSelection = null; });
+  return folderSelection;
+}
+
 document.querySelector("#chooseFolder").addEventListener("click", async () => {
   const button = document.querySelector("#chooseFolder");
   if (button.disabled) return;
   button.disabled = true;
   try {
-    activeFolderHandle = await window.showDirectoryPicker({
-      mode: "readwrite",
-      startIn: "downloads"
-    });
+    activeFolderHandle = await selectOutputFolder();
     await FolderStore.set(activeFolderHandle).catch(() => {});
     folderNameEl.textContent = activeFolderHandle.name;
     folderNameEl.classList.add("success");
     setStatus("文件夹已授权！");
   } catch (error) {
-    setStatus("未选择文件夹", "error");
+    setStatus(error.name === "AbortError" ? "已取消，保存位置未更改" : "选择失败：" + error.message, "error");
   } finally { button.disabled = false; }
 });
 
 // 记住上次授权的目录句柄。意外退出后重新打开面板，只需在浏览器要求时确认权限，
 // 即可在同一目录中按已落盘字节继续。
 FolderStore.get().then(async (handle) => {
-  if (!handle || window.__huahuaRoughCutFlow) return;
+  if (!handle || activeFolderHandle || window.__huahuaRoughCutFlow) return;
   activeFolderHandle = handle;
   folderNameEl.textContent = handle.name;
   folderNameEl.classList.add("success");
@@ -754,6 +778,7 @@ FolderStore.get().then(async (handle) => {
 document.querySelector("#testFolder").addEventListener("click", async () => {
   if (!activeFolderHandle) return setStatus("请先选择文件夹", "error");
   try {
+    await ensureFolderPermission();
     const file = await activeFolderHandle.getFileHandle("831-test.txt", { create: true });
     const writable = await file.createWritable();
     await writable.write("Test file created by 831 Downloader Extension.");
@@ -771,6 +796,9 @@ async function ensureFolderPermission(suppressError = false) {
   }
   const status = await activeFolderHandle.queryPermission({ mode: 'readwrite' });
   if (status !== 'granted') {
+    if (window.__huahuaFolderPicker && window.chrome?.webview) {
+      throw new Error('保存位置需要重新授权，请点击“选择位置”确认文件夹');
+    }
     const newStatus = await activeFolderHandle.requestPermission({ mode: 'readwrite' });
     if (newStatus !== 'granted') {
       setStatus("没有写入权限", "error");

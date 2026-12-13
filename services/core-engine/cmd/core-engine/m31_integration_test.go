@@ -174,45 +174,18 @@ func TestM31_FullStackIntegration_M27_M28_M29_M32A(t *testing.T) {
 	//    Search by FriendCode -> Friend Request/Respond/DM -> LAN Peers ->
 	//    Personal Group Create/Invite/Leave -> Remove Friend
 	// =========================================================================
-	smsPhoneA := "13800138111"
+	// SMS login was retired: the endpoint must answer 410 and accounts come from email / Google sign-up.
 	rSMS, smsRaw := doJSON(http.MethodPost, "/api/v1/portal/sms/send", "", map[string]any{
-		"phone":   smsPhoneA,
+		"phone":   "13800138111",
 		"purpose": "login",
 	})
-	if rSMS.StatusCode != http.StatusOK {
-		t.Fatalf("M28 sms/send failed: status=%d body=%s", rSMS.StatusCode, string(smsRaw))
-	}
-	var smsResp struct {
-		OK      bool   `json:"ok"`
-		DevCode string `json:"devCode"`
-	}
-	if err := json.Unmarshal(smsRaw, &smsResp); err != nil || !smsResp.OK || smsResp.DevCode == "" {
-		t.Fatalf("M28 sms/send missing devCode: %s", string(smsRaw))
+	if rSMS.StatusCode != http.StatusGone {
+		t.Fatalf("M28 retired sms/send expected 410, got %d %s", rSMS.StatusCode, string(smsRaw))
 	}
 
-	rLoginA, loginARaw := doJSON(http.MethodPost, "/api/v1/portal/auth/sms-login", "", map[string]any{
-		"phone":       smsPhoneA,
-		"smsCode":     smsResp.DevCode,
-		"displayName": "短剧剪辑师A",
-	})
-	if rLoginA.StatusCode != http.StatusOK {
-		t.Fatalf("M28 sms-login failed: status=%d body=%s", rLoginA.StatusCode, string(loginARaw))
-	}
-	var loginARes struct {
-		OK         bool   `json:"ok"`
-		CoreToken  string `json:"coreToken"`
-		CoreUserID string `json:"coreUserId"`
-		FriendCode string `json:"friendCode"`
-	}
-	if err := json.Unmarshal(loginARaw, &loginARes); err != nil ||
-		!loginARes.OK || loginARes.CoreToken == "" || loginARes.CoreUserID == "" || !strings.HasPrefix(loginARes.FriendCode, "HH-") {
-		t.Fatalf("M28 sms-login did not bridge coreToken/friendCode: %s", string(loginARaw))
-	}
-	tokenA := loginARes.CoreToken
-	userIDA := loginARes.CoreUserID
-	friendCodeA := loginARes.FriendCode
+	tokenA, userIDA := registerHelper(t, srv.URL, "m31_user_a", "PassA#2026!", "短剧剪辑师A")
 
-	// Verify /api/v1/auth/me exposes phone & friendCode
+	// Verify /api/v1/auth/me exposes friendCode
 	rMe1, me1Raw := doJSON(http.MethodGet, "/api/v1/auth/me", tokenA, nil)
 	if rMe1.StatusCode != http.StatusOK {
 		t.Fatalf("M28 GET /api/v1/auth/me failed: %d %s", rMe1.StatusCode, string(me1Raw))
@@ -220,14 +193,14 @@ func TestM31_FullStackIntegration_M27_M28_M29_M32A(t *testing.T) {
 	var me1 struct {
 		User struct {
 			ID         string `json:"id"`
-			Phone      string `json:"phone"`
 			FriendCode string `json:"friendCode"`
 		} `json:"user"`
 	}
 	_ = json.Unmarshal(me1Raw, &me1)
-	if me1.User.ID != userIDA || me1.User.Phone != smsPhoneA || me1.User.FriendCode != friendCodeA {
+	if me1.User.ID != userIDA || !strings.HasPrefix(me1.User.FriendCode, "HH-") {
 		t.Fatalf("M28 /api/v1/auth/me mismatch: %+v raw=%s", me1.User, string(me1Raw))
 	}
+	friendCodeA := me1.User.FriendCode
 
 	// Update profile (nickname + signature)
 	rProf, profRaw := doJSON(http.MethodPost, "/api/v1/auth/profile", tokenA, map[string]any{
@@ -370,16 +343,13 @@ func TestM31_FullStackIntegration_M27_M28_M29_M32A(t *testing.T) {
 	}
 	tokenB = pwdRes.Token
 
-	// User B searches User A by friendCode (must mask raw phone & show isFriend=false)
+	// User B searches User A by friendCode
 	rSearch, searchRaw := doJSON(http.MethodGet, "/api/v1/chat/users/search?q="+friendCodeA, tokenB, nil)
 	if rSearch.StatusCode != http.StatusOK {
 		t.Fatalf("M28 users/search failed: %d %s", rSearch.StatusCode, string(searchRaw))
 	}
-	if strings.Contains(string(searchRaw), smsPhoneA) {
-		t.Fatalf("M28 privacy violation: raw phone leaked in users/search: %s", string(searchRaw))
-	}
-	if !strings.Contains(string(searchRaw), "138****8111") || !strings.Contains(string(searchRaw), friendCodeA) {
-		t.Fatalf("M28 users/search expected masked phone & friendCodeA: %s", string(searchRaw))
+	if !strings.Contains(string(searchRaw), friendCodeA) {
+		t.Fatalf("M28 users/search expected friendCodeA: %s", string(searchRaw))
 	}
 
 	// User B sends friend request to User A using ONLY friendCode!

@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>全能短剧与视频下载器 v3.1.0 · TikTok / YouTube / 抖音 / 小红书 / B站 / 红果 全能直下版</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="studio-app">
+    <!-- Top Header & Unified URL Command Bar -->
+    <header class="hero-header">
+      <div class="topbar-row">
+        <div class="brand-group">
+          <div class="logo-mark" aria-hidden="true">
+            <span class="layer-cyan">▶</span>
+            <span class="layer-rose">▶</span>
+            <span class="layer-white">▶</span>
+          </div>
+          <div class="brand-titles">
+            <div class="title-line">
+              <h1>全能短剧与视频下载器</h1>
+              <span class="ver-tag" id="verPill">v3.1.0</span>
+              <span class="pro-tag">✨ 六平台全能版</span>
+            </div>
+            <p class="subtitle-line">TikTok (美区) · YouTube (海外) · 抖音 · 小红书 · B站 · 红果 (国内直连) — 能看就能下</p>
+          </div>
+        </div>
+
+        <div class="header-pills">
+          <button type="button" class="nav-btn is-home-btn" id="btnOpenHomePortal" title="返回首页重新选择下载的剧集/视频类型并自动匹配网络">
+            <span>🏠</span>
+            <span>首页选类型</span>
+          </button>
+          <div class="us-lock-group" id="usLockGroup">
+            <button type="button" class="net-pill" id="usRegionPill" title="点击校验当前平台所属网络通道">
+              <span class="pulse-dot" id="usPulseDot"></span>
+              <span id="usRegionText">🌐 待选下载类型</span>
+            </button>
+            <select id="selectHeaderUsNode" class="us-node-select" hidden aria-label="切换美国 TikTok 专线节点" title="一键切换 Clash 美国节点">
+              <option value="">自动优选美区</option>
+            </select>
+          </div>
+          <button type="button" class="nav-btn is-toolbox-btn" id="btnOpenProxyToolbox" title="免装外部软件直接导入节点，或一键安装 Clash Verge / FlClash / Karing / v2rayN">
+            <span>🧭</span>
+            <span class="btn-txt-full">节点与梯子</span>
+          </button>
+          <button type="button" class="nav-btn" id="btnToggleBrowser" title="展开或收起软件右侧内置浏览器（自动匹配国内直连或海外代理，任意可看视频一键提取）">
+            <span>🖥</span>
+            <span id="toggleBrowserLabel">展开浏览器</span>
+          </button>
+          <button type="button" class="nav-btn" id="btnOpenSettings" title="代理、命名规则与高级选项">
+            <span>⚙</span>
+            <span>设置</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 6-Platform Switcher & Quality Bar -->
+      <div class="platform-strip">
+        <div class="platform-pills" id="platformTabs" role="tablist" aria-label="选择下载平台">
+          <button type="button" class="plat-pill is-active" data-platform="auto">
+            <span>✨</span><span>自动识别</span>
+          </button>
+          <button type="button" class="plat-pill" data-platform="tiktok">
+            <span>🎵</span><span>TikTok</span><em class="us-chip">美区</em>
+          </button>
+          <button type="button" class="plat-pill" data-platform="youtube">
+            <span>▶</span><span>YouTube</span><em class="free-chip">免登</em>
+          </button>
+          <button type="button" class="plat-pill" data-platform="douyin">
+            <span>🎶</span><span>抖音</span><em class="free-chip">直连</em>
+          </button>
+          <button type="button" class="plat-pill" data-platform="xiaohongshu">
+            <span>📕</span><span>小红书</span><em class="free-chip">直连</em>
+          </button>
+          <button type="button" class="plat-pill" data-platform="bilibili">
+            <span>📺</span><span>B站</span><em class="free-chip">直连</em>
+          </button>
+          <button type="button" class="plat-pill" data-platform="hongguo">
+            <span>🍎</span><span>红果短剧</span><em class="free-chip">直连</em>
+          </button>
+        </div>
+
+        <div class="platform-right-tools">
+          <span class="route-hint-chip" id="routeModeBadge">✨ 智能识别模式就绪</span>
+          <label class="quality-capsule" id="qualitySelectWrap" for="selectVideoQuality" title="选择下载视频的目标分辨率尺寸（所有平台通用，优先匹配无损原流）">
+            <span>分辨率尺寸</span>
+            <select id="selectVideoQuality">
+              <option value="best">4K 超清原画 (3840×2160 / 最高母片)</option>
+              <option value="1440p">2K 超清 (2560×1440)</option>
+              <option value="1080p" selected>1080P 全高清 (1920×1080 · 推荐)</option>
+              <option value="720p">720P 高清 (1280×720 · 省空间)</option>
+              <option value="480p">480P 标清流畅 (854×480)</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <!-- Pre-Flight Network & Login Requirement Readiness Banner -->
+      <div class="preflight-banner" id="preflightBanner" hidden>
+        <div class="pf-badges">
+          <span class="pf-net-badge" id="pfNetBadge">🇨🇳 国内网络直连</span>
+          <span class="pf-login-badge" id="pfLoginBadge">🔓 无需登录</span>
+        </div>
+        <div class="pf-text-col">
+          <div class="pf-net-line" id="pfNetDetail">正在自动匹配网络通道…</div>
+          <div class="pf-login-line" id="pfLoginDetail">正在检测平台登录要求…</div>
+        </div>
+        <div class="pf-actions">
+          <button type="button" class="pf-action-btn is-warn" id="btnPreflightToolbox" hidden>🧭 配置海外节点</button>
+          <button type="button" class="pf-action-btn is-rose" id="btnPreflightLogin" hidden>🔑 打开美区登录</button>
+          <button type="button" class="pf-action-btn" id="btnPreflightOpenBrowser" hidden>🖥 打开内置浏览器看片抓流</button>
+          <button type="button" class="pf-action-btn is-cyan" id="btnPreflightGrab" hidden>⬇ 提取右侧当前视频</button>
+        </div>
+      </div>
+
+      <!-- Unified URL Command Bar -->
+      <div class="command-bar">
+        <span class="cmd-icon" id="cmdPlatformIcon" aria-hidden="true">🔗</span>
+        <input
+          id="inputLink"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="粘贴任意平台链接或 App 分享口令：TikTok / YouTube / 抖音 v.douyin.com / 小红书 xhslink.com / B站 BV号 / 红果短剧…"
+        >
+        <button type="button" class="cmd-paste-btn" id="btnPaste">粘贴</button>
+        <button type="button" class="cmd-parse-btn" id="btnReadCatalog">
+          <span id="btnReadCatalogLabel">⚡ 智能解析</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Two-Column Bento Workspace -->
+    <main class="bento-workspace">
+      <!-- Left Column: Scrollable Upper Info/Config + Always-Visible Pinned Bottom Action Dock -->
+      <aside class="left-dock">
+        <div class="left-scroll-cards">
+        <!-- 1. Drama Poster & Overview Card -->
+        <section class="bento-card drama-card">
+          <div class="drama-hero">
+            <div class="poster-box" id="posterBox">
+              <img id="dramaCoverImg" alt="" hidden>
+              <div class="poster-fallback" id="posterFallback">
+                <span>🎬</span>
+                <small>SHORT DRAMA</small>
+              </div>
+            </div>
+            <div class="drama-info">
+              <div class="drama-eyebrow" id="dramaAuthorText">六大平台智能解析引擎</div>
+              <h2 class="drama-name" id="dramaTitle">在上方粘贴链接或打开内置浏览器提取</h2>
+              <div class="drama-id-chip" id="dramaIdChip">TikTok · YouTube · 抖音 · 小红书 · B站 · 红果</div>
+              <p class="drama-synopsis" id="dramaDesc">国内抖音、小红书、B站、红果短剧自动走国内宽带直连免登录下载；YouTube 自动走海外节点免登录；TikTok 短剧锁定美区专线。</p>
+            </div>
+          </div>
+
+          <div class="metric-strip">
+            <div class="metric-cell">
+              <span class="m-val" id="statTotal">0</span>
+              <span class="m-lbl">总集数</span>
+            </div>
+            <div class="metric-cell is-emerald">
+              <span class="m-val" id="statSaved">0</span>
+              <span class="m-lbl">本地已存</span>
+            </div>
+            <div class="metric-cell is-cyan">
+              <span class="m-val" id="statSelected">0</span>
+              <span class="m-lbl">待下载已选</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Download Mode & Output Config Card -->
+        <section class="bento-card config-card">
+          <div class="section-label-row">
+            <span class="sec-label">下载引擎模式</span>
+            <span class="sec-badge" id="modeHintBadge">智能免登录直连</span>
+          </div>
+
+          <!-- Login-Free Direct Engine Banner (shown for YouTube / Douyin / Xiaohongshu / Bilibili / Hongguo) -->
+          <div class="login-free-box" id="loginFreeEngineBox" hidden>
+            <div class="lf-title" id="loginFreeTitle">🔓 免登录原生高速直下引擎已激活</div>
+            <p class="lf-desc" id="loginFreeDesc">无需登录任何账号、无需安装浏览器扩展，自动匹配最高清音画流并无损合成 MP4。</p>
+            <div class="lf-browser-tools" id="lfBrowserToolsRow" hidden>
+              <button type="button" class="ghost-xs-btn" id="btnOpenDomesticBrowser">🖥 打开国内直连浏览器看视频</button>
+              <button type="button" class="ghost-xs-btn is-emerald-btn" id="btnGrabBrowserVideo">⬇ 提取右侧当前视频</button>
+            </div>
+          </div>
+
+          <!-- TikTok Engine Mode Tabs -->
+          <div id="tiktokModeControls">
+            <div class="mode-segmented" role="tablist">
+              <button type="button" class="seg-tab is-active" data-mode-group="embedded" id="tabModeEmbedded">
+                🖥 美区内置直下
+              </button>
+              <button type="button" class="seg-tab" data-mode-group="external" id="tabModeExternal">
+                🌐 外部浏览器直下
+              </button>
+            </div>
+
+            <!-- Embedded Browser Sub-bar -->
+            <div class="mode-detail-box" id="embeddedBrowserBox">
+              <div class="ext-tip-line">
+                <span id="embeddedLoginHint">TikTok 美区内置引擎（免装插件 · 强制锁定美国节点）</span>
+                <button type="button" class="link-btn" id="btnOpenEmbeddedLogin">打开美区登录 ▸</button>
+              </div>
+            </div>
+
+            <!-- External Browser Sub-bar -->
+            <div class="mode-detail-box" id="externalBrowserBox" hidden>
+              <div class="ext-row">
+                <select id="selectExternalBrowser" aria-label="选择已登录 TikTok 的浏览器">
+                  <option value="chrome">使用 Google Chrome 直接下载</option>
+                  <option value="edge">使用 Microsoft Edge 直接下载</option>
+                  <option value="default">使用系统默认浏览器直接下载</option>
+                  <option value="manual">手动复制连接地址到任意浏览器</option>
+                </select>
+                <button type="button" class="ghost-xs-btn" id="btnCopyBridgeUrl" hidden title="复制浏览器直连地址">复制地址</button>
+              </div>
+              <div class="ext-tip-line">
+                <span>复用外部浏览器 TikTok 登录态（若装有代理插件请将 127.0.0.1 加入直连）</span>
+                <button type="button" class="link-btn" id="btnOpenExtGuide">安装扩展助手 ▸</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <!-- Save Directory -->
+          <div class="section-label-row">
+            <span class="sec-label">保存位置</span>
+            <div class="inline-actions">
+              <button type="button" class="link-btn" id="btnPickFolder">更改目录</button>
+              <span class="dot-sep">·</span>
+              <button type="button" class="link-btn" id="btnOpenFolder">打开文件夹</button>
+            </div>
+          </div>
+          <div class="folder-pill" id="folderDisplay" title="">读取中…</div>
+
+          <!-- Concurrency & MP3 Row -->
+          <div class="compact-opts-row">
+            <label class="opt-pill" for="selectConcurrency">
+              <span>并发加速</span>
+              <select id="selectConcurrency">
+                <option value="4">4 集并发 × 4 线程</option>
+                <option value="6">6 集并发 × 4 线程</option>
+                <option value="2">2 集稳健并发</option>
+                <option value="1">单集顺序下载</option>
+              </select>
+            </label>
+
+            <label class="opt-pill toggle-pill" for="chkExportMp3">
+              <input type="checkbox" id="chkExportMp3">
+              <span>同步导出 MP3</span>
+            </label>
+          </div>
+        </section>
+        </div>
+
+        <!-- 3. Speedometer & Master Action Dock (Always Visible / Sticky on Small Screens!) -->
+        <section class="bento-card action-dock">
+          <div class="speed-header">
+            <div class="speed-left">
+              <span class="speed-caption" id="progressHeadline">准备就绪</span>
+              <div class="speed-readout" id="speedReadout">0.00 <small>MB/s</small></div>
+            </div>
+            <div class="speed-right">
+              <span class="batch-counter" id="progressMetrics">0 / 0</span>
+              <span class="ffmpeg-mini" id="ffmpegBadge">FFmpeg 无损引擎</span>
+            </div>
+          </div>
+
+          <div class="telemetry-grid" id="telemetryStrip">
+            <div class="tele-item"><span class="t-k">目标尺寸</span><b class="t-v" id="paramRes">1080P (1920×1080)</b></div>
+            <div class="tele-item"><span class="t-k">当前轨道</span><b class="t-v" id="paramTrack">待命就绪</b></div>
+            <div class="tele-item"><span class="t-k">已下 / 总量</span><b class="t-v" id="paramBytes">0 MB / --</b></div>
+            <div class="tele-item"><span class="t-k">剩余时间</span><b class="t-v" id="paramEta">--:--</b></div>
+          </div>
+
+          <div class="master-bar-track">
+            <div class="master-bar-fill" id="progressFill" style="width: 0%"></div>
+          </div>
+          <div class="stage-caption" id="progressSubStage">粘贴链接解析后即可一键极速下载</div>
+
+          <!-- Idle Controls -->
+          <div class="cta-row" id="idleActionRow">
+            <button type="button" class="primary-launch-btn" id="btnStartDownload" disabled>
+              <span>⬇ 立即极速下载</span>
+              <span class="count-chip" id="selectedCountLabel" hidden>0 集</span>
+            </button>
+            <button type="button" class="retry-btn" id="btnRetryFailed" hidden title="一键重下失败分集">
+              ↻ 重试失败
+            </button>
+          </div>
+
+          <!-- Running Controls -->
+          <div class="cta-row" id="runningActionRow" hidden>
+            <button type="button" class="ctrl-btn" id="btnPauseResume">⏸ 暂停下载</button>
+            <button type="button" class="ctrl-btn is-stop" id="btnStopDownload">⏹ 停止任务</button>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Right Column: Full-Height Episode Matrix & Live Console Ticker -->
+      <section class="right-stage">
+        <div class="bento-card matrix-card">
+          <!-- Matrix Top Toolbar -->
+          <div class="matrix-toolbar">
+            <div class="filter-tabs" id="filterTabs">
+              <button type="button" class="f-tab is-active" data-filter="all">全部 <b id="cntAll">0</b></button>
+              <button type="button" class="f-tab" data-filter="active">进行中 <b id="cntActive">0</b></button>
+              <button type="button" class="f-tab" data-filter="saved">已完成 <b id="cntSaved">0</b></button>
+              <button type="button" class="f-tab" data-filter="failed">失败 <b id="cntFailed">0</b></button>
+            </div>
+
+            <div class="selection-tools">
+              <div class="range-capsule">
+                <input type="number" id="inputRangeStart" min="1" step="1" value="1" aria-label="起始集">
+                <span>-</span>
+                <input type="number" id="inputRangeEnd" min="1" step="1" value="1" aria-label="结束集">
+                <button type="button" id="btnApplyRange">区间勾选</button>
+              </div>
+              <div class="sel-btns" id="quickSelectBar">
+                <button type="button" data-sel="all">全选</button>
+                <button type="button" data-sel="undownloaded">未下载</button>
+                <button type="button" data-sel="invert">反选</button>
+                <button type="button" data-sel="none">清空</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Optional Platform Notice Banner + Cross-Platform Unencrypted Full-Drama Search -->
+          <div class="catalog-notice-banner" id="catalogNoticeBanner" hidden>
+            <div id="catalogNoticeText"></div>
+            <div class="cross-search-row" id="crossSearchRow" hidden>
+              <span>🔎 一键搜索无加密高清全集：</span>
+              <button type="button" class="ghost-xs-btn" data-xsearch="bilibili">📺 在 B站 搜全集</button>
+              <button type="button" class="ghost-xs-btn" data-xsearch="youtube">▶ 在 YouTube 搜全集</button>
+              <button type="button" class="ghost-xs-btn" data-xsearch="douyin">🎶 在抖音搜全集</button>
+            </div>
+          </div>
+
+          <!-- Empty State -->
+          <div class="matrix-empty" id="emptyCatalogPlaceholder">
+            <div class="empty-illustration">⚡</div>
+            <h3>六大平台全能直下 · 国内外双通道自动分流 · 只要能查看的视频都能下载</h3>
+            <p>
+              1. <b>🇨🇳 国内网络直连（免登录）</b>：<b>国内抖音</b> (4K/1080P 无水印)、<b>国内小红书</b> (分享口令 4K 原画无水印)、<b>B站</b> (真 1080P / 分P / UP主合集)、<b>红果短剧</b> (公开剧集源)，且支持展开右侧<b>国内直连浏览器</b>边看边点「⬇ 提取当前视频」；<br>
+              2. <b>🌐 海外节点加速</b>：<b>YouTube</b> 全程免登录下载 4K/1080P 视频、Shorts 与播放列表；<b>TikTok 短剧</b> 强制锁定<b>美国 (US)</b> 节点全集并发拉流。
+            </p>
+          </div>
+
+          <!-- Episode Grid -->
+          <div class="episode-matrix" id="episodeGrid" hidden aria-label="剧集分集矩阵"></div>
+
+          <!-- Bottom Live Console Ticker -->
+          <div class="console-strip" id="consoleStrip">
+            <div class="console-bar" id="btnToggleLog">
+              <span class="console-tag">日志</span>
+              <span class="console-latest" id="latestLogLine">就绪 · 等待解析 TikTok 短剧链接</span>
+              <span class="console-toggle">明细 (<span id="logCount">0</span>) ▴</span>
+            </div>
+            <div class="console-drawer" id="logDrawerBody" hidden>
+              <div class="log-list" id="logList"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Extension Quick-Setup Modal -->
+  <div class="modal-backdrop" id="extGuideModal" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>🚀 10 秒启用 Chrome / Edge 浏览器极速直下助手</h3>
+        <button type="button" class="icon-close" id="btnCloseExtGuide" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="guide-lead">如果您之前用过影策画布的「AsrTools TikTok 本机连接」扩展，<b>无需重复安装，直接就能用！</b>若在新电脑首次使用：</p>
+        <ol class="guide-steps">
+          <li>点击下方按钮打开本软件自带的 <code>browser-extension</code> 扩展文件夹（同时已自动帮您复制好 <code>chrome://extensions</code> 地址）；</li>
+          <li>在您平时登录 TikTok 的 Chrome 或 Edge 地址栏粘贴回车打开扩展管理页，开启右上角 <b>「开发者模式」</b>；</li>
+          <li>点击左上角 <b>「加载已解压的扩展程序」</b>，选中刚打开的 <code>browser-extension</code> 文件夹即可永久免登录极速直下！</li>
+        </ol>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="ctrl-btn" id="btnGotItExtGuide">关闭</button>
+        <button type="button" class="cmd-parse-btn" id="btnOpenExtDirNow">📦 打开自带扩展文件夹（并复制扩展页地址）</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-header">
+        <h3 id="settingsTitle">⚙ 下载与网络偏好设置</h3>
+        <button type="button" class="icon-close" id="btnCloseSettings" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-item">
+          <label for="selectFolderNaming">剧集子文件夹命名规则</label>
+          <select id="selectFolderNaming">
+            <option value="title_id">剧名 - TikTok-剧集ID（清晰直观，推荐）</option>
+            <option value="yingce_id">TikTok-剧集ID（与影策画布原版格式完全一致）</option>
+          </select>
+        </div>
+
+        <div class="form-item">
+          <label for="selectFileNaming">单集 MP4 文件命名规则</label>
+          <select id="selectFileNaming">
+            <option value="zh_pad3">第001集.mp4、第002集.mp4（影策画布标准）</option>
+            <option value="ep_pad3">EP001.mp4、EP002.mp4（英文剪辑编号）</option>
+          </select>
+        </div>
+
+        <div class="form-item">
+          <label for="selectPreferredUsNode">🇺🇸 Clash / Mihomo 美国 TikTok 专线节点锁定</label>
+          <select id="selectPreferredUsNode">
+            <option value="">自动测速并锁定延迟最低的美国 (US) 节点（推荐）</option>
+          </select>
+          <label class="inline-check-row" for="chkRestoreNodeOnExit">
+            <input type="checkbox" id="chkRestoreNodeOnExit" checked>
+            <span>关闭软件时自动将 Clash 恢复为您原本使用的节点</span>
+          </label>
+        </div>
+
+        <div class="form-item">
+          <label for="inputProxyUrl">自定义美国专线代理（留空则自动接管本机 Clash 美区节点）</label>
+          <input
+            type="text"
+            id="inputProxyUrl"
+            placeholder="留空自动识别 Clash；也支持填入美区独享代理 ip:端口:账号:密码 或 http://127.0.0.1:7897"
+            autocomplete="off"
+          >
+          <small class="form-hint">本软件强制校验出口 IP 为美国（US）：若非美国节点将自动为您切换至美区或拦截非美区连接，彻底解决无法打开 TikTok 登录界面与短剧锁区问题。</small>
+        </div>
+
+        <div class="form-item">
+          <label>软件内置沙盒浏览器与节点工具</label>
+          <div class="inline-btn-row">
+            <button type="button" class="ctrl-btn" id="btnSettingsOpenToolbox">🧭 打开节点与梯子软件箱</button>
+            <button type="button" class="ctrl-btn" id="btnGoTikTokLogin">打开美区登录页</button>
+            <button type="button" class="ctrl-btn is-stop" id="btnClearCookies">清空内置缓存</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="ctrl-btn" id="btnCancelSettings">取消</button>
+        <button type="button" class="cmd-parse-btn" id="btnSaveSettings">保存并应用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Node Import & Mainstream Proxy Software Toolbox Modal -->
+  <div class="modal-backdrop" id="proxyToolboxModal" hidden>
+    <div class="modal-card toolbox-modal-card" role="dialog" aria-modal="true" aria-labelledby="toolboxTitle">
+      <div class="modal-header">
+        <div>
+          <h3 id="toolboxTitle">🧭 梯子节点导入 &amp; 主流代理软件百宝箱</h3>
+          <p class="modal-sub">无论电脑是否装过梯子软件，均可直接粘贴节点一键连通美区，或离线一键安装 Clash Verge 等主流客户端</p>
+        </div>
+        <button type="button" class="icon-close" id="btnCloseToolbox" aria-label="关闭">×</button>
+      </div>
+
+      <div class="modal-body toolbox-body">
+        <!-- Section 1: Zero-Install Direct In-App Node Importer -->
+        <div class="toolbox-direct-box">
+          <div class="tb-head-row">
+            <div class="tb-title-group">
+              <span class="tb-step-chip">方式一 · 推荐</span>
+              <strong>免装外部软件 · 直接在软件内粘贴节点 / 机场订阅即连</strong>
+            </div>
+            <div class="tb-engine-status" id="builtInStatusBadge">待导入节点</div>
+          </div>
+
+          <textarea
+            id="inputBuiltInNodes"
+            rows="3"
+            spellcheck="false"
+            placeholder="在此粘贴任意格式：① 机场订阅链接 (https://...) ② 单节点或多节点链接 (vless://、vmess://、trojan://、ss://、hy2://、socks5://) ③ Clash YAML 配置内容 ④ 美区静态专线 (ip:端口:账号:密码)"
+          ></textarea>
+
+          <div class="tb-action-bar">
+            <div class="tb-left-btns">
+              <button type="button" class="ghost-xs-btn" id="btnPasteNodeInput">📋 粘贴剪贴板</button>
+              <button type="button" class="ghost-xs-btn" id="btnPickYamlFile">📂 导入本地 YAML/TXT</button>
+              <button type="button" class="ghost-xs-btn is-danger" id="btnStopBuiltInNodes" hidden>⏹ 停用内置节点</button>
+            </div>
+            <button type="button" class="cmd-parse-btn" id="btnStartBuiltInNodes">🚀 一键导入并锁定美区节点</button>
+          </div>
+          <div class="tb-feedback-line" id="builtInFeedbackText">提示：导入后软件内置 Mihomo 核心会自动筛选并锁定延迟最低的【美国 US】节点，下次打开软件自动生效。</div>
+        </div>
+
+        <!-- Section 2: Mainstream Proxy Clients Offline Bundle & 1-Click Push -->
+        <div class="toolbox-clients-box">
+          <div class="tb-head-row">
+            <div class="tb-title-group">
+              <span class="tb-step-chip is-cyan">方式二 · 主流软件</span>
+              <strong>主流代理客户端百宝箱（随包内置离线安装包 · 支持一键导入上方节点）</strong>
+            </div>
+          </div>
+          <div class="client-cards-grid" id="proxyClientsGrid"></div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="ctrl-btn" id="btnFinishToolbox">完成并返回下载器</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Home Screen 6-Platform Selector & Network/Login Pre-Flight Portal -->
+  <div class="modal-backdrop home-portal-backdrop" id="homePortalModal">
+    <div class="modal-card home-portal-card" role="dialog" aria-modal="true" aria-labelledby="homePortalTitle">
+      <div class="home-portal-head">
+        <div>
+          <span class="home-eyebrow">全能短剧与视频下载器 v3.1.0 · 智能网络分流向导</span>
+          <h2 id="homePortalTitle">请问您本次需要下载哪种类型的剧集或视频？</h2>
+          <p class="home-sub">点击下方任一平台卡片，软件将<b>自动为您决定并切换专属网络通道</b>（国内网直连 / 海外节点 / 美区专线），并<b>提前检测提示是否需要登录账号</b></p>
+        </div>
+        <button type="button" class="icon-close" id="btnCloseHomePortal" title="直接进入工作台" aria-label="关闭">×</button>
+      </div>
+
+      <div class="home-cards-grid" id="homePlatformCards">
+        <!-- 1. TikTok -->
+        <button type="button" class="home-plat-card is-us" data-pick-platform="tiktok">
+          <div class="hpc-top">
+            <span class="hpc-icon">🎵</span>
+            <span class="hpc-net-tag is-us">🇺🇸 强制美国 (US) 专线</span>
+          </div>
+          <div class="hpc-title">TikTok 海外短剧</div>
+          <div class="hpc-desc">支持全集目录秒解、4 集并发拉流与 SHA-256 防串集无损合成</div>
+          <div class="hpc-login-tip is-need-login">🔑 需登录提示：解析免登录，下载全集正片需登录美区账号</div>
+        </button>
+
+        <!-- 2. YouTube -->
+        <button type="button" class="home-plat-card is-overseas" data-pick-platform="youtube">
+          <div class="hpc-top">
+            <span class="hpc-icon">▶</span>
+            <span class="hpc-net-tag is-overseas">🌐 采用海外代理节点</span>
+          </div>
+          <div class="hpc-title">YouTube 视频 / 列表</div>
+          <div class="hpc-desc">支持 4K / 1080P 高清视频、YouTube Shorts 短视频与播放列表批量下载</div>
+          <div class="hpc-login-tip is-free">🔓 免登录提示：全程无需登录 Google 账号，直接高清下载</div>
+        </button>
+
+        <!-- 3. Douyin -->
+        <button type="button" class="home-plat-card is-cn" data-pick-platform="douyin">
+          <div class="hpc-top">
+            <span class="hpc-icon">🎶</span>
+            <span class="hpc-net-tag is-cn">🇨🇳 采用国内网直连</span>
+          </div>
+          <div class="hpc-title">国内抖音视频</div>
+          <div class="hpc-desc">支持粘贴 v.douyin.com 分享口令免登录提取 4K/1080P 无水印原片，内置浏览器能看就能下</div>
+          <div class="hpc-login-tip is-free">🔓 免登录提示：公开视频免登录无水印直下；支持内置浏览器边看边抓</div>
+        </button>
+
+        <!-- 4. Xiaohongshu -->
+        <button type="button" class="home-plat-card is-cn" data-pick-platform="xiaohongshu">
+          <div class="hpc-top">
+            <span class="hpc-icon">📕</span>
+            <span class="hpc-net-tag is-cn">🇨🇳 采用国内网直连</span>
+          </div>
+          <div class="hpc-title">国内小红书视频</div>
+          <div class="hpc-desc">支持粘贴 xhslink.com 分享文案直取无水印原画母片，或内置国内浏览器浏览任意可看视频一键提取</div>
+          <div class="hpc-login-tip is-free">🔓 免登录提示：分享口令全程免登录；内置浏览器可看视频均能下载</div>
+        </button>
+
+        <!-- 5. Bilibili -->
+        <button type="button" class="home-plat-card is-cn" data-pick-platform="bilibili">
+          <div class="hpc-top">
+            <span class="hpc-icon">📺</span>
+            <span class="hpc-net-tag is-cn">🇨🇳 采用国内网直连</span>
+          </div>
+          <div class="hpc-title">B站（哔哩哔哩）</div>
+          <div class="hpc-desc">支持 BV 号 / b23.tv 短链，单视频、多P分集与 UP 主合集国内宽带满速直下</div>
+          <div class="hpc-login-tip is-free">🔓 免登录提示：全程无需登录 B站账号，直接解锁真 1080P 高清</div>
+        </button>
+
+        <!-- 6. Hongguo -->
+        <button type="button" class="home-plat-card is-cn" data-pick-platform="hongguo">
+          <div class="hpc-top">
+            <span class="hpc-icon">🍎</span>
+            <span class="hpc-net-tag is-cn">🇨🇳 采用国内网直连</span>
+          </div>
+          <div class="hpc-title">红果免费短剧</div>
+          <div class="hpc-desc">支持粘贴红果短剧 App 整段分享口令或红果官网链接，自动扫描提取公开高清剧集</div>
+          <div class="hpc-login-tip is-free">🔓 免登录提示：全程无需登录红果账号，公开源直接批量保存</div>
+        </button>
+      </div>
+
+      <div class="home-portal-foot">
+        <span class="hpf-note">💡 随时可点击顶部「🏠 首页选类型」重新切换，也支持直接粘贴任意链接智能识别</span>
+        <button type="button" class="ctrl-btn" id="btnSkipHomeAuto">✨ 直接进入智能识别模式</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-host" id="toastHost" aria-live="polite"></div>
+  <script src="./app.js"></script>
+</body>
+</html>

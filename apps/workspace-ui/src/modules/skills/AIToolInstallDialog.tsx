@@ -17,81 +17,17 @@ import type { AIToolInstallResult, AIToolTarget, SkillItem } from "./types";
 import s from "./SkillHub.module.css";
 
 const FALLBACK_AI_TARGETS: AIToolTarget[] = [
-  {
-    id: "antigravity",
-    name: "Antigravity",
-    description: "Google Antigravity 智能体技能目录 (~/.gemini/antigravity/skills)",
-    skillsDir: "~/.gemini/antigravity/skills",
-    detected: false,
-    kind: "disk",
-  },
-  {
-    id: "codex",
-    name: "Codex CLI",
-    description: "OpenAI Codex 技能目录 (~/.codex/skills)",
-    skillsDir: "~/.codex/skills",
-    detected: false,
-    kind: "disk",
-  },
-  {
-    id: "claude",
-    name: "Claude Code",
-    description: "Anthropic Claude Code 技能目录 (~/.claude/skills)",
-    skillsDir: "~/.claude/skills",
-    detected: false,
-    kind: "disk",
-  },
-  {
-    id: "deepseek",
-    name: "DeepSeek",
-    description: "DeepSeek 本地技能目录 (~/.deepseek/skills) + 网页端一键复制提示词",
-    skillsDir: "~/.deepseek/skills",
-    detected: false,
-    kind: "disk",
-  },
-  {
-    id: "cursor",
-    name: "Cursor",
-    description: "Cursor Agent Skills 目录 (~/.cursor/skills)",
-    skillsDir: "~/.cursor/skills",
-    detected: false,
-    kind: "disk",
-  },
-  {
-    id: "windsurf",
-    name: "Windsurf",
-    description: "Windsurf Skills 目录 (~/.codeium/windsurf/skills)",
-    skillsDir: "~/.codeium/windsurf/skills",
-    detected: false,
-    kind: "disk",
-  },
-  {
-    id: "openclaw",
-    name: "OpenClaw / OpenCode",
-    description: "OpenClaw / OpenCode 技能目录 (~/.openclaw/skills)",
-    skillsDir: "~/.openclaw/skills",
-    detected: false,
-    kind: "disk",
-  },
-  {
-    id: "agents",
-    name: "Universal Agents",
-    description: "通用 Agent Skills 标准目录 (~/.agents/skills)",
-    skillsDir: "~/.agents/skills",
-    detected: false,
-    kind: "disk",
-  },
-  {
-    id: "yingce",
-    name: "影策无限画布",
-    description: "同步至影策本地 Skill 扩展目录",
-    skillsDir: "",
-    detected: false,
-    kind: "yingce",
-  },
+  { id: "claude", name: "Claude Code", description: "~/.claude/skills", skillsDir: "~/.claude/skills", detected: false, kind: "disk" },
+  { id: "codex", name: "Codex CLI", description: "~/.codex/skills", skillsDir: "~/.codex/skills", detected: false, kind: "disk" },
+  { id: "cursor", name: "Cursor", description: "~/.cursor/skills", skillsDir: "~/.cursor/skills", detected: false, kind: "disk" },
+  { id: "windsurf", name: "Windsurf", description: "~/.codeium/windsurf/skills", skillsDir: "~/.codeium/windsurf/skills", detected: false, kind: "disk" },
+  { id: "antigravity", name: "Antigravity", description: "~/.gemini/config/skills", skillsDir: "~/.gemini/config/skills", detected: false, kind: "disk" },
+  { id: "openclaw", name: "OpenClaw", description: "~/.openclaw/skills", skillsDir: "~/.openclaw/skills", detected: false, kind: "disk" },
+  { id: "agents", name: "通用 Agent 目录", description: "~/.agents/skills", skillsDir: "~/.agents/skills", detected: false, kind: "disk" },
+  { id: "yingce", name: "影策无限画布", description: "影策本地 Skill 目录", skillsDir: "", detected: false, kind: "yingce" },
 ];
 
-const CORE_FOUR_IDS = new Set(["antigravity", "codex", "claude", "deepseek"]);
+const CORE_FOUR_IDS = new Set(["claude", "codex", "cursor"]);
 
 function buildLocalPromptBundle(skill: SkillItem): string {
   const lines: string[] = [];
@@ -149,15 +85,11 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
       });
       const list = Array.isArray(res?.targets) && res.targets.length > 0 ? res.targets : FALLBACK_AI_TARGETS;
       setTargets(list);
-      const detected = list.filter((t) => t.detected).map((t) => t.id);
-      const defaults =
-        detected.length > 0
-          ? detected
-          : list.filter((t) => CORE_FOUR_IDS.has(t.id)).map((t) => t.id);
-      setSelectedIds(new Set(defaults));
+      // 只默认勾选本机已安装的 AI 工具；未安装的不导入
+      setSelectedIds(new Set(list.filter((t) => t.detected).map((t) => t.id)));
     } catch {
       setTargets(FALLBACK_AI_TARGETS);
-      setSelectedIds(new Set(["antigravity", "codex", "claude", "deepseek"]));
+      setSelectedIds(new Set());
     } finally {
       setLoadingTargets(false);
     }
@@ -184,9 +116,9 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
 
   const handleInstall = async (mode: "all" | "selected") => {
     if (!skill) return;
-    const chosen = mode === "all" ? ["all"] : Array.from(selectedIds);
-    if (mode === "selected" && chosen.length === 0) {
-      toast.warning("请至少勾选一个目标 AI 工具，或直接点击「一键全部导入所有 AI 工具」");
+    const chosen = mode === "all" ? targets.filter((t) => t.detected).map((t) => t.id) : Array.from(selectedIds);
+    if (chosen.length === 0) {
+      toast.warning(detectedCount === 0 ? "这台电脑上没有检测到可导入的 AI 工具" : "请至少勾选一个 AI 工具");
       return;
     }
     setInstallingMode(mode);
@@ -223,7 +155,7 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
     const ok = await copyText(text);
     if (ok) {
       setCopiedPrompt(true);
-      toast.success("已复制完整系统提示词，可直接粘贴到 DeepSeek / ChatGPT / Claude 网页端使用");
+      toast.success("已复制，可粘贴到网页版 AI（如 DeepSeek、ChatGPT）中使用");
       window.setTimeout(() => setCopiedPrompt(false), 2600);
     } else {
       toast.error("复制失败，请手动复制");
@@ -249,7 +181,7 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
             icon={copiedPrompt ? <Check size={14} /> : <Copy size={14} />}
             onClick={() => void handleCopyWebPrompt()}
           >
-            {copiedPrompt ? "已复制 DeepSeek / 网页端提示词" : "复制 DeepSeek / 网页端提示词"}
+            {copiedPrompt ? "已复制提示词" : "复制提示词（网页版 AI 用）"}
           </Button>
           <div className="hh-row-wrap hh-gap-2">
             <Button size="sm" variant="ghost" onClick={onClose}>
@@ -270,10 +202,10 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
               variant="primary"
               icon={<Sparkles size={14} />}
               loading={installingMode === "all"}
-              disabled={Boolean(installingMode)}
+              disabled={Boolean(installingMode) || detectedCount === 0}
               onClick={() => void handleInstall("all")}
             >
-              一键全部导入所有 AI 工具
+              导入全部已安装 ({detectedCount})
             </Button>
           </div>
         </>
@@ -283,31 +215,14 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
         {/* 快捷选择与状态栏 */}
         <div className={s.aiToolbar}>
           <div className="hh-row-wrap hh-gap-2">
-            <Badge tone="accent">支持 {targets.length} 大主流 AI 工具</Badge>
             <Badge tone={detectedCount > 0 ? "success" : "neutral"} dot>
-              本机已检测 {detectedCount} 项
+              {detectedCount > 0 ? `本机已安装 ${detectedCount} 个` : "本机未检测到可导入的 AI 工具"}
             </Badge>
             {skill.id === "builtin_skill_bgm_recommender" && (
               <Badge tone="info">将同步打包 BGM 推荐规则资源</Badge>
             )}
           </div>
           <div className="hh-row hh-gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setSelectedIds(new Set(targets.map((t) => t.id)))}
-            >
-              全选 ({targets.length})
-            </Button>
-            {detectedCount > 0 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setSelectedIds(new Set(targets.filter((t) => t.detected).map((t) => t.id)))}
-              >
-                仅选已检测 ({detectedCount})
-              </Button>
-            )}
             <Button
               size="sm"
               variant="ghost"
@@ -321,7 +236,7 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
         </div>
 
         {loadingTargets && targets.length === 0 ? (
-          <LoadingBlock rows={4} label="正在扫描本机 Antigravity / Codex / Claude / DeepSeek 等 AI 工具目录…" />
+          <LoadingBlock rows={4} label="正在检测本机 AI 工具…" />
         ) : (
           <div className={s.aiTargetGrid}>
             {targets.map((t) => {
@@ -335,7 +250,8 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
                   className={`${s.aiTargetCard} ${checked ? s.aiTargetCardChecked : ""} ${
                     outcome ? (outcome.ok ? s.aiTargetCardOk : s.aiTargetCardErr) : ""
                   }`}
-                  onClick={() => toggleTarget(t.id, !checked)}
+                  style={t.detected ? undefined : { opacity: 0.5, cursor: "not-allowed" }}
+                  onClick={() => t.detected && toggleTarget(t.id, !checked)}
                 >
                   <div className="hh-row hh-between hh-gap-2" style={{ alignItems: "flex-start" }}>
                     <div
@@ -343,7 +259,7 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
                       style={{ minWidth: 0 }}
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <Checkbox checked={checked} onChange={(v) => toggleTarget(t.id, v)} />
+                      <Checkbox checked={checked} disabled={!t.detected} onChange={(v) => toggleTarget(t.id, v)} />
                       <div className="hh-col" style={{ minWidth: 0, gap: 2 }}>
                         <div className="hh-row-wrap hh-gap-1">
                           <strong className="hh-small">{t.name}</strong>
@@ -352,7 +268,7 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
                       </div>
                     </div>
                     <Badge tone={t.detected ? "success" : "neutral"} dot={t.detected}>
-                      {t.detected ? "已检测" : "自动建目录"}
+                      {t.detected ? "已安装" : "未安装"}
                     </Badge>
                   </div>
 
@@ -416,8 +332,7 @@ export function AIToolInstallDialog({ skill, onClose, onInstalled }: Props) {
           >
             <div className="hh-col hh-gap-2">
               <span className="hh-xs">
-                技能标识：<code>{result.slug}</code> · 已按通用 <code>SKILL.md</code> 标准写入。重启或刷新对应 AI
-                工具后即可直接调用；使用 DeepSeek / 网页端 AI 时，可点击左下角按钮一键复制完整系统提示词。
+                已写入 <code>{result.slug}/SKILL.md</code>，重启对应 AI 工具后即可使用。
               </span>
               <div className={s.aiResultList}>
                 {result.outcomes.map((o) => (

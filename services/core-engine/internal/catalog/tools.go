@@ -68,7 +68,7 @@ func AllTools() []ToolItem {
 		// 5. 桌宠、娱乐与系统管理
 		{ID: "desktop-pet", Group: "生态与管理", Name: "花花桌宠 & 鲸鱼娘", Icon: "🐾", LocalSupported: true, LegacySource: "src/HuahuaDesktopPet + HuahuaWhalePet", Description: "469 项角色透明置顶桌宠、自由缩放与按需资源加载"},
 		{ID: "entertainment-suite", Group: "生态与管理", Name: "游戏大厅 / 花花影视 / Piik共享", Icon: "🎮", LocalSupported: true, LegacySource: "ArcadeWindow.cs + DdzStore.cs + BoardGameWindow.cs + Film + PiikLan", Description: "三人斗地主/大富翁桌游/坦克大战/贪吃蛇/2048/消消乐/俄罗斯方块排行榜、花花影视与局域网屏幕共享"},
-		{ID: "usage-guide", Group: "生态与管理", Name: "新电脑使用教程", Icon: "📘", LocalSupported: true, LegacySource: "tools/usage-guide", Description: "离线图文交互式《花花工具箱新电脑开箱与全流程使用教程》，含一机一码、831助手、剪映配置与自检清单"},
+		{ID: "usage-guide", Group: "生态与管理", Name: "使用教程", Icon: "📘", LocalSupported: true, LegacySource: "tools/usage-guide", Description: "新版花花工具箱各功能的操作步骤"},
 		{ID: "admin-settings", Group: "生态与管理", Name: "管理员后台 & 环境设置", Icon: "⚙", Badge: "双模管控", LocalSupported: true, LegacySource: "MainForm.Admin.cs", Description: "五大支付渠道AES-GCM加密配置、五套主题、系统公告、Bug回执、账号权限与云端双模配置"},
 	}
 }

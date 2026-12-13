@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.8.0")]
-[assembly: AssemblyFileVersion("6.9.8.0")]
+[assembly: AssemblyVersion("6.9.9.0")]
+[assembly: AssemblyFileVersion("6.9.9.0")]
 
 namespace HuahuaSetup
 {
@@ -829,7 +829,7 @@ namespace HuahuaSetup
                 string uninstallExe = Path.Combine(targetDir, "Uninstall.exe");
 
                 key.SetValue("DisplayName", ShortcutDisplayName, RegistryValueKind.String);
-                key.SetValue("DisplayVersion", "6.9.8", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", "6.9.9", RegistryValueKind.String);
                 key.SetValue("Publisher", "Huahua Studio", RegistryValueKind.String);
                 key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", mainExe, RegistryValueKind.String);
@@ -2887,7 +2887,7 @@ namespace HuahuaSetup
 
         private static readonly CompanionOptionDef[] CompanionOptions = new CompanionOptionDef[]
         {
-            new CompanionOptionDef(new string[] { "ffmpeg" }, "FFmpeg 音视频核心", true),
+            new CompanionOptionDef(new string[] { "ffmpeg", "drama-roughcut" }, "FFmpeg 与语音识别", true),
             new CompanionOptionDef(new string[] { "tts1" }, "TTS配音1 (Index-TTS2)", true),
             new CompanionOptionDef(new string[] { "tts2" }, "TTS配音2 (VoxCPM2)", true),
             new CompanionOptionDef(new string[] { "lx-music" }, "洛雪音乐桌面端", true),

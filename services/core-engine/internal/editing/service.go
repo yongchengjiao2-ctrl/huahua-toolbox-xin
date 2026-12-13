@@ -20,6 +20,8 @@ import (
 )
 
 type Config struct {
+	ExtractDialogue    func(string, string) []ExtractedDialogueLine
+	DecodeScript       func(string, []byte) (string, string, error)
 	DataDir            string
 	Mode               string
 	WorkspaceConfigDir string
@@ -28,14 +30,14 @@ type Config struct {
 }
 
 type EditProject struct {
-	ID              string                   `json:"id"`
-	OwnerUserID     string                   `json:"ownerUserId"`
-	CreatedAt       time.Time                `json:"createdAt"`
-	UpdatedAt       time.Time                `json:"updatedAt"`
-	LastActionLabel string                   `json:"lastActionLabel,omitempty"`
-	Assets          map[string]ProbedMedia   `json:"assets"`
+	ID              string                      `json:"id"`
+	OwnerUserID     string                      `json:"ownerUserId"`
+	CreatedAt       time.Time                   `json:"createdAt"`
+	UpdatedAt       time.Time                   `json:"updatedAt"`
+	LastActionLabel string                      `json:"lastActionLabel,omitempty"`
+	Assets          map[string]ProbedMedia      `json:"assets"`
 	Timeline        *timeline.CanonicalTimeline `json:"timeline"`
-	CodexLogs       []CodexRunRecord         `json:"codexLogs,omitempty"`
+	CodexLogs       []CodexRunRecord            `json:"codexLogs,omitempty"`
 }
 
 type CodexRunRecord struct {
@@ -132,17 +134,19 @@ type persistentEditingState struct {
 }
 
 type Service struct {
-	mu                 sync.Mutex
-	mode               string
-	stateDir           string
-	stateFile          string
+	extractDialogue        func(string, string) []ExtractedDialogueLine
+	decodeScript           func(string, []byte) (string, string, error)
+	mu                     sync.Mutex
+	mode                   string
+	stateDir               string
+	stateFile              string
 	sandbox                *SandboxResolver
 	toolchain              FFmpegToolchain
 	initToolchainAvailable bool
 	membership             *membership.Engine
-	checkJianyingAlive func() bool
-	borderCache        map[string]*VideoBorderScanResult
-	data               persistentEditingState
+	checkJianyingAlive     func() bool
+	borderCache            map[string]*VideoBorderScanResult
+	data                   persistentEditingState
 }
 
 func NewService(cfg Config) (*Service, error) {
@@ -165,6 +169,7 @@ func NewService(cfg Config) (*Service, error) {
 	}
 
 	svc := &Service{
+		extractDialogue: cfg.ExtractDialogue, decodeScript: cfg.DecodeScript,
 		mode:                   mode,
 		stateDir:               stateDir,
 		stateFile:              filepath.Join(stateDir, "editing_state.json"),
@@ -172,8 +177,8 @@ func NewService(cfg Config) (*Service, error) {
 		toolchain:              tc,
 		initToolchainAvailable: tc.Available,
 		membership:             cfg.Membership,
-		checkJianyingAlive: chk,
-		borderCache:        make(map[string]*VideoBorderScanResult),
+		checkJianyingAlive:     chk,
+		borderCache:            make(map[string]*VideoBorderScanResult),
 		data: persistentEditingState{
 			Projects:         make(map[string]*EditProject),
 			ActiveByUser:     make(map[string]string),
@@ -306,7 +311,7 @@ func (s *Service) UploadSandboxFile(ctx context.Context, userID, subdir, fileNam
 // ============================================================================
 
 type CreateProjectRequest struct {
-	Name            string `json:"name"`
+	Name            string                        `json:"name"`
 	Ratio           string                        `json:"ratio"`                  // 9:16 | 16:9 | 4:5 | 1:1 | 3:4 | 4:3 | 21:9 | custom
 	AspectRatio     string                        `json:"aspectRatio,omitempty"`  // M27 alias for ratio
 	CanvasWidth     int                           `json:"canvasWidth,omitempty"`  // M27 custom pixel width (240..7680 even)
@@ -535,37 +540,37 @@ func (s *Service) ImportProjectMedia(ctx context.Context, userID, projectID stri
 }
 
 type TimelineOpRequest struct {
-	ProjectID        string  `json:"projectId"`
-	Op               string  `json:"op"` // append_shot | split | trim | reorder | delete | link_toggle | upsert_caption | upsert_audio | undo | redo | set_settings
-	ClipID           string  `json:"clipId,omitempty"`
-	AssetID          string  `json:"assetId,omitempty"`
-	Name             string  `json:"name,omitempty"`
-	Track            string  `json:"track,omitempty"`
-	StartFrames      int64   `json:"startFrames,omitempty"`
-	SourceInFrames   int64   `json:"sourceInFrames,omitempty"`
-	DurationFrames   int64   `json:"durationFrames,omitempty"`
-	HeadTrimFrames   int64   `json:"headTrimFrames,omitempty"`
-	SplitOffsetFrame int64   `json:"splitOffsetFrames,omitempty"`
-	TargetIndex      int     `json:"targetIndex,omitempty"`
-	Linked           bool    `json:"linked"`
-	Force            bool    `json:"force"`
-	TextZh           string  `json:"textZh,omitempty"`
-	TextEn           string  `json:"textEn,omitempty"`
-	LinkGroupID      string  `json:"linkGroupId,omitempty"`
-	GainDB           float64 `json:"gainDb,omitempty"`
-	Ratio            string  `json:"ratio,omitempty"`
-	Language         string  `json:"language,omitempty"`
-	Quality2K        bool    `json:"quality2k"`
-	ProtectDialogue  *bool   `json:"protectDialogue,omitempty"`
-	StripPunctuation *bool   `json:"stripPunctuation,omitempty"`
-	CaptionSize      string  `json:"captionSize,omitempty"`
-	FramingZoom             int      `json:"framingZoom,omitempty"`
-	VoiceGainDB             *float64 `json:"voiceGainDb,omitempty"`
-	ShotSize                string   `json:"shotSize,omitempty"`
-	OverlapPolicy           string   `json:"overlapPolicy,omitempty"` // reject | ripple | overwrite
-	Speed                   float64  `json:"speed,omitempty"`
-	Transition              string   `json:"transition,omitempty"`
-	TransitionDurationMs    int64    `json:"transitionDurationMs,omitempty"`
+	ProjectID               string                        `json:"projectId"`
+	Op                      string                        `json:"op"` // append_shot | split | trim | reorder | delete | link_toggle | upsert_caption | upsert_audio | undo | redo | set_settings
+	ClipID                  string                        `json:"clipId,omitempty"`
+	AssetID                 string                        `json:"assetId,omitempty"`
+	Name                    string                        `json:"name,omitempty"`
+	Track                   string                        `json:"track,omitempty"`
+	StartFrames             int64                         `json:"startFrames,omitempty"`
+	SourceInFrames          int64                         `json:"sourceInFrames,omitempty"`
+	DurationFrames          int64                         `json:"durationFrames,omitempty"`
+	HeadTrimFrames          int64                         `json:"headTrimFrames,omitempty"`
+	SplitOffsetFrame        int64                         `json:"splitOffsetFrames,omitempty"`
+	TargetIndex             int                           `json:"targetIndex,omitempty"`
+	Linked                  bool                          `json:"linked"`
+	Force                   bool                          `json:"force"`
+	TextZh                  string                        `json:"textZh,omitempty"`
+	TextEn                  string                        `json:"textEn,omitempty"`
+	LinkGroupID             string                        `json:"linkGroupId,omitempty"`
+	GainDB                  float64                       `json:"gainDb,omitempty"`
+	Ratio                   string                        `json:"ratio,omitempty"`
+	Language                string                        `json:"language,omitempty"`
+	Quality2K               bool                          `json:"quality2k"`
+	ProtectDialogue         *bool                         `json:"protectDialogue,omitempty"`
+	StripPunctuation        *bool                         `json:"stripPunctuation,omitempty"`
+	CaptionSize             string                        `json:"captionSize,omitempty"`
+	FramingZoom             int                           `json:"framingZoom,omitempty"`
+	VoiceGainDB             *float64                      `json:"voiceGainDb,omitempty"`
+	ShotSize                string                        `json:"shotSize,omitempty"`
+	OverlapPolicy           string                        `json:"overlapPolicy,omitempty"` // reject | ripple | overwrite
+	Speed                   float64                       `json:"speed,omitempty"`
+	Transition              string                        `json:"transition,omitempty"`
+	TransitionDurationMs    int64                         `json:"transitionDurationMs,omitempty"`
 	SeparateBilingualTracks *bool                         `json:"separateBilingualTracks,omitempty"`
 	AspectRatio             string                        `json:"aspectRatio,omitempty"`
 	CanvasWidth             int                           `json:"canvasWidth,omitempty"`
@@ -1362,4 +1367,3 @@ func (s *Service) ProbeUserMedia(ctx context.Context, userID, rawPath string) (*
 	}
 	return ProbeMediaFile(ctx, s.Toolchain(), abs)
 }
-

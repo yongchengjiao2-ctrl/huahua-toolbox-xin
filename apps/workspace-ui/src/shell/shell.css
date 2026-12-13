@@ -2109,7 +2109,8 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   z-index: 1280;
   overflow: hidden;
   background:
-    radial-gradient(circle at 50% 47%, rgba(60, 24, 40, 0.34) 0%, #140916 58%, #0f0710 100%);
+    radial-gradient(ellipse 70% 75% at 50% 47%, rgba(60, 24, 40, 0.42) 0%, rgba(20, 9, 22, 0) 70%),
+    #140916;
   color: var(--sd-ink);
   font-family: var(--sd-f-body);
   user-select: none;
@@ -2118,6 +2119,44 @@ button.hh-statusbar__item:hover { background: var(--surface-hover); color: var(-
   will-change: opacity, transform;
   transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1), transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+/* 整屏星尘：动画舞台之外的区域也有闪烁的星点，任何屏幕比例都铺满 */
+.hh-sd-splash::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(1.2px 1.2px at 12% 18%, rgba(255, 200, 130, 0.7), transparent 60%),
+    radial-gradient(1px 1px at 27% 72%, rgba(255, 210, 150, 0.55), transparent 60%),
+    radial-gradient(1.4px 1.4px at 41% 9%, rgba(255, 196, 122, 0.6), transparent 60%),
+    radial-gradient(1px 1px at 63% 88%, rgba(255, 214, 160, 0.5), transparent 60%),
+    radial-gradient(1.3px 1.3px at 78% 26%, rgba(255, 196, 122, 0.65), transparent 60%),
+    radial-gradient(1px 1px at 91% 64%, rgba(255, 214, 160, 0.55), transparent 60%),
+    radial-gradient(1.1px 1.1px at 6% 52%, rgba(255, 200, 130, 0.5), transparent 60%),
+    radial-gradient(1.2px 1.2px at 52% 96%, rgba(255, 200, 130, 0.5), transparent 60%),
+    radial-gradient(1px 1px at 97% 8%, rgba(255, 214, 160, 0.55), transparent 60%),
+    radial-gradient(1.1px 1.1px at 35% 40%, rgba(255, 214, 160, 0.35), transparent 60%);
+  background-size: 420px 300px;
+  opacity: 0.8;
+  animation: hh-sd-twinkle 4.8s ease-in-out infinite alternate;
+}
+@keyframes hh-sd-twinkle {
+  from { opacity: 0.45; }
+  to { opacity: 0.9; }
+}
+
+.hh-sd-pill--icon {
+  width: 30px;
+  padding: 0 !important;
+  display: inline-grid;
+  place-items: center;
+}
+.hh-sd-pill--close:hover {
+  background: rgba(232, 72, 72, 0.85) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+}
+
 .hh-sd-splash--leaving {
   opacity: 0;
   transform: scale(1.02);
@@ -4902,3 +4941,53 @@ html[data-appearance="dark"] .hh-spot-card__foot {
   background: rgba(20, 20, 26, 0.96);
   border-top-color: rgba(255, 255, 255, 0.09);
 }
+
+/* 顶部「有新版本」提示 */
+.hh-update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hh-update-pill:hover {
+  background: color-mix(in srgb, var(--accent) 22%, var(--accent-soft));
+}
+.hh-update-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  animation: hh-update-pulse 1.6s ease-in-out infinite;
+}
+@keyframes hh-update-pulse {
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 0%, transparent); }
+}
+
+/* ---------- 聊天新消息横幅（谁发来的消息） ---------- */
+.hh-chat-banners { position: fixed; top: calc(var(--header-h, 48px) + 10px); right: 14px; z-index: 1350; display: flex; flex-direction: column; gap: 8px; width: min(340px, calc(100vw - 28px)); pointer-events: none; }
+.hh-chat-banner { pointer-events: auto; position: relative; display: flex; gap: 10px; align-items: flex-start; padding: 10px 34px 10px 10px; border-radius: 14px; background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--border); box-shadow: 0 10px 30px rgba(0,0,0,.18); backdrop-filter: blur(14px); cursor: pointer; animation: hh-chat-banner-in .26s cubic-bezier(.2,.9,.3,1.2); }
+.hh-chat-banner:hover { border-color: var(--accent); }
+.hh-chat-banner.is-mention { border-color: color-mix(in srgb, var(--warning, #e8a23a) 70%, var(--border)); box-shadow: 0 10px 30px rgba(232,162,58,.22); }
+.hh-chat-banner__av { position: relative; flex: none; width: 38px; height: 38px; border-radius: 12px; overflow: visible; background: var(--surface-3); }
+.hh-chat-banner__av img { width: 38px; height: 38px; border-radius: 12px; object-fit: cover; display: block; }
+.hh-chat-banner__kind { position: absolute; right: -4px; bottom: -4px; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: var(--accent); border: 2px solid var(--surface); }
+.hh-chat-banner.is-mention .hh-chat-banner__kind { background: var(--warning, #e8a23a); }
+.hh-chat-banner__body { min-width: 0; flex: 1; }
+.hh-chat-banner__head { display: flex; align-items: baseline; gap: 6px; font-size: 13px; line-height: 1.3; }
+.hh-chat-banner__head strong { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.hh-chat-banner__where { color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hh-chat-banner__count { margin-left: auto; flex: none; font-size: 11px; color: var(--accent); }
+.hh-chat-banner__text { margin-top: 3px; font-size: 12.5px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; }
+.hh-chat-banner__close { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--text-2); display: grid; place-items: center; cursor: pointer; }
+.hh-chat-banner__close:hover { background: var(--surface-3); color: var(--text); }
+@keyframes hh-chat-banner-in { from { opacity: 0; transform: translateX(24px) scale(.98); } to { opacity: 1; transform: none; } }

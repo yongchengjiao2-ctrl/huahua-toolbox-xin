@@ -20,6 +20,7 @@ func TestOfflineLease_Free7Days_And_Paid30Days(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new server engine: %v", err)
 	}
+	enableLegacyTierProductsForTest(serverEng)
 	baseNow := time.Date(2026, 12, 5, 8, 0, 0, 0, time.UTC)
 	serverEng.SetClock(func() time.Time { return baseNow })
 
@@ -229,6 +230,7 @@ func TestOfflineLease_HMACSHA256_SharedSecret(t *testing.T) {
 func TestOfflineLease_AdversarialTrustRootBypassesBlocked(t *testing.T) {
 	legitServer, _ := NewEngine(t.TempDir())
 	attackerServer, _ := NewEngine(t.TempDir())
+	enableLegacyTierProductsForTest(legitServer, attackerServer)
 	localDataDir := t.TempDir()
 	localEng, _ := NewEngine(localDataDir)
 	const pcA = "HHM-P006-PCA0-0001-AAAA"
@@ -353,6 +355,7 @@ func TestP0_06_OfflineLease_OfficialKeySet_MachineBinding_And_ClockRollback(t *t
 	attackerServer.SetClock(func() time.Time { return baseNow })
 
 	// Upgrade usr_vip on serverA & serverB to Studio Flagship
+	enableLegacyTierProductsForTest(serverA, serverB, attackerServer)
 	for _, srv := range []*Engine{serverA, serverB, attackerServer} {
 		srv.EnsureUserAccount("usr_vip", "VIPCreator")
 		ord, _ := srv.CreateRechargeOrder("usr_vip", "sub_studio", "alipay")
@@ -498,5 +501,20 @@ func TestP0_06_OfflineLease_OfficialKeySet_MachineBinding_And_ClockRollback(t *t
 	stNudged, _, _, _ := restartedA.GetState("local-admin")
 	if stNudged.CurrentTier != TierFree {
 		t.Fatalf("SMALL ROLLBACK RESURRECTION BYPASS! Expected lease to remain expired via highWaterUnix, got %s", stNudged.CurrentTier)
+	}
+}
+
+// enableLegacyTierProductsForTest re-lists the yearly / studio products (off sale by default)
+// so lease tests can still cover subscribers who bought those tiers earlier.
+func enableLegacyTierProductsForTest(engines ...*Engine) {
+	for _, e := range engines {
+		e.mu.Lock()
+		for _, id := range []string{"sub_pro_y", "sub_studio"} {
+			if p, ok := e.products[id]; ok {
+				p.Enabled = true
+				e.products[id] = p
+			}
+		}
+		e.mu.Unlock()
 	}
 }

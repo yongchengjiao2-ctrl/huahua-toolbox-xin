@@ -459,8 +459,9 @@ func validateSafeOAuthRedirectURI(raw string) error {
 type googleOAuthState struct {
 	State       string
 	ReturnTo    string
-	Mode        string // "popup" | "redirect"
+	Mode        string // "popup" | "redirect" | "desktop"
 	Origin      string
+	PollKey     string // desktop：客户端轮询取回登录票据用
 	RedirectURI string
 	MachineID   string
 	ExpiresAt   time.Time
@@ -596,7 +597,14 @@ func (s *Service) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 	gCfg := s.effectiveGoogleConfig(origin)
 	returnTo := sanitizeRelativeReturnPath(r.URL.Query().Get("returnTo"), "/website/")
 	mode := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("mode")))
-	if mode != "popup" {
+	pollKey := ""
+	if mode == "desktop" {
+		pollKey = strings.TrimSpace(r.URL.Query().Get("pollKey"))
+		if !validDesktopPollKey(pollKey) {
+			writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "桌面端登录参数无效，请回到花花工具箱重新点击登录", nil))
+			return
+		}
+	} else if mode != "popup" {
 		mode = "redirect"
 	}
 
@@ -619,6 +627,7 @@ func (s *Service) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 		Origin:      origin,
 		RedirectURI: gCfg.EffectiveRedirectURI,
 		MachineID:   machineID,
+		PollKey:     pollKey,
 		ExpiresAt:   s.now().Add(googleOAuthStateTTL),
 	})
 
@@ -677,7 +686,7 @@ func (s *Service) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 			writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeGoogleOAuthFailed, msg, nil))
 			return
 		}
-		s.writeOAuthBridgeHTML(w, http.StatusOK, "google", "", msg, st.ReturnTo, st.Mode, st.Origin)
+		s.finishGoogleFlow(w, http.StatusOK, st, "", msg)
 		return
 	}
 
@@ -688,7 +697,7 @@ func (s *Service) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 			writePortalErr(w, errObj)
 			return
 		}
-		s.writeOAuthBridgeHTML(w, http.StatusBadRequest, "google", "", errObj.Message, st.ReturnTo, st.Mode, st.Origin)
+		s.finishGoogleFlow(w, http.StatusBadRequest, st, "", errObj.Message)
 		return
 	}
 
@@ -699,7 +708,7 @@ func (s *Service) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 			writePortalErr(w, errObj)
 			return
 		}
-		s.writeOAuthBridgeHTML(w, http.StatusServiceUnavailable, "google", "", errObj.Message, st.ReturnTo, st.Mode, st.Origin)
+		s.finishGoogleFlow(w, http.StatusServiceUnavailable, st, "", errObj.Message)
 		return
 	}
 
@@ -709,7 +718,7 @@ func (s *Service) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 			writeAnyErr(w, err)
 			return
 		}
-		s.writeOAuthBridgeHTML(w, http.StatusBadGateway, "google", "", err.Error(), st.ReturnTo, st.Mode, st.Origin)
+		s.finishGoogleFlow(w, http.StatusBadGateway, st, "", err.Error())
 		return
 	}
 
@@ -719,7 +728,7 @@ func (s *Service) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 			writeAnyErr(w, err)
 			return
 		}
-		s.writeOAuthBridgeHTML(w, http.StatusForbidden, "google", "", err.Error(), st.ReturnTo, st.Mode, st.Origin)
+		s.finishGoogleFlow(w, http.StatusForbidden, st, "", err.Error())
 		return
 	}
 
@@ -733,7 +742,7 @@ func (s *Service) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		wallet = s.buildWalletSummary(authResp.User.ID)
 	}
 	ticketCode := s.createOAuthExchangeTicket("google", authResp, wallet)
-	s.writeOAuthBridgeHTML(w, http.StatusOK, "google", ticketCode, "", st.ReturnTo, st.Mode, st.Origin)
+	s.finishGoogleFlow(w, http.StatusOK, st, ticketCode, "")
 }
 
 func (s *Service) handleGoogleOneTap(w http.ResponseWriter, r *http.Request) {

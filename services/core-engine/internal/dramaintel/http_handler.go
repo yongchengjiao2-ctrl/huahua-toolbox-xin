@@ -71,6 +71,7 @@ func (s *Service) RegisterRoutesWithOptions(mux *http.ServeMux, opts RouteOption
 
 	mux.HandleFunc("/api/v1/drama-intel/dashboard", wrap(readGuard, s.handleDashboard))
 	mux.HandleFunc("/api/v1/drama-intel/charts", wrap(readGuard, s.handleCharts))
+	mux.HandleFunc("/api/v1/drama-intel/music/preview", wrap(readGuard, handleMusicPreview))
 	mux.HandleFunc("/api/v1/drama-intel/music", wrap(readGuard, s.handleMusic))
 	mux.HandleFunc("/api/v1/drama-intel/companies", wrap(readGuard, s.handleCompanies))
 	mux.HandleFunc("/api/v1/drama-intel/scheduler/status", wrap(readGuard, s.handleSchedulerStatus))
@@ -375,6 +376,7 @@ func parseMusicQuery(r *http.Request) (MusicQuery, error) {
 		return MusicQuery{}, err
 	}
 	mq := MusicQuery{
+		RealOnly:       parseBoolLoose(q.Get("realOnly")),
 		Period:         NormalizePeriod(q.Get("period")),
 		Market:         NormalizeMarket(q.Get("market")),
 		Date:           strings.TrimSpace(q.Get("date")),

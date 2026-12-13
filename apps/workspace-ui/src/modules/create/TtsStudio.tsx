@@ -1065,11 +1065,11 @@ export default function TtsStudio(_props: ToolPageProps) {
     {
       key: "python",
       Icon: ShieldCheck,
-      title: "Python 运行时与校验",
+      title: "运行环境",
       state: pythonOk ? "ok" : "warn",
       badge: pythonOk ? "已通过" : "待补齐",
       lines: [
-        { ok: Boolean(preflight?.pythonPath), text: preflight?.pythonPath || "未检测到独立便携 Python / venv 虚拟环境" },
+        { ok: Boolean(preflight?.pythonPath), text: preflight?.pythonPath || "未安装" },
         ...(activeEngine === "tts2"
           ? [
               {
@@ -1397,7 +1397,7 @@ export default function TtsStudio(_props: ToolPageProps) {
                   </span>
                 </div>
                 <div className={s.metaBox}>
-                  <span className={s.metaKey}>Python 环境</span>
+                  <span className={s.metaKey}>运行环境</span>
                   <span className={s.metaVal}>{preflight?.pythonPath || "已就绪"}</span>
                 </div>
                 <div className={s.metaBox}>
@@ -1526,7 +1526,7 @@ export default function TtsStudio(_props: ToolPageProps) {
                 ) : (
                   <div className={s.fixBody}>
                     <p className={s.fixDesc}>
-                      自动增量复制模型与独立 Python 环境到非系统数据盘（不写入 C 盘），同步完成后自动校验并挂载。
+                      把配音模型装到非系统盘（不占 C 盘），装好后自动可用。
                     </p>
                     <Input
                       size="sm"
@@ -1571,7 +1571,7 @@ export default function TtsStudio(_props: ToolPageProps) {
                 <div className={s.guideBox}>
                   <div className={s.guideTitle}>新电脑 3 分钟安装指引</div>
                   <ol className={s.guideList}>
-                    <li>准备一块空闲 ≥ {activeEngine === "tts1" ? 25 : 20} GB 的非系统盘（D / E / F），无需自行安装 Python 或 CUDA。</li>
+                    <li>准备一块空闲 ≥ {activeEngine === "tts1" ? 25 : 20} GB 的非系统盘（D / E / F），其余自动完成。</li>
                     <li>
                       将团队离线整合包解压到 <code>D:\HuahuaToolboxCache\&lt;用户名&gt;\{activeEngine === "tts1" ? "tts" : "tts2-runtime"}</code>，或使用上方「局域网 / 硬盘同步」。
                     </li>

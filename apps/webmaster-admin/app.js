@@ -10,6 +10,22 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
+  const scrollTimers = new WeakMap();
+  function revealSupportScroll(event) {
+    const el = event.target === document ? document.documentElement : event.target;
+    if (!(el instanceof HTMLElement) || !el.matches('html, body, .main-scroll, .nav-group, [data-pane="support"] *')) return;
+    el.classList.add('support-scrolling');
+    clearTimeout(scrollTimers.get(el));
+    scrollTimers.set(el, setTimeout(() => el.classList.remove('support-scrolling'), 1100));
+  }
+  document.addEventListener('scroll', revealSupportScroll, true);
+  document.addEventListener('pointermove', event => {
+    const el = event.target;
+    if (!(el instanceof HTMLElement) || !el.matches('#mainNav, #mainScroll, .support-session-list, .support-messages, .support-profile-col, .canned-strip, #supInput')) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.right - event.clientX < 14 || rect.bottom - event.clientY < 14) revealSupportScroll(event);
+  }, { passive: true });
+
   function esc(val) {
     return String(val == null ? '' : val)
       .replace(/&/g, '&amp;')

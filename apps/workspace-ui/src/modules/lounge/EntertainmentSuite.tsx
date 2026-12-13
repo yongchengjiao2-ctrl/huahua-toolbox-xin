@@ -629,7 +629,7 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                     <span />
                   </div>
                   <span className={s.pillarMetricText}>
-                    {hotBgmCount > 0 ? `免内置页 · 在线听歌` : "点击即刻拉起洛雪音乐界面"}
+                    {hotBgmCount > 0 ? `免内置页 · 多音源无损直连` : "点击即刻拉起洛雪音乐界面"}
                   </span>
                 </div>
 
@@ -673,7 +673,7 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                   <Clapperboard size={26} />
                 </div>
                 <Badge tone={filmReady ? "success" : "info"} dot>
-                  {filmReady ? "独立影院已就绪" : "点击直接启动"}
+                  {filmReady ? "影视客户端就绪" : "点击直接启动"}
                 </Badge>
               </div>
 
@@ -681,16 +681,15 @@ export default function EntertainmentSuite({ tool }: ToolPageProps) {
                 <span className={s.pillarEyebrow}>HUAHUA FILM · NATIVE CINEMA</span>
                 <h2 className={s.pillarTitle}>花花影视</h2>
                 <p className={s.pillarDesc}>
-                  点击直接启动原生独立版花花影视（LibVLC 全格式硬解 + 老板键瞬隐恢复），告别繁琐中转页。
+                  独立影视客户端：搜片、选集、续播一站完成，观看记录保存在本机；工作时一键隐藏，回来从原位置接着看。
                 </p>
 
                 <div className={s.pillarStatChips}>
                   <span className={s.pillarChip}>
-                    {libvlcReady ? "LibVLC 硬解已就绪" : "支持 MP4 / MKV / WebM"}
+                    {filmSt?.sourceCount ? `${filmSt.sourceCount} 个内置片源站` : "搜片 · 选集 · 续播"}
                   </span>
-                  <span className={s.pillarChip}>
-                    老板键一键恢复
-                  </span>
+                  <span className={s.pillarChip}>{libvlcReady ? "本地视频可直接播放" : "支持 MP4 / MKV / WebM"}</span>
+                  <span className={s.pillarChip}>老板键一键隐藏 / 恢复</span>
                 </div>
 
                 <div className={s.pillarInlineAction} onClick={(e) => e.stopPropagation()}>

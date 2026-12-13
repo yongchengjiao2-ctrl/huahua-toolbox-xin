@@ -21,7 +21,7 @@ type AIToolTarget struct {
 
 type AIToolInstallRequest struct {
 	SkillID string   `json:"skillId"`
-	Targets []string `json:"targets"` // e.g. ["antigravity","codex","claude","deepseek","cursor","windsurf","openclaw","yingce"] or ["all"]
+	Targets []string `json:"targets"` // e.g. ["antigravity","codex","claude","cursor","windsurf","openclaw","agents","yingce"] or ["all"]
 }
 
 type AIToolInstallOutcome struct {
@@ -62,14 +62,13 @@ func (s *Service) ListAIToolTargets() []AIToolTarget {
 	defs := []struct {
 		id, name, desc, relDir, detectParent, kind string
 	}{
-		{"antigravity", "Antigravity", "Google Antigravity 智能体技能目录 (~/.gemini/antigravity/skills)", filepath.Join(home, ".gemini", "antigravity", "skills"), filepath.Join(home, ".gemini"), "disk"},
-		{"codex", "Codex CLI", "OpenAI Codex 技能目录 (~/.codex/skills)", filepath.Join(home, ".codex", "skills"), filepath.Join(home, ".codex"), "disk"},
-		{"claude", "Claude Code", "Anthropic Claude Code 技能目录 (~/.claude/skills)", filepath.Join(home, ".claude", "skills"), filepath.Join(home, ".claude"), "disk"},
-		{"deepseek", "DeepSeek", "DeepSeek 本地技能目录 (~/.deepseek/skills) + 网页端一键复制提示词", filepath.Join(home, ".deepseek", "skills"), filepath.Join(home, ".deepseek"), "disk"},
-		{"cursor", "Cursor", "Cursor Agent Skills 目录 (~/.cursor/skills)", filepath.Join(home, ".cursor", "skills"), filepath.Join(home, ".cursor"), "disk"},
-		{"windsurf", "Windsurf", "Windsurf Skills 目录 (~/.codeium/windsurf/skills)", filepath.Join(home, ".codeium", "windsurf", "skills"), filepath.Join(home, ".codeium"), "disk"},
-		{"openclaw", "OpenClaw / OpenCode", "OpenClaw / OpenCode 技能目录 (~/.openclaw/skills)", filepath.Join(home, ".openclaw", "skills"), filepath.Join(home, ".openclaw"), "disk"},
-		{"agents", "Universal Agents", "通用 Agent Skills 标准目录 (~/.agents/skills)", filepath.Join(home, ".agents", "skills"), filepath.Join(home, ".agents"), "disk"},
+		{"antigravity", "Antigravity", "~/.gemini/config/skills", filepath.Join(home, ".gemini", "config", "skills"), filepath.Join(home, ".gemini"), "disk"},
+		{"codex", "Codex CLI", "~/.codex/skills", filepath.Join(home, ".codex", "skills"), filepath.Join(home, ".codex"), "disk"},
+		{"claude", "Claude Code", "~/.claude/skills", filepath.Join(home, ".claude", "skills"), filepath.Join(home, ".claude"), "disk"},
+		{"cursor", "Cursor", "~/.cursor/skills", filepath.Join(home, ".cursor", "skills"), filepath.Join(home, ".cursor"), "disk"},
+		{"windsurf", "Windsurf", "~/.codeium/windsurf/skills", filepath.Join(home, ".codeium", "windsurf", "skills"), filepath.Join(home, ".codeium"), "disk"},
+		{"openclaw", "OpenClaw", "~/.openclaw/skills", filepath.Join(home, ".openclaw", "skills"), filepath.Join(home, ".openclaw"), "disk"},
+		{"agents", "通用 Agent 目录", "~/.agents/skills", filepath.Join(home, ".agents", "skills"), filepath.Join(home, ".agents"), "disk"},
 		{"yingce", "影策无限画布", "同步至影策本地 Skill 扩展目录", "", "", "yingce"},
 	}
 
@@ -159,9 +158,9 @@ func safeSlug(slug, fallback string) string {
 	}
 	var b strings.Builder
 	for _, r := range strings.ToLower(s) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
 			b.WriteRune(r)
-		} else if r == ' ' || r == '.' {
+		} else if r == ' ' || r == '.' || r == '_' {
 			b.WriteRune('-')
 		}
 	}
@@ -233,7 +232,7 @@ func (s *Service) InstallSkillToAITools(actor Actor, req AIToolInstallRequest) (
 		}
 	}
 	if len(chosen) == 0 {
-		return nil, newSkillError(http.StatusBadRequest, ErrCodeInvalidRequest, "请至少选择一个目标 AI 工具（如 antigravity / codex / claude / deepseek / all）", nil)
+		return nil, newSkillError(http.StatusBadRequest, ErrCodeInvalidRequest, "请至少选择一个目标 AI 工具（如 claude / codex / cursor / all）", nil)
 	}
 
 	slug := safeSlug(item.Slug, item.ID)

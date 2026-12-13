@@ -42,7 +42,7 @@ import {
   Users,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
-import { authMediaUrl, useConn } from "@/core/conn";
+import { useConn } from "@/core/conn";
 import { isInDesktopShell, openDetachedTool, openHuahuaFilm, openLxMusic } from "@/core/desktop";
 import { clsx, copyText, fmtRelative } from "@/core/format";
 import { usePrefs } from "@/core/prefs";
@@ -133,9 +133,9 @@ export function AccountButton() {
   const isLoggedIn = Boolean(conn.token && user);
   const name = user ? user.displayName || user.username : "未登录创作者";
   // 用户在「个人资料」里上传的头像优先；未设置时用花花头像
-  const src = user?.avatarUrl ? authMediaUrl(user.avatarUrl) : "/brand/huahua-face-64.png";
+  const src = "/brand/huahua-logo-64.png";
   const friendCode = user?.friendCode || "";
-  const tier = membership?.plan?.name || "免费体验版";
+  const tier = membership?.plan?.name || "首月免费";
   const availPoints = Math.floor(effectiveAvailablePoints(membership));
 
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -557,7 +557,7 @@ export function QuickAppsMenu({ mac }: { mac?: boolean }) {
                   { separator: true },
                 ] as MenuItemDef[])),
             { section: "快捷应用与工具" },
-            { label: "全能短剧视频下载 3.1.0", icon: <Film />, onSelect: () => navigate("tiktok-drama-downloader") },
+            { label: "主流视频下载", icon: <Film />, onSelect: () => navigate("tiktok-drama-downloader") },
             { label: "洛雪音乐", icon: <Music />, onSelect: () => void handleDirectLxMusic() },
             { label: "花花影视", icon: <Film />, onSelect: () => void handleDirectHuahuaFilm() },
             { label: "每日时薪计算器", icon: <Coins />, onSelect: () => showSettings("wage") },
@@ -763,6 +763,18 @@ export function Header({ variant }: { variant?: "mac" } = {}) {
           style={focusedId === "team-chat" ? { display: "none" } : undefined}
         />
 
+        {hasNewUpdate && (
+          <button
+            type="button"
+            className="hh-update-pill"
+            onClick={() => openSheet("check-update")}
+            title="有新版本，点击更新"
+          >
+            <span className="hh-update-pill__dot" />
+            <span>新版本{latestUpdateVersion ? ` v${latestUpdateVersion}` : ""}</span>
+          </button>
+        )}
+
         <HourlyWageHeaderCapsule />
 
         <div className="hh-header__tool-ctrls">
@@ -800,7 +812,7 @@ export function Header({ variant }: { variant?: "mac" } = {}) {
             type="button"
             className="hh-login-pill-btn"
             onClick={() => openLogin()}
-            title="账号登录或邮箱注册"
+            title="账号登录或注册"
           >
             <LogIn size={13} />
             <span>登录</span>

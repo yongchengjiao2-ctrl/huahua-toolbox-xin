@@ -14,7 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { api, errMsg, qs } from "@/core/api";
-import { authMediaUrl, effectiveUserId, isAdmin, useConn, type AuthUser } from "@/core/conn";
+import { chatMediaUrl, chatUser, chatUserId, cloudChatRoute, isAdmin, saveCloudChatUser, useConn, type AuthUser } from "@/core/conn";
 import { copyText, fmtDateTime } from "@/core/format";
 import { useSession } from "@/core/session";
 import {
@@ -151,7 +151,7 @@ function CreateGroupDialog({ onClose }: { onClose: () => void }) {
                         <span className="hh-row hh-gap-2">
                           <Avatar
                             name={label}
-                            src={f.avatarUrl ? authMediaUrl(f.avatarUrl) : undefined}
+                            src={f.avatarUrl ? chatMediaUrl(f.avatarUrl) : undefined}
                             size={22}
                           />
                           <span>{label}</span>
@@ -168,7 +168,7 @@ function CreateGroupDialog({ onClose }: { onClose: () => void }) {
             ) : (
               <div className="hh-small hh-subtle" style={{ padding: 8 }}>
                 {friends.length === 0
-                  ? "您暂未添加好友，可先去「好友」或「局域网」页签加好友，也可直接创建空群稍后邀请"
+                  ? "您暂未添加好友，可先去「好友」页签加好友，也可直接创建空群稍后邀请"
                   : "无匹配好友"}
               </div>
             )}
@@ -193,7 +193,7 @@ function ManageGroupDialog({ channelId, onClose }: { channelId: string; onClose:
   const leavePersonalGroup = useChatStore((s) => s.leavePersonalGroup);
 
   const ch = channels.find((c) => c.id === channelId);
-  const myId = effectiveUserId();
+  const myId = chatUserId();
   const canEdit = Boolean(ch && (isAdmin() || ch.ownerId === myId));
 
   useEffect(() => {
@@ -349,7 +349,7 @@ function ManageGroupDialog({ channelId, onClose }: { channelId: string; onClose:
                       <span className="hh-row hh-gap-2">
                         <Avatar
                           name={f.displayName || f.username}
-                          src={f.avatarUrl ? authMediaUrl(f.avatarUrl) : undefined}
+                          src={f.avatarUrl ? chatMediaUrl(f.avatarUrl) : undefined}
                           size={20}
                         />
                         <span>{f.remark || f.displayName || f.username}</span>
@@ -414,7 +414,8 @@ function ManageGroupDialog({ channelId, onClose }: { channelId: string; onClose:
 function EditProfileDialog({ onClose }: { onClose: () => void }) {
   const selfProfile = useChatStore((s) => s.selfProfile);
   const setSelfProfile = useChatStore((s) => s.setSelfProfile);
-  const connUser = useConn((s) => s.user);
+  const connUserLocal = useConn((s) => s.user);
+  const connUser = chatUser() || connUserLocal;
 
   const [displayName, setDisplayName] = useState(selfProfile?.displayName || connUser?.displayName || "");
   const [statusText, setStatusText] = useState(selfProfile?.statusText || "在线");
@@ -434,9 +435,24 @@ function EditProfileDialog({ onClose }: { onClose: () => void }) {
         const fd = new FormData();
         fd.append("avatar", f, f.name || "avatar.png");
         const data = await api.post<{ avatarUrl?: string; user?: AuthUser }>("/api/v1/auth/avatar", fd);
-        const nextUrl = data?.avatarUrl || data?.user?.avatarUrl || "";
-        if (nextUrl) setAvatarUrl(nextUrl);
+        let nextUrl = data?.avatarUrl || data?.user?.avatarUrl || "";
         if (data?.user) useConn.getState().setConn({ user: data.user });
+        // 聊天走官网服务器时，头像也传一份到官网，好友才能看到
+        const route = cloudChatRoute();
+        if (route) {
+          const cfd = new FormData();
+          cfd.append("avatar", f, f.name || "avatar.png");
+          const cr = await fetch(`${route.base}/api/v1/auth/avatar`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${route.token}` },
+            body: cfd,
+          });
+          const cdata = await cr.json().catch(() => ({}));
+          if (!cr.ok) throw new Error(cdata?.error || "头像同步到聊天服务器失败");
+          nextUrl = cdata?.avatarUrl || cdata?.user?.avatarUrl || nextUrl;
+          if (cdata?.user) saveCloudChatUser(cdata.user);
+        }
+        if (nextUrl) setAvatarUrl(nextUrl);
         toast.success("头像已上传并同步");
       } catch (e) {
         toast.error(errMsg(e));
@@ -499,7 +515,7 @@ function EditProfileDialog({ onClose }: { onClose: () => void }) {
         <div className="hh-row hh-gap-4">
           <Avatar
             name={displayName || "我"}
-            src={avatarUrl ? authMediaUrl(avatarUrl) : undefined}
+            src={avatarUrl ? chatMediaUrl(avatarUrl) : undefined}
             size={58}
           />
           <div className="hh-col hh-gap-1">
@@ -593,7 +609,7 @@ function MemberProfileDialog({
   const removeFriend = useChatStore((s) => s.removeFriend);
   const [busy, setBusy] = useState(false);
 
-  const myId = effectiveUserId();
+  const myId = chatUserId();
   const isSelf = userId === myId;
   const friendMatch = friends.find((f) => f.userId === userId);
   const contactMatch = contacts.find((c) => c.userId === userId);
@@ -675,7 +691,7 @@ function MemberProfileDialog({
           <div className="hh-row hh-gap-3">
             <Avatar
               name={contactName(member)}
-              src={member.avatarUrl ? authMediaUrl(member.avatarUrl) : undefined}
+              src={member.avatarUrl ? chatMediaUrl(member.avatarUrl) : undefined}
               size={56}
             />
             <div className="hh-col hh-gap-1" style={{ minWidth: 0 }}>
@@ -841,7 +857,7 @@ function GlobalSearchDialog({
    ============================================================================ */
 function AdminDiceDialog({ onClose }: { onClose: () => void }) {
   const contacts = useChatStore((s) => s.contacts);
-  const myId = effectiveUserId();
+  const myId = chatUserId();
 
   const users = useMemo(() => {
     if (contacts.length > 0) return contacts;

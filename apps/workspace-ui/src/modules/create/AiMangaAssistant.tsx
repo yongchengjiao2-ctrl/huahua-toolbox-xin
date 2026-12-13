@@ -360,7 +360,7 @@ export default function AiMangaAssistant({ tool }: ToolPageProps) {
               <div className="hh-col hh-gap-1" style={{ flex: "1 1 360px", minWidth: 0 }}>
                 <div className="hh-row-wrap hh-gap-2">
                   <strong style={{ fontSize: "var(--fs-14)" }}>
-                    双栏 WebView2 漫剧宿主 · {extStatus?.name || "AI漫剧助手"}
+                    {extStatus?.name || "AI漫剧助手"}
                   </strong>
                   {extStatus?.hasDoubaoDownloader && <Badge tone="success">豆包无水印原图下载器已内置</Badge>}
                   {extStatus?.hasCanvasAutoPaste && <Badge tone="info">LiblibAI / 画布自动粘贴已内置</Badge>}
@@ -411,7 +411,7 @@ export default function AiMangaAssistant({ tool }: ToolPageProps) {
 
         {inShell && mangaDocked && (
           <div ref={dockStageRef} className={s.nativeDockStage}>
-            <strong>双栏 AI 漫剧 WebView2 原生停靠区</strong>
+            <strong>AI 漫剧助手</strong>
             <span className="hh-xs hh-muted">左侧「{targetSite}」+ 右侧 MV3 扩展侧栏已停靠覆盖此区域。</span>
           </div>
         )}

@@ -1,5 +1,11 @@
 import { create } from "zustand";
 
+let chatOpenInterceptor: (() => boolean) | null = null;
+/** 聊天模块注册：返回 true 表示已用独立窗口打开聊天，抽屉不再展开。 */
+export function setChatOpenInterceptor(fn: (() => boolean) | null) {
+  chatOpenInterceptor = fn;
+}
+
 export interface LicenseAlert {
   alertCode?: string;
   alertMessage?: string;
@@ -59,7 +65,14 @@ export const useUi = create<UiStore>((set) => ({
   setPaletteOpen: (v) => set({ paletteOpen: v }),
 
   chatDrawerOpen: false,
-  setChatDrawerOpen: (v) => set({ chatDrawerOpen: v }),
+  setChatDrawerOpen: (v) => {
+    // 桌面端：聊天在独立的任务栏窗口里打开，不再用抽屉
+    if (v && chatOpenInterceptor && chatOpenInterceptor()) {
+      set({ chatDrawerOpen: false });
+      return;
+    }
+    set({ chatDrawerOpen: v });
+  },
 
   notifyOpen: false,
   setNotifyOpen: (v) => set({ notifyOpen: v }),

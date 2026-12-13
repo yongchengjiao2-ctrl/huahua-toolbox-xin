@@ -11,19 +11,14 @@ import {
   Coins,
   Copy,
   Crosshair,
-  Download,
-  ExternalLink,
+  Download, 
   FileText,
-  Film,
-  Link2,
+  Film, 
   MapPin,
-  MessageSquarePlus,
-  MonitorPlay,
-  PanelLeftRightDashed,
+  MessageSquarePlus,  
   Pause,
   Play,
-  Plus,
-  RefreshCw,
+  Plus, 
   RotateCcw,
   Save,
   Scissors,
@@ -62,7 +57,7 @@ import {
   prompt,
   toast,
 } from "@/ui";
-import { fmtLocal, safeHttpHref, uploadForm } from "./shared";
+import { fmtLocal, uploadForm } from "./shared";
 import s from "./ReviewWorkspace.module.css";
 
 interface ReviewAnnotation {
@@ -491,8 +486,8 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
   const [stageDragOver, setStageDragOver] = useState(false);
 
   // 画面点击打点标注模式
-  const [pinMode, setPinMode] = useState(true);
-  const [showAllPins, setShowAllPins] = useState(false);
+  const [pinMode, setPinMode] = useState(false);
+  const showAllPins = false;
   const [pendingPin, setPendingPin] = useState<{ x: number; y: number } | null>(null);
 
   // 右侧：剧本对照 + 修改意见总文档
@@ -523,19 +518,16 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
   const [capturing, setCapturing] = useState(false);
   const [exportingFmt, setExportingFmt] = useState("");
 
-  // 飞书审片文档链接
-  const [linksOpen, setLinksOpen] = useState(false);
+  // 审片单外部链接（保留已保存的值）
   const [feishuScript, setFeishuScript] = useState("");
   const [feishuFeedback, setFeishuFeedback] = useState("");
-  const [savingLinks, setSavingLinks] = useState(false);
 
   // 打点表单
-  const [inputMs, setInputMs] = useState("0");
+  const [, setInputMs] = useState("0");
   const [category, setCategory] = useState("画面审片");
   const [severity, setSeverity] = useState("medium");
   const [content, setContent] = useState("");
   const [addingAnn, setAddingAnn] = useState(false);
-  const [seeding, setSeeding] = useState(false);
 
   // 新建审片单弹窗
   const [createOpen, setCreateOpen] = useState(false);
@@ -1463,33 +1455,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
     }
   }
 
-  function handleOpenNativeVlcPlayer() {
-    if (!inShell) {
-      toast.info("原生 LibVLC 软解播放器需在花花 Windows 桌面客户端中使用；当前已启用内置审片播放器。");
-      return;
-    }
-    postDesktopShellMessage({
-      type: "open_review_player",
-      action: "open_review_player",
-      mode: "window",
-      videoPath: resolvedNativeVideoPath,
-      folderPath: localFolder,
-      dramaTitle: sess.dramaTitle || "花花审片",
-    });
-    toast.success("已启动原生 LibVLC 软解审片播放器");
-  }
 
-  function handleDockJianying() {
-    if (!inShell) {
-      toast.info("剪映并排停靠联动需在花花桌面客户端中使用。");
-      return;
-    }
-    postDesktopShellMessage({
-      type: "review_player_dock_jianying",
-      action: "review_player_dock_jianying",
-    });
-    toast.info("正在将审片播放器与剪映专业版左右并排停靠…");
-  }
 
   function buildMarkdownReport(overrideDoc?: string): string {
     const docBody = (overrideDoc ?? reviewDocText).trim();
@@ -1625,67 +1591,8 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
     reader.readAsText(file, "utf-8");
   };
 
-  async function handleSaveFeishuLinks() {
-    if (!backendSess) {
-      persistLocalSession((prev) => ({
-        ...prev,
-        feishuScriptUrl: feishuScript.trim(),
-        feishuFeedbackUrl: feishuFeedback.trim(),
-        localFolderPath: localFolder.trim(),
-      }));
-      setLinksOpen(false);
-      toast.success("审片文档链接已保存在本地");
-      return;
-    }
-    setSavingLinks(true);
-    try {
-      await api("/api/v1/studio/reviews/links", {
-        method: "POST",
-        body: {
-          sessionId: backendSess.id,
-          feishuScriptUrl: feishuScript.trim(),
-          feishuFeedbackUrl: feishuFeedback.trim(),
-          localFolderPath: localFolder.trim(),
-        },
-      });
-      setLinksOpen(false);
-      toast.success("飞书审片文档链接已保存");
-      await req.reload({ silent: true });
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setSavingLinks(false);
-    }
-  }
 
-  function captureCurrentTime() {
-    const v = videoRef.current;
-    const ms = Math.round(((v && v.currentTime) || 0) * 1000);
-    setCurrentMs(ms);
-    setInputMs(String(ms));
-    issueInputRef.current?.focus();
-  }
 
-  async function handleSeedSandbox() {
-    setSeeding(true);
-    try {
-      await api("/api/v1/editing/sandbox/seed", { method: "POST", body: {} });
-      const sb = await api<{ files?: SandboxFile[] }>("/api/v1/sandbox/files", { skipAuthPrompt: true }).catch(() => ({
-        files: [] as SandboxFile[],
-      }));
-      const firstVid = (sb.files || []).find((f) => f.kind === "video");
-      toast.success("已在专属沙箱生成标准演示成片素材");
-      setBlobVideoUrl("");
-      if (firstVid?.displayPath) {
-        setDirectPathInput(firstVid.displayPath);
-      }
-      await req.reload({ silent: true });
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setSeeding(false);
-    }
-  }
 
   async function handleCreateSession() {
     const title = newDrama.trim() || "新审片剧目";
@@ -1741,7 +1648,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
       return;
     }
     const v = videoRef.current;
-    const rawMs = inputMs.trim() !== "" ? Number(inputMs) : Math.round(((v && v.currentTime) || 0) * 1000);
+    const rawMs = v ? Math.round((v.currentTime || 0) * 1000) : currentMs;
     const safeMs = Math.max(0, Number.isFinite(rawMs) ? Math.round(rawMs) : 0);
     const safeSec = Math.round((safeMs / 1000) * 1000) / 1000;
     const frameNumber = Math.round(safeSec * fps);
@@ -2132,7 +2039,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
           >
             选本地视频
           </Button>
-          <div style={{ width: 190 }}>
+          <div style={{ width: 260 }}>
             <PathPicker
               mode="file"
               size="sm"
@@ -2178,22 +2085,6 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
         </div>
 
         <div className={s.topBarRight}>
-          {inShell && (
-            <>
-              <Button size="sm" variant="ghost" icon={<MonitorPlay size={13} />} onClick={handleOpenNativeVlcPlayer}>
-                LibVLC
-              </Button>
-              <Button size="sm" variant="ghost" icon={<PanelLeftRightDashed size={13} />} onClick={handleDockJianying}>
-                并排剪映
-              </Button>
-            </>
-          )}
-          <Button size="sm" variant="ghost" icon={<Sparkles size={13} />} loading={seeding} onClick={handleSeedSandbox}>
-            样片
-          </Button>
-          <Button size="sm" variant="ghost" icon={<Link2 size={13} />} onClick={() => setLinksOpen(true)}>
-            飞书
-          </Button>
           <Button
             size="sm"
             variant="soft"
@@ -2205,9 +2096,6 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
           <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => setCreateOpen(true)}>
             新建审片单
           </Button>
-          <IconButton size="sm" label="刷新审片单" onClick={() => req.reload()}>
-            <RefreshCw size={13} />
-          </IconButton>
         </div>
       </div>
 
@@ -2236,14 +2124,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                 icon={<MapPin size={12} />}
                 onClick={() => setPinMode((v) => !v)}
               >
-                {pinMode ? "画面打点：开" : "画面打点：关"}
-              </Button>
-              <Button
-                size="sm"
-                variant={showAllPins ? "soft" : "ghost"}
-                onClick={() => setShowAllPins((v) => !v)}
-              >
-                {showAllPins ? "全部锚点" : "当前帧锚点"}
+                {pinMode ? "点画面标位置：开" : "点画面标位置"}
               </Button>
             </div>
           </div>
@@ -2264,9 +2145,11 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                   ref={videoRef}
                   key={activeVideoUrl}
                   src={activeVideoUrl}
-                  controls={!pinMode}
                   crossOrigin="anonymous"
                   className={s.video}
+                  onClick={() => {
+                    if (!pinMode) togglePlay();
+                  }}
                   onTimeUpdate={(e) => setCurrentMs(Math.round(e.currentTarget.currentTime * 1000))}
                   onLoadedMetadata={(e) => {
                     const v = e.currentTarget;
@@ -2291,7 +2174,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                   <>
                     <div className={s.pinModeBanner}>
                       <Crosshair size={12} />
-                      <span>点击画面即刻坐标打点 · 空格播放 / 左右键逐帧 / Ctrl+1 水印截屏</span>
+                      <span>点画面标出问题位置</span>
                     </div>
                     <div
                       className={s.pinHitLayer}
@@ -2337,10 +2220,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
             ) : (
               <div className={s.emptyVideoStage}>
                 <Film size={32} style={{ color: "#fbbf24" }} />
-                <strong style={{ fontSize: "var(--fs-14)" }}>拖入或选择视频开始 AI 初审与组内审片</strong>
-                <span className="hh-xs" style={{ color: "rgba(243,244,246,0.72)", maxWidth: 400 }}>
-                  支持 MP4 / MOV / WEBM / MKV 直放，点击画面生成带坐标时间轴节点，支持提交审片主管复核
-                </span>
+                <strong style={{ fontSize: "var(--fs-14)" }}>拖入或选择要审的视频</strong>
                 <div className="hh-row-wrap hh-gap-2" style={{ marginTop: 4 }}>
                   <Button
                     size="sm"
@@ -2416,9 +2296,6 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
               >
                 截屏 Ctrl+1
               </Button>
-              <Button size="sm" variant="ghost" icon={<Crosshair size={12} />} onClick={captureCurrentTime}>
-                取当前帧
-              </Button>
             </div>
           </div>
 
@@ -2426,7 +2303,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
           <div className={s.timelineBox}>
             <div className="hh-row hh-between hh-gap-2">
               <span className="hh-xs hh-strong">
-                时间轴节点轨（共 {annotations.length} 处 · 点击彩色圆点秒跳问题帧）
+                时间轴 · {annotations.length} 处意见
               </span>
               <div className="hh-row hh-gap-2 hh-xs hh-subtle">
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -2446,12 +2323,27 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
 
             <div
               className={s.markerTrack}
-              title="点击时间轴跳转播放进度"
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                if (rect.width <= 0) return;
-                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                seekToMs(ratio * timelineSpanMs);
+              title="拖动调整播放位置"
+              onPointerDown={(e) => {
+                if ((e.target as HTMLElement).closest("button")) return;
+                const el = e.currentTarget;
+                const seekAt = (clientX: number) => {
+                  const rect = el.getBoundingClientRect();
+                  if (rect.width <= 0) return;
+                  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+                  seekToMs(ratio * timelineSpanMs);
+                };
+                el.setPointerCapture(e.pointerId);
+                seekAt(e.clientX);
+                const move = (ev: PointerEvent) => seekAt(ev.clientX);
+                const up = () => {
+                  el.removeEventListener("pointermove", move);
+                  el.removeEventListener("pointerup", up);
+                  el.removeEventListener("pointercancel", up);
+                };
+                el.addEventListener("pointermove", move);
+                el.addEventListener("pointerup", up);
+                el.addEventListener("pointercancel", up);
               }}
             >
               <div
@@ -2497,7 +2389,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
           <div className={s.quickPinCard}>
             <div className="hh-row-wrap hh-between hh-gap-1">
               <div className="hh-row-wrap hh-gap-1" style={{ alignItems: "center" }}>
-                <Badge tone="accent">@{fmtShortTimecode(Number(inputMs) || currentMs)}</Badge>
+                <Badge tone="accent">当前画面 {fmtShortTimecode(currentMs)}</Badge>
                 {pendingPin && (
                   <Badge tone="warning">
                     坐标({pendingPin.x}%,{pendingPin.y}%)
@@ -2533,16 +2425,6 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
             </div>
 
             <div className={s.annotateForm}>
-              <Input
-                size="sm"
-                type="number"
-                min={0}
-                mono
-                value={inputMs}
-                onChange={(e) => setInputMs(e.target.value)}
-                placeholder="毫秒"
-                title="时间点（毫秒）"
-              />
               <Select size="sm" value={category} onChange={(e) => setCategory(e.target.value)} options={CATEGORY_OPTIONS} />
               <Select size="sm" value={severity} onChange={(e) => setSeverity(e.target.value)} options={SEVERITY_OPTIONS} />
               <Input
@@ -2551,7 +2433,11 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                 className={s.annotateInput}
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
-                placeholder="输入此帧问题（穿帮/错字/音画不同步）回车打点…"
+                placeholder="写下这一帧的问题，回车保存"
+                onFocus={() => {
+                  const v = videoRef.current;
+                  if (v && !v.paused) v.pause();
+                }}
                 onKeyDown={(e) => e.key === "Enter" && void handleAddAnnotation()}
               />
               <Button
@@ -2605,12 +2491,8 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                 <div className="hh-row-wrap hh-between hh-gap-2" style={{ alignItems: "center" }}>
                   <div className="hh-row hh-gap-2" style={{ alignItems: "center" }}>
                     <Bot size={17} style={{ color: "#b45309" }} />
-                    <strong style={{ fontSize: "var(--fs-13)" }}>前置 AI 智能初审巡检</strong>
+                    <strong style={{ fontSize: "var(--fs-13)" }}>AI 初审</strong>
                   </div>
-                  <span className={s.aiCreditBadge}>
-                    <Sparkles size={11} />
-                    首月全功能免费开放 · 无积分门槛
-                  </span>
                 </div>
 
                 <div
@@ -2622,7 +2504,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                     <span className="hh-xs hh-strong hh-ellipsis">
                       {activeVideoDisplayName
                         ? `待审成片：${activeVideoDisplayName}`
-                        : "拖入成片视频至此，或点击选择本地成片"}
+                        : "拖入视频或点击选择"}
                     </span>
                     <span className="hh-xs hh-subtle">
                       {videoMeta.width > 0
@@ -2714,7 +2596,7 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                   </div>
                 ) : (
                   <div className="hh-xs hh-subtle" style={{ lineHeight: 1.5 }}>
-                    提审给审片主管前，建议先运行一次「AI 智能初审」，系统将自动排查黑帧、静音、低清画幅与字幕越界问题，并直接标入左侧时间轴。
+                    自动找出黑帧、静音、画面模糊等问题并标到时间轴上
                   </div>
                 )}
               </div>
@@ -2985,16 +2867,6 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
                   onChange={(e) => setCustomMemberInput(e.target.value)}
                   placeholder="自定义成员姓名"
                 />
-                {sess.feishuFeedbackUrl && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon={<ExternalLink size={11} />}
-                    onClick={() => window.open(safeHttpHref(sess.feishuFeedbackUrl, ""), "_blank", "noopener,noreferrer")}
-                  >
-                    飞书反馈表
-                  </Button>
-                )}
               </div>
             )}
 
@@ -3201,40 +3073,6 @@ export default function ReviewWorkspace({ tool }: ToolPageProps) {
         </FormGrid>
       </Dialog>
 
-      {/* 飞书审片文档配置弹窗 */}
-      <Dialog
-        open={linksOpen}
-        onClose={() => setLinksOpen(false)}
-        title="关联飞书审片文档"
-        description="保存后可一键直达飞书剧本文档与自查反馈表"
-        icon={<Link2 />}
-        size="md"
-        footer={
-          <>
-            <Button onClick={() => setLinksOpen(false)}>取消</Button>
-            <Button variant="primary" loading={savingLinks} onClick={handleSaveFeishuLinks}>
-              保存链接
-            </Button>
-          </>
-        }
-      >
-        <div className="hh-col hh-gap-3">
-          <Field label="飞书剧本文档链接">
-            <Input
-              value={feishuScript}
-              onChange={(e) => setFeishuScript(e.target.value)}
-              placeholder="https://xxx.feishu.cn/docx/..."
-            />
-          </Field>
-          <Field label="飞书自查反馈文档链接">
-            <Input
-              value={feishuFeedback}
-              onChange={(e) => setFeishuFeedback(e.target.value)}
-              placeholder="https://xxx.feishu.cn/sheets/..."
-            />
-          </Field>
-        </div>
-      </Dialog>
     </div>
   );
 }

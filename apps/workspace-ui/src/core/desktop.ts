@@ -37,6 +37,7 @@ export type RuntimeComponentKey =
   | "tts1"
   | "tts2"
   | "huahua-edit"
+  | "drama-roughcut"
   | "codex-edit";
 
 export type EmbeddedOverlayTarget =
@@ -362,6 +363,26 @@ export function measureElementBounds(el: HTMLElement): NativeOverlayBounds {
   };
 }
 
+export function measure831Bounds(el: HTMLElement): NativeOverlayBounds {
+  const bounds = measureElementBounds(el);
+  const dock = document.querySelector<HTMLElement>(".hh-dock2-zone");
+  if (!dock || !dock.offsetHeight) return bounds;
+  const rect = dock.getBoundingClientRect();
+  const stage = el.getBoundingClientRect();
+  if (rect.right <= stage.left || rect.left >= stage.right) return bounds;
+  const bottom = Number.parseFloat(getComputedStyle(dock).bottom) || 0;
+  const dockTop = dock.classList.contains("is-hidden")
+    ? rect.top
+    : Math.min(rect.top, window.innerHeight - bottom - rect.height);
+  const trigger = document.querySelector(".hh-dock2-trigger");
+  const limit = Math.min(dockTop - 6, trigger?.getBoundingClientRect().top ?? window.innerHeight);
+  if (stage.bottom > limit) {
+    bounds.height = Math.max(0, Math.floor(limit * bounds.dpr) - bounds.y);
+    bounds.cssHeight = Math.max(0, Math.floor(limit) - bounds.cssY);
+  }
+  return bounds;
+}
+
 export interface YingceSessionBridgeContext {
   token?: string;
   userId?: string;
@@ -416,7 +437,7 @@ export function open831Browser(
   if (!isInDesktopShell()) return false;
   const safeMode = mode === "window" ? "window" : "dock";
   const safeUrl = String(url || DEFAULT_831_URL).trim() || DEFAULT_831_URL;
-  const bounds = safeMode === "dock" && el ? measureElementBounds(el) : null;
+  const bounds = safeMode === "dock" && el ? measure831Bounds(el) : null;
   return postDesktopShellMessage({
     type: "open_831_browser",
     action: "open_831_browser",
@@ -432,7 +453,7 @@ export function updateOverlayBounds(
   el: HTMLElement | null
 ): boolean {
   if (!isInDesktopShell() || !el) return false;
-  const bounds = measureElementBounds(el);
+  const bounds = target === "browser831" ? measure831Bounds(el) : measureElementBounds(el);
   if (bounds.width < 20 || bounds.height < 20) return false;
   return postDesktopShellMessage({
     type: "update_overlay_bounds",
@@ -462,7 +483,7 @@ export function openHuahuaFilm(): boolean {
 }
 
 /** 独立窗口启动或聚焦「洛雪音乐 (lx-music-desktop.exe)」，支持传入歌曲/歌手直接检索并自动播放（单实例防多开） */
-export function openLxMusic(query?: string, title?: string, artist?: string): boolean {
+export function openLxMusic(query?: string, title?: string, artist?: string, opts?: { foreground?: boolean }): boolean {
   const cleanQuery = typeof query === "string" ? query.trim() : "";
   const cleanTitle = typeof title === "string" ? title.trim() : "";
   const cleanArtist = typeof artist === "string" ? artist.trim() : "";
@@ -473,7 +494,9 @@ export function openLxMusic(query?: string, title?: string, artist?: string): bo
       query: cleanQuery,
       title: cleanTitle || cleanQuery,
       artist: cleanArtist,
-      autoPlay: true,
+      play: !!cleanQuery,
+      autoPlay: !!cleanQuery,
+      foreground: opts?.foreground ?? !cleanQuery,
     });
   }
   if (cleanQuery && typeof window !== "undefined") {
@@ -952,6 +975,39 @@ export function applySelfUpdate(opts: SelfUpdateOptions): Promise<SelfUpdateResu
 }
 
 /** 启动本机「全能短剧视频下载器 3.1.0」（兼容 TikTokDramaDownloader 3.1.0）独立客户端，或手动指定本地程序路径 */
+/** 用本机 Chrome 打开网页（桌面端）；网页端直接新标签打开。 */
+export function openInChrome(url: string): void {
+  if (!/^https?:\/\//i.test(url)) return;
+  if (postDesktopShellMessage({ type: "open_in_chrome", url })) return;
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/** 用系统默认浏览器打开网页（桌面端）；网页端新标签打开。 */
+export function openExternalUrl(url: string): void {
+  if (!/^https?:\/\//i.test(url)) return;
+  if (postDesktopShellMessage({ type: "open_external_url", url })) return;
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export type PlatformLoginResult = { ok: boolean; cookies: unknown[]; media?: string };
+
+/** 在客户端弹出 TikTok / 抖音 登录窗口；登录完成（或关窗）后返回该平台的登录信息。网页端不可用。 */
+export function openPlatformLogin(platform: "tiktok" | "douyin" | "bilibili" | "hongguo" | "xiaohongshu", pageUrl?: string): Promise<PlatformLoginResult | null> {
+  if (!isInDesktopShell()) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const requestId = nextRequestId("plogin");
+    const unsub = onDesktopMessage("platform_login_result", (msg) => {
+      if (String(msg?.requestId || "") !== requestId) return;
+      unsub();
+      resolve({ ok: Boolean(msg?.ok), cookies: Array.isArray(msg?.cookies) ? msg.cookies : [], media: String(msg?.media || "") });
+    });
+    if (!postDesktopShellMessage({ type: "open_platform_login", platform, requestId, pageUrl })) {
+      unsub();
+      resolve(null);
+    }
+  });
+}
+
 export function openTiktokDownloader(pickIfMissing?: boolean): boolean {
   return postDesktopShellMessage({
     type: pickIfMissing ? "tiktokDownloaderPick" : "tiktokDownloaderOpen",
@@ -996,4 +1052,65 @@ export function openHuahuaAdminDesktop(): boolean {
 export function lxMusicControl(action: "togglePlay" | "play" | "pause" | "skipNext" | "skipPrev" = "togglePlay"): boolean {
   if (!isInDesktopShell()) return false;
   return postDesktopShellMessage({ type: "lx_music_control", action });
+}
+
+/* ───────── 花花登录：记住账号 / 保存密码（桌面端 DPAPI 加密，网页端只记账号） ───────── */
+export interface SavedLogin {
+  account: string;
+  password: string;
+  rememberPassword: boolean;
+}
+
+const SAVED_ACCOUNT_KEY = "hh_saved_login_account_v1";
+
+export function loadSavedLogin(): Promise<SavedLogin> {
+  const fallback: SavedLogin = {
+    account: (() => {
+      try {
+        return window.localStorage.getItem(SAVED_ACCOUNT_KEY) || "";
+      } catch {
+        return "";
+      }
+    })(),
+    password: "",
+    rememberPassword: false,
+  };
+  if (!isInDesktopShell()) return Promise.resolve(fallback);
+  return new Promise<SavedLogin>((resolve) => {
+    const requestId = nextRequestId("login");
+    let done = false;
+    const finish = (v: SavedLogin) => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      unsub();
+      resolve(v);
+    };
+    const unsub = onDesktopMessage("hh_login_store", (msg) => {
+      if (String(msg?.requestId || "") !== requestId) return;
+      finish({
+        account: String(msg?.account || fallback.account || ""),
+        password: String(msg?.password || ""),
+        rememberPassword: Boolean(msg?.rememberPassword),
+      });
+    });
+    const timer = window.setTimeout(() => finish(fallback), 1500);
+    if (!postDesktopShellMessage({ type: "hh_login_store_load", requestId })) finish(fallback);
+  });
+}
+
+export function saveLogin(account: string, password: string, rememberPassword: boolean): void {
+  try {
+    if (account) window.localStorage.setItem(SAVED_ACCOUNT_KEY, account);
+  } catch {
+    /* ignore */
+  }
+  if (isInDesktopShell()) {
+    postDesktopShellMessage({
+      type: "hh_login_store_save",
+      account,
+      password: rememberPassword ? password : "",
+      rememberPassword,
+    });
+  }
 }

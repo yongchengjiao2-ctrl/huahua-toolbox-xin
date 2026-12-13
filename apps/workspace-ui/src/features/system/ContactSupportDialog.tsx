@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Copy,
   Headset,
@@ -8,8 +8,8 @@ import {
   Send,
   Sparkles,
 } from "lucide-react";
-import { api, errMsg } from "@/core/api";
-import { DEFAULT_OFFICIAL_CLOUD_URL, authMediaUrl, buildWsUrl, resolveClientMachineId, useConn } from "@/core/conn";
+import { errMsg } from "@/core/api";
+import { CLOUD_SESSION_EVENT, DEFAULT_OFFICIAL_CLOUD_URL, cloudChatRoute, resolveClientMachineId, useConn } from "@/core/conn";
 import { isInDesktopShell } from "@/core/desktop";
 import { copyText, fmtDateTime } from "@/core/format";
 import {
@@ -47,6 +47,7 @@ interface PublicContactInfo {
 
 interface SupportSessionData {
   id: string;
+  userId?: string;
   displayName: string;
   status: string;
   unreadForUser: number;
@@ -76,17 +77,57 @@ interface ContactTicketItem {
 
 const VISITOR_STORAGE_KEY = "hh-client-visitor-id";
 
-function getClientVisitorId(): string {
+function getClientVisitorId(localId: string): string {
+  const key = localId ? VISITOR_STORAGE_KEY + ":" + localId : VISITOR_STORAGE_KEY;
+  const fresh = () => "vis_" + Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   try {
-    let v = localStorage.getItem(VISITOR_STORAGE_KEY);
-    if (!v || v.length < 6) {
-      v = "vis_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-      localStorage.setItem(VISITOR_STORAGE_KEY, v);
+    let v = localStorage.getItem(key);
+    if (!v || !/^[a-zA-Z0-9_-]{6,80}$/.test(v)) {
+      v = fresh();
+      localStorage.setItem(key, v);
     }
     return v;
   } catch {
-    return "vis_desk_guest";
+    return fresh();
   }
+}
+
+// 客服使用站长服务地址。本机内核的凭证不能随请求发送到云端。
+function subscribeCloudSession(refresh: () => void) {
+  window.addEventListener(CLOUD_SESSION_EVENT, refresh);
+  window.addEventListener("storage", refresh);
+  return () => {
+    window.removeEventListener(CLOUD_SESSION_EVENT, refresh);
+    window.removeEventListener("storage", refresh);
+  };
+}
+
+function supportClient(base: string, visitorId: string, token: string) {
+  const headers = new Headers();
+  if (token) {
+    headers.set("Authorization", "Bearer " + token);
+    headers.set("X-Huahua-Machine-Id", resolveClientMachineId());
+  } else headers.set("X-Huahua-Session-Token", visitorId);
+  async function request<T = unknown>(path: string, body?: object): Promise<T> {
+    const h = new Headers(headers);
+    if (body && !(body instanceof FormData)) h.set("Content-Type", "application/json");
+    const res = await fetch(base + path, {
+      method: body ? "POST" : "GET", headers: h, credentials: "omit", cache: "no-store",
+      body: body instanceof FormData ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(30000),
+    });
+    const data = await res.json();
+    if (!res.ok || data?.ok === false) throw new Error(data?.error || "客服请求失败");
+    return data;
+  }
+  function url(path: string) {
+    const u = new URL(path, base + "/");
+    if (u.origin !== new URL(base).origin) throw new Error("客服地址不匹配");
+    if (token) u.searchParams.set("token", token);
+    else u.searchParams.set("visitorId", visitorId);
+    return u.href;
+  }
+  return { request, url };
 }
 
 const TICKET_CATEGORY_OPTIONS = [
@@ -107,7 +148,11 @@ export function ContactSupportDialog({
   const conn = useConn();
   const inShell = isInDesktopShell();
   const surface = inShell ? "desktop_app" : "workspace_web";
-  const visitorId = useRef(getClientVisitorId()).current;
+  // 本机注册用户按账号隔离会话，不将默认的本机管理员当成注册人。
+  const localUser = conn.mode === "local" && conn.token && conn.user?.id && conn.user.id !== "local-admin"
+    ? conn.user : null;
+  const localId = localUser?.id || "";
+  const guestId = useMemo(() => getClientVisitorId(localId), [localId]);
 
   const [tab, setTab] = useState<"live" | "contact">(initialTab);
   const [contact, setContact] = useState<PublicContactInfo | null>(null);
@@ -115,6 +160,17 @@ export function ContactSupportDialog({
     ? conn.remoteUrl.replace(/\/+$/, "")
     : inShell || ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)
       ? DEFAULT_OFFICIAL_CLOUD_URL : location.origin;
+  const useAccount = (conn.mode === "remote" && !!conn.remoteUrl) || contactBase === location.origin;
+  // 本机登录成功后官网鉴权可能稍晚完成，身份变化时重新建立客服会话。
+  const cloudToken = useSyncExternalStore(subscribeCloudSession, () => {
+    const route = cloudChatRoute();
+    return route?.base === contactBase ? route.token : "";
+  });
+  const supportToken = useAccount ? conn.token : cloudToken;
+  // 云端账号由服务端读取昵称。本机独立账号只提供显示名，不传本机凭证。
+  const senderName = supportToken ? "" : localUser?.displayName?.trim() || localUser?.username?.trim() || "";
+  const visitorId = supportToken ? "" : guestId;
+  const client = useMemo(() => supportClient(contactBase, visitorId, supportToken), [contactBase, visitorId, supportToken]);
   const [contactError, setContactError] = useState(false);
   useEffect(() => {
     let active = true;
@@ -162,7 +218,7 @@ export function ContactSupportDialog({
     };
   }, [contactBase]);
   const emptyContact = contact ? "无" : contactError ? "暂时无法加载" : "同步中…";
-  const [adminOnline, setAdminOnline] = useState(true);
+  const [adminOnline, setAdminOnline] = useState(false);
 
   // Live Chat State
   const [session, setSession] = useState<SupportSessionData | null>(null);
@@ -171,7 +227,8 @@ export function ContactSupportDialog({
   const [sending, setSending] = useState(false);
   const [uploadingImg, setUploadingImg] = useState(false);
   const streamRef = useRef<HTMLDivElement | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
+  const [connectFailed, setConnectFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   // Contact Ticket State
   const [tCategory, setTCategory] = useState("support");
@@ -183,98 +240,79 @@ export function ContactSupportDialog({
   const [myTickets, setMyTickets] = useState<ContactTicketItem[]>([]);
 
   const loadTickets = useCallback(async () => {
-    try {
-      const res = await api<{ tickets?: ContactTicketItem[] }>(
-        `/api/v1/site/contact/tickets?visitorId=${encodeURIComponent(visitorId)}`,
-        { skipAuthPrompt: true, skipLicensePrompt: true }
-      );
-      setMyTickets(res?.tickets || []);
-    } catch {
-      /* ignore */
-    }
-  }, [visitorId]);
+    return client.request<{ tickets?: ContactTicketItem[] }>("/api/v1/site/contact/tickets");
+  }, [client]);
+  useEffect(() => {
+    let active = true;
+    setMyTickets([]);
+    void loadTickets().then(res => { if (active) setMyTickets(res.tickets || []); }).catch(() => {});
+    return () => { active = false; };
+  }, [loadTickets]);
 
-  const initSupport = useCallback(async () => {
-    try {
-      const res = await api<{
-        session?: SupportSessionData;
-        messages?: SupportMsgItem[];
-      }>("/api/v1/site/support/session", {
-        method: "POST",
-        body: {
-          visitorId,
-          displayName: conn.user?.displayName || conn.user?.username || "",
-          clientSurface: surface,
-          machineId: resolveClientMachineId(),
-        },
-        skipAuthPrompt: true,
-        skipLicensePrompt: true,
+  useEffect(() => {
+    let active = true;
+    let socket: WebSocket | undefined;
+    let timer: number | undefined;
+    setSession(null);
+    setMessages([]);
+    setConnectFailed(false);
+    type History = { session: SupportSessionData; messages: SupportMsgItem[] };
+    async function start() {
+      const res = await client.request<History>("/api/v1/site/support/session", {
+        visitorId, clientSurface: surface, machineId: resolveClientMachineId(),
+        displayName: senderName,
       });
-      if (res?.session) {
-        setSession(res.session);
-        setMessages(res.messages || []);
-        void api.post(
-          "/api/v1/site/support/read",
-          { sessionId: res.session.id, visitorId },
-          { skipAuthPrompt: true, skipLicensePrompt: true }
-        ).catch(() => null);
+      if (!active) return;
+      if (!res.session?.id) throw new Error("未能建立客服会话");
+      if (supportToken && !res.session.userId) throw new Error("云端登录已失效，请重新登录");
+      const sessionId = res.session.id;
+      const query = "?sessionId=" + encodeURIComponent(sessionId);
+      setSession(res.session);
+      setMessages(res.messages || []);
+      const markRead = () => void client.request("/api/v1/site/support/read", { sessionId, visitorId }).catch(() => {});
+      markRead();
+      function merge(items: SupportMsgItem[]) {
+        if (!active || !items.length) return;
+        setMessages(prev => {
+          const known = new Set(prev.map(m => m.id));
+          const fresh = items.filter(m => !known.has(m.id));
+          return fresh.length ? [...prev, ...fresh].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)) : prev;
+        });
+        if (items.some(m => m.senderRole === "admin")) markRead();
       }
-    } catch (e) {
-      toast.error(errMsg(e));
-    }
-  }, [conn.user?.displayName, conn.user?.username, surface, visitorId]);
-
-  useEffect(() => {
-    void initSupport();
-    void loadTickets();
-  }, [initSupport, loadTickets]);
-
-  // Real-time WebSocket connection for instant replies from Webmaster
-  useEffect(() => {
-    if (!session?.id) return;
-    const url = buildWsUrl(
-      `/ws/support?role=user&sessionId=${encodeURIComponent(session.id)}&visitorId=${encodeURIComponent(visitorId)}`
-    );
-    let sock: WebSocket | null = null;
-    try {
-      sock = new WebSocket(url);
-      wsRef.current = sock;
-      sock.onmessage = (ev) => {
+      // 建连间隙和断线期间通过历史记录补收站长回复。
+      function sync() {
+        void client.request<History>("/api/v1/site/support/messages" + query)
+          .then(data => merge(data.messages || [])).catch(() => {});
+      }
+      function reconnect() {
+        if (!active) return;
+        timer = window.setTimeout(() => { sync(); connect(); }, 5000);
+      }
+      function connect() {
         try {
-          const data = JSON.parse(ev.data);
-          if (data?.type === "support.message" && data.message) {
-            const incoming: SupportMsgItem = data.message;
-            setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
-            if (incoming.senderRole === "admin") {
-              void api
-                .post(
-                  "/api/v1/site/support/read",
-                  { sessionId: session.id, visitorId },
-                  { skipAuthPrompt: true, skipLicensePrompt: true }
-                )
-                .catch(() => null);
-            }
-          } else if (data?.type === "support.presence") {
-            setAdminOnline(Boolean(data.adminOnline));
-          }
-        } catch {
-          /* ignore malformed frame */
-        }
-      };
-    } catch {
-      /* fallback to HTTP */
+          socket = new WebSocket(client.url("/ws/support" + query + "&role=user").replace(/^http/, "ws"));
+          socket.onopen = sync;
+          socket.onclose = reconnect;
+          socket.onmessage = ev => {
+            if (!active) return;
+            try {
+              const data = JSON.parse(ev.data);
+              if (data.type === "support.message" && data.message) merge([data.message]);
+              if (data.type === "support.presence") setAdminOnline(Boolean(data.adminOnline));
+            } catch { /* ignore malformed frame */ }
+          };
+        } catch { reconnect(); }
+      }
+      connect();
     }
+    void start().catch(() => { if (active) setConnectFailed(true); });
     return () => {
-      if (sock) {
-        try {
-          sock.close();
-        } catch {
-          /* ignore */
-        }
-      }
-      wsRef.current = null;
+      active = false;
+      window.clearTimeout(timer);
+      socket?.close();
     };
-  }, [session?.id, visitorId]);
+  }, [client, visitorId, surface, senderName, supportToken, retry]);
 
   useEffect(() => {
     if (streamRef.current) {
@@ -285,32 +323,22 @@ export function ContactSupportDialog({
   const sendMessage = useCallback(
     async (textOverride?: string, imageUrl = "") => {
       const content = (textOverride !== undefined ? textOverride : msgInput).trim();
-      if ((!content && !imageUrl) || !session?.id) return;
+      if ((!content && !imageUrl) || !session?.id || sending) return;
       setSending(true);
       try {
-        const res = await api<{ message?: SupportMsgItem }>("/api/v1/site/support/messages", {
-          method: "POST",
-          body: {
-            sessionId: session.id,
-            visitorId,
-            content,
-            imageUrl,
-          },
-          skipAuthPrompt: true,
-          skipLicensePrompt: true,
+        const { message } = await client.request<{ message?: SupportMsgItem }>("/api/v1/site/support/messages", {
+          sessionId: session.id, visitorId, senderName, content, imageUrl,
         });
-        if (textOverride === undefined) setMsgInput("");
-        if (res?.message) {
-          const m = res.message;
-          setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
-        }
+        if (!message?.id) throw new Error("客服未确认收到消息，请重试");
+        if (textOverride === undefined) setMsgInput(current => current.trim() === content ? "" : current);
+        setMessages(prev => prev.some(m => m.id === message.id) ? prev : [...prev, message]);
       } catch (e) {
         toast.error(errMsg(e));
       } finally {
         setSending(false);
       }
     },
-    [msgInput, session?.id, visitorId]
+    [client, msgInput, session?.id, visitorId, senderName, sending]
   );
 
   const uploadChatImage = useCallback(
@@ -321,25 +349,16 @@ export function ContactSupportDialog({
       try {
         const fd = new FormData();
         fd.append("file", f, f.name || "support.png");
-        const res = await api<{ media?: { url: string } }>(
-          `/api/v1/site/support/upload?visitorId=${encodeURIComponent(visitorId)}`,
-          {
-            method: "POST",
-            body: fd,
-            skipAuthPrompt: true,
-            skipLicensePrompt: true,
-          }
-        );
-        if (res?.media?.url) {
-          await sendMessage("", res.media.url);
-        }
+        const res = await client.request<{ media?: { url: string } }>("/api/v1/site/support/upload", fd);
+        if (!res?.media?.url) throw new Error("截图上传失败，请重试");
+        await sendMessage("", res.media.url);
       } catch (e) {
         toast.error(errMsg(e));
       } finally {
         setUploadingImg(false);
       }
     },
-    [sendMessage, session?.id, visitorId]
+    [client, sendMessage, session?.id]
   );
 
   const [pickImage, imageInput] = useFilePicker(uploadChatImage, {
@@ -353,24 +372,14 @@ export function ContactSupportDialog({
     }
     setSubmittingTicket(true);
     try {
-      await api("/api/v1/site/contact/tickets", {
-        method: "POST",
-        body: {
-          category: tCategory,
-          authorName: tName.trim(),
-          contactWay: tContact.trim(),
-          subject: tSubject.trim(),
-          content: tContent.trim(),
-          clientSurface: surface,
-        },
-        headers: { "X-Huahua-Session-Token": visitorId },
-        skipAuthPrompt: true,
-        skipLicensePrompt: true,
+      await client.request("/api/v1/site/contact/tickets", {
+        category: tCategory, authorName: tName.trim(), contactWay: tContact.trim(),
+        subject: tSubject.trim(), content: tContent.trim(), clientSurface: surface,
       });
       setTSubject("");
       setTContent("");
       toast.success("留言已提交至站长后台，我们会尽快回复您！");
-      await loadTickets();
+      await loadTickets().then(res => setMyTickets(res.tickets || [])).catch(() => {});
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -380,9 +389,10 @@ export function ContactSupportDialog({
 
   const resolveSupportMedia = (raw?: string) => {
     if (!raw) return "";
-    const base = authMediaUrl(raw);
-    const sep = base.includes("?") ? "&" : "?";
-    return `${base}${sep}visitorId=${encodeURIComponent(visitorId)}`;
+    try {
+      const image = new URL(raw, contactBase + "/");
+      return image.origin === new URL(contactBase).origin && image.pathname.startsWith("/api/v1/site/support/media/") ? image.href : "";
+    } catch { return ""; }
   };
 
   return (
@@ -420,11 +430,12 @@ export function ContactSupportDialog({
 
         {tab === "live" ? (
           <div className="hh-col hh-gap-3">
+            {connectFailed && <Button onClick={() => setRetry(v => v + 1)}>客服连接失败，点击重试</Button>}
             {(contact?.quickQuestions || []).length > 0 && (
               <div className="hh-row-wrap hh-gap-2">
                 <span className="hh-xs hh-subtle">快捷提问：</span>
                 {(contact?.quickQuestions || []).slice(0, 4).map((q, idx) => (
-                  <Button key={idx} size="sm" variant="soft" icon={<Sparkles size={12} />} onClick={() => void sendMessage(q)}>
+                  <Button disabled={!session || sending} key={idx} size="sm" variant="soft" icon={<Sparkles size={12} />} onClick={() => void sendMessage(q)}>
                     {q}
                   </Button>
                 ))}
@@ -498,7 +509,7 @@ export function ContactSupportDialog({
             </div>
 
             <div className="hh-row hh-gap-2">
-              <Button icon={<ImagePlus />} loading={uploadingImg} onClick={pickImage}>
+              <Button icon={<ImagePlus />} disabled={!session || sending} loading={uploadingImg} onClick={pickImage}>
                 发截图
               </Button>
               <Input
@@ -523,7 +534,7 @@ export function ContactSupportDialog({
                   }
                 }}
               />
-              <Button variant="primary" icon={<Send />} loading={sending} onClick={() => void sendMessage()}>
+              <Button variant="primary" icon={<Send />} disabled={!session} loading={sending} onClick={() => void sendMessage()}>
                 发送
               </Button>
             </div>

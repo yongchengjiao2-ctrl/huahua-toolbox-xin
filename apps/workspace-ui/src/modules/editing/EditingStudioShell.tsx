@@ -1160,7 +1160,7 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
     if (!activeProject || !tl) return;
     const res = await task.run(
       "render-mp4",
-      "FFmpeg 渲染真实 MP4 成片（含 M27 双行字幕）",
+      "导出 MP4 成片（含字幕）",
       () =>
         api<{ ok: boolean; render: RenderMp4Info }>(
           `/api/v1/editing/projects/${encodeURIComponent(activeProject.id)}/render-mp4`,
@@ -2269,9 +2269,9 @@ export function EditingStudioShell({ tool: _tool, initialMode }: EditingStudioSh
                         </div>
                         <Badge tone={codexAuthState === "ready" ? "success" : codexAuthState === "signed_out" ? "warning" : "info"}>
                           {codexAuthState === "ready"
-                            ? "本机引擎已就绪"
+                            ? "剪辑引擎已就绪"
                             : codexAuthState === "signed_out"
-                              ? "本机引擎未登录"
+                              ? "剪辑引擎未登录"
                               : codexStatus
                                 ? DRIVER_LABEL[codexStatus.activeDriver] || codexStatus.activeDriver
                                 : "探测中…"}

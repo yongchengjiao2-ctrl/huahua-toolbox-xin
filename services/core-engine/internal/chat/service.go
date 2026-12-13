@@ -46,14 +46,14 @@ type journalRecord struct {
 }
 
 type snapshotDump struct {
-	NextSeq       int64                      `json:"nextSeq"`
-	ByChannel     map[string][]Message       `json:"byChannel"`
-	Groups        map[string]*CustomGroup    `json:"groups"`
-	DMPeers       map[string][2]string       `json:"dmPeers"`
+	NextSeq       int64                       `json:"nextSeq"`
+	ByChannel     map[string][]Message        `json:"byChannel"`
+	Groups        map[string]*CustomGroup     `json:"groups"`
+	DMPeers       map[string][2]string        `json:"dmPeers"`
 	ReadCursors   map[string]map[string]int64 `json:"readCursors"`
-	Profiles      map[string]*ChatProfile    `json:"profiles"`
-	DiceOverrides map[string]*DiceOverride   `json:"diceOverrides"`
-	Media         map[string]*MediaMeta      `json:"media"`
+	Profiles      map[string]*ChatProfile     `json:"profiles"`
+	DiceOverrides map[string]*DiceOverride    `json:"diceOverrides"`
+	Media         map[string]*MediaMeta       `json:"media"`
 }
 
 // Service implements zero-blocking partitioned in-memory chat indexing + append-only WAL persistence,
@@ -66,10 +66,12 @@ type Service struct {
 	userDirectory         func() []UserDirectoryItem
 
 	dataDir      string
+	relayOnly    bool
 	snapshotFile string
 	journalFile  string
 	legacyFile   string
 	friendsFile  string
+	lobbyLeft    map[string]bool
 	mediaDir     string
 	stickerDir   string
 	stickerFile  string
@@ -134,6 +136,7 @@ func NewServiceWithConfig(cfg Config) (*Service, error) {
 
 	s := &Service{
 		mode:                  mode,
+		relayOnly:             cfg.RelayOnly && mode == "server",
 		allowMemberMentionAll: cfg.AllowMemberMentionAll || mode == "local",
 		userDirectory:         cfg.UserDirectory,
 		dataDir:               cfg.DataDir,
@@ -165,10 +168,21 @@ func NewServiceWithConfig(cfg Config) (*Service, error) {
 		onlineConnCount:       make(map[string]int),
 	}
 
+	s.lobbyLeft = make(map[string]bool)
+	if raw, err := os.ReadFile(s.friendsFile + ".lobby"); err == nil {
+		if err := json.Unmarshal(raw, &s.lobbyLeft); err != nil {
+			return nil, err
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+
 	journalOps := s.loadState()
 	s.loadStickersState()
 	s.loadFriendsState()
-	if s.totalMessagesLocked() == 0 {
+	if s.relayOnly {
+		s.initRelayMode()
+	} else if s.totalMessagesLocked() == 0 {
 		s.seedWelcomeMessages()
 	} else if journalOps > 1500 {
 		_ = s.compactSnapshot()
@@ -218,7 +232,7 @@ func (s *Service) seedWelcomeMessages() {
 		ch, sender, name, badge, text string
 	}
 	seeds := []seedItem{
-		{"group:all", "system", "系统通知", "内核引擎", "欢迎进入花花工具箱个人创作工作台！支持通过账号/好友号/手机号搜索加好友、局域网自动发现好友以及自由拉好友建群。"},
+		{"group:all", "system", "系统通知", "官方", "欢迎进入花花工具箱个人创作工作台！搜索账号或好友号就能加好友，也可以拉好友一起建群聊天。"},
 	}
 	if s.mode == "local" {
 		seeds = append(seeds,
@@ -475,6 +489,9 @@ func (s *Service) authorizeChannelLocked(actor Actor, rawChannelID string, regis
 
 	// 1. Official All-Staff Group
 	if ch == "group:all" {
+		if s.lobbyLeft[actor.UserID] {
+			return "", ErrChannelForbidden
+		}
 		if s.mode == "server" && actor.UserID == "" {
 			return "", ErrChannelForbidden
 		}
@@ -541,6 +558,9 @@ func (s *Service) authorizeChannelLocked(actor Actor, rawChannelID string, regis
 
 func (s *Service) canReceiveWSLocked(sub *subEntry, channelID string) bool {
 	if channelID == "group:all" {
+		if s.lobbyLeft[sub.userID] {
+			return false
+		}
 		if s.mode == "server" {
 			return sub.userID != ""
 		}
@@ -742,6 +762,9 @@ func (s *Service) ChannelsForActor(actor Actor) []Channel {
 
 	// 1. Preset channels (group:all + local presets in local mode)
 	for _, preset := range s.presetChannels {
+		if preset.ID == "group:all" && s.lobbyLeft[actor.UserID] {
+			continue
+		}
 		ch := preset
 		s.populateChannelStatsLocked(&ch, actor.UserID)
 		out = append(out, ch)
@@ -881,8 +904,8 @@ func formatMessagePreview(m Message) string {
 	case "dice":
 		return fmt.Sprintf("🎲 掷骰子：%d 点", m.DiceValue)
 	case "image":
-		if m.Text != "" {
-			return "[图片] " + truncateRunes(m.Text, 24)
+		if t := strings.TrimSpace(m.Text); t != "" && t != "[图片]" {
+			return "[图片] " + truncateRunes(t, 24)
 		}
 		return "[图片]"
 	case "video":
@@ -934,6 +957,7 @@ func (s *Service) MarkRead(actor Actor, rawChannelID string, seqID int64) (Chann
 		s.readCursors[uid][canon] = targetSeq
 	}
 	appliedSeq := s.readCursors[uid][canon]
+	targets := s.snapshotUserConnsLocked(uid)
 	ch := Channel{ID: canon}
 	s.populateChannelStatsLocked(&ch, uid)
 	s.mu.Unlock()
@@ -944,6 +968,7 @@ func (s *Service) MarkRead(actor Actor, rawChannelID string, seqID int64) (Chann
 		ChannelID: canon,
 		SeqID:     appliedSeq,
 	})
+	s.broadcast(targets, map[string]any{"type": "chat_read", "channel": ch})
 	return ch, nil
 }
 
@@ -2080,6 +2105,9 @@ func (s *Service) broadcast(conns []*ws.Conn, payload any) {
 // appendJournal writes an O(1) append-only JSONL record outside s.mu (zero read/write lock blocking)
 // and closes the file descriptor immediately so Windows temporary directories never hold locks.
 func (s *Service) appendJournal(rec journalRecord) {
+	if s.relayOnly && !relayPersistsOp(rec.Op) {
+		return
+	}
 	line, err := json.Marshal(rec)
 	if err != nil {
 		return
@@ -2263,7 +2291,16 @@ func (s *Service) loadState() int {
 func (s *Service) compactSnapshot() error {
 	s.mu.RLock()
 	trimmedByChannel := make(map[string][]Message, len(s.byChannel))
+	mediaDump := s.media
+	readDump := s.readCursors
+	if s.relayOnly {
+		mediaDump = map[string]*MediaMeta{}
+		readDump = map[string]map[string]int64{}
+	}
 	for ch, msgs := range s.byChannel {
+		if s.relayOnly {
+			break
+		}
 		if len(msgs) > 25000 {
 			msgs = msgs[len(msgs)-25000:]
 		}
@@ -2276,10 +2313,10 @@ func (s *Service) compactSnapshot() error {
 		ByChannel:     trimmedByChannel,
 		Groups:        s.groups,
 		DMPeers:       s.dmPeers,
-		ReadCursors:   s.readCursors,
+		ReadCursors:   readDump,
 		Profiles:      s.profiles,
 		DiceOverrides: s.diceOverrides,
-		Media:         s.media,
+		Media:         mediaDump,
 	}
 	raw, err := json.Marshal(snap)
 	s.mu.RUnlock()
@@ -2342,4 +2379,38 @@ func isSpoofedDiceText(raw string) bool {
 	}
 	norm := b.String()
 	return strings.Contains(norm, "🎲掷骰子：") || strings.Contains(norm, "掷骰子：")
+}
+
+// SetLobbyJoined changes only the caller's public lobby membership.
+func (s *Service) SetLobbyJoined(actor Actor, joined bool) error {
+	uid := actor.UserID
+	if uid == "" {
+		return ErrChannelForbidden
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := make(map[string]bool, len(s.lobbyLeft))
+	for id, left := range s.lobbyLeft {
+		if left {
+			next[id] = true
+		}
+	}
+	if joined {
+		delete(next, uid)
+	} else {
+		next[uid] = true
+	}
+	raw, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	path := s.friendsFile + ".lobby"
+	if err = os.WriteFile(path+".tmp", raw, 0600); err != nil {
+		return err
+	}
+	if err = os.Rename(path+".tmp", path); err != nil {
+		return err
+	}
+	s.lobbyLeft = next
+	return nil
 }

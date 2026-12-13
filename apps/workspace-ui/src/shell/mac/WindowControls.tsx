@@ -1,12 +1,14 @@
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { Minus, Square, X } from "lucide-react";
 import { isInDesktopShell, postDesktopShellMessage } from "@/core/desktop";
+import { useRoute } from "@/core/router";
 
 /**
  * 自绘窗口按钮（苹果风「红黄绿」三色圆点）：关闭 / 最小化 / 最大化。
  * 仅在桌面客户端（WebView2，无系统标题栏）里显示；浏览器中由浏览器自带窗口管理。
  */
-export const hasCustomWindowChrome = () => isInDesktopShell();
+// 只有主窗口去掉系统标题栏；独立子窗口仍用系统标题栏，避免出现两排窗口按钮
+export const hasCustomWindowChrome = () => isInDesktopShell() && useRoute.getState().form === "main";
 
 const send = (type: string) => postDesktopShellMessage({ type, action: type });
 

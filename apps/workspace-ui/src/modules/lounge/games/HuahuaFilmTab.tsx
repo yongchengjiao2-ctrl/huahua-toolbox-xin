@@ -36,6 +36,15 @@ interface Props {
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2];
 
+const WEB_CINEMA_SOURCES = [
+  { id: "bilibili", name: "哔哩哔哩影视", desc: "纪录片 · 番剧 · 院线电影", url: "https://www.bilibili.com/movie/" },
+  { id: "iqiyi", name: "爱奇艺影院", desc: "热播剧集与院线大片", url: "https://www.iqiyi.com/" },
+  { id: "tencent", name: "腾讯视频", desc: "同步热剧与国漫专区", url: "https://v.qq.com/" },
+  { id: "youku", name: "优酷视频", desc: "港剧 · 电影 · 综艺", url: "https://www.youku.com/" },
+  { id: "mgtv", name: "芒果 TV", desc: "热门综艺与青春剧场", url: "https://www.mgtv.com/" },
+  { id: "xigua", name: "西瓜视频", desc: "高清免费放映厅", url: "https://www.ixigua.com/cinema/" },
+];
+
 export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
   const inShell = isInDesktopShell();
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -112,7 +121,7 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
 
   const handlePickLibVlc = async () => {
     if (!inShell) {
-      toast.info("请在花花桌面端选择本地 LibVLC / VLC 目录。");
+      toast.info("请在花花桌面端使用。");
       return;
     }
     setPickingVlc(true);
@@ -132,7 +141,7 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
           )
           .catch(() => null);
       }
-      toast.success(`已挂载 LibVLC 运行库：${res.path || ""}`);
+      toast.success("播放组件已就绪");
       if (onRefreshNative) await onRefreshNative();
     } finally {
       setPickingVlc(false);
@@ -176,14 +185,15 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
               <div className="hh-row-wrap hh-gap-2">
                 <h2 className={s.cinemaHeroTitle}>花花影视全屏影院</h2>
                 <Badge tone={exeDetected ? "success" : toolsDetected ? "info" : "warning"} dot>
-                  {exeDetected ? "HuahuaFilm.exe 已就绪" : toolsDetected ? "已就绪" : "网页影院模式"}
+                  {exeDetected ? "HuahuaFilm.exe 已就绪" : toolsDetected ? "片源资产已就绪" : "网页影院模式"}
                 </Badge>
                 <Badge tone={libvlcDetected ? "success" : "neutral"} dot>
-                  {libvlcDetected ? "LibVLC 硬解就绪" : "LibVLC 未挂载"}
+                  {libvlcDetected ? "播放组件已就绪" : "播放组件未就绪"}
                 </Badge>
+                {st?.sourceCount ? <Badge tone="accent">{st.sourceCount} 个内置片源站</Badge> : null}
               </div>
               <p className={s.cinemaHeroSub}>
-                支持一键拉起原生独立版 <code>HuahuaFilm.exe</code>（LibVLC 全格式硬解 + 老板键瞬隐一键恢复），也可直接在下方全屏放映厅播放本地影片。
+                打开花花影视看片，也可以直接在下方播放本地影片。
               </p>
             </div>
           </div>
@@ -197,7 +207,7 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
             </Button>
             {inShell && (
               <Button size="sm" variant="secondary" icon={<FolderOpen size={14} />} loading={pickingVlc} onClick={handlePickLibVlc}>
-                挂载 LibVLC
+                修复播放组件
               </Button>
             )}
             {(exePath || toolsDir) && inShell && (
@@ -239,7 +249,14 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
                 <Tv size={13} />
                 <span>影院放映厅（本地 / 视频流）</span>
               </button>
-
+              <button
+                type="button"
+                className={clsx(s.filterPill, deckMode === "sources" && s.filterPillActive)}
+                onClick={() => setDeckMode("sources")}
+              >
+                <Globe size={13} />
+                <span>网页影视源快捷直达</span>
+              </button>
             </div>
 
             {deckMode === "player" && (
@@ -318,7 +335,7 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
                   </div>
                   <h3>影院放映厅待命</h3>
                   <p>
-                    点击上方「启动独立版花花影视」使用LibVLC 全格式硬解观影，或直接载入本地电影文件 / 视频直链在此大屏观看。
+                    点上方按钮打开花花影视，或载入本地影片在这里看。
                   </p>
                   <div className="hh-row-wrap hh-gap-2">
                     <Button variant="primary" icon={<ExternalLink size={14} />} loading={launching} onClick={handleLaunch}>
@@ -338,7 +355,30 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
                 </div>
               )}
             </div>
-          ) : null}
+          ) : (
+            <div className={s.webSourcesGrid}>
+              {WEB_CINEMA_SOURCES.map((src) => (
+                <div key={src.id} className={s.webSourceCard}>
+                  <div className={s.webSourceTop}>
+                    <strong>{src.name}</strong>
+                    <Badge tone="neutral">网页直达</Badge>
+                  </div>
+                  <p>{src.desc}</p>
+                  <div className="hh-row hh-gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      block
+                      icon={<ExternalLink size={12} />}
+                      onClick={() => window.open(src.url, "_blank", "noopener,noreferrer")}
+                    >
+                      打开站点
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* 右侧：观影记录与老板键/运行库信息 */}
@@ -380,13 +420,15 @@ export function HuahuaFilmTab({ nativeCaps, onRefreshNative }: Props) {
           <details className={s.runtimeDetails}>
             <summary>
               <Monitor size={14} />
-              <span>独立版花花影视路径与 LibVLC 诊断</span>
+              <span>花花影视状态</span>
             </summary>
             <div className={s.runtimeDetailsBody}>
               <KeyValue
                 items={[
                   ["独立程序", exePath || "未检测到"],
-                  ["LibVLC 硬解", nativeCaps?.libvlcPath || (libvlcDetected ? "已就绪" : "未挂载")],
+                  ["片源目录", toolsDir || "未检测到"],
+                  ["片源站点", st?.sourceCount ? `${st.sourceCount} 个接口` : "随独立版同步"],
+                  ["播放组件", nativeCaps?.libvlcPath || (libvlcDetected ? "已就绪" : "未挂载")],
                   ["最近恢复", st?.lastRestoreAt || "—"],
                 ]}
               />

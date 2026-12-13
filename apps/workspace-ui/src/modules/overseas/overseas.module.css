@@ -1687,3 +1687,11 @@
 }
 
 
+
+/* 热榜行：点击查看详情 */
+.clickRow {
+  cursor: pointer;
+}
+.clickRow:hover td {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}

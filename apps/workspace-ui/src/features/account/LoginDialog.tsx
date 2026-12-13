@@ -1,28 +1,39 @@
-import { useState } from "react";
-import { Copy, KeyRound, LogOut, UserPlus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Copy, LogOut } from "lucide-react";
 import { authMediaUrl, useConn } from "@/core/conn";
 import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
-import { Alert, Avatar, Badge, Button, Dialog, Tabs, toast } from "@/ui";
-import { PasswordForm } from "./AuthForms";
-import { DEFAULT_OFFICIAL_CLOUD_URL,apiBase } from "@/core/conn";
-import { openWebPortalEntry, logoutRemote } from "./portal";
+import { Alert, Avatar, Badge, Button, Dialog, HuahuaLogo, toast } from "@/ui";
+import { GoogleLoginButton, PasswordForm } from "./AuthForms";
+import { openExternalUrl } from "@/core/desktop";
+import { logoutRemote, registerPageUrl } from "./portal";
 import s from "./account.module.css";
-
-type AuthTab = "password" | "register";
 
 export interface AuthCardProps {
   notice?: string;
   onSuccess?: () => void;
   showCurrentUser?: boolean;
+  /** 显示 Logo、标题与副标题（外层已有品牌头时不需要） */
+  brand?: boolean;
+}
+
+/** 与官网登录框一致的品牌头 */
+export function AuthBrand() {
+  return (
+    <div className={s.authBrand}>
+      <HuahuaLogo size={56} />
+      <div className={s.authBrandTitle}>花花工具箱</div>
+      <div className={s.authBrandSub}>短剧与 AI 漫剧创作工作台</div>
+    </div>
+  );
 }
 
 /** 紧凑统一登录 / 注册卡片（最大宽度 420px，可供 BootScreen 与 LoginDialog 复用） */
-export function AuthCard({ notice, onSuccess, showCurrentUser = false }: AuthCardProps) {
+export function AuthCard({ notice, onSuccess, showCurrentUser = false, brand = false }: AuthCardProps) {
   const conn = useConn();
   const closeLogin = useUi((st) => st.closeLogin);
-  const [authTab, setAuthTab] = useState<AuthTab>("password");
+  const [googleError, setGoogleError] = useState("");
 
   const isLoggedIn = Boolean(conn.token && conn.user);
 
@@ -34,6 +45,7 @@ export function AuthCard({ notice, onSuccess, showCurrentUser = false }: AuthCar
 
   return (
     <div className={s.compactCardBody}>
+      {brand && <AuthBrand />}
       {notice && <Alert tone="accent">{notice}</Alert>}
 
       {showCurrentUser && isLoggedIn && conn.user && (
@@ -74,24 +86,21 @@ export function AuthCard({ notice, onSuccess, showCurrentUser = false }: AuthCar
         </div>
       )}
 
-      <Tabs<AuthTab>
-        value={authTab}
-        onChange={setAuthTab}
-        className={s.compactTabs}
-        items={[
-          { value: "password", label: "账号登录", icon: <KeyRound /> },
-          { value: "register", label: "邮箱注册", icon: <UserPlus /> },
-        ]}
-      />
+      {googleError && <Alert tone="danger">{googleError}</Alert>}
+      <GoogleLoginButton onSuccess={onSuccess} onError={setGoogleError} />
+      <div className={s.authDivider}>
+        <span>或使用账号密码</span>
+      </div>
+      <PasswordForm onSuccess={onSuccess} />
 
-      {authTab === "password" && (
-        <PasswordForm onSwitchToRegister={() => setAuthTab("register")} onSuccess={onSuccess} />
-      )}
-      {authTab === "register" && <div className={s.stackSm}>
-        <Button onClick={()=>openWebPortalEntry("/website/register.html",apiBase()||DEFAULT_OFFICIAL_CLOUD_URL)}>打开官网邮箱注册</Button>
-        <Button variant="soft" onClick={()=>openWebPortalEntry("/website/register.html?bind=1",apiBase()||DEFAULT_OFFICIAL_CLOUD_URL)}>已有账号，补绑邮箱</Button>
-        <p>在浏览器完成验证后，返回这里用用户名和密码登录。</p>
-      </div>}
+      <div className={s.authLinks}>
+        <button type="button" className={s.authLink} onClick={() => openExternalUrl(registerPageUrl() + "&bind=1")}>
+          老账号绑定邮箱
+        </button>
+        <button type="button" className={s.authLink} onClick={() => openExternalUrl(registerPageUrl())}>
+          注册新账号
+        </button>
+      </div>
     </div>
   );
 }
@@ -105,16 +114,8 @@ export function LoginDialog() {
   if (!login.open || phase === "needs-login") return null;
 
   return (
-    <Dialog
-      open={login.open}
-      onClose={closeLogin}
-      title="账号与登录"
-      description="邮箱或用户名登录"
-      icon={<KeyRound />}
-      size="sm"
-      className={s.compactDialog}
-    >
-      <AuthCard notice={login.notice} onSuccess={closeLogin} showCurrentUser />
+    <Dialog open={login.open} onClose={closeLogin} size="sm" className={s.compactDialog}>
+      <AuthCard notice={login.notice} onSuccess={closeLogin} showCurrentUser brand />
     </Dialog>
   );
 }

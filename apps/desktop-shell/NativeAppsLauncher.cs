@@ -667,7 +667,18 @@ namespace HuahuaToolboxV6
         private static extern bool IsWindowVisible(IntPtr hWnd);
 
         [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
         private static extern int GetWindowTextLength(IntPtr hWnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hWnd, StringBuilder title, int capacity);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out LxWindowRect bounds);
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LxWindowRect { public int Left, Top, Right, Bottom; }
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
@@ -685,6 +696,8 @@ namespace HuahuaToolboxV6
 
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
 
         public static string GetMusicDataRoot()
         {
@@ -700,8 +713,7 @@ namespace HuahuaToolboxV6
 
         public static string GetMusicSourceFile()
         {
-            string managed=Path.Combine(GetMusicDataRoot(),"managed-source.js");
-            return File.Exists(managed)?managed:Path.Combine(GetMusicDataRoot(), "team-source.js");
+            return Path.Combine(GetMusicDataRoot(), "team-source.js");
         }
 
         public static NativeLaunchResult LaunchHuahuaFilm(IWin32Window owner, string baseDir)
@@ -733,18 +745,9 @@ namespace HuahuaToolboxV6
             catch { }
 
             string exe = RuntimeLinksStore.ResolveHuahuaFilmExe(baseDir);
-            if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
-            {
-                string msg = "未找到独立版花花影视程序（HuahuaFilm.exe）。请确认已完整安装花花工具箱。";
-                if (owner != null)
-                {
-                    MessageBox.Show(owner, msg, "花花影视启动提示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-                return new NativeLaunchResult { Ok = false, Path = "", Error = msg };
-            }
-
             try
             {
+                exe = FilmBundle.EnsureClient(exe);
                 var psi = new ProcessStartInfo(exe)
                 {
                     UseShellExecute = false,
@@ -839,12 +842,15 @@ namespace HuahuaToolboxV6
         }
 
         /// <summary>把洛雪音乐窗口隐藏到后台，并把花花工具箱留在最前面。</summary>
+        private static int lxHideGeneration;
+
         private static void HideLxWindowsInBackground(IntPtr ownerHandle, int durationMs)
         {
+            int myGen = System.Threading.Interlocked.Increment(ref lxHideGeneration);
             Task bg = Task.Run(async delegate
             {
                 DateTime until = DateTime.UtcNow.AddMilliseconds(durationMs);
-                while (DateTime.UtcNow < until)
+                while (DateTime.UtcNow < until && myGen == System.Threading.Volatile.Read(ref lxHideGeneration))
                 {
                     bool hidAny = false;
                     try
@@ -882,6 +888,81 @@ namespace HuahuaToolboxV6
             bg.ContinueWith(delegate(Task t) { Exception ignored = t.Exception; if (ignored != null) { } }, TaskContinuationOptions.OnlyOnFaulted);
         }
 
+        /// <summary>用户主动打开洛雪：停止后台隐藏，并把已在运行的洛雪窗口显示到前台。</summary>
+        internal static bool ShowLxWindowsForeground()
+        {
+            System.Threading.Interlocked.Increment(ref lxHideGeneration);
+            bool shown = false;
+            IntPtr main = IntPtr.Zero;
+            long best = 0;
+            try
+            {
+                var pids = new HashSet<uint>();
+                Process[] running = Process.GetProcessesByName("lx-music-desktop");
+                foreach (Process p in running)
+                {
+                    try { pids.Add((uint)p.Id); } catch { }
+                    try { p.Dispose(); } catch { }
+                }
+                if (pids.Count == 0) return false;
+                EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+                {
+                    uint pid;
+                    GetWindowThreadProcessId(hWnd, out pid);
+                    if (pids.Contains(pid) && GetWindow(hWnd, 4) == IntPtr.Zero)
+                    {
+                        var caption = new StringBuilder(512);
+                        GetWindowText(hWnd, caption, caption.Capacity);
+                        string title = caption.ToString().Trim();
+                        if (title.StartsWith("User api", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (IsWindowVisible(hWnd)) ShowWindow(hWnd, SW_HIDE);
+                            return true;
+                        }
+                        if (title.Length == 0 || title.IndexOf("DevTools",StringComparison.OrdinalIgnoreCase)>=0 || title.StartsWith("Lyric -",StringComparison.OrdinalIgnoreCase) || title == "桌面歌词") return true;
+                        LxWindowRect rect;
+                        if (!GetWindowRect(hWnd, out rect)) return true;
+                        long area = (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top);
+                        if (area < 180000 && !IsIconic(hWnd)) return true;
+                        if (IsWindowVisible(hWnd)) area += 100000000;
+                        if (area > best) { best = area; main = hWnd; }
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+            if (main != IntPtr.Zero)
+            {
+                ShowWindow(main, SW_RESTORE);
+                LxWindowRect bounds;
+                if (GetWindowRect(main, out bounds)) {
+                    var rect = Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+                    if (!Array.Exists(Screen.AllScreens, screen => screen.WorkingArea.IntersectsWith(rect))) {
+                        var area = Screen.PrimaryScreen.WorkingArea;
+                        SetWindowPos(main, IntPtr.Zero, area.Left + 24, area.Top + 24, 0, 0, 0x0001 | 0x0004);
+                    }
+                }
+                SetForegroundWindow(main);
+                shown = IsWindowVisible(main) && !IsIconic(main);
+            }
+            return shown;
+        }
+
+        /// <summary>删除上一次留下的播放请求，避免洛雪启动时自动续播旧歌曲。</summary>
+        private static void ClearStaleLxPlayRequests(params string[] dirs)
+        {
+            foreach (string d in dirs)
+            {
+                if (string.IsNullOrEmpty(d)) continue;
+                try
+                {
+                    string f = Path.Combine(d, "huahua-play-request.json");
+                    if (File.Exists(f)) File.Delete(f);
+                }
+                catch { }
+            }
+        }
+
         /// <summary>控制正在后台运行的洛雪：togglePlay / play / pause / skipNext / skipPrev。</summary>
         public static bool ControlLxMusic(string baseDir, string action)
         {
@@ -909,7 +990,7 @@ namespace HuahuaToolboxV6
                         WorkingDirectory = Path.GetDirectoryName(exe),
                         Arguments = "\"" + url + "\""
                     };
-                    ConfigureLxMusicEnv(psi, Path.Combine(musicRoot, "Player"), Path.Combine(musicRoot, "HomeDaily"), GetMusicSourceFile(), "", true);
+                    ConfigureLxMusicEnv(psi, Path.Combine(musicRoot, "Player"), Path.Combine(musicRoot, "HomeDaily"), MediaSources.MusicFile(exe, GetMusicSourceFile()), "", true);
                     using (Process.Start(psi)) { }
                     return true;
                 }
@@ -1323,6 +1404,12 @@ namespace HuahuaToolboxV6
 
         public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon, string query, string title, string artist, bool autoPlay)
         {
+            return LaunchLxMusic(owner, baseDir, appIcon, query, title, artist, autoPlay, false);
+        }
+
+        /// <param name="foreground">用户点「洛雪播放」时为 true：洛雪窗口显示到前台，而不是藏在后台。</param>
+        public static NativeLaunchResult LaunchLxMusic(IWin32Window owner, string baseDir, Icon appIcon, string query, string title, string artist, bool autoPlay, bool foreground)
+        {
             string exe = RuntimeLinksStore.ResolveLxMusicExe(baseDir);
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
             {
@@ -1348,7 +1435,7 @@ namespace HuahuaToolboxV6
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "HuahuaToolbox",
                     "lx-music-data");
-                string sourceFile = GetMusicSourceFile();
+                string sourceFile = MediaSources.MusicFile(exe,GetMusicSourceFile());
                 Directory.CreateDirectory(playerDir);
                 Directory.CreateDirectory(dailyDir);
                 try { Directory.CreateDirectory(altDataDir); } catch { }
@@ -1363,6 +1450,16 @@ namespace HuahuaToolboxV6
                     searchQuery = string.IsNullOrEmpty(safeArtist)
                         ? safeTitle
                         : (safeTitle + " " + safeArtist).Trim();
+                }
+
+                if (string.IsNullOrEmpty(searchQuery))
+                {
+                    // 只是打开洛雪：清掉旧的播放请求（防止自动续播），已运行则直接显示窗口
+                    ClearStaleLxPlayRequests(playerDir, altDataDir);
+                    if (ShowLxWindowsForeground())
+                    {
+                        return new NativeLaunchResult { Ok = true, Path = exe, Error = "" };
+                    }
                 }
 
                 string deepLinkUrl = "";
@@ -1437,6 +1534,7 @@ namespace HuahuaToolboxV6
                     {
                         psi.Arguments = BuildLxMusicCliArgs(searchKeyword, deepLinkUrl);
                     }
+                    psi.CreateNoWindow = true;
                     ConfigureLxMusicEnv(psi, playerDir, dailyDir, sourceFile, searchKeyword, autoPlay);
 
                     using (Process launched = Process.Start(psi))
@@ -1454,8 +1552,7 @@ namespace HuahuaToolboxV6
                     TriggerLxMusicSchemeSearchPlay(currentSeq, exe, playerDir, dailyDir, sourceFile, searchQuery, safeTitle, safeArtist, autoPlay, 2800);
                 }
 
-                // 一键播放：洛雪只在后台播放，界面保持在花花工具箱
-                if (!string.IsNullOrEmpty(searchQuery))
+                if (!foreground && !string.IsNullOrEmpty(searchQuery))
                 {
                     IntPtr ownerHandle = owner != null ? owner.Handle : IntPtr.Zero;
                     HideLxWindowsInBackground(ownerHandle, wasRunning ? 4000 : 15000);
@@ -1562,51 +1659,209 @@ namespace HuahuaToolboxV6
         /// <summary>
         /// Original LX Music source manager dialog (10 built-in sources update + custom .js import).
         /// </summary>
-        private static int syncingMusic;
-        private static string rejectedHash = "";
-        // Only the official HTTPS host may supply a player plugin. Never accept a script from WebView messages.
-        public static async void SyncManagedMusic(IWin32Window owner, string session)
+        public static void ShowLxMusicSourceSettingsDialog(IWin32Window owner, Icon appIcon)
         {
-            if (string.IsNullOrWhiteSpace(session) || System.Threading.Interlocked.Exchange(ref syncingMusic,1)!=0) return;
-            try
+            using (var dialog = new Form())
             {
-                string path=Path.Combine(GetMusicDataRoot(),"managed-source.js");
-                string hash=File.Exists(path) ? MusicDigest(File.ReadAllBytes(path)) : "";
-                var request=(HttpWebRequest)WebRequest.Create("https://huahua-toolbox.duckdns.org/api/v1/media/music");
-                request.AllowAutoRedirect=false;
-                request.Headers[HttpRequestHeader.Authorization]="Bearer "+session;
-                if(hash.Length>0)request.Headers[HttpRequestHeader.IfNoneMatch]=hash;
-                using(var cancel=new System.Threading.CancellationTokenSource(18000))
-                using(cancel.Token.Register(request.Abort))
-                using(var response=(HttpWebResponse)await request.GetResponseAsync())
+                dialog.Text = "洛雪音乐 · 音源管理";
+                dialog.Size = new Size(550, 315);
+                dialog.StartPosition = FormStartPosition.CenterParent;
+                dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dialog.MinimizeBox = false;
+                dialog.MaximizeBox = false;
+                dialog.BackColor = Color.FromArgb(246, 250, 247);
+                dialog.Font = new Font("Microsoft YaHei UI", 9.5f);
+                if (appIcon != null) dialog.Icon = appIcon;
+
+                string sourceFile = GetMusicSourceFile();
+                string existsHint = File.Exists(sourceFile)
+                    ? ("当前已配置本机音源：" + sourceFile)
+                    : "当前使用洛雪内置默认音源，可一键拉取 10 种常用音源或导入自定义 .js 脚本。";
+
+                var info = new Label
                 {
-                    if(response.StatusCode==HttpStatusCode.NoContent){if(File.Exists(path))File.Delete(path);return;}
-                    if(response.StatusCode!=HttpStatusCode.OK || response.ContentLength>4194304)return;
-                    using(var stream=response.GetResponseStream())
-                    using(var bytes=new MemoryStream()){
-                        byte[] buf=new byte[16384];
-                        int n;
-                        while((n=await stream.ReadAsync(buf,0,buf.Length))>0){
-                            if(bytes.Length+n>4194304)return;
-                            bytes.Write(buf,0,n);
+                    Text = "已支持内置 10 种音源，失败自动尝试其他音源。\n配置更新后，退出洛雪音乐播放器并重新打开即可生效。\n" + existsHint,
+                    Location = new Point(24, 20),
+                    Size = new Size(490, 78),
+                    ForeColor = Color.FromArgb(44, 62, 52)
+                };
+
+                var importBtn = new Button
+                {
+                    Text = "📥 导入自定义洛雪音源脚本 (*.js)",
+                    Location = new Point(24, 112),
+                    Size = new Size(486, 44),
+                    BackColor = Color.White,
+                    ForeColor = Color.FromArgb(24, 86, 58),
+                    FlatStyle = FlatStyle.Flat,
+                    Cursor = Cursors.Hand
+                };
+                importBtn.FlatAppearance.BorderColor = Color.FromArgb(156, 202, 174);
+
+                var updateBtn = new Button
+                {
+                    Text = "🔄 一键更新仓库全部 10 种内置音源",
+                    Location = new Point(24, 172),
+                    Size = new Size(486, 44),
+                    BackColor = Color.FromArgb(24, 128, 80),
+                    ForeColor = Color.White,
+                    FlatStyle = FlatStyle.Flat,
+                    Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold),
+                    Cursor = Cursors.Hand
+                };
+                updateBtn.FlatAppearance.BorderSize = 0;
+
+                var tipLbl = new Label
+                {
+                    Text = "包含音源：changqing / flower / grass / huanyin / huibq / ikun / juhe / lx / qdy / sixyin",
+                    Location = new Point(24, 230),
+                    Size = new Size(490, 32),
+                    ForeColor = Color.FromArgb(100, 118, 108),
+                    Font = new Font("Microsoft YaHei UI", 8.5f)
+                };
+
+                bool busy = false;
+                updateBtn.Click += async delegate
+                {
+                    if (busy) return;
+                    busy = true;
+                    updateBtn.Enabled = false;
+                    importBtn.Enabled = false;
+                    try
+                    {
+                        info.Text = "⏳ 正在获取仓库全部 10 种音源，完成前保留原配置…";
+                        string[] names = new[]
+                        {
+                            "changqing", "flower", "grass", "huanyin", "huibq",
+                            "ikun", "juhe", "lx", "qdy", "sixyin"
+                        };
+
+                        var sourcesList = new List<Dictionary<string, object>>();
+                        int okCount = 0;
+                        foreach (string name in names)
+                        {
+                            string url = "https://raw.githubusercontent.com/pdone/lx-music-source/main/" + name + "/latest.js";
+                            string script = await DownloadTextWithTimeoutAsync(url, 25000);
+                            if (string.IsNullOrEmpty(script) || script.IndexOf("@name", StringComparison.Ordinal) < 0 || script.Length > 4 * 1024 * 1024)
+                            {
+                                throw new InvalidDataException(name + " 音源内容无效");
+                            }
+                            var item = new Dictionary<string, object>();
+                            item["id"] = name;
+                            item["name"] = name;
+                            item["script"] = script;
+                            sourcesList.Add(item);
+                            okCount++;
+                            if (!dialog.IsDisposed)
+                            {
+                                info.Text = string.Format(
+                                    CultureInfo.InvariantCulture,
+                                    "⏳ 正在获取仓库音源 ({0}/{1})：{2} …",
+                                    okCount, names.Length, name);
+                            }
                         }
-                        byte[] raw=bytes.ToArray();
-                        string digest=MusicDigest(raw);
-                        if(digest!=response.Headers["ETag"] || digest==hash || digest==rejectedHash)return;
-                        string text=new UTF8Encoding(false,true).GetString(raw);
-                        if(!text.Contains("@name")||!text.Contains("lx"))return;
-                        if(MessageBox.Show(owner,"站长发布了新的洛雪播放插件。插件将在本机洛雪播放器内运行，仅在信任发布者时允许。下次启动洛雪时生效。","花花工具箱",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){rejectedHash=digest;return;}
-                        await SaveMusicSourceAtomicallyAsync(path,text);
+
+                        var payload = new Dictionary<string, object>();
+                        payload["sources"] = sourcesList;
+                        var ser = new JavaScriptSerializer();
+                        ser.MaxJsonLength = 32 * 1024 * 1024;
+                        string data = ser.Serialize(payload);
+
+                        await SaveMusicSourceAtomicallyAsync(sourceFile, data);
+                        if (!dialog.IsDisposed)
+                        {
+                            info.Text = "✅ 10 种音源已全部更新保存！\n请退出洛雪音乐后重新打开，即可自动生效并在失败时智能切换。";
+                        }
                     }
-                }
+                    catch (Exception ex)
+                    {
+                        if (!dialog.IsDisposed)
+                        {
+                            info.Text = "⚠ 更新失败，原音源配置保持不变。";
+                            MessageBox.Show(dialog, ex.Message, "音源更新失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                    }
+                    finally
+                    {
+                        busy = false;
+                        if (!dialog.IsDisposed)
+                        {
+                            updateBtn.Enabled = true;
+                            importBtn.Enabled = true;
+                        }
+                    }
+                };
+
+                importBtn.Click += async delegate
+                {
+                    if (busy) return;
+                    using (var picker = new OpenFileDialog())
+                    {
+                        picker.Filter = "洛雪自定义音源 (*.js)|*.js";
+                        picker.Title = "选择要导入的洛雪音源脚本";
+                        if (picker.ShowDialog(dialog) != DialogResult.OK) return;
+
+                        busy = true;
+                        importBtn.Enabled = false;
+                        updateBtn.Enabled = false;
+                        try
+                        {
+                            string script = File.ReadAllText(picker.FileName, Encoding.UTF8);
+                            if (script.Length > 4 * 1024 * 1024 ||
+                                script.IndexOf("@name", StringComparison.Ordinal) < 0 ||
+                                script.IndexOf("lx", StringComparison.OrdinalIgnoreCase) < 0)
+                            {
+                                throw new InvalidDataException("请选择有效的洛雪音源脚本（需包含 @name 与 lx 标识，最大 4MB）。");
+                            }
+                            await SaveMusicSourceAtomicallyAsync(sourceFile, script);
+                            if (!dialog.IsDisposed)
+                            {
+                                info.Text = "✅ 自定义音源已保存到：" + sourceFile + "\n请关闭洛雪音乐后重新打开生效。";
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            if (!dialog.IsDisposed)
+                            {
+                                MessageBox.Show(dialog, "音源未保存：" + ex.Message, "音源设置", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            }
+                        }
+                        finally
+                        {
+                            busy = false;
+                            if (!dialog.IsDisposed)
+                            {
+                                importBtn.Enabled = true;
+                                updateBtn.Enabled = true;
+                            }
+                        }
+                    }
+                };
+
+                dialog.FormClosing += delegate(object s, FormClosingEventArgs e)
+                {
+                    if (busy) e.Cancel = true;
+                };
+
+                dialog.Controls.AddRange(new Control[] { info, importBtn, updateBtn, tipLbl });
+                dialog.ShowDialog(owner);
             }
-            catch(WebException ex){if(ex.Response!=null)ex.Response.Close();}
-            catch(Exception ex){Debug.WriteLine("Music sync: "+ex.GetType().Name);}
-            finally{System.Threading.Interlocked.Exchange(ref syncingMusic,0);}
         }
-        private static string MusicDigest(byte[] bytes){
-            using(var sha=System.Security.Cryptography.SHA256.Create()){
-                return ((char)34)+BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant()+((char)34);
+
+        private static async Task<string> DownloadTextWithTimeoutAsync(string url, int timeoutMs)
+        {
+            using (var wc = new WebClient())
+            {
+                wc.Encoding = Encoding.UTF8;
+                wc.Headers.Add("User-Agent", "HuahuaToolbox/6.0");
+                Task<string> dlTask = wc.DownloadStringTaskAsync(new Uri(url));
+                Task done = await Task.WhenAny(dlTask, Task.Delay(timeoutMs));
+                if (done != dlTask)
+                {
+                    try { wc.CancelAsync(); } catch { }
+                    throw new TimeoutException("下载超时：" + url);
+                }
+                return await dlTask;
             }
         }
 
@@ -2502,6 +2757,9 @@ namespace HuahuaToolboxV6
                 case "arcade":
                     description = "请选择单机怀旧游戏扩展包目录";
                     break;
+                case "drama-roughcut":
+                    description = "请选择语音识别粗剪包目录（需包含 roughcut.py、runtime、models）";
+                    break;
                 default:
                     return new FolderPickResult
                     {
@@ -2658,7 +2916,7 @@ namespace HuahuaToolboxV6
             var caps = new Dictionary<string, object>();
             caps["type"] = "native_capabilities";
             if (!string.IsNullOrEmpty(requestId)) caps["requestId"] = requestId;
-            caps["shellVersion"] = "6.9.8";
+            caps["shellVersion"] = "6.9.9";
             caps["nativeFileDialogsSupported"] = true;
             caps["codexHostSupported"] = true;
             caps["ttsHostSupported"] = true;
@@ -2679,7 +2937,7 @@ namespace HuahuaToolboxV6
             caps["yingceHostDetected"] = !string.IsNullOrEmpty(yingceHostPath);
             caps["ext831Detected"] = !string.IsNullOrEmpty(ext831Path);
             caps["ext831Path"] = ext831Path;
-            caps["filmExeDetected"] = !string.IsNullOrEmpty(filmExePath);
+            caps["filmExeDetected"] = !string.IsNullOrEmpty(filmExePath) || FilmBundle.IsAvailable;
             caps["filmExePath"] = filmExePath;
             caps["lxMusicDetected"] = !string.IsNullOrEmpty(lxMusicPath);
             caps["lxMusicPath"] = lxMusicPath;

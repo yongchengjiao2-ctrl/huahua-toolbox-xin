@@ -1,3 +1,4 @@
+import { chatFlag, changeLobby, markAllChatsRead } from "./store";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Check,
@@ -11,11 +12,10 @@ import {
   UserCheck,
   UserPlus,
   Users,
-  Wifi,
   X,
 } from "lucide-react";
 import { api, errMsg, qs } from "@/core/api";
-import { authMediaUrl, effectiveUserId, useConn } from "@/core/conn";
+import { chatMediaUrl, chatUser, chatUserId, useConn } from "@/core/conn";
 import { clsx, copyText, fmtRelative } from "@/core/format";
 import { Avatar, Badge, Button, IconButton, Spinner, confirm, toast } from "@/ui";
 import { useChatStore } from "./store";
@@ -30,7 +30,7 @@ interface ChannelSidebarProps {
 }
 
 function sourceLabel(src?: string): string {
-  if (src === "lan") return "局域网发现";
+  if (src === "lan") return "附近的人";
   if (src === "friend_code") return "好友号";
   return "账号搜索";
 }
@@ -66,8 +66,6 @@ export function ChannelSidebar({
   const friends = useChatStore((s) => s.friends);
   const incomingRequests = useChatStore((s) => s.incomingRequests);
   const outgoingRequests = useChatStore((s) => s.outgoingRequests);
-  const lanPeers = useChatStore((s) => s.lanPeers);
-  const lanStatus = useChatStore((s) => s.lanStatus);
   const loadingLan = useChatStore((s) => s.loadingLan);
   const activeChannelId = useChatStore((s) => s.activeChannelId);
 
@@ -77,14 +75,14 @@ export function ChannelSidebar({
   const openDialog = useChatStore((s) => s.openDialog);
   const refreshFriends = useChatStore((s) => s.refreshFriends);
   const refreshFriendRequests = useChatStore((s) => s.refreshFriendRequests);
-  const refreshLanPeers = useChatStore((s) => s.refreshLanPeers);
   const searchUsers = useChatStore((s) => s.searchUsers);
   const sendFriendRequest = useChatStore((s) => s.sendFriendRequest);
   const respondFriendRequest = useChatStore((s) => s.respondFriendRequest);
   const removeFriend = useChatStore((s) => s.removeFriend);
 
-  const connUser = useConn((s) => s.user);
-  const myId = effectiveUserId();
+  const connUserLocal = useConn((s) => s.user);
+  const connUser = chatUser() || connUserLocal;
+  const myId = chatUserId();
   const myFriendCode = connUser?.friendCode || "";
 
   useEffect(() => {
@@ -149,9 +147,8 @@ export function ChannelSidebar({
   // 切换页签时按需刷新最新数据
   useEffect(() => {
     if (paneTab === "friends") void refreshFriends();
-    else if (paneTab === "lan") void refreshLanPeers();
     else if (paneTab === "requests") void refreshFriendRequests();
-  }, [paneTab, refreshFriends, refreshLanPeers, refreshFriendRequests]);
+  }, [paneTab, refreshFriends, refreshFriendRequests]);
 
   const channelNameById = useMemo(() => {
     const m = new Map<string, string>();
@@ -168,8 +165,10 @@ export function ChannelSidebar({
       (ch.id || "").toLowerCase().includes(q);
 
     return channels.filter(matchCh).sort((a, b) => {
-      const aUnread = Number(a.unreadCount || 0) > 0 ? 1 : 0;
-      const bUnread = Number(b.unreadCount || 0) > 0 ? 1 : 0;
+      const priority = Number(chatFlag(b.id, "pinned")) - Number(chatFlag(a.id, "pinned"));
+      if (priority) return priority;
+      const aUnread = !chatFlag(a.id,"muted") && Number(a.unreadCount || 0) > 0 ? 1 : 0;
+      const bUnread = !chatFlag(b.id,"muted") && Number(b.unreadCount || 0) > 0 ? 1 : 0;
       if (aUnread !== bUnread) return bUnread - aUnread;
       return String(b.lastMessageAt || "").localeCompare(String(a.lastMessageAt || ""));
     });
@@ -271,7 +270,6 @@ export function ChannelSidebar({
   const tabs: Array<{ id: ChatPaneTab; label: string; badge?: number }> = [
     { id: "chats", label: "消息" },
     { id: "friends", label: "好友", badge: friends.length > 0 ? friends.length : undefined },
-    { id: "lan", label: "局域网", badge: lanPeers.length > 0 ? lanPeers.length : undefined },
     { id: "requests", label: "申请", badge: pendingIncomingCount > 0 ? pendingIncomingCount : undefined },
   ];
 
@@ -384,7 +382,7 @@ export function ChannelSidebar({
         )}
       </div>
 
-      {/* 4 页签导航：消息 | 好友 | 局域网 | 申请 */}
+      {/* 页签：消息 | 好友 | 申请 */}
       {onChangePaneTab && (
         <div className="wx-pane-tabs" role="tablist" aria-label="聊天通讯栏">
           {tabs.map((t) => {
@@ -412,13 +410,17 @@ export function ChannelSidebar({
       )}
 
       <div className="wx-list-scroll">
+        {paneTab === "chats" && channels.some(ch => ch.unreadCount) &&
+          <button className="wx-rejoin" onClick={() => void markAllChatsRead()}>全部标为已读</button>}
+        {paneTab === "chats" && !channels.some(c => c.id === "group:all") &&
+          <button className="wx-rejoin" onClick={() => void changeLobby(true)}>＋ 加入花花公共大厅</button>}
         {/* ==================== 1. 消息（好友私聊 + 我的群聊） ==================== */}
         {paneTab === "chats" &&
           (orderedChannels.length === 0 ? (
             <div className="wx-list-empty">
               <div>暂无聊天会话</div>
               <div className="hh-xs hh-subtle" style={{ marginTop: 6 }}>
-                去「好友」或「局域网」添加好友，或点击右上角「＋」发起群聊
+                去「好友」里搜索添加，或点「＋」建群
               </div>
             </div>
           ) : (
@@ -426,12 +428,12 @@ export function ChannelSidebar({
               const active = ch.id === activeChannelId;
               const isDM = ch.kind === "direct";
               const isAllGroup = ch.kind === "group";
-              const unreadCnt = Number(ch.unreadCount || 0);
+              const unreadCnt = chatFlag(ch.id,"muted") ? 0 : Number(ch.unreadCount || 0);
               const peer = isDM
                 ? friends.find((f) => ch.peerUserId === f.userId || ch.id.includes(f.userId)) ||
                   contacts.find((c) => ch.id.includes(c.userId) && c.userId !== myId)
                 : undefined;
-              const avSrc = peer?.avatarUrl ? authMediaUrl(peer.avatarUrl) : undefined;
+              const avSrc = peer?.avatarUrl ? chatMediaUrl(peer.avatarUrl) : undefined;
               const preview =
                 ch.lastPreview ||
                 (isDM
@@ -465,10 +467,12 @@ export function ChannelSidebar({
                   <span className="wx-conv__body">
                     <span className="wx-conv__row1">
                       <span className="wx-conv__name hh-ellipsis">{ch.name}</span>
+                      {chatFlag(ch.id,"pinned") && <span className="hh-xs hh-accent">置顶</span>}
+                      {chatFlag(ch.id,"muted") && <span className="hh-xs hh-subtle">免打扰</span>}
                       {timeStr && <span className="wx-conv__time">{timeStr}</span>}
                     </span>
                     <span className="wx-conv__row2 hh-ellipsis">
-                      {ch.hasMentionUnread && <span className="wx-conv__mention">[有人@我] </span>}
+                      {!chatFlag(ch.id,"muted") && ch.hasMentionUnread && <span className="wx-conv__mention">[有人@我] </span>}
                       {preview}
                     </span>
                   </span>
@@ -538,7 +542,7 @@ export function ChannelSidebar({
                       <span className="wx-conv__av">
                         <Avatar
                           name={u.displayName || u.username}
-                          src={u.avatarUrl ? authMediaUrl(u.avatarUrl) : undefined}
+                          src={u.avatarUrl ? chatMediaUrl(u.avatarUrl) : undefined}
                           size={34}
                           square
                         />
@@ -600,13 +604,13 @@ export function ChannelSidebar({
                 <div className="wx-list-empty">
                   <div>还没有添加好友</div>
                   <div className="hh-xs hh-subtle" style={{ marginTop: 6 }}>
-                    在上方搜索账号/好友号，或去「局域网」页签发现身边的花花用户
+                    在上方输入好友号或账号搜索添加
                   </div>
                 </div>
               ) : (
                 filteredFriends.map((f) => {
                   const label = f.remark || f.displayName || f.username;
-                  const avSrc = f.avatarUrl ? authMediaUrl(f.avatarUrl) : undefined;
+                  const avSrc = f.avatarUrl ? chatMediaUrl(f.avatarUrl) : undefined;
                   return (
                     <div key={f.userId} className="wx-friend-row">
                       <button
@@ -646,85 +650,6 @@ export function ChannelSidebar({
           </div>
         )}
 
-        {/* ==================== 3. 局域网发现 ==================== */}
-        {paneTab === "lan" && (
-          <div className="wx-friend-pane">
-            <div className="wx-lan-head">
-              <div className="hh-row hh-gap-1" style={{ minWidth: 0 }}>
-                <Wifi size={14} style={{ color: lanStatus?.running ? "var(--wx-green)" : "var(--text-3)", flexShrink: 0 }} />
-                <span className="hh-xs hh-strong hh-ellipsis">
-                  {lanStatus?.running ? `局域网在线发现 (UDP :${lanStatus.port})` : "局域网用户发现"}
-                </span>
-              </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<RefreshCw size={12} />}
-                loading={loadingLan}
-                onClick={() => void refreshLanPeers()}
-              >
-                刷新
-              </Button>
-            </div>
-
-            {lanStatus?.notice && (
-              <div className={clsx("wx-lan-notice", lanStatus.degraded && "wx-lan-notice--warn")}>
-                {lanStatus.notice}
-              </div>
-            )}
-
-            {loadingLan && lanPeers.length === 0 ? (
-              <div className="wx-list-empty">
-                <Spinner /> 正在扫描局域网在线的花花用户…
-              </div>
-            ) : lanPeers.length === 0 ? (
-              <div className="wx-list-empty">
-                <div>暂未发现同一局域网下的其他在线用户</div>
-                <div className="hh-xs hh-subtle" style={{ marginTop: 6 }}>
-                  请确认对方也已打开花花工具箱并接入同一 Wi‑Fi / 局域网，点击右上角「刷新」重试
-                </div>
-              </div>
-            ) : (
-              lanPeers.map((p) => {
-                const name = p.displayName || p.username || p.userId;
-                return (
-                  <div key={p.userId} className="wx-peer-card">
-                    <span className="wx-conv__av">
-                      <Avatar name={name} src={p.avatarUrl ? authMediaUrl(p.avatarUrl) : undefined} size={36} square />
-                      <span className="wx-av-online" />
-                    </span>
-                    <div className="wx-conv__body">
-                      <div className="wx-conv__name hh-ellipsis">{name}</div>
-                      <div className="wx-conv__row2 hh-ellipsis">
-                        {p.lanIp}
-                        {p.friendCode ? ` · ${p.friendCode}` : ""}
-                      </div>
-                    </div>
-                    {p.isFriend ? (
-                      <Button size="sm" variant="soft" onClick={() => handleOpenDM(p.userId)}>
-                        私聊
-                      </Button>
-                    ) : p.requestPending || p.requestStatus === "pending_outgoing" ? (
-                      <Badge tone="neutral">已申请</Badge>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        icon={<UserPlus size={12} />}
-                        loading={sendingToId === p.userId}
-                        onClick={() => void handleAddFriend({ targetUserId: p.userId, source: "lan" })}
-                      >
-                        加好友
-                      </Button>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        )}
-
-        {/* ==================== 4. 好友申请（收到 & 发出） ==================== */}
         {paneTab === "requests" && (
           <div className="wx-friend-pane">
             <div className="wx-subsec">
@@ -744,7 +669,7 @@ export function ChannelSidebar({
                     <div className="hh-row hh-gap-2" style={{ alignItems: "flex-start" }}>
                       <Avatar
                         name={req.fromName || req.fromUserId}
-                        src={req.fromAvatar ? authMediaUrl(req.fromAvatar) : undefined}
+                        src={req.fromAvatar ? chatMediaUrl(req.fromAvatar) : undefined}
                         size={36}
                         square
                       />

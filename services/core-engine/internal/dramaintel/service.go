@@ -354,6 +354,11 @@ func (s *Service) QueryMusic(q MusicQuery) MusicResponse {
 
 	win := resolveSnapshotWindow(s.sortedSnapshotsCopy(), q.Period, strings.TrimSpace(q.Date))
 	allMusic := aggregateMusic(win, q.Period)
+	if q.RealOnly {
+		allMusic = libraryMusic(allMusic)
+		q.SortBy = "rank"
+		q.SortDir = ""
+	}
 	filtered := FilterAndSortMusic(allMusic, q)
 
 	return MusicResponse{

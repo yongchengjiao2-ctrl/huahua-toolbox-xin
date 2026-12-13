@@ -52,7 +52,7 @@ import (
 )
 
 // buildVersion is injected at compile time via -ldflags "-X main.buildVersion=..."
-var buildVersion = "6.9.8"
+var buildVersion = "6.9.9"
 
 type ctxKey int
 
@@ -366,6 +366,8 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	chatSvc, err := chat.NewServiceWithConfig(chat.Config{
 		DataDir: cfg.DataDir,
 		Mode:    mode,
+		// 服务器默认只中转聊天、不保存聊天内容；HUAHUA_CHAT_SERVER_PERSIST=1 可恢复旧的服务器存档行为。
+		RelayOnly: mode == "server" && strings.TrimSpace(os.Getenv("HUAHUA_CHAT_SERVER_PERSIST")) != "1",
 		UserDirectory: func() []chat.UserDirectoryItem {
 			users := authSvc.ListUsers()
 			items := make([]chat.UserDirectoryItem, 0, len(users))
@@ -413,6 +415,10 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		return nil, fmt.Errorf("init runtimehub manager: %w", err)
 	}
 	runtimehub.SetDefaultManager(rtMgr)
+	// 安装向导勾选的配套组件（数据目录下 runtime-install-queue.json）：首次启动时自动开始下载
+	if mode == "local" && flag.Lookup("test.v") == nil {
+		go rtMgr.ConsumeInstallerQueue(filepath.Join(cfg.DataDir, runtimehub.InstallerQueueFile))
+	}
 
 	// R3: Real Local TTS Runtime Manager (Index-TTS2 7860 + VoxCPM2 8808 + GPU VRAM cooperation + Gradio bridge)
 	ttsMgr := ttsruntime.NewManager(ttsruntime.Options{
@@ -428,6 +434,8 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	}
 
 	editSvc, err := editing.NewService(editing.Config{
+		ExtractDialogue:    creation.RoughCutDialogues,
+		DecodeScript:       creation.DecodeScriptBytes,
 		DataDir:            cfg.DataDir,
 		Mode:               mode,
 		WorkspaceConfigDir: configDir,
@@ -726,7 +734,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	})
 
 	mux.HandleFunc("/api/v1/auth/register", func(w http.ResponseWriter, r *http.Request) {
-		if mode == "server" {
+		if mode == "server" && !serverDirectRegisterForTests {
 			writeErr(w, 410, "请前往官网完成邮箱验证注册")
 			return
 		}
@@ -2073,10 +2081,32 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	// =========================================================================
 	// 7. Instant Chat 2.0: Strict ACL Channels, Rich Media, Dice & WebSocket
 	// =========================================================================
+	mux.HandleFunc("/api/v1/chat/lobby", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, 405, "POST required")
+			return
+		}
+		var req struct {
+			Joined *bool `json:"joined"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Joined == nil {
+			writeErr(w, 400, "请选择加入或退出大厅")
+			return
+		}
+		actor := chatActor(r, mode, "", "", "")
+		if err := chatSvc.SetLobbyJoined(actor, *req.Joined); err != nil {
+			writeChatErr(w, err)
+			return
+		}
+		if *req.Joined {
+			_, _ = chatSvc.MarkRead(actor, "group:all", 0)
+		}
+		writeJSON(w, 200, map[string]any{"ok": true})
+	})
 	mux.HandleFunc("/api/v1/chat/channels", func(w http.ResponseWriter, r *http.Request) {
 		actor := chatActor(r, mode, "", "", "")
 		writeJSON(w, http.StatusOK, map[string]any{
-			"channels": chatSvc.ChannelsForActor(actor),
+			"channels": chatSvc.ChannelsForActor(actor), "lobbyMembership": true,
 			"contacts": chatSvc.Contacts(),
 			"profile":  chatSvc.GetProfile(actor),
 		})
@@ -2487,10 +2517,18 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 
 	registerEditingRoutes(mux, editSvc, licEng, mode)
 	registerM5Routes(mux, mode, editSvc, studioSvc, a831Svc, createSvc, ecoSvc, collabHub, licEng)
+	registerDramaDailyRoutes(mux)
+	startDramaDailyCollector(context.Background(), cfg.DataDir, studioSvc)
 	registerM7Routes(mux, mode, authSvc, memberEngine, licEng, siteAdminSvc, portalSvc.NeedsEmail)
 	registerM8Routes(mux, mode, chatSvc, studioSvc, a831Svc, ecoSvc, licEng)
 	registerM28Routes(mux, mode, authSvc, chatSvc, syncUserToChatAndLAN)
+	registerChatArchiveRoutes(mux, mode, cfg.DataDir, authSvc)
+	registerCloudBridgeRoutes(mux, mode, authSvc, func(u *auth.UserAccount) {
+		memberEngine.EnsureUserAccount(u.ID, u.DisplayName)
+		syncUserToChatAndLAN(u, true)
+	})
 	registerV64Routes(mux, mode, editSvc, studioSvc, memberEngine)
+	videoDataDir = cfg.DataDir
 	registerV65Routes(mux, mode, editSvc)
 
 	// Shared dual-mode auth helpers for modular sub-engines (M10 / M13B / M14 / M17 / M18)
@@ -3786,6 +3824,7 @@ func isPublicRoute(path string) bool {
 		"/api/v1/portal/auth/google/callback",
 		"/api/v1/portal/auth/google/onetap",
 		"/api/v1/portal/auth/oauth/exchange",
+		"/api/v1/portal/auth/oauth/poll", // 桌面端 Google 登录：客户端还没有令牌，靠一次性随机键取回结果
 		"/api/v1/portal/pay/catalog",
 		"/api/v1/portal/pay/create",
 		"/api/v1/portal/pay/order",

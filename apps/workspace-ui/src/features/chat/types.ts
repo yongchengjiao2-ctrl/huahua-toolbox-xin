@@ -139,7 +139,7 @@ export interface LANDiscoveryStatus {
   lastError?: string;
 }
 
-export type ChatPaneTab = "chats" | "friends" | "lan" | "requests";
+export type ChatPaneTab = "chats" | "friends" | "requests";
 
 export interface StickerItem {
   id: string;

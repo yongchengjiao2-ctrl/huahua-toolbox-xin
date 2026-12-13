@@ -128,15 +128,16 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 			return
 		}
 		var req struct {
-			Variant string `json:"variant"`
-			Cancel  bool   `json:"cancel"`
+			Variant   string `json:"variant"`
+			TargetDir string `json:"targetDir"`
+			Cancel    bool   `json:"cancel"`
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&req)
 		if req.Cancel {
 			writeJSONResp(w, http.StatusOK, s.CancelVSRInstall())
 			return
 		}
-		st, err := s.StartVSRInstall(req.Variant)
+		st, err := s.StartVSRInstall(req.Variant, req.TargetDir)
 		if err != nil {
 			writeCreationErr(w, err)
 			return
@@ -146,6 +147,32 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 
 	mux.HandleFunc("/api/v1/creation/vsr/install/status", wrap(func(w http.ResponseWriter, r *http.Request) {
 		writeJSONResp(w, http.StatusOK, s.VSRInstallState())
+	}))
+
+	mux.HandleFunc("/api/v1/creation/vsr/run", wrap(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSONResp(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+			return
+		}
+		var req VSRRunRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 512<<10)).Decode(&req); err != nil {
+			writeJSONResp(w, http.StatusBadRequest, map[string]any{"error": "请求格式无效"})
+			return
+		}
+		job, err := s.StartVSRJob(req)
+		if err != nil {
+			writeCreationErr(w, err)
+			return
+		}
+		writeJSONResp(w, http.StatusOK, map[string]any{"job": job})
+	}))
+
+	mux.HandleFunc("/api/v1/creation/vsr/job", wrap(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete || (r.Method == http.MethodPost && r.URL.Query().Get("cancel") == "1") {
+			writeJSONResp(w, http.StatusOK, map[string]any{"job": s.CancelVSRJob()})
+			return
+		}
+		writeJSONResp(w, http.StatusOK, map[string]any{"job": s.VSRJobState()})
 	}))
 
 	mux.HandleFunc("/api/v1/creation/vsr/presets", wrap(func(w http.ResponseWriter, r *http.Request) {
@@ -867,6 +894,8 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 			Title     string `json:"title"`
 			InputText string `json:"inputText"`
 			FilePath  string `json:"filePath,omitempty"`
+			Lang      string `json:"lang,omitempty"`
+			MaxLen    int    `json:"maxLen,omitempty"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&req); err != nil {
 			writeJSONResp(w, http.StatusBadRequest, map[string]any{"error": "剧本提取请求格式无效"})
@@ -891,7 +920,7 @@ func (s *Service) RegisterWave2CreationRoutes(mux *http.ServeMux, authWrap func(
 				title = ft
 			}
 		}
-		res, err := ExtractCopywritingFull(title, text)
+		res, err := ExtractCopywritingWithOptions(title, text, CopywritingOptions{Lang: req.Lang, MaxLen: req.MaxLen})
 		if err != nil {
 			writeCreationErr(w, err)
 			return

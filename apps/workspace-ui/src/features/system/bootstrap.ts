@@ -207,10 +207,6 @@ async function runStartupAutoUpdateCheck() {
     ) {
       startupUpdateNotifiedVersion = checked.release.version;
       useUi.getState().openSheet("check-update");
-      toast.info(`发现花花工具箱新版本 v${checked.release.version}，点击「立即一键更新」即可自动下载并重启进入新版。`, {
-        title: `发现新版本 v${checked.release.version}`,
-        duration: 9000,
-      });
     }
   } catch {
     /* silent background check */

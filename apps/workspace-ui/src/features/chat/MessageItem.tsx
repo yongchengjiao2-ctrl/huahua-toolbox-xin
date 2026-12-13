@@ -8,7 +8,7 @@ import {
   Pause,
   Play,
 } from "lucide-react";
-import { authMediaUrl, effectiveUserId } from "@/core/conn";
+import { chatMediaUrl, chatUserId } from "@/core/conn";
 import { clsx } from "@/core/format";
 import { Avatar, Badge } from "@/ui";
 import { DiceFaceSvg } from "./DiceSvg";
@@ -57,7 +57,7 @@ export const MessageItem = memo(function MessageItem({
   const toggleVoicePlay = useChatStore((s) => s.toggleVoicePlay);
   const toggleVoiceTranscript = useChatStore((s) => s.toggleVoiceTranscript);
 
-  const myId = effectiveUserId();
+  const myId = chatUserId();
   const mine = m.senderId === myId;
   const tokens = useMemo(() => tokenizeText(m.text || ""), [m.text]);
 
@@ -76,8 +76,8 @@ export const MessageItem = memo(function MessageItem({
     );
   }
 
-  const avatarSrc = m.avatarUrl ? authMediaUrl(m.avatarUrl) : undefined;
-  const mediaUrl = m.mediaUrl ? authMediaUrl(m.mediaUrl) : "";
+  const avatarSrc = m.avatarUrl ? chatMediaUrl(m.avatarUrl) : undefined;
+  const mediaUrl = m.mediaUrl ? chatMediaUrl(m.mediaUrl) : "";
   const quoteId = replyTargetId(m);
   const isMentionedMe = !mine && mentionsMe(m, myId);
 
@@ -272,14 +272,13 @@ export const MessageItem = memo(function MessageItem({
             <span className="hh-chat-voice-sec hh-num">{secs}″</span>
           </div>
           <div className="hh-chat-voice-foot">
-            <span className="hh-xs hh-subtle">按需加载音频流</span>
             <button
               type="button"
               className="hh-chat-voice-trans-btn"
               onClick={() => toggleVoiceTranscript(m.id)}
             >
               {transcriptExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-              <span>{transcriptExpanded ? "收起语音转文字" : "展开语音转文字"}</span>
+              <span>{transcriptExpanded ? "收起文字" : "转文字"}</span>
             </button>
           </div>
           {transcriptExpanded && (

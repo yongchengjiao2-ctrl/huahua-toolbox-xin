@@ -6,21 +6,21 @@ import (
 )
 
 var (
-	ErrMessageNotFound       = errors.New("消息不存在")
-	ErrRecallForbidden       = errors.New("无权撤回他人消息：仅发送者本人或管理员可撤回")
-	ErrRecallExpired         = errors.New("发送超过3分钟，无法撤回")
-	ErrChannelForbidden      = errors.New("无权访问该聊天频道或私密会话")
-	ErrChannelNotFound       = errors.New("聊天频道或群聊不存在")
-	ErrGroupManageForbidden  = errors.New("无权管理该自定义群聊成员或名称")
-	ErrMentionAllForbidden   = errors.New("仅管理员或群主可发送 @全员 提醒")
-	ErrDiceOverrideForbidden = errors.New("仅管理员可设置骰子点数预设")
-	ErrDiceInvalidValue      = errors.New("骰子点数必须在 1 到 6 之间")
-	ErrDiceDirectForbidden   = errors.New("骰子只能在群聊中使用，私聊不支持掷骰子")
-	ErrDiceSpoofForbidden    = errors.New("骰子结果由服务端防作弊随机生成，不能手动伪造发送")
-	ErrMediaInvalid          = errors.New("不支持或存在安全风险的多媒体附件格式")
-	ErrMediaTooLarge         = errors.New("多媒体附件超过 32MB 大小上限")
-	ErrMediaNotFound         = errors.New("多媒体附件不存在")
-	ErrMediaForbidden        = errors.New("无权访问该私密会话的多媒体附件")
+	ErrMessageNotFound        = errors.New("消息不存在")
+	ErrRecallForbidden        = errors.New("无权撤回他人消息：仅发送者本人或管理员可撤回")
+	ErrRecallExpired          = errors.New("发送超过3分钟，无法撤回")
+	ErrChannelForbidden       = errors.New("无权访问该聊天频道或私密会话")
+	ErrChannelNotFound        = errors.New("聊天频道或群聊不存在")
+	ErrGroupManageForbidden   = errors.New("无权管理该自定义群聊成员或名称")
+	ErrMentionAllForbidden    = errors.New("仅管理员或群主可发送 @全员 提醒")
+	ErrDiceOverrideForbidden  = errors.New("仅管理员可设置骰子点数预设")
+	ErrDiceInvalidValue       = errors.New("骰子点数必须在 1 到 6 之间")
+	ErrDiceDirectForbidden    = errors.New("骰子只能在群聊中使用，私聊不支持掷骰子")
+	ErrDiceSpoofForbidden     = errors.New("骰子结果由服务端防作弊随机生成，不能手动伪造发送")
+	ErrMediaInvalid           = errors.New("不支持或存在安全风险的多媒体附件格式")
+	ErrMediaTooLarge          = errors.New("多媒体附件超过 32MB 大小上限")
+	ErrMediaNotFound          = errors.New("多媒体附件不存在")
+	ErrMediaForbidden         = errors.New("无权访问该私密会话的多媒体附件")
 	ErrStickerInvalid         = errors.New("不支持的表情图片格式或文件头魔数/尺寸校验未通过")
 	ErrStickerTooLarge        = errors.New("表情图片超过 20MB 大小上限")
 	ErrStickerNotFound        = errors.New("表情图片不存在")
@@ -64,6 +64,8 @@ type Config struct {
 	AllowMemberMentionAll bool
 	UserDirectory         func() []UserDirectoryItem
 	LANConfig             *LANDiscoveryConfig
+	// RelayOnly：服务器只中转聊天，不把聊天内容写入磁盘（仅 server 模式生效）。
+	RelayOnly bool
 }
 
 type ReplyPreview struct {

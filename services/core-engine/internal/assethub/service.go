@@ -32,6 +32,8 @@ type persistedAssetStore struct {
 	Assets        []*MediaAsset                `json:"assets"`
 	LikesByAsset  map[string]map[string]bool   `json:"likesByAsset,omitempty"`
 	SavedByAsset  map[string]map[string]string `json:"savedByAsset,omitempty"` // assetId -> userId -> local folder path
+	// CountsReset 已清掉旧版本内置素材的虚构计数
+	CountsReset bool `json:"countsReset,omitempty"`
 }
 
 // Service manages the shared & local Image/Voice Asset Hub, real media storage,
@@ -45,6 +47,7 @@ type Service struct {
 	yingceAssetsDirs   []string
 	assets             map[string]*MediaAsset
 	likesByAsset       map[string]map[string]bool
+	countsReset        bool
 	savedByAsset       map[string]map[string]string
 	initialized        bool
 	onImportToRoom     OnImportToRoomFunc
@@ -85,6 +88,7 @@ func NewService(dataDir string) (*Service, error) {
 			return nil, fmt.Errorf("persist seeded assethub store: %w", err)
 		}
 	}
+	s.resetLegacySeedCounts()
 
 	return s, nil
 }
@@ -1386,6 +1390,7 @@ func (s *Service) loadFromDisk() error {
 		return fmt.Errorf("decode assethub store: %w", err)
 	}
 	s.initialized = doc.Initialized
+	s.countsReset = doc.CountsReset
 	if strings.TrimSpace(doc.LocalVaultDir) != "" {
 		s.localVaultDir = strings.TrimSpace(doc.LocalVaultDir)
 	}
@@ -1421,6 +1426,7 @@ func (s *Service) persistLocked() error {
 		Assets:        list,
 		LikesByAsset:  s.likesByAsset,
 		SavedByAsset:  s.savedByAsset,
+		CountsReset:   s.countsReset,
 	}
 	raw, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -1469,9 +1475,9 @@ func (s *Service) seedBuiltInAssetsLocked() error {
 			mimeType:  "image/png",
 			data:      generateStarterArtworkPNG("character", 960, 600),
 			roleLabel: "三视图色卡",
-			likes:     128,
-			downloads: 94,
-			imports:   216,
+			likes:     0,
+			downloads: 0,
+			imports:   0,
 		},
 		{
 			id:        "builtin_asset_img_scene_cyberrain",
@@ -1487,9 +1493,9 @@ func (s *Service) seedBuiltInAssetsLocked() error {
 			mimeType:  "image/png",
 			data:      generateStarterArtworkPNG("scene", 960, 600),
 			roleLabel: "主场景氛围",
-			likes:     96,
-			downloads: 72,
-			imports:   164,
+			likes:     0,
+			downloads: 0,
+			imports:   0,
 		},
 		{
 			id:       "builtin_asset_voice_narrator_warm",
@@ -1512,9 +1518,9 @@ func (s *Service) seedBuiltInAssetsLocked() error {
 			mimeType:  "audio/wav",
 			data:      generateStarterWAV("voice", 3.6),
 			roleLabel: "参考干声",
-			likes:     154,
-			downloads: 118,
-			imports:   242,
+			likes:     0,
+			downloads: 0,
+			imports:   0,
 		},
 		{
 			id:       "builtin_asset_voice_sfx_suspense",
@@ -1537,9 +1543,9 @@ func (s *Service) seedBuiltInAssetsLocked() error {
 			mimeType:  "audio/wav",
 			data:      generateStarterWAV("sfx", 2.4),
 			roleLabel: "转场音效",
-			likes:     89,
-			downloads: 83,
-			imports:   147,
+			likes:     0,
+			downloads: 0,
+			imports:   0,
 		},
 	}
 

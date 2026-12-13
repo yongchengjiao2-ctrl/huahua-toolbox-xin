@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { api, errMsg, qs } from "@/core/api";
-import { apiBase, authMediaUrl, effectiveUserId, useConn } from "@/core/conn";
-import { postDesktopShellMessage } from "@/core/desktop";
+import { passwordChangePending, STORAGE_CONN_KEY, chatMediaUrl, chatEndpoint, chatNeedsCloudLogin, chatUser, chatUserId, useConn } from "@/core/conn";
+import { archiveMessages, archiveQuery, archiveRecall, mergeMessages } from "./chatArchive";
+import { isInDesktopShell, openStandaloneChat, postDesktopShellMessage } from "@/core/desktop";
 import { createSocket } from "@/core/hooks";
 import { usePrefs } from "@/core/prefs";
 import { navigate, useRoute } from "@/core/router";
@@ -9,6 +10,7 @@ import { useSession } from "@/core/session";
 import { useUi } from "@/core/ui-store";
 import { useWindows } from "@/core/window";
 import { toast } from "@/ui";
+import { setChatBannerOpenHandler, useChatNotifier } from "./ChatNotifier";
 import type {
   ChatChannel,
   ChatDialog,
@@ -47,6 +49,7 @@ interface ChatStore {
   hasMention: boolean;
 
   /** 会话、联系人与个人名片 */
+  lobbyMembership: boolean;
   channels: ChatChannel[];
   contacts: ChatProfile[];
   selfProfile: ChatProfile | null;
@@ -219,10 +222,117 @@ export function isActivelyReadingChannel(channelId: string): boolean {
   return false;
 }
 
+type ChatFlag = "muted" | "pinned" | "left";
+function chatKey() {
+  return "hh.chat." + JSON.stringify([chatEndpoint().base, chatUserId()]) + ".";
+}
+
+export function chatFlag(id: string, flag: ChatFlag) {
+  try { return localStorage.getItem(chatKey() + flag + id) === "1"; }
+  catch { return false; }
+}
+
+function writeFlag(id: string, flag: ChatFlag, enabled: boolean) {
+  const key = chatKey() + flag + id;
+  if (enabled) localStorage.setItem(key, "1");
+  else localStorage.removeItem(key);
+}
+
+export function toggleChatFlag(id: string, flag: "pinned" | "muted") {
+  try {
+    writeFlag(id, flag, !chatFlag(id, flag));
+    const channels = [...useChatStore.getState().channels];
+    const totals = summarizeUnreads(channels);
+    useChatStore.setState({ channels, ...totals });
+    syncAttentionClear(totals.unread);
+  } catch { toast.error("无法保存会话设置"); }
+}
+
+export async function changeLobby(joined: boolean) {
+  const st = useChatStore.getState();
+  try {
+    if (st.lobbyMembership) {
+      const result = await api.post("/api/v1/chat/lobby", { joined });
+      if (!(result as {ok?: boolean})?.ok) throw new Error("大厅成员状态未更新");
+    }
+    writeFlag("group:all", "left", !joined);
+    await st.bootstrap({preferredChannelId: joined ? "group:all" : undefined});
+    const id = useChatStore.getState().activeChannelId;
+    if (id) await st.switchChannel(id);
+    if (joined && !st.lobbyMembership) await st.markChannelRead("group:all");
+  } catch (err) { toast.error(errMsg(err)); }
+}
+
+// 仅比对服务器序号。历史归档可能来自服务器重启前，不能用它推进当前游标。
+function newestVisibleSeq(messages: ChatMessage[], channel?: ChatChannel) {
+  const ceiling = channel?.lastSeqId || Infinity;
+  return messages.reduce((seq, msg) => msg.seqId <= ceiling ? Math.max(seq, msg.seqId) : seq, 0);
+}
+
+let refreshingBadges = false;
+export async function refreshChatBadges() {
+  const state = useChatStore.getState();
+  if (refreshingBadges || !state.bootstrapped || !useConn.getState().token || chatNeedsCloudLogin()) return;
+  refreshingBadges = true;
+  const token = chatEndpoint().token;
+  try {
+    const data = await api<{channels?: ChatChannel[]}>("/api/v1/chat/channels",
+      {cache:"no-store", signal:AbortSignal.timeout(8000), skipAuthPrompt:true});
+    if (token !== chatEndpoint().token || !Array.isArray(data.channels)) return;
+    const byId = new Map(data.channels.map(ch => [ch.id, ch]));
+    const channels = useChatStore.getState().channels.map(ch => {
+      const fresh = byId.get(ch.id);
+      if (!fresh || (fresh.lastSeqId || 0) < (ch.lastSeqId || 0) ||
+          (fresh.lastReadSeqId || 0) < (ch.lastReadSeqId || 0)) return ch;
+      return fresh;
+    });
+    const totals = summarizeUnreads(channels);
+    useChatStore.setState({channels, ...totals});
+    syncAttentionClear(totals.unread);
+  } catch { /* 暂时离线时保留当前未读状态 */ }
+  finally { refreshingBadges = false; }
+}
+
+export async function markAllChatsRead() {
+  const st = useChatStore.getState();
+  const key = chatKey();
+  for (const ch of st.channels) {
+    if (chatKey() !== key) return;
+    if (ch.unreadCount && ch.lastSeqId) await st.markChannelRead(ch.id, ch.lastSeqId);
+  }
+  await refreshChatBadges();
+  if (useChatStore.getState().unread) toast.warning("还有未读消息，请检查连接或查看新消息");
+}
+
+function applyRead(read: ChatChannel) {
+  const channels = useChatStore.getState().channels.map(ch => ch.id === read.id &&
+    (read.lastReadSeqId || 0) >= (ch.lastReadSeqId || 0) &&
+    (read.lastSeqId || 0) >= (ch.lastSeqId || 0)
+    ? {...ch, lastReadSeqId: read.lastReadSeqId, unreadCount: read.unreadCount, hasMentionUnread: read.hasMentionUnread} : ch);
+  const totals = summarizeUnreads(channels);
+  useChatStore.setState({channels, ...totals});
+  syncAttentionClear(totals.unread);
+}
+
+// 独立聊天窗口与主窗口各自持有一份状态。仅在服务端确认已读后通知其他窗口。
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (!e.key?.startsWith(chatKey()) || !useConn.getState().token || chatNeedsCloudLogin()) return;
+    if (e.key === chatKey() + "read" && e.newValue) {
+      try {
+        applyRead(JSON.parse(e.newValue));
+        return;
+      } catch { /* 兼容旧窗口 */ }
+    }
+    void useChatStore.getState().bootstrap();
+  });
+}
+
 function summarizeUnreads(channels: ChatChannel[]): { unread: number; hasMention: boolean } {
   let unread = 0;
   let hasMention = false;
   for (const ch of channels) {
+    if (chatFlag(ch.id, "muted")) continue;
     unread += Number(ch.unreadCount || 0);
     if (ch.hasMentionUnread) hasMention = true;
   }
@@ -268,7 +378,16 @@ function appendUniqueMessage(list: ChatMessage[] | undefined, msg: ChatMessage):
 }
 
 /** 跳转到对应频道并聚焦聊天界面 */
+/** 桌面端主窗口：聊天统一在独立的任务栏窗口里打开 */
+export function prefersStandaloneChatWindow(): boolean {
+  return isInDesktopShell() && useRoute.getState().form === "main";
+}
+
 async function focusAndSwitchToChannel(channelId: string) {
+  if (prefersStandaloneChatWindow()) {
+    openStandaloneChat(channelId);
+    return;
+  }
   await useChatStore.getState().switchChannel(channelId);
   const route = useRoute.getState();
   if (route.form === "main") {
@@ -279,49 +398,53 @@ async function focusAndSwitchToChannel(channelId: string) {
   }
 }
 
-/** 处理 @我 / @所有人 / 私聊 的强提醒（站内 Toast + 桌面壳通知） */
+/** 新消息提醒：任何人发来的消息都在右上角横幅显示发送人与内容；@我 / 私聊额外推送桌面通知 */
 function notifyStrongChatAlert(msg: ChatMessage, forceMention = false) {
-  const myId = effectiveUserId();
-  if (msg.senderId === myId) return;
+  const myId = chatUserId();
+  if (msg.senderId === myId || chatFlag(msg.channelId, "muted") ||
+      (msg.channelId === "group:all" && chatFlag(msg.channelId, "left") && !useChatStore.getState().lobbyMembership)) return;
   const isMentioned = forceMention || mentionsMe(msg, myId);
   const isDM = String(msg.channelId || "").startsWith("dm:");
-  if (!isMentioned && !isDM) return;
   if (!markNotifiedOnce(msg.id)) return;
 
   const activelyReading = isActivelyReadingChannel(msg.channelId);
   const preview = messagePreviewText(msg);
-  const alertTitle = isMentioned ? `${msg.displayName} 在群里 @了你` : `${msg.displayName} 发来私聊消息`;
+  const sender = msg.displayName || "好友";
+  const ch = useChatStore.getState().channels.find((c) => c.id === msg.channelId);
+  const where = isDM ? "私聊" : ch?.name || "群聊";
 
   if (!activelyReading) {
-    const push = isMentioned ? toast.warning : toast.info;
-    push(preview.slice(0, 48), {
-      title: alertTitle,
-      duration: 6000,
-      action: {
-        label: "查看",
-        onClick: () => {
-          void focusAndSwitchToChannel(msg.channelId);
-        },
-      },
+    useChatNotifier.getState().push({
+      channelId: msg.channelId,
+      sender,
+      where,
+      preview: preview.slice(0, 80),
+      mention: isMentioned,
     });
   }
 
+  if (!isMentioned && !isDM) return;
+  const alertTitle = isMentioned ? `${sender} 在「${where}」@了你` : `${sender} 发来私聊消息`;
   const unfocused = typeof document !== "undefined" && (document.hidden || !document.hasFocus());
   if (!activelyReading || unfocused) {
     postDesktopShellMessage({
       type: "chat_attention",
       reason: isMentioned ? "mention" : "dm",
-      badge: isMentioned ? `${msg.displayName} @了你` : `${msg.displayName} 私聊你`,
+      badge: isMentioned ? `${sender} @了你` : `${sender} 私聊你`,
     });
     postDesktopShellMessage({
       type: "chat_toast",
       title: alertTitle,
-      preview: `${msg.displayName}：${preview.slice(0, 64)}`,
+      preview: `${sender}：${preview.slice(0, 64)}`,
       channelId: msg.channelId,
       themeId: usePrefs.getState().legacyThemeId(),
     });
   }
 }
+
+setChatBannerOpenHandler((channelId) => {
+  void focusAndSwitchToChannel(channelId);
+});
 
 function extractExplicitMentionIds(text: string): string[] {
   const ids: string[] = [];
@@ -341,6 +464,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   unread: 0,
   hasMention: false,
 
+  lobbyMembership: false,
   channels: [],
   contacts: [],
   selfProfile: null,
@@ -384,22 +508,32 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
   bootstrap: async (opts = {}) => {
     try {
-      const data = await api<{ channels?: ChatChannel[]; contacts?: ChatProfile[]; profile?: ChatProfile | null }>(
+      const session = chatEndpoint().token;
+      const before = get().channels;
+      const data = await api<{ lobbyMembership?: boolean; channels?: ChatChannel[]; contacts?: ChatProfile[]; profile?: ChatProfile | null }>(
         "/api/v1/chat/channels",
         { skipAuthPrompt: true }
       );
-      const channels = data.channels || [];
+      if (session !== chatEndpoint().token) return;
+      const channels = (data.channels || []).filter(c =>
+        c.id !== "group:all" || data.lobbyMembership || !chatFlag(c.id, "left")).map(c => {
+          if (before === get().channels) return c;
+          const live = get().channels.find(ch => ch.id === c.id);
+          return live && ((live.lastReadSeqId || 0) > (c.lastReadSeqId || 0) ||
+            (live.lastSeqId || 0) > (c.lastSeqId || 0)) ? live : c;
+        });
       const contacts = data.contacts || [];
       const selfProfile = data.profile || null;
       const curActive = opts.preferredChannelId || get().activeChannelId;
       const nextActive =
         channels.some((c) => c.id === curActive)
           ? curActive
-          : (channels[0] && channels[0].id) || curActive || "group:all";
+          : channels[0]?.id || "";
       const totals = summarizeUnreads(channels);
       set({
         channels,
         contacts,
+        lobbyMembership: !!data.lobbyMembership,
         selfProfile,
         activeChannelId: nextActive,
         unread: totals.unread,
@@ -419,10 +553,12 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   connectRealtime: () => {
+    if (chatNeedsCloudLogin()) return;
     const health = useSession.getState().health;
     const tok = useConn.getState().token;
     if (health && health.authRequired && !tok) return;
-    const identity = `${apiBase()}|${tok}|${effectiveUserId()}`;
+    const ep = chatEndpoint();
+    const identity = `${ep.base}|${ep.token}|${chatUserId()}`;
     if (socketHandle) {
       const ws = socketHandle.socket();
       if (socketIdentity === identity && ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
@@ -461,7 +597,24 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       onMessage: async (data: any) => {
         if (!data || typeof data !== "object") return;
 
+        if (data.type === "chat_read" && data.channel) {
+          applyRead(data.channel);
+          return;
+        }
         if (data.type === "auth_revoked") {
+          // 撤销通知属于建立此 WebSocket 的旧会话，不能清掉改密后新签发的凭证。
+          for (let n = 0; n < 450 && passwordChangePending(); n++) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+          }
+          if (socketIdentity !== identity || chatEndpoint().token !== ep.token) return;
+          if (!ep.cloud) {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_CONN_KEY) || "null");
+            if (saved?.token && saved.token !== ep.token && saved.user?.id === useConn.getState().user?.id) {
+              useConn.setState({token:saved.token,user:saved.user});
+              get().connectRealtime();
+              return;
+            }
+          }
           toast.warning(data.message || "账号权限已被撤销");
           get().disconnectRealtime();
           useConn.getState().clearAuth();
@@ -471,7 +624,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
         if (data.type === "chat_presence" && data.profile) {
           const p: ChatProfile = data.profile;
-          const myId = effectiveUserId();
+          const myId = chatUserId();
           set((s) => {
             const exists = s.contacts.some((c) => c.userId === p.userId);
             const contacts = exists
@@ -539,6 +692,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
                 replyPreview: null,
               };
             });
+            const recalled = nextList.find((m) => m.id === data.messageId);
+            if (recalled) void archiveRecall(recalled);
             return {
               messagesByChannel: { ...s.messagesByChannel, [chId]: nextList },
             };
@@ -553,7 +708,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
         if (data.type === "chat_message" && data.message) {
           const msg: ChatMessage = data.message;
-          const myId = effectiveUserId();
+          if (msg.channelId === "group:all" && !get().lobbyMembership && chatFlag(msg.channelId, "left")) return;
+          archiveMessages([msg]);
+          const myId = chatUserId();
           const fromMe = msg.senderId === myId;
           const isMentioned = !fromMe && mentionsMe(msg, myId);
 
@@ -578,10 +735,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
             const shouldAddUnread = !fromMe && (!activelyReading || !autoFollow);
             const channels = s.channels.map((ch) => {
-              if (ch.id !== msg.channelId) return ch;
+              if (ch.id !== msg.channelId || msg.seqId <= (ch.lastReadSeqId || 0)) return ch;
               return {
                 ...ch,
-                lastSeqId: msg.seqId,
+                lastSeqId: Math.max(ch.lastSeqId || 0, msg.seqId),
                 lastPreview: messagePreviewText(msg),
                 lastMessageAt: msg.createdAt,
                 unreadCount: shouldAddUnread ? Number(ch.unreadCount || 0) + 1 : ch.unreadCount,
@@ -648,14 +805,14 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     }));
 
     const msgs = await get().loadChannelMessages(channelId);
-    const last = msgs[msgs.length - 1];
-    if (isActivelyReadingChannel(channelId) || opts.focusSurface) {
-      await get().markChannelRead(channelId, last ? last.seqId : 0);
+    const seq = newestVisibleSeq(msgs, get().channels.find(c => c.id === channelId));
+    if (seq && !get().channelError && get().activeChannelId === channelId && (isActivelyReadingChannel(channelId) || opts.focusSurface)) {
+      await get().markChannelRead(channelId, seq);
     }
   },
 
   openDirectChat: async (targetUserId) => {
-    if (!targetUserId || targetUserId === effectiveUserId()) return;
+    if (!targetUserId || targetUserId === chatUserId()) return;
     try {
       const res = await api.post<{ channelId: string }>("/api/v1/chat/dm/open", { targetUserId });
       await get().bootstrap({ preferredChannelId: res.channelId });
@@ -666,19 +823,30 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   loadChannelMessages: async (channelId, opts = {}) => {
+    if (!channelId) return [];
     const query = opts.query !== undefined ? opts.query : channelId === get().activeChannelId ? get().channelQuery : "";
     const isActive = channelId === get().activeChannelId;
     if (isActive && !opts.silent) {
       set({ loadingChannel: true, channelError: "" });
     }
     try {
-      const res = await api<{ messages?: ChatMessage[] }>(
-        `/api/v1/chat/messages${qs({ channelId, limit: PAGE_SIZE, q: query || undefined })}`
-      );
-      const msgs = res.messages || [];
+      // 服务器只临时中转最近的消息；更早的记录在本机
+      const [res, local] = await Promise.all([
+        api<{ messages?: ChatMessage[] }>(
+          `/api/v1/chat/messages${qs({ channelId, limit: PAGE_SIZE, q: query || undefined })}`
+        ).catch((e) => {
+          if (!query) throw e;
+          return { messages: [] as ChatMessage[] };
+        }),
+        archiveQuery(channelId, { limit: PAGE_SIZE, q: query || undefined }),
+      ]);
+      const fromServer = res.messages || [];
+      if (!query) archiveMessages(fromServer);
+      const msgs = mergeMessages(fromServer, local.messages).slice(-Math.max(PAGE_SIZE, fromServer.length));
+      const more = !query && (fromServer.length >= PAGE_SIZE || local.hasMore);
       set((s) => ({
         messagesByChannel: { ...s.messagesByChannel, [channelId]: msgs },
-        hasMoreByChannel: { ...s.hasMoreByChannel, [channelId]: msgs.length >= PAGE_SIZE && !query },
+        hasMoreByChannel: { ...s.hasMoreByChannel, [channelId]: more },
         loadingChannel: channelId === s.activeChannelId ? false : s.loadingChannel,
         channelError: channelId === s.activeChannelId ? "" : s.channelError,
         scrollToBottomNonce:
@@ -706,11 +874,15 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
     set({ loadingOlder: true });
     try {
-      const res = await api<{ messages?: ChatMessage[] }>(
-        `/api/v1/chat/messages${qs({ channelId, beforeSeq: oldestSeq, limit: PAGE_SIZE })}`
-      );
-      const older = res.messages || [];
-      const hasMore = older.length >= PAGE_SIZE;
+      const [res, local] = await Promise.all([
+        api<{ messages?: ChatMessage[] }>(
+          `/api/v1/chat/messages${qs({ channelId, beforeSeq: oldestSeq, limit: PAGE_SIZE })}`
+        ).catch(() => ({ messages: [] as ChatMessage[] })),
+        archiveQuery(channelId, { beforeSeq: oldestSeq, limit: PAGE_SIZE }),
+      ]);
+      archiveMessages(res.messages || []);
+      const older = mergeMessages(res.messages || [], local.messages).slice(-PAGE_SIZE);
+      const hasMore = (res.messages || []).length >= PAGE_SIZE || local.hasMore;
       let prependedCount = 0;
       set((s) => {
         const latestList = s.messagesByChannel[channelId] || [];
@@ -743,7 +915,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     if (!channelId) return;
     set((s) => {
       const channels = s.channels.map((ch) => {
-        if (ch.id !== channelId) return ch;
+        if (ch.id !== channelId || (seqId > 0 && seqId < (ch.lastSeqId || 0))) return ch;
         return {
           ...ch,
           unreadCount: 0,
@@ -762,9 +934,14 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       };
     });
     try {
-      await api.post("/api/v1/chat/read", { channelId, seqId }, { skipAuthPrompt: true });
+      const key = chatKey();
+      const {channel} = await api.post<{channel:ChatChannel}>("/api/v1/chat/read", { channelId, seqId }, { skipAuthPrompt: true });
+      if (key !== chatKey() || !channel) return;
+      applyRead(channel);
+      const {id, lastReadSeqId, lastSeqId, unreadCount, hasMentionUnread} = channel;
+      localStorage.setItem(key + "read", JSON.stringify({id, lastReadSeqId, lastSeqId, unreadCount, hasMentionUnread}));
     } catch {
-      /* ignore */
+      await get().bootstrap();
     }
   },
 
@@ -772,12 +949,13 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const st = get();
     const chId = st.activeChannelId;
     if (!chId || !isActivelyReadingChannel(chId)) return;
-    if (!st.nearBottom) return;
+    if (!st.nearBottom || st.channelError || st.channelQuery || st.loadingChannel) return;
     const ch = st.channels.find((c) => c.id === chId);
     const list = st.messagesByChannel[chId] || [];
     const last = list[list.length - 1];
     if ((ch && Number(ch.unreadCount || 0) > 0) || st.belowNewCount > 0) {
-      void st.markChannelRead(chId, last ? last.seqId : ch?.lastSeqId || 0);
+      const seq = newestVisibleSeq(list, ch);
+      if (seq) void st.markChannelRead(chId, seq);
     }
   },
 
@@ -790,9 +968,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const list = st.messagesByChannel[chId] || [];
       const last = list[list.length - 1];
       set({ belowNewCount: 0, belowHasMention: false });
-      if (isActivelyReadingChannel(chId)) {
-        void st.markChannelRead(chId, last ? last.seqId : 0);
-      }
+      st.markActiveChannelReadIfVisible();
     }
   },
 
@@ -854,7 +1030,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const channelId = payload.channelId || st.activeChannelId;
     const clientMsgId = payload.clientMsgId || makeClientMsgId();
     const self = st.selfProfile;
-    const user = useConn.getState().user;
+    const user = chatUser();
     const body = {
       channelId,
       clientMsgId,
@@ -890,6 +1066,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
     if (res && res.message) {
       const m = res.message;
+      archiveMessages([m]);
       set((s) => {
         const nextList = appendUniqueMessage(s.messagesByChannel[m.channelId], m);
         const channels = s.channels.map((ch) =>
@@ -1107,7 +1284,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   toggleVoicePlay: (msgId, rawUrl) => {
-    const url = authMediaUrl(rawUrl);
+    const url = chatMediaUrl(rawUrl);
     if (!url) return;
     if (activeAudio) {
       activeAudio.pause();

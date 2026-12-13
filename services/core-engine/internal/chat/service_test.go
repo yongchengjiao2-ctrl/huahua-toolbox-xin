@@ -452,3 +452,40 @@ func TestNaturalMentionsUsernameDisplayNameSpacesParensAndBoundary(t *testing.T)
 		t.Fatalf("expected @系统管理员 (admin)(usr_sys_admin) to set hasMentionUnread=true for admin")
 	}
 }
+
+func TestPublicLobbyOptOut(t *testing.T) {
+	cfg := Config{DataDir: t.TempDir(), Mode: "server"}
+	svc, err := NewServiceWithConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := Actor{UserID: "alice"}
+	bob := Actor{UserID: "bob"}
+	if err = svc.SetLobbyJoined(alice, false); err != nil {
+		t.Fatal(err)
+	}
+	svc, err = NewServiceWithConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range svc.ChannelsForActor(alice) {
+		if ch.ID == "group:all" {
+			t.Fatal("left lobby still listed")
+		}
+	}
+	if _, err = svc.AuthorizeChannel(alice, "group:all"); err == nil {
+		t.Fatal("lobby still accessible")
+	}
+	if svc.canReceiveWSLocked(&subEntry{userID: "alice"}, "group:all") {
+		t.Fatal("still subscribed")
+	}
+	if _, err = svc.AuthorizeChannel(bob, "group:all"); err != nil {
+		t.Fatal(err)
+	}
+	if err = svc.SetLobbyJoined(alice, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.AuthorizeChannel(alice, "group:all"); err != nil {
+		t.Fatal(err)
+	}
+}

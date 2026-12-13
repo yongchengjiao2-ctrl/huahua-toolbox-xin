@@ -151,9 +151,6 @@ body.episode-compact {
   margin: 0 !important;
 }
 
-.episode-compact #episodeControls input {
-  width: 44px !important;
-}
 
 .episode-compact #episodeList {
   flex: 1 1 0;

@@ -862,7 +862,7 @@
 }
 
 .toolboxDrawerOpen {
-  width: 392px;
+  width: 432px;
   border-left-width: 1px;
   box-shadow: -10px 0 32px rgba(60, 36, 8, 0.12);
 }
@@ -873,13 +873,13 @@
     top: 0;
     right: 0;
     bottom: 0;
-    width: min(392px, 92vw);
+    width: min(432px, 92vw);
     z-index: 30;
   }
 }
 
 .toolboxDrawerInner {
-  width: 392px;
+  width: 432px;
   max-width: 92vw;
   height: 100%;
   display: flex;
@@ -1328,3 +1328,83 @@
 .drawerEmbeddedHost :global(.hh-empty__desc) {
   display: none;
 }
+
+
+/* ---------- 831 助手 v6.9.9 重新设计 ---------- */
+.toolboxDrawerHead {
+  margin: 12px 12px 10px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--surface)), var(--surface) 70%);
+}
+.toolboxAvatar {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+.toolboxAvatar img {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  object-fit: cover;
+  display: block;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.toolboxAvatar .toolboxStatusDot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--surface);
+}
+.toolboxBrandText strong { font-size: 15px; }
+.toolboxAccountPill { font-size: 12px; gap: 6px; }
+.toolboxBalance {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 7px;
+  border-radius: 999px;
+  color: var(--accent-text, var(--accent));
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.toolboxHeadActions .miniIconBtn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  border: 1px solid var(--border);
+}
+.toolboxPillGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 12px 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.toolboxPill {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px;
+  font-size: 12.5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.toolboxPill svg { flex-shrink: 0; color: var(--accent); }
+.toolboxPillActive svg, .toolboxPillActive:hover svg { color: #fff; }
+.toolboxPill.toolboxPillActive,
+.toolboxPill.toolboxPillActive:hover {
+  border-color: transparent;
+  color: #fff;
+  background: linear-gradient(135deg, #ffb347, var(--accent) 75%);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+.drawerCard { border-radius: 14px; padding: 14px; }

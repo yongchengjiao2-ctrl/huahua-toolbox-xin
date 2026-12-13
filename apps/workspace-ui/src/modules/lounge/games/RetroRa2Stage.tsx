@@ -185,7 +185,7 @@ export function RetroRa2Stage({ onScoreSubmitted }: Props) {
       action: "open_arcade_window",
       entry,
     });
-    toast.success("正在打开独立 WebView2 花花游戏大厅窗口");
+    toast.success("正在打开游戏大厅");
   };
 
   const handleOpenRepublic = async () => {

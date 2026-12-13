@@ -72,7 +72,7 @@ namespace HuahuaToolboxV6
             return Path.Combine(legacyDir, "831-login-remember.dpapi");
         }
 
-        private static byte[] ProtectDpapi(byte[] plainBytes)
+        internal static byte[] ProtectDpapi(byte[] plainBytes)
         {
             if (plainBytes == null || plainBytes.Length == 0) return new byte[0];
             DATA_BLOB inBlob = new DATA_BLOB();
@@ -112,7 +112,7 @@ namespace HuahuaToolboxV6
             }
         }
 
-        private static byte[] UnprotectDpapi(byte[] cipherBytes)
+        internal static byte[] UnprotectDpapi(byte[] cipherBytes)
         {
             if (cipherBytes == null || cipherBytes.Length == 0) return new byte[0];
             DATA_BLOB inBlob = new DATA_BLOB();

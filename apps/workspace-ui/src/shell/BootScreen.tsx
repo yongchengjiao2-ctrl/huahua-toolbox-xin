@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Minus, RotateCcw, Sparkles, Square, X } from "lucide-react";
+import { Minus, RotateCcw, Square, X } from "lucide-react";
 import { postDesktopShellMessage } from "@/core/desktop";
 import { clsx } from "@/core/format";
 import { useRoute } from "@/core/router";
@@ -14,8 +14,7 @@ import {
   windowToggleMaximize,
 } from "./mac/WindowControls";
 
-const SHOW_SPLASH_REPLAY = true;
-import { replaySplash, useSplashStore } from "./SplashIntro";
+import { useSplashStore } from "./SplashIntro";
 
 function AppleWindowTrafficBar({ title }: { title: string }) {
   const inDesktop = hasCustomWindowChrome();
@@ -92,7 +91,13 @@ export function BootScreen() {
     }
   }, []);
 
-  if (form === "main" && splashActive && phase !== "error") {
+  // 主窗口未登录（含退出登录后）：统一回到星点夜空里的登录镜头
+  const starLogin = form === "main" && phase === "needs-login";
+  useEffect(() => {
+    if (starLogin) useSplashStore.getState().showLogin();
+  }, [starLogin]);
+
+  if (form === "main" && (splashActive || starLogin) && phase !== "error") {
     return (
       <div
         className="hh-boot hh-boot--stardust-bg"
@@ -123,14 +128,6 @@ export function BootScreen() {
               <div className="hh-boot-login-card">
                 <AuthCard />
               </div>
-              {SHOW_SPLASH_REPLAY && form === "main" && (
-                <div className="hh-boot-replay-row">
-                  <button type="button" className="hh-boot-replay-btn" onClick={() => replaySplash()}>
-                    <Sparkles size={13} />
-                    <span>欣赏花花星点开屏动画</span>
-                  </button>
-                </div>
-              )}
             </div>
           </div>
         </div>

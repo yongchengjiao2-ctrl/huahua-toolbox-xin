@@ -89,7 +89,7 @@ export const SPACES: SpaceDef[] = [
     name: "前期选片",
     eyebrow: "PRE-SELECTION",
     enLabel: "PRE-SELECTION",
-    desc: "全能短剧视频下载 3.1.0 无水印批量选片下载、本地客户端联动与一键送入去字幕或花花剪辑。",
+    desc: "抖音、红果短剧、TikTok、哔哩哔哩、YouTube、小红书等平台视频下载，按集勾选。",
     color: "#FFB020",
     color2: "#FFD36B",
     icon: Download,
@@ -122,7 +122,7 @@ export const SPACES: SpaceDef[] = [
     name: "花花剪辑",
     eyebrow: "HUAHUA EDIT",
     enLabel: "HUAHUA EDIT",
-    desc: "封面生成、文案处理、剧集粗剪、双模型 TTS 配音、音乐音效库、去字幕与黑边检测（花花剪辑主引擎深度打磨中 · 敬请期待）。",
+    desc: "文案处理、剧集粗剪、双模型 TTS 配音、音乐音效库、去字幕与黑边检测（花花剪辑主引擎深度打磨中 · 敬请期待）。",
     color: "#E9A23B",
     color2: "#F6CB7A",
     icon: Scissors,
@@ -275,16 +275,15 @@ export const TOOL_DEFS: ToolDef[] = [
   // ---- 0. 前期选片（置顶工作流分类）
   {
     id: "tiktok-drama-downloader",
-    name: "TikTok 短剧视频下载",
-    shortName: "TikTok 视频下载",
-    short: "TikTok 视频下载",
-    description: "内置花花无水印直连批量下载引擎，粘贴 TikTok 或海外短剧链接即可自动解析高清剧集并按 01, 02, 03 集数归档编号。",
+    name: "主流视频下载",
+    shortName: "主流视频下载",
+    short: "主流视频下载",
+    description: "选平台、贴链接、选集数，一键下载。",
     space: "preselect",
     icon: Download,
     featured: true,
-    highlight: "无水印直连",
     layout: "flush",
-    component: L(() => import("@/modules/create/TiktokDownloader")),
+    component: L(() => import("@/modules/create/VideoDownloader")),
   },
 
   // ---- 1. 数据汇总
@@ -303,9 +302,8 @@ export const TOOL_DEFS: ToolDef[] = [
 
   // ---- 3. 花花剪辑（花花剪辑主引擎保留源码深度打磨中显示「敬请期待」；其余 7 款工具全部直接可用）
   { id: "huahua-edit", space: "aiedit", icon: Scissors, short: "花花剪辑", featured: false, highlight: "敬请期待", comingSoon: true, layout: "flush", component: L(() => import("@/modules/editing/HuahuaEdit")) },
-  { id: "cover-generator", space: "aiedit", icon: Brush, short: "封面生成", featured: true, highlight: "批量出图", component: L(() => import("@/modules/create/CoverGenerator")) },
   { id: "copywriting", space: "aiedit", icon: PenLine, short: "文案处理", featured: true, highlight: "台词清洗", component: L(() => import("@/modules/create/Copywriting")) },
-  { id: "drama-roughcut", space: "aiedit", icon: Film, short: "剧集粗剪", featured: true, highlight: "FFmpeg·语音粗剪", layout: "flush", component: L(() => import("@/modules/editing/DramaRoughCut")) },
+  { id: "drama-roughcut", space: "aiedit", icon: Film, short: "剧集粗剪", featured: true, layout: "flush", component: L(() => import("@/modules/editing/DramaRoughCut")) },
   { id: "tts-studio", space: "aiedit", icon: Mic, short: "TTS 配音 1/2", featured: true, highlight: "双模型配音", layout: "flush", component: L(() => import("@/modules/create/TtsStudio")) },
   { id: "audio-library", space: "aiedit", icon: Headphones, short: "音乐音效库", layout: "flush", component: L(() => import("@/modules/create/AudioLibrary")) },
   { id: "subtitle-removal", space: "aiedit", icon: Eraser, short: "去字幕", layout: "flush", component: L(() => import("@/modules/create/SubtitleRemoval")) },
@@ -315,8 +313,9 @@ export const TOOL_DEFS: ToolDef[] = [
 
   // ---- 4. 后期成片（剪映版本修改置于剪映批处理与剪映草稿库之前，保持剪映批处理与剪映草稿库在最末尾）
   { id: "series-workflow", space: "post", icon: ListOrdered, short: "智能分集", featured: true, highlight: "严格步骤分集", layout: "flush", component: L(() => import("@/modules/editing/SeriesWorkflow")) },
+  { id: "cover-generator", space: "post", icon: Brush, short: "封面生成", featured: true, highlight: "批量出图", component: L(() => import("@/modules/create/CoverGenerator")) },
   { id: "smart-mix", space: "post", icon: Shuffle, short: "智能混剪", featured: true, highlight: "一屏混剪", layout: "flush", component: L(() => import("@/modules/editing/SmartMix")) },
-  { id: "review-workspace", space: "post", icon: MonitorPlay, short: "审片交付", featured: true, highlight: "AI初审·联动", layout: "flush", component: L(() => import("@/modules/workspace/ReviewWorkspace")) },
+  { id: "review-workspace", space: "post", icon: MonitorPlay, short: "审片交付", featured: true, layout: "flush", component: L(() => import("@/modules/workspace/ReviewWorkspace")) },
   { id: "first-frame", space: "post", icon: ImagePlus, short: "首帧替换", layout: "flush", component: L(() => import("@/modules/editing/FirstFrame")) },
   { id: "video-sequence-rename", space: "post", icon: Replace, short: "视频重命名", layout: "flush", component: L(() => import("@/modules/editing/VideoSequenceRename")) },
   {
@@ -352,11 +351,11 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "831-script-download", space: "script", icon: FileDown, short: "章节归档导出", hidden: true, layout: "flush", component: L(() => import("@/modules/script/ScriptDownload")) },
 
   // ---- 生态与系统（非侧栏分类）
-  { id: "team-chat", space: "eco", icon: MessagesSquare, short: "好友聊天", featured: true, highlight: "好友·局域网·建群", layout: "flush", component: L(() => import("@/features/chat/TeamChatPage")) },
+  { id: "team-chat", space: "eco", icon: MessagesSquare, short: "好友聊天", featured: true, highlight: "文字·图片·视频·语音", layout: "flush", component: L(() => import("@/features/chat/TeamChatPage")) },
   { id: "membership-center", space: "eco", icon: Gem, short: "首月免费权益", component: L(() => import("@/modules/account/MembershipCenter")) },
   { id: "recharge-center", space: "eco", icon: CreditCard, short: "授权与激活", component: L(() => import("@/modules/account/RechargeCenter")) },
   { id: "bug-feedback", space: "eco", icon: Bug, short: "Bug 反馈", component: L(() => import("@/modules/admin/BugFeedback")) },
-  { id: "usage-guide", space: "eco", icon: BookMarked, short: "使用教程", component: L(() => import("@/modules/admin/UsageGuide")) },
+  { id: "usage-guide", space: "eco", icon: BookMarked, short: "使用教程", layout: "flush", component: L(() => import("@/modules/admin/UsageGuide")) },
   { id: "admin-settings", space: "eco", icon: Settings, short: "管理后台", component: L(() => import("@/modules/admin/AdminSettings")) },
 ];
 

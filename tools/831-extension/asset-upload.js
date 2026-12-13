@@ -53,14 +53,10 @@
     const upload=button.id==='tabAssetUpload';
     $('sectionAssetUpload').style.display=upload?'block':'none';
     if(upload){
-      ['sectionEpisode','sectionScript','sectionAnalysis'].forEach(id=>$(id).style.display='none');
+      ['sectionEpisode','sectionScript'].forEach(id=>$(id).style.display='none');
       document.querySelector('.path-card').style.display='none';
       syncUrl().catch(e=>status(e.message));
     }
-    document.querySelectorAll('.tabs button').forEach(b=>{
-      b.style.background=b===button?'#fff':'transparent';b.style.color=b===button?'#00b96b':'#666';
-      b.style.fontWeight=b===button?'bold':'normal';b.style.boxShadow=b===button?'0 1px 3px rgba(0,0,0,.1)':'none';
-    });
   }, true);
   ui.choose.addEventListener('click',()=>ui.folder.click());
   ui.folder.addEventListener('change',async()=>{

@@ -68,7 +68,7 @@ function legacyContractPlugin(): Plugin {
             throw new Error(`[huahua] 构建产物缺少约定文件 ${required}（后端集成测试依赖）`);
           }
         }
-        const buildTag = `698_${Date.now().toString(36)}`;
+        const buildTag = `699_${Date.now().toString(36)}`;
         const tags = [
           `<link rel="modulepreload" href="/m8.js" />`,
           `<link rel="stylesheet" href="/m8.css" />`,
@@ -80,8 +80,10 @@ function legacyContractPlugin(): Plugin {
           /(\b(?:src|href)="\/(?:app\.js|app\.css|m8\.js|m8\.css|m10_overseas\.js|m10_overseas\.css))"/g,
           `$1?v=${buildTag}"`
         );
-        const selfHealScript = `<script>(function(){var K="hh_chunk_recover_v698";function recover(){try{if(sessionStorage.getItem(K)==="1")return;sessionStorage.setItem(K,"1");var u=new URL(location.href);u.searchParams.delete("splash");u.searchParams.set("_bust",String(Date.now()));location.replace(u.toString());}catch(e){}}window.addEventListener("vite:preloadError",function(ev){if(ev&&ev.preventDefault)ev.preventDefault();recover();});window.addEventListener("error",function(ev){var t=ev&&ev.target;if(t&&t.tagName==="SCRIPT"){var s=String(t.src||"");if(s&&s.indexOf(location.origin)===0&&(/\\/(app|m8|m10_overseas)\\.js/.test(s)||s.indexOf("/chunks/")!==-1))recover();}},true);})();</script>`;
-        return out.replace("<head>", `<head>\n    ${selfHealScript}`);
+        const selfHealScript = `<script>(function(){var K="hh_chunk_recover_v699";function recover(){try{if(sessionStorage.getItem(K)==="1")return;sessionStorage.setItem(K,"1");var u=new URL(location.href);u.searchParams.delete("splash");u.searchParams.set("_bust",String(Date.now()));location.replace(u.toString());}catch(e){}}window.addEventListener("vite:preloadError",function(ev){if(ev&&ev.preventDefault)ev.preventDefault();recover();});window.addEventListener("error",function(ev){var t=ev&&ev.target;if(t&&t.tagName==="SCRIPT"){var s=String(t.src||"");if(s&&s.indexOf(location.origin)===0&&(/\\/(app|m8|m10_overseas)\\.js/.test(s)||s.indexOf("/chunks/")!==-1))recover();}},true);})();</script>`;
+        // 懒加载模块会回引 ../app.js。与带版本号的入口共用同一个模块实例，避免登录后重复挂载。
+        const entryMap = `<script type="importmap">{"imports":{"/app.js":"/app.js?v=${buildTag}"}}</script>`;
+        return out.replace("<head>", `<head>\n    ${entryMap}\n    ${selfHealScript}`);
       },
     },
   };
@@ -98,6 +100,7 @@ export default defineConfig({
     strictPort: false,
     proxy: {
       "/api": { target: ENGINE, changeOrigin: true, ws: true },
+      "/ws": { target: ENGINE, changeOrigin: true, ws: true },
       "/portal": { target: ENGINE, changeOrigin: true },
       "/media": { target: ENGINE, changeOrigin: true },
       "/files": { target: ENGINE, changeOrigin: true },

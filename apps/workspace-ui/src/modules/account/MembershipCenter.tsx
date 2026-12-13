@@ -54,7 +54,6 @@ import {
   discountLabel,
   fen,
   type LedgerEntry,
-  type MembershipPlan,
   type MembershipState,
   type SignedOfflineLease,
 } from "@/features/account/commerce";
@@ -346,11 +345,6 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
 
   const cachedLeaseJson = readCachedCloudLeaseJson();
 
-  const handleSelectPlan = (plan: MembershipPlan) => {
-    const prod = (membership?.products || []).find((p) => p.kind === "membership" && p.planId === plan.id);
-    navigate("recharge-center", prod ? { sub: { productId: prod.id } } : undefined);
-  };
-
   return (
     <Page>
       <PageHeader
@@ -513,87 +507,6 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
           {tab === "overview" && (
             <div className={s.stack}>
 
-              {membership.plans && membership.plans.length > 0 && (
-                <Panel
-                  title="会员套餐方案"
-                  subtitle="按创作规模选择对应等级，享受算力折扣、更高并发与团队协作席位"
-                  icon={<Crown />}
-                  actions={
-                    <Button size="sm" variant="soft" icon={<CreditCard />} onClick={() => navigate("recharge-center")}>
-                      前往开通 / 续费
-                    </Button>
-                  }
-                >
-                  <div className={s.planGrid}>
-                    {membership.plans.map((p) => {
-                      const isCur = p.id === membership.plan.id;
-                      const isPaid = p.priceFen > 0;
-                      return (
-                        <div key={p.id} className={clsx(s.planCard, isCur && s.planCardCurrent)}>
-                          <div className="hh-between">
-                            <span className="hh-strong" style={{ fontSize: "var(--fs-14)" }}>
-                              {p.name}
-                            </span>
-                            {isCur ? (
-                              <Badge tone="accent" solid>
-                                当前方案
-                              </Badge>
-                            ) : p.discountBps < 10000 ? (
-                              <Badge tone="success">{discountLabel(p.discountBps)}</Badge>
-                            ) : null}
-                          </div>
-
-                          <div className={s.planPrice}>
-                            {isPaid ? (
-                              <>
-                                ¥{fen(p.priceFen)}
-                                <small>/ {p.durationDays} 天</small>
-                              </>
-                            ) : (
-                              <>
-                                免费<small>永久基础版</small>
-                              </>
-                            )}
-                          </div>
-
-                          <div className="hh-small hh-muted">
-                            {p.grantPoints > 0 ? `周期赠送 ${p.grantPoints} 积分` : "按次或永久积分包计费"} · 并发{" "}
-                            {p.maxConcurrentTasks} · 协作 {p.maxCollabEditors} 人
-                          </div>
-
-                          <ul className={s.planFeatures}>
-                            {(p.features && p.features.length > 0
-                              ? p.features
-                              : [
-                                  `算力计费：${discountLabel(p.discountBps)}`,
-                                  `最大并发任务：${p.maxConcurrentTasks} 路`,
-                                  `画布实时协作上限：${p.maxCollabEditors} 人`,
-                                ]
-                            ).map((feat, idx) => (
-                              <li key={idx}>
-                                <Check />
-                                <span>{feat}</span>
-                              </li>
-                            ))}
-                          </ul>
-
-                          {isPaid && (
-                            <Button
-                              size="sm"
-                              variant={isCur ? "secondary" : "soft"}
-                              block
-                              onClick={() => handleSelectPlan(p)}
-                            >
-                              {isCur ? "续费当前套餐" : "选择此套餐"}
-                            </Button>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </Panel>
-              )}
-
               {membership.user.lots && membership.user.lots.length > 0 && (
                 <Panel title="当前有效积分批次" subtitle={`共 ${membership.user.lots.length} 个批次`} icon={<Coins />} flush>
                   <Table
@@ -748,7 +661,7 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
                   <div className={s.stack}>
                     <p className="hh-muted hh-small" style={{ lineHeight: 1.6 }}>
                       为当前登录账号签发防篡改离线出差凭证（免费版有效期 7 天，月卡 / 年卡 / 团队旗舰版有效期 30
-                      天）。断网时本机微内核仍可通过公钥验签，继续享有会员算力折扣与协作席位。
+                      天）。断网时会员权益仍然有效。
                     </p>
 
                     <Field label="服务端验签公钥（Ed25519）">
@@ -806,7 +719,7 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
                 </Panel>
               ) : (
                 <Panel
-                  title="本机离线会员权益租约"
+                  title="会员权益"
                   subtitle="OfflineLease 验签缓存"
                   icon={<FileKey2 />}
                   actions={

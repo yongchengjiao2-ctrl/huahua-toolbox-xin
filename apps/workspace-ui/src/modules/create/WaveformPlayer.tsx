@@ -34,6 +34,7 @@ export interface WaveformTrack {
   peaks?: number[];
   durationSec?: number;
   fileSizeBytes?: number;
+  preview?: boolean;
   downloadName?: string;
   downloadUrl?: string;
 }
@@ -299,7 +300,7 @@ export function WaveformPlayer({
 
   const decodedRef = useRef<DecodedChannels | null>(null);
   const cachedPeaksRef = useRef<Float32Array | null>(null);
-  const lastSrcRef = useRef<string>("");
+  const redrawRef = useRef<(cur: number, dur?: number) => void>(() => {});
 
   const [expanded, setExpanded] = useState<boolean>(defaultExpanded);
   const [playing, setPlaying] = useState(false);
@@ -349,6 +350,8 @@ export function WaveformPlayer({
     [decodeState, durationSec, emptyLabel, showWaveforms, track]
   );
 
+  redrawRef.current = redraw;
+
   const stopRaf = useCallback(() => {
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
@@ -370,13 +373,13 @@ export function WaveformPlayer({
         setCurrentSec(cur);
       }
       if (dur > 0) setDurationSec(dur);
-      redraw(cur, dur);
+      redrawRef.current(cur, dur);
       if (!el.paused && !el.ended) {
         rafRef.current = requestAnimationFrame(tick);
       }
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, [redraw, stopRaf, track?.durationSec]);
+  }, [stopRaf, track?.durationSec]);
 
   // Sync volume & mute to <audio>
   useEffect(() => {
@@ -396,7 +399,7 @@ export function WaveformPlayer({
   useEffect(() => {
     if (!showWaveforms) return;
     const frame = requestAnimationFrame(() => {
-      redraw(audioRef.current?.currentTime || currentSec);
+      redraw(audioRef.current?.currentTime || 0);
     });
     const cv1 = overallRef.current?.parentElement || overallRef.current;
     const cv2 = detailRef.current?.parentElement || detailRef.current;
@@ -412,66 +415,62 @@ export function WaveformPlayer({
       cancelAnimationFrame(frame);
       ro.disconnect();
     };
-  }, [cuePoints, currentSec, showWaveforms, redraw]);
+  }, [cuePoints, showWaveforms, redraw]);
 
-  // 1) INSTANT <audio> HTTP 206 Range Playback Effect (NEVER waits for full arrayBuffer decode!)
   useEffect(() => {
     const el = audioRef.current;
+    stopRaf();
+    seekingRef.current = false;
+    setCurrentSec(0);
+    setDurationSec(track?.durationSec || 0);
+    setPlaying(false);
+    onPlayingChange?.(false);
     setPlaybackError("");
-
-    if (!track?.streamUrl) {
-      stopRaf();
-      lastSrcRef.current = "";
-      setCurrentSec(0);
-      setDurationSec(0);
-      if (el) {
+    setDecodeState("");
+    if (!el || !track?.streamUrl) return;
+    let disposed = false;
+    let timeout = 0;
+    const clearWait = () => window.clearTimeout(timeout);
+    const wait = () => {
+      clearWait();
+      timeout = window.setTimeout(() => {
+        if (disposed || el.paused || el.ended) return;
         el.pause();
         el.removeAttribute("src");
         el.load();
-      }
-      setPlaying(false);
-      onPlayingChange?.(false);
-      return;
+        setPlaybackError("加载超时，请重新播放或切换曲目");
+      }, 12000);
+    };
+    el.addEventListener("waiting", wait);
+    el.addEventListener("play", wait);
+    el.addEventListener("playing", clearWait);
+    el.addEventListener("pause", clearWait);
+    el.volume = muted ? 0 : volume;
+    el.muted = muted;
+    el.src = authMediaUrl(track.streamUrl);
+    if (playToken > 0) {
+      el.play().catch(err => {
+        if (disposed || err.name === "AbortError" || el.error) return;
+        setPlaybackError("无法开始播放，请点击播放重试");
+      });
     }
-
-    const srcUrl = authMediaUrl(track.streamUrl);
-    const isNewSrc = lastSrcRef.current !== srcUrl;
-    if (isNewSrc) {
-      lastSrcRef.current = srcUrl;
-      setCurrentSec(0);
-      setDurationSec(track.durationSec || 0);
-      if (el) {
-        el.pause();
-        el.src = srcUrl;
-        el.volume = muted ? 0 : volume;
-        el.muted = muted;
-        el.load();
-      }
-    }
-
-    if (el && playToken > 0) {
-      try {
-        el.currentTime = 0;
-      } catch {
-        /* ignore before metadata */
-      }
-      el.play()
-        .then(() => {
-          setPlaybackError("");
-          setPlaying(true);
-          onPlayingChange?.(true);
-          startRaf();
-        })
-        .catch(() => {
-          setPlaying(false);
-          onPlayingChange?.(false);
-        });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [track?.id, track?.streamUrl, playToken]);
+    return () => {
+      disposed = true;
+      clearWait();
+      stopRaf();
+      el.removeEventListener("waiting", wait);
+      el.removeEventListener("play", wait);
+      el.removeEventListener("playing", clearWait);
+      el.removeEventListener("pause", clearWait);
+      el.pause();
+      el.removeAttribute("src");
+      el.load();
+    };
+  }, [track?.id, track?.streamUrl, playToken, stopRaf]);
 
   // 2) NON-BLOCKING Background Waveform Decode Effect (only runs when waveforms visible & <=20MB!)
   useEffect(() => {
+    const redraw = (cur: number, dur?: number) => redrawRef.current(cur, dur);
     decodedRef.current = null;
     cachedPeaksRef.current = track?.peaks?.length
       ? Float32Array.from(track.peaks)
@@ -491,7 +490,7 @@ export function WaveformPlayer({
     }
 
     // Skip full-buffer PCM decode when Dock is collapsed, file > 15MB, or long audio > 4min (e.g. 8min MP3)!
-    if (!showWaveforms) {
+    if (!showWaveforms || track.preview) {
       return;
     }
     const knownDur = track.durationSec || durationSec || 0;
@@ -556,7 +555,7 @@ export function WaveformPlayer({
             duration: audioBuf.duration,
           };
           setChannelCount(audioBuf.numberOfChannels);
-          setDurationSec(audioBuf.duration);
+          if (!Number.isFinite(audioRef.current?.duration)) setDurationSec(audioBuf.duration);
           setDecodeState(
             audioBuf.numberOfChannels > 1
               ? `真实双声道波形 (${audioBuf.sampleRate} Hz) · 点击任意位置跳转`
@@ -588,19 +587,7 @@ export function WaveformPlayer({
         audioCtx.close().catch(() => null);
       }
     };
-  }, [track?.id, track?.streamUrl, track?.waveformData, track?.fileSizeBytes, track?.durationSec, showWaveforms, redraw]);
-
-  useEffect(() => {
-    return () => {
-      stopRaf();
-      const el = audioRef.current;
-      if (el) {
-        el.pause();
-        el.removeAttribute("src");
-        el.load();
-      }
-    };
-  }, [stopRaf]);
+  }, [track?.id, track?.streamUrl, track?.waveformData, track?.fileSizeBytes, track?.durationSec, showWaveforms]);
 
   const togglePlay = () => {
     const el = audioRef.current;
@@ -608,14 +595,13 @@ export function WaveformPlayer({
     if (!el.paused && !el.ended) {
       el.pause();
     } else {
-      if (!el.src) {
+      if (!el.src || el.error) {
         const u = authMediaUrl(track.streamUrl);
-        lastSrcRef.current = u;
         el.src = u;
       }
       setPlaybackError("");
       el.play().catch((err) => {
-        setPlaybackError(err instanceof Error ? err.message : "无法播放该音频");
+        if (el === audioRef.current && err.name !== "AbortError" && !el.error) setPlaybackError("无法播放该音频");
       });
     }
   };
@@ -711,7 +697,7 @@ export function WaveformPlayer({
           <div className={playbackError ? al.wfSubErr : al.wfSub}>
             {playbackError
               ? `⚠ ${playbackError}`
-              : track?.subtitle || decodeState || "HTTP 206 边下边播 · 100ms 极速出声"}
+              : track?.subtitle || decodeState || "请选择音轨"}
           </div>
         </div>
 
@@ -726,12 +712,12 @@ export function WaveformPlayer({
             step={0.05}
             disabled={!track?.streamUrl || resolvedDur <= 0}
             value={Math.min(currentSec, resolvedDur || 1)}
-            onMouseDown={() => {
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
               seekingRef.current = true;
             }}
-            onMouseUp={() => {
-              seekingRef.current = false;
-            }}
+            onLostPointerCapture={() => { seekingRef.current = false; }}
+            onBlur={() => { seekingRef.current = false; }}
             onChange={(e) => {
               const v = Number(e.target.value);
               setCurrentSec(v);
@@ -780,7 +766,7 @@ export function WaveformPlayer({
             </Button>
           )}
           {extraActions}
-          {track?.streamUrl &&
+          {track?.streamUrl && !track.preview &&
             (onDownload ? (
               <Button size="sm" variant="soft" icon={<Download size={13} />} onClick={onDownload}>
                 下载
@@ -886,9 +872,10 @@ export function WaveformPlayer({
       )}
 
       <audio
+        key={JSON.stringify([track?.id, track?.streamUrl, playToken])}
         ref={audioRef}
         preload="auto"
-        onPlay={() => {
+        onPlaying={() => {
           setPlaybackError("");
           setPlaying(true);
           onPlayingChange?.(true);
@@ -910,9 +897,10 @@ export function WaveformPlayer({
           if (Number.isFinite(d) && d > 0) setDurationSec(d);
         }}
         onError={() => {
+          stopRaf();
           setPlaying(false);
           onPlayingChange?.(false);
-          setPlaybackError("当前音轨源文件不可访问（内网共享盘可能离线），推荐使用「☁️ 云端共享曲库」随时试听下载");
+          setPlaybackError(track?.preview ? "试听源暂不可用，可点击洛雪音乐搜索该曲" : "音频暂不可用，请重试或检查共享目录和网络");
         }}
         style={{ display: "none" }}
       />

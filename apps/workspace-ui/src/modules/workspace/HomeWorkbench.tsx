@@ -61,7 +61,7 @@ const FEATURES: FeatureDef[] = [
 ];
 
 const QUICK_PROMPTS: Array<{ label: string; toolId: string }> = [
-  { label: "下载今日 TikTok 热门短剧无水印选片", toolId: "tiktok-drama-downloader" },
+  { label: "主流视频下载：选平台、选集数下载", toolId: "tiktok-drama-downloader" },
   { label: "查看 TikTok 出海短剧投流数据分析", toolId: "overseas-drama-ranking" },
   { label: "探索内置 1,019 部爆款拉片、333 动画提示词与实战 Skills", toolId: "skill-hub" },
 ];
@@ -363,7 +363,7 @@ export default function HomeWorkbench(_props: ToolPageProps) {
 function Empty({ text, action, onAction }: { text: string; action: string; onAction: () => void }) {
   return (
     <div className={s.empty}>
-      <img className={s.emptyCat} src="/brand/huahua-face-cut-128.png" alt="" width={64} height={64} draggable={false} />
+      <img className={s.emptyCat} src="/brand/huahua-face-128.png" alt="" width={64} height={64} draggable={false} />
       <span>{text}</span>
       <button type="button" className={s.emptyBtn} onClick={onAction}>
         {action}

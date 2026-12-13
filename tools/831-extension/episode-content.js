@@ -1300,7 +1300,18 @@ async function collectVideosByCurrentApi(chapterName, onVideoReady, options) {
     if (row?.chapterId != null && String(row.chapterId) !== chapterId) throw new Error("分镜章节归属不一致");
     if (row?.creationId != null && String(row.creationId) !== projectId) throw new Error("分镜项目归属不一致");
   };
-  const raw = await apiFetch('/api/chapterSence/queryByChapterId', {chapterId});
+  async function retryShot(action) {
+    for (let attempt=1; ; attempt++) {
+      guard();
+      try { return await action(attempt); }
+      catch (e) {
+        guard();
+        if (attempt>=3 || e.requiresLogin || e.name==='AbortError' && e.cancelled) throw e;
+        await new Promise(resolve=>setTimeout(resolve,500*attempt*attempt));
+      }
+    }
+  }
+  const raw = await retryShot(()=>apiFetch('/api/chapterSence/queryByChapterId', {chapterId}));
   const shots = Array.isArray(raw) ? raw : raw?.list;
   if (!Array.isArray(shots)) throw new Error("分镜接口格式已变化");
   if (typeof options.onProgress === 'function') await options.onProgress({ phase: 'start', completedShots: 0, totalShots: shots.length });
@@ -1313,12 +1324,16 @@ async function collectVideosByCurrentApi(chapterName, onVideoReady, options) {
       guard(shot);
       if (shot.id==null || seen.has(String(shot.id))) throw new Error('分镜编号缺失或重复');
       seen.add(String(shot.id));
-      const detail=await apiFetch('/api/chapterSence/queryById',{id:shot.id});
-      guard(detail);
-      if (!detail || String(detail.id)!==String(shot.id)) throw new Error('分镜详情不匹配');
-      const records=typeof detail.videoUrls==='string' ? JSON.parse(detail.videoUrls || '[]') : detail.videoUrls || [];
-      if (!Array.isArray(records)) throw new Error('原视频列表格式异常');
-      const originals=records.filter(v=>Number(v.type)===1);
+      const originals=await retryShot(async () => {
+        const detail=await apiFetch('/api/chapterSence/queryById',{id:shot.id});
+        guard(detail);
+        if (!detail || String(detail.id)!==String(shot.id)) throw new Error('分镜详情不匹配');
+        const records=typeof detail.videoUrls==='string' ? JSON.parse(detail.videoUrls || '[]') : detail.videoUrls || [];
+        if (!Array.isArray(records)) throw new Error('原视频列表格式异常');
+        const originals=records.filter(v=>Number(v.type)===1);
+        if(originals.length && !originals.some(v=>Number(v.status)===2)) throw new Error('本分镜尚无生成成功的原视频');
+        return originals;
+      });
       const usable=originals.filter(item=>Number(item.status)===2);
       originals.forEach((item,index)=>{guard(item);if(Number(item.status)!==2)result.unavailableMaterials.push(`#${number}-${index+1}（未生成成功，状态${Number(item.status)}）`);});
       expected=usable.length;result.expectedVideos+=expected;
@@ -1332,13 +1347,15 @@ async function collectVideosByCurrentApi(chapterName, onVideoReady, options) {
           if(!['https:','http:'].includes(url.protocol))throw new Error('原视频地址无效');
           const row={name:`分镜${number}_原视频${j+1}`,videoUrl:url.href,thumbnail:item.thumbnail||'',sceneName:chapterName||`分镜${number}`,sceneOrder:number,sceneVideoIndex:j+1,sceneExpectedVideoCount:expected,timeMs:Date.parse(item.createTime)||0,durationSeconds:Number(item.duration)||15,durationEstimated:!Number(item.duration),source:'storyboard-original-video-api'};
           if(typeof onVideoReady==='function') {
-            const delivery=await onVideoReady(row,{shotNumber:number,materialIndex:j+1,materialCount:expected,deliveryAttempt:1});
-            if(delivery===false||delivery?.ok===false)throw new Error(delivery?.error||'保存失败');
+            await retryShot(async deliveryAttempt=>{
+              const delivery=await onVideoReady(row,{shotNumber:number,materialIndex:j+1,materialCount:expected,deliveryAttempt});
+              if(delivery===false||delivery?.ok===false)throw new Error(delivery?.error||'保存失败');
+            });
           }
           result.videos.push(row);completed++;
         }catch(e){result.failedMaterials.push(`#${number}-${j+1}（${e.message}）`);error=e.message;}
       }
-    } catch(e){error=e.message;}
+    } catch(e){guard(); if(e.requiresLogin)throw e; error=e.message||String(e);}
     if(error)result.failedShots.push(number);else result.completedShots++;
     result.shotResults.push({shotNumber:number,status:error?'failed':expected?'downloaded':'empty',expectedVideos:expected,completedVideos:completed,message:!expected&&!error?'没有内容下载':'',error});
     if(typeof options.onProgress==='function')await options.onProgress({phase:'shot',shotNumber:number,completedShots:result.completedShots,totalShots:shots.length});
@@ -2427,7 +2444,7 @@ async function fetchChapterVideos(chapterId, chapterName = "", onVideoReady = nu
       : (!videos.length && emptyShots.length < expectedShots
         ? "未能从右侧“视频素材区”的原视频卡片读取到视频"
         : (failedShots.length || videos.length < expectedVideos
-          ? `分镜 ${failedShots.join(", ") || "未知"} 的原视频读取不完整` : ""));
+          ? interactive.failureReason || `分镜 ${failedShots.join(", ") || "未知"} 的原视频读取不完整` : ""));
     return {
       ok: interactive.complete === true,
       complete: interactive.complete === true,

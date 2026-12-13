@@ -17,6 +17,8 @@ const (
 	ComponentLibVLC     = "libvlc"
 	ComponentPetPack    = "pet-library"
 	ComponentArcade     = "arcade"
+	// ComponentRoughcut is the local speech-recognition rough-cut pack (runtime\python.exe + roughcut.py + models/).
+	ComponentRoughcut = "drama-roughcut"
 )
 
 const (
@@ -52,12 +54,17 @@ const (
 	// DefaultYingceMirrorURL points to the official Yingce Desktop base package (overlaid to v1.3.23 by host-v3.cjs).
 	DefaultYingceMirrorURL = "https://github.com/yongchengjiao2-ctrl/yingce-desktop-releases/releases/download/desktop-v1.3.21/Yingce-1.3.21-win-x64.zip"
 
+	// DefaultRoughcutMirrorURL is the speech-recognition rough-cut pack published on this repository's
+	// GitHub Releases (tag runtime-packs). It is a small JSON manifest listing the zip part(s), because
+	// a GitHub release asset is limited to 2 GB. HUAHUA_ROUGHCUT_PACK_URL overrides it.
+	DefaultRoughcutMirrorURL = "https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/releases/download/runtime-packs/drama-roughcut.json"
+
 	// Default max uncompressed bytes when extracting a runtime archive (8 GiB covers large TTS bundles).
 	DefaultMaxExtractBytes int64 = 8 << 30
 )
 
 var (
-	ErrInvalidComponent   = errors.New("不支持的运行库组件（仅支持 ffmpeg / tts / tts1 / tts2 / yingce / lx-music / libvlc）")
+	ErrInvalidComponent   = errors.New("不支持的运行库组件（仅支持 ffmpeg / tts / tts1 / tts2 / yingce / lx-music / libvlc / drama-roughcut）")
 	ErrInvalidPath        = errors.New("运行库路径无效或不存在")
 	ErrInvalidURL         = errors.New("下载地址或服务端点 URL 非法")
 	ErrValidationFailed   = errors.New("运行库校验未通过")
@@ -152,6 +159,7 @@ type RuntimeStatusSnapshot struct {
 	LxMusic          *ComponentStatus            `json:"lxMusic,omitempty"`
 	LibVLC           *ComponentStatus            `json:"libvlc,omitempty"`
 	PetPack          *ComponentStatus            `json:"petPack,omitempty"`
+	Roughcut         *ComponentStatus            `json:"roughcut,omitempty"`
 	Arcade           *ComponentStatus            `json:"arcade,omitempty"`
 	Components       map[string]*ComponentStatus `json:"components"`
 	ActiveTasks      []*DownloadTask             `json:"activeTasks"`

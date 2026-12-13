@@ -1,3 +1,9 @@
+import { setPasswordChangePending, cloudChatRoute, DEFAULT_OFFICIAL_CLOUD_URL } from "@/core/conn";
+import { loadSavedLogin, saveLogin } from "@/core/desktop";
+import { remoteJson } from "@/features/account/portal";
+import { saveCloudSession } from "@/features/account/singleDevice";
+import { RoughCutEnvCard } from "@/modules/editing/RoughCutEnvCard";
+import { ChatArchivePanel } from "./ChatArchivePanel";
 import { Component, Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -5,7 +11,6 @@ import {
   Bug,
   Camera,
   Check,
-  ChevronDown,
   ChevronRight,
   Clock,
   Cloud,
@@ -27,6 +32,7 @@ import {
   Mail,
   Maximize2,
   Megaphone,
+  MessagesSquare,
   Minimize2,
   Monitor,
   Moon,
@@ -172,6 +178,7 @@ export type SettingsTab =
   | "account"
   | "team"
   | "runtime"
+  | "chat"
   | "lounge"
   | "help"
   | "admin"
@@ -191,6 +198,7 @@ const NAV_ITEMS: Array<{
   { id: "account", label: "账号与授权", icon: ShieldCheck, desc: "身份、首月限免权益与设备绑定" },
   { id: "team", label: "团队与费用", icon: Users, desc: "团队席位、成员与费用明细" },
   { id: "runtime", label: "运行库", icon: Cpu, desc: "运行库与外置软件的安装状态" },
+  { id: "chat", label: "聊天记录", icon: MessagesSquare, desc: "聊天记录的保存位置与清除" },
   { id: "lounge", label: "桌宠与休闲", icon: PawPrint, desc: "桌宠陪伴与休息小游戏" },
   { id: "help", label: "客服与反馈", icon: BookMarked, desc: "在线客服、问题反馈与使用教程" },
   { id: "admin", label: "管理后台", icon: SlidersHorizontal, sepBefore: true, adminOnly: true, desc: "站长管理" },
@@ -214,6 +222,7 @@ function ProfileSettingsPanel() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
+  const [pwError, setPwError] = useState("");
   const [pwOpen, setPwOpen] = useState(false);
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -293,46 +302,82 @@ function ProfileSettingsPanel() {
     }
   };
 
+  const closePassword = () => {
+    if (savingPw) return;
+    setOldPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setPwError("");
+    setPwOpen(false);
+  };
+
   const handleChangePassword = async (e?: FormEvent) => {
     e?.preventDefault();
+    if (savingPw) return;
+    setPwError("");
     if (!oldPassword || !newPassword) {
-      toast.warning("请填写当前旧密码与新密码");
+      setPwError("请填写当前旧密码与新密码");
       return;
     }
     if (newPassword.length < 6) {
-      toast.warning("新密码长度不能少于 6 位");
+      setPwError("新密码长度不能少于 6 位");
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.warning("两次输入的新密码不一致");
+      setPwError("两次输入的新密码不一致");
       return;
     }
     setSavingPw(true);
+    setPasswordChangePending(true);
     try {
-      const res = await api<{ ok?: boolean; user?: AuthUser; token?: string }>("/api/v1/auth/password", {
-        method: "POST",
-        body: {
-          oldPassword,
-          newPassword,
-        },
-      });
-      // 修改密码后后端签发了新版本 token，自动写回连接会话保持在线
-      if (res?.token) {
-        useConn.getState().setConn({
-          token: res.token,
-          user: res.user || useConn.getState().user,
+      if (!conn.token || !conn.user) throw new Error("请先登录工具箱");
+      if (oldPassword === newPassword) throw new Error("新密码不能与旧密码相同");
+      const path = "/api/v1/auth/password";
+      const body = { oldPassword, newPassword };
+      const cloud = cloudChatRoute();
+      const username = conn.user.username;
+      const savedLogin = loadSavedLogin();
+      const stillCurrent = () => useConn.getState().token === conn.token;
+      if (!stillCurrent()) throw new Error("账号已切换，请重新操作");
+      let partial = "";
+      if (cloud) {
+        if (cloud.base !== DEFAULT_OFFICIAL_CLOUD_URL ||
+            (cloud.user?.username && cloud.user.username.toLowerCase() !== username.toLowerCase())) {
+          throw new Error("云端与本机账号不一致，请重新登录后再修改密码");
+        }
+        const result = await remoteJson(cloud.base, path, {
+          body, machine: true, token: cloud.token, signal: AbortSignal.timeout(20000),
+          fallbackError: "云端密码修改失败",
         });
-      } else if (res?.user) {
-        useConn.getState().setConn({ user: res.user });
+        if (!result.ok || !result.token) throw new Error("云端未确认密码更新，请重新登录核实");
+        if (!stillCurrent() || cloudChatRoute()?.token !== cloud.token) throw new Error("云端密码已修改，当前会话已切换");
+        saveCloudSession(cloud.base, result.token, result.user || cloud.user);
+      }
+      try {
+        const res = await api.post<{ok?: boolean; token?: string; user?: AuthUser}>(path, body,
+          {skipAuthPrompt:true, signal:AbortSignal.timeout(20000)});
+        if (!res.ok || !res.token) throw new Error("未收到密码更新确认");
+        if (!stillCurrent()) throw new Error("账号已切换");
+        useConn.getState().setConn({token:res.token, user:res.user || conn.user});
+        if (conn.mode === "remote") saveCloudSession(conn.remoteUrl, res.token, res.user || conn.user);
+      } catch (error) {
+        if (!cloud) throw error;
+        partial = "云端密码已修改，本机密码未确认同步：" + errMsg(error);
+      }
+      const saved = await savedLogin;
+      if (saved.account && [username, conn.user.email].some(v => v && v.toLowerCase() === saved.account.toLowerCase())) {
+        saveLogin(saved.account, newPassword, saved.rememberPassword && !partial);
       }
       setOldPassword("");
       setNewPassword("");
       setConfirmPassword("");
       setPwOpen(false);
-      toast.success("登录密码已更新，当前会话已自动续签");
+      if (partial) toast.warning(partial);
+      else toast.success(cloud ? "云端和本机登录密码已更新" : isRemote ? "登录密码已更新" : "本机登录密码已更新");
     } catch (err) {
-      toast.error(errMsg(err));
+      setPwError(errMsg(err));
     } finally {
+      setPasswordChangePending(false);
       setSavingPw(false);
     }
   };
@@ -384,7 +429,7 @@ function ProfileSettingsPanel() {
               {currentUser?.role === "admin" ? "管理员" : isLoggedIn ? "个人账号" : "本机访客"}
             </Badge>
             <Badge tone={isRemote ? "info" : "success"} icon={isRemote ? <Cloud /> : <HardDrive />}>
-              {isRemote ? "云端服务" : "本机微内核"}
+              {isRemote ? "云端服务" : "本机"}
             </Badge>
           </div>
 
@@ -479,23 +524,28 @@ function ProfileSettingsPanel() {
         </form>
       </div>
 
-      {/* 账号安全：修改密码折叠卡 */}
+      {/* 账号安全：修改密码 */}
       <div className={s.group}>
         <div className={s.groupLabel}>账号安全</div>
         <div className={s.groupBox}>
-          <button type="button" className={s.pwToggle} onClick={() => setPwOpen((v) => !v)}>
+          <button type="button" className={s.pwToggle} aria-expanded={pwOpen} onClick={() => {
+            if (!isLoggedIn) { openLogin("请先登录再修改密码"); return; }
+            setPwOpen(true);
+          }}>
             <div className="hh-row hh-gap-2">
               <KeyRound size={16} className="hh-accent" />
               <div>
                 <div className={s.rowTitle}>修改登录密码</div>
-                <div className={s.rowDesc}>定期更换密码可提升账号安全性，修改后自动签发新令牌</div>
+                <div className={s.rowDesc}>{cloudChatRoute() ? "同步修改云端和本机登录密码" : isRemote ? "修改当前服务器的登录密码" : "当前只连接本机，仅修改本机密码"}</div>
               </div>
             </div>
-            {pwOpen ? <ChevronDown size={16} className="hh-subtle" /> : <ChevronRight size={16} className="hh-subtle" />}
+            <span className="hh-accent">修改密码 ›</span>
           </button>
 
           {pwOpen && (
+            <Dialog open title="修改登录密码" icon={<KeyRound size={16}/>} onClose={closePassword}>
             <form className={s.pwBody} onSubmit={handleChangePassword}>
+              <div className="hh-muted">{conn.user?.username} · {cloudChatRoute() ? "云端与本机" : isRemote ? "当前服务器" : "仅本机"}</div>
               <Field label="当前旧密码" required>
                 <PasswordInput
                   value={oldPassword}
@@ -522,15 +572,17 @@ function ProfileSettingsPanel() {
                   />
                 </Field>
               </FormGrid>
+              {pwError && <div role="alert" style={{color:"var(--danger)"}}>{pwError}</div>}
               <div className="hh-row" style={{ justifyContent: "flex-end" }}>
-                <Button type="button" variant="ghost" onClick={() => setPwOpen(false)}>
-                  收起
+                <Button type="button" variant="ghost" disabled={savingPw} onClick={closePassword}>
+                  取消
                 </Button>
                 <Button type="submit" variant="primary" icon={<KeyRound />} loading={savingPw}>
                   确认修改密码
                 </Button>
               </div>
             </form>
+            </Dialog>
           )}
         </div>
       </div>
@@ -1142,7 +1194,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   </span>
                   <span className={s.quickMain}>
                     <div className={s.quickTitle}>首月免费权益与授权中心</div>
-                    <div className={s.quickDesc}>当前首月全功能免费畅享，无积分门槛，支持离线租约</div>
+                    <div className={s.quickDesc}>首月优惠中</div>
                   </span>
                   <ChevronRight size={16} className="hh-subtle" />
                 </button>
@@ -1174,11 +1226,16 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
           {/* ===================== 3. 运行库与外置软件 ===================== */}
           {tab === "runtime" && (
             <SettingsSectionBoundary sectionKey="runtime" onRetry={() => setLazyRetrySeq((n) => n + 1)}>
+              <div style={{ marginBottom: 12 }}>
+                <RoughCutEnvCard bilingual title="必备组件" downloadAll />
+              </div>
               <Suspense fallback={<LoadingBlock rows={6} label="正在加载运行库与外置软件中心" />}>
                 <RuntimeHubPanelLazy key={`runtime:${lazyRetrySeq}`} />
               </Suspense>
             </SettingsSectionBoundary>
           )}
+
+          {tab === "chat" && <ChatArchivePanel />}
 
           {/* ===================== 4. 桌宠与休闲 ===================== */}
           {tab === "lounge" && (
@@ -1238,7 +1295,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                     </span>
                     <span className={s.quickMain}>
                       <div className={s.quickTitle}>花花影视全屏影院</div>
-                      <div className={s.quickDesc}>本地成片倍速播放器与独立 LibVLC 影院客户端</div>
+                      <div className={s.quickDesc}>看片与本地视频播放</div>
                     </span>
                     <ChevronRight size={16} className="hh-subtle" />
                   </button>
@@ -1252,7 +1309,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
             <>
               <div className={s.secHead}>
                 <h2 className={s.secTitle}>在线客服、联系我们与问题反馈</h2>
-                <p className={s.secDesc}>与站长实时在线沟通、查询官方联系方式与商务留言、提交 Bug 接收修复回执，或查阅离线使用手册。</p>
+                <p className={s.secDesc}>与站长实时在线沟通、查询官方联系方式与商务留言、提交 Bug 接收修复回执。</p>
               </div>
               <div className={s.quickGrid}>
                 <button type="button" className={s.quickCard} onClick={() => openSheet("live-support")}>
@@ -1300,8 +1357,8 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                     <BookMarked />
                   </span>
                   <span className={s.quickMain}>
-                    <div className={s.quickTitle}>新电脑使用教程</div>
-                    <div className={s.quickDesc}>离线完整图文手册：831、剪映与自检清单</div>
+                    <div className={s.quickTitle}>使用教程</div>
+                    <div className={s.quickDesc}>各功能操作步骤</div>
                   </span>
                   <ChevronRight size={16} className="hh-subtle" />
                 </button>
@@ -1372,7 +1429,7 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                   <div className={s.rowMain}>
                     <div className={s.rowTitle}>运行内核</div>
                   </div>
-                  <div className="hh-mono hh-muted">{health?.mode === "server" ? "云端服务" : "本机微内核"}</div>
+                  <div className="hh-mono hh-muted">{health?.mode === "server" ? "云端服务" : "本机"}</div>
                 </div>
                 {health?.dataDir && (
                   <div className={s.row}>

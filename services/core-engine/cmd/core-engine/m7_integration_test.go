@@ -223,6 +223,7 @@ func TestM7_ReferenceAccountServer_S2S_BidirectionalHMAC_SecretMasking_And_Singl
 	if err != nil {
 		t.Fatalf("BuildApp(ext server): %v", err)
 	}
+	defer extApp.Shutdown()
 	extSrv := httptest.NewServer(extApp.Handler)
 	defer extSrv.Close()
 
@@ -304,6 +305,7 @@ func TestM7_ReferenceAccountServer_S2S_BidirectionalHMAC_SecretMasking_And_Singl
 	if err != nil {
 		t.Fatalf("BuildApp(local): %v", err)
 	}
+	defer localApp.Shutdown()
 	localSrv := httptest.NewServer(localApp.Handler)
 	defer localSrv.Close()
 
@@ -365,6 +367,7 @@ func TestM7_Adversarial_HTTP_IdempotencyHeaderBlockedOnTools_And_BonusCodeUnbind
 	if err != nil {
 		t.Fatalf("BuildApp(server): %v", err)
 	}
+	defer srvApp.Shutdown()
 	srv := httptest.NewServer(srvApp.Handler)
 	defer srv.Close()
 

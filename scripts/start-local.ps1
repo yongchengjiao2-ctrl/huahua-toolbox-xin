@@ -1,5 +1,6 @@
 ﻿param(
     [switch]$HeadlessWebOnly,
+    [switch]$BuildOnly,
     [int]$Port = 18660
 )
 $ErrorActionPreference = "Stop"
@@ -42,57 +43,12 @@ if ($HeadlessWebOnly) {
 }
 
 Write-Host "正在原生编译 (.NET Framework 4.8) 并启动桌面端 HuahuaToolbox.exe ..." -ForegroundColor Cyan
-$fwDir = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319"
-$csc = Join-Path $fwDir "csc.exe"
-$wvVendorDir = Join-Path $root "vendor\webview2"
-$outShellExe = Join-Path $binDir "HuahuaToolbox.exe"
-
-$shellDir = Join-Path $root "apps\desktop-shell"
-$requiredShellFiles = @(
-    "ArcadeHost.cs",
-    "Browser831Host.cs",
-    "CodexEditHost.cs",
-    "Direct831LanBridge.cs",
-    "LeaveReminderHost.cs",
-    "LoginRememberStore831.cs",
-    "MangaAssistantHost.cs",
-    "MangaCredentialStore.cs",
-    "MangaPromptInsertion.cs",
-    "NasRemoteHost.cs",
-    "NativeAppsLauncher.cs",
-    "NativeFileDialogs.cs",
-    "PetSpriteOverlay.cs",
-    "Program.cs",
-    "ReviewNativePlayerHost.cs",
-    "ScriptViewerHost.cs",
-    "SelfUpdaterHost.cs",
-    "TtsHost.cs",
-    "VsrHost.cs",
-    "YingceHost.cs"
-)
-foreach ($reqCs in $requiredShellFiles) {
-    if (-not (Test-Path (Join-Path $shellDir $reqCs))) {
-        throw "桌面壳 C# 源码缺失关键文件: apps\desktop-shell\$reqCs"
-    }
-}
-$shellSrcFiles = @(Get-ChildItem -Path $shellDir -Filter "*.cs" -File | Sort-Object Name | ForEach-Object { $_.FullName })
-& $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
-    /win32icon:"$(Join-Path $root 'assets\huahua.ico')" `
-    /out:"$outShellExe" `
-    /r:System.dll `
-    /r:System.Core.dll `
-    /r:System.Drawing.dll `
-    /r:System.Windows.Forms.dll `
-    /r:"$(Join-Path $fwDir 'System.Web.Extensions.dll')" `
-    /r:"$(Join-Path $wvVendorDir 'Microsoft.Web.WebView2.Core.dll')" `
-    /r:"$(Join-Path $wvVendorDir 'Microsoft.Web.WebView2.WinForms.dll')" `
-    @shellSrcFiles
-if ($LASTEXITCODE -ne 0) { throw "HuahuaToolbox 桌面壳编译失败" }
-
-Copy-Item (Join-Path $wvVendorDir "Microsoft.Web.WebView2.Core.dll") (Join-Path $binDir "Microsoft.Web.WebView2.Core.dll") -Force
-Copy-Item (Join-Path $wvVendorDir "Microsoft.Web.WebView2.WinForms.dll") (Join-Path $binDir "Microsoft.Web.WebView2.WinForms.dll") -Force
-Copy-Item (Join-Path $wvVendorDir "WebView2Loader.dll") (Join-Path $binDir "WebView2Loader.dll") -Force
-Copy-Item (Join-Path $wvVendorDir "WebView2Loader.dll") (Join-Path $binX64Dir "WebView2Loader.dll") -Force
-
+$shellDir = Join-Path $root 'apps\desktop-shell'
+& dotnet build (Join-Path $shellDir 'HuahuaToolboxV6.csproj') -c Release --nologo
+if ($LASTEXITCODE) { throw 'Desktop shell and film build failed' }
+Copy-Item "$shellDir\bin\Release\net48\*" $binDir -Recurse -Force -Exclude '*.pdb'
+& (Join-Path $PSScriptRoot 'build-downloader.ps1') -Destination (Join-Path $binDir 'tools\tiktok-drama-downloader')
+$outShellExe = Join-Path $binDir 'HuahuaToolbox.exe'
+if ($BuildOnly) { return }
 Start-Process -FilePath $outShellExe -WorkingDirectory $binDir
 Write-Host "✅ 花花工具箱本机原生桌面端已启动！" -ForegroundColor Green

@@ -20,11 +20,11 @@ export default function JianyingDraftSplit({ tool, embedded = false }: JianyingD
       <PageHeader
         icon={<tool.Icon />}
         title={tool.name}
-        description="100% 无损 Raw JSON 拆分剪映母草稿（保留全部特效/滤镜/动画/关键帧 + 支持 jy-draftc.exe 加密草稿），接入 Silero v5.1.2 VAD 防切嘴间隙对齐，支持导出独立草稿与 FFmpeg 分集视频"
+        description="把剪映长草稿拆成每集草稿，特效和关键帧都保留"
         badge={
           <div className="hh-row hh-gap-1">
             <Badge tone="accent">剪映小工具套件</Badge>
-            <Badge tone="info">无损拆分 + Silero VAD 防切嘴</Badge>
+            <Badge tone="info">无损拆分</Badge>
           </div>
         }
       />

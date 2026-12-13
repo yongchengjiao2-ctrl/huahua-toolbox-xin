@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "TikTok 短剧下载器 · 浏览器极速直下扩展",
+  "version": "2.0.0",
+  "description": "配合 TikTok 短剧下载器（兼容影策画布）在已登录的 Chrome / Edge 中直接高速拉取短剧音画流，免在软件内重复登录。",
+  "permissions": [
+    "cookies",
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://*.tiktok.com/*",
+    "https://*.tiktokv.com/*",
+    "https://*.tiktokcdn.com/*",
+    "https://*.tiktokcdn-us.com/*",
+    "https://*.tiktokcdn-eu.com/*",
+    "https://*.byteoversea.com/*",
+    "https://*.ibytedtos.com/*",
+    "https://*.bytefcdn-oversea.com/*",
+    "https://*.muscdn.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "shot_worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "shot_bridge.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://*.tiktok.com/shortdrama/episode/*"
+      ],
+      "js": [
+        "shot_player.js"
+      ]
+    }
+  ]
+}

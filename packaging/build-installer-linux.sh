@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_VERSION="${1:-6.9.8}"
+APP_VERSION="${1:-6.9.9}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 STAGE_ROOT="$ROOT/build/stage"
@@ -45,6 +45,7 @@ cp -f "$ROOT/apps/desktop-shell/bin/Release/net48/HuahuaToolbox.exe" "$STAGE_APP
 # 2b. HuahuaFilm.exe
 dotnet build "$ROOT/apps/huahua-film/HuahuaFilm.csproj" -c Release --nologo
 cp -f "$ROOT/apps/huahua-film/bin/Release/net48/HuahuaFilm.exe" "$STAGE_APP/HuahuaFilm.exe"
+cp -f "$ROOT/apps/huahua-film/bin/Release/net48/HuahuaFilm.exe.config" "$STAGE_APP/HuahuaFilm.exe.config"
 
 # Helper function to compile standalone single-file C# 5.0 net48 executables via MSBuild
 build_single_net48() {
@@ -85,7 +86,7 @@ build_single_net48 "HuahuaAdmin" \
 cp -f "$STAGE_APP/HuahuaAdmin.exe" "$DIST_DIR/HuahuaAdmin-x64.exe"
 
 # Copy managed LibVLCSharp + WebView2 bindings and native WebView2Loader
-for vlc_dll in LibVLCSharp.dll LibVLCSharp.WinForms.dll; do
+for vlc_dll in LibVLCSharp.dll LibVLCSharp.WinForms.dll System.Memory.dll System.Buffers.dll System.Numerics.Vectors.dll System.Runtime.CompilerServices.Unsafe.dll; do
   cp -f "$VLC_VENDOR_DIR/$vlc_dll" "$STAGE_APP/$vlc_dll"
 done
 cp -f "$WV_VENDOR_DIR/Microsoft.Web.WebView2.Core.dll" "$STAGE_APP/Microsoft.Web.WebView2.Core.dll"
@@ -127,6 +128,11 @@ if [[ -f "$ROOT/tools/yingce-engine/yingce-engine.exe" ]]; then
   mkdir -p "$STAGE_APP/tools/yingce-engine"
   cp -f "$ROOT/tools/yingce-engine/yingce-engine.exe" "$STAGE_APP/tools/yingce-engine/yingce-engine.exe"
 fi
+# 主流视频下载用的下载组件（官方 yt-dlp.exe，由发布流程放到 tools/yt-dlp/）
+if [[ -f "$ROOT/tools/yt-dlp/yt-dlp.exe" ]]; then
+  mkdir -p "$STAGE_APP/tools/yt-dlp"
+  cp -f "$ROOT/tools/yt-dlp/yt-dlp.exe" "$STAGE_APP/tools/yt-dlp/yt-dlp.exe"
+fi
 if [[ -d "$ROOT/build/tiktok-drama-downloader/dist/win-unpacked" ]]; then
   mkdir -p "$STAGE_APP/tools/tiktok-drama-downloader"
   cp -a "$ROOT/build/tiktok-drama-downloader/dist/win-unpacked/." "$STAGE_APP/tools/tiktok-drama-downloader/"
@@ -154,12 +160,21 @@ required_rels = [
     "core-engine.exe",
     "HuahuaToolbox.exe",
     "HuahuaFilm.exe",
+    "HuahuaFilm.exe.config",
     "HuahuaAdmin.exe",
     "LibVLCSharp.dll",
     "LibVLCSharp.WinForms.dll",
+    "System.Memory.dll",
+    "System.Buffers.dll",
+    "System.Numerics.Vectors.dll",
+    "System.Runtime.CompilerServices.Unsafe.dll",
     "Uninstall.exe",
     "tools/831-extension/manifest.json",
     "tools/huahua-film/sources.json",
+    "tools/huahua-film/index.html",
+    "tools/huahua-film/film.js",
+    "tools/huahua-film/film-ui.js",
+    "tools/huahua-film/film.css",
     "tools/yingce-host/host-v3.cjs",
     "tools/yingce-host/huahua-yingce-bridge.js",
     "tools/yingce-host/yingce-v1.3.23/release.json",

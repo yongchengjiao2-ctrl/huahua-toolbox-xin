@@ -218,8 +218,17 @@ func TestWave2Copywriting55KBStateMachine18CharBreakAndOffsets(t *testing.T) {
 	if !res.AllVerified || res.FailedCount != 0 {
 		t.Fatalf("character-level reverse verification MUST pass 100%%, failed=%d", res.FailedCount)
 	}
-	if res.MaxSegmentLen > 18 {
-		t.Fatalf("18-char natural semantic break violated! maxSegmentLen=%d", res.MaxSegmentLen)
+	// 整句优先；超过 18 字的长句在转折词前断开，不切碎短句
+	if !strings.Contains(res.PlainText, "你以为凭你们这几个空架子就能吓唬人\n但是我告诉你现在走还来得及") {
+		t.Fatalf("long sentence should break before 但是:\n%s", res.PlainText)
+	}
+	if !strings.Contains(res.PlainText, "凭你也配染指师门信物") {
+		t.Fatalf("short sentence should stay whole:\n%s", res.PlainText)
+	}
+	for _, ln := range res.Links {
+		if ln.CharCount > 18 {
+			t.Fatalf("line longer than 18: %q", ln.Segment)
+		}
 	}
 	// Ensure scene cards, cast descriptions, stage directions, and pure sound-only text were stripped!
 	for _, forbidden := range []string{"破庙庭院", "身穿玄色劲装", "暴风雪呼啸", "抬手挥出幽冥掌", "猛地转身拔刀"} {
@@ -243,11 +252,11 @@ func TestWave2Copywriting55KBStateMachine18CharBreakAndOffsets(t *testing.T) {
 			t.Fatalf("invalid UTF-16 offset on link %+v", lnk)
 		}
 		sliced := string(normRunes[lnk.SourceStart:lnk.SourceEnd])
-		if sliced != lnk.SourceExcerpt || subtitleLetters(sliced) != lnk.Segment {
+		if sliced != lnk.SourceExcerpt || subtitleLetters(sliced) != subtitleLetters(lnk.Segment) {
 			t.Fatalf("offset mismatch on %q: sliced=%q excerpt=%q", lnk.Segment, sliced, lnk.SourceExcerpt)
 		}
-		if !lnk.Within18Limit || !lnk.Verified {
-			t.Fatalf("link failed 18-char or verification check: %+v", lnk)
+		if !lnk.Verified {
+			t.Fatalf("link failed verification check: %+v", lnk)
 		}
 	}
 
@@ -798,6 +807,11 @@ func TestCloudSharedAudioUploadDedupStreamDownloadDeleteAndPushLocal(t *testing.
 	matches := svc.MatchTrendingTracks([]TrendingMatchInput{{ID: "m1", Title: "破晓反击战鼓"}})
 	if !matches["m1"].Matched || matches["m1"].SourceType != "cloud" || matches["m1"].CloudTrack == nil {
 		t.Fatalf("expected trending match to hit cloud track, got %+v", matches["m1"])
+	}
+
+	wrong := svc.MatchTrendingTracks([]TrendingMatchInput{{ID: "partial", Title: "反击"}, {ID: "other", Title: "破晓反击战鼓", Artist: "不同歌手"}})
+	if wrong["partial"].Matched || wrong["other"].Matched {
+		t.Fatal("unrelated track matched", wrong)
 	}
 
 	// 9. Server-mode DELETE permission check: non-uploader non-admin gets 403, uploader succeeds!

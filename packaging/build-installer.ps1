@@ -1,5 +1,5 @@
 param(
-    [string]$AppVersion = "6.9.8"
+    [string]$AppVersion = "6.9.9"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -123,18 +123,10 @@ if ($shellSrcFiles.Count -lt 20) {
 }
 $shellExe = Join-Path $stageApp "HuahuaToolbox.exe"
 
-& $csc /nologo /langversion:5 /warn:4 /warnaserror+ /target:winexe /platform:x64 /optimize+ `
-    /win32icon:"$iconPath" `
-    /out:"$shellExe" `
-    /r:System.dll `
-    /r:System.Core.dll `
-    /r:System.Drawing.dll `
-    /r:System.Windows.Forms.dll `
-    /r:"$(Join-Path $fwDir 'System.Web.Extensions.dll')" `
-    /r:"$(Join-Path $wvVendorDir 'Microsoft.Web.WebView2.Core.dll')" `
-    /r:"$(Join-Path $wvVendorDir 'Microsoft.Web.WebView2.WinForms.dll')" `
-    @shellSrcFiles
-if ($LASTEXITCODE -ne 0) { throw "Desktop Shell (.NET Framework 4.8 / C# 5.0 /warn:4 /warnaserror+) 编译失败" }
+# Use the same project target as Linux packaging to embed the complete film client.
+& $dotnetExe build (Join-Path $shellDir "HuahuaToolboxV6.csproj") -c Release -p:TreatWarningsAsErrors=true --nologo
+if ($LASTEXITCODE -ne 0) { throw "桌面客户端编译失败" }
+Copy-Item (Join-Path $shellDir "bin\Release\net48\HuahuaToolbox.exe") $shellExe -Force
 
 # Single unified desktop client (HuahuaToolbox.exe): do not package standalone HuahuaCanvas.exe / HuahuaEdit.exe launchers
 
@@ -161,9 +153,10 @@ if (-not (Test-Path $filmExeSrc)) {
     throw "未找到编译后的独立花花影视程序: $filmExeSrc"
 }
 Copy-Item $filmExeSrc (Join-Path $stageApp "HuahuaFilm.exe") -Force
+Copy-Item "$filmExeSrc.config" (Join-Path $stageApp "HuahuaFilm.exe.config") -Force
 
 # Copy LibVLCSharp managed bindings ONLY (strictly NEVER copy 279MB native libvlc/ binaries!)
-foreach ($vlcDll in @("LibVLCSharp.dll", "LibVLCSharp.WinForms.dll")) {
+foreach ($vlcDll in @("LibVLCSharp.dll", "LibVLCSharp.WinForms.dll", "System.Memory.dll", "System.Buffers.dll", "System.Numerics.Vectors.dll", "System.Runtime.CompilerServices.Unsafe.dll")) {
     $srcDll = Join-Path $vlcVendorDir $vlcDll
     if (-not (Test-Path $srcDll)) { throw "缺少 LibVLCSharp 托管绑定: $srcDll" }
     Copy-Item $srcDll (Join-Path $stageApp $vlcDll) -Force
@@ -275,31 +268,7 @@ if (Test-Path $yingceEngineExe) {
     Copy-Item $yingceEngineExe (Join-Path $stageYingceEngineDir "yingce-engine.exe") -Force
 }
 
-# Automatically bundle newest 全能短剧视频下载器 build from build\tiktok-drama-downloader\dist (or D:\花花工具箱重构\build\tiktok-drama-downloader\dist) when available
-$dramaDistCandidates = @(
-    (Join-Path $root "build\tiktok-drama-downloader\dist"),
-    "D:\花花工具箱重构\build\tiktok-drama-downloader\dist",
-    (Join-Path $root "tools\tiktok-drama-downloader")
-)
-foreach ($dCand in $dramaDistCandidates) {
-    if (Test-Path $dCand) {
-        $unpackedCand = Join-Path $dCand "win-unpacked"
-        $stageDramaDir = Join-Path $stageToolsDir "tiktok-drama-downloader"
-        if (Test-Path $unpackedCand) {
-            New-Item -ItemType Directory -Force -Path $stageDramaDir | Out-Null
-            Copy-Item (Join-Path $unpackedCand "*") $stageDramaDir -Recurse -Force
-            Write-Host "  [已打包最新短剧下载器] $unpackedCand -> tools\tiktok-drama-downloader" -ForegroundColor Green
-            break
-        }
-        $latestExe = Get-ChildItem -Path $dCand -Filter "*.exe" -File | Where-Object { $_.Name -notmatch "^(unins|Uninstall|elevate)" } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
-        if ($null -ne $latestExe) {
-            New-Item -ItemType Directory -Force -Path $stageDramaDir | Out-Null
-            Copy-Item $latestExe.FullName (Join-Path $stageDramaDir $latestExe.Name) -Force
-            Write-Host "  [已打包最新短剧下载器] $($latestExe.FullName) -> tools\tiktok-drama-downloader\$($latestExe.Name)" -ForegroundColor Green
-            break
-        }
-    }
-}
+& (Join-Path $root 'scripts\build-downloader.ps1') -Destination (Join-Path $stageToolsDir 'tiktok-drama-downloader')
 
 # Hard guard: strictly forbid multi-GB external runtime directories from leaking into the installer
 foreach ($forbiddenHeavy in @("drama-roughcut", "tts", "tts2-runtime", "yingce", "lx-music", "vsr-host", "arcade", "piik", "libvlc")) {
@@ -313,11 +282,20 @@ foreach ($reqRel in @(
     "core-engine.exe",
     "HuahuaToolbox.exe",
     "HuahuaFilm.exe",
+    "HuahuaFilm.exe.config",
     "LibVLCSharp.dll",
     "LibVLCSharp.WinForms.dll",
+    "System.Memory.dll",
+    "System.Buffers.dll",
+    "System.Numerics.Vectors.dll",
+    "System.Runtime.CompilerServices.Unsafe.dll",
     "Uninstall.exe",
     "tools\831-extension\manifest.json",
     "tools\huahua-film\sources.json",
+    "tools\huahua-film\index.html",
+    "tools\huahua-film\film.js",
+    "tools\huahua-film\film-ui.js",
+    "tools\huahua-film\film.css",
     "tools\yingce-host\host-v3.cjs",
     "tools\yingce-host\huahua-yingce-bridge.js",
     "tools\yingce-host\yingce-v1.3.23\release.json",

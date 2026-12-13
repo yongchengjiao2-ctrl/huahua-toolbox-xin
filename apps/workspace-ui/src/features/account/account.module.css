@@ -518,3 +518,130 @@
   width: 24px;
   height: 24px;
 }
+
+.registerRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.registerLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.registerLink:hover {
+  text-decoration: underline;
+}
+
+/* ---------------------------------------------------------------- 与官网一致的登录框 */
+.authBrand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0 6px;
+  text-align: center;
+}
+.authBrandTitle {
+  margin-top: 6px;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text-1);
+  letter-spacing: 0.02em;
+}
+.authBrandSub {
+  font-size: 13px;
+  color: var(--text-3);
+}
+.googleBlock {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.googleBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 42px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong, var(--border));
+  background: #fff;
+  color: #1f1f1f;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, box-shadow 0.15s;
+}
+.googleBtn:hover:not(:disabled) {
+  background: #f7f7f7;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.googleBtn:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+.googleNote {
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.googleNoteBtn {
+  align-self: center;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.googleNoteBtn:hover {
+  color: var(--text-1);
+}
+.authDivider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.authDivider::before,
+.authDivider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.authLinks {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 2px;
+}
+.authLink {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+.authLink:hover {
+  text-decoration: underline;
+}

@@ -244,7 +244,7 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
       <Panel
         title="基础剧集与画布设置"
         icon={<Settings2 />}
-        subtitle={`预告与推剧比例各自独立 · 续传严格走 ffprobe 实体校验 · 当前 M27 字幕预设 ${styleConfig.aspectRatio} (${styleConfig.canvasWidth}×${styleConfig.canvasHeight})`}
+        subtitle={`字幕预设 ${styleConfig.aspectRatio} (${styleConfig.canvasWidth}×${styleConfig.canvasHeight})`}
       >
         <div className={s.formStack}>
           {toolsEnv && (
@@ -252,8 +252,8 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
               tone={toolsEnv.photoshop?.available ? "success" : "info"}
               title={
                 toolsEnv.photoshop?.available
-                  ? `已检测到本机 Adobe Photoshop，支持真实 PSD/JSX 编号封面生成（${toolsEnv.ffmpegAvailable ? "FFmpeg 2K 导出就绪" : "FFmpeg 未就绪"}）`
-                  : `未检测到本机 Photoshop：生成封面时将清晰提示并自动降级为 FFmpeg 真实视频抽帧封面`
+                  ? "已找到 Photoshop，可以用 PSD 模板出封面"
+                  : "没有 Photoshop 时会自动从视频截图做封面"
               }
             >
               <span className="hh-xs hh-mono">
@@ -285,7 +285,7 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
                 <Switch label="启用 2K 超清画布" checked={f.quality2k} onChange={(v) => updateFields({ quality2k: v })} />
               </div>
             </Field>
-            <Field label="真实 MP4 成片渲染" hint="调用本机 FFmpeg 导出可播放 MP4 并 ffprobe 校验">
+            <Field label="导出 MP4 成片">
               <div style={{ paddingTop: 6 }}>
                 <Switch label="同步导出真实 MP4 成片" checked={exportMp4} onChange={setExportMp4} />
               </div>
@@ -367,7 +367,7 @@ export function ProductionWorkflowView({ tool, forceSplit = false }: ToolPagePro
           </Field>
           {f.coverStrategy === "generate" && (
             <>
-              <Field label="PSD 封面模板（可选，配合 PS JSX）" hint="未指定模板或未装 PS 时自动 FFmpeg 抽帧">
+              <Field label="PSD 封面模板（可选，配合 PS JSX）" hint="留空则自动截图">
                 <SandboxPathInput
                   mode="file"
                   filters={PSD_FILE_FILTERS}

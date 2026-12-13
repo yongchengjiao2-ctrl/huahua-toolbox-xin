@@ -260,7 +260,7 @@ func (s *Service) ProbeVSRRuntime() VSRProbeResult {
 		if entries, err := os.ReadDir(compBase); err == nil {
 			var names []string
 			for _, e := range entries {
-				if e.IsDir() && strings.HasPrefix(strings.ToLower(e.Name()), "vsr-") {
+				if e.IsDir() && strings.HasPrefix(strings.ToLower(e.Name()), "vsr-") && !strings.HasSuffix(e.Name(), ".partial") {
 					names = append(names, e.Name())
 				}
 			}

@@ -114,7 +114,7 @@ export function AccountServerTab({ config, runtimeMode, notifyBaseUrl, onRefresh
     try {
       const res = await useSession.getState().syncCloudLease({ silent: false });
       if (res?.lease) {
-        toast.success("已从云端签发并缓存本机离线租约");
+        toast.success("已同步云端会员权益");
       } else {
         toast.info("当前模式未签发新的离线租约");
       }
@@ -132,7 +132,7 @@ export function AccountServerTab({ config, runtimeMode, notifyBaseUrl, onRefresh
     <div className={s.stack}>
       <Panel
         title="云端双模与本机运行状态"
-        subtitle="本机微内核支持离线运行；连接云端服务器后自动启用多租户协作与离线租约同步"
+        subtitle=""
         icon={isRemoteConn ? <Cloud /> : <HardDrive />}
         actions={
           <div className="hh-row-wrap">
@@ -152,12 +152,12 @@ export function AccountServerTab({ config, runtimeMode, notifyBaseUrl, onRefresh
             [
               "当前引擎形态",
               <Badge key="m" tone={isServer ? "info" : "success"} dot>
-                {isServer ? "云端多租户服务器 (server)" : "本机微内核 (local · 离线可用)"}
+                {isServer ? "云端多租户服务器 (server)" : "本机"}
               </Badge>,
             ],
             ["客户端连接目标", <code key="u" className="hh-selectable">{apiBase() || location.origin}</code>],
             ["支付回调根地址", <code key="n" className="hh-selectable">{notifyBaseUrl || "—"}</code>],
-            ["运行内核", <code key="v">{isServer ? "云端服务内核" : "本机微内核"}</code>],
+            ["运行内核", <code key="v">{isServer ? "云端服务内核" : "本机"}</code>],
             [
               "账号核验模式",
               <Badge key="am" tone={config.mode === "builtin" ? "neutral" : "accent"}>

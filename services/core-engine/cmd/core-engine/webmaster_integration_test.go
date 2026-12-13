@@ -149,6 +149,7 @@ func TestWebmasterConsoleEndToEndServerAndRealtimeSupport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp(server): %v", err)
 	}
+	defer app.Shutdown()
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 

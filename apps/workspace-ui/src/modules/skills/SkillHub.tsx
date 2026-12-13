@@ -162,6 +162,9 @@ function isSkillFile(f: File): boolean {
   return /\.(zip|skill|md|markdown|json)$/i.test(f.name);
 }
 
+
+/** 分类简介：仅描述真实可用的导入方式 */
+
 export default function SkillHub({ tool }: ToolPageProps) {
   const [collection, setCollection] = useState<RailCollection>("all");
   const [vaultTab, setVaultTab] = useState<VaultTabId>("benchmark");
@@ -1308,9 +1311,10 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
           <div className={s.contentScroll}>
             {/* 花花内置精选拉片 · 333动画提示词 · 四路 Skills 实测专区 */}
-            {(collection === "all" || collection === "curated_vault" || collection === "skill") && !debouncedQuery.trim() && (
+
+            {collection === "curated_vault" && !debouncedQuery.trim() && (
               <CuratedCreativeVault
-                mode={collection === "curated_vault" ? "full" : "banner"}
+                mode="full"
                 initialTab={vaultTab}
                 onOpenVaultTab={(tab) => {
                   setVaultTab(tab);
@@ -1574,15 +1578,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
                         <div className={s.cardFooter}>
                           <div className={s.primaryActionRow}>
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              block
-                              icon={<Zap size={13} />}
-                              loading={importingId === asset.id}
-                              onClick={() => handleImportAssetCanvas(asset)}
-                            >
-                              入画布
+                            <Button size="sm" variant="soft" block icon={<Zap size={13} />} disabled title="花花画布即将开放">
+                              入画布（即将开放）
                             </Button>
                             <Button
                               size="sm"
@@ -1852,14 +1849,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
                           </div>
                         </div>
                         <div className="hh-row-wrap hh-gap-1">
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            icon={<Zap size={12} />}
-                            loading={importingId === asset.id}
-                            onClick={() => handleImportAssetCanvas(asset)}
-                          >
-                            入画布
+                          <Button size="sm" variant="soft" icon={<Zap size={12} />} disabled title="花花画布即将开放">
+                            入画布（即将开放）
                           </Button>
                           <Button
                             size="sm"
@@ -1938,17 +1929,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 {lightboxAsset.width}×{lightboxAsset.height}
               </Badge>
             )}
-            <Button
-              size="sm"
-              variant="primary"
-              icon={<Zap size={13} />}
-              onClick={() => {
-                const target = lightboxAsset;
-                setLightboxAsset(null);
-                void handleImportAssetCanvas(target);
-              }}
-            >
-              一键连入画布
+            <Button size="sm" variant="soft" icon={<Zap size={13} />} disabled title="花花画布即将开放">
+              入画布（即将开放）
             </Button>
             <Button
               size="sm"
