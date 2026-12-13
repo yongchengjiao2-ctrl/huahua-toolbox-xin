@@ -334,9 +334,6 @@ export interface LicenseStatus {
 export const FIVE_CHANNELS: Array<{ id: string; label: string; hint: string }> = [
   { id: "wechat_native", label: "微信支付", hint: "微信 Native 扫码" },
   { id: "alipay", label: "支付宝", hint: "当面付扫码 / 网页" },
-  { id: "epay", label: "易支付", hint: "聚合扫码收银" },
-  { id: "xunhupay", label: "虎皮椒", hint: "微信/支付宝免签扫码" },
-  { id: "zhifufm", label: "ZhiFuFM", hint: "聚合免签扫码" },
 ];
 export const SANDBOX_CHANNEL = { id: "local_sandbox", label: "沙盒体验", hint: "仅测试，不产生真实扣款" };
 
@@ -524,7 +521,7 @@ export async function diagnoseProvider(providerId: string, drill = false): Promi
   return res.result;
 }
 
-/** 管理员：一键全检 5 大支付渠道扫码链路（真实协议加密演练） */
+/** 管理员：一键全检 支付渠道扫码链路（真实协议加密演练） */
 export async function drillAllFiveChannels(): Promise<DrillAllResult> {
   return api.post<DrillAllResult>("/api/v1/admin/payment/providers/drill-all", {});
 }

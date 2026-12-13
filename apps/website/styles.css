@@ -1614,3 +1614,8 @@ input::-ms-clear {
 
 /* 价格卡：去掉算力/协作指标后，价格与权益列表留出呼吸 */
 .plan .plan-price + ul, .plan .plan-gift-pill + ul { margin-top: 18px; }
+
+#googleChoice { margin: 14px 0; }
+#quickGoogleLoginBtn { width: 100%; font-size: 15px; min-height: 46px; color: #242424; background: #fff; border-color: #c5c7ca; }
+#quickGoogleLoginBtn:hover { border-color: var(--accent); }
+.google-note { margin-top: 8px; text-align: center; font-size: 12px; color: var(--muted); }

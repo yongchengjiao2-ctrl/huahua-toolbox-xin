@@ -19,7 +19,7 @@ func AllTools() []ToolItem {
 		// 1. 核心与商业工作台
 		{ID: "home", Group: "核心工作台", Name: "工具首页", Icon: "⌂", LocalSupported: true, LegacySource: "MainForm.HomeCompact.cs", Description: "工作概览、薪资计时卡、我的常用工具与本机运行库状态监控"},
 		{ID: "membership-center", Group: "核心工作台", Name: "会员与积分中心", Icon: "💎", Badge: "NEW", LocalSupported: true, LegacySource: "v6.0 新增模块", Description: "会员等级订阅、双账本积分钱包、消费预冻结明细与离线租约管理"},
-		{ID: "recharge-center", Group: "核心工作台", Name: "充值与卡密兑换", Icon: "💳", Badge: "五渠道", LocalSupported: true, LegacySource: "payment-plugins", Description: "微信扫码/支付宝/易支付/虎皮椒/ZhiFuFM 五大真实支付渠道充值、会员直购与卡密兑换"},
+		{ID: "recharge-center", Group: "核心工作台", Name: "充值与卡密兑换", Icon: "💳", Badge: "扫码支付", LocalSupported: true, LegacySource: "payment-plugins", Description: "微信支付和支付宝充值、会员直购与卡密兑换"},
 		{ID: "yingce-collab-canvas", Group: "核心工作台", Name: "无限画布 (多人协作)", Icon: "▧", Badge: "协作升级", LocalSupported: true, CreditScene: "canvas_ai_gen", LegacySource: "YingceWorkspace.cs", Description: "基于影策个人版升级：支持局域网/云端多人实时光标感知、节点协同编排与35+模型生成"},
 		{ID: "team-chat", Group: "核心工作台", Name: "即时聊天 2.0", Icon: "💬", Badge: "零卡顿", LocalSupported: true, LegacySource: "MainForm.TeamChat.cs", Description: "WebSocket 实时流 + 本地索引 + 虚拟视口列表，支持全员群/自定义群/私聊/语音/视频预览"},
 		{ID: "personal-memo", Group: "核心工作台", Name: "个人与团队备忘录", Icon: "📝", LocalSupported: true, LegacySource: "MainForm.MemoWorkspace.cs", Description: "富文本、贴图、PDF 预览、防抖自动保存与团队共享撤回"},

@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestAdminOAuthConfigEncryptionRBACAndDynamicWeChat(t *testing.T) {
+func TestAdminOAuthConfigEncryptionRBACAndGoogle(t *testing.T) {
 	h := newTestHarness(t, func(c *Config) {
 		c.WeChatDevMock = false
 	})
@@ -24,12 +24,11 @@ func TestAdminOAuthConfigEncryptionRBACAndDynamicWeChat(t *testing.T) {
 	adminTok := admLogin["accessToken"].(string)
 
 	// Register regular member
-	code := h.sendSMS("13800138991", "register")
+	code := h.emailCode("13800138991@example.org")
 	_, memReg := h.doJSON(http.MethodPost, "/api/v1/portal/auth/register", map[string]string{
 		"username": "normal_oauth_mem",
 		"password": "MemberPass#1",
-		"phone":    "13800138991",
-		"smsCode":  code,
+		"email":    "13800138991@example.org", "emailCode": code,
 	}, "")
 	memberTok := memReg["accessToken"].(string)
 
@@ -47,13 +46,6 @@ func TestAdminOAuthConfigEncryptionRBACAndDynamicWeChat(t *testing.T) {
 	wxSecret := "wx_super_secret_value_2026"
 	ggSecret := "GOCSPX-google-super-secret-2026"
 	rec, saved := h.doJSON(http.MethodPut, "/api/v1/portal/admin/oauth-config", map[string]any{
-		"wechat": map[string]any{
-			"enabled":     true,
-			"appId":       "wx9988776655443322",
-			"appSecret":   wxSecret,
-			"redirectUri": "https://huahua-toolbox.duckdns.org/api/v1/portal/auth/wechat/callback",
-			"devMock":     false,
-		},
 		"google": map[string]any{
 			"enabled":      true,
 			"clientId":     "1234567890-abc.apps.googleusercontent.com",
@@ -68,11 +60,7 @@ func TestAdminOAuthConfigEncryptionRBACAndDynamicWeChat(t *testing.T) {
 	if strings.Contains(bodyStr, wxSecret) || strings.Contains(bodyStr, ggSecret) {
 		t.Fatalf("admin oauth-config response MUST NEVER echo plaintext secrets!")
 	}
-	wxObj := saved["wechat"].(map[string]any)
 	ggObj := saved["google"].(map[string]any)
-	if wxObj["officialReady"] != true || wxObj["hasSecret"] != true {
-		t.Fatalf("expected wechat officialReady & hasSecret, got %v", wxObj)
-	}
 	if ggObj["ready"] != true || ggObj["hasSecret"] != true {
 		t.Fatalf("expected google ready & hasSecret, got %v", ggObj)
 	}
@@ -106,37 +94,13 @@ func TestAdminOAuthConfigEncryptionRBACAndDynamicWeChat(t *testing.T) {
 	if siteInfo["googleEnabled"] != true || siteInfo["googleClientId"] != "1234567890-abc.apps.googleusercontent.com" {
 		t.Fatalf("unexpected public site-info google fields: %v", siteInfo)
 	}
-	if siteInfo["wechatEnabled"] != true || siteInfo["wechatOfficialMode"] != true {
-		t.Fatalf("unexpected public site-info wechat fields: %v", siteInfo)
+	if _, ok := siteInfo["wechatEnabled"]; ok {
+		t.Fatal("retired provider advertised")
 	}
 	if strings.Contains(rec.Body.String(), wxSecret) || strings.Contains(rec.Body.String(), ggSecret) {
 		t.Fatalf("public site-info leaked OAuth secrets!")
 	}
 
-	// 6. Dynamic WeChat QR immediately switches to official mode & preserves sanitized returnTo=/website/
-	rec, qrOut := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/qr", map[string]string{
-		"clientChannel": "web",
-		"returnTo":      "/website/",
-	}, "")
-	if rec.Code != http.StatusOK || qrOut["mode"] != "official" {
-		t.Fatalf("expected official mode after dynamic admin config, got %d %v", rec.Code, qrOut)
-	}
-	authURL := qrOut["authorizeUrl"].(string)
-	if !strings.Contains(authURL, "appid=wx9988776655443322") || !strings.Contains(authURL, "huahua-toolbox.duckdns.org") {
-		t.Fatalf("unexpected dynamic WeChat authorizeUrl: %s", authURL)
-	}
-
-	// 7. Reject open-redirect returnTo in WeChat QR
-	rec, qrBad := h.doJSON(http.MethodPost, "/api/v1/portal/auth/wechat/qr", map[string]string{
-		"returnTo": "//evil.example.com/phish",
-	}, "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("qr create failed: %d", rec.Code)
-	}
-	sess, ok, _ := h.portalSvc.Store().GetWeChatSession(t.Context(), qrBad["state"].(string))
-	if !ok || sess.ReturnTo != "/portal" {
-		t.Fatalf("expected open-redirect returnTo to fall back to /portal, got %q", sess.ReturnTo)
-	}
 }
 
 func TestGoogleOAuthCodeFlowAndOneTapLogin(t *testing.T) {

@@ -15,21 +15,23 @@ import (
 
 func TestWebsiteStandaloneToolDownload_LiveEntitlementAndZipIntegrity(t *testing.T) {
 	app, err := BuildApp(AppConfig{
-		Mode:       "server",
-		DataDir:    t.TempDir(),
-		AnchorDir:  t.TempDir(),
-		WebDir:     resolveCanonicalWebDir(),
-		WebsiteDir: filepath.Join("..", "..", "..", "..", "apps", "website"),
-		PublicURL:  "http://127.0.0.1:18668",
+		Mode:                   "server",
+		FirstMonthFreeNoPoints: true,
+		DataDir:                t.TempDir(),
+		AnchorDir:              t.TempDir(),
+		WebDir:                 resolveCanonicalWebDir(),
+		WebsiteDir:             filepath.Join("..", "..", "..", "..", "apps", "website"),
+		PublicURL:              "http://127.0.0.1:18668",
 	})
 	if err != nil {
 		t.Fatalf("BuildApp failed: %v", err)
 	}
+	defer app.Shutdown()
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 
 	adminTok, _ := bootstrapAdminHelper(t, app, srv.URL, "dl_admin", "AdminPass#2026!")
-	memberTok, _ := registerHelper(t, srv.URL, "dl_member", "MemberPass#2026!", "测试成员")
+	memberTok, _ := seedSiteMember(t, app, "dl_member", "MemberPass#2026!", "测试成员")
 
 	// 1. Free standalone tool (desktop-pet) -> 200 OK without login, valid ZIP with matching SHA-256 header
 	resFree, err := http.Get(srv.URL + "/api/v1/site/download/tool?id=desktop-pet")

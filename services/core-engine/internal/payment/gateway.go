@@ -21,14 +21,14 @@ import (
 // ProviderConfigRecord is immutable and versioned. Orders pin ProviderConfigVersion
 // so subsequent key rotations never break signature verification of pending orders.
 type ProviderConfigRecord struct {
-	ID            string    `json:"id"`
-	ProviderID    string    `json:"providerId"`
-	Version       int64     `json:"version"`
-	Enabled       bool      `json:"enabled"`
-	ConfigCipher  string    `json:"configCipher"`
-	ConfigDigest  string    `json:"configDigest"`
-	CreatedBy     string    `json:"createdBy"`
-	CreatedAt     time.Time `json:"createdAt"`
+	ID           string    `json:"id"`
+	ProviderID   string    `json:"providerId"`
+	Version      int64     `json:"version"`
+	Enabled      bool      `json:"enabled"`
+	ConfigCipher string    `json:"configCipher"`
+	ConfigDigest string    `json:"configDigest"`
+	CreatedBy    string    `json:"createdBy"`
+	CreatedAt    time.Time `json:"createdAt"`
 }
 
 type ProviderPublicView struct {
@@ -96,6 +96,21 @@ type Gateway struct {
 	pollerMu     sync.Mutex
 	pollerCancel context.CancelFunc
 	pollInterval time.Duration
+}
+
+// NewToolboxGateway limits live checkout, configuration and diagnostics to direct payment channels.
+func NewToolboxGateway(dataDir, mode string, memberEngine *membership.Engine, httpClient *http.Client) (*Gateway, error) {
+	g, err := NewGateway(dataDir, mode, memberEngine, httpClient)
+	if err != nil {
+		return nil, err
+	}
+	g.providerList = []string{ProviderWeChatNative, ProviderAlipay}
+	for id := range g.providers {
+		if id != ProviderWeChatNative && id != ProviderAlipay {
+			delete(g.providers, id)
+		}
+	}
+	return g, nil
 }
 
 func NewGateway(dataDir, mode string, memberEngine *membership.Engine, httpClient *http.Client) (*Gateway, error) {

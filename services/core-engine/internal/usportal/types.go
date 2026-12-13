@@ -375,6 +375,7 @@ type PortalOrderMeta struct {
 
 // SiteConfig stores editable US-server portal configuration.
 type SiteConfig struct {
+	ChannelVersion         int       `json:"channelVersion,omitempty"`
 	FilmSources            string    `json:"filmSources"`
 	MusicSources           string    `json:"musicSources"`
 	SiteName               string    `json:"siteName"`
@@ -387,18 +388,6 @@ type SiteConfig struct {
 	AllowFreeRegister      bool      `json:"allowFreeRegister"`
 	RequireWeChatPhoneBind bool      `json:"requireWeChatPhoneBind"`
 	UpdatedAt              time.Time `json:"updatedAt"`
-}
-
-// PublicView returns the site settings that are safe for unauthenticated clients.
-// Source configuration stays server-side and is available through admin APIs only.
-func (c *SiteConfig) PublicView() *SiteConfig {
-	if c == nil {
-		return nil
-	}
-	view := *c
-	view.FilmSources = ""
-	view.MusicSources = ""
-	return &view
 }
 
 // StoreStats provides database health & row count visibility for the admin portal.
@@ -419,10 +408,24 @@ type StoreStats struct {
 }
 
 // DefaultSiteConfig returns the initial website portal configuration.
+// PublicView returns the site settings that are safe for unauthenticated clients.
+// Source configuration stays server-side and is available through admin APIs only.
+func (c *SiteConfig) PublicView() *SiteConfig {
+	if c == nil {
+		return nil
+	}
+	view := *c
+	view.FilmSources = ""
+	view.MusicSources = ""
+	return &view
+}
+
 func DefaultSiteConfig(now time.Time) *SiteConfig {
 	return &SiteConfig{
-		FilmSources:            `[{"Name":"[采] 电影天堂","Url":"http://dyttzyw.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"暴风资源","Url":"https://bfzyapi.com/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"}]`,
-		MusicSources:           "flower,lx",
+		ChannelVersion: 2,
+		FilmSources:    `[{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"红牛资源","Url":"https://www.hongniuzy2.com/api.php/provide/vod/","Kind":"cms"},{"Name":"金鹰资源","Url":"https://jyzyapi.com/api.php/provide/vod/","Kind":"cms"},{"Name":"魔都资源","Url":"https://www.moduzy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"爱坤资源","Url":"https://ikunzyapi.com/api.php/provide/vod/","Kind":"cms"},{"Name":"茅台资源","Url":"https://caiji.maotaizy.cc/api.php/provide/vod/","Kind":"cms"}]`,
+		MusicSources:   "flower,grass",
+
 		SiteName:               "花花工具箱 · 云端创作者门户",
 		Subtitle:               "自由注册 · 微信扫码绑手机 · 网页与客户端统一收银台 · 美国节点高速测试",
 		Announcement:           "美服测试节点已就绪（HTTP/3 QUIC + 自动 HTTPS）。支持自由注册、微信扫码绑定手机号、网页/App双端同步充值。",

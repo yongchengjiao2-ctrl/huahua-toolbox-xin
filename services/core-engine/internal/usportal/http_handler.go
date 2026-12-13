@@ -29,6 +29,8 @@ import (
 // mandatory phone binding, Web+App unified checkout, and US-server test portal pages.
 type Service struct {
 	cfg               Config
+	media             mediaSettings
+	mail              emailService
 	smsMu             sync.RWMutex
 	sms               Config
 	store             Store
@@ -88,9 +90,34 @@ func NewService(cfg Config) (*Service, error) {
 		googleStates: make(map[string]*googleOAuthState),
 		oauthTickets: make(map[string]*oauthExchangeTicket),
 	}
-	if err := svc.loadSMS(); err != nil {
+	if err := svc.initMail(); err != nil {
 		_ = store.Close()
-		return nil, fmt.Errorf("load SMS gateway: %w", err)
+		return nil, fmt.Errorf("load SMTP: %w", err)
+	}
+	if err := svc.initMedia(); err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	// Migrate only the previous factory lists, leaving administrator edits untouched.
+	if cfg.Mode == "server" {
+		ctx := context.Background()
+		current, err := svc.store.GetSiteConfig(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if current != nil && current.ChannelVersion < 2 {
+			defaults := DefaultSiteConfig(svc.now())
+			if current.ChannelVersion == 0 && current.MusicSources == "flower,lx" {
+				current.MusicSources = defaults.MusicSources
+			}
+			if current.FilmSources == `[{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"红牛资源","Url":"https://www.hongniuzy2.com/api.php/provide/vod/","Kind":"cms"}]` || current.ChannelVersion == 0 && current.FilmSources == `[{"Name":"[采] 电影天堂","Url":"http://dyttzyw.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"暴风资源","Url":"https://bfzyapi.com/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"}]` {
+				current.FilmSources = defaults.FilmSources
+			}
+			current.ChannelVersion = 2
+			if err := svc.store.SaveSiteConfig(ctx, current); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return svc, nil
 }
@@ -240,29 +267,24 @@ func (s *Service) enrichAuthResponseWithBridge(ctx context.Context, u *PortalUse
 // RegisterRoutes mounts all portal REST APIs and built-in storefront/admin pages onto mux.
 // Designed for 2-line integration in cmd/core-engine/main.go with zero conflict with existing routes.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
-	// SMS Verification
-	mux.HandleFunc("/api/v1/portal/sms/send", s.handleSMSSend)
-
-	// Free Registration & Open Login
-	mux.HandleFunc("/api/v1/portal/auth/register", s.handleRegister)
-	mux.HandleFunc("/api/v1/portal/auth/quick-register", s.handleQuickRegister)
-	mux.HandleFunc("/api/v1/portal/auth/register-machine", s.handleRegisterMachine)
+	mux.HandleFunc("/api/v1/portal/admin/media", s.handleMediaAdmin)
+	mux.HandleFunc("/api/v1/media/channels", s.handleChannels)
+	mux.HandleFunc("/api/v1/media/catalog", s.handleFilm)
+	mux.HandleFunc("/api/v1/media/film", s.handleFilm)
+	mux.HandleFunc("/api/v1/media/music", s.handleMusicFile)
+	mux.HandleFunc("/api/v1/portal/email/send", s.handleEmailSend)
+	mux.HandleFunc("/api/v1/portal/auth/register", s.handleEmailRegister)
+	mux.HandleFunc("/api/v1/portal/admin/email-config", s.handleMailConfig)
 	mux.HandleFunc("/api/v1/portal/auth/login", s.handleLogin)
-	mux.HandleFunc("/api/v1/portal/auth/sms-login", s.handleSMSLogin)
 	mux.HandleFunc("/api/v1/portal/auth/me", s.handleMe)
-
-	// Website One-Machine-One-Code Verification
 	mux.HandleFunc("/api/v1/portal/machine-code/local", s.handleLocalMachineCode)
-	mux.HandleFunc("/api/v1/portal/machine-code/issue", s.handleIssueMachineVerifyCode)
-
-	// WeChat QR Scan + Mandatory Phone Binding
-	mux.HandleFunc("/api/v1/portal/auth/wechat/qr", s.handleWeChatQR)
-	mux.HandleFunc("/api/v1/portal/auth/wechat/poll", s.handleWeChatPoll)
-	mux.HandleFunc("/api/v1/portal/auth/wechat/callback", s.handleWeChatCallback)
-	mux.HandleFunc("/api/v1/portal/auth/wechat/mock-scan", s.handleWeChatMockScan)
-	mux.HandleFunc("/api/v1/portal/auth/wechat/bind-phone", s.handleWeChatBindPhone)
-	mux.HandleFunc("/api/v1/portal/account/secure", s.handleSecureAccount)
-
+	gone := func(w http.ResponseWriter, r *http.Request) {
+		mailError(w, 410, "请使用邮箱注册或账号密码登录")
+	}
+	for _, path := range []string{"sms/send", "auth/sms-login", "auth/wechat/", "admin/sms-config", "auth/quick-register", "auth/register-machine", "machine-code/issue"} {
+		mux.HandleFunc("/api/v1/portal/"+path, gone)
+	}
+	mux.HandleFunc("/api/v1/portal/account/secure", gone)
 	// Google Email One-Click OAuth 2.0 + Google One-Tap + Safe Code Exchange
 	mux.HandleFunc("/api/v1/portal/auth/google/start", s.handleGoogleStart)
 	mux.HandleFunc("/api/v1/portal/auth/google/callback", s.handleGoogleCallback)
@@ -283,16 +305,15 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	// Admin Portal APIs (strict admin JWT required)
 	mux.HandleFunc("/api/v1/portal/admin/overview", s.handleAdminOverview)
 	mux.HandleFunc("/api/v1/portal/admin/site-config", s.handleAdminSiteConfig)
-	mux.HandleFunc("/api/v1/portal/admin/sms-config", s.handleSMSConfig)
+
 	mux.HandleFunc("/api/v1/portal/admin/oauth-config", s.handleAdminOAuthConfig)
 	mux.HandleFunc("/api/v1/portal/admin/membership/catalog", s.handleAdminMembershipCatalog)
 	mux.HandleFunc("/api/v1/portal/admin/membership/grant", s.handleAdminMembershipGrant)
 
-	// Built-in Modular Storefront & Admin Skeleton Pages
-	mux.HandleFunc("/portal", s.handlePortalStorefrontPage)
-	mux.HandleFunc("/portal/", s.handlePortalStorefrontPage)
-	mux.HandleFunc("/portal/admin", s.handlePortalAdminPage)
-	mux.HandleFunc("/portal/admin/", s.handlePortalAdminPage)
+	mux.Handle("/portal", http.RedirectHandler("/website/", 302))
+	mux.Handle("/portal/", http.RedirectHandler("/website/", 302))
+	mux.Handle("/portal/admin", http.RedirectHandler("/admin/", 302))
+	mux.Handle("/portal/admin/", http.RedirectHandler("/admin/", 302))
 }
 
 // =============================================================================
@@ -460,66 +481,9 @@ func (s *Service) LoginUser(ctx context.Context, req LoginRequest, clientIP stri
 		machineID = normMach
 	}
 
-	loginType := strings.ToLower(strings.TrimSpace(req.LoginType))
-	if loginType == "" {
-		if strings.TrimSpace(req.SMSCode) != "" && req.Password == "" {
-			loginType = "sms"
-		} else {
-			loginType = "password"
-		}
+	if req.SMSCode != "" || (req.LoginType != "" && req.LoginType != "password") {
+		return nil, newPortalError(400, ErrCodeInvalidRequest, "请使用密码登录", nil)
 	}
-
-	// Branch 1: Phone + SMS Verification Code Login
-	if loginType == "sms" {
-		rawPhone := firstNonEmpty(req.Phone, req.Account)
-		phone, err := NormalizeAndValidatePhone(rawPhone)
-		if err != nil {
-			return nil, err
-		}
-		if err := s.store.VerifyAndConsumeSMSCode(ctx, phone, SMSSceneLogin, req.SMSCode, now); err != nil {
-			return nil, err
-		}
-		u, found, err := s.store.GetUserByPhone(ctx, phone)
-		if err != nil {
-			return nil, err
-		}
-		if !found || u == nil {
-			return nil, newPortalError(http.StatusNotFound, ErrCodeInvalidCredentials, "该手机号尚未注册，请先完成自由注册或微信扫码绑定", nil)
-		}
-		if u.Status != "active" {
-			return nil, newPortalError(http.StatusForbidden, ErrCodeAccountDisabled, "账号已被禁用或撤销", nil)
-		}
-		if machineID != "" && s.cfg.Licensing != nil {
-			if bErr := s.cfg.Licensing.ValidateAndBindAccountMachine(u.ID, u.Username, machineID, u.Role == "admin", clientIP); bErr != nil {
-				return nil, bErr
-			}
-		}
-		token, err := s.issueAccessTokenForUser(u)
-		if err != nil {
-			return nil, err
-		}
-		u.LastLoginAt = &now
-		u.LastLoginIP = clientIP
-		if machineID != "" {
-			u.LastMachineID = machineID
-		}
-		u.UpdatedAt = now
-		_ = s.store.UpdateUser(ctx, u)
-		if s.cfg.Membership != nil {
-			s.cfg.Membership.EnsureUserAccount(u.ID, u.DisplayName)
-		}
-		resp := &AuthSuccessResponse{
-			OK:          true,
-			AccessToken: token,
-			Token:       token,
-			User:        u.PublicView(true),
-			MachineID:   machineID,
-			Mode:        s.cfg.Mode,
-		}
-		s.enrichAuthResponseWithBridge(ctx, u, resp)
-		return resp, nil
-	}
-
 	// Branch 2: Username or Phone + Password Login
 	account := firstNonEmpty(req.Account, req.Username, req.Phone)
 	if account == "" || req.Password == "" {
@@ -527,6 +491,13 @@ func (s *Service) LoginUser(ctx context.Context, req LoginRequest, clientIP stri
 	}
 
 	var portalUser *PortalUser
+	if email := normalizedEmail(account); email != "" {
+		u, found, err := s.store.GetUserByEmail(ctx, email)
+		if err != nil || !found || u == nil || !u.EmailVerified {
+			return nil, newPortalError(401, ErrCodeInvalidCredentials, "账号或密码错误", nil)
+		}
+		portalUser = u
+	}
 	if normPhone, pErr := NormalizeAndValidatePhone(account); pErr == nil {
 		if u, found, _ := s.store.GetUserByPhone(ctx, normPhone); found {
 			portalUser = u
@@ -826,9 +797,9 @@ type QuickRegisterRequest struct {
 	MachineID   string `json:"machineId"`
 }
 
-// QuickRegisterUser registers a new unified Web+App account using username + password
-// without requiring an external SMS gateway, while honoring AllowFreeRegister & duplicate checks.
-func (s *Service) QuickRegisterUser(ctx context.Context, req QuickRegisterRequest, clientIP string) (*AuthSuccessResponse, error) {
+// registerVerifiedUser registers a new unified Web+App account using username + password
+// after the email challenge has been consumed.
+func (s *Service) registerVerifiedUser(ctx context.Context, req QuickRegisterRequest, clientIP string) (*AuthSuccessResponse, error) {
 	siteCfg, _ := s.store.GetSiteConfig(ctx)
 	if siteCfg != nil && !siteCfg.AllowFreeRegister {
 		return nil, newPortalError(http.StatusForbidden, ErrCodeRegisterClosed, "站点管理员当前已暂停开放自由注册", nil)
@@ -842,7 +813,7 @@ func (s *Service) QuickRegisterUser(ctx context.Context, req QuickRegisterReques
 		return nil, newPortalError(http.StatusBadRequest, ErrCodePasswordWeak, "登录密码长度不能少于 6 位", nil)
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
-	if email != "" && (!strings.Contains(email, "@") || !strings.Contains(email, ".") || strings.ContainsAny(email, " \t\r\n")) {
+	if normalizedEmail(email) == "" || (!strings.Contains(email, "@") || !strings.Contains(email, ".") || strings.ContainsAny(email, " \t\r\n")) {
 		return nil, newPortalError(http.StatusBadRequest, ErrCodeEmailInvalid, "邮箱格式不正确", nil)
 	}
 
@@ -896,10 +867,10 @@ func (s *Service) QuickRegisterUser(ctx context.Context, req QuickRegisterReques
 	}
 
 	portalUser := &PortalUser{
-		ID:                 userID,
-		Username:           username,
-		DisplayName:        displayName,
-		Email:              email,
+		ID:          userID,
+		Username:    username,
+		DisplayName: displayName,
+		Email:       email, EmailVerified: true,
 		FriendCode:         friendCode,
 		PasswordHash:       hashHex,
 		PasswordSalt:       saltHex,
@@ -942,48 +913,6 @@ func (s *Service) QuickRegisterUser(ctx context.Context, req QuickRegisterReques
 	return resp, nil
 }
 
-func (s *Service) handleQuickRegister(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
-		return
-	}
-	var req QuickRegisterRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请求参数无效", nil))
-		return
-	}
-	if req.MachineID == "" {
-		req.MachineID = strings.TrimSpace(r.Header.Get(licensing.HeaderMachineID))
-	}
-	res, err := s.QuickRegisterUser(r.Context(), req, extractClientIP(r))
-	if err != nil {
-		writeAnyErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-func (s *Service) handleRegister(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
-		return
-	}
-	var req RegisterRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请求参数无效", nil))
-		return
-	}
-	if req.MachineID == "" {
-		req.MachineID = strings.TrimSpace(r.Header.Get(licensing.HeaderMachineID))
-	}
-	res, err := s.RegisterUser(r.Context(), req, extractClientIP(r))
-	if err != nil {
-		writeAnyErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
 func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 POST 请求", nil))
@@ -1000,6 +929,10 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 	res, err := s.LoginUser(r.Context(), req, extractClientIP(r))
 	if err != nil {
 		writeAnyErr(w, err)
+		return
+	}
+	if res.User.Role != "admin" && s.NeedsEmail(res.User.ID) {
+		mailError(w, 403, "请先使用原账号补绑邮箱")
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
@@ -1694,37 +1627,29 @@ func (s *Service) handlePublicSiteInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	origin := s.resolvePublicOrigin(r)
 	cfg, _ := s.store.GetSiteConfig(r.Context())
-	wx := s.effectiveWeChatConfig(origin)
+	// 6.9.9 HttpWebRequest uses site-info with no browser headers.
+	view := cfg.PublicView()
+	w.Header().Set("Cache-Control", "no-store")
+	if r.UserAgent() == "" && r.Header.Get("Accept") == "" && r.Header.Get("X-Forwarded-Proto") == "https" && view != nil {
+		view.FilmSources, view.MusicSources = s.playerChannels(r)
+	}
 	gg := s.effectiveGoogleConfig(origin)
 	googleClientID := ""
 	if gg.Enabled && gg.Configured {
 		googleClientID = gg.ClientID
 	}
-	sms := s.smsConfig()
-	smsConfigured := smsReady(sms)
-	publicCfg := cfg.PublicView()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":                   true,
-		"siteConfig":           publicCfg,
-		"mode":                 s.cfg.Mode,
-		"wechatEnabled":        wx.Enabled && wx.Configured,
-		"wechatOfficialMode":   wx.Enabled && wx.AppID != "",
-		"wechatDevMock":        wx.DevMock,
-		"wechatRedirectUri":    wx.EffectiveRedirectURI,
-		"googleEnabled":        gg.Enabled && gg.Configured,
-		"googleClientId":       googleClientID,
-		"googleRedirectUri":    gg.EffectiveRedirectURI,
-		"smsProvider":          sms.SMSProvider,
-		"smsConfigured":        smsConfigured,
-		"smsEnabled":           smsConfigured,
-		"machineVerifyEnabled": true,
-		"smsDevEcho":           sms.SMSDevEcho,
-		"smsDevMode":           shouldEchoSMSDevCode(sms),
+		"ok":                true,
+		"siteConfig":        view,
+		"mode":              s.cfg.Mode,
+		"emailConfigured":   s.EmailReady(),
+		"googleEnabled":     gg.Enabled && gg.Configured,
+		"googleClientId":    googleClientID,
+		"googleRedirectUri": gg.EffectiveRedirectURI,
 	})
 }
 
 func (s *Service) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
-	sms := s.smsConfig()
 	if r.Method != http.MethodGet {
 		writePortalErr(w, newPortalError(http.StatusMethodNotAllowed, ErrCodeInvalidRequest, "仅支持 GET 请求", nil))
 		return
@@ -1742,15 +1667,16 @@ func (s *Service) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	bindings, _ := s.store.ListOAuthBindings(r.Context())
 	siteCfg, _ := s.store.GetSiteConfig(r.Context())
-	adminSiteCfg := siteCfg
-	if adminSiteCfg != nil {
-		defaults := DefaultSiteConfig(s.now())
-		if strings.TrimSpace(adminSiteCfg.FilmSources) == "" {
-			adminSiteCfg.FilmSources = defaults.FilmSources
-		}
-		if strings.TrimSpace(adminSiteCfg.MusicSources) == "" {
-			adminSiteCfg.MusicSources = defaults.MusicSources
-		}
+	defaults := DefaultSiteConfig(s.now())
+	if siteCfg == nil {
+		siteCfg = defaults
+	}
+	view := *siteCfg
+	if view.FilmSources == "" {
+		view.FilmSources = defaults.FilmSources
+	}
+	if view.MusicSources == "" {
+		view.MusicSources = defaults.MusicSources
 	}
 	stats := s.store.Stats(r.Context())
 	dbPingOK := s.store.Ping(r.Context()) == nil
@@ -1768,23 +1694,14 @@ func (s *Service) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	origin := s.resolvePublicOrigin(r)
-	wx := s.effectiveWeChatConfig(origin)
 	gg := s.effectiveGoogleConfig(origin)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":         true,
 		"operator":   adminUser.PublicView(false),
 		"database":   map[string]any{"healthy": dbPingOK, "stats": stats},
-		"siteConfig": adminSiteCfg,
+		"siteConfig": view,
 		"integrations": map[string]any{
-			"smsProvider":       sms.SMSProvider,
-			"smsWebhookSet":     strings.TrimSpace(sms.SMSWebhookURL) != "",
-			"smsDevEcho":        sms.SMSDevEcho,
-			"wechatEnabled":     wx.Enabled && wx.Configured,
-			"wechatAppIdSet":    wx.AppID != "",
-			"wechatSecretSet":   wx.AppSecret != "",
-			"wechatRedirectUri": wx.EffectiveRedirectURI,
-			"wechatDevMock":     wx.DevMock,
 			"googleEnabled":     gg.Enabled && gg.Configured,
 			"googleClientIdSet": gg.ClientID != "",
 			"googleSecretSet":   gg.ClientSecret != "",
@@ -1839,16 +1756,19 @@ func (s *Service) handleAdminSiteConfig(w http.ResponseWriter, r *http.Request) 
 				writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "影视源需要 1–100 条 JSON 记录", nil))
 				return
 			}
+			seenURLs := map[string]bool{}
 			for index := range rows {
 				row := &rows[index]
 				if row.Kind == "" {
 					row.Kind = "cms"
 				}
+				row.Url = strings.TrimSpace(row.Url)
 				address, err := url.Parse(row.Url)
-				if err != nil || address.Hostname() == "" || address.User != nil || (address.Scheme != "https" && address.Scheme != "http") || strings.TrimSpace(row.Name) == "" || (row.Kind != "cms" && row.Kind != "cms-xml") {
+				if err != nil || address.Hostname() == "" || address.User != nil || address.Fragment != "" || (address.Port() != "" && !(address.Scheme == "https" && address.Port() == "443")) || seenURLs[row.Url] || len(row.Name) > 160 || (address.Scheme != "https" && address.Scheme != "http") || strings.TrimSpace(row.Name) == "" || (row.Kind != "cms" && row.Kind != "cms-xml") {
 					writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "影视源名称、地址或类型不正确", nil))
 					return
 				}
+				seenURLs[row.Url] = true
 			}
 			data, _ := json.Marshal(rows)
 			raw = string(data)
@@ -2152,6 +2072,7 @@ func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var req struct {
+		Kind     string `json:"kind"`
 		UserID   string `json:"userId"`
 		Username string `json:"username"`
 		Points   int64  `json:"points"`
@@ -2176,7 +2097,29 @@ func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Requ
 		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请指定目标用户 userId 或 username", nil))
 		return
 	}
-	st, err := s.cfg.Membership.AdminGrantUserCredits(targetID, req.Points, req.BonusFen, req.Note, adminUser.Username)
+	var st *membership.UserMembershipState
+	target, found := s.cfg.Auth.FindUser(targetID)
+	if !found || target == nil {
+		writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "用户不存在", nil))
+		return
+	}
+	switch req.Kind {
+	case "month":
+		if req.Points != 0 || req.BonusFen != 0 {
+			writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "会员不能与积分或金额同时发放", nil))
+			return
+		}
+		st, err = s.cfg.Membership.AdminGiftMonth(target.ID, req.Note, adminUser.Username, target.CreatedAt)
+	case "points", "":
+		if req.Points > 100000000 || (req.Kind == "points" && req.BonusFen != 0) {
+			writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "积分发放参数无效", nil))
+			return
+		}
+		st, err = s.cfg.Membership.AdminGrantUserCredits(target.ID, req.Points, req.BonusFen, req.Note, adminUser.Username)
+	default:
+		writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "发放类型无效", nil))
+		return
+	}
 	if err != nil {
 		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, err.Error(), nil))
 		return
@@ -2330,7 +2273,7 @@ func (s *Service) SnapshotForWebmaster(ctx context.Context) WebmasterPortalSnaps
 	if origin == "" {
 		origin = "http://127.0.0.1:8080"
 	}
-	wx := s.effectiveWeChatConfig(origin)
+
 	gg := s.effectiveGoogleConfig(origin)
 
 	users, _, _ := s.store.ListUsers(ctx, 0, 5000)
@@ -2351,10 +2294,9 @@ func (s *Service) SnapshotForWebmaster(ctx context.Context) WebmasterPortalSnaps
 	}
 
 	return WebmasterPortalSnapshot{
-		SiteConfig:       *cfg,
-		Stats:            stats,
-		WeChatOAuthReady: wx.Enabled && wx.Configured,
-		WeChatDevMock:    wx.DevMock,
+		SiteConfig: *cfg.PublicView(),
+		Stats:      stats,
+
 		GoogleOAuthReady: gg.Enabled && gg.Configured,
 		WeChatBoundUsers: wxBound,
 		GoogleBoundUsers: ggBound,
