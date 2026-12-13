@@ -1,0 +1,50 @@
+import type { AICatalog, AITask, EditPlan, EngineInfo, HistoryInfo, Op, OpResult, Project, ProjectSummary, Settings } from "./types";
+
+// 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
+const url = new URL(window.location.href);
+const fromUrl = url.searchParams.get("token");
+if (fromUrl) {
+  sessionStorage.setItem("cut-token", fromUrl);
+  url.searchParams.delete("token");
+  window.history.replaceState(null, "", url.toString());
+}
+export const token = sessionStorage.getItem("cut-token") || localStorage.getItem("cut-token") || "";
+
+async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const r = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json", "X-Cut-Token": token },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((data as any).error || `请求失败 ${r.status}`);
+  return data as T;
+}
+
+type ProjectReply = { project: Project; history: HistoryInfo };
+
+export const api = {
+  info: () => req<EngineInfo>("GET", "/api/cut/info"),
+  projects: () => req<{ projects: ProjectSummary[]; activeProjectId: string }>("GET", "/api/cut/projects"),
+  createProject: (name: string, ratio: string) => req<Project>("POST", "/api/cut/projects", { name, ratio }),
+  project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
+  deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
+  open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),
+  ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops, label }),
+  undo: (id: string) => req<ProjectReply>("POST", `/api/cut/projects/${id}/undo`),
+  redo: (id: string) => req<ProjectReply>("POST", `/api/cut/projects/${id}/redo`),
+  importMedia: (id: string, paths: string[]) => req<{ project: Project; imported: unknown[]; failed: { path: string; error: string }[] }>("POST", `/api/cut/projects/${id}/media`, { paths }),
+  plans: (projectId: string) => req<{ plans: EditPlan[] }>("GET", `/api/cut/plans?projectId=${encodeURIComponent(projectId)}`),
+  approve: (id: string, cursors?: number, pace?: number) => req("POST", `/api/cut/plans/${id}/approve`, { cursors, pace }),
+  discard: (id: string) => req("POST", `/api/cut/plans/${id}/discard`),
+  settings: () => req<Settings>("GET", "/api/cut/settings"),
+  saveSettings: (s: Settings) => req<Settings>("PUT", "/api/cut/settings", s),
+  catalog: (refresh = false) => req<AICatalog>("GET", `/api/cut/ai/catalog${refresh ? "?refresh=1" : ""}`),
+  runAI: (projectId: string, capability: string, serviceId: string, input?: unknown) => req<AITask>("POST", "/api/cut/ai/tasks", { projectId, capability, serviceId, input }),
+};
+
+const q = (extra = "") => `token=${encodeURIComponent(token)}${extra}`;
+export const mediaUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/file?${q()}`;
+export const thumbUrl = (pid: string, mid: string, tUs = 0, h = 120) => `/api/cut/projects/${pid}/media/${mid}/thumb?${q(`&t=${Math.round(tUs)}&h=${h}`)}`;
+export const waveUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/waveform?${q("&pps=50")}`;
+export const eventsUrl = () => `/api/cut/events?${q()}`;

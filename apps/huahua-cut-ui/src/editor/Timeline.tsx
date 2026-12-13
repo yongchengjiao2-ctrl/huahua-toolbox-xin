@@ -1,0 +1,691 @@
+import {
+  ArrowLeftRight, Copy, Eye, EyeOff, Lock, Magnet, MousePointer2, Scissors, Snowflake, Trash2, Unlock, Volume2, VolumeX, ZoomIn, ZoomOut,
+} from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { burst } from "@/fx/fx";
+import { thumbUrl, waveUrl } from "@/lib/api";
+import { timelineEnd, useCut, type LiveCursor } from "@/lib/store";
+import type { Clip, Project, Track } from "@/lib/types";
+import { CLIP_COLORS, US } from "@/lib/util";
+import { keyOps, snap, snapPoints } from "./ops";
+
+const RULER = 26;
+const PAD = 14;
+const HEAD_W = 112;
+const rowH = (t: Track) => (t.kind === "text" ? 32 : t.kind === "audio" ? 46 : t.main ? 66 : 52);
+
+interface Row { track: Track; y: number; h: number }
+
+function layout(p: Project): Row[] {
+  let y = RULER + 8;
+  return p.tracks.map((track) => {
+    const h = rowH(track);
+    const r = { track, y, h };
+    y += h + 5;
+    return r;
+  });
+}
+
+// ---------- 缩略图与波形缓存 ----------
+const thumbs = new Map<string, HTMLImageElement>();
+const waves = new Map<string, Float32Array | "loading">();
+let onAsset: () => void = () => undefined;
+
+function thumb(pid: string, mid: string, tUs: number): HTMLImageElement | null {
+  const q = Math.max(0, Math.round(tUs / (US / 2)) * (US / 2));
+  const k = `${mid}:${q}`;
+  let im = thumbs.get(k);
+  if (!im) {
+    im = new Image();
+    im.onload = () => onAsset();
+    im.src = thumbUrl(pid, mid, q, 96);
+    thumbs.set(k, im);
+  }
+  return im.complete && im.naturalWidth ? im : null;
+}
+
+function wave(pid: string, mid: string): Float32Array | null {
+  const w = waves.get(mid);
+  if (w === "loading") return null;
+  if (w) return w;
+  waves.set(mid, "loading");
+  fetch(waveUrl(pid, mid))
+    .then((r) => r.json())
+    .then((d) => {
+      waves.set(mid, Float32Array.from(d.peaks || []));
+      onAsset();
+    })
+    .catch(() => waves.delete(mid));
+  return null;
+}
+
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+type Drag =
+  | { kind: "scrub" }
+  | { kind: "move"; clip: Clip; track: Track; grabUs: number; startX: number; startY: number; moved: boolean; ghostUs: number; ghostTrack: Track; snapAt?: number }
+  | { kind: "trim"; clip: Clip; track: Track; side: "left" | "right"; toUs: number; snapAt?: number };
+
+function niceStep(pxPerSec: number): [number, number] {
+  const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+  const major = steps.find((s) => s * pxPerSec >= 90) || 600;
+  const minor = major / (major >= 1 ? 5 : 2);
+  return [major, minor];
+}
+
+function fmtRuler(sec: number) {
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  const f = Math.round((sec % 1) * 30);
+  return f ? `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}:${String(f).padStart(2, "0")}f` : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+export function Timeline() {
+  const project = useCut((s) => s.project)!;
+  const selection = useCut((s) => s.selection);
+  const pxPerSec = useCut((s) => s.pxPerSec);
+  const playing = useCut((s) => s.playing);
+  const cursors = useCut((s) => s.cursors);
+  const st = useCut.getState;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [view, setView] = useState({ w: 800, h: 240, sl: 0, st: 0 });
+  const [magnet, setMagnet] = useState(true);
+  const [menu, setMenu] = useState<{ x: number; y: number; clip: Clip } | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const dropRef = useRef<{ us: number; row?: Row } | null>(null);
+  const dirty = useRef(true);
+  const rows = useMemo(() => layout(project), [project]);
+  const end = timelineEnd(project);
+  const ppx = pxPerSec / US;
+  const contentW = Math.max(view.w, (end / US + 30) * pxPerSec + PAD * 2);
+  const contentH = Math.max(view.h, (rows.at(-1)?.y || 0) + (rows.at(-1)?.h || 0) + 40);
+
+  const xOf = (us: number) => PAD + us * ppx - view.sl;
+  const usOf = (x: number) => Math.max(0, (x + view.sl - PAD) / ppx);
+
+  useEffect(() => {
+    onAsset = () => (dirty.current = true);
+    return useCut.subscribe(() => (dirty.current = true));
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current!;
+    const ro = new ResizeObserver(() => setView((v) => ({ ...v, w: el.clientWidth, h: el.clientHeight })));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // 播放时跟随播放头
+  useEffect(() => {
+    if (!playing) return;
+    const id = window.setInterval(() => {
+      const el = scrollRef.current!;
+      const x = PAD + st().playheadUs * (st().pxPerSec / US);
+      if (x > el.scrollLeft + el.clientWidth * 0.85 || x < el.scrollLeft) el.scrollLeft = x - el.clientWidth * 0.2;
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------- 绘制 ----------
+  useEffect(() => {
+    let raf = 0;
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      if (!dirty.current) return;
+      dirty.current = false;
+      const cv = canvasRef.current;
+      if (!cv) return;
+      const s = st();
+      const p = s.project;
+      if (!p) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const W = view.w, H = view.h;
+      if (cv.width !== W * dpr || cv.height !== H * dpr) {
+        cv.width = W * dpr;
+        cv.height = H * dpr;
+      }
+      const ctx = cv.getContext("2d")!;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      const ppx2 = s.pxPerSec / US;
+      const X = (us: number) => PAD + us * ppx2 - view.sl;
+      const rowsNow = layout(p);
+      const sel = new Set(s.selection);
+      const drag = dragRef.current;
+
+      // 轨道底
+      ctx.save();
+      ctx.translate(0, -view.st);
+      for (const r of rowsNow) {
+        ctx.fillStyle = r.track.main ? "rgba(139,92,255,0.07)" : "rgba(255,255,255,0.025)";
+        ctx.fillRect(0, r.y, W, r.h);
+      }
+      // 片段
+      for (const r of rowsNow) {
+        for (const c of r.track.clips) {
+          if (drag && drag.kind === "move" && drag.moved && drag.clip.id === c.id) continue;
+          let start = c.startUs, dur = c.durationUs;
+          if (drag && drag.kind === "trim" && drag.clip.id === c.id) {
+            if (drag.side === "left") {
+              dur = c.startUs + c.durationUs - drag.toUs;
+              start = drag.toUs;
+            } else dur = drag.toUs - c.startUs;
+          }
+          drawClip(ctx, p, c, r, X(start), Math.max(2, dur * ppx2), sel.has(c.id), !!r.track.hidden || !!r.track.muted);
+        }
+      }
+      // 移动中的幽灵片段
+      if (drag && drag.kind === "move" && drag.moved) {
+        const gr = rowsNow.find((r) => r.track.id === drag.ghostTrack.id);
+        if (gr) {
+          ctx.globalAlpha = 0.85;
+          drawClip(ctx, p, drag.clip, gr, X(drag.ghostUs), drag.clip.durationUs * ppx2, true, false);
+          ctx.globalAlpha = 1;
+        }
+      }
+      // 素材拖入预览
+      const drop = dropRef.current;
+      if (drop && drop.row) {
+        const x = X(drop.us);
+        ctx.fillStyle = "rgba(255,95,162,0.18)";
+        ctx.strokeStyle = "#ff5fa2";
+        ctx.setLineDash([5, 4]);
+        rr(ctx, x, drop.row.y + 2, 120, drop.row.h - 4, 7);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+
+      // 吸附线
+      const snapAt = drag && (drag.kind === "move" || drag.kind === "trim") ? drag.snapAt : undefined;
+      if (snapAt !== undefined) {
+        const x = X(snapAt);
+        ctx.strokeStyle = "#22d3ee";
+        ctx.shadowColor = "#22d3ee";
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, RULER);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+
+      // 标尺
+      ctx.fillStyle = "rgba(14,12,22,0.96)";
+      ctx.fillRect(0, 0, W, RULER);
+      ctx.strokeStyle = "rgba(255,255,255,0.08)";
+      ctx.beginPath();
+      ctx.moveTo(0, RULER - 0.5);
+      ctx.lineTo(W, RULER - 0.5);
+      ctx.stroke();
+      const [major, minor] = niceStep(s.pxPerSec);
+      const t0 = Math.max(0, (view.sl - PAD) / s.pxPerSec);
+      const t1 = (view.sl + W) / s.pxPerSec;
+      ctx.font = '10px "JetBrains Mono",Consolas,monospace';
+      ctx.textBaseline = "top";
+      for (let tt = Math.floor(t0 / minor) * minor; tt <= t1; tt += minor) {
+        const x = Math.round(X(tt * US)) + 0.5;
+        const isMajor = Math.abs(tt / major - Math.round(tt / major)) < 1e-6;
+        ctx.strokeStyle = isMajor ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.13)";
+        ctx.beginPath();
+        ctx.moveTo(x, isMajor ? 12 : 18);
+        ctx.lineTo(x, RULER - 1);
+        ctx.stroke();
+        if (isMajor) {
+          ctx.fillStyle = "rgba(255,255,255,0.5)";
+          ctx.fillText(fmtRuler(tt), x + 4, 4);
+        }
+      }
+      for (const m of p.markers) {
+        const x = X(m.atUs);
+        ctx.fillStyle = m.color || "#ff5fa2";
+        ctx.beginPath();
+        ctx.moveTo(x - 5, 2);
+        ctx.lineTo(x + 5, 2);
+        ctx.lineTo(x + 5, 9);
+        ctx.lineTo(x, 14);
+        ctx.lineTo(x - 5, 9);
+        ctx.fill();
+      }
+
+      // 播放头（霓虹 + 播放时拖尾）
+      const px = X(s.playheadUs);
+      if (s.playing) {
+        const g = ctx.createLinearGradient(px - 60, 0, px, 0);
+        g.addColorStop(0, "rgba(255,95,162,0)");
+        g.addColorStop(1, "rgba(255,95,162,0.22)");
+        ctx.fillStyle = g;
+        ctx.fillRect(px - 60, RULER, 60, H - RULER);
+      }
+      const lg = ctx.createLinearGradient(0, 0, 0, H);
+      lg.addColorStop(0, "#ff5fa2");
+      lg.addColorStop(0.5, "#a35bff");
+      lg.addColorStop(1, "#ffb020");
+      ctx.strokeStyle = lg;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = "#ff5fa2";
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.moveTo(px, 6);
+      ctx.lineTo(px, H);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#fff";
+      rr(ctx, px - 6, 3, 12, 14, 3);
+      ctx.fill();
+      ctx.fillStyle = "#ff5fa2";
+      ctx.beginPath();
+      ctx.moveTo(px - 6, 15);
+      ctx.lineTo(px + 6, 15);
+      ctx.lineTo(px, 21);
+      ctx.fill();
+    };
+    dirty.current = true;
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------- 命中测试 ----------
+  const hit = (cx: number, cy: number) => {
+    const y = cy + view.st;
+    const row = rows.find((r) => y >= r.y && y <= r.y + r.h);
+    if (!row) return { row: undefined as Row | undefined };
+    for (const c of row.track.clips) {
+      const x0 = xOf(c.startUs), x1 = xOf(c.startUs + c.durationUs);
+      if (cx >= x0 - 1 && cx <= x1 + 1) {
+        const edge = x1 - x0 > 16 ? (cx - x0 < 7 ? "left" : x1 - cx < 7 ? "right" : undefined) : undefined;
+        return { row, clip: c, edge: edge as "left" | "right" | undefined };
+      }
+    }
+    return { row };
+  };
+
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = canvasRef.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
+  const onDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    setMenu(null);
+    const { x, y } = local(e);
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    if (y < RULER) {
+      dragRef.current = { kind: "scrub" };
+      st().setPlaying(false);
+      st().seek(usOf(x));
+      return;
+    }
+    const h = hit(x, y);
+    if (h.clip && h.row) {
+      if (h.row.track.locked) return;
+      const s = st();
+      if (e.ctrlKey || e.shiftKey || e.metaKey) {
+        s.select(s.selection.includes(h.clip.id) ? s.selection.filter((i) => i !== h.clip!.id) : [...s.selection, h.clip.id]);
+      } else if (!s.selection.includes(h.clip.id)) s.select([h.clip.id]);
+      if (h.edge) dragRef.current = { kind: "trim", clip: h.clip, track: h.row.track, side: h.edge, toUs: h.edge === "left" ? h.clip.startUs : h.clip.startUs + h.clip.durationUs };
+      else dragRef.current = { kind: "move", clip: h.clip, track: h.row.track, grabUs: usOf(x) - h.clip.startUs, startX: x, startY: y, moved: false, ghostUs: h.clip.startUs, ghostTrack: h.row.track };
+    } else {
+      st().select([]);
+      st().seek(usOf(x));
+      dragRef.current = { kind: "scrub" };
+    }
+  };
+
+  const onMove = (e: React.PointerEvent) => {
+    const { x, y } = local(e);
+    const d = dragRef.current;
+    const cv = canvasRef.current!;
+    if (!d) {
+      const h = y >= RULER ? hit(x, y) : { row: undefined };
+      cv.style.cursor = "clip" in h && h.clip ? (h.edge ? "ew-resize" : "grab") : y < RULER ? "col-resize" : "default";
+      return;
+    }
+    const p = st().project!;
+    const tol = 8 / ppx;
+    if (d.kind === "scrub") st().seek(usOf(x));
+    else if (d.kind === "move") {
+      if (!d.moved && Math.abs(x - d.startX) + Math.abs(y - d.startY) < 4) return;
+      d.moved = true;
+      cv.style.cursor = "grabbing";
+      let start = Math.max(0, usOf(x) - d.grabUs);
+      d.snapAt = undefined;
+      if (magnet) {
+        const pts = snapPoints(p, st().playheadUs, new Set([d.clip.id]));
+        const a = snap(start, pts, tol), b = snap(start + d.clip.durationUs, pts, tol);
+        if (a.hit !== undefined && (b.hit === undefined || Math.abs(a.v - start) <= Math.abs(b.v - start - d.clip.durationUs))) {
+          start = a.v;
+          d.snapAt = a.hit;
+        } else if (b.hit !== undefined) {
+          start = b.v - d.clip.durationUs;
+          d.snapAt = b.hit;
+        }
+      }
+      d.ghostUs = Math.max(0, start);
+      const yy = y + view.st;
+      const row = rows.find((r) => yy >= r.y && yy <= r.y + r.h);
+      const isVisual = (t: Track) => t.kind === "video";
+      if (row && !row.track.locked && (row.track.kind === d.track.kind || (isVisual(row.track) && isVisual(d.track)))) d.ghostTrack = row.track;
+    } else if (d.kind === "trim") {
+      let to = usOf(x);
+      d.snapAt = undefined;
+      if (magnet) {
+        const r = snap(to, snapPoints(p, st().playheadUs, new Set([d.clip.id])), tol);
+        to = r.v;
+        d.snapAt = r.hit;
+      }
+      const minDur = US / 30;
+      if (d.side === "left") to = Math.min(to, d.clip.startUs + d.clip.durationUs - minDur);
+      else to = Math.max(to, d.clip.startUs + minDur);
+      d.toUs = Math.max(0, to);
+    }
+    dirty.current = true;
+  };
+
+  const onUp = (e: React.PointerEvent) => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    dirty.current = true;
+    if (!d) return;
+    if (d.kind === "move" && d.moved) {
+      const args: Record<string, unknown> = { clipId: d.clip.id, startUs: Math.round(d.ghostUs) };
+      if (d.ghostTrack.id !== d.track.id) args.trackId = d.ghostTrack.id;
+      st().apply([{ type: "move_clip", args }], "移动");
+      burst(e.clientX, e.clientY, 8);
+    } else if (d.kind === "trim") {
+      const orig = d.side === "left" ? d.clip.startUs : d.clip.startUs + d.clip.durationUs;
+      if (Math.abs(d.toUs - orig) > 1000) st().apply([{ type: "trim_clip", args: { clipId: d.clip.id, side: d.side, toUs: Math.round(d.toUs) } }], "修剪");
+    }
+  };
+
+  const onWheel = (e: React.WheelEvent) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const { x } = local(e);
+      const at = usOf(x);
+      const next = Math.min(800, Math.max(4, pxPerSec * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+      st().setZoom(next);
+      requestAnimationFrame(() => {
+        const el = scrollRef.current!;
+        el.scrollLeft = PAD + at * (next / US) - x;
+      });
+    }
+  };
+
+  // 素材拖入
+  const onDragOver = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes("application/x-cut-media")) return;
+    e.preventDefault();
+    const { x, y } = local(e);
+    const yy = y + view.st;
+    let us = usOf(x);
+    const r = snap(us, snapPoints(project, st().playheadUs, new Set()), 8 / ppx);
+    us = r.v;
+    dropRef.current = { us, row: rows.find((rw) => yy >= rw.y && yy <= rw.y + rw.h) };
+    dirty.current = true;
+  };
+  const onDrop = (e: React.DragEvent) => {
+    const mid = e.dataTransfer.getData("application/x-cut-media");
+    const drop = dropRef.current;
+    dropRef.current = null;
+    dirty.current = true;
+    if (!mid || !drop) return;
+    e.preventDefault();
+    const m = project.media.find((x) => x.id === mid);
+    const args: Record<string, unknown> = { mediaId: mid, startUs: Math.round(drop.us) };
+    const want = m?.kind === "audio" ? "audio" : "video";
+    if (drop.row && drop.row.track.kind === want) args.trackId = drop.row.track.id;
+    st().apply([{ type: "add_clip", args }], "添加素材");
+    burst(e.clientX, e.clientY, 12);
+  };
+
+  const sel = selection.length ? selection : [];
+  const tool = (ops: ReturnType<typeof keyOps.split>, label: string) => ops.length && st().apply(ops, label);
+
+  return (
+    <div className="timeline">
+      <div className="tl-tools">
+        <button className="btn ghost icon" title="选择"><MousePointer2 /></button>
+        <button className="btn ghost icon" title="分割 Ctrl+B" onClick={() => tool(keyOps.split(project, sel, st().playheadUs), "分割")}><Scissors /></button>
+        <button className="btn ghost icon" title="向左裁剪 Q" onClick={() => tool(keyOps.trimTo(project, sel, st().playheadUs, "left"), "向左裁剪")}>
+          <span style={{ fontWeight: 800, fontSize: 12 }}>[</span>
+        </button>
+        <button className="btn ghost icon" title="向右裁剪 W" onClick={() => tool(keyOps.trimTo(project, sel, st().playheadUs, "right"), "向右裁剪")}>
+          <span style={{ fontWeight: 800, fontSize: 12 }}>]</span>
+        </button>
+        <button className="btn ghost icon" title="删除 Delete" disabled={!sel.length} onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: sel } }], "删除"); st().select([]); }}><Trash2 /></button>
+        <button className="btn ghost icon" title="定格" disabled={sel.length !== 1} onClick={() => st().apply([{ type: "freeze_frame", args: { clipId: sel[0], atUs: st().playheadUs } }], "定格")}><Snowflake /></button>
+        <button className="btn ghost icon" title="复制 Ctrl+D" disabled={sel.length !== 1} onClick={() => st().apply([{ type: "duplicate_clip", args: { clipId: sel[0] } }], "复制")}><Copy /></button>
+        <button className="btn ghost icon" title="倒放" disabled={sel.length !== 1} onClick={() => { const c = project.tracks.flatMap((t) => t.clips).find((x) => x.id === sel[0]); c && st().apply([{ type: "set_clip", args: { clipId: c.id, patch: { reversed: !c.reversed } } }], "倒放"); }}><ArrowLeftRight /></button>
+        <div className="sep" />
+        <button className={`btn ghost icon ${magnet ? "on" : ""}`} title="吸附" onClick={() => setMagnet(!magnet)}><Magnet /></button>
+        <div className="grow" />
+        <button className="btn ghost icon" title="缩小" onClick={() => st().setZoom(pxPerSec / 1.25)}><ZoomOut /></button>
+        <input type="range" min={Math.log(4)} max={Math.log(800)} step={0.01} value={Math.log(pxPerSec)} onChange={(e) => st().setZoom(Math.exp(Number(e.target.value)))} />
+        <button className="btn ghost icon" title="放大" onClick={() => st().setZoom(pxPerSec * 1.25)}><ZoomIn /></button>
+      </div>
+      <div className="tl-main">
+        <div className="tl-heads">
+          {rows.map((r) => (
+            <TrackHead key={r.track.id} row={r} top={r.y - view.st} />
+          ))}
+        </div>
+        <div
+          className="tl-scroll"
+          ref={scrollRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            setView((v) => ({ ...v, sl: el.scrollLeft, st: el.scrollTop }));
+          }}
+          onWheel={onWheel}
+          onDragOver={onDragOver}
+          onDragLeave={() => { dropRef.current = null; dirty.current = true; }}
+          onDrop={onDrop}
+        >
+          <div style={{ width: contentW, height: contentH, position: "absolute", left: 0, top: 0, pointerEvents: "none" }} />
+          <canvas
+            ref={canvasRef}
+            style={{ width: view.w, height: view.h }}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              const { x, y } = local(e);
+              const h = hit(x, y);
+              if ("clip" in h && h.clip) {
+                if (!st().selection.includes(h.clip.id)) st().select([h.clip.id]);
+                setMenu({ x: e.clientX, y: e.clientY, clip: h.clip });
+              }
+            }}
+          />
+        </div>
+        <div className="tl-cursors" style={{ left: HEAD_W }}>
+          {Object.values(cursors).map((c) => (
+            <CursorSprite key={c.key} c={c} rows={rows} x={xOf(c.atUs)} scrollTop={view.st} />
+          ))}
+        </div>
+      </div>
+      {menu && (
+        <div className="menu" style={{ left: menu.x, top: menu.y }} onMouseLeave={() => setMenu(null)}>
+          <button onClick={() => { tool(keyOps.split(project, [menu.clip.id], st().playheadUs), "分割"); setMenu(null); }}><Scissors /> 分割<kbd>Ctrl+B</kbd></button>
+          <button onClick={() => { st().apply([{ type: "duplicate_clip", args: { clipId: menu.clip.id } }], "复制"); setMenu(null); }}><Copy /> 复制<kbd>Ctrl+D</kbd></button>
+          {menu.clip.mediaId && <button onClick={() => { st().apply([{ type: "freeze_frame", args: { clipId: menu.clip.id, atUs: st().playheadUs } }], "定格"); setMenu(null); }}><Snowflake /> 定格</button>}
+          <button className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); setMenu(null); }}><Trash2 /> 删除<kbd>Del</kbd></button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TrackHead({ row, top }: { row: Row; top: number }) {
+  const apply = useCut((s) => s.apply);
+  const t = row.track;
+  const set = (k: string, v: boolean, label: string) => apply([{ type: "set_track", args: { trackId: t.id, [k]: v } }], label);
+  return (
+    <div className={`tl-head ${t.main ? "main" : ""}`} style={{ top, height: row.h }}>
+      <span className="nm">{t.name}</span>
+      <button className={t.locked ? "on" : ""} title="锁定" onClick={() => set("locked", !t.locked, "锁定轨道")}>{t.locked ? <Lock /> : <Unlock />}</button>
+      {t.kind !== "audio" && <button className={t.hidden ? "on" : ""} title="隐藏" onClick={() => set("hidden", !t.hidden, "隐藏轨道")}>{t.hidden ? <EyeOff /> : <Eye />}</button>}
+      {t.kind !== "text" && <button className={t.muted ? "on" : ""} title="静音" onClick={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</button>}
+    </div>
+  );
+}
+
+function CursorSprite({ c, rows, x, scrollTop }: { c: LiveCursor; rows: Row[]; x: number; scrollTop: number }) {
+  const row = rows.find((r) => r.track.id === c.trackId) || rows.find((r) => r.track.main) || rows[0];
+  const y = (row ? row.y + row.h / 2 : 60) - scrollTop;
+  return (
+    <div className={`lc ${c.state}`} style={{ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, ["--c" as any]: c.color }}>
+      <div className="ring" key={c.ts} />
+      <svg viewBox="0 0 24 24">
+        <path d="M3 2 L20 11 L12.5 13 L9.5 21 Z" fill={c.color} stroke="#fff" strokeWidth="1.4" strokeLinejoin="round" />
+        <circle cx="16" cy="18" r="3" fill="#fff" opacity="0.9" />
+      </svg>
+      <span className="tag">{c.who}<small>{c.label}</small></span>
+    </div>
+  );
+}
+
+// ---------- 片段绘制 ----------
+function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x: number, w: number, selected: boolean, dim: boolean) {
+  const y = r.y + 2, h = r.h - 4;
+  if (x > ctx.canvas.width || x + w < -10) return;
+  const [c0, c1] = CLIP_COLORS[c.kind] || CLIP_COLORS.video;
+  ctx.save();
+  if (dim) ctx.globalAlpha *= 0.45;
+  rr(ctx, x, y, w, h, 7);
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, c1);
+  g.addColorStop(1, c0);
+  ctx.fillStyle = c.kind === "solid" ? c.color || "#333" : g;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  const m = c.mediaId ? p.media.find((mm) => mm.id === c.mediaId) : undefined;
+  const ppx = w / Math.max(1, c.durationUs);
+  if (m && (c.kind === "video" || c.kind === "freeze" || c.kind === "image")) {
+    const ar = m.width && m.height ? m.width / m.height : 16 / 9;
+    const tw = Math.max(20, h * ar);
+    const startTile = Math.max(0, Math.floor(-x / tw));
+    for (let i = startTile; x + i * tw < x + w && x + i * tw < ctx.canvas.width; i++) {
+      const tx = x + i * tw;
+      const t = c.kind === "image" ? 0 : c.kind === "freeze" ? c.inUs : c.inUs + ((tx - x + tw / 2) / ppx) * (c.speed || 1);
+      const im = thumb(p.id, m.id, Math.min(t, Math.max(0, m.durationUs - US / 10)));
+      if (im) ctx.drawImage(im, tx, y, tw, h);
+    }
+    ctx.fillStyle = "rgba(0,0,0,0.18)";
+    ctx.fillRect(x, y, w, h);
+  }
+  if (m && (c.kind === "audio" || (c.kind === "video" && m.hasAudio && r.track.kind === "audio"))) {
+    const peaks = wave(p.id, m.id);
+    if (peaks && peaks.length) {
+      ctx.fillStyle = "rgba(160,255,230,0.75)";
+      const mid = y + h / 2 + 4;
+      const amp = (h - 14) / 2;
+      for (let px = Math.max(0, Math.floor(-x)); px < w && x + px < ctx.canvas.width; px += 2) {
+        const srcUs = c.inUs + (px / ppx) * (c.speed || 1);
+        const v = peaks[Math.floor((srcUs / US) * 50)] || 0;
+        const hh = Math.max(1, v * amp * Math.min(2, c.volume));
+        ctx.fillRect(x + px, mid - hh, 1.4, hh * 2);
+      }
+    }
+  }
+  // 文字
+  ctx.font = '600 11px "HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif';
+  ctx.textBaseline = "top";
+  const label = c.kind === "text" || c.kind === "caption" ? c.text || "" : c.kind === "solid" ? "色块" : c.kind === "freeze" ? "定格" : m?.name || c.name || "";
+  ctx.fillStyle = "rgba(0,0,0,0.35)";
+  const lw = Math.min(w - 8, ctx.measureText(label).width + 10);
+  if (lw > 12 && h > 26) {
+    rr(ctx, x + 4, y + 3, lw, 16, 4);
+    ctx.fill();
+  }
+  ctx.fillStyle = "#fff";
+  if (h > 20) ctx.fillText(label, x + 9, y + (h > 26 ? 5 : (h - 11) / 2), Math.max(0, w - 16));
+  // 角标：变速 / 倒放 / 特效
+  const badges: string[] = [];
+  if (c.speed && Math.abs(c.speed - 1) > 0.001) badges.push(`${c.speed.toFixed(1)}x`);
+  if (c.reversed) badges.push("倒放");
+  if (c.grade?.look) badges.push("滤镜");
+  if (c.effects?.length) badges.push("特效");
+  if (badges.length && h > 40 && w > 60) {
+    ctx.font = '600 10px "HarmonyOS Sans SC",sans-serif';
+    let bx = x + w - 6;
+    for (const b of badges.reverse()) {
+      const bw = ctx.measureText(b).width + 8;
+      bx -= bw;
+      ctx.fillStyle = "rgba(255,95,162,0.85)";
+      rr(ctx, bx, y + h - 17, bw, 14, 4);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.fillText(b, bx + 4, y + h - 15);
+      bx -= 3;
+    }
+  }
+  // 淡入淡出
+  if (c.fadeInUs) {
+    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + c.fadeInUs * ppx, y);
+    ctx.lineTo(x, y + h);
+    ctx.fill();
+  }
+  if (c.fadeOutUs) {
+    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    ctx.beginPath();
+    ctx.moveTo(x + w, y);
+    ctx.lineTo(x + w - c.fadeOutUs * ppx, y);
+    ctx.lineTo(x + w, y + h);
+    ctx.fill();
+  }
+  ctx.restore();
+  // 边框
+  rr(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 7);
+  if (selected) {
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2;
+    ctx.shadowColor = "#ff5fa2";
+    ctx.shadowBlur = 14;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    // 修剪把手
+    ctx.fillStyle = "#fff";
+    rr(ctx, x + 1, y + h / 2 - 9, 4, 18, 2);
+    ctx.fill();
+    rr(ctx, x + w - 5, y + h / 2 - 9, 4, 18, 2);
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = "rgba(255,255,255,0.14)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  // 转场标记
+  if (c.transitionIn) {
+    ctx.fillStyle = "#ffb020";
+    ctx.shadowColor = "#ffb020";
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    const cy = y + h / 2;
+    ctx.moveTo(x - 6, cy - 6);
+    ctx.lineTo(x + 6, cy + 6);
+    ctx.lineTo(x + 6, cy - 6);
+    ctx.lineTo(x - 6, cy + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+  ctx.restore();
+}

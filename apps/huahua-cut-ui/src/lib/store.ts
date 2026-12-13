@@ -1,0 +1,335 @@
+import { create } from "zustand";
+import { api, eventsUrl } from "./api";
+import type { AICatalog, AITask, EditPlan, EngineEvent, EngineInfo, HistoryInfo, Op, Project, ProjectSummary, Settings } from "./types";
+import { CURSOR_COLORS, US } from "./util";
+
+export type LeftTab = "media" | "audio" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
+
+/** 时间线上的协作光标：Agent 计划步骤或外部编程工具（MCP）的每次修改都会显示一个 */
+export interface LiveCursor {
+  key: string;
+  color: string;
+  label: string;
+  who: string;
+  trackId?: string;
+  atUs: number;
+  state: "moving" | "acting" | "done" | "failed";
+  ts: number;
+}
+
+export interface Toast { id: number; text: string; tone?: "ok" | "err" | "info" }
+
+interface State {
+  info?: EngineInfo;
+  view: "home" | "editor";
+  projects: ProjectSummary[];
+  project?: Project;
+  history: HistoryInfo;
+  selection: string[];
+  playheadUs: number;
+  playing: boolean;
+  pxPerSec: number;
+  leftTab: LeftTab;
+  agentOpen: boolean;
+  plans: EditPlan[];
+  tasks: Record<string, AITask>;
+  catalog?: AICatalog;
+  settings: Settings;
+  cursors: Record<string, LiveCursor>;
+  clients: Record<string, number>; // MCP 客户端 → 最近活动时间
+  toasts: Toast[];
+  busy: boolean;
+
+  boot(): Promise<void>;
+  goHome(): void;
+  refreshProjects(): Promise<void>;
+  openProject(id: string): Promise<void>;
+  createProject(ratio: string, name?: string): Promise<void>;
+  deleteProject(id: string): Promise<void>;
+  reloadProject(): Promise<void>;
+  apply(ops: Op[], label?: string): Promise<boolean>;
+  undo(): Promise<void>;
+  redo(): Promise<void>;
+  importPaths(paths: string[]): Promise<void>;
+  select(ids: string[]): void;
+  seek(us: number): void;
+  setPlaying(v: boolean): void;
+  setZoom(px: number): void;
+  setLeftTab(t: LeftTab): void;
+  setAgentOpen(v: boolean): void;
+  saveSettings(s: Partial<Settings>): Promise<void>;
+  runAI(capability: string, serviceId: string, input?: unknown): Promise<void>;
+  toast(text: string, tone?: Toast["tone"]): void;
+  onEvent(ev: EngineEvent): void;
+}
+
+let reloadTimer = 0;
+let toastSeq = 0;
+
+function clipLocation(p: Project | undefined, clipId?: unknown): { trackId?: string; atUs?: number } {
+  if (!p || typeof clipId !== "string") return {};
+  for (const t of p.tracks) for (const c of t.clips) if (c.id === clipId) return { trackId: t.id, atUs: c.startUs + c.durationUs / 2 };
+  return {};
+}
+
+/** 推算某个操作会落在时间线的哪里，用来让光标先「飞过去」 */
+function opTarget(p: Project | undefined, op: Op): { trackId?: string; atUs: number } {
+  const a = (op.args || {}) as Record<string, any>;
+  const byClip = clipLocation(p, a.clipId ?? (Array.isArray(a.clipIds) ? a.clipIds[0] : undefined));
+  let atUs = typeof a.atUs === "number" ? a.atUs : typeof a.startUs === "number" ? a.startUs : byClip.atUs;
+  let trackId: string | undefined = typeof a.trackId === "string" && !a.trackId.startsWith("$") ? a.trackId : byClip.trackId;
+  if (atUs === undefined && p) {
+    const main = p.tracks.find((t) => t.main);
+    if (op.type === "add_clip" && main) {
+      trackId = trackId || main.id;
+      atUs = main.clips.reduce((m, c) => Math.max(m, c.startUs + c.durationUs), 0);
+    } else if (op.type === "set_captions" && Array.isArray(a.cues) && a.cues[0]) atUs = a.cues[0].startUs;
+  }
+  if (!trackId && p) {
+    const kind = op.type === "add_text" || op.type === "set_captions" ? "text" : "video";
+    trackId = (kind === "text" ? p.tracks.find((t) => t.kind === "text") : p.tracks.find((t) => t.main))?.id;
+  }
+  return { trackId, atUs: atUs ?? 0 };
+}
+
+export const useCut = create<State>((set, get) => ({
+  view: "home",
+  projects: [],
+  history: { canUndo: false, canRedo: false },
+  selection: [],
+  playheadUs: 0,
+  playing: false,
+  pxPerSec: 80,
+  leftTab: "media",
+  agentOpen: false,
+  plans: [],
+  tasks: {},
+  settings: { requirePlanApproval: true, cursors: 4, pace: 1 },
+  cursors: {},
+  clients: {},
+  toasts: [],
+  busy: false,
+
+  async boot() {
+    const [info, catalog] = await Promise.all([api.info(), api.catalog().catch(() => undefined)]);
+    set({ info, catalog, settings: info.settings });
+    await get().refreshProjects();
+    const es = new EventSource(eventsUrl());
+    es.onmessage = (m) => {
+      try {
+        get().onEvent(JSON.parse(m.data));
+      } catch {
+        /* 忽略坏消息 */
+      }
+    };
+    if (info.activeProjectId) await get().openProject(info.activeProjectId);
+  },
+
+  goHome() {
+    set({ view: "home", playing: false, selection: [] });
+    get().refreshProjects();
+  },
+
+  async refreshProjects() {
+    const r = await api.projects();
+    set({ projects: r.projects });
+  },
+
+  async openProject(id) {
+    const r = await api.project(id);
+    await api.open(id);
+    const plans = await api.plans(id).catch(() => ({ plans: [] as EditPlan[] }));
+    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: 0, playing: false, plans: plans.plans, cursors: {} });
+  },
+
+  async createProject(ratio, name) {
+    const p = await api.createProject(name || "", ratio);
+    await get().openProject(p.id);
+  },
+
+  async deleteProject(id) {
+    await api.deleteProject(id);
+    await get().refreshProjects();
+  },
+
+  async reloadProject() {
+    const cur = get().project;
+    if (!cur) return;
+    const r = await api.project(cur.id);
+    const ids = new Set<string>();
+    r.project.tracks.forEach((t) => t.clips.forEach((c) => ids.add(c.id)));
+    set({ project: r.project, history: r.history, selection: get().selection.filter((s) => ids.has(s)) });
+  },
+
+  async apply(ops, label) {
+    const p = get().project;
+    if (!p || ops.length === 0) return false;
+    try {
+      const r = await api.ops(p.id, ops, label);
+      set({ project: r.project, history: r.history });
+      return true;
+    } catch (e: any) {
+      get().toast(e.message, "err");
+      return false;
+    }
+  },
+
+  async undo() {
+    const p = get().project;
+    if (!p) return;
+    try {
+      const r = await api.undo(p.id);
+      set({ project: r.project, history: r.history });
+    } catch (e: any) {
+      get().toast(e.message, "info");
+    }
+  },
+
+  async redo() {
+    const p = get().project;
+    if (!p) return;
+    try {
+      const r = await api.redo(p.id);
+      set({ project: r.project, history: r.history });
+    } catch (e: any) {
+      get().toast(e.message, "info");
+    }
+  },
+
+  async importPaths(paths) {
+    const p = get().project;
+    if (!p || paths.length === 0) return;
+    set({ busy: true });
+    try {
+      const r = await api.importMedia(p.id, paths);
+      set({ project: r.project });
+      get().toast(`导入 ${r.imported.length} 个素材${r.failed.length ? `，${r.failed.length} 个失败` : ""}`, r.failed.length ? "err" : "ok");
+    } catch (e: any) {
+      get().toast(e.message, "err");
+    } finally {
+      set({ busy: false });
+    }
+  },
+
+  select: (ids) => set({ selection: ids }),
+  seek: (us) => set({ playheadUs: Math.max(0, us) }),
+  setPlaying: (v) => set({ playing: v }),
+  setZoom: (px) => set({ pxPerSec: Math.min(800, Math.max(4, px)) }),
+  setLeftTab: (t) => set({ leftTab: t }),
+  setAgentOpen: (v) => set({ agentOpen: v }),
+
+  async saveSettings(s) {
+    const next = await api.saveSettings({ ...get().settings, ...s });
+    set({ settings: next });
+  },
+
+  async runAI(capability, serviceId, input) {
+    const p = get().project;
+    if (!p) return;
+    try {
+      const t = await api.runAI(p.id, capability, serviceId, input);
+      set({ tasks: { ...get().tasks, [t.id]: t }, agentOpen: true });
+    } catch (e: any) {
+      get().toast(e.message, "err");
+    }
+  },
+
+  toast(text, tone = "info") {
+    const id = ++toastSeq;
+    set({ toasts: [...get().toasts, { id, text, tone }] });
+    window.setTimeout(() => set({ toasts: get().toasts.filter((t) => t.id !== id) }), 3200);
+  },
+
+  onEvent(ev) {
+    const st = get();
+    const cur = st.project;
+    switch (ev.type) {
+      case "projects.changed":
+        if (st.view === "home") st.refreshProjects();
+        return;
+      case "open":
+        if (ev.projectId && ev.projectId !== cur?.id) st.openProject(ev.projectId);
+        return;
+      case "settings":
+        set({ settings: ev.data });
+        return;
+      case "mcp.client": {
+        const name = ev.data?.name || "MCP";
+        set({ clients: { ...st.clients, [name]: Date.now() } });
+        st.toast(`${name} 已连接`, "ok");
+        return;
+      }
+      case "mcp.call": {
+        const name = ev.data?.client || "MCP";
+        set({ clients: { ...st.clients, [name]: Date.now() } });
+        return;
+      }
+      case "ai.task": {
+        const t = ev.data as AITask;
+        set({ tasks: { ...st.tasks, [t.id]: t } });
+        if (t.status === "failed") st.toast(t.error || "AI 任务失败", "err");
+        return;
+      }
+      case "plan": {
+        const plan = ev.data as EditPlan;
+        if (cur && plan.projectId !== cur.id) return;
+        const rest = st.plans.filter((p) => p.id !== plan.id);
+        set({ plans: [plan, ...rest], agentOpen: plan.status === "pending" ? true : st.agentOpen });
+        if (plan.status === "done") {
+          st.toast(`「${plan.title}」完成`, "ok");
+          window.setTimeout(() => set({ cursors: {} }), 1400);
+        }
+        return;
+      }
+      case "plan.step": {
+        const d = ev.data as { planId: string; index: number; status: string; cursor: number; color: string; op?: Op; label?: string };
+        const plan = st.plans.find((p) => p.id === d.planId);
+        if (plan) {
+          const steps = plan.steps.map((s, i) => (i === d.index ? { ...s, status: d.status as any, cursor: d.cursor } : s));
+          set({ plans: st.plans.map((p) => (p.id === plan.id ? { ...p, steps } : p)) });
+        }
+        const key = `agent:${d.cursor}`;
+        const prev = get().cursors[key];
+        if (d.status === "running" && d.op) {
+          const tgt = opTarget(get().project, d.op);
+          set({ cursors: { ...get().cursors, [key]: { key, color: d.color, label: d.label || "", who: `光标 ${d.cursor + 1}`, trackId: tgt.trackId, atUs: tgt.atUs, state: "moving", ts: Date.now() } } });
+        } else if (prev) {
+          set({ cursors: { ...get().cursors, [key]: { ...prev, state: d.status === "failed" ? "failed" : "done", ts: Date.now() } } });
+        }
+        return;
+      }
+      case "project.changed": {
+        if (!cur || ev.projectId !== cur.id) return;
+        if (ev.actor && ev.actor.kind === "mcp") {
+          // 外部编程工具的修改：显示一个带工具名的光标
+          const r = ev.results?.[0];
+          const key = `mcp:${ev.actor.name}`;
+          const color = CURSOR_COLORS[(Object.keys(st.clients).indexOf(ev.actor.name || "") + 2) % CURSOR_COLORS.length];
+          set({ cursors: { ...st.cursors, [key]: { key, color, label: ev.label || "", who: ev.actor.name || "MCP", trackId: r?.trackId, atUs: r?.atUs ?? st.playheadUs, state: "acting", ts: Date.now() } } });
+          window.setTimeout(() => {
+            const c = get().cursors[key];
+            if (c && Date.now() - c.ts > 2400) {
+              const { [key]: _, ...rest } = get().cursors;
+              set({ cursors: rest });
+            }
+          }, 2600);
+        }
+        if (ev.actor?.kind === "ui" && ev.rev === cur.rev) return; // 自己刚改的，已经是最新
+        window.clearTimeout(reloadTimer);
+        reloadTimer = window.setTimeout(() => get().reloadProject(), ev.actor?.kind === "agent" ? 30 : 60);
+        return;
+      }
+    }
+  },
+}));
+
+export const timelineEnd = (p?: Project) =>
+  p ? p.tracks.reduce((m, t) => Math.max(m, ...t.clips.map((c) => c.startUs + c.durationUs), 0), 0) : 0;
+
+export const findClip = (p: Project | undefined, id: string) => {
+  if (!p) return undefined;
+  for (const t of p.tracks) for (const c of t.clips) if (c.id === id) return { track: t, clip: c };
+  return undefined;
+};
+
+export const secToUs = (s: number) => Math.round(s * US);

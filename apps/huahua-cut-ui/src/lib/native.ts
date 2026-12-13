@@ -1,0 +1,46 @@
+// 与 .NET 宿主通信（window.chrome.webview）。在普通浏览器里自动降级。
+type Pending = { resolve: (v: any) => void };
+const wv = (window as any).chrome?.webview;
+const pending = new Map<string, Pending>();
+let seq = 0;
+
+if (wv) {
+  wv.addEventListener("message", (ev: MessageEvent) => {
+    const msg = ev.data;
+    if (msg?.replyTo && pending.has(msg.replyTo)) {
+      pending.get(msg.replyTo)!.resolve(msg.payload);
+      pending.delete(msg.replyTo);
+    }
+    if (msg?.type === "files-dropped") window.dispatchEvent(new CustomEvent("cut-files", { detail: msg.payload }));
+  });
+}
+
+function call<T>(type: string, payload?: unknown): Promise<T> {
+  if (!wv) return Promise.reject(new Error("no-host"));
+  const id = `n${++seq}`;
+  return new Promise((resolve) => {
+    pending.set(id, { resolve });
+    wv.postMessage({ id, type, payload });
+  });
+}
+
+export const isHost = !!wv;
+
+export const native = {
+  /** 打开系统文件对话框，返回本机绝对路径 */
+  async pickFiles(kind: "media" | "audio" = "media"): Promise<string[]> {
+    if (wv) return (await call<string[]>("pick-files", { kind })) || [];
+    const raw = window.prompt("素材路径（多个用 ; 分隔）");
+    return raw ? raw.split(/[;\n]/).map((s) => s.trim()).filter(Boolean) : [];
+  },
+  windowAction(action: "min" | "max" | "close" | "drag") {
+    if (wv) wv.postMessage({ type: "window", payload: action });
+    else if (action === "close") window.close();
+  },
+  revealPath(path: string) {
+    if (wv) wv.postMessage({ type: "reveal", payload: path });
+  },
+  copy(text: string) {
+    return navigator.clipboard?.writeText(text).catch(() => undefined);
+  },
+};
