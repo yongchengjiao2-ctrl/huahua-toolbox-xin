@@ -207,9 +207,18 @@ func mcpTools() []mcpTool {
 			map[string]any{"clipId": str("片段 ID"), "atUs": us("定格点（时间线时间）"), "durationUs": us("定格时长，默认 3 秒")}, "clipId"),
 		opTool("set_clip", "片段属性", "修改片段属性。patch 可含：speed(0.1-100)、reversed、volume(1=原声)、fadeInUs、fadeOutUs、"+
 			"transform{x,y,scale,rotation,opacity,flipX}、grade{look,intensity,exposure,contrast,saturation,temperature,tint,highlights,shadows}、"+
-			"effects[]、ramp{startSpeed,midSpeed,endSpeed}、transitionIn{kind: dissolve|fade_black|wipe_left|wipe_right|zoom|flash|glitch, durationUs}、"+
-			"text、style、color、keyframes[{atUs,property,value,ease}]、name。",
+			"effects[]、transitionIn{kind: dissolve|fade_black|wipe_left|wipe_right|zoom|flash|glitch, durationUs}、text、style、color、name。"+
+			"曲线变速 ramp：{preset: montage(蒙太奇)|hero(英雄时刻)|bullet(子弹时间)|jump(跳接)|flash_in(闪进)|flash_out(闪出)} 或 {points:[{t:0..1,speed:0.1..10}]}（速度在点之间线性变化），"+
+			"设置后 speed 自动变为曲线平均速度、时长随之改变；ramp:null 或只改 speed 即取消曲线（仅视频 / 音频片段）。"+
+			"keyframes 整体替换关键帧列表；逐个增删请用 add_keyframe / delete_keyframes。",
 			map[string]any{"clipId": str("片段 ID"), "patch": anyObj("要修改的字段")}, "clipId", "patch"),
+		opTool("add_keyframe", "关键帧", "在片段内某时刻添加关键帧（同属性同时刻则覆盖）。property: x|y|scale|rotation|opacity|volume，"+
+			"x/y 为画面中心偏移（-1..1 = 半个画布，y 向上），scale 1=适配，rotation 角度，opacity 0..1，volume 1=原声。"+
+			"有关键帧的属性按关键帧插值、忽略静态值；ease 作用于本帧到下一帧：linear|in|out|inout|hold。不给 value 则记录当前值。预览与导出一致。",
+			map[string]any{"clipId": str("片段 ID"), "property": str("x | y | scale | rotation | opacity | volume"), "atUs": us("相对片段起点的时间（0..片段时长）"),
+				"value": num("值"), "ease": str("linear | in | out | inout | hold")}, "clipId", "property", "atUs"),
+		opTool("delete_keyframes", "删除关键帧", "删除关键帧：不给 property 删所有属性；给 atUs（相对片段起点）只删该时刻（±1/60 秒），否则删该属性全部。",
+			map[string]any{"clipId": str("片段 ID"), "property": str("属性，可空"), "atUs": us("时刻，可空")}, "clipId"),
 		opTool("set_project", "草稿设置", "修改草稿名、画幅、帧率。", map[string]any{"name": str("名称"), "ratio": str("画幅"), "fps": intg("24|25|30|50|60")}),
 		opTool("add_marker", "标记点", "在时间线上加标记点。", map[string]any{"atUs": us("位置"), "label": str("说明"), "color": str("颜色")}, "atUs"),
 		opTool("delete_markers", "删除标记", "删除标记点。", map[string]any{"markerIds": arr(str("标记 ID"), "")}, "markerIds"),

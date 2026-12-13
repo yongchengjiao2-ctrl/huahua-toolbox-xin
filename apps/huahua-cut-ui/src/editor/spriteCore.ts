@@ -1,5 +1,8 @@
 import type { Clip, SpriteRequest } from "@/lib/types";
+import { animClamped, hasKeys, propKeys } from "./anim";
 import { drawText } from "./textdraw";
+
+const VIS_PROPS = ["x", "y", "scale", "rotation", "opacity"];
 
 const US = 1_000_000;
 
@@ -10,6 +13,15 @@ const US = 1_000_000;
 /** 片段内有动画的时间窗（秒，片段内时间），与 drawText 的动画定义对应 */
 function animWindows(c: Clip): [number, number][] {
   const total = c.durationUs / US;
+  const kw: [number, number][] = [];
+  for (const p of VIS_PROPS) { // 关键帧：首帧到末帧之间逐帧
+    const ks = propKeys(c, p);
+    if (ks.length > 1) kw.push([Math.max(0, ks[0].atUs / US), Math.min(total, ks[ks.length - 1].atUs / US)]);
+  }
+  return [...kw, ...styleWindows(c, total)];
+}
+
+function styleWindows(c: Clip, total: number): [number, number][] {
   switch (c.style?.animation) {
     case "pop": return [[0, 0.35]];
     case "bounce": return [[0, 0.6]];
@@ -22,6 +34,13 @@ function animWindows(c: Clip): [number, number][] {
 
 /** 片段在 t 时刻的画面状态（相同则无需重画） */
 function stateKey(c: Clip, t: number): string {
+  const s = styleKey(c, t);
+  if (!hasKeys(c, ...VIS_PROPS)) return s;
+  const lu = t - c.startUs;
+  return s + "@" + VIS_PROPS.map((p) => Math.round(animClamped(c, p, lu) * 2000)).join(",");
+}
+
+function styleKey(c: Clip, t: number): string {
   const local = (t - c.startUs) / US;
   const total = c.durationUs / US;
   const r = (v: number) => Math.round(v * 500) / 500;

@@ -4,6 +4,7 @@ import { mediaUrl } from "@/lib/api";
 import { timelineEnd, useCut } from "@/lib/store";
 import type { Clip, Project, Track } from "@/lib/types";
 import { tc, US } from "@/lib/util";
+import { animClamped, speedAt, srcAt } from "./anim";
 import { gradeCss } from "./looks";
 import { drawText } from "./textdraw";
 
@@ -43,16 +44,15 @@ class Pool {
   }
 }
 
+/** 时间线 t 对应的素材秒数（曲线变速、倒放与导出同一套映射） */
 function srcTime(c: Clip, t: number): number {
-  const local = (t - c.startUs) * (c.speed || 1);
   if (c.kind === "freeze") return c.inUs / US;
-  if (c.reversed) return (c.inUs + c.durationUs * (c.speed || 1) - local) / US;
-  return (c.inUs + local) / US;
+  return srcAt(c, t - c.startUs) / US;
 }
 
 function envelope(c: Clip, t: number): number {
-  let v = c.volume;
   const local = t - c.startUs;
+  let v = animClamped(c, "volume", local);
   if (c.fadeInUs && local < c.fadeInUs) v *= local / c.fadeInUs;
   const left = c.startUs + c.durationUs - t;
   if (c.fadeOutUs && left < c.fadeOutUs) v *= left / c.fadeOutUs;
@@ -65,7 +65,8 @@ function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean) {
   el.muted = muted;
   el.volume = envelope(c, t);
   if (canPlay) {
-    if (Math.abs(el.playbackRate - (c.speed || 1)) > 0.001) el.playbackRate = Math.min(16, Math.max(0.0625, c.speed || 1));
+    const rate = Math.min(16, Math.max(0.0625, speedAt(c, t - c.startUs))); // 曲线变速逐帧调速
+    if (Math.abs(el.playbackRate - rate) > 0.01) el.playbackRate = rate;
     if (Math.abs(el.currentTime - want) > 0.25) el.currentTime = want;
     if (el.paused) el.play().catch(() => undefined);
   } else {
@@ -76,10 +77,11 @@ function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean) {
 
 
 function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null, sw: number, sh: number, c: Clip, t: number, W: number, H: number, color?: string) {
-  const tr = c.transform;
   const local = t - c.startUs;
+  const kv = (p: string) => animClamped(c, p, local); // 关键帧
+  const tr = { ...c.transform, x: kv("x"), y: kv("y"), scale: kv("scale"), rotation: kv("rotation"), opacity: kv("opacity") };
   ctx.save();
-  let alpha = tr.opacity ?? 1;
+  let alpha = tr.opacity;
   let extraScale = 1;
   const tin = c.transitionIn;
   let wipe: number | null = null;

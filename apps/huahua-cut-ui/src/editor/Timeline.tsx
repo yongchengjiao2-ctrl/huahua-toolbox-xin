@@ -7,6 +7,7 @@ import { thumbUrl, waveUrl } from "@/lib/api";
 import { timelineEnd, useCut, type LiveCursor } from "@/lib/store";
 import type { Clip, Project, Track } from "@/lib/types";
 import { CLIP_COLORS, US } from "@/lib/util";
+import { srcAt } from "./anim";
 import { keyOps, snap, snapPoints } from "./ops";
 
 const RULER = 26;
@@ -581,7 +582,7 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
     const startTile = Math.max(0, Math.floor(-x / tw));
     for (let i = startTile; x + i * tw < x + w && x + i * tw < ctx.canvas.width; i++) {
       const tx = x + i * tw;
-      const t = c.kind === "image" ? 0 : c.kind === "freeze" ? c.inUs : c.inUs + ((tx - x + tw / 2) / ppx) * (c.speed || 1);
+      const t = c.kind === "image" ? 0 : c.kind === "freeze" ? c.inUs : srcAt(c, (tx - x + tw / 2) / ppx);
       const im = thumb(p.id, m.id, Math.min(t, Math.max(0, m.durationUs - US / 10)));
       if (im) ctx.drawImage(im, tx, y, tw, h);
     }
@@ -595,7 +596,7 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
       const mid = y + h / 2 + 4;
       const amp = (h - 14) / 2;
       for (let px = Math.max(0, Math.floor(-x)); px < w && x + px < ctx.canvas.width; px += 2) {
-        const srcUs = c.inUs + (px / ppx) * (c.speed || 1);
+        const srcUs = srcAt(c, px / ppx);
         const v = peaks[Math.floor((srcUs / US) * 50)] || 0;
         const hh = Math.max(1, v * amp * Math.min(2, c.volume));
         ctx.fillRect(x + px, mid - hh, 1.4, hh * 2);
@@ -616,7 +617,8 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
   if (h > 20) ctx.fillText(label, x + 9, y + (h > 26 ? 5 : (h - 11) / 2), Math.max(0, w - 16));
   // 角标：变速 / 倒放 / 特效
   const badges: string[] = [];
-  if (c.speed && Math.abs(c.speed - 1) > 0.001) badges.push(`${c.speed.toFixed(1)}x`);
+  if (c.ramp) badges.push("曲线");
+  else if (c.speed && Math.abs(c.speed - 1) > 0.001) badges.push(`${c.speed.toFixed(1)}x`);
   if (c.reversed) badges.push("倒放");
   if (c.grade?.look) badges.push("滤镜");
   if (c.effects?.length) badges.push("特效");
@@ -650,6 +652,25 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
     ctx.lineTo(x + w - c.fadeOutUs * ppx, y);
     ctx.lineTo(x + w, y + h);
     ctx.fill();
+  }
+  // 关键帧：片段底部的小菱形（同一时刻多个属性只画一个）
+  if (c.keyframes?.length && h > 24) {
+    const ky = y + h - 6;
+    ctx.fillStyle = selected ? "#fff" : "rgba(255,255,255,0.75)";
+    ctx.strokeStyle = "rgba(255,95,162,0.95)";
+    ctx.lineWidth = 1;
+    for (const at of new Set(c.keyframes.map((k) => k.atUs))) {
+      const kx = x + at * ppx;
+      if (kx < x - 4 || kx > x + w + 4) continue;
+      ctx.beginPath();
+      ctx.moveTo(kx, ky - 4);
+      ctx.lineTo(kx + 4, ky);
+      ctx.lineTo(kx, ky + 4);
+      ctx.lineTo(kx - 4, ky);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
   }
   ctx.restore();
   // 边框

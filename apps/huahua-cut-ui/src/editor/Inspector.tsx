@@ -1,8 +1,9 @@
-import { FlipHorizontal, MousePointerClick, RotateCcw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Diamond, FlipHorizontal, MousePointerClick, RotateCcw } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { findClip, useCut } from "@/lib/store";
-import type { Clip } from "@/lib/types";
+import type { Clip, RampPoint } from "@/lib/types";
 import { tc, US } from "@/lib/util";
+import { animClamped, EASES, normEase, normRampPoints, propKeys, RAMP_NAMES, RAMP_PRESETS } from "./anim";
 import { DEFAULT_GRADE, TEXT_PRESETS } from "./looks";
 
 function useSetClip(clip: Clip) {
@@ -11,7 +12,7 @@ function useSetClip(clip: Clip) {
 }
 
 /** 拖动时只改本地显示，松手才提交（一次拖动 = 一步撤销） */
-function Slider({ label, value, min, max, step = 0.01, fmt, onCommit }: { label: string; value: number; min: number; max: number; step?: number; fmt?: (v: number) => string; onCommit: (v: number) => void }) {
+function Slider({ label, value, min, max, step = 0.01, fmt, onCommit, extra }: { label: string; value: number; min: number; max: number; step?: number; fmt?: (v: number) => string; onCommit: (v: number) => void; extra?: ReactNode }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
   const commit = () => v !== value && onCommit(v);
@@ -19,6 +20,7 @@ function Slider({ label, value, min, max, step = 0.01, fmt, onCommit }: { label:
     <div className="field">
       <label>
         {label}
+        {extra}
         <em onDoubleClick={() => onCommit(min < 0 ? 0 : value)}>{fmt ? fmt(v) : v.toFixed(2)}</em>
       </label>
       <input type="range" min={min} max={max} step={step} value={v} onChange={(e) => setV(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} />
@@ -46,22 +48,65 @@ export function AdjustFields({ clip }: { clip: Clip }) {
   );
 }
 
+/**
+ * 可打关键帧的属性：显示播放头处的值；◆ 在播放头处添加 / 删除关键帧。
+ * 属性已有关键帧时，拖动滑块 = 在播放头处写关键帧（已有则改值），否则改静态值。
+ */
+function KeyedSlider({ clip, prop, label, min, max, step, fmt, onStatic }: { clip: Clip; prop: string; label: string; min: number; max: number; step?: number; fmt?: (v: number) => string; onStatic: (v: number) => void }) {
+  const apply = useCut((s) => s.apply);
+  const playhead = useCut((s) => s.playheadUs);
+  const fps = useCut((s) => s.project?.fps || 30);
+  const keys = propKeys(clip, prop);
+  const raw = playhead - clip.startUs;
+  const inRange = raw >= 0 && raw <= clip.durationUs;
+  const local = Math.max(0, Math.min(clip.durationUs, Math.round(raw)));
+  const at = inRange ? keys.find((k) => Math.abs(k.atUs - local) <= US / fps / 2) : undefined;
+  const value = animClamped(clip, prop, local);
+  const put = (v: number, ease?: string, atUs = at ? at.atUs : local) =>
+    apply([{ type: "add_keyframe", args: { clipId: clip.id, property: prop, atUs, value: v, ease: ease ?? at?.ease ?? "" } }], `${label}关键帧`);
+  const toggle = () => {
+    if (!inRange) return;
+    if (at) apply([{ type: "delete_keyframes", args: { clipId: clip.id, property: prop, atUs: at.atUs } }], `删除${label}关键帧`);
+    else put(value, "");
+  };
+  const extra = (
+    <span className="kf-tools">
+      {at && (
+        <select className="kf-ease" value={normEase(at.ease)} title="到下一关键帧的缓动" onChange={(e) => put(at.value, e.target.value)}>
+          {EASES.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      )}
+      <button className={`kf-btn ${at ? "on" : keys.length ? "has" : ""}`} disabled={!inRange} title={at ? "删除关键帧" : inRange ? "在播放头处添加关键帧" : "播放头不在片段内"} onClick={toggle}>
+        <Diamond />
+      </button>
+    </span>
+  );
+  return (
+    <Slider label={label} value={value} min={min} max={max} step={step} fmt={fmt} extra={extra}
+      onCommit={(v) => (keys.length ? inRange && put(v) : onStatic(v))} />
+  );
+}
+
+const VIS_PROPS = ["x", "y", "scale", "rotation", "opacity"];
+
 function PictureFields({ clip }: { clip: Clip }) {
   const set = useSetClip(clip);
   const t = clip.transform;
   const put = (k: string, v: unknown, label: string) => set({ transform: { ...t, [k]: v } }, label);
+  const keyed = (clip.keyframes || []).some((k) => VIS_PROPS.includes(k.property));
   return (
     <>
-      <Slider label="缩放" value={t.scale} min={0.1} max={4} fmt={pct} onCommit={(v) => put("scale", v, "缩放")} />
+      <KeyedSlider clip={clip} prop="scale" label="缩放" min={0.1} max={4} fmt={pct} onStatic={(v) => put("scale", v, "缩放")} />
       <div className="row2">
-        <Slider label="X" value={t.x} min={-1} max={1} fmt={signed} onCommit={(v) => put("x", v, "位置")} />
-        <Slider label="Y" value={t.y} min={-1} max={1} fmt={signed} onCommit={(v) => put("y", v, "位置")} />
+        <KeyedSlider clip={clip} prop="x" label="X" min={-1} max={1} fmt={signed} onStatic={(v) => put("x", v, "位置")} />
+        <KeyedSlider clip={clip} prop="y" label="Y" min={-1} max={1} fmt={signed} onStatic={(v) => put("y", v, "位置")} />
       </div>
-      <Slider label="旋转" value={t.rotation} min={-180} max={180} step={1} fmt={(v) => `${Math.round(v)}°`} onCommit={(v) => put("rotation", v, "旋转")} />
-      <Slider label="不透明度" value={t.opacity} min={0} max={1} fmt={pct} onCommit={(v) => put("opacity", v, "不透明度")} />
+      <KeyedSlider clip={clip} prop="rotation" label="旋转" min={-180} max={180} step={1} fmt={(v) => `${Math.round(v)}°`} onStatic={(v) => put("rotation", v, "旋转")} />
+      <KeyedSlider clip={clip} prop="opacity" label="不透明度" min={0} max={1} fmt={pct} onStatic={(v) => put("opacity", v, "不透明度")} />
       <div style={{ display: "flex", gap: 8 }}>
         <button className={`btn ${t.flipX ? "on" : ""}`} onClick={() => put("flipX", !t.flipX, "镜像")}><FlipHorizontal /> 镜像</button>
-        <button className="btn" onClick={() => set({ transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 } }, "重置画面")}><RotateCcw /> 重置</button>
+        <button className="btn" onClick={() => set({ transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 }, keyframes: (clip.keyframes || []).filter((k) => !VIS_PROPS.includes(k.property)) }, "重置画面")}><RotateCcw /> 重置</button>
+        {keyed && <button className="btn" title="清除画面关键帧" onClick={() => set({ keyframes: (clip.keyframes || []).filter((k) => !VIS_PROPS.includes(k.property)) }, "清除关键帧")}><Diamond /> 清除</button>}
       </div>
       {clip.kind === "solid" && (
         <div className="field" style={{ marginTop: 14 }}>
@@ -77,26 +122,57 @@ function AudioFields({ clip }: { clip: Clip }) {
   const set = useSetClip(clip);
   return (
     <>
-      <Slider label="音量" value={clip.volume} min={0} max={2} fmt={(v) => `${Math.round(v * 100)}%`} onCommit={(v) => set({ volume: v }, "音量")} />
+      <KeyedSlider clip={clip} prop="volume" label="音量" min={0} max={2} fmt={(v) => `${Math.round(v * 100)}%`} onStatic={(v) => set({ volume: v }, "音量")} />
       <Slider label="淡入" value={(clip.fadeInUs || 0) / US} min={0} max={5} step={0.1} fmt={(v) => `${v.toFixed(1)}s`} onCommit={(v) => set({ fadeInUs: Math.round(v * US) }, "淡入")} />
       <Slider label="淡出" value={(clip.fadeOutUs || 0) / US} min={0} max={5} step={0.1} fmt={(v) => `${v.toFixed(1)}s`} onCommit={(v) => set({ fadeOutUs: Math.round(v * US) }, "淡出")} />
     </>
   );
 }
 
+/** 曲线缩略图：横轴片段进度，纵轴速度（对数刻度，0.1x–10x） */
+function RampGlyph({ pts, w = 64, h = 26 }: { pts: RampPoint[]; w?: number; h?: number }) {
+  const y = (v: number) => h - 2 - ((Math.log10(v) + 1) / 2) * (h - 4);
+  const d = pts.map((p, i) => `${i ? "L" : "M"}${(p.t * (w - 4) + 2).toFixed(1)},${y(p.speed).toFixed(1)}`).join(" ");
+  return (
+    <svg className="ramp-glyph" width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+      <line x1={2} x2={w - 2} y1={y(1)} y2={y(1)} className="base" />
+      <path d={d} />
+    </svg>
+  );
+}
 const SPEEDS = [0.5, 1, 1.5, 2, 3, 5];
 
 function SpeedFields({ clip }: { clip: Clip }) {
   const set = useSetClip(clip);
+  const pts = normRampPoints(clip.ramp);
+  const preset = pts ? clip.ramp?.preset || "custom" : "";
   return (
     <>
       <div className="field">
-        <label>常规变速<em>{clip.speed.toFixed(2)}x</em></label>
+        <label>常规变速<em>{pts ? "曲线中" : `${clip.speed.toFixed(2)}x`}</em></label>
         <div className="seg" style={{ width: "100%", justifyContent: "space-between" }}>
-          {SPEEDS.map((s) => <button key={s} className={Math.abs(clip.speed - s) < 0.001 ? "on" : ""} onClick={() => set({ speed: s }, "变速")}>{s}x</button>)}
+          {SPEEDS.map((s) => <button key={s} className={!pts && Math.abs(clip.speed - s) < 0.001 ? "on" : ""} onClick={() => set({ speed: s }, "变速")}>{s}x</button>)}
         </div>
       </div>
       <Slider label="倍速" value={clip.speed} min={0.1} max={10} step={0.05} fmt={(v) => `${v.toFixed(2)}x`} onCommit={(v) => set({ speed: v }, "变速")} />
+      <div className="field">
+        <label>曲线变速{pts && <em>平均 {clip.speed.toFixed(2)}x</em>}</label>
+        <div className="ramp-grid">
+          <button className={`ramp-card ${!pts ? "on" : ""}`} onClick={() => pts && set({ ramp: null, speed: 1 }, "取消曲线变速")}>
+            <RampGlyph pts={[{ t: 0, speed: 1 }, { t: 1, speed: 1 }]} />
+            <span>无</span>
+          </button>
+          {RAMP_NAMES.map((r) => (
+            <button key={r.id} className={`ramp-card ${preset === r.id ? "on" : ""}`} onClick={() => set({ ramp: { preset: r.id } }, `曲线变速·${r.name}`)}>
+              <RampGlyph pts={RAMP_PRESETS[r.id]} />
+              <span>{r.name}</span>
+            </button>
+          ))}
+          {preset === "custom" && pts && (
+            <button className="ramp-card on"><RampGlyph pts={pts} /><span>自定义</span></button>
+          )}
+        </div>
+      </div>
       <div className="field">
         <label>时长<em>{tc(clip.durationUs)}</em></label>
       </div>

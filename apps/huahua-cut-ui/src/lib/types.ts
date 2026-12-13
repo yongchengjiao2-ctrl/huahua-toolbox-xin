@@ -14,11 +14,18 @@ export interface TextStyle {
   font?: string; size: number; color: string; stroke?: string; strokeWidth?: number; background?: string;
   bold?: boolean; align?: string; animation?: string; highlight?: string;
 }
+export type KeyProp = "x" | "y" | "scale" | "rotation" | "opacity" | "volume";
+/** 关键帧：atUs 相对片段起点（时间线时间）；ease 作用于本帧到下一帧 */
+export interface Keyframe { atUs: number; property: KeyProp | string; value: number; ease?: string }
+export interface RampPoint { t: number; speed: number }
+/** 曲线变速：preset 或 points（t 0..1 为片段内归一化位置）；片段 speed = 曲线平均速度 */
+export interface SpeedRamp { preset?: string; points?: RampPoint[]; startSpeed?: number; midSpeed?: number; endSpeed?: number }
 export interface Clip {
   id: string; mediaId?: string; kind: string; name?: string;
   startUs: number; inUs: number; durationUs: number; speed: number; reversed?: boolean; volume: number;
   fadeInUs?: number; fadeOutUs?: number; transform: Transform; grade?: Grade; effects?: string[];
   transitionIn?: Transition; text?: string; style?: TextStyle; color?: string; linkedTo?: string;
+  ramp?: SpeedRamp; keyframes?: Keyframe[];
 }
 export interface Track { id: string; kind: TrackKind; name: string; main?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; clips: Clip[] }
 export interface Marker { id: string; atUs: number; label?: string; color?: string }

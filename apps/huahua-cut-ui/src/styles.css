@@ -413,3 +413,22 @@ textarea.txt:focus { border-color: var(--pink); box-shadow: 0 0 0 3px rgba(255, 
 .skillcard .row span { color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skillcard .draft { display: grid; gap: 6px; margin: 6px 0; }
 .skillcard textarea { width: 100%; min-height: 160px; resize: vertical; font: 11px/1.5 var(--mono); color: var(--text); background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px; }
+
+/* 关键帧 / 曲线变速 */
+.kf-tools { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; margin-right: 8px; }
+.kf-btn { width: 20px; height: 20px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--text-3); cursor: pointer; padding: 0; }
+.kf-btn svg { width: 12px; height: 12px; }
+.kf-btn:hover:not(:disabled) { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+.kf-btn.has { color: var(--text-2); }
+.kf-btn.on { color: var(--pink); filter: drop-shadow(0 0 6px rgba(255, 95, 162, 0.8)); }
+.kf-btn.on svg { fill: currentColor; }
+.kf-btn:disabled { opacity: 0.35; cursor: default; }
+.kf-ease { height: 20px; border-radius: 5px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); color: var(--text-2); font-size: 11px; padding: 0 4px; }
+.ramp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.ramp-card { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px 5px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); color: var(--text-2); font-size: 11px; cursor: pointer; }
+.ramp-card:hover { border-color: rgba(255, 95, 162, 0.45); color: var(--text); }
+.ramp-card.on { border-color: var(--pink); color: #fff; box-shadow: 0 0 12px rgba(255, 95, 162, 0.35); background: rgba(255, 95, 162, 0.1); }
+.ramp-glyph { display: block; }
+.ramp-glyph path { fill: none; stroke: #ff5fa2; stroke-width: 1.6; stroke-linejoin: round; }
+.ramp-card.on .ramp-glyph path { stroke: #ffd1e6; }
+.ramp-glyph .base { stroke: rgba(255, 255, 255, 0.15); stroke-dasharray: 2 2; }

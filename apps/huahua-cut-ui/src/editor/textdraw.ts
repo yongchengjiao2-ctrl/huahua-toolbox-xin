@@ -1,4 +1,5 @@
 import type { Clip } from "@/lib/types";
+import { animClamped } from "./anim";
 
 // 文字 / 字幕 / 贴纸的绘制：预览（主线程 canvas）与导出（Worker 里的 OffscreenCanvas）共用同一份代码，保证所见即所得。
 // 这里不能依赖 DOM 与 React。
@@ -27,12 +28,15 @@ export function drawText(ctx: Ctx2D, c: Clip, t: number, W: number, H: number) {
   }
   const size = Math.max(8, st.size * H);
   ctx.save();
-  ctx.globalAlpha *= Math.max(0, alpha) * (c.transform?.opacity ?? 1);
-  const x = W / 2 + (c.transform?.x || 0) * W / 2;
-  const y = H / 2 - (c.transform?.y || 0) * H / 2 + dy;
+  const lu = t - c.startUs; // 关键帧（与视频片段同一套求值）
+  const kv = (p: string) => animClamped(c, p, lu);
+  ctx.globalAlpha *= Math.max(0, alpha) * kv("opacity");
+  const x = W / 2 + kv("x") * W / 2;
+  const y = H / 2 - kv("y") * H / 2 + dy;
   ctx.translate(x, y);
-  ctx.rotate(((c.transform?.rotation || 0) * Math.PI) / 180);
-  ctx.scale(scale * (c.transform?.scale || 1), scale * (c.transform?.scale || 1));
+  ctx.rotate((kv("rotation") * Math.PI) / 180);
+  const ks = kv("scale");
+  ctx.scale(scale * ks, scale * ks);
   ctx.font = `${st.bold ? 800 : 500} ${size}px "HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif`;
   ctx.textAlign = (st.align as CanvasTextAlign) || "center";
   ctx.textBaseline = "middle";

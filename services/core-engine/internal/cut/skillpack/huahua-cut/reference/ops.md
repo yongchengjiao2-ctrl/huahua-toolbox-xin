@@ -37,10 +37,16 @@
 | `delete_clips` | `{clipIds, ripple}` |
 | `duplicate_clip` | `{clipId}` |
 | `freeze_frame` | `{clipId, atUs, durationUs}` |
-| `set_clip` | `{clipId, patch}`，patch 可含 `speed`、`reversed`、`volume`（1 = 原声）、`fadeInUs`、`fadeOutUs`、`transform{x,y,scale,rotation,opacity,flipX}`、`grade`、`effects`、`transitionIn{kind,durationUs}`、`text`、`style` |
+| `set_clip` | `{clipId, patch}`，patch 可含 `speed`、`reversed`、`volume`（1 = 原声）、`fadeInUs`、`fadeOutUs`、`transform{x,y,scale,rotation,opacity,flipX}`、`grade`、`effects`、`transitionIn{kind,durationUs}`、`text`、`style`、`ramp`、`keyframes` |
+| `add_keyframe` | `{clipId, property, atUs, value?, ease?}`（`atUs` 相对片段起点；不给 `value` 记录当前值） |
+| `delete_keyframes` | `{clipId, property?, atUs?}` |
 | `set_project` | `{name?, ratio?, fps?}` |
 | `add_marker` / `delete_markers` | `{atUs, label?, color?}` / `{markerIds}` |
 
 字幕样式 `style`：`{size（相对画布高，0.05 常规）, color, stroke, strokeWidth, background, bold, align, animation: pop|typewriter|fade|bounce|karaoke, highlight}`。
+
+曲线变速 `ramp`：`{preset}`，preset 取 `montage`（蒙太奇）、`hero`（英雄时刻）、`bullet`（子弹时间）、`jump`（跳接）、`flash_in`（闪进）、`flash_out`（闪出）；或自定义 `{points:[{t, speed}]}`，`t` 为片段内 0..1 位置，`speed` 0.1–10，点之间线性变化。设置后 `speed` 变成曲线平均速度，片段时长 = 素材长度 ÷ 平均速度。`ramp: null` 或只改 `speed` 即取消曲线。只对视频 / 音频片段有效。
+
+关键帧：属性 `x`、`y`（画面中心偏移，-1..1 = 半个画布，y 向上）、`scale`（1 = 适配）、`rotation`（度）、`opacity`（0..1）、`volume`（1 = 原声）。某属性一旦有关键帧，就按关键帧插值，静态值不再生效。`ease` 作用于本帧到下一帧：`linear`、`in`、`out`、`inout`、`hold`（保持到下一帧再跳变）。分割、裁剪、改速时关键帧自动跟随画面。常用：推镜头 = `scale` 0 秒 1 → 末尾 1.2（`inout`）；淡入 = `opacity` 0 → 0.5 秒 1。
 
 转场 `transitionIn.kind`：`dissolve`、`fade_black`、`wipe_left`、`wipe_right`、`zoom`、`flash`、`glitch`。
