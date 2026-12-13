@@ -1,0 +1,267 @@
+import { Bot, Copy, Database, Download, FolderOpen, Info, Keyboard, LogIn, LogOut, Monitor, Plug, RefreshCw, Scissors, Settings2, Trash2, UserRound, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { SkillsCard } from "@/editor/AgentPanel";
+import { api } from "@/lib/api";
+import { isHost, native } from "@/lib/native";
+import { fmtPts, useCut } from "@/lib/store";
+import type { StorageInfo } from "@/lib/types";
+import { US } from "@/lib/util";
+
+const TABS: { id: string; name: string; icon: ReactNode }[] = [
+  { id: "general", name: "通用", icon: <Monitor /> },
+  { id: "edit", name: "剪辑偏好", icon: <Scissors /> },
+  { id: "export", name: "导出", icon: <Download /> },
+  { id: "account", name: "AI 与账号", icon: <UserRound /> },
+  { id: "mcp", name: "MCP 连接", icon: <Plug /> },
+  { id: "storage", name: "存储", icon: <Database /> },
+  { id: "about", name: "关于", icon: <Info /> },
+];
+
+const SHORTCUTS: [string, string][] = [
+  ["播放 / 暂停", "Space"], ["分割", "Ctrl B"], ["向左裁剪（删掉播放头左边）", "Q"], ["向右裁剪（删掉播放头右边）", "W"],
+  ["删除", "Delete"], ["波纹删除", "Shift Delete"], ["复制片段", "Ctrl D"], ["全选", "Ctrl A"],
+  ["撤销", "Ctrl Z"], ["重做", "Ctrl Shift Z / Ctrl Y"], ["逐帧移动", "← →"], ["移动 1 秒", "Shift ← →"],
+  ["回到开头", "Home"], ["放大 / 缩小时间线", "Ctrl + / Ctrl -"], ["导出", "Ctrl E"], ["取消选择", "Esc"],
+];
+
+const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
+
+/** 设置中心：左侧分类，右侧内容。MCP 连接也在这里，不再占编辑器面板。 */
+export function SettingsCenter() {
+  const tab = useCut((s) => s.settingsTab) || "general";
+  const openSettings = useCut((s) => s.openSettings);
+  const close = () => useCut.setState({ settingsTab: null });
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, []);
+  return (
+    <div className="modal-mask" onClick={close}>
+      <div className="setc" onClick={(e) => e.stopPropagation()}>
+        <aside>
+          <div className="setc-title"><Settings2 /> 设置</div>
+          {TABS.map((t) => (
+            <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => openSettings(t.id)}>{t.icon}{t.name}</button>
+          ))}
+        </aside>
+        <div className="setc-main">
+          <div className="setc-hd"><b>{TABS.find((t) => t.id === tab)?.name}</b><button className="btn ghost icon" onClick={close}><X /></button></div>
+          <div className="setc-bd">
+            {tab === "general" && <General />}
+            {tab === "edit" && <EditPrefs />}
+            {tab === "export" && <ExportPrefs />}
+            {tab === "account" && <Account />}
+            {tab === "mcp" && <Mcp />}
+            {tab === "storage" && <Storage />}
+            {tab === "about" && <About />}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Row({ name, desc, children }: { name: string; desc?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="srow">
+      <div className="sl"><b>{name}</b>{desc && <span>{desc}</span>}</div>
+      <div className="sr">{children}</div>
+    </div>
+  );
+}
+
+function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return <button className={`tog ${on ? "on" : ""}`} onClick={() => onChange(!on)} aria-pressed={on}><i /></button>;
+}
+
+function General() {
+  const { settings, saveSettings } = useCut();
+  const [fx, setFx] = useState(localStorage.getItem("cut-fx") || "full");
+  const [zoom, setZoom] = useState(Number(localStorage.getItem("cut-zoom")) || 1);
+  return (
+    <>
+      <Row name="开机动画" desc="花花工具箱星点开屏。关掉后启动完成立即进入；开着时可按 ESC 或点「跳过」">
+        <Toggle on={!settings.splashOff} onChange={(v) => saveSettings({ splashOff: !v })} />
+      </Row>
+      <Row name="界面动效" desc="精简模式关掉背景极光等装饰动画，老电脑更流畅">
+        <div className="seg">{[["full", "全开"], ["low", "精简"]].map(([k, n]) => (
+          <button key={k} className={fx === k ? "on" : ""} onClick={() => { setFx(k); localStorage.setItem("cut-fx", k); document.body.classList.toggle("fx-low", k === "low"); }}>{n}</button>
+        ))}</div>
+      </Row>
+      <Row name="界面缩放" desc={isHost ? "高分屏或小屏幕时调整整体大小" : "在花花剪辑桌面版里可用"}>
+        <div className="seg">{[0.9, 1, 1.1, 1.25].map((z) => (
+          <button key={z} disabled={!isHost} className={zoom === z ? "on" : ""} onClick={() => { setZoom(z); localStorage.setItem("cut-zoom", String(z)); native.zoom(z); }}>{Math.round(z * 100)}%</button>
+        ))}</div>
+      </Row>
+    </>
+  );
+}
+
+function EditPrefs() {
+  const { settings, saveSettings } = useCut();
+  const img = (settings.imageDurUs || 3 * US) / US;
+  const tr = (settings.transitionDurUs || US / 2) / US;
+  return (
+    <>
+      <Row name="图片默认时长" desc="图片放进时间线时的长度">
+        <div className="srange"><input type="range" min={1} max={10} step={0.5} value={img} onChange={(e) => saveSettings({ imageDurUs: Math.round(Number(e.target.value) * US) })} /><em>{img} 秒</em></div>
+      </Row>
+      <Row name="转场默认时长">
+        <div className="srange"><input type="range" min={0.2} max={2} step={0.1} value={tr} onChange={(e) => saveSettings({ transitionDurUs: Math.round(Number(e.target.value) * US) })} /><em>{tr.toFixed(1)} 秒</em></div>
+      </Row>
+      <Row name="时间线吸附" desc="拖动、裁剪片段时自动对齐到片段边缘、播放头和标记">
+        <Toggle on={!settings.snapOff} onChange={(v) => saveSettings({ snapOff: !v })} />
+      </Row>
+      <div className="sgroup"><Keyboard size={14} /> 快捷键</div>
+      <div className="keys">
+        {SHORTCUTS.map(([n, k]) => <div key={n}><span>{n}</span><kbd>{k}</kbd></div>)}
+      </div>
+    </>
+  );
+}
+
+function DirRow({ name, desc, value, fallback, onPick, onReset }: { name: string; desc?: string; value?: string; fallback?: string; onPick: () => void; onReset: () => void }) {
+  return (
+    <Row name={name} desc={desc}>
+      <div className="ex-dir" style={{ width: 380 }}>
+        <span title={value || fallback}>{value || fallback || "自动"}</span>
+        <button className="btn" onClick={onPick}><FolderOpen /> 更改</button>
+        {value && <button className="btn" onClick={onReset}>默认</button>}
+      </div>
+    </Row>
+  );
+}
+
+function ExportPrefs() {
+  const { settings, saveSettings, exportInfo, loadExports } = useCut();
+  useEffect(() => { if (!exportInfo) loadExports().catch(() => undefined); }, [exportInfo, loadExports]);
+  return (
+    <>
+      <DirRow name="默认导出位置" value={settings.exportDir} fallback={exportInfo?.defaultDir}
+        onPick={async () => { const d = await native.pickFolder(settings.exportDir || exportInfo?.defaultDir || "", "默认导出位置"); if (d) saveSettings({ exportDir: d }); }}
+        onReset={() => saveSettings({ exportDir: "" })} />
+      <DirRow name="剪映草稿目录" desc="导出为剪映草稿时放到这里，剪映里直接能看到" value={settings.jianyingDir} fallback={exportInfo?.jianyingDir || "自动发现"}
+        onPick={async () => { const d = await native.pickFolder(settings.jianyingDir || exportInfo?.jianyingDir || "", "剪映草稿目录"); if (d) saveSettings({ jianyingDir: d }); }}
+        onReset={() => saveSettings({ jianyingDir: "" })} />
+      <Row name="硬件编码" desc="导出时自动用显卡加速；在导出窗口里可以单独关掉">
+        <span className="chip">{exportInfo?.hwEncoders?.length ? exportInfo.hwEncoders.join(" · ") : "检测中 / 不可用"}</span>
+      </Row>
+    </>
+  );
+}
+
+function Account() {
+  const { cloud, settings, saveSettings, setLoginOpen, logout, loadCloud } = useCut();
+  return (
+    <>
+      <div className="acct-card">
+        <div className="avatar">{(cloud.user?.displayName || cloud.user?.username || "花").slice(0, 1)}</div>
+        <div className="who">
+          <b>{cloud.loggedIn ? cloud.user?.displayName || cloud.user?.username : "未登录"}</b>
+          <span>{cloud.loggedIn ? `积分余额 ${cloud.balance === undefined ? "—" : fmtPts(cloud.balance)}` : "登录花花账号后可用 AI 配音、字幕、文案、封面等云端能力，和花花工具箱同一个账号，积分通用"}</span>
+        </div>
+        {cloud.loggedIn ? (
+          <>
+            <button className="btn" onClick={() => loadCloud()}><RefreshCw /> 刷新</button>
+            <button className="btn" onClick={() => logout()}><LogOut /> 退出</button>
+          </>
+        ) : (
+          <button className="btn btn-glow" onClick={() => setLoginOpen(true)}><LogIn /> 登录</button>
+        )}
+      </div>
+      <Row name="生成前确认" desc="单次生成预计超过这么多积分时先弹窗确认；失败或暂停的会自动退回">
+        <div className="seg">{[0, 1, 5, 10, 50].map((v) => (
+          <button key={v} className={(settings.confirmCost || 0) === v ? "on" : ""} onClick={() => saveSettings({ confirmCost: v })}>{v === 0 ? "不确认" : `>${v}`}</button>
+        ))}</div>
+      </Row>
+      <Row name="云端地址" desc="一般不用改，登录窗口里可以换"><span className="mono">{cloud.url || "—"}</span></Row>
+    </>
+  );
+}
+
+function Mcp() {
+  const { info, clients, settings, saveSettings, toast } = useCut();
+  const [showTools, setShowTools] = useState(false);
+  if (!info) return null;
+  const { url, token } = info.mcp;
+  const exe = (info as any).exe as string | undefined;
+  const live = Object.entries(clients).filter(([, t]) => Date.now() - t < 10 * 60 * 1000);
+  const json = JSON.stringify({ mcpServers: { "huahua-cut": { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
+  const cc = `claude mcp add --transport http huahua-cut ${url} --header "Authorization: Bearer ${token}"`;
+  const stdio = exe ? `claude mcp add huahua-cut -- "${exe}" mcp-stdio` : "";
+  const copy = (t: string) => { native.copy(t); toast("已复制", "ok"); };
+  return (
+    <>
+      <p className="sdesc">MCP 让 Claude Code、Cursor、Codex 等 AI 编程工具直接操作花花剪辑：读时间线、导入素材、剪切、加字幕、导出。每一步都会在时间线上显示光标，可以随时撤销。</p>
+      <div className="mcp-box">
+        <div className="mcp-st"><i className={`dot ${live.length ? "" : "off"}`} />{live.length ? `${live.length} 个工具已连接` : "等待连接"}{live.map(([n]) => <span key={n} className="chip ok"><Bot size={11} /> {n}</span>)}</div>
+        <label>地址</label>
+        <code>{url}</code>
+        <label>令牌</label>
+        <code className="blur" title="点击复制" onClick={() => copy(token)}>{token}</code>
+        <div className="mcp-btns">
+          <button className="btn" onClick={() => copy(cc)}><Copy /> 复制 Claude Code 命令</button>
+          <button className="btn" onClick={() => copy(json)}><Copy /> 复制 JSON 配置</button>
+          {stdio && <button className="btn" onClick={() => copy(stdio)}><Copy /> 复制 stdio 命令</button>}
+          <button className="btn ghost" onClick={() => setShowTools(!showTools)}>{showTools ? "收起" : `${info.mcp.tools.length} 个工具`}</button>
+        </div>
+        {showTools && <div className="mcp-tools">{info.mcp.tools.map((t) => <span key={t} className="chip">{t}</span>)}</div>}
+      </div>
+      <Row name="剪辑计划" desc="编程工具提交的多步剪辑计划，是否要你在界面上点「执行」">
+        <div className="seg">
+          <button className={settings.requirePlanApproval ? "on" : ""} onClick={() => saveSettings({ requirePlanApproval: true })}>确认后执行</button>
+          <button className={!settings.requirePlanApproval ? "on" : ""} onClick={() => saveSettings({ requirePlanApproval: false })}>自动执行</button>
+        </div>
+      </Row>
+      <Row name="并行光标" desc="执行计划时同时显示几个光标">
+        <div className="srange"><input type="range" min={1} max={16} step={1} value={settings.cursors} onChange={(e) => saveSettings({ cursors: Number(e.target.value) })} /><em>{settings.cursors}</em></div>
+      </Row>
+      <Row name="执行节奏" desc="越快越省时间，越慢越容易看清每一步">
+        <div className="seg">{[1, 1.5, 2, 5].map((p) => <button key={p} className={settings.pace === p ? "on" : ""} onClick={() => saveSettings({ pace: p })}>{p}x</button>)}</div>
+      </Row>
+      <div className="sgroup">Skill（剪辑方法）</div>
+      <SkillsCard />
+    </>
+  );
+}
+
+function Storage() {
+  const toast = useCut((s) => s.toast);
+  const [st, setSt] = useState<StorageInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api.storage().then(setSt).catch((e) => toast(e.message, "err"));
+  useEffect(() => { load(); }, []);
+  return (
+    <>
+      <Row name="数据目录" desc="草稿、缓存和 AI 生成的文件都在这里">
+        <div className="ex-dir" style={{ width: 380 }}><span title={st?.dataDir}>{st?.dataDir || "…"}</span>{isHost && st && <button className="btn" onClick={() => native.openPath(st.dataDir)}><FolderOpen /> 打开</button>}</div>
+      </Row>
+      <Row name="草稿"><span className="mono">{st ? `${st.projects} 个` : "…"}</span></Row>
+      <Row name="AI 生成的素材" desc="配音、图片等，被草稿引用，不会被清理"><span className="mono">{st ? fmtBytes(st.aiBytes) : "…"}</span></Row>
+      <Row name="缓存" desc="缩略图和音频波形，清理后用到时会自动重新生成">
+        <span className="mono" style={{ marginRight: 10 }}>{st ? fmtBytes(st.cacheBytes) : "…"}</span>
+        <button className="btn" disabled={busy || !st?.cacheBytes} onClick={async () => {
+          setBusy(true);
+          try { const r = await api.clearCache(); toast(`已清理 ${fmtBytes(r.freed)}`, "ok"); await load(); } catch (e: any) { toast(e.message, "err"); } finally { setBusy(false); }
+        }}><Trash2 /> 清理缓存</button>
+      </Row>
+    </>
+  );
+}
+
+function About() {
+  const info = useCut((s) => s.info);
+  return (
+    <div className="about">
+      <img src="./brand/huahua-logo-256.png" alt="" />
+      <b>花花剪辑</b>
+      <span>花花工具箱 · AI 智能剪辑</span>
+      <div className="about-meta">
+        <div><span>版本</span><em>{info?.version || "—"}</em></div>
+        <div><span>FFmpeg</span><em>{info?.ffmpeg ? "就绪" : "未找到"}</em></div>
+        <div><span>MCP 工具</span><em>{info?.mcp.tools.length ?? "—"}</em></div>
+      </div>
+    </div>
+  );
+}

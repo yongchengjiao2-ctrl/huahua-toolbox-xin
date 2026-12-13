@@ -112,10 +112,12 @@ func mcpTools() []mcpTool {
 				return map[string]any{"projects": e.ListProjects(), "activeProjectId": e.Active()}, nil
 			}},
 		{Name: "create_project", Title: "新建草稿", Description: "新建草稿并在花花剪辑中打开。",
-			InputSchema: obj(map[string]any{"name": str("草稿名"), "ratio": str("画幅 9:16 | 16:9 | 1:1 | 4:3 | 3:4 | 21:9，默认 9:16")}),
+			InputSchema: obj(map[string]any{"name": str("草稿名"), "ratio": str("画幅 9:16 | 16:9 | 1:1 | 4:3 | 3:4 | 21:9，默认 9:16"),
+				"shortSide": intg("短边分辨率 720 | 1080 | 1440 | 2160，默认 1080"), "fps": intg("24 | 25 | 30 | 50 | 60，默认 30"),
+				"script": str("剧本 / 文案（AI 粗剪、配音、字幕的依据，之后可用 set_project 修改）"), "template": str("成片类型 talk 口播 | sell 带货 | vlog | mix 混剪 | drama 短剧/影视解说 | free 自由剪辑")}),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
-				a, _ := decode[struct{ Name, Ratio string }](args)
-				p, err := e.CreateProject(a.Name, a.Ratio)
+				a, _ := decode[ProjectOptions](args)
+				p, err := e.CreateProjectWith(a)
 				if err != nil {
 					return nil, err
 				}
@@ -219,7 +221,7 @@ func mcpTools() []mcpTool {
 				"value": num("值"), "ease": str("linear | in | out | inout | hold")}, "clipId", "property", "atUs"),
 		opTool("delete_keyframes", "删除关键帧", "删除关键帧：不给 property 删所有属性；给 atUs（相对片段起点）只删该时刻（±1/60 秒），否则删该属性全部。",
 			map[string]any{"clipId": str("片段 ID"), "property": str("属性，可空"), "atUs": us("时刻，可空")}, "clipId"),
-		opTool("set_project", "草稿设置", "修改草稿名、画幅、帧率。", map[string]any{"name": str("名称"), "ratio": str("画幅"), "fps": intg("24|25|30|50|60")}),
+		opTool("set_project", "草稿设置", "修改草稿名、画幅、分辨率、帧率、剧本 / 文案、成片类型。", map[string]any{"name": str("名称"), "ratio": str("画幅"), "shortSide": intg("短边 720|1080|1440|2160"), "fps": intg("24|25|30|50|60"), "script": str("剧本 / 文案"), "template": str("talk|sell|vlog|mix|drama|free")}),
 		opTool("add_marker", "标记点", "在时间线上加标记点。", map[string]any{"atUs": us("位置"), "label": str("说明"), "color": str("颜色")}, "atUs"),
 		opTool("delete_markers", "删除标记", "删除标记点。", map[string]any{"markerIds": arr(str("标记 ID"), "")}, "markerIds"),
 

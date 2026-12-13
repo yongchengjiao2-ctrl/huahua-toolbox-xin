@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"huahua-toolbox/core-engine/internal/editing"
@@ -56,6 +57,11 @@ type Settings struct {
 	Pace                float64 `json:"pace"`                  // 1 | 1.5 | 2 | 5
 	ExportDir           string  `json:"exportDir,omitempty"`   // 导出目录，空 = 视频/花花剪辑
 	JianyingDir         string  `json:"jianyingDir,omitempty"` // 剪映草稿目录，空 = 自动发现
+	ImageDurUs          int64   `json:"imageDurUs"`            // 图片放进时间线的默认时长
+	TransitionDurUs     int64   `json:"transitionDurUs"`       // 默认转场时长
+	SnapOff             bool    `json:"snapOff,omitempty"`     // 关闭时间线吸附
+	SplashOff           bool    `json:"splashOff,omitempty"`   // 关闭开机动画（宿主也读这个）
+	ConfirmCost         float64 `json:"confirmCost"`           // 单次生成超过这么多积分先确认，0 = 不确认
 }
 
 func NewEngine(dataDir, version string) (*Engine, error) {
@@ -128,7 +134,28 @@ func (e *Engine) normalizeSettings() {
 	default:
 		e.Settings.Pace = 1
 	}
+	if e.Settings.ImageDurUs < Second/2 || e.Settings.ImageDurUs > 60*Second {
+		e.Settings.ImageDurUs = 3 * Second
+	}
+	if e.Settings.TransitionDurUs < Second/10 || e.Settings.TransitionDurUs > 3*Second {
+		e.Settings.TransitionDurUs = Second / 2
+	}
+	defaultImageDur.Store(e.Settings.ImageDurUs)
+	defaultTransitionDur.Store(e.Settings.TransitionDurUs)
+	if e.Settings.ConfirmCost < 0 {
+		e.Settings.ConfirmCost = 0
+	}
 }
+
+// 剪辑偏好里的默认时长（操作是纯函数，拿不到 Engine，用包级变量传进去）
+var defaultImageDur, defaultTransitionDur atomic.Int64
+
+func init() {
+	defaultImageDur.Store(3 * Second)
+	defaultTransitionDur.Store(Second / 2)
+}
+
+func validFPS(f int) bool { return f == 24 || f == 25 || f == 30 || f == 50 || f == 60 }
 
 func (e *Engine) UpdateSettings(s Settings) Settings {
 	e.mu.Lock()
@@ -189,7 +216,31 @@ func (e *Engine) ListProjects() []ProjectSummary {
 }
 
 func (e *Engine) CreateProject(name, ratio string) (*Project, error) {
-	p := NewProject(strings.TrimSpace(name), ratio)
+	return e.CreateProjectWith(ProjectOptions{Name: name, Ratio: ratio})
+}
+
+// ProjectOptions 是新建向导收集的信息。
+type ProjectOptions struct {
+	Name      string `json:"name"`
+	Ratio     string `json:"ratio"`
+	ShortSide int    `json:"shortSide,omitempty"` // 720 | 1080 | 1440 | 2160
+	FPS       int    `json:"fps,omitempty"`
+	Script    string `json:"script,omitempty"`
+	Template  string `json:"template,omitempty"`
+}
+
+func (e *Engine) CreateProjectWith(o ProjectOptions) (*Project, error) {
+	p := NewProject(strings.TrimSpace(o.Name), o.Ratio)
+	if o.ShortSide > 0 {
+		p.Ratio, p.Width, p.Height = dimsForRatioShort(p.Ratio, o.ShortSide)
+	}
+	if validFPS(o.FPS) {
+		p.FPS = o.FPS
+	}
+	p.Script = strings.TrimSpace(o.Script)
+	if _, ok := Templates[o.Template]; ok {
+		p.Template = o.Template
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.projects[p.ID] = p

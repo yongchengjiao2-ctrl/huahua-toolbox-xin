@@ -100,7 +100,10 @@ function DropZone({ kind = "media" }: { kind?: "media" | "audio" }) {
   const busy = useCut((s) => s.busy);
   const [over, setOver] = useState(false);
   useEffect(() => {
-    const onFiles = (e: Event) => importPaths((e as CustomEvent).detail as string[]);
+    const onFiles = (e: Event) => {
+      if (useCut.getState().wizard) return; // 新建向导打开时文件归向导
+      importPaths((e as CustomEvent).detail as string[]);
+    };
     window.addEventListener("cut-files", onFiles);
     return () => window.removeEventListener("cut-files", onFiles);
   }, [importPaths]);
@@ -310,7 +313,7 @@ export function Library() {
           <ApplyGrid items={EFFECTS} onApply={(id) => setClip({ effects: Array.from(new Set([...(target?.effects || []), id])) }, "特效")} />
         )}
         {leftTab === "transition" && (
-          <ApplyGrid items={TRANSITIONS} onApply={(id) => setClip({ transitionIn: { kind: id, durationUs: US / 2 } }, "转场")} />
+          <ApplyGrid items={TRANSITIONS} onApply={(id) => setClip({ transitionIn: { kind: id, durationUs: useCut.getState().settings.transitionDurUs || US / 2 } }, "转场")} />
         )}
         {leftTab === "filter" && (
           <ApplyGrid

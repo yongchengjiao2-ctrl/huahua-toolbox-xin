@@ -1,23 +1,19 @@
-import { Clapperboard, Film, MoreHorizontal, Pencil, Plus, Search, Settings2, Trash2, Wand2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Clapperboard, Coins, FileText, Film, FolderInput, MoreHorizontal, Pencil, Plug, Plus, Search, Settings2, Sparkles, Trash2, UserRound, Wand2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { burst, Logo, TitleBar } from "@/fx/fx";
 import { ExportQueue } from "@/editor/ExportQueue";
 import { CapIcon } from "@/fx/icons";
 import { api, thumbUrl } from "@/lib/api";
-import { useCut } from "@/lib/store";
+import { native } from "@/lib/native";
+import { fmtPts, useCut } from "@/lib/store";
 import { ago, shortDur } from "@/lib/util";
-import { SettingsModal } from "@/editor/SettingsModal";
 
-const RATIOS = ["9:16", "16:9", "1:1", "3:4", "4:3"];
-const FEATURED = ["oneclick", "tts", "asr", "align", "autocut", "highlights", "beat", "grade", "upscale", "matting", "desub", "agent"];
-
+/** 首页：大横幅（开始创作 / AI 一键成片）→ 常用 → 最近项目 → 更多工具（横向拖动条） */
 export function Home() {
-  const { projects, createProject, openProject, deleteProject, catalog, info, refreshProjects } = useCut();
-  const [ratio, setRatio] = useState(localStorage.getItem("cut-ratio") || "9:16");
+  const { projects, openProject, deleteProject, refreshProjects, setWizard, openSettings } = useCut();
   const [q, setQ] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
-  const [showSettings, setShowSettings] = useState(false);
 
   useEffect(() => {
     const close = () => setMenu(null);
@@ -25,68 +21,65 @@ export function Home() {
     return () => window.removeEventListener("click", close);
   }, []);
 
-  const tools = useMemo(() => {
-    const caps = catalog?.capabilities || [];
-    return FEATURED.map((id) => caps.find((c) => c.id === id)).filter(Boolean) as NonNullable<typeof catalog>["capabilities"];
-  }, [catalog]);
-
-  const list = projects.filter((p) => !q || p.name.includes(q));
-
-  const start = (e: React.MouseEvent) => {
+  const list = projects.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
+  const open = (mode: "create" | "ai") => (e: React.MouseEvent) => {
     burst(e.clientX, e.clientY, 26);
-    localStorage.setItem("cut-ratio", ratio);
-    createProject(ratio);
+    setWizard(mode);
+  };
+  // 导入文件夹：先选文件夹，再进向导（素材那一步已经填好）
+  const importFolder = async (e: React.MouseEvent) => {
+    burst(e.clientX, e.clientY, 14);
+    const dir = await native.pickFolder("", "选择素材文件夹（含子文件夹）");
+    if (!dir) return;
+    sessionStorage.setItem("cut-wizard-paths", JSON.stringify([dir]));
+    setWizard("create");
   };
 
   return (
     <div className="home">
-      <TitleBar right={<ExportQueue />}>
+      <TitleBar right={<><AccountChip /><ExportQueue /><button className="btn ghost icon" title="设置" onClick={() => openSettings()}><Settings2 /></button></>}>
         <Logo />
         <div style={{ width: 24 }} />
         <div className="num" style={{ width: 240, height: 30 }}>
           <Search size={14} color="rgba(255,255,255,.4)" />
           <input placeholder="搜索草稿" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <button className="btn ghost icon" title="设置" onClick={() => setShowSettings(true)}><Settings2 /></button>
       </TitleBar>
       <div className="home-body">
-        <div className="hero">
-          <button className="create" onClick={start}>
-            <div className="plus"><Plus /></div>
-            <b>开始创作</b>
-            <div className="ratios" onClick={(e) => e.stopPropagation()}>
-              {RATIOS.map((r) => (
-                <span key={r} className={r === ratio ? "on" : ""} onClick={() => setRatio(r)}>{r}</span>
-              ))}
-            </div>
-          </button>
-          <div className="aitools">
-            <h4><Wand2 size={16} color="#ff8fc0" /> AI 工具 {info && <span className="chip cy" style={{ marginLeft: "auto" }}>MCP 已开放</span>}</h4>
-            <div className="aitools-grid">
-              {tools.map((c) => (
-                <div
-                  key={c.id}
-                  className="aitile"
-                  onClick={async (e) => {
-                    burst(e.clientX, e.clientY, 12);
-                    await createProject(ratio, c.name);
-                    useCut.getState().setLeftTab("ai");
-                  }}
-                >
-                  <div className="ic"><CapIcon name={c.icon} /></div>
-                  <b>{c.name}</b>
-                </div>
-              ))}
+        <section className="banner">
+          <div className="banner-text">
+            <div className="banner-kicker"><Sparkles size={14} /> 花花工具箱 · AI 智能剪辑</div>
+            <h1>有剧本，就有好片子</h1>
+            <p>导入素材和剧本，AI 按剧本挑镜头、配字幕、配音乐，生成可以继续精修的粗剪。每一步都能在时间线上改。</p>
+            <div className="banner-actions">
+              <button className="cta" onClick={open("create")}><Plus /> 开始创作</button>
+              <button className="cta2" onClick={open("ai")}><Wand2 /> AI 一键成片</button>
             </div>
           </div>
-        </div>
+          <div className="banner-art">
+            <i className="orb o1" /><i className="orb o2" /><i className="orb o3" />
+            <img src="./brand/huahua-face-cut-256.png" alt="" draggable={false} />
+          </div>
+        </section>
 
-        <div className="sec">
+        <section className="quick">
+          <Quick icon={<Plus />} name="开始创作" desc="选画幅、导素材、写剧本" tone="pink" onClick={open("create")} />
+          <Quick icon={<Wand2 />} name="AI 一键成片" desc="按剧本自动粗剪" tone="violet" onClick={open("ai")} />
+          <Quick icon={<FolderInput />} name="导入素材文件夹" desc="整个文件夹一次导入" tone="amber" onClick={importFolder} />
+          <Quick icon={<FileText />} name="从剧本开始" desc="txt / docx / srt / AI 帮写" tone="cyan" onClick={(e) => { sessionStorage.setItem("cut-wizard-step", "2"); open("create")(e); }} />
+          <Quick icon={<Plug />} name="连接 AI 编程工具" desc="MCP：让 Claude 等帮你剪" tone="green" onClick={() => openSettings("mcp")} />
+        </section>
+
+        <section className="sec">
           <div className="sec-head">
-            <h4><Clapperboard size={16} color="#c9a8ff" /> 草稿 <span className="chip">{projects.length}</span></h4>
+            <h4><Clapperboard size={16} color="#ffc27a" /> 最近项目 <span className="chip">{projects.length}</span></h4>
           </div>
           {list.length === 0 ? (
-            <div className="empty">暂无草稿</div>
+            <div className="empty-big" onClick={open("create")}>
+              <img src="./brand/huahua-face-cut-256.png" alt="" />
+              <b>{q ? "没有找到草稿" : "还没有作品"}</b>
+              <span>{q ? "换个关键词试试" : "点这里开始第一个创作"}</span>
+            </div>
           ) : (
             <div className="drafts">
               {list.map((p) => (
@@ -111,7 +104,9 @@ export function Home() {
               ))}
             </div>
           )}
-        </div>
+        </section>
+
+        <MoreTools />
       </div>
 
       {menu && (
@@ -147,7 +142,91 @@ export function Home() {
           </div>
         </div>
       )}
-      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
     </div>
+  );
+}
+
+function Quick({ icon, name, desc, tone, onClick }: { icon: ReactNode; name: string; desc: string; tone: string; onClick: (e: React.MouseEvent) => void }) {
+  return (
+    <button className={`qtile ${tone}`} onClick={onClick}>
+      <div className="ic">{icon}</div>
+      <div><b>{name}</b><span>{desc}</span></div>
+    </button>
+  );
+}
+
+function AccountChip() {
+  const cloud = useCut((s) => s.cloud);
+  const setLoginOpen = useCut((s) => s.setLoginOpen);
+  const openSettings = useCut((s) => s.openSettings);
+  if (!cloud.loggedIn) {
+    return <button className="btn ghost acct" onClick={() => setLoginOpen(true)}><UserRound /> 登录花花账号</button>;
+  }
+  return (
+    <button className="btn ghost acct" title="AI 与账号" onClick={() => openSettings("account")}>
+      <UserRound /> {cloud.user?.displayName || cloud.user?.username}
+      {cloud.balance !== undefined && <span className="chip hot"><Coins size={11} /> {fmtPts(cloud.balance)}</span>}
+    </button>
+  );
+}
+
+/** 更多工具：不常用的 AI 能力收在这里，横向拖动 / 滚轮浏览，点一下新建草稿并打开对应工具 */
+function MoreTools() {
+  const catalog = useCut((s) => s.catalog);
+  const createProject = useCut((s) => s.createProject);
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; left: number; moved: boolean } | null>(null);
+  const [edge, setEdge] = useState({ l: false, r: true });
+  const caps = useMemo(() => catalog?.capabilities || [], [catalog]);
+
+  const onScroll = () => {
+    const el = ref.current;
+    if (!el) return;
+    setEdge({ l: el.scrollLeft > 4, r: el.scrollLeft + el.clientWidth < el.scrollWidth - 4 });
+  };
+  useEffect(onScroll, [caps]);
+  if (caps.length === 0) return null;
+
+  return (
+    <section className="sec">
+      <div className="sec-head">
+        <h4><Sparkles size={16} color="#c9a8ff" /> 更多工具 <span className="chip">{caps.length}</span></h4>
+        <span className="hint">拖动或滚轮浏览</span>
+      </div>
+      <div className={`strip ${edge.l ? "fl" : ""} ${edge.r ? "fr" : ""}`}>
+        <div
+          ref={ref}
+          className="strip-in"
+          onScroll={onScroll}
+          onWheel={(e) => { if (ref.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) ref.current.scrollLeft += e.deltaY; }}
+          onPointerDown={(e) => { drag.current = { x: e.clientX, left: ref.current!.scrollLeft, moved: false }; }}
+          onPointerMove={(e) => {
+            const d = drag.current;
+            if (!d || !(e.buttons & 1)) return;
+            const dx = e.clientX - d.x;
+            if (Math.abs(dx) > 4) d.moved = true;
+            ref.current!.scrollLeft = d.left - dx;
+          }}
+          onPointerUp={() => setTimeout(() => (drag.current = null))}
+        >
+          {caps.map((c) => (
+            <div
+              key={c.id}
+              className="stile"
+              onClick={async (e) => {
+                if (drag.current?.moved) return;
+                burst(e.clientX, e.clientY, 12);
+                await createProject({ ratio: localStorage.getItem("cut-ratio") || "9:16", name: c.name });
+                useCut.getState().setLeftTab("ai");
+              }}
+            >
+              <div className="ic"><CapIcon name={c.icon} /></div>
+              <b>{c.name}</b>
+              <span>{c.services.some((s) => s.cloud) ? "云端" : "本地"}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }

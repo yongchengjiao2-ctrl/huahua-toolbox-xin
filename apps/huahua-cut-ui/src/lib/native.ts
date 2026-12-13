@@ -41,9 +41,13 @@ export const native = {
     if (wv) wv.postMessage({ type: "reveal", payload: path });
   },
   /** 选择文件夹（导出目录） */
-  async pickFolder(initial = ""): Promise<string> {
-    if (wv) return (await call<string>("pick-folder", initial)) || "";
-    return window.prompt("导出到（文件夹绝对路径）", initial)?.trim() || "";
+  async pickFolder(initial = "", title = ""): Promise<string> {
+    if (wv) return (await call<string>("pick-folder", title ? { initial, title } : initial)) || "";
+    return window.prompt(`${title || "导出到"}（文件夹绝对路径）`, initial)?.trim() || "";
+  },
+  /** 界面缩放（只在宿主里生效） */
+  zoom(z: number) {
+    if (wv) wv.postMessage({ type: "zoom", payload: z });
   },
   /** 用系统默认程序打开文件 */
   openPath(path: string) {

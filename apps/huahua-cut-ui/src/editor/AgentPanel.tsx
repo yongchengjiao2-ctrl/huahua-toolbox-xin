@@ -1,4 +1,4 @@
-import { BookOpen, Bot, Check, Copy, FolderPlus, Play, Plug, Plus, Trash2, X } from "lucide-react";
+import { BookOpen, Bot, Check, ChevronRight, Copy, FolderPlus, Play, Plug, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api } from "@/lib/api";
@@ -6,38 +6,6 @@ import { native } from "@/lib/native";
 import { useCut } from "@/lib/store";
 import type { EditPlan, SkillInfo } from "@/lib/types";
 import { CURSOR_COLORS } from "@/lib/util";
-
-function McpCard() {
-  const info = useCut((s) => s.info);
-  const clients = useCut((s) => s.clients);
-  const toast = useCut((s) => s.toast);
-  const [open, setOpen] = useState(false);
-  if (!info) return null;
-  const { url, token } = info.mcp;
-  const exe = (info as any).exe as string | undefined;
-  const live = Object.entries(clients).filter(([, t]) => Date.now() - t < 10 * 60 * 1000);
-  const json = JSON.stringify({ mcpServers: { "huahua-cut": { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
-  const cc = `claude mcp add --transport http huahua-cut ${url} --header "Authorization: Bearer ${token}"`;
-  const stdio = exe ? `claude mcp add huahua-cut -- "${exe}" mcp-stdio` : "";
-  const copy = (t: string) => {
-    native.copy(t);
-    toast("已复制", "ok");
-  };
-  return (
-    <div className="mcpcard">
-      <div className="hd"><Plug size={15} color="#22d3ee" /> MCP <span className="chip cy" style={{ marginLeft: "auto" }}><i className={`dot ${live.length ? "" : "off"}`} /> {live.length ? `${live.length} 个连接` : "等待连接"}</span></div>
-      <code>{url}</code>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        <button className="btn" style={{ height: 26 }} onClick={() => copy(cc)}><Copy /> Claude Code</button>
-        <button className="btn" style={{ height: 26 }} onClick={() => copy(json)}><Copy /> JSON 配置</button>
-        {stdio && <button className="btn" style={{ height: 26 }} onClick={() => copy(stdio)}><Copy /> stdio</button>}
-        <button className="btn ghost" style={{ height: 26 }} onClick={() => setOpen(!open)}>{open ? "收起" : `${info.mcp.tools.length} 个工具`}</button>
-      </div>
-      {open && <div className="tools">{info.mcp.tools.map((t) => <span key={t} className="chip">{t}</span>)}</div>}
-      {live.length > 0 && <div className="clients">{live.map(([n]) => <span key={n} className="chip ok"><Bot size={11} /> {n}</span>)}</div>}
-    </div>
-  );
-}
 
 const SKILL_TEMPLATE = `---
 name: my-skill
@@ -51,7 +19,7 @@ description: 什么时候用这个 Skill（一句话，编程工具据此判断�
 `;
 
 // 用户自己的 Skill：编程工具通过 MCP 的 list_skills / get_skill 读取。内置 Skill 不在这里列出。
-function SkillsCard() {
+export function SkillsCard() {
   const toast = useCut((s) => s.toast);
   const [list, setList] = useState<SkillInfo[]>([]);
   const [draft, setDraft] = useState<string | null>(null);
@@ -154,6 +122,8 @@ export function AgentPanel() {
   const tasks = useCut((s) => s.tasks);
   const catalog = useCut((s) => s.catalog);
   const setAgentOpen = useCut((s) => s.setAgentOpen);
+  const clients = useCut((s) => s.clients);
+  const live = Object.values(clients).filter((t) => Date.now() - t < 10 * 60 * 1000).length;
   const taskList = Object.values(tasks).slice(-6).reverse();
   const capName = (id: string) => catalog?.capabilities.find((c) => c.id === id)?.name || id;
   return (
@@ -165,8 +135,11 @@ export function AgentPanel() {
         <button className="btn ghost icon" onClick={() => setAgentOpen(false)}><X /></button>
       </div>
       <div className="panel-body">
-        <McpCard />
-        <SkillsCard />
+        <button className="mcp-link" onClick={() => useCut.getState().openSettings("mcp")}>
+          <Plug size={15} color="#22d3ee" />
+          <span><b>连接 AI 编程工具（MCP）</b><em>{live ? `${live} 个工具在线` : "让 Claude Code、Cursor 等帮你剪"}</em></span>
+          <ChevronRight size={15} />
+        </button>
         {taskList.map((t) => (
           <div key={t.id} className="cap">
             <div className="top"><b>{capName(t.capability)}</b><span className={`chip ${t.status === "done" ? "ok" : t.status === "failed" ? "" : "hot"}`}>{t.status === "done" ? "完成" : t.status === "failed" ? "失败" : `${Math.round(t.progress * 100)}%`}</span></div>

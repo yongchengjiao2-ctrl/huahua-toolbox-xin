@@ -1,14 +1,39 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // 开发时把 /api 和 /mcp 代理到本机 cut-engine
 const ENGINE = process.env.HUAHUA_CUT_ENGINE || "http://127.0.0.1:18688";
+// 开机动画直接用花花工具箱的星点开屏（apps/huahua-splash），不另存一份：开发时直接读，打包时复制到 dist/splash
+const SPLASH = path.resolve(here, "../huahua-splash");
+
+function toolboxSplash(): Plugin {
+  const types: Record<string, string> = { ".html": "text/html; charset=utf-8", ".jpg": "image/jpeg", ".png": "image/png" };
+  return {
+    name: "huahua-toolbox-splash",
+    configureServer(server) {
+      server.middlewares.use("/splash", (req, res, next) => {
+        const rel = decodeURIComponent((req.url || "/").split("?")[0]).replace(/^\/+/, "");
+        const file = path.resolve(SPLASH, rel);
+        if (!file.startsWith(SPLASH + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return next();
+        res.setHeader("Content-Type", types[path.extname(file)] || "application/octet-stream");
+        fs.createReadStream(file).pipe(res);
+      });
+    },
+    writeBundle(opts) {
+      const out = path.join(opts.dir || path.resolve(here, "dist"), "splash");
+      fs.mkdirSync(path.join(out, "assets"), { recursive: true });
+      fs.copyFileSync(path.join(SPLASH, "dots.html"), path.join(out, "dots.html"));
+      fs.copyFileSync(path.join(SPLASH, "assets", "dots2.jpg"), path.join(out, "assets", "dots2.jpg"));
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), toolboxSplash()],
   resolve: { alias: { "@": path.resolve(here, "src") } },
   base: "./",
   server: { port: 5188, proxy: { "/api": { target: ENGINE, changeOrigin: false }, "/mcp": ENGINE } },
@@ -16,8 +41,5 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     chunkSizeWarningLimit: 1200,
-    rollupOptions: {
-      input: { main: path.resolve(here, "index.html"), splash: path.resolve(here, "splash.html") },
-    },
   },
 });

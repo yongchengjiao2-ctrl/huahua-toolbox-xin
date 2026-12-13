@@ -124,12 +124,40 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"projects": s.E.ListProjects(), "activeProjectId": s.E.Active()})
 	})
 	api("POST /api/cut/projects", func(w http.ResponseWriter, r *http.Request) {
-		var a struct{ Name, Ratio string }
+		var a ProjectOptions
 		if !readJSON(w, r, &a) {
 			return
 		}
-		p, err := s.E.CreateProject(a.Name, a.Ratio)
+		p, err := s.E.CreateProjectWith(a)
 		reply(w, p, err)
+	})
+	// 剧本：上传 txt / md / srt / docx，取出纯文本
+	api("POST /api/cut/script/extract", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			Name string `json:"name"`
+			Data []byte `json:"data"` // base64
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		text, err := ExtractScript(a.Name, a.Data)
+		reply(w, map[string]string{"text": text}, err)
+	})
+	// AI 帮写剧本 / 文案（按次扣积分）
+	api("POST /api/cut/ai/write", func(w http.ResponseWriter, r *http.Request) {
+		var a struct{ Prompt, Template string }
+		if !readJSON(w, r, &a) {
+			return
+		}
+		text, cost, err := s.E.AI.WriteScript(r.Context(), a.Prompt, a.Template)
+		reply(w, map[string]any{"text": text, "cost": cost}, err)
+	})
+	api("GET /api/cut/storage", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, s.E.StorageInfo())
+	})
+	api("POST /api/cut/storage/clear-cache", func(w http.ResponseWriter, r *http.Request) {
+		n, err := s.E.ClearCache()
+		reply(w, map[string]int64{"freed": n}, err)
 	})
 	api("GET /api/cut/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.E.GetProject(r.PathValue("id"))

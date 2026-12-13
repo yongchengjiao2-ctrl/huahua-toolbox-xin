@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net.Http;
@@ -14,8 +13,9 @@ using Microsoft.Web.WebView2.WinForms;
 namespace HuahuaCut;
 
 /// <summary>
-/// 无边框圆角开屏窗口。动画在 splash.html 里，进度由这里按真实预热步骤推进：
-/// 启动引擎 → 检查 FFmpeg → 预热界面 → 读取草稿 → AI 服务。
+/// 无边框圆角开屏窗口。动画直接用花花工具箱的星点开屏（apps/huahua-splash/dots.html，app 模式），
+/// 同时在后台预热：启动引擎 → 检查接口 → 预热界面 → 读取草稿 → AI 服务。
+/// 动画播完（或按 ESC / 点「跳过」）且预热完成后进入主窗口；设置里关了开机动画则预热完立即进入。
 /// </summary>
 internal sealed class SplashForm : Form
 {
@@ -25,11 +25,11 @@ internal sealed class SplashForm : Form
     public event Action<string> Failed;
 
     private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
+    private static readonly Color Night = Color.FromArgb(20, 9, 22);
     private readonly EngineProcess engine;
-    private readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(7, 6, 12) };
-    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Night };
     private MainForm main;
-    private bool started;
+    private bool started, pageDone, entered;
 
     public SplashForm(EngineProcess engine)
     {
@@ -38,13 +38,13 @@ internal sealed class SplashForm : Form
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true;
-        BackColor = Color.FromArgb(7, 6, 12);
+        BackColor = Night;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(720, 440);
+        ClientSize = new Size(896, 504); // 16:9，和动画舞台一致
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         Controls.Add(view);
         Load += async (_, _) => await InitAsync();
-        Resize += (_, _) => Region = Region.FromHrgn(CreateRoundRectRgn(0, 0, Width + 1, Height + 1, 30, 30));
+        Resize += (_, _) => Region = Region.FromHrgn(CreateRoundRectRgn(0, 0, Width + 1, Height + 1, 24, 24));
     }
 
     private async Task InitAsync()
@@ -58,13 +58,12 @@ internal sealed class SplashForm : Form
             core.Settings.IsZoomControlEnabled = false;
             core.SetVirtualHostNameToFolderMapping("cut.huahua.local", Program.ResolveUiDir(), CoreWebView2HostResourceAccessKind.Allow);
             core.WebMessageReceived += OnMessage;
-            core.Navigate("https://cut.huahua.local/splash.html");
-            // 页面万一没回 ready，2 秒后也照常预热
-            _ = Task.Delay(2000).ContinueWith(_ => BeginInvoke(new Action(() => _ = WarmUpAsync())));
+            string account = CloudAccount();
+            core.Navigate("https://cut.huahua.local/splash/dots.html?mode=app" + (account == "" ? "" : "&account=" + Uri.EscapeDataString(account)));
+            _ = WarmUpAsync();
         }
         catch (Exception ex)
         {
-            // 没有 WebView2 运行时等情况：不显示动画，直接预热
             Failed?.Invoke("需要 Microsoft Edge WebView2 运行时：" + ex.Message);
         }
     }
@@ -74,17 +73,44 @@ internal sealed class SplashForm : Form
         try
         {
             var msg = Json.Deserialize<Dictionary<string, object>>(e.WebMessageAsJson);
-            string action = msg != null && msg.TryGetValue("action", out var a) ? a as string ?? "" : "";
-            if (action == "ready") _ = WarmUpAsync();
-            else if (action == "done" && main != null) Ready?.Invoke(main);
-            else if (action == "safe") Failed?.Invoke("已进入安全模式：请检查杀毒软件是否拦截了 cut-engine.exe。");
+            string type = msg != null && msg.TryGetValue("type", out var t) ? t as string ?? "" : "";
+            if (type == "splash_finished") { pageDone = true; TryEnter(); }
         }
         catch { }
     }
 
-    private void Progress(string label, int pct)
+    private void TryEnter()
     {
-        try { view.CoreWebView2?.ExecuteScriptAsync($"window.splash&&window.splash.progress({Json.Serialize(label)},{pct})"); } catch { }
+        if (entered || main == null || !pageDone) return;
+        entered = true;
+        Ready?.Invoke(main);
+    }
+
+    /// <summary>已登录花花账号时，开屏登录卡上显示自己的账号名。</summary>
+    private static string CloudAccount()
+    {
+        try
+        {
+            string f = Path.Combine(Program.DataDir, "cloud-session.json");
+            if (!File.Exists(f)) return "";
+            var d = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(f));
+            if (d != null && d.TryGetValue("user", out var u) && u is Dictionary<string, object> user && user.TryGetValue("username", out var n))
+                return n as string ?? "";
+        }
+        catch { }
+        return "";
+    }
+
+    private static bool SplashOff()
+    {
+        try
+        {
+            string f = Path.Combine(Program.DataDir, "settings.json");
+            if (!File.Exists(f)) return false;
+            var d = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(f));
+            return d != null && d.TryGetValue("splashOff", out var v) && v is bool b && b;
+        }
+        catch { return false; }
     }
 
     private async Task WarmUpAsync()
@@ -93,30 +119,19 @@ internal sealed class SplashForm : Form
         started = true;
         try
         {
-            view.CoreWebView2?.ExecuteScriptAsync($"window.splash&&window.splash.version('{Application.ProductVersion}')");
-            Progress("启动引擎", 8);
             await engine.StartAsync();
-            Progress("检查 FFmpeg", 30);
             using var http = new HttpClient { BaseAddress = new Uri(engine.Url), Timeout = TimeSpan.FromSeconds(15) };
             http.DefaultRequestHeaders.Add("X-Cut-Token", engine.Token);
             await http.GetStringAsync("/api/cut/info");
-            Progress("预热界面", 48);
-            main = new MainForm(engine);
-            await main.PrepareAsync();
-            Progress("读取草稿", 70);
+            var m = new MainForm(engine);
+            await m.PrepareAsync();
             await http.GetStringAsync("/api/cut/projects");
-            Progress("AI 服务", 88);
             try { await http.GetStringAsync("/api/cut/ai/catalog?refresh=1"); } catch { }
-
-            // 最短展示时长：首次 2.5 秒，之后 1.2 秒
-            string flag = Path.Combine(Program.DataDir, "launched.flag");
-            int minMs = File.Exists(flag) ? 1200 : 2500;
-            try { File.WriteAllText(flag, DateTime.Now.ToString("O")); } catch { }
-            int wait = minMs - (int)clock.ElapsedMilliseconds;
-            if (wait > 0) await Task.Delay(wait);
-            await view.CoreWebView2.ExecuteScriptAsync("window.splash&&window.splash.finish()");
-            // 页面播放迸发后会回 done；保险起见 1.5 秒后强制切换
-            _ = Task.Delay(1500).ContinueWith(_ => BeginInvoke(new Action(() => { if (!IsDisposed && Visible) Ready?.Invoke(main); })));
+            main = m;
+            if (SplashOff()) pageDone = true;
+            TryEnter();
+            // 页面万一没回 splash_finished（显卡 / 脚本异常），最多再等 16 秒（整段动画 15.4 秒）
+            _ = Task.Delay(16000).ContinueWith(_ => { if (!IsDisposed) BeginInvoke(new Action(() => { pageDone = true; TryEnter(); })); });
         }
         catch (Exception ex)
         {

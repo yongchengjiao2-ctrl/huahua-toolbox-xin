@@ -16,14 +16,7 @@ export function Aurora() {
 export function Logo() {
   return (
     <div className="brand">
-      <div className="logo">
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          {[0, 72, 144, 216, 288].map((r) => (
-            <ellipse key={r} cx="12" cy="6.6" rx="3" ry="5" transform={`rotate(${r} 12 12)`} opacity="0.92" />
-          ))}
-          <circle cx="12" cy="12" r="2.2" fill="#7c2bd4" />
-        </svg>
-      </div>
+      <img className="logo" src="./brand/huahua-logo-64.png" alt="" draggable={false} />
       <span>花花剪辑</span>
     </div>
   );

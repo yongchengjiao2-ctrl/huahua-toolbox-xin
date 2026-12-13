@@ -107,7 +107,15 @@ internal sealed class MainForm : Form
                     else if (Directory.Exists(path)) Process.Start("explorer.exe", $"\"{path}\"");
                     break;
                 case "pick-folder":
-                    Reply(id, PickFolder(payload as string ?? ""));
+                    if (payload is Dictionary<string, object> fd)
+                        Reply(id, PickFolder(fd.TryGetValue("initial", out var fi) ? fi as string ?? "" : "", fd.TryGetValue("title", out var ft) ? ft as string ?? "" : ""));
+                    else
+                        Reply(id, PickFolder(payload as string ?? ""));
+                    break;
+                case "zoom":
+                    // 界面缩放（设置 → 通用），整页缩放，坐标计算不受影响
+                    double z = payload == null ? 1 : Convert.ToDouble(payload, System.Globalization.CultureInfo.InvariantCulture);
+                    if (z >= 0.5 && z <= 2) view.ZoomFactor = z;
                     break;
                 case "open-path":
                     string target = payload as string ?? "";
@@ -132,11 +140,11 @@ internal sealed class MainForm : Form
         return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileNames : new string[0];
     }
 
-    private string PickFolder(string initial)
+    private string PickFolder(string initial, string title = "")
     {
         using var dlg = new FolderBrowserDialog
         {
-            Description = "导出到",
+            Description = string.IsNullOrEmpty(title) ? "导出到" : title,
             ShowNewFolderButton = true,
             SelectedPath = Directory.Exists(initial) ? initial : Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
         };

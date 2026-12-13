@@ -341,7 +341,7 @@ func opAddClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	dur := a.DurationUs
 	if m.Kind == "image" {
 		if dur <= 0 {
-			dur = 3 * Second
+			dur = defaultImageDur.Load()
 		}
 	} else {
 		avail := m.DurationUs - a.InUs
@@ -872,16 +872,19 @@ func opSetClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 		c.Volume = 0
 	}
 	if c.Transition != nil && c.Transition.DurationUs <= 0 {
-		c.Transition.DurationUs = Second / 2
+		c.Transition.DurationUs = defaultTransitionDur.Load()
 	}
 	return &OpResult{ClipIDs: []string{c.ID}, TrackID: t.ID, AtUs: c.StartUs}, nil
 }
 
 func opSetProject(p *Project, raw json.RawMessage) (*OpResult, error) {
 	a, err := decode[struct {
-		Name  *string `json:"name"`
-		Ratio *string `json:"ratio"`
-		FPS   *int    `json:"fps"`
+		Name      *string `json:"name"`
+		Ratio     *string `json:"ratio"`
+		FPS       *int    `json:"fps"`
+		ShortSide *int    `json:"shortSide"`
+		Script    *string `json:"script"`
+		Template  *string `json:"template"`
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -889,11 +892,26 @@ func opSetProject(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if a.Name != nil && strings.TrimSpace(*a.Name) != "" {
 		p.Name = strings.TrimSpace(*a.Name)
 	}
-	if a.Ratio != nil {
-		p.Ratio, p.Width, p.Height = dimsForRatio(*a.Ratio)
+	if a.Ratio != nil || a.ShortSide != nil {
+		ratio, short := p.Ratio, min(p.Width, p.Height)
+		if a.Ratio != nil {
+			ratio = *a.Ratio
+		}
+		if a.ShortSide != nil {
+			short = *a.ShortSide
+		}
+		p.Ratio, p.Width, p.Height = dimsForRatioShort(ratio, short)
 	}
-	if a.FPS != nil && (*a.FPS == 24 || *a.FPS == 25 || *a.FPS == 30 || *a.FPS == 50 || *a.FPS == 60) {
+	if a.FPS != nil && validFPS(*a.FPS) {
 		p.FPS = *a.FPS
+	}
+	if a.Script != nil {
+		p.Script = strings.TrimSpace(*a.Script)
+	}
+	if a.Template != nil {
+		if _, ok := Templates[*a.Template]; ok || *a.Template == "" {
+			p.Template = *a.Template
+		}
 	}
 	return &OpResult{}, nil
 }

@@ -25,7 +25,7 @@ export function priceText(s?: AIService) {
 export function CloudBar() {
   const cloud = useCut((s) => s.cloud);
   const project = useCut((s) => s.project);
-  const { setLoginOpen, logout, loadCloud, createProject } = useCut.getState();
+  const { setLoginOpen, logout, loadCloud } = useCut.getState();
   return (
     <div className="cloud-bar">
       {cloud.loggedIn ? (
@@ -44,7 +44,7 @@ export function CloudBar() {
           <button className="btn btn-glow" style={{ height: 28 }} onClick={() => setLoginOpen(true)}><LogIn /> 登录</button>
         </>
       )}
-      <button className="btn icon" title="新建项目（生成中的任务会继续，结果放回原项目）" onClick={() => createProject(project?.ratio || "9:16")}><Plus /></button>
+      <button className="btn icon" title="新建项目（生成中的任务会继续，结果放回原项目）" onClick={() => useCut.getState().setWizard("create")}><Plus /></button>
     </div>
   );
 }
@@ -157,6 +157,9 @@ export function CloudCapCard({ cap, svc, services, pick, draft, setDraft }: {
   const go = async (e: React.MouseEvent) => {
     const st = useCut.getState();
     if (!loggedIn) { st.setLoginOpen(true); return; }
+    // 设置 → AI 与账号 → 生成前确认
+    const limit = st.settings.confirmCost || 0;
+    if (limit > 0 && svc.price > limit && !confirm(`「${svc.name}」单价 ${priceText(svc)}，超过你设置的 ${limit} 积分提醒线，继续生成？`)) return;
     burst(e.clientX, e.clientY, 14);
     setSending(true);
     const input: AIInput = { ...draft, atUs: Math.round(st.playheadUs) };

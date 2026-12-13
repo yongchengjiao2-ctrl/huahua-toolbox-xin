@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -40,12 +41,7 @@ func (e *Engine) ImportPaths(ctx context.Context, projectID string, actor Actor,
 			continue
 		}
 		if st.IsDir() {
-			ents, _ := os.ReadDir(abs)
-			for _, ent := range ents {
-				if !ent.IsDir() {
-					files = append(files, filepath.Join(abs, ent.Name()))
-				}
-			}
+			files = append(files, mediaInDir(abs)...)
 			continue
 		}
 		files = append(files, abs)
@@ -227,4 +223,36 @@ func bytesToF32(b []byte) []float32 {
 		v[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[i*4:]))
 	}
 	return v
+}
+
+var mediaExts = map[string]bool{
+	".mp4": true, ".mov": true, ".mkv": true, ".avi": true, ".webm": true, ".m4v": true, ".flv": true, ".wmv": true, ".mts": true, ".m2ts": true, ".ts": true, ".3gp": true,
+	".mp3": true, ".wav": true, ".m4a": true, ".aac": true, ".flac": true, ".ogg": true, ".opus": true, ".wma": true,
+	".jpg": true, ".jpeg": true, ".png": true, ".webp": true, ".bmp": true, ".gif": true, ".heic": true, ".tif": true, ".tiff": true,
+}
+
+// mediaInDir 递归找出文件夹里的音视频和图片（跳过隐藏目录，最多 2000 个），按路径排序。
+func mediaInDir(dir string) []string {
+	var out []string
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if p != dir && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "$")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if mediaExts[strings.ToLower(filepath.Ext(name))] && !strings.HasPrefix(name, ".") {
+			out = append(out, p)
+		}
+		if len(out) >= 2000 {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	sort.Strings(out)
+	return out
 }

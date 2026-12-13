@@ -1,4 +1,4 @@
-import type { AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
+import type { AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
 
 // 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
 const url = new URL(window.location.href);
@@ -29,7 +29,13 @@ export const api = {
   skillAdd: (body: { path?: string; content?: string }) => req<SkillInfo>("POST", "/api/cut/skills", body),
   skillRemove: (name: string) => req<{ ok: boolean }>("DELETE", `/api/cut/skills/${encodeURIComponent(name)}`),
   projects: () => req<{ projects: ProjectSummary[]; activeProjectId: string }>("GET", "/api/cut/projects"),
-  createProject: (name: string, ratio: string) => req<Project>("POST", "/api/cut/projects", { name, ratio }),
+  createProject: (o: ProjectOptions) => req<Project>("POST", "/api/cut/projects", o),
+  /** 剧本文件（txt / md / srt / vtt / docx）→ 纯文本 */
+  scriptExtract: (name: string, data: string) => req<{ text: string }>("POST", "/api/cut/script/extract", { name, data }),
+  /** AI 帮写剧本（云端，按次扣积分） */
+  aiWrite: (prompt: string, template: string) => req<{ text: string; cost: number }>("POST", "/api/cut/ai/write", { prompt, template }),
+  storage: () => req<StorageInfo>("GET", "/api/cut/storage"),
+  clearCache: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-cache"),
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
   deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
   open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),

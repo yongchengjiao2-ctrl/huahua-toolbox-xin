@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, eventsUrl } from "./api";
-import type { AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectSummary, Settings, SpriteRequest } from "./types";
+import type { AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { CURSOR_COLORS, US } from "./util";
 
 export type LeftTab = "media" | "audio" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
@@ -15,6 +15,11 @@ export interface LiveCursor {
   atUs: number;
   state: "moving" | "acting" | "done" | "failed";
   ts: number;
+}
+
+/** 开机动画开关要在引擎连上之前就知道，存一份到本地 */
+function applyLocalPrefs(s: Settings) {
+  localStorage.setItem("cut-splash-off", s.splashOff ? "1" : "");
 }
 
 export interface Toast { id: number; text: string; tone?: "ok" | "err" | "info" }
@@ -45,11 +50,18 @@ interface State {
   exportInfo?: Omit<ExportInfo, "jobs">;
   queueOpen: boolean;
 
+  /** 设置中心：打开时为当前分类 */
+  settingsTab: string | null;
+  openSettings(tab?: string | null): void;
+  /** 新建向导：打开时为初始模式 */
+  wizard: null | "create" | "ai";
+  setWizard(v: null | "create" | "ai"): void;
+
   boot(): Promise<void>;
   goHome(): void;
   refreshProjects(): Promise<void>;
   openProject(id: string): Promise<void>;
-  createProject(ratio: string, name?: string): Promise<void>;
+  createProject(o: ProjectOptions, paths?: string[]): Promise<void>;
   deleteProject(id: string): Promise<void>;
   reloadProject(): Promise<void>;
   apply(ops: Op[], label?: string): Promise<boolean>;
@@ -145,10 +157,15 @@ export const useCut = create<State>((set, get) => ({
   busy: false,
   exports: [],
   queueOpen: false,
+  settingsTab: null,
+  openSettings: (tab = "general") => set({ settingsTab: tab }),
+  wizard: null,
+  setWizard: (v) => set({ wizard: v }),
 
   async boot() {
     const [info, catalog] = await Promise.all([api.info(), api.catalog().catch(() => undefined)]);
     set({ info, catalog, settings: info.settings });
+    applyLocalPrefs(info.settings);
     await get().refreshProjects();
     get().loadExports().catch(() => undefined);
     get().loadCloud().catch(() => undefined);
@@ -164,7 +181,7 @@ export const useCut = create<State>((set, get) => ({
         /* 忽略坏消息 */
       }
     };
-    if (info.activeProjectId) await get().openProject(info.activeProjectId);
+    if (info.activeProjectId) await get().openProject(info.activeProjectId).catch(() => undefined);
   },
 
   goHome() {
@@ -189,9 +206,10 @@ export const useCut = create<State>((set, get) => ({
     set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: 0, playing: false, plans: plans.plans, cursors: {}, tasks: others });
   },
 
-  async createProject(ratio, name) {
-    const p = await api.createProject(name || "", ratio);
+  async createProject(o, paths) {
+    const p = await api.createProject(o);
     await get().openProject(p.id);
+    if (paths?.length) await get().importPaths(paths);
   },
 
   async deleteProject(id) {
@@ -268,6 +286,7 @@ export const useCut = create<State>((set, get) => ({
   async saveSettings(s) {
     const next = await api.saveSettings({ ...get().settings, ...s });
     set({ settings: next });
+    applyLocalPrefs(next);
   },
 
   async runAI(capability, serviceId, input) {
@@ -365,6 +384,7 @@ export const useCut = create<State>((set, get) => ({
         return;
       case "settings":
         set({ settings: ev.data });
+        applyLocalPrefs(ev.data);
         return;
       case "mcp.client": {
         const name = ev.data?.name || "MCP";

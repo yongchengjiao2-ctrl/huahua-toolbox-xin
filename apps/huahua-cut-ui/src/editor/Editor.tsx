@@ -10,8 +10,6 @@ import { ExportQueue } from "./ExportQueue";
 import { Inspector } from "./Inspector";
 import { Library, Rail } from "./Library";
 import { Player } from "./Player";
-import { SettingsModal } from "./SettingsModal";
-import { LoginModal } from "./AIGen";
 import { Timeline } from "./Timeline";
 import { clipsAt, keyOps } from "./ops";
 
@@ -66,8 +64,6 @@ export function Editor() {
   const [tlH, setTlH] = useStoredSize("cut-tl-h", 300);
   const [name, setName] = useState(p.name);
   const [exporting, setExporting] = useState(false);
-  const [settings, setSettings] = useState(false);
-  const loginOpen = useCut((x) => x.loginOpen);
   const pendingPlans = s.plans.filter((x) => x.status === "pending").length;
   const liveClients = Object.entries(s.clients).filter(([, t]) => Date.now() - t < 10 * 60 * 1000).map(([n]) => n);
 
@@ -154,7 +150,7 @@ export function Editor() {
             <button key={r} className={p.ratio === r ? "on" : ""} onClick={() => s.apply([{ type: "set_project", args: { ratio: r } }], "画幅")}>{r}</button>
           ))}
         </div>
-        <button className="btn ghost icon" title="设置" onClick={() => setSettings(true)}><Settings2 /></button>
+        <button className="btn ghost icon" title="设置" onClick={() => useCut.getState().openSettings()}><Settings2 /></button>
         <button className={`btn ${s.agentOpen ? "on" : ""}`} onClick={() => s.setAgentOpen(!s.agentOpen)}>
           <Bot /> Agent {pendingPlans > 0 && <span className="chip hot">{pendingPlans}</span>}
         </button>
@@ -199,8 +195,6 @@ export function Editor() {
       <Splitter dir="h" onDrag={(d) => setTlH(Math.min(window.innerHeight - 260, Math.max(170, tlH - d)))} />
       <Timeline />
       {exporting && <ExportModal onClose={() => setExporting(false)} />}
-      {settings && <SettingsModal onClose={() => setSettings(false)} />}
-      {loginOpen && <LoginModal />}
     </div>
   );
 }

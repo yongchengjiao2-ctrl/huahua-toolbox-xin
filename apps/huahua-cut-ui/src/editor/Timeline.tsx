@@ -354,7 +354,7 @@ export function Timeline() {
       return;
     }
     const p = st().project!;
-    const tol = 8 / ppx;
+    const tol = useCut.getState().settings.snapOff ? 0 : 8 / ppx;
     if (d.kind === "scrub") st().seek(usOf(x));
     else if (d.kind === "move") {
       if (!d.moved && Math.abs(x - d.startX) + Math.abs(y - d.startY) < 4) return;
@@ -431,7 +431,7 @@ export function Timeline() {
     const { x, y } = local(e);
     const yy = y + view.st;
     let us = usOf(x);
-    const r = snap(us, snapPoints(project, st().playheadUs, new Set()), 8 / ppx);
+    const r = snap(us, snapPoints(project, st().playheadUs, new Set()), useCut.getState().settings.snapOff ? 0 : 8 / ppx);
     us = r.v;
     dropRef.current = { us, row: rows.find((rw) => yy >= rw.y && yy <= rw.y + rw.h) };
     dirty.current = true;

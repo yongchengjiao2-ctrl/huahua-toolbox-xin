@@ -47,7 +47,21 @@ export interface EditPlan {
   id: string; projectId: string; title: string; summary?: string; source: string;
   status: "pending" | "running" | "done" | "failed" | "discarded"; steps: PlanStep[]; cursors: number; pace: number; error?: string; createdAt: string;
 }
-export interface Settings { requirePlanApproval: boolean; cursors: number; pace: number; exportDir?: string; jianyingDir?: string }
+export interface Settings {
+  requirePlanApproval: boolean; cursors: number; pace: number; exportDir?: string; jianyingDir?: string;
+  /** 图片放进时间线的默认时长 */
+  imageDurUs?: number;
+  /** 默认转场时长 */
+  transitionDurUs?: number;
+  snapOff?: boolean;
+  splashOff?: boolean;
+  /** 单次 AI 生成超过这么多积分先确认，0 = 不确认 */
+  confirmCost?: number;
+}
+
+/** 新建向导的选项 */
+export interface ProjectOptions { name?: string; ratio: string; shortSide?: number; fps?: number; script?: string; template?: string }
+export interface StorageInfo { dataDir: string; projects: number; cacheBytes: number; aiBytes: number }
 
 export interface ExportOptions {
   name?: string;

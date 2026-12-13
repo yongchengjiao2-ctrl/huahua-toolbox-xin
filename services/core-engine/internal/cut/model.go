@@ -28,6 +28,8 @@ type Project struct {
 	Width     int       `json:"width"`
 	Height    int       `json:"height"`
 	FPS       int       `json:"fps"`
+	Script    string    `json:"script,omitempty"`   // 剧本 / 文案：AI 粗剪与配音的依据
+	Template  string    `json:"template,omitempty"` // 成片类型：talk | sell | vlog | mix | drama | free
 	Cover     string    `json:"cover,omitempty"`
 	Rev       int64     `json:"rev"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -243,6 +245,24 @@ func dimsForRatio(r string) (string, int, int) {
 		return r, d[0], d[1]
 	}
 	return "9:16", 1080, 1920
+}
+
+// dimsForRatioShort：按短边（720 / 1080 / 1440 / 2160）缩放画布，宽高取偶数。
+func dimsForRatioShort(r string, short int) (string, int, int) {
+	r, w, h := dimsForRatio(r)
+	switch short {
+	case 720, 1080, 1440, 2160:
+	default:
+		return r, w, h
+	}
+	base := min(w, h)
+	even := func(v int) int { return (v*short/base + 1) &^ 1 }
+	return r, even(w), even(h)
+}
+
+// Templates 是新建时可选的成片类型（AI 粗剪按类型选择剪法）。
+var Templates = map[string]string{
+	"talk": "口播", "sell": "带货", "vlog": "Vlog", "mix": "混剪", "drama": "短剧 / 影视解说", "free": "自由剪辑",
 }
 
 // NewProject 创建带默认轨道（文本 / 主视频 / 音频）的空草稿。

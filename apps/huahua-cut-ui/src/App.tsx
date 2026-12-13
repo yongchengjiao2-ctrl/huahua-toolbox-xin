@@ -1,17 +1,35 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Aurora, Toasts } from "@/fx/fx";
 import { Home } from "@/home/Home";
+import { BootSplash, shouldPlayBootSplash } from "@/home/BootSplash";
+import { NewWizard } from "@/home/NewWizard";
+import { SettingsCenter } from "@/home/SettingsCenter";
 import { Editor } from "@/editor/Editor";
+import { LoginModal } from "@/editor/AIGen";
+import { isHost, native } from "@/lib/native";
 import { useCut } from "@/lib/store";
 
 export function App() {
   const view = useCut((s) => s.view);
   const boot = useCut((s) => s.boot);
+  const wizard = useCut((s) => s.wizard);
+  const settingsTab = useCut((s) => s.settingsTab);
+  const loginOpen = useCut((s) => s.loginOpen);
   const [err, setErr] = useState("");
+  const [splash, setSplash] = useState(() => shouldPlayBootSplash(isHost));
+  const [ready, setReady] = useState(false);
+  const hideSplash = useCallback(() => setSplash(false), []);
 
   useEffect(() => {
-    boot().catch((e) => setErr(e.message || "引擎未连接"));
+    boot()
+      .then(() => setReady(true))
+      .catch((e) => {
+        setErr(e.message || "引擎未连接");
+        setSplash(false);
+      });
     if (localStorage.getItem("cut-fx") === "low") document.body.classList.add("fx-low");
+    const zoom = Number(localStorage.getItem("cut-zoom"));
+    if (zoom && zoom !== 1) native.zoom(zoom);
     const block = (e: DragEvent) => e.preventDefault();
     window.addEventListener("dragover", block);
     window.addEventListener("drop", block);
@@ -35,7 +53,11 @@ export function App() {
       ) : (
         <Editor />
       )}
+      {wizard && <NewWizard />}
+      {settingsTab && <SettingsCenter />}
+      {loginOpen && <LoginModal />}
       <Toasts />
+      {splash && <BootSplash ready={ready} onDone={hideSplash} />}
     </div>
   );
 }
