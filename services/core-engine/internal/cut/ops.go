@@ -1,11 +1,13 @@
 package cut
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -39,9 +41,57 @@ func decode[T any](raw json.RawMessage) (T, error) {
 		return v, nil
 	}
 	if err := json.Unmarshal(raw, &v); err != nil {
+		// 时间字段（…Us）传了小数（如播放中的播放头）：四舍五入后再试一次
+		var te *json.UnmarshalTypeError
+		if errors.As(err, &te) {
+			if fixed, ok := roundUsFields(raw); ok {
+				var v2 T
+				if json.Unmarshal(fixed, &v2) == nil {
+					return v2, nil
+				}
+			}
+		}
 		return v, fmt.Errorf("参数格式错误: %w", err)
 	}
 	return v, nil
+}
+
+// roundUsFields 把 JSON 里键名以 Us 结尾的小数取整（数组元素沿用所在键名）。
+func roundUsFields(raw json.RawMessage) (json.RawMessage, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var x any
+	if dec.Decode(&x) != nil {
+		return nil, false
+	}
+	changed := false
+	var walk func(v any, key string) any
+	walk = func(v any, key string) any {
+		switch t := v.(type) {
+		case json.Number:
+			if strings.HasSuffix(key, "Us") {
+				if f, err := t.Float64(); err == nil && f != math.Trunc(f) {
+					changed = true
+					return json.Number(strconv.FormatInt(int64(math.Round(f)), 10))
+				}
+			}
+		case []any:
+			for i := range t {
+				t[i] = walk(t[i], key)
+			}
+		case map[string]any:
+			for k := range t {
+				t[k] = walk(t[k], k)
+			}
+		}
+		return v
+	}
+	x = walk(x, "")
+	if !changed {
+		return nil, false
+	}
+	b, err := json.Marshal(x)
+	return b, err == nil
 }
 
 // Apply 在工程上执行一个操作。调用方负责快照（撤销）与持久化。

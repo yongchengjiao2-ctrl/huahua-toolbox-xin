@@ -79,6 +79,14 @@ interface State {
 
 let reloadTimer = 0;
 
+/** 时间字段（…Us，微秒）必须是整数；播放头在播放时是小数，发给引擎前统一取整 */
+function roundUs(v: any, key = ""): any {
+  if (typeof v === "number") return key.endsWith("Us") ? Math.round(v) : v;
+  if (Array.isArray(v)) return v.map((x) => roundUs(x, key));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, roundUs(x, k)]));
+  return v;
+}
+
 /** 合并任务：事件和接口回包可能乱序到达，保留 seq 更大的那份 */
 function mergeTask(tasks: Record<string, AITask>, t: AITask): Record<string, AITask> {
   const prev = tasks[t.id];
@@ -204,7 +212,7 @@ export const useCut = create<State>((set, get) => ({
     const p = get().project;
     if (!p || ops.length === 0) return false;
     try {
-      const r = await api.ops(p.id, ops, label);
+      const r = await api.ops(p.id, ops.map((o) => ({ ...o, args: roundUs(o.args) })), label);
       set({ project: r.project, history: r.history });
       return true;
     } catch (e: any) {

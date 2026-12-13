@@ -390,3 +390,34 @@ func TestAutocutWithFFmpeg(t *testing.T) {
 		t.Fatalf("去停顿后应约 4.2 秒两段，实际 %.2f: %s", d, bytes.TrimSpace(b))
 	}
 }
+
+// 播放中的播放头是小数：分割、Q/W 裁剪、定格都应能用（以前报「参数格式错误」）。
+func TestFractionalTimesAccepted(t *testing.T) {
+	e := testEngine(t)
+	p := withMedia(t, e, 10)
+	ui := Actor{Kind: "ui"}
+	p, _, err := e.Do(p.ID, ui, "", []Op{op("add_clip", map[string]any{"mediaId": "ma"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := p.MainTrack().Clips[0].ID
+	raw := func(typ, args string) Op { return Op{Type: typ, Args: json.RawMessage(args)} }
+	if _, _, err := e.Do(p.ID, ui, "", []Op{raw("split_clip", `{"clipId":"`+id+`","atUs":4000000.6}`)}); err != nil {
+		t.Fatalf("分割: %v", err)
+	}
+	p, _ = e.GetProject(p.ID)
+	main := p.MainTrack()
+	if len(main.Clips) != 2 || main.Clips[0].DurationUs != 4000001 {
+		t.Fatalf("分割结果: %d %d", len(main.Clips), main.Clips[0].DurationUs)
+	}
+	if _, _, err := e.Do(p.ID, ui, "", []Op{raw("trim_clip", `{"clipId":"`+main.Clips[1].ID+`","side":"right","toUs":8000000.4}`)}); err != nil {
+		t.Fatalf("裁剪: %v", err)
+	}
+	if _, _, err := e.Do(p.ID, ui, "", []Op{raw("set_clip", `{"clipId":"`+main.Clips[0].ID+`","patch":{"speed":1.5}}`)}); err != nil {
+		t.Fatalf("非时间字段的小数应保持原样: %v", err)
+	}
+	p, _ = e.GetProject(p.ID)
+	if c := p.MainTrack().Clips[0]; c.Speed != 1.5 {
+		t.Fatalf("speed 被改了: %v", c.Speed)
+	}
+}
