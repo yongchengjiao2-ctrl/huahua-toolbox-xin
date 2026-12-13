@@ -155,6 +155,24 @@ export function saveCloudChatUser(user: AuthUser | null) {
   }
 }
 
+/**
+ * 桌面端好友聊天只走官网服务器，不再退回本机：没有官网登录（老版本升级后沿用的登录、离线登录）时需要重新登录。
+ */
+export function chatNeedsCloudLogin(): boolean {
+  const c = useConn.getState();
+  return c.mode === "local" && Boolean(c.token) && !cloudChatRoute();
+}
+
+/** 官网聊天令牌失效：丢掉记下的官网会话，聊天界面随即提示重新登录。 */
+export function dropCloudChatSession() {
+  try {
+    localStorage.removeItem(STORAGE_CLOUD_SESSION_KEY);
+  } catch {
+    /* ignore */
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(CLOUD_SESSION_EVENT));
+}
+
 /** 聊天相关的接口与实时连接。 */
 export function isChatPath(path: string): boolean {
   return path.startsWith("/api/v1/chat/") || path.startsWith("/ws/chat");
