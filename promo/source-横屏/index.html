@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts/noto/index.css">
+<link rel="stylesheet" href="fonts/smiley/index.css">
+<link rel="stylesheet" href="fonts/inter/index.css">
+<script src="data.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#08060c}
+body{font-family:'Inter Variable','Noto Sans SC Variable',sans-serif;color:#fff;-webkit-font-smoothing:antialiased}
+#stage{position:absolute;inset:0;overflow:hidden}
+canvas#bg{position:absolute;inset:0}
+.scene{position:absolute;inset:0;display:none;transform-origin:50% 50%}
+.a{position:absolute}
+.ttl{font-family:'Smiley Sans','Noto Sans SC Variable';font-style:italic;letter-spacing:2px;
+  background:linear-gradient(100deg,#fff4d6 0%,#ffc35a 35%,#ff8a2a 70%,#ffd27a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 6px 26px rgba(255,140,40,.35))}
+.chip{display:inline-flex;align-items:center;gap:12px;padding:8px 22px;border-radius:999px;border:1.5px solid rgba(255,190,110,.45);background:rgba(255,160,60,.12);font-size:24px;letter-spacing:4px;color:#ffcf8a;font-weight:700}
+.panel{position:absolute;border-radius:28px;background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.035));border:1.5px solid rgba(255,200,130,.22);box-shadow:0 30px 80px rgba(0,0,0,.45)}
+.win{position:absolute;border-radius:16px;overflow:hidden;background:#1b1722;border:1px solid rgba(255,255,255,.14);box-shadow:0 24px 60px rgba(0,0,0,.6)}
+.win .tb{height:36px;background:#2a2433;display:flex;align-items:center;gap:8px;padding:0 14px;font-size:17px;color:#cbbfd8;font-weight:600}
+.win .tb i{width:12px;height:12px;border-radius:50%;display:inline-block}
+.sub{position:absolute;left:200px;right:200px;top:952px;text-align:center;font-weight:800;font-size:50px;line-height:1.3;letter-spacing:1px;
+  text-shadow:0 3px 0 rgba(0,0,0,.6),0 0 22px rgba(0,0,0,.85)}
+.sub b{color:#ffc24a}
+.hdr{position:absolute;top:34px;left:48px;right:48px;display:flex;justify-content:space-between;align-items:center}
+.hdr .l{display:flex;align-items:center;gap:12px;font-weight:800;font-size:24px;letter-spacing:2px}
+.hdr .l img{width:42px;height:42px;border-radius:10px}
+.hdr .r{font-size:19px;padding:8px 18px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);color:#ffdca8;font-weight:600}
+.stamp{position:absolute;border:6px solid #ff4d3a;color:#ff4d3a;font-weight:900;border-radius:16px;padding:6px 24px;font-size:56px;letter-spacing:6px;background:rgba(30,5,5,.35);white-space:nowrap}
+.poster{position:absolute;border-radius:16px;overflow:hidden;background-size:cover;background-position:center;box-shadow:0 18px 40px rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.15)}
+.big{font-family:'Inter Variable';font-weight:900;letter-spacing:-3px}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#vign{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,transparent 60%,rgba(0,0,0,.55) 100%);pointer-events:none}
+#host{position:absolute;right:40px;top:760px;width:170px;height:170px;display:none}
+#host img{width:170px;height:170px;filter:drop-shadow(0 10px 20px rgba(0,0,0,.5))}
+#bubble{position:absolute;right:150px;top:-14px;white-space:nowrap;padding:12px 22px;border-radius:22px 22px 6px 22px;background:#fff;color:#2a1300;font-weight:900;font-size:28px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.tile{position:absolute;width:150px;height:96px;border-radius:18px;background:rgba(255,255,255,.08);border:1px solid rgba(255,210,150,.25);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:17px;font-weight:700;color:#f3e3cf}
+.tile .e{font-size:34px}
+.lb{position:absolute;left:0;width:860px;height:72px;display:flex;align-items:center;gap:16px;font-size:24px;font-weight:700}
+.lb .rk{width:52px;height:52px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-family:'Inter Variable';font-weight:900;font-size:28px;background:rgba(255,255,255,.1)}
+.lb .bar{height:44px;border-radius:12px;background:linear-gradient(90deg,#ff7a2a,#ffc35a);display:flex;align-items:center;justify-content:flex-end;padding-right:14px;color:#2a1300;font-weight:900;font-size:22px;white-space:nowrap;overflow:hidden}
+.lb .nm{width:330px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell{position:absolute;width:118px;height:80px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:22px}
+.ep{position:absolute;width:250px;height:330px;border-radius:18px;overflow:hidden;background:#222;box-shadow:0 20px 40px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.2);backface-visibility:hidden}
+.seg{position:absolute;height:100%;border-radius:8px;overflow:hidden}
+.ck{display:flex;align-items:center;gap:14px;font-size:28px;font-weight:800;height:58px}
+.ck i{width:38px;height:38px;border-radius:50%;border:3px solid rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center;font-style:normal;font-size:24px;color:#08060c}
+.role{position:absolute;width:170px;height:120px;border-radius:22px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:22px;font-weight:800;color:#cfc6d8}
+.role .e{font-size:48px}
+</style></head><body>
+<div id="stage">
+<canvas id="bg" width="1920" height="1080"></canvas>
+<div id="scenes" class="a" style="inset:0"></div>
+<div id="hdr" class="hdr"><div class="l"><img src="img/huahua-face-512.png"><span>花花工具箱</span></div><div class="r">huahua-toolbox.duckdns.org</div></div>
+<div id="host"><img src="img/huahua-face-cut-256.png"><div id="bubble"></div></div>
+<div id="sub" class="sub"></div>
+<div id="vign"></div><div id="flash"></div>
+</div>
+<script>
+const TL=window.TIMELINE, EV=TL.ev, W=1920, H=1080;
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)), seg=(t,a,b)=>clamp((t-a)/(b-a));
+const eo=x=>1-Math.pow(1-x,3), eoe=x=>x>=1?1:1-Math.pow(2,-10*x), eio=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+const back=x=>{const c1=1.9,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2)};
+const elastic=x=>x<=0?0:x>=1?1:Math.pow(2,-10*x)*Math.sin((x*10-.75)*2.094)+1;
+const lerp=(a,b,p)=>a+(b-a)*p; const rnd=i=>{const x=Math.sin(i*127.1+311.7)*43758.5453;return x-Math.floor(x)};
+const el=(tag,cls,html,p)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;(p||document.body).appendChild(e);return e};
+const css=(e,o)=>{for(const k in o)e.style[k]=o[k];return e};
+const box=(e,x,y,w,h)=>css(e,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+const ST=n=>`img/st/${n}.jpg`;
+const STY=['sweet-romance','palace-hanfu','suspense-noir','cyber-anime','wuxia-swordsman','urban-live-action','tearjerker','shoujo-romance','period-live-action','retro-hong-kong','fantasy-adventure','neo-chinese','real-life','cyberpunk-neon','film-noir','isekai-anime','chinese-2d','era-nostalgia','fantasy-3d','painterly-epic'];
+function title(p,chipTxt,big,line,x=110,y=110){const g=el('div','a','',p);css(g,{left:x+'px',top:y+'px'});
+  g.innerHTML=`<div class="chip">${chipTxt}</div><div class="ttl" style="font-size:92px;line-height:1.15;margin-top:12px">${big}</div>${line?`<div style="font-size:28px;font-weight:700;color:#f0dcc4;margin-top:6px;letter-spacing:2px">${line}</div>`:''}`;
+  g.upd=lt=>{[...g.children].forEach((c,i)=>{const a=back(seg(lt,.05+i*.08,.45+i*.08));css(c,{opacity:clamp(a),transform:`translateX(${(1-clamp(a))*-60}px)`})})};return g}
+const S={};
+// ---------- shared desktop windows for hook/end ----------
+const APPS=[['⬇','某某下载器 v2.3','下载失败，请重试'],['🧽','去字幕工具（试用版）','剩余 3 次'],['🎙','配音软件','排队中 128 位'],['🐍','分集脚本.py','Traceback (most recent…'],['🖌','封面.psd','正在载入…'],['✂','剪映专业版','草稿版本不兼容'],['📊','台账.xlsx','#REF!'],['🌐','浏览器 - 热榜','页面加载缓慢'],['☁','网盘客户端','限速 120KB/s'],['💬','审片群(99+)','第12集再改一下'],['🔢','批量重命名','第10集排到了第2集前'],['🎵','音效素材站','请先登录']];
+function mkDesk(p){return APPS.map((a,i)=>{const w=el('div','win','',p);const x=60+(i%4)*450+(rnd(i+3)-.5)*120,y=100+Math.floor(i/4)*230+(rnd(i+30)-.5)*90;box(w,x,y,430,250);w.x=x;w.y=y;
+  w.innerHTML=`<div class="tb"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span style="margin-left:8px">${a[0]} ${a[1]}</span></div>
+  <div style="padding:22px;font-size:22px;color:#a99db8;line-height:1.7">${a[2]}<div style="margin-top:14px;height:12px;border-radius:6px;background:rgba(255,255,255,.08);width:${60+rnd(i)*35}%"></div><div style="margin-top:12px;height:12px;border-radius:6px;background:rgba(255,255,255,.06);width:${40+rnd(i+7)*40}%"></div></div>
+  ${i%3==1?'<div style="position:absolute;right:14px;top:48px;padding:4px 12px;border-radius:8px;background:#ff4d3a;font-size:16px;font-weight:800">未响应</div>':''}`;return w})}
+S.hook={init(p){p.ws=mkDesk(p);
+  p.clk=el('div','a','',p);css(p.clk,{right:'70px',top:'60px',textAlign:'right'});
+},upd(p,lt,d){const pops=EV.hook.pops;
+  p.ws.forEach((w,i)=>{const a=back(seg(lt,pops[i],pops[i]+.28));const sh=lt>3.6?(rnd(Math.floor(lt*30)+i)-.5)*10:0;
+    css(w,{opacity:clamp(a*3),transform:`translate(${sh}px,${sh}px) scale(${clamp(a,0,1.2)})`,zIndex:i})});
+  const hrs=21+eio(seg(lt,.2,4.4))*6;const h=Math.floor(hrs)%24,m=Math.floor((hrs%1)*60);const late=hrs>=24;
+  p.clk.innerHTML=`<div style="font-size:26px;font-weight:800;color:${late?'#ff6b5a':'#b9aec8'};letter-spacing:4px">${late?'凌晨':'晚上'}</div><div class="big" style="font-size:120px;line-height:1;color:${late?'#ff5a46':'#fff'};text-shadow:0 0 40px ${late?'rgba(255,60,40,.6)':'transparent'}">${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}</div>`;
+  css(p.clk,{zIndex:50,transform:`scale(${late?1+.04*Math.sin(lt*20):1})`});
+}};
+S.end={init(p){p.ws=mkDesk(p);p.clk=el('div','a','<div class="big" style="font-size:120px;color:#ff5a46">03:00</div>',p);css(p.clk,{right:'70px',top:'92px'});
+  p.t=el('div','a','',p);css(p.t,{left:0,right:0,top:'420px',textAlign:'center',fontSize:'84px',fontWeight:900,letterSpacing:'10px'});
+},upd(p,lt,d){p.ws.forEach((w,i)=>{const t0=rnd(i+11)*.25,q=Math.max(0,lt-t0);const y=900*q*q*2.2,r=(rnd(i+5)-.5)*120*q;css(w,{transform:`translate(0,${y}px) rotate(${r}deg)`,opacity:q>0.9?0:1})});
+  const q=Math.max(0,lt-.1);css(p.clk,{transform:`translate(0,${900*q*q*2}px) rotate(${q*40}deg)`});
+  const s='这一切，结束了。';const n=Math.floor(s.length*seg(lt,.5,1.6));p.t.innerHTML=s.slice(0,n).replace('结束了','<span class="ttl">结束了</span>')+(n<s.length&&Math.floor(lt*6)%2?'|':'');
+}};
+S.launch={init(p){
+  p.rays=el('div','a','',p);box(p.rays,-40,-460,2000,2000);css(p.rays,{borderRadius:'50%',background:'repeating-conic-gradient(from 0deg,rgba(255,170,60,.15) 0deg 5deg,transparent 5deg 15deg)',webkitMaskImage:'radial-gradient(circle,#000 8%,transparent 55%)'});
+  p.ring=el('div','a','',p);box(p.ring,660,40,600,600);css(p.ring,{borderRadius:'50%',border:'6px solid rgba(255,200,120,.9)'});
+  p.icon=el('img','a','',p);p.icon.src='img/huahua-face-512.png';box(p.icon,790,140,340,340);css(p.icon,{borderRadius:'80px',boxShadow:'0 0 120px rgba(255,150,50,.6)'});
+  p.name=el('div','a ttl','花花工具箱',p);css(p.name,{left:0,right:0,top:'500px',textAlign:'center',fontSize:'170px'});
+  p.badge=el('div','a','<span style="display:inline-block;padding:14px 50px;border-radius:999px;background:linear-gradient(90deg,#ff8a2a,#ffc35a);color:#2a1300;font-weight:900;font-size:52px;letter-spacing:16px;box-shadow:0 0 60px rgba(255,150,50,.6)">正式发布</span>',p);css(p.badge,{left:0,right:0,top:'735px',textAlign:'center'});
+  p.cf=[];const cols=['#ffc35a','#ff7a5a','#fff','#7fe3ff','#ff5a8a','#9cff8a'];for(let i=0;i<140;i++){const c=el('div','a','',p);box(c,0,0,10+rnd(i)*10,6+rnd(i+1)*8);css(c,{background:cols[i%6],borderRadius:'2px'});c.vx=(rnd(i+2)-.5)*2600;c.vy=-600-rnd(i+3)*1400;c.r=rnd(i+4)*720;p.cf.push(c)}
+},upd(p,lt,d){css(p.rays,{transform:`rotate(${lt*12}deg) scale(${lerp(.4,1,eoe(seg(lt,0,.7)))})`});
+  const a=elastic(seg(lt,0,.9));css(p.icon,{transform:`scale(${lerp(.2,1,a)}) rotate(${(1-clamp(a))*-20}deg)`});
+  const r=seg(lt,0,.7);css(p.ring,{opacity:1-r,transform:`scale(${lerp(.4,2.2,eo(r))})`});
+  const b=back(seg(lt,.18,.6));css(p.name,{opacity:clamp(b),transform:`translateY(${(1-clamp(b))*80}px) scale(${lerp(.7,1,clamp(b))})`});
+  const c=back(seg(lt,.5,.85));css(p.badge,{opacity:clamp(c),transform:`scale(${lerp(2.4,1,clamp(c))})`});
+  p.cf.forEach((c,i)=>{const q=Math.max(0,lt-.05);css(c,{transform:`translate(${960+c.vx*q*.6}px,${380+c.vy*q+1300*q*q}px) rotate(${c.r*q*3}deg)`,opacity:q>0?clamp(2.4-q):0})});
+}};
+S.nums={init(p){const T=window.DATA.tools;p.tiles=T.map((t,i)=>{const e=el('div','tile',`<span class="e">${t[1]}</span><span>${t[0]}</span>`,p);const c=i%9,r=Math.floor(i/9);e.gx=210+c*170;e.gy=200+r*112;e.sx=(rnd(i+1)-.5)*3200+960;e.sy=(rnd(i+2)-.5)*2400+540;e.rr=(rnd(i+3)-.5)*180;return e});
+  p.cnt=el('div','a','',p);css(p.cnt,{left:0,right:0,top:'90px',textAlign:'center'});
+  p.one=el('div','a','',p);css(p.one,{left:0,right:0,top:'250px',textAlign:'center'});p.one.innerHTML=`<img src="img/huahua-face-512.png" style="width:300px;height:300px;border-radius:70px;box-shadow:0 0 100px rgba(255,150,50,.6)"><div style="font-size:64px;font-weight:900;margin-top:24px">一个客户端 · <span class="ttl" style="font-size:84px">全部搞定</span></div>`;
+},upd(p,lt,d){const m=seg(lt,1.55,1.9);
+  p.tiles.forEach((e,i)=>{const a=eoe(seg(lt,.08+rnd(i+9)*.7,.5+rnd(i+9)*.7));const x=lerp(e.sx,e.gx,a),y=lerp(e.sy,e.gy,a);const mm=eio(m);
+    css(e,{left:lerp(x,885,mm)+'px',top:lerp(y,420,mm)+'px',transform:`rotate(${e.rr*(1-a)}deg) scale(${1-mm*.8})`,opacity:a*(1-seg(lt,1.8,1.92))})});
+  const n=Math.round(45*eoe(seg(lt,.1,1.3)));p.cnt.innerHTML=`<span class="big ttl" style="font-size:96px">${n}</span><span style="font-size:44px;font-weight:900;margin-left:16px">项创作工具</span>`;css(p.cnt,{opacity:1-seg(lt,1.6,1.8)});
+  const o=elastic(seg(lt,1.9,2.6));css(p.one,{opacity:clamp(o*2),transform:`scale(${lerp(.3,1,o)})`});
+}};
+S.dl={init(p){p.h=title(p,'01 · 前期选片','无水印批量下载','');p.h.style.top='70px';
+  p.ps=STY.slice(0,6).map((s,i)=>{const e=el('div','poster','',p);box(e,140+i*280,320,240,340);e.style.backgroundImage=`url(${ST(s)})`;
+    e.innerHTML=`<div class="wm" style="position:absolute;right:10px;top:10px;padding:4px 10px;border-radius:8px;background:rgba(0,0,0,.55);font-size:16px;font-weight:800;color:#fff;border:1px solid rgba(255,255,255,.4)">▶ 某平台@短剧</div><div class="wm2" style="position:absolute;left:12px;bottom:12px;font-size:18px;font-weight:900;color:rgba(255,255,255,.75);text-shadow:0 0 6px #000">ID: 8848****</div>
+    <div class="ok" style="position:absolute;left:10px;top:10px;padding:4px 12px;border-radius:8px;background:#22c07a;font-size:17px;font-weight:900">✓ 无水印</div>`;
+    const f=el('div','a','',p);box(f,140+i*280,690,240,64);css(f,{borderRadius:'14px',background:'rgba(255,255,255,.08)',border:'1px solid rgba(255,210,150,.3)',display:'flex',alignItems:'center',gap:'12px',paddingLeft:'14px',fontSize:'22px',fontWeight:800});
+    f.innerHTML=`<span class="big" style="font-size:34px;color:#ffb347;letter-spacing:0">${String(i+1).padStart(2,'0')}</span><span>第${String(i+1).padStart(2,'0')}集.mp4</span>`;e.f=f;return e});
+  p.beam=el('div','a','',p);box(p.beam,0,290,14,400);css(p.beam,{background:'linear-gradient(#7ff,#fff,#7ff)',boxShadow:'0 0 40px 10px rgba(120,255,255,.6)',borderRadius:'7px'});
+  p.path=el('div','a','',p);css(p.path,{left:'140px',top:'785px',fontSize:'24px',color:'#cdb9a0',fontWeight:600});p.path.innerHTML='📁 导出目录：D:/短剧/霸总归来/ <span style="color:#7fe3b0">· 保存一次，永久记忆</span>';
+},upd(p,lt,d){p.h.upd(lt);const [s0,s1]=EV.dl.scan,bx=lerp(100,1860,eio(seg(lt,s0,s1)));
+  css(p.beam,{left:bx+'px',opacity:lt>s0&&lt<s1+.1?1:0});
+  p.ps.forEach((e,i)=>{const a=back(seg(lt,i*.06,.4+i*.06));const cx=140+i*280+120;const clean=bx>cx;
+    css(e,{opacity:clamp(a),transform:`translateY(${(1-clamp(a))*120}px) rotate(${(1-clamp(a))*(i%2?6:-6)}deg)`});
+    e.querySelector('.wm').style.opacity=clean?0:1;e.querySelector('.wm2').style.opacity=clean?0:1;e.querySelector('.ok').style.opacity=clean?1:0;
+    const ft=EV.dl.files[i],b=back(seg(lt,ft,ft+.3));css(e.f,{opacity:clamp(b),transform:`scale(${lerp(.4,1,clamp(b))})`})});
+  css(p.path,{opacity:seg(lt,3.2,3.5)});
+}};
+S.rank={init(p){p.h=title(p,'02 · 剧查查热榜','海外爆款 实时直达','',110,60);
+  const R=[['背叛之后：复仇玫瑰归来',5.25],['离婚后，我是百亿真千金',5.33],['黑手党教父的契约新娘',4.67],['亿万总裁的双面婚姻',4.57],['月下狼王的契约新娘',4.24],['黑帮教父的禁忌甜心',3.73]];
+  p.lb=el('div','a','',p);box(p.lb,110,300,900,520);
+  p.rows=R.map((r,i)=>{const e=el('div','lb',`<div class="rk">${i+1}</div><div class="nm">${r[0]}</div><div class="bar"></div><span class="fire" style="font-size:36px;opacity:0">🔥</span>`,p.lb);e.v=r[1];e.i=i;return e});
+  const G=['霸总','复仇','狼人','萌宝','逆袭'],Pf=['TikTok','ReelShort','DramaBox','红果','ShortMax'];
+  p.mx=el('div','a','',p);box(p.mx,1100,250,720,560);
+  Pf.forEach((f,j)=>{const t=el('div','a',f,p.mx);css(t,{left:(110+j*124)+'px',top:'0',width:'118px',textAlign:'center',fontSize:'18px',fontWeight:800,color:'#cdb9a0'})});
+  p.cells=[];G.forEach((g,i)=>{const t=el('div','a',g,p.mx);css(t,{left:'0',top:(44+i*90+24)+'px',width:'96px',textAlign:'right',fontSize:'24px',fontWeight:800});
+    Pf.forEach((f,j)=>{const c=el('div','cell','',p.mx);box(c,110+j*124,44+i*90,118,80);c.v=rnd(i*7+j*3+1);if(i==3&&j==1)c.v=1;c.i=i;c.j=j;p.cells.push(c)})});
+  p.blue=el('div','a','<span class="chip" style="background:#1e7cff;border-color:#9cc8ff;color:#fff;letter-spacing:2px">💎 蓝海赛道</span>',p.mx);css(p.blue,{left:'200px',top:'346px'});
+},upd(p,lt,d){p.h.upd(lt);
+  const order=lt<EV.rank.swap[0]?[0,1,2,3,4,5]:lt<EV.rank.swap[1]?[1,0,2,3,4,5]:[1,0,3,2,4,5];
+  p.rows.forEach(e=>{const pos=order.indexOf(e.i);e.cy=e.cy===undefined?pos*84:lerp(e.cy,pos*84,.35);const g=eo(seg(lt,.3+e.i*.08,1.5+e.i*.08));
+    css(e,{top:(pos*84)+'px',opacity:seg(lt,.2+e.i*.06,.5+e.i*.06)});e.querySelector('.rk').textContent=pos+1;
+    e.querySelector('.rk').style.background=pos==0?'linear-gradient(150deg,#ffd27a,#ff8a2a)':'rgba(255,255,255,.1)';
+    const bar=e.querySelector('.bar');bar.style.width=(e.v/5.4*430*g)+'px';bar.textContent=g>.3?(e.v*g).toFixed(2)+'亿':'';
+    e.querySelector('.fire').style.opacity=pos==0&&lt>EV.rank.fire?1:0;e.querySelector('.fire').style.transform=`scale(${1+.15*Math.sin(lt*14)})`});
+  css(p.mx,{opacity:seg(lt,.6,1),transform:`translateX(${(1-eoe(seg(lt,.6,1.1)))*200}px)`});
+  p.cells.forEach(c=>{const a=seg(lt,.9+(c.i+c.j)*.07,1.3+(c.i+c.j)*.07);const v=c.v*(0.85+.15*Math.sin(lt*4+c.i+c.j));const hl=c.i==3&&c.j==1&&lt>3;
+    css(c,{opacity:a,background:hl?'#1e7cff':`rgba(255,${Math.round(90+120*(1-v))},${Math.round(40+40*(1-v))},${.18+.75*v})`,boxShadow:hl?'0 0 40px rgba(60,140,255,.9)':'none',transform:`scale(${hl?1.08:1})`});
+    c.textContent=a>.5?(hl?'低竞争':Math.round(v*99)):''});
+  const b=back(seg(lt,3.0,3.3));css(p.blue,{opacity:clamp(b),transform:`scale(${lerp(.3,1,clamp(b))})`});
+}};
+S.series={init(p){p.h=title(p,'03 · 智能分集','一条母带 → 整套成片','',110,60);
+  p.strip=el('div','a','',p);box(p.strip,0,290,1920,170);
+  p.fr=[];for(let i=0;i<14;i++){const f=el('div','a','',p.strip);box(f,i*140,18,130,134);css(f,{backgroundImage:`url(${ST(STY[(i+3)%STY.length])})`,backgroundSize:'cover',backgroundPosition:'center',borderRadius:'6px'});p.fr.push(f)}
+  css(p.strip,{background:'#141018',borderTop:'10px dotted #3b3343',borderBottom:'10px dotted #3b3343'});
+  p.laser=el('div','a','',p);box(p.laser,0,250,8,250);css(p.laser,{background:'#ff3b6b',boxShadow:'0 0 30px 8px rgba(255,60,110,.8)'});
+  p.cards=[0,1,2,3,4,5].map(i=>{const e=el('div','ep','',p);box(e,155+i*275,500,250,330);const tr=i==5;
+    e.innerHTML=`<div style="position:absolute;inset:0;background:url(${ST(STY[(i*2+3)%STY.length])}) center/cover"></div><div style="position:absolute;inset:0;background:linear-gradient(transparent 45%,rgba(0,0,0,.85))"></div>
+    <div style="position:absolute;left:14px;top:12px;padding:4px 12px;border-radius:8px;background:${tr?'#ff3b6b':'rgba(0,0,0,.55)'};font-weight:900;font-size:20px">${tr?'预告':'EP'+String(i+1).padStart(2,'0')}</div>
+    <div style="position:absolute;left:0;right:0;bottom:70px;text-align:center;font-size:19px;font-weight:800;text-shadow:0 2px 0 #000">${['他终于回来了','原来你一直都在','这一次我不会再输','真相只有一个','游戏才刚开始','下集更精彩'][i]}</div>
+    <div style="position:absolute;left:14px;bottom:16px;font-size:16px;color:#9ff0c6;font-weight:800">封面 ✓ 字幕 ✓</div>`;return e});
+  p.pipe=el('div','a','',p);css(p.pipe,{right:'110px',top:'100px',display:'flex',gap:'10px'});
+  p.pp=['分集','字幕','封面','预告','成片'].map(s=>el('div','chip',s,p.pipe));
+},upd(p,lt,d){p.h.upd(lt);const cuts=EV.series.cuts;
+  const a=eoe(seg(lt,0,.9));css(p.strip,{transform:`translateX(${(1-a)*1920}px)`,opacity:1-seg(lt,2.5,2.8)});
+  let k=-1;cuts.forEach((c,i)=>{if(lt>=c)k=i});const lx=(k+1)*320;const lc=k>=0?seg(lt,cuts[k],cuts[k]+.25):0;
+  css(p.laser,{left:(lx-4)+'px',opacity:k>=0&&lc<1?1-lc:0});
+  p.fr.forEach((f,i)=>{const sg=Math.floor(i*140/320);css(f,{transform:`translateX(${(sg-2.5)*14*seg(lt,cuts[0],cuts[4]+.2)}px) translateY(${lt>(cuts[sg-1]||0)&&sg>0?Math.sin(lt*30)*2*(1-seg(lt,cuts[sg-1],cuts[sg-1]+.2)):0}px)`})});
+  p.cards.forEach((e,i)=>{const t=2.5+i*.12,q=seg(lt,t,t+.45);css(e,{opacity:q>0?1:0,transform:`perspective(900px) translateY(${(1-eo(q))*-160}px) rotateY(${(1-eo(q))*180}deg)`})});
+  p.pp.forEach((c,i)=>{const on=lt>1.0+i*.6;css(c,{background:on?'linear-gradient(90deg,#ff8a2a,#ffc35a)':'rgba(255,160,60,.12)',color:on?'#2a1300':'#ffcf8a',opacity:seg(lt,.2,.5)})});
+}};
+S.rough={init(p){p.h=title(p,'04 · 离线语音粗剪','停顿自动切 · 直出剪映草稿','',110,60);
+  p.ed=el('div','panel','',p);box(p.ed,110,290,1700,430);
+  const SEG=[['今天给大家',0],['嗯……',1],['讲一个',0],['（停顿 1.8s）',1],['逆袭的故事',0],['那个……',1],['他回来了',0],['（停顿 2.4s）',1],['全场安静',0]];
+  p.segs=SEG.map((s,i)=>{const v=el('div','a','',p.ed);const w=s[1]?120+rnd(i)*60:170+rnd(i)*60;v.w0=w;v.bad=s[1];
+    v.innerHTML=`<div style="position:absolute;left:0;right:0;top:0;height:40px;font-size:20px;font-weight:800;color:${s[1]?'#ff8a7a':'#f0dcc4'};white-space:nowrap;overflow:hidden;text-align:center">${s[0]}</div>
+    <div style="position:absolute;left:0;right:0;top:48px;height:120px;border-radius:10px;overflow:hidden;background:url(${ST(STY[(i+5)%STY.length])}) center/cover;opacity:${s[1]?.55:1}"></div>
+    <canvas width="400" height="110" style="position:absolute;left:0;top:180px;width:100%;height:110px;border-radius:10px;background:${s[1]?'rgba(255,80,60,.18)':'rgba(80,160,255,.14)'}"></canvas>
+    <div style="position:absolute;inset:0;border:${s[1]?'3px dashed #ff5a46':'none'};border-radius:12px"></div>`;
+    const cv=v.querySelector('canvas').getContext('2d');cv.fillStyle=s[1]?'#ff8a7a':'#6fb6ff';for(let k=0;k<100;k++){const h=s[1]?4+rnd(k+i)*8:10+Math.abs(Math.sin(k*.4+i))*80*rnd(k*3+i);cv.fillRect(k*4,55-h/2,3,h)}
+    return v});
+  p.head=el('div','a','',p.ed);box(p.head,0,30,4,330);css(p.head,{background:'#fff',boxShadow:'0 0 12px #fff'});
+  p.badge=el('div','a','',p);css(p.badge,{left:'0',right:'0',top:'760px',textAlign:'center'});
+  p.badge.innerHTML=`<span style="display:inline-flex;gap:18px;align-items:center;padding:16px 34px;border-radius:20px;background:#fff;color:#1a1a1a;font-size:30px;font-weight:900;box-shadow:0 0 50px rgba(255,255,255,.3)"><span style="width:44px;height:44px;border-radius:12px;background:#111;color:#fff;display:inline-flex;align-items:center;justify-content:center">✂</span>剪映草稿已生成 ✓ <span style="color:#22a06b">时长 -37%</span></span>`;
+  p.note=el('div','a','🔒 离线识别 · 素材不上传',p);css(p.note,{right:'120px',top:'235px',fontSize:'22px',color:'#9ff0c6',fontWeight:800});
+},upd(p,lt,d){p.h.upd(lt);const cuts=EV.rough.cuts;let bi=0;let x=24;
+  p.segs.forEach((v,i)=>{let w=v.w0;if(v.bad){const c=cuts[bi++];w=v.w0*(1-eio(seg(lt,c,c+.3)))}
+    css(v,{left:x+'px',top:'30px',width:Math.max(0,w-8)+'px',height:'300px',opacity:(v.bad&&w<3)?0:seg(lt,.1+i*.05,.4+i*.05)});x+=w});
+  css(p.head,{left:(24+(x-24)*seg(lt,.3,3.2))+'px'});
+  const b=back(seg(lt,EV.rough.ding,EV.rough.ding+.35));css(p.badge,{opacity:clamp(b),transform:`scale(${lerp(.4,1,clamp(b))})`});css(p.note,{opacity:seg(lt,.5,.8)});
+}};
+S.tts={init(p){p.h=title(p,'05 · 配音 + 去字幕','双模型配音 · 原版 VSR 擦字幕','',110,60);
+  p.lines=[['林风','Index-TTS2','这一次，我不会再让你失望。'],['沈青衣','VoxCPM2','你终究，还是骗了我。'],['旁白','Index-TTS2','三年后，他回来了。']].map((l,i)=>{const e=el('div','panel','',p);box(e,110,300+i*170,820,150);
+    e.innerHTML=`<div style="position:absolute;left:26px;top:20px;font-size:22px;font-weight:900;color:#ffcf8a">${l[0]} <span class="chip" style="font-size:15px;padding:3px 12px;margin-left:8px;letter-spacing:1px">${l[1]}</span></div><div class="tx" style="position:absolute;left:26px;top:62px;font-size:30px;font-weight:800"></div><div class="wv" style="position:absolute;left:26px;right:26px;bottom:14px;height:30px;display:flex;gap:4px;align-items:center"></div>`;
+    const wv=e.querySelector('.wv');e.bars=[];for(let k=0;k<70;k++){const b=el('i','','',wv);css(b,{display:'block',flex:1,borderRadius:'3px',background:'linear-gradient(#ffd27a,#ff7a2a)'});e.bars.push(b)}e.s=l[2];return e});
+  p.fr=el('div','a','',p);box(p.fr,1010,300,800,480);css(p.fr,{borderRadius:'22px',overflow:'hidden',boxShadow:'0 30px 80px rgba(0,0,0,.6)',background:`url(${ST('palace-hanfu')}) center 30%/cover`});
+  p.fr.innerHTML=`<div class="sb" style="position:absolute;left:0;right:0;bottom:42px;text-align:center;font-size:40px;font-weight:900;color:#fff;-webkit-text-stroke:2px #000;paint-order:stroke">你终究，还是骗了我。</div>
+   <div class="ln" style="position:absolute;top:0;bottom:0;width:6px;background:#7ff;box-shadow:0 0 30px 6px rgba(120,255,255,.8)"></div>
+   <div style="position:absolute;left:16px;top:14px" class="chip">BEFORE</div><div class="af" style="position:absolute;right:16px;top:14px" ><span class="chip" style="background:#22c07a;color:#fff;border-color:#9ff0c6">AFTER</span></div>`;
+},upd(p,lt,d){p.h.upd(lt);
+  p.lines.forEach((e,i)=>{const a=eoe(seg(lt,.1+i*.15,.45+i*.15));css(e,{opacity:a,transform:`translateX(${(1-a)*-100}px)`});const n=Math.floor(e.s.length*seg(lt,.3+i*.35,.8+i*.35));e.querySelector('.tx').textContent=e.s.slice(0,n);
+    const g=seg(lt,.7+i*.35,1.1+i*.35);e.bars.forEach((b,k)=>{b.style.height=(g*(5+25*Math.abs(Math.sin(k*.5+lt*8+i)*Math.sin(k*.17+lt*3))))+'px'})});
+  const a=eoe(seg(lt,.3,.7));css(p.fr,{opacity:a,transform:`scale(${lerp(.9,1,a)})`});
+  const [w0,w1]=EV.tts.wipe,w=eio(seg(lt,w0,w1))*800;p.fr.querySelector('.ln').style.left=(w-3)+'px';p.fr.querySelector('.ln').style.opacity=lt>w0&&lt<w1+.1?1:0;
+  p.fr.querySelector('.sb').style.clipPath=`inset(0 0 0 ${w}px)`;p.fr.querySelector('.af').style.opacity=lt>w1?1:0;
+}};
+S.deliver={init(p){p.h=title(p,'06 · 交付质检','100 集首帧 · 1 分钟换完','',110,60);
+  p.g=el('div','a','',p);box(p.g,110,290,900,560);p.tl=[];
+  for(let i=0;i<50;i++){const t=el('div','a','',p.g);box(t,(i%10)*90,Math.floor(i/10)*112,82,104);t.innerHTML=`<div class="f" style="position:absolute;inset:0;border-radius:8px;background:url(${ST(STY[i%STY.length])}) center/cover;filter:grayscale(.7) brightness(.6)"></div><div class="b" style="position:absolute;inset:0;border-radius:8px;background:url(${ST(STY[(i*7+3)%STY.length])}) center/cover;box-shadow:0 0 0 3px #ffc35a"><span style="position:absolute;left:4px;top:4px;padding:1px 6px;border-radius:5px;background:#ff8a2a;color:#2a1300;font-size:13px;font-weight:900">EP${i+1}</span></div>`;p.tl.push(t)}
+  p.sw=el('div','a','',p);css(p.sw,{left:'110px',top:'860px',fontSize:'30px',fontWeight:900});
+  p.fr=el('div','a','',p);box(p.fr,1090,290,720,405);css(p.fr,{borderRadius:'16px',overflow:'hidden',background:'#000'});
+  p.fr.innerHTML=`<div style="position:absolute;left:0;right:0;top:50px;bottom:50px;background:url(${ST('urban-live-action')}) center/cover"></div>
+  <div class="bx" style="position:absolute;left:4px;right:4px;top:4px;height:42px;border:3px dashed #ff4d3a;border-radius:6px"></div><div class="bx" style="position:absolute;left:4px;right:4px;bottom:4px;height:42px;border:3px dashed #ff4d3a;border-radius:6px"></div>
+  <div class="bx" style="position:absolute;right:14px;top:58px;padding:4px 12px;border-radius:8px;background:#ff4d3a;font-weight:900;font-size:20px">⚠ 黑边 ×2</div>
+  <div class="sc" style="position:absolute;left:0;right:0;height:4px;background:#ff4d3a;box-shadow:0 0 20px 4px rgba(255,77,58,.8)"></div>`;
+  p.cl=el('div','a','',p);css(p.cl,{left:'1110px',top:'720px'});
+  p.cks=['片头黑帧 已修复','字幕遮挡 已修复','第 12 集返修 已闭环'].map(s=>{const e=el('div','ck',`<i></i>${s}`,p.cl);return e});
+},upd(p,lt,d){p.h.upd(lt);const [f0,f1]=EV.deliver.flip;
+  p.tl.forEach((t,i)=>{const q=seg(lt,f0+(i/50)*(f1-f0-.25),f0+(i/50)*(f1-f0-.25)+.25);const ang=q*180;
+    t.querySelector('.f').style.transform=`perspective(400px) rotateY(${ang}deg)`;t.querySelector('.f').style.opacity=ang<90?1:0;
+    t.querySelector('.b').style.transform=`perspective(400px) rotateY(${ang-180}deg)`;t.querySelector('.b').style.opacity=ang>=90?1:0;css(t,{opacity:seg(lt,0,.2)})});
+  const s=Math.round(59*seg(lt,f0,f1));const done=lt>EV.deliver.ding;
+  p.sw.innerHTML=`⏱ <span class="big" style="font-size:40px;letter-spacing:0;color:${done?'#7fe3b0':'#fff'}">00:${String(s).padStart(2,'0')}</span>  <span style="color:${done?'#7fe3b0':'#cdb9a0'}">${done?'✓ 100 集首帧已全部替换':'正在批量替换首帧…'}</span>`;
+  const a=eoe(seg(lt,1.9,2.3));css(p.fr,{opacity:a,transform:`translateX(${(1-a)*200}px)`});
+  const sc=seg(lt,2.4,3.4);p.fr.querySelector('.sc').style.top=(sc*405)+'px';p.fr.querySelector('.sc').style.opacity=sc>0&&sc<1?1:0;p.fr.querySelectorAll('.bx').forEach(b=>b.style.opacity=lt>2.9?1:0);
+  p.cks.forEach((e,i)=>{const c=EV.deliver.checks[i],on=lt>c;css(e,{opacity:seg(lt,2.6+i*.1,2.9+i*.1)});const ic=e.querySelector('i');ic.textContent=on?'✓':'';css(ic,{background:on?'#7fe3b0':'transparent',borderColor:on?'#7fe3b0':'rgba(255,255,255,.3)',transform:`scale(${on?back(seg(lt,c,c+.25)):1})`})});
+}};
+S.skill={init(p){p.h=title(p,'07 · 爆款资产库','新手也能抄作业','',110,60);
+  p.wall=el('div','a','',p);box(p.wall,1000,250,1300,720);css(p.wall,{transform:'perspective(1400px) rotateY(-24deg)',transformOrigin:'0 50%'});
+  const T=window.DATA.titles;p.rows=[0,1,2,3].map(r=>{const row=el('div','a','',p.wall);css(row,{left:0,top:(r*175)+'px',display:'flex',gap:'18px'});
+    for(let k=0;k<16;k++){const c=el('div','','',row);const t=T[(r*16+k)%T.length];
+      c.innerHTML=`<div style="width:300px;height:155px;border-radius:16px;overflow:hidden;position:relative;background:url(${ST(STY[(r*5+k)%STY.length])}) center/cover"><div style="position:absolute;inset:0;background:linear-gradient(transparent 30%,rgba(0,0,0,.9))"></div><div style="position:absolute;left:14px;right:14px;bottom:12px;font-size:21px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t}</div><div style="position:absolute;left:12px;top:10px;padding:2px 10px;border-radius:6px;background:rgba(255,140,40,.9);font-size:14px;font-weight:900;color:#2a1300">拉片拆解</div></div>`}
+    row.sp=60+r*25;row.off=r*130;return row});
+  p.cs=[['1019','部爆款拉片'],['333','种视觉提示词'],['25','项实战 Skills']].map((v,i)=>{const e=el('div','a','',p);css(e,{left:'110px',top:(330+i*170)+'px'});e.innerHTML=`<span class="big ttl" style="font-size:110px">0</span><span style="font-size:36px;font-weight:900;margin-left:14px">${v[1]}</span>`;e.v=+v[0];return e});
+  p.st=el('div','stamp','📒 抄作业',p);css(p.st,{left:'1180px',top:'420px',fontSize:'80px',borderColor:'#ffc24a',color:'#ffc24a',background:'rgba(40,20,0,.6)'});
+},upd(p,lt,d){p.h.upd(lt);css(p.wall,{opacity:seg(lt,0,.4)});p.rows.forEach((r,i)=>css(r,{transform:`translateX(${-(r.off+lt*r.sp*(i%2?1:-1)+ (i%2?0:-300))}px)`}));
+  p.cs.forEach((e,i)=>{const a=back(seg(lt,.3+i*.4,.7+i*.4));css(e,{opacity:clamp(a),transform:`translateX(${(1-clamp(a))*-80}px)`});e.children[0].textContent=Math.round(e.v*eoe(seg(lt,.3+i*.4,1.5+i*.4)))});
+  const s=back(seg(lt,EV.skill.stamp,EV.skill.stamp+.3));css(p.st,{opacity:clamp(s),transform:`rotate(-10deg) scale(${lerp(3.2,1,clamp(s))})`});
+}};
+S.only={init(p){p.t=el('div','a','',p);css(p.t,{left:0,right:0,top:'60px',textAlign:'center'});p.t.innerHTML='<span class="ttl" style="font-size:110px">别人没有的</span>';
+  p.st=el('div','stamp','独家',p);css(p.st,{left:'1300px',top:'70px'});
+  p.l=el('div','panel','',p);box(p.l,110,250,820,590);
+  p.ps=el('div','win','',p.l);box(p.ps,40,40,740,420);p.ps.innerHTML=`<div class="tb"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span style="margin-left:8px">Adobe Photoshop · 静默批量模式</span></div><div style="position:absolute;left:30px;top:70px;width:110px;height:110px;border-radius:22px;background:#001e36;border:3px solid #31a8ff;color:#31a8ff;font-size:58px;font-weight:900;display:flex;align-items:center;justify-content:center">Ps</div>`;
+  p.cov=[0,1,2,3,4,5].map(i=>{const c=el('div','poster','',p.ps);box(c,180+i*90,70,150,220);c.style.backgroundImage=`url(${ST(STY[(i+8)%STY.length])})`;c.innerHTML=`<div style="position:absolute;left:0;right:0;bottom:10px;text-align:center;font-weight:900;font-size:20px;text-shadow:0 2px 0 #000">第${i+1}集</div>`;return c});
+  p.toast=el('div','a','',p.l);css(p.toast,{left:'40px',top:'490px',padding:'16px 24px',borderRadius:'16px',background:'#fff',color:'#1a1a1a',fontSize:'26px',fontWeight:900});p.toast.innerHTML='✓ 6 张封面已导出 · Photoshop 已自动关闭';
+  p.r=el('div','panel','',p);box(p.r,990,250,820,590);
+  p.pets=['🐶','🐰','🦊','🐼','🐧','🐹','🐻','🐸','🐨','🦁'].map((e,i)=>{const d=el('div','a',e,p.r);css(d,{fontSize:'70px'});d.x=60+rnd(i+20)*640;d.y=150+rnd(i+40)*300;return d});
+  p.cat=el('div','a','<div style="position:absolute;left:52px;top:-58px;font-size:64px">👑</div><img src="img/huahua-face-cut-256.png" style="width:200px;height:200px">',p.r);css(p.cat,{left:'310px',top:'170px'});
+  p.cnt=el('div','a','',p.r);css(p.cnt,{left:0,right:0,bottom:'30px',textAlign:'center'});
+},upd(p,lt,d){const a=back(seg(lt,0,.4));css(p.t,{opacity:clamp(a),transform:`scale(${lerp(1.6,1,clamp(a))})`});
+  const s=back(seg(lt,EV.only.stamp,EV.only.stamp+.3));css(p.st,{opacity:clamp(s),transform:`rotate(-12deg) scale(${lerp(3,1,clamp(s))})`});
+  css(p.l,{opacity:seg(lt,.3,.6),transform:`translateX(${(1-eoe(seg(lt,.3,.8)))*-200}px)`});css(p.r,{opacity:seg(lt,.5,.8),transform:`translateX(${(1-eoe(seg(lt,.5,1)))*200}px)`});
+  p.cov.forEach((c,i)=>{const t=EV.only.covers[i],q=back(seg(lt,t,t+.3));css(c,{opacity:clamp(q),transform:`translateY(${(1-clamp(q))*-200}px) rotate(${(i-2.5)*3}deg)`})});
+  const cl=seg(lt,EV.only.toast,EV.only.toast+.4);css(p.ps,{transform:`scale(${1-cl*.06})`,filter:`grayscale(${cl}) brightness(${1-cl*.4})`});
+  const tq=back(seg(lt,EV.only.toast,EV.only.toast+.3));css(p.toast,{opacity:clamp(tq),transform:`translateY(${(1-clamp(tq))*40}px)`});
+  p.pets.forEach((e,i)=>{const t=EV.only.pets[i],q=back(seg(lt,t,t+.3));css(e,{left:e.x+'px',top:(e.y+Math.sin(lt*6+i)*10)+'px',opacity:clamp(q),transform:`scale(${clamp(q,0,1.3)})`})});
+  const c=elastic(seg(lt,.9,1.6));css(p.cat,{transform:`scale(${c}) translateY(${Math.abs(Math.sin(lt*5))*-14}px)`});
+  p.cnt.innerHTML=`<span class="big ttl" style="font-size:80px">${Math.round(478*eoe(seg(lt,3.0,4.3)))}</span><span style="font-size:32px;font-weight:900;margin-left:10px">位桌宠 · 陪你加班</span>`;css(p.cnt,{opacity:seg(lt,2.9,3.1)});
+}};
+S.how={init(p){p.h=title(p,'怎么用？','三步上手','',110,90);
+  p.steps=['打开官网','下载安装','登录即用'].map((s,i)=>{const e=el('div','a','',p);css(e,{left:'110px',top:(390+i*130)+'px',display:'flex',alignItems:'center',gap:'22px',fontSize:'40px',fontWeight:900});
+    e.innerHTML=`<span class="n big" style="width:84px;height:84px;border-radius:24px;display:inline-flex;align-items:center;justify-content:center;font-size:46px;letter-spacing:0;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.2)">${i+1}</span>${s}`;return e});
+  p.br=el('div','win','',p);box(p.br,640,150,1180,740);css(p.br,{background:'#fbf6ef'});
+  p.br.innerHTML=`<div class="tb" style="background:#eee5d8;color:#555"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><div class="url" style="margin-left:20px;flex:1;height:26px;border-radius:8px;background:#fff;color:#333;font-size:17px;line-height:26px;padding-left:12px;font-weight:600"></div></div>
+  <div class="pg" style="position:absolute;left:0;top:36px;width:1180px;height:704px;background:url(img/webtop.png) 0 0/1180px 738px"></div>
+  <div class="app" style="position:absolute;left:0;top:36px;width:1180px;height:704px;background:url(img/home.png) 0 0/1180px 738px;opacity:0"></div>
+  <div class="dlp" style="position:absolute;right:24px;top:56px;width:330px;padding:16px;border-radius:14px;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.25);color:#333;font-weight:800;font-size:18px;display:flex;gap:14px;align-items:center"><svg width="52" height="52" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22" stroke="#eee" stroke-width="6" fill="none"/><circle class="rg" cx="26" cy="26" r="22" stroke="#ff8a2a" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="138.2" transform="rotate(-90 26 26)"/></svg><div><div>HuahuaToolbox-Setup.exe</div><div class="pc" style="color:#999;font-size:15px"></div></div></div>
+  <div class="cur" style="position:absolute;font-size:44px;filter:drop-shadow(0 2px 2px rgba(0,0,0,.5))">👆</div><div class="rip" style="position:absolute;width:60px;height:60px;border-radius:50%;border:4px solid #ff8a2a"></div>`;
+  p.tk=el('div','stamp','🎁 首月全功能免费',p);css(p.tk,{left:'820px',top:'420px',fontSize:'76px',borderColor:'#ffc24a',color:'#ffc24a',background:'rgba(40,20,0,.85)'});
+},upd(p,lt,d){p.h.upd(lt);const E=EV.how;const st=lt<E.click?0:lt<E.ding+.2?1:2;
+  p.steps.forEach((e,i)=>{const on=i==st;css(e,{opacity:seg(lt,.2+i*.1,.5+i*.1),color:on?'#fff':'#8d8794'});const n=e.querySelector('.n');css(n,{background:on?'linear-gradient(150deg,#ffb347,#ff7a2a)':'rgba(255,255,255,.08)',boxShadow:on?'0 0 30px rgba(255,140,40,.6)':'none',transform:`scale(${on?1.1:1})`})});
+  const a=eoe(seg(lt,.1,.5));css(p.br,{opacity:a,transform:`translateY(${(1-a)*80}px)`});
+  const u='huahua-toolbox.duckdns.org/website/#login',n=Math.floor(u.length*seg(lt,E.type[0],E.type[1]));p.br.querySelector('.url').textContent='🔒 '+u.slice(0,n)+(n<u.length&&Math.floor(lt*6)%2?'|':'');
+  const bx=lerp(1000,215,eio(seg(lt,1.3,E.click))),by=lerp(600,535,eio(seg(lt,1.3,E.click)));const cur=p.br.querySelector('.cur');css(cur,{left:bx+'px',top:by+'px',opacity:lt>1.2&&lt<E.ding?1:0,transform:`scale(${lt>E.click&&lt<E.click+.12?.85:1})`});
+  const r=seg(lt,E.click,E.click+.4);css(p.br.querySelector('.rip'),{left:(215-30+10)+'px',top:(535-30+5)+'px',opacity:r>0&&r<1?1-r:0,transform:`scale(${.3+r*1.6})`});
+  const dq=seg(lt,E.dl[0],E.dl[1]);const dl=p.br.querySelector('.dlp');css(dl,{opacity:lt>E.dl[0]-.1&&lt<E.kaching?1:0,transform:`translateY(${(1-eoe(seg(lt,E.dl[0]-.1,E.dl[0]+.2)))*-30}px)`});
+  p.br.querySelector('.rg').setAttribute('stroke-dashoffset',138.2*(1-dq));p.br.querySelector('.pc').textContent=dq<1?`下载中 ${Math.round(dq*100)}%`:'✓ 安装完成，正在登录…';
+  p.br.querySelector('.app').style.opacity=seg(lt,3.15,3.4);
+  const k=back(seg(lt,E.kaching,E.kaching+.3));css(p.tk,{opacity:clamp(k),transform:`rotate(-8deg) scale(${lerp(3,1,clamp(k))})`});
+}};
+S.effect={init(p){
+  p.L=el('div','a','',p);box(p.L,110,120,820,700);p.R=el('div','a','',p);box(p.R,990,120,820,700);
+  el('div','a','<span style="font-size:56px;font-weight:900;color:#8d8794">以前</span><span style="font-size:30px;color:#8d8794;margin-left:16px">一个剧组 · 熬到凌晨</span>',p.L).style.cssText+='left:0;top:0';
+  el('div','a','<span class="ttl" style="font-size:72px">现在</span><span style="font-size:30px;color:#f0dcc4;margin-left:16px">一个人 · 准点下班</span>',p.R).style.cssText+='left:0;top:-10px';
+  const RO=[['🧑‍💻','下载'],['🎬','剪辑'],['🎙️','配音'],['✏️','字幕'],['🖼️','封面'],['📊','选题'],['👀','审片'],['📁','整理']];
+  p.roles=RO.map((r,i)=>{const e=el('div','role',`<span class="e">${r[0]}</span>${r[1]}`,p.L);const ang=i/8*6.283;e.x=325+Math.cos(ang)*290;e.y=370+Math.sin(ang)*230;return e});
+  p.cl=el('div','a','<div class="big" style="font-size:72px;color:#ff5a46">03:00</div><div style="text-align:center;font-size:48px">😵‍💫</div>',p.L);css(p.cl,{left:'318px',top:'320px'});
+  p.me=el('div','a','',p.R);css(p.me,{left:'0',right:'0',top:'130px',textAlign:'center'});p.me.innerHTML='<div style="font-size:150px;line-height:1">😎</div><div style="display:inline-flex;align-items:center;gap:14px;margin-top:20px;font-size:40px;font-weight:900">+ <img src="img/huahua-face-512.png" style="width:90px;height:90px;border-radius:22px"> 花花工具箱</div><div class="big" style="font-size:64px;color:#7fe3b0;margin-top:16px;letter-spacing:0">18:00 ✓ 准点下班</div>';
+  p.end=el('div','a','',p);css(p.end,{left:0,right:0,top:'300px',textAlign:'center'});p.end.innerHTML='<div style="font-size:64px;font-weight:900">用过的人，</div><div class="ttl" style="font-size:190px;line-height:1.1">都回不去了</div>';
+  p.hearts=[];for(let i=0;i<22;i++){const h=el('div','a',['❤️','💛','🧡','✨'][i%4],p);css(h,{fontSize:(34+rnd(i)*40)+'px'});p.hearts.push(h)}
+},upd(p,lt,d){const m=EV.effect.merge,h=EV.effect.hearts;const out=seg(lt,h-.3,h);
+  css(p.L,{opacity:seg(lt,0,.3)*(1-out)});css(p.R,{opacity:seg(lt,.3,.6)*(1-out)});
+  p.roles.forEach((e,i)=>{const a=back(seg(lt,.05+i*.07,.35+i*.07));const q=eio(seg(lt,m,m+.6));css(e,{left:lerp(e.x,1300-110,q)+'px',top:lerp(e.y,330,q)+'px',opacity:clamp(a)*(1-q),transform:`scale(${clamp(a)*(1-q*.7)})`})});
+  css(p.cl,{opacity:1-seg(lt,m,m+.3)});const me=back(seg(lt,m+.4,m+.9));css(p.me,{opacity:clamp(me),transform:`scale(${lerp(.4,1,clamp(me))})`});
+  const e=back(seg(lt,h,h+.45));css(p.end,{opacity:clamp(e),transform:`scale(${lerp(.5,1,clamp(e))})`});
+  p.hearts.forEach((x,i)=>{const q=seg(lt,h+.1+rnd(i+3)*.9,h+2.2+rnd(i+3)*.9);css(x,{opacity:q>0&&q<1?Math.sin(q*Math.PI):0,transform:`translate(${200+rnd(i+5)*1500+Math.sin(q*8+i)*30}px,${1050-q*700}px)`})});
+}};
+S.cta={init(p){p.img=el('img','a','',p);box(p.img,0,0,1920,1080);
+  p.url=el('div','a','',p);css(p.url,{left:0,right:0,top:'790px',textAlign:'center'});
+  p.url.innerHTML=`<span style="display:inline-block;padding:14px 34px;border-radius:20px;background:rgba(255,255,255,.95);color:#2a1300;font-family:'Inter Variable';font-weight:800;font-size:40px;box-shadow:0 0 70px rgba(255,170,70,.5)">huahua-toolbox.duckdns.org</span><span style="display:inline-block;margin-left:20px;padding:16px 36px;border-radius:999px;background:linear-gradient(90deg,#ff8a2a,#ffc35a);color:#2a1300;font-weight:900;font-size:36px;letter-spacing:3px">立即下载 · 首月免费</span>`;
+},upd(p,lt,d,f){const fi=Math.min(199,Math.max(0,Math.round(lt*30)));const s=`boot/b_${String(fi).padStart(4,'0')}.jpg`;if(!p.img.src.endsWith(s)){p.img.src=s;window.__wait=p.img.decode().catch(()=>{})}
+  const a=back(seg(lt,4.7,5.1));css(p.url,{opacity:clamp(a),transform:`translateY(${(1-clamp(a))*40}px)`});
+}};
+// ================= host cat =================
+const HOST={hook:[2.6,'喵……又加班？'],dl:[2.4,'01、02、03，整整齐齐！'],rank:[3.4,'这个题材要火！'],tts:[3.5,'擦得比我脸还干净'],deliver:[3.7,'一分钟？我懒腰还没伸完'],skill:[3.6,'抄作业我最行'],how:[4.1,'首月免费，喵！']};
+// ================= subtitles =================
+const DISP=[[/四十五项/g,'45 项'],[/一千零一十九/g,'1019 '],[/三百三十三/g,'333 '],[/四百七十八/g,'478 '],[/一百集/g,'100 集'],[/一分钟/g,'1 分钟']];
+const HL=['花花工具箱','正式发布','45 项','一个客户端','无水印','剧查查热榜','爆款','整套成片','剪映草稿','双模型','硬字幕','100 集','1 分钟','不返工','1019 ','333 ','抄作业','别人没有的','478 ','首月全功能免费','回不去了','官网','一个人','凌晨三点','结束了','停顿自动切掉','干干净净'];
+function chunks(sc){let t=sc.text;DISP.forEach(([a,b])=>t=t.replace(a,b));
+  const parts=t.split(/(?<=[，。；：！？])/).map(s=>s.trim()).filter(Boolean);const out=[];
+  parts.forEach(s=>{if(out.length&&out[out.length-1].replace(/[，。；：！？]/g,'').length<6)out[out.length-1]+=s;else out.push(s)});
+  const L=out.map(s=>s.replace(/[，。；：！？\s]/g,'').length),tot=L.reduce((a,b)=>a+b,0);let acc=0;
+  return out.map((s,i)=>{const a=sc.vo+sc.vodur*acc/tot;acc+=L[i];return{a,b:sc.vo+sc.vodur*acc/tot,s:s.replace(/[，。；：]$/,'')}})}
+const SUBS=[];TL.scenes.forEach(s=>SUBS.push(...chunks(s)));
+const fmt=s=>{HL.forEach(h=>s=s.split(h).join('\u0001'+h+'\u0002'));return s.replace(/\u0001/g,'<b>').replace(/\u0002/g,'</b>')};
+// ================= background =================
+const bg=document.getElementById('bg'),cx=bg.getContext('2d');const P=[];for(let i=0;i<160;i++)P.push({x:rnd(i)*W,y:rnd(i+500)*H,s:.5+rnd(i+900)*2.2,v:8+rnd(i+77)*30,ph:rnd(i+3)*6});
+function drawBg(t,id){
+  if(id==='hook'||id==='end'){const g=cx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#1c1530');g.addColorStop(1,'#0c0a14');cx.fillStyle=g;cx.fillRect(0,0,W,H);
+    if(id==='end'){cx.fillStyle=`rgba(0,0,0,${seg(t-TL.scenes[1].start,0,.9)})`;cx.fillRect(0,0,W,H)}return}
+  cx.fillStyle='#08060c';cx.fillRect(0,0,W,H);
+  const g1=cx.createRadialGradient(960+Math.sin(t*.4)*500,400+Math.cos(t*.3)*200,0,960,500,1200);g1.addColorStop(0,'rgba(255,140,40,.22)');g1.addColorStop(.5,'rgba(140,50,90,.12)');g1.addColorStop(1,'rgba(0,0,0,0)');cx.fillStyle=g1;cx.fillRect(0,0,W,H);
+  const g2=cx.createRadialGradient(1500+Math.cos(t*.5)*300,900,0,1500,900,900);g2.addColorStop(0,'rgba(255,90,120,.1)');g2.addColorStop(1,'rgba(0,0,0,0)');cx.fillStyle=g2;cx.fillRect(0,0,W,H);
+  cx.strokeStyle='rgba(255,180,100,0.045)';cx.lineWidth=1;for(let x=(t*20)%80;x<=W;x+=80){cx.beginPath();cx.moveTo(x,0);cx.lineTo(x,H);cx.stroke()}for(let y=0;y<=H;y+=80){cx.beginPath();cx.moveTo(0,y);cx.lineTo(W,y);cx.stroke()}
+  P.forEach(p=>{const y=((p.y-t*p.v)%H+H)%H;cx.fillStyle=`rgba(255,210,150,${.25+.45*Math.abs(Math.sin(t*1.5+p.ph))})`;cx.beginPath();cx.arc(p.x+Math.sin(t+p.ph)*10,y,p.s,0,7);cx.fill()});
+}
+// ================= build/render =================
+const root=document.getElementById('scenes');TL.scenes.forEach(sc=>{const d=el('div','scene','',root);sc.el=d;S[sc.id].init(d)});
+const sub=document.getElementById('sub'),flash=document.getElementById('flash'),hdr=document.getElementById('hdr'),host=document.getElementById('host'),bub=document.getElementById('bubble');
+const BIG=new Set(['launch','only']);
+window.renderAt=function(t,f){window.__wait=null;let cur=TL.scenes[0];TL.scenes.forEach(s=>{if(t>=s.start)cur=s});drawBg(t,cur.id);
+  TL.scenes.forEach(sc=>{const on=sc===cur;sc.el.style.display=on?'block':'none';if(!on)return;const lt=t-sc.start,d=sc.end-sc.start;S[sc.id].upd(sc.el,lt,d,f);
+    const noTr=sc.id==='end'||sc.id==='cta';const i=noTr?1:eoe(seg(lt,0,.25)),o=(sc.id==='hook'||sc.id==='effect')?0:eio(seg(lt,d-.15,d));
+    css(sc.el,{opacity:i*(1-o),transform:`scale(${lerp(1.1,1,i)*lerp(1,.95,o)})`,filter:(i<1||o>0)?`blur(${(1-i)*16+o*10}px)`:'none'});
+    flash.style.opacity=BIG.has(sc.id)?Math.max(0,.9*(1-seg(lt,0,.35))):sc.id==='cta'?0:Math.max(0,.18*(1-seg(lt,0,.12)));
+    const hit=BIG.has(sc.id)&&lt<.35;document.getElementById('stage').style.transform=hit?`translate(${(rnd(f)-.5)*22*(1-lt/.35)}px,${(rnd(f+1)-.5)*22*(1-lt/.35)}px)`:'none';
+    const H0=HOST[sc.id];if(H0){const q=lt-H0[0];const a=elastic(seg(q,0,.6)),o2=eio(seg(q,1.9,2.2));host.style.display=q>0&&o2<1?'block':'none';
+      css(host,{transform:`translateY(${(1-clamp(a))*220+o2*220}px) rotate(${Math.sin(lt*6)*4}deg)`});bub.textContent=H0[1];const b=back(seg(q,.25,.5));css(bub,{opacity:clamp(b),transform:`scale(${clamp(b)})`,transformOrigin:'100% 100%'})}else host.style.display='none';
+  });
+  hdr.style.opacity=['hook','end','launch','cta'].includes(cur.id)?0:1;
+  const s=SUBS.find(x=>t>=x.a-.05&&t<x.b+.12);if(s){if(sub.cur!==s){sub.innerHTML=fmt(s.s);sub.cur=s}const a=eoe(seg(t,s.a-.05,s.a+.08));css(sub,{opacity:a,transform:`translateY(${(1-a)*12}px)`})}else{sub.style.opacity=0;sub.cur=null}
+  return window.__wait;
+};
+const pre=[...new Set(STY.map(ST))].concat(['img/home.png','img/webtop.png']);pre.forEach(s=>{const i=new Image();i.src=s});
+window.ready=document.fonts.ready.then(()=>Promise.all([...document.images].map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r}))).then(()=>new Promise(r=>setTimeout(r,800))));
+</script></body></html>
