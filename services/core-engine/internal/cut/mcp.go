@@ -1,0 +1,549 @@
+package cut
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+// MCP（Model Context Protocol）服务：Streamable HTTP（POST /mcp）+ stdio 桥接。
+// 任何支持 MCP 的编程工具（Claude Code、Codex、Cursor、Trae、Cline…）都能直接操控花花剪辑。
+// 所有修改走与界面相同的 Op，实时出现在界面上（带光标动画），可撤销。
+
+const mcpProtocol = "2025-06-18"
+
+var mcpSupported = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
+
+type rpcReq struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type rpcErr struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type rpcResp struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcErr         `json:"error,omitempty"`
+}
+
+type mcpTool struct {
+	Name        string         `json:"name"`
+	Title       string         `json:"title,omitempty"`
+	Description string         `json:"description"`
+	InputSchema map[string]any `json:"inputSchema"`
+	run         func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error)
+}
+
+func obj(props map[string]any, required ...string) map[string]any {
+	s := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+func str(desc string) map[string]any  { return map[string]any{"type": "string", "description": desc} }
+func num(desc string) map[string]any  { return map[string]any{"type": "number", "description": desc} }
+func boo(desc string) map[string]any  { return map[string]any{"type": "boolean", "description": desc} }
+func intg(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
+func arr(item map[string]any, desc string) map[string]any {
+	return map[string]any{"type": "array", "items": item, "description": desc}
+}
+func anyObj(desc string) map[string]any { return map[string]any{"type": "object", "description": desc} }
+
+var projectIDProp = str("草稿 ID；不传则使用花花剪辑当前打开的草稿")
+
+// opTool 把一个时间线操作暴露为同名 MCP 工具。
+func opTool(name, title, desc string, props map[string]any, required ...string) mcpTool {
+	props["projectId"] = projectIDProp
+	return mcpTool{Name: name, Title: title, Description: desc, InputSchema: obj(props, required...),
+		run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+			var a map[string]json.RawMessage
+			_ = json.Unmarshal(args, &a)
+			pid := ""
+			if v, ok := a["projectId"]; ok {
+				_ = json.Unmarshal(v, &pid)
+				delete(a, "projectId")
+			}
+			clean, _ := json.Marshal(a)
+			p, res, err := e.Do(pid, Actor{Kind: "mcp", Name: client, Color: "#22D3EE"}, title, []Op{{Type: name, Args: clean}})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"ok": true, "result": res[0], "rev": p.Rev, "durationUs": p.DurationUs()}, nil
+		}}
+}
+
+var styleSchema = anyObj("文字样式 {size(相对画布高, 0.055 常规), color, stroke, strokeWidth, background, bold, align, animation(pop|typewriter|fade|bounce|karaoke), highlight}")
+
+func mcpTools() []mcpTool {
+	us := func(d string) map[string]any { return intg(d + "（微秒，1 秒 = 1000000）") }
+	tools := []mcpTool{
+		{Name: "get_editor_info", Title: "软件信息", Description: "花花剪辑版本、当前打开的草稿、时间单位与可用操作说明。先调用它。",
+			InputSchema: obj(map[string]any{}),
+			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
+				return map[string]any{
+					"app": "花花剪辑 HuahuaCut", "version": e.Version, "activeProjectId": e.Active(), "timeUnit": "microseconds",
+					"tracks": "文本轨在主轨上方；主轨（main=true）磁吸，删除自动补位；其它轨道重叠时自动新建轨道",
+					"workflow": "小改动直接调用操作工具；多步剪辑用 submit_edit_plan 提交计划，用户在界面点「执行」后多光标执行并整组可撤销",
+					"ops": OpTypes, "settings": e.GetSettings(), "ffmpeg": e.FFmpeg.Available,
+				}, nil
+			}},
+		{Name: "list_projects", Title: "草稿列表", Description: "列出全部草稿（按最近修改排序）。", InputSchema: obj(map[string]any{}),
+			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
+				return map[string]any{"projects": e.ListProjects(), "activeProjectId": e.Active()}, nil
+			}},
+		{Name: "create_project", Title: "新建草稿", Description: "新建草稿并在花花剪辑中打开。",
+			InputSchema: obj(map[string]any{"name": str("草稿名"), "ratio": str("画幅 9:16 | 16:9 | 1:1 | 4:3 | 3:4 | 21:9，默认 9:16")}),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct{ Name, Ratio string }](args)
+				p, err := e.CreateProject(a.Name, a.Ratio)
+				if err != nil {
+					return nil, err
+				}
+				_ = e.SetActive(p.ID)
+				e.Hub.Publish(Event{Type: "open", ProjectID: p.ID})
+				return p, nil
+			}},
+		{Name: "open_project", Title: "打开草稿", Description: "在花花剪辑界面中打开草稿，之后不传 projectId 的工具都作用于它。",
+			InputSchema: obj(map[string]any{"projectId": str("草稿 ID")}, "projectId"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					ProjectID string `json:"projectId"`
+				}](args)
+				if err := e.SetActive(a.ProjectID); err != nil {
+					return nil, err
+				}
+				e.Hub.Publish(Event{Type: "open", ProjectID: a.ProjectID})
+				return map[string]any{"ok": true}, nil
+			}},
+		{Name: "get_project", Title: "读取时间线", Description: "读取草稿完整状态：素材、轨道、片段（含 ID 与时间）、标记点。",
+			InputSchema: obj(map[string]any{"projectId": projectIDProp}),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					ProjectID string `json:"projectId"`
+				}](args)
+				p, err := e.GetProject(a.ProjectID)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"project": p, "durationUs": p.DurationUs(), "history": e.HistoryInfo(p.ID)}, nil
+			}},
+		{Name: "import_media", Title: "导入素材", Description: "按本机绝对路径导入视频 / 音频 / 图片（文件夹会展开一层）。只进素材库，不进时间线。",
+			InputSchema: obj(map[string]any{"paths": arr(str("路径"), "文件或文件夹的绝对路径"), "projectId": projectIDProp}, "paths"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					Paths     []string `json:"paths"`
+					ProjectID string   `json:"projectId"`
+				}](args)
+				_, added, fails, err := e.ImportPaths(ctx, a.ProjectID, Actor{Kind: "mcp", Name: client}, a.Paths)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"imported": added, "failed": fails}, nil
+			}},
+		{Name: "get_frame", Title: "看画面", Description: "取某个素材在指定时间的画面（JPEG 图片），用于判断镜头内容。",
+			InputSchema: obj(map[string]any{"mediaId": str("素材 ID"), "atUs": us("素材内时间"), "projectId": projectIDProp}, "mediaId"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					MediaID   string `json:"mediaId"`
+					AtUs      int64  `json:"atUs"`
+					ProjectID string `json:"projectId"`
+				}](args)
+				path, err := e.Thumbnail(ctx, e.resolveIDSafe(a.ProjectID), a.MediaID, a.AtUs, 360)
+				if err != nil {
+					return nil, err
+				}
+				b, err := os.ReadFile(path)
+				if err != nil {
+					return nil, err
+				}
+				mime := "image/jpeg"
+				if strings.HasSuffix(strings.ToLower(path), ".png") {
+					mime = "image/png"
+				}
+				return imageContent{Data: base64.StdEncoding.EncodeToString(b), MIME: mime}, nil
+			}},
+
+		opTool("add_clip", "放入素材", "把素材放到时间线。不传 trackId：视频/图片进主轨末尾（磁吸），音频进音频轨。",
+			map[string]any{"mediaId": str("素材 ID"), "trackId": str("目标轨道 ID"), "startUs": us("时间线起点；主轨上表示插入位置"), "inUs": us("素材入点"), "durationUs": us("长度；图片默认 3 秒"), "asAudio": boo("只取视频的声音")}, "mediaId"),
+		opTool("add_text", "添加文本", "在文本轨添加一段文字。",
+			map[string]any{"text": str("文字内容"), "startUs": us("起点"), "durationUs": us("时长，默认 3 秒"), "y": num("垂直位置 -1(底)..1(顶)，默认 -0.45"), "style": styleSchema, "trackId": str("文本轨 ID")}, "text"),
+		opTool("set_captions", "写入字幕", "批量写入字幕到「字幕」轨。",
+			map[string]any{"cues": arr(obj(map[string]any{"startUs": us("起点"), "durationUs": us("时长"), "text": str("字幕")}, "startUs", "durationUs", "text"), "字幕条"), "style": styleSchema, "replace": boo("先清空原字幕")}, "cues"),
+		opTool("add_solid", "添加色块", "添加纯色画面（黑场、转场垫底）。",
+			map[string]any{"color": str("#RRGGBB"), "startUs": us("起点；不传则主轨末尾"), "durationUs": us("时长"), "trackId": str("轨道 ID")}),
+		opTool("add_track", "新建轨道", "新建轨道。", map[string]any{"kind": str("video | audio | text"), "name": str("轨道名")}, "kind"),
+		opTool("set_track", "轨道设置", "轨道静音 / 锁定 / 隐藏 / 重命名。",
+			map[string]any{"trackId": str("轨道 ID"), "name": str("名称"), "muted": boo("静音"), "locked": boo("锁定"), "hidden": boo("隐藏")}, "trackId"),
+		opTool("move_clip", "移动片段", "移动片段到新起点 / 其它轨道。主轨上移动 = 调整顺序。",
+			map[string]any{"clipId": str("片段 ID"), "startUs": us("新起点"), "trackId": str("目标轨道 ID")}, "clipId", "startUs"),
+		opTool("trim_clip", "修剪", "把片段左边或右边拉到时间线上的某个位置。",
+			map[string]any{"clipId": str("片段 ID"), "side": str("left | right"), "toUs": us("新边界（时间线时间）")}, "clipId", "side", "toUs"),
+		opTool("split_clip", "分割", "在时间线某点分割。传 clipId 只切该片段；传 trackId 只切该轨；都不传则切所有轨上该点的片段。",
+			map[string]any{"atUs": us("分割点"), "clipId": str("片段 ID"), "trackId": str("轨道 ID")}, "atUs"),
+		opTool("delete_clips", "删除", "删除片段。主轨自动补位；ripple=true 时其它轨也向前补位。",
+			map[string]any{"clipIds": arr(str("片段 ID"), "要删除的片段"), "ripple": boo("波纹删除")}, "clipIds"),
+		opTool("duplicate_clip", "复制片段", "复制片段并放在它后面。", map[string]any{"clipId": str("片段 ID")}, "clipId"),
+		opTool("freeze_frame", "定格", "在片段某点插入定格画面。",
+			map[string]any{"clipId": str("片段 ID"), "atUs": us("定格点（时间线时间）"), "durationUs": us("定格时长，默认 3 秒")}, "clipId"),
+		opTool("set_clip", "片段属性", "修改片段属性。patch 可含：speed(0.1-100)、reversed、volume(1=原声)、fadeInUs、fadeOutUs、"+
+			"transform{x,y,scale,rotation,opacity,flipX}、grade{look,intensity,exposure,contrast,saturation,temperature,tint,highlights,shadows}、"+
+			"effects[]、ramp{startSpeed,midSpeed,endSpeed}、transitionIn{kind: dissolve|fade_black|wipe_left|wipe_right|zoom|flash|glitch, durationUs}、"+
+			"text、style、color、keyframes[{atUs,property,value,ease}]、name。",
+			map[string]any{"clipId": str("片段 ID"), "patch": anyObj("要修改的字段")}, "clipId", "patch"),
+		opTool("set_project", "草稿设置", "修改草稿名、画幅、帧率。", map[string]any{"name": str("名称"), "ratio": str("画幅"), "fps": intg("24|25|30|50|60")}),
+		opTool("add_marker", "标记点", "在时间线上加标记点。", map[string]any{"atUs": us("位置"), "label": str("说明"), "color": str("颜色")}, "atUs"),
+		opTool("delete_markers", "删除标记", "删除标记点。", map[string]any{"markerIds": arr(str("标记 ID"), "")}, "markerIds"),
+
+		{Name: "batch_edit", Title: "批量操作", Description: "一次提交多个操作（立即执行、原子、作为一个撤销步骤）。ops: [{type, args}]，type 取 get_editor_info 返回的 ops。",
+			InputSchema: obj(map[string]any{"label": str("撤销记录名"), "ops": arr(obj(map[string]any{"type": str("操作"), "args": anyObj("参数")}, "type"), "操作列表"), "projectId": projectIDProp}, "ops"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					Label     string `json:"label"`
+					Ops       []Op   `json:"ops"`
+					ProjectID string `json:"projectId"`
+				}](args)
+				p, res, err := e.Do(a.ProjectID, Actor{Kind: "mcp", Name: client, Color: "#22D3EE"}, a.Label, a.Ops)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"ok": true, "results": res, "rev": p.Rev}, nil
+			}},
+		{Name: "submit_edit_plan", Title: "提交剪辑计划", Description: "提交多步剪辑计划。界面弹出计划卡，用户点「执行」后多个光标按依赖并行执行，整组可一次撤销。" +
+			"步骤可设 ref，后续步骤 args 里用 \"$ref\" 引用它产生的第一个片段 ID，\"$ref#1\" 第二个，\"$ref.track\" 轨道 ID；引用会自动成为依赖。dependsOn 为之前步骤的下标（0 起）。" +
+			"提交后用 get_edit_plan_status 轮询结果。",
+			InputSchema: obj(map[string]any{
+				"title": str("计划标题"), "summary": str("一句话说明"), "projectId": projectIDProp,
+				"steps": arr(obj(map[string]any{"label": str("步骤名（显示在光标旁）"), "group": str("镜头 | 字幕 | 音频 | 调色 | 包装"), "ref": str("引用名"),
+					"op": obj(map[string]any{"type": str("操作"), "args": anyObj("参数")}, "type"), "dependsOn": arr(intg("下标"), "依赖")}, "label", "op"), "步骤"),
+			}, "title", "steps"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					Title     string      `json:"title"`
+					Summary   string      `json:"summary"`
+					ProjectID string      `json:"projectId"`
+					Steps     []*PlanStep `json:"steps"`
+				}](args)
+				p, err := e.SubmitPlan(a.ProjectID, client, a.Title, a.Summary, a.Steps)
+				if err != nil {
+					return nil, err
+				}
+				hint := "已显示在花花剪辑中，等待用户点「执行」"
+				if p.Status != "pending" {
+					hint = "已开始执行"
+				}
+				return map[string]any{"planId": p.ID, "status": p.Status, "hint": hint}, nil
+			}},
+		{Name: "get_edit_plan_status", Title: "计划进度", Description: "查询剪辑计划状态与每一步结果。",
+			InputSchema: obj(map[string]any{"planId": str("计划 ID"), "waitMs": intg("最多等待毫秒数（0-60000），等计划结束或状态变化")}, "planId"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					PlanID string `json:"planId"`
+					WaitMs int    `json:"waitMs"`
+				}](args)
+				if a.WaitMs > 60000 {
+					a.WaitMs = 60000
+				}
+				deadline := time.Now().Add(time.Duration(a.WaitMs) * time.Millisecond)
+				first, err := e.GetPlan(a.PlanID)
+				if err != nil {
+					return nil, err
+				}
+				for time.Now().Before(deadline) {
+					p, _ := e.GetPlan(a.PlanID)
+					if p != nil && (p.Status == "done" || p.Status == "failed" || p.Status == "discarded" || p.Status != first.Status) {
+						return p, nil
+					}
+					select {
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					case <-time.After(300 * time.Millisecond):
+					}
+				}
+				return e.GetPlan(a.PlanID)
+			}},
+		{Name: "discard_edit_plan", Title: "放弃计划", Description: "放弃一个还没执行的计划。", InputSchema: obj(map[string]any{"planId": str("计划 ID")}, "planId"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					PlanID string `json:"planId"`
+				}](args)
+				return map[string]any{"ok": true}, e.DiscardPlan(a.PlanID)
+			}},
+		{Name: "undo", Title: "撤销", Description: "撤销上一步。", InputSchema: obj(map[string]any{"projectId": projectIDProp}),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					ProjectID string `json:"projectId"`
+				}](args)
+				_, label, err := e.Undo(a.ProjectID, Actor{Kind: "mcp", Name: client})
+				return map[string]any{"undone": label}, err
+			}},
+		{Name: "redo", Title: "重做", Description: "重做。", InputSchema: obj(map[string]any{"projectId": projectIDProp}),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					ProjectID string `json:"projectId"`
+				}](args)
+				_, label, err := e.Redo(a.ProjectID, Actor{Kind: "mcp", Name: client})
+				return map[string]any{"redone": label}, err
+			}},
+		{Name: "list_ai_services", Title: "AI 能力", Description: "列出花花剪辑可用的 AI 能力与服务（配音、识别字幕、文稿匹配、剪口播、镜头分割、调色…）。",
+			InputSchema: obj(map[string]any{}),
+			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
+				return e.AI.Catalog(false), nil
+			}},
+		{Name: "run_ai_task", Title: "运行 AI", Description: "运行 AI 能力。serviceId 不传用默认服务。剪辑类能力（autocut / scenes）会生成剪辑计划。返回任务 ID，用 get_ai_task 查询。",
+			InputSchema: obj(map[string]any{"capability": str("能力 ID"), "serviceId": str("服务 ID"), "input": anyObj("输入，如 {clipIds:[...]}"), "projectId": projectIDProp}, "capability"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					Capability string          `json:"capability"`
+					ServiceID  string          `json:"serviceId"`
+					Input      json.RawMessage `json:"input"`
+					ProjectID  string          `json:"projectId"`
+				}](args)
+				return e.AI.StartTask(a.ProjectID, a.Capability, a.ServiceID, a.Input)
+			}},
+		{Name: "get_ai_task", Title: "AI 进度", Description: "查询 AI 任务。", InputSchema: obj(map[string]any{"taskId": str("任务 ID")}, "taskId"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					TaskID string `json:"taskId"`
+				}](args)
+				return e.AI.Task(a.TaskID)
+			}},
+	}
+	return tools
+}
+
+type imageContent struct {
+	Data string
+	MIME string
+}
+
+// MCPServer 处理 JSON-RPC。
+type MCPServer struct {
+	e        *Engine
+	tools    []mcpTool
+	index    map[string]*mcpTool
+	mu       sync.Mutex
+	sessions map[string]string // Mcp-Session-Id → 客户端名
+}
+
+func NewMCPServer(e *Engine) *MCPServer {
+	s := &MCPServer{e: e, tools: mcpTools(), index: map[string]*mcpTool{}, sessions: map[string]string{}}
+	for i := range s.tools {
+		s.index[s.tools[i].Name] = &s.tools[i]
+	}
+	return s
+}
+
+func (s *MCPServer) ToolNames() []string {
+	out := make([]string, len(s.tools))
+	for i, t := range s.tools {
+		out[i] = t.Name
+	}
+	return out
+}
+
+// Handle 处理一条 JSON-RPC 消息；通知返回 nil。
+func (s *MCPServer) Handle(ctx context.Context, client string, req rpcReq) *rpcResp {
+	isNotify := len(req.ID) == 0 || string(req.ID) == "null"
+	ok := func(v any) *rpcResp { return &rpcResp{JSONRPC: "2.0", ID: req.ID, Result: v} }
+	fail := func(code int, msg string) *rpcResp {
+		return &rpcResp{JSONRPC: "2.0", ID: req.ID, Error: &rpcErr{Code: code, Message: msg}}
+	}
+	switch req.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+			ClientInfo      struct {
+				Name string `json:"name"`
+			} `json:"clientInfo"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		ver := mcpProtocol
+		for _, v := range mcpSupported {
+			if v == p.ProtocolVersion {
+				ver = v
+			}
+		}
+		if p.ClientInfo.Name != "" {
+			s.e.Hub.Publish(Event{Type: "mcp.client", Data: map[string]any{"name": p.ClientInfo.Name}})
+		}
+		return ok(map[string]any{
+			"protocolVersion": ver,
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"serverInfo":      map[string]any{"name": "huahua-cut", "title": "花花剪辑", "version": s.e.Version},
+			"instructions":    "花花剪辑本机剪辑软件。先 get_editor_info / get_project 了解时间线；时间单位微秒。多步剪辑优先 submit_edit_plan，用户确认后多光标执行。",
+		})
+	case "notifications/initialized", "notifications/cancelled":
+		return nil
+	case "ping":
+		return ok(map[string]any{})
+	case "tools/list":
+		list := make([]map[string]any, 0, len(s.tools))
+		for _, t := range s.tools {
+			list = append(list, map[string]any{"name": t.Name, "title": t.Title, "description": t.Description, "inputSchema": t.InputSchema})
+		}
+		return ok(map[string]any{"tools": list})
+	case "tools/call":
+		var p struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return fail(-32602, "参数错误")
+		}
+		t, found := s.index[p.Name]
+		if !found {
+			return fail(-32602, "未知工具: "+p.Name)
+		}
+		if len(p.Arguments) == 0 {
+			p.Arguments = json.RawMessage("{}")
+		}
+		s.e.Hub.Publish(Event{Type: "mcp.call", Data: map[string]any{"client": client, "tool": p.Name}})
+		out, err := t.run(ctx, s.e, client, p.Arguments)
+		if err != nil {
+			return ok(map[string]any{"content": []map[string]any{{"type": "text", "text": "错误：" + err.Error()}}, "isError": true})
+		}
+		if img, isImg := out.(imageContent); isImg {
+			return ok(map[string]any{"content": []map[string]any{{"type": "image", "data": img.Data, "mimeType": img.MIME}}})
+		}
+		b, _ := json.Marshal(out)
+		res := map[string]any{"content": []map[string]any{{"type": "text", "text": string(b)}}}
+		var structured map[string]any
+		if json.Unmarshal(b, &structured) == nil {
+			res["structuredContent"] = structured
+		}
+		return ok(res)
+	}
+	if isNotify {
+		return nil
+	}
+	return fail(-32601, "未知方法: "+req.Method)
+}
+
+// ServeHTTP 实现 Streamable HTTP 传输（单次 JSON 响应，不需要服务器主动推流）。
+func (s *MCPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodPost:
+	case http.MethodDelete:
+		w.WriteHeader(http.StatusNoContent)
+		return
+	default:
+		w.Header().Set("Allow", "POST, DELETE")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+	if err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	sid := r.Header.Get("Mcp-Session-Id")
+	if sid == "" {
+		sid = newID("mcp")
+	}
+	w.Header().Set("Mcp-Session-Id", sid)
+	s.mu.Lock()
+	client := s.sessions[sid]
+	s.mu.Unlock()
+	if client == "" {
+		client = r.Header.Get("X-Client-Name")
+	}
+	if client == "" {
+		client = "MCP"
+	}
+	remember := func(name string) {
+		if name != "" && name != client {
+			s.mu.Lock()
+			if len(s.sessions) > 1000 {
+				s.sessions = map[string]string{}
+			}
+			s.sessions[sid] = name
+			s.mu.Unlock()
+		}
+	}
+	trimmed := strings.TrimSpace(string(body))
+	var out any
+	if strings.HasPrefix(trimmed, "[") {
+		var reqs []rpcReq
+		if err := json.Unmarshal(body, &reqs); err != nil {
+			writeJSON(w, 400, rpcResp{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcErr{-32700, "解析失败"}})
+			return
+		}
+		var resps []*rpcResp
+		for _, rq := range reqs {
+			name := clientName(rq, client)
+			remember(name)
+			if rp := s.Handle(r.Context(), name, rq); rp != nil {
+				resps = append(resps, rp)
+			}
+		}
+		if len(resps) == 0 {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		out = resps
+	} else {
+		var rq rpcReq
+		if err := json.Unmarshal(body, &rq); err != nil {
+			writeJSON(w, 400, rpcResp{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcErr{-32700, "解析失败"}})
+			return
+		}
+		name := clientName(rq, client)
+		remember(name)
+		rp := s.Handle(r.Context(), name, rq)
+		if rp == nil {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		out = rp
+	}
+	writeJSON(w, 200, out)
+}
+
+func clientName(rq rpcReq, fallback string) string {
+	if rq.Method == "initialize" {
+		var p struct {
+			ClientInfo struct {
+				Name string `json:"name"`
+			} `json:"clientInfo"`
+		}
+		if json.Unmarshal(rq.Params, &p) == nil && p.ClientInfo.Name != "" {
+			return p.ClientInfo.Name
+		}
+	}
+	return fallback
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// ErrNoEngine：stdio 桥接找不到正在运行的花花剪辑。
+var ErrNoEngine = errors.New("花花剪辑没有运行：请先打开花花剪辑")
+
+// EngineInfo 写在数据目录的 engine.json，供 stdio 桥接和外部工具发现本机地址。
+type EngineInfo struct {
+	URL   string `json:"url"`
+	Token string `json:"token"`
+	PID   int    `json:"pid"`
+}
+
+func (i EngineInfo) MCPURL() string { return fmt.Sprintf("%s/mcp", i.URL) }

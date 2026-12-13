@@ -1,0 +1,230 @@
+package cut
+
+import (
+	"context"
+	"crypto/sha1"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"huahua-toolbox/core-engine/internal/editing"
+)
+
+type ImportFailure struct {
+	Path  string `json:"path"`
+	Error string `json:"error"`
+}
+
+// ImportPaths 探测文件（文件夹会展开一层），登记为草稿素材。
+func (e *Engine) ImportPaths(ctx context.Context, projectID string, actor Actor, paths []string) (*Project, []*Media, []ImportFailure, error) {
+	var files []string
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			continue
+		}
+		st, err := os.Stat(abs)
+		if err != nil {
+			files = append(files, abs) // 交给探测报错
+			continue
+		}
+		if st.IsDir() {
+			ents, _ := os.ReadDir(abs)
+			for _, ent := range ents {
+				if !ent.IsDir() {
+					files = append(files, filepath.Join(abs, ent.Name()))
+				}
+			}
+			continue
+		}
+		files = append(files, abs)
+	}
+	if len(files) == 0 {
+		return nil, nil, nil, errors.New("没有可导入的文件")
+	}
+	var added []*Media
+	var fails []ImportFailure
+	for _, f := range files {
+		m, err := e.probe(ctx, f)
+		if err != nil {
+			fails = append(fails, ImportFailure{Path: f, Error: err.Error()})
+			continue
+		}
+		added = append(added, m)
+	}
+	if len(added) == 0 {
+		return nil, nil, fails, errors.New("全部文件导入失败")
+	}
+	p, err := e.AddMedia(projectID, actor, added)
+	if err != nil {
+		return nil, nil, fails, err
+	}
+	if p.Cover == "" {
+		for _, m := range added {
+			if m.Kind == "video" || m.Kind == "image" {
+				e.SetCover(p.ID, m.ID)
+				p.Cover = m.ID
+				break
+			}
+		}
+	}
+	return p, added, fails, nil
+}
+
+func (e *Engine) probe(ctx context.Context, path string) (*Media, error) {
+	tc := e.FFmpeg
+	if !tc.Available {
+		tc = editing.DiscoverFFmpeg(e.DataDir)
+		e.FFmpeg = tc
+	}
+	if !tc.Available {
+		return nil, errors.New("未找到 FFmpeg，无法识别素材")
+	}
+	pm, err := editing.ProbeMediaFile(ctx, tc, path)
+	if err != nil {
+		return nil, err
+	}
+	return &Media{ID: newID("m"), Name: pm.Name, Path: path, Kind: pm.Kind, DurationUs: pm.DurationUs, Width: pm.Width, Height: pm.Height, HasAudio: pm.HasAudio, Source: "local"}, nil
+}
+
+func (e *Engine) cacheDir(projectID string) string {
+	return filepath.Join(e.ProjectDir(projectID), "cache")
+}
+
+func (e *Engine) mediaFor(projectID, mediaID string) (*Media, error) {
+	p, err := e.GetProject(projectID)
+	if err != nil {
+		return nil, err
+	}
+	m := p.FindMedia(mediaID)
+	if m == nil {
+		return nil, errors.New("素材不存在")
+	}
+	return m, nil
+}
+
+func cacheKey(parts ...string) string {
+	h := sha1.Sum([]byte(strings.Join(parts, "|")))
+	return hex.EncodeToString(h[:8])
+}
+
+// Thumbnail 抽取 atUs 处的画面（jpg，按高度缩放），带磁盘缓存。
+func (e *Engine) Thumbnail(ctx context.Context, projectID, mediaID string, atUs int64, height int) (string, error) {
+	m, err := e.mediaFor(projectID, mediaID)
+	if err != nil {
+		return "", err
+	}
+	if m.Kind == "image" {
+		return m.Path, nil
+	}
+	if m.Kind != "video" {
+		return "", errors.New("音频没有画面")
+	}
+	if height <= 0 || height > 1080 {
+		height = 180
+	}
+	if atUs < 0 || atUs >= m.DurationUs {
+		atUs = 0
+	}
+	// 量化到 0.25 秒，提高缓存命中
+	atUs = atUs / (Second / 4) * (Second / 4)
+	out := filepath.Join(e.cacheDir(projectID), "thumb", cacheKey(m.Path, fmt.Sprint(atUs), fmt.Sprint(height))+".jpg")
+	if _, err := os.Stat(out); err == nil {
+		return out, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, e.FFmpeg.FFmpegPath, "-hide_banner", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", float64(atUs)/1e6), "-i", m.Path,
+		"-frames:v", "1", "-vf", fmt.Sprintf("scale=-2:%d", height), "-q:v", "4", "-y", out)
+	hideWindow(cmd)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("抽帧失败: %s", strings.TrimSpace(string(b)))
+	}
+	return out, nil
+}
+
+// Waveform 返回归一化峰值（0..1），每秒 peaksPerSec 个点，缓存到磁盘。
+func (e *Engine) Waveform(ctx context.Context, projectID, mediaID string, peaksPerSec int) ([]float32, error) {
+	m, err := e.mediaFor(projectID, mediaID)
+	if err != nil {
+		return nil, err
+	}
+	if m.Kind == "image" || (m.Kind == "video" && !m.HasAudio) {
+		return []float32{}, nil
+	}
+	if peaksPerSec <= 0 || peaksPerSec > 100 {
+		peaksPerSec = 50
+	}
+	out := filepath.Join(e.cacheDir(projectID), "wave", cacheKey(m.Path, fmt.Sprint(peaksPerSec))+".f32")
+	if b, err := os.ReadFile(out); err == nil && len(b)%4 == 0 {
+		return bytesToF32(b), nil
+	}
+	const rate = 8000
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, e.FFmpeg.FFmpegPath, "-hide_banner", "-loglevel", "error", "-i", m.Path, "-vn", "-ac", "1", "-ar", fmt.Sprint(rate), "-f", "s16le", "-")
+	hideWindow(cmd)
+	raw, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("提取波形失败: %w", err)
+	}
+	win := rate / peaksPerSec
+	n := len(raw) / 2
+	peaks := make([]float32, 0, n/win+1)
+	var mx float64
+	for i := 0; i < n; i += win {
+		end := i + win
+		if end > n {
+			end = n
+		}
+		var pk float64
+		for j := i; j < end; j++ {
+			v := math.Abs(float64(int16(binary.LittleEndian.Uint16(raw[j*2:]))) / 32768)
+			if v > pk {
+				pk = v
+			}
+		}
+		if pk > mx {
+			mx = pk
+		}
+		peaks = append(peaks, float32(pk))
+	}
+	if mx > 0 {
+		for i := range peaks {
+			peaks[i] = float32(float64(peaks[i]) / mx)
+		}
+	}
+	_ = os.MkdirAll(filepath.Dir(out), 0o755)
+	_ = os.WriteFile(out, f32ToBytes(peaks), 0o644)
+	return peaks, nil
+}
+
+func f32ToBytes(v []float32) []byte {
+	b := make([]byte, len(v)*4)
+	for i, f := range v {
+		binary.LittleEndian.PutUint32(b[i*4:], math.Float32bits(f))
+	}
+	return b
+}
+
+func bytesToF32(b []byte) []float32 {
+	v := make([]float32, len(b)/4)
+	for i := range v {
+		v[i] = math.Float32frombits(binary.LittleEndian.Uint32(b[i*4:]))
+	}
+	return v
+}

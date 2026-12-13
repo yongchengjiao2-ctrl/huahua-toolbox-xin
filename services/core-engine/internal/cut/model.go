@@ -1,0 +1,261 @@
+// Package cut 是花花剪辑（HuahuaCut）独立软件的本机引擎：
+// 工程 / 草稿、素材、时间线编辑操作、撤销重做、事件广播、MCP 服务与 AI 服务路由。
+//
+// 时间单位统一为微秒（int64），与剪映草稿一致，导出剪映草稿时无需换算。
+package cut
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"time"
+)
+
+const Second int64 = 1_000_000
+
+type TrackKind string
+
+const (
+	TrackVideo TrackKind = "video"
+	TrackAudio TrackKind = "audio"
+	TrackText  TrackKind = "text"
+)
+
+// Project 是一个剪辑草稿的完整状态。
+type Project struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Ratio     string    `json:"ratio"`
+	Width     int       `json:"width"`
+	Height    int       `json:"height"`
+	FPS       int       `json:"fps"`
+	Cover     string    `json:"cover,omitempty"`
+	Rev       int64     `json:"rev"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	Media     []*Media  `json:"media"`
+	Tracks    []*Track  `json:"tracks"`
+	Markers   []*Marker `json:"markers"`
+}
+
+type Media struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	Kind       string `json:"kind"` // video | audio | image
+	DurationUs int64  `json:"durationUs"`
+	Width      int    `json:"width,omitempty"`
+	Height     int    `json:"height,omitempty"`
+	HasAudio   bool   `json:"hasAudio"`
+	Source     string `json:"source,omitempty"` // local | ai | library
+	Note       string `json:"note,omitempty"`
+}
+
+type Track struct {
+	ID     string    `json:"id"`
+	Kind   TrackKind `json:"kind"`
+	Name   string    `json:"name"`
+	Main   bool      `json:"main,omitempty"`
+	Muted  bool      `json:"muted,omitempty"`
+	Locked bool      `json:"locked,omitempty"`
+	Hidden bool      `json:"hidden,omitempty"`
+	Clips  []*Clip   `json:"clips"`
+}
+
+type Transform struct {
+	X        float64 `json:"x"`        // 画面中心偏移，-1..1（相对画布半宽）
+	Y        float64 `json:"y"`        // -1..1
+	Scale    float64 `json:"scale"`    // 1 = 适配画布
+	Rotation float64 `json:"rotation"` // 角度
+	Opacity  float64 `json:"opacity"`  // 0..1
+	FlipX    bool    `json:"flipX,omitempty"`
+}
+
+type Grade struct {
+	Look        string  `json:"look,omitempty"` // 内置滤镜名或 LUT 名
+	Intensity   float64 `json:"intensity"`      // 0..1
+	Exposure    float64 `json:"exposure"`       // -1..1
+	Contrast    float64 `json:"contrast"`
+	Saturation  float64 `json:"saturation"`
+	Temperature float64 `json:"temperature"`
+	Tint        float64 `json:"tint"`
+	Highlights  float64 `json:"highlights"`
+	Shadows     float64 `json:"shadows"`
+}
+
+type Transition struct {
+	Kind       string `json:"kind"` // dissolve | fade_black | wipe_left | wipe_right | zoom | flash | glitch
+	DurationUs int64  `json:"durationUs"`
+}
+
+type SpeedRamp struct {
+	StartSpeed float64 `json:"startSpeed"`
+	MidSpeed   float64 `json:"midSpeed"`
+	EndSpeed   float64 `json:"endSpeed"`
+}
+
+type TextStyle struct {
+	Font       string  `json:"font,omitempty"`
+	Size       float64 `json:"size"` // 相对画布高度的比例，0.05 ≈ 常规字幕
+	Color      string  `json:"color"`
+	Stroke     string  `json:"stroke,omitempty"`
+	StrokeW    float64 `json:"strokeWidth,omitempty"`
+	Background string  `json:"background,omitempty"`
+	Bold       bool    `json:"bold,omitempty"`
+	Align      string  `json:"align,omitempty"`     // left | center | right
+	Animation  string  `json:"animation,omitempty"` // pop | typewriter | fade | bounce | karaoke
+	Highlight  string  `json:"highlight,omitempty"` // 逐字高亮色
+}
+
+type Keyframe struct {
+	AtUs     int64   `json:"atUs"` // 相对片段起点
+	Property string  `json:"property"`
+	Value    float64 `json:"value"`
+	Ease     string  `json:"ease,omitempty"`
+}
+
+// Clip 是时间线上的一个片段。视频 / 音频片段引用素材，文本片段自带内容。
+type Clip struct {
+	ID         string      `json:"id"`
+	MediaID    string      `json:"mediaId,omitempty"`
+	Kind       string      `json:"kind"` // video | image | audio | text | caption | solid
+	Name       string      `json:"name,omitempty"`
+	StartUs    int64       `json:"startUs"`    // 在时间线上的起点
+	InUs       int64       `json:"inUs"`       // 素材入点
+	DurationUs int64       `json:"durationUs"` // 在时间线上的长度
+	Speed      float64     `json:"speed"`
+	Reversed   bool        `json:"reversed,omitempty"`
+	Volume     float64     `json:"volume"` // 1 = 原声
+	FadeInUs   int64       `json:"fadeInUs,omitempty"`
+	FadeOutUs  int64       `json:"fadeOutUs,omitempty"`
+	Transform  Transform   `json:"transform"`
+	Grade      *Grade      `json:"grade,omitempty"`
+	Effects    []string    `json:"effects,omitempty"`
+	Ramp       *SpeedRamp  `json:"ramp,omitempty"`
+	Transition *Transition `json:"transitionIn,omitempty"`
+	Text       string      `json:"text,omitempty"`
+	Style      *TextStyle  `json:"style,omitempty"`
+	Color      string      `json:"color,omitempty"` // solid 色块
+	Keyframes  []Keyframe  `json:"keyframes,omitempty"`
+	LinkedTo   string      `json:"linkedTo,omitempty"` // 字幕 ↔ 对白片段
+}
+
+func (c *Clip) EndUs() int64 { return c.StartUs + c.DurationUs }
+
+type Marker struct {
+	ID    string `json:"id"`
+	AtUs  int64  `json:"atUs"`
+	Label string `json:"label,omitempty"`
+	Color string `json:"color,omitempty"`
+}
+
+// ProjectSummary 用于首页草稿网格。
+type ProjectSummary struct {
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	Ratio      string    `json:"ratio"`
+	Cover      string    `json:"cover,omitempty"`
+	DurationUs int64     `json:"durationUs"`
+	ClipCount  int       `json:"clipCount"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+}
+
+func (p *Project) Summary() ProjectSummary {
+	n := 0
+	for _, t := range p.Tracks {
+		n += len(t.Clips)
+	}
+	return ProjectSummary{ID: p.ID, Name: p.Name, Ratio: p.Ratio, Cover: p.Cover, DurationUs: p.DurationUs(), ClipCount: n, UpdatedAt: p.UpdatedAt}
+}
+
+func (p *Project) DurationUs() int64 {
+	var end int64
+	for _, t := range p.Tracks {
+		for _, c := range t.Clips {
+			if e := c.EndUs(); e > end {
+				end = e
+			}
+		}
+	}
+	return end
+}
+
+func (p *Project) FindTrack(id string) *Track {
+	for _, t := range p.Tracks {
+		if t.ID == id {
+			return t
+		}
+	}
+	return nil
+}
+
+func (p *Project) FindClip(id string) (*Track, int, *Clip) {
+	for _, t := range p.Tracks {
+		for i, c := range t.Clips {
+			if c.ID == id {
+				return t, i, c
+			}
+		}
+	}
+	return nil, -1, nil
+}
+
+func (p *Project) FindMedia(id string) *Media {
+	for _, m := range p.Media {
+		if m.ID == id {
+			return m
+		}
+	}
+	return nil
+}
+
+func (p *Project) MainTrack() *Track {
+	for _, t := range p.Tracks {
+		if t.Main {
+			return t
+		}
+	}
+	return nil
+}
+
+var ratioDims = map[string][2]int{
+	"9:16": {1080, 1920},
+	"16:9": {1920, 1080},
+	"1:1":  {1080, 1080},
+	"4:3":  {1440, 1080},
+	"3:4":  {1080, 1440},
+	"21:9": {2560, 1080},
+}
+
+func dimsForRatio(r string) (string, int, int) {
+	if d, ok := ratioDims[r]; ok {
+		return r, d[0], d[1]
+	}
+	return "9:16", 1080, 1920
+}
+
+// NewProject 创建带默认轨道（文本 / 主视频 / 音频）的空草稿。
+func NewProject(name, ratio string) *Project {
+	r, w, h := dimsForRatio(ratio)
+	if name == "" {
+		name = time.Now().Format("草稿 01-02 15:04")
+	}
+	now := time.Now()
+	return &Project{
+		ID: newID("p"), Name: name, Ratio: r, Width: w, Height: h, FPS: 30,
+		CreatedAt: now, UpdatedAt: now,
+		Media: []*Media{}, Markers: []*Marker{},
+		Tracks: []*Track{
+			{ID: newID("t"), Kind: TrackText, Name: "文本", Clips: []*Clip{}},
+			{ID: newID("t"), Kind: TrackVideo, Name: "主轨", Main: true, Clips: []*Clip{}},
+			{ID: newID("t"), Kind: TrackAudio, Name: "音频", Clips: []*Clip{}},
+		},
+	}
+}
+
+func newID(prefix string) string {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	return prefix + "_" + hex.EncodeToString(b[:])
+}
+
+func defaultTransform() Transform { return Transform{Scale: 1, Opacity: 1} }

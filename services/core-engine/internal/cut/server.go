@@ -1,0 +1,274 @@
+package cut
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// Server 是花花剪辑引擎的 HTTP 入口：界面 REST、SSE 事件、MCP、素材文件、静态界面。
+type Server struct {
+	E     *Engine
+	MCP   *MCPServer
+	Token string
+	UIDir string
+	URL   string
+}
+
+func NewServer(e *Engine, token, uiDir string) *Server {
+	return &Server{E: e, MCP: NewMCPServer(e), Token: token, UIDir: uiDir}
+}
+
+func (s *Server) authed(r *http.Request) bool {
+	if s.Token == "" {
+		return true
+	}
+	tok := ""
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		tok = strings.TrimPrefix(h, "Bearer ")
+	} else if h := r.Header.Get("X-Cut-Token"); h != "" {
+		tok = h
+	} else {
+		tok = r.URL.Query().Get("token")
+	}
+	return subtle.ConstantTimeCompare([]byte(tok), []byte(s.Token)) == 1
+}
+
+// 只接受本机来源，防止网页跨站调用本机引擎。
+func sameOrigin(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true
+	}
+	return strings.HasPrefix(o, "http://127.0.0.1") || strings.HasPrefix(o, "http://localhost") || strings.HasPrefix(o, "https://cut.huahua.local")
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	api := func(pattern string, h http.HandlerFunc) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if !sameOrigin(r) {
+				http.Error(w, "forbidden origin", http.StatusForbidden)
+				return
+			}
+			if !s.authed(r) {
+				writeJSON(w, 401, map[string]string{"error": "未授权"})
+				return
+			}
+			h(w, r)
+		})
+	}
+	mux.HandleFunc("GET /api/cut/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"ok": true, "app": "huahua-cut", "version": s.E.Version})
+	})
+	api("GET /api/cut/info", s.info)
+	api("GET /api/cut/events", s.E.Hub.ServeSSE)
+	api("GET /api/cut/settings", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.E.GetSettings()) })
+	api("PUT /api/cut/settings", func(w http.ResponseWriter, r *http.Request) {
+		var st Settings
+		if !readJSON(w, r, &st) {
+			return
+		}
+		writeJSON(w, 200, s.E.UpdateSettings(st))
+	})
+
+	api("GET /api/cut/projects", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"projects": s.E.ListProjects(), "activeProjectId": s.E.Active()})
+	})
+	api("POST /api/cut/projects", func(w http.ResponseWriter, r *http.Request) {
+		var a struct{ Name, Ratio string }
+		if !readJSON(w, r, &a) {
+			return
+		}
+		p, err := s.E.CreateProject(a.Name, a.Ratio)
+		reply(w, p, err)
+	})
+	api("GET /api/cut/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.E.GetProject(r.PathValue("id"))
+		if err != nil {
+			fail(w, 404, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"project": p, "history": s.E.HistoryInfo(p.ID)})
+	})
+	api("DELETE /api/cut/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.DeleteProject(r.PathValue("id")))
+	})
+	api("POST /api/cut/projects/{id}/open", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.SetActive(r.PathValue("id")))
+	})
+	api("POST /api/cut/projects/{id}/ops", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			Label string `json:"label"`
+			Ops   []Op   `json:"ops"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		p, res, err := s.E.Do(r.PathValue("id"), Actor{Kind: "ui"}, a.Label, a.Ops)
+		if err != nil {
+			fail(w, 400, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"project": p, "results": res, "history": s.E.HistoryInfo(p.ID)})
+	})
+	api("POST /api/cut/projects/{id}/undo", func(w http.ResponseWriter, r *http.Request) {
+		p, _, err := s.E.Undo(r.PathValue("id"), Actor{Kind: "ui"})
+		s.replyProject(w, p, err)
+	})
+	api("POST /api/cut/projects/{id}/redo", func(w http.ResponseWriter, r *http.Request) {
+		p, _, err := s.E.Redo(r.PathValue("id"), Actor{Kind: "ui"})
+		s.replyProject(w, p, err)
+	})
+	api("POST /api/cut/projects/{id}/media", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			Paths []string `json:"paths"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		p, added, fails, err := s.E.ImportPaths(r.Context(), r.PathValue("id"), Actor{Kind: "ui"}, a.Paths)
+		if err != nil {
+			writeJSON(w, 400, map[string]any{"error": err.Error(), "failed": fails})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"project": p, "imported": added, "failed": fails})
+	})
+	api("GET /api/cut/projects/{id}/media/{mid}/file", func(w http.ResponseWriter, r *http.Request) {
+		m, err := s.E.mediaFor(r.PathValue("id"), r.PathValue("mid"))
+		if err != nil {
+			fail(w, 404, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		http.ServeFile(w, r, m.Path)
+	})
+	api("GET /api/cut/projects/{id}/media/{mid}/thumb", func(w http.ResponseWriter, r *http.Request) {
+		at, _ := strconv.ParseInt(r.URL.Query().Get("t"), 10, 64)
+		hgt, _ := strconv.Atoi(r.URL.Query().Get("h"))
+		path, err := s.E.Thumbnail(r.Context(), r.PathValue("id"), r.PathValue("mid"), at, hgt)
+		if err != nil {
+			fail(w, 404, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		http.ServeFile(w, r, path)
+	})
+	api("GET /api/cut/projects/{id}/media/{mid}/waveform", func(w http.ResponseWriter, r *http.Request) {
+		pps, _ := strconv.Atoi(r.URL.Query().Get("pps"))
+		peaks, err := s.E.Waveform(r.Context(), r.PathValue("id"), r.PathValue("mid"), pps)
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		if pps <= 0 {
+			pps = 50
+		}
+		writeJSON(w, 200, map[string]any{"pps": pps, "peaks": peaks})
+	})
+
+	api("GET /api/cut/plans", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"plans": s.E.ListPlans(r.URL.Query().Get("projectId"))})
+	})
+	api("POST /api/cut/plans/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			Cursors int     `json:"cursors"`
+			Pace    float64 `json:"pace"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&a)
+		reply(w, map[string]bool{"ok": true}, s.E.ApprovePlan(r.PathValue("id"), a.Cursors, a.Pace))
+	})
+	api("POST /api/cut/plans/{id}/discard", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.DiscardPlan(r.PathValue("id")))
+	})
+
+	api("GET /api/cut/ai/catalog", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, s.E.AI.Catalog(r.URL.Query().Get("refresh") == "1"))
+	})
+	api("POST /api/cut/ai/tasks", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			ProjectID  string          `json:"projectId"`
+			Capability string          `json:"capability"`
+			ServiceID  string          `json:"serviceId"`
+			Input      json.RawMessage `json:"input"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		t, err := s.E.AI.StartTask(a.ProjectID, a.Capability, a.ServiceID, a.Input)
+		reply(w, t, err)
+	})
+	api("GET /api/cut/ai/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		t, err := s.E.AI.Task(r.PathValue("id"))
+		reply(w, t, err)
+	})
+
+	api("POST /mcp", s.MCP.ServeHTTP)
+	api("DELETE /mcp", s.MCP.ServeHTTP)
+	mux.HandleFunc("GET /mcp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Allow", "POST, DELETE")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	})
+
+	mux.HandleFunc("GET /", s.static)
+	return mux
+}
+
+func (s *Server) info(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{
+		"app": "花花剪辑", "version": s.E.Version, "ffmpeg": s.E.FFmpeg.Available,
+		"mcp": map[string]any{"url": s.URL + "/mcp", "token": s.Token, "tools": s.MCP.ToolNames()},
+		"activeProjectId": s.E.Active(), "settings": s.E.GetSettings(), "dataDir": s.E.DataDir,
+	})
+}
+
+func (s *Server) replyProject(w http.ResponseWriter, p *Project, err error) {
+	if err != nil {
+		fail(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"project": p, "history": s.E.HistoryInfo(p.ID)})
+}
+
+func (s *Server) static(w http.ResponseWriter, r *http.Request) {
+	if s.UIDir == "" {
+		http.NotFound(w, r)
+		return
+	}
+	clean := filepath.Clean("/" + r.URL.Path)
+	full := filepath.Join(s.UIDir, filepath.FromSlash(clean))
+	if st, err := os.Stat(full); err == nil && !st.IsDir() {
+		if strings.HasPrefix(clean, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		http.ServeFile(w, r, full)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFile(w, r, filepath.Join(s.UIDir, "index.html"))
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(v); err != nil {
+		fail(w, 400, err)
+		return false
+	}
+	return true
+}
+
+func fail(w http.ResponseWriter, code int, err error) {
+	writeJSON(w, code, map[string]string{"error": err.Error()})
+}
+
+func reply(w http.ResponseWriter, v any, err error) {
+	if err != nil {
+		fail(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, v)
+}
