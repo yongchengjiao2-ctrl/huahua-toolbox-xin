@@ -201,7 +201,13 @@ func (m *Manager) runDownloadTask(ctx context.Context, taskID, comp, root, targe
 	}
 
 	// Stage 1: Streaming HTTP download with live progress + inline SHA-256 hashing.
-	actualSHA, err := m.streamDownloadToFile(ctx, taskID, mirrorURL, partFile)
+	var actualSHA string
+	var err error
+	if isPackManifestURL(mirrorURL) {
+		actualSHA, err = m.downloadManifestPack(ctx, taskID, mirrorURL, partFile)
+	} else {
+		actualSHA, err = m.streamDownloadToFile(ctx, taskID, mirrorURL, partFile)
+	}
 	if err != nil {
 		failTask(err)
 		return

@@ -13,14 +13,14 @@ func TestConsumeInstallerQueueSkipsMissingSourcesAndRunsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := filepath.Join(dir, InstallerQueueFile)
-	if err := os.WriteFile(q, []byte(`{"components":["drama-roughcut","libvlc","bogus"]}`), 0o644); err != nil {
+	if err := os.WriteFile(q, []byte(`{"components":["tts","libvlc","bogus"]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	started, skipped := m.ConsumeInstallerQueue(q)
 	if len(started) != 0 {
 		t.Fatalf("nothing has a download source, got started=%v", started)
 	}
-	if skipped["drama-roughcut"] == "" || skipped["libvlc"] == "" {
+	if skipped["tts"] == "" || skipped["libvlc"] == "" {
 		t.Fatalf("expected skip reasons, got %v", skipped)
 	}
 	// second call is a no-op for the same queue file

@@ -214,14 +214,14 @@ func NewManager(opts ManagerOptions) (*Manager, error) {
 	}
 
 	mirrors := map[string]string{
-		ComponentFFmpeg:  DefaultFFmpegMirrorURL,
-		ComponentTTS:     "",
-		ComponentTTS1:    "",
-		ComponentTTS2:    "",
-		ComponentYingce:  DefaultYingceMirrorURL,
-		ComponentLxMusic: "",
-		ComponentLibVLC:  "",
-		ComponentRoughcut: strings.TrimSpace(os.Getenv("HUAHUA_ROUGHCUT_PACK_URL")),
+		ComponentFFmpeg:   DefaultFFmpegMirrorURL,
+		ComponentTTS:      "",
+		ComponentTTS1:     "",
+		ComponentTTS2:     "",
+		ComponentYingce:   DefaultYingceMirrorURL,
+		ComponentLxMusic:  "",
+		ComponentLibVLC:   "",
+		ComponentRoughcut: firstNonEmptyTrimmed(os.Getenv("HUAHUA_ROUGHCUT_PACK_URL"), DefaultRoughcutMirrorURL),
 	}
 	for k, v := range opts.DefaultMirrors {
 		if norm, ok := normalizeComponent(k); ok && strings.TrimSpace(v) != "" {

@@ -249,7 +249,7 @@ const RUNTIME_COMPONENTS: ComponentMetaDef[] = [
     subtitle: "剧集粗剪用的本地语音识别：FunASR 中文 + Whisper 英文（含 runtime、models、roughcut.py）",
     icon: <Scissors size={16} />,
     pathPlaceholder: "例如：D:\\Apps\\drama-roughcut（含 roughcut.py）",
-    mirrorPlaceholder: "粘贴语音识别粗剪包 ZIP 下载地址",
+    mirrorPlaceholder: "留空使用官方默认下载源，或粘贴自定义 ZIP 下载地址",
   },
   {
     key: "yingce",
