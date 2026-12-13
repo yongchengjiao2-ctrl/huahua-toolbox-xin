@@ -190,7 +190,7 @@
 .hh-check--radio input:checked + .hh-check__box { background: var(--surface); border-width: 5px; }
 .hh-check--disabled { opacity: 0.5; cursor: not-allowed; }
 
-.hh-switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; font-size: var(--fs-13); }
+.hh-switch { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; font-size: var(--fs-13); }
 .hh-switch input { position: absolute; opacity: 0; pointer-events: none; }
 .hh-switch__track {
   width: 30px; height: 18px; border-radius: 999px; background: var(--border-strong); position: relative;
