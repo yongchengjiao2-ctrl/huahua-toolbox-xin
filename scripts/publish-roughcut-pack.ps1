@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   把「语音识别粗剪包」打包、分卷，并上传到本仓库 GitHub Releases 的 runtime-packs 版本里。
   客户端「一键下载」默认从这里下载：
