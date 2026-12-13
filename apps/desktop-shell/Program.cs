@@ -276,6 +276,12 @@ namespace HuahuaToolboxV6
             }
             catch { }
 
+            // 浏览器里点「打开花花工具箱」（huahua-toolbox://）：已在运行就把窗口带到最前，不再开第二个
+            if (AppProtocol.IsProtocolLaunch(args) && AppProtocol.TrySignalRunningInstance())
+            {
+                return;
+            }
+
             bool huahuaEditOnly = StudioShellForm.IsHuahuaEditStandaloneLaunch(args);
             bool huahuaAdminOnly = !huahuaEditOnly && StudioShellForm.IsHuahuaAdminStandaloneLaunch(args);
 
@@ -610,6 +616,8 @@ namespace HuahuaToolboxV6
                 if (!yingceOnlyMode && !adminOnlyMode)
                 {
                     EnsureLeaveReminderHost();
+                    AppProtocol.RegisterForCurrentUser();
+                    AppProtocol.StartActivationListener(this, BringMainWindowToFront);
                 }
                 // 主窗口一打开就铺满整屏播放星点开屏动画；网页进入工作台后会通知还原窗口。
                 if (customChromeActive) SetImmersiveFullscreen(true);
@@ -1348,6 +1356,9 @@ namespace HuahuaToolboxV6
 
                 switch (msgType)
                 {
+                    case "activate_main_window":
+                        BringMainWindowToFront();
+                        break;
                     case "chat_attention":
                     {
                         string badge = JsonHelper.GetString(root, "badge", "");
@@ -3520,6 +3531,24 @@ namespace HuahuaToolboxV6
             if (IsDisposed) return;
             bool explicitOpen = string.Equals(cmd, "open_popup", StringComparison.OrdinalIgnoreCase);
             ToggleOrOpenUnifiedPetAgent(explicitOpen);
+        }
+
+        /// <summary>浏览器完成登录后回到花花工具箱：还原并置顶主窗口。</summary>
+        private void BringMainWindowToFront()
+        {
+            if (IsDisposed) return;
+            if (!Visible) Show();
+            if (WindowState == FormWindowState.Minimized)
+            {
+                WindowState = FormWindowState.Normal;
+            }
+            // 后台程序直接 Activate 会被系统拦下，先短暂置顶再取消
+            bool wasTopMost = TopMost;
+            TopMost = true;
+            BringToFront();
+            Activate();
+            TopMost = wasTopMost;
+            StopTaskbarFlash();
         }
 
         private void RestoreMainShellAndOpenTool(string toolId, object paramsObj)

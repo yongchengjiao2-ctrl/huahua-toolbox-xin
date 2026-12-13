@@ -73,14 +73,18 @@ func (s *Service) finishGoogleFlow(w http.ResponseWriter, status int, st *google
 	}
 	s.putDesktopOAuthResult(st.PollKey, ticketCode, errMsg)
 	title := "登录成功"
-	heading := "已登录，请回到花花工具箱"
-	sub := "这个页面可以关闭了。"
+	heading := "已登录，正在回到花花工具箱"
+	sub := "如果花花工具箱没有自动出现，点下面的按钮。"
 	icon := "✅"
 	if errMsg != "" {
 		title = "登录未完成"
 		heading = errMsg
 		sub = "请回到花花工具箱重新点击「使用 Google 登录」。"
 		icon = "⚠️"
+	}
+	autoOpen := "false"
+	if errMsg == "" {
+		autoOpen = "true"
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -91,11 +95,16 @@ func (s *Service) finishGoogleFlow(w http.ResponseWriter, status int, st *google
 <div style="max-width:420px;width:100%%;text-align:center;padding:32px 26px;background:#fff;border:1px solid #f0e4d4;border-radius:18px;box-shadow:0 18px 40px rgba(120,80,30,.12)">
 <div style="font-size:34px;margin-bottom:10px">%s</div>
 <h2 style="margin:0 0 8px;font-size:19px">%s</h2>
-<p style="color:#8a7a68;font-size:13.5px;line-height:1.6;margin:0">%s</p>
+<p style="color:#8a7a68;font-size:13.5px;line-height:1.6;margin:0 0 20px">%s</p>
+<a id="open" href="%s" style="display:inline-block;padding:11px 26px;border-radius:12px;background:#f59e0b;color:#fff;font-weight:600;font-size:14.5px;text-decoration:none">打开花花工具箱</a>
+<p style="color:#b3a594;font-size:12px;margin:14px 0 0">浏览器询问时，请选择「打开」。之后可以关闭这个页面。</p>
 </div>
-<script>setTimeout(function(){try{window.close()}catch(e){}},1500)</script>
-</body></html>`, html.EscapeString(title), icon, html.EscapeString(heading), html.EscapeString(sub))
+<script>if(%s){setTimeout(function(){location.href=document.getElementById('open').getAttribute('href')},600)}</script>
+</body></html>`, html.EscapeString(title), icon, html.EscapeString(heading), html.EscapeString(sub), desktopReturnURL, autoOpen)
 }
+
+// desktopReturnURL 由桌面端登记的 huahua-toolbox:// 链接，打开（或唤醒）花花工具箱。
+const desktopReturnURL = "huahua-toolbox://login-complete"
 
 // handleOAuthDesktopPoll 供桌面端轮询：pending / ok(code) / error。票据只能取一次。
 func (s *Service) handleOAuthDesktopPoll(w http.ResponseWriter, r *http.Request) {

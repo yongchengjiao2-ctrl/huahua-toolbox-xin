@@ -450,6 +450,8 @@ namespace HuahuaUninstall
                     }
                 }
                 Registry.CurrentUser.DeleteSubKeyTree(UninstallRegSubKey, false);
+                // 浏览器回到花花工具箱的 huahua-toolbox:// 链接
+                Registry.CurrentUser.DeleteSubKeyTree("Software\\Classes\\huahua-toolbox", false);
             }
             catch { }
         }

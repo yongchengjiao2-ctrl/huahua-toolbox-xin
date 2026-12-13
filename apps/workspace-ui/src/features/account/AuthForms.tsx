@@ -18,7 +18,7 @@ import { apiBase, DEFAULT_OFFICIAL_CLOUD_URL, resolveClientMachineId, STORAGE_CL
 import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
 import { Alert, Button, Checkbox, Field, FormGrid, Input, PasswordInput, Spinner, toast } from "@/ui";
-import { loadSavedLogin, openExternalUrl, saveLogin } from "@/core/desktop";
+import { loadSavedLogin, openExternalUrl, postDesktopShellMessage, saveLogin } from "@/core/desktop";
 import { completeAuthLogin, extractAuthToken, openRegisterPage, openWebPortalEntry, remoteJson } from "./portal";
 import { saveCloudSession } from "./singleDevice";
 import s from "./account.module.css";
@@ -800,6 +800,8 @@ export function GoogleLoginButton({ onSuccess, onError }: AuthFormProps & { onEr
           continue; // 网络抖动时继续等
         }
         if (poll.status === "pending") continue;
+        // 浏览器里登录完了：把花花工具箱窗口带回最前
+        postDesktopShellMessage({ type: "activate_main_window" });
         if (poll.status !== "ok" || !poll.code) throw new Error(poll.error || "Google 登录未完成");
         const cloudData = await remoteJson(cloud, "/api/v1/portal/auth/oauth/exchange", {
           body: { code: poll.code },

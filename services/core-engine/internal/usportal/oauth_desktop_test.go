@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 )
@@ -111,6 +112,12 @@ func TestGoogleDesktopPollFlow(t *testing.T) {
 	h.mux.ServeHTTP(cbRec, cb)
 	if cbRec.Code != http.StatusOK || strings.Contains(cbRec.Body.String(), "oauth_code=") {
 		t.Fatalf("desktop callback must not leak the code into the page: %d", cbRec.Code)
+	}
+	if !strings.Contains(cbRec.Body.String(), "huahua-toolbox://login-complete") || !strings.Contains(cbRec.Body.String(), "打开花花工具箱") {
+		t.Fatalf("desktop callback page must offer the open-app link")
+	}
+	if p := os.Getenv("HUAHUA_DUMP_DESKTOP_DONE_PAGE"); p != "" {
+		_ = os.WriteFile(p, cbRec.Body.Bytes(), 0o644)
 	}
 	_, p1 := h.doJSON(http.MethodGet, "/api/v1/portal/auth/oauth/poll?key="+key, nil, "")
 	code, _ := p1["code"].(string)
