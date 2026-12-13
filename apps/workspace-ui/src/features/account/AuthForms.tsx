@@ -207,14 +207,14 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
       try {
         data = await loginAgainstBase(base, account, password, machineId);
         if (mode === "remote" && base) {
-          saveCloudSession(base, extractAuthToken(data));
+          saveCloudSession(base, extractAuthToken(data), data?.user);
           cloudClaimed = true;
         }
       } catch (localErr) {
         const status = localErr instanceof ApiError ? localErr.status : 0;
         if (mode === "local" && !base && isLoopbackOrigin() && DEFAULT_OFFICIAL_CLOUD_URL && (status === 401 || status === 404 || status === 400)) {
           const cloudData = await loginAgainstBase(DEFAULT_OFFICIAL_CLOUD_URL, account, password, machineId);
-          saveCloudSession(DEFAULT_OFFICIAL_CLOUD_URL, extractAuthToken(cloudData));
+          saveCloudSession(DEFAULT_OFFICIAL_CLOUD_URL, extractAuthToken(cloudData), cloudData?.user);
           cloudClaimed = true;
           const provisioned = await provisionLocalFromCloudAuth(
             DEFAULT_OFFICIAL_CLOUD_URL,
@@ -242,7 +242,7 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
       if (!cloudClaimed && finalMode === "local" && isLoopbackOrigin() && DEFAULT_OFFICIAL_CLOUD_URL) {
         // 本机账号登录后同步在官网登记本机为在线主机（一次只允许一台主机在线）；官网不可达时不影响本机使用
         void loginAgainstBase(DEFAULT_OFFICIAL_CLOUD_URL, account, password, machineId)
-          .then((cd) => saveCloudSession(DEFAULT_OFFICIAL_CLOUD_URL, extractAuthToken(cd)))
+          .then((cd) => saveCloudSession(DEFAULT_OFFICIAL_CLOUD_URL, extractAuthToken(cd), cd?.user))
           .catch(() => null);
       }
       onSuccess?.();
@@ -486,7 +486,7 @@ export function MachineRegisterForm({ onSuccess }: AuthFormProps) {
           finalBase = targetCloud;
         }
       }
-      if (targetCloud) saveCloudSession(targetCloud, extractAuthToken(data));
+      if (targetCloud) saveCloudSession(targetCloud, extractAuthToken(data), data?.user);
       await completeAuthLogin(finalMode, finalBase, finalData);
       onSuccess?.();
       handlePostLoginAdminHint(false);

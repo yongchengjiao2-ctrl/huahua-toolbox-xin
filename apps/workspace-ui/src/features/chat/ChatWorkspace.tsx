@@ -10,7 +10,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { authMediaUrl, useConn } from "@/core/conn";
+import { chatMediaUrl, chatUser, useConn } from "@/core/conn";
 import { clsx } from "@/core/format";
 import { Avatar, Badge, IconButton, Tooltip } from "@/ui";
 import { ChannelSidebar } from "./ChannelSidebar";
@@ -38,7 +38,8 @@ export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
   const channelQuery = useChatStore((s) => s.channelQuery);
   const diceStage = useChatStore((s) => s.diceStage);
   const membersOpen = useChatStore((s) => s.membersOpen);
-  const connUser = useConn((s) => s.user);
+  const connUserLocal = useConn((s) => s.user);
+  const connUser = chatUser() || connUserLocal;
 
   const connectRealtime = useChatStore((s) => s.connectRealtime);
   const bootstrap = useChatStore((s) => s.bootstrap);
@@ -110,7 +111,7 @@ export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
 
   const selfName = (selfProfile && selfProfile.displayName) || (connUser && connUser.displayName) || "本机创作者";
   const selfRawAv = selfProfile?.avatarUrl || connUser?.avatarUrl;
-  const selfAvatar = selfRawAv ? authMediaUrl(selfRawAv) : undefined;
+  const selfAvatar = selfRawAv ? chatMediaUrl(selfRawAv) : undefined;
 
   return (
     <div

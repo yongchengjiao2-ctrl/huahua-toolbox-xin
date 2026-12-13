@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FolderInput, Send, Smile, Sparkles, Trash2, Upload } from "lucide-react";
 import { api, errMsg } from "@/core/api";
-import { authMediaUrl } from "@/core/conn";
+import { chatMediaUrl } from "@/core/conn";
 import { clsx } from "@/core/format";
 import {
   Button,
@@ -286,7 +286,7 @@ export function StickerPickerDialog({
                           title={`单击发送「${st.label}」`}
                         >
                           {st.url ? (
-                            <img loading="lazy" src={authMediaUrl(st.url)} alt={st.label} />
+                            <img loading="lazy" src={chatMediaUrl(st.url)} alt={st.label} />
                           ) : (
                             <span className="hh-chat-sticker-thumb__emoji">{st.emoji || "❀"}</span>
                           )}
@@ -319,7 +319,7 @@ export function StickerPickerDialog({
               <div className="hh-chat-sticker-preview__box">
                 {preview ? (
                   preview.url ? (
-                    <img src={authMediaUrl(preview.url)} alt={preview.label} />
+                    <img src={chatMediaUrl(preview.url)} alt={preview.label} />
                   ) : (
                     <div className="hh-col" style={{ alignItems: "center" }}>
                       <span style={{ fontSize: 54, lineHeight: 1.1 }}>{preview.emoji || "❀"}</span>

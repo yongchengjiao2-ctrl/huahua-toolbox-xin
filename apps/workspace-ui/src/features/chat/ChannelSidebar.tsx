@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { api, errMsg, qs } from "@/core/api";
-import { authMediaUrl, effectiveUserId, useConn } from "@/core/conn";
+import { chatMediaUrl, chatUser, chatUserId, useConn } from "@/core/conn";
 import { clsx, copyText, fmtRelative } from "@/core/format";
 import { Avatar, Badge, Button, IconButton, Spinner, confirm, toast } from "@/ui";
 import { useChatStore } from "./store";
@@ -79,8 +79,9 @@ export function ChannelSidebar({
   const respondFriendRequest = useChatStore((s) => s.respondFriendRequest);
   const removeFriend = useChatStore((s) => s.removeFriend);
 
-  const connUser = useConn((s) => s.user);
-  const myId = effectiveUserId();
+  const connUserLocal = useConn((s) => s.user);
+  const connUser = chatUser() || connUserLocal;
+  const myId = chatUserId();
   const myFriendCode = connUser?.friendCode || "";
 
   useEffect(() => {
@@ -425,7 +426,7 @@ export function ChannelSidebar({
                 ? friends.find((f) => ch.peerUserId === f.userId || ch.id.includes(f.userId)) ||
                   contacts.find((c) => ch.id.includes(c.userId) && c.userId !== myId)
                 : undefined;
-              const avSrc = peer?.avatarUrl ? authMediaUrl(peer.avatarUrl) : undefined;
+              const avSrc = peer?.avatarUrl ? chatMediaUrl(peer.avatarUrl) : undefined;
               const preview =
                 ch.lastPreview ||
                 (isDM
@@ -532,7 +533,7 @@ export function ChannelSidebar({
                       <span className="wx-conv__av">
                         <Avatar
                           name={u.displayName || u.username}
-                          src={u.avatarUrl ? authMediaUrl(u.avatarUrl) : undefined}
+                          src={u.avatarUrl ? chatMediaUrl(u.avatarUrl) : undefined}
                           size={34}
                           square
                         />
@@ -600,7 +601,7 @@ export function ChannelSidebar({
               ) : (
                 filteredFriends.map((f) => {
                   const label = f.remark || f.displayName || f.username;
-                  const avSrc = f.avatarUrl ? authMediaUrl(f.avatarUrl) : undefined;
+                  const avSrc = f.avatarUrl ? chatMediaUrl(f.avatarUrl) : undefined;
                   return (
                     <div key={f.userId} className="wx-friend-row">
                       <button
@@ -659,7 +660,7 @@ export function ChannelSidebar({
                     <div className="hh-row hh-gap-2" style={{ alignItems: "flex-start" }}>
                       <Avatar
                         name={req.fromName || req.fromUserId}
-                        src={req.fromAvatar ? authMediaUrl(req.fromAvatar) : undefined}
+                        src={req.fromAvatar ? chatMediaUrl(req.fromAvatar) : undefined}
                         size={36}
                         square
                       />

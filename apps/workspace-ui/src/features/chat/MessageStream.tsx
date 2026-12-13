@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
-import { effectiveUserId } from "@/core/conn";
+import { chatUserId } from "@/core/conn";
 import { copyText } from "@/core/format";
 import {
   Button,
@@ -260,7 +260,7 @@ export function MessageStream() {
   const handleOpenContextMenu = useCallback(
     (e: React.MouseEvent, m: ChatMessage) => {
       if (m.recalled) return;
-      const myId = effectiveUserId();
+      const myId = chatUserId();
       const mine = m.senderId === myId;
       const rState = recallState(m);
       const preview = messagePreviewText(m);

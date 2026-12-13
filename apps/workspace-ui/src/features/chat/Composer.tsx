@@ -15,7 +15,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { effectiveUserId, isAdmin } from "@/core/conn";
+import { chatUserId, isAdmin } from "@/core/conn";
 import { clsx, fmtBytes } from "@/core/format";
 import { Button, IconButton, Popover, Tooltip, useFilePicker } from "@/ui";
 import { useChatStore } from "./store";
@@ -59,7 +59,7 @@ export function Composer() {
   const activeCh = channels.find((c) => c.id === activeChannelId);
   const isDM = isDirectChannel(activeChannelId, channels);
   const admin = isAdmin();
-  const myId = effectiveUserId();
+  const myId = chatUserId();
   const allowAll = canMentionAll(activeCh);
 
   useEffect(() => {

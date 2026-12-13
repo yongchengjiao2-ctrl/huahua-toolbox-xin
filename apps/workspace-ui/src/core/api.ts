@@ -1,4 +1,4 @@
-import { useConn, apiBase, resolveClientMachineId } from "./conn";
+import { useConn, apiBase, chatEndpoint, isChatPath, resolveClientMachineId } from "./conn";
 import { useUi } from "./ui-store";
 
 export interface ApiOptions extends Omit<RequestInit, "body"> {
@@ -50,10 +50,10 @@ export function setTeamHeadersProvider(
   teamHeadersProvider = fn;
 }
 
-function buildHeaders(opts: ApiOptions, isJsonBody: boolean): Record<string, string> {
+function buildHeaders(opts: ApiOptions, isJsonBody: boolean, tokenOverride?: string): Record<string, string> {
   const headers: Record<string, string> = { ...((opts.headers as Record<string, string>) || {}) };
   if (isJsonBody && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
-  const tok = useConn.getState().token;
+  const tok = tokenOverride !== undefined ? tokenOverride : useConn.getState().token;
   if (tok) headers["Authorization"] = "Bearer " + tok;
   const mid = resolveClientMachineId();
   if (mid && !headers["X-Huahua-Machine-Id"]) headers["X-Huahua-Machine-Id"] = mid;
@@ -97,10 +97,13 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
     isJson = true;
   }
 
-  const res = await fetch(apiBase() + path, {
+  // 桌面端的聊天接口发往官网服务器（只中转、不保存聊天内容）
+  const route = isChatPath(path) ? chatEndpoint() : null;
+  const cloudChat = Boolean(route && route.cloud);
+  const res = await fetch((route ? route.base : apiBase()) + path, {
     ...rest,
     body: finalBody,
-    headers: buildHeaders(opts, isJson),
+    headers: buildHeaders(opts, isJson, route ? route.token : undefined),
   });
 
   if (raw && res.ok) return res as any;
@@ -119,6 +122,11 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
     }
   } catch {
     data = {};
+  }
+
+  if (res.status === 401 && cloudChat && data.errorCode !== "SESSION_REPLACED") {
+    // 官网聊天令牌过期：不影响本机登录，只提示重新登录聊天
+    throw new ApiError("聊天服务登录已过期，请退出后重新登录", 401, data.errorCode || "CHAT_CLOUD_EXPIRED", data);
   }
 
   if (res.status === 401 && !skipAuthPrompt) {

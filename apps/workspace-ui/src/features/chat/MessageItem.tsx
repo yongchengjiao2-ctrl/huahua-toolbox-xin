@@ -8,7 +8,7 @@ import {
   Pause,
   Play,
 } from "lucide-react";
-import { authMediaUrl, effectiveUserId } from "@/core/conn";
+import { chatMediaUrl, chatUserId } from "@/core/conn";
 import { clsx } from "@/core/format";
 import { Avatar, Badge } from "@/ui";
 import { DiceFaceSvg } from "./DiceSvg";
@@ -57,7 +57,7 @@ export const MessageItem = memo(function MessageItem({
   const toggleVoicePlay = useChatStore((s) => s.toggleVoicePlay);
   const toggleVoiceTranscript = useChatStore((s) => s.toggleVoiceTranscript);
 
-  const myId = effectiveUserId();
+  const myId = chatUserId();
   const mine = m.senderId === myId;
   const tokens = useMemo(() => tokenizeText(m.text || ""), [m.text]);
 
@@ -76,8 +76,8 @@ export const MessageItem = memo(function MessageItem({
     );
   }
 
-  const avatarSrc = m.avatarUrl ? authMediaUrl(m.avatarUrl) : undefined;
-  const mediaUrl = m.mediaUrl ? authMediaUrl(m.mediaUrl) : "";
+  const avatarSrc = m.avatarUrl ? chatMediaUrl(m.avatarUrl) : undefined;
+  const mediaUrl = m.mediaUrl ? chatMediaUrl(m.mediaUrl) : "";
   const quoteId = replyTargetId(m);
   const isMentionedMe = !mine && mentionsMe(m, myId);
 

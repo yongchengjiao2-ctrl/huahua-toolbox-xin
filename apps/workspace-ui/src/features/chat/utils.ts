@@ -1,4 +1,4 @@
-import { effectiveUserId, isAdmin } from "@/core/conn";
+import { chatUserId, isAdmin } from "@/core/conn";
 import { isServerMode } from "@/core/session";
 import type { ChatChannel, ChatMessage, ChatProfile } from "./types";
 
@@ -54,7 +54,7 @@ export function canCreateCustomGroup(_self?: ChatProfile | null): boolean {
 /** 可 @所有人：管理员 / 群主 / 本机模式 */
 export function canMentionAll(ch: ChatChannel | undefined): boolean {
   if (isAdmin()) return true;
-  if (ch && ch.ownerId && ch.ownerId === effectiveUserId()) return true;
+  if (ch && ch.ownerId && ch.ownerId === chatUserId()) return true;
   return !isServerMode();
 }
 
@@ -85,7 +85,7 @@ export interface RecallState {
 export function recallState(m: ChatMessage | undefined): RecallState {
   if (!m || m.recalled) return { allowed: false, expired: false };
   if (isAdmin()) return { allowed: true, expired: false, asAdmin: true };
-  if (m.senderId !== effectiveUserId()) return { allowed: false, expired: false };
+  if (m.senderId !== chatUserId()) return { allowed: false, expired: false };
   const created = new Date(m.createdAt || 0).getTime();
   if (!created || Number.isNaN(created)) return { allowed: true, expired: false };
   if (Date.now() - created > 180 * 1000) return { allowed: false, expired: true };
@@ -101,7 +101,7 @@ export function isSpoofedDiceText(raw: string): boolean {
   return cleaned.includes("🎲掷骰子：") || cleaned.includes("掷骰子：");
 }
 
-export function mentionsMe(m: Pick<ChatMessage, "mentionAll" | "mentionUserIds">, myId = effectiveUserId()): boolean {
+export function mentionsMe(m: Pick<ChatMessage, "mentionAll" | "mentionUserIds">, myId = chatUserId()): boolean {
   return Boolean(m.mentionAll || (Array.isArray(m.mentionUserIds) && m.mentionUserIds.includes(myId)));
 }
 

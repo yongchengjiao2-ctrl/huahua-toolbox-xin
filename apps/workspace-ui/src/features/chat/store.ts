@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api, errMsg, qs } from "@/core/api";
-import { apiBase, authMediaUrl, effectiveUserId, useConn } from "@/core/conn";
+import { chatMediaUrl, chatEndpoint, chatUser, chatUserId, useConn } from "@/core/conn";
+import { archiveMessages, archiveQuery, archiveRecall, mergeMessages } from "./chatArchive";
 import { isInDesktopShell, openStandaloneChat, postDesktopShellMessage } from "@/core/desktop";
 import { createSocket } from "@/core/hooks";
 import { usePrefs } from "@/core/prefs";
@@ -291,7 +292,7 @@ async function focusAndSwitchToChannel(channelId: string) {
 
 /** 新消息提醒：任何人发来的消息都在右上角横幅显示发送人与内容；@我 / 私聊额外推送桌面通知 */
 function notifyStrongChatAlert(msg: ChatMessage, forceMention = false) {
-  const myId = effectiveUserId();
+  const myId = chatUserId();
   if (msg.senderId === myId) return;
   const isMentioned = forceMention || mentionsMe(msg, myId);
   const isDM = String(msg.channelId || "").startsWith("dm:");
@@ -435,7 +436,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const health = useSession.getState().health;
     const tok = useConn.getState().token;
     if (health && health.authRequired && !tok) return;
-    const identity = `${apiBase()}|${tok}|${effectiveUserId()}`;
+    const ep = chatEndpoint();
+    const identity = `${ep.base}|${ep.token}|${chatUserId()}`;
     if (socketHandle) {
       const ws = socketHandle.socket();
       if (socketIdentity === identity && ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
@@ -484,7 +486,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
         if (data.type === "chat_presence" && data.profile) {
           const p: ChatProfile = data.profile;
-          const myId = effectiveUserId();
+          const myId = chatUserId();
           set((s) => {
             const exists = s.contacts.some((c) => c.userId === p.userId);
             const contacts = exists
@@ -552,6 +554,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
                 replyPreview: null,
               };
             });
+            const recalled = nextList.find((m) => m.id === data.messageId);
+            if (recalled) void archiveRecall(recalled);
             return {
               messagesByChannel: { ...s.messagesByChannel, [chId]: nextList },
             };
@@ -566,7 +570,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
         if (data.type === "chat_message" && data.message) {
           const msg: ChatMessage = data.message;
-          const myId = effectiveUserId();
+          archiveMessages([msg]);
+          const myId = chatUserId();
           const fromMe = msg.senderId === myId;
           const isMentioned = !fromMe && mentionsMe(msg, myId);
 
@@ -668,7 +673,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   openDirectChat: async (targetUserId) => {
-    if (!targetUserId || targetUserId === effectiveUserId()) return;
+    if (!targetUserId || targetUserId === chatUserId()) return;
     try {
       const res = await api.post<{ channelId: string }>("/api/v1/chat/dm/open", { targetUserId });
       await get().bootstrap({ preferredChannelId: res.channelId });
@@ -685,13 +690,23 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       set({ loadingChannel: true, channelError: "" });
     }
     try {
-      const res = await api<{ messages?: ChatMessage[] }>(
-        `/api/v1/chat/messages${qs({ channelId, limit: PAGE_SIZE, q: query || undefined })}`
-      );
-      const msgs = res.messages || [];
+      // 服务器只临时中转最近的消息；更早的记录在本机
+      const [res, local] = await Promise.all([
+        api<{ messages?: ChatMessage[] }>(
+          `/api/v1/chat/messages${qs({ channelId, limit: PAGE_SIZE, q: query || undefined })}`
+        ).catch((e) => {
+          if (!query) throw e;
+          return { messages: [] as ChatMessage[] };
+        }),
+        archiveQuery(channelId, { limit: PAGE_SIZE, q: query || undefined }),
+      ]);
+      const fromServer = res.messages || [];
+      if (!query) archiveMessages(fromServer);
+      const msgs = mergeMessages(fromServer, local.messages).slice(-Math.max(PAGE_SIZE, fromServer.length));
+      const more = !query && (fromServer.length >= PAGE_SIZE || local.hasMore);
       set((s) => ({
         messagesByChannel: { ...s.messagesByChannel, [channelId]: msgs },
-        hasMoreByChannel: { ...s.hasMoreByChannel, [channelId]: msgs.length >= PAGE_SIZE && !query },
+        hasMoreByChannel: { ...s.hasMoreByChannel, [channelId]: more },
         loadingChannel: channelId === s.activeChannelId ? false : s.loadingChannel,
         channelError: channelId === s.activeChannelId ? "" : s.channelError,
         scrollToBottomNonce:
@@ -719,11 +734,15 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
     set({ loadingOlder: true });
     try {
-      const res = await api<{ messages?: ChatMessage[] }>(
-        `/api/v1/chat/messages${qs({ channelId, beforeSeq: oldestSeq, limit: PAGE_SIZE })}`
-      );
-      const older = res.messages || [];
-      const hasMore = older.length >= PAGE_SIZE;
+      const [res, local] = await Promise.all([
+        api<{ messages?: ChatMessage[] }>(
+          `/api/v1/chat/messages${qs({ channelId, beforeSeq: oldestSeq, limit: PAGE_SIZE })}`
+        ).catch(() => ({ messages: [] as ChatMessage[] })),
+        archiveQuery(channelId, { beforeSeq: oldestSeq, limit: PAGE_SIZE }),
+      ]);
+      archiveMessages(res.messages || []);
+      const older = mergeMessages(res.messages || [], local.messages).slice(-PAGE_SIZE);
+      const hasMore = (res.messages || []).length >= PAGE_SIZE || local.hasMore;
       let prependedCount = 0;
       set((s) => {
         const latestList = s.messagesByChannel[channelId] || [];
@@ -867,7 +886,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     const channelId = payload.channelId || st.activeChannelId;
     const clientMsgId = payload.clientMsgId || makeClientMsgId();
     const self = st.selfProfile;
-    const user = useConn.getState().user;
+    const user = chatUser();
     const body = {
       channelId,
       clientMsgId,
@@ -903,6 +922,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
     if (res && res.message) {
       const m = res.message;
+      archiveMessages([m]);
       set((s) => {
         const nextList = appendUniqueMessage(s.messagesByChannel[m.channelId], m);
         const channels = s.channels.map((ch) =>
@@ -1120,7 +1140,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   },
 
   toggleVoicePlay: (msgId, rawUrl) => {
-    const url = authMediaUrl(rawUrl);
+    const url = chatMediaUrl(rawUrl);
     if (!url) return;
     if (activeAudio) {
       activeAudio.pause();

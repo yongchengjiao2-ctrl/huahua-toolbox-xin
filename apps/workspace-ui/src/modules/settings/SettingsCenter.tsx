@@ -1,4 +1,5 @@
 import { RoughCutEnvCard } from "@/modules/editing/RoughCutEnvCard";
+import { ChatArchivePanel } from "./ChatArchivePanel";
 import { Component, Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -28,6 +29,7 @@ import {
   Mail,
   Maximize2,
   Megaphone,
+  MessagesSquare,
   Minimize2,
   Monitor,
   Moon,
@@ -173,6 +175,7 @@ export type SettingsTab =
   | "account"
   | "team"
   | "runtime"
+  | "chat"
   | "lounge"
   | "help"
   | "admin"
@@ -192,6 +195,7 @@ const NAV_ITEMS: Array<{
   { id: "account", label: "账号与授权", icon: ShieldCheck, desc: "身份、首月限免权益与设备绑定" },
   { id: "team", label: "团队与费用", icon: Users, desc: "团队席位、成员与费用明细" },
   { id: "runtime", label: "运行库", icon: Cpu, desc: "运行库与外置软件的安装状态" },
+  { id: "chat", label: "聊天记录", icon: MessagesSquare, desc: "聊天记录的保存位置与清除" },
   { id: "lounge", label: "桌宠与休闲", icon: PawPrint, desc: "桌宠陪伴与休息小游戏" },
   { id: "help", label: "客服与反馈", icon: BookMarked, desc: "在线客服、问题反馈与使用教程" },
   { id: "admin", label: "管理后台", icon: SlidersHorizontal, sepBefore: true, adminOnly: true, desc: "站长管理" },
@@ -1183,6 +1187,8 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
               </Suspense>
             </SettingsSectionBoundary>
           )}
+
+          {tab === "chat" && <ChatArchivePanel />}
 
           {/* ===================== 4. 桌宠与休闲 ===================== */}
           {tab === "lounge" && (

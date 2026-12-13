@@ -366,6 +366,8 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	chatSvc, err := chat.NewServiceWithConfig(chat.Config{
 		DataDir: cfg.DataDir,
 		Mode:    mode,
+		// 服务器默认只中转聊天、不保存聊天内容；HUAHUA_CHAT_SERVER_PERSIST=1 可恢复旧的服务器存档行为。
+		RelayOnly: mode == "server" && strings.TrimSpace(os.Getenv("HUAHUA_CHAT_SERVER_PERSIST")) != "1",
 		UserDirectory: func() []chat.UserDirectoryItem {
 			users := authSvc.ListUsers()
 			items := make([]chat.UserDirectoryItem, 0, len(users))
@@ -2485,6 +2487,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	registerM7Routes(mux, mode, authSvc, memberEngine, licEng, siteAdminSvc)
 	registerM8Routes(mux, mode, chatSvc, studioSvc, a831Svc, ecoSvc, licEng)
 	registerM28Routes(mux, mode, authSvc, chatSvc, syncUserToChatAndLAN)
+	registerChatArchiveRoutes(mux, mode, cfg.DataDir, authSvc)
 	registerV64Routes(mux, mode, editSvc, studioSvc, memberEngine)
 	videoDataDir = cfg.DataDir
 	registerV65Routes(mux, mode, editSvc)

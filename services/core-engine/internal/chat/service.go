@@ -46,14 +46,14 @@ type journalRecord struct {
 }
 
 type snapshotDump struct {
-	NextSeq       int64                      `json:"nextSeq"`
-	ByChannel     map[string][]Message       `json:"byChannel"`
-	Groups        map[string]*CustomGroup    `json:"groups"`
-	DMPeers       map[string][2]string       `json:"dmPeers"`
+	NextSeq       int64                       `json:"nextSeq"`
+	ByChannel     map[string][]Message        `json:"byChannel"`
+	Groups        map[string]*CustomGroup     `json:"groups"`
+	DMPeers       map[string][2]string        `json:"dmPeers"`
 	ReadCursors   map[string]map[string]int64 `json:"readCursors"`
-	Profiles      map[string]*ChatProfile    `json:"profiles"`
-	DiceOverrides map[string]*DiceOverride   `json:"diceOverrides"`
-	Media         map[string]*MediaMeta      `json:"media"`
+	Profiles      map[string]*ChatProfile     `json:"profiles"`
+	DiceOverrides map[string]*DiceOverride    `json:"diceOverrides"`
+	Media         map[string]*MediaMeta       `json:"media"`
 }
 
 // Service implements zero-blocking partitioned in-memory chat indexing + append-only WAL persistence,
@@ -66,6 +66,7 @@ type Service struct {
 	userDirectory         func() []UserDirectoryItem
 
 	dataDir      string
+	relayOnly    bool
 	snapshotFile string
 	journalFile  string
 	legacyFile   string
@@ -134,6 +135,7 @@ func NewServiceWithConfig(cfg Config) (*Service, error) {
 
 	s := &Service{
 		mode:                  mode,
+		relayOnly:             cfg.RelayOnly && mode == "server",
 		allowMemberMentionAll: cfg.AllowMemberMentionAll || mode == "local",
 		userDirectory:         cfg.UserDirectory,
 		dataDir:               cfg.DataDir,
@@ -168,7 +170,9 @@ func NewServiceWithConfig(cfg Config) (*Service, error) {
 	journalOps := s.loadState()
 	s.loadStickersState()
 	s.loadFriendsState()
-	if s.totalMessagesLocked() == 0 {
+	if s.relayOnly {
+		s.initRelayMode()
+	} else if s.totalMessagesLocked() == 0 {
 		s.seedWelcomeMessages()
 	} else if journalOps > 1500 {
 		_ = s.compactSnapshot()
@@ -881,8 +885,8 @@ func formatMessagePreview(m Message) string {
 	case "dice":
 		return fmt.Sprintf("🎲 掷骰子：%d 点", m.DiceValue)
 	case "image":
-		if m.Text != "" {
-			return "[图片] " + truncateRunes(m.Text, 24)
+		if t := strings.TrimSpace(m.Text); t != "" && t != "[图片]" {
+			return "[图片] " + truncateRunes(t, 24)
 		}
 		return "[图片]"
 	case "video":
@@ -2080,6 +2084,9 @@ func (s *Service) broadcast(conns []*ws.Conn, payload any) {
 // appendJournal writes an O(1) append-only JSONL record outside s.mu (zero read/write lock blocking)
 // and closes the file descriptor immediately so Windows temporary directories never hold locks.
 func (s *Service) appendJournal(rec journalRecord) {
+	if s.relayOnly && !relayPersistsOp(rec.Op) {
+		return
+	}
 	line, err := json.Marshal(rec)
 	if err != nil {
 		return
@@ -2263,7 +2270,16 @@ func (s *Service) loadState() int {
 func (s *Service) compactSnapshot() error {
 	s.mu.RLock()
 	trimmedByChannel := make(map[string][]Message, len(s.byChannel))
+	mediaDump := s.media
+	readDump := s.readCursors
+	if s.relayOnly {
+		mediaDump = map[string]*MediaMeta{}
+		readDump = map[string]map[string]int64{}
+	}
 	for ch, msgs := range s.byChannel {
+		if s.relayOnly {
+			break
+		}
 		if len(msgs) > 25000 {
 			msgs = msgs[len(msgs)-25000:]
 		}
@@ -2276,10 +2292,10 @@ func (s *Service) compactSnapshot() error {
 		ByChannel:     trimmedByChannel,
 		Groups:        s.groups,
 		DMPeers:       s.dmPeers,
-		ReadCursors:   s.readCursors,
+		ReadCursors:   readDump,
 		Profiles:      s.profiles,
 		DiceOverrides: s.diceOverrides,
-		Media:         s.media,
+		Media:         mediaDump,
 	}
 	raw, err := json.Marshal(snap)
 	s.mu.RUnlock()

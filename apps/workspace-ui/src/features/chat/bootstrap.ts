@@ -1,3 +1,4 @@
+import { CLOUD_SESSION_EVENT, cloudChatRoute, saveCloudChatUser } from "@/core/conn";
 import { onDesktopMessage, openStandaloneChat } from "@/core/desktop";
 import { navigate, useRoute } from "@/core/router";
 import { onWorkspaceReady } from "@/core/session";
@@ -6,6 +7,27 @@ import { useWindows } from "@/core/window";
 import { prefersStandaloneChatWindow, useChatStore } from "./store";
 
 let listenersBound = false;
+
+/** 聊天里的“我”是官网账号：旧版本记下的官网会话没有账号信息时补拉一次。 */
+async function ensureCloudChatUser() {
+  const r = cloudChatRoute();
+  if (!r || (r.user && r.user.id)) return;
+  try {
+    const res = await fetch(`${r.base}/api/v1/auth/me`, { headers: { Authorization: `Bearer ${r.token}` }, cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.user && data.user.id) saveCloudChatUser(data.user);
+  } catch {
+    /* 官网不可达时聊天退回本机 */
+  }
+}
+
+async function startChat(preferredChannelId?: string) {
+  await ensureCloudChatUser();
+  const store = useChatStore.getState();
+  store.connectRealtime();
+  await store.bootstrap({ preferredChannelId });
+}
 
 function bindGlobalChatListeners() {
   if (listenersBound) return;
@@ -42,6 +64,13 @@ function bindGlobalChatListeners() {
     });
   }
 
+  // 登录官网（或退出）后，聊天连接切到对应的服务器
+  if (typeof window !== "undefined") {
+    window.addEventListener(CLOUD_SESSION_EVENT, () => {
+      void startChat(useChatStore.getState().activeChannelId || undefined);
+    });
+  }
+
   // 桌面端：顶栏聊天按钮 / 快捷键 / 程序坞都改为打开独立的聊天窗口（任务栏单独一项）
   setChatOpenInterceptor(() => {
     if (!prefersStandaloneChatWindow()) return false;
@@ -67,9 +96,8 @@ function bindGlobalChatListeners() {
 onWorkspaceReady(async () => {
   bindGlobalChatListeners();
   const initialCh = useRoute.getState().initialChannelId || undefined;
+  await startChat(initialCh);
   const store = useChatStore.getState();
-  store.connectRealtime();
-  await store.bootstrap({ preferredChannelId: initialCh });
 
   const route = useRoute.getState();
   if (route.form === "standaloneChat" || (route.form === "detached" && route.toolId === "team-chat")) {

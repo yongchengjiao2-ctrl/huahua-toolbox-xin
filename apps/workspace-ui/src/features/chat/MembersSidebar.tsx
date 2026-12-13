@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Plus, Search, Settings, X } from "lucide-react";
-import { authMediaUrl, effectiveUserId } from "@/core/conn";
+import { chatMediaUrl, chatUserId } from "@/core/conn";
 import { Avatar, IconButton } from "@/ui";
 import { useChatStore } from "./store";
 import type { ChatProfile } from "./types";
@@ -19,7 +19,7 @@ export function MembersSidebar() {
 
   const ch = channels.find((c) => c.id === activeChannelId);
   const isDM = isDirectChannel(activeChannelId, channels);
-  const myId = effectiveUserId();
+  const myId = chatUserId();
 
   const members = useMemo(() => {
     let list: ChatProfile[] = [...contacts];
@@ -50,7 +50,7 @@ export function MembersSidebar() {
           {members.map((c) => {
             const isMe = c.userId === myId;
             const label = disambiguatedName(c, members);
-            const avSrc = c.avatarUrl ? authMediaUrl(c.avatarUrl) : undefined;
+            const avSrc = c.avatarUrl ? chatMediaUrl(c.avatarUrl) : undefined;
             return (
               <button
                 key={c.userId}

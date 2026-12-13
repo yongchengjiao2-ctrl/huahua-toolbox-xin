@@ -1,4 +1,4 @@
-import { DEFAULT_OFFICIAL_CLOUD_URL, useConn } from "@/core/conn";
+import { CLOUD_SESSION_EVENT, DEFAULT_OFFICIAL_CLOUD_URL, STORAGE_CLOUD_SESSION_KEY, useConn, type AuthUser } from "@/core/conn";
 import { useUi } from "@/core/ui-store";
 
 /**
@@ -6,7 +6,7 @@ import { useUi } from "@/core/ui-store";
  * 登录成功后把官网（云端）登录令牌记在本机；每分钟向官网自检一次，
  * 账号在另一台电脑登录后，官网返回 SESSION_REPLACED，本机立即退出登录并提示。
  */
-const KEY = "huahua_cloud_session_v1";
+const KEY = STORAGE_CLOUD_SESSION_KEY;
 const CHECK_MS = 60_000;
 export const SESSION_REPLACED_MESSAGE = "该账号已在另一台电脑登录，本机已自动退出。如需继续使用请重新登录。";
 
@@ -15,14 +15,23 @@ interface CloudSession {
   token: string;
 }
 
-export function saveCloudSession(base: string, token: string) {
-  const b = String(base || "").replace(/\/+$/, "");
-  if (!b || !token) return;
+function announce() {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ base: b, token }));
+    window.dispatchEvent(new Event(CLOUD_SESSION_EVENT));
   } catch {
     /* ignore */
   }
+}
+
+export function saveCloudSession(base: string, token: string, user?: AuthUser | null) {
+  const b = String(base || "").replace(/\/+$/, "");
+  if (!b || !token) return;
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ base: b, token, user: user || null }));
+  } catch {
+    /* ignore */
+  }
+  announce();
 }
 
 export function clearCloudSession() {
@@ -31,6 +40,7 @@ export function clearCloudSession() {
   } catch {
     /* ignore */
   }
+  announce();
 }
 
 function readCloudSession(): CloudSession | null {
