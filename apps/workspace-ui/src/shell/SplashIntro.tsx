@@ -1773,11 +1773,7 @@ export function SplashIntro({ phase }: { phase: SplashPhase }) {
       {interactiveLogin && !replayMode && phase === "needs-login" && (
         <div className="hh-sd-auth-layer">
           <div className="hh-sd-auth-card">
-            <div className="hh-sd-auth-head">
-              <div className="hh-sd-auth-title">登录花花工具箱</div>
-              <div className="hh-sd-auth-sub">微信扫码或账号密码，登录后自动进入工作台</div>
-            </div>
-            <AuthCard />
+            <AuthCard brand />
           </div>
         </div>
       )}

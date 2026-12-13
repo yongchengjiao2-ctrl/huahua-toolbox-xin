@@ -42,6 +42,7 @@ type Service struct {
 	oauthFlowMu       sync.Mutex
 	googleStates      map[string]*googleOAuthState
 	oauthTickets      map[string]*oauthExchangeTicket
+	desktopOAuth      map[string]*desktopOAuthResult
 }
 
 // NewService initializes the usportal module. In production main.go it takes references
@@ -268,6 +269,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/portal/auth/google/callback", s.handleGoogleCallback)
 	mux.HandleFunc("/api/v1/portal/auth/google/onetap", s.handleGoogleOneTap)
 	mux.HandleFunc("/api/v1/portal/auth/oauth/exchange", s.handleOAuthExchange)
+	mux.HandleFunc("/api/v1/portal/auth/oauth/poll", s.handleOAuthDesktopPoll)
 
 	// Dual-End (Web + Desktop App) Unified Checkout & Unified Billing Statement
 	mux.HandleFunc("/api/v1/portal/pay/catalog", s.handlePayCatalog)

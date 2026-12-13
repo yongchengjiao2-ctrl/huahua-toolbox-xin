@@ -18,7 +18,7 @@ import { apiBase, DEFAULT_OFFICIAL_CLOUD_URL, resolveClientMachineId, STORAGE_CL
 import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
 import { Alert, Button, Checkbox, Field, FormGrid, Input, PasswordInput, Spinner, toast } from "@/ui";
-import { loadSavedLogin, saveLogin } from "@/core/desktop";
+import { loadSavedLogin, openExternalUrl, saveLogin } from "@/core/desktop";
 import { completeAuthLogin, extractAuthToken, openRegisterPage, openWebPortalEntry, remoteJson } from "./portal";
 import { saveCloudSession } from "./singleDevice";
 import s from "./account.module.css";
@@ -79,40 +79,9 @@ async function loginAgainstBase(base: string, account: string, password: string,
   }
 }
 
-/**
- * 本机桌面客户端通过官网云端认证成功后，自动在本机微内核同步创建/登录同名账号并导入 Ed25519 离线会员租约，
- * 既让官网注册账号零配置直登桌面端，又保持本机微内核（FFmpeg/运行库/831/TTS）100% 本地高速运行。
- */
-async function provisionLocalFromCloudAuth(
-  cloudBase: string,
-  account: string,
-  password: string,
-  machineId: string,
-  cloudData: any
-): Promise<any> {
-  const cloudToken = extractAuthToken(cloudData);
-  const cloudUsername = String(cloudData?.user?.username || account).trim();
-  const displayName = String(cloudData?.user?.displayName || cloudUsername).trim();
 
-  let localData: any = null;
-  try {
-    localData = await remoteJson("", "/api/v1/auth/login", {
-      body: { username: cloudUsername, password, machineId },
-      machine: true,
-    });
-  } catch {
-    try {
-      localData = await remoteJson("", "/api/v1/auth/register", {
-        body: { username: cloudUsername, password, displayName, machineId },
-        machine: true,
-      });
-    } catch {
-      // 若本机旧密码不同或无法写入本机，平滑回退为直连云端模式
-      return null;
-    }
-  }
-
-  if (cloudToken) {
+/** 把官网的会员租约导入本机，离线也能按会员权益使用。 */
+async function syncCloudLease(cloudBase: string, cloudToken: string) {
     try {
       const leaseRes = await fetch(`${cloudBase.replace(/\/+$/, "")}/api/v1/membership/lease`, {
         headers: { Authorization: `Bearer ${cloudToken}` },
@@ -146,7 +115,42 @@ async function provisionLocalFromCloudAuth(
     } catch {
       /* ignore lease sync error */
     }
+}
+
+/**
+ * 本机桌面客户端通过官网云端认证成功后，自动在本机微内核同步创建/登录同名账号并导入 Ed25519 离线会员租约，
+ * 既让官网注册账号零配置直登桌面端，又保持本机微内核（FFmpeg/运行库/831/TTS）100% 本地高速运行。
+ */
+async function provisionLocalFromCloudAuth(
+  cloudBase: string,
+  account: string,
+  password: string,
+  machineId: string,
+  cloudData: any
+): Promise<any> {
+  const cloudToken = extractAuthToken(cloudData);
+  const cloudUsername = String(cloudData?.user?.username || account).trim();
+  const displayName = String(cloudData?.user?.displayName || cloudUsername).trim();
+
+  let localData: any = null;
+  try {
+    localData = await remoteJson("", "/api/v1/auth/login", {
+      body: { username: cloudUsername, password, machineId },
+      machine: true,
+    });
+  } catch {
+    try {
+      localData = await remoteJson("", "/api/v1/auth/register", {
+        body: { username: cloudUsername, password, displayName, machineId },
+        machine: true,
+      });
+    } catch {
+      // 若本机旧密码不同或无法写入本机，平滑回退为直连云端模式
+      return null;
+    }
   }
+
+  if (cloudToken) await syncCloudLease(cloudBase, cloudToken);
 
   return localData;
 }
@@ -193,7 +197,7 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
     const { mode, base } = resolveCurrentTarget();
     const account = username.trim();
     if (!account || !password) {
-      setError("请填写用户名或手机号以及密码");
+      setError("请填写邮箱或用户名以及密码");
       return;
     }
     setBusy(true);
@@ -348,12 +352,12 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
 
   return (
     <form className={s.stackSm} onSubmit={submitLogin}>
-      <Field label="用户名 / 手机号" required>
+      <Field label="邮箱或用户名" required>
         <Input
           autoFocus
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          placeholder="用户名或手机号"
+          placeholder="请输入邮箱或用户名"
           icon={<User />}
           autoComplete="username"
         />
@@ -362,14 +366,14 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
         <PasswordInput
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="登录密码"
+          placeholder="请输入密码"
           autoComplete="current-password"
         />
       </Field>
       <Checkbox label="记住密码" checked={rememberPassword} onChange={setRememberPassword} />
 
-      <Button type="submit" variant="primary" loading={busy} icon={<LogIn />} style={{ width: "100%", marginTop: 2 }}>
-        立即登录
+      <Button type="submit" variant="primary" loading={busy} style={{ width: "100%", marginTop: 2 }}>
+        登录
       </Button>
 
       {canSetupAdmin && (
@@ -744,5 +748,119 @@ export function WechatLoginPanel({ onSuccess }: AuthFormProps) {
         </Button>
       </div>
     </div>
+  );
+}
+
+/* ================================================================== Google 登录 */
+
+function randomHex(bytes: number): string {
+  const a = new Uint8Array(bytes);
+  crypto.getRandomValues(a);
+  return Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const GOOGLE_POLL_MS = 1500;
+const GOOGLE_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** Google 登录在系统浏览器里完成（Google 不允许内嵌窗口登录），客户端轮询官网取回结果。 */
+export function GoogleLoginButton({ onSuccess, onError }: AuthFormProps & { onError?: (msg: string) => void }) {
+  const [waiting, setWaiting] = useState(false);
+  const cancelled = useRef(false);
+
+  useEffect(
+    () => () => {
+      cancelled.current = true;
+    },
+    []
+  );
+
+  const start = async () => {
+    const { mode, base } = resolveCurrentTarget();
+    const desktopLocal = mode === "local" && isLoopbackOrigin();
+    const cloud = (desktopLocal ? DEFAULT_OFFICIAL_CLOUD_URL : base || location.origin).replace(/\/+$/, "");
+    const key = randomHex(24);
+    const mid = resolveClientMachineId();
+    const url =
+      `${cloud}/api/v1/portal/auth/google/start?mode=desktop&pollKey=${key}&returnTo=${encodeURIComponent("/website/")}` +
+      (mid ? `&machineId=${encodeURIComponent(mid)}` : "");
+    cancelled.current = false;
+    setWaiting(true);
+    onError?.("");
+    openExternalUrl(url);
+
+    const deadline = Date.now() + GOOGLE_TIMEOUT_MS;
+    try {
+      while (!cancelled.current && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, GOOGLE_POLL_MS));
+        if (cancelled.current) return;
+        let poll: any;
+        try {
+          poll = await remoteJson(cloud, `/api/v1/portal/auth/oauth/poll?key=${key}`, { fallbackError: "" });
+        } catch {
+          continue; // 网络抖动时继续等
+        }
+        if (poll.status === "pending") continue;
+        if (poll.status !== "ok" || !poll.code) throw new Error(poll.error || "Google 登录未完成");
+        const cloudData = await remoteJson(cloud, "/api/v1/portal/auth/oauth/exchange", {
+          body: { code: poll.code },
+          fallbackError: "Google 登录票据已过期，请重新点击登录",
+        });
+        const cloudToken = extractAuthToken(cloudData);
+        if (desktopLocal) {
+          saveCloudSession(cloud, cloudToken, cloudData?.user);
+          const localData = await remoteJson("", "/api/v1/auth/cloud-bridge", {
+            body: { cloudBase: cloud, cloudToken },
+            machine: true,
+            fallbackError: "本机登录失败",
+          });
+          if (cloudToken) await syncCloudLease(cloud, cloudToken);
+          await completeAuthLogin("local", "", localData);
+        } else {
+          if (mode === "remote" && base) saveCloudSession(base, cloudToken, cloudData?.user);
+          await completeAuthLogin(mode, base, cloudData);
+        }
+        onSuccess?.();
+        return;
+      }
+      if (!cancelled.current) throw new Error("等待超时，请重新点击「使用 Google 登录」");
+    } catch (e) {
+      onError?.(errMsg(e));
+    } finally {
+      if (!cancelled.current) setWaiting(false);
+    }
+  };
+
+  return (
+    <div className={s.googleBlock}>
+      <button type="button" className={s.googleBtn} onClick={() => void start()} disabled={waiting}>
+        {waiting ? <Spinner /> : <GoogleG />}
+        <span>{waiting ? "请在浏览器中完成 Google 登录…" : "使用 Google 登录"}</span>
+      </button>
+      {waiting ? (
+        <button
+          type="button"
+          className={s.googleNoteBtn}
+          onClick={() => {
+            cancelled.current = true;
+            setWaiting(false);
+          }}
+        >
+          取消
+        </button>
+      ) : (
+        <div className={s.googleNote}>首次登录自动创建账号，无需单独注册</div>
+      )}
+    </div>
+  );
+}
+
+function GoogleG() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
   );
 }
