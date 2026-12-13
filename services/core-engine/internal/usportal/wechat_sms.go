@@ -181,19 +181,20 @@ type SendSMSResult struct {
 	DevCode     string `json:"devCode,omitempty"`
 }
 
-func (s *Service) shouldEchoSMSDevCode() bool {
-	if s.cfg.SMSDisableDevEcho {
+func shouldEchoSMSDevCode(cfg Config) bool {
+	if cfg.SMSDisableDevEcho {
 		return false
 	}
-	if s.cfg.SMSDevEcho {
+	if cfg.SMSDevEcho {
 		return true
 	}
-	provider := strings.ToLower(strings.TrimSpace(s.cfg.SMSProvider))
+	provider := strings.ToLower(strings.TrimSpace(cfg.SMSProvider))
 	isLocalProvider := provider == "" || provider == "local"
-	return s.cfg.Mode == "local" && isLocalProvider
+	return cfg.Mode == "local" && isLocalProvider
 }
 
 func (s *Service) SendSMSCode(ctx context.Context, rawPhone, rawScene, clientIP string) (*SendSMSResult, error) {
+	cfg := s.smsConfig()
 	phone, err := NormalizeAndValidatePhone(rawPhone)
 	if err != nil {
 		return nil, err
@@ -228,7 +229,7 @@ func (s *Service) SendSMSCode(ctx context.Context, rawPhone, rawScene, clientIP 
 	}
 
 	// Dispatch via configured real SMS gateway before recording if external provider is configured
-	if err := s.dispatchSMSGateway(ctx, phone, scene, code); err != nil {
+	if err := s.dispatchSMSGateway(cfg, ctx, phone, scene, code); err != nil {
 		return nil, err
 	}
 	if err := s.store.SaveSMSCode(ctx, rec); err != nil {
@@ -240,14 +241,14 @@ func (s *Service) SendSMSCode(ctx context.Context, rawPhone, rawScene, clientIP 
 		PhoneMasked: MaskPhone(phone),
 		Scene:       scene,
 		Purpose:     purpose,
-		Provider:    s.cfg.SMSProvider,
+		Provider:    cfg.SMSProvider,
 		ExpiresIn:   int(smsCodeTTL.Seconds()),
 		CooldownSec: int(smsCooldownDuration.Seconds()),
 	}
 
 	// Security invariant: expose devCode ONLY in local unconfigured dev mode or when SMSDevEcho is explicitly enabled
 	// (never when SMSDisableDevEcho=true or in server production mode with SMSDevEcho=false).
-	if s.shouldEchoSMSDevCode() {
+	if shouldEchoSMSDevCode(cfg) {
 		log.Printf("[usportal][SMS_DEV_ECHO] phone=%s scene=%s purpose=%s code=%s expires=%s",
 			MaskPhone(phone), scene, purpose, code, rec.ExpiresAt.Format(time.RFC3339))
 		res.DevMode = true
@@ -257,15 +258,18 @@ func (s *Service) SendSMSCode(ctx context.Context, rawPhone, rawScene, clientIP 
 	return res, nil
 }
 
-func (s *Service) dispatchSMSGateway(ctx context.Context, phone, scene, code string) error {
-	provider := strings.ToLower(strings.TrimSpace(s.cfg.SMSProvider))
+func (s *Service) dispatchSMSGateway(cfg Config, ctx context.Context, phone, scene, code string) error {
+	provider := strings.ToLower(strings.TrimSpace(cfg.SMSProvider))
 	if provider == "" || provider == "local" {
+		if cfg.Mode == "server" && !shouldEchoSMSDevCode(cfg) {
+			return newPortalError(503, ErrCodeSMSDeliveryFailed, "短信服务尚未配置，请联系管理员", nil)
+		}
 		return nil
 	}
 
 	switch provider {
 	case "twilio":
-		if s.cfg.TwilioSID == "" || s.cfg.TwilioAuthToken == "" || s.cfg.TwilioFrom == "" {
+		if cfg.TwilioSID == "" || cfg.TwilioAuthToken == "" || cfg.TwilioFrom == "" {
 			return newPortalError(http.StatusServiceUnavailable, ErrCodeSMSDeliveryFailed, "Twilio 短信配置不完整（需配置 SID / AuthToken / From）", nil)
 		}
 		toPhone := phone
@@ -274,14 +278,14 @@ func (s *Service) dispatchSMSGateway(ctx context.Context, phone, scene, code str
 		}
 		form := url.Values{}
 		form.Set("To", toPhone)
-		form.Set("From", s.cfg.TwilioFrom)
+		form.Set("From", cfg.TwilioFrom)
 		form.Set("Body", fmt.Sprintf("【花花工具箱】您的验证码是 %s，5分钟内有效，请勿泄露给他人。", code))
-		endpoint := fmt.Sprintf("https://api.twilio.com/2010-04-01/Accounts/%s/Messages.json", url.PathEscape(s.cfg.TwilioSID))
+		endpoint := fmt.Sprintf("https://api.twilio.com/2010-04-01/Accounts/%s/Messages.json", url.PathEscape(cfg.TwilioSID))
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 		if err != nil {
 			return err
 		}
-		req.SetBasicAuth(s.cfg.TwilioSID, s.cfg.TwilioAuthToken)
+		req.SetBasicAuth(cfg.TwilioSID, cfg.TwilioAuthToken)
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		resp, err := s.httpClient.Do(req)
 		if err != nil {
@@ -295,9 +299,9 @@ func (s *Service) dispatchSMSGateway(ctx context.Context, phone, scene, code str
 		return nil
 
 	case "webhook", "aliyun", "tencent":
-		if strings.TrimSpace(s.cfg.SMSWebhookURL) == "" {
+		if strings.TrimSpace(cfg.SMSWebhookURL) == "" {
 			// Allow testing without webhook when dev echo is explicitly enabled
-			if s.cfg.SMSDevEcho {
+			if cfg.SMSDevEcho {
 				return nil
 			}
 			return newPortalError(http.StatusServiceUnavailable, ErrCodeSMSDeliveryFailed,
@@ -308,32 +312,34 @@ func (s *Service) dispatchSMSGateway(ctx context.Context, phone, scene, code str
 			"phone":        phone,
 			"scene":        scene,
 			"code":         code,
-			"signName":     s.cfg.SMSSignName,
-			"templateCode": s.cfg.SMSTemplateCode,
+			"signName":     cfg.SMSSignName,
+			"templateCode": cfg.SMSTemplateCode,
 			"ttlSeconds":   int(smsCodeTTL.Seconds()),
 			"timestamp":    s.now().Unix(),
 		})
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.cfg.SMSWebhookURL, bytes.NewReader(payload))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.SMSWebhookURL, bytes.NewReader(payload))
 		if err != nil {
 			return err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if s.cfg.SMSWebhookToken != "" {
-			mac := hmac.New(sha256.New, []byte(s.cfg.SMSWebhookToken))
+		if cfg.SMSWebhookToken != "" {
+			mac := hmac.New(sha256.New, []byte(cfg.SMSWebhookToken))
 			_, _ = mac.Write(payload)
 			req.Header.Set("X-Huahua-SMS-Signature", hex.EncodeToString(mac.Sum(nil)))
 		}
-		resp, err := s.httpClient.Do(req)
+		client := s.httpClient
+		if cfg.HTTPClient == publicSMSClient {
+			client = publicSMSClient
+		}
+		resp, err := client.Do(req)
 		if err != nil {
-			return newPortalError(http.StatusBadGateway, ErrCodeSMSDeliveryFailed, "短信 Webhook 投递失败: "+err.Error(), nil)
+			return newPortalError(502, ErrCodeSMSDeliveryFailed, "短信网关连接失败", nil)
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-			return newPortalError(http.StatusBadGateway, ErrCodeSMSDeliveryFailed, fmt.Sprintf("短信网关返回错误 (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body))), nil)
+			return newPortalError(502, ErrCodeSMSDeliveryFailed, fmt.Sprintf("短信网关投递失败 (HTTP %d)", resp.StatusCode), nil)
 		}
 		return nil
-
 	default:
 		return newPortalError(http.StatusBadRequest, ErrCodeSMSDeliveryFailed, "不支持的短信渠道: "+provider, nil)
 	}

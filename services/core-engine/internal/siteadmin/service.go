@@ -2311,3 +2311,15 @@ func defaultNonEmpty(v, fallback string) string {
 	}
 	return fallback
 }
+
+// LoginLogsSnapshot 返回全部登录审计记录的副本（从新到旧）。
+func (s *Service) LoginLogsSnapshot() []LoginAuditEvent {
+	s.store.mu.RLock()
+	defer s.store.mu.RUnlock()
+	n := len(s.store.state.LoginAuditLogs)
+	out := make([]LoginAuditEvent, 0, n)
+	for i := n - 1; i >= 0; i-- {
+		out = append(out, s.store.state.LoginAuditLogs[i])
+	}
+	return out
+}

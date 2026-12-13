@@ -574,6 +574,9 @@ func (s *Service) handleCheckUpdates(w http.ResponseWriter, r *http.Request, opt
 		return
 	}
 	q := r.URL.Query()
+	if cv := strings.TrimSpace(q.Get("currentVersion")); cv != "" && opts.OnUpdateCheck != nil {
+		opts.OnUpdateCheck(r, cv)
+	}
 	res, err := s.CheckSoftwareUpdate(q.Get("currentVersion"), q.Get("channel"), opts.LocalInstallerPath)
 	if err != nil {
 		writeAnyErr(w, err)

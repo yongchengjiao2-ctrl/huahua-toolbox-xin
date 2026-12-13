@@ -743,4 +743,6 @@ type RouteOptions struct {
 	OnUserAction       func(userID, action, reason string) error // 联动 auth.Service 撤销会话/封禁
 	StatsProvider      func() ExternalOverviewStats              // 联动统计注册用户数/绑定机器码数/激活码数
 	LocalInstallerPath string                                    // 本机托管的 Setup.exe 路径
+	// OnUpdateCheck 在客户端检查更新时回调（携带当前客户端版本），用于记录用户正在使用的版本。
+	OnUpdateCheck func(r *http.Request, currentVersion string)
 }

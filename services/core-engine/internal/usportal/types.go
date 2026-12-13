@@ -176,21 +176,21 @@ func ConfigFromEnv(dataDir, mode, publicURL string) Config {
 		smsProvider = "local"
 	}
 	return Config{
-		DataDir:           dataDir,
-		Mode:              mode,
-		PublicURL:         strings.TrimRight(strings.TrimSpace(publicURL), "/"),
-		DBDriver:          driver,
-		DBDSN:             strings.TrimSpace(os.Getenv("HUAHUA_DB_DSN")),
-		SMSProvider:       smsProvider,
-		SMSWebhookURL:     strings.TrimSpace(os.Getenv("HUAHUA_SMS_WEBHOOK_URL")),
-		SMSWebhookToken:   strings.TrimSpace(os.Getenv("HUAHUA_SMS_WEBHOOK_TOKEN")),
-		SMSSignName:       strings.TrimSpace(os.Getenv("HUAHUA_SMS_SIGN_NAME")),
-		SMSTemplateCode:   strings.TrimSpace(os.Getenv("HUAHUA_SMS_TEMPLATE_CODE")),
-		TwilioSID:         strings.TrimSpace(os.Getenv("HUAHUA_TWILIO_ACCOUNT_SID")),
-		TwilioAuthToken:   strings.TrimSpace(os.Getenv("HUAHUA_TWILIO_AUTH_TOKEN")),
-		TwilioFrom:        strings.TrimSpace(os.Getenv("HUAHUA_TWILIO_FROM")),
-		SMSDevEcho:        parseEnvBool("HUAHUA_SMS_DEV_ECHO"),
-		SMSDisableDevEcho: parseEnvBool("HUAHUA_SMS_DISABLE_DEV_ECHO"),
+		DataDir:            dataDir,
+		Mode:               mode,
+		PublicURL:          strings.TrimRight(strings.TrimSpace(publicURL), "/"),
+		DBDriver:           driver,
+		DBDSN:              strings.TrimSpace(os.Getenv("HUAHUA_DB_DSN")),
+		SMSProvider:        smsProvider,
+		SMSWebhookURL:      strings.TrimSpace(os.Getenv("HUAHUA_SMS_WEBHOOK_URL")),
+		SMSWebhookToken:    strings.TrimSpace(os.Getenv("HUAHUA_SMS_WEBHOOK_TOKEN")),
+		SMSSignName:        strings.TrimSpace(os.Getenv("HUAHUA_SMS_SIGN_NAME")),
+		SMSTemplateCode:    strings.TrimSpace(os.Getenv("HUAHUA_SMS_TEMPLATE_CODE")),
+		TwilioSID:          strings.TrimSpace(os.Getenv("HUAHUA_TWILIO_ACCOUNT_SID")),
+		TwilioAuthToken:    strings.TrimSpace(os.Getenv("HUAHUA_TWILIO_AUTH_TOKEN")),
+		TwilioFrom:         strings.TrimSpace(os.Getenv("HUAHUA_TWILIO_FROM")),
+		SMSDevEcho:         parseEnvBool("HUAHUA_SMS_DEV_ECHO"),
+		SMSDisableDevEcho:  parseEnvBool("HUAHUA_SMS_DISABLE_DEV_ECHO"),
 		WeChatAppID:        strings.TrimSpace(os.Getenv("HUAHUA_WECHAT_OPEN_APP_ID")),
 		WeChatAppSecret:    strings.TrimSpace(os.Getenv("HUAHUA_WECHAT_OPEN_APP_SECRET")),
 		WeChatRedirectURI:  strings.TrimSpace(os.Getenv("HUAHUA_WECHAT_OPEN_REDIRECT_URI")),
@@ -225,8 +225,8 @@ type PortalUser struct {
 	PasswordHash       string     `json:"passwordHash,omitempty"`
 	PasswordSalt       string     `json:"passwordSalt,omitempty"`
 	PasswordIterations int        `json:"passwordIterations,omitempty"`
-	Role               string     `json:"role"`   // "member" | "admin"
-	Status             string     `json:"status"` // "active" | "disabled" | "revoked"
+	Role               string     `json:"role"`          // "member" | "admin"
+	Status             string     `json:"status"`        // "active" | "disabled" | "revoked"
 	RegisteredVia      string     `json:"registeredVia"` // "free_register" | "wechat_bind_phone" | "google_oauth" | "legacy_sync"
 	WeChatBound        bool       `json:"wechatBound"`
 	WeChatNickname     string     `json:"wechatNickname,omitempty"`
@@ -389,6 +389,18 @@ type SiteConfig struct {
 	UpdatedAt              time.Time `json:"updatedAt"`
 }
 
+// PublicView returns the site settings that are safe for unauthenticated clients.
+// Source configuration stays server-side and is available through admin APIs only.
+func (c *SiteConfig) PublicView() *SiteConfig {
+	if c == nil {
+		return nil
+	}
+	view := *c
+	view.FilmSources = ""
+	view.MusicSources = ""
+	return &view
+}
+
 // StoreStats provides database health & row count visibility for the admin portal.
 type StoreStats struct {
 	ActiveDriver     string `json:"activeDriver"`
@@ -409,6 +421,8 @@ type StoreStats struct {
 // DefaultSiteConfig returns the initial website portal configuration.
 func DefaultSiteConfig(now time.Time) *SiteConfig {
 	return &SiteConfig{
+		FilmSources:            `[{"Name":"[采] 电影天堂","Url":"http://dyttzyw.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"暴风资源","Url":"https://bfzyapi.com/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"}]`,
+		MusicSources:           "flower,lx",
 		SiteName:               "花花工具箱 · 云端创作者门户",
 		Subtitle:               "自由注册 · 微信扫码绑手机 · 网页与客户端统一收银台 · 美国节点高速测试",
 		Announcement:           "美服测试节点已就绪（HTTP/3 QUIC + 自动 HTTPS）。支持自由注册、微信扫码绑定手机号、网页/App双端同步充值。",
