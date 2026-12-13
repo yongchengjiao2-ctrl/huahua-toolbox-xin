@@ -3,6 +3,7 @@ package cut
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -344,5 +345,134 @@ func loadJSON(t *testing.T, path string, v any) {
 	}
 	if err := json.Unmarshal(b, v); err != nil {
 		t.Fatalf("%s 不是合法 JSON：%v", path, err)
+	}
+}
+
+// R2 的画面 / 音频 / 文字参数写进剪映草稿：能对应的写入，不能对应的给出提醒。
+func TestJianyingR2Params(t *testing.T) {
+	e := testEngine(t)
+	if !e.FFmpeg.Available || e.FFmpeg.FFprobePath == "" {
+		t.Skip("no ffmpeg")
+	}
+	dir := t.TempDir()
+	vid := filepath.Join(dir, "clip.mp4")
+	synth(t, e, vid, "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=6", "-f", "lavfi", "-i", "sine=f=330:d=6",
+		"-shortest", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac")
+	pic := filepath.Join(dir, "pic.png")
+	synth(t, e, pic, "-f", "lavfi", "-i", "color=c=blue:s=200x100", "-frames:v", "1")
+	p, _ := e.CreateProject("参数", "9:16")
+	p, added, _, err := e.ImportPaths(context.Background(), p.ID, Actor{Kind: "ui"}, []string{vid, pic})
+	if err != nil || len(added) != 2 {
+		t.Fatal(err)
+	}
+	j := func(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
+	_, r, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{
+		{Type: "add_clip", Args: j(map[string]any{"mediaId": added[0].ID, "durationUs": 2 * Second})},
+		{Type: "add_clip", Args: j(map[string]any{"mediaId": added[0].ID, "inUs": 2 * Second, "durationUs": 2 * Second})},
+		{Type: "add_clip", Args: j(map[string]any{"mediaId": added[1].ID, "durationUs": 2 * Second})},
+		{Type: "add_text", Args: j(map[string]any{"text": "斜体字", "startUs": 0, "durationUs": Second,
+			"style": map[string]any{"size": 0.06, "color": "#FFFFFF", "italic": true, "letterSpacing": 0.1, "lineHeight": 1.5, "shadow": "#000000"}})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b, c := r[0].ClipIDs[0], r[1].ClipIDs[0], r[2].ClipIDs[0]
+	if _, _, err := e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{
+		{Type: "set_clip", Args: j(map[string]any{"clipId": a, "patch": map[string]any{"crop": map[string]any{"l": 0.1, "t": 0.2, "r": 0.1, "b": 0}, "transform": map[string]any{"flipY": true, "scale": 1, "opacity": 1},
+			"background": map[string]any{"kind": "blur", "blur": 0.4}, "blend": "multiply", "anim": map[string]any{"in": "fade_in", "inUs": Second / 2}, "denoise": true, "voice": "robot"}})},
+		{Type: "set_clip", Args: j(map[string]any{"clipId": b, "patch": map[string]any{"anim": map[string]any{"combo": "zoom_slow"}}})},
+		{Type: "set_clip", Args: j(map[string]any{"clipId": c, "patch": map[string]any{"background": map[string]any{"kind": "color", "color": "#FF5FA2"}}})},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = e.GetProject(p.ID)
+	root := t.TempDir()
+	job, err := e.Export.Enqueue(p.ID, "ui", ExportOptions{Dir: root, Format: "jianying"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jb := waitExport(t, e, job.ID)
+	if jb.Status != "done" {
+		t.Fatalf("导出失败: %s", jb.Error)
+	}
+	warn := strings.Join(jb.Warnings, "\n")
+	for _, w := range []string{"混合模式「正片叠底」", "降噪", "变声", "文字阴影"} {
+		if !strings.Contains(warn, w) {
+			t.Errorf("提醒里缺少 %s：%v", w, jb.Warnings)
+		}
+	}
+	var doc struct {
+		Materials map[string][]map[string]any `json:"materials"`
+		Tracks    []struct {
+			Type     string           `json:"type"`
+			Segments []map[string]any `json:"segments"`
+		} `json:"tracks"`
+	}
+	loadJSON(t, filepath.Join(jb.Output, "draft_content.json"), &doc)
+
+	// 同一文件两种裁剪 → 两个素材；裁剪写在四个角上
+	var cropped map[string]any
+	nVid := 0
+	for _, m := range doc.Materials["videos"] {
+		if m["type"] == "video" {
+			nVid++
+			if cr := m["crop"].(map[string]any); cr["upper_left_x"].(float64) > 0 {
+				cropped = cr
+			}
+		}
+	}
+	if nVid != 2 || cropped == nil || cropped["upper_left_y"] != 0.2 || math.Abs(cropped["lower_right_x"].(float64)-0.9) > 1e-9 || cropped["lower_right_y"] != 1.0 {
+		t.Fatalf("裁剪: %d 个视频素材 %v", nVid, cropped)
+	}
+	// 背景：模糊（四档里最近的 0.375）和纯色
+	kinds := map[string]any{}
+	for _, cv := range doc.Materials["canvases"] {
+		kinds[cv["type"].(string)] = cv
+	}
+	if bl, ok := kinds["canvas_blur"].(map[string]any); !ok || bl["blur"] != 0.375 {
+		t.Fatalf("模糊背景: %v", kinds)
+	}
+	if co, ok := kinds["canvas_color"].(map[string]any); !ok || co["color"] != "#ff5fa2FF" {
+		t.Fatalf("纯色背景: %v", kinds)
+	}
+	// 主轨片段：垂直翻转、背景引用、入场动画 / 组合动画变成关键帧
+	var main []map[string]any
+	for _, tr := range doc.Tracks {
+		if tr.Type == "video" && len(tr.Segments) == 3 {
+			main = tr.Segments
+		}
+	}
+	if main == nil {
+		t.Fatal("没有主轨")
+	}
+	flip := main[0]["clip"].(map[string]any)["flip"].(map[string]any)
+	if flip["vertical"] != true {
+		t.Fatalf("垂直翻转: %v", flip)
+	}
+	kfProps := func(seg map[string]any) map[string][]any {
+		out := map[string][]any{}
+		for _, k := range seg["common_keyframes"].([]any) {
+			km := k.(map[string]any)
+			out[km["property_type"].(string)] = km["keyframe_list"].([]any)
+		}
+		return out
+	}
+	alpha := kfProps(main[0])["KFTypeAlpha"]
+	if len(alpha) < 2 || alpha[0].(map[string]any)["values"].([]any)[0].(float64) != 0 {
+		t.Fatalf("渐显应写成透明度关键帧: %v", alpha)
+	}
+	scale := kfProps(main[1])["KFTypeScaleX"]
+	if len(scale) < 2 || math.Abs(scale[len(scale)-1].(map[string]any)["values"].([]any)[0].(float64)-1.15) > 1e-6 {
+		t.Fatalf("缓慢放大应写成缩放关键帧: %v", scale)
+	}
+	// 文字：斜体、字距、行距
+	var txt map[string]any
+	for _, m := range doc.Materials["texts"] {
+		if strings.Contains(m["content"].(string), "斜体字") {
+			txt = m
+		}
+	}
+	if txt == nil || txt["letter_spacing"] != 0.1 || txt["line_spacing"] != 0.27 || !strings.Contains(txt["content"].(string), `"italic":true`) {
+		t.Fatalf("文字参数: %v", txt)
 	}
 }

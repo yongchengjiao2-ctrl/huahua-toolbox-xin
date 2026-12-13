@@ -32,7 +32,7 @@ var ErrUnknownOp = errors.New("未知操作")
 var OpTypes = []string{
 	"add_track", "set_track", "add_clip", "add_text", "add_solid", "set_captions",
 	"move_clip", "trim_clip", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
-	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes",
+	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
 }
 
 func decode[T any](raw json.RawMessage) (T, error) {
@@ -133,6 +133,8 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return opDeleteKeyframes(p, op.Args)
 	case "delete_markers":
 		return opDeleteMarkers(p, op.Args)
+	case "replace_clip":
+		return opReplaceClip(p, op.Args)
 	}
 	return nil, fmt.Errorf("%w: %s", ErrUnknownOp, op.Type)
 }
@@ -747,6 +749,70 @@ func opDuplicateClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	n.StartUs = c.EndUs()
 	t = placeOnTrack(p, t, n, true)
 	return &OpResult{ClipIDs: []string{n.ID}, TrackID: t.ID, AtUs: n.StartUs}, nil
+}
+
+// opReplaceClip 换素材：片段的位置、时长、变速、调色、动画等全部保留，只换画面来源和入点。
+// 新素材不够长时从能放下的最晚入点开始；仍不够时缩短片段（主轨自动补位）。
+func opReplaceClip(p *Project, raw json.RawMessage) (*OpResult, error) {
+	a, err := decode[struct {
+		ClipID  string `json:"clipId"`
+		MediaID string `json:"mediaId"`
+		InUs    int64  `json:"inUs"`
+	}](raw)
+	if err != nil {
+		return nil, err
+	}
+	t, _, c := p.FindClip(a.ClipID)
+	if c == nil {
+		return nil, errors.New("片段不存在")
+	}
+	if t.Locked {
+		return nil, errors.New("轨道已锁定")
+	}
+	if c.MediaID == "" {
+		return nil, errors.New("只能给视频 / 图片 / 音频片段换素材")
+	}
+	m := p.FindMedia(a.MediaID)
+	if m == nil {
+		return nil, errors.New("素材不存在")
+	}
+	wantAudio := c.Kind == "audio"
+	if wantAudio != (m.Kind == "audio") && !(wantAudio && m.HasAudio) {
+		return nil, errors.New("画面片段只能换成视频 / 图片，音频片段只能换成有声音的素材")
+	}
+	in := a.InUs
+	if in < 0 {
+		in = 0
+	}
+	if m.Kind == "image" {
+		in = 0
+		c.Kind = "image"
+		c.Ramp, c.Reversed = nil, false
+	} else {
+		if !wantAudio {
+			c.Kind = "video"
+		}
+		span := sourceSpan(c)
+		if in+span > m.DurationUs {
+			in = m.DurationUs - span
+		}
+		if in < 0 {
+			in = 0
+			sp := c.Speed
+			if sp <= 0 {
+				sp = 1
+			}
+			c.DurationUs = int64(float64(m.DurationUs) / sp)
+			if c.DurationUs <= 0 {
+				return nil, errors.New("素材时长为 0")
+			}
+		}
+	}
+	c.MediaID, c.Name, c.InUs = m.ID, m.Name, in
+	if t.Main {
+		packMain(t, "")
+	}
+	return &OpResult{ClipIDs: []string{c.ID}, TrackID: t.ID, AtUs: c.StartUs}, nil
 }
 
 func opFreezeFrame(p *Project, raw json.RawMessage) (*OpResult, error) {

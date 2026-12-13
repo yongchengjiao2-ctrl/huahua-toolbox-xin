@@ -3,7 +3,8 @@
 //
 //	cut-cloud -addr 127.0.0.1:18700 -data ./cut-cloud-data -admin admin:admin123 -grant alice:100 -mock
 //
-// -mock 会挂一个假的第三方 API（/mock/v1/*）并自动录入四条服务，不需要真实 Key 就能走通「扣积分 → 生成 → 失败退款」。
+// -mock 会挂一个假的第三方 API（/mock/v1/*）并自动录入示例服务（含画面理解和按关键词出计划的「对话改片」），
+// 不需要真实 Key 就能走通「扣积分 → 生成 → 失败退款」。
 package main
 
 import (
@@ -21,6 +22,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -96,6 +98,8 @@ func main() {
 			{ID: "tts.std", Name: "情感配音", Capability: "tts", Kind: cutgw.KindSpeech, Model: "mock-tts", Price: 1, Unit: cutgw.UnitKChars, Tags: []string{"推荐"}, Default: true},
 			{ID: "asr.pro", Name: "精准识别", Capability: "asr", Kind: cutgw.KindTranscription, Model: "mock-asr", Price: 0.3, Unit: cutgw.UnitMinute, Tags: []string{"推荐"}, Default: true},
 			{ID: "cover.std", Name: "AI 封面", Capability: "cover", Kind: cutgw.KindImage, Model: "mock-img", Price: 0.5, Unit: cutgw.UnitImage, Default: true},
+			{ID: "vision.std", Name: "镜头描述", Capability: "vision", Kind: cutgw.KindChat, Model: "mock-vl", Price: 0.05, Unit: cutgw.UnitImage, Tags: []string{"推荐"}, Default: true},
+			{ID: "agent.std", Name: "花花大脑", Capability: "agent", Kind: cutgw.KindChat, Model: "mock-agent", Price: 1, Unit: cutgw.UnitCall, Tags: []string{"推荐"}, Default: true},
 		} {
 			rt.BaseURL, rt.APIKey, rt.Enabled = base, "sk-mock", true
 			_, err := gw.Store().Upsert(rt)
@@ -119,13 +123,26 @@ func mountMock(mux *http.ServeMux) {
 		return true
 	}
 	mux.HandleFunc("POST /mock/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 32<<20))
 		var a struct {
-			Messages []struct{ Content string } `json:"messages"`
+			Messages []mockMsg `json:"messages"`
+			Tools    []any     `json:"tools"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&a)
+		_ = json.Unmarshal(body, &a)
+		reply := func(msg any) {
+			writeJSON(w, 200, map[string]any{"id": "mock", "model": "mock-chat", "choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": "stop"}}})
+		}
+		if len(a.Tools) > 0 { // 对话改片
+			reply(mockAgent(a.Messages))
+			return
+		}
+		if n := strings.Count(string(body), `"image_url"`); n > 0 { // 画面理解
+			reply(map[string]any{"role": "assistant", "content": mockVision(n)})
+			return
+		}
 		last := ""
 		if n := len(a.Messages); n > 0 {
-			last = a.Messages[n-1].Content
+			last = a.Messages[n-1].text()
 		}
 		if strings.Contains(last, "失败") {
 			w.WriteHeader(500)
@@ -169,6 +186,186 @@ func mountMock(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, map[string]any{"data": []any{map[string]string{"b64_json": gradientPNG(a.Prompt), "revised_prompt": a.Prompt}}})
 	})
+}
+
+type mockMsg struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+func (m mockMsg) text() string {
+	var s string
+	if json.Unmarshal(m.Content, &s) == nil {
+		return s
+	}
+	var parts []struct{ Type, Text string }
+	_ = json.Unmarshal(m.Content, &parts)
+	var out []string
+	for _, p := range parts {
+		out = append(out, p.Text)
+	}
+	return strings.Join(out, " ")
+}
+
+var mockShotDescs = [][2]string{{"海边日落，海浪拍岸", "海边"}, {"城市街道，行人走过", "街道"}, {"人物近景，对着镜头说话", "人物"}, {"美食特写，热气腾腾", "美食"}, {"室内空镜，窗边阳光", "室内"}}
+
+func mockVision(n int) string {
+	var items []string
+	for i := 1; i <= n; i++ {
+		d := mockShotDescs[(i-1)%len(mockShotDescs)]
+		items = append(items, fmt.Sprintf(`{"i":%d,"desc":%q,"tags":[%q]}`, i, d[0], d[1]))
+	}
+	return "[" + strings.Join(items, ",") + "]"
+}
+
+var (
+	reMainClip = regexp.MustCompile(`\n  (\d+)\. (c_[0-9a-z]+) `)
+	reNth      = regexp.MustCompile(`第\s*([0-9一二三四五六七八九十]+)\s*段`)
+	reWantShot = regexp.MustCompile(`换成(.{1,8}?)的?(镜头|画面|素材)`)
+	reMediaID  = regexp.MustCompile(`"mediaId":"([^"]+)","name":"[^"]*","kind":"[^"]*","inUs":(\d+)`)
+)
+
+// mockAgent：本地联调用的「对话改片」模型，按关键词出计划（真模型在后台录入）。
+// 认得：第 N 段换成 X 的镜头、字幕改成黄色、节奏快一点 / 慢一点、开头加标题。
+func mockAgent(msgs []mockMsg) map[string]any {
+	call := func(name string, args any) map[string]any {
+		b, _ := json.Marshal(args)
+		return map[string]any{"role": "assistant", "content": nil, "tool_calls": []any{map[string]any{
+			"id": "call_" + name, "type": "function", "function": map[string]any{"name": name, "arguments": string(b)}}}}
+	}
+	say := func(s string) map[string]any { return map[string]any{"role": "assistant", "content": s} }
+	if len(msgs) < 2 {
+		return say("（本地模拟模型）没有收到内容")
+	}
+	sys := msgs[0].text()
+	userIdx := len(msgs) - 1
+	for userIdx > 0 && msgs[userIdx].Role != "user" {
+		userIdx--
+	}
+	user := msgs[userIdx].text()
+	last := msgs[len(msgs)-1]
+	if last.Role == "tool" {
+		t := last.text()
+		switch {
+		case strings.Contains(t, `"planId"`):
+			return say(mockSummary(user) + "确认后点「应用」，不满意可以直接说怎么改。")
+		case strings.Contains(t, `"ok":false`):
+			return say("（本地模拟模型）这一步做不了：" + t)
+		}
+	}
+	// 主轨片段：概览里「主轨（磁吸）」那一节
+	var main []string
+	if i := strings.Index(sys, "主轨（磁吸）"); i >= 0 {
+		sec := sys[i:]
+		if j := strings.Index(sec[1:], "\n[轨道"); j >= 0 {
+			sec = sec[:j+1]
+		}
+		for _, m := range reMainClip.FindAllStringSubmatch(sec, -1) {
+			main = append(main, m[2])
+		}
+	}
+	var caps []string
+	if i := strings.Index(sys, "「字幕」文字"); i >= 0 {
+		sec := sys[i:]
+		if j := strings.Index(sec[1:], "\n[轨道"); j >= 0 {
+			sec = sec[:j+1]
+		}
+		for _, m := range reMainClip.FindAllStringSubmatch(sec, -1) {
+			caps = append(caps, m[2])
+		}
+	}
+	nth := 0
+	if m := reNth.FindStringSubmatch(user); m != nil {
+		nth = cnNum(m[1])
+	}
+	var steps []any
+	step := func(label, group, typ string, args any) {
+		steps = append(steps, map[string]any{"label": label, "group": group, "op": map[string]any{"type": typ, "args": args}})
+	}
+	if m := reWantShot.FindStringSubmatch(user); m != nil && nth > 0 && nth <= len(main) {
+		var shots string
+		for _, x := range msgs[userIdx:] {
+			if x.Role == "tool" && strings.Contains(x.text(), `"shots"`) {
+				shots = x.text()
+			}
+		}
+		if shots == "" {
+			return call("find_shots", map[string]any{"query": m[1]})
+		}
+		if mm := reMediaID.FindStringSubmatch(shots); mm != nil {
+			in, _ := strconv.ParseInt(mm[2], 10, 64)
+			step(fmt.Sprintf("换镜头 %d", nth), "镜头", "replace_clip", map[string]any{"clipId": main[nth-1], "mediaId": mm[1], "inUs": in})
+		}
+	}
+	if strings.Contains(user, "字幕") && (strings.Contains(user, "黄") || strings.Contains(user, "描边")) {
+		for i, id := range caps {
+			step(fmt.Sprintf("字幕 %d", i+1), "字幕", "set_clip", map[string]any{"clipId": id, "patch": map[string]any{"style": map[string]any{"color": "#FFD400", "stroke": "#000000", "strokeWidth": 0.16}}})
+		}
+	}
+	if strings.Contains(user, "快一点") || strings.Contains(user, "慢一点") {
+		sp := 1.3
+		if strings.Contains(user, "慢一点") {
+			sp = 0.8
+		}
+		for i, id := range main {
+			step(fmt.Sprintf("节奏 %d", i+1), "镜头", "set_clip", map[string]any{"clipId": id, "patch": map[string]any{"speed": sp}})
+		}
+	}
+	if strings.Contains(user, "标题") {
+		step("开头标题", "包装", "add_text", map[string]any{"text": "今日份 Vlog", "startUs": 0, "durationUs": 2500000, "y": 0.55,
+			"style": map[string]any{"size": 0.085, "bold": true, "color": "#FFFFFF", "stroke": "#FF5FA2", "strokeWidth": 0.14, "animation": "pop"}})
+	}
+	if len(steps) == 0 {
+		return say("（本地模拟模型）我认得这几种说法：「第三段换成海边的镜头」「字幕改成黄色描边」「整体节奏快一点」「开头加个标题」。正式环境请在后台录入真实的对话模型。")
+	}
+	return call("propose_plan", map[string]any{"title": clipRunes(user, 10), "summary": mockSummary(user), "steps": steps})
+}
+
+func mockSummary(user string) string {
+	var parts []string
+	if m := reWantShot.FindStringSubmatch(user); m != nil {
+		if n := reNth.FindStringSubmatch(user); n != nil {
+			parts = append(parts, "第"+n[1]+"段换成"+m[1]+"的镜头")
+		}
+	}
+	if strings.Contains(user, "字幕") {
+		parts = append(parts, "字幕改成黄色黑描边")
+	}
+	if strings.Contains(user, "快一点") {
+		parts = append(parts, "主轨提速到 1.3 倍")
+	}
+	if strings.Contains(user, "慢一点") {
+		parts = append(parts, "主轨放慢到 0.8 倍")
+	}
+	if strings.Contains(user, "标题") {
+		parts = append(parts, "开头加了标题")
+	}
+	return "计划好了：" + strings.Join(parts, "，") + "。"
+}
+
+func cnNum(s string) int {
+	if n, err := strconv.Atoi(s); err == nil {
+		return n
+	}
+	d := map[rune]int{'一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9}
+	r := []rune(s)
+	switch {
+	case len(r) == 1 && r[0] == '十':
+		return 10
+	case len(r) == 1:
+		return d[r[0]]
+	case r[0] == '十':
+		return 10 + d[r[1]]
+	}
+	return d[r[0]]*10 + d[r[len(r)-1]]
+}
+
+func clipRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }
 
 func toneWAV(secs float64) []byte {

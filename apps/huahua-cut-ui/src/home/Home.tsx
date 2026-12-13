@@ -216,8 +216,11 @@ function MoreTools() {
               onClick={async (e) => {
                 if (drag.current?.moved) return;
                 burst(e.clientX, e.clientY, 12);
+                // 一键成片要剧本和素材：走 AI 新建向导
+                if (c.id === "oneclick") { useCut.getState().setWizard("ai"); return; }
                 await createProject({ ratio: localStorage.getItem("cut-ratio") || "9:16", name: c.name });
-                useCut.getState().setLeftTab("ai");
+                if (c.id === "agent") useCut.getState().setAgentOpen(true);
+                else useCut.getState().setLeftTab("ai");
               }}
             >
               <div className="ic"><CapIcon name={c.icon} /></div>

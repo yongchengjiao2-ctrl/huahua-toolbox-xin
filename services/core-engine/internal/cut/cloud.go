@@ -221,6 +221,10 @@ type cloudResult struct {
 
 // cloudCall 发一次请求；记录扣费与余额；401 时清掉令牌。
 func (h *AIHub) cloudCall(ctx context.Context, method, path, ctype string, body []byte) (*cloudResult, error) {
+	return h.cloudCallH(ctx, method, path, ctype, body, nil)
+}
+
+func (h *AIHub) cloudCallH(ctx context.Context, method, path, ctype string, body []byte, headers map[string]string) (*cloudResult, error) {
 	h.mu.Lock()
 	base, tok := h.CloudURL, h.CloudTok
 	h.mu.Unlock()
@@ -235,6 +239,9 @@ func (h *AIHub) cloudCall(ctx context.Context, method, path, ctype string, body 
 		req.Header.Set("Content-Type", ctype)
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	resp, err := h.cloudClient.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {

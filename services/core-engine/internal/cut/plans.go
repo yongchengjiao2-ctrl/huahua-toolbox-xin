@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -19,13 +20,32 @@ type EditPlan struct {
 	Title     string      `json:"title"`
 	Summary   string      `json:"summary,omitempty"`
 	Source    string      `json:"source"` // 提交者，如 Claude Code / Codex / 花花 Agent
-	Status    string      `json:"status"` // pending | running | done | failed | discarded
+	Status    string      `json:"status"` // pending | running | paused | done | failed | stopped | discarded
 	Steps     []*PlanStep `json:"steps"`
-	Cursors   int         `json:"cursors"`
-	Pace      float64     `json:"pace"`
-	Error     string      `json:"error,omitempty"`
-	CreatedAt time.Time   `json:"createdAt"`
-	DoneAt    *time.Time  `json:"doneAt,omitempty"`
+	// Manual：必须用户点「应用」才执行（对话改片的计划），不受「自动执行」设置影响
+	Manual bool `json:"manual,omitempty"`
+	// Undone：已整组撤销（撤销 / 重做时更新）
+	Undone bool `json:"undone,omitempty"`
+	// Marks：预演得出的受影响位置，界面在时间线上高亮
+	Marks     []PlanMark `json:"marks,omitempty"`
+	Cursors   int        `json:"cursors"`
+	Pace      float64    `json:"pace"`
+	Error     string     `json:"error,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	DoneAt    *time.Time `json:"doneAt,omitempty"`
+
+	paused, stopped bool
+	wake            chan struct{}
+}
+
+// PlanMark 计划会改动的地方：change 修改、delete 删除的现有片段；add 新增片段（落在现有轨道上时给出位置）。
+type PlanMark struct {
+	Kind    string `json:"kind"` // change | delete | add | shift（只因主轨补位挪了位置）
+	ClipID  string `json:"clipId,omitempty"`
+	TrackID string `json:"trackId,omitempty"`
+	StartUs int64  `json:"startUs"`
+	EndUs   int64  `json:"endUs"`
+	Label   string `json:"label,omitempty"`
 }
 
 type PlanStep struct {
@@ -48,6 +68,10 @@ func CursorColor(i int) string {
 }
 
 func (e *Engine) SubmitPlan(projectID, source, title, summary string, steps []*PlanStep) (*EditPlan, error) {
+	return e.submitPlan(projectID, source, title, summary, steps, false)
+}
+
+func (e *Engine) submitPlan(projectID, source, title, summary string, steps []*PlanStep, manual bool) (*EditPlan, error) {
 	e.mu.Lock()
 	projectID = e.resolveID(projectID)
 	if _, ok := e.projects[projectID]; !ok {
@@ -97,9 +121,12 @@ func (e *Engine) SubmitPlan(projectID, source, title, summary string, steps []*P
 	if title == "" {
 		title = "剪辑计划"
 	}
-	plan := &EditPlan{ID: newID("plan"), ProjectID: projectID, Title: title, Summary: summary, Source: source, Status: "pending", Steps: steps, Cursors: e.Settings.Cursors, Pace: e.Settings.Pace, CreatedAt: time.Now()}
+	plan := &EditPlan{ID: newID("plan"), ProjectID: projectID, Title: title, Summary: summary, Source: source, Status: "pending", Steps: steps, Cursors: e.Settings.Cursors, Pace: e.Settings.Pace, CreatedAt: time.Now(), Manual: manual}
+	if manual {
+		plan.Marks = dryRunMarks(e.projects[projectID], steps)
+	}
 	e.plans[plan.ID] = plan
-	auto := !e.Settings.RequirePlanApproval
+	auto := !e.Settings.RequirePlanApproval && !manual
 	e.mu.Unlock()
 	e.Hub.Publish(Event{Type: "plan", ProjectID: projectID, Data: plan})
 	if auto {
@@ -260,6 +287,11 @@ func (e *Engine) runPlan(id string, before []byte) {
 			go func(idx, cursor int) {
 				defer wg.Done()
 				defer func() { <-sem }()
+				if !e.planGate(id) {
+					failed[idx] = true
+					e.setStep(id, idx, func(st *PlanStep) { st.Status = "skipped"; st.Error = "已停止" })
+					return
+				}
 				e.setStep(id, idx, func(st *PlanStep) { st.Status = "running"; st.Cursor = cursor })
 				e.Hub.Publish(Event{Type: "plan.step", ProjectID: projectID, Data: map[string]any{"planId": id, "index": idx, "status": "running", "cursor": cursor, "color": CursorColor(cursor), "op": steps[idx].Op, "label": steps[idx].Label}})
 				time.Sleep(stepDelay) // 光标移动到目标的时间
@@ -296,21 +328,22 @@ func (e *Engine) runPlan(id string, before []byte) {
 
 	e.mu.Lock()
 	if applied > 0 {
-		h := e.histFor(projectID)
-		h.undo = append(h.undo, before)
-		h.labels = append(h.labels, "计划："+plan.Title)
-		h.redo, h.redoL = nil, nil
+		e.histFor(projectID).pushUndo(before, "计划："+plan.Title, plan.ID)
 	}
 	now := time.Now()
 	plan.DoneAt = &now
 	plan.Status = "done"
+	plan.paused = false
 	nFail := 0
 	for i := range steps {
 		if failed[i] {
 			nFail++
 		}
 	}
-	if nFail > 0 {
+	if plan.stopped {
+		plan.Status = "stopped"
+		plan.Error = fmt.Sprintf("已停止：完成 %d / %d 步", applied, len(steps))
+	} else if nFail > 0 {
 		plan.Status = "failed"
 		plan.Error = fmt.Sprintf("%d 步未完成", nFail)
 	}
@@ -347,4 +380,206 @@ func resolveRefs(op Op, refs map[string]*OpResult) Op {
 		}
 	}
 	return Op{Type: op.Type, Args: json.RawMessage(s)}
+}
+
+// planGate 在每一步开始前调用：暂停时等待继续；已停止返回 false。
+func (e *Engine) planGate(id string) bool {
+	for {
+		e.mu.Lock()
+		p, ok := e.plans[id]
+		if !ok || p.stopped {
+			e.mu.Unlock()
+			return false
+		}
+		if !p.paused {
+			e.mu.Unlock()
+			return true
+		}
+		ch := p.wake
+		e.mu.Unlock()
+		<-ch
+	}
+}
+
+// PausePlan / ResumePlan / StopPlan：执行中暂停、继续、停止。停止后已完成的步骤保留，整组仍可一次撤销。
+func (e *Engine) PausePlan(id string) error {
+	return e.planCtl(id, func(p *EditPlan) error {
+		if p.Status != "running" {
+			return errors.New("计划不在执行中")
+		}
+		p.paused, p.Status, p.wake = true, "paused", make(chan struct{})
+		return nil
+	})
+}
+
+func (e *Engine) ResumePlan(id string) error {
+	return e.planCtl(id, func(p *EditPlan) error {
+		if p.Status != "paused" {
+			return errors.New("计划没有暂停")
+		}
+		p.paused, p.Status = false, "running"
+		close(p.wake)
+		return nil
+	})
+}
+
+func (e *Engine) StopPlan(id string) error {
+	return e.planCtl(id, func(p *EditPlan) error {
+		if p.Status != "running" && p.Status != "paused" {
+			return errors.New("计划不在执行中")
+		}
+		p.stopped = true
+		if p.paused {
+			p.paused = false
+			close(p.wake)
+		}
+		return nil
+	})
+}
+
+func (e *Engine) planCtl(id string, fn func(*EditPlan) error) error {
+	e.mu.Lock()
+	p, ok := e.plans[id]
+	if !ok {
+		e.mu.Unlock()
+		return errors.New("计划不存在")
+	}
+	err := fn(p)
+	pid := p.ProjectID
+	e.mu.Unlock()
+	if err == nil {
+		e.publishPlan(id, pid)
+	}
+	return err
+}
+
+// UndoPlan 撤销这一轮计划：只有它是最近一步修改时才可以（之后还有别的修改要先撤销它们）。
+func (e *Engine) UndoPlan(id string, actor Actor) error {
+	e.mu.Lock()
+	p, ok := e.plans[id]
+	if !ok {
+		e.mu.Unlock()
+		return errors.New("计划不存在")
+	}
+	pid := p.ProjectID
+	h := e.histFor(pid)
+	top := ""
+	if len(h.ids) == len(h.labels) && len(h.ids) > 0 {
+		top = h.ids[len(h.ids)-1]
+	}
+	e.mu.Unlock()
+	if top != id {
+		if p.Undone {
+			return errors.New("这一轮已经撤销了")
+		}
+		return errors.New("这一轮之后还有别的修改，请先撤销它们")
+	}
+	_, _, err := e.Undo(pid, actor)
+	return err
+}
+
+// markPlanUndone 由撤销 / 重做调用（持有 e.mu）。
+func (e *Engine) markPlanUndone(id string, undone bool) {
+	if id == "" {
+		return
+	}
+	if p, ok := e.plans[id]; ok {
+		p.Undone = undone
+		b, _ := json.Marshal(p)
+		var cp EditPlan
+		_ = json.Unmarshal(b, &cp)
+		e.Hub.Publish(Event{Type: "plan", ProjectID: p.ProjectID, Data: &cp})
+	}
+}
+
+// dryRunMarks 在工程副本上预演计划，对比前后找出会被改动的片段。预演失败的步骤直接跳过（预演只用于高亮）。
+func dryRunMarks(p *Project, steps []*PlanStep) []PlanMark {
+	if p == nil {
+		return nil
+	}
+	work := restore(snapshot(p))
+	if _, err := dryRun(work, steps); err != nil {
+		_ = err
+	}
+	return diffMarks(p, work)
+}
+
+// dryRun 依次执行全部步骤（解析 $ref）；返回第一处错误（带步骤序号），work 停在出错前。
+func dryRun(work *Project, steps []*PlanStep) ([]*OpResult, error) {
+	refs := map[string]*OpResult{}
+	out := make([]*OpResult, len(steps))
+	for i, s := range steps {
+		op := resolveRefs(s.Op, refs)
+		if bytes.Contains(op.Args, []byte(`"$`)) {
+			for _, m := range refPattern.FindAllString(string(op.Args), -1) {
+				name := strings.Trim(m, `"$`)
+				if j := strings.IndexAny(name, "#."); j >= 0 {
+					name = name[:j]
+				}
+				if _, ok := refs[name]; !ok {
+					return out, fmt.Errorf("第 %d 步（%s）引用了不存在的 %s：ref 要写在前面的步骤上", i+1, s.Label, m)
+				}
+			}
+		}
+		r, err := Apply(work, op)
+		if err != nil {
+			return out, fmt.Errorf("第 %d 步（%s）%s 失败：%v", i+1, s.Label, s.Op.Type, err)
+		}
+		out[i] = r
+		if s.Ref != "" {
+			refs[s.Ref] = r
+		}
+	}
+	return out, nil
+}
+
+var refPattern = regexp.MustCompile(`"\$[A-Za-z0-9_]+(?:#\d+|\.track)?"`)
+
+func diffMarks(before, after *Project) []PlanMark {
+	marks := []PlanMark{}
+	key := func(t *Track, c *Clip) []byte {
+		cp := *c
+		cp.StartUs = 0
+		b, _ := json.Marshal(&cp)
+		return append([]byte(t.ID+"|"), b...)
+	}
+	old := map[string][]byte{}
+	oldStart := map[string]int64{}
+	tracks := map[string]bool{}
+	for _, t := range before.Tracks {
+		tracks[t.ID] = true
+		for _, c := range t.Clips {
+			old[c.ID] = key(t, c)
+			oldStart[c.ID] = c.StartUs
+		}
+	}
+	seen := map[string]bool{}
+	for _, t := range after.Tracks {
+		for _, c := range t.Clips {
+			seen[c.ID] = true
+			label := firstNonEmpty(c.Text, c.Name)
+			if prev, ok := old[c.ID]; ok {
+				switch {
+				case !bytes.Equal(prev, key(t, c)):
+					marks = append(marks, PlanMark{Kind: "change", ClipID: c.ID, TrackID: t.ID, StartUs: c.StartUs, EndUs: c.EndUs(), Label: label})
+				case oldStart[c.ID] != c.StartUs:
+					marks = append(marks, PlanMark{Kind: "shift", ClipID: c.ID, TrackID: t.ID, StartUs: c.StartUs, EndUs: c.EndUs(), Label: label})
+				}
+			} else {
+				m := PlanMark{Kind: "add", ClipID: c.ID, StartUs: c.StartUs, EndUs: c.EndUs(), Label: label}
+				if tracks[t.ID] {
+					m.TrackID = t.ID
+				}
+				marks = append(marks, m)
+			}
+		}
+	}
+	for _, t := range before.Tracks {
+		for _, c := range t.Clips {
+			if !seen[c.ID] {
+				marks = append(marks, PlanMark{Kind: "delete", ClipID: c.ID, TrackID: t.ID, StartUs: c.StartUs, EndUs: c.EndUs(), Label: firstNonEmpty(c.Text, c.Name)})
+			}
+		}
+	}
+	return marks
 }

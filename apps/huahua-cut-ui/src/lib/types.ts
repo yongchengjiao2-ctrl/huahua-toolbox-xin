@@ -58,9 +58,24 @@ export interface PlanStep {
   label: string; group?: string; ref?: string; op: Op; dependsOn?: number[];
   status: "waiting" | "running" | "done" | "failed" | "skipped"; cursor: number; result?: OpResult; error?: string;
 }
+/** 计划会改动的地方（预演得出），时间线上高亮 */
+export interface PlanMark { kind: "change" | "delete" | "add" | "shift"; clipId?: string; trackId?: string; startUs: number; endUs: number; label?: string }
 export interface EditPlan {
   id: string; projectId: string; title: string; summary?: string; source: string;
-  status: "pending" | "running" | "done" | "failed" | "discarded"; steps: PlanStep[]; cursors: number; pace: number; error?: string; createdAt: string;
+  status: "pending" | "running" | "paused" | "done" | "failed" | "stopped" | "discarded"; steps: PlanStep[]; cursors: number; pace: number; error?: string; createdAt: string;
+  /** 必须点「应用」才执行（对话改片的计划） */
+  manual?: boolean;
+  /** 已整组撤销 */
+  undone?: boolean;
+  marks?: PlanMark[];
+}
+
+/** 对话改片 */
+export interface ChatMsg {
+  id: string; role: "user" | "assistant"; text: string; planId?: string; looked?: string[]; selection?: string[]; cost?: number; error?: string; at: string;
+}
+export interface ChatState {
+  projectId: string; messages: ChatMsg[]; busy: boolean; stage?: string; cost: number; service?: AIService; loggedIn: boolean;
 }
 export interface Settings {
   requirePlanApproval: boolean; cursors: number; pace: number; exportDir?: string; jianyingDir?: string;
@@ -137,7 +152,7 @@ export interface AITask {
   cost: number; applied?: string[]; runs: number; seq: number; createdAt: string; updatedAt: string;
 }
 /** 一键生成的参数（任务卡里可以改了再重新生成） */
-export interface AIInput { prompt?: string; text?: string; voice?: string; speed?: number; lang?: string; atUs?: number; clipIds?: string[]; insert?: boolean }
+export interface AIInput { prompt?: string; text?: string; voice?: string; speed?: number; lang?: string; atUs?: number; clipIds?: string[]; insert?: boolean; look?: string }
 export interface CloudUser { id: string; username: string; displayName?: string }
 export interface CloudState { url: string; loggedIn: boolean; user?: CloudUser; balance?: number; error?: string }
 

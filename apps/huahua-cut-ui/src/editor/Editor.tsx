@@ -155,8 +155,8 @@ export function Editor() {
         <button className={`btn ${s.storyboardOpen ? "on" : ""}`} title="按剧本匹配素材，生成粗剪" onClick={() => s.setStoryboardOpen(true)}>
           <Clapperboard /> AI 粗剪
         </button>
-        <button className={`btn ${s.agentOpen ? "on" : ""}`} onClick={() => s.setAgentOpen(!s.agentOpen)}>
-          <Bot /> Agent {pendingPlans > 0 && <span className="chip hot">{pendingPlans}</span>}
+        <button className={`btn ${s.agentOpen ? "on" : ""}`} title="用一句话改片" onClick={() => s.setAgentOpen(!s.agentOpen)}>
+          <Bot /> AI 对话 {pendingPlans > 0 && <span className="chip hot">{pendingPlans}</span>}
         </button>
         <ExportQueue />
         <button

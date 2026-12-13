@@ -220,6 +220,14 @@ function ApplyGrid({ items, onApply, preview }: { items: { id: string; name: str
   );
 }
 
+const LOCAL_NOTES: Record<string, string> = {
+  beat: "检测配乐节拍：打上节拍标记，并把主轨切点收到最近的节拍上",
+  zoom: "给主轨画面交替加缓慢推近 / 拉远，已有动画的会跳过",
+  grade: "给主轨画面套滤镜，强度 80%，之后可在检查器里细调",
+  denoise: "给有声音的片段打开降噪和人声增强",
+  loudness: "量出每段的平均音量，调到同一水平",
+};
+
 function AITab() {
   const catalog = useCut((s) => s.catalog);
   const runAI = useCut((s) => s.runAI);
@@ -247,6 +255,32 @@ function AITab() {
             {caps.map((c) => {
               const sel = picked[c.id] || c.services.find((s) => s.default)?.id || c.services[0]?.id;
               const svc = c.services.find((s) => s.id === sel);
+              // 对话改片 / 一键成片不是一次性任务：分别打开右侧对话和 AI 粗剪分镜表
+              if (c.id === "agent" || c.id === "oneclick") {
+                const chat = c.id === "agent";
+                return (
+                  <div key={c.id} id={`cap-${c.id}`} className="cap">
+                    <div className="top">
+                      <div className="ic"><CapIcon name={c.icon} /></div>
+                      <b>{c.name}</b>
+                      <button className="btn btn-glow" style={{ height: 26, padding: "0 10px" }}
+                        onClick={() => (chat ? useCut.getState().setAgentOpen(true) : useCut.getState().setStoryboardOpen(true))}>
+                        {chat ? <><Bot size={12} /> 打开对话</> : <><Clapperboard size={12} /> 打开分镜表</>}
+                      </button>
+                    </div>
+                    <div className="cap-note">{chat ? "在右侧用一句话改片：先出修改计划、标出要改的地方，点「应用」才改，每轮可撤销" : "剧本 + 素材 → 分镜表 → 一键生成粗剪"}</div>
+                    {chat && (
+                      <div className="svcs">
+                        {c.services.map((s) => (
+                          <span key={s.id} className={`svc ${s.default ? "on" : ""}`} title={s.reason || ""}>
+                            {s.name}<small>{s.cloud ? priceText(s) : ""}</small>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
               if (svc?.cloud) {
                 return (
                   <div key={c.id} id={`cap-${c.id}`} className="cap">
@@ -270,7 +304,7 @@ function AITab() {
                       onClick={(e) => {
                         burst(e.clientX, e.clientY, 12);
                         if (svc?.skill) { copyPrompt(svc.prompt || svc.name); return; }
-                        runAI(c.id, sel!, { clipIds: selection });
+                        runAI(c.id, sel!, { clipIds: selection, ...(c.id === "grade" ? { look: drafts.grade?.look || "clear" } : {}) });
                       }}
                     >
                       {svc?.skill ? <><Copy size={12} /> 复制指令</> : busy ? "处理中" : <><Play size={12} /> 开始</>}
@@ -285,6 +319,17 @@ function AITab() {
                       </span>
                     ))}
                   </div>
+                  {c.id === "grade" && svc?.local && (
+                    <div className="svcs">
+                      {LOOKS.map(({ id, name }) => (
+                        <span key={id} className={`svc ${(drafts.grade?.look || "clear") === id ? "on" : ""}`}
+                          onClick={() => setDrafts((d) => ({ ...d, grade: { ...(d.grade || {}), look: id } }))}>{name}</span>
+                      ))}
+                    </div>
+                  )}
+                  {(c.id === "beat" || c.id === "zoom" || c.id === "grade" || c.id === "denoise" || c.id === "loudness") && svc?.local && (
+                    <div className="cap-note">{LOCAL_NOTES[c.id]}{selection.length ? "（只处理选中的片段）" : ""}</div>
+                  )}
                 </div>
               );
             })}

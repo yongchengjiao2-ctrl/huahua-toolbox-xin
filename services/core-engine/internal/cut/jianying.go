@@ -149,8 +149,11 @@ func (w *jyWriter) mediaPath(src string) (string, error) {
 }
 
 // videoMat 返回（必要时创建）视频 / 图片素材，path 为草稿中引用的路径。
-func (w *jyWriter) videoMat(path, name, typ string, width, height int, dur int64) map[string]any {
+func (w *jyWriter) videoMat(path, name, typ string, width, height int, dur int64, crop *Crop) map[string]any {
 	key := "v|" + path
+	if crop != nil {
+		key += fmt.Sprintf("|%.4f,%.4f,%.4f,%.4f", crop.L, crop.T, crop.R, crop.B)
+	}
 	if m, ok := w.matByFP[key]; ok {
 		if d, _ := m["duration"].(int64); d < dur {
 			m["duration"] = dur
@@ -158,10 +161,15 @@ func (w *jyWriter) videoMat(path, name, typ string, width, height int, dur int64
 		return m
 	}
 	id := jyHexID()
+	// 裁剪写在素材上（四个角，0..1）：同一个文件不同裁剪要分成不同素材
+	l, t, r, b := 0.0, 0.0, 1.0, 1.0
+	if crop != nil {
+		l, t, r, b = crop.L, crop.T, 1-crop.R, 1-crop.B
+	}
 	m := map[string]any{
 		"audio_fade": nil, "category_id": "", "category_name": "local", "check_flag": 63487,
-		"crop": map[string]any{"upper_left_x": 0.0, "upper_left_y": 0.0, "upper_right_x": 1.0, "upper_right_y": 0.0,
-			"lower_left_x": 0.0, "lower_left_y": 1.0, "lower_right_x": 1.0, "lower_right_y": 1.0},
+		"crop": map[string]any{"upper_left_x": l, "upper_left_y": t, "upper_right_x": r, "upper_right_y": t,
+			"lower_left_x": l, "lower_left_y": b, "lower_right_x": r, "lower_right_y": b},
 		"crop_ratio": "free", "crop_scale": 1.0, "duration": dur, "height": height, "id": id,
 		"local_material_id": id, "material_id": id, "material_name": name, "media_path": "", "path": path,
 		"type": typ, "width": width,
@@ -243,6 +251,7 @@ func flatRamp(pts []RampPoint) bool {
 // keyframes：关键帧换成剪映的折线关键帧（缓动段按采样点展开，定格用前一刻的点表示跳变）。
 func (w *jyWriter) keyframes(c *Clip, props []string, fps int) []any {
 	out := []any{}
+	c = withAnim(c) // 入场 / 出场 / 组合动画展开成关键帧写进去，和花花剪辑的预览、导出一致
 	frame := Second / int64(max(1, fps))
 	for _, prop := range props {
 		keys := propKeys(c, prop)
@@ -317,7 +326,7 @@ func clipSettings(c *Clip) map[string]any {
 		sc = 1
 	}
 	return map[string]any{
-		"alpha": clampProp("opacity", t.Opacity), "flip": map[string]any{"horizontal": t.FlipX, "vertical": false},
+		"alpha": clampProp("opacity", t.Opacity), "flip": map[string]any{"horizontal": t.FlipX, "vertical": t.FlipY},
 		"rotation": t.Rotation, "scale": map[string]any{"x": sc, "y": sc}, "transform": map[string]any{"x": t.X, "y": t.Y},
 	}
 }
@@ -455,7 +464,7 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 		if err != nil {
 			return nil, err
 		}
-		mat = w.videoMat(w.finalPath(f), "色块", "photo", w.p.Width, w.p.Height, 10800*Second)
+		mat = w.videoMat(w.finalPath(f), "色块", "photo", w.p.Width, w.p.Height, 10800*Second, nil)
 		src = jyRange(0, c.DurationUs)
 		speedClip = nil
 	case "image", "freeze", "video":
@@ -477,7 +486,7 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 			if err != nil {
 				return nil, err
 			}
-			mat = w.videoMat(p, m.Name, "photo", info.W, info.H, 10800*Second)
+			mat = w.videoMat(p, m.Name, "photo", info.W, info.H, 10800*Second, c.Crop)
 			src = jyRange(0, c.DurationUs)
 			speedClip = nil
 		case c.Kind == "freeze":
@@ -485,7 +494,7 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 			if err != nil {
 				return nil, err
 			}
-			mat = w.videoMat(w.finalPath(f), m.Name+" 定格", "photo", info.W, info.H, 10800*Second)
+			mat = w.videoMat(w.finalPath(f), m.Name+" 定格", "photo", info.W, info.H, 10800*Second, c.Crop)
 			src = jyRange(0, c.DurationUs)
 			speedClip = nil
 		default:
@@ -506,7 +515,7 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 			if c.Reversed {
 				dur = span
 			}
-			mat = w.videoMat(path, name, "video", info.W, info.H, dur)
+			mat = w.videoMat(path, name, "video", info.W, info.H, dur, c.Crop)
 			src = jyRange(in, span)
 			hasSound = info.HasAudio
 		}
@@ -572,6 +581,26 @@ func (w *jyWriter) visualSegment(t *Track, c *Clip, infos func(string) (*srcInfo
 		}
 	}
 	seg["common_keyframes"] = kfs
+	if bg := c.Background; bg != nil && (bg.Kind == "blur" || bg.Kind == "color") {
+		id := jyHexID()
+		canvas := map[string]any{"id": id, "type": "canvas_blur", "blur": jyBlurLevel(bg.Blur), "color": "", "image": "", "album_image": "",
+			"image_id": "", "image_name": "", "source_platform": 0, "team_id": ""}
+		if bg.Kind == "color" {
+			col, _ := parseColor(firstNonEmpty(bg.Color, "#000000"))
+			canvas["type"], canvas["blur"], canvas["color"] = "canvas_color", 0.0, col.hex()+"FF"
+		}
+		w.addMat("canvases", canvas)
+		refs(seg, id)
+	}
+	if c.Blend != "" && c.Blend != "normal" {
+		w.note("混合模式「" + jyBlendNames[c.Blend] + "」没有写入剪映草稿，可在剪映「画面 → 混合」里重新选")
+	}
+	if hasSound {
+		w.audioNotes(c)
+	}
+	if g := c.Grade; g != nil && (g.Sharpen > 0 || g.Vignette > 0) {
+		w.note("锐化 / 暗角没有写入剪映草稿，可在剪映「调节」里重新设置")
+	}
 	for _, fx := range c.Effects {
 		w.note("特效「" + firstNonEmpty(jyEffectNames[fx], fx) + "」没有写入剪映草稿，可在剪映里重新添加")
 	}
@@ -628,6 +657,7 @@ func (w *jyWriter) audioSegment(t *Track, c *Clip, infos func(string) (*srcInfo,
 	}
 	refs(seg, w.speedMat(c))
 	w.fades(seg, c)
+	w.audioNotes(c)
 	seg["common_keyframes"] = w.keyframes(c, []string{"volume"}, w.p.FPS)
 	return seg, nil
 }
@@ -650,7 +680,7 @@ func (w *jyWriter) textSegment(t *Track, c *Clip) map[string]any {
 		"fill": map[string]any{"alpha": 1.0, "content": map[string]any{"render_type": "solid",
 			"solid": map[string]any{"alpha": col.a, "color": col.rgb()}}},
 		"range": []int{0, len([]rune(text))}, "size": math.Round(size*145*10) / 10, // 0.055（常规）≈ 剪映默认字号 8
-		"bold": st.Bold, "italic": false, "underline": false, "strokes": []any{},
+		"bold": st.Bold, "italic": st.Italic, "underline": false, "strokes": []any{},
 	}
 	check := 7
 	if st.Stroke != "" && st.StrokeW > 0 {
@@ -673,8 +703,8 @@ func (w *jyWriter) textSegment(t *Track, c *Clip) map[string]any {
 	}
 	id := jyHexID()
 	mat := map[string]any{
-		"id": id, "content": string(content), "typesetting": 0, "alignment": align, "letter_spacing": 0.0,
-		"line_spacing": 0.02, "line_feed": 1, "line_max_width": 0.82, "force_apply_line_max_width": false,
+		"id": id, "content": string(content), "typesetting": 0, "alignment": align, "letter_spacing": jyLetterSpacing(st.Spacing),
+		"line_spacing": jyLineSpacing(st.LineHeight), "line_feed": 1, "line_max_width": 0.82, "force_apply_line_max_width": false,
 		"check_flag": check, "type": typ, "global_alpha": 1.0,
 	}
 	if st.Background != "" {
@@ -690,6 +720,9 @@ func (w *jyWriter) textSegment(t *Track, c *Clip) map[string]any {
 		mat["check_flag"] = check | 16
 	}
 	w.addMat("texts", mat)
+	if st.Shadow != "" {
+		w.note("文字阴影没有写入剪映草稿，可在剪映「文本 → 阴影」里重新打开")
+	}
 	if st.Animation != "" {
 		w.note("文字动画「" + firstNonEmpty(jyTextAnims[st.Animation], st.Animation) + "」没有写入剪映草稿，可在剪映里重新添加")
 	}
@@ -951,4 +984,43 @@ func (e *Engine) WriteJianyingDraft(ctx context.Context, p *Project, finalDir, w
 		}
 	}
 	return &JianyingResult{DraftDir: finalDir, Segments: w.segs, Warnings: w.warns}, nil
+}
+
+var jyBlendNames = map[string]string{"multiply": "正片叠底", "screen": "滤色", "overlay": "叠加", "lighten": "变亮", "darken": "变暗", "add": "线性减淡"}
+
+// jyBlurLevel 剪映的背景模糊只有四档。
+func jyBlurLevel(v float64) float64 {
+	if v <= 0 {
+		v = 0.5
+	}
+	levels := []float64{0.0625, 0.375, 0.75, 1.0}
+	best := levels[0]
+	for _, l := range levels {
+		if math.Abs(l-v) < math.Abs(best-v) {
+			best = l
+		}
+	}
+	return best
+}
+
+// 字距：花花剪辑按字号的比例；剪映的 letter_spacing 每 0.05 约等于面板上的 1 格（1 格 ≈ 字号的 5%）。
+func jyLetterSpacing(v float64) float64 {
+	return math.Round(math.Max(-0.2, math.Min(1, v))*1e4) / 1e4
+}
+
+// 行距：花花剪辑是行高倍数（默认 1.25）；剪映默认 0.02，每 0.05 一格。
+func jyLineSpacing(lh float64) float64 {
+	if lh <= 0 {
+		return 0.02
+	}
+	return math.Round((0.02+(lh-1.25))*1e4) / 1e4
+}
+
+func (w *jyWriter) audioNotes(c *Clip) {
+	if c.Denoise || c.Enhance {
+		w.note("降噪 / 人声增强没有写入剪映草稿，可在剪映「音频」里重新打开")
+	}
+	if c.Voice != "" {
+		w.note("变声没有写入剪映草稿，可在剪映「音频 → 变声」里重新选")
+	}
 }

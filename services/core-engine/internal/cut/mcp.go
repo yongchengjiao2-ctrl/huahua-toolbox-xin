@@ -225,6 +225,8 @@ func mcpTools() []mcpTool {
 				"value": num("值"), "ease": str("linear | in | out | inout | hold")}, "clipId", "property", "atUs"),
 		opTool("delete_keyframes", "删除关键帧", "删除关键帧：不给 property 删所有属性；给 atUs（相对片段起点）只删该时刻（±1/60 秒），否则删该属性全部。",
 			map[string]any{"clipId": str("片段 ID"), "property": str("属性，可空"), "atUs": us("时刻，可空")}, "clipId"),
+		opTool("replace_clip", "换素材", "给片段换一段素材：位置、时长、变速、调色、动画等全部保留，只换画面来源和入点（换镜头用它，不要删了再加）。",
+			map[string]any{"clipId": str("片段 ID"), "mediaId": str("新素材 ID"), "inUs": us("新素材入点")}, "clipId", "mediaId"),
 		opTool("set_project", "草稿设置", "修改草稿名、画幅、分辨率、帧率、剧本 / 文案、成片类型。", map[string]any{"name": str("名称"), "ratio": str("画幅"), "shortSide": intg("短边 720|1080|1440|2160"), "fps": intg("24|25|30|50|60"), "script": str("剧本 / 文案"), "template": str("talk|sell|vlog|mix|drama|free")}),
 		opTool("add_marker", "标记点", "在时间线上加标记点。", map[string]any{"atUs": us("位置"), "label": str("说明"), "color": str("颜色")}, "atUs"),
 		opTool("delete_markers", "删除标记", "删除标记点。", map[string]any{"markerIds": arr(str("标记 ID"), "")}, "markerIds"),

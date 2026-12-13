@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,11 +28,12 @@ func fakeUpstream(t *testing.T, calls *int32) *httptest.Server {
 		atomic.AddInt32(calls, 1)
 		body, _ := io.ReadAll(r.Body)
 		s := string(body)
-		if strings.Contains(s, "失败") {
+		agent := strings.Contains(s, "AI 剪辑助手") // 对话改片的提示词和工具结果里本来就有「慢」「失败」这些字
+		if strings.Contains(s, "失败") && !agent {
 			w.WriteHeader(500)
 			return
 		}
-		if strings.Contains(s, "慢") {
+		if strings.Contains(s, "慢") && !agent {
 			<-r.Context().Done()
 			return
 		}
@@ -44,6 +46,10 @@ func fakeUpstream(t *testing.T, calls *int32) *httptest.Server {
 			user := a.Messages[len(a.Messages)-1].Content
 			out := "生成：" + user
 			sys := a.Messages[0].Content
+			if strings.Contains(sys, "AI 剪辑助手") {
+				_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": fakeAgent(body)}}})
+				return
+			}
 			switch {
 			case strings.Contains(sys, "视频剪辑助理"): // 画面理解：按图片张数回描述，依次循环
 				var items []string
@@ -83,6 +89,60 @@ func fakeUpstream(t *testing.T, calls *int32) *httptest.Server {
 	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// fakeAgent 模拟会调用工具的对话模型：
+// 闲聊直接回答；否则 find_shots 找「海边」→ 先交一份有错的计划 → 按错误改正 → 最后用文字回复。
+func fakeAgent(body []byte) map[string]any {
+	var a struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+		Tools []any `json:"tools"`
+	}
+	_ = json.Unmarshal(body, &a)
+	last := a.Messages[len(a.Messages)-1]
+	call := func(name string, args any) map[string]any {
+		b, _ := json.Marshal(args)
+		return map[string]any{"role": "assistant", "content": nil, "tool_calls": []any{map[string]any{
+			"id": "call_" + name, "type": "function", "function": map[string]any{"name": name, "arguments": string(b)}}}}
+	}
+	text := func(s string) map[string]any { return map[string]any{"role": "assistant", "content": s} }
+	if len(a.Tools) == 0 {
+		return text("没有工具")
+	}
+	if last.Role == "user" {
+		if strings.Contains(last.Content, "你好") {
+			return text("你好，我能帮你换镜头、改字幕、调节奏。")
+		}
+		return call("find_shots", map[string]any{"query": "海边"})
+	}
+	// 主轨第 1、2 段的片段 ID（系统提示里的时间线概览）
+	clips := regexp.MustCompile(`\n  \d+\. (c_[0-9a-z]+) `).FindAllStringSubmatch(a.Messages[0].Content, -1)
+	media := ""
+	for _, m := range a.Messages {
+		if m.Role == "tool" && strings.Contains(m.Content, `"shots"`) {
+			if mm := regexp.MustCompile(`"mediaId":"([^"]+)"`).FindStringSubmatch(m.Content); mm != nil {
+				media = mm[1]
+			}
+			break
+		}
+	}
+	switch {
+	case strings.Contains(last.Content, `"shots"`):
+		return call("propose_plan", map[string]any{"title": "换海边", "steps": []any{
+			map[string]any{"label": "换镜头", "op": map[string]any{"type": "replace_clip", "args": map[string]any{"clipId": "nope", "mediaId": media}}}}})
+	case strings.Contains(last.Content, `"ok":false`) && len(clips) >= 2:
+		return call("propose_plan", map[string]any{"title": "第一段换成海边", "summary": "换镜头、第二段提速、加标题", "steps": []any{
+			map[string]any{"label": "换镜头 1", "group": "镜头", "op": map[string]any{"type": "replace_clip", "args": map[string]any{"clipId": clips[0][1], "mediaId": media, "inUs": 0}}},
+			map[string]any{"label": "提速 2", "group": "镜头", "op": map[string]any{"type": "set_clip", "args": map[string]any{"clipId": clips[1][1], "patch": map[string]any{"speed": 2}}}},
+			map[string]any{"label": "标题", "group": "包装", "op": map[string]any{"type": "add_text", "args": map[string]any{"text": "海边的一天", "startUs": 0, "durationUs": 2000000}}},
+		}})
+	case strings.Contains(last.Content, `"planId"`):
+		return text("计划好了：第一段换成海边镜头，第二段提速到 2 倍，开头加标题。确认后点「应用」。")
+	}
+	return text("我没看懂：" + clip(last.Content, 40))
 }
 
 var fakeShotSeq int32
@@ -142,6 +202,7 @@ func newCloudEnv(t *testing.T) *cloudEnv {
 		{ID: "asr.pro", Name: "精准识别", Capability: "asr", Kind: cutgw.KindTranscription, Price: 0.3, Unit: cutgw.UnitMinute},
 		{ID: "cover.std", Name: "AI 图片", Capability: "cover", Kind: cutgw.KindImage, Price: 0.5, Unit: cutgw.UnitImage},
 		{ID: "vision.std", Name: "镜头描述", Capability: "vision", Kind: cutgw.KindChat, Price: 0.05, Unit: cutgw.UnitImage},
+		{ID: "agent.std", Name: "花花大脑", Capability: "agent", Kind: cutgw.KindChat, Price: 1, Unit: cutgw.UnitCall},
 	} {
 		rt.BaseURL, rt.APIKey, rt.Model, rt.Enabled = up.URL+"/v1", "sk-x", "m", true
 		if _, err := st.Upsert(rt); err != nil {

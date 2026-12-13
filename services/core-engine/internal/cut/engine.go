@@ -30,6 +30,30 @@ type history struct {
 	redo   [][]byte
 	labels []string
 	redoL  []string
+	// 与 labels / redoL 一一对应：这一步来自哪个计划（不是计划则为空），用于「撤销这一轮」
+	ids   []string
+	redoI []string
+}
+
+func popStr(s []string) (string, []string) {
+	if len(s) == 0 {
+		return "", s
+	}
+	return s[len(s)-1], s[:len(s)-1]
+}
+
+// pushUndo 记一个撤销步骤；planID 非空表示整组来自该计划。
+func (h *history) pushUndo(before []byte, label, planID string) {
+	for len(h.ids) < len(h.labels) {
+		h.ids = append(h.ids, "")
+	}
+	h.undo = append(h.undo, before)
+	h.labels = append(h.labels, label)
+	h.ids = append(h.ids, planID)
+	if len(h.undo) > historyLimit {
+		h.undo, h.labels, h.ids = h.undo[1:], h.labels[1:], h.ids[1:]
+	}
+	h.redo, h.redoL, h.redoI = nil, nil, nil
 }
 
 // Engine 持有所有草稿、撤销栈、事件总线与剪辑计划。
@@ -348,17 +372,10 @@ func (e *Engine) doLocked(projectID string, actor Actor, label string, ops []Op,
 	work.UpdatedAt = time.Now()
 	e.projects[projectID] = work
 	if pushHistory {
-		h := e.histFor(projectID)
-		h.undo = append(h.undo, before)
 		if label == "" {
 			label = ops[0].Type
 		}
-		h.labels = append(h.labels, label)
-		if len(h.undo) > historyLimit {
-			h.undo = h.undo[1:]
-			h.labels = h.labels[1:]
-		}
-		h.redo, h.redoL = nil, nil
+		e.histFor(projectID).pushUndo(before, label, "")
 	}
 	if err := e.saveLocked(work); err != nil {
 		return nil, nil, err
@@ -399,18 +416,35 @@ func (e *Engine) stepHistory(projectID string, actor Actor, undo bool) (*Project
 		if len(h.undo) == 0 {
 			return nil, "", errors.New("没有可撤销的操作")
 		}
+		for len(h.ids) < len(h.labels) {
+			h.ids = append(h.ids, "")
+		}
+		var id string
 		target, h.undo = h.undo[len(h.undo)-1], h.undo[:len(h.undo)-1]
 		label, h.labels = h.labels[len(h.labels)-1], h.labels[:len(h.labels)-1]
+		id, h.ids = popStr(h.ids)
 		h.redo = append(h.redo, snapshot(p))
 		h.redoL = append(h.redoL, label)
+		h.redoI = append(h.redoI, id)
+		e.markPlanUndone(id, true)
 	} else {
 		if len(h.redo) == 0 {
 			return nil, "", errors.New("没有可重做的操作")
 		}
+		for len(h.redoI) < len(h.redoL) {
+			h.redoI = append(h.redoI, "")
+		}
+		var id string
 		target, h.redo = h.redo[len(h.redo)-1], h.redo[:len(h.redo)-1]
 		label, h.redoL = h.redoL[len(h.redoL)-1], h.redoL[:len(h.redoL)-1]
+		id, h.redoI = popStr(h.redoI)
 		h.undo = append(h.undo, snapshot(p))
 		h.labels = append(h.labels, label)
+		for len(h.ids) < len(h.labels)-1 {
+			h.ids = append(h.ids, "")
+		}
+		h.ids = append(h.ids, id)
+		e.markPlanUndone(id, false)
 	}
 	np := restore(target)
 	np.Rev = p.Rev + 1

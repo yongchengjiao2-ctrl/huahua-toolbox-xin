@@ -384,3 +384,45 @@ func TestVisionPerImage(t *testing.T) {
 		t.Fatalf("目录里没有画面理解: %+v", cat)
 	}
 }
+
+// 对话改片按轮计费：同一个 X-Huahua-Turn 只扣第一次；换一轮再扣；不带轮次的每次都扣。
+func TestAgentPerTurn(t *testing.T) {
+	e := newEnv(t)
+	rt := Route{ID: "agent.std", Name: "花花大脑", Capability: "agent", Kind: KindChat, Model: "up-agent", Price: 1, Unit: UnitCall, Enabled: true,
+		BaseURL: e.up.URL + "/v1", APIKey: upKey}
+	e.admin("PUT", "/admin/routes", rt, 200)
+	send := func(turn string) {
+		t.Helper()
+		b, _ := json.Marshal(map[string]any{"model": "agent.std", "messages": []any{map[string]any{"role": "user", "content": "第三段换成海边"}}})
+		req, _ := http.NewRequest("POST", e.srv.URL+Prefix+"/v1/chat/completions", bytes.NewReader(b))
+		req.Header.Set("Authorization", "Bearer alice")
+		req.Header.Set("Content-Type", "application/json")
+		if turn != "" {
+			req.Header.Set("X-Huahua-Turn", turn)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("状态 %d", resp.StatusCode)
+		}
+	}
+	start := e.balance()
+	for i := 0; i < 4; i++ {
+		send("turn-1")
+	}
+	if got := start - e.balance(); !near(got, 1) {
+		t.Fatalf("同一轮 4 次调用应只扣 1，实扣 %v", got)
+	}
+	send("turn-2")
+	send("")
+	if got := start - e.balance(); !near(got, 3) {
+		t.Fatalf("新一轮和不带轮次的应各扣 1，累计 %v", got)
+	}
+	// 不指定服务的普通对话不会落到「对话改片」上
+	if r, _, err := e.gw.Store().Resolve(KindChat, ""); err == nil && r.Capability == "agent" {
+		t.Fatal("默认对话落到了对话改片")
+	}
+}

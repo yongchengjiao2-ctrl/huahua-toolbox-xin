@@ -351,6 +351,46 @@ func (s *Server) Handler() http.Handler {
 	api("POST /api/cut/plans/{id}/discard", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]bool{"ok": true}, s.E.DiscardPlan(r.PathValue("id")))
 	})
+	api("POST /api/cut/plans/{id}/pause", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.PausePlan(r.PathValue("id")))
+	})
+	api("POST /api/cut/plans/{id}/resume", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.ResumePlan(r.PathValue("id")))
+	})
+	api("POST /api/cut/plans/{id}/stop", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.StopPlan(r.PathValue("id")))
+	})
+	api("POST /api/cut/plans/{id}/undo", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.UndoPlan(r.PathValue("id"), Actor{Kind: "ui"}))
+	})
+
+	// 对话改片
+	api("GET /api/cut/projects/{id}/chat", func(w http.ResponseWriter, r *http.Request) {
+		st, err := s.E.GetChat(r.PathValue("id"))
+		reply(w, st, err)
+	})
+	api("POST /api/cut/projects/{id}/chat", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			Text string `json:"text"`
+			ChatContext
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		st, err := s.E.SendChat(r.PathValue("id"), a.Text, a.ChatContext)
+		if errors.Is(err, ErrNeedLogin) {
+			writeJSON(w, 401, map[string]any{"error": err.Error(), "needLogin": true})
+			return
+		}
+		reply(w, st, err)
+	})
+	api("POST /api/cut/projects/{id}/chat/stop", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.StopChat(r.PathValue("id")))
+	})
+	api("POST /api/cut/projects/{id}/chat/reset", func(w http.ResponseWriter, r *http.Request) {
+		st, err := s.E.ResetChat(r.PathValue("id"))
+		reply(w, st, err)
+	})
 
 	api("GET /api/cut/ai/catalog", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.E.AI.Catalog(r.URL.Query().Get("refresh") == "1"))

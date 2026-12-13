@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, eventsUrl } from "./api";
-import type { AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
+import type { ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { CURSOR_COLORS, US } from "./util";
 
 export type LeftTab = "media" | "audio" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
@@ -59,6 +59,15 @@ interface State {
   analysis?: AnalysisState;
   storyboard?: Storyboard;
   sbStage: string;
+  /** 对话改片 */
+  chat?: ChatState;
+  sendChat(text: string): Promise<boolean>;
+  stopChat(): Promise<void>;
+  resetChat(): Promise<void>;
+  /** 时间线上高亮哪份计划的改动（悬停计划卡时） */
+  hoverPlan?: string;
+  setHoverPlan(id?: string): void;
+  planAction(id: string, action: "pause" | "resume" | "stop" | "undo" | "discard"): Promise<void>;
   /** 新建向导：打开时为初始模式 */
   wizard: null | "create" | "ai";
   setWizard(v: null | "create" | "ai"): void;
@@ -170,6 +179,59 @@ export const useCut = create<State>((set, get) => ({
   storyboardOpen: false,
   setStoryboardOpen: (v) => set({ storyboardOpen: v }),
   sbStage: "",
+  setHoverPlan: (id) => set({ hoverPlan: id }),
+
+  async sendChat(text) {
+    const st = get();
+    const p = st.project;
+    if (!p) return false;
+    if (!st.cloud.loggedIn) {
+      set({ loginOpen: true });
+      return false;
+    }
+    try {
+      const chat = await api.chatSend(p.id, text, st.selection, Math.round(st.playheadUs));
+      // 模型很快时，这一轮的结果事件可能比这个回包先到：不要用旧状态覆盖
+      const cur = get().chat;
+      if (get().project?.id === p.id && (!cur || cur.messages.length <= chat.messages.length)) set({ chat });
+      return true;
+    } catch (e: any) {
+      if (/登录/.test(e.message)) set({ loginOpen: true });
+      st.toast(e.message, "err");
+      return false;
+    }
+  },
+
+  async stopChat() {
+    const p = get().project;
+    if (p) await api.chatStop(p.id).catch(() => undefined);
+  },
+
+  async resetChat() {
+    const p = get().project;
+    if (!p) return;
+    try {
+      set({ chat: await api.chatReset(p.id) });
+    } catch (e: any) {
+      get().toast(e.message, "err");
+    }
+  },
+
+  async planAction(id, action) {
+    try {
+      if (action === "pause") await api.planPause(id);
+      else if (action === "resume") await api.planResume(id);
+      else if (action === "stop") await api.planStop(id);
+      else if (action === "discard") await api.discard(id);
+      else {
+        await api.planUndo(id);
+        await get().reloadProject();
+        get().toast("已撤销这一轮", "ok");
+      }
+    } catch (e: any) {
+      get().toast(e.message, "info");
+    }
+  },
 
   async boot() {
     const [info, catalog] = await Promise.all([api.info(), api.catalog().catch(() => undefined)]);
@@ -213,10 +275,11 @@ export const useCut = create<State>((set, get) => ({
     ]);
     const others = Object.fromEntries(Object.entries(get().tasks).filter(([, t]) => t.projectId !== id));
     for (const t of tasks.tasks) others[t.id] = t;
-    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: 0, playing: false, plans: plans.plans, cursors: {}, tasks: others, analysis: undefined, storyboard: undefined, sbStage: "" });
+    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: 0, playing: false, plans: plans.plans, cursors: {}, tasks: others, agentOpen: get().agentOpen || !localStorage.getItem("cut-agent-closed"), analysis: undefined, storyboard: undefined, sbStage: "", chat: undefined, hoverPlan: undefined });
     Promise.all([api.analysis(id), api.storyboard(id)])
       .then(([analysis, storyboard]) => get().project?.id === id && set({ analysis, storyboard }))
       .catch(() => undefined);
+    api.chat(id).then((chat) => get().project?.id === id && set({ chat })).catch(() => undefined);
   },
 
   async createProject(o, paths) {
@@ -294,7 +357,11 @@ export const useCut = create<State>((set, get) => ({
   setPlaying: (v) => set({ playing: v }),
   setZoom: (px) => set({ pxPerSec: Math.min(800, Math.max(4, px)) }),
   setLeftTab: (t) => set({ leftTab: t }),
-  setAgentOpen: (v) => set({ agentOpen: v }),
+  setAgentOpen: (v) => {
+    // 对话面板默认常驻；用户关掉后记住
+    localStorage.setItem("cut-agent-closed", v ? "" : "1");
+    set({ agentOpen: v });
+  },
 
   async saveSettings(s) {
     const next = await api.saveSettings({ ...get().settings, ...s });
@@ -447,6 +514,7 @@ export const useCut = create<State>((set, get) => ({
         return;
       case "cloud.changed":
         st.loadCloud().catch(() => undefined);
+        if (cur) api.chat(cur.id).then((chat) => get().project?.id === cur.id && set({ chat })).catch(() => undefined);
         api.catalog().then((catalog) => set({ catalog })).catch(() => undefined);
         return;
       case "ai.catalog":
@@ -458,6 +526,9 @@ export const useCut = create<State>((set, get) => ({
       case "storyboard":
         if (cur && ev.projectId === cur.id) set({ storyboard: ev.data as Storyboard, sbStage: (ev.data as Storyboard).status === "generating" ? st.sbStage : "" });
         return;
+      case "chat":
+        if (cur && ev.projectId === cur.id) set({ chat: ev.data as ChatState });
+        return;
       case "storyboard.progress":
         if (cur && ev.projectId === cur.id) set({ sbStage: ev.data?.stage || "" });
         return;
@@ -465,8 +536,9 @@ export const useCut = create<State>((set, get) => ({
         const plan = ev.data as EditPlan;
         if (cur && plan.projectId !== cur.id) return;
         const rest = st.plans.filter((p) => p.id !== plan.id);
+        const before = st.plans.find((p) => p.id === plan.id);
         set({ plans: [plan, ...rest], agentOpen: plan.status === "pending" ? true : st.agentOpen });
-        if (plan.status === "done") {
+        if (plan.status === "done" && before?.status !== "done") {
           st.toast(`「${plan.title}」完成`, "ok");
           window.setTimeout(() => set({ cursors: {} }), 1400);
         }

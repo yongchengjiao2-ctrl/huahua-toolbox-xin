@@ -95,6 +95,10 @@ export function Timeline() {
   const pxPerSec = useCut((s) => s.pxPerSec);
   const playing = useCut((s) => s.playing);
   const cursors = useCut((s) => s.cursors);
+  const plans = useCut((s) => s.plans);
+  const hoverPlan = useCut((s) => s.hoverPlan);
+  // 悬停的计划，否则最新一份待应用的计划：在时间线上标出会改动的地方
+  const preview = plans.find((p) => p.id === hoverPlan && p.status === "pending") || plans.find((p) => p.status === "pending" && p.marks?.length);
   const st = useCut.getState;
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -512,6 +516,23 @@ export function Timeline() {
             }}
           />
         </div>
+        {preview?.marks?.length ? (
+          <div className="tl-marks" style={{ left: HEAD_W }}>
+            {preview.marks.map((m, i) => {
+              const r = rows.find((x) => x.track.id === m.trackId);
+              const last = rows.at(-1);
+              const top = r ? r.y : (last ? last.y + last.h : 0) + 4;
+              const h = r ? r.h : 26;
+              const x = xOf(m.startUs);
+              const w = Math.max(6, xOf(m.endUs) - x);
+              return (
+                <div key={i} className={`pm ${m.kind}${r ? "" : " ghost"}`} style={{ left: x, top: top - view.st + 1, width: w, height: h - 2 }}>
+                  {m.kind !== "shift" && <span>{{ change: "改", add: "新增", delete: "删除", shift: "" }[m.kind]}{m.label ? ` · ${m.label}` : ""}</span>}
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
         <div className="tl-cursors" style={{ left: HEAD_W }}>
           {Object.values(cursors).map((c) => (
             <CursorSprite key={c.key} c={c} rows={rows} x={xOf(c.atUs)} scrollTop={view.st} />

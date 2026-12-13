@@ -274,6 +274,7 @@ func (h *AIHub) decorate(c *AICatalog) *AICatalog {
 				}
 			case s.Cloud:
 				_, ok := h.cloudRun[capID]
+				ok = ok || capID == "agent" // 对话改片不走任务，由剪辑台的对话面板调用
 				s.Available = logged && ok
 				switch {
 				case !ok:
@@ -544,9 +545,9 @@ func BuiltinCatalog() *AICatalog {
 			{"agent", "Agent"}, {"voice", "声音"}, {"caption", "字幕"}, {"edit", "剪辑"}, {"visual", "画面"},
 		},
 		Capabilities: []AICapability{
-			// Agent：大模型 = 剪辑大脑（编程能力），驱动 MCP 工具出计划、多光标执行
-			{ID: "agent", Name: "剪辑 Agent", Icon: "bot", Group: "agent", Services: []AIService{
-				def(svc("agent.pro", "花花大脑 Pro", 2, "千字", "推荐")), svc("agent.fast", "花花大脑 极速", 0.5, "千字", "快"), svc("agent.long", "花花大脑 长文", 1, "千字", "长上下文"),
+			// 对话改片：剪辑台右侧的内置对话，模型读时间线、出修改计划，用户点「应用」后多光标执行。每轮对话按次扣
+			{ID: "agent", Name: "对话改片", Icon: "bot", Group: "agent", Services: []AIService{
+				def(svc("agent.pro", "花花大脑", 1, "次", "推荐")), svc("agent.fast", "花花大脑 极速", 0.3, "次", "快"),
 			}},
 			{ID: "copywrite", Name: "文案", Icon: "pen-line", Group: "agent", Services: []AIService{def(svc("copy.std", "爆款文案", 0.5, "次", "推荐"))}},
 			{ID: "title", Name: "标题", Icon: "heading", Group: "agent", Services: []AIService{def(svc("title.std", "标题生成", 0.2, "次"))}},

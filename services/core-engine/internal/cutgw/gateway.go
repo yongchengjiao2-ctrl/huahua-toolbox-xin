@@ -4,7 +4,8 @@
 // 端点（前缀 /api/v1/cut）：
 //
 //	GET  /v1/models                   已开通的服务与单价
-//	POST /v1/chat/completions         文案、标题、翻译、画面理解（支持 stream；按「张」计价的服务按图片数扣）
+//	POST /v1/chat/completions         文案、标题、翻译、画面理解、对话改片（支持 stream；按「张」计价的服务按图片数扣；
+//	                                  对话改片带 X-Huahua-Turn 时同一轮只扣一次）
 //	POST /v1/images/generations       AI 图片 / 封面
 //	POST /v1/audio/speech             配音
 //	POST /v1/audio/transcriptions     识别字幕（multipart）
@@ -29,6 +30,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -46,6 +48,47 @@ type Gateway struct {
 	store  *Store
 	opt    RouteOptions
 	client *http.Client
+
+	turnMu sync.Mutex
+	turns  map[string]*turnUse
+}
+
+// 「对话改片」按轮计费：一轮对话里模型可能要来回调用几次（读时间线、改计划），
+// 客户端在同一轮的每次请求上带相同的 X-Huahua-Turn，只有第一次成功的调用扣费。
+const (
+	turnTTL      = 15 * time.Minute
+	turnMaxCalls = 12
+)
+
+type turnUse struct {
+	at    time.Time
+	calls int
+}
+
+// turnFree 这一轮已经扣过费且没超过次数 / 时间上限时返回 true（并记一次调用）。
+func (g *Gateway) turnFree(uid, turn string) bool {
+	g.turnMu.Lock()
+	defer g.turnMu.Unlock()
+	u, ok := g.turns[uid+"|"+turn]
+	if !ok || time.Since(u.at) > turnTTL || u.calls >= turnMaxCalls {
+		return false
+	}
+	u.calls++
+	return true
+}
+
+func (g *Gateway) markTurn(uid, turn string) {
+	g.turnMu.Lock()
+	defer g.turnMu.Unlock()
+	if g.turns == nil {
+		g.turns = map[string]*turnUse{}
+	}
+	for k, u := range g.turns {
+		if time.Since(u.at) > turnTTL {
+			delete(g.turns, k)
+		}
+	}
+	g.turns[uid+"|"+turn] = &turnUse{at: time.Now(), calls: 1}
 }
 
 func New(store *Store, opt RouteOptions) *Gateway {
@@ -123,6 +166,7 @@ type charge struct {
 	base     int64 // 未打折
 	reserved int64 // 实际冻结（已打折）
 	done     bool
+	onSettle func()
 }
 
 // reserve 冻结 price × units；失败时已写好 402。
@@ -148,6 +192,9 @@ func (c *charge) settle(ratio float64) {
 		return
 	}
 	c.done = true
+	if c.onSettle != nil {
+		c.onSettle()
+	}
 	if c.id == "" {
 		return
 	}
@@ -271,9 +318,22 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 	if rt.Unit == UnitImage { // 画面理解：按发来的图片张数计费
 		units = math.Max(1, float64(messagesImages(msgs)))
 	}
+	turn := ""
+	if rt.Capability == "agent" {
+		turn = strings.TrimSpace(r.Header.Get("X-Huahua-Turn"))
+		if len(turn) > 80 {
+			turn = turn[:80]
+		}
+		if turn != "" && g.turnFree(uid, turn) {
+			units, turn = 0, ""
+		}
+	}
 	c, ok := g.reserve(w, uid, team, rt, units)
 	if !ok {
 		return
+	}
+	if turn != "" {
+		c.onSettle = func() { g.markTurn(uid, turn) }
 	}
 	payload, _ := json.Marshal(body)
 	resp, err := g.upstream(r.Context(), rt, key, "/chat/completions", "application/json", payload)
@@ -589,6 +649,7 @@ var capMetas = []capMeta{
 	{"translate", "字幕翻译", "languages", "caption", KindChat},
 	{"cover", "AI 图片", "image", "visual", KindImage},
 	{"vision", "画面理解", "eye", "visual", KindChat},
+	{"agent", "对话改片", "bot", "agent", KindChat},
 }
 
 func defaultCap(kind string) string {

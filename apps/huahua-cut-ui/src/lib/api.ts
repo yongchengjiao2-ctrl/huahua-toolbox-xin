@@ -1,4 +1,4 @@
-import type { AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, MediaDetail, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
+import type { ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, MediaDetail, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
 
 // 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
 const url = new URL(window.location.href);
@@ -58,6 +58,14 @@ export const api = {
   plans: (projectId: string) => req<{ plans: EditPlan[] }>("GET", `/api/cut/plans?projectId=${encodeURIComponent(projectId)}`),
   approve: (id: string, cursors?: number, pace?: number) => req("POST", `/api/cut/plans/${id}/approve`, { cursors, pace }),
   discard: (id: string) => req("POST", `/api/cut/plans/${id}/discard`),
+  planPause: (id: string) => req("POST", `/api/cut/plans/${id}/pause`),
+  planResume: (id: string) => req("POST", `/api/cut/plans/${id}/resume`),
+  planStop: (id: string) => req("POST", `/api/cut/plans/${id}/stop`),
+  planUndo: (id: string) => req("POST", `/api/cut/plans/${id}/undo`),
+  chat: (pid: string) => req<ChatState>("GET", `/api/cut/projects/${pid}/chat`),
+  chatSend: (pid: string, text: string, selection: string[], playheadUs: number) => req<ChatState>("POST", `/api/cut/projects/${pid}/chat`, { text, selection, playheadUs }),
+  chatStop: (pid: string) => req("POST", `/api/cut/projects/${pid}/chat/stop`),
+  chatReset: (pid: string) => req<ChatState>("POST", `/api/cut/projects/${pid}/chat/reset`),
   settings: () => req<Settings>("GET", "/api/cut/settings"),
   saveSettings: (s: Settings) => req<Settings>("PUT", "/api/cut/settings", s),
   catalog: (refresh = false) => req<AICatalog>("GET", `/api/cut/ai/catalog${refresh ? "?refresh=1" : ""}`),
