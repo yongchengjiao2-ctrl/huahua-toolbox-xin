@@ -68,6 +68,46 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"ok": true, "app": "huahua-cut", "version": s.E.Version})
 	})
 	api("GET /api/cut/info", s.info)
+	// 用户自己的 Skill（内置 Skill 不在界面列出，只给 MCP 用）
+	api("GET /api/cut/skills", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"skills": s.E.Skills.List(false)})
+	})
+	api("POST /api/cut/skills", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			Path    string `json:"path"`
+			Content string `json:"content"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		var info *SkillInfo
+		var err error
+		if strings.TrimSpace(a.Path) != "" {
+			info, err = s.E.Skills.ImportDir(a.Path)
+		} else {
+			info, err = s.E.Skills.Create(a.Content)
+		}
+		if err != nil {
+			fail(w, 400, err)
+			return
+		}
+		writeJSON(w, 200, info)
+	})
+	api("GET /api/cut/skills/{name}", func(w http.ResponseWriter, r *http.Request) {
+		info, content, err := s.E.Skills.Get(r.PathValue("name"), "")
+		if err != nil || info.Source != SkillUser {
+			fail(w, 404, errors.New("没有这个 Skill"))
+			return
+		}
+		writeJSON(w, 200, map[string]any{"skill": info, "content": content})
+	})
+	api("DELETE /api/cut/skills/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.E.Skills.Delete(r.PathValue("name")); err != nil {
+			fail(w, 400, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true})
+	})
 	api("GET /api/cut/events", s.E.Hub.ServeSSE)
 	api("GET /api/cut/settings", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.E.GetSettings()) })
 	api("PUT /api/cut/settings", func(w http.ResponseWriter, r *http.Request) {
@@ -307,25 +347,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		"app": "花花剪辑", "version": s.E.Version, "ffmpeg": s.E.FFmpeg.Available,
 		"mcp":             map[string]any{"url": s.URL + "/mcp", "token": s.Token, "tools": s.MCP.ToolNames()},
 		"activeProjectId": s.E.Active(), "settings": s.E.GetSettings(), "dataDir": s.E.DataDir,
-		"skillsDir": skillsDir(exe),
 	})
-}
-
-// skillsDir 找随安装包分发的花花剪辑 Skills（<安装目录>/tools/huahua-cut-skills）；开发时向上查找仓库。
-func skillsDir(exe string) string {
-	dir := filepath.Dir(exe)
-	for i := 0; i < 6 && dir != ""; i++ {
-		cand := filepath.Join(dir, "tools", "huahua-cut-skills")
-		if st, err := os.Stat(cand); err == nil && st.IsDir() {
-			return cand
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-	return ""
 }
 
 func (s *Server) replyProject(w http.ResponseWriter, p *Project, err error) {

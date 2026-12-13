@@ -15,6 +15,8 @@ description: 花花剪辑（HuahuaCut）整体剪辑 Skill。通过花花剪辑 
 | 音频整理 | `modules/audio-polish/` | 响度测量、去静音、接缝淡变 |
 | 成片质检 | `modules/render-qc/` | 尺寸 / 帧率 / 时长 / 响度 / 黑帧 / 冻帧检查、样张、确认后交付 |
 
+本 Skill 由花花剪辑内置，通过 MCP 读取：`get_skill {name:"huahua-cut"}` 返回本文和本机目录 `dir`，文中的相对路径（`modules/...`、`huahua/...`、`reference/...`）都相对于 `dir`；读其它文件用 `get_skill {name:"huahua-cut", file:"modules/auto-cut/SKILL.md"}`，运行脚本时拼成绝对路径（如 `node "<dir>/modules/auto-cut/scripts/suggest-cuts.mjs"`）。
+
 模块原文里的脚本都还能用，但**它们输出新文件；在花花剪辑里，结果要落回草稿时间线**。下文「落地方式」说明每个模块怎么换成 MCP 操作。只有用户明确要「直接出文件、不进草稿」时才照原文生成文件。
 
 ## 开始之前（每次都做）
@@ -101,7 +103,7 @@ python huahua/align.py --words words.json --script script.txt --offset-us <start
 1. 先在时间线上看：开头、接缝、字幕、结尾（`get_frame` 取素材画面）。
 2. `export_video {format:"mp4", resolution, fps, quality, codec}` → `get_export_status {exportId, waitMs:120000}` 直到 `done`，拿 `output` 路径。
 3. `node modules/render-qc/scripts/verify-render.mjs --input "<output>" --profile <shorts|landscape|square> --write-report`；横竖屏不符时用 `--size` / `--fps` 覆盖成草稿实际值。
-4. `node modules/render-qc/scripts/proof-sheet.mjs --inputs "<output>" --frames 6 --out proof.png`（需在 `huahua-cut` 目录 `npm install` 装 sharp）。把样张给用户看。
+4. `node modules/render-qc/scripts/proof-sheet.mjs --inputs "<output>" --frames 6 --out proof.png`（需要 sharp：在 `dir` 目录执行一次 `npm install`）。把样张给用户看。
 5. 检查不过：开头黑屏回模块一去开头；响度 / 峰值回模块三；改完重新导出。
 6. 只有用户亲口说「可以 / 通过 / 发吧」才算通过；不要自己替用户批准。
 

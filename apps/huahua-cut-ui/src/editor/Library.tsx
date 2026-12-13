@@ -243,10 +243,10 @@ function AITab() {
                     className="btn btn-glow"
                     style={{ height: 26, padding: "0 10px" }}
                     disabled={!svc?.available || busy}
-                    title={svc?.skill ? `交给编程工具：${svc.skill} skill` : svc?.available ? "" : svc?.reason}
+                    title={svc?.skill ? "复制指令，粘贴到已连接 MCP 的编程工具" : svc?.available ? "" : svc?.reason}
                     onClick={(e) => {
                       burst(e.clientX, e.clientY, 12);
-                      if (svc?.skill) { copySkill(svc.prompt || svc.skill, svc.skill); return; }
+                      if (svc?.skill) { copyPrompt(svc.prompt || svc.name); return; }
                       runAI(c.id, sel!, { clipIds: selection });
                     }}
                   >
@@ -305,8 +305,8 @@ export function Library() {
   );
 }
 
-function copySkill(prompt: string, skill: string) {
-  const done = () => useCut.getState().toast(`已复制 · 粘贴到编程工具（${skill}）`, "ok");
+function copyPrompt(prompt: string) {
+  const done = () => useCut.getState().toast("已复制 · 粘贴到已连接花花剪辑 MCP 的编程工具", "ok");
   navigator.clipboard?.writeText(prompt).then(done, () => {
     const t = document.createElement("textarea");
     t.value = prompt; document.body.appendChild(t); t.select();

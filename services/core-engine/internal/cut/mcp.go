@@ -102,7 +102,7 @@ func mcpTools() []mcpTool {
 					"tracks":   "文本轨在主轨上方；主轨（main=true）磁吸，删除自动补位；其它轨道重叠时自动新建轨道",
 					"workflow": "小改动直接调用操作工具；多步剪辑用 submit_edit_plan 提交计划，用户在界面点「执行」后多光标执行并整组可撤销",
 					"export":   "export_video 加入导出队列 → get_export_status(waitMs) 等待 → 结果 output 为成片路径",
-					"skills":   "用 huahua-cut skill：自动切点、字幕制作 / 文稿匹配、配音、音频整理、导出与成片质检；脚本要用 ffmpeg 时设 FFMPEG_PATH / FFPROBE_PATH 为下面的路径",
+					"skills":   "剪辑任务（切点、字幕、文稿匹配、配音、音频整理、导出质检等）先 list_skills，再 get_skill 读取方法照做；脚本要用 ffmpeg 时设 FFMPEG_PATH / FFPROBE_PATH 为下面的路径",
 					"ops":      OpTypes, "settings": e.GetSettings(), "ffmpeg": e.FFmpeg.Available,
 					"ffmpegPath": e.FFmpeg.FFmpegPath, "ffprobePath": e.FFmpeg.FFprobePath,
 				}, nil
@@ -401,6 +401,27 @@ func mcpTools() []mcpTool {
 				}
 				return map[string]any{"path": path, "startUs": a.StartUs, "durationUs": dur, "sampleRate": firstPositive(a.SampleRate, 16000)}, nil
 			}},
+		{Name: "list_skills", Title: "剪辑方法", Description: "列出可用的剪辑 Skill（花花剪辑内置的和用户自己添加的）。开始剪辑任务前先看这里，再用 get_skill 读取对应方法照做。",
+			InputSchema: obj(map[string]any{}),
+			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
+				return map[string]any{"skills": e.Skills.List(true), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行"}, nil
+			}},
+		{Name: "get_skill", Title: "读取剪辑方法", Description: "读取一个 Skill 的说明（默认 SKILL.md）或其中的其它文本文件，并返回该 Skill 在本机的目录 dir 与文件清单。文中脚本路径相对于 dir。",
+			InputSchema: obj(map[string]any{"name": str("Skill 名称，来自 list_skills"), "file": str("Skill 内的相对路径，默认 SKILL.md")}, "name"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, err := decode[struct {
+					Name string `json:"name"`
+					File string `json:"file"`
+				}](args)
+				if err != nil {
+					return nil, err
+				}
+				info, content, err := e.Skills.Get(a.Name, a.File)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"name": info.Name, "source": info.Source, "dir": info.Dir, "file": firstNonEmpty(a.File, "SKILL.md"), "files": info.Files, "content": content}, nil
+			}},
 	}
 	return tools
 }
@@ -473,7 +494,7 @@ func (s *MCPServer) Handle(ctx context.Context, client string, req rpcReq) *rpcR
 			"protocolVersion": ver,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "huahua-cut", "title": "花花剪辑", "version": s.e.Version},
-			"instructions":    "花花剪辑本机剪辑软件。先 get_editor_info / get_project 了解时间线；时间单位微秒。多步剪辑优先 submit_edit_plan，用户确认后多光标执行。",
+			"instructions":    "花花剪辑本机剪辑软件。先 get_editor_info / get_project 了解时间线；时间单位微秒。做剪辑任务前先 list_skills / get_skill 读取对应的剪辑方法。多步剪辑优先 submit_edit_plan，用户确认后多光标执行。",
 		})
 	case "notifications/initialized", "notifications/cancelled":
 		return nil

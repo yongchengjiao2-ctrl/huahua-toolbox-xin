@@ -45,6 +45,7 @@ type Engine struct {
 	active   string
 	Settings Settings
 	Export   *Exporter
+	Skills   *Skills
 	capsMu   sync.Mutex
 	ffcaps   *ffCaps
 }
@@ -70,6 +71,7 @@ func NewEngine(dataDir, version string) (*Engine, error) {
 		Settings: Settings{RequirePlanApproval: true, Cursors: 4, Pace: 1},
 	}
 	e.AI = NewAIHub(e)
+	e.Skills = newSkills(dataDir)
 	e.loadSettings()
 	if err := e.loadAll(); err != nil {
 		return nil, err

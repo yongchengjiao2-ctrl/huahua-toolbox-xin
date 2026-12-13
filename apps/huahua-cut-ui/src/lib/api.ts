@@ -1,4 +1,4 @@
-import type { AICatalog, AITask, EditPlan, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectSummary, Settings } from "./types";
+import type { AICatalog, AITask, EditPlan, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
 
 // 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
 const url = new URL(window.location.href);
@@ -25,6 +25,9 @@ type ProjectReply = { project: Project; history: HistoryInfo };
 
 export const api = {
   info: () => req<EngineInfo>("GET", "/api/cut/info"),
+  skills: () => req<{ skills: SkillInfo[] }>("GET", "/api/cut/skills"),
+  skillAdd: (body: { path?: string; content?: string }) => req<SkillInfo>("POST", "/api/cut/skills", body),
+  skillRemove: (name: string) => req<{ ok: boolean }>("DELETE", `/api/cut/skills/${encodeURIComponent(name)}`),
   projects: () => req<{ projects: ProjectSummary[]; activeProjectId: string }>("GET", "/api/cut/projects"),
   createProject: (name: string, ratio: string) => req<Project>("POST", "/api/cut/projects", { name, ratio }),
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),

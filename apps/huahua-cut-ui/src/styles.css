@@ -403,3 +403,13 @@ textarea.txt:focus { border-color: var(--pink); box-shadow: 0 0 0 3px rgba(255, 
 .xq-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--cyan), var(--violet), var(--pink)); background-size: 200% 100%; box-shadow: 0 0 12px rgba(34, 211, 238, 0.6); animation: xqflow 1.6s linear infinite; transition: width 0.3s; }
 @keyframes xqflow { to { background-position: -200% 0; } }
 .xq-act { display: flex; gap: 2px; }
+
+/* 我的 Skill */
+.skillcard { border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; background: var(--panel-2); border: 1px solid var(--line-2); }
+.skillcard .hd { display: flex; align-items: center; gap: 8px; font-weight: 700; margin-bottom: 4px; }
+.skillcard .empty { color: var(--text-3); font-size: 11px; padding: 4px 0 2px; }
+.skillcard .row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 12px; }
+.skillcard .row:first-of-type { border-top: 0; }
+.skillcard .row span { color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skillcard .draft { display: grid; gap: 6px; margin: 6px 0; }
+.skillcard textarea { width: 100%; min-height: 160px; resize: vertical; font: 11px/1.5 var(--mono); color: var(--text); background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px; }
