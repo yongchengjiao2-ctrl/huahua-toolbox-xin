@@ -137,3 +137,24 @@ func TestChannelSettingsPrivate(t *testing.T) {
 		t.Fatal(r.Code)
 	}
 }
+
+func TestChangedPasswordPortalLogin(t *testing.T) {
+	h := newTestHarness(t, nil)
+	email := "changed@example.org"
+	u := "changeduser"
+	req := map[string]string{"username": u, "email": email, "emailCode": h.emailCode(email), "password": "Pass1234"}
+	if r, _ := h.doJSON("POST", "/api/v1/portal/auth/register", req, ""); r.Code != 200 {
+		t.Fatal(r.Code)
+	}
+	if _, _, err := h.authSvc.ChangePassword(u, "Pass1234", "NewPass5678"); err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []string{u, email} {
+		for _, password := range []string{"Pass1234", "NewPass5678"} {
+			r, _ := h.doJSON("POST", "/api/v1/portal/auth/login", map[string]string{"account": account, "password": password}, "")
+			if (password == "Pass1234" && r.Code != 401) || (password == "NewPass5678" && r.Code != 200) {
+				t.Fatal(account, r.Code)
+			}
+		}
+	}
+}

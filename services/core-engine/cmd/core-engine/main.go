@@ -2081,10 +2081,32 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	// =========================================================================
 	// 7. Instant Chat 2.0: Strict ACL Channels, Rich Media, Dice & WebSocket
 	// =========================================================================
+	mux.HandleFunc("/api/v1/chat/lobby", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, 405, "POST required")
+			return
+		}
+		var req struct {
+			Joined *bool `json:"joined"`
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Joined == nil {
+			writeErr(w, 400, "请选择加入或退出大厅")
+			return
+		}
+		actor := chatActor(r, mode, "", "", "")
+		if err := chatSvc.SetLobbyJoined(actor, *req.Joined); err != nil {
+			writeChatErr(w, err)
+			return
+		}
+		if *req.Joined {
+			_, _ = chatSvc.MarkRead(actor, "group:all", 0)
+		}
+		writeJSON(w, 200, map[string]any{"ok": true})
+	})
 	mux.HandleFunc("/api/v1/chat/channels", func(w http.ResponseWriter, r *http.Request) {
 		actor := chatActor(r, mode, "", "", "")
 		writeJSON(w, http.StatusOK, map[string]any{
-			"channels": chatSvc.ChannelsForActor(actor),
+			"channels": chatSvc.ChannelsForActor(actor), "lobbyMembership": true,
 			"contacts": chatSvc.Contacts(),
 			"profile":  chatSvc.GetProfile(actor),
 		})

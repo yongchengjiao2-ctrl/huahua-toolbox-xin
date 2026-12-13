@@ -526,7 +526,8 @@ func (s *Service) LoginUser(ctx context.Context, req LoginRequest, clientIP stri
 				return nil, newPortalError(http.StatusForbidden, ErrCodeAccountDisabled, "账号已被撤销授权", nil)
 			}
 		}
-		if !verified {
+		// A previous portal hash must never authenticate a user after a core password change.
+		if !verified && (s.cfg.Auth == nil || !s.cfg.Auth.HasLoginPassword(portalUser.Username)) {
 			if verifyPasswordPBKDF2(req.Password, portalUser.PasswordSalt, portalUser.PasswordHash, portalUser.PasswordIterations) {
 				verified = true
 			}

@@ -1,3 +1,6 @@
+import { Pin, BellOff, LogOut } from "lucide-react";
+import { confirm } from "@/ui";
+import { changeLobby, chatFlag, toggleChatFlag } from "./store";
 import { useEffect, useRef, useState } from "react";
 import {
   MessageCircle,
@@ -10,10 +13,9 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { CLOUD_SESSION_EVENT, chatMediaUrl, chatNeedsCloudLogin, chatUser, dropCloudChatSession, useConn } from "@/core/conn";
-import { useSession } from "@/core/session";
+import { CLOUD_SESSION_EVENT, chatLoginReason, chatMediaUrl, chatNeedsCloudLogin, chatUser, useConn } from "@/core/conn";
 import { clsx } from "@/core/format";
-import { Avatar, Badge, Button, HuahuaLogo, IconButton, Tooltip } from "@/ui";
+import { Avatar, Badge, IconButton, Tooltip } from "@/ui";
 import { ChannelSidebar } from "./ChannelSidebar";
 import { Composer } from "./Composer";
 import { DiceStageBanner } from "./DiceSvg";
@@ -25,7 +27,7 @@ import { isDirectChannel } from "./utils";
 import "./chat.css";
 import "./messenger.css";
 
-/** 桌面端没有官网登录时（老版本沿用的登录、离线登录），聊天只显示重新登录提示，不再读本机旧数据。 */
+/** 桌面端没有官网登录时（老版本沿用的登录、离线登录），聊天只显示连接失败原因，不再读本机旧数据。 */
 function useChatNeedsCloudLogin(): boolean {
   useConn((s) => s.token);
   useConn((s) => s.mode);
@@ -42,39 +44,15 @@ function useChatNeedsCloudLogin(): boolean {
   return chatNeedsCloudLogin();
 }
 
-function ChatLoginGate({ surface }: { surface: SurfaceKind }) {
-  return (
-    <div className="hh-chat-login-gate">
-      <HuahuaLogo size={56} />
-      <h3>好友聊天需要重新登录</h3>
-      <p>登录花花账号后，才能搜索、添加其他电脑上的好友并聊天。</p>
-      {surface === "standalone" ? (
-        <p className="hh-chat-login-gate__hint">请回到花花工具箱主窗口，退出后重新登录。</p>
-      ) : (
-        <Button
-          variant="primary"
-          onClick={() => {
-            // 退出当前登录，回到登录页重新登录（会同时登录官网）
-            dropCloudChatSession();
-            useConn.getState().clearAuth();
-            void useSession.getState().bootstrap();
-          }}
-        >
-          重新登录
-        </Button>
-      )}
-    </div>
-  );
-}
-
 export function ChatWorkspace({ surface }: { surface: SurfaceKind }) {
   const needsLogin = useChatNeedsCloudLogin();
-  if (needsLogin) return <ChatLoginGate surface={surface} />;
+  if (needsLogin) return <div className="hh-chat-login-gate" role="status"><p>{chatLoginReason()}</p></div>;
   return <ChatWorkspaceInner surface={surface} />;
 }
 
 /** 微信 PC 端经典排版：最左功能图标条 + 中间会话/通讯录列 + 右侧消息舞台与底部输入区 + 按需滑出群详情栏 */
 function ChatWorkspaceInner({ surface }: { surface: SurfaceKind }) {
+  const serverLobby = useChatStore(s => s.lobbyMembership);
   const channels = useChatStore((s) => s.channels);
   const contacts = useChatStore((s) => s.contacts);
   const selfProfile = useChatStore((s) => s.selfProfile);
@@ -116,7 +94,7 @@ function ChatWorkspaceInner({ surface }: { surface: SurfaceKind }) {
     connectRealtime();
     const run = async () => {
       if (!bootstrapped) await bootstrap();
-      if (!messagesLoaded) {
+      if (!messagesLoaded && useChatStore.getState().activeChannelId) {
         await loadChannelMessages(useChatStore.getState().activeChannelId);
       }
       markActiveChannelReadIfVisible();
@@ -239,7 +217,7 @@ function ChatWorkspaceInner({ surface }: { surface: SurfaceKind }) {
       )}
 
       {/* 3. 右侧主聊天舞台 */}
-      <section
+      {!activeChannelId ? <div className="wx-stage" style={{placeContent:"center",textAlign:"center"}}>请选择会话或加入公共大厅</div> : <section
         className="wx-stage"
         onDragEnter={(e) => {
           if (!Array.from(e.dataTransfer?.types || []).includes("Files")) return;
@@ -295,6 +273,19 @@ function ChatWorkspaceInner({ surface }: { surface: SurfaceKind }) {
           </div>
 
           <div className="wx-header__right">
+            <IconButton size="sm" active={chatFlag(activeChannelId,"pinned")}
+              label={chatFlag(activeChannelId,"pinned") ? "取消置顶" : "置顶会话"}
+              onClick={() => toggleChatFlag(activeChannelId,"pinned")}><Pin size={16}/></IconButton>
+            <IconButton size="sm" active={chatFlag(activeChannelId,"muted")}
+              label={chatFlag(activeChannelId,"muted") ? "恢复消息提醒" : "消息免打扰"}
+              onClick={() => toggleChatFlag(activeChannelId,"muted")}><BellOff size={16}/></IconButton>
+            {activeChannelId === "group:all" && <IconButton size="sm" label="退出公共大厅"
+              onClick={async () => {
+                if (await confirm({title:"退出花花公共大厅？", message:serverLobby
+                  ? "退出后不再接收大厅消息，可从消息列表重新加入。"
+                  : "当前服务器暂不支持同步退群。仅在本机移除大厅并停止显示新消息，其他设备不受影响。",
+                  confirmText:serverLobby ? "确认退出" : "仅在本机移除",danger:true})) await changeLobby(false);
+              }}><LogOut size={16}/></IconButton>}
             {searchOpen ? (
               <form
                 className="wx-inline-search"
@@ -358,7 +349,7 @@ function ChatWorkspaceInner({ surface }: { surface: SurfaceKind }) {
             <div className="hh-small hh-muted">图片、视频、语音都可以，最大 32MB</div>
           </div>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

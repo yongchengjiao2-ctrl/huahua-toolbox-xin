@@ -1,4 +1,4 @@
-import { useConn, apiBase, chatEndpoint, chatNeedsCloudLogin, dropCloudChatSession, isChatPath, resolveClientMachineId } from "./conn";
+import { useConn, apiBase, chatEndpoint, chatNeedsCloudLogin, chatLoginReason, dropCloudChatSession, isChatPath, resolveClientMachineId } from "./conn";
 import { useUi } from "./ui-store";
 
 export interface ApiOptions extends Omit<RequestInit, "body"> {
@@ -99,7 +99,7 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
 
   // 桌面端的聊天接口发往官网服务器（只中转、不保存聊天内容）
   if (isChatPath(path) && chatNeedsCloudLogin()) {
-    throw new ApiError("好友聊天需要重新登录", 401, "CHAT_CLOUD_LOGIN_REQUIRED", {});
+    throw new ApiError(chatLoginReason(), 401, "CHAT_CLOUD_LOGIN_REQUIRED", {});
   }
   const route = isChatPath(path) ? chatEndpoint() : null;
   const cloudChat = Boolean(route && route.cloud);
@@ -127,10 +127,13 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
     data = {};
   }
 
+  if (res.status === 401 && cloudChat && route?.token !== chatEndpoint().token) {
+    throw new ApiError("聊天登录状态已更新", 401, "CHAT_SESSION_CHANGED", {});
+  }
   if (res.status === 401 && cloudChat && data.errorCode !== "SESSION_REPLACED") {
     // 官网聊天令牌过期：不影响本机登录，聊天界面改为提示重新登录
-    dropCloudChatSession();
-    throw new ApiError("聊天服务登录已过期，请退出后重新登录", 401, data.errorCode || "CHAT_CLOUD_EXPIRED", data);
+    dropCloudChatSession(typeof data.error === "string" && data.error || "好友聊天登录已过期");
+    throw new ApiError(chatLoginReason(), 401, data.errorCode || "CHAT_CLOUD_EXPIRED", data);
   }
 
   if (res.status === 401 && !skipAuthPrompt) {

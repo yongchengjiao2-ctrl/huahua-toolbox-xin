@@ -1,3 +1,7 @@
+import { setPasswordChangePending, cloudChatRoute, DEFAULT_OFFICIAL_CLOUD_URL } from "@/core/conn";
+import { loadSavedLogin, saveLogin } from "@/core/desktop";
+import { remoteJson } from "@/features/account/portal";
+import { saveCloudSession } from "@/features/account/singleDevice";
 import { RoughCutEnvCard } from "@/modules/editing/RoughCutEnvCard";
 import { ChatArchivePanel } from "./ChatArchivePanel";
 import { Component, Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -7,7 +11,6 @@ import {
   Bug,
   Camera,
   Check,
-  ChevronDown,
   ChevronRight,
   Clock,
   Cloud,
@@ -219,6 +222,7 @@ function ProfileSettingsPanel() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
+  const [pwError, setPwError] = useState("");
   const [pwOpen, setPwOpen] = useState(false);
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -298,46 +302,82 @@ function ProfileSettingsPanel() {
     }
   };
 
+  const closePassword = () => {
+    if (savingPw) return;
+    setOldPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setPwError("");
+    setPwOpen(false);
+  };
+
   const handleChangePassword = async (e?: FormEvent) => {
     e?.preventDefault();
+    if (savingPw) return;
+    setPwError("");
     if (!oldPassword || !newPassword) {
-      toast.warning("请填写当前旧密码与新密码");
+      setPwError("请填写当前旧密码与新密码");
       return;
     }
     if (newPassword.length < 6) {
-      toast.warning("新密码长度不能少于 6 位");
+      setPwError("新密码长度不能少于 6 位");
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.warning("两次输入的新密码不一致");
+      setPwError("两次输入的新密码不一致");
       return;
     }
     setSavingPw(true);
+    setPasswordChangePending(true);
     try {
-      const res = await api<{ ok?: boolean; user?: AuthUser; token?: string }>("/api/v1/auth/password", {
-        method: "POST",
-        body: {
-          oldPassword,
-          newPassword,
-        },
-      });
-      // 修改密码后后端签发了新版本 token，自动写回连接会话保持在线
-      if (res?.token) {
-        useConn.getState().setConn({
-          token: res.token,
-          user: res.user || useConn.getState().user,
+      if (!conn.token || !conn.user) throw new Error("请先登录工具箱");
+      if (oldPassword === newPassword) throw new Error("新密码不能与旧密码相同");
+      const path = "/api/v1/auth/password";
+      const body = { oldPassword, newPassword };
+      const cloud = cloudChatRoute();
+      const username = conn.user.username;
+      const savedLogin = loadSavedLogin();
+      const stillCurrent = () => useConn.getState().token === conn.token;
+      if (!stillCurrent()) throw new Error("账号已切换，请重新操作");
+      let partial = "";
+      if (cloud) {
+        if (cloud.base !== DEFAULT_OFFICIAL_CLOUD_URL ||
+            (cloud.user?.username && cloud.user.username.toLowerCase() !== username.toLowerCase())) {
+          throw new Error("云端与本机账号不一致，请重新登录后再修改密码");
+        }
+        const result = await remoteJson(cloud.base, path, {
+          body, machine: true, token: cloud.token, signal: AbortSignal.timeout(20000),
+          fallbackError: "云端密码修改失败",
         });
-      } else if (res?.user) {
-        useConn.getState().setConn({ user: res.user });
+        if (!result.ok || !result.token) throw new Error("云端未确认密码更新，请重新登录核实");
+        if (!stillCurrent() || cloudChatRoute()?.token !== cloud.token) throw new Error("云端密码已修改，当前会话已切换");
+        saveCloudSession(cloud.base, result.token, result.user || cloud.user);
+      }
+      try {
+        const res = await api.post<{ok?: boolean; token?: string; user?: AuthUser}>(path, body,
+          {skipAuthPrompt:true, signal:AbortSignal.timeout(20000)});
+        if (!res.ok || !res.token) throw new Error("未收到密码更新确认");
+        if (!stillCurrent()) throw new Error("账号已切换");
+        useConn.getState().setConn({token:res.token, user:res.user || conn.user});
+        if (conn.mode === "remote") saveCloudSession(conn.remoteUrl, res.token, res.user || conn.user);
+      } catch (error) {
+        if (!cloud) throw error;
+        partial = "云端密码已修改，本机密码未确认同步：" + errMsg(error);
+      }
+      const saved = await savedLogin;
+      if (saved.account && [username, conn.user.email].some(v => v && v.toLowerCase() === saved.account.toLowerCase())) {
+        saveLogin(saved.account, newPassword, saved.rememberPassword && !partial);
       }
       setOldPassword("");
       setNewPassword("");
       setConfirmPassword("");
       setPwOpen(false);
-      toast.success("登录密码已更新，当前会话已自动续签");
+      if (partial) toast.warning(partial);
+      else toast.success(cloud ? "云端和本机登录密码已更新" : isRemote ? "登录密码已更新" : "本机登录密码已更新");
     } catch (err) {
-      toast.error(errMsg(err));
+      setPwError(errMsg(err));
     } finally {
+      setPasswordChangePending(false);
       setSavingPw(false);
     }
   };
@@ -484,23 +524,28 @@ function ProfileSettingsPanel() {
         </form>
       </div>
 
-      {/* 账号安全：修改密码折叠卡 */}
+      {/* 账号安全：修改密码 */}
       <div className={s.group}>
         <div className={s.groupLabel}>账号安全</div>
         <div className={s.groupBox}>
-          <button type="button" className={s.pwToggle} onClick={() => setPwOpen((v) => !v)}>
+          <button type="button" className={s.pwToggle} aria-expanded={pwOpen} onClick={() => {
+            if (!isLoggedIn) { openLogin("请先登录再修改密码"); return; }
+            setPwOpen(true);
+          }}>
             <div className="hh-row hh-gap-2">
               <KeyRound size={16} className="hh-accent" />
               <div>
                 <div className={s.rowTitle}>修改登录密码</div>
-                <div className={s.rowDesc}>定期更换密码可提升账号安全性，修改后自动签发新令牌</div>
+                <div className={s.rowDesc}>{cloudChatRoute() ? "同步修改云端和本机登录密码" : isRemote ? "修改当前服务器的登录密码" : "当前只连接本机，仅修改本机密码"}</div>
               </div>
             </div>
-            {pwOpen ? <ChevronDown size={16} className="hh-subtle" /> : <ChevronRight size={16} className="hh-subtle" />}
+            <span className="hh-accent">修改密码 ›</span>
           </button>
 
           {pwOpen && (
+            <Dialog open title="修改登录密码" icon={<KeyRound size={16}/>} onClose={closePassword}>
             <form className={s.pwBody} onSubmit={handleChangePassword}>
+              <div className="hh-muted">{conn.user?.username} · {cloudChatRoute() ? "云端与本机" : isRemote ? "当前服务器" : "仅本机"}</div>
               <Field label="当前旧密码" required>
                 <PasswordInput
                   value={oldPassword}
@@ -527,15 +572,17 @@ function ProfileSettingsPanel() {
                   />
                 </Field>
               </FormGrid>
+              {pwError && <div role="alert" style={{color:"var(--danger)"}}>{pwError}</div>}
               <div className="hh-row" style={{ justifyContent: "flex-end" }}>
-                <Button type="button" variant="ghost" onClick={() => setPwOpen(false)}>
-                  收起
+                <Button type="button" variant="ghost" disabled={savingPw} onClick={closePassword}>
+                  取消
                 </Button>
                 <Button type="submit" variant="primary" icon={<KeyRound />} loading={savingPw}>
                   确认修改密码
                 </Button>
               </div>
             </form>
+            </Dialog>
           )}
         </div>
       </div>

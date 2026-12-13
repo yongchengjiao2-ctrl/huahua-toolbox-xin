@@ -1,10 +1,10 @@
-import { CLOUD_SESSION_EVENT, chatNeedsCloudLogin, cloudChatRoute, saveCloudChatUser } from "@/core/conn";
+import { CLOUD_SESSION_EVENT, STORAGE_CLOUD_SESSION_KEY, chatNeedsCloudLogin, cloudChatRoute, saveCloudChatUser } from "@/core/conn";
 import { onDesktopMessage, openStandaloneChat } from "@/core/desktop";
 import { navigate, useRoute } from "@/core/router";
 import { onWorkspaceReady } from "@/core/session";
 import { setChatOpenInterceptor, useUi } from "@/core/ui-store";
 import { useWindows } from "@/core/window";
-import { prefersStandaloneChatWindow, useChatStore } from "./store";
+import { chatFlag, refreshChatBadges, prefersStandaloneChatWindow, useChatStore } from "./store";
 
 let listenersBound = false;
 
@@ -16,7 +16,7 @@ async function ensureCloudChatUser() {
     const res = await fetch(`${r.base}/api/v1/auth/me`, { headers: { Authorization: `Bearer ${r.token}` }, cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
-    if (data && data.user && data.user.id) saveCloudChatUser(data.user);
+    if (data?.user?.id && cloudChatRoute()?.token === r.token) saveCloudChatUser(data.user);
   } catch {
     /* 官网暂时不可达：下次打开聊天再补 */
   }
@@ -68,6 +68,14 @@ function bindGlobalChatListeners() {
     }
   });
 
+  // 桌面独立 WebView 可能错过 storage 通知，切回主窗口时向服务器核对。
+  if (useRoute.getState().form === "main") {
+    window.addEventListener("focus", () => void refreshChatBadges());
+    window.setInterval(() => {
+      if (!document.hidden && useChatStore.getState().unread > 0) void refreshChatBadges();
+    }, 8000);
+  }
+
   // 窗口/页面重新获得焦点或从后台切回时，自动把正在阅读的频道标记已读
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", () => {
@@ -84,15 +92,22 @@ function bindGlobalChatListeners() {
 
   // 登录官网（或退出）后，聊天连接切到对应的服务器
   if (typeof window !== "undefined") {
-    window.addEventListener(CLOUD_SESSION_EVENT, () => {
+    const reconnect = () => {
       void startChat(useChatStore.getState().activeChannelId || undefined);
+    };
+    window.addEventListener(CLOUD_SESSION_EVENT, reconnect);
+    // WebView2 独立窗口不接收另一个窗口的自定义事件。
+    window.addEventListener("storage", event => {
+      if (event.key === STORAGE_CLOUD_SESSION_KEY || event.key === null) reconnect();
     });
   }
 
   // 桌面端：顶栏聊天按钮 / 快捷键 / 程序坞都改为打开独立的聊天窗口（任务栏单独一项）
   setChatOpenInterceptor(() => {
     if (!prefersStandaloneChatWindow()) return false;
-    openStandaloneChat(useChatStore.getState().activeChannelId);
+    const st = useChatStore.getState();
+    const unread = st.channels.find(c => c.unreadCount && !chatFlag(c.id, "muted"));
+    openStandaloneChat(unread?.id || st.activeChannelId);
     return true;
   });
 
@@ -118,10 +133,10 @@ onWorkspaceReady(async () => {
   const store = useChatStore.getState();
 
   const route = useRoute.getState();
-  if (route.form === "standaloneChat" || (route.form === "detached" && route.toolId === "team-chat")) {
+  if (!chatNeedsCloudLogin() && (route.form === "standaloneChat" || (route.form === "detached" && route.toolId === "team-chat"))) {
     const active = useChatStore.getState().activeChannelId;
-    const msgs = await store.loadChannelMessages(active);
-    const last = msgs[msgs.length - 1];
-    await store.markChannelRead(active, last ? last.seqId : 0);
+    if (!active) return;
+    await store.loadChannelMessages(active);
+    store.markActiveChannelReadIfVisible();
   }
 });

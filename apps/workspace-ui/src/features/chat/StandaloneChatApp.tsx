@@ -15,7 +15,7 @@ export function StandaloneChatApp() {
       const st = useChatStore.getState();
       st.connectRealtime();
       await st.bootstrap({ preferredChannelId: initialChannelId || undefined });
-      const target = initialChannelId || useChatStore.getState().activeChannelId;
+      const target = useChatStore.getState().activeChannelId;
       await useChatStore.getState().switchChannel(target, { focusSurface: true });
     };
     void init();

@@ -78,6 +78,7 @@ export const useConn = create<ConnStore>((set, get) => ({
     persist(get());
   },
   clearAuth: () => {
+    setChatLoginReason("");
     set({ token: "", user: null });
     persist(get());
   },
@@ -164,7 +165,8 @@ export function chatNeedsCloudLogin(): boolean {
 }
 
 /** 官网聊天令牌失效：丢掉记下的官网会话，聊天界面随即提示重新登录。 */
-export function dropCloudChatSession() {
+export function dropCloudChatSession(reason = "") {
+  setChatLoginReason(reason);
   try {
     localStorage.removeItem(STORAGE_CLOUD_SESSION_KEY);
   } catch {
@@ -265,4 +267,35 @@ export function resolveClientMachineId(): string {
   } catch {
     return "HHM-WEB0-CLNT-0000-0001";
   }
+}
+
+const CHAT_REASON_KEY = "huahua_chat_login_reason";
+
+export function setChatLoginReason(reason: string) {
+  try {
+    if (reason) localStorage.setItem(CHAT_REASON_KEY, reason);
+    else localStorage.removeItem(CHAT_REASON_KEY);
+  } catch { /* 存储不可用时仍可显示默认原因 */ }
+}
+
+export function chatLoginReason() {
+  const fallback = "当前仅登录了本机工作台，没有可用的云端聊天会话。";
+  try {
+    return localStorage.getItem(CHAT_REASON_KEY) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+// 改密接口在响应返回前会撤销旧令牌，独立窗口需等新令牌写入后再判断。
+const PASSWORD_CHANGE_KEY = "hh.password.changing";
+export function passwordChangePending() {
+  try { return Number(localStorage.getItem(PASSWORD_CHANGE_KEY)) > Date.now(); }
+  catch { return false; }
+}
+export function setPasswordChangePending(active: boolean) {
+  try {
+    if (active) localStorage.setItem(PASSWORD_CHANGE_KEY, String(Date.now() + 45000));
+    else localStorage.removeItem(PASSWORD_CHANGE_KEY);
+  } catch { /* storage unavailable */ }
 }

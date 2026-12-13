@@ -1,3 +1,4 @@
+import { chatFlag, changeLobby, markAllChatsRead } from "./store";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Check,
@@ -164,8 +165,10 @@ export function ChannelSidebar({
       (ch.id || "").toLowerCase().includes(q);
 
     return channels.filter(matchCh).sort((a, b) => {
-      const aUnread = Number(a.unreadCount || 0) > 0 ? 1 : 0;
-      const bUnread = Number(b.unreadCount || 0) > 0 ? 1 : 0;
+      const priority = Number(chatFlag(b.id, "pinned")) - Number(chatFlag(a.id, "pinned"));
+      if (priority) return priority;
+      const aUnread = !chatFlag(a.id,"muted") && Number(a.unreadCount || 0) > 0 ? 1 : 0;
+      const bUnread = !chatFlag(b.id,"muted") && Number(b.unreadCount || 0) > 0 ? 1 : 0;
       if (aUnread !== bUnread) return bUnread - aUnread;
       return String(b.lastMessageAt || "").localeCompare(String(a.lastMessageAt || ""));
     });
@@ -407,6 +410,10 @@ export function ChannelSidebar({
       )}
 
       <div className="wx-list-scroll">
+        {paneTab === "chats" && channels.some(ch => ch.unreadCount) &&
+          <button className="wx-rejoin" onClick={() => void markAllChatsRead()}>全部标为已读</button>}
+        {paneTab === "chats" && !channels.some(c => c.id === "group:all") &&
+          <button className="wx-rejoin" onClick={() => void changeLobby(true)}>＋ 加入花花公共大厅</button>}
         {/* ==================== 1. 消息（好友私聊 + 我的群聊） ==================== */}
         {paneTab === "chats" &&
           (orderedChannels.length === 0 ? (
@@ -421,7 +428,7 @@ export function ChannelSidebar({
               const active = ch.id === activeChannelId;
               const isDM = ch.kind === "direct";
               const isAllGroup = ch.kind === "group";
-              const unreadCnt = Number(ch.unreadCount || 0);
+              const unreadCnt = chatFlag(ch.id,"muted") ? 0 : Number(ch.unreadCount || 0);
               const peer = isDM
                 ? friends.find((f) => ch.peerUserId === f.userId || ch.id.includes(f.userId)) ||
                   contacts.find((c) => ch.id.includes(c.userId) && c.userId !== myId)
@@ -460,10 +467,12 @@ export function ChannelSidebar({
                   <span className="wx-conv__body">
                     <span className="wx-conv__row1">
                       <span className="wx-conv__name hh-ellipsis">{ch.name}</span>
+                      {chatFlag(ch.id,"pinned") && <span className="hh-xs hh-accent">置顶</span>}
+                      {chatFlag(ch.id,"muted") && <span className="hh-xs hh-subtle">免打扰</span>}
                       {timeStr && <span className="wx-conv__time">{timeStr}</span>}
                     </span>
                     <span className="wx-conv__row2 hh-ellipsis">
-                      {ch.hasMentionUnread && <span className="wx-conv__mention">[有人@我] </span>}
+                      {!chatFlag(ch.id,"muted") && ch.hasMentionUnread && <span className="wx-conv__mention">[有人@我] </span>}
                       {preview}
                     </span>
                   </span>

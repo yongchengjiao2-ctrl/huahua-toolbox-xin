@@ -506,7 +506,7 @@
   text-align: center;
   color: var(--text-2);
 }
-.hh-chat-login-gate h3 { margin: 8px 0 0; font-size: 17px; color: var(--text); }
 .hh-chat-login-gate p { margin: 0; font-size: 13px; max-width: 320px; line-height: 1.7; }
-.hh-chat-login-gate .hh-chat-login-gate__hint { color: var(--text-3); }
-.hh-chat-login-gate button { margin-top: 8px; }
+
+.wx-rejoin { width: 100%; padding: 12px; border: 0; background: transparent; color: var(--accent); cursor: pointer; }
+.wx-rejoin:hover { background: var(--surface-hover); }

@@ -19,8 +19,8 @@ import { copyText } from "@/core/format";
 import { useSession } from "@/core/session";
 import { Alert, Button, Checkbox, Field, FormGrid, Input, PasswordInput, Spinner, toast } from "@/ui";
 import { loadSavedLogin, openExternalUrl, postDesktopShellMessage, saveLogin } from "@/core/desktop";
-import { completeAuthLogin, extractAuthToken, openRegisterPage, openWebPortalEntry, remoteJson } from "./portal";
-import { clearCloudSession, saveCloudSession } from "./singleDevice";
+import { loginAgainstBase, completeAuthLogin, extractAuthToken, openRegisterPage, openWebPortalEntry, remoteJson } from "./portal";
+import { clearCloudSession, saveCloudSession, connectDesktopChat } from "./singleDevice";
 import s from "./account.module.css";
 
 export interface AuthFormProps {
@@ -48,37 +48,6 @@ function resolveCurrentTarget(): { mode: "local" | "remote"; base: string } {
   const mode: "local" | "remote" = base ? "remote" : conn.mode === "remote" && conn.remoteUrl ? "remote" : "local";
   return { mode, base: mode === "remote" ? base || conn.remoteUrl : "" };
 }
-
-async function loginAgainstBase(base: string, account: string, password: string, machineId: string): Promise<any> {
-  try {
-    return await remoteJson(base, "/api/v1/auth/login", {
-      body: { username: account, password, machineId },
-      machine: true,
-      fallbackError: "登录失败，请检查账号或密码",
-    });
-  } catch (primaryErr) {
-    const status = primaryErr instanceof ApiError ? primaryErr.status : 0;
-    const code = primaryErr instanceof ApiError ? primaryErr.errorCode : "";
-    if (code === "ACCOUNT_MACHINE_BOUND" || code === "MACHINE_FROZEN") {
-      throw primaryErr;
-    }
-    if (status === 401 || status === 404 || status === 400) {
-      return await remoteJson(base, "/api/v1/portal/auth/login", {
-        body: {
-          loginType: "password",
-          account,
-          username: account,
-          password,
-          machineId,
-        },
-        machine: true,
-        fallbackError: errMsg(primaryErr) || "登录失败，请检查账号或密码",
-      });
-    }
-    throw primaryErr;
-  }
-}
-
 
 /** 把官网的会员租约导入本机，离线也能按会员权益使用。 */
 async function syncCloudLease(cloudBase: string, cloudToken: string) {
@@ -244,17 +213,8 @@ export function PasswordForm({ onSuccess }: AuthFormProps) {
       saveLogin(account, password, rememberPassword);
       if (!cloudClaimed && finalMode === "local") clearCloudSession();
       await completeAuthLogin(finalMode, finalBase, data);
-      if (!cloudClaimed && finalMode === "local" && isLoopbackOrigin() && DEFAULT_OFFICIAL_CLOUD_URL) {
-        // 本机账号登录后同步在官网登记本机为在线主机（一次只允许一台主机在线）；官网不可达时不影响本机使用
-        const localToken = useConn.getState().token;
-        void loginAgainstBase(DEFAULT_OFFICIAL_CLOUD_URL, account, password, machineId)
-          .then((cd) => {
-            const current = useConn.getState();
-            if (current.mode === "local" && current.token === localToken && localToken) {
-              saveCloudSession(DEFAULT_OFFICIAL_CLOUD_URL, extractAuthToken(cd), cd?.user);
-            }
-          })
-          .catch(() => null);
+      if (!cloudClaimed && finalMode === "local" && isLoopbackOrigin()) {
+        void connectDesktopChat(account, password);
       }
       onSuccess?.();
       handlePostLoginAdminHint(false);

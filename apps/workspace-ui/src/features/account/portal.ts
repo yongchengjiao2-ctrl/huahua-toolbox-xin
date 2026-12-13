@@ -1,4 +1,4 @@
-import { ApiError } from "@/core/api";
+import { ApiError, errMsg } from "@/core/api";
 import { apiBase, DEFAULT_OFFICIAL_CLOUD_URL, resolveClientMachineId, useConn, STORAGE_CLOUD_LEASE_KEY, type AuthUser } from "@/core/conn";
 import { openExternalUrl } from "@/core/desktop";
 import { clearCloudSession } from "./singleDevice";
@@ -33,11 +33,13 @@ export function extractAuthToken(data: AuthSuccessPayload | null | undefined): s
 export async function remoteJson<T = any>(
   base: string,
   path: string,
-  opts: { method?: "GET" | "POST"; body?: any; machine?: boolean; fallbackError?: string } = {}
+  opts: { method?: "GET" | "POST"; body?: any; machine?: boolean; token?: string; signal?: AbortSignal; fallbackError?: string } = {}
 ): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (opts.token) headers.Authorization = "Bearer " + opts.token;
   if (opts.machine) headers["X-Huahua-Machine-Id"] = resolveClientMachineId();
   const res = await fetch(normalizeUrl(base) + path, {
+    signal: opts.signal,
     method: opts.method || (opts.body !== undefined ? "POST" : "GET"),
     headers,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
@@ -53,6 +55,37 @@ export async function remoteJson<T = any>(
   }
   return data as T;
 }
+
+export async function loginAgainstBase(base: string, account: string, password: string, machineId: string, signal?: AbortSignal): Promise<any> {
+  try {
+    return await remoteJson(base, "/api/v1/auth/login", {
+      body: { username: account, password, machineId },
+      machine: true, signal,
+      fallbackError: "登录失败，请检查账号或密码",
+    });
+  } catch (primaryErr) {
+    const status = primaryErr instanceof ApiError ? primaryErr.status : 0;
+    const code = primaryErr instanceof ApiError ? primaryErr.errorCode : "";
+    if (code === "ACCOUNT_MACHINE_BOUND" || code === "MACHINE_FROZEN") {
+      throw primaryErr;
+    }
+    if (status === 401 || status === 404 || status === 400) {
+      return await remoteJson(base, "/api/v1/portal/auth/login", {
+        body: {
+          loginType: "password",
+          account,
+          username: account,
+          password,
+          machineId,
+        },
+        machine: true, signal,
+        fallbackError: errMsg(primaryErr) || "登录失败，请检查账号或密码",
+      });
+    }
+    throw primaryErr;
+  }
+}
+
 
 /* ------------------------------------------------------------------ 网页门户 */
 export function resolvePortalBaseUrl(overrideUrl = ""): string {

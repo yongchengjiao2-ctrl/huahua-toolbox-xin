@@ -71,6 +71,7 @@ type Service struct {
 	journalFile  string
 	legacyFile   string
 	friendsFile  string
+	lobbyLeft    map[string]bool
 	mediaDir     string
 	stickerDir   string
 	stickerFile  string
@@ -165,6 +166,15 @@ func NewServiceWithConfig(cfg Config) (*Service, error) {
 		stickerIndex:          make(map[string]*StickerItem),
 		subscribers:           make(map[string]*subEntry),
 		onlineConnCount:       make(map[string]int),
+	}
+
+	s.lobbyLeft = make(map[string]bool)
+	if raw, err := os.ReadFile(s.friendsFile + ".lobby"); err == nil {
+		if err := json.Unmarshal(raw, &s.lobbyLeft); err != nil {
+			return nil, err
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
 	}
 
 	journalOps := s.loadState()
@@ -479,6 +489,9 @@ func (s *Service) authorizeChannelLocked(actor Actor, rawChannelID string, regis
 
 	// 1. Official All-Staff Group
 	if ch == "group:all" {
+		if s.lobbyLeft[actor.UserID] {
+			return "", ErrChannelForbidden
+		}
 		if s.mode == "server" && actor.UserID == "" {
 			return "", ErrChannelForbidden
 		}
@@ -545,6 +558,9 @@ func (s *Service) authorizeChannelLocked(actor Actor, rawChannelID string, regis
 
 func (s *Service) canReceiveWSLocked(sub *subEntry, channelID string) bool {
 	if channelID == "group:all" {
+		if s.lobbyLeft[sub.userID] {
+			return false
+		}
 		if s.mode == "server" {
 			return sub.userID != ""
 		}
@@ -746,6 +762,9 @@ func (s *Service) ChannelsForActor(actor Actor) []Channel {
 
 	// 1. Preset channels (group:all + local presets in local mode)
 	for _, preset := range s.presetChannels {
+		if preset.ID == "group:all" && s.lobbyLeft[actor.UserID] {
+			continue
+		}
 		ch := preset
 		s.populateChannelStatsLocked(&ch, actor.UserID)
 		out = append(out, ch)
@@ -938,6 +957,7 @@ func (s *Service) MarkRead(actor Actor, rawChannelID string, seqID int64) (Chann
 		s.readCursors[uid][canon] = targetSeq
 	}
 	appliedSeq := s.readCursors[uid][canon]
+	targets := s.snapshotUserConnsLocked(uid)
 	ch := Channel{ID: canon}
 	s.populateChannelStatsLocked(&ch, uid)
 	s.mu.Unlock()
@@ -948,6 +968,7 @@ func (s *Service) MarkRead(actor Actor, rawChannelID string, seqID int64) (Chann
 		ChannelID: canon,
 		SeqID:     appliedSeq,
 	})
+	s.broadcast(targets, map[string]any{"type": "chat_read", "channel": ch})
 	return ch, nil
 }
 
@@ -2358,4 +2379,38 @@ func isSpoofedDiceText(raw string) bool {
 	}
 	norm := b.String()
 	return strings.Contains(norm, "🎲掷骰子：") || strings.Contains(norm, "掷骰子：")
+}
+
+// SetLobbyJoined changes only the caller's public lobby membership.
+func (s *Service) SetLobbyJoined(actor Actor, joined bool) error {
+	uid := actor.UserID
+	if uid == "" {
+		return ErrChannelForbidden
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := make(map[string]bool, len(s.lobbyLeft))
+	for id, left := range s.lobbyLeft {
+		if left {
+			next[id] = true
+		}
+	}
+	if joined {
+		delete(next, uid)
+	} else {
+		next[uid] = true
+	}
+	raw, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	path := s.friendsFile + ".lobby"
+	if err = os.WriteFile(path+".tmp", raw, 0600); err != nil {
+		return err
+	}
+	if err = os.Rename(path+".tmp", path); err != nil {
+		return err
+	}
+	s.lobbyLeft = next
+	return nil
 }
