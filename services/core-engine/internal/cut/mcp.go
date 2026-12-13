@@ -101,6 +101,8 @@ func mcpTools() []mcpTool {
 					"app": "花花剪辑 HuahuaCut", "version": e.Version, "activeProjectId": e.Active(), "timeUnit": "microseconds",
 					"tracks":   "文本轨在主轨上方；主轨（main=true）磁吸，删除自动补位；其它轨道重叠时自动新建轨道",
 					"workflow": "小改动直接调用操作工具；多步剪辑用 submit_edit_plan 提交计划，用户在界面点「执行」后多光标执行并整组可撤销",
+					"export":   "export_video 加入导出队列 → get_export_status(waitMs) 等待 → 结果 output 为成片路径",
+					"skills":   "配音：用你的 TTS 生成音频文件 → import_media → add_clip(asAudio)；识别字幕 / 文稿匹配：extract_audio → 你的语音识别 → set_captions",
 					"ops":      OpTypes, "settings": e.GetSettings(), "ffmpeg": e.FFmpeg.Available,
 				}, nil
 			}},
@@ -324,8 +326,91 @@ func mcpTools() []mcpTool {
 				}](args)
 				return e.AI.Task(a.TaskID)
 			}},
+
+		// ---------- 导出 ----------
+		{Name: "export_video", Title: "导出成片", Description: "把草稿当前时间线加入导出队列（之后继续剪辑不影响这次导出）。返回导出任务，用 get_export_status 等待完成，结果里 output 是成片路径。" +
+			"format: mp4 | mov | mp3 | wav；resolution 为短边：source | 480 | 720 | 1080 | 1440 | 2160；quality: low | standard | high | max；codec: h264 | hevc。",
+			InputSchema: obj(map[string]any{
+				"projectId": projectIDProp, "name": str("文件名（不含扩展名），默认草稿名"), "dir": str("输出目录（绝对路径），默认「视频/花花剪辑」"),
+				"format": str("mp4 | mov | mp3 | wav"), "resolution": str("source | 480 | 720 | 1080 | 1440 | 2160"), "fps": intg("24 | 25 | 30 | 50 | 60，默认跟随草稿"),
+				"quality": str("low | standard | high | max，默认 high"), "codec": str("h264 | hevc"), "hw": boo("优先使用显卡硬件编码"),
+			}),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, err := decode[struct {
+					ProjectID string `json:"projectId"`
+					ExportOptions
+				}](args)
+				if err != nil {
+					return nil, err
+				}
+				return e.Export.Enqueue(a.ProjectID, firstNonEmpty(client, "mcp"), a.ExportOptions)
+			}},
+		{Name: "get_export_status", Title: "导出进度", Description: "查询导出任务（status: queued | running | done | failed | canceled，progress 0-1）。waitMs 可等待到结束。",
+			InputSchema: obj(map[string]any{"exportId": str("导出任务 ID"), "waitMs": intg("最多等待毫秒数（0-120000），等到任务结束")}, "exportId"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					ExportID string `json:"exportId"`
+					WaitMs   int    `json:"waitMs"`
+				}](args)
+				if a.WaitMs > 120000 {
+					a.WaitMs = 120000
+				}
+				deadline := time.Now().Add(time.Duration(a.WaitMs) * time.Millisecond)
+				for {
+					j, err := e.Export.Get(a.ExportID)
+					if err != nil || j.finished() || !time.Now().Before(deadline) {
+						return j, err
+					}
+					select {
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					case <-time.After(400 * time.Millisecond):
+					}
+				}
+			}},
+		{Name: "list_exports", Title: "导出队列", Description: "列出导出队列与历史（新的在前）。", InputSchema: obj(map[string]any{}),
+			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
+				return map[string]any{"exports": e.Export.List(), "defaultDir": e.exportDir()}, nil
+			}},
+		{Name: "cancel_export", Title: "取消导出", Description: "取消排队中或正在进行的导出。", InputSchema: obj(map[string]any{"exportId": str("导出任务 ID")}, "exportId"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					ExportID string `json:"exportId"`
+				}](args)
+				return map[string]bool{"ok": true}, e.Export.Cancel(a.ExportID)
+			}},
+		{Name: "extract_audio", Title: "提取声音", Description: "把素材或整条时间线（可指定范围）的声音导出为单声道 WAV，返回本机文件路径。用于识别字幕、文稿匹配：" +
+			"拿到文件后用你自己的语音识别能力得到带时间的文字，再用 set_captions 写回（时间要加上 startUs 偏移）。",
+			InputSchema: obj(map[string]any{"projectId": projectIDProp, "mediaId": str("素材 ID；不传则为整条时间线的混音"),
+				"startUs": intg("起点（微秒）"), "endUs": intg("终点（微秒），不传到结尾"), "sampleRate": intg("采样率，默认 16000")}),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, err := decode[struct {
+					ProjectID  string `json:"projectId"`
+					MediaID    string `json:"mediaId"`
+					StartUs    int64  `json:"startUs"`
+					EndUs      int64  `json:"endUs"`
+					SampleRate int    `json:"sampleRate"`
+				}](args)
+				if err != nil {
+					return nil, err
+				}
+				path, dur, err := e.ExtractAudio(ctx, a.ProjectID, a.MediaID, a.StartUs, a.EndUs, a.SampleRate)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"path": path, "startUs": a.StartUs, "durationUs": dur, "sampleRate": firstPositive(a.SampleRate, 16000)}, nil
+			}},
 	}
 	return tools
+}
+
+func firstPositive(v ...int) int {
+	for _, n := range v {
+		if n > 0 {
+			return n
+		}
+	}
+	return 0
 }
 
 type imageContent struct {

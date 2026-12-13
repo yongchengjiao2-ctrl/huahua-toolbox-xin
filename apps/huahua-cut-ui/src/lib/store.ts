@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, eventsUrl } from "./api";
-import type { AICatalog, AITask, EditPlan, EngineEvent, EngineInfo, HistoryInfo, Op, Project, ProjectSummary, Settings } from "./types";
+import type { AICatalog, AITask, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { CURSOR_COLORS, US } from "./util";
 
 export type LeftTab = "media" | "audio" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
@@ -39,6 +39,9 @@ interface State {
   clients: Record<string, number>; // MCP 客户端 → 最近活动时间
   toasts: Toast[];
   busy: boolean;
+  exports: ExportJob[];
+  exportInfo?: Omit<ExportInfo, "jobs">;
+  queueOpen: boolean;
 
   boot(): Promise<void>;
   goHome(): void;
@@ -60,6 +63,9 @@ interface State {
   saveSettings(s: Partial<Settings>): Promise<void>;
   runAI(capability: string, serviceId: string, input?: unknown): Promise<void>;
   toast(text: string, tone?: Toast["tone"]): void;
+  loadExports(probeHW?: boolean): Promise<void>;
+  startExport(options: Partial<ExportOptions>): Promise<boolean>;
+  setQueueOpen(v: boolean): void;
   onEvent(ev: EngineEvent): void;
 }
 
@@ -109,11 +115,14 @@ export const useCut = create<State>((set, get) => ({
   clients: {},
   toasts: [],
   busy: false,
+  exports: [],
+  queueOpen: false,
 
   async boot() {
     const [info, catalog] = await Promise.all([api.info(), api.catalog().catch(() => undefined)]);
     set({ info, catalog, settings: info.settings });
     await get().refreshProjects();
+    get().loadExports().catch(() => undefined);
     const es = new EventSource(eventsUrl());
     es.onmessage = (m) => {
       try {
@@ -234,6 +243,29 @@ export const useCut = create<State>((set, get) => ({
     }
   },
 
+  async loadExports(probeHW = false) {
+    const r = await api.exports(probeHW);
+    const { jobs, ...rest } = r;
+    set({ exports: jobs || [], exportInfo: rest });
+  },
+
+  async startExport(options) {
+    const p = get().project;
+    if (!p) return false;
+    try {
+      const j = await api.exportStart(p.id, options);
+      set({ exports: [j, ...get().exports.filter((x) => x.id !== j.id)], queueOpen: true });
+      return true;
+    } catch (e: any) {
+      get().toast(e.message, "err");
+      return false;
+    }
+  },
+
+  setQueueOpen(v) {
+    set({ queueOpen: v });
+  },
+
   toast(text, tone = "info") {
     const id = ++toastSeq;
     set({ toasts: [...get().toasts, { id, text, tone }] });
@@ -264,6 +296,28 @@ export const useCut = create<State>((set, get) => ({
         set({ clients: { ...st.clients, [name]: Date.now() } });
         return;
       }
+      case "export": {
+        const j = ev.data as ExportJob;
+        const prev = st.exports.find((x) => x.id === j.id);
+        set({ exports: prev ? st.exports.map((x) => (x.id === j.id ? j : x)) : [j, ...st.exports] });
+        if (prev && prev.status !== j.status) {
+          if (j.status === "done") {
+            st.toast(`导出完成 · ${j.output.split(/[\\/]/).pop()}`, "ok");
+            window.dispatchEvent(new CustomEvent("cut-export-done", { detail: j }));
+          } else if (j.status === "failed") st.toast(j.error || "导出失败", "err");
+        }
+        return;
+      }
+      case "export.removed": {
+        const id = ev.data?.id;
+        set({ exports: id === "*" ? st.exports.filter((x) => x.status === "queued" || x.status === "running") : st.exports.filter((x) => x.id !== id) });
+        return;
+      }
+      case "export.sprites":
+        import("@/editor/sprites")
+          .then((m) => m.renderSprites(ev.data as SpriteRequest))
+          .catch((e) => st.toast(`文字画面：${e.message}`, "err"));
+        return;
       case "ai.task": {
         const t = ev.data as AITask;
         set({ tasks: { ...st.tasks, [t.id]: t } });

@@ -296,6 +296,7 @@ foreach ($toolSub in @(
     "bgm-recommender",
     "ai-manga-assistant",
     "video-editing-skills",
+    "huahua-cut-skills",
     "curated-skills"
 )) {
     $srcSub = Join-Path (Join-Path $root "tools") $toolSub

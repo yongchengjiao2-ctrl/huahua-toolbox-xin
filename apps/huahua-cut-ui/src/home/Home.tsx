@@ -1,6 +1,7 @@
 import { Clapperboard, Film, MoreHorizontal, Pencil, Plus, Search, Settings2, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { burst, Logo, TitleBar } from "@/fx/fx";
+import { ExportQueue } from "@/editor/ExportQueue";
 import { CapIcon } from "@/fx/icons";
 import { api, thumbUrl } from "@/lib/api";
 import { useCut } from "@/lib/store";
@@ -39,7 +40,7 @@ export function Home() {
 
   return (
     <div className="home">
-      <TitleBar>
+      <TitleBar right={<ExportQueue />}>
         <Logo />
         <div style={{ width: 24 }} />
         <div className="num" style={{ width: 240, height: 30 }}>

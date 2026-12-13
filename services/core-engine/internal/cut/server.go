@@ -3,6 +3,7 @@ package cut
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -208,6 +209,86 @@ func (s *Server) Handler() http.Handler {
 		reply(w, t, err)
 	})
 
+	// ---------- 导出 ----------
+	api("GET /api/cut/exports", func(w http.ResponseWriter, r *http.Request) {
+		c := s.E.caps(r.Context(), r.URL.Query().Get("hw") == "1")
+		writeJSON(w, 200, map[string]any{"jobs": s.E.Export.List(), "defaultDir": s.E.exportDir(),
+			"hwEncoders": c.HWEncoders, "hevc": c.Encoders["libx265"] || len(c.HWEncoders) > 0, "mp3": c.Encoders["libmp3lame"]})
+	})
+	api("POST /api/cut/exports", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			ProjectID string        `json:"projectId"`
+			Options   ExportOptions `json:"options"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		j, err := s.E.Export.Enqueue(a.ProjectID, "ui", a.Options)
+		reply(w, j, err)
+	})
+	api("POST /api/cut/exports/clear", func(w http.ResponseWriter, r *http.Request) {
+		s.E.Export.ClearFinished()
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+	api("POST /api/cut/exports/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.Export.Cancel(r.PathValue("id")))
+	})
+	api("POST /api/cut/exports/{id}/retry", func(w http.ResponseWriter, r *http.Request) {
+		j, err := s.E.Export.Retry(r.PathValue("id"))
+		reply(w, j, err)
+	})
+	api("DELETE /api/cut/exports/{id}", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.Export.Remove(r.PathValue("id")))
+	})
+	api("GET /api/cut/exports/{id}/file", func(w http.ResponseWriter, r *http.Request) {
+		j, err := s.E.Export.Get(r.PathValue("id"))
+		if err != nil || j.Status != "done" {
+			fail(w, 404, errors.New("文件不存在"))
+			return
+		}
+		http.ServeFile(w, r, j.Output)
+	})
+	// 批量上传：multipart，每个文件字段名 = 文件名（预览里的媒体连接占着浏览器并发，逐张上传会很慢）
+	api("POST /api/cut/exports/{id}/sprites/{key}/batch", func(w http.ResponseWriter, r *http.Request) {
+		total, _ := strconv.Atoi(r.URL.Query().Get("total"))
+		mr, err := r.MultipartReader()
+		if err != nil {
+			fail(w, 400, err)
+			return
+		}
+		n := 0
+		for {
+			part, err := mr.NextPart()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				fail(w, 400, err)
+				return
+			}
+			data, err := io.ReadAll(io.LimitReader(part, 64<<20))
+			if err != nil {
+				fail(w, 400, err)
+				return
+			}
+			if err := s.E.Export.PutSprite(r.PathValue("id"), r.PathValue("key"), part.FormName(), data, total); err != nil {
+				fail(w, 400, err)
+				return
+			}
+			n++
+		}
+		writeJSON(w, 200, map[string]int{"saved": n})
+	})
+	api("POST /api/cut/exports/{id}/sprites/{key}", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			Frames []SpriteFrame `json:"frames"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		reply(w, map[string]bool{"ok": true}, s.E.Export.FinishSprites(r.PathValue("id"), r.PathValue("key"), a.Frames))
+	})
+
 	api("POST /mcp", s.MCP.ServeHTTP)
 	api("DELETE /mcp", s.MCP.ServeHTTP)
 	mux.HandleFunc("GET /mcp", func(w http.ResponseWriter, r *http.Request) {
@@ -226,7 +307,25 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		"app": "花花剪辑", "version": s.E.Version, "ffmpeg": s.E.FFmpeg.Available,
 		"mcp":             map[string]any{"url": s.URL + "/mcp", "token": s.Token, "tools": s.MCP.ToolNames()},
 		"activeProjectId": s.E.Active(), "settings": s.E.GetSettings(), "dataDir": s.E.DataDir,
+		"skillsDir": skillsDir(exe),
 	})
+}
+
+// skillsDir 找随安装包分发的花花剪辑 Skills（<安装目录>/tools/huahua-cut-skills）；开发时向上查找仓库。
+func skillsDir(exe string) string {
+	dir := filepath.Dir(exe)
+	for i := 0; i < 6 && dir != ""; i++ {
+		cand := filepath.Join(dir, "tools", "huahua-cut-skills")
+		if st, err := os.Stat(cand); err == nil && st.IsDir() {
+			return cand
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return ""
 }
 
 func (s *Server) replyProject(w http.ResponseWriter, p *Project, err error) {

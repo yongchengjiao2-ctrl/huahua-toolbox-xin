@@ -40,6 +40,15 @@ export const native = {
   revealPath(path: string) {
     if (wv) wv.postMessage({ type: "reveal", payload: path });
   },
+  /** 选择文件夹（导出目录） */
+  async pickFolder(initial = ""): Promise<string> {
+    if (wv) return (await call<string>("pick-folder", initial)) || "";
+    return window.prompt("导出到（文件夹绝对路径）", initial)?.trim() || "";
+  },
+  /** 用系统默认程序打开文件 */
+  openPath(path: string) {
+    if (wv) wv.postMessage({ type: "open-path", payload: path });
+  },
   copy(text: string) {
     return navigator.clipboard?.writeText(text).catch(() => undefined);
   },

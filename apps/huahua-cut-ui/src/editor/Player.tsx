@@ -5,6 +5,7 @@ import { timelineEnd, useCut } from "@/lib/store";
 import type { Clip, Project, Track } from "@/lib/types";
 import { tc, US } from "@/lib/util";
 import { gradeCss } from "./looks";
+import { drawText } from "./textdraw";
 
 type El = HTMLVideoElement | HTMLAudioElement;
 
@@ -73,65 +74,6 @@ function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean) {
   }
 }
 
-function easeOutBack(x: number) {
-  const c1 = 1.70158, c3 = c1 + 1;
-  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
-}
-
-function drawText(ctx: CanvasRenderingContext2D, c: Clip, t: number, W: number, H: number) {
-  const st = c.style || { size: 0.055, color: "#fff" };
-  const local = (t - c.startUs) / US;
-  const total = c.durationUs / US;
-  const prog = Math.min(1, local / Math.max(0.01, total));
-  let text = c.text || "";
-  let scale = 1, alpha = 1, dy = 0;
-  switch (st.animation) {
-    case "pop": scale = local < 0.35 ? Math.max(0.01, easeOutBack(local / 0.35)) : 1; break;
-    case "bounce": dy = local < 0.6 ? -Math.abs(Math.sin(local * 10)) * (0.6 - local) * 0.12 * H : 0; break;
-    case "fade": alpha = Math.min(1, local / 0.4, (total - local) / 0.4); break;
-    case "typewriter": text = text.slice(0, Math.ceil(text.length * Math.min(1, local / Math.max(0.3, total * 0.6)))); break;
-  }
-  const size = Math.max(8, st.size * H);
-  ctx.save();
-  ctx.globalAlpha *= Math.max(0, alpha) * (c.transform?.opacity ?? 1);
-  const x = W / 2 + (c.transform?.x || 0) * W / 2;
-  const y = H / 2 - (c.transform?.y || 0) * H / 2 + dy;
-  ctx.translate(x, y);
-  ctx.rotate(((c.transform?.rotation || 0) * Math.PI) / 180);
-  ctx.scale(scale * (c.transform?.scale || 1), scale * (c.transform?.scale || 1));
-  ctx.font = `${st.bold ? 800 : 500} ${size}px "HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif`;
-  ctx.textAlign = (st.align as CanvasTextAlign) || "center";
-  ctx.textBaseline = "middle";
-  const lines = text.split("\n");
-  const lh = size * 1.25;
-  lines.forEach((ln, i) => {
-    const ly = (i - (lines.length - 1) / 2) * lh;
-    const w = ctx.measureText(ln).width;
-    if (st.background) {
-      ctx.fillStyle = st.background;
-      const pad = size * 0.3;
-      ctx.fillRect(-w / 2 - pad, ly - lh / 2, w + pad * 2, lh);
-    }
-    if (st.stroke && st.strokeWidth) {
-      ctx.lineJoin = "round";
-      ctx.lineWidth = st.strokeWidth * size;
-      ctx.strokeStyle = st.stroke;
-      ctx.strokeText(ln, 0, ly);
-    }
-    ctx.fillStyle = st.color;
-    ctx.fillText(ln, 0, ly);
-    if (st.animation === "karaoke" && st.highlight) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(-w / 2, ly - lh / 2, w * prog, lh);
-      ctx.clip();
-      ctx.fillStyle = st.highlight;
-      ctx.fillText(ln, 0, ly);
-      ctx.restore();
-    }
-  });
-  ctx.restore();
-}
 
 function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null, sw: number, sh: number, c: Clip, t: number, W: number, H: number, color?: string) {
   const tr = c.transform;

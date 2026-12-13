@@ -6,6 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import { US } from "@/lib/util";
 import { AgentPanel } from "./AgentPanel";
 import { ExportModal } from "./ExportModal";
+import { ExportQueue } from "./ExportQueue";
 import { Inspector } from "./Inspector";
 import { Library, Rail } from "./Library";
 import { Player } from "./Player";
@@ -155,6 +156,7 @@ export function Editor() {
         <button className={`btn ${s.agentOpen ? "on" : ""}`} onClick={() => s.setAgentOpen(!s.agentOpen)}>
           <Bot /> Agent {pendingPlans > 0 && <span className="chip hot">{pendingPlans}</span>}
         </button>
+        <ExportQueue />
         <button
           className="btn btn-glow"
           style={{ marginRight: 6 }}

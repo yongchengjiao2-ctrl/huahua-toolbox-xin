@@ -106,6 +106,14 @@ internal sealed class MainForm : Form
                     if (File.Exists(path)) Process.Start("explorer.exe", $"/select,\"{path}\"");
                     else if (Directory.Exists(path)) Process.Start("explorer.exe", $"\"{path}\"");
                     break;
+                case "pick-folder":
+                    Reply(id, PickFolder(payload as string ?? ""));
+                    break;
+                case "open-path":
+                    string target = payload as string ?? "";
+                    if (File.Exists(target) || Directory.Exists(target))
+                        Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+                    break;
             }
         }
         catch { }
@@ -122,6 +130,17 @@ internal sealed class MainForm : Form
                 : "媒体|*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.ts;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.mp3;*.wav;*.m4a;*.aac;*.flac|全部文件|*.*",
         };
         return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileNames : new string[0];
+    }
+
+    private string PickFolder(string initial)
+    {
+        using var dlg = new FolderBrowserDialog
+        {
+            Description = "导出到",
+            ShowNewFolderButton = true,
+            SelectedPath = Directory.Exists(initial) ? initial : Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
+        };
+        return dlg.ShowDialog(this) == DialogResult.OK ? dlg.SelectedPath : "";
     }
 
     private void WindowAction(string action)

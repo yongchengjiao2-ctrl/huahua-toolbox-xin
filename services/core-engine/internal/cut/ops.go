@@ -706,6 +706,8 @@ func opFreezeFrame(p *Project, raw json.RawMessage) (*OpResult, error) {
 	fr.DurationUs = a.DurationUs
 	fr.Speed = 0
 	fr.Volume = 0
+	fr.Transition = nil // 定格紧接着前一段，不重复入场转场
+	fr.FadeInUs, fr.FadeOutUs = 0, 0
 	t.Clips = append(t.Clips[:idx+1], append([]*Clip{fr}, t.Clips[idx+1:]...)...)
 	if t.Main {
 		var at int64

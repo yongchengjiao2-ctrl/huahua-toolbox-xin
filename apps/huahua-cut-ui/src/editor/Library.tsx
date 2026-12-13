@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, Bot, Clapperboard, Film, Image as ImageIcon, Music, Play, Plus, SlidersHorizontal, Smile, Sparkles, Type, Upload, Wand2,
+  ArrowLeftRight, Bot, Clapperboard, Copy, Film, Image as ImageIcon, Music, Play, Plus, SlidersHorizontal, Smile, Sparkles, Type, Upload, Wand2,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { burst } from "@/fx/fx";
@@ -243,10 +243,14 @@ function AITab() {
                     className="btn btn-glow"
                     style={{ height: 26, padding: "0 10px" }}
                     disabled={!svc?.available || busy}
-                    title={svc?.available ? "" : svc?.reason}
-                    onClick={(e) => { burst(e.clientX, e.clientY, 12); runAI(c.id, sel!, { clipIds: selection }); }}
+                    title={svc?.skill ? `交给编程工具：${svc.skill} skill` : svc?.available ? "" : svc?.reason}
+                    onClick={(e) => {
+                      burst(e.clientX, e.clientY, 12);
+                      if (svc?.skill) { copySkill(svc.prompt || svc.skill, svc.skill); return; }
+                      runAI(c.id, sel!, { clipIds: selection });
+                    }}
                   >
-                    {busy ? "处理中" : <><Play size={12} /> 开始</>}
+                    {svc?.skill ? <><Copy size={12} /> 复制指令</> : busy ? "处理中" : <><Play size={12} /> 开始</>}
                   </button>
                 </div>
                 <div className="svcs">
@@ -299,4 +303,13 @@ export function Library() {
       </div>
     </div>
   );
+}
+
+function copySkill(prompt: string, skill: string) {
+  const done = () => useCut.getState().toast(`已复制 · 粘贴到编程工具（${skill}）`, "ok");
+  navigator.clipboard?.writeText(prompt).then(done, () => {
+    const t = document.createElement("textarea");
+    t.value = prompt; document.body.appendChild(t); t.select();
+    try { document.execCommand("copy"); done(); } finally { t.remove(); }
+  });
 }

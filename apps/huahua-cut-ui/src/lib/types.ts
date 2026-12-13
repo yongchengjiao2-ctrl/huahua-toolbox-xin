@@ -40,9 +40,56 @@ export interface EditPlan {
   id: string; projectId: string; title: string; summary?: string; source: string;
   status: "pending" | "running" | "done" | "failed" | "discarded"; steps: PlanStep[]; cursors: number; pace: number; error?: string; createdAt: string;
 }
-export interface Settings { requirePlanApproval: boolean; cursors: number; pace: number }
+export interface Settings { requirePlanApproval: boolean; cursors: number; pace: number; exportDir?: string }
 
-export interface AIService { id: string; name: string; tags?: string[]; price: number; unit?: string; eta?: string; local?: boolean; available: boolean; default?: boolean; reason?: string }
+export interface ExportOptions {
+  name?: string;
+  dir?: string;
+  resolution: "source" | "480" | "720" | "1080" | "1440" | "2160";
+  fps: number;
+  quality: "low" | "standard" | "high" | "max";
+  format: "mp4" | "mov" | "mp3" | "wav";
+  codec: "h264" | "hevc";
+  hw: boolean;
+}
+
+export interface ExportJob {
+  id: string;
+  projectId: string;
+  projectName: string;
+  options: ExportOptions;
+  output: string;
+  width: number;
+  height: number;
+  fps: number;
+  durationUs: number;
+  status: "queued" | "running" | "done" | "failed" | "canceled";
+  stage?: string;
+  progress: number;
+  speed?: number;
+  etaSec?: number;
+  encoder?: string;
+  sizeBytes?: number;
+  error?: string;
+  warnings?: string[];
+  by?: string;
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+}
+
+export interface ExportInfo { jobs: ExportJob[]; defaultDir: string; hwEncoders?: string[] | null; hevc: boolean; mp3: boolean }
+
+export interface SpriteRequest {
+  jobId: string;
+  width: number;
+  height: number;
+  fps: number;
+  durationUs: number;
+  groups: { key: string; clips: Clip[] }[];
+}
+
+export interface AIService { id: string; name: string; tags?: string[]; price: number; unit?: string; eta?: string; local?: boolean; available: boolean; default?: boolean; reason?: string; skill?: string; prompt?: string }
 export interface AICapability { id: string; name: string; icon: string; group: string; services: AIService[] }
 export interface AICatalog { version: string; source: string; groups: { id: string; name: string }[]; capabilities: AICapability[] }
 export interface AITask { id: string; projectId: string; capability: string; serviceId: string; status: string; progress: number; result?: any; error?: string }

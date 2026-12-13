@@ -26,6 +26,8 @@ type AIService struct {
 	Available bool     `json:"available"`
 	Default   bool     `json:"default,omitempty"`
 	Reason    string   `json:"reason,omitempty"` // 不可用原因（短标注）
+	Skill     string   `json:"skill,omitempty"`  // 由编程工具的 Skill 完成（AI 能力决定用什么模型）
+	Prompt    string   `json:"prompt,omitempty"` // 复制到编程工具的指令
 }
 
 type AICapability struct {
@@ -157,7 +159,9 @@ func (h *AIHub) decorate(c *AICatalog) *AICatalog {
 	for ci := range out.Capabilities {
 		for si := range out.Capabilities[ci].Services {
 			s := &out.Capabilities[ci].Services[si]
-			if s.Local {
+			if s.Skill != "" {
+				s.Available = true
+			} else if s.Local {
 				_, ok := h.local[s.ID]
 				s.Available = ok
 				if !ok {
@@ -194,6 +198,9 @@ func (h *AIHub) StartTask(projectID, capID, svcID string, input json.RawMessage)
 	svc, err := h.findService(capID, svcID)
 	if err != nil {
 		return nil, err
+	}
+	if svc.Skill != "" {
+		return nil, fmt.Errorf("「%s」由编程工具完成：在 Claude Code / Codex 中使用 %s skill（已连接花花剪辑 MCP 即可）", svc.Name, svc.Skill)
 	}
 	if !svc.Available {
 		return nil, fmt.Errorf("服务暂不可用：%s", svc.Reason)
@@ -284,6 +291,11 @@ func local(id, name string, tags ...string) AIService {
 
 func def(s AIService) AIService { s.Default = true; return s }
 
+// skill：由连接到花花剪辑 MCP 的编程工具按 Skill 完成。
+func skill(id, name, skillName, prompt string) AIService {
+	return AIService{ID: id, Name: name, Skill: skillName, Prompt: prompt, Tags: []string{"Skill"}}
+}
+
 // BuiltinCatalog 是没有云端时的默认目录（与 AIYOUMOVIE 能力对齐，并加入花花已有能力；不含文生视频 / 图生视频）。
 func BuiltinCatalog() *AICatalog {
 	return &AICatalog{
@@ -301,7 +313,7 @@ func BuiltinCatalog() *AICatalog {
 			{ID: "title", Name: "标题", Icon: "heading", Group: "agent", Services: []AIService{def(svc("title.std", "标题生成", 0.2, "次"))}},
 
 			{ID: "tts", Name: "配音", Icon: "mic", Group: "voice", Services: []AIService{
-				def(local("tts.local", "花花 TTS", "免费")), svc("tts.emotion", "情感配音", 1, "千字", "推荐"), svc("tts.multi", "多角色配音", 1.5, "千字"), svc("tts.clone", "声音复刻", 5, "次", "高清"),
+				def(skill("tts.skill", "Agent 配音", "huahua-cut-voiceover", "用 huahua-cut-voiceover skill，为花花剪辑当前草稿配音并生成同步字幕。文案：\n")), svc("tts.emotion", "情感配音", 1, "千字", "推荐"), svc("tts.multi", "多角色配音", 1.5, "千字"), svc("tts.clone", "声音复刻", 5, "次", "高清"),
 			}},
 			{ID: "bgm", Name: "配乐", Icon: "music", Group: "voice", Services: []AIService{def(local("bgm.library", "音乐库", "免费")), svc("bgm.recommend", "智能配乐", 0.2, "次", "推荐")}},
 			{ID: "sfx", Name: "音效", Icon: "audio-waveform", Group: "voice", Services: []AIService{def(local("sfx.library", "音效库", "免费"))}},
@@ -309,9 +321,9 @@ func BuiltinCatalog() *AICatalog {
 			{ID: "denoise", Name: "人声降噪", Icon: "ear", Group: "voice", Services: []AIService{def(local("denoise.local", "降噪", "免费")), svc("denoise.pro", "人声分离", 0.5, "分钟", "高清")}},
 
 			{ID: "asr", Name: "识别字幕", Icon: "captions", Group: "caption", Services: []AIService{
-				def(local("asr.local", "本地识别", "离线")), svc("asr.pro", "精准识别", 0.3, "分钟", "推荐"),
+				def(skill("asr.skill", "Agent 识别", "huahua-cut-captions", "用 huahua-cut-captions skill，识别花花剪辑当前草稿的人声并生成字幕。")), svc("asr.pro", "精准识别", 0.3, "分钟", "推荐"),
 			}},
-			{ID: "align", Name: "文稿匹配", Icon: "text-search", Group: "caption", Services: []AIService{def(local("align.local", "文稿匹配", "免费")), svc("align.pro", "精准匹配", 0.2, "分钟")}},
+			{ID: "align", Name: "文稿匹配", Icon: "text-search", Group: "caption", Services: []AIService{def(skill("align.skill", "Agent 匹配", "huahua-cut-script-align", "用 huahua-cut-script-align skill，把下面的文稿按人声匹配成花花剪辑当前草稿的字幕。文稿：\n")), svc("align.pro", "精准匹配", 0.2, "分钟")}},
 			{ID: "translate", Name: "字幕翻译", Icon: "languages", Group: "caption", Services: []AIService{def(svc("translate.std", "多语翻译", 0.2, "千字", "推荐"))}},
 
 			{ID: "autocut", Name: "智能剪口播", Icon: "scissors", Group: "edit", Services: []AIService{def(local("autocut.local", "去停顿", "免费")), svc("autocut.pro", "去口误重复", 0.5, "分钟", "推荐")}},

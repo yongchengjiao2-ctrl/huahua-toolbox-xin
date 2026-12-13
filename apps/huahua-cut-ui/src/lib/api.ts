@@ -1,4 +1,4 @@
-import type { AICatalog, AITask, EditPlan, EngineInfo, HistoryInfo, Op, OpResult, Project, ProjectSummary, Settings } from "./types";
+import type { AICatalog, AITask, EditPlan, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectSummary, Settings } from "./types";
 
 // 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
 const url = new URL(window.location.href);
@@ -41,6 +41,12 @@ export const api = {
   saveSettings: (s: Settings) => req<Settings>("PUT", "/api/cut/settings", s),
   catalog: (refresh = false) => req<AICatalog>("GET", `/api/cut/ai/catalog${refresh ? "?refresh=1" : ""}`),
   runAI: (projectId: string, capability: string, serviceId: string, input?: unknown) => req<AITask>("POST", "/api/cut/ai/tasks", { projectId, capability, serviceId, input }),
+  exports: (probeHW = false) => req<ExportInfo>("GET", `/api/cut/exports${probeHW ? "?hw=1" : ""}`),
+  exportStart: (projectId: string, options: Partial<ExportOptions>) => req<ExportJob>("POST", "/api/cut/exports", { projectId, options }),
+  exportCancel: (id: string) => req("POST", `/api/cut/exports/${id}/cancel`),
+  exportRetry: (id: string) => req<ExportJob>("POST", `/api/cut/exports/${id}/retry`),
+  exportRemove: (id: string) => req("DELETE", `/api/cut/exports/${id}`),
+  exportClear: () => req("POST", "/api/cut/exports/clear"),
 };
 
 const q = (extra = "") => `token=${encodeURIComponent(token)}${extra}`;
@@ -48,3 +54,4 @@ export const mediaUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/
 export const thumbUrl = (pid: string, mid: string, tUs = 0, h = 120) => `/api/cut/projects/${pid}/media/${mid}/thumb?${q(`&t=${Math.round(tUs)}&h=${h}`)}`;
 export const waveUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/waveform?${q("&pps=50")}`;
 export const eventsUrl = () => `/api/cut/events?${q()}`;
+export const exportFileUrl = (id: string) => `/api/cut/exports/${id}/file?${q()}`;

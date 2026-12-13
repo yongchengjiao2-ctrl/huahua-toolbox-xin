@@ -135,6 +135,7 @@ for tool_sub in \
   bgm-recommender \
   ai-manga-assistant \
   video-editing-skills \
+  huahua-cut-skills \
   curated-skills; do
   cp -a "$ROOT/tools/$tool_sub" "$STAGE_APP/tools/$tool_sub"
 done

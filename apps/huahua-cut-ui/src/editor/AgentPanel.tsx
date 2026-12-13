@@ -19,6 +19,11 @@ function McpCard() {
   const json = JSON.stringify({ mcpServers: { "huahua-cut": { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
   const cc = `claude mcp add --transport http huahua-cut ${url} --header "Authorization: Bearer ${token}"`;
   const stdio = exe ? `claude mcp add huahua-cut -- "${exe}" mcp-stdio` : "";
+  const skillsDir = (info as any).skillsDir as string | undefined;
+  const win = !!skillsDir && /^[a-zA-Z]:\\/.test(skillsDir);
+  const skills = !skillsDir ? "" : win
+    ? `New-Item -ItemType Directory -Force "$env:USERPROFILE\\.claude\\skills" | Out-Null; Copy-Item -Recurse -Force "${skillsDir}\\huahua-cut-*" "$env:USERPROFILE\\.claude\\skills\\"`
+    : `mkdir -p ~/.claude/skills && cp -R "${skillsDir}"/huahua-cut-* ~/.claude/skills/`;
   const copy = (t: string) => {
     native.copy(t);
     toast("已复制", "ok");
@@ -31,6 +36,7 @@ function McpCard() {
         <button className="btn" style={{ height: 26 }} onClick={() => copy(cc)}><Copy /> Claude Code</button>
         <button className="btn" style={{ height: 26 }} onClick={() => copy(json)}><Copy /> JSON 配置</button>
         {stdio && <button className="btn" style={{ height: 26 }} onClick={() => copy(stdio)}><Copy /> stdio</button>}
+        {skills && <button className="btn" style={{ height: 26 }} title="复制安装命令：配音 / 识别字幕 / 文稿匹配 Skill" onClick={() => copy(skills)}><Copy /> Skills</button>}
         <button className="btn ghost" style={{ height: 26 }} onClick={() => setOpen(!open)}>{open ? "收起" : `${info.mcp.tools.length} 个工具`}</button>
       </div>
       {open && <div className="tools">{info.mcp.tools.map((t) => <span key={t} className="chip">{t}</span>)}</div>}
