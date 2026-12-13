@@ -99,9 +99,9 @@ func mcpTools() []mcpTool {
 			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
 				return map[string]any{
 					"app": "花花剪辑 HuahuaCut", "version": e.Version, "activeProjectId": e.Active(), "timeUnit": "microseconds",
-					"tracks": "文本轨在主轨上方；主轨（main=true）磁吸，删除自动补位；其它轨道重叠时自动新建轨道",
+					"tracks":   "文本轨在主轨上方；主轨（main=true）磁吸，删除自动补位；其它轨道重叠时自动新建轨道",
 					"workflow": "小改动直接调用操作工具；多步剪辑用 submit_edit_plan 提交计划，用户在界面点「执行」后多光标执行并整组可撤销",
-					"ops": OpTypes, "settings": e.GetSettings(), "ffmpeg": e.FFmpeg.Available,
+					"ops":      OpTypes, "settings": e.GetSettings(), "ffmpeg": e.FFmpeg.Available,
 				}, nil
 			}},
 		{Name: "list_projects", Title: "草稿列表", Description: "列出全部草稿（按最近修改排序）。", InputSchema: obj(map[string]any{}),

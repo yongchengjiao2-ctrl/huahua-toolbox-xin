@@ -216,8 +216,8 @@ func printConfig(dataDir string) {
 		url, token = info.MCPURL(), info.Token
 	}
 	cfg := map[string]any{
-		"stdio": map[string]any{"mcpServers": map[string]any{"huahua-cut": map[string]any{"command": exe, "args": []string{"mcp-stdio"}}}},
-		"http":  map[string]any{"mcpServers": map[string]any{"huahua-cut": map[string]any{"type": "http", "url": url, "headers": map[string]string{"Authorization": "Bearer " + token}}}},
+		"stdio":      map[string]any{"mcpServers": map[string]any{"huahua-cut": map[string]any{"command": exe, "args": []string{"mcp-stdio"}}}},
+		"http":       map[string]any{"mcpServers": map[string]any{"huahua-cut": map[string]any{"type": "http", "url": url, "headers": map[string]string{"Authorization": "Bearer " + token}}}},
 		"claudeCode": fmt.Sprintf("claude mcp add huahua-cut -- \"%s\" mcp-stdio", exe),
 		"codex":      fmt.Sprintf("[mcp_servers.huahua-cut]\ncommand = %q\nargs = [\"mcp-stdio\"]", exe),
 	}

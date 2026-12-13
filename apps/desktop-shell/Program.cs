@@ -1741,6 +1741,15 @@ namespace HuahuaToolboxV6
                         }));
                         break;
                     }
+                    case "open_huahua_cut":
+                    {
+                        BeginInvoke(new Action(delegate
+                        {
+                            NativeLaunchResult cutRes = NativeAppsLauncher.LaunchHuahuaCut(this, AppDomain.CurrentDomain.BaseDirectory);
+                            PostNativeAppLaunch("huahua-cut", cutRes);
+                        }));
+                        break;
+                    }
                     case "open_huahua_film":
                     {
                         BeginInvoke(new Action(delegate { HandleOpenHuahuaFilm(); }));

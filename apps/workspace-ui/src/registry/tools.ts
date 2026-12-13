@@ -122,7 +122,7 @@ export const SPACES: SpaceDef[] = [
     name: "花花剪辑",
     eyebrow: "HUAHUA EDIT",
     enLabel: "HUAHUA EDIT",
-    desc: "封面生成、文案处理、剧集粗剪、双模型 TTS 配音、音乐音效库、去字幕与黑边检测（花花剪辑主引擎深度打磨中 · 敬请期待）。",
+    desc: "封面生成、文案处理、剧集粗剪、双模型 TTS 配音、音乐音效库、去字幕与黑边检测（花花剪辑主程序为独立软件，单独窗口运行）。",
     color: "#E9A23B",
     color2: "#F6CB7A",
     icon: Scissors,
@@ -301,8 +301,8 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "ai-manga-assistant", space: "create", icon: Palette, short: "AI 漫剧助手", hidden: true, layout: "flush", component: L(() => import("@/modules/create/AiMangaAssistant")) },
   { id: "combat-prompt", space: "create", icon: Swords, short: "打戏提示词", hidden: true, component: L(() => import("@/modules/create/CombatPrompt")) },
 
-  // ---- 3. 花花剪辑（花花剪辑主引擎保留源码深度打磨中显示「敬请期待」；其余 7 款工具全部直接可用）
-  { id: "huahua-edit", space: "aiedit", icon: Scissors, short: "花花剪辑", featured: false, highlight: "敬请期待", comingSoon: true, layout: "flush", component: L(() => import("@/modules/editing/HuahuaEdit")) },
+  // ---- 3. 花花剪辑（主引擎为独立软件 HuahuaCut.exe，这里只是启动入口；其余工具直接可用）
+  { id: "huahua-edit", space: "aiedit", icon: Scissors, short: "花花剪辑", featured: true, highlight: "独立软件", layout: "flush", component: L(() => import("@/modules/editing/HuahuaEdit")) },
   { id: "cover-generator", space: "aiedit", icon: Brush, short: "封面生成", featured: true, highlight: "批量出图", component: L(() => import("@/modules/create/CoverGenerator")) },
   { id: "copywriting", space: "aiedit", icon: PenLine, short: "文案处理", featured: true, highlight: "台词清洗", component: L(() => import("@/modules/create/Copywriting")) },
   { id: "drama-roughcut", space: "aiedit", icon: Film, short: "剧集粗剪", featured: true, highlight: "FFmpeg·语音粗剪", layout: "flush", component: L(() => import("@/modules/editing/DramaRoughCut")) },

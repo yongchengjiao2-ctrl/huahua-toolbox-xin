@@ -122,7 +122,7 @@ func addTrack(p *Project, kind TrackKind, name string) *Track {
 
 func opSetTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 	a, err := decode[struct {
-		TrackID string `json:"trackId"`
+		TrackID string  `json:"trackId"`
 		Name    *string `json:"name"`
 		Muted   *bool   `json:"muted"`
 		Locked  *bool   `json:"locked"`

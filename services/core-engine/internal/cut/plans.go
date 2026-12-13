@@ -43,7 +43,9 @@ type PlanStep struct {
 var cursorColors = []string{"#FF5FA2", "#7C5CFF", "#22D3EE", "#FFB020", "#34D399", "#F472B6", "#60A5FA", "#F97316",
 	"#A78BFA", "#2DD4BF", "#FACC15", "#FB7185", "#38BDF8", "#4ADE80", "#E879F9", "#FDBA74"}
 
-func CursorColor(i int) string { return cursorColors[((i%len(cursorColors))+len(cursorColors))%len(cursorColors)] }
+func CursorColor(i int) string {
+	return cursorColors[((i%len(cursorColors))+len(cursorColors))%len(cursorColors)]
+}
 
 func (e *Engine) SubmitPlan(projectID, source, title, summary string, steps []*PlanStep) (*EditPlan, error) {
 	e.mu.Lock()

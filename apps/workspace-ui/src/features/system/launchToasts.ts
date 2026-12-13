@@ -7,6 +7,7 @@ import { toast } from "@/ui";
  */
 const NAMES: Record<string, string> = {
   "lx-music": "洛雪音乐",
+  "huahua-cut": "花花剪辑",
   "huahua-film": "花花影视",
   weftcut: "花花剪辑",
 };

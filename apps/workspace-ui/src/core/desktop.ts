@@ -5,7 +5,7 @@
  * 发出：chat_attention / chat_clear_attention / chat_toast / open_standalone_chat /
  *       open_detached_tool / desktop_pet_update /
  *       open_real_yingce / open_831_browser / update_overlay_bounds / hide_embedded_overlays /
- *       open_huahua_film / restore_huahua_film / open_lx_music / open_lx_music_sources /
+ *       open_huahua_cut / open_huahua_film / restore_huahua_film / open_lx_music / open_lx_music_sources /
  *       pick_runtime_folder / get_native_capabilities /
  *       pick_folder / pick_folders / pick_file / pick_files / save_file / open_in_explorer /
  *       open_codex_edit / float_codex_edit / open_weftcut / open_tts_webview / reload_tts_webview / open_script_viewer /
@@ -450,6 +450,12 @@ export function hideEmbeddedOverlays(target: EmbeddedOverlayTarget = "all"): boo
     action: "hide_embedded_overlays",
     target,
   });
+}
+
+/** 启动独立软件「花花剪辑 (HuahuaCut.exe)」：独立进程、独立任务栏图标、带开屏动画 */
+export function openHuahuaCut(): boolean {
+  if (!isInDesktopShell()) return false;
+  return postDesktopShellMessage({ type: "open_huahua_cut", action: "open_huahua_cut" });
 }
 
 /** 独立窗口启动原版「花花影视 (HuahuaFilm.exe)」 */
