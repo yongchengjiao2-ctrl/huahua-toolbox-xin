@@ -958,6 +958,39 @@ pre {
 }
 
 /* ═════════ Live Support 3-Column Desk ═════════ */
+/* 外层工作区、侧栏与沟通页统一使用主题色，不改变滚动区域的可用宽度。 */
+:root { color-scheme: light; }
+:root[data-theme="night"] { color-scheme: dark; }
+:is(html, body, .main-scroll, .nav-group, [data-pane="support"] *)::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+  background: transparent;
+}
+:is(html, body, .main-scroll, .nav-group, [data-pane="support"] *)::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+:is(html, body, .main-scroll, .nav-group, [data-pane="support"] *)::-webkit-scrollbar-track,
+:is(html, body, .main-scroll, .nav-group, [data-pane="support"] *)::-webkit-scrollbar-corner {
+  background: transparent;
+}
+:is(html, body, .main-scroll, .nav-group, [data-pane="support"] *)::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  background: transparent;
+}
+.support-scrolling::-webkit-scrollbar-thumb {
+  background: var(--accent);
+  background: color-mix(in srgb, var(--accent) 72%, transparent);
+}
+.support-scrolling::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+@supports not selector(::-webkit-scrollbar) {
+  :is(html, body, .main-scroll, .nav-group, [data-pane="support"] *) {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .support-scrolling { scrollbar-color: var(--accent) transparent; }
+}
 .support-desk {
   display: grid;
   grid-template-columns: 290px minmax(0, 1fr) 260px;
