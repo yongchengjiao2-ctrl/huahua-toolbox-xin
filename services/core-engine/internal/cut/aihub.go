@@ -1,6 +1,7 @@
 package cut
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,7 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
+	"sort"
 	"sync"
 	"time"
 )
@@ -19,10 +20,11 @@ type AIService struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
 	Tags      []string `json:"tags,omitempty"` // 推荐 / 快 / 省 / 高清 / 本地
-	Price     float64  `json:"price"`          // 花花币 / 单位，0 = 免费
-	Unit      string   `json:"unit,omitempty"` // 次 / 分钟 / 千字
+	Price     float64  `json:"price"`          // 积分 / 单位，0 = 免费
+	Unit      string   `json:"unit,omitempty"` // 次 / 分钟 / 千字 / 张
 	ETA       string   `json:"eta,omitempty"`
 	Local     bool     `json:"local,omitempty"` // 本机运行，离线可用
+	Cloud     bool     `json:"cloud,omitempty"` // 云端已开通（来自云端目录）
 	Available bool     `json:"available"`
 	Default   bool     `json:"default,omitempty"`
 	Reason    string   `json:"reason,omitempty"` // 不可用原因（短标注）
@@ -55,32 +57,60 @@ type AITask struct {
 	ProjectID  string          `json:"projectId"`
 	Capability string          `json:"capability"`
 	ServiceID  string          `json:"serviceId"`
+	Service    string          `json:"service,omitempty"` // 服务显示名
+	Cloud      bool            `json:"cloud,omitempty"`
 	Input      json.RawMessage `json:"input,omitempty"`
-	Status     string          `json:"status"` // queued | running | done | failed
+	Status     string          `json:"status"` // queued | running | done | failed | paused
 	Progress   float64         `json:"progress"`
+	Stage      string          `json:"stage,omitempty"`
 	Result     json.RawMessage `json:"result,omitempty"`
 	Error      string          `json:"error,omitempty"`
+	Cost       float64         `json:"cost"`              // 本次累计扣的积分
+	Applied    []string        `json:"applied,omitempty"` // 生成后放进时间线的片段，重新生成时替换
+	Runs       int             `json:"runs"`
+	Seq        int64           `json:"seq"` // 每次变化递增，界面据此丢弃乱序到达的旧状态
 	CreatedAt  time.Time       `json:"createdAt"`
+	UpdatedAt  time.Time       `json:"updatedAt"`
 }
 
 // LocalRunner 是本机实现的服务（如本地 TTS、本地字幕识别、响度统一）。
 type LocalRunner func(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, error)
 
+// cloudRun 是一次云端生成：调用网关（按次扣积分），再把结果放进时间线。
+type cloudRun struct {
+	h       *AIHub
+	ctx     context.Context
+	task    *AITask // 快照
+	in      cloudInput
+	charged float64
+	stage   func(string, float64)
+}
+
+type CloudRunner func(r *cloudRun) (result any, applied []string, err error)
+
 type AIHub struct {
-	e        *Engine
-	mu       sync.Mutex
-	catalog  *AICatalog
-	tasks    map[string]*AITask
-	local    map[string]LocalRunner // key: serviceId
-	CloudURL string                 // 云端 core-engine 地址（登录后由宿主注入）
-	CloudTok string
-	client   *http.Client
+	e           *Engine
+	mu          sync.Mutex
+	catalog     *AICatalog
+	tasks       map[string]*AITask
+	cancels     map[string]context.CancelFunc
+	local       map[string]LocalRunner // key: serviceId
+	cloudRun    map[string]CloudRunner // key: capability
+	CloudURL    string                 // 云端网关地址
+	CloudTok    string                 // 花花账号令牌
+	cloudUser   *CloudUser
+	balance     *float64
+	fetching    bool
+	seq         int64
+	client      *http.Client
+	cloudClient *http.Client
 }
 
 func NewAIHub(e *Engine) *AIHub {
-	h := &AIHub{e: e, tasks: map[string]*AITask{}, local: map[string]LocalRunner{}, client: &http.Client{Timeout: 15 * time.Second}}
-	h.CloudURL = strings.TrimRight(os.Getenv("HUAHUA_CUT_CLOUD_URL"), "/")
-	h.CloudTok = os.Getenv("HUAHUA_CUT_CLOUD_TOKEN")
+	h := &AIHub{e: e, tasks: map[string]*AITask{}, cancels: map[string]context.CancelFunc{}, local: map[string]LocalRunner{},
+		cloudRun: map[string]CloudRunner{}, client: &http.Client{Timeout: 6 * time.Second}, cloudClient: &http.Client{Timeout: 15 * time.Minute}}
+	h.loadSession()
+	registerCloudRunners(h)
 	return h
 }
 
@@ -92,47 +122,68 @@ func (h *AIHub) RegisterLocal(serviceID string, r LocalRunner) {
 
 func (h *AIHub) cachePath() string { return filepath.Join(h.e.DataDir, "ai-catalog.json") }
 
-// Catalog：优先云端下发（并缓存），离线时用缓存，再退回内置目录。
-// 本机服务按是否已实现标注可用；云端服务在未登录 / 离线时置灰。
+// Catalog：内置目录 + 云端开通的服务（云端目录在后台刷新并缓存，不阻塞界面）。
+// 本机服务按是否已实现标注可用；云端服务未登录时置灰。
 func (h *AIHub) Catalog(refresh bool) *AICatalog {
 	h.mu.Lock()
 	cur := h.catalog
 	h.mu.Unlock()
-	if cur != nil && !refresh {
-		return h.decorate(cur)
+	if cur == nil {
+		cur = BuiltinCatalog()
+		if b, err := os.ReadFile(h.cachePath()); err == nil {
+			var c AICatalog
+			if json.Unmarshal(b, &c) == nil && len(c.Capabilities) > 0 {
+				cur = mergeCatalog(BuiltinCatalog(), &c)
+				cur.Source = "cache"
+			}
+		}
+		h.mu.Lock()
+		if h.catalog == nil {
+			h.catalog = cur
+		}
+		h.mu.Unlock()
+		refresh = true
 	}
-	var cat *AICatalog
-	if h.CloudURL != "" {
-		if c, err := h.fetchCloud(); err == nil {
-			cat = c
-			cat.Source = "cloud"
+	if refresh {
+		h.refreshAsync()
+	}
+	return h.decorate(cur)
+}
+
+func (h *AIHub) refreshAsync() {
+	h.mu.Lock()
+	if h.fetching || h.CloudURL == "" {
+		h.mu.Unlock()
+		return
+	}
+	h.fetching = true
+	h.mu.Unlock()
+	go func() {
+		c, err := h.fetchCloud()
+		h.mu.Lock()
+		h.fetching = false
+		if err == nil {
+			merged := mergeCatalog(BuiltinCatalog(), c)
+			merged.Source = "cloud"
+			h.catalog = merged
+		}
+		h.mu.Unlock()
+		if err == nil {
 			if b, err := json.MarshalIndent(c, "", "  "); err == nil {
 				_ = os.WriteFile(h.cachePath(), b, 0o644)
 			}
 		}
-	}
-	if cat == nil {
-		if b, err := os.ReadFile(h.cachePath()); err == nil {
-			var c AICatalog
-			if json.Unmarshal(b, &c) == nil && len(c.Capabilities) > 0 {
-				c.Source = "cache"
-				cat = &c
-			}
-		}
-	}
-	if cat == nil {
-		cat = BuiltinCatalog()
-	}
-	h.mu.Lock()
-	h.catalog = cat
-	h.mu.Unlock()
-	return h.decorate(cat)
+		h.e.Hub.Publish(Event{Type: "ai.catalog"})
+	}()
 }
 
 func (h *AIHub) fetchCloud() (*AICatalog, error) {
-	req, _ := http.NewRequest(http.MethodGet, h.CloudURL+"/api/v1/cut/ai/catalog", nil)
-	if h.CloudTok != "" {
-		req.Header.Set("Authorization", "Bearer "+h.CloudTok)
+	h.mu.Lock()
+	base, tok := h.CloudURL, h.CloudTok
+	h.mu.Unlock()
+	req, _ := http.NewRequest(http.MethodGet, base+gwPrefix+"/ai/catalog", nil)
+	if tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	resp, err := h.client.Do(req)
 	if err != nil {
@@ -149,27 +200,95 @@ func (h *AIHub) fetchCloud() (*AICatalog, error) {
 	return &c, nil
 }
 
+// mergeCatalog：云端开通的服务替换同一能力里内置的云端占位服务；本机和 Skill 服务保留。
+// 云端目录里没有的占位服务标为「未开通」。
+func mergeCatalog(base, cloud *AICatalog) *AICatalog {
+	byCap := map[string][]AIService{}
+	order := []AICapability{}
+	for _, c := range cloud.Capabilities {
+		for _, s := range c.Services {
+			s.Cloud, s.Local, s.Skill = true, false, ""
+			byCap[c.ID] = append(byCap[c.ID], s)
+		}
+		order = append(order, c)
+	}
+	seen := map[string]bool{}
+	for ci := range base.Capabilities {
+		c := &base.Capabilities[ci]
+		seen[c.ID] = true
+		keep := []AIService{}
+		for _, s := range c.Services {
+			if s.Local || s.Skill != "" {
+				keep = append(keep, s)
+			} else if len(byCap[c.ID]) == 0 {
+				s.Reason = "未开通"
+				keep = append(keep, s)
+			}
+		}
+		cloudSvcs := byCap[c.ID]
+		hasDef := false
+		for _, s := range cloudSvcs {
+			hasDef = hasDef || s.Default
+		}
+		if len(cloudSvcs) > 0 {
+			// 云端服务排前面并作为默认（一键生成），本机 / Skill 方案作为备选
+			if !hasDef {
+				cloudSvcs[0].Default = true
+			}
+			for i := range keep {
+				keep[i].Default = false
+			}
+			keep = append(cloudSvcs, keep...)
+		}
+		c.Services = keep
+	}
+	for _, c := range order {
+		if !seen[c.ID] {
+			c.Services = byCap[c.ID]
+			base.Capabilities = append(base.Capabilities, c)
+		}
+	}
+	base.Version = cloud.Version
+	return base
+}
+
 func (h *AIHub) decorate(c *AICatalog) *AICatalog {
 	b, _ := json.Marshal(c)
 	var out AICatalog
 	_ = json.Unmarshal(b, &out)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	online := h.CloudURL != "" && out.Source == "cloud"
+	logged := h.CloudTok != ""
 	for ci := range out.Capabilities {
+		capID := out.Capabilities[ci].ID
 		for si := range out.Capabilities[ci].Services {
 			s := &out.Capabilities[ci].Services[si]
-			if s.Skill != "" {
+			switch {
+			case s.Skill != "":
 				s.Available = true
-			} else if s.Local {
+			case s.Local:
 				_, ok := h.local[s.ID]
 				s.Available = ok
 				if !ok {
 					s.Reason = "开发中"
 				}
-			} else if !online {
+			case s.Cloud:
+				_, ok := h.cloudRun[capID]
+				s.Available = logged && ok
+				switch {
+				case !ok:
+					s.Reason = "开发中"
+				case !logged:
+					s.Reason = "需登录"
+				}
+			default:
 				s.Available = false
-				s.Reason = "需登录"
+				if s.Reason == "" {
+					s.Reason = "未开通"
+					if !logged {
+						s.Reason = "需登录"
+					}
+				}
 			}
 		}
 	}
@@ -193,7 +312,7 @@ func (h *AIHub) findService(capID, svcID string) (*AIService, error) {
 	return nil, errors.New("未知 AI 能力")
 }
 
-// StartTask 创建任务：本机服务直接执行；云端服务转发到后端网关，由后端决定真实渠道与计费。
+// StartTask 创建任务：本机服务直接执行；云端服务经网关按次扣积分生成，结果直接放进时间线（可撤销、可改、可重新生成）。
 func (h *AIHub) StartTask(projectID, capID, svcID string, input json.RawMessage) (*AITask, error) {
 	svc, err := h.findService(capID, svcID)
 	if err != nil {
@@ -203,64 +322,184 @@ func (h *AIHub) StartTask(projectID, capID, svcID string, input json.RawMessage)
 		return nil, fmt.Errorf("「%s」由编程工具完成：在已连接花花剪辑 MCP 的 Claude Code / Codex 中发送「复制指令」的内容", svc.Name)
 	}
 	if !svc.Available {
+		if svc.Reason == "需登录" {
+			return nil, ErrNeedLogin
+		}
 		return nil, fmt.Errorf("服务暂不可用：%s", svc.Reason)
 	}
-	t := &AITask{ID: newID("ai"), ProjectID: h.e.resolveIDSafe(projectID), Capability: capID, ServiceID: svc.ID, Input: input, Status: "queued", CreatedAt: time.Now()}
+	now := time.Now()
+	h.mu.Lock()
+	h.seq++
+	seq := h.seq
+	h.mu.Unlock()
+	t := &AITask{ID: newID("ai"), Seq: seq, ProjectID: h.e.resolveIDSafe(projectID), Capability: capID, ServiceID: svc.ID, Service: svc.Name,
+		Cloud: svc.Cloud, Input: input, Status: "queued", CreatedAt: now, UpdatedAt: now}
 	h.mu.Lock()
 	h.tasks[t.ID] = t
-	runner := h.local[svc.ID]
 	h.mu.Unlock()
-	go h.run(t, svc, runner)
+	h.launch(t)
 	return h.Task(t.ID)
 }
 
-func (h *AIHub) update(t *AITask, fn func(*AITask)) {
+// launch 开始（或重新开始）一次执行；旧的那次如果还在跑，结果会被丢弃。
+func (h *AIHub) launch(t *AITask) {
+	ctx, cancel := context.WithCancel(context.Background())
 	h.mu.Lock()
+	if c := h.cancels[t.ID]; c != nil {
+		c()
+	}
+	h.cancels[t.ID] = cancel
+	t.Runs++
+	run := t.Runs
+	t.Status, t.Error, t.Progress, t.Stage, t.UpdatedAt = "queued", "", 0, "", time.Now()
+	h.seq++
+	t.Seq = h.seq
+	local := h.local[t.ServiceID]
+	runner := h.cloudRun[t.Capability]
+	snap := *t
+	h.mu.Unlock()
+	go h.run(ctx, cancel, t, run, snap, local, runner)
+}
+
+// update 只在 run 仍是当前那次执行时生效。
+func (h *AIHub) update(t *AITask, run int, fn func(*AITask)) bool {
+	h.mu.Lock()
+	if t.Runs != run || h.tasks[t.ID] != t {
+		h.mu.Unlock()
+		return false
+	}
 	fn(t)
+	t.UpdatedAt = time.Now()
+	h.seq++
+	t.Seq = h.seq
 	b, _ := json.Marshal(t)
 	h.mu.Unlock()
 	h.e.Hub.Publish(Event{Type: "ai.task", ProjectID: t.ProjectID, Data: json.RawMessage(b)})
+	return true
 }
 
-func (h *AIHub) run(t *AITask, svc *AIService, runner LocalRunner) {
-	h.update(t, func(t *AITask) { t.Status = "running" })
+func (h *AIHub) run(ctx context.Context, cancel context.CancelFunc, t *AITask, run int, snap AITask, local LocalRunner, runner CloudRunner) {
+	defer cancel()
+	h.update(t, run, func(t *AITask) { t.Status = "running" })
 	var res json.RawMessage
+	var applied []string
+	var charged float64
 	var err error
-	if svc.Local && runner != nil {
-		res, err = runner(h.e, t, func(p float64) { h.update(t, func(t *AITask) { t.Progress = p }) })
+	if !snap.Cloud {
+		if local == nil {
+			err = errors.New("本机服务未实现")
+		} else {
+			res, err = local(h.e, &snap, func(p float64) { h.update(t, run, func(t *AITask) { t.Progress = p }) })
+		}
 	} else {
-		res, err = h.runCloud(t)
+		cr := &cloudRun{h: h, ctx: ctx, task: &snap, stage: func(s string, p float64) {
+			h.update(t, run, func(t *AITask) { t.Stage, t.Progress = s, p })
+		}}
+		_ = json.Unmarshal(snap.Input, &cr.in)
+		var out any
+		out, applied, err = runner(cr)
+		charged = cr.charged
+		if err == nil {
+			res, _ = json.Marshal(out)
+		}
 	}
-	h.update(t, func(t *AITask) {
+	if ctx.Err() != nil && err != nil {
+		// 暂停：网关会把这次冻结的积分全额退回
+		h.update(t, run, func(t *AITask) { t.Cost += charged; t.Status, t.Stage = "paused", "已暂停" })
+		return
+	}
+	h.update(t, run, func(t *AITask) {
+		t.Cost += charged
 		if err != nil {
-			t.Status, t.Error = "failed", err.Error()
+			t.Status, t.Error, t.Stage = "failed", err.Error(), ""
 			return
 		}
-		t.Status, t.Progress, t.Result = "done", 1, res
+		t.Status, t.Progress, t.Result, t.Stage = "done", 1, res, ""
+		if snap.Cloud {
+			t.Applied = applied
+		}
 	})
+	if snap.Cloud {
+		h.mu.Lock()
+		delete(h.cancels, t.ID)
+		h.mu.Unlock()
+	}
 }
 
-func (h *AIHub) runCloud(t *AITask) (json.RawMessage, error) {
-	if h.CloudURL == "" {
-		return nil, errors.New("未连接花花云端")
+// Pause 停下正在跑的任务（云端这次的积分全额退回），之后可以「继续」或改参数重新生成。
+func (h *AIHub) Pause(id string) (*AITask, error) {
+	h.mu.Lock()
+	t, ok := h.tasks[id]
+	if !ok {
+		h.mu.Unlock()
+		return nil, errors.New("任务不存在")
 	}
-	body, _ := json.Marshal(map[string]any{"capability": t.Capability, "serviceId": t.ServiceID, "input": t.Input})
-	req, _ := http.NewRequest(http.MethodPost, h.CloudURL+"/api/v1/cut/ai/run", strings.NewReader(string(body)))
-	req.Header.Set("Content-Type", "application/json")
-	if h.CloudTok != "" {
-		req.Header.Set("Authorization", "Bearer "+h.CloudTok)
+	if t.Status != "running" && t.Status != "queued" {
+		h.mu.Unlock()
+		return nil, errors.New("任务没有在运行")
 	}
-	cl := &http.Client{Timeout: 30 * time.Minute}
-	resp, err := cl.Do(req)
-	if err != nil {
-		return nil, err
+	if c := h.cancels[id]; c != nil {
+		c()
+		delete(h.cancels, id)
 	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("云端返回 %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	t.Runs++ // 丢弃这次执行的结果
+	t.Status, t.Stage, t.UpdatedAt = "paused", "已暂停", time.Now()
+	h.seq++
+	t.Seq = h.seq
+	b, _ := json.Marshal(t)
+	h.mu.Unlock()
+	h.e.Hub.Publish(Event{Type: "ai.task", ProjectID: t.ProjectID, Data: json.RawMessage(b)})
+	return h.Task(id)
+}
+
+// Rerun 继续 / 重新生成：input 不为空时用新参数（哪里不对改哪里）；上次放进时间线的片段会被新结果替换。
+func (h *AIHub) Rerun(id string, input json.RawMessage) (*AITask, error) {
+	h.mu.Lock()
+	t, ok := h.tasks[id]
+	if ok && len(input) > 0 && string(input) != "null" {
+		t.Input = input
 	}
-	return b, nil
+	h.mu.Unlock()
+	if !ok {
+		return nil, errors.New("任务不存在")
+	}
+	if t.Cloud && !h.loggedIn() {
+		return nil, ErrNeedLogin
+	}
+	h.launch(t)
+	return h.Task(id)
+}
+
+// Dismiss 从列表里移除（正在跑的先停下）。
+func (h *AIHub) Dismiss(id string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	t, ok := h.tasks[id]
+	if !ok {
+		return errors.New("任务不存在")
+	}
+	if c := h.cancels[id]; c != nil {
+		c()
+		delete(h.cancels, id)
+	}
+	t.Runs++
+	delete(h.tasks, id)
+	return nil
+}
+
+func (h *AIHub) Tasks(projectID string) []*AITask {
+	projectID = h.e.resolveIDSafe(projectID)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := []*AITask{}
+	for _, t := range h.tasks {
+		if projectID == "" || t.ProjectID == projectID {
+			cp := *t
+			out = append(out, &cp)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out
 }
 
 func (h *AIHub) Task(id string) (*AITask, error) {

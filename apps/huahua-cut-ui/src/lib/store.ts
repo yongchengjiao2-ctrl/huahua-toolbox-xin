@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, eventsUrl } from "./api";
-import type { AICatalog, AITask, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectSummary, Settings, SpriteRequest } from "./types";
+import type { AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { CURSOR_COLORS, US } from "./util";
 
 export type LeftTab = "media" | "audio" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
@@ -34,6 +34,8 @@ interface State {
   plans: EditPlan[];
   tasks: Record<string, AITask>;
   catalog?: AICatalog;
+  cloud: CloudState;
+  loginOpen: boolean;
   settings: Settings;
   cursors: Record<string, LiveCursor>;
   clients: Record<string, number>; // MCP 客户端 → 最近活动时间
@@ -61,7 +63,13 @@ interface State {
   setLeftTab(t: LeftTab): void;
   setAgentOpen(v: boolean): void;
   saveSettings(s: Partial<Settings>): Promise<void>;
-  runAI(capability: string, serviceId: string, input?: unknown): Promise<void>;
+  runAI(capability: string, serviceId: string, input?: unknown): Promise<AITask | undefined>;
+  pauseAI(id: string): Promise<void>;
+  rerunAI(id: string, input?: AIInput): Promise<void>;
+  dismissAI(id: string): Promise<void>;
+  loadCloud(): Promise<void>;
+  setLoginOpen(v: boolean): void;
+  logout(): Promise<void>;
   toast(text: string, tone?: Toast["tone"]): void;
   loadExports(probeHW?: boolean): Promise<void>;
   startExport(options: Partial<ExportOptions>): Promise<boolean>;
@@ -70,6 +78,16 @@ interface State {
 }
 
 let reloadTimer = 0;
+
+/** 合并任务：事件和接口回包可能乱序到达，保留 seq 更大的那份 */
+function mergeTask(tasks: Record<string, AITask>, t: AITask): Record<string, AITask> {
+  const prev = tasks[t.id];
+  if (prev && prev.seq > t.seq) return tasks;
+  return { ...tasks, [t.id]: t };
+}
+
+/** 积分显示：最多两位小数 */
+export const fmtPts = (v: number) => String(Math.round(v * 100) / 100);
 let toastSeq = 0;
 
 function clipLocation(p: Project | undefined, clipId?: unknown): { trackId?: string; atUs?: number } {
@@ -110,6 +128,8 @@ export const useCut = create<State>((set, get) => ({
   agentOpen: false,
   plans: [],
   tasks: {},
+  cloud: { url: "", loggedIn: false },
+  loginOpen: false,
   settings: { requirePlanApproval: true, cursors: 4, pace: 1 },
   cursors: {},
   clients: {},
@@ -123,7 +143,12 @@ export const useCut = create<State>((set, get) => ({
     set({ info, catalog, settings: info.settings });
     await get().refreshProjects();
     get().loadExports().catch(() => undefined);
+    get().loadCloud().catch(() => undefined);
     const es = new EventSource(eventsUrl());
+    // 云端目录在引擎后台刷新；连上事件流（含断线重连）后再取一次，避免错过刷新事件
+    es.onopen = () => {
+      api.catalog().then((catalog) => set({ catalog })).catch(() => undefined);
+    };
     es.onmessage = (m) => {
       try {
         get().onEvent(JSON.parse(m.data));
@@ -147,8 +172,13 @@ export const useCut = create<State>((set, get) => ({
   async openProject(id) {
     const r = await api.project(id);
     await api.open(id);
-    const plans = await api.plans(id).catch(() => ({ plans: [] as EditPlan[] }));
-    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: 0, playing: false, plans: plans.plans, cursors: {} });
+    const [plans, tasks] = await Promise.all([
+      api.plans(id).catch(() => ({ plans: [] as EditPlan[] })),
+      api.aiTasks(id).catch(() => ({ tasks: [] as AITask[] })),
+    ]);
+    const others = Object.fromEntries(Object.entries(get().tasks).filter(([, t]) => t.projectId !== id));
+    for (const t of tasks.tasks) others[t.id] = t;
+    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: 0, playing: false, plans: plans.plans, cursors: {}, tasks: others });
   },
 
   async createProject(ratio, name) {
@@ -237,10 +267,53 @@ export const useCut = create<State>((set, get) => ({
     if (!p) return;
     try {
       const t = await api.runAI(p.id, capability, serviceId, input);
-      set({ tasks: { ...get().tasks, [t.id]: t }, agentOpen: true });
+      set({ tasks: mergeTask(get().tasks, t), agentOpen: !t.cloud || get().agentOpen });
+      return t;
+    } catch (e: any) {
+      if (/登录/.test(e.message)) set({ loginOpen: true });
+      get().toast(e.message, "err");
+    }
+  },
+
+  async pauseAI(id) {
+    try {
+      const t = await api.aiPause(id);
+      set({ tasks: mergeTask(get().tasks, t) });
+      get().toast("已暂停 · 这次的积分已退回", "ok");
     } catch (e: any) {
       get().toast(e.message, "err");
     }
+  },
+
+  async rerunAI(id, input) {
+    try {
+      const t = await api.aiRerun(id, input);
+      set({ tasks: mergeTask(get().tasks, t) });
+    } catch (e: any) {
+      if (/登录/.test(e.message)) set({ loginOpen: true });
+      get().toast(e.message, "err");
+    }
+  },
+
+  async dismissAI(id) {
+    await api.aiDismiss(id).catch(() => undefined);
+    const next = { ...get().tasks };
+    delete next[id];
+    set({ tasks: next });
+  },
+
+  async loadCloud() {
+    set({ cloud: await api.cloud() });
+  },
+
+  setLoginOpen(v) {
+    set({ loginOpen: v });
+  },
+
+  async logout() {
+    await api.cloudLogout();
+    await get().loadCloud();
+    set({ catalog: await api.catalog() });
   },
 
   async loadExports(probeHW = false) {
@@ -320,10 +393,24 @@ export const useCut = create<State>((set, get) => ({
         return;
       case "ai.task": {
         const t = ev.data as AITask;
-        set({ tasks: { ...st.tasks, [t.id]: t } });
-        if (t.status === "failed") st.toast(t.error || "AI 任务失败", "err");
+        const prev = st.tasks[t.id];
+        set({ tasks: mergeTask(st.tasks, t) });
+        if (prev?.status !== t.status) {
+          if (t.status === "failed") st.toast(t.error || "AI 任务失败", "err");
+          if (t.status === "done" && t.cloud) st.toast(`${t.service || "AI"} 已生成${t.cost > 0 ? ` · 累计 ${fmtPts(t.cost)} 积分` : ""}`, "ok");
+        }
         return;
       }
+      case "cloud.balance":
+        set({ cloud: { ...st.cloud, balance: ev.data?.balance } });
+        return;
+      case "cloud.changed":
+        st.loadCloud().catch(() => undefined);
+        api.catalog().then((catalog) => set({ catalog })).catch(() => undefined);
+        return;
+      case "ai.catalog":
+        api.catalog().then((catalog) => set({ catalog })).catch(() => undefined);
+        return;
       case "plan": {
         const plan = ev.data as EditPlan;
         if (cur && plan.projectId !== cur.id) return;

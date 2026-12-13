@@ -433,3 +433,35 @@ textarea.txt:focus { border-color: var(--pink); box-shadow: 0 0 0 3px rgba(255, 
 .ramp-card.on .ramp-glyph path { stroke: #ffd1e6; }
 .ramp-glyph .base { stroke: rgba(255, 255, 255, 0.15); stroke-dasharray: 2 2; }
 .ex-note { font-size: 11.5px; line-height: 1.6; color: var(--text-3); padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); border: 1px dashed var(--line); }
+
+/* ---------- 云端一键生成 ---------- */
+.cloud-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 10px; border-radius: 12px; border: 1px solid rgba(255, 95, 162, 0.28); background: linear-gradient(135deg, rgba(255, 95, 162, 0.12), rgba(124, 92, 255, 0.1)); }
+.cloud-bar .avatar { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: linear-gradient(135deg, #ff5fa2, #7c5cff); color: #fff; flex: none; }
+.cloud-bar .who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.cloud-bar .who b { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-bar .who span { font-size: 11px; color: var(--text-2); display: inline-flex; align-items: center; gap: 4px; }
+.cloud-bar .pts { color: #ffe14d !important; font-family: var(--mono); }
+.gen-form { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.gen-in { width: 100%; box-sizing: border-box; border-radius: 8px; border: 1px solid var(--line-2); background: rgba(0, 0, 0, 0.25); padding: 6px 8px; font-size: 12px; resize: vertical; outline: none; }
+.gen-in:focus { border-color: rgba(255, 95, 162, 0.6); }
+select.gen-in { width: auto; flex: 1; }
+.gen-row { display: flex; align-items: center; gap: 6px; }
+.gen-row .seg button { padding: 0 6px; }
+.gen-go { height: 30px; justify-content: center; }
+.gen-err { color: #ff9fbf; font-size: 11.5px; margin: 4px 0; word-break: break-all; }
+.gen-tasks { margin-bottom: 8px; }
+.gen-task { border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); padding: 8px; margin-bottom: 6px; }
+.gen-task.running, .gen-task.queued { border-color: rgba(34, 211, 238, 0.4); }
+.gen-task.failed { border-color: rgba(255, 95, 162, 0.35); }
+.gt-top { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.gt-top .btn.icon { width: 22px; height: 22px; }
+.gt-cost { font: 11px var(--mono); color: #ffe14d; }
+.gt-sum { font-size: 11.5px; color: var(--text-2); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-text { margin-top: 6px; }
+.gt-prog { position: relative; height: 18px; border-radius: 6px; background: rgba(255, 255, 255, 0.06); margin-top: 6px; overflow: hidden; }
+.gt-prog i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, rgba(255, 95, 162, 0.55), rgba(34, 211, 238, 0.55)); transition: width 0.3s; animation: gt-pulse 1.4s ease-in-out infinite; }
+.gt-prog span { position: relative; font-size: 11px; line-height: 18px; padding-left: 8px; }
+@keyframes gt-pulse { 50% { opacity: 0.65; } }
+.gt-acts { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.gt-acts .btn { height: 24px; font-size: 11.5px; padding: 0 8px; }
+.gt-acts .btn svg { width: 12px; height: 12px; }

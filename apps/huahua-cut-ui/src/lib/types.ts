@@ -98,11 +98,19 @@ export interface SpriteRequest {
   groups: { key: string; clips: Clip[] }[];
 }
 
-export interface AIService { id: string; name: string; tags?: string[]; price: number; unit?: string; eta?: string; local?: boolean; available: boolean; default?: boolean; reason?: string; skill?: string; prompt?: string }
+export interface AIService { id: string; name: string; tags?: string[]; price: number; unit?: string; eta?: string; local?: boolean; cloud?: boolean; available: boolean; default?: boolean; reason?: string; skill?: string; prompt?: string }
 export interface SkillInfo { name: string; description: string; source: "builtin" | "user" }
 export interface AICapability { id: string; name: string; icon: string; group: string; services: AIService[] }
 export interface AICatalog { version: string; source: string; groups: { id: string; name: string }[]; capabilities: AICapability[] }
-export interface AITask { id: string; projectId: string; capability: string; serviceId: string; status: string; progress: number; result?: any; error?: string }
+export interface AITask {
+  id: string; projectId: string; capability: string; serviceId: string; service?: string; cloud?: boolean; input?: AIInput;
+  status: "queued" | "running" | "done" | "failed" | "paused"; progress: number; stage?: string; result?: any; error?: string;
+  cost: number; applied?: string[]; runs: number; seq: number; createdAt: string; updatedAt: string;
+}
+/** 一键生成的参数（任务卡里可以改了再重新生成） */
+export interface AIInput { prompt?: string; text?: string; voice?: string; speed?: number; lang?: string; atUs?: number; clipIds?: string[]; insert?: boolean }
+export interface CloudUser { id: string; username: string; displayName?: string }
+export interface CloudState { url: string; loggedIn: boolean; user?: CloudUser; balance?: number; error?: string }
 
 export interface EngineEvent {
   type: string; projectId?: string; rev?: number; actor?: Actor; label?: string; ops?: Op[]; results?: OpResult[]; data?: any; at: number;

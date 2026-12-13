@@ -7,7 +7,8 @@ import { CapIcon } from "@/fx/icons";
 import { thumbUrl } from "@/lib/api";
 import { native } from "@/lib/native";
 import { findClip, useCut, type LeftTab } from "@/lib/store";
-import type { Media, Op } from "@/lib/types";
+import type { AIInput, Media, Op } from "@/lib/types";
+import { CloudBar, CloudCapCard, priceText, TaskList } from "./AIGen";
 import { shortDur, US } from "@/lib/util";
 import { AdjustFields } from "./Inspector";
 import { DEFAULT_GRADE, EFFECTS, LOOKS, STICKERS, TEXT_PRESETS, TRANSITIONS } from "./looks";
@@ -222,51 +223,71 @@ function AITab() {
   const selection = useCut((s) => s.selection);
   const tasks = useCut((s) => s.tasks);
   const [picked, setPicked] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, AIInput>>({ translate: { lang: "英语" } });
   const groups = catalog?.groups || [];
-  const running = useMemo(() => Object.values(tasks).filter((t) => t.status === "running" || t.status === "queued"), [tasks]);
+  const running = useMemo(() => Object.values(tasks).filter((t) => !t.cloud && (t.status === "running" || t.status === "queued")), [tasks]);
   if (!catalog) return <div className="placeholder"><Bot /> 加载中</div>;
+  const useDraft = (cap: string, input: AIInput) => {
+    setDrafts((d) => ({ ...d, [cap]: { ...d[cap], ...input } }));
+    document.getElementById(`cap-${cap}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
   return (
     <>
-      {groups.map((g) => (
-        <div key={g.id}>
-          <div className="subhead">{g.name}</div>
-          {catalog.capabilities.filter((c) => c.group === g.id).map((c) => {
-            const sel = picked[c.id] || c.services.find((s) => s.default)?.id || c.services[0]?.id;
-            const svc = c.services.find((s) => s.id === sel);
-            const busy = running.some((t) => t.capability === c.id);
-            return (
-              <div key={c.id} className="cap">
-                <div className="top">
-                  <div className="ic"><CapIcon name={c.icon} /></div>
-                  <b>{c.name}</b>
-                  <button
-                    className="btn btn-glow"
-                    style={{ height: 26, padding: "0 10px" }}
-                    disabled={!svc?.available || busy}
-                    title={svc?.skill ? "复制指令，粘贴到已连接 MCP 的编程工具" : svc?.available ? "" : svc?.reason}
-                    onClick={(e) => {
-                      burst(e.clientX, e.clientY, 12);
-                      if (svc?.skill) { copyPrompt(svc.prompt || svc.name); return; }
-                      runAI(c.id, sel!, { clipIds: selection });
-                    }}
-                  >
-                    {svc?.skill ? <><Copy size={12} /> 复制指令</> : busy ? "处理中" : <><Play size={12} /> 开始</>}
-                  </button>
+      <CloudBar />
+      <TaskList onUse={useDraft} />
+      {groups.map((g) => {
+        const caps = catalog.capabilities.filter((c) => c.group === g.id);
+        if (!caps.length) return null;
+        return (
+          <div key={g.id}>
+            <div className="subhead">{g.name}</div>
+            {caps.map((c) => {
+              const sel = picked[c.id] || c.services.find((s) => s.default)?.id || c.services[0]?.id;
+              const svc = c.services.find((s) => s.id === sel);
+              if (svc?.cloud) {
+                return (
+                  <div key={c.id} id={`cap-${c.id}`} className="cap">
+                    <div className="top"><div className="ic"><CapIcon name={c.icon} /></div><b>{c.name}</b></div>
+                    <CloudCapCard cap={c} svc={svc} services={c.services} pick={(id) => setPicked({ ...picked, [c.id]: id })}
+                      draft={drafts[c.id] || {}} setDraft={(v) => setDrafts((d) => ({ ...d, [c.id]: v }))} />
+                  </div>
+                );
+              }
+              const busy = running.some((t) => t.capability === c.id);
+              return (
+                <div key={c.id} id={`cap-${c.id}`} className="cap">
+                  <div className="top">
+                    <div className="ic"><CapIcon name={c.icon} /></div>
+                    <b>{c.name}</b>
+                    <button
+                      className="btn btn-glow"
+                      style={{ height: 26, padding: "0 10px" }}
+                      disabled={!svc?.available || busy}
+                      title={svc?.skill ? "复制指令，粘贴到已连接 MCP 的编程工具" : svc?.available ? "" : svc?.reason}
+                      onClick={(e) => {
+                        burst(e.clientX, e.clientY, 12);
+                        if (svc?.skill) { copyPrompt(svc.prompt || svc.name); return; }
+                        runAI(c.id, sel!, { clipIds: selection });
+                      }}
+                    >
+                      {svc?.skill ? <><Copy size={12} /> 复制指令</> : busy ? "处理中" : <><Play size={12} /> 开始</>}
+                    </button>
+                  </div>
+                  <div className="svcs">
+                    {c.services.map((s) => (
+                      <span key={s.id} className={`svc ${s.id === sel ? "on" : ""} ${s.available || s.cloud ? "" : "off"}`} onClick={() => (s.available || s.cloud) && setPicked({ ...picked, [c.id]: s.id })} title={s.reason || ""}>
+                        {s.name}
+                        {s.tags?.slice(0, 1).map((t) => <span key={t} className={`chip ${t === "推荐" ? "hot" : ""}`} style={{ height: 16, fontSize: 10 }}>{t}</span>)}
+                        <small>{s.cloud ? priceText(s) : s.price > 0 ? `${s.price}/${s.unit}` : s.available ? "" : s.reason}</small>
+                      </span>
+                    ))}
+                  </div>
                 </div>
-                <div className="svcs">
-                  {c.services.map((s) => (
-                    <span key={s.id} className={`svc ${s.id === sel ? "on" : ""} ${s.available ? "" : "off"}`} onClick={() => s.available && setPicked({ ...picked, [c.id]: s.id })} title={s.reason || ""}>
-                      {s.name}
-                      {s.tags?.slice(0, 1).map((t) => <span key={t} className={`chip ${t === "推荐" ? "hot" : ""}`} style={{ height: 16, fontSize: 10 }}>{t}</span>)}
-                      <small>{s.price > 0 ? `${s.price}/${s.unit}` : s.available ? "" : s.reason}</small>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ))}
+              );
+            })}
+          </div>
+        );
+      })}
     </>
   );
 }

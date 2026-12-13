@@ -318,7 +318,9 @@ func mcpTools() []mcpTool {
 			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
 				return e.AI.Catalog(false), nil
 			}},
-		{Name: "run_ai_task", Title: "运行 AI", Description: "运行 AI 能力。serviceId 不传用默认服务。剪辑类能力（autocut / scenes）会生成剪辑计划。返回任务 ID，用 get_ai_task 查询。",
+		{Name: "run_ai_task", Title: "运行 AI", Description: "运行 AI 能力。serviceId 不传用默认服务。剪辑类能力（autocut / scenes）会生成剪辑计划。" +
+			"云端能力按次扣用户的花花积分（失败自动退回），结果直接放进时间线：copywrite {prompt, insert?} / title {prompt?} / tts {text, voice?, speed?, atUs?} / asr {clipIds?, lang?} / translate {lang, clipIds?} / cover {prompt, atUs?}。" +
+			"返回任务 ID，用 get_ai_task 查询（cost 是本次扣的积分，applied 是放进时间线的片段）。未登录时提示用户在花花剪辑里登录花花账号。",
 			InputSchema: obj(map[string]any{"capability": str("能力 ID"), "serviceId": str("服务 ID"), "input": anyObj("输入，如 {clipIds:[...]}"), "projectId": projectIDProp}, "capability"),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {

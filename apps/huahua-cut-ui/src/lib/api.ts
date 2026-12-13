@@ -1,4 +1,4 @@
-import type { AICatalog, AITask, EditPlan, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
+import type { AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
 
 // 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
 const url = new URL(window.location.href);
@@ -44,6 +44,13 @@ export const api = {
   saveSettings: (s: Settings) => req<Settings>("PUT", "/api/cut/settings", s),
   catalog: (refresh = false) => req<AICatalog>("GET", `/api/cut/ai/catalog${refresh ? "?refresh=1" : ""}`),
   runAI: (projectId: string, capability: string, serviceId: string, input?: unknown) => req<AITask>("POST", "/api/cut/ai/tasks", { projectId, capability, serviceId, input }),
+  aiTasks: (projectId: string) => req<{ tasks: AITask[] }>("GET", `/api/cut/ai/tasks?projectId=${encodeURIComponent(projectId)}`),
+  aiPause: (id: string) => req<AITask>("POST", `/api/cut/ai/tasks/${id}/pause`),
+  aiRerun: (id: string, input?: AIInput) => req<AITask>("POST", `/api/cut/ai/tasks/${id}/rerun`, { input }),
+  aiDismiss: (id: string) => req("DELETE", `/api/cut/ai/tasks/${id}`),
+  cloud: () => req<CloudState>("GET", "/api/cut/cloud"),
+  cloudLogin: (body: { url?: string; username?: string; password?: string; token?: string }) => req<CloudState>("POST", "/api/cut/cloud/login", body),
+  cloudLogout: () => req("POST", "/api/cut/cloud/logout"),
   exports: (probeHW = false) => req<ExportInfo>("GET", `/api/cut/exports${probeHW ? "?hw=1" : ""}`),
   exportStart: (projectId: string, options: Partial<ExportOptions>) => req<ExportJob>("POST", "/api/cut/exports", { projectId, options }),
   exportCancel: (id: string) => req("POST", `/api/cut/exports/${id}/cancel`),

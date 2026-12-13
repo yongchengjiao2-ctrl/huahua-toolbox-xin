@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,9 @@ import (
 
 func testEngine(t *testing.T) *Engine {
 	t.Helper()
+	if _, ok := os.LookupEnv("HUAHUA_CUT_CLOUD_URL"); !ok {
+		t.Setenv("HUAHUA_CUT_CLOUD_URL", "http://127.0.0.1:9") // 测试不连官方云端
+	}
 	e, err := NewEngine(t.TempDir(), "test")
 	if err != nil {
 		t.Fatal(err)

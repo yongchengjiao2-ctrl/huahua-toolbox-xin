@@ -246,9 +246,49 @@ func (s *Server) Handler() http.Handler {
 		t, err := s.E.AI.StartTask(a.ProjectID, a.Capability, a.ServiceID, a.Input)
 		reply(w, t, err)
 	})
+	api("GET /api/cut/ai/tasks", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"tasks": s.E.AI.Tasks(r.URL.Query().Get("projectId"))})
+	})
 	api("GET /api/cut/ai/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		t, err := s.E.AI.Task(r.PathValue("id"))
 		reply(w, t, err)
+	})
+	api("POST /api/cut/ai/tasks/{id}/pause", func(w http.ResponseWriter, r *http.Request) {
+		t, err := s.E.AI.Pause(r.PathValue("id"))
+		reply(w, t, err)
+	})
+	api("POST /api/cut/ai/tasks/{id}/rerun", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			Input json.RawMessage `json:"input"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&a)
+		t, err := s.E.AI.Rerun(r.PathValue("id"), a.Input)
+		reply(w, t, err)
+	})
+	api("DELETE /api/cut/ai/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.AI.Dismiss(r.PathValue("id")))
+	})
+
+	// ---------- 花花云端账号（按次扣积分） ----------
+	api("GET /api/cut/cloud", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, s.E.AI.CloudStatus(r.Context()))
+	})
+	api("POST /api/cut/cloud/login", func(w http.ResponseWriter, r *http.Request) {
+		var a struct{ URL, Username, Password, Token string }
+		if !readJSON(w, r, &a) {
+			return
+		}
+		var st *CloudState
+		var err error
+		if a.Token != "" {
+			st, err = s.E.AI.CloudUseToken(r.Context(), a.URL, a.Token)
+		} else {
+			st, err = s.E.AI.CloudLogin(r.Context(), a.URL, a.Username, a.Password)
+		}
+		reply(w, st, err)
+	})
+	api("POST /api/cut/cloud/logout", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"ok": true}, s.E.AI.CloudLogout())
 	})
 
 	// ---------- 导出 ----------
