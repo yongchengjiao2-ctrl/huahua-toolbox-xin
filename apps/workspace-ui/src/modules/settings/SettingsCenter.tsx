@@ -1310,8 +1310,8 @@ export function SettingsCenter({ initialTab = "profile" }: { initialTab?: Settin
                     <BookMarked />
                   </span>
                   <span className={s.quickMain}>
-                    <div className={s.quickTitle}>新电脑使用教程</div>
-                    <div className={s.quickDesc}>使用手册</div>
+                    <div className={s.quickTitle}>使用教程</div>
+                    <div className={s.quickDesc}>各功能操作步骤</div>
                   </span>
                   <ChevronRight size={16} className="hh-subtle" />
                 </button>

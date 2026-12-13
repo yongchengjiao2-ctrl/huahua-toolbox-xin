@@ -89,7 +89,7 @@ export const SPACES: SpaceDef[] = [
     name: "前期选片",
     eyebrow: "PRE-SELECTION",
     enLabel: "PRE-SELECTION",
-    desc: "抖音、快手、TikTok、B站等主流平台视频下载，按集勾选。",
+    desc: "抖音、红果短剧、TikTok、哔哩哔哩、YouTube、小红书等平台视频下载，按集勾选。",
     color: "#FFB020",
     color2: "#FFD36B",
     icon: Download,
@@ -122,7 +122,7 @@ export const SPACES: SpaceDef[] = [
     name: "花花剪辑",
     eyebrow: "HUAHUA EDIT",
     enLabel: "HUAHUA EDIT",
-    desc: "封面生成、文案处理、剧集粗剪、双模型 TTS 配音、音乐音效库、去字幕与黑边检测（花花剪辑主引擎深度打磨中 · 敬请期待）。",
+    desc: "文案处理、剧集粗剪、双模型 TTS 配音、音乐音效库、去字幕与黑边检测（花花剪辑主引擎深度打磨中 · 敬请期待）。",
     color: "#E9A23B",
     color2: "#F6CB7A",
     icon: Scissors,
@@ -355,7 +355,7 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "membership-center", space: "eco", icon: Gem, short: "首月免费权益", component: L(() => import("@/modules/account/MembershipCenter")) },
   { id: "recharge-center", space: "eco", icon: CreditCard, short: "授权与激活", component: L(() => import("@/modules/account/RechargeCenter")) },
   { id: "bug-feedback", space: "eco", icon: Bug, short: "Bug 反馈", component: L(() => import("@/modules/admin/BugFeedback")) },
-  { id: "usage-guide", space: "eco", icon: BookMarked, short: "使用教程", component: L(() => import("@/modules/admin/UsageGuide")) },
+  { id: "usage-guide", space: "eco", icon: BookMarked, short: "使用教程", layout: "flush", component: L(() => import("@/modules/admin/UsageGuide")) },
   { id: "admin-settings", space: "eco", icon: Settings, short: "管理后台", component: L(() => import("@/modules/admin/AdminSettings")) },
 ];
 
