@@ -16,7 +16,6 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "huahua-cut-captions", "scripts"))
 from lines import strip_punct, width  # noqa: E402
 
 

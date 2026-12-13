@@ -102,8 +102,9 @@ func mcpTools() []mcpTool {
 					"tracks":   "文本轨在主轨上方；主轨（main=true）磁吸，删除自动补位；其它轨道重叠时自动新建轨道",
 					"workflow": "小改动直接调用操作工具；多步剪辑用 submit_edit_plan 提交计划，用户在界面点「执行」后多光标执行并整组可撤销",
 					"export":   "export_video 加入导出队列 → get_export_status(waitMs) 等待 → 结果 output 为成片路径",
-					"skills":   "配音：用你的 TTS 生成音频文件 → import_media → add_clip(asAudio)；识别字幕 / 文稿匹配：extract_audio → 你的语音识别 → set_captions",
+					"skills":   "用 huahua-cut skill：自动切点、字幕制作 / 文稿匹配、配音、音频整理、导出与成片质检；脚本要用 ffmpeg 时设 FFMPEG_PATH / FFPROBE_PATH 为下面的路径",
 					"ops":      OpTypes, "settings": e.GetSettings(), "ffmpeg": e.FFmpeg.Available,
+					"ffmpegPath": e.FFmpeg.FFmpegPath, "ffprobePath": e.FFmpeg.FFprobePath,
 				}, nil
 			}},
 		{Name: "list_projects", Title: "草稿列表", Description: "列出全部草稿（按最近修改排序）。", InputSchema: obj(map[string]any{}),

@@ -1,0 +1,8 @@
+{
+  "name": "huahua-cut-skill",
+  "private": true,
+  "type": "module",
+  "description": "花花剪辑整体剪辑 Skill；modules/ 内为 zaddy99999/video-editing-skills@e2b8e1c 的 auto-cut、captions、audio-polish、render-qc（MIT）",
+  "engines": { "node": ">=18" },
+  "dependencies": { "sharp": "^0.35.5" }
+}

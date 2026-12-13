@@ -17,7 +17,6 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "huahua-cut-captions", "scripts"))
 sys.path.insert(0, HERE)
 from lines import normalize, split_script, strip_punct  # noqa: E402
 

@@ -313,7 +313,7 @@ func BuiltinCatalog() *AICatalog {
 			{ID: "title", Name: "标题", Icon: "heading", Group: "agent", Services: []AIService{def(svc("title.std", "标题生成", 0.2, "次"))}},
 
 			{ID: "tts", Name: "配音", Icon: "mic", Group: "voice", Services: []AIService{
-				def(skill("tts.skill", "Agent 配音", "huahua-cut-voiceover", "用 huahua-cut-voiceover skill，为花花剪辑当前草稿配音并生成同步字幕。文案：\n")), svc("tts.emotion", "情感配音", 1, "千字", "推荐"), svc("tts.multi", "多角色配音", 1.5, "千字"), svc("tts.clone", "声音复刻", 5, "次", "高清"),
+				def(skill("tts.skill", "Agent 配音", "huahua-cut", "用 huahua-cut skill，为花花剪辑当前草稿配音并生成同步字幕。文案：\n")), svc("tts.emotion", "情感配音", 1, "千字", "推荐"), svc("tts.multi", "多角色配音", 1.5, "千字"), svc("tts.clone", "声音复刻", 5, "次", "高清"),
 			}},
 			{ID: "bgm", Name: "配乐", Icon: "music", Group: "voice", Services: []AIService{def(local("bgm.library", "音乐库", "免费")), svc("bgm.recommend", "智能配乐", 0.2, "次", "推荐")}},
 			{ID: "sfx", Name: "音效", Icon: "audio-waveform", Group: "voice", Services: []AIService{def(local("sfx.library", "音效库", "免费"))}},
@@ -321,9 +321,9 @@ func BuiltinCatalog() *AICatalog {
 			{ID: "denoise", Name: "人声降噪", Icon: "ear", Group: "voice", Services: []AIService{def(local("denoise.local", "降噪", "免费")), svc("denoise.pro", "人声分离", 0.5, "分钟", "高清")}},
 
 			{ID: "asr", Name: "识别字幕", Icon: "captions", Group: "caption", Services: []AIService{
-				def(skill("asr.skill", "Agent 识别", "huahua-cut-captions", "用 huahua-cut-captions skill，识别花花剪辑当前草稿的人声并生成字幕。")), svc("asr.pro", "精准识别", 0.3, "分钟", "推荐"),
+				def(skill("asr.skill", "Agent 识别", "huahua-cut", "用 huahua-cut skill，识别花花剪辑当前草稿的人声并生成字幕。")), svc("asr.pro", "精准识别", 0.3, "分钟", "推荐"),
 			}},
-			{ID: "align", Name: "文稿匹配", Icon: "text-search", Group: "caption", Services: []AIService{def(skill("align.skill", "Agent 匹配", "huahua-cut-script-align", "用 huahua-cut-script-align skill，把下面的文稿按人声匹配成花花剪辑当前草稿的字幕。文稿：\n")), svc("align.pro", "精准匹配", 0.2, "分钟")}},
+			{ID: "align", Name: "文稿匹配", Icon: "text-search", Group: "caption", Services: []AIService{def(skill("align.skill", "Agent 匹配", "huahua-cut", "用 huahua-cut skill，把下面的文稿按人声匹配成花花剪辑当前草稿的字幕。文稿：\n")), svc("align.pro", "精准匹配", 0.2, "分钟")}},
 			{ID: "translate", Name: "字幕翻译", Icon: "languages", Group: "caption", Services: []AIService{def(svc("translate.std", "多语翻译", 0.2, "千字", "推荐"))}},
 
 			{ID: "autocut", Name: "智能剪口播", Icon: "scissors", Group: "edit", Services: []AIService{def(local("autocut.local", "去停顿", "免费")), svc("autocut.pro", "去口误重复", 0.5, "分钟", "推荐")}},

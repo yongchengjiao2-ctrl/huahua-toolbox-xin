@@ -236,5 +236,5 @@ packaging/                   # 安装包增加 HuahuaCut.exe、快捷方式、.h
 
 - 完成：M0–M4 主体（宿主 / 开屏 / 独立任务栏、首页草稿、素材 / 缩略图 / 波形、Canvas 时间线、包装面板、实时预览）、MCP、Agent 计划多光标、AI 目录与本地「去静音」「镜头分割」、安装包集成。
 - 完成：M5 导出与导出队列（引擎按草稿生成 FFmpeg 滤镜图分段渲染；文字由界面用预览同一套绘制在 Worker 中逐帧渲染后叠加；MCP `export_video` / `get_export_status` / `list_exports` / `cancel_export` / `extract_audio`）。
-- 完成：Skills `huahua-cut-voiceover`（配音）、`huahua-cut-captions`（识别字幕）、`huahua-cut-script-align`（文稿匹配），AI 面板中对应服务为「复制指令」。
+- 完成：整体 Skill `huahua-cut`（tools/huahua-cut-skills/huahua-cut）：内置 video-editing-skills 的自动切点、字幕制作、音频整理、成片质检四个模块（与 AIYOUMOVIE 同版本），并含文稿匹配与配音；AI 面板中配音 / 识别 / 匹配为「复制指令」。
 - 待做：M6 云端 AI 路由与后台目录、剪映草稿互通、导出中渲染关键帧与曲线变速、Windows 真机验收。

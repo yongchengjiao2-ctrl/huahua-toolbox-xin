@@ -1,25 +1,21 @@
 # 花花剪辑 Skill
 
-配音、识别字幕、文稿匹配由编程工具（Claude Code、Codex、Cursor…）自己的 AI 能力完成，通过花花剪辑的 MCP 读写时间线。
+一个整体 Skill：`huahua-cut/`。连接花花剪辑 MCP 后，让 Claude Code / Codex 等编程工具直接在草稿里完成：
 
-| Skill | 做什么 |
-| --- | --- |
-| `huahua-cut-voiceover` | 文案 → 逐句 TTS → 配音轨 + 同步字幕 |
-| `huahua-cut-captions` | 人声 → 识别 → 字幕轨 |
-| `huahua-cut-script-align` | 文稿 + 人声 → 文字以文稿为准的字幕 |
+- 自动切点、去空白开头
+- 识别字幕、字幕制作、文稿匹配
+- 配音
+- 音频整理（音量、淡变、去静音、响度）
+- 导出与成片质检
+
+`huahua-cut/modules/` 里的 auto-cut、captions、audio-polish、render-qc 四个模块原样取自
+[zaddy99999/video-editing-skills@e2b8e1c](https://github.com/zaddy99999/video-editing-skills/tree/e2b8e1c3d1685de0a4f3d00efbf758988244c492)（MIT，许可见 `huahua-cut/modules/LICENSE`），与 AIYOUMOVIE 默认内置的四个 Skill 是同一版本。
+`huahua-cut/SKILL.md` 说明每个模块怎样换成花花剪辑的时间线操作；`huahua-cut/huahua/` 是字幕断句、文稿匹配、配音排时间的辅助脚本。
 
 ## 安装
 
-1. 连接 MCP：花花剪辑右侧 Agent 面板 → 复制连接命令，在编程工具里执行（或 `cut-engine.exe mcp-config`）。
-2. 把本目录下的三个文件夹**一起**复制到编程工具的 Skill 目录（它们共用 `huahua-cut-captions/scripts`）：
-   - Claude Code：`~/.claude/skills/`（或项目里的 `.claude/skills/`）
-   - 其它工具：按各自的 Skill / 规则目录放置，或直接把 `SKILL.md` 内容作为指令。
+花花剪辑「Agent」面板点「Skills」复制安装命令，在终端执行即可；或手动把 `huahua-cut` 文件夹复制到 `~/.claude/skills/`（Codex 为 `~/.codex/skills/`）。
 
-安装包里的位置：`<花花工具箱安装目录>/tools/huahua-cut-skills/`。
+成片质检的样张需要 sharp：在复制后的 `huahua-cut` 目录执行一次 `npm install`。识别字幕需要 `pip install faster-whisper`。
 
-## 依赖
-
-- Python 3.9+
-- 识别（可选）：`pip install faster-whisper`
-- 配音（可选，任选其一）：用户指定的 TTS 服务、本机 TTS、`pip install edge-tts`
-- `ffprobe`（花花工具箱自带的 FFmpeg 目录里有）
+再在 Agent 面板复制 MCP 配置连接花花剪辑。
