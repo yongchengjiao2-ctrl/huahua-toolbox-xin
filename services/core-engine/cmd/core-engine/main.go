@@ -52,7 +52,7 @@ import (
 )
 
 // buildVersion is injected at compile time via -ldflags "-X main.buildVersion=..."
-var buildVersion = "6.9.11"
+var buildVersion = "6.9.12"
 
 type ctxKey int
 
@@ -127,6 +127,13 @@ func (a *AppComponents) Shutdown() {
 }
 
 func main() {
+	if len(os.Args) == 4 && os.Args[1] == "--inspect-components" {
+		if err := runtimehub.InspectSetup(os.Args[2], os.Args[3]); err != nil {
+			fmt.Println("ERROR|" + err.Error())
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 4 && os.Args[1] == "--prepare-components" {
 		if err := runtimehub.PrepareSelected(os.Args[2], os.Args[3]); err != nil {
 			fmt.Println("ERROR|" + err.Error())

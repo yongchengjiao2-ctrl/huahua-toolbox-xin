@@ -32,6 +32,9 @@ func (m *Manager) detectHuahuaEdit(root string, linked linkedRecord, activeTaskI
 		candidates = append(candidates, struct{ path, source string }{envDir, SourceCommonDir})
 	}
 	if !m.disableCommonDirs {
+		if legacy := legacySetupPack(ComponentHuahuaEdit); legacy != "" {
+			candidates = append(candidates, struct{ path, source string }{legacy, SourceCommonDir})
+		}
 		// Built-in core-engine editing engine is always available when FFmpeg is ready,
 		// and standalone HuahuaEdit / FunASR / CodexEdit packs may live in tools/huahua-edit or tools/codex-edit.
 		for _, rel := range []string{
@@ -65,7 +68,7 @@ func (m *Manager) detectHuahuaEdit(root string, linked linkedRecord, activeTaskI
 				Complete: true,
 				Notes:    "已检测到花花剪辑扩展运行包",
 			})
-			if st.ActivePath == "" {
+			if st.ActivePath == "" || (checkPackFiles(st.ActivePath, ComponentHuahuaEdit) != nil && checkPackFiles(clean, ComponentHuahuaEdit) == nil) {
 				st.ActivePath = clean
 				st.Source = c.source
 				if c.source == SourceLinked {
@@ -106,6 +109,9 @@ func (m *Manager) detectPackDir(comp, displayName, folderName, markerFile string
 	}
 	probes = append(probes, struct{ path, source string }{managedDir, SourceManagedRoot})
 	if !m.disableCommonDirs {
+		if legacy := legacySetupPack(comp); legacy != "" {
+			probes = append(probes, struct{ path, source string }{legacy, SourceCommonDir})
+		}
 		for _, rel := range []string{
 			filepath.Join("tools", folderName),
 			filepath.Join("..", "tools", folderName),
@@ -138,7 +144,7 @@ func (m *Manager) detectPackDir(comp, displayName, folderName, markerFile string
 			Source:   p.source,
 			Complete: true,
 		})
-		if st.ActivePath == "" {
+		if st.ActivePath == "" || (comp == ComponentRoughcut && checkPackFiles(st.ActivePath, comp) != nil && checkPackFiles(clean, comp) == nil) {
 			st.ActivePath = clean
 			st.Source = p.source
 			if p.source == SourceLinked {
@@ -154,4 +160,21 @@ func (m *Manager) detectPackDir(comp, displayName, folderName, markerFile string
 		st.ActionHint = "可点击一键下载离线资源包或手动链接已有目录"
 	}
 	return st
+}
+
+// Older desktop installers kept these packs below the application directory.
+// Accept only complete packs from known locations, never an arbitrary folder
+// containing a similarly named entry script.
+func legacySetupPack(comp string) string {
+	base := os.Getenv("LOCALAPPDATA")
+	if !filepath.IsAbs(base) || (comp != ComponentHuahuaEdit && comp != ComponentRoughcut) {
+		return ""
+	}
+	for _, app := range []string{"花花的工具箱", "HuahuaToolboxV6", "HuahuaToolbox"} {
+		dir := filepath.Join(base, app, "tools", comp)
+		if checkPackFiles(dir, comp) == nil {
+			return dir
+		}
+	}
+	return ""
 }

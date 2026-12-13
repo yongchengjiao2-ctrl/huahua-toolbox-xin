@@ -44,6 +44,12 @@ func checkInstalled(st *ComponentStatus, comp string) error {
 		return fmt.Errorf("%s 未就绪 %s", comp, st.Message)
 	}
 	switch comp {
+	case ComponentTTS1, ComponentTTS2:
+		// An external distribution can use a different layout. Require the
+		// model-specific preflight, not a matching folder name or an open port.
+		if st.Source != SourceManagedRoot && st.Preflight != nil && st.Preflight.Complete && st.Preflight.IntegrityVerified && isRegularFile(st.Preflight.PythonPath) {
+			return nil
+		}
 	case ComponentLxMusic:
 		if !isRegularFile(filepath.Join(filepath.Dir(st.ActivePath), "resources", "app.asar")) {
 			return fmt.Errorf("洛雪音乐资源不完整")
@@ -68,15 +74,9 @@ func PrepareSelected(dataDir, preferredRoot string) error {
 	if e = json.Unmarshal(raw, &q); e != nil {
 		return e
 	}
-	m, e := NewManager(ManagerOptions{DataDir: dataDir})
+	m, snap, e := setupManager(dataDir, preferredRoot)
 	if e != nil {
 		return e
-	}
-	snap := m.GetStatus()
-	if _, err := os.Stat(snap.ConfigFile); os.IsNotExist(err) && preferredRoot != "" && os.Getenv("HUAHUA_RUNTIME_ROOT") == "" {
-		if snap, e = m.SetRuntimeRoot(preferredRoot); e != nil {
-			return e
-		}
 	}
 	if err := os.MkdirAll(snap.RuntimeRoot, 0755); err != nil {
 		return err
@@ -134,4 +134,46 @@ var officialPackSHA = map[string]string{
 	"lx-music":       "59c30e37e59aaec00eb7230df99eb54b1300c78cc8d5970cd0ebff643634489c",
 	"tts1":           "4d87adf3f6f53c88ed62c04849c58fb0005f6e691ddc9e38670290797d0e3404",
 	"tts2":           "a5a3edb4ecb171230da0284ac11bd8491dc8f4933f2f4217af61412b2a07c44b",
+}
+
+func setupManager(dataDir, preferredRoot string) (*Manager, *RuntimeStatusSnapshot, error) {
+	m, e := NewManager(ManagerOptions{DataDir: dataDir})
+	if e != nil {
+		return nil, nil, e
+	}
+	snap := m.GetStatus()
+	if _, err := os.Stat(snap.ConfigFile); os.IsNotExist(err) && preferredRoot != "" && os.Getenv("HUAHUA_RUNTIME_ROOT") == "" {
+		if snap, e = m.SetRuntimeRoot(preferredRoot); e != nil {
+			return nil, nil, e
+		}
+	}
+
+	return m, snap, nil
+}
+
+func InspectSetup(dataDir, preferredRoot string) error {
+	// Inspection must not switch the configured runtime root or create model directories.
+	opts := ManagerOptions{DataDir: dataDir}
+	if os.Getenv("HUAHUA_RUNTIME_ROOT") == "" && preferredRoot != "" {
+		opts.RuntimeRoot = preferredRoot
+	}
+	m, err := NewManager(opts)
+	if err != nil {
+		return err
+	}
+	snap := m.GetStatus()
+	for _, key := range []string{ComponentFFmpeg, ComponentRoughcut, ComponentTTS1, ComponentTTS2, ComponentHuahuaEdit, ComponentLxMusic, ComponentLibVLC} {
+		st := snap.Components[key]
+		state, location := "missing", ""
+		if st != nil {
+			location = st.ActivePath
+			if checkInstalled(st, key) == nil {
+				state = "ready"
+			} else if location != "" || st.Status == StatusError {
+				state = "repair"
+			}
+		}
+		fmt.Printf("SCAN|%s|%s|%s\n", key, state, strings.NewReplacer("\r", " ", "\n", " ").Replace(location))
+	}
+	return nil
 }
