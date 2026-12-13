@@ -375,6 +375,7 @@ type PortalOrderMeta struct {
 
 // SiteConfig stores editable US-server portal configuration.
 type SiteConfig struct {
+	ChannelVersion         int       `json:"channelVersion,omitempty"`
 	FilmSources            string    `json:"filmSources"`
 	MusicSources           string    `json:"musicSources"`
 	SiteName               string    `json:"siteName"`
@@ -421,8 +422,9 @@ func (c *SiteConfig) PublicView() *SiteConfig {
 
 func DefaultSiteConfig(now time.Time) *SiteConfig {
 	return &SiteConfig{
-		FilmSources:  `[{"Name":"[采] 电影天堂","Url":"http://dyttzyw.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"暴风资源","Url":"https://bfzyapi.com/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"}]`,
-		MusicSources: "flower,lx",
+		ChannelVersion: 1,
+		FilmSources:    `[{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"红牛资源","Url":"https://www.hongniuzy2.com/api.php/provide/vod/","Kind":"cms"}]`,
+		MusicSources:   "flower,grass",
 
 		SiteName:               "花花工具箱 · 云端创作者门户",
 		Subtitle:               "自由注册 · 微信扫码绑手机 · 网页与客户端统一收银台 · 美国节点高速测试",

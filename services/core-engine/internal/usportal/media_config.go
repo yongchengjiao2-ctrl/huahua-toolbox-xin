@@ -139,6 +139,49 @@ func (s *Service) handleMusicFile(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, script)
 }
 
+type channel struct{ Name, Url, Kind string }
+
+func (s *Service) channelList(r *http.Request) ([]channel, string) {
+	cfg, err := s.store.GetSiteConfig(r.Context())
+	if err != nil || cfg == nil {
+		return nil, ""
+	}
+	defaults := DefaultSiteConfig(s.now())
+	raw, music := cfg.FilmSources, cfg.MusicSources
+	if raw == "" {
+		raw = defaults.FilmSources
+	}
+	if music == "" {
+		music = defaults.MusicSources
+	}
+	var rows []channel
+	if json.Unmarshal([]byte(raw), &rows) != nil {
+		return nil, ""
+	}
+	return rows, music
+}
+func (s *Service) playerChannels(r *http.Request) (string, string) {
+	rows, music := s.channelList(r)
+	for i, c := range rows {
+		rows[i] = channel{fmt.Sprintf("线路 %d", i+1), "https://huahua-toolbox.duckdns.org/api/v1/media/film?ref=" + filmID(c.Url), c.Kind}
+	}
+	raw, _ := json.Marshal(rows)
+	return string(raw), music
+}
+func (s *Service) handleChannels(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "GET" {
+		w.WriteHeader(405)
+		return
+	}
+	film, music := s.playerChannels(r)
+	if music == "" {
+		w.WriteHeader(503)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, 200, map[string]any{"siteConfig": map[string]string{"filmSources": film, "musicSources": music}})
+}
+
 func filmID(v string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(v)))[:24] }
 func (s *Service) handleFilm(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" {
@@ -146,13 +189,28 @@ func (s *Service) handleFilm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.media.mu.RLock()
-	films := s.media.data.Films
+	legacy := s.media.data.Films
 	s.media.mu.RUnlock()
+	rows, _ := s.channelList(r)
+	films := []string{}
+	kinds := map[string]string{}
+	for _, row := range rows {
+		films = append(films, row.Url)
+		kinds[row.Url] = row.Kind
+	}
+	for _, old := range legacy {
+		if kinds[old] == "" {
+			films = append(films, old)
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if r.URL.Path == "/api/v1/media/catalog" {
 		ids := []string{}
 		for _, v := range films {
-			ids = append(ids, filmID(v))
+			if kinds[v] != "cms-xml" {
+				ids = append(ids, filmID(v))
+			}
 		}
 		writeJSON(w, 200, ids)
 		return
@@ -169,7 +227,7 @@ func (s *Service) handleFilm(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(404)
 		return
 	}
-	if len(r.URL.RawQuery) > 2048 || (q.Get("ac") != "list" && q.Get("ac") != "detail") {
+	if len(r.URL.RawQuery) > 2048 || (q.Get("ac") != "list" && q.Get("ac") != "detail" && !(kinds[target] == "cms-xml" && q.Get("ac") == "videolist")) {
 		w.WriteHeader(400)
 		return
 	}
@@ -180,7 +238,11 @@ func (s *Service) handleFilm(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(429)
 		return
 	}
-	u, _ := url.Parse(target)
+	u, err := url.Parse(target)
+	if err != nil || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") || !u.IsAbs() || (u.Port() != "" && u.Port() != "443") {
+		w.WriteHeader(400)
+		return
+	}
 	args := u.Query()
 	for _, key := range []string{"ac", "wd", "ids", "pg", "t"} {
 		if q.Get(key) != "" {
@@ -193,6 +255,7 @@ func (s *Service) handleFilm(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(502)
 		return
 	}
+	req.Header.Set("User-Agent", "Mozilla/5.0")
 	res, err := publicSMSClient.Do(req)
 	if err != nil {
 		w.WriteHeader(502)
@@ -201,6 +264,12 @@ func (s *Service) handleFilm(w http.ResponseWriter, r *http.Request) {
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
 		w.WriteHeader(502)
+		return
+	}
+	if kinds[target] == "cms-xml" {
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		io.Copy(w, io.LimitReader(res.Body, 12<<20))
 		return
 	}
 	var payload map[string]json.RawMessage

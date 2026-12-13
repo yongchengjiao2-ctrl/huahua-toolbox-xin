@@ -146,7 +146,7 @@
 
   function persistAuth(token, apiBase) {
     state.token = token || '';
-    if(!state.token){$('#siteMusicSources').value='';$('#siteFilmSources').value='';$('#filmURLs').value='';$('#musicFile').value='';}
+    if(!state.token) clearChannels();
     if (typeof apiBase === 'string') {
       state.apiBase = apiBase.trim().replace(/\/+$/, '');
     }
@@ -202,6 +202,7 @@
     overview: { title: '总览' },
     users: { title: '用户' },
     plans: { title: '会员档位' },
+    entitlements:{title:'工具收费设置'},
     support: { title: '用户沟通' },
     bugs: { title: 'Bug 反馈' },
     contact: { title: '联系我们' },
@@ -210,7 +211,7 @@
     media: { title: '音乐与影视' },
     payments: { title: '支付与登录' }
   };
-  const TAB_ALIAS = { entitlements: 'plans' };
+  const TAB_ALIAS = {};
 
   function applyTheme(theme) {
     state.theme = theme === 'day' ? 'day' : 'night';
@@ -221,67 +222,95 @@
   }
 
   $('#openChannels').onclick=()=>document.querySelector('[data-tab="media"]').click();
-  async function loadChannels(save=false) {
-    const btn=$('#saveChannels'), music=$('#siteMusicSources'), film=$('#siteFilmSources'), info=$('#channelSummary');
-    btn.disabled=true;
-    try {
-      if(save) {
-        const json={musicSources:music.value.trim(),filmSources:film.value.trim()};
-        await api('/api/v1/portal/admin/site-config',{method:'PUT',json});
-        toast('渠道已保存');
-      }
-      const {siteConfig:sc}=await api('/api/v1/portal/admin/overview');
-      const rows=JSON.parse(sc.filmSources||'[]');
-      music.value=sc.musicSources||'';
-      film.value=JSON.stringify(rows,null,2);
-      info.textContent=music.value.split(',').filter(Boolean).length+' 个音源 · '+rows.length+' 个片源';
-      btn.disabled=false;
-    } catch(e) {
-      info.textContent='请检查配置或刷新重试';
-      if(save) btn.disabled=false;
-      toast(e.message);
+  const channelIds = 'flower lx changqing grass huanyin huibq ikun juhe qdy sixyin'.split(' ');
+  const form = $('#channelsForm'), summary = $('#channelSummary');
+  let generation=0, loaded=false, dirty=false;
+  function clearChannels(){
+    generation++; loaded=dirty=false;
+    $('#musicRows').replaceChildren(); $('#filmRows').replaceChildren();
+    $('#saveChannels').disabled=true;
+  }
+  function updateRows(changed=true){
+    dirty=changed;
+    for(const type of ['music','film']){
+      const rows=[...$('#'+type+'Rows').children];
+      $('#'+type+'Count').textContent=rows.length+' 条';
+      rows.forEach((row,i)=>{
+        row.querySelector('b').textContent=String(i+1).padStart(2,'0');
+        row.querySelector('[data-op=up]').disabled=i===0;
+        row.querySelector('[data-op=down]').disabled=i===rows.length-1;
+        row.querySelector('[data-op=remove]').disabled=rows.length===1;
+      });
+      $('#add'+(type==='music'?'Music':'Film')).disabled=!loaded||rows.length>=(type==='music'?channelIds.length:100);
     }
+    $('#saveChannels').disabled=!loaded||!dirty;
+    $('#resetChannels').disabled=!dirty;
+    summary.textContent=dirty?'有未保存的修改':'';
   }
-  $('#saveChannels').onclick=()=>loadChannels(true);
-  async function loadMedia() {
-    loadChannels();
-    $('#filmSave').disabled=true;
-    try {
-      const data=await api('/api/v1/portal/admin/media');
-      showMusic(data);
-      $('#filmURLs').value=(data.films||[]).join('\n');
-      $('#filmInfo').textContent=(data.films||[]).length+' 个自定义接口';
-      $('#filmSave').disabled=false;
-    } catch(e){toast(e.message);}
+  function addRow(type,item){
+    const row=document.createElement('div');
+    row.className='channel-row';
+    row.innerHTML='<b></b>'+(type==='music'
+      ? '<select class="input" aria-label="音源">'+channelIds.map(id=>'<option>'+id+'</option>').join('')+'</select>'
+      : '<input class="input" required maxlength="160" placeholder="片源名称" aria-label="片源名称"><input class="input" required type="url" placeholder="https://…" aria-label="接口地址"><select class="input" aria-label="接口格式"><option value="cms">JSON</option><option value="cms-xml">XML</option></select>')+
+      '<div class="channel-tools"><button type="button" data-op="up" aria-label="上移">↑</button><button type="button" data-op="down" aria-label="下移">↓</button><button type="button" data-op="remove">删除</button></div>';
+    if(type==='music') row.querySelector('select').value=item;
+    else {
+      const [name,url,kind]=row.querySelectorAll('input,select');
+      name.value=item.Name||'';url.value=item.Url||'';kind.value=item.Kind||'cms';
+    }
+    $('#'+type+'Rows').append(row);
+    return row;
   }
-  function showMusic(data){
-    $('#musicInfo').textContent=data.bytes ? Math.ceil(data.bytes/1024)+' KB · SHA-256 '+data.musicHash.slice(0,12) : '使用默认配置';
+  const ids=()=>[...form.querySelectorAll('#musicRows select')].map(s=>s.value);
+  $('#addMusic').onclick=()=>{
+    const id=channelIds.find(i=>!ids().includes(i));
+    if(id){addRow('music',id).querySelector('select').focus();updateRows();}
+  };
+  $('#addFilm').onclick=()=>{addRow('film',{}).querySelector('input').focus();updateRows();};
+  form.oninput=()=>updateRows();
+  form.onclick=e=>{
+    const op=e.target.dataset.op,row=e.target.closest('.channel-row');
+    if(!row||!op)return;
+    if(op==='remove')row.remove();
+    if(op==='up')row.previousElementSibling.before(row);
+    if(op==='down')row.nextElementSibling.after(row);
+    updateRows();
+  };
+  function renderChannels(cfg){
+    const music=cfg.musicSources.split(',').filter(Boolean), films=JSON.parse(cfg.filmSources);
+    $('#musicRows').replaceChildren();$('#filmRows').replaceChildren();
+    music.forEach(id=>addRow('music',id));films.forEach(item=>addRow('film',item));
+    loaded=true;updateRows(false);
   }
-  async function saveMedia(kind){
-    const btn=$('#'+kind);
-    btn.disabled=true;
+  async function loadMedia(force=false){
+    if(dirty&&!force)return;
+    clearChannels();updateRows(false);summary.textContent='加载中…';
+    const ticket=generation;
     try{
-      const json={};
-      if(kind==='filmSave') {
-        json.films=$('#filmURLs').value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
-        if(!json.films.length&&!confirm('恢复本机默认影视接口？'))return;
-      } else if(kind==='musicClear'){
-        if(!confirm('停止分发当前脚本并恢复默认？'))return;
-        json.music='';
-      } else {
-        const file=$('#musicFile').files[0];
-        if(!file||!file.size||file.size>4194304||!file.name.toLowerCase().endsWith('.js'))throw Error('请选择不超过 4 MB 的 .js 文件');
-        if(!confirm('脚本将由用户的洛雪播放器运行，确认已审核并信任此文件？'))return;
-        json.music=await file.text();
-      }
-      const data=await api('/api/v1/portal/admin/media',{method:'PUT',json});
-      showMusic(data);
-      $('#filmInfo').textContent=(data.films||[]).length+' 个自定义接口';
-      if(kind!=='filmSave')$('#musicFile').value='';
-      toast('配置已保存');
-    }catch(e){toast(e.message);}finally{btn.disabled=false;}
+      const data=await api('/api/v1/portal/admin/overview');
+      if(ticket===generation){renderChannels(data.siteConfig);summary.textContent='已加载云端配置';}
+    }catch(e){if(ticket===generation){summary.textContent='加载失败，请刷新重试';toast(e.message);}}
   }
-  for(const id of ['musicClear','musicSave','filmSave'])$('#'+id).onclick=()=>saveMedia(id);
+  $('#resetChannels').onclick=()=>loadMedia(true);
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(!loaded||!dirty)return;
+    const music=ids();
+    const films=[...$('#filmRows').children].map(row=>{
+      const [name,url,kind]=row.querySelectorAll('input,select');
+      return {Name:name.value.trim(),Url:url.value.trim(),Kind:kind.value};
+    });
+    if(new Set(music).size!==music.length)return toast('音源重复，请重新选择');
+    if(new Set(films.map(f=>f.Url)).size!==films.length)return toast('片源接口重复');
+    const ticket=generation;
+    form.inert=true;summary.textContent='正在保存…';
+    try{
+      const data=await api('/api/v1/portal/admin/site-config',{method:'PUT',json:{musicSources:music.join(','),filmSources:JSON.stringify(films)}});
+      if(ticket===generation){renderChannels(data.siteConfig);summary.textContent='已保存到云端';toast('渠道已保存');}
+    }catch(e){summary.textContent='保存失败，请检查后重试';toast(e.message);}
+    finally{form.inert=false;}
+  };
 
   function switchTab(tabKey) {
     tabKey = TAB_ALIAS[tabKey] || tabKey;
@@ -296,6 +325,7 @@
     if (key === 'overview') loadUserBoard().then(renderOverviewUsers).catch(() => {});
     else if (key === 'users') loadUserBoard().then(renderUsersTable).catch(e => toast(e.message));
     else if (key === 'plans') loadPlans();
+    else if(key==='entitlements') loadTools();
     else if (key === 'announcements') loadAnnouncements();
     else if (key === 'website') loadWebsiteAndSecurity();
     else if (key === 'support') loadSupportSessions();
@@ -1092,7 +1122,7 @@
         <div class="kv-row"><span>IP</span><b>${esc(s.lastIp || '-')}</b></div>
         <div class="kv-row"><span>开始于</span><b>${esc(fmtTime(s.createdAt))}</b></div>
       </div>
-      ${s.userId ? `<button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top:14px" data-quick-grant="${esc(s.username || s.userId)}">发放积分</button>` : ''}
+      ${s.userId ? `<button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top:14px" data-quick-grant="${esc(s.username || s.userId)}">手动发放</button>` : ''}
     `;
   }
 
@@ -1312,12 +1342,20 @@
     { id: 'expired', name: '已到期' }
   ];
 
+  async function loadTools(){
+    try{
+      const entRes=await api('/api/v1/admin/entitlement/rules');
+      state.entRules=entRes.rules||[];
+      state.entDraft={};
+      renderEntitlementRules();
+    }catch(e){toast(e.message);}
+  }
   async function loadPlans() {
     try {
-      const [, catRes, entRes] = await Promise.all([
+      const [, catRes] = await Promise.all([
         loadUserBoard(true),
         api('/api/v1/portal/admin/membership/catalog'),
-        api('/api/v1/admin/entitlement/rules').catch(() => ({ rules: [] }))
+
       ]);
       const settings = catRes.settings || {};
       state.catalogPlans = catRes.plans || [];
@@ -1327,9 +1365,7 @@
       renderBillingCatalog();
       renderTierBoard();
 
-      state.entRules = entRes.rules || [];
-      state.entDraft = {};
-      renderEntitlementRules();
+
     } catch (e) {
       toast(e.message);
     }
@@ -1357,11 +1393,23 @@
     renderTierMembers();
   }
 
+  $('#memberSearch').onsubmit=e=>{e.preventDefault();renderTierMembers();};
+  $('#memberRange').onchange=renderTierMembers;
+  $('#memberQuery').oninput=renderTierMembers;
+  $('#memberReset').onclick=()=>{$('#memberSearch').reset();renderTierMembers();};
   function renderTierMembers() {
     const t = TIERS.find(x => x.id === state.tierSel) || TIERS[0];
-    const list = (state.userBoard || []).filter(u => u.tier === t.id)
+    const range=$('#memberRange').value, query=$('#memberQuery').value.trim().toLowerCase();
+    const users=(state.userBoard||[]).filter(u=>u.tier!=='admin');
+    $('#grantUsers').innerHTML=users.map(u=>`<option value="${esc(u.username)}">${esc(u.displayName)}</option>`).join('');
+    const list = users.filter(u=>{
+      if(query&&![u.username,u.email,u.displayName,u.id].some(v=>String(v||'').toLowerCase().includes(query)))return false;
+      if(range==='soon')return u.renewAt&&u.daysLeft>=0&&u.daysLeft<=7;
+      if(range==='paid')return isPaidTier(u.tier);
+      return range==='all'||u.tier===(range==='tier'?t.id:range);
+    })
       .sort((a, b) => (a.daysLeft || 0) - (b.daysLeft || 0));
-    $('#tierMembersTitle').textContent = `${t.name} · ${list.length} 人`;
+    $('#tierMembersTitle').textContent = `${range==='tier'?t.name:$('#memberRange').selectedOptions[0].textContent} · ${list.length} 人`;
     $('#tierMembersHint').textContent = state.userBoardAt ? `更新于 ${fmtShort(new Date(state.userBoardAt))}` : '';
     $('#tierMembersBody').innerHTML = list.length
       ? list.map(u => `
@@ -1427,7 +1475,7 @@
     try {
       await api('/api/v1/admin/entitlement/rules/batch', { method: 'PUT', json: { rules: updates } });
       toast(`已保存 ${updates.length} 项`);
-      await loadPlans();
+      await loadTools();
     } catch (e) {
       toast(e.message);
     }
@@ -1703,7 +1751,7 @@
           ${u.status === 'active'
             ? `<button type="button" class="btn btn-danger btn-xs" data-u-act="disable" data-uid="${esc(u.id)}">禁用账号</button>`
             : `<button type="button" class="btn btn-primary btn-xs" data-u-act="restore" data-uid="${esc(u.id)}">恢复账号</button>`}
-          <button type="button" class="btn btn-ghost btn-xs" data-quick-grant="${esc(u.username)}">发放积分</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-quick-grant="${esc(u.username)}">手动发放</button>
         </div>`}
       </div>`;
   }
@@ -2003,26 +2051,31 @@
       try {
         await api('/api/v1/admin/entitlement/rules/reset', { method: 'POST', json: {} });
         toast('已恢复默认策略');
-        loadPlans();
+        loadTools();
       } catch (err) { toast(err.message); }
     });
     $('#saveBillingBtn').addEventListener('click', saveBillingCatalog);
-    $('#submitGrantBtn').addEventListener('click', async () => {
-      const target = $('#grantTargetUser').value.trim();
-      if (!target) { toast('请填写用户名'); return; }
-      try {
-        await api('/api/v1/portal/admin/membership/grant', {
-          json: {
-            userId: target,
-            username: target,
-            points: Math.round(Number($('#grantPoints').value || 0)),
-            bonusFen: Math.round(Number($('#grantBonus').value || 0) * 100),
-            note: $('#grantNote').value.trim() || '站长后台发放补贴'
-          }
-        });
-        toast('已发放');
-      } catch (err) { toast(err.message); }
-    });
+    $('#grantKind').onchange=()=>{
+      const month=$('#grantKind').value==='month';
+      $('#pointsField').style.display=month?'none':'';
+      $('#monthHint').hidden=!month;
+    };
+    $('#submitGrantBtn').onclick=async()=>{
+      const target=$('#grantTargetUser').value.trim().toLowerCase();
+      const user=(state.userBoard||[]).find(u=>u.id.toLowerCase()===target||u.username.toLowerCase()===target);
+      if(!target||!user||user.tier==='admin')return toast('请填写有效的会员用户名或 ID');
+      const kind=$('#grantKind').value,points=kind==='month'?0:Number($('#grantPoints').value);
+      if(kind==='points'&&(!Number.isSafeInteger(points)||points<1||points>100000000))return toast('请填写有效的正整数积分');
+      const what=kind==='month'?'30 天会员':points+' 积分';
+      if(!confirm('确认向 @'+user.username+' 赠送 '+what+'？'))return;
+      const btn=$('#submitGrantBtn');btn.disabled=true;
+      try{
+        await api('/api/v1/portal/admin/membership/grant',{method:'POST',json:{userId:user.id,kind,points,note:$('#grantNote').value.trim()}});
+        toast('已向 @'+user.username+' 发放 '+what);
+        $('#grantTargetUser').value='';$('#grantNote').value='';
+        await loadUserBoard(true);renderTierBoard();
+      }catch(e){toast(e.message);}finally{btn.disabled=false;}
+    };
 
     // Payments & OAuth
     $('#sandboxSwitch').addEventListener('change', async e => {
@@ -2065,6 +2118,7 @@
       const tierBtn = e.target.closest('[data-tier-sel]');
       if (tierBtn) {
         state.tierSel = tierBtn.dataset.tierSel;
+        $('#memberRange').value='tier';
         $$('.tier-card').forEach(c => c.classList.toggle('active', c === tierBtn));
         renderTierMembers();
         return;

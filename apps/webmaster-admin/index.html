@@ -11,7 +11,7 @@
     .hidden { display: none !important; }
   </style>
   <link rel="icon" type="image/png" sizes="64x64" href="/website/assets/brand/huahua-icon-64.png" />
-  <link rel="stylesheet" href="styles.css?v=20261212a" />
+  <link rel="stylesheet" href="styles.css?v=rows-3" />
 </head>
 <body>
   <!-- 管理员登录 -->
@@ -60,6 +60,7 @@
         <button type="button" class="nav-item active" data-tab="overview"><span class="nav-ico">📊</span><span class="nav-lbl">总览</span><span class="nav-pill warn hidden" id="badge-maint">0</span></button>
         <button type="button" class="nav-item" data-tab="users"><span class="nav-ico">👥</span><span class="nav-lbl">用户</span></button>
         <button type="button" class="nav-item" data-tab="plans"><span class="nav-ico">💎</span><span class="nav-lbl">会员档位</span></button>
+        <button type="button" class="nav-item" data-tab="entitlements"><span class="nav-ico">⚙</span><span class="nav-lbl">工具收费设置</span></button>
 
         <div class="nav-caption">服务</div>
         <button type="button" class="nav-item" data-tab="support"><span class="nav-ico">💬</span><span class="nav-lbl">用户沟通</span><span class="nav-pill urgent hidden" id="badge-support">0</span></button>
@@ -187,6 +188,12 @@
               <h2 id="tierMembersTitle">档位成员</h2>
               <span class="muted" id="tierMembersHint"></span>
             </div>
+            <form class="toolbar-row" id="memberSearch" style="margin:12px 0">
+              <input id="memberQuery" class="input input-sm" type="search" placeholder="昵称、用户名、邮箱或 ID" style="width:230px" aria-label="搜索会员">
+              <select class="input input-sm" id="memberRange" style="width:152px" aria-label="筛选会员"><option value="tier">当前档位</option><option value="all">全部档位</option><option value="soon">7 天内到期</option><option value="paid">有效付费档位</option><option value="expired">已到期</option></select>
+              <button class="btn btn-primary btn-sm" type="submit">搜索</button>
+              <button class="btn btn-ghost btn-sm" type="button" id="memberReset">重置</button>
+            </form>
             <div class="table-wrap">
               <table class="tbl-compact">
                 <thead><tr><th>用户</th><th>注册时间</th><th>最近登录</th><th>到期</th><th>累计付费</th></tr></thead>
@@ -214,18 +221,20 @@
             </div>
             <div class="panel">
               <div class="panel-head"><h2>手动发放</h2></div>
-              <div class="field"><label for="grantTargetUser">用户名或 ID</label><input id="grantTargetUser" class="input" /></div>
-              <div class="form-row-2">
-                <div class="field"><label for="grantPoints">积分</label><input id="grantPoints" type="number" min="0" value="200" class="input" /></div>
-                <div class="field"><label for="grantBonus">金额（元）</label><input id="grantBonus" type="number" min="0" value="0" class="input" /></div>
-              </div>
+              <div class="field"><label for="grantTargetUser">用户名或 ID</label><input id="grantTargetUser" class="input" list="grantUsers" /></div>
+              <datalist id="grantUsers"></datalist><div class="field"><label for="grantKind">发放内容</label>
+                <select class="input" id="grantKind"><option value="points">赠送积分</option><option value="month">赠送一个月会员（30 天）</option></select></div>
+              <div class="field" id="pointsField"><label for="grantPoints">积分</label><input id="grantPoints" type="number" min="1" max="100000000" value="200" class="input"></div>
+              <p id="monthHint" class="muted" hidden>有效期顺延 30 天，已到期从今天起算。不会产生付款或自动续费。</p>
               <div class="field"><label for="grantNote">备注</label><input id="grantNote" class="input" /></div>
               <button type="button" class="btn btn-primary btn-block" id="submitGrantBtn">发放</button>
             </div>
           </div>
 
-          <details class="panel panel-details" style="margin-top:16px">
-            <summary><h2>工具收费设置</h2></summary>
+        </section>
+        <section class="tab-pane" data-pane="entitlements">
+          <div class="panel">
+            <div class="panel-head"><h2>工具收费设置</h2></div>
             <div class="toolbar-row" style="margin-top:12px">
               <input id="entSearchInput" class="input input-sm" style="width:200px" placeholder="搜索工具" />
               <select id="entTierSelect" class="input input-sm" style="width:130px">
@@ -248,7 +257,7 @@
                 <tbody id="entRulesBody"></tbody>
               </table>
             </div>
-          </details>
+          </div>
         </section>
 
         <!-- 用户沟通 -->
@@ -507,30 +516,26 @@
 
         <!-- 支付与登录 -->
         <section class="tab-pane" data-pane="media">
-          <div class="panel" style="margin-bottom:18px">
-            <div class="panel-head"><h2>音乐与影视渠道</h2><span class="muted" id="channelSummary">加载中…</span></div>
-            <p>仅管理员可见。按顺序填写，留空恢复默认。下方的脚本发布和影视代理独立配置。</p>
-            <div class="field"><label for="siteMusicSources">洛雪音乐 · 已安装音源 ID（逗号分隔）</label>
-            <input class="input" id="siteMusicSources" placeholder="flower,lx" spellcheck="false"></div>
-            <div class="field"><label for="siteFilmSources">花花影视 · CMS 片源（JSON，按优先顺序）</label>
-            <textarea id="siteFilmSources" class="input" rows="10" style="height:auto;line-height:1.6" spellcheck="false"></textarea></div>
-            <button type="button" id="saveChannels" class="btn btn-primary" disabled>保存渠道</button>
-          </div>
-          <div class="panel">
-            <div class="panel-head"><h2>洛雪音乐</h2><span class="muted" id="musicInfo"></span></div>
-            <p>上传可信的洛雪 .js 音源脚本，最大 4 MB。新版客户端登录后同步，重启洛雪生效。请勿在脚本中包含私密凭证。</p>
-            <div class="field"><label for="musicFile">替换脚本</label><input class="input" type="file" id="musicFile" accept=".js"></div>
-            <button class="btn btn-primary" id="musicSave">发布脚本</button>
-            <button class="btn btn-ghost" id="musicClear">恢复默认</button>
-          </div>
-          <div class="panel" style="margin-top:18px">
-            <div class="panel-head"><h2>花花影视</h2><span class="muted" id="filmInfo"></span></div>
-            <div class="field"><label for="filmURLs">CMS 视频接口（JSON 格式）</label>
-              <textarea class="input" id="filmURLs" rows="6" style="height:auto;line-height:1.8" placeholder="https://example.com/api.php/provide/vod/" spellcheck="false"></textarea>
+          <form id="channelsForm" autocomplete="off">
+            <div class="panel channel-panel">
+              <div class="panel-head"><h2>洛雪音乐 <small id="musicCount"></small></h2>
+                <button type="button" class="btn btn-ghost" id="addMusic">＋ 新增音源</button>
+              </div>
+              <p class="muted">从播放器已安装的音源中选择。保存后，退出并重新打开洛雪即可应用。</p>
+              <div id="musicRows"></div>
             </div>
-            <p>每行一个 HTTPS 地址，最多 20 个。按顺序使用，留空恢复本机默认。接口地址仅管理员可见。</p>
-            <button class="btn btn-primary" id="filmSave" disabled>保存影视接口</button>
-          </div>
+            <div class="panel channel-panel">
+              <div class="panel-head"><h2>花花影视 <small id="filmCount"></small></h2>
+                <button type="button" class="btn btn-ghost" id="addFilm">＋ 新增片源</button>
+              </div>
+              <p class="muted">按优先顺序填写 CMS 接口，客户端只显示线路编号。</p>
+              <div id="filmRows"></div>
+            </div>
+            <div class="channel-actions"><span class="muted" id="channelSummary" role="status">加载中…</span>
+              <button type="button" class="btn btn-ghost" id="resetChannels">撤销修改</button>
+              <button type="submit" class="btn btn-primary" id="saveChannels" disabled>保存渠道</button>
+            </div>
+          </form>
         </section>
         <section class="tab-pane" data-pane="payments">
           <div class="panel">
@@ -572,6 +577,6 @@
 
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <script src="app.js?v=channels-1"></script>
+  <script src="app.js?v=rows-3"></script>
 </body>
 </html>

@@ -3759,7 +3759,7 @@ func isPublicRoute(path string) bool {
 		// M11 usportal endpoints: public auth/QR/SMS/catalog/site-info routes remain open,
 		// while protected endpoints (/me, /pay/create, /pay/order*, /device/status, /admin/*)
 		// enforce strict Bearer/Cookie JWT & admin role checks directly inside usportal.
-		"/api/v1/media/catalog", "/api/v1/media/film", "/api/v1/portal/admin/media",
+		"/api/v1/media/channels", "/api/v1/media/catalog", "/api/v1/media/film", "/api/v1/portal/admin/media",
 		"/api/v1/portal/email/send", "/api/v1/portal/admin/email-config",
 		"/api/v1/portal/sms/send",
 		"/api/v1/portal/auth/register",

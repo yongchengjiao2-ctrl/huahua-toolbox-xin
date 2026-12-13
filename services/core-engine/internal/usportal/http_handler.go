@@ -98,6 +98,27 @@ func NewService(cfg Config) (*Service, error) {
 		_ = store.Close()
 		return nil, err
 	}
+	// Migrate only the previous factory lists, leaving administrator edits untouched.
+	if cfg.Mode == "server" {
+		ctx := context.Background()
+		current, err := svc.store.GetSiteConfig(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if current != nil && current.ChannelVersion == 0 {
+			defaults := DefaultSiteConfig(svc.now())
+			if current.MusicSources == "flower,lx" {
+				current.MusicSources = defaults.MusicSources
+			}
+			if current.FilmSources == `[{"Name":"[采] 电影天堂","Url":"http://dyttzyw.com/api.php/provide/vod/","Kind":"cms"},{"Name":"非凡资源","Url":"https://ffzy5.tv/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源","Url":"https://360zy.com/api.php/provide/vod/","Kind":"cms"},{"Name":"暴风资源","Url":"https://bfzyapi.com/api.php/provide/vod/","Kind":"cms"},{"Name":"360资源 · 东篱线路","Url":"https://360zy.com/api.php/seaxml/vod/","Kind":"cms"},{"Name":"柚子资源 · 俊于线路","Url":"https://api.yzzy-api.com/inc/api.php","Kind":"cms-xml"}]` {
+				current.FilmSources = defaults.FilmSources
+			}
+			current.ChannelVersion = 1
+			if err := svc.store.SaveSiteConfig(ctx, current); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return svc, nil
 }
 
@@ -247,6 +268,7 @@ func (s *Service) enrichAuthResponseWithBridge(ctx context.Context, u *PortalUse
 // Designed for 2-line integration in cmd/core-engine/main.go with zero conflict with existing routes.
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/portal/admin/media", s.handleMediaAdmin)
+	mux.HandleFunc("/api/v1/media/channels", s.handleChannels)
 	mux.HandleFunc("/api/v1/media/catalog", s.handleFilm)
 	mux.HandleFunc("/api/v1/media/film", s.handleFilm)
 	mux.HandleFunc("/api/v1/media/music", s.handleMusicFile)
@@ -1604,6 +1626,12 @@ func (s *Service) handlePublicSiteInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	origin := s.resolvePublicOrigin(r)
 	cfg, _ := s.store.GetSiteConfig(r.Context())
+	// 6.9.9 HttpWebRequest uses site-info with no browser headers.
+	view := cfg.PublicView()
+	w.Header().Set("Cache-Control", "no-store")
+	if r.UserAgent() == "" && r.Header.Get("Accept") == "" && r.Header.Get("X-Forwarded-Proto") == "https" && view != nil {
+		view.FilmSources, view.MusicSources = s.playerChannels(r)
+	}
 	gg := s.effectiveGoogleConfig(origin)
 	googleClientID := ""
 	if gg.Enabled && gg.Configured {
@@ -1611,7 +1639,7 @@ func (s *Service) handlePublicSiteInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                true,
-		"siteConfig":        cfg.PublicView(),
+		"siteConfig":        view,
 		"mode":              s.cfg.Mode,
 		"emailConfigured":   s.EmailReady(),
 		"googleEnabled":     gg.Enabled && gg.Configured,
@@ -1727,16 +1755,19 @@ func (s *Service) handleAdminSiteConfig(w http.ResponseWriter, r *http.Request) 
 				writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "影视源需要 1–100 条 JSON 记录", nil))
 				return
 			}
+			seenURLs := map[string]bool{}
 			for index := range rows {
 				row := &rows[index]
 				if row.Kind == "" {
 					row.Kind = "cms"
 				}
+				row.Url = strings.TrimSpace(row.Url)
 				address, err := url.Parse(row.Url)
-				if err != nil || address.Hostname() == "" || address.User != nil || (address.Scheme != "https" && address.Scheme != "http") || strings.TrimSpace(row.Name) == "" || (row.Kind != "cms" && row.Kind != "cms-xml") {
+				if err != nil || address.Hostname() == "" || address.User != nil || address.Fragment != "" || (address.Port() != "" && !(address.Scheme == "https" && address.Port() == "443")) || seenURLs[row.Url] || len(row.Name) > 160 || (address.Scheme != "https" && address.Scheme != "http") || strings.TrimSpace(row.Name) == "" || (row.Kind != "cms" && row.Kind != "cms-xml") {
 					writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "影视源名称、地址或类型不正确", nil))
 					return
 				}
+				seenURLs[row.Url] = true
 			}
 			data, _ := json.Marshal(rows)
 			raw = string(data)
@@ -2040,6 +2071,7 @@ func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var req struct {
+		Kind     string `json:"kind"`
 		UserID   string `json:"userId"`
 		Username string `json:"username"`
 		Points   int64  `json:"points"`
@@ -2064,7 +2096,29 @@ func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Requ
 		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, "请指定目标用户 userId 或 username", nil))
 		return
 	}
-	st, err := s.cfg.Membership.AdminGrantUserCredits(targetID, req.Points, req.BonusFen, req.Note, adminUser.Username)
+	var st *membership.UserMembershipState
+	target, found := s.cfg.Auth.FindUser(targetID)
+	if !found || target == nil {
+		writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "用户不存在", nil))
+		return
+	}
+	switch req.Kind {
+	case "month":
+		if req.Points != 0 || req.BonusFen != 0 {
+			writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "会员不能与积分或金额同时发放", nil))
+			return
+		}
+		st, err = s.cfg.Membership.AdminGiftMonth(target.ID, req.Note, adminUser.Username, target.CreatedAt)
+	case "points", "":
+		if req.Points > 100000000 || (req.Kind == "points" && req.BonusFen != 0) {
+			writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "积分发放参数无效", nil))
+			return
+		}
+		st, err = s.cfg.Membership.AdminGrantUserCredits(target.ID, req.Points, req.BonusFen, req.Note, adminUser.Username)
+	default:
+		writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "发放类型无效", nil))
+		return
+	}
 	if err != nil {
 		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, err.Error(), nil))
 		return

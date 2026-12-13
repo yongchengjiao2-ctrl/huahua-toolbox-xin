@@ -180,6 +180,16 @@ func TestUnifiedBillingStatementAndBonusAdmin(t *testing.T) {
 		t.Fatalf("admin grant failed: %d %s", grantRec.Code, grantRec.Body.String())
 	}
 
+	for _, kind := range []string{"month", "points"} {
+		payload := map[string]any{"kind": kind, "userId": userReg.User.ID}
+		if kind == "points" {
+			payload["points"] = 10
+		}
+		rec := doJSONReq(t, h.mux, http.MethodPost, "/api/v1/portal/admin/membership/grant", adminLogin.AccessToken, payload)
+		if rec.Code != 200 {
+			t.Fatalf("failed %s: %d", kind, rec.Code)
+		}
+	}
 	// 7. Fetch unified Web + Desktop App billing statement
 	stmtRec := doJSONReq(t, h.mux, http.MethodGet, "/api/v1/portal/billing/statement", userReg.AccessToken, nil)
 	if stmtRec.Code != http.StatusOK {
