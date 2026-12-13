@@ -45,6 +45,7 @@ export interface Track { id: string; kind: TrackKind; name: string; main?: boole
 export interface Marker { id: string; atUs: number; label?: string; color?: string }
 export interface Project {
   id: string; name: string; ratio: string; width: number; height: number; fps: number; cover?: string; rev: number;
+  script?: string; template?: string;
   media: Media[]; tracks: Track[]; markers: Marker[]; updatedAt: string;
 }
 export interface ProjectSummary { id: string; name: string; ratio: string; cover?: string; durationUs: number; clipCount: number; updatedAt: string }
@@ -144,3 +145,23 @@ export interface EngineEvent {
   type: string; projectId?: string; rev?: number; actor?: Actor; label?: string; ops?: Op[]; results?: OpResult[]; data?: any; at: number;
 }
 export interface EngineInfo { app: string; version: string; ffmpeg: boolean; mcp: { url: string; token: string; tools: string[] }; activeProjectId: string; settings: Settings; dataDir: string }
+
+/* ---------- 素材分析 / 分镜表（AI 粗剪） ---------- */
+export interface Shot { inUs: number; outUs: number; desc?: string; tags?: string[] }
+export interface SpeechSeg { startUs: number; endUs: number; text: string }
+export interface MediaAnalysis {
+  mediaId: string; status?: "waiting" | "running" | "paused" | "done" | "failed"; stage?: string; progress: number;
+  shots?: Shot[]; speech?: SpeechSeg[]; beats?: number[]; bpm?: number; done?: string[]; skipped?: Record<string, string>;
+  cost: number; error?: string;
+}
+export interface AnalysisState { projectId: string; running: boolean; paused: boolean; cloud: boolean; media: MediaAnalysis[]; cost: number }
+export interface AnalysisEstimate { loggedIn: boolean; shots: number; speechMinutes: number; vision?: AIService; asr?: AIService; cost: number; notes?: string[] }
+export interface SBPick { mediaId: string; inUs: number; outUs: number; score?: number; why?: string }
+export interface SBRow {
+  id: string; text: string; visual?: string; durUs: number; kind: "talk" | "broll"; pick?: SBPick; alts?: SBPick[]; locked?: boolean;
+  voiceMediaId?: string; voiceText?: string; voiceUs?: number;
+}
+export interface Storyboard {
+  projectId: string; template: string; script: string; rows: SBRow[]; voice: boolean; voiceName?: string; captions: boolean; music?: string;
+  status: "draft" | "generating" | "done"; planId?: string; cost: number; notes?: string[]; updatedAt?: string;
+}

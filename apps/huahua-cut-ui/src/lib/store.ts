@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, eventsUrl } from "./api";
-import type { AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
+import type { AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { CURSOR_COLORS, US } from "./util";
 
 export type LeftTab = "media" | "audio" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
@@ -53,6 +53,12 @@ interface State {
   /** 设置中心：打开时为当前分类 */
   settingsTab: string | null;
   openSettings(tab?: string | null): void;
+  /** AI 粗剪（分镜表）面板 */
+  storyboardOpen: boolean;
+  setStoryboardOpen(v: boolean): void;
+  analysis?: AnalysisState;
+  storyboard?: Storyboard;
+  sbStage: string;
   /** 新建向导：打开时为初始模式 */
   wizard: null | "create" | "ai";
   setWizard(v: null | "create" | "ai"): void;
@@ -161,6 +167,9 @@ export const useCut = create<State>((set, get) => ({
   openSettings: (tab = "general") => set({ settingsTab: tab }),
   wizard: null,
   setWizard: (v) => set({ wizard: v }),
+  storyboardOpen: false,
+  setStoryboardOpen: (v) => set({ storyboardOpen: v }),
+  sbStage: "",
 
   async boot() {
     const [info, catalog] = await Promise.all([api.info(), api.catalog().catch(() => undefined)]);
@@ -185,6 +194,7 @@ export const useCut = create<State>((set, get) => ({
   },
 
   goHome() {
+    set({ storyboardOpen: false });
     set({ view: "home", playing: false, selection: [] });
     get().refreshProjects();
   },
@@ -203,7 +213,10 @@ export const useCut = create<State>((set, get) => ({
     ]);
     const others = Object.fromEntries(Object.entries(get().tasks).filter(([, t]) => t.projectId !== id));
     for (const t of tasks.tasks) others[t.id] = t;
-    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: 0, playing: false, plans: plans.plans, cursors: {}, tasks: others });
+    set({ view: "editor", project: r.project, history: r.history, selection: [], playheadUs: 0, playing: false, plans: plans.plans, cursors: {}, tasks: others, analysis: undefined, storyboard: undefined, sbStage: "" });
+    Promise.all([api.analysis(id), api.storyboard(id)])
+      .then(([analysis, storyboard]) => get().project?.id === id && set({ analysis, storyboard }))
+      .catch(() => undefined);
   },
 
   async createProject(o, paths) {
@@ -438,6 +451,15 @@ export const useCut = create<State>((set, get) => ({
         return;
       case "ai.catalog":
         api.catalog().then((catalog) => set({ catalog })).catch(() => undefined);
+        return;
+      case "analysis":
+        if (cur && ev.projectId === cur.id) set({ analysis: ev.data as AnalysisState });
+        return;
+      case "storyboard":
+        if (cur && ev.projectId === cur.id) set({ storyboard: ev.data as Storyboard, sbStage: (ev.data as Storyboard).status === "generating" ? st.sbStage : "" });
+        return;
+      case "storyboard.progress":
+        if (cur && ev.projectId === cur.id) set({ sbStage: ev.data?.stage || "" });
         return;
       case "plan": {
         const plan = ev.data as EditPlan;

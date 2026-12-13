@@ -124,7 +124,8 @@ export function NewWizard() {
     try {
       await createProject({ name: name.trim(), ratio, shortSide: side, fps, script: script.trim(), template }, paths);
       setWizard(null);
-      if (mode === "ai") toast("草稿已建好，素材和剧本都在。按剧本自动粗剪下一版上线，现在可以先手动剪或让 MCP 编程工具来剪", "info");
+      // 有剧本就直接进分镜表：素材分析 → 拆分剧本 → 匹配 → 生成粗剪
+      if (script.trim()) useCut.getState().setStoryboardOpen(true);
     } catch (err: any) {
       toast(err.message || String(err), "err");
     } finally {

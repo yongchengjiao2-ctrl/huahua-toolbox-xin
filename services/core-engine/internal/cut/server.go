@@ -1,6 +1,7 @@
 package cut
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"huahua-toolbox/core-engine/internal/timeline"
 )
@@ -226,6 +228,90 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		writeJSON(w, 200, d)
+	})
+	// ---- 素材分析 / 分镜表（AI 粗剪） ----
+	api("GET /api/cut/projects/{id}/analysis", func(w http.ResponseWriter, r *http.Request) {
+		st, err := s.E.Analysis(r.PathValue("id"))
+		reply(w, st, err)
+	})
+	api("POST /api/cut/projects/{id}/analysis/estimate", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			MediaIDs []string `json:"mediaIds"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		est, err := s.E.EstimateAnalysis(r.PathValue("id"), a.MediaIDs)
+		reply(w, est, err)
+	})
+	api("POST /api/cut/projects/{id}/analysis", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			MediaIDs []string `json:"mediaIds"`
+			Cloud    bool     `json:"cloud"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		st, err := s.E.StartAnalysis(r.PathValue("id"), a.MediaIDs, a.Cloud)
+		reply(w, st, err)
+	})
+	api("POST /api/cut/projects/{id}/analysis/pause", func(w http.ResponseWriter, r *http.Request) {
+		st, err := s.E.PauseAnalysis(r.PathValue("id"))
+		reply(w, st, err)
+	})
+	api("POST /api/cut/projects/{id}/analysis/resume", func(w http.ResponseWriter, r *http.Request) {
+		st, err := s.E.ResumeAnalysis(r.PathValue("id"))
+		reply(w, st, err)
+	})
+	api("GET /api/cut/projects/{id}/storyboard", func(w http.ResponseWriter, r *http.Request) {
+		sb, err := s.E.GetStoryboard(r.PathValue("id"))
+		reply(w, sb, err)
+	})
+	api("PUT /api/cut/projects/{id}/storyboard", func(w http.ResponseWriter, r *http.Request) {
+		var sb Storyboard
+		if !readJSON(w, r, &sb) {
+			return
+		}
+		out, err := s.E.SaveStoryboard(r.PathValue("id"), &sb)
+		reply(w, out, err)
+	})
+	api("POST /api/cut/projects/{id}/storyboard/build", func(w http.ResponseWriter, r *http.Request) {
+		var o BuildOptions
+		if !readJSON(w, r, &o) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		sb, err := s.E.BuildStoryboard(ctx, r.PathValue("id"), o)
+		reply(w, sb, err)
+	})
+	api("POST /api/cut/projects/{id}/storyboard/match", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			RowIDs []string `json:"rowIds"`
+			UseAI  bool     `json:"useAI"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		sb, err := s.E.RematchStoryboard(ctx, r.PathValue("id"), a.RowIDs, a.UseAI)
+		reply(w, sb, err)
+	})
+	api("POST /api/cut/projects/{id}/storyboard/generate", func(w http.ResponseWriter, r *http.Request) {
+		var o GenerateOptions
+		if !readJSON(w, r, &o) {
+			return
+		}
+		// 不跟着请求取消：关掉页面后配音和计划照常完成
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		plan, sb, err := s.E.GenerateRoughCut(ctx, r.PathValue("id"), o)
+		if err != nil {
+			writeJSON(w, 400, map[string]any{"error": err.Error(), "storyboard": sb})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"plan": plan, "storyboard": sb})
 	})
 	api("GET /api/cut/projects/{id}/media/{mid}/thumb", func(w http.ResponseWriter, r *http.Request) {
 		at, _ := strconv.ParseInt(r.URL.Query().Get("t"), 10, 64)

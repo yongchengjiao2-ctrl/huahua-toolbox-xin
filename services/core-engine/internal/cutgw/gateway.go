@@ -4,7 +4,7 @@
 // 端点（前缀 /api/v1/cut）：
 //
 //	GET  /v1/models                   已开通的服务与单价
-//	POST /v1/chat/completions         文案、标题、翻译（支持 stream）
+//	POST /v1/chat/completions         文案、标题、翻译、画面理解（支持 stream；按「张」计价的服务按图片数扣）
 //	POST /v1/images/generations       AI 图片 / 封面
 //	POST /v1/audio/speech             配音
 //	POST /v1/audio/transcriptions     识别字幕（multipart）
@@ -267,7 +267,11 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 	}
 	body["model"] = rt.Model
 	stream, _ := body["stream"].(bool)
-	c, ok := g.reserve(w, uid, team, rt, unitsByChars(rt, utf8.RuneCountInString(text)))
+	units := unitsByChars(rt, utf8.RuneCountInString(text))
+	if rt.Unit == UnitImage { // 画面理解：按发来的图片张数计费
+		units = math.Max(1, float64(messagesImages(msgs)))
+	}
+	c, ok := g.reserve(w, uid, team, rt, units)
 	if !ok {
 		return
 	}
@@ -336,6 +340,22 @@ func messagesText(msgs []any) string {
 		}
 	}
 	return sb.String()
+}
+
+// messagesImages 数 messages 里 image_url 的张数。
+func messagesImages(msgs []any) int {
+	n := 0
+	for _, it := range msgs {
+		m, _ := it.(map[string]any)
+		if c, ok := m["content"].([]any); ok {
+			for _, b := range c {
+				if bm, ok := b.(map[string]any); ok && bm["type"] == "image_url" {
+					n++
+				}
+			}
+		}
+	}
+	return n
 }
 
 func renameModel(b []byte, id string) []byte {
@@ -568,6 +588,7 @@ var capMetas = []capMeta{
 	{"asr", "识别字幕", "captions", "caption", KindTranscription},
 	{"translate", "字幕翻译", "languages", "caption", KindChat},
 	{"cover", "AI 图片", "image", "visual", KindImage},
+	{"vision", "画面理解", "eye", "visual", KindChat},
 }
 
 func defaultCap(kind string) string {

@@ -1,4 +1,4 @@
-import type { AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, MediaDetail, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
+import type { AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, MediaDetail, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
 
 // 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
 const url = new URL(window.location.href);
@@ -38,6 +38,16 @@ export const api = {
   clearCache: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-cache"),
   /** 素材详细信息（ffprobe：编码、帧率、码率、大小、被引用次数） */
   mediaInfo: (pid: string, mid: string) => req<MediaDetail>("GET", `/api/cut/projects/${pid}/media/${mid}/info`),
+  analysis: (pid: string) => req<AnalysisState>("GET", `/api/cut/projects/${pid}/analysis`),
+  analysisEstimate: (pid: string, mediaIds?: string[]) => req<AnalysisEstimate>("POST", `/api/cut/projects/${pid}/analysis/estimate`, { mediaIds }),
+  analyze: (pid: string, cloud: boolean, mediaIds?: string[]) => req<AnalysisState>("POST", `/api/cut/projects/${pid}/analysis`, { cloud, mediaIds }),
+  analysisPause: (pid: string) => req<AnalysisState>("POST", `/api/cut/projects/${pid}/analysis/pause`),
+  analysisResume: (pid: string) => req<AnalysisState>("POST", `/api/cut/projects/${pid}/analysis/resume`),
+  storyboard: (pid: string) => req<Storyboard>("GET", `/api/cut/projects/${pid}/storyboard`),
+  saveStoryboard: (pid: string, sb: Storyboard) => req<Storyboard>("PUT", `/api/cut/projects/${pid}/storyboard`, sb),
+  buildStoryboard: (pid: string, o: { script?: string; template?: string; useAI: boolean }) => req<Storyboard>("POST", `/api/cut/projects/${pid}/storyboard/build`, o),
+  rematch: (pid: string, rowIds: string[] | undefined, useAI: boolean) => req<Storyboard>("POST", `/api/cut/projects/${pid}/storyboard/match`, { rowIds, useAI }),
+  generateRoughCut: (pid: string, cursors?: number) => req<{ plan: EditPlan; storyboard: Storyboard }>("POST", `/api/cut/projects/${pid}/storyboard/generate`, { cursors }),
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
   deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
   open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),

@@ -66,6 +66,13 @@ func (e *Engine) ImportPaths(ctx context.Context, projectID string, actor Actor,
 	if err != nil {
 		return nil, nil, fails, err
 	}
+	if e.AutoAnalyze && actor.Kind != "agent" {
+		ids := make([]string, 0, len(added))
+		for _, m := range added {
+			ids = append(ids, m.ID)
+		}
+		_, _ = e.StartAnalysis(p.ID, ids, false)
+	}
 	if p.Cover == "" {
 		for _, m := range added {
 			if m.Kind == "video" || m.Kind == "image" {

@@ -350,3 +350,37 @@ func TestAdminAndCatalog(t *testing.T) {
 		t.Fatalf("删除后应不可用: %d", resp.StatusCode)
 	}
 }
+
+func TestVisionPerImage(t *testing.T) {
+	e := newEnv(t)
+	rt := Route{ID: "vision.std", Name: "镜头描述", Capability: "vision", Kind: KindChat, Model: "up-vl", Price: 0.05, Unit: UnitImage, Enabled: true,
+		BaseURL: e.up.URL + "/v1", APIKey: upKey}
+	e.admin("PUT", "/admin/routes", rt, 200)
+	start := e.balance()
+	img := map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:image/jpeg;base64,AAAA"}}
+	resp, b := e.post("/v1/chat/completions", "alice", map[string]any{"model": "vision.std", "messages": []any{
+		map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "描述这些截图"}, img, img, img}}}})
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, b)
+	}
+	if e.last["model"] != "up-vl" {
+		t.Fatalf("上游模型: %v", e.last["model"])
+	}
+	if got := e.balance(); !near(start-got, 0.15) {
+		t.Fatalf("3 张应扣 0.15，实扣 %v", start-got)
+	}
+	var cat struct {
+		Capabilities []struct {
+			ID       string
+			Services []struct{ ID string }
+		}
+	}
+	_ = json.Unmarshal(e.admin("GET", "/ai/catalog", nil, 200), &cat)
+	found := false
+	for _, c := range cat.Capabilities {
+		found = found || (c.ID == "vision" && len(c.Services) == 1 && c.Services[0].ID == "vision.std")
+	}
+	if !found {
+		t.Fatalf("目录里没有画面理解: %+v", cat)
+	}
+}

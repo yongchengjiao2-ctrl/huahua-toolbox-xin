@@ -345,6 +345,82 @@ func mcpTools() []mcpTool {
 				return e.AI.Task(a.TaskID)
 			}},
 
+		// ---------- 素材分析 / AI 粗剪 ----------
+		{Name: "analyze_media", Title: "分析素材", Description: "分析素材：镜头分割、节拍（本机，免费）；cloud=true 时再做人声识别（按分钟）和镜头画面描述（按张）扣花花积分。" +
+			"已完成的步骤不重复做。waitMs 可等待到结束。结果用 get_media_analysis 读。",
+			InputSchema: obj(map[string]any{"mediaIds": arr(str("素材 ID"), "不传 = 全部素材"), "cloud": boo("包含云端识别（扣积分）"), "waitMs": intg("最多等待毫秒数，0 = 立即返回"), "projectId": projectIDProp}),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					MediaIDs  []string `json:"mediaIds"`
+					Cloud     bool     `json:"cloud"`
+					WaitMs    int      `json:"waitMs"`
+					ProjectID string   `json:"projectId"`
+				}](args)
+				st, err := e.StartAnalysis(a.ProjectID, a.MediaIDs, a.Cloud)
+				if err != nil || a.WaitMs <= 0 {
+					return st, err
+				}
+				wctx, cancel := context.WithTimeout(ctx, time.Duration(min(a.WaitMs, 600000))*time.Millisecond)
+				defer cancel()
+				st, _ = e.WaitAnalysis(wctx, st.ProjectID)
+				return st, nil
+			}},
+		{Name: "get_media_analysis", Title: "素材分析结果", Description: "读取素材分析结果：shots（镜头入出点、画面描述 desc、关键词 tags）、speech（人声分段与文字）、beats（节拍，微秒）。",
+			InputSchema: obj(map[string]any{"mediaId": str("只看一个素材；不传 = 全部"), "projectId": projectIDProp}),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					MediaID   string `json:"mediaId"`
+					ProjectID string `json:"projectId"`
+				}](args)
+				st, err := e.Analysis(a.ProjectID)
+				if err != nil || a.MediaID == "" {
+					return st, err
+				}
+				for _, m := range st.Media {
+					if m.MediaID == a.MediaID {
+						return m, nil
+					}
+				}
+				return nil, errors.New("素材不存在")
+			}},
+		{Name: "build_storyboard", Title: "生成分镜表", Description: "把剧本拆成分镜段落并为每段匹配素材（口播按台词对齐人声，空镜按画面描述），覆盖原分镜表。" +
+			"script / template 不传用草稿里的；useAI=true 用云端模型分段和匹配（扣积分）。之后可用 update_storyboard 修改，generate_rough_cut 落到时间线。",
+			InputSchema: obj(map[string]any{"script": str("剧本：一行一个镜头，可在【】里写画面提示"), "template": str("talk | sell | vlog | mix | drama | free"), "useAI": boo("用云端模型"), "projectId": projectIDProp}),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					BuildOptions
+					ProjectID string `json:"projectId"`
+				}](args)
+				return e.BuildStoryboard(ctx, a.ProjectID, a.BuildOptions)
+			}},
+		{Name: "get_storyboard", Title: "读取分镜表", Description: "读取分镜表：rows[{id, text 台词, visual 画面要求, durUs, kind talk|broll, pick{mediaId,inUs,outUs}, alts}]、voice（空镜 AI 配音）、captions（字幕）、music（配乐素材）。",
+			InputSchema: obj(map[string]any{"projectId": projectIDProp}),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					ProjectID string `json:"projectId"`
+				}](args)
+				return e.GetStoryboard(a.ProjectID)
+			}},
+		{Name: "update_storyboard", Title: "修改分镜表", Description: "整体替换分镜表（先 get_storyboard，改 rows / voice / captions / music 后传回）。手动换过镜头的行设 locked=true，重新匹配时保留。",
+			InputSchema: obj(map[string]any{"storyboard": anyObj("完整分镜表"), "projectId": projectIDProp}, "storyboard"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					Storyboard Storyboard `json:"storyboard"`
+					ProjectID  string     `json:"projectId"`
+				}](args)
+				return e.SaveStoryboard(a.ProjectID, &a.Storyboard)
+			}},
+		{Name: "generate_rough_cut", Title: "生成粗剪", Description: "按分镜表生成粗剪：需要时先合成空镜旁白配音（扣积分），然后多光标把镜头、配音、配乐、字幕落到时间线（整组一次撤销）。返回剪辑计划，用 get_edit_plan_status 看进度。",
+			InputSchema: obj(map[string]any{"cursors": intg("光标数 1-16，不传用设置"), "projectId": projectIDProp}),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct {
+					GenerateOptions
+					ProjectID string `json:"projectId"`
+				}](args)
+				plan, _, err := e.GenerateRoughCut(ctx, a.ProjectID, a.GenerateOptions)
+				return plan, err
+			}},
+
 		// ---------- 导出 ----------
 		{Name: "export_video", Title: "导出成片", Description: "把草稿当前时间线加入导出队列（之后继续剪辑不影响这次导出）。返回导出任务，用 get_export_status 等待完成，结果里 output 是成片路径。" +
 			"format: mp4 | mov | mp3 | wav | jianying（剪映草稿：output 是草稿文件夹，默认写进剪映草稿目录，剪映重启后在首页可见；不支持的内容列在 warnings）；resolution 为短边：source | 480 | 720 | 1080 | 1440 | 2160；quality: low | standard | high | max；codec: h264 | hevc。",

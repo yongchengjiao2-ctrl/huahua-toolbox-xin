@@ -38,7 +38,7 @@ const (
 type Route struct {
 	ID         string   `json:"id"`         // 也是调用时的 model 名，如 tts.std
 	Name       string   `json:"name"`       // 前端显示名
-	Capability string   `json:"capability"` // 花花剪辑能力：copywrite / title / translate / tts / asr / cover
+	Capability string   `json:"capability"` // 花花剪辑能力：copywrite / title / translate / tts / asr / cover / vision
 	Kind       string   `json:"kind"`
 	BaseURL    string   `json:"baseUrl"` // 第三方 OpenAI 兼容地址，如 https://api.example.com/v1
 	APIKey     string   `json:"apiKey,omitempty"`
@@ -165,7 +165,8 @@ func (s *Store) Resolve(kind, model string) (Route, string, error) {
 	if hit == nil && model == "" {
 		for i := range s.routes {
 			r := &s.routes[i]
-			if r.Kind == kind && r.Enabled && (hit == nil || r.Default) {
+			// 不指定服务时不落到「画面理解」上（它按图片张数计价，只给带图的请求用）
+			if r.Kind == kind && r.Enabled && r.Capability != "vision" && (hit == nil || r.Default) {
 				hit = r
 				if r.Default {
 					break

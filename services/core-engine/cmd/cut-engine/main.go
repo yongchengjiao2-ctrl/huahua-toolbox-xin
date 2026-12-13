@@ -70,6 +70,7 @@ func main() {
 		log.Fatalf("引擎初始化失败: %v", err)
 	}
 	eng.RegisterLocalServices()
+	eng.AutoAnalyze = true
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {

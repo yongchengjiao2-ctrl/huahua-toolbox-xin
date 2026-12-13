@@ -577,6 +577,7 @@ func BuiltinCatalog() *AICatalog {
 			{ID: "upscale", Name: "画质增强", Icon: "scan", Group: "visual", Services: []AIService{def(svc("upscale.2k", "超清 2K", 1, "分钟", "推荐")), svc("upscale.4k", "超清 4K", 2, "分钟", "高清")}},
 			{ID: "matting", Name: "智能抠像", Icon: "user-round", Group: "visual", Services: []AIService{def(svc("matting.std", "人像抠像", 0.5, "分钟", "推荐"))}},
 			{ID: "desub", Name: "去字幕", Icon: "eraser", Group: "visual", Services: []AIService{def(svc("desub.std", "去字幕", 1, "分钟", "推荐"))}},
+			{ID: "vision", Name: "画面理解", Icon: "eye", Group: "visual", Services: []AIService{def(svc("vision.std", "镜头描述", 0.05, "张", "推荐"))}},
 			{ID: "cover", Name: "封面", Icon: "image", Group: "visual", Services: []AIService{def(svc("cover.std", "AI 封面", 0.5, "张", "推荐"))}},
 		},
 	}

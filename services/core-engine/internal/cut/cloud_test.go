@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -42,6 +43,20 @@ func fakeUpstream(t *testing.T, calls *int32) *httptest.Server {
 			_ = json.Unmarshal(body, &a)
 			user := a.Messages[len(a.Messages)-1].Content
 			out := "生成：" + user
+			sys := a.Messages[0].Content
+			switch {
+			case strings.Contains(sys, "视频剪辑助理"): // 画面理解：按图片张数回描述，依次循环
+				var items []string
+				for i := 1; i <= strings.Count(s, `"type":"image_url"`); i++ {
+					d := fakeShotDescs[int(atomic.AddInt32(&fakeShotSeq, 1)-1)%len(fakeShotDescs)]
+					items = append(items, fmt.Sprintf(`{"i":%d,"desc":%q,"tags":["%s"]}`, i, d[0], d[1]))
+				}
+				out = "```json\n[" + strings.Join(items, ",") + "]\n```"
+			case strings.Contains(sys, "分镜师"):
+				out = `[{"text":"今天带你逛遍老城区","visual":"老城区街道全景","sec":3},{"text":"先来这家开了三十年的面馆","visual":"面馆门口招牌","sec":3},{"text":"汤是熬了一整夜的骨头汤","visual":"汤锅特写","sec":3}]`
+			case strings.Contains(sys, "视频剪辑师"):
+				out = `好的：[{"row":1,"best":"S1","alts":["S2"]},{"row":2,"best":"S2","alts":["S3"]},{"row":3,"best":"S3","alts":["S1"]}]`
+			}
 			if strings.Contains(a.Messages[0].Content, "字幕翻译") {
 				var lines []string
 				for _, l := range strings.Split(strings.TrimSpace(user), "\n") {
@@ -69,6 +84,9 @@ func fakeUpstream(t *testing.T, calls *int32) *httptest.Server {
 	t.Cleanup(srv.Close)
 	return srv
 }
+
+var fakeShotSeq int32
+var fakeShotDescs = [][2]string{{"老城区街道全景，行人走过", "街道"}, {"面馆门口，招牌特写", "面馆"}, {"汤锅特写，热气腾腾", "汤锅"}}
 
 func testWAV(secs float64) []byte {
 	const rate = 16000
@@ -123,6 +141,7 @@ func newCloudEnv(t *testing.T) *cloudEnv {
 		{ID: "tts.std", Name: "情感配音", Capability: "tts", Kind: cutgw.KindSpeech, Price: 1, Unit: cutgw.UnitKChars},
 		{ID: "asr.pro", Name: "精准识别", Capability: "asr", Kind: cutgw.KindTranscription, Price: 0.3, Unit: cutgw.UnitMinute},
 		{ID: "cover.std", Name: "AI 图片", Capability: "cover", Kind: cutgw.KindImage, Price: 0.5, Unit: cutgw.UnitImage},
+		{ID: "vision.std", Name: "镜头描述", Capability: "vision", Kind: cutgw.KindChat, Price: 0.05, Unit: cutgw.UnitImage},
 	} {
 		rt.BaseURL, rt.APIKey, rt.Model, rt.Enabled = up.URL+"/v1", "sk-x", "m", true
 		if _, err := st.Upsert(rt); err != nil {

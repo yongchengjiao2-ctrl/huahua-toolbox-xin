@@ -49,6 +49,10 @@ type Engine struct {
 	Skills   *Skills
 	capsMu   sync.Mutex
 	ffcaps   *ffCaps
+	// AutoAnalyze：导入素材后自动跑本机分析（镜头、节拍）。桌面版开启，测试里默认关闭。
+	AutoAnalyze bool
+	anOnce      sync.Once
+	analysis    *analyzer
 }
 
 type Settings struct {

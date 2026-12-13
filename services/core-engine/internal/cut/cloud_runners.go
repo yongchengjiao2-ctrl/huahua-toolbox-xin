@@ -36,6 +36,7 @@ func registerCloudRunners(h *AIHub) {
 	h.cloudRun["asr"] = runASR
 	h.cloudRun["translate"] = runTranslate
 	h.cloudRun["cover"] = runImage
+	h.cloudRun["vision"] = runVisionTask
 }
 
 func (r *cloudRun) project() (*Project, error) { return r.h.e.GetProject(r.task.ProjectID) }

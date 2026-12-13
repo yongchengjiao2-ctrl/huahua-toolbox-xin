@@ -1,4 +1,4 @@
-import { Bot, ChevronLeft, Download, Redo2, Settings2, Undo2 } from "lucide-react";
+import { Bot, ChevronLeft, Download, Redo2, Settings2, Undo2, Clapperboard } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { burst, Logo, TitleBar } from "@/fx/fx";
 import { useCut } from "@/lib/store";
@@ -6,6 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import { US } from "@/lib/util";
 import { AgentPanel } from "./AgentPanel";
 import { ExportModal } from "./ExportModal";
+import { StoryboardPanel } from "./Storyboard";
 import { ExportQueue } from "./ExportQueue";
 import { Inspector } from "./Inspector";
 import { Library, Rail } from "./Library";
@@ -54,7 +55,7 @@ export function Editor() {
   // 只订阅外壳需要的字段：播放时播放头每帧变化，不让整个剪辑台跟着重渲染
   const s = useCut(
     useShallow((x) => ({
-      project: x.project, history: x.history, plans: x.plans, clients: x.clients, agentOpen: x.agentOpen,
+      project: x.project, history: x.history, plans: x.plans, clients: x.clients, agentOpen: x.agentOpen, storyboardOpen: x.storyboardOpen, setStoryboardOpen: x.setStoryboardOpen,
       apply: x.apply, undo: x.undo, redo: x.redo, goHome: x.goHome, setAgentOpen: x.setAgentOpen,
     })),
   );
@@ -151,6 +152,9 @@ export function Editor() {
           ))}
         </div>
         <button className="btn ghost icon" title="设置" onClick={() => useCut.getState().openSettings()}><Settings2 /></button>
+        <button className={`btn ${s.storyboardOpen ? "on" : ""}`} title="按剧本匹配素材，生成粗剪" onClick={() => s.setStoryboardOpen(true)}>
+          <Clapperboard /> AI 粗剪
+        </button>
         <button className={`btn ${s.agentOpen ? "on" : ""}`} onClick={() => s.setAgentOpen(!s.agentOpen)}>
           <Bot /> Agent {pendingPlans > 0 && <span className="chip hot">{pendingPlans}</span>}
         </button>
@@ -195,6 +199,7 @@ export function Editor() {
       <Splitter dir="h" onDrag={(d) => setTlH(Math.min(window.innerHeight - 260, Math.max(170, tlH - d)))} />
       <Timeline />
       {exporting && <ExportModal onClose={() => setExporting(false)} />}
+      {s.storyboardOpen && <StoryboardPanel />}
     </div>
   );
 }
