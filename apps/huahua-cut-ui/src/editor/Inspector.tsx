@@ -30,11 +30,58 @@ function Slider({ label, value, min, max, step = 0.01, fmt, onCommit, extra, res
       <label>
         {label}
         {extra}
-        <em title="双击复位" onDoubleClick={() => def !== value && onCommit(def)}>{fmt ? fmt(v) : v.toFixed(2)}</em>
+        <NumBox v={v} min={min} max={max} step={step} fmt={fmt} onReset={() => def !== value && onCommit(def)} onCommit={(n) => { setV(n); n !== value && onCommit(n); }} />
       </label>
       <input type="range" min={min} max={max} step={step} value={v} style={{ "--fill": `${fill}%` } as React.CSSProperties}
         onChange={(e) => setV(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} />
     </div>
+  );
+}
+
+const numOf = (t: string) => parseFloat(t.replace(/[^\d.+-]/g, "")) || 0;
+
+/** 滑块旁的数值：点进去直接输入数字（单位和显示一致：% / 秒 / 度…），回车或离开生效，Esc 取消，双击复位 */
+function NumBox({ v, min, max, step, fmt, onCommit, onReset }: {
+  v: number; min: number; max: number; step: number; fmt?: (v: number) => string; onCommit: (v: number) => void; onReset: () => void;
+}) {
+  const show = (x: number) => (fmt ? fmt(x) : x.toFixed(2));
+  // 显示值和真实值是线性关系（百分比 ×100、秒 ×1、字号 ×1000…），用两端推出换算
+  const k = (numOf(show(max)) - numOf(show(min))) / (max - min) || 1;
+  const off = numOf(show(min)) - k * min;
+  const unit = show(v).replace(/^[\s+-]*[\d.]+/, "");
+  const [edit, setEdit] = useState<string | null>(null);
+  const done = () => {
+    if (edit === null) return;
+    const n = parseFloat(edit);
+    setEdit(null);
+    if (!Number.isFinite(n)) return;
+    let x = (n - off) / k;
+    x = Math.round(x / step) * step;
+    onCommit(Math.min(max, Math.max(min, +x.toFixed(6))));
+  };
+  return (
+    <span className="numbox" title="直接输入数字，双击复位">
+      <input
+        value={edit ?? String(numOf(show(v)))}
+        inputMode="decimal"
+        onFocus={(e) => { setEdit(String(numOf(show(v)))); requestAnimationFrame(() => e.target.select()); }}
+        onChange={(e) => setEdit(e.target.value)}
+        onBlur={done}
+        onDoubleClick={onReset}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          if (e.key === "Escape") { setEdit(null); (e.target as HTMLInputElement).blur(); }
+          if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            e.preventDefault();
+            const d = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1);
+            onCommit(Math.min(max, Math.max(min, +(v + d * step).toFixed(6))));
+            setEdit(null);
+          }
+        }}
+      />
+      {unit && <i>{unit}</i>}
+    </span>
   );
 }
 
@@ -595,7 +642,7 @@ function ProjectInfo() {
       <Section title="草稿">
         <div className="kv-list">
           <div className="kv"><span>名称</span><b>{p.name}</b></div>
-          <div className="kv"><span>画幅</span><b>{p.ratio} · {p.width}×{p.height}</b></div>
+          <div className="kv"><span>画幅</span><b>{p.ratio === "original" ? "原始" : p.ratio} · {p.width}×{p.height}</b></div>
           <div className="kv"><span>帧率</span><b>{p.fps} fps</b></div>
           <div className="kv"><span>素材 / 片段</span><b>{p.media.length} / {clips}</b></div>
         </div>

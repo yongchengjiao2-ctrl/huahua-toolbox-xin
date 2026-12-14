@@ -99,6 +99,9 @@ type AIHub struct {
 	CloudURL    string                 // 云端网关地址
 	CloudTok    string                 // 花花账号令牌
 	cloudUser   *CloudUser
+	toolboxUser *CloudUser // 工具箱同步过来的用户（本机模式下没有云端令牌时用于显示）
+	synced      bool       // 本次运行收到过工具箱同步
+	syncErr     string
 	balance     *float64
 	fetching    bool
 	seq         int64
@@ -202,6 +205,15 @@ func (h *AIHub) fetchCloud() (*AICatalog, error) {
 
 // mergeCatalog：云端开通的服务替换同一能力里内置的云端占位服务；本机和 Skill 服务保留。
 // 云端目录里没有的占位服务标为「未开通」。
+// hasRunner：引擎里有对应实现的云端能力（后台多配了别的也不显示，免得出现点了没反应的卡片）
+func hasRunner(capID string) bool {
+	switch capID {
+	case "agent", "copywrite", "title", "tts", "asr", "translate", "cover", "vision":
+		return true
+	}
+	return false
+}
+
 func mergeCatalog(base, cloud *AICatalog) *AICatalog {
 	byCap := map[string][]AIService{}
 	order := []AICapability{}
@@ -243,7 +255,7 @@ func mergeCatalog(base, cloud *AICatalog) *AICatalog {
 		c.Services = keep
 	}
 	for _, c := range order {
-		if !seen[c.ID] {
+		if !seen[c.ID] && hasRunner(c.ID) {
 			c.Services = byCap[c.ID]
 			base.Capabilities = append(base.Capabilities, c)
 		}
@@ -536,50 +548,48 @@ func skill(id, name, skillName, prompt string) AIService {
 	return AIService{ID: id, Name: name, Skill: skillName, Prompt: prompt, Tags: []string{"Agent"}}
 }
 
-// BuiltinCatalog 是没有云端时的默认目录（与 AIYOUMOVIE 能力对齐，并加入花花已有能力；不含文生视频 / 图生视频）。
+// BuiltinCatalog 是没有云端时的默认目录。只列真正有实现的能力：
+//   - 本机（免费，引擎里直接跑 FFmpeg）：去停顿、镜头分割、音乐卡点、降噪、响度统一、推拉运镜、LUT 调色
+//   - 云端（按次扣积分，具体模型由后台「花花剪辑 AI 路由」配置；后台没配的显示「未开通」）：
+//     文案、标题、配音、识别字幕、字幕翻译、AI 封面、画面理解；对话改片 / AI 粗剪在右侧 AI 对话里
+//
+// 以前目录里还有配乐、音效、高光、横转竖、画质增强、抠像、去字幕、文稿匹配等，后面没有实现（或只是复制一段指令给外部编程工具），已经去掉；
+// 配乐和音效改为左侧「音乐音效」（工具箱音乐音效库 + 洛雪音乐）。
 func BuiltinCatalog() *AICatalog {
 	return &AICatalog{
-		Version: "builtin-1",
+		Version: "builtin-2",
 		Source:  "builtin",
 		Groups: []AIGroup{
-			{"agent", "Agent"}, {"voice", "声音"}, {"caption", "字幕"}, {"edit", "剪辑"}, {"visual", "画面"},
+			{"agent", "文案"}, {"voice", "声音"}, {"caption", "字幕"}, {"edit", "剪辑"}, {"visual", "画面"}, {"roughcut", "AI 粗剪"},
 		},
 		Capabilities: []AICapability{
-			// 对话改片：剪辑台右侧的内置对话，模型读时间线、出修改计划，用户点「应用」后多光标执行。每轮对话按次扣
+			// 对话改片：剪辑台右侧的 AI 对话（不在左侧 AI 栏显示），每轮按次扣
 			{ID: "agent", Name: "对话改片", Icon: "bot", Group: "agent", Services: []AIService{
 				def(svc("agent.pro", "花花大脑", 1, "次", "推荐")), svc("agent.fast", "花花大脑 极速", 0.3, "次", "快"),
 			}},
 			{ID: "copywrite", Name: "文案", Icon: "pen-line", Group: "agent", Services: []AIService{def(svc("copy.std", "爆款文案", 0.5, "次", "推荐"))}},
 			{ID: "title", Name: "标题", Icon: "heading", Group: "agent", Services: []AIService{def(svc("title.std", "标题生成", 0.2, "次"))}},
 
-			{ID: "tts", Name: "配音", Icon: "mic", Group: "voice", Services: []AIService{
-				def(skill("tts.skill", "Agent 配音", "huahua-cut", "通过花花剪辑 MCP 为当前草稿配音并生成同步字幕（先 list_skills / get_skill 读取剪辑方法）。文案：\n")), svc("tts.emotion", "情感配音", 1, "千字", "推荐"), svc("tts.multi", "多角色配音", 1.5, "千字"), svc("tts.clone", "声音复刻", 5, "次", "高清"),
-			}},
-			{ID: "bgm", Name: "配乐", Icon: "music", Group: "voice", Services: []AIService{def(local("bgm.library", "音乐库", "免费")), svc("bgm.recommend", "智能配乐", 0.2, "次", "推荐")}},
-			{ID: "sfx", Name: "音效", Icon: "audio-waveform", Group: "voice", Services: []AIService{def(local("sfx.library", "音效库", "免费"))}},
+			{ID: "tts", Name: "配音", Icon: "mic", Group: "voice", Services: []AIService{def(svc("tts.emotion", "情感配音", 1, "千字", "推荐")), svc("tts.multi", "多角色配音", 1.5, "千字")}},
 			{ID: "loudness", Name: "响度统一", Icon: "gauge", Group: "voice", Services: []AIService{def(local("loudness.local", "响度统一", "免费"))}},
-			{ID: "denoise", Name: "人声降噪", Icon: "ear", Group: "voice", Services: []AIService{def(local("denoise.local", "降噪", "免费")), svc("denoise.pro", "人声分离", 0.5, "分钟", "高清")}},
+			{ID: "denoise", Name: "人声降噪", Icon: "ear", Group: "voice", Services: []AIService{def(local("denoise.local", "降噪", "免费"))}},
 
-			{ID: "asr", Name: "识别字幕", Icon: "captions", Group: "caption", Services: []AIService{
-				def(skill("asr.skill", "Agent 识别", "huahua-cut", "通过花花剪辑 MCP 识别当前草稿的人声并生成字幕（先 list_skills / get_skill 读取剪辑方法）。")), svc("asr.pro", "精准识别", 0.3, "分钟", "推荐"),
-			}},
-			{ID: "align", Name: "文稿匹配", Icon: "text-search", Group: "caption", Services: []AIService{def(skill("align.skill", "Agent 匹配", "huahua-cut", "通过花花剪辑 MCP 把下面的文稿按人声匹配成当前草稿的字幕（先 list_skills / get_skill 读取剪辑方法）。文稿：\n")), svc("align.pro", "精准匹配", 0.2, "分钟")}},
+			{ID: "asr", Name: "识别字幕", Icon: "captions", Group: "caption", Services: []AIService{def(svc("asr.pro", "精准识别", 0.3, "分钟", "推荐"))}},
 			{ID: "translate", Name: "字幕翻译", Icon: "languages", Group: "caption", Services: []AIService{def(svc("translate.std", "多语翻译", 0.2, "千字", "推荐"))}},
 
-			{ID: "autocut", Name: "智能剪口播", Icon: "scissors", Group: "edit", Services: []AIService{def(local("autocut.local", "去停顿", "免费")), svc("autocut.pro", "去口误重复", 0.5, "分钟", "推荐")}},
-			{ID: "highlights", Name: "高光片段", Icon: "sparkles", Group: "edit", Services: []AIService{def(svc("highlights.std", "高光提取", 0.5, "分钟", "推荐"))}},
+			{ID: "autocut", Name: "去停顿", Icon: "scissors", Group: "edit", Services: []AIService{def(local("autocut.local", "去停顿", "免费"))}},
 			{ID: "beat", Name: "音乐卡点", Icon: "activity", Group: "edit", Services: []AIService{def(local("beat.local", "节拍卡点", "免费"))}},
-			{ID: "scenes", Name: "镜头分割", Icon: "layout-grid", Group: "edit", Services: []AIService{def(local("scenes.local", "镜头分割", "免费")), svc("scenes.tag", "场景识别", 0.2, "分钟")}},
-			{ID: "oneclick", Name: "一键成片", Icon: "wand", Group: "edit", Services: []AIService{def(svc("oneclick.std", "一键成片", 3, "次", "推荐"))}},
+			{ID: "scenes", Name: "镜头分割", Icon: "layout-grid", Group: "edit", Services: []AIService{def(local("scenes.local", "镜头分割", "免费"))}},
 
-			{ID: "reframe", Name: "智能横转竖", Icon: "smartphone", Group: "visual", Services: []AIService{def(svc("reframe.std", "主体跟随", 0.5, "分钟", "推荐"))}},
 			{ID: "zoom", Name: "智能运镜", Icon: "zoom-in", Group: "visual", Services: []AIService{def(local("zoom.local", "推拉运镜", "免费"))}},
-			{ID: "grade", Name: "智能调色", Icon: "palette", Group: "visual", Services: []AIService{def(local("grade.local", "LUT 调色", "免费")), svc("grade.ai", "AI 匹配色调", 0.3, "次")}},
-			{ID: "upscale", Name: "画质增强", Icon: "scan", Group: "visual", Services: []AIService{def(svc("upscale.2k", "超清 2K", 1, "分钟", "推荐")), svc("upscale.4k", "超清 4K", 2, "分钟", "高清")}},
-			{ID: "matting", Name: "智能抠像", Icon: "user-round", Group: "visual", Services: []AIService{def(svc("matting.std", "人像抠像", 0.5, "分钟", "推荐"))}},
-			{ID: "desub", Name: "去字幕", Icon: "eraser", Group: "visual", Services: []AIService{def(svc("desub.std", "去字幕", 1, "分钟", "推荐"))}},
+			{ID: "grade", Name: "智能调色", Icon: "palette", Group: "visual", Services: []AIService{def(local("grade.local", "LUT 调色", "免费"))}},
 			{ID: "vision", Name: "画面理解", Icon: "eye", Group: "visual", Services: []AIService{def(svc("vision.std", "镜头描述", 0.05, "张", "推荐"))}},
 			{ID: "cover", Name: "封面", Icon: "image", Group: "visual", Services: []AIService{def(svc("cover.std", "AI 封面", 0.5, "张", "推荐"))}},
+			// AI 粗剪的剪法：在右侧 AI 对话 →「AI 粗剪」里显示，不在左侧 AI 栏。背后是内置 Skill（对应关系见 roughcut_skills.go），
+			// 目前本机运行、测试期不收费；正式价格由后台目录下发（服务 ID 不变）。
+			{ID: "roughcut", Name: "AI 粗剪", Icon: "wand", Group: "roughcut", Services: []AIService{
+				def(local("rc.quickcut", "花花快剪", "测试")), local("rc.polish", "声音精修", "测试"),
+				local("rc.subs", "逐字字幕", "测试"), local("rc.check", "成片体检", "测试")}},
 		},
 	}
 }

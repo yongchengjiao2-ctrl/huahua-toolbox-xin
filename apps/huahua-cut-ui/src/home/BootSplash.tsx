@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
 /**
- * 浏览器里打开时的开机动画：直接用花花工具箱的星点开屏（splash/dots.html，app 模式）。
- * 宿主里由开屏窗口播放，这里不重复。动画播完或点「跳过」/ ESC（最多等 25 秒），且引擎已就绪时淡出。
+ * 浏览器里打开时的开机动画：花花工具箱的星点开屏，只播到品牌亮相（splash/cut.html 包装 dots.html，不播登录和之后的内容）。
+ * 宿主里由开屏窗口播放，这里不重复。动画播完或点「跳过」/ ESC（最多等 16 秒），且引擎已就绪时淡出。
  */
 export function BootSplash({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const [finished, setFinished] = useState(false);
@@ -13,8 +13,8 @@ export function BootSplash({ ready, onDone }: { ready: boolean; onDone: () => vo
       if (e.data?.type === "splash_finished") setFinished(true);
     };
     window.addEventListener("message", onMsg);
-    // 开屏本身约 15.4 秒；万一没收到「播完」消息（加载失败、机器太慢），最多 25 秒后照样进入
-    const safety = window.setTimeout(() => setFinished(true), 25_000);
+    // 开屏约 7.6 秒；万一没收到「播完」消息（加载失败、机器太慢），最多 16 秒后照样进入
+    const safety = window.setTimeout(() => setFinished(true), 16_000);
     return () => { window.removeEventListener("message", onMsg); window.clearTimeout(safety); };
   }, []);
 
@@ -27,7 +27,7 @@ export function BootSplash({ ready, onDone }: { ready: boolean; onDone: () => vo
 
   return (
     <div className={`boot ${out ? "out" : ""}`}>
-      <iframe src="./splash/dots.html?mode=app" title="花花工具箱开屏" onLoad={(e) => e.currentTarget.focus()} />
+      <iframe src="./splash/cut.html" title="花花工具箱开屏" onLoad={(e) => e.currentTarget.focus()} />
     </div>
   );
 }

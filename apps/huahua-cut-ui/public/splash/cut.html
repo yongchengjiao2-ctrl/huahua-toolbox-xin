@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>花花剪辑</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #140916; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; display: block; transition: opacity .5s ease; }
+  body.out iframe { opacity: 0; }
+</style>
+</head>
+<body>
+<!--
+  花花剪辑的开屏：直接播花花工具箱的星点开屏（dots.html，app 模式，不改它），
+  只播「星尘汇聚 → 注视 → 品牌」这一段（0–7.6 秒）。登录卡、确认身份、加载工作台和「已进入工作台」都不播：
+  播到品牌亮相完就淡出，并通知宿主 / 上层页面 splash_finished。按 ESC 或点「跳过」立即结束。
+-->
+<iframe id="f" src="dots.html?mode=app" title="花花工具箱开屏"></iframe>
+<script>
+(function () {
+  var CUT = 7600;           // 第 04 段「登录」从 7700 毫秒开始，在它之前收尾
+  var f = document.getElementById('f');
+  var done = false;
+  function finish(skipped) {
+    if (done) return;
+    done = true;
+    document.body.className = 'out';
+    setTimeout(function () {
+      var msg = { type: 'splash_finished', skipped: !!skipped };
+      try { if (window.parent && window.parent !== window) window.parent.postMessage(msg, '*'); } catch (e) {}
+      try { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(msg); } catch (e) {}
+    }, skipped ? 120 : 480);
+  }
+  // 开屏页自己发的「播完 / 跳过」（ESC、点跳过）
+  window.addEventListener('message', function (e) { if (e.data && e.data.type === 'splash_finished') finish(!!e.data.skipped); });
+  window.addEventListener('keydown', function (e) { if (e.key === 'Escape') finish(true); });
+  f.addEventListener('load', function () {
+    try { f.contentWindow.focus(); } catch (e) {}
+    // 同源：读动画时钟（dots.html 里的 t，毫秒）
+    var timer = setInterval(function () {
+      var t = 0;
+      try { t = f.contentWindow.eval('typeof t === "number" ? t : 0'); } catch (e) { t = -1; }
+      if (t < 0) { clearInterval(timer); setTimeout(function () { finish(false); }, CUT); return; }
+      if (t >= CUT) { clearInterval(timer); finish(false); }
+    }, 50);
+  });
+  // 兜底：最多 15 秒（加载失败、显卡太慢）
+  setTimeout(function () { finish(false); }, 15000);
+})();
+</script>
+</body>
+</html>

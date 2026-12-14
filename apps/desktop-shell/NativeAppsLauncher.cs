@@ -788,6 +788,34 @@ namespace HuahuaToolboxV6
             return "";
         }
 
+        /// <summary>
+        /// 把工具箱当前登录的账号交给花花剪辑：写到 %LOCALAPPDATA%\HuahuaCut\toolbox-session.json，
+        /// 花花剪辑引擎启动时 / 查询账号时读取并立即删除（令牌之后只存在它自己的 cloud-session.json）。
+        /// mode=remote 时 apiBase 是云端地址，令牌可用于云端 AI；mode=local 只同步用户名。
+        /// </summary>
+        public static void WriteHuahuaCutSession(string mode, string apiBase, string token, string username, string displayName)
+        {
+            try
+            {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HuahuaCut");
+                Directory.CreateDirectory(dir);
+                var user = new Dictionary<string, object>();
+                user["username"] = username ?? "";
+                user["displayName"] = displayName ?? "";
+                var map = new Dictionary<string, object>();
+                map["mode"] = string.Equals(mode, "remote", StringComparison.OrdinalIgnoreCase) ? "remote" : "local";
+                map["url"] = apiBase ?? "";
+                map["token"] = token ?? "";
+                map["user"] = user;
+                string file = Path.Combine(dir, "toolbox-session.json");
+                string tmp = file + ".tmp";
+                File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(map), new UTF8Encoding(false));
+                if (File.Exists(file)) File.Delete(file);
+                File.Move(tmp, file);
+            }
+            catch { }
+        }
+
         /// <summary>启动或聚焦独立的花花剪辑（HuahuaCut.exe，独立进程与任务栏图标，自带开屏动画）。</summary>
         public static NativeLaunchResult LaunchHuahuaCut(IWin32Window owner, string baseDir)
         {

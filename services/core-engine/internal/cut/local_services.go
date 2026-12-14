@@ -24,6 +24,7 @@ func (e *Engine) RegisterLocalServices() {
 	e.AI.RegisterLocal("zoom.local", runZoom)
 	e.AI.RegisterLocal("grade.local", runGrade)
 	e.AI.RegisterLocal("loudness.local", runLoudness)
+	e.registerSkillRunners()
 }
 
 type span struct{ a, b int64 } // 素材时间（微秒）

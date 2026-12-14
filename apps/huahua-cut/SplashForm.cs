@@ -2,7 +2,6 @@ using System;
 using System.Drawing;
 using System.IO;
 using System.Net.Http;
-using System.Runtime.InteropServices;
 using System.Collections.Generic;
 using System.Web.Script.Serialization;
 using System.Threading.Tasks;
@@ -13,14 +12,13 @@ using Microsoft.Web.WebView2.WinForms;
 namespace HuahuaCut;
 
 /// <summary>
-/// 无边框圆角开屏窗口。动画直接用花花工具箱的星点开屏（apps/huahua-splash/dots.html，app 模式），
+/// 无边框开屏窗口，大小和位置与主窗口完全一致（开屏结束后主窗口在同一处淡入）。
+/// 动画是花花工具箱的星点开屏，只播到品牌亮相（splash/cut.html 包装 dots.html，不播登录卡和之后的内容），
 /// 同时在后台预热：启动引擎 → 检查接口 → 预热界面 → 读取草稿 → AI 服务。
 /// 动画播完（或按 ESC / 点「跳过」）且预热完成后进入主窗口；设置里关了开机动画则预热完立即进入。
 /// </summary>
 internal sealed class SplashForm : Form
 {
-    [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
-
     public event Action<MainForm> Ready;
     public event Action<string> Failed;
 
@@ -40,11 +38,10 @@ internal sealed class SplashForm : Form
         ShowInTaskbar = true;
         BackColor = Night;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(896, 504); // 16:9，和动画舞台一致
+        Size = MainForm.InitialSize(); // 与主窗口同大，动画舞台在里面按 16:9 居中
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         Controls.Add(view);
         Load += async (_, _) => await InitAsync();
-        Resize += (_, _) => Region = Region.FromHrgn(CreateRoundRectRgn(0, 0, Width + 1, Height + 1, 24, 24));
     }
 
     private async Task InitAsync()
@@ -58,13 +55,12 @@ internal sealed class SplashForm : Form
             core.Settings.IsZoomControlEnabled = false;
             core.SetVirtualHostNameToFolderMapping("cut.huahua.local", Program.ResolveUiDir(), CoreWebView2HostResourceAccessKind.Allow);
             core.WebMessageReceived += OnMessage;
-            // 开屏页加载失败，或一直没收到「播完」（约 15.4 秒），都不能把人卡在开屏：失败立刻进，最多等 25 秒
+            // 开屏页加载失败，或一直没收到「播完」（约 7.6 秒），都不能把人卡在开屏：失败立刻进，最多等 16 秒
             core.NavigationCompleted += (_, a) => { if (!a.IsSuccess) { pageDone = true; TryEnter(); } };
-            var safety = new Timer { Interval = 25000 };
+            var safety = new Timer { Interval = 16000 };
             safety.Tick += (_, _) => { safety.Stop(); safety.Dispose(); pageDone = true; TryEnter(); };
             safety.Start();
-            string account = CloudAccount();
-            core.Navigate("https://cut.huahua.local/splash/dots.html?mode=app" + (account == "" ? "" : "&account=" + Uri.EscapeDataString(account)));
+            core.Navigate("https://cut.huahua.local/splash/cut.html");
             _ = WarmUpAsync();
         }
         catch (Exception ex)
@@ -89,21 +85,6 @@ internal sealed class SplashForm : Form
         if (entered || main == null || !pageDone) return;
         entered = true;
         Ready?.Invoke(main);
-    }
-
-    /// <summary>已登录花花账号时，开屏登录卡上显示自己的账号名。</summary>
-    private static string CloudAccount()
-    {
-        try
-        {
-            string f = Path.Combine(Program.DataDir, "cloud-session.json");
-            if (!File.Exists(f)) return "";
-            var d = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(f));
-            if (d != null && d.TryGetValue("user", out var u) && u is Dictionary<string, object> user && user.TryGetValue("username", out var n))
-                return n as string ?? "";
-        }
-        catch { }
-        return "";
     }
 
     private static bool SplashOff()
@@ -135,8 +116,8 @@ internal sealed class SplashForm : Form
             main = m;
             if (SplashOff()) pageDone = true;
             TryEnter();
-            // 页面万一没回 splash_finished（显卡 / 脚本异常），最多再等 16 秒（整段动画 15.4 秒）
-            _ = Task.Delay(16000).ContinueWith(_ => { if (!IsDisposed) BeginInvoke(new Action(() => { pageDone = true; TryEnter(); })); });
+            // 页面万一没回 splash_finished（显卡 / 脚本异常），最多再等 9 秒（开屏约 7.6 秒）
+            _ = Task.Delay(9000).ContinueWith(_ => { if (!IsDisposed) BeginInvoke(new Action(() => { pageDone = true; TryEnter(); })); });
         }
         catch (Exception ex)
         {

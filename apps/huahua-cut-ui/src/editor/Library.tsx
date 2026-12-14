@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, Bot, Clapperboard, Copy, Film, Image as ImageIcon, Music, Play, Plus, SlidersHorizontal, Smile, Sparkles, Type, Upload, Wand2,
+  ArrowLeftRight, Bot, Clapperboard, Copy, Film, FolderInput, Image as ImageIcon, Music, Play, Plus, SlidersHorizontal, Smile, Sparkles, Type, Upload, Wand2,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { burst } from "@/fx/fx";
@@ -11,11 +11,12 @@ import type { AIInput, Media, Op } from "@/lib/types";
 import { CloudBar, CloudCapCard, priceText, TaskList } from "./AIGen";
 import { shortDur, US } from "@/lib/util";
 import { AdjustFields } from "./Inspector";
+import { MusicTab } from "./MusicTab";
 import { DEFAULT_GRADE, EFFECTS, LOOKS, STICKERS, TEXT_PRESETS, TRANSITIONS } from "./looks";
 
 const TABS: { id: LeftTab; name: string; icon: typeof Film }[] = [
-  { id: "media", name: "媒体", icon: Clapperboard },
-  { id: "audio", name: "音频", icon: Music },
+  { id: "media", name: "素材", icon: Clapperboard },
+  { id: "music", name: "音乐音效", icon: Music },
   { id: "text", name: "文本", icon: Type },
   { id: "sticker", name: "贴纸", icon: Smile },
   { id: "effect", name: "特效", icon: Sparkles },
@@ -95,9 +96,14 @@ function MediaCard({ m }: { m: Media }) {
   );
 }
 
-function DropZone({ kind = "media" }: { kind?: "media" | "audio" }) {
+const FORMATS = "视频：mp4 mov m4v mkv webm avi ts\n图片：jpg png webp bmp gif\n音频：mp3 wav m4a aac flac ogg";
+
+/** 素材：视频 / 图片 / 音频合在一起。导入条很小，拖文件或文件夹到这一栏任意位置也能导入 */
+function MediaTab() {
+  const p = useCut((s) => s.project)!;
   const importPaths = useCut((s) => s.importPaths);
   const busy = useCut((s) => s.busy);
+  const [sub, setSub] = useState<"all" | "video" | "image" | "audio">("all");
   const [over, setOver] = useState(false);
   useEffect(() => {
     const onFiles = (e: Event) => {
@@ -107,65 +113,48 @@ function DropZone({ kind = "media" }: { kind?: "media" | "audio" }) {
     window.addEventListener("cut-files", onFiles);
     return () => window.removeEventListener("cut-files", onFiles);
   }, [importPaths]);
+  const count = (k: string) => p.media.filter((m) => m.kind === k).length;
+  const list = p.media.filter((m) => sub === "all" || m.kind === sub);
   return (
     <div
-      className={`drop ${over ? "over" : ""}`}
-      onClick={async () => importPaths(await native.pickFiles(kind))}
+      className={`media-tab ${over ? "over" : ""}`}
       onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setOver(true);
       }}
-      onDragLeave={() => setOver(false)}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
       onDrop={(e) => {
         e.preventDefault();
         setOver(false);
-        // WebView2：把 File 对象交给宿主换成本机路径
+        // WebView2：把 File 对象交给宿主换成本机路径（文件夹也可以）
         const wv = (window as any).chrome?.webview;
         if (wv?.postMessageWithAdditionalObjects && e.dataTransfer.files.length) wv.postMessageWithAdditionalObjects("files-dropped", e.dataTransfer.files);
       }}
     >
-      <Upload />
-      <span>{busy ? "导入中…" : "导入"}</span>
-    </div>
-  );
-}
-
-function MediaTab({ filter }: { filter: (m: Media) => boolean }) {
-  const p = useCut((s) => s.project)!;
-  const [sub, setSub] = useState<"all" | "video" | "image">("all");
-  const list = p.media.filter(filter).filter((m) => sub === "all" || m.kind === sub);
-  return (
-    <>
-      <DropZone />
+      <div className="import-bar">
+        <button className="btn" disabled={busy} onClick={async () => importPaths(await native.pickFiles("media"))}><Upload /> {busy ? "导入中…" : "导入文件"}</button>
+        <button className="btn" disabled={busy} onClick={async () => importPaths(await native.pickFolders())}><FolderInput /> 导入文件夹</button>
+        <span className="fmt" title={FORMATS}>视频 · 图片 · 音频</span>
+      </div>
       <div className="seg" style={{ marginBottom: 10 }}>
-        {(["all", "video", "image"] as const).map((k) => (
-          <button key={k} className={sub === k ? "on" : ""} onClick={() => setSub(k)}>{{ all: "全部", video: "视频", image: "图片" }[k]}</button>
+        {(["all", "video", "image", "audio"] as const).map((k) => (
+          <button key={k} className={sub === k ? "on" : ""} onClick={() => setSub(k)}>
+            {{ all: "全部", video: "视频", image: "图片", audio: "音频" }[k]}{k !== "all" && count(k) > 0 ? ` ${count(k)}` : ""}
+          </button>
         ))}
       </div>
-      <div className="mgrid">{list.map((m) => <MediaCard key={m.id} m={m} />)}</div>
-    </>
-  );
-}
-
-function AudioTab() {
-  const p = useCut((s) => s.project)!;
-  const apply = useCut((s) => s.apply);
-  const list = p.media.filter((m) => m.kind === "audio" || (m.kind === "video" && m.hasAudio));
-  return (
-    <>
-      <DropZone kind="audio" />
-      <div className="subhead">音频素材</div>
-      {list.map((m) => (
-        <div key={m.id} className="cap" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <div className="ic" style={{ width: 28, height: 28, borderRadius: 8, display: "grid", placeItems: "center", background: "linear-gradient(135deg,#123d3a,#1d6b62)" }}><Music size={14} /></div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{m.name}</div>
-            <div className="kbd">{shortDur(m.durationUs)}{m.kind === "video" ? " · 视频原声" : ""}</div>
-          </div>
-          <button className="btn icon" title="添加" onClick={() => apply([{ type: "add_clip", args: { mediaId: m.id, asAudio: true, trackId: p.tracks.find((t) => t.kind === "audio")?.id } }], "添加音频")}><Plus /></button>
+      {p.media.length === 0 ? (
+        <div className="media-empty">
+          <Upload />
+          <b>把文件或文件夹拖到这里</b>
+          <span>{FORMATS.split("\n").map((l) => <em key={l}>{l}</em>)}</span>
         </div>
-      ))}
-    </>
+      ) : (
+        <div className="mgrid">{list.map((m) => <MediaCard key={m.id} m={m} />)}</div>
+      )}
+      {over && <div className="media-drop"><Upload /> 松开导入</div>}
+    </div>
   );
 }
 
@@ -220,12 +209,22 @@ function ApplyGrid({ items, onApply, preview }: { items: { id: string; name: str
   );
 }
 
-const LOCAL_NOTES: Record<string, string> = {
+/** 每个 AI 功能做什么（本机 = 免费、在这台电脑上跑；云端 = 按次扣积分，模型由后台配置） */
+const CAP_NOTES: Record<string, string> = {
+  copywrite: "按主题写一段口播 / 带货文案，可直接上屏或拿去配音",
+  title: "按草稿内容起几个标题备选",
+  tts: "把文字念成配音放进音频轨，并生成同步字幕",
+  asr: "识别片段里的人声，生成字幕轨",
+  translate: "把字幕轨翻译成另一种语言，生成新字幕轨",
+  cover: "按描述生成封面图，放进素材库",
+  vision: "给素材里的镜头写画面描述，AI 粗剪和对话找镜头时用",
   beat: "检测配乐节拍：打上节拍标记，并把主轨切点收到最近的节拍上",
   zoom: "给主轨画面交替加缓慢推近 / 拉远，已有动画的会跳过",
   grade: "给主轨画面套滤镜，强度 80%，之后可在检查器里细调",
   denoise: "给有声音的片段打开降噪和人声增强",
   loudness: "量出每段的平均音量，调到同一水平",
+  autocut: "找出口播里的长停顿并剪掉",
+  scenes: "按镜头切换把长视频切成多段",
 };
 
 function AITab() {
@@ -235,7 +234,7 @@ function AITab() {
   const tasks = useCut((s) => s.tasks);
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, AIInput>>({ translate: { lang: "英语" } });
-  const groups = catalog?.groups || [];
+  const groups = (catalog?.groups || []).filter((g) => g.id !== "roughcut");
   const running = useMemo(() => Object.values(tasks).filter((t) => !t.cloud && (t.status === "running" || t.status === "queued")), [tasks]);
   if (!catalog) return <div className="placeholder"><Bot /> 加载中</div>;
   const useDraft = (cap: string, input: AIInput) => {
@@ -255,36 +254,13 @@ function AITab() {
             {caps.map((c) => {
               const sel = picked[c.id] || c.services.find((s) => s.default)?.id || c.services[0]?.id;
               const svc = c.services.find((s) => s.id === sel);
-              // 对话改片 / 一键成片不是一次性任务：分别打开右侧对话和 AI 粗剪分镜表
-              if (c.id === "agent" || c.id === "oneclick") {
-                const chat = c.id === "agent";
-                return (
-                  <div key={c.id} id={`cap-${c.id}`} className="cap">
-                    <div className="top">
-                      <div className="ic"><CapIcon name={c.icon} /></div>
-                      <b>{c.name}</b>
-                      <button className="btn btn-glow" style={{ height: 26, padding: "0 10px" }}
-                        onClick={() => (chat ? useCut.getState().setAgentOpen(true) : useCut.getState().setStoryboardOpen(true))}>
-                        {chat ? <><Bot size={12} /> 打开对话</> : <><Clapperboard size={12} /> 打开分镜表</>}
-                      </button>
-                    </div>
-                    <div className="cap-note">{chat ? "在右侧用一句话改片：先出修改计划、标出要改的地方，点「应用」才改，每轮可撤销" : "剧本 + 素材 → 分镜表 → 一键生成粗剪"}</div>
-                    {chat && (
-                      <div className="svcs">
-                        {c.services.map((s) => (
-                          <span key={s.id} className={`svc ${s.default ? "on" : ""}`} title={s.reason || ""}>
-                            {s.name}<small>{s.cloud ? priceText(s) : ""}</small>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              }
+              // 对话改片在右侧 AI 对话里
+              if (c.id === "agent" || c.group === "roughcut") return null;
               if (svc?.cloud) {
                 return (
                   <div key={c.id} id={`cap-${c.id}`} className="cap">
                     <div className="top"><div className="ic"><CapIcon name={c.icon} /></div><b>{c.name}</b></div>
+                    {CAP_NOTES[c.id] && <div className="cap-note">{CAP_NOTES[c.id]}</div>}
                     <CloudCapCard cap={c} svc={svc} services={c.services} pick={(id) => setPicked({ ...picked, [c.id]: id })}
                       draft={drafts[c.id] || {}} setDraft={(v) => setDrafts((d) => ({ ...d, [c.id]: v }))} />
                   </div>
@@ -327,9 +303,7 @@ function AITab() {
                       ))}
                     </div>
                   )}
-                  {(c.id === "beat" || c.id === "zoom" || c.id === "grade" || c.id === "denoise" || c.id === "loudness") && svc?.local && (
-                    <div className="cap-note">{LOCAL_NOTES[c.id]}{selection.length ? "（只处理选中的片段）" : ""}</div>
-                  )}
+                  {CAP_NOTES[c.id] && <div className="cap-note">{CAP_NOTES[c.id]}{svc?.local && selection.length ? "（只处理选中的片段）" : ""}</div>}
                 </div>
               );
             })}
@@ -350,8 +324,8 @@ export function Library() {
     <div className="panel">
       <div className="panel-head"><tab.icon size={15} /><b>{tab.name}</b></div>
       <div className="panel-body">
-        {leftTab === "media" && <MediaTab filter={(m) => m.kind !== "audio"} />}
-        {leftTab === "audio" && <AudioTab />}
+        {leftTab === "media" && <MediaTab />}
+        {leftTab === "music" && <MusicTab />}
         {leftTab === "text" && <TextTab />}
         {leftTab === "sticker" && <StickerTab />}
         {leftTab === "effect" && (

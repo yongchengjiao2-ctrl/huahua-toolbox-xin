@@ -63,6 +63,7 @@ type Engine struct {
 	FFmpeg   editing.FFmpegToolchain
 	Hub      *Hub
 	AI       *AIHub
+	Music    *MusicLib // 音乐音效库 + 洛雪音乐（接工具箱）
 	mu       sync.Mutex
 	projects map[string]*Project
 	hist     map[string]*history
@@ -110,6 +111,7 @@ func NewEngine(dataDir, version string) (*Engine, error) {
 		Settings: Settings{RequirePlanApproval: true, Cursors: 4, Pace: 1},
 	}
 	e.AI = NewAIHub(e)
+	e.Music = newMusicLib(e)
 	e.Skills = newSkills(dataDir)
 	e.loadSettings()
 	if err := e.loadAll(); err != nil {
@@ -263,7 +265,7 @@ type ProjectOptions struct {
 
 func (e *Engine) CreateProjectWith(o ProjectOptions) (*Project, error) {
 	p := NewProject(strings.TrimSpace(o.Name), o.Ratio)
-	if o.ShortSide > 0 {
+	if o.ShortSide > 0 && p.Ratio != RatioOriginal {
 		p.Ratio, p.Width, p.Height = dimsForRatioShort(p.Ratio, o.ShortSide)
 	}
 	if validFPS(o.FPS) {
@@ -506,6 +508,12 @@ func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media) (*Proje
 		}
 		if !dup {
 			p.Media = append(p.Media, m)
+		}
+		// 画幅「原始」：第一个画面素材决定画布大小
+		if p.AutoCanvas {
+			if w, h, ok := canvasFromMedia(m, 0); ok {
+				p.Width, p.Height, p.AutoCanvas = w, h, false
+			}
 		}
 	}
 	p.Rev++

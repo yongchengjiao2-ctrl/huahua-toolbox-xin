@@ -42,8 +42,11 @@ type CloudState struct {
 	URL      string     `json:"url"`
 	LoggedIn bool       `json:"loggedIn"`
 	User     *CloudUser `json:"user,omitempty"`
-	Balance  *float64   `json:"balance,omitempty"`
-	Error    string     `json:"error,omitempty"`
+	// Toolbox：账号来自花花工具箱同步（花花剪辑没有自己的登录界面）
+	Toolbox     bool       `json:"toolbox,omitempty"`
+	ToolboxUser *CloudUser `json:"toolboxUser,omitempty"`
+	Balance     *float64   `json:"balance,omitempty"`
+	Error       string     `json:"error,omitempty"`
 }
 
 // ErrNeedLogin：未登录或令牌过期。
@@ -178,8 +181,9 @@ func (h *AIHub) loggedIn() bool {
 
 // CloudStatus 查询账号与余额（余额查不到时返回上次的值）。
 func (h *AIHub) CloudStatus(ctx context.Context) CloudState {
+	h.syncToolboxSession(ctx)
 	h.mu.Lock()
-	st := CloudState{URL: h.CloudURL, LoggedIn: h.CloudTok != "", User: h.cloudUser}
+	st := CloudState{URL: h.CloudURL, LoggedIn: h.CloudTok != "", User: h.cloudUser, Toolbox: h.synced, ToolboxUser: h.toolboxUser, Error: h.syncErr}
 	h.mu.Unlock()
 	if !st.LoggedIn {
 		return st

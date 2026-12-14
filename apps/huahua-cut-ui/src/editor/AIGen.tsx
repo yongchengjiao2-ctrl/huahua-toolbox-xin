@@ -1,8 +1,9 @@
+import { ask } from "@/fx/confirm";
 import { Check, Coins, Copy, Crosshair, LogIn, LogOut, Mic, Pause, Pencil, Play, Plus, RefreshCw, Sparkles, Type, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api } from "@/lib/api";
-import { fmtPts, useCut } from "@/lib/store";
+import { ACCOUNT_HINT, fmtPts, useCut } from "@/lib/store";
 import type { AICapability, AIInput, AIService, AITask } from "@/lib/types";
 
 // 云端一键生成：按次扣花花积分（失败 / 暂停自动退回），结果直接放进时间线；
@@ -21,11 +22,11 @@ export function priceText(s?: AIService) {
   return s.price > 0 ? `${fmtPts(s.price)} 积分/${s.unit || "次"}` : "免费";
 }
 
-/** 花花账号：余额、登录、新建项目 */
+/** 花花账号（由花花工具箱同步）：余额、新建项目 */
 export function CloudBar() {
   const cloud = useCut((s) => s.cloud);
   const project = useCut((s) => s.project);
-  const { setLoginOpen, logout, loadCloud } = useCut.getState();
+  const { loadCloud } = useCut.getState();
   return (
     <div className="cloud-bar">
       {cloud.loggedIn ? (
@@ -36,60 +37,14 @@ export function CloudBar() {
             <span className="pts" title="按次扣费，失败或暂停自动退回"><Coins size={12} />{cloud.balance === undefined ? "—" : fmtPts(cloud.balance)} 积分</span>
           </div>
           <button className="btn ghost icon" title="刷新余额" onClick={() => loadCloud()}><RefreshCw /></button>
-          <button className="btn ghost icon" title="退出登录" onClick={() => logout()}><LogOut /></button>
         </>
       ) : (
         <>
-          <div className="who"><b>登录花花账号</b><span>一键生成 · 按次扣积分</span></div>
-          <button className="btn btn-glow" style={{ height: 28 }} onClick={() => setLoginOpen(true)}><LogIn /> 登录</button>
+          <div className="who" title={ACCOUNT_HINT}><b>未同步花花账号</b><span>从花花工具箱打开花花剪辑即可使用</span></div>
+          <button className="btn ghost icon" title="重新检查" onClick={() => loadCloud()}><RefreshCw /></button>
         </>
       )}
       <button className="btn icon" title="新建项目（生成中的任务会继续，结果放回原项目）" onClick={() => useCut.getState().setWizard("create")}><Plus /></button>
-    </div>
-  );
-}
-
-export function LoginModal() {
-  const cloud = useCut((s) => s.cloud);
-  const { setLoginOpen, loadCloud, toast } = useCut.getState();
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [url, setUrl] = useState(cloud.url);
-  const [adv, setAdv] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const submit = async () => {
-    setBusy(true);
-    setErr("");
-    try {
-      await api.cloudLogin({ url: url !== cloud.url ? url : undefined, username, password });
-      await loadCloud();
-      useCut.setState({ catalog: await api.catalog(true) });
-      setLoginOpen(false);
-      toast("已登录 · 点一下就能生成", "ok");
-    } catch (e: any) {
-      setErr(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="modal-mask" onClick={() => setLoginOpen(false)}>
-      <div className="modal" style={{ width: 380 }} onClick={(e) => e.stopPropagation()}>
-        <div className="hd"><LogIn size={16} style={{ marginRight: 8 }} />登录花花账号<div className="grow" /><button className="btn ghost icon" onClick={() => setLoginOpen(false)}><X /></button></div>
-        <form className="bd" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-          <div className="field"><label>账号</label><input className="gen-in" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} placeholder="用户名或邮箱" /></div>
-          <div className="field"><label>密码</label><input className="gen-in" type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
-          {adv ? (
-            <div className="field"><label>云端地址</label><input className="gen-in" value={url} onChange={(e) => setUrl(e.target.value)} /></div>
-          ) : (
-            <div className="subhead" style={{ cursor: "pointer" }} onClick={() => setAdv(true)}>云端地址：{cloud.url}</div>
-          )}
-          {err && <div className="gen-err">{err}</div>}
-          <button className="btn btn-glow" style={{ width: "100%", height: 34, justifyContent: "center" }} disabled={busy || !username || !password}>{busy ? "登录中…" : "登录"}</button>
-          <div className="subhead" style={{ marginTop: 10 }}>和花花工具箱同一个账号，积分通用。每次生成按服务单价扣积分，失败或暂停自动退回。</div>
-        </form>
-      </div>
     </div>
   );
 }
@@ -159,7 +114,7 @@ export function CloudCapCard({ cap, svc, services, pick, draft, setDraft }: {
     if (!loggedIn) { st.setLoginOpen(true); return; }
     // 设置 → AI 与账号 → 生成前确认
     const limit = st.settings.confirmCost || 0;
-    if (limit > 0 && svc.price > limit && !confirm(`「${svc.name}」单价 ${priceText(svc)}，超过你设置的 ${limit} 积分提醒线，继续生成？`)) return;
+    if (limit > 0 && svc.price > limit && !(await ask({ title: `「${svc.name}」单价 ${priceText(svc)}`, body: `超过你设置的 ${limit} 积分提醒线，继续生成？`, ok: "继续生成" }))) return;
     burst(e.clientX, e.clientY, 14);
     setSending(true);
     const input: AIInput = { ...draft, atUs: Math.round(st.playheadUs) };
@@ -182,7 +137,7 @@ export function CloudCapCard({ cap, svc, services, pick, draft, setDraft }: {
       <div className="gen-form">
         <GenFields cap={cap.id} value={draft} onChange={setDraft} />
         <button className="btn btn-glow gen-go" disabled={sending || (loggedIn && !ready(cap.id, draft))} onClick={go}>
-          {!loggedIn ? <><LogIn size={13} /> 登录后生成</> : <><Sparkles size={13} /> 生成 · {priceText(svc)}</>}
+          {!loggedIn ? <><LogIn size={13} /> 需要工具箱账号</> : <><Sparkles size={13} /> 生成 · {priceText(svc)}</>}
         </button>
         {live.map((t) => (
           <div key={t.id} className="gen-row">

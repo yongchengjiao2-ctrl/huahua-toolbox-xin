@@ -1,3 +1,4 @@
+import { ask } from "@/fx/confirm";
 import {
   ArrowDown, ArrowUp, AudioLines, Captions, Clapperboard, Eye, Film, Image as ImageIcon, Lock, Mic, Music, Pause, Play, Plus, RefreshCw, ScanSearch, Sparkles, Trash2, Wand2, X,
 } from "lucide-react";
@@ -8,6 +9,7 @@ import { fmtPts, useCut } from "@/lib/store";
 import type { AnalysisEstimate, Media, MediaAnalysis, SBPick, SBRow, Shot, Storyboard as SB } from "@/lib/types";
 import { US } from "@/lib/util";
 import { TEMPLATES } from "@/home/NewWizard";
+import { AutoText } from "@/ui/AutoText";
 
 const sec = (us: number) => `${(us / US).toFixed(1)}s`;
 const VOICES: [string, string][] = [["", "默认"], ["nova", "温柔女声"], ["shimmer", "活力女声"], ["alloy", "中性"], ["onyx", "沉稳男声"], ["echo", "清亮男声"], ["fable", "讲故事"]];
@@ -199,14 +201,14 @@ export function StoryboardPanel() {
     run("analyze", async () => {
       if (!loggedIn) { setLoginOpen(true); return; }
       const limit = settings.confirmCost || 0;
-      if (est && limit > 0 && est.cost > limit && !confirm(`素材分析预计 ${fmtPts(est.cost)} 积分，超过你设置的 ${limit} 积分提醒线，继续？`)) return;
+      if (est && limit > 0 && est.cost > limit && !(await ask({ title: `素材分析预计 ${fmtPts(est.cost)} 积分`, body: `超过你设置的 ${limit} 积分提醒线，继续？`, ok: "继续" }))) return;
       burst(e.clientX, e.clientY, 14);
       await api.analyze(p.id, true);
     });
   const build = (e: React.MouseEvent) =>
     run("build", async () => {
       if (!script.trim()) { toast("先写剧本：一行一个镜头，【】里写画面提示", "info"); return; }
-      if (sb?.rows.length && !confirm("重新拆分会覆盖当前分镜表里的修改，继续？")) return;
+      if (sb?.rows.length && !(await ask({ title: "重新拆分剧本？", body: "会覆盖当前分镜表里的修改", ok: "重新拆分", danger: true }))) return;
       burst(e.clientX, e.clientY, 14);
       const r = await api.buildStoryboard(p.id, { script, template, useAI });
       setSb(r);
@@ -269,21 +271,21 @@ export function StoryboardPanel() {
                       <small>{est!.vision || est!.asr ? `预计 ${fmtPts(est!.cost)} 积分` : ""}{est!.notes?.length ? ` ${est!.notes.join("；")}` : ""}</small>
                     </span>
                   </div>
-                  <button className="btn btn-glow" disabled={!!busy || analysis?.running} onClick={analyze}><Eye /> {loggedIn ? "云端分析" : "登录后分析"}</button>
+                  <button className="btn btn-glow" disabled={!!busy || analysis?.running} onClick={analyze}><Eye /> {loggedIn ? "云端分析" : "云端分析（需工具箱账号）"}</button>
                 </div>
               )}
               {!!analysis?.cost && <div className="hint">素材分析累计 {fmtPts(analysis.cost)} 积分</div>}
             </section>
             <section>
               <div className="sb-sec-h"><span>② 剧本</span><small>{script.length} 字</small></div>
-              <textarea className="txt sb-script" value={script} onChange={(e) => setScript(e.target.value)}
+              <AutoText className="txt sb-script" minRows={7} maxRows={22} value={script} onChange={(e) => setScript(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
                 placeholder={"一行一个镜头，【】里写画面提示，例如：\n今天带你逛遍老城区【街景全景】\n先来这家开了三十年的面馆【店门口特写】"} />
               <div className="sb-tpl">
                 {TEMPLATES.map((t) => <button key={t.id} className={template === t.id ? "on" : ""} title={t.desc} onClick={() => setTemplate(t.id)}>{t.emoji} {t.name}</button>)}
               </div>
               <label className="sb-ai">
                 <input type="checkbox" checked={useAI} disabled={!loggedIn} onChange={(e) => setUseAI(e.target.checked)} />
-                <span>用 AI 分段和匹配镜头{loggedIn ? "（按次扣积分）" : "（登录后可用，现在按行分段、按关键词匹配）"}</span>
+                <span>用 AI 分段和匹配镜头{loggedIn ? "（按次扣积分）" : "（需从花花工具箱打开以同步账号；现在按行分段、按关键词匹配）"}</span>
               </label>
               <button className="btn btn-glow sb-build" disabled={!!busy} onClick={build}><Sparkles /> {busy === "build" ? "拆分中…" : rows.length ? "重新拆分剧本" : "拆分剧本并匹配素材"}</button>
             </section>

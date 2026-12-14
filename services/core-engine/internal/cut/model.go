@@ -18,25 +18,31 @@ const (
 	TrackVideo TrackKind = "video"
 	TrackAudio TrackKind = "audio"
 	TrackText  TrackKind = "text"
+	// 贴纸轨：放表情 / 图形贴纸（文字类片段），和文本轨一样由界面画好再叠加
+	TrackSticker TrackKind = "sticker"
+	// 特效轨：特效片段作用在它下面所有画面上（整幅画面加模糊、故障、暗角等）
+	TrackEffect TrackKind = "effect"
 )
 
 // Project 是一个剪辑草稿的完整状态。
 type Project struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Ratio     string    `json:"ratio"`
-	Width     int       `json:"width"`
-	Height    int       `json:"height"`
-	FPS       int       `json:"fps"`
-	Script    string    `json:"script,omitempty"`   // 剧本 / 文案：AI 粗剪与配音的依据
-	Template  string    `json:"template,omitempty"` // 成片类型：talk | sell | vlog | mix | drama | free
-	Cover     string    `json:"cover,omitempty"`
-	Rev       int64     `json:"rev"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
-	Media     []*Media  `json:"media"`
-	Tracks    []*Track  `json:"tracks"`
-	Markers   []*Marker `json:"markers"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Ratio  string `json:"ratio"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	FPS    int    `json:"fps"`
+	// AutoCanvas：画幅为「原始」且还没有画面素材，第一个导入的视频 / 图片决定画布大小
+	AutoCanvas bool      `json:"autoCanvas,omitempty"`
+	Script     string    `json:"script,omitempty"`   // 剧本 / 文案：AI 粗剪与配音的依据
+	Template   string    `json:"template,omitempty"` // 成片类型：talk | sell | vlog | mix | drama | free
+	Cover      string    `json:"cover,omitempty"`
+	Rev        int64     `json:"rev"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+	Media      []*Media  `json:"media"`
+	Tracks     []*Track  `json:"tracks"`
+	Markers    []*Marker `json:"markers"`
 }
 
 type Media struct {
@@ -280,7 +286,13 @@ var ratioDims = map[string][2]int{
 	"21:9": {2560, 1080},
 }
 
+// RatioOriginal：画布跟随素材实际大小（第一个画面素材），导出时再选分辨率。
+const RatioOriginal = "original"
+
 func dimsForRatio(r string) (string, int, int) {
+	if r == RatioOriginal {
+		return r, 1920, 1080 // 占位，导入第一个画面素材后改成素材大小
+	}
 	if d, ok := ratioDims[r]; ok {
 		return r, d[0], d[1]
 	}
@@ -313,7 +325,7 @@ func NewProject(name, ratio string) *Project {
 	}
 	now := time.Now()
 	return &Project{
-		ID: newID("p"), Name: name, Ratio: r, Width: w, Height: h, FPS: 30,
+		ID: newID("p"), Name: name, Ratio: r, Width: w, Height: h, FPS: 25, AutoCanvas: r == RatioOriginal,
 		CreatedAt: now, UpdatedAt: now,
 		Media: []*Media{}, Markers: []*Marker{},
 		Tracks: []*Track{
@@ -331,3 +343,44 @@ func newID(prefix string) string {
 }
 
 func defaultTransform() Transform { return Transform{Scale: 1, Opacity: 1} }
+
+// canvasFromMedia：「原始」画幅时按素材实际大小定画布（宽高取偶数）。short>0 时再按短边缩放。
+func canvasFromMedia(m *Media, short int) (int, int, bool) {
+	if m == nil || (m.Kind != "video" && m.Kind != "image") || m.Width <= 0 || m.Height <= 0 {
+		return 0, 0, false
+	}
+	w, h := m.Width, m.Height
+	if short > 0 && min(w, h) != short {
+		base := min(w, h)
+		w, h = w*short/base, h*short/base
+	}
+	return (w + 1) &^ 1, (h + 1) &^ 1, true
+}
+
+// firstVisualMedia：主轨第一个画面片段的素材，没有时取素材库里第一个视频 / 图片。
+func firstVisualMedia(p *Project) *Media {
+	for _, t := range p.Tracks {
+		if !t.Main {
+			continue
+		}
+		for _, c := range t.Clips {
+			if m := p.FindMedia(c.MediaID); m != nil && (m.Kind == "video" || m.Kind == "image") && m.Width > 0 {
+				return m
+			}
+		}
+	}
+	for _, m := range p.Media {
+		if (m.Kind == "video" || m.Kind == "image") && m.Width > 0 {
+			return m
+		}
+	}
+	return nil
+}
+
+// textLike：文本轨和贴纸轨都是「界面画、导出叠加」的文字类轨道。
+func textLike(k TrackKind) bool { return k == TrackText || k == TrackSticker }
+
+// EffectNames：特效轨 / 片段特效可用的特效。
+var EffectNames = map[string]string{
+	"shake": "抖动", "blur": "模糊", "glow": "光晕", "glitch": "故障", "vignette": "暗角", "pulse": "心跳", "rgb": "RGB 分离", "grain": "颗粒",
+}

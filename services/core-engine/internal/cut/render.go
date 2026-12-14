@@ -363,6 +363,7 @@ type layer struct {
 	endUs    int64
 	transIn  *Transition
 	textOnly bool
+	fx       *Clip // 特效轨上的特效：作用于下面已经叠好的整幅画面
 }
 
 // TextGroups 返回需要界面渲染的文本组：key → 组内轨道（自上而下）。连续的文本轨合成一组。
@@ -370,12 +371,12 @@ func TextGroups(p *Project) (keys []string, groups map[string][]*Track) {
 	groups = map[string][]*Track{}
 	for i := len(p.Tracks) - 1; i >= 0; i-- {
 		t := p.Tracks[i]
-		if t.Kind != TrackText || t.Hidden {
+		if !textLike(t.Kind) || t.Hidden {
 			continue
 		}
 		// 找到这一串连续文本轨的最上面一条作为 key
 		j := i
-		for j-1 >= 0 && p.Tracks[j-1].Kind == TrackText {
+		for j-1 >= 0 && textLike(p.Tracks[j-1].Kind) {
 			j--
 		}
 		key := "g" + p.Tracks[j].ID
@@ -404,7 +405,7 @@ func TextGroups(p *Project) (keys []string, groups map[string][]*Track) {
 
 func textGroupKey(p *Project, idx int) string {
 	j := idx
-	for j-1 >= 0 && p.Tracks[j-1].Kind == TrackText {
+	for j-1 >= 0 && textLike(p.Tracks[j-1].Kind) {
 		j--
 	}
 	return "g" + p.Tracks[j].ID
@@ -420,7 +421,16 @@ func buildLayers(p *Project, vis map[string]*visClip, sprites map[string]*Sprite
 		if t.Hidden {
 			continue
 		}
-		if t.Kind == TrackText {
+		if t.Kind == TrackEffect {
+			for _, c := range t.Clips {
+				if c.Kind == "effect" && len(c.Effects) > 0 && c.DurationUs > 0 {
+					z++
+					out = append(out, &layer{fx: c, z: z, startUs: c.StartUs, endUs: c.EndUs()})
+				}
+			}
+			continue
+		}
+		if textLike(t.Kind) {
 			k := textGroupKey(p, i)
 			if seenText[k] || sprites[k] == nil {
 				continue
@@ -457,7 +467,7 @@ func planSegments(layers []*layer, totalFrames int64, fps int) []segment {
 	type win struct{ a, b int64 }
 	var wins []win
 	for _, l := range layers {
-		if l.textOnly {
+		if l.textOnly || l.fx != nil {
 			continue
 		}
 		for _, f := range []int64{toF(l.startUs), toF(l.endUs)} {
@@ -486,7 +496,7 @@ func planSegments(layers []*layer, totalFrames int64, fps int) []segment {
 	count := func(a, b int64) int {
 		n := 0
 		for _, l := range layers {
-			if !l.textOnly && toF(l.startUs) < b && toF(l.endUs) > a {
+			if !l.textOnly && l.fx == nil && toF(l.startUs) < b && toF(l.endUs) > a {
 				n++
 			}
 		}
@@ -550,6 +560,24 @@ func segmentGraph(spec *RenderSpec, caps *ffCaps, layers []*layer, seg segment, 
 			g.add(fmt.Sprintf("movie=filename=%s:f=concat,setpts=PTS-STARTPTS,fps=%d,scale=%d:%d,format=rgba[%s]", fq(list), fps, W, H, t))
 			nx := g.lbl("c")
 			g.add(fmt.Sprintf("[%s][%s]overlay=0:0:format=rgb:eof_action=pass[%s]", cur, t, nx))
+			cur = nx
+			continue
+		}
+		if l.fx != nil {
+			// 整幅画面特效：复制一份当前画面加特效，只在特效时间内盖回去
+			a := math.Max(float64(l.startUs)/1e6-aSec, 0)
+			b := math.Min(float64(l.endUs)/1e6-aSec, lenSec)
+			if b <= a {
+				continue
+			}
+			chain := frameEffectChain(l.fx.Effects, caps, W, H, fps, aSec)
+			if len(chain) == 0 {
+				continue
+			}
+			s1, s2, e, nx := g.lbl("fa"), g.lbl("fb"), g.lbl("fe"), g.lbl("c")
+			g.add(fmt.Sprintf("[%s]split[%s][%s]", cur, s1, s2))
+			g.add(fmt.Sprintf("[%s]%s,format=rgba[%s]", s2, strings.Join(chain, ","), e))
+			g.add(fmt.Sprintf("[%s][%s]overlay=0:0:format=rgb:enable='between(t,%s,%s)'[%s]", s1, e, ff(a), ff(b), nx))
 			cur = nx
 			continue
 		}
@@ -1223,4 +1251,47 @@ func writeAux(dir, name, content string) string {
 		return ""
 	}
 	return path
+}
+
+// frameEffectChain：特效轨的整幅画面特效（与预览 Player 的 applyFrameFx 对应）。t 是段内时间，segT 是段起点的全局秒数。
+func frameEffectChain(effects []string, caps *ffCaps, W, H, fps int, segT float64) []string {
+	var chain []string
+	has := func(f string) bool { return caps == nil || caps.Filters[f] }
+	gt := fmt.Sprintf("(t+%s)", ff(segT))
+	for _, f := range effects {
+		switch f {
+		case "blur":
+			chain = append(chain, fmt.Sprintf("gblur=sigma=%s", ff(float64(H)/60)))
+		case "glow":
+			chain = append(chain, "eq=brightness=0.07:contrast=1.05:saturation=1.3")
+		case "rgb", "glitch":
+			if has("rgbashift") {
+				d := int(math.Max(3, float64(H)/180))
+				if f == "glitch" {
+					d *= 2
+				}
+				chain = append(chain, fmt.Sprintf("rgbashift=rh=%d:bh=%d", -d, d))
+			}
+			if f == "glitch" {
+				chain = append(chain, "noise=alls=18:allf=t+u")
+			}
+		case "grain":
+			chain = append(chain, "noise=alls=20:allf=t+u")
+		case "vignette":
+			chain = append(chain, "vignette=angle=PI/4")
+		case "shake":
+			// 抖动：放大 6% 后按时间左右上下晃动
+			m := 0.06
+			cw, ch := even(float64(W)*(1-m)), even(float64(H)*(1-m))
+			x := fmt.Sprintf("(iw-ow)/2+(iw-ow)/2*sin(%s*37)", gt)
+			y := fmt.Sprintf("(ih-oh)/2+(ih-oh)/2*cos(%s*29)", gt)
+			chain = append(chain, fmt.Sprintf("crop=%d:%d:%s:%s", cw, ch, fe(x), fe(y)), fmt.Sprintf("scale=%d:%d", W, H))
+		case "pulse":
+			// 心跳：每秒一次轻微放大
+			k := fmt.Sprintf("(1+0.05*abs(sin(PI*%s)))", gt)
+			chain = append(chain, fmt.Sprintf("scale=w=%s:h=%s:eval=frame", fe(fmt.Sprintf("%d*%s", W, k)), fe(fmt.Sprintf("%d*%s", H, k))),
+				fmt.Sprintf("crop=%d:%d", W, H))
+		}
+	}
+	return chain
 }

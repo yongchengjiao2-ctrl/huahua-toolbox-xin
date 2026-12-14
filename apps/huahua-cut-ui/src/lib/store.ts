@@ -3,7 +3,10 @@ import { api, eventsUrl } from "./api";
 import type { ChatState, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineEvent, EngineInfo, ExportInfo, ExportJob, ExportOptions, HistoryInfo, Op, Project, ProjectOptions, ProjectSummary, Settings, SpriteRequest } from "./types";
 import { CURSOR_COLORS, US } from "./util";
 
-export type LeftTab = "media" | "audio" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
+/** 没有同步到账号时的统一提示 */
+export const ACCOUNT_HINT = "云端 AI 用花花工具箱的账号：在花花工具箱里打开花花剪辑，账号会自动同步过来";
+
+export type LeftTab = "media" | "music" | "text" | "sticker" | "effect" | "transition" | "filter" | "adjust" | "ai";
 
 /** 时间线上的协作光标：Agent 计划步骤或外部编程工具（MCP）的每次修改都会显示一个 */
 export interface LiveCursor {
@@ -36,6 +39,9 @@ interface State {
   pxPerSec: number;
   leftTab: LeftTab;
   agentOpen: boolean;
+  /** AI 对话面板的分页：对话 / AI 粗剪 */
+  agentTab: "chat" | "rough";
+  setAgentTab(t: "chat" | "rough"): void;
   plans: EditPlan[];
   tasks: Record<string, AITask>;
   catalog?: AICatalog;
@@ -161,6 +167,8 @@ export const useCut = create<State>((set, get) => ({
   pxPerSec: 80,
   leftTab: "media",
   agentOpen: false,
+  agentTab: "chat",
+  setAgentTab: (t) => set({ agentTab: t, agentOpen: true }),
   plans: [],
   tasks: {},
   cloud: { url: "", loggedIn: false },
@@ -186,7 +194,7 @@ export const useCut = create<State>((set, get) => ({
     const p = st.project;
     if (!p) return false;
     if (!st.cloud.loggedIn) {
-      set({ loginOpen: true });
+      st.setLoginOpen(true);
       return false;
     }
     try {
@@ -196,7 +204,7 @@ export const useCut = create<State>((set, get) => ({
       if (get().project?.id === p.id && (!cur || cur.messages.length <= chat.messages.length)) set({ chat });
       return true;
     } catch (e: any) {
-      if (/登录/.test(e.message)) set({ loginOpen: true });
+      if (/登录/.test(e.message)) get().setLoginOpen(true);
       st.toast(e.message, "err");
       return false;
     }
@@ -240,6 +248,8 @@ export const useCut = create<State>((set, get) => ({
     await get().refreshProjects();
     get().loadExports().catch(() => undefined);
     get().loadCloud().catch(() => undefined);
+    // 已打开时被花花工具箱再次唤起（可能换了账号）：回到窗口就重新读一次账号
+    window.addEventListener("focus", () => get().loadCloud().catch(() => undefined));
     const es = new EventSource(eventsUrl());
     // 云端目录在引擎后台刷新；连上事件流（含断线重连）后再取一次，避免错过刷新事件
     es.onopen = () => {
@@ -377,7 +387,7 @@ export const useCut = create<State>((set, get) => ({
       set({ tasks: mergeTask(get().tasks, t), agentOpen: !t.cloud || get().agentOpen });
       return t;
     } catch (e: any) {
-      if (/登录/.test(e.message)) set({ loginOpen: true });
+      if (/登录/.test(e.message)) get().setLoginOpen(true);
       get().toast(e.message, "err");
     }
   },
@@ -397,7 +407,7 @@ export const useCut = create<State>((set, get) => ({
       const t = await api.aiRerun(id, input);
       set({ tasks: mergeTask(get().tasks, t) });
     } catch (e: any) {
-      if (/登录/.test(e.message)) set({ loginOpen: true });
+      if (/登录/.test(e.message)) get().setLoginOpen(true);
       get().toast(e.message, "err");
     }
   },
@@ -413,8 +423,9 @@ export const useCut = create<State>((set, get) => ({
     set({ cloud: await api.cloud() });
   },
 
+  // 花花剪辑没有自己的登录界面：账号由花花工具箱打开时同步，这里只提示
   setLoginOpen(v) {
-    set({ loginOpen: v });
+    if (v) get().toast(ACCOUNT_HINT, "info");
   },
 
   async logout() {

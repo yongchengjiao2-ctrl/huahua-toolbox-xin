@@ -112,7 +112,7 @@ func mcpTools() []mcpTool {
 				return map[string]any{"projects": e.ListProjects(), "activeProjectId": e.Active()}, nil
 			}},
 		{Name: "create_project", Title: "新建草稿", Description: "新建草稿并在花花剪辑中打开。",
-			InputSchema: obj(map[string]any{"name": str("草稿名"), "ratio": str("画幅 9:16 | 16:9 | 1:1 | 4:3 | 3:4 | 21:9，默认 9:16"),
+			InputSchema: obj(map[string]any{"name": str("草稿名"), "ratio": str("画幅 original（跟随素材实际大小）| 9:16 | 16:9 | 1:1 | 4:3 | 3:4 | 21:9，默认 9:16"),
 				"shortSide": intg("短边分辨率 720 | 1080 | 1440 | 2160，默认 1080"), "fps": intg("24 | 25 | 30 | 50 | 60，默认 30"),
 				"script": str("剧本 / 文案（AI 粗剪、配音、字幕的依据，之后可用 set_project 修改）"), "template": str("成片类型 talk 口播 | sell 带货 | vlog | mix 混剪 | drama 短剧/影视解说 | free 自由剪辑")}),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
@@ -162,6 +162,22 @@ func mcpTools() []mcpTool {
 				}
 				return map[string]any{"imported": added, "failed": fails}, nil
 			}},
+		{Name: "search_music", Title: "找音乐音效", Description: "在花花工具箱的音乐音效库和洛雪音乐下载里搜音乐 / 音效，返回 id、名称、时长、BPM。用 import_music 导入后再 add_clip 放进时间线。",
+			InputSchema: obj(map[string]any{"query": str("关键词：名字、风格、情绪，如「轻快」「鼓点」「转场 嗖」"), "kind": str("音乐 | 音效 | lx（洛雪音乐下载），默认音乐")}),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct{ Query, Kind string }](args)
+				if a.Kind == "" {
+					a.Kind = "音乐"
+				}
+				r := e.Music.Search(a.Query, a.Kind, 1, 15)
+				return map[string]any{"items": r.Items, "total": r.Total}, nil
+			}},
+		{Name: "import_music", Title: "导入音乐音效", Description: "把 search_music 找到的音乐 / 音效导入草稿素材库，返回素材（mediaId），之后用 add_clip 放进音频轨。",
+			InputSchema: obj(map[string]any{"id": str("search_music 返回的 id"), "projectId": projectIDProp}, "id"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				a, _ := decode[struct{ ID, ProjectID string }](args)
+				return e.Music.Import(ctx, a.ProjectID, Actor{Kind: "mcp", Name: client}, a.ID)
+			}},
 		{Name: "get_frame", Title: "看画面", Description: "取某个素材在指定时间的画面（JPEG 图片），用于判断镜头内容。",
 			InputSchema: obj(map[string]any{"mediaId": str("素材 ID"), "atUs": us("素材内时间"), "projectId": projectIDProp}, "mediaId"),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
@@ -187,13 +203,15 @@ func mcpTools() []mcpTool {
 
 		opTool("add_clip", "放入素材", "把素材放到时间线。不传 trackId：视频/图片进主轨末尾（磁吸），音频进音频轨。",
 			map[string]any{"mediaId": str("素材 ID"), "trackId": str("目标轨道 ID"), "startUs": us("时间线起点；主轨上表示插入位置"), "inUs": us("素材入点"), "durationUs": us("长度；图片默认 3 秒"), "asAudio": boo("只取视频的声音")}, "mediaId"),
-		opTool("add_text", "添加文本", "在文本轨添加一段文字。",
-			map[string]any{"text": str("文字内容"), "startUs": us("起点"), "durationUs": us("时长，默认 3 秒"), "y": num("垂直位置 -1(底)..1(顶)，默认 -0.45"), "style": styleSchema, "trackId": str("文本轨 ID")}, "text"),
+		opTool("add_text", "添加文本 / 贴纸", "在文本轨添加一段文字；sticker=true 时作为贴纸（一般是表情）放进贴纸轨。",
+			map[string]any{"sticker": boo("贴纸：放进贴纸轨"), "text": str("文字内容"), "startUs": us("起点"), "durationUs": us("时长，默认 3 秒"), "y": num("垂直位置 -1(底)..1(顶)，默认 -0.45"), "style": styleSchema, "trackId": str("文本轨 ID")}, "text"),
 		opTool("set_captions", "写入字幕", "批量写入字幕到「字幕」轨。",
 			map[string]any{"cues": arr(obj(map[string]any{"startUs": us("起点"), "durationUs": us("时长"), "text": str("字幕")}, "startUs", "durationUs", "text"), "字幕条"), "style": styleSchema, "replace": boo("先清空原字幕")}, "cues"),
 		opTool("add_solid", "添加色块", "添加纯色画面（黑场、转场垫底）。",
 			map[string]any{"color": str("#RRGGBB"), "startUs": us("起点；不传则主轨末尾"), "durationUs": us("时长"), "trackId": str("轨道 ID")}),
-		opTool("add_track", "新建轨道", "新建轨道。", map[string]any{"kind": str("video | audio | text"), "name": str("轨道名")}, "kind"),
+		opTool("add_effect", "添加特效", "在特效轨加一段整幅画面特效，作用于它下面所有画面。effect：shake 抖动 | blur 模糊 | glow 光晕 | glitch 故障 | vignette 暗角 | pulse 心跳 | rgb RGB 分离 | grain 颗粒。",
+			map[string]any{"effect": str("特效 ID"), "startUs": us("起点"), "durationUs": us("时长，默认 2 秒"), "trackId": str("特效轨 ID")}, "effect"),
+		opTool("add_track", "新建轨道", "新建轨道。", map[string]any{"kind": str("video | audio | text | sticker（贴纸）| effect（特效）"), "name": str("轨道名")}, "kind"),
 		opTool("set_track", "轨道设置", "轨道静音 / 锁定 / 隐藏 / 重命名。",
 			map[string]any{"trackId": str("轨道 ID"), "name": str("名称"), "muted": boo("静音"), "locked": boo("锁定"), "hidden": boo("隐藏")}, "trackId"),
 		opTool("move_clip", "移动片段", "移动片段到新起点 / 其它轨道。主轨上移动 = 调整顺序。",
@@ -227,7 +245,7 @@ func mcpTools() []mcpTool {
 			map[string]any{"clipId": str("片段 ID"), "property": str("属性，可空"), "atUs": us("时刻，可空")}, "clipId"),
 		opTool("replace_clip", "换素材", "给片段换一段素材：位置、时长、变速、调色、动画等全部保留，只换画面来源和入点（换镜头用它，不要删了再加）。",
 			map[string]any{"clipId": str("片段 ID"), "mediaId": str("新素材 ID"), "inUs": us("新素材入点")}, "clipId", "mediaId"),
-		opTool("set_project", "草稿设置", "修改草稿名、画幅、分辨率、帧率、剧本 / 文案、成片类型。", map[string]any{"name": str("名称"), "ratio": str("画幅"), "shortSide": intg("短边 720|1080|1440|2160"), "fps": intg("24|25|30|50|60"), "script": str("剧本 / 文案"), "template": str("talk|sell|vlog|mix|drama|free")}),
+		opTool("set_project", "草稿设置", "修改草稿名、画幅、分辨率、帧率、剧本 / 文案、成片类型。", map[string]any{"name": str("名称"), "ratio": str("画幅，original = 跟随素材实际大小"), "shortSide": intg("短边 720|1080|1440|2160"), "fps": intg("24|25|30|50|60"), "script": str("剧本 / 文案"), "template": str("talk|sell|vlog|mix|drama|free")}),
 		opTool("add_marker", "标记点", "在时间线上加标记点。", map[string]any{"atUs": us("位置"), "label": str("说明"), "color": str("颜色")}, "atUs"),
 		opTool("delete_markers", "删除标记", "删除标记点。", map[string]any{"markerIds": arr(str("标记 ID"), "")}, "markerIds"),
 

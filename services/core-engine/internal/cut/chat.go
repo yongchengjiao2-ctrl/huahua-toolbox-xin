@@ -386,6 +386,10 @@ var chatTools = []map[string]any{
 		obj(map[string]any{"clipIds": arr(str("片段 ID"), "最多 20 个")}, "clipIds")),
 	fnTool("find_shots", "按画面描述 / 关键词 / 台词在素材里找镜头，返回素材 ID、镜头入出点和描述，换镜头前用它挑。不给 query 则列出全部镜头。",
 		obj(map[string]any{"query": str("要找的画面，如「海边」「人物特写」或一句台词"), "mediaId": str("只在这个素材里找"), "limit": intg("最多返回几个，默认 8")})),
+	fnTool("search_music", "在花花工具箱的音乐音效库和洛雪音乐下载里搜配乐 / 音效，返回 id、名称、时长、BPM。",
+		obj(map[string]any{"query": str("关键词：名字、风格、情绪，如「轻快」「鼓点」「嗖」"), "kind": str("音乐 | 音效 | lx（洛雪音乐下载），默认音乐")})),
+	fnTool("import_music", "把 search_music 找到的一项导入草稿素材库，返回 mediaId；再在计划里用 add_clip（trackId 用音频轨）放进时间线。",
+		obj(map[string]any{"id": str("search_music 返回的 id")}, "id")),
 	fnTool("propose_plan", "提交修改计划。计划不会立即执行：界面上会高亮受影响的片段，用户点「应用」后多光标执行，整组可一次撤销。"+
 		"每轮只提交一份完整计划；返回 ok=false 时按 error 修正后重新提交。"+
 		"步骤可设 ref，后续步骤 args 里用 \"$ref\" 引用它新建的第一个片段 ID，\"$ref#1\" 第二个，\"$ref.track\" 轨道 ID。",
@@ -441,6 +445,24 @@ func (e *Engine) chatTool(pid, name string, args json.RawMessage, ts *turnState,
 			ts.looked = appendOnce(ts.looked, "看了素材镜头")
 		}
 		return map[string]any{"ok": true, "shots": e.findShots(p, a.Query, a.MediaID, a.Limit)}
+	case "search_music":
+		a, _ := decode[struct{ Query, Kind string }](args)
+		if a.Kind == "" {
+			a.Kind = "音乐"
+		}
+		stage("找" + a.Kind)
+		ts.looked = appendOnce(ts.looked, "在音乐音效库里找了「"+clip(a.Query, 16)+"」")
+		r := e.Music.Search(a.Query, a.Kind, 1, 12)
+		return map[string]any{"ok": true, "items": r.Items, "total": r.Total}
+	case "import_music":
+		a, _ := decode[struct{ ID string }](args)
+		stage("导入音乐")
+		m, err := e.Music.Import(context.Background(), pid, Actor{Kind: "agent", Name: "AI 对话"}, a.ID)
+		if err != nil {
+			return fail(err)
+		}
+		ts.looked = appendOnce(ts.looked, "导入了「"+clip(m.Name, 16)+"」")
+		return map[string]any{"ok": true, "mediaId": m.ID, "name": m.Name, "durationUs": m.DurationUs}
 	case "propose_plan":
 		stage("检查修改计划")
 		a, err := decode[struct {
@@ -576,6 +598,7 @@ const chatSystem = `你是「花花剪辑」里的 AI 剪辑助手，用户在�
 
 常见需求的做法：
 - 换镜头：先 find_shots 按画面描述找，再用 replace_clip 换（位置、时长、调色都保留）。没有画面描述时按素材文件名判断。
+- 配乐 / 音效：先 search_music 找（kind=音乐 或 音效），挑一个 import_music 导入拿到 mediaId，再在计划里 add_clip 放到音频轨（配乐一般从 0 开始铺满，音效放在对应镜头处）。
 - 改字幕样式：对「字幕」轨的每条字幕 set_clip，patch 里只写要改的 style 字段（如 {"style":{"color":"#FFD400","stroke":"#000000","strokeWidth":0.15}}），其它样式会保留。
 - 节奏快一点：空镜 / B-roll 提速到 1.2–1.5 倍或剪短，口播片段不要超过 1.2 倍；节奏慢一点则相反。
 - 开头加标题：add_text，startUs 0，durationUs 2500000 左右，style {"size":0.085,"bold":true}，y 0.55。
@@ -703,7 +726,7 @@ func (e *Engine) projectBrief(p *Project, cc ChatContext) string {
 	listed := 0
 	where := map[string]string{}
 	for _, t := range p.Tracks {
-		kind := map[TrackKind]string{TrackVideo: "画面", TrackAudio: "音频", TrackText: "文字"}[t.Kind]
+		kind := map[TrackKind]string{TrackVideo: "画面", TrackAudio: "音频", TrackText: "文字", TrackSticker: "贴纸", TrackEffect: "特效"}[t.Kind]
 		flags := ""
 		if t.Main {
 			flags += " 主轨（磁吸）"

@@ -1,4 +1,4 @@
-import type { ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, MediaDetail, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
+import type { ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, Media, MediaDetail, MusicPage, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
 
 // 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
 const url = new URL(window.location.href);
@@ -75,6 +75,9 @@ export const api = {
   aiRerun: (id: string, input?: AIInput) => req<AITask>("POST", `/api/cut/ai/tasks/${id}/rerun`, { input }),
   aiDismiss: (id: string) => req("DELETE", `/api/cut/ai/tasks/${id}`),
   cloud: () => req<CloudState>("GET", "/api/cut/cloud"),
+  music: (q: string, kind: string, page = 1) => req<MusicPage>("GET", `/api/cut/music?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}&page=${page}`),
+  musicImport: (projectId: string, id: string) => req<Media>("POST", "/api/cut/music/import", { projectId, id }),
+  openLX: (query: string) => req<{ ok: boolean }>("POST", "/api/cut/music/lx", { query }),
   cloudLogin: (body: { url?: string; username?: string; password?: string; token?: string }) => req<CloudState>("POST", "/api/cut/cloud/login", body),
   cloudLogout: () => req("POST", "/api/cut/cloud/logout"),
   exports: (probeHW = false) => req<ExportInfo>("GET", `/api/cut/exports${probeHW ? "?hw=1" : ""}`),
@@ -92,3 +95,4 @@ export const thumbUrl = (pid: string, mid: string, tUs = 0, h = 120) => `/api/cu
 export const waveUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/waveform?${q("&pps=50")}`;
 export const eventsUrl = () => `/api/cut/events?${q()}`;
 export const exportFileUrl = (id: string) => `/api/cut/exports/${id}/file?${q()}`;
+export const musicUrl = (id: string) => `/api/cut/music/${encodeURIComponent(id)}/stream?${q()}`;

@@ -107,6 +107,8 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return opAddText(p, op.Args)
 	case "add_solid":
 		return opAddSolid(p, op.Args)
+	case "add_effect":
+		return opAddEffect(p, op.Args)
 	case "set_captions":
 		return opSetCaptions(p, op.Args)
 	case "move_clip":
@@ -154,11 +156,13 @@ func opAddTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 }
 
 func addTrack(p *Project, kind TrackKind, name string) *Track {
-	if kind != TrackAudio && kind != TrackText {
+	switch kind {
+	case TrackAudio, TrackText, TrackSticker, TrackEffect:
+	default:
 		kind = TrackVideo
 	}
 	if name == "" {
-		name = map[TrackKind]string{TrackVideo: "画中画", TrackAudio: "音频", TrackText: "文本"}[kind]
+		name = map[TrackKind]string{TrackVideo: "画中画", TrackAudio: "音频", TrackText: "文本", TrackSticker: "贴纸", TrackEffect: "特效"}[kind]
 	}
 	t := &Track{ID: newID("t"), Kind: kind, Name: name, Clips: []*Clip{}}
 	// 视觉/文本轨插在主轨上方，音频轨放在最下方。
@@ -306,6 +310,10 @@ func defaultTrackFor(p *Project, kind string) *Track {
 		want = TrackAudio
 	case "text", "caption":
 		want = TrackText
+	case "sticker":
+		want = TrackSticker
+	case "effect":
+		want = TrackEffect
 	}
 	if want == TrackVideo {
 		if m := p.MainTrack(); m != nil {
@@ -384,6 +392,7 @@ func opAddText(p *Project, raw json.RawMessage) (*OpResult, error) {
 		DurationUs int64      `json:"durationUs"`
 		Style      *TextStyle `json:"style"`
 		Y          *float64   `json:"y"`
+		Sticker    bool       `json:"sticker"` // 贴纸：默认放到贴纸轨
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -408,7 +417,46 @@ func opAddText(p *Project, raw json.RawMessage) (*OpResult, error) {
 		t = p.FindTrack(a.TrackID)
 	}
 	if t == nil {
-		t = defaultTrackFor(p, "text")
+		if a.Sticker {
+			t = defaultTrackFor(p, "sticker")
+		} else {
+			t = defaultTrackFor(p, "text")
+		}
+	}
+	if a.Sticker {
+		c.Name = "贴纸"
+	}
+	t = placeOnTrack(p, t, c, true)
+	return &OpResult{ClipIDs: []string{c.ID}, TrackID: t.ID, AtUs: c.StartUs}, nil
+}
+
+// opAddEffect：在特效轨上加一段特效，作用于它下面的全部画面。
+func opAddEffect(p *Project, raw json.RawMessage) (*OpResult, error) {
+	a, err := decode[struct {
+		Effect     string `json:"effect"`
+		TrackID    string `json:"trackId"`
+		StartUs    int64  `json:"startUs"`
+		DurationUs int64  `json:"durationUs"`
+	}](raw)
+	if err != nil {
+		return nil, err
+	}
+	name, ok := EffectNames[a.Effect]
+	if !ok {
+		return nil, fmt.Errorf("没有这个特效：%s", a.Effect)
+	}
+	if a.DurationUs <= 0 {
+		a.DurationUs = 2 * Second
+	}
+	c := &Clip{ID: newID("c"), Kind: "effect", Name: name, Effects: []string{a.Effect}, StartUs: max(0, a.StartUs), DurationUs: a.DurationUs, Speed: 1, Volume: 1, Transform: defaultTransform()}
+	var t *Track
+	if a.TrackID != "" {
+		if t = p.FindTrack(a.TrackID); t != nil && t.Kind != TrackEffect {
+			return nil, errors.New("特效只能放在特效轨上")
+		}
+	}
+	if t == nil {
+		t = defaultTrackFor(p, "effect")
 	}
 	t = placeOnTrack(p, t, c, true)
 	return &OpResult{ClipIDs: []string{c.ID}, TrackID: t.ID, AtUs: c.StartUs}, nil
@@ -974,7 +1022,21 @@ func opSetProject(p *Project, raw json.RawMessage) (*OpResult, error) {
 		if a.ShortSide != nil {
 			short = *a.ShortSide
 		}
-		p.Ratio, p.Width, p.Height = dimsForRatioShort(ratio, short)
+		if ratio == RatioOriginal {
+			p.Ratio = RatioOriginal
+			sh := 0
+			if a.ShortSide != nil {
+				sh = *a.ShortSide
+			}
+			if w, h, ok := canvasFromMedia(firstVisualMedia(p), sh); ok {
+				p.Width, p.Height, p.AutoCanvas = w, h, false
+			} else {
+				p.AutoCanvas = true
+			}
+		} else {
+			p.Ratio, p.Width, p.Height = dimsForRatioShort(ratio, short)
+			p.AutoCanvas = false
+		}
 	}
 	if a.FPS != nil && validFPS(*a.FPS) {
 		p.FPS = *a.FPS

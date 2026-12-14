@@ -1743,6 +1743,13 @@ namespace HuahuaToolboxV6
                     }
                     case "open_huahua_cut":
                     {
+                        // 花花剪辑没有自己的登录界面：把工具箱当前登录的账号交给它（读完即删）
+                        NativeAppsLauncher.WriteHuahuaCutSession(
+                            JsonHelper.GetString(root, "mode", ""),
+                            JsonHelper.GetString(root, "apiBase", ""),
+                            JsonHelper.GetString(root, "token", ""),
+                            JsonHelper.GetString(root, "username", ""),
+                            JsonHelper.GetString(root, "displayName", ""));
                         BeginInvoke(new Action(delegate
                         {
                             NativeLaunchResult cutRes = NativeAppsLauncher.LaunchHuahuaCut(this, AppDomain.CurrentDomain.BaseDirectory);

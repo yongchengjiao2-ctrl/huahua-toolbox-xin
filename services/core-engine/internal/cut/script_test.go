@@ -42,12 +42,29 @@ func TestCreateProjectWithOptions(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 	p, _ = e.CreateProjectWith(ProjectOptions{Ratio: "9:16", ShortSide: 2160, Template: "bogus"})
-	if p.Width != 2160 || p.Height != 3840 || p.Template != "" || p.FPS != 30 {
+	if p.Width != 2160 || p.Height != 3840 || p.Template != "" || p.FPS != 25 {
 		t.Fatalf("%+v", p)
 	}
 	p, _, err = e.Do(p.ID, Actor{Kind: "ui"}, "", []Op{op("set_project", map[string]any{"shortSide": 1080, "script": "新剧本", "template": "sell"})})
 	if err != nil || p.Width != 1080 || p.Script != "新剧本" || p.Template != "sell" {
 		t.Fatalf("set_project: %v %+v", err, p)
+	}
+	// 画幅「原始」：第一个画面素材决定画布，导出时再选分辨率
+	o, _ := e.CreateProjectWith(ProjectOptions{Ratio: RatioOriginal})
+	if !o.AutoCanvas || o.FPS != 25 {
+		t.Fatalf("原始画幅: %+v", o)
+	}
+	o, err = e.AddMedia(o.ID, Actor{Kind: "ui"}, []*Media{{ID: newID("m"), Path: "/a.wav", Kind: "audio"}, {ID: newID("m"), Path: "/b.mp4", Kind: "video", Width: 1279, Height: 720}, {ID: newID("m"), Path: "/c.jpg", Kind: "image", Width: 500, Height: 500}})
+	if err != nil || o.Width != 1280 || o.Height != 720 || o.AutoCanvas || o.Ratio != RatioOriginal {
+		t.Fatalf("原始画幅跟随素材: %v %+v", err, o)
+	}
+	o, _, err = e.Do(o.ID, Actor{Kind: "ui"}, "", []Op{op("set_project", map[string]any{"ratio": "1:1"})})
+	if err != nil || o.Width != 720 || o.Height != 720 { // 保持当前短边
+		t.Fatalf("改成 1:1: %v %+v", err, o)
+	}
+	o, _, err = e.Do(o.ID, Actor{Kind: "ui"}, "", []Op{op("set_project", map[string]any{"ratio": RatioOriginal})})
+	if err != nil || o.Width != 1280 || o.Height != 720 || o.Ratio != RatioOriginal {
+		t.Fatalf("改回原始: %v %+v", err, o)
 	}
 	if s := e.GetSettings(); s.ImageDurUs != 3*Second || s.TransitionDurUs != Second/2 {
 		t.Fatalf("默认设置: %+v", s)

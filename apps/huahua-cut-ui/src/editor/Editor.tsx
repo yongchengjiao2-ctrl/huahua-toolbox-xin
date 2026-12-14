@@ -1,4 +1,4 @@
-import { Bot, ChevronLeft, Download, Redo2, Settings2, Undo2, Clapperboard } from "lucide-react";
+import { Bot, ChevronLeft, Download, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { burst, Logo, TitleBar } from "@/fx/fx";
 import { useCut } from "@/lib/store";
@@ -146,21 +146,13 @@ export function Editor() {
         {liveClients.length > 0 && (
           <span className="chip cy" title="正在通过 MCP 连接的编程工具"><i className="dot" /> {liveClients.slice(0, 2).join(" · ")}</span>
         )}
-        <div className="seg" title="画幅">
-          {["9:16", "16:9", "1:1"].map((r) => (
-            <button key={r} className={p.ratio === r ? "on" : ""} onClick={() => s.apply([{ type: "set_project", args: { ratio: r } }], "画幅")}>{r}</button>
-          ))}
-        </div>
         <button className="btn ghost icon" title="设置" onClick={() => useCut.getState().openSettings()}><Settings2 /></button>
-        <button className={`btn ${s.storyboardOpen ? "on" : ""}`} title="按剧本匹配素材，生成粗剪" onClick={() => s.setStoryboardOpen(true)}>
-          <Clapperboard /> AI 粗剪
-        </button>
         <button className={`btn ${s.agentOpen ? "on" : ""}`} title="用一句话改片" onClick={() => s.setAgentOpen(!s.agentOpen)}>
           <Bot /> AI 对话 {pendingPlans > 0 && <span className="chip hot">{pendingPlans}</span>}
         </button>
         <ExportQueue />
         <button
-          className="btn btn-glow"
+          className="btn btn-glow export-btn"
           style={{ marginRight: 6 }}
           onClick={(e) => {
             burst(e.clientX, e.clientY, 14);
@@ -181,10 +173,6 @@ export function Editor() {
           onBlur={() => name.trim() && name !== p.name && s.apply([{ type: "set_project", args: { name } }], "重命名")}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         />
-        <div style={{ display: "flex", gap: 2, marginLeft: 6 }}>
-          <button className="btn ghost icon" disabled={!s.history.canUndo} title={`撤销 ${s.history.undoLabel || ""}  Ctrl+Z`} onClick={s.undo}><Undo2 /></button>
-          <button className="btn ghost icon" disabled={!s.history.canRedo} title={`重做 ${s.history.redoLabel || ""}  Ctrl+Shift+Z`} onClick={s.redo}><Redo2 /></button>
-        </div>
       </TitleBar>
 
       <div className="upper">

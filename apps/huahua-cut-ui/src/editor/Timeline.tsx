@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, Copy, Eye, EyeOff, Lock, Magnet, MousePointer2, Scissors, Snowflake, Trash2, Unlock, Volume2, VolumeX, ZoomIn, ZoomOut,
+  ArrowLeftRight, Copy, Eye, EyeOff, Lock, Magnet, MousePointer2, Scissors, Snowflake, Trash2, Unlock, Volume2, VolumeX, ZoomIn, ZoomOut, Undo2, Redo2,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
@@ -7,19 +7,39 @@ import { thumbUrl, waveUrl } from "@/lib/api";
 import { timelineEnd, useCut, type LiveCursor } from "@/lib/store";
 import type { Clip, Project, Track } from "@/lib/types";
 import { CLIP_COLORS, US } from "@/lib/util";
+import { TRANSITIONS } from "./looks";
 import { srcAt } from "./anim";
 import { keyOps, snap, snapPoints } from "./ops";
 
 const RULER = 26;
 const PAD = 14;
 const HEAD_W = 112;
-const rowH = (t: Track) => (t.kind === "text" ? 32 : t.kind === "audio" ? 46 : t.main ? 66 : 52);
+const rowH = (t: Track) => (t.kind === "transition" ? 24 : t.kind === "text" || t.kind === "sticker" || t.kind === "effect" ? 32 : t.kind === "audio" ? 46 : t.main ? 66 : 52);
+
+/** 转场行：主轨每个入场转场画成一段（界面专用，点一下选中对应片段） */
+export const TRANS_ROW = "__transitions";
+const transRow = (p: Project): Track | undefined => {
+  const main = p.tracks.find((t) => t.main);
+  if (!main) return undefined;
+  const clips = main.clips
+    .filter((c) => c.transitionIn && c.transitionIn.durationUs > 0)
+    .map((c) => ({ ...c, id: `tr:${c.id}`, kind: "transition", name: TRANSITIONS.find((x) => x.id === c.transitionIn!.kind)?.name || "转场", durationUs: c.transitionIn!.durationUs, mediaId: undefined } as Clip));
+  return { id: TRANS_ROW, kind: "transition", name: "转场", locked: true, clips };
+};
 
 interface Row { track: Track; y: number; h: number }
 
 function layout(p: Project): Row[] {
   let y = RULER + 8;
-  return p.tracks.map((track) => {
+  const tracks: Track[] = [];
+  for (const t of p.tracks) {
+    if (t.main) {
+      const tr = transRow(p);
+      if (tr) tracks.push(tr);
+    }
+    tracks.push(t);
+  }
+  return tracks.map((track) => {
     const h = rowH(track);
     const r = { track, y, h };
     y += h + 5;
@@ -333,6 +353,16 @@ export function Timeline() {
       return;
     }
     const h = hit(x, y);
+    if (h.row?.track.id === TRANS_ROW) {
+      // 转场行：选中对应主轨片段，左侧切到转场
+      if (h.clip) {
+        const id = h.clip.id.slice(3);
+        st().select([id]);
+        st().seek(h.clip.startUs);
+        st().setLeftTab("transition");
+      }
+      return;
+    }
     if (h.clip && h.row) {
       if (h.row.track.locked) return;
       const s = st();
@@ -456,11 +486,15 @@ export function Timeline() {
   };
 
   const sel = selection.length ? selection : [];
+  const history = useCut((x) => x.history);
   const tool = (ops: ReturnType<typeof keyOps.split>, label: string) => ops.length && st().apply(ops, label);
 
   return (
     <div className="timeline">
       <div className="tl-tools">
+        <button className="btn ghost icon" disabled={!history.canUndo} title={`撤销 ${history.undoLabel || ""}  Ctrl+Z`} onClick={() => st().undo()}><Undo2 /></button>
+        <button className="btn ghost icon" disabled={!history.canRedo} title={`重做 ${history.redoLabel || ""}  Ctrl+Shift+Z`} onClick={() => st().redo()}><Redo2 /></button>
+        <div className="sep" />
         <button className="btn ghost icon" title="选择"><MousePointer2 /></button>
         <button className="btn ghost icon" title="分割 Ctrl+B" onClick={() => tool(keyOps.split(project, sel, st().playheadUs), "分割")}><Scissors /></button>
         <button className="btn ghost icon" title="向左裁剪 Q" onClick={() => tool(keyOps.trimTo(project, sel, st().playheadUs, "left"), "向左裁剪")}>
@@ -555,12 +589,15 @@ function TrackHead({ row, top }: { row: Row; top: number }) {
   const apply = useCut((s) => s.apply);
   const t = row.track;
   const set = (k: string, v: boolean, label: string) => apply([{ type: "set_track", args: { trackId: t.id, [k]: v } }], label);
+  if (t.id === TRANS_ROW) {
+    return <div className="tl-head lane" style={{ top, height: row.h }}><span className="nm">转场</span></div>;
+  }
   return (
     <div className={`tl-head ${t.main ? "main" : ""}`} style={{ top, height: row.h }}>
       <span className="nm">{t.name}</span>
       <button className={t.locked ? "on" : ""} title="锁定" onClick={() => set("locked", !t.locked, "锁定轨道")}>{t.locked ? <Lock /> : <Unlock />}</button>
       {t.kind !== "audio" && <button className={t.hidden ? "on" : ""} title="隐藏" onClick={() => set("hidden", !t.hidden, "隐藏轨道")}>{t.hidden ? <EyeOff /> : <Eye />}</button>}
-      {t.kind !== "text" && <button className={t.muted ? "on" : ""} title="静音" onClick={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</button>}
+      {t.kind !== "text" && t.kind !== "sticker" && t.kind !== "effect" && <button className={t.muted ? "on" : ""} title="静音" onClick={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</button>}
     </div>
   );
 }
@@ -627,7 +664,7 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
   // 文字
   ctx.font = '600 11px "HarmonyOS Sans SC","Microsoft YaHei UI",sans-serif';
   ctx.textBaseline = "top";
-  const label = c.kind === "text" || c.kind === "caption" ? c.text || "" : c.kind === "solid" ? "色块" : c.kind === "freeze" ? "定格" : m?.name || c.name || "";
+  const label = c.kind === "text" || c.kind === "caption" ? c.text || "" : c.kind === "solid" ? "色块" : c.kind === "freeze" ? "定格" : c.kind === "effect" || c.kind === "transition" ? `✦ ${c.name || ""}` : m?.name || c.name || "";
   ctx.fillStyle = "rgba(0,0,0,0.35)";
   const lw = Math.min(w - 8, ctx.measureText(label).width + 10);
   if (lw > 12 && h > 26) {
@@ -715,7 +752,7 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
     ctx.stroke();
   }
   // 转场标记
-  if (c.transitionIn) {
+  if (c.transitionIn && c.kind !== "transition") {
     ctx.fillStyle = "#ffb020";
     ctx.shadowColor = "#ffb020";
     ctx.shadowBlur = 8;

@@ -1,4 +1,5 @@
-import { Maximize2, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { Maximize2, Minimize2, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { RATIOS, ratioLabel } from "@/home/NewWizard";
 import { useEffect, useRef, useState } from "react";
 import { mediaUrl } from "@/lib/api";
 import { timelineEnd, useCut } from "@/lib/store";
@@ -269,6 +270,23 @@ export function Player() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const poolRef = useRef(new Pool());
   const [size, setSize] = useState({ w: 320, h: 568 });
+  // 放大：在窗口内铺满（不用浏览器全屏，WebView2 里全屏后播放会卡住），Esc 退出
+  const [big, setBig] = useState(false);
+  const [ratioOpen, setRatioOpen] = useState(false);
+  useEffect(() => {
+    if (!big) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); setBig(false); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [big]);
+  useEffect(() => {
+    if (!ratioOpen) return;
+    const close = () => setRatioOpen(false);
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [ratioOpen]);
   const end = timelineEnd(project);
 
   // 画布按画幅适配容器
@@ -331,9 +349,9 @@ export function Player() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const frame = US / (project.fps || 30);
   return (
-    <div className="panel player">
+    <div className={`panel player${big ? " big" : ""}`}>
       <div className="stagebox" ref={boxRef}>
-        <canvas ref={canvasRef} width={size.w * dpr} height={size.h * dpr} style={{ width: size.w, height: size.h }} onClick={() => setPlaying(!playing)} />
+        <canvas ref={canvasRef} width={size.w * dpr} height={size.h * dpr} style={{ width: size.w, height: size.h }} onClick={() => setPlaying(!playing)} onDoubleClick={() => setBig(!big)} />
       </div>
       <div className="pbar">
         <div className="tc"><b>{tc(playheadUs, project.fps)}</b> / {tc(end, project.fps)}</div>
@@ -343,8 +361,19 @@ export function Player() {
           <button className="btn ghost icon" title="下一帧" onClick={() => seek(playheadUs + frame)}><SkipForward /></button>
         </div>
         <div className="right">
-          <span className="chip">{project.ratio}</span>
-          <button className="btn ghost icon" title="全屏" onClick={() => canvasRef.current?.requestFullscreen?.()}><Maximize2 /></button>
+          <div className="ratio-pop" onPointerDown={(e) => e.stopPropagation()}>
+            <button className="btn ghost ratio-btn" title="画幅" onClick={() => setRatioOpen(!ratioOpen)}>{ratioLabel(project.ratio)}</button>
+            {ratioOpen && (
+              <div className="ratio-menu">
+                {RATIOS.map((r) => (
+                  <button key={r.r} className={project.ratio === r.r ? "on" : ""} onClick={() => { setRatioOpen(false); useCut.getState().apply([{ type: "set_project", args: { ratio: r.r } }], "画幅"); }}>
+                    <b>{r.r === "original" ? "原始" : r.r}</b><span>{r.r === "original" ? "跟随素材" : r.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button className="btn ghost icon" title={big ? "退出放大（Esc）" : "放大预览（双击画面）"} onClick={() => setBig(!big)}>{big ? <Minimize2 /> : <Maximize2 />}</button>
         </div>
       </div>
     </div>

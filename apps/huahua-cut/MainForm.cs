@@ -34,11 +34,17 @@ internal sealed class MainForm : Form
         Padding = new Padding(1); // 1px 描边，同时留出边缘给缩放命中
         AutoScaleMode = AutoScaleMode.Dpi;
         MinimumSize = new Size(1100, 700);
-        var wa = Screen.PrimaryScreen.WorkingArea;
-        Size = new Size(Math.Min(1600, (int)(wa.Width * 0.9)), Math.Min(1000, (int)(wa.Height * 0.9)));
+        Size = InitialSize();
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         Controls.Add(view);
         Opacity = 0;
+    }
+
+    /// <summary>主窗口初始大小（开屏窗口用同一个尺寸，两者在屏幕上完全重合）。</summary>
+    internal static Size InitialSize()
+    {
+        var wa = Screen.PrimaryScreen.WorkingArea;
+        return new Size(Math.Min(1600, (int)(wa.Width * 0.9)), Math.Min(1000, (int)(wa.Height * 0.9)));
     }
 
     public async Task PrepareAsync()
@@ -112,6 +118,11 @@ internal sealed class MainForm : Form
                     else
                         Reply(id, PickFolder(payload as string ?? ""));
                     break;
+                case "pick-folders":
+                    // 导入素材文件夹：资源管理器样式，可多选
+                    string ft2 = payload is Dictionary<string, object> pf && pf.TryGetValue("title", out var t2) ? t2 as string ?? "" : "";
+                    Reply(id, FolderPicker.Pick(this, string.IsNullOrEmpty(ft2) ? "选择素材文件夹（含子文件夹，可多选）" : ft2, "", true));
+                    break;
                 case "zoom":
                     // 界面缩放（设置 → 通用），整页缩放，坐标计算不受影响
                     double z = payload == null ? 1 : Convert.ToDouble(payload, System.Globalization.CultureInfo.InvariantCulture);
@@ -135,20 +146,17 @@ internal sealed class MainForm : Form
             Title = "导入素材",
             Filter = kind == "audio"
                 ? "音频|*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg|全部文件|*.*"
-                : "媒体|*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.ts;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.mp3;*.wav;*.m4a;*.aac;*.flac|全部文件|*.*",
+                : "全部素材（视频 / 图片 / 音频）|*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.ts;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg"
+                  + "|视频|*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.ts|图片|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif|音频|*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg|全部文件|*.*",
         };
         return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileNames : new string[0];
     }
 
     private string PickFolder(string initial, string title = "")
     {
-        using var dlg = new FolderBrowserDialog
-        {
-            Description = string.IsNullOrEmpty(title) ? "导出到" : title,
-            ShowNewFolderButton = true,
-            SelectedPath = Directory.Exists(initial) ? initial : Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
-        };
-        return dlg.ShowDialog(this) == DialogResult.OK ? dlg.SelectedPath : "";
+        if (!Directory.Exists(initial)) initial = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        var r = FolderPicker.Pick(this, string.IsNullOrEmpty(title) ? "导出到" : title, initial, false);
+        return r.Length > 0 ? r[0] : "";
     }
 
     private void WindowAction(string action)

@@ -1,3 +1,4 @@
+import { ask } from "@/fx/confirm";
 import { Clapperboard, Coins, FileText, Film, FolderInput, MoreHorizontal, Pencil, Plug, Plus, Search, Settings2, Sparkles, Trash2, UserRound, Wand2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { burst, Logo, TitleBar } from "@/fx/fx";
@@ -5,7 +6,7 @@ import { ExportQueue } from "@/editor/ExportQueue";
 import { CapIcon } from "@/fx/icons";
 import { api, thumbUrl } from "@/lib/api";
 import { native } from "@/lib/native";
-import { fmtPts, useCut } from "@/lib/store";
+import { ACCOUNT_HINT, fmtPts, useCut } from "@/lib/store";
 import { ago, shortDur } from "@/lib/util";
 
 /** 首页：大横幅（开始创作 / AI 一键成片）→ 常用 → 最近项目 → 更多工具（横向拖动条） */
@@ -29,9 +30,9 @@ export function Home() {
   // 导入文件夹：先选文件夹，再进向导（素材那一步已经填好）
   const importFolder = async (e: React.MouseEvent) => {
     burst(e.clientX, e.clientY, 14);
-    const dir = await native.pickFolder("", "选择素材文件夹（含子文件夹）");
-    if (!dir) return;
-    sessionStorage.setItem("cut-wizard-paths", JSON.stringify([dir]));
+    const dirs = await native.pickFolders();
+    if (!dirs.length) return;
+    sessionStorage.setItem("cut-wizard-paths", JSON.stringify(dirs));
     setWizard("create");
   };
 
@@ -50,10 +51,14 @@ export function Home() {
           <div className="banner-text">
             <div className="banner-kicker"><Sparkles size={14} /> 花花工具箱 · AI 智能剪辑</div>
             <h1>有剧本，就有好片子</h1>
-            <p>导入素材和剧本，AI 按剧本挑镜头、配字幕、配音乐，生成可以继续精修的粗剪。每一步都能在时间线上改。</p>
+            <p>自己剪：新建空白草稿，导入素材在时间线上剪。交给 AI：给素材和剧本，AI 挑镜头、配字幕和音乐，先出一版粗剪再精修。</p>
             <div className="banner-actions">
-              <button className="cta" onClick={open("create")}><Plus /> 开始创作</button>
-              <button className="cta2" onClick={open("ai")}><Wand2 /> AI 一键成片</button>
+              <button className="cta" onClick={open("create")}>
+                <span><Plus /> 开始创作</span><small>空白草稿 · 自己在时间线上剪</small>
+              </button>
+              <button className="cta2" onClick={open("ai")}>
+                <span><Wand2 /> AI 一键成片</span><small>素材 + 剧本 · AI 出一版粗剪</small>
+              </button>
             </div>
           </div>
           <div className="banner-art">
@@ -63,10 +68,10 @@ export function Home() {
         </section>
 
         <section className="quick">
-          <Quick icon={<Plus />} name="开始创作" desc="选画幅、导素材、写剧本" tone="pink" onClick={open("create")} />
-          <Quick icon={<Wand2 />} name="AI 一键成片" desc="按剧本自动粗剪" tone="violet" onClick={open("ai")} />
+          <Quick icon={<Plus />} name="开始创作" desc="空白草稿，自己剪" tone="pink" onClick={open("create")} />
+          <Quick icon={<Wand2 />} name="AI 一键成片" desc="给剧本，AI 出粗剪" tone="violet" onClick={open("ai")} />
           <Quick icon={<FolderInput />} name="导入素材文件夹" desc="整个文件夹一次导入" tone="amber" onClick={importFolder} />
-          <Quick icon={<FileText />} name="从剧本开始" desc="txt / docx / srt / AI 帮写" tone="cyan" onClick={(e) => { sessionStorage.setItem("cut-wizard-step", "2"); open("create")(e); }} />
+          <Quick icon={<FileText />} name="从剧本开始" desc="txt / docx / srt / AI 帮写" tone="cyan" onClick={(e) => { sessionStorage.setItem("cut-wizard-step", "2"); open("ai")(e); }} />
           <Quick icon={<Plug />} name="连接 AI 编程工具" desc="MCP：让 Claude 等帮你剪" tone="green" onClick={() => openSettings("mcp")} />
         </section>
 
@@ -99,7 +104,7 @@ export function Home() {
                     </button>
                   </div>
                   <div className="nm">{p.name}</div>
-                  <div className="meta">{p.ratio} · {ago(p.updatedAt)}</div>
+                  <div className="meta">{p.ratio === "original" ? "原始" : p.ratio} · {ago(p.updatedAt)}</div>
                 </div>
               ))}
             </div>
@@ -114,7 +119,12 @@ export function Home() {
           <button onClick={() => { const p = projects.find((x) => x.id === menu.id); setRenaming({ id: menu.id, name: p?.name || "" }); setMenu(null); }}>
             <Pencil /> 重命名
           </button>
-          <button className="danger" onClick={() => { if (confirm("删除草稿？素材文件不会被删除")) deleteProject(menu.id); setMenu(null); }}>
+          <button className="danger" onClick={async () => {
+            const id = menu.id;
+            const name = projects.find((x) => x.id === id)?.name || "";
+            setMenu(null);
+            if (await ask({ title: `删除「${name}」？`, body: "草稿会移到回收目录，素材文件不会被删除", ok: "删除", danger: true })) deleteProject(id);
+          }}>
             <Trash2 /> 删除
           </button>
         </div>
@@ -157,10 +167,14 @@ function Quick({ icon, name, desc, tone, onClick }: { icon: ReactNode; name: str
 
 function AccountChip() {
   const cloud = useCut((s) => s.cloud);
-  const setLoginOpen = useCut((s) => s.setLoginOpen);
   const openSettings = useCut((s) => s.openSettings);
   if (!cloud.loggedIn) {
-    return <button className="btn ghost acct" onClick={() => setLoginOpen(true)}><UserRound /> 登录花花账号</button>;
+    const name = cloud.toolboxUser?.displayName || cloud.toolboxUser?.username;
+    return (
+      <button className="btn ghost acct" title={ACCOUNT_HINT} onClick={() => openSettings("account")}>
+        <UserRound /> {name || "未同步账号"}
+      </button>
+    );
   }
   return (
     <button className="btn ghost acct" title="AI 与账号" onClick={() => openSettings("account")}>
@@ -216,9 +230,7 @@ function MoreTools() {
               onClick={async (e) => {
                 if (drag.current?.moved) return;
                 burst(e.clientX, e.clientY, 12);
-                // 一键成片要剧本和素材：走 AI 新建向导
-                if (c.id === "oneclick") { useCut.getState().setWizard("ai"); return; }
-                await createProject({ ratio: localStorage.getItem("cut-ratio") || "9:16", name: c.name });
+                await createProject({ ratio: "original", name: c.name });
                 if (c.id === "agent") useCut.getState().setAgentOpen(true);
                 else useCut.getState().setLeftTab("ai");
               }}

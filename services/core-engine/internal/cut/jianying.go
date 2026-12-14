@@ -879,7 +879,12 @@ func (w *jyWriter) build() error {
 			order = append(order, t)
 		}
 	}
-	for _, kind := range []TrackKind{TrackVideo, TrackText, TrackAudio} {
+	for _, t := range w.p.Tracks {
+		if t.Kind == TrackEffect && len(t.Clips) > 0 {
+			w.note("特效轨没有带进剪映草稿（剪映的特效素材需要在剪映里重新添加）")
+		}
+	}
+	for _, kind := range []TrackKind{TrackVideo, TrackText, TrackSticker, TrackAudio} {
 		for i := len(w.p.Tracks) - 1; i >= 0; i-- {
 			if t := w.p.Tracks[i]; t.Kind == kind && !(kind == TrackVideo && t.Main) {
 				order = append(order, t)
@@ -893,7 +898,7 @@ func (w *jyWriter) build() error {
 		clips := append([]*Clip(nil), t.Clips...)
 		sort.SliceStable(clips, func(i, j int) bool { return clips[i].StartUs < clips[j].StartUs })
 		st := &jyTrackState{}
-		typ := map[TrackKind]string{TrackVideo: "video", TrackAudio: "audio", TrackText: "text"}[t.Kind]
+		typ := map[TrackKind]string{TrackVideo: "video", TrackAudio: "audio", TrackText: "text", TrackSticker: "text"}[t.Kind]
 		for _, c := range clips {
 			if w.ctx.Err() != nil {
 				return w.ctx.Err()
@@ -902,7 +907,7 @@ func (w *jyWriter) build() error {
 			var err error
 			switch {
 			case c.Kind == "text" || c.Kind == "caption":
-				if t.Kind != TrackText {
+				if !textLike(t.Kind) {
 					continue
 				}
 				seg = w.textSegment(t, c)
@@ -928,7 +933,7 @@ func (w *jyWriter) build() error {
 			continue
 		}
 		attr := 0
-		if t.Muted && t.Kind != TrackText {
+		if t.Muted && !textLike(t.Kind) {
 			attr = 1
 		}
 		segs := make([]any, len(st.segs))

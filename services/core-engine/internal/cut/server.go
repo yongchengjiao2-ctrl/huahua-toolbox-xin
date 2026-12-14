@@ -431,6 +431,33 @@ func (s *Server) Handler() http.Handler {
 		reply(w, map[string]bool{"ok": true}, s.E.AI.Dismiss(r.PathValue("id")))
 	})
 
+	// ---------- 音乐音效（工具箱音乐音效库 + 洛雪音乐） ----------
+	api("GET /api/cut/music", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		page, _ := strconv.Atoi(q.Get("page"))
+		writeJSON(w, 200, s.E.Music.Search(q.Get("q"), q.Get("kind"), page, 40))
+	})
+	api("GET /api/cut/music/{id}/stream", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.E.Music.ServeStream(w, r, r.PathValue("id")); err != nil {
+			writeJSON(w, 404, map[string]string{"error": err.Error()})
+		}
+	})
+	api("POST /api/cut/music/import", func(w http.ResponseWriter, r *http.Request) {
+		var a struct{ ProjectID, ID string }
+		if !readJSON(w, r, &a) {
+			return
+		}
+		m, err := s.E.Music.Import(r.Context(), a.ProjectID, Actor{Kind: "ui", Name: "花花剪辑"}, a.ID)
+		reply(w, m, err)
+	})
+	api("POST /api/cut/music/lx", func(w http.ResponseWriter, r *http.Request) {
+		var a struct{ Query string }
+		if !readJSON(w, r, &a) {
+			return
+		}
+		reply(w, map[string]bool{"ok": true}, s.E.Music.OpenLX(a.Query))
+	})
+
 	// ---------- 花花云端账号（按次扣积分） ----------
 	api("GET /api/cut/cloud", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.E.AI.CloudStatus(r.Context()))

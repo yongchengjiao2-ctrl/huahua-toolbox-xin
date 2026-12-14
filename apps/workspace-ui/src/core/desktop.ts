@@ -453,9 +453,33 @@ export function hideEmbeddedOverlays(target: EmbeddedOverlayTarget = "all"): boo
 }
 
 /** 启动独立软件「花花剪辑 (HuahuaCut.exe)」：独立进程、独立任务栏图标、带开屏动画 */
+export interface HuahuaCutSession {
+  mode: "local" | "remote";
+  apiBase: string;
+  token: string;
+  username: string;
+  displayName: string;
+}
+
+let huahuaCutSessionProvider: (() => HuahuaCutSession) | null = null;
+
+export function setHuahuaCutSessionProvider(fn: () => HuahuaCutSession) {
+  huahuaCutSessionProvider = fn;
+}
+
+/** 打开独立的花花剪辑，并把当前登录的账号同步过去（花花剪辑没有自己的登录界面） */
 export function openHuahuaCut(): boolean {
   if (!isInDesktopShell()) return false;
-  return postDesktopShellMessage({ type: "open_huahua_cut", action: "open_huahua_cut" });
+  const s = huahuaCutSessionProvider ? huahuaCutSessionProvider() : null;
+  return postDesktopShellMessage({
+    type: "open_huahua_cut",
+    action: "open_huahua_cut",
+    mode: s?.mode || "local",
+    apiBase: s?.apiBase || "",
+    token: s?.token || "",
+    username: s?.username || "",
+    displayName: s?.displayName || "",
+  });
 }
 
 /** 独立窗口启动原版「花花影视 (HuahuaFilm.exe)」 */

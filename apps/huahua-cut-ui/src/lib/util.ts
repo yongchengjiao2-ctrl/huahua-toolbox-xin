@@ -36,4 +36,6 @@ export const CLIP_COLORS: Record<string, [string, string]> = {
   audio: ["#123d3a", "#1d6b62"],
   text: ["#6b2a4d", "#a83f7a"],
   caption: ["#6b4a1a", "#b8802a"],
+  effect: ["#1d4a5c", "#2f8fae"],
+  transition: ["#5c4210", "#b07d1c"],
 };

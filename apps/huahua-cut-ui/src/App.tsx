@@ -1,3 +1,4 @@
+import { ConfirmHost } from "@/fx/confirm";
 import { useCallback, useEffect, useState } from "react";
 import { Aurora, Toasts } from "@/fx/fx";
 import { Home } from "@/home/Home";
@@ -5,7 +6,6 @@ import { BootSplash, shouldPlayBootSplash } from "@/home/BootSplash";
 import { NewWizard } from "@/home/NewWizard";
 import { SettingsCenter } from "@/home/SettingsCenter";
 import { Editor } from "@/editor/Editor";
-import { LoginModal } from "@/editor/AIGen";
 import { isHost, native } from "@/lib/native";
 import { useCut } from "@/lib/store";
 
@@ -14,7 +14,6 @@ export function App() {
   const boot = useCut((s) => s.boot);
   const wizard = useCut((s) => s.wizard);
   const settingsTab = useCut((s) => s.settingsTab);
-  const loginOpen = useCut((s) => s.loginOpen);
   const [err, setErr] = useState("");
   const [splash, setSplash] = useState(() => shouldPlayBootSplash(isHost));
   const [ready, setReady] = useState(false);
@@ -55,8 +54,8 @@ export function App() {
       )}
       {wizard && <NewWizard />}
       {settingsTab && <SettingsCenter />}
-      {loginOpen && <LoginModal />}
       <Toasts />
+      <ConfirmHost />
       {splash && <BootSplash ready={ready} onDone={hideSplash} />}
     </div>
   );

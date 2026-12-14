@@ -1,13 +1,16 @@
+import { ask } from "@/fx/confirm";
 import { ArrowUp, BookOpen, Bot, Check, Crosshair, FolderPlus, LogIn, MessageSquarePlus, Pause, Play, Plug, Plus, Square, Trash2, Undo2, X } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api } from "@/lib/api";
 import { native } from "@/lib/native";
-import { useCut } from "@/lib/store";
+import { useCut, ACCOUNT_HINT } from "@/lib/store";
 import type { AITask, ChatMsg, EditPlan, SkillInfo } from "@/lib/types";
 import { CURSOR_COLORS, tc } from "@/lib/util";
 import { fmtPts } from "@/lib/store";
 import { priceText } from "./AIGen";
+import { RoughCutTab } from "./RoughCut";
+import { AutoText } from "@/ui/AutoText";
 
 const SKILL_TEMPLATE = `---
 name: my-skill
@@ -42,7 +45,7 @@ export function SkillsCard() {
     if (dir) add({ path: dir });
   };
   const remove = async (name: string) => {
-    if (!confirm(`删除 Skill「${name}」？`)) return;
+    if (!(await ask({ title: `删除 Skill「${name}」？`, ok: "删除", danger: true }))) return;
     await api.skillRemove(name).catch((e) => toast(e.message, "err"));
     load();
   };
@@ -196,7 +199,7 @@ function Bubble({ m, plan }: { m: ChatMsg; plan?: EditPlan }) {
 function TaskRow({ t, capName }: { t: AITask; capName: (id: string) => string }) {
   return (
     <div className="cap">
-      <div className="top"><b>{capName(t.capability)}</b><span className={`chip ${t.status === "done" ? "ok" : t.status === "failed" ? "" : "hot"}`}>{t.status === "done" ? "完成" : t.status === "failed" ? "失败" : `${Math.round(t.progress * 100)}%`}</span></div>
+      <div className="top"><b>{t.capability === "roughcut" ? t.service || "AI 粗剪" : capName(t.capability)}</b><span className={`chip ${t.status === "done" ? "ok" : t.status === "failed" ? "" : "hot"}`}>{t.status === "done" ? "完成" : t.status === "failed" ? "失败" : `${Math.round(t.progress * 100)}%`}</span></div>
       {t.status === "running" && <div className="progress" style={{ marginTop: 8 }}><i style={{ width: `${Math.max(5, t.progress * 100)}%` }} /></div>}
       {t.error && <div className="kbd" style={{ color: "#ff8b8f", marginTop: 6 }}>{t.error}</div>}
       {t.status === "done" && t.result?.message && <div className="kbd" style={{ marginTop: 6 }}>{t.result.message}</div>}
@@ -216,7 +219,8 @@ export function AgentPanel() {
   const fps = useCut((s) => s.project?.fps || 30);
   const projectId = useCut((s) => s.project?.id);
   const clients = useCut((s) => s.clients);
-  const { setAgentOpen, sendChat, stopChat, resetChat, setLoginOpen, settings } = useCut.getState();
+  const tab = useCut((s) => s.agentTab);
+  const { setAgentOpen, setAgentTab, sendChat, stopChat, resetChat, setLoginOpen, settings } = useCut.getState();
   const [text, setText] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const live = Object.values(clients).filter((t) => Date.now() - t < 10 * 60 * 1000).length;
@@ -249,7 +253,7 @@ export function AgentPanel() {
     const v = t.trim();
     if (!v || busy) return;
     const limit = settings.confirmCost || 0;
-    if (svc && limit > 0 && svc.price > limit && !confirm(`「${svc.name}」每轮 ${priceText(svc)}，超过你设置的 ${limit} 积分提醒线，继续？`)) return;
+    if (svc && limit > 0 && svc.price > limit && !(await ask({ title: `「${svc.name}」每轮 ${priceText(svc)}`, body: `超过你设置的 ${limit} 积分提醒线，继续？`, ok: "继续" }))) return;
     if (await sendChat(v)) setText("");
   };
 
@@ -257,13 +261,17 @@ export function AgentPanel() {
     <div className="agent">
       <div className="panel-head">
         <Bot size={15} color="#ff8fc0" />
-        <b>AI 对话</b>
-        {svc && <span className="chip" title={svc.name}>{priceText(svc)}</span>}
+        <div className="seg agent-tabs">
+          <button className={tab === "chat" ? "on" : ""} onClick={() => setAgentTab("chat")}>对话</button>
+          <button className={tab === "rough" ? "on" : ""} onClick={() => setAgentTab("rough")}>AI 粗剪</button>
+        </div>
+        {tab === "chat" && svc && <span className="chip" title={svc.name}>{priceText(svc)}</span>}
         <div style={{ flex: 1 }} />
-        <button className="btn ghost icon" title="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>
+        {tab === "chat" && <button className="btn ghost icon" title="新对话" disabled={busy || !chat?.messages.length} onClick={() => resetChat()}><MessageSquarePlus /></button>}
         <button className={`btn ghost icon ${live ? "on" : ""}`} title={live ? `${live} 个编程工具在线（MCP）` : "连接 AI 编程工具（MCP）"} onClick={() => useCut.getState().openSettings("mcp")}><Plug /></button>
         <button className="btn ghost icon" onClick={() => setAgentOpen(false)}><X /></button>
       </div>
+      {tab === "rough" ? <RoughCutTab /> : (<>
       <div className="panel-body chat-body" ref={scroller}>
         {items.length === 0 && !busy && (
           <div className="chat-hello">
@@ -292,13 +300,14 @@ export function AgentPanel() {
           {chat && chat.cost > 0 && <span className="spent">本草稿已用 {fmtPts(chat.cost)} 积分</span>}
         </div>
         {!cloud.loggedIn ? (
-          <button className="btn btn-glow chat-login" onClick={() => setLoginOpen(true)}><LogIn size={13} /> 登录后用一句话改片</button>
+          <button className="btn chat-login" onClick={() => setLoginOpen(true)} title={ACCOUNT_HINT}><LogIn size={13} /> 从花花工具箱打开后可用一句话改片</button>
         ) : !svc ? (
           <div className="chat-off">云端还没开通「对话改片」服务，请联系管理员在后台添加</div>
         ) : (
           <div className="chat-in">
-            <textarea
-              rows={2}
+            <AutoText
+              minRows={2}
+              maxRows={8}
               value={text}
               placeholder={selection.length ? "说说这几段要怎么改…" : "比如：第三段换成海边的镜头"}
               onChange={(e) => setText(e.target.value)}
@@ -318,6 +327,7 @@ export function AgentPanel() {
           </div>
         )}
       </div>
+      </>)}
     </div>
   );
 }

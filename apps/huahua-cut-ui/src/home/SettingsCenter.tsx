@@ -152,30 +152,30 @@ function ExportPrefs() {
 }
 
 function Account() {
-  const { cloud, settings, saveSettings, setLoginOpen, logout, loadCloud } = useCut();
+  const { cloud, settings, saveSettings, loadCloud } = useCut();
+  const tbName = cloud.toolboxUser?.displayName || cloud.toolboxUser?.username;
   return (
     <>
       <div className="acct-card">
         <div className="avatar">{(cloud.user?.displayName || cloud.user?.username || "花").slice(0, 1)}</div>
         <div className="who">
-          <b>{cloud.loggedIn ? cloud.user?.displayName || cloud.user?.username : "未登录"}</b>
-          <span>{cloud.loggedIn ? `积分余额 ${cloud.balance === undefined ? "—" : fmtPts(cloud.balance)}` : "登录花花账号后可用 AI 配音、字幕、文案、封面等云端能力，和花花工具箱同一个账号，积分通用"}</span>
+          <b>{cloud.loggedIn ? cloud.user?.displayName || cloud.user?.username : tbName || "未同步账号"}</b>
+          <span>
+            {cloud.loggedIn
+              ? `花花工具箱账号 · 积分余额 ${cloud.balance === undefined ? "—" : fmtPts(cloud.balance)}`
+              : tbName
+                ? "花花工具箱现在连的是本机，没有云端账号：AI 配音、字幕、文案、封面等云端能力暂不可用"
+                : "花花剪辑不单独登录。在花花工具箱里打开花花剪辑，账号和积分会自动同步过来；单独打开时暂不支持账号"}
+          </span>
         </div>
-        {cloud.loggedIn ? (
-          <>
-            <button className="btn" onClick={() => loadCloud()}><RefreshCw /> 刷新</button>
-            <button className="btn" onClick={() => logout()}><LogOut /> 退出</button>
-          </>
-        ) : (
-          <button className="btn btn-glow" onClick={() => setLoginOpen(true)}><LogIn /> 登录</button>
-        )}
+        <button className="btn" onClick={() => loadCloud()}><RefreshCw /> 刷新</button>
       </div>
       <Row name="生成前确认" desc="单次生成预计超过这么多积分时先弹窗确认；失败或暂停的会自动退回">
         <div className="seg">{[0, 1, 5, 10, 50].map((v) => (
           <button key={v} className={(settings.confirmCost || 0) === v ? "on" : ""} onClick={() => saveSettings({ confirmCost: v })}>{v === 0 ? "不确认" : `>${v}`}</button>
         ))}</div>
       </Row>
-      <Row name="云端地址" desc="一般不用改，登录窗口里可以换"><span className="mono">{cloud.url || "—"}</span></Row>
+      <Row name="云端地址" desc="跟随花花工具箱"><span className="mono">{cloud.url || "—"}</span></Row>
     </>
   );
 }

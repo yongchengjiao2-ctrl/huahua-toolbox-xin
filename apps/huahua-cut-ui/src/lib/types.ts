@@ -1,4 +1,5 @@
-export type TrackKind = "video" | "audio" | "text";
+/** transition 是界面里的转场行（由主轨片段的入场转场生成），引擎里没有这种轨道 */
+export type TrackKind = "video" | "audio" | "text" | "sticker" | "effect" | "transition";
 
 export interface Media {
   id: string; name: string; path: string; kind: "video" | "audio" | "image";
@@ -154,7 +155,7 @@ export interface AITask {
 /** 一键生成的参数（任务卡里可以改了再重新生成） */
 export interface AIInput { prompt?: string; text?: string; voice?: string; speed?: number; lang?: string; atUs?: number; clipIds?: string[]; insert?: boolean; look?: string }
 export interface CloudUser { id: string; username: string; displayName?: string }
-export interface CloudState { url: string; loggedIn: boolean; user?: CloudUser; balance?: number; error?: string }
+export interface CloudState { url: string; loggedIn: boolean; user?: CloudUser; balance?: number; error?: string; toolbox?: boolean; toolboxUser?: { username: string; displayName?: string } }
 
 export interface EngineEvent {
   type: string; projectId?: string; rev?: number; actor?: Actor; label?: string; ops?: Op[]; results?: OpResult[]; data?: any; at: number;
@@ -180,3 +181,7 @@ export interface Storyboard {
   projectId: string; template: string; script: string; rows: SBRow[]; voice: boolean; voiceName?: string; captions: boolean; music?: string;
   status: "draft" | "generating" | "done"; planId?: string; cost: number; notes?: string[]; updatedAt?: string;
 }
+
+/* ---------- 音乐音效（工具箱音乐音效库 + 洛雪音乐） ---------- */
+export interface MusicItem { id: string; name: string; kind: string; category?: string; durationSec: number; bpm?: number; source: "library" | "lx" }
+export interface MusicPage { items: MusicItem[] | null; total: number; page: number; meta: Record<string, any> }
