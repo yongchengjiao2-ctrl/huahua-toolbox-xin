@@ -1,4 +1,5 @@
-import { Bot, ChevronLeft, Download, Settings2 } from "lucide-react";
+import { Bot, ChevronLeft, Download } from "lucide-react";
+import { AvatarMenu } from "@/ui/AvatarMenu";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { burst, Logo, TitleBar } from "@/fx/fx";
 import { useCut } from "@/lib/store";
@@ -152,7 +153,6 @@ export function Editor() {
         {liveClients.length > 0 && (
           <span className="chip cy" title="正在通过 MCP 连接的编程工具"><i className="dot" /> {liveClients.slice(0, 2).join(" · ")}</span>
         )}
-        <button className="btn ghost icon" title="设置" onClick={() => useCut.getState().openSettings()}><Settings2 /></button>
         <button className={`btn ${s.agentOpen ? "on" : ""}`} title="用一句话改片" onClick={() => s.setAgentOpen(!s.agentOpen)}>
           <Bot /> AI 对话 {pendingPlans > 0 && <span className="chip hot">{pendingPlans}</span>}
         </button>
@@ -167,6 +167,7 @@ export function Editor() {
         >
           <Download /> 导出
         </button>
+        <AvatarMenu />
           </div>
         }
       >

@@ -149,14 +149,15 @@ func mcpTools() []mcpTool {
 				}
 				return map[string]any{"project": p, "durationUs": p.DurationUs(), "history": e.HistoryInfo(p.ID)}, nil
 			}},
-		{Name: "import_media", Title: "导入素材", Description: "按本机绝对路径导入视频 / 音频 / 图片（文件夹会展开一层）。只进素材库，不进时间线。",
-			InputSchema: obj(map[string]any{"paths": arr(str("路径"), "文件或文件夹的绝对路径"), "projectId": projectIDProp}, "paths"),
+		{Name: "import_media", Title: "导入素材", Description: "按本机绝对路径导入视频 / 音频 / 图片。导入文件夹会在素材面板里保留成同名文件夹（含子文件夹）。只进素材库，不进时间线。",
+			InputSchema: obj(map[string]any{"paths": arr(str("路径"), "文件或文件夹的绝对路径"), "folder": str("放进素材面板的哪个文件夹，如「外景/第一天」，空 = 最外层"), "projectId": projectIDProp}, "paths"),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct {
 					Paths     []string `json:"paths"`
+					Folder    string   `json:"folder"`
 					ProjectID string   `json:"projectId"`
 				}](args)
-				_, added, fails, err := e.ImportPaths(ctx, a.ProjectID, Actor{Kind: "mcp", Name: client}, a.Paths)
+				_, added, fails, err := e.ImportPathsTo(ctx, a.ProjectID, Actor{Kind: "mcp", Name: client}, a.Paths, a.Folder)
 				if err != nil {
 					return nil, err
 				}
@@ -223,6 +224,10 @@ func mcpTools() []mcpTool {
 		opTool("delete_clips", "删除", "删除片段。主轨自动补位；ripple=true 时其它轨也向前补位。",
 			map[string]any{"clipIds": arr(str("片段 ID"), "要删除的片段"), "ripple": boo("波纹删除")}, "clipIds"),
 		opTool("duplicate_clip", "复制片段", "复制片段并放在它后面。", map[string]any{"clipId": str("片段 ID")}, "clipId"),
+		opTool("create_folder", "新建素材文件夹", "在素材面板里新建文件夹（只是分组，不动磁盘文件）。", map[string]any{"parent": str("上级文件夹，空 = 最外层"), "name": str("文件夹名")}, "name"),
+		opTool("rename_folder", "重命名素材文件夹", "重命名素材面板里的文件夹。", map[string]any{"path": str("文件夹路径，如「外景/第一天」"), "name": str("新名字")}, "path", "name"),
+		opTool("delete_folder", "删除素材文件夹", "删除素材面板里的文件夹，里面的素材移到上一级（不删素材）。", map[string]any{"path": str("文件夹路径")}, "path"),
+		opTool("move_media", "移动素材到文件夹", "把素材移到素材面板的某个文件夹。", map[string]any{"mediaIds": arr(str("素材 ID"), "要移动的素材"), "folder": str("目标文件夹，空 = 最外层")}, "mediaIds"),
 		opTool("paste_clips", "粘贴片段", "把几个片段复制一份，保持相对位置，最早的一段落在 atUs。默认放回各自轨道（主轨磁吸时插入），传 trackId 放到指定轨道。",
 			map[string]any{"clipIds": arr(str("片段 ID"), "要复制的片段"), "atUs": us("粘贴位置"), "trackId": str("目标轨道 ID")}, "clipIds", "atUs"),
 		opTool("freeze_frame", "定格", "在片段某点插入定格画面。",

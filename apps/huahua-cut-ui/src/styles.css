@@ -1084,3 +1084,54 @@ html[data-icons="l"] svg.lucide { zoom: 1; }
 .rc-try { min-width: 96px; justify-content: center; }
 @keyframes rcpulse { to { opacity: 0.35; } }
 .svc-list { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; max-width: 380px; }
+
+/* 素材文件夹 */
+.store-note { display: flex; align-items: flex-start; gap: 6px; width: 100%; margin: -2px 0 8px; padding: 6px 8px; border-radius: 8px; border: 1px dashed var(--line-2); background: rgba(255, 255, 255, 0.02); color: var(--text-3); font-size: 11px; line-height: 1.5; text-align: left; cursor: pointer; }
+.store-note:hover { color: var(--text-2); border-color: rgba(255, 95, 162, 0.4); }
+.store-note svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: #ff8fc0; }
+.store-note b { color: var(--text-2); font-weight: 600; }
+.mcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-bottom: 8px; font-size: 12px; }
+.mcrumbs span { display: inline-flex; align-items: center; }
+.mcrumbs > span > svg { width: 12px; height: 12px; color: var(--text-3); }
+.mcrumbs button { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--text-3); padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+.mcrumbs button svg { width: 12px; height: 12px; }
+.mcrumbs button:hover { background: rgba(255, 255, 255, 0.05); color: var(--text); }
+.mcrumbs button.on { color: var(--text); font-weight: 600; }
+.mfolder { position: relative; aspect-ratio: 16 / 10; border-radius: 8px; border: 1px solid var(--line); background: linear-gradient(160deg, rgba(255, 176, 32, 0.12), rgba(255, 255, 255, 0.02)); cursor: pointer; display: flex; flex-direction: column; justify-content: flex-end; padding: 6px 7px; transition: transform 0.18s, border-color 0.18s; }
+.mfolder:hover { transform: translateY(-2px); border-color: rgba(255, 176, 32, 0.55); }
+.mfolder.over { border-color: #ffb020; box-shadow: 0 0 0 2px rgba(255, 176, 32, 0.35) inset; }
+.mfolder .fic { position: absolute; left: 0; right: 0; top: 10%; display: grid; place-items: center; color: #ffc25a; }
+.mfolder .fic svg { width: 30px; height: 30px; fill: rgba(255, 176, 32, 0.22); }
+.mfolder .fname { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mfolder .fname-in { font-size: 11.5px; width: 100%; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--pink); background: #0f0d18; color: var(--text); }
+.mfolder .fcount { position: absolute; right: 6px; top: 5px; font-size: 10px; color: var(--text-3); }
+.mfolder .facts { position: absolute; left: 4px; top: 4px; display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
+.mfolder:hover .facts { opacity: 1; }
+.mfolder .facts button { width: 20px; height: 20px; border-radius: 5px; border: 0; background: rgba(0, 0, 0, 0.55); color: var(--text-2); display: grid; place-items: center; cursor: pointer; }
+.mfolder .facts button:hover { color: #fff; background: rgba(255, 95, 162, 0.6); }
+.mfolder .facts svg { width: 11px; height: 11px; }
+.mfolder-empty { grid-column: 1 / -1; padding: 22px 8px; text-align: center; font-size: 12px; color: var(--text-3); border: 1px dashed var(--line-2); border-radius: 10px; }
+
+/* 头像菜单（账号 / 积分 / 设置） */
+.avm { position: relative; display: flex; align-items: center; }
+.avm-btn { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 3px 0 3px; border-radius: 17px; border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer; }
+.avm-btn:hover, .avm-btn.on { background: rgba(255, 255, 255, 0.05); border-color: var(--line-2); }
+.avm-pts { display: inline-flex; align-items: center; gap: 3px; padding-left: 7px; font-size: 11.5px; color: #ffc27a; font-variant-numeric: tabular-nums; }
+.avm-pts svg { width: 12px; height: 12px; }
+.avm-face { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--line-2); flex: none; }
+.avm-face svg { width: 14px; height: 14px; color: var(--text-2); }
+.avm-face.in { background: linear-gradient(135deg, #ff7a45, #ff5fa2); border-color: transparent; box-shadow: 0 0 10px rgba(255, 95, 162, 0.45); }
+.avm-face.big { width: 40px; height: 40px; font-size: 17px; border-radius: 12px; }
+.avm-face.big svg { width: 19px; height: 19px; }
+.avm-pop { position: absolute; right: 0; top: 40px; z-index: 120; width: 280px; padding: 8px; border-radius: 14px; background: rgba(24, 21, 36, 0.98); border: 1px solid var(--line-2); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55); animation: popin 0.15s; -webkit-app-region: no-drag; }
+.avm-head { display: flex; align-items: center; gap: 10px; padding: 8px 8px 12px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.avm-head > div { flex: 1; min-width: 0; }
+.avm-head b { display: block; font-size: 13.5px; }
+.avm-head span { display: block; margin-top: 2px; font-size: 11px; color: var(--text-3); line-height: 1.5; }
+.avm-ref { width: 26px; height: 26px; border-radius: 7px; border: 0; background: transparent; color: var(--text-3); display: grid; place-items: center; cursor: pointer; flex: none; }
+.avm-ref:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.avm-ref svg { width: 13px; height: 13px; }
+.avm-list button { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: 12.5px; cursor: pointer; text-align: left; }
+.avm-list button:hover { background: var(--grad-soft); }
+.avm-list button svg { width: 15px; height: 15px; color: var(--text-2); }
+.avm-list button:first-child svg { color: #ff8fc0; }

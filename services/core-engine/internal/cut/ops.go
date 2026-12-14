@@ -33,6 +33,7 @@ var OpTypes = []string{
 	"add_track", "set_track", "add_clip", "add_text", "add_solid", "set_captions",
 	"move_clip", "trim_clip", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
+	"paste_clips", "create_folder", "rename_folder", "delete_folder", "move_media",
 }
 
 func decode[T any](raw json.RawMessage) (T, error) {
@@ -123,6 +124,14 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return opDuplicateClip(p, op.Args)
 	case "paste_clips":
 		return opPasteClips(p, op.Args)
+	case "create_folder":
+		return opCreateFolder(p, op.Args)
+	case "rename_folder":
+		return opRenameFolder(p, op.Args)
+	case "delete_folder":
+		return opDeleteFolder(p, op.Args)
+	case "move_media":
+		return opMoveMedia(p, op.Args)
 	case "freeze_frame":
 		return opFreezeFrame(p, op.Args)
 	case "set_clip":

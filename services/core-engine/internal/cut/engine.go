@@ -93,6 +93,9 @@ type Settings struct {
 	SnapOff             bool    `json:"snapOff,omitempty"`     // 关闭时间线吸附
 	SplashOff           bool    `json:"splashOff,omitempty"`   // 关闭开机动画（宿主也读这个）
 	ConfirmCost         float64 `json:"confirmCost"`           // 单次生成超过这么多积分先确认，0 = 不确认
+	// MediaCopy：导入时把素材复制一份到 MediaDir\草稿名（默认关 = 直接用原位置的文件，不复制、不移动）
+	MediaCopy bool   `json:"mediaCopy,omitempty"`
+	MediaDir  string `json:"mediaDir,omitempty"` // 复制到哪，空 = 视频\花花剪辑\素材
 }
 
 func NewEngine(dataDir, version string) (*Engine, error) {
@@ -489,7 +492,7 @@ func (e *Engine) HistoryInfo(projectID string) map[string]any {
 }
 
 // AddMedia 把已探测好的素材登记到草稿（不进时间线）。
-func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media) (*Project, error) {
+func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media, folders ...string) (*Project, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	projectID = e.resolveID(projectID)
@@ -509,12 +512,18 @@ func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media) (*Proje
 		if !dup {
 			p.Media = append(p.Media, m)
 		}
+		if m.Folder != "" {
+			ensureFolder(p, m.Folder)
+		}
 		// 画幅「原始」：第一个画面素材决定画布大小
 		if p.AutoCanvas {
 			if w, h, ok := canvasFromMedia(m, 0); ok {
 				p.Width, p.Height, p.AutoCanvas = w, h, false
 			}
 		}
+	}
+	for _, f := range folders {
+		ensureFolder(p, f)
 	}
 	p.Rev++
 	p.UpdatedAt = time.Now()

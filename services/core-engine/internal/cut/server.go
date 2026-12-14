@@ -200,12 +200,13 @@ func (s *Server) Handler() http.Handler {
 	})
 	api("POST /api/cut/projects/{id}/media", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
-			Paths []string `json:"paths"`
+			Paths  []string `json:"paths"`
+			Folder string   `json:"folder"`
 		}
 		if !readJSON(w, r, &a) {
 			return
 		}
-		p, added, fails, err := s.E.ImportPaths(r.Context(), r.PathValue("id"), Actor{Kind: "ui"}, a.Paths)
+		p, added, fails, err := s.E.ImportPathsTo(r.Context(), r.PathValue("id"), Actor{Kind: "ui"}, a.Paths, a.Folder)
 		if err != nil {
 			writeJSON(w, 400, map[string]any{"error": err.Error(), "failed": fails})
 			return
@@ -586,6 +587,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		"app": "花花剪辑", "version": s.E.Version, "ffmpeg": s.E.FFmpeg.Available,
 		"mcp":             map[string]any{"url": s.URL + "/mcp", "token": s.Token, "tools": s.MCP.ToolNames()},
 		"activeProjectId": s.E.Active(), "settings": s.E.GetSettings(), "dataDir": s.E.DataDir,
+		"defaultMediaDir": DefaultMediaDir(),
 	})
 }
 

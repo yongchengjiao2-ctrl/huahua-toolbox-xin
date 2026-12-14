@@ -92,7 +92,8 @@ interface State {
   apply(ops: Op[], label?: string): Promise<boolean>;
   undo(): Promise<void>;
   redo(): Promise<void>;
-  importPaths(paths: string[]): Promise<void>;
+  /** folder：导入到素材面板的哪个文件夹 */
+  importPaths(paths: string[], folder?: string): Promise<void>;
   select(ids: string[]): void;
   seek(us: number): void;
   setPlaying(v: boolean): void;
@@ -367,12 +368,12 @@ export const useCut = create<State>((set, get) => ({
     }
   },
 
-  async importPaths(paths) {
+  async importPaths(paths, folder) {
     const p = get().project;
     if (!p || paths.length === 0) return;
     set({ busy: true });
     try {
-      const r = await api.importMedia(p.id, paths);
+      const r = await api.importMedia(p.id, paths, folder);
       set({ project: r.project });
       get().toast(`导入 ${r.imported.length} 个素材${r.failed.length ? `，${r.failed.length} 个失败` : ""}`, r.failed.length ? "err" : "ok");
     } catch (e: any) {

@@ -43,6 +43,8 @@ type Project struct {
 	Media      []*Media  `json:"media"`
 	Tracks     []*Track  `json:"tracks"`
 	Markers    []*Marker `json:"markers"`
+	// Folders：素材面板的文件夹（含空文件夹），「a/b」形式
+	Folders []string `json:"folders,omitempty"`
 }
 
 type Media struct {
@@ -56,6 +58,8 @@ type Media struct {
 	HasAudio   bool   `json:"hasAudio"`
 	Source     string `json:"source,omitempty"` // local | ai | library
 	Note       string `json:"note,omitempty"`
+	// Folder：素材面板里所在的文件夹，「a/b」形式，空 = 最外层
+	Folder string `json:"folder,omitempty"`
 }
 
 type Track struct {

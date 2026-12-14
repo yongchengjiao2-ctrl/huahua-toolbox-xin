@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -23,9 +24,16 @@ type ImportFailure struct {
 	Error string `json:"error"`
 }
 
-// ImportPaths 探测文件（文件夹会展开一层），登记为草稿素材。
+// ImportPaths 探测文件，登记为草稿素材（导入到素材面板最外层）。
 func (e *Engine) ImportPaths(ctx context.Context, projectID string, actor Actor, paths []string) (*Project, []*Media, []ImportFailure, error) {
-	var files []string
+	return e.ImportPathsTo(ctx, projectID, actor, paths, "")
+}
+
+// ImportPathsTo 导入到素材面板的某个文件夹。导入的文件夹会保留成同名文件夹（含子文件夹结构）。
+// 默认直接引用原位置的文件；设置里开了「导入时复制一份」就先复制到素材目录再登记。
+func (e *Engine) ImportPathsTo(ctx context.Context, projectID string, actor Actor, paths []string, folder string) (*Project, []*Media, []ImportFailure, error) {
+	folder = cleanFolder(folder)
+	var items []importItem
 	for _, p := range paths {
 		p = strings.TrimSpace(p)
 		if p == "" {
@@ -37,32 +45,71 @@ func (e *Engine) ImportPaths(ctx context.Context, projectID string, actor Actor,
 		}
 		st, err := os.Stat(abs)
 		if err != nil {
-			files = append(files, abs) // 交给探测报错
+			items = append(items, importItem{abs, folder, filepath.Base(abs)}) // 交给探测报错
 			continue
 		}
 		if st.IsDir() {
-			files = append(files, mediaInDir(abs)...)
+			base := filepath.Base(abs)
+			for _, f := range mediaInDir(abs) {
+				rel, _ := filepath.Rel(abs, f)
+				rel = filepath.ToSlash(rel)
+				items = append(items, importItem{f, joinFolder(folder, path.Join(base, path.Dir(rel))), path.Join(base, rel)})
+			}
+			items = append(items, importItem{"", joinFolder(folder, base), ""}) // 文件夹本身也建出来（哪怕是空的）
 			continue
 		}
-		files = append(files, abs)
+		items = append(items, importItem{abs, folder, filepath.Base(abs)})
+	}
+	var dirs []string
+	var files []importItem
+	for _, it := range items {
+		if it.path == "" {
+			dirs = append(dirs, it.folder)
+		} else {
+			files = append(files, it)
+		}
 	}
 	if len(files) == 0 {
 		return nil, nil, nil, errors.New("没有可导入的文件")
 	}
+	copyMode := e.GetSettings().MediaCopy && (actor.Kind == "ui" || actor.Kind == "mcp")
+	copyDir := ""
+	if copyMode {
+		if pr, err := e.GetProject(projectID); err == nil {
+			copyDir = e.mediaCopyDir(pr.Name)
+		} else {
+			return nil, nil, nil, err
+		}
+	}
 	var added []*Media
 	var fails []ImportFailure
-	for _, f := range files {
-		m, err := e.probe(ctx, f)
+	for _, it := range files {
+		src := it.path
+		if copyMode {
+			if _, err := os.Stat(src); err == nil {
+				dst, err := copyInto(src, copyDir, it.rel)
+				if err != nil {
+					fails = append(fails, ImportFailure{Path: src, Error: err.Error()})
+					continue
+				}
+				src = dst
+			}
+		}
+		m, err := e.probe(ctx, src)
 		if err != nil {
-			fails = append(fails, ImportFailure{Path: f, Error: err.Error()})
+			fails = append(fails, ImportFailure{Path: it.path, Error: err.Error()})
 			continue
+		}
+		m.Folder = it.folder
+		if copyMode {
+			m.Note = "原文件：" + it.path
 		}
 		added = append(added, m)
 	}
 	if len(added) == 0 {
 		return nil, nil, fails, errors.New("全部文件导入失败")
 	}
-	p, err := e.AddMedia(projectID, actor, added)
+	p, err := e.AddMedia(projectID, actor, added, dirs...)
 	if err != nil {
 		return nil, nil, fails, err
 	}

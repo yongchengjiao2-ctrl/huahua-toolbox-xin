@@ -3,7 +3,9 @@ export type TrackKind = "video" | "audio" | "text" | "sticker" | "effect" | "tra
 
 export interface Media {
   id: string; name: string; path: string; kind: "video" | "audio" | "image";
-  durationUs: number; width?: number; height?: number; hasAudio: boolean; source?: string;
+  durationUs: number; width?: number; height?: number; hasAudio: boolean; source?: string; note?: string;
+  /** 素材面板里所在的文件夹，空 = 最外层 */
+  folder?: string;
 }
 /** 检查器「素材信息」 */
 export interface MediaDetail {
@@ -48,6 +50,8 @@ export interface Project {
   id: string; name: string; ratio: string; width: number; height: number; fps: number; cover?: string; rev: number;
   script?: string; template?: string;
   media: Media[]; tracks: Track[]; markers: Marker[]; updatedAt: string;
+  /** 素材面板的文件夹（「a/b」形式） */
+  folders?: string[];
 }
 export interface ProjectSummary { id: string; name: string; ratio: string; cover?: string; durationUs: number; clipCount: number; updatedAt: string }
 export interface HistoryInfo { canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string; undoPlanId?: string }
@@ -88,6 +92,9 @@ export interface Settings {
   splashOff?: boolean;
   /** 单次 AI 生成超过这么多积分先确认，0 = 不确认 */
   confirmCost?: number;
+  /** 导入时复制一份到 mediaDir\草稿名（默认关 = 直接用原位置的文件） */
+  mediaCopy?: boolean;
+  mediaDir?: string;
 }
 
 /** 新建向导的选项 */
@@ -160,7 +167,7 @@ export interface CloudState { url: string; loggedIn: boolean; user?: CloudUser; 
 export interface EngineEvent {
   type: string; projectId?: string; rev?: number; actor?: Actor; label?: string; ops?: Op[]; results?: OpResult[]; data?: any; at: number;
 }
-export interface EngineInfo { app: string; version: string; ffmpeg: boolean; mcp: { url: string; token: string; tools: string[] }; activeProjectId: string; settings: Settings; dataDir: string }
+export interface EngineInfo { app: string; version: string; ffmpeg: boolean; mcp: { url: string; token: string; tools: string[] }; activeProjectId: string; settings: Settings; dataDir: string; defaultMediaDir?: string }
 
 /* ---------- 素材分析 / 分镜表（AI 粗剪） ---------- */
 export interface Shot { inUs: number; outUs: number; desc?: string; tags?: string[] }

@@ -207,15 +207,10 @@ func runScenes(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, e
 		if tr, _, _ := p.FindClip(c.ID); tr != nil {
 			trackID = tr.ID
 		}
-		fps := int64(p.FPS)
-		if fps <= 0 {
-			fps = 25
-		}
-		frame := Second / fps
 		for _, mt := range reShowPTS.FindAllStringSubmatch(log, -1) {
-			// showinfo 报的是新镜头第一帧的时间：对齐到时间线帧格（向上取整），切点正好落在景别变化的那一帧
+			// showinfo 报的是新镜头第一帧在素材里的时间：换算到时间线后就在这一帧切开，
+			// 不再对齐到草稿帧格（片段起点不在帧格上时会差一帧）
 			at := toTimeline(c, c.InUs+secUs(mt[1]))
-			at = (at - 1000 + frame - 1) / frame * frame
 			if at-c.StartUs < 300_000 || c.EndUs()-at < 300_000 {
 				continue
 			}

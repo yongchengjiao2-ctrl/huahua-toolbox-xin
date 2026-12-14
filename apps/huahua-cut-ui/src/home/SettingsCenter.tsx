@@ -1,4 +1,4 @@
-import { Bot, Copy, Database, Download, FolderOpen, Info, Keyboard, LogIn, LogOut, Monitor, Plug, RefreshCw, Scissors, Settings2, Trash2, UserRound, X } from "lucide-react";
+import { Bot, Copy, Database, Download, FolderOpen, HardDrive, Info, Keyboard, LogIn, LogOut, Monitor, Plug, RefreshCw, Scissors, Settings, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { SkillsCard } from "@/editor/AgentPanel";
 import { api } from "@/lib/api";
@@ -9,7 +9,7 @@ import { US } from "@/lib/util";
 
 const TABS: { id: string; name: string; icon: ReactNode }[] = [
   { id: "general", name: "通用", icon: <Monitor /> },
-  { id: "edit", name: "剪辑偏好", icon: <Scissors /> },
+  { id: "edit", name: "剪辑与素材", icon: <Scissors /> },
   { id: "export", name: "导出", icon: <Download /> },
   { id: "account", name: "AI 与账号", icon: <UserRound /> },
   { id: "mcp", name: "MCP 连接", icon: <Plug /> },
@@ -40,7 +40,7 @@ export function SettingsCenter() {
     <div className="modal-mask" onClick={close}>
       <div className="setc" onClick={(e) => e.stopPropagation()}>
         <aside>
-          <div className="setc-title"><Settings2 /> 设置</div>
+          <div className="setc-title"><Settings /> 设置</div>
           {TABS.map((t) => (
             <button key={t.id} className={tab === t.id ? "on" : ""} onClick={() => openSettings(t.id)}>{t.icon}{t.name}</button>
           ))}
@@ -111,7 +111,7 @@ function General() {
 }
 
 function EditPrefs() {
-  const { settings, saveSettings } = useCut();
+  const { settings, saveSettings, info } = useCut();
   const img = (settings.imageDurUs || 3 * US) / US;
   const tr = (settings.transitionDurUs || US / 2) / US;
   return (
@@ -122,6 +122,22 @@ function EditPrefs() {
       <Row name="转场默认时长">
         <div className="srange"><input type="range" min={0.2} max={2} step={0.1} value={tr} onChange={(e) => saveSettings({ transitionDurUs: Math.round(Number(e.target.value) * US) })} /><em>{tr.toFixed(1)} 秒</em></div>
       </Row>
+      <div className="sgroup"><HardDrive size={14} /> 素材保存位置</div>
+      <Row name="导入素材时" desc={settings.mediaCopy
+        ? "复制一份到下面的文件夹（按草稿名分开），以后原文件移动、删除都不影响草稿；会多占一份硬盘空间"
+        : "直接用电脑上原来位置的文件，不复制、不移动，不多占空间；原文件被移动或删除后，草稿里会显示素材丢失"}>
+        <div className="seg">
+          <button className={!settings.mediaCopy ? "on" : ""} onClick={() => saveSettings({ mediaCopy: false })}>用原位置</button>
+          <button className={settings.mediaCopy ? "on" : ""} onClick={() => saveSettings({ mediaCopy: true })}>复制一份</button>
+        </div>
+      </Row>
+      {settings.mediaCopy && (
+        <DirRow name="复制到" desc="每个草稿一个子文件夹；已经导入的素材不受影响" value={settings.mediaDir} fallback={info?.defaultMediaDir}
+          onPick={async () => { const d = await native.pickFolder(settings.mediaDir || info?.defaultMediaDir || "", "素材保存位置"); if (d) saveSettings({ mediaDir: d }); }}
+          onReset={() => saveSettings({ mediaDir: "" })} />
+      )}
+      <Row name="草稿和缓存" desc="草稿文件、缩略图、波形缓存放在数据目录（设置 → 存储 可清理缓存）"><span className="mono">{info?.dataDir || "—"}</span></Row>
+      <div className="sgroup"><Scissors size={14} /> 时间线</div>
       <Row name="时间线吸附" desc="拖动、裁剪片段时自动对齐到片段边缘、播放头和标记">
         <Toggle on={!settings.snapOff} onChange={(v) => saveSettings({ snapOff: !v })} />
       </Row>

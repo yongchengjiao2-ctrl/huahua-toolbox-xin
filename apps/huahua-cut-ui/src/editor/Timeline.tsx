@@ -9,7 +9,7 @@ import type { Clip, Project, Track } from "@/lib/types";
 import { CLIP_COLORS, US } from "@/lib/util";
 import { TRANSITIONS } from "./looks";
 import { srcAt } from "./anim";
-import { keyOps, snap, snapPoints } from "./ops";
+import { keyOps, shotCuts, snap, snapPoints } from "./ops";
 
 const RULER = 26;
 const PAD = 14;
@@ -92,7 +92,7 @@ function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
 }
 
 type Drag =
-  | { kind: "scrub" }
+  | { kind: "scrub"; snapAt?: number }
   /** 框选：在空白处拖出一个框，框到的片段都选中（按住 Ctrl/Shift 追加） */
   | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[]; moved: boolean }
   /** newTrack：拖到主轨上方、没有合适轨道的位置时，放开后新建一条画中画（同类）轨 */
@@ -211,6 +211,32 @@ export function Timeline() {
           drawClip(ctx, p, c, r, X(start), Math.max(2, dur * ppx2), sel.has(c.id), !!r.track.hidden || !!r.track.muted);
         }
       }
+      // 镜头切点：片段上方一个小三角 + 细虚线（拖动播放头 / 片段时会吸到这里）
+      const cuts = shotCuts(p, s.analysis);
+      if (cuts.length) {
+        const rowOf = new Map<string, Row>();
+        for (const r of rowsNow) for (const c of r.track.clips) rowOf.set(c.id, r);
+        ctx.strokeStyle = "rgba(34,211,238,0.55)";
+        ctx.fillStyle = "#22d3ee";
+        ctx.setLineDash([2, 3]);
+        ctx.lineWidth = 1;
+        for (const ct of cuts) {
+          const r = rowOf.get(ct.clipId);
+          if (!r || (drag && drag.kind === "move" && drag.moved && drag.clip.id === ct.clipId)) continue;
+          const x = Math.round(X(ct.atUs)) + 0.5;
+          if (x < -5 || x > W + 5) continue;
+          ctx.beginPath();
+          ctx.moveTo(x, r.y + 3);
+          ctx.lineTo(x, r.y + r.h - 3);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(x - 4, r.y + 2);
+          ctx.lineTo(x + 4, r.y + 2);
+          ctx.lineTo(x, r.y + 7);
+          ctx.fill();
+        }
+        ctx.setLineDash([]);
+      }
       // 移动中的幽灵片段
       if (drag && drag.kind === "move" && drag.moved && drag.newTrack) {
         const gy = drag.newTrack.y, gh = 44, gx = X(drag.ghostUs), gw = Math.max(40, drag.clip.durationUs * ppx2);
@@ -260,7 +286,7 @@ export function Timeline() {
       }
 
       // 吸附线
-      const snapAt = drag && (drag.kind === "move" || drag.kind === "trim") ? drag.snapAt : undefined;
+      const snapAt = drag && (drag.kind === "move" || drag.kind === "trim" || drag.kind === "scrub") ? drag.snapAt : undefined;
       if (snapAt !== undefined) {
         const x = X(snapAt);
         ctx.strokeStyle = "#22d3ee";
@@ -377,6 +403,12 @@ export function Timeline() {
     if (y < RULER) {
       dragRef.current = { kind: "scrub" };
       st().setPlaying(false);
+      if (magnet && !st().settings.snapOff) {
+        const at = usOf(x);
+        const r = snap(at, shotCuts(st().project!, st().analysis).map((s) => s.atUs), 8 / ppx);
+        st().seek(r.v);
+        return;
+      }
       st().seek(usOf(x));
       return;
     }
@@ -431,8 +463,18 @@ export function Timeline() {
     }
     const p = st().project!;
     const tol = useCut.getState().settings.snapOff ? 0 : 8 / ppx;
-    if (d.kind === "scrub") st().seek(usOf(x));
-    else if (d.kind === "box") {
+    if (d.kind === "scrub") {
+      // 拖播放头：靠近镜头切点 / 片段边缘时吸过去，方便在景别变化那一帧切开
+      let at = usOf(x);
+      if (magnet && tol > 0) {
+        const pts: number[] = shotCuts(p, st().analysis).map((s) => s.atUs);
+        for (const t of p.tracks) for (const c of t.clips) pts.push(c.startUs, c.startUs + c.durationUs);
+        const r = snap(at, pts, tol);
+        at = r.v;
+        d.snapAt = r.hit;
+      }
+      st().seek(at);
+    } else if (d.kind === "box") {
       d.x1 = x;
       d.y1 = y;
       if (!d.moved && Math.abs(x - d.x0) + Math.abs(y - d.y0) < 4) return;
@@ -446,7 +488,7 @@ export function Timeline() {
       let start = Math.max(0, usOf(x) - d.grabUs);
       d.snapAt = undefined;
       if (magnet) {
-        const pts = snapPoints(p, st().playheadUs, new Set([d.clip.id]));
+        const pts = snapPoints(p, st().playheadUs, new Set([d.clip.id]), st().analysis);
         const a = snap(start, pts, tol), b = snap(start + d.clip.durationUs, pts, tol);
         if (a.hit !== undefined && (b.hit === undefined || Math.abs(a.v - start) <= Math.abs(b.v - start - d.clip.durationUs))) {
           start = a.v;
@@ -474,7 +516,9 @@ export function Timeline() {
       let to = usOf(x);
       d.snapAt = undefined;
       if (magnet) {
-        const r = snap(to, snapPoints(p, st().playheadUs, new Set([d.clip.id])), tol);
+        // 修剪：也能吸到本片段里的镜头切点（剪掉一整个镜头）
+        const own = shotCuts(p, st().analysis).filter((x) => x.clipId === d.clip.id).map((x) => x.atUs);
+        const r = snap(to, [...snapPoints(p, st().playheadUs, new Set([d.clip.id]), st().analysis), ...own], tol);
         to = r.v;
         d.snapAt = r.hit;
       }

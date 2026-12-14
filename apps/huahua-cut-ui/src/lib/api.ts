@@ -54,7 +54,7 @@ export const api = {
   ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops, label }),
   undo: (id: string) => req<ProjectReply>("POST", `/api/cut/projects/${id}/undo`),
   redo: (id: string) => req<ProjectReply>("POST", `/api/cut/projects/${id}/redo`),
-  importMedia: (id: string, paths: string[]) => req<{ project: Project; imported: unknown[]; failed: { path: string; error: string }[] }>("POST", `/api/cut/projects/${id}/media`, { paths }),
+  importMedia: (id: string, paths: string[], folder?: string) => req<{ project: Project; imported: unknown[]; failed: { path: string; error: string }[] }>("POST", `/api/cut/projects/${id}/media`, { paths, folder }),
   plans: (projectId: string) => req<{ plans: EditPlan[] }>("GET", `/api/cut/plans?projectId=${encodeURIComponent(projectId)}`),
   approve: (id: string, cursors?: number, pace?: number) => req("POST", `/api/cut/plans/${id}/approve`, { cursors, pace }),
   discard: (id: string) => req("POST", `/api/cut/plans/${id}/discard`),

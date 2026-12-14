@@ -1,12 +1,13 @@
 import { ask } from "@/fx/confirm";
-import { Clapperboard, Coins, FileText, Film, FolderInput, MoreHorizontal, Pencil, Plug, Plus, Search, Settings2, Sparkles, Trash2, UserRound, Wand2 } from "lucide-react";
+import { Clapperboard, FileText, Film, FolderInput, MoreHorizontal, Pencil, Plug, Plus, Search, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { burst, Logo, TitleBar } from "@/fx/fx";
 import { ExportQueue } from "@/editor/ExportQueue";
 import { CapIcon } from "@/fx/icons";
 import { api, thumbUrl } from "@/lib/api";
 import { native } from "@/lib/native";
-import { ACCOUNT_HINT, fmtPts, useCut } from "@/lib/store";
+import { useCut } from "@/lib/store";
+import { AvatarMenu } from "@/ui/AvatarMenu";
 import { ago, shortDur } from "@/lib/util";
 
 /** 首页：大横幅（开始创作 / AI 一键成片）→ 常用 → 最近项目 → 更多工具（横向拖动条） */
@@ -38,7 +39,7 @@ export function Home() {
 
   return (
     <div className="home">
-      <TitleBar right={<><AccountChip /><ExportQueue /><button className="btn ghost icon" title="设置" onClick={() => openSettings()}><Settings2 /></button></>}>
+      <TitleBar right={<><ExportQueue /><AvatarMenu /></>}>
         <Logo />
         <div style={{ width: 24 }} />
         <div className="num" style={{ width: 240, height: 30 }}>
@@ -161,25 +162,6 @@ function Quick({ icon, name, desc, tone, onClick }: { icon: ReactNode; name: str
     <button className={`qtile ${tone}`} onClick={onClick}>
       <div className="ic">{icon}</div>
       <div><b>{name}</b><span>{desc}</span></div>
-    </button>
-  );
-}
-
-function AccountChip() {
-  const cloud = useCut((s) => s.cloud);
-  const openSettings = useCut((s) => s.openSettings);
-  if (!cloud.loggedIn) {
-    const name = cloud.toolboxUser?.displayName || cloud.toolboxUser?.username;
-    return (
-      <button className="btn ghost acct" title={ACCOUNT_HINT} onClick={() => openSettings("account")}>
-        <UserRound /> {name || "未同步账号"}
-      </button>
-    );
-  }
-  return (
-    <button className="btn ghost acct" title="AI 与账号" onClick={() => openSettings("account")}>
-      <UserRound /> {cloud.user?.displayName || cloud.user?.username}
-      {cloud.balance !== undefined && <span className="chip hot"><Coins size={11} /> {fmtPts(cloud.balance)}</span>}
     </button>
   );
 }

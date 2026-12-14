@@ -1,8 +1,9 @@
 import {
-  ArrowLeftRight, Bot, Clapperboard, Copy, Film, FolderInput, Image as ImageIcon, Music, Play, Plus, SlidersHorizontal, Smile, Sparkles, Type, Upload, Wand2,
+  ArrowLeftRight, Bot, ChevronRight, Clapperboard, Copy, Film, Folder, FolderInput, FolderPlus, HardDrive, Image as ImageIcon, Pencil, Trash2, Music, Play, Plus, SlidersHorizontal, Smile, Sparkles, Type, Upload, Wand2,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
+import { ask } from "@/fx/confirm";
 import { CapIcon } from "@/fx/icons";
 import { thumbUrl } from "@/lib/api";
 import { native } from "@/lib/native";
@@ -98,23 +99,99 @@ function MediaCard({ m }: { m: Media }) {
 
 const FORMATS = "视频：mp4 mov m4v mkv webm avi ts\n图片：jpg png webp bmp gif\n音频：mp3 wav m4a aac flac ogg";
 
-/** 素材：视频 / 图片 / 音频合在一起。导入条很小，拖文件或文件夹到这一栏任意位置也能导入 */
+/** 文件夹卡片：点一下进入；把素材拖到上面就移进去；悬停出现重命名 / 删除 */
+function FolderCard({ path, count, renaming, onOpen, onRename, onRenamed }: { path: string; count: number; renaming: boolean; onOpen: () => void; onRename: () => void; onRenamed: () => void }) {
+  const apply = useCut((s) => s.apply);
+  const [over, setOver] = useState(false);
+  const name = path.split("/").pop()!;
+  const [val, setVal] = useState(name);
+  useEffect(() => setVal(name), [name, renaming]);
+  const commit = () => {
+    const v = val.trim();
+    if (v && v !== name) apply([{ type: "rename_folder", args: { path, name: v } }], "重命名文件夹");
+    onRenamed();
+  };
+  return (
+    <div
+      className={`mfolder ${over ? "over" : ""}`}
+      onClick={() => !renaming && onOpen()}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("application/x-cut-media")) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false);
+        const id = e.dataTransfer.getData("application/x-cut-media");
+        if (!id) return;
+        e.preventDefault();
+        e.stopPropagation();
+        apply([{ type: "move_media", args: { mediaIds: [id], folder: path } }], "移到文件夹");
+      }}
+    >
+      <div className="fic"><Folder /></div>
+      {renaming ? (
+        <input autoFocus className="fname-in" value={val} onClick={(e) => e.stopPropagation()} onChange={(e) => setVal(e.target.value)}
+          onFocus={(e) => e.target.select()} onBlur={commit}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setVal(name); onRenamed(); } }} />
+      ) : (
+        <div className="fname" title={path}>{name}</div>
+      )}
+      <span className="fcount">{count} 项</span>
+      {!renaming && (
+        <div className="facts" onClick={(e) => e.stopPropagation()}>
+          <button title="重命名" onClick={onRename}><Pencil /></button>
+          <button title="删除文件夹（里面的素材移到上一级）" onClick={async () => {
+            if (await ask({ title: `删除文件夹「${name}」？`, body: "只删除这个分组，里面的素材会移到上一级，电脑上的文件不受影响。", ok: "删除", danger: true }))
+              apply([{ type: "delete_folder", args: { path } }], "删除文件夹");
+          }}><Trash2 /></button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 素材：视频 / 图片 / 音频合在一起，可以分文件夹。导入条很小，拖文件或文件夹到这一栏任意位置也能导入 */
 function MediaTab() {
   const p = useCut((s) => s.project)!;
   const importPaths = useCut((s) => s.importPaths);
+  const apply = useCut((s) => s.apply);
   const busy = useCut((s) => s.busy);
+  const settings = useCut((s) => s.settings);
+  const info = useCut((s) => s.info);
   const [sub, setSub] = useState<"all" | "video" | "image" | "audio">("all");
   const [over, setOver] = useState(false);
+  const [dir, setDir] = useState("");
+  const [renaming, setRenaming] = useState("");
+  const dirRef = useRef(dir);
+  dirRef.current = dir;
+  const folders = p.folders || [];
+  // 当前文件夹被删 / 改名后回到最外层
+  useEffect(() => { if (dir && !folders.includes(dir)) setDir(""); }, [folders.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const onFiles = (e: Event) => {
       if (useCut.getState().wizard) return; // 新建向导打开时文件归向导
-      importPaths((e as CustomEvent).detail as string[]);
+      importPaths((e as CustomEvent).detail as string[], dirRef.current);
     };
     window.addEventListener("cut-files", onFiles);
     return () => window.removeEventListener("cut-files", onFiles);
   }, [importPaths]);
-  const count = (k: string) => p.media.filter((m) => m.kind === k).length;
-  const list = p.media.filter((m) => sub === "all" || m.kind === sub);
+  const here = p.media.filter((m) => (m.folder || "") === dir);
+  const count = (k: string) => here.filter((m) => m.kind === k).length;
+  const list = here.filter((m) => sub === "all" || m.kind === sub);
+  const children = folders.filter((f) => f.startsWith(dir ? dir + "/" : "") && !f.slice(dir ? dir.length + 1 : 0).includes("/") && f !== dir);
+  const itemsIn = (f: string) => p.media.filter((m) => (m.folder || "") === f).length + folders.filter((x) => x.startsWith(f + "/") && !x.slice(f.length + 1).includes("/")).length;
+  const crumbs = dir ? dir.split("/") : [];
+  const newFolder = () => {
+    let name = "新建文件夹";
+    for (let i = 2; folders.includes(dir ? `${dir}/${name}` : name); i++) name = `新建文件夹 ${i}`;
+    apply([{ type: "create_folder", args: { parent: dir, name } }], "新建文件夹").then((ok) => ok && setRenaming(dir ? `${dir}/${name}` : name));
+  };
+  const dropOnCrumb = (e: React.DragEvent, target: string) => {
+    const id = e.dataTransfer.getData("application/x-cut-media");
+    if (!id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    apply([{ type: "move_media", args: { mediaIds: [id], folder: target } }], "移到文件夹");
+  };
+  const allowMedia = (e: React.DragEvent) => { if (e.dataTransfer.types.includes("application/x-cut-media")) e.preventDefault(); };
   return (
     <div
       className={`media-tab ${over ? "over" : ""}`}
@@ -125,6 +202,7 @@ function MediaTab() {
       }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
       onDrop={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setOver(false);
         // WebView2：把 File 对象交给宿主换成本机路径（文件夹也可以）
@@ -133,9 +211,28 @@ function MediaTab() {
       }}
     >
       <div className="import-bar">
-        <button className="btn" disabled={busy} onClick={async () => importPaths(await native.pickFiles("media"))}><Upload /> {busy ? "导入中…" : "导入文件"}</button>
-        <button className="btn" disabled={busy} onClick={async () => importPaths(await native.pickFolders())}><FolderInput /> 导入文件夹</button>
+        <button className="btn" disabled={busy} onClick={async () => importPaths(await native.pickFiles("media"), dir)}><Upload /> {busy ? "导入中…" : "导入文件"}</button>
+        <button className="btn" disabled={busy} onClick={async () => importPaths(await native.pickFolders(), dir)}><FolderInput /> 导入文件夹</button>
+        <button className="btn icon" title="新建文件夹" onClick={newFolder}><FolderPlus /></button>
         <span className="fmt" title={FORMATS}>视频 · 图片 · 音频</span>
+      </div>
+      <button className="store-note" title="点开设置修改" onClick={() => useCut.getState().openSettings("edit")}>
+        <HardDrive />
+        {settings.mediaCopy
+          ? <span>导入时<b>复制一份</b>到「{settings.mediaDir || info?.defaultMediaDir || "视频\\花花剪辑\\素材"}{"\\"}{p.name}」，原文件不动</span>
+          : <span>素材<b>用原位置的文件</b>，不复制也不移动；移动或删除原文件后草稿会找不到它</span>}
+      </button>
+      <div className="mcrumbs">
+        <button className={dir ? "" : "on"} onClick={() => setDir("")} onDragOver={allowMedia} onDrop={(e) => dropOnCrumb(e, "")}><Clapperboard /> 全部素材</button>
+        {crumbs.map((c, i) => {
+          const path = crumbs.slice(0, i + 1).join("/");
+          return (
+            <span key={path}>
+              <ChevronRight />
+              <button className={path === dir ? "on" : ""} onClick={() => setDir(path)} onDragOver={allowMedia} onDrop={(e) => dropOnCrumb(e, path)}>{c}</button>
+            </span>
+          );
+        })}
       </div>
       <div className="seg" style={{ marginBottom: 10 }}>
         {(["all", "video", "image", "audio"] as const).map((k) => (
@@ -144,16 +241,22 @@ function MediaTab() {
           </button>
         ))}
       </div>
-      {p.media.length === 0 ? (
+      {p.media.length === 0 && folders.length === 0 ? (
         <div className="media-empty">
           <Upload />
           <b>把文件或文件夹拖到这里</b>
           <span>{FORMATS.split("\n").map((l) => <em key={l}>{l}</em>)}</span>
         </div>
       ) : (
-        <div className="mgrid">{list.map((m) => <MediaCard key={m.id} m={m} />)}</div>
+        <div className="mgrid">
+          {children.map((f) => (
+            <FolderCard key={f} path={f} count={itemsIn(f)} renaming={renaming === f} onOpen={() => setDir(f)} onRename={() => setRenaming(f)} onRenamed={() => setRenaming("")} />
+          ))}
+          {list.map((m) => <MediaCard key={m.id} m={m} />)}
+          {!children.length && !list.length && <div className="mfolder-empty">这个文件夹是空的：点「导入文件」放进来，或把素材拖到上面的路径上</div>}
+        </div>
       )}
-      {over && <div className="media-drop"><Upload /> 松开导入</div>}
+      {over && <div className="media-drop"><Upload /> 松开导入{dir ? `到「${dir.split("/").pop()}」` : ""}</div>}
     </div>
   );
 }
