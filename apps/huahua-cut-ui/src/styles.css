@@ -1035,3 +1035,52 @@ select.sel.sb-voice { width: auto; min-width: 96px; }
 .fxsw.fx-pulse { transform: scale(0.9); }
 .tl-head.lane { opacity: 0.75; }
 .tl-head.lane .nm { font-size: 11px; color: #ffc27a; }
+
+/* 图标大小：设置 → 通用 → 图标大小。标准比原尺寸小一点，显得更精致 */
+html[data-icons="s"] svg.lucide { zoom: 0.78; }
+html[data-icons="m"] svg.lucide { zoom: 0.88; }
+html[data-icons="l"] svg.lucide { zoom: 1; }
+
+/* 时间线：智能分割按钮、新建轨道菜单 */
+.tl-tools .tl-smart { gap: 5px; padding: 0 9px; font-size: 12px; color: #ffd2e6; }
+.tl-tools .tl-smart svg { color: #ff8fc0; }
+.tl-addtrack { position: relative; }
+.tl-addtrack .menu { position: absolute; top: 30px; left: 0; z-index: 30; min-width: 132px; }
+
+/* AI 粗剪：先看 4 张卡片，点开再试一试 */
+.rc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rc-tile { --c: 255, 95, 162; position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 11px 11px 10px; border-radius: 13px; cursor: pointer; text-align: left; color: var(--text);
+  border: 1px solid rgba(var(--c), 0.22); background: linear-gradient(160deg, rgba(var(--c), 0.13), rgba(255, 255, 255, 0.02) 70%); transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s; }
+.rc-tile:hover { transform: translateY(-2px); border-color: rgba(var(--c), 0.55); box-shadow: 0 8px 22px rgba(var(--c), 0.14); }
+.rc-tile .ic, .rc-hero .ic, .rc-entry .ic { position: relative; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; background: rgba(var(--c), 0.2); color: rgb(var(--c)); }
+.rc-tile .ic { margin-bottom: 5px; }
+.rc-tile .ic svg, .rc-hero .ic svg, .rc-entry .ic svg { width: 16px; height: 16px; }
+.rc-tile b { font-size: 13px; }
+.rc-tile span { font-size: 11.5px; color: var(--text-3); line-height: 1.4; }
+.rc-tile em { font-style: normal; font-size: 10.5px; margin-top: 5px; padding: 1px 7px; border-radius: 9px; background: rgba(var(--c), 0.14); color: rgb(var(--c)); }
+.rc-tile .dot { position: absolute; right: -3px; top: -3px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid #16131f; }
+.dot.run { background: #22d3ee; animation: rcpulse 0.8s infinite alternate; }
+.dot.ok { background: #5fd39a; }
+.dot.err { background: #ff6b70; }
+.rc-body .pink { --c: 255, 95, 162; } .rc-body .violet { --c: 163, 120, 255; } .rc-body .cyan { --c: 34, 211, 238; } .rc-body .amber { --c: 255, 176, 32; }
+.rc-entry { --c: 255, 143, 192; display: flex; align-items: center; gap: 10px; padding: 10px 11px; border-radius: 13px; border: 1px dashed rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.025); color: var(--text); cursor: pointer; text-align: left; }
+.rc-entry:hover { border-color: rgba(255, 95, 162, 0.5); background: rgba(255, 95, 162, 0.06); }
+.rc-entry > div:nth-child(2) { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.rc-entry b { font-size: 13px; }
+.rc-entry span { font-size: 11.5px; color: var(--text-3); }
+.rc-entry > svg { width: 15px; height: 15px; color: var(--text-3); }
+.rc-back { align-self: flex-start; display: flex; align-items: center; gap: 2px; border: 0; background: transparent; color: var(--text-3); font-size: 12px; cursor: pointer; padding: 2px 4px 2px 0; }
+.rc-back:hover { color: var(--text); }
+.rc-back svg { width: 14px; height: 14px; }
+.rc-hero { display: flex; align-items: center; gap: 10px; padding: 11px; border-radius: 13px; border: 1px solid rgba(var(--c), 0.25); background: linear-gradient(160deg, rgba(var(--c), 0.14), rgba(255, 255, 255, 0.02) 75%); }
+.rc-hero .ic { width: 36px; height: 36px; border-radius: 11px; }
+.rc-hero > div:nth-child(2) { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rc-hero b { font-size: 14px; }
+.rc-hero span { font-size: 11.5px; color: var(--text-3); }
+.rc-desc { margin: 0; font-size: 12.5px; line-height: 1.7; color: var(--text-2); }
+.rc-facts { display: grid; gap: 5px; }
+.rc-facts > div { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; color: var(--text-3); line-height: 1.5; }
+.rc-facts svg { width: 12px; height: 12px; flex: none; margin-top: 3px; color: #ff8fc0; }
+.rc-try { min-width: 96px; justify-content: center; }
+@keyframes rcpulse { to { opacity: 0.35; } }
+.svc-list { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; max-width: 380px; }

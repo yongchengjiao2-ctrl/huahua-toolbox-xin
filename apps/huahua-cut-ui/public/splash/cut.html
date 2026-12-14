@@ -18,7 +18,7 @@
 <iframe id="f" src="dots.html?mode=app" title="花花工具箱开屏"></iframe>
 <script>
 (function () {
-  var CUT = 7600;           // 第 04 段「登录」从 7700 毫秒开始，在它之前收尾
+  var CUT = 7550;           // 第 04 段「登录」从 7700 毫秒开始，在它之前收尾（淡出 0.5 秒）
   var f = document.getElementById('f');
   var done = false;
   function finish(skipped) {
@@ -36,16 +36,21 @@
   window.addEventListener('keydown', function (e) { if (e.key === 'Escape') finish(true); });
   f.addEventListener('load', function () {
     try { f.contentWindow.focus(); } catch (e) {}
-    // 同源：读动画时钟（dots.html 里的 t，毫秒）
+    var loadedAt = Date.now();
+    // 动画时钟：dots.html 的 t 在闭包里读不到，读它页面上的进度条（每帧写入 Math.round(t)）
+    var scrub = null;
+    try { scrub = f.contentDocument.getElementById('scrub'); } catch (e) {}
+    var lastT = -1, movedAt = Date.now();
     var timer = setInterval(function () {
-      var t = 0;
-      try { t = f.contentWindow.eval('typeof t === "number" ? t : 0'); } catch (e) { t = -1; }
-      if (t < 0) { clearInterval(timer); setTimeout(function () { finish(false); }, CUT); return; }
-      if (t >= CUT) { clearInterval(timer); finish(false); }
-    }, 50);
+      var t = scrub ? +scrub.value || 0 : -1;
+      if (t < 0) t = Date.now() - loadedAt; // 读不到时按真实时间算
+      if (t !== lastT) { lastT = t; movedAt = Date.now(); }
+      // 播到品牌段结束，或时钟 3 秒没动（显卡慢、动画卡住）就收尾，绝不播到登录段
+      if (t >= CUT || Date.now() - movedAt > 3000) { clearInterval(timer); finish(false); }
+    }, 40);
   });
-  // 兜底：最多 15 秒（加载失败、显卡太慢）
-  setTimeout(function () { finish(false); }, 15000);
+  // 页面没加载出来时的兜底
+  setTimeout(function () { finish(false); }, 14000);
 })();
 </script>
 </body>

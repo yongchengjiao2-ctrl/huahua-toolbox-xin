@@ -1,4 +1,4 @@
-import { Captions, Check, Clapperboard, Scissors, ShieldCheck, Sparkles, Wand2, X, AudioLines } from "lucide-react";
+import { Captions, Check, ChevronLeft, ChevronRight, Clapperboard, Cpu, Scissors, ShieldCheck, Sparkles, Wand2, X, AudioLines } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api } from "@/lib/api";
@@ -9,11 +9,11 @@ import { AutoText } from "@/ui/AutoText";
 import { priceText } from "./AIGen";
 
 // 剪法说明（界面只讲效果，背后用的是哪个 Skill 只在引擎里）
-const METHODS: Record<string, { icon: ReactNode; desc: string; fit: string }> = {
-  "rc.quickcut": { icon: <Scissors />, desc: "找出镜头切换和说话停顿，把长素材切成一段一段，方便挑镜头、删废片。", fit: "适合一条长原片、Vlog" },
-  "rc.polish": { icon: <AudioLines />, desc: "剪掉说话中间的停顿空白，再把音量统一到短视频平台推荐的响度。", fit: "适合口播、讲解" },
-  "rc.subs": { icon: <Captions />, desc: "在本机逐字识别说的话，按停顿自动断句，生成和声音对齐的字幕。", fit: "第一次用要下载识别模型" },
-  "rc.check": { icon: <ShieldCheck />, desc: "检查最近一次导出的成片：黑屏、卡帧、静音、爆音、分辨率和帧率。", fit: "先导出一次再体检" },
+const METHODS: Record<string, { icon: ReactNode; short: string; desc: string; fit: string; how: string; tone: string }> = {
+  "rc.quickcut": { icon: <Scissors />, short: "按镜头和停顿切段", desc: "找出镜头切换和说话停顿，把长素材切成一段一段，方便挑镜头、删废片。", fit: "适合一条长原片、Vlog", how: "本机画面 / 声音分析，不用 AI 模型", tone: "pink" },
+  "rc.polish": { icon: <AudioLines />, short: "去停顿 + 响度统一", desc: "剪掉说话中间的停顿空白，再把音量统一到短视频平台推荐的响度。", fit: "适合口播、讲解", how: "本机声音分析，不用 AI 模型", tone: "violet" },
+  "rc.subs": { icon: <Captions />, short: "逐字识别出字幕", desc: "逐字识别说的话，按停顿自动断句，生成和声音对齐的字幕。", fit: "登录花花云端时用云端识别；否则用本机语音模型（第一次要下载）", how: "语音识别模型", tone: "cyan" },
+  "rc.check": { icon: <ShieldCheck />, short: "导出后自动体检", desc: "检查最近一次导出的成片：黑屏、卡帧、静音、爆音、分辨率和帧率。", fit: "先导出一次再体检", how: "本机检测，不用 AI 模型", tone: "amber" },
 };
 
 function priceChip(s: AIService) {
@@ -58,6 +58,8 @@ export function RoughCutTab() {
   const [script, setScript] = useState(stored?.script || p.script || "");
   const [template, setTemplate] = useState(stored?.template || p.template || "free");
   const [busy, setBusy] = useState(false);
+  /** 当前打开的卡片：null = 总览，"script" = 按剧本粗剪，其它 = 剪法 ID */
+  const [open, setOpen] = useState<string | null>(null);
   useEffect(() => { if (stored?.script && !script) setScript(stored.script); }, [stored?.script]);
 
   const methods = catalog?.capabilities.find((c) => c.id === "roughcut")?.services || [];
@@ -85,12 +87,16 @@ export function RoughCutTab() {
     if (t) toast(`「${s.name}」开始处理${selection.length ? `（选中的 ${selection.length} 段）` : "（主轨全部片段）"}`, "ok");
   };
 
-  return (
-    <div className="panel-body rc-body">
-      <section className="rc-sec">
-        <div className="rc-h"><Clapperboard /> 按剧本粗剪</div>
-        <p className="rc-p">剧本拆成镜头段落，自动配上素材，确认后多光标排到时间线。</p>
-        <AutoText className="txt rc-script" minRows={5} maxRows={16} value={script} spellCheck={false}
+  const stateOf = (t?: AITask) => (!t ? "" : t.status === "running" || t.status === "queued" ? "run" : t.status === "failed" ? "err" : t.status === "done" ? "ok" : "");
+  const cur = open && open !== "script" ? methods.find((s) => s.id === open) : undefined;
+
+  // ---- 详情：按剧本粗剪 ----
+  if (open === "script") {
+    return (
+      <div className="panel-body rc-body">
+        <button className="rc-back" onClick={() => setOpen(null)}><ChevronLeft /> 全部剪法</button>
+        <div className="rc-hero pink"><div className="ic"><Clapperboard /></div><div><b>按剧本粗剪</b><span>剧本拆成镜头段落，自动配上素材，确认后多光标排到时间线</span></div></div>
+        <AutoText className="txt rc-script" minRows={5} maxRows={14} value={script} spellCheck={false}
           onChange={(e) => setScript(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
           placeholder={"一行一个镜头，【】里写画面提示，例如：\n今天带你逛遍老城区【街景全景】\n先来这家开了三十年的面馆【店门口特写】"} />
         <div className="rc-tpl">
@@ -101,34 +107,66 @@ export function RoughCutTab() {
           <div className="grow" />
           <button className="btn btn-glow" disabled={busy} onClick={build}><Sparkles size={13} /> {busy ? "拆分中…" : "拆分剧本"}</button>
         </div>
-      </section>
+      </div>
+    );
+  }
 
-      <section className="rc-sec">
-        <div className="rc-h"><Wand2 /> 一键剪法</div>
-        <p className="rc-p">{selection.length ? `只处理选中的 ${selection.length} 段。` : "处理主轨全部片段；先在时间线上选中，就只处理选中的。"}结果先出修改计划，点「应用」才改，能整组撤销。</p>
+  // ---- 详情：某个剪法 ----
+  if (cur) {
+    const m = METHODS[cur.id];
+    const t = last(cur.id);
+    const running = stateOf(t) === "run";
+    return (
+      <div className="panel-body rc-body">
+        <button className="rc-back" onClick={() => setOpen(null)}><ChevronLeft /> 全部剪法</button>
+        <div className={`rc-hero ${m?.tone || "pink"}`}>
+          <div className="ic">{m?.icon || <Wand2 />}</div>
+          <div><b>{cur.name}</b><span>{m?.short}</span></div>
+          {priceChip(cur)}
+        </div>
+        {m && <p className="rc-desc">{m.desc}</p>}
+        <div className="rc-facts">
+          {m && <div><Cpu /> {m.how}</div>}
+          {m && <div><Sparkles /> {m.fit}</div>}
+          <div><Scissors /> {selection.length ? `只处理选中的 ${selection.length} 段` : "处理主轨全部片段（先在时间线上选中就只处理选中的）"}</div>
+        </div>
+        <div className="rc-row">
+          {t?.result?.planId && <button className="btn ghost" onClick={() => setAgentTab("chat")}>看计划</button>}
+          <div className="grow" />
+          <button className="btn btn-glow rc-try" disabled={running || !cur.available} title={cur.reason || ""} onClick={(e) => tryMethod(cur, e)}>
+            <Wand2 size={13} /> {running ? "处理中…" : t ? "再试一次" : "试一试"}
+          </button>
+        </div>
+        {!cur.available && cur.reason && <div className="rc-res err">{cur.reason}</div>}
+        <MethodResult t={t} />
+        <p className="rc-p">结果先出修改计划，点「应用」才改，能整组撤销。</p>
+      </div>
+    );
+  }
+
+  // ---- 总览：4 张剪法卡片 + 按剧本粗剪入口 ----
+  return (
+    <div className="panel-body rc-body">
+      <div className="rc-grid">
         {methods.length === 0 && <div className="rc-p">剪法目录还没加载</div>}
         {methods.map((s) => {
           const m = METHODS[s.id];
-          const t = last(s.id);
-          const running = t && (t.status === "running" || t.status === "queued");
+          const st = stateOf(last(s.id));
           return (
-            <div key={s.id} className="rc-card">
-              <div className="top">
-                <div className="ic">{m?.icon || <Wand2 />}</div>
-                <b>{s.name}</b>
-                {priceChip(s)}
-              </div>
-              {m && <div className="desc">{m.desc}<small>{m.fit}</small></div>}
-              <div className="rc-row">
-                {t?.result?.planId && <button className="btn ghost" onClick={() => setAgentTab("chat")}>看计划</button>}
-                <div className="grow" />
-                <button className="btn" disabled={!!running || !s.available} title={s.reason || ""} onClick={(e) => tryMethod(s, e)}>{running ? "处理中…" : "试一试"}</button>
-              </div>
-              <MethodResult t={t} />
-            </div>
+            <button key={s.id} className={`rc-tile ${m?.tone || "pink"}`} onClick={() => setOpen(s.id)} title={m?.desc}>
+              <div className="ic">{m?.icon || <Wand2 />}{st && <i className={`dot ${st}`} />}</div>
+              <b>{s.name}</b>
+              <span>{m?.short || s.name}</span>
+              <em>{s.tags?.includes("测试") && s.price <= 0 ? "测试中 · 免费" : priceText(s)}</em>
+            </button>
           );
         })}
-      </section>
+      </div>
+      <button className="rc-entry" onClick={() => setOpen("script")}>
+        <div className="ic"><Clapperboard /></div>
+        <div><b>按剧本粗剪</b><span>{stored?.rows.length ? `已拆 ${stored.rows.length} 段，继续编辑` : "写剧本，自动配素材排成粗剪"}</span></div>
+        <ChevronRight />
+      </button>
     </div>
   );
 }

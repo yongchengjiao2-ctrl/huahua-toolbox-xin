@@ -55,7 +55,8 @@ func findTool(env string, names []string, sub string) string {
 		}
 	}
 	for _, n := range names {
-		if p, err := exec.LookPath(n); err == nil {
+		// Windows 的 WindowsApps\python.exe 只是「去应用商店安装」的占位程序，运行会报错，跳过
+		if p, err := exec.LookPath(n); err == nil && !strings.Contains(strings.ToLower(p), "windowsapps") {
 			return p
 		}
 	}
@@ -120,6 +121,16 @@ func (e *Engine) runSkill(ctx context.Context, mod, script string, args ...strin
 		return nil, fmt.Errorf("%s 运行失败：%s", script, clip(lastLine(msg), 200))
 	}
 	if ok, _ := res["ok"].(bool); !ok {
+		code := 0
+		if ee, ok := runErr.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		}
+		if script == "transcribe.py" && code == 3 {
+			return res, errors.New("本机还没装语音识别组件 faster-whisper：在命令行运行 pip install faster-whisper 后再试")
+		}
+		if script == "transcribe.py" && code == 4 {
+			return res, errors.New("识别模型下载失败（国内网络常见）：可先设置环境变量 HF_ENDPOINT=https://hf-mirror.com 再试，或把模型放到本机")
+		}
 		msg, _ := res["error"].(string)
 		if msg == "" {
 			msg = "失败"
@@ -339,25 +350,58 @@ func runWordSubs(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 		if m == nil || (!m.HasAudio && m.Kind != "audio") {
 			continue
 		}
-		out := filepath.Join(work, cacheKey(m.Path, "words")+".words.json")
-		ctx, cancel := skillCtx()
-		_, err := e.runSkill(ctx, "captions", "transcribe.py", "--input", m.Path, "--out", out, "--model", "small", "--device", "cpu", "--compute-type", "int8")
-		cancel()
-		if err != nil {
-			return nil, err
-		}
-		b, err := os.ReadFile(out)
-		if err != nil {
-			return nil, err
+		type word struct {
+			Word       string
+			Start, End float64
 		}
 		var wf struct {
-			Words []struct {
-				Word       string
-				Start, End float64
-			} `json:"words"`
+			Words []word `json:"words"`
 		}
-		if err := json.Unmarshal(b, &wf); err != nil {
-			return nil, err
+		if svc := e.AI.cloudService("asr"); svc != nil {
+			// 已登录花花云端（或接了测试 API）：用云端识别，词级时间戳，不需要本机装 Python
+			lo, hi := clipSourceRange(c)
+			wav := filepath.Join(work, newID("asr")+".wav")
+			ctx, cancel := skillCtx()
+			_, err := ffmpegStderr(ctx, e, "-hide_banner", "-y", "-ss", secStr(lo), "-t", secStr(hi-lo), "-i", m.Path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav)
+			if err != nil {
+				cancel()
+				return nil, err
+			}
+			var cost float64
+			tr, err := e.AI.cloudTranscribe(ctx, svc.ID, wav, (hi-lo)/1e6, "", &cost)
+			cancel()
+			_ = os.Remove(wav)
+			if err != nil {
+				return nil, fmt.Errorf("云端识别失败：%v", err)
+			}
+			off := lo / 1e6
+			for _, w := range tr.Words {
+				wf.Words = append(wf.Words, word{w.Word, off + w.Start, off + w.End})
+			}
+			if len(wf.Words) == 0 {
+				// 上游只给了句级时间戳：一句当一条
+				for _, sg := range tr.Segments {
+					wf.Words = append(wf.Words, word{sg.Text, off + sg.Start, off + sg.End})
+				}
+			}
+			if len(wf.Words) == 0 && strings.TrimSpace(tr.Text) != "" {
+				return nil, errors.New("现在接的识别服务只返回整段文字、没有时间戳，做不了逐字字幕：请换支持 verbose_json 的识别模型（如 whisper-1、whisper-large-v3）")
+			}
+		} else {
+			out := filepath.Join(work, cacheKey(m.Path, "words")+".words.json")
+			ctx, cancel := skillCtx()
+			_, err := e.runSkill(ctx, "captions", "transcribe.py", "--input", m.Path, "--out", out, "--model", "small", "--device", "cpu", "--compute-type", "int8")
+			cancel()
+			if err != nil {
+				return nil, fmt.Errorf("%v\n\n也可以登录花花云端（或接入测试 API，见实测说明）改用云端识别，不用装 Python", err)
+			}
+			b, err := os.ReadFile(out)
+			if err != nil {
+				return nil, err
+			}
+			if err := json.Unmarshal(b, &wf); err != nil {
+				return nil, err
+			}
 		}
 		// 分句：停顿超过 0.35 秒、或满 16 个字 / 7 个词就换一条
 		var cur []string

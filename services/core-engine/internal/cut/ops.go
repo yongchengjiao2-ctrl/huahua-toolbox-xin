@@ -121,6 +121,8 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return opDeleteClips(p, op.Args)
 	case "duplicate_clip":
 		return opDuplicateClip(p, op.Args)
+	case "paste_clips":
+		return opPasteClips(p, op.Args)
 	case "freeze_frame":
 		return opFreezeFrame(p, op.Args)
 	case "set_clip":
@@ -188,6 +190,7 @@ func opSetTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 		Muted   *bool   `json:"muted"`
 		Locked  *bool   `json:"locked"`
 		Hidden  *bool   `json:"hidden"`
+		Free    *bool   `json:"free"` // 主轨：关掉磁吸
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -207,6 +210,12 @@ func opSetTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 	}
 	if a.Hidden != nil {
 		t.Hidden = *a.Hidden
+	}
+	if a.Free != nil && t.Main && t.Free != *a.Free {
+		t.Free = *a.Free
+		if !t.Free {
+			packMain(t, "") // 重新打开磁吸：合拢空隙
+		}
 	}
 	return &OpResult{TrackID: t.ID}, nil
 }
@@ -237,7 +246,7 @@ func overlaps(t *Track, start, dur int64, ignore string) bool {
 
 // placeOnTrack 把片段放到轨道上：主轨磁吸插入；其他轨道重叠时自动新建同类轨道（与剪映一致）。
 func placeOnTrack(p *Project, t *Track, c *Clip, explicitStart bool) *Track {
-	if t.Main {
+	if t.magnetic() {
 		if !explicitStart {
 			c.StartUs = trackEnd(t)
 		}
@@ -275,6 +284,10 @@ func sortClips(t *Track) {
 
 // packMain 让主轨片段首尾相接（磁吸）。moved 片段以它的 StartUs 决定插入顺序。
 func packMain(t *Track, moved string) {
+	if t.Free { // 磁吸关掉时只排序，不合拢
+		sortClips(t)
+		return
+	}
 	var mv *Clip
 	others := make([]*Clip, 0, len(t.Clips))
 	for _, c := range t.Clips {
@@ -548,6 +561,8 @@ func opMoveClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 		ClipID  string `json:"clipId"`
 		StartUs int64  `json:"startUs"`
 		TrackID string `json:"trackId"`
+		// NewTrack：放到一条新建的同类轨道上（视频即画中画轨，建在主轨上方）
+		NewTrack bool `json:"newTrack"`
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -560,7 +575,9 @@ func opMoveClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 		return nil, errors.New("轨道已锁定")
 	}
 	dst := src
-	if a.TrackID != "" && a.TrackID != src.ID {
+	if a.NewTrack {
+		dst = addTrack(p, src.Kind, "")
+	} else if a.TrackID != "" && a.TrackID != src.ID {
 		dst = p.FindTrack(a.TrackID)
 		if dst == nil {
 			return nil, errors.New("目标轨道不存在")
@@ -799,6 +816,60 @@ func opDuplicateClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	return &OpResult{ClipIDs: []string{n.ID}, TrackID: t.ID, AtUs: n.StartUs}, nil
 }
 
+// opPasteClips 粘贴（Ctrl+C / Ctrl+V）：把这些片段复制一份，保持彼此的相对位置，最早的一段落在 atUs；
+// 默认各回各的轨道（主轨磁吸时插入到 atUs 处），传 trackId 时都放到那条轨道。
+func opPasteClips(p *Project, raw json.RawMessage) (*OpResult, error) {
+	a, err := decode[struct {
+		ClipIDs []string `json:"clipIds"`
+		AtUs    int64    `json:"atUs"`
+		TrackID string   `json:"trackId"`
+	}](raw)
+	if err != nil {
+		return nil, err
+	}
+	type item struct {
+		t *Track
+		c *Clip
+	}
+	var items []item
+	for _, id := range a.ClipIDs {
+		if t, _, c := p.FindClip(id); c != nil {
+			items = append(items, item{t, c})
+		}
+	}
+	if len(items) == 0 {
+		return nil, errors.New("没有可粘贴的片段（原片段可能已删除）")
+	}
+	var dst *Track
+	if a.TrackID != "" {
+		if dst = p.FindTrack(a.TrackID); dst == nil {
+			return nil, errors.New("目标轨道不存在")
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].c.StartUs < items[j].c.StartUs })
+	base := items[0].c.StartUs
+	at := max(0, a.AtUs)
+	res := &OpResult{AtUs: at}
+	for _, it := range items {
+		t := it.t
+		if dst != nil {
+			t = dst
+		}
+		if t.Locked {
+			return nil, errors.New("轨道已锁定")
+		}
+		n := cloneClip(it.c)
+		n.StartUs = at + (it.c.StartUs - base)
+		n.LinkedTo = ""
+		t = placeOnTrack(p, t, n, true)
+		res.ClipIDs = append(res.ClipIDs, n.ID)
+		if res.TrackID == "" {
+			res.TrackID = t.ID
+		}
+	}
+	return res, nil
+}
+
 // opReplaceClip 换素材：片段的位置、时长、变速、调色、动画等全部保留，只换画面来源和入点。
 // 新素材不够长时从能放下的最晚入点开始；仍不够时缩短片段（主轨自动补位）。
 func opReplaceClip(p *Project, raw json.RawMessage) (*OpResult, error) {
@@ -898,7 +969,7 @@ func opFreezeFrame(p *Project, raw json.RawMessage) (*OpResult, error) {
 	fr.Transition = nil // 定格紧接着前一段，不重复入场转场
 	fr.FadeInUs, fr.FadeOutUs = 0, 0
 	t.Clips = append(t.Clips[:idx+1], append([]*Clip{fr}, t.Clips[idx+1:]...)...)
-	if t.Main {
+	if t.magnetic() {
 		var at int64
 		for _, x := range t.Clips {
 			x.StartUs = at

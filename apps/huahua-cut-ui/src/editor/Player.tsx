@@ -294,6 +294,7 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
   ctx.fillRect(0, 0, W, H);
   const live = new Set<string>();
   const alive = new Set<string>();
+  let pending = false;
   // 轨道数组从上到下；绘制从下往上（主轨先画，文本最后）
   for (let i = p.tracks.length - 1; i >= 0; i--) {
     const tr = p.tracks[i];
@@ -313,6 +314,7 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
         const m = p.media.find((x) => x.id === c.mediaId);
         sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio);
         if (el.readyState >= 2) drawVisual(ctx, el, el.videoWidth, el.videoHeight, c, t, W, H);
+        else pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {
         const im = pool.img(p.id, c.mediaId!);
         if (im.complete && im.naturalWidth) drawVisual(ctx, im, im.naturalWidth, im.naturalHeight, c, t, W, H);
@@ -324,7 +326,7 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
     }
   }
   pool.pauseExcept(live);
-  return alive;
+  return { alive, pending };
 }
 
 export function Player() {
@@ -373,6 +375,8 @@ export function Player() {
     let raf = 0;
     let last = performance.now();
     let sweepAt = 0;
+    let back: HTMLCanvasElement | null = null;
+    let pendingSince = 0;
     const loop = (now: number) => {
       const st = useCut.getState();
       const p = st.project;
@@ -390,9 +394,23 @@ export function Player() {
         }
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const W = cv.width / dpr, H = cv.height / dpr;
-        const ctx = cv.getContext("2d")!;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const alive = render(ctx, poolRef.current, p, t, st.playing, W, H);
+        // 双缓冲：先画到后台画布，视频帧都解好了才换到屏幕上；
+        // 暂停或拖动后视频要跳转一下，这段时间保留上一帧，不再闪黑（最多等 300 毫秒）
+        if (!back || back.width !== cv.width || back.height !== cv.height) {
+          back = document.createElement("canvas");
+          back.width = cv.width;
+          back.height = cv.height;
+        }
+        const bctx = back.getContext("2d")!;
+        bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const { alive, pending } = render(bctx, poolRef.current, p, t, st.playing, W, H);
+        if (!pending) pendingSince = 0;
+        else if (!pendingSince) pendingSince = now;
+        if (!pending || now - pendingSince > 300) {
+          const ctx = cv.getContext("2d")!;
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.drawImage(back, 0, 0);
+        }
         if (now - sweepAt > 2000) {
           poolRef.current.sweep(alive);
           sweepAt = now;

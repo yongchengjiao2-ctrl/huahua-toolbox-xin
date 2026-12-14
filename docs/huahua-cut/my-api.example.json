@@ -1,0 +1,26 @@
+{
+  "providers": [
+    {
+      "name": "DeepSeek",
+      "baseUrl": "https://api.deepseek.com/v1",
+      "apiKey": "填你的 Key",
+      "services": {
+        "agent": "deepseek-chat",
+        "copywrite": "deepseek-chat",
+        "title": "deepseek-chat",
+        "translate": "deepseek-chat"
+      }
+    },
+    {
+      "name": "语音和画面",
+      "baseUrl": "https://api.openai.com/v1",
+      "apiKey": "填你的 Key",
+      "services": {
+        "asr": "whisper-1",
+        "tts": "tts-1:alloy",
+        "vision": "gpt-4o-mini",
+        "cover": "gpt-image-1"
+      }
+    }
+  ]
+}

@@ -118,6 +118,12 @@ export function Editor() {
       } else if (ctrl && k === "d" && st.selection.length === 1) {
         e.preventDefault();
         st.apply([{ type: "duplicate_clip", args: { clipId: st.selection[0] } }], "复制");
+      } else if (ctrl && k === "c" && st.selection.length) {
+        e.preventDefault();
+        st.copyClips(st.selection);
+      } else if (ctrl && k === "v" && st.clipboard.length) {
+        e.preventDefault();
+        st.pasteClips();
       } else if (k === "home") {
         st.seek(0);
       } else if (k === "escape") {

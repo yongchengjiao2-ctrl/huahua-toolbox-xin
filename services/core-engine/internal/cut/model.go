@@ -59,14 +59,16 @@ type Media struct {
 }
 
 type Track struct {
-	ID     string    `json:"id"`
-	Kind   TrackKind `json:"kind"`
-	Name   string    `json:"name"`
-	Main   bool      `json:"main,omitempty"`
-	Muted  bool      `json:"muted,omitempty"`
-	Locked bool      `json:"locked,omitempty"`
-	Hidden bool      `json:"hidden,omitempty"`
-	Clips  []*Clip   `json:"clips"`
+	ID   string    `json:"id"`
+	Kind TrackKind `json:"kind"`
+	Name string    `json:"name"`
+	Main bool      `json:"main,omitempty"`
+	// Free：主轨关掉磁吸。片段之间可以留空，不再自动首尾相接（只对主轨有意义）
+	Free   bool    `json:"free,omitempty"`
+	Muted  bool    `json:"muted,omitempty"`
+	Locked bool    `json:"locked,omitempty"`
+	Hidden bool    `json:"hidden,omitempty"`
+	Clips  []*Clip `json:"clips"`
 }
 
 type Transform struct {
@@ -267,6 +269,9 @@ func (p *Project) FindMedia(id string) *Media {
 	}
 	return nil
 }
+
+// magnetic：主轨且开着磁吸。
+func (t *Track) magnetic() bool { return t.Main && !t.Free }
 
 func (p *Project) MainTrack() *Track {
 	for _, t := range p.Tracks {

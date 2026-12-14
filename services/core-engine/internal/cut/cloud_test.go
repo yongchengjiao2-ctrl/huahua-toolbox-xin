@@ -77,7 +77,9 @@ func fakeUpstream(t *testing.T, calls *int32) *httptest.Server {
 			_, _ = w.Write(testWAV(3))
 		case "/v1/audio/transcriptions":
 			_ = json.NewEncoder(w).Encode(map[string]any{"text": "a b", "duration": 3.0, "segments": []any{
-				map[string]any{"start": 0.2, "end": 1.4, "text": "第一句"}, map[string]any{"start": 1.6, "end": 2.8, "text": "第二句"}}})
+				map[string]any{"start": 0.2, "end": 1.4, "text": "第一句"}, map[string]any{"start": 1.6, "end": 2.8, "text": "第二句"}},
+				"words": []any{map[string]any{"word": "第一", "start": 0.3, "end": 0.8}, map[string]any{"word": "句", "start": 0.8, "end": 1.4},
+					map[string]any{"word": "第二", "start": 2.0, "end": 2.4}, map[string]any{"word": "句", "start": 2.4, "end": 2.8}}})
 		case "/v1/images/generations":
 			img := image.NewRGBA(image.Rect(0, 0, 64, 96))
 			var buf bytes.Buffer
@@ -400,5 +402,42 @@ func TestCloudGenerateEditPause(t *testing.T) {
 	// 撤销一步就能拿掉 AI 放进来的东西
 	if _, _, err := ce.e.Undo(ce.p.ID, Actor{Kind: "ui"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// 逐字字幕：登录云端后走云端识别（词级时间戳），不需要本机 Python
+func TestWordSubsUseCloudASR(t *testing.T) {
+	ce := newCloudEnv(t)
+	ce.e.RegisterLocalServices()
+	tk := ce.run(t, "tts", map[string]any{"text": "第一句第二句"})
+	if tk.Status != "done" || len(tk.Applied) != 1 {
+		t.Fatalf("配音: %+v", tk)
+	}
+	b, _ := json.Marshal(map[string]any{"clipIds": tk.Applied})
+	st, err := ce.e.AI.StartTask(ce.p.ID, "roughcut", "rc.subs", b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = ce.wait(t, st.ID)
+	if st.Status != "done" {
+		t.Fatalf("逐字字幕: %+v", st)
+	}
+	var res struct {
+		PlanID string `json:"planId"`
+		Cues   int    `json:"cues"`
+	}
+	_ = json.Unmarshal(st.Result, &res)
+	if res.PlanID == "" {
+		t.Fatalf("应生成字幕计划: %s", st.Result)
+	}
+	pl, err := ce.e.GetPlan(res.PlanID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a struct{ Cues []any }
+	_ = json.Unmarshal(pl.Steps[0].Op.Args, &a)
+	cues := a.Cues
+	if len(cues) != 2 {
+		t.Fatalf("按停顿应分成 2 条字幕，得到 %d", len(cues))
 	}
 }

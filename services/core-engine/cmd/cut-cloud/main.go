@@ -5,6 +5,8 @@
 //
 // -mock 会挂一个假的第三方 API（/mock/v1/*）并自动录入示例服务（含画面理解和按关键词出计划的「对话改片」），
 // 不需要真实 Key 就能走通「扣积分 → 生成 → 失败退款」。
+//
+// -routes my-api.json 把自己的 OpenAI 兼容 API（DeepSeek / 通义 / 硅基流动 / OpenAI …）录进网关，用真实模型测试。
 package main
 
 import (
@@ -38,6 +40,7 @@ func main() {
 	admin := flag.String("admin", "", "管理员 用户名:密码")
 	grant := flag.String("grant", "", "给用户充积分 用户名:积分[,用户名:积分]（用户不存在时以密码 123456 创建）")
 	mock := flag.Bool("mock", false, "挂一个假的第三方 API 并录入示例服务")
+	routes := flag.String("routes", "", "接自己的 API 测试：读这个 JSON 文件把服务录进网关（格式见 myapi.go）")
 	flag.Parse()
 
 	authSvc, err := auth.NewService(*data, "server")
@@ -105,6 +108,9 @@ func main() {
 			_, err := gw.Store().Upsert(rt)
 			must(err)
 		}
+	}
+	if *routes != "" {
+		must(loadMyAPI(gw, *routes))
 	}
 	log.Printf("cut-cloud 监听 http://%s", *addr)
 	must(http.ListenAndServe(*addr, mux))
@@ -175,7 +181,17 @@ func mountMock(mux *http.ServeMux) {
 		for i, l := range lines {
 			segs = append(segs, map[string]any{"id": i, "start": float64(i) * 2, "end": float64(i)*2 + 1.8, "text": l})
 		}
-		writeJSON(w, 200, map[string]any{"text": strings.Join(lines, "，"), "duration": 6.0, "segments": segs})
+		// 词级时间戳（逐字字幕用）：每两个字一个「词」，均匀铺在句子里
+		words := []map[string]any{}
+		for i, l := range lines {
+			rs := []rune(l)
+			n := (len(rs) + 1) / 2
+			for k := 0; k < n; k++ {
+				st := float64(i)*2 + 1.8*float64(k)/float64(n)
+				words = append(words, map[string]any{"word": string(rs[k*2 : min(len(rs), k*2+2)]), "start": st, "end": st + 1.8/float64(n)})
+			}
+		}
+		writeJSON(w, 200, map[string]any{"text": strings.Join(lines, "，"), "duration": 6.0, "segments": segs, "words": words})
 	})
 	mux.HandleFunc("POST /mock/v1/images/generations", func(w http.ResponseWriter, r *http.Request) {
 		var a struct{ Prompt string }

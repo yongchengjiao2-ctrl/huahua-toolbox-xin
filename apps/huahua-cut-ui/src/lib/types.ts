@@ -42,7 +42,7 @@ export interface Clip {
   crop?: Crop | null; blend?: string; background?: Background | null; anim?: ClipAnim | null;
   denoise?: boolean; enhance?: boolean; voice?: string;
 }
-export interface Track { id: string; kind: TrackKind; name: string; main?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; clips: Clip[] }
+export interface Track { id: string; kind: TrackKind; name: string; main?: boolean; /** 主轨关掉磁吸：片段之间可以留空 */ free?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; clips: Clip[] }
 export interface Marker { id: string; atUs: number; label?: string; color?: string }
 export interface Project {
   id: string; name: string; ratio: string; width: number; height: number; fps: number; cover?: string; rev: number;

@@ -345,7 +345,9 @@ func (h *AIHub) cloudTranscribe(ctx context.Context, model, file string, durSec 
 	}
 	_ = mw.WriteField("model", model)
 	_ = mw.WriteField("response_format", "verbose_json")
+	// 同时要句级和词级时间戳：识别字幕用句子，逐字字幕用词（不支持词级的上游会忽略）
 	_ = mw.WriteField("timestamp_granularities[]", "segment")
+	_ = mw.WriteField("timestamp_granularities[]", "word")
 	_ = mw.WriteField("duration", strconv.FormatFloat(durSec, 'f', 2, 64))
 	if lang != "" {
 		_ = mw.WriteField("language", lang)
@@ -371,6 +373,11 @@ type transcript struct {
 		End   float64 `json:"end"`
 		Text  string  `json:"text"`
 	} `json:"segments"`
+	Words []struct {
+		Word  string  `json:"word"`
+		Start float64 `json:"start"`
+		End   float64 `json:"end"`
+	} `json:"words"`
 }
 
 func errText(v any, code int) string {

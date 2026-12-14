@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, Copy, Eye, EyeOff, Lock, Magnet, MousePointer2, Scissors, Snowflake, Trash2, Unlock, Volume2, VolumeX, ZoomIn, ZoomOut, Undo2, Redo2,
+  ArrowLeftRight, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, Layers, Link2, Lock, Magnet, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlink2, Unlock, Volume2, VolumeX, ZoomIn, ZoomOut, Undo2, Redo2,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
@@ -93,7 +93,10 @@ function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
 
 type Drag =
   | { kind: "scrub" }
-  | { kind: "move"; clip: Clip; track: Track; grabUs: number; startX: number; startY: number; moved: boolean; ghostUs: number; ghostTrack: Track; snapAt?: number }
+  /** 框选：在空白处拖出一个框，框到的片段都选中（按住 Ctrl/Shift 追加） */
+  | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[]; moved: boolean }
+  /** newTrack：拖到主轨上方、没有合适轨道的位置时，放开后新建一条画中画（同类）轨 */
+  | { kind: "move"; clip: Clip; track: Track; grabUs: number; startX: number; startY: number; moved: boolean; ghostUs: number; ghostTrack: Track; snapAt?: number; newTrack?: { y: number } }
   | { kind: "trim"; clip: Clip; track: Track; side: "left" | "right"; toUs: number; snapAt?: number };
 
 function niceStep(pxPerSec: number): [number, number] {
@@ -209,7 +212,22 @@ export function Timeline() {
         }
       }
       // 移动中的幽灵片段
-      if (drag && drag.kind === "move" && drag.moved) {
+      if (drag && drag.kind === "move" && drag.moved && drag.newTrack) {
+        const gy = drag.newTrack.y, gh = 44, gx = X(drag.ghostUs), gw = Math.max(40, drag.clip.durationUs * ppx2);
+        ctx.fillStyle = "rgba(139,92,255,0.12)";
+        ctx.fillRect(0, gy, W, gh);
+        ctx.fillStyle = "rgba(255,95,162,0.22)";
+        ctx.strokeStyle = "#ff5fa2";
+        ctx.setLineDash([5, 4]);
+        rr(ctx, gx, gy + 2, gw, gh - 4, 7);
+        ctx.fill();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#fff";
+        ctx.font = "600 11px system-ui, sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.fillText(drag.track.kind === "video" ? "＋ 新建画中画轨" : "＋ 新建轨道", gx + 8, gy + gh / 2);
+      } else if (drag && drag.kind === "move" && drag.moved) {
         const gr = rowsNow.find((r) => r.track.id === drag.ghostTrack.id);
         if (gr) {
           ctx.globalAlpha = 0.85;
@@ -230,6 +248,16 @@ export function Timeline() {
         ctx.setLineDash([]);
       }
       ctx.restore();
+
+      // 框选框
+      if (drag && drag.kind === "box" && drag.moved) {
+        const bx = Math.min(drag.x0, drag.x1), by = Math.min(drag.y0, drag.y1);
+        ctx.fillStyle = "rgba(255,95,162,0.1)";
+        ctx.strokeStyle = "rgba(255,95,162,0.85)";
+        ctx.lineWidth = 1;
+        ctx.fillRect(bx, by, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
+        ctx.strokeRect(bx + 0.5, by + 0.5, Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0));
+      }
 
       // 吸附线
       const snapAt = drag && (drag.kind === "move" || drag.kind === "trim") ? drag.snapAt : undefined;
@@ -372,10 +400,24 @@ export function Timeline() {
       if (h.edge) dragRef.current = { kind: "trim", clip: h.clip, track: h.row.track, side: h.edge, toUs: h.edge === "left" ? h.clip.startUs : h.clip.startUs + h.clip.durationUs };
       else dragRef.current = { kind: "move", clip: h.clip, track: h.row.track, grabUs: usOf(x) - h.clip.startUs, startX: x, startY: y, moved: false, ghostUs: h.clip.startUs, ghostTrack: h.row.track };
     } else {
-      st().select([]);
-      st().seek(usOf(x));
-      dragRef.current = { kind: "scrub" };
+      // 空白处：拖动 = 框选；不拖直接松开 = 取消选择并移动播放头
+      const add = e.ctrlKey || e.shiftKey || e.metaKey;
+      dragRef.current = { kind: "box", x0: x, y0: y, x1: x, y1: y, base: add ? st().selection : [], moved: false };
     }
+  };
+
+  /** 框里碰到的片段（不含锁定轨和转场行） */
+  const inBox = (d: { x0: number; y0: number; x1: number; y1: number }) => {
+    const xa = Math.min(d.x0, d.x1), xb = Math.max(d.x0, d.x1);
+    const ya = Math.min(d.y0, d.y1) + view.st, yb = Math.max(d.y0, d.y1) + view.st;
+    const ids: string[] = [];
+    for (const r of rows) {
+      if (r.track.locked || r.track.id === TRANS_ROW || r.y > yb || r.y + r.h < ya) continue;
+      for (const c of r.track.clips) {
+        if (xOf(c.startUs + c.durationUs) >= xa && xOf(c.startUs) <= xb) ids.push(c.id);
+      }
+    }
+    return ids;
   };
 
   const onMove = (e: React.PointerEvent) => {
@@ -390,7 +432,14 @@ export function Timeline() {
     const p = st().project!;
     const tol = useCut.getState().settings.snapOff ? 0 : 8 / ppx;
     if (d.kind === "scrub") st().seek(usOf(x));
-    else if (d.kind === "move") {
+    else if (d.kind === "box") {
+      d.x1 = x;
+      d.y1 = y;
+      if (!d.moved && Math.abs(x - d.x0) + Math.abs(y - d.y0) < 4) return;
+      d.moved = true;
+      const ids = inBox(d);
+      st().select([...new Set([...d.base, ...ids])]);
+    } else if (d.kind === "move") {
       if (!d.moved && Math.abs(x - d.startX) + Math.abs(y - d.startY) < 4) return;
       d.moved = true;
       cv.style.cursor = "grabbing";
@@ -410,8 +459,17 @@ export function Timeline() {
       d.ghostUs = Math.max(0, start);
       const yy = y + view.st;
       const row = rows.find((r) => yy >= r.y && yy <= r.y + r.h);
-      const isVisual = (t: Track) => t.kind === "video";
-      if (row && !row.track.locked && (row.track.kind === d.track.kind || (isVisual(row.track) && isVisual(d.track)))) d.ghostTrack = row.track;
+      const ok = (t: Track) => !t.locked && t.id !== TRANS_ROW && t.kind === d.track.kind;
+      const mainRow = rows.find((r) => r.track.main);
+      d.newTrack = undefined;
+      if (row && ok(row.track)) d.ghostTrack = row.track;
+      else if (d.track.kind !== "audio" && mainRow && yy < mainRow.y) {
+        // 主轨上方没有同类轨：在指针处预览一条新轨，放开就新建（视频 = 画中画）
+        d.newTrack = { y: Math.max(RULER + 2, y - 22) };
+      } else if (d.track.kind === "audio" && !row) {
+        const last = rows.at(-1);
+        if (last && yy > last.y + last.h) d.newTrack = { y: Math.min(view.h - 46, y - 22) };
+      }
     } else if (d.kind === "trim") {
       let to = usOf(x);
       d.snapAt = undefined;
@@ -433,10 +491,18 @@ export function Timeline() {
     dragRef.current = null;
     dirty.current = true;
     if (!d) return;
+    if (d.kind === "box") {
+      if (!d.moved) {
+        if (!d.base.length) st().select([]);
+        st().seek(usOf(d.x0));
+      }
+      return;
+    }
     if (d.kind === "move" && d.moved) {
       const args: Record<string, unknown> = { clipId: d.clip.id, startUs: Math.round(d.ghostUs) };
-      if (d.ghostTrack.id !== d.track.id) args.trackId = d.ghostTrack.id;
-      st().apply([{ type: "move_clip", args }], "移动");
+      if (d.newTrack) args.newTrack = true;
+      else if (d.ghostTrack.id !== d.track.id) args.trackId = d.ghostTrack.id;
+      st().apply([{ type: "move_clip", args }], d.newTrack ? (d.track.kind === "video" ? "移到画中画轨" : "移到新轨道") : "移动");
       burst(e.clientX, e.clientY, 8);
     } else if (d.kind === "trim") {
       const orig = d.side === "left" ? d.clip.startUs : d.clip.startUs + d.clip.durationUs;
@@ -487,6 +553,22 @@ export function Timeline() {
 
   const sel = selection.length ? selection : [];
   const history = useCut((x) => x.history);
+  const clipboard = useCut((x) => x.clipboard);
+  const tasks = useCut((x) => x.tasks);
+  const [addOpen, setAddOpen] = useState(false);
+  const mainTrack = project.tracks.find((t) => t.main);
+  const shotBusy = Object.values(tasks).find((t) => t.projectId === project.id && t.capability === "scenes" && (t.status === "running" || t.status === "queued"));
+  const smartSplit = () => {
+    const all = new Set(project.tracks.flatMap((t) => t.clips.filter((c) => c.mediaId).map((c) => c.id)));
+    const picked = sel.filter((id) => all.has(id));
+    const ids = picked.length ? picked : (mainTrack?.clips.filter((c) => c.mediaId).map((c) => c.id) || []);
+    if (!ids.length) {
+      st().toast("先在时间线上放入视频，或选中要分割的片段", "info");
+      return;
+    }
+    st().runAI("scenes", "scenes.local", { clipIds: ids });
+    st().toast(`正在分析 ${ids.length} 个片段的镜头变化…`, "info");
+  };
   const tool = (ops: ReturnType<typeof keyOps.split>, label: string) => ops.length && st().apply(ops, label);
 
   return (
@@ -495,7 +577,6 @@ export function Timeline() {
         <button className="btn ghost icon" disabled={!history.canUndo} title={`撤销 ${history.undoLabel || ""}  Ctrl+Z`} onClick={() => st().undo()}><Undo2 /></button>
         <button className="btn ghost icon" disabled={!history.canRedo} title={`重做 ${history.redoLabel || ""}  Ctrl+Shift+Z`} onClick={() => st().redo()}><Redo2 /></button>
         <div className="sep" />
-        <button className="btn ghost icon" title="选择"><MousePointer2 /></button>
         <button className="btn ghost icon" title="分割 Ctrl+B" onClick={() => tool(keyOps.split(project, sel, st().playheadUs), "分割")}><Scissors /></button>
         <button className="btn ghost icon" title="向左裁剪 Q" onClick={() => tool(keyOps.trimTo(project, sel, st().playheadUs, "left"), "向左裁剪")}>
           <span style={{ fontWeight: 800, fontSize: 12 }}>[</span>
@@ -505,10 +586,30 @@ export function Timeline() {
         </button>
         <button className="btn ghost icon" title="删除 Delete" disabled={!sel.length} onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: sel } }], "删除"); st().select([]); }}><Trash2 /></button>
         <button className="btn ghost icon" title="定格" disabled={sel.length !== 1} onClick={() => st().apply([{ type: "freeze_frame", args: { clipId: sel[0], atUs: st().playheadUs } }], "定格")}><Snowflake /></button>
-        <button className="btn ghost icon" title="复制 Ctrl+D" disabled={sel.length !== 1} onClick={() => st().apply([{ type: "duplicate_clip", args: { clipId: sel[0] } }], "复制")}><Copy /></button>
+        <button className="btn ghost icon" title="复制一份放在后面 Ctrl+D" disabled={sel.length !== 1} onClick={() => st().apply([{ type: "duplicate_clip", args: { clipId: sel[0] } }], "复制")}><CopyPlus /></button>
+        <button className="btn ghost icon" title="复制 Ctrl+C" disabled={!sel.length} onClick={() => st().copyClips(sel)}><Copy /></button>
+        <button className="btn ghost icon" title="粘贴到播放头 Ctrl+V" disabled={!clipboard.length} onClick={() => st().pasteClips()}><ClipboardPaste /></button>
         <button className="btn ghost icon" title="倒放" disabled={sel.length !== 1} onClick={() => { const c = project.tracks.flatMap((t) => t.clips).find((x) => x.id === sel[0]); c && st().apply([{ type: "set_clip", args: { clipId: c.id, patch: { reversed: !c.reversed } } }], "倒放"); }}><ArrowLeftRight /></button>
         <div className="sep" />
-        <button className={`btn ghost icon ${magnet ? "on" : ""}`} title="吸附" onClick={() => setMagnet(!magnet)}><Magnet /></button>
+        <button className="btn ghost tl-smart" title="智能镜头分割：在景别 / 镜头变化的那一帧切开（选中的片段；没选就是主轨全部）" disabled={!!shotBusy} onClick={smartSplit}><ScanLine /> {shotBusy ? `分析中 ${Math.round((shotBusy.progress || 0) * 100)}%` : "智能分割"}</button>
+        <div className="sep" />
+        <button className={`btn ghost icon ${magnet ? "on" : ""}`} title={`吸附对齐：${magnet ? "开" : "关"}（拖动时对齐片段边缘和播放头）`} onClick={() => setMagnet(!magnet)}><Magnet /></button>
+        {mainTrack && (
+          <button className={`btn ghost icon ${mainTrack.free ? "" : "on"}`} title={mainTrack.free ? "主轨磁吸：关（片段之间可以留空）— 点一下打开" : "主轨磁吸：开（片段首尾自动相接）— 点一下关闭"}
+            onClick={() => st().apply([{ type: "set_track", args: { trackId: mainTrack.id, free: !mainTrack.free } }], mainTrack.free ? "打开主轨磁吸" : "关闭主轨磁吸")}>
+            {mainTrack.free ? <Unlink2 /> : <Link2 />}
+          </button>
+        )}
+        <div className="tl-addtrack">
+          <button className={`btn ghost icon ${addOpen ? "on" : ""}`} title="新建轨道" onClick={() => setAddOpen(!addOpen)}><Plus /></button>
+          {addOpen && (
+            <div className="menu" onMouseLeave={() => setAddOpen(false)}>
+              {([["video", "画中画轨"], ["text", "文本轨"], ["sticker", "贴纸轨"], ["effect", "特效轨"], ["audio", "音频轨"]] as const).map(([k, n]) => (
+                <button key={k} onClick={() => { st().apply([{ type: "add_track", args: { kind: k } }], `新建${n}`); setAddOpen(false); }}><Layers /> {n}</button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="grow" />
         <button className="btn ghost icon" title="缩小" onClick={() => st().setZoom(pxPerSec / 1.25)}><ZoomOut /></button>
         <input type="range" min={Math.log(4)} max={Math.log(800)} step={0.01} value={Math.log(pxPerSec)} onChange={(e) => st().setZoom(Math.exp(Number(e.target.value)))} />
@@ -576,7 +677,13 @@ export function Timeline() {
       {menu && (
         <div className="menu" style={{ left: menu.x, top: menu.y }} onMouseLeave={() => setMenu(null)}>
           <button onClick={() => { tool(keyOps.split(project, [menu.clip.id], st().playheadUs), "分割"); setMenu(null); }}><Scissors /> 分割<kbd>Ctrl+B</kbd></button>
-          <button onClick={() => { st().apply([{ type: "duplicate_clip", args: { clipId: menu.clip.id } }], "复制"); setMenu(null); }}><Copy /> 复制<kbd>Ctrl+D</kbd></button>
+          <button onClick={() => { st().copyClips(st().selection); setMenu(null); }}><Copy /> 复制<kbd>Ctrl+C</kbd></button>
+          <button disabled={!clipboard.length} onClick={() => { st().pasteClips(); setMenu(null); }}><ClipboardPaste /> 粘贴到播放头<kbd>Ctrl+V</kbd></button>
+          <button onClick={() => { st().apply([{ type: "duplicate_clip", args: { clipId: menu.clip.id } }], "复制"); setMenu(null); }}><CopyPlus /> 复制一份<kbd>Ctrl+D</kbd></button>
+          {menu.clip.kind !== "audio" && (
+            <button onClick={() => { st().apply([{ type: "move_clip", args: { clipId: menu.clip.id, startUs: menu.clip.startUs, newTrack: true } }], "移到画中画轨"); setMenu(null); }}><Layers /> {menu.clip.kind === "video" || menu.clip.kind === "image" || menu.clip.kind === "solid" ? "移到新画中画轨" : "移到新轨道"}</button>
+          )}
+          {menu.clip.mediaId && <button onClick={() => { const ids = st().selection.length ? st().selection : [menu.clip.id]; st().runAI("scenes", "scenes.local", { clipIds: ids }); setMenu(null); }}><ScanLine /> 智能镜头分割</button>}
           {menu.clip.mediaId && <button onClick={() => { st().apply([{ type: "freeze_frame", args: { clipId: menu.clip.id, atUs: st().playheadUs } }], "定格"); setMenu(null); }}><Snowflake /> 定格</button>}
           <button className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); setMenu(null); }}><Trash2 /> 删除<kbd>Del</kbd></button>
         </div>

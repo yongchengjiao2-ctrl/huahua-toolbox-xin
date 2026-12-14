@@ -19,7 +19,7 @@ const TABS: { id: string; name: string; icon: ReactNode }[] = [
 
 const SHORTCUTS: [string, string][] = [
   ["播放 / 暂停", "Space"], ["分割", "Ctrl B"], ["向左裁剪（删掉播放头左边）", "Q"], ["向右裁剪（删掉播放头右边）", "W"],
-  ["删除", "Delete"], ["波纹删除", "Shift Delete"], ["复制片段", "Ctrl D"], ["全选", "Ctrl A"],
+  ["删除", "Delete"], ["波纹删除", "Shift Delete"], ["复制一份", "Ctrl D"], ["复制 / 粘贴", "Ctrl C / Ctrl V"], ["全选", "Ctrl A"], ["框选", "空白处拖动"],
   ["撤销", "Ctrl Z"], ["重做", "Ctrl Shift Z / Ctrl Y"], ["逐帧移动", "← →"], ["移动 1 秒", "Shift ← →"],
   ["回到开头", "Home"], ["放大 / 缩小时间线", "Ctrl + / Ctrl -"], ["导出", "Ctrl E"], ["取消选择", "Esc"],
 ];
@@ -75,12 +75,24 @@ function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
   return <button className={`tog ${on ? "on" : ""}`} onClick={() => onChange(!on)} aria-pressed={on}><i /></button>;
 }
 
+/** 图标大小：小 / 标准 / 大，写在 <html data-icons> 上，由 styles.css 统一缩放 */
+export function setIconSize(k: string) {
+  localStorage.setItem("cut-icons", k);
+  document.documentElement.dataset.icons = k;
+}
+
 function General() {
   const { settings, saveSettings } = useCut();
   const [fx, setFx] = useState(localStorage.getItem("cut-fx") || "full");
   const [zoom, setZoom] = useState(Number(localStorage.getItem("cut-zoom")) || 1);
+  const [ic, setIc] = useState(localStorage.getItem("cut-icons") || "m");
   return (
     <>
+      <Row name="图标大小" desc="按钮、侧栏和菜单里图标的大小，只改图标不改文字">
+        <div className="seg">{[["s", "小"], ["m", "标准"], ["l", "大"]].map(([k, n]) => (
+          <button key={k} className={ic === k ? "on" : ""} onClick={() => { setIc(k); setIconSize(k); }}>{n}</button>
+        ))}</div>
+      </Row>
       <Row name="开机动画" desc="花花工具箱星点开屏。关掉后启动完成立即进入；开着时可按 ESC 或点「跳过」">
         <Toggle on={!settings.splashOff} onChange={(v) => saveSettings({ splashOff: !v })} />
       </Row>
@@ -152,7 +164,8 @@ function ExportPrefs() {
 }
 
 function Account() {
-  const { cloud, settings, saveSettings, loadCloud } = useCut();
+  const { cloud, settings, saveSettings, loadCloud, catalog } = useCut();
+  const cloudSvcs = (catalog?.capabilities || []).flatMap((c) => c.services.filter((s) => s.cloud && s.available).map((s) => ({ cap: c.name, s })));
   const tbName = cloud.toolboxUser?.displayName || cloud.toolboxUser?.username;
   return (
     <>
@@ -176,6 +189,13 @@ function Account() {
         ))}</div>
       </Row>
       <Row name="云端地址" desc="跟随花花工具箱"><span className="mono">{cloud.url || "—"}</span></Row>
+      <Row name="已接入的 AI 服务" desc={cloud.loggedIn ? "云端网关开通的服务；带「测试」的是自己接的 API" : "登录云端后显示"}>
+        <div className="svc-list">
+          {cloudSvcs.length ? cloudSvcs.map(({ cap, s }) => (
+            <span key={s.id} className={`chip ${s.tags?.includes("测试") ? "cy" : ""}`} title={s.id}>{cap} · {s.name}</span>
+          )) : <span className="mono">—</span>}
+        </div>
+      </Row>
     </>
   );
 }

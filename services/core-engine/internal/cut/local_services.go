@@ -203,13 +203,24 @@ func runScenes(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, e
 		if err != nil {
 			return nil, err
 		}
+		trackID := mainID
+		if tr, _, _ := p.FindClip(c.ID); tr != nil {
+			trackID = tr.ID
+		}
+		fps := int64(p.FPS)
+		if fps <= 0 {
+			fps = 25
+		}
+		frame := Second / fps
 		for _, mt := range reShowPTS.FindAllStringSubmatch(log, -1) {
+			// showinfo 报的是新镜头第一帧的时间：对齐到时间线帧格（向上取整），切点正好落在景别变化的那一帧
 			at := toTimeline(c, c.InUs+secUs(mt[1]))
+			at = (at - 1000 + frame - 1) / frame * frame
 			if at-c.StartUs < 300_000 || c.EndUs()-at < 300_000 {
 				continue
 			}
 			// 切点互不影响位置，可多光标并行
-			steps = append(steps, &PlanStep{Label: "镜头切点 " + fmtTC(at), Group: "镜头", Op: mustOp("split_clip", map[string]any{"atUs": at, "trackId": mainID})})
+			steps = append(steps, &PlanStep{Label: "镜头切点 " + fmtTC(at), Group: "镜头", Op: mustOp("split_clip", map[string]any{"atUs": at, "trackId": trackID})})
 		}
 		progress(float64(ci+1) / float64(len(clips)))
 	}

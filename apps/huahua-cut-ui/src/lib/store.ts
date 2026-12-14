@@ -42,6 +42,10 @@ interface State {
   /** AI 对话面板的分页：对话 / AI 粗剪 */
   agentTab: "chat" | "rough";
   setAgentTab(t: "chat" | "rough"): void;
+  /** 复制的片段（Ctrl+C），粘贴时按播放头位置放一份 */
+  clipboard: string[];
+  copyClips(ids: string[]): void;
+  pasteClips(atUs?: number): Promise<void>;
   plans: EditPlan[];
   tasks: Record<string, AITask>;
   catalog?: AICatalog;
@@ -169,6 +173,22 @@ export const useCut = create<State>((set, get) => ({
   agentOpen: false,
   agentTab: "chat",
   setAgentTab: (t) => set({ agentTab: t, agentOpen: true }),
+  clipboard: [],
+  copyClips: (ids) => {
+    const real = ids.filter((i) => !i.startsWith("tr:"));
+    if (!real.length) return;
+    set({ clipboard: real });
+    get().toast(`已复制 ${real.length} 个片段，Ctrl+V 粘贴到播放头`, "info");
+  },
+  async pasteClips(atUs) {
+    const p = get().project;
+    const ids = get().clipboard.filter((id) => p?.tracks.some((t) => t.clips.some((c) => c.id === id)));
+    if (!p || !ids.length) {
+      if (get().clipboard.length) get().toast("复制的片段已经不在了", "info");
+      return;
+    }
+    await get().apply([{ type: "paste_clips", args: { clipIds: ids, atUs: Math.round(atUs ?? get().playheadUs) } }], "粘贴");
+  },
   plans: [],
   tasks: {},
   cloud: { url: "", loggedIn: false },
