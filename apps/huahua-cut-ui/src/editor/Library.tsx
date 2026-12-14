@@ -7,7 +7,7 @@ import { CapIcon } from "@/fx/icons";
 import { thumbUrl } from "@/lib/api";
 import { native } from "@/lib/native";
 import { findClip, useCut, type LeftTab } from "@/lib/store";
-import type { AIInput, Media, Op } from "@/lib/types";
+import type { AIInput, Clip, Media, Op } from "@/lib/types";
 import { CloudBar, CloudCapCard, priceText, TaskList } from "./AIGen";
 import { shortDur, US } from "@/lib/util";
 import { AdjustFields } from "./Inspector";
@@ -180,15 +180,38 @@ function TextTab() {
 
 function StickerTab() {
   const apply = useCut((s) => s.apply);
-  const playheadUs = useCut.getState().playheadUs;
   return (
+    <>
+    <div className="lib-hint">点一下加到播放头位置的贴纸轨</div>
     <div className="preset-grid">
       {STICKERS.map((s) => (
-        <div key={s} className="preset" style={{ fontSize: 30 }} onClick={() => apply([{ type: "add_text", args: { text: s, startUs: playheadUs, durationUs: 2 * US, y: 0.2, style: { size: 0.12, color: "#FFFFFF", animation: "bounce" } } }], "贴纸")}>
+        <div key={s} className="preset" style={{ fontSize: 30 }} onClick={() => apply([{ type: "add_text", args: { text: s, sticker: true, startUs: useCut.getState().playheadUs, durationUs: 2 * US, y: 0.2, style: { size: 0.12, color: "#FFFFFF", animation: "bounce" } } }], "贴纸")}>
           {s}
         </div>
       ))}
     </div>
+    </>
+  );
+}
+
+/** 特效：加到特效轨（作用于下面所有画面）；选中片段时也可只给这一段加 */
+function EffectTab({ target, setClip }: { target?: Clip; setClip: (patch: Record<string, unknown>, label: string) => void }) {
+  const apply = useCut((s) => s.apply);
+  const add = (id: string) => apply([{ type: "add_effect", args: { effect: id, startUs: useCut.getState().playheadUs, durationUs: 2 * US } }], "特效");
+  const canClip = target && target.kind !== "effect" && target.kind !== "audio";
+  return (
+    <>
+      <div className="lib-hint">点一下加到播放头位置的特效轨，作用于下面的整个画面</div>
+      <div className="preset-grid">
+        {EFFECTS.map((it) => (
+          <div key={it.id} className="preset" onClick={(e) => { burst(e.clientX, e.clientY, 10); add(it.id); }}>
+            <div className={`sw fxsw fx-${it.id}`} />
+            {it.name}
+            {canClip && <button className="mini" title="只加给选中的片段" onClick={(e) => { e.stopPropagation(); setClip({ effects: Array.from(new Set([...(target!.effects || []), it.id])) }, "片段特效"); }}>仅此段</button>}
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -328,9 +351,7 @@ export function Library() {
         {leftTab === "music" && <MusicTab />}
         {leftTab === "text" && <TextTab />}
         {leftTab === "sticker" && <StickerTab />}
-        {leftTab === "effect" && (
-          <ApplyGrid items={EFFECTS} onApply={(id) => setClip({ effects: Array.from(new Set([...(target?.effects || []), id])) }, "特效")} />
-        )}
+        {leftTab === "effect" && <EffectTab target={target} setClip={setClip} />}
         {leftTab === "transition" && (
           <ApplyGrid items={TRANSITIONS} onApply={(id) => setClip({ transitionIn: { kind: id, durationUs: useCut.getState().settings.transitionDurUs || US / 2 } }, "转场")} />
         )}

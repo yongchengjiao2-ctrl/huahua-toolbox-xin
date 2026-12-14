@@ -9,7 +9,7 @@ import type { Clip, ClipAnim, Grade, MediaDetail, RampPoint } from "@/lib/types"
 import { tc, US } from "@/lib/util";
 import { animClamped, EASES, normEase, normRampPoints, propKeys, RAMP_NAMES, RAMP_PRESETS } from "./anim";
 import { ANIM_COMBO, ANIM_IN, ANIM_OUT } from "./clipanim";
-import { DEFAULT_GRADE, LOOKS, TEXT_PRESETS } from "./looks";
+import { DEFAULT_GRADE, EFFECTS, LOOKS, TEXT_PRESETS } from "./looks";
 
 function useSetClip(clip: Clip) {
   const apply = useCut((s) => s.apply);
@@ -465,7 +465,7 @@ function KeyframeFields({ clip }: { clip: Clip }) {
 /* ───────────── 素材信息 ───────────── */
 
 const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : n < 1024 ** 3 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
-const KIND_NAMES: Record<string, string> = { video: "视频", audio: "音频", image: "图片", freeze: "定格", solid: "色块", text: "文字", caption: "字幕" };
+const KIND_NAMES: Record<string, string> = { video: "视频", audio: "音频", image: "图片", freeze: "定格", solid: "色块", text: "文字", caption: "字幕", effect: "特效" };
 
 function MediaFields({ clip }: { clip: Clip }) {
   const pid = useCut((s) => s.project?.id);
@@ -617,6 +617,7 @@ const TAB_SETS: Record<string, string[]> = {
   audio: ["音频", "变速", "关键帧", "素材"],
   text: ["文字", "画面", "动画", "关键帧"],
   caption: ["文字", "画面", "动画", "关键帧"],
+  effect: ["特效"],
 };
 
 function ClipHead({ clip }: { clip: Clip }) {
@@ -656,6 +657,24 @@ function ProjectInfo() {
   );
 }
 
+/** 特效轨上的特效片段：换特效（作用于它下面整个画面，时长在时间线上拖） */
+function EffectFields({ clip }: { clip: Clip }) {
+  const set = useSetClip(clip);
+  const cur = clip.effects?.[0];
+  return (
+    <>
+      <div className="lib-hint" style={{ marginBottom: 10 }}>作用于时间线上它下面的所有画面；拖两端改时长</div>
+      <div className="preset-grid">
+        {EFFECTS.map((f) => (
+          <div key={f.id} className={`preset ${cur === f.id ? "on" : ""}`} onClick={() => cur !== f.id && set({ effects: [f.id], name: f.name }, "换特效")}>
+            <div className={`sw fxsw fx-${f.id}`} />{f.name}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function Inspector() {
   const project = useCut((s) => s.project);
   const selection = useCut((s) => s.selection);
@@ -684,6 +703,7 @@ export function Inspector() {
             {cur === "关键帧" && <KeyframeFields clip={c} />}
             {cur === "素材" && <MediaFields clip={c} />}
             {cur === "文字" && <TextFields clip={c} />}
+            {cur === "特效" && <EffectFields clip={c} />}
           </div>
         </>
       ) : (

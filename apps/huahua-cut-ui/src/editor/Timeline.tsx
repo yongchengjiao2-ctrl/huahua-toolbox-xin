@@ -672,7 +672,7 @@ function drawClip(ctx: CanvasRenderingContext2D, p: Project, c: Clip, r: Row, x:
     ctx.fill();
   }
   ctx.fillStyle = "#fff";
-  if (h > 20) ctx.fillText(label, x + 9, y + (h > 26 ? 5 : (h - 11) / 2), Math.max(0, w - 16));
+  if (h >= 20) ctx.fillText(label, x + 9, y + (h > 26 ? 5 : (h - 11) / 2), Math.max(0, w - 16));
   // 角标：变速 / 倒放 / 特效
   const badges: string[] = [];
   if (c.ramp) badges.push("曲线");

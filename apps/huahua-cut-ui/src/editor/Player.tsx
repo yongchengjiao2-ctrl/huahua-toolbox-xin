@@ -227,6 +227,68 @@ function active(track: Track, t: number) {
   return track.clips.filter((c) => t >= c.startUs && t < c.startUs + c.durationUs);
 }
 
+// 特效轨：把已经画好的整幅画面加特效（与导出 frameEffectChain 对应）
+let fxCanvas: HTMLCanvasElement | null = null;
+let chCanvas: HTMLCanvasElement | null = null;
+function applyFrameFx(ctx: CanvasRenderingContext2D, effects: string[], sec: number, W: number, H: number) {
+  const cv = ctx.canvas;
+  if (!fxCanvas) fxCanvas = document.createElement("canvas");
+  if (fxCanvas.width !== cv.width || fxCanvas.height !== cv.height) { fxCanvas.width = cv.width; fxCanvas.height = cv.height; }
+  for (const f of effects) {
+    const snap = fxCanvas.getContext("2d")!;
+    snap.setTransform(1, 0, 0, 1, 0, 0);
+    snap.clearRect(0, 0, cv.width, cv.height);
+    snap.drawImage(cv, 0, 0);
+    ctx.save();
+    const draw = (filter = "none", dx = 0, dy = 0, k = 1) => {
+      ctx.filter = filter;
+      ctx.drawImage(fxCanvas!, 0, 0, cv.width, cv.height, dx + (W - W * k) / 2, dy + (H - H * k) / 2, W * k, H * k);
+      ctx.filter = "none";
+    };
+    switch (f) {
+      case "blur": draw(`blur(${(H / 60).toFixed(1)}px)`); break;
+      case "glow": draw("brightness(1.08) contrast(1.05) saturate(1.3)"); break;
+      case "shake": draw("none", Math.sin(sec * 37) * W * 0.03, Math.cos(sec * 29) * H * 0.03, 1.06); break;
+      case "pulse": draw("none", 0, 0, 1 + 0.05 * Math.abs(Math.sin(Math.PI * sec))); break;
+      case "rgb":
+      case "glitch": {
+        // 三个通道分别左右错开：每个通道先乘上纯色只留该通道，再相加
+        const d = Math.max(3, H / 180) * (f === "glitch" ? 2 : 1);
+        if (!chCanvas) chCanvas = document.createElement("canvas");
+        chCanvas.width = cv.width; chCanvas.height = cv.height;
+        const ch = chCanvas.getContext("2d")!;
+        ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+        for (const [col, dx] of [["#f00", -d], ["#0f0", 0], ["#00f", d]] as [string, number][]) {
+          ch.globalCompositeOperation = "source-over";
+          ch.drawImage(fxCanvas, 0, 0);
+          ch.globalCompositeOperation = "multiply";
+          ch.fillStyle = col; ch.fillRect(0, 0, cv.width, cv.height);
+          ctx.globalCompositeOperation = "lighter";
+          ctx.drawImage(chCanvas, 0, 0, cv.width, cv.height, dx, 0, W, H);
+        }
+        ctx.globalCompositeOperation = "source-over";
+        break;
+      }
+      case "grain": break;
+      case "vignette": break;
+    }
+    if (f === "vignette") {
+      const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) / 2);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, "rgba(0,0,0,0.75)");
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
+    if (f === "grain" || f === "glitch") {
+      ctx.globalAlpha = 0.18;
+      for (let i = 0; i < 900; i++) {
+        ctx.fillStyle = Math.random() < 0.5 ? "#fff" : "#000";
+        ctx.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5);
+      }
+    }
+    ctx.restore();
+  }
+}
+
 function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, W: number, H: number) {
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, W, H);
@@ -237,6 +299,10 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
     const tr = p.tracks[i];
     tr.clips.forEach((c) => alive.add(c.id));
     if (tr.hidden && tr.kind !== "audio") continue;
+    if (tr.kind === "effect") {
+      for (const c of active(tr, t)) if (c.effects?.length) applyFrameFx(ctx, c.effects, t / US, W, H);
+      continue;
+    }
     for (const c of active(tr, t)) {
       live.add(c.id);
       if (c.kind === "audio") {
