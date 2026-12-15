@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +62,17 @@ func (s *Server) registerSoundVision(api func(string, http.HandlerFunc)) {
 			return
 		}
 		ss := s.E.AI.sfxSession()
+		preview := os.Getenv("HUAHUA_CUT_PREVIEW") == "1" && strings.HasPrefix(ss.base, "http://127.0.0.1:")
+		if preview {
+			cat, err := s.E.AI.fetchCloud()
+			if err != nil {
+				fail(w, 503, errors.New("模拟网关未连接"))
+				return
+			}
+			s.E.AI.mu.Lock()
+			s.E.AI.catalog = mergeCatalog(BuiltinCatalog(), cat)
+			s.E.AI.mu.Unlock()
+		}
 		if ss.token == "" {
 			fail(w, 401, ErrNeedLogin)
 			return
@@ -89,7 +101,7 @@ func (s *Server) registerSoundVision(api func(string, http.HandlerFunc)) {
 		}
 		soundQuotes[id] = &soundQuote{s.E, ss, *svc, p.ID, p.Rev, a.StartUs, a.EndUs, frames, time.Now().Add(3 * time.Minute)}
 		quoteMu.Unlock()
-		writeJSON(w, 200, map[string]any{"quoteId": id, "model": svc.Name, "estimatedPoints": points, "frames": frames})
+		writeJSON(w, 200, map[string]any{"preview": preview, "quoteId": id, "model": svc.Name, "estimatedPoints": points, "frames": frames})
 	})
 }
 func (e *Engine) consumeSoundQuote(ctx context.Context, p *Project, start, end int64, id string) (context.Context, error) {
@@ -152,11 +164,18 @@ func (e *Engine) sfxVisionEvents(ctx context.Context, p *Project, start, end int
 	}
 	req.Header.Set("Authorization", "Bearer "+q.session.token)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Cut-Expected-Price", fmt.Sprint(int64(svc.Price*1e6+.5)))
 	res, err := q.session.client.Do(req)
 	if err != nil {
 		return nil, errors.New("云端未返回结果，请先核对账单")
 	}
 	defer res.Body.Close()
+	if v, err := strconv.ParseFloat(res.Header.Get("X-Huahua-Balance"), 64); err == nil && q.session.matches(e.AI) {
+		e.AI.setBalance(v)
+	}
+	if res.StatusCode == 409 {
+		return nil, errors.New("后台积分单价发生变化，未扣费，请刷新服务并重新报价")
+	}
 	var out struct {
 		Choices []struct{ Message struct{ Content string } }
 	}

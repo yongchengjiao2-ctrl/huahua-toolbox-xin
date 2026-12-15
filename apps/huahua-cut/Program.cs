@@ -14,7 +14,8 @@ namespace HuahuaCut;
 internal static class Program
 {
     internal const string AppId = "HuahuaStudio.HuahuaCut";
-    internal const string Title = "花花剪辑";
+    internal static readonly bool Preview = Environment.GetEnvironmentVariable("HUAHUA_CUT_PREVIEW") == "1";
+    internal static readonly string Title = Preview ? "花花剪辑 · 模拟积分联调" : "花花剪辑";
 
     [DllImport("shell32.dll", SetLastError = true)]
     private static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string appId);
@@ -29,7 +30,7 @@ internal static class Program
         try { SetCurrentProcessExplicitAppUserModelID(AppId); } catch { }
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
 
-        using var mutex = new Mutex(true, "Local\\HuahuaCut_SingleInstance", out bool first);
+        using var mutex = new Mutex(true, "Local\\HuahuaCut_SingleInstance" + (Preview ? "_Preview" : ""), out bool first);
         if (!first)
         {
             IntPtr h = FindWindow(null, Title);

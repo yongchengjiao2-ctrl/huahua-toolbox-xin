@@ -39,6 +39,7 @@ const Prefix = "/api/v1/cut"
 
 type RouteOptions struct {
 	AllowMockSFX bool
+	Preview      bool
 	// ResolveUser 从请求里认出登录用户（JWT）；admin 决定能否改后台路由。
 	ResolveUser func(r *http.Request) (userID string, admin bool, ok bool)
 	Billing     Billing
@@ -51,8 +52,9 @@ type Gateway struct {
 	opt    RouteOptions
 	client *http.Client
 
-	turnMu sync.Mutex
-	turns  map[string]*turnUse
+	usageMu sync.Mutex
+	turnMu  sync.Mutex
+	turns   map[string]*turnUse
 }
 
 // 「对话改片」按轮计费：一轮对话里模型可能要来回调用几次（读时间线、改计划），
@@ -109,6 +111,10 @@ func (g *Gateway) RegisterRoutes(mux *http.ServeMux) { mux.Handle(Prefix+"/", g)
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(r.URL.Path, Prefix)
+	if p == "/admin-ui/" && r.Method == "GET" {
+		Console(w, r)
+		return
+	}
 	if p == "/ai/catalog" && r.Method == http.MethodGet {
 		writeJSON(w, 200, g.Catalog())
 		return
@@ -171,6 +177,7 @@ type charge struct {
 	base     int64 // 未打折
 	reserved int64 // 实际冻结（已打折）
 	done     bool
+	status   string
 	onSettle func()
 }
 
@@ -213,7 +220,11 @@ func (c *charge) settle(ratio float64) {
 		}
 		return
 	}
-	_ = c.g.opt.Billing.Settle(c.id, int64(math.Round(float64(c.reserved)*ratio)))
+	if err := c.g.opt.Billing.Settle(c.id, int64(math.Round(float64(c.reserved)*ratio))); err != nil {
+		c.status = "结算待核对"
+	} else {
+		c.status = "已结算"
+	}
 }
 
 func (c *charge) refund(reason string) {
@@ -222,7 +233,11 @@ func (c *charge) refund(reason string) {
 	}
 	c.done = true
 	if c.id != "" {
-		_ = c.g.opt.Billing.Refund(c.id, reason)
+		if err := c.g.opt.Billing.Refund(c.id, reason); err != nil {
+			c.status = "退款待核对"
+		} else {
+			c.status = "已退款"
+		}
 	}
 }
 
@@ -242,6 +257,22 @@ func (g *Gateway) upstream(ctx context.Context, rt Route, key, path, ctype strin
 	req.Header.Set("Content-Type", ctype)
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	if rt.Provider == "a6" {
+		if rt.BaseURL != a6Base || path != "/chat/completions" {
+			return nil, errors.New("invalid provider")
+		}
+		if g.opt.Preview {
+			return previewResponse(rt, body), nil
+		}
+		if key == "" {
+			return nil, errors.New("missing provider credential")
+		}
+		client := a6Client()
+		if g.opt.Client != nil {
+			client.Transport = g.opt.Client.Transport
+		}
+		return client.Do(req)
 	}
 	return g.client.Do(req)
 }
@@ -312,6 +343,20 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 		return
 	}
 	msgs, _ := body["messages"].([]any)
+	if rt.Provider == "a6" {
+		if expected := r.Header.Get("X-Cut-Expected-Price"); expected != "" && expected != strconv.FormatInt(rt.priceMicros(), 10) {
+			apiError(w, 409, "price_changed", "后台价格已变动，请重新报价")
+			return
+		}
+		if !g.opt.Preview && key == "" {
+			apiError(w, 503, "not_ready", "模型尚未配置密钥")
+			return
+		}
+		if !allowedChat(rt, body, msgs) {
+			apiError(w, 400, "invalid_chat", "模型能力或请求格式不匹配")
+			return
+		}
+	}
 	text := messagesText(msgs)
 	if strings.TrimSpace(text) == "" {
 		apiError(w, 400, "empty_messages", "messages 不能为空")
@@ -324,7 +369,7 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 		units = math.Max(1, float64(messagesImages(msgs)))
 	}
 	turn := ""
-	if rt.Capability == "agent" {
+	if rt.Capability == "agent" && rt.Provider != "a6" {
 		turn = strings.TrimSpace(r.Header.Get("X-Huahua-Turn"))
 		if len(turn) > 80 {
 			turn = turn[:80]
@@ -337,6 +382,9 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 	if !ok {
 		return
 	}
+	if rt.Provider == "a6" {
+		defer func() { g.logUsage(rt, units, c) }()
+	}
 	if turn != "" {
 		c.onSettle = func() { g.markTurn(uid, turn) }
 	}
@@ -345,6 +393,12 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 	if err != nil || resp.StatusCode/100 != 2 {
 		if resp != nil {
 			defer resp.Body.Close()
+		}
+		if rt.Provider == "a6" {
+			w.Header().Del("X-Huahua-Charged")
+			c.refund("模型请求失败")
+			apiError(w, 502, "a6_error", "模型请求失败，请核对积分记录")
+			return
 		}
 		upstreamFailed(w, c, resp, err, key)
 		return
@@ -380,6 +434,12 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 	out, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		upstreamFailed(w, c, nil, err, key)
+		return
+	}
+	if rt.Provider == "a6" && !validChatReply(out) {
+		c.refund("模型响应无效")
+		w.Header().Del("X-Huahua-Charged")
+		apiError(w, 502, "invalid_answer", "模型未返回有效结果，请核对余额")
 		return
 	}
 	c.settle(1)
@@ -634,7 +694,7 @@ func (g *Gateway) transcribe(w http.ResponseWriter, r *http.Request, uid, team s
 func (g *Gateway) models(w http.ResponseWriter) {
 	data := []map[string]any{}
 	for _, rt := range g.store.Routes() {
-		if !rt.Enabled || rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {
+		if !rt.Enabled || rt.Provider == "a6" && !g.opt.Preview && !rt.HasKey || rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {
 			continue
 		}
 		data = append(data, map[string]any{"id": rt.ID, "object": "model", "owned_by": "huahua", "name": rt.Name,
@@ -679,7 +739,7 @@ func (g *Gateway) Catalog() map[string]any {
 	caps := []map[string]any{}
 	byCap := map[string][]map[string]any{}
 	for _, rt := range routes {
-		if !rt.Enabled {
+		if !rt.Enabled || rt.Provider == "a6" && !g.opt.Preview && !rt.HasKey {
 			continue
 		}
 		if rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {
@@ -716,6 +776,8 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		return
 	}
 	switch {
+	case strings.HasPrefix(p, "/connectors"):
+		g.connectors(w, r, p)
 	case strings.HasPrefix(p, "/sfx/"):
 		g.adminSFX(w, r, p)
 	case p == "/routes" && r.Method == http.MethodGet:
@@ -724,6 +786,10 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		var in Route
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
 			apiError(w, 400, "invalid_json", "请求 JSON 无效")
+			return
+		}
+		if strings.EqualFold(strings.TrimSpace(in.Provider), "a6") {
+			apiError(w, 400, "use_connector", "请使用模型连接管控接口")
 			return
 		}
 		if in.Kind == KindSFX && !g.opt.AllowMockSFX && strings.TrimRight(strings.TrimSpace(in.BaseURL), "/") == mockURL {

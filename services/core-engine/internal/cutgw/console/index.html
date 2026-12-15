@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>模型连接管控中心 · 花花剪辑</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#18263b;--muted:#63748b;--line:#dfe6ed;--green:#007567;--soft:#e2f6f0}
+body{margin:0;background:#f3f6f9;color:var(--ink);font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+header{background:#142338;color:white}
+.wrap{width:min(1320px,94%);margin:auto}
+.flex,header .wrap,.head,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header .wrap{min-height:60px;padding:10px 0}
+.logo{width:32px;height:32px;background:#63e5c6;color:#133443;border-radius:10px;padding:5px}
+header b{font-size:16px}header span{color:#b5c4d6;font-size:13px}
+.push{margin-left:auto}
+.tag{display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:3px 8px;background:#edf1f6;color:#556780;font-size:12px;white-space:nowrap}
+.good{background:var(--soft);color:var(--green)}
+.warn{background:#fff0ce;color:#865305}
+h1,h2,p{margin:0}h1{font-size:25px;letter-spacing:.02em}h2{font-size:16px}
+.title{margin:24px 0 16px}
+p,small,.sub{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+code{font:13px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+main{display:grid;grid-template-columns:minmax(0,1fr) 364px;gap:16px;align-items:start;padding-bottom:30px}
+.card,dialog{background:white;border:1px solid var(--line);border-radius:14px;box-shadow:0 3px 8px #18365205;min-width:0;overflow:hidden}
+.head,footer{padding:15px 18px;border-bottom:1px solid var(--line)}
+footer{border-top:1px solid var(--line);border-bottom:0}
+button,input,select{font:inherit;color:inherit;border-radius:8px;border:1px solid #cfd9e4;background:white;min-height:36px;padding:6px 11px}
+button{font-weight:550;font-size:13px;cursor:pointer;white-space:nowrap}
+button:hover{background:#f4f7fa;border-color:#8a9ab0}
+button:disabled{opacity:.5;cursor:default}
+.primary{color:white;background:var(--green);border-color:transparent}
+.primary:hover{background:#005d52}
+.link{background:none;border:0;color:var(--green);padding:4px 6px}
+.danger,.error{color:#ac3330}
+:focus-visible{outline:3px solid #3bc3b380;outline-offset:1px}
+.pad{padding:16px 18px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;padding:14px 18px}
+.bar input{flex:1;min-width:120px}
+.list{overflow:auto;max-height:425px}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+th,td{padding:12px 14px;border-bottom:1px solid #edf1f5;vertical-align:middle;white-space:nowrap}
+th{position:sticky;top:0;background:#f6f8fb;color:#586a82;font-weight:500;font-size:12px}
+td:first-child{padding-left:18px}td small{display:block;font-size:12px}
+td:first-child,td:nth-child(2){white-space:normal;overflow-wrap:anywhere}
+tr.selected{background:#edf9f6;box-shadow:inset 3px 0 var(--green)}
+tr:last-child td{border:0}
+.empty{text-align:center;color:var(--muted);padding:32px 10px}
+.usage{margin-top:16px}
+fieldset{margin:0;border:0;min-width:0;display:grid;gap:13px}
+label{display:grid;gap:5px;font-size:13px;font-weight:550;min-width:0}
+input,select{width:100%;min-width:0;font-weight:400}
+input[readonly]{background:#f4f7fa;color:#627189}
+input[type=checkbox]{width:16px;height:16px;min-height:0;accent-color:var(--green);margin:0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.price{background:#edf9f6;border-radius:9px;color:#116456;padding:12px}
+.price strong{font-size:19px}
+.price p{font-size:12px;margin-top:4px}
+#notice{margin:0 0 14px;border-radius:8px;padding:10px 14px;background:var(--soft);color:var(--green);overflow-wrap:anywhere}
+#notice:empty{display:none}#notice.error{color:#992729;background:#ffebea}
+dialog{width:min(500px,94%);padding:0;color:inherit}
+dialog::backdrop{background:#0c193770}
+#choices{max-height:42vh;overflow:auto;display:grid;gap:5px;margin-top:10px}
+#choices button{text-align:left;white-space:normal;overflow-wrap:anywhere}
+#choices button:hover{background:var(--soft)}
+#lookup{margin-top:12px}
+@media(max-width:1050px){main{grid-template-columns:1fr}fieldset.pad{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}}
+@media(max-width:650px){
+.wrap{width:94%}header .wrap{gap:6px}header span:not(.tag){display:none}
+.title{margin:16px 0}h1{font-size:21px}.title .push{margin:0}
+.head,.bar,.pad,footer{padding:12px}.head{gap:6px}
+fieldset.pad{grid-template-columns:1fr}
+#routes thead{display:none}#routes tr{display:grid;grid-template-columns:1fr auto;gap:5px;padding:12px 14px;border-bottom:1px solid var(--line)}
+#routes td{padding:0;border:0;align-self:center}#routes td:nth-child(even){text-align:right}
+#routes td:last-child{grid-column:1/-1;text-align:right}
+.usage th,.usage td{padding:9px 7px;font-size:12px}
+}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M3 9v6m6-11v16m6-13v10m6-7v4"/></svg>
+<b>花花剪辑</b><span> / 管理后台</span><span class="push tag" id="mode">正在确认网关状态</span>
+</div></header>
+<div class="wrap">
+<div class="title flex"><div><h1>模型连接管控中心</h1><p id="hint">仅后台连接 A6。请等待网关返回计费状态。</p></div>
+<button id="refresh" class="push">刷新数据</button></div>
+<div role="status" id="notice"></div>
+<main>
+<div style="min-width:0">
+<section class="card">
+<div class="head"><h2>模型连接</h2><span id="count" class="tag"></span><button class="push primary" id="add">＋ 新增连接</button></div>
+<div class="bar"><input type="search" placeholder="搜索名称、模型或 ID" aria-label="搜索连接" id="filter"><select id="scope" style="width:auto" aria-label="筛选能力"><option value="">全部能力</option></select></div>
+<div class="list"><table id="routes"><thead><tr><th>名称 / 模型</th><th>能力</th><th>积分单价</th><th>状态 / 密钥</th><th>操作</th></tr></thead><tbody id="rows"></tbody></table></div>
+<footer><div><b>A6</b>　<code id="site"></code><p>只读取模型列表，不发起推理。</p></div><button class="push" id="public">查看公开模型</button></footer>
+</section>
+<section class="card usage">
+<div class="head"><h2>调用记录</h2><small id="usageHint"></small><button class="push link" id="reload">刷新记录</button></div>
+<div class="list"><table><thead><tr><th>时间</th><th>连接</th><th>用量</th><th>积分</th><th>状态</th></tr></thead><tbody id="logs"></tbody></table></div>
+</section>
+</div>
+<form class="card" id="editor" autocomplete="off">
+<div class="head"><h2 id="heading">新增连接</h2><span class="tag push">保存为该能力默认</span></div>
+<fieldset class="pad" id="fields" disabled>
+<label>显示名称<input id="name" required placeholder="例如 画面分析"></label>
+<label>连接 ID<input id="id" maxlength="80" required placeholder="例如 a6.vision" pattern="[A-Za-z0-9_.\-]+" spellcheck="false"></label>
+<label>能力<select id="cap"></select></label>
+<label>模型 ID<input id="model" maxlength="160" required placeholder="输入或从模型列表选取" spellcheck="false"></label>
+<label class="wide">后台 API 密钥<input type="password" id="secret" autocomplete="new-password" placeholder="仅由后台保存" spellcheck="false"></label>
+<div class="pair wide"><label>基础积分<input type="number" id="base" required min="0" step="any"></label><label>倍率<input id="factor" type="number" required min="0" step="any"></label></div>
+<div class="price wide"><div class="flex">前台积分预览<strong id="preview" class="push"></strong></div><p>基础积分 × 倍率。仅用于平台定价，不代表上游报价。</p></div>
+<label class="flex wide"><input id="enabled" type="checkbox">启用连接</label>
+</fieldset>
+<footer><button type="button" class="link danger" id="remove" hidden>删除连接</button><button class="primary push" id="save" disabled>保存连接</button></footer>
+</form>
+</main>
+</div>
+<dialog id="picker" aria-labelledby="pickTitle">
+<div class="head"><h2 id="pickTitle">模型列表</h2><button class="push" id="close">关闭</button></div>
+<div class="pad"><p id="summary"></p><input type="search" id="lookup" placeholder="搜索模型，点击填入当前连接" aria-label="搜索模型"><div id="choices"></div></div>
+</dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const fragment=new URLSearchParams(location.hash.slice(1));
+if(location.hash) history.replaceState(null,'',location.pathname+location.search);
+if(fragment.has('token')) sessionStorage.setItem('cut.admin.token',fragment.get('token'));
+fragment.delete('token');
+const token=sessionStorage.getItem('cut.admin.token');
+const endpoint='/api/v1/cut/admin/connectors';
+const caps={vision:'视觉分析',copywrite:'文案创作',title:'标题生成',agent:'智能助手',translate:'翻译'};
+for(const id of ['cap','scope']) for(const [value,label] of Object.entries(caps)) $(id).add(new Option(label,value));
+let simulation=null,items=[],selected=null,models=[],busy=false,dirty=false,ready=false;
+const unit=cap=>cap==='vision'?'张':'次';
+const number=n=>Number(n).toLocaleString('zh-CN',{maximumFractionDigits:8});
+function notice(text='',error=false){
+  $('notice').textContent=text;
+  $('notice').className=error?'error':'';
+  if(error) $('notice').scrollIntoView({block:'nearest'});
+}
+async function request(path='',method='GET',data){
+  if(!token) throw Error('未取得管理令牌，请从本机服务重新打开管理页面。');
+  const res=await fetch(endpoint+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});
+  if(res.status===401||res.status===403) throw Error('管理令牌无效或已过期，请从本机服务重新打开。');
+  if(res.status===204) return {};
+  const out=await res.json().catch(()=>null);
+  if(!res.ok||!out||out.ok===false){
+    const message=out?.error?.message||out?.message||out?.error;
+    if(method!=='PUT'&&typeof message==='string') throw Error(message);
+    throw Error('请求失败（HTTP '+res.status+'），请检查连接 ID、模型和积分设置。');
+  }
+  return out;
+}
+function lock(value){
+  busy=value;
+  for(const el of document.querySelectorAll('button')) el.disabled=value||!token;
+  $('fields').disabled=$('save').disabled=value||!ready;
+  $('add').disabled=$('public').disabled=value||!ready;
+}
+async function run(label,fn){
+  if(busy) return;
+  lock(true); notice(label+'…');
+  try{notice(await fn()||'')}
+  catch(e){notice(e instanceof TypeError||e.name==='TimeoutError'?'本机服务连接失败或超时，请刷新核实操作结果。':e.message,true)}
+  finally{lock(false)}
+}
+function node(tag,text,cls=''){
+  const el=document.createElement(tag);el.textContent=text;el.className=cls;return el;
+}
+function action(label,fn,cls='link'){
+  const el=node('button',label,cls);el.type='button';el.onclick=fn;el.disabled=busy;return el;
+}
+function empty(body,text){
+  const cell=body.insertRow().insertCell();cell.colSpan=5;cell.className='empty';cell.textContent=text;
+}
+function render(){
+  const body=$('rows'),q=$('filter').value.trim().toLowerCase();
+  body.replaceChildren();
+  const visible=items.filter(r=>(!$('scope').value||r.capability===$('scope').value)&&[r.name,r.id,r.model].join(' ').toLowerCase().includes(q));
+  $('count').textContent=items.filter(r=>r.enabled).length+' / '+items.length+' 已启用';
+  for(const r of visible){
+    const row=body.insertRow();
+    if(selected?.id===r.id) row.className='selected';
+    const first=row.insertCell();first.append(node('b',r.name),node('small',r.model),node('small',r.id));
+    const cap=row.insertCell();cap.append(caps[r.capability]||r.capability);
+    if(r.default) cap.append(node('small','默认'));
+    row.insertCell().textContent=number(r.price)+' / '+unit(r.capability);
+    row.insertCell().append(node('span',r.enabled?'已启用':'已停用',r.enabled?'tag good':'tag'),node('small',r.hasKey?'已配置密钥':'无密钥'));
+    const actions=row.insertCell();
+    actions.append(action('编辑',()=>choose(r)));
+    if(r.hasKey) actions.append(action('验证',()=>check(r)));
+  }
+  if(!visible.length) empty(body,items.length?'没有匹配的连接':'暂无连接，请添加模型');
+}
+// 与服务端一致，十进制相乘后四舍五入到六位小数。
+function price(){
+  const values=[$('base').valueAsNumber,$('factor').valueAsNumber];
+  if(values.some(n=>!Number.isFinite(n)||n<=0))return NaN;
+  let digits=1n, power=6;
+  for(const n of values){
+    const [mantissa,exp='0']=String(n).split('e');
+    const [integer,dec='']=mantissa.split('.');
+    digits*=BigInt(integer+dec);
+    power+=Number(exp)-dec.length;
+  }
+  if(power>=0)digits*=10n**BigInt(power);
+  else{
+    const divisor=10n**BigInt(-power);
+    digits=(digits+divisor/2n)/divisor;
+  }
+  return Number(digits)/1e6;
+}
+function preview(){
+  const cost=price();
+  $('preview').textContent=cost>=0.000001&&cost<=100000?number(cost)+' 积分 / '+unit($('cap').value):'—';
+}
+function edit(r){
+  selected=r||null;dirty=false;
+  $('heading').textContent=r?'编辑连接':'新增连接';
+  $('remove').hidden=!r;
+  $('id').readOnly=!!r;
+  $('id').value=r?.id||'';
+  $('name').value=r?.name||'';
+  $('cap').value=r?.capability||'vision';
+  $('model').value=r?.model||'';
+  $('base').value=r?.basePrice??1;
+  $('factor').value=r?.multiplier??1;
+  $('enabled').checked=r?.enabled??false;
+  $('secret').value='';
+  $('secret').placeholder=r?.hasKey?'••••••••  留空保留已保存密钥':simulation?'无密钥可启用模拟':'正式启用需提供密钥';
+  preview();render();
+}
+function discard(){return !dirty||confirm('放弃当前未保存的修改？')}
+function focusEditor(){
+  if(matchMedia('(max-width:1050px)').matches) $('editor').scrollIntoView({block:'start'});
+}
+function choose(r){
+  if(!ready||busy||!discard())return;
+  notice();edit(r);focusEditor();$('name').focus({preventScroll:true});
+}
+function mode(value){
+  simulation=value;
+  ready=value!==null;
+  $('mode').textContent=!ready?'网关状态待确认':value?'本机联调 · 预览模式 · 免扣费':'正式网关 · 实际计费';
+  $('mode').className='push tag '+(!ready?'':value?'good':'warn');
+  $('hint').textContent='仅后台连接 A6。'+(!ready?'请等待网关返回计费状态。':value?'真实计费未开通，预览可不填密钥，不发送推理请求。':'启用须配置密钥，实际调用将按单价和用量计费。');
+  $('usageHint').textContent=value===true?'预览积分不实际扣除':'';
+  if(!ready)$('secret').placeholder='仅由后台保存';
+}
+async function load(id){
+  mode(null);
+  const data=await request();
+  if(typeof data.preview!=='boolean'){
+
+    throw Error('未能确认网关计费状态，请刷新后重试。');
+  }
+  mode(data.preview);
+  items=data.items||[];ready=true;
+  $('site').textContent=data.site;
+  edit(items.find(r=>r.id===id)||items[0]);
+}
+async function usage(){
+  const body=$('logs');body.replaceChildren();
+  try{
+    const data=await request('/usage');
+    for(const row of data.items||[]){
+      const tr=body.insertRow();
+      const date=new Date(row.time);
+      tr.insertCell().textContent=isNaN(date)?row.time:date.toLocaleString('zh-CN',{hour12:false});
+      tr.insertCell().textContent=row.route;
+      tr.insertCell().textContent=row.units;
+      tr.insertCell().textContent=number(row.points);
+      tr.insertCell().textContent=row.status;
+    }
+    if(!body.rows.length) empty(body,'暂无调用记录');
+  }catch(e){empty(body,'记录读取失败，请重试');throw e}
+}
+function refresh(){
+  if(discard()) run('读取连接',async()=>{await load(selected?.id);await usage()});
+}
+function showModels(){
+  const q=$('lookup').value.trim().toLowerCase(),box=$('choices');
+  box.replaceChildren();
+  for(const m of models.filter(m=>m.toLowerCase().includes(q))){
+    box.append(action(m,()=>{
+      $('model').value=m;dirty=true;$('picker').close();focusEditor();$('model').focus();
+    },''));
+  }
+  if(!box.children.length)box.append(node('p','没有匹配的模型'));
+}
+function check(r){
+  if(!ready||busy||r&&selected?.id!==r.id&&!discard())return;
+  run('读取模型列表',async()=>{
+    const data=await request('/check','POST',r?{id:r.id}:{});
+    if(r&&selected?.id!==r.id)edit(r);
+    models=data.models||[];
+    $('pickTitle').textContent=(data.authenticated?'已验证密钥 · 可用模型':'公开模型 · 未验证密钥')+'（'+models.length+'）';
+    $('summary').textContent=data.message;
+    $('lookup').value='';showModels();$('picker').showModal();$('lookup').focus();
+  });
+}
+$('editor').oninput=()=>{dirty=true;preview()};
+$('editor').onsubmit=e=>{
+  e.preventDefault();
+  if(!ready||busy)return;
+  const id=$('id').value.trim();
+  if(!selected&&items.some(r=>r.id===id))return notice('连接 ID 已存在，请在列表中编辑。',true);
+  const capability=$('cap').value;
+  const data={id,name:$('name').value.trim(),capability,model:$('model').value.trim(),basePrice:$('base').valueAsNumber,multiplier:$('factor').valueAsNumber,unit:unit(capability),enabled:$('enabled').checked,default:true};
+  if(!(price()>=0.000001&&price()<=100000))return notice('基础积分和倍率须为正数，单价须在 0.000001 至 100000 积分之间。',true);
+  if(id==='.'||id==='..'||!data.name||new TextEncoder().encode(data.name).length>160||!/^[a-zA-Z0-9_./:+@-]{1,160}$/.test(data.model))return notice('请检查名称、模型和定价。',true);
+  if($('secret').value.trim())data.apiKey=$('secret').value.trim();
+  $('secret').value='';
+  if(!simulation&&data.enabled){
+    if(!selected?.hasKey&&!data.apiKey)return notice('正式网关启用连接前必须配置后台 API 密钥。',true);
+    if(!confirm('确认在正式网关启用 '+id+' 并设为默认？实际调用将按 '+number(price())+' 积分 / '+data.unit+' 计费。'))return;
+  }
+  run('保存连接',async()=>{
+    await request('','PUT',data);
+    await load(id);
+    return '已保存 '+id+(simulation?'，预览模式不扣费。':'，正式网关按实际调用计费。');
+  });
+};
+$('remove').onclick=()=>{
+  const id=selected?.id;
+  if(!ready||!id||!confirm('确定删除连接「'+id+'」及其密钥？此操作无法撤销。'))return;
+  run('删除连接',async()=>{await request('/'+encodeURIComponent(id),'DELETE');await load();return '已删除 '+id});
+};
+$('refresh').onclick=refresh;
+$('add').onclick=()=>choose(null);
+$('reload').onclick=()=>run('读取记录',usage);
+$('public').onclick=()=>check(null);
+$('scope').onchange=$('filter').oninput=render;
+$('lookup').oninput=showModels;
+$('close').onclick=()=>$('picker').close();
+refresh();
+</script>
+</body>
+</html>

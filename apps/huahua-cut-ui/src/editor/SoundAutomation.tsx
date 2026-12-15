@@ -11,7 +11,7 @@ type Cue = {
   volume: number; durationUs: number; libraryId?: string; mediaId?: string; name?: string; syncUs?: number;
 };
 type Plan = { rev: number; events: Cue[]; warnings: string[] };
-type Quote = { model: string; frames: number; estimatedPoints: number; quoteId: string };
+type Quote = { preview?: boolean; model: string; frames: number; estimatedPoints: number; quoteId: string };
 type Props = { p: Project; current: () => Project; blocked: boolean; generate: (cue: Cue) => void };
 export type Controls = Pick<Props, "p" | "current"> & {
   run: (title: string, action: () => Promise<void>) => void;
@@ -175,10 +175,10 @@ function Design({ p, current, run, status, listen, generate, active }: Controls 
     <button disabled={!!invalid} onClick={() => run("询价中", ask)}>云端视觉增强 · 查看报价</button>
     {quote && <section>
       <strong>{quote.model} · 上传 {quote.frames} 帧 · 预计 {quote.estimatedPoints} 积分</strong>
-      <small>将发送 {seconds(startUs)}–{seconds(endUs)} 秒内的画面。撤销铺轨无法撤回上传或退费。</small>
-      <label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)}/>同意本次上传并扣费</label>
+      <small>{quote.preview ? "画面仅在本机模拟网关处理，扣减测试积分，不调用付费模型。" : <>将发送 {seconds(startUs)}–{seconds(endUs)} 秒内的画面。撤销铺轨无法撤回上传或退费。</>}</small>
+      <label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)}/>{quote.preview ? "同意本机模拟计费" : "同意本次上传并扣费"}</label>
       <div className="sfx-studio-line">
-        <button disabled={!consent} onClick={() => run("视觉分析中", () => analyze(false, true))}>确认付费分析并预览</button>
+        <button disabled={!consent} onClick={() => run("视觉分析中", () => analyze(false, true))}>{quote.preview ? "确认模拟分析并预览" : "确认付费分析并预览"}</button>
         <button onClick={() => setQuote(undefined)}>取消</button>
       </div>
     </section>}

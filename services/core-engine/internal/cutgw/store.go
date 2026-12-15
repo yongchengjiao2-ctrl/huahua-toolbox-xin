@@ -10,10 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"math/big"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -48,6 +51,9 @@ type Route struct {
 	Model      string   `json:"model"` // 上游真实模型名
 	Mode       string   `json:"mode,omitempty"`
 	Voice      string   `json:"voice,omitempty"`
+	Provider   string   `json:"provider,omitempty"`
+	BasePrice  float64  `json:"basePrice,omitempty"`
+	Multiplier float64  `json:"multiplier,omitempty"`
 	Price      float64  `json:"price"` // 积分 / 单位
 	Unit       string   `json:"unit"`
 	Tags       []string `json:"tags,omitempty"`
@@ -151,7 +157,7 @@ func (s *Store) Routes() []Route {
 	return out
 }
 
-// Resolve 找到可用路由并解密 Key：先按 ID / 上游模型名找，再取该种类的默认路由。
+// Resolve 找到可用路由并解密 Key：按 ID（非 A6、非音效也支持上游模型名）找，再取该种类的默认路由。
 func (s *Store) Resolve(kind, model string) (Route, string, error) {
 	s.mu.RLock()
 	var hit *Route
@@ -161,7 +167,10 @@ func (s *Store) Resolve(kind, model string) (Route, string, error) {
 		if r.Kind != kind || !r.Enabled {
 			continue
 		}
-		if model != "" && (r.ID == model || (kind != KindSFX && r.Model == model)) {
+		if model != "" && hit == nil && kind != KindSFX && r.Provider != "a6" && r.Model == model {
+			hit = r // 旧路由允许模型别名，继续查找优先级更高的精确 ID。
+		}
+		if model != "" && r.ID == model {
 			hit = r
 			break
 		}
@@ -205,11 +214,30 @@ func (s *Store) Upsert(in Route) (Route, error) {
 	if !validKind(in.Kind) {
 		return Route{}, errors.New("kind 必须是 chat / image / speech / transcription / sfx")
 	}
-	u, err := url.Parse(strings.TrimSpace(in.BaseURL))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return Route{}, errors.New("baseUrl 必须是 http(s) 地址")
+	in.Provider = strings.ToLower(strings.TrimSpace(in.Provider))
+	if in.Provider == "a6" {
+		if !(in.BasePrice > 0 && in.Multiplier > 0) || math.IsInf(in.BasePrice, 0) || math.IsInf(in.Multiplier, 0) {
+			return Route{}, errors.New("A6 基价和倍率必须是有限正数")
+		}
+		// 按录入的十进制数相乘，避免二进制浮点误差把半微积分向下舍入。
+		decimal := func(v float64) *big.Rat {
+			n, _ := new(big.Rat).SetString(strconv.FormatFloat(v, 'g', -1, 64))
+			return n
+		}
+		product := new(big.Rat).Mul(decimal(in.BasePrice), decimal(in.Multiplier))
+		price, err := strconv.ParseFloat(product.FloatString(6), 64)
+		if err != nil || price < 0.000001 || price > 100000 {
+			return Route{}, errors.New("A6 售价须在 0.000001 到 100000 积分之间")
+		}
+		in.Price = price
+		in.BaseURL = "https://a6api.vip/v1"
+	} else {
+		u, err := url.Parse(strings.TrimSpace(in.BaseURL))
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return Route{}, errors.New("baseUrl 必须是 http(s) 地址")
+		}
+		in.BaseURL = strings.TrimRight(u.String(), "/")
 	}
-	in.BaseURL = strings.TrimRight(u.String(), "/")
 	if in.Kind == KindSFX {
 		if in.Capability == "" {
 			in.Capability = "sfx"
@@ -244,6 +272,9 @@ func (s *Store) Upsert(in Route) (Route, error) {
 		if r.ID == in.ID {
 			idx = i
 		}
+	}
+	if idx >= 0 && s.routes[idx].Provider != in.Provider {
+		return Route{}, errors.New("不能跨供应商改写已有路由，请使用新 ID")
 	}
 	if in.APIKey == "" && idx >= 0 && s.routes[idx].Kind == KindSFX && in.Kind != KindSFX {
 		return Route{}, errors.New("不能跨类型沿用音效密钥")
