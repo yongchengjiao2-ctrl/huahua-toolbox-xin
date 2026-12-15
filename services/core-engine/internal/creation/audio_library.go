@@ -43,6 +43,8 @@ type AudioLibraryItem struct {
 }
 
 type AudioQueryOptions struct {
+	// Optional local metadata filter, evaluated before pagination under the read lock.
+	Match       func(*AudioLibraryItem, string) bool
 	Query       string
 	Kind        string // 全部 | 音乐 | 音效 | 待识别
 	Category    string
@@ -781,6 +783,9 @@ func (s *Service) QueryAudioLibraryPaged(opts AudioQueryOptions) AudioQueryPage 
 			}
 		}
 
+		if opts.Match != nil && !opts.Match(it, it.searchBlob) {
+			continue
+		}
 		if matchedCount >= startIdx && matchedCount < endIdx {
 			pageItems = append(pageItems, *it)
 		}

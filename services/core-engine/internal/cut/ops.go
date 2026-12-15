@@ -33,7 +33,7 @@ var OpTypes = []string{
 	"add_track", "set_track", "add_clip", "add_text", "add_solid", "set_captions",
 	"move_clip", "trim_clip", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
-	"paste_clips", "create_folder", "rename_folder", "delete_folder", "move_media",
+	"place_sfx", "paste_clips", "create_folder", "rename_folder", "delete_folder", "move_media",
 }
 
 func decode[T any](raw json.RawMessage) (T, error) {
@@ -102,6 +102,8 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return opAddTrack(p, op.Args)
 	case "set_track":
 		return opSetTrack(p, op.Args)
+	case "place_sfx":
+		return opPlaceSFX(p, op.Args)
 	case "add_clip":
 		return opAddClip(p, op.Args)
 	case "add_text":
@@ -156,13 +158,18 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 
 func opAddTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 	a, err := decode[struct {
-		Kind TrackKind `json:"kind"`
-		Name string    `json:"name"`
+		AudioRole string    `json:"audioRole"`
+		Kind      TrackKind `json:"kind"`
+		Name      string    `json:"name"`
 	}](raw)
 	if err != nil {
 		return nil, err
 	}
+	if !validAudioRole(a.Kind, a.AudioRole) {
+		return nil, errors.New("音频轨角色无效")
+	}
 	t := addTrack(p, a.Kind, a.Name)
+	t.AudioRole = a.AudioRole
 	return &OpResult{TrackID: t.ID}, nil
 }
 
@@ -194,12 +201,13 @@ func addTrack(p *Project, kind TrackKind, name string) *Track {
 
 func opSetTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 	a, err := decode[struct {
-		TrackID string  `json:"trackId"`
-		Name    *string `json:"name"`
-		Muted   *bool   `json:"muted"`
-		Locked  *bool   `json:"locked"`
-		Hidden  *bool   `json:"hidden"`
-		Free    *bool   `json:"free"` // 主轨：关掉磁吸
+		TrackID   string  `json:"trackId"`
+		Name      *string `json:"name"`
+		Muted     *bool   `json:"muted"`
+		AudioRole *string `json:"audioRole"`
+		Locked    *bool   `json:"locked"`
+		Hidden    *bool   `json:"hidden"`
+		Free      *bool   `json:"free"` // 主轨：关掉磁吸
 	}](raw)
 	if err != nil {
 		return nil, err
@@ -207,6 +215,12 @@ func opSetTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
 	t := p.FindTrack(a.TrackID)
 	if t == nil {
 		return nil, errors.New("轨道不存在")
+	}
+	if a.AudioRole != nil {
+		if t.Locked || !validAudioRole(t.Kind, *a.AudioRole) {
+			return nil, errors.New("轨道已锁定或音频角色无效")
+		}
+		t.AudioRole = *a.AudioRole
 	}
 	if a.Name != nil {
 		t.Name = *a.Name
@@ -272,13 +286,14 @@ func placeOnTrack(p *Project, t *Track, c *Clip, explicitStart bool) *Track {
 	if overlaps(t, c.StartUs, c.DurationUs, c.ID) {
 		// 找一条同类且空闲的轨道，没有就新建
 		for _, other := range p.Tracks {
-			if other.Kind == t.Kind && !other.Main && !other.Locked && !overlaps(other, c.StartUs, c.DurationUs, c.ID) {
+			if other.Kind == t.Kind && other.AudioRole == t.AudioRole && !other.Main && !other.Locked && !overlaps(other, c.StartUs, c.DurationUs, c.ID) {
 				other.Clips = append(other.Clips, c)
 				sortClips(other)
 				return other
 			}
 		}
 		nt := addTrack(p, t.Kind, "")
+		nt.AudioRole = t.AudioRole
 		nt.Clips = append(nt.Clips, c)
 		return nt
 	}
@@ -343,7 +358,7 @@ func defaultTrackFor(p *Project, kind string) *Track {
 		}
 	}
 	for _, t := range p.Tracks {
-		if t.Kind == want && !t.Locked {
+		if t.Kind == want && t.AudioRole == "" && !t.Locked {
 			return t
 		}
 	}
@@ -586,10 +601,14 @@ func opMoveClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	dst := src
 	if a.NewTrack {
 		dst = addTrack(p, src.Kind, "")
+		dst.AudioRole = src.AudioRole
 	} else if a.TrackID != "" && a.TrackID != src.ID {
 		dst = p.FindTrack(a.TrackID)
 		if dst == nil {
 			return nil, errors.New("目标轨道不存在")
+		}
+		if dst.AudioRole != src.AudioRole {
+			return nil, errors.New("不能跨音频角色移动")
 		}
 		if dst.Locked {
 			return nil, errors.New("目标轨道已锁定")
@@ -819,6 +838,9 @@ func opDuplicateClip(p *Project, raw json.RawMessage) (*OpResult, error) {
 	if c == nil {
 		return nil, errors.New("片段不存在")
 	}
+	if t.Locked {
+		return nil, errors.New("轨道已锁定")
+	}
 	n := cloneClip(c)
 	n.StartUs = c.EndUs()
 	t = placeOnTrack(p, t, n, true)
@@ -866,6 +888,9 @@ func opPasteClips(p *Project, raw json.RawMessage) (*OpResult, error) {
 		}
 		if t.Locked {
 			return nil, errors.New("轨道已锁定")
+		}
+		if t.AudioRole != it.t.AudioRole {
+			return nil, errors.New("不能跨音频角色粘贴")
 		}
 		n := cloneClip(it.c)
 		n.StartUs = at + (it.c.StartUs - base)

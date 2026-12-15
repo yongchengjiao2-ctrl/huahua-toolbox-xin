@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
+
 	"testing"
 )
 
@@ -39,7 +39,7 @@ func TestMusicLibrary(t *testing.T) {
 	}
 	p, _ := e.CreateProject("配乐", "16:9")
 	m, err := e.Music.Import(context.Background(), p.ID, Actor{Kind: "ui"}, r.Items[0].ID)
-	if err != nil || m.Kind != "audio" || m.DurationUs < 19*Second || !strings.Contains(m.Path, "music-cache") {
+	if err != nil || m.Kind != "audio" || m.DurationUs < 19*Second || filepath.Dir(m.Path) != filepath.Join(e.ProjectDir(p.ID), "audio") {
 		t.Fatalf("导入: %v %+v", err, m)
 	}
 

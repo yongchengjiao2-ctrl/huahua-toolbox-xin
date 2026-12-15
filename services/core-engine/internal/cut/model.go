@@ -63,10 +63,11 @@ type Media struct {
 }
 
 type Track struct {
-	ID   string    `json:"id"`
-	Kind TrackKind `json:"kind"`
-	Name string    `json:"name"`
-	Main bool      `json:"main,omitempty"`
+	AudioRole string    `json:"audioRole,omitempty"` // sfx | music | dialogue | ambience，旧轨留空
+	ID        string    `json:"id"`
+	Kind      TrackKind `json:"kind"`
+	Name      string    `json:"name"`
+	Main      bool      `json:"main,omitempty"`
 	// Free：主轨关掉磁吸。片段之间可以留空，不再自动首尾相接（只对主轨有意义）
 	Free   bool    `json:"free,omitempty"`
 	Muted  bool    `json:"muted,omitempty"`
@@ -174,6 +175,7 @@ type Keyframe struct {
 
 // Clip 是时间线上的一个片段。视频 / 音频片段引用素材，文本片段自带内容。
 type Clip struct {
+	SFXMeta    *SFXMeta    `json:"sfxMeta,omitempty"`
 	ID         string      `json:"id"`
 	MediaID    string      `json:"mediaId,omitempty"`
 	Kind       string      `json:"kind"` // video | image | audio | text | caption | solid

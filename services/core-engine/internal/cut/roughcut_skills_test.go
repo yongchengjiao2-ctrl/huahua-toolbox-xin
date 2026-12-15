@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +127,14 @@ func TestRoughcutSkills(t *testing.T) {
 			`{"word":"剪辑","start":1.6,"end":2.2},{"word":"Hello","start":4.2,"end":4.6},{"word":"world","start":4.6,"end":5.0}]}`
 		script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do if [ \"$1\" = --out ]; then out=$2; fi; shift; done\n" +
 			"cat > \"$out\" <<'J'\n" + words + "\nJ\necho '{\"ok\":true}'\n"
+		if runtime.GOOS == "windows" {
+			fake = filepath.Join(dir, "fakepy.cmd")
+			// Avoid shell codepage conversions for the UTF-8 fixture.
+			if err := os.WriteFile(filepath.Join(dir, "words.json"), []byte(words), 0600); err != nil {
+				t.Fatal(err)
+			}
+			script = "@echo off\r\n:args\r\nif \"%~1\"==\"\" exit /b 2\r\nif \"%~1\"==\"--out\" goto save\r\nshift\r\ngoto args\r\n:save\r\ncopy /y \"%~dp0words.json\" \"%~2\" >nul || exit /b 1\r\necho {\"ok\":true}\r\n"
+		}
 		if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}

@@ -26,6 +26,8 @@ import (
 // vision 画面理解 / asr 识别字幕 / tts 配音 / cover AI 图片；值是上游模型名，配音可写「模型:音色」。
 // 录进去的服务 ID 是 test.<能力>，测试期间 0 积分；正式版在后台「AI 路由」里配同样的东西再定价。
 // 文件里删掉的能力，下次启动时也会从网关里删掉（只动 test.* 开头的）。
+// SFX uses sfx.text, sfx.video and sfx.separate as distinct services.
+// Each requires a positive prices entry in points per output track-minute.
 type myAPIFile struct {
 	Providers []struct {
 		Name     string            `json:"name"`
@@ -38,14 +40,17 @@ type myAPIFile struct {
 }
 
 var capKinds = map[string]struct{ kind, unit, name string }{
-	"agent":     {cutgw.KindChat, cutgw.UnitCall, "花花大脑"},
-	"copywrite": {cutgw.KindChat, cutgw.UnitCall, "文案"},
-	"title":     {cutgw.KindChat, cutgw.UnitCall, "标题"},
-	"translate": {cutgw.KindChat, cutgw.UnitKChars, "翻译"},
-	"vision":    {cutgw.KindChat, cutgw.UnitImage, "画面理解"},
-	"asr":       {cutgw.KindTranscription, cutgw.UnitMinute, "识别字幕"},
-	"tts":       {cutgw.KindSpeech, cutgw.UnitKChars, "配音"},
-	"cover":     {cutgw.KindImage, cutgw.UnitImage, "AI 图片"},
+	"sfx.text":     {cutgw.KindSFX, cutgw.UnitMinute, "文字音效"},
+	"sfx.video":    {cutgw.KindSFX, cutgw.UnitMinute, "视频拟音"},
+	"sfx.separate": {cutgw.KindSFX, cutgw.UnitMinute, "音效分轨"},
+	"agent":        {cutgw.KindChat, cutgw.UnitCall, "花花大脑"},
+	"copywrite":    {cutgw.KindChat, cutgw.UnitCall, "文案"},
+	"title":        {cutgw.KindChat, cutgw.UnitCall, "标题"},
+	"translate":    {cutgw.KindChat, cutgw.UnitKChars, "翻译"},
+	"vision":       {cutgw.KindChat, cutgw.UnitImage, "画面理解"},
+	"asr":          {cutgw.KindTranscription, cutgw.UnitMinute, "识别字幕"},
+	"tts":          {cutgw.KindSpeech, cutgw.UnitKChars, "配音"},
+	"cover":        {cutgw.KindImage, cutgw.UnitImage, "AI 图片"},
 }
 
 func loadMyAPI(gw *cutgw.Gateway, path string) error {
@@ -73,7 +78,7 @@ func loadMyAPI(gw *cutgw.Gateway, path string) error {
 			model = strings.TrimSpace(model)
 			if !ok || model == "" {
 				if !ok {
-					log.Printf("跳过未知能力 %q（可用：agent copywrite title translate vision asr tts cover）", cp)
+					log.Printf("跳过未知能力 %q（可用：agent copywrite title translate vision asr tts cover sfx.text sfx.video sfx.separate）", cp)
 				}
 				continue
 			}
@@ -88,10 +93,15 @@ func loadMyAPI(gw *cutgw.Gateway, path string) error {
 				log.Printf("能力 %s 在多个 provider 里都写了，用第一个", cp)
 				continue
 			}
+			capability, mode := cp, ""
+			if meta.kind == cutgw.KindSFX {
+				capability = "sfx"
+				mode = strings.TrimPrefix(cp, "sfx.")
+			}
 			_, err := gw.Store().Upsert(cutgw.Route{
-				ID: id, Name: meta.name + "（" + defaultName(pv.Name) + "）", Capability: cp, Kind: meta.kind,
+				ID: id, Name: meta.name + "（" + defaultName(pv.Name) + "）", Capability: capability, Mode: mode, Kind: meta.kind,
 				BaseURL: pv.BaseURL, APIKey: key, Model: model, Voice: voice,
-				Price: pv.Prices[cp], Unit: meta.unit, Tags: []string{"测试"}, Enabled: true, Default: true,
+				Price: pv.Prices[cp], Unit: meta.unit, Tags: []string{"测试"}, Enabled: true, Default: mode == "" || mode == "text",
 			})
 			if err != nil {
 				return fmt.Errorf("%s / %s：%v", pv.Name, cp, err)

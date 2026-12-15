@@ -29,13 +29,15 @@ import (
 // AI（对话改片、MCP）通过 search_music / import_music 两个工具用同一套搜索和导入。
 
 type MusicItem struct {
-	ID          string  `json:"id"`
-	Name        string  `json:"name"`
-	Kind        string  `json:"kind"` // 音乐 | 音效 | 待识别
-	Category    string  `json:"category,omitempty"`
-	DurationSec float64 `json:"durationSec"`
-	BPM         int     `json:"bpm,omitempty"`
-	Source      string  `json:"source"` // library | lx
+	Tags        []string `json:"tags,omitempty"`
+	SyncUs      int64    `json:"syncUs,omitempty"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Kind        string   `json:"kind"` // 音乐 | 音效 | 待识别
+	Category    string   `json:"category,omitempty"`
+	DurationSec float64  `json:"durationSec"`
+	BPM         int      `json:"bpm,omitempty"`
+	Source      string   `json:"source"` // library | lx
 }
 
 type MusicPage struct {
@@ -46,15 +48,18 @@ type MusicPage struct {
 }
 
 type MusicLib struct {
-	e       *Engine
-	once    sync.Once
-	lib     *creation.Service
-	libErr  error
-	eco     *ecosystem.Service
-	mu      sync.Mutex
-	lx      map[string]string // id → 洛雪下载的本机文件
-	lxScan  time.Time
-	lxItems []MusicItem
+	e         *Engine
+	teamNotes map[string]sfxNote
+	tagsMu    sync.Mutex
+	notes     map[string]sfxNote
+	once      sync.Once
+	lib       *creation.Service
+	libErr    error
+	eco       *ecosystem.Service
+	mu        sync.Mutex
+	lx        map[string]string // id → 洛雪下载的本机文件
+	lxScan    time.Time
+	lxItems   []MusicItem
 }
 
 func newMusicLib(e *Engine) *MusicLib { return &MusicLib{e: e, lx: map[string]string{}} }
@@ -90,7 +95,7 @@ func toolboxAudioIndex() string {
 // Search 在音乐音效库 / 洛雪下载里搜。kind：音乐 | 音效 | lx（洛雪下载）| 空 = 库里全部。
 func (m *MusicLib) Search(query, kind string, page, size int) MusicPage {
 	m.init()
-	if page < 1 {
+	if page < 1 || page > 10000000 {
 		page = 1
 	}
 	if size <= 0 || size > 100 {
@@ -123,9 +128,20 @@ func (m *MusicLib) Search(query, kind string, page, size int) MusicPage {
 	if kind == "音乐" || kind == "音效" {
 		k = kind
 	}
-	pg := m.lib.QueryAudioLibraryPaged(creation.AudioQueryOptions{Query: query, Kind: k, Page: page, PageSize: size})
+	opts := creation.AudioQueryOptions{Query: query, Kind: k, Page: page, PageSize: size}
+	var notes map[string]sfxNote
+	if k == "音效" {
+		notes, _ = m.sfxNotes()
+		opts.Query = ""
+		opts.Match = sfxMatch(query, notes)
+	}
+	pg := m.lib.QueryAudioLibraryPaged(opts)
 	for _, it := range pg.Items {
-		out.Items = append(out.Items, MusicItem{ID: it.ID, Name: it.Name, Kind: it.Kind, Category: it.Category, DurationSec: it.DurationSeconds, BPM: it.BPM, Source: "library"})
+		note, edited := notes[sfxNoteKey(&it)]
+		if k == "音效" && !edited {
+			note.Tags = autoSFXTags(it.Name + " " + it.Category)
+		}
+		out.Items = append(out.Items, MusicItem{Tags: note.Tags, SyncUs: note.SyncUs, ID: it.ID, Name: it.Name, Kind: it.Kind, Category: it.Category, DurationSec: it.DurationSeconds, BPM: it.BPM, Source: "library"})
 	}
 	out.Total = pg.Total
 	out.Meta = pg.Meta

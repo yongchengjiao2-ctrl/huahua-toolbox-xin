@@ -38,6 +38,7 @@ import (
 const Prefix = "/api/v1/cut"
 
 type RouteOptions struct {
+	AllowMockSFX bool
 	// ResolveUser 从请求里认出登录用户（JWT）；admin 决定能否改后台路由。
 	ResolveUser func(r *http.Request) (userID string, admin bool, ok bool)
 	Billing     Billing
@@ -45,6 +46,7 @@ type RouteOptions struct {
 }
 
 type Gateway struct {
+	sfx    sfxQueue
 	store  *Store
 	opt    RouteOptions
 	client *http.Client
@@ -96,6 +98,7 @@ func New(store *Store, opt RouteOptions) *Gateway {
 	if c == nil {
 		c = &http.Client{Timeout: 10 * time.Minute}
 	}
+	store.rejectMockSFX.Store(!opt.AllowMockSFX)
 	return &Gateway{store: store, opt: opt, client: c}
 }
 
@@ -125,6 +128,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	team := strings.TrimSpace(r.Header.Get("X-Huahua-Team-Id"))
 	switch p = strings.TrimPrefix(p, "/v1"); {
+	case strings.HasPrefix(p, "/sfx/"):
+		g.serveSFX(w, r, p, uid, team)
 	case p == "/models" && r.Method == http.MethodGet:
 		g.models(w)
 	case p == "/balance" && r.Method == http.MethodGet:
@@ -629,11 +634,11 @@ func (g *Gateway) transcribe(w http.ResponseWriter, r *http.Request, uid, team s
 func (g *Gateway) models(w http.ResponseWriter) {
 	data := []map[string]any{}
 	for _, rt := range g.store.Routes() {
-		if !rt.Enabled {
+		if !rt.Enabled || rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {
 			continue
 		}
 		data = append(data, map[string]any{"id": rt.ID, "object": "model", "owned_by": "huahua", "name": rt.Name,
-			"kind": rt.Kind, "capability": rt.Capability, "price": rt.Price, "unit": rt.Unit})
+			"kind": rt.Kind, "mode": rt.Mode, "capability": rt.Capability, "price": rt.Price, "unit": rt.Unit})
 	}
 	writeJSON(w, 200, map[string]any{"object": "list", "data": data})
 }
@@ -644,6 +649,7 @@ type capMeta struct{ ID, Name, Icon, Group, Kind string }
 var capMetas = []capMeta{
 	{"copywrite", "文案", "pen-line", "agent", KindChat},
 	{"title", "标题", "heading", "agent", KindChat},
+	{"sfx", "音效", "audio-lines", "voice", KindSFX},
 	{"tts", "配音", "mic", "voice", KindSpeech},
 	{"asr", "识别字幕", "captions", "caption", KindTranscription},
 	{"translate", "字幕翻译", "languages", "caption", KindChat},
@@ -654,6 +660,8 @@ var capMetas = []capMeta{
 
 func defaultCap(kind string) string {
 	switch kind {
+	case KindSFX:
+		return "sfx"
 	case KindSpeech:
 		return "tts"
 	case KindTranscription:
@@ -674,10 +682,14 @@ func (g *Gateway) Catalog() map[string]any {
 		if !rt.Enabled {
 			continue
 		}
+		if rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {
+			continue
+		}
 		cp := defaultStr(rt.Capability, defaultCap(rt.Kind))
+		fmt.Fprint(h, rt.Mode)
 		fmt.Fprintf(h, "%s|%s|%v|%s|%v;", rt.ID, rt.Name, rt.Price, rt.Unit, rt.Default)
 		byCap[cp] = append(byCap[cp], map[string]any{"id": rt.ID, "name": rt.Name, "tags": rt.Tags, "price": rt.Price,
-			"unit": rt.Unit, "available": true, "default": rt.Default, "kind": rt.Kind})
+			"unit": rt.Unit, "available": true, "default": rt.Default, "kind": rt.Kind, "mode": rt.Mode})
 	}
 	seen := map[string]bool{}
 	for _, m := range capMetas {
@@ -704,12 +716,18 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		return
 	}
 	switch {
+	case strings.HasPrefix(p, "/sfx/"):
+		g.adminSFX(w, r, p)
 	case p == "/routes" && r.Method == http.MethodGet:
 		writeJSON(w, 200, map[string]any{"routes": g.store.Routes()})
 	case p == "/routes" && (r.Method == http.MethodPut || r.Method == http.MethodPost):
 		var in Route
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
 			apiError(w, 400, "invalid_json", "请求 JSON 无效")
+			return
+		}
+		if in.Kind == KindSFX && !g.opt.AllowMockSFX && strings.TrimRight(strings.TrimSpace(in.BaseURL), "/") == mockURL {
+			apiError(w, 400, "invalid_route", "生产网关禁用模拟音效")
 			return
 		}
 		out, err := g.store.Upsert(in)

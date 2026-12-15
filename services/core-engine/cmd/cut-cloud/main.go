@@ -68,7 +68,11 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
-	gw, err := cutgw.Mount(mux, *data, authSvc, mem)
+	mount := cutgw.Mount
+	if *mock {
+		mount = cutgw.MountDevelopment
+	}
+	gw, err := mount(mux, *data, authSvc, mem)
 	must(err)
 
 	mux.HandleFunc("POST /api/v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +98,10 @@ func main() {
 	if *mock {
 		base := "http://" + *addr + "/mock/v1"
 		mountMock(mux)
+		for i, mode := range []string{"text", "video", "separate"} {
+			_, err := gw.Store().Upsert(cutgw.Route{ID: "sfx." + mode + ".v1", Name: []string{"文字音效", "视频拟音", "音效分轨"}[i] + "（模拟）", Kind: cutgw.KindSFX, Mode: mode, BaseURL: "https://mock.invalid", APIKey: "mock", Model: "mock-sfx", Price: float64(i + 1), Enabled: true, Default: i == 0})
+			must(err)
+		}
 		for _, rt := range []cutgw.Route{
 			{ID: "copy.std", Name: "爆款文案", Capability: "copywrite", Kind: cutgw.KindChat, Model: "mock-chat", Price: 0.5, Unit: cutgw.UnitCall, Tags: []string{"推荐"}, Default: true},
 			{ID: "title.std", Name: "标题生成", Capability: "title", Kind: cutgw.KindChat, Model: "mock-chat", Price: 0.2, Unit: cutgw.UnitCall, Default: true},

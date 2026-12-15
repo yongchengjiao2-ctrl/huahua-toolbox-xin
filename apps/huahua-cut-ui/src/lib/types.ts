@@ -44,7 +44,7 @@ export interface Clip {
   crop?: Crop | null; blend?: string; background?: Background | null; anim?: ClipAnim | null;
   denoise?: boolean; enhance?: boolean; voice?: string;
 }
-export interface Track { id: string; kind: TrackKind; name: string; main?: boolean; /** 主轨关掉磁吸：片段之间可以留空 */ free?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; clips: Clip[] }
+export interface Track { audioRole?:string; id: string; kind: TrackKind; name: string; main?: boolean; /** 主轨关掉磁吸：片段之间可以留空 */ free?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; clips: Clip[] }
 export interface Marker { id: string; atUs: number; label?: string; color?: string }
 export interface Project {
   id: string; name: string; ratio: string; width: number; height: number; fps: number; cover?: string; rev: number;
@@ -190,5 +190,5 @@ export interface Storyboard {
 }
 
 /* ---------- 音乐音效（工具箱音乐音效库 + 洛雪音乐） ---------- */
-export interface MusicItem { id: string; name: string; kind: string; category?: string; durationSec: number; bpm?: number; source: "library" | "lx" }
+export interface MusicItem { tags?:string[]; syncUs?:number; id: string; name: string; kind: string; category?: string; durationSec: number; bpm?: number; source: "library" | "lx" }
 export interface MusicPage { items: MusicItem[] | null; total: number; page: number; meta: Record<string, any> }

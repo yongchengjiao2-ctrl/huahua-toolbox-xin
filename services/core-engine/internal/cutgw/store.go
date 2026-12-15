@@ -16,10 +16,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
-// 接口种类，对应 OpenAI 的四个端点。
+// 接口种类，包含独立的音效任务接口。
 const (
+	KindSFX           = "sfx"
 	KindChat          = "chat"          // /v1/chat/completions
 	KindImage         = "image"         // /v1/images/generations
 	KindSpeech        = "speech"        // /v1/audio/speech
@@ -44,6 +46,7 @@ type Route struct {
 	APIKey     string   `json:"apiKey,omitempty"`
 	HasKey     bool     `json:"hasKey,omitempty"`
 	Model      string   `json:"model"` // 上游真实模型名
+	Mode       string   `json:"mode,omitempty"`
 	Voice      string   `json:"voice,omitempty"`
 	Price      float64  `json:"price"` // 积分 / 单位
 	Unit       string   `json:"unit"`
@@ -57,10 +60,11 @@ func (r Route) priceMicros() int64 { return int64(r.Price*float64(Scale) + 0.5) 
 
 // Store 把路由存在 dataDir/cut-gateway/routes.json，Key 用 AES-GCM 加密保存，不会再返回给任何人。
 type Store struct {
-	mu     sync.RWMutex
-	path   string
-	aead   cipher.AEAD
-	routes []Route
+	rejectMockSFX atomic.Bool
+	mu            sync.RWMutex
+	path          string
+	aead          cipher.AEAD
+	routes        []Route
 }
 
 // NewStore：masterKey 为空时在同目录生成一个只属于本机的密钥文件。
@@ -157,12 +161,12 @@ func (s *Store) Resolve(kind, model string) (Route, string, error) {
 		if r.Kind != kind || !r.Enabled {
 			continue
 		}
-		if model != "" && (r.ID == model || r.Model == model) {
+		if model != "" && (r.ID == model || (kind != KindSFX && r.Model == model)) {
 			hit = r
 			break
 		}
 	}
-	if hit == nil && model == "" {
+	if hit == nil && model == "" && kind != KindSFX {
 		for i := range s.routes {
 			r := &s.routes[i]
 			// 不指定服务时不落到「画面理解」「对话改片」上（它们单独计价，只给对应的请求用）
@@ -189,7 +193,7 @@ func (s *Store) Resolve(kind, model string) (Route, string, error) {
 }
 
 func validKind(k string) bool {
-	return k == KindChat || k == KindImage || k == KindSpeech || k == KindTranscription
+	return k == KindSFX || k == KindChat || k == KindImage || k == KindSpeech || k == KindTranscription
 }
 
 // Upsert 新增或修改一条；APIKey 留空表示保留原来的 Key。
@@ -199,13 +203,26 @@ func (s *Store) Upsert(in Route) (Route, error) {
 		return Route{}, errors.New("ID 只能是字母数字和 . - _")
 	}
 	if !validKind(in.Kind) {
-		return Route{}, errors.New("kind 必须是 chat / image / speech / transcription")
+		return Route{}, errors.New("kind 必须是 chat / image / speech / transcription / sfx")
 	}
 	u, err := url.Parse(strings.TrimSpace(in.BaseURL))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return Route{}, errors.New("baseUrl 必须是 http(s) 地址")
 	}
 	in.BaseURL = strings.TrimRight(u.String(), "/")
+	if in.Kind == KindSFX {
+		if in.Capability == "" {
+			in.Capability = "sfx"
+		}
+		if in.Unit == "" {
+			in.Unit = UnitMinute
+		}
+		if !validSFXRoute(in) || in.BaseURL == mockURL && s.rejectMockSFX.Load() {
+			return Route{}, errors.New("音效需配置 HTTPS、模型、模式 text/video/separate 和正数分钟单价")
+		}
+	} else if in.Capability == "sfx" {
+		return Route{}, errors.New("音效需要 sfx 类型")
+	}
 	if in.Price < 0 {
 		return Route{}, errors.New("价格不能为负")
 	}
@@ -228,10 +245,16 @@ func (s *Store) Upsert(in Route) (Route, error) {
 			idx = i
 		}
 	}
+	if in.APIKey == "" && idx >= 0 && s.routes[idx].Kind == KindSFX && in.Kind != KindSFX {
+		return Route{}, errors.New("不能跨类型沿用音效密钥")
+	}
 	if in.APIKey == "" && idx >= 0 {
 		in.APIKey = s.routes[idx].APIKey
 	} else {
 		in.APIKey = s.seal(strings.TrimSpace(in.APIKey))
+	}
+	if in.Kind == KindSFX && in.Enabled && in.APIKey == "" {
+		return Route{}, errors.New("音效缺少密钥")
 	}
 	in.HasKey = false
 	if in.Default {

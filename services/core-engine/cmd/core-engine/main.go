@@ -28,6 +28,7 @@ import (
 	"huahua-toolbox/core-engine/internal/chat"
 	"huahua-toolbox/core-engine/internal/collab"
 	"huahua-toolbox/core-engine/internal/creation"
+	"huahua-toolbox/core-engine/internal/cutgw"
 	"huahua-toolbox/core-engine/internal/dramaintel"
 	"huahua-toolbox/core-engine/internal/ecosystem"
 	"huahua-toolbox/core-engine/internal/editing"
@@ -74,6 +75,7 @@ type AppConfig struct {
 }
 
 type AppComponents struct {
+	CutGateway     *cutgw.Gateway
 	Handler        http.Handler
 	Auth           *auth.Service
 	Membership     *membership.Engine
@@ -108,6 +110,9 @@ type AppComponents struct {
 func (a *AppComponents) Shutdown() {
 	if a == nil {
 		return
+	}
+	if a.CutGateway != nil {
+		_ = a.CutGateway.Close()
 	}
 	if a.Updater != nil {
 		a.Updater.CancelDownload()
@@ -3616,8 +3621,21 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		})
 	}
 
+	// Production is opt-in. The desktop shell must never host the paid gateway.
+	var cutGateway *cutgw.Gateway
+	if mode == "server" && os.Getenv("HUAHUA_CUT_GATEWAY") == "1" {
+		if strings.TrimSpace(os.Getenv("HUAHUA_MASTER_KEY")) == "" {
+			return nil, fmt.Errorf("cut gateway requires HUAHUA_MASTER_KEY")
+		}
+		mounted, mountErr := cutgw.Mount(mux, cfg.DataDir, authSvc, memberEngine)
+		if mountErr != nil {
+			return nil, fmt.Errorf("cut gateway: %w", mountErr)
+		}
+		cutGateway = mounted
+	}
 	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, teamOperatorMiddleware(teamSvc, mode, mux))))
 	return &AppComponents{
+		CutGateway:     cutGateway,
 		Handler:        guarded,
 		Auth:           authSvc,
 		Membership:     memberEngine,
@@ -3733,6 +3751,9 @@ func resolveLocalInstallerPath() string {
 }
 
 func isPublicRoute(path string) bool {
+	if path == "/api/v1/cut/ai/catalog" && os.Getenv("HUAHUA_CUT_GATEWAY") == "1" {
+		return true
+	}
 	switch path {
 	case "/api/v1/health", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/admin-setup", "/api/v1/auth/external-login",
 		"/api/v1/payment/qr",

@@ -17,6 +17,7 @@ import (
 // AIService 是前端能看到的全部信息：没有厂商、Base URL、Key、模型串。
 // 服务 → 真实渠道 的映射、上下架、价格都在后端（站长后台）控制。
 type AIService struct {
+	Mode      string   `json:"mode,omitempty"`
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
 	Tags      []string `json:"tags,omitempty"` // 推荐 / 快 / 省 / 高清 / 本地
@@ -208,7 +209,7 @@ func (h *AIHub) fetchCloud() (*AICatalog, error) {
 // hasRunner：引擎里有对应实现的云端能力（后台多配了别的也不显示，免得出现点了没反应的卡片）
 func hasRunner(capID string) bool {
 	switch capID {
-	case "agent", "copywrite", "title", "tts", "asr", "translate", "cover", "vision":
+	case "agent", "copywrite", "title", "tts", "asr", "translate", "cover", "vision", "sfx":
 		return true
 	}
 	return false
@@ -286,7 +287,7 @@ func (h *AIHub) decorate(c *AICatalog) *AICatalog {
 				}
 			case s.Cloud:
 				_, ok := h.cloudRun[capID]
-				ok = ok || capID == "agent" // 对话改片不走任务，由剪辑台的对话面板调用
+				ok = ok || capID == "sfx" || capID == "agent" // 对话改片不走任务，由剪辑台的对话面板调用
 				s.Available = logged && ok
 				switch {
 				case !ok:
@@ -327,6 +328,9 @@ func (h *AIHub) findService(capID, svcID string) (*AIService, error) {
 
 // StartTask 创建任务：本机服务直接执行；云端服务经网关按次扣积分生成，结果直接放进时间线（可撤销、可改、可重新生成）。
 func (h *AIHub) StartTask(projectID, capID, svcID string, input json.RawMessage) (*AITask, error) {
+	if capID == "sfx" {
+		return nil, errors.New("请通过音效面板确认报价后生成")
+	}
 	svc, err := h.findService(capID, svcID)
 	if err != nil {
 		return nil, err

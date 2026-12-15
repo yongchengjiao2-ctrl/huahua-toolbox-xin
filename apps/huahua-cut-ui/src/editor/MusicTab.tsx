@@ -1,3 +1,5 @@
+import { SfxPicker } from "./SfxPicker";
+import { SfxStudio } from "./SfxStudio";
 import { ExternalLink, Loader2, Music, Pause, Play, Plus, RefreshCw, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
@@ -18,6 +20,17 @@ const mmss = (s: number) => (s > 0 ? `${Math.floor(s / 60)}:${String(Math.round(
 /** 音乐音效：花花工具箱的音乐音效库 + 洛雪音乐下载的歌。试听、加到播放头位置 */
 export function MusicTab() {
   const [kind, setKind] = useState<Kind>("音乐");
+  return (
+    <div className="music-tab">
+      <div className="seg" style={{ marginBottom: 8 }}>
+        {KINDS.map((k) => <button key={k.id} className={kind === k.id ? "on" : ""} onClick={() => setKind(k.id)}>{k.name}</button>)}
+      </div>
+      {kind === "音效" ? <><SfxPicker /><SfxStudio /></> : <MusicLibrary key={kind} kind={kind} />}
+    </div>
+  );
+}
+
+function MusicLibrary({ kind }: { kind: Exclude<Kind, "音效"> }) {
   const [q, setQ] = useState("");
   const [items, setItems] = useState<MusicItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -48,7 +61,7 @@ export function MusicTab() {
 
   useEffect(() => {
     const id = window.setTimeout(() => load(1), q ? 250 : 0);
-    return () => window.clearTimeout(id);
+    return () => { ++seq.current; window.clearTimeout(id); };
   }, [q, kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 从洛雪音乐切回来时刷新下载列表
@@ -84,13 +97,13 @@ export function MusicTab() {
     setAdding(it.id);
     try {
       const m = await api.musicImport(p.id, it.id);
-      const tname = it.kind === "音效" ? "音效" : "音乐";
+      const tname = "音乐";
       let track = p.tracks.find((t) => t.kind === "audio" && t.name === tname && !t.locked);
       if (!track) {
         await st.apply([{ type: "add_track", args: { kind: "audio", name: tname } }], `新建${tname}轨`);
         track = useCut.getState().project?.tracks.find((t) => t.kind === "audio" && t.name === tname);
       }
-      await st.apply([{ type: "add_clip", args: { mediaId: m.id, trackId: track?.id, startUs: Math.round(st.playheadUs) } }], it.kind === "音效" ? "加音效" : "加音乐");
+      await st.apply([{ type: "add_clip", args: { mediaId: m.id, trackId: track?.id, startUs: Math.round(st.playheadUs) } }], "加音乐");
     } catch (err: any) {
       st.toast(err.message || String(err), "err");
     } finally {
@@ -100,10 +113,7 @@ export function MusicTab() {
 
   const libMissing = kind !== "lx" && !loading && total === 0 && !q && (meta.error || meta.total === 0 || meta.count === 0 || meta.loadedFrom === "");
   return (
-    <div className="music-tab">
-      <div className="seg" style={{ marginBottom: 8 }}>
-        {KINDS.map((k) => <button key={k.id} className={kind === k.id ? "on" : ""} onClick={() => setKind(k.id)}>{k.name}</button>)}
-      </div>
+    <div>
       <div className="num music-search">
         <Search size={13} />
         <input placeholder={kind === "lx" ? "搜洛雪里下载的歌" : `搜${kind}：名字、风格、情绪`} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -146,4 +156,3 @@ export function MusicTab() {
     </div>
   );
 }
-

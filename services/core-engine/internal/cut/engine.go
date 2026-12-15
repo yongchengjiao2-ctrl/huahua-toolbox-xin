@@ -353,8 +353,27 @@ func (e *Engine) resolveID(id string) string {
 
 // Do 原子地执行一组操作：任何一步失败则整组回滚。成功后作为一个撤销步骤入栈并广播。
 func (e *Engine) Do(projectID string, actor Actor, label string, ops []Op) (*Project, []*OpResult, error) {
+	return e.DoExpected(projectID, actor, label, ops, nil)
+}
+
+type RevisionConflict struct{ Rev int64 }
+
+func (c *RevisionConflict) Error() string {
+	return fmt.Sprintf("工程已更新，当前版本 %d", c.Rev)
+}
+
+// DoExpected 在同一把锁内检查版本并提交，nil 保留旧调用行为。
+func (e *Engine) DoExpected(projectID string, actor Actor, label string, ops []Op, expectedRev *int64) (*Project, []*OpResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if expectedRev != nil {
+		if projectID == "" {
+			return nil, nil, errors.New("版本校验需要明确的工程 ID")
+		}
+		if p := e.projects[projectID]; p != nil && p.Rev != *expectedRev {
+			return nil, nil, &RevisionConflict{Rev: p.Rev}
+		}
+	}
 	return e.doLocked(projectID, actor, label, ops, true)
 }
 
@@ -370,24 +389,33 @@ func (e *Engine) doLocked(projectID string, actor Actor, label string, ops []Op,
 	before := snapshot(p)
 	work := restore(before)
 	results := make([]*OpResult, 0, len(ops))
+	seen := make(map[string]bool)
 	for i, op := range ops {
 		r, err := Apply(work, op)
 		if err != nil {
 			return nil, nil, fmt.Errorf("第 %d 步 %s 失败: %w", i+1, op.Type, err)
 		}
+		if op.Type == "place_sfx" {
+			_, _, c := work.FindClip(r.ClipIDs[0])
+			id := c.SFXMeta.EventID
+			if id != "" && seen[id] {
+				return nil, nil, fmt.Errorf("第 %d 步音效事件重复: %s", i+1, id)
+			}
+			seen[id] = true
+		}
 		results = append(results, r)
 	}
 	work.Rev = p.Rev + 1
 	work.UpdatedAt = time.Now()
+	if err := e.saveLocked(work); err != nil {
+		return nil, nil, err
+	}
 	e.projects[projectID] = work
 	if pushHistory {
 		if label == "" {
 			label = ops[0].Type
 		}
 		e.histFor(projectID).pushUndo(before, label, "")
-	}
-	if err := e.saveLocked(work); err != nil {
-		return nil, nil, err
 	}
 	e.Hub.Publish(Event{Type: "project.changed", ProjectID: projectID, Rev: work.Rev, Actor: &actor, Label: label, Ops: ops, Results: results})
 	return cloneProject(work), results, nil
@@ -499,6 +527,11 @@ func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media, folders
 	p, ok := e.projects[projectID]
 	if !ok {
 		return nil, errors.New("草稿不存在")
+	}
+	for _, m := range items {
+		if err := e.persistMusicCache(projectID, m); err != nil {
+			return nil, fmt.Errorf("保存音乐库素材失败: %w", err)
+		}
 	}
 	for _, m := range items {
 		dup := false

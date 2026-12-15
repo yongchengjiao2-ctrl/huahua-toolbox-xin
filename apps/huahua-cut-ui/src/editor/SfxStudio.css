@@ -1,0 +1,26 @@
+.sfx-studio {
+  margin: 10px 0;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r);
+  background: var(--panel-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.sfx-studio summary { cursor: pointer; padding: 10px; color: var(--text); background: var(--grad-soft); border-radius: inherit; }
+.sfx-scroll { padding: 0 10px 10px; max-height: 55vh; overflow: auto; overscroll-behavior: contain; }
+.sfx-studio [role=status]:not(:empty) { position: sticky; top: 0; padding: 8px; background: var(--bg); color: var(--amber); z-index: 1; }
+.sfx-studio fieldset, .sfx-studio section { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin: 0; padding: 10px 0 0; border: none; min-width: 0; }
+.sfx-studio section { border-top: 1px solid var(--line-2); }
+.sfx-studio-line, .sfx-frames { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.sfx-frames img { width: calc(50% - 3px); height: 74px; object-fit: contain; background: var(--bg); }
+.sfx-studio :is(button, input:not([type=checkbox]), select, textarea) {
+  padding: 6px; border: 1px solid var(--line-2); background: var(--bg); border-radius: 7px; min-width: 0; max-width: 100%;
+}
+.sfx-studio textarea { resize: vertical; min-height: 52px; }
+.sfx-studio-line :is(label, input:not([type=checkbox]), select) { flex: 1; min-width: 66px; }
+.sfx-studio label input[type=number] { display: block; width: 100%; margin-top: 4px; }
+.sfx-studio input[type=checkbox] { accent-color: var(--pink); vertical-align: middle; }
+.sfx-studio button { cursor: pointer; background: var(--panel-3); }
+.sfx-studio button:is(:hover, [aria-pressed=true]):enabled { border-color: var(--pink); background: var(--grad-soft); }
+.sfx-studio button:disabled { opacity: .5; cursor: default; }
+.sfx-studio small { color: var(--text-2); font-size: 11px; }

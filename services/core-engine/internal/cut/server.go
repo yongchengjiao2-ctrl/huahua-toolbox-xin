@@ -177,13 +177,19 @@ func (s *Server) Handler() http.Handler {
 	})
 	api("POST /api/cut/projects/{id}/ops", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
-			Label string `json:"label"`
-			Ops   []Op   `json:"ops"`
+			Label       string `json:"label"`
+			Ops         []Op   `json:"ops"`
+			ExpectedRev *int64 `json:"expectedRev"`
 		}
 		if !readJSON(w, r, &a) {
 			return
 		}
-		p, res, err := s.E.Do(r.PathValue("id"), Actor{Kind: "ui"}, a.Label, a.Ops)
+		p, res, err := s.E.DoExpected(r.PathValue("id"), Actor{Kind: "ui"}, a.Label, a.Ops, a.ExpectedRev)
+		var conflict *RevisionConflict
+		if errors.As(err, &conflict) {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "rev": conflict.Rev, "currentRev": conflict.Rev})
+			return
+		}
 		if err != nil {
 			fail(w, 400, err)
 			return
@@ -433,6 +439,8 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	// ---------- 音乐音效（工具箱音乐音效库 + 洛雪音乐） ----------
+	s.registerSFXLibrary(api)
+	s.registerSFXCloud(api)
 	api("GET /api/cut/music", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		page, _ := strconv.Atoi(q.Get("page"))
