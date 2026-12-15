@@ -1,6 +1,7 @@
 # 花花剪辑｜智能音效库与按量生成开发方案
 
-**开发基线**　[claude/huahua-cut-rebuild](https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/tree/claude/huahua-cut-rebuild) · 提交 [c84d831c](https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/commit/c84d831c97b506247f19966bc0c17b3facc4cf0c) · 2026-12-15  
+> 本文保留立项时的设计与初始状态。开发后的实现差异、回归数据及放行结论见[候选版本终审记录](README.md)。
+**开发基线**　[claude/huahua-cut-rebuild](https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/tree/claude/huahua-cut-rebuild) · 提交 [c84d831c](https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/commit/c84d831c97b506247f19966bc0c17b3facc4cf0c) · 2026-12-15
 **用途**　产品评审、开发拆单、接口联调与上线验收。本文依据该提交静态审阅，未执行生产扣费、构建或实机导出。代码链接固定到此提交。下文第 1 节为源码事实，后续新增字段、端点和阈值为设计建议。
 
 ## 结论与首个交付目标

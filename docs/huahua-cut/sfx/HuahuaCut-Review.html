@@ -5,7 +5,7 @@
 <div id="state"></div><progress max="20" value="0"></progress><div id="count"></div></header>
 <nav><button id="save">导出审核记录</button><button id="read">导入记录</button><input type="file" accept=".json" hidden id="file"><button id="print">打印 / 存为 PDF</button><button id="fold">展开全部</button></nav>
 <p id="notice">记录只保存在本机当前浏览器，请定期导出 JSON 备份。审核表不执行发布、不验证签名真伪。</p>
-<p><a href="HuahuaCut-Plan.md">完整计划</a>　·　<a href="HuahuaCut-SFX-Development.md">技术方案</a>　·　通过须填写复核人与证据，依赖未通过时不计入通过数。</p>
+<p><a href="README.md">候选版本终审记录</a>　·　<a href="HuahuaCut-Plan.md">完整计划</a>　·　<a href="HuahuaCut-SFX-Development.md">技术方案</a>　·　通过须填写复核人与证据，依赖未通过时不计入通过数。</p>
 <div id="tasks"></div><section><h2>最终审核 · 全功能版本</h2><p>请引用已完成的外部签署，注明姓名、日期和记录编号。限范围发布须单列审批。变更版本后需重新复核受影响的证据。</p><div id="sign" class="checks"></div>
 <label>阻断缺陷与风险接受<select id="risk"><option>尚未核验</option><option>存在未解决问题</option><option>无 S0/S1，其他风险已处理</option></select></label><label>灰度复审<select id="pilot"><option>未开始</option><option>观察中或样本不足</option><option>未通过</option><option>达到批准的样本及观察期，复审通过</option></select></label><p id="why"></p></section></main>
 <script>
