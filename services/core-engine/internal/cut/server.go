@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -50,7 +51,11 @@ func sameOrigin(r *http.Request) bool {
 	if o == "" {
 		return true
 	}
-	return strings.HasPrefix(o, "http://127.0.0.1") || strings.HasPrefix(o, "http://localhost") || strings.HasPrefix(o, "https://cut.huahua.local")
+	u, err := url.Parse(o)
+	if err != nil || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	return (u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost")) || o == "https://cut.huahua.local"
 }
 
 func (s *Server) Handler() http.Handler {
@@ -197,7 +202,20 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"project": p, "results": res, "history": s.E.HistoryInfo(p.ID)})
 	})
 	api("POST /api/cut/projects/{id}/undo", func(w http.ResponseWriter, r *http.Request) {
-		p, _, err := s.E.Undo(r.PathValue("id"), Actor{Kind: "ui"})
+		var expected []int64
+		if raw := r.URL.Query().Get("rev"); raw != "" {
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				fail(w, 400, err)
+				return
+			}
+			expected = append(expected, n)
+		}
+		p, _, err := s.E.stepHistory(r.PathValue("id"), Actor{Kind: "ui"}, true, expected...)
+		if _, ok := err.(*RevisionConflict); ok {
+			fail(w, 409, err)
+			return
+		}
 		s.replyProject(w, p, err)
 	})
 	api("POST /api/cut/projects/{id}/redo", func(w http.ResponseWriter, r *http.Request) {
@@ -440,6 +458,9 @@ func (s *Server) Handler() http.Handler {
 
 	// ---------- 音乐音效（工具箱音乐音效库 + 洛雪音乐） ----------
 	s.registerSFXLibrary(api)
+	s.registerListener(api)
+	s.registerAutoSound(api)
+	s.registerSoundVision(api)
 	s.registerSFXCloud(api)
 	api("GET /api/cut/music", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

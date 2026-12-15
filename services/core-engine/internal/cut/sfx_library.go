@@ -15,8 +15,9 @@ import (
 )
 
 type sfxNote struct {
-	Tags   []string `json:"tags"`
-	SyncUs int64    `json:"syncUs"`
+	Description string   `json:"description,omitempty"`
+	Tags        []string `json:"tags"`
+	SyncUs      int64    `json:"syncUs"`
 }
 
 // Entries are scoped to the local library. Never modify the toolbox index or send
@@ -103,7 +104,7 @@ func sfxMatch(query string, notes map[string]sfxNote) func(*creation.AudioLibrar
 		}
 		if len(notes) > 0 {
 			if n, ok := notes[sfxNoteKey(it)]; ok {
-				blob += " " + strings.ToLower(strings.Join(n.Tags, " "))
+				blob += " " + strings.ToLower(strings.Join(n.Tags, " ")+" "+n.Description)
 			}
 		}
 		for _, t := range terms {
@@ -170,6 +171,11 @@ func (m *MusicLib) sfxNotes() (map[string]sfxNote, error) {
 	return both, nil
 }
 func (m *MusicLib) setNote(id string, n sfxNote) error {
+	noteLock.Lock()
+	defer noteLock.Unlock()
+	return m.updateNote(id, n, true)
+}
+func (m *MusicLib) updateNote(id string, n sfxNote, preserveDescription bool) error {
 	m.init()
 	if m.lib == nil || id == "" || len(n.Tags) > 24 || n.SyncUs < 0 {
 		return errors.New("音效标注无效")
@@ -202,6 +208,9 @@ func (m *MusicLib) setNote(id string, n sfxNote) error {
 	next := make(map[string]sfxNote, len(m.notes)+1)
 	for key, v := range m.notes {
 		next[key] = v
+	}
+	if preserveDescription {
+		n.Description = next[sfxNoteKey(&pg.Items[0])].Description
 	}
 	next[sfxNoteKey(&pg.Items[0])] = n
 	tmp, err := os.CreateTemp(m.e.DataDir, "sfx-notes-*.tmp")
@@ -309,7 +318,7 @@ func (s *Server) registerSFXLibrary(api func(string, http.HandlerFunc)) {
 		if !readJSON(w, r, &a) {
 			return
 		}
-		err := s.E.Music.setNote(a.ID, sfxNote{a.Tags, a.SyncUs})
+		err := s.E.Music.setNote(a.ID, sfxNote{Tags: a.Tags, SyncUs: a.SyncUs})
 		reply(w, map[string]bool{"ok": err == nil}, err)
 	})
 	api("GET /api/cut/sfx/plan", func(w http.ResponseWriter, r *http.Request) {

@@ -32,7 +32,7 @@ func TestSFXLibraryBeforePagination(t *testing.T) {
 		t.Fatalf("过滤、分页失败 %+v", res)
 	}
 	id := res.Items[0].ID
-	if err := e.Music.setNote(id, sfxNote{[]string{"古宅", "古宅"}, 321000}); err != nil {
+	if err := e.Music.setNote(id, sfxNote{Tags: []string{"古宅", "古宅"}, SyncUs: 321000}); err != nil {
 		t.Fatal(err)
 	}
 	lib := newMusicLib(e)

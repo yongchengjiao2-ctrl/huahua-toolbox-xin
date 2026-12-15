@@ -52,7 +52,7 @@ export const api = {
   deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
   open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),
   ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops, label }),
-  undo: (id: string) => req<ProjectReply>("POST", `/api/cut/projects/${id}/undo`),
+  undo: (id: string, rev?:number) => req<ProjectReply>("POST", `/api/cut/projects/${id}/undo` + (rev == null ? "" : "?rev="+rev)),
   redo: (id: string) => req<ProjectReply>("POST", `/api/cut/projects/${id}/redo`),
   importMedia: (id: string, paths: string[], folder?: string) => req<{ project: Project; imported: unknown[]; failed: { path: string; error: string }[] }>("POST", `/api/cut/projects/${id}/media`, { paths, folder }),
   plans: (projectId: string) => req<{ plans: EditPlan[] }>("GET", `/api/cut/plans?projectId=${encodeURIComponent(projectId)}`),
@@ -75,6 +75,10 @@ export const api = {
   aiRerun: (id: string, input?: AIInput) => req<AITask>("POST", `/api/cut/ai/tasks/${id}/rerun`, { input }),
   aiDismiss: (id: string) => req("DELETE", `/api/cut/ai/tasks/${id}`),
   cloud: () => req<CloudState>("GET", "/api/cut/cloud"),
+  sound: <T>(path:string, body?:unknown) => {
+    if (!path.startsWith("/api/cut/sfx/")) throw Error("无效音效接口");
+    return req<T>(body === undefined ? "GET" : "POST",path,body);
+  },
   sfxOps: (id: string, ops: Op[], label: string, expectedRev: number) => req<ProjectReply & {results: OpResult[]}>("POST", `/api/cut/projects/${encodeURIComponent(id)}/ops`, { ops, label, expectedRev }),
   sfxTags: (id: string, tags: string[], syncUs: number) => req("POST", "/api/cut/sfx/tags", { id, tags, syncUs }),
   sfxQuote: (body: unknown) => req<any>("POST", "/api/cut/sfx/quote", body),

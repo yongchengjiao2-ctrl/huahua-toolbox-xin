@@ -1,3 +1,5 @@
+> 第二轮本机安装及验收请看 [AI 听音与全自动声音设计](Sound-Automation.md)。下文为第一轮历史记录。
+
 # 花花剪辑智能音效 · 开发终审记录
 
 2026-12-16　｜　[代码候选 9505414](https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/commit/9505414483ebe8f64092d52af5e164c1e01b72ef)　｜　claude/huahua-cut-rebuild

@@ -438,7 +438,7 @@ func (e *Engine) Redo(projectID string, actor Actor) (*Project, string, error) {
 	return e.stepHistory(projectID, actor, false)
 }
 
-func (e *Engine) stepHistory(projectID string, actor Actor, undo bool) (*Project, string, error) {
+func (e *Engine) stepHistory(projectID string, actor Actor, undo bool, expected ...int64) (*Project, string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	projectID = e.resolveID(projectID)
@@ -452,6 +452,9 @@ func (e *Engine) stepHistory(projectID string, actor Actor, undo bool) (*Project
 			title = "「" + bp.Title + "」"
 		}
 		return nil, "", fmt.Errorf("AI 正在执行%s，先暂停或停止它再撤销 / 重做", title)
+	}
+	if len(expected) > 0 && p.Rev != expected[0] {
+		return nil, "", &RevisionConflict{Rev: p.Rev}
 	}
 	h := e.histFor(projectID)
 	var target []byte

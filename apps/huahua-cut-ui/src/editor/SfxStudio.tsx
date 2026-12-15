@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, mediaUrl, musicUrl, thumbUrl } from "@/lib/api";
 import { useCut } from "@/lib/store";
-import type { CloudState, MusicItem, Project, Op } from "@/lib/types";
+import type { CloudState, MusicItem, Project, Op, HistoryInfo } from "@/lib/types";
 import { srcAt } from "./anim";
 import "./SfxStudio.css";
+import { SoundAutomation } from "./SoundAutomation";
 
 const labels = { text: "文字生成", video: "视频拟音", separate: "音频分轨" };
 type Mode = keyof typeof labels;
@@ -321,7 +322,22 @@ function Studio({ p, account }: { p: Project; account: string }) {
     }
   }
   const selected = rows.filter(r => r.checked && r.choice);
-  const candidates = orders.flatMap(o => (o.outputs || []).map((out, i) => ({
+  const [woosh, setWoosh] = useState(false);
+  const [localAudio, setLocalAudio] = useState<Order[]>([]);
+  useEffect(() => {
+    setLocalAudio([]);
+    api.sound<{available: boolean}>("/api/cut/sfx/woosh").then(v => setWoosh(v.available)).catch(() => setWoosh(false));
+  }, [pid]);
+  async function makeLocal() {
+    const r = await api.sound<{project: Project; history: HistoryInfo; outputs: Output[]}>("/api/cut/sfx/woosh",
+      {projectId: pid, prompt: prompt.trim(), durationUs});
+    if (current().rev <= r.project.rev) useCut.setState({project:r.project, history:r.history});
+    const id = r.outputs[0].mediaId;
+    setLocalAudio(prev => [{requestId:id, max:0, outputs:r.outputs, targetUs:destination, durationUs,
+      tracks:1, mode:"text" as const, anchor:hash, eventId}, ...prev]);
+    setNotice("已导入工程。下方可试听、勾选并放入时间线。");
+  }
+  const candidates = [...localAudio, ...orders].flatMap(o => (o.outputs || []).map((out, i) => ({
     out, order: relocated[o.requestId] == null ? o : { ...o, anchor: hash, targetUs: relocated[o.requestId], eventId: "" }, id: o.requestId + "-" + i, event: o.eventId || "gen-" + o.requestId + "-" + i
   })));
   const chosen = candidates.filter(c => picked.includes(c.id));
@@ -376,7 +392,22 @@ function Studio({ p, account }: { p: Project; account: string }) {
   function listen(url: string) {
     return <button type="button" onClick={() => preview(url)}>{playing === url ? "停止" : "试听"}</button>;
   }
-  return <details className="sfx-studio" onKeyDown={e => e.stopPropagation()}
+  const studio = useRef<HTMLDetailsElement>(null);
+  return <>
+    <SoundAutomation p={p} current={current} blocked={!!busy} generate={event => {
+      switchMode("text");
+      setPrompt(event.query);
+      setTarget(event.targetUs);
+      setEvent(event.eventId);
+      setLength(String(Math.max(.1, Math.min(60, seconds(event.durationUs || 4 * unit)))));
+      if (studio.current) {
+        studio.current.open = true;
+        studio.current.querySelector(".sfx-scroll")?.scrollTo(0, 0);
+        studio.current.scrollIntoView({ block: "nearest" });
+        studio.current.querySelector("textarea")?.focus();
+      }
+    }} />
+    <details ref={studio} className="sfx-studio" onKeyDown={e => e.stopPropagation()}
     onToggle={e => { if (!e.currentTarget.open) { audio.current?.pause(); setPlaying(""); } }}>
     <summary>音效工作室 · 生成与批量配音效</summary>
     <div className="sfx-scroll">
@@ -404,6 +435,11 @@ function Studio({ p, account }: { p: Project; account: string }) {
           {mode === "video" && <label>时间线起点（秒）<input type="number" min="0" step=".01" value={offset} onChange={e => setOffset(e.target.value)} /></label>}
           <label>时长（秒）<input type="number" min="0" step=".1" value={length} onChange={e => setLength(e.target.value)} /></label>
         </div>
+        {mode === "text" && woosh && <>
+          <button disabled={!hash || !prompt.trim() || !valid(durationUs) || durationUs < 100000 || durationUs > 5 * unit}
+            onClick={() => run("本机 Woosh 正在生成，请稍候…", makeLocal)}>本机 Woosh 生成并导入</button>
+          <small>离线 · 不扣积分 · 0.1–5 秒 · 推荐英文描述 · 开放权重限非商业用途</small>
+        </>}
         <div className="sfx-studio-line">{eventId ? "事件" : "落点"} {seconds(destination)} 秒
           {mode !== "video" && <button onClick={() => { setTarget(Math.round(useCut.getState().playheadUs)); setEvent(""); }}>取播放头</button>}
         </div>
@@ -472,5 +508,5 @@ function Studio({ p, account }: { p: Project; account: string }) {
           onClick={() => run("正在导入并落轨", () => place(true))}>确认批量落轨（{selected.length}）</button>}
       </fieldset>
     </div>
-  </details>;
+  </details></>;
 }
