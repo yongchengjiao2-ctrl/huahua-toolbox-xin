@@ -113,17 +113,68 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 		}
 		set = &in
 	}
-	items := []editSkill{}
+	items := []any{}
+	routes := g.store.Routes()
 	for _, v := range set.Skills {
 		if !admin && !v.Enabled {
 			continue
 		}
 		v.ChannelName = channels[v.ChannelID]
-		items = append(items, v)
+		if admin {
+			items = append(items, v)
+			continue
+		}
+		reason := editReadiness(v, routes, g.opt.Locked || g.opt.Preview)
+		items = append(items, struct {
+			editSkill
+			Ready  bool   `json:"ready"`
+			Reason string `json:"reason"`
+		}{v, reason == "", reason})
 	}
-	result := map[string]any{"skills": items, "billingLocked": true, "rev": set.Rev}
+	result := map[string]any{"skills": items, "billingLocked": g.opt.Locked || g.opt.Preview, "rev": set.Rev}
 	if admin {
 		result["channels"] = channels
 	}
 	writeJSON(w, 200, result)
+}
+
+// The existing gateway selects defaults independently for each stage. Refuse
+// ambiguous catalogs instead of using a different supplier from the Skill.
+func editReadiness(v editSkill, routes []Route, locked bool) string {
+	if locked {
+		return "计费已锁定，未上传素材"
+	}
+	if v.ChannelID == "" {
+		return "请先为 Skill 绑定渠道"
+	}
+	if v.Points == nil {
+		return "成片尚未定价"
+	}
+	var script, vision, asr bool
+	for _, r := range routes {
+		if !r.Enabled || (r.Kind != KindChat && r.Kind != KindTranscription) {
+			continue
+		}
+		if r.ChannelID != v.ChannelID {
+			return "默认模型与所选渠道不一致"
+		}
+		if !r.HasKey {
+			return "渠道未配置凭据"
+		}
+		if r.Kind == KindTranscription {
+			asr = true
+			continue
+		}
+		switch r.Capability {
+		case "vision":
+			vision = true
+		case "agent":
+		default:
+			script = true
+		}
+	}
+	if !asr || !vision || !script {
+		return "缺少语音、视觉或剧本模型"
+	}
+	return ""
 }

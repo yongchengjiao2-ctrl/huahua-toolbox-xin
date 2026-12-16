@@ -44,3 +44,16 @@ func TestEditSkills(t *testing.T) {
 		t.Fatal("orphaned skill")
 	}
 }
+
+func TestEditReadiness(t *testing.T) {
+	n := 2.0
+	v := editSkill{ChannelID: "one", Points: &n}
+	rr := []Route{{Kind: KindChat, ChannelID: "one", Enabled: true, HasKey: true}, {Kind: KindChat, Capability: "vision", ChannelID: "one", Enabled: true, HasKey: true}, {Kind: KindTranscription, ChannelID: "one", Enabled: true, HasKey: true}}
+	if editReadiness(v, rr, true) == "" || editReadiness(v, rr, false) != "" {
+		t.Fatal("lock")
+	}
+	rr[1].ChannelID = "two"
+	if editReadiness(v, rr, false) == "" {
+		t.Fatal("wrong provider")
+	}
+}
