@@ -1,6 +1,6 @@
 import { Bot, Copy, Database, Download, FolderOpen, HardDrive, Info, Keyboard, LogIn, LogOut, Monitor, Plug, RefreshCw, Scissors, Settings, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { SkillsCard } from "@/editor/AgentPanel";
+import { SkillsCard, soundSources } from "@/editor/AgentPanel";
 import { api, type Receipt } from "@/lib/api";
 import { isHost, native } from "@/lib/native";
 import { fmtPts, useCut } from "@/lib/store";
@@ -280,7 +280,7 @@ function Mcp() {
       "请为当前 Agent 连接本机花花剪辑。使用你支持的 MCP 注册方式，服务名 huahua-cut，传输 stdio，配置如下。",
       JSON.stringify(config),
       "无需读取、复制或显示令牌。若已连接，直接调用 get_editor_info 验证可用性。仅验证连接，等待我指定草稿和任务。",
-      "剪辑前读取 list_skills 和 get_skill，并询问使用单行字幕还是中英文双语字幕。多步任务请一次提交 submit_edit_plan，独立步骤不设依赖，剪辑完成后由我手动导出。",
+      "先用 list_skills 检查 choicePending。待确认时先问声音来源（画面分析收费、本机音效库免费、洛雪音乐免费），再问字幕或本地 Skill。确认后遵循 soundMode 和 selectedSkill，调用 get_skill 读取全文。上传或扣费须另行确认。多步任务请一次提交 submit_edit_plan，独立步骤不设依赖，剪辑完成后由我手动导出。",
     ].join("\n");
     try {
       await navigator.clipboard.writeText(prompt);
@@ -296,6 +296,9 @@ function Mcp() {
           <button className="btn" disabled={!exe} onClick={copyAgent}><Copy /> 复制到你的 Agent</button>
         </div>
       </div>
+      <Row name="声音与字幕" desc={settings.soundMode ? "上次选择 · "+soundSources[settings.soundMode] : "先选择声音来源，再选择字幕或本地 Skill"}>
+        <button className="btn" onClick={() => window.dispatchEvent(new CustomEvent("cut-method",{detail:"MCP"}))}>选择方案</button>
+      </Row>
       <Row name="剪辑计划" desc="编程工具提交的多步剪辑计划，是否要你在界面上点「执行」">
         <div className="seg">
           <button className={settings.requirePlanApproval ? "on" : ""} onClick={() => saveSettings({ requirePlanApproval: true })}>确认后执行</button>

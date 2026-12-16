@@ -83,7 +83,7 @@ export interface ChatState {
   projectId: string; messages: ChatMsg[]; busy: boolean; stage?: string; cost: number; service?: AIService; loggedIn: boolean;
 }
 export interface Settings {
-  editingSkill?: string; requirePlanApproval: boolean; cursors: number; pace: number; exportDir?: string; jianyingDir?: string;
+  soundMode?: "cloud" | "local" | "lx"; confirmMethod?: boolean; editingSkill?: string; requirePlanApproval: boolean; cursors: number; pace: number; exportDir?: string; jianyingDir?: string;
   /** 图片放进时间线的默认时长 */
   imageDurUs?: number;
   /** 默认转场时长 */

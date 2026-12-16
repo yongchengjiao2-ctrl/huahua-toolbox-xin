@@ -1,3 +1,4 @@
+import { VoiceSplit } from "./VoiceSplit";
 import {
   ArrowLeftRight, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, Layers, Link2, Lock, Magnet, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlink2, Unlock, Volume2, VolumeX, ZoomIn, ZoomOut, Undo2, Redo2,
 } from "lucide-react";
@@ -92,12 +93,44 @@ function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
   ctx.closePath();
 }
 
+// Mirror move_clips. Travel is shared, including the left limit of every
+// selected track. A neighbouring clip only moves after its gap is exhausted.
+function groupDrag(p: Project, ids: Set<string>) {
+  let minDelta = -Infinity;
+  const tracks = p.tracks.filter(t => t.clips.some(c => ids.has(c.id)));
+  for (const t of tracks) {
+    let end = 0, gap = 0;
+    for (const c of t.clips) {
+      gap += Math.max(0, c.startUs - end);
+      end = c.startUs + c.durationUs;
+      if (ids.has(c.id)) minDelta = Math.max(minDelta, -gap);
+    }
+  }
+  const offsets = new Map<string, number>();
+  function preview(delta: number) {
+    offsets.clear();
+    for (const {clips} of tracks) {
+      let shift = 0, boundary = 0;
+      for (let j = 0; j < clips.length; j++) {
+        const c = clips[delta < 0 ? clips.length - 1 - j : j];
+        const end = c.startUs + c.durationUs;
+        if (ids.has(c.id)) shift = delta;
+        else if (delta > 0) shift = Math.max(0, shift - Math.max(0, c.startUs - boundary));
+        else shift = Math.min(0, shift + Math.max(0, boundary - end));
+        boundary = delta > 0 ? end : c.startUs;
+        if (shift) offsets.set(c.id, shift);
+      }
+    }
+  }
+  return { ids, offsets, minDelta, preview };
+}
+
 type Drag =
   | { kind: "scrub"; snapAt?: number }
   /** 框选：在空白处拖出一个框，框到的片段都选中（按住 Ctrl/Shift 追加） */
   | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[]; moved: boolean }
   /** newTrack：拖到主轨上方、没有合适轨道的位置时，放开后新建一条画中画（同类）轨 */
-  | { kind: "move"; clip: Clip; track: Track; grabUs: number; startX: number; startY: number; moved: boolean; ghostUs: number; ghostTrack: Track; snapAt?: number; newTrack?: { y: number } }
+  | { kind: "move"; group?: ReturnType<typeof groupDrag>; clip: Clip; track: Track; grabUs: number; startX: number; startY: number; moved: boolean; ghostUs: number; ghostTrack: Track; snapAt?: number; newTrack?: { y: number } }
   | { kind: "trim"; clip: Clip; track: Track; side: "left" | "right"; toUs: number; snapAt?: number };
 
 function niceStep(pxPerSec: number): [number, number] {
@@ -198,11 +231,12 @@ export function Timeline() {
         ctx.fillStyle = r.track.main ? "rgba(139,92,255,0.07)" : "rgba(255,255,255,0.025)";
         ctx.fillRect(0, r.y, W, r.h);
       }
+      const offsets = drag?.kind === "move" ? drag.group?.offsets : undefined;
       // 片段
       for (const r of rowsNow) {
         for (const c of r.track.clips) {
-          if (drag && drag.kind === "move" && drag.moved && drag.clip.id === c.id) continue;
-          let start = c.startUs, dur = c.durationUs;
+          if (drag && drag.kind === "move" && drag.moved && !drag.group && drag.clip.id === c.id) continue;
+          let start = c.startUs + (offsets?.get(c.id) || 0), dur = c.durationUs;
           if (drag && drag.kind === "trim" && drag.clip.id === c.id) {
             if (drag.side === "left") {
               dur = c.startUs + c.durationUs - drag.toUs;
@@ -223,8 +257,8 @@ export function Timeline() {
         ctx.lineWidth = 1;
         for (const ct of cuts) {
           const r = rowOf.get(ct.clipId);
-          if (!r || (drag && drag.kind === "move" && drag.moved && drag.clip.id === ct.clipId)) continue;
-          const x = Math.round(X(ct.atUs)) + 0.5;
+          if (!r || (drag && drag.kind === "move" && drag.moved && !drag.group && drag.clip.id === ct.clipId)) continue;
+          const x = Math.round(X(ct.atUs + (offsets?.get(ct.clipId) || 0))) + 0.5;
           if (x < -5 || x > W + 5) continue;
           ctx.beginPath();
           ctx.moveTo(x, r.y + 3);
@@ -254,7 +288,7 @@ export function Timeline() {
         ctx.font = "600 11px system-ui, sans-serif";
         ctx.textBaseline = "middle";
         ctx.fillText(drag.track.kind === "video" ? "＋ 新建画中画轨" : "＋ 新建轨道", gx + 8, gy + gh / 2);
-      } else if (drag && drag.kind === "move" && drag.moved) {
+      } else if (drag && drag.kind === "move" && drag.moved && !drag.group) {
         const gr = rowsNow.find((r) => r.track.id === drag.ghostTrack.id);
         if (gr) {
           ctx.globalAlpha = 0.85;
@@ -430,8 +464,11 @@ export function Timeline() {
       if (e.ctrlKey || e.shiftKey || e.metaKey) {
         s.select(s.selection.includes(h.clip.id) ? s.selection.filter((i) => i !== h.clip!.id) : [...s.selection, h.clip.id]);
       } else if (!s.selection.includes(h.clip.id)) s.select([h.clip.id]);
-      if (h.edge) dragRef.current = { kind: "trim", clip: h.clip, track: h.row.track, side: h.edge, toUs: h.edge === "left" ? h.clip.startUs : h.clip.startUs + h.clip.durationUs };
-      else dragRef.current = { kind: "move", clip: h.clip, track: h.row.track, grabUs: usOf(x) - h.clip.startUs, startX: x, startY: y, moved: false, ghostUs: h.clip.startUs, ghostTrack: h.row.track };
+      const ids = new Set(st().selection);
+      if (!ids.has(h.clip.id)) return;
+      const group = ids.size > 1 ? groupDrag(s.project!, ids) : undefined;
+      if (!group && h.edge) dragRef.current = { kind: "trim", clip: h.clip, track: h.row.track, side: h.edge, toUs: h.edge === "left" ? h.clip.startUs : h.clip.startUs + h.clip.durationUs };
+      else dragRef.current = { kind: "move", group, clip: h.clip, track: h.row.track, grabUs: usOf(x) - h.clip.startUs, startX: x, startY: y, moved: false, ghostUs: h.clip.startUs, ghostTrack: h.row.track };
     } else {
       // 空白处：拖动 = 框选；不拖直接松开 = 取消选择并移动播放头
       const add = e.ctrlKey || e.shiftKey || e.metaKey;
@@ -489,7 +526,7 @@ export function Timeline() {
       let start = Math.max(0, usOf(x) - d.grabUs);
       d.snapAt = undefined;
       if (magnet) {
-        const pts = snapPoints(p, st().playheadUs, new Set([d.clip.id]), st().analysis);
+        const pts = snapPoints(p, st().playheadUs, d.group?.ids ?? new Set([d.clip.id]), st().analysis);
         const a = snap(start, pts, tol), b = snap(start + d.clip.durationUs, pts, tol);
         if (a.hit !== undefined && (b.hit === undefined || Math.abs(a.v - start) <= Math.abs(b.v - start - d.clip.durationUs))) {
           start = a.v;
@@ -500,6 +537,14 @@ export function Timeline() {
         }
       }
       d.ghostUs = Math.max(0, start);
+      if (d.group) {
+        const delta = Math.max(d.group.minDelta, Math.round(d.ghostUs - d.clip.startUs));
+        if (delta === d.group.minDelta) d.snapAt = undefined;
+        d.ghostUs = d.clip.startUs + delta;
+        d.group.preview(delta);
+        dirty.current = true;
+        return;
+      }
       const yy = y + view.st;
       const row = rows.find((r) => yy >= r.y && yy <= r.y + r.h);
       const ok = (t: Track) => !t.locked && t.id !== TRANS_ROW && t.kind === d.track.kind;
@@ -544,6 +589,16 @@ export function Timeline() {
       return;
     }
     if (d.kind === "move" && d.moved) {
+      if (d.group) {
+        const deltaUs = d.ghostUs - d.clip.startUs;
+        const clipIds = [...d.group.ids];
+        if (deltaUs) {
+          st().apply([{type:"move_clips", args:{clipIds, deltaUs}}], "整体移动 " + clipIds.length + " 个片段");
+        } else if (xOf(d.clip.startUs) > xOf(usOf(local(e).x) - d.grabUs) && d.group.minDelta === 0) {
+          st().toast("已到时间线起点，无法继续向前移动", "info");
+        }
+        return;
+      }
       const args: Record<string, unknown> = { clipId: d.clip.id, startUs: Math.round(d.ghostUs) };
       if (d.newTrack) args.newTrack = true;
       else if (d.ghostTrack.id !== d.track.id) args.trackId = d.ghostTrack.id;
@@ -647,6 +702,7 @@ export function Timeline() {
         <button className="btn ghost icon" title="倒放" disabled={sel.length !== 1} onClick={() => { const c = project.tracks.flatMap((t) => t.clips).find((x) => x.id === sel[0]); c && st().apply([{ type: "set_clip", args: { clipId: c.id, patch: { reversed: !c.reversed } } }], "倒放"); }}><ArrowLeftRight /></button>
         <div className="sep" />
         <button className="btn ghost tl-smart" title="智能镜头分割：在景别 / 镜头变化的那一帧切开（选中视频或主轨全部，同步切开未锁定的对白和原声）" disabled={!!shotBusy} onClick={() => void smartSplit()}><ScanLine /> {shotBusy ? `分析中 ${Math.round((shotBusy.progress || 0) * 100)}%` : "智能分割"}</button>
+        <VoiceSplit />
         <div className="sep" />
         <button className={`btn ghost icon ${magnet ? "on" : ""}`} title={`吸附对齐：${magnet ? "开" : "关"}（拖动时对齐片段边缘和播放头）`} onClick={() => setMagnet(!magnet)}><Magnet /></button>
         {mainTrack && (
@@ -694,6 +750,7 @@ export function Timeline() {
             style={{ width: view.w, height: view.h }}
             onPointerDown={onDown}
             onPointerMove={onMove}
+            onPointerCancel={() => { dragRef.current = null; dirty.current = true; }}
             onPointerUp={onUp}
             onContextMenu={(e) => {
               e.preventDefault();

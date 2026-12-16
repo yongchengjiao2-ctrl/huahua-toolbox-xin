@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, WandSparkles } from "lucide-react";
+import { token } from "@/lib/api";
 import { api, mediaUrl, musicUrl } from "@/lib/api";
 import { useCut } from "@/lib/store";
 import type { Project } from "@/lib/types";
@@ -8,19 +8,19 @@ import "./SoundAutomation.css";
 
 type Cue = {
   eventId: string; targetUs: number; query: string; reason: string; confidence: number;
-  volume: number; durationUs: number; libraryId?: string; mediaId?: string; name?: string; syncUs?: number;
+  score?: {mood:string; bpm:number; variation:number}; volume: number; durationUs: number; libraryId?: string; mediaId?: string; name?: string; syncUs?: number;
 };
 type Plan = { rev: number; events: Cue[]; warnings: string[] };
 type Quote = { preview?: boolean; model: string; frames: number; estimatedPoints: number; quoteId: string };
-type Props = { p: Project; current: () => Project; blocked: boolean; generate: (cue: Cue) => void };
+type Props = { local:boolean; onTab: (name:string) => void; p: Project; current: () => Project; blocked: boolean; generate: (cue: Cue) => void };
 export type Controls = Pick<Props, "p" | "current"> & {
   run: (title: string, action: () => Promise<void>) => void;
   status: (message: string) => void;
-  listen: (item: {libraryId?: string; mediaId?: string}) => React.ReactNode;
+  listen: (item: Pick<Cue,"libraryId"|"mediaId"|"score"> & {durationUs?:number}) => React.ReactNode;
 };
 export const percent = (v: number) => Number.isFinite(v) ? Math.round(v * 100) + "%" : "未知";
 const seconds = (v: number) => v / 1e6;
-const matched = (e: Cue) => !!(e.libraryId || e.mediaId);
+const matched = (e: Cue) => !!(e.libraryId || e.mediaId || e.score);
 const base = "/api/cut/sfx/";
 
 export function SoundAutomation(props: Props) {
@@ -43,38 +43,42 @@ export function SoundAutomation(props: Props) {
     finally { lock.current = false; setBusy(""); }
   }
   const controls: Controls = { ...props, run, status: setMessage, listen: item => {
-    const src = item.libraryId ? musicUrl(item.libraryId) : mediaUrl(props.p.id, item.mediaId!);
+    const src = item.score ? base+"score-preview?"+new URLSearchParams({
+      token, mood:item.score.mood, bpm:String(item.score.bpm), variation:String(item.score.variation), durationUs:String(item.durationUs)
+    }) : item.libraryId ? musicUrl(item.libraryId) : mediaUrl(props.p.id, item.mediaId!);
     return <button onClick={() => setUrl(url === src ? "" : src)}>{url === src ? "停止" : "试听"}</button>;
   }};
   function switchTo(next: string) {
     setUrl("");
     setMessage("");
-    setTab(next === tab ? "" : next);
+    setTab(next);
+    props.onTab(next);
     scroll.current?.scrollTo(0, 0);
   }
   const disabled = !!busy || props.blocked;
-  return <div className="sfx-studio sound-auto" onKeyDown={e => e.stopPropagation()}>
-    <div className="sound-tabs">
-      <button aria-expanded={tab === "plan"} disabled={disabled} onClick={() => switchTo("plan")}><WandSparkles size={15}/>全自动声音设计</button>
-      <button aria-expanded={tab === "tags"} disabled={disabled} onClick={() => switchTo("tags")}><AudioLines size={15}/>AI 听音打标</button>
+  return <>
+    <div className="sound-subnav" aria-label="声音工作区">
+      {(props.local?[["","素材"],["plan","分段配乐"],["tags","听音打标"]]:[["","画面配音"],["plan","视觉分析"]]).map(([id,label])=>
+        <button key={id} aria-pressed={tab===id} disabled={disabled} onClick={()=>switchTo(id)}>{label}</button>)}
     </div>
+    <div hidden={!tab} className="sfx-studio sound-auto" onKeyDown={e => e.stopPropagation()}>
     {url && <audio key={url} src={url} autoPlay onEnded={() => setUrl("")}
       onError={() => { setUrl(""); setMessage("试听失败，请检查素材或连接"); }}/>}
     <div hidden={!tab} className="sfx-scroll" ref={scroll}>
       <div role="status">{[busy, message].filter(Boolean).join(" · ")}</div>
       <div hidden={tab !== "plan"}>
         <fieldset disabled={disabled}>
-          <Design active={tab === "plan"} {...controls} generate={cue => { switchTo(""); props.generate(cue); }}/>
+          <Design local={props.local} active={tab === "plan"} {...controls} generate={cue => { switchTo(""); props.generate(cue); }}/>
         </fieldset>
       </div>
       <div hidden={tab !== "tags"}>
         <SoundAutomationTags {...controls} disabled={disabled} active={tab === "tags"}/>
       </div>
     </div>
-  </div>;
+  </div></>;
 }
 
-function Design({ p, current, run, status, listen, generate, active }: Controls & Pick<Props, "generate"> & { active: boolean }) {
+function Design({ local, p, current, run, status, listen, generate, active }: Controls & Pick<Props, "generate"|"local"> & { active: boolean }) {
   const selection = useCut(s => s.selection);
   const locked = useCut(s => s.catalog?.billingLocked === true);
   const history = useCut(s => s.history);
@@ -130,7 +134,7 @@ function Design({ p, current, run, status, listen, generate, active }: Controls 
       includeMusic, mode: vision ? "vision" : "local", quoteId: vision ? quote?.quoteId : undefined });
     check();
     if (result.rev !== p.rev) throw Error("方案版本已过期");
-    const events = result.events || [];
+    const events = [...(result.events || [])].sort((a,b)=>Number(!!b.score)-Number(!!a.score)||a.targetUs-b.targetUs);
     const matches = events.filter(matched);
     const warnings = result.warnings || [];
     setPlan({ ...result, events, warnings });
@@ -158,12 +162,13 @@ function Design({ p, current, run, status, listen, generate, active }: Controls 
         setTo(String(seconds(Math.max(...selected.map(c => c.startUs + c.durationUs)))));
       }}>取所选片段首尾（含间隔）</button>
     </>}
-    <label><input type="checkbox" checked={includeMusic} onChange={e=>{setIncludeMusic(e.target.checked);setPlan(undefined)}}/> 同时按镜头分段配乐，保留已有配乐</label>
-    <small>本地依据镜头切点、字幕动作和已有画面分析匹配音效。先预览可逐段试听和选择。</small>
-    <small>{invalid ? "请检查时间线，起止点须在片内且终点大于起点" : "本地免费分析，不上传画面。自动铺轨会直接写入全部匹配，可能误配或遮盖对白，可整组撤销。"}</small>
+    {local && <>
+    <label><input type="checkbox" checked={includeMusic} onChange={e=>{setIncludeMusic(e.target.checked);setPlan(undefined)}}/> 按情绪作曲，保留已有配乐</label>
+    <small>根据切镜速度、字幕和动作线索安排节奏。对白时降低音量，转折处留白。</small>
+    <small>{invalid ? "请检查时间线，起止点须在片内且终点大于起点" : "本机生成 · 不上传 · 可整组撤销"}</small>
     <div className="sfx-studio-line">
-      <button className="sound-primary" disabled={!!invalid} onClick={() => run("分析匹配并铺轨中", () => analyze(true))}>本地一键铺轨</button>
-      <button disabled={!!invalid} onClick={() => run("分析匹配中", () => analyze(false))}>先预览方案</button>
+      <button className="sound-primary" disabled={!!invalid} onClick={() => run("分析匹配并铺轨中", () => analyze(true))}>直接铺轨</button>
+      <button disabled={!!invalid} onClick={() => run("分析匹配中", () => analyze(false))}>分段试听</button>
     </div>
     {appliedRev === p.rev && history.canUndo && <button onClick={() => run("撤销中", async () => {
       check();
@@ -176,8 +181,9 @@ function Design({ p, current, run, status, listen, generate, active }: Controls 
       setAppliedRev(undefined);
       status("已撤销铺轨");
     })}>撤销本次铺轨</button>}
-    {locked ? <small role="status">站长后台已锁定计费。云端视觉尚未开放，可使用本地一键铺轨。</small> :
-      <button disabled={!!invalid} onClick={() => run("询价中", ask)}>云端视觉增强 · 查看报价</button>}
+    </>}
+    {!local && (locked ? <small role="status">站长后台已锁定计费。云端视觉尚未开放，可使用本机库。</small> :
+      <button disabled={!!invalid} onClick={() => run("询价中", ask)}>云端视觉增强 · 查看报价</button>)}
     {!locked && quote && <section>
       <strong>{quote.model} · 上传 {quote.frames} 帧 · 预计 {quote.estimatedPoints} 积分</strong>
       <small>{quote.preview ? "画面仅在本机模拟网关处理，扣减测试积分，不调用付费模型。" : <>将发送 {seconds(startUs)}–{seconds(endUs)} 秒内的画面。撤销铺轨无法撤回上传或退费。</>}</small>
@@ -192,12 +198,12 @@ function Design({ p, current, run, status, listen, generate, active }: Controls 
       {plan.warnings.map((w,i) => <small className="sound-risk" key={i}>{w}</small>)}
       {plan.events.map(e => <section key={e.eventId}>
         <strong>{seconds(e.targetUs)} 秒 · {e.query}</strong>
-        <small>{e.reason} · 置信度 {percent(e.confidence)} · 音量 {percent(e.volume)}</small>
+        <small>{e.reason}{!e.score && " · 置信度 "+percent(e.confidence)} · 音量 {percent(e.volume)}</small>
         {matched(e) ? <div className="sfx-studio-line">
           <label><input type="checkbox" checked={picked.includes(e.eventId)} onChange={ev =>
             setPicked(ev.target.checked ? [...picked, e.eventId] : picked.filter(id => id !== e.eventId))}/>
             {e.name || e.mediaId || e.libraryId} · {seconds(e.durationUs)} 秒</label>{listen(e)}
-        </div> : <button onClick={() => generate(e)}>缺少匹配 · 填入生成区</button>}
+        </div> : local ? <small>本机库暂无匹配，可补充音效后重新扫描。</small> : <button onClick={() => generate(e)}>缺少匹配 · 填入生成区</button>}
       </section>)}
       {!!plan.events.some(matched) && <button className="sound-primary" disabled={!chosen.length || plan.rev !== p.rev}
         onClick={() => run("正在铺轨", () => apply(chosen))}>应用所选（{chosen.length}）</button>}

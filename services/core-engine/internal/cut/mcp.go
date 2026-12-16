@@ -99,8 +99,9 @@ func mcpTools() []mcpTool {
 		{Name: "get_editor_info", Title: "软件信息", Description: "花花剪辑版本、当前打开的草稿、时间单位与可用操作说明。先调用它。",
 			InputSchema: obj(map[string]any{}),
 			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
+				skill, mode, pending := e.mcpMethod()
 				return map[string]any{
-					"selectedSkill": e.EditingMethod(), "app": "花花剪辑 HuahuaCut", "version": e.Version, "activeProjectId": e.Active(), "timeUnit": "microseconds",
+					"selectedSkill": skill, "soundMode": mode, "choicePending": pending, "app": "花花剪辑 HuahuaCut", "version": e.Version, "activeProjectId": e.Active(), "timeUnit": "microseconds",
 					"tracks":   "文本轨在主轨上方；主轨（main=true）磁吸，删除自动补位；其它轨道重叠时自动新建轨道",
 					"workflow": "小改动直接调用操作工具；多步剪辑用 submit_edit_plan 提交计划，按设置自动执行或等待确认，整组可撤销。独立步骤一次提交，不要逐步发起调用",
 					"export":   "仅保留草稿，剪辑完成后由用户手动导出。",
@@ -174,6 +175,21 @@ func mcpTools() []mcpTool {
 				}
 				r := e.Music.Search(a.Query, a.Kind, 1, 15)
 				return map[string]any{"items": r.Items, "total": r.Total}, nil
+			}},
+		{Name: "open_lx_search", Title: "打开洛雪音乐搜索", Description: "仅在本次已选择洛雪时，打开本机洛雪搜索。由用户在洛雪内下载，返回后用 search_music(kind=lx) 获取结果。", InputSchema: obj(map[string]any{"query": str("曲名或情绪关键词")}, "query"),
+			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
+				_, mode, pending := e.mcpMethod()
+				if pending || mode != "lx" {
+					return nil, fmt.Errorf("请先在剪辑中确认选择洛雪音乐")
+				}
+				a, err := decode[struct{ Query string }](args)
+				if err != nil || strings.TrimSpace(a.Query) == "" || len(a.Query) > 256 {
+					return nil, fmt.Errorf("请输入洛雪搜索词")
+				}
+				if err = e.Music.OpenLX(a.Query); err != nil {
+					return nil, err
+				}
+				return map[string]any{"opened": true, "hint": "在洛雪中完成下载后重新搜索本机下载目录"}, nil
 			}},
 		{Name: "import_music", Title: "导入音乐音效", Description: "把 search_music 找到的音乐 / 音效导入草稿素材库，返回素材（mediaId），之后用 add_clip 放进音频轨。",
 			InputSchema: obj(map[string]any{"id": str("search_music 返回的 id"), "projectId": projectIDProp}, "id"),
@@ -507,10 +523,11 @@ func mcpTools() []mcpTool {
 				}
 				return map[string]any{"path": path, "startUs": a.StartUs, "durationUs": dur, "sampleRate": firstPositive(a.SampleRate, 16000)}, nil
 			}},
-		{Name: "list_skills", Title: "剪辑方法", Description: "列出可用的剪辑 Skill（花花剪辑内置的和用户自己添加的）。开始剪辑任务前先看这里，再用 get_skill 读取对应方法照做。",
+		{Name: "list_skills", Title: "剪辑方法", Description: "查看本次声音来源 soundMode、字幕 selectedSkill 和方法列表。choicePending 为真时等待用户确认两项，再用 get_skill 读取方法。",
 			InputSchema: obj(map[string]any{}),
 			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
-				return map[string]any{"selectedSkill": e.EditingMethod(), "skills": e.Skills.Methods(), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行"}, nil
+				skill, mode, pending := e.mcpMethod()
+				return map[string]any{"selectedSkill": skill, "soundMode": mode, "choicePending": pending, "skills": e.Skills.Methods(), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行"}, nil
 			}},
 		{Name: "get_skill", Title: "读取剪辑方法", Description: "读取一个 Skill 的说明（默认 SKILL.md）或其中的其它文本文件，并返回该 Skill 在本机的目录 dir 与文件清单。文中脚本路径相对于 dir。",
 			InputSchema: obj(map[string]any{"name": str("Skill 名称，来自 list_skills"), "file": str("Skill 内的相对路径，默认 SKILL.md")}, "name"),
@@ -544,6 +561,19 @@ func firstPositive(v ...int) int {
 type imageContent struct {
 	Data string
 	MIME string
+}
+
+func (e *Engine) mcpMethod() (string, string, bool) {
+	e.mu.Lock()
+	pending, mode, skill := e.methodPending, e.Settings.SoundMode, e.Settings.EditingSkill
+	e.mu.Unlock()
+	if pending {
+		return "", "", true
+	}
+	if skill != e.EditingMethod() {
+		skill = ""
+	}
+	return skill, mode, skill == "" || mode == ""
 }
 
 // MCPServer 处理 JSON-RPC。
@@ -594,13 +624,20 @@ func (s *MCPServer) Handle(ctx context.Context, client string, req rpcReq) *rpcR
 			}
 		}
 		if p.ClientInfo.Name != "" {
-			s.e.Hub.Publish(Event{Type: "mcp.client", Data: map[string]any{"name": p.ClientInfo.Name}})
+			s.e.mu.Lock()
+			prompt := s.e.lastMethodClient != p.ClientInfo.Name || time.Since(s.e.lastMethodAt) > 10*time.Minute
+			if prompt {
+				s.e.methodPending = true
+			}
+			s.e.lastMethodClient, s.e.lastMethodAt = p.ClientInfo.Name, time.Now()
+			s.e.mu.Unlock()
+			s.e.Hub.Publish(Event{Type: "mcp.client", Data: map[string]any{"name": p.ClientInfo.Name, "prompt": prompt}})
 		}
 		return ok(map[string]any{
 			"protocolVersion": ver,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "huahua-cut", "title": "花花剪辑", "version": s.e.Version},
-			"instructions":    "花花剪辑本机剪辑软件。连接时询问本次要单行字幕、中英双语还是本地 Skill。用户已在剪辑中选择时遵循选择，尚未确认时先等待回答。调用 list_skills 检查 selectedSkill，get_skill 读取全文。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑优先 submit_edit_plan，按设置自动执行或等待确认，独立步骤一起提交。",
+			"instructions":    "花花剪辑本机剪辑软件。连接时先调用 list_skills。若 choicePending=true，先问声音来源 cloud 画面分析（收费）、local 本机音效库（免费）、lx 洛雪音乐（免费），再问单行字幕、中英双语或本地 Skill，等待用户一并确认。已确认则遵循 soundMode 和 selectedSkill，用 get_skill 读取全文。选择 cloud 不代表同意上传或扣费，必须另行报价并确认。免费模式禁止自动切换到收费服务。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑优先 submit_edit_plan，按设置自动执行或等待确认，独立步骤一起提交。",
 		})
 	case "notifications/initialized", "notifications/cancelled":
 		return nil

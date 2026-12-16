@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestSceneSync(t *testing.T) {
@@ -76,5 +77,82 @@ func TestSceneSyncExisting(t *testing.T) {
 	c := &Clip{StartUs: Second, DurationUs: 2 * Second, Speed: 2, Reversed: true}
 	if scenePosition(c, Second) != 2500000 {
 		t.Fatal("reverse")
+	}
+}
+
+func TestVoiceSplitUndoAndPlan(t *testing.T) {
+	e := testEngine(t)
+	p := withMedia(t, e, 3, 2)
+	ui := Actor{Kind: "ui"}
+	_, err := e.AddMedia(p.ID, ui, []*Media{{ID: "voice", Name: "01_英文原声.wav", Path: "/x/voice.wav", Kind: "audio", DurationUs: 5 * Second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tid string
+	for _, tr := range p.Tracks {
+		if tr.Kind == TrackAudio {
+			tid = tr.ID
+			break
+		}
+	}
+	_, _, err = e.Do(p.ID, ui, "", []Op{op("add_clip", map[string]any{"mediaId": "ma"}), op("add_clip", map[string]any{"mediaId": "mb"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := op("add_clip", map[string]any{"mediaId": "voice", "trackId": tid})
+	check := func() {
+		got, err := e.GetProject(p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := got.FindTrack(tid).Clips
+		if len(a) != 2 || a[0].EndUs() != 3*Second || a[1].InUs != 3*Second || a[1].EndUs() != 5*Second {
+			t.Fatalf("wrong split %+v", a)
+		}
+		if _, _, err = e.Do(p.ID, ui, "", []Op{op("split_voice", map[string]any{})}); err == nil {
+			t.Fatal("redundant undo history")
+		}
+		prev, _, err := e.Undo(p.ID, ui)
+		if err != nil || len(prev.FindTrack(tid).Clips) != 0 || len(prev.MainTrack().Clips) != 2 {
+			t.Fatalf("undo %v", err)
+		}
+	}
+	if _, _, err = e.Do(p.ID, ui, "", []Op{add}); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	e.UpdateSettings(Settings{RequirePlanApproval: true})
+	pl, err := e.SubmitPlan(p.ID, "test", "voice", "", []*PlanStep{{Op: add}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = e.ApprovePlan(pl.ID, 1, 5); err != nil {
+		t.Fatal(err)
+	}
+	for start := time.Now(); time.Since(start) < 4*time.Second; time.Sleep(5 * time.Millisecond) {
+		plan, _ := e.GetPlan(pl.ID)
+		if plan.Status == "done" {
+			check()
+			return
+		}
+	}
+	t.Fatal("timeout")
+}
+
+func TestVoiceSplitProtection(t *testing.T) {
+	main := &Track{ID: "v", Main: true, Clips: []*Clip{{ID: "l", DurationUs: Second}, {ID: "r", StartUs: Second, DurationUs: Second}}}
+	p := &Project{Tracks: []*Track{main}}
+	for _, track := range []*Track{{ID: "a", Name: "English"}, {ID: "b", Name: "英文原声配乐"}, {ID: "c", Name: "英文", Locked: true}, {ID: "d", Name: "英文", AudioRole: "sfx"}, {ID: "e", Name: "voice"}} {
+		track.Kind = TrackAudio
+		track.Clips = []*Clip{{ID: track.ID, Kind: "audio", MediaID: "voice", Speed: 1, StartUs: Second / 2, InUs: Second, DurationUs: Second}}
+		p.Tracks = append(p.Tracks, track)
+	}
+	r, err := Apply(p, op("split_voice", map[string]any{}))
+	if err != nil || len(r.ClipIDs) != 1 || p.FindTrack("a").Clips[1].InUs != Second+Second/2 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	r, err = Apply(p, op("split_voice", map[string]any{"clipIds": []string{"b", "c", "d", "e"}}))
+	if err != nil || len(r.ClipIDs) != 1 || len(p.FindTrack("e").Clips) != 2 {
+		t.Fatalf("%+v %v", r, err)
 	}
 }

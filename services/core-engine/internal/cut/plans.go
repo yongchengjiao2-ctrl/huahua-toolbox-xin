@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -275,6 +276,38 @@ func (e *Engine) releasePlanLocked(p *EditPlan, finished chan struct{}) {
 		delete(e.planBusy, p.ProjectID)
 	}
 }
+
+// A patch is valid only against its exact predecessor. New/deleted/reordered tracks
+// and linked edits are covered even when OpResult names just one clip.
+type planPatch struct {
+	Base      int64             `json:"base"`
+	Order     []string          `json:"order"`
+	Tracks    map[string]*Track `json:"tracks"`
+	UpdatedAt time.Time         `json:"updatedAt"`
+}
+
+func trackPatch(prev, next *Project) *planPatch {
+	// Metadata or bin edits require the normal full project refresh.
+	a, b := *prev, *next
+	a.Tracks, b.Tracks = nil, nil
+	a.Rev, a.UpdatedAt, a.CreatedAt = b.Rev, b.UpdatedAt, b.CreatedAt
+	if !reflect.DeepEqual(a, b) {
+		return nil
+	}
+	old := make(map[string]*Track, len(prev.Tracks))
+	for _, t := range prev.Tracks {
+		old[t.ID] = t
+	}
+	patch := &planPatch{Base: prev.Rev, Order: make([]string, 0, len(next.Tracks)), Tracks: map[string]*Track{}, UpdatedAt: next.UpdatedAt}
+	for _, t := range next.Tracks {
+		patch.Order = append(patch.Order, t.ID)
+		if !reflect.DeepEqual(old[t.ID], t) {
+			patch.Tracks[t.ID] = t
+		}
+	}
+	return patch
+}
+
 func (e *Engine) runPlan(id string, before []byte, finished chan struct{}) {
 	e.mu.Lock()
 	plan := e.plans[id]
@@ -283,7 +316,7 @@ func (e *Engine) runPlan(id string, before []byte, finished chan struct{}) {
 	e.mu.Unlock()
 
 	// Show all independent cursor targets together. Commit in request order to
-	// avoid races between magnetic appends. Never sleep per individual cursor.
+	// avoid races between magnetic appends. Spread each batch’s original animation budget across its commits.
 	if cursors < 1 {
 		cursors = 1
 	}
@@ -344,8 +377,11 @@ func (e *Engine) runPlan(id string, before []byte, finished chan struct{}) {
 				e.setStep(id, idx, func(st *PlanStep) { st.Status = "running"; st.Cursor = cursor })
 				e.Hub.Publish(Event{Type: "plan.step", ProjectID: projectID, Data: map[string]any{"planId": id, "index": idx, "status": "running", "cursor": cursor, "color": CursorColor(cursor), "op": ops[cursor], "label": steps[idx].Label}})
 			}
-			time.Sleep(stepDelay)
+			delay := stepDelay / time.Duration(len(batch))
 			for cursor, idx := range batch {
+				if applied > 0 {
+					time.Sleep(delay)
+				}
 				if !e.planGate(id) {
 					failed[idx] = true
 					e.setStep(id, idx, func(st *PlanStep) { st.Status = "skipped"; st.Error = "已停止" })
@@ -353,7 +389,14 @@ func (e *Engine) runPlan(id string, before []byte, finished chan struct{}) {
 				}
 				actor := Actor{Kind: "agent", Name: steps[idx].Label, Cursor: cursor, Color: CursorColor(cursor)}
 				e.mu.Lock()
+				prev := e.projects[projectID]
 				_, res, err := e.doLocked(projectID, actor, steps[idx].Label, []Op{ops[cursor]}, false)
+				if err == nil && e.Hub.Count() > 0 {
+					current := e.projects[projectID]
+					if patch := trackPatch(prev, current); patch != nil {
+						e.Hub.Publish(Event{Type: "plan.patch", ProjectID: projectID, Rev: current.Rev, Data: patch, Results: res})
+					}
+				}
 				e.mu.Unlock()
 				status := "done"
 				if err != nil {
@@ -380,6 +423,7 @@ func (e *Engine) runPlan(id string, before []byte, finished chan struct{}) {
 
 	e.mu.Lock()
 	if applied > 0 {
+		e.syncPlanVoiceLocked(projectID, before, steps, done)
 		e.histFor(projectID).pushUndo(before, "计划："+plan.Title, plan.ID)
 	}
 	now := time.Now()

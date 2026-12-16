@@ -103,6 +103,18 @@ func (e *Engine) listenTarget(a listenRequest) (*Media, sfxNote, error) {
 		return m, notes[m.ID], err
 	}
 	lib := e.Music
+	if strings.HasPrefix(a.LibraryID, "local_") {
+		path, err := lib.localPath(a.LibraryID, "", "音效")
+		if err != nil {
+			return nil, prev, err
+		}
+		notes, err := lib.sfxNotes()
+		note, ok := notes[a.LibraryID]
+		if !ok {
+			note.Tags = autoSFXTags(filepath.Base(path))
+		}
+		return &Media{ID: a.LibraryID, Kind: "audio", Path: path}, note, err
+	}
 	lib.init()
 	if lib.lib == nil {
 		return nil, prev, errors.New("无法读取工具箱音效库")
@@ -166,7 +178,7 @@ func (e *Engine) listen(ctx context.Context, a listenRequest) (listenResult, err
 		return out, err
 	}
 	src := m.Path
-	if a.LibraryID != "" {
+	if a.LibraryID != "" && src == "" {
 		tmp, err := os.MkdirTemp(e.DataDir, "listen-")
 		if err != nil {
 			return out, err

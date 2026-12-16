@@ -2,6 +2,7 @@
  [Parameter(Mandatory)][string]$Build,
  [Parameter(Mandatory)][string]$Model,
  [string]$WooshRoot,
+ [string]$LxMusicExe,
  [string]$Python = (Get-Command python.exe).Source
 )
 $ErrorActionPreference = 'Stop'
@@ -34,6 +35,11 @@ Copy-Item -LiteralPath "$source/listener/listen.py","$source/listener/labels.py"
 Copy-Item -LiteralPath "$source/woosh/run.py" -Destination "$tools/woosh"
 [IO.File]::WriteAllText("$tools/python.txt",(Resolve-Path $Python).Path)
 if($WooshRoot){[IO.File]::WriteAllText("$tools/woosh-root.txt",(Resolve-Path $WooshRoot).Path)}
+if($LxMusicExe){
+ $file=Get-Item -LiteralPath $LxMusicExe
+ if($file.Name -ne 'lx-music-desktop.exe' -or $file.PSIsContainer){throw '请选择洛雪客户端程序'}
+ [IO.File]::WriteAllText("$dest/runtime-links.json",(@{'lx-music'=$file.FullName}|ConvertTo-Json))
+}
 $link.TargetPath = "$dest\HuahuaCut.exe"
 $link.WorkingDirectory = $dest
 $link.IconLocation = "$dest\HuahuaCut.exe,0"

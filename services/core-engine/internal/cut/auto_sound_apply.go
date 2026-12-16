@@ -77,6 +77,26 @@ func (e *Engine) matchAutoSound(p *Project, v *autoSoundEvent, notes map[string]
 // Music.Import commits its own revision. Stage in an isolated cache instead,
 // so equal filenames cannot overwrite one another and the batch has one undo.
 func (e *Engine) stageAutoSound(ctx context.Context, p *Project, id, name, kind string) (*Media, error) {
+	if strings.HasPrefix(id, "local_") {
+		path, err := e.Music.localPath(id, name, kind)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range p.Media {
+			if m.Path == path && m.Kind == "audio" {
+				return m, nil
+			}
+		}
+		m, err := e.probe(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		if m.Kind != "audio" {
+			return nil, errors.New("本机素材不是音频")
+		}
+		p.Media = append(p.Media, m)
+		return m, nil
+	}
 	e.Music.init()
 	if e.Music.lib == nil {
 		return nil, errors.New("音效库不可用")
@@ -131,11 +151,11 @@ func (e *Engine) applyAutoSound(ctx context.Context, p *Project, events []autoSo
 	targets := map[int64]bool{}
 	var spans [][2]int64
 	for i, v := range events {
-		if strings.TrimSpace(v.EventID) == "" || ids[v.EventID] || (!v.Music && targets[v.TargetUs]) || v.TargetUs < 0 || v.TargetUs >= end || v.DurationUs <= 0 || v.SyncUs < 0 || v.Volume < 0 || v.Volume > 1 || v.LibraryID == "" && v.MediaID == "" {
+		if strings.TrimSpace(v.EventID) == "" || ids[v.EventID] || (!v.Music && targets[v.TargetUs]) || v.TargetUs < 0 || v.TargetUs >= end || v.DurationUs <= 0 || v.SyncUs < 0 || v.Volume < 0 || v.Volume > 1 || v.Score == nil && v.LibraryID == "" && v.MediaID == "" || v.Score != nil && (!v.Music || v.LibraryID != "" || !v.Score.valid(v.DurationUs)) {
 			return nil, nil, fmt.Errorf("第 %d 个音效参数无效、重复或未选音", i+1)
 		}
 		if v.Music {
-			if v.LibraryID == "" || v.MediaID != "" || v.Volume > .25 || v.DurationUs > end-v.TargetUs || existingMusic(p, v.TargetUs, v.TargetUs+v.DurationUs) {
+			if v.Score == nil && v.LibraryID == "" || v.MediaID != "" || v.Volume > .25 || v.DurationUs > end-v.TargetUs || existingMusic(p, v.TargetUs, v.TargetUs+v.DurationUs) {
 				return nil, nil, errors.New("配乐参数无效或已有配乐")
 			}
 			for _, s := range spans {
@@ -171,7 +191,13 @@ func (e *Engine) applyAutoSound(ctx context.Context, p *Project, events []autoSo
 			return nil, nil, err
 		}
 		m := p.FindMedia(v.MediaID)
-		if v.MediaID == "" {
+		if v.Score != nil {
+			var err error
+			m, err = e.stageScore(ctx, p, *v.Score, v.DurationUs)
+			if err != nil {
+				return nil, nil, err
+			}
+		} else if v.MediaID == "" {
 			kind := "音效"
 			if v.Music {
 				kind = "音乐"

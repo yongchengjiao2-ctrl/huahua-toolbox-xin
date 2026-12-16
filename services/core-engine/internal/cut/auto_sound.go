@@ -14,7 +14,8 @@ import (
 const autoSoundLimit = 128
 
 type autoSoundEvent struct {
-	Music bool `json:"music,omitempty"`
+	Score *scoreCue `json:"score,omitempty"`
+	Music bool      `json:"music,omitempty"`
 	soundEvent
 	Confidence float64 `json:"confidence"`
 	Volume     float64 `json:"volume"`
@@ -35,6 +36,7 @@ type autoSoundRequest struct {
 }
 
 func (s *Server) registerAutoSound(api func(string, http.HandlerFunc)) {
+	api("GET /api/cut/sfx/score-preview", previewScore)
 	for _, action := range []string{"auto-plan", "auto-apply"} {
 		api("POST /api/cut/sfx/"+action, func(w http.ResponseWriter, r *http.Request) {
 			var a autoSoundRequest

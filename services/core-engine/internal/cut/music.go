@@ -19,10 +19,7 @@ import (
 	"huahua-toolbox/core-engine/internal/ecosystem"
 )
 
-// 音乐音效：接入花花工具箱已有的两样东西，不另做一套。
-//
-//   - 音乐音效库：工具箱的本地索引（%LOCALAPPDATA%\HuahuaToolbox\音乐音效索引只读缓存.json 等，
-//     由 creation.Service 读取，支持 NAS 双节点切换和云端镜像回退），可搜索、试听、加入时间线。
+// 编辑器只扫描用户主动绑定的个人目录，或显式提供的本地索引。
 //   - 洛雪音乐：工具箱自带的 tools\lx-music。花花剪辑里可以直接唤起它搜歌；在洛雪里下载的歌
 //     （下载目录读它的配置）会出现在「洛雪音乐」一栏，点一下加入时间线。
 //
@@ -48,6 +45,7 @@ type MusicPage struct {
 }
 
 type MusicLib struct {
+	personal  personalLibrary
 	e         *Engine
 	teamNotes map[string]sfxNote
 	tagsMu    sync.Mutex
@@ -101,6 +99,9 @@ func (m *MusicLib) Search(query, kind string, page, size int) MusicPage {
 		}
 		return out
 	}
+	if pg, ok := m.searchPersonal(query, kind, page, size); ok {
+		return pg
+	}
 	out := MusicPage{Page: page, Meta: map[string]any{}}
 	if m.lib == nil {
 		out.Meta["error"] = "音乐音效库不可用"
@@ -139,6 +140,14 @@ func (m *MusicLib) Search(query, kind string, page, size int) MusicPage {
 // ServeStream 试听：库里的走工具箱的流（支持 Range），洛雪下载的直接读文件。
 func (m *MusicLib) ServeStream(w http.ResponseWriter, r *http.Request, id string) error {
 	m.init()
+	if strings.HasPrefix(id, "local_") {
+		path, err := m.localPath(id, "", "")
+		if err != nil {
+			return err
+		}
+		http.ServeFile(w, r, path)
+		return nil
+	}
 	if strings.HasPrefix(id, "lx_") {
 		m.mu.Lock()
 		path := m.lx[id]
@@ -155,11 +164,17 @@ func (m *MusicLib) ServeStream(w http.ResponseWriter, r *http.Request, id string
 	return m.lib.ServeLibraryAudioStream(w, r, id)
 }
 
-// Import 把一首歌 / 一个音效放进草稿的素材库，返回素材。库里的先复制到花花剪辑的缓存（NAS 上的文件也能用）。
+// Import 把一首歌 / 一个音效放进草稿的素材库，返回素材。个人库使用本地原文件。
 func (m *MusicLib) Import(ctx context.Context, pid string, actor Actor, id string) (*Media, error) {
 	m.init()
 	var path string
-	if strings.HasPrefix(id, "lx_") {
+	if strings.HasPrefix(id, "local_") {
+		var err error
+		path, err = m.localPath(id, "", "")
+		if err != nil {
+			return nil, err
+		}
+	} else if strings.HasPrefix(id, "lx_") {
 		m.mu.Lock()
 		path = m.lx[id]
 		m.mu.Unlock()
@@ -261,10 +276,10 @@ func lxSavePath(doc map[string]any) string {
 	return ""
 }
 
-// lxDownloads 列出洛雪下载目录里的歌（最新的在前），30 秒内复用上次的结果。
+// lxDownloads 列出洛雪下载目录里的歌（最新的在前），1 秒内复用上次的结果。
 func (m *MusicLib) lxDownloads(force bool) []MusicItem {
 	m.mu.Lock()
-	if !force && time.Since(m.lxScan) < 30*time.Second {
+	if !force && time.Since(m.lxScan) < time.Second {
 		items := m.lxItems
 		m.mu.Unlock()
 		return items

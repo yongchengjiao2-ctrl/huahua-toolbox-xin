@@ -58,24 +58,27 @@ func (h *history) pushUndo(before []byte, label, planID string) {
 
 // Engine 持有所有草稿、撤销栈、事件总线与剪辑计划。
 type Engine struct {
-	DataDir  string
-	Version  string
-	FFmpeg   editing.FFmpegToolchain
-	Hub      *Hub
-	AI       *AIHub
-	Music    *MusicLib // 音乐音效库 + 洛雪音乐（接工具箱）
-	mu       sync.Mutex
-	projects map[string]*Project
-	hist     map[string]*history
-	plans    map[string]*EditPlan
-	planRun  map[string]chan struct{} // 每个草稿同一时间只执行一个计划，后来的排队
-	planBusy map[string]string        // 草稿 → 正在执行的计划 ID
-	active   string
-	Settings Settings
-	Export   *Exporter
-	Skills   *Skills
-	capsMu   sync.Mutex
-	ffcaps   *ffCaps
+	DataDir          string
+	Version          string
+	FFmpeg           editing.FFmpegToolchain
+	Hub              *Hub
+	AI               *AIHub
+	Music            *MusicLib // 音乐音效库 + 洛雪音乐（接工具箱）
+	mu               sync.Mutex
+	projects         map[string]*Project
+	hist             map[string]*history
+	plans            map[string]*EditPlan
+	planRun          map[string]chan struct{} // 每个草稿同一时间只执行一个计划，后来的排队
+	planBusy         map[string]string        // 草稿 → 正在执行的计划 ID
+	active           string
+	Settings         Settings
+	methodPending    bool
+	lastMethodClient string
+	lastMethodAt     time.Time
+	Export           *Exporter
+	Skills           *Skills
+	capsMu           sync.Mutex
+	ffcaps           *ffCaps
 	// AutoAnalyze：导入素材后自动跑本机分析（镜头、节拍）。桌面版开启，测试里默认关闭。
 	AutoAnalyze bool
 	anOnce      sync.Once
@@ -83,6 +86,8 @@ type Engine struct {
 }
 
 type Settings struct {
+	SoundMode           string  `json:"soundMode,omitempty"`
+	ConfirmMethod       bool    `json:"confirmMethod,omitempty"` // 一次性确认，不写入偏好文件
 	EditingSkill        string  `json:"editingSkill,omitempty"`
 	RequirePlanApproval bool    `json:"requirePlanApproval"`   // MCP 提交的剪辑计划需要在界面上点「执行」
 	Cursors             int     `json:"cursors"`               // 1-16
@@ -161,6 +166,12 @@ func (e *Engine) loadSettings() {
 }
 
 func (e *Engine) normalizeSettings() {
+	e.Settings.ConfirmMethod = false
+	switch e.Settings.SoundMode {
+	case "local", "lx", "cloud":
+	default:
+		e.Settings.SoundMode = ""
+	}
 	if e.Settings.Cursors < 1 {
 		e.Settings.Cursors = 1
 	}
@@ -199,6 +210,9 @@ func (e *Engine) UpdateSettings(s Settings) Settings {
 	e.mu.Lock()
 	e.Settings = s
 	e.normalizeSettings()
+	if s.ConfirmMethod && e.Settings.SoundMode != "" && e.Settings.EditingSkill != "" {
+		e.methodPending = false
+	}
 	out := e.Settings
 	e.mu.Unlock()
 	b, _ := json.MarshalIndent(out, "", "  ")
@@ -405,6 +419,14 @@ func (e *Engine) doLocked(projectID string, actor Actor, label string, ops []Op,
 			seen[id] = true
 		}
 		results = append(results, r)
+	}
+	if pushHistory {
+		for _, op := range ops {
+			if voiceEdit(op) {
+				cutVoice(work, p, nil)
+				break
+			}
+		}
 	}
 	work.Rev = p.Rev + 1
 	work.UpdatedAt = time.Now()

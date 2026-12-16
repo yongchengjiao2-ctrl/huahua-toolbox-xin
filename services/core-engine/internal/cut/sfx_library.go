@@ -183,7 +183,7 @@ func (m *MusicLib) setNote(id string, n sfxNote) error {
 }
 func (m *MusicLib) updateNote(id string, n sfxNote, preserveDescription bool) error {
 	m.init()
-	if m.lib == nil || id == "" || len(n.Tags) > 24 || n.SyncUs < 0 {
+	if (m.lib == nil && !strings.HasPrefix(id, "local_")) || id == "" || len(n.Tags) > 24 || n.SyncUs < 0 {
 		return errors.New("音效标注无效")
 	}
 	seen := map[string]bool{}
@@ -199,12 +199,20 @@ func (m *MusicLib) updateNote(id string, n sfxNote, preserveDescription bool) er
 		}
 	}
 	n.Tags = tags
-	pg := m.lib.QueryAudioLibraryPaged(creation.AudioQueryOptions{Kind: "音效", PageSize: 1, Match: func(it *creation.AudioLibraryItem, _ string) bool { return it.ID == id }})
-	if len(pg.Items) == 0 {
-		return errors.New("音效不存在或已移除")
-	}
-	if d := pg.Items[0].DurationSeconds; d > 0 && n.SyncUs >= int64(d*1e6) {
-		return errors.New("同步点超出音效时长")
+	key := id
+	if strings.HasPrefix(id, "local_") {
+		if _, err := m.localPath(id, "", "音效"); err != nil {
+			return err
+		}
+	} else {
+		pg := m.lib.QueryAudioLibraryPaged(creation.AudioQueryOptions{Kind: "音效", PageSize: 1, Match: func(it *creation.AudioLibraryItem, _ string) bool { return it.ID == id }})
+		if len(pg.Items) == 0 {
+			return errors.New("音效不存在或已移除")
+		}
+		if d := pg.Items[0].DurationSeconds; d > 0 && n.SyncUs >= int64(d*1e6) {
+			return errors.New("同步点超出音效时长")
+		}
+		key = sfxNoteKey(&pg.Items[0])
 	}
 	m.tagsMu.Lock()
 	defer m.tagsMu.Unlock()
@@ -216,9 +224,9 @@ func (m *MusicLib) updateNote(id string, n sfxNote, preserveDescription bool) er
 		next[key] = v
 	}
 	if preserveDescription {
-		n.Description = next[sfxNoteKey(&pg.Items[0])].Description
+		n.Description = next[key].Description
 	}
-	next[sfxNoteKey(&pg.Items[0])] = n
+	next[key] = n
 	tmp, err := os.CreateTemp(m.e.DataDir, "sfx-notes-*.tmp")
 	if err != nil {
 		return err

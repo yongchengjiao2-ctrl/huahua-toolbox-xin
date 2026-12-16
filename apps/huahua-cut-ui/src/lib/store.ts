@@ -116,6 +116,23 @@ interface State {
 }
 
 let reloadTimer = 0;
+let reloadSeq = 0;
+let pendingRefresh: { id: string; rev?: number } | undefined;
+
+// Leading-edge throttle: a steady flow of operations must never postpone refresh
+// indefinitely. A matching patch normally arrives before this fallback fires.
+function scheduleRefresh(get: () => State, id: string, rev?: number) {
+  pendingRefresh = { id, rev };
+  if (reloadTimer) return;
+  reloadTimer = window.setTimeout(() => {
+    reloadTimer = 0;
+    const wanted = pendingRefresh;
+    const state = get();
+    if (wanted && state.project?.id === wanted.id &&
+        (wanted.rev === undefined || state.project.rev < wanted.rev))
+      state.reloadProject().catch(() => undefined);
+  }, 40);
+}
 
 /** 时间字段（…Us，微秒）必须是整数；播放头在播放时是小数，发给引擎前统一取整 */
 function roundUs(v: any, key = ""): any {
@@ -274,6 +291,7 @@ export const useCut = create<State>((set, get) => ({
     const es = new EventSource(eventsUrl());
     // 云端目录在引擎后台刷新；连上事件流（含断线重连）后再取一次，避免错过刷新事件
     es.onopen = () => {
+      if (get().project) get().reloadProject().catch(() => undefined);
       api.catalog().then((catalog) => set({ catalog })).catch(() => undefined);
     };
     es.onmessage = (m) => {
@@ -327,7 +345,11 @@ export const useCut = create<State>((set, get) => ({
   async reloadProject() {
     const cur = get().project;
     if (!cur) return;
+    const seq = ++reloadSeq;
     const r = await api.project(cur.id);
+    const current = get().project;
+    if (!current || current.id !== cur.id || current.rev > r.project.rev ||
+        (current.rev === r.project.rev && seq !== reloadSeq)) return;
     const ids = new Set<string>();
     r.project.tracks.forEach((t) => t.clips.forEach((c) => ids.add(c.id)));
     set({ project: r.project, history: r.history, selection: get().selection.filter((s) => ids.has(s)) });
@@ -502,7 +524,7 @@ export const useCut = create<State>((set, get) => ({
         const name = ev.data?.name || "MCP";
         set({ clients: { ...st.clients, [name]: Date.now() } });
         st.toast(`${name} 已连接`, "ok");
-        if (!st.clients[name] || Date.now()-st.clients[name]>600000)
+        if (ev.data?.prompt ?? (!st.clients[name] || Date.now()-st.clients[name]>600000))
           window.dispatchEvent(new CustomEvent("cut-method",{detail:name}));
         return;
       }
@@ -583,6 +605,29 @@ export const useCut = create<State>((set, get) => ({
         if (ended && (before?.status !== plan.status || before?.undone !== plan.undone)) get().reloadProject();
         return;
       }
+      case "plan.patch": {
+        if (!cur || ev.projectId !== cur.id || !ev.rev || ev.rev <= cur.rev) return;
+        const patch = ev.data as { base: number; order: string[]; tracks: Record<string, Project["tracks"][number]>; updatedAt: string };
+        if (cur.rev !== patch.base) {
+          scheduleRefresh(get, cur.id, ev.rev);
+          return;
+        }
+        const old = new Map(cur.tracks.map(t => [t.id, t]));
+        const tracks = patch.order.map(id => patch.tracks[id] || old.get(id)!);
+        if (tracks.some(t => !t)) {
+          scheduleRefresh(get, cur.id, ev.rev);
+          return;
+        }
+        const project = { ...cur, tracks, rev: ev.rev, updatedAt: patch.updatedAt };
+        const selection = st.selection.filter(id => findClip(project, id));
+        // Follow the actual committed clip, never a speculative cursor position.
+        const result = ev.results?.[0];
+        const clip = result?.clipIds?.length ? findClip(project, result.clipIds[0])?.clip : undefined;
+        const at = clip ? clip.startUs + Math.min(100000, Math.floor(clip.durationUs / 2)) : result?.atUs;
+        const follow = !st.playing && at !== undefined && (clip || result?.trackId);
+        set({ project, selection, ...(follow ? { playheadUs: Math.max(0, at) } : {}) });
+        return;
+      }
       case "plan.step": {
         if (!cur || ev.projectId !== cur.id) return;
         const d = ev.data as { planId: string; index: number; status: string; cursor: number; color: string; op?: Op; label?: string };
@@ -625,8 +670,7 @@ export const useCut = create<State>((set, get) => ({
           set({ cursors });
         }
         if (ev.actor?.kind === "ui" && ev.rev === cur.rev) return; // 自己刚改的，已经是最新
-        window.clearTimeout(reloadTimer);
-        reloadTimer = window.setTimeout(() => get().reloadProject(), ev.actor?.kind === "agent" ? 30 : 60);
+        scheduleRefresh(get, cur.id, ev.rev);
         return;
       }
     }

@@ -24,26 +24,78 @@ description: 什么时候用这个 Skill（一句话，编程工具据此判断�
 `;
 
 const presetName = (name:string) => ({"manju-single":"漫剧 · 单行字幕","manju-bilingual":"漫剧 · 中英双语"} as Record<string,string>)[name] || name;
-export function MethodPrompt(){
- const [client,setClient]=useState("");
- const [options,setOptions]=useState<SkillInfo[]>([]);
- const save=useCut(s=>s.saveSettings);
- const active=useCut(s=>s.settings.editingSkill);
- useEffect(()=>{
-   const connect=(e:Event)=>{
-     setClient((e as CustomEvent<string>).detail);
-     api.skills().then(x=>setOptions(x.skills)).catch(()=>setOptions([]));
-   };
-   window.addEventListener("cut-method",connect);
-   return ()=>window.removeEventListener("cut-method",connect)
- },[]);
- if(!client)return null;
- return <div className="modal-mask" style={{zIndex:130}}><div className="modal method-prompt" role="dialog" aria-label="选择字幕方案">
- <div className="hd">本次剪辑需要哪种字幕？</div>
- <div className="bd"><p>{client} 已连接 · 选择后 Agent 可读取剪辑方法</p>
- {options.map(m=><button key={m.name} className="btn" onClick={async()=>{try{await save({editingSkill:m.name});setClient("");useCut.getState().toast("已选择 "+presetName(m.name),"ok")}catch{useCut.getState().toast("保存失败","err")}}}>{presetName(m.name)}{active===m.name?" · 上次选择":""}</button>)}</div>
- <div className="ft"><button className="btn" onClick={()=>{setClient("");useCut.getState().openSettings("mcp")}}>管理 Skill</button><button className="btn" onClick={()=>setClient("")}>稍后选择</button></div>
- </div></div>
+export const soundSources = {
+  cloud: "画面分析（收费）",
+  local: "本机音效库（免费）",
+  lx: "洛雪音乐（免费）",
+};
+type SoundSource = keyof typeof soundSources;
+
+export function MethodPrompt() {
+  const [client,setClient] = useState("");
+  const [options,setOptions] = useState<SkillInfo[]>([]);
+  const [sound,setSound] = useState<SoundSource>();
+  const [method,setMethod] = useState("");
+  const [saving,setSaving] = useState(false);
+  const [error,setError] = useState("");
+  const save = useCut(s => s.saveSettings);
+  useEffect(() => {
+    let sequence = 0;
+    const connect = (e: Event) => {
+      const request = ++sequence;
+      setClient((e as CustomEvent<string>).detail);
+      setSound(undefined);
+      setMethod("");
+      setError("");
+      setOptions([]);
+      api.skills().then(x => {
+        if (request === sequence) setOptions(x.skills);
+      }).catch(() => {
+        if (request === sequence) setError("没有读到剪辑方法，请从 MCP 设置重试");
+      });
+    };
+    window.addEventListener("cut-method",connect);
+    return () => { sequence++; window.removeEventListener("cut-method",connect); };
+  },[]);
+  if (!client) return null;
+
+  async function confirmMethod() {
+    if (!sound || !method || saving) return;
+    setSaving(true);
+    try {
+      await save({soundMode:sound, editingSkill:method, confirmMethod:true});
+      setClient("");
+      useCut.getState().toast(soundSources[sound]+" · "+presetName(method),"ok");
+    } catch { setError("未能保存，请重试"); }
+    finally { setSaving(false); }
+  }
+  const buttons = {display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(134px,100%),1fr))",gap:6};
+  return <div className="modal-mask" style={{zIndex:130}}>
+    <div className="modal method-prompt" role="dialog" aria-label="选择声音与字幕" style={{width:"min(560px,94vw)",maxHeight:"92vh"}}>
+      <div className="hd">{client} · 剪辑方案</div>
+      <div className="bd">
+        <p>1　选择声音来源</p>
+        <div style={buttons}>
+          {(Object.keys(soundSources) as SoundSource[]).map(k =>
+            <button key={k} disabled={saving} aria-pressed={sound===k} className={sound===k?"btn btn-glow":"btn"}
+              onClick={() => setSound(k)}>{soundSources[k]}</button>)}
+        </div>
+        <small>{sound==="local" ? "仅使用本机素材，不读取共享盘。" : sound==="lx" ? "通过洛雪搜索，下载后添加到工程。" : "画面分析需单独确认报价，选择方案不会上传或扣费。"}</small>
+        <p>2　选择字幕或本地 Skill</p>
+        <div style={buttons}>
+          {options.map(m => <button key={m.name} disabled={!sound || saving} aria-pressed={method===m.name}
+            className={method===m.name?"btn btn-glow":"btn"} onClick={() => setMethod(m.name)}>
+            {presetName(m.name)}</button>)}
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </div>
+      <div className="ft" style={{flexWrap:"wrap"}}>
+        <button className="btn" disabled={saving} onClick={() => {setClient("");useCut.getState().openSettings("mcp");}}>管理 Skill</button>
+        <button className="btn" disabled={saving} onClick={() => setClient("")}>稍后选择</button>
+        <button className="btn btn-glow" disabled={!method || !sound || saving} onClick={confirmMethod}>确认选择</button>
+      </div>
+    </div>
+  </div>;
 }
 export function SkillsCard() {
   const toast = useCut((s) => s.toast);

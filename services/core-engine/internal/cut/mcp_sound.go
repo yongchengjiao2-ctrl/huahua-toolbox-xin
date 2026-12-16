@@ -9,7 +9,7 @@ import (
 )
 
 func designSoundTool() mcpTool {
-	return mcpTool{Name: "design_sound", Title: "本地全自动声音设计", Description: "按分镜、字幕、已有镜头分析及音效标记匹配动作音效和多段配乐。默认仅预览，不导出，不调用云端。先展示方案供用户确认，再用相同选区、previewId 和 confirm=true 应用已匹配项；可整组撤销。", InputSchema: obj(map[string]any{
+	return mcpTool{Name: "design_sound", Title: "本地全自动声音设计", Description: "按分镜、字幕、已有镜头分析及音效标记匹配动作音效，按情绪与切镜密度分段作曲，已有配乐受保护。默认仅预览，不导出，不调用云端。先展示方案供用户确认，再用相同选区、previewId 和 confirm=true 应用已匹配项；可整组撤销。", InputSchema: obj(map[string]any{
 		"projectId": projectIDProp, "startUs": intg("选区起点，微秒"), "endUs": intg("选区终点，默认整片"), "includeMusic": boo("自动分段配乐，默认开启"), "confirm": boo("仅在用户确认预览后设为 true"), "previewId": str("上次预览编号")}),
 		run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 			a, err := decode[struct {
@@ -35,7 +35,7 @@ func designSoundTool() mcpTool {
 			events := plan["events"].([]autoSoundEvent)
 			ready := make([]autoSoundEvent, 0, len(events))
 			for _, v := range events {
-				if v.LibraryID != "" || v.MediaID != "" {
+				if v.Score != nil || v.LibraryID != "" || v.MediaID != "" {
 					ready = append(ready, v)
 				}
 			}
