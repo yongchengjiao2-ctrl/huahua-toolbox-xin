@@ -414,7 +414,11 @@ func (m *Manager) StartDownload(_ context.Context, req DownloadRequest) (UpdateS
 	snap := m.cloneStatusLocked()
 	m.mu.Unlock()
 
-	go m.runDownloadWorker(dlCtx, seq, safeURL, req.AuthHeader, expectedSha, expectedSize, partPath, finalPath)
+	mirror := ""
+	if snap.Release != nil && !snap.Release.RequireLoginToDownload && snap.Release.Version == version && snap.Release.FileName == "HuahuaToolbox-Setup-x64.exe" && len(expectedSha) == 64 && expectedSize > 0 && strings.HasPrefix(safeURL, "https://huahua-toolbox.duckdns.org/api/v1/site/download/latest?") && regexp.MustCompile(`^[0-9]+[.][0-9]+[.][0-9]+$`).MatchString(version) {
+		mirror = "https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/releases/download/v" + version + "/HuahuaToolbox-Setup-x64.exe"
+	}
+	go m.runDownloadWorker(dlCtx, seq, mirror, safeURL, req.AuthHeader, expectedSha, expectedSize, partPath, finalPath)
 	return snap, nil
 }
 
@@ -551,6 +555,7 @@ func (m *Manager) MarkInstalling() (UpdateStatus, error) {
 func (m *Manager) runDownloadWorker(
 	ctx context.Context,
 	seq uint64,
+	mirror string,
 	targetURL string,
 	authHeader string,
 	expectedSha string,
@@ -639,6 +644,25 @@ func (m *Manager) runDownloadWorker(
 	// v6.9.5: 网络抖动时自动断点续传重试（最多 maxDownloadAttempts 次），避免 190MB 安装包中途断开即整体失败。
 	var lastErr string
 	completed := false
+	if mirror != "" {
+		totalBytes = expectedSize
+		completed = tryMirror(ctx, client, mirror, expectedSize, expectedSha, func(part []byte) error {
+			n, e := outFile.Write(part)
+			downloaded += int64(n)
+			updateProgress(false)
+			return e
+		})
+		if !completed && downloaded > 0 {
+			if _, err := outFile.Seek(0, io.SeekStart); err != nil || outFile.Truncate(0) != nil {
+				outFile.Close()
+				fail("无法重置下载")
+				return
+			}
+			downloaded = 0
+			startedAt = time.Now()
+			updateProgress(true)
+		}
+	}
 	for attempt := 1; attempt <= maxDownloadAttempts && !completed; attempt++ {
 		if ctx.Err() != nil {
 			abortCanceled()

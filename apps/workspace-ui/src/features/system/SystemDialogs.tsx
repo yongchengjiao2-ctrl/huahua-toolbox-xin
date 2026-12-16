@@ -412,7 +412,7 @@ function CheckUpdateDialog({ onClose }: { onClose: () => void }) {
             <span>{Math.round(status?.percent || 0)}%</span>
             {status && status.speedBytesPerSec > 0 && (
               <span>
-                {formatSpeed(status.speedBytesPerSec)} · 剩余 {formatEta(status.etaSeconds)}
+                {formatSpeed(status.speedBytesPerSec)} · {formatEta(status.etaSeconds)}
               </span>
             )}
           </div>

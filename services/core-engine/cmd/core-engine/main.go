@@ -666,7 +666,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		PublicURL:            cfg.PublicURL,
 		DefaultServerURL:     defaultUpdateServer,
 		EnableGitHubFallback: enableGHFallback,
-		HTTPClient:           cfg.HTTPClient,
+		HTTPClient:           updateClient(cfg.HTTPClient, mode),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init updater manager: %w", err)

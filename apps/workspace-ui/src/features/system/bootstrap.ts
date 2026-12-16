@@ -187,19 +187,41 @@ function resetTimers() {
   }
 }
 
+let runningCheck = false;
+let updateGeneration = 0;
+function scheduleCheck(delay: number) {
+  if (startupUpdateCheckTimer !== null) window.clearTimeout(startupUpdateCheckTimer);
+  startupUpdateCheckTimer = window.setTimeout(runStartupAutoUpdateCheck, delay);
+}
+function updaterBusy() {
+  const store = useUpdaterStore.getState();
+  return store.checking || ["checking", "downloading", "verifying", "ready_to_install", "installing"].includes(store.status?.state || "");
+}
 async function runStartupAutoUpdateCheck() {
-  if (useRoute.getState().form === "standaloneChat") return;
+  if (runningCheck || useRoute.getState().form === "standaloneChat") return;
+  runningCheck = true;
+  const generation = updateGeneration;
+  let delay = 300_000;
   try {
+    if (document.hidden || useUi.getState().sheet || updaterBusy()) {
+      delay = 15_000;
+      return;
+    }
     const store = useUpdaterStore.getState();
     const st = await store.fetchStatus();
-    if (!st) return;
-    if (st.autoCheckOnStartup === false) return;
+    if (!st) { delay = 30_000; return; }
+    if (!st.autoCheckOnStartup || updaterBusy()) return;
     // v6.9.5：本机模式不再显式传入官方地址，由内核统一解析「官方服务器 + GitHub Releases」双源择新；
     // 仅在连接团队云端服务器时使用该服务器作为更新源。
     const serverUrl = useConn.getState().mode === "remote" ? resolveSuggestedServerUrl() : "";
     const checked = await store.checkNow({ serverUrl: serverUrl || undefined, silent: true });
+    if (!checked || checked.state === "error") { delay = 30_000; return; }
+    if (generation !== updateGeneration || document.hidden || useUi.getState().sheet || updaterBusy()) {
+      delay = 10_000;
+      return;
+    }
     if (
-      checked &&
+      checked.state === "available" &&
       checked.hasUpdate &&
       (!checked.isIgnored || checked.release?.mandatory) &&
       checked.release?.version &&
@@ -207,15 +229,21 @@ async function runStartupAutoUpdateCheck() {
     ) {
       startupUpdateNotifiedVersion = checked.release.version;
       useUi.getState().openSheet("check-update");
+      toast.info(`发现新版本 v${checked.release.version}`, { duration: 6000 });
     }
   } catch {
-    /* silent background check */
+    delay = 30_000;
+  } finally {
+    runningCheck = false;
+    scheduleCheck(generation === updateGeneration ? delay : 1200);
   }
 }
 
 /** 工作区就绪：拉取公告与 Bug 回执、同步下班离屏提醒至原生宿主 LeaveReminderHost 并启动轮询 */
 onWorkspaceReady(async () => {
   resetTimers();
+  updateGeneration++;
+  scheduleCheck(1200);
   remindedDateInMemory = "";
 
   await Promise.allSettled([
@@ -235,7 +263,10 @@ onWorkspaceReady(async () => {
     syncLeaveReminderAndSalary().catch(() => undefined);
   }, SALARY_SYNC_MS);
 
-  startupUpdateCheckTimer = window.setTimeout(() => {
-    void runStartupAutoUpdateCheck();
-  }, 1200);
 });
+
+function resumeUpdateCheck() {
+  if (updateGeneration && !document.hidden && !runningCheck) scheduleCheck(1200);
+}
+document.addEventListener("visibilitychange", resumeUpdateCheck);
+window.addEventListener("online", resumeUpdateCheck);
