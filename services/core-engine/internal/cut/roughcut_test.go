@@ -258,8 +258,8 @@ func TestStoryboardLocalMatchAndGenerate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(sb.Notes, "；"), "未登录") {
-		t.Fatalf("应提示未登录跳过配音: %v", sb.Notes)
+	if sb.Voice || sb.Cost != 0 || strings.Contains(strings.Join(sb.Notes, "；"), "未登录") {
+		t.Fatalf("本机粗剪不得开启云端旁白或要求登录: %+v", sb)
 	}
 	waitPlanDone(t, e, plan.ID)
 	pr, _ := e.GetProject(p.ID)
@@ -352,6 +352,11 @@ func TestRoughCutCloud(t *testing.T) {
 		if r.Pick == nil || r.Pick.InUs < m.Shots[i].InUs || r.Pick.InUs >= m.Shots[i].OutUs || r.Pick.Why != "画面匹配" {
 			t.Fatalf("第 %d 段 AI 匹配: %+v", i, r.Pick)
 		}
+	}
+	// A cloud job must explicitly opt into narration.
+	sb.Voice = true
+	if _, err = e.SaveStoryboard(ce.p.ID, sb); err != nil {
+		t.Fatal(err)
 	}
 	plan, sb, err := e.GenerateRoughCut(ctx, ce.p.ID, GenerateOptions{})
 	if err != nil {

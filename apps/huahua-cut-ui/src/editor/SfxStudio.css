@@ -65,3 +65,11 @@
 .picture-reason {color:var(--amber);line-height:1.5}
 .music-tab .sound-hints .btn {font-size:11px;padding:4px 7px}
 .music-tab .lx-bar .btn {min-width:0;overflow-wrap:anywhere;white-space:normal}
+
+.lx-destination {margin-bottom:10px;padding:9px 0;border-bottom:1px solid var(--line-2);font-size:12px}
+.lx-destination div {display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.lx-destination strong {margin-right:auto}
+.lx-destination button {font-size:11px;color:#ffbada;cursor:pointer;border:0;background:transparent}
+.lx-destination small {display:block;margin-top:4px;overflow-wrap:anywhere;user-select:text}
+.music-tab .sound-nav button {display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px;padding:8px 1px}
+.music-tab .sound-nav small {width:100%}

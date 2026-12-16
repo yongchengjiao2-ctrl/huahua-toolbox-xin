@@ -441,6 +441,7 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
       <div role="status">{busy || notice}</div>
       <fieldset disabled={!!busy}>
         {quick ? <>
+          <small>按所选画面生成一条混音，保留原声。先选声音，再写要求。</small>
           <div className="layer-label">声音类型 <span>可多选</span>
             <button onClick={()=>setSounds(sounds.length===layers.length?[]:layers.map(l=>l.name))}>{sounds.length===layers.length?"清空":"全选"}</button></div>
           <div className="picture-grid">
@@ -457,10 +458,11 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
           </div>
           <button className="picture-go" disabled={!!problem} onClick={() => run("正在向后台询价", ask)}><Sparkles size={15}/>根据画面一键配音</button>
           {problem && <div className="picture-reason">{problem}</div>}
-          <small>{service?.name || "后台 API"} · 确认报价后上传无声画面，生成一条混音。{sounds.includes("人声") && "人声仅含呼吸、惊叹等反应。"}{sounds.includes("音乐") && "独立音乐片段请用「本机库 → 分段配乐」。"}</small>
+          <small>{service?.name || "后台 API"} · 确认报价后上传无声画面。{sounds.includes("人声") && "人声仅含呼吸、惊叹等反应。"}{sounds.includes("音乐") && "独立音乐片段请用「本机库 → 分段配乐」。"}</small>
         </> : <>
         <div className="sfx-studio-line">{(Object.keys(labels) as Mode[]).map(m =>
           <button key={m} aria-pressed={mode === m} onClick={() => switchMode(m)}>{labels[m]}</button>)}</div>
+        <small>{mode==="text" ? "填写音效描述和时长，取播放头为落点。可选本机 Woosh 或云端服务。" : mode==="video" ? "选中一个视频片段，设置起点和时长，按指定范围生成拟音。" : "选择工程音频和输出轨数，描述需提取的人声、伴奏等声部。"}</small>
         <select aria-label="云端服务" value={serviceId} onChange={e => setService(e.target.value)}>
           <option value="">选择{labels[mode]}服务</option>
           {services.map(s => <option key={s.id} value={s.id}>{s.name} · {s.id}</option>)}
@@ -558,7 +560,7 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
       </fieldset>
     </div>
   </div>
-    {local && !workspace && (library || <small>绑定本机文件夹即可搜索和试听，也可直接使用分段配乐。</small>)}
+    {local && !workspace && (library || <small>支持本地或共享文件夹，含子文件夹。</small>)}
     <SoundAutomation local={local} onTab={name=>{
       setWorkspace(name);
       audio.current?.pause();

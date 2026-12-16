@@ -182,6 +182,7 @@ function Design({ local, p, current, run, status, listen, generate, active }: Co
       status("已撤销铺轨");
     })}>撤销本次铺轨</button>}
     </>}
+    {!local && <small>识别画面中的动作和时间点，匹配已有音效并预览。确认所选事件后才铺轨。</small>}
     {!local && (locked ? <small role="status">站长后台已锁定计费。云端视觉尚未开放，可使用本机库。</small> :
       <button disabled={!!invalid} onClick={() => run("询价中", ask)}>云端视觉增强 · 查看报价</button>)}
     {!locked && quote && <section>

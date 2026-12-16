@@ -75,7 +75,7 @@ func (e *Engine) GetStoryboard(pid string) (*Storyboard, error) {
 }
 
 func (e *Engine) loadSB(p *Project) *Storyboard {
-	sb := &Storyboard{ProjectID: p.ID, Template: p.Template, Script: p.Script, Status: "draft", Captions: true, Voice: true}
+	sb := &Storyboard{ProjectID: p.ID, Template: p.Template, Script: p.Script, Status: "draft", Captions: true, Voice: false}
 	if b, err := os.ReadFile(e.sbPath(p.ID)); err == nil {
 		_ = json.Unmarshal(b, sb)
 	}
@@ -317,7 +317,7 @@ func (e *Engine) BuildStoryboard(ctx context.Context, pid string, o BuildOptions
 		return nil, errors.New("正在生成粗剪，稍后再试")
 	}
 	useAI := o.UseAI && e.AI.loggedIn()
-	sb := &Storyboard{ProjectID: p.ID, Template: tpl, Script: script, Status: "draft", Voice: prev.Voice, VoiceName: prev.VoiceName, Captions: prev.Captions, Music: prev.Music, Cost: prev.Cost}
+	sb := &Storyboard{ProjectID: p.ID, Template: tpl, Script: script, Status: "draft", Voice: useAI && prev.Voice, VoiceName: prev.VoiceName, Captions: prev.Captions, Music: prev.Music, Cost: prev.Cost}
 	var rows []*SBRow
 	if useAI {
 		rows, err = e.aiSplitScript(ctx, script, tpl, &sb.Cost)
@@ -890,9 +890,9 @@ func (e *Engine) GenerateRoughCut(ctx context.Context, pid string, o GenerateOpt
 	if len(cues) > 0 {
 		steps = append(steps, &PlanStep{Label: fmt.Sprintf("字幕 %d 条", len(cues)), Group: "字幕", Op: mustOp("set_captions", map[string]any{"cues": cues})})
 	}
-	title := fmt.Sprintf("AI 粗剪：%d 段 · %.0f 秒", len(sb.Rows), float64(total)/1e6)
+	title := fmt.Sprintf("粗剪：%d 段 · %.0f 秒", len(sb.Rows), float64(total)/1e6)
 	summary := Templates[sb.Template]
-	plan, err := e.SubmitPlan(p.ID, "花花 AI 粗剪", title, summary, steps)
+	plan, err := e.SubmitPlan(p.ID, "花花 粗剪", title, summary, steps)
 	if err != nil {
 		return fail(err)
 	}
@@ -1004,7 +1004,7 @@ func (e *Engine) synthVoice(ctx context.Context, pid, svcID, voice, text string)
 	if err := os.WriteFile(path, res.Body, 0o644); err != nil {
 		return nil, res.Charged, err
 	}
-	_, added, _, err := e.ImportPaths(ctx, pid, Actor{Kind: "agent", Name: "花花 AI 粗剪"}, []string{path})
+	_, added, _, err := e.ImportPaths(ctx, pid, Actor{Kind: "agent", Name: "花花 粗剪"}, []string{path})
 	if err != nil {
 		return nil, res.Charged, err
 	}

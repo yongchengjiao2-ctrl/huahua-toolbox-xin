@@ -44,7 +44,7 @@ export function MethodPrompt() {
     const request=++scanId.current;
     setScanning(true);
     try {
-      const path=pick ? await native.pickFolder(folder.path,"选择本机音乐音效库（包含子文件夹）") : (await api.soundFolder()).path;
+      const path=pick ? await native.pickFolder(folder.path,"选择音乐音效库（支持共享盘，含子文件夹）") : (await api.soundFolder()).path;
       if(request!==scanId.current || !path)return;
       setFolder({path,count:0});
       const info=await api.soundFolder(path,true);
@@ -119,10 +119,10 @@ export function MethodPrompt() {
               <FolderPlus size={14}/>{folder.path?"更换文件夹":"选择文件夹"}
             </button>
           </div>
-          <div className="method-path">{folder.path || "尚未绑定，请选择存放音乐和音效的本机文件夹"}</div>
+          <div className="method-path">{folder.path || "请选择音乐和音效所在的文件夹"}</div>
           <small role="status">{scanning ? "正在读取目录…" : folderError || (folder.path ?
             "共 "+folder.count.toLocaleString()+" 个音频文件，含子文件夹。确认后记住此位置。" :
-            "只读取本机音频，不移动文件，不使用共享盘。")}</small>
+            "支持本机、共享文件夹和映射盘，只读取所选位置。")}</small>
         </div> : <small>{sound==="lx" ? "通过洛雪搜索，下载后添加到工程。" : sound==="cloud" ? "画面分析需单独确认报价，选择方案不会上传或扣费。" : "请选择本次剪辑的声音来源。"}</small>}
         <p>2　选择字幕或本地 Skill</p>
         <div style={buttons}>
@@ -323,7 +323,7 @@ function Bubble({ m, plan }: { m: ChatMsg; plan?: EditPlan }) {
 function TaskRow({ t, capName }: { t: AITask; capName: (id: string) => string }) {
   return (
     <div className="cap">
-      <div className="top"><b>{t.capability === "roughcut" ? t.service || "AI 粗剪" : capName(t.capability)}</b><span className={`chip ${t.status === "done" ? "ok" : t.status === "failed" ? "" : "hot"}`}>{t.status === "done" ? "完成" : t.status === "failed" ? "失败" : `${Math.round(t.progress * 100)}%`}</span></div>
+      <div className="top"><b>{t.capability === "roughcut" ? t.service || "粗剪" : capName(t.capability)}</b><span className={`chip ${t.status === "done" ? "ok" : t.status === "failed" ? "" : "hot"}`}>{t.status === "done" ? "完成" : t.status === "failed" ? "失败" : `${Math.round(t.progress * 100)}%`}</span></div>
       {t.status === "running" && <div className="progress" style={{ marginTop: 8 }}><i style={{ width: `${Math.max(5, t.progress * 100)}%` }} /></div>}
       {t.error && <div className="kbd" style={{ color: "#ff8b8f", marginTop: 6 }}>{t.error}</div>}
       {t.status === "done" && t.result?.message && <div className="kbd" style={{ marginTop: 6 }}>{t.result.message}</div>}
@@ -386,8 +386,8 @@ export function AgentPanel() {
       <div className="panel-head">
         <Bot size={15} color="#ff8fc0" />
         <div className="seg agent-tabs">
+          <button className={tab === "rough" ? "on" : ""} onClick={() => setAgentTab("rough")}>粗剪</button>
           <button className={tab === "chat" ? "on" : ""} onClick={() => setAgentTab("chat")}>对话</button>
-          <button className={tab === "rough" ? "on" : ""} onClick={() => setAgentTab("rough")}>AI 粗剪</button>
         </div>
         {tab === "chat" && svc && <span className="chip" title={svc.name}>{priceText(svc)}</span>}
         <div style={{ flex: 1 }} />

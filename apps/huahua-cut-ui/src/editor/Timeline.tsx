@@ -1,3 +1,5 @@
+import { tc as timeLabel } from "@/lib/util";
+import { ask } from "@/fx/confirm";
 import { VoiceSplit } from "./VoiceSplit";
 import {
   ArrowLeftRight, ClipboardPaste, Copy, CopyPlus, Eye, EyeOff, Layers, Link2, Lock, Magnet, Plus, ScanLine, Scissors, Snowflake, Trash2, Unlink2, Unlock, Volume2, VolumeX, ZoomIn, ZoomOut, Undo2, Redo2,
@@ -126,7 +128,7 @@ function groupDrag(p: Project, ids: Set<string>) {
 }
 
 type Drag =
-  | { kind: "scrub"; snapAt?: number }
+  | { kind: "scrub"; x:number; snapAt?: number }
   /** 框选：在空白处拖出一个框，框到的片段都选中（按住 Ctrl/Shift 追加） */
   | { kind: "box"; x0: number; y0: number; x1: number; y1: number; base: string[]; moved: boolean }
   /** newTrack：拖到主轨上方、没有合适轨道的位置时，放开后新建一条画中画（同类）轨 */
@@ -146,11 +148,22 @@ function fmtRuler(sec: number) {
   return f ? `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}:${String(f).padStart(2, "0")}f` : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+function TimelineNavigator({end,fps,onSeek}:{end:number;fps:number;onSeek:(n:number)=>void}) {
+  const at=useCut(s=>s.playheadUs);
+  return <label className="tl-navigator" title="拖动浏览全片，播放头和预览同步跟随">
+    <span>{timeLabel(at,fps)}</span>
+    <input type="range" aria-label="全片进度" min={0} max={Math.max(1,end)} disabled={!end} step={1}
+      value={Math.min(at,end)} onPointerDown={()=>useCut.getState().setPlaying(false)}
+      onChange={e=>onSeek(Number(e.target.value))}/>
+    <span>{timeLabel(end,fps)}</span>
+  </label>;
+}
+
 export function Timeline() {
   const project = useCut((s) => s.project)!;
   const selection = useCut((s) => s.selection);
   const pxPerSec = useCut((s) => s.pxPerSec);
-  const playing = useCut((s) => s.playing);
+
   const cursors = useCut((s) => s.cursors);
   const plans = useCut((s) => s.plans);
   const hoverPlan = useCut((s) => s.hoverPlan);
@@ -186,22 +199,54 @@ export function Timeline() {
     return () => ro.disconnect();
   }, []);
 
-  // 播放时跟随播放头
+  // 播放到可视区中央后平滑跟随。按住边缘继续向两端定位。
   useEffect(() => {
-    if (!playing) return;
-    const id = window.setInterval(() => {
-      const el = scrollRef.current!;
-      const x = PAD + st().playheadUs * (st().pxPerSec / US);
-      if (x > el.scrollLeft + el.clientWidth * 0.85 || x < el.scrollLeft) el.scrollLeft = x - el.clientWidth * 0.2;
-    }, 200);
-    return () => window.clearInterval(id);
-  }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
+    const el=scrollRef.current!;
+    const wheel=(e:WheelEvent)=>{
+      if(e.ctrlKey || e.metaKey || dragRef.current) return;
+      const dx=e.deltaX || (e.shiftKey || el.scrollHeight<=el.clientHeight ? e.deltaY : 0);
+      if(!dx)return;
+      e.preventDefault();
+      const state=st();
+      const delta=dx*(e.deltaMode===1?16:e.deltaMode===2?el.clientWidth:1);
+      if(!state.project)return;
+      const at=Math.max(0,Math.min(timelineEnd(state.project),state.playheadUs+delta*US/state.pxPerSec));
+      state.setPlaying(false);
+      state.seek(Math.round(at));
+      const px=PAD+at*state.pxPerSec/US;
+      el.scrollLeft=Math.max(0,px-Math.max(30,Math.min(el.clientWidth-30,PAD+state.playheadUs*state.pxPerSec/US-el.scrollLeft)));
+    };
+    el.addEventListener("wheel",wheel,{passive:false});
+    return ()=>el.removeEventListener("wheel",wheel);
+  },[]);
 
   // ---------- 绘制 ----------
   useEffect(() => {
     let raf = 0;
     const draw = () => {
       raf = requestAnimationFrame(draw);
+      const el=scrollRef.current;
+      const dragNow=dragRef.current;
+      const state=st();
+      if(el && state.project){
+        const width=el.clientWidth;
+        if(dragNow?.kind==="scrub"){
+          const x=Math.min(width,Math.max(0,dragNow.x));
+          const speed=x<36?x-36:x>width-36?x-width+36:0;
+          if(speed){
+            const old=el.scrollLeft;
+            const maxScroll=Math.max(0,PAD+timelineEnd(state.project)*state.pxPerSec/US-width+36);
+            const step=Math.sign(speed)*Math.ceil(Math.abs(speed)*.55);
+            el.scrollLeft=step<0?old+step:Math.max(old,Math.min(maxScroll,old+step));
+            if(old!==el.scrollLeft){
+              dragNow.snapAt=undefined;
+              state.seek(Math.min(timelineEnd(state.project),Math.round(Math.max(0,x+el.scrollLeft-PAD)*US/state.pxPerSec)));
+            }
+          }
+        }else if(!dragNow && state.playing){
+          el.scrollLeft=Math.max(0,PAD+state.playheadUs*state.pxPerSec/US-width*.5);
+        }
+      }
       if (!dirty.current) return;
       dirty.current = false;
       const cv = canvasRef.current;
@@ -430,13 +475,17 @@ export function Timeline() {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
 
+  // 全高播放线可直接抓取。Alt 或中键从任意轨道开始定位。
+  const scrubHit = (x:number, e:React.PointerEvent) => e.altKey || e.button===1 ||
+    (!e.shiftKey && !e.ctrlKey && !e.metaKey && Math.abs(xOf(st().playheadUs)-x)<=4);
   const onDown = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 && e.button !== 1) return;
+    if (e.button===1) e.preventDefault();
     setMenu(null);
     const { x, y } = local(e);
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    if (y < RULER) {
-      dragRef.current = { kind: "scrub" };
+    if (y < RULER || scrubHit(x,e)) {
+      dragRef.current = { kind: "scrub", x };
       st().setPlaying(false);
       if (magnet && !st().settings.snapOff) {
         const at = usOf(x);
@@ -496,12 +545,13 @@ export function Timeline() {
     const cv = canvasRef.current!;
     if (!d) {
       const h = y >= RULER ? hit(x, y) : { row: undefined };
-      cv.style.cursor = "clip" in h && h.clip ? (h.edge ? "ew-resize" : "grab") : y < RULER ? "col-resize" : "default";
+      cv.style.cursor = scrubHit(x,e) ? "col-resize" : "clip" in h && h.clip ? (h.edge ? "ew-resize" : "grab") : y < RULER ? "col-resize" : "default";
       return;
     }
     const p = st().project!;
     const tol = useCut.getState().settings.snapOff ? 0 : 8 / ppx;
     if (d.kind === "scrub") {
+      d.x=x;
       // 拖播放头：靠近镜头切点 / 片段边缘时吸过去，方便在景别变化那一帧切开
       let at = usOf(x);
       if (magnet && tol > 0) {
@@ -721,7 +771,11 @@ export function Timeline() {
             </div>
           )}
         </div>
-        <div className="grow" />
+        <TimelineNavigator end={end} fps={project.fps} onSeek={us=>{
+          st().setPlaying(false);st().seek(us);
+          const el=scrollRef.current!;
+          el.scrollLeft=Math.max(0,PAD+us*ppx-el.clientWidth/2);
+        }}/>
         <button className="btn ghost icon" title="缩小" onClick={() => st().setZoom(pxPerSec / 1.25)}><ZoomOut /></button>
         <input type="range" min={Math.log(4)} max={Math.log(800)} step={0.01} value={Math.log(pxPerSec)} onChange={(e) => st().setZoom(Math.exp(Number(e.target.value)))} />
         <button className="btn ghost icon" title="放大" onClick={() => st().setZoom(pxPerSec * 1.25)}><ZoomIn /></button>
@@ -747,6 +801,7 @@ export function Timeline() {
           <div style={{ width: contentW, height: contentH, position: "absolute", left: 0, top: 0, pointerEvents: "none" }} />
           <canvas
             ref={canvasRef}
+            title="拖动播放线或中键定位，靠边自动滚动。横滑或 Shift＋滚轮跟随，空白处拖动框选。"
             style={{ width: view.w, height: view.h }}
             onPointerDown={onDown}
             onPointerMove={onMove}
@@ -813,8 +868,18 @@ function TrackHead({ row, top }: { row: Row; top: number }) {
     return <div className="tl-head lane" style={{ top, height: row.h }}><span className="nm">转场</span></div>;
   }
   return (
-    <div className={`tl-head ${t.main ? "main" : ""}`} style={{ top, height: row.h }}>
-      <span className="nm">{t.name}</span>
+    <div className={`tl-head ${t.main ? "main" : ""}`} style={{ top, height: row.h, paddingInline: 3, gap: 0 }}>
+      <span className="nm" title={t.name}>{t.name}</span>
+      {!t.main && <button title={t.locked?"解锁后删除轨道":"删除轨道"} disabled={t.locked} onClick={async()=>{
+        const before=useCut.getState().project;
+        if (!before || !(await ask({title:"删除轨道「"+t.name+"」？",body:"将移除轨道及其中 "+t.clips.length+" 个片段，保留源文件。可撤销。",ok:"删除轨道",danger:true}))) return;
+        const state=useCut.getState();
+        if (before.id!==state.project?.id || before.rev!==state.project.rev) return state.toast("工程已变化，请重新确认","info");
+        if(await apply([{type:"delete_track",args:{trackId:t.id}}],"删除轨道")) {
+          const removed=new Set(t.clips.map(c=>c.id));
+          state.select(useCut.getState().selection.filter(id=>!removed.has(id)));
+        }
+      }}><Trash2 /></button>}
       <button className={t.locked ? "on" : ""} title="锁定" onClick={() => set("locked", !t.locked, "锁定轨道")}>{t.locked ? <Lock /> : <Unlock />}</button>
       {t.kind !== "audio" && <button className={t.hidden ? "on" : ""} title="隐藏" onClick={() => set("hidden", !t.hidden, "隐藏轨道")}>{t.hidden ? <EyeOff /> : <Eye />}</button>}
       {t.kind !== "text" && t.kind !== "sticker" && t.kind !== "effect" && <button className={t.muted ? "on" : ""} title="静音" onClick={() => set("muted", !t.muted, "静音轨道")}>{t.muted ? <VolumeX /> : <Volume2 />}</button>}

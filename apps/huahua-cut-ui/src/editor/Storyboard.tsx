@@ -1,18 +1,18 @@
 import { ask } from "@/fx/confirm";
 import {
-  ArrowDown, ArrowUp, AudioLines, Captions, Clapperboard, Eye, Film, Image as ImageIcon, Lock, Mic, Music, Pause, Play, Plus, RefreshCw, ScanSearch, Sparkles, Trash2, Wand2, X,
+  ArrowDown, ArrowUp, Captions, Clapperboard, Film, Image as ImageIcon, Lock, Mic, Music, Pause, Play, Plus, RefreshCw, Sparkles, Trash2, Wand2, X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
 import { api, thumbUrl } from "@/lib/api";
 import { fmtPts, useCut } from "@/lib/store";
-import type { AnalysisEstimate, Media, MediaAnalysis, SBPick, SBRow, Shot, Storyboard as SB } from "@/lib/types";
+import type { Media, MediaAnalysis, SBPick, SBRow, Shot, Storyboard as SB } from "@/lib/types";
 import { US } from "@/lib/util";
 import { TEMPLATES } from "@/home/NewWizard";
 import { AutoText } from "@/ui/AutoText";
 
 const sec = (us: number) => `${(us / US).toFixed(1)}s`;
-const VOICES: [string, string][] = [["", "默认"], ["nova", "温柔女声"], ["shimmer", "活力女声"], ["alloy", "中性"], ["onyx", "沉稳男声"], ["echo", "清亮男声"], ["fable", "讲故事"]];
+
 const newRowId = () => `row_${Math.random().toString(16).slice(2, 14)}`;
 
 /** 一个素材的分析状态：镜头 / 人声 / 画面 / 节拍 四个小标记 */
@@ -20,9 +20,9 @@ function MediaStatus({ m, a }: { m: Media; a?: MediaAnalysis }) {
   const pid = useCut((s) => s.project?.id || "");
   const done = (k: string) => a?.done?.includes(k);
   const skip = (k: string) => a?.skipped?.[k];
-  const marks: [string, string, boolean][] = m.kind === "audio"
-    ? [["beats", a?.bpm ? `节拍 ${Math.round(a.bpm)}` : "节拍", true], ["speech", a?.speech?.length ? `人声 ${a.speech.length} 句` : "人声", false]]
-    : [["shots", a?.shots?.length ? `镜头 ${a.shots.length}` : "镜头", true], ["speech", a?.speech?.length ? `人声 ${a.speech.length} 句` : "人声", false], ["vision", "画面", false]];
+  const marks = m.kind === "audio"
+    ? [["beats", a?.bpm ? `节拍 ${Math.round(a.bpm)}` : "节拍"]]
+    : [["shots", a?.shots?.length ? `镜头 ${a.shots.length}` : "镜头"]];
   const running = a?.status === "running";
   return (
     <div className={`sb-media ${running ? "run" : ""}`}>
@@ -30,8 +30,8 @@ function MediaStatus({ m, a }: { m: Media; a?: MediaAnalysis }) {
       <div className="info">
         <b title={m.name}>{m.name}</b>
         <div className="marks">
-          {marks.map(([k, n, local]) => (
-            <span key={k} className={`mk ${done(k) ? "ok" : skip(k) ? "skip" : ""}`} title={skip(k) || (done(k) ? "已完成" : local ? "本机分析，免费" : "云端分析，扣积分")}>{n}</span>
+          {marks.map(([k, n]) => (
+            <span key={k} className={`mk ${done(k) ? "ok" : skip(k) ? "skip" : ""}`} title={skip(k) || (done(k) ? "已完成" : "本机分析，免费")}>{n}</span>
           ))}
         </div>
         {running && <div className="bar"><i style={{ width: `${Math.round((a?.progress || 0) * 100)}%` }} /><span>{a?.stage}</span></div>}
@@ -153,26 +153,19 @@ export function StoryboardPanel() {
   const analysis = useCut((s) => s.analysis);
   const stored = useCut((s) => s.storyboard);
   const stage = useCut((s) => s.sbStage);
-  const loggedIn = useCut((s) => s.cloud.loggedIn);
-  const settings = useCut((s) => s.settings);
   const { toast, setStoryboardOpen, setLoginOpen } = useCut.getState();
   const [sb, setSb] = useState<SB | undefined>(stored);
   const [script, setScript] = useState(stored?.script || p.script || "");
   const [template, setTemplate] = useState(stored?.template || p.template || "free");
-  const [useAI, setUseAI] = useState(loggedIn);
+  const useAI = false;
   const [busy, setBusy] = useState("");
   const [picking, setPicking] = useState<SBRow | null>(null);
-  const [est, setEst] = useState<AnalysisEstimate | null>(null);
   const saveTimer = useRef(0);
 
   useEffect(() => {
     if (!stored) return;
     setSb((cur) => (!cur || cur.updatedAt !== stored.updatedAt ? stored : cur));
   }, [stored]);
-  useEffect(() => { setUseAI(loggedIn); }, [loggedIn]);
-  useEffect(() => {
-    api.analysisEstimate(p.id).then(setEst).catch(() => setEst(null));
-  }, [p.id, p.media.length, analysis?.running, loggedIn]);
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
 
   const save = (next: SB, now = false) => {
@@ -196,15 +189,6 @@ export function StoryboardPanel() {
 
   const media = p.media;
   const byId = (id: string) => analysis?.media.find((a) => a.mediaId === id);
-  const pendingCloud = (est?.shots || 0) > 0 || (est?.speechMinutes || 0) > 0;
-  const analyze = (e: React.MouseEvent) =>
-    run("analyze", async () => {
-      if (!loggedIn) { setLoginOpen(true); return; }
-      const limit = settings.confirmCost || 0;
-      if (est && limit > 0 && est.cost > limit && !(await ask({ title: `素材分析预计 ${fmtPts(est.cost)} 积分`, body: `超过你设置的 ${limit} 积分提醒线，继续？`, ok: "继续" }))) return;
-      burst(e.clientX, e.clientY, 14);
-      await api.analyze(p.id, true);
-    });
   const build = (e: React.MouseEvent) =>
     run("build", async () => {
       if (!script.trim()) { toast("先写剧本：一行一个镜头，【】里写画面提示", "info"); return; }
@@ -216,14 +200,17 @@ export function StoryboardPanel() {
     });
   const rematch = () =>
     run("match", async () => {
-      if (sb) await save(sb, true);
+      if (!sb) return;
+      window.clearTimeout(saveTimer.current);
+      await api.saveStoryboard(p.id,{...sb,voice:false});
       setSb(await api.rematch(p.id, undefined, useAI));
       toast("已重新匹配（锁定的镜头保留）", "ok");
     });
   const generate = (e: React.MouseEvent) =>
     run("gen", async () => {
       if (!sb) return;
-      await save(sb, true);
+      window.clearTimeout(saveTimer.current);
+      await api.saveStoryboard(p.id,{...sb,voice:false});
       burst(e.clientX, e.clientY, 30);
       const r = await api.generateRoughCut(p.id);
       setSb(r.storyboard);
@@ -241,7 +228,7 @@ export function StoryboardPanel() {
       <div className="sb-panel">
         <div className="sb-hd">
           <Clapperboard />
-          <b>AI 粗剪 · 分镜表</b>
+          <b>粗剪 · 分镜表</b>
           <span className="sub">剧本拆成镜头段落，每段配好素材；逐行改完点「生成粗剪」，多光标落到时间线，整组可一次撤销</span>
           <span className="grow" />
           <button className="btn ghost icon" title="关闭（不影响时间线）" onClick={() => setStoryboardOpen(false)}><X /></button>
@@ -261,20 +248,7 @@ export function StoryboardPanel() {
                 {media.length === 0 && <div className="hint">还没有素材：在左侧媒体库导入视频、图片和配乐</div>}
                 {media.map((m) => <MediaStatus key={m.id} m={m} a={byId(m.id)} />)}
               </div>
-              {pendingCloud && (
-                <div className="sb-est">
-                  <div>
-                    <ScanSearch />
-                    <span>
-                      识别人声 {est!.speechMinutes ? `${est!.speechMinutes} 分钟` : "—"} · 理解画面 {est!.shots} 个镜头
-                      <br />
-                      <small>{est!.vision || est!.asr ? `预计 ${fmtPts(est!.cost)} 积分` : ""}{est!.notes?.length ? ` ${est!.notes.join("；")}` : ""}</small>
-                    </span>
-                  </div>
-                  <button className="btn btn-glow" disabled={!!busy || analysis?.running} onClick={analyze}><Eye /> {loggedIn ? "云端分析" : "云端分析（需工具箱账号）"}</button>
-                </div>
-              )}
-              {!!analysis?.cost && <div className="hint">素材分析累计 {fmtPts(analysis.cost)} 积分</div>}
+              <button className="btn" disabled={!!busy || analysis?.running} onClick={()=>run("analyze",async()=>{await api.analyze(p.id,false)})}>本机镜头分析</button>
             </section>
             <section>
               <div className="sb-sec-h"><span>② 剧本</span><small>{script.length} 字</small></div>
@@ -283,10 +257,7 @@ export function StoryboardPanel() {
               <div className="sb-tpl">
                 {TEMPLATES.map((t) => <button key={t.id} className={template === t.id ? "on" : ""} title={t.desc} onClick={() => setTemplate(t.id)}>{t.emoji} {t.name}</button>)}
               </div>
-              <label className="sb-ai">
-                <input type="checkbox" checked={useAI} disabled={!loggedIn} onChange={(e) => setUseAI(e.target.checked)} />
-                <span>用 AI 分段和匹配镜头{loggedIn ? "（按次扣积分）" : "（需从花花工具箱打开以同步账号；现在按行分段、按关键词匹配）"}</span>
-              </label>
+              <small>按行拆分剧本，使用本机素材关键词匹配。</small>
               <button className="btn btn-glow sb-build" disabled={!!busy} onClick={build}><Sparkles /> {busy === "build" ? "拆分中…" : rows.length ? "重新拆分剧本" : "拆分剧本并匹配素材"}</button>
             </section>
           </aside>
@@ -316,15 +287,6 @@ export function StoryboardPanel() {
             )}
             {sb && rows.length > 0 && (
               <div className="sb-ft">
-                <label className="sb-opt" title="空镜段落用 AI 配音读旁白（扣积分）">
-                  <input type="checkbox" checked={sb.voice} onChange={(e) => save({ ...sb, voice: e.target.checked })} />
-                  <AudioLines /> AI 配音
-                </label>
-                {sb.voice && (
-                  <select className="sel sb-voice" value={sb.voiceName || ""} onChange={(e) => save({ ...sb, voiceName: e.target.value })}>
-                    {VOICES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
-                  </select>
-                )}
                 <label className="sb-opt"><input type="checkbox" checked={sb.captions} onChange={(e) => save({ ...sb, captions: e.target.checked })} /><Captions /> 字幕</label>
                 <label className="sb-opt">
                   <Music /> 配乐

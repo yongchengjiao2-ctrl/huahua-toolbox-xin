@@ -675,6 +675,37 @@ function EffectFields({ clip }: { clip: Clip }) {
   );
 }
 
+function MultiInspector({clips}:{clips: Clip[]}) {
+  const apply=useCut(s=>s.apply);
+  const text=clips.filter(c=>c.kind==="text" || c.kind==="caption");
+  const video=clips.filter(c=>c.kind==="video" || c.kind==="image" || c.kind==="solid");
+  const audio=clips.filter(c=>c.kind==="audio");
+  const change=(group:Clip[],name:string,patch:(c:Clip)=>Record<string,unknown>)=>
+    apply(group.map(c=>({type:"set_clip",args:{clipId:c.id,patch:patch(c)}})),"批量"+name);
+  const updateText=(key:string,value:unknown)=>change(text,"文字样式",c=>({style:{...(c.style||{size:.055,color:"#ffffff"}),[key]:value}}));
+  const volume=(group:Clip[])=><Slider label="音量" min={0} max={3} value={group[0].volume??1} fmt={pct} onCommit={v=>change(group,"音量",()=>({volume:v}))}/>;
+  const position=(group:Clip[],key:"x"|"y"|"opacity"|"scale"|"rotation",label:string,min:number,max:number)=>
+    <Slider label={label} min={min} max={max} step={key==="rotation"?1:.01} value={group[0].transform[key]} onCommit={v=>change(group,label,c=>({transform:{...c.transform,[key]:v}}))}/>;
+  return <div className="panel-body multi-inspector">
+    <small>按类型统一修改，保留各段内容。锁定轨道已排除。</small>
+    {!!text.length && <><h4>文字与字幕 · {text.length}</h4>
+      <Slider label="字号" min={.02} max={.2} step={.001} value={text[0].style?.size||.055} fmt={v=>String(Math.round(v*1000))} onCommit={v=>updateText("size",v)}/>
+      <label>颜色 <input type="color" defaultValue={text[0].style?.color||"#ffffff"} onChange={e=>updateText("color",e.target.value)}/></label>
+      <button className="btn" onClick={()=>updateText("bold",true)}>加粗</button>
+      <button className="btn" onClick={()=>updateText("bold",false)}>常规</button>
+      <select className="sel" aria-label="批量字体" value={text[0].style?.font||""} onChange={e=>updateText("font",e.target.value)}>{FONTS.map(([f,n])=><option key={f} value={f}>{n}</option>)}</select>
+      {position(text,"x","位置 X",-1,1)}{position(text,"y","位置 Y",-1,1)}</>}
+    {!!video.length && <><h4>画面 · {video.length}</h4>
+      {position(video,"scale","缩放",.05,5)}{position(video,"opacity","不透明度",0,1)}
+      {position(video,"rotation","旋转",-180,180)}{position(video,"x","位置 X",-1,1)}{position(video,"y","位置 Y",-1,1)}
+      {video.some(c=>c.kind==="video")&&volume(video.filter(c=>c.kind==="video"))}</>}
+    {!!audio.length && <><h4>音频 · {audio.length}</h4>{volume(audio)}
+      {(["fadeInUs","fadeOutUs"] as const).map(k=><Slider key={k} label={k==="fadeInUs"?"淡入":"淡出"} min={0} max={5} step={.1} value={(audio[0][k]||0)/US}
+        onCommit={v=>change(audio,"淡变",c=>({[k]:Math.min(Math.round(v*US),Math.floor(c.durationUs/2))}))}/>)}</>}
+    {!text.length&&!video.length&&!audio.length&&<p>没有可批量调整的片段</p>}
+  </div>;
+}
+
 export function Inspector() {
   const project = useCut((s) => s.project);
   const selection = useCut((s) => s.selection);
@@ -709,7 +740,7 @@ export function Inspector() {
       ) : (
         <>
           <div className="panel-head"><b>{selection.length > 1 ? `已选 ${selection.length} 个片段` : "草稿"}</b></div>
-          <ProjectInfo />
+          {selection.length>1 && project ? <MultiInspector key={selection.join(",")} clips={project.tracks.filter(t=>!t.locked).flatMap(t=>t.clips||[]).filter(c=>selection.includes(c.id))}/> : <ProjectInfo />}
         </>
       )}
     </div>

@@ -475,6 +475,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerListener(api)
 	s.registerAutoSound(api)
 	s.registerMusicBind(api)
+	s.registerLXFolder(api)
 	s.registerSoundVision(api)
 	s.registerSFXCloud(api)
 	api("GET /api/cut/music", func(w http.ResponseWriter, r *http.Request) {

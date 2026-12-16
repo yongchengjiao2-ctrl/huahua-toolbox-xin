@@ -17,7 +17,7 @@ const METHODS: Record<string, { icon: ReactNode; short: string; desc: string; fi
 };
 
 function priceChip(s: AIService) {
-  if (s.tags?.includes("测试") && s.price <= 0) return <span className="chip cy" title="测试期间不扣积分，正式价格以后台为准">测试中 · 免费</span>;
+  if (s.tags?.includes("测试") && s.price <= 0) return <span className="chip cy" title="测试期间不扣积分，正式价格以后台为准">本机 · 免费</span>;
   return <span className="chip">{priceText(s)}</span>;
 }
 
@@ -46,14 +46,14 @@ function MethodResult({ t }: { t?: AITask }) {
   );
 }
 
-/** AI 对话 → AI 粗剪：按剧本粗剪（分镜表）+ 一键剪法 */
+/** AI 对话 → 粗剪：按剧本粗剪（分镜表）+ 一键剪法 */
 export function RoughCutTab() {
   const p = useCut((s) => s.project)!;
   const stored = useCut((s) => s.storyboard);
   const catalog = useCut((s) => s.catalog);
   const tasks = useCut((s) => s.tasks);
   const selection = useCut((s) => s.selection);
-  const loggedIn = useCut((s) => s.cloud.loggedIn);
+
   const { toast, setStoryboardOpen, runAI, setAgentTab } = useCut.getState();
   const [script, setScript] = useState(stored?.script || p.script || "");
   const [template, setTemplate] = useState(stored?.template || p.template || "free");
@@ -62,7 +62,7 @@ export function RoughCutTab() {
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => { if (stored?.script && !script) setScript(stored.script); }, [stored?.script]);
 
-  const methods = catalog?.capabilities.find((c) => c.id === "roughcut")?.services || [];
+  const methods = catalog?.capabilities.find((c) => c.id === "roughcut")?.services.filter(s=>s.local && ["rc.quickcut","rc.polish","rc.check"].includes(s.id)) || [];
   const last = (id: string) =>
     Object.values(tasks).filter((t) => t.serviceId === id && t.projectId === p.id).sort((a, b) => b.seq - a.seq)[0];
 
@@ -71,7 +71,7 @@ export function RoughCutTab() {
     setBusy(true);
     try {
       burst(e.clientX, e.clientY, 14);
-      const r = await api.buildStoryboard(p.id, { script, template, useAI: loggedIn });
+      const r = await api.buildStoryboard(p.id, { script, template, useAI: false });
       useCut.setState({ storyboard: r });
       toast(`拆成 ${r.rows.length} 段，在分镜表里逐行确认后生成粗剪`, "ok");
       setStoryboardOpen(true);
@@ -96,6 +96,19 @@ export function RoughCutTab() {
       <div className="panel-body rc-body">
         <button className="rc-back" onClick={() => setOpen(null)}><ChevronLeft /> 全部剪法</button>
         <div className="rc-hero pink"><div className="ic"><Clapperboard /></div><div><b>按剧本粗剪</b><span>剧本拆成镜头段落，自动配上素材，确认后多光标排到时间线</span></div></div>
+        <label className="btn" style={{cursor:"pointer"}}>导入剧本 · TXT / DOCX / SRT
+          <input type="file" hidden accept=".txt,.docx,.srt,.md" onChange={async e=>{
+            const file=e.target.files?.[0];e.target.value="";
+            if(!file)return;
+            setBusy(true);
+            try{
+              const buf=new Uint8Array(await file.arrayBuffer());
+              let bin="";
+              for(let i=0;i<buf.length;i+=32768)bin+=String.fromCharCode(...buf.subarray(i,i+32768));
+              setScript((await api.scriptExtract(file.name,btoa(bin))).text);
+            }catch(e){toast((e as Error).message,"err")}finally{setBusy(false)}
+          }}/>
+        </label>
         <AutoText className="txt rc-script" minRows={5} maxRows={14} value={script} spellCheck={false}
           onChange={(e) => setScript(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
           placeholder={"一行一个镜头，【】里写画面提示，例如：\n今天带你逛遍老城区【街景全景】\n先来这家开了三十年的面馆【店门口特写】"} />
@@ -147,6 +160,11 @@ export function RoughCutTab() {
   // ---- 总览：4 张剪法卡片 + 按剧本粗剪入口 ----
   return (
     <div className="panel-body rc-body">
+      <button className="rc-entry" onClick={() => setOpen("script")}>
+        <div className="ic"><Clapperboard /></div>
+        <div><b>引用剧本剪辑</b><span>{stored?.rows.length ? `已拆 ${stored.rows.length} 段，继续编辑` : "首次剪辑从这里开始，导入剧本并匹配素材"}</span></div>
+        <ChevronRight />
+      </button>
       <div className="rc-grid">
         {methods.length === 0 && <div className="rc-p">剪法目录还没加载</div>}
         {methods.map((s) => {
@@ -157,16 +175,12 @@ export function RoughCutTab() {
               <div className="ic">{m?.icon || <Wand2 />}{st && <i className={`dot ${st}`} />}</div>
               <b>{s.name}</b>
               <span>{m?.short || s.name}</span>
-              <em>{s.tags?.includes("测试") && s.price <= 0 ? "测试中 · 免费" : priceText(s)}</em>
+              <em>{s.tags?.includes("测试") && s.price <= 0 ? "本机 · 免费" : priceText(s)}</em>
             </button>
           );
         })}
       </div>
-      <button className="rc-entry" onClick={() => setOpen("script")}>
-        <div className="ic"><Clapperboard /></div>
-        <div><b>按剧本粗剪</b><span>{stored?.rows.length ? `已拆 ${stored.rows.length} 段，继续编辑` : "写剧本，自动配素材排成粗剪"}</span></div>
-        <ChevronRight />
-      </button>
+
     </div>
   );
 }

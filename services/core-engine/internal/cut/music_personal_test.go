@@ -14,8 +14,8 @@ func TestPersonalBinding(t *testing.T) {
 	}
 	m := e.Music
 	m.loadPersonal()
-	if _, err := m.bindPersonal("//example/shared", true); err == nil {
-		t.Fatal("shared folder")
+	if _, err := m.bindPersonal("relative/path", true); err == nil {
+		t.Fatal("relative folder")
 	}
 	info, err := m.bindPersonal(dir, true)
 	if err != nil || info.Count != 1 {
@@ -45,5 +45,25 @@ func TestPersonalBinding(t *testing.T) {
 	}
 	if _, err = fresh.localPath(id, "", ""); err == nil {
 		t.Fatal("stale id")
+	}
+}
+
+func TestLXFolder(t *testing.T) {
+	e := testEngine(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "demo.wav"), testWAV(.2), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Music.setLXFolder(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Music.setLXFolder(filepath.Join(dir, "missing")); err == nil {
+		t.Fatal("accepted invalid folder")
+	}
+	if newMusicLib(e).Search("demo", "lx", 1, 10).Total != 1 {
+		t.Fatal("download directory lost")
+	}
+	if err := e.Music.setLXFolder(""); err != nil || e.Music.lxFolder() != "" {
+		t.Fatal(err)
 	}
 }

@@ -30,7 +30,7 @@ var ErrUnknownOp = errors.New("未知操作")
 
 // OpTypes 列出所有可用操作（供 MCP 和文档使用）。
 var OpTypes = []string{
-	"add_track", "set_track", "add_clip", "add_text", "add_solid", "set_captions",
+	"add_track", "set_track", "delete_track", "add_clip", "add_text", "add_solid", "set_captions",
 	"move_clip", "move_clips", "split_voice", "trim_clip", "detach_audio", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
 	"place_sfx", "paste_clips", "create_folder", "rename_folder", "delete_folder", "move_media",
@@ -100,6 +100,8 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 	switch op.Type {
 	case "add_track":
 		return opAddTrack(p, op.Args)
+	case "delete_track":
+		return opDeleteTrack(p, op.Args)
 	case "set_track":
 		return opSetTrack(p, op.Args)
 	case "place_sfx":
@@ -203,6 +205,45 @@ func addTrack(p *Project, kind TrackKind, name string) *Track {
 	}
 	p.Tracks = append(p.Tracks[:idx], append([]*Track{t}, p.Tracks[idx:]...)...)
 	return t
+}
+
+func opDeleteTrack(p *Project, raw json.RawMessage) (*OpResult, error) {
+	a, err := decode[struct{ TrackID string }](raw)
+	if err != nil {
+		return nil, err
+	}
+	for i, t := range p.Tracks {
+		if t.ID != a.TrackID || a.TrackID == "" {
+			continue
+		}
+		if t.Main || t.Locked {
+			return nil, errors.New("主轨或锁定轨道无法删除")
+		}
+		removed := map[string]bool{}
+		for _, c := range t.Clips {
+			removed[c.ID] = true
+		}
+		for _, other := range p.Tracks {
+			if other == t {
+				continue
+			}
+			for _, c := range other.Clips {
+				if removed[c.LinkedTo] && other.Locked {
+					return nil, errors.New("关联片段已锁定，请先解锁")
+				}
+			}
+		}
+		p.Tracks = append(p.Tracks[:i], p.Tracks[i+1:]...)
+		for _, other := range p.Tracks {
+			for _, c := range other.Clips {
+				if removed[c.LinkedTo] {
+					c.LinkedTo = ""
+				}
+			}
+		}
+		return &OpResult{TrackID: t.ID}, nil
+	}
+	return nil, errors.New("轨道不存在")
 }
 
 func opSetTrack(p *Project, raw json.RawMessage) (*OpResult, error) {

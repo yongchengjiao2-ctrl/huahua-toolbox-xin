@@ -81,30 +81,16 @@ func (m *MusicLib) loadPersonal() {
 	})
 }
 
-// Check all ancestors before descending: junctions and mapped drives can
-// otherwise turn a seemingly local path into an implicit network read.
+// Only the folder explicitly picked by the user may be indexed, including
+// accessible UNC shares and mapped drives. Never discover shares automatically.
 func verifyLocal(path string) error {
-	if strings.HasPrefix(strings.ReplaceAll(path, "\\", "/"), "//") || !filepath.IsAbs(path) || !localMusicDrive(path) {
-		return errors.New("请选择本机目录，不支持共享盘或网络映射盘")
+	if !filepath.IsAbs(path) || strings.HasPrefix(filepath.ToSlash(path), "//./") {
+		return errors.New("请从文件夹选择器指定完整路径")
 	}
-	root := filepath.VolumeName(path) + string(os.PathSeparator)
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		return err
-	}
-	cur := root
-	for _, part := range strings.Split(rel, string(os.PathSeparator)) {
-		cur = filepath.Join(cur, part)
-		info, err := os.Lstat(cur)
-		if err != nil {
-			return err
-		}
-		if musicLink(info) {
-			return errors.New("个人库不支持链接或重解析目录")
-		}
-	}
-	return nil
+	_, err := os.Stat(path)
+	return err
 }
+
 func personalKind(name string, tags []string, size int64) string {
 	parts := strings.Split(strings.ToLower(filepath.ToSlash(name)), "/")
 	for i := len(parts) - 1; i >= 0; i-- {
@@ -130,18 +116,27 @@ func (m *MusicLib) bindPersonal(path string, save bool) (personalBinding, error)
 			return personalBinding{}, err
 		}
 		path = filepath.Clean(path)
-		if filepath.Dir(path) == path {
-			return personalBinding{}, errors.New("请选具体音频目录，不能绑定整个磁盘")
-		}
-		err := filepath.WalkDir(path, func(file string, d fs.DirEntry, err error) error {
+		root := path
+		if info, err := os.Lstat(root); err != nil {
+			return personalBinding{}, err
+		} else if musicLink(info) {
+			root, err = filepath.EvalSymlinks(path)
 			if err != nil {
+				return personalBinding{}, err
+			}
+		}
+		err := filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
+			if err != nil {
+				if file != root && errors.Is(err, fs.ErrPermission) {
+					return nil
+				}
 				return err
 			}
 			fi, err := d.Info()
 			if err != nil {
 				return err
 			}
-			if musicLink(fi) {
+			if file != root && musicLink(fi) {
 				if d.IsDir() {
 					return filepath.SkipDir
 				}
@@ -150,14 +145,14 @@ func (m *MusicLib) bindPersonal(path string, save bool) (personalBinding, error)
 			if d.IsDir() {
 				return nil
 			}
-			if file == path {
+			if file == root {
 				return errors.New("请选择文件夹")
 			}
 			ext := filepath.Ext(file)
 			if !fi.Mode().IsRegular() || !audioExts[strings.ToLower(ext)] {
 				return nil
 			}
-			rel, err := filepath.Rel(path, file)
+			rel, err := filepath.Rel(root, file)
 			if err != nil {
 				return err
 			}

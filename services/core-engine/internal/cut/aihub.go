@@ -557,7 +557,7 @@ func skill(id, name, skillName, prompt string) AIService {
 // BuiltinCatalog 是没有云端时的默认目录。只列真正有实现的能力：
 //   - 本机（免费，引擎里直接跑 FFmpeg）：去停顿、镜头分割、音乐卡点、降噪、响度统一、推拉运镜、LUT 调色
 //   - 云端（按次扣积分，具体模型由后台「花花剪辑 AI 路由」配置；后台没配的显示「未开通」）：
-//     文案、标题、配音、识别字幕、字幕翻译、AI 封面、画面理解；对话改片 / AI 粗剪在右侧 AI 对话里
+//     文案、标题、配音、识别字幕、字幕翻译、AI 封面、画面理解；对话改片 / 粗剪在右侧 AI 对话里
 //
 // 以前目录里还有配乐、音效、高光、横转竖、画质增强、抠像、去字幕、文稿匹配等，后面没有实现（或只是复制一段指令给外部编程工具），已经去掉；
 // 配乐和音效改为左侧「音乐音效」（工具箱音乐音效库 + 洛雪音乐）。
@@ -566,7 +566,7 @@ func BuiltinCatalog() *AICatalog {
 		Version: "builtin-2",
 		Source:  "builtin",
 		Groups: []AIGroup{
-			{"agent", "文案"}, {"voice", "声音"}, {"caption", "字幕"}, {"edit", "剪辑"}, {"visual", "画面"}, {"roughcut", "AI 粗剪"},
+			{"agent", "文案"}, {"voice", "声音"}, {"caption", "字幕"}, {"edit", "剪辑"}, {"visual", "画面"}, {"roughcut", "粗剪"},
 		},
 		Capabilities: []AICapability{
 			// 对话改片：剪辑台右侧的 AI 对话（不在左侧 AI 栏显示），每轮按次扣
@@ -591,9 +591,9 @@ func BuiltinCatalog() *AICatalog {
 			{ID: "grade", Name: "智能调色", Icon: "palette", Group: "visual", Services: []AIService{def(local("grade.local", "LUT 调色", "免费"))}},
 			{ID: "vision", Name: "画面理解", Icon: "eye", Group: "visual", Services: []AIService{def(svc("vision.std", "镜头描述", 0.05, "张", "推荐"))}},
 			{ID: "cover", Name: "封面", Icon: "image", Group: "visual", Services: []AIService{def(svc("cover.std", "AI 封面", 0.5, "张", "推荐"))}},
-			// AI 粗剪的剪法：在右侧 AI 对话 →「AI 粗剪」里显示，不在左侧 AI 栏。背后是内置 Skill（对应关系见 roughcut_skills.go），
+			// 粗剪的剪法：在右侧 AI 对话 →「粗剪」里显示，不在左侧 AI 栏。背后是内置 Skill（对应关系见 roughcut_skills.go），
 			// 目前本机运行、测试期不收费；正式价格由后台目录下发（服务 ID 不变）。
-			{ID: "roughcut", Name: "AI 粗剪", Icon: "wand", Group: "roughcut", Services: []AIService{
+			{ID: "roughcut", Name: "粗剪", Icon: "wand", Group: "roughcut", Services: []AIService{
 				def(local("rc.quickcut", "花花快剪", "测试")), local("rc.polish", "声音精修", "测试"),
 				local("rc.subs", "逐字字幕", "测试"), local("rc.check", "成片体检", "测试")}},
 		},

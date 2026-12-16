@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, Bot, ChevronRight, Clapperboard, Copy, Film, Folder, FolderInput, FolderPlus, HardDrive, Image as ImageIcon, Pencil, Trash2, Music, Play, Plus, SlidersHorizontal, Smile, Sparkles, Type, Upload, Wand2,
+  ArrowLeftRight, Bot, ChevronRight, Clapperboard, Copy, Film, Folder, FolderInput, FolderPlus, Image as ImageIcon, Pencil, Trash2, Music, Play, Plus, SlidersHorizontal, Smile, Sparkles, Type, Upload, Wand2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
@@ -154,8 +154,6 @@ function MediaTab() {
   const importPaths = useCut((s) => s.importPaths);
   const apply = useCut((s) => s.apply);
   const busy = useCut((s) => s.busy);
-  const settings = useCut((s) => s.settings);
-  const info = useCut((s) => s.info);
   const [sub, setSub] = useState<"all" | "video" | "image" | "audio">("all");
   const [over, setOver] = useState(false);
   const [dir, setDir] = useState("");
@@ -216,12 +214,6 @@ function MediaTab() {
         <button className="btn icon" title="新建文件夹" onClick={newFolder}><FolderPlus /></button>
         <span className="fmt" title={FORMATS}>视频 · 图片 · 音频</span>
       </div>
-      <button className="store-note" title="点开设置修改" onClick={() => useCut.getState().openSettings("edit")}>
-        <HardDrive />
-        {settings.mediaCopy
-          ? <span>导入时<b>复制一份</b>到「{settings.mediaDir || info?.defaultMediaDir || "视频\\花花剪辑\\素材"}{"\\"}{p.name}」，原文件不动</span>
-          : <span>素材<b>用原位置的文件</b>，不复制也不移动；移动或删除原文件后草稿会找不到它</span>}
-      </button>
       <div className="mcrumbs">
         <button className={dir ? "" : "on"} onClick={() => setDir("")} onDragOver={allowMedia} onDrop={(e) => dropOnCrumb(e, "")}><Clapperboard /> 全部素材</button>
         {crumbs.map((c, i) => {
@@ -343,7 +335,7 @@ const CAP_NOTES: Record<string, string> = {
   asr: "识别片段里的人声，生成字幕轨",
   translate: "把字幕轨翻译成另一种语言，生成新字幕轨",
   cover: "按描述生成封面图，放进素材库",
-  vision: "给素材里的镜头写画面描述，AI 粗剪和对话找镜头时用",
+  vision: "给素材里的镜头写画面描述，粗剪和对话找镜头时用",
   beat: "检测配乐节拍：打上节拍标记，并把主轨切点收到最近的节拍上",
   zoom: "给主轨画面交替加缓慢推近 / 拉远，已有动画的会跳过",
   grade: "给主轨画面套滤镜，强度 80%，之后可在检查器里细调",
@@ -448,7 +440,7 @@ export function Library() {
   const setClip = (patch: Record<string, unknown>, label: string) => target && apply([{ type: "set_clip", args: { clipId: target.id, patch } } as Op], label);
   return (
     <div className="panel">
-      <div className="panel-head"><tab.icon size={15} /><b>{tab.name}</b>{leftTab === "media" && <button className="btn" style={{marginLeft:"auto",fontSize:12,padding:"2px 6px"}} onClick={()=>useCut.getState().setLeftTab("music")}><Music size={13}/>声音设计</button>}</div>
+      <div className="panel-head"><tab.icon size={15} /><b>{tab.name}</b></div>
       <div className="panel-body">
         {leftTab === "media" && <MediaTab />}
         {leftTab === "music" && <MusicTab />}

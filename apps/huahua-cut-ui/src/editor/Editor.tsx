@@ -165,8 +165,8 @@ export function Editor() {
         {liveClients.length > 0 && (
           <span className="chip cy" title="正在通过 MCP 连接的编程工具"><i className="dot" /> {liveClients.slice(0, 2).join(" · ")}</span>
         )}
-        <button className={`btn ${s.agentOpen ? "on" : ""}`} title="用一句话改片" onClick={() => s.setAgentOpen(!s.agentOpen)}>
-          <Bot /> AI 对话 {pendingPlans > 0 && <span className="chip hot">{pendingPlans}</span>}
+        <button className={`btn ${s.agentOpen ? "on" : ""}`} title="粗剪与对话" onClick={() => s.setAgentOpen(!s.agentOpen)}>
+          <Bot /> 粗剪 / 对话 {pendingPlans > 0 && <span className="chip hot">{pendingPlans}</span>}
         </button>
         <ExportQueue />
         <button

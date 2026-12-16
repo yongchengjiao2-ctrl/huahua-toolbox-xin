@@ -60,3 +60,7 @@
 .method-prompt .bd .method-library .btn {min-height:30px;width:auto;margin:0}
 .method-library .method-path {overflow-wrap:anywhere;user-select:text;margin:8px 0;line-height:1.5;color:var(--text)}
 .method-library small {color:var(--text-2);line-height:1.5}
+
+.tl-tools .tl-navigator {flex:1;display:flex;align-items:center;gap:9px;min-width:110px;margin:0 16px;font:11px ui-monospace,monospace;color:var(--text-2)}
+.tl-tools .tl-navigator input[type=range] {flex:1;min-width:72px;width:auto;cursor:ew-resize;accent-color:var(--pink)}
+@media(max-width:1150px){.tl-navigator span{display:none}.tl-tools .tl-navigator{margin:0 6px}}

@@ -189,7 +189,7 @@ export const useCut = create<State>((set, get) => ({
   pxPerSec: 80,
   leftTab: "media",
   agentOpen: false,
-  agentTab: "chat",
+  agentTab: "rough",
   setAgentTab: (t) => set({ agentTab: t, agentOpen: true }),
   clipboard: [],
   copyClips: (ids) => {

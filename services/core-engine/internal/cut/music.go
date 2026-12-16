@@ -213,6 +213,9 @@ var audioExts = map[string]bool{".mp3": true, ".flac": true, ".wav": true, ".m4a
 
 // lxDownloadDirs：洛雪的下载目录（config_v2.json / config.json 里的 download.savePath），没配过时是它的默认目录（桌面）。
 func (m *MusicLib) lxDownloadDirs() []string {
+	if dir := m.lxFolder(); dir != "" {
+		return []string{dir}
+	}
 	var cfgDirs []string
 	if st := m.lxStatus(); st.DataDir != "" {
 		cfgDirs = append(cfgDirs, filepath.Join(st.DataDir, "LxDatas"))
@@ -330,7 +333,7 @@ func (m *MusicLib) lxStatus() ecosystem.LxMusicStatus {
 
 func (m *MusicLib) lxMeta() map[string]any {
 	st := m.lxStatus()
-	return map[string]any{"lxDetected": st.Detected, "lxDirs": m.lxDownloadDirs()}
+	return map[string]any{"lxDetected": st.Detected, "lxFolder": m.lxFolder(), "lxDirs": m.lxDownloadDirs()}
 }
 
 // OpenLX 唤起本机洛雪音乐并搜索 query（与工具箱的唤起方式一致）。
@@ -350,7 +353,7 @@ func (m *MusicLib) OpenLX(query string) error {
 	}
 	cmd := exec.Command(spec.ExePath, args...)
 	cmd.Dir = spec.WorkDir
-	cmd.Env = os.Environ()
+	cmd.Env = append(os.Environ(), "HUAHUA_CUT_LX_FOLDER_FILE="+m.lxFolderFile())
 	for k, v := range spec.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}

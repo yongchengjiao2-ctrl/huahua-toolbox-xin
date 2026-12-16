@@ -30,7 +30,7 @@ export function MusicTab() {
   async function bind(path?:string){
     setScanning(true);setError("");
     try {
-      const next=path ?? await native.pickFolder(folder.path,"绑定自己的音乐音效库");
+      const next=path ?? await native.pickFolder(folder.path,"选择音乐音效库（支持共享盘）");
       if(path===undefined && !next)return;
       setFolder(await api.soundFolder(next));refresh(n=>n+1);
     }catch(e){setError((e as Error).message)}
@@ -88,6 +88,15 @@ function MusicLibrary({kind}:{kind:"local"|"lx"}) {
     return () => { ++seq.current; window.clearTimeout(id); };
   }, [q, kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  async function changeFolder(reset=false) {
+    try {
+      const path=reset?"":await native.pickFolder(meta.lxFolder||"","选择洛雪音乐下载位置");
+      if (!reset && !path) return;
+      await api.setLXFolder(path);
+      if(q)setQ("");else await load(1);
+      useCut.getState().toast(reset?"已恢复默认位置":"下载位置已更新","ok");
+    } catch(e){useCut.getState().toast((e as Error).message,"err")}
+  }
   // 从洛雪音乐切回来时刷新下载列表
   useEffect(() => {
     if (kind !== "lx") return;
@@ -142,8 +151,12 @@ function MusicLibrary({kind}:{kind:"local"|"lx"}) {
 
   return (
     <div>
-      {kind==="lx" && <><div className="sound-hints">{["紧张追逐","温馨钢琴","悬疑氛围","脚步音效"].map(x=><button className="btn" key={x} onClick={()=>setQ(x)}>{x}</button>)}</div>
-      <small>在洛雪中搜索并下载，返回后试听添加。花花不扣积分。</small></>}
+      {kind==="lx" && <div className="lx-destination">
+        <div><strong>下载位置</strong>
+          <button onClick={()=>changeFolder()}>{meta.lxFolder?"更换":"选择文件夹"}</button>
+          {meta.lxFolder && <button onClick={()=>changeFolder(true)}>恢复默认</button>}</div>
+        <small>{meta.lxFolder || "由洛雪保存时选择"}</small>
+      </div>}
       <div className="num music-search">
         <Search size={13} />
         <input placeholder={kind === "lx" ? "输入曲名、情绪或音效关键词" : `搜索名称、风格或情绪`} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -161,12 +174,12 @@ function MusicLibrary({kind}:{kind:"local"|"lx"}) {
       {kind==="lx" && <button className="btn" onClick={async()=>{
         const paths=await native.pickFiles("audio");
         if(paths.length)await useCut.getState().importPaths(paths);
-      }}><FolderOpen size={14}/>从下载位置导入素材</button>}
+      }}><FolderOpen size={14}/>导入其他音频</button>}
       {meta.error && <small>{meta.error}</small>}
       {kind==="lx" && !loading && !meta.lxDetected && <small>未找到洛雪客户端，可使用已有下载。</small>}
       {!!items.length && <small>选中画面按选区添加，未选时音乐最多 12 秒，音效最多 3 秒。</small>}
       {kind === "lx" && !loading && items.length === 0 ? (
-        <div className="media-empty"><Music /><b>{q ? "没有匹配的歌" : "还没有下载的歌"}</b><span><em>在洛雪音乐里下载后回到这里就能用</em>{(meta.lxDirs || []).slice(0, 2).map((d: string) => <em key={d} title={d}>下载目录：{d}</em>)}</span></div>
+        <div className="media-empty"><Music /><b>{q ? "没有匹配的歌" : "还没有下载的歌"}</b><span><em>下载后返回这里试听，点「＋」添加</em></span></div>
       ) : (
         <div className="music-list">
           {items.map((it) => (

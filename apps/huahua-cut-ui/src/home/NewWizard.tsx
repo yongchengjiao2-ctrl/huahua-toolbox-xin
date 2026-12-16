@@ -24,7 +24,7 @@ export const TEMPLATES: { id: string; name: string; desc: string; emoji: string 
   { id: "drama", name: "短剧 / 影视解说", desc: "按剧本对白和情节挑镜头", emoji: "🎬" },
   { id: "free", name: "自由剪辑", desc: "不套路，只按剧本顺序排", emoji: "✂️" },
 ];
-// 开始创作：建空白草稿自己剪，只要基本信息和素材；AI 一键成片：再加剧本和成片类型，建好后直接进 AI 粗剪
+// 开始创作：建空白草稿自己剪，只要基本信息和素材；AI 一键成片：再加剧本和成片类型，建好后直接进 粗剪
 const STEPS_CREATE = ["基本信息", "素材"];
 const STEPS_AI = ["基本信息", "素材", "剧本", "成片类型"];
 export const ratioLabel = (r: string) => (r === "original" ? "原始" : r);
@@ -254,7 +254,7 @@ export function NewWizard() {
           {step === 3 && (
             <div className="wz-page">
               <h3>成片类型</h3>
-              <p className="wz-sub">决定 AI 粗剪的剪法和节奏；自己剪时只作记录，随时可改。</p>
+              <p className="wz-sub">决定 粗剪的剪法和节奏；自己剪时只作记录，随时可改。</p>
               <div className="tpl-cards">
                 {TEMPLATES.map((t) => (
                   <button key={t.id} className={`tcard ${template === t.id ? "on" : ""}`} onClick={() => setTemplate(t.id)}>

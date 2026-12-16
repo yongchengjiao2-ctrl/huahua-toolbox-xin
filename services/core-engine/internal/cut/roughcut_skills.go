@@ -177,7 +177,7 @@ func runQuickCut(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 			continue
 		}
 		ctx, cancel := skillCtx()
-		res, err := e.runSkill(ctx, "auto-cut", "suggest-cuts.mjs", "--input", m.Path, "--min-clip", "1.5")
+		res, err := e.runSkill(ctx, "auto-cut", "suggest-cuts.mjs", "--input", m.Path, "--min-clip", "1.5", "--grid", "0")
 		cancel()
 		if err != nil {
 			return nil, err

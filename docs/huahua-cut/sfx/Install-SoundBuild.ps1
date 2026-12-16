@@ -3,6 +3,7 @@
  [Parameter(Mandatory)][string]$Model,
  [string]$WooshRoot,
  [string]$LxMusicExe,
+ [switch]$BundleLX,
  [string]$Python = (Get-Command python.exe).Source
 )
 $ErrorActionPreference = 'Stop'
@@ -38,6 +39,19 @@ if($WooshRoot){[IO.File]::WriteAllText("$tools/woosh-root.txt",(Resolve-Path $Wo
 if($LxMusicExe){
  $file=Get-Item -LiteralPath $LxMusicExe
  if($file.Name -ne 'lx-music-desktop.exe' -or $file.PSIsContainer){throw '请选择洛雪客户端程序'}
+ if($BundleLX){
+   # Patch only the new private copy. Leave the toolbox installation intact.
+   $player=Join-Path $dest 'lx-music'
+   New-Item -ItemType Directory -Path $player | Out-Null
+   Get-ChildItem -LiteralPath $file.DirectoryName | Where-Object { $_.Name -notin 'portable','LxDatas','userData' } | Copy-Item -Destination $player -Recurse
+   $download=Join-Path $player 'huahua-download.cjs'
+   $js=[IO.File]::ReadAllText($download)
+   $hook=[IO.File]::ReadAllText("$PSScriptRoot/lx-folder.cjs")
+   $pattern="defaultPath:path.join(app.getPath('downloads'),"
+   if(!$js.Contains($pattern)){throw '当前洛雪版本不支持指定默认保存位置'}
+   [IO.File]::WriteAllText($download,$js.Replace($pattern,'defaultPath:path.join(cutDownloads(app),') + [Environment]::NewLine + $hook)
+   $file=Get-Item -LiteralPath (Join-Path $player 'lx-music-desktop.exe')
+ }
  [IO.File]::WriteAllText("$dest/runtime-links.json",(@{'lx-music'=$file.FullName}|ConvertTo-Json))
 }
 $link.TargetPath = "$dest\HuahuaCut.exe"

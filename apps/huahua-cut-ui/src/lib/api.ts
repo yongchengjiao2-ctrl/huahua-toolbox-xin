@@ -98,6 +98,7 @@ export const api = {
   music: (q: string, kind: string, page = 1) => req<MusicPage>("GET", `/api/cut/music?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}&page=${page}`),
   musicImport: (projectId: string, id: string) => req<Media>("POST", "/api/cut/music/import", { projectId, id }),
   soundFolder: (path?:string, preview=false) => req<{path:string;count:number}>(path===undefined?"GET":"POST","/api/cut/music/bind",path===undefined?undefined:{path,preview}),
+  setLXFolder: (path:string) => req<{ok:boolean}>("POST","/api/cut/music/lx-folder",{path}),
   openLX: (query: string) => req<{ ok: boolean }>("POST", "/api/cut/music/lx", { query }),
   cloudLogin: (body: { url?: string; username?: string; password?: string; token?: string }) => req<CloudState>("POST", "/api/cut/cloud/login", body),
   cloudLogout: () => req("POST", "/api/cut/cloud/logout"),
