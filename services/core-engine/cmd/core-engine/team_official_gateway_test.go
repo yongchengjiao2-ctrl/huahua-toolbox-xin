@@ -26,6 +26,7 @@ func TestTeamGovernanceOfficialGatewayAndYingceHostAuditFixes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp(local): %v", err)
 	}
+	defer localApp.Shutdown()
 	localSrv := httptest.NewServer(localApp.Handler)
 	defer localSrv.Close()
 
@@ -94,6 +95,7 @@ func TestTeamGovernanceOfficialGatewayAndYingceHostAuditFixes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildApp(server): %v", err)
 	}
+	defer app.Shutdown()
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 

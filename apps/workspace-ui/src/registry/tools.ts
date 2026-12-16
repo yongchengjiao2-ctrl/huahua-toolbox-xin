@@ -122,7 +122,7 @@ export const SPACES: SpaceDef[] = [
     name: "花花剪辑",
     eyebrow: "HUAHUA EDIT",
     enLabel: "HUAHUA EDIT",
-    desc: "文案处理、剧集粗剪、双模型 TTS 配音、音乐音效库、去字幕与黑边检测（花花剪辑主引擎深度打磨中 · 敬请期待）。",
+    desc: "花花剪辑、文案处理、双模型 TTS 配音、音乐音效库、去字幕与黑边检测。",
     color: "#E9A23B",
     color2: "#F6CB7A",
     icon: Scissors,
@@ -300,15 +300,13 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "ai-manga-assistant", space: "create", icon: Palette, short: "AI 漫剧助手", hidden: true, layout: "flush", component: L(() => import("@/modules/create/AiMangaAssistant")) },
   { id: "combat-prompt", space: "create", icon: Swords, short: "打戏提示词", hidden: true, component: L(() => import("@/modules/create/CombatPrompt")) },
 
-  // ---- 3. 花花剪辑（独立剪辑窗口；其余 7 款工具全部直接可用）
+  // ---- 3. 花花剪辑（独立剪辑窗口）
   { id: "huahua-edit", space: "aiedit", icon: Scissors, short: "花花剪辑", featured: true, highlight: "剧本剪辑", layout: "flush", component: L(() => import("@/modules/editing/HuahuaEdit")) },
   { id: "copywriting", space: "aiedit", icon: PenLine, short: "文案处理", featured: true, highlight: "台词清洗", component: L(() => import("@/modules/create/Copywriting")) },
-  { id: "drama-roughcut", space: "aiedit", icon: Film, short: "剧集粗剪", featured: true, layout: "flush", component: L(() => import("@/modules/editing/DramaRoughCut")) },
   { id: "tts-studio", space: "aiedit", icon: Mic, short: "TTS 配音 1/2", featured: true, highlight: "双模型配音", layout: "flush", component: L(() => import("@/modules/create/TtsStudio")) },
   { id: "audio-library", space: "aiedit", icon: Headphones, short: "音乐音效库", layout: "flush", component: L(() => import("@/modules/create/AudioLibrary")) },
   { id: "subtitle-removal", space: "aiedit", icon: Eraser, short: "去字幕", layout: "flush", component: L(() => import("@/modules/create/SubtitleRemoval")) },
   { id: "video-border-detector", space: "aiedit", icon: ScanLine, short: "黑边检测", layout: "flush", component: L(() => import("@/modules/editing/VideoBorderDetector")) },
-  { id: "codex-edit", space: "aiedit", icon: SquareTerminal, short: "花花剪辑", hidden: true, comingSoon: true, layout: "flush", component: L(() => import("@/modules/editing/CodexEdit")) },
   { id: "production-workflow", space: "aiedit", icon: Workflow, short: "制作工作流", layout: "flush", hidden: true, component: L(() => import("@/modules/editing/ProductionWorkflow")) },
 
   // ---- 4. 后期成片（剪映版本修改置于剪映批处理与剪映草稿库之前，保持剪映批处理与剪映草稿库在最末尾）
@@ -369,6 +367,7 @@ export function resolveTools(catalog: CatalogTool[]): ResolvedTool[] {
   const out: ResolvedTool[] = [];
   const seen = new Set<string>();
   for (const t of catalog) {
+    if (t.id === "drama-roughcut" || t.id === "codex-edit") continue;
     const def = TOOL_DEF_MAP.get(t.id) || null;
     seen.add(t.id);
     const isSoon = Boolean(def?.comingSoon);

@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.13.0")]
-[assembly: AssemblyFileVersion("6.9.13.0")]
+[assembly: AssemblyVersion("6.9.14.0")]
+[assembly: AssemblyFileVersion("6.9.14.0")]
 
 namespace HuahuaSetup
 {
@@ -725,8 +725,7 @@ namespace HuahuaSetup
                 string mainExePath = Path.Combine(targetDir, "HuahuaToolbox.exe");
                 string uninstExePath = Path.Combine(targetDir, "Uninstall.exe");
 
-                // Single desktop app architecture: always clean up obsolete standalone shortcuts & launchers
-                // (花花画布 / 花花剪辑 open as child windows inside 花花工具箱 once development completes)
+                string cutExePath = Path.Combine(targetDir, "HuahuaCut.exe");
                 CleanupObsoleteStandaloneShortcutsAndLaunchers(targetDir);
 
                 if (createDesktopShortcut)
@@ -740,6 +739,7 @@ namespace HuahuaSetup
                             targetDir,
                             mainExePath,
                             "启动 花花工具箱（本机与云端双模创作工作台）");
+                        if (File.Exists(cutExePath)) CreateShortcut(Path.Combine(desktopDir, "花花剪辑.lnk"), cutExePath, targetDir, cutExePath, "打开花花剪辑");
                     }
                 }
 
@@ -750,6 +750,7 @@ namespace HuahuaSetup
                     {
                         string groupDir = Path.Combine(programsDir, ShortcutDisplayName);
                         Directory.CreateDirectory(groupDir);
+                        if (File.Exists(cutExePath)) CreateShortcut(Path.Combine(groupDir, "花花剪辑.lnk"), cutExePath, targetDir, cutExePath, "打开花花剪辑");
                         CreateShortcut(
                             Path.Combine(groupDir, ShortcutDisplayName + ".lnk"),
                             mainExePath,
@@ -790,7 +791,7 @@ namespace HuahuaSetup
                 }
             }
 
-            string[] obsoleteShortcuts = new string[] { "花花画布.lnk", "花花剪辑.lnk", "花花影策.lnk", "影策画布.lnk" };
+            string[] obsoleteShortcuts = new string[] { "花花画布.lnk", "花花影策.lnk", "影策画布.lnk" };
             string[] shortcutFolders = new string[]
             {
                 Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
@@ -829,7 +830,7 @@ namespace HuahuaSetup
                 string uninstallExe = Path.Combine(targetDir, "Uninstall.exe");
 
                 key.SetValue("DisplayName", ShortcutDisplayName, RegistryValueKind.String);
-                key.SetValue("DisplayVersion", "6.9.13", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", "6.9.14", RegistryValueKind.String);
                 key.SetValue("Publisher", "Huahua Studio", RegistryValueKind.String);
                 key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", mainExe, RegistryValueKind.String);
@@ -2892,7 +2893,7 @@ namespace HuahuaSetup
             new CompanionOptionDef(new string[] { "tts2" }, "TTS配音2 (VoxCPM2)", true),
             new CompanionOptionDef(new string[] { "lx-music" }, "洛雪音乐桌面端", true),
             new CompanionOptionDef(new string[] { "libvlc" }, "花花影视 (LibVLC)", true),
-            new CompanionOptionDef(new string[] { "huahua-edit" }, "花花剪辑 (AI 剪辑运行包)", true)
+            new CompanionOptionDef(new string[] { "huahua-edit" }, "旧工程兼容运行包（新版剪辑已内置）", true)
         };
 
         // Page 0 controls
@@ -4073,7 +4074,7 @@ namespace HuahuaSetup
                 {
                     string queue = SetupProgram.SaveRuntimeInstallQueue(chosenKeys, chosenLabels);
                     string pending = queue + ".pending";
-                    File.WriteAllText(pending, "6.9.13");
+                    File.WriteAllText(pending, "6.9.14");
                     Action<string,int> progress = (msg,pct) => {
                         if (IsHandleCreated && !IsDisposed)
                             BeginInvoke((Action)(() => {
@@ -4122,7 +4123,7 @@ namespace HuahuaSetup
                         }
                     }
                     else File.Delete(queue);
-                    File.WriteAllText(queue + ".6912.done", "6.9.13");
+                    File.WriteAllText(queue + ".6912.done", "6.9.14");
                     File.Delete(pending);
                     return res;
                 });

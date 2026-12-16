@@ -268,6 +268,7 @@ export function onDesktopMessage(type: string, handler: Handler): () => void {
 
 /** 在独立任务栏窗口打开工具（桌面壳）或新浏览器窗口（Web） */
 export function openDetachedTool(toolId: string, title: string, sub?: Record<string, string>) {
+  if (["huahua-edit","codex-edit","drama-roughcut"].includes(toolId) && isInDesktopShell()) { openHuahuaCut(); return; }
   const qs = new URLSearchParams();
   if (sub) {
     for (const [k, v] of Object.entries(sub)) {
@@ -557,16 +558,7 @@ export function openCodexEdit(
   el?: HTMLElement | null,
   extra?: { workDir?: string }
 ): boolean {
-  if (!isInDesktopShell()) return false;
-  const safeMode = mode === "window" ? "window" : "dock";
-  const bounds = safeMode === "dock" && el ? measureElementBounds(el) : null;
-  return postDesktopShellMessage({
-    type: "open_codex_edit",
-    action: "open_codex_edit",
-    mode: safeMode,
-    workDir: extra?.workDir || "",
-    bounds,
-  });
+  return openHuahuaCut();
 }
 
 /** 直接作为独立底部任务栏软件窗口打开「花花剪辑」（不遮挡主界面） */
@@ -580,28 +572,13 @@ export function openHuahuaWeftcut(opts?: {
   projectDir?: string;
   el?: HTMLElement | null;
 }): boolean {
-  if (!isInDesktopShell()) return false;
-  const safeMode = opts?.mode === "window" ? "window" : "dock";
-  const bounds = safeMode === "dock" && opts?.el ? measureElementBounds(opts.el) : null;
-  return postDesktopShellMessage({
-    type: "open_weftcut",
-    action: "open_weftcut",
-    mode: safeMode,
-    projectDir: opts?.projectDir || "",
-    bounds,
-  });
+  return openHuahuaCut();
 }
 export const openWeftcut = openHuahuaWeftcut;
 
 /** 打开独立 Codex 悬浮助手窗（快捷键 Ctrl+Shift+E） */
 export function openCodexFloating(opts?: { workDir?: string; prompt?: string }): boolean {
-  if (!isInDesktopShell()) return false;
-  return postDesktopShellMessage({
-    type: "float_codex_edit",
-    action: "float_codex_edit",
-    workDir: opts?.workDir || "",
-    prompt: opts?.prompt || "",
-  });
+  return openHuahuaCut();
 }
 export const floatCodexEdit = openCodexFloating;
 

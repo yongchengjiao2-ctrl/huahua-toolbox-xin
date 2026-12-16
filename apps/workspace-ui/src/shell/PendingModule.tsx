@@ -133,8 +133,8 @@ export function PendingModule({ tool }: { tool: ResolvedTool }) {
                 <Button size="sm" variant="primary" icon={<Brush />} onClick={() => navigate("cover-generator")}>
                   封面批量生成
                 </Button>
-                <Button size="sm" icon={<Film />} onClick={() => navigate("drama-roughcut")}>
-                  剧集粗剪
+                <Button size="sm" icon={<Film />} onClick={() => navigate("huahua-edit")}>
+                  花花剪辑
                 </Button>
                 <Button size="sm" icon={<Mic />} onClick={() => navigate("tts-studio")}>
                   TTS 配音 1/2

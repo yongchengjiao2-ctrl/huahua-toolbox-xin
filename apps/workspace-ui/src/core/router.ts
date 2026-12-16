@@ -27,7 +27,7 @@ function readUrl() {
         : form === "standaloneCanvas"
           ? "yingce-collab-canvas"
           : p.get("tool") || "home";
-  return { form, toolId, channelId: p.get("channelId") || "", space: p.get("space") || "", params: p };
+  return { form, toolId: ["drama-roughcut","codex-edit"].includes(toolId)?"huahua-edit":toolId, channelId: p.get("channelId") || "", space: p.get("space") || "", params: p };
 }
 
 function subFromParams(p: URLSearchParams): Record<string, string> {

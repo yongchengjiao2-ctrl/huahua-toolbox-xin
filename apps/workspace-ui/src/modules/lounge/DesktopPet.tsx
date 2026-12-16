@@ -143,10 +143,10 @@ interface FeaturedWorkflowItem {
 const FEATURED_CORE_WORKFLOWS: FeaturedWorkflowItem[] = [
   {
     id: "fw-roughcut",
-    title: "短剧粗剪直出剪映草稿",
+    title: "花花剪辑 · 剧本剪辑",
     stage: "主力粗剪",
     summary: "自动对齐剧本台词、剔除停顿气口并生成 9:16 竖屏剪映工程草稿。",
-    toolId: "drama-roughcut",
+    toolId: "huahua-edit",
     prompt: "帮我把选中的素材目录粗剪成 9:16 竖屏并导出剪映草稿",
   },
   {

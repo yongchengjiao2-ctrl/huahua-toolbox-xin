@@ -53,7 +53,7 @@ import (
 )
 
 // buildVersion is injected at compile time via -ldflags "-X main.buildVersion=..."
-var buildVersion = "6.9.13"
+var buildVersion = "6.9.14"
 
 type ctxKey int
 
@@ -1161,8 +1161,15 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	// 4. Full 45-Tool Catalog (+ /api/v1/catalog/tools alias)
 	// =========================================================================
 	serveCatalog := func(w http.ResponseWriter, r *http.Request) {
+		tools := catalog.AllTools()
+		visible := tools[:0:0]
+		for _, tool := range tools {
+			if tool.ID != "drama-roughcut" && tool.ID != "codex-edit" {
+				visible = append(visible, tool)
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"tools": catalog.AllTools(),
+			"tools": visible,
 		})
 	}
 	mux.HandleFunc("/api/v1/catalog", serveCatalog)

@@ -9,7 +9,7 @@ export type StageSize = "medium" | "full";
 export const DEFAULT_PINNED_TOOLS: string[] = [
   "tiktok-drama-downloader",
   "cover-generator",
-  "drama-roughcut",
+  "huahua-edit",
   "series-workflow",
   "831-episode-download",
   "tts-studio",

@@ -9,7 +9,7 @@ window.HH = window.HH || {};
 
 HH.brand = {
   name: '花花工具箱',
-  version: '6.9.13',
+  version: '6.9.14',
   mascot: '金渐层小猫 · 花花',
   pluginsCount: 108,
   petsCount: 478
@@ -87,7 +87,7 @@ HH.mainPackage = {
   file: 'HuahuaToolbox-Setup-x64.exe',
   url: '/api/v1/site/download/latest',
   size: '以下载页为准',
-  ver: 'v6.9.13 正式版',
+  ver: 'v6.9.14 正式版',
   date: '2026-12-16',
   sha256: '', // 实时优先从 /api/v1/site/public-info 动态同步服务端最新安装包 SHA-256 与精确体积
   sha: '自动复用本机组件 · 按需补齐缺失资源',
@@ -184,14 +184,10 @@ HH.tools = [
     feats: ['整剧在线剧本一键批量拉取', '按集/按章节自动建立本地归档', '支持标准 Word (.docx) 与 TXT 格式', '保留完整拉取历史与版本时间戳'] },
 
   /* ───────────── 4. 花花剪辑 · AI EDITING ───────────── */
-  { id: 'huahua-edit', g: 'aiedit', name: '花花剪辑', short: '花花剪辑', icon: '⚡', badge: '新版', unlockTier: 'free_forever', tier: 'free', standalone: true, cloudCoreProtected: false, ver: '6.9.13', size: '内置', mock: 'timeline',
+  { id: 'huahua-edit', g: 'aiedit', name: '花花剪辑', short: '花花剪辑', icon: '⚡', badge: '新版', unlockTier: 'free_forever', tier: 'free', standalone: true, cloudCoreProtected: false, ver: '6.9.14', size: '内置', mock: 'timeline',
     tagline: '导入剧本，选声音和剪辑方法，生成可修改的多轨草稿。',
     desc: '在 Windows 客户端选择口播、带货、短剧等剪辑方法，按镜头分段配乐。支持本机试剪，云端模型暂未开放。',
     feats: ['六类剪辑方法', '对白去重和镜头匹配', '本机音乐库及分段配乐', '时间线精修和手动导出'] },
-  { id: 'drama-roughcut', g: 'aiedit', name: '剧集粗剪（FFmpeg + 离线语音识别）', short: '剧集粗剪', icon: '🎞', badge: '全屏满铺·离线粗剪', unlockTier: 'free_forever', tier: 'free', standalone: false, cloudCoreProtected: false, ver: '6.9.0', size: '内置', mock: 'timeline',
-    tagline: '纯本机 FFmpeg 静音切分 + 离线语音识别模型驱动，全屏满铺直出剪映草稿。',
-    desc: '无需云端 AI 依赖、无积分消耗：采用本机 FFmpeg 波形切分与离线 FunASR/Whisper 语音识别精准对齐剧本台词，全屏拉伸满铺布局，所有导出目录保存一次永久生效。',
-    feats: ['纯 FFmpeg + 离线语音识别模型驱动（无云端 AI 依赖）', '全屏满铺工作区，剧本与实时提取预览一览无余', '9:16 竖屏与 16:9 横屏剪映专业版草稿直出', '素材与导出目录保存一次永久记忆'] },
   { id: 'tts-studio', g: 'aiedit', name: 'TTS 配音 1/2 (Index-TTS2 & VoxCPM2)', short: 'TTS 配音 1/2', icon: '🎙', badge: '一屏全览·双模型', unlockTier: 'free_forever', tier: 'free', standalone: false, cloudCoreProtected: false, ver: '6.9.0', size: '内置', mock: 'wave',
     tagline: '精简顶栏 + 自适应缩放视口，Index-TTS2 与 VoxCPM2 全界面一屏看全。',
     desc: '集成 Index-TTS2 (7860) 与 VoxCPM2 (8808) 双引擎：全新单行紧凑控制条与 0.82 自适应高密度视口，所有参数与合成控件一屏完整呈现，支持独立大窗与目录热切换。',
@@ -316,6 +312,11 @@ HH.accents = [
 ];
 
 HH.changelog = [
+  { ver: '6.9.14', date: '2026-12-16', title: '花花工具箱 6.9.14 · 统一剪辑入口', items: [
+    '花花剪辑统一打开新版独立软件，移除旧版剧集粗剪分类。旧收藏和快捷入口同步跳转。',
+    '导入剧本后选择声音与剪辑方法，支持分段配乐、多轨拖动和字幕调整。移除时间线总进度条。',
+    '后台按渠道管理剪辑方法，云端计费保持锁定。'
+  ] },
   { ver: '6.9.13', date: '2026-12-16', title: '花花工具箱 6.9.13 · 花花剪辑', items: [
     '新增独立花花剪辑窗口，导入剧本、选声音、选剪辑方法后生成可编辑草稿。',
     '支持本机试剪、分段配乐、字幕批量调整和多轨拖动，移除时间线总进度条。',

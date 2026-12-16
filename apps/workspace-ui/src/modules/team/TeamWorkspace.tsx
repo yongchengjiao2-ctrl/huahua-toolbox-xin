@@ -67,8 +67,7 @@ type RangeKey = "today" | "7d" | "30d" | "month" | "all";
 const TOOL_PRESETS = [
   { value: "yingce-collab-canvas", label: "影策无限画布" },
   { value: "tts-studio", label: "TTS 配音工坊" },
-  { value: "codex-edit", label: "花花剪辑" },
-  { value: "drama-roughcut", label: "剧集粗剪" },
+  { value: "huahua-edit", label: "花花剪辑" },
   { value: "series-workflow", label: "智能分集" },
   { value: "831-episode-download", label: "831 助手工作台" },
   { value: "ai-manga-assistant", label: "AI 漫剧助手" },
