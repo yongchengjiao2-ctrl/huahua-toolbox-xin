@@ -4,7 +4,8 @@
 // 端点（前缀 /api/v1/cut）：
 //
 //	GET  /v1/models                   已开通的服务与单价
-//	POST /v1/chat/completions         文案、标题、翻译（支持 stream）
+//	POST /v1/chat/completions         文案、标题、翻译、画面理解、对话改片（支持 stream；按「张」计价的服务按图片数扣；
+//	                                  对话改片带 X-Huahua-Turn 时同一轮只扣一次）
 //	POST /v1/images/generations       AI 图片 / 封面
 //	POST /v1/audio/speech             配音
 //	POST /v1/audio/transcriptions     识别字幕（multipart）
@@ -29,6 +30,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -36,6 +38,9 @@ import (
 const Prefix = "/api/v1/cut"
 
 type RouteOptions struct {
+	Locked       bool
+	AllowMockSFX bool
+	Preview      bool
 	// ResolveUser 从请求里认出登录用户（JWT）；admin 决定能否改后台路由。
 	ResolveUser func(r *http.Request) (userID string, admin bool, ok bool)
 	Billing     Billing
@@ -43,9 +48,52 @@ type RouteOptions struct {
 }
 
 type Gateway struct {
+	sfx    sfxQueue
 	store  *Store
 	opt    RouteOptions
 	client *http.Client
+
+	usageMu sync.Mutex
+	turnMu  sync.Mutex
+	turns   map[string]*turnUse
+}
+
+// 「对话改片」按轮计费：一轮对话里模型可能要来回调用几次（读时间线、改计划），
+// 客户端在同一轮的每次请求上带相同的 X-Huahua-Turn，只有第一次成功的调用扣费。
+const (
+	turnTTL      = 15 * time.Minute
+	turnMaxCalls = 12
+)
+
+type turnUse struct {
+	at    time.Time
+	calls int
+}
+
+// turnFree 这一轮已经扣过费且没超过次数 / 时间上限时返回 true（并记一次调用）。
+func (g *Gateway) turnFree(uid, turn string) bool {
+	g.turnMu.Lock()
+	defer g.turnMu.Unlock()
+	u, ok := g.turns[uid+"|"+turn]
+	if !ok || time.Since(u.at) > turnTTL || u.calls >= turnMaxCalls {
+		return false
+	}
+	u.calls++
+	return true
+}
+
+func (g *Gateway) markTurn(uid, turn string) {
+	g.turnMu.Lock()
+	defer g.turnMu.Unlock()
+	if g.turns == nil {
+		g.turns = map[string]*turnUse{}
+	}
+	for k, u := range g.turns {
+		if time.Since(u.at) > turnTTL {
+			delete(g.turns, k)
+		}
+	}
+	g.turns[uid+"|"+turn] = &turnUse{at: time.Now(), calls: 1}
 }
 
 func New(store *Store, opt RouteOptions) *Gateway {
@@ -53,6 +101,7 @@ func New(store *Store, opt RouteOptions) *Gateway {
 	if c == nil {
 		c = &http.Client{Timeout: 10 * time.Minute}
 	}
+	store.rejectMockSFX.Store(!opt.AllowMockSFX)
 	return &Gateway{store: store, opt: opt, client: c}
 }
 
@@ -63,6 +112,10 @@ func (g *Gateway) RegisterRoutes(mux *http.ServeMux) { mux.Handle(Prefix+"/", g)
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(r.URL.Path, Prefix)
+	if p == "/admin-ui/" && r.Method == "GET" {
+		Console(w, r)
+		return
+	}
 	if p == "/ai/catalog" && r.Method == http.MethodGet {
 		writeJSON(w, 200, g.Catalog())
 		return
@@ -80,8 +133,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 401, "unauthorized", "请先登录花花账号")
 		return
 	}
+	if g.opt.Locked && p != "/v1/models" && p != "/v1/balance" {
+		apiError(w, 403, "billing_locked", "当前仅允许查看模型和积分，未开放真实调用")
+		return
+	}
 	team := strings.TrimSpace(r.Header.Get("X-Huahua-Team-Id"))
 	switch p = strings.TrimPrefix(p, "/v1"); {
+	case strings.HasPrefix(p, "/sfx/"):
+		g.serveSFX(w, r, p, uid, team)
 	case p == "/models" && r.Method == http.MethodGet:
 		g.models(w)
 	case p == "/balance" && r.Method == http.MethodGet:
@@ -123,6 +182,8 @@ type charge struct {
 	base     int64 // 未打折
 	reserved int64 // 实际冻结（已打折）
 	done     bool
+	status   string
+	onSettle func()
 }
 
 // reserve 冻结 price × units；失败时已写好 402。
@@ -148,6 +209,9 @@ func (c *charge) settle(ratio float64) {
 		return
 	}
 	c.done = true
+	if c.onSettle != nil {
+		c.onSettle()
+	}
 	if c.id == "" {
 		return
 	}
@@ -161,7 +225,11 @@ func (c *charge) settle(ratio float64) {
 		}
 		return
 	}
-	_ = c.g.opt.Billing.Settle(c.id, int64(math.Round(float64(c.reserved)*ratio)))
+	if err := c.g.opt.Billing.Settle(c.id, int64(math.Round(float64(c.reserved)*ratio))); err != nil {
+		c.status = "结算待核对"
+	} else {
+		c.status = "已结算"
+	}
 }
 
 func (c *charge) refund(reason string) {
@@ -170,7 +238,11 @@ func (c *charge) refund(reason string) {
 	}
 	c.done = true
 	if c.id != "" {
-		_ = c.g.opt.Billing.Refund(c.id, reason)
+		if err := c.g.opt.Billing.Refund(c.id, reason); err != nil {
+			c.status = "退款待核对"
+		} else {
+			c.status = "已退款"
+		}
 	}
 }
 
@@ -190,6 +262,22 @@ func (g *Gateway) upstream(ctx context.Context, rt Route, key, path, ctype strin
 	req.Header.Set("Content-Type", ctype)
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	if rt.Provider == "a6" {
+		if rt.BaseURL != a6Base || path != "/chat/completions" {
+			return nil, errors.New("invalid provider")
+		}
+		if g.opt.Preview {
+			return previewResponse(rt, body), nil
+		}
+		if key == "" {
+			return nil, errors.New("missing provider credential")
+		}
+		client := a6Client()
+		if g.opt.Client != nil {
+			client.Transport = g.opt.Client.Transport
+		}
+		return client.Do(req)
 	}
 	return g.client.Do(req)
 }
@@ -260,6 +348,20 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 		return
 	}
 	msgs, _ := body["messages"].([]any)
+	if rt.Provider == "a6" {
+		if expected := r.Header.Get("X-Cut-Expected-Price"); expected != "" && expected != strconv.FormatInt(rt.priceMicros(), 10) {
+			apiError(w, 409, "price_changed", "后台价格已变动，请重新报价")
+			return
+		}
+		if !g.opt.Preview && key == "" {
+			apiError(w, 503, "not_ready", "模型尚未配置密钥")
+			return
+		}
+		if !allowedChat(rt, body, msgs) {
+			apiError(w, 400, "invalid_chat", "模型能力或请求格式不匹配")
+			return
+		}
+	}
 	text := messagesText(msgs)
 	if strings.TrimSpace(text) == "" {
 		apiError(w, 400, "empty_messages", "messages 不能为空")
@@ -267,15 +369,41 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 	}
 	body["model"] = rt.Model
 	stream, _ := body["stream"].(bool)
-	c, ok := g.reserve(w, uid, team, rt, unitsByChars(rt, utf8.RuneCountInString(text)))
+	units := unitsByChars(rt, utf8.RuneCountInString(text))
+	if rt.Unit == UnitImage { // 画面理解：按发来的图片张数计费
+		units = math.Max(1, float64(messagesImages(msgs)))
+	}
+	turn := ""
+	if rt.Capability == "agent" && rt.Provider != "a6" {
+		turn = strings.TrimSpace(r.Header.Get("X-Huahua-Turn"))
+		if len(turn) > 80 {
+			turn = turn[:80]
+		}
+		if turn != "" && g.turnFree(uid, turn) {
+			units, turn = 0, ""
+		}
+	}
+	c, ok := g.reserve(w, uid, team, rt, units)
 	if !ok {
 		return
+	}
+	if rt.Provider == "a6" {
+		defer func() { g.logUsage(rt, units, c) }()
+	}
+	if turn != "" {
+		c.onSettle = func() { g.markTurn(uid, turn) }
 	}
 	payload, _ := json.Marshal(body)
 	resp, err := g.upstream(r.Context(), rt, key, "/chat/completions", "application/json", payload)
 	if err != nil || resp.StatusCode/100 != 2 {
 		if resp != nil {
 			defer resp.Body.Close()
+		}
+		if rt.Provider == "a6" {
+			w.Header().Del("X-Huahua-Charged")
+			c.refund("模型请求失败")
+			apiError(w, 502, "a6_error", "模型请求失败，请核对积分记录")
+			return
 		}
 		upstreamFailed(w, c, resp, err, key)
 		return
@@ -313,6 +441,12 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 		upstreamFailed(w, c, nil, err, key)
 		return
 	}
+	if rt.Provider == "a6" && !validChatReply(out) {
+		c.refund("模型响应无效")
+		w.Header().Del("X-Huahua-Charged")
+		apiError(w, 502, "invalid_answer", "模型未返回有效结果，请核对余额")
+		return
+	}
 	c.settle(1)
 	g.setBalance(w, uid)
 	writeRaw(w, "application/json; charset=utf-8", renameModel(out, rt.ID))
@@ -336,6 +470,22 @@ func messagesText(msgs []any) string {
 		}
 	}
 	return sb.String()
+}
+
+// messagesImages 数 messages 里 image_url 的张数。
+func messagesImages(msgs []any) int {
+	n := 0
+	for _, it := range msgs {
+		m, _ := it.(map[string]any)
+		if c, ok := m["content"].([]any); ok {
+			for _, b := range c {
+				if bm, ok := b.(map[string]any); ok && bm["type"] == "image_url" {
+					n++
+				}
+			}
+		}
+	}
+	return n
 }
 
 func renameModel(b []byte, id string) []byte {
@@ -549,11 +699,11 @@ func (g *Gateway) transcribe(w http.ResponseWriter, r *http.Request, uid, team s
 func (g *Gateway) models(w http.ResponseWriter) {
 	data := []map[string]any{}
 	for _, rt := range g.store.Routes() {
-		if !rt.Enabled {
+		if g.opt.Locked || !rt.Enabled || rt.Provider == "a6" && !g.opt.Preview && !rt.HasKey || rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {
 			continue
 		}
 		data = append(data, map[string]any{"id": rt.ID, "object": "model", "owned_by": "huahua", "name": rt.Name,
-			"kind": rt.Kind, "capability": rt.Capability, "price": rt.Price, "unit": rt.Unit})
+			"kind": rt.Kind, "mode": rt.Mode, "capability": rt.Capability, "price": rt.Price, "unit": rt.Unit})
 	}
 	writeJSON(w, 200, map[string]any{"object": "list", "data": data})
 }
@@ -564,14 +714,19 @@ type capMeta struct{ ID, Name, Icon, Group, Kind string }
 var capMetas = []capMeta{
 	{"copywrite", "文案", "pen-line", "agent", KindChat},
 	{"title", "标题", "heading", "agent", KindChat},
+	{"sfx", "音效", "audio-lines", "voice", KindSFX},
 	{"tts", "配音", "mic", "voice", KindSpeech},
 	{"asr", "识别字幕", "captions", "caption", KindTranscription},
 	{"translate", "字幕翻译", "languages", "caption", KindChat},
 	{"cover", "AI 图片", "image", "visual", KindImage},
+	{"vision", "画面理解", "eye", "visual", KindChat},
+	{"agent", "对话改片", "bot", "agent", KindChat},
 }
 
 func defaultCap(kind string) string {
 	switch kind {
+	case KindSFX:
+		return "sfx"
 	case KindSpeech:
 		return "tts"
 	case KindTranscription:
@@ -589,13 +744,17 @@ func (g *Gateway) Catalog() map[string]any {
 	caps := []map[string]any{}
 	byCap := map[string][]map[string]any{}
 	for _, rt := range routes {
-		if !rt.Enabled {
+		if g.opt.Locked || !rt.Enabled || rt.Provider == "a6" && !g.opt.Preview && !rt.HasKey {
+			continue
+		}
+		if rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {
 			continue
 		}
 		cp := defaultStr(rt.Capability, defaultCap(rt.Kind))
+		fmt.Fprint(h, rt.Mode)
 		fmt.Fprintf(h, "%s|%s|%v|%s|%v;", rt.ID, rt.Name, rt.Price, rt.Unit, rt.Default)
 		byCap[cp] = append(byCap[cp], map[string]any{"id": rt.ID, "name": rt.Name, "tags": rt.Tags, "price": rt.Price,
-			"unit": rt.Unit, "available": true, "default": rt.Default, "kind": rt.Kind})
+			"unit": rt.Unit, "available": true, "default": rt.Default, "kind": rt.Kind, "mode": rt.Mode})
 	}
 	seen := map[string]bool{}
 	for _, m := range capMetas {
@@ -609,7 +768,7 @@ func (g *Gateway) Catalog() map[string]any {
 			caps = append(caps, map[string]any{"id": id, "name": id, "icon": "sparkles", "group": "agent", "services": s})
 		}
 	}
-	return map[string]any{"version": "cloud-" + hex.EncodeToString(h.Sum(nil))[:10], "source": "cloud",
+	return map[string]any{"version": "cloud-" + hex.EncodeToString(h.Sum(nil))[:10], "source": "cloud", "billingLocked": g.opt.Locked,
 		"groups":       []map[string]string{{"id": "agent", "name": "Agent"}, {"id": "voice", "name": "声音"}, {"id": "caption", "name": "字幕"}, {"id": "edit", "name": "剪辑"}, {"id": "visual", "name": "画面"}},
 		"capabilities": caps}
 }
@@ -621,13 +780,37 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		apiError(w, 403, "forbidden", "仅管理员可操作")
 		return
 	}
+	if p == "/channels" || strings.HasPrefix(p, "/channels/") {
+		g.channels(w, r, p)
+		return
+	}
+	if g.opt.Locked && !strings.HasPrefix(p, "/connectors") && p != "/routes" {
+		apiError(w, 403, "billing_locked", "计费已锁定")
+		return
+	}
+	if g.opt.Locked && p == "/routes" && r.Method != "GET" {
+		apiError(w, 403, "billing_locked", "计费已锁定")
+		return
+	}
 	switch {
+	case strings.HasPrefix(p, "/connectors"):
+		g.connectors(w, r, p)
+	case strings.HasPrefix(p, "/sfx/"):
+		g.adminSFX(w, r, p)
 	case p == "/routes" && r.Method == http.MethodGet:
 		writeJSON(w, 200, map[string]any{"routes": g.store.Routes()})
 	case p == "/routes" && (r.Method == http.MethodPut || r.Method == http.MethodPost):
 		var in Route
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
 			apiError(w, 400, "invalid_json", "请求 JSON 无效")
+			return
+		}
+		if strings.EqualFold(strings.TrimSpace(in.Provider), "a6") {
+			apiError(w, 400, "use_connector", "请使用模型连接管控接口")
+			return
+		}
+		if in.Kind == KindSFX && !g.opt.AllowMockSFX && strings.TrimRight(strings.TrimSpace(in.BaseURL), "/") == mockURL {
+			apiError(w, 400, "invalid_route", "生产网关禁用模拟音效")
 			return
 		}
 		out, err := g.store.Upsert(in)

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"strings"
 
 	"huahua-toolbox/core-engine/internal/membership"
 )
@@ -23,13 +24,45 @@ type Billing interface {
 // 会员折扣照常生效：实际冻结 = 单价 × 折扣。
 type MembershipBilling struct{ E *membership.Engine }
 
+// Freeze the selected funding account in the quote even when the client
+// omitted the team header. Never silently switch to personal funds.
+func (b MembershipBilling) sfxTeam(user, team string) (string, error) {
+	if b.E == nil {
+		return "", errors.New("积分系统未启用")
+	}
+	if team == "" {
+		st, _, _, _ := b.E.GetState(user)
+		if st != nil && st.BillingPreference != membership.BillingPrefPersonalOnly {
+			team = st.ActiveTeamID
+		}
+	}
+	if team != "" {
+		if _, _, err := b.E.GetTeamDetail(user, false, team); err != nil {
+			return "", err
+		}
+	}
+	return team, nil
+}
+
+var errChargeDenied = errors.New("reservation denied")
+var errPayerChanged = errors.New("payer changed")
+
 func (b MembershipBilling) Reserve(userID, teamID, scene string, micros int64) (string, int64, error) {
+	return b.ReserveOnce(userID, teamID, scene, "cutgw_"+randHex(10), micros)
+}
+func (b MembershipBilling) ReserveOnce(userID, teamID, scene, key string, micros int64) (string, int64, error) {
 	if b.E == nil {
 		return "", 0, errors.New("积分系统未启用")
 	}
-	r, err := b.E.ReserveCreditsWithTeam(userID, teamID, scene, "cutgw_"+randHex(10), micros, false)
+	r, err := b.E.ReserveCreditsWithTeam(userID, teamID, scene, key, micros, false)
 	if err != nil {
+		if strings.HasPrefix(key, "cutgw_sfx_") {
+			return "", 0, errors.Join(errChargeDenied, err)
+		}
 		return "", 0, err
+	}
+	if strings.HasPrefix(key, "cutgw_sfx_") && r.TeamID != teamID {
+		return r.ID, r.ReservedMicros, errPayerChanged
 	}
 	return r.ID, r.ReservedMicros, nil
 }

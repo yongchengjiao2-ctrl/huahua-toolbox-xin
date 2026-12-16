@@ -14,6 +14,7 @@ services:
     environment:
       TZ: "${TZ:-Asia/Shanghai}"
       HUAHUA_MODE: "server"
+      HUAHUA_CUT_BILLING: "0"  # 渠道只读联调，禁止实际扣费
       HUAHUA_ADDR: "0.0.0.0:8080"
       HUAHUA_DATA_DIR: "/data"
       HUAHUA_WEB_DIR: "/app/ui"

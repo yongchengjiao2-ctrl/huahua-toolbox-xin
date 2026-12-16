@@ -43,6 +43,7 @@ import {
   openStandaloneWebmasterConsole,
   type WebmasterDashboardData,
 } from "./WebmasterHubTabs";
+import { CutConnectorsTab } from "./CutConnectorsTab";
 import { YingceChannelsTab } from "./YingceChannelsTab";
 import type {
   AccountServerConfig,
@@ -63,7 +64,8 @@ type AdminTab =
   | "users"
   | "teams"
   | "cloud"
-  | "yingce";
+  | "yingce"
+  | "connectors";
 
 interface AdminOverviewData {
   dashboard: WebmasterDashboardData | null;
@@ -85,6 +87,7 @@ const VALID_TABS: AdminTab[] = [
   "teams",
   "cloud",
   "yingce",
+  "connectors",
 ];
 
 export default function AdminSettings({ tool }: ToolPageProps) {
@@ -170,6 +173,7 @@ export default function AdminSettings({ tool }: ToolPageProps) {
     { value: "teams", label: "小组与负责人总控", icon: <ShieldCheck /> },
     { value: "cloud", label: "云端双模与账号服", icon: <Globe /> },
     { value: "yingce", label: "官方模型渠道", icon: <Plug /> },
+    { value: "connectors", label: "模型连接管控", icon: <Plug /> },
   ];
 
   return (
@@ -249,6 +253,7 @@ export default function AdminSettings({ tool }: ToolPageProps) {
             />
           )}
           {tab === "yingce" && <YingceChannelsTab />}
+          {tab === "connectors" && <CutConnectorsTab />}
         </div>
       ) : null}
     </Page>

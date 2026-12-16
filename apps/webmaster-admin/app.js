@@ -1860,7 +1860,33 @@
   }
 
   /* ═════════ 12. 全局事件绑定与初始化 ═════════ */
+  function clearCutAdminToken() {
+    try { sessionStorage.removeItem('cut.admin.token'); } catch (_) {}
+  }
+
+  function openModelConnections() {
+    if (!state.token || String(state.adminUser?.role).toLowerCase() !== 'admin') {
+      toast('请先使用站长管理员账号登录');
+      return;
+    }
+    const origin = location.origin;
+    if (!/^https?:$/.test(location.protocol) || (state.apiBase && state.apiBase !== origin)) {
+      toast('请在目标服务器的 /admin/ 页面使用同源登录打开模型连接管控');
+      return;
+    }
+    try {
+      // 同一标签页交接，返回后台时清理，包括浏览器从缓存恢复的情况。
+      sessionStorage.setItem('cut.admin.token', state.token);
+      location.assign('/api/v1/cut/admin-ui/');
+    } catch (_) {
+      clearCutAdminToken();
+      toast('无法打开模型连接管控，请检查浏览器的会话存储权限');
+    }
+  }
+
   function bindEvents() {
+    window.addEventListener('pageshow', clearCutAdminToken);
+    $('#modelConnections')?.addEventListener('click', openModelConnections);
     $('#gateLoginBtn').addEventListener('click', doGateLogin);
     $('#gatePassword').addEventListener('keydown', e => { if (e.key === 'Enter') doGateLogin(); });
 

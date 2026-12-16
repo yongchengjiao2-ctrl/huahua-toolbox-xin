@@ -1,0 +1,118 @@
+package cutgw
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func draftGateway(t *testing.T) *Gateway {
+	return &Gateway{store: &Store{path: filepath.Join(t.TempDir(), "routes.json")}}
+}
+
+func draftRequest(g *Gateway, method, path, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	g.channels(w, httptest.NewRequest(method, Prefix+"/admin"+path, strings.NewReader(body)), path)
+	return w
+}
+
+const draftJSON = `{"id":"demo","name":"测试","baseUrl":"https://a6api.vip/v1","directory":"openai","headers":{"User-Agent":"Huahua/1.0","X-Client-Name":"Desktop"},"models":[],"rev":0}`
+
+func TestChannelDraftLifecycle(t *testing.T) {
+	g := draftGateway(t)
+	check := func(method, path, body string, status int) []byte {
+		t.Helper()
+		w := draftRequest(g, method, path, body)
+		if w.Code != status {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		return w.Body.Bytes()
+	}
+	const path = "/channels"
+	empty := check("GET", path, "", 200)
+	if !bytes.Contains(empty, []byte(`"items":[]`)) || !bytes.Contains(empty, []byte(`"locked":true`)) {
+		t.Fatal(string(empty))
+	}
+	first := check("PUT", path, draftJSON, 200)
+	var c Channel
+	if json.Unmarshal(first, &c) != nil || c.Rev != 1 || c.Models == nil || len(c.Models) != 0 {
+		t.Fatal(string(first))
+	}
+	check("PUT", path, draftJSON, 409)
+	c.Directory = "gemini"
+	c.BaseURL = "https://api.a6api.vip/v1"
+	for _, spec := range []string{"text chat vision", "text json copywrite", "text chat title", "text json translate", "text chat agent", "image images cover", "video video video", "audio speech tts", "audio transcriptions asr", "audio sfx sfx"} {
+		a := strings.Fields(spec)
+		c.Models = append(c.Models, ChannelModel{ID: "model/" + a[2], Kind: a[0], Protocol: a[1], Capability: a[2], BasePrice: 0.25, Multiplier: 2, Parameters: map[string]float64{"temperature": 2, "max_tokens": 4096}, IsDefault: true})
+	}
+	body, _ := json.Marshal(c)
+	saved := check("PUT", path, string(body), 200)
+	if !bytes.Contains(saved, []byte(`"rev":2`)) {
+		t.Fatal(string(saved))
+	}
+	check("PUT", path, string(body), 409)
+	g = &Gateway{store: &Store{path: g.store.path}}
+	if !bytes.Contains(check("GET", path, "", 200), bytes.TrimSpace(saved)) {
+		t.Fatal("draft not persisted")
+	}
+	check("DELETE", path+"/demo", "", 200)
+	check("DELETE", path+"/demo", "", 404)
+	check("PUT", path, string(saved), 409)
+	check("PUT", path, draftJSON, 200)
+	check("PUT", path, string(first), 409)
+	if _, err := os.Stat(g.store.path); !os.IsNotExist(err) {
+		t.Fatal("draft wrote to route store")
+	}
+}
+
+func TestChannelDraftValidation(t *testing.T) {
+	g := draftGateway(t)
+	const model = `{"id":"demo","kind":"text","protocol":"json","capability":"agent","basePrice":1,"multiplier":1,"parameters":{"temperature":0,"max_tokens":1},"isDefault":false}`
+	valid := strings.Replace(draftJSON, "[]", "["+model+"]", 1)
+	for _, change := range [][2]string{
+		{"https://", "http://"}, {"vip/v1", "vip.evil/v1"}, {"openai", "custom"}, {"User-Agent", "Authorization"}, {"Huahua/1.0", "Bearer dummy"}, {"Desktop", `a\r\nb`},
+		{`"rev":0`, `"apiKey":"dummy"`}, {`"rev":0`, `"enabled":true`}, {"json", "images"}, {"agent", "asr"}, {"text", "audio"}, {"temperature", "other"}, {"temperature\":0", "temperature\":2.1"}, {"max_tokens\":1", "max_tokens\":4097"}, {"max_tokens\":1", "max_tokens\":1.5"}, {"basePrice\":1", "basePrice\":0"}, {"multiplier\":1", "multiplier\":-1"}, {model, model + "," + model},
+	} {
+		body := strings.Replace(valid, change[0], change[1], 1)
+		if w := draftRequest(g, "PUT", "/channels", body); w.Code != 400 {
+			t.Errorf("%v: %d", change, w.Code)
+		}
+	}
+	if draftRequest(g, "PUT", "/channels", valid+"{}").Code != 400 {
+		t.Fatal("accepted trailing JSON")
+	}
+	if draftRequest(g, "PUT", "/channels", valid).Code != 200 {
+		t.Fatal("rejected lower bounds")
+	}
+}
+
+func TestChannelConcurrentSave(t *testing.T) {
+	g := draftGateway(t)
+	first := draftRequest(g, "PUT", "/channels", draftJSON).Body.String()
+	codes := make(chan int, 2)
+	for range 2 {
+		go func() { codes <- draftRequest(g, "PUT", "/channels", first).Code }()
+	}
+	a, b := <-codes, <-codes
+	if !(a == 200 && b == 409 || a == 409 && b == 200) {
+		t.Fatalf("got %d %d", a, b)
+	}
+}
+
+func TestChannelCorruptFile(t *testing.T) {
+	g := draftGateway(t)
+	path := filepath.Join(filepath.Dir(g.store.path), "channels.json")
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if draftRequest(g, "PUT", "/channels", draftJSON).Code != 500 {
+		t.Fatal("expected storage failure")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "{" {
+		t.Fatal("corrupt file overwritten")
+	}
+}

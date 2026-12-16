@@ -1,0 +1,252 @@
+package cutgw
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// Channel drafts are never registered in the inference route store.
+type Channel struct {
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	BaseURL   string            `json:"baseUrl"`
+	Directory string            `json:"directory"`
+	Headers   map[string]string `json:"headers"`
+	Models    []ChannelModel    `json:"models"`
+	Rev       int64             `json:"rev"`
+}
+
+type ChannelModel struct {
+	ID         string             `json:"id"`
+	Kind       string             `json:"kind"`
+	Protocol   string             `json:"protocol"`
+	Capability string             `json:"capability"`
+	BasePrice  float64            `json:"basePrice"`
+	Multiplier float64            `json:"multiplier"`
+	Parameters map[string]float64 `json:"parameters"`
+	IsDefault  bool               `json:"isDefault"`
+}
+
+func (m ChannelModel) compatible() bool {
+	switch m.Kind {
+	case "text":
+		return (m.Protocol == "chat" || m.Protocol == "json") && slices.Contains([]string{"vision", "copywrite", "title", "translate", "agent"}, m.Capability)
+	case "image":
+		return m.Protocol == "images" && m.Capability == "cover"
+	case "video":
+		return m.Protocol == "video" && m.Capability == "video"
+	case "audio":
+		return (m.Protocol == "speech" && m.Capability == "tts") || (m.Protocol == "transcriptions" && m.Capability == "asr") || (m.Protocol == "sfx" && m.Capability == "sfx")
+	}
+	return false
+}
+
+var channelHeader = regexp.MustCompile(`^[A-Za-z0-9 ._()/;+:-]{1,160}$`)
+var sensitiveHeader = regexp.MustCompile(`(?i)(bearer\s|basic\s|sk-|api[-_ ]?key|secret|token|authorization|[a-z0-9_-]{32,})`)
+
+func (c *Channel) validate() error {
+	c.Name = strings.TrimSpace(c.Name)
+	if !routeID.MatchString(c.ID) || c.ID == "." || c.ID == ".." || c.Name == "" || len(c.Name) > 160 {
+		return errors.New("请检查渠道 ID 和名称")
+	}
+	if (c.BaseURL != "https://a6api.vip/v1" && c.BaseURL != "https://api.a6api.vip/v1") || (c.Directory != "openai" && c.Directory != "gemini") {
+		return errors.New("渠道地址或模型目录不受支持")
+	}
+	if c.Headers == nil {
+		c.Headers = map[string]string{}
+	}
+	for k, v := range c.Headers {
+		if (k != "User-Agent" && k != "X-Client-Name") || !channelHeader.MatchString(v) || strings.TrimSpace(v) == "" || sensitiveHeader.MatchString(v) {
+			return errors.New("仅支持非敏感的 User-Agent 和 X-Client-Name")
+		}
+	}
+	if c.Models == nil {
+		c.Models = []ChannelModel{}
+	}
+	seen := map[string]bool{}
+	for i := range c.Models {
+		m := &c.Models[i]
+		if !a6Name.MatchString(m.ID) || seen[m.ID] {
+			return errors.New("模型 ID 无效或重复")
+		}
+		seen[m.ID] = true
+		if !m.compatible() {
+			return errors.New("请检查模型类别、协议和能力的对应关系")
+		}
+		price := m.BasePrice * m.Multiplier
+		if !(m.BasePrice > 0 && m.Multiplier > 0 && price >= 0.000001 && price <= 100000) {
+			return errors.New("基础价和倍率须为正，单价范围为 0.000001 至 100000 积分")
+		}
+		if m.Parameters == nil {
+			m.Parameters = map[string]float64{}
+		}
+		for k, v := range m.Parameters {
+			switch k {
+			case "temperature":
+				if v < 0 || v > 2 {
+					return errors.New("temperature 必须在 0 到 2 之间")
+				}
+			case "max_tokens":
+				if v < 1 || v > 4096 || math.Trunc(v) != v {
+					return errors.New("max_tokens 必须是 1 到 4096 的整数")
+				}
+			default:
+				return errors.New("不支持此模型参数")
+			}
+		}
+	}
+	return nil
+}
+
+// Preserve the last revision across delete/recreate so old editors cannot overwrite a new channel.
+type channelFile struct {
+	Items   []Channel        `json:"items"`
+	Deleted map[string]int64 `json:"deleted,omitempty"`
+}
+
+var channelMu sync.Mutex
+
+func readChannels(path string) (channelFile, error) {
+	var data channelFile
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return channelFile{Items: []Channel{}}, nil
+	}
+	if err != nil {
+		return data, err
+	}
+	defer f.Close()
+	d := json.NewDecoder(f)
+	d.DisallowUnknownFields()
+	if d.Decode(&data) != nil || data.Items == nil || d.Decode(new(any)) != io.EOF {
+		return data, errors.New("invalid channel file")
+	}
+	seen := map[string]bool{}
+	for i := range data.Items {
+		c := &data.Items[i]
+		if c.Rev < 1 || seen[c.ID] || c.validate() != nil {
+			return data, errors.New("invalid stored channel")
+		}
+		seen[c.ID] = true
+	}
+	return data, nil
+}
+
+func saveChannels(path string, data channelFile) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".channels-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = json.NewEncoder(f).Encode(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func (g *Gateway) channels(w http.ResponseWriter, r *http.Request, p string) {
+	w.Header().Set("Cache-Control", "no-store")
+	var input Channel
+	switch {
+	case p == "/channels" && r.Method == http.MethodGet:
+	case p == "/channels" && r.Method == http.MethodPut:
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
+		d.DisallowUnknownFields()
+		if d.Decode(&input) != nil || d.Decode(new(any)) != io.EOF {
+			apiError(w, 400, "invalid_channel", "渠道格式错误或包含不允许的字段")
+			return
+		}
+		if err := input.validate(); err != nil {
+			apiError(w, 400, "invalid_channel", err.Error())
+			return
+		}
+	case strings.HasPrefix(p, "/channels/") && r.Method == http.MethodDelete:
+		if raw := r.URL.Query().Get("rev"); raw != "" {
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || n < 1 {
+				apiError(w, 400, "revision", "版本无效")
+				return
+			}
+			input.Rev = n
+		}
+		input.ID = strings.TrimPrefix(p, "/channels/")
+		if !routeID.MatchString(input.ID) {
+			http.NotFound(w, r)
+			return
+		}
+	default:
+		apiError(w, 405, "method_not_allowed", "不支持此操作")
+		return
+	}
+	status, result := g.channelTransaction(r.Method, input)
+	if status != 200 {
+		apiError(w, status, "channel_error", result.(string))
+		return
+	}
+	writeJSON(w, 200, result)
+}
+
+// Serialize read/compare/replace, without holding the lock during network I/O.
+func (g *Gateway) channelTransaction(method string, input Channel) (int, any) {
+	channelMu.Lock()
+	defer channelMu.Unlock()
+	path := filepath.Join(filepath.Dir(g.store.path), "channels.json")
+	data, err := readChannels(path)
+	if err != nil {
+		return 500, "无法读取渠道草稿，已保留原文件"
+	}
+	if method == http.MethodGet {
+		return 200, map[string]any{"items": data.Items, "locked": true}
+	}
+	i := slices.IndexFunc(data.Items, func(c Channel) bool { return c.ID == input.ID })
+	var result any
+	if method == http.MethodDelete {
+		if i < 0 {
+			return 404, "渠道不存在"
+		}
+		if input.Rev > 0 && data.Items[i].Rev != input.Rev {
+			return 409, "渠道已更新，请刷新后删除"
+		}
+		if data.Deleted == nil {
+			data.Deleted = map[string]int64{}
+		}
+		data.Deleted[input.ID] = data.Items[i].Rev
+		data.Items = slices.Delete(data.Items, i, i+1)
+		result = map[string]bool{"ok": true}
+	} else {
+		if (i < 0 && input.Rev != 0) || (i >= 0 && input.Rev != data.Items[i].Rev) {
+			return 409, "渠道已变更，请刷新后重试"
+		}
+		if i < 0 {
+			input.Rev = data.Deleted[input.ID] + 1
+			delete(data.Deleted, input.ID)
+			data.Items = append(data.Items, input)
+		} else {
+			input.Rev++
+			data.Items[i] = input
+		}
+		result = input
+	}
+	if saveChannels(path, data) != nil {
+		return 500, "无法保存渠道草稿"
+	}
+	return 200, result
+}

@@ -75,6 +75,7 @@ type AppConfig struct {
 }
 
 type AppComponents struct {
+	CutGateway     *cutgw.Gateway
 	Handler        http.Handler
 	Auth           *auth.Service
 	Membership     *membership.Engine
@@ -109,6 +110,9 @@ type AppComponents struct {
 func (a *AppComponents) Shutdown() {
 	if a == nil {
 		return
+	}
+	if a.CutGateway != nil {
+		_ = a.CutGateway.Close()
 	}
 	if a.Updater != nil {
 		a.Updater.CancelDownload()
@@ -1597,9 +1601,11 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	}
 	registerTeamAndOfficialGatewayRoutes(mux, mode, authSvc, memberEngine, licEng, yingceReg, yingceChannels, yingceTasks, cfg.HTTPClient)
 	// 花花剪辑 AI 网关：OpenAI 兼容、第三方按次付费 API、每次调用扣积分（/api/v1/cut/*）
+	var cutGateway *cutgw.Gateway
 	if mode == "server" {
-		if _, err := cutgw.Mount(mux, cfg.DataDir, authSvc, memberEngine); err != nil {
-			log.Printf("花花剪辑 AI 网关未启用: %v", err)
+		cutGateway, err = cutgw.Mount(mux, cfg.DataDir, authSvc, memberEngine)
+		if err != nil {
+			return nil, fmt.Errorf("启动剪辑模型管控失败，保留原存储并检查配置: %w", err)
 		}
 	}
 	registerHuahuaCanvasRoutes(mux, mode, authSvc, memberEngine, yingceReg, yingceChannels, yingceTasks, yingcePricing, cfg.WebDir)
@@ -3676,7 +3682,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	}
 
 	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, teamOperatorMiddleware(teamSvc, mode, mux))))
-	return &AppComponents{
+	return &AppComponents{CutGateway: cutGateway,
 		Handler:        guarded,
 		Auth:           authSvc,
 		Membership:     memberEngine,
@@ -3793,7 +3799,7 @@ func resolveLocalInstallerPath() string {
 
 func isPublicRoute(path string) bool {
 	switch path {
-	case "/api/v1/health", "/api/v1/cut/ai/catalog", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/admin-setup", "/api/v1/auth/external-login",
+	case "/api/v1/health", "/api/v1/cut/ai/catalog", "/api/v1/cut/admin-ui/", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/admin-setup", "/api/v1/auth/external-login",
 		"/api/v1/payment/qr",
 		// M25 read-only sanitized public catalog pricing & standalone-download policy (never opens /api/v1/admin/entitlement/*)
 		"/api/v1/entitlement/public-matrix",

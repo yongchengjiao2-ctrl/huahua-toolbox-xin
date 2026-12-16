@@ -1,6 +1,8 @@
 package cutgw
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"os"
 
@@ -14,12 +16,24 @@ import (
 //
 // 只认 JWT（不走本机 local-admin 回退），Key 用 HUAHUA_MASTER_KEY 加密保存。
 func Mount(mux *http.ServeMux, dataDir string, authSvc *auth.Service, mem *membership.Engine) (*Gateway, error) {
+	return mountGateway(mux, dataDir, authSvc, mem, false)
+}
+
+// MountDevelopment permits local synthetic SFX routes. Never use in production.
+func MountDevelopment(mux *http.ServeMux, dataDir string, authSvc *auth.Service, mem *membership.Engine) (*Gateway, error) {
+	return mountGateway(mux, dataDir, authSvc, mem, true)
+}
+func mountGateway(mux *http.ServeMux, dataDir string, authSvc *auth.Service, mem *membership.Engine, mock bool) (*Gateway, error) {
+	locked := !mock && os.Getenv("HUAHUA_CUT_BILLING") != "1"
+	if !locked && !mock && os.Getenv("HUAHUA_MASTER_KEY") == "" {
+		return nil, fmt.Errorf("正式收费需配置稳定的 HUAHUA_MASTER_KEY")
+	}
 	st, err := NewStore(dataDir, os.Getenv("HUAHUA_MASTER_KEY"))
 	if err != nil {
 		return nil, err
 	}
 	g := New(st, RouteOptions{
-		Billing: MembershipBilling{E: mem},
+		Locked: locked, AllowMockSFX: mock, Billing: MembershipBilling{E: mem},
 		ResolveUser: func(r *http.Request) (string, bool, bool) {
 			tok := auth.ExtractTokenFromRequest(r)
 			if tok == "" {
@@ -32,6 +46,17 @@ func Mount(mux *http.ServeMux, dataDir string, authSvc *auth.Service, mem *membe
 			return u.ID, u.Role == auth.RoleAdmin, true
 		},
 	})
+	if locked {
+		g.RegisterRoutes(mux)
+		return g, nil
+	}
+	if err := g.initQueue(); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	g.sfx.cancel = cancel
+	g.sfx.workers.Add(1)
+	go func() { defer g.sfx.workers.Done(); g.runQueue(ctx) }()
 	g.RegisterRoutes(mux)
 	return g, nil
 }
