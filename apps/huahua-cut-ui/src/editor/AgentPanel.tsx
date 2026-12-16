@@ -35,6 +35,28 @@ export function MethodPrompt() {
   const [client,setClient] = useState("");
   const [options,setOptions] = useState<SkillInfo[]>([]);
   const [sound,setSound] = useState<SoundSource>();
+  const [folder,setFolder] = useState({path:"",count:0});
+  const [scanning,setScanning] = useState(false);
+  const [folderError,setFolderError] = useState("");
+  const scanId = useRef(0);
+  const ready = sound !== "local" || (!scanning && !!folder.path && folder.count > 0 && !folderError);
+  async function scanFolder(pick:boolean) {
+    const request=++scanId.current;
+    setScanning(true);
+    try {
+      const path=pick ? await native.pickFolder(folder.path,"选择本机音乐音效库（包含子文件夹）") : (await api.soundFolder()).path;
+      if(request!==scanId.current || !path)return;
+      setFolder({path,count:0});
+      const info=await api.soundFolder(path,true);
+      if(request!==scanId.current)return;
+      setFolder(info);
+      setFolderError(info.count ? "" : "没有找到音频，请更换文件夹。");
+    } catch(e) {
+      if(request===scanId.current)setFolderError((e as Error).message);
+    } finally {
+      if(request===scanId.current)setScanning(false);
+    }
+  }
   const [method,setMethod] = useState("");
   const [saving,setSaving] = useState(false);
   const [error,setError] = useState("");
@@ -44,6 +66,10 @@ export function MethodPrompt() {
     const connect = (e: Event) => {
       const request = ++sequence;
       setClient((e as CustomEvent<string>).detail);
+      ++scanId.current;
+      setScanning(false);
+      setFolder({path:"",count:0});
+      setFolderError("");
       setSound(undefined);
       setMethod("");
       setError("");
@@ -60,13 +86,17 @@ export function MethodPrompt() {
   if (!client) return null;
 
   async function confirmMethod() {
-    if (!sound || !method || saving) return;
+    if (!sound || !method || saving || !ready) return;
     setSaving(true);
     try {
+      if(sound==="local"){
+        await api.soundFolder(folder.path);
+        window.dispatchEvent(new Event("cut-library-changed"));
+      }
       await save({soundMode:sound, editingSkill:method, confirmMethod:true});
       setClient("");
       useCut.getState().toast(soundSources[sound]+" · "+presetName(method),"ok");
-    } catch { setError("未能保存，请重试"); }
+    } catch(e) { setError((e as Error).message || "未能保存，请重试"); }
     finally { setSaving(false); }
   }
   const buttons = {display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(134px,100%),1fr))",gap:6};
@@ -78,9 +108,22 @@ export function MethodPrompt() {
         <div style={buttons}>
           {(Object.keys(soundSources) as SoundSource[]).map(k =>
             <button key={k} disabled={saving} aria-pressed={sound===k} className={sound===k?"btn btn-glow":"btn"}
-              onClick={() => setSound(k)}>{soundSources[k]}</button>)}
+              onClick={() => {
+                setSound(k);
+                if(k==="local" && !folder.path && !scanning)void scanFolder(false);
+              }}>{soundSources[k]}</button>)}
         </div>
-        <small>{sound==="local" ? "仅使用本机素材，不读取共享盘。" : sound==="lx" ? "通过洛雪搜索，下载后添加到工程。" : "画面分析需单独确认报价，选择方案不会上传或扣费。"}</small>
+        {sound==="local" ? <div className="method-library">
+          <div><strong>音乐音效库位置</strong>
+            <button className="btn" disabled={saving || scanning} onClick={()=>void scanFolder(true)}>
+              <FolderPlus size={14}/>{folder.path?"更换文件夹":"选择文件夹"}
+            </button>
+          </div>
+          <div className="method-path">{folder.path || "尚未绑定，请选择存放音乐和音效的本机文件夹"}</div>
+          <small role="status">{scanning ? "正在读取目录…" : folderError || (folder.path ?
+            "共 "+folder.count.toLocaleString()+" 个音频文件，含子文件夹。确认后记住此位置。" :
+            "只读取本机音频，不移动文件，不使用共享盘。")}</small>
+        </div> : <small>{sound==="lx" ? "通过洛雪搜索，下载后添加到工程。" : sound==="cloud" ? "画面分析需单独确认报价，选择方案不会上传或扣费。" : "请选择本次剪辑的声音来源。"}</small>}
         <p>2　选择字幕或本地 Skill</p>
         <div style={buttons}>
           {options.map(m => <button key={m.name} disabled={!sound || saving} aria-pressed={method===m.name}
@@ -92,7 +135,7 @@ export function MethodPrompt() {
       <div className="ft" style={{flexWrap:"wrap"}}>
         <button className="btn" disabled={saving} onClick={() => {setClient("");useCut.getState().openSettings("mcp");}}>管理 Skill</button>
         <button className="btn" disabled={saving} onClick={() => setClient("")}>稍后选择</button>
-        <button className="btn btn-glow" disabled={!method || !sound || saving} onClick={confirmMethod}>确认选择</button>
+        <button className="btn btn-glow" disabled={!method || !sound || saving || !ready} onClick={confirmMethod}>确认选择</button>
       </div>
     </div>
   </div>;

@@ -26,6 +26,13 @@ func TestPersonalBinding(t *testing.T) {
 		t.Fatal(items)
 	}
 	id := items[0].ID
+	empty := t.TempDir()
+	if _, err = m.bindPersonal(empty, true); err == nil {
+		t.Fatal("empty library")
+	}
+	if m.Search("脚步", "local", 1, 10).Total != 1 {
+		t.Fatal("failed change lost original library")
+	}
 	if err = m.updateNote(id, sfxNote{Tags: []string{"跑步同步"}}, false); err != nil {
 		t.Fatal(err)
 	}

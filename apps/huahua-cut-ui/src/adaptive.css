@@ -54,3 +54,9 @@
 @container (height < 306px) {
   .rail button span {display:none}
 }
+
+.method-library {border:1px solid var(--line-2);background:var(--panel-2);padding:10px 12px;border-radius:12px;font-size:12px;margin-bottom:12px}
+.method-library > div:first-child {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.method-prompt .bd .method-library .btn {min-height:30px;width:auto;margin:0}
+.method-library .method-path {overflow-wrap:anywhere;user-select:text;margin:8px 0;line-height:1.5;color:var(--text)}
+.method-library small {color:var(--text-2);line-height:1.5}

@@ -37,7 +37,10 @@ func (s *Server) registerMusicBind(api func(string, http.HandlerFunc)) {
 		reply(w, info, nil)
 	})
 	api("POST /api/cut/music/bind", func(w http.ResponseWriter, r *http.Request) {
-		var a struct{ Path *string }
+		var a struct {
+			Path    *string
+			Preview bool
+		}
 		if !readJSON(w, r, &a) {
 			return
 		}
@@ -47,6 +50,12 @@ func (s *Server) registerMusicBind(api func(string, http.HandlerFunc)) {
 		}
 		m := s.E.Music
 		m.loadPersonal()
+		if a.Preview {
+			// 探测新文件夹不改变当前 MCP 正在使用的索引。
+			info, err := newMusicLib(s.E).bindPersonal(*a.Path, false)
+			reply(w, info, err)
+			return
+		}
 		info, err := m.bindPersonal(*a.Path, true)
 		reply(w, info, err)
 	})
@@ -165,6 +174,9 @@ func (m *MusicLib) bindPersonal(path string, save bool) (personalBinding, error)
 		if err != nil {
 			return personalBinding{}, err
 		}
+	}
+	if save && path != "" && len(files) == 0 {
+		return personalBinding{}, errors.New("该目录及子目录没有可用音频，请重新选择")
 	}
 	l := &m.personal
 	l.mu.Lock()

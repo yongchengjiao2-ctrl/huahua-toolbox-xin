@@ -23,7 +23,9 @@ export function MusicTab() {
     if(mode!=="local")return;
     let live=true;
     api.soundFolder().then(f=>{if(live)setFolder(f)},e=>{if(live)setError(e.message)});
-    return ()=>{live=false};
+    const reload=()=>refresh(n=>n+1);
+    window.addEventListener("cut-library-changed",reload);
+    return ()=>{live=false;window.removeEventListener("cut-library-changed",reload)};
   },[mode,revision]);
   async function bind(path?:string){
     setScanning(true);setError("");
