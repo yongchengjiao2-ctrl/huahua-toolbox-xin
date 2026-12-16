@@ -19,7 +19,7 @@ class Pool {
   get(pid: string, clip: Clip, kind: "video" | "audio"): El {
     let el = this.els.get(clip.id);
     const src = mediaUrl(pid, clip.mediaId!);
-    if (!el || !el.src.endsWith(src)) {
+    if (!el || el.getAttribute("src") !== src) {
       el?.pause();
       el = document.createElement(kind);
       el.preload = "auto";
@@ -66,6 +66,8 @@ function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean) {
   const canPlay = playing && c.kind !== "freeze" && !c.reversed;
   el.muted = muted;
   el.volume = envelope(c, t);
+  if (el.seeking) { if(!canPlay && !el.paused)el.pause(); return; }
+  if (el.readyState===0) return;
   if (canPlay) {
     const rate = Math.min(16, Math.max(0.0625, speedAt(c, t - c.startUs))); // 曲线变速逐帧调速
     if (Math.abs(el.playbackRate - rate) > 0.01) el.playbackRate = rate;
@@ -298,8 +300,18 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
   // 轨道数组从上到下；绘制从下往上（主轨先画，文本最后）
   for (let i = p.tracks.length - 1; i >= 0; i--) {
     const tr = p.tracks[i];
-    tr.clips.forEach((c) => alive.add(c.id));
+    for (const c of tr.clips) {
+      if (c.startUs+c.durationUs >= t-500000 && c.startUs <= t+1500000) alive.add(c.id);
+    }
     if (tr.hidden && tr.kind !== "audio") continue;
+    if (playing && (tr.kind==="video" || tr.kind==="audio")) {
+      const next=tr.clips.find(c=>c.startUs>t && c.startUs<=t+1200000 && c.mediaId && (c.kind==="video" || c.kind==="audio"));
+      if (next) {
+        const el=pool.get(p.id,next,next.kind==="audio"?"audio":"video");
+        const first=srcTime(next,next.startUs);
+        if(!el.seeking && el.readyState>=1 && Math.abs(el.currentTime-first)>.02) el.currentTime=Math.max(0,first);
+      }
+    }
     if (tr.kind === "effect") {
       for (const c of active(tr, t)) if (c.effects?.length) applyFrameFx(ctx, c.effects, t / US, W, H);
       continue;
@@ -313,8 +325,8 @@ function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number
         const el = pool.get(p.id, c, "video") as HTMLVideoElement;
         const m = p.media.find((x) => x.id === c.mediaId);
         sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio);
-        if (el.readyState >= 2) drawVisual(ctx, el, el.videoWidth, el.videoHeight, c, t, W, H);
-        else pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
+        if (!el.seeking && el.readyState >= 2 && el.videoWidth>0) drawVisual(ctx, el, el.videoWidth, el.videoHeight, c, t, W, H);
+        else if (!el.error) pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
       } else if (c.kind === "image") {
         const im = pool.img(p.id, c.mediaId!);
         if (im.complete && im.naturalWidth) drawVisual(ctx, im, im.naturalWidth, im.naturalHeight, c, t, W, H);
@@ -376,7 +388,8 @@ export function Player() {
     let last = performance.now();
     let sweepAt = 0;
     let back: HTMLCanvasElement | null = null;
-    let pendingSince = 0;
+    let buffering = false;
+    let waitingAt = 0;
     const loop = (now: number) => {
       const st = useCut.getState();
       const p = st.project;
@@ -384,7 +397,7 @@ export function Player() {
       if (p && cv) {
         let t = st.playheadUs;
         if (st.playing) {
-          t += (now - last) * 1000;
+          if (!buffering) t += Math.min(now - last, 100) * 1000;
           const e = timelineEnd(p);
           if (t >= e) {
             t = e;
@@ -395,7 +408,7 @@ export function Player() {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const W = cv.width / dpr, H = cv.height / dpr;
         // 双缓冲：先画到后台画布，视频帧都解好了才换到屏幕上；
-        // 暂停或拖动后视频要跳转一下，这段时间保留上一帧，不再闪黑（最多等 300 毫秒）
+        // 等视频解码完成，期间保留最后一帧并暂停同期声。
         if (!back || back.width !== cv.width || back.height !== cv.height) {
           back = document.createElement("canvas");
           back.width = cv.width;
@@ -403,10 +416,17 @@ export function Player() {
         }
         const bctx = back.getContext("2d")!;
         bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const { alive, pending } = render(bctx, poolRef.current, p, t, st.playing, W, H);
-        if (!pending) pendingSince = 0;
-        else if (!pendingSince) pendingSince = now;
-        if (!pending || now - pendingSince > 300) {
+        const { alive, pending } = render(bctx, poolRef.current, p, t, st.playing && !buffering, W, H);
+        if (!pending || !st.playing) waitingAt=0;
+        else if(!waitingAt) waitingAt=now;
+        buffering = pending && st.playing;
+        if(buffering && now-waitingAt>8000){
+          st.setPlaying(false);
+          st.toast("视频读取超时，请检查素材位置或磁盘连接","err");
+          waitingAt=0;
+        }
+        if(buffering) poolRef.current.pauseExcept(new Set());
+        if (!pending) {
           const ctx = cv.getContext("2d")!;
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.drawImage(back, 0, 0);

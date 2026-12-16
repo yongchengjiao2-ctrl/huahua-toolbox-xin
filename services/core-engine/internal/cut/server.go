@@ -352,6 +352,15 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]any{"plan": plan, "storyboard": sb})
 	})
+	api("GET /api/cut/projects/{id}/cover", func(w http.ResponseWriter, r *http.Request) {
+		path, err := s.E.HighlightCover(r.Context(), r.PathValue("id"))
+		if err != nil {
+			fail(w, 404, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, max-age=300")
+		http.ServeFile(w, r, path)
+	})
 	api("GET /api/cut/projects/{id}/media/{mid}/thumb", func(w http.ResponseWriter, r *http.Request) {
 		at, _ := strconv.ParseInt(r.URL.Query().Get("t"), 10, 64)
 		hgt, _ := strconv.Atoi(r.URL.Query().Get("h"))

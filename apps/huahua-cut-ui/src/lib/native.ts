@@ -11,6 +11,7 @@ if (wv) {
       pending.get(msg.replyTo)!.resolve(msg.payload);
       pending.delete(msg.replyTo);
     }
+    if(msg?.type==="timeline-files")window.dispatchEvent(new CustomEvent("cut-timeline-files",{detail:msg}));
     if (msg?.type === "files-dropped") window.dispatchEvent(new CustomEvent("cut-files", { detail: msg.payload }));
   });
 }

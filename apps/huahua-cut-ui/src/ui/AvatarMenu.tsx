@@ -33,7 +33,7 @@ export function AvatarMenu() {
             <span className={`avm-face big ${cloud.loggedIn ? "in" : ""}`}>{initial || <UserRound />}</span>
             <div>
               <b>{name}</b>
-              <span>{cloud.loggedIn ? `花花工具箱账号 · 积分 ${cloud.balance === undefined ? "—" : fmtPts(cloud.balance)}` : ACCOUNT_HINT}</span>
+              <span>{cloud.loggedIn ? `花花工具箱账号 · 积分 ${cloud.balance === undefined ? "—" : fmtPts(cloud.balance)}` : cloud.error || (tbName ? "已同步工具箱账号 · 本机模式" : ACCOUNT_HINT)}</span>
             </div>
             <button className="avm-ref" title="刷新账号" onClick={() => loadCloud()}><RefreshCw /></button>
           </div>

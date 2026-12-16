@@ -524,7 +524,7 @@ export const useCut = create<State>((set, get) => ({
         const name = ev.data?.name || "MCP";
         set({ clients: { ...st.clients, [name]: Date.now() } });
         st.toast(`${name} 已连接`, "ok");
-        if (ev.data?.prompt ?? (!st.clients[name] || Date.now()-st.clients[name]>600000))
+        if (ev.data?.prompt)
           window.dispatchEvent(new CustomEvent("cut-method",{detail:name}));
         return;
       }

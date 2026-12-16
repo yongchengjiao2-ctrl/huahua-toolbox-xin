@@ -113,6 +113,8 @@ function FolderCard({ path, count, renaming, onOpen, onRename, onRenamed }: { pa
   };
   return (
     <div
+      draggable={!renaming}
+      onDragStart={e=>{e.dataTransfer.setData("application/x-cut-folder",path); e.dataTransfer.effectAllowed="copy";}}
       className={`mfolder ${over ? "over" : ""}`}
       onClick={() => !renaming && onOpen()}
       onDragOver={(e) => { if (e.dataTransfer.types.includes("application/x-cut-media")) { e.preventDefault(); setOver(true); } }}

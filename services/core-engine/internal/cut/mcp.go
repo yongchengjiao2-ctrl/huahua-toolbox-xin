@@ -565,11 +565,8 @@ type imageContent struct {
 
 func (e *Engine) mcpMethod() (string, string, bool) {
 	e.mu.Lock()
-	pending, mode, skill := e.methodPending, e.Settings.SoundMode, e.Settings.EditingSkill
+	mode, skill := e.Settings.SoundMode, e.Settings.EditingSkill
 	e.mu.Unlock()
-	if pending {
-		return "", "", true
-	}
 	if skill != e.EditingMethod() {
 		skill = ""
 	}
@@ -624,12 +621,10 @@ func (s *MCPServer) Handle(ctx context.Context, client string, req rpcReq) *rpcR
 			}
 		}
 		if p.ClientInfo.Name != "" {
+			_, _, missing := s.e.mcpMethod()
 			s.e.mu.Lock()
-			prompt := s.e.lastMethodClient != p.ClientInfo.Name || time.Since(s.e.lastMethodAt) > 10*time.Minute
-			if prompt {
-				s.e.methodPending = true
-			}
-			s.e.lastMethodClient, s.e.lastMethodAt = p.ClientInfo.Name, time.Now()
+			prompt := missing && !s.e.methodPromptSent
+			s.e.methodPromptSent = missing
 			s.e.mu.Unlock()
 			s.e.Hub.Publish(Event{Type: "mcp.client", Data: map[string]any{"name": p.ClientInfo.Name, "prompt": prompt}})
 		}

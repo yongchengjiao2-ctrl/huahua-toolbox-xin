@@ -40,6 +40,13 @@ func TestRoughcutSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A missing legacy cover must not prevent a thumbnail from the active track.
+	e.mu.Lock()
+	e.projects[p.ID].Cover = "missing"
+	e.mu.Unlock()
+	if path, err := e.HighlightCover(context.Background(), p.ID); err != nil || path == "" {
+		t.Fatalf("封面回退失败: %v", err)
+	}
 	run := func(svc string) (*EditPlan, json.RawMessage, string) {
 		t.Helper()
 		task, err := e.AI.StartTask(p.ID, "roughcut", svc, json.RawMessage(`{}`))
@@ -81,14 +88,8 @@ func TestRoughcutSkills(t *testing.T) {
 		cur, _ := e.GetProject(p.ID)
 		cs := cur.MainTrack().Clips
 		t.Logf("快剪结果 %s：%d 段", res, len(cs))
-		found := false
-		for _, c := range cs {
-			if absI(c.StartUs-3250*Second/1000) < 100_000 { // 镜头切换落在停顿中间
-				found = true
-			}
-		}
-		if !found {
-			t.Fatal("镜头切换处没有切开")
+		if len(cs) != 2 || cs[0].DurationUs != 5*Second || cs[1].StartUs != 5*Second || cs[1].InUs != 5*Second || cur.DurationUs() != 10*Second {
+			t.Fatal("应仅在第5秒真实换镜处切开，保留全部源帧")
 		}
 		if err := e.UndoPlan(pl.ID, Actor{Kind: "ui"}); err != nil {
 			t.Fatal(err)
@@ -103,8 +104,8 @@ func TestRoughcutSkills(t *testing.T) {
 		cur, _ := e.GetProject(p.ID)
 		d := cur.DurationUs()
 		t.Logf("精修结果 %s：时长 %.2fs，%d 段，首段音量 %.2f", res, float64(d)/1e6, len(cur.MainTrack().Clips), cur.MainTrack().Clips[0].Volume)
-		if d > 8*Second {
-			t.Fatalf("停顿没剪掉：%d", d)
+		if d != 10*Second || len(cur.MainTrack().Clips) != 1 {
+			t.Fatalf("声音精修改变了连续画面：%d", d)
 		}
 		if cur.MainTrack().Clips[0].Volume <= 1.2 {
 			t.Fatal("小声素材没有提响度")

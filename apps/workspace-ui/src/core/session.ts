@@ -209,6 +209,13 @@ export const useSession = create<SessionStore>((set, get) => ({
 
 setHuahuaCutSessionProvider(() => {
   const c = useConn.getState();
+  // Local workspace sessions and the linked website session are distinct.
+  const linked = cloudChatRoute();
+  if (linked && linked.user?.username && c.user?.username &&
+      linked.user.username.trim().toLowerCase() === c.user.username.trim().toLowerCase()) {
+    return {mode:"remote",apiBase:linked.base,token:linked.token,
+      username:linked.user.username,displayName:linked.user.displayName || ""};
+  }
   return {
     mode: c.mode,
     apiBase: c.mode === "remote" ? c.remoteUrl || apiBase() : "",

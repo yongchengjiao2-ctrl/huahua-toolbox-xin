@@ -71,8 +71,10 @@ export function MethodPrompt() {
       setScanning(false);
       setFolder({path:"",count:0});
       setFolderError("");
-      setSound(undefined);
-      setMethod("");
+      const prefs = useCut.getState().settings;
+      setSound(prefs.soundMode);
+      setMethod(prefs.editingSkill || "");
+      if (prefs.soundMode==="local") void scanFolder(false);
       setError("");
       setOptions([]);
       api.skills().then(x => {

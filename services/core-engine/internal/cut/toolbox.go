@@ -44,6 +44,7 @@ func (h *AIHub) syncToolboxSession(ctx context.Context) {
 	s.URL, s.Token = strings.TrimSpace(s.URL), strings.TrimSpace(s.Token)
 	h.mu.Lock()
 	h.synced = true
+	h.syncErr = ""
 	h.toolboxUser = s.User
 	h.mu.Unlock()
 	if s.Mode == "local" || s.Token == "" {
@@ -55,6 +56,7 @@ func (h *AIHub) syncToolboxSession(ctx context.Context) {
 		return
 	}
 	if _, err := h.CloudUseToken(ctx, s.URL, s.Token); err != nil {
+		_ = h.CloudLogout()
 		h.mu.Lock()
 		h.syncErr = "同步花花工具箱账号失败：" + err.Error()
 		h.mu.Unlock()

@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { burst, Logo, TitleBar } from "@/fx/fx";
 import { ExportQueue } from "@/editor/ExportQueue";
 import { CapIcon } from "@/fx/icons";
-import { api, thumbUrl } from "@/lib/api";
+import { api, coverUrl } from "@/lib/api";
 import { native } from "@/lib/native";
 import { useCut } from "@/lib/store";
 import { AvatarMenu } from "@/ui/AvatarMenu";
@@ -107,7 +107,8 @@ export function Home() {
               {list.slice(current*size,(current+1)*size).map((p) => (
                 <div key={p.id} className="draft" onClick={() => openProject(p.id)}>
                   <div className="cov">
-                    {p.cover ? <img src={thumbUrl(p.id, p.cover, 0, 240)} alt="" loading="lazy" /> : <div className="ph"><Film size={28} /></div>}
+                    <div className="ph"><Film size={28} /></div>
+                    {p.cover && <img key={p.updatedAt} style={{position:"absolute",inset:0,objectFit:"cover",objectPosition:"50% 36%"}} src={coverUrl(p.id,p.updatedAt)} alt="" loading="lazy" onError={e=>{e.currentTarget.style.display="none"}} />}
                     <span className="dur">{shortDur(p.durationUs)}</span>
                     <button
                       className="btn icon more"

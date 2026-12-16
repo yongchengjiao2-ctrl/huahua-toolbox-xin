@@ -72,9 +72,7 @@ type Engine struct {
 	planBusy         map[string]string        // 草稿 → 正在执行的计划 ID
 	active           string
 	Settings         Settings
-	methodPending    bool
-	lastMethodClient string
-	lastMethodAt     time.Time
+	methodPromptSent bool
 	Export           *Exporter
 	Skills           *Skills
 	capsMu           sync.Mutex
@@ -211,7 +209,7 @@ func (e *Engine) UpdateSettings(s Settings) Settings {
 	e.Settings = s
 	e.normalizeSettings()
 	if s.ConfirmMethod && e.Settings.SoundMode != "" && e.Settings.EditingSkill != "" {
-		e.methodPending = false
+		e.methodPromptSent = false
 	}
 	out := e.Settings
 	e.mu.Unlock()

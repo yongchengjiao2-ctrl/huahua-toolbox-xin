@@ -6,9 +6,9 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { burst } from "@/fx/fx";
-import { thumbUrl, waveUrl } from "@/lib/api";
+import { api, thumbUrl, waveUrl } from "@/lib/api";
 import { timelineEnd, useCut, type LiveCursor } from "@/lib/store";
-import type { Clip, Project, Track } from "@/lib/types";
+import type { Clip, Project, Track, Media } from "@/lib/types";
 import { CLIP_COLORS, US } from "@/lib/util";
 import { TRANSITIONS } from "./looks";
 import { srcAt } from "./anim";
@@ -663,9 +663,43 @@ export function Timeline() {
     }
   };
 
+  // Snap the entire batch once. Snapping each item separately can interleave existing clips.
+  const addVideos = (items: Media[], at: number, target?: Track) => {
+    const track = target?.kind === "video" ? target : st().project?.tracks.find(t => t.main);
+    if (!track || track.locked) return st().toast("请先解锁视频轨道", "err");
+    const order = new Intl.Collator("zh-CN", { numeric:true, sensitivity:"base" });
+    const videos = items.filter(m=>m.kind==="video" && m.durationUs>0)
+      .sort((a,b)=>order.compare(a.folder||"", b.folder||"") || order.compare(a.name,b.name));
+    if (!videos.length) return st().toast("文件夹内没有可用视频", "info");
+    let start = Math.max(0, Math.round(at));
+    if (track.main && !track.free) start = track.clips.reduce((sum,c)=>sum+(at>c.startUs+c.durationUs/2?c.durationUs:0),0);
+    const ops = videos.map(m=>{
+      const args={mediaId:m.id,trackId:track.id,startUs:start};
+      start+=m.durationUs;
+      return {type:"add_clip",args};
+    });
+    void st().apply(ops, "批量添加视频 · "+videos.length);
+  };
+  useEffect(()=>{
+    const receive = async (ev: Event) => {
+      const {paths,projectId,trackId,at}= (ev as CustomEvent).detail;
+      if(projectId!==project.id || !paths.length)return;
+      try {
+        const r=await api.importMedia(projectId, paths);
+        if(st().project?.id!==projectId)return;
+        useCut.setState({project:r.project});
+        const track=r.project.tracks.find(t=>t.id===trackId);
+        if(trackId && !track)return;
+        addVideos(r.imported as Media[],at,track);
+        if(r.failed?.length)st().toast("部分素材导入失败："+r.failed.length,"err");
+      } catch(err){st().toast((err as Error).message,"err")}
+    };
+    window.addEventListener("cut-timeline-files",receive);
+    return ()=>window.removeEventListener("cut-timeline-files",receive);
+  },[project]);
   // 素材拖入
   const onDragOver = (e: React.DragEvent) => {
-    if (!e.dataTransfer.types.includes("application/x-cut-media")) return;
+    if (!["application/x-cut-media","application/x-cut-folder","Files"].some(k=>e.dataTransfer.types.includes(k))) return;
     e.preventDefault();
     const { x, y } = local(e);
     const yy = y + view.st;
@@ -680,7 +714,21 @@ export function Timeline() {
     const drop = dropRef.current;
     dropRef.current = null;
     dirty.current = true;
-    if (!mid || !drop) return;
+    if(!drop)return;
+    const folder=e.dataTransfer.getData("application/x-cut-folder");
+    if(folder){
+      e.preventDefault();
+      addVideos(project.media.filter(m=>m.folder===folder || m.folder?.startsWith(folder+"/")),drop.us,drop.row?.track);
+      return;
+    }
+    if(e.dataTransfer.files.length){
+      e.preventDefault();
+      const wv=(window as any).chrome?.webview;
+      if(!wv?.postMessageWithAdditionalObjects)return st().toast("请从素材库拖入文件夹","info");
+      wv.postMessageWithAdditionalObjects(JSON.stringify({type:"timeline-files",projectId:project.id,trackId:drop.row?.track.id,at:drop.us}),e.dataTransfer.files);
+      return;
+    }
+    if (!mid) return;
     e.preventDefault();
     const m = project.media.find((x) => x.id === mid);
     const args: Record<string, unknown> = { mediaId: mid, startUs: Math.round(drop.us) };

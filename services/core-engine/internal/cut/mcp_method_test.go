@@ -4,7 +4,7 @@ import "testing"
 
 func TestMCPMethodConfirmation(t *testing.T) {
 	e := testEngine(t)
-	e.UpdateSettings(Settings{EditingSkill: "manju-single", SoundMode: "cloud"})
+
 	h := NewServer(e, "tok", "").Handler()
 	_, sid := rpc(t, h, "tok", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"client-1"}}}`, "")
 	check := func(want string, pending bool) {
@@ -26,7 +26,9 @@ func TestMCPMethodConfirmation(t *testing.T) {
 		check(mode, false)
 	}
 	_, _ = rpc(t, h, "tok", `{"jsonrpc":"2.0","id":3,"method":"initialize","params":{"clientInfo":{"name":"client-2"}}}`, "")
-	check("", true)
+	check("lx", false)
+	e.loadSettings()
+	check("lx", false)
 	if e.UpdateSettings(Settings{SoundMode: "unknown"}).SoundMode != "" {
 		t.Fatal("unknown mode kept")
 	}

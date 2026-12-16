@@ -177,7 +177,7 @@ func runQuickCut(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 			continue
 		}
 		ctx, cancel := skillCtx()
-		res, err := e.runSkill(ctx, "auto-cut", "suggest-cuts.mjs", "--input", m.Path, "--min-clip", "1.5", "--grid", "0")
+		res, err := e.runSkill(ctx, "auto-cut", "suggest-cuts.mjs", "--input", m.Path, "--min-clip", "1.5", "--grid", "0", "--no-silence")
 		cancel()
 		if err != nil {
 			return nil, err
@@ -188,7 +188,7 @@ func runQuickCut(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 		why := map[float64]string{}
 		for i, v := range cuts {
 			s := numF(v)
-			if inClipSrc(c, s) {
+			if i < len(reasons) && reasons[i] == "scene" && inClipSrc(c, s) {
 				if _, ok := why[s]; ok {
 					continue
 				}
@@ -208,6 +208,11 @@ func runQuickCut(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 		prev := -1
 		for _, s := range ts {
 			at := scenePosition(c, int64(s*1e6)-c.InUs)
+			fps := float64(max(p.FPS, 1))
+			at = int64(math.Round(math.Round(float64(at)*fps/1e6) * 1e6 / fps))
+			if at-c.StartUs < 250000 || c.StartUs+c.DurationUs-at < 250000 {
+				continue
+			}
 			label := map[string]string{"scene": "镜头切换", "pause": "停顿", "grid": "等分"}[why[s]]
 			if label == "" {
 				label = "切点"
@@ -225,7 +230,7 @@ func runQuickCut(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 	return submitSceneCuts(e, p, clips, steps, "花花快剪")
 }
 
-// 声音精修：audio-polish 的 trim-silence（只出报告）剪掉停顿，loudnorm（只测量）算出把响度拉到 -14 LUFS 的音量
+// 含画面的草稿只调响度，纯音频工程才压缩静音。
 func runPolish(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, error) {
 	in, _ := decode[clipInput](t.Input)
 	p, err := e.GetProject(t.ProjectID)
@@ -241,7 +246,7 @@ func runPolish(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, e
 	prevChainEnd := -1
 	for ci, c := range clips {
 		m := p.FindMedia(c.MediaID)
-		if m == nil || (!m.HasAudio && m.Kind != "audio") {
+		if m == nil || c.Volume == 0 || (!m.HasAudio && m.Kind != "audio") {
 			continue
 		}
 		ctx, cancel := skillCtx()
@@ -262,6 +267,12 @@ func runPolish(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, e
 					gains++
 				}
 			}
+		}
+		// Never ripple-delete pauses from picture or its sync audio.
+		if m.Kind == "video" || c.Kind == "video" || len(editableVideos(p, nil)) > 0 {
+			cancel()
+			progress(float64(ci+1) / float64(len(clips)))
+			continue
 		}
 		rep, err := e.runSkill(ctx, "audio-polish", "trim-silence.mjs", "--input", m.Path, "--all", "--report-only", "--min-gap", "0.6")
 		cancel()

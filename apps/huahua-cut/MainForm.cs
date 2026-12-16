@@ -88,6 +88,17 @@ internal sealed class MainForm : Form
         if (e.AdditionalObjects != null && e.AdditionalObjects.Count > 0)
         {
             var paths = e.AdditionalObjects.OfType<CoreWebView2File>().Select(f => f.Path).Where(p => !string.IsNullOrEmpty(p)).ToArray();
+            string meta = e.TryGetWebMessageAsString();
+            if (meta != null && meta.StartsWith("{", StringComparison.Ordinal))
+            {
+                var target = Json.Deserialize<Dictionary<string, object>>(meta);
+                if (target != null && target.ContainsKey("type") && Convert.ToString(target["type"]) == "timeline-files")
+                {
+                    target["paths"] = paths;
+                    view.CoreWebView2.PostWebMessageAsJson(Json.Serialize(target));
+                    return;
+                }
+            }
             if (paths.Length > 0) view.CoreWebView2.PostWebMessageAsJson(Json.Serialize(new { type = "files-dropped", payload = paths }));
             return;
         }

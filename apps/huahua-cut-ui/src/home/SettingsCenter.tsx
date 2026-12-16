@@ -239,9 +239,9 @@ function Account() {
           <span>
             {cloud.loggedIn
               ? `花花工具箱账号 · 积分余额 ${cloud.balance === undefined ? "—" : fmtPts(cloud.balance)}`
-              : tbName
-                ? "花花工具箱现在连的是本机，没有云端账号：AI 配音、字幕、文案、封面等云端能力暂不可用"
-                : "花花剪辑不单独登录。在花花工具箱里打开花花剪辑，账号和积分会自动同步过来；单独打开时暂不支持账号"}
+              : cloud.error || (tbName
+                ? "已同步工具箱账号 · 本机模式，云端积分暂不可用"
+                : "花花剪辑不单独登录。在花花工具箱里打开花花剪辑，账号和积分会自动同步过来；单独打开时暂不支持账号")}
           </span>
         </div>
         <button className="btn" onClick={() => loadCloud()}><RefreshCw /> 刷新</button>
