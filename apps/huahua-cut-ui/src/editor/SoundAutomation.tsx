@@ -76,6 +76,7 @@ export function SoundAutomation(props: Props) {
 
 function Design({ p, current, run, status, listen, generate, active }: Controls & Pick<Props, "generate"> & { active: boolean }) {
   const selection = useCut(s => s.selection);
+  const locked = useCut(s => s.catalog?.billingLocked === true);
   const history = useCut(s => s.history);
   const clips = p.tracks.flatMap(t => t.clips || []);
   const selected = clips.filter(c => selection.includes(c.id));
@@ -172,8 +173,9 @@ function Design({ p, current, run, status, listen, generate, active }: Controls 
       setAppliedRev(undefined);
       status("已撤销铺轨");
     })}>撤销本次铺轨</button>}
-    <button disabled={!!invalid} onClick={() => run("询价中", ask)}>云端视觉增强 · 查看报价</button>
-    {quote && <section>
+    {locked ? <small role="status">站长后台已锁定计费。云端视觉尚未开放，可使用本地一键铺轨。</small> :
+      <button disabled={!!invalid} onClick={() => run("询价中", ask)}>云端视觉增强 · 查看报价</button>}
+    {!locked && quote && <section>
       <strong>{quote.model} · 上传 {quote.frames} 帧 · 预计 {quote.estimatedPoints} 积分</strong>
       <small>{quote.preview ? "画面仅在本机模拟网关处理，扣减测试积分，不调用付费模型。" : <>将发送 {seconds(startUs)}–{seconds(endUs)} 秒内的画面。撤销铺轨无法撤回上传或退费。</>}</small>
       <label><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)}/>{quote.preview ? "同意本机模拟计费" : "同意本次上传并扣费"}</label>

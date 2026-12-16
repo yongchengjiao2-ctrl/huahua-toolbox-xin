@@ -441,3 +441,13 @@ func TestWordSubsUseCloudASR(t *testing.T) {
 		t.Fatalf("按停顿应分成 2 条字幕，得到 %d", len(cues))
 	}
 }
+
+func TestCloudLockedCatalog(t *testing.T) {
+	locked := mergeCatalog(BuiltinCatalog(), &AICatalog{BillingLocked: true})
+	if !locked.BillingLocked || len(locked.Capabilities) == 0 {
+		t.Fatal("locked cloud must preserve the lock and local capabilities")
+	}
+	if mergeCatalog(BuiltinCatalog(), &AICatalog{}).BillingLocked {
+		t.Fatal("explicit refresh must clear a prior lock")
+	}
+}

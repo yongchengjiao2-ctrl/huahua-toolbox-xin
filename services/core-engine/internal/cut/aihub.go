@@ -42,10 +42,11 @@ type AICapability struct {
 }
 
 type AICatalog struct {
-	Version      string         `json:"version"`
-	Source       string         `json:"source"` // builtin | cloud | cache
-	Groups       []AIGroup      `json:"groups"`
-	Capabilities []AICapability `json:"capabilities"`
+	BillingLocked bool           `json:"billingLocked,omitempty"`
+	Version       string         `json:"version"`
+	Source        string         `json:"source"` // builtin | cloud | cache
+	Groups        []AIGroup      `json:"groups"`
+	Capabilities  []AICapability `json:"capabilities"`
 }
 
 type AIGroup struct {
@@ -136,7 +137,7 @@ func (h *AIHub) Catalog(refresh bool) *AICatalog {
 		cur = BuiltinCatalog()
 		if b, err := os.ReadFile(h.cachePath()); err == nil {
 			var c AICatalog
-			if json.Unmarshal(b, &c) == nil && len(c.Capabilities) > 0 {
+			if json.Unmarshal(b, &c) == nil && (c.BillingLocked || len(c.Capabilities) > 0) {
 				cur = mergeCatalog(BuiltinCatalog(), &c)
 				cur.Source = "cache"
 			}
@@ -216,6 +217,7 @@ func hasRunner(capID string) bool {
 }
 
 func mergeCatalog(base, cloud *AICatalog) *AICatalog {
+	base.BillingLocked = cloud.BillingLocked
 	byCap := map[string][]AIService{}
 	order := []AICapability{}
 	for _, c := range cloud.Capabilities {

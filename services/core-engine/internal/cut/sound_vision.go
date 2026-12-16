@@ -77,6 +77,10 @@ func (s *Server) registerSoundVision(api func(string, http.HandlerFunc)) {
 			fail(w, 401, ErrNeedLogin)
 			return
 		}
+		if s.E.AI.Catalog(false).BillingLocked {
+			fail(w, 403, errors.New("站长后台已锁定计费，视觉服务未发布，请使用本地声音设计"))
+			return
+		}
 		svc := s.E.AI.cloudService("vision")
 		if svc == nil || svc.Price < 0 || (svc.Unit != "张" && svc.Unit != "次") {
 			fail(w, 400, errors.New("云端未开放按张或按次报价的视觉模型，请使用本机设计"))
