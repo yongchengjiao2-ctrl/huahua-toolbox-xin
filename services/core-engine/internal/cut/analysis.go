@@ -297,14 +297,26 @@ func wantsSpeech(p *Project, m *Media) bool {
 	return false
 }
 
+func (h *AIHub) verifyCloudEdit() error {
+	if !h.loggedIn() {
+		return ErrNeedLogin
+	}
+	if h.Catalog(false).BillingLocked {
+		return errors.New("后台计费已锁定，未提交新的云端剪辑请求")
+	}
+	return nil
+}
+
 // StartAnalysis 把素材排进分析队列。cloud=false 只跑本机步骤。
 func (e *Engine) StartAnalysis(pid string, mids []string, cloud bool) (*AnalysisState, error) {
 	p, err := e.GetProject(pid)
 	if err != nil {
 		return nil, err
 	}
-	if cloud && !e.AI.loggedIn() {
-		return nil, ErrNeedLogin
+	if cloud {
+		if err := e.AI.verifyCloudEdit(); err != nil {
+			return nil, err
+		}
 	}
 	a := e.an()
 	a.mu.Lock()
@@ -537,6 +549,9 @@ func (e *Engine) analyzeMedia(ctx context.Context, pid, mid string, cloud bool) 
 	if !cloud {
 		return ctx.Err()
 	}
+	if err := e.AI.verifyCloudEdit(); err != nil {
+		return err
+	}
 	// 3. 语音
 	if wantsSpeech(p, m) && (cur == nil || !cur.has("speech")) {
 		if svc := e.AI.cloudService("asr"); svc == nil {
@@ -766,8 +781,8 @@ const visionSystem = "你是视频剪辑助理。按顺序看每张截图，用�
 // describeShots 每次发最多 6 张镜头截图给视觉模型；已有描述的镜头跳过（暂停后续跑）。
 func (e *Engine) describeShots(ctx context.Context, pid string, m *Media, svcID string, stage func(string, float64)) error {
 	an := e.analysisOf(pid, m.ID)
-	if an == nil {
-		return nil
+	if an == nil || len(an.Shots) == 0 {
+		return errors.New("素材没有可分析的镜头")
 	}
 	var todo []int
 	for i, s := range an.Shots {
@@ -780,6 +795,9 @@ func (e *Engine) describeShots(ctx context.Context, pid string, m *Media, svcID 
 			return err
 		}
 		batch := todo[b:min(b+visionBatch, len(todo))]
+		if err := e.AI.verifyCloudEdit(); err != nil {
+			return err
+		}
 		stage(fmt.Sprintf("理解画面 %d/%d", b+len(batch), len(todo)), 0.4+0.6*float64(b)/float64(len(todo)))
 		parts := []any{map[string]any{"type": "text", "text": fmt.Sprintf("素材「%s」的 %d 张镜头截图，按顺序编号 1..%d。", m.Name, len(batch), len(batch))}}
 		for _, i := range batch {
@@ -812,21 +830,24 @@ func (e *Engine) describeShots(ctx context.Context, pid string, m *Media, svcID 
 		if err := json.Unmarshal([]byte(jsonSlice(text, '[', ']')), &items); err != nil || len(items) == 0 {
 			return fmt.Errorf("画面描述格式不对：%s", clip(text, 80))
 		}
+		seen := map[int]bool{}
+		for _, it := range items {
+			if it.I < 1 || it.I > len(batch) || seen[it.I] || strings.TrimSpace(it.Desc) == "" {
+				return errors.New("画面描述缺失、重复或镜头编号无效")
+			}
+			seen[it.I] = true
+		}
 		e.updateAnalysis(pid, m.ID, func(a *MediaAnalysis) {
-			for k, it := range items {
-				idx := it.I - 1
-				if idx < 0 || idx >= len(batch) {
-					idx = k
-				}
-				if idx < len(batch) && batch[idx] < len(a.Shots) {
-					d := strings.TrimSpace(it.Desc)
-					if d == "" {
-						d = "（无描述）"
-					}
-					a.Shots[batch[idx]].Desc, a.Shots[batch[idx]].Tags = d, it.Tags
+			for _, it := range items {
+				idx := batch[it.I-1]
+				if idx < len(a.Shots) {
+					a.Shots[idx].Desc, a.Shots[idx].Tags = strings.TrimSpace(it.Desc), it.Tags
 				}
 			}
 		})
+		if len(items) != len(batch) {
+			return fmt.Errorf("云端仅返回 %d/%d 个镜头描述，已保留有效结果", len(items), len(batch))
+		}
 	}
 	return nil
 }
@@ -896,12 +917,27 @@ func runVisionTask(r *cloudRun) (any, []string, error) {
 		return nil, nil, err
 	}
 	shots := 0
+	if st.Paused {
+		return nil, nil, errors.New("素材分析已暂停")
+	}
 	for _, m := range st.Media {
+		if len(mids) > 0 && !containsStr(mids, m.MediaID) {
+			continue
+		}
+		if m.Status == "failed" {
+			return nil, nil, fmt.Errorf("素材分析失败：%s", m.Error)
+		}
+		if why := m.Skipped["vision"]; why != "" {
+			return nil, nil, errors.New(why)
+		}
 		for _, s := range m.Shots {
 			if s.Desc != "" {
 				shots++
 			}
 		}
+	}
+	if shots == 0 {
+		return nil, nil, errors.New("没有完成画面描述，请检查素材和云端配置")
 	}
 	return map[string]any{"described": shots}, nil, nil
 }

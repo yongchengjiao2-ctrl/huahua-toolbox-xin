@@ -343,6 +343,11 @@ func (e *Engine) BuildStoryboard(ctx context.Context, pid string, o BuildOptions
 	if err != nil {
 		return nil, err
 	}
+	if o.UseAI {
+		if err := e.AI.verifyCloudEdit(); err != nil {
+			return nil, err
+		}
+	}
 	script := strings.TrimSpace(o.Script)
 	if script == "" {
 		script = p.Script
@@ -366,16 +371,19 @@ func (e *Engine) BuildStoryboard(ctx context.Context, pid string, o BuildOptions
 	if prev.Status == "generating" {
 		return nil, errors.New("正在生成粗剪，稍后再试")
 	}
-	useAI := o.UseAI && e.AI.loggedIn() && !e.AI.Catalog(false).BillingLocked
+	useAI := o.UseAI
 	sb := &Storyboard{EditSkillID: strings.TrimSpace(o.EditSkillID), EditPrompt: strings.TrimSpace(o.EditPrompt), SoundMode: o.SoundMode, ProjectID: p.ID, Template: tpl, Script: script, Status: "draft", Voice: useAI && prev.Voice, VoiceName: prev.VoiceName, Captions: prev.Captions, Music: prev.Music, Cost: prev.Cost}
 	var rows []*SBRow
 	if useAI {
 		rows, err = e.aiSplitScript(ctx, script, tpl, sb.direction(), &sb.Cost)
 		if err != nil {
-			sb.Notes = append(sb.Notes, "AI 分段失败，改用按行分段："+err.Error())
+			return nil, fmt.Errorf("云端分段失败：%w", err)
 		}
 	}
 	if len(rows) == 0 {
+		if useAI {
+			return nil, errors.New("云端没有返回有效分镜，未应用")
+		}
 		rows = splitForTrial(script, sb.EditSkillID)
 	}
 	if len(rows) == 0 {
@@ -395,7 +403,6 @@ func (e *Engine) BuildStoryboard(ctx context.Context, pid string, o BuildOptions
 	return sb, e.saveSB(sb)
 }
 
-// RematchStoryboard 重新匹配指定行（空 = 全部没锁定的行），比如改了台词或画面要求之后。
 func (sb *Storyboard) direction() string {
 	if sb.EditSkillID == "" && sb.EditPrompt == "" {
 		return ""
@@ -432,7 +439,12 @@ func (e *Engine) RematchStoryboard(ctx context.Context, pid string, rowIDs []str
 		return nil, errors.New("分镜表是空的，先拆分剧本")
 	}
 	sb.Notes = nil
-	notes, err := e.matchRows(ctx, p, sb, rowIDs, useAI && e.AI.loggedIn() && !e.AI.Catalog(false).BillingLocked)
+	if useAI {
+		if err := e.AI.verifyCloudEdit(); err != nil {
+			return nil, err
+		}
+	}
+	notes, err := e.matchRows(ctx, p, sb, rowIDs, useAI)
 	if err != nil {
 		return nil, err
 	}
@@ -699,12 +711,18 @@ func (e *Engine) matchRows(ctx context.Context, p *Project, sb *Storyboard, only
 	}
 
 	aiBest := map[*SBRow][]string{}
+	if useAI && described == 0 {
+		return nil, errors.New("没有可用的画面描述，请先完成云端视觉分析")
+	}
 	if useAI && described > 0 {
+		if err := e.AI.verifyCloudEdit(); err != nil {
+			return nil, err
+		}
 		var cost float64
 		res, err := e.aiMatch(ctx, broll, pool, sb.direction(), &cost)
 		sb.Cost += cost
 		if err != nil {
-			notes = append(notes, "AI 匹配失败，改用关键词匹配："+err.Error())
+			return nil, fmt.Errorf("云端选镜失败：%w", err)
 		} else {
 			aiBest = res
 		}
@@ -886,11 +904,18 @@ func (e *Engine) aiMatch(ctx context.Context, rows []*SBRow, pool []shotRef, dir
 	if err := json.Unmarshal([]byte(jsonSlice(text, '[', ']')), &items); err != nil {
 		return nil, fmt.Errorf("匹配结果格式不对：%s", clip(text, 80))
 	}
+	valid := map[string]bool{}
+	for _, sr := range pool[:min(300, len(pool))] {
+		valid[sr.key] = true
+	}
 	out := map[*SBRow][]string{}
 	for _, it := range items {
-		if it.Row >= 1 && it.Row <= len(rows) && it.Best != "" {
+		if it.Row >= 1 && it.Row <= len(rows) && valid[strings.TrimSpace(it.Best)] {
 			out[rows[it.Row-1]] = append([]string{strings.TrimSpace(it.Best)}, it.Alts...)
 		}
+	}
+	if len(out) != len(rows) {
+		return nil, fmt.Errorf("有效镜头匹配仅 %d/%d 段，未替换原方案", len(out), len(rows))
 	}
 	return out, nil
 }

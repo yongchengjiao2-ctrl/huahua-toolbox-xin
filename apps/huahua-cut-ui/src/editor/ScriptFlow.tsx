@@ -4,7 +4,8 @@ import { create } from "zustand";
 import { FileText, FolderOpen, Radio, ScanLine, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { native } from "@/lib/native";
-import { useCut } from "@/lib/store";
+import { ask } from "@/fx/confirm";
+import { timelineEnd, useCut } from "@/lib/store";
 import type { MusicItem, Project } from "@/lib/types";
 import "./script-flow.css";
 
@@ -15,13 +16,17 @@ type Skill = {
   summary: string;
   prompt: string;
   channelName: string;
+  channelId?: string;
+  ready?: boolean;
+  reason?: string;
   soundMode?: string;
   enabled?: boolean;
   pointsPerMinute: number | null;
   editPoints: number | null;
 };
-type Catalog = { source: string; skills: Skill[] };
+type Catalog = { billingLocked?: boolean; source: string; skills: Skill[] };
 type Job = {
+  cloud?: boolean;
   pid: string;
   name: string;
   stage: number;
@@ -52,12 +57,32 @@ const price = (n: number | null, unit: string) =>
   n == null ? "未定价" : n + " 积分/" + unit;
 const wait = () => new Promise((r) => setTimeout(r, 350));
 const copyNeeded = (p: Project) => p.tracks.some((t) => t.clips.length);
+const amount = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
+function unavailable(data?: Catalog, skill?: Skill) {
+  if (!data || !skill) return "未获取到当前方案";
+  if (data.source !== "cloud") return "当前仅有预览或内置配置，无法提交至正式渠道";
+  if (data.billingLocked !== false) return "后台计费已锁定";
+  if (skill.enabled === false || skill.ready !== true) return skill.reason || "所选渠道尚未配置完成";
+  if (!skill.channelId || !amount(skill.pointsPerMinute)) return "未指定渠道或缺少成片报价";
+  return "";
+}
+async function verify(skill: Skill) {
+  const catalog = await api.editSkills<Catalog>();
+  const current = catalog.skills.find(x => x.id === skill.id);
+  const reason = unavailable(catalog, current);
+  if (reason) throw Error(reason);
+  if (!current || current.channelId !== skill.channelId || current.pointsPerMinute !== skill.pointsPerMinute ||
+      current.prompt !== skill.prompt || current.soundMode !== skill.soundMode)
+    throw Error("渠道、价格或规则已更新，请重新预检");
+}
+type Quote = { quoteId: string; frames: number; model: string; estimatedPoints: number; preview?: boolean };
 async function trial(
   p: Project,
   script: string,
   template: string,
   skill: Skill,
   lx?: MusicItem,
+  cloud = false,
 ) {
   if (useFlow.getState().job?.running) return;
   let pid = p.id;
@@ -67,6 +92,7 @@ async function trial(
       wizard: false,
       job: {
         pid,
+        cloud,
         stage,
         notes,
         name: skill.name,
@@ -79,10 +105,18 @@ async function trial(
     if (useCut.getState().project?.id !== pid)
       throw Error("已切换项目，后续步骤已停止");
   };
+  const confirm = async (title: string, body: string) => {
+    check();
+    update("等待确认 · " + title);
+    if (!(await ask({title, body, ok:"同意上传与计费"}))) throw Error("已取消后续步骤，已完成的调用请查看账单");
+    await verify(skill);
+    check();
+  };
   update("准备素材");
   const st = useCut.getState();
   st.setAgentTab("chat");
   try {
+    if (cloud) { await verify(skill); check(); }
     if (copyNeeded(p) || st.storyboard?.rows?.length) {
       const next = await api.createProject({
         name: p.name + " · " + skill.name,
@@ -105,6 +139,7 @@ async function trial(
     }
     stage = 1;
     update("正在检测镜头与停顿");
+    // 先完成本地切镜，以实际镜头数估算需要上传的内容。
     let a = await api.analyze(pid, false);
     while (a.running && !a.paused) {
       await wait();
@@ -113,6 +148,44 @@ async function trial(
     }
     if (a.paused) throw Error("分析已暂停，请恢复分析后重试");
     check();
+    if (cloud) {
+      await verify(skill);
+      check();
+      const estimate = await api.analysisEstimate(pid);
+      const {vision, asr, speechMinutes, shots, cost} = estimate;
+      if (!estimate.loggedIn) throw Error("请先登录再继续");
+      if (!amount(cost) || !amount(speechMinutes) || !amount(shots) ||
+          (shots > 0 && (!vision?.available || !amount(vision.price))) ||
+          (speechMinutes > 0 && (!asr?.available || !amount(asr.price))))
+        throw Error("缺少语音识别或画面理解报价，未上传");
+      if (shots || speechMinutes) {
+        await confirm("素材分析 · 预计 " + cost + " 积分",
+          "将上传所需音频和抽样画面。" +
+          (speechMinutes ? "语音识别 " + asr!.name + "，" + speechMinutes.toFixed(1) + " 分钟，单价 " + asr!.price + " 积分。" : "") +
+          (shots ? "画面理解 " + vision!.name + "，" + shots + " 个镜头，单价 " + vision!.price + " 积分。" : "") +
+          "后续分镜和声音设计另行确认。");
+        const fresh = await api.analysisEstimate(pid);
+        check();
+        if (!fresh.loggedIn || fresh.cost !== cost || fresh.shots !== shots || fresh.speechMinutes !== speechMinutes ||
+          fresh.vision?.id !== vision?.id || fresh.asr?.id !== asr?.id ||
+          fresh.vision?.price !== vision?.price || fresh.asr?.price !== asr?.price)
+          throw Error("素材或报价已变化，请重新预检");
+        update("识别对白与画面");
+        a = await api.analyze(pid, true);
+        while (a.running && !a.paused) {
+          await wait();
+          check();
+          a = await api.analysis(pid);
+        }
+        check();
+        if (a.paused || !a.cloud || a.media.some(m => m.status === "failed" || m.skipped?.vision || m.skipped?.speech))
+          throw Error("素材分析未完整执行，已停止后续调用");
+      }
+      const minutes = Math.max(1,Math.ceil(script.replace(/\s/g,"").length/240));
+      await confirm("AI 分镜与选镜 · 预计 " + (minutes*skill.pointsPerMinute!).toFixed(2) + " 积分",
+        "将发送剧本、剪辑规则、镜头描述和识别结果。渠道 " + skill.channelName +
+        "。按每分钟约 240 字估算 " + minutes + " 分钟，" + price(skill.pointsPerMinute,"分钟") + "。实际消耗以账单为准。");
+    }
     stage = 2;
     update("剧本分句、去重、匹配画面");
     const sb = await api.buildStoryboard(pid, {
@@ -120,8 +193,8 @@ async function trial(
       template,
       editSkillId: skill.id,
       editPrompt: skill.prompt,
-      soundMode: lx ? "lx" : "local",
-      useAI: false,
+      soundMode: cloud ? "cloud" : lx ? "lx" : "local",
+      useAI: cloud,
     });
     check();
     if (!sb.rows?.some((r) => r.pick))
@@ -164,11 +237,31 @@ async function trial(
     stage = 4;
     update("正在分段配乐、匹配音效");
     const request = { projectId: pid, rev: current.rev };
-    const result = await api.sound<{ events?: Cue[] }>(
-      "/api/cut/sfx/auto-plan",
-      { ...request, mode: "local", includeMusic: true, startUs: 0, endUs: 0 },
-    );
-    const events = (result.events || [])
+    const cues: Cue[] = [];
+    const end = timelineEnd(current);
+    const chunk = 60_000_000;
+    for (let startUs = 0; startUs < end; startUs += chunk) {
+      const range = { ...request, startUs, endUs: cloud ? Math.min(startUs + chunk,end) : end };
+      let quote: Quote | undefined;
+      if (cloud) {
+        await verify(skill);
+        check();
+        quote = await api.sound<Quote>("/api/cut/sfx/vision-quote",range);
+        if (!quote.quoteId || quote.preview || !amount(quote.estimatedPoints) || !quote.frames)
+          throw Error("视觉报价无效，未提交声音设计");
+        await confirm("画面声音分析 · 预计 " + quote.estimatedPoints + " 积分",
+          "向 " + quote.model + " 上传 " + (startUs/1e6).toFixed(1) + " 至 " + (range.endUs/1e6).toFixed(1) +
+          " 秒的 " + quote.frames + " 帧画面。根据事件匹配音效并分段配乐，不生成新的人声。");
+        update("正在分析画面事件并匹配音效");
+      }
+      const result = await api.sound<{events?:Cue[]}>("/api/cut/sfx/auto-plan",{
+        ...range, mode: cloud ? "vision" : "local", includeMusic:true, quoteId:quote?.quoteId,
+      });
+      check();
+      cues.push(...(result.events || []));
+      if (!cloud) break;
+    }
+    const events = cues
       .map((v) =>
         v.music && lx
           ? {
@@ -182,6 +275,7 @@ async function trial(
       )
       .filter((v) => v.score || v.libraryId || v.mediaId);
     check();
+    if (events.length > 128) throw Error("声音事件超过 128 个，请在声音设计中按选区应用");
     if (events.length)
       await api.sound("/api/cut/sfx/auto-apply", { ...request, events });
     check();
@@ -259,7 +353,7 @@ export function TrialCard({ job }: { job: Job }) {
   }
   return (
     <div className="sf-job">
-      <b>{job.name} · 本机试剪</b>
+      <b>{job.name} · {job.cloud ? "云端剪辑" : "本机试剪"}</b>
       <div className="sf-tags" aria-live="polite">
         {["素材", "切镜", "对白匹配", "上轨", "配乐音效", "精修"].map(
           (title, i) => (
@@ -282,7 +376,7 @@ export function TrialCard({ job }: { job: Job }) {
           {job.notes.join(" ")}
         </details>
       )}
-      <small>本次 0 积分 · 云端改片{price(job.edit, "次")}（未开放）</small>
+      <small>{job.cloud ? "已提交的费用请查看账单" : "本次 0 积分"} · 云端改片{price(job.edit, "次")}（未开放）</small>
       {!job.running && (
         <>
           <div>
@@ -378,7 +472,7 @@ export function ScriptFlow() {
       ? script.trim() && p.media.some((m) => m.kind !== "audio")
       : step === 1
         ? mode !== "lx" || song
-        : selected && mode !== "cloud" && !running;
+        : selected && !running;
   return createPortal(
     <div
       className="sf-overlay"
@@ -465,7 +559,7 @@ export function ScriptFlow() {
                   [
                     ["local", "本机音效库", "免费 · 支持共享盘", FolderOpen],
                     ["lx", "洛雪音乐", "免费 · 使用已下载歌曲", Radio],
-                    ["cloud", "画面分析", "收费 · 暂未开放", ScanLine],
+                    ["cloud", "画面分析", "按报价确认 · 收费", ScanLine],
                   ] as const
                 ).map(([id, name, hint, Icon]) => (
                   <button
@@ -536,7 +630,7 @@ export function ScriptFlow() {
                   ))}
                 </>
               ) : (
-                <p>仅预览 · 不上传画面</p>
+                <p>选择 Skill 后先预检。预检不上传、不扣费。语音与画面分析、剧本选镜、声音分析分步确认。</p>
               )}
             </>
           ) : (
@@ -579,6 +673,10 @@ export function ScriptFlow() {
               </div>
               {selected ? (
                 <>
+                  {mode === "cloud" && <div className="sf-info">
+                    {unavailable(data,selected) || "渠道就绪，开始后分步确认报价"}
+                    {selected.reason && selected.reason!==unavailable(data,selected) && " · "+selected.reason}
+                  </div>}
                   <div className="sf-line sf-rule">
                     <b>剪辑步骤</b>
                     <button
@@ -642,7 +740,7 @@ export function ScriptFlow() {
         <footer>
           <span>
             {copy ? "另建草稿" : "当前草稿"} ·{" "}
-            {mode === "cloud" ? "云端已锁定" : "本机规则 · 不调用 AI"}
+            {mode === "cloud" ? "预检不上传、不扣费" : "本机规则 · 不调用 AI"}
           </span>
           {step > 0 && (
             <button
@@ -662,13 +760,21 @@ export function ScriptFlow() {
             onClick={() => {
               msg("");
               if (step < 2) next(step + 1);
-              else if (selected)
+              else if (selected && mode === "cloud" && unavailable(data,selected)) {
+                run(async () => {
+                  const latest = await api.editSkills<Catalog>();
+                  catalog(latest);
+                  const reason = unavailable(latest,latest.skills.find(s=>s.id===selected.id));
+                  msg((reason || "预检通过，请核对最新价格后继续") + " · 未上传，未扣费");
+                });
+              } else if (selected)
                 trial(
                   p,
                   script.trim(),
                   tpl,
                   selected,
                   mode === "lx" ? song : undefined,
+                  mode === "cloud",
                 );
             }}
           >
@@ -677,7 +783,7 @@ export function ScriptFlow() {
               : step < 2
                 ? "下一步"
                 : mode === "cloud"
-                  ? "云端未开放"
+                  ? unavailable(data,selected) ? "重新预检" : "开始并查看报价"
                   : running
                     ? "试剪进行中"
                     : "本机试剪 · 0 积分"}

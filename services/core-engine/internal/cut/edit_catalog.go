@@ -23,6 +23,7 @@ func (s *Server) editCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var data struct {
+		Locked *bool             `json:"billingLocked"`
 		Skills []json.RawMessage `json:"skills"`
 	}
 	client := http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -45,5 +46,5 @@ func (s *Server) editCatalog(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	reply(w, map[string]any{"skills": data.Skills, "source": source, "billingLocked": true}, nil)
+	reply(w, map[string]any{"skills": data.Skills, "source": source, "billingLocked": source != "cloud" || data.Locked == nil || *data.Locked}, nil)
 }

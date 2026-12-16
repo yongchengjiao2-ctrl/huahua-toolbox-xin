@@ -1,4 +1,4 @@
-import { tc as timeLabel } from "@/lib/util";
+
 import { ask } from "@/fx/confirm";
 import { VoiceSplit } from "./VoiceSplit";
 import {
@@ -146,17 +146,6 @@ function fmtRuler(sec: number) {
   const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
   const f = Math.round((sec % 1) * 30);
   return f ? `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}:${String(f).padStart(2, "0")}f` : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
-function TimelineNavigator({end,fps,onSeek}:{end:number;fps:number;onSeek:(n:number)=>void}) {
-  const at=useCut(s=>s.playheadUs);
-  return <label className="tl-navigator" title="拖动浏览全片，播放头和预览同步跟随">
-    <span>{timeLabel(at,fps)}</span>
-    <input type="range" aria-label="全片进度" min={0} max={Math.max(1,end)} disabled={!end} step={1}
-      value={Math.min(at,end)} onPointerDown={()=>useCut.getState().setPlaying(false)}
-      onChange={e=>onSeek(Number(e.target.value))}/>
-    <span>{timeLabel(end,fps)}</span>
-  </label>;
 }
 
 export function Timeline() {
@@ -771,11 +760,7 @@ export function Timeline() {
             </div>
           )}
         </div>
-        <TimelineNavigator end={end} fps={project.fps} onSeek={us=>{
-          st().setPlaying(false);st().seek(us);
-          const el=scrollRef.current!;
-          el.scrollLeft=Math.max(0,PAD+us*ppx-el.clientWidth/2);
-        }}/>
+        <div style={{flex:1}} />
         <button className="btn ghost icon" title="缩小" onClick={() => st().setZoom(pxPerSec / 1.25)}><ZoomOut /></button>
         <input type="range" min={Math.log(4)} max={Math.log(800)} step={0.01} value={Math.log(pxPerSec)} onChange={(e) => st().setZoom(Math.exp(Number(e.target.value)))} />
         <button className="btn ghost icon" title="放大" onClick={() => st().setZoom(pxPerSec * 1.25)}><ZoomIn /></button>
