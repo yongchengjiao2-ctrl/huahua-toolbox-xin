@@ -14,6 +14,7 @@ import (
 const autoSoundLimit = 128
 
 type autoSoundEvent struct {
+	Music bool `json:"music,omitempty"`
 	soundEvent
 	Confidence float64 `json:"confidence"`
 	Volume     float64 `json:"volume"`
@@ -25,6 +26,7 @@ type autoSoundEvent struct {
 }
 
 type autoSoundRequest struct {
+	IncludeMusic   bool
 	ProjectID      string
 	Rev            *int64
 	Mode, QuoteID  string
@@ -113,6 +115,13 @@ func (e *Engine) planAutoSound(ctx context.Context, p *Project, a autoSoundReque
 		v := &events[i]
 		if !e.matchAutoSound(p, v, notes, cache, used) {
 			misses++
+		}
+	}
+	if a.IncludeMusic {
+		tracks, warning := e.planScore(p, start, end, events, autoSoundLimit-len(events))
+		events = append(events, tracks...)
+		if warning != "" {
+			warnings = append(warnings, warning)
 		}
 	}
 	if len(events) == 0 {
@@ -204,7 +213,7 @@ func (e *Engine) autoSoundCues(p *Project, start, end int64, vision []soundEvent
 				speech = append(speech, c)
 				continue
 			}
-			if t.AudioRole == "dialogue" && !t.Muted {
+			if (t.AudioRole == "dialogue" || (t.Kind == TrackAudio && t.AudioRole == "") || (c.Kind == "video" && c.Volume > 0)) && !t.Muted {
 				speech = append(speech, c)
 			}
 			if c.Kind != "video" && c.Kind != "image" {

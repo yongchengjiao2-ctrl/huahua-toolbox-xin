@@ -110,11 +110,11 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
             <div className="field">
               <label>导出至</label>
               <div className="ex-dir">
-                <span title={dir}>{dir}</span>
+                <span title={dir}>{dir || "请选择目录"}</span>
                 <button
                   className="btn"
                   onClick={async () => {
-                    const d = await native.pickFolder(dir);
+                    const d = await native.pickFolder(dir, draft ? "选择剪映草稿根目录" : "选择导出目录");
                     if (d) saveSettings(draft ? { jianyingDir: d } : { exportDir: d });
                   }}
                 >

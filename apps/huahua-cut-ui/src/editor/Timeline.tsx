@@ -24,6 +24,7 @@ const transRow = (p: Project): Track | undefined => {
   const clips = main.clips
     .filter((c) => c.transitionIn && c.transitionIn.durationUs > 0)
     .map((c) => ({ ...c, id: `tr:${c.id}`, kind: "transition", name: TRANSITIONS.find((x) => x.id === c.transitionIn!.kind)?.name || "转场", durationUs: c.transitionIn!.durationUs, mediaId: undefined } as Clip));
+  if (!clips.length) return undefined;
   return { id: TRANS_ROW, kind: "transition", name: "转场", locked: true, clips };
 };
 
@@ -602,15 +603,25 @@ export function Timeline() {
   const [addOpen, setAddOpen] = useState(false);
   const mainTrack = project.tracks.find((t) => t.main);
   const shotBusy = Object.values(tasks).find((t) => t.projectId === project.id && t.capability === "scenes" && (t.status === "running" || t.status === "queued"));
-  const smartSplit = () => {
-    const all = new Set(project.tracks.flatMap((t) => t.clips.filter((c) => c.mediaId).map((c) => c.id)));
-    const picked = sel.filter((id) => all.has(id));
-    const ids = picked.length ? picked : (mainTrack?.clips.filter((c) => c.mediaId).map((c) => c.id) || []);
+  const [sceneId, setSceneId] = useState("");
+  const sceneTask = tasks[sceneId];
+  useEffect(() => {
+    if (sceneTask?.status === "done") {
+      if (sceneTask.result?.message) useCut.getState().toast(sceneTask.result.message, "info");
+      setSceneId("");
+    }
+  }, [sceneTask]);
+  const smartSplit = async (targets = sel) => {
+    const all = new Set(project.tracks.flatMap((t) => t.clips.filter((c) => c.kind === "video" && c.mediaId).map((c) => c.id)));
+    const picked = targets.filter((id) => all.has(id));
+    const ids = picked.length ? picked : (mainTrack?.clips.filter((c) => c.kind === "video" && c.mediaId).map((c) => c.id) || []);
     if (!ids.length) {
       st().toast("先在时间线上放入视频，或选中要分割的片段", "info");
       return;
     }
-    st().runAI("scenes", "scenes.local", { clipIds: ids });
+    const task = await st().runAI("scenes", "scenes.local", { clipIds: ids });
+    if (!task) return;
+    setSceneId(task.id);
     st().toast(`正在分析 ${ids.length} 个片段的镜头变化…`, "info");
   };
   const tool = (ops: ReturnType<typeof keyOps.split>, label: string) => ops.length && st().apply(ops, label);
@@ -635,7 +646,7 @@ export function Timeline() {
         <button className="btn ghost icon" title="粘贴到播放头 Ctrl+V" disabled={!clipboard.length} onClick={() => st().pasteClips()}><ClipboardPaste /></button>
         <button className="btn ghost icon" title="倒放" disabled={sel.length !== 1} onClick={() => { const c = project.tracks.flatMap((t) => t.clips).find((x) => x.id === sel[0]); c && st().apply([{ type: "set_clip", args: { clipId: c.id, patch: { reversed: !c.reversed } } }], "倒放"); }}><ArrowLeftRight /></button>
         <div className="sep" />
-        <button className="btn ghost tl-smart" title="智能镜头分割：在景别 / 镜头变化的那一帧切开（选中的片段；没选就是主轨全部）" disabled={!!shotBusy} onClick={smartSplit}><ScanLine /> {shotBusy ? `分析中 ${Math.round((shotBusy.progress || 0) * 100)}%` : "智能分割"}</button>
+        <button className="btn ghost tl-smart" title="智能镜头分割：在景别 / 镜头变化的那一帧切开（选中视频或主轨全部，同步切开未锁定的对白和原声）" disabled={!!shotBusy} onClick={() => void smartSplit()}><ScanLine /> {shotBusy ? `分析中 ${Math.round((shotBusy.progress || 0) * 100)}%` : "智能分割"}</button>
         <div className="sep" />
         <button className={`btn ghost icon ${magnet ? "on" : ""}`} title={`吸附对齐：${magnet ? "开" : "关"}（拖动时对齐片段边缘和播放头）`} onClick={() => setMagnet(!magnet)}><Magnet /></button>
         {mainTrack && (
@@ -713,8 +724,8 @@ export function Timeline() {
           </div>
         ) : null}
         <div className="tl-cursors" style={{ left: HEAD_W }}>
-          {Object.values(cursors).map((c) => (
-            <CursorSprite key={c.key} c={c} rows={rows} x={xOf(c.atUs)} scrollTop={view.st} />
+          {Object.values(cursors).map((c, i, all) => (
+            <CursorSprite key={c.key} c={c} stack={all.slice(0,i).filter(other => other.trackId === c.trackId && Math.abs(xOf(other.atUs)-xOf(c.atUs)) < 100).length} rows={rows} x={xOf(c.atUs)} scrollTop={view.st} />
           ))}
         </div>
       </div>
@@ -727,7 +738,8 @@ export function Timeline() {
           {menu.clip.kind !== "audio" && (
             <button onClick={() => { st().apply([{ type: "move_clip", args: { clipId: menu.clip.id, startUs: menu.clip.startUs, newTrack: true } }], "移到画中画轨"); setMenu(null); }}><Layers /> {menu.clip.kind === "video" || menu.clip.kind === "image" || menu.clip.kind === "solid" ? "移到新画中画轨" : "移到新轨道"}</button>
           )}
-          {menu.clip.mediaId && <button onClick={() => { const ids = st().selection.length ? st().selection : [menu.clip.id]; st().runAI("scenes", "scenes.local", { clipIds: ids }); setMenu(null); }}><ScanLine /> 智能镜头分割</button>}
+          {menu.clip.kind==="video" && project.media.some(m=>m.id===menu.clip.mediaId&&m.hasAudio) && <button onClick={()=>{void st().apply([{type:"detach_audio",args:{clipId:menu.clip.id}}],"分离原声");setMenu(null)}}><VolumeX/> 分离原声</button>}
+          {menu.clip.kind === "video" && <button disabled={!!shotBusy} onClick={() => { void smartSplit(sel.includes(menu.clip.id) ? sel : [menu.clip.id]); setMenu(null); }}><ScanLine /> 智能镜头分割</button>}
           {menu.clip.mediaId && <button onClick={() => { st().apply([{ type: "freeze_frame", args: { clipId: menu.clip.id, atUs: st().playheadUs } }], "定格"); setMenu(null); }}><Snowflake /> 定格</button>}
           <button className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); setMenu(null); }}><Trash2 /> 删除<kbd>Del</kbd></button>
         </div>
@@ -753,17 +765,17 @@ function TrackHead({ row, top }: { row: Row; top: number }) {
   );
 }
 
-function CursorSprite({ c, rows, x, scrollTop }: { c: LiveCursor; rows: Row[]; x: number; scrollTop: number }) {
+function CursorSprite({ c, rows, x, scrollTop, stack }: { stack: number; c: LiveCursor; rows: Row[]; x: number; scrollTop: number }) {
   const row = rows.find((r) => r.track.id === c.trackId) || rows.find((r) => r.track.main) || rows[0];
   const y = (row ? row.y + row.h / 2 : 60) - scrollTop;
   return (
-    <div className={`lc ${c.state}`} style={{ transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, ["--c" as any]: c.color }}>
+    <div className={`lc ${c.state}`} style={{ transitionDuration:"110ms", transform: `translate(${Math.round(x)}px, ${Math.round(y)}px)`, ["--c" as any]: c.color }}>
       <div className="ring" key={c.ts} />
       <svg viewBox="0 0 24 24">
         <path d="M3 2 L20 11 L12.5 13 L9.5 21 Z" fill={c.color} stroke="#fff" strokeWidth="1.4" strokeLinejoin="round" />
         <circle cx="16" cy="18" r="3" fill="#fff" opacity="0.9" />
       </svg>
-      <span className="tag">{c.who}<small>{c.label}</small></span>
+      <span className="tag" style={{ top: 16 + stack*23, maxWidth: 205, overflow:"hidden", textOverflow:"ellipsis" }}>{c.who}<small>{c.label}</small></span>
     </div>
   );
 }

@@ -94,14 +94,16 @@ var styleSchema = anyObj("文字样式 {size(相对画布高, 0.055 常规), col
 func mcpTools() []mcpTool {
 	us := func(d string) map[string]any { return intg(d + "（微秒，1 秒 = 1000000）") }
 	tools := []mcpTool{
+		designSoundTool(),
+		reviewTakesTool(),
 		{Name: "get_editor_info", Title: "软件信息", Description: "花花剪辑版本、当前打开的草稿、时间单位与可用操作说明。先调用它。",
 			InputSchema: obj(map[string]any{}),
 			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
 				return map[string]any{
-					"app": "花花剪辑 HuahuaCut", "version": e.Version, "activeProjectId": e.Active(), "timeUnit": "microseconds",
+					"selectedSkill": e.EditingMethod(), "app": "花花剪辑 HuahuaCut", "version": e.Version, "activeProjectId": e.Active(), "timeUnit": "microseconds",
 					"tracks":   "文本轨在主轨上方；主轨（main=true）磁吸，删除自动补位；其它轨道重叠时自动新建轨道",
-					"workflow": "小改动直接调用操作工具；多步剪辑用 submit_edit_plan 提交计划，用户在界面点「执行」后多光标执行并整组可撤销",
-					"export":   "export_video 加入导出队列 → get_export_status(waitMs) 等待 → 结果 output 为成片路径",
+					"workflow": "小改动直接调用操作工具；多步剪辑用 submit_edit_plan 提交计划，按设置自动执行或等待确认，整组可撤销。独立步骤一次提交，不要逐步发起调用",
+					"export":   "仅保留草稿，剪辑完成后由用户手动导出。",
 					"skills":   "剪辑任务（切点、字幕、文稿匹配、配音、音频整理、导出质检等）先 list_skills，再 get_skill 读取方法照做；脚本要用 ffmpeg 时设 FFMPEG_PATH / FFPROBE_PATH 为下面的路径",
 					"ops":      OpTypes, "settings": e.GetSettings(), "ffmpeg": e.FFmpeg.Available,
 					"ffmpegPath": e.FFmpeg.FFmpegPath, "ffprobePath": e.FFmpeg.FFprobePath,
@@ -219,6 +221,7 @@ func mcpTools() []mcpTool {
 			map[string]any{"clipId": str("片段 ID"), "startUs": us("新起点"), "trackId": str("目标轨道 ID"), "newTrack": boo("放到新建的同类轨道（视频 = 画中画轨）")}, "clipId", "startUs"),
 		opTool("trim_clip", "修剪", "把片段左边或右边拉到时间线上的某个位置。",
 			map[string]any{"clipId": str("片段 ID"), "side": str("left | right"), "toUs": us("新边界（时间线时间）")}, "clipId", "side", "toUs"),
+		opTool("detach_audio", "分离原声", "将视频原声独立到对白轨，保留时间、变速和音量关键帧，原视频静音。", map[string]any{"clipId": str("视频片段 ID")}, "clipId"),
 		opTool("split_clip", "分割", "在时间线某点分割。传 clipId 只切该片段；传 trackId 只切该轨；都不传则切所有轨上该点的片段。",
 			map[string]any{"atUs": us("分割点"), "clipId": str("片段 ID"), "trackId": str("轨道 ID")}, "atUs"),
 		opTool("delete_clips", "删除", "删除片段。主轨自动补位；ripple=true 时其它轨也向前补位。",
@@ -270,7 +273,7 @@ func mcpTools() []mcpTool {
 				}
 				return map[string]any{"ok": true, "results": res, "rev": p.Rev}, nil
 			}},
-		{Name: "submit_edit_plan", Title: "提交剪辑计划", Description: "提交多步剪辑计划。界面弹出计划卡，用户点「执行」后多个光标按依赖并行执行，整组可一次撤销。" +
+		{Name: "submit_edit_plan", Title: "提交剪辑计划", Description: "提交多步剪辑计划。界面弹出计划卡，按设置自动执行或等待确认，独立步骤使用多光标，整组可一次撤销。" +
 			"步骤可设 ref，后续步骤 args 里用 \"$ref\" 引用它产生的第一个片段 ID，\"$ref#1\" 第二个，\"$ref.track\" 轨道 ID；引用会自动成为依赖。dependsOn 为之前步骤的下标（0 起）。" +
 			"提交后用 get_edit_plan_status 轮询结果。",
 			InputSchema: obj(map[string]any{
@@ -312,13 +315,13 @@ func mcpTools() []mcpTool {
 				}
 				for time.Now().Before(deadline) {
 					p, _ := e.GetPlan(a.PlanID)
-					if p != nil && (p.Status == "done" || p.Status == "failed" || p.Status == "discarded" || p.Status != first.Status) {
+					if p != nil && (p.Status == "done" || p.Status == "failed" || p.Status == "discarded" || p.Status == "stopped" || p.Status != first.Status) {
 						return p, nil
 					}
 					select {
 					case <-ctx.Done():
 						return nil, ctx.Err()
-					case <-time.After(300 * time.Millisecond):
+					case <-time.After(80 * time.Millisecond):
 					}
 				}
 				return e.GetPlan(a.PlanID)
@@ -449,23 +452,6 @@ func mcpTools() []mcpTool {
 			}},
 
 		// ---------- 导出 ----------
-		{Name: "export_video", Title: "导出成片", Description: "把草稿当前时间线加入导出队列（之后继续剪辑不影响这次导出）。返回导出任务，用 get_export_status 等待完成，结果里 output 是成片路径。" +
-			"format: mp4 | mov | mp3 | wav | jianying（剪映草稿：output 是草稿文件夹，默认写进剪映草稿目录，剪映重启后在首页可见；不支持的内容列在 warnings）；resolution 为短边：source | 480 | 720 | 1080 | 1440 | 2160；quality: low | standard | high | max；codec: h264 | hevc。",
-			InputSchema: obj(map[string]any{
-				"projectId": projectIDProp, "name": str("文件名（不含扩展名），默认草稿名"), "dir": str("输出目录（绝对路径），默认「视频/花花剪辑」"),
-				"format": str("mp4 | mov | mp3 | wav | jianying"), "copyMedia": boo("剪映草稿：把素材复制进草稿文件夹（便于拷到别的电脑）"), "resolution": str("source | 480 | 720 | 1080 | 1440 | 2160"), "fps": intg("24 | 25 | 30 | 50 | 60，默认跟随草稿"),
-				"quality": str("low | standard | high | max，默认 high"), "codec": str("h264 | hevc"), "hw": boo("优先使用显卡硬件编码"),
-			}),
-			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
-				a, err := decode[struct {
-					ProjectID string `json:"projectId"`
-					ExportOptions
-				}](args)
-				if err != nil {
-					return nil, err
-				}
-				return e.Export.Enqueue(a.ProjectID, firstNonEmpty(client, "mcp"), a.ExportOptions)
-			}},
 		{Name: "get_export_status", Title: "导出进度", Description: "查询导出任务（status: queued | running | done | failed | canceled，progress 0-1）。waitMs 可等待到结束。",
 			InputSchema: obj(map[string]any{"exportId": str("导出任务 ID"), "waitMs": intg("最多等待毫秒数（0-120000），等到任务结束")}, "exportId"),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
@@ -524,7 +510,7 @@ func mcpTools() []mcpTool {
 		{Name: "list_skills", Title: "剪辑方法", Description: "列出可用的剪辑 Skill（花花剪辑内置的和用户自己添加的）。开始剪辑任务前先看这里，再用 get_skill 读取对应方法照做。",
 			InputSchema: obj(map[string]any{}),
 			run: func(ctx context.Context, e *Engine, client string, _ json.RawMessage) (any, error) {
-				return map[string]any{"skills": e.Skills.List(true), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行"}, nil
+				return map[string]any{"selectedSkill": e.EditingMethod(), "skills": e.Skills.Methods(), "hint": "get_skill(name) 读取 SKILL.md；文中提到的其它文件用 get_skill(name, file) 读取；脚本在返回的 dir 目录下，用绝对路径运行"}, nil
 			}},
 		{Name: "get_skill", Title: "读取剪辑方法", Description: "读取一个 Skill 的说明（默认 SKILL.md）或其中的其它文本文件，并返回该 Skill 在本机的目录 dir 与文件清单。文中脚本路径相对于 dir。",
 			InputSchema: obj(map[string]any{"name": str("Skill 名称，来自 list_skills"), "file": str("Skill 内的相对路径，默认 SKILL.md")}, "name"),
@@ -614,7 +600,7 @@ func (s *MCPServer) Handle(ctx context.Context, client string, req rpcReq) *rpcR
 			"protocolVersion": ver,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "huahua-cut", "title": "花花剪辑", "version": s.e.Version},
-			"instructions":    "花花剪辑本机剪辑软件。先 get_editor_info / get_project 了解时间线；时间单位微秒。做剪辑任务前先 list_skills / get_skill 读取对应的剪辑方法。多步剪辑优先 submit_edit_plan，用户确认后多光标执行。",
+			"instructions":    "花花剪辑本机剪辑软件。连接时询问本次要单行字幕、中英双语还是本地 Skill。用户已在剪辑中选择时遵循选择，尚未确认时先等待回答。调用 list_skills 检查 selectedSkill，get_skill 读取全文。仅编辑草稿，剪辑完成后由用户手动导出。先 get_editor_info / get_project 了解时间线，时间单位微秒。多步剪辑优先 submit_edit_plan，按设置自动执行或等待确认，独立步骤一起提交。",
 		})
 	case "notifications/initialized", "notifications/cancelled":
 		return nil

@@ -33,7 +33,7 @@ internal sealed class MainForm : Form
         BackColor = Color.FromArgb(24, 20, 36);
         Padding = new Padding(1); // 1px 描边，同时留出边缘给缩放命中
         AutoScaleMode = AutoScaleMode.Dpi;
-        MinimumSize = new Size(1100, 700);
+        MinimumSize = new Size(820, 520);
         Size = InitialSize();
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         Controls.Add(view);
@@ -44,7 +44,7 @@ internal sealed class MainForm : Form
     internal static Size InitialSize()
     {
         var wa = Screen.PrimaryScreen.WorkingArea;
-        return new Size(Math.Min(1600, (int)(wa.Width * 0.9)), Math.Min(1000, (int)(wa.Height * 0.9)));
+        return new Size(Math.Min(1360, (int)(wa.Width * 0.86)), Math.Min(800, (int)(wa.Height * 0.84)));
     }
 
     public async Task PrepareAsync()
@@ -113,10 +113,18 @@ internal sealed class MainForm : Form
                     else if (Directory.Exists(path)) Process.Start("explorer.exe", $"\"{path}\"");
                     break;
                 case "pick-folder":
-                    if (payload is Dictionary<string, object> fd)
-                        Reply(id, PickFolder(fd.TryGetValue("initial", out var fi) ? fi as string ?? "" : "", fd.TryGetValue("title", out var ft) ? ft as string ?? "" : ""));
-                    else
-                        Reply(id, PickFolder(payload as string ?? ""));
+                    // WebView2 callbacks must return before a native modal dialog starts.
+                    BeginInvoke(new Action(() =>
+                    {
+                        string result = "";
+                        try
+                        {
+                            if (payload is Dictionary<string, object> fd)
+                                result = PickFolder(fd.TryGetValue("initial", out var fi) ? fi as string ?? "" : "", fd.TryGetValue("title", out var ft) ? ft as string ?? "" : "");
+                            else result = PickFolder(payload as string ?? "");
+                        }
+                        finally { Reply(id, result); }
+                    }));
                     break;
                 case "pick-folders":
                     // 导入素材文件夹：资源管理器样式，可多选
@@ -171,6 +179,15 @@ internal sealed class MainForm : Form
                 SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
                 break;
         }
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        int round = 2;
+        DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
     }
 
     protected override void OnResize(EventArgs e)

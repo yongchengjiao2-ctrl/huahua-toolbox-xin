@@ -165,12 +165,12 @@ func runQuickCut(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 	if err != nil {
 		return nil, err
 	}
-	clips := targetClips(p, in.ClipIDs)
+	clips := editableVideos(p, in.ClipIDs)
 	if len(clips) == 0 {
 		return nil, errors.New("主轨没有可处理的片段")
 	}
 	var steps []*PlanStep
-	n := 0
+
 	for ci, c := range clips { // 已按时间倒序
 		m := p.FindMedia(c.MediaID)
 		if m == nil || m.Kind != "video" {
@@ -189,16 +189,25 @@ func runQuickCut(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 		for i, v := range cuts {
 			s := numF(v)
 			if inClipSrc(c, s) {
+				if _, ok := why[s]; ok {
+					continue
+				}
+				why[s] = ""
 				ts = append(ts, s)
 				if i < len(reasons) {
 					why[s], _ = reasons[i].(string)
 				}
 			}
 		}
-		sort.Sort(sort.Reverse(sort.Float64Slice(ts))) // 从后往前切，片段 ID 一直是左边那段
+		sort.Slice(ts, func(i, j int) bool {
+			if c.Reversed {
+				return ts[i] < ts[j]
+			}
+			return ts[i] > ts[j]
+		}) // 从后往前切，片段 ID 一直是左边那段
 		prev := -1
 		for _, s := range ts {
-			at := toTimeline(c, int64(s*1e6))
+			at := scenePosition(c, int64(s*1e6)-c.InUs)
 			label := map[string]string{"scene": "镜头切换", "pause": "停顿", "grid": "等分"}[why[s]]
 			if label == "" {
 				label = "切点"
@@ -209,18 +218,11 @@ func runQuickCut(e *Engine, t *AITask, progress func(float64)) (json.RawMessage,
 			}
 			steps = append(steps, st)
 			prev = len(steps) - 1
-			n++
+
 		}
 		progress(float64(ci+1) / float64(len(clips)))
 	}
-	if len(steps) == 0 {
-		return json.Marshal(map[string]any{"message": "没有找到合适的切点"})
-	}
-	plan, err := e.SubmitPlan(t.ProjectID, "花花快剪", fmt.Sprintf("在 %d 处镜头切换 / 停顿切开", n), "", steps)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(map[string]any{"planId": plan.ID, "cuts": n})
+	return submitSceneCuts(e, p, clips, steps, "花花快剪")
 }
 
 // 声音精修：audio-polish 的 trim-silence（只出报告）剪掉停顿，loudnorm（只测量）算出把响度拉到 -14 LUFS 的音量

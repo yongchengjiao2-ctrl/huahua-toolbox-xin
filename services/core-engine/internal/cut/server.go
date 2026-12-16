@@ -77,9 +77,9 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 200, map[string]any{"ok": true, "app": "huahua-cut", "version": s.E.Version})
 	})
 	api("GET /api/cut/info", s.info)
-	// 用户自己的 Skill（内置 Skill 不在界面列出，只给 MCP 用）
+	// 漫剧预设与本地 Skill，共用 MCP 的读取路径
 	api("GET /api/cut/skills", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"skills": s.E.Skills.List(false)})
+		writeJSON(w, 200, map[string]any{"skills": s.E.Skills.Methods()})
 	})
 	api("POST /api/cut/skills", func(w http.ResponseWriter, r *http.Request) {
 		var a struct {
@@ -104,11 +104,25 @@ func (s *Server) Handler() http.Handler {
 	})
 	api("GET /api/cut/skills/{name}", func(w http.ResponseWriter, r *http.Request) {
 		info, content, err := s.E.Skills.Get(r.PathValue("name"), "")
-		if err != nil || info.Source != SkillUser {
+		if err != nil {
 			fail(w, 404, errors.New("没有这个 Skill"))
 			return
 		}
 		writeJSON(w, 200, map[string]any{"skill": info, "content": content})
+	})
+	api("PUT /api/cut/skills/{name}", func(w http.ResponseWriter, r *http.Request) {
+		var a struct {
+			Content string `json:"content"`
+		}
+		if !readJSON(w, r, &a) {
+			return
+		}
+		info, err := s.E.Skills.Update(r.PathValue("name"), a.Content)
+		if err != nil {
+			fail(w, 400, err)
+			return
+		}
+		writeJSON(w, 200, info)
 	})
 	api("DELETE /api/cut/skills/{name}", func(w http.ResponseWriter, r *http.Request) {
 		if err := s.E.Skills.Delete(r.PathValue("name")); err != nil {

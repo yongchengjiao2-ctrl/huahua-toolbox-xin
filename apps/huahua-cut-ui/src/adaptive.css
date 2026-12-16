@@ -1,0 +1,45 @@
+:root { --r: 15px }
+.app { border-radius: 14px; overflow: hidden }
+.editor { grid-template-rows:44px minmax(0,1fr) 5px var(--tl-h) }
+.upper { position:relative;grid-template-columns:62px var(--lib-w) 5px minmax(0,1fr) 5px var(--insp-w) var(--agent-w) }
+.upper.agent-overlay .agent {position:absolute;inset:0 4px 0 auto;z-index:12;width:min(330px,50%);background:var(--panel-2);box-shadow:-8px 0 32px #0006;border-radius:16px}
+.rail {min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+.rail button {flex:none;height:clamp(37px,5.4vh,51px);font-size:clamp(10px,.94vw,12px)}
+.rail button svg {flex:none}
+.panel,.mcard,.method-row,.timeline {border-radius:14px}
+.panel:has(.media-tab) .panel-body {overflow-x:hidden;container-type:inline-size}
+.media-tab {min-width:0;overflow-wrap:anywhere}
+.import-bar,.media-tab .seg,.ex-form .seg,.srow .seg,.srow .sr,.setc .hd {flex-wrap:wrap;max-width:100%}
+.media-tab .seg button {padding:4px clamp(4px,2.5cqw,10px);white-space:nowrap}
+.import-bar .btn {padding:0 8px}
+.store-note span,.mcrumbs span,.mcrumbs button {max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal}
+.media-tab .mgrid {grid-template-columns:repeat(auto-fill,minmax(min(100%,105px),1fr))}
+@container (max-width:350px){.import-bar .fmt{display:none}}
+@container (max-width:250px){.import-bar .btn{padding:0 5px;font-size:11px;gap:3px}.import-bar{gap:4px}.media-tab .seg{display:grid;grid-template-columns:1fr 1fr}}
+.setc {grid-template-columns:clamp(132px,18vw,190px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:min(760px,91vh)}
+.setc-main,.setc aside,.setc-bd,.modal .bd {min-height:0;min-width:0}
+.setc aside,.setc-bd,.export-modal .bd,.method-prompt .bd {overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable}
+.setc aside button,.setc-hd,.modal .hd,.modal .ft {flex:none}
+.srow {flex-wrap:wrap;gap:10px}
+.srow .sl {flex:1 1 150px}
+.srow .sr:has(.ex-dir) {flex:1 1 350px;min-width:0}
+.ex-dir {min-width:0;max-width:100%;width:100%;flex-wrap:wrap}
+.ex-dir span {flex:1 1 120px;overflow-wrap:anywhere;white-space:normal;height:auto;line-height:1.45;padding:7px 9px}
+.ex-dir .btn {flex:none}
+.modal {max-width:95vw;max-height:91vh}
+.export-modal,.method-prompt {display:flex;flex-direction:column}
+.ex-body {grid-template-columns:minmax(0,28%) minmax(0,1fr)}
+.ex-form,.ex-form .field {min-width:0;max-width:100%}
+.method-row {display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:12px 8px;border-top:1px solid var(--line)}
+.method-row div {flex:1 1 200px;overflow-wrap:anywhere}
+.method-row small {display:block;margin-top:4px;color:var(--text-3);line-height:1.5}
+.skillcard .draft textarea {width:100%;height:clamp(150px,36vh,380px);resize:vertical;font-size:13px;line-height:1.65}
+.method-prompt .btn {white-space:normal;overflow-wrap:anywhere}
+.method-prompt .bd .btn {width:100%;margin-bottom:9px;height:auto;min-height:42px}
+@media(max-width:940px){.upper:not(.agent-overlay){grid-template-columns:54px var(--lib-w) 4px minmax(0,1fr) 4px var(--insp-w) 0}.panel-body{padding:7px}.panel-head{padding:6px}.setc-bd{padding:6px 14px 20px}.tl-tools{overflow-x:auto}.rail button{width:45px}}
+@media(max-width:720px){.ex-body{grid-template-columns:minmax(0,1fr)}.ex-cover{display:none}.setc{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.setc aside{flex-direction:row;flex-wrap:wrap;padding:6px}.setc-title{display:none}.setc aside button{height:30px;padding:0 7px;gap:5px}}
+
+.titlebar .namebox {min-width:0;max-width:clamp(75px,21vw,380px)}
+.titlebar .drag {min-width:0}
+@media(max-width:1000px){.titlebar .namebox{width:12vw}.titlebar .winbtns button{width:33px}.titlebar .btn{padding:0 7px}.titlebar .chip{max-width:82px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+.rail button {white-space:nowrap}

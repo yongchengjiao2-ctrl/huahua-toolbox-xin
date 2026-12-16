@@ -1,5 +1,5 @@
 param(
-    [string]$AppVersion = "6.9.8"
+    [string]$AppVersion = "6.9.12"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -85,7 +85,7 @@ try {
     # 花花剪辑引擎 cut-engine.exe（由独立软件 HuahuaCut.exe 拉起）
     $env:GOOS = "windows"
     $env:GOARCH = "amd64"
-    & $goExe build -trimpath -ldflags="-s -w" -o (Join-Path $stageApp "cut-engine.exe") .\cmd\cut-engine
+    & $goExe build -trimpath -ldflags="-s -w -X main.version=$AppVersion" -o (Join-Path $stageApp "cut-engine.exe") .\cmd\cut-engine
     if ($LASTEXITCODE -ne 0) { throw "花花剪辑引擎 cut-engine 编译失败" }
 } finally {
     $env:GOOS = $savedGoOS
@@ -170,7 +170,7 @@ Copy-Item $filmExeSrc (Join-Path $stageApp "HuahuaFilm.exe") -Force
 
 # 花花剪辑 独立软件 HuahuaCut.exe（独立任务栏 + 开屏动画）
 $cutProj = Join-Path $root "apps\huahua-cut\HuahuaCut.csproj"
-& $dotnetExe build "$cutProj" -c Release -p:TreatWarningsAsErrors=true --nologo
+& $dotnetExe build "$cutProj" -p:Version=$AppVersion -c Release -p:TreatWarningsAsErrors=true --nologo
 if ($LASTEXITCODE -ne 0) { throw "花花剪辑 HuahuaCut.csproj 编译失败" }
 $cutExeSrc = Join-Path $root "apps\huahua-cut\bin\Release\net48\HuahuaCut.exe"
 if (-not (Test-Path $cutExeSrc)) { throw "未找到编译后的花花剪辑程序: $cutExeSrc" }

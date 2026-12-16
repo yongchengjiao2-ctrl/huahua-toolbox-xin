@@ -448,7 +448,7 @@ export function Library() {
   const setClip = (patch: Record<string, unknown>, label: string) => target && apply([{ type: "set_clip", args: { clipId: target.id, patch } } as Op], label);
   return (
     <div className="panel">
-      <div className="panel-head"><tab.icon size={15} /><b>{tab.name}</b></div>
+      <div className="panel-head"><tab.icon size={15} /><b>{tab.name}</b>{leftTab === "media" && <button className="btn" style={{marginLeft:"auto",fontSize:12,padding:"2px 6px"}} onClick={()=>useCut.getState().setLeftTab("music")}><Music size={13}/>音乐音效库</button>}</div>
       <div className="panel-body">
         {leftTab === "media" && <MediaTab />}
         {leftTab === "music" && <MusicTab />}

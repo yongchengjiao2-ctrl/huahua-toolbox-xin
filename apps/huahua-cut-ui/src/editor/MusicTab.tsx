@@ -1,3 +1,4 @@
+import "./MusicLibrary.css";
 import { SfxPicker } from "./SfxPicker";
 import { SfxStudio } from "./SfxStudio";
 import { ExternalLink, Loader2, Music, Pause, Play, Plus, RefreshCw, Search } from "lucide-react";
@@ -20,12 +21,22 @@ const mmss = (s: number) => (s > 0 ? `${Math.floor(s / 60)}:${String(Math.round(
 /** 音乐音效：花花工具箱的音乐音效库 + 洛雪音乐下载的歌。试听、加到播放头位置 */
 export function MusicTab() {
   const [kind, setKind] = useState<Kind>("音乐");
+  const [count,setCount] = useState("");
+  useEffect(()=>{
+    let alive=true;
+    Promise.all([api.music("", "音乐"),api.music("", "音效")]).then(([m,s])=>{
+      if(alive)setCount(`音乐 ${m.total.toLocaleString()} · 音效 ${s.total.toLocaleString()}`);
+    },()=>{if(alive)setCount("请检查工具箱索引")});
+    return ()=>{alive=false};
+  },[]);
   return (
     <div className="music-tab">
+      <div className="score-library-title"><strong>音乐音效库</strong><span>{count || "读取索引…"}</span></div>
+      <SfxStudio />
       <div className="seg" style={{ marginBottom: 8 }}>
         {KINDS.map((k) => <button key={k.id} className={kind === k.id ? "on" : ""} onClick={() => setKind(k.id)}>{k.name}</button>)}
       </div>
-      {kind === "音效" ? <><SfxPicker /><SfxStudio /></> : <MusicLibrary key={kind} kind={kind} />}
+      {kind === "音效" ? <SfxPicker /> : <MusicLibrary key={kind} kind={kind} />}
     </div>
   );
 }

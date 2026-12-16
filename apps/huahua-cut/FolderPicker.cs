@@ -98,7 +98,18 @@ internal static class FolderPicker
                 }
             }
             uint hr = dlg.Show(owner?.Handle ?? IntPtr.Zero);
-            if (hr != 0) return new string[0]; // 取消或失败
+            if (hr == ERROR_CANCELLED) return Array.Empty<string>();
+            if (hr != 0) Marshal.ThrowExceptionForHR(unchecked((int)hr));
+            if (!multi)
+            {
+                dlg.GetResult(out IShellItem single);
+                try
+                {
+                    single.GetDisplayName(SIGDN_FILESYSPATH, out string selected);
+                    return new[] { selected };
+                }
+                finally { Marshal.ReleaseComObject(single); }
+            }
             var list = new List<string>();
             dlg.GetResults(out IShellItemArray arr);
             if (arr != null)

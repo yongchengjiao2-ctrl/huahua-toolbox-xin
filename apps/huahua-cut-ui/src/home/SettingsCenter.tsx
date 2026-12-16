@@ -47,7 +47,7 @@ export function SettingsCenter() {
         </aside>
         <div className="setc-main">
           <div className="setc-hd"><b>{TABS.find((t) => t.id === tab)?.name}</b><button className="btn ghost icon" onClick={close}><X /></button></div>
-          <div className="setc-bd">
+          <div className="setc-bd" key={tab}>
             {tab === "general" && <General />}
             {tab === "edit" && <EditPrefs />}
             {tab === "export" && <ExportPrefs />}
@@ -152,7 +152,7 @@ function EditPrefs() {
 function DirRow({ name, desc, value, fallback, onPick, onReset }: { name: string; desc?: string; value?: string; fallback?: string; onPick: () => void; onReset: () => void }) {
   return (
     <Row name={name} desc={desc}>
-      <div className="ex-dir" style={{ width: 380 }}>
+      <div className="ex-dir">
         <span title={value || fallback}>{value || fallback || "自动"}</span>
         <button className="btn" onClick={onPick}><FolderOpen /> 更改</button>
         {value && <button className="btn" onClick={onReset}>默认</button>}
@@ -266,31 +266,35 @@ function Account() {
 
 function Mcp() {
   const { info, clients, settings, saveSettings, toast } = useCut();
-  const [showTools, setShowTools] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
   if (!info) return null;
-  const { url, token } = info.mcp;
-  const exe = (info as any).exe as string | undefined;
-  const live = Object.entries(clients).filter(([, t]) => Date.now() - t < 10 * 60 * 1000);
-  const json = JSON.stringify({ mcpServers: { "huahua-cut": { type: "http", url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
-  const cc = `claude mcp add --transport http huahua-cut ${url} --header "Authorization: Bearer ${token}"`;
-  const stdio = exe ? `claude mcp add huahua-cut -- "${exe}" mcp-stdio` : "";
-  const copy = (t: string) => { native.copy(t); toast("已复制", "ok"); };
+  const exe = info.exe;
+  const live = Object.entries(clients).filter(([, t]) => now - t < 10 * 60 * 1000);
+  async function copyAgent() {
+    const config = { command: exe, args: ["mcp-stdio"], env: { HUAHUA_CUT_DATA: info!.dataDir } };
+    const prompt = [
+      "请为当前 Agent 连接本机花花剪辑。使用你支持的 MCP 注册方式，服务名 huahua-cut，传输 stdio，配置如下。",
+      JSON.stringify(config),
+      "无需读取、复制或显示令牌。若已连接，直接调用 get_editor_info 验证可用性。仅验证连接，等待我指定草稿和任务。",
+      "剪辑前读取 list_skills 和 get_skill，并询问使用单行字幕还是中英文双语字幕。多步任务请一次提交 submit_edit_plan，独立步骤不设依赖，剪辑完成后由我手动导出。",
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(prompt);
+      toast("连接说明已复制，请粘贴到本机 Agent", "ok");
+    } catch { toast("无法写入剪贴板，请允许剪贴板访问后重试", "err"); }
+  }
   return (
     <>
-      <p className="sdesc">MCP 让 Claude Code、Cursor、Codex 等 AI 编程工具直接操作花花剪辑：读时间线、导入素材、剪切、加字幕、导出。每一步都会在时间线上显示光标，可以随时撤销。</p>
+      <p className="sdesc">保持花花剪辑打开，将连接说明粘贴到本机 Agent。连接后可读取草稿、剪辑和添加字幕。成片由你手动导出。</p>
       <div className="mcp-box">
-        <div className="mcp-st"><i className={`dot ${live.length ? "" : "off"}`} />{live.length ? `${live.length} 个工具已连接` : "等待连接"}{live.map(([n]) => <span key={n} className="chip ok"><Bot size={11} /> {n}</span>)}</div>
-        <label>地址</label>
-        <code>{url}</code>
-        <label>令牌</label>
-        <code className="blur" title="点击复制" onClick={() => copy(token)}>{token}</code>
+        <div role="status" className="mcp-st"><i className={`dot ${live.length ? "" : "off"}`} />{live.length ? "连接成功 · 近 10 分钟有活动" : "等待连接或调用"}{live.map(([n]) => <span key={n} className="chip ok"><Bot size={11} /> {n}</span>)}</div>
         <div className="mcp-btns">
-          <button className="btn" onClick={() => copy(cc)}><Copy /> 复制 Claude Code 命令</button>
-          <button className="btn" onClick={() => copy(json)}><Copy /> 复制 JSON 配置</button>
-          {stdio && <button className="btn" onClick={() => copy(stdio)}><Copy /> 复制 stdio 命令</button>}
-          <button className="btn ghost" onClick={() => setShowTools(!showTools)}>{showTools ? "收起" : `${info.mcp.tools.length} 个工具`}</button>
+          <button className="btn" disabled={!exe} onClick={copyAgent}><Copy /> 复制到你的 Agent</button>
         </div>
-        {showTools && <div className="mcp-tools">{info.mcp.tools.map((t) => <span key={t} className="chip">{t}</span>)}</div>}
       </div>
       <Row name="剪辑计划" desc="编程工具提交的多步剪辑计划，是否要你在界面上点「执行」">
         <div className="seg">
@@ -298,10 +302,10 @@ function Mcp() {
           <button className={!settings.requirePlanApproval ? "on" : ""} onClick={() => saveSettings({ requirePlanApproval: false })}>自动执行</button>
         </div>
       </Row>
-      <Row name="并行光标" desc="执行计划时同时显示几个光标">
+      <Row name="并行光标" desc="独立步骤分批处理，有依赖的步骤依次执行">
         <div className="srange"><input type="range" min={1} max={16} step={1} value={settings.cursors} onChange={(e) => saveSettings({ cursors: Number(e.target.value) })} /><em>{settings.cursors}</em></div>
       </Row>
-      <Row name="执行节奏" desc="越快越省时间，越慢越容易看清每一步">
+      <Row name="执行节奏" desc="控制计划步骤的间隔。单次工具调用的等待时间由 Agent 决定">
         <div className="seg">{[1, 1.5, 2, 5].map((p) => <button key={p} className={settings.pace === p ? "on" : ""} onClick={() => saveSettings({ pace: p })}>{p}x</button>)}</div>
       </Row>
       <div className="sgroup">Skill（剪辑方法）</div>
@@ -319,7 +323,7 @@ function Storage() {
   return (
     <>
       <Row name="数据目录" desc="草稿、缓存和 AI 生成的文件都在这里">
-        <div className="ex-dir" style={{ width: 380 }}><span title={st?.dataDir}>{st?.dataDir || "…"}</span>{isHost && st && <button className="btn" onClick={() => native.openPath(st.dataDir)}><FolderOpen /> 打开</button>}</div>
+        <div className="ex-dir"><span title={st?.dataDir}>{st?.dataDir || "…"}</span>{isHost && st && <button className="btn" onClick={() => native.openPath(st.dataDir)}><FolderOpen /> 打开</button>}</div>
       </Row>
       <Row name="草稿"><span className="mono">{st ? `${st.projects} 个` : "…"}</span></Row>
       <Row name="AI 生成的素材" desc="配音、图片等，被草稿引用，不会被清理"><span className="mono">{st ? fmtBytes(st.aiBytes) : "…"}</span></Row>
@@ -342,7 +346,7 @@ function About() {
       <b>花花剪辑</b>
       <span>花花工具箱 · AI 智能剪辑</span>
       <div className="about-meta">
-        <div><span>版本</span><em>{info?.version || "—"}</em></div>
+        <div><span>版本</span><em>{info?.version || "—"} · 随花花工具箱更新</em></div>
         <div><span>FFmpeg</span><em>{info?.ffmpeg ? "就绪" : "未找到"}</em></div>
         <div><span>MCP 工具</span><em>{info?.mcp.tools.length ?? "—"}</em></div>
       </div>

@@ -80,6 +80,7 @@ function Design({ p, current, run, status, listen, generate, active }: Controls 
   const history = useCut(s => s.history);
   const clips = p.tracks.flatMap(t => t.clips || []);
   const selected = clips.filter(c => selection.includes(c.id));
+  const [includeMusic,setIncludeMusic] = useState(true);
   const [region, setRegion] = useState(false);
   const [from, setFrom] = useState("0");
   const [to, setTo] = useState("");
@@ -126,7 +127,7 @@ function Design({ p, current, run, status, listen, generate, active }: Controls 
     setConsent(false);
     setPlan(undefined);
     const result = await api.sound<Plan>(base + "auto-plan", { ...request,
-      mode: vision ? "vision" : "local", quoteId: vision ? quote?.quoteId : undefined });
+      includeMusic, mode: vision ? "vision" : "local", quoteId: vision ? quote?.quoteId : undefined });
     check();
     if (result.rev !== p.rev) throw Error("方案版本已过期");
     const events = result.events || [];
@@ -157,6 +158,8 @@ function Design({ p, current, run, status, listen, generate, active }: Controls 
         setTo(String(seconds(Math.max(...selected.map(c => c.startUs + c.durationUs)))));
       }}>取所选片段首尾（含间隔）</button>
     </>}
+    <label><input type="checkbox" checked={includeMusic} onChange={e=>{setIncludeMusic(e.target.checked);setPlan(undefined)}}/> 同时按镜头分段配乐，保留已有配乐</label>
+    <small>本地依据镜头切点、字幕动作和已有画面分析匹配音效。先预览可逐段试听和选择。</small>
     <small>{invalid ? "请检查时间线，起止点须在片内且终点大于起点" : "本地免费分析，不上传画面。自动铺轨会直接写入全部匹配，可能误配或遮盖对白，可整组撤销。"}</small>
     <div className="sfx-studio-line">
       <button className="sound-primary" disabled={!!invalid} onClick={() => run("分析匹配并铺轨中", () => analyze(true))}>本地一键铺轨</button>
@@ -185,7 +188,7 @@ function Design({ p, current, run, status, listen, generate, active }: Controls 
       </div>
     </section>}
     {plan && <>
-      <strong>{plan.events.length ? "已匹配 " + plan.events.filter(matched).length + " / " + plan.events.length + " 处" : "此范围未发现待配音效"}</strong>
+      <strong>{plan.events.length ? "已匹配 " + plan.events.filter(matched).length + " / " + plan.events.length + " 处" : "此范围没有可添加的声音"}</strong>
       {plan.warnings.map((w,i) => <small className="sound-risk" key={i}>{w}</small>)}
       {plan.events.map(e => <section key={e.eventId}>
         <strong>{seconds(e.targetUs)} 秒 · {e.query}</strong>

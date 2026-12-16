@@ -502,6 +502,8 @@ export const useCut = create<State>((set, get) => ({
         const name = ev.data?.name || "MCP";
         set({ clients: { ...st.clients, [name]: Date.now() } });
         st.toast(`${name} 已连接`, "ok");
+        if (!st.clients[name] || Date.now()-st.clients[name]>600000)
+          window.dispatchEvent(new CustomEvent("cut-method",{detail:name}));
         return;
       }
       case "mcp.call": {
@@ -572,21 +574,24 @@ export const useCut = create<State>((set, get) => ({
         set({ plans: [plan, ...rest], agentOpen: plan.status === "pending" ? true : st.agentOpen });
         if (plan.status === "done" && before?.status !== "done") {
           st.toast(`「${plan.title}」完成`, "ok");
-          window.setTimeout(() => set({ cursors: {} }), 1400);
         }
         // 计划结束时撤销栈多了一项（或撤销 / 重做改了它的状态）：刷新历史，「撤销这一轮」按钮才对得上
         const ended = ["done", "failed", "stopped"].includes(plan.status);
+        if (ended) window.setTimeout(() => {
+          set({ cursors: Object.fromEntries(Object.entries(get().cursors).filter(([k]) => !k.startsWith(`agent:${plan.id}:`))) });
+        }, 850);
         if (ended && (before?.status !== plan.status || before?.undone !== plan.undone)) get().reloadProject();
         return;
       }
       case "plan.step": {
+        if (!cur || ev.projectId !== cur.id) return;
         const d = ev.data as { planId: string; index: number; status: string; cursor: number; color: string; op?: Op; label?: string };
         const plan = st.plans.find((p) => p.id === d.planId);
         if (plan) {
           const steps = plan.steps.map((s, i) => (i === d.index ? { ...s, status: d.status as any, cursor: d.cursor } : s));
           set({ plans: st.plans.map((p) => (p.id === plan.id ? { ...p, steps } : p)) });
         }
-        const key = `agent:${d.cursor}`;
+        const key = `agent:${d.planId}:${d.cursor}`;
         const prev = get().cursors[key];
         if (d.status === "running" && d.op) {
           const tgt = opTarget(get().project, d.op);
@@ -599,18 +604,25 @@ export const useCut = create<State>((set, get) => ({
       case "project.changed": {
         if (!cur || ev.projectId !== cur.id) return;
         if (ev.actor && ev.actor.kind === "mcp") {
-          // 外部编程工具的修改：显示一个带工具名的光标
-          const r = ev.results?.[0];
-          const key = `mcp:${ev.actor.name}`;
-          const color = CURSOR_COLORS[(Object.keys(st.clients).indexOf(ev.actor.name || "") + 2) % CURSOR_COLORS.length];
-          set({ cursors: { ...st.cursors, [key]: { key, color, label: ev.label || "", who: ev.actor.name || "MCP", trackId: r?.trackId, atUs: r?.atUs ?? st.playheadUs, state: "acting", ts: Date.now() } } });
-          window.setTimeout(() => {
-            const c = get().cursors[key];
-            if (c && Date.now() - c.ts > 2400) {
+          const count = Math.max(1, st.settings.cursors);
+          const cursors = { ...st.cursors };
+          const name = ev.actor.name || "MCP";
+          const prefix = "mcp:" + name + ":";
+          const results = ev.results?.length ? ev.results.slice(0, count) : [undefined];
+          for (const r of results) {
+            const slots = Array.from({ length: count }, (_, i) => i);
+            const slot = slots.sort((a,b) => (cursors[prefix+a]?.ts ?? 0) - (cursors[prefix+b]?.ts ?? 0))[0];
+            const key = prefix + slot;
+            const color = CURSOR_COLORS[(slot + 2) % CURSOR_COLORS.length];
+            const cursor: LiveCursor = { key, color, label: ev.label || "", who: name, trackId: r?.trackId, atUs: r?.atUs ?? st.playheadUs, state: "acting", ts: Date.now() };
+            cursors[key] = cursor;
+            window.setTimeout(() => {
+              if (get().cursors[key] !== cursor) return;
               const { [key]: _, ...rest } = get().cursors;
               set({ cursors: rest });
-            }
-          }, 2600);
+            }, 1100);
+          }
+          set({ cursors });
         }
         if (ev.actor?.kind === "ui" && ev.rev === cur.rev) return; // 自己刚改的，已经是最新
         window.clearTimeout(reloadTimer);

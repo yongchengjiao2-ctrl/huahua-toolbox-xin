@@ -1,3 +1,4 @@
+import { MethodPrompt } from "@/editor/AgentPanel";
 import { ConfirmHost } from "@/fx/confirm";
 import { useCallback, useEffect, useState } from "react";
 import { Aurora, Toasts } from "@/fx/fx";
@@ -56,6 +57,7 @@ export function App() {
       {settingsTab && <SettingsCenter />}
       <Toasts />
       <ConfirmHost />
+      <MethodPrompt />
       {splash && <BootSplash ready={ready} onDone={hideSplash} />}
     </div>
   );

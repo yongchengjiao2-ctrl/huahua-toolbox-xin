@@ -23,18 +23,43 @@ description: 什么时候用这个 Skill（一句话，编程工具据此判断�
 2. ……
 `;
 
-// 用户自己的 Skill：编程工具通过 MCP 的 list_skills / get_skill 读取。内置 Skill 不在这里列出。
+const presetName = (name:string) => ({"manju-single":"漫剧 · 单行字幕","manju-bilingual":"漫剧 · 中英双语"} as Record<string,string>)[name] || name;
+export function MethodPrompt(){
+ const [client,setClient]=useState("");
+ const [options,setOptions]=useState<SkillInfo[]>([]);
+ const save=useCut(s=>s.saveSettings);
+ const active=useCut(s=>s.settings.editingSkill);
+ useEffect(()=>{
+   const connect=(e:Event)=>{
+     setClient((e as CustomEvent<string>).detail);
+     api.skills().then(x=>setOptions(x.skills)).catch(()=>setOptions([]));
+   };
+   window.addEventListener("cut-method",connect);
+   return ()=>window.removeEventListener("cut-method",connect)
+ },[]);
+ if(!client)return null;
+ return <div className="modal-mask" style={{zIndex:130}}><div className="modal method-prompt" role="dialog" aria-label="选择字幕方案">
+ <div className="hd">本次剪辑需要哪种字幕？</div>
+ <div className="bd"><p>{client} 已连接 · 选择后 Agent 可读取剪辑方法</p>
+ {options.map(m=><button key={m.name} className="btn" onClick={async()=>{try{await save({editingSkill:m.name});setClient("");useCut.getState().toast("已选择 "+presetName(m.name),"ok")}catch{useCut.getState().toast("保存失败","err")}}}>{presetName(m.name)}{active===m.name?" · 上次选择":""}</button>)}</div>
+ <div className="ft"><button className="btn" onClick={()=>{setClient("");useCut.getState().openSettings("mcp")}}>管理 Skill</button><button className="btn" onClick={()=>setClient("")}>稍后选择</button></div>
+ </div></div>
+}
 export function SkillsCard() {
   const toast = useCut((s) => s.toast);
+  const active=useCut(s=>s.settings.editingSkill);
+  const save=useCut(s=>s.saveSettings);
+  const [original,setOriginal]=useState("");
   const [list, setList] = useState<SkillInfo[]>([]);
   const [draft, setDraft] = useState<string | null>(null);
   const load = () => api.skills().then((r) => setList(r.skills)).catch(() => {});
   useEffect(() => { load(); }, []);
-  const add = async (body: { path?: string; content?: string }) => {
+  const add = async (body: { path?: string; content?: string },update=false) => {
     try {
-      const s = await api.skillAdd(body);
-      toast(`已添加 Skill · ${s.name}`, "ok");
+      const s = update ? await api.skillUpdate(original,body.content!) : await api.skillAdd(body);
+      toast(`已保存 Skill · ${s.name}`, "ok");
       setDraft(null);
+      await save({editingSkill:s.name});
       load();
     } catch (e: any) {
       toast(e.message || String(e), "err");
@@ -47,6 +72,7 @@ export function SkillsCard() {
   const remove = async (name: string) => {
     if (!(await ask({ title: `删除 Skill「${name}」？`, ok: "删除", danger: true }))) return;
     await api.skillRemove(name).catch((e) => toast(e.message, "err"));
+    if(active===name) await save({editingSkill:""});
     load();
   };
   return (
@@ -55,23 +81,26 @@ export function SkillsCard() {
         <BookOpen size={15} color="#ffb547" /> 我的 Skill
         <div style={{ flex: 1 }} />
         <button className="btn ghost icon" title="导入文件夹（含 SKILL.md）" onClick={importFolder}><FolderPlus /></button>
-        <button className="btn ghost icon" title="新建" onClick={() => setDraft(draft === null ? SKILL_TEMPLATE : null)}><Plus /></button>
+        <button className="btn ghost icon" title="新建" onClick={() => {setOriginal("");setDraft(SKILL_TEMPLATE)}}><Plus /></button>
       </div>
       {draft !== null && (
         <div className="draft">
-          <textarea value={draft} spellCheck={false} onChange={(e) => setDraft(e.target.value)} />
+          <p className="sdesc">{original?"内置方法可另存副本，请为副本填写新的 name。本地方法可直接保存修改。":"填写唯一的 name、说明和剪辑步骤，保存到本机。"}</p>
+          <textarea aria-label="Skill 全文" value={draft} spellCheck={false} onChange={(e) => setDraft(e.target.value)} />
           <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
             <button className="btn ghost" style={{ height: 26 }} onClick={() => setDraft(null)}>取消</button>
-            <button className="btn btn-glow" style={{ height: 26 }} onClick={() => add({ content: draft })}><Check size={12} /> 保存</button>
+            {list.some(m=>m.name===original&&m.source==="user")&&<button className="btn" onClick={()=>add({content:draft},true)}>保存修改</button>}
+            <button className="btn btn-glow" style={{ height: 26 }} onClick={() => add({ content: draft })}><Check size={12} /> {original?"另存到本机":"保存到本机"}</button>
           </div>
         </div>
       )}
       {list.length === 0 && draft === null && <div className="empty">导入或新建自己的剪辑方法，连接 MCP 的编程工具即可使用</div>}
       {list.map((s) => (
-        <div key={s.name} className="row" title={s.description}>
-          <b>{s.name}</b>
-          <span>{s.description}</span>
-          <button className="btn ghost icon" title="删除" onClick={() => remove(s.name)}><Trash2 /></button>
+        <div key={s.name} className="method-row">
+          <div><b>{presetName(s.name)}</b><small>{s.source==="builtin"?"内置":"本地"} · {s.description}</small></div>
+          <button className="btn" onClick={async()=>{try{const {content}=await api.skillText(s.name);setOriginal(s.name);setDraft(content);requestAnimationFrame(()=>document.querySelector(".skillcard textarea")?.scrollIntoView({block:"center"}))}catch{toast("读取失败","err")}}}>查看与编辑</button>
+          <button className={active===s.name?"btn btn-glow":"btn"} onClick={()=>save({editingSkill:s.name})}>{active===s.name?"已选用":"选用"}</button>
+          {s.source==="user"&&<button className="btn ghost icon" title="删除" onClick={() => remove(s.name)}><Trash2 /></button>}
         </div>
       ))}
     </div>

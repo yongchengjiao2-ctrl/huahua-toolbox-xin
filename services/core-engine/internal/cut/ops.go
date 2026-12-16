@@ -31,7 +31,7 @@ var ErrUnknownOp = errors.New("未知操作")
 // OpTypes 列出所有可用操作（供 MCP 和文档使用）。
 var OpTypes = []string{
 	"add_track", "set_track", "add_clip", "add_text", "add_solid", "set_captions",
-	"move_clip", "trim_clip", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
+	"move_clip", "trim_clip", "detach_audio", "split_clip", "delete_clips", "duplicate_clip", "freeze_frame",
 	"set_clip", "set_project", "add_marker", "delete_markers", "add_keyframe", "delete_keyframes", "replace_clip",
 	"place_sfx", "paste_clips", "create_folder", "rename_folder", "delete_folder", "move_media",
 }
@@ -118,6 +118,8 @@ func Apply(p *Project, op Op) (*OpResult, error) {
 		return opMoveClip(p, op.Args)
 	case "trim_clip":
 		return opTrimClip(p, op.Args)
+	case "detach_audio":
+		return opDetachAudio(p, op.Args)
 	case "split_clip":
 		return opSplitClip(p, op.Args)
 	case "delete_clips":

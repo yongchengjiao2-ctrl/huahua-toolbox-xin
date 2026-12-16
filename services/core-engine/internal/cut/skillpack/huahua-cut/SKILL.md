@@ -1,6 +1,6 @@
 ---
 name: huahua-cut
-description: 花花剪辑（HuahuaCut）整体剪辑 Skill。通过花花剪辑 MCP 直接在用户打开的草稿里剪辑：自动切点 / 去空白开头、识别字幕与字幕制作、文稿匹配字幕、配音、音频整理（音量、淡入淡出、去静音、响度）、导出成片与成片质检。只要用户提到花花剪辑、草稿、时间线、剪片、字幕、配音、音频、导出、质检，或连接了 huahua-cut MCP，就用这个 Skill。
+description: 花花剪辑（HuahuaCut）整体剪辑 Skill。通过花花剪辑 MCP 直接在用户打开的草稿里剪辑：自动切点 / 去空白开头、识别字幕与字幕制作、文稿匹配字幕、配音、音频整理（音量、淡入淡出、去静音、响度）、草稿检查与成片质检。只要用户提到花花剪辑、草稿、时间线、剪片、字幕、配音、音频、导出、质检，或连接了 huahua-cut MCP，就用这个 Skill。
 ---
 
 # 花花剪辑 · 整体剪辑 Skill
@@ -53,8 +53,8 @@ timelineUs = c.startUs + (t*1e6 - c.inUs) / c.speed      仅当 c.inUs ≤ t*1e6
 | 按文稿出字幕 / 字幕有错别字，按稿子改 | 字幕制作 + 文稿匹配 |
 | 配音 / 把文案读出来 | 配音 |
 | 声音太小 / 忽大忽小 / 去掉停顿 / 接缝有爆音 / 压低背景音乐 | 音频整理 |
-| 导出 / 出片 / 检查成片 | 导出 + 成片质检 |
-| 「帮我剪好发出去」 | 自动切点 → 音频整理 → 字幕制作 → 导出 → 成片质检 |
+| 导出 / 出片 / 检查成片 | 用户手动导出后质检 |
+| 「帮我剪好发出去」 | 自动切点 → 音频整理 → 字幕制作 → 用户手动导出后 → 成片质检 |
 
 ## 模块一：自动切点（`modules/auto-cut/SKILL.md`）
 
@@ -98,19 +98,6 @@ python huahua/align.py --words words.json --script script.txt --offset-us <start
 - 背景音乐避让人声：花花剪辑没有自动闪避，按字幕 / 对白区间把音乐片段切开，人声段落 `volume` 降到 0.2–0.35，两端加淡变。
 - 只在真的测过时才报响度数值。
 
-## 模块四：导出与成片质检（`modules/render-qc/SKILL.md`）
+## 模块四 · 交付检查
 
-1. 先在时间线上看：开头、接缝、字幕、结尾（`get_frame` 取素材画面）。
-2. `export_video {format:"mp4", resolution, fps, quality, codec}` → `get_export_status {exportId, waitMs:120000}` 直到 `done`，拿 `output` 路径。
-3. `node modules/render-qc/scripts/verify-render.mjs --input "<output>" --profile <shorts|landscape|square> --write-report`；横竖屏不符时用 `--size` / `--fps` 覆盖成草稿实际值。
-4. `node modules/render-qc/scripts/proof-sheet.mjs --inputs "<output>" --frames 6 --out proof.png`（需要 sharp：在 `dir` 目录执行一次 `npm install`）。把样张给用户看。
-5. 检查不过：开头黑屏回模块一去开头；响度 / 峰值回模块三；改完重新导出。
-6. 只有用户亲口说「可以 / 通过 / 发吧」才算通过；不要自己替用户批准。
-7. 用户要「在剪映里继续改」：`export_video {format:"jianying", copyMedia?}`，`output` 是剪映草稿文件夹（默认写进剪映草稿目录）。把结果里的 `warnings`（剪映没有对应的特效、文字动画等）原样告诉用户。
-
-## 规则
-
-- 先看后改：动刀前把计划（切点、删哪段、字幕条数）讲清楚；大改用 `submit_edit_plan` 让用户确认。
-- 所有修改都进草稿，用户可撤销；不要覆盖或删除用户的素材文件。
-- 临时文件放系统临时目录或草稿旁的 `.huahua-agent/`，不要散落在素材目录。
-- 依赖：ffmpeg / ffprobe（花花剪辑自带：`get_editor_info` 返回 `ffmpegPath` / `ffprobePath`，系统里找不到时把它们设为环境变量 `FFMPEG_PATH` / `FFPROBE_PATH`，`voiceover_timeline.py` 用 `--ffprobe`）、Node 18+、Python 3（字幕识别需 faster-whisper）。
+只保存草稿，等待用户手动选择导出格式和位置，不代为渲染。用户已有成片并要求检查时用 modules/render-qc/SKILL.md 对已有文件检查黑帧、冻结、响度及分辨率。

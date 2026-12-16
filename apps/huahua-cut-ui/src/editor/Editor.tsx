@@ -61,6 +61,12 @@ export function Editor() {
     })),
   );
   const p = s.project!;
+  const [viewport,resize]=useState(()=>({w:window.innerWidth,h:window.innerHeight}));
+  useEffect(()=>{
+    const measure=()=>resize({w:innerWidth,h:innerHeight});
+    window.addEventListener("resize",measure);
+    return ()=>window.removeEventListener("resize",measure);
+  },[]);
   const [libW, setLibW] = useStoredSize("cut-lib-w", 300);
   const [inspW, setInspW] = useStoredSize("cut-insp-w", 300);
   const [tlH, setTlH] = useStoredSize("cut-tl-h", 300);
@@ -73,6 +79,7 @@ export function Editor() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if(document.querySelector(".modal-mask"))return;
       const el = e.target as HTMLElement;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
       const st = useCut.getState();
@@ -138,11 +145,16 @@ export function Editor() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const overlay=s.agentOpen && viewport.w<1180;
+  const chat=s.agentOpen&&!overlay?Math.min(340,Math.round(viewport.w*.235)):0;
+  const budget=Math.max(330,viewport.w-chat-72-Math.min(340,Math.max(205,viewport.w*.235)));
+  const scale=Math.min(1,budget/(libW+inspW));
+  const widthA=Math.max(Math.min(220,budget*.5),Math.min(budget-175,Math.floor(libW*scale)));
   const style = {
-    "--lib-w": `${libW}px`,
-    "--insp-w": `${inspW}px`,
-    "--tl-h": `${tlH}px`,
-    "--agent-w": s.agentOpen ? "340px" : "0px",
+    "--lib-w": `${widthA}px`,
+    "--insp-w": `${Math.min(budget-widthA,Math.floor(inspW*scale))}px`,
+    "--tl-h": `${Math.round(Math.min(tlH,viewport.h*.49))}px`,
+    "--agent-w": `${chat}px`,
   } as React.CSSProperties;
 
   return (
@@ -182,7 +194,7 @@ export function Editor() {
         />
       </TitleBar>
 
-      <div className="upper">
+      <div className={overlay?"upper agent-overlay":"upper"}>
         <Rail />
         <Library />
         <Splitter dir="v" onDrag={(d) => setLibW(Math.min(560, Math.max(220, libW + d)))} />

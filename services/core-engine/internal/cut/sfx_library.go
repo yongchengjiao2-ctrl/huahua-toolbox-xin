@@ -24,9 +24,9 @@ type sfxNote struct {
 // filenames to an external service for autocomplete.
 var soundNames = [][]string{
 	{"关门", "重关", "摔门", "门砰", "door slam", "door_close", "doorclose"},
-	{"开门", "推门", "door open", "door_open", "dooropen"},
+	{"开门", "推门", "door open", "door_open", "dooropen", "opens the door", "open the door", "opened the door"},
 	{"木门", "wooden door", "wood_door", "wooddoor"},
-	{"脚步", "走路", "跑步", "足音", "footstep", "walking", "foot_step"},
+	{"脚步", "走路", "跑步", "足音", "footstep", "walking", "foot_step", "running", "walks away", "walks in", "steps forward"},
 	{"转场", "呼啸", "掠过", "嗖", "whoosh", "swoosh"},
 	{"雨声", "下雨", "暴雨", "雨滴", "rain"},
 	{"雷声", "打雷", "雷鸣", "thunder"},
@@ -43,6 +43,12 @@ var soundNames = [][]string{
 	{"掌声", "鼓掌", "applause"},
 	{"布料", "衣物", "衣服摩擦", "cloth"},
 	{"笑声", "大笑", "laugh"},
+	{"打斗", "出拳", "拳击", "击打", "挥拳", "打架", "踢击", "punch", "fight", "kick"},
+	{"刀剑", "拔剑", "挥剑", "挥刀", "拔刀", "剑鸣", "sword"},
+	{"撞击", "碰撞", "摔倒", "撞墙", "重击", "冲击", "impact", "crash"},
+	{"碎裂", "破碎", "碎裂声", "摔碎", "shatter"},
+	{"呼吸", "喘息", "喘气", "急促呼吸", "breathing", "gasp"},
+	{"闪现", "瞬移", "魔法", "能量", "施法", "magic"},
 }
 
 func containsSound(text string, group []string) bool {

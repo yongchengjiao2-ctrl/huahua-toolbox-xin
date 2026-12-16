@@ -39,7 +39,10 @@ func ffmpegStderr(ctx context.Context, e *Engine, args ...string) (string, error
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
-	if err != nil && len(out) == 0 {
+	if err != nil {
+		if len(out) > 0 {
+			return "", fmt.Errorf("FFmpeg 分析失败 %w · %.280s", err, out)
+		}
 		return "", err
 	}
 	return string(out), nil
@@ -48,7 +51,7 @@ func ffmpegStderr(ctx context.Context, e *Engine, args ...string) (string, error
 var (
 	reSilStart = regexp.MustCompile(`silence_start:\s*(-?[\d.]+)`)
 	reSilEnd   = regexp.MustCompile(`silence_end:\s*([\d.]+)`)
-	reShowPTS  = regexp.MustCompile(`pts_time:([\d.]+)`)
+	reShowPTS  = regexp.MustCompile(`pts_time:\s*([\d.]+)`)
 )
 
 func secUs(s string) int64 {
@@ -177,56 +180,58 @@ func runAutocut(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, 
 }
 
 func runScenes(e *Engine, t *AITask, progress func(float64)) (json.RawMessage, error) {
-	in, _ := decode[clipInput](t.Input)
+	in, err := decode[clipInput](t.Input)
+	if err != nil && len(t.Input) > 0 {
+		return nil, err
+	}
 	if in.Threshold <= 0 {
-		in.Threshold = 0.35
+		in.Threshold = 0.25
+	}
+	if in.Threshold > 1 {
+		return nil, errors.New("镜头变化阈值不能大于 1")
 	}
 	p, err := e.GetProject(t.ProjectID)
 	if err != nil {
 		return nil, err
 	}
-	clips := targetClips(p, in.ClipIDs)
-	mainID := ""
-	if mt := p.MainTrack(); mt != nil {
-		mainID = mt.ID
+	clips := editableVideos(p, in.ClipIDs)
+	if len(clips) == 0 {
+		return nil, errors.New("没有可分割的视频，请选中视频并解锁对应轨道")
 	}
 	var steps []*PlanStep
 	for ci, c := range clips {
 		m := p.FindMedia(c.MediaID)
-		if m == nil || m.Kind != "video" {
-			continue
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		log, err := ffmpegStderr(ctx, e, "-hide_banner", "-nostats", "-ss", fmt.Sprintf("%.3f", float64(c.InUs)/1e6), "-t", fmt.Sprintf("%.3f", float64(sourceSpan(c))/1e6),
-			"-i", m.Path, "-an", "-vf", fmt.Sprintf("scale=320:-2,select='gt(scene,%.2f)',showinfo", in.Threshold), "-f", "null", "-")
+		log, err := ffmpegStderr(ctx, e, "-hide_banner", "-nostats", "-ss", fmt.Sprintf("%.6f", float64(c.InUs)/1e6), "-t", fmt.Sprintf("%.6f", float64(sourceSpan(c))/1e6), "-i", m.Path, "-an", "-vf", fmt.Sprintf("scale=320:-2,format=rgb24,select='gt(scene,%.4f)',showinfo", in.Threshold), "-f", "null", "-")
 		cancel()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("分析 %s 失败: %w", m.Name, err)
 		}
-		trackID := mainID
-		if tr, _, _ := p.FindClip(c.ID); tr != nil {
-			trackID = tr.ID
-		}
+		var cuts []int64
 		for _, mt := range reShowPTS.FindAllStringSubmatch(log, -1) {
-			// showinfo 报的是新镜头第一帧在素材里的时间：换算到时间线后就在这一帧切开，
-			// 不再对齐到草稿帧格（片段起点不在帧格上时会差一帧）
-			at := toTimeline(c, c.InUs+secUs(mt[1]))
-			if at-c.StartUs < 300_000 || c.EndUs()-at < 300_000 {
+			at := scenePosition(c, secUs(mt[1]))
+			if at-c.StartUs >= 200_000 && c.EndUs()-at >= 200_000 {
+				cuts = append(cuts, at)
+			}
+		}
+		sort.Slice(cuts, func(i, j int) bool { return cuts[i] > cuts[j] })
+		prev := -1
+		last := c.EndUs()
+		for _, at := range cuts {
+			if last-at < 200_000 {
 				continue
 			}
-			// 切点互不影响位置，可多光标并行
-			steps = append(steps, &PlanStep{Label: "镜头切点 " + fmtTC(at), Group: "镜头", Op: mustOp("split_clip", map[string]any{"atUs": at, "trackId": trackID})})
+			st := &PlanStep{Label: "镜头切点 " + fmtTC(at), Group: "镜头", Op: mustOp("split_clip", map[string]any{"clipId": c.ID, "atUs": at})}
+			if prev >= 0 {
+				st.DependsOn = []int{prev}
+			}
+			steps = append(steps, st)
+			prev = len(steps) - 1
+			last = at
 		}
 		progress(float64(ci+1) / float64(len(clips)))
 	}
-	if len(steps) == 0 {
-		return json.Marshal(map[string]any{"message": "没有检测到镜头切换"})
-	}
-	plan, err := e.SubmitPlan(t.ProjectID, "花花镜头分割", fmt.Sprintf("按镜头切成 %d 段", len(steps)+1), "", steps)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(map[string]any{"planId": plan.ID, "cuts": len(steps)})
+	return submitSceneCuts(e, p, clips, steps, "花花镜头分割")
 }
 
 func mustOp(typ string, args any) Op {

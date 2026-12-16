@@ -18,7 +18,7 @@ import (
 	"unicode"
 )
 
-// 内置 Skill 随引擎分发（不出现在安装目录、不在界面公开列出），编程工具通过 MCP 的
+// 内置 Skill 随引擎分发，编程工具通过 MCP 的
 // list_skills / get_skill 按需读取；用时解压到数据目录的隐藏文件夹，脚本可直接运行。
 // 以后云端后台下发的内置 Skill 同样放进 skills/.builtin/cloud/<name>，规则相同。
 // 用户自己的 Skill 放在 skills/user/<name>，界面可增删，编程工具同样可用。
@@ -261,6 +261,9 @@ func (s *Skills) ImportDir(src string) (*SkillInfo, error) {
 		return nil, err
 	}
 	dst := filepath.Join(s.userDir(), name)
+	if _, statErr := os.Stat(dst); !os.IsNotExist(statErr) {
+		return nil, errors.New("此 Skill 已存在，请更改 name 或编辑本地版本")
+	}
 	tmp := dst + ".importing"
 	_ = os.RemoveAll(tmp)
 	err = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
@@ -281,7 +284,6 @@ func (s *Skills) ImportDir(src string) (*SkillInfo, error) {
 		return copyFile(p, out)
 	})
 	if err == nil {
-		_ = os.RemoveAll(dst)
 		err = os.Rename(tmp, dst)
 	}
 	if err != nil {
@@ -291,7 +293,7 @@ func (s *Skills) ImportDir(src string) (*SkillInfo, error) {
 	return &SkillInfo{Name: name, Description: desc, Source: SkillUser}, nil
 }
 
-// Create 用一段 SKILL.md 文本新建（或覆盖）用户 Skill。
+// Create 用一段 SKILL.md 文本新建用户 Skill。
 func (s *Skills) Create(content string) (*SkillInfo, error) {
 	if len(content) > maxSkillRead {
 		return nil, errors.New("SKILL.md 过长")
@@ -305,10 +307,42 @@ func (s *Skills) Create(content string) (*SkillInfo, error) {
 		return nil, err
 	}
 	dir := filepath.Join(s.userDir(), name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		if os.IsExist(err) {
+			return nil, errors.New("已存在同名 Skill，请修改 name 后另存")
+		}
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(content), 0o644); err != nil {
+		_ = os.Remove(dir)
+		return nil, err
+	}
+	return &SkillInfo{Name: name, Description: desc, Source: SkillUser}, nil
+}
+
+func (s *Skills) Update(name, content string) (*SkillInfo, error) {
+	dir, source, err := s.find(name)
+	if err != nil || source != SkillUser {
+		return nil, errors.New("内置方法请另存副本")
+	}
+	n, desc := parseSkillMeta(content)
+	if n == "" || skillSlug(n, "") != name || desc == "" || len(content) > maxSkillRead {
+		return nil, errors.New("请保留原 name 与有效 description，修改名称时请另存")
+	}
+	tmp, err := os.CreateTemp(dir, ".skill-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.WriteString(content)
+	closeErr := tmp.Close()
+	if err != nil {
+		return nil, err
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	if err = os.Rename(tmp.Name(), filepath.Join(dir, "SKILL.md")); err != nil {
 		return nil, err
 	}
 	return &SkillInfo{Name: name, Description: desc, Source: SkillUser}, nil
@@ -442,4 +476,27 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	return out.Close()
+}
+
+// Methods hides the shared script bundle while leaving it available through get_skill.
+func (s *Skills) Methods() []SkillInfo {
+	list := s.List(true)
+	out := list[:0]
+	for _, v := range list {
+		if v.Name != "huahua-cut" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+func (e *Engine) EditingMethod() string {
+	n := e.GetSettings().EditingSkill
+	if n != "" {
+		for _, v := range e.Skills.Methods() {
+			if v.Name == n {
+				return n
+			}
+		}
+	}
+	return ""
 }

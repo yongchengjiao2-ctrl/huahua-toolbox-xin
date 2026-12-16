@@ -83,7 +83,7 @@ export interface ChatState {
   projectId: string; messages: ChatMsg[]; busy: boolean; stage?: string; cost: number; service?: AIService; loggedIn: boolean;
 }
 export interface Settings {
-  requirePlanApproval: boolean; cursors: number; pace: number; exportDir?: string; jianyingDir?: string;
+  editingSkill?: string; requirePlanApproval: boolean; cursors: number; pace: number; exportDir?: string; jianyingDir?: string;
   /** 图片放进时间线的默认时长 */
   imageDurUs?: number;
   /** 默认转场时长 */
@@ -167,7 +167,7 @@ export interface CloudState { url: string; loggedIn: boolean; user?: CloudUser; 
 export interface EngineEvent {
   type: string; projectId?: string; rev?: number; actor?: Actor; label?: string; ops?: Op[]; results?: OpResult[]; data?: any; at: number;
 }
-export interface EngineInfo { app: string; version: string; ffmpeg: boolean; mcp: { url: string; token: string; tools: string[] }; activeProjectId: string; settings: Settings; dataDir: string; defaultMediaDir?: string }
+export interface EngineInfo { exe?: string; app: string; version: string; ffmpeg: boolean; mcp: { url: string; token: string; tools: string[] }; activeProjectId: string; settings: Settings; dataDir: string; defaultMediaDir?: string }
 
 /* ---------- 素材分析 / 分镜表（AI 粗剪） ---------- */
 export interface Shot { inUs: number; outUs: number; desc?: string; tags?: string[] }

@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -84,6 +83,10 @@ func (e *Engine) submitPlan(projectID, source, title, summary string, steps []*P
 	}
 	refs := map[string]int{}
 	for i, s := range steps {
+		if s == nil {
+			e.mu.Unlock()
+			return nil, fmt.Errorf("第 %d 步为空", i+1)
+		}
 		s.Status = "waiting"
 		if s.Op.Type == "" {
 			e.mu.Unlock()
@@ -107,7 +110,9 @@ func (e *Engine) submitPlan(projectID, source, title, summary string, steps []*P
 		}
 		// 引用了前面步骤的 $ref，自动加依赖
 		for name, idx := range refs {
-			if bytes.Contains(s.Op.Args, []byte(`"$`+name)) && !containsInt(s.DependsOn, idx) {
+			if (bytes.Contains(s.Op.Args, []byte(`"$`+name+`"`)) ||
+				bytes.Contains(s.Op.Args, []byte(`"$`+name+`#`)) ||
+				bytes.Contains(s.Op.Args, []byte(`"$`+name+`.track"`))) && !containsInt(s.DependsOn, idx) {
 				s.DependsOn = append(s.DependsOn, idx)
 			}
 		}
@@ -228,23 +233,26 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 		e.publishPlan(id, p.ProjectID)
 		return errors.New(p.Error)
 	}
-	if e.planBusy[p.ProjectID] != "" {
-		p.Status = "queued" // 前一个计划还在执行，等它完成再开始
+	previous := e.planRun[p.ProjectID]
+	if previous != nil {
+		p.Status = "queued"
+	} else {
+		e.planBusy[p.ProjectID] = id
 	}
-	run := e.planRun[p.ProjectID]
-	if run == nil {
-		run = &sync.Mutex{}
-		e.planRun[p.ProjectID] = run
-	}
+	finished := make(chan struct{})
+	e.planRun[p.ProjectID] = finished
 	e.mu.Unlock()
 	e.publishPlan(id, p.ProjectID)
 	go func() {
-		run.Lock() // 同一草稿的计划依次执行：撤销快照才不会互相覆盖
-		defer run.Unlock()
+		if previous != nil {
+			<-previous
+		}
+		defer close(finished)
 		e.mu.Lock()
 		proj, ok := e.projects[p.ProjectID]
 		if !ok {
 			p.Status, p.Error = "failed", "草稿已删除"
+			e.releasePlanLocked(p, finished)
 			e.mu.Unlock()
 			e.publishPlan(id, p.ProjectID)
 			return
@@ -256,26 +264,39 @@ func (e *Engine) ApprovePlan(id string, cursors int, pace float64) error {
 		before := snapshot(proj)
 		e.mu.Unlock()
 		e.publishPlan(id, p.ProjectID)
-		e.runPlan(id, before)
-		e.mu.Lock()
-		if e.planBusy[p.ProjectID] == id {
-			delete(e.planBusy, p.ProjectID)
-		}
-		e.mu.Unlock()
+		e.runPlan(id, before, finished)
 	}()
 	return nil
 }
 
-func (e *Engine) runPlan(id string, before []byte) {
+func (e *Engine) releasePlanLocked(p *EditPlan, finished chan struct{}) {
+	if e.planRun[p.ProjectID] == finished {
+		delete(e.planRun, p.ProjectID)
+		delete(e.planBusy, p.ProjectID)
+	}
+}
+func (e *Engine) runPlan(id string, before []byte, finished chan struct{}) {
 	e.mu.Lock()
 	plan := e.plans[id]
 	steps := plan.Steps
 	cursors, pace, projectID := plan.Cursors, plan.Pace, plan.ProjectID
 	e.mu.Unlock()
 
-	stepDelay := time.Duration(float64(900*time.Millisecond) / pace)
+	// Show all independent cursor targets together. Commit in request order to
+	// avoid races between magnetic appends. Never sleep per individual cursor.
+	if cursors < 1 {
+		cursors = 1
+	}
+	if pace <= 0 {
+		pace = 1
+	}
+	stepDelay := time.Duration(float64(140*time.Millisecond) / pace)
+	// Bound artificial animation time even for long chains of dependent steps.
+	if limit := 3 * time.Second / time.Duration(len(steps)); stepDelay > limit {
+		stepDelay = limit
+	}
 	refIDs := map[string]*OpResult{}
-	var refMu sync.Mutex
+
 	done := make([]bool, len(steps))
 	failed := make([]bool, len(steps))
 	applied := 0
@@ -308,40 +329,42 @@ func (e *Engine) runPlan(id string, before []byte) {
 		if len(wave) == 0 {
 			break
 		}
-		sem := make(chan struct{}, cursors)
-		var wg sync.WaitGroup
-		for n, idx := range wave {
-			wg.Add(1)
-			sem <- struct{}{}
-			cursor := n % cursors
-			go func(idx, cursor int) {
-				defer wg.Done()
-				defer func() { <-sem }()
+		for start := 0; start < len(wave); start += cursors {
+			batch := wave[start:min(start+cursors, len(wave))]
+			if !e.planGate(id) {
+				for _, idx := range wave[start:] {
+					failed[idx] = true
+					e.setStep(id, idx, func(st *PlanStep) { st.Status = "skipped"; st.Error = "已停止" })
+				}
+				break
+			}
+			ops := make([]Op, len(batch))
+			for cursor, idx := range batch {
+				ops[cursor] = resolveRefs(steps[idx].Op, refIDs)
+				e.setStep(id, idx, func(st *PlanStep) { st.Status = "running"; st.Cursor = cursor })
+				e.Hub.Publish(Event{Type: "plan.step", ProjectID: projectID, Data: map[string]any{"planId": id, "index": idx, "status": "running", "cursor": cursor, "color": CursorColor(cursor), "op": ops[cursor], "label": steps[idx].Label}})
+			}
+			time.Sleep(stepDelay)
+			for cursor, idx := range batch {
 				if !e.planGate(id) {
 					failed[idx] = true
 					e.setStep(id, idx, func(st *PlanStep) { st.Status = "skipped"; st.Error = "已停止" })
-					return
+					continue
 				}
-				e.setStep(id, idx, func(st *PlanStep) { st.Status = "running"; st.Cursor = cursor })
-				e.Hub.Publish(Event{Type: "plan.step", ProjectID: projectID, Data: map[string]any{"planId": id, "index": idx, "status": "running", "cursor": cursor, "color": CursorColor(cursor), "op": steps[idx].Op, "label": steps[idx].Label}})
-				time.Sleep(stepDelay) // 光标移动到目标的时间
-				refMu.Lock()
-				op := resolveRefs(steps[idx].Op, refIDs)
-				refMu.Unlock()
 				actor := Actor{Kind: "agent", Name: steps[idx].Label, Cursor: cursor, Color: CursorColor(cursor)}
 				e.mu.Lock()
-				_, res, err := e.doLocked(projectID, actor, steps[idx].Label, []Op{op}, false)
+				_, res, err := e.doLocked(projectID, actor, steps[idx].Label, []Op{ops[cursor]}, false)
 				e.mu.Unlock()
+				status := "done"
 				if err != nil {
+					status = "failed"
 					failed[idx] = true
 					e.setStep(id, idx, func(st *PlanStep) { st.Status = "failed"; st.Error = err.Error() })
 				} else {
-					refMu.Lock()
 					if steps[idx].Ref != "" && len(res) > 0 {
 						refIDs[steps[idx].Ref] = res[0]
 					}
 					applied++
-					refMu.Unlock()
 					done[idx] = true
 					e.setStep(id, idx, func(st *PlanStep) {
 						st.Status = "done"
@@ -350,10 +373,9 @@ func (e *Engine) runPlan(id string, before []byte) {
 						}
 					})
 				}
-				e.Hub.Publish(Event{Type: "plan.step", ProjectID: projectID, Data: map[string]any{"planId": id, "index": idx, "status": map[bool]string{true: "failed", false: "done"}[err != nil], "cursor": cursor, "color": CursorColor(cursor)}})
-			}(idx, cursor)
+				e.Hub.Publish(Event{Type: "plan.step", ProjectID: projectID, Data: map[string]any{"planId": id, "index": idx, "status": status, "cursor": cursor, "color": CursorColor(cursor)}})
+			}
 		}
-		wg.Wait()
 	}
 
 	e.mu.Lock()
@@ -377,6 +399,7 @@ func (e *Engine) runPlan(id string, before []byte) {
 		plan.Status = "failed"
 		plan.Error = fmt.Sprintf("%d 步未完成", nFail)
 	}
+	e.releasePlanLocked(plan, finished)
 	e.mu.Unlock()
 	e.publishPlan(id, projectID)
 }

@@ -68,8 +68,8 @@ type Engine struct {
 	projects map[string]*Project
 	hist     map[string]*history
 	plans    map[string]*EditPlan
-	planRun  map[string]*sync.Mutex // 每个草稿同一时间只执行一个计划，后来的排队
-	planBusy map[string]string      // 草稿 → 正在执行的计划 ID
+	planRun  map[string]chan struct{} // 每个草稿同一时间只执行一个计划，后来的排队
+	planBusy map[string]string        // 草稿 → 正在执行的计划 ID
 	active   string
 	Settings Settings
 	Export   *Exporter
@@ -83,6 +83,7 @@ type Engine struct {
 }
 
 type Settings struct {
+	EditingSkill        string  `json:"editingSkill,omitempty"`
 	RequirePlanApproval bool    `json:"requirePlanApproval"`   // MCP 提交的剪辑计划需要在界面上点「执行」
 	Cursors             int     `json:"cursors"`               // 1-16
 	Pace                float64 `json:"pace"`                  // 1 | 1.5 | 2 | 5
@@ -109,7 +110,7 @@ func NewEngine(dataDir, version string) (*Engine, error) {
 		projects: map[string]*Project{},
 		hist:     map[string]*history{},
 		plans:    map[string]*EditPlan{},
-		planRun:  map[string]*sync.Mutex{},
+		planRun:  map[string]chan struct{}{},
 		planBusy: map[string]string{},
 		Settings: Settings{RequirePlanApproval: true, Cursors: 4, Pace: 1},
 	}

@@ -99,7 +99,7 @@ export function ExportQueue() {
         ) : (
           <ListVideo />
         )}
-        {live.length > 0 ? <span className="chip hot">{live.length}</span> : "导出"}
+        {live.length > 0 ? <span className="chip hot">{live.length}</span> : "队列"}
       </button>
       {open && (
         <div className="xq-pop">

@@ -69,7 +69,14 @@ def main():
               "fix": "pip install faster-whisper   (or: pip install -r requirements.txt)"}, 3)
 
     try:
-        model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type)
+        try:
+            model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type, local_files_only=True)
+        except FileNotFoundError:
+            model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type)
+        except Exception as missing:
+            if type(missing).__name__ != "LocalEntryNotFoundError":
+                raise
+            model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type)
     except Exception as e:  # network blocked, bad model name, missing CUDA, ...
         emit({"ok": False, "error": f"could not load whisper model '{a.model}': {type(e).__name__}: {str(e)[:300]}",
               "fix": [

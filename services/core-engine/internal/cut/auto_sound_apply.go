@@ -31,7 +31,7 @@ func (e *Engine) matchAutoSound(p *Project, v *autoSoundEvent, notes map[string]
 			return
 		}
 		k := mid + "|" + lid
-		score -= float64(used[k]) * .25
+		score -= float64(used[k]) * 1.5
 		if d > 0 {
 			score -= .35 * math.Abs(float64(d-v.DurationUs)) / float64(max(d, v.DurationUs))
 		}
@@ -53,7 +53,7 @@ func (e *Engine) matchAutoSound(p *Project, v *autoSoundEvent, notes map[string]
 			consider(m.ID, "", m.Name, n.SyncUs, m.DurationUs, 2)
 		}
 	}
-	if key == "" {
+	if key == "" || used[key] > 0 {
 		items, ok := cache[q]
 		if !ok {
 			items = e.Music.Search(q, "音效", 1, 24).Items
@@ -76,13 +76,13 @@ func (e *Engine) matchAutoSound(p *Project, v *autoSoundEvent, notes map[string]
 
 // Music.Import commits its own revision. Stage in an isolated cache instead,
 // so equal filenames cannot overwrite one another and the batch has one undo.
-func (e *Engine) stageAutoSound(ctx context.Context, p *Project, id, name string) (*Media, error) {
+func (e *Engine) stageAutoSound(ctx context.Context, p *Project, id, name, kind string) (*Media, error) {
 	e.Music.init()
 	if e.Music.lib == nil {
 		return nil, errors.New("音效库不可用")
 	}
 	// Index IDs are ordinal and may have been reassigned by a library rescan.
-	page := e.Music.lib.QueryAudioLibraryPaged(creation.AudioQueryOptions{Kind: "音效", PageSize: 1, Match: func(it *creation.AudioLibraryItem, _ string) bool { return it.ID == id }})
+	page := e.Music.lib.QueryAudioLibraryPaged(creation.AudioQueryOptions{Kind: kind, PageSize: 1, Match: func(it *creation.AudioLibraryItem, _ string) bool { return it.ID == id }})
 	if len(page.Items) != 1 || name != "" && name != page.Items[0].Name {
 		return nil, errors.New("音效索引已变化，请重新规划")
 	}
@@ -129,9 +129,23 @@ func (e *Engine) applyAutoSound(ctx context.Context, p *Project, events []autoSo
 	end := p.DurationUs()
 	ids := map[string]bool{}
 	targets := map[int64]bool{}
+	var spans [][2]int64
 	for i, v := range events {
-		if strings.TrimSpace(v.EventID) == "" || ids[v.EventID] || targets[v.TargetUs] || v.TargetUs < 0 || v.TargetUs >= end || v.DurationUs <= 0 || v.SyncUs < 0 || v.Volume < 0 || v.Volume > 1 || v.LibraryID == "" && v.MediaID == "" {
+		if strings.TrimSpace(v.EventID) == "" || ids[v.EventID] || (!v.Music && targets[v.TargetUs]) || v.TargetUs < 0 || v.TargetUs >= end || v.DurationUs <= 0 || v.SyncUs < 0 || v.Volume < 0 || v.Volume > 1 || v.LibraryID == "" && v.MediaID == "" {
 			return nil, nil, fmt.Errorf("第 %d 个音效参数无效、重复或未选音", i+1)
+		}
+		if v.Music {
+			if v.LibraryID == "" || v.MediaID != "" || v.Volume > .25 || v.DurationUs > end-v.TargetUs || existingMusic(p, v.TargetUs, v.TargetUs+v.DurationUs) {
+				return nil, nil, errors.New("配乐参数无效或已有配乐")
+			}
+			for _, s := range spans {
+				if s[0] < v.TargetUs+v.DurationUs && v.TargetUs < s[1] {
+					return nil, nil, errors.New("配乐区间重叠")
+				}
+			}
+			spans = append(spans, [2]int64{v.TargetUs, v.TargetUs + v.DurationUs})
+			ids[v.EventID] = true
+			continue
 		}
 		if autoSoundProtected(p, v.EventID, v.TargetUs) {
 			return nil, nil, fmt.Errorf("第 %d 个事件与已有音效冲突", i+1)
@@ -151,24 +165,48 @@ func (e *Engine) applyAutoSound(ctx context.Context, p *Project, events []autoSo
 	imported := map[string]*Media{}
 	var ops []Op
 	var results []*OpResult
+	var scoreTrack *Track
 	for i, v := range events {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
 		m := p.FindMedia(v.MediaID)
 		if v.MediaID == "" {
-			m = imported[v.LibraryID]
+			kind := "音效"
+			if v.Music {
+				kind = "音乐"
+			}
+			m = imported[kind+v.LibraryID]
 			if m == nil {
 				var err error
-				m, err = e.stageAutoSound(ctx, p, v.LibraryID, v.Name)
+				m, err = e.stageAutoSound(ctx, p, v.LibraryID, v.Name, kind)
 				if err != nil {
 					return nil, nil, fmt.Errorf("第 %d 个音效导入失败: %w", i+1, err)
 				}
-				imported[v.LibraryID] = m
+				imported[kind+v.LibraryID] = m
 			}
 		}
 		if m == nil || m.Kind != "audio" || v.SyncUs >= m.DurationUs {
 			return nil, nil, fmt.Errorf("第 %d 个音效素材或同步点无效", i+1)
+		}
+		if v.Music {
+			if scoreTrack == nil {
+				scoreTrack = addTrack(p, TrackAudio, "配乐 · 自动设计")
+				scoreTrack.AudioRole = "music"
+			}
+			d := min(m.DurationUs, v.DurationUs)
+			op := mustOp("add_clip", map[string]any{"mediaId": m.ID, "trackId": scoreTrack.ID, "startUs": v.TargetUs, "durationUs": d})
+			result, err := Apply(p, op)
+			if err != nil {
+				return nil, nil, err
+			}
+			_, _, clip := p.FindClip(result.ClipIDs[0])
+			clip.Volume = v.Volume
+			clip.FadeInUs = min(d/4, 700000)
+			clip.FadeOutUs = min(d/4, 1000000)
+			ops = append(ops, op)
+			results = append(results, result)
+			continue
 		}
 		// Reserve part of the window for the attack; never crop out the sync point.
 		lead := min(v.SyncUs, v.TargetUs, v.DurationUs/3)

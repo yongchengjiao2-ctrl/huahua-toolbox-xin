@@ -82,10 +82,18 @@ func TestPlanPauseStopUndo(t *testing.T) {
 	if pl.Status != "pending" || len(pl.Marks) != 6 || pl.Marks[0].Kind != "add" {
 		t.Fatalf("手动计划: %s marks=%+v", pl.Status, pl.Marks)
 	}
-	if err := e.ApprovePlan(pl.ID, 1, 20); err != nil {
+	if err := e.ApprovePlan(pl.ID, 1, 1); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(60 * time.Millisecond)
+	// Wait for a real commit so the test is independent of the animation delay.
+	until := time.Now().Add(5 * time.Second)
+	for time.Now().Before(until) {
+		current, _ := e.GetPlan(pl.ID)
+		if current.Steps[0].Status == "done" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	if err := e.PausePlan(pl.ID); err != nil {
 		t.Fatal(err)
 	}

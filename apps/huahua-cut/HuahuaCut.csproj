@@ -7,9 +7,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>HuahuaCut</AssemblyName>
     <RootNamespace>HuahuaCut</RootNamespace>
-    <Version>0.1.0</Version>
-    <AssemblyVersion>0.1.0.0</AssemblyVersion>
-    <FileVersion>0.1.0.0</FileVersion>
+    <Version Condition="'$(Version)' == ''">6.9.12</Version>
     <Product>花花剪辑</Product>
     <Company>Huahua Studio</Company>
     <Description>花花剪辑 HuahuaCut 独立桌面剪辑软件</Description>
