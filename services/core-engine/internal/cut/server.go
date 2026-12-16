@@ -475,6 +475,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerListener(api)
 	s.registerAutoSound(api)
 	s.registerMusicBind(api)
+	api("GET /api/cut/edit-skills", s.editCatalog)
 	s.registerLXFolder(api)
 	s.registerSoundVision(api)
 	s.registerSFXCloud(api)

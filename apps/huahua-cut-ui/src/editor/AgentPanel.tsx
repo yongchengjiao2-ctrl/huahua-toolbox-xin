@@ -9,6 +9,7 @@ import type { AITask, ChatMsg, EditPlan, SkillInfo } from "@/lib/types";
 import { CURSOR_COLORS, tc } from "@/lib/util";
 import { fmtPts } from "@/lib/store";
 import { priceText } from "./AIGen";
+import { TrialCard,useFlow } from "./ScriptFlow";
 import { RoughCutTab } from "./RoughCut";
 import { AutoText } from "@/ui/AutoText";
 
@@ -350,6 +351,7 @@ export function AgentPanel() {
   const live = Object.values(clients).filter((t) => Date.now() - t < 10 * 60 * 1000).length;
   const capName = (id: string) => catalog?.capabilities.find((c) => c.id === id)?.name || id;
   const svc = chat?.service;
+  const job=useFlow(s=>s.job?.pid===projectId?s.job:undefined);
   const busy = !!chat?.busy;
 
   // 聊天消息、不属于对话的计划（分镜表 / 编程工具 / 本机 AI）、本机任务，按时间排在一条流里
@@ -371,13 +373,13 @@ export function AgentPanel() {
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [items.length, busy, chat?.stage]);
+  }, [items.length, busy, chat?.stage, job?.running]);
 
   const send = async (t = text) => {
     const v = t.trim();
     if (!v || busy) return;
     const limit = settings.confirmCost || 0;
-    if (svc && limit > 0 && svc.price > limit && !(await ask({ title: `「${svc.name}」每轮 ${priceText(svc)}`, body: `超过你设置的 ${limit} 积分提醒线，继续？`, ok: "继续" }))) return;
+    if (svc && (job || (limit > 0 && svc.price > limit)) && !(await ask({ title: `「${svc.name}」每轮 ${priceText(svc)}`, body: job ? "这次改片使用独立的云端对话服务，按上方价格结算，确认发送？" : `超过你设置的 ${limit} 积分提醒线，继续？`, ok: "继续" }))) return;
     if (await sendChat(v)) setText("");
   };
 
@@ -397,7 +399,7 @@ export function AgentPanel() {
       </div>
       {tab === "rough" ? <RoughCutTab /> : (<>
       <div className="panel-body chat-body" ref={scroller}>
-        {items.length === 0 && !busy && (
+        {!job && items.length === 0 && !busy && (
           <div className="chat-hello">
             <img src="./brand/huahua-logo-64.png" alt="" />
             <b>用一句话改片</b>
@@ -408,6 +410,7 @@ export function AgentPanel() {
           </div>
         )}
         {items.map((it) => <div key={it.key}>{it.node}</div>)}
+        {job&&<TrialCard job={job}/>}
         {busy && (
           <div className="cm bot">
             <img className="av" src="./brand/huahua-logo-64.png" alt="" />

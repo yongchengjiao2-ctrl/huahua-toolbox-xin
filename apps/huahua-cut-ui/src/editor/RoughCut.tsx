@@ -1,11 +1,9 @@
 import { Captions, Check, ChevronLeft, ChevronRight, Clapperboard, Cpu, Scissors, ShieldCheck, Sparkles, Wand2, X, AudioLines } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { burst } from "@/fx/fx";
-import { api } from "@/lib/api";
+import { ScriptFlow, useFlow } from "./ScriptFlow";
 import { useCut } from "@/lib/store";
 import type { AIService, AITask } from "@/lib/types";
-import { TEMPLATES } from "@/home/NewWizard";
-import { AutoText } from "@/ui/AutoText";
 import { priceText } from "./AIGen";
 
 // 剪法说明（界面只讲效果，背后用的是哪个 Skill 只在引擎里）
@@ -49,38 +47,17 @@ function MethodResult({ t }: { t?: AITask }) {
 /** AI 对话 → 粗剪：按剧本粗剪（分镜表）+ 一键剪法 */
 export function RoughCutTab() {
   const p = useCut((s) => s.project)!;
-  const stored = useCut((s) => s.storyboard);
   const catalog = useCut((s) => s.catalog);
   const tasks = useCut((s) => s.tasks);
   const selection = useCut((s) => s.selection);
 
-  const { toast, setStoryboardOpen, runAI, setAgentTab } = useCut.getState();
-  const [script, setScript] = useState(stored?.script || p.script || "");
-  const [template, setTemplate] = useState(stored?.template || p.template || "free");
-  const [busy, setBusy] = useState(false);
-  /** 当前打开的卡片：null = 总览，"script" = 按剧本粗剪，其它 = 剪法 ID */
-  const [open, setOpen] = useState<string | null>(null);
-  useEffect(() => { if (stored?.script && !script) setScript(stored.script); }, [stored?.script]);
-
+  const { toast, setAgentTab, runAI } = useCut.getState();
+  const [open,setOpen]=useState<string|null>(null);
+  const wizard=useFlow(s=>s.wizard);
   const methods = catalog?.capabilities.find((c) => c.id === "roughcut")?.services.filter(s=>s.local && ["rc.quickcut","rc.polish","rc.check"].includes(s.id)) || [];
   const last = (id: string) =>
     Object.values(tasks).filter((t) => t.serviceId === id && t.projectId === p.id).sort((a, b) => b.seq - a.seq)[0];
 
-  const build = async (e: React.MouseEvent) => {
-    if (!script.trim()) { toast("先写剧本：一行一个镜头，【】里写画面提示", "info"); return; }
-    setBusy(true);
-    try {
-      burst(e.clientX, e.clientY, 14);
-      const r = await api.buildStoryboard(p.id, { script, template, useAI: false });
-      useCut.setState({ storyboard: r });
-      toast(`拆成 ${r.rows.length} 段，在分镜表里逐行确认后生成粗剪`, "ok");
-      setStoryboardOpen(true);
-    } catch (err: any) {
-      toast(err.message || String(err), "err");
-    } finally {
-      setBusy(false);
-    }
-  };
   const tryMethod = async (s: AIService, e: React.MouseEvent) => {
     burst(e.clientX, e.clientY, 12);
     const t = await runAI("roughcut", s.id, selection.length ? { clipIds: selection } : {});
@@ -90,41 +67,6 @@ export function RoughCutTab() {
   const stateOf = (t?: AITask) => (!t ? "" : t.status === "running" || t.status === "queued" ? "run" : t.status === "failed" ? "err" : t.status === "done" ? "ok" : "");
   const cur = open && open !== "script" ? methods.find((s) => s.id === open) : undefined;
 
-  // ---- 详情：按剧本粗剪 ----
-  if (open === "script") {
-    return (
-      <div className="panel-body rc-body">
-        <button className="rc-back" onClick={() => setOpen(null)}><ChevronLeft /> 全部剪法</button>
-        <div className="rc-hero pink"><div className="ic"><Clapperboard /></div><div><b>按剧本粗剪</b><span>剧本拆成镜头段落，自动配上素材，确认后多光标排到时间线</span></div></div>
-        <label className="btn" style={{cursor:"pointer"}}>导入剧本 · TXT / DOCX / SRT
-          <input type="file" hidden accept=".txt,.docx,.srt,.md" onChange={async e=>{
-            const file=e.target.files?.[0];e.target.value="";
-            if(!file)return;
-            setBusy(true);
-            try{
-              const buf=new Uint8Array(await file.arrayBuffer());
-              let bin="";
-              for(let i=0;i<buf.length;i+=32768)bin+=String.fromCharCode(...buf.subarray(i,i+32768));
-              setScript((await api.scriptExtract(file.name,btoa(bin))).text);
-            }catch(e){toast((e as Error).message,"err")}finally{setBusy(false)}
-          }}/>
-        </label>
-        <AutoText className="txt rc-script" minRows={5} maxRows={14} value={script} spellCheck={false}
-          onChange={(e) => setScript(e.target.value)} onKeyDown={(e) => e.stopPropagation()}
-          placeholder={"一行一个镜头，【】里写画面提示，例如：\n今天带你逛遍老城区【街景全景】\n先来这家开了三十年的面馆【店门口特写】"} />
-        <div className="rc-tpl">
-          {TEMPLATES.map((t) => <button key={t.id} className={template === t.id ? "on" : ""} title={t.desc} onClick={() => setTemplate(t.id)}>{t.emoji} {t.name}</button>)}
-        </div>
-        <div className="rc-row">
-          {stored?.rows.length ? <button className="btn" onClick={() => setStoryboardOpen(true)}>打开分镜表</button> : null}
-          <div className="grow" />
-          <button className="btn btn-glow" disabled={busy} onClick={build}><Sparkles size={13} /> {busy ? "拆分中…" : "拆分剧本"}</button>
-        </div>
-      </div>
-    );
-  }
-
-  // ---- 详情：某个剪法 ----
   if (cur) {
     const m = METHODS[cur.id];
     const t = last(cur.id);
@@ -157,30 +99,9 @@ export function RoughCutTab() {
     );
   }
 
-  // ---- 总览：4 张剪法卡片 + 按剧本粗剪入口 ----
-  return (
-    <div className="panel-body rc-body">
-      <button className="rc-entry" onClick={() => setOpen("script")}>
-        <div className="ic"><Clapperboard /></div>
-        <div><b>引用剧本剪辑</b><span>{stored?.rows.length ? `已拆 ${stored.rows.length} 段，继续编辑` : "首次剪辑从这里开始，导入剧本并匹配素材"}</span></div>
-        <ChevronRight />
-      </button>
-      <div className="rc-grid">
-        {methods.length === 0 && <div className="rc-p">剪法目录还没加载</div>}
-        {methods.map((s) => {
-          const m = METHODS[s.id];
-          const st = stateOf(last(s.id));
-          return (
-            <button key={s.id} className={`rc-tile ${m?.tone || "pink"}`} onClick={() => setOpen(s.id)} title={m?.desc}>
-              <div className="ic">{m?.icon || <Wand2 />}{st && <i className={`dot ${st}`} />}</div>
-              <b>{s.name}</b>
-              <span>{m?.short || s.name}</span>
-              <em>{s.tags?.includes("测试") && s.price <= 0 ? "本机 · 免费" : priceText(s)}</em>
-            </button>
-          );
-        })}
-      </div>
-
-    </div>
-  );
+  return <div className="panel-body rc-body">
+    <button className="sf-start" onClick={()=>useFlow.setState({wizard:true})}><Clapperboard/><b>引用剧本剪辑</b><ChevronRight/><span>导入剧本 · 选择声音 · 挑选 Skill</span></button>
+    <div className="sf-mini">{methods.map(m=><button key={m.id} title={METHODS[m.id].desc} onClick={()=>setOpen(m.id)}>{METHODS[m.id].icon}{m.name}</button>)}</div>
+    {wizard && <ScriptFlow/>}
+  </div>
 }

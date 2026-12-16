@@ -1,3 +1,4 @@
+import { useFlow } from "@/editor/ScriptFlow";
 import { ArrowLeft, ArrowRight, Check, FileText, Film, FolderInput, ImagePlus, Loader2, Sparkles, Upload, Wand2, X } from "lucide-react";
 import { AutoText } from "@/ui/AutoText";
 import { useEffect, useRef, useState } from "react";
@@ -120,10 +121,10 @@ export function NewWizard() {
     try {
       await createProject({ name: name.trim(), ratio, fps, script: mode === "ai" ? script.trim() : "", template }, paths);
       setWizard(null);
-      // 有剧本就直接进分镜表：素材分析 → 拆分剧本 → 匹配 → 生成粗剪
+      // 带入剧本和分类，继续选声音和剪辑方法
       if (mode === "ai" && script.trim()) {
         useCut.getState().setAgentTab("rough");
-        useCut.getState().setStoryboardOpen(true);
+        useFlow.setState({wizard:true});
       }
     } catch (err: any) {
       toast(err.message || String(err), "err");
@@ -254,7 +255,7 @@ export function NewWizard() {
           {step === 3 && (
             <div className="wz-page">
               <h3>成片类型</h3>
-              <p className="wz-sub">决定 粗剪的剪法和节奏；自己剪时只作记录，随时可改。</p>
+              <p className="wz-sub">预选剧本剪辑的 Skill 分类；自己剪时只作记录，随时可改。</p>
               <div className="tpl-cards">
                 {TEMPLATES.map((t) => (
                   <button key={t.id} className={`tcard ${template === t.id ? "on" : ""}`} onClick={() => setTemplate(t.id)}>
@@ -277,7 +278,7 @@ export function NewWizard() {
             {!last && <button className="btn ghost" onClick={create} disabled={creating}>直接创建</button>}
             {last ? (
               <button className="btn btn-glow wz-go" onClick={create} disabled={creating}>
-                {creating ? <><Loader2 className="spin" /> 创建中</> : mode === "ai" ? <><Wand2 /> 创建并准备粗剪</> : <><Check /> 创建草稿</>}
+                {creating ? <><Loader2 className="spin" /> 创建中</> : mode === "ai" ? <><Wand2 /> 创建并选择剪辑方案</> : <><Check /> 创建草稿</>}
               </button>
             ) : (
               <button className="btn btn-glow wz-go" onClick={() => setStep(step + 1)}>下一步 <ArrowRight /></button>

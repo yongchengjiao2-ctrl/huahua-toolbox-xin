@@ -1,0 +1,346 @@
+.sf-start,
+.sf-mini button,
+.sf-modal button {
+  color: inherit;
+  cursor: pointer;
+}
+.sf-start {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 20px 14px;
+  text-align: left;
+  background: linear-gradient(120deg, #492337, #2c1c40);
+  border: 1px solid #87486a;
+  border-radius: 15px;
+  font-size: 16px;
+}
+.sf-start span {
+  grid-column: 1/-1;
+  color: #edbfd6;
+  font-size: 12px;
+}
+.sf-mini,
+.sf-grid,
+.sf-modal nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.sf-mini button,
+.sf-grid button,
+.sf-cats button,
+.sf-modal nav button {
+  border: 1px solid #ffffff19;
+  background: #ffffff06;
+  border-radius: 10px;
+  padding: 10px 4px;
+}
+.sf-mini button {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  font-size: 11px;
+  margin-top: 10px;
+}
+.sf-mini svg {
+  width: 17px;
+  color: #dda3ef;
+}
+.sf-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  display: grid;
+  place-items: center;
+  background: #05040abf;
+  backdrop-filter: blur(7px);
+}
+.sf-modal {
+  width: min(750px, 96vw);
+  max-height: 94vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: #181520;
+  color: #faf7ff;
+  border: 1px solid #ffffff21;
+  overflow: hidden;
+  font-size: 13px;
+  box-shadow: 0 24px 100px #0008;
+}
+.sf-modal header,
+.sf-modal footer,
+.sf-line,
+.sf-cats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sf-modal header,
+.sf-modal footer {
+  padding: 14px 24px;
+}
+.sf-modal header {
+  font-size: 16px;
+}
+.sf-modal nav {
+  padding: 0 24px;
+}
+.sf-modal main {
+  padding: 18px 24px 24px;
+  overflow: auto;
+  min-height: 0;
+}
+.sf-modal h3 {
+  font-size: 19px;
+  margin: 8px 0;
+}
+.sf-modal p,
+.sf-modal small,
+.sf-line span,
+.sf-modal footer span,
+.sf-job small {
+  color: #bfb7cd;
+  line-height: 1.7;
+  font-size: 12px;
+}
+.sf-modal textarea {
+  box-sizing: border-box;
+  width: 100%;
+  height: clamp(110px, 30vh, 270px);
+  padding: 16px;
+  line-height: 1.8;
+  color: inherit;
+  background: #0f0d16;
+  border-radius: 12px;
+  border: 1px solid #ffffff21;
+  resize: vertical;
+  margin: 6px 0 12px;
+}
+.sf-cats {
+  margin: 12px 0 16px;
+  flex-wrap: wrap;
+}
+.sf-cats button {
+  flex: 1;
+  min-width: 52px;
+}
+.sf-grid button {
+  padding: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.sf-grid b {
+  font-size: 15px;
+}
+.sf-grid strong {
+  color: #ffb4d3;
+  margin-top: auto;
+}
+.sf-grid span {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #c8bfd4;
+  margin-bottom: 8px;
+}
+.sf-modal .picked,
+.sf-modal button:hover:enabled,
+.sf-mini button:hover,
+.sf-start:hover {
+  background: #49263f;
+  border-color: #ee73b0;
+  color: #ffe1ef;
+}
+.sf-info,
+.sf-job {
+  margin-top: 16px;
+  padding: 14px;
+  background: #ffffff06;
+  border-radius: 12px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.sf-info div {
+  white-space: pre-wrap;
+  color: #d5cede;
+  margin-top: 6px;
+}
+.sf-modal footer {
+  border-top: 1px solid #ffffff16;
+}
+.sf-modal footer span {
+  margin-right: auto;
+}
+.sf-modal footer .primary {
+  background: #dc4787;
+  color: white;
+}
+.sf-modal button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.sf-modal [role="alert"] {
+  padding: 10px 24px;
+  color: #ffadbf;
+}
+.sf-job {
+  border: 1px solid #ff73b44a;
+}
+@media (max-width: 600px) {
+  .sf-grid {
+    grid-template-columns: 1fr;
+  }
+  .sf-modal footer {
+    flex-wrap: wrap;
+  }
+}
+.sf-job form {
+  margin: 8px 0;
+}
+.sf-job input {
+  flex: 1;
+  min-width: 0;
+}
+.sf-modal {
+  width: min(690px, 96vw);
+}
+.sf-modal nav {
+  gap: 0;
+  background: #ffffff04;
+  border-bottom: 1px solid #ffffff0d;
+}
+.sf-modal nav button,
+.sf-modal nav button.picked {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: #bfb8cd;
+  opacity: 1;
+  padding: 12px 0;
+  border-bottom: 2px solid transparent;
+}
+.sf-modal nav button.picked {
+  color: #ff97c8;
+  border-bottom-color: #ff82bb;
+}
+.sf-modal nav i {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  background: #ffffff12;
+  border-radius: 50%;
+  font-size: 11px;
+  font-style: normal;
+}
+.sf-modal nav .picked i {
+  background: #ff91c2;
+  color: #281222;
+}
+.sf-modal nav .passed i,
+.sf-tags .done {
+  color: #65dcc5;
+}
+.sf-cats {
+  justify-content: flex-start;
+  gap: 6px;
+  margin: 0 0 16px;
+}
+.sf-cats button,
+.sf-cats button.picked {
+  border: 0;
+  background: transparent;
+  border-radius: 20px;
+  flex: 0 1 auto;
+  padding: 6px 13px;
+  color: #bab3c9;
+}
+.sf-cats button.picked {
+  background: #f88bbb22;
+  color: #ff99c8;
+}
+.sf-modal .sf-grid button {
+  gap: 5px;
+  position: relative;
+  padding: 14px;
+}
+.sf-modal .sf-grid button.picked {
+  background: #ff78b60d;
+  border-color: #e975aa;
+}
+.sf-grid .picked:after {
+  content: "✓";
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  color: #ff8ebc;
+}
+.sf-grid b {
+  padding-right: 16px;
+  font-size: 14px;
+}
+.sf-grid span {
+  margin: 0 0 6px;
+}
+.sf-rule {
+  margin: 18px 0 6px;
+}
+.sf-rule .btn {
+  color: #ada4bd;
+  font-size: 12px;
+}
+.sf-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 7px 0;
+}
+.sf-tags span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  background: #ffffff09;
+  border-radius: 7px;
+  font-size: 12px;
+  color: #dcd6e6;
+}
+.sf-tags em {
+  font-style: normal;
+  font-size: 10px;
+  color: #af9abd;
+}
+.sf-tags .active {
+  background: #52233f;
+  color: #ff9cca;
+}
+.sf-more {
+  margin-top: 14px;
+  font-size: 12px;
+  color: #b4a9c3;
+  line-height: 1.8;
+}
+.sf-more div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 8px;
+}
+.sf-more summary,
+.sf-job summary {
+  cursor: pointer;
+}
+.sf-modal main {
+  padding-bottom: 16px;
+}

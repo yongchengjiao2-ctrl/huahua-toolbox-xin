@@ -54,7 +54,7 @@ export const api = {
   analysisResume: (pid: string) => req<AnalysisState>("POST", `/api/cut/projects/${pid}/analysis/resume`),
   storyboard: (pid: string) => req<Storyboard>("GET", `/api/cut/projects/${pid}/storyboard`),
   saveStoryboard: (pid: string, sb: Storyboard) => req<Storyboard>("PUT", `/api/cut/projects/${pid}/storyboard`, sb),
-  buildStoryboard: (pid: string, o: { script?: string; template?: string; useAI: boolean }) => req<Storyboard>("POST", `/api/cut/projects/${pid}/storyboard/build`, o),
+  buildStoryboard: (pid: string, o: { script?: string; template?: string; editSkillId?: string; editPrompt?: string; soundMode?: string; useAI: boolean }) => req<Storyboard>("POST", `/api/cut/projects/${pid}/storyboard/build`, o),
   rematch: (pid: string, rowIds: string[] | undefined, useAI: boolean) => req<Storyboard>("POST", `/api/cut/projects/${pid}/storyboard/match`, { rowIds, useAI }),
   generateRoughCut: (pid: string, cursors?: number) => req<{ plan: EditPlan; storyboard: Storyboard }>("POST", `/api/cut/projects/${pid}/storyboard/generate`, { cursors }),
   project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
@@ -84,6 +84,7 @@ export const api = {
   aiRerun: (id: string, input?: AIInput) => req<AITask>("POST", `/api/cut/ai/tasks/${id}/rerun`, { input }),
   aiDismiss: (id: string) => req("DELETE", `/api/cut/ai/tasks/${id}`),
   cloud: () => req<CloudState>("GET", "/api/cut/cloud"),
+  editSkills: <T>() => req<T>("GET","/api/cut/edit-skills"),
   sound: <T>(path:string, body?:unknown) => {
     if (!path.startsWith("/api/cut/sfx/")) throw Error("无效音效接口");
     return req<T>(body === undefined ? "GET" : "POST",path,body);

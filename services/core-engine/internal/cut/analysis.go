@@ -309,10 +309,12 @@ func (e *Engine) StartAnalysis(pid string, mids []string, cloud bool) (*Analysis
 	a := e.an()
 	a.mu.Lock()
 	pa := e.paLocked(p.ID)
-	pa.paused = false
-	if cloud {
-		pa.cloud = true
+	if pa.cloud != cloud && (pa.running || len(pa.queue) > 0) {
+		a.mu.Unlock()
+		return nil, errors.New("请先完成或停止当前分析，再切换本机与云端模式")
 	}
+	pa.paused = false
+	pa.cloud = cloud
 	for _, m := range pickMedia(p, mids) {
 		it := pa.items[m.ID]
 		if it == nil {

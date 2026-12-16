@@ -43,6 +43,10 @@ type SBRow struct {
 }
 
 type Storyboard struct {
+	EditSkillID string `json:"editSkillId,omitempty"`
+	EditPrompt  string `json:"editPrompt,omitempty"`
+	SoundMode   string `json:"soundMode,omitempty"`
+
 	ProjectID string    `json:"projectId"`
 	Template  string    `json:"template"`
 	Script    string    `json:"script"`
@@ -116,6 +120,12 @@ func (e *Engine) SaveStoryboard(pid string, in *Storyboard) (*Storyboard, error)
 	cur := e.loadSB(p)
 	if cur.Status == "generating" {
 		return nil, errors.New("正在生成粗剪，稍后再改")
+	}
+	if in.EditSkillID == "" && in.EditPrompt == "" {
+		in.EditSkillID, in.EditPrompt = cur.EditSkillID, cur.EditPrompt
+	}
+	if in.SoundMode == "" {
+		in.SoundMode = cur.SoundMode
 	}
 	in.ProjectID, in.Cost, in.PlanID, in.Status = p.ID, cur.Cost, cur.PlanID, "draft"
 	if _, ok := Templates[in.Template]; !ok {
@@ -225,6 +235,42 @@ func SplitScript(script string) []*SBRow {
 	return rows
 }
 
+// Apply rhythm only to estimated shots. Speech-matched rows inherit real audio boundaries later.
+func splitForTrial(script, skill string) []*SBRow {
+	rows := SplitScript(script)
+	if skill == "" {
+		return rows
+	}
+	var out []*SBRow
+	for _, r := range rows {
+		parts := []string{r.Text}
+		switch skill {
+		case "talk-clear", "talk-interview", "shop-problem", "drama-dialogue", "drama-comic", "mix-beat", "free-highlight":
+			if strings.TrimSpace(r.Text) != "" {
+				parts = splitSentences(r.Text, 1)
+			}
+		}
+		for _, part := range parts {
+			v := *r
+			v.ID = newID("row")
+			v.Text = part
+			v.DurUs = estDur(part)
+			switch skill {
+			case "talk-interview", "talk-tutorial", "shop-detail", "drama-dialogue", "vlog-travel":
+				v.DurUs += 350000
+			case "vlog-calm", "mix-memory", "drama-suspense":
+				v.DurUs += 800000
+			case "mix-beat", "free-highlight":
+				if part == "" {
+					v.DurUs = 1250000
+				}
+			}
+			out = append(out, &v)
+		}
+	}
+	return out
+}
+
 // splitSentences 按句末标点切，再把短句拼到接近 target 字。
 func splitSentences(s string, target int) []string {
 	marked := reSentenceEnd.ReplaceAllString(s, "$1\x00")
@@ -250,9 +296,9 @@ func splitSentences(s string, target int) []string {
 const segmentSystem = "你是短视频分镜师。把剧本拆成镜头段落：每段一句完整的旁白或台词（10–30 字），写出这段需要的画面（景别、主体、场景，15 字以内），估一个时长（秒）。" +
 	"不改写台词原文，不遗漏，不新增。" + `只输出 JSON 数组，例如 [{"text":"今天带你逛遍老城区","visual":"老城区街景全景","sec":3}]`
 
-func (e *Engine) aiSplitScript(ctx context.Context, script, template string, cost *float64) ([]*SBRow, error) {
+func (e *Engine) aiSplitScript(ctx context.Context, script, template, direction string, cost *float64) ([]*SBRow, error) {
 	brief := templateBrief[template]
-	text, err := e.AI.cloudChat(ctx, "", segmentSystem+"成片类型："+brief, script, cost)
+	text, err := e.AI.cloudChat(ctx, "", segmentSystem+"成片类型："+brief, direction+script, cost)
 	if err != nil {
 		return nil, err
 	}
@@ -282,6 +328,10 @@ func (e *Engine) aiSplitScript(ctx context.Context, script, template string, cos
 // ---------- 匹配 ----------
 
 type BuildOptions struct {
+	EditSkillID string `json:"editSkillId,omitempty"`
+	EditPrompt  string `json:"editPrompt,omitempty"`
+	SoundMode   string `json:"soundMode,omitempty"`
+
 	Script   string `json:"script,omitempty"`   // 空 = 用草稿里的剧本
 	Template string `json:"template,omitempty"` // 空 = 用草稿的成片类型
 	UseAI    bool   `json:"useAI"`              // 用云端模型分段、匹配（扣积分）；false 只用本机规则
@@ -316,22 +366,25 @@ func (e *Engine) BuildStoryboard(ctx context.Context, pid string, o BuildOptions
 	if prev.Status == "generating" {
 		return nil, errors.New("正在生成粗剪，稍后再试")
 	}
-	useAI := o.UseAI && e.AI.loggedIn()
-	sb := &Storyboard{ProjectID: p.ID, Template: tpl, Script: script, Status: "draft", Voice: useAI && prev.Voice, VoiceName: prev.VoiceName, Captions: prev.Captions, Music: prev.Music, Cost: prev.Cost}
+	useAI := o.UseAI && e.AI.loggedIn() && !e.AI.Catalog(false).BillingLocked
+	sb := &Storyboard{EditSkillID: strings.TrimSpace(o.EditSkillID), EditPrompt: strings.TrimSpace(o.EditPrompt), SoundMode: o.SoundMode, ProjectID: p.ID, Template: tpl, Script: script, Status: "draft", Voice: useAI && prev.Voice, VoiceName: prev.VoiceName, Captions: prev.Captions, Music: prev.Music, Cost: prev.Cost}
 	var rows []*SBRow
 	if useAI {
-		rows, err = e.aiSplitScript(ctx, script, tpl, &sb.Cost)
+		rows, err = e.aiSplitScript(ctx, script, tpl, sb.direction(), &sb.Cost)
 		if err != nil {
 			sb.Notes = append(sb.Notes, "AI 分段失败，改用按行分段："+err.Error())
 		}
 	}
 	if len(rows) == 0 {
-		rows = SplitScript(script)
+		rows = splitForTrial(script, sb.EditSkillID)
 	}
 	if len(rows) == 0 {
 		return nil, errors.New("剧本里没有内容")
 	}
-	sb.Rows = rows
+	sb.Rows = compactDialogue(rows)
+	if len(rows) != len(sb.Rows) {
+		sb.Notes = append(sb.Notes, fmt.Sprintf("合并了 %d 处相邻重复台词", len(rows)-len(sb.Rows)))
+	}
 	notes, err := e.matchRows(ctx, p, sb, nil, useAI)
 	if err != nil {
 		return nil, err
@@ -343,6 +396,30 @@ func (e *Engine) BuildStoryboard(ctx context.Context, pid string, o BuildOptions
 }
 
 // RematchStoryboard 重新匹配指定行（空 = 全部没锁定的行），比如改了台词或画面要求之后。
+func (sb *Storyboard) direction() string {
+	if sb.EditSkillID == "" && sb.EditPrompt == "" {
+		return ""
+	}
+	return fmt.Sprintf("【剪辑方法 %s】%s\n应用以上选镜、节奏要求，遵守原剧本对白顺序，同一台词只匹配一次，不改输出格式。\n", clip(sb.EditSkillID, 128), clip(sb.EditPrompt, 8000))
+}
+
+// Only collapse accidental neighbouring copies. A changed stage direction or an
+// intervening beat can signal intentional repetition.
+func compactDialogue(rows []*SBRow) []*SBRow {
+	out := make([]*SBRow, 0, len(rows))
+	for _, row := range rows {
+		if len(out) > 0 {
+			prev := out[len(out)-1]
+			text := normText(row.Text)
+			if text != "" && text == normText(prev.Text) && row.Visual == prev.Visual && !row.Locked && !prev.Locked {
+				continue
+			}
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
 func (e *Engine) RematchStoryboard(ctx context.Context, pid string, rowIDs []string, useAI bool) (*Storyboard, error) {
 	p, err := e.GetProject(pid)
 	if err != nil {
@@ -355,7 +432,7 @@ func (e *Engine) RematchStoryboard(ctx context.Context, pid string, rowIDs []str
 		return nil, errors.New("分镜表是空的，先拆分剧本")
 	}
 	sb.Notes = nil
-	notes, err := e.matchRows(ctx, p, sb, rowIDs, useAI && e.AI.loggedIn())
+	notes, err := e.matchRows(ctx, p, sb, rowIDs, useAI && e.AI.loggedIn() && !e.AI.Catalog(false).BillingLocked)
 	if err != nil {
 		return nil, err
 	}
@@ -462,6 +539,13 @@ func (e *Engine) matchRows(ctx context.Context, p *Project, sb *Storyboard, only
 				list = an.Shots
 			}
 			for _, s := range list {
+				if m.Kind == "video" {
+					s.InUs = max(0, s.InUs)
+					s.OutUs = min(s.OutUs, m.DurationUs)
+					if s.InUs >= s.OutUs {
+						continue
+					}
+				}
 				if s.Desc != "" {
 					described++
 				}
@@ -478,14 +562,23 @@ func (e *Engine) matchRows(ctx context.Context, p *Project, sb *Storyboard, only
 	if described == 0 {
 		notes = append(notes, "素材还没有画面描述，空镜按文件名和导入顺序匹配；登录后做「素材分析」能匹配得更准")
 	}
-	want := func(r *SBRow) bool { return (len(only) == 0 && !r.Locked) || containsStr(only, r.ID) }
+	want := func(r *SBRow) bool { return !r.Locked && (len(only) == 0 || containsStr(only, r.ID)) }
 
 	// 被锁定 / 不重配的行占用的镜头，尽量不重复用
-	used := map[string]int{}
-	pickKey := func(pk *SBPick) string { return fmt.Sprintf("%s@%d", pk.MediaID, pk.InUs/Second) }
+	occupied := map[string][]SBPick{}
+	reserve := func(pk *SBPick) { occupied[pk.MediaID] = append(occupied[pk.MediaID], *pk) }
+	overlaps := func(pk SBPick) bool {
+		for _, v := range occupied[pk.MediaID] {
+			if pk.InUs < v.OutUs && pk.OutUs > v.InUs {
+				return true
+			}
+		}
+		return false
+	}
+
 	for _, r := range sb.Rows {
 		if !want(r) && r.Pick != nil {
-			used[pickKey(r.Pick)]++
+			reserve(r.Pick)
 		}
 	}
 
@@ -497,7 +590,7 @@ func (e *Engine) matchRows(ctx context.Context, p *Project, sb *Storyboard, only
 		}
 		r.Pick, r.Alts, r.Kind = nil, nil, "broll"
 		nt := normText(r.Text)
-		if len([]rune(nt)) < 4 || len(speech) == 0 {
+		if nt == "" || len(speech) == 0 {
 			continue
 		}
 		type cand struct {
@@ -513,8 +606,31 @@ func (e *Engine) matchRows(ctx context.Context, p *Project, sb *Storyboard, only
 					joined += normText(sp.segs[k].Text)
 					end = sp.segs[k].EndUs
 					sc := lcsRatio(nt, joined)
+					if len([]rune(nt)) < 4 && nt != joined {
+						continue
+					}
 					if sc >= 0.6 {
-						cands = append(cands, cand{SBPick{MediaID: sp.m.ID, InUs: max(0, sp.segs[i].StartUs-150_000), OutUs: min(sp.m.DurationUs, end+200_000), Score: sc, Why: "台词对齐"}, sp.m.ID, i, k})
+						a, b := max(0, sp.segs[i].StartUs-150_000), min(sp.m.DurationUs, end+200_000)
+						// Keep breath handles from repeating a neighbouring utterance.
+						if i > 0 {
+							a = max(a, (sp.segs[i-1].EndUs+sp.segs[i].StartUs)/2)
+						}
+						if k+1 < len(sp.segs) {
+							b = min(b, (end+sp.segs[k+1].StartUs)/2)
+						}
+						if b <= a {
+							continue
+						}
+						if r.Visual != "" {
+							best := 0.
+							for _, sr := range shots {
+								if sr.m.ID == sp.m.ID && sr.shot.OutUs > a && sr.shot.InUs < b {
+									best = max(best, kwScore(r.Visual, sr))
+								}
+							}
+							sc = .8*sc + .2*min(1., best)
+						}
+						cands = append(cands, cand{SBPick{MediaID: sp.m.ID, InUs: a, OutUs: b, Score: sc, Why: "台词对齐"}, sp.m.ID, i, k})
 					}
 				}
 			}
@@ -535,10 +651,11 @@ func (e *Engine) matchRows(ctx context.Context, p *Project, sb *Storyboard, only
 			return false
 		}
 		for _, c := range cands {
-			if taken(c) {
+			if taken(c) || overlaps(c.pk) {
 				continue // 一段人声只给一句台词
 			}
 			pk := c.pk
+			reserve(&pk)
 			r.Pick, r.Kind, r.DurUs = &pk, "talk", pk.OutUs-pk.InUs
 			for k := c.lo; k <= c.hi; k++ {
 				usedSeg[fmt.Sprintf("%s#%d", c.mid, k)] = true
@@ -584,7 +701,7 @@ func (e *Engine) matchRows(ctx context.Context, p *Project, sb *Storyboard, only
 	aiBest := map[*SBRow][]string{}
 	if useAI && described > 0 {
 		var cost float64
-		res, err := e.aiMatch(ctx, broll, pool, &cost)
+		res, err := e.aiMatch(ctx, broll, pool, sb.direction(), &cost)
 		sb.Cost += cost
 		if err != nil {
 			notes = append(notes, "AI 匹配失败，改用关键词匹配："+err.Error())
@@ -600,7 +717,14 @@ func (e *Engine) matchRows(ctx context.Context, p *Project, sb *Storyboard, only
 	nextUnused := func() (shotRef, bool) {
 		for n := 0; n < len(pool); n++ {
 			sr := pool[(seq+n)%len(pool)]
-			if used[fmt.Sprintf("%s@%d", sr.m.ID, sr.shot.InUs/Second)] == 0 {
+			if len(occupied[sr.m.ID]) == 0 {
+				seq = (seq + n + 1) % len(pool)
+				return sr, true
+			}
+		}
+		for n := 0; n < len(pool); n++ {
+			sr := pool[(seq+n)%len(pool)]
+			if !overlaps(SBPick{MediaID: sr.m.ID, InUs: sr.shot.InUs, OutUs: sr.shot.OutUs}) {
 				seq = (seq + n + 1) % len(pool)
 				return sr, true
 			}
@@ -614,8 +738,17 @@ func (e *Engine) matchRows(ctx context.Context, p *Project, sb *Storyboard, only
 		if l := sr.shot.OutUs - sr.shot.InUs; l > dur {
 			pk.InUs += (l - dur) / 2 // 取镜头中段
 		}
+		if sr.m.Kind == "video" {
+			dur = min(dur, sr.shot.OutUs-sr.shot.InUs)
+		}
 		fitPick(sr.m, &pk, dur)
 		return pk
+	}
+	styleScore := map[string]float64{}
+	if sb.EditPrompt != "" {
+		for _, sr := range pool {
+			styleScore[sr.key] = .15 * min(1., kwScore(sb.EditPrompt, sr))
+		}
 	}
 	for _, r := range broll {
 		query := r.Visual + " " + r.Text
@@ -639,30 +772,76 @@ func (e *Engine) matchRows(ctx context.Context, p *Project, sb *Storyboard, only
 				if strings.TrimSpace(r.Visual) != "" {
 					s = math.Max(kwScore(r.Visual, sr), 0.6*s)
 				}
+				s += styleScore[sr.key]
 				if s > 0 {
-					s -= 0.2 * float64(used[fmt.Sprintf("%s@%d", sr.m.ID, sr.shot.InUs/Second)])
 					ranked = append(ranked, scored{sr, s})
 				}
 			}
-			sort.SliceStable(ranked, func(a, b int) bool { return ranked[a].s > ranked[b].s })
+
 			why = "关键词匹配"
 		}
+		for i, c := range ranked {
+			if overlaps(toPick(c.sr, r.DurUs, 0, "")) {
+				ranked[i].s -= 2
+			} else if len(occupied[c.sr.m.ID]) > 0 {
+				ranked[i].s -= .05
+			}
+		}
+		sort.SliceStable(ranked, func(a, b int) bool { return ranked[a].s > ranked[b].s })
 		if len(ranked) == 0 || ranked[0].s < 0.15 {
 			sr, _ := nextUnused()
 			ranked = append([]scored{{sr, 0}}, ranked...)
 			why = "按顺序"
 		}
 		best := toPick(ranked[0].sr, r.DurUs, ranked[0].s, why)
+		if overlaps(best) {
+			// Select a gap at the head, between previous picks or at the tail.
+			for n := 0; n < len(pool); n++ {
+				sr := pool[(seq+n)%len(pool)]
+				if sr.m.Kind != "video" {
+					continue
+				}
+				spans := occupied[sr.m.ID]
+				sort.Slice(spans, func(i, j int) bool { return spans[i].InUs < spans[j].InUs })
+				a, b := sr.shot.InUs, sr.shot.OutUs
+				for _, pk := range spans {
+					if pk.OutUs <= a {
+						continue
+					}
+					if pk.InUs >= b {
+						break
+					}
+					if pk.InUs-a >= r.DurUs {
+						b = pk.InUs
+						break
+					}
+					a = max(a, pk.OutUs)
+				}
+				if b-a >= r.DurUs {
+					sr.shot.InUs, sr.shot.OutUs = a, b
+					best = toPick(sr, r.DurUs, 0, "续用未剪画面")
+					break
+				}
+			}
+		}
+		if overlaps(best) {
+			notes = append(notes, fmt.Sprintf("镜头 %s 的可用片段不足，请检查重复画面。", clip(firstNonEmpty(r.Visual, r.Text), 16)))
+		}
 		r.Pick = &best
-		used[fmt.Sprintf("%s@%d", ranked[0].sr.m.ID, ranked[0].sr.shot.InUs/Second)]++
+		r.DurUs = best.OutUs - best.InUs
+		reserve(r.Pick)
 		// 备选：先按分数，不够再按顺序补；同一个镜头只出现一次
 		r.Alts = nil
 		seen := map[string]bool{fmt.Sprintf("%s@%d", ranked[0].sr.m.ID, ranked[0].sr.shot.InUs): true}
 		addAlt := func(sr shotRef, sc float64) {
+			pk := toPick(sr, r.DurUs, sc, "备选")
+			if pk.MediaID == best.MediaID && pk.InUs == best.InUs {
+				return
+			}
 			k := fmt.Sprintf("%s@%d", sr.m.ID, sr.shot.InUs)
 			if len(r.Alts) < 3 && !seen[k] {
 				seen[k] = true
-				r.Alts = append(r.Alts, toPick(sr, r.DurUs, sc, "备选"))
+				r.Alts = append(r.Alts, pk)
 			}
 		}
 		for _, c := range ranked[1:] {
@@ -678,7 +857,7 @@ func (e *Engine) matchRows(ctx context.Context, p *Project, sb *Storyboard, only
 const matchSystem = "你是视频剪辑师。下面是分镜段落（每段的台词和画面要求）和素材镜头库（编号 + 画面描述）。为每个段落挑最合适的镜头：1 个首选、2 个备选，" +
 	"尽量不重复使用同一镜头，画面要服务台词。" + `只输出 JSON 数组，例如 [{"row":1,"best":"S3","alts":["S7","S12"]}]`
 
-func (e *Engine) aiMatch(ctx context.Context, rows []*SBRow, pool []shotRef, cost *float64) (map[*SBRow][]string, error) {
+func (e *Engine) aiMatch(ctx context.Context, rows []*SBRow, pool []shotRef, direction string, cost *float64) (map[*SBRow][]string, error) {
 	var sb strings.Builder
 	sb.WriteString("【分镜段落】\n")
 	for i, r := range rows {
@@ -695,7 +874,7 @@ func (e *Engine) aiMatch(ctx context.Context, rows []*SBRow, pool []shotRef, cos
 		}
 		fmt.Fprintf(&sb, "%s. %s [%s] %.1f 秒\n", sr.key, d, strings.Join(sr.shot.Tags, "、"), float64(sr.shot.OutUs-sr.shot.InUs)/1e6)
 	}
-	text, err := e.AI.cloudChat(ctx, "", matchSystem, sb.String(), cost)
+	text, err := e.AI.cloudChat(ctx, "", matchSystem, direction+sb.String(), cost)
 	if err != nil {
 		return nil, err
 	}
@@ -752,6 +931,10 @@ func (e *Engine) GenerateRoughCut(ctx context.Context, pid string, o GenerateOpt
 	}
 
 	// 1. 空镜旁白配音（台词没变就复用上次的配音）
+	if sb.Voice && e.AI.loggedIn() && e.AI.Catalog(false).BillingLocked {
+		sb.Voice = false
+		sb.Notes = append(sb.Notes, "后台计费已锁定，未生成配音")
+	}
 	if sb.Voice {
 		svc := e.AI.cloudService("tts")
 		switch {
@@ -803,7 +986,9 @@ func (e *Engine) GenerateRoughCut(ctx context.Context, pid string, o GenerateOpt
 	// 3. 配乐：混剪 / Vlog 自动挑一首没人声的音频，混剪按节拍对齐镜头
 	var music *Media
 	var musicAn *MediaAnalysis
-	if sb.Music != "" {
+	if sb.SoundMode == "local" || sb.SoundMode == "cloud" || sb.SoundMode == "lx" {
+		sb.Notes = append(sb.Notes, "已选择分段声音设计，跳过整片配乐")
+	} else if sb.Music != "" {
 		music = p.FindMedia(sb.Music)
 	} else if sb.Template == "mix" || sb.Template == "vlog" || sb.Template == "sell" {
 		for _, m := range p.Media {
@@ -849,7 +1034,18 @@ func (e *Engine) GenerateRoughCut(ctx context.Context, pid string, o GenerateOpt
 		steps = append(steps, st)
 		prevMain = len(steps) - 1
 		voiced := sb.Voice && r.Kind == "broll" && r.VoiceID != "" && p.FindMedia(r.VoiceID) != nil
-		if r.Kind == "broll" && (voiced || music != nil) {
+		muteSpeech := false
+		if r.Kind == "broll" {
+			if an := e.analysisOf(p.ID, r.Pick.MediaID); an != nil {
+				for _, seg := range an.Speech {
+					if seg.EndUs > r.Pick.InUs && seg.StartUs < r.Pick.OutUs {
+						muteSpeech = true
+						break
+					}
+				}
+			}
+		}
+		if r.Kind == "broll" && (voiced || music != nil || muteSpeech) {
 			steps = append(steps, &PlanStep{Label: fmt.Sprintf("镜头 %d 静音原声", i+1), Group: "音频", Op: mustOp("set_clip", map[string]any{"clipId": "$" + ref, "patch": map[string]any{"volume": 0}})})
 		}
 		if voiced {
@@ -892,6 +1088,9 @@ func (e *Engine) GenerateRoughCut(ctx context.Context, pid string, o GenerateOpt
 	}
 	title := fmt.Sprintf("粗剪：%d 段 · %.0f 秒", len(sb.Rows), float64(total)/1e6)
 	summary := Templates[sb.Template]
+	if sb.EditSkillID != "" {
+		title = fmt.Sprintf("剧本剪辑 · %d 个镜头 · %.1f 秒", len(sb.Rows), float64(total)/1e6)
+	}
 	plan, err := e.SubmitPlan(p.ID, "花花 粗剪", title, summary, steps)
 	if err != nil {
 		return fail(err)
