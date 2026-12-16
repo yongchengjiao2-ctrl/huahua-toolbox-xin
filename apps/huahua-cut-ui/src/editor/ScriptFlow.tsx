@@ -178,7 +178,8 @@ async function trial(
           a = await api.analysis(pid);
         }
         check();
-        if (a.paused || !a.cloud || a.media.some(m => m.status === "failed" || m.skipped?.vision || m.skipped?.speech))
+        // The engine clears its cloud flag when the queue drains.
+        if (a.paused || !a.media?.length || a.media.some(m => m.status === "failed" || m.skipped?.vision || m.skipped?.speech))
           throw Error("素材分析未完整执行，已停止后续调用");
       }
       const minutes = Math.max(1,Math.ceil(script.replace(/\s/g,"").length/240));
