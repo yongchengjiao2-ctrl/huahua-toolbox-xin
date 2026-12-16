@@ -1544,7 +1544,7 @@ func (s *Service) EnsureMinimumRelease(minVersion, localInstallerPath, cdnDownlo
 		DownloadMode:           mode,
 		PrimaryDownloadURL:     primaryURL,
 		FallbackDownloadURL:    strings.TrimSpace(cdnDownloadURL),
-		Mandatory:              false,
+		Mandatory:              os.Getenv("HUAHUA_SITE_MANDATORY") == "1",
 		RequireLoginToDownload: false,
 		IsActive:               true,
 	})

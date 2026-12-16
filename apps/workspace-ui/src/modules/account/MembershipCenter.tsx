@@ -367,7 +367,7 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
         }
         description={
           trial.paid
-            ? "会员有效期内全部非 AI 工具不限次使用"
+            ? trial.label + " · 全部非 AI 工具不限次使用"
             : trial.active
               ? `首月免费剩余 ${trial.daysLeft} 天`
               : "首月免费已结束，开通会员后继续使用"
@@ -385,7 +385,7 @@ export default function MembershipCenter({ tool }: ToolPageProps) {
         <div className={clsx(s.priceCard, s.priceCardTrial)}>
           <span className={s.priceLabel}>首月免费</span>
           <strong className={s.priceValue}>
-            {trial.paid ? "已开通" : trial.active ? `剩 ${trial.daysLeft} 天` : "已结束"}
+            {trial.paid ? trial.label : trial.active ? `剩 ${trial.daysLeft} 天` : "已结束"}
           </strong>
           <span className={s.priceHint}>
             {trial.endsAt ? `${trial.endsAt.toLocaleDateString()} 到期` : "首次使用开始计时 30 天"}

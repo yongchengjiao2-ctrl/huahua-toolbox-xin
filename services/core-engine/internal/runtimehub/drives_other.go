@@ -16,3 +16,5 @@ func IsPathOnSystemDrive(path string) bool {
 func EnumerateNonSystemFixedDrives() []DriveSpaceInfo {
 	return nil
 }
+
+func checkSpace(root, comp string) error { return nil }

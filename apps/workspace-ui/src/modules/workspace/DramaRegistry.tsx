@@ -1,3 +1,4 @@
+import { useConn as useReportConn } from "@/core/conn";
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -100,7 +101,12 @@ const STAGE_OPTIONS = [
   { value: "completed", label: "已成片" },
 ];
 
-export default function DramaRegistry({ tool }: ToolPageProps) {
+export default function DramaRegistry(props: ToolPageProps) {
+  const account = useReportConn((s) => s.user?.id || s.token);
+  return <PersonalReport key={account} {...props} />;
+}
+
+function PersonalReport({ tool }: ToolPageProps) {
   const [stageFilter, setStageFilter] = useState("all");
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [search, setSearch] = useState("");
@@ -134,7 +140,7 @@ export default function DramaRegistry({ tool }: ToolPageProps) {
       api<{ items: DramaRegistryItem[] }>(
         `/api/v1/studio/drama-registry${qs({ stage: stageFilter, overdue: overdueOnly ? "1" : "0" })}`
       ),
-      api<{ myDramas?: LiveMetricBrief[] }>("/api/v1/studio/home-dashboard").catch(() => ({ myDramas: [] })),
+      api<{ myDramas?: LiveMetricBrief[] }>("/api/v1/studio/home-dashboard?reports=1").catch(() => ({ myDramas: [] })),
     ]);
     return {
       items: res.items || [],

@@ -4,6 +4,7 @@ import {
   useConn,
   apiBase,
   effectiveUserId,
+  cloudChatRoute,
   setKnownMachineIds,
   setServerModeKnown,
   STORAGE_CLOUD_LEASE_KEY,
@@ -137,8 +138,21 @@ export const useSession = create<SessionStore>((set, get) => ({
   },
 
   refreshMembership: async () => {
-    const uid = encodeURIComponent(effectiveUserId());
-    const data = await api(`/api/v1/membership/state?userId=${uid}`);
+    const cloud = cloudChatRoute();
+    const token = useConn.getState().token;
+    let data;
+    if (cloud) {
+      // 云端按登录凭证识别本人，不能把本机管理员 ID 带到会员接口。
+      const response = await fetch(cloud.base + "/api/v1/membership/state", {
+        headers: { Authorization: "Bearer " + cloud.token }, cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw new Error("云端会员同步失败 " + response.status);
+      data = await response.json();
+    } else {
+      data = await api("/api/v1/membership/state?userId=" + encodeURIComponent(effectiveUserId()));
+    }
+    if (token !== useConn.getState().token || cloud?.token !== cloudChatRoute()?.token) return null;
     set({ membership: data });
     const isPersonalPref = data?.user?.billingPreference === "personal_only";
     syncYingceSession({

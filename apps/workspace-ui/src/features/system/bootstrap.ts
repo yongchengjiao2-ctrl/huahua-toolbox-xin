@@ -201,7 +201,7 @@ async function runStartupAutoUpdateCheck() {
     if (
       checked &&
       checked.hasUpdate &&
-      !checked.isIgnored &&
+      (!checked.isIgnored || checked.release?.mandatory) &&
       checked.release?.version &&
       startupUpdateNotifiedVersion !== checked.release.version
     ) {

@@ -295,7 +295,7 @@ func (m *Manager) Check(ctx context.Context, req CheckRequest) (UpdateStatus, er
 	}
 
 	hasUpdate := siteadmin.CompareSemver(curVersion, rel.Version) < 0
-	ignored := hasUpdate && isVersionIgnored(ignoredVer, rel.Version)
+	ignored := hasUpdate && !rel.Mandatory && isVersionIgnored(ignoredVer, rel.Version)
 
 	m.status.Release = rel
 	m.status.HasUpdate = hasUpdate

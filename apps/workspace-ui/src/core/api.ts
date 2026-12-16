@@ -50,6 +50,17 @@ export function setTeamHeadersProvider(
   teamHeadersProvider = fn;
 }
 
+// Desktop local-admin is shared by users on this PC. Personal reports must
+// use the signed-in account, including direct CSV downloads.
+function reportRoute(path: string) {
+  if (!/^\/api\/v1\/studio\/(?:drama-metrics|drama-registry|dramas)(?:[/?]|$)/.test(path)
+      && path !== "/api/v1/studio/home-dashboard?reports=1") return null;
+  const route = chatEndpoint();
+  if (useConn.getState().mode === "local" && !route.cloud && ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname))
+    throw new ApiError("请登录花花账号后访问个人剧集日报", 401, "REPORT_ACCOUNT_REQUIRED", {});
+  return route;
+}
+
 function buildHeaders(opts: ApiOptions, isJsonBody: boolean, tokenOverride?: string): Record<string, string> {
   const headers: Record<string, string> = { ...((opts.headers as Record<string, string>) || {}) };
   if (isJsonBody && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
@@ -101,14 +112,17 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
   if (isChatPath(path) && chatNeedsCloudLogin()) {
     throw new ApiError(chatLoginReason(), 401, "CHAT_CLOUD_LOGIN_REQUIRED", {});
   }
-  const route = isChatPath(path) ? chatEndpoint() : null;
-  const cloudChat = Boolean(route && route.cloud);
+  const report = reportRoute(path);
+  const route = isChatPath(path) ? chatEndpoint() : report;
+  const cloudChat = Boolean(!report && route?.cloud);
   const res = await fetch((route ? route.base : apiBase()) + path, {
     ...rest,
     body: finalBody,
     headers: buildHeaders(opts, isJson, route ? route.token : undefined),
   });
 
+  if (report && report.token !== chatEndpoint().token)
+    throw new ApiError("账号已切换，请刷新个人日报", 401, "REPORT_ACCOUNT_CHANGED", {});
   if (raw && res.ok) return res as any;
 
   let data: any = {};
@@ -197,10 +211,11 @@ export function qs(params: Record<string, any>): string {
 export async function downloadFile(path: string, fallbackName = "download", opts: ApiOptions = {}): Promise<void> {
   const { body, ...rest } = opts;
   const isJson = body !== undefined && !(body instanceof FormData);
-  const res = await fetch(apiBase() + path, {
+  const report = reportRoute(path);
+  const res = await fetch((report?.base ?? apiBase()) + path, {
     ...rest,
     body: body === undefined ? undefined : isJson ? JSON.stringify(body) : body,
-    headers: buildHeaders(opts, isJson),
+    headers: buildHeaders(opts, isJson, report?.token),
   });
   if (!res.ok) {
     let msg = `下载失败 (${res.status})`;

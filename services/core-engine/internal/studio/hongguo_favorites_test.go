@@ -36,7 +36,7 @@ func TestFetchHongguoMetricsFillsFavoritesFromDetailPage(t *testing.T) {
 	hongguoTestHTTPClient = &http.Client{Transport: hgRewrite{target}}
 	defer func() { hongguoTestHTTPClient = orig }()
 
-	res, saved, err := svc.FetchHongguoMetrics(context.Background(), HongguoFetchRequest{
+	res, saved, err := svc.Reports("local-admin").FetchHongguoMetrics(context.Background(), HongguoFetchRequest{
 		ShareURL:     "https://novelquickapp.com/s/abcdef",
 		SaveSnapshot: true,
 	})

@@ -75,7 +75,7 @@ func registerV64Routes(
 				}
 			}
 		}
-		delReg, delMet, err := studioSvc.DeleteDramaRegistry(id, title, season, deleteMetrics)
+		delReg, delMet, err := studioSvc.Reports(studioActor(r, mode).UserID).DeleteDramaRegistry(id, title, season, deleteMetrics)
 		if err != nil {
 			writeM5Err(w, err)
 			return
@@ -341,16 +341,16 @@ func registerV64Routes(
 			return
 		}
 		var req struct {
-			SessionID      string `json:"sessionId"`
-			DramaTitle     string `json:"dramaTitle"`
-			EpisodeLabel   string `json:"episodeLabel"`
-			Status         string `json:"status"`
-			StatusLabel    string `json:"statusLabel"`
-			ActorRole      string `json:"actorRole"`
-			TargetMember   string `json:"targetMember"`
-			FeedbackNote   string `json:"feedbackNote"`
-			PendingFixCnt  int    `json:"pendingFixCount"`
-			AnnotationCnt  int    `json:"annotationCount"`
+			SessionID     string `json:"sessionId"`
+			DramaTitle    string `json:"dramaTitle"`
+			EpisodeLabel  string `json:"episodeLabel"`
+			Status        string `json:"status"`
+			StatusLabel   string `json:"statusLabel"`
+			ActorRole     string `json:"actorRole"`
+			TargetMember  string `json:"targetMember"`
+			FeedbackNote  string `json:"feedbackNote"`
+			PendingFixCnt int    `json:"pendingFixCount"`
+			AnnotationCnt int    `json:"annotationCount"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "审片流转参数无效")

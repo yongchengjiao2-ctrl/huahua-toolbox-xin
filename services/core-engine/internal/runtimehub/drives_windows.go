@@ -3,6 +3,7 @@
 package runtimehub
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"strings"
@@ -77,4 +78,24 @@ func EnumerateNonSystemFixedDrives() []DriveSpaceInfo {
 		})
 	}
 	return out
+}
+
+func checkSpace(root, comp string) error {
+	p, e := syscall.UTF16PtrFromString(root)
+	if e != nil {
+		return e
+	}
+	var free uint64
+	ok, _, err := procGetDiskFreeSpaceW.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&free)), 0, 0)
+	if ok == 0 {
+		return err
+	}
+	need := map[string]uint64{ComponentTTS1: 32, ComponentTTS2: 26, ComponentRoughcut: 8, ComponentHuahuaEdit: 2}[comp]
+	if need == 0 {
+		need = 1
+	}
+	if free < need<<30 {
+		return fmt.Errorf("%s 空间不足，安装 %s 预计需要 %d GB 可用空间", root, comp, need)
+	}
+	return nil
 }

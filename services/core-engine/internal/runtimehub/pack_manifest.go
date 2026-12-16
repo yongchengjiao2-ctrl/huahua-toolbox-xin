@@ -47,6 +47,8 @@ func isPackManifestURL(raw string) bool {
 }
 
 func (m *Manager) fetchPackManifest(ctx context.Context, manifestURL string) (*packManifest, error) {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, manifestURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("构造下载请求失败: %w", err)
@@ -115,7 +117,7 @@ func (m *Manager) downloadManifestPack(ctx context.Context, taskID, manifestURL,
 		return "", fmt.Errorf("%w: 组件清单里的总大小与分卷不符", ErrValidationFailed)
 	}
 
-	out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	out, err := os.OpenFile(destPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return "", fmt.Errorf("创建临时下载文件失败: %w", err)
 	}
@@ -130,21 +132,57 @@ func (m *Manager) downloadManifestPack(ctx context.Context, taskID, manifestURL,
 	var done int64
 	start := time.Now()
 	for i, p := range mf.Parts {
-		partHash := sha256.New()
-		n, err := m.streamPart(ctx, taskID, p.URL, io.MultiWriter(out, whole, partHash), done, total, start)
-		if err != nil {
-			return "", fmt.Errorf("第 %d/%d 个分卷: %w", i+1, len(mf.Parts), err)
+		if p.Size <= 0 || p.Size > 2<<30 {
+			return "", ErrValidationFailed
 		}
-		if n != p.Size {
-			return "", fmt.Errorf("%w: 第 %d 个分卷大小不符（期望 %d，实际 %d）", ErrValidationFailed, i+1, p.Size, n)
+		var partErr error
+		for attempt := 0; attempt <= 4; attempt++ {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			if _, err = out.Seek(done, io.SeekStart); err != nil {
+				return "", err
+			}
+			partHash := sha256.New()
+			var n int64
+			if attempt == 0 {
+				n, partErr = io.CopyN(partHash, out, p.Size)
+			} else {
+				if attempt > 1 {
+					select {
+					case <-ctx.Done():
+						return "", ctx.Err()
+					case <-time.After(200 * time.Millisecond << (attempt - 2)):
+					}
+				}
+				if err = out.Truncate(done); err != nil {
+					return "", err
+				}
+				n, partErr = m.streamPart(ctx, taskID, p.URL, io.MultiWriter(out, partHash), done, total, start)
+			}
+			if partErr == nil && n == p.Size && strings.EqualFold(hex.EncodeToString(partHash.Sum(nil)), p.SHA256) {
+				break
+			}
+			if partErr == nil {
+				partErr = ErrSHA256Mismatch
+			}
 		}
-		if got := hex.EncodeToString(partHash.Sum(nil)); !strings.EqualFold(got, p.SHA256) {
-			return "", fmt.Errorf("%w：第 %d 个分卷", ErrSHA256Mismatch, i+1)
+		if partErr != nil {
+			return "", fmt.Errorf("第 %d/%d 个分卷: %w", i+1, len(mf.Parts), partErr)
 		}
-		done += n
+		done += p.Size
 	}
-	if err := out.Sync(); err != nil {
-		return "", fmt.Errorf("落盘刷新下载文件失败: %w", err)
+	if err = out.Truncate(total); err != nil {
+		return "", err
+	}
+	if err = out.Sync(); err != nil {
+		return "", err
+	}
+	if _, err = out.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	if _, err = io.Copy(whole, out); err != nil {
+		return "", err
 	}
 	sum := hex.EncodeToString(whole.Sum(nil))
 	if mf.SHA256 != "" && !strings.EqualFold(sum, mf.SHA256) {
@@ -154,6 +192,12 @@ func (m *Manager) downloadManifestPack(ctx context.Context, taskID, manifestURL,
 }
 
 func (m *Manager) streamPart(ctx context.Context, taskID, partURL string, out io.Writer, base, total int64, start time.Time) (int64, error) {
+	// A stalled connection must not block setup indefinitely. A slow but
+	// progressing transfer can take as long as necessary.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	idle := time.AfterFunc(90*time.Second, cancel)
+	defer idle.Stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, partURL, nil)
 	if err != nil {
 		return 0, fmt.Errorf("构造下载请求失败: %w", err)
@@ -176,6 +220,7 @@ func (m *Manager) streamPart(ctx context.Context, taskID, partURL string, out io
 		}
 		k, rErr := resp.Body.Read(buf)
 		if k > 0 {
+			idle.Reset(90 * time.Second)
 			if _, wErr := out.Write(buf[:k]); wErr != nil {
 				return n, fmt.Errorf("写入下载文件失败: %w", wErr)
 			}

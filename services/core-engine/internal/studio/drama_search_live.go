@@ -567,8 +567,8 @@ func FetchHongguoHotRankings(ctx context.Context, forceRefresh bool) (*HongguoHo
 }
 
 var (
-	sogouThrottleMu   sync.Mutex
-	sogouLastRequest  time.Time
+	sogouThrottleMu  sync.Mutex
+	sogouLastRequest time.Time
 )
 
 // searchSogouDramaMetrics queries Sogou web search for real reported heat / play count / Hongguo series_id
@@ -683,7 +683,10 @@ func fetchDoubanSuggestCover(ctx context.Context, title string) (coverURL, pageU
 
 // SearchAndCollectDramaMetrics collects REAL live drama metrics from Hongguo & web search
 // regardless of whether a share link was supplied. Persists verified snapshot when SaveSnapshot is true.
-func (s *Service) SearchAndCollectDramaMetrics(ctx context.Context, req LiveDramaCollectRequest) (*LiveDramaCollectResult, *DramaEntry, error) {
+func (s *DramaScope) SearchAndCollectDramaMetrics(ctx context.Context, req LiveDramaCollectRequest) (*LiveDramaCollectResult, *DramaEntry, error) {
+	if !s.canCollect(req.DramaID, req.RegistryID) {
+		return nil, nil, ErrStudioNotFound
+	}
 	rawTitle := strings.TrimSpace(req.Title)
 	shareURL := strings.TrimSpace(req.ShareURL)
 
@@ -992,7 +995,7 @@ func formatChineseMetric(v int64) string {
 
 // CollectAllRegisteredDramas iterates over EVERY drama registered in drama-registry & drama-metrics
 // and runs real live scraping (with or without links) in bounded concurrency.
-func (s *Service) CollectAllRegisteredDramas(ctx context.Context) ([]*LiveDramaCollectResult, int) {
+func (s *DramaScope) CollectAllRegisteredDramas(ctx context.Context) ([]*LiveDramaCollectResult, int) {
 	cards := s.ListUnifiedMyDramas()
 	if len(cards) == 0 {
 		return []*LiveDramaCollectResult{}, 0
@@ -1040,7 +1043,7 @@ func (s *Service) CollectAllRegisteredDramas(ctx context.Context) ([]*LiveDramaC
 }
 
 // ListUnifiedMyDramas merges dramas from both DramaMetrics and DramaRegistry into a single Home-ready list.
-func (s *Service) ListUnifiedMyDramas() []HomeDramaCard {
+func (s *DramaScope) ListUnifiedMyDramas() []HomeDramaCard {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -1048,6 +1051,9 @@ func (s *Service) ListUnifiedMyDramas() []HomeDramaCard {
 
 	// 1. Seed from DramaMetrics entries
 	for _, d := range s.data.Dramas {
+		if d == nil || !s.owns(d.OwnerUserID) {
+			continue
+		}
 		if d == nil || isSyntheticDemoDramaEntry(d) {
 			continue
 		}
@@ -1089,6 +1095,9 @@ func (s *Service) ListUnifiedMyDramas() []HomeDramaCard {
 
 	// 2. Merge DramaRegistry entries (so any drama registered in the toolbox appears immediately on Home!)
 	for _, reg := range s.data.RegistryItems {
+		if reg == nil || !s.owns(reg.OwnerUserID) {
+			continue
+		}
 		if reg == nil {
 			continue
 		}
@@ -1144,7 +1153,7 @@ func (s *Service) ListUnifiedMyDramas() []HomeDramaCard {
 //   - renewalAlerts: upcoming 30-day renewal/monitoring alerts
 func (s *Service) BuildHomeDashboard(actor Actor) map[string]any {
 	today := time.Now().Format("2006-01-02")
-	myDramas := s.ListUnifiedMyDramas()
+	myDramas := s.Reports(actor.UserID).ListUnifiedMyDramas()
 	tasks, _ := s.ListDailyWork(actor, today, "")
 	if tasks == nil {
 		tasks = []*DailyWorkTask{}
@@ -1153,7 +1162,7 @@ func (s *Service) BuildHomeDashboard(actor Actor) map[string]any {
 	if len(memos) > 6 {
 		memos = memos[:6]
 	}
-	alerts := s.ListDramaRenewalAlerts(time.Now(), 30)
+	alerts := s.Reports(actor.UserID).ListDramaRenewalAlerts(time.Now(), 30)
 
 	pendingTasks := 0
 	for _, t := range tasks {

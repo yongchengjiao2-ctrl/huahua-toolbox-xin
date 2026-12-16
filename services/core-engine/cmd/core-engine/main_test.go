@@ -778,6 +778,7 @@ func TestServerModeM3ChatIsolationWebSocketMediaDiceAndReadCursors(t *testing.T)
 	if err != nil {
 		t.Fatalf("BuildApp(server) failed: %v", err)
 	}
+	defer app.Shutdown()
 	srv := httptest.NewServer(app.Handler)
 	defer srv.Close()
 

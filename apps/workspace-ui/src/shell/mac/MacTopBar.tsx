@@ -199,7 +199,7 @@ export function MacTopBar() {
           onClick={() => navigate("membership-center")}
         >
           <Crown size={13} />
-          <span>{trial.paid ? "会员" : trial.active ? `首月免费 · 剩${trial.daysLeft}天` : "开通会员"}</span>
+          <span>{trial.paid || trial.active ? trial.label : "开通会员"}</span>
         </button>
         <AccountButton />
         <WindowControls />

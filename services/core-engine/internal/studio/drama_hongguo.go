@@ -50,21 +50,21 @@ type HongguoFetchRequest struct {
 }
 
 type DramaRenewalAlert struct {
-	DramaID         string `json:"dramaId"`
-	Key             string `json:"key"`
-	Group           string `json:"group"`
-	Title           string `json:"title"`
-	Season          int    `json:"season"`
-	ReleaseDate     string `json:"releaseDate,omitempty"`
-	RenewalDate     string `json:"renewalDate,omitempty"`
-	MonitoringDay   int    `json:"monitoringDay,omitempty"`
-	DaysUntilRenew  int    `json:"daysUntilRenew"`
-	AlertKind       string `json:"alertKind"`  // renewal | monitoring
-	Severity        string `json:"severity"`   // expired | urgent | warning | info
-	SeverityLabel   string `json:"severityLabel"`
-	Message         string `json:"message"`
-	ShareLink       string `json:"shareLink,omitempty"`
-	ReservationURL  string `json:"reservationUrl,omitempty"`
+	DramaID        string `json:"dramaId"`
+	Key            string `json:"key"`
+	Group          string `json:"group"`
+	Title          string `json:"title"`
+	Season         int    `json:"season"`
+	ReleaseDate    string `json:"releaseDate,omitempty"`
+	RenewalDate    string `json:"renewalDate,omitempty"`
+	MonitoringDay  int    `json:"monitoringDay,omitempty"`
+	DaysUntilRenew int    `json:"daysUntilRenew"`
+	AlertKind      string `json:"alertKind"` // renewal | monitoring
+	Severity       string `json:"severity"`  // expired | urgent | warning | info
+	SeverityLabel  string `json:"severityLabel"`
+	Message        string `json:"message"`
+	ShareLink      string `json:"shareLink,omitempty"`
+	ReservationURL string `json:"reservationUrl,omitempty"`
 }
 
 var (
@@ -525,7 +525,10 @@ func fetchHongguoPage(ctx context.Context, rawURL string) (*HongguoFetchResult, 
 
 // FetchHongguoMetrics fetches real public Hongguo share & reservation pages, parses _ROUTER_DATA,
 // never fabricates metrics on failure, and optionally persists the verified snapshot.
-func (s *Service) FetchHongguoMetrics(ctx context.Context, req HongguoFetchRequest) (*HongguoFetchResult, *DramaEntry, error) {
+func (s *DramaScope) FetchHongguoMetrics(ctx context.Context, req HongguoFetchRequest) (*HongguoFetchResult, *DramaEntry, error) {
+	if !s.canCollect(req.DramaID, "") {
+		return nil, nil, ErrStudioNotFound
+	}
 	shareURL := strings.TrimSpace(req.ShareURL)
 	resvURL := strings.TrimSpace(req.ReservationURL)
 	if shareURL == "" && resvURL == "" {
@@ -661,7 +664,7 @@ type UpdateDramaMetaInput struct {
 	RenewalDate    string `json:"renewalDate,omitempty"`
 }
 
-func (s *Service) UpdateDramaMeta(in UpdateDramaMetaInput) (*DramaEntry, error) {
+func (s *DramaScope) UpdateDramaMeta(in UpdateDramaMetaInput) (*DramaEntry, error) {
 	id := strings.TrimSpace(in.DramaID)
 	if id == "" {
 		return nil, ErrStudioBadInput
@@ -669,7 +672,7 @@ func (s *Service) UpdateDramaMeta(in UpdateDramaMetaInput) (*DramaEntry, error) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, ok := s.data.Dramas[id]
-	if !ok || d == nil {
+	if !ok || d == nil || !s.owns(d.OwnerUserID) {
 		return nil, ErrStudioNotFound
 	}
 	if strings.TrimSpace(in.Group) != "" {
@@ -694,7 +697,7 @@ func (s *Service) UpdateDramaMeta(in UpdateDramaMetaInput) (*DramaEntry, error) 
 
 // ListDramaRenewalAlerts returns all dramas expiring/renewing within windowDays (default 30 days)
 // plus dramas currently within their 30-day post-release monitoring window.
-func (s *Service) ListDramaRenewalAlerts(now time.Time, windowDays int) []DramaRenewalAlert {
+func (s *DramaScope) ListDramaRenewalAlerts(now time.Time, windowDays int) []DramaRenewalAlert {
 	if windowDays <= 0 {
 		windowDays = 30
 	}
@@ -705,6 +708,9 @@ func (s *Service) ListDramaRenewalAlerts(now time.Time, windowDays int) []DramaR
 
 	var alerts []DramaRenewalAlert
 	for _, d := range s.data.Dramas {
+		if d == nil || !s.owns(d.OwnerUserID) {
+			continue
+		}
 		if d == nil {
 			continue
 		}

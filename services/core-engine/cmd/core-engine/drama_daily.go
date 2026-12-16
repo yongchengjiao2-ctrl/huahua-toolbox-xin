@@ -19,12 +19,13 @@ import (
 const dramaDailyHour = 6
 
 type dramaDailyState struct {
-	LastRunDate string `json:"lastRunDate"`
-	LastRunAt   string `json:"lastRunAt"`
-	Total       int    `json:"total"`
-	Matched     int    `json:"matched"`
-	Running     bool   `json:"running"`
-	NextRunAt   string `json:"nextRunAt"`
+	LastRunDate string            `json:"lastRunDate"`
+	LastRunAt   string            `json:"lastRunAt"`
+	ByOwner     map[string][2]int `json:"byOwner,omitempty"`
+	Total       int               `json:"total"`
+	Matched     int               `json:"matched"`
+	Running     bool              `json:"running"`
+	NextRunAt   string            `json:"nextRunAt"`
 }
 
 var (
@@ -76,7 +77,17 @@ func runDramaDailyCollect(ctx context.Context, svc *studio.Service, loc *time.Lo
 	dramaDailyMu.Unlock()
 
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
-	results, matched := svc.CollectAllRegisteredDramas(cctx)
+	counts := map[string][2]int{}
+	total, matched := 0, 0
+	for _, id := range svc.DramaOwnerIDs() {
+		if cctx.Err() != nil {
+			break
+		}
+		res, n := svc.Reports(id).CollectAllRegisteredDramas(cctx)
+		counts[id] = [2]int{len(res), n}
+		total += len(res)
+		matched += n
+	}
 	cancel()
 
 	now := dramaDailyClock().In(loc)
@@ -84,12 +95,13 @@ func runDramaDailyCollect(ctx context.Context, svc *studio.Service, loc *time.Lo
 	dramaDailyStat.Running = false
 	dramaDailyStat.LastRunDate = now.Format("2006-01-02")
 	dramaDailyStat.LastRunAt = now.Format(time.RFC3339)
-	dramaDailyStat.Total = len(results)
+	dramaDailyStat.ByOwner = counts
+	dramaDailyStat.Total = total
 	dramaDailyStat.Matched = matched
 	dramaDailyStat.NextRunAt = nextDramaDailyRun(now, loc).Format(time.RFC3339)
 	saveDramaDailyStateLocked()
 	dramaDailyMu.Unlock()
-	log.Printf("drama daily collect: %d/%d dramas updated", matched, len(results))
+	log.Printf("drama daily collect: %d/%d dramas updated", matched, total)
 }
 
 func startDramaDailyCollector(ctx context.Context, dataDir string, svc *studio.Service) {
@@ -129,10 +141,13 @@ func startDramaDailyCollector(ctx context.Context, dataDir string, svc *studio.S
 	}()
 }
 
-func registerDramaDailyRoutes(mux *http.ServeMux) {
+func registerDramaDailyRoutes(mux *http.ServeMux, mode string) {
 	mux.HandleFunc("/api/v1/studio/drama-metrics/v2/daily-status", func(w http.ResponseWriter, r *http.Request) {
 		dramaDailyMu.Lock()
 		st := dramaDailyStat
+		c := st.ByOwner[studioActor(r, mode).UserID]
+		st.Total, st.Matched = c[0], c[1]
+		st.ByOwner = nil
 		dramaDailyMu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "hour": dramaDailyHour, "status": st})
 	})

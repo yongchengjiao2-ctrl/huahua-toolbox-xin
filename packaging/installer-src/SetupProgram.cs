@@ -22,8 +22,8 @@ using Microsoft.Win32;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.8.0")]
-[assembly: AssemblyFileVersion("6.9.8.0")]
+[assembly: AssemblyVersion("6.9.12.0")]
+[assembly: AssemblyFileVersion("6.9.12.0")]
 
 namespace HuahuaSetup
 {
@@ -829,7 +829,7 @@ namespace HuahuaSetup
                 string uninstallExe = Path.Combine(targetDir, "Uninstall.exe");
 
                 key.SetValue("DisplayName", ShortcutDisplayName, RegistryValueKind.String);
-                key.SetValue("DisplayVersion", "6.9.8", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", "6.9.12", RegistryValueKind.String);
                 key.SetValue("Publisher", "Huahua Studio", RegistryValueKind.String);
                 key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", mainExe, RegistryValueKind.String);
@@ -1284,10 +1284,9 @@ namespace HuahuaSetup
         internal static string GetRuntimeInstallQueuePath()
         {
             return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "HuahuaToolboxV6",
-                "data",
-                "runtime-install-queue.json");
+                string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HUAHUA_DATA_DIR"))
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HuahuaToolboxV6")
+                : Environment.GetEnvironmentVariable("HUAHUA_DATA_DIR").Trim(), "data", "runtime-install-queue.json");
         }
 
         private static string EscapeJson(string raw)
@@ -1359,8 +1358,9 @@ namespace HuahuaSetup
 
                 File.WriteAllText(queuePath, sb.ToString(), new UTF8Encoding(false));
             }
-            catch
+            catch (Exception ex)
             {
+                throw new IOException("无法保存安装选项 " + ex.Message, ex);
             }
             return queuePath;
         }
@@ -2892,7 +2892,7 @@ namespace HuahuaSetup
             new CompanionOptionDef(new string[] { "tts2" }, "TTS配音2 (VoxCPM2)", true),
             new CompanionOptionDef(new string[] { "lx-music" }, "洛雪音乐桌面端", true),
             new CompanionOptionDef(new string[] { "libvlc" }, "花花影视 (LibVLC)", true),
-            new CompanionOptionDef(new string[] { "pet-library", "arcade" }, "桌宠与单机游戏扩展包", true)
+            new CompanionOptionDef(new string[] { "huahua-edit" }, "花花剪辑 (AI 剪辑运行包)", true)
         };
 
         // Page 0 controls
@@ -3681,7 +3681,7 @@ namespace HuahuaSetup
                         badgeFont, pt, countPill, sfCenter);
                 }
 
-                g.DrawString("安装后首次启动将自动引导一键下载所选组件（也可随时在运行库中心调整）", subFont, muted,
+                g.DrawString("勾选组件将先下载并校验，全选请预留 65 GB，失败可重试续传", subFont, muted,
                     new RectangleF(compCard.X + Sf(16f), compCard.Y + Sf(36f), compCard.Width - Sf(32f), Sf(18f)), sfNear);
             }
 
@@ -4004,7 +4004,7 @@ namespace HuahuaSetup
                     string tipLine = (queuedRuntimeLabels != null && queuedRuntimeLabels.Length > 0)
                         ? string.Format(
                             CultureInfo.InvariantCulture,
-                            "已预选 {0} 项配套组件（{1}）：点击「立即启动」将自动引导一键下载安装。",
+                            "已校验 {0} 项配套组件（{1}），可以启动工具箱。",
                             queuedRuntimeLabels.Length,
                             string.Join("、", queuedRuntimeLabels))
                         : "开箱即用提示：进入工作台后，可在「系统设置 → 运行库中心」随时一键下载或挂载配套组件。";
@@ -4071,25 +4071,59 @@ namespace HuahuaSetup
             {
                 InstallSummary summary = await Task.Run(() =>
                 {
-                    InstallSummary res = SetupProgram.InstallTo(
-                        target,
-                        makeShortcuts,
-                        makeShortcuts,
-                        customPayloadZip,
-                        (msg, pct) =>
+                    string queue = SetupProgram.SaveRuntimeInstallQueue(chosenKeys, chosenLabels);
+                    string pending = queue + ".pending";
+                    File.WriteAllText(pending, "6.9.12");
+                    Action<string,int> progress = (msg,pct) => {
+                        if (IsHandleCreated && !IsDisposed)
+                            BeginInvoke((Action)(() => {
+                                currentStatusText = msg;
+                                currentRawPercent = pct;
+                                silkyProgress.SetTarget(pct, false);
+                                pageInstalling.Invalidate();
+                            }));
+                    };
+                    InstallSummary res = SetupProgram.InstallTo(target, makeShortcuts, makeShortcuts,
+                        customPayloadZip, (msg,pct) => progress(msg,pct/4));
+                    if (chosenKeys.Length > 0)
+                    {
+                        string root = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(queue)), "runtimes");
+                        if (!Directory.Exists(root) && new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace < (65L << 30))
                         {
-                            if (IsHandleCreated && !IsDisposed)
+                            foreach (DriveInfo drive in DriveInfo.GetDrives())
                             {
-                                BeginInvoke((Action)(() =>
+                                if (drive.DriveType == DriveType.Fixed && drive.IsReady && drive.AvailableFreeSpace >= (65L << 30))
                                 {
-                                    currentStatusText = msg;
-                                    currentRawPercent = pct;
-                                    silkyProgress.SetTarget(pct, false);
-                                    pageInstalling.Invalidate(new Rectangle(0, S(408), Width, S(128)));
-                                }));
+                                    root = Path.Combine(drive.RootDirectory.FullName,"HuahuaToolboxCache", Environment.UserName,"runtimes");
+                                    break;
+                                }
                             }
-                        });
-                    SetupProgram.SaveRuntimeInstallQueue(chosenKeys, chosenLabels);
+                        }
+                        progress("正在检测已有模型与运行库 " + root, 25);
+                        var start = new ProcessStartInfo(Path.Combine(res.TargetDir, "core-engine.exe"),
+                            "--prepare-components \"" + Path.GetDirectoryName(queue) + "\" \"" + root + "\"")
+                        {
+                            WorkingDirectory = res.TargetDir, CreateNoWindow = true, UseShellExecute = false,
+                            RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8
+                        };
+                        using (var proc = Process.Start(start))
+                        {
+                            string line, error = "组件安装中断";
+                            while ((line = proc.StandardOutput.ReadLine()) != null)
+                            {
+                                int bar = line.IndexOf('|'), pct;
+                                if (line.StartsWith("ERROR|")) error = line.Substring(6);
+                                else if (bar > 0 && int.TryParse(line.Substring(0,bar), out pct))
+                                    progress(line.Substring(bar+1), Math.Min(99,pct));
+                            }
+                            proc.WaitForExit();
+                            if (proc.ExitCode != 0 || File.Exists(queue))
+                                throw new IOException(error + "。请检查空间和网络后重试，已校验分卷可以复用。");
+                        }
+                    }
+                    else File.Delete(queue);
+                    File.WriteAllText(queue + ".6912.done", "6.9.12");
+                    File.Delete(pending);
                     return res;
                 });
 
@@ -4138,10 +4172,6 @@ namespace HuahuaSetup
                         WorkingDirectory = target,
                         UseShellExecute = true
                     };
-                    if (queuedRuntimeKeys != null && queuedRuntimeKeys.Length > 0)
-                    {
-                        psi.Arguments = "--install-runtimes";
-                    }
                     Process.Start(psi);
                 }
             }
