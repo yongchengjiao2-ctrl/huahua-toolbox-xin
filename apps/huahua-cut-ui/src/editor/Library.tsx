@@ -33,9 +33,9 @@ export function Rail() {
   return (
     <div className="rail">
       {TABS.map((t) => (
-        <button key={t.id} className={leftTab === t.id ? "on" : ""} onClick={() => setLeftTab(t.id)}>
+        <button key={t.id} title={t.name} aria-label={t.name} aria-pressed={leftTab === t.id} className={leftTab === t.id ? "on" : ""} onClick={() => setLeftTab(t.id)}>
           <t.icon />
-          {t.name}
+          <span>{t.name}</span>
         </button>
       ))}
     </div>
@@ -448,7 +448,7 @@ export function Library() {
   const setClip = (patch: Record<string, unknown>, label: string) => target && apply([{ type: "set_clip", args: { clipId: target.id, patch } } as Op], label);
   return (
     <div className="panel">
-      <div className="panel-head"><tab.icon size={15} /><b>{tab.name}</b>{leftTab === "media" && <button className="btn" style={{marginLeft:"auto",fontSize:12,padding:"2px 6px"}} onClick={()=>useCut.getState().setLeftTab("music")}><Music size={13}/>音乐音效库</button>}</div>
+      <div className="panel-head"><tab.icon size={15} /><b>{tab.name}</b>{leftTab === "media" && <button className="btn" style={{marginLeft:"auto",fontSize:12,padding:"2px 6px"}} onClick={()=>useCut.getState().setLeftTab("music")}><Music size={13}/>画面配音</button>}</div>
       <div className="panel-body">
         {leftTab === "media" && <MediaTab />}
         {leftTab === "music" && <MusicTab />}

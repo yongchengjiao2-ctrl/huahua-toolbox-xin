@@ -6,6 +6,15 @@ import { srcAt } from "./anim";
 import "./SfxStudio.css";
 import { SoundAutomation } from "./SoundAutomation";
 
+import { Mic, Wind, Music, Footprints, Sparkles, Check } from "lucide-react";
+
+const layers = [
+  {name:"人声", icon:Mic, hint:"呼吸、惊叹等非语言反应"},
+  {name:"环境声", icon:Wind, hint:"风雨、街道与空间底噪"},
+  {name:"音乐", icon:Music, hint:"随剧情情绪变化的背景配乐"},
+  {name:"拟音", icon:Footprints, hint:"动作同步的脚步、衣料和物体接触声"},
+  {name:"特殊音效", icon:Sparkles, hint:"转场、冲击和超自然效果"},
+];
 const labels = { text: "文字生成", video: "视频拟音", separate: "音频分轨" };
 type Mode = keyof typeof labels;
 type Output = { name: string; mediaId: string; durationUs: number };
@@ -61,11 +70,14 @@ function Studio({ p, account }: { p: Project; account: string }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [budget, setBudget] = useState("");
   const [storageError, setStorageError] = useState("");
-  const [mode, setMode] = useState<Mode>("text");
+  const [quick, setQuick] = useState(true);
+  const [sounds, setSounds] = useState(["环境声","拟音"]);
+  const [notes, setNotes] = useState("");
+  const [mode, setMode] = useState<Mode>("video");
   const services = available.filter(s => s.available && "mode" in s && s.mode === mode);
   const [serviceId, setService] = useState("");
   const [prompt, setPrompt] = useState("");
-  const [length, setLength] = useState("4");
+  const [manualLength, setLength] = useState("4");
   const [offset, setOffset] = useState("0");
   const [tracks, setTracks] = useState(2);
   const [audioId, setAudio] = useState("");
@@ -121,26 +133,44 @@ function Studio({ p, account }: { p: Project; account: string }) {
   const clip = selection.length === 1 ? p.tracks.filter(t => t.kind === "video" && !t.hidden || t.kind === "audio").flatMap(t => t.clips || []).find(c => c.id === selection[0]) : undefined;
   const video = clip?.kind === "video" ? p.media.find(m => m.id === clip?.mediaId && m.kind === "video") : undefined;
   const source = mode === "video" ? video : mode === "separate" ? p.media.find(m => m.id === audioId && m.kind === "audio") : undefined;
-  const durationUs = micros(length);
-  const startUs = mode === "video" ? micros(offset) : target;
+  const videos = p.tracks.filter(t => t.kind === "video" && !t.hidden)
+    .flatMap(t => t.clips || []).filter(c => c.kind === "video" && c.durationUs > 0);
+  const selectedVideos = videos.filter(c => selection.includes(c.id));
+  const scope = selectedVideos.length ? selectedVideos : videos;
+  const first = scope.reduce((n,c) => Math.min(n,c.startUs), scope[0]?.startUs || 0);
+  const last = scope.reduce((n,c) => Math.max(n,c.startUs+c.durationUs), 0);
+  const cursor = useCut(s => Math.round(s.playheadUs));
+  const startUs = quick ? last-first > 60*unit ? Math.max(first,Math.min(cursor,last-60*unit)) : first
+    : mode === "video" ? micros(offset) : target;
+  const durationUs = quick ? Math.min(60*unit,last-startUs) : micros(manualLength);
+  const length = quick ? String(seconds(durationUs)) : manualLength;
+  const chosenLayers = layers.filter(l => sounds.includes(l.name));
+  const excluded = layers.filter(l => !sounds.includes(l.name)).map(l => l.name);
+  const direction = "按无声视频的镜头、情绪和动作时点设计声音，随画面变化，不重复循环。仅生成：" +
+    chosenLayers.map(l => l.name+"（"+l.hint+"）").join("、") + "。不生成对白或旁白。" +
+    (excluded.length ? "排除："+excluded.join("、")+"。" : "") + notes.trim();
   const endUs = startUs + durationUs;
   const destination = startUs;
-  const service = services.find(s => s.id === serviceId);
-  const body = { projectId: pid, rev: p.rev, serviceId, mode, prompt: prompt.trim(), durationUs,
+  const service = quick ? (services.find(s => s.default) || services[0]) : services.find(s => s.id === serviceId);
+  const body = { projectId: pid, rev: p.rev, serviceId: service?.id || "", mode, prompt: quick ? direction : prompt.trim(), durationUs,
     tracks: mode === "separate" ? tracks : 1, startUs, mediaId: mode === "separate" ? audioId : undefined };
-  const key = JSON.stringify([body, service, catalog?.version, destination, eventId, budget, selection, anchor]);
+  const key = JSON.stringify([body, service, catalog?.version, destination, eventId, selection, anchor]);
   const latest = useRef(key);
   const cap = micros(budget);
   const { spent, held } = totals(orders);
   const remaining = cap - spent - held;
-  const problem = storageError || (!navigator.locks ? "当前环境不支持安全预算锁" : "") || (!account ? "请先同步花花工具箱账号" : !services.length ? "未配置可用音效服务" :
+  const problem = (quick && !sounds.length ? "请至少选一类声音" :
+    quick && !scope.some(c => c.startUs < endUs && c.startUs+c.durationUs > startUs) ? "请先在时间线添加可见视频" :
+    quick && durationUs < 4*unit ? "选区至少 4 秒，取消片段选择可使用整段画面" :
+    catalog?.billingLocked ? "后台计费已锁定，未上传、未扣费" : "") || storageError || (!navigator.locks ? "当前环境不支持安全预算锁" : "") || (!account ? "请先同步花花工具箱账号" : !services.length ? "未配置可用音效服务" :
     !service ? "请选择对应模式的服务" : !valid(durationUs) || durationUs < 100000 || durationUs > 60 * unit ? "时长须在 0.1 至 60 秒之间" :
     !body.prompt ? "请输入音效描述或分轨要求" :
     mode === "video" && durationUs < 4 * unit ? "视频拟音至少需要 4 秒选区" :
     mode === "separate" && durationUs < 2 * unit ? "音频分轨至少需要 2 秒素材" :
     mode === "separate" && (!source || durationUs > source.durationUs) ? "请选择音频并检查时长" :
-    mode === "video" && (!video || !clip || !offset || !valid(startUs) ||
+    !quick && mode === "video" && (!video || !clip || !offset || !valid(startUs) ||
       startUs < clip.startUs || endUs > clip.startUs + clip.durationUs) ? "请将选区限制在所选可见视频片段内" : "");
+  useEffect(() => setConsent(false), [budget]);
   const canPay = !!hash && quote && !problem && key === quote.key && valid(cap) && !!budget && remaining >= quote.maxMicros;
 
   useLayoutEffect(() => {
@@ -377,6 +407,7 @@ function Studio({ p, account }: { p: Project; account: string }) {
     setNotice("已落轨，可整组撤销");
   }
   function switchMode(next: Mode) {
+    setQuick(false);
     setMode(next);
     setEvent("");
     setService("");
@@ -392,27 +423,30 @@ function Studio({ p, account }: { p: Project; account: string }) {
   function listen(url: string) {
     return <button type="button" onClick={() => preview(url)}>{playing === url ? "停止" : "试听"}</button>;
   }
-  const studio = useRef<HTMLDetailsElement>(null);
+  const studio = useRef<HTMLDivElement>(null);
   return <>
-    <SoundAutomation p={p} current={current} blocked={!!busy} generate={event => {
-      switchMode("text");
-      setPrompt(event.query);
-      setTarget(event.targetUs);
-      setEvent(event.eventId);
-      setLength(String(Math.max(.1, Math.min(60, seconds(event.durationUs || 4 * unit)))));
-      if (studio.current) {
-        studio.current.open = true;
-        studio.current.querySelector(".sfx-scroll")?.scrollTo(0, 0);
-        studio.current.scrollIntoView({ block: "nearest" });
-        studio.current.querySelector("textarea")?.focus();
-      }
-    }} />
-    <details ref={studio} className="sfx-studio" onKeyDown={e => e.stopPropagation()}
-    onToggle={e => { if (!e.currentTarget.open) { audio.current?.pause(); setPlaying(""); } }}>
-    <summary>音效工作室 · 生成与批量配音效</summary>
-    <div className="sfx-scroll">
+    <div ref={studio} className="sfx-studio" onKeyDown={e => e.stopPropagation()}>
+    <div className="sfx-scroll picture-studio">
+      <div className="picture-head"><strong>{quick ? "画面配音" : "音效工作室"}</strong>
+        <button disabled={!!busy} onClick={() => {switchMode(quick ? "text" : "video"); setQuick(!quick);setNotice("");}}>
+          {quick ? "更多工具" : "返回画面配音"}</button></div>
       <div role="status">{busy || notice}</div>
       <fieldset disabled={!!busy}>
+        {quick ? <>
+          <div className="picture-grid">
+            {layers.map(({name,icon:Icon,hint}) => <button key={name} title={hint} aria-pressed={sounds.includes(name)}
+              onClick={() => setSounds(prev => prev.includes(name) ? prev.filter(x => x !== name) : [...prev,name])}>
+              <Icon size={15}/>{name}{sounds.includes(name) && <Check size={12}/>}
+            </button>)}
+          </div>
+          <textarea rows={2} maxLength={320} aria-label="补充声音要求" placeholder="可选描述，如雨声渐弱，保留脚步声"
+            value={notes} onChange={e => setNotes(e.target.value)} />
+          {scope.length > 0 && <div>{selectedVideos.length ? "已选范围" : "时间线"} · {seconds(startUs).toFixed(2)} – {seconds(endUs).toFixed(2)} 秒
+            {last-first > 60*unit && "（随播放头取 60 秒）"}</div>}
+          <button className="picture-go" disabled={!!problem} onClick={() => run("正在向后台询价", ask)}>根据画面一键配音</button>
+          {problem && <div className="picture-reason">{problem}</div>}
+          <small>{service?.name || "后台 API"} · 先询价，确认后上传无声画面。生成一条混音，原声保留。{sounds.includes("人声") && "人声仅含呼吸、惊叹等反应。"}</small>
+        </> : <>
         <div className="sfx-studio-line">{(Object.keys(labels) as Mode[]).map(m =>
           <button key={m} aria-pressed={mode === m} onClick={() => switchMode(m)}>{labels[m]}</button>)}</div>
         <select aria-label="云端服务" value={serviceId} onChange={e => setService(e.target.value)}>
@@ -447,10 +481,13 @@ function Studio({ p, account }: { p: Project; account: string }) {
           <img alt="源片选区首帧" src={thumbUrl(pid, video.id, srcAt(clip, startUs - clip.startUs))} />
           <img alt="源片选区尾帧" src={thumbUrl(pid, video.id, srcAt(clip, Math.max(startUs, endUs - Math.ceil(unit / p.fps)) - clip.startUs))} />
         </div></>}
+        </>}
+        {(!quick || !!service && !problem) && <>
         <label>本机当前账号工程预算（积分）<input type="number" min="0" step="0.01" placeholder="未设限额，暂不可生成" value={budget}
           onChange={e => { try { localStorage.setItem(ledger + ".budget", e.target.value); setBudget(e.target.value); } catch { setStorageError("预算无法保存"); } }} /></label>
         <div>已结 {seconds(spent)} · 预占 {seconds(held)}{budget && valid(cap) ? " · 可用 " + seconds(remaining) : ""}</div>
-        {problem ? <small>{problem}</small> : <button onClick={() => run("询价中", ask)}>查看报价</button>}
+        </>}
+        {!quick && (problem ? <small>{problem}</small> : <button onClick={() => run("询价中", ask)}>查看报价</button>)}
         {quote && quote.key === key && <section>
           <strong>{labels[mode]} · {service?.name} · {cloud.user?.username} · {quote.teamId ? "团队账户 " + quote.teamId : "个人账户"}</strong>
           <div>{mode === "text" ? "仅发送文字" : "上传" + (mode === "video" ? "所有可见视频轨的无声合成画面 " + seconds(startUs) + "–" + seconds(endUs) : source?.name + " 音频 0–" + length) + " 秒及描述"} · {length} 秒 × {body.tracks} 轨</div>
@@ -486,7 +523,7 @@ function Studio({ p, account }: { p: Project; account: string }) {
         </div>)}
         {candidates.length > 0 && <button disabled={!chosen.length || chosen.some(c => c.order.anchor !== hash)}
           onClick={() => run("落轨中", () => place(false))}>确认候选落轨（{chosen.length}）</button>}
-        <button onClick={() => run("正在匹配音效库", plan)}>按事件搜索音效库 · 免费</button>
+        {!quick && <button onClick={() => run("正在匹配音效库", plan)}>搜索自配本地索引</button>}
         {rows.length > 0 && planAnchor !== anchor && <small>时间线已变化，请重新搜索</small>}
         {rows.map(r => <section key={r.eventId}>
           <small>{seconds(r.targetUs)} 秒 · {r.reason}</small>
@@ -508,5 +545,18 @@ function Studio({ p, account }: { p: Project; account: string }) {
           onClick={() => run("正在导入并落轨", () => place(true))}>确认批量落轨（{selected.length}）</button>}
       </fieldset>
     </div>
-  </details></>;
+  </div>
+    <SoundAutomation p={p} current={current} blocked={!!busy} generate={event => {
+      switchMode("text");
+      setPrompt(event.query);
+      setTarget(event.targetUs);
+      setEvent(event.eventId);
+      setLength(String(Math.max(.1, Math.min(60, seconds(event.durationUs || 4 * unit)))));
+      if (studio.current) {
+        studio.current.querySelector(".sfx-scroll")?.scrollTo(0, 0);
+        studio.current.scrollIntoView({ block: "nearest" });
+        studio.current.querySelector("textarea")?.focus();
+      }
+    }} />
+  </>;
 }

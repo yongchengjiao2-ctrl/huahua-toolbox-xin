@@ -24,3 +24,18 @@
 .sfx-studio button:is(:hover, [aria-pressed=true]):enabled { border-color: var(--pink); background: var(--grad-soft); }
 .sfx-studio button:disabled { opacity: .5; cursor: default; }
 .sfx-studio small { color: var(--text-2); font-size: 11px; }
+
+.music-tab > .sfx-studio:not(.sound-auto) {order:-2}
+.music-tab > .sfx-studio {flex:none}
+.sfx-scroll.picture-studio {max-height:none;overflow:visible;padding-top:8px}
+.picture-head {display:flex;justify-content:space-between;align-items:center}
+.picture-head strong {font-size:14px}
+.picture-head button {color:var(--text-2);font-size:11px}
+.picture-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.picture-grid button {display:flex;gap:5px;align-items:center;justify-content:center;min-height:32px}
+.picture-grid button:last-child {grid-column:1/-1}
+.picture-grid button[aria-pressed=true] {background:var(--grad-soft);border-color:var(--pink);color:#ffb6dd}
+.sfx-studio .picture-studio button.picture-go {background:var(--grad);font-weight:700;color:white;min-height:34px}
+.sfx-studio .picture-studio button.picture-go:disabled {opacity:.66}
+.picture-reason {color:var(--amber);line-height:1.5}
+.picture-studio small {line-height:1.55}

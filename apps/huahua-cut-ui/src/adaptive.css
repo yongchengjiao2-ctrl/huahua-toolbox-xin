@@ -43,3 +43,14 @@
 .titlebar .drag {min-width:0}
 @media(max-width:1000px){.titlebar .namebox{width:12vw}.titlebar .winbtns button{width:33px}.titlebar .btn{padding:0 7px}.titlebar .chip{max-width:82px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 .rail button {white-space:nowrap}
+
+/* 根据面板高度切换标签，时间线拖高时仍可使用全部工具。 */
+.rail {container-type:size;gap:1px;padding:4px 0;scrollbar-width:none}
+.rail::-webkit-scrollbar {display:none}
+.rail button {flex:1 0 20px;max-height:52px;padding:0;gap:1px;width:calc(100% - 6px)}
+.rail button svg {width:16px;height:16px}
+.rail button span {font-size:11px;line-height:14px}
+.rail button.on::before {left:-3px;top:20%;bottom:20%}
+@container (height < 306px) {
+  .rail button span {display:none}
+}

@@ -1,5 +1,5 @@
 import "./MusicLibrary.css";
-import { SfxPicker } from "./SfxPicker";
+
 import { SfxStudio } from "./SfxStudio";
 import { ExternalLink, Loader2, Music, Pause, Play, Plus, RefreshCw, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -9,39 +9,19 @@ import { useCut } from "@/lib/store";
 import type { MusicItem } from "@/lib/types";
 
 
-type Kind = "音乐" | "音效" | "lx";
-const KINDS: { id: Kind; name: string }[] = [
-  { id: "音乐", name: "音乐" },
-  { id: "音效", name: "音效" },
-  { id: "lx", name: "洛雪音乐" },
-];
-
 const mmss = (s: number) => (s > 0 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
 
-/** 音乐音效：花花工具箱的音乐音效库 + 洛雪音乐下载的歌。试听、加到播放头位置 */
 export function MusicTab() {
-  const [kind, setKind] = useState<Kind>("音乐");
-  const [count,setCount] = useState("");
-  useEffect(()=>{
-    let alive=true;
-    Promise.all([api.music("", "音乐"),api.music("", "音效")]).then(([m,s])=>{
-      if(alive)setCount(`音乐 ${m.total.toLocaleString()} · 音效 ${s.total.toLocaleString()}`);
-    },()=>{if(alive)setCount("请检查工具箱索引")});
-    return ()=>{alive=false};
-  },[]);
-  return (
-    <div className="music-tab">
-      <div className="score-library-title"><strong>音乐音效库</strong><span>{count || "读取索引…"}</span></div>
-      <SfxStudio />
-      <div className="seg" style={{ marginBottom: 8 }}>
-        {KINDS.map((k) => <button key={k.id} className={kind === k.id ? "on" : ""} onClick={() => setKind(k.id)}>{k.name}</button>)}
-      </div>
-      {kind === "音效" ? <SfxPicker /> : <MusicLibrary key={kind} kind={kind} />}
-    </div>
-  );
+  const [local, setLocal] = useState(false);
+  return <div className="music-tab">
+    <SfxStudio />
+    <button className="btn" aria-expanded={local} onClick={() => setLocal(!local)}>洛雪音乐 · 本机下载</button>
+    {local && <MusicLibrary />}
+  </div>;
 }
 
-function MusicLibrary({ kind }: { kind: Exclude<Kind, "音效"> }) {
+function MusicLibrary() {
+  const kind = "lx";
   const [q, setQ] = useState("");
   const [items, setItems] = useState<MusicItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -122,7 +102,6 @@ function MusicLibrary({ kind }: { kind: Exclude<Kind, "音效"> }) {
     }
   };
 
-  const libMissing = kind !== "lx" && !loading && total === 0 && !q && (meta.error || meta.total === 0 || meta.count === 0 || meta.loadedFrom === "");
   return (
     <div>
       <div className="num music-search">
@@ -139,9 +118,7 @@ function MusicLibrary({ kind }: { kind: Exclude<Kind, "音效"> }) {
           <button className="btn ghost icon" title="刷新" onClick={() => load(1)}><RefreshCw size={13} /></button>
         </div>
       )}
-      {libMissing ? (
-        <div className="media-empty"><Music /><b>没读到花花工具箱的音乐音效库</b><span><em>需要和花花工具箱装在同一台电脑，并在工具箱里同步过音乐音效库</em></span></div>
-      ) : kind === "lx" && !loading && items.length === 0 ? (
+      {kind === "lx" && !loading && items.length === 0 ? (
         <div className="media-empty"><Music /><b>{q ? "没有匹配的歌" : "还没有下载的歌"}</b><span><em>在洛雪音乐里下载后回到这里就能用</em>{(meta.lxDirs || []).slice(0, 2).map((d: string) => <em key={d} title={d}>下载目录：{d}</em>)}</span></div>
       ) : (
         <div className="music-list">

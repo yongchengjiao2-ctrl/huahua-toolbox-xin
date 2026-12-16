@@ -165,7 +165,7 @@ func mcpTools() []mcpTool {
 				}
 				return map[string]any{"imported": added, "failed": fails}, nil
 			}},
-		{Name: "search_music", Title: "找音乐音效", Description: "在花花工具箱的音乐音效库和洛雪音乐下载里搜音乐 / 音效，返回 id、名称、时长、BPM。用 import_music 导入后再 add_clip 放进时间线。",
+		{Name: "search_music", Title: "找音乐音效", Description: "仅在显式配置的本地索引或洛雪下载中搜索，不读取工具箱共享库，返回 id、名称、时长、BPM。用 import_music 导入后再 add_clip 放进时间线。",
 			InputSchema: obj(map[string]any{"query": str("关键词：名字、风格、情绪，如「轻快」「鼓点」「转场 嗖」"), "kind": str("音乐 | 音效 | lx（洛雪音乐下载），默认音乐")}),
 			run: func(ctx context.Context, e *Engine, client string, args json.RawMessage) (any, error) {
 				a, _ := decode[struct{ Query, Kind string }](args)

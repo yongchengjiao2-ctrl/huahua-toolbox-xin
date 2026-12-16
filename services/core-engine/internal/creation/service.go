@@ -44,9 +44,10 @@ type Config struct {
 	Membership             *membership.Engine
 	Sandbox                *editing.SandboxResolver
 	Toolchain              editing.FFmpegToolchain
-	AudioIndexPath         string                                // Optional override; defaults to HUAHUA_AUDIO_INDEX_PATH or dataDir/audio-index.json
-	PlatformVoxCPMEndpoint string                                // Optional server-configured real VoxCPM TTS endpoint; defaults to HUAHUA_VOXCPM_ENDPOINT
-	BYOKChannelVerifier    func(userID, channelID string) bool   // Optional server-side private BYOK channel ownership verifier
+	PrivateAudioIndex      bool                                // 使用指定的本地索引，不回退到工具箱共享库
+	AudioIndexPath         string                              // Optional override; defaults to HUAHUA_AUDIO_INDEX_PATH or dataDir/audio-index.json
+	PlatformVoxCPMEndpoint string                              // Optional server-configured real VoxCPM TTS endpoint; defaults to HUAHUA_VOXCPM_ENDPOINT
+	BYOKChannelVerifier    func(userID, channelID string) bool // Optional server-side private BYOK channel ownership verifier
 }
 
 // ============================================================================
@@ -79,19 +80,19 @@ type CombatPromptRequest struct {
 }
 
 type CombatSegment struct {
-	Index            int    `json:"index"`
-	Title            string `json:"title"`
-	StartSec         int    `json:"startSec"`
-	EndSec           int    `json:"endSec"`
-	DurationSec      int    `json:"durationSec"` // Guaranteed 1..15
-	TimeRangeLabel   string `json:"timeRangeLabel"`
-	TurningPoint     string `json:"turningPoint"`
-	PrevAnchor       string `json:"prevAnchor,omitempty"`
-	NextAnchor       string `json:"nextAnchor"`
-	CameraWork       string `json:"cameraWork"`
-	StrikePhysics    string `json:"strikePhysics"`
-	EnvironmentVFX   string `json:"environmentVfx"`
-	FullPrompt       string `json:"fullPrompt"`
+	Index          int    `json:"index"`
+	Title          string `json:"title"`
+	StartSec       int    `json:"startSec"`
+	EndSec         int    `json:"endSec"`
+	DurationSec    int    `json:"durationSec"` // Guaranteed 1..15
+	TimeRangeLabel string `json:"timeRangeLabel"`
+	TurningPoint   string `json:"turningPoint"`
+	PrevAnchor     string `json:"prevAnchor,omitempty"`
+	NextAnchor     string `json:"nextAnchor"`
+	CameraWork     string `json:"cameraWork"`
+	StrikePhysics  string `json:"strikePhysics"`
+	EnvironmentVFX string `json:"environmentVfx"`
+	FullPrompt     string `json:"fullPrompt"`
 }
 
 type CombatPromptResult struct {
@@ -132,11 +133,11 @@ type BGMRecommendRequest struct {
 }
 
 type BGMCuePhase struct {
-	Phase       string `json:"phase"`
-	TimeWindow  string `json:"timeWindow"`
-	Emotion     string `json:"emotion"`
-	TargetBPM   int    `json:"targetBpm"`
-	MixAdvice   string `json:"mixAdvice"`
+	Phase      string `json:"phase"`
+	TimeWindow string `json:"timeWindow"`
+	Emotion    string `json:"emotion"`
+	TargetBPM  int    `json:"targetBpm"`
+	MixAdvice  string `json:"mixAdvice"`
 }
 
 type BGMRecommendResult struct {
@@ -187,10 +188,10 @@ type MangaGenerateRequest struct {
 }
 
 type MangaInjectedShot struct {
-	ShotIndex       int      `json:"shotIndex"`
-	OriginalLine    string   `json:"originalLine"`
-	MatchedRoles    []string `json:"matchedRoles"`
-	ConsistentPrompt string  `json:"consistentPrompt"`
+	ShotIndex        int      `json:"shotIndex"`
+	OriginalLine     string   `json:"originalLine"`
+	MatchedRoles     []string `json:"matchedRoles"`
+	ConsistentPrompt string   `json:"consistentPrompt"`
 }
 
 type MangaGenerateResult struct {
@@ -220,12 +221,12 @@ type CoverGenerateRequest struct {
 }
 
 type GeneratedCoverPoster struct {
-	Episode      int    `json:"episode"`
-	AspectRatio  string `json:"aspectRatio"`
-	Width        int    `json:"width"`
-	Height       int    `json:"height"`
-	SVGMarkup    string `json:"svgMarkup"`
-	PNGDataURI   string `json:"pngDataUri"`
+	Episode     int    `json:"episode"`
+	AspectRatio string `json:"aspectRatio"`
+	Width       int    `json:"width"`
+	Height      int    `json:"height"`
+	SVGMarkup   string `json:"svgMarkup"`
+	PNGDataURI  string `json:"pngDataUri"`
 }
 
 type CoverGenerateResult struct {
@@ -260,6 +261,7 @@ type Service struct {
 	membership             *membership.Engine
 	sandbox                *editing.SandboxResolver
 	toolchain              editing.FFmpegToolchain
+	privateAudioIndex      bool
 	audioIndexPath         string
 	platformVoxCPMEndpoint string
 	byokVerifier           func(userID, channelID string) bool
@@ -318,6 +320,7 @@ func NewService(cfg Config) (*Service, error) {
 		membership:             cfg.Membership,
 		sandbox:                sb,
 		toolchain:              tc,
+		privateAudioIndex:      cfg.PrivateAudioIndex,
 		audioIndexPath:         idxPath,
 		platformVoxCPMEndpoint: voxEndpoint,
 		byokVerifier:           cfg.BYOKChannelVerifier,

@@ -446,6 +446,9 @@ func (s *Service) resolvePrimaryAudioIndexPaths() []string {
 
 	if strings.TrimSpace(s.audioIndexPath) != "" {
 		add(s.audioIndexPath)
+		if s.privateAudioIndex {
+			return paths
+		}
 	}
 	if s.mode == "local" {
 		if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
@@ -517,6 +520,9 @@ func (s *Service) ReloadAudioLibrary() map[string]any {
 
 		allItems = make([]AudioLibraryItem, 0, len(parsed.Items))
 		for i, it := range parsed.Items {
+			if s.privateAudioIndex && strings.HasPrefix(strings.ReplaceAll(strings.TrimSpace(it.FullPath), "\\", "/"), "//") {
+				continue
+			}
 			name := normalizeAudioDisplayName(it.Name, it.RelativePath, it.FullPath, it.Folder, i)
 			ext := strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(it.Extension), "."))
 			if ext == "" && it.FullPath != "" {
@@ -573,7 +579,11 @@ func (s *Service) ReloadAudioLibrary() map[string]any {
 
 	// 2. Merge user-scanned custom local audio folders (works on any PC even without the 20.1MB JSON cache)
 	var customRoots []string
-	if rawCustom, err := os.ReadFile(s.customAudioCacheFile()); err == nil {
+	var rawCustom []byte
+	if !s.privateAudioIndex {
+		rawCustom, _ = os.ReadFile(s.customAudioCacheFile())
+	}
+	if len(rawCustom) > 0 {
 		var custom rawAudioIndexFile
 		if json.Unmarshal(rawCustom, &custom) == nil {
 			for _, r := range custom.RootPaths {

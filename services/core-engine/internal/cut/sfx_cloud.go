@@ -247,6 +247,9 @@ func validSFXKey(key string) bool {
 
 func (e *Engine) sfxDispatch(ctx context.Context, a sfxInput, id string, quote bool, lookup string) (any, error) {
 	ss := e.AI.sfxSession()
+	if (quote || (id == "" && lookup == "")) && e.AI.Catalog(false).BillingLocked {
+		return nil, errors.New("后台计费已锁定，未提交生成，未扣费")
+	}
 	if ss.token == "" {
 		return nil, ErrNeedLogin
 	}

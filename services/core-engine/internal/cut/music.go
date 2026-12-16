@@ -67,29 +67,14 @@ func newMusicLib(e *Engine) *MusicLib { return &MusicLib{e: e, lx: map[string]st
 func (m *MusicLib) init() {
 	m.once.Do(func() {
 		dir := filepath.Join(m.e.DataDir, "toolbox-link")
-		m.lib, m.libErr = creation.NewService(creation.Config{Mode: "local", DataDir: dir, AudioIndexPath: toolboxAudioIndex()})
+		index := strings.TrimSpace(os.Getenv("HUAHUA_AUDIO_INDEX_PATH"))
+		if index != "" && !strings.HasPrefix(strings.ReplaceAll(index, "\\", "/"), "//") {
+			m.lib, m.libErr = creation.NewService(creation.Config{Mode: "local", DataDir: dir, AudioIndexPath: index, PrivateAudioIndex: true})
+		} else {
+			m.libErr = errors.New("未启用本地索引，请导入自己的音频或使用画面配音")
+		}
 		m.eco, _ = ecosystem.NewService(ecosystem.Config{Mode: "local", DataDir: dir})
 	})
-}
-
-// toolboxAudioIndex：工具箱数据目录里的音乐音效索引（主索引 %LOCALAPPDATA%\HuahuaToolbox\… 由 creation 自己找）。
-func toolboxAudioIndex() string {
-	if p := strings.TrimSpace(os.Getenv("HUAHUA_AUDIO_INDEX_PATH")); p != "" {
-		return p
-	}
-	la := os.Getenv("LOCALAPPDATA")
-	if la == "" {
-		return ""
-	}
-	for _, p := range []string{
-		filepath.Join(la, "HuahuaToolboxV6", "data", "audio-library", "audio-index.json"),
-		filepath.Join(la, "HuahuaToolboxV6", "data", "creation_v6", "audio-index.json"),
-	} {
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			return p
-		}
-	}
-	return ""
 }
 
 // Search 在音乐音效库 / 洛雪下载里搜。kind：音乐 | 音效 | lx（洛雪下载）| 空 = 库里全部。

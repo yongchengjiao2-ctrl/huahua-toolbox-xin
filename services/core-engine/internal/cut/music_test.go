@@ -58,3 +58,24 @@ func TestMusicLibrary(t *testing.T) {
 		t.Fatalf("导入洛雪: %v %+v", err, m)
 	}
 }
+
+func TestCutSkipsSharedAudio(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LOCALAPPDATA", dir)
+	t.Setenv("HUAHUA_AUDIO_INDEX_PATH", "")
+	path := filepath.Join(dir, "HuahuaToolbox", "音乐音效索引只读缓存.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"Items":[{"FullPath":"//share/audio.wav","Kind":"音乐"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	e := testEngine(t)
+	if page := e.Music.Search("", "音乐", 1, 10); len(page.Items) > 0 || e.Music.lib != nil {
+		t.Fatal("implicit library")
+	}
+	t.Setenv("HUAHUA_AUDIO_INDEX_PATH", path)
+	if page := newMusicLib(e).Search("", "音乐", 1, 10); len(page.Items) > 0 {
+		t.Fatal("shared item")
+	}
+}

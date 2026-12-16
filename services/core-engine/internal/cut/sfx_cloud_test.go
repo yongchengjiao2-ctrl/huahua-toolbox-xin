@@ -47,6 +47,8 @@ func TestSFXCloudRecovery(t *testing.T) {
 			}
 		}
 		switch r.URL.Path {
+		case "/api/v1/cut/ai/catalog":
+			json.NewEncoder(w).Encode(BuiltinCatalog())
 		case gwPrefix + "/v1/sfx/quotes":
 			writeJSON(w, 200, map[string]any{"quoteId": "q", "maxMicros": 5, "estimatedMicros": 4, "expiresAt": time.Now().Add(time.Minute)})
 		case gwPrefix + "/v1/sfx/jobs":
@@ -204,6 +206,8 @@ func TestSFXCloudLostRequest(t *testing.T) {
 			t.Error("wrong owner")
 		}
 		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/cut/ai/catalog":
+			json.NewEncoder(w).Encode(BuiltinCatalog())
 		case "POST " + gwPrefix + "/v1/sfx/quotes":
 			writeJSON(w, 200, map[string]any{"quoteId": "q", "maxMicros": 10, "estimatedMicros": 10, "expiresAt": time.Now().Add(time.Minute)})
 		case "POST " + gwPrefix + "/v1/sfx/jobs":
