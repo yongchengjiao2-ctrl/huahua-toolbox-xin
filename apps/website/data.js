@@ -9,7 +9,7 @@ window.HH = window.HH || {};
 
 HH.brand = {
   name: '花花工具箱',
-  version: '6.9.12',
+  version: '6.9.13',
   mascot: '金渐层小猫 · 花花',
   pluginsCount: 108,
   petsCount: 478
@@ -46,7 +46,7 @@ HH.groups = [
     en: 'HUAHUA EDIT',
     icon: '✂',
     color: '#FF5E8A',
-    desc: 'PS 静默封面生成（出图完自动关进程）、全屏 FFmpeg+离线语音粗剪、双模型配音与原版 VSR 去字幕（花花剪辑主引擎开发中 · 敬请期待）。'
+    desc: 'PS 静默封面生成（出图完自动关进程）、全屏 FFmpeg+离线语音粗剪、双模型配音与原版 VSR 去字幕，支持剧本剪辑与分段配乐。'
   },
   {
     id: 'post',
@@ -87,8 +87,8 @@ HH.mainPackage = {
   file: 'HuahuaToolbox-Setup-x64.exe',
   url: '/api/v1/site/download/latest',
   size: '以下载页为准',
-  ver: 'v6.9.12 正式版',
-  date: '2026-12-13',
+  ver: 'v6.9.13 正式版',
+  date: '2026-12-16',
   sha256: '', // 实时优先从 /api/v1/site/public-info 动态同步服务端最新安装包 SHA-256 与精确体积
   sha: '自动复用本机组件 · 按需补齐缺失资源',
   os: 'Windows 10 1809+ / Windows 11 · x64'
@@ -184,10 +184,10 @@ HH.tools = [
     feats: ['整剧在线剧本一键批量拉取', '按集/按章节自动建立本地归档', '支持标准 Word (.docx) 与 TXT 格式', '保留完整拉取历史与版本时间戳'] },
 
   /* ───────────── 4. 花花剪辑 · AI EDITING ───────────── */
-  { id: 'codex-edit', g: 'aiedit', name: '花花剪辑（多轨智能剪辑台）', short: '花花剪辑', icon: '⚡', badge: '敬请期待', comingSoon: true, unlockTier: 'free_forever', tier: 'free', standalone: false, cloudCoreProtected: false, ver: '6.9.0', size: '敬请期待', mock: 'chat',
-    tagline: '主剪辑引擎正在深度打磨升级中，基础席位已保留，敬请期待。',
-    desc: '花花剪辑主引擎完整源码已保留在仓库持续打磨重构，当前版本以灰态占位呈现；同分类下封面生成、剧集粗剪、双模型配音与去字幕均正常免费开放。',
-    feats: ['多轨时间线与剪辑工作台（深度打磨中）', '当前版本灰态基础占位 · 敬请期待', '同分类其余 7 款剪辑工具全部直接可用', '首月全功能免费开放'] },
+  { id: 'huahua-edit', g: 'aiedit', name: '花花剪辑', short: '花花剪辑', icon: '⚡', badge: '新版', unlockTier: 'free_forever', tier: 'free', standalone: true, cloudCoreProtected: false, ver: '6.9.13', size: '内置', mock: 'timeline',
+    tagline: '导入剧本，选声音和剪辑方法，生成可修改的多轨草稿。',
+    desc: '在 Windows 客户端选择口播、带货、短剧等剪辑方法，按镜头分段配乐。支持本机试剪，云端模型暂未开放。',
+    feats: ['六类剪辑方法', '对白去重和镜头匹配', '本机音乐库及分段配乐', '时间线精修和手动导出'] },
   { id: 'drama-roughcut', g: 'aiedit', name: '剧集粗剪（FFmpeg + 离线语音识别）', short: '剧集粗剪', icon: '🎞', badge: '全屏满铺·离线粗剪', unlockTier: 'free_forever', tier: 'free', standalone: false, cloudCoreProtected: false, ver: '6.9.0', size: '内置', mock: 'timeline',
     tagline: '纯本机 FFmpeg 静音切分 + 离线语音识别模型驱动，全屏满铺直出剪映草稿。',
     desc: '无需云端 AI 依赖、无积分消耗：采用本机 FFmpeg 波形切分与离线 FunASR/Whisper 语音识别精准对齐剧本台词，全屏拉伸满铺布局，所有导出目录保存一次永久生效。',
@@ -208,10 +208,6 @@ HH.tools = [
     tagline: '上线交付前全片高速质检，精准揪出每一处黑帧与裁切漏黑边。',
     desc: '对整部剧成片文件夹执行高速抽帧扫描，自动检测转场漏黑帧、画幅缩放残留的单侧细微黑边，输出精确到帧的时间码质检报告，杜绝平台审核打回。',
     feats: ['夹帧黑屏与四周细微黑边双重检测', '问题位置精确到帧级时间码定位', '整部剧数十集视频批量高速质检', '一键导出质检核对清单供剪辑返修'] },
-  { id: 'huahua-edit', g: 'aiedit', name: '多轨精剪时间线（深度打磨中）', short: '多轨精剪', icon: '✂', badge: '敬请期待', comingSoon: true, unlockTier: 'free_forever', tier: 'free', standalone: false, cloudCoreProtected: false, ver: '6.9.0', size: '敬请期待', mock: 'timeline',
-    tagline: '与花花剪辑主引擎一并闭关深度打磨升级中，敬请期待。',
-    desc: '多轨精剪时间线完整代码已保留在 Git 仓库持续优化重构，打磨完成后正式上线。',
-    feats: ['RationalTime 有理数帧精确时间线（打磨中）', '当前版本灰态占位 · 敬请期待', '粗剪与智能分集可直接导出剪映专业版草稿', '源码完整保留持续迭代'] },
   { id: 'production-workflow', g: 'aiedit', name: '剧集全链路制作流', short: '制作工作流', icon: '🏭', unlockTier: 'free_forever', tier: 'free', standalone: false, cloudCoreProtected: false, ver: '6.9.0', size: '内置', mock: 'flow',
     tagline: '2K 横竖屏分集、PSD 独立封面、预告与推剧素材流水线一次产出。',
     desc: '将长片母带按集切分、2K 横竖屏画幅转换、PSD 分集封面合成及投流推剧切片串联为自动化流水线，支持任务中断后原位断点续作。',
@@ -320,6 +316,11 @@ HH.accents = [
 ];
 
 HH.changelog = [
+  { ver: '6.9.13', date: '2026-12-16', title: '花花工具箱 6.9.13 · 花花剪辑', items: [
+    '新增独立花花剪辑窗口，导入剧本、选声音、选剪辑方法后生成可编辑草稿。',
+    '支持本机试剪、分段配乐、字幕批量调整和多轨拖动，移除时间线总进度条。',
+    '站长后台支持按渠道管理剪辑方法。云端 AI 剪辑暂未开放，不扣费。'
+  ] },
   { ver: '6.9.12', date: '2026-12-13', title: '花花工具箱 6.9.12 · 本机组件自动识别', items: [
     '组件检查窗口显示本机已就绪项目、待安装项目和预计下载量，支持重新检测。',
     '复用通过检测的配音模型和旧版粗剪、剪辑运行库，全部就绪直接进入工具箱。'

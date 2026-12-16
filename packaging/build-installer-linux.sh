@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_VERSION="${1:-6.9.12}"
+APP_VERSION="${1:-6.9.13}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 STAGE_ROOT="$ROOT/build/stage"
@@ -33,6 +33,7 @@ echo "=== [1/5] Cross-compiling Go core-engine ($APP_VERSION) for Windows x64 + 
   cd "$ROOT/services/core-engine"
   export CGO_ENABLED=0
   GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.buildVersion=$APP_VERSION" -o "$STAGE_APP/core-engine.exe" ./cmd/core-engine
+  GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=$APP_VERSION" -o "$STAGE_APP/cut-engine.exe" ./cmd/cut-engine
   cp -f "$STAGE_APP/core-engine.exe" "$DIST_DIR/core-engine-windows-amd64.exe"
   GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.buildVersion=$APP_VERSION" -o "$DIST_DIR/core-engine-linux-amd64" ./cmd/core-engine
 )
@@ -42,6 +43,12 @@ echo "=== [2/5] Cross-compiling .NET Framework 4.8 Windows x64 executables ==="
 dotnet build "$ROOT/apps/desktop-shell/HuahuaToolboxV6.csproj" -c Release -p:TreatWarningsAsErrors=true --nologo
 cp -f "$ROOT/apps/desktop-shell/bin/Release/net48/HuahuaToolbox.exe" "$STAGE_APP/HuahuaToolbox.exe"
 
+# Standalone HuahuaCut and renderer
+(cd "$ROOT/apps/huahua-cut-ui" && npm ci --no-fund --no-audit && npm run build)
+cp -a "$ROOT/apps/huahua-cut-ui/dist" "$STAGE_APP/cut-ui"
+dotnet build "$ROOT/apps/huahua-cut/HuahuaCut.csproj" -c Release -p:Version="$APP_VERSION" -p:TreatWarningsAsErrors=true --nologo
+cp -f "$ROOT/apps/huahua-cut/bin/Release/net48/HuahuaCut.exe" "$STAGE_APP/"
+cp -f "$ROOT/apps/huahua-cut/bin/Release/net48/HuahuaCut.exe.config" "$STAGE_APP/"
 # 2b. HuahuaFilm.exe
 dotnet build "$ROOT/apps/huahua-film/HuahuaFilm.csproj" -c Release --nologo
 cp -f "$ROOT/apps/huahua-film/bin/Release/net48/HuahuaFilm.exe" "$STAGE_APP/HuahuaFilm.exe"
@@ -158,7 +165,7 @@ if "<title>花花工具箱</title>" not in idx_html or "6.0" in idx_html:
 
 required_rels = [
     "core-engine.exe",
-    "HuahuaToolbox.exe",
+    "HuahuaToolbox.exe", "HuahuaCut.exe", "cut-engine.exe", "cut-ui/index.html", "cut-ui/splash/dots.html",
     "HuahuaFilm.exe",
     "HuahuaFilm.exe.config",
     "HuahuaAdmin.exe",

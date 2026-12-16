@@ -22,8 +22,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyCompany("Huahua Studio")]
 [assembly: AssemblyProduct("花花工具箱")]
 [assembly: AssemblyCopyright("Copyright © 2026 Huahua Studio")]
-[assembly: AssemblyVersion("6.9.12.0")]
-[assembly: AssemblyFileVersion("6.9.12.0")]
+[assembly: AssemblyVersion("6.9.13.0")]
+[assembly: AssemblyFileVersion("6.9.13.0")]
 
 namespace HuahuaToolboxV6
 {
@@ -783,7 +783,7 @@ namespace HuahuaToolboxV6
                 {
                     queryParts.Add("remoteServer=" + Uri.EscapeDataString(remotePreset.Trim()));
                 }
-                queryParts.Add("_hhv=6.9.12");
+                queryParts.Add("_hhv=6.9.13");
                 if (queryParts.Count > 0)
                 {
                     targetUrl = targetUrl + "?" + string.Join("&", queryParts.ToArray());
@@ -1814,6 +1814,23 @@ namespace HuahuaToolboxV6
                         }));
                         break;
                     }
+                    case "open_huahua_cut":
+                    {
+                        // 花花剪辑没有自己的登录界面：把工具箱当前登录的账号交给它（读完即删）
+                        NativeAppsLauncher.WriteHuahuaCutSession(
+                            JsonHelper.GetString(root, "mode", ""),
+                            JsonHelper.GetString(root, "apiBase", ""),
+                            JsonHelper.GetString(root, "token", ""),
+                            JsonHelper.GetString(root, "username", ""),
+                            JsonHelper.GetString(root, "displayName", ""));
+                        BeginInvoke(new Action(delegate
+                        {
+                            NativeLaunchResult cutRes = NativeAppsLauncher.LaunchHuahuaCut(this, AppDomain.CurrentDomain.BaseDirectory);
+                            PostNativeAppLaunch("huahua-cut", cutRes);
+                        }));
+                        break;
+                    }
+
                     case "open_huahua_film":
                     {
                         BeginInvoke(new Action(delegate { HandleOpenHuahuaFilm(); }));

@@ -245,7 +245,7 @@ namespace HuahuaToolboxV6
             if(rows.All(r=>r.State=="ready")){
                 try {
                     if(File.Exists(pending)){File.Delete(queue); File.Delete(pending);}
-                    File.WriteAllText(marker,"6.9.12");
+                    File.WriteAllText(marker,"6.9.13");
                     DialogResult=DialogResult.OK;
                 } catch(IOException ex){ status.Text=ex.Message; }
             }
@@ -262,7 +262,7 @@ namespace HuahuaToolboxV6
             install.Text="正在安装…";
             try
             {
-                File.WriteAllText(pending,"6.9.12");
+                File.WriteAllText(pending,"6.9.13");
                 File.WriteAllText(queue,"{\"components\":["+string.Join(",",keys)+"]}");
                 if(keys.Length>0)
                 {
@@ -277,7 +277,7 @@ namespace HuahuaToolboxV6
                 }
                 else File.Delete(queue);
                 if(File.Exists(queue))throw new IOException("组件尚未完成校验");
-                File.WriteAllText(marker,"6.9.12");
+                File.WriteAllText(marker,"6.9.13");
                 File.Delete(pending);
                 busy=false;
                 DialogResult=DialogResult.OK;

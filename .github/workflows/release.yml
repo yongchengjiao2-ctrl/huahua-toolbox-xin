@@ -71,6 +71,11 @@ jobs:
           go-version-file: services/core-engine/go.mod
           cache-dependency-path: services/core-engine/go.sum
 
+      - uses: actions/setup-node@v4
+        if: steps.ver.outputs.skip != 'true'
+        with:
+          node-version: '22'
+
       - uses: actions/setup-dotnet@v4
         if: steps.ver.outputs.skip != 'true'
         with:

@@ -10,7 +10,7 @@ import {
   STORAGE_CLOUD_LEASE_KEY,
 } from "./conn";
 import { useUi } from "./ui-store";
-import { setYingceSessionContextProvider, syncYingceSession } from "./desktop";
+import { setHuahuaCutSessionProvider, setYingceSessionContextProvider, syncYingceSession } from "./desktop";
 
 export interface CatalogTool {
   id: string;
@@ -206,6 +206,17 @@ export const useSession = create<SessionStore>((set, get) => ({
     }
   },
 }));
+
+setHuahuaCutSessionProvider(() => {
+  const c = useConn.getState();
+  return {
+    mode: c.mode,
+    apiBase: c.mode === "remote" ? c.remoteUrl || apiBase() : "",
+    token: c.token || "",
+    username: c.user?.username || "",
+    displayName: c.user?.displayName || "",
+  };
+});
 
 setYingceSessionContextProvider(() => {
   const m = useSession.getState().membership;

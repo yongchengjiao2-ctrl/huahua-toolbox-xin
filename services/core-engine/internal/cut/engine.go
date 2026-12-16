@@ -1,0 +1,603 @@
+package cut
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"huahua-toolbox/core-engine/internal/editing"
+)
+
+const historyLimit = 300
+
+// Actor 标识是谁在改时间线：界面上的人、外部编程工具（MCP）、或剪辑 Agent 的某个光标。
+type Actor struct {
+	Kind   string `json:"kind"` // ui | mcp | agent
+	Name   string `json:"name,omitempty"`
+	Cursor int    `json:"cursor,omitempty"`
+	Color  string `json:"color,omitempty"`
+}
+
+type history struct {
+	undo   [][]byte
+	redo   [][]byte
+	labels []string
+	redoL  []string
+	// 与 labels / redoL 一一对应：这一步来自哪个计划（不是计划则为空），用于「撤销这一轮」
+	ids   []string
+	redoI []string
+}
+
+func popStr(s []string) (string, []string) {
+	if len(s) == 0 {
+		return "", s
+	}
+	return s[len(s)-1], s[:len(s)-1]
+}
+
+// pushUndo 记一个撤销步骤；planID 非空表示整组来自该计划。
+func (h *history) pushUndo(before []byte, label, planID string) {
+	for len(h.ids) < len(h.labels) {
+		h.ids = append(h.ids, "")
+	}
+	h.undo = append(h.undo, before)
+	h.labels = append(h.labels, label)
+	h.ids = append(h.ids, planID)
+	if len(h.undo) > historyLimit {
+		h.undo, h.labels, h.ids = h.undo[1:], h.labels[1:], h.ids[1:]
+	}
+	h.redo, h.redoL, h.redoI = nil, nil, nil
+}
+
+// Engine 持有所有草稿、撤销栈、事件总线与剪辑计划。
+type Engine struct {
+	DataDir          string
+	Version          string
+	FFmpeg           editing.FFmpegToolchain
+	Hub              *Hub
+	AI               *AIHub
+	Music            *MusicLib // 音乐音效库 + 洛雪音乐（接工具箱）
+	mu               sync.Mutex
+	projects         map[string]*Project
+	hist             map[string]*history
+	plans            map[string]*EditPlan
+	planRun          map[string]chan struct{} // 每个草稿同一时间只执行一个计划，后来的排队
+	planBusy         map[string]string        // 草稿 → 正在执行的计划 ID
+	active           string
+	Settings         Settings
+	methodPending    bool
+	lastMethodClient string
+	lastMethodAt     time.Time
+	Export           *Exporter
+	Skills           *Skills
+	capsMu           sync.Mutex
+	ffcaps           *ffCaps
+	// AutoAnalyze：导入素材后自动跑本机分析（镜头、节拍）。桌面版开启，测试里默认关闭。
+	AutoAnalyze bool
+	anOnce      sync.Once
+	analysis    *analyzer
+}
+
+type Settings struct {
+	SoundMode           string  `json:"soundMode,omitempty"`
+	ConfirmMethod       bool    `json:"confirmMethod,omitempty"` // 一次性确认，不写入偏好文件
+	EditingSkill        string  `json:"editingSkill,omitempty"`
+	RequirePlanApproval bool    `json:"requirePlanApproval"`   // MCP 提交的剪辑计划需要在界面上点「执行」
+	Cursors             int     `json:"cursors"`               // 1-16
+	Pace                float64 `json:"pace"`                  // 1 | 1.5 | 2 | 5
+	ExportDir           string  `json:"exportDir,omitempty"`   // 导出目录，空 = 视频/花花剪辑
+	JianyingDir         string  `json:"jianyingDir,omitempty"` // 剪映草稿目录，空 = 自动发现
+	ImageDurUs          int64   `json:"imageDurUs"`            // 图片放进时间线的默认时长
+	TransitionDurUs     int64   `json:"transitionDurUs"`       // 默认转场时长
+	SnapOff             bool    `json:"snapOff,omitempty"`     // 关闭时间线吸附
+	SplashOff           bool    `json:"splashOff,omitempty"`   // 关闭开机动画（宿主也读这个）
+	ConfirmCost         float64 `json:"confirmCost"`           // 单次生成超过这么多积分先确认，0 = 不确认
+	// MediaCopy：导入时把素材复制一份到 MediaDir\草稿名（默认关 = 直接用原位置的文件，不复制、不移动）
+	MediaCopy bool   `json:"mediaCopy,omitempty"`
+	MediaDir  string `json:"mediaDir,omitempty"` // 复制到哪，空 = 视频\花花剪辑\素材
+}
+
+func NewEngine(dataDir, version string) (*Engine, error) {
+	if err := os.MkdirAll(filepath.Join(dataDir, "projects"), 0o755); err != nil {
+		return nil, err
+	}
+	e := &Engine{
+		DataDir: dataDir, Version: version,
+		FFmpeg:   editing.DiscoverFFmpeg(dataDir),
+		Hub:      NewHub(),
+		projects: map[string]*Project{},
+		hist:     map[string]*history{},
+		plans:    map[string]*EditPlan{},
+		planRun:  map[string]chan struct{}{},
+		planBusy: map[string]string{},
+		Settings: Settings{RequirePlanApproval: true, Cursors: 4, Pace: 1},
+	}
+	e.AI = NewAIHub(e)
+	e.Music = newMusicLib(e)
+	e.Skills = newSkills(dataDir)
+	e.loadSettings()
+	if err := e.loadAll(); err != nil {
+		return nil, err
+	}
+	e.Export = newExporter(e)
+	return e, nil
+}
+
+func (e *Engine) projectPath(id string) string {
+	return filepath.Join(e.DataDir, "projects", id, "project.json")
+}
+
+func (e *Engine) ProjectDir(id string) string { return filepath.Join(e.DataDir, "projects", id) }
+
+func (e *Engine) loadAll() error {
+	entries, err := os.ReadDir(filepath.Join(e.DataDir, "projects"))
+	if err != nil {
+		return err
+	}
+	for _, ent := range entries {
+		if !ent.IsDir() {
+			continue
+		}
+		b, err := os.ReadFile(e.projectPath(ent.Name()))
+		if err != nil {
+			continue
+		}
+		var p Project
+		if json.Unmarshal(b, &p) == nil && p.ID != "" {
+			e.projects[p.ID] = &p
+		}
+	}
+	return nil
+}
+
+func (e *Engine) loadSettings() {
+	b, err := os.ReadFile(filepath.Join(e.DataDir, "settings.json"))
+	if err == nil {
+		_ = json.Unmarshal(b, &e.Settings)
+	}
+	e.normalizeSettings()
+}
+
+func (e *Engine) normalizeSettings() {
+	e.Settings.ConfirmMethod = false
+	switch e.Settings.SoundMode {
+	case "local", "lx", "cloud":
+	default:
+		e.Settings.SoundMode = ""
+	}
+	if e.Settings.Cursors < 1 {
+		e.Settings.Cursors = 1
+	}
+	if e.Settings.Cursors > 16 {
+		e.Settings.Cursors = 16
+	}
+	switch e.Settings.Pace {
+	case 1, 1.5, 2, 5:
+	default:
+		e.Settings.Pace = 1
+	}
+	if e.Settings.ImageDurUs < Second/2 || e.Settings.ImageDurUs > 60*Second {
+		e.Settings.ImageDurUs = 3 * Second
+	}
+	if e.Settings.TransitionDurUs < Second/10 || e.Settings.TransitionDurUs > 3*Second {
+		e.Settings.TransitionDurUs = Second / 2
+	}
+	defaultImageDur.Store(e.Settings.ImageDurUs)
+	defaultTransitionDur.Store(e.Settings.TransitionDurUs)
+	if e.Settings.ConfirmCost < 0 {
+		e.Settings.ConfirmCost = 0
+	}
+}
+
+// 剪辑偏好里的默认时长（操作是纯函数，拿不到 Engine，用包级变量传进去）
+var defaultImageDur, defaultTransitionDur atomic.Int64
+
+func init() {
+	defaultImageDur.Store(3 * Second)
+	defaultTransitionDur.Store(Second / 2)
+}
+
+func validFPS(f int) bool { return f == 24 || f == 25 || f == 30 || f == 50 || f == 60 }
+
+func (e *Engine) UpdateSettings(s Settings) Settings {
+	e.mu.Lock()
+	e.Settings = s
+	e.normalizeSettings()
+	if s.ConfirmMethod && e.Settings.SoundMode != "" && e.Settings.EditingSkill != "" {
+		e.methodPending = false
+	}
+	out := e.Settings
+	e.mu.Unlock()
+	b, _ := json.MarshalIndent(out, "", "  ")
+	_ = os.WriteFile(filepath.Join(e.DataDir, "settings.json"), b, 0o644)
+	e.Hub.Publish(Event{Type: "settings", Data: out})
+	return out
+}
+
+func (e *Engine) GetSettings() Settings {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.Settings
+}
+
+func (e *Engine) saveLocked(p *Project) error {
+	dir := e.ProjectDir(p.ID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := e.projectPath(p.ID) + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, e.projectPath(p.ID))
+}
+
+func snapshot(p *Project) []byte {
+	b, _ := json.Marshal(p)
+	return b
+}
+
+func restore(b []byte) *Project {
+	var p Project
+	_ = json.Unmarshal(b, &p)
+	return &p
+}
+
+// ---------- 草稿 ----------
+
+func (e *Engine) ListProjects() []ProjectSummary {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]ProjectSummary, 0, len(e.projects))
+	for _, p := range e.projects {
+		out = append(out, p.Summary())
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
+	return out
+}
+
+func (e *Engine) CreateProject(name, ratio string) (*Project, error) {
+	return e.CreateProjectWith(ProjectOptions{Name: name, Ratio: ratio})
+}
+
+// ProjectOptions 是新建向导收集的信息。
+type ProjectOptions struct {
+	Name      string `json:"name"`
+	Ratio     string `json:"ratio"`
+	ShortSide int    `json:"shortSide,omitempty"` // 720 | 1080 | 1440 | 2160
+	FPS       int    `json:"fps,omitempty"`
+	Script    string `json:"script,omitempty"`
+	Template  string `json:"template,omitempty"`
+}
+
+func (e *Engine) CreateProjectWith(o ProjectOptions) (*Project, error) {
+	p := NewProject(strings.TrimSpace(o.Name), o.Ratio)
+	if o.ShortSide > 0 && p.Ratio != RatioOriginal {
+		p.Ratio, p.Width, p.Height = dimsForRatioShort(p.Ratio, o.ShortSide)
+	}
+	if validFPS(o.FPS) {
+		p.FPS = o.FPS
+	}
+	p.Script = strings.TrimSpace(o.Script)
+	if _, ok := Templates[o.Template]; ok {
+		p.Template = o.Template
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.projects[p.ID] = p
+	if err := e.saveLocked(p); err != nil {
+		return nil, err
+	}
+	e.Hub.Publish(Event{Type: "projects.changed"})
+	return cloneProject(p), nil
+}
+
+func cloneProject(p *Project) *Project { return restore(snapshot(p)) }
+
+// GetProject 返回副本；id 为空时返回当前活动草稿。
+func (e *Engine) GetProject(id string) (*Project, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if id == "" {
+		id = e.active
+	}
+	p, ok := e.projects[id]
+	if !ok {
+		return nil, errors.New("草稿不存在（先在花花剪辑中打开一个草稿，或传 projectId）")
+	}
+	return cloneProject(p), nil
+}
+
+func (e *Engine) DeleteProject(id string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if _, ok := e.projects[id]; !ok {
+		return errors.New("草稿不存在")
+	}
+	delete(e.projects, id)
+	delete(e.hist, id)
+	if e.active == id {
+		e.active = ""
+	}
+	// 只移入回收目录，不删除用户原始素材
+	trash := filepath.Join(e.DataDir, "trash", fmt.Sprintf("%s-%d", id, time.Now().Unix()))
+	_ = os.MkdirAll(filepath.Dir(trash), 0o755)
+	_ = os.Rename(e.ProjectDir(id), trash)
+	e.Hub.Publish(Event{Type: "projects.changed"})
+	return nil
+}
+
+func (e *Engine) SetActive(id string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if id != "" {
+		if _, ok := e.projects[id]; !ok {
+			return errors.New("草稿不存在")
+		}
+	}
+	e.active = id
+	e.Hub.Publish(Event{Type: "active", ProjectID: id})
+	return nil
+}
+
+func (e *Engine) Active() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.active
+}
+
+func (e *Engine) resolveID(id string) string {
+	if id == "" {
+		return e.active
+	}
+	return id
+}
+
+// ---------- 编辑 ----------
+
+// Do 原子地执行一组操作：任何一步失败则整组回滚。成功后作为一个撤销步骤入栈并广播。
+func (e *Engine) Do(projectID string, actor Actor, label string, ops []Op) (*Project, []*OpResult, error) {
+	return e.DoExpected(projectID, actor, label, ops, nil)
+}
+
+type RevisionConflict struct{ Rev int64 }
+
+func (c *RevisionConflict) Error() string {
+	return fmt.Sprintf("工程已更新，当前版本 %d", c.Rev)
+}
+
+// DoExpected 在同一把锁内检查版本并提交，nil 保留旧调用行为。
+func (e *Engine) DoExpected(projectID string, actor Actor, label string, ops []Op, expectedRev *int64) (*Project, []*OpResult, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if expectedRev != nil {
+		if projectID == "" {
+			return nil, nil, errors.New("版本校验需要明确的工程 ID")
+		}
+		if p := e.projects[projectID]; p != nil && p.Rev != *expectedRev {
+			return nil, nil, &RevisionConflict{Rev: p.Rev}
+		}
+	}
+	return e.doLocked(projectID, actor, label, ops, true)
+}
+
+func (e *Engine) doLocked(projectID string, actor Actor, label string, ops []Op, pushHistory bool) (*Project, []*OpResult, error) {
+	projectID = e.resolveID(projectID)
+	p, ok := e.projects[projectID]
+	if !ok {
+		return nil, nil, errors.New("草稿不存在（先在花花剪辑中打开一个草稿，或传 projectId）")
+	}
+	if len(ops) == 0 {
+		return cloneProject(p), nil, nil
+	}
+	before := snapshot(p)
+	work := restore(before)
+	results := make([]*OpResult, 0, len(ops))
+	seen := make(map[string]bool)
+	for i, op := range ops {
+		r, err := Apply(work, op)
+		if err != nil {
+			return nil, nil, fmt.Errorf("第 %d 步 %s 失败: %w", i+1, op.Type, err)
+		}
+		if op.Type == "place_sfx" {
+			_, _, c := work.FindClip(r.ClipIDs[0])
+			id := c.SFXMeta.EventID
+			if id != "" && seen[id] {
+				return nil, nil, fmt.Errorf("第 %d 步音效事件重复: %s", i+1, id)
+			}
+			seen[id] = true
+		}
+		results = append(results, r)
+	}
+	if pushHistory {
+		for _, op := range ops {
+			if voiceEdit(op) {
+				cutVoice(work, p, nil)
+				break
+			}
+		}
+	}
+	work.Rev = p.Rev + 1
+	work.UpdatedAt = time.Now()
+	if err := e.saveLocked(work); err != nil {
+		return nil, nil, err
+	}
+	e.projects[projectID] = work
+	if pushHistory {
+		if label == "" {
+			label = ops[0].Type
+		}
+		e.histFor(projectID).pushUndo(before, label, "")
+	}
+	e.Hub.Publish(Event{Type: "project.changed", ProjectID: projectID, Rev: work.Rev, Actor: &actor, Label: label, Ops: ops, Results: results})
+	return cloneProject(work), results, nil
+}
+
+func (e *Engine) histFor(id string) *history {
+	h, ok := e.hist[id]
+	if !ok {
+		h = &history{}
+		e.hist[id] = h
+	}
+	return h
+}
+
+func (e *Engine) Undo(projectID string, actor Actor) (*Project, string, error) {
+	return e.stepHistory(projectID, actor, true)
+}
+
+func (e *Engine) Redo(projectID string, actor Actor) (*Project, string, error) {
+	return e.stepHistory(projectID, actor, false)
+}
+
+func (e *Engine) stepHistory(projectID string, actor Actor, undo bool, expected ...int64) (*Project, string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	projectID = e.resolveID(projectID)
+	p, ok := e.projects[projectID]
+	if !ok {
+		return nil, "", errors.New("草稿不存在")
+	}
+	if busy := e.planBusy[projectID]; busy != "" {
+		title := ""
+		if bp := e.plans[busy]; bp != nil {
+			title = "「" + bp.Title + "」"
+		}
+		return nil, "", fmt.Errorf("AI 正在执行%s，先暂停或停止它再撤销 / 重做", title)
+	}
+	if len(expected) > 0 && p.Rev != expected[0] {
+		return nil, "", &RevisionConflict{Rev: p.Rev}
+	}
+	h := e.histFor(projectID)
+	var target []byte
+	var label string
+	if undo {
+		if len(h.undo) == 0 {
+			return nil, "", errors.New("没有可撤销的操作")
+		}
+		for len(h.ids) < len(h.labels) {
+			h.ids = append(h.ids, "")
+		}
+		var id string
+		target, h.undo = h.undo[len(h.undo)-1], h.undo[:len(h.undo)-1]
+		label, h.labels = h.labels[len(h.labels)-1], h.labels[:len(h.labels)-1]
+		id, h.ids = popStr(h.ids)
+		h.redo = append(h.redo, snapshot(p))
+		h.redoL = append(h.redoL, label)
+		h.redoI = append(h.redoI, id)
+		e.markPlanUndone(id, true)
+	} else {
+		if len(h.redo) == 0 {
+			return nil, "", errors.New("没有可重做的操作")
+		}
+		for len(h.redoI) < len(h.redoL) {
+			h.redoI = append(h.redoI, "")
+		}
+		var id string
+		target, h.redo = h.redo[len(h.redo)-1], h.redo[:len(h.redo)-1]
+		label, h.redoL = h.redoL[len(h.redoL)-1], h.redoL[:len(h.redoL)-1]
+		id, h.redoI = popStr(h.redoI)
+		h.undo = append(h.undo, snapshot(p))
+		h.labels = append(h.labels, label)
+		for len(h.ids) < len(h.labels)-1 {
+			h.ids = append(h.ids, "")
+		}
+		h.ids = append(h.ids, id)
+		e.markPlanUndone(id, false)
+	}
+	np := restore(target)
+	np.Rev = p.Rev + 1
+	np.UpdatedAt = time.Now()
+	e.projects[projectID] = np
+	if err := e.saveLocked(np); err != nil {
+		return nil, "", err
+	}
+	kind := "redo"
+	if undo {
+		kind = "undo"
+	}
+	e.Hub.Publish(Event{Type: "project.changed", ProjectID: projectID, Rev: np.Rev, Actor: &actor, Label: kind + ":" + label})
+	return cloneProject(np), label, nil
+}
+
+func (e *Engine) HistoryInfo(projectID string) map[string]any {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	h := e.histFor(e.resolveID(projectID))
+	last := func(s []string) string {
+		if len(s) == 0 {
+			return ""
+		}
+		return s[len(s)-1]
+	}
+	// undoPlanId：撤销栈顶是哪个计划（整轮撤销只能撤它）
+	return map[string]any{"canUndo": len(h.undo) > 0, "canRedo": len(h.redo) > 0, "undoLabel": last(h.labels), "redoLabel": last(h.redoL), "undoPlanId": last(h.ids)}
+}
+
+// AddMedia 把已探测好的素材登记到草稿（不进时间线）。
+func (e *Engine) AddMedia(projectID string, actor Actor, items []*Media, folders ...string) (*Project, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	projectID = e.resolveID(projectID)
+	p, ok := e.projects[projectID]
+	if !ok {
+		return nil, errors.New("草稿不存在")
+	}
+	for _, m := range items {
+		if err := e.persistMusicCache(projectID, m); err != nil {
+			return nil, fmt.Errorf("保存音乐库素材失败: %w", err)
+		}
+	}
+	for _, m := range items {
+		dup := false
+		for _, ex := range p.Media {
+			if ex.Path == m.Path {
+				dup = true
+				m.ID = ex.ID
+				break
+			}
+		}
+		if !dup {
+			p.Media = append(p.Media, m)
+		}
+		if m.Folder != "" {
+			ensureFolder(p, m.Folder)
+		}
+		// 画幅「原始」：第一个画面素材决定画布大小
+		if p.AutoCanvas {
+			if w, h, ok := canvasFromMedia(m, 0); ok {
+				p.Width, p.Height, p.AutoCanvas = w, h, false
+			}
+		}
+	}
+	for _, f := range folders {
+		ensureFolder(p, f)
+	}
+	p.Rev++
+	p.UpdatedAt = time.Now()
+	if err := e.saveLocked(p); err != nil {
+		return nil, err
+	}
+	e.Hub.Publish(Event{Type: "project.changed", ProjectID: projectID, Rev: p.Rev, Actor: &actor, Label: "import_media"})
+	return cloneProject(p), nil
+}
+
+func (e *Engine) SetCover(projectID, cover string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if p, ok := e.projects[projectID]; ok && p.Cover == "" {
+		p.Cover = cover
+		_ = e.saveLocked(p)
+	}
+}

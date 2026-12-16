@@ -1,0 +1,194 @@
+/** transition 是界面里的转场行（由主轨片段的入场转场生成），引擎里没有这种轨道 */
+export type TrackKind = "video" | "audio" | "text" | "sticker" | "effect" | "transition";
+
+export interface Media {
+  id: string; name: string; path: string; kind: "video" | "audio" | "image";
+  durationUs: number; width?: number; height?: number; hasAudio: boolean; source?: string; note?: string;
+  /** 素材面板里所在的文件夹，空 = 最外层 */
+  folder?: string;
+}
+/** 检查器「素材信息」 */
+export interface MediaDetail {
+  id: string; name: string; path: string; kind: string; exists: boolean; sizeBytes: number; modTime?: string; durationUs: number;
+  width?: number; height?: number; fps?: number; container?: string; vcodec?: string; pixFmt?: string; rotate?: number;
+  acodec?: string; sampleRate?: number; channels?: number; bitRate?: number; source?: string; uses: number;
+}
+export interface Transform { x: number; y: number; scale: number; rotation: number; opacity: number; flipX?: boolean; flipY?: boolean }
+/** 裁剪：四边各裁掉的比例 0..0.9 */
+export interface Crop { l: number; t: number; r: number; b: number }
+export interface Background { kind: "blur" | "color"; color?: string; blur?: number }
+/** 片段动画：入场 / 出场，或整段组合动画（互斥） */
+export interface ClipAnim { in?: string; inUs?: number; out?: string; outUs?: number; combo?: string }
+export interface Grade {
+  look?: string; intensity: number; exposure: number; contrast: number; saturation: number;
+  temperature: number; tint: number; highlights: number; shadows: number; sharpen?: number; vignette?: number;
+}
+export interface Transition { kind: string; durationUs: number }
+export interface TextStyle {
+  font?: string; size: number; color: string; stroke?: string; strokeWidth?: number; background?: string;
+  bold?: boolean; align?: string; animation?: string; highlight?: string;
+  italic?: boolean; shadow?: string; shadowBlur?: number; lineHeight?: number; letterSpacing?: number;
+}
+export type KeyProp = "x" | "y" | "scale" | "rotation" | "opacity" | "volume";
+/** 关键帧：atUs 相对片段起点（时间线时间）；ease 作用于本帧到下一帧 */
+export interface Keyframe { atUs: number; property: KeyProp | string; value: number; ease?: string }
+export interface RampPoint { t: number; speed: number }
+/** 曲线变速：preset 或 points（t 0..1 为片段内归一化位置）；片段 speed = 曲线平均速度 */
+export interface SpeedRamp { preset?: string; points?: RampPoint[]; startSpeed?: number; midSpeed?: number; endSpeed?: number }
+export interface Clip {
+  id: string; mediaId?: string; kind: string; name?: string;
+  startUs: number; inUs: number; durationUs: number; speed: number; reversed?: boolean; volume: number;
+  fadeInUs?: number; fadeOutUs?: number; transform: Transform; grade?: Grade; effects?: string[];
+  transitionIn?: Transition; text?: string; style?: TextStyle; color?: string; linkedTo?: string;
+  ramp?: SpeedRamp; keyframes?: Keyframe[];
+  crop?: Crop | null; blend?: string; background?: Background | null; anim?: ClipAnim | null;
+  denoise?: boolean; enhance?: boolean; voice?: string;
+}
+export interface Track { audioRole?:string; id: string; kind: TrackKind; name: string; main?: boolean; /** 主轨关掉磁吸：片段之间可以留空 */ free?: boolean; muted?: boolean; locked?: boolean; hidden?: boolean; clips: Clip[] }
+export interface Marker { id: string; atUs: number; label?: string; color?: string }
+export interface Project {
+  id: string; name: string; ratio: string; width: number; height: number; fps: number; cover?: string; rev: number;
+  script?: string; template?: string;
+  media: Media[]; tracks: Track[]; markers: Marker[]; updatedAt: string;
+  /** 素材面板的文件夹（「a/b」形式） */
+  folders?: string[];
+}
+export interface ProjectSummary { id: string; name: string; ratio: string; cover?: string; durationUs: number; clipCount: number; updatedAt: string }
+export interface HistoryInfo { canUndo: boolean; canRedo: boolean; undoLabel?: string; redoLabel?: string; undoPlanId?: string }
+export interface Op { type: string; args?: Record<string, unknown> }
+export interface OpResult { clipIds?: string[]; trackId?: string; atUs: number; info?: string }
+export interface Actor { kind: "ui" | "mcp" | "agent"; name?: string; cursor?: number; color?: string }
+
+export interface PlanStep {
+  label: string; group?: string; ref?: string; op: Op; dependsOn?: number[];
+  status: "waiting" | "running" | "done" | "failed" | "skipped"; cursor: number; result?: OpResult; error?: string;
+}
+/** 计划会改动的地方（预演得出），时间线上高亮 */
+export interface PlanMark { kind: "change" | "delete" | "add" | "shift"; clipId?: string; trackId?: string; startUs: number; endUs: number; label?: string }
+export interface EditPlan {
+  id: string; projectId: string; title: string; summary?: string; source: string;
+  status: "pending" | "queued" | "running" | "paused" | "done" | "failed" | "stopped" | "discarded"; steps: PlanStep[]; cursors: number; pace: number; error?: string; createdAt: string;
+  /** 必须点「应用」才执行（对话改片的计划） */
+  manual?: boolean;
+  /** 已整组撤销 */
+  undone?: boolean;
+  marks?: PlanMark[];
+}
+
+/** 对话改片 */
+export interface ChatMsg {
+  id: string; role: "user" | "assistant"; text: string; planId?: string; looked?: string[]; selection?: string[]; cost?: number; error?: string; at: string;
+}
+export interface ChatState {
+  projectId: string; messages: ChatMsg[]; busy: boolean; stage?: string; cost: number; service?: AIService; loggedIn: boolean;
+}
+export interface Settings {
+  soundMode?: "cloud" | "local" | "lx"; confirmMethod?: boolean; editingSkill?: string; requirePlanApproval: boolean; cursors: number; pace: number; exportDir?: string; jianyingDir?: string;
+  /** 图片放进时间线的默认时长 */
+  imageDurUs?: number;
+  /** 默认转场时长 */
+  transitionDurUs?: number;
+  snapOff?: boolean;
+  splashOff?: boolean;
+  /** 单次 AI 生成超过这么多积分先确认，0 = 不确认 */
+  confirmCost?: number;
+  /** 导入时复制一份到 mediaDir\草稿名（默认关 = 直接用原位置的文件） */
+  mediaCopy?: boolean;
+  mediaDir?: string;
+}
+
+/** 新建向导的选项 */
+export interface ProjectOptions { name?: string; ratio: string; shortSide?: number; fps?: number; script?: string; template?: string }
+export interface StorageInfo { dataDir: string; projects: number; cacheBytes: number; aiBytes: number }
+
+export interface ExportOptions {
+  name?: string;
+  dir?: string;
+  resolution: "source" | "480" | "720" | "1080" | "1440" | "2160";
+  fps: number;
+  quality: "low" | "standard" | "high" | "max";
+  format: "mp4" | "mov" | "mp3" | "wav" | "jianying";
+  codec: "h264" | "hevc";
+  hw: boolean;
+  /** 剪映草稿：把素材复制进草稿文件夹 */
+  copyMedia?: boolean;
+}
+
+export interface ExportJob {
+  id: string;
+  projectId: string;
+  projectName: string;
+  options: ExportOptions;
+  output: string;
+  width: number;
+  height: number;
+  fps: number;
+  durationUs: number;
+  status: "queued" | "running" | "done" | "failed" | "canceled";
+  stage?: string;
+  progress: number;
+  speed?: number;
+  etaSec?: number;
+  encoder?: string;
+  sizeBytes?: number;
+  error?: string;
+  warnings?: string[];
+  by?: string;
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+}
+
+export interface ExportInfo { jobs: ExportJob[]; defaultDir: string; hwEncoders?: string[] | null; hevc: boolean; mp3: boolean; jianyingDir?: string; jianyingApp?: boolean }
+
+export interface SpriteRequest {
+  jobId: string;
+  width: number;
+  height: number;
+  fps: number;
+  durationUs: number;
+  groups: { key: string; clips: Clip[] }[];
+}
+
+export interface AIService { id: string; name: string; tags?: string[]; price: number; unit?: string; eta?: string; local?: boolean; cloud?: boolean; available: boolean; default?: boolean; reason?: string; skill?: string; prompt?: string }
+export interface SkillInfo { name: string; description: string; source: "builtin" | "user" }
+export interface AICapability { id: string; name: string; icon: string; group: string; services: AIService[] }
+export interface AICatalog { billingLocked?: boolean; version: string; source: string; groups: { id: string; name: string }[]; capabilities: AICapability[] }
+export interface AITask {
+  id: string; projectId: string; capability: string; serviceId: string; service?: string; cloud?: boolean; input?: AIInput;
+  status: "queued" | "running" | "done" | "failed" | "paused"; progress: number; stage?: string; result?: any; error?: string;
+  cost: number; applied?: string[]; runs: number; seq: number; createdAt: string; updatedAt: string;
+}
+/** 一键生成的参数（任务卡里可以改了再重新生成） */
+export interface AIInput { prompt?: string; text?: string; voice?: string; speed?: number; lang?: string; atUs?: number; clipIds?: string[]; insert?: boolean; look?: string }
+export interface CloudUser { id: string; username: string; displayName?: string }
+export interface CloudState { url: string; loggedIn: boolean; user?: CloudUser; balance?: number; error?: string; toolbox?: boolean; toolboxUser?: { username: string; displayName?: string } }
+
+export interface EngineEvent {
+  type: string; projectId?: string; rev?: number; actor?: Actor; label?: string; ops?: Op[]; results?: OpResult[]; data?: any; at: number;
+}
+export interface EngineInfo { exe?: string; app: string; version: string; ffmpeg: boolean; mcp: { url: string; token: string; tools: string[] }; activeProjectId: string; settings: Settings; dataDir: string; defaultMediaDir?: string }
+
+/* ---------- 素材分析 / 分镜表（AI 粗剪） ---------- */
+export interface Shot { inUs: number; outUs: number; desc?: string; tags?: string[] }
+export interface SpeechSeg { startUs: number; endUs: number; text: string }
+export interface MediaAnalysis {
+  mediaId: string; status?: "waiting" | "running" | "paused" | "done" | "failed"; stage?: string; progress: number;
+  shots?: Shot[]; speech?: SpeechSeg[]; beats?: number[]; bpm?: number; done?: string[]; skipped?: Record<string, string>;
+  cost: number; error?: string;
+}
+export interface AnalysisState { projectId: string; running: boolean; paused: boolean; cloud: boolean; media: MediaAnalysis[]; cost: number }
+export interface AnalysisEstimate { loggedIn: boolean; shots: number; speechMinutes: number; vision?: AIService; asr?: AIService; cost: number; notes?: string[] }
+export interface SBPick { mediaId: string; inUs: number; outUs: number; score?: number; why?: string }
+export interface SBRow {
+  id: string; text: string; visual?: string; durUs: number; kind: "talk" | "broll"; pick?: SBPick; alts?: SBPick[]; locked?: boolean;
+  voiceMediaId?: string; voiceText?: string; voiceUs?: number;
+}
+export interface Storyboard {
+  projectId: string; template: string; script: string; rows: SBRow[]; voice: boolean; voiceName?: string; captions: boolean; music?: string;
+  status: "draft" | "generating" | "done"; planId?: string; cost: number; notes?: string[]; updatedAt?: string;
+}
+
+/* ---------- 音乐音效（工具箱音乐音效库 + 洛雪音乐） ---------- */
+export interface MusicItem { tags?:string[]; syncUs?:number; id: string; name: string; kind: string; category?: string; durationSec: number; bpm?: number; source: "library" | "lx" }
+export interface MusicPage { items: MusicItem[] | null; total: number; page: number; meta: Record<string, any> }

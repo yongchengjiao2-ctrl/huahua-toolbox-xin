@@ -1,0 +1,7 @@
+.music-tab .score-library-title {order:-3;display:flex;gap:4px;justify-content:space-between;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.music-tab .score-library-title span {font-size:11px;color:var(--text-2)}
+.music-tab .sfx-studio {margin:0 0 8px;max-width:100%}
+.music-tab .music-row,.music-tab .music-search,.music-tab .sfx-studio-line {min-width:0;max-width:100%}
+.music-tab .music-search input {min-width:0}
+.music-tab .seg {width:100%;display:flex;flex-wrap:wrap}
+.music-tab .seg button {flex:1;padding:5px}

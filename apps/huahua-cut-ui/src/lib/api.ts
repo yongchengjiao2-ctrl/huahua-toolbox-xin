@@ -1,0 +1,121 @@
+import type { ChatState, AnalysisEstimate, AnalysisState, Storyboard, AICatalog, AIInput, AITask, CloudState, EditPlan, EngineInfo, ExportInfo, ProjectOptions, StorageInfo, ExportJob, ExportOptions, HistoryInfo, Media, MediaDetail, MusicPage, Op, OpResult, Project, ProjectSummary, Settings, SkillInfo } from "./types";
+
+// 宿主用 http://127.0.0.1:端口/?token=xxx 打开界面；token 存进 sessionStorage，地址栏里抹掉
+const url = new URL(window.location.href);
+const fromUrl = url.searchParams.get("token");
+if (fromUrl) {
+  sessionStorage.setItem("cut-token", fromUrl);
+  url.searchParams.delete("token");
+  window.history.replaceState(null, "", url.toString());
+}
+export const token = sessionStorage.getItem("cut-token") || localStorage.getItem("cut-token") || "";
+
+async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const r = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json", "X-Cut-Token": token },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((data as any).error || `请求失败 ${r.status}`);
+  return data as T;
+}
+
+type ProjectReply = { project: Project; history: HistoryInfo };
+
+export type Receipt = {
+  payer: "team" | "personal" | "none" | "unknown"; receiptId: string; time: string; capability: string; product: string;
+  billingStatus: "charged" | "uncharged" | "refunded" | "pending";
+  micros: number; reservedMicros: number; simulated: boolean; attempted: boolean; success: boolean;
+};
+
+export const api = {
+  receipts: () => req<{ items: Receipt[] }>("GET", "/api/cut/cloud/receipts"),
+  info: () => req<EngineInfo>("GET", "/api/cut/info"),
+  skillText: (name: string) => req<{content:string}>("GET", `/api/cut/skills/${encodeURIComponent(name)}`),
+  skills: () => req<{ skills: SkillInfo[] }>("GET", "/api/cut/skills"),
+  skillUpdate: (name:string,content:string) => req<SkillInfo>("PUT", `/api/cut/skills/${encodeURIComponent(name)}`,{content}),
+  skillAdd: (body: { path?: string; content?: string }) => req<SkillInfo>("POST", "/api/cut/skills", body),
+  skillRemove: (name: string) => req<{ ok: boolean }>("DELETE", `/api/cut/skills/${encodeURIComponent(name)}`),
+  projects: () => req<{ projects: ProjectSummary[]; activeProjectId: string }>("GET", "/api/cut/projects"),
+  createProject: (o: ProjectOptions) => req<Project>("POST", "/api/cut/projects", o),
+  /** 剧本文件（txt / md / srt / vtt / docx）→ 纯文本 */
+  scriptExtract: (name: string, data: string) => req<{ text: string }>("POST", "/api/cut/script/extract", { name, data }),
+  /** AI 帮写剧本（云端，按次扣积分） */
+  aiWrite: (prompt: string, template: string) => req<{ text: string; cost: number }>("POST", "/api/cut/ai/write", { prompt, template }),
+  storage: () => req<StorageInfo>("GET", "/api/cut/storage"),
+  clearCache: () => req<{ freed: number }>("POST", "/api/cut/storage/clear-cache"),
+  /** 素材详细信息（ffprobe：编码、帧率、码率、大小、被引用次数） */
+  mediaInfo: (pid: string, mid: string) => req<MediaDetail>("GET", `/api/cut/projects/${pid}/media/${mid}/info`),
+  analysis: (pid: string) => req<AnalysisState>("GET", `/api/cut/projects/${pid}/analysis`),
+  analysisEstimate: (pid: string, mediaIds?: string[]) => req<AnalysisEstimate>("POST", `/api/cut/projects/${pid}/analysis/estimate`, { mediaIds }),
+  analyze: (pid: string, cloud: boolean, mediaIds?: string[]) => req<AnalysisState>("POST", `/api/cut/projects/${pid}/analysis`, { cloud, mediaIds }),
+  analysisPause: (pid: string) => req<AnalysisState>("POST", `/api/cut/projects/${pid}/analysis/pause`),
+  analysisResume: (pid: string) => req<AnalysisState>("POST", `/api/cut/projects/${pid}/analysis/resume`),
+  storyboard: (pid: string) => req<Storyboard>("GET", `/api/cut/projects/${pid}/storyboard`),
+  saveStoryboard: (pid: string, sb: Storyboard) => req<Storyboard>("PUT", `/api/cut/projects/${pid}/storyboard`, sb),
+  buildStoryboard: (pid: string, o: { script?: string; template?: string; editSkillId?: string; editPrompt?: string; soundMode?: string; useAI: boolean }) => req<Storyboard>("POST", `/api/cut/projects/${pid}/storyboard/build`, o),
+  rematch: (pid: string, rowIds: string[] | undefined, useAI: boolean) => req<Storyboard>("POST", `/api/cut/projects/${pid}/storyboard/match`, { rowIds, useAI }),
+  generateRoughCut: (pid: string, cursors?: number) => req<{ plan: EditPlan; storyboard: Storyboard }>("POST", `/api/cut/projects/${pid}/storyboard/generate`, { cursors }),
+  project: (id: string) => req<ProjectReply>("GET", `/api/cut/projects/${id}`),
+  deleteProject: (id: string) => req("DELETE", `/api/cut/projects/${id}`),
+  open: (id: string) => req("POST", `/api/cut/projects/${id}/open`),
+  ops: (id: string, ops: Op[], label?: string) => req<ProjectReply & { results: OpResult[] }>("POST", `/api/cut/projects/${id}/ops`, { ops, label }),
+  undo: (id: string, rev?:number) => req<ProjectReply>("POST", `/api/cut/projects/${id}/undo` + (rev == null ? "" : "?rev="+rev)),
+  redo: (id: string) => req<ProjectReply>("POST", `/api/cut/projects/${id}/redo`),
+  importMedia: (id: string, paths: string[], folder?: string) => req<{ project: Project; imported: unknown[]; failed: { path: string; error: string }[] }>("POST", `/api/cut/projects/${id}/media`, { paths, folder }),
+  plans: (projectId: string) => req<{ plans: EditPlan[] }>("GET", `/api/cut/plans?projectId=${encodeURIComponent(projectId)}`),
+  approve: (id: string, cursors?: number, pace?: number) => req("POST", `/api/cut/plans/${id}/approve`, { cursors, pace }),
+  discard: (id: string) => req("POST", `/api/cut/plans/${id}/discard`),
+  planPause: (id: string) => req("POST", `/api/cut/plans/${id}/pause`),
+  planResume: (id: string) => req("POST", `/api/cut/plans/${id}/resume`),
+  planStop: (id: string) => req("POST", `/api/cut/plans/${id}/stop`),
+  planUndo: (id: string) => req("POST", `/api/cut/plans/${id}/undo`),
+  chat: (pid: string) => req<ChatState>("GET", `/api/cut/projects/${pid}/chat`),
+  chatSend: (pid: string, text: string, selection: string[], playheadUs: number) => req<ChatState>("POST", `/api/cut/projects/${pid}/chat`, { text, selection, playheadUs }),
+  chatStop: (pid: string) => req("POST", `/api/cut/projects/${pid}/chat/stop`),
+  chatReset: (pid: string) => req<ChatState>("POST", `/api/cut/projects/${pid}/chat/reset`),
+  settings: () => req<Settings>("GET", "/api/cut/settings"),
+  saveSettings: (s: Settings) => req<Settings>("PUT", "/api/cut/settings", s),
+  catalog: (refresh = false) => req<AICatalog>("GET", `/api/cut/ai/catalog${refresh ? "?refresh=1" : ""}`),
+  runAI: (projectId: string, capability: string, serviceId: string, input?: unknown) => req<AITask>("POST", "/api/cut/ai/tasks", { projectId, capability, serviceId, input }),
+  aiTasks: (projectId: string) => req<{ tasks: AITask[] }>("GET", `/api/cut/ai/tasks?projectId=${encodeURIComponent(projectId)}`),
+  aiPause: (id: string) => req<AITask>("POST", `/api/cut/ai/tasks/${id}/pause`),
+  aiRerun: (id: string, input?: AIInput) => req<AITask>("POST", `/api/cut/ai/tasks/${id}/rerun`, { input }),
+  aiDismiss: (id: string) => req("DELETE", `/api/cut/ai/tasks/${id}`),
+  cloud: () => req<CloudState>("GET", "/api/cut/cloud"),
+  editSkills: <T>() => req<T>("GET","/api/cut/edit-skills"),
+  sound: <T>(path:string, body?:unknown) => {
+    if (!path.startsWith("/api/cut/sfx/")) throw Error("无效音效接口");
+    return req<T>(body === undefined ? "GET" : "POST",path,body);
+  },
+  sfxOps: (id: string, ops: Op[], label: string, expectedRev: number) => req<ProjectReply & {results: OpResult[]}>("POST", `/api/cut/projects/${encodeURIComponent(id)}/ops`, { ops, label, expectedRev }),
+  sfxTags: (id: string, tags: string[], syncUs: number) => req("POST", "/api/cut/sfx/tags", { id, tags, syncUs }),
+  sfxQuote: (body: unknown) => req<any>("POST", "/api/cut/sfx/quote", body),
+  sfxJob: (body: unknown) => req<any>("POST", "/api/cut/sfx/jobs", body),
+  sfxRecover: (requestId: string, projectId: string) => req<any>("GET", `/api/cut/sfx/requests/${encodeURIComponent(requestId)}?projectId=${encodeURIComponent(projectId)}`),
+  sfxStatus: (jobId: string, projectId: string) => req<any>("GET", `/api/cut/sfx/jobs/${encodeURIComponent(jobId)}?projectId=${encodeURIComponent(projectId)}`),
+  sfxPlan: (projectId: string) => req<{events:{eventId:string,targetUs:number,query:string,reason:string}[]}>("GET", `/api/cut/sfx/plan?projectId=${encodeURIComponent(projectId)}`),
+  music: (q: string, kind: string, page = 1) => req<MusicPage>("GET", `/api/cut/music?q=${encodeURIComponent(q)}&kind=${encodeURIComponent(kind)}&page=${page}`),
+  musicImport: (projectId: string, id: string) => req<Media>("POST", "/api/cut/music/import", { projectId, id }),
+  soundFolder: (path?:string, preview=false) => req<{path:string;count:number}>(path===undefined?"GET":"POST","/api/cut/music/bind",path===undefined?undefined:{path,preview}),
+  setLXFolder: (path:string) => req<{ok:boolean}>("POST","/api/cut/music/lx-folder",{path}),
+  openLX: (query: string) => req<{ ok: boolean }>("POST", "/api/cut/music/lx", { query }),
+  cloudLogin: (body: { url?: string; username?: string; password?: string; token?: string }) => req<CloudState>("POST", "/api/cut/cloud/login", body),
+  cloudLogout: () => req("POST", "/api/cut/cloud/logout"),
+  exports: (probeHW = false) => req<ExportInfo>("GET", `/api/cut/exports${probeHW ? "?hw=1" : ""}`),
+  exportStart: (projectId: string, options: Partial<ExportOptions>) => req<ExportJob>("POST", "/api/cut/exports", { projectId, options }),
+  exportCancel: (id: string) => req("POST", `/api/cut/exports/${id}/cancel`),
+  exportRetry: (id: string) => req<ExportJob>("POST", `/api/cut/exports/${id}/retry`),
+  exportRemove: (id: string) => req("DELETE", `/api/cut/exports/${id}`),
+  exportClear: () => req("POST", "/api/cut/exports/clear"),
+  launchJianying: () => req("POST", "/api/cut/jianying/launch"),
+};
+
+const q = (extra = "") => `token=${encodeURIComponent(token)}${extra}`;
+export const mediaUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/file?${q()}`;
+export const thumbUrl = (pid: string, mid: string, tUs = 0, h = 120) => `/api/cut/projects/${pid}/media/${mid}/thumb?${q(`&t=${Math.round(tUs)}&h=${h}`)}`;
+export const waveUrl = (pid: string, mid: string) => `/api/cut/projects/${pid}/media/${mid}/waveform?${q("&pps=50")}`;
+export const eventsUrl = () => `/api/cut/events?${q()}`;
+export const exportFileUrl = (id: string) => `/api/cut/exports/${id}/file?${q()}`;
+export const musicUrl = (id: string) => `/api/cut/music/${encodeURIComponent(id)}/stream?${q()}`;

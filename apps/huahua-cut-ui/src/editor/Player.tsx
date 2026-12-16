@@ -1,0 +1,465 @@
+import { Maximize2, Minimize2, Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { RATIOS, ratioLabel } from "@/home/NewWizard";
+import { useEffect, useRef, useState } from "react";
+import { mediaUrl } from "@/lib/api";
+import { timelineEnd, useCut } from "@/lib/store";
+import type { Clip, Project, Track } from "@/lib/types";
+import { tc, US } from "@/lib/util";
+import { animClamped, speedAt, srcAt } from "./anim";
+import { withAnim } from "./clipanim";
+import { gradeCss } from "./looks";
+import { drawText } from "./textdraw";
+
+type El = HTMLVideoElement | HTMLAudioElement;
+
+/** 每个片段一个媒体元素，按时间线时钟同步 */
+class Pool {
+  els = new Map<string, El>();
+  imgs = new Map<string, HTMLImageElement>();
+  get(pid: string, clip: Clip, kind: "video" | "audio"): El {
+    let el = this.els.get(clip.id);
+    const src = mediaUrl(pid, clip.mediaId!);
+    if (!el || !el.src.endsWith(src)) {
+      el?.pause();
+      el = document.createElement(kind);
+      el.preload = "auto";
+      el.src = src;
+      (el as HTMLVideoElement).playsInline = true;
+      this.els.set(clip.id, el);
+    }
+    return el;
+  }
+  img(pid: string, mediaId: string) {
+    let im = this.imgs.get(mediaId);
+    if (!im) {
+      im = new Image();
+      im.src = mediaUrl(pid, mediaId);
+      this.imgs.set(mediaId, im);
+    }
+    return im;
+  }
+  sweep(alive: Set<string>) {
+    for (const [id, el] of this.els) if (!alive.has(id)) { el.pause(); el.removeAttribute("src"); el.load(); this.els.delete(id); }
+  }
+  pauseExcept(active: Set<string>) {
+    for (const [id, el] of this.els) if (!active.has(id) && !el.paused) el.pause();
+  }
+}
+
+/** 时间线 t 对应的素材秒数（曲线变速、倒放与导出同一套映射） */
+function srcTime(c: Clip, t: number): number {
+  if (c.kind === "freeze") return c.inUs / US;
+  return srcAt(c, t - c.startUs) / US;
+}
+
+function envelope(c: Clip, t: number): number {
+  const local = t - c.startUs;
+  let v = animClamped(c, "volume", local);
+  if (c.fadeInUs && local < c.fadeInUs) v *= local / c.fadeInUs;
+  const left = c.startUs + c.durationUs - t;
+  if (c.fadeOutUs && left < c.fadeOutUs) v *= left / c.fadeOutUs;
+  return Math.max(0, Math.min(1, v));
+}
+
+function sync(el: El, c: Clip, t: number, playing: boolean, muted: boolean) {
+  const want = srcTime(c, t);
+  const canPlay = playing && c.kind !== "freeze" && !c.reversed;
+  el.muted = muted;
+  el.volume = envelope(c, t);
+  if (canPlay) {
+    const rate = Math.min(16, Math.max(0.0625, speedAt(c, t - c.startUs))); // 曲线变速逐帧调速
+    if (Math.abs(el.playbackRate - rate) > 0.01) el.playbackRate = rate;
+    if (Math.abs(el.currentTime - want) > 0.25) el.currentTime = want;
+    if (el.paused) el.play().catch(() => undefined);
+  } else {
+    if (!el.paused) el.pause();
+    if (Math.abs(el.currentTime - want) > 0.02) el.currentTime = Math.max(0, want);
+  }
+}
+
+
+const BLEND: Record<string, GlobalCompositeOperation> = { multiply: "multiply", screen: "screen", overlay: "overlay", lighten: "lighten", darken: "darken", add: "lighter" };
+
+/** 锐化：canvas 没有原生锐化，用文档里的 SVG 卷积滤镜（强度分 10 档），与导出的 unsharp 接近 */
+function sharpenFilter(v: number): string {
+  const lvl = Math.max(1, Math.min(10, Math.round(v * 10)));
+  const id = `hh-sharpen-${lvl}`;
+  if (!document.getElementById(id)) {
+    let svg = document.getElementById("hh-fx-svg") as SVGSVGElement | null;
+    if (!svg) {
+      svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.id = "hh-fx-svg";
+      svg.setAttribute("width", "0");
+      svg.setAttribute("height", "0");
+      svg.style.position = "absolute";
+      document.body.appendChild(svg);
+    }
+    const a = (lvl / 10) * 0.6;
+    svg.insertAdjacentHTML("beforeend", `<filter id="${id}"><feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix="0 ${-a} 0 ${-a} ${1 + 4 * a} ${-a} 0 ${-a} 0"/></filter>`);
+  }
+  return `url(#${id})`;
+}
+
+/** 暗角：与 FFmpeg vignette 同一条曲线（角度 = 0.2 + 0.9 × 强度，亮度 × cos⁴），按半对角线归一化 */
+function drawVignette(ctx: CanvasRenderingContext2D, w: number, h: number, v: number) {
+  const ang = 0.2 + v * 0.9;
+  const R = Math.hypot(w, h) / 2;
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
+  for (let i = 0; i <= 8; i++) {
+    const d = i / 8;
+    const f = Math.pow(Math.cos(Math.min(Math.PI / 2, ang * d)), 4);
+    g.addColorStop(d, `rgba(0,0,0,${(1 - f).toFixed(3)})`);
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+}
+
+function drawVisual(ctx: CanvasRenderingContext2D, src: CanvasImageSource | null, sw0: number, sh0: number, c0: Clip, t: number, W: number, H: number, color?: string) {
+  const c = withAnim(c0); // 入场 / 出场 / 组合动画按关键帧求值，与导出一致
+  const local = t - c.startUs;
+  const kv = (p: string) => animClamped(c, p, local); // 关键帧
+  const tr = { ...c.transform, x: kv("x"), y: kv("y"), scale: kv("scale"), rotation: kv("rotation"), opacity: kv("opacity") };
+  // 裁剪：源矩形
+  const cr = src && c.crop ? c.crop : null;
+  const sx = cr ? sw0 * cr.l : 0, sy = cr ? sh0 * cr.t : 0;
+  const sw = cr ? sw0 * (1 - cr.l - cr.r) : sw0, sh = cr ? sh0 * (1 - cr.t - cr.b) : sh0;
+  // 背景填充：铺在片段下面，盖满画布
+  const bg = c.background;
+  if (bg && c.kind !== "solid") {
+    ctx.save();
+    if (bg.kind === "color") {
+      ctx.fillStyle = bg.color || "#000";
+      ctx.fillRect(0, 0, W, H);
+    } else if (src && sw && sh) {
+      const k = Math.max(W / sw, H / sh);
+      ctx.filter = `blur(${((bg.blur ?? 0.5) * H) / 20}px)`;
+      ctx.drawImage(src, sx, sy, sw, sh, (W - sw * k) / 2, (H - sh * k) / 2, sw * k, sh * k);
+    }
+    ctx.restore();
+  }
+  ctx.save();
+  let alpha = tr.opacity;
+  let extraScale = 1;
+  const tin = c.transitionIn;
+  let wipe: number | null = null;
+  let flash = 0, black = 0, jitter = 0;
+  if (tin && local < tin.durationUs) {
+    const k = local / tin.durationUs;
+    if (tin.kind === "dissolve") alpha *= k;
+    else if (tin.kind === "fade_black") black = 1 - k;
+    else if (tin.kind === "flash") flash = 1 - k;
+    else if (tin.kind === "zoom") extraScale = 1.35 - 0.35 * k;
+    else if (tin.kind === "wipe_left" || tin.kind === "wipe_right") wipe = tin.kind === "wipe_left" ? k : -k;
+    else if (tin.kind === "glitch") jitter = (1 - k) * 0.06;
+  }
+  const fx = new Set(c.effects || []);
+  if (fx.has("pulse")) extraScale *= 1 + 0.04 * Math.abs(Math.sin((t / US) * Math.PI * 2));
+  if (fx.has("shake")) jitter = Math.max(jitter, 0.012);
+  ctx.globalAlpha = alpha;
+  if (c.blend && BLEND[c.blend]) ctx.globalCompositeOperation = BLEND[c.blend];
+  const filters = [gradeCss(c.grade)];
+  if (c.grade?.sharpen) filters.push(sharpenFilter(c.grade.sharpen));
+  if (fx.has("blur")) filters.push("blur(6px)");
+  ctx.filter = filters.filter(Boolean).join(" ") || "none";
+  if (wipe !== null) {
+    ctx.beginPath();
+    if (wipe >= 0) ctx.rect(0, 0, W * wipe, H);
+    else ctx.rect(W * (1 + wipe), 0, -W * wipe, H);
+    ctx.clip();
+  }
+  const ox = jitter ? (Math.random() - 0.5) * jitter * W : 0;
+  const oy = jitter ? (Math.random() - 0.5) * jitter * H : 0;
+  ctx.translate(W / 2 + tr.x * W / 2 + ox, H / 2 - tr.y * H / 2 + oy);
+  ctx.rotate((tr.rotation * Math.PI) / 180);
+  const fit = src && sw && sh ? Math.min(W / sw, H / sh) : 1;
+  const s = fit * tr.scale * extraScale;
+  ctx.scale(tr.flipX ? -s : s, tr.flipY ? -s : s);
+  if (fx.has("glow")) {
+    ctx.shadowColor = "rgba(255,95,162,0.9)";
+    ctx.shadowBlur = 40;
+  }
+  if (src && sw) {
+    ctx.drawImage(src, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh);
+    if (fx.has("rgb")) {
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = alpha * 0.35;
+      ctx.drawImage(src, sx, sy, sw, sh, -sw / 2 + 6 / s, -sh / 2, sw, sh);
+      ctx.globalCompositeOperation = "source-over";
+    }
+    if (c.grade?.vignette) {
+      ctx.filter = "none";
+      ctx.shadowColor = "transparent";
+      ctx.globalCompositeOperation = "source-over";
+      ctx.globalAlpha = alpha;
+      drawVignette(ctx, sw, sh, c.grade.vignette);
+    }
+  } else if (color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(-W / 2 / s, -H / 2 / s, W / s, H / s);
+    if (c.grade?.vignette) {
+      ctx.filter = "none";
+      drawVignette(ctx, W / s, H / s, c.grade.vignette);
+    }
+  }
+  ctx.restore();
+  if (black) {
+    ctx.fillStyle = `rgba(0,0,0,${black})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+  if (flash) {
+    ctx.fillStyle = `rgba(255,255,255,${flash})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+  if (fx.has("vignette")) {
+    const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+    g.addColorStop(0, "rgba(0,0,0,0)");
+    g.addColorStop(1, "rgba(0,0,0,0.7)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+  if (fx.has("grain")) {
+    ctx.fillStyle = "rgba(255,255,255,0.06)";
+    for (let i = 0; i < 300; i++) ctx.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5);
+  }
+}
+
+function active(track: Track, t: number) {
+  return track.clips.filter((c) => t >= c.startUs && t < c.startUs + c.durationUs);
+}
+
+// 特效轨：把已经画好的整幅画面加特效（与导出 frameEffectChain 对应）
+let fxCanvas: HTMLCanvasElement | null = null;
+let chCanvas: HTMLCanvasElement | null = null;
+function applyFrameFx(ctx: CanvasRenderingContext2D, effects: string[], sec: number, W: number, H: number) {
+  const cv = ctx.canvas;
+  if (!fxCanvas) fxCanvas = document.createElement("canvas");
+  if (fxCanvas.width !== cv.width || fxCanvas.height !== cv.height) { fxCanvas.width = cv.width; fxCanvas.height = cv.height; }
+  for (const f of effects) {
+    const snap = fxCanvas.getContext("2d")!;
+    snap.setTransform(1, 0, 0, 1, 0, 0);
+    snap.clearRect(0, 0, cv.width, cv.height);
+    snap.drawImage(cv, 0, 0);
+    ctx.save();
+    const draw = (filter = "none", dx = 0, dy = 0, k = 1) => {
+      ctx.filter = filter;
+      ctx.drawImage(fxCanvas!, 0, 0, cv.width, cv.height, dx + (W - W * k) / 2, dy + (H - H * k) / 2, W * k, H * k);
+      ctx.filter = "none";
+    };
+    switch (f) {
+      case "blur": draw(`blur(${(H / 60).toFixed(1)}px)`); break;
+      case "glow": draw("brightness(1.08) contrast(1.05) saturate(1.3)"); break;
+      case "shake": draw("none", Math.sin(sec * 37) * W * 0.03, Math.cos(sec * 29) * H * 0.03, 1.06); break;
+      case "pulse": draw("none", 0, 0, 1 + 0.05 * Math.abs(Math.sin(Math.PI * sec))); break;
+      case "rgb":
+      case "glitch": {
+        // 三个通道分别左右错开：每个通道先乘上纯色只留该通道，再相加
+        const d = Math.max(3, H / 180) * (f === "glitch" ? 2 : 1);
+        if (!chCanvas) chCanvas = document.createElement("canvas");
+        chCanvas.width = cv.width; chCanvas.height = cv.height;
+        const ch = chCanvas.getContext("2d")!;
+        ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+        for (const [col, dx] of [["#f00", -d], ["#0f0", 0], ["#00f", d]] as [string, number][]) {
+          ch.globalCompositeOperation = "source-over";
+          ch.drawImage(fxCanvas, 0, 0);
+          ch.globalCompositeOperation = "multiply";
+          ch.fillStyle = col; ch.fillRect(0, 0, cv.width, cv.height);
+          ctx.globalCompositeOperation = "lighter";
+          ctx.drawImage(chCanvas, 0, 0, cv.width, cv.height, dx, 0, W, H);
+        }
+        ctx.globalCompositeOperation = "source-over";
+        break;
+      }
+      case "grain": break;
+      case "vignette": break;
+    }
+    if (f === "vignette") {
+      const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) / 2);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, "rgba(0,0,0,0.75)");
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
+    if (f === "grain" || f === "glitch") {
+      ctx.globalAlpha = 0.18;
+      for (let i = 0; i < 900; i++) {
+        ctx.fillStyle = Math.random() < 0.5 ? "#fff" : "#000";
+        ctx.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5);
+      }
+    }
+    ctx.restore();
+  }
+}
+
+function render(ctx: CanvasRenderingContext2D, pool: Pool, p: Project, t: number, playing: boolean, W: number, H: number) {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, W, H);
+  const live = new Set<string>();
+  const alive = new Set<string>();
+  let pending = false;
+  // 轨道数组从上到下；绘制从下往上（主轨先画，文本最后）
+  for (let i = p.tracks.length - 1; i >= 0; i--) {
+    const tr = p.tracks[i];
+    tr.clips.forEach((c) => alive.add(c.id));
+    if (tr.hidden && tr.kind !== "audio") continue;
+    if (tr.kind === "effect") {
+      for (const c of active(tr, t)) if (c.effects?.length) applyFrameFx(ctx, c.effects, t / US, W, H);
+      continue;
+    }
+    for (const c of active(tr, t)) {
+      live.add(c.id);
+      if (c.kind === "audio") {
+        const el = pool.get(p.id, c, "audio");
+        sync(el, c, t, playing, !!tr.muted);
+      } else if (c.kind === "video" || c.kind === "freeze") {
+        const el = pool.get(p.id, c, "video") as HTMLVideoElement;
+        const m = p.media.find((x) => x.id === c.mediaId);
+        sync(el, c, t, playing, !!tr.muted || c.kind === "freeze" || !m?.hasAudio);
+        if (el.readyState >= 2) drawVisual(ctx, el, el.videoWidth, el.videoHeight, c, t, W, H);
+        else pending = true; // 这一帧还没解出来（暂停 / 拖动后正在跳转）
+      } else if (c.kind === "image") {
+        const im = pool.img(p.id, c.mediaId!);
+        if (im.complete && im.naturalWidth) drawVisual(ctx, im, im.naturalWidth, im.naturalHeight, c, t, W, H);
+      } else if (c.kind === "solid") {
+        drawVisual(ctx, null, 0, 0, c, t, W, H, c.color || "#000");
+      } else if (c.kind === "text" || c.kind === "caption") {
+        drawText(ctx, c, t, W, H);
+      }
+    }
+  }
+  pool.pauseExcept(live);
+  return { alive, pending };
+}
+
+export function Player() {
+  const project = useCut((s) => s.project)!;
+  const playheadUs = useCut((s) => s.playheadUs);
+  const playing = useCut((s) => s.playing);
+  const { setPlaying, seek } = useCut.getState();
+  const boxRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const poolRef = useRef(new Pool());
+  const [size, setSize] = useState({ w: 320, h: 568 });
+  // 放大：在窗口内铺满（不用浏览器全屏，WebView2 里全屏后播放会卡住），Esc 退出
+  const [big, setBig] = useState(false);
+  const [ratioOpen, setRatioOpen] = useState(false);
+  useEffect(() => {
+    if (!big) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); setBig(false); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [big]);
+  useEffect(() => {
+    if (!ratioOpen) return;
+    const close = () => setRatioOpen(false);
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [ratioOpen]);
+  const end = timelineEnd(project);
+
+  // 画布按画幅适配容器
+  useEffect(() => {
+    const box = boxRef.current!;
+    const ro = new ResizeObserver(() => {
+      const bw = box.clientWidth - 24, bh = box.clientHeight - 24;
+      const r = project.width / project.height;
+      const w = Math.max(40, Math.min(bw, bh * r));
+      setSize({ w: Math.round(w), h: Math.round(w / r) });
+    });
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [project.width, project.height]);
+
+  // 渲染循环：播放时推进时钟
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    let sweepAt = 0;
+    let back: HTMLCanvasElement | null = null;
+    let pendingSince = 0;
+    const loop = (now: number) => {
+      const st = useCut.getState();
+      const p = st.project;
+      const cv = canvasRef.current;
+      if (p && cv) {
+        let t = st.playheadUs;
+        if (st.playing) {
+          t += (now - last) * 1000;
+          const e = timelineEnd(p);
+          if (t >= e) {
+            t = e;
+            st.setPlaying(false);
+          }
+          st.seek(t);
+        }
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const W = cv.width / dpr, H = cv.height / dpr;
+        // 双缓冲：先画到后台画布，视频帧都解好了才换到屏幕上；
+        // 暂停或拖动后视频要跳转一下，这段时间保留上一帧，不再闪黑（最多等 300 毫秒）
+        if (!back || back.width !== cv.width || back.height !== cv.height) {
+          back = document.createElement("canvas");
+          back.width = cv.width;
+          back.height = cv.height;
+        }
+        const bctx = back.getContext("2d")!;
+        bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const { alive, pending } = render(bctx, poolRef.current, p, t, st.playing, W, H);
+        if (!pending) pendingSince = 0;
+        else if (!pendingSince) pendingSince = now;
+        if (!pending || now - pendingSince > 300) {
+          const ctx = cv.getContext("2d")!;
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.drawImage(back, 0, 0);
+        }
+        if (now - sweepAt > 2000) {
+          poolRef.current.sweep(alive);
+          sweepAt = now;
+        }
+      }
+      last = now;
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      poolRef.current.sweep(new Set());
+    };
+  }, []);
+
+  useEffect(() => {
+    if (playing && playheadUs >= end && end > 0) seek(0);
+  }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const frame = US / (project.fps || 30);
+  return (
+    <div className={`panel player${big ? " big" : ""}`}>
+      <div className="stagebox" ref={boxRef}>
+        <canvas ref={canvasRef} width={size.w * dpr} height={size.h * dpr} style={{ width: size.w, height: size.h }} onClick={() => setPlaying(!playing)} onDoubleClick={() => setBig(!big)} />
+      </div>
+      <div className="pbar">
+        <div className="tc"><b>{tc(playheadUs, project.fps)}</b> / {tc(end, project.fps)}</div>
+        <div className="mid">
+          <button className="btn ghost icon" title="上一帧" onClick={() => seek(playheadUs - frame)}><SkipBack /></button>
+          <button className="playbtn" onClick={() => setPlaying(!playing)} title="播放 Space">{playing ? <Pause /> : <Play style={{ marginLeft: 2 }} />}</button>
+          <button className="btn ghost icon" title="下一帧" onClick={() => seek(playheadUs + frame)}><SkipForward /></button>
+        </div>
+        <div className="right">
+          <div className="ratio-pop" onPointerDown={(e) => e.stopPropagation()}>
+            <button className="btn ghost ratio-btn" title="画幅" onClick={() => setRatioOpen(!ratioOpen)}>{ratioLabel(project.ratio)}</button>
+            {ratioOpen && (
+              <div className="ratio-menu">
+                {RATIOS.map((r) => (
+                  <button key={r.r} className={project.ratio === r.r ? "on" : ""} onClick={() => { setRatioOpen(false); useCut.getState().apply([{ type: "set_project", args: { ratio: r.r } }], "画幅"); }}>
+                    <b>{r.r === "original" ? "原始" : r.r}</b><span>{r.r === "original" ? "跟随素材" : r.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button className="btn ghost icon" title={big ? "退出放大（Esc）" : "放大预览（双击画面）"} onClick={() => setBig(!big)}>{big ? <Minimize2 /> : <Maximize2 />}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
