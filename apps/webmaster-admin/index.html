@@ -71,6 +71,7 @@
         <button type="button" class="nav-item" data-tab="announcements"><span class="nav-ico">📢</span><span class="nav-lbl">公告</span></button>
         <button type="button" class="nav-item" data-tab="website"><span class="nav-ico">🌐</span><span class="nav-lbl">网站与版本</span></button>
         <button type="button" class="nav-item" data-tab="media"><span class="nav-ico">♫</span><span class="nav-lbl">音乐与影视</span></button>
+        <button type="button" class="nav-item" data-tab="skills"><span class="nav-ico">🎬</span><span class="nav-lbl">剪辑 Skill</span></button>
         <button type="button" class="nav-item" id="modelConnections"><span class="nav-ico">🔌</span><span class="nav-lbl">模型与账单</span></button>
         <button type="button" class="nav-item" data-tab="payments"><span class="nav-ico">💳</span><span class="nav-lbl">支付与登录</span></button>
       </nav>
@@ -106,6 +107,23 @@
 
       <main class="main-scroll" id="mainScroll">
         <!-- 总览 -->
+        <section class="tab-pane" data-pane="skills">
+          <div class="panel" id="skillLab">
+            <div class="panel-head"><h2>漫剧剪辑 · 本地试验</h2><span>零扣费</span></div>
+            <p>检查内置规则并预览字幕排版。样例只在当前浏览器处理，不会调用模型、变更草稿或下发规则。</p>
+            <div class="skill-row">
+              <label>内置方案<select id="skillPreset"><option value="manju-single">单行字幕</option><option value="manju-bilingual">中英双语</option></select></label>
+              <label>声音来源<select id="skillAudio"><option>本机音效库</option><option>洛雪音乐</option><option>画面分析</option></select></label>
+            </div>
+            <label>测试台词 <small>每行一句，双语用 | 分隔中文和英文</small>
+              <textarea id="skillExample" rows="3" maxlength="1800"></textarea>
+            </label>
+            <div class="skill-row"><button id="skillRun" class="btn btn-primary">运行测试</button><button id="skillReset" class="btn btn-ghost">还原示例</button></div>
+            <p id="skillSummary" role="status"></p>
+            <div id="skillPreview"></div>
+            <details><summary>查看内置 Skill 全文</summary><pre id="skillSource"></pre></details>
+          </div>
+        </section>
         <section class="tab-pane active" data-pane="overview">
           <div class="kpi-grid" id="overviewKpiGrid"></div>
           <div class="split-2-1">
@@ -578,6 +596,9 @@
 
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <script src="app.js?v=cut-admin-1"></script>
+  <link rel="stylesheet" href="skills.css?v=1">
+  <script src="skill-data.js?v=1"></script>
+  <script src="skill-lab.js?v=1"></script>
+  <script src="app.js?v=cut-admin-2"></script>
 </body>
 </html>

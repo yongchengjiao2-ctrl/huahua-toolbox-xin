@@ -215,6 +215,7 @@
 
   /* ═════════ 2. 主题切换与页面路由 ═════════ */
   const TAB_META = {
+    skills: { title: '剪辑 Skill' },
     overview: { title: '总览' },
     users: { title: '用户' },
     plans: { title: '会员档位' },

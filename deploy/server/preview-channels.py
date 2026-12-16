@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import socket
+import sys
 import subprocess
 import tempfile
 import time
@@ -63,8 +64,15 @@ def review():
                 page.locator("#gateUsername").fill("reviewadmin")
                 page.locator("#gatePassword").fill(password)
                 page.locator("#gateLoginBtn").click()
-                page.locator("#modelConnections").click()
-                page.locator("#lock", has_text="计费已锁定").wait_for()
+                page.locator("#adminShell").wait_for(state="visible")
+                if page.locator("#mobileMenuBtn").is_visible():
+                    page.locator("#mobileMenuBtn").click()
+                if "--skills" in sys.argv:
+                    page.locator('[data-tab="skills"]').click()
+                    page.locator("#skillRun").click()
+                else:
+                    page.locator("#modelConnections").click()
+                    page.locator("#lock", has_text="计费已锁定").wait_for()
                 while not page.is_closed() and browser.is_connected():
                     try:
                         page.wait_for_timeout(900)
