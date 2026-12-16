@@ -108,7 +108,18 @@
       <main class="main-scroll" id="mainScroll">
         <!-- 总览 -->
         <section class="tab-pane" data-pane="skills">
-          <div class="panel" id="skillLab">
+          <div class="panel" id="editLab">
+ <div class="panel-head"><h2>渠道剪辑 Skill</h2><button id="esRefresh" class="btn btn-ghost">刷新目录</button></div>
+ <div class="esRow"><label>按渠道筛选<select id="esFilter"></select></label><label>剪辑方案<select id="esList"></select></label><button class="btn btn-ghost" id="esAdd">＋ 新增</button><button class="btn btn-ghost" id="esCopy">复制</button></div>
+ <form id="esForm">
+ <div class="esRow"><label>所属渠道<select id="esChannel"></select></label><label>分类<select id="esCat"></select></label><label>声音来源<select id="esMode"><option value="">全部</option><option value="local">本机库</option><option value="lx">洛雪音乐</option><option value="cloud">画面分析</option></select></label></div>
+ <div class="esRow"><label>名称<input id="esName" required maxlength="60"></label><label>成片积分 / 分钟<input id="esMinute" placeholder="未定价" type="number" min="0" max="1000000" step="any"></label><label>改片积分 / 次<input id="esEdit" placeholder="未定价" type="number" min="0" max="1000000" step="any"></label></div>
+ <label>一句话说明<input id="esDesc" maxlength="180"></label>
+ <label>执行要求<textarea rows="6" id="esPrompt" required maxlength="8000" placeholder="剧本分段、对白去重、镜头取舍、字幕、音乐与音效…"></textarea></label>
+ <div><label><input type="checkbox" id="esEnabled"> 在剪辑端展示</label>　启用的正文会公开，勿填写密钥。价格只展示，未开启扣费。</div>
+ <div class="esRow"><button id="esSave" class="btn btn-primary">保存方案</button><button class="btn btn-ghost" id="esDelete" type="button">删除</button><span role="status" id="esStatus"></span></div>
+ </form></div>
+ <div class="panel" id="skillLab">
             <div class="panel-head"><h2>漫剧剪辑 · 本地试验</h2><span>零扣费</span></div>
             <p>检查内置规则并预览字幕排版。样例只在当前浏览器处理，不会调用模型、变更草稿或下发规则。</p>
             <div class="skill-row">
@@ -596,9 +607,10 @@
 
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
-  <link rel="stylesheet" href="skills.css?v=1">
+  <link rel="stylesheet" href="skills.css?v=2">
   <script src="skill-data.js?v=1"></script>
   <script src="skill-lab.js?v=1"></script>
-  <script src="app.js?v=cut-admin-2"></script>
+  <script src="edit-lab.js?v=1"></script>
+  <script src="app.js?v=cut-admin-3"></script>
 </body>
 </html>

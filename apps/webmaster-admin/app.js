@@ -206,7 +206,7 @@
       data = await res.json();
     } catch (_) {}
     if (!res.ok) {
-      const err = new Error(data.error || data.message || `请求失败 (${res.status})`);
+      const err = new Error(data.error?.message || data.error || data.message || `请求失败 (${res.status})`);
       err.status = res.status;
       throw err;
     }
@@ -350,6 +350,7 @@
     else if (key === 'contact') loadContactAndTickets();
     else if (key === 'payments') loadPaymentsAndOAuth();
     else if(key==='media') loadMedia();
+    else if(key==='skills') window.editLab(api,params.get('skillChannel'));
   }
 
   /* ═════════ 3. 登录门控与全量实时大盘 (overview) ═════════ */

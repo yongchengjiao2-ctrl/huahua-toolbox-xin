@@ -67,7 +67,7 @@ function render(){
  const def=c.models.filter(m=>m.isDefault);info.append(el('small',def.map(m=>cap[m.capability]+' / '+m.id).join('　')||'未指定默认模型'))
  row.append(btn('配置使用',()=>edit(c)))
  }else{
- row.append(btn('↻ 拉取模型',()=>{edit(c);pull()}),btn('编辑',()=>edit(c)),btn('删除',async e=>{if(confirm('删除渠道“'+c.name+'”及其模型配置？'))await run(e.target,'notice',async()=>{await api('channels/'+encodeURIComponent(c.id)+'?rev='+c.rev,'DELETE');await load()})},'del'))
+ row.append(btn('剪辑 Skill',()=>location.assign('/admin/?tab=skills&skillChannel='+encodeURIComponent(c.id))),btn('↻ 拉取模型' ,()=>{edit(c);pull()}),btn('编辑',()=>edit(c)),btn('删除',async e=>{if(confirm('删除渠道“'+c.name+'”及其模型配置？'))await run(e.target,'notice',async()=>{await api('channels/'+encodeURIComponent(c.id)+'?rev='+c.rev,'DELETE');await load()})},'del'))
  }
  $('list').append(row)
  }

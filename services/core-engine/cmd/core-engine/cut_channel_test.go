@@ -66,6 +66,9 @@ func TestCutChannelServerLocked(t *testing.T) {
 	t.Run("routes", func(t *testing.T) {
 		request(t, "GET", "/admin-ui/", "", nil, 200)
 		request(t, "GET", "/ai/catalog", "", nil, 200)
+		request(t, "GET", "/edit-skills", "", nil, 200)
+		request(t, "GET", "/admin/edit-skills", user, nil, 403)
+		request(t, "GET", "/admin/edit-skills", admin, nil, 200)
 		request(t, "GET", "/v1/models", user, nil, 200)
 		if request(t, "GET", "/admin/connectors", admin, nil, 200)["locked"] != true {
 			t.Fatal("server must default to locked")

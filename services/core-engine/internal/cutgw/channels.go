@@ -110,9 +110,10 @@ func (c *Channel) validate() error {
 
 // Preserve the last revision across delete/recreate so old editors cannot overwrite a new channel.
 type channelFile struct {
-	Checks  map[string]channelCheck `json:"checks,omitempty"`
-	Items   []Channel               `json:"items"`
-	Deleted map[string]int64        `json:"deleted,omitempty"`
+	SkillSet *editSkillSet           `json:"skillSet,omitempty"`
+	Checks   map[string]channelCheck `json:"checks,omitempty"`
+	Items    []Channel               `json:"items"`
+	Deleted  map[string]int64        `json:"deleted,omitempty"`
 }
 
 var channelMu sync.Mutex
@@ -235,6 +236,13 @@ func (g *Gateway) channelTransaction(method string, input Channel) (int, any) {
 		}
 		if data.Deleted == nil {
 			data.Deleted = map[string]int64{}
+		}
+		if data.SkillSet != nil {
+			for _, item := range data.SkillSet.Skills {
+				if item.ChannelID == input.ID {
+					return 409, "请先将此渠道的剪辑 Skill 转移或删除"
+				}
+			}
 		}
 		delete(data.Checks, input.ID)
 		data.Deleted[input.ID] = data.Items[i].Rev

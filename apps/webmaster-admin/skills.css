@@ -9,3 +9,11 @@
 #skillPreview {display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
 #skillPreview div {white-space:pre-line;text-align:center;background:#101721;color:white;border-radius:10px;padding:16px;overflow-wrap:anywhere}
 #skillLab small {font-weight:400;color:var(--muted)}
+
+#editLab,#esForm{display:grid;gap:14px}
+#editLab{padding:18px;max-width:970px;line-height:1.7;margin-bottom:18px}
+#editLab .esRow{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+#editLab .esRow label{flex:1;min-width:min(150px,100%)}
+#editLab select,#editLab input:not([type=checkbox]),#editLab textarea{display:block;width:100%;font:inherit;border:1px solid var(--border,#7776);border-radius:9px;padding:8px;background:var(--bg);color:inherit}
+#editLab textarea{resize:vertical}
+#esStatus{flex:1;min-width:150px}

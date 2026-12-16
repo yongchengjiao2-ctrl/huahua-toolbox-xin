@@ -21,7 +21,7 @@ http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def review():
     with tempfile.TemporaryDirectory(dir=drafts) as tmp:
         with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
+            sock.bind(("127.0.0.1", 19486))
             addr = "127.0.0.1:" + str(sock.getsockname()[1])
         url = "http://" + addr
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("HUAHUA_")}
@@ -69,7 +69,7 @@ def review():
                     page.locator("#mobileMenuBtn").click()
                 if "--skills" in sys.argv:
                     page.locator('[data-tab="skills"]').click()
-                    page.locator("#skillRun").click()
+                    page.locator("#esSave").wait_for()
                 else:
                     page.locator("#modelConnections").click()
                     page.locator("#lock", has_text="计费已锁定").wait_for()
@@ -89,8 +89,10 @@ if __name__ == "__main__":
     import ctypes
     kernel = ctypes.windll.kernel32
     kernel.CreateMutexW.restype = ctypes.c_void_p
-    handle = kernel.CreateMutexW(None, False, "Local\\HuahuaOperationsReview")
-    if kernel.GetLastError() != 183:
+    handle = kernel.CreateMutexW(None, False, "Local\\HuahuaOperationsReview12")
+    if kernel.GetLastError() == 183:
+        ctypes.windll.user32.MessageBoxW(None, "验收后台已打开，请在左侧选择「剪辑 Skill」或「渠道管理」。", "花花站长后台", 64)
+    else:
         try:
             review()
         except Exception as exc:

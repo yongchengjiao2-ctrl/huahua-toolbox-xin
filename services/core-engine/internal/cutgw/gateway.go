@@ -121,6 +121,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Console(w, r)
 		return
 	}
+	if p == "/edit-skills" && r.Method == http.MethodGet {
+		g.editSkills(w, r, false)
+		return
+	}
 	if p == "/ai/catalog" && r.Method == http.MethodGet {
 		writeJSON(w, 200, g.Catalog())
 		return
@@ -888,6 +892,10 @@ func (g *Gateway) Catalog() map[string]any {
 func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 	if _, admin, ok := g.user(r); !ok || !admin {
 		apiError(w, 403, "forbidden", "仅管理员可操作")
+		return
+	}
+	if p == "/edit-skills" {
+		g.editSkills(w, r, true)
 		return
 	}
 	if p == "/operations" {
