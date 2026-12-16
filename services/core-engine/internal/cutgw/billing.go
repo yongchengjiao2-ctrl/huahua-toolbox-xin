@@ -47,6 +47,26 @@ func (b MembershipBilling) sfxTeam(user, team string) (string, error) {
 var errChargeDenied = errors.New("reservation denied")
 var errPayerChanged = errors.New("payer changed")
 
+// Record the actual funding account, including automatic fallback to personal credits.
+func reservePayer(b Billing, user, team, scene string, base int64) (id string, amount int64, payer string, err error) {
+	switch m := b.(type) {
+	case *MembershipBilling:
+		return reservePayer(*m, user, team, scene, base)
+	case MembershipBilling:
+		if m.E == nil {
+			return "", 0, "", errors.New("积分系统未启用")
+		}
+		res, e := m.E.ReserveCreditsWithTeam(user, team, scene, "cutgw_"+randHex(10), base, false)
+		if e != nil {
+			return "", 0, "", e
+		}
+		return res.ID, res.ReservedMicros, res.TeamID, nil
+	default:
+		id, amount, err = b.Reserve(user, team, scene, base)
+		return id, amount, team, err
+	}
+}
+
 func (b MembershipBilling) Reserve(userID, teamID, scene string, micros int64) (string, int64, error) {
 	return b.ReserveOnce(userID, teamID, scene, "cutgw_"+randHex(10), micros)
 }

@@ -511,6 +511,22 @@
     if (!force && state.userBoard && Date.now() - (state.userBoardAt || 0) < 5000) return state.userBoard;
     const res = await api('/api/v1/webmaster/users/board');
     state.userBoard = res.users || [];
+    state.billSummary = null;
+    if (state.adminUser?.role === 'admin') {
+      try {
+        const data = await api('/api/v1/cut/admin/operations');
+        const summary = new Map();
+        for(const row of data.items || []) {
+          if(!row.inDay || !row.userId) continue;
+          const item=summary.get(row.userId)||{fen:0, pending:0, points:0,team:0};
+          if(row.money) item.fen+=row.money.netFen; else item.pending++;
+          if(row.payer==='personal')item.points+=row.points||0;
+          if(row.payer==='team')item.team+=row.points||0;
+          summary.set(row.userId,item);
+        }
+        state.billSummary=summary;
+      } catch (_) { /* Standalone admin can run against older servers. */ }
+    }
     state.userBoardAt = Date.now();
     refreshVersionOptions();
     return state.userBoard;
@@ -1834,16 +1850,19 @@
   }
 
   function renderUsersTable() {
+    $('#adminUsersBody').onclick=e=>{const b=e.target.closest('[data-bill-user]');if(b){e.stopPropagation();openModelConnections(b.dataset.billUser)}};
     const list = filteredUsers();
     const latest = latestVersion();
     $('#userCountTxt').textContent = `${list.length} / ${(state.userBoard || []).length} 人`;
     $('#adminUsersBody').innerHTML = list.length
       ? list.map(u => {
         const open = state.openUserId === u.id;
+        const bill=state.billSummary?.get(u.id);
+        const amount=bill?(bill.pending?'已核 ¥'+(bill.fen/100).toFixed(2)+' · '+bill.pending+' 笔待核':'实收 ¥'+(bill.fen/100).toFixed(2)):(state.billSummary?'暂无记录':'未同步');
         const dev = [surfaceShort(u.lastSurface), u.lastMachineId ? u.lastMachineId.slice(0, 10) : ''].filter(Boolean).join(' · ');
         return `
           <tr class="clickable ${open ? 'row-open' : ''}" data-user-row="${esc(u.id)}">
-            <td><b>${esc(u.displayName || u.username)}</b><div class="muted">@${esc(u.username)}</div></td>
+            <td><b>${esc(u.displayName || u.username)}</b><div class="muted">@${esc(u.username)}</div><div class="muted">今日 · ${esc(amount)}</div><button class="btn btn-sm" data-bill-user="${esc(u.id)}">消费明细</button></td>
             <td>${esc(fmtShort(u.createdAt))}</td>
             <td>${versionCell(u, latest)}</td>
             <td title="${esc(fmtTime(u.lastLoginAt))}">${esc(relTime(u.lastLoginAt))}</td>
@@ -1864,23 +1883,24 @@
     try { sessionStorage.removeItem('cut.admin.token'); } catch (_) {}
   }
 
-  function openModelConnections() {
+  function openModelConnections(user) {
     if (!state.token || String(state.adminUser?.role).toLowerCase() !== 'admin') {
       toast('请先使用站长管理员账号登录');
       return;
     }
     const origin = location.origin;
     if (!/^https?:$/.test(location.protocol) || (state.apiBase && state.apiBase !== origin)) {
-      toast('请在目标服务器的 /admin/ 页面使用同源登录打开模型连接管控');
+      toast('请在目标服务器的 /admin/ 页面使用同源登录打开模型与账单');
       return;
     }
     try {
       // 同一标签页交接，返回后台时清理，包括浏览器从缓存恢复的情况。
       sessionStorage.setItem('cut.admin.token', state.token);
+      if(typeof user==='string')sessionStorage.setItem('cut.bill.user',user);else sessionStorage.removeItem('cut.bill.user');
       location.assign('/api/v1/cut/admin-ui/');
     } catch (_) {
       clearCutAdminToken();
-      toast('无法打开模型连接管控，请检查浏览器的会话存储权限');
+      toast('无法打开模型与账单，请检查浏览器的会话存储权限');
     }
   }
 

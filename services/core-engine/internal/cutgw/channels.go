@@ -110,8 +110,9 @@ func (c *Channel) validate() error {
 
 // Preserve the last revision across delete/recreate so old editors cannot overwrite a new channel.
 type channelFile struct {
-	Items   []Channel        `json:"items"`
-	Deleted map[string]int64 `json:"deleted,omitempty"`
+	Checks  map[string]channelCheck `json:"checks,omitempty"`
+	Items   []Channel               `json:"items"`
+	Deleted map[string]int64        `json:"deleted,omitempty"`
 }
 
 var channelMu sync.Mutex
@@ -166,6 +167,10 @@ func (g *Gateway) channels(w http.ResponseWriter, r *http.Request, p string) {
 	w.Header().Set("Cache-Control", "no-store")
 	var input Channel
 	switch {
+	case r.Method == http.MethodPost && strings.HasPrefix(p, "/channels/") && strings.HasSuffix(p, "/test"):
+		id := strings.TrimSuffix(strings.TrimPrefix(p, "/channels/"), "/test")
+		g.testChannel(w, r, id, a6Client())
+		return
 	case p == "/channels" && r.Method == http.MethodGet:
 	case p == "/channels" && r.Method == http.MethodPut:
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
@@ -214,7 +219,10 @@ func (g *Gateway) channelTransaction(method string, input Channel) (int, any) {
 		return 500, "无法读取渠道草稿，已保留原文件"
 	}
 	if method == http.MethodGet {
-		return 200, map[string]any{"items": data.Items, "locked": true}
+		if data.Checks == nil {
+			data.Checks = map[string]channelCheck{}
+		}
+		return 200, map[string]any{"items": data.Items, "locked": true, "checks": data.Checks}
 	}
 	i := slices.IndexFunc(data.Items, func(c Channel) bool { return c.ID == input.ID })
 	var result any
@@ -228,6 +236,7 @@ func (g *Gateway) channelTransaction(method string, input Channel) (int, any) {
 		if data.Deleted == nil {
 			data.Deleted = map[string]int64{}
 		}
+		delete(data.Checks, input.ID)
 		data.Deleted[input.ID] = data.Items[i].Rev
 		data.Items = slices.Delete(data.Items, i, i+1)
 		result = map[string]bool{"ok": true}
@@ -240,6 +249,14 @@ func (g *Gateway) channelTransaction(method string, input Channel) (int, any) {
 			delete(data.Deleted, input.ID)
 			data.Items = append(data.Items, input)
 		} else {
+			if check, ok := data.Checks[input.ID]; ok {
+				keep := map[string]bool{}
+				for _, m := range input.Models {
+					keep[m.ID] = true
+				}
+				check.Models = slices.DeleteFunc(check.Models, func(v priceCheck) bool { return !keep[v.ID] })
+				data.Checks[input.ID] = check
+			}
 			input.Rev++
 			data.Items[i] = input
 		}

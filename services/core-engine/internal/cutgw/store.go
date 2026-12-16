@@ -41,6 +41,7 @@ const (
 
 // Route 是一条第三方按次付费 API：后台录入，前端只看到 ID、名称、价格。
 type Route struct {
+	ChannelID  string   `json:"channelId,omitempty"`
 	ID         string   `json:"id"`         // 也是调用时的 model 名，如 tts.std
 	Name       string   `json:"name"`       // 前端显示名
 	Capability string   `json:"capability"` // 花花剪辑能力：copywrite / title / translate / tts / asr / cover / vision / agent

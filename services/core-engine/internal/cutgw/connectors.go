@@ -1,12 +1,10 @@
 package cutgw
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -93,50 +91,6 @@ func previewResponse(rt Route, b []byte) *http.Response {
 }
 func (g *Gateway) usageFile() string {
 	return filepath.Join(filepath.Dir(g.store.path), "connector-usage.jsonl")
-}
-func (g *Gateway) logUsage(rt Route, units float64, c *charge) {
-	g.usageMu.Lock()
-	defer g.usageMu.Unlock()
-	f, err := os.OpenFile(g.usageFile(), os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0600)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	amount := c.reserved
-	if c.status == "已退款" {
-		amount = 0
-	}
-	status := c.status
-	if g.opt.Preview {
-		status = "模拟 · " + status
-	}
-	_ = json.NewEncoder(f).Encode(map[string]any{"time": time.Now().UTC().Format(time.RFC3339), "route": rt.ID, "units": units, "points": points(amount), "status": status, "simulated": g.opt.Preview})
-}
-func (g *Gateway) usage() []json.RawMessage {
-	g.usageMu.Lock()
-	defer g.usageMu.Unlock()
-	rows := []json.RawMessage{}
-	f, err := os.Open(g.usageFile())
-	if err != nil {
-		return rows
-	}
-	defer f.Close()
-	if st, err := f.Stat(); err == nil && st.Size() > 1<<20 {
-		_, _ = f.Seek(-(1 << 20), io.SeekEnd)
-	}
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		if json.Valid(sc.Bytes()) {
-			rows = append(rows, json.RawMessage(bytes.Clone(sc.Bytes())))
-		}
-	}
-	if len(rows) > 200 {
-		rows = rows[len(rows)-200:]
-	}
-	for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
-		rows[i], rows[j] = rows[j], rows[i]
-	}
-	return rows
 }
 func (g *Gateway) connectors(w http.ResponseWriter, r *http.Request, p string) {
 	w.Header().Set("Cache-Control", "no-store")

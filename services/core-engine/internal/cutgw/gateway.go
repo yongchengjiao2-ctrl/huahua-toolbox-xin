@@ -17,14 +17,17 @@
 package cutgw
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"mime/multipart"
 	"net/http"
@@ -48,10 +51,12 @@ type RouteOptions struct {
 }
 
 type Gateway struct {
-	sfx    sfxQueue
-	store  *Store
-	opt    RouteOptions
-	client *http.Client
+	CanvasRows func() []json.RawMessage
+	reportMu   sync.Mutex
+	sfx        sfxQueue
+	store      *Store
+	opt        RouteOptions
+	client     *http.Client
 
 	usageMu sync.Mutex
 	turnMu  sync.Mutex
@@ -133,8 +138,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 401, "unauthorized", "请先登录花花账号")
 		return
 	}
+	if p == "/v1/receipts" && r.Method == http.MethodGet {
+		g.receipts(w, uid)
+		return
+	}
 	if g.opt.Locked && p != "/v1/models" && p != "/v1/balance" {
-		apiError(w, 403, "billing_locked", "当前仅允许查看模型和积分，未开放真实调用")
+		w.Header().Set("X-Huahua-Billing", "uncharged")
+		apiError(w, 403, "billing_locked", "计费已锁定，本次未扣费")
 		return
 	}
 	team := strings.TrimSpace(r.Header.Get("X-Huahua-Team-Id"))
@@ -174,76 +184,140 @@ func (g *Gateway) user(r *http.Request) (string, bool, bool) {
 // ---------- 计费 ----------
 
 type charge struct {
-	g        *Gateway
-	uid      string
-	team     string
-	scene    string
-	id       string
-	base     int64 // 未打折
-	reserved int64 // 实际冻结（已打折）
-	done     bool
-	status   string
-	onSettle func()
+	g                         *Gateway
+	uid                       string
+	team                      string
+	scene                     string
+	id                        string
+	base                      int64 // 未打折
+	reserved                  int64 // 实际冻结（已打折）
+	done                      bool
+	status                    string
+	billing, receipt, extraID string
+	paid                      int64
+	attempted, success        bool
+	rt                        Route
+	units                     float64
+	header                    http.Header
+	onSettle                  func()
 }
 
 // reserve 冻结 price × units；失败时已写好 402。
 func (g *Gateway) reserve(w http.ResponseWriter, uid, team string, rt Route, units float64) (*charge, bool) {
-	base := int64(math.Round(float64(rt.priceMicros()) * units))
-	c := &charge{g: g, uid: uid, team: team, scene: "cut_" + rt.Kind, base: base}
-	if base <= 0 {
-		return c, true
-	}
-	id, reserved, err := g.opt.Billing.Reserve(uid, team, c.scene, base)
-	if err != nil {
-		apiError(w, http.StatusPaymentRequired, "insufficient_quota", "积分不足或无法扣费："+err.Error())
+	estimate := math.Round(float64(rt.priceMicros()) * units)
+	if math.IsNaN(estimate) || estimate < 0 || estimate >= float64(math.MaxInt64) {
+		apiError(w, 400, "invalid_amount", "计费数量超出范围，未扣费")
 		return nil, false
 	}
-	c.id, c.reserved = id, reserved
-	w.Header().Set("X-Huahua-Charged", fmtPoints(reserved))
+	base := int64(estimate)
+	var key [16]byte
+	if _, err := rand.Read(key[:]); err != nil {
+		apiError(w, 500, "receipt_error", "无法创建回执，未扣费")
+		return nil, false
+	}
+	c := &charge{g: g, uid: uid, team: team, scene: "cut_" + rt.Kind, base: base, rt: rt, units: units, receipt: hex.EncodeToString(key[:]), header: w.Header()}
+	c.header.Set("X-Huahua-Receipt", c.receipt)
+	c.header.Set("X-Huahua-Billing", "pending")
+	if base > 0 {
+		id, reserved, payer, err := reservePayer(g.opt.Billing, uid, team, c.scene, base)
+		c.team = payer
+		if err != nil {
+			c.finish("uncharged", "未扣费")
+			apiError(w, http.StatusPaymentRequired, "insufficient_quota", "积分不足或无法预授权，未扣费")
+			return nil, false
+		}
+		c.id, c.reserved = id, reserved
+	}
+	c.attempted = true
 	return c, true
 }
 
-// settle 按实际用量结算：ratio=实际单位/冻结单位（>1 时补扣差额，补扣失败不影响已出的结果）。
+func (c *charge) finish(billing, status string) {
+	c.billing, c.status = billing, status
+	c.header.Set("X-Huahua-Billing", billing)
+	if c.paid > 0 {
+		c.header.Set("X-Huahua-Charged", fmtPoints(c.paid))
+	}
+	if err := c.g.logUsage(c); err != nil {
+		c.header.Set("X-Huahua-Receipt-Status", "unavailable")
+		log.Printf("cutgw: receipt %s not saved: %v", c.receipt, err)
+	}
+}
+
+// Actual consumption may exceed the original estimate. Keep confirmed and pending charges separate.
 func (c *charge) settle(ratio float64) {
 	if c == nil || c.done {
 		return
 	}
-	c.done = true
+	c.done, c.success = true, true
 	if c.onSettle != nil {
 		c.onSettle()
 	}
+	if ratio <= 0 {
+		ratio = 1
+	}
+	c.units *= ratio
 	if c.id == "" {
+		c.finish("uncharged", "未扣费")
 		return
 	}
-	if ratio <= 0 || ratio > 1 {
-		_ = c.g.opt.Billing.Settle(c.id, c.reserved)
-		if ratio > 1 {
-			extra := int64(math.Round(float64(c.base) * (ratio - 1)))
-			if id, got, err := c.g.opt.Billing.Reserve(c.uid, c.team, c.scene, extra); err == nil {
-				_ = c.g.opt.Billing.Settle(id, got)
+	actual := int64(math.Round(float64(c.reserved) * math.Min(1, ratio)))
+	if err := c.g.opt.Billing.Settle(c.id, actual); err != nil {
+		c.finish("pending", "结算待核对")
+		return
+	}
+	c.paid = actual
+	if ratio > 1 {
+		extra := int64(math.Round(float64(c.base) * (ratio - 1)))
+		if extra > 0 {
+			id, got, payer, err := reservePayer(c.g.opt.Billing, c.uid, c.team, c.scene, extra)
+			if err != nil {
+				c.finish("pending", "补扣失败，已扣部分待核对")
+				return
 			}
+			c.extraID = id
+			if payer != c.team {
+				if c.g.opt.Billing.Refund(id, "补扣账户变更") != nil {
+					c.finish("pending", "补扣账户变更，退款待核对")
+				} else {
+					c.finish("pending", "补扣账户变更，差额未扣")
+				}
+				return
+			}
+			c.reserved += got
+			if err := c.g.opt.Billing.Settle(id, got); err != nil {
+				c.finish("pending", "补扣结算待核对")
+				return
+			}
+			c.paid += got
 		}
+	}
+	if c.paid == 0 {
+		c.finish("uncharged", "未扣费")
 		return
 	}
-	if err := c.g.opt.Billing.Settle(c.id, int64(math.Round(float64(c.reserved)*ratio))); err != nil {
-		c.status = "结算待核对"
-	} else {
-		c.status = "已结算"
-	}
+	c.finish("charged", "已结算")
 }
-
 func (c *charge) refund(reason string) {
 	if c == nil || c.done {
 		return
 	}
 	c.done = true
-	if c.id != "" {
-		if err := c.g.opt.Billing.Refund(c.id, reason); err != nil {
-			c.status = "退款待核对"
-		} else {
-			c.status = "已退款"
-		}
+	if c.id == "" {
+		c.finish("uncharged", "未扣费")
+		return
 	}
+	if err := c.g.opt.Billing.Refund(c.id, reason); err != nil {
+		c.finish("pending", "退款待核对")
+		return
+	}
+	c.finish("refunded", "已退款")
+}
+func (c *charge) notice() string {
+	if c.billing == "refunded" {
+		return "积分已退回"
+	}
+	return c.status
 }
 
 func (g *Gateway) setBalance(w http.ResponseWriter, uid string) {
@@ -287,10 +361,10 @@ func upstreamFailed(w http.ResponseWriter, c *charge, resp *http.Response, err e
 	if err != nil {
 		c.refund("上游连接失败")
 		if errors.Is(err, context.Canceled) {
-			apiError(w, 499, "cancelled", "已取消，积分已退回")
+			apiError(w, 499, "cancelled", "已取消，"+c.notice())
 			return
 		}
-		apiError(w, 502, "upstream_network_error", "服务暂时连不上，积分已退回")
+		apiError(w, 502, "upstream_network_error", "服务暂时连不上，"+c.notice())
 		return
 	}
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
@@ -315,7 +389,7 @@ func upstreamFailed(w http.ResponseWriter, c *charge, resp *http.Response, err e
 		}
 		status = 502
 	}
-	apiError(w, status, "upstream_error", fmt.Sprintf("%s（HTTP %d），积分已退回", msg, resp.StatusCode))
+	apiError(w, status, "upstream_error", fmt.Sprintf("%s（HTTP %d），%s", msg, resp.StatusCode, c.notice()))
 }
 
 func (g *Gateway) resolve(w http.ResponseWriter, kind, model string) (Route, string, bool) {
@@ -387,9 +461,7 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 	if !ok {
 		return
 	}
-	if rt.Provider == "a6" {
-		defer func() { g.logUsage(rt, units, c) }()
-	}
+
 	if turn != "" {
 		c.onSettle = func() { g.markTurn(uid, turn) }
 	}
@@ -402,7 +474,7 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 		if rt.Provider == "a6" {
 			w.Header().Del("X-Huahua-Charged")
 			c.refund("模型请求失败")
-			apiError(w, 502, "a6_error", "模型请求失败，请核对积分记录")
+			apiError(w, 502, "a6_error", "模型请求失败，"+c.notice())
 			return
 		}
 		upstreamFailed(w, c, resp, err, key)
@@ -413,38 +485,64 @@ func (g *Gateway) chat(w http.ResponseWriter, r *http.Request, uid, team string)
 		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("X-Accel-Buffering", "no")
+		w.Header().Set("Trailer", "X-Huahua-Billing, X-Huahua-Charged")
 		w.WriteHeader(200)
 		fl, _ := w.(http.Flusher)
-		buf := make([]byte, 8192)
-		wrote := 0
-		for {
-			n, rerr := resp.Body.Read(buf)
-			if n > 0 {
-				wrote += n
-				_, _ = w.Write(bytes.ReplaceAll(buf[:n], []byte(`"model":"`+rt.Model+`"`), []byte(`"model":"`+rt.ID+`"`)))
-				if fl != nil {
-					fl.Flush()
+		scanner := bufio.NewScanner(resp.Body)
+		scanner.Buffer(nil, 4<<20)
+		hasContent, complete := false, false
+		for scanner.Scan() {
+			line := scanner.Bytes()
+			if bytes.HasPrefix(line, []byte("data:")) {
+				payload := bytes.TrimSpace(line[5:])
+				if string(payload) == "[DONE]" {
+					complete = true
+				} else {
+					var event struct {
+						Error   json.RawMessage
+						Choices []struct {
+							Delta struct {
+								Content   string
+								ToolCalls []json.RawMessage
+							}
+						}
+					}
+					if json.Unmarshal(payload, &event) != nil || len(event.Error) > 0 && string(event.Error) != "null" {
+						c.refund("流式响应无效")
+						return
+					}
+					for _, part := range event.Choices {
+						if part.Delta.Content != "" || len(part.Delta.ToolCalls) > 0 {
+							hasContent = true
+						}
+					}
+					line = append([]byte("data: "), renameModel(payload, rt.ID)...)
 				}
 			}
-			if rerr != nil {
-				if wrote > 0 {
-					c.settle(1)
-				} else {
-					c.refund("流式响应没有内容")
-				}
+			if _, err := w.Write(append(line, 10)); err != nil {
+				c.refund("流式连接断开")
 				return
 			}
+			if fl != nil && len(line) == 0 {
+				fl.Flush()
+			}
 		}
+		if scanner.Err() != nil || !hasContent || !complete {
+			c.refund("流式响应未完成")
+			return
+		}
+		c.settle(1)
+		return
 	}
 	out, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		upstreamFailed(w, c, nil, err, key)
 		return
 	}
-	if rt.Provider == "a6" && !validChatReply(out) {
+	if !validChatReply(out) {
 		c.refund("模型响应无效")
 		w.Header().Del("X-Huahua-Charged")
-		apiError(w, 502, "invalid_answer", "模型未返回有效结果，请核对余额")
+		apiError(w, 502, "invalid_answer", "模型未返回有效结果，"+c.notice())
 		return
 	}
 	c.settle(1)
@@ -545,8 +643,10 @@ func (g *Gateway) images(w http.ResponseWriter, r *http.Request, uid, team strin
 	}
 	defer resp.Body.Close()
 	out, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	if err != nil {
-		upstreamFailed(w, c, nil, err, key)
+	var pictures struct{ Data []json.RawMessage }
+	if err != nil || json.Unmarshal(out, &pictures) != nil || len(pictures.Data) == 0 {
+		c.refund("图片响应无效")
+		apiError(w, 502, "invalid_answer", "图片响应无效，"+c.notice())
 		return
 	}
 	c.settle(1)
@@ -600,6 +700,11 @@ func (g *Gateway) speech(w http.ResponseWriter, r *http.Request, uid, team strin
 	writeRaw(w, defaultStr(resp.Header.Get("Content-Type"), "audio/mpeg"), out)
 }
 
+func validTranscription(b []byte) bool {
+	var v struct{ Text *string }
+	return json.Unmarshal(b, &v) == nil && v.Text != nil
+}
+
 // ---------- transcriptions ----------
 
 func (g *Gateway) transcribe(w http.ResponseWriter, r *http.Request, uid, team string) {
@@ -624,7 +729,7 @@ func (g *Gateway) transcribe(w http.ResponseWriter, r *http.Request, uid, team s
 	units := 1.0
 	if rt.Unit == UnitMinute {
 		// 按时长计费：先按客户端给的时长冻结，再按上游返回的实际时长结算。
-		if s, err := strconv.ParseFloat(r.FormValue("duration"), 64); err == nil && s > 0 {
+		if s, err := strconv.ParseFloat(r.FormValue("duration"), 64); err == nil && s > 0 && !math.IsInf(s, 0) {
 			units = math.Ceil(s / 60)
 		}
 		if want == "json" || want == "text" {
@@ -667,6 +772,11 @@ func (g *Gateway) transcribe(w http.ResponseWriter, r *http.Request, uid, team s
 	out, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		upstreamFailed(w, c, nil, err, key)
+		return
+	}
+	if len(out) == 0 || (upFmt == "json" || upFmt == "verbose_json") && !validTranscription(out) {
+		c.refund("转写响应无效")
+		apiError(w, 502, "invalid_answer", "转写响应无效，"+c.notice())
 		return
 	}
 	ratio := 1.0
@@ -778,6 +888,10 @@ func (g *Gateway) Catalog() map[string]any {
 func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 	if _, admin, ok := g.user(r); !ok || !admin {
 		apiError(w, 403, "forbidden", "仅管理员可操作")
+		return
+	}
+	if p == "/operations" {
+		g.operations(w, r)
 		return
 	}
 	if p == "/channels" || strings.HasPrefix(p, "/channels/") {

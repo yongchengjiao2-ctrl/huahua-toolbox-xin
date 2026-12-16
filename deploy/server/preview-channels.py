@@ -27,7 +27,14 @@ def review():
         password = secrets.token_hex(24) + "aZ!8"
         env.update(HUAHUA_CUT_BILLING="0", HUAHUA_ADMIN_USER="reviewadmin",
                    HUAHUA_ADMIN_PASSWORD=password, NO_PROXY="127.0.0.1")
-        data = drafts / "sandbox"
+        data = drafts / "operations"
+        if not data.exists():
+            import shutil
+            previous = drafts / "sandbox" / "cut-gateway" / "channels.json"
+            if previous.is_file():
+                target = data / "cut-gateway"
+                target.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(previous, target / "channels.json")
         proc = subprocess.Popen([base / "core-engine.exe", "--mode", "server", "--addr", addr,
                                  "--data-dir", data, "--admin-dir", base / "admin",
                                  "--web-dir", tmp], cwd=tmp, env=env,
@@ -74,7 +81,7 @@ if __name__ == "__main__":
     import ctypes
     kernel = ctypes.windll.kernel32
     kernel.CreateMutexW.restype = ctypes.c_void_p
-    handle = kernel.CreateMutexW(None, False, "Local\\HuahuaChannelsReview")
+    handle = kernel.CreateMutexW(None, False, "Local\\HuahuaOperationsReview")
     if kernel.GetLastError() != 183:
         try:
             review()

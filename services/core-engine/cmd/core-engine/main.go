@@ -1604,6 +1604,9 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	var cutGateway *cutgw.Gateway
 	if mode == "server" {
 		cutGateway, err = cutgw.Mount(mux, cfg.DataDir, authSvc, memberEngine)
+		if err == nil {
+			cutGateway.CanvasRows = yingceTasks.OperationsRows
+		}
 		if err != nil {
 			return nil, fmt.Errorf("启动剪辑模型管控失败，保留原存储并检查配置: %w", err)
 		}
