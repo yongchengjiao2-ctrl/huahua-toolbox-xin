@@ -1,7 +1,7 @@
 import { Bot, Copy, Database, Download, FolderOpen, HardDrive, Info, Keyboard, LogIn, LogOut, Monitor, Plug, RefreshCw, Scissors, Settings, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { SkillsCard } from "@/editor/AgentPanel";
-import { api } from "@/lib/api";
+import { api, type Receipt } from "@/lib/api";
 import { isHost, native } from "@/lib/native";
 import { fmtPts, useCut } from "@/lib/store";
 import type { StorageInfo } from "@/lib/types";
@@ -179,6 +179,53 @@ function ExportPrefs() {
   );
 }
 
+const pts = (micros: number) => (micros / 1_000_000).toLocaleString("zh-CN", { maximumFractionDigits: 6 });
+function billingLabel(r: Receipt) {
+  if (r.billingStatus === "charged") return `已扣 ${pts(r.micros)} 积分`;
+  if (r.billingStatus === "refunded") return r.reservedMicros > 0 ? `已退回 ${pts(r.reservedMicros)} 积分` : "已退回";
+  if (r.billingStatus === "uncharged") return "未扣费";
+  return r.micros > 0 ? `已扣 ${pts(r.micros)} 积分，余款待核对` : "待核对";
+}
+
+function Receipts() {
+  const catalog = useCut(s => s.catalog);
+  const [rows, setRows] = useState<Receipt[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let closed = false;
+    setLoading(true);
+    setError("");
+    api.receipts().then(({ items }) => {
+      if (!closed) setRows(items);
+    }).catch(e => { if (!closed) setError(e.message); })
+      .finally(() => { if (!closed) setLoading(false); });
+    return () => { closed = true; };
+  }, [refresh]);
+  const actual = rows.filter(r => !r.simulated);
+  const paid = (payer: string) => pts(actual.reduce((sum, r) => sum + (r.payer === payer ? r.micros : 0), 0));
+  return (
+    <section className="receipt-list">
+      <Row name="我的积分明细" desc={loading ? "正在核对…" : error || (rows.length
+        ? `本次返回 ${rows.length} 笔，实扣个人 ${paid("personal")} 积分、团队 ${paid("team")} 积分${paid("unknown") === "0" ? "" : "、来源待核对 " + paid("unknown") + " 积分"}，已排除模拟`
+        : "暂无云端调用回执")}>
+        <button className="btn" disabled={loading} onClick={() => setRefresh(v => v + 1)}><RefreshCw /> 更新明细</button>
+      </Row>
+      {!loading && !error && <div className="receipt-scroll">{rows.map((r, i) => (
+        <div key={r.receiptId || i}>
+          <div>
+            <b>{r.product === "cut" ? "花花剪辑" : r.product === "canvas" ? "花花画布" : r.product} · {catalog?.capabilities.find(c => c.id === r.capability)?.name || r.capability}</b>
+            <small>{new Date(r.time).toLocaleString("zh-CN")} · {r.attempted ? r.success ? "成功" : "失败" : "未发起"}</small>
+            <small>回执号 {r.receiptId}</small>
+          </div>
+          <strong>{r.simulated ? "模拟 · " : ""}{r.payer === "team" ? "团队 · " : r.payer === "personal" ? "个人 · " : r.payer === "none" ? "" : "来源待核对 · "}{billingLabel(r)}</strong>
+        </div>
+      ))}</div>}
+    </section>
+  );
+}
+
 function Account() {
   const { cloud, settings, saveSettings, loadCloud, catalog } = useCut();
   const cloudSvcs = (catalog?.capabilities || []).flatMap((c) => c.services.filter((s) => s.cloud && s.available).map((s) => ({ cap: c.name, s })));
@@ -199,7 +246,8 @@ function Account() {
         </div>
         <button className="btn" onClick={() => loadCloud()}><RefreshCw /> 刷新</button>
       </div>
-      <Row name="生成前确认" desc="单次生成预计超过这么多积分时先弹窗确认；失败或暂停的会自动退回">
+      {cloud.loggedIn && <Receipts key={cloud.url + (cloud.user?.id || cloud.toolboxUser?.username || "")} />}
+      <Row name="生成前确认" desc="单次预计超过设定积分时先弹窗确认，扣费与退款以回执为准">
         <div className="seg">{[0, 1, 5, 10, 50].map((v) => (
           <button key={v} className={(settings.confirmCost || 0) === v ? "on" : ""} onClick={() => saveSettings({ confirmCost: v })}>{v === 0 ? "不确认" : `>${v}`}</button>
         ))}</div>

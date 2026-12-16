@@ -794,6 +794,10 @@ select.gen-in { width: auto; flex: 1; }
 .keys div { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 12.5px; color: var(--text-2); }
 .keys kbd { font: 11px var(--mono); padding: 2px 7px; border-radius: 5px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--line-2); color: var(--text); }
 .sdesc { margin: 10px 0 14px; color: var(--text-2); line-height: 1.7; font-size: 12.5px; }
+.receipt-scroll { max-height: 238px; overflow-y: auto; }
+.receipt-scroll > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.receipt-scroll small { display: block; color: var(--text-2); margin-top: 4px; font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+.receipt-scroll strong { font-variant-numeric: tabular-nums; flex: none; }
 .acct-card { display: flex; align-items: center; gap: 14px; margin: 12px 0 6px; padding: 16px; border-radius: 14px; background: linear-gradient(120deg, rgba(255, 176, 32, 0.1), rgba(255, 95, 162, 0.08)); border: 1px solid rgba(255, 176, 32, 0.2); }
 .acct-card .avatar { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; font-size: 20px; font-weight: 800; background: linear-gradient(135deg, #ff7a45, #ff5fa2); flex: none; }
 .acct-card .who { flex: 1; min-width: 0; }

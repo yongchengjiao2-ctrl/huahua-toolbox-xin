@@ -272,6 +272,9 @@ func (h *AIHub) cloudCallH(ctx context.Context, method, path, ctype string, body
 		h.e.Hub.Publish(Event{Type: "cloud.changed"})
 		return nil, ErrNeedLogin
 	}
+	if resp.StatusCode == 404 && path == gwPrefix+"/v1/receipts" {
+		return nil, errors.New("云端尚未开放积分明细（404），暂时无法确认扣费状态")
+	}
 	if resp.StatusCode == 404 && strings.HasPrefix(path, gwPrefix+"/") {
 		return nil, errors.New("花花剪辑网关未开放此路由（404），请联系服务端管理员。音效视觉分析可在设置中单独配置 A6")
 	}

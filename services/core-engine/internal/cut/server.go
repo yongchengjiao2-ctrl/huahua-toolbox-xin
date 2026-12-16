@@ -492,6 +492,11 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/cut/cloud", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.E.AI.CloudStatus(r.Context()))
 	})
+	api("GET /api/cut/cloud/receipts", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		data, err := s.E.AI.CloudReceipts(r.Context())
+		reply(w, data, err)
+	})
 	api("POST /api/cut/cloud/login", func(w http.ResponseWriter, r *http.Request) {
 		var a struct{ URL, Username, Password, Token string }
 		if !readJSON(w, r, &a) {

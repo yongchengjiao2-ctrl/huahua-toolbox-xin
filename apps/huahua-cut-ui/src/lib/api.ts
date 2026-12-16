@@ -23,7 +23,14 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 type ProjectReply = { project: Project; history: HistoryInfo };
 
+export type Receipt = {
+  payer: "team" | "personal" | "none" | "unknown"; receiptId: string; time: string; capability: string; product: string;
+  billingStatus: "charged" | "uncharged" | "refunded" | "pending";
+  micros: number; reservedMicros: number; simulated: boolean; attempted: boolean; success: boolean;
+};
+
 export const api = {
+  receipts: () => req<{ items: Receipt[] }>("GET", "/api/cut/cloud/receipts"),
   info: () => req<EngineInfo>("GET", "/api/cut/info"),
   skills: () => req<{ skills: SkillInfo[] }>("GET", "/api/cut/skills"),
   skillAdd: (body: { path?: string; content?: string }) => req<SkillInfo>("POST", "/api/cut/skills", body),

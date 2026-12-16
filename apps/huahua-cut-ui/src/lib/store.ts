@@ -536,8 +536,8 @@ export const useCut = create<State>((set, get) => ({
         const prev = st.tasks[t.id];
         set({ tasks: mergeTask(st.tasks, t) });
         if (prev?.status !== t.status) {
-          if (t.status === "failed") st.toast(t.error || "AI 任务失败", "err");
-          if (t.status === "done" && t.cloud) st.toast(`${t.service || "AI"} 已生成${t.cost > 0 ? ` · 累计 ${fmtPts(t.cost)} 积分` : ""}`, "ok");
+          if (t.status === "failed") st.toast((t.error || "AI 任务失败") + (t.cloud ? " · 扣费状态请查看设置中的积分明细" : ""), "err");
+          if (t.status === "done" && t.cloud) st.toast(`${t.service || "AI"} 已生成${t.cost > 0 ? ` · 累计 ${t.cost} 积分` : " · 请在积分明细核对扣费状态"}`, "ok");
         }
         return;
       }
