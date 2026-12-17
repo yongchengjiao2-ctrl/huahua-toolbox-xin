@@ -36,12 +36,17 @@ func registerApplications(mux *http.ServeMux, registry *catalog.Registry, member
 		}
 		type item struct {
 			catalog.Application
-			Usage membership.ApplicationUsage `json:"usage"`
+			Canvas []catalog.CanvasContract    `json:"canvasContracts,omitempty"`
+			Usage  membership.ApplicationUsage `json:"usage"`
 		}
 		usage := members.ApplicationUsage("")
 		items := make([]item, 0, len(apps))
 		for _, a := range apps {
-			items = append(items, item{a, usage[a.ID]})
+			row := item{Application: a, Usage: usage[a.ID]}
+			if a.ID == "canvas" && a.Status == "development" {
+				row.Canvas = catalog.CanvasContracts()
+			}
+			items = append(items, row)
 		}
 		writeJSON(w, 200, map[string]any{"items": items, "pointScale": membership.MicrocreditScale})
 	}

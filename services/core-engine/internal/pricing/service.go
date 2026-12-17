@@ -42,29 +42,42 @@ type Config struct {
 
 func (s Service) Config(app, id string) (Config, error) {
 	var c Config
-	features := catalog.Features(catalog.FeatureQuery{AppID: app, FeatureID: id}, false)
-	if len(features) != 1 || app != "cut" {
-		return c, ErrInvalid
-	}
 	apps, err := s.Registry.List(app, false)
 	if err != nil || len(apps) != 1 {
 		return c, ErrInvalid
 	}
 	c.ToolID = apps[0].Entry
-	tool, ok := s.Access.GetFeatureRule(c.ToolID)
-	if !ok {
+	source := id
+	switch app {
+	case "cut":
+		features := catalog.Features(catalog.FeatureQuery{AppID: app, FeatureID: id}, false)
+		tool, ok := s.Access.GetFeatureRule(c.ToolID)
+		if !ok || len(features) != 1 {
+			return c, ErrInvalid
+		}
+		c.ToolTier = string(tool.UnlockTier)
+		c.Free = features[0].Billing != "gateway"
+	case "canvas":
+		source = catalog.CanvasPriceSource(id)
+		if source == "" || apps[0].Status != "development" || c.ToolID != "canvas" {
+			return c, ErrInvalid
+		}
+		c.ToolTier = "development"
+	default:
 		return c, ErrInvalid
 	}
-	c.ToolTier = string(tool.UnlockTier)
 	c.Scale = scale
 	c.Plans = s.Members.PricingPlans()
-	c.Free = features[0].Billing != "gateway"
 	c.Rule, err = s.Registry.PriceDraft(app, id)
 	if err != nil {
 		return c, err
 	}
 	if !c.Free {
-		c.Models, c.Schemes, err = s.Gateway.PriceSources(id)
+		c.Models, c.Schemes, err = s.Gateway.PriceSources(source)
+		if app == "canvas" {
+			// Cut Skill schemes do not define canvas workflows.
+			c.Schemes = nil
+		}
 		if err != nil {
 			return c, err
 		}
@@ -167,6 +180,10 @@ func (s Service) Preview(userID string, sel Selection) (Quote, error) {
 	}
 	now := time.Now()
 	a := s.Members.PricingAccount(u.ID, now)
+	if sel.AppID == "canvas" {
+		access := entitlement.AccessDecision{FeatureID: c.ToolID, StatusLabel: "画布开发中，仅后台试算", ReasonCode: "development", HTTPStatus: 403}
+		return Calculate(c, sel, a, access, u.ID, now)
+	}
 	access := s.Access.EvaluateAccess(entitlement.AccessEvalRequest{FeatureID: c.ToolID, User: entitlement.UserEntitlementState{
 		UserID: u.ID, Role: string(u.Role), MembershipTier: string(a.Plan.ID), HasPaidMember: a.Paid, PaidTopupMicros: a.Topup, FirstMonthTrialActive: a.Trial}})
 	return Calculate(c, sel, a, access, u.ID, now)
@@ -177,6 +194,9 @@ func (s Service) Preview(userID string, sel Selection) (Quote, error) {
 func Calculate(c Config, sel Selection, a membership.PricingAccount, access entitlement.AccessDecision, uid string, now time.Time) (Quote, error) {
 	r := c.Rule
 	q := Quote{Selection: sel, UserID: uid, PlanID: a.Plan.ID, PlanName: a.Plan.Name, Access: access, Revision: r.Revision, Unit: r.Unit}
+	if sel.AppID == "canvas" && (access.Allowed || access.ReasonCode != "development" || len(c.Models) == 0) {
+		return Quote{}, ErrInvalid
+	}
 	if uid == "" || r.AppID != sel.AppID || r.FeatureID != sel.FeatureID || access.FeatureID != c.ToolID || sel.Quantity <= 0 || sel.Quantity > 1000*scale {
 		return Quote{}, ErrInvalid
 	}

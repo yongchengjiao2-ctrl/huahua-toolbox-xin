@@ -324,6 +324,14 @@
         </section>
         <section class="tab-pane" data-pane="features"></section>
         <section class="tab-pane" data-pane="applications">
+          <div class="panel" id="canvasPlan" hidden>
+            <div class="panel-head"><h2>AI 画布 · 开发中</h2></div>
+            <p class="muted">暂无支持的客户端版本。开放前需发布应用，并由客户端声明该行全部能力。? 表示可选，| 表示任选其一。价格草稿仅供试算。</p>
+            <div class="table-wrap"><table>
+              <thead><tr><th>能力 / ID</th><th>输入</th><th>输出</th><th>客户端要求</th><th>模型来源 / 独立定价</th></tr></thead>
+              <tbody id="canvasRows"></tbody>
+            </table></div>
+          </div>
           <div class="panel" id="featurePanel">
             <div class="panel-head"><h2>花花剪辑 · 功能草稿</h2><button class="btn btn-ghost btn-sm" id="reloadFeatures">刷新草稿</button><span class="muted" id="featureCount" aria-live="polite"></span></div>
             <p class="muted">同一功能的多个入口共用一个功能 ID。云端服务是否可用及实际价格以剪辑网关为准。</p>
@@ -752,8 +760,17 @@
       </div>
     </div>
   </dialog>
-  <script src="pricing.js?v=hh16"></script>
+  <dialog class="admin-drawer" id="canvasPriceDialog" aria-labelledby="canvasPriceTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="canvasPriceTitle"></h3>
+        <button class="icon-btn" id="closeCanvasPrice" aria-label="关闭画布试算">✕</button>
+      </div>
+      <div id="canvasPricing"></div>
+    </div>
+  </dialog>
+  <script src="pricing.js?v=hh18"></script>
   <script src="feature-editor.js?v=hh17"></script>
-  <script src="app.js?v=hh17"></script>
+  <script src="app.js?v=hh18"></script>
 </body>
 </html>

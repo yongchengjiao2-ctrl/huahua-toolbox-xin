@@ -3,13 +3,17 @@ window.featurePricing = async function (box, item, api, esc) {
   box.textContent = '正在读取计价规则…';
   let config;
   try {
-    config = await api(path + '?appId=cut&featureId=' + encodeURIComponent(item.featureId));
+    config = await api(path + '?appId=' + encodeURIComponent(item.appId) + '&featureId=' + encodeURIComponent(item.featureId));
   } catch (e) {
     box.textContent = '价格不可用 · ' + e.message;
     return;
   }
   const {rule, scale, free, plans} = config;
   const models = config.models || [], schemes = config.schemes || [];
+  if (item.appId === 'canvas' && !models.length) {
+    box.textContent = '暂未登记兼容的模型服务，画布试算不可用。';
+    return;
+  }
   const get = id => box.querySelector('#' + id);
   const points = v => v == null ? '' : (v / scale).toFixed(6).replace(/\.?0+$/, '');
   function micros(value) {
@@ -33,7 +37,7 @@ window.featurePricing = async function (box, item, api, esc) {
   const units = models.length ? [...new Set([rule.unit, ...models.map(m => m.unit)])] : ['次','分钟','千字','张'];
   const options = (items, selected) => items.map(v => '<option value="' + esc(v) + '"' + (v === selected ? ' selected' : '') + '>' + esc(v) + '</option>').join('');
   const names = items => items.map(v => '<option value="' + esc(v.id) + '">' + esc(v.name) + (v.enabled ? '' : '（停用，仅试算）') + '</option>').join('');
-  const tier = {free_forever:'永久免费',trial_then_paid:'试用后付费',paid_only:'付费解锁'};
+  const tier = {development:'开发中，仅试算',free_forever:'永久免费',trial_then_paid:'试用后付费',paid_only:'付费解锁'};
   box.className = 'price-editor';
   box.innerHTML = '<p>工具权限 · ' + esc(config.toolId) + ' · ' + esc(tier[config.toolTier] || config.toolTier) +
     '<br>价格草稿 v<span id="priceRevision">' + rule.revision + '</span> · 不影响正式扣费</p>' +

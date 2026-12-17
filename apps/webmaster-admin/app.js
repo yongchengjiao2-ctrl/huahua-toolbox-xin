@@ -438,6 +438,7 @@
   async function switchTab(tabKey, restore = false) {
     tabKey = Object.hasOwn(TAB_ALIAS, tabKey) ? TAB_ALIAS[tabKey] : tabKey;
     const key = state.allowed.includes(tabKey) ? tabKey : state.allowed[0];
+    if ($('#canvasPriceDialog').open) $('#canvasPriceDialog').close();
     if ($('#featureDialog').open) $('#featureDialog').close();
     if (state.tab !== key && $('#cfgModal').open) closeCfgModal(false);
     const scroll = $('#mainScroll');
@@ -1023,7 +1024,39 @@
     }
   }
 
+  const canvasDialog = $('#canvasPriceDialog');
+  $('#closeCanvasPrice').onclick = () => canvasDialog.close();
+  canvasDialog.onclose = () => $('#canvasPricing').replaceChildren();
+  function renderCanvasPlan(items) {
+    const contracts = items.find(a => a.appId === 'canvas')?.canvasContracts || [];
+    $('#canvasPlan').hidden = !contracts.length;
+    const rows = $('#canvasRows');
+    rows.replaceChildren();
+    for (const c of contracts) {
+      const row = rows.insertRow();
+      row.innerHTML = '<td>' + esc(c.name) + '<br><code>' + esc(c.featureId) + '</code></td>';
+      for (const group of [c.inputs,c.outputs,c.requiredClientFlags]) {
+        row.insertCell().textContent = group.join('、');
+      }
+      const cell = row.insertCell();
+      cell.textContent = c.priceSource || '未接入';
+      if (!c.priceSource || state.role !== 'super') continue;
+      const button = document.createElement('button');
+      button.className = 'btn btn-ghost btn-sm';
+      button.textContent = '画布价格草稿';
+      button.onclick = () => {
+        $('#canvasPriceTitle').textContent = c.name + ' · 画布开发中，仅试算';
+        const box = document.createElement('div');
+        $('#canvasPricing').replaceChildren(box);
+        canvasDialog.showModal();
+        window.featurePricing(box, {appId:'canvas',featureId:c.featureId}, api, esc);
+      };
+      cell.append(document.createElement('br'),button);
+    }
+  }
+
   async function loadApplications() {
+    renderCanvasPlan([]);
     const generation = ++registryGeneration;
     const featureLoad = loadFeatures(generation);
     const rows = $('#applicationRows');
@@ -1032,6 +1065,7 @@
       const { items, pointScale } = await api(registryPath);
       if (generation !== registryGeneration) return;
       rows.replaceChildren();
+      renderCanvasPlan(items);
       for (const a of items) {
         const row = rows.insertRow();
         row.dataset.search = [a.name, a.appId, a.entry, a.frontend, a.owner].join(' ').toLowerCase();
