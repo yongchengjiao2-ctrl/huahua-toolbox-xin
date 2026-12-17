@@ -21,7 +21,7 @@
         <div class="brand-mark" aria-hidden="true">花</div>
         <div>
           <h2 id="authGateTitle">花花站长后台</h2>
-          <p class="muted">仅限管理员登录</p>
+          <p class="muted">请使用已授权的后台账号登录</p>
         </div>
       </div>
       <div class="field">
@@ -56,25 +56,37 @@
       </div>
 
       <nav class="nav-group" id="mainNav">
-        <div class="nav-caption">数据</div>
-        <button type="button" class="nav-item active" data-tab="overview"><span class="nav-ico">📊</span><span class="nav-lbl">总览</span><span class="nav-pill warn hidden" id="badge-maint">0</span></button>
-        <button type="button" class="nav-item" data-tab="users"><span class="nav-ico">👥</span><span class="nav-lbl">用户</span></button>
-        <button type="button" class="nav-item" data-tab="plans"><span class="nav-ico">💎</span><span class="nav-lbl">会员档位</span></button>
-        <button type="button" class="nav-item" data-tab="entitlements"><span class="nav-ico">⚙</span><span class="nav-lbl">工具收费设置</span></button>
-
-        <div class="nav-caption">服务</div>
-        <button type="button" class="nav-item" data-tab="support"><span class="nav-ico">💬</span><span class="nav-lbl">用户沟通</span><span class="nav-pill urgent hidden" id="badge-support">0</span></button>
-        <button type="button" class="nav-item" data-tab="bugs"><span class="nav-ico">🐞</span><span class="nav-lbl">Bug 反馈</span><span class="nav-pill urgent hidden" id="badge-bugs">0</span></button>
-        <button type="button" class="nav-item" data-tab="contact"><span class="nav-ico">📮</span><span class="nav-lbl">联系我们</span><span class="nav-pill warn hidden" id="badge-contact">0</span></button>
-
-        <div class="nav-caption">设置</div>
-        <button type="button" class="nav-item" data-tab="announcements"><span class="nav-ico">📢</span><span class="nav-lbl">公告</span></button>
-        <button type="button" class="nav-item" data-tab="website"><span class="nav-ico">🌐</span><span class="nav-lbl">网站与版本</span></button>
-        <button type="button" class="nav-item" data-tab="media"><span class="nav-ico">♫</span><span class="nav-lbl">音乐与影视</span></button>
-        <button type="button" class="nav-item" data-tab="skills"><span class="nav-ico">🎬</span><span class="nav-lbl">剪辑 Skill</span></button>
-        <button type="button" class="nav-item" id="cutServices"><span class="nav-ico">🎛️</span><span class="nav-lbl">花花剪辑 API</span></button>
-        <button type="button" class="nav-item" id="modelConnections"><span class="nav-ico">🔌</span><span class="nav-lbl">模型与账单</span></button>
-        <button type="button" class="nav-item" data-tab="payments"><span class="nav-ico">💳</span><span class="nav-lbl">支付与登录</span></button>
+        <section class="nav-section"><h2 class="nav-caption">运营总览</h2>
+          <button type="button" class="nav-item active" data-tab="overview"><span class="nav-lbl">总览</span><span class="nav-pill warn hidden" id="badge-maint">0</span></button>
+        </section>
+        <section class="nav-section"><h2 class="nav-caption">用户与会员</h2>
+          <button type="button" class="nav-item" data-tab="users"><span class="nav-lbl">用户</span></button>
+          <button type="button" class="nav-item" data-tab="plans"><span class="nav-lbl">会员档位</span></button>
+        </section>
+        <section class="nav-section"><h2 class="nav-caption">财务与积分</h2>
+          <button type="button" class="nav-item" data-tab="payments"><span class="nav-lbl">收款渠道</span></button>
+        </section>
+        <section class="nav-section"><h2 class="nav-caption">应用与工具</h2>
+          <button type="button" class="nav-item" data-tab="entitlements"><span class="nav-lbl">工具收费设置</span></button>
+          <button type="button" class="nav-item" id="cutServices"><span class="nav-lbl">花花剪辑 API</span></button>
+        </section>
+        <section class="nav-section"><h2 class="nav-caption">AI 服务中心</h2>
+          <button type="button" class="nav-item" data-tab="skills"><span class="nav-lbl">剪辑 Skill</span></button>
+          <button type="button" class="nav-item" id="modelConnections"><span class="nav-lbl">模型与账单</span></button>
+        </section>
+        <section class="nav-section"><h2 class="nav-caption">内容与资源</h2>
+          <button type="button" class="nav-item" data-tab="announcements"><span class="nav-lbl">公告</span></button>
+          <button type="button" class="nav-item" data-tab="media"><span class="nav-lbl">音乐与影视</span></button>
+        </section>
+        <section class="nav-section"><h2 class="nav-caption">网站与发布</h2>
+          <button type="button" class="nav-item" data-tab="website"><span class="nav-lbl">网站与版本</span></button>
+        </section>
+        <section class="nav-section"><h2 class="nav-caption">客服与系统</h2>
+          <button type="button" class="nav-item" data-tab="support"><span class="nav-lbl">用户沟通</span><span class="nav-pill urgent hidden" id="badge-support">0</span></button>
+          <button type="button" class="nav-item" data-tab="bugs"><span class="nav-lbl">Bug 反馈</span><span class="nav-pill urgent hidden" id="badge-bugs">0</span></button>
+          <button type="button" class="nav-item" data-tab="contact"><span class="nav-lbl">联系我们</span><span class="nav-pill warn hidden" id="badge-contact">0</span></button>
+          <button type="button" class="nav-item" data-tab="login"><span class="nav-lbl">登录与注册</span></button>
+        </section>
       </nav>
 
       <div class="sidebar-foot">
@@ -88,6 +100,7 @@
         </div>
       </div>
     </aside>
+    <button type="button" id="navShade" aria-label="收起侧栏"></button>
 
     <div class="workspace">
       <header class="topbar">
@@ -204,6 +217,11 @@
                 <option value="renew">按到期时间</option>
               </select>
               <span class="muted" id="userCountTxt"></span>
+              <div id="userPages" class="list-pages">
+                <button id="prevUsers" class="btn btn-ghost btn-sm">上一页</button>
+                <span id="userPage" aria-live="polite"></span>
+                <button id="nextUsers" class="btn btn-ghost btn-sm">下一页</button>
+              </div>
             </div>
             <div class="table-wrap">
               <table class="user-table">
@@ -450,7 +468,7 @@
                 <label class="check-pill"><input type="checkbox" id="annPinned" /> 置顶</label>
               </div>
               <div class="form-actions">
-                <button type="button" class="btn btn-primary" id="annPublishBtn">发布</button>
+                <button type="button" class="btn btn-primary" id="annPublishBtn">发布预览</button>
                 <span class="muted" id="annSaveHint"></span>
               </div>
             </div>
@@ -489,7 +507,7 @@
             </div>
 
             <div class="panel">
-              <div class="panel-head"><h2>发布新版本</h2><button type="button" class="btn btn-primary btn-sm" id="uploadReleaseBtn">上传</button></div>
+              <div class="panel-head"><h2>发布新版本</h2><button type="button" class="btn btn-primary btn-sm" id="uploadReleaseBtn">发布预览</button></div>
               <div class="form-row-2">
                 <div class="field"><label for="relVersion">版本号</label><input id="relVersion" class="input" placeholder="如 6.9.8" /></div>
                 <div class="field">
@@ -579,6 +597,9 @@
             </div>
             <div class="config-grid" id="paymentProvidersCards"></div>
           </div>
+          <button type="button" class="btn btn-ghost" data-goto="login">前往登录与注册 →</button>
+        </section>
+        <section class="tab-pane" data-pane="login">
           <div class="panel" style="margin-top:16px">
             <div class="panel-head"><h2>邮箱注册与登录</h2></div>
             <div class="config-grid" id="oauthCards"></div>
@@ -589,7 +610,7 @@
   </div>
 
   <!-- 配置弹窗 -->
-  <div class="modal-mask hidden" id="cfgModal" role="dialog" aria-modal="true" aria-labelledby="cfgModalTitle">
+  <dialog class="admin-drawer" id="cfgModal" aria-modal="true" aria-labelledby="cfgModalTitle">
     <div class="modal-card">
       <div class="modal-head">
         <h3 id="cfgModalTitle">配置</h3>
@@ -602,7 +623,7 @@
         <button type="button" class="btn btn-primary btn-sm" id="cfgModalSave">保存</button>
       </div>
     </div>
-  </div>
+  </dialog>
 
   <div class="lightbox hidden" id="lightboxModal" role="dialog" aria-modal="true" aria-label="图片预览">
     <button type="button" class="lightbox-close" id="lightboxClose">✕</button>
@@ -615,6 +636,7 @@
   <script src="skill-data.js?v=1"></script>
   <script src="skill-lab.js?v=1"></script>
   <script src="edit-lab.js?v=4"></script>
-  <script src="app.js?v=cut-admin-5"></script>
+  <link rel="stylesheet" href="navigation.css?v=hh05">
+  <script src="app.js?v=hh05"></script>
 </body>
 </html>

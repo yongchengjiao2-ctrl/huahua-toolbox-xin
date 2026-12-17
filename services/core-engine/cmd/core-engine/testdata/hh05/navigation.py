@@ -1,0 +1,140 @@
+"""Headless integration against the local Go fixture only."""
+import sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+base = sys.argv[1]
+assert base.startswith('http://127.0.0.1:')
+out = Path(sys.argv[2])
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(headless=True)
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.set_default_timeout(5000)
+    page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base+"/") else route.abort())
+    errors = []
+    denied = []
+    page.on('response',lambda r: denied.append(r.url.split('?')[0]) if r.status == 403 else None)
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    def login(name, path=''):
+        page.goto(base + '/admin/' + path)
+        page.fill('#gateUsername', name)
+        page.fill('#gatePassword', 'Test#2026!')
+        page.click('#gateLoginBtn')
+        page.wait_for_selector('#adminShell:visible')
+    login('nav_root', '?tab=users')
+    page.wait_for_selector('[data-user-row]')
+
+
+    def tab(key):
+        if page.viewport_size['width'] < 821:
+            page.click('#mobileMenuBtn')
+        page.click(f'[data-tab="{key}"]')
+        page.wait_for_selector(f'[data-pane="{key}"].active')
+
+    def logout():
+        page.click('#switchServerBtn')
+        page.wait_for_selector('#authGate:visible')
+
+    assert page.locator('.nav-section:visible').count() == 8
+    page.fill('#userSearchInput', 'sample_')
+    page.click('#nextUsers')
+    assert page.inner_text('#userPage') == '2 / 3'
+    page.locator('.user-name').nth(8).scroll_into_view_if_needed()
+    y = page.eval_on_selector('#mainScroll','el=>el.scrollTop')
+    assert y > 0
+    page.locator('.user-name').nth(8).click()
+    page.wait_for_selector('#cfgModal[open]')
+    page.screenshot(path=out/'details.png')
+    page.go_back()
+    page.wait_for_selector('#cfgModal',state='hidden')
+    assert abs(page.eval_on_selector('#mainScroll','el=>el.scrollTop')-y)<3
+    tab('announcements')
+    page.go_back()
+    page.wait_for_selector('[data-pane="users"].active')
+    assert page.input_value('#userSearchInput')=='sample_'
+    assert page.inner_text('#userPage')=='2 / 3'
+    assert abs(page.eval_on_selector('#mainScroll','el=>el.scrollTop')-y)<3
+    page.eval_on_selector('#mainScroll','el=>el.scrollTop=0')
+    page.screenshot(path=out/'users.png')
+    page.locator('.user-name').first.click()
+    page.click('#cfgModal [data-quick-grant]')
+    page.wait_for_selector('[data-pane="plans"].active')
+    page.wait_for_function("document.querySelector('#grantTargetUser').value.startsWith('sample_')")
+    assert not page.locator('#cfgModal').is_visible()
+    page.go_back()
+    page.wait_for_selector('[data-pane="users"].active')
+    page.locator('[data-bill-user]').first.click()
+    page.wait_for_url('**/cut/admin-ui/**')
+    page.click('header a.btn[href="/admin/"]')
+    page.wait_for_selector('[data-user-row]')
+    assert page.input_value('#userSearchInput')=='sample_'
+    assert page.inner_text('#userPage')=='2 / 3'
+    tab('payments')
+    page.wait_for_selector('#paymentProvidersCards [data-cfg-open]')
+    page.click('[data-goto="login"]')
+    page.locator('#oauthCards [data-cfg-open]').first.click()
+    page.wait_for_selector('#cfgModal[open]')
+    page.keyboard.press('Escape')
+    page.wait_for_selector('#cfgModal',state='hidden')
+    for key in ['overview','plans','entitlements','media','contact','bugs','support','website','skills']:
+        tab(key)
+    page.click('#skillRun')
+    page.wait_for_selector('#cfgModal[open]')
+    assert page.inner_text('#cfgModalHint')
+    page.click('#cfgModalCancel')
+    for control in ['cutServices','modelConnections']:
+        page.click('#'+control)
+        page.wait_for_url('**/cut/admin-ui/**')
+        page.go_back()
+        page.wait_for_selector('#adminShell:visible')
+    assert not errors, errors
+    logout()
+    page.set_viewport_size({"width": 390,"height":844})
+    for role,initial in [('support','support'),('finance','plans'),('content','announcements'),('ai','skills'),('release','website')]:
+        login('nav_'+role,'#payments')
+        page.wait_for_selector(f'[data-pane="{initial}"].active')
+        assert page.locator('[data-tab="payments"].hidden').count()==1
+        if role=='support':
+            tab('users')
+            page.locator('.user-name').first.click()
+            assert page.locator('[data-u-act], [data-bill-user]').count()==0
+            page.screenshot(path=out/'narrow.png')
+            page.click('#cfgModalCancel')
+            tab('contact')
+        if role=='finance':
+            page.wait_for_selector('#grantTargetUser')
+            tab('users')
+        if role=='content':
+            page.fill('#annTitle','预览测试')
+            page.fill('#annContent','仅在浏览器预览')
+            page.click('#annPublishBtn')
+            page.wait_for_selector('#cfgModal[open]')
+            assert '仅在浏览器预览' in page.inner_text('#cfgModalBody')
+            page.click('#cfgModalCancel')
+        if role=='ai':
+            page.wait_for_selector('#esRows button')
+            page.click('#mobileMenuBtn')
+            page.click('#cutServices')
+            page.wait_for_selector('.cutLine')
+            page.go_back()
+            page.wait_for_selector('#adminShell:visible')
+        if role=='release':
+            page.fill('#relVersion','7.0.1')
+            page.set_input_files('#relFile',{'name':'example.zip','mimeType':'application/zip','buffer':b'test-only'})
+            page.click('#uploadReleaseBtn')
+            page.wait_for_selector('#cfgModal[open]')
+            assert '7.0.1' in page.inner_text('#cfgModalBody')
+            page.screenshot(path=out/'preview.png')
+            page.click('#cfgModalCancel')
+            assert not page.locator('#releaseTableBody').get_by_text('7.0.1').count()
+        assert page.eval_on_selector('#mainScroll','el=>el.clientWidth === el.scrollWidth'),role
+        logout()
+    assert not errors, errors
+    assert not denied, denied
+    page.fill('#gateUsername','sample_01')
+    page.fill('#gatePassword','Test#2026!')
+    page.click('#gateLoginBtn')
+    page.wait_for_selector('#gateMsg:visible')
+    assert not page.locator('#adminShell').is_visible()
+    assert denied == [base+'/api/v1/webmaster/access'], denied
+    browser.close()

@@ -115,7 +115,7 @@
     userBoard: null,
     userBoardAt: 0,
     userFilter: 'all',
-    openUserId: '',
+    userPage: 1,
     tierSel: 'trial',
     catalogPlans: [],
     oauth: {},
@@ -196,6 +196,9 @@
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify(opts.json);
     }
+    if (state.role && (body || opts.method === 'DELETE')) {
+      headers['X-Admin-Reason'] = duties[state.role]?.[1] || 'maintenance';
+    }
     const res = await fetch(url, {
       method: opts.method || (body ? 'POST' : 'GET'),
       headers,
@@ -226,9 +229,39 @@
     announcements: { title: '公告' },
     website: { title: '网站与版本' },
     media: { title: '音乐与影视' },
-    payments: { title: '支付与登录' }
+    payments: { title: '收款渠道' },
+    login: { title: '登录与注册' }
   };
-  const TAB_ALIAS = {};
+  const TAB_ALIAS = { oauth: 'login', payment: 'payments', membership: 'plans', dashboard: 'overview' };
+  const duties = {
+    support: ['客服', 'support', ['support', 'users', 'bugs', 'contact']],
+    finance: ['财务', 'billing', ['plans', 'users']],
+    content: ['内容', 'publishing', ['announcements', 'contact']],
+    release: ['发布', 'publishing', ['website']],
+    ai: ['AI', 'configuration', ['skills']]
+  };
+
+  function applyAccess(role) {
+    state.role = role;
+    const scoped = role !== 'super';
+    state.allowed = scoped ? duties[role][2] : Object.keys(TAB_META);
+    $$('#mainNav .nav-item').forEach(b => {
+      const allowed = b.dataset.tab ? state.allowed.includes(b.dataset.tab) :
+        !scoped || (role === 'ai' && b.id === 'cutServices');
+      b.classList.toggle('hidden', !allowed);
+    });
+    $$('.nav-section').forEach(section =>
+      section.classList.toggle('hidden', !section.querySelector('.nav-item:not(.hidden)')));
+    for (const id of ['saveSiteCfgBtn', 'saveAntiBotBtn']) {
+      $('#' + id).closest('.panel').classList.toggle('hidden', scoped);
+    }
+    $('#saveContactCfgBtn').closest('.panel').classList.toggle('hidden', role === 'support');
+    $('#ticketFilterSeg').closest('.panel').classList.toggle('hidden', role === 'content');
+    if (scoped) {
+      $('#runtimeBadgeText').textContent = duties[role][0] + '岗位';
+      $('#wsStatusLabel').textContent = '手动刷新';
+    }
+  }
 
   function applyTheme(theme) {
     state.theme = theme === 'day' ? 'day' : 'night';
@@ -329,28 +362,38 @@
     finally{form.inert=false;}
   };
 
-  function switchTab(tabKey) {
-    tabKey = TAB_ALIAS[tabKey] || tabKey;
-    const key = TAB_META[tabKey] ? tabKey : 'overview';
+  const positions = new Map();
+  async function switchTab(tabKey, restore = false) {
+    tabKey = Object.hasOwn(TAB_ALIAS, tabKey) ? TAB_ALIAS[tabKey] : tabKey;
+    const key = state.allowed.includes(tabKey) ? tabKey : state.allowed[0];
+    if (state.tab !== key && $('#cfgModal').open) closeCfgModal(false);
+    const scroll = $('#mainScroll');
+    const changed = state.tab !== key;
+    if (changed) positions.set(state.tab, scroll.scrollTop);
+    const top = changed ? positions.get(key) || 0 : scroll.scrollTop;
+    const url = new URL(location.href);
+    url.searchParams.delete('tab');
+    url.hash = key;
+    history[changed && !restore ? 'pushState' : 'replaceState']({tab: key}, '', url);
     state.tab = key;
     $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === key));
     $$('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === key));
     $('#pageTitle').textContent = TAB_META[key].title;
     $('#sidebar').classList.remove('open');
-    try { history.replaceState({}, document.title, '#' + key); } catch (_) {}
-
-    if (key === 'overview') loadUserBoard().then(renderOverviewUsers).catch(() => {});
-    else if (key === 'users') loadUserBoard().then(renderUsersTable).catch(e => toast(e.message));
-    else if (key === 'plans') loadPlans();
-    else if(key==='entitlements') loadTools();
-    else if (key === 'announcements') loadAnnouncements();
-    else if (key === 'website') loadWebsiteAndSecurity();
-    else if (key === 'support') loadSupportSessions();
-    else if (key === 'bugs') loadAdminBugs();
-    else if (key === 'contact') loadContactAndTickets();
-    else if (key === 'payments') loadPaymentsAndOAuth();
-    else if(key==='media') loadMedia();
-    else if(key==='skills') window.editLab(api,params.get('skillChannel'));
+    $$('#mainNav [data-tab]').forEach(button => {
+      if (button.dataset.tab === key) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
+    const loaders = {
+      overview: () => loadUserBoard().then(renderOverviewUsers),
+      users: () => loadUserBoard().then(renderUsersTable),
+      plans: loadPlans, entitlements: loadTools, announcements: loadAnnouncements,
+      website: loadWebsiteAndSecurity, support: loadSupportSessions, bugs: loadAdminBugs,
+      contact: loadContactAndTickets, payments: loadPaymentsAndOAuth, login: loadPaymentsAndOAuth,
+      media: loadMedia, skills: () => window.editLab(api, params.get('skillChannel'))
+    };
+    try { await loaders[key](); } catch (err) { toast(err.message); }
+    if (state.tab === key) scroll.scrollTop = top;
   }
 
   /* ═════════ 3. 登录门控与全量实时大盘 (overview) ═════════ */
@@ -394,17 +437,9 @@
       }
       const tok = loginRes.token || loginRes.accessToken || '';
       if (!tok) throw new Error('未获取到有效登录凭证');
-      if (loginRes.user && String(loginRes.user.role || '').toLowerCase() !== 'admin') {
-        persistAuth('', base);
-        throw new Error('该账号不是站长管理员，无权查看后台');
-      }
       persistAuth(tok, base);
       await bootstrapAdmin();
-      if (!state.adminUser || String(state.adminUser.role || '').toLowerCase() !== 'admin') {
-        persistAuth('', base);
-        showAuthGate('该账号不是站长管理员，无权查看后台');
-        return;
-      }
+      if (!state.adminUser) return;
       toast('已登录');
     } catch (e) {
       showAuthGate(e.message || '登录失败，请确认管理员账号与密码');
@@ -422,6 +457,7 @@
   }
 
   async function loadDashboard() {
+    if (state.role !== 'super') return;
     const res = await api('/api/v1/webmaster/dashboard');
     const d = res.dashboard;
     state.dashboard = d;
@@ -797,7 +833,18 @@
       toast('请填写标题和正文');
       return;
     }
-    const btn = $('#annPublishBtn');
+    updateAnnLivePreview();
+    const preview = ['previewWebBanner','previewClientModal'].map(id => {
+      const block = $('#' + id).cloneNode(true);
+      block.removeAttribute('id');
+      return block;
+    });
+    $('#cfgModalBody').replaceChildren(...preview);
+    showDrawer('公告发布预览', '确认后将按所选渠道发布公告。', '确认发布', () => submitAnnouncement(title, content));
+  }
+
+  async function submitAnnouncement(title, content) {
+    const btn = $('#cfgModalSave');
     btn.disabled = true;
     try {
       const res = await api('/api/v1/webmaster/announcements', {
@@ -819,10 +866,12 @@
       state.announcements = res.announcements || [];
       if (res.announcement) loadAnnIntoEditor(res.announcement);
       renderAnnHistory();
+      btn.disabled = false;
+      closeCfgModal();
       toast('公告已发布');
       loadDashboard().catch(() => {});
     } catch (e) {
-      toast(e.message);
+      $('#cfgModalHint').textContent = e.message;
     } finally {
       btn.disabled = false;
     }
@@ -832,9 +881,9 @@
   async function loadWebsiteAndSecurity() {
     try {
       const [ov, relRes, abRes] = await Promise.all([
-        api('/api/v1/portal/admin/overview').catch(() => null),
+        state.role === 'release' ? null : api('/api/v1/portal/admin/overview').catch(() => null),
         api('/api/v1/site-admin/releases').catch(() => ({ items: [] })),
-        api('/api/v1/site-admin/antibot/config').catch(() => ({ config: null }))
+        state.role === 'release' ? null : api('/api/v1/site-admin/antibot/config').catch(() => ({ config: null }))
       ]);
       if (ov && ov.siteConfig) {
         const sc = ov.siteConfig;
@@ -846,6 +895,7 @@
         $('#siteCfgAllowReg').checked = Boolean(sc.allowFreeRegister);
       }
       const releases = relRes.items || relRes.releases || [];
+      state.releases = releases;
       $('#releaseTableBody').innerHTML = releases.length
         ? releases.map(r => `
             <tr>
@@ -915,15 +965,38 @@
     fd.append('mandatory', String($('#relMandatory').checked));
     fd.append('requireLoginToDownload', String($('#relRequireLogin').checked));
 
-    const btn = $('#uploadReleaseBtn');
+    const current = state.releases?.find(v => v.isActive && v.channel === fd.get('channel'));
+    const version = fd.get('version');
+    const valid = !/[\\/:*?"<>|\x00-\x1f]/.test(version) && !version.includes('..') &&
+      version !== '.' && new TextEncoder().encode(version).length <= 64 &&
+      f.size > 0 && /[.](exe|zip|msi|dmg)$/i.test(f.name);
+    const preview = [
+      ['发布通道', $('#relChannel').selectedOptions[0].text],
+      ['当前版本', current?.version || '未记录'], ['新版本', version],
+      ['安装包', f.name + ' · ' + fmtBytes(f.size)],
+      ['强制更新', $('#relMandatory').checked ? '是' : '否'],
+      ['登录后下载', $('#relRequireLogin').checked ? '是' : '否'],
+      ['更新说明', fd.get('releaseNotes') || '未填写']
+    ];
+    $('#cfgModalBody').innerHTML = '<dl class="release-review">' +
+      preview.map(([k,v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>';
+    showDrawer('发布预览', valid ? '确认后上传并立即生效，服务端将校验安装包。' :
+      '请检查版本号及文件格式，安装包不能为空。', '确认发布', valid ? () => publishPackage(fd) : null);
+  }
+
+  async function publishPackage(fd) {
+    const fileInput = $('#relFile');
+    const btn = $('#cfgModalSave');
     btn.disabled = true;
     try {
       await api('/api/v1/site-admin/releases/upload', { method: 'POST', body: fd });
       fileInput.value = '';
+      btn.disabled = false;
+      closeCfgModal();
       toast('上传成功，新版本已生效');
       await Promise.all([loadWebsiteAndSecurity(), loadDashboard()]);
     } catch (e) {
-      toast(e.message);
+      $('#cfgModalHint').textContent = e.message;
     } finally {
       btn.disabled = false;
     }
@@ -1156,7 +1229,7 @@
         <div class="kv-row"><span>IP</span><b>${esc(s.lastIp || '-')}</b></div>
         <div class="kv-row"><span>开始于</span><b>${esc(fmtTime(s.createdAt))}</b></div>
       </div>
-      ${s.userId ? `<button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top:14px" data-quick-grant="${esc(s.username || s.userId)}">手动发放</button>` : ''}
+      ${s.userId && state.role === 'super' ? `<button type="button" class="btn btn-soft btn-sm btn-block" style="margin-top:14px" data-quick-grant="${esc(s.username || s.userId)}">手动发放</button>` : ''}
     `;
   }
 
@@ -1279,8 +1352,8 @@
   async function loadContactAndTickets() {
     try {
       const [cfgRes, tktRes] = await Promise.all([
-        api('/api/v1/webmaster/contact/config'),
-        api(`/api/v1/webmaster/contact/tickets?status=${encodeURIComponent(state.ticketFilter)}`)
+        state.role === 'support' ? {} : api('/api/v1/webmaster/contact/config'),
+        state.role === 'content' ? {} : api(`/api/v1/webmaster/contact/tickets?status=${encodeURIComponent(state.ticketFilter)}`)
       ]);
       const c = cfgRes.config || {};
       state.contactProfile = c;
@@ -1718,15 +1791,46 @@
     } else {
       return;
     }
-    $('#cfgModalTitle').textContent = title;
-    $('#cfgModalHint').textContent = hint;
-    $('#cfgModal').classList.remove('hidden');
+    showDrawer(title, hint, '保存', saveCfgModal);
   }
 
-  function closeCfgModal() {
-    $('#cfgModal').classList.add('hidden');
-    $('#cfgModalBody').innerHTML = '';
+  function showDrawer(title, hint, label, commit) {
+    const drawer = $('#cfgModal');
+    if (drawer.open) return;
+    $('#cfgModalTitle').textContent = title;
+    $('#cfgModalHint').textContent = hint;
+    const save = $('#cfgModalSave');
+    save.disabled = false;
+    save.textContent = label || '';
+    save.classList.toggle('hidden', !commit);
+    save.onclick = commit ? async () => {
+      $('#cfgModalCancel').disabled = $('#cfgModalClose').disabled = true;
+      try { await commit(); }
+      finally { $('#cfgModalCancel').disabled = $('#cfgModalClose').disabled = false; }
+    } : null;
+    $('#cfgModalCancel').textContent = commit ? '取消' : label || '返回列表';
+    $('#cfgModalBody').scrollTop = 0;
+    history.pushState({tab: state.tab, drawer: true}, '', location.href);
+    drawer.showModal();
+  }
+
+  function closeCfgModal(back = true) {
+    const drawer = $('#cfgModal');
+    if (!drawer.open || (back && $('#cfgModalSave').disabled)) return;
+    drawer.close();
+    $('#cfgModalBody').replaceChildren();
+    $('#cfgModalSave').onclick = null;
     state.cfgKey = '';
+    if (back && history.state?.drawer) history.back();
+  }
+
+  async function showUser(id) {
+    try {
+      const user = (await loadUserBoard()).find(u => u.id === id);
+      if (!user) return toast('用户已不存在，请刷新列表');
+      $('#cfgModalBody').innerHTML = userDetailHtml(user);
+      showDrawer(user.displayName || user.username, '@' + user.username);
+    } catch (err) { toast(err.message); }
   }
 
   async function saveCfgModal() {
@@ -1755,11 +1859,12 @@
         await api('/api/v1/portal/admin/oauth-config', { method: 'PUT', json: { google } });
       }
       toast('已保存');
+      btn.disabled = false;
       closeCfgModal();
       loadPaymentsAndOAuth();
       loadDashboard().catch(() => {});
     } catch (e) {
-      toast(e.message);
+      $('#cfgModalHint').textContent = e.message;
     } finally {
       btn.disabled = false;
     }
@@ -1840,7 +1945,7 @@
             <thead><tr><th>时间</th><th>原因</th><th>端</th><th>IP</th></tr></thead>
             <tbody>${fails}</tbody>
           </table></div>` : ''}
-        ${u.tier === 'admin' ? '' : `
+        ${u.tier === 'admin' || state.role !== 'super' ? '' : `
         <div class="row-inline" style="margin-top:12px">
           <button type="button" class="btn btn-soft btn-xs" data-u-act="revoke" data-uid="${esc(u.id)}">强制下线</button>
           ${u.status === 'active'
@@ -1854,17 +1959,26 @@
   function renderUsersTable() {
     $('#adminUsersBody').onclick=e=>{const b=e.target.closest('[data-bill-user]');if(b){e.stopPropagation();openModelConnections(b.dataset.billUser)}};
     const list = filteredUsers();
+    const size = 10;
+    const pages = Math.max(1, Math.ceil(list.length / size));
+    state.userPage = Math.min(pages, Math.max(1, state.userPage));
+    const start = (state.userPage - 1) * size;
+    $('#userPage').textContent = state.userPage + ' / ' + pages;
+    $('#prevUsers').disabled = state.userPage === 1;
+    $('#nextUsers').disabled = state.userPage === pages;
     const latest = latestVersion();
     $('#userCountTxt').textContent = `${list.length} / ${(state.userBoard || []).length} 人`;
     $('#adminUsersBody').innerHTML = list.length
-      ? list.map(u => {
-        const open = state.openUserId === u.id;
+      ? list.slice(start, start + size).map(u => {
         const bill=state.billSummary?.get(u.id);
         const amount=bill?(bill.pending?'已核 ¥'+(bill.fen/100).toFixed(2)+' · '+bill.pending+' 笔待核':'实收 ¥'+(bill.fen/100).toFixed(2)):(state.billSummary?'暂无记录':'未同步');
         const dev = [surfaceShort(u.lastSurface), u.lastMachineId ? u.lastMachineId.slice(0, 10) : ''].filter(Boolean).join(' · ');
         return `
-          <tr class="clickable ${open ? 'row-open' : ''}" data-user-row="${esc(u.id)}">
-            <td><b>${esc(u.displayName || u.username)}</b><div class="muted">@${esc(u.username)}</div><div class="muted">今日 · ${esc(amount)}</div><button class="btn btn-sm" data-bill-user="${esc(u.id)}">消费明细</button></td>
+          <tr class="clickable" data-user-row="${esc(u.id)}">
+            <td><button type="button" class="user-name" data-view-user="${esc(u.id)}">${esc(u.displayName || u.username)}</button>
+              <div class="muted">@${esc(u.username)}</div>
+              ${state.role === 'super' ? `<button class="link-btn" data-bill-user="${esc(u.id)}">消费明细 · ${esc(amount)}</button>` : ''}
+            </td>
             <td>${esc(fmtShort(u.createdAt))}</td>
             <td>${versionCell(u, latest)}</td>
             <td title="${esc(fmtTime(u.lastLoginAt))}">${esc(relTime(u.lastLoginAt))}</td>
@@ -1874,8 +1988,7 @@
               <span class="pill ${u.status === 'active' ? 'ok' : 'err'}">${u.status === 'active' ? '正常' : '已禁用'}</span>
               ${u.failCount > 0 ? `<span class="pill warn" title="${esc(u.lastFailure || '')}">失败 ${u.failCount}</span>` : ''}
             </td>
-          </tr>
-          ${open ? `<tr class="detail-row"><td colspan="7">${userDetailHtml(u)}</td></tr>` : ''}`;
+          </tr>`;
       }).join('')
       : `<tr><td colspan="7" class="muted">没有符合条件的用户</td></tr>`;
   }
@@ -1886,7 +1999,7 @@
   }
 
   function openModelConnections(user,cutOnly=false) {
-    if (!state.token || String(state.adminUser?.role).toLowerCase() !== 'admin') {
+    if (!state.token || state.role !== 'super' && !(state.role === 'ai' && cutOnly)) {
       toast('请先使用站长管理员账号登录');
       return;
     }
@@ -1897,6 +2010,15 @@
     }
     try {
       // 同一标签页交接，返回后台时清理，包括浏览器从缓存恢复的情况。
+      // Keep list state on this history entry only, never in the URL or another account.
+      if (state.tab === 'users') {
+        history.replaceState({tab: state.tab, list: {
+          owner: state.adminUser.id, filter: state.userFilter, page: state.userPage,
+          top: $('#mainScroll').scrollTop, left: $('#adminUsersBody').closest('.table-wrap').scrollLeft,
+          search: $('#userSearchInput').value, surface: $('#userSurfaceSelect').value,
+          version: $('#userVersionSelect').value, sort: $('#userSortSelect').value
+        }}, '', location.href);
+      }
       sessionStorage.setItem('cut.admin.token', state.token);
       if(typeof user==='string')sessionStorage.setItem('cut.bill.user',user);else sessionStorage.removeItem('cut.bill.user');
       location.assign('/api/v1/cut/admin-ui/'+(cutOnly?'#cut':''));
@@ -1918,7 +2040,14 @@
       if (btn && btn.dataset.tab) switchTab(btn.dataset.tab);
     });
 
-    $('#mobileMenuBtn').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
+    $('#mobileMenuBtn').onclick = () => $('#sidebar').classList.toggle('open');
+    $('#navShade').onclick = () => $('#sidebar').classList.remove('open');
+    window.addEventListener('popstate', () => {
+      if (!state.adminUser) return;
+      if ($('#cfgModal').open) { closeCfgModal(false); return; }
+      if (location.hash.slice(1) === state.tab) return;
+      switchTab(location.hash.slice(1), true);
+    });
     $('#themeToggleBtn').addEventListener('click', () => applyTheme(state.theme === 'night' ? 'day' : 'night'));
     $('#refreshAllBtn').addEventListener('click', () => {
       loadDashboard().then(() => toast('实时数据已刷新')).catch(e => toast(e.message));
@@ -1927,7 +2056,8 @@
     $('#switchServerBtn').addEventListener('click', () => {
       persistAuth('', state.apiBase);
       if (state.ws) { try { state.ws.close(); } catch (_) {} }
-      showAuthGate('');
+      clearCutAdminToken();
+      location.replace(location.pathname);
     });
 
     document.addEventListener('click', async e => {
@@ -2006,11 +2136,16 @@
       const grantJump = e.target.closest('[data-quick-grant]');
       if (grantJump) {
         const u = grantJump.dataset.quickGrant;
-        switchTab('plans');
-        setTimeout(() => {
+        if (!state.allowed.includes('plans')) return;
+        const fromDrawer = $('#cfgModal').open;
+        if (fromDrawer) {
+          closeCfgModal(false);
+          history.replaceState({tab:'plans'}, '', '#plans');
+        }
+        switchTab('plans', fromDrawer).then(() => {
           $('#grantTargetUser').value = u;
           $('#grantTargetUser').focus();
-        }, 120);
+        });
         return;
       }
 
@@ -2062,6 +2197,7 @@
         const action = uActBtn.dataset.uAct;
         try {
           await api('/api/v1/admin/users/revoke', { json: { userId: uid, action, reason: '站长后台管控操作' } });
+          closeCfgModal();
           toast('已生效');
           state.userBoardAt = 0;
           loadUserBoard().then(renderUsersTable).catch(() => {});
@@ -2217,26 +2353,33 @@
     });
     $('#cfgModalClose').addEventListener('click', closeCfgModal);
     $('#cfgModalCancel').addEventListener('click', closeCfgModal);
-    $('#cfgModalSave').addEventListener('click', saveCfgModal);
+    $('#cfgModal').addEventListener('cancel', e => { e.preventDefault(); closeCfgModal(); });
     $('#cfgModal').addEventListener('click', e => { if (e.target === $('#cfgModal')) closeCfgModal(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#cfgModal').classList.contains('hidden')) closeCfgModal(); });
+    $('#skillRun').addEventListener('click', () => {
+      const result = $('#skillPreview').cloneNode(true);
+      result.removeAttribute('id');
+      result.className = 'drawer-samples';
+      $('#cfgModalBody').replaceChildren(result);
+      showDrawer('字幕测试结果', $('#skillSummary').textContent, '返回测试');
+    });
 
     // Users
-    $('#userSearchInput').addEventListener('input', renderUsersTable);
-    ['userSurfaceSelect', 'userVersionSelect', 'userSortSelect'].forEach(id => $('#' + id).addEventListener('change', renderUsersTable));
+    function resetUsers() { state.userPage = 1; renderUsersTable(); }
+    $('#prevUsers').onclick = () => { state.userPage--; renderUsersTable(); };
+    $('#nextUsers').onclick = () => { state.userPage++; renderUsersTable(); };
+    $('#userSearchInput').addEventListener('input', resetUsers);
+    ['userSurfaceSelect', 'userVersionSelect', 'userSortSelect'].forEach(id => $('#' + id).addEventListener('change', resetUsers));
     $('#userFilterSeg').addEventListener('click', e => {
       const b = e.target.closest('[data-uf]');
       if (!b) return;
       state.userFilter = b.dataset.uf;
       $$('#userFilterSeg button').forEach(x => x.classList.toggle('active', x === b));
-      renderUsersTable();
+      resetUsers();
     });
     $('#adminUsersBody').addEventListener('click', e => {
-      if (e.target.closest('button, a, input, select, .user-detail')) return;
+      if (e.target.closest('[data-bill-user]')) return;
       const row = e.target.closest('[data-user-row]');
-      if (!row) return;
-      state.openUserId = state.openUserId === row.dataset.userRow ? '' : row.dataset.userRow;
-      renderUsersTable();
+      if (row) showUser(row.dataset.userRow);
     });
     document.addEventListener('click', e => {
       const cfgBtn = e.target.closest('[data-cfg-open]');
@@ -2250,13 +2393,7 @@
         return;
       }
       const openUser = e.target.closest('[data-open-user]');
-      if (openUser) {
-        state.openUserId = openUser.dataset.openUser;
-        state.userFilter = 'all';
-        $$('#userFilterSeg button').forEach(x => x.classList.toggle('active', x.dataset.uf === 'all'));
-        $('#userSearchInput').value = '';
-        switchTab('users');
-      }
+      if (openUser) showUser(openUser.dataset.openUser);
     });
 
     // Lightbox close
@@ -2273,20 +2410,36 @@
     }
     try {
       const me = await api('/api/v1/auth/me');
-      if (!me || !me.user || String(me.user.role || '').toLowerCase() !== 'admin') {
+      const role = me.user?.role === 'admin' ? 'super' : (await api('/api/v1/webmaster/access')).role;
+      if (!me.user || (role !== 'super' && !Object.hasOwn(duties, role))) {
         persistAuth('', state.apiBase);
-        state.adminUser = null;
-        showAuthGate('仅限站长管理员本人访问，请使用管理员账号登录');
+        showAuthGate('此账号未分配后台岗位');
         return;
       }
       state.adminUser = me.user;
+      applyAccess(role);
       const name = me.user.displayName || me.user.username || '站长';
       $('#adminNameTxt').textContent = name;
       $('#adminAvatarTxt').textContent = name.slice(0, 1);
       await loadDashboard();
       hideAuthGate();
-      connectSupportWebSocket();
-      switchTab(state.tab);
+      if (role === 'super') connectSupportWebSocket();
+      const list = history.state?.list;
+      if (list && list.owner === me.user.id && state.tab === 'users' && state.allowed.includes('users')) {
+        await loadUserBoard();
+        state.userFilter = list.filter;
+        state.userPage = list.page;
+        $('#userSearchInput').value = list.search;
+        $('#userSurfaceSelect').value = list.surface;
+        $('#userVersionSelect').value = list.version;
+        $('#userSortSelect').value = list.sort;
+        $$('#userFilterSeg button').forEach(b => b.classList.toggle('active', b.dataset.uf === list.filter));
+        await switchTab('users', true);
+        $('#mainScroll').scrollTop = list.top;
+        $('#adminUsersBody').closest('.table-wrap').scrollLeft = list.left;
+      } else {
+        await switchTab(state.tab, true);
+      }
     } catch (e) {
       state.adminUser = null;
       if (e.status === 401 || e.status === 403) {
