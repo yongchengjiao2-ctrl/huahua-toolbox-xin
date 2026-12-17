@@ -894,6 +894,10 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		apiError(w, 403, "forbidden", "仅管理员可操作")
 		return
 	}
+	if p == "/connection-test" && r.Method == "POST" {
+		testModelEndpoint(w, r)
+		return
+	}
 	if p == "/edit-skills" {
 		g.editSkills(w, r, true)
 		return

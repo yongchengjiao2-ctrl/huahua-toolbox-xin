@@ -13,6 +13,7 @@ import (
 var defaultEditSkills []byte
 
 type editSkill struct {
+	ServiceIDs  []string `json:"serviceIds,omitempty"`
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
 	Category    string   `json:"category"`
@@ -81,6 +82,13 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 				return
 			}
 			seen[v.ID] = true
+			if len(v.ServiceIDs) > 0 {
+				_, valid := skillServices(v.ServiceIDs, g.store.Routes(), false)
+				if !valid {
+					apiError(w, 400, "services", "请选择现有服务，每项能力只能关联一个 API")
+					return
+				}
+			}
 			switch v.Category {
 			case "口播", "带货", "Vlog", "混剪", "短剧", "自由":
 			default:
@@ -125,6 +133,7 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 			continue
 		}
 		reason := editReadiness(v, routes, g.opt.Locked || g.opt.Preview)
+		v.ServiceIDs = nil
 		items = append(items, struct {
 			editSkill
 			Ready  bool   `json:"ready"`
@@ -152,7 +161,11 @@ func editReadiness(v editSkill, routes []Route, locked bool) string {
 	if locked {
 		return "计费已锁定，未上传素材"
 	}
-	if v.ChannelID == "" {
+	bindings, ok := skillServices(v.ServiceIDs, routes, true)
+	if !ok {
+		return "关联 API 未上线或与默认服务不一致"
+	}
+	if v.ChannelID == "" && len(bindings) == 0 {
 		return "请先为 Skill 绑定渠道"
 	}
 	if v.Points == nil {
@@ -174,7 +187,7 @@ func editReadiness(v editSkill, routes []Route, locked bool) string {
 		if selected == nil {
 			return "缺少" + stage.name + "模型"
 		}
-		if selected.ChannelID != v.ChannelID {
+		if id := bindings[stage.cap]; (id != "" && selected.ID != id) || (id == "" && (v.ChannelID == "" || selected.ChannelID != v.ChannelID)) {
 			return stage.name + "默认模型与所选渠道不一致"
 		}
 		if !selected.HasKey {
@@ -182,4 +195,30 @@ func editReadiness(v editSkill, routes []Route, locked bool) string {
 		}
 	}
 	return ""
+}
+
+func skillServices(ids []string, routes []Route, live bool) (map[string]string, bool) {
+	out := map[string]string{}
+	for _, id := range ids {
+		found := false
+		for _, r := range routes {
+			if id == "" || r.ID != id {
+				continue
+			}
+			cap := defaultStr(r.Capability, defaultCap(r.Kind))
+			if r.Kind == KindSFX {
+				cap += "." + r.Mode
+			}
+			if out[cap] != "" || live && (!r.Enabled || !r.HasKey || !r.Default) {
+				return nil, false
+			}
+			out[cap] = id
+			found = true
+			break
+		}
+		if !found {
+			return nil, false
+		}
+	}
+	return out, true
 }

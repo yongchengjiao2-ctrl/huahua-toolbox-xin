@@ -127,6 +127,7 @@ window.editLab = function (api, channel) {
     if (!current || !data || saving) return;
     const number = (id) => (value(id) === "" ? null : Number(value(id)));
     const item = {
+      serviceIds: current.serviceIds,
       id: current.id || "skill-" + crypto.randomUUID(),
       name: value("Name").trim(),
       category: value("Cat"),

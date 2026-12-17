@@ -34,6 +34,7 @@ func TestEditSkills(t *testing.T) {
 	call(false, body, 405)
 	call(true, strings.Replace(body, "demo", "missing", 1), 400)
 	call(true, strings.Replace(body, ":4", ":-1", 1), 400)
+	call(true, strings.Replace(body, `"sale"`, `"sale","serviceIds":["bad"]`, 1), 400)
 	call(true, body, 200)
 	call(true, body, 409)
 	pub := call(false, "", 200)
@@ -64,5 +65,23 @@ func TestEditReadiness(t *testing.T) {
 	rr[1].ChannelID = "two"
 	if editReadiness(v, rr, false) == "" {
 		t.Fatal("wrong provider")
+	}
+}
+
+func TestSkillServices(t *testing.T) {
+	rr := []Route{{ID: "v", Capability: "vision", Enabled: true, Default: true, HasKey: true}, {ID: "v2", Capability: "vision"}, {ID: "voice", Capability: "tts", Enabled: true, Default: true, HasKey: true}}
+	if _, ok := skillServices([]string{"v", "voice"}, rr, true); !ok {
+		t.Fatal("multi stage")
+	}
+	if _, ok := skillServices([]string{"v", "v2"}, rr, false); ok {
+		t.Fatal("ambiguous")
+	}
+	if _, ok := skillServices([]string{"v2"}, rr, true); ok {
+		t.Fatal("inactive")
+	}
+	w := httptest.NewRecorder()
+	testModelEndpoint(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"baseUrl":"https://example.org"}`)))
+	if w.Code != 400 {
+		t.Fatal("custom probe")
 	}
 }

@@ -6,18 +6,26 @@ dialog{width:min(95vw,1010px);max-width:none;background:var(--card);border:none;
 @media(max-width:820px){.shell{display:block;margin:12px auto}nav{border-right:0;border-bottom:1px solid var(--edge);display:flex;overflow:auto;padding:9px}nav button,nav a{width:auto;padding:8px;font-size:13px;white-space:nowrap}nav small{display:none}main,.scroll,.head,footer{padding:14px}.grid,.catalog{grid-template-columns:1fr}.row{gap:6px;padding:12px}.row>div:first-child{flex-basis:100%}.bar button,footer button{padding:7px 9px}header .pill{font-size:11px}header b{font-size:13px}dialog{width:96vw}.line{flex-wrap:wrap}.line button{font-size:13px}}
 main{min-width:0}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px;margin:20px 0 10px}.stats div,.sheet{border:1px solid var(--edge);border-radius:12px}.stats div{padding:14px;background:var(--bg)}.stats strong{display:block;font-size:21px;overflow-wrap:anywhere}.stats div:last-child strong{color:var(--warn)}.sheet{overflow:auto;margin:12px 0 24px}.sheet table{font-size:13px;border-collapse:collapse;width:100%;text-align:left}.sheet td,.sheet th{padding:12px;min-width:100px;max-width:225px;overflow-wrap:anywhere;border-bottom:1px solid var(--edge)}.sheet th{background:var(--soft)}.sheet small{display:block;font-size:12px}.sheet button{white-space:normal;overflow-wrap:anywhere}.bar select,.bar input{width:auto;max-width:min(100%,190px)}.warn{color:var(--warn)}#moneyDialog{padding:22px;width:min(460px,94vw);overflow-wrap:anywhere}#moneyDialog label{margin:12px 0;display:block}#moneyDialog input{width:100%}#list .row>div:first-child{min-width:0;overflow-wrap:anywhere}nav{overflow:auto}
 
-.cutOnly .shell{display:block;max-width:1120px}
+.cutOnly .shell{display:block;max-width:1280px}
 .cutOnly nav{display:none}
-.cutOnly .cutLine{display:grid;grid-template-columns:minmax(200px,1fr) minmax(220px,1.3fr) auto;gap:18px;align-items:center;border-top:1px solid var(--edge);padding:17px 0}
+.cutOnly .cutLine{display:grid;grid-template-columns:minmax(165px,1fr) minmax(210px,1.35fr) minmax(145px,1fr) minmax(145px,.9fr);gap:18px;align-items:center;border-top:1px solid var(--edge);padding:17px 0}
 .cutLine small,.cutLine b{display:block;overflow-wrap:anywhere}
 .cutLine select{width:100%;min-width:0}
 .cutLine .pill{display:inline-block;margin-left:8px;font-size:11px}
 .cutLine .ready{background:#16a6731a;color:#159564}
-@media(max-width:760px){.cutOnly .cutLine{grid-template-columns:1fr;gap:9px}.cutLine .line button{flex:1}}
+#skillDesk summary{cursor:pointer;font-weight:600;padding:15px 0;border-bottom:1px solid var(--edge)}
+#skillDesk details[open]{background:var(--soft);padding:0 12px}
+#skillDesk textarea{display:block;width:100%;padding:12px;background:var(--card);color:inherit;font:inherit;border:1px solid var(--edge);border-radius:8px}
+#skillDesk label{overflow-wrap:anywhere;align-self:center}
+.cutLine small{margin:6px 0}.cutLine button{padding:7px 10px}
+@media(max-width:860px){.cutOnly .cutLine{grid-template-columns:1fr;gap:9px}.cutLine .line button{flex:1}}
 </style>
 <header><b class="mark">花</b><a href="/admin/">花花站长后台</a>　/　<b id="sectionName">模型与账单</b><span id="lock" class="pill push">正在连接后台</span><a href="/admin/" class="btn">返回后台</a></header>
 <div class="shell"><nav><button class="sel" id="channels">渠道管理<small>接入服务与模型目录</small></button><button id="routes">软件 API<small>服务、入口与密钥</small></button><button id="defaults">模型选择<small>按能力查看默认模型</small></button><button id="health">模型健康<small>成功率与价格变动</small></button><button id="bills">经营账单<small>用户、成本与毛利</small></button></nav>
 <main><div class="bar"><h1 id="title">模型渠道</h1><button class="push" id="all">↻　拉取全部</button><button class="primary" id="new">＋ 新增渠道</button></div><p id="intro">一个渠道可管理多个模型。选择模型后，分别配置请求协议、能力和积分价格。</p><div role="status" id="notice"></div><div id="list"></div></main></div>
+<dialog id="skillDesk"><div class="bar head"><h2 id="deskTitle"></h2><button data-close class="push">关闭</button></div>
+<div class="scroll"><p>每个 Skill 可以关联多项能力，每项能力选择一个已保存的 API。剪辑端使用各能力的默认服务，关联不会自动切换或上线。</p><input id="findSkill" placeholder="搜索 Skill 名称或分类"><div id="skillList"></div></div>
+<footer><small id="deskStatus" role="status">启用的 Skill 正文会公开，请勿填写密钥。价格仅作规划。</small><button class="primary push" id="saveSkills">保存修改</button></footer></dialog>
 <dialog id="moneyDialog"><h2>核对人民币账单</h2><small id="billTitle"></small><label>用户净实收（元，已减退款）<input id="income" inputmode="decimal"></label><label>上游实际成本（元）<input id="expense" inputmode="decimal"></label><label>对账凭据编号<input id="ref" maxlength="50"></label><p id="billMsg"></p><div class="bar"><button data-close>取消</button><button id="book" class="primary push">确认入账</button></div></dialog><dialog id="edit"><div class="bar head"><h2 id="editTitle">新增渠道</h2><button class="push" data-close aria-label="关闭渠道">✕</button></div>
 <div class="scroll"><h3>连接信息</h3><p>A6 支持公开目录，其他网站请选择手动录入。保存后请到花花剪辑 API 按能力选择。</p>
 <div class="grid"><label>渠道名称<input id="name" maxlength="50" placeholder="例如，剪辑视觉"></label><label>目录连接类型<select id="directory"><option value="openai">OpenAI 兼容</option><option value="gemini">Gemini</option><option value="manual">其他网站 · 手动录入</option></select></label>
@@ -104,7 +112,7 @@ function render(){
  $('list').append(row)
  }
 }
-async function load(){const data=await api('channels');rows=data.items||[];checks=data.checks||{};if(!cutOnly)await report();$('lock').textContent=data.billingLocked?'计费已锁定 · 不发起推理':'渠道草稿 · 未发布';msg('notice','');render()}
+async function load(){const data=await api('channels');rows=data.items||[];checks=data.checks||{};if(!cutOnly)await report();$('lock').textContent=data.billingLocked?'计费已锁定 · 不发起推理':'渠道草稿 · 未发布';msg('notice','');return render()}
 function directoryFields(){
  const manual=$('directory').value==='manual'
  $('customURL').parentNode.hidden=!manual;$('baseUrl').parentNode.hidden=manual
@@ -513,19 +521,101 @@ function editRoute(r={}){
  })
  openDialog('routeEditor')
 }
+function skillDesk(data,focus){
+ const skills=structuredClone(data.skills),list=$('skillList')
+ $('deskTitle').textContent=(focus?focus.name+' · ':'')+'关联与编辑 Skill'
+ $('findSkill').value=''
+ msg('deskStatus','启用的正文会公开，请勿填写密钥。价格仅作规划。')
+ list.replaceChildren()
+ const linked=s=>focus&&s.serviceIds?.includes(focus.id)
+ for(const s of [...skills].sort((a,b)=>Number(!!linked(b))-Number(!!linked(a)))){
+ const card=el('details'),summary=el('summary'),fields=el('div',null,'grid')
+ const update=()=>summary.textContent=(linked(s)?'✓ 已关联 · ':'')+s.name+'　'+s.category+' · '+(s.enabled?'展示':'隐藏')+' · '+(s.pointsPerMinute??'未定价')+' 积分/分钟 · '+(s.serviceIds?.length||0)+' 条 API'
+ update()
+ function field(key,title,type='text'){
+ const l=el('label',title),input=el(type==='area'?'textarea':'input')
+ if(type==='area'){l.style.gridColumn='1/-1';input.rows=7;input.maxLength=8000}
+ else input.type=type
+ input.value=s[key]??''
+ input.oninput=()=>{s[key]=type==='number'?(input.value===''?null:Number(input.value)):input.value;update()}
+ l.append(input);fields.append(l)
+ }
+ field('name','名称');field('summary','说明');field('pointsPerMinute','成片积分 / 分钟','number');field('editPoints','改片积分 / 次','number')
+ const channel=el('select'),label=el('label','未指定 API 的粗剪步骤使用此渠道')
+ channel.add(new Option('未绑定',''))
+ for(const [id,name] of Object.entries(data.channels))channel.add(new Option(name,id))
+ channel.value=s.channelId||'';channel.onchange=()=>s.channelId=channel.value
+ label.append(channel);fields.append(label)
+ const enabled=el('input'),toggle=el('label','在剪辑端展示 ')
+ enabled.type='checkbox';enabled.checked=s.enabled;enabled.onchange=()=>{s.enabled=enabled.checked;update()}
+ toggle.append(enabled);fields.append(toggle)
+ const routes=routeData.routes
+ const slot=r=>r.capability+(r.capability==='sfx'?'.'+r.mode:'')
+ const ids=new Set(s.serviceIds||[])
+ if(!routes.length)fields.append(el('small','请先在能力行保存 API，再关联。'))
+ for(const r of [...routes].sort((a,b)=>Number(b===focus)-Number(a===focus))){
+ const l=el('label'),box=el('input')
+ box.type='checkbox';box.checked=ids.has(r.id)
+ box.onchange=()=>{
+ if(box.checked&&routes.some(x=>slot(x)===slot(r)&&ids.has(x.id))){box.checked=false;msg('deskStatus','请先取消同一能力的其他 API。',true);return}
+ if(box.checked)ids.add(r.id);else ids.delete(r.id)
+ s.serviceIds=[...ids];update();msg('deskStatus','有修改待保存')
+ }
+ l.append(box,el('span',' '+target(r.capability,r.mode)+' · '+(data.channels[r.channelId]||'独立')+' / '+r.name+' / '+r.model+(r.default?' · 默认':'')+(visibleIds.has(r.id)?'':' · 未上线')))
+ fields.append(l)
+ }
+ for(const id of ids)if(!routes.some(r=>r.id===id)){
+ fields.append(btn('移除失效关联 '+id,e=>{ids.delete(id);s.serviceIds=[...ids];update();e.target.remove()}))
+ }
+ field('prompt','执行要求','area')
+ card.append(summary,fields);list.append(card)
+ }
+ $('findSkill').oninput=e=>{for(const d of list.children)d.hidden=!d.firstChild.textContent.toLowerCase().includes(e.target.value.toLowerCase())}
+ $('saveSkills').onclick=e=>run(e.target,'deskStatus',async()=>{
+ await api('edit-skills','PUT',{rev:data.rev,skills})
+ $('skillDesk').close();await cutPage();msg('notice','Skill 与关联已保存。')
+ })
+ openDialog('skillDesk');$('skillDesk').querySelector('.scroll').scrollTop=0
+}
+const recentTests=new Map()
+function testRow(select,choices){
+ const area=el('div'),out=el('small'),button=btn('测试连接',async()=>{
+ const {baseUrl}=choices[select.value]
+ button.disabled=true;out.textContent='正在连接…'
+ let message
+ try{
+ const {status,ms}=await api('connection-test','POST',{baseUrl})
+ message=(status===200?'目录可达':[401,403].includes(status)?'可达 · 需鉴权':status===404?'目录不存在':'目录异常')+' · HTTP '+status+' · '+ms+' ms'
+ }catch(e){message=e.message}
+ recentTests.set(baseUrl,new Date().toLocaleTimeString()+' '+message)
+ button.disabled=false;area.refresh()
+ })
+ out.setAttribute('role','status')
+ area.append(button,out)
+ area.refresh=()=>{
+ const r=choices[select.value]
+ button.disabled=!r
+ out.textContent=r?(recentTests.get(r.baseUrl)||'目录未测试'):'请先选择 API'
+ }
+ return area
+}
 async function cutPage(){
  $('title').textContent='花花剪辑 API'
  $('new').hidden=false;$('all').hidden=true
- $('intro').textContent='选择匹配的 API 后点击配置并保存，或直接新增独立服务。粗剪使用剧本规划、画面识别和语音识别，配音单独配置。'
+ $('intro').textContent='选择渠道模型，保存 API 后关联 Skill。测试仅访问模型目录，不带密钥、不验证推理、不扣费。'
  const box=$('list')
  box.replaceChildren(el('p','正在读取剪辑服务…'))
- const [data,res]=await Promise.all([api('routes'),fetch('/api/v1/cut/ai/catalog',{cache:'no-store',redirect:'error'})])
+ const [data,skills,res]=await Promise.all([api('routes'),api('edit-skills'),fetch('/api/v1/cut/ai/catalog',{cache:'no-store',redirect:'error'})])
  if(!res.ok)throw Error('无法加载剪辑目录')
  const catalog=await res.json()
  routeData=data
  visibleIds=new Set(catalog.capabilities.flatMap(c=>c.services.map(s=>s.id)))
  const bar=el('div',null,'bar')
- bar.append(btn('管理渠道与密钥',()=>location.assign(location.pathname+'?view=channels')),btn('刷新',e=>run(e.target,'notice',load)),el('small','已上线 '+visibleIds.size+' 条 · 服务 '+data.routes.length+' 条'))
+ const channels=el('select')
+ channels.style.width='auto';channels.add(new Option('编辑渠道与密钥',''))
+ for(const c of rows)channels.add(new Option(c.name,c.id))
+ channels.onchange=()=>{if(channels.value)edit(rows.find(c=>c.id===channels.value));channels.value=''}
+ bar.append(channels,btn('全部 Skill · '+skills.skills.length,()=>skillDesk(skills)),btn('刷新',e=>run(e.target,'notice',load)),el('small','已上线 '+visibleIds.size+' 条 · 服务 '+data.routes.length+' 条'))
  box.replaceChildren(bar)
  const specs=[
  ['copywrite','粗剪 · 剧本规划','文本或 JSON · 分镜、选镜与剪辑计划'],
@@ -553,7 +643,7 @@ async function cutPage(){
  choice(c.name+' · '+m.id,{channelId:c.id,model:m.id,name:m.displayName||name,capability:ability,mode,baseUrl:c.baseUrl,price:Number((m.basePrice*m.multiplier).toFixed(6)),default:true})
  }
  if(!current)select.insertBefore(new Option('请选择匹配的 API',''),select.firstChild)
- select.value=current?String(choices.indexOf(current)):''
+ select.value=current?String(choices.indexOf(current)):choices.length===1?'0':''
  const configure=btn('配置',()=>open(choices[select.value]),'primary')
  function open(r){
  editRoute(r||{name,capability:ability,mode,default:true,price:1})
@@ -562,15 +652,24 @@ async function cutPage(){
  $('routeType').disabled=true
  if(mode)$('routeMode').disabled=true
  }
+ const link=btn('关联 Skill',()=>skillDesk(skills,choices[select.value])),names=el('small'),links=el('div'),test=testRow(select,choices)
+ links.append(link,names)
  select.onchange=()=>{
  const r=choices[select.value],c=rows.find(x=>x.id===r?.channelId)
+ test.refresh()
+ const related=skills.skills.filter(s=>r?.id&&s.serviceIds?.includes(r.id))
+ link.disabled=!r?.id
+ link.textContent='关联 Skill · '+related.length
+ names.textContent=r?.id?related.map(s=>s.name).join('、')||'暂无关联':'先保存 API'
+ title.lastChild.textContent=r?(visibleIds.has(r.id)?'已上线':!r.id?'待保存':r.hasKey?'已配置 · 未上线':'缺密钥'):'未配置'
+ title.lastChild.className='pill'+(visibleIds.has(r?.id)?' ready':'')
  configure.disabled=!r
  configure.textContent=r?.id?(r.default?'编辑':'选择 / 编辑'):'配置'
  hint.textContent=r?[c?.name||'独立服务',r.baseUrl,(r.id?r.hasKey:c?.hasKey)?'已存密钥':'未填密钥',r.price+' 积分/'+routeTypes[ability][1]].join(' · '):'可从渠道选择，或直接新增独立 API'
  }
  select.onchange()
  pick.append(select,hint);actions.append(configure,btn('＋ 新增',()=>open()))
- line.append(info,pick,actions);box.append(line)
+ pick.append(actions);line.append(info,pick,links,test);box.append(line)
  }
  box.append(el('p','本机音效库、洛雪音乐无需配置付费 API。生成视频模型不能用于粗剪或配音。'))
 }

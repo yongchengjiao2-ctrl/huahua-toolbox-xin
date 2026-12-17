@@ -197,3 +197,30 @@ func (g *Gateway) testChannel(w http.ResponseWriter, r *http.Request, id string,
 	}
 	writeJSON(w, 200, result)
 }
+
+// Only probe fixed public model directories. Never send keys or follow redirects.
+func testModelEndpoint(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		BaseURL string `json:"baseUrl"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in) != nil {
+		apiError(w, 400, "invalid", "请检查服务地址")
+		return
+	}
+	switch in.BaseURL {
+	case "https://a6api.vip/v1", "https://api.a6api.vip/v1", "https://ark.cn-beijing.volces.com/api/v3", "https://api.openai.com/v1":
+	default:
+		apiError(w, 400, "unsupported", "该自定义地址暂不支持在线检测，未发送请求")
+		return
+	}
+	client := http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, in.BaseURL+"/models", nil)
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		apiError(w, 502, "offline", "无法连接模型目录，请检查地址或稍后重试")
+		return
+	}
+	resp.Body.Close()
+	writeJSON(w, 200, map[string]any{"status": resp.StatusCode, "ms": time.Since(start).Milliseconds()})
+}
