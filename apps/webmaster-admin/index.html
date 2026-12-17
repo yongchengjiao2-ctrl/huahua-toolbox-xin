@@ -61,7 +61,7 @@
         </section>
         <section class="nav-section"><h2 class="nav-caption">用户与会员</h2>
           <button type="button" class="nav-item" data-tab="users"><span class="nav-lbl">用户</span></button>
-          <button type="button" class="nav-item" data-tab="plans"><span class="nav-lbl">会员档位</span></button>
+          <button type="button" class="nav-item" data-tab="plans"><span class="nav-lbl">会员与充值</span><span class="nav-pill urgent hidden" id="badge-reviews">0</span></button>
         </section>
         <section class="nav-section"><h2 class="nav-caption">财务与积分</h2>
           <button type="button" class="nav-item" data-tab="payments"><span class="nav-lbl">收款渠道</span></button>
@@ -234,6 +234,17 @@
 
         <!-- 会员档位 -->
         <section class="tab-pane" data-pane="plans">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 id="reviewTitle">待核实充值</h2>
+              <div class="toolbar-row">
+                <button class="btn btn-ghost btn-sm" type="button" id="refreshReviews">刷新待办</button>
+                <button class="btn btn-primary btn-sm" type="button" id="directRecharge" disabled>主动代充</button>
+              </div>
+            </div>
+            <div id="reviewQueue"></div>
+            <details><summary>最近处理记录</summary><div id="recentReviews"></div></details>
+          </div>
           <div class="tier-grid" id="tierGrid"></div>
           <div class="panel">
             <div class="panel-head">

@@ -3206,6 +3206,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	clientVersionSink = webmasterSvc
 	registerAdminEvents(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, yingceTasks)
 	registerUserWorkspace(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, yingceTasks)
+	registerManualReviews(mux, authSvc, memberEngine)
 	registerWebmasterUserBoard(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, webmasterSvc, portalSvc.Store())
 	webmasterSvc.RegisterRoutes(mux, webmaster.RouteOptions{
 		Mode:         mode,

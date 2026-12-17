@@ -236,14 +236,14 @@ func (e *Engine) reconcileLocked(u *UserMembershipState) LedgerReport {
 	trades := map[trade]int{}
 	for _, o := range d.Orders {
 		if o != nil && credited(o) && o.ProviderTradeNo != "" {
-			trades[trade{o.Provider, o.ProviderTradeNo}]++
+			trades[trade{receiptChannel(o), strings.TrimSpace(o.ProviderTradeNo)}]++
 		}
 	}
 	for id, o := range d.Orders {
 		if o == nil || o.UserID != u.UserID || !credited(o) {
 			continue
 		}
-		if trades[trade{o.Provider, o.ProviderTradeNo}] > 1 {
+		if trades[trade{receiptChannel(o), strings.TrimSpace(o.ProviderTradeNo)}] > 1 {
 			issue("duplicate_trade", id)
 			continue
 		}

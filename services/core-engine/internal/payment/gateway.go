@@ -460,7 +460,14 @@ func (g *Gateway) HandleCallback(ctx context.Context, providerID string, headers
 		return desc.FailureResponse, rec, errors.New(errMsg)
 	}
 
-	if g.isEventProcessed(providerID, verified.EventID) || ord.Status == "credited" {
+	if g.isEventProcessed(providerID, verified.EventID) && ord.Status != "credited" {
+		// A concurrent callback may have completed since the initial order lookup.
+		ord, _ = g.memberEngine.GetOrder(ord.ID)
+		if ord == nil || ord.Status != "credited" {
+			return desc.FailureResponse, nil, errors.New("回调事件与订单不匹配")
+		}
+	}
+	if ord.Status == "credited" {
 		if g.scanTasks != nil {
 			g.scanTasks.Update(ord.ID, func(t *ScanTask) {
 				t.Status = ScanStatusCredited

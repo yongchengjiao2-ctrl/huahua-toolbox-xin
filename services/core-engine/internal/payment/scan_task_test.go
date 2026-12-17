@@ -295,7 +295,7 @@ func TestFiveChannelsScanTasksActiveQuerySyncAndIdempotency(t *testing.T) {
 			platNo := ""
 			if isPaid(orderNo) {
 				st = "1"
-				platNo = "ZFSYNCPLAT01"
+				platNo = "ZFSYNC-" + orderNo // Each paid order has its own upstream receipt.
 			}
 			out, _ := json.Marshal(map[string]any{
 				"success": true,

@@ -9,18 +9,20 @@ import (
 )
 
 const (
-	Self   = "/api/v1/webmaster/access"
-	Roles  = "/api/v1/webmaster/roles"
-	Audit  = "/api/v1/webmaster/audit"
-	Export = Audit + "/export"
+	ManualReviews = "/api/v1/webmaster/recharge/reviews"
+	Self          = "/api/v1/webmaster/access"
+	Roles         = "/api/v1/webmaster/roles"
+	Audit         = "/api/v1/webmaster/audit"
+	Export        = Audit + "/export"
 )
 
 type rule struct{ roles, methods string }
 
 // Exact paths only. No delegation through prefixes, action names or client role claims.
 var rules = map[string]rule{
-	Self:  {"finance support ai content release", "GET"},
-	Roles: {"", "GET PUT"}, Audit: {"", "GET"}, Export: {"", "GET"},
+	ManualReviews: {"finance", "GET POST"},
+	Self:          {"finance support ai content release", "GET"},
+	Roles:         {"", "GET PUT"}, Audit: {"", "GET"}, Export: {"", "GET"},
 	"/api/v1/webmaster/events":                {"support finance", "GET"},
 	"/api/v1/webmaster/users/workspace":       {"support finance", "GET"},
 	"/api/v1/webmaster/users/board":           {"support finance", "GET"},
@@ -107,5 +109,12 @@ func RevisionDiff(r *http.Request, old, next int64) {
 func StateDiff(r *http.Request, state string) {
 	if s := scoped(r); s != nil && contains("draft published inactive active open waiting_admin replied resolved", state) {
 		s.diff = Diff{After: state, Redacted: true}
+	}
+}
+
+// ReceiptDiff omits the bank reference, contact, and free-text rejection reason.
+func ReceiptDiff(r *http.Request, target, order, status string, fen, points int64) {
+	if s := scoped(r); s != nil {
+		s.diff = Diff{TargetID: target, OrderID: order, After: status, ReceivedFen: fen, Points: points, Redacted: true}
 	}
 }

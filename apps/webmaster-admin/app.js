@@ -221,7 +221,7 @@
     skills: { title: '剪辑 Skill' },
     overview: { title: '总览' },
     users: { title: '用户' },
-    plans: { title: '会员档位' },
+    plans: { title: '会员与充值' },
     entitlements:{title:'工具收费设置'},
     support: { title: '用户沟通' },
     bugs: { title: 'Bug 反馈' },
@@ -458,7 +458,8 @@
 
   async function loadDashboard() {
     if (state.role !== 'super') return;
-    const res = await api('/api/v1/webmaster/dashboard');
+    const [res, count] = await Promise.all([api('/api/v1/webmaster/dashboard'), api(reviewPath + '?count=1').catch(() => null)]);
+    if (count) setBadge('badge-reviews', count.pending);
     const d = res.dashboard;
     state.dashboard = d;
     if (res.contactProfile) {
@@ -1517,6 +1518,103 @@
       renderEntitlementRules();
     }catch(e){toast(e.message);}
   }
+  const reviewPath = '/api/v1/webmaster/recharge/reviews';
+  const receiptNames = { wechat_native: '微信支付', alipay: '支付宝', bank_transfer: '银行转账' };
+  let reviewData;
+  const reviewUser = id => {
+    const u = (state.userBoard || []).find(x => x.id === id);
+    return u ? (u.displayName || u.username) + ' · ' + u.username + ' · ' + id : id;
+  };
+
+  async function loadReviews() {
+    const data = await api(reviewPath);
+    reviewData = data;
+    setBadge('badge-reviews', data.pending);
+    $('#reviewTitle').textContent = '待核实充值 · ' + data.pending;
+    const table = (items, done) => !items.length ? '<p class="muted">暂无记录</p>' :
+      `<div class="table-wrap"><table class="tbl-compact"><thead><tr><th>账户及订单号</th><th>套餐</th><th>应收</th><th>申报时间</th><th>${done ? '处理结果' : '操作'}</th></tr></thead>
+      <tbody>${items.map(({order:o, review:r}) => `<tr>
+        <td>${esc(reviewUser(o.userId))}<br><small>${esc(o.merchantOrderNo)}</small></td>
+        <td>${esc(o.productName)} · ${o.grantMicros / 1000000} 积分</td><td>¥${(o.amountFen/100).toFixed(2)}</td>
+        <td>${o.reportedAt ? esc(fmtShort(o.reportedAt)) : '主动代充'}</td>
+        <td>${r ? `${r.action === 'reject' ? '驳回 · ' + esc(r.reason) :
+          esc(receiptNames[r.channel]) + ' 实收 ¥' + (r.receivedFen/100).toFixed(2) + ' · ' + esc(r.tradeNo) + ' · ' + esc(fmtShort(r.receivedAt))}
+          <br>经办人 ${esc(reviewUser(r.actorId))} · ${esc(fmtShort(r.reviewedAt))}` :
+          `<button type="button" class="btn btn-primary btn-sm" data-review="${esc(o.id)}">核实订单</button>`}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#reviewQueue').innerHTML = table(data.items.filter(x => !x.review), false);
+    $('#recentReviews').innerHTML = table(data.items.filter(x => x.review).slice(0, 20), true);
+  }
+
+  function openReview(o) {
+    if (!reviewData) return;
+    const products = state.billingProducts.filter(p => p.enabled);
+    const body = $('#cfgModalBody');
+    const option = (value, label) => `<option value="${esc(value)}">${esc(label)}</option>`;
+    body.innerHTML = (o ? `<p>${esc(reviewUser(o.userId))}</p><p>${esc(o.merchantOrderNo)} · ${esc(o.productName)}</p>
+      <p>应收 <b>¥${(o.amountFen / 100).toFixed(2)}</b> · 基础 ${(o.grantMicros - (o.giftMicros || 0))/1000000} 积分 · 赠送 ${(o.giftMicros || 0)/1000000} 积分</p>
+      <label class="field">处理方式<select id="reviewAction" class="input"><option value="confirm">确认收款</option><option value="reject">驳回申报</option></select></label>
+      <label class="field hidden" id="rejectField" hidden>驳回原因（用户可见）<input class="input" id="rejectReason" maxlength="200"></label>` :
+      `<label class="field">代充账户<select class="input" id="directAccount"><option value="">请选择账户</option>
+        ${state.userBoard.map(u => option(u.id, reviewUser(u.id))).join('')}</select></label>
+       <label class="field">充值套餐<select class="input" id="directProduct"><option value="">请选择套餐</option>
+        ${products.map(p => option(p.id, p.name + ' · ¥' + (p.amountFen / 100).toFixed(2) + ' · ' + p.points + ' + ' + p.bonusPoints + ' 积分')).join('')}</select></label>`) +
+      `<div id="receiptFields">
+        <label class="field">实际收款方式<select class="input" id="receiptChannel"><option value="">请选择</option>${Object.entries(receiptNames).map(([k,v]) => option(k,v)).join('')}</select></label>
+        <label class="field">外部流水号<input id="receiptTrade" class="input" maxlength="128" autocomplete="off"></label>
+        <label class="field">实收金额（元）<input id="receiptAmount" class="input" inputmode="decimal" placeholder="按收款记录填写"></label>
+        <label class="field">实际到账时间（本地时间）<input class="input" type="datetime-local" id="receiptTime" step="1"></label>
+        <label class="check-pill"><input type="checkbox" id="receiptChecked">已核对收款账户明细，确认到账</label>
+      </div>`;
+    if (o) {
+      const toggle = () => {
+        const reject = $('#reviewAction').value === 'reject';
+        $('#rejectField').classList.toggle('hidden', !reject);
+        $('#rejectField').hidden = !reject;
+        $('#receiptFields').hidden = reject;
+        $('#cfgModalSave').textContent = reject ? '确认驳回' : '确认入账';
+      };
+      $('#reviewAction').onchange = toggle;
+    }
+    showDrawer(o ? '核实充值订单' : '主动代充', '经办人 ' + reviewData.actorName + ' · 请以实际收款记录为准，截图不能作为到账依据。', '确认入账', async () => {
+      const save = $('#cfgModalSave');
+      const action = o ? $('#reviewAction').value : 'direct';
+      const json = o ? { action, orderId:o.id } : { action, userId:$('#directAccount').value, productId:$('#directProduct').value };
+      if (action === 'reject') {
+        json.reason = $('#rejectReason').value.trim();
+        if (!json.reason) return toast('请填写驳回原因');
+      } else {
+        const amount = $('#receiptAmount').value.trim();
+        const date = new Date($('#receiptTime').value);
+        const expected = o ? o.amountFen : products.find(p => p.id === json.productId)?.amountFen;
+        if (!o && (!json.userId || !expected)) return toast('请选择账户和套餐');
+        if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(amount)) return toast('请填写实收金额，最多两位小数');
+        const [yuan, fen = ''] = amount.split('.');
+        json.receivedFen = Number(yuan)*100 + Number(fen.padEnd(2,'0'));
+        if (json.receivedFen !== expected) return toast('实收与订单金额不一致');
+        json.channel = $('#receiptChannel').value;
+        json.tradeNo = $('#receiptTrade').value.trim();
+        if (!json.channel || !json.tradeNo || !Number.isFinite(date.getTime()) || !$('#receiptChecked').checked) return toast('请核对收款方式、流水号、时间并确认到账');
+        json.receivedAt = date.toISOString();
+      }
+      save.disabled = true;
+      try {
+        const result = await api(reviewPath, {json});
+        save.disabled = false;
+        closeCfgModal();
+        toast(result.replay ? '此前已处理，未重复入账' : action === 'reject' ? '已驳回' : '已入账 · ' + result.order.merchantOrderNo);
+        await Promise.all([loadReviews(), loadUserBoard(true).then(renderTierBoard), loadDashboard()]);
+      } catch (e) { toast(e.message); }
+      finally { save.disabled = false; }
+    });
+  }
+  $('#reviewQueue').onclick = e => {
+    const id = e.target.closest('[data-review]')?.dataset.review;
+    const item = reviewData?.items.find(x => x.order.id === id);
+    if (item) openReview(item.order);
+  };
+  $('#directRecharge').onclick = () => openReview(null);
+  $('#refreshReviews').onclick = () => loadReviews().catch(e => toast(e.message));
+
   async function loadPlans() {
     try {
       const [, catRes] = await Promise.all([
@@ -1533,6 +1631,8 @@
       state.billingProducts = catRes.products || [];
       renderBillingCatalog();
       renderTierBoard();
+      $('#directRecharge').disabled = !settings.manualEnabled;
+      await loadReviews();
 
 
     } catch (e) {

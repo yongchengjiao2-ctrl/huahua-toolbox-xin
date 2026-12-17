@@ -148,9 +148,11 @@ func TestHH07ReceiptScope(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err = e.ConfirmPaymentCallback(o.ID, "same-number"); err != nil {
+		if _, _, err = e.ConfirmPaymentCallback(o.ID, "same-number-"+id); err != nil {
 			t.Fatal(err)
 		}
+		// Legacy snapshots could contain duplicate receipts before HH-10.
+		e.data.Orders[o.ID].ProviderTradeNo = "same-number"
 	}
 	_, paid := e.AdminBoardSnapshot()
 	if paid["sandbox"] != 0 {

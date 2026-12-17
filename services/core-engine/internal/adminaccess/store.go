@@ -13,13 +13,15 @@ import (
 
 // Diff is an allowlist. Never store raw request/response bodies or error text.
 type Diff struct {
-	TargetID string `json:"targetId,omitempty"`
-	Before   string `json:"before,omitempty"`
-	After    string `json:"after,omitempty"`
-	Points   int64  `json:"pointsDelta,omitempty"`
-	BonusFen int64  `json:"bonusFenDelta,omitempty"`
-	Month    bool   `json:"monthGranted,omitempty"`
-	Redacted bool   `json:"redacted,omitempty"`
+	OrderID     string `json:"orderId,omitempty"`
+	ReceivedFen int64  `json:"receivedFen,omitempty"`
+	TargetID    string `json:"targetId,omitempty"`
+	Before      string `json:"before,omitempty"`
+	After       string `json:"after,omitempty"`
+	Points      int64  `json:"pointsDelta,omitempty"`
+	BonusFen    int64  `json:"bonusFenDelta,omitempty"`
+	Month       bool   `json:"monthGranted,omitempty"`
+	Redacted    bool   `json:"redacted,omitempty"`
 }
 
 type Entry struct {

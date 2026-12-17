@@ -717,7 +717,7 @@ func (g *Gateway) SyncOrder(ctx context.Context, orderID string) (*membership.Re
 			return ord, task, amtErr
 		}
 
-		tradeNo := FirstNonEmpty(res.ProviderTradeNo, "QUERY-"+ord.MerchantOrderNo)
+		tradeNo := strings.TrimSpace(res.ProviderTradeNo)
 		updatedOrd, _, cErr := g.memberEngine.ConfirmPaymentCallback(ord.ID, tradeNo)
 		if cErr != nil {
 			if updated, ok2 := g.scanTasks.Update(ord.ID, func(t *ScanTask) {

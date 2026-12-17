@@ -328,7 +328,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
       width: 260,
       render: (o) =>
         o.provider === "manual" ? (
-          <div><div>管理员联系方式　{o.adminContact}</div>{manualActions(o)}</div>
+          <div>{o.rejectionReason && <div>驳回原因　{o.rejectionReason}</div>}<div>管理员联系方式　{o.adminContact}</div>{manualActions(o)}</div>
         ) : o.status === "pending" && readyChannels.some(c => c.id === o.provider) ? (
           <div className="hh-row-wrap hh-gap-1">
             <Button size="sm" icon={<QrCode />} onClick={() => openOrderById(o.id)}>

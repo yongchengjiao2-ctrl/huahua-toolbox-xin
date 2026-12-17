@@ -404,6 +404,7 @@ export function discountLabel(bps: number | null | undefined): string {
 
 export const ORDER_STATUS: Record<string, { label: string; tone: "success" | "warning" | "danger" | "neutral" }> = {
   pending_review: { label: "待核实", tone: "warning" },
+  rejected: { label: "已驳回", tone: "danger" },
   cancelled: { label: "已取消", tone: "neutral" },
   pending: { label: "待支付", tone: "warning" },
   credited: { label: "已到账", tone: "success" },

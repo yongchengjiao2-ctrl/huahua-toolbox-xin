@@ -1586,6 +1586,7 @@ func mergeOrderView(live *membership.RechargeOrder, meta *PortalOrderMeta) *Port
 	}
 	if live != nil {
 		out.AdminContact = live.AdminContact
+		out.RejectionReason = live.RejectionReason
 		out.ReportedAt = live.ReportedAt
 		out.CancelledAt = live.CancelledAt
 		out.OrderID = live.ID

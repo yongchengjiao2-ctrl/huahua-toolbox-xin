@@ -185,6 +185,8 @@ type BillingReservation struct {
 }
 
 type RechargeOrder struct {
+	ReceiptChannel        string        `json:"receiptChannel,omitempty"`
+	RejectionReason       string        `json:"rejectionReason,omitempty"`
 	RequestID             string        `json:"requestId,omitempty"`
 	ReportedAt            *time.Time    `json:"reportedAt,omitempty"`
 	CancelledAt           *time.Time    `json:"cancelledAt,omitempty"`
@@ -228,6 +230,7 @@ type RedeemCard struct {
 }
 
 type persistentSnapshot struct {
+	ManualReviews          map[string]ManualReview         `json:"manualReviews,omitempty"`
 	Cutover                *LedgerCutover                  `json:"ledgerCutover,omitempty"`
 	Users                  map[string]*UserMembershipState `json:"users"`
 	Teams                  map[string]*TeamGroup           `json:"teams,omitempty"`
@@ -653,6 +656,19 @@ func (e *Engine) createOrder(userID, productID, provider, clientChannel, targetT
 		targetTeamName = team.Name
 	}
 
+	order, err := e.buildOrderLocked(userID, prod, provider, clientChannel, cleanTeamID, targetTeamName, requestID, contact)
+	if err != nil {
+		return nil, err
+	}
+	e.data.Orders[order.ID] = order
+	if err := e.saveLocked(); err != nil {
+		delete(e.data.Orders, order.ID)
+		return nil, err
+	}
+	return cloneOrder(order), nil
+}
+
+func (e *Engine) buildOrderLocked(userID string, prod TopupProduct, provider, clientChannel, cleanTeamID, targetTeamName, requestID, contact string) (*RechargeOrder, error) {
 	orderNo := fmt.Sprintf("HH%s%s", time.Now().Format("20060102150405"), strings.ToUpper(newID("")[:6]))
 	totalPoints := prod.Points + prod.BonusPoints
 	prodDisplayName := prod.Name
@@ -677,7 +693,7 @@ func (e *Engine) createOrder(userID, productID, provider, clientChannel, targetT
 		GrantMicros:     totalPoints * MicrocreditScale,
 		PlanID:          prod.PlanID,
 		Status:          "pending",
-		CreatedAt:       time.Now(),
+		CreatedAt:       e.now(),
 	}
 	// Only a successful gateway checkout can supply a payment URL.
 	if provider == ManualProvider {
@@ -693,12 +709,7 @@ func (e *Engine) createOrder(userID, productID, provider, clientChannel, targetT
 	if e.data.Orders[order.ID] != nil {
 		return nil, errors.New("订单编号冲突，请重试")
 	}
-	e.data.Orders[order.ID] = order
-	if err := e.saveLocked(); err != nil {
-		delete(e.data.Orders, order.ID)
-		return nil, err
-	}
-	return cloneOrder(order), nil
+	return order, nil
 }
 
 // EnsureUserAccount initializes a newly registered account with welcome experience credits & bonus amount if not yet present.
@@ -901,19 +912,69 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 	if order.Provider == ManualProvider {
 		return nil, nil, errors.New("人工充值需管理员核实")
 	}
-	u := e.getOrCreateUserLocked(order.UserID)
+	providerTradeNo = strings.TrimSpace(providerTradeNo)
 	if order.Status == "credited" {
 		// Idempotent replay safety: never double-credit!
-		return cloneOrder(order), cloneUser(u), nil
+		return cloneOrder(order), cloneUser(e.data.Users[order.UserID]), nil
 	}
 	if order.Status != "pending" {
 		return nil, nil, fmt.Errorf("订单当前状态不可入账: %s", order.Status)
 	}
 
-	now := e.now()
+	return e.creditLocked(cloneOrder(order), providerTradeNo, &postNotify)
+}
+
+// creditLocked is shared by verified gateway payments and manual reviews.
+// Stage account changes and publish the observer only after the snapshot is durable.
+func (e *Engine) creditLocked(order *RechargeOrder, providerTradeNo string, postNotify *func()) (_ *RechargeOrder, _ *UserMembershipState, err error) {
 	if providerTradeNo == "" {
-		providerTradeNo = "TRD-" + strings.ToUpper(newID("")[:10])
+		return nil, nil, errors.New("缺少外部流水号")
 	}
+	if e.tradeOwnerLocked(receiptChannel(order), providerTradeNo) != nil {
+		return nil, nil, errors.New("此渠道流水号已入账")
+	}
+	oldOrder, oldUser, oldTeam := e.data.Orders[order.ID], e.data.Users[order.UserID], e.data.Teams[order.TargetTeamID]
+	ledgerLen, teamLen := len(e.data.Ledgers), len(e.data.TeamLedgers)
+	if order.TargetTeamID != "" {
+		if oldTeam == nil {
+			return nil, nil, errors.New("充值小组不存在")
+		}
+		team := *oldTeam
+		team.Lots = make([]*CreditLot, len(oldTeam.Lots))
+		for i, l := range oldTeam.Lots {
+			if l != nil {
+				lot := *l
+				team.Lots[i] = &lot
+			}
+		}
+		e.data.Teams[order.TargetTeamID] = &team
+	}
+	if oldUser != nil {
+		e.data.Users[order.UserID] = cloneUser(oldUser)
+	}
+	e.data.Orders[order.ID] = order
+	defer func() {
+		if err == nil {
+			return
+		}
+		if oldOrder == nil {
+			delete(e.data.Orders, order.ID)
+		} else {
+			e.data.Orders[order.ID] = oldOrder
+		}
+		if oldUser == nil {
+			delete(e.data.Users, order.UserID)
+		} else {
+			e.data.Users[order.UserID] = oldUser
+		}
+		if oldTeam != nil {
+			e.data.Teams[order.TargetTeamID] = oldTeam
+		}
+		e.data.Ledgers = e.data.Ledgers[:ledgerLen]
+		e.data.TeamLedgers = e.data.TeamLedgers[:teamLen]
+	}()
+	u := e.getOrCreateUserLocked(order.UserID)
+	now := e.now()
 	order.Status = "credited"
 	order.ProviderTradeNo = providerTradeNo
 	order.CreditedAt = &now
@@ -971,7 +1032,9 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 			e.data.Ledgers[len(e.data.Ledgers)-1].attachReceipt(order)
 			u.Version++
 			u.UpdatedAt = now
-			_ = e.saveLocked()
+			if err := e.saveLocked(); err != nil {
+				return nil, nil, err
+			}
 			if obs := e.spendObserver; obs != nil {
 				ev := SpendEvent{
 					UserID:             order.UserID,
@@ -984,7 +1047,7 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 					Note:               note,
 					OccurredAt:         now,
 				}
-				postNotify = func() { obs(ev) }
+				*postNotify = func() { obs(ev) }
 			}
 			return cloneOrder(order), cloneUser(u), nil
 		}
@@ -1042,7 +1105,7 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 			u.GiftBalanceFen += order.BonusFen
 		}
 		e.recomputeBalancesLocked(u)
-		note := fmt.Sprintf("充值【%s】到账 %d 永久积分", order.ProductName, order.GrantMicros/MicrocreditScale)
+		note := fmt.Sprintf("充值【%s】到账 %d 积分", order.ProductName, order.GrantMicros/MicrocreditScale)
 		if order.BonusFen > 0 {
 			note += fmt.Sprintf(" + 赠金 ¥%.2f", float64(order.BonusFen)/100.0)
 		}
@@ -1052,7 +1115,9 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 
 	u.Version++
 	u.UpdatedAt = now
-	_ = e.saveLocked()
+	if err := e.saveLocked(); err != nil {
+		return nil, nil, err
+	}
 	if obs := e.spendObserver; obs != nil {
 		ev := SpendEvent{
 			UserID:             order.UserID,
@@ -1065,7 +1130,7 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 			Note:               fmt.Sprintf("充值到账【%s】¥%.2f", order.ProductName, float64(order.AmountFen)/100.0),
 			OccurredAt:         now,
 		}
-		postNotify = func() { obs(ev) }
+		*postNotify = func() { obs(ev) }
 	}
 	return cloneOrder(order), cloneUser(u), nil
 }

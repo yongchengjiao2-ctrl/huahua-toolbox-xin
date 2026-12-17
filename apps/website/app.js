@@ -1670,7 +1670,7 @@
             </div>
           </div>`;
       } else if (atab === 'orders') {
-        const stLabel = s => ({ pending_review: '待核实', cancelled: '已取消', paid: '✓ 已支付', credited: '✓ 已入账', pending: '⏳ 待支付', expired: '已过期', closed: '已关闭' }[s] || s || '处理中');
+        const stLabel = s => ({ rejected: '已驳回', pending_review: '待核实', cancelled: '已取消', paid: '✓ 已支付', credited: '✓ 已入账', pending: '⏳ 待支付', expired: '已过期', closed: '已关闭' }[s] || s || '处理中');
         const chTag = ch => ch === 'web'
           ? '<span class="ch-pill web">🌐 网页</span>'
           : (ch === 'desktop_app' ? '<span class="ch-pill app">🖥 App</span>' : '<span class="ch-pill sys">🎁 系统</span>');
@@ -1725,7 +1725,7 @@
                   const bfTag = Number(o.bonusFen || 0) > 0 ? `<span class="pack-gift">+赠 ¥${esc(fmtYuan(o.bonusFen))}</span>` : '';
                   return `<div class="acc-item">
                     <div style="min-width:0"><b>${chTag(o.clientChannel)}${esc(o.productName || o.productId || '充值订单')}${bfTag}</b><small>${esc(o.merchantOrderNo || o.orderNo || '')} · ${esc(o.channel === 'manual' ? '人工充值' : o.provider || o.channel || '')}</small>
-                    ${o.channel === 'manual' ? `<small>管理员联系方式　${esc(o.adminContact)}</small>${manualButtons(o)}` : ''}</div>
+                    ${o.channel === 'manual' ? `<small>管理员联系方式　${esc(o.adminContact)}</small>${o.rejectionReason ? `<small>驳回原因　${esc(o.rejectionReason)}</small>` : ""}${manualButtons(o)}` : ''}</div>
                     <div class="acc-item-r"><b>¥${(Number(o.amountCents || 0) / 100).toFixed(2)}</b><small style="color:${o.status === 'paid' || o.status === 'credited' ? 'var(--free)' : 'var(--muted)'}">${esc(stLabel(o.status))}</small></div>
                   </div>`;
                 }).join('')}</div>`
@@ -2063,7 +2063,7 @@
     let qrBlock = '';
     if (co.pay === 'manual' && live && manualReady()) {
       const o = co.liveOrder;
-      const status = {pending:'待付款',pending_review:'待核实',cancelled:'已取消',credited:'已到账'};
+      const status = {pending:'待付款',rejected:'已驳回',pending_review:'待核实',cancelled:'已取消',credited:'已到账'};
       qrBlock = o ? `<div class="co-qr-info">
         <b>${esc(o.productName)} · 实付 ¥${(o.amountFen / 100).toFixed(2)}</b>
         <p>订单号 ${esc(o.merchantOrderNo)} · ${esc(status[o.status] || o.status)}</p>
