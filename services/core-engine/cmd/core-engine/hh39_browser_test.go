@@ -12,7 +12,9 @@ import (
 )
 
 func TestHH39Browser(t *testing.T) {
-	if os.Getenv("HH39_BROWSER") != "1" {
+	// The shared HH35 browser suite clears task-specific variables before setting its original toggles.
+	runSuite := os.Getenv("HH35_RUN") == "1" && os.Getenv("HH34_BROWSER") == "1"
+	if os.Getenv("HH39_BROWSER") != "1" && !runSuite {
 		t.Skip("use testdata/hh39/run.ps1 for isolated Chromium integration")
 	}
 	t.Setenv("HUAHUA_MASTER_KEY", "")

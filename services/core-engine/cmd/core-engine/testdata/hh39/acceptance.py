@@ -114,11 +114,20 @@ def plans():
     layout("plans", True)
 
 
+def readback(field, value):
+    stage = "restart" if phase == "restart" else ("reload" if writing else "fresh-login")
+    record(f"{width} {stage} {field}={value}")
+
+
 def feature():
     click_menu("features")
     edit = page.locator('[data-edit-feature="cut.tts"]')
     edit.click()
     if writing:
+        original = page.input_value("#draftName")
+        assert original.strip() and original != RENAME
+        record(f"{width} before cut.tts={original}")
+        layout("feature-before", True)
         page.fill("#draftName", RENAME)
         save("#featureSave", "/api/v1/webmaster/features")
         expect(page.locator("#featureMessage")).to_contain_text("已保存")
@@ -130,6 +139,7 @@ def feature():
         click_menu("features")
         edit.click()
     expect(page.locator("#draftName")).to_have_value(RENAME)
+    readback("cut.tts", page.input_value("#draftName"))
     layout("feature", True)
     page.click("#featureClose")
     layout("features")
@@ -139,7 +149,11 @@ def skill():
     click_menu("skills")
     expect(page.locator("#esRows article").first).to_be_visible()
     if writing:
+        expect(page.locator("#esRows article").filter(has_text=SKILL)).to_have_count(0)
         page.click("#esAdd")
+        expect(page.locator("#esPrompt")).to_have_value("")
+        record(f"{width} before Skill={SKILL} count=0 prompt=empty")
+        layout("skill-before", True)
         page.fill("#esName", SKILL)
         page.fill("#esPrompt", PROMPT)
         page.uncheck("#esEnabled")
@@ -147,10 +161,14 @@ def skill():
         expect(page.locator("#esStatus")).to_contain_text("已保存")
         page.reload()
     row = page.locator("#esRows article").filter(has_text=SKILL)
+    expect(row).to_have_count(1)
     row.get_by_role("button", name="编辑", exact=True).click()
+    expect(page.locator("#esName")).to_have_value(SKILL)
+    expect(page.locator("#esEnabled")).not_to_be_checked()
     expect(page.locator("#esPrompt")).to_have_value(PROMPT)
     page.click("#esPreview")
     expect(page.locator("#esSteps")).to_contain_text(PROMPT)
+    readback("Skill", f"{SKILL} count={row.count()} enabled=false prompt={page.input_value('#esPrompt')}")
     layout("skill", True)
     page.click("#esClose")
     layout("skills")
@@ -159,7 +177,11 @@ def skill():
 def channel():
     click_menu("api")
     if writing:
+        expect(page.locator("#list .bar select").first.locator("option", has_text=CHANNEL)).to_have_count(0)
         page.click("#new")
+        expect(page.locator("#name")).to_have_value("")
+        record(f"{width} before channel={CHANNEL} count=0 name=empty")
+        layout("channel-before", True)
         page.select_option("#directory", "manual")
         page.click("#save")
         expect(page.locator("#feedback")).to_contain_text("请填写渠道名称")
@@ -170,11 +192,14 @@ def channel():
         expect(page.locator("#notice")).to_contain_text("已保存")
         page.reload()
     select = page.locator("#list .bar select").first
+    expect(select.locator("option", has_text=CHANNEL)).to_have_count(1)
     select.select_option(label=CHANNEL)
     expect(page.locator("#name")).to_have_value(CHANNEL)
     expect(page.locator("#directory")).to_have_value("manual")
     expect(page.locator("#customURL")).to_have_value(ADDRESS)
     expect(page.locator("#channelKey")).to_have_value("")
+    readback("channel", f"{page.input_value('#name')} count=1 {page.input_value('#directory')} "
+             f"{page.input_value('#customURL')} credential-field=empty")
     layout("channel", True)
     page.locator("#edit [data-close]").first.click()
     layout("api", True)
@@ -187,6 +212,7 @@ def cross():
     card = page.locator("#skillList details").filter(has_text=SKILL)
     card.locator("summary").click()
     expect(card.get_by_label("执行要求")).to_have_value(PROMPT)
+    readback("API Skill", card.get_by_label("执行要求").input_value())
     layout("cross", True)
     page.locator("#skillDesk [data-close]").click()
     page.locator('header a.btn[href="/admin/"]').click()
@@ -240,4 +266,6 @@ with sync_playwright() as pw:
     browser.close()
 
 (out / (phase + ".txt")).write_text("\n".join(checks + ["", "HTTP"] + trace) + "\n", encoding="utf8")
+expected = ["/api/v1/webmaster/features", "/api/v1/cut/admin/edit-skills", "/api/v1/cut/admin/channels"]
+assert [row.split()[1] for row in trace if row.startswith("PUT ")] == (expected if phase == "write" else [])
 sys.exit(int(bool(failed)))

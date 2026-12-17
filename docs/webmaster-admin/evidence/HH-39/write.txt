@@ -2,44 +2,63 @@ OK 1440 users overflow=[]
 OK 1440 users
 OK 1440 plans overflow=[]
 OK 1440 plans
+OK 1440 before cut.tts=配音
+OK 1440 feature-before overflow=[]
+OK 1440 reload cut.tts=验收配音
 OK 1440 feature overflow=[]
 OK 1440 features overflow=[]
 OK 1440 feature
+OK 1440 before Skill=隔离验收方案 count=0 prompt=empty
+OK 1440 skill-before overflow=[]
+OK 1440 reload Skill=隔离验收方案 count=1 enabled=false prompt=先核对镜头，再按原稿保留对白。
 OK 1440 skill overflow=[]
 OK 1440 skills overflow=[]
 OK 1440 skill
+OK 1440 before channel=隔离验收渠道 count=0 name=empty
+OK 1440 channel-before overflow=[]
+OK 1440 reload channel=隔离验收渠道 count=1 manual https://hh39.invalid/v1 credential-field=empty
 OK 1440 channel overflow=[]
 OK 1440 api overflow=[]
 OK 1440 channel
+OK 1440 reload API Skill=先核对镜头，再按原稿保留对白。
 OK 1440 cross overflow=[]
 OK 1440 cross
 OK 925 users overflow=[]
 OK 925 users
-FAIL 925 plans overflow=[('mainScroll', 171), ('SECTION', 187)] edges=[['panel', 187], ['panel-head', 166], ['saveBillingBtn', 166], ['form-row-2', 166], ['field', 166], ['LABEL', 166]]
+OK 925 plans overflow=[]
+OK 925 plans
+OK 925 fresh-login cut.tts=验收配音
 OK 925 feature overflow=[]
 OK 925 features overflow=[]
 OK 925 feature
+OK 925 fresh-login Skill=隔离验收方案 count=1 enabled=false prompt=先核对镜头，再按原稿保留对白。
 OK 925 skill overflow=[]
 OK 925 skills overflow=[]
 OK 925 skill
+OK 925 fresh-login channel=隔离验收渠道 count=1 manual https://hh39.invalid/v1 credential-field=empty
 OK 925 channel overflow=[]
 OK 925 api overflow=[]
 OK 925 channel
+OK 925 fresh-login API Skill=先核对镜头，再按原稿保留对白。
 OK 925 cross overflow=[]
 OK 925 cross
 OK 390 users overflow=[]
 OK 390 users
 OK 390 plans overflow=[]
 OK 390 plans
+OK 390 fresh-login cut.tts=验收配音
 OK 390 feature overflow=[]
 OK 390 features overflow=[]
 OK 390 feature
+OK 390 fresh-login Skill=隔离验收方案 count=1 enabled=false prompt=先核对镜头，再按原稿保留对白。
 OK 390 skill overflow=[]
 OK 390 skills overflow=[]
 OK 390 skill
+OK 390 fresh-login channel=隔离验收渠道 count=1 manual https://hh39.invalid/v1 credential-field=empty
 OK 390 channel overflow=[]
 OK 390 api overflow=[]
 OK 390 channel
+OK 390 fresh-login API Skill=先核对镜头，再按原稿保留对白。
 OK 390 cross overflow=[]
 OK 390 cross
 
@@ -51,9 +70,9 @@ GET /admin/skill-data.js 200
 GET /admin/skill-lab.js 200
 GET /admin/edit-lab.js 200
 GET /admin/navigation.css 200
+GET /admin/console.css 200
 GET /admin/user-workspace.js 200
 GET /admin/pricing.js 200
-GET /admin/console.css 200
 GET /admin/feature-editor.js 200
 GET /admin/console.js 200
 GET /admin/app.js 200
@@ -198,9 +217,9 @@ GET /api/v1/cut/admin/edit-skills 200
 GET /admin/ 200
 GET /admin/styles.css 200
 GET /admin/skills.css 200
-GET /admin/skill-data.js 200
 GET /admin/navigation.css 200
 GET /admin/console.css 200
+GET /admin/skill-data.js 200
 GET /admin/skill-lab.js 200
 GET /admin/edit-lab.js 200
 GET /admin/user-workspace.js 200
@@ -282,8 +301,8 @@ GET /admin/edit-lab.js 200
 GET /admin/navigation.css 200
 GET /admin/user-workspace.js 200
 GET /admin/pricing.js 200
-GET /admin/console.css 200
 GET /admin/feature-editor.js 200
+GET /admin/console.css 200
 GET /admin/console.js 200
 GET /admin/app.js 200
 GET /api/v1/auth/me 200
@@ -298,10 +317,10 @@ GET /admin/styles.css 200
 GET /admin/skills.css 200
 GET /admin/skill-data.js 200
 GET /admin/skill-lab.js 200
-GET /admin/navigation.css 200
-GET /admin/console.css 200
 GET /admin/edit-lab.js 200
+GET /admin/navigation.css 200
 GET /admin/user-workspace.js 200
+GET /admin/console.css 200
 GET /admin/pricing.js 200
 GET /admin/feature-editor.js 200
 GET /admin/console.js 200
@@ -313,8 +332,8 @@ GET /api/v1/webmaster/recharge/reviews 200
 GET /api/v1/webmaster/users/board 200
 GET /api/v1/webmaster/ops-board 200
 GET /api/v1/cut/admin/operations 200
-GET /api/v1/portal/admin/membership/catalog 200
 GET /api/v1/webmaster/users/board 200
+GET /api/v1/portal/admin/membership/catalog 200
 GET /api/v1/cut/admin/operations 200
 GET /api/v1/webmaster/recharge/reviews 200
 GET /api/v1/webmaster/recharge/finance 200

@@ -1,0 +1,102 @@
+pwsh -NoProfile -File docs/webmaster-admin/hh35.ps1 -Browser
+exit 0
+
+--- PASS: TestHH02ColdRestore (2.90s)
+--- PASS: TestHH03EventLinks (0.49s)
+--- PASS: TestHH04ScopedAdmin (0.95s)
+--- PASS: TestHH05Browser (7.92s)
+--- PASS: TestHH06Workspace (6.75s)
+--- PASS: TestHH09ManualWallet (0.61s)
+--- PASS: TestHH10ReviewPermissions (0.68s)
+--- PASS: TestHH11WalletAudit (0.84s)
+--- PASS: TestHH12Browser (9.46s)
+--- PASS: TestHH13Applications (0.69s)
+--- PASS: TestHH14FeatureRoutes (0.64s)
+--- PASS: TestHH15FeatureEditor (4.17s)
+--- PASS: TestHH16Pricing (4.04s)
+--- PASS: TestHH17Resources (3.02s)
+--- PASS: TestHH18Canvas (2.73s)
+--- PASS: TestHH24Compiler (0.84s)
+--- PASS: TestHH25Release (0.64s)
+--- PASS: TestHH26Quotes (0.65s)
+--- PASS: TestHH27Execution (1.87s)
+HH30 browser OK: 50 + 20 + 15 + 15 = 100; lookup, ledger, orders, timeline, calls, snapshot
+--- PASS: TestHH30Orders (4.74s)
+--- PASS: TestHH31Release (1.43s)
+--- PASS: TestHH32Versions (0.63s)
+--- PASS: TestHH33BusinessReport (0.68s)
+HH34 browser OK: 12 details, 5 scoped roles, pending review and refresh, 390px
+--- PASS: TestHH34Ops (5.27s)
+--- PASS: TestHH39Browser (15.52s)
+    --- PASS: TestHH39Browser/write (12.22s)
+    --- PASS: TestHH39Browser/restart (3.28s)
+ok  	huahua-toolbox/core-engine/cmd/core-engine	78.462s
+--- PASS: TestHH03Contract (0.00s)
+ok  	huahua-toolbox/core-engine/internal/admincontract	1.638s
+ok  	huahua-toolbox/core-engine/internal/assethub	3.379s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/assistant831	4.193s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/auth	2.239s [no tests to run]
+--- PASS: TestHH13LegacyEntryMigration (0.03s)
+--- PASS: TestHH14FeatureBindings (0.01s)
+--- PASS: TestHH15ConcurrentDrafts (0.03s)
+--- PASS: TestHH28Checkpoints (0.07s)
+ok  	huahua-toolbox/core-engine/internal/catalog	3.073s
+ok  	huahua-toolbox/core-engine/internal/chat	2.548s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/chatarchive	3.535s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/collab	3.577s [no tests to run]
+--- PASS: TestHH29Recovery (0.38s)
+ok  	huahua-toolbox/core-engine/internal/configdraft	3.916s
+ok  	huahua-toolbox/core-engine/internal/creation	0.074s [no tests to run]
+--- PASS: TestHH25Cache (0.02s)
+--- PASS: TestHH27Timeline (1.37s)
+ok  	huahua-toolbox/core-engine/internal/cut	1.511s
+--- PASS: TestHH14ServiceFeatureIDs (0.03s)
+--- PASS: TestHH23RouteHealth (0.17s)
+--- PASS: TestHH22Workflow (0.09s)
+--- PASS: TestHH22Locked (0.02s)
+--- PASS: TestHH22SharedAccount (0.06s)
+ok  	huahua-toolbox/core-engine/internal/cutgw	0.492s
+ok  	huahua-toolbox/core-engine/internal/dramaintel	2.902s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/ecosystem	2.809s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/editing	0.074s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/entitlement	2.955s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/licensing	2.658s [no tests to run]
+--- PASS: TestHH03LedgerLinks (0.00s)
+--- PASS: TestHH06BoardAndSettlement (0.00s)
+--- PASS: TestHH08Snapshot (0.04s)
+--- PASS: TestHH12Finance (0.16s)
+--- PASS: TestHH16ReadOnlyAccount (0.00s)
+--- PASS: TestHH26AtomicFailure (0.03s)
+--- PASS: TestHH29AtomicPosting (0.01s)
+--- PASS: TestHH07Cutover (0.03s)
+--- PASS: TestHH07Movements (0.02s)
+--- PASS: TestHH07CorruptSnapshot (0.00s)
+--- PASS: TestHH07ReceiptScope (0.02s)
+--- PASS: TestHH10ConcurrentReceipts (0.02s)
+--- PASS: TestHH10ReviewValidationAndRollback (0.02s)
+--- PASS: TestHH09ReplayAndRestart (0.04s)
+--- PASS: TestHH11ManualRefundCap (0.02s)
+--- PASS: TestHH11GiftsAdjustmentsAndReturns (0.04s)
+--- PASS: TestHH11OrderReversal (0.03s)
+ok  	huahua-toolbox/core-engine/internal/membership	1.409s
+ok  	huahua-toolbox/core-engine/internal/overseasrank	2.217s [no tests to run]
+--- PASS: TestHH08MerchantReadiness (0.02s)
+ok  	huahua-toolbox/core-engine/internal/payment	3.345s
+--- PASS: TestHH35MediaPathIntent (0.00s)
+ok  	huahua-toolbox/core-engine/internal/petagent	0.134s
+--- PASS: TestHH16Rules (0.00s)
+ok  	huahua-toolbox/core-engine/internal/pricing	2.312s
+ok  	huahua-toolbox/core-engine/internal/runtimehub	2.829s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/sfxseed	2.749s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/siteadmin	0.146s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/skillhub	1.793s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/studio	2.459s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/team	2.266s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/timeline	0.726s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/ttsruntime	1.959s [no tests to run]
+--- PASS: TestHH32ClientChecks (0.07s)
+ok  	huahua-toolbox/core-engine/internal/updater	0.206s
+ok  	huahua-toolbox/core-engine/internal/usportal	0.128s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/webmaster	1.261s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/ws	1.165s [no tests to run]
+ok  	huahua-toolbox/core-engine/internal/yingce	0.118s [no tests to run]

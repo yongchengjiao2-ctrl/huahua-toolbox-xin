@@ -2,15 +2,19 @@ OK 1440 users overflow=[]
 OK 1440 users
 OK 1440 plans overflow=[]
 OK 1440 plans
+OK 1440 restart cut.tts=验收配音
 OK 1440 feature overflow=[]
 OK 1440 features overflow=[]
 OK 1440 feature
+OK 1440 restart Skill=隔离验收方案 count=1 enabled=false prompt=先核对镜头，再按原稿保留对白。
 OK 1440 skill overflow=[]
 OK 1440 skills overflow=[]
 OK 1440 skill
+OK 1440 restart channel=隔离验收渠道 count=1 manual https://hh39.invalid/v1 credential-field=empty
 OK 1440 channel overflow=[]
 OK 1440 api overflow=[]
 OK 1440 channel
+OK 1440 restart API Skill=先核对镜头，再按原稿保留对白。
 OK 1440 cross overflow=[]
 OK 1440 cross
 
@@ -20,11 +24,11 @@ GET /admin/styles.css 200
 GET /admin/skills.css 200
 GET /admin/skill-data.js 200
 GET /admin/skill-lab.js 200
-GET /admin/navigation.css 200
-GET /admin/console.css 200
 GET /admin/edit-lab.js 200
+GET /admin/navigation.css 200
 GET /admin/user-workspace.js 200
 GET /admin/pricing.js 200
+GET /admin/console.css 200
 GET /admin/feature-editor.js 200
 GET /admin/console.js 200
 GET /admin/app.js 200
@@ -48,8 +52,8 @@ GET /admin/styles.css 200
 GET /admin/skills.css 200
 GET /admin/skill-data.js 200
 GET /admin/skill-lab.js 200
-GET /admin/edit-lab.js 200
 GET /admin/navigation.css 200
+GET /admin/edit-lab.js 200
 GET /admin/user-workspace.js 200
 GET /admin/pricing.js 200
 GET /admin/feature-editor.js 200
@@ -66,8 +70,8 @@ GET /api/v1/cut/admin-ui/ 200
 GET /api/v1/cut/admin/channels 200
 GET /api/v1/cut/admin/routes 200
 GET /api/v1/cut/admin/edit-skills 200
-GET /api/v1/cut/admin/route-health 200
 GET /api/v1/cut/ai/catalog 200
+GET /api/v1/cut/admin/route-health 200
 GET /admin/ 200
 GET /admin/styles.css 200
 GET /admin/skills.css 200
