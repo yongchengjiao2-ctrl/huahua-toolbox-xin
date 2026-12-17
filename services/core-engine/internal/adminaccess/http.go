@@ -56,7 +56,7 @@ func (s *Store) Middleware(mux *http.ServeMux, identity Identity, users *auth.Se
 		id, super := identity(r)
 		if id == "" {
 			// Existing self-authenticated endpoints retain their own 401/S2S handling.
-			if path == Roles || path == Audit || path == Export || path == Self {
+			if path == Roles || path == Audit || path == Export || path == Self || path == WalletChanges || path == "/api/v1/admin/membership/grant" || path == "/api/v1/portal/admin/membership/grant" {
 				reject(w, 401, "unauthorized", "请先登录")
 				return
 			}

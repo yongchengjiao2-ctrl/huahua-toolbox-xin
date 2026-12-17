@@ -13,6 +13,10 @@ import (
 
 // Diff is an allowlist. Never store raw request/response bodies or error text.
 type Diff struct {
+	LedgerID    string `json:"ledgerId,omitempty"`
+	Micros      int64  `json:"deltaMicros,omitempty"`
+	RefundFen   int64  `json:"refundFen,omitempty"`
+	Replay      bool   `json:"replay,omitempty"`
 	OrderID     string `json:"orderId,omitempty"`
 	ReceivedFen int64  `json:"receivedFen,omitempty"`
 	TargetID    string `json:"targetId,omitempty"`

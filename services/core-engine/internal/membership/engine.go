@@ -90,6 +90,7 @@ const (
 )
 
 type CreditLot struct {
+	SourceOrderID     string     `json:"sourceOrderId,omitempty"`
 	ID                string     `json:"id"`
 	Bucket            BucketType `json:"bucket"`
 	InitialMicros     int64      `json:"initialMicros"`
@@ -230,6 +231,7 @@ type RedeemCard struct {
 }
 
 type persistentSnapshot struct {
+	WalletRecords          map[string]WalletRecord         `json:"walletRecords,omitempty"`
 	ManualReviews          map[string]ManualReview         `json:"manualReviews,omitempty"`
 	Cutover                *LedgerCutover                  `json:"ledgerCutover,omitempty"`
 	Users                  map[string]*UserMembershipState `json:"users"`
@@ -1074,6 +1076,7 @@ func (e *Engine) creditLocked(order *RechargeOrder, providerTradeNo string, post
 		u.TierExpiresAt = &exp
 		u.TierSourceLicenseCode = ""
 		u.Lots = append(u.Lots, &CreditLot{
+			SourceOrderID:   order.ID,
 			ID:              newID("lot"),
 			Bucket:          BucketSubscription,
 			InitialMicros:   order.GrantMicros,
@@ -1093,6 +1096,7 @@ func (e *Engine) creditLocked(order *RechargeOrder, providerTradeNo string, post
 		e.appendLedgerFullLocked(u, "grant_sub", order.GrantMicros, order.BonusFen, order.ClientChannel, "membership_purchase", order.MerchantOrderNo, note)
 	} else {
 		u.Lots = append(u.Lots, &CreditLot{
+			SourceOrderID:   order.ID,
 			ID:              newID("lot"),
 			Bucket:          BucketTopup,
 			InitialMicros:   order.GrantMicros,

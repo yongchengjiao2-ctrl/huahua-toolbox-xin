@@ -2105,7 +2105,7 @@ func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Requ
 		writeAnyErr(w, err)
 		return
 	}
-	if s.cfg.Membership == nil {
+	if s.cfg.Membership == nil || s.cfg.Auth == nil {
 		writePortalErr(w, newPortalError(http.StatusServiceUnavailable, ErrCodePaymentUnavailable, "会员积分引擎尚未挂载", nil))
 		return
 	}
@@ -2137,7 +2137,7 @@ func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Requ
 	}
 	var st *membership.UserMembershipState
 	target, found := s.cfg.Auth.FindUser(targetID)
-	if !found || target == nil {
+	if !found || target == nil || target.ID != targetID {
 		writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "用户不存在", nil))
 		return
 	}
@@ -2147,13 +2147,13 @@ func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Requ
 			writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "会员不能与积分或金额同时发放", nil))
 			return
 		}
-		st, err = s.cfg.Membership.AdminGiftMonth(target.ID, req.Note, adminUser.Username, target.CreatedAt)
+		st, err = s.cfg.Membership.AdminGiftMonth(target.ID, req.Note, adminUser.ID, target.CreatedAt)
 	case "points", "":
 		if req.Points > 100000000 || (req.Kind == "points" && req.BonusFen != 0) {
 			writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "积分发放参数无效", nil))
 			return
 		}
-		st, err = s.cfg.Membership.AdminGrantUserCredits(target.ID, req.Points, req.BonusFen, req.Note, adminUser.Username)
+		st, err = s.cfg.Membership.AdminGrantUserCredits(target.ID, req.Points, req.BonusFen, req.Note, adminUser.ID)
 	default:
 		writePortalErr(w, newPortalError(400, ErrCodeInvalidRequest, "发放类型无效", nil))
 		return

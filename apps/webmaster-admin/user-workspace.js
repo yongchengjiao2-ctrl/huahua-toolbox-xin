@@ -11,6 +11,8 @@ window.mountUserWorkspace = function (root, user, { api, esc, fmtTime, profile, 
   };
   const types = {
     reserve:'冻结', settle:'结算', refund:'退款', topup:'充值到账', redeem:'兑换',
+    promotion:'活动赠分', membership_gift:'会员赠分', support_compensation:'客服补偿',
+    adjustment:'积分调整', points_refund:'消费退分', order_reversal:'充值积分冲正', cash_refund:'人工现金退款登记',
     grant_sub:'会员赠送', admin_grant:'管理员发放', team_reserve:'团队冻结',
     team_settle:'团队结算', team_refund:'团队退款', team_recharge:'团队充值'
   };
@@ -36,8 +38,16 @@ window.mountUserWorkspace = function (root, user, { api, esc, fmtTime, profile, 
       title += ' · ' + money(data.amountFen);
       fields = detail('订单 ID',ids.orderId) + detail('商户单号',data.merchantOrderNo);
     } else if (section === 'ledger') {
-      title = types[data.type] || data.type || '类型未记录';
+      title = data.type === 'grant_sub' && data.orderId ? '会员实收' : types[data.type] || data.type || '类型未记录';
       fields = detail('流水 ID',ids.ledgerId) + detail('个人积分变动',points(data.deltaMicros));
+      if (data.receivedFen) fields += detail('实收',money(data.receivedFen));
+      if (data.refundFen) fields += detail('已退现金',money(data.refundFen));
+      if (data.giftMicros) fields += detail('其中赠送',points(data.giftMicros));
+      if (data.reversalRef) fields += detail('冲正来源',data.reversalRef);
+      if (data.before && data.after) {
+        const balance = b => points(b.subscriptionMicros + b.topupMicros) + ' · 冻结 ' + points(b.reservedMicros) + ' · 赠金 ' + money(b.giftFen);
+        fields += detail('变动前',balance(data.before)) + detail('变动后',balance(data.after));
+      }
       if (data.teamDeltaMicros) fields += detail('团队积分变动',points(data.teamDeltaMicros));
       if (data.deltaBonusFen) fields += detail('赠金变动',money(data.deltaBonusFen));
       if (['settle','team_settle'].includes(data.type)) fields += detail('实际结算',points(data.settledMicros));
@@ -94,7 +104,7 @@ window.mountUserWorkspace = function (root, user, { api, esc, fmtTime, profile, 
         const w = result.wallet;
         return apply(w ? '<h3>个人钱包</h3>' + detail('会员可用',points(w.subscriptionMicros)) +
           detail('充值可用',points(w.topupMicros)) + detail('已冻结',points(w.reservedMicros)) +
-          detail('赠金余额',money(w.giftFen)) : note('钱包尚未建立，余额未记录'));
+          detail('赠金余额',money(w.giftFen)) + detail('累计实收',money(w.reconciliation?.receivedFen)) + detail('已退现金',money(w.reconciliation?.refundedFen)) + detail('净实收',money(w.reconciliation?.netReceivedFen)) : note('钱包尚未建立，余额未记录'));
       }
       const { items, total, pageSize } = result.page;
       const labels = {tasks:'仅显示留存的画布任务，其他任务来源尚未接入。',ledger:'冻结与结算分别列示，余额变动不等于消费金额。',logins:'仅显示带用户 ID 的登录记录。'};

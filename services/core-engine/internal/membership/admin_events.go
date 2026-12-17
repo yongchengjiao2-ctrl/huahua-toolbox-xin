@@ -38,6 +38,10 @@ func (e *Engine) adminEventsLocked(userID, orderID, ledgerID string) []ac.Event 
 		}
 		var linked string
 		switch l.Scene {
+		case "cash_refund", "order_reversal":
+			if o := e.data.Orders[l.OrderID]; o != nil && o.UserID == l.UserID {
+				linked = o.ID
+			}
 		case "membership_purchase", "points_recharge", "team_recharge":
 			if l.UserID != "" {
 				linked = byMerchant[ref{l.UserID, l.ReferenceID}]

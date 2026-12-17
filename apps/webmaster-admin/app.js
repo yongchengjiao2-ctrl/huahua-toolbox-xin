@@ -2314,6 +2314,7 @@
         }
         switchTab('plans', fromDrawer).then(() => {
           $('#grantTargetUser').value = u;
+          $('#grantTargetUser').dispatchEvent(new Event('change'));
           $('#grantTargetUser').focus();
         });
         return;
@@ -2487,26 +2488,93 @@
       } catch (err) { toast(err.message); }
     });
     $('#saveBillingBtn').addEventListener('click', saveBillingCatalog);
-    $('#grantKind').onchange=()=>{
-      const month=$('#grantKind').value==='month';
-      $('#pointsField').style.display=month?'none':'';
-      $('#monthHint').hidden=!month;
+    const changePath = '/api/v1/webmaster/wallet/changes';
+    const sourceKeys = {points_refund:'returnMicros', order_reversal:'reclaimMicros', cash_refund:'cashFen'};
+    const targetUser = () => {
+      const target = $('#grantTargetUser').value.trim().toLowerCase();
+      return (state.userBoard || []).find(u => u.id.toLowerCase() === target || u.username.toLowerCase() === target);
     };
-    $('#submitGrantBtn').onclick=async()=>{
-      const target=$('#grantTargetUser').value.trim().toLowerCase();
-      const user=(state.userBoard||[]).find(u=>u.id.toLowerCase()===target||u.username.toLowerCase()===target);
-      if(!target||!user||user.tier==='admin')return toast('请填写有效的会员用户名或 ID');
-      const kind=$('#grantKind').value,points=kind==='month'?0:Number($('#grantPoints').value);
-      if(kind==='points'&&(!Number.isSafeInteger(points)||points<1||points>100000000))return toast('请填写有效的正整数积分');
-      const what=kind==='month'?'30 天会员':points+' 积分';
-      if(!confirm('确认向 @'+user.username+' 赠送 '+what+'？'))return;
-      const btn=$('#submitGrantBtn');btn.disabled=true;
-      try{
-        await api('/api/v1/portal/admin/membership/grant',{method:'POST',json:{userId:user.id,kind,points,note:$('#grantNote').value.trim()}});
-        toast('已向 @'+user.username+' 发放 '+what);
-        $('#grantTargetUser').value='';$('#grantNote').value='';
-        await loadUserBoard(true);renderTierBoard();
-      }catch(e){toast(e.message);}finally{btn.disabled=false;}
+    let sourceRevision = 0, retryChange;
+    async function updateChangeFields() {
+      const revision = ++sourceRevision;
+      const kind = $('#grantKind').value;
+      const key = sourceKeys[kind];
+      const cash = kind === 'cash_refund';
+      $('#changeSourceField').classList.toggle('hidden', !key);
+      $('#cashFields').classList.toggle('hidden', !cash);
+      $('#pointsField').classList.toggle('hidden', cash || kind === 'month');
+      $('#monthHint').hidden = kind !== 'month';
+      $('#submitGrantBtn').textContent = cash ? '登记已退款' : '确认变动';
+      const select = $('#changeSource');
+      select.innerHTML = '<option value="">请先选择账户</option>';
+      const user = targetUser();
+      if (!user || !key) return;
+      select.innerHTML = '<option value="">正在读取…</option>';
+      try {
+        const data = await api(changePath + '?userId=' + encodeURIComponent(user.id));
+        if (revision !== sourceRevision) return;
+        const sources = data.sources.filter(x => x[key] > 0);
+        select.innerHTML = sources.length ? '<option value="">请选择原流水</option>' + sources.map(x =>
+          `<option value="${esc(x.ledgerId)}">${esc(x.label)} · 剩余 ${cash ? '¥'+(x[key]/100).toFixed(2) : x[key]/1e6+' 积分'}</option>`).join('') : '<option value="">没有可操作的原流水</option>';
+      } catch (e) {
+        if (revision === sourceRevision) select.innerHTML = '<option value="">读取失败，请重新选择</option>';
+        toast(e.message);
+      }
+    }
+    $('#grantTargetUser').onchange = updateChangeFields;
+    $('#grantKind').onchange = () => {
+      $('#grantPoints').value = $('#cashReceipt').value = $('#cashAmount').value = '';
+      updateChangeFields();
+    };
+    $('#submitGrantBtn').onclick = async () => {
+      const user = targetUser();
+      if (!user || user.tier === 'admin') return toast('请填写有效的会员用户名或 ID');
+      const kind = $('#grantKind').value;
+      const label = $('#grantKind').selectedOptions[0].textContent;
+      const note = $('#grantNote').value.trim();
+      const cash = kind === 'cash_refund', month = kind === 'month';
+      const payload = {userId:user.id, kind, note};
+      let amount = '30 天';
+      if (!month) {
+        if (!note) return toast('请填写变动原因');
+        if (sourceKeys[kind]) {
+          payload.sourceLedgerId = $('#changeSource').value;
+          if (!payload.sourceLedgerId) return toast('请选择对应的原流水');
+        }
+        const raw = $(cash ? '#cashAmount' : '#grantPoints').value.trim();
+        const digits = cash ? 2 : 6;
+        if (!(cash ? /^\d+(?:\.\d{1,2})?$/ : /^-?\d+(?:\.\d{1,6})?$/).test(raw)) return toast('金额最多两位小数，积分最多六位小数');
+        const [whole, part = ''] = raw.replace(/^-/, '').split('.');
+        const units = (Number(whole)*10**digits + Number(part.padEnd(digits, '0'))) * (raw.startsWith('-') ? -1 : 1);
+        if (!Number.isSafeInteger(units) || !units || (kind !== 'adjustment' && units < 0)) return toast('仅积分调整允许负数，请核对数值');
+        if (cash) {
+          payload.refundFen = units;
+          payload.refundNo = $('#cashReceipt').value.trim();
+          if (!payload.refundNo) return toast('请填写人工退款凭证号');
+          amount = '¥' + (units / 100).toFixed(2);
+        } else {
+          payload.micros = units;
+          amount = units / 1e6 + ' 积分';
+        }
+        const signature = JSON.stringify(payload);
+        if (retryChange?.signature !== signature) retryChange = {signature, id:crypto.getRandomValues(new Uint32Array(4)).join('-')};
+        payload.requestId = retryChange.id;
+      }
+      if (!confirm(`确认对 @${user.username} 执行「${label}」${amount}？`)) return;
+      const btn = $('#submitGrantBtn');
+      btn.disabled = true;
+      try {
+        const data = await api(month ? '/api/v1/portal/admin/membership/grant' : changePath, {json:payload});
+        retryChange = null;
+        const row = data.record;
+        const available = b => (b.subscriptionMicros + b.topupMicros) / 1e6;
+        $('#changeResult').textContent = row ? `${data.replay ? '此前已处理' : '已登记'} · ${row.ledgerId} · 可用积分 ${available(row.before)} → ${available(row.after)}` : '已赠送 30 天会员';
+        toast($('#changeResult').textContent);
+        for (const id of ['grantNote','grantPoints','cashAmount','cashReceipt']) $('#'+id).value = '';
+        await updateChangeFields();
+        await loadUserBoard(true);
+        renderTierBoard();
+      } catch (e) { toast(e.message); } finally { btn.disabled = false; }
     };
 
     // Payments & OAuth

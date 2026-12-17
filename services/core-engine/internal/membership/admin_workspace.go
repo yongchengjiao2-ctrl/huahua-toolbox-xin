@@ -96,6 +96,7 @@ func (e *Engine) AdminOrderOwners(number string) []string {
 }
 
 type AdminMoneyDetail struct {
+	Before *LedgerBalance `json:"before,omitempty"`
 	Posting
 	After           *LedgerBalance `json:"after,omitempty"`
 	MerchantNo      string         `json:"merchantOrderNo,omitempty"`
@@ -133,14 +134,26 @@ func (e *Engine) AdminMoneyPage(uid, kind string, p ac.Pagination) (ac.Page, map
 		}
 	}
 	if len(wanted) > 0 {
-		for _, l := range e.data.Ledgers {
+		started := false
+		var prev *LedgerBalance
+		for index, l := range e.data.Ledgers {
+			if l.UserID != uid {
+				continue
+			}
+			before := prev
+			if e.data.Cutover != nil && index >= e.data.Cutover.LegacyRows && !started {
+				opening := e.data.Cutover.Opening[uid]
+				before = &opening
+				started = true
+			}
+			after := l.balance()
+			prev = &after
 			key, ok := wanted[l.ID]
-			if !ok || l.UserID != uid {
+			if !ok {
 				continue
 			}
 			delta := l.DeltaMicros
-			after := l.balance()
-			detail := AdminMoneyDetail{Posting: l.Posting, After: &after, Type: l.Type, DeltaMicros: &delta, TeamDeltaMicros: l.TeamDeltaMicros, BonusFen: l.DeltaBonusFen}
+			detail := AdminMoneyDetail{Before: before, Posting: l.Posting, After: &after, Type: l.Type, DeltaMicros: &delta, TeamDeltaMicros: l.TeamDeltaMicros, BonusFen: l.DeltaBonusFen}
 			if l.Type == "settle" || l.Type == "team_settle" {
 				if res := e.data.Reservations[l.ReferenceID]; res != nil && res.UserID == uid {
 					amount := res.SettledMicros

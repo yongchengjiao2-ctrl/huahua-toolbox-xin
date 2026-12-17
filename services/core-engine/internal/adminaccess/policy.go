@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	WalletChanges = "/api/v1/webmaster/wallet/changes"
 	ManualReviews = "/api/v1/webmaster/recharge/reviews"
 	Self          = "/api/v1/webmaster/access"
 	Roles         = "/api/v1/webmaster/roles"
@@ -21,6 +22,7 @@ type rule struct{ roles, methods string }
 // Exact paths only. No delegation through prefixes, action names or client role claims.
 var rules = map[string]rule{
 	ManualReviews: {"finance", "GET POST"},
+	WalletChanges: {"finance", "GET POST"},
 	Self:          {"finance support ai content release", "GET"},
 	Roles:         {"", "GET PUT"}, Audit: {"", "GET"}, Export: {"", "GET"},
 	"/api/v1/webmaster/events":                {"support finance", "GET"},
@@ -116,5 +118,15 @@ func StateDiff(r *http.Request, state string) {
 func ReceiptDiff(r *http.Request, target, order, status string, fen, points int64) {
 	if s := scoped(r); s != nil {
 		s.diff = Diff{TargetID: target, OrderID: order, After: status, ReceivedFen: fen, Points: points, Redacted: true}
+	}
+}
+
+// WalletDiff records server-derived amounts, never notes or external refund receipts.
+func WalletDiff(r *http.Request, uid, ledger, order, kind string, micros, refund int64, replay bool) {
+	if s := scoped(r); s != nil {
+		if replay {
+			micros, refund = 0, 0
+		}
+		s.diff = Diff{TargetID: uid, LedgerID: ledger, OrderID: order, After: kind, Micros: micros, RefundFen: refund, Replay: replay, Redacted: true}
 	}
 }

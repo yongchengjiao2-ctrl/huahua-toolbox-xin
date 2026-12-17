@@ -286,14 +286,21 @@
               </div>
             </div>
             <div class="panel">
-              <div class="panel-head"><h2>手动发放</h2></div>
+              <div class="panel-head"><h2>账户调整与退款登记</h2></div>
               <div class="field"><label for="grantTargetUser">用户名或 ID</label><input id="grantTargetUser" class="input" list="grantUsers" /></div>
-              <datalist id="grantUsers"></datalist><div class="field"><label for="grantKind">发放内容</label>
-                <select class="input" id="grantKind"><option value="points">赠送积分</option><option value="month">赠送一个月会员（30 天）</option></select></div>
-              <div class="field" id="pointsField"><label for="grantPoints">积分</label><input id="grantPoints" type="number" min="1" max="100000000" value="200" class="input"></div>
+              <datalist id="grantUsers"></datalist><div class="field"><label for="grantKind">操作类型</label>
+                <select class="input" id="grantKind"><option value="promotion">活动赠分</option><option value="membership_gift">会员赠分</option><option value="support_compensation">客服补偿</option>
+                <option value="adjustment">积分调整（正数增加，负数扣减）</option><option value="points_refund">消费退分</option><option value="order_reversal">扣回原充值积分</option><option value="cash_refund">登记人工现金退款</option><option value="month">赠送一个月会员（30 天）</option></select></div>
+              <div id="changeSourceField" class="field hidden"><label for="changeSource">原流水</label><select id="changeSource" class="input"></select></div>
+              <div id="cashFields" class="hidden">
+                <div class="field"><label for="cashAmount">已退金额（元）</label><input id="cashAmount" class="input" inputmode="decimal"></div>
+                <div class="field"><label for="cashReceipt">人工退款凭证号</label><input id="cashReceipt" class="input" maxlength="128" autocomplete="off"></div>
+                <p>仅登记已完成的人工退款，不发起转账，不自动扣回积分。需要扣回时请另选原充值流水。</p>
+              </div>
+              <div class="field" id="pointsField"><label for="grantPoints">积分</label><input id="grantPoints" type="number" min="-100000000" max="100000000" step="0.000001" class="input"></div>
               <p id="monthHint" class="muted" hidden>有效期顺延 30 天，已到期从今天起算。不会产生付款或自动续费。</p>
-              <div class="field"><label for="grantNote">备注</label><input id="grantNote" class="input" /></div>
-              <button type="button" class="btn btn-primary btn-block" id="submitGrantBtn">发放</button>
+              <div class="field"><label for="grantNote">变动原因（用户可见）</label><input id="grantNote" class="input" maxlength="240" /></div>
+              <button type="button" class="btn btn-primary btn-block" id="submitGrantBtn">确认变动</button><p class="muted" id="changeResult" role="status"></p>
             </div>
           </div>
 

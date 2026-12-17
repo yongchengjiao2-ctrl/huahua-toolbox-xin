@@ -367,52 +367,19 @@ func (e *Engine) SetOrderClientChannel(orderID, clientChannel string) {
 // (bonusFen) to any user, recording the grant in the unified ledger immediately visible on Web & App.
 func (e *Engine) AdminGrantUserCredits(userID string, points int64, bonusFen int64, note, actor string) (*UserMembershipState, error) {
 	uid := strings.TrimSpace(userID)
-	if uid == "" {
-		return nil, errors.New("目标用户 ID 不能为空")
+	if points < 0 || points > 100000000 {
+		return nil, errors.New("赠送积分超出范围")
 	}
-	if points < 0 || bonusFen < 0 || (points == 0 && bonusFen == 0) {
-		return nil, errors.New("赠送积分或赠送金额必须至少有一项大于 0，且不可为负数")
+	if strings.TrimSpace(note) == "" {
+		note = "管理员发放福利"
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-
-	now := e.now()
-	u := e.getOrCreateUserLocked(uid)
-	grantMicros := points * MicrocreditScale
-	if grantMicros > 0 {
-		u.Lots = append(u.Lots, &CreditLot{
-			ID:              newID("lot"),
-			Bucket:          BucketTopup,
-			InitialMicros:   grantMicros,
-			RemainingMicros: grantMicros,
-			ExpiresAt:       nil,
-			SourceNote:      "管理员手动赠送积分",
-			CreatedAt:       now,
-		})
-	}
-	if bonusFen > 0 {
-		u.GiftBalanceFen += bonusFen
-	}
-	e.recomputeBalancesLocked(u)
-	u.Version++
-	u.UpdatedAt = now
-
-	cleanNote := strings.TrimSpace(note)
-	if cleanNote == "" {
-		parts := []string{}
-		if points > 0 {
-			parts = append(parts, fmt.Sprintf("+%d 永久积分", points))
-		}
-		if bonusFen > 0 {
-			parts = append(parts, fmt.Sprintf("+赠金 ¥%.2f", float64(bonusFen)/100.0))
-		}
-		cleanNote = fmt.Sprintf("管理员(%s)发放福利：%s", strings.TrimSpace(actor), strings.Join(parts, "，"))
-	}
-	e.appendLedgerFullLocked(u, "admin_grant", grantMicros, bonusFen, "system", "admin_gift", "admin:"+strings.TrimSpace(actor), cleanNote)
-	if err := e.saveLocked(); err != nil {
+	_, _, err := e.changeWalletLocked(actor, WalletChange{RequestID: newID("grant"), UserID: uid, Kind: "admin_grant", Micros: points * MicrocreditScale, BonusFen: bonusFen, Note: note})
+	if err != nil {
 		return nil, err
 	}
-	return cloneUser(u), nil
+	return cloneUser(e.data.Users[uid]), nil
 }
 
 // AdminGiftMonth adds 30 days without a payment order or a wallet credit.

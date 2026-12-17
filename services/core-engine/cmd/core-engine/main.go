@@ -1501,6 +1501,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			return
 		}
 		var req struct {
+			Kind     string `json:"kind"`
 			UserID   string `json:"userId"`
 			Username string `json:"username"`
 			Points   int64  `json:"points"`
@@ -1521,18 +1522,17 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			writeErr(w, http.StatusBadRequest, "请提供目标 userId 或 username")
 			return
 		}
-		actor := "admin"
-		if p := currentPrincipal(r); p != nil {
-			actor = p.Username
-		}
-		st, err := memberEngine.AdminGrantUserCredits(targetID, req.Points, req.BonusFen, req.Note, actor)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+		target, found := authSvc.FindUser(targetID)
+		if !found || target.ID != targetID || (req.Kind != "" && req.Kind != "points") {
+			writeErr(w, 400, "账户不存在或发放类型无效")
 			return
 		}
-		if target, found := authSvc.FindUser(targetID); found && target.ID == targetID {
-			adminaccess.GrantDiff(r, target.ID, req.Points, req.BonusFen, false)
+		st, err := memberEngine.AdminGrantUserCredits(target.ID, req.Points, req.BonusFen, req.Note, currentPrincipal(r).ID)
+		if err != nil {
+			writeErr(w, 400, err.Error())
+			return
 		}
+		adminaccess.GrantDiff(r, target.ID, req.Points, req.BonusFen, false)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":   true,
 			"user": st,
@@ -3207,6 +3207,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	registerAdminEvents(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, yingceTasks)
 	registerUserWorkspace(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, yingceTasks)
 	registerManualReviews(mux, authSvc, memberEngine)
+	registerWalletChanges(mux, authSvc, memberEngine)
 	registerWebmasterUserBoard(mux, requireAdminIdentity, authSvc, memberEngine, siteAdminSvc, webmasterSvc, portalSvc.Store())
 	webmasterSvc.RegisterRoutes(mux, webmaster.RouteOptions{
 		Mode:         mode,

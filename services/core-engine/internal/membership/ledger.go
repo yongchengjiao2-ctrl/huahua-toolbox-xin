@@ -9,6 +9,7 @@ import (
 // Posting extends the existing available delta. Gift and reversal are subsets
 // of the movement, never extra balances to be added to the wallet.
 type Posting struct {
+	RefundFen           int64  `json:"refundFen,omitempty"`
 	OrderID             string `json:"orderId,omitempty"`
 	ReceivedFen         int64  `json:"receivedFen,omitempty"`
 	GiftMicros          int64  `json:"giftMicros,omitempty"`
@@ -163,10 +164,12 @@ func (e *Engine) migrateLedger() error {
 }
 
 type LedgerReport struct {
-	Opening     LedgerBalance `json:"opening"`
-	Closing     LedgerBalance `json:"closing"`
-	ReceivedFen int64         `json:"receivedFen"` // verified order/row pairs, including pre-cutover history
-	Issues      []string      `json:"issues"`
+	RefundedFen    int64         `json:"refundedFen"`
+	NetReceivedFen int64         `json:"netReceivedFen"`
+	Opening        LedgerBalance `json:"opening"`
+	Closing        LedgerBalance `json:"closing"`
+	ReceivedFen    int64         `json:"receivedFen"` // verified order/row pairs, including pre-cutover history
+	Issues         []string      `json:"issues"`
 }
 
 // Read the complete account under the wallet lock. Closing is the posted
@@ -178,12 +181,19 @@ func (e *Engine) reconcileLocked(u *UserMembershipState) LedgerReport {
 	prev := r.Opening
 	var lastLegacy *LedgerEntry
 	receipts := map[string][]LedgerEntry{}
+	refunds := map[string]int64{}
 	for i := range d.Ledgers {
 		l := &d.Ledgers[i]
 		if l.UserID != u.UserID {
 			continue
 		}
-		if paymentRow(*l) || l.OrderID != "" || l.ReceivedFen != 0 {
+		if l.Type == "cash_refund" {
+			if o := d.Orders[l.OrderID]; o == nil || o.UserID != u.UserID || !credited(o) || l.RefundFen <= 0 {
+				issue("unmatched_refund", l.ID)
+			} else {
+				refunds[l.OrderID] += l.RefundFen
+			}
+		} else if paymentRow(*l) || l.OrderID != "" && l.Type != "order_reversal" || l.ReceivedFen != 0 {
 			if o := d.Orders[l.OrderID]; o == nil || o.UserID != u.UserID || !credited(o) {
 				issue("unmatched_receipt", l.ID)
 			} else {
@@ -264,7 +274,12 @@ func (e *Engine) reconcileLocked(u *UserMembershipState) LedgerReport {
 			continue
 		}
 		r.ReceivedFen += l.ReceivedFen
+		if refunds[id] > l.ReceivedFen {
+			issue("refund_excess", id)
+		}
+		r.RefundedFen += refunds[id]
 	}
+	r.NetReceivedFen = r.ReceivedFen - r.RefundedFen
 	sort.Strings(r.Issues)
 	return r
 }
