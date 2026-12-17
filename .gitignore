@@ -62,3 +62,6 @@ Thumbs.db
 desktop.ini
 .idea/
 tools/yt-dlp/
+
+# Isolated regression-test profiles, fixtures and logs
+/.hh35-*/
