@@ -9,6 +9,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"huahua-toolbox/core-engine/internal/adminaccess"
 )
 
 const (
@@ -469,6 +471,11 @@ func (s *Service) handleAdminReleases(w http.ResponseWriter, r *http.Request, op
 			writeAnyErr(w, err)
 			return
 		}
+		if rel.IsActive {
+			adminaccess.StateDiff(r, "active")
+		} else {
+			adminaccess.StateDiff(r, "inactive")
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"release": rel,
@@ -520,6 +527,11 @@ func (s *Service) handleAdminReleaseUpload(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		writeAnyErr(w, err)
 		return
+	}
+	if rel.IsActive {
+		adminaccess.StateDiff(r, "active")
+	} else {
+		adminaccess.StateDiff(r, "inactive")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,

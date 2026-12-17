@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"huahua-toolbox/core-engine/internal/adminaccess"
 )
 
 // Channel drafts are never registered in the inference route store.
@@ -235,6 +237,9 @@ func (g *Gateway) channels(w http.ResponseWriter, r *http.Request, p string) {
 	if status != 200 {
 		apiError(w, status, "channel_error", result.(string))
 		return
+	}
+	if saved, ok := result.(Channel); ok {
+		adminaccess.RevisionDiff(r, input.Rev, saved.Rev)
 	}
 	writeJSON(w, 200, result)
 }

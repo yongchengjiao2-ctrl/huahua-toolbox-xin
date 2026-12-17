@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+
+	"huahua-toolbox/core-engine/internal/adminaccess"
 )
 
 //go:embed edit_skills.json
@@ -119,6 +121,7 @@ func (g *Gateway) editSkills(w http.ResponseWriter, r *http.Request, admin bool)
 			apiError(w, 500, "save", "保存失败")
 			return
 		}
+		adminaccess.RevisionDiff(r, set.Rev, in.Rev)
 		set = &in
 	}
 	items := []any{}

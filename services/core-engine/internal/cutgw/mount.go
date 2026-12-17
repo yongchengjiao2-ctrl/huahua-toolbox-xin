@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 
+	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/auth"
 	"huahua-toolbox/core-engine/internal/membership"
 )
@@ -43,7 +44,7 @@ func mountGateway(mux *http.ServeMux, dataDir string, authSvc *auth.Service, mem
 			if err != nil || u == nil {
 				return "", false, false
 			}
-			return u.ID, u.Role == auth.RoleAdmin, true
+			return u.ID, u.Role == auth.RoleAdmin || adminaccess.Granted(r, u.ID), true
 		},
 	})
 	if locked {

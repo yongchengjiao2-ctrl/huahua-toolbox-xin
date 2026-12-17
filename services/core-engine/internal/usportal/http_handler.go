@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/auth"
 	"huahua-toolbox/core-engine/internal/licensing"
 	"huahua-toolbox/core-engine/internal/membership"
@@ -1934,7 +1935,7 @@ func (s *Service) requireAdmin(r *http.Request) (*PortalUser, error) {
 	if err != nil {
 		return nil, err
 	}
-	if u.Role != "admin" {
+	if u.Role != "admin" && !adminaccess.Granted(r, u.ID) {
 		return nil, newPortalError(http.StatusForbidden, ErrCodeForbidden, "需要管理员权限访问后台管理门户", nil)
 	}
 	return u, nil
@@ -2127,6 +2128,7 @@ func (s *Service) handleAdminMembershipGrant(w http.ResponseWriter, r *http.Requ
 		writePortalErr(w, newPortalError(http.StatusBadRequest, ErrCodeInvalidRequest, err.Error(), nil))
 		return
 	}
+	adminaccess.GrantDiff(r, target.ID, req.Points, req.BonusFen, req.Kind == "month")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"user":   st,

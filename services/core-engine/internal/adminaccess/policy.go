@@ -1,0 +1,110 @@
+// Package adminaccess grants narrowly scoped access without changing a user's auth role.
+package adminaccess
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+const (
+	Self   = "/api/v1/webmaster/access"
+	Roles  = "/api/v1/webmaster/roles"
+	Audit  = "/api/v1/webmaster/audit"
+	Export = Audit + "/export"
+)
+
+type rule struct{ roles, methods string }
+
+// Exact paths only. No delegation through prefixes, action names or client role claims.
+var rules = map[string]rule{
+	Self:  {"finance support ai content release", "GET"},
+	Roles: {"", "GET PUT"}, Audit: {"", "GET"}, Export: {"", "GET"},
+	"/api/v1/webmaster/events":                {"support finance", "GET"},
+	"/api/v1/webmaster/users/board":           {"support finance", "GET"},
+	"/api/v1/webmaster/contact/tickets":       {"support", "GET POST"},
+	"/api/v1/webmaster/support/sessions":      {"support", "GET"},
+	"/api/v1/webmaster/support/messages":      {"support", "GET"},
+	"/api/v1/webmaster/support/reply":         {"support", "POST"},
+	"/api/v1/webmaster/support/status":        {"support", "POST"},
+	"/api/v1/webmaster/support/upload":        {"support", "POST"},
+	"/api/v1/webmaster/bugs":                  {"support", "GET POST"},
+	"/api/v1/webmaster/announcements":         {"content", "GET POST DELETE"},
+	"/api/v1/webmaster/contact/config":        {"content", "GET POST PUT"},
+	"/api/v1/admin/membership/grant":          {"finance", "POST"},
+	"/api/v1/admin/membership/catalog":        {"finance", "GET POST PUT"},
+	"/api/v1/portal/admin/membership/grant":   {"finance", "POST"},
+	"/api/v1/portal/admin/membership/catalog": {"finance", "GET POST PUT"},
+	"/api/v1/site-admin/payment-ledger":       {"finance", "GET"},
+	"/api/v1/site-admin/releases":             {"release", "GET POST PUT"},
+	"/api/v1/site-admin/releases/upload":      {"release", "POST"},
+	"/api/v1/site-admin/download-logs":        {"release", "GET"},
+	"/api/v1/cut/admin/edit-skills":           {"ai", "GET PUT"},
+	"/api/v1/cut/admin/routes":                {"ai", "GET PUT"},
+	"/api/v1/cut/admin/channels":              {"ai", "GET PUT"},
+}
+
+func contains(list, value string) bool {
+	for _, v := range strings.Fields(list) {
+		if v == value {
+			return true
+		}
+	}
+	return false
+}
+
+func protected(path, method string) bool {
+	switch path {
+	case "/api/v1/membership/redeem/generate", "/api/v1/chat/burst", "/api/v1/studio/bug-reports/reply":
+		return true
+	case "/api/v1/studio/announcements":
+		return method == "POST"
+	}
+	return strings.HasPrefix(path, "/api/v1/") && (strings.Contains(path, "/admin/") || strings.HasPrefix(path, "/api/v1/webmaster/") || strings.HasPrefix(path, "/api/v1/site-admin/"))
+}
+
+type scopeKey struct{}
+type scope struct {
+	actor, path, method string
+	delegated           bool
+	diff                Diff
+}
+
+func scoped(r *http.Request) *scope {
+	s, _ := r.Context().Value(scopeKey{}).(*scope)
+	if s == nil || s.path != r.URL.Path || s.method != r.Method {
+		return nil
+	}
+	return s
+}
+
+// Granted checks the authenticated ID again at each existing service boundary.
+func Granted(r *http.Request, id string) bool {
+	s := scoped(r)
+	return s != nil && s.delegated && s.actor == id
+}
+
+func withScope(r *http.Request, s *scope) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), scopeKey{}, s))
+}
+
+// GrantDiff accepts only the applied numeric deltas and canonical target, never the note.
+func GrantDiff(r *http.Request, target string, points, bonusFen int64, month bool) {
+	if s := scoped(r); s != nil {
+		s.diff = Diff{TargetID: target, Points: points, BonusFen: bonusFen, Month: month}
+	}
+}
+
+// RevisionDiff stores version numbers, never the underlying configuration.
+func RevisionDiff(r *http.Request, old, next int64) {
+	if s := scoped(r); s != nil {
+		s.diff = Diff{Before: strconv.FormatInt(old, 10), After: strconv.FormatInt(next, 10), Redacted: true}
+	}
+}
+
+func StateDiff(r *http.Request, state string) {
+	if s := scoped(r); s != nil && contains("draft published inactive active open waiting_admin replied resolved", state) {
+		s.diff = Diff{After: state, Redacted: true}
+	}
+}

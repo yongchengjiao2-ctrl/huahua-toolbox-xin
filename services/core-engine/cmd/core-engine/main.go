@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/assethub"
 	"huahua-toolbox/core-engine/internal/assistant831"
 	"huahua-toolbox/core-engine/internal/auth"
@@ -75,6 +76,7 @@ type AppConfig struct {
 }
 
 type AppComponents struct {
+	adminAccess    *adminaccess.Store
 	CutGateway     *cutgw.Gateway
 	Handler        http.Handler
 	Auth           *auth.Service
@@ -110,6 +112,9 @@ type AppComponents struct {
 func (a *AppComponents) Shutdown() {
 	if a == nil {
 		return
+	}
+	if a.adminAccess != nil {
+		_ = a.adminAccess.Close()
 	}
 	if a.CutGateway != nil {
 		_ = a.CutGateway.Close()
@@ -1484,6 +1489,9 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if target, found := authSvc.FindUser(targetID); found && target.ID == targetID {
+			adminaccess.GrantDiff(r, target.ID, req.Points, req.BonusFen, false)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":   true,
 			"user": st,
@@ -2611,7 +2619,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	requireAdminIdentity := func(w http.ResponseWriter, r *http.Request) (userID, username string, ok bool) {
 		if mode == "local" {
 			if p := currentPrincipal(r); p != nil {
-				if p.Role != auth.RoleAdmin {
+				if p.Role != auth.RoleAdmin && !adminaccess.Granted(r, p.ID) {
 					adminAuthError(w, r, http.StatusForbidden, auth.ErrForbidden.Error())
 					return "", "", false
 				}
@@ -2628,7 +2636,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 				return "", "", false
 			}
 		}
-		if p.Role != auth.RoleAdmin {
+		if p.Role != auth.RoleAdmin && !adminaccess.Granted(r, p.ID) {
 			adminAuthError(w, r, http.StatusForbidden, auth.ErrForbidden.Error())
 			return "", "", false
 		}
@@ -3692,8 +3700,21 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		})
 	}
 
-	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, teamOperatorMiddleware(teamSvc, mode, mux))))
-	return &AppComponents{CutGateway: cutGateway,
+	access, err := adminaccess.Open(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("init admin access: %w", err)
+	}
+	secured := access.Middleware(mux, func(r *http.Request) (string, bool) {
+		if p := currentPrincipal(r); p != nil {
+			return p.ID, p.Role == auth.RoleAdmin
+		}
+		if id, ok, admin := portalSvc.CheckAdminStatus(r); ok {
+			return id, admin
+		}
+		return "", false
+	}, authSvc)
+	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, teamOperatorMiddleware(teamSvc, mode, secured))))
+	return &AppComponents{CutGateway: cutGateway, adminAccess: access,
 		Handler:        guarded,
 		Auth:           authSvc,
 		Membership:     memberEngine,
@@ -3955,7 +3976,7 @@ func requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 		writeErr(w, http.StatusUnauthorized, auth.ErrUnauthorized.Error())
 		return false
 	}
-	if p.Role != auth.RoleAdmin {
+	if p.Role != auth.RoleAdmin && !adminaccess.Granted(r, p.ID) {
 		writeErr(w, http.StatusForbidden, auth.ErrForbidden.Error())
 		return false
 	}
@@ -4054,7 +4075,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 			if isAllowedCORSOrigin(origin, r) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, X-Huahua-Machine-Id, X-Huahua-License-Code, X-Huahua-Idempotency-Key, X-Huahua-App-Id, X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Session-Token, X-Human-Pass-Token, X-Huahua-Team-Member-Id, X-Huahua-Team-Seat-Token")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, X-Huahua-Machine-Id, X-Huahua-License-Code, X-Huahua-Idempotency-Key, X-Huahua-App-Id, X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Session-Token, X-Human-Pass-Token, X-Huahua-Team-Member-Id, X-Huahua-Team-Seat-Token, X-Admin-Reason")
 				w.Header().Set("Access-Control-Expose-Headers", "X-Huahua-Timestamp, X-Huahua-Nonce, X-Huahua-Signature, X-Huahua-Protection, X-Huahua-AntiCrack-Level, X-Huahua-DRM-Policy, X-Huahua-Package-SHA256, X-Huahua-SHA256, X-Huahua-Release-Version, Content-Disposition, Accept-Ranges, Content-Range, Content-Length")
 				if r.Method == http.MethodOptions {
 					w.WriteHeader(http.StatusNoContent)

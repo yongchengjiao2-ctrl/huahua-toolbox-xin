@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"huahua-toolbox/core-engine/internal/adminaccess"
 	"huahua-toolbox/core-engine/internal/studio"
 	"huahua-toolbox/core-engine/internal/ws"
 )
@@ -239,6 +240,11 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 			if err != nil {
 				writeDomainErr(w, err)
 				return
+			}
+			if post.Published {
+				adminaccess.StateDiff(r, "published")
+			} else {
+				adminaccess.StateDiff(r, "draft")
 			}
 			if post.Published && post.ShowOnWebsite && opts.OnSyncSiteAnn != nil {
 				summary := post.Title
@@ -492,6 +498,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 			writeDomainErr(w, err)
 			return
 		}
+		adminaccess.StateDiff(r, sess.Status)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"session": sess,
@@ -520,6 +527,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux, opts RouteOptions) {
 			writeDomainErr(w, err)
 			return
 		}
+		adminaccess.StateDiff(r, sess.Status)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"session": sess,
