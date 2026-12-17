@@ -5,7 +5,7 @@ import { createServer } from "vite";
 
 const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
 try {
-  const { PublishedPlans } = await server.ssrLoadModule("/src/editor/PublishedPlans.tsx");
+  const { PublishedPlans, ProgressLine } = await server.ssrLoadModule("/src/editor/PublishedPlans.tsx");
   const render = (catalog) => renderToStaticMarkup(createElement(PublishedPlans, { catalog }));
   const title = { hash: "a", featureId: "cut.title", name: "标题", planId: "talk", planName: "口播", rates: [{ micros: 1500000, unit: "次" }] };
   const vision = { ...title, hash: "b", featureId: "cut.vision", name: "画面" };
@@ -26,7 +26,11 @@ try {
   for (const flags of [{ billingLocked: true }, { configOffline: true }]) {
     assert.doesNotMatch(initial(flags), /获取当前项目报价|确认冻结/);
   }
-  console.log("HH-25 display and HH-26 quote entry checks passed");
+  const line = (event) => renderToStaticMarkup(createElement(ProgressLine, { event: { elapsedMs: 1100, retries: 0, ...event } }));
+  assert.doesNotMatch(line({phase: "queued"}), /%|已完成|NaN/);
+  assert.match(line({phase: "step_started", step: "cut.asr", done: 1, total: 3}), /步骤执行中.*cut.asr.*1.*3/);
+  assert.match(line({phase: "retry", retries: 1, error: "上游拒绝"}), /正在重试.*1 次.*上游拒绝/);
+  console.log("HH-25/26/28 display checks passed");
 } finally {
   await server.close();
 }

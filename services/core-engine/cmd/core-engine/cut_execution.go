@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 )
 
 func registerCutExecution(mux *http.ServeMux, s configdraft.Service) {
+	registerCutProgress(mux, s)
 	for _, path := range []string{"task-input", "task-run", "task-result", "task-applied"} {
 		mux.HandleFunc("/api/v1/cut/"+path, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -58,7 +60,7 @@ func registerCutExecution(mux *http.ServeMux, s configdraft.Service) {
 					err = configdraft.ErrTask
 					break
 				}
-				result, err = s.Execute(r.Context(), u.ID, req)
+				result, err = s.Execute(context.WithoutCancel(r.Context()), u.ID, req)
 			case "task-result":
 				var id struct {
 					Task string `json:"taskId"`

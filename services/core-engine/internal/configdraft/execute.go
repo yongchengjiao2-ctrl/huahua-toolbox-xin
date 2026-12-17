@@ -128,24 +128,39 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 		return out, err
 	}
 	reg := prices.Registry
-	won, err := reg.ClaimCut(req.Task, uid, task.ConfigHash)
-	if err != nil {
+	if err = reg.RegisterCut(task.TaskID, uid, task.ProjectID, task.FeatureID, task.ConfigHash, task.Final); err != nil {
 		return out, err
 	}
-	if !won {
-		return s.Result(uid, req.Task)
+	if err = reg.QueueCut(req.Task, uid, len(d.Workflow.Steps)); err != nil {
+		if err == catalog.ErrConflict {
+			return s.Result(uid, req.Task)
+		}
+		return out, err
 	}
 	defer func() {
 		if err != nil {
-			_ = reg.FinishCut(req.Task, "failed", nil)
+			msg := "执行失败，请核对任务记录"
+			switch err {
+			case cutgw.ErrFrozenUnavailable, cutgw.ErrFrozenRejected, cutgw.ErrFrozenResponse, ErrRequote, ErrTask:
+				msg = err.Error()
+			}
+			_ = reg.FinishCut(req.Task, uid, "failed", msg, "", nil)
 		}
 	}()
+	ctx, done, err := reg.StartCut(ctx, req.Task, uid)
+	if err != nil {
+		return out, err
+	}
+	defer done()
 	out = cutjob.Output{Task: req.Task, Project: task.ProjectID, Rev: task.ProjectRev, InputHash: price.Input.InputHash}
 	var prior []string
 	number := 0
 	for i, step := range d.Workflow.Steps {
-		call := func(t cutgw.FrozenTarget) (cutjob.Result, error) {
+		call := func(t cutgw.FrozenTarget, phase string) (cutjob.Result, error) {
 			if !prices.Members.ExecutableCut(uid, req.Task) || ctx.Err() != nil {
+				return cutjob.Result{}, ErrTask
+			}
+			if err := reg.CutStep(req.Task, uid, phase, step.FeatureID, "", 0); err != nil {
 				return cutjob.Result{}, ErrTask
 			}
 			number++
@@ -170,9 +185,16 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 			if err := reg.SaveAttempt(req.Task, a); err != nil {
 				return cutjob.Result{}, err
 			}
+			phase, msg := "step_done", ""
+			if e != nil {
+				phase, msg = "attempt_failed", e.Error()
+			}
+			if err := reg.CutStep(req.Task, uid, phase, step.FeatureID, msg, end.Sub(a.Started).Milliseconds()); err != nil {
+				return cutjob.Result{}, ErrTask
+			}
 			return v, e
 		}
-		v, e := call(step.Primary)
+		v, e := call(step.Primary, "step_started")
 		if (e == cutgw.ErrFrozenUnavailable || e == cutgw.ErrFrozenRejected) && step.OnFailure == "fallback" && step.Backup != nil {
 			// Never replay uncertain submissions. Even a definite rejection needs a
 			// matching price, unit, membership and frozen backup before retry.
@@ -185,7 +207,7 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 			if calcErr != nil || backup.PlanID != item.PlanID || backup.Final != item.Final || backup.Unit != item.Unit || step.Backup.Route.Unit != item.Unit {
 				return out, ErrRequote
 			}
-			v, e = call(*step.Backup)
+			v, e = call(*step.Backup, "retry")
 		}
 		if e != nil {
 			return out, e
@@ -197,30 +219,41 @@ func (s Service) Execute(ctx context.Context, uid string, req cutjob.Request) (o
 			out.Result = v
 		}
 	}
-	if out.Result.Feature == "" {
+	if out.Result.Feature == "" || ctx.Err() != nil {
 		return out, ErrTask
 	}
 	b, err := json.Marshal(out)
 	if err != nil {
 		return out, err
 	}
-	err = reg.FinishCut(req.Task, "ready", b)
+	sealed, err := prices.Gateway.Store().ProtectResult(req.Task, uid, b)
+	if err != nil {
+		return out, err
+	}
+	err = reg.FinishCut(req.Task, uid, "ready", "", cutjob.Hash(out), sealed)
 	return out, err
 }
 
 func (s Service) Result(uid, task string) (cutjob.Output, error) {
 	var out cutjob.Output
 	state, b, err := s.Prices.Registry.CutResult(task, uid)
-	if err != nil || (state != "ready" && state != "applied") || json.Unmarshal(b, &out) != nil || out.Task != task {
+	if err != nil || state != "ready" || s.Prices.Gateway == nil {
+		return out, ErrRunning
+	}
+	plain, err := s.Prices.Gateway.Store().OpenResult(task, uid, b)
+	if err != nil || json.Unmarshal(plain, &out) != nil || out.Task != task {
 		return out, ErrRunning
 	}
 	return out, nil
 }
 
 func (s Service) Acknowledge(uid string, a cutjob.Ack) error {
-	out, err := s.Result(uid, a.Task)
-	if err != nil || a.Project != out.Project || a.Rev != out.Rev+1 || a.Digest != cutjob.Hash(out) {
+	t, ok := s.Prices.Members.CutTask(uid, a.Task)
+	if !ok || a.Project != t.ProjectID || a.Rev != t.ProjectRev+1 {
 		return ErrTask
 	}
-	return s.Prices.Registry.AckCut(a.Task, uid, a.Rev)
+	if s.Prices.Registry.AckCut(a.Task, uid, a.Project, a.Digest, a.Rev) != nil {
+		return ErrTask
+	}
+	return nil
 }

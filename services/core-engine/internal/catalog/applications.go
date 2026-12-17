@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"path/filepath"
@@ -24,11 +25,21 @@ type Application struct {
 }
 
 type Registry struct {
-	db        *sql.DB
-	releaseMu sync.RWMutex
+	db         *sql.DB
+	releaseMu  sync.RWMutex
+	cutSlots   chan struct{}
+	cutCancels sync.Map
+	cutStop    chan struct{}
+	cutOnce    sync.Once
 }
 
-func (r *Registry) Close() error { return r.db.Close() }
+func (r *Registry) Close() error {
+	r.cutOnce.Do(func() {
+		close(r.cutStop)
+		r.cutCancels.Range(func(_, value any) bool { value.(context.CancelFunc)(); return true })
+	})
+	return r.db.Close()
+}
 
 func defaults() []Application {
 	const ui = "apps/workspace-ui/src/"
@@ -62,11 +73,12 @@ func OpenRegistry(dir string) (*Registry, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	r := &Registry{db: db}
+	r := &Registry{db: db, cutSlots: make(chan struct{}, 8), cutStop: make(chan struct{})}
 	if err = r.seed(); err != nil {
 		db.Close()
 		return nil, err
 	}
+	go r.cleanCutResults()
 	return r, nil
 }
 
@@ -106,7 +118,11 @@ func (r *Registry) seed() error {
  task_id TEXT PRIMARY KEY,user_id TEXT NOT NULL,config_hash TEXT NOT NULL,state TEXT NOT NULL,
  output BLOB,applied_revision INTEGER,updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
  CREATE TABLE IF NOT EXISTS cut_attempts(
- task_id TEXT NOT NULL,attempt INTEGER NOT NULL,body BLOB NOT NULL,PRIMARY KEY(task_id,attempt));`); err != nil {
+ task_id TEXT NOT NULL,attempt INTEGER NOT NULL,body BLOB NOT NULL,PRIMARY KEY(task_id,attempt));
+ CREATE TABLE IF NOT EXISTS cut_events(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,task_id TEXT NOT NULL,user_id TEXT NOT NULL,project TEXT NOT NULL,body BLOB NOT NULL);
+ CREATE INDEX IF NOT EXISTS cut_event_task ON cut_events(task_id,seq);
+ CREATE INDEX IF NOT EXISTS cut_event_owner ON cut_events(user_id,project,seq);`); err != nil {
 		return err
 	}
 	// The initial HH-13 seed mistakenly claimed the legacy collaboration tool's

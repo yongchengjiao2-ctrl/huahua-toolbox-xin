@@ -72,6 +72,7 @@
           <button type="button" class="nav-item" id="cutServices"><span class="nav-lbl">花花剪辑 API</span></button>
         </section>
         <section class="nav-section"><h2 class="nav-caption">AI 服务中心</h2>
+          <button type="button" class="nav-item" data-tab="cutProgress"><span class="nav-lbl">剪辑任务进度</span></button>
           <button type="button" class="nav-item" data-tab="features"><span class="nav-lbl">功能编辑器</span></button>
           <button type="button" class="nav-item" data-tab="skills"><span class="nav-lbl">剪辑 Skill</span></button>
           <button type="button" class="nav-item" id="modelConnections"><span class="nav-lbl">模型与账单</span></button>
@@ -325,6 +326,15 @@
             </div>
           </div>
 
+        </section>
+        <section class="tab-pane" data-pane="cutProgress">
+          <div class="panel">
+            <div class="panel-head"><h2>剪辑任务进度</h2><span id="cutProgressStatus" class="muted" role="status"></span></div>
+            <div class="table-wrap"><table>
+              <thead><tr><th>任务 / 功能</th><th>阶段</th><th>完成步骤</th><th>累计耗时</th><th>重试</th><th>错误</th><th>更新时间</th></tr></thead>
+              <tbody id="cutProgressRows"></tbody>
+            </table></div>
+          </div>
         </section>
         <section class="tab-pane" data-pane="features"></section>
         <section class="tab-pane" data-pane="applications">

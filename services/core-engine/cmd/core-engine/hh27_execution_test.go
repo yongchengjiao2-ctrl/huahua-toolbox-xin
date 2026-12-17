@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"huahua-toolbox/core-engine/internal/cutjob"
 
@@ -232,7 +233,87 @@ func TestHH27Execution(t *testing.T) {
 		t.Fatal(raw)
 	}
 	body := map[string]string{"projectId": p.ID, "taskId": id.Task}
-	preview := post("task-run", body)
+	// Simulate a refresh while the upstream is blocked. Both views must
+	// already report the step, and a lost response must not restart the job.
+	started, release := make(chan struct{}), make(chan struct{})
+	stub.replace = func() {
+		close(started)
+		select {
+		case <-release:
+		case <-time.After(5 * time.Second):
+		}
+	}
+	disconnected, disconnect := context.WithCancel(context.Background())
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		b, _ := json.Marshal(body)
+		r := httptest.NewRequest("POST", "/api/cut/task-run", bytes.NewReader(b)).WithContext(disconnected)
+		r.Header.Set("Authorization", "Bearer desktop")
+		local.ServeHTTP(httptest.NewRecorder(), r)
+	}()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("not executing")
+	}
+	disconnect()
+	<-finished
+	feed := func(h http.Handler, token, path string, code int) []catalog.CutEvent {
+		t.Helper()
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		raw := want(w, code)
+		if code != 200 {
+			return nil
+		}
+		var page struct{ Events []catalog.CutEvent }
+		if json.Unmarshal([]byte(raw), &page) != nil || strings.Contains(raw, "synthetic-test-only") {
+			t.Fatal(raw)
+		}
+		return page.Events
+	}
+	const admin = "/api/v1/webmaster/cut-progress"
+	clientPath := "/api/cut/task-progress?projectId=" + p.ID
+	cloudPath := "/api/v1/cut/task-progress?projectId=" + p.ID
+	feed(app.Handler, other, admin, 403)
+	if len(feed(app.Handler, other, cloudPath, 200)) != 0 {
+		t.Fatal("cross-user progress")
+	}
+	live := feed(local, "desktop", clientPath, 200)
+	board := feed(app.Handler, root, admin, 200)
+	if len(live) != 4 || live[0].Total != 0 || live[1].Phase != "queued" || live[2].Phase != "running" || live[3].Phase != "step_started" || live[3].Total != 1 || live[3].Done != 0 || len(board) == 0 || board[len(board)-1].Seq != live[3].Seq {
+		t.Fatal("live progress", live, board)
+	}
+	cursor := live[3].Seq
+	if len(feed(local, "desktop", fmt.Sprintf("%s&after=%d", clientPath, cursor), 200)) != 0 {
+		t.Fatal("duplicate page")
+	}
+	close(release)
+	var events []catalog.CutEvent
+	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		events = feed(local, "desktop", fmt.Sprintf("%s&after=%d", clientPath, cursor), 200)
+		if len(events) > 0 && events[len(events)-1].State == "ready" {
+			break
+		}
+	}
+	if len(events) != 4 || events[0].Phase != "attempt_failed" || events[0].Error == "" || events[1].Phase != "retry" || events[2].Phase != "step_done" || events[3].State != "ready" || events[3].Retries != 1 || events[3].Done != 1 {
+		t.Fatal(events)
+	}
+	for _, ev := range events {
+		if ev.Seq <= cursor {
+			t.Fatal("out-of-order events")
+		}
+		cursor = ev.Seq
+	}
+	_, sealed, err := reg.CutResult(id.Task, uid)
+	if err != nil || len(sealed) == 0 || bytes.Contains(sealed, []byte("ready")) || json.Valid(sealed) {
+		t.Fatal("unencrypted cache")
+	}
+	body["digest"] = events[3].Digest
+	preview := post("task-preview", body)
 	var v struct{ Digest, Text string }
 	if json.Unmarshal([]byte(preview), &v) != nil || v.Text != "ready" {
 		t.Fatal(preview)
@@ -247,7 +328,11 @@ func TestHH27Execution(t *testing.T) {
 	if applied.Rev != p.Rev+1 || applied.AppliedTasks[id.Task] != v.Digest {
 		t.Fatal("apply")
 	}
-	state, _, _ := reg.CutResult(id.Task, uid)
+	state, cached, _ := reg.CutResult(id.Task, uid)
+	appliedEvents := feed(local, "desktop", fmt.Sprintf("%s&after=%d", clientPath, cursor), 200)
+	if len(cached) != 0 || len(appliedEvents) != 1 || appliedEvents[0].Phase != "applied" || appliedEvents[0].Applied != applied.Rev {
+		t.Fatal("application replay/cleanup", appliedEvents)
+	}
 	rows, _ := reg.CutAttempts(id.Task)
 	if state != "applied" || len(rows) != 2 || rows[0].HTTP != 429 || rows[1].HTTP != 200 || rows[1].Supplier != "https://beta.invalid" {
 		t.Fatal(state, rows)
@@ -263,9 +348,31 @@ func TestHH27Execution(t *testing.T) {
 	if _, err = svc.Execute(context.Background(), uid, blocked); err == nil || len(stub.calls) != n {
 		t.Fatal("rotated credential")
 	}
+	failed, _ := reg.CutEvents(uid, input.Project, 0)
+	if last := failed[len(failed)-1]; last.State != "failed" || last.Error == "" {
+		t.Fatal(last)
+	}
 	user, _, _, _, report := wallet.BillingState(uid)
 	if user.ReservedMicros != 10000000 || len(report.Issues) != 0 {
 		t.Fatal("second charge", user.ReservedMicros, report.Issues)
+	}
+	cancelReq := order(input, publish(agent))
+	cancelBody := map[string]string{"taskId": cancelReq.Task}
+	want(call(handler, other, "/api/v1/cut/task-cancel", cancelBody), 409)
+	stub.replace = func() {
+		postCancel := call(local, "desktop", "/api/cut/task-cancel", cancelBody)
+		want(postCancel, 200)
+	}
+	if _, err = svc.Execute(context.Background(), uid, cancelReq); err == nil {
+		t.Fatal("late result after cancel")
+	}
+	if st, b, _ := reg.CutResult(cancelReq.Task, uid); st != "cancelled" || len(b) != 0 {
+		t.Fatal(st)
+	}
+	attemptsBefore := len(stub.calls)
+	_, _ = svc.Execute(context.Background(), uid, cancelReq)
+	if attemptsBefore != len(stub.calls) {
+		t.Fatal("cancel replay")
 	}
 }
 

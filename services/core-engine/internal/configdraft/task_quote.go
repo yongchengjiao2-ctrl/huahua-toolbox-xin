@@ -249,6 +249,7 @@ func (t *TaskQuotes) Confirm(uid string, c TaskConfirmation) (membership.CutTask
 		t.mu.Lock()
 		delete(t.pending, c.QuoteID)
 		t.mu.Unlock()
+		err = t.Prices.Registry.RegisterCut(result.TaskID, uid, result.ProjectID, result.FeatureID, result.ConfigHash, result.Final)
 	}
 	return result, err
 }

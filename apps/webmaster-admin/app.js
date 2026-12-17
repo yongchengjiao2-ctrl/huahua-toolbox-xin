@@ -237,6 +237,7 @@
     contact: { title: '联系我们' },
     announcements: { title: '公告' },
     features: { title: '功能编辑器' },
+    cutProgress: { title: '剪辑任务进度' },
     applications: { title: '应用与前端位置' },
     website: { title: '网站与版本' },
     media: { title: '音乐与影视' },
@@ -249,7 +250,7 @@
     finance: ['财务', 'billing', ['plans', 'users', 'features']],
     content: ['内容', 'publishing', ['announcements', 'media', 'contact']],
     release: ['发布', 'publishing', ['website', 'applications']],
-    ai: ['AI', 'configuration', ['skills', 'features']]
+    ai: ['AI', 'configuration', ['skills', 'features', 'cutProgress']]
   };
 
   function applyAccess(role) {
@@ -434,6 +435,53 @@
     finally{form.inert=false;}
   };
 
+  let cutGeneration = 0;
+  function stopCutProgress() {
+    cutGeneration++;
+    $('#cutProgressRows').replaceChildren();
+  }
+  function watchCutProgress() {
+    const generation = cutGeneration;
+    const current = () => generation === cutGeneration && state.tab === 'cutProgress';
+    const status = $('#cutProgressStatus');
+    const tasks = new Map();
+    const phases = {confirmed:'等待执行',queued:'排队中',running:'执行中',step_started:'步骤执行中',
+      step_done:'步骤完成',attempt_failed:'调用失败',retry:'正在重试',failed:'执行失败',
+      cancelled:'已取消',ready:'等待应用',applied:'已应用',expired:'结果已过期'};
+    let cursor = 0;
+    status.textContent = '正在读取…';
+    async function poll() {
+      if (!current()) return;
+      let delay = 1000;
+      try {
+        const page = await api('/api/v1/webmaster/cut-progress?after=' + cursor);
+        if (!current()) return;
+        for (const e of page.events) {
+          if ((tasks.get(e.taskId)?.seq || 0) < e.seq) tasks.set(e.taskId, e);
+        }
+        cursor = page.cursor;
+        if (page.more) delay = 0;
+        status.textContent = page.more ? '同步中…' : tasks.size ? '自动更新 · ' + tasks.size + ' 个任务' : '暂无任务';
+        if (page.events.length) {
+          const priority = e => ['queued','running'].includes(e.state) ? 1 : 0;
+          $('#cutProgressRows').innerHTML = [...tasks.values()].sort((a,b) => priority(b)-priority(a) || b.seq-a.seq)
+            .map(e => `<tr><td>${esc(e.taskId)}<br>${esc(e.featureId)}</td>
+              <td>${esc(phases[e.phase] || e.phase)}<br>${esc(e.step || '')}</td>
+              <td>${e.total ? e.done + ' / ' + e.total : '—'}</td>
+              <td>${(e.elapsedMs / 1000).toFixed(1)} 秒${e.stepMs ? '<br>本步 ' + e.stepMs + ' 毫秒' : ''}</td>
+              <td>${e.retries}</td><td>${esc(e.error || '—')}</td><td>${esc(new Date(e.at).toLocaleString())}</td></tr>`).join('');
+        }
+      } catch (err) {
+        if (!current()) return;
+        if ([401,403].includes(err.status)) { stopCutProgress(); status.textContent = '请重新登录或核对权限'; return; }
+        delay = 2500;
+        status.textContent = '进度连接中断，正在重连…';
+      }
+      if (current()) setTimeout(poll, delay);
+    }
+    return poll();
+  }
+
   const positions = new Map();
   async function switchTab(tabKey, restore = false) {
     tabKey = Object.hasOwn(TAB_ALIAS, tabKey) ? TAB_ALIAS[tabKey] : tabKey;
@@ -449,6 +497,7 @@
     url.searchParams.delete('tab');
     url.hash = key;
     history[changed && !restore ? 'pushState' : 'replaceState']({tab: key}, '', url);
+    stopCutProgress();
     state.tab = key;
     $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === key));
     $$('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === key));
@@ -459,6 +508,7 @@
       else button.removeAttribute('aria-current');
     });
     const loaders = {
+      cutProgress: watchCutProgress,
       overview: () => loadUserBoard().then(renderOverviewUsers),
       users: () => loadUserBoard().then(renderUsersTable),
       plans: loadPlans, entitlements: loadTools, announcements: loadAnnouncements,
@@ -472,6 +522,7 @@
 
   /* ═════════ 3. 登录门控与全量实时大盘 (overview) ═════════ */
   function showAuthGate(msg = '') {
+    stopCutProgress();
     const shell = $('#adminShell');
     if (shell) shell.classList.add('hidden');
     $('#authGate').classList.remove('hidden');

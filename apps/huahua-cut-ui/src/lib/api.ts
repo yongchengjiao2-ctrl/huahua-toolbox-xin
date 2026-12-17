@@ -29,6 +29,12 @@ export type Receipt = {
   micros: number; reservedMicros: number; simulated: boolean; attempted: boolean; success: boolean;
 };
 
+export type CutProgress = {
+  seq: number; taskId: string; projectId: string; featureId: string; micros: number;
+  state: string; phase: string; step?: string; done: number; total?: number;
+  retries: number; elapsedMs: number; stepMs?: number; error?: string;
+  at: number; digest?: string; appliedRevision?: number;
+};
 export type ExecutionPreview = {
   digest: string; text: string; audioUs: number;
   edit?: { cuts?: { mediaId: string; inUs: number; durationUs: number }[]; clipId?: string; toUs?: number };
@@ -38,6 +44,11 @@ export type PlanQuote = {
   lines: { featureId: string; unit: string; units: number; finalMicros: number }[];
 };
 export const api = {
+  taskProgress: (projectId: string, after: number) =>
+    req<{ events: CutProgress[]; cursor: number; more: boolean }>("GET", "/api/cut/task-progress?" + new URLSearchParams({projectId, after: String(after)})),
+  cancelPublished: (taskId: string) => req<{cancelled: boolean}>("POST", "/api/cut/task-cancel", {taskId}),
+  previewPublished: (projectId: string, taskId: string, digest: string) =>
+    req<ExecutionPreview>("POST", "/api/cut/task-preview", {projectId, taskId, digest}),
   runPublished: (projectId: string, taskId: string) =>
     req<ExecutionPreview>("POST", "/api/cut/task-run", { projectId, taskId }),
   applyPublished: (projectId: string, taskId: string, digest: string) =>

@@ -405,3 +405,20 @@ func (s *Store) saveLocked() error {
 	}
 	return os.Rename(tmp, s.path)
 }
+
+// Bind the cached output to one task and owner. Domain separation prevents a
+// result ciphertext from being opened as a provider credential.
+func (s *Store) ProtectResult(task, uid string, plain []byte) ([]byte, error) {
+	nonce := make([]byte, s.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return s.aead.Seal(nonce, nonce, plain, []byte("cut-result:"+task+":"+uid)), nil
+}
+func (s *Store) OpenResult(task, uid string, data []byte) ([]byte, error) {
+	n := s.aead.NonceSize()
+	if len(data) < n {
+		return nil, errors.New("结果不可用")
+	}
+	return s.aead.Open(nil, data[:n], data[n:], []byte("cut-result:"+task+":"+uid))
+}

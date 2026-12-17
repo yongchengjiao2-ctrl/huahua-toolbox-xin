@@ -3,12 +3,14 @@ package cut
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/jpeg"
 	_ "image/png"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -151,6 +153,11 @@ func (s *Server) runPublished(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, errChanged)
 		return
 	}
+	writePreview(w, out)
+}
+
+func writePreview(w http.ResponseWriter, out cutjob.Output) {
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, 200, map[string]any{"digest": cutjob.Hash(out), "text": out.Result.Text, "edit": out.Result.Edit, "audioUs": cutjob.WAVDuration(out.Result.Audio)})
 }
 
@@ -159,21 +166,41 @@ func (s *Server) applyPublished(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &id) {
 		return
 	}
-	var out cutjob.Output
 	h := s.E.AI
-	if err := h.cloudJSON(r.Context(), "POST", gwPrefix+"/task-result", map[string]string{"taskId": id.Task}, &out, nil); err != nil {
-		fail(w, 400, err)
-		return
-	}
-	if out.Task != id.Task || out.Project != id.Project || cutjob.Hash(out) != id.Digest {
+	w.Header().Set("Cache-Control", "no-store")
+	p, err := s.E.GetProject(id.Project)
+	if err != nil || id.Digest == "" || id.Project == "" {
 		fail(w, 409, errChanged)
 		return
 	}
-	if err := s.E.commitPublished(out); err != nil {
-		fail(w, 409, err)
-		return
+	ack := cutjob.Ack{Task: id.Task, Project: id.Project, Digest: id.Digest}
+	if p.AppliedTasks[id.Task] == id.Digest {
+		// The project was durably written but the browser may have lost the acknowledgement.
+		var spec struct {
+			Project  string `json:"projectId"`
+			Revision int64
+		}
+		if err = h.cloudJSON(r.Context(), "POST", gwPrefix+"/task-input", map[string]string{"taskId": id.Task}, &spec, nil); err != nil || spec.Project != id.Project {
+			fail(w, 409, errChanged)
+			return
+		}
+		ack.Rev = spec.Revision + 1
+	} else {
+		var out cutjob.Output
+		if err = h.cloudJSON(r.Context(), "POST", gwPrefix+"/task-result", map[string]string{"taskId": id.Task}, &out, nil); err != nil {
+			fail(w, 400, err)
+			return
+		}
+		if out.Task != id.Task || out.Project != id.Project || cutjob.Hash(out) != id.Digest {
+			fail(w, 409, errChanged)
+			return
+		}
+		if err = s.E.commitPublished(out); err != nil {
+			fail(w, 409, err)
+			return
+		}
+		ack.Rev = out.Rev + 1
 	}
-	ack := cutjob.Ack{Task: id.Task, Project: id.Project, Rev: out.Rev + 1, Digest: id.Digest}
 	var confirmed struct{ Applied bool }
 	if err := h.cloudJSON(r.Context(), "POST", gwPrefix+"/task-applied", ack, &confirmed, nil); err != nil || !confirmed.Applied {
 		fail(w, 502, errors.New("已写入工程，请再次确认以补传回执，不会重复应用"))
@@ -252,4 +279,40 @@ func (e *Engine) commitPublished(out cutjob.Output) error {
 		_ = os.Remove(file)
 	}
 	return err
+}
+
+func (s *Server) publishedProgress(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	q := r.URL.Query()
+	params := url.Values{"projectId": {q.Get("projectId")}, "after": {q.Get("after")}}
+	var feed json.RawMessage
+	err := s.E.AI.cloudJSON(r.Context(), "GET", gwPrefix+"/task-progress?"+params.Encode(), nil, &feed, nil)
+	reply(w, feed, err)
+}
+
+func (s *Server) cancelPublished(w http.ResponseWriter, r *http.Request) {
+	var id publishedID
+	if !readJSON(w, r, &id) {
+		return
+	}
+	var out json.RawMessage
+	err := s.E.AI.cloudJSON(r.Context(), "POST", gwPrefix+"/task-cancel", map[string]string{"taskId": id.Task}, &out, nil)
+	reply(w, out, err)
+}
+
+func (s *Server) previewPublished(w http.ResponseWriter, r *http.Request) {
+	var id publishedID
+	if !readJSON(w, r, &id) {
+		return
+	}
+	var out cutjob.Output
+	if err := s.E.AI.cloudJSON(r.Context(), "POST", gwPrefix+"/task-result", map[string]string{"taskId": id.Task}, &out, nil); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	if out.Task != id.Task || out.Project != id.Project || cutjob.Hash(out) != id.Digest {
+		fail(w, 409, errChanged)
+		return
+	}
+	writePreview(w, out)
 }
