@@ -211,6 +211,60 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       '<button class="btn btn-ghost" id="toCutRoutes">查看剪辑 API 配置</button>';
     document.getElementById('toCutRoutes').onclick = () => { if (leave()) openModelConnections(null,true); };
   }
+  async function healthTable(item,token,detail) {
+    if(item.category!=='ai'||!state.allowed.includes('skills'))return;
+    const endpoint='/api/v1/cut/admin/route-health';
+    const result=await api(endpoint);
+    if(token!==sequence||!current())return;
+    const matches=result.items.filter(h=>h.featureId===item.featureId||
+      item.featureId==='cut.copywrite'&&['cut.asr','cut.vision'].includes(h.featureId));
+    const box=document.createElement('div');
+    box.style.overflowX='auto';
+    detail.append(box);
+    if(!matches.length){box.textContent='尚未配置可检测的服务。';return}
+    const table=document.createElement('table');
+    table.className='route-health';
+    box.append(table);
+    const header=table.createTHead().insertRow();
+    for(const label of ['服务 / 模型','目录','鉴权','模型权限','协议','试运行','耗时','最近错误','操作']){
+      const th=document.createElement('th');th.textContent=label;header.append(th);
+    }
+    const body=table.createTBody();
+    for(let h of matches){
+      const row=body.insertRow();
+      function draw(){
+        row.replaceChildren();
+        const checked=!h.checkedAt.startsWith('0001');
+        for(const value of [h.id+' / '+h.model,h.directory,h.auth,h.permission,h.protocol,h.trial+(h.trialAt?' · '+new Date(h.trialAt).toLocaleString():''),checked?h.ms+' ms':'未检测',h.lastError||'无'])
+          row.insertCell().textContent=value;
+        const controls=row.insertCell(),status=document.createElement('small');
+        status.setAttribute('role','status');
+        function action(label,level,disabled){
+          const b=document.createElement('button');
+          b.className='btn btn-ghost btn-sm';b.textContent=label;b.disabled=disabled;
+          b.onclick=async()=>{
+            const paid=level==='trial';
+            if(level!=='directory'&&!confirm(h.id+' / '+h.model+'\n'+(paid?
+              '将使用当前登录账户按 '+h.priceMicros/1000000+' 积分/次试运行一次文本生成，可能扣费。确认执行？':
+              '将携带已保存的凭据读取供应商账号目录，不发起推理。确认鉴权？')))return;
+            controls.querySelectorAll('button').forEach(x=>x.disabled=true);
+            status.textContent='检测中…';
+            try{
+              h=await api(endpoint,{method:'POST',json:{routeId:h.id,level,confirmed:level!=='directory',...(paid?{ticket:h.ticket,priceMicros:h.priceMicros}:{})}});
+              draw();
+            }catch(e){draw();row.lastChild.querySelector('small').textContent=e.message}
+          };
+          controls.append(b);
+        }
+        action('免费探测','directory',!h.supported);
+        action('鉴权与权限','permission',!h.canAuth);
+        action('计费试运行','trial',!!h.trialBlock);
+        status.textContent=[h.trialBlock,checked?new Date(h.checkedAt).toLocaleString():''].filter(Boolean).join(' · ');
+        controls.append(status);
+      }
+      draw();
+    }
+  }
   async function show(index) {
     if(busy && index!==0)return;
     const token = ++sequence;
@@ -247,7 +301,7 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       detail.append(box);
       await window.featurePricing(box,item,api,esc);
     } else if (index === 5) {
-      detail.innerHTML = '<p>仅检查已保存的功能 ID、版本及入口，不调用模型，不扣费。</p><button id="checkFeature" class="btn btn-ghost">校验已保存配置</button><p role="status" id="checkResult"></p>';
+      detail.innerHTML = '<p>配置校验只检查功能 ID、版本及入口。免费探测不带凭据，目录可达不代表推理成功。鉴权和计费试运行需分别确认。</p><button id="checkFeature" class="btn btn-ghost">校验已保存配置</button><p role="status" id="checkResult"></p>';
       document.getElementById('checkFeature').onclick = async () => {
         const result = document.getElementById('checkResult');
         try {
@@ -258,6 +312,8 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
           result.textContent = '版本与 ' + ids.length + ' 个入口校验通过。未执行推理。';
         } catch (e) { result.textContent = e.message; }
       };
+      try{await healthTable(item,token,detail)}
+      catch(e){if(token===sequence)detail.append('检测记录读取失败 · '+e.message)}
     } else if (index === 6) {
       detail.innerHTML = '<p>当前只有草稿编辑权限。发布链路尚未接入，修改不会下发客户端。</p><button class="btn btn-ghost" disabled>发布不可用</button>';
     } else if (item.category !== 'ai') {

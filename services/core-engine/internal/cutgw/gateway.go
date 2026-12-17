@@ -894,8 +894,13 @@ func (g *Gateway) Catalog() map[string]any {
 // ---------- 后台 ----------
 
 func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
-	if _, admin, ok := g.user(r); !ok || !admin {
+	uid, admin, ok := g.user(r)
+	if !ok || !admin {
 		apiError(w, 403, "forbidden", "仅管理员可操作")
+		return
+	}
+	if p == "/route-health" {
+		g.routeHealth(w, r, uid)
 		return
 	}
 	if p == "/connection-test" && r.Method == "POST" {

@@ -213,9 +213,7 @@ func testModelEndpoint(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, "invalid", "请检查服务地址")
 		return
 	}
-	switch in.BaseURL {
-	case "https://a6api.vip/v1", "https://api.a6api.vip/v1", "https://ark.cn-beijing.volces.com/api/v3", "https://api.openai.com/v1":
-	default:
+	if !probeHost(in.BaseURL) {
 		apiError(w, 400, "unsupported", "该自定义地址暂不支持在线检测，未发送请求")
 		return
 	}

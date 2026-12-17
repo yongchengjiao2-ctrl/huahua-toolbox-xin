@@ -118,3 +118,9 @@
 .execution-steps label, .execution-steps small { display: block; overflow-wrap: anywhere; margin: 10px 0; }
 .execution-steps .input { display: block; width: 100%; margin-top: 6px; }
 .execution-steps button { margin: 4px 6px 4px 0; }
+
+.route-health { width: 100%; border-collapse: collapse; font-size: 13px; }
+.route-health th, .route-health td { text-align: left; padding: 9px 7px; border-bottom: 1px solid var(--border); min-width: 80px; overflow-wrap: anywhere; vertical-align: top; }
+.route-health td:first-child { min-width: 120px; }
+.route-health td:last-child { min-width: 144px; }
+.route-health small { display: block; margin-top: 6px; }

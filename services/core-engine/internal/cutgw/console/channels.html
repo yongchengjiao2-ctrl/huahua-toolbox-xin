@@ -697,37 +697,50 @@ function skillDesk(data,focus){
  })
  openDialog('skillDesk');$('skillDesk').querySelector('.scroll').scrollTop=0
 }
-const recentTests=new Map()
+const healthRows=new Map()
 function testRow(select,choices){
- const area=el('div'),out=el('small'),button=btn('测试连接',async()=>{
- const {baseUrl}=choices[select.value]
- button.disabled=true;out.textContent='正在连接…'
- let message
- try{
- const {status,ms}=await api('connection-test','POST',{baseUrl})
- message=(status===200?'目录可达':[401,403].includes(status)?'可达 · 需鉴权':status===404?'目录不存在':'目录异常')+' · HTTP '+status+' · '+ms+' ms'
- }catch(e){message=e.message}
- recentTests.set(baseUrl,new Date().toLocaleTimeString()+' '+message)
- button.disabled=false;area.refresh()
- })
- out.setAttribute('role','status')
- area.append(button,out)
+ const area=el('div')
+ area.setAttribute('role','status')
+ let busy=false
  area.refresh=()=>{
- const r=choices[select.value]
- button.disabled=!r
- out.textContent=r?(recentTests.get(r.baseUrl)||'目录未测试'):'请先选择 API'
+ const r=choices[select.value],h=healthRows.get(r?.id)
+ area.replaceChildren()
+ if(!h){area.append(el('small',r?.id?'未读取检测记录':'请先保存 API'));return}
+ const time=h.checkedAt.startsWith('0001')?'未检测':when(h.checkedAt)+' · '+h.ms+' ms'
+ area.append(el('small','目录 '+h.directory+' · 鉴权 '+h.auth+' · 模型权限 '+h.permission),
+ el('small','协议 '+h.protocol+' · 试运行 '+h.trial+(h.trialAt?' · '+when(h.trialAt):'')),
+ el('small','耗时 '+time+' · 最近错误 '+(h.lastError||'无')))
+ const action=(title,level,disabled)=>{
+ const b=btn(title,async()=>{
+ if(busy)return
+ const paid=level==='trial'
+ if(level!=='directory'&&!confirm(h.id+' / '+h.model+'\n'+(paid?'将使用当前登录账户按 '+h.priceMicros/1000000+' 积分/次试运行一次文本生成，可能扣费。确认执行？':'将向已配置的供应商发送此服务的凭据读取账号目录，不发起推理。确认鉴权？')))return
+ busy=true;area.refresh()
+ try{
+ const result=await api('route-health','POST',{routeId:h.id,level,confirmed:level!=='directory',...(paid?{ticket:h.ticket,priceMicros:h.priceMicros}:{})})
+ healthRows.set(h.id,result)
+ }catch(e){msg('notice',e.message,true)}
+ finally{busy=false;area.refresh()}
+ })
+ b.disabled=busy||disabled;area.append(b)
+ }
+ action('免费探测','directory',!h.supported)
+ action('鉴权与权限','permission',!h.canAuth)
+ action('计费试运行','trial',!!h.trialBlock)
+ if(h.trialBlock||busy)area.append(el('small',busy?'检测中…':h.trialBlock))
  }
  return area
 }
 async function cutPage(){
  $('title').textContent='花花剪辑 API'
  $('new').hidden=false;$('all').hidden=true
- $('intro').textContent='选择渠道模型，保存 API 后关联 Skill。测试仅访问模型目录，不带密钥、不验证推理、不扣费。'
+ $('intro').textContent='选择渠道模型，保存 API 后关联 Skill。免费探测仅查目录，不携带密钥。鉴权与计费试运行需分别确认。'
  const box=$('list')
  box.replaceChildren(el('p','正在读取剪辑服务…'))
- const [data,skills,res]=await Promise.all([api('routes'),api('edit-skills'),fetch('/api/v1/cut/ai/catalog',{cache:'no-store',redirect:'error'})])
+ const [data,skills,healthData,res]=await Promise.all([api('routes'),api('edit-skills'),api('route-health'),fetch('/api/v1/cut/ai/catalog',{cache:'no-store',redirect:'error'})])
  if(!res.ok)throw Error('无法加载剪辑目录')
  const catalog=await res.json()
+ healthRows.clear();for(const h of healthData.items)healthRows.set(h.id,h)
  routeData=data
  visibleIds=new Set(catalog.capabilities.flatMap(c=>c.services.map(s=>s.id)))
  const bar=el('div',null,'bar')

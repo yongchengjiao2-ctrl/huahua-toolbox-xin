@@ -87,6 +87,11 @@ func TestHH15FeatureEditor(t *testing.T) {
 	if _, _, err := app.CutGateway.ResolveWorkflowStep("cut.tts", "fixture.voice", "voice", ""); err == nil {
 		t.Fatal("locked execution allowed")
 	}
+	const health = "/api/v1/cut/admin/route-health"
+	if reply := call(staff, "GET", health, "", 200); !strings.Contains(reply, `"directory":"地址不支持"`) || !strings.Contains(reply, `"trial":"未试运行"`) {
+		t.Fatal(reply)
+	}
+	call(staff, "POST", health, `{"routeId":"fixture.tts"}`, 400)
 	if os.Getenv("HH15_BROWSER") == "1" {
 		cmd := exec.Command("python", "-B", "-X", "utf8", "testdata/hh15_editor.py", srv.URL)
 		cmd.Stdout = os.Stdout
