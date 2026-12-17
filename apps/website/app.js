@@ -515,6 +515,7 @@
       const sp = pl.productId ? byProdId[pl.productId] : null;
       const tierMeta = pl.planTier ? byPlanId[pl.planTier] : null;
       if (sp && Number(sp.amountFen) > 0) {
+        pl.durationDays = sp.durationDays;
         pl.price = Number((Number(sp.amountFen) / 100).toFixed(2));
         pl.bonusFen = 0;
       }
@@ -526,8 +527,9 @@
 
     // Sync recharge topup packs dynamically from server catalog ("points_pack" | "topup")
     const topups = products.filter(p => (p.kind === 'points_pack' || p.kind === 'topup') && p.enabled !== false);
-    if (topups.length) {
+    if (Array.isArray(cat.products)) {
       HH.packs = topups.map(p => ({
+        durationDays: Number(p.durationDays || 0),
         id: p.id,
         name: p.name,
         price: Number((Number(p.amountFen || 0) / 100).toFixed(2)),
@@ -535,7 +537,7 @@
         bonusPoints: Number(p.bonusPoints || 0),
         bonus: Number(p.bonusPoints || 0) > 0 ? `+${Number(p.bonusPoints).toLocaleString('zh-CN')} 积分` : `${Number(p.points || 0).toLocaleString('zh-CN')} 积分`,
         bonusFen: Number(p.bonusFen || 0),
-        badge: p.badge || (Number(p.bonusFen || 0) > 0 ? `赠 ¥${fmtYuan(p.bonusFen)}` : '永久有效')
+        badge: p.badge || (Number(p.bonusFen || 0) > 0 ? `赠 ¥${fmtYuan(p.bonusFen)}` : p.durationDays ? p.durationDays + ' 天有效' : '永久有效')
       }));
     }
 
@@ -1973,8 +1975,8 @@
     const planItems = HH.plans.filter(p => p.price > 0).map(p => ({
       key: p.id,
       productId: p.productId,
-      name: p.name,
-      sub: p.points,
+      name: backend.catalog?.products?.find(item => item.id === p.productId)?.name || p.name,
+      sub: p.durationDays ? p.durationDays + " 天有效" : p.points,
       price: p.price,
       bonusFen: Number(p.bonusFen || 0),
       hot: !!p.hot,
@@ -1984,13 +1986,15 @@
       key: p.id,
       productId: p.id,
       name: p.name,
-      sub: `永久有效 · ${p.bonus}${p.bonusFen > 0 ? ` · 额外赠金 ¥${fmtYuan(p.bonusFen)}` : ''}`,
+      sub: `${p.durationDays ? p.durationDays + " 天有效" : "永久有效"} · ${p.bonus}${p.bonusFen > 0 ? ` · 额外赠金 ¥${fmtYuan(p.bonusFen)}` : ''}`,
       price: p.price,
       bonusFen: Number(p.bonusFen || 0),
       hot: false,
       kind: 'pack'
     }));
-    return [...planItems, ...packItems];
+    const items = [...planItems, ...packItems];
+    if (!backend.connected) return items;
+    return items.filter(x => backend.catalog?.products?.some(p => p.id === x.productId && p.enabled !== false));
   }
 
   function clearCheckoutTimers() {
@@ -1998,29 +2002,6 @@
     clearInterval(co.pollTimer);
     co.timer = null;
     co.pollTimer = null;
-  }
-
-  function demoQrHTML() {
-    const n = 21, cells = [];
-    const s = (co.itemKey + co.pay).split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-    let seed = s;
-    const r = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-    const finder = (x, y) => {
-      for (const [fx, fy] of [[0, 0], [n - 7, 0], [0, n - 7]]) {
-        const dx = x - fx, dy = y - fy;
-        if (dx >= 0 && dx < 7 && dy >= 0 && dy < 7) {
-          return (dx === 0 || dx === 6 || dy === 0 || dy === 6 || (dx > 1 && dx < 5 && dy > 1 && dy < 5)) ? 1 : 0;
-        }
-      }
-      return -1;
-    };
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        const f = finder(x, y);
-        cells.push(`<i${(f === -1 ? r() > .5 : f) ? '' : ' class="o"'}></i>`);
-      }
-    }
-    return cells.join('');
   }
 
   function getLiveProviderMeta(channelId) {
@@ -2031,16 +2012,23 @@
 
   function renderCheckout() {
     const allItems = getCheckoutItems();
-    const isPack = co.itemKey.startsWith('pack_');
+    const isPack = allItems.find(x => x.key === co.itemKey)?.kind === 'pack' || co.itemKey.startsWith('pack_');
     const items = allItems.filter(x => isPack ? x.kind === 'pack' : x.kind === 'membership');
     const cur = allItems.find(x => x.key === co.itemKey) || items[0];
+    if (!cur) {
+      card.innerHTML = '<button type="button" data-co-close>关闭</button><p>暂无上架套餐</p>';
+      return;
+    }
+    co.itemKey = cur.key;
     const ch = HH.payChannels.find(c => c.id === co.pay) || HH.payChannels[0];
     const live = backend.connected;
     const chMeta = live ? getLiveProviderMeta(ch.id) : null;
-    const chReady = !chMeta || (chMeta.configured && chMeta.enabled);
+    const chReady = Boolean(chMeta?.configured && chMeta.enabled);
 
     let qrBlock = '';
-    if (live && co.liveOrder) {
+    if (live && !chReady) {
+      qrBlock = `<p class="co-note">此渠道暂不可用，请选择已启用渠道。</p><button type="button" class="btn btn-ghost" id="coGoRedeemBtn">改用卡密兑换</button>`;
+    } else if (live && co.liveOrder) {
       const ord = co.liveOrder;
       const qrSrc = ord.qrSvg
         ? svgToSafeImgSrc(ord.qrSvg)
@@ -2068,25 +2056,18 @@
           ${curBonusLine}
         </div>
       </div>
-      ${co.err ? `<div class="auth-err">${esc(co.err)}</div>` : (!chReady ? `<div class="auth-hint" style="margin-bottom:12px">「${esc(ch.name)}」收款通道尚未启用，可切换其他已启用渠道或使用 <b>卡密兑换</b> 开通会员。</div>` : '')}
+      ${co.err ? `<div class="auth-err">${esc(co.err)}</div>` : ''}
       ${auth.token
-        ? (chReady
-          ? `<button type="button" class="btn btn-accent" style="width:100%" id="createLiveOrderBtn" ${co.creating ? 'disabled' : ''}>${co.creating ? '正在创建订单并生成二维码…' : `生成 ${esc(ch.name)} 实时可扫二维码`}</button>`
-          : `<div style="display:flex;gap:8px"><button type="button" class="btn btn-ghost" style="flex:1" id="createLiveOrderBtn" ${co.creating ? 'disabled' : ''}>重新校验渠道</button><button type="button" class="btn btn-accent" style="flex:1" id="coGoRedeemBtn">改用卡密兑换 →</button></div>`)
+        ? `<button type="button" class="btn btn-accent" style="width:100%" id="createLiveOrderBtn" ${co.creating ? 'disabled' : ''}>${co.creating ? '正在创建订单并生成二维码…' : `生成 ${esc(ch.name)} 实时可扫二维码`}</button>`
         : `<button type="button" class="btn btn-accent" style="width:100%" id="coNeedLoginBtn">先登录统一账号，再生成支付二维码</button>`}
-      <p class="co-note">支付成功后积分与赠送金额自动入账，网页端与 Windows 客户端同一份账单秒级同步。</p>`;
+      <p class="co-note">支付成功后积分与赠送金额自动入账，网页端与 Windows 客户端权益同步。</p>`;
     } else {
-      qrBlock = `<div class="co-qr">
-        <div class="qr" style="--c:${ch.color}">${demoQrHTML()}</div>
-        <div class="co-qr-info"><small>${esc(ch.name)}预览码</small><b>¥${Number(cur.price).toFixed(2)}</b><small>${esc(cur.name)}</small><div class="timer" id="coTimer">订单有效期 15:00</div></div>
-      </div>
-      <button type="button" class="btn btn-accent" style="width:100%" data-co-demo-pay>演示开通成功</button>
-      <p class="co-note">当前为本地预览演示，不会产生实际扣款。</p>`;
+      qrBlock = '<p class="co-note">尚未连接收款服务，暂不可支付。</p>';
     }
 
     card.innerHTML = `<button type="button" class="icon-btn drawer-close" data-co-close aria-label="关闭">✕</button>
       <div class="co-head">
-        <h3>${co.tool ? `解锁「${esc(co.tool.name)}」` : (isPack ? '购买永久积分加油包' : '开通花花工具箱会员')}</h3>
+        <h3>${co.tool ? `解锁「${esc(co.tool.name)}」` : (isPack ? '购买积分加油包' : '开通花花工具箱会员')}</h3>
         <p>${co.tool ? '开通会员后立即解锁客户端内全部付费专享创作模块，网页与桌面端同步生效。' : '统一账号支付，官网与 Windows 客户端权益实时互通。'}</p>
       </div>
       <div class="co-plans">${items.map(x => {
@@ -2100,27 +2081,19 @@
       <div class="co-label">支付渠道</div>
       <div class="co-pay">${HH.payChannels.map(c => {
         const meta = live ? getLiveProviderMeta(c.id) : null;
-        const ready = !meta || (meta.configured && meta.enabled);
+        const ready = Boolean(meta?.configured && meta.enabled);
         const stTag = live && meta ? `<span class="ch-st${ready ? ' on' : ''}">${ready ? '可用' : '未配'}</span>` : '';
-        return `<button type="button" class="${c.id === co.pay ? 'active' : ''}${live && meta && !ready ? ' ch-off' : ''}" data-pay="${esc(c.id)}" style="--c:${c.color}"><i></i>${esc(c.name)}${stTag}</button>`;
+        return `<button type="button" class="${ready && c.id === co.pay ? 'active' : ''}${live && meta && !ready ? ' ch-off' : ''}" data-pay="${esc(c.id)}" ${ready ? "" : "disabled"} style="--c:${c.color}"><i></i>${esc(c.name)}${stTag}</button>`;
       }).join('')}</div>
       ${qrBlock}`;
 
-    if (!live) {
-      clearCheckoutTimers();
-      let left = 900;
-      co.timer = setInterval(() => {
-        left--;
-        const el = $('#coTimer');
-        if (!el) return clearCheckoutTimers();
-        el.textContent = `订单有效期 ${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
-      }, 1000);
-    }
   }
 
   async function createLiveOrder() {
     const allItems = getCheckoutItems();
-    const cur = allItems.find(x => x.key === co.itemKey) || allItems[0];
+    const cur = allItems.find(x => x.key === co.itemKey);
+    const channel = getLiveProviderMeta(co.pay);
+    if (!backend.connected || !cur || !channel?.configured || !channel.enabled) return;
     co.creating = true;
     co.err = '';
     co.liveOrder = null;
@@ -2193,7 +2166,7 @@
     const pl = e.target.closest('[data-plan]');
     if (pl && !pl.disabled) { co.itemKey = pl.dataset.plan; co.liveOrder = null; co.err = ''; renderCheckout(); return; }
     const py = e.target.closest('[data-pay]');
-    if (py) { co.pay = py.dataset.pay; co.liveOrder = null; co.err = ''; renderCheckout(); return; }
+    if (py && !py.disabled) { co.pay = py.dataset.pay; co.liveOrder = null; co.err = ''; renderCheckout(); return; }
     if (e.target.closest('#coNeedLoginBtn')) { closeCheckout(); openAuthModal('login'); return; }
     if (e.target.closest('#coGoRedeemBtn')) {
       closeCheckout();
@@ -2202,16 +2175,6 @@
       return;
     }
     if (e.target.closest('#createLiveOrderBtn')) { createLiveOrder(); return; }
-    if (e.target.closest('[data-co-demo-pay]')) {
-      clearCheckoutTimers();
-      auth.demoMember = co.itemKey === 'studio' ? 'studio' : 'pro';
-      storeSet('hh-member', auth.demoMember);
-      refreshAllViews();
-      const cur = getCheckoutItems().find(x => x.key === co.itemKey);
-      showCheckoutSuccess(cur ? cur.name : '会员', '离线预览会员权益已生效，付费专享模块已解锁');
-      toast('离线预览会员已开通，全部内置模块已解锁', '🔓', 3600);
-      return;
-    }
   });
 
   /* ───────── 双模架构 ───────── */

@@ -1188,11 +1188,13 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		_, _, trialActive := memberEngine.TrialStatus(userID) // 首次查询即开始首月免费计时
 		state, plan, ledgers, orders := memberEngine.GetState(userID)
 		teams, activeTeam, teamLedgers := memberEngine.ListUserTeams(userID)
+		settings := memberEngine.CatalogSettingsSnapshot()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"user":                  state,
 			"plan":                  plan,
 			"plans":                 memberEngine.Plans(),
 			"products":              memberEngine.Products(),
+			"rechargeSettings":      map[string]any{"adminContact": settings.AdminContact, "manualEnabled": settings.ManualEnabled},
 			"providers":             paymentGw.ListProvidersPublic(),
 			"sandboxEnabled":        paymentGw.IsSandboxAllowed(),
 			"ledgers":               ledgers,

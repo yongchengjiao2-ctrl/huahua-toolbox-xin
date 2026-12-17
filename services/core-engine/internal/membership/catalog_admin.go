@@ -3,6 +3,7 @@ package membership
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -62,10 +63,10 @@ func (e *Engine) orderedProductsLocked(includeDisabled bool) []TopupProduct {
 	out := make([]TopupProduct, 0, len(keys))
 	for _, k := range keys {
 		p := e.products[k]
-		if !includeDisabled && !p.Enabled {
+		if !includeDisabled && (!p.Enabled || p.AmountFen <= 0) {
 			continue
 		}
-		out = append(out, p)
+		out = append(out, e.effectiveProductLocked(p))
 	}
 	return out
 }
@@ -95,6 +96,7 @@ func (e *Engine) CatalogSettingsSnapshot() CatalogSettings {
 		WelcomeBonusFen: bf,
 	}
 	if e.data.CatalogSettings != nil {
+		out.AdminContact, out.ManualEnabled = e.data.CatalogSettings.AdminContact, e.data.CatalogSettings.ManualEnabled
 		out.UpdatedBy = e.data.CatalogSettings.UpdatedBy
 		out.UpdatedAt = e.data.CatalogSettings.UpdatedAt
 	}
@@ -103,6 +105,8 @@ func (e *Engine) CatalogSettingsSnapshot() CatalogSettings {
 
 // CatalogUpdateInput carries admin edits for membership plans, topup products, and welcome bonuses.
 type CatalogUpdateInput struct {
+	AdminContact    *string          `json:"adminContact,omitempty"`
+	ManualEnabled   *bool            `json:"manualEnabled,omitempty"`
 	ResetDefaults   bool             `json:"resetDefaults,omitempty"`
 	WelcomePoints   *int64           `json:"welcomePoints,omitempty"`
 	WelcomeBonusFen *int64           `json:"welcomeBonusFen,omitempty"`
@@ -122,32 +126,12 @@ type CatalogConfigPayload struct {
 func (e *Engine) GetCatalogConfig() CatalogConfigPayload {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	pts, bf := e.welcomeBenefitsLocked()
-	settings := CatalogSettings{
-		WelcomePoints:   pts,
-		WelcomeBonusFen: bf,
-	}
-	if e.data.CatalogSettings != nil {
-		settings.UpdatedBy = e.data.CatalogSettings.UpdatedBy
-		settings.UpdatedAt = e.data.CatalogSettings.UpdatedAt
-	}
-	return CatalogConfigPayload{
-		Plans: []MembershipPlan{
-			e.plans[TierFree],
-			e.plans[TierProMonth],
-			e.plans[TierProYear],
-			e.plans[TierStudioPro],
-		},
-		Products:        e.orderedProductsLocked(true),
-		Settings:        settings,
-		WelcomePoints:   pts,
-		WelcomeBonusFen: bf,
-	}
+	return e.buildCatalogPayloadLocked()
 }
 
 // UpdateCatalogConfig validates and atomically persists custom membership pricing, bonus amounts,
 // topup packs, and welcome gifts into membership_ledger_v6.json.
-func (e *Engine) UpdateCatalogConfig(in CatalogUpdateInput, actor string) (*CatalogConfigPayload, error) {
+func (e *Engine) UpdateCatalogConfig(in CatalogUpdateInput, actor string) (result *CatalogConfigPayload, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -156,6 +140,18 @@ func (e *Engine) UpdateCatalogConfig(in CatalogUpdateInput, actor string) (*Cata
 		actor = "admin"
 	}
 
+	// Stage changes so validation and storage failures cannot publish partial prices.
+	oldData, oldPlans, oldProducts := e.data, e.plans, e.products
+	e.plans, e.products = maps.Clone(oldPlans), maps.Clone(oldProducts)
+	if oldData.CatalogSettings != nil {
+		settings := *oldData.CatalogSettings
+		e.data.CatalogSettings = &settings
+	}
+	defer func() {
+		if err != nil {
+			e.data, e.plans, e.products = oldData, oldPlans, oldProducts
+		}
+	}()
 	if in.ResetDefaults {
 		e.plans = defaultPlans()
 		e.products = defaultProducts()
@@ -181,6 +177,19 @@ func (e *Engine) UpdateCatalogConfig(in CatalogUpdateInput, actor string) (*Cata
 			WelcomePoints:   pts,
 			WelcomeBonusFen: bf,
 		}
+	}
+	settings := e.data.CatalogSettings
+	if in.AdminContact != nil {
+		settings.AdminContact = strings.TrimSpace(*in.AdminContact)
+		if len([]rune(settings.AdminContact)) > 120 || strings.ContainsAny(settings.AdminContact, "\r\n") {
+			return nil, errors.New("管理员联系方式限单行 120 字")
+		}
+	}
+	if in.ManualEnabled != nil {
+		settings.ManualEnabled = *in.ManualEnabled
+	}
+	if settings.ManualEnabled && settings.AdminContact == "" {
+		return nil, errors.New("启用人工收款前请填写管理员联系方式")
 	}
 	if in.WelcomePoints != nil {
 		if *in.WelcomePoints < 0 || *in.WelcomePoints > 10_000_000 {
@@ -212,6 +221,9 @@ func (e *Engine) UpdateCatalogConfig(in CatalogUpdateInput, actor string) (*Cata
 		cur.BonusFen = incoming.BonusFen
 		cur.GrantPoints = incoming.GrantPoints
 		cur.BonusPoints = incoming.BonusPoints
+		if incoming.DurationDays < 0 || incoming.DurationDays > 36500 {
+			return nil, errors.New("会员有效期超出范围")
+		}
 		if incoming.DurationDays > 0 {
 			cur.DurationDays = incoming.DurationDays
 		}
@@ -253,6 +265,19 @@ func (e *Engine) UpdateCatalogConfig(in CatalogUpdateInput, actor string) (*Cata
 				} else {
 					kind = "points_pack"
 				}
+			}
+			incoming.PlanID = strings.TrimSpace(incoming.PlanID)
+			if (kind == "membership") != (incoming.PlanID != "") {
+				return nil, errors.New("商品类型与会员档位不匹配")
+			}
+			if incoming.PlanID != "" {
+				if _, ok := e.plans[PlanTier(incoming.PlanID)]; !ok {
+					return nil, errors.New("未知会员档位")
+				}
+			}
+			if incoming.DurationDays < 0 || incoming.DurationDays > 36500 || incoming.Enabled && incoming.AmountFen == 0 ||
+				incoming.Points > 1_000_000_000 || incoming.BonusPoints > 1_000_000_000 || incoming.AmountFen > 1_000_000_000 || incoming.BonusFen > 1_000_000_000 {
+				return nil, fmt.Errorf("商品【%s】有效期或金额积分超限，上架实付必须大于零", pid)
 			}
 			incoming.ID = pid
 			incoming.Name = strings.TrimSpace(incoming.Name)
@@ -306,6 +331,7 @@ func (e *Engine) buildCatalogPayloadLocked() CatalogConfigPayload {
 		WelcomeBonusFen: bf,
 	}
 	if e.data.CatalogSettings != nil {
+		settings.AdminContact, settings.ManualEnabled = e.data.CatalogSettings.AdminContact, e.data.CatalogSettings.ManualEnabled
 		settings.UpdatedBy = e.data.CatalogSettings.UpdatedBy
 		settings.UpdatedAt = e.data.CatalogSettings.UpdatedAt
 	}
@@ -424,4 +450,11 @@ func (e *Engine) AdminGiftMonth(userID, note, actor string, registered time.Time
 		return nil, err
 	}
 	return cloneUser(u), nil
+}
+
+func (e *Engine) effectiveProductLocked(p TopupProduct) TopupProduct {
+	if p.DurationDays == 0 && p.PlanID != "" {
+		p.DurationDays = e.plans[PlanTier(p.PlanID)].DurationDays
+	}
+	return p
 }

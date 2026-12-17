@@ -126,16 +126,9 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
   const provMap = useMemo(() => new Map<string, PaymentProvider>(providers.map((p) => [p.id, p])), [providers]);
   const sandboxEnabled = Boolean(membership?.sandboxEnabled);
 
-  // 初始化默认选中的支付渠道：优先首个已启用渠道 > 沙盒（若开启）> 微信支付
-  useEffect(() => {
-    if (!membership || selectedChannel) return;
-    const firstReady = FIVE_CHANNELS.find((c) => isProviderReady(provMap.get(c.id)));
-    if (firstReady) setSelectedChannel(firstReady.id);
-    else if (sandboxEnabled) setSelectedChannel(SANDBOX_CHANNEL.id);
-    else setSelectedChannel(FIVE_CHANNELS[0].id);
-  }, [membership, provMap, sandboxEnabled, selectedChannel]);
-
-  const activeChannel = selectedChannel || FIVE_CHANNELS[0].id;
+  const readyChannels = FIVE_CHANNELS.filter(c => isProviderReady(provMap.get(c.id)));
+  if (sandboxEnabled) readyChannels.push(SANDBOX_CHANNEL);
+  const activeChannel = readyChannels.find(c => c.id === selectedChannel)?.id || readyChannels[0]?.id || "";
   const subOptions = SUB_PAY_OPTIONS[activeChannel] || [];
   const activeSubPayType: SubPayType = subOptions.length > 0 ? subPayTypes[activeChannel] || subOptions[0].value : "";
   const scale = membership?.scale || 1000000;
@@ -157,6 +150,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
   }, [orders, orderFilter]);
 
   const handleOrder = async (product: TopupProduct) => {
+    if (!activeChannel) return;
     setOrderingId(product.id);
     try {
       await createAndPayOrder(product.id, activeChannel, activeSubPayType || undefined, targetTeamId || undefined);
@@ -291,7 +285,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
       title: "收银台 / 查单 / 流水号",
       width: 260,
       render: (o) =>
-        o.status === "pending" ? (
+        o.status === "pending" && readyChannels.some(c => c.id === o.provider) ? (
           <div className="hh-row-wrap hh-gap-1">
             <Button size="sm" icon={<QrCode />} onClick={() => openOrderById(o.id)}>
               查看支付码
@@ -342,7 +336,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
             </span>
           ) : undefined
         }
-        description="支持微信支付与支付宝直购会员套餐与永久积分包，或兑换卡密实时到账"
+        description="可选择已启用渠道购买会员套餐与积分包，或兑换卡密实时到账"
         actions={
           <>
             <Button icon={<Globe />} onClick={() => openWebPortalEntry("/portal")}>
@@ -415,7 +409,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                 />
                 {targetTeamId && (
                   <Badge tone="accent" size="lg">
-                    当前正在为小组共享算力池直充永久积分
+                    当前正在为小组共享算力池直充积分
                   </Badge>
                 )}
               </div>
@@ -445,6 +439,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                     type="button"
                     role="radio"
                     aria-checked={active}
+                    disabled={!ready}
                     className={clsx(s.channelCard, active && s.channelCardActive)}
                     onClick={() => setSelectedChannel(ch.id)}
                   >
@@ -464,7 +459,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                         </Badge>
                       ) : (
                         <Badge tone="warning" dot>
-                          待配置密钥
+                          暂不可用
                         </Badge>
                       )}
                     </div>
@@ -502,7 +497,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
           {/* 第二步：会员套餐与积分充值包 */}
           <Panel
             title="会员套餐与积分充值包"
-            subtitle={`当前支付方式：${providerLabel(activeChannel)}${
+            subtitle={!activeChannel ? "暂无可用在线收款渠道" : `当前支付方式：${providerLabel(activeChannel)}${
               activeSubPayType
                 ? ` · ${subOptions.find((o) => o.value === activeSubPayType)?.label || activeSubPayType}`
                 : ""
@@ -566,7 +561,7 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                           积分
                         </div>
                         <div className="hh-subtle">
-                          {p.kind === "membership"
+                          {p.durationDays ? `到账后有效 ${p.durationDays} 天` : p.kind === "membership"
                             ? "支付后立即升级会员等级并享算力折扣权益"
                             : "计入充值永久积分桶，永不过期"}
                         </div>
@@ -576,10 +571,11 @@ export default function RechargeCenter({ tool }: ToolPageProps) {
                         variant={isHighlight ? "primary" : "soft"}
                         block
                         icon={activeChannel === SANDBOX_CHANNEL.id ? <FlaskConical /> : <CreditCard />}
+                        disabled={!activeChannel}
                         loading={orderingId === p.id}
                         onClick={() => handleOrder(p)}
                       >
-                        使用 {providerLabel(activeChannel)} 支付
+                        {activeChannel ? `使用 ${providerLabel(activeChannel)} 支付` : "暂不可支付"}
                       </Button>
                     </div>
                   );

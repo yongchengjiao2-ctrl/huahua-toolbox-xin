@@ -257,16 +257,19 @@
           <div class="split-2-1" style="margin-top:16px">
             <div class="panel">
               <div class="panel-head">
-                <h2>价格</h2>
+                <h2>充值套餐与人工收款</h2>
                 <button type="button" class="btn btn-primary btn-sm" id="saveBillingBtn">保存</button>
               </div>
               <div class="form-row-2">
                 <div class="field"><label for="welcomePoints">注册送积分</label><input id="welcomePoints" type="number" min="0" class="input" /></div>
-                <div class="field"><label for="welcomeBonusYuan">注册送金额（元）</label><input id="welcomeBonusYuan" type="number" min="0" step="1" class="input" /></div>
+                <div class="field"><label for="welcomeBonusYuan">注册送金额（元）</label><input id="welcomeBonusYuan" type="number" min="0" step="0.01" class="input" /></div>
+                <div class="field"><label for="adminContact">管理员联系方式（向用户公开）</label><input id="adminContact" maxlength="120" class="input" placeholder="微信号、邮箱或电话" /></div>
+                <label class="check-pill"><input type="checkbox" id="manualEnabled" /> 启用人工收款（需管理员核实）</label>
               </div>
+              <p>有效期从到账日起算，积分包填 0 表示永久有效。修改只影响新订单。在线商户请在「收款渠道」配置。</p>
               <div class="table-wrap">
                 <table class="tbl-compact">
-                  <thead><tr><th>商品</th><th>价格(元)</th><th>积分</th><th>赠积分</th><th>赠金(元)</th><th>角标</th><th>上架</th></tr></thead>
+                  <thead><tr><th>商品名称</th><th>实付(元)</th><th>基础积分</th><th>赠送积分</th><th>有效期(天)</th><th>赠金(元)</th><th>角标</th><th>上架</th></tr></thead>
                   <tbody id="billingCatalogBody"></tbody>
                 </table>
               </div>

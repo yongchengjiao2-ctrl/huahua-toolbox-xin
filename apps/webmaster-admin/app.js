@@ -1526,6 +1526,8 @@
       ]);
       const settings = catRes.settings || {};
       state.catalogPlans = catRes.plans || [];
+      $('#adminContact').value = settings.adminContact || '';
+      $('#manualEnabled').checked = settings.manualEnabled === true;
       $('#welcomePoints').value = settings.welcomePoints ?? catRes.welcomePoints ?? 0;
       $('#welcomeBonusYuan').value = ((settings.welcomeBonusFen ?? catRes.welcomeBonusFen ?? 0) / 100);
       state.billingProducts = catRes.products || [];
@@ -1652,11 +1654,12 @@
   function renderBillingCatalog() {
     $('#billingCatalogBody').innerHTML = state.billingProducts.map((p, idx) => `
       <tr>
-        <td><b>${esc(p.name)}</b></td>
+        <td><input class="input input-sm" data-bp-idx="${idx}" data-bp-f="name" value="${esc(p.name)}" required style="min-width:150px" /></td>
         <td><input class="input input-sm" type="number" min="0.01" step="0.01" data-bp-idx="${idx}" data-bp-f="price" value="${esc(((p.amountFen || 0) / 100).toFixed(2))}" style="width:84px" /></td>
         <td><input class="input input-sm" type="number" min="0" data-bp-idx="${idx}" data-bp-f="pts" value="${esc(p.points || 0)}" style="width:84px" /></td>
         <td><input class="input input-sm" type="number" min="0" data-bp-idx="${idx}" data-bp-f="bpts" value="${esc(p.bonusPoints || 0)}" style="width:76px" /></td>
-        <td><input class="input input-sm" type="number" min="0" step="1" data-bp-idx="${idx}" data-bp-f="byuan" value="${esc(((p.bonusFen || 0) / 100))}" style="width:70px" /></td>
+        <td><input class="input input-sm" type="number" min="0" step="1" max="36500" data-bp-idx="${idx}" data-bp-f="days" value="${esc(p.durationDays || 0)}" style="width:80px" /></td>
+        <td><input class="input input-sm" type="number" min="0" step="0.01" data-bp-idx="${idx}" data-bp-f="byuan" value="${esc(((p.bonusFen || 0) / 100))}" style="width:70px" /></td>
         <td><input class="input input-sm" data-bp-idx="${idx}" data-bp-f="badge" value="${esc(p.badge || '')}" style="width:96px" /></td>
         <td><input type="checkbox" data-bp-idx="${idx}" data-bp-f="enabled" ${p.enabled !== false ? 'checked' : ''} /></td>
       </tr>
@@ -1664,9 +1667,15 @@
   }
 
   async function saveBillingCatalog() {
+    for (const input of $$('#billingCatalogBody input, #welcomePoints, #welcomeBonusYuan')) {
+      if (input.type === 'number') input.required = true;
+      if (!input.reportValidity()) return;
+    }
     const products = state.billingProducts.map((orig, idx) => {
       const getVal = f => $(`[data-bp-idx="${idx}"][data-bp-f="${f}"]`);
       return Object.assign({}, orig, {
+        name: getVal('name').value.trim(),
+        durationDays: Number(getVal('days').value),
         amountFen: Math.round(Number(getVal('price')?.value || 0) * 100),
         points: Math.round(Number(getVal('pts')?.value || 0)),
         bonusPoints: Math.round(Number(getVal('bpts')?.value || 0)),
@@ -1679,12 +1688,14 @@
       await api('/api/v1/portal/admin/membership/catalog', {
         method: 'PUT',
         json: {
+          adminContact: $('#adminContact').value.trim(),
+          manualEnabled: $('#manualEnabled').checked,
           welcomePoints: Math.round(Number($('#welcomePoints').value || 0)),
           welcomeBonusFen: Math.round(Number($('#welcomeBonusYuan').value || 0) * 100),
           products
         }
       });
-      toast('价格已保存');
+      toast('套餐与人工收款设置已保存');
       await loadPlans();
     } catch (e) {
       toast(e.message);
@@ -1771,7 +1782,7 @@
       title = PAY_NAMES[p.id] || p.name;
       hint = '回调地址：' + state.payNotifyBase + p.id;
       body.innerHTML = `
-        <label class="check-pill" style="margin-bottom:12px"><input type="checkbox" id="cfgEnabled" ${p.enabled || !p.configured ? 'checked' : ''} /> 启用</label>
+        <label class="check-pill" style="margin-bottom:12px"><input type="checkbox" id="cfgEnabled" ${p.enabled && p.configured ? 'checked' : ''} /> 启用</label>
         ${(p.fields || []).map(f => {
           const has = p.hasSecrets && p.hasSecrets[f.key];
           const masked = (p.maskedValues && p.maskedValues[f.key]) || '';

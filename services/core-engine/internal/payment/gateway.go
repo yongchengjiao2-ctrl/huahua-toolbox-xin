@@ -277,8 +277,9 @@ func (g *Gateway) ListProvidersPublic() []ProviderPublicView {
 			CheckoutMode: desc.CheckoutMode,
 		}
 		if latest != nil {
-			view.Configured = true
-			view.Enabled = latest.Enabled
+			cfg, err := DecryptConfigMap(g.masterKey, id, latest.ConfigCipher)
+			view.Configured = err == nil && p.ValidateConfig(cfg) == nil
+			view.Enabled = view.Configured && latest.Enabled
 			view.Version = latest.Version
 		}
 		out = append(out, view)
@@ -626,8 +627,8 @@ func (g *Gateway) buildAdminViewLocked(plugin Provider, rec *ProviderConfigRecor
 		HasSecrets:   hasSec,
 	}
 	if rec != nil {
-		view.Configured = true
-		view.Enabled = rec.Enabled
+		view.Configured = decrypted != nil && plugin.ValidateConfig(decrypted) == nil
+		view.Enabled = view.Configured && rec.Enabled
 		view.Version = rec.Version
 		view.ConfigDigest = rec.ConfigDigest
 		view.UpdatedBy = rec.CreatedBy

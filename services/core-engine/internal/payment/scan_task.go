@@ -490,6 +490,9 @@ func (g *Gateway) CreateOrderWithOptions(ctx context.Context, opts CreateOrderOp
 		return nil, fmt.Errorf("支付渠道【%s】尚未在后台配置或未启用，请管理员前往「⚙ 管理员后台 & 环境设置」配置密钥", plugin.Descriptor().Name)
 	}
 
+	if err := plugin.ValidateConfig(decryptedCfg); err != nil {
+		return nil, fmt.Errorf("支付渠道配置不可用")
+	}
 	ord, err := g.memberEngine.CreateRechargeOrderForTarget(opts.UserID, opts.ProductID, providerID, "", opts.TargetTeamID)
 	if err != nil {
 		return nil, err

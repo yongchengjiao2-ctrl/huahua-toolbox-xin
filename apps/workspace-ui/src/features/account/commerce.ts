@@ -182,6 +182,7 @@ export interface TeamLedgerEntry {
 }
 
 export interface TopupProduct {
+  durationDays?: number;
   id: string;
   name: string;
   kind: "points_pack" | "membership" | string;
@@ -283,6 +284,7 @@ export interface MembershipState {
   plan: MembershipPlan;
   plans?: MembershipPlan[];
   products?: TopupProduct[];
+  rechargeSettings?: { adminContact?: string; manualEnabled: boolean };
   providers?: PaymentProvider[];
   sandboxEnabled?: boolean;
   ledgers?: LedgerEntry[];

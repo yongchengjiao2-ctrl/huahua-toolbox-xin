@@ -60,19 +60,22 @@ type MembershipPlan struct {
 }
 
 type TopupProduct struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"` // "points_pack" | "membership"
-	PlanID      string `json:"planId,omitempty"`
-	AmountFen   int64  `json:"amountFen"`
-	BonusFen    int64  `json:"bonusFen,omitempty"` // 赠送金额（分），例如 500 = 赠 ¥5.00
-	Points      int64  `json:"points"`
-	BonusPoints int64  `json:"bonusPoints"`
-	Badge       string `json:"badge,omitempty"`
-	Enabled     bool   `json:"enabled"`
+	DurationDays int    `json:"durationDays"` // 0: permanent pack or inherit membership duration
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Kind         string `json:"kind"` // "points_pack" | "membership"
+	PlanID       string `json:"planId,omitempty"`
+	AmountFen    int64  `json:"amountFen"`
+	BonusFen     int64  `json:"bonusFen,omitempty"` // 赠送金额（分），例如 500 = 赠 ¥5.00
+	Points       int64  `json:"points"`
+	BonusPoints  int64  `json:"bonusPoints"`
+	Badge        string `json:"badge,omitempty"`
+	Enabled      bool   `json:"enabled"`
 }
 
 type CatalogSettings struct {
+	AdminContact    string     `json:"adminContact,omitempty"`
+	ManualEnabled   bool       `json:"manualEnabled"`
 	WelcomePoints   int64      `json:"welcomePoints"`
 	WelcomeBonusFen int64      `json:"welcomeBonusFen"`
 	UpdatedBy       string     `json:"updatedBy,omitempty"`
@@ -182,30 +185,32 @@ type BillingReservation struct {
 }
 
 type RechargeOrder struct {
-	GiftMicros            int64      `json:"giftMicros,omitempty"`
-	ID                    string     `json:"id"`
-	MerchantOrderNo       string     `json:"merchantOrderNo"`
-	UserID                string     `json:"userId"`
-	TargetTeamID          string     `json:"targetTeamId,omitempty"` // When set, order credits directly into the TeamGroup shared pool!
-	TargetTeamName        string     `json:"targetTeamName,omitempty"`
-	ProductID             string     `json:"productId"`
-	ProductName           string     `json:"productName"`
-	Provider              string     `json:"provider"` // alipay | wechat_native | epay | xunhupay | zhifufm | local_sandbox
-	ProviderConfigID      string     `json:"providerConfigId,omitempty"`
-	ProviderConfigVersion int64      `json:"providerConfigVersion,omitempty"`
-	CheckoutMode          string     `json:"checkoutMode,omitempty"`  // qr_code | redirect | sandbox
-	ClientChannel         string     `json:"clientChannel,omitempty"` // web | desktop_app
-	AmountFen             int64      `json:"amountFen"`
-	BonusFen              int64      `json:"bonusFen,omitempty"`
-	GrantMicros           int64      `json:"grantMicros"`
-	PlanID                string     `json:"planId,omitempty"`
-	Status                string     `json:"status"` // pending | credited | closed | create_failed
-	PayCodeURL            string     `json:"payCodeUrl"`
-	ProviderTradeNo       string     `json:"providerTradeNo,omitempty"`
-	LastError             string     `json:"lastError,omitempty"`
-	ExpiresAt             *time.Time `json:"expiresAt,omitempty"`
-	CreditedAt            *time.Time `json:"creditedAt,omitempty"`
-	CreatedAt             time.Time  `json:"createdAt"`
+	ProductSnapshot       *TopupProduct `json:"productSnapshot,omitempty"`
+	AdminContact          string        `json:"adminContact,omitempty"`
+	GiftMicros            int64         `json:"giftMicros,omitempty"`
+	ID                    string        `json:"id"`
+	MerchantOrderNo       string        `json:"merchantOrderNo"`
+	UserID                string        `json:"userId"`
+	TargetTeamID          string        `json:"targetTeamId,omitempty"` // When set, order credits directly into the TeamGroup shared pool!
+	TargetTeamName        string        `json:"targetTeamName,omitempty"`
+	ProductID             string        `json:"productId"`
+	ProductName           string        `json:"productName"`
+	Provider              string        `json:"provider"` // alipay | wechat_native | epay | xunhupay | zhifufm | local_sandbox
+	ProviderConfigID      string        `json:"providerConfigId,omitempty"`
+	ProviderConfigVersion int64         `json:"providerConfigVersion,omitempty"`
+	CheckoutMode          string        `json:"checkoutMode,omitempty"`  // qr_code | redirect | sandbox
+	ClientChannel         string        `json:"clientChannel,omitempty"` // web | desktop_app
+	AmountFen             int64         `json:"amountFen"`
+	BonusFen              int64         `json:"bonusFen,omitempty"`
+	GrantMicros           int64         `json:"grantMicros"`
+	PlanID                string        `json:"planId,omitempty"`
+	Status                string        `json:"status"` // pending | credited | closed | create_failed
+	PayCodeURL            string        `json:"payCodeUrl"`
+	ProviderTradeNo       string        `json:"providerTradeNo,omitempty"`
+	LastError             string        `json:"lastError,omitempty"`
+	ExpiresAt             *time.Time    `json:"expiresAt,omitempty"`
+	CreditedAt            *time.Time    `json:"creditedAt,omitempty"`
+	CreatedAt             time.Time     `json:"createdAt"`
 }
 
 type RedeemCard struct {
@@ -546,6 +551,9 @@ func (e *Engine) accountState(userID string, create bool) (*UserMembershipState,
 	if len(orders) > 20 {
 		orders = orders[:20]
 	}
+	for i, o := range orders {
+		orders[i] = cloneOrder(o)
+	}
 	return cloneUserWithLease(u, plan, activeLease), plan, recent, orders
 }
 
@@ -583,8 +591,16 @@ func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clien
 	if !ok {
 		return nil, fmt.Errorf("无效的充值商品: %s", productID)
 	}
-	if !prod.Enabled {
+	prod = e.effectiveProductLocked(prod)
+	if !prod.Enabled || prod.AmountFen <= 0 {
 		return nil, fmt.Errorf("该充值商品已下架: %s", prod.Name)
+	}
+	contact := ""
+	if cfg := e.data.CatalogSettings; cfg != nil {
+		contact = cfg.AdminContact
+	}
+	if provider == "manual" && (contact == "" || !e.data.CatalogSettings.ManualEnabled) {
+		return nil, errors.New("人工收款未启用")
 	}
 	if provider == "" {
 		provider = "wechat_native"
@@ -614,6 +630,8 @@ func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clien
 		prodDisplayName = fmt.Sprintf("【小组池·%s】%s", targetTeamName, prod.Name)
 	}
 	order := &RechargeOrder{
+		ProductSnapshot: &prod,
+		AdminContact:    contact,
 		ID:              newID("ord"),
 		MerchantOrderNo: orderNo,
 		UserID:          userID,
@@ -629,11 +647,14 @@ func (e *Engine) CreateRechargeOrderForTarget(userID, productID, provider, clien
 		GrantMicros:     totalPoints * MicrocreditScale,
 		PlanID:          prod.PlanID,
 		Status:          "pending",
-		PayCodeURL:      fmt.Sprintf("huahua-pay://%s/qr?order=%s&fen=%d", provider, orderNo, prod.AmountFen),
 		CreatedAt:       time.Now(),
 	}
+	// Only a successful gateway checkout can supply a payment URL.
 	e.data.Orders[order.ID] = order
-	_ = e.saveLocked()
+	if err := e.saveLocked(); err != nil {
+		delete(e.data.Orders, order.ID)
+		return nil, err
+	}
 	return cloneOrder(order), nil
 }
 
@@ -851,15 +872,26 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 	order.ProviderTradeNo = providerTradeNo
 	order.CreditedAt = &now
 
+	// Legacy orders predate SKU duration snapshots.
+	days := e.plans[PlanTier(order.PlanID)].DurationDays
+	if order.ProductSnapshot != nil {
+		days = order.ProductSnapshot.DurationDays
+	}
+	var packExpiry *time.Time
+	if order.PlanID == "" && days > 0 {
+		exp := now.Add(time.Duration(days) * 24 * time.Hour)
+		packExpiry = &exp
+	}
+
 	// Direct Team Shared Pool recharge when TargetTeamID is set (and team still exists)
 	if strings.TrimSpace(order.TargetTeamID) != "" {
 		if team, tOk := e.data.Teams[strings.TrimSpace(order.TargetTeamID)]; tOk && team != nil {
-			var lotExp *time.Time
+			lotExp := packExpiry
 			bucket := BucketTopup
 			if order.PlanID != "" {
 				tier := PlanTier(order.PlanID)
 				if plan, pOk := e.plans[tier]; pOk {
-					exp := now.Add(time.Duration(plan.DurationDays) * 24 * time.Hour)
+					exp := now.Add(time.Duration(days) * 24 * time.Hour)
 					lotExp = &exp
 					bucket = BucketSubscription
 					if plan.DiscountBps > 0 && (team.DiscountBps <= 0 || plan.DiscountBps < team.DiscountBps) {
@@ -926,7 +958,7 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 		} else if u.TierSourceLicenseCode == "" && u.CurrentTier == tier && u.TierExpiresAt != nil && u.TierExpiresAt.After(now) {
 			base = *u.TierExpiresAt
 		}
-		exp := base.Add(time.Duration(plan.DurationDays) * 24 * time.Hour)
+		exp := base.Add(time.Duration(days) * 24 * time.Hour)
 		u.PaidTier = tier
 		u.PaidTierExpiresAt = &exp
 		u.CurrentTier = tier
@@ -956,7 +988,7 @@ func (e *Engine) ConfirmPaymentCallback(orderID, providerTradeNo string) (*Recha
 			Bucket:          BucketTopup,
 			InitialMicros:   order.GrantMicros,
 			RemainingMicros: order.GrantMicros,
-			ExpiresAt:       nil, // Permanent!
+			ExpiresAt:       packExpiry,
 			SourceNote:      order.ProductName,
 			CreatedAt:       now,
 		})
