@@ -227,6 +227,7 @@
     bugs: { title: 'Bug 反馈' },
     contact: { title: '联系我们' },
     announcements: { title: '公告' },
+    features: { title: '功能编辑器' },
     applications: { title: '应用与前端位置' },
     website: { title: '网站与版本' },
     media: { title: '音乐与影视' },
@@ -239,7 +240,7 @@
     finance: ['财务', 'billing', ['plans', 'users']],
     content: ['内容', 'publishing', ['announcements', 'contact']],
     release: ['发布', 'publishing', ['website', 'applications']],
-    ai: ['AI', 'configuration', ['skills']]
+    ai: ['AI', 'configuration', ['skills', 'features']]
   };
 
   function applyAccess(role) {
@@ -367,6 +368,7 @@
   async function switchTab(tabKey, restore = false) {
     tabKey = Object.hasOwn(TAB_ALIAS, tabKey) ? TAB_ALIAS[tabKey] : tabKey;
     const key = state.allowed.includes(tabKey) ? tabKey : state.allowed[0];
+    if ($('#featureDialog').open) $('#featureDialog').close();
     if (state.tab !== key && $('#cfgModal').open) closeCfgModal(false);
     const scroll = $('#mainScroll');
     const changed = state.tab !== key;
@@ -389,7 +391,7 @@
       overview: () => loadUserBoard().then(renderOverviewUsers),
       users: () => loadUserBoard().then(renderUsersTable),
       plans: loadPlans, entitlements: loadTools, announcements: loadAnnouncements,
-      applications: loadApplications, website: loadWebsiteAndSecurity, support: loadSupportSessions, bugs: loadAdminBugs,
+      features: () => loadFeatures(++registryGeneration), applications: loadApplications, website: loadWebsiteAndSecurity, support: loadSupportSessions, bugs: loadAdminBugs,
       contact: loadContactAndTickets, payments: loadPaymentsAndOAuth, login: loadPaymentsAndOAuth,
       media: loadMedia, skills: () => window.editLab(api, params.get('skillChannel'))
     };
@@ -900,17 +902,42 @@
       if (!terms.join(' ').toLowerCase().includes(query)) continue;
       const links = entries.map(e => `<div title="${esc(e.source)}">${esc(areas[e.area])} · ${esc(e.label)}
         <br><code>${esc(e.entryId)}</code> · ${esc(e.source.split('/').pop())}</div>`);
-      rows.push(`<tr><td>${esc(f.name)}<br><code>${esc(f.featureId)}</code></td>
+      rows.push(`<tr data-feature-id="${esc(f.featureId)}"><td>${f.sort}</td><td>${esc(f.name)}<br><code>${esc(f.featureId)}</code>
+        <br>${f.hidden ? '已隐藏' : '显示'} · ${f.revision ? '草稿 v' + f.revision : '初始配置'}</td>
         <td>${esc(kinds[f.category])}<br>${esc(billing[f.billing])}</td>
-        <td>${esc(route || '—')}</td><td>${links.join('')}</td></tr>`);
+        <td>${esc(route || '—')}</td><td>${links.join('')}</td>
+        <td><button class="btn btn-ghost btn-sm" data-edit-feature="${esc(f.featureId)}">编辑</button></td></tr>`);
     }
     $('#featureCount').textContent = rows.length + ' / ' + cutFeatures.length + ' 项';
-    $('#featureRows').innerHTML = rows.join('') || '<tr><td colspan="4">没有匹配的功能</td></tr>';
+    $('#featureRows').innerHTML = rows.join('') || '<tr><td colspan="6">没有匹配的功能</td></tr>';
   }
   $('#featureSearch').oninput = renderFeatures;
   $('#featureArea').onchange = $('#featureKind').onchange = renderFeatures;
 
+  const featureEditor = window.createFeatureEditor({
+    api, esc, state, switchTab, openModelConnections,
+    saved(items) {
+      cutFeatures = items;
+      renderFeatures();
+    },
+    jump: async (tab, id) => {
+      await switchTab(tab);
+      if (state.tab === tab) editFeature(id);
+    }
+  });
+  function editFeature(id) {
+    const item = cutFeatures.find(f => f.featureId === id);
+    if (item) featureEditor(item);
+    else toast('未找到功能，请刷新草稿');
+  }
+  $('#featureRows').onclick = e => {
+    const button = e.target.closest('[data-edit-feature]');
+    if (button) editFeature(button.dataset.editFeature);
+  };
+  $('#reloadFeatures').onclick = () => loadFeatures(++registryGeneration);
+
   async function loadFeatures(generation) {
+    document.querySelector(`[data-pane="${state.tab}"]`).prepend($('#featurePanel'));
     cutFeatures = [];
     $('#featureCount').textContent = '读取中…';
     $('#featureRows').replaceChildren();
@@ -921,14 +948,14 @@
       renderFeatures();
     } catch (err) {
       if (generation !== registryGeneration) return;
-      $('#featureCount').textContent = '读取失败，请刷新应用登记';
+      $('#featureCount').textContent = '读取失败，请刷新草稿';
       toast(err.message);
     }
   }
 
   async function loadApplications() {
     const generation = ++registryGeneration;
-    void loadFeatures(generation);
+    const featureLoad = loadFeatures(generation);
     const rows = $('#applicationRows');
     rows.textContent = '正在读取应用…';
     try {
@@ -969,6 +996,7 @@
       if (generation === registryGeneration) rows.textContent = '读取失败，请刷新重试';
       toast(err.message);
     }
+    await featureLoad;
   }
   function filterApplications() {
     const q = $('#findApp').value.trim().toLowerCase();
@@ -2362,6 +2390,7 @@
     });
     $('#themeToggleBtn').addEventListener('click', () => applyTheme(state.theme === 'night' ? 'day' : 'night'));
     $('#refreshAllBtn').addEventListener('click', () => {
+      if (['applications', 'features'].includes(state.tab)) return switchTab(state.tab, true);
       loadDashboard().then(() => toast('实时数据已刷新')).catch(e => toast(e.message));
       switchTab(state.tab);
     });

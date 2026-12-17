@@ -24,7 +24,7 @@ type rule struct{ roles, methods string }
 
 // Exact paths only. No delegation through prefixes, action names or client role claims.
 var rules = map[string]rule{
-	Features:      {"release ai", "GET"},
+	Features:      {"release ai", "GET PUT"},
 	Applications:  {"release", "GET PUT"},
 	Finance:       {"finance", "GET"},
 	ManualReviews: {"finance", "GET POST"},

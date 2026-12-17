@@ -926,7 +926,15 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 	case strings.HasPrefix(p, "/sfx/"):
 		g.adminSFX(w, r, p)
 	case p == "/routes" && r.Method == http.MethodGet:
-		writeJSON(w, 200, map[string]any{"routes": g.store.Routes(), "locked": g.opt.Locked})
+		type linkedRoute struct {
+			Route
+			FeatureID string `json:"featureId,omitempty"`
+		}
+		routes := []linkedRoute{}
+		for _, r := range g.store.Routes() {
+			routes = append(routes, linkedRoute{r, catalog.CutFeatureID(defaultStr(r.Capability, defaultCap(r.Kind)), r.Mode)})
+		}
+		writeJSON(w, 200, map[string]any{"routes": routes, "locked": g.opt.Locked})
 	case p == "/routes" && (r.Method == http.MethodPut || r.Method == http.MethodPost):
 		var in Route
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {

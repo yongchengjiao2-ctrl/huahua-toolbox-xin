@@ -78,6 +78,12 @@ func (r *Registry) seed() error {
 	if err != nil {
 		return err
 	}
+	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS feature_drafts (
+ app_id TEXT NOT NULL REFERENCES applications(id), feature_id TEXT NOT NULL,
+ revision INTEGER NOT NULL, name TEXT NOT NULL, sort_order INTEGER NOT NULL,
+ hidden INTEGER NOT NULL, PRIMARY KEY(app_id,feature_id,revision))`); err != nil {
+		return err
+	}
 	// The initial HH-13 seed mistakenly claimed the legacy collaboration tool's
 	// unique entry. Free it before inserting that tool, preserving owner edits.
 	apps := defaults()

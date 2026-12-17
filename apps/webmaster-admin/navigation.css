@@ -92,3 +92,15 @@
   .workspace-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
   .workspace-tabs button { padding: 10px 3px; font-size: 13px; }
 }
+
+#featureTabs { flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+#featureTabs [aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
+#featureBasic .field { display: block; margin: 16px 0; }
+#featureBasic .input { margin-top: 6px; width: 100%; }
+#featureBasic[hidden], #featureJump[hidden] { display: none; }
+#featureDetail p, #featureIdentity { overflow-wrap: anywhere; line-height: 1.65; }
+#featureDetail p { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+#featureJump { margin-top: 20px; }
+#featurePanel .panel-head { gap: 8px; flex-wrap: wrap; }
+#featurePanel .input { flex: 1 1 120px; }
+#featurePanel #featureSearch { flex: 3 1 200px; }

@@ -72,6 +72,7 @@
           <button type="button" class="nav-item" id="cutServices"><span class="nav-lbl">花花剪辑 API</span></button>
         </section>
         <section class="nav-section"><h2 class="nav-caption">AI 服务中心</h2>
+          <button type="button" class="nav-item" data-tab="features"><span class="nav-lbl">功能编辑器</span></button>
           <button type="button" class="nav-item" data-tab="skills"><span class="nav-lbl">剪辑 Skill</span></button>
           <button type="button" class="nav-item" id="modelConnections"><span class="nav-lbl">模型与账单</span></button>
         </section>
@@ -321,9 +322,10 @@
           </div>
 
         </section>
+        <section class="tab-pane" data-pane="features"></section>
         <section class="tab-pane" data-pane="applications">
-          <div class="panel">
-            <div class="panel-head"><h2>花花剪辑 · 功能目录</h2><span class="muted" id="featureCount" aria-live="polite"></span></div>
+          <div class="panel" id="featurePanel">
+            <div class="panel-head"><h2>花花剪辑 · 功能草稿</h2><button class="btn btn-ghost btn-sm" id="reloadFeatures">刷新草稿</button><span class="muted" id="featureCount" aria-live="polite"></span></div>
             <p class="muted">同一功能的多个入口共用一个功能 ID。云端服务是否可用及实际价格以剪辑网关为准。</p>
             <div class="panel-head">
               <input id="featureSearch" class="input input-sm" type="search" aria-label="反查剪辑功能" placeholder="搜索名称、功能 ID、入口 ID 或组件">
@@ -337,7 +339,7 @@
               </select>
             </div>
             <div class="table-wrap" style="max-height:420px;overflow:auto">
-              <table><thead><tr><th>功能 / ID</th><th>类别与计费</th><th>能力 / 模式</th><th>入口 / 组件</th></tr></thead>
+              <table><thead><tr><th>顺序</th><th>功能 / ID</th><th>类别与计费</th><th>能力 / 模式</th><th>入口 / 组件</th><th>操作</th></tr></thead>
               <tbody id="featureRows"></tbody></table>
             </div>
           </div>
@@ -704,8 +706,34 @@
   <script src="skill-data.js?v=1"></script>
   <script src="skill-lab.js?v=1"></script>
   <script src="edit-lab.js?v=4"></script>
-  <link rel="stylesheet" href="navigation.css?v=hh06">
+  <link rel="stylesheet" href="navigation.css?v=hh15">
   <script src="user-workspace.js?v=hh06"></script>
-  <script src="app.js?v=hh14"></script>
+  <dialog class="admin-drawer" id="featureDialog" aria-labelledby="featureTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="featureTitle"></h3>
+        <button class="icon-btn" id="featureClose" aria-label="关闭功能编辑器">✕</button>
+      </div>
+      <div id="featureTabs" class="modal-head"></div>
+      <div class="modal-body">
+        <p class="muted" id="featureIdentity"></p>
+        <div id="featureBasic">
+          <label class="field">功能名称<input class="input" id="draftName" maxlength="80" required></label>
+          <label class="field">显示顺序（数值越小越靠前）<input class="input" type="number" min="0" max="999999" step="1" id="draftSort" required></label>
+          <label><input type="checkbox" id="draftHidden"> 隐藏此功能</label>
+          <p class="muted">仅修改草稿。隐藏的功能仍可在后台查找，客户端保持原状。</p>
+        </div>
+        <div id="featureDetail"></div>
+        <button class="btn btn-ghost btn-sm" id="featureJump"></button>
+      </div>
+      <div class="modal-foot">
+        <span class="muted" role="status" id="featureMessage"></span>
+        <button class="btn btn-ghost btn-sm" id="featureReload">重新读取</button>
+        <button class="btn btn-primary btn-sm" id="featureSave">保存草稿</button>
+      </div>
+    </div>
+  </dialog>
+  <script src="feature-editor.js?v=hh15"></script>
+  <script src="app.js?v=hh15"></script>
 </body>
 </html>
