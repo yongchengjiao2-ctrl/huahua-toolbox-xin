@@ -57,6 +57,7 @@ var rules = map[string]rule{
 	"/api/v1/site-admin/releases":             {"release", "GET POST PUT"},
 	"/api/v1/site-admin/releases/upload":      {"release", "POST"},
 	"/api/v1/site-admin/download-logs":        {"release", "GET"},
+	"/api/v1/cut/admin/workflows":             {"ai", "GET PUT"},
 	"/api/v1/cut/admin/edit-skills":           {"ai", "GET PUT"},
 	"/api/v1/cut/admin/routes":                {"ai", "GET PUT"},
 	"/api/v1/cut/admin/channels":              {"ai", "GET PUT"},

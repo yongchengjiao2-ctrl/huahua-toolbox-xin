@@ -112,3 +112,9 @@
 .price-editor h4 { margin: 16px 0 8px; }
 .price-editor [role="status"] { line-height: 1.8; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .price-editor label { grid-template-columns: 1fr; } }
+
+.execution-steps fieldset { min-width: 0; margin: 14px 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; }
+.execution-steps legend { font-weight: 600; padding: 0 6px; }
+.execution-steps label, .execution-steps small { display: block; overflow-wrap: anywhere; margin: 10px 0; }
+.execution-steps .input { display: block; width: 100%; margin-top: 6px; }
+.execution-steps button { margin: 4px 6px 4px 0; }

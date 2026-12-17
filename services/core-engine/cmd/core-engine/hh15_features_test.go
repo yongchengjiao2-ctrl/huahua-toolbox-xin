@@ -78,6 +78,15 @@ func TestHH15FeatureEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	call(staff, "PUT", skillPath, fmt.Sprintf(`{"rev":%d,"skills":[{"id":"fixture.voice","name":"测试声音方案","category":"自由","prompt":"test","enabled":false,"serviceIds":["fixture.tts"]}]}`, set.Rev), 200)
+	const workflows = "/api/v1/cut/admin/workflows"
+	const steps = `{"featureId":"cut.tts","planId":"fixture.voice","steps":[{"id":"voice","featureId":"cut.tts","skillId":"fixture.voice","primary":{"routeId":"fixture.tts","accountId":"route:fixture.tts","model":"fixture","supplierId":"https://test.invalid"},"onFailure":"stop"}]}`
+	call(staff, "PUT", workflows, steps, 200)
+	if reply := call(staff, "GET", workflows+"?featureId=cut.tts", "", 200); !strings.Contains(reply, `"planId":"fixture.voice"`) || !strings.Contains(reply, `"locked":true`) {
+		t.Fatal(reply)
+	}
+	if _, _, err := app.CutGateway.ResolveWorkflowStep("cut.tts", "fixture.voice", "voice", ""); err == nil {
+		t.Fatal("locked execution allowed")
+	}
 	if os.Getenv("HH15_BROWSER") == "1" {
 		cmd := exec.Command("python", "-B", "-X", "utf8", "testdata/hh15_editor.py", srv.URL)
 		cmd.Stdout = os.Stdout

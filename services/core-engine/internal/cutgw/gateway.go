@@ -902,6 +902,10 @@ func (g *Gateway) serveAdmin(w http.ResponseWriter, r *http.Request, p string) {
 		testModelEndpoint(w, r)
 		return
 	}
+	if p == "/workflows" {
+		g.workflows(w, r)
+		return
+	}
 	if p == "/edit-skills" {
 		g.editSkills(w, r, true)
 		return

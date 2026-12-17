@@ -138,11 +138,12 @@ func (c *Channel) validate() error {
 
 // Preserve the last revision across delete/recreate so old editors cannot overwrite a new channel.
 type channelFile struct {
-	Keys     map[string]string       `json:"sealedKeys,omitempty"`
-	SkillSet *editSkillSet           `json:"skillSet,omitempty"`
-	Checks   map[string]channelCheck `json:"checks,omitempty"`
-	Items    []Channel               `json:"items"`
-	Deleted  map[string]int64        `json:"deleted,omitempty"`
+	Workflows []Workflow              `json:"workflows,omitempty"`
+	Keys      map[string]string       `json:"sealedKeys,omitempty"`
+	SkillSet  *editSkillSet           `json:"skillSet,omitempty"`
+	Checks    map[string]channelCheck `json:"checks,omitempty"`
+	Items     []Channel               `json:"items"`
+	Deleted   map[string]int64        `json:"deleted,omitempty"`
 }
 
 var channelMu sync.Mutex
