@@ -33,7 +33,7 @@ export function Rail() {
   return (
     <div className="rail">
       {TABS.map((t) => (
-        <button key={t.id} title={t.name} aria-label={t.name} aria-pressed={leftTab === t.id} className={leftTab === t.id ? "on" : ""} onClick={() => setLeftTab(t.id)}>
+        <button data-cut-entry={"left.tab." + t.id} key={t.id} title={t.name} aria-label={t.name} aria-pressed={leftTab === t.id} className={leftTab === t.id ? "on" : ""} onClick={() => setLeftTab(t.id)}>
           <t.icon />
           <span>{t.name}</span>
         </button>
@@ -270,7 +270,7 @@ function TextTab() {
         ))}
       </div>
       <div className="subhead">字幕</div>
-      <button className="btn" style={{ width: "100%", justifyContent: "center" }} onClick={() => useCut.getState().setLeftTab("ai")}><Wand2 /> 识别字幕 / 文稿匹配</button>
+      <button className="btn" style={{ width: "100%", justifyContent: "center" }} data-cut-entry="left.text.asr" onClick={() => useCut.getState().setLeftTab("ai")}><Wand2 /> 识别字幕 / 文稿匹配</button>
     </>
   );
 }
@@ -378,7 +378,7 @@ function AITab() {
               if (c.id === "agent" || c.group === "roughcut") return null;
               if (svc?.cloud) {
                 return (
-                  <div key={c.id} id={`cap-${c.id}`} className="cap">
+                  <div key={c.id} id={`cap-${c.id}`} data-cut-entry={"left.ai." + c.id} data-feature-id={svc?.featureId} className="cap">
                     <div className="top"><div className="ic"><CapIcon name={c.icon} /></div><b>{c.name}</b></div>
                     {CAP_NOTES[c.id] && <div className="cap-note">{CAP_NOTES[c.id]}</div>}
                     <CloudCapCard cap={c} svc={svc} services={c.services} pick={(id) => setPicked({ ...picked, [c.id]: id })}
@@ -388,7 +388,7 @@ function AITab() {
               }
               const busy = running.some((t) => t.capability === c.id);
               return (
-                <div key={c.id} id={`cap-${c.id}`} className="cap">
+                <div key={c.id} id={`cap-${c.id}`} data-cut-entry={"left.ai." + c.id} data-feature-id={svc?.featureId} className="cap">
                   <div className="top">
                     <div className="ic"><CapIcon name={c.icon} /></div>
                     <b>{c.name}</b>

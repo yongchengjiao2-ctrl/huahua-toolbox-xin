@@ -13,6 +13,7 @@ import (
 const publicApplications = "/api/v1/catalog/applications"
 
 func registerApplications(mux *http.ServeMux, registry *catalog.Registry, members *membership.Engine) {
+	registerFeatures(mux, registry)
 	list := func(w http.ResponseWriter, r *http.Request, public bool) {
 		w.Header().Set("Cache-Control", "no-store")
 		id := r.URL.Query().Get("appId")

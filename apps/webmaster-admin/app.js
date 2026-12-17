@@ -882,8 +882,53 @@
   /* ═════════ 5. 网站信息、安装包分发与安全门控 (website) ═════════ */
   const registryPath = '/api/v1/webmaster/applications';
   let registryGeneration = 0;
+  let cutFeatures = [];
+  function renderFeatures() {
+    const areas = { left: '左栏', right: '右栏', timeline: '时间线', top: '顶部工具栏' };
+    const kinds = { local: '本地', resource: '在线资源', member: '会员', ai: 'AI' };
+    const billing = { free: '免费', account: '查询不扣费', gateway: '按所选服务' };
+    const query = $('#featureSearch').value.trim().toLowerCase();
+    const area = $('#featureArea').value;
+    const kind = $('#featureKind').value;
+    const rows = [];
+    for (const f of cutFeatures) {
+      if (kind && f.category !== kind) continue;
+      const entries = f.entries.filter(e => !area || area === e.area);
+      if (!entries.length) continue;
+      const route = [f.capability, f.mode].filter(Boolean).join(' / ');
+      const terms = [f.name, f.featureId, route, ...entries.flatMap(e => [e.entryId, e.label, e.source])];
+      if (!terms.join(' ').toLowerCase().includes(query)) continue;
+      const links = entries.map(e => `<div title="${esc(e.source)}">${esc(areas[e.area])} · ${esc(e.label)}
+        <br><code>${esc(e.entryId)}</code> · ${esc(e.source.split('/').pop())}</div>`);
+      rows.push(`<tr><td>${esc(f.name)}<br><code>${esc(f.featureId)}</code></td>
+        <td>${esc(kinds[f.category])}<br>${esc(billing[f.billing])}</td>
+        <td>${esc(route || '—')}</td><td>${links.join('')}</td></tr>`);
+    }
+    $('#featureCount').textContent = rows.length + ' / ' + cutFeatures.length + ' 项';
+    $('#featureRows').innerHTML = rows.join('') || '<tr><td colspan="4">没有匹配的功能</td></tr>';
+  }
+  $('#featureSearch').oninput = renderFeatures;
+  $('#featureArea').onchange = $('#featureKind').onchange = renderFeatures;
+
+  async function loadFeatures(generation) {
+    cutFeatures = [];
+    $('#featureCount').textContent = '读取中…';
+    $('#featureRows').replaceChildren();
+    try {
+      const data = await api('/api/v1/webmaster/features?appId=cut');
+      if (generation !== registryGeneration) return;
+      cutFeatures = data.items;
+      renderFeatures();
+    } catch (err) {
+      if (generation !== registryGeneration) return;
+      $('#featureCount').textContent = '读取失败，请刷新应用登记';
+      toast(err.message);
+    }
+  }
+
   async function loadApplications() {
     const generation = ++registryGeneration;
+    void loadFeatures(generation);
     const rows = $('#applicationRows');
     rows.textContent = '正在读取应用…';
     try {

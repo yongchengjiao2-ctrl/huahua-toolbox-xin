@@ -22,7 +22,7 @@ export function AvatarMenu() {
   const initial = cloud.loggedIn || tbName ? name.slice(0, 1).toUpperCase() : "";
   const go = (tab: string) => { setOpen(false); openSettings(tab); };
   return (
-    <div className="avm" ref={ref}>
+    <div data-cut-entry="top.account" className="avm" ref={ref}>
       <button className={`avm-btn ${open ? "on" : ""}`} title={cloud.loggedIn ? `${name} · 账号与设置` : "账号与设置"} onClick={() => setOpen(!open)}>
         {cloud.loggedIn && cloud.balance !== undefined && <span className="avm-pts"><Coins /> {fmtPts(cloud.balance)}</span>}
         <span className={`avm-face ${cloud.loggedIn ? "in" : ""}`}>{initial || <UserRound />}</span>

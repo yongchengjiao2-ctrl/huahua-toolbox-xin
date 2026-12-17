@@ -12,11 +12,14 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"huahua-toolbox/core-engine/internal/catalog"
 )
 
 // AIService 是前端能看到的全部信息：没有厂商、Base URL、Key、模型串。
 // 服务 → 真实渠道 的映射、上下架、价格都在后端（站长后台）控制。
 type AIService struct {
+	FeatureID string   `json:"featureId,omitempty"`
 	Mode      string   `json:"mode,omitempty"`
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
@@ -306,6 +309,9 @@ func (h *AIHub) decorate(c *AICatalog) *AICatalog {
 		capID := out.Capabilities[ci].ID
 		for si := range out.Capabilities[ci].Services {
 			s := &out.Capabilities[ci].Services[si]
+			if s.FeatureID == "" {
+				s.FeatureID = catalog.CutServiceFeatureID(capID, s.Mode, s.ID)
+			}
 			switch {
 			case s.Skill != "":
 				s.Available = true

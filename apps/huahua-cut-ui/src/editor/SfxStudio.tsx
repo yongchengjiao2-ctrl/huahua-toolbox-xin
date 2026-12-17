@@ -461,7 +461,7 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
           <small>{service?.name || "后台 API"} · 确认报价后上传无声画面。{sounds.includes("人声") && "人声仅含呼吸、惊叹等反应。"}{sounds.includes("音乐") && "独立音乐片段请用「本机库 → 分段配乐」。"}</small>
         </> : <>
         <div className="sfx-studio-line">{(Object.keys(labels) as Mode[]).map(m =>
-          <button key={m} aria-pressed={mode === m} onClick={() => switchMode(m)}>{labels[m]}</button>)}</div>
+          <button data-cut-entry={"left.sfx." + m} key={m} aria-pressed={mode === m} onClick={() => switchMode(m)}>{labels[m]}</button>)}</div>
         <small>{mode==="text" ? "填写音效描述和时长，取播放头为落点。可选本机 Woosh 或云端服务。" : mode==="video" ? "选中一个视频片段，设置起点和时长，按指定范围生成拟音。" : "选择工程音频和输出轨数，描述需提取的人声、伴奏等声部。"}</small>
         <select aria-label="云端服务" value={serviceId} onChange={e => setService(e.target.value)}>
           <option value="">选择{labels[mode]}服务</option>
@@ -485,7 +485,7 @@ function Studio({ p, account, local, library }: Workspace & { p: Project; accoun
         </div>
         {mode === "text" && woosh && <>
           <button disabled={!hash || !prompt.trim() || !valid(durationUs) || durationUs < 100000 || durationUs > 5 * unit}
-            onClick={() => run("本机 Woosh 正在生成，请稍候…", makeLocal)}>本机 Woosh 生成并导入</button>
+            data-cut-entry="left.woosh" onClick={() => run("本机 Woosh 正在生成，请稍候…", makeLocal)}>本机 Woosh 生成并导入</button>
           <small>离线 · 不扣积分 · 0.1–5 秒 · 推荐英文描述 · 开放权重限非商业用途</small>
         </>}
         <div className="sfx-studio-line">{eventId ? "事件" : "落点"} {seconds(destination)} 秒

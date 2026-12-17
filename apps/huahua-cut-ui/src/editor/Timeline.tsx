@@ -774,7 +774,7 @@ export function Timeline() {
         <button className="btn ghost icon" disabled={!history.canUndo} title={`撤销 ${history.undoLabel || ""}  Ctrl+Z`} onClick={() => st().undo()}><Undo2 /></button>
         <button className="btn ghost icon" disabled={!history.canRedo} title={`重做 ${history.redoLabel || ""}  Ctrl+Shift+Z`} onClick={() => st().redo()}><Redo2 /></button>
         <div className="sep" />
-        <button className="btn ghost icon" title="分割 Ctrl+B" onClick={() => tool(keyOps.split(project, sel, st().playheadUs), "分割")}><Scissors /></button>
+        <button className="btn ghost icon" data-cut-entry="timeline.split" title="分割 Ctrl+B" onClick={() => tool(keyOps.split(project, sel, st().playheadUs), "分割")}><Scissors /></button>
         <button className="btn ghost icon" title="向左裁剪 Q" onClick={() => tool(keyOps.trimTo(project, sel, st().playheadUs, "left"), "向左裁剪")}>
           <span style={{ fontWeight: 800, fontSize: 12 }}>[</span>
         </button>
@@ -788,7 +788,7 @@ export function Timeline() {
         <button className="btn ghost icon" title="粘贴到播放头 Ctrl+V" disabled={!clipboard.length} onClick={() => st().pasteClips()}><ClipboardPaste /></button>
         <button className="btn ghost icon" title="倒放" disabled={sel.length !== 1} onClick={() => { const c = project.tracks.flatMap((t) => t.clips).find((x) => x.id === sel[0]); c && st().apply([{ type: "set_clip", args: { clipId: c.id, patch: { reversed: !c.reversed } } }], "倒放"); }}><ArrowLeftRight /></button>
         <div className="sep" />
-        <button className="btn ghost tl-smart" title="智能镜头分割：在景别 / 镜头变化的那一帧切开（选中视频或主轨全部，同步切开未锁定的对白和原声）" disabled={!!shotBusy} onClick={() => void smartSplit()}><ScanLine /> {shotBusy ? `分析中 ${Math.round((shotBusy.progress || 0) * 100)}%` : "智能分割"}</button>
+        <button className="btn ghost tl-smart" data-cut-entry="timeline.scenes" title="智能镜头分割：在景别 / 镜头变化的那一帧切开（选中视频或主轨全部，同步切开未锁定的对白和原声）" disabled={!!shotBusy} onClick={() => void smartSplit()}><ScanLine /> {shotBusy ? `分析中 ${Math.round((shotBusy.progress || 0) * 100)}%` : "智能分割"}</button>
         <VoiceSplit />
         <div className="sep" />
         <button className={`btn ghost icon ${magnet ? "on" : ""}`} title={`吸附对齐：${magnet ? "开" : "关"}（拖动时对齐片段边缘和播放头）`} onClick={() => setMagnet(!magnet)}><Magnet /></button>
@@ -876,7 +876,7 @@ export function Timeline() {
       </div>
       {menu && (
         <div className="menu" style={{ left: menu.x, top: menu.y }} onMouseLeave={() => setMenu(null)}>
-          <button onClick={() => { tool(keyOps.split(project, [menu.clip.id], st().playheadUs), "分割"); setMenu(null); }}><Scissors /> 分割<kbd>Ctrl+B</kbd></button>
+          <button data-cut-entry="timeline.menu.split" onClick={() => { tool(keyOps.split(project, [menu.clip.id], st().playheadUs), "分割"); setMenu(null); }}><Scissors /> 分割<kbd>Ctrl+B</kbd></button>
           <button onClick={() => { st().copyClips(st().selection); setMenu(null); }}><Copy /> 复制<kbd>Ctrl+C</kbd></button>
           <button disabled={!clipboard.length} onClick={() => { st().pasteClips(); setMenu(null); }}><ClipboardPaste /> 粘贴到播放头<kbd>Ctrl+V</kbd></button>
           <button onClick={() => { st().apply([{ type: "duplicate_clip", args: { clipId: menu.clip.id } }], "复制"); setMenu(null); }}><CopyPlus /> 复制一份<kbd>Ctrl+D</kbd></button>
@@ -884,7 +884,7 @@ export function Timeline() {
             <button onClick={() => { st().apply([{ type: "move_clip", args: { clipId: menu.clip.id, startUs: menu.clip.startUs, newTrack: true } }], "移到画中画轨"); setMenu(null); }}><Layers /> {menu.clip.kind === "video" || menu.clip.kind === "image" || menu.clip.kind === "solid" ? "移到新画中画轨" : "移到新轨道"}</button>
           )}
           {menu.clip.kind==="video" && project.media.some(m=>m.id===menu.clip.mediaId&&m.hasAudio) && <button onClick={()=>{void st().apply([{type:"detach_audio",args:{clipId:menu.clip.id}}],"分离原声");setMenu(null)}}><VolumeX/> 分离原声</button>}
-          {menu.clip.kind === "video" && <button disabled={!!shotBusy} onClick={() => { void smartSplit(sel.includes(menu.clip.id) ? sel : [menu.clip.id]); setMenu(null); }}><ScanLine /> 智能镜头分割</button>}
+          {menu.clip.kind === "video" && <button disabled={!!shotBusy} data-cut-entry="timeline.menu.scenes" onClick={() => { void smartSplit(sel.includes(menu.clip.id) ? sel : [menu.clip.id]); setMenu(null); }}><ScanLine /> 智能镜头分割</button>}
           {menu.clip.mediaId && <button onClick={() => { st().apply([{ type: "freeze_frame", args: { clipId: menu.clip.id, atUs: st().playheadUs } }], "定格"); setMenu(null); }}><Snowflake /> 定格</button>}
           <button className="danger" onClick={() => { st().apply([{ type: "delete_clips", args: { clipIds: st().selection } }], "删除"); st().select([]); setMenu(null); }}><Trash2 /> 删除<kbd>Del</kbd></button>
         </div>

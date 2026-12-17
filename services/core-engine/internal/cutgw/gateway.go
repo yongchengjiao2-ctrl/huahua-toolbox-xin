@@ -36,6 +36,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"huahua-toolbox/core-engine/internal/catalog"
 )
 
 const Prefix = "/api/v1/cut"
@@ -817,7 +819,7 @@ func (g *Gateway) models(w http.ResponseWriter) {
 			continue
 		}
 		data = append(data, map[string]any{"id": rt.ID, "object": "model", "owned_by": "huahua", "name": rt.Name,
-			"kind": rt.Kind, "mode": rt.Mode, "capability": rt.Capability, "price": rt.Price, "unit": rt.Unit})
+			"featureId": catalog.CutFeatureID(defaultStr(rt.Capability, defaultCap(rt.Kind)), rt.Mode), "kind": rt.Kind, "mode": rt.Mode, "capability": rt.Capability, "price": rt.Price, "unit": rt.Unit})
 	}
 	writeJSON(w, 200, map[string]any{"object": "list", "data": data})
 }
@@ -867,7 +869,7 @@ func (g *Gateway) Catalog() map[string]any {
 		cp := defaultStr(rt.Capability, defaultCap(rt.Kind))
 		fmt.Fprintf(h, "%s|%s|%s|%v|", cp, rt.Kind, rt.Mode, rt.Tags)
 		fmt.Fprintf(h, "%s|%s|%v|%s|%v;", rt.ID, rt.Name, rt.Price, rt.Unit, rt.Default)
-		byCap[cp] = append(byCap[cp], map[string]any{"id": rt.ID, "name": rt.Name, "tags": rt.Tags, "price": rt.Price,
+		byCap[cp] = append(byCap[cp], map[string]any{"featureId": catalog.CutFeatureID(cp, rt.Mode), "id": rt.ID, "name": rt.Name, "tags": rt.Tags, "price": rt.Price,
 			"unit": rt.Unit, "available": true, "default": rt.Default, "kind": rt.Kind, "mode": rt.Mode})
 	}
 	seen := map[string]bool{}

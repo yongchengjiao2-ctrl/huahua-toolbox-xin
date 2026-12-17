@@ -59,7 +59,7 @@ export function SoundAutomation(props: Props) {
   return <>
     <div className="sound-subnav" aria-label="声音工作区">
       {(props.local?[["","素材"],["plan","分段配乐"],["tags","听音打标"]]:[["","画面配音"],["plan","视觉分析"]]).map(([id,label])=>
-        <button key={id} aria-pressed={tab===id} disabled={disabled} onClick={()=>switchTo(id)}>{label}</button>)}
+        <button data-cut-entry={props.local && id ? "left.music." + id : undefined} key={id} aria-pressed={tab===id} disabled={disabled} onClick={()=>switchTo(id)}>{label}</button>)}
     </div>
     <div hidden={!tab} className="sfx-studio sound-auto" onKeyDown={e => e.stopPropagation()}>
     {url && <audio key={url} src={url} autoPlay onEnded={() => setUrl("")}
@@ -184,7 +184,7 @@ function Design({ local, p, current, run, status, listen, generate, active }: Co
     </>}
     {!local && <small>识别画面中的动作和时间点，匹配已有音效并预览。确认所选事件后才铺轨。</small>}
     {!local && (locked ? <small role="status">站长后台已锁定计费。云端视觉尚未开放，可使用本机库。</small> :
-      <button disabled={!!invalid} onClick={() => run("询价中", ask)}>云端视觉增强 · 查看报价</button>)}
+      <button disabled={!!invalid} data-cut-entry="left.music.vision" onClick={() => run("询价中", ask)}>云端视觉增强 · 查看报价</button>)}
     {!locked && quote && <section>
       <strong>{quote.model} · 上传 {quote.frames} 帧 · 预计 {quote.estimatedPoints} 积分</strong>
       <small>{quote.preview ? "画面仅在本机模拟网关处理，扣减测试积分，不调用付费模型。" : <>将发送 {seconds(startUs)}–{seconds(endUs)} 秒内的画面。撤销铺轨无法撤回上传或退费。</>}</small>

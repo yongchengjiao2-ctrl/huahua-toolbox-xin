@@ -39,7 +39,7 @@ export function MusicTab() {
   return <div className="music-tab">
     <div className="sound-nav" aria-label="声音来源">
       {([["cloud","画面分析",ScanLine],["local","本机库",FolderOpen],["lx","洛雪音乐",Radio]] as const).map(([id,label,Icon])=>
-        <button key={id} disabled={scanning} aria-pressed={mode===id} onClick={()=>{setError("");useCut.getState().saveSettings({soundMode:id}).catch(()=>setError("保存失败"))}}>
+        <button data-cut-entry={"left.music." + id} key={id} disabled={scanning} aria-pressed={mode===id} onClick={()=>{setError("");useCut.getState().saveSettings({soundMode:id}).catch(()=>setError("保存失败"))}}>
           <Icon size={16}/>{label}<small>{id==="cloud"?"收费":"免费"}</small>
         </button>)}
     </div>

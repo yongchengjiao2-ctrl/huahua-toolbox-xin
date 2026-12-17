@@ -323,6 +323,25 @@
         </section>
         <section class="tab-pane" data-pane="applications">
           <div class="panel">
+            <div class="panel-head"><h2>花花剪辑 · 功能目录</h2><span class="muted" id="featureCount" aria-live="polite"></span></div>
+            <p class="muted">同一功能的多个入口共用一个功能 ID。云端服务是否可用及实际价格以剪辑网关为准。</p>
+            <div class="panel-head">
+              <input id="featureSearch" class="input input-sm" type="search" aria-label="反查剪辑功能" placeholder="搜索名称、功能 ID、入口 ID 或组件">
+              <select id="featureArea" class="input input-sm" aria-label="前端位置">
+                <option value="">全部位置</option><option value="left">左栏</option><option value="right">右栏</option>
+                <option value="timeline">时间线</option><option value="top">顶部工具栏</option>
+              </select>
+              <select id="featureKind" class="input input-sm" aria-label="功能类别">
+                <option value="">全部类别</option><option value="local">本地</option><option value="resource">在线资源</option>
+                <option value="member">会员</option><option value="ai">AI</option>
+              </select>
+            </div>
+            <div class="table-wrap" style="max-height:420px;overflow:auto">
+              <table><thead><tr><th>功能 / ID</th><th>类别与计费</th><th>能力 / 模式</th><th>入口 / 组件</th></tr></thead>
+              <tbody id="featureRows"></tbody></table>
+            </div>
+          </div>
+          <div class="panel">
             <div class="panel-head"><h2>应用登记</h2><button id="reloadApps" class="btn btn-ghost">刷新</button></div>
             <p class="muted">同一账号共用钱包。仅统计接入后已结算的个人和团队订单，按来源应用归集。目录状态控制公开登记，不修改钱包或工具权限。</p>
             <label>查找应用 <input class="input input-sm" type="search" id="findApp" placeholder="名称、ID、前端位置或负责人"></label>
@@ -687,6 +706,6 @@
   <script src="edit-lab.js?v=4"></script>
   <link rel="stylesheet" href="navigation.css?v=hh06">
   <script src="user-workspace.js?v=hh06"></script>
-  <script src="app.js?v=hh13"></script>
+  <script src="app.js?v=hh14"></script>
 </body>
 </html>

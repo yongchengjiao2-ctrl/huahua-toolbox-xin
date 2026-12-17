@@ -390,8 +390,8 @@ export function AgentPanel() {
       <div className="panel-head">
         <Bot size={15} color="#ff8fc0" />
         <div className="seg agent-tabs">
-          <button className={tab === "rough" ? "on" : ""} onClick={() => setAgentTab("rough")}>粗剪</button>
-          <button className={tab === "chat" ? "on" : ""} onClick={() => setAgentTab("chat")}>对话</button>
+          <button className={tab === "rough" ? "on" : ""} data-cut-entry="right.rough" onClick={() => setAgentTab("rough")}>粗剪</button>
+          <button className={tab === "chat" ? "on" : ""} data-cut-entry="right.chat" data-feature-id={svc?.featureId} onClick={() => setAgentTab("chat")}>对话</button>
         </div>
         {tab === "chat" && svc && <span className="chip" title={svc.name}>{priceText(svc)}</span>}
         <div style={{ flex: 1 }} />

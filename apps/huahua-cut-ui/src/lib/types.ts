@@ -150,7 +150,7 @@ export interface SpriteRequest {
   groups: { key: string; clips: Clip[] }[];
 }
 
-export interface AIService { id: string; name: string; tags?: string[]; price: number; unit?: string; eta?: string; local?: boolean; cloud?: boolean; available: boolean; default?: boolean; reason?: string; skill?: string; prompt?: string }
+export interface AIService { id: string; featureId?: string; name: string; tags?: string[]; price: number; unit?: string; eta?: string; local?: boolean; cloud?: boolean; available: boolean; default?: boolean; reason?: string; skill?: string; prompt?: string }
 export interface SkillInfo { name: string; description: string; source: "builtin" | "user" }
 export interface AICapability { id: string; name: string; icon: string; group: string; services: AIService[] }
 export interface AICatalog { billingLocked?: boolean; version: string; source: string; groups: { id: string; name: string }[]; capabilities: AICapability[] }

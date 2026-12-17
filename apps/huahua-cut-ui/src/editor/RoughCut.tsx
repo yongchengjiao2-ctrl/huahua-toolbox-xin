@@ -100,8 +100,8 @@ export function RoughCutTab() {
   }
 
   return <div className="panel-body rc-body">
-    <button className="sf-start" onClick={()=>useFlow.setState({wizard:true})}><Clapperboard/><b>引用剧本剪辑</b><ChevronRight/><span>导入剧本 · 选择声音 · 挑选 Skill</span></button>
-    <div className="sf-mini">{methods.map(m=><button key={m.id} title={METHODS[m.id].desc} onClick={()=>setOpen(m.id)}>{METHODS[m.id].icon}{m.name}</button>)}</div>
+    <button data-cut-entry="right.script" className="sf-start" onClick={()=>useFlow.setState({wizard:true})}><Clapperboard/><b>引用剧本剪辑</b><ChevronRight/><span>导入剧本 · 选择声音 · 挑选 Skill</span></button>
+    <div className="sf-mini">{methods.map(m=><button data-cut-entry={"right." + m.id} data-feature-id={m.featureId} key={m.id} title={METHODS[m.id].desc} onClick={()=>setOpen(m.id)}>{METHODS[m.id].icon}{m.name}</button>)}</div>
     {wizard && <ScriptFlow/>}
   </div>
 }

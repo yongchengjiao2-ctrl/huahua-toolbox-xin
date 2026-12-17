@@ -599,7 +599,7 @@ function TextFields({ clip }: { clip: Clip }) {
           <select className="sel" value={voice} onChange={(e) => setVoice(e.target.value)}>
             {TTS_VOICES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
           </select>
-          <button className="btn btn-glow" disabled={busy || !(clip.text || text).trim() || !svc} onClick={speak}>{busy ? <Pause /> : <Mic />} 文本朗读</button>
+          <button className="btn btn-glow" disabled={busy || !(clip.text || text).trim() || !svc} data-cut-entry="right.tts" data-feature-id={svc?.featureId} onClick={speak}>{busy ? <Pause /> : <Mic />} 文本朗读</button>
         </div>
         <p className="hint">生成的配音放在这段文字的起点，在音频轨上。</p>
       </Section>
