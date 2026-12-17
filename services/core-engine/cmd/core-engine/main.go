@@ -620,10 +620,11 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init siteadmin service: %w", err)
 	}
-	if flag.Lookup("test.v") == nil {
+	// Server upgrades never infer a desktop release. Only seed an explicit client manifest.
+	if clientVersion := strings.TrimSpace(os.Getenv("HUAHUA_SITE_CLIENT_VERSION")); flag.Lookup("test.v") == nil && clientVersion != "" {
 		cdnReleaseURL := strings.TrimSpace(os.Getenv("HUAHUA_SITE_DOWNLOAD_URL"))
 		if cdnReleaseURL == "" {
-			cdnReleaseURL = fmt.Sprintf("https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/releases/download/v%s/HuahuaToolbox-Setup-x64.exe", strings.TrimPrefix(buildVersion, "v"))
+			cdnReleaseURL = fmt.Sprintf("https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/releases/download/v%s/HuahuaToolbox-Setup-x64.exe", strings.TrimPrefix(clientVersion, "v"))
 		}
 		var envDlSize int64
 		if rawSz := strings.TrimSpace(os.Getenv("HUAHUA_SITE_DOWNLOAD_SIZE")); rawSz != "" {
@@ -632,7 +633,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			}
 		}
 		siteAdminSvc.EnsureMinimumRelease(
-			buildVersion,
+			clientVersion,
 			resolveLocalInstallerPath(),
 			cdnReleaseURL,
 			os.Getenv("HUAHUA_SITE_DOWNLOAD_SHA256"),
@@ -3368,7 +3369,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 			sched := dramaIntelSvc.SchedulerStatus()
 			allBugs, _, _ := studioSvc.ListBugReports(studio.Actor{UserID: "local-admin", IsAdmin: true})
 
-			latestVer := siteOv.ReleaseStats.LatestStableVersion
+			latestVer := ""
 			latestFile := ""
 			latestSha := ""
 			if pubSite.LatestRelease != nil {
@@ -3377,9 +3378,6 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 				}
 				latestFile = pubSite.LatestRelease.FileName
 				latestSha = pubSite.LatestRelease.SHA256
-			}
-			if latestVer == "" {
-				latestVer = buildVersion
 			}
 
 			totalPaidYuan := float64(totalRevFen) / 100.0
@@ -3754,6 +3752,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		return nil, fmt.Errorf("init applications: %w", err)
 	}
 	registerApplications(mux, apps, memberEngine)
+	registerVersionStatus(mux, apps, siteAdminSvc, resolveLocalInstallerPath())
  registerResources(mux,apps,portalSvc,cutGateway)
 	registerPricing(mux, pricing.Service{Registry: apps, Users: authSvc, Members: memberEngine, Access: entSvc, Gateway: cutGateway})
 	secured := access.Middleware(mux, func(r *http.Request) (string, bool) {

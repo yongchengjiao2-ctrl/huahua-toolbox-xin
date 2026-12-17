@@ -569,6 +569,7 @@ type UploadReleaseInput struct {
 
 // UpdateCheckResult is returned by GET /api/v1/site/updates/check for desktop clients.
 type UpdateCheckResult struct {
+	Authoritative          bool      `json:"authoritative"`
 	OK                     bool      `json:"ok"`
 	CurrentVersion         string    `json:"currentVersion"`
 	LatestVersion          string    `json:"latestVersion"`

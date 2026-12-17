@@ -380,15 +380,16 @@
     if (!site) return;
     backend.siteInfo = site;
     const rel = site.latestRelease;
-    if (rel) {
-      if (rel.fileName) HH.mainPackage.file = rel.fileName;
-      if (rel.version) {
-        HH.mainPackage.ver = rel.version;
-        document.querySelectorAll('[data-download-version]').forEach(el => { el.textContent = 'v' + rel.version; });
-      }
-      if (rel.sizeBytes > 0) HH.mainPackage.size = fmtBytes(rel.sizeBytes);
-      if (rel.sha256) HH.mainPackage.sha256 = rel.sha256;
-    }
+    const valid = rel?.version && rel.sizeBytes > 0 && /^[a-f0-9]{64}$/i.test(rel.sha256);
+    const label = valid ? 'v' + rel.version : '版本待核对';
+    document.querySelectorAll('[data-download-version]').forEach(el => { el.textContent = label; });
+    document.title = '花花工具箱 ' + label + ' · 短剧与 AI 漫剧工业化生产工作台';
+    Object.assign(HH.mainPackage, {
+      ver: valid ? rel.version : '', file: valid ? rel.fileName : '暂无已核对安装包',
+      size: valid ? fmtBytes(rel.sizeBytes) : '待核对', sizeBytes: valid ? rel.sizeBytes : 0,
+      sha256: valid ? rel.sha256 : ''
+    });
+    renderTimeline(valid ? rel : null);
     updateMainPackageMeta();
   }
 
@@ -406,7 +407,7 @@
       if (p.sha256) {
         shaShort.textContent = p.sha256.length > 16 ? `${p.sha256.slice(0, 8)}…${p.sha256.slice(-8)}` : p.sha256;
       } else {
-        shaShort.textContent = backend.connected ? '服务端实时校验就绪' : '连接后端动态获取';
+        shaShort.textContent = backend.connected ? '清单待核对' : '连接后端动态获取';
       }
     }
   }
@@ -701,7 +702,7 @@
   let awIdx = 0, awTimer = null, awUser = false;
   awSide.innerHTML = HH.groups.map((g, i) =>
     `<button type="button" data-i="${i}" style="--gc:${g.color}" title="${esc(g.name)}"><span class="ico">${g.icon}</span><span class="lbl">${esc(g.name)}</span><i class="progress"></i></button>`
-  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png?v=20261209a" alt="" />花花工具箱 ${esc(HH.brand.version || '6.9')}</b>${HH.tools.length} 项内置短剧漫剧模块</div>`;
+  ).join('') + `<div class="sep"><b><img class="brand-logo-img xs" src="assets/brand/huahua-logo-128.png?v=20261209a" alt="" />花花工具箱 <span data-download-version></span></b>${HH.tools.length} 项内置短剧漫剧模块</div>`;
 
   const heroTrack = $('#heroTrack');
   if (heroTrack) {
@@ -833,7 +834,7 @@
 
     const metaDesc = document.querySelector('meta[name=description]');
     if (metaDesc) {
-      metaDesc.content = `花花工具箱 ${HH.brand.version || '6.9'}：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，首月全功能免费开放（当前无积分制），内置 1,019 部爆款拉片解析、333 种动画视觉提示词与全链路实战 Skills 测评库，网页与客户端实时同步。`;
+      metaDesc.content = `花花工具箱：专为短剧与 AI 漫剧团队打造的一体化工业生产工作台，首月全功能免费开放（当前无积分制），内置 1,019 部爆款拉片解析、333 种动画视觉提示词与全链路实战 Skills 测评库，网页与客户端实时同步。`;
     }
     const palIn = $('#paletteInput');
     if (palIn) palIn.placeholder = `搜索全部 ${m.total} 项内置模块…`;
@@ -1060,11 +1061,18 @@
   });
 
   const tlEl = $('#timeline'), tlMore = $('#timelineMore');
-  tlEl.innerHTML = HH.changelog.map((c, idx) =>
-    `<li class="tl-item reveal${idx >= 3 ? ' tl-old' : ''}"><div class="tl-date"><b>v${esc(c.ver)}</b><small>${esc(c.date)}</small></div><div class="tl-card"><h4>${esc(c.title)}</h4><ul>${c.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div></li>`
+  function renderTimeline(rel) {
+    const records = rel ? [
+      {ver: rel.version, date: (rel.publishedAt || '').slice(0, 10), title: '当前正式版', items: [rel.releaseNotes || '暂无变更说明']},
+      ...HH.changelog.filter(c => c.ver.localeCompare(rel.version, 'en', {numeric:true}) < 0)
+    ] : HH.changelog;
+    if (tlMore) tlMore.parentElement.hidden = records.length <= 3;
+    tlEl.innerHTML = records.map((c, idx) =>
+    `<li class="tl-item reveal in${idx >= 3 ? ' tl-old' : ''}"><div class="tl-date"><b>v${esc(c.ver)}</b><small>${esc(c.date)}</small></div><div class="tl-card"><h4>${esc(c.title)}</h4><ul>${c.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div></li>`
   ).join('');
+  }
+  renderTimeline(null);
   if (tlMore) {
-    if (HH.changelog.length <= 3) tlMore.parentElement.hidden = true;
     tlMore.addEventListener('click', () => {
       const open = tlEl.classList.toggle('tl-all');
       tlMore.textContent = open ? '收起历史版本 ↑' : '查看全部历史版本 ↓';
@@ -1250,7 +1258,7 @@
     if (backend.connected) {
       const current = await apiFetch('/api/v1/site/public-info?t=' + Date.now(), { timeoutMs: 8000 });
       const release = current.data?.site?.latestRelease;
-      if (!current.ok || !release?.version || !release.sha256) {
+      if (!current.ok || !release?.version || !release.sizeBytes || !/^[a-f0-9]{64}$/i.test(release.sha256)) {
         toast('暂时无法核对安装包版本，请稍后重试', '⚠', 4200);
         return;
       }
@@ -1272,7 +1280,7 @@
         const headers = {};
         if (auth.token) headers.Authorization = 'Bearer ' + auth.token;
         if (humanPassToken) headers['X-Human-Pass-Token'] = humanPassToken;
-        const url = (backend.apiBase || '') + '/api/v1/site/download/latest?surface=website&version=' + encodeURIComponent(release.version);
+        const url = (backend.apiBase || '') + '/api/v1/site/download/latest?surface=website&version=' + encodeURIComponent(release.version) + '&sha256=' + encodeURIComponent(release.sha256);
         const res = await fetch(url, { method: 'GET', headers, credentials: backend.apiBase ? 'omit' : 'same-origin' });
         if (res.status === 401) {
           tasks.shift(); renderTasks();
@@ -1319,13 +1327,13 @@
         const served = res.headers.get('X-Huahua-Release-Version');
         const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
         const sha = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2,'0')).join('');
-        if ((served && served !== release.version) || sha !== release.sha256.toLowerCase()) {
+        if (blob.size !== release.sizeBytes || (served && served !== release.version) || sha !== release.sha256.toLowerCase()) {
           tasks.shift(); renderTasks();
           toast('安装包与发布清单不一致，已停止下载，请刷新后重试', '⚠', 5000);
           return;
         }
         const blobUrl = URL.createObjectURL(blob);
-        triggerBrowserDownload(blobUrl, p.file);
+        triggerBrowserDownload(blobUrl, release.fileName);
         setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
         k.p = 100; k.done = true; renderTasks();
         recordDownloadHistory({ toolId: '__main__', name: p.name, icon: '🐱', file: p.file, size: k.size, sha256: p.sha256 || '' });
@@ -1337,6 +1345,10 @@
       return;
     }
 
+    if (location.protocol !== 'file:') {
+      toast('官网未连接版本服务，已暂停下载', '⚠');
+      return;
+    }
     // 离线静态预览模式：直接下载本地 build/dist 真实安装器
     const k = { id: 'main-' + Date.now(), name: p.name, icon: '🐱', file: p.file, size: p.size, p: 0, done: false, demo: false };
     let ok = false;

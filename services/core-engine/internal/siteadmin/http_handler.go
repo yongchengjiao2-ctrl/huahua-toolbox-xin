@@ -661,7 +661,7 @@ func (s *Service) handleDownloadLatest(w http.ResponseWriter, r *http.Request, o
 
 	var userID, username string
 	// 官网下载客户端（surface=website）始终要求登录统一账号，
-	// 不受发布记录 requireLoginToDownload 开关影响（启动同步会把该开关重置为 false）。
+	// 不受发布记录 requireLoginToDownload 开关影响。
 	websiteSurface := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("surface")), "website")
 	if rel.RequireLoginToDownload || websiteSurface {
 		uid, uname, _, ok := enforceAuth(w, r, opts)
@@ -721,6 +721,17 @@ func (s *Service) handleDownloadLatest(w http.ResponseWriter, r *http.Request, o
 	}
 
 	surface := defaultNonEmpty(r.URL.Query().Get("surface"), SurfaceDownloadCenter)
+	verified, err := s.VerifiedRelease(channel, opts.LocalInstallerPath, false)
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
+	q := r.URL.Query()
+	if rel.ID != verified.ID || !rel.UpdatedAt.Equal(verified.UpdatedAt) || q.Get("version") != "" && q.Get("version") != verified.Version || q.Get("sha256") != "" && !strings.EqualFold(q.Get("sha256"), verified.SHA256) {
+		writeAnyErr(w, mismatch("安装包清单已变化，请重新检查版本"))
+		return
+	}
+	rel = verified
 
 	if rel.DownloadMode == DownloadModeCDNRedirect {
 		safeURL, err := ValidateDownloadURL(rel.PrimaryDownloadURL, true)
@@ -760,7 +771,10 @@ func (s *Service) handleDownloadLatest(w http.ResponseWriter, r *http.Request, o
 		return
 	}
 	defer f.Close()
-
+	if err := verifyStream(f, rel); err != nil {
+		writeAnyErr(w, err)
+		return
+	}
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
 		writeSiteErr(w, newSiteError(http.StatusNotFound, ErrCodeDownloadNotFound, "安装包目标无效", nil))

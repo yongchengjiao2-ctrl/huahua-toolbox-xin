@@ -1357,9 +1357,34 @@ func (s *Service) UpsertSoftwareRelease(in SoftwareRelease) (*SoftwareRelease, e
 		}
 	}
 
+	if existing != nil && existing.ManagedFileName != "" && managedFileName != "" && existing.Version == version && existing.SHA256 != "" && !strings.EqualFold(existing.SHA256, in.SHA256) {
+		s.store.mu.Unlock()
+		return nil, mismatch("同一版本已有不同内容的安装包，请使用新版本号")
+	}
+	if existing != nil && existing.ManagedFileName != "" && managedFileName == "" && mode == DownloadModeLocalFile {
+		if version != existing.Version || in.SizeBytes != 0 && in.SizeBytes != existing.SizeBytes || in.SHA256 != "" && !strings.EqualFold(in.SHA256, existing.SHA256) {
+			s.store.mu.Unlock()
+			return nil, mismatch("托管安装包不可改标版本或摘要")
+		}
+		in.SizeBytes, in.SHA256 = existing.SizeBytes, existing.SHA256
+	}
+	var previous *SoftwareRelease
 	if in.IsActive {
+		if err := checkBinding(version, fileName); err != nil {
+			s.store.mu.Unlock()
+			return nil, err
+		}
+		if mode == DownloadModeCDNRedirect {
+			u, _ := url.Parse(primaryURL)
+			if err := checkBinding(version, u.Path); err != nil {
+				s.store.mu.Unlock()
+				return nil, err
+			}
+		}
 		for _, other := range s.store.state.SoftwareReleases {
 			if other.Channel == ch && other.ID != id && other.IsActive {
+				old := *other
+				previous = &old
 				other.IsActive = false
 				other.UpdatedAt = now
 			}
@@ -1404,6 +1429,14 @@ func (s *Service) UpsertSoftwareRelease(in SoftwareRelease) (*SoftwareRelease, e
 	}
 	s.store.state.SoftwareReleases[id] = rec
 	if err := s.store.saveLocked(); err != nil {
+		if previous != nil {
+			s.store.state.SoftwareReleases[previous.ID] = previous
+		}
+		if existing != nil {
+			s.store.state.SoftwareReleases[id] = existing
+		} else {
+			delete(s.store.state.SoftwareReleases, id)
+		}
 		s.store.mu.Unlock()
 		return nil, newSiteError(http.StatusInternalServerError, ErrCodeInternal, "保存软件发布版本失败", nil)
 	}
@@ -1415,7 +1448,7 @@ func (s *Service) UpsertSoftwareRelease(in SoftwareRelease) (*SoftwareRelease, e
 	return &cp, nil
 }
 
-// GetLatestSoftwareRelease resolves the active (or most recent) release for the requested channel.
+// GetLatestSoftwareRelease resolves the active release for the requested channel.
 func (s *Service) GetLatestSoftwareRelease(channel string) (*SoftwareRelease, bool) {
 	ch := strings.ToLower(strings.TrimSpace(channel))
 	if ch == "" {
@@ -1424,42 +1457,17 @@ func (s *Service) GetLatestSoftwareRelease(channel string) (*SoftwareRelease, bo
 	s.store.mu.RLock()
 	defer s.store.mu.RUnlock()
 
-	var best *SoftwareRelease
 	for _, r := range s.store.state.SoftwareReleases {
-		if r.Channel != ch {
-			continue
-		}
-		if r.IsActive {
+		if r.Channel == ch && r.IsActive {
 			cp := *r
 			return &cp, true
 		}
-		if best == nil || r.PublishedAt.After(best.PublishedAt) {
-			best = r
-		}
 	}
-	if best == nil {
-		// Fallback to any active release if requested channel has none
-		for _, r := range s.store.state.SoftwareReleases {
-			if r.IsActive {
-				cp := *r
-				return &cp, true
-			}
-			if best == nil || r.PublishedAt.After(best.PublishedAt) {
-				best = r
-			}
-		}
-	}
-	if best == nil {
-		return nil, false
-	}
-	cp := *best
-	return &cp, true
+	return nil, false
 }
 
 // EnsureMinimumRelease ensures the active stable software release is at least minVersion.
-// When the running server binary is upgraded to a newer version (e.g. 6.9.0) while persistent
-// site_admin_state.json still points to an older release (e.g. 6.0.0), this automatically advances
-// the active stable release so both the official website and desktop updater stay in sync.
+// Only an explicit desktop manifest may advance this pointer.
 func (s *Service) EnsureMinimumRelease(minVersion, localInstallerPath, cdnDownloadURL, sha256Hex string, sizeBytes int64, notes string) {
 	ver := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(minVersion, "v"), "V"))
 	if ver == "" {
@@ -1502,10 +1510,6 @@ func (s *Service) EnsureMinimumRelease(minVersion, localInstallerPath, cdnDownlo
 			}
 			if sizeBytes > 0 && cur.SizeBytes <= 0 {
 				cur.SizeBytes = sizeBytes
-				changed = true
-			}
-			if cur.RequireLoginToDownload {
-				cur.RequireLoginToDownload = false
 				changed = true
 			}
 			if changed {
@@ -1620,7 +1624,7 @@ func (s *Service) ListDownloadLogs(filter DownloadLogFilter) DownloadLogPage {
 // GetPublicSiteInfo builds the unauthenticated public storefront & download center payload.
 // Guarantees ZERO secret leakage (no providerSecret, no payment keys, no IP lists, no disk paths).
 func (s *Service) GetPublicSiteInfo(localInstallerPath string) PublicSiteInfo {
-	rel, hasRel := s.GetLatestSoftwareRelease(ReleaseChannelStable)
+	rel, verifyErr := s.VerifiedRelease(ReleaseChannelStable, localInstallerPath, false)
 	abCfg := s.GetAntiBotConfig()
 
 	info := PublicSiteInfo{
@@ -1647,8 +1651,8 @@ func (s *Service) GetPublicSiteInfo(localInstallerPath string) PublicSiteInfo {
 		ServerTime: s.now(),
 	}
 
-	if hasRel && rel != nil {
-		sizeBytes, shaHex := s.enrichLocalReleaseMetadata(rel, localInstallerPath)
+	if verifyErr == nil && rel != nil {
+		sizeBytes, shaHex := rel.SizeBytes, rel.SHA256
 		info.RequireLoginToDownload = rel.RequireLoginToDownload
 		info.LatestRelease = &PublicReleaseInfo{
 			Version:                rel.Version,
@@ -1658,7 +1662,7 @@ func (s *Service) GetPublicSiteInfo(localInstallerPath string) PublicSiteInfo {
 			SizeBytes:              sizeBytes,
 			ReleaseNotes:           rel.ReleaseNotes,
 			DownloadMode:           rel.DownloadMode,
-			DownloadEndpoint:       "/api/v1/site/download/latest",
+			DownloadEndpoint:       pinnedDownload(rel, "website"),
 			RequireLoginToDownload: rel.RequireLoginToDownload,
 			PublishedAt:            rel.PublishedAt,
 			DownloadCount:          rel.DownloadCount,
@@ -1820,20 +1824,28 @@ func (s *Service) CheckSoftwareUpdate(currentVersion, channel, localInstallerPat
 		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "更新通道 channel 仅支持 stable 或 beta", nil)
 	}
 
-	rel, found := s.GetLatestSoftwareRelease(ch)
-	if !found || rel == nil {
-		return nil, newSiteError(http.StatusNotFound, ErrCodeDownloadNotFound, "暂无已发布的软件版本", nil)
+	// An empty installation can still acknowledge client version telemetry.
+	// Do not advertise the store's bootstrap row as a downloadable update.
+	if localInstallerPath == "" {
+		if seed, ok := s.GetLatestSoftwareRelease(ch); ok && seed.ID == "rel_6_0_0_stable" && seed.DownloadMode == DownloadModeLocalFile && seed.ManagedFileName == "" && seed.SHA256 == "" && seed.SizeBytes == 0 {
+			return &UpdateCheckResult{OK: true, Authoritative: true, CurrentVersion: strings.TrimSpace(currentVersion), Channel: ch}, nil
+		}
 	}
-
-	sizeBytes, shaHex := s.enrichLocalReleaseMetadata(rel, localInstallerPath)
-
-	downloadURL := fmt.Sprintf("/api/v1/site/download/latest?channel=%s&surface=%s", url.QueryEscape(rel.Channel), SurfaceDesktopApp)
+	rel, err := s.VerifiedRelease(ch, localInstallerPath, false)
+	if err != nil {
+		return nil, err
+	}
+	sizeBytes, shaHex := rel.SizeBytes, rel.SHA256
+	downloadURL := pinnedDownload(rel, SurfaceDesktopApp)
 	if rel.DownloadMode == DownloadModeCDNRedirect {
 		safeURL, err := ValidateDownloadURL(rel.PrimaryDownloadURL, true)
 		if err != nil {
 			return nil, err
 		}
-		downloadURL = safeURL
+		// Legacy CDN records lack a digest. Keep their old response shape.
+		if rel.SizeBytes <= 0 || rel.SHA256 == "" {
+			downloadURL = safeURL
+		}
 	}
 
 	curVer := strings.TrimSpace(currentVersion)
@@ -1843,6 +1855,7 @@ func (s *Service) CheckSoftwareUpdate(currentVersion, channel, localInstallerPat
 	}
 
 	return &UpdateCheckResult{
+		Authoritative:          true,
 		OK:                     true,
 		CurrentVersion:         curVer,
 		LatestVersion:          rel.Version,
@@ -1861,7 +1874,7 @@ func (s *Service) CheckSoftwareUpdate(currentVersion, channel, localInstallerPat
 }
 
 // SaveUploadedRelease validates an uploaded Windows PE (.exe) installer stream, writes it safely
-// under <DataDir>/releases/<safeVersion>-HuahuaToolbox-Setup-x64.exe while computing exact size and SHA-256,
+// to an independent managed path per upload while computing exact size and SHA-256,
 // and activates it via UpsertSoftwareRelease.
 func (s *Service) SaveUploadedRelease(in UploadReleaseInput, r io.Reader) (*SoftwareRelease, error) {
 	if r == nil {
@@ -1883,6 +1896,9 @@ func (s *Service) SaveUploadedRelease(in UploadReleaseInput, r io.Reader) (*Soft
 	if origName == "" || !strings.EqualFold(filepath.Ext(origName), ".exe") {
 		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "仅允许上传 .exe 格式的安装包文件", nil)
 	}
+	if err := checkBinding(version, origName); err != nil {
+		return nil, err
+	}
 	safeVer := sanitizeVersionForFileName(version)
 	if safeVer == "" {
 		return nil, newSiteError(http.StatusBadRequest, ErrCodeInvalidRequest, "版本号包含非法字符，无法生成受控发布文件名", nil)
@@ -1901,7 +1917,7 @@ func (s *Service) SaveUploadedRelease(in UploadReleaseInput, r io.Reader) (*Soft
 	if err := os.MkdirAll(releasesDir, 0o755); err != nil {
 		return nil, newSiteError(http.StatusInternalServerError, ErrCodeInternal, "无法创建受控发布目录", nil)
 	}
-	managedName := fmt.Sprintf("%s-HuahuaToolbox-Setup-x64.exe", safeVer)
+	managedName := fmt.Sprintf("%s-HuahuaToolbox-%s-%s.exe", safeVer, ch, randomHex(6))
 	if _, err := ValidateReleaseFileName(managedName); err != nil {
 		return nil, err
 	}
@@ -1979,6 +1995,11 @@ func (s *Service) SaveUploadedRelease(in UploadReleaseInput, r io.Reader) (*Soft
 		PublishedAt:            s.now(),
 	})
 	if err != nil {
+		// This upload has a unique path and never replaced the active file.
+		_ = os.Remove(destPath)
+		s.digestMu.Lock()
+		delete(s.digestCache, destPath)
+		s.digestMu.Unlock()
 		return nil, err
 	}
 	return rel, nil
@@ -1987,36 +2008,13 @@ func (s *Service) SaveUploadedRelease(in UploadReleaseInput, r io.Reader) (*Soft
 func (s *Service) resolveReleaseFilePath(rel *SoftwareRelease, localInstallerPath string) (string, error) {
 	if rel != nil && strings.TrimSpace(rel.ManagedFileName) != "" {
 		managedDir := s.ManagedReleasesDir()
-		if p, err := resolveLocalInstallerFile(managedDir, rel.ManagedFileName); err == nil {
-			return p, nil
-		}
+		return resolveLocalInstallerFile(managedDir, rel.ManagedFileName)
 	}
 	fileName := ""
 	if rel != nil {
 		fileName = rel.FileName
 	}
 	return resolveLocalInstallerFile(localInstallerPath, fileName)
-}
-
-func (s *Service) enrichLocalReleaseMetadata(rel *SoftwareRelease, localInstallerPath string) (int64, string) {
-	if rel == nil {
-		return 0, ""
-	}
-	sizeBytes := rel.SizeBytes
-	shaHex := rel.SHA256
-	if rel.DownloadMode == DownloadModeLocalFile && (sizeBytes == 0 || shaHex == "") {
-		if resolved, err := s.resolveReleaseFilePath(rel, localInstallerPath); err == nil {
-			if stSize, stSha, statErr := s.inspectLocalFileDigestCached(resolved); statErr == nil {
-				if sizeBytes == 0 {
-					sizeBytes = stSize
-				}
-				if shaHex == "" {
-					shaHex = stSha
-				}
-			}
-		}
-	}
-	return sizeBytes, shaHex
 }
 
 func (s *Service) inspectLocalFileDigestCached(path string) (int64, string, error) {

@@ -1282,7 +1282,24 @@
   $('#findApp').oninput = filterApplications;
   $('#reloadApps').onclick = loadApplications;
 
+  async function checkVersions() {
+    const box = $('#versionStatus');
+    box.textContent = '正在核对正式安装包和配置快照…';
+    try {
+      const v = await api('/api/v1/webmaster/version-status');
+      const issues = v.Issues.map(i => `<p role="alert">⚠ ${esc(i)}</p>`).join('');
+      box.innerHTML = `<p>服务端构建 ${esc(v.Server)}　客户端正式版 ${esc(v.Client || '未发布')}　剪辑配置 #${v.Config} · ${v.Legacy ? '旧目录' : v.Plans + ' 个方案'}${v.Pilot ? ' · 灰度中' : ''}</p>
+        <p>官网 ${esc(v.Website || '不可用')}　更新检查 ${esc(v.Update || '不可用')}　${esc(v.File)} · ${v.Bytes} 字节</p>
+        <code>SHA-256　${esc(v.SHA256 || '未知')}</code>
+        <p>变更记录　${esc(v.Notes || '未填写')}</p>
+        ${issues || '<span class="pill ok">清单一致</span>'}
+        <p class="muted">${v.Mode === 'cdn_redirect' ? 'CDN 仅核对清单，下载端校验文件。' : '本地托管文件按实际字节核对。'}服务端、安装包和配置独立编号。</p>`;
+    } catch (err) { box.textContent = '无法核对版本 · ' + err.message; }
+  }
+
   async function loadWebsiteAndSecurity() {
+    $('#checkVersions').onclick = checkVersions;
+    void checkVersions();
     try {
       const [ov, relRes, abRes] = await Promise.all([
         state.role === 'release' ? null : api('/api/v1/portal/admin/overview').catch(() => null),

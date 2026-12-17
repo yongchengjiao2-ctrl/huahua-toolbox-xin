@@ -257,7 +257,7 @@ func (m *Manager) Check(ctx context.Context, req CheckRequest) (UpdateStatus, er
 	if baseURL != "" {
 		rel, err = m.fetchRemoteRelease(ctx, baseURL, curVersion, channel, req.AuthHeader)
 	}
-	if useGitHubFallback {
+	if useGitHubFallback && !errors.Is(err, errManifest) && (rel == nil || !rel.Authoritative) {
 		ghRel, ghErr := m.fetchGitHubLatestRelease(ctx, curVersion, channel)
 		if ghErr == nil && ghRel != nil {
 			if err != nil || rel == nil || siteadmin.CompareSemver(rel.Version, ghRel.Version) < 0 {
@@ -285,6 +285,8 @@ func (m *Manager) Check(ctx context.Context, req CheckRequest) (UpdateStatus, er
 	}
 
 	if err != nil || rel == nil {
+		m.status.Release = nil
+		m.status.HasUpdate = false
 		if err == nil {
 			err = errors.New("未获取到可用软件更新信息")
 		}
@@ -346,6 +348,11 @@ func (m *Manager) StartDownload(_ context.Context, req DownloadRequest) (UpdateS
 	expectedSize := req.FileSizeBytes
 
 	if m.status.Release != nil {
+		if r := m.status.Release; r.Authoritative && (!m.status.HasUpdate || rawURL != "" && rawURL != r.DownloadURL || version != "" && version != r.Version || expectedSize > 0 && expectedSize != r.FileSizeBytes || expectedSha != "" && expectedSha != r.SHA256) {
+			snap := m.cloneStatusLocked()
+			m.mu.Unlock()
+			return snap, errManifest
+		}
 		if rawURL == "" {
 			rawURL = strings.TrimSpace(m.status.Release.DownloadURL)
 		}
@@ -418,7 +425,7 @@ func (m *Manager) StartDownload(_ context.Context, req DownloadRequest) (UpdateS
 	if snap.Release != nil && !snap.Release.RequireLoginToDownload && snap.Release.Version == version && snap.Release.FileName == "HuahuaToolbox-Setup-x64.exe" && len(expectedSha) == 64 && expectedSize > 0 && strings.HasPrefix(safeURL, "https://huahua-toolbox.duckdns.org/api/v1/site/download/latest?") && regexp.MustCompile(`^[0-9]+[.][0-9]+[.][0-9]+$`).MatchString(version) {
 		mirror = "https://github.com/yongchengjiao2-ctrl/huahua-toolbox-xin/releases/download/v" + version + "/HuahuaToolbox-Setup-x64.exe"
 	}
-	go m.runDownloadWorker(dlCtx, seq, mirror, safeURL, req.AuthHeader, expectedSha, expectedSize, partPath, finalPath)
+	go m.runDownloadWorker(dlCtx, seq, mirror, safeURL, req.AuthHeader, expectedSha, expectedSize, version, partPath, finalPath)
 	return snap, nil
 }
 
@@ -560,6 +567,7 @@ func (m *Manager) runDownloadWorker(
 	authHeader string,
 	expectedSha string,
 	expectedSize int64,
+	expectedVersion string,
 	partPath string,
 	finalPath string,
 ) {
@@ -702,6 +710,11 @@ func (m *Manager) runDownloadWorker(
 		}
 
 		switch {
+		case resp.Header.Get("X-Huahua-Release-Version") != "" && expectedVersion != "latest" && resp.Header.Get("X-Huahua-Release-Version") != expectedVersion:
+			resp.Body.Close()
+			_ = outFile.Close()
+			fail("下载版本与更新清单不一致")
+			return
 		case resp.StatusCode == http.StatusUnauthorized:
 			resp.Body.Close()
 			_ = outFile.Close()
@@ -826,6 +839,10 @@ func (m *Manager) runDownloadWorker(
 	m.status.ETASeconds = 0
 	m.mu.Unlock()
 
+	if expectedSize > 0 && downloaded != expectedSize {
+		fail("安装包大小与更新清单不一致")
+		return
+	}
 	actualSha, verifyErr := verifyPEAndHashFile(partPath)
 	if verifyErr != nil {
 		fail(verifyErr.Error())
@@ -873,6 +890,8 @@ func (m *Manager) runDownloadWorker(
 	m.syncStatusConfigFieldsLocked()
 }
 
+var errManifest = errors.New("发布清单不一致，请联系管理员核对安装包")
+
 func (m *Manager) fetchRemoteRelease(ctx context.Context, baseURL, currentVersion, channel, authHeader string) (*LatestReleaseInfo, error) {
 	client := m.buildHTTPClient(20 * time.Second)
 	checkURL := fmt.Sprintf("%s/api/v1/site/updates/check?currentVersion=%s&channel=%s",
@@ -894,6 +913,9 @@ func (m *Manager) fetchRemoteRelease(ctx context.Context, baseURL, currentVersio
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusConflict {
+		return nil, errManifest
+	}
 	if resp.StatusCode == http.StatusNotFound {
 		// Backward-compatible fallback to /api/v1/site/public-info for older servers.
 		return m.fetchRemoteReleaseFromPublicInfo(ctx, client, baseURL, currentVersion, authHeader)
@@ -908,6 +930,9 @@ func (m *Manager) fetchRemoteRelease(ctx context.Context, baseURL, currentVersio
 
 	var payload struct {
 		OK                     bool   `json:"ok"`
+		Authoritative          bool   `json:"authoritative"`
+		CurrentVersion         string `json:"currentVersion"`
+		HasUpdate              bool   `json:"hasUpdate"`
 		LatestVersion          string `json:"latestVersion"`
 		Mandatory              bool   `json:"mandatory"`
 		Channel                string `json:"channel"`
@@ -924,6 +949,9 @@ func (m *Manager) fetchRemoteRelease(ctx context.Context, baseURL, currentVersio
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return nil, fmt.Errorf("解析更新检查响应 JSON 失败: %w", err)
+	}
+	if payload.Authoritative && (!payload.OK || strings.TrimSpace(payload.LatestVersion) == "") {
+		return nil, errManifest
 	}
 	if !payload.OK || strings.TrimSpace(payload.LatestVersion) == "" {
 		if strings.TrimSpace(payload.Error) != "" {
@@ -945,7 +973,23 @@ func (m *Manager) fetchRemoteRelease(ctx context.Context, baseURL, currentVersio
 		relChannel = channel
 	}
 
+	if payload.Authoritative {
+		if payload.CurrentVersion != currentVersion || payload.HasUpdate != (siteadmin.CompareSemver(currentVersion, payload.LatestVersion) < 0) {
+			return nil, errManifest
+		}
+		if payload.DownloadMode == "local_file" || payload.DownloadMode == "cdn_redirect" {
+			u, e := url.Parse(resolvedDL)
+			if e != nil || u.Query().Get("version") != payload.LatestVersion || u.Query().Get("sha256") != payload.SHA256 || u.Query().Get("channel") != relChannel {
+				return nil, errManifest
+			}
+		}
+		digest, e := hex.DecodeString(payload.SHA256)
+		if e != nil || len(digest) != sha256.Size || sizeBytes <= 0 || relChannel != channel {
+			return nil, errManifest
+		}
+	}
 	return &LatestReleaseInfo{
+		Authoritative:          payload.Authoritative,
 		Version:                strings.TrimSpace(payload.LatestVersion),
 		Channel:                relChannel,
 		ReleaseNotes:           strings.TrimSpace(payload.ReleaseNotes),

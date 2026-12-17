@@ -45,6 +45,7 @@ type ConfigUpdateRequest struct {
 
 // LatestReleaseInfo describes the remote or locally selected installer package metadata.
 type LatestReleaseInfo struct {
+	Authoritative          bool   `json:"authoritative,omitempty"`
 	Version                string `json:"version"`
 	Channel                string `json:"channel"`
 	ReleaseNotes           string `json:"releaseNotes"`
