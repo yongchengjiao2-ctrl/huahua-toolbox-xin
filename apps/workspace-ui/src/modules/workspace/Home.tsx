@@ -26,6 +26,7 @@ import {
   Star,
   User,
   Users,
+  Waypoints,
 } from "lucide-react";
 import { api, errMsg } from "@/core/api";
 import { useConn } from "@/core/conn";
@@ -88,6 +89,16 @@ interface PipelineCardDef {
 const PIPELINE_STEPS: PipelineCardDef[] = [
   {
     num: "01",
+    title: "花花画布",
+    subtitle: "AI 分镜、生图生视频与 108+ 技能无限节点画布",
+    primaryToolId: "yingce-collab-canvas",
+    primaryCta: "打开花花画布",
+    accent: "#C96A2B",
+    icon: Waypoints,
+    subSteps: [{ label: "资产与 Skill 库", toolId: "skill-hub" }],
+  },
+  {
+    num: "02",
     title: "花花剪辑",
     subtitle: "文案处理 + 双模型配音 + 剧本剪辑",
     primaryToolId: "huahua-edit",
@@ -101,7 +112,7 @@ const PIPELINE_STEPS: PipelineCardDef[] = [
     ],
   },
   {
-    num: "02",
+    num: "03",
     title: "后期与审片",
     subtitle: "审片交付 + 智能分集 + 封面生成 + 混剪",
     primaryToolId: "review-workspace",
@@ -116,7 +127,7 @@ const PIPELINE_STEPS: PipelineCardDef[] = [
     ],
   },
   {
-    num: "03",
+    num: "04",
     title: "选片与热榜",
     subtitle: "主流视频下载 + 海外热榜 + 国内飙升拆解 + 数据日报",
     primaryToolId: "overseas-drama-ranking",
@@ -340,7 +351,7 @@ export default function Home(_props: ToolPageProps) {
         <section className={s.pipelineSection} aria-label="开始创作">
           <h2 className={s.sectionHeading}>开始创作</h2>
           <div className={s.pipelineGrid}>
-            {PIPELINE_STEPS.filter(step => visibleTools.some(t => t.id === step.primaryToolId)).map((step) => {
+            {PIPELINE_STEPS.map((step) => {
               const Icon = step.icon;
               return (
                 <article

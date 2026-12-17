@@ -31,7 +31,7 @@ func defaults() []Application {
 	apps := []Application{
 		{"toolbox", "花花工具箱", "home", ui + "App.tsx → apps/workspace-web", "7.0.0", "工具箱维护组", "published", 1},
 		{"cut", "花花剪辑", "huahua-edit", "apps/huahua-cut-ui", "0.1.0", "剪辑维护组", "published", 1},
-		{"canvas", "花花画布", "yingce-collab-canvas", ui + "modules/canvas", "暂无", "画布维护组", "development", 1},
+		{"canvas", "花花 AI 画布", "canvas", "暂未接入前端", "暂无", "画布维护组", "development", 1},
 	}
 	tools := append(AllTools(),
 		ToolItem{ID: "tiktok-drama-downloader", Name: "主流视频下载"},
@@ -39,7 +39,7 @@ func defaults() []Application {
 	)
 	for _, t := range tools {
 		switch t.ID {
-		case "home", "huahua-edit", "yingce-collab-canvas", "drama-roughcut", "codex-edit":
+		case "home", "huahua-edit", "drama-roughcut", "codex-edit":
 			continue
 		}
 		status := "published"
@@ -78,7 +78,17 @@ func (r *Registry) seed() error {
 	if err != nil {
 		return err
 	}
-	for _, a := range defaults() {
+	// The initial HH-13 seed mistakenly claimed the legacy collaboration tool's
+	// unique entry. Free it before inserting that tool, preserving owner edits.
+	apps := defaults()
+	for _, a := range apps {
+		if a.ID == "canvas" {
+			_, err = tx.Exec(`UPDATE applications SET name=?,entry=?,frontend=?,revision=revision+1
+ WHERE id='canvas' AND entry='yingce-collab-canvas' `, a.Name, a.Entry, a.Frontend)
+			if err != nil {
+				return err
+			}
+		}
 		_, err = tx.Exec(`INSERT INTO applications(id,name,entry,frontend,versions,owner,status,revision) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, a.ID, a.Name, a.Entry, a.Frontend, a.Versions, a.Owner, a.Status, a.Revision)
 		if err != nil {
 			return err

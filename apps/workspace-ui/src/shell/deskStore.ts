@@ -255,6 +255,7 @@ function applyWindowPresetToDom(preset: WindowSizePreset) {
 export const DEFAULT_TOOL_BY_SPACE: Partial<Record<SpaceId, string>> = {
   preselect: "tiktok-drama-downloader",
   data: "overseas-drama-ranking",
+  create: "yingce-collab-canvas",
   aiedit: "huahua-edit",
   post: "series-workflow",
   skills: "skill-hub",
@@ -642,6 +643,10 @@ export function getPreferredToolForSpace(
     const tt = spaceTools.find((t) => t.id === "tiktok-drama-downloader");
     if (tt) return tt;
   }
+  if (spaceId === "create") {
+    const canvas = spaceTools.find((t) => t.id === "yingce-collab-canvas");
+    if (canvas) return canvas;
+  }
   if (spaceId === "lounge") {
     const ent = spaceTools.find((t) => t.id === "entertainment-suite");
     if (ent) return ent;
@@ -707,7 +712,8 @@ export function showDesk(view: DeskView) {
     return;
   }
   if (view === "create") {
-    useDesk.getState().setView("home");
+    useDesk.getState().setView("create");
+    routeToolOpenRespectingLayout("yingce-collab-canvas");
     return;
   }
   if (view === "skills") {

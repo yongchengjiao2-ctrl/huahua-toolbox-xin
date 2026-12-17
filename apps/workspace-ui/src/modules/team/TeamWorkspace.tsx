@@ -65,6 +65,7 @@ type SubTab = "overview" | "ledger" | "members" | "resources";
 type RangeKey = "today" | "7d" | "30d" | "month" | "all";
 
 const TOOL_PRESETS = [
+  { value: "yingce-collab-canvas", label: "影策无限画布" },
   { value: "tts-studio", label: "TTS 配音工坊" },
   { value: "huahua-edit", label: "花花剪辑" },
   { value: "series-workflow", label: "智能分集" },
@@ -184,7 +185,7 @@ export function TeamWorkspace() {
   const [recordOpen, setRecordOpen] = useState(false);
   const [recMemberId, setRecMemberId] = useState("");
   const [recEntryType, setRecEntryType] = useState<"spend" | "topup" | "refund">("spend");
-  const [recToolId, setRecToolId] = useState("tts-studio");
+  const [recToolId, setRecToolId] = useState("yingce-collab-canvas");
   const [recAmountYuan, setRecAmountYuan] = useState("");
   const [recPoints, setRecPoints] = useState("");
   const [recDesc, setRecDesc] = useState("");
@@ -372,7 +373,7 @@ export function TeamWorkspace() {
   const openRecordDialog = () => {
     setRecMemberId(activeSeat?.id || members[0]?.id || "");
     setRecEntryType("spend");
-    setRecToolId("tts-studio");
+    setRecToolId("yingce-collab-canvas");
     setRecAmountYuan("");
     setRecPoints("");
     setRecDesc("");

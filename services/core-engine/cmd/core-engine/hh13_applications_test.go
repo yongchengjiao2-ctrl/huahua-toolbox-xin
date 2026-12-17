@@ -42,12 +42,12 @@ func TestHH13Applications(t *testing.T) {
 	}
 	const path = adminaccess.Applications
 	public := call("", "GET", publicApplications, "", 200)
-	for _, s := range []string{"canvas", "owner", "frontend", "\"usage\":", "apps/"} {
+	for _, s := range []string{`"appId":"canvas"`, `"entry":"canvas"`, "owner", "frontend", "\"usage\":", "apps/"} {
 		if strings.Contains(public, s) {
 			t.Fatal(s)
 		}
 	}
-	for _, s := range []string{"toolbox", "cut", "tts-studio", "tiktok-drama-downloader", "jianying-version-tool"} {
+	for _, s := range []string{"toolbox", "cut", "yingce-collab-canvas", "tts-studio", "tiktok-drama-downloader", "jianying-version-tool"} {
 		if !strings.Contains(public, `"appId":"`+s+`"`) {
 			t.Fatal(s)
 		}
@@ -57,8 +57,8 @@ func TestHH13Applications(t *testing.T) {
 	call(staff, "GET", path, "", 403)
 	call(root, "PUT", adminaccess.Roles, fmt.Sprintf(`{"userId":%q,"role":"release","reason":"reassignment"}`, id), 200)
 	all, err := app.applications.List("", false)
-	if err != nil || len(all) != 45 {
-		t.Fatalf("expected 44 workspace entries plus admin-only canvas: got %d, err %v", len(all), err)
+	if err != nil || len(all) != 46 {
+		t.Fatalf("expected 45 workspace entries plus admin-only canvas: got %d, err %v", len(all), err)
 	}
 	for _, a := range all {
 		if a.Entry == "" || a.Frontend == "" || a.Owner == "" || a.Versions == "" || a.Status == "" {
@@ -68,11 +68,24 @@ func TestHH13Applications(t *testing.T) {
 	if !strings.Contains(call(staff, "GET", path+"?appId=canvas", "", 200), "development") {
 		t.Fatal("missing draft")
 	}
-	if strings.Contains(call(staff, "GET", "/api/v1/catalog/tools", "", 200), "yingce-collab-canvas") {
-		t.Fatal("canvas exposed")
+	const legacy = "yingce-collab-canvas"
+	legacyPublic := call("", "GET", publicApplications+"?appId="+legacy, "", 200)
+	if !strings.Contains(legacyPublic, `"entry":"yingce-collab-canvas"`) {
+		t.Fatal(legacyPublic)
+	}
+	for _, url := range []string{"/api/v1/catalog", "/api/v1/catalog/tools"} {
+		tools := call(staff, "GET", url, "", 200)
+		if !strings.Contains(tools, `"id":"yingce-collab-canvas"`) || strings.Contains(tools, `"id":"canvas"`) {
+			t.Fatal("legacy tool and AI app must stay separate in " + url)
+		}
 	}
 	body := `{"appId":"cut","revision":1,"owner":"test","versions":"0.2.0","status":"inactive"}`
 	call(staff, "PUT", path, strings.NewReplacer("cut", "canvas", "inactive", "published", "0.2.0", "暂无").Replace(body), 400)
+	call(staff, "PUT", path, `{"appId":"canvas","revision":1,"owner":"AI","versions":"暂无","status":"development"}`, 200)
+	if call("", "GET", publicApplications+"?appId="+legacy, "", 200) != legacyPublic {
+		t.Fatal("AI edits changed legacy tool")
+	}
+	call("", "GET", publicApplications+"?appId=canvas", "", 404)
 	call(staff, "PUT", path, body, 200)
 	call(staff, "PUT", path, body, 409)
 	call("", "GET", publicApplications+"?appId=cut", "", 404)
@@ -91,8 +104,9 @@ func TestHH13Applications(t *testing.T) {
 	}
 
 	for _, url := range []string{"/api/v1/entitlement/matrix", "/api/v1/entitlement/public-matrix"} {
-		if strings.Contains(call(staff, "GET", url, "", 200), "yingce-collab-canvas") {
-			t.Fatal("canvas exposed in " + url)
+		matrix := call(staff, "GET", url, "", 200)
+		if !strings.Contains(matrix, `"featureId":"yingce-collab-canvas"`) || strings.Contains(matrix, `"featureId":"canvas"`) {
+			t.Fatal("legacy permissions changed or AI app exposed in " + url)
 		}
 	}
 	m := app.Membership

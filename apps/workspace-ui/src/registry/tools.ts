@@ -108,14 +108,14 @@ export const SPACES: SpaceDef[] = [
   },
   {
     id: "create",
-    name: "创作工具",
-    eyebrow: "CREATION",
-    enLabel: "CREATION",
-    desc: "漫剧创作与提示词工具。",
+    name: "花花画布",
+    eyebrow: "HUAHUA CANVAS",
+    enLabel: "HUAHUA CANVAS",
+    desc: "AI 短剧漫剧分镜与无限节点协同画布（正在深度打磨升级 · 敬请期待）。",
     color: "#8E939E",
     color2: "#B6BAC3",
     icon: Waypoints,
-    inSidebar: false,
+    inSidebar: true,
   },
   {
     id: "aiedit",
@@ -295,6 +295,8 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: "nas-files", space: "data", icon: HardDrive, short: "共享网盘", hidden: true, component: L(() => import("@/modules/workspace/NasFiles")) },
   { id: "cost-ledger", space: "data", icon: Wallet, short: "费用核算", hidden: true, component: L(() => import("@/modules/workspace/CostLedger")) },
 
+  // ---- 2. 花花画布（保留完整源码于 Git 仓库继续深度打磨，当前显示灰态「敬请期待」占位）
+  { id: "yingce-collab-canvas", space: "create", icon: Waypoints, short: "花花画布", featured: false, highlight: "敬请期待", comingSoon: true, layout: "flush", component: L(() => import("@/modules/canvas/CollabCanvas")) },
   { id: "ai-manga-assistant", space: "create", icon: Palette, short: "AI 漫剧助手", hidden: true, layout: "flush", component: L(() => import("@/modules/create/AiMangaAssistant")) },
   { id: "combat-prompt", space: "create", icon: Swords, short: "打戏提示词", hidden: true, component: L(() => import("@/modules/create/CombatPrompt")) },
 
@@ -365,7 +367,7 @@ export function resolveTools(catalog: CatalogTool[]): ResolvedTool[] {
   const out: ResolvedTool[] = [];
   const seen = new Set<string>();
   for (const t of catalog) {
-    if (t.id === "yingce-collab-canvas" || t.id === "collab-canvas" || t.id === "drama-roughcut" || t.id === "codex-edit") continue;
+    if (t.id === "drama-roughcut" || t.id === "codex-edit") continue;
     const def = TOOL_DEF_MAP.get(t.id) || null;
     seen.add(t.id);
     const isSoon = Boolean(def?.comingSoon);

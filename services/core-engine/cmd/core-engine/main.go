@@ -1173,7 +1173,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		tools := catalog.AllTools()
 		visible := tools[:0:0]
 		for _, tool := range tools {
-			if tool.ID != "yingce-collab-canvas" && tool.ID != "drama-roughcut" && tool.ID != "codex-edit" {
+			if tool.ID != "drama-roughcut" && tool.ID != "codex-edit" {
 				visible = append(visible, tool)
 			}
 		}
