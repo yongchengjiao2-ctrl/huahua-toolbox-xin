@@ -10,7 +10,6 @@ const NAME_OVERRIDES: Record<string, string> = {
   "cover-generator": "封面生成",
   "copywriting": "文案处理",
   "series-workflow": "智能分集",
-  "yingce-collab-canvas": "花花画布",
   "831-episode-download": "831 工具箱",
   "skill-hub": "资产与 Skill 库",
   "entertainment-suite": "影音与单机游戏",
@@ -26,13 +25,14 @@ const NAME_OVERRIDES: Record<string, string> = {
 /** 合并后的工具列表（后端目录 + 前端注册表） */
 export function useTools(): ResolvedTool[] {
   const catalog = useSession((s) => s.tools);
+  const entries = useSession((s) => s.publishedEntries);
   return useMemo(
     () =>
-      resolveTools(catalog).map((t) => {
+      resolveTools(catalog).filter(t => !entries || t.id === "home" || t.hidden || entries.has(t.id)).map((t) => {
         const override = NAME_OVERRIDES[t.id];
         return override ? { ...t, name: override, short: override } : t;
       }),
-    [catalog]
+    [catalog, entries]
   );
 }
 

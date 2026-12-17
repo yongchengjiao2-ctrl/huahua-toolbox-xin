@@ -1,0 +1,146 @@
+package catalog
+
+import (
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	_ "modernc.org/sqlite"
+)
+
+type Application struct {
+	ID       string `json:"appId"`
+	Name     string `json:"name"`
+	Entry    string `json:"entry"`
+	Frontend string `json:"frontend"`
+	Versions string `json:"versions"`
+	Owner    string `json:"owner"`
+	Status   string `json:"status"`
+	Revision int64  `json:"revision"`
+}
+
+type Registry struct{ db *sql.DB }
+
+func (r *Registry) Close() error { return r.db.Close() }
+
+func defaults() []Application {
+	const ui = "apps/workspace-ui/src/"
+	apps := []Application{
+		{"toolbox", "花花工具箱", "home", ui + "App.tsx → apps/workspace-web", "7.0.0", "工具箱维护组", "published", 1},
+		{"cut", "花花剪辑", "huahua-edit", "apps/huahua-cut-ui", "0.1.0", "剪辑维护组", "published", 1},
+		{"canvas", "花花画布", "yingce-collab-canvas", ui + "modules/canvas", "暂无", "画布维护组", "development", 1},
+	}
+	tools := append(AllTools(),
+		ToolItem{ID: "tiktok-drama-downloader", Name: "主流视频下载"},
+		ToolItem{ID: "jianying-version-tool", Name: "剪映草稿版本修改"},
+	)
+	for _, t := range tools {
+		switch t.ID {
+		case "home", "huahua-edit", "yingce-collab-canvas", "drama-roughcut", "codex-edit":
+			continue
+		}
+		status := "published"
+		switch t.ID {
+		case "nas-files", "cost-ledger", "ai-manga-assistant", "combat-prompt", "production-workflow", "jianying-batch", "jianying-draft-split", "bgm-recommender", "831-batch-analysis", "script-viewer", "831-add-script", "831-asset-upload", "831-script-download":
+			status = "inactive"
+		}
+		apps = append(apps, Application{t.ID, t.Name, t.ID, ui + "registry/tools.ts#" + t.ID, "7.0.0", "工具箱维护组", status, 1})
+	}
+	return apps
+}
+
+func OpenRegistry(dir string) (*Registry, error) {
+	db, err := sql.Open("sqlite", filepath.Join(dir, "applications.db"))
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	r := &Registry{db}
+	if err = r.seed(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return r, nil
+}
+
+func (r *Registry) seed() error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`CREATE TABLE IF NOT EXISTS applications(
+ id TEXT PRIMARY KEY,name TEXT NOT NULL,entry TEXT UNIQUE NOT NULL,frontend TEXT NOT NULL,
+ versions TEXT NOT NULL,owner TEXT NOT NULL,status TEXT NOT NULL,revision INTEGER NOT NULL)`)
+	if err != nil {
+		return err
+	}
+	for _, a := range defaults() {
+		_, err = tx.Exec(`INSERT INTO applications(id,name,entry,frontend,versions,owner,status,revision) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, a.ID, a.Name, a.Entry, a.Frontend, a.Versions, a.Owner, a.Status, a.Revision)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (r *Registry) List(id string, public bool) ([]Application, error) {
+	rows, err := r.db.Query(`SELECT id,name,entry,frontend,versions,owner,status,revision FROM applications
+ WHERE (?='' OR id=?) AND (?=0 OR (status='published' AND id!='canvas')) ORDER BY rowid`, id, id, public)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Application{}
+	for rows.Next() {
+		var a Application
+		if err = rows.Scan(&a.ID, &a.Name, &a.Entry, &a.Frontend, &a.Versions, &a.Owner, &a.Status, &a.Revision); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+type ApplicationEdit struct {
+	ID       string `json:"appId"`
+	Versions string `json:"versions"`
+	Owner    string `json:"owner"`
+	Status   string `json:"status"`
+	Revision int64  `json:"revision"`
+}
+
+var ErrInvalid = errors.New("应用信息无效或当前状态不可发布")
+var ErrConflict = errors.New("应用不存在或记录已更新，请刷新")
+
+func (r *Registry) Update(in ApplicationEdit) error {
+	in.Owner = strings.TrimSpace(in.Owner)
+	in.Versions = strings.TrimSpace(in.Versions)
+	for _, v := range []string{in.Owner, in.Versions} {
+		if v == "" || utf8.RuneCountInString(v) > 80 || strings.IndexFunc(v, unicode.IsControl) >= 0 {
+			return ErrInvalid
+		}
+	}
+	if in.ID == "canvas" {
+		if in.Status != "development" || in.Versions != "暂无" {
+			return ErrInvalid
+		}
+	} else if in.Status != "published" && in.Status != "inactive" {
+		return ErrInvalid
+	}
+	res, err := r.db.Exec(`UPDATE applications SET owner=?,versions=?,status=?,revision=revision+1 WHERE id=? AND revision=?`, in.Owner, in.Versions, in.Status, in.ID, in.Revision)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrConflict
+	}
+	return nil
+}

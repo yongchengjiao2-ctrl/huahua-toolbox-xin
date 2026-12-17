@@ -76,6 +76,7 @@ type AppConfig struct {
 }
 
 type AppComponents struct {
+	applications   *catalog.Registry
 	adminAccess    *adminaccess.Store
 	CutGateway     *cutgw.Gateway
 	Handler        http.Handler
@@ -112,6 +113,9 @@ type AppComponents struct {
 func (a *AppComponents) Shutdown() {
 	if a == nil {
 		return
+	}
+	if a.applications != nil {
+		_ = a.applications.Close()
 	}
 	if a.adminAccess != nil {
 		_ = a.adminAccess.Close()
@@ -1169,7 +1173,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		tools := catalog.AllTools()
 		visible := tools[:0:0]
 		for _, tool := range tools {
-			if tool.ID != "drama-roughcut" && tool.ID != "codex-edit" {
+			if tool.ID != "yingce-collab-canvas" && tool.ID != "drama-roughcut" && tool.ID != "codex-edit" {
 				visible = append(visible, tool)
 			}
 		}
@@ -3743,6 +3747,12 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init admin access: %w", err)
 	}
+	apps, err := catalog.OpenRegistry(cfg.DataDir)
+	if err != nil {
+		_ = access.Close()
+		return nil, fmt.Errorf("init applications: %w", err)
+	}
+	registerApplications(mux, apps, memberEngine)
 	secured := access.Middleware(mux, func(r *http.Request) (string, bool) {
 		if p := currentPrincipal(r); p != nil {
 			return p.ID, p.Role == auth.RoleAdmin
@@ -3753,7 +3763,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		return "", false
 	}, authSvc)
 	guarded := corsMiddleware(s2sSignatureMiddleware(licEng, authGuardMiddleware(authSvc, teamOperatorMiddleware(teamSvc, mode, secured))))
-	return &AppComponents{CutGateway: cutGateway, adminAccess: access,
+	return &AppComponents{applications: apps, CutGateway: cutGateway, adminAccess: access,
 		Handler:        guarded,
 		Auth:           authSvc,
 		Membership:     memberEngine,
@@ -3870,7 +3880,7 @@ func resolveLocalInstallerPath() string {
 
 func isPublicRoute(path string) bool {
 	switch path {
-	case "/api/v1/health", "/api/v1/cut/ai/catalog", "/api/v1/cut/edit-skills", "/api/v1/cut/admin-ui/", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/admin-setup", "/api/v1/auth/external-login",
+	case publicApplications, "/api/v1/health", "/api/v1/cut/ai/catalog", "/api/v1/cut/edit-skills", "/api/v1/cut/admin-ui/", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/admin-setup", "/api/v1/auth/external-login",
 		"/api/v1/payment/qr",
 		// M25 read-only sanitized public catalog pricing & standalone-download policy (never opens /api/v1/admin/entitlement/*)
 		"/api/v1/entitlement/public-matrix",

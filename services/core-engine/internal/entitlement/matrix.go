@@ -491,6 +491,9 @@ func (s *Service) GetMatrixForUser(userState UserEntitlementState) UserEntitleme
 	s.mu.RLock()
 	orderedRules := make([]FeatureRule, 0, len(s.order))
 	for _, id := range s.order {
+		if id == "yingce-collab-canvas" {
+			continue
+		}
 		if r, ok := s.rules[id]; ok {
 			orderedRules = append(orderedRules, r.Clone())
 		}
@@ -588,6 +591,9 @@ func (s *Service) GetPublicCatalogPolicy() PublicCatalogPolicy {
 	items := make([]PublicCatalogFeature, 0, len(s.order))
 	var summary PublicCatalogSummary
 	for _, id := range s.order {
+		if id == "yingce-collab-canvas" {
+			continue
+		}
 		rule, ok := s.rules[id]
 		if !ok || rule == nil {
 			continue

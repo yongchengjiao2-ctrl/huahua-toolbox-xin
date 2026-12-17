@@ -165,6 +165,7 @@ type LotAllocation struct {
 }
 
 type BillingReservation struct {
+	AppID            string            `json:"appId,omitempty"`
 	ID               string            `json:"id"`
 	UserID           string            `json:"userId"`
 	AccountScope     string            `json:"accountScope,omitempty"` // "personal" | "team"
@@ -1560,6 +1561,14 @@ func (e *Engine) ReserveCreditsForChannel(userID, scene, idempotencyKey string, 
 
 // ReserveCreditsWithTeam freezes credits with optional explicitTeamID override.
 func (e *Engine) ReserveCreditsWithTeam(userID, explicitTeamID, scene, idempotencyKey string, customBaseMicros int64, byokChannel bool) (*BillingReservation, error) {
+	return e.ReserveForApp("toolbox", userID, explicitTeamID, scene, idempotencyKey, customBaseMicros, byokChannel)
+}
+
+// ReserveForApp records a service-assigned origin. Wallet selection and idempotency stay account-wide.
+func (e *Engine) ReserveForApp(appID, userID, explicitTeamID, scene, idempotencyKey string, customBaseMicros int64, byokChannel bool) (*BillingReservation, error) {
+	if appID == "" {
+		return nil, errors.New("missing application")
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.ensureTeamMapsLocked()
@@ -1567,6 +1576,9 @@ func (e *Engine) ReserveCreditsWithTeam(userID, explicitTeamID, scene, idempoten
 	if idempotencyKey != "" {
 		for _, r := range e.data.Reservations {
 			if r.UserID == userID && r.IdempotencyKey == idempotencyKey {
+				if r.AppID != "" && r.AppID != appID {
+					return nil, errors.New("reservation belongs to another application")
+				}
 				return cloneReservation(r), nil
 			}
 		}
@@ -1590,7 +1602,7 @@ func (e *Engine) ReserveCreditsWithTeam(userID, explicitTeamID, scene, idempoten
 		if targetTeamID != "" {
 			team := e.data.Teams[targetTeamID]
 			if team != nil && team.Members[u.UserID] != nil {
-				teamRes, teamErr := e.tryReserveFromTeamLocked(u, team, scene, idempotencyKey, customBaseMicros, now)
+				teamRes, teamErr := e.tryReserveFromTeamLocked(u, team, appID, scene, idempotencyKey, customBaseMicros, now)
 				if teamErr == nil {
 					return teamRes, nil
 				}
@@ -1661,6 +1673,7 @@ func (e *Engine) ReserveCreditsWithTeam(userID, explicitTeamID, scene, idempoten
 	u.UpdatedAt = now
 
 	res := &BillingReservation{
+		AppID:          appID,
 		ID:             newID("res"),
 		UserID:         userID,
 		AccountScope:   AccountScopePersonal,

@@ -199,7 +199,7 @@ func (s *Service) SynthesizeTTSBatch(ctx context.Context, userID string, req TTS
 	needRefund := false
 	if s.membership != nil {
 		idemKey := fmt.Sprintf("cre_tts_synth_%s_%d", randHex(6), time.Now().UnixNano())
-		res, rErr := s.membership.ReserveCreditsForChannel(uid, "tts_synth", idemKey, 0, verifiedBYOK)
+		res, rErr := s.membership.ReserveForApp("tts-studio", uid, "", "tts_synth", idemKey, 0, verifiedBYOK)
 		if rErr != nil {
 			return nil, rErr
 		}

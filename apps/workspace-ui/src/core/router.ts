@@ -13,10 +13,12 @@ function readUrl() {
     p.get("yingceOnly") === "1" ||
     (p.get("detached") === "1" && (p.get("tool") === "yingce-collab-canvas" || p.get("tool") === "collab-canvas"));
 
+  if (isCanvasPath || isCanvasQuery || ["yingce-collab-canvas", "collab-canvas"].includes(p.get("tool") || "")) {
+    return { form: "main" as AppForm, toolId: "home", channelId: "", space: "", params: new URLSearchParams() };
+  }
   let form: AppForm = "main";
   if (p.get("petAgentPopup") === "1") form = "petAgentPopup";
   else if (p.get("standaloneChat") === "1" || p.get("standalone") === "chat") form = "standaloneChat";
-  else if (isCanvasPath || isCanvasQuery) form = "standaloneCanvas";
   else if (p.get("detached") === "1" && p.get("tool")) form = "detached";
 
   const toolId =
@@ -24,9 +26,7 @@ function readUrl() {
       ? "team-chat"
       : form === "petAgentPopup"
         ? "desktop-pet"
-        : form === "standaloneCanvas"
-          ? "yingce-collab-canvas"
-          : p.get("tool") || "home";
+        : p.get("tool") || "home";
   return { form, toolId: ["drama-roughcut","codex-edit"].includes(toolId)?"huahua-edit":toolId, channelId: p.get("channelId") || "", space: p.get("space") || "", params: p };
 }
 
@@ -114,6 +114,7 @@ export const useRoute = create<RouteStore>((set, get) => ({
   initialChannelId: initial.channelId,
   initialSpace: initial.space,
   navigate: (toolId, opts = {}) => {
+    if (toolId === "yingce-collab-canvas" || toolId === "collab-canvas") return;
     const { form, toolId: prevToolId } = get();
     if (opts.sub) set({ sub: opts.sub });
     else if (toolId !== prevToolId) set({ sub: {} });

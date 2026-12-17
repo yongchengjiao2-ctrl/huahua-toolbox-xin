@@ -67,6 +67,7 @@
           <button type="button" class="nav-item" data-tab="payments"><span class="nav-lbl">收款渠道</span></button>
         </section>
         <section class="nav-section"><h2 class="nav-caption">应用与工具</h2>
+          <button type="button" class="nav-item" data-tab="applications"><span class="nav-lbl">应用与前端位置</span></button>
           <button type="button" class="nav-item" data-tab="entitlements"><span class="nav-lbl">工具收费设置</span></button>
           <button type="button" class="nav-item" id="cutServices"><span class="nav-lbl">花花剪辑 API</span></button>
         </section>
@@ -320,6 +321,18 @@
           </div>
 
         </section>
+        <section class="tab-pane" data-pane="applications">
+          <div class="panel">
+            <div class="panel-head"><h2>应用登记</h2><button id="reloadApps" class="btn btn-ghost">刷新</button></div>
+            <p class="muted">同一账号共用钱包。仅统计接入后已结算的个人和团队订单，按来源应用归集。目录状态控制公开登记，不修改钱包或工具权限。</p>
+            <label>查找应用 <input class="input input-sm" type="search" id="findApp" placeholder="名称、ID、前端位置或负责人"></label>
+            <div class="table-wrap"><table>
+              <thead><tr><th>应用 / ID</th><th>前端位置 / 入口</th><th>支持版本</th><th>负责人</th><th>目录状态</th><th>结算次数 / 积分</th><th>操作</th></tr></thead>
+              <tbody id="applicationRows"></tbody>
+            </table></div>
+          </div>
+        </section>
+
         <section class="tab-pane" data-pane="entitlements">
           <div class="panel">
             <div class="panel-head"><h2>工具使用权限</h2><button class="btn btn-ghost btn-sm" id="toolExpand" type="button" aria-pressed="false">全屏显示</button></div>
@@ -674,6 +687,6 @@
   <script src="edit-lab.js?v=4"></script>
   <link rel="stylesheet" href="navigation.css?v=hh06">
   <script src="user-workspace.js?v=hh06"></script>
-  <script src="app.js?v=hh06"></script>
+  <script src="app.js?v=hh13"></script>
 </body>
 </html>

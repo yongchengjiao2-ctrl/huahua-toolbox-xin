@@ -15,7 +15,6 @@ const LEGACY_AUTO_SEEDED_PIN_SET = new Set([
   "huahua-edit",
   "series-workflow",
   "831-episode-download",
-  "yingce-collab-canvas",
   "tts-studio",
   "audio-library",
 ]);

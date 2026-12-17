@@ -41,6 +41,7 @@ interface SessionStore {
   membership: any | null;
   license: any | null;
   tools: CatalogTool[];
+  publishedEntries: Set<string> | null;
 
   bootstrap: () => Promise<void>;
   refreshMe: () => Promise<any>;
@@ -70,6 +71,7 @@ export const useSession = create<SessionStore>((set, get) => ({
   membership: null,
   license: null,
   tools: [],
+  publishedEntries: null,
 
   bootstrap: async () => {
     try {
@@ -106,12 +108,15 @@ export const useSession = create<SessionStore>((set, get) => ({
         return;
       }
 
-      const [cat] = await Promise.all([
+      const [cat, registry] = await Promise.all([
         api<{ tools: CatalogTool[] }>("/api/v1/catalog"),
+        // Older local engines have no registry. Canvas is excluded independently in resolveTools.
+        api<{ items: { entry: string }[] }>("/api/v1/catalog/applications").catch(() => null),
         get().refreshMembership().catch(() => null),
         get().refreshLicense({ silent: true }),
       ]);
-      set({ tools: (cat && cat.tools) || [], phase: "ready", bootError: "" });
+      const publishedEntries = Array.isArray(registry?.items) ? new Set(registry.items.map(a => a.entry)) : null;
+      set({ tools: (cat && cat.tools) || [], publishedEntries, phase: "ready", bootError: "" });
 
       if (health.mode === "server" && useConn.getState().token) {
         get().syncCloudLease({ silent: true });

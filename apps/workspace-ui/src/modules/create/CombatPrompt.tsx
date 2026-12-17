@@ -7,13 +7,11 @@ import {
   Send,
   Sparkles,
   Swords,
-  Waypoints,
   Zap,
 } from "lucide-react";
 import type { ToolPageProps } from "@/registry/tools";
 import { api, downloadFile, errMsg } from "@/core/api";
 import { isInDesktopShell, postDesktopShellMessage } from "@/core/desktop";
-import { navigate } from "@/core/router";
 import {
   Badge,
   Button,
@@ -147,7 +145,6 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
   });
 
   const gen = useGeneration<CombatResult>("combat");
-  const [pushing, setPushing] = useState(false);
 
   useEffect(() => {
     api
@@ -194,24 +191,6 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
           res.matchedTechnique ? ` · 联动：${res.matchedTechnique}` : ""
         }`
       );
-    }
-  };
-
-  const handlePushCanvas = async () => {
-    const segments = gen.result?.segments;
-    if (!segments?.length) return;
-    setPushing(true);
-    try {
-      const res = await api.post<{ addedNodeIds: string[] }>("/api/v1/creation/combat-prompt/push-canvas", {
-        roomId: "room-main-studio",
-        segments,
-      });
-      toast.success(`已推送 ${res.addedNodeIds?.length || segments.length} 个连续分镜节点至协作画布`);
-      navigate("yingce-collab-canvas");
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setPushing(false);
     }
   };
 
@@ -485,9 +464,6 @@ export default function CombatPrompt({ tool }: ToolPageProps) {
                     }
                   >
                     导出 .md
-                  </Button>
-                  <Button size="sm" variant="soft" icon={<Waypoints size={13} />} loading={pushing} onClick={handlePushCanvas}>
-                    推送画布
                   </Button>
                 </>
               )

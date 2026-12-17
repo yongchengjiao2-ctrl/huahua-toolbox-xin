@@ -189,10 +189,10 @@ func TestThreeTierAccessDecisions(t *testing.T) {
 
 	// 8. GetMatrixForUser returns exact Chinese labels & summary for free user with trial quota.
 	matrix := svc.GetMatrixForUser(freeUserWithTrial)
-	if matrix.Summary.TotalFeatures != 47 || matrix.Summary.FreeForeverCount != 18 || matrix.Summary.TrialThenPaidCount != 12 || matrix.Summary.PaidOnlyCount != 17 {
+	if matrix.Summary.TotalFeatures != 46 || matrix.Summary.FreeForeverCount != 18 || matrix.Summary.TrialThenPaidCount != 12 || matrix.Summary.PaidOnlyCount != 16 {
 		t.Fatalf("unexpected matrix summary: %+v", matrix.Summary)
 	}
-	if matrix.Summary.LockedCount != 17 || matrix.Summary.TrialActiveCount != 12 || matrix.Summary.UnlockedCount != 30 {
+	if matrix.Summary.LockedCount != 16 || matrix.Summary.TrialActiveCount != 12 || matrix.Summary.UnlockedCount != 30 {
 		t.Fatalf("unexpected unlock counts for free user with trial: %+v", matrix.Summary)
 	}
 	seenLabels := map[string]bool{}
@@ -822,11 +822,11 @@ func TestUserMatrixAndCheckHTTPHandlers(t *testing.T) {
 	if err := json.Unmarshal(recMat.Body.Bytes(), &matResp); err != nil {
 		t.Fatalf("decode matrix failed: %v", err)
 	}
-	if len(matResp.Items) != 47 || matResp.Summary.TotalFeatures != 47 {
-		t.Fatalf("expected 47 features from /matrix, got items=%d summary=%+v", len(matResp.Items), matResp.Summary)
+	if len(matResp.Items) != 46 || matResp.Summary.TotalFeatures != 46 {
+		t.Fatalf("expected 46 features from /matrix, got items=%d summary=%+v", len(matResp.Items), matResp.Summary)
 	}
 
-	// 2. GET /api/v1/entitlement/matrix?tier=paid_only filters accurately to 17 items.
+	// 2. GET /api/v1/entitlement/matrix?tier=paid_only filters accurately to 16 items.
 	reqFiltered := httptest.NewRequest(http.MethodGet, "/api/v1/entitlement/matrix?tier=paid_only", nil)
 	recFiltered := httptest.NewRecorder()
 	mux.ServeHTTP(recFiltered, reqFiltered)
@@ -834,8 +834,8 @@ func TestUserMatrixAndCheckHTTPHandlers(t *testing.T) {
 		Items []UserFeatureStatus `json:"items"`
 	}
 	_ = json.Unmarshal(recFiltered.Body.Bytes(), &filtResp)
-	if len(filtResp.Items) != 17 {
-		t.Fatalf("expected 17 paid_only items, got %d", len(filtResp.Items))
+	if len(filtResp.Items) != 16 {
+		t.Fatalf("expected 16 paid_only items, got %d", len(filtResp.Items))
 	}
 
 	// 3. POST /api/v1/entitlement/check (probe mode) returns 200 + allowed=false + FEATURE_LOCKED_PAID_ONLY.
@@ -1038,11 +1038,11 @@ func TestStandaloneDownloadableHotUpdateBatchRestartAndPublicMatrixZeroLeak(t *t
 	if err := json.Unmarshal(recPub1.Body.Bytes(), &pubResp1); err != nil {
 		t.Fatalf("decode public-matrix failed: %v", err)
 	}
-	if !pubResp1.OK || len(pubResp1.Items) != 47 ||
-		pubResp1.Summary.TotalFeatures != 47 ||
+	if !pubResp1.OK || len(pubResp1.Items) != 46 ||
+		pubResp1.Summary.TotalFeatures != 46 ||
 		pubResp1.Summary.FreeCount != 18 || pubResp1.FreeCount != 18 ||
 		pubResp1.Summary.TrialCount != 12 || pubResp1.TrialCount != 12 ||
-		pubResp1.Summary.PaidCount != 17 || pubResp1.PaidCount != 17 ||
+		pubResp1.Summary.PaidCount != 16 || pubResp1.PaidCount != 16 ||
 		pubResp1.Summary.StandaloneCount != 16 || pubResp1.StandaloneCount != 16 {
 		t.Fatalf("unexpected initial public-matrix summary: %+v", pubResp1.Summary)
 	}
@@ -1154,10 +1154,10 @@ func TestStandaloneDownloadableHotUpdateBatchRestartAndPublicMatrixZeroLeak(t *t
 	if err := json.Unmarshal(recPub2.Body.Bytes(), &pubResp2); err != nil {
 		t.Fatalf("decode public-matrix #2 failed: %v", err)
 	}
-	// Standalone count: started at 16, huahua-edit(-1), overseas-drama-ranking(+1), yingce-collab-canvas(+1) = 17.
-	// Tiers: started 18/12/17 -> huahua-edit(paid->trial), overseas-drama-ranking(paid->trial), first-frame(trial->free) => 19 / 13 / 15.
-	if pubResp2.Summary.FreeCount != 19 || pubResp2.Summary.TrialCount != 13 || pubResp2.Summary.PaidCount != 15 || pubResp2.Summary.StandaloneCount != 17 {
-		t.Fatalf("unexpected updated public-matrix summary: %+v (want free=19 trial=13 paid=15 standalone=17)", pubResp2.Summary)
+	// Canvas remains admin-only even when its underlying standalone flag is enabled.
+	// Published tiers start at 18/12/16 and become 19/13/14.
+	if pubResp2.Summary.FreeCount != 19 || pubResp2.Summary.TrialCount != 13 || pubResp2.Summary.PaidCount != 14 || pubResp2.Summary.StandaloneCount != 16 {
+		t.Fatalf("unexpected updated public-matrix summary: %+v (want free=19 trial=13 paid=14 standalone=16)", pubResp2.Summary)
 	}
 
 	// 5. Full service restart from the same DataDir MUST preserve every single standaloneDownloadable & displayPriceNote edit!
@@ -1182,14 +1182,14 @@ func TestStandaloneDownloadableHotUpdateBatchRestartAndPublicMatrixZeroLeak(t *t
 		t.Fatalf("first-frame did not survive restart: %+v", rFirst2)
 	}
 	pubAfterRestart := reloaded.GetPublicCatalogPolicy()
-	if pubAfterRestart.Summary.StandaloneCount != 17 || pubAfterRestart.Summary.FreeCount != 19 || pubAfterRestart.Summary.PaidCount != 15 {
+	if pubAfterRestart.Summary.StandaloneCount != 16 || pubAfterRestart.Summary.FreeCount != 19 || pubAfterRestart.Summary.PaidCount != 14 {
 		t.Fatalf("public catalog summary mismatch after restart: %+v", pubAfterRestart.Summary)
 	}
 
 	// Verify UserMatrixItem / FeatureMatrixItem carries standaloneDownloadable & displayPriceNote too.
 	mat := reloaded.GetMatrixForUser(UserEntitlementState{UserID: "u_check", FreeTotal: 10, FreeRemaining: 5})
-	if mat.Summary.StandaloneCount != 17 {
-		t.Fatalf("expected user matrix summary standaloneCount=17, got %d", mat.Summary.StandaloneCount)
+	if mat.Summary.StandaloneCount != 16 {
+		t.Fatalf("expected user matrix summary standaloneCount=16, got %d", mat.Summary.StandaloneCount)
 	}
 	var foundItem *FeatureMatrixItem
 	for i := range mat.Items {

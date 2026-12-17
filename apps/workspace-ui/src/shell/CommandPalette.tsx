@@ -244,7 +244,7 @@ function PaletteInner({ close }: { close: () => void }) {
           <input
             autoFocus
             className="hh-palette__input"
-            placeholder="搜索工具、操作… 例如「花花画布」「花花剪辑」「时薪」"
+            placeholder="搜索工具、操作… 例如「配音」「花花剪辑」「时薪」"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {

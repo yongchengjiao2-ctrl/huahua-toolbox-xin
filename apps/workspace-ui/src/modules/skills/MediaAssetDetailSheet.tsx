@@ -135,9 +135,6 @@ export function MediaAssetDetailSheet({
                 去配音工坊
               </Button>
             )}
-            <Button variant="soft" size="sm" icon={<Zap />} disabled title="花花画布即将开放">
-              入画布（即将开放）
-            </Button>
           </div>
         </div>
       }

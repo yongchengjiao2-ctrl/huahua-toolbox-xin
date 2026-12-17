@@ -981,7 +981,7 @@ func (s *Service) ExecuteCodexInstruction(userID string, req CodexExecuteRequest
 		if idemp == "" {
 			idemp = "codex_" + newHexID(8)
 		}
-		res, err = s.membership.ReserveCreditsForChannel(userID, "codex_mcp_edit", idemp, 0, req.UseBYOK)
+		res, err = s.membership.ReserveForApp("cut", userID, "", "codex_mcp_edit", idemp, 0, req.UseBYOK)
 		if err != nil {
 			return nil, nil, err
 		}

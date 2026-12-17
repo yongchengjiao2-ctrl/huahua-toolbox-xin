@@ -1168,8 +1168,8 @@ export default function SkillHub({ tool }: ToolPageProps) {
           <div className={s.railFooter}>
             <Badge tone={yingceStatus?.detected || localVault?.yingceDetected ? "success" : "neutral"} dot>
               {yingceStatus?.detected || localVault?.yingceDetected
-                ? `影策画布已直连 (${yingceStatus?.existingPkgCount || 0} 技能)`
-                : "随时一键连接影策 / 协作画布"}
+                ? `影策已直连 (${yingceStatus?.existingPkgCount || 0} 技能)`
+                : "影策未连接"}
             </Badge>
             {localVault?.dir && (
               <div className="hh-row hh-between hh-gap-1">
@@ -1538,7 +1538,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                           <p className={s.voiceScriptQuote}>“{asset.voiceMeta.sampleText}”</p>
                         ) : (
                           <p className={s.cardPurpose}>
-                            {asset.description || asset.prompt || "可直接连入画布复用或留存到本地目录"}
+                            {asset.description || asset.prompt || "可留存到本地目录"}
                           </p>
                         )}
 
@@ -1559,7 +1559,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
                         <div className={s.metaStats}>
                           <span className={s.metaItem}>
                             <Flame size={12} />
-                            入画布 {asset.importsCount || 0}
+                            导入 {asset.importsCount || 0}
                           </span>
                           <span className={s.metaItem}>
                             <Download size={12} />
@@ -1578,9 +1578,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
 
                         <div className={s.cardFooter}>
                           <div className={s.primaryActionRow}>
-                            <Button size="sm" variant="soft" block icon={<Zap size={13} />} disabled title="花花画布即将开放">
-                              入画布（即将开放）
-                            </Button>
                             <Button
                               size="sm"
                               variant={asset.localSaved ? "secondary" : "soft"}
@@ -1750,17 +1747,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
                           >
                             一键导入 AI 工具
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="soft"
-                            block
-                            icon={<Zap size={13} />}
-                            disabled
-                            title="导入影策画布即将开放"
-                            onClick={() => handleImportSkillCanvas(item)}
-                          >
-                            入影策画布（即将开放）
-                          </Button>
                         </div>
 
                         <div className={s.secondaryActionRow}>
@@ -1843,15 +1829,12 @@ export default function SkillHub({ tool }: ToolPageProps) {
                             </div>
                             <span className="hh-xs hh-muted hh-ellipsis">
                               {isVoice
-                                ? asset.voiceMeta?.sampleText || asset.description || "可试听并一键连入画布"
-                                : asset.description || asset.prompt || "可一键连入画布或留存本地"}
+                                ? asset.voiceMeta?.sampleText || asset.description || "可试听"
+                                : asset.description || asset.prompt || "可留存本地"}
                             </span>
                           </div>
                         </div>
                         <div className="hh-row-wrap hh-gap-1">
-                          <Button size="sm" variant="soft" icon={<Zap size={12} />} disabled title="花花画布即将开放">
-                            入画布（即将开放）
-                          </Button>
                           <Button
                             size="sm"
                             variant="soft"
@@ -1890,16 +1873,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
                         <Button size="sm" variant="primary" icon={<Bot size={12} />} onClick={() => setAiInstallSkill(item)}>
                           AI 导入
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="soft"
-                          icon={<Zap size={12} />}
-                          disabled
-                          title="导入影策画布即将开放"
-                          onClick={() => handleImportSkillCanvas(item)}
-                        >
-                          入画布
-                        </Button>
                         <Button size="sm" variant="ghost" onClick={() => setDetailSkill(item)}>
                           详情
                         </Button>
@@ -1929,9 +1902,6 @@ export default function SkillHub({ tool }: ToolPageProps) {
                 {lightboxAsset.width}×{lightboxAsset.height}
               </Badge>
             )}
-            <Button size="sm" variant="soft" icon={<Zap size={13} />} disabled title="花花画布即将开放">
-              入画布（即将开放）
-            </Button>
             <Button
               size="sm"
               variant="soft"
@@ -2100,7 +2070,7 @@ export default function SkillHub({ tool }: ToolPageProps) {
               }}
             >
               <strong className="hh-small">🌐 共享给所有人 (public)</strong>
-              <span className="hh-xs hh-muted">全员共享技能库可见，支持所有人浏览、下载与一键连入画布</span>
+              <span className="hh-xs hh-muted">全员共享技能库可见，支持所有人浏览、下载</span>
             </button>
             <button
               type="button"

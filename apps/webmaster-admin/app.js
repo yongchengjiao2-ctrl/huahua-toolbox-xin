@@ -227,6 +227,7 @@
     bugs: { title: 'Bug 反馈' },
     contact: { title: '联系我们' },
     announcements: { title: '公告' },
+    applications: { title: '应用与前端位置' },
     website: { title: '网站与版本' },
     media: { title: '音乐与影视' },
     payments: { title: '收款渠道' },
@@ -237,7 +238,7 @@
     support: ['客服', 'support', ['support', 'users', 'bugs', 'contact']],
     finance: ['财务', 'billing', ['plans', 'users']],
     content: ['内容', 'publishing', ['announcements', 'contact']],
-    release: ['发布', 'publishing', ['website']],
+    release: ['发布', 'publishing', ['website', 'applications']],
     ai: ['AI', 'configuration', ['skills']]
   };
 
@@ -388,7 +389,7 @@
       overview: () => loadUserBoard().then(renderOverviewUsers),
       users: () => loadUserBoard().then(renderUsersTable),
       plans: loadPlans, entitlements: loadTools, announcements: loadAnnouncements,
-      website: loadWebsiteAndSecurity, support: loadSupportSessions, bugs: loadAdminBugs,
+      applications: loadApplications, website: loadWebsiteAndSecurity, support: loadSupportSessions, bugs: loadAdminBugs,
       contact: loadContactAndTickets, payments: loadPaymentsAndOAuth, login: loadPaymentsAndOAuth,
       media: loadMedia, skills: () => window.editLab(api, params.get('skillChannel'))
     };
@@ -879,6 +880,58 @@
   }
 
   /* ═════════ 5. 网站信息、安装包分发与安全门控 (website) ═════════ */
+  const registryPath = '/api/v1/webmaster/applications';
+  let registryGeneration = 0;
+  async function loadApplications() {
+    const generation = ++registryGeneration;
+    const rows = $('#applicationRows');
+    rows.textContent = '正在读取应用…';
+    try {
+      const { items, pointScale } = await api(registryPath);
+      if (generation !== registryGeneration) return;
+      rows.replaceChildren();
+      for (const a of items) {
+        const row = rows.insertRow();
+        row.dataset.search = [a.name, a.appId, a.entry, a.frontend, a.owner].join(' ').toLowerCase();
+        const locked = a.status === 'development';
+        row.innerHTML = `<td>${esc(a.name)}<br><code>${esc(a.appId)}</code></td>
+          <td>${esc(a.frontend)}<br><code>${esc(a.entry)}</code></td>
+          <td><input class="input" aria-label="支持版本" maxlength="80" value="${esc(a.versions)}" ${locked ? 'disabled' : ''}></td>
+          <td><input class="input" aria-label="负责人" maxlength="80" value="${esc(a.owner)}"></td>
+          <td><select class="input" aria-label="目录状态" ${locked ? 'disabled' : ''}>
+            ${locked ? '<option value="development">开发中</option>' : '<option value="published">已发布</option><option value="inactive">未发布</option>'}
+          </select></td>
+          <td>${a.usage.settlements} 次<br>${a.usage.micros / pointScale} 积分</td>
+          <td><button class="btn btn-ghost btn-sm">保存</button></td>`;
+        const [versions, owner] = row.querySelectorAll('input');
+        const status = row.querySelector('select');
+        status.value = a.status;
+        const button = row.querySelector('button');
+        button.onclick = async () => {
+          button.disabled = true;
+          try {
+            const json = { appId: a.appId, revision: a.revision, versions: versions.value.trim(), owner: owner.value.trim(), status: status.value };
+            const saved = await api(registryPath, { method: 'PUT', json });
+            a.revision = saved.revision;
+            row.dataset.search = [a.name, a.appId, a.entry, a.frontend, json.owner].join(' ').toLowerCase();
+            toast('已保存 ' + a.name);
+          } catch (err) { toast(err.message); }
+          finally { button.disabled = false; }
+        };
+      }
+      filterApplications();
+    } catch (err) {
+      if (generation === registryGeneration) rows.textContent = '读取失败，请刷新重试';
+      toast(err.message);
+    }
+  }
+  function filterApplications() {
+    const q = $('#findApp').value.trim().toLowerCase();
+    $$('#applicationRows tr').forEach(row => { row.hidden = !row.dataset.search.includes(q); });
+  }
+  $('#findApp').oninput = filterApplications;
+  $('#reloadApps').onclick = loadApplications;
+
   async function loadWebsiteAndSecurity() {
     try {
       const [ov, relRes, abRes] = await Promise.all([

@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	Applications  = "/api/v1/webmaster/applications"
 	WalletChanges = "/api/v1/webmaster/wallet/changes"
 	Finance       = "/api/v1/webmaster/recharge/finance"
 	ManualReviews = "/api/v1/webmaster/recharge/reviews"
@@ -22,6 +23,7 @@ type rule struct{ roles, methods string }
 
 // Exact paths only. No delegation through prefixes, action names or client role claims.
 var rules = map[string]rule{
+	Applications:  {"release", "GET PUT"},
 	Finance:       {"finance", "GET"},
 	ManualReviews: {"finance", "GET POST"},
 	WalletChanges: {"finance", "GET POST"},
@@ -107,6 +109,14 @@ func GrantDiff(r *http.Request, target string, points, bonusFen int64, month boo
 func RevisionDiff(r *http.Request, old, next int64) {
 	if s := scoped(r); s != nil {
 		s.diff = Diff{Before: strconv.FormatInt(old, 10), After: strconv.FormatInt(next, 10), Redacted: true}
+	}
+}
+
+// ApplicationDiff identifies the approved registry row without logging free text.
+func ApplicationDiff(r *http.Request, id string, revision int64) {
+	RevisionDiff(r, revision, revision+1)
+	if s := scoped(r); s != nil {
+		s.diff.TargetID = id
 	}
 }
 
