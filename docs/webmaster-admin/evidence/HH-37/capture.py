@@ -59,6 +59,31 @@ with sync_playwright() as pw:
     expect(page.locator('#mainNav [aria-current=page]')).to_have_count(1)
     page.wait_for_selector(".toast-item", state="hidden", timeout=7000)
     page.mouse.move(0, 0)
+    if os.environ.get("HH37_PLANS") == "1":
+        page.click('[data-tab="plans"]')
+        page.wait_for_selector("#billingCatalogBody tr")
+        page.wait_for_selector("#financeRows table")
+        for width in (925, 390, 821, 1120, 1440):
+            page.set_viewport_size({"width": width, "height": 920})
+            page.locator("#saveBillingBtn").scroll_into_view_if_needed()
+            sizes = page.evaluate("""() => Array.from(document.querySelectorAll(
+                'html,body,#mainScroll,.tab-pane.active,[data-pane=plans] .split-2-1 > .panel'
+            ), el => [el.id || el.className || el.tagName, el.scrollWidth - el.clientWidth])""")
+            print(width, sizes, flush=True)
+            assert all(dx == 0 for _, dx in sizes), width
+            table = page.locator(".table-wrap").filter(has=page.locator("#billingCatalogBody"))
+            assert table.evaluate("""e => {
+                e.scrollLeft = e.scrollWidth;
+                const end = e.querySelector("th:last-child").getBoundingClientRect();
+                const visible = end.right <= e.getBoundingClientRect().right + 1;
+                e.scrollLeft = 0;
+                return visible;
+            }""")
+            if width == 925:
+                snap("plans-925")
+        assert not errors, errors
+        browser.close()
+        sys.exit()
     snap("overview")
     toggle = page.locator(".nav-caption button").nth(1)
     toggle.press("Enter")
