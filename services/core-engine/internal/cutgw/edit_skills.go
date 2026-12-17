@@ -186,7 +186,7 @@ func editReadiness(v editSkill, routes []Route, locked bool) string {
 		var selected *Route
 		for i := range routes {
 			r := &routes[i]
-			if !r.Enabled || r.Kind != stage.kind || defaultStr(r.Capability, defaultCap(r.Kind)) != stage.cap || (r.Provider == "a6" && !r.HasKey) {
+			if r.CredentialBlocked || !r.Enabled || r.Kind != stage.kind || defaultStr(r.Capability, defaultCap(r.Kind)) != stage.cap || (r.Provider == "a6" && !r.HasKey) {
 				continue
 			}
 			if selected == nil || r.Default {

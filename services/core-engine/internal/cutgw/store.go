@@ -41,27 +41,29 @@ const (
 
 // Route 是一条第三方按次付费 API：后台录入，前端只看到 ID、名称、价格。
 type Route struct {
-	UseChannelKey bool     `json:"useChannelKey,omitempty"`
-	ChannelID     string   `json:"channelId,omitempty"`
-	ID            string   `json:"id"`         // 也是调用时的 model 名，如 tts.std
-	Name          string   `json:"name"`       // 前端显示名
-	Capability    string   `json:"capability"` // 花花剪辑能力：copywrite / title / translate / tts / asr / cover / vision / agent
-	Kind          string   `json:"kind"`
-	BaseURL       string   `json:"baseUrl"` // 第三方 OpenAI 兼容地址，如 https://api.example.com/v1
-	APIKey        string   `json:"apiKey,omitempty"`
-	HasKey        bool     `json:"hasKey,omitempty"`
-	Model         string   `json:"model"` // 上游真实模型名
-	Mode          string   `json:"mode,omitempty"`
-	Voice         string   `json:"voice,omitempty"`
-	Provider      string   `json:"provider,omitempty"`
-	BasePrice     float64  `json:"basePrice,omitempty"`
-	Multiplier    float64  `json:"multiplier,omitempty"`
-	Price         float64  `json:"price"` // 积分 / 单位
-	Unit          string   `json:"unit"`
-	Tags          []string `json:"tags,omitempty"`
-	Enabled       bool     `json:"enabled"`
-	Default       bool     `json:"default,omitempty"`
-	Sort          int      `json:"sort,omitempty"`
+	Account
+	CredentialBlocked bool     `json:"credentialBlocked,omitempty"`
+	UseChannelKey     bool     `json:"useChannelKey,omitempty"`
+	ChannelID         string   `json:"channelId,omitempty"`
+	ID                string   `json:"id"`         // 也是调用时的 model 名，如 tts.std
+	Name              string   `json:"name"`       // 前端显示名
+	Capability        string   `json:"capability"` // 花花剪辑能力：copywrite / title / translate / tts / asr / cover / vision / agent
+	Kind              string   `json:"kind"`
+	BaseURL           string   `json:"baseUrl"` // 第三方 OpenAI 兼容地址，如 https://api.example.com/v1
+	APIKey            string   `json:"apiKey,omitempty"`
+	HasKey            bool     `json:"hasKey,omitempty"`
+	Model             string   `json:"model"` // 上游真实模型名
+	Mode              string   `json:"mode,omitempty"`
+	Voice             string   `json:"voice,omitempty"`
+	Provider          string   `json:"provider,omitempty"`
+	BasePrice         float64  `json:"basePrice,omitempty"`
+	Multiplier        float64  `json:"multiplier,omitempty"`
+	Price             float64  `json:"price"` // 积分 / 单位
+	Unit              string   `json:"unit"`
+	Tags              []string `json:"tags,omitempty"`
+	Enabled           bool     `json:"enabled"`
+	Default           bool     `json:"default,omitempty"`
+	Sort              int      `json:"sort,omitempty"`
 }
 
 func (r Route) priceMicros() int64 { return int64(r.Price*float64(Scale) + 0.5) }
@@ -94,6 +96,19 @@ func NewStore(dataDir, masterKey string) (*Store, error) {
 	if b, err := os.ReadFile(s.path); err == nil {
 		if err := json.Unmarshal(b, &s.routes); err != nil {
 			return nil, fmt.Errorf("读取 %s: %w", s.path, err)
+		}
+	}
+	// Legacy copies have no reliable provenance. ChannelID alone is only a grouping.
+	for i := range s.routes {
+		r := &s.routes[i]
+		if r.AccountID != "channel:"+r.ChannelID || r.APIKey != "" {
+			r.UseChannelKey = false
+		}
+		if r.APIKey != "" && !strings.HasPrefix(r.APIKey, "enc:") {
+			r.APIKey = s.seal(r.APIKey)
+		}
+		if !r.UseChannelKey {
+			r.Account = accountFor("route:"+r.ID, r.BaseURL, r.CredentialVersion, r.APIKey)
 		}
 	}
 	return s, nil
@@ -151,8 +166,19 @@ func (s *Store) Routes() []Route {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]Route, len(s.routes))
+	var data *channelFile
 	for i, r := range s.routes {
 		r.HasKey = r.APIKey != ""
+		if r.UseChannelKey {
+			if data == nil {
+				d := s.accountData()
+				data = &d
+			}
+			c, ok := data.shared(r)
+			r.Account = c.Account
+			r.HasKey = ok
+			r.CredentialBlocked = !ok
+		}
 		r.APIKey = ""
 		out[i] = r
 	}
@@ -198,7 +224,7 @@ func (s *Store) Resolve(kind, model string) (Route, string, error) {
 	}
 	r := *hit
 	s.mu.RUnlock()
-	key, err := s.open(r.APIKey)
+	key, err := s.routeKey(&r)
 	r.APIKey = ""
 	return r, key, err
 }
@@ -232,7 +258,10 @@ func (s *Store) Upsert(in Route) (Route, error) {
 			return Route{}, errors.New("A6 售价须在 0.000001 到 100000 积分之间")
 		}
 		in.Price = price
-		in.BaseURL = "https://a6api.vip/v1"
+		if in.UseChannelKey && in.BaseURL != "" && strings.TrimRight(in.BaseURL, "/") != a6Base {
+			return Route{}, errors.New("A6 服务地址不匹配")
+		}
+		in.BaseURL = a6Base
 	} else {
 		u, err := url.Parse(strings.TrimSpace(in.BaseURL))
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
@@ -270,24 +299,20 @@ func (s *Store) Upsert(in Route) (Route, error) {
 	if in.APIKey != "" && (len(in.APIKey) > 4096 || strings.IndexFunc(in.APIKey, func(r rune) bool { return r < 33 || r > 126 }) >= 0) {
 		return Route{}, errors.New("请填写不含空格的 API Key")
 	}
+	in.Account = Account{}
+	in.CredentialBlocked = false
 	if in.UseChannelKey {
-		// Import once, only for the exact upstream address selected by the admin.
 		channelMu.Lock()
-		data, err := readChannels(filepath.Join(filepath.Dir(s.path), "channels.json"))
-		channelMu.Unlock()
-		if err != nil || in.APIKey != "" {
-			return Route{}, errors.New("无法读取渠道密钥，请检查配置")
+		defer channelMu.Unlock()
+		data := s.accountData()
+		c, ok := data.shared(in)
+		if !ok || in.APIKey != "" {
+			return Route{}, errors.New("渠道已停用、地址不匹配、密钥不可用或重复填写")
 		}
-		for _, c := range data.Items {
-			if c.ID == in.ChannelID && c.BaseURL == in.BaseURL && strings.HasPrefix(data.Keys[c.ID], "enc:") {
-				in.APIKey, err = s.open(data.Keys[c.ID])
-				break
-			}
+		if key, err := s.open(data.Keys[c.ID]); err != nil || key == "" {
+			return Route{}, errors.New("渠道密钥不可用")
 		}
-		if err != nil || in.APIKey == "" {
-			return Route{}, errors.New("渠道地址不匹配或密钥不可用，请重新配置")
-		}
-		in.UseChannelKey = false
+		in.Account = c.Account
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -300,21 +325,35 @@ func (s *Store) Upsert(in Route) (Route, error) {
 	if idx >= 0 && s.routes[idx].Provider != in.Provider {
 		return Route{}, errors.New("不能跨供应商改写已有路由，请使用新 ID")
 	}
-	if in.APIKey == "" && idx >= 0 && s.routes[idx].APIKey != "" && s.routes[idx].BaseURL != in.BaseURL {
-		return Route{}, errors.New("变更服务地址时必须重新填写密钥")
-	}
-	if in.APIKey == "" && idx >= 0 && s.routes[idx].Kind == KindSFX && in.Kind != KindSFX {
-		return Route{}, errors.New("不能跨类型沿用音效密钥")
-	}
-	if in.APIKey == "" && idx >= 0 {
-		in.APIKey = s.routes[idx].APIKey
-	} else {
-		in.APIKey = s.seal(strings.TrimSpace(in.APIKey))
-	}
-	if in.Kind == KindSFX && in.Enabled && in.APIKey == "" {
-		return Route{}, errors.New("音效缺少密钥")
+	if !in.UseChannelKey {
+		var version int64
+		if idx >= 0 && !s.routes[idx].UseChannelKey {
+			version = s.routes[idx].CredentialVersion
+		}
+		if in.APIKey == "" && idx >= 0 {
+			old := s.routes[idx]
+			if old.UseChannelKey {
+				return Route{}, errors.New("切换独立账户须填写新密钥")
+			}
+			if old.APIKey != "" && old.BaseURL != in.BaseURL {
+				return Route{}, errors.New("变更服务地址时必须重新填写密钥")
+			}
+			if old.Kind == KindSFX && in.Kind != KindSFX {
+				return Route{}, errors.New("不能跨类型沿用音效密钥")
+			}
+			in.APIKey = old.APIKey
+		} else if in.APIKey != "" {
+			version++
+			in.APIKey = s.seal(in.APIKey)
+		}
+		if in.Kind == KindSFX && in.Enabled && in.APIKey == "" {
+			return Route{}, errors.New("音效缺少密钥")
+		}
+		in.Account = accountFor("route:"+in.ID, in.BaseURL, version, in.APIKey)
 	}
 	in.HasKey = false
+	before := s.routes
+	s.routes = append([]Route(nil), before...)
 	if in.Default {
 		for i := range s.routes {
 			if s.routes[i].Capability == in.Capability && (in.Kind != KindSFX || s.routes[i].Mode == in.Mode) {
@@ -329,9 +368,10 @@ func (s *Store) Upsert(in Route) (Route, error) {
 	}
 	sort.SliceStable(s.routes, func(i, j int) bool { return s.routes[i].Sort < s.routes[j].Sort })
 	if err := s.saveLocked(); err != nil {
+		s.routes = before
 		return Route{}, err
 	}
-	in.HasKey, in.APIKey = in.APIKey != "", ""
+	in.HasKey, in.APIKey = in.UseChannelKey || in.APIKey != "", ""
 	return in, nil
 }
 

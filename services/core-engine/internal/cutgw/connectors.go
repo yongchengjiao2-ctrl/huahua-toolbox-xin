@@ -127,6 +127,10 @@ func (g *Gateway) connectors(w http.ResponseWriter, r *http.Request, p string) {
 			fail("不支持的能力")
 			return
 		}
+		if a.BaseURL != "" && strings.TrimRight(a.BaseURL, "/") != a6Base {
+			fail("A6 服务地址不匹配")
+			return
+		}
 		a.BaseURL = a6Base
 		a.Kind = KindChat
 		a.Provider = "a6"
@@ -168,7 +172,7 @@ func (g *Gateway) connectors(w http.ResponseWriter, r *http.Request, p string) {
 			g.store.mu.RLock()
 			for _, rt := range g.store.routes {
 				if rt.ID == a.ID && rt.Provider == "a6" && rt.BaseURL == a6Base {
-					c.Key, _ = g.store.open(rt.APIKey)
+					c.Key, _ = g.store.routeKey(&rt)
 				}
 			}
 			g.store.mu.RUnlock()

@@ -20,6 +20,9 @@ import (
 
 // Channel drafts are never registered in the inference route store.
 type Channel struct {
+	Account
+	Disabled  bool              `json:"disabled,omitempty"`
+	Impact    []string          `json:"impact,omitempty"`
 	HasKey    bool              `json:"hasKey,omitempty"`
 	ID        string            `json:"id"`
 	Name      string            `json:"name"`
@@ -161,6 +164,8 @@ func readChannels(path string) (channelFile, error) {
 			return data, errors.New("invalid stored channel")
 		}
 		seen[c.ID] = true
+		c.Account = accountFor("channel:"+c.ID, c.BaseURL, c.CredentialVersion, data.Keys[c.ID])
+		c.Impact = nil
 	}
 	return data, nil
 }
@@ -253,8 +258,10 @@ func (g *Gateway) channelTransaction(method string, input Channel, credential st
 	if err != nil {
 		return 500, "无法读取渠道草稿，已保留原文件"
 	}
+	refs := g.store.channelReferences()
 	if method == http.MethodGet {
 		for i, c := range data.Items {
+			data.Items[i].Impact = refs[c.ID]
 			data.Items[i].HasKey = data.Keys[c.ID] != ""
 		}
 		if data.Checks == nil {
@@ -270,6 +277,9 @@ func (g *Gateway) channelTransaction(method string, input Channel, credential st
 		}
 		if input.Rev > 0 && data.Items[i].Rev != input.Rev {
 			return 409, "渠道已更新，请刷新后删除"
+		}
+		if len(refs[input.ID]) > 0 {
+			return 409, "请先解除渠道账户引用：" + strings.Join(refs[input.ID], "、")
 		}
 		if data.Deleted == nil {
 			data.Deleted = map[string]int64{}
@@ -290,6 +300,17 @@ func (g *Gateway) channelTransaction(method string, input Channel, credential st
 		if (i < 0 && input.Rev != 0) || (i >= 0 && input.Rev != data.Items[i].Rev) {
 			return 409, "渠道已变更，请刷新后重试"
 		}
+		if input.Impact != nil && !slices.Equal(input.Impact, refs[input.ID]) {
+			return 409, "账户引用已变更，请刷新后核对影响范围"
+		}
+		input.Impact = nil
+		var version int64
+		if i >= 0 {
+			version = data.Items[i].CredentialVersion
+			if data.Items[i].BaseURL != input.BaseURL && len(refs[input.ID]) > 0 {
+				return 409, "请先解除渠道账户引用再更换地址"
+			}
+		}
 		switch {
 		case clearKey:
 			delete(data.Keys, input.ID)
@@ -301,6 +322,11 @@ func (g *Gateway) channelTransaction(method string, input Channel, credential st
 		case i >= 0 && data.Keys[input.ID] != "" && data.Items[i].BaseURL != input.BaseURL:
 			return 400, "更换服务地址时请重新输入 API Key 或清除原密钥"
 		}
+		if credential != "" || clearKey {
+			version++
+			delete(data.Checks, input.ID)
+		}
+		input.Account = accountFor("channel:"+input.ID, input.BaseURL, version, data.Keys[input.ID])
 		if i < 0 {
 			input.Rev = data.Deleted[input.ID] + 1
 			delete(data.Deleted, input.ID)
@@ -318,6 +344,7 @@ func (g *Gateway) channelTransaction(method string, input Channel, credential st
 			data.Items[i] = input
 		}
 		input.HasKey = data.Keys[input.ID] != ""
+		input.Impact = refs[input.ID]
 		result = input
 	}
 	if saveChannels(path, data) != nil {

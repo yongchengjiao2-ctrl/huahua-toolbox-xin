@@ -359,7 +359,9 @@ func (g *Gateway) upstream(ctx context.Context, rt Route, key, path, ctype strin
 		}
 		return client.Do(req)
 	}
-	return g.client.Do(req)
+	client := *g.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return client.Do(req)
 }
 
 // upstreamFailed 退款并把上游错误转成不泄露地址 / Key 的提示。
@@ -815,7 +817,7 @@ func (g *Gateway) transcribe(w http.ResponseWriter, r *http.Request, uid, team s
 func (g *Gateway) models(w http.ResponseWriter) {
 	data := []map[string]any{}
 	for _, rt := range g.store.Routes() {
-		if g.opt.Locked || !rt.Enabled || rt.Provider == "a6" && !g.opt.Preview && !rt.HasKey || rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {
+		if g.opt.Locked || rt.CredentialBlocked || !rt.Enabled || rt.Provider == "a6" && !g.opt.Preview && !rt.HasKey || rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {
 			continue
 		}
 		data = append(data, map[string]any{"id": rt.ID, "object": "model", "owned_by": "huahua", "name": rt.Name,
@@ -860,7 +862,7 @@ func (g *Gateway) Catalog() map[string]any {
 	caps := []map[string]any{}
 	byCap := map[string][]map[string]any{}
 	for _, rt := range routes {
-		if g.opt.Locked || !rt.Enabled || rt.Provider == "a6" && !g.opt.Preview && !rt.HasKey {
+		if g.opt.Locked || rt.CredentialBlocked || !rt.Enabled || rt.Provider == "a6" && !g.opt.Preview && !rt.HasKey {
 			continue
 		}
 		if rt.Kind == KindSFX && (!g.availableSFX(rt) || !rt.HasKey) {

@@ -38,7 +38,7 @@ func (g *Gateway) PriceSources(featureID string) ([]PriceSource, []PriceScheme, 
 		if math.IsNaN(r.Price) || r.Price < 0 || r.Price > 1000000 {
 			return nil, nil, errors.New("模型单价超出范围")
 		}
-		models = append(models, PriceSource{r.ID, r.Name, r.Unit, r.priceMicros(), r.Enabled})
+		models = append(models, PriceSource{r.ID, r.Name, r.Unit, r.priceMicros(), r.Enabled && !r.CredentialBlocked})
 	}
 	channelMu.Lock()
 	defer channelMu.Unlock()
