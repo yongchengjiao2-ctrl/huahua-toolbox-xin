@@ -29,8 +29,11 @@ import (
 // Service orchestrates open user registration, multi-DB persistence, WeChat QR login with
 // mandatory phone binding, Web+App unified checkout, and US-server test portal pages.
 type Service struct {
-	cfg               Config
-	media             mediaSettings
+	cfg           Config
+	media         mediaSettings
+	mediaChangeMu sync.Mutex
+	// Optional core-engine resource graph, installed once before serving requests.
+	MediaImpact       func([]MediaSource) (any, error)
 	mail              emailService
 	smsMu             sync.RWMutex
 	sms               Config
@@ -1770,10 +1773,17 @@ func (s *Service) handleAdminSiteConfig(w http.ResponseWriter, r *http.Request) 
 		writeAnyErr(w, err)
 		return
 	}
-	cur, _ := s.store.GetSiteConfig(r.Context())
+	s.mediaChangeMu.Lock()
+	defer s.mediaChangeMu.Unlock()
+	cur, err := s.store.GetSiteConfig(r.Context())
+	if err != nil {
+		writeAnyErr(w, err)
+		return
+	}
 	if cur == nil {
 		cur = DefaultSiteConfig(s.now())
 	}
+	previous := *cur
 	var req struct {
 		FilmSources            *string `json:"filmSources"`
 		MusicSources           *string `json:"musicSources"`
@@ -1869,6 +1879,13 @@ func (s *Service) handleAdminSiteConfig(w http.ResponseWriter, r *http.Request) 
 	}
 	if req.RequireWeChatPhoneBind != nil {
 		cur.RequireWeChatPhoneBind = *req.RequireWeChatPhoneBind
+	}
+	if s.MediaImpact != nil && (req.MusicSources != nil || req.FilmSources != nil) {
+		old := s.siteSources(&previous)
+		next := s.siteSources(cur)
+		if !s.confirmMediaRemoval(w, r, old, next) {
+			return
+		}
 	}
 	if err := s.store.SaveSiteConfig(r.Context(), cur); err != nil {
 		writeAnyErr(w, err)

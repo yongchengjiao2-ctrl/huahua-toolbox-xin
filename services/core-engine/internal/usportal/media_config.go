@@ -87,6 +87,9 @@ func (s *Service) handleMediaAdmin(w http.ResponseWriter, r *http.Request) {
 			}
 			cfg.Films = *req.Films
 		}
+		if s.MediaImpact != nil && !s.confirmMediaRemoval(w, r, legacySources(s.media.data), legacySources(cfg)) {
+			return
+		}
 		raw, _ := json.Marshal(cfg)
 		enc, _, err := payment.EncryptConfigMap(s.oauthCfg.masterKey, "webmaster-media", payment.Config{"data": string(raw)})
 		path := s.mediaFile()
@@ -146,6 +149,9 @@ func (s *Service) channelList(r *http.Request) ([]channel, string) {
 	if err != nil || cfg == nil {
 		return nil, ""
 	}
+	return s.effectiveChannels(cfg)
+}
+func (s *Service) effectiveChannels(cfg *SiteConfig) ([]channel, string) {
 	defaults := DefaultSiteConfig(s.now())
 	raw, music := cfg.FilmSources, cfg.MusicSources
 	if raw == "" {

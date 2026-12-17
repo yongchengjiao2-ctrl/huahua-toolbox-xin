@@ -162,7 +162,12 @@
 
   function persistAuth(token, apiBase) {
     state.token = token || '';
-    if(!state.token) clearChannels();
+    if(!state.token) {
+      clearChannels();
+      resourceRows = [];
+      $('#resourceRows').replaceChildren();
+      $('#resourceSearch').value = $('#resourceKind').value = '';
+    }
     if (typeof apiBase === 'string') {
       state.apiBase = apiBase.trim().replace(/\/+$/, '');
     }
@@ -211,6 +216,10 @@
     if (!res.ok) {
       const err = new Error(data.error?.message || data.error || data.message || `请求失败 (${res.status})`);
       err.status = res.status;
+      if (res.status === 409 && Array.isArray(data.impact) && data.impactRevision) {
+        err.impact = data.impact;
+        err.impactRevision = data.impactRevision;
+      }
       throw err;
     }
     return data;
@@ -238,7 +247,7 @@
   const duties = {
     support: ['客服', 'support', ['support', 'users', 'bugs', 'contact']],
     finance: ['财务', 'billing', ['plans', 'users', 'features']],
-    content: ['内容', 'publishing', ['announcements', 'contact']],
+    content: ['内容', 'publishing', ['announcements', 'media', 'contact']],
     release: ['发布', 'publishing', ['website', 'applications']],
     ai: ['AI', 'configuration', ['skills', 'features']]
   };
@@ -335,8 +344,53 @@
     music.forEach(id=>addRow('music',id));films.forEach(item=>addRow('film',item));
     loaded=true;updateRows(false);
   }
+  let resourceRows = [], resourceRequest = 0;
+  function renderResources() {
+    const filter = $('#resourceSearch').value.trim().toLowerCase();
+    const kind = $('#resourceKind').value;
+    const matches = resourceRows.filter(r => (!kind || r.kind === kind) &&
+      JSON.stringify([r.resourceId,r.name,r.origin,r.references,r.skills]).toLowerCase().includes(filter));
+    $('#resourceCount').textContent = matches.length + ' / ' + resourceRows.length;
+    const billing = {free:'免费',tool:'工具权限',gateway:'云端报价'};
+    $('#resourceRows').innerHTML = matches.map(r => {
+      const refs = r.references.map(f => '<button type="button" class="link-btn" data-resource-ref="' +
+        esc(f.featureId) + '">' + esc(f.name) + '</button><br><code>' + esc(f.featureId) + '</code>').join('<br>');
+      const entries = [...new Set(r.references.flatMap(f => f.entryIds))];
+      const skills = (r.skills || []).map(s => esc(s.name + ' · ' + s.id + (s.enabled ? '' : '（已停用）')));
+      return '<tr><td><b>' + esc(r.name) + '</b><br><code>' + esc(r.resourceId) + '</code><br>' +
+        esc(r.origin) + '</td><td>' + billing[r.billing] + '</td><td>' + refs +
+        '</td><td><details><summary>查看影响 · ' + r.references.length + ' 项功能</summary><p>' +
+        esc(r.impact) + '</p>入口<br>' + esc(entries.join('、')) +
+        (skills.length ? '<p>关联 Skill<br>' + skills.join('<br>') + '</p>' : '') + '</details></td></tr>';
+    }).join('');
+  }
+  async function loadResources() {
+    const ticket = ++resourceRequest, token = state.token;
+    resourceRows = [];
+    $('#resourceRows').replaceChildren();
+    $('#resourceCount').textContent = '读取中…';
+    try {
+      const data = await api('/api/v1/webmaster/resources');
+      if (ticket !== resourceRequest || token !== state.token) return;
+      resourceRows = data.items;
+      renderResources();
+    } catch (e) {
+      if (ticket === resourceRequest) $('#resourceCount').textContent = e.message;
+    }
+  }
+  $('#resourceKind').onchange = $('#resourceSearch').oninput = renderResources;
+  $('#refreshResources').onclick = loadResources;
+  $('#resourceRows').onclick = e => {
+    if (!e.target.dataset.resourceRef) return;
+    $('#resourceKind').value = '';
+    $('#resourceSearch').value = e.target.dataset.resourceRef;
+    renderResources();
+  };
   async function loadMedia(force=false){
-    if(dirty&&!force)return;
+    form.classList.toggle('hidden',state.role!=='super');
+    const session = state.token;
+    await loadResources();
+    if(!session || session !== state.token || state.role!=='super'||(dirty&&!force))return;
     clearChannels();updateRows(false);summary.textContent='加载中…';
     const ticket=generation;
     try{
@@ -358,7 +412,23 @@
     const ticket=generation;
     form.inert=true;summary.textContent='正在保存…';
     try{
-      const data=await api('/api/v1/portal/admin/site-config',{method:'PUT',json:{musicSources:music.join(','),filmSources:JSON.stringify(films)}});
+      const save = headers => api('/api/v1/portal/admin/site-config',{
+        headers, method:'PUT', json:{musicSources:music.join(','),filmSources:JSON.stringify(films)}
+      });
+      let data;
+      try {
+        data = await save();
+      } catch (err) {
+        if (!err.impactRevision || generation !== ticket) throw err;
+        const impact = err.impact.map(r => r.name + ' → ' +
+          r.references.map(f => f.name + ' (' + f.featureId + ')').join('、') + '\n' + r.impact);
+        if (!confirm(impact.join('\n\n') + '\n\n确认移除以上资源并保存？')) {
+          summary.textContent = '已取消，原资源未变';
+          return;
+        }
+        data = await save({'X-Media-Impact':err.impactRevision});
+      }
+      if (ticket === generation) loadResources();
       if(ticket===generation){renderChannels(data.siteConfig);summary.textContent='已保存到云端';toast('渠道已保存');}
     }catch(e){summary.textContent='保存失败，请检查后重试';toast(e.message);}
     finally{form.inert=false;}

@@ -3754,6 +3754,7 @@ func BuildApp(cfg AppConfig) (*AppComponents, error) {
 		return nil, fmt.Errorf("init applications: %w", err)
 	}
 	registerApplications(mux, apps, memberEngine)
+ registerResources(mux,apps,portalSvc,cutGateway)
 	registerPricing(mux, pricing.Service{Registry: apps, Users: authSvc, Members: memberEngine, Access: entSvc, Gateway: cutGateway})
 	secured := access.Middleware(mux, func(r *http.Request) (string, bool) {
 		if p := currentPrincipal(r); p != nil {

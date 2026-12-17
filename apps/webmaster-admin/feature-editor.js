@@ -120,6 +120,16 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       const route = [item.capability,item.mode].filter(Boolean).join(' / ');
       detail.innerHTML = '<p>' + esc(route ? '剪辑网关 · ' + route : '客户端直接处理') + ' · 自定义流程尚未接入</p>' +
         item.entries.map(e => '<p><b>' + esc(e.label) + '</b><br><code>' + esc(e.entryId) + '</code><br>' + esc(e.source) + '</p>').join('');
+      try {
+        const q = new URLSearchParams({appId:item.appId,featureId:item.featureId});
+        const {items} = await api('/api/v1/webmaster/resources?' + q);
+        if (!current() || token !== sequence) return;
+        detail.insertAdjacentHTML('beforeend', '<h3>关联资源</h3>' + (items.map(r =>
+          '<p><b>' + esc(r.name) + '</b> · <code>' + esc(r.resourceId) + '</code><br>' +
+          esc(r.origin) + '<br>' + esc(r.impact) + '</p>').join('') || '暂无关联资源'));
+      } catch (e) {
+        if (current() && token === sequence) detail.append('资源读取失败，请重试。');
+      }
     } else if (index === 4) {
       if (state.role === 'release') {
         detail.textContent = '当前岗位无权读取价格草稿。';

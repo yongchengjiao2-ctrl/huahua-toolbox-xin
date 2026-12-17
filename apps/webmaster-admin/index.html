@@ -638,6 +638,25 @@
 
         <!-- 支付与登录 -->
         <section class="tab-pane" data-pane="media">
+          <div class="panel channel-panel">
+            <div class="panel-head"><h2>资源与功能引用 <small id="resourceCount" role="status"></small></h2>
+              <button class="btn btn-ghost" id="refreshResources">刷新目录</button>
+            </div>
+            <p class="muted">本地和洛雪免费，资源缺失时不会切换到云端。展开停用影响可核对入口与关联 Skill。</p>
+            <div class="row-inline">
+              <select class="input" style="width:auto" id="resourceKind" aria-label="资源分类">
+                <option value="">全部分类</option><option value="music">音乐</option><option value="sfx">音效</option>
+                <option value="film">影视</option><option value="asset">素材</option><option value="template">模板</option>
+              </select>
+              <input class="input" type="search" id="resourceSearch" aria-label="搜索资源" placeholder="资源、来源、功能、入口 ID 或 Skill">
+              <button class="btn btn-ghost" data-goto="announcements">公告管理</button>
+            </div>
+            <div class="table-wrap" style="max-height:420px;overflow:auto">
+              <table><thead><tr><th>资源 / 来源</th><th>计费方式</th><th>引用功能</th><th>停用检查</th></tr></thead>
+                <tbody id="resourceRows"></tbody>
+              </table>
+            </div>
+          </div>
           <form id="channelsForm" autocomplete="off">
             <div class="panel channel-panel">
               <div class="panel-head"><h2>洛雪音乐 <small id="musicCount"></small></h2>
@@ -734,7 +753,7 @@
     </div>
   </dialog>
   <script src="pricing.js?v=hh16"></script>
-  <script src="feature-editor.js?v=hh16"></script>
-  <script src="app.js?v=hh16"></script>
+  <script src="feature-editor.js?v=hh17"></script>
+  <script src="app.js?v=hh17"></script>
 </body>
 </html>
