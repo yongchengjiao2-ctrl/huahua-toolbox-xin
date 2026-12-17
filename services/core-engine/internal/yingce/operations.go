@@ -27,7 +27,7 @@ func (tm *TaskManager) OperationsRows() []json.RawMessage {
 		if model == "" {
 			model = t.SelectedModel
 		}
-		row, err := json.Marshal(map[string]any{"receiptId": "canvas:" + t.ID, "time": t.CompletedAt, "userId": t.UserID, "teamId": t.TeamID, "model": model, "channelId": t.ChannelID, "provider": t.ProviderID, "product": "canvas", "capability": t.Capability, "billingStatus": state, "points": float64(t.SettledMicros) / float64(membership.MicrocreditScale), "micros": t.SettledMicros, "success": t.Status == "succeeded", "attempted": t.UpstreamAttempt && t.Status != "cancelled", "byok": t.IsBYOK})
+		row, err := json.Marshal(map[string]any{"receiptId": "canvas:" + t.ID, "reservationId": t.ReservationID, "time": t.CompletedAt, "userId": t.UserID, "teamId": t.TeamID, "model": model, "channelId": t.ChannelID, "provider": t.ProviderID, "product": "canvas", "capability": t.Capability, "billingStatus": state, "points": float64(t.SettledMicros) / float64(membership.MicrocreditScale), "micros": t.SettledMicros, "success": t.Status == "succeeded", "attempted": t.UpstreamAttempt && t.Status != "cancelled", "byok": t.IsBYOK})
 		if err == nil {
 			rows = append(rows, row)
 		}

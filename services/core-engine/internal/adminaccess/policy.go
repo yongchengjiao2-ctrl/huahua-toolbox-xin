@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	BusinessReport  = "/api/v1/webmaster/business-report"
 	VersionStatus   = "/api/v1/webmaster/version-status"
 	ConfigRelease   = "/api/v1/webmaster/config-release"
 	CutOrders       = "/api/v1/webmaster/cut-orders"
@@ -35,6 +36,7 @@ type rule struct{ roles, methods string }
 
 // Exact paths only. No delegation through prefixes, action names or client role claims.
 var rules = map[string]rule{
+	BusinessReport:  {"finance", "GET"},
 	VersionStatus:   {"release", "GET"},
 	ConfigRelease:   {"release", "GET POST"},
 	CutOrders:       {"finance", "GET"},

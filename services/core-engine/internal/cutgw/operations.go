@@ -37,24 +37,8 @@ func (g *Gateway) operations(w http.ResponseWriter, r *http.Request) {
 	defer g.reportMu.Unlock()
 	path := filepath.Join(filepath.Dir(g.store.path), "reconciled.jsonl")
 	fail := func() { apiError(w, 500, "ledger", "账本不可用，请勿按零收入结算") }
-	cash := map[string]reconciliation{}
-	f, err := os.Open(path)
-	if err == nil {
-		defer f.Close()
-		d := json.NewDecoder(f)
-		for {
-			var v reconciliation
-			err = d.Decode(&v)
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				fail()
-				return
-			}
-			cash[v.ID] = v
-		}
-	} else if !os.IsNotExist(err) {
+	cash, err := readMoney(path)
+	if err != nil {
 		fail()
 		return
 	}
@@ -134,6 +118,16 @@ func (g *Gateway) operations(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.CanvasRows != nil {
 		for _, raw := range g.CanvasRows() {
+			consume(raw)
+		}
+	}
+	if g.TaskRows != nil {
+		tasks, err := g.TaskRows()
+		if err != nil {
+			fail()
+			return
+		}
+		for _, raw := range tasks {
 			consume(raw)
 		}
 	}

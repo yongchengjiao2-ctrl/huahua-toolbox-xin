@@ -54,6 +54,7 @@ type RouteOptions struct {
 
 type Gateway struct {
 	CanvasRows func() []json.RawMessage
+	TaskRows   func() ([]json.RawMessage, error)
 	reportMu   sync.Mutex
 	sfx        sfxQueue
 	store      *Store

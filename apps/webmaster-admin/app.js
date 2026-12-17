@@ -237,6 +237,7 @@
     contact: { title: '联系我们' },
     announcements: { title: '公告' },
     features: { title: '功能编辑器' },
+    businessReport: { title: '经营与财务报表' },
     cutBilling: { title: '剪辑结算与对账' },
     cutProgress: { title: '剪辑任务进度' },
     applications: { title: '应用与前端位置' },
@@ -249,7 +250,7 @@
   const TAB_ALIAS = { oauth: 'login', payment: 'payments', membership: 'plans', dashboard: 'overview' };
   const duties = {
     support: ['客服', 'support', ['support', 'users', 'bugs', 'contact']],
-    finance: ['财务', 'billing', ['plans', 'users', 'features', 'cutBilling']],
+    finance: ['财务', 'billing', ['plans', 'users', 'features', 'cutBilling', 'businessReport']],
     content: ['内容', 'publishing', ['announcements', 'media', 'contact']],
     release: ['发布', 'publishing', ['website', 'applications', 'configRelease']],
     ai: ['AI', 'configuration', ['skills', 'features', 'cutProgress']]
@@ -447,6 +448,61 @@
     showDrawer('剪辑消费订单', '按确认时的方案和价格查询');
     window.mountCutOrders(root,{api,esc,userId,id});
   }
+  let businessRequest = 0;
+  function loadBusinessReport() {
+    const form = $('#businessFilters'), box = $('#businessResults');
+    const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    form.elements.from.value ||= today.slice(0, 8) + '01';
+    form.elements.to.value ||= today;
+    const money = fen => fen == null ? '未知' : '¥' + (fen / 100).toFixed(2);
+    const points = n => (n / 1e6).toLocaleString('zh-CN', {maximumFractionDigits:6});
+    const types = {balance:'当前余额',call:'调用',settle:'个人结算',team_settle:'小组结算',points_refund:'退分',cash_refund:'现金退款',credited:'到账',promotion:'活动赠送',admin_grant:'后台赠送',grant_sub:'订阅赠送',membership_gift:'会员赠送',support_compensation:'客服补偿'};
+    const read = async (params, page) => {
+      const ticket = ++businessRequest;
+      params.set('page', page);
+      box.textContent = '正在核对收款、积分和调用回执…';
+      try {
+        const s = await api('/api/v1/webmaster/business-report?' + params);
+        if (ticket !== businessRequest || state.tab !== 'businessReport') return;
+        const pages = Math.max(1,Math.ceil(s.Total / 50));
+        const wallet = s.WalletIncluded
+          ? `实收 ${money(s.ReceivedFen)}　现金退款 ${money(s.RefundFen)}　赠金 ${money(s.GiftFen)}　赠送 ${points(s.GiftMicros)} 积分<br>
+             未消耗 ${points(s.Available+s.Frozen)} 积分（可用 ${points(s.Available)}，冻结 ${points(s.Frozen)}）`
+          : '应用或模型筛选下不分摊账户级收款、现金退款、赠送及余额。';
+        const rows = s.Rows.map(r => {
+          const at = new Date(r.At).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
+          const refs = [r.Order,r.Ledger,r.Source,r.Receipt,r.Reservation,r.ExtraReservation].filter(Boolean).map(esc).join('<br>');
+          const order = r.Task ? `<br><button class="link-btn" data-task="${esc(r.Task)}">${esc(r.Task)} →</button>` : '';
+          const amounts = [
+            r.ReceivedFen && '收款 ' + money(r.ReceivedFen), r.RefundFen && '退款 ' + money(r.RefundFen),
+            r.GiftFen && '赠金 ' + money(r.GiftFen), r.GiftMicros && '赠分 ' + points(r.GiftMicros),
+            r.Charged && '消耗 ' + points(r.Charged), r.Returned && '退分 ' + points(r.Returned),
+            r.Kind === 'balance' && '可用 ' + points(r.Available) + ' · 冻结 ' + points(r.Frozen)
+          ].filter(Boolean).join('<br>');
+          return `<tr><td>${esc(types[r.Kind] || r.Kind)}<br>${esc(at)}</td>
+            <td>${esc(r.User)}<br>${esc(r.Team)}</td><td>${esc(r.App)} · ${esc(r.Model)}<br>${esc(r.Channel)}</td>
+            <td>${amounts || '—'}</td><td>${r.Kind === 'call' ? money(r.IncomeFen) + ' / ' + money(r.CostFen) : '—'}<br>${esc(r.Issue || r.Status)}</td>
+            <td>${refs}${order}</td></tr>`;
+        }).join('');
+        box.innerHTML = `<p>${wallet}</p>
+          <p>实扣 ${points(s.Charged)}　退分 ${points(s.Returned)}　净消耗 ${points(s.NetMicros)} 积分　调用 ${s.Calls} 次</p>
+          <p>消费收入 ${money(s.IncomeFen)}　实际成本 ${money(s.CostFen)}　<b>估算毛利 ${money(s.GrossFen)}</b></p>
+          <p class="muted">已核收入 ${money(s.KnownIncomeFen)} · 未核 ${s.MissingIncome} 笔　已核成本 ${money(s.KnownCostFen)} · 未核 ${s.MissingCost} 笔　异常 ${s.Issues} 笔</p>
+          <div class="table-wrap"><table><thead><tr><th>类型 / 时间</th><th>用户 / 小组</th><th>应用 / 模型 / 渠道</th><th>资金与积分</th><th>收入 / 成本</th><th>订单、流水、回执与任务</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="6">没有匹配记录</td></tr>'}</tbody></table></div>
+          <button class="btn" id="businessPrev" ${page === 1 ? 'disabled' : ''}>上一页</button>
+          ${page} / ${pages} · 共 ${s.Total} 条
+          <button class="btn" id="businessNext" ${page >= pages ? 'disabled' : ''}>下一页</button>`;
+        $('#businessPrev').onclick = () => read(params,page-1);
+        $('#businessNext').onclick = () => read(params,page+1);
+        $$('[data-task]',box).forEach(b => b.onclick = () => openCutOrders('',b.dataset.task));
+      } catch (err) { if (ticket === businessRequest) box.textContent = err.message; }
+    };
+    const query = () => read(new URLSearchParams(new FormData(form)),1);
+    form.onsubmit = e => { e.preventDefault(); query(); };
+    return query();
+  }
+
   async function loadCutBills() {
     $('#cutOrderFind').onsubmit = e => {
       e.preventDefault();
@@ -628,6 +684,7 @@
       else button.removeAttribute('aria-current');
     });
     const loaders = {
+      businessReport: loadBusinessReport,
       cutBilling: loadCutBills,
       configRelease: loadConfigRelease,
       cutProgress: watchCutProgress,

@@ -64,6 +64,7 @@
           <button type="button" class="nav-item" data-tab="plans"><span class="nav-lbl">会员与充值</span><span class="nav-pill urgent hidden" id="badge-reviews">0</span></button>
         </section>
         <section class="nav-section"><h2 class="nav-caption">财务与积分</h2>
+          <button type="button" class="nav-item" data-tab="businessReport"><span class="nav-lbl">经营与财务报表</span></button>
           <button type="button" class="nav-item" data-tab="cutBilling"><span class="nav-lbl">剪辑结算与对账</span></button>
           <button type="button" class="nav-item" data-tab="payments"><span class="nav-lbl">收款渠道</span></button>
         </section>
@@ -328,6 +329,23 @@
             </div>
           </div>
 
+        </section>
+        <section class="tab-pane" data-pane="businessReport">
+          <div class="panel">
+            <div class="panel-head"><h2>经营与财务报表</h2><span class="muted">北京时间 · 含起止日</span></div>
+            <form id="businessFilters" style="display:flex;flex-wrap:wrap;gap:8px;align-items:end">
+              <label>开始日期<input class="input" name="from" type="date" required></label>
+              <label>结束日期<input class="input" name="to" type="date" required></label>
+              <label>用户 ID<input class="input" name="userId" placeholder="全部用户"></label>
+              <label>应用 ID<input class="input" name="appId" list="reportApps" placeholder="全部应用"></label>
+              <datalist id="reportApps"><option value="cut">剪辑</option><option value="canvas">画布</option><option value="toolbox">工具箱</option></datalist>
+              <label>模型 ID<input class="input" name="model" placeholder="精确匹配，支持多模型"></label>
+              <button class="btn btn-primary">查询</button>
+            </form>
+            <p class="muted">收款按到账日，退款和积分按入账日，成本及消费收入按调用日。充值不计消费收入。余额为查询时账面值，含冻结，按用户查询时只列个人余额。</p>
+            <p class="muted">估算毛利 = 调用回执核实的净实收 − 实际成本，不含固定开支。缺凭据或退分后未复核净实收时显示未知。多模型订单按已校验的成功步骤归集实扣。未标明步骤的退分和无法拆分的实扣归入“多模型”。</p>
+            <div id="businessResults" aria-live="polite"></div>
+          </div>
         </section>
         <section class="tab-pane" data-pane="cutBilling">
           <div class="panel">
