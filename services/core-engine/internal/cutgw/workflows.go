@@ -31,10 +31,11 @@ type WorkflowStep struct {
 	OnFailure  string             `json:"onFailure"`
 }
 type Workflow struct {
-	FeatureID string         `json:"featureId"`
-	PlanID    string         `json:"planId"`
-	Revision  int64          `json:"revision"`
-	Steps     []WorkflowStep `json:"steps"`
+	MinClientVersion string         `json:"minClientVersion,omitempty"`
+	FeatureID        string         `json:"featureId"`
+	PlanID           string         `json:"planId"`
+	Revision         int64          `json:"revision"`
+	Steps            []WorkflowStep `json:"steps"`
 }
 
 type ResolvedStep struct {

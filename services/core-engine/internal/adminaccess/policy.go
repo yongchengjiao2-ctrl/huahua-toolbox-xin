@@ -9,6 +9,9 @@ import (
 )
 
 const (
+	DraftCompile    = "/api/v1/webmaster/config-drafts/compile"
+	DraftReferences = "/api/v1/webmaster/config-drafts/references"
+
 	Resources     = "/api/v1/webmaster/resources"
 	PriceRules    = "/api/v1/webmaster/feature-prices"
 	PricePreview  = PriceRules + "/preview"
@@ -27,6 +30,9 @@ type rule struct{ roles, methods string }
 
 // Exact paths only. No delegation through prefixes, action names or client role claims.
 var rules = map[string]rule{
+	DraftCompile:    {"ai", "POST"},
+	DraftReferences: {"ai", "GET"},
+
 	Resources:     {"content release ai finance", "GET"},
 	PriceRules:    {"finance ai", "GET PUT"},
 	PricePreview:  {"finance ai", "POST"},

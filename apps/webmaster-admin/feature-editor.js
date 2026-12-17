@@ -166,6 +166,10 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       });
       if(!flow)return;
       host.append(node('p','步骤草稿 v'+flow.revision+' · '+flow.steps.length+' 步 '+(w.issues[flow.planId]||'')));
+      const version=node('label','最低客户端版本（x.y.z）','field'),input=node('input','','input');
+      input.value=flow.minClientVersion||'0.1.0';
+      input.oninput=()=>change(()=>flow.minClientVersion=input.value.trim(),false);
+      version.append(input);host.append(version);
       flow.steps.forEach((s,i)=>host.append(card(s,i,flow)));
       for(const [id,title] of Object.entries(labels))host.append(button('＋ '+title,()=>change(()=>flow.steps.push({
         id:'step-'+crypto.randomUUID(),featureId:id,skillId:flow.planId,parameters:{},onFailure:'stop'
@@ -265,6 +269,83 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       draw();
     }
   }
+  async function compilePanel(item,token,host){
+    const path='/api/v1/webmaster/config-drafts/';
+    const [flows,skills,channels,routes]=await Promise.all([
+      api(flowPath+'?featureId='+encodeURIComponent(item.featureId)),api('/api/v1/cut/admin/edit-skills'),
+      api('/api/v1/cut/admin/channels'),api('/api/v1/cut/admin/routes')
+    ]);
+    if(!current()||token!==sequence)return;
+    host.className='execution-steps';
+    const node=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n};
+    function field(form,title,tag,initial){
+      const label=node('label',title),input=document.createElement(tag);
+      input.className='input';input.value=initial||'';label.append(input);form.append(label);return input;
+    }
+    function submit(form,title){
+      const input=document.createElement('input');input.type='submit';input.className='btn btn-primary';input.value=title;
+      form.append(input);return input;
+    }
+    const form=node('form',''),out=node('div','');
+    out.setAttribute('role','status');
+    host.append(node('h3','编译与兼容校验'),node('p','只编译已保存的草稿，成功后保留不可变快照。不会发布、调用模型或扣费。'),form,out);
+    const plan=field(form,'用户方案','select');
+    for(const s of skills.skills)plan.add(new Option(s.name+' · '+s.id+(flows.items.some(f=>f.planId===s.id)?'':' · 未绑定'),s.id));
+    plan.value=workflow?.draft?.planId||flows.items[0]?.planId||plan.value;
+    const version=field(form,'目标客户端版本','input','0.1.0');
+    const schema=field(form,'目标配置协议版本','input','1');
+    schema.type='number';schema.min=0;schema.required=true;
+    const features=field(form,'客户端支持的功能 ID（逗号分隔）','input');
+    const base=field(form,'对比快照哈希（留空对比上次成功编译）','input');
+    const prepare=()=>{
+      const flow=flows.items.find(v=>v.planId===plan.value);
+      features.value=[...new Set(flow?.steps.map(s=>s.featureId)||[item.featureId])].join(',');
+      out.textContent=flow?'最低客户端版本 '+(flow.minClientVersion||'0.1.0')+' · '+(flows.issues[plan.value]||'待校验'):'请先在流程页绑定执行步骤。';
+    };
+    plan.onchange=prepare;prepare();
+    const compile=submit(form,'编译并查看差异');
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(dirty()){out.textContent='存在未保存修改，请先保存或重新读取。';return}
+      const json={appId:item.appId,featureId:item.featureId,planId:plan.value,base:base.value.trim(),
+        client:{version:version.value.trim(),schema:Number(schema.value),features:features.value.split(/[,，]/).map(v=>v.trim()).filter(Boolean)}};
+      compile.disabled=true;out.textContent='正在校验…';
+      try{
+        const result=await api(path+'compile',{method:'POST',json});
+        if(plan.value!==json.planId)return;
+        out.replaceChildren(node('p','编译成功 · '+result.client.hash),node('p','对比版本 · '+(result.base||'首次编译')));
+        out.append(node('h4','变更差异 · '+result.changes.length));
+        for(const c of result.changes)out.append(node('p',c.field+'　'+(c.before||'无')+' → '+(c.after||'移除')));
+        for(const [title,value] of [['管理侧配置',result.fields],['客户端安全预览',result.client]]){
+          const details=node('details',''),pre=node('pre',JSON.stringify(value,null,2));
+          pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';
+          details.append(node('summary',title),pre);out.append(details);
+        }
+      }catch(e){out.textContent='禁止发布 · '+e.message}
+      finally{compile.disabled=false}
+    };
+    const trace=node('form',''),matches=node('div','');
+    host.append(node('h3','跨功能反向引用'),trace,matches);
+    const kind=field(trace,'引用类型','select'),key=field(trace,'查找对象','select');
+    for(const [v,t] of [['channel','渠道'],['model','模型'],['skill','Skill（含间接引用）']])kind.add(new Option(t,v));
+    kind.onchange=()=>{
+      const options=kind.value==='channel'?channels.items:kind.value==='skill'?[...skills.rules,...skills.skills]:
+        [...channels.items.flatMap(c=>c.models),...routes.routes.map(r=>({id:r.model}))];
+      key.replaceChildren();matches.textContent='';
+      for(const [id,title] of new Map(options.map(o=>[o.id,o.name||o.displayName||o.id])))key.add(new Option(title===id?id:title+' · '+id,id));
+    };
+    kind.onchange();
+    const lookup=submit(trace,'查找关联应用与功能');
+    trace.onsubmit=async e=>{
+      e.preventDefault();lookup.disabled=true;
+      try{
+        const result=await api(path+'references?'+new URLSearchParams({kind:kind.value,id:key.value}));
+        matches.replaceChildren(...result.items.map(r=>node('p',[r.appId,r.featureId,r.planId,r.stepId||'方案关联',r.backup?'备选':'主服务',r.routeId,r.channelId||'独立账户',r.model].join(' · '))));
+        if(!result.items.length)matches.textContent='未找到引用';
+      }catch(e){matches.textContent=e.message}
+      finally{lookup.disabled=false}
+    };
+  }
   async function show(index) {
     if(busy && index!==0)return;
     const token = ++sequence;
@@ -315,7 +396,11 @@ window.createFeatureEditor = function ({api, esc, state, saved, jump, switchTab,
       try{await healthTable(item,token,detail)}
       catch(e){if(token===sequence)detail.append('检测记录读取失败 · '+e.message)}
     } else if (index === 6) {
-      detail.innerHTML = '<p>当前只有草稿编辑权限。发布链路尚未接入，修改不会下发客户端。</p><button class="btn btn-ghost" disabled>发布不可用</button>';
+      detail.innerHTML = '<p>此处仅生成预览快照，客户端保持原版本。</p><button class="btn btn-ghost" disabled>发布不可用</button>';
+      if(item.category==='ai'&&state.allowed.includes('skills')){
+        const host=document.createElement('div');detail.prepend(host);
+        try{await compilePanel(item,token,host)}catch(e){host.textContent='读取草稿失败 · '+e.message}
+      }
     } else if (item.category !== 'ai') {
       detail.textContent = '此功能不使用云端模型或剪辑 Skill。';
     } else {

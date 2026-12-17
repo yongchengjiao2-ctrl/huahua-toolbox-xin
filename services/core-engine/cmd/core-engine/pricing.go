@@ -11,6 +11,7 @@ import (
 )
 
 func registerPricing(mux *http.ServeMux, prices pricing.Service) {
+	registerDraftCompiler(mux, prices)
 	handle := func(w http.ResponseWriter, r *http.Request) {
 		if !requireAdmin(w, r) {
 			return

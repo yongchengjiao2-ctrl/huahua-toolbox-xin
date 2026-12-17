@@ -52,12 +52,27 @@ func (g *Gateway) PriceSources(featureID string) ([]PriceSource, []PriceScheme, 
 	}
 	for _, s := range set.Skills {
 		var ids []string
-		for _, m := range models {
-			for _, id := range s.ServiceIDs {
-				if id == m.ID {
-					ids = append(ids, id)
-					break
+		bound := map[string]bool{}
+		for _, id := range s.ServiceIDs {
+			bound[id] = true
+		}
+		for _, flow := range data.Workflows {
+			if flow.PlanID != s.ID {
+				continue
+			}
+			for _, step := range flow.Steps {
+				if step.FeatureID != featureID {
+					continue
 				}
+				bound[step.Primary.RouteID] = true
+				if step.Backup != nil {
+					bound[step.Backup.RouteID] = true
+				}
+			}
+		}
+		for _, m := range models {
+			if bound[m.ID] {
+				ids = append(ids, m.ID)
 			}
 		}
 		if len(ids) > 0 {

@@ -278,3 +278,43 @@ func Calculate(c Config, sel Selection, a membership.PricingAccount, access enti
 	step("最终报价", "已包含全部优惠", best)
 	return q, nil
 }
+
+// ForTarget retains only the selected model and scheme. The returned Config can
+// be passed to Calculate with a trusted account and measured usage at quote time.
+func (c Config) ForTarget(id, plan string) (Config, int64, error) {
+	if c.Free || !c.validRule(c.Rule) {
+		return Config{}, 0, ErrInvalid
+	}
+	i := slices.IndexFunc(c.Models, func(m cutgw.PriceSource) bool { return m.ID == id && m.Enabled && m.Unit == c.Rule.Unit })
+	j := slices.IndexFunc(c.Schemes, func(s cutgw.PriceScheme) bool { return s.ID == plan && s.Enabled && slices.Contains(s.ServiceIDs, id) })
+	if i < 0 || j < 0 {
+		return Config{}, 0, ErrInvalid
+	}
+	m, s := c.Models[i], c.Schemes[j]
+	s.ServiceIDs = []string{id}
+	c.Models = []cutgw.PriceSource{m}
+	c.Schemes = []cutgw.PriceScheme{s}
+	rate := m.Micros
+	if c.Rule.Base != nil {
+		rate = *c.Rule.Base
+	}
+	service, hasService := c.Rule.Services[id]
+	scheme, hasScheme := c.Rule.Schemes[plan]
+	c.Rule.Services, c.Rule.Schemes = catalog.PriceAmounts{}, catalog.PriceAmounts{}
+	if hasService {
+		rate = service
+		c.Rule.Services[id] = service
+	}
+	if hasScheme {
+		rate = scheme
+		c.Rule.Schemes[plan] = scheme
+	}
+	// A missing gateway price cannot silently turn a paid route into a free one.
+	if m.Micros <= 0 && (c.Rule.Base == nil || *c.Rule.Base != 0) {
+		return Config{}, 0, ErrInvalid
+	}
+	if c.Rule.Base != nil && *c.Rule.Base == 0 {
+		rate = 0
+	}
+	return c, rate, nil
+}
